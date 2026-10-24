@@ -1,0 +1,10 @@
+- [ingest 시험 구조와 함정](project_ingest_test_harness.md) — 두 층 fixture, mutated_src 음성, QA 오라클, 판 6 두 판 시나리오·markdown-it 찾기·동시 선언 변경
+- [어휘 탐지기 기준](feedback_vocab_detector.md) — 한국어 부분문자열·영문 낱말 단위, 일반어 제외, NEUTRAL 거짓 양성 시험 같이 늘림
+- [CI 검사기 시험 S3·이식성](project_ci_checks_harness.md) — 결함 xfail(strict)·감사 훅 격리·전체 음성 대조·_real_section·PATH ruff 판 함정
+- [P0 spine 수용 시험](project_p0_spine_acceptance.md) — stub·tiny·smoke 도우미·하네스, PYTHONPATH 이어 붙임·결정적 음성 대조·공유 scratchpad 함정
+- [CLI 문구·가두기 시험 S2](project_cli_text_harness.md) — 회차 시작 때 src 사본·toml 에서 금지 집합·키 기준선·호출 그래프·대기 함정
+- [시험 속도 나누기](project_test_speed_split.md) — -m 마지막만 이김·하위 pytest 가 addopts 물려받음·종단 시험 폴링 비용
+- [pdf2md fixture 원형](project_pdf2md_fixture_scout.md) — 순수 파이썬 PDF·Type3 한글·pdfium 오류 코드 잔류·Tr 누수·공백 생성 문턱 0.15~0.2em
+- [hwp2md fixture·가짜 엔진·시험](project_hwp2md_fixtures.md) — rhwp 대행 가짜 엔진·md_docs 독립 오라클·rhwp 함정·계약 판 1 이 곧바로 바뀐 일
+- [세로 한 줄 합성 상류·수용 하네스](project_vslice_upstream_fixture.md) — tests/vslice·도구 단독 실행 규약·recommit 음성 대조·status error_type·resolved_config 함정
+- [pdf2md 시험 묶음](project_pdf2md_tests.md) — 가짜 저장소 사본 음성 대조·PDF2MD_TE_SRC·pdfium 오류 잔류·띄어쓰기 30어절·느슨한 상자

@@ -1,0 +1,15 @@
+# tiny 원천 — 합성(stubs/make_corpus.py). 원천 발췌 없음.
+schema_version = 1
+actions = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"]
+
+[tiny]
+adapter = "tiny"
+location = ["tiny/*.txt"]
+format = "txt"
+download = "allow"
+store = "allow"
+train = "poc_only"                 # A18: project.purpose = deploy 면 이 run 이 막혀야 함
+evaluate = "allow"
+serve_output = "allow"
+pending_human_decision = false
+basis = ["spine.md §5.13"]

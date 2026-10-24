@@ -1,0 +1,24 @@
+[project]
+name = "pmodel-pdf2md"
+version = "0.1.0"
+description = "police-model pdf2md: PDF 텍스트층 → 쪽 정보를 지킨 Markdown(md_docs) — 쪽 판정·MinerU 쪽 구성·텍스트층 병합 (docs/tools/pdf2md.md)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# pmodel-core 를 의존하지 않는다(설계 §2.3 규칙 1): manifest·keyindex·partial 은 _vendor/ 사본.
+# mineru·docvortex·vllm·torch 는 엔진 환경(envs/extract-gpu)에만 있다 — 이 패키지는 import 하지 않는다(pdf2md.md §6.4).
+# pypdfium2 판 = 엔진 환경 lock(containers/extract-gpu/uv.lock)의 판(같은 pdfium 으로 텍스트층을 읽게 — precheck env.python_deps).
+dependencies = [
+    "pydantic>=2.6,<3",
+    "zstandard>=0.22",
+    "pypdfium2==5.14.0",
+]
+
+[project.scripts]
+pmodel-pdf2md = "pmodel_pdf2md.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_pdf2md"]

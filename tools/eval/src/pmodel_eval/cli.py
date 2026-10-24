@@ -1,0 +1,390 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, N818, T201 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail); 명령 줄 출력
+"""eval 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
+
+    python -m pmodel_eval evaluate --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_eval postcheck <산출물 디렉터리>
+    python -m pmodel_eval toolspec [--check|--write]
+
+봉인 tier(gate_once·final_heldout) 입력은 시작 전 검사가 모두 통과한 뒤 `access.verify`(env PMODEL_SEALED_TOKEN) — 실패하면
+sealed_access_denied(끝 코드 2, manifest 없음). `--precheck-only` 는 토큰을 쓰지 않는다.
+시험용 env `PMODEL_EVAL_BREAK=skip_access`(봉인 확인 건너뜀)·`nondeterministic`(결정 조건 끔 + 산출물에 시각 파일) — 음성 대조 전용.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+from typing import Any
+
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, knobs
+from . import scoring as S
+from . import toolspec as TS
+from ._vendor import access as A
+from ._vendor import keyindex
+from ._vendor import manifest as M
+from .errors import exit_code, recovery
+from .meaning import MEASURES_MEANING
+from .runtime import (
+    Fail,
+    Finding,
+    peak_rss_mb,
+    rights_min,
+    rights_of,
+    run_context_paths,
+    write_json,
+    write_json_atomic,
+)
+
+DEFAULT_NAME = "eval-results"
+
+
+class _PrecheckFailed(Exception):
+    def __init__(self, failures: list[Finding]) -> None:
+        super().__init__(failures[0].message)
+        self.failures = failures
+
+
+def _failure_doc(failures: list[Finding], t0: float) -> dict[str, Any]:
+    first = failures[0]
+    return {
+        "state": "failed",
+        "error_type": first.error,
+        "exit_code": exit_code(first.error),
+        "message": first.message,
+        "failures": [
+            {"item": f.item, "error": f.error, "message": f.message, "recovery": recovery(f.error)}
+            for f in failures
+        ],
+        "cached": {},
+        "seconds": round(time.monotonic() - t0, 3),
+    }
+
+
+def _measures(
+    agg: dict[str, Any],
+    tier: str,
+    *,
+    det: dict[str, Any],
+    peak: float | None,
+    n_in: int,
+    n_taken: int,
+    n_too_long: int,
+    limit: int | None,
+    test_knobs: dict[str, str] | None,
+    wall: float,
+    rss: float,
+) -> dict[str, Any]:
+    o = agg["overall"]
+    easy = tier == "easy"
+    return {
+        "eval.n": o["n"],
+        "eval.accuracy": None if easy else o["accuracy"],
+        "eval.accuracy_strict": None if easy else o["accuracy_strict"],
+        "eval.accuracy_ci_low": None if easy else o["ci_low"],
+        "eval.accuracy_ci_high": None if easy else o["ci_high"],
+        "eval.bpb": o["bpb"] if easy else None,
+        "eval.bpb_ci_low": o["ci_low"] if easy else None,
+        "eval.bpb_ci_high": o["ci_high"] if easy else None,
+        "eval.by_task": agg["by_task"],
+        "eval.chance": agg["chance"],
+        "eval.determinism": det,
+        "eval.peak_gpu_mb": peak,
+        "eval.ledger": {
+            "unit": "문항",
+            "in": n_in,
+            "out": n_taken - n_too_long,
+            "dropped": {"beyond_limit": n_in - n_taken, "prompt_too_long": n_too_long},
+        },
+        "eval.test_knobs": test_knobs,
+        "eval.sample": {"limit": limit, "units_in": n_in, "units_taken": n_taken}
+        if limit is not None
+        else None,
+        "eval.extrapolated_full": None,  # 표본 실행이면 run_evaluate 가 extrap.extrapolate 로 채움
+        "eval.wall_seconds": wall,
+        "eval.peak_rss_mb": rss,
+    }
+
+
+def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[str, Any]:
+    name = (bundle.get("outputs") or {}).get(checks.ROLE) or DEFAULT_NAME
+    base_rss = extrap.rss_now_mb()  # 입력을 읽기 전(파이썬·의존 import 몫 — 공통 §A3 base_rss_mb)
+    plan = checks.precheck(bundle.get("params") or {}, out, name=name)
+    if plan.failures:
+        raise _PrecheckFailed(plan.failures)
+    p = plan.params
+    assert (
+        p is not None
+        and plan.model_dir is not None
+        and plan.suite_dir is not None
+        and plan.key is not None
+    )
+    brk = knobs.brk()
+    test_knobs = knobs.measure()
+    if plan.tier in A.SEALED and brk != "skip_access":
+        try:
+            A.verify(
+                out,
+                os.environ.get(A.TOKEN_ENV),
+                tier=plan.tier,
+                suite_content_id=p.suite.content_id,
+            )
+        except A.AccessDenied as e:
+            raise Fail(
+                "sealed_access_denied",
+                f"봉인 tier {plan.tier} 문항을 열 수 없습니다: {e}",
+                item="access.sealed_token",
+            ) from e
+    if plan.hit is not None and test_knobs is None:
+        return {checks.ROLE: plan.hit.relative_to(out).as_posix(), "cached": {checks.ROLE: True}}
+    from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
+
+    if knobs.fake_engine():
+        from .engines.fake import FakeScorer  # noqa: PLC0415 — 시험 손잡이로만 고르는 엔진
+
+        scorer: Any = FakeScorer()
+    else:
+        scorer = hf.HFScorer(
+            plan.model_dir / "model", seed=p.ci_seed, deterministic=brk != "nondeterministic"
+        )
+    enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
+    tier = plan.tier or "main"
+    rows = S.score(plan.kept, tier, scorer, enc, ci_seed=p.ci_seed)
+    agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
+    peak = scorer.peak_gpu_mb()
+    det = scorer.determinism
+    del scorer
+    w = M.ArtifactWriter(out, tool=TOOL, name=name)
+    (w.path / "results.jsonl").write_text(
+        "".join(
+            json.dumps(r, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n" for r in rows
+        ),
+        encoding="utf-8",
+    )
+    write_json(
+        w.path / "bundle.json",
+        {
+            "derivation_key": plan.key,
+            "eval_suite_content_id": p.suite.content_id,
+            "model_content_id": plan.model_ref.content_id,
+            "harness_version": S.HARNESS_VERSION,
+            "seeds": [p.ci_seed],
+            "scores": agg["scores"],
+            "chance": agg["chance"],
+            "dropped_items": plan.dropped,
+        },
+    )
+    (w.path / "eval_trace.jsonl").write_text(
+        json.dumps({"_type": "meta", "derivation_key": plan.key}, sort_keys=True)
+        + "\n"
+        + "".join(
+            json.dumps({"item_id": it["id"], "done": True}, ensure_ascii=False, sort_keys=True)
+            + "\n"
+            for it in plan.kept
+        ),
+        encoding="utf-8",
+    )
+    if (
+        brk == "nondeterministic"
+    ):  # 음성 대조 전용: 시각을 산출물에 넣어 재현성 시험이 차이를 잡는지 본다(stub 선례)
+        (w.path / "break_nondeterministic.txt").write_text(f"{time.time_ns()}\n", encoding="utf-8")
+    wall = round(time.monotonic() - t0, 3)
+    measures = _measures(
+        agg,
+        tier,
+        det=det,
+        peak=peak,
+        n_in=len(plan.items_all),
+        n_taken=len(plan.items),
+        n_too_long=len(plan.dropped),
+        limit=p.limit,
+        test_knobs=test_knobs,
+        wall=wall,
+        rss=peak_rss_mb(),
+    )
+    if measures["eval.sample"] is not None:
+        ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
+        measures["eval.extrapolated_full"] = extrap.extrapolate(
+            measures["eval.sample"],
+            by="문항",
+            wall=wall,
+            peak=measures["eval.peak_rss_mb"],
+            base=base_rss,
+            inputs_sample=any(M.is_sample_artifact(m, d) for m, d in ins),
+            upstream=extrap.upstream_ratio(ins),
+        )
+    body = checks.resolved_body(p)
+    M.write_resolved_config(w.path, body=body)
+    write_json(w.path / M.MEASURES_NAME, measures)
+    M.write_run_context(
+        w.path,
+        argv=argv,
+        recipe=bundle.get("recipe"),
+        origin=bundle.get("origin") or {},
+        paths=run_context_paths(out),
+        re_run=f"pmodel tool {TOOL} {checks.COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
+        params_ignored={k: getattr(p, k) for k in checks.CACHE_IGNORE},
+    )
+    write_json(w.path / M.LOGS_DIR / "measures_meaning.json", MEASURES_MEANING)
+    probs = checks.postcheck(w.path, params=p, suite_items=plan.items, tier=tier)
+    if probs:
+        raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
+    final = w.commit(
+        {
+            "contract_version": CONTRACT_VERSION,
+            "resumed_from": None,
+            "derivation_key": plan.key,
+            "name": name,
+            "type": "eval_results",
+            "provenance_class": "derived",
+            "parents": checks.parents_of(p),
+            "producer": {
+                "tool": TOOL,
+                "tool_version": TOOL_VERSION,
+                "engine": p.engine,
+                "engine_versions": plan.engine_versions,
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": M.params_hash(body["params"]),
+            "resolved_config": M.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": plan.model_m.get("tokenizer_line"),
+            "chat_line": None,
+            "rights": rights_min(rights_of(plan.suite_m), rights_of(plan.model_m)),
+            "measures": M.MEASURES_NAME,
+        }
+    )
+    if (
+        test_knobs is None
+    ):  # 시험 손잡이가 켜진 산출물은 캐시 포인터에 올리지 않음 — 정상 실행이 재사용하지 않게
+        keyindex.record(out, plan.key, final)
+    return {checks.ROLE: final.relative_to(out).as_posix(), "cached": {checks.ROLE: False}}
+
+
+def cmd_evaluate(a: argparse.Namespace, argv: list[str]) -> int:
+    t0 = time.monotonic()
+    out = Path(a.out).resolve()
+    try:
+        bundle = json.loads(Path(a.params).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"{TOOL}: param_invalid: params 파일을 읽지 못함 — {e}", file=sys.stderr)
+        return 2
+    raw = bundle.get("params") or {}
+    if a.precheck_only:
+        plan = checks.precheck(
+            raw, out, name=(bundle.get("outputs") or {}).get(checks.ROLE) or DEFAULT_NAME
+        )
+        for n in plan.notes:
+            print(f"{TOOL}: 알림 — {n}")
+        for f in plan.failures:
+            print(
+                f"{TOOL}: {f.item}: {f.error}: {f.message}\n  다음: {recovery(f.error)}",
+                file=sys.stderr,
+            )
+        if not plan.failures:
+            print(
+                f"{TOOL}: 시작 전 검사 통과(문항 {len(plan.items)}) — 같은 명령을 --precheck-only 없이 돌립니다"
+            )
+        if plan.failures:  # 사전 점검 실패만 기록(공통 §A1, D2-0194 ⑦ — spine 이 오류 종류로 화면을 분류, 완료 판정에는 안 씀)
+            f0 = plan.failures[0]
+            write_json_atomic(
+                Path(a.run_dir) / "precheck.json",
+                {
+                    "error_type": f0.error,
+                    "exit_code": exit_code(f0.error),
+                    "failures": [
+                        {
+                            "item": f.item,
+                            "error": f.error,
+                            "message": f.message,
+                            "recovery": recovery(f.error),
+                        }
+                        for f in plan.failures
+                    ],
+                },
+            )
+            return exit_code(f0.error)
+        return 0
+    run_dir = Path(a.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    status = run_dir / ("status.sample.json" if raw.get("limit") is not None else "status.json")
+    try:
+        res = run_evaluate(bundle, out, argv, t0)
+        write_json_atomic(
+            status,
+            {
+                "state": "completed",
+                "error_type": None,
+                "exit_code": 0,
+                **res,
+                "seconds": round(time.monotonic() - t0, 3),
+            },
+        )
+        print(f"{TOOL}: 끝 — results {res[checks.ROLE]}")
+        return 0
+    except _PrecheckFailed as e:
+        write_json_atomic(status, _failure_doc(e.failures, t0))
+        for f in e.failures:
+            print(f"{TOOL}: {f.item}: {f.error}: {f.message}", file=sys.stderr)
+        return exit_code(e.failures[0].error)
+    except Fail as e:
+        write_json_atomic(status, _failure_doc([Finding(e.item, e.error_type, e.message)], t0))
+        print(f"{TOOL}: {e.error_type}: {e.message}", file=sys.stderr)
+        return exit_code(e.error_type)
+    except Exception as e:  # noqa: BLE001 — 분류 안 된 실패도 status 에 남김
+        doc = _failure_doc([Finding("internal", "internal_error", f"{type(e).__name__}: {e}")], t0)
+        doc["traceback"] = traceback.format_exc()
+        write_json_atomic(status, doc)
+        traceback.print_exc()
+        return 1
+
+
+def cmd_postcheck(a: argparse.Namespace) -> int:
+    probs = checks.postcheck(Path(a.artifact))
+    for pr in probs:
+        print(pr)
+    print(
+        f"{TOOL}: postcheck {'실패 ' + str(len(probs)) + '건' if probs else '통과'}: {a.artifact}"
+    )
+    return exit_code("artifact_check_failed") if probs else 0
+
+
+def cmd_toolspec(a: argparse.Namespace) -> int:
+    if a.write:
+        TS.write_parameters()
+        TS.sync_copies()
+    diffs = TS.compare() + TS.copies_diff()
+    for d in diffs:
+        print(d)
+    print(f"{TOOL}: toolspec {'차이 ' + str(len(diffs)) + '건' if diffs else '일치'}")
+    return 1 if diffs else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    ap = argparse.ArgumentParser(
+        prog="pmodel_eval", description="eval — 평가 하네스(docs/tools/eval.md)"
+    )
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("evaluate", help="eval_suite × 체크포인트 → eval_results")
+    r.add_argument("--params", required=True)
+    r.add_argument("--out", required=True)
+    r.add_argument("--run-dir", required=True)
+    r.add_argument("--corpus-dir")
+    r.add_argument("--precheck-only", action="store_true")
+    pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
+    pc.add_argument("artifact")
+    ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
+    ts.add_argument("--check", action="store_true")
+    ts.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    if a.cmd == "evaluate":
+        return cmd_evaluate(a, argv)
+    if a.cmd == "postcheck":
+        return cmd_postcheck(a)
+    return cmd_toolspec(a)

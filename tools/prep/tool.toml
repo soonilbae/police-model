@@ -1,0 +1,111 @@
+# tools/prep/tool.toml — 계약 선언(정본: docs/tools/prep.md §10 초안, 계약 판 1 — 세로 한 줄 몫, D2-0177)
+#
+# ★ 정본의 갈래
+#   - [parameters] 는 pydantic 모델 pmodel_prep.params:CleanParams 에서 **생성한 것**(`python -m pmodel_prep toolspec --write`).
+#     손으로 고치지 않는다. 기본값은 모델에만.
+#   - [errors] 의 사본은 errors.py, [measures] 줄 주석의 사본은 meaning.py(→ logs/measures_meaning.json) —
+#     `python -m pmodel_prep toolspec --check` 와 단위 시험이 같은지 본다(다르면 `toolspec --sync-copies`).
+#   - 그 밖의 절은 계약 문서의 초안 그대로(contract-designer 몫 — 고치려면 계약 질문).
+
+[tool]
+name = "prep"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false
+image = "pmodel/data-cpu"
+entry = "pmodel_prep.cli:main"
+precheck = "pmodel_prep.checks:precheck"
+postcheck = "pmodel_prep.checks:postcheck"
+params_model = "pmodel_prep.params:CleanParams"
+commands = ["clean"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level", "num_workers"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/prep/src"]
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+[[consumes]]
+type = "text_jsonl"
+role = "text"
+required = true
+carries_rights = true
+action = "store"
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+required = true
+carries_rights = false
+
+[[produces]]
+type = "clean_text_jsonl"
+role = "clean"
+provenance_class = "human"
+parents = [{ role = "text", from = "text", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false }]
+postcheck = [
+  "layout.documents_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+  "text.nonempty", "metadata.render", "metadata.triage_if_present", "metadata.doc_role_enum", "metadata.origin_if_present",
+  "attributes.sidecar_alignment", "attributes.span_in_range", "attributes.name_pattern", "labels.enums", "page_spans.in_range",
+  "table.box_normalized", "metadata.source_identity", "dialect.md_v1_syntax", "labels.relevance_tier", "page_spans.present",
+  "pii.masking_applied",
+  "prep.docs_preserved", "prep.metadata_unchanged", "prep.box_tables_recheck", "prep.pii_recheck", "prep.labels_rule", "prep.ledger_closure",
+  "prep.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
+]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
+         "inputs.registry_covers_source", "inputs.provenance_human", "upstream.revoked", "rights.store_allowed", "output.dir_writable",
+         "output.by_key"]
+
+[parameters]
+text = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 ingest text_jsonl 산출물(원천 하나) 참조 {ref, content_id, path} — spine 이 recipe consumes.text 를 해석해 넣음" }
+registry = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID 산출물(id_registry) 참조 — 필수 parent(prep.md §3.5 split-aware). 이 원천이 registry.json.sources 에 있어야 함" }
+pii_mask = { type = "array", required = true, items = "string", doc = "가릴 PII 범주(config clean.pii_mask). 가린 자리 = [PII:<범주>](prep.md §3.3)", implemented = ["resident_id", "foreigner_id", "phone", "email", "account", "passport", "driver_license", "vehicle_plate", "street_address"] }
+pii_keep = { type = "array", required = true, items = "string", doc = "가리지 않을 보호 꼴(config clean.pii_keep) — 먼저 보호 구간으로 잡음", implemented = ["case_number", "statute_citation"] }
+box_tables = { type = "string", required = true, enum = ["normalize_to_gfm", "keep"], doc = "괘선 표(config clean.box_tables): normalize_to_gfm = 규칙에 맞는 표만 GFM, keep = 판정만 하고 그대로", implemented = ["normalize_to_gfm", "keep"] }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: registry 표본 단위의 문서 ∪ 단위 열쇠 해시 순 앞 N 단위의 문서(공통 §A3·prep.md §9)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "진행 줄의 자세함(cache_ignore)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore — 판 1 은 한 프로세스로 돎" }
+
+# 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). null = 표본 실행이 아님(sample·extrapolated_full) — 0 과 다름.
+[measures]
+names = [
+  "prep.docs",                 # {in, out, excluded{<사유>: n}} — 문서 수(입력 = 출력, 제외는 지우지 않고 labels.exclude_reason 으로 남김)
+  "prep.box_tables",           # {candidates, normalized, kept{<사유>: n}} — ```text 괘선 블록 수, GFM 으로 바꾼 수, 바꾸지 않은 사유별 수(닫힌 목록 — 0 인 사유도 적음)
+  "prep.pii",                  # {<범주>: n, protected{<보호 꼴>: n}} — 범주별 가린 수(가릴 범주 전부, 0 포함), 보호 구간으로 잡아 가리지 않은 수
+  "prep.labels",               # {relevance_tier{…}, quality_bucket{…}} — 라벨 값별 문서 수(판 1 은 U·unjudged 뿐 — 판정 규칙이 없음)
+  "prep.split_aware",          # {registry_units, docs_in_registry, stats_used, dedup_used} — 보존 단위 수, 그 단위의 문서 수, 통계·dedup 을 쓰지 않음(판 1)
+  "prep.chars",                # {in, out} — 본문 글자 수(코드포인트) 입력·출력(표 정규화·마스킹으로 바뀐 만큼 다름)
+  "prep.ledger",               # 단위 = 문서 — {in, out, dropped{}, by_input{text: …}} 손실 장부(in = out + Σ dropped — 판 1 은 지우는 사유 없음, 제외는 labels.exclude_reason 으로 남김)
+  "prep.sample",               # {limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*, 장부 단위)·고르는 단위 수(select_units_* — 법령키·판례·행정규칙 일련번호)·registry 표본 단위로 더한 단위 수. null = 전체 실행
+  "prep.extrapolated_full",    # {basis{by: 문서, ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(표본 시간 × ratio), peak_rss_mb(memory_rule streaming = 표본 peak 그대로 — 선형으로 키우지 않음), memory_rule, base_rss_mb(입력을 읽기 전 메모리)} — 전체 실행 예상(공통 §A3). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)
+  "prep.wall_seconds",         # 실행 시간(초) — 산출물 정체성 밖
+  "prep.peak_rss_mb",          # 최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖
+  "prep.test_knobs",           # {PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 prep 파라미터 스키마에 맞지 않거나 없어진 키를 씁니다. 메시지의 키 이름대로 config.local.yaml(clean.pii_mask·clean.pii_keep·clean.box_tables) 또는 recipe.yaml 의 clean 단계를 고치고, 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: tool.toml [parameters] 의 implemented). 그 값이 온 곳(`logs/run_context.json` 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물(text 또는 registry)이 없거나 content_id·타입이 다릅니다. 앞 단계(ingest register, pbench ids)를 먼저 돌리거나 승인한 뒤 같은 명령을 다시 실행합니다(registry 는 필수 parent — docs/tools/prep.md §3.5)" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 타입 경계 검사를 통과하지 못했거나 이 원천과 짝이 맞지 않습니다(registry 가 이 원천·이 판의 text 로 만들어지지 않음 등). status.json 의 failures 에 적힌 검사 이름을 보고, 상류 단계(ingest·pbench ids)를 같은 입력으로 다시 만든 뒤 이 명령을 다시 돌립니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel show <입력>` 으로 철회 사유를 보고, 철회되지 않은 판을 승인해 다시 돌립니다(위험을 알고 쓰려면 spine 의 accept-risk 결정을 거칩니다)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력 text 의 rights.store 가 deny 입니다. 원천 권리는 사람이 정하는 값입니다 — 레시피 sources.toml 의 그 원천 항목을 확인하고, 바뀌면 ingest 부터 다시 돌립니다" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 실행합니다(끝난 샤드부터 이어 갑니다)" }
+artifact_check_failed = { class = "contract", exit = 2, recovery = "같은 derivation_key 의 이미 있는 산출물(또는 단독 재검사한 산출물)이 manifest·계약 검사와 맞지 않습니다. 산출물은 고치지 않습니다 — 저장소 루트에서 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 로 점검한 뒤 output/_retired/prep/<이름>/ 로 옮기고 같은 명령을 다시 실행합니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — run 디렉터리의 status.json failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 샤드부터 이어 가지만 같은 자리에서 다시 실패할 수 있습니다" }
+
+[smoke]
+max_seconds = 30
+network = false

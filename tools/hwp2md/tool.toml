@@ -1,0 +1,223 @@
+# tools/hwp2md/tool.toml — 계약 선언 (contract-designer 2026-10-23, 계약 판 1 — 되돌림 1~4회차 D2-0181·0182·0184·0187 반영)
+#
+# ★ 정본의 갈래(설계 §6.2·§6.6 이 이김)
+#   - [parameters] 의 정본은 pydantic 모델 pmodel_hwp2md.params:ConvertParams(v2, extra="forbid", frozen, 중첩까지 forbid)이고,
+#     이 표는 그 model_json_schema() 에서 **생성한 것**이어야 합니다(`python -m pmodel_hwp2md toolspec --write`).
+#     구현 회차가 모델에서 생성했습니다 — 손으로 고치지 않고, 바꿀 때는 모델을 고친 뒤 다시 생성합니다.
+#   - 그 밖의 절([tool]·[engines]·[[consumes]]·[[produces]]·[precheck]·[measures]·[errors]·[smoke])은 contract-designer 가 관리하는 선언입니다.
+#   CI(pmodel-testing): ① [parameters] ↔ model_json_schema round-trip ② [[produces]].postcheck ⊇ types.toml 의 checks ∪ requires
+#   ③ types 존재 ④ measures 이름 = measures.json 키.
+# 설명·근거·변환 규약은 docs/tools/hwp2md.md. 값은 레시피(recipes/police/config.yaml 의 convert.hwp_*).
+
+[tool]
+name = "hwp2md"
+version = "0.1.0"
+contract_version = 1                  # 출력 모양·규칙을 바꾸면 올림(derivation_key 에 들어감, §6.3). 구현 상수가 같은 값이어야 함
+determinism = "deterministic"         # 같은 입력·파라미터·소스·엔진 → 같은 content_id. 예외 = 시간 상한 근처 파일(hwp2md.md §12.2 — measure timing.over_half_timeout)
+seeded = false
+image = "pmodel/data-cpu"
+entry = "pmodel_hwp2md.cli:main"
+precheck = "pmodel_hwp2md.checks:precheck"
+postcheck = "pmodel_hwp2md.checks:postcheck"
+params_model = "pmodel_hwp2md.params:ConvertParams"
+commands = ["convert"]
+dev_commands = ["postcheck", "toolspec", "show"]   # show = 문서 하나의 본문을 쪽 표식과 함께 내보냄(사람 확인용 — 표본 파일을 저장소에 두지 않음)
+network = false
+cache_ignore = ["log_level", "num_workers", "full_run_approval"]   # num_workers: 파일 간 병렬 수 — 샤드 경계·문서 순서와 무관(hwp2md.md §12.2). full_run_approval: 실행 전 승인 표시(결정 번호@파일럿 표본 id) — 산출물 정체와 무관, 기록은 logs/run_context.json 의 params_ignored 한 곳(D2-0181 ①·D2-0182 ②③)
+
+[run]
+protocol = 1                          # spine 실행 규약(docs/tools/spine.md §5.4)
+
+[source]                              # derivation_key 의 소스 digest 범위(D2-0031). 행동 대조 탐침 파일·DOCX/XLSX 판독기가 이 안에 있음
+include = ["tools/hwp2md/src"]
+
+# ───────────────────────────── 엔진 (hwp2md.md §4) ─────────────────────────────
+# 엔진 바이너리는 [source].include 밖이라 derivation_key 에 들지 않음 → output.by_key·승인 대조가 manifest producer.engine_versions 의 rhwp·rhwp_commit·rhwp_probe(행동) 셋을 대조. rhwp_sha256·python 은 기록만(D2-0187 ①)
+[engines.rhwp]
+formats = ["hwp", "hwpx", "hml"]      # raw_files format → 이 엔진(엔진 고르기는 format 필드로만 — 바이트를 보지 않음)
+version = "v0.8.7"                    # `rhwp --version` = "rhwp v0.8.7" (D2-0017)
+commit = "1a76570e833917d15817415a53c09ad61ab3203f"   # scripts/tools/build_rhwp.sh 의 COMMIT
+binary = "<work_dir>/tools/bin/rhwp"  # 자리 규칙(설정·파라미터로 열지 않음). 다른 기계는 scripts/tools/build_rhwp.sh 로 그 기계에서 빌드
+reference_sha256 = "0edae2f2ae7a030cfc98f996c7c4b6290e65efed5bee28edeb376c4ba03a5dca"   # ㉠ 2026-10-23 이 서버 빌드. 다르면 알림만(판 + 행동 대조로 고정)
+glibc_symbol_max = "GLIBC_2.35"       # ㉠ objdump -T — 이 빌드가 요구하는 가장 높은 glibc 기호 판(실행 가능 여부는 env.engine_runs 가 봄)
+allowed_commands = ["info", "export-text", "export-markdown", "export-tables", "export-structure", "dump-pages", "headers-footers", "export-doclang", "batch"]
+page_basis = "rhwp-layout"
+
+[engines.hwp2md-docx]                 # 도구 안 판독기(표준 zipfile + expat) — 의존 0(D2-0173 ⑪). 판 = [tool].version
+formats = ["docx"]
+page_basis = "none"
+
+[engines.hwp2md-xlsx]
+formats = ["xlsx"]
+page_basis = "xlsx-sheet"
+
+[resources]
+gpus = 0
+
+# ───────────────────────────── 입력 ─────────────────────────────
+[[consumes]]
+type = "raw_files"
+role = "raw"
+required = true
+carries_rights = true
+action = "store"                      # 변환한 글자를 보관 — rights.store ∈ {allow, poc_only}
+
+[[consumes]]
+type = "text_jsonl"
+role = "text"
+required = false                      # 표본 실행의 층별 고르기(pilot 의 text.·text_rule. 필드)에만 읽음 — parent 아님(값 참조, content_id 는 파라미터로 캐시 키에)
+carries_rights = false
+
+# ───────────────────────────── 출력 ─────────────────────────────
+# 한 실행 = raw_files 한 산출물 = md_docs 한 산출물. 문서 1 = 고른 raw_files 행 1(실패도 표시한 레코드로 — hwp2md.md §5).
+[[produces]]
+type = "md_docs"
+role = "md"
+provenance_class = "human"
+parents = [{ role = "raw", from = "raw", carries_rights = true }]
+postcheck = [
+  # types.toml md_docs: checks ∪ requires
+  "layout.documents_shards",
+  "jsonl.parse_utf8",
+  "record.required_fields",
+  "record.id_unique",
+  "record.order_by_id",
+  "text.nfc",
+  "page.markers_match_map",
+  "page.map_offsets_in_range",
+  "page.basis_present",
+  # 도구 고유(hwp2md.md §8)
+  "hwp2md.selection_recheck",         # resolved_config 의 input_select·sample·pilot 과 parent 로 고르기를 다시 해 source_id 집합 = 고른 행 집합
+  "hwp2md.ledger_closure",            # 손실 장부 보존식 ①~④(§9.2)
+  "hwp2md.engine_dispatch",           # extractor.engine·engine_version·page_basis = 그 행 format 의 [engines] 값(예외: flag pages_unmapped 이면 page_basis = none — rhwp 문서만, 변환 실패 레코드도 none — D2-0193 ②)
+  "hwp2md.exclusion_consistent",      # 실패 셋 ⇒ md ""·page_map []·failure, near_empty ⇔ body_chars < near_empty_chars, exclude_reason ∈ flags
+  "hwp2md.body_chars_recount",        # quality.body_chars 를 본문에서 다시 셈(표식·자리 표시·표 태그·공백 제외)
+  "hwp2md.tables_shape",              # 본문 최상위 <table(대소문자 무관 — 원천 글자는 &lt;table 로 이스케이프됨)마다 tables[] 하나, 범위 = 짝 맞는 HTML 표 하나, tables[] 값(엔진 격자에서 채움: A = DocLang OTSL, B = export-tables)
+                                      #   = 다시 읽은 격자 크기, 최상위 표 수 = quality.engine_table_count, 한 쪽 범위 안(D2-0187 ②④)
+  "hwp2md.figures_shape",             # <!-- figure: n --> 수 = figures 길이 = quality.engine_image_count, n 연속, 자리 일치
+  "hwp2md.page_parts_shape",          # role 닫힌 목록, page ∈ page_map 쪽(none 이면 null), anchor_char 는 각주·미주만
+  "hwp2md.control_chars",             # \n·\t 밖 C0·C1, U+FFFE·U+FFFF, 짝 없는 서로게이트 없음
+  "hwp2md.no_absolute_paths",         # 대상: documents 샤드·resolved_config.yaml·measures.json·logs/ 의 도구 파일(빼는 것: logs/run_context.json — spine 규약상 절대경로·argv, manifest.json — postcheck 뒤).
+                                      #   모든 대상에 corpus_dir·output_dir·work_dir·임시 디렉터리 실제 절대경로 없음 + 본문 밖 값(failure.detail·resolved_config·measures·logs)에만 /DATA/ 없음(본문·page_parts 는 원천 사실 — D2-0182 ①·D2-0187 ②)
+  # 공통(모든 도구)
+  "artifact.measures_present",
+  "artifact.resolved_config",
+  "artifact.files_listed",
+]
+
+# ───────────────────────────── 시작 전 검사 (설계 §2.4 ①~⑧, hwp2md.md §7) ─────────────────────────────
+[precheck]
+items = [
+  "params.outdated",                  # ⑥ 없어진·바뀐 키 거부(spine). 도구 단독 실행은 pydantic forbid
+  "params.schema",                    # ⑥ ConvertParams 검증
+  "params.implemented",               # input_select ∈ {route, ingest_format}, engine ∈ {rhwp}
+  "params.sample_shape",              # sample = {files ≥ 1} | {fraction 0 < p ≤ 1} | null
+  "params.full_run_approved",         # 표본 실행이 아니면 full_run_approval(D2-NNNN@<표본 id 12자>)이 있고, 같은 산출물 이름 아래 그 표본이 표본 실행 산출물이며, 그 params 에서 sample·캐시 키 밖 키를 뺀 나머지 = 지금(입력 참조 raw·text 는 content_id 로만 비교 — D2-0192 ①),
+                                      #   그 pilot ≠ null(층 무시 표본 불가), 도구 판·엔진 정체(rhwp·rhwp_commit·rhwp_probe) 같음(full_run_not_approved — D2-0181 ①·D2-0182 ②·D2-0187 ①⑦)
+  "params.pilot_shape",               # 층 이름 유일, field 가 raw.·text.·text_rule. 로 시작(text_rule. = attached_to 문서와 그 id 에 : 로 이어 붙은 하위 문서 — D2-0184), 표본 실행이면 sample.files = 층 몫의 합(fraction 불가 — 어기면 pilot_sample_mismatch), text. 필드면 text 입력 필수
+  "inputs.manifest",                  # ① raw(·text) manifest 가 읽히고 타입·content_id 일치
+  "inputs.not_sample",                # 표본 산출물을 전체 실행 입력으로 쓰지 않음(spine 공용 판정 — input_is_sample)
+  "inputs.boundary_recheck",          # ② 입력 raw_files 의 types 경계 검사 전수(entry.files_exist_size_match 포함)
+  "inputs.text_pairing",              # text 가 있으면 그 manifest parents 에 raw 의 content_id
+  "inputs.selection",                 # 고른 행 ≥ 1(no_rows_selected), ingest_format 인데 route·convert 가 적힌 행이 있으면 거부(input_select_obsolete)
+  "rights.store_allowed",             # ④ 입력 rights.store ∈ {allow, poc_only}
+  "upstream.revoked",                 # ⑤ 입력과 조상에 철회 없음
+  "env.paths_known",                  # ⑦ corpus_dir·output_dir·work_dir 를 모두 앎(paths_unknown — D2-0182 ⑤)
+  "env.engine_present",               # ⑦ <work_dir>/tools/bin/rhwp 존재·실행 권한
+  "env.engine_runs",                  # ⑦ rhwp --version 이 0 으로 끝남(glibc 등)
+  "env.engine_version",               # ⑦ 출력 = "rhwp v0.8.7"
+  "env.engine_probe",                 # ⑦ 행동 대조 — 소스 안 합성 HWPX 탐침의 출력 sha256 = 도구 상수(바이너리 해시가 기준과 다르면 알림만)
+  "env.python_deps",                  # ⑦ zstandard(DOCX·XLSX 판독기는 표준 라이브러리)
+  "env.offline",                      # ⑦ 네트워크 없이 돎(알림 항목)
+  "env.disk_free",                    # ⑦ 출력·작업 디렉터리 여유
+  "env.work_dir_writable",            # ⑦ <work_dir>/hwp2md/ 에 임시 디렉터리를 만들 수 있음
+  "output.dir_writable",              # ⑧ output_dir 에 _tmp-<uuid>
+  "output.by_key",                    # ⑧ 같은 derivation_key 완성본 + 엔진 정체(engine_versions 의 rhwp·rhwp_commit·rhwp_probe — 해시·python 은 대조 안 함) 같음 → 재사용, partial → 재개
+]
+not_applicable = [
+  "edges",                            # ③ tokenizer_line·chat_line·seq_len 무관
+]
+
+# ───────────────────────────── 파라미터 스키마 (값은 레시피) ─────────────────────────────
+# ※ 생성물(위 머리 주석) — 뜻은 hwp2md.md §6.
+[parameters]
+raw = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "입력 raw_files 참조 {ref, content_id, path} — spine 이 recipe consumes.raw 를 해석해 넣음(path 는 <output>/… 자리표시)" }
+text = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "같은 원천의 text_jsonl 참조 — 표본 실행 + pilot 층이 text. 필드를 쓸 때만 읽음" }
+input_select = { type = "string", enum = ["route", "ingest_format"], default = "route", doc = "입력 행 고르기: route = triage.convert = true ∧ route = hwp2md(설계 정본), ingest_format = format ∈ {hwp, hwpx, hml, docx, xlsx} ∧ exclude_reason = null ∧ canonical(임시 고르기 — 입력에 경로 배정이 있으면 거부). config convert.hwp_input_select. hwp2md.md §2.2", implemented = ["route", "ingest_format"] }
+engine = { type = "string", required = true, enum = ["rhwp"], doc = "HWP 류 엔진. config convert.hwp_engine", implemented = ["rhwp"] }
+timeout_seconds = { type = "int", required = true, minimum = 1, doc = "파일 하나의 엔진 호출 합계 시간 상한(초). config convert.hwp_timeout_seconds" }
+near_empty_chars = { type = "int", required = true, minimum = 0, doc = "본문 글자(body_chars)가 이보다 적으면 near_empty 로 표시(본문은 지우지 않음). config convert.hwp_near_empty_chars" }
+sample = { type = "object", required = false, nullable = true, doc = "표본 실행 {files: N} | {fraction: p} — 고른 행을 NFC path sha256 순으로 앞 N 개. null = 전체. CLI --sample", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }] }
+pilot = { type = "object", required = false, nullable = true, doc = "표본 실행의 층별 고르기 {strata: [{name, count, where: [{field: raw.<점 경로>|text.<점 경로>|text_rule.<점 경로>, values}], order: sha256(기본)|size_desc}]} — 층 차례로, 모자람은 다음 층에, 같은 sha256 은 한 번만. sample = null 이면 읽지 않음. config convert.hwp_pilot. hwp2md.md §11.2" }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}$", doc = "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). config convert.hwp_full_run_approval. hwp2md.md §0" }
+log_level = { type = "string", enum = ["debug", "info", "warning"], default = "info" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "0 = 자동. 결과에 영향 없음" }
+
+# ───────────────────────────── 측정값 (hwp2md.md §9) ─────────────────────────────
+# 모두 필수. null = 재지 않음 — 닫힌 경우: sample·extrapolated_full ⇔ 표본 실행이 아님. dict 측정의 빈 dict = 쟀는데 없음.
+# 도구는 판정하지 않음(C3) — 실패율이 높아도 실행은 성공, 판단은 사람·게이트.
+[measures]
+names = [
+  "hwp2md.selection",                 # {mode, rows_in, selected, selected_by_format{}, not_selected{format_not_routed|not_routed_here|raw_excluded|noncanonical: n}}
+  "hwp2md.documents_by_format",       # 형식별 {selected, ok, encrypted, conversion_timeout, conversion_error, near_empty}
+  "hwp2md.exclude_reason_counts",     # 사유별 문서 수
+  "hwp2md.failure_codes",             # failure.code 별 수(rhwp 오류 코드·판독기 예외 이름·timeout·engine_no_output·layout_mismatch·worker_signal_<n>)
+  "hwp2md.failure_groups",            # 운영자 묶음별 수 {locked, broken, unsupported_or_broken, unsupported_version, timeout, tool_mismatch, other} — 도구 상수 대응표(hwp2md.md §10, D2-0187 ⑨)
+  "hwp2md.format_mismatch_outcomes",  # format_mismatch 행을 "<format>/<magic>" 별 {selected, ok, failed}
+  "hwp2md.near_empty_rate",           # 형식별 near_empty / 고른 수
+  "hwp2md.success_rate",              # 형식별 (제외 사유가 없는 문서) / 고른 수 + {flagged: {<flag>: n}} — flag 붙은 문서도 성공에 듦
+  "hwp2md.body_chars",                # 표시 없는 문서 {sum, p50, p90, p99, max}
+  "hwp2md.pages",                     # {total, by_basis{}, docs_with_page_break_inside_paragraph}
+  "hwp2md.tables",                    # {docs_with_tables, tables, cells, merged_tables, nested_tables, multi_page_tables}
+  "hwp2md.figures",                   # 그림 자리 표시 수
+  "hwp2md.page_parts",                # role 별 수
+  "hwp2md.parts_dropped",             # 종류별 수(수식·차트·OLE…)
+  "hwp2md.char_issues",               # {nfc_changed_docs, control_removed, pua_chars, replacement_chars, source_comment_escaped, source_table_tag_escaped}
+  "hwp2md.empty_paragraphs_dropped",  # 글자가 공백뿐인 문단 수(옮기지 않음)
+  "hwp2md.engine_warnings",           # 엔진 경고가 있었던 문서 수
+  "hwp2md.partial_results",           # flag partial_result 문서 수(형식별) — HWPX·HML XML 무결성 확인
+  "hwp2md.engine_paths",              # rhwp 경로별(doclang·markdown) 문서 수, layout_line_breaks 수, pages_unmapped = 사유별 {layout_timeout: n, layout_mismatch: n}(hwp2md.md §4.3, D2-0193 ④)
+  "hwp2md.source_ratio",              # 원문 쪽 독립 자 대비 본문 글자 비율 분포·구간별 수·표 수 일치 문서 수·셀 수 없던 수(§4.4 — 판정 없음)
+  "hwp2md.near_empty_split",          # near_empty 를 {source_short, source_long, source_unknown}(원문 글자가 문턱 미만인지)
+  "hwp2md.timing",                    # 파일당 변환 시간(초) {p50, p90, p99, max, over_half_timeout}
+  "hwp2md.ledger",                    # 손실 장부 {rows_in, rows_not_selected{}, rows_sampled_out, rows_selected, documents_emitted, documents_ok, documents_excluded{}}
+  "hwp2md.sample",                    # 표본 실행만: {mode, value, rows_eligible, bytes_eligible, rows_sampled, bytes_sampled, byte_ratio, by_stratum{}}
+  "hwp2md.extrapolated_full",         # 표본 실행만: {basis: "bytes_linear", wall_seconds, peak_rss_mb} — 시간만 1/byte_ratio 배, 메모리는 표본 값
+  "hwp2md.wall_seconds",              # 실행 전체(precheck 시작 ~ 실행 안 postcheck 끝·커밋 직전)의 경과 초 — spine 외삽 대조의 짝(spine §4 R7, D2-0192 ③)
+  "hwp2md.peak_rss_mb",               # 같은 구간의 최대 메모리(MB) — 작업 프로세스·엔진 하위 프로세스 포함(D2-0192 ③)
+]
+
+# ───────────────────────────── 오류 (hwp2md.md §10) ─────────────────────────────
+# 메시지 = 「무엇이 / 왜 / 어떻게(recovery)」. 끝 코드: precheck 실패 2, 실행·postcheck 실패 1. 파일 하나의 변환 실패는 오류가 아님(그 문서의 표시).
+# recovery 에 특정 레시피 경로·원천별 결정 번호를 박지 않음 — 「--recipe 로 준 레시피의 …」 꼴.
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 없어진 키를 씁니다. 메시지의 키 이름대로 config.local.yaml(convert.hwp_*) 또는 recipe.yaml 을 고칩니다. 파일럿 층(convert.hwp_pilot)의 모양이 틀렸으면 docs/tools/hwp2md.md §11.2 의 층 꼴을 봅니다" }
+pilot_sample_mismatch = { class = "config", exit = 2, recovery = "파일럿 층(convert.hwp_pilot)이 있으면 표본 수가 층 몫의 합과 같아야 합니다. 메시지에 적힌 합으로 `pmodel run convert --sample files:<층 몫의 합>` 을 다시 돌립니다. 층을 무시하고 파일 몇 개만 보려면 config.local.yaml 에 convert: {hwp_pilot: null} 을 적고 `--sample files:<N>` 으로 돌립니다(fraction 은 층과 함께 쓸 수 없음)" }
+full_run_not_approved = { class = "human", exit = 2, recovery = "한글 문서 전체 변환은 파일럿 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 파일럿 표본이 없는지·층 무시 표본인지, 그 표본과 지금 실행의 파라미터·도구 판·엔진 중 무엇이 다른지가 적힙니다. ① `pmodel run convert --sample files:<층 몫의 합 — config convert.hwp_pilot 주석>` 으로 파일럿 ② 결과를 사람에게 보고 ③ 사람이 정한 결정 번호와 그 파일럿 표본 산출물 id(앞 12자)를 config.yaml 의 convert.hwp_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고 ④ `pmodel run convert` 를 다시 돌립니다. resolved_config 머리의 재실행 명령으로 다시 만들 때는 `+full_run_approval=D2-NNNN@<id 12자>` 를 덧붙입니다(docs/tools/hwp2md.md §0)" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "이 판에서 engine 은 rhwp 만, input_select 는 route·ingest_format 만 됩니다. config.local.yaml 의 convert.hwp_engine 을 지우거나 rhwp 로 둡니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 raw_files 산출물이 없거나 타입이 다릅니다. 원천 등록 단계(pmodel run register)를 먼저 돌려 그 원천의 raw 산출물을 만들고 승인한 뒤 다시 돌립니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 raw_files 가 경계 검사를 통과하지 못했습니다(파일이 corpus_dir 아래에 없거나 크기가 다름 포함). pmodel.toml 의 corpus_dir 가 원천을 가진 디렉터리인지 확인하고, 원천이 바뀌었으면 원천 등록 단계를 다시 돌립니다" }
+no_rows_selected = { class = "input", exit = 2, recovery = "고른 방식(input_select)으로 변환할 행이 하나도 없습니다. route 방식이면 원천 등록 단계가 경로 배정을 아직 하지 않은 것입니다 — 경로 배정 판이 나오기 전에는 config(.local).yaml 의 convert.hwp_input_select 를 ingest_format 으로 둡니다(docs/tools/hwp2md.md §2.2)" }
+input_select_obsolete = { class = "config", exit = 2, recovery = "입력에 이미 경로 배정(triage.route·convert)이 있어 임시 고르기(ingest_format)를 쓸 수 없습니다. 운영자: config.local.yaml 에 convert: {hwp_input_select: route} 를 적고 다시 돌립니다. 배포판 관리자: config.yaml 의 convert.hwp_input_select 키와 recipe.yaml convert 단계의 그 줄을 함께 지웁니다(도구 기본값이 route)" }
+rights_store_denied = { class = "rights", exit = 2, recovery = "입력 산출물의 권리가 보관(store)을 막습니다. 레시피의 sources.toml 에서 그 원천 항목의 store 값을 확인합니다 — 값은 사람이 정하는 권리 결정입니다" }
+upstream_revoked = { class = "rights", exit = 2, recovery = "입력 또는 그 조상 산출물이 철회되었습니다. pmodel show 로 철회 사유를 보고, 원천을 다시 등록한 새 판으로 돌립니다" }
+engine_missing = { class = "environment", exit = 2, recovery = "rhwp 실행 파일이 <work_dir>/tools/bin/rhwp 에 없습니다. 저장소 루트에서 scripts/tools/build_rhwp.sh 로 이 기계에서 빌드합니다 — 스크립트가 pmodel.toml 의 work_dir 아래 tools/bin/rhwp 에 씁니다. 인터넷 연결과 C 링커(cc)가 필요하고 이 서버에서 약 14분 걸렸습니다(docs/research/2026-10-15_rhwp-review.md). 인터넷이 없는 기계는 소스 묶음(오프라인 번들)이 있어야 빌드할 수 있습니다(docs/tools/hwp2md.md §4.1)" }
+engine_cannot_run = { class = "environment", exit = 2, recovery = "rhwp 를 이 기계에서 실행하지 못했습니다(다른 기계에서 빌드해 가져온 실행 파일이면 glibc 판이 맞지 않을 수 있음). 저장소 루트에서 scripts/tools/build_rhwp.sh 로 이 기계에서 다시 빌드합니다 — 인터넷과 C 링커(cc)가 필요합니다(docs/tools/hwp2md.md §4.1)" }
+engine_version_mismatch = { class = "environment", exit = 2, recovery = "rhwp 판이 이 도구 판이 고정한 판(tools/hwp2md/tool.toml [engines.rhwp].version)과 다릅니다. scripts/tools/build_rhwp.sh(고정한 커밋을 받음)로 다시 빌드합니다. 판을 올리려면 표본 회귀를 거친 새 도구 판이 필요합니다" }
+engine_probe_mismatch = { class = "environment", exit = 2, recovery = "rhwp 판 이름은 맞지만 시험 문서의 변환 결과가 고정값과 다릅니다(다른 소스로 빌드했거나 바뀐 실행 파일). scripts/tools/build_rhwp.sh 로 다시 빌드합니다. 다시 빌드해도 다르면 도구 관리자(저장소 이슈)에게 빌드 기록을 붙여 알립니다" }
+env_missing_dependency = { class = "environment", exit = 2, recovery = "zstandard(압축 파일을 읽는 파이썬 패키지)를 불러오지 못했습니다. 저장소 루트에서 uv sync 로 개발 환경(데이터 처리용 CPU 환경 — 이미지 이름 data-cpu)을 다시 설치합니다" }
+disk_full = { class = "resource", exit = 2, recovery = "출력(output_dir) 또는 작업 디렉터리(work_dir)의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 경로를 큰 디스크로 옮깁니다" }
+output_not_writable = { class = "environment", exit = 2, recovery = "output_dir 또는 <work_dir>/hwp2md/ 에 쓸 수 없습니다. pmodel.toml 의 경로와 권한을 확인합니다" }
+paths_unknown = { class = "environment", exit = 2, recovery = "corpus_dir·output_dir·work_dir 를 모릅니다. 저장소 루트의 pmodel.toml 에 적거나(허용 키: corpus_dir·output_dir·work_dir·recipe) spine 으로 실행합니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — 실행 기록 폴더의 status.json 실패 항목을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "이미 있는 산출물이 계약 검사를 통과하지 못했습니다. 산출물은 고치지 않습니다(불변) — 옮기거나 복사하다 깨졌으면 그 산출물을 은퇴하고 다시 만듭니다. 재사용하려던 완성본이면 같은 명령을 다시 돌리면 새로 만듭니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 묶음부터 이어 갑니다" }
+
+# ───────────────────────────── 연기 시험 ─────────────────────────────
+[smoke]
+fixtures = "tests/fixtures/make_fixtures.py"   # 순수 합성 생성기(원천 문장 없음) — test-engineer
+command = "pytest tools/hwp2md/tests -m 'not slow'"   # 가짜 엔진으로 배선·검사를 지남. 실엔진 시험은 slow
+max_seconds = 60
+network = false
+note = "tiny = 배선 검증이지 품질 주장이 아님. 실엔진 품질은 표본 실행(파일럿)이 잼"

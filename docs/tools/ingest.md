@@ -1,0 +1,1414 @@
+# ingest — 원천 등록·해시·NFC·방언 v1 렌더·census·최소 triage
+
+> 설계 [`architecture.md`](../design/architecture.md) §4(ingest 행)·§2.4·§6.1·§6.2·§6.3·§6.6·§6.8, 결정 D2-0031·0034·0039·0045·0048·0049·0052·0053·0054·0058·0059·0060·0061·0062·0063·0065·0068·0069·0070·0071·0072·0073, 계약 판 7 문안(§12)의 근거 D2-0075·0077·0078·0079·0080·0082·0083·0084·0085·0086·0087·0088·0089·0093·0095·0097·0099·0102·0103·0105·0107·0108·0109·0110·0111, 적용 회차(4b)의 결정 D2-0112·0113. **지금 계약 판 7**(tool.toml `contract_version` — 2026-10-19 회차 4b 적용, 이 머리 끝 문장). 지난 판: 계약 판 5 는 QA 기록(D2-0060·0061)을 더한 판이고 회차 3 에서 어댑터 p115·mrc016 까지 구현됐습니다(나머지 QA 어댑터는 회차 4). 계약 판 6(2026-10-16, 회차 3 감사 후속·D2-0068 ①·D2-0070·0071)은 QA 기록의 생성 출처 범주 `llm_permitted`·`origin_model` 과 measure 하나를 더하고, 구현이 정한 재계산 규칙을 계약 본문으로 올린 판이며 2026-10-16 재생성 회차에서 구현·전량 재생성까지 끝났습니다(§11 머리·§11.7.1). 계약 판 4 까지 구현된 것(법령·판례·행정규칙)의 규약은 그대로입니다. **계약 판 7**(문안 2026-10-18 계약 회차 4a — §12)은 **2026-10-19 회차 4b 에서 선언 파일(tool.toml·types.toml·sources.toml)·spine(manifest 규칙 판 7)·구현과 함께 적용**됐고 판 6 다섯 원천을 판 7 로 전량 재생성했습니다(새 어댑터 다섯 포함 10원천 — 결과·해석은 §10.6·「회차 4b」 절, 장부 D2-0113). 지금 실행되는 계약은 판 7 입니다.
+>
+> **처음 읽는 분께 — 이 문서의 약칭**
+> - **D2-NNNN** = 결정 장부 번호([`docs/plan/rebuild-plan.md`](../plan/rebuild-plan.md) §10 표의 한 행). **Q2-NNN** = 아직 사람이 정하지 않은 열린 결정([`docs/decisions/open.md`](../decisions/open.md)). 정해지면 Q2 행이 지워지고 D2 행이 생깁니다.
+> - **판 번호 셋은 서로 다릅니다**: **계약 판 N** = 이 도구의 출력 모양·규칙 판(tool.toml `contract_version`), **규칙 판 N** = spine 의 산출물 쓰기 규칙 판(`pmodel_core/manifest.py` 의 `MANIFEST_RULES_VERSION`, resolved_config 머리 첫 줄의 `manifest rules N`), **산출물 판 vN** = 한 이름 아래 산출물의 순번(이름 디렉터리의 `_versions.jsonl`). 이 문서에서 꾸밈말 없이 「판 N」이라 쓰지 않습니다.
+> - **㉠ ㉡ ㉢** = 수치의 출처 표시: ㉠ 직접 잰 것, ㉡ 원문에서 읽은 것, ㉢ 남에게 들은 것(옮기지 않고 「직접 확인」으로 적음).
+> - **NFC** = 유니코드 정규화 형식 C(같은 한글이 조합형·완성형으로 다르게 저장되는 것을 하나로 맞춤). **GFM** = GitHub Flavored Markdown 의 표 문법(`| 칸 | 칸 |`). **magic** = 파일 앞 몇 바이트로 본 실제 형식(확장자와 다를 수 있음).
+> - **census** = 원천을 전수로 센 결과(건수·글자 수·제외 사유 분포 — `measures.json`). **triage** = 변환 전 1차 표시(망가짐·빈 응답·중복·정본 짝 — 지우지 않고 표시만, §5).
+> - **spine** = 도구들을 잇는 얇은 공통 층(`packages/pmodel-core`, 명령 `pmodel …`). **shim** = spine 이 생기기 전까지 그 역할을 대신하는 개발용 임시 코드(§1 의 `--recipe` 경로).
+> - **QA 기록** = 원천이 배포한 질문·답·라벨을 구조화한 산출물(`qa_jsonl`, §2.2). **지문** = QA 가 근거로 삼는 원문·문단. QA 레코드 안에 함께 실려 온 지문은 `text_jsonl` 에 `doc_role = qa_context` 문서로 한 벌만 두고 CPT 에 쓰지 않습니다(D2-0061 ④). **MRC** = 기계독해(문단을 읽고 답 구간을 찾는 QA).
+> - **[해석]** = 에이전트가 사람 결정의 문구를 이 경우에 이렇게 적용했다는 표시(사람이 아직 확인하지 않음). **[추론]** = 필드 이름·분포·간접 증거에서 짐작한 뜻(원천 설명서로 확인하지 않음). **T1·T2·T3** = `docs/data/training-volume.md` 의 CPT 원천 우선순위 묶음.
+> - **SbL** = 115 원천이 QA 와 함께 배포한 **원문 파일**(`SbL_<사건번호>.json` — 판례·행정심판 재결례 전문, 파일 이름 접두를 그대로 부름). **갈래 a/b/c** = QA 원천의 지문 배포 모양(검토 문서 §1): a = 지문이 QA 레코드 안에 함께 옴, b = 지문은 따로 있고 QA 는 식별자로 가리킴, c = 지문 없이 질문·답만. **검토 문서** = [`docs/research/2026-10-16_qa-data.md`](../research/2026-10-16_qa-data.md)(QA 원천 심층 검토). **T-NN**(예 T-15) = [`docs/plan/rebuild-plan.md`](../plan/rebuild-plan.md) 의 철학 도구화 목록 번호(에이전트가 하던 일을 도구로 옮길 항목).
+> - **C3** = 설계 원칙 「도구는 판정하지 않고 판정은 spine·레시피가 한다」(도구는 세고 표시만). **L1·L2·L3…** = v1 교훈 번호(§10.3·검토 문서). **SFT** = 지시학습(질문·답으로 미세조정), **RL** = 강화학습(채점 규칙·선호로 학습).
+> - **CPT** = 추가 사전학습(continued pre-training). **KCI** = 한국학술지인용색인(학술 논문 원천). **RAG** = 검색 증강 생성(문서를 찾아 근거로 답함). **PoC** = 개념 검증(이 과제의 범위 — 산출물을 배포하지 않음, D2-0002).
+> 계약의 기계용 정본은 [`tools/ingest/tool.toml`](../../tools/ingest/tool.toml) 과 [`types.toml`](../../packages/pmodel-core/src/pmodel_core/spec/types.toml)(`raw_files`·`text_jsonl`·`qa_jsonl`) 입니다. 이 문서는 그 뜻과 근거를 적습니다. 두 곳이 어긋나면 tool.toml·types.toml 이 맞고, 이 문서를 고칩니다.
+> 값(원천 사용 여부·꼬리표 처리)은 [`recipes/police/config.yaml`](../../recipes/police/config.yaml), 원천 위치·권리는 [`recipes/police/sources.toml`](../../recipes/police/sources.toml), 배선은 [`recipes/police/recipe.yaml`](../../recipes/police/recipe.yaml) 의 `register` 단계에 있습니다.
+
+## 목차
+
+1. [이 판의 범위](#1-이-판의-범위)
+2. [계약](#2-계약) — 입력 · 출력 · 파라미터 · 경계 검사 · 오류 · measures
+3. [문서 id 규칙](#3-문서-id-규칙)
+4. [방언 v1 렌더 규약](#4-방언-v1-렌더-규약) — 공통 · 법령 · 판례 · 행정규칙 · QA 지문 렌더·오프셋 재계산 · QA 어댑터 대응표
+5. [triage — 표시만 하고 지우지 않는다](#5-triage--표시만-하고-지우지-않는다)
+6. [도구의 manifest 쓰기](#6-도구의-manifest-쓰기)
+7. [정본 선언과 생성물](#7-정본-선언과-생성물)
+8. [설계 범위 안의 결정](#8-설계-범위-안의-결정)
+9. [검증 기준선](#9-검증-기준선)
+10. [v1 에서 가져온 것 / 버린 것](#10-v1-에서-가져온-것--버린-것)
+11. [구현 메모](#11-구현-메모)
+12. [계약 판 7 — 확정 문안(2026-10-19 4b 에서 적용됨)](#12-계약-판-7--확정-문안2026-10-19-4b-에서-적용됨) — 새 QA 필드 · provenance 유도 · 원천별 첫 값 · 표본 실행 · 손실 장부 · 캐시 키 · 권리 행위 · 공통 안건 · diff 모양 · 회차표
+
+---
+
+## 1. 이 판의 범위
+
+| 들어감 | 자리만 남김(이 판에서 고르면 precheck 가 거부) |
+|---|---|
+| 어댑터 `law`·`precedent`·`admrul` | 어댑터 `kci_meta`·`replay` — 이름만 예약했고 `sources.toml` 에 원천 행(위치·권리)도 아직 없습니다. 어댑터와 원천 행이 함께 생길 때 쓸 수 있습니다 |
+| (계약 판 5, 회차 3 구현 완료 2026-10-16) QA 기록 `qa_jsonl` 산출물·QA census·QA triage, 어댑터 `p115`(115 상황별 판례: 쟁점 QA·질의회신 QA·SbL 원문)·`mrc016`(016 행정문서 MRC) — §2.2·§4.5·§4.6 | 어댑터 `aihub_criminal`·`aihub_admin`·`aihub_civil`·`p019`·`p114`·`mrc151`·`rlhf`·`trustbench`·`rag` — 이름과 원천 행(sources.toml — 권리는 D2-0082 로 확정)은 있고 필드 대응은 회차 4b~4d 에서(어느 회차인지는 §12.10, 표는 §4.6 「회차 4」) |
+| (계약 판 6, 2026-10-16 구현 완료 — 재생성 회차) QA 기록 `metadata.origin_method` 의 `llm_permitted`·`metadata.origin_model`(D2-0068 ①·D2-0071 ④), text 쪽 measure `embedded_contexts_without_items` — §2.2·§2.3·§2.6 | `out_of_scope_mode = include`(범위 밖 하위를 「표시하고 냄」) — 이 판은 `register_only` 만(§2.3). 계약 판 7 에서도 구현하지 않음(§12.8 ⑧) |
+| text_jsonl 의 `metadata.doc_role`(corpus \| qa_context, §2.3 「doc_role 배정」) | AI Hub 원천 split 복원 — 파라미터 `split_restore = zip_crc_manifest`(T-15). 그래서 115 쟁점 QA 의 Training/Validation(corpus 사본에서 사라짐)은 `src_split = unknown`(§4.6). 반입 기록 `_intake/members.tsv` 로 split 을 복원하는 `split_index` 는 다른 일 — 계약 판 7 문안(§12.6), 4b 구현 |
+| 원천 파일·첨부를 `raw_files` 로 등록(해시 고정) | 어댑터 `tech_multisession`·`news_mrc`·`assembly`·`books`·`complaint`(2026-10-17 반입 AI Hub 6종, D2-0078)와 `aihub121_corpus`·`pes2o`·`gutenberg`(71748 전체판 말뭉치·외부데이터, D2-0080) — 원천 행(sources.toml — 권리는 D2-0082 로 확정)에만 이름이 있고 `[adapters]`·`[parameters]` 등록과 필드 대응·내는 역할은 계약 판 7 의 회차 4b~4d(회차 배정 §12.10, 어댑터 규칙 §11.6 항목 4). 외부 공개 13종(`hf_*`, D2-0107)·022·045·046·119(D2-0088)도 같음 |
+| 텍스트 원천을 `text_jsonl`(방언 v1)로 렌더, NFC | 첨부의 pdf2md/hwp2md 경로 배정 — 파라미터 `route_assignment = by_canonical_format`(회차 미배정 — §12.10) |
+| census(건수·글자 수·스텁·NFC·제외 사유 분포) | 메타데이터 관련성 1차 등급 — 파라미터 `relevance_meta = rules_v3`(설계 §5.4 ①) |
+| 최소 triage: 깨짐·빈 응답 스텁·정확 중복 표시, 첨부의 HWP·PDF 정본 판정 | (OCR 전용 PDF 판정(D2-0022)은 ingest 가 아니라 pdf2md 의 변환 전 단계 — D2-0174 ①) 첨부 변환 경로 배정(`route_assignment`) |
+| 행정규칙 연혁 판(현행여부 N) 제외 — 파라미터 `history_versions`(D2-0058 ③, §2.3) | 괘선 표를 GFM 으로 정규화하는 일 — **ingest 가 아니라 prep**(D2-0058 ①, §4.1) |
+
+**계약 판 7**(§12, 2026-10-19 4b 에서 적용)이 더하는 것: QA 기록의 `dialogue`·`review`·구성요소별 출처·제3자 구절 표지, provenance 유도, 표본 실행 `sample`, 손실 장부 measures, 원천 목록을 캐시 키에, 권리 행위 10개, 「언제나 등록만」 장치. 판 7 이 적용되기 전에는 위 표가 실행되는 범위입니다.
+
+**도구 명령은 `register` 하나**입니다(tool.toml `commands`). 산출물을 만들지 않는 점검용 하위명령 `postcheck`·`toolspec` 은 `dev_commands` 입니다.
+
+**지금 저장소(P0)의 실제 명령**(spine 실행기 `pmodel run register` 가 생기기 전까지 — 그때 이 절을 바꿉니다). 자세한 것은 [`tools/ingest/README.md`](../../tools/ingest/README.md). 아래는 **저장소 루트에서 그대로 복사해 도는 모양**입니다 — `uv sync` 로 환경을 만들었고 `cp pmodel.toml.example pmodel.toml` 로 경로 파일을 둔 상태를 가정합니다(그러면 `--corpus-dir`·`--out` 을 빼도 pmodel.toml 의 `corpus_dir`·`output_dir` 를 씁니다). 환경(`.venv/`)은 `uv sync` 가 만들므로 uv 가 필요합니다 — 만든 뒤에는 `uv run --offline python` 대신 `.venv/bin/python` 을 써도 같습니다. 첫 `uv sync` 는 패키지를 받으려 네트워크가 필요하고(`uv sync --offline` 은 uv 캐시에 필요한 패키지가 이미 있을 때만 됨), 폐쇄망용 오프라인 번들은 아직 없습니다.
+
+| 무엇 | 명령 |
+|---|---|
+| 원천 하나 등록(개발 shim) | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source law` (`--source` 를 빼면 recipe 의 run 중 켜진 것 전부) |
+| 시작 전 검사만 | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source law --precheck-only` |
+| 정식 진입(spine 이 부를 모양) | `uv run --offline python -m pmodel_ingest register --params <파일>` — 파일은 `{"params": {…}, "source_review": {…}}` 꾸러미 또는 기존 산출물의 `resolved_config.yaml`. 원천을 읽는 도구라 `source_review` 가 필수이므로(설계 §6.6) params 만 담은 JSON 은 `param_invalid` |
+| 산출물 단독 재검사 | `uv run --offline python -m pmodel_ingest postcheck --artifact output/ingest/law-text/<id>` (`<id>` = 그 이름 디렉터리 아래 12자 디렉터리) |
+| 파라미터 표 생성·대조 | `uv run --offline python -m pmodel_ingest toolspec --check` |
+
+- 산출물: `<output>/ingest/<이름>/<content_id 앞 12자>/`(이름은 recipe `outputs`, 예: `law-raw`·`law-text`). 상태: `<output>/_runs/register/<source>/status.json`. 재개 자료: `<output>/_partial/<derivation_key>/`. 한 이름 아래 산출물이 여럿일 때 둘을 가릅니다: **마지막 실행이 쓰거나 재사용한 산출물** = `status.json` 의 `raw`·`text`(계약 판 5: 낸 경우 `qa` 도) 경로이고, **가장 큰 산출물 판(`_versions.jsonl` 의 `version` 최대)** = 그 이름 아래 **가장 나중에 처음 생긴 내용**입니다. 둘은 다를 수 있습니다 — 값을 바꿔 새 산출물(v3)을 만든 뒤 원래 값으로 다시 돌리면 옛 산출물(v2)을 재사용하므로 마지막 실행 = v2 입니다. 판 번호는 다시 쓰지 않습니다(은퇴한 판의 번호도 장부에 남음).
+- 결과를 볼 곳: 원천별 건수·글자 수·제외 사유는 각 산출물의 `measures.json`(뜻은 §2.6), 실패했으면 `status.json` 의 `error_type`·`failures`(§2.5), 실행 문맥(실제 명령 줄·경로)은 산출물의 `logs/run_context.json`.
+- corpus_dir·output_dir 는 인자 → `PMODEL_CORPUS`·`PMODEL_OUTPUT` → `pmodel.toml` 순으로 찾고, 셋 다 없으면 `paths_unknown`(종료코드 2). `pmodel.toml` 의 키 규칙(허용 키 corpus_dir·output_dir·work_dir·recipe, 모르는 키 거부)의 정본은 [`docs/tools/spine.md`](spine.md) 이고 shim 도 같은 규칙을 따릅니다.
+- **shim 은 spine 의 대역입니다.** `--recipe` 경로는 spine 이 할 설정 해석(recipe.yaml → sources.toml 원천 항목·config.yaml 값 → 파라미터)을 개발용으로 대신하는 코드이고, 도구 본체 `register(params)` 는 config·sources.toml 을 읽지 않습니다(설계 §2.3 규칙 2). shim 은 spine 과 같은 규칙을 지킵니다: `enabled_by`(`sources.use.*`)가 true 인 run 만 돌리고, `params_from_config` 의 config 값(`convert.amend_tags`·`sources.use.admrul_history_versions`)을 파라미터로 옮기고, `pending_human_decision` 을 resolved_config 에 싣고(§2.2), spine 이 생기면 지웁니다.
+
+## 2. 계약
+
+### 2.1 입력
+
+ingest 는 산출물이 아니라 **원천**을 읽습니다. 그래서 `[[consumes]]` 가 없고, 입력은 `pmodel.toml` 의 `corpus_dir` 기준 상대 glob(`params.inputs`, admrul 은 `params.attachments` 도)입니다. 읽기만 합니다 — 원천 파일을 고치거나 옮기거나 복사하지 않습니다.
+
+| 어댑터 | 원천 형식(이 판이 기대하는 모양) | 레코드 단위 |
+|---|---|---|
+| `law` | 국가법령정보 Open API 법령 본문 JSON. 최상위 `법령` 아래 `기본정보`·`조문.조문단위`·`부칙.부칙단위`·`별표.별표단위`(선택)·`개정문`·`제개정이유`. 단위가 하나면 목록이 아니라 객체로 오는 경우가 있음 | 파일 1 = 법령 1 |
+| `precedent` | HF parquet(D2-0010). 열 14개: `판례정보일련번호`(int64, 필수)·`사건명`·`사건번호`·`선고일자`·`선고`·`법원명`·`사건종류명`·`판결유형`·`판시사항`·`판결요지`·`참조조문`·`참조판례`·`전문`·`데이터출처명` | parquet 행 1 = 판례 1. 보조 색인 `data_prec/manifest.jsonl` 과 `판례정보일련번호 = 판례일련번호`(양쪽 10진 정수 문자열로 정규화)로 조인해 `사건종류코드` 를 붙임(D2-0010, 파라미터 `join`). D2-0010 이 말한 법원종류코드는 data_prec 에서 모든 행이 비어 있어 가져오지 않음(sources.toml 주석) |
+| `admrul` | Open API 행정규칙 본문 JSON. 최상위 `AdmRulService` 아래 `행정규칙기본정보`·`조문내용`(문자열 목록·문자열·없음) 또는 `조문{조문번호[], 조문내용[]}`·`부칙`·`별표.별표단위`·`첨부파일`. 첨부 색인 `files.jsonl`(행마다 `flSeq`·`kind`·`rules`·`path`·`ext`·`sha256`·`unzipped?`)과 첨부 디렉터리 `files/` | 파일 1 = 규칙 1(판 하나) |
+| `p115` (계약 판 5) | AI Hub 「법률-규정 텍스트 분석 데이터 고도화 — 상황에 따른 판례」 JSON, 한 디렉터리에 세 묶음: 쟁점 QA `<사건번호>.json`(최상위 `info`·`jdgmn`·`jdgmnInfo[{question, answer}]`·`Summary[{summ_contxt, summ_pass}]`·`keyword_tagg`·`Reference_info`·`Class_info`), 질의회신 QA `Other_QA_<5자리>.json`(평평한 `id`·`title`·`question`·`answer`·`commentary`·`keyword`·`reference_*`), 원문 `SbL_<사건번호>.json`(판례: `판례일련번호`·…·`판례내용` / 행정심판 재결례: `행정심판재결례일련번호`·…·`이유`) | 파일 1 = 레코드 1. 쟁점 QA 레코드 1 = 문항 1~6(`jdgmnInfo` 원소), 질의회신 1 = 문항 1, SbL 1 = 문서 1 |
+| `mrc016` (계약 판 5) | AI Hub 「행정 문서 대상 기계독해」 `{TL,VL}_<유형>.json` 12개. 최상위 `data[]` 원소 = 문서 조각 `{doc_id, doc_title, doc_source, doc_published, doc_class{class, code}, created, paragraphs[{context, context_id, qas[{qa_type, question_id, question, is_impossible, answers{text, answer_start, clue_start, clue_text, options}}]}]}`. 표는 `context` 안 HTML | `data[]` 원소 1 = 레코드 1. **문항이 하나 이상인** 문단 1 = 지문 문서 1(문항이 없는 문단은 어느 QA 의 지문도 아니므로 문서를 내지 않고 `embedded_contexts_without_items` 로 셈 — 계약 판 6, §4.5 ⑤), `qas[]` 원소 1 = 문항 1 |
+| 그 밖의 QA 어댑터(회차 4) | §4.6 「회차 4」 표의 자리 | 회차 4 계약에서 |
+
+- 형식 머리가 기대와 다르면 precheck 가 `input_schema_mismatch` 로 멈춥니다. 레코드 하나가 깨진 것은 멈출 일이 아니라 표시할 일입니다(§5).
+- 원천의 권리는 레시피가 `sources.toml` 의 원천 항목을 해석해 `params.rights` 로 넘깁니다. 도구는 `sources.toml`·`config.yaml` 을 직접 읽지 않습니다(설계 §2.3 규칙 2).
+
+### 2.2 출력
+
+**한 번 실행 = 원천 하나 = 산출물 하나~셋**(계약 판 5 — 계약 판 4 까지는 둘). 권리(`rights`)가 산출물 단위로 붙고 전파는 최솟값이라(D2-0039), 원천을 한 산출물에 섞으면 가장 약한 원천의 권리가 나머지를 막습니다. 그래서 원천마다 따로 냅니다.
+
+| 산출물 | 타입 | 이름(레시피) | parents | 파일 |
+|---|---|---|---|---|
+| 원천 목록 | `raw_files` | `<source>-raw` | 없음(원천) — rights = `params.rights` | `index/shard_{idx:06d}.jsonl.zst` |
+| 텍스트 | `text_jsonl` | `<source>-text` | `raw` = 같은 실행의 raw_files(`carries_rights = true`) | `documents/shard_{idx:06d}.jsonl.zst` |
+| QA 기록(계약 판 5) | `qa_jsonl` | `<source>-qa` | `raw`(`carries_rights = true`) + `text` = 같은 실행의 text_jsonl(`carries_rights = true`, 그 어댑터가 text 를 내지 않으면 없음) | `records/shard_{idx:06d}.jsonl.zst` |
+
+**status.json(계약 판 5)**: `<output>/_runs/register/<source>/status.json` 에는 그 run 에서 **생기는 역할의 키만** 적습니다(raw 는 언제나, text·qa 는 그 어댑터가 낼 때) — 내지 않는 역할의 키는 null 로도 적지 않습니다. 은퇴 순서는 자식부터: qa → text → raw.
+
+**산출물 선택성(계약 판 5)**: 어느 산출물을 내는지는 **어댑터가 정적으로** 정합니다 — tool.toml `[adapters].produces_text`·`produces_qa` 에 든 어댑터만 text·qa 를 냅니다(raw 는 언제나). 그래서 **QA 가 없는 원천(law·precedent·admrul)은 `-qa` 산출물을 내지 않고**, 문서가 없는 QA 원천(`rlhf`·`trustbench` — 질문·답만 배포)은 `-text` 를 내지 않습니다. 데이터를 보고 정하지 않는 이유: 레시피의 run `outputs` 가 실행 전에 역할 집합을 알아야 하고(spine 이 outputs 키 = 그 어댑터의 역할 집합인지 검사), 캐시가 「무엇이 빠졌나」를 판단할 수 있어야 하기 때문입니다. 목록에 든 어댑터는 레코드가 0 개여도(원천 레코드가 모두 「등록만」으로 빠져도) **빈 산출물**(샤드 0 개)을 냅니다. tool.toml 은 이것을 `[[produces]] optional = true` + `when = { adapter_in = "<목록>" }` 로 적고, spine 이 그 해석을 맡습니다(spine 쪽 요구 — [`spine.md`](spine.md) §4, spine-builder 몫).
+
+이름은 설계 §6.3 「산출물 이름 문법」(`[a-z0-9][a-z0-9-]*`, 슬래시·밑줄 금지)을 따르므로 표의 `<source>` 자리에는 원천 키의 `_` 를 `-` 로 바꿔 씁니다(예 `aihub_criminal` → `aihub-criminal-raw`). 실제 이름은 recipe `outputs` 에 그대로 적습니다.
+
+쓰는 순서는 raw_files 확정(manifest) → 그 content_id 를 parent 로 text_jsonl 확정 → raw·text 를 parent 로 qa_jsonl 확정입니다. 뒤의 것이 postcheck 에서 떨어져도 앞의 것은 그대로 존재합니다(상태 = 산출물 유무, §2.4). qa 가 text 를 parent 로 갖는 까닭은 `doc_ref` 가 그 문서 id 를 가리키고, 스팬 오프셋·doc_role 짝을 그 문서로 검사하기 때문입니다(소비자 precheck 도 manifest parents 의 role `text` 로 같은 검사를 다시 함). `resolved_config.yaml` 에는 `params` 옆에 **`source_review: {source, pending_human_decision, basis}`** 를 싣습니다 — sources.toml 원천 항목의 그 값 그대로(`pending_human_decision` 은 모든 원천 항목에 필수인 true|false). params_hash 에는 들어가지 않지만 content_id 와 derivation_key(resolved_config_sha256)에는 들어가므로(설계 §6.3 「정체성 입력 ⊆ 캐시 키 입력」), 사람이 권리를 확정하거나 근거 번호를 바꾸고 다시 돌리면 캐시를 재사용하지 않고 새 산출물이 생기며, 「권리 미결 상태로 만든 산출물」은 기록에 남습니다. manifest 필드는 §6.3 고정이라 여기에 둡니다. spine CLI 가 생기면(회차 4) 이 값이 true 일 때 `pmodel status` 에 「권리 미결」을 띄웁니다(설계 §6.6). 2026-10-16 현재 구현된 다섯 원천 중 법령·판례·행정규칙 셋은 D2-0058 로 false, AI Hub 115·016 둘은 true(약관 원문을 corpus 에 고정하기 전 — D2-0061 ⑥, sources.toml)입니다. 정정(2026-10-17): 사람 결정 D2-0082 ③ 으로 AI Hub 전 행이 false(rag_index = poc_only)로 바뀜 — 그 전에 만든 115·016 산출물 6개는 resolved_config 에 true, manifest rights 에 rag_index allow 를 그대로 들고 있습니다(권리 변경 STALE 표시는 spine 이 생길 때; 다시 돌리면 새 산출물).
+
+**resolved_config 와 run_context(계약 판 3 부터, 설계 §6.6)**: `resolved_config.yaml` 은 규칙 판·본문의 함수인 고정 머리 세 줄(규칙 판 5 부터 단계 이름은 머리에 없음)과 해석된 본문만 담고(본문 `params` 에서 `log_level`·`num_workers` 는 뺌), 실제 명령 줄·레시피 파일 경로와 sha256·경로 루트와 그 출처·재실행 명령(`re_run`)은 `logs/run_context.json` 에 둡니다. 그래서 다른 기계·다른 출력 루트·다른 명령 줄로 돌려도 같은 내용이면 content_id 가 같습니다(D2-0059 ①). run_context 의 `origin`(파라미터 → 온 층)은 설계 §6.6 의 층 이름만 씁니다: sources.toml 원천 항목에서 온 값(`source`·`adapter`·`inputs`·`rights`·`id_fields`·`attachments`·`join`, QA 원천은 `origin_method`·`qa_id_fields`·`out_of_scope_subsets`, 계약 판 6 의 `llm_permitted` 원천은 `origin_model` 도 — 이 키를 spine 이 옮기는 일은 spine 쪽 요구)은 `recipe`(recipe 의 run 이 `source_entry` 로 끌어옴), `params_from_config` 로 온 값은 `config`·`config_local`(값이 없어 도구 기본값을 쓰면 `tool_default`), 레시피에 없는 나머지 파라미터는 `tool_default`, `--params` 로 준 실행은 전부 `params_file`. `paths.<루트>.origin` 은 닫힌 네 값 `인자`·`env`·`pmodel.toml`·`기본값` 중 하나로 **시작**하고, 그 뒤는 비거나 공백 또는 `(` 로 시작하는 사람용 설명입니다(예 `env PMODEL_CORPUS`, `pmodel.toml (/경로/pmodel.toml)`, `기본값(pmodel.toml 옆 corpus/)` — spine `pmodel_core/config.py` 와 같은 꼴). `recipe` 는 지금 recipe.yaml 의 `{path, sha256}` 하나이고 sources.toml·config.yaml·config.local.yaml 의 흔적은 없습니다 — 실행 문맥 기록이라 정체성과 무관하며, 세 파일의 sha 를 함께 남기는 일은 spine 실행기를 지을 때의 과제로 둡니다.
+
+**같은 실행의 parents 는 정체성에 듭니다(manifest 규칙 판 6, D2-0070)**: resolved_config 본문에 `parents_in_run`(같은 실행 안의 parent 역할 → content_id — raw 는 빈 객체, text 는 `raw`, qa 는 `raw`·`text` — text 를 내지 않는 어댑터(rlhf·trustbench)의 qa 는 `raw` 하나, 선택 parent 규칙)을 적어 content_id·derivation_key 에 넣습니다. 그래서 parent 가 바뀌면 자식 내용이 같아도 새 산출물이 생기고, 같은 content_id 에 정착하면서 manifest `parents` 가 옛 parent 를 가리키는 일(회차 3 의 016 qa)이 생기지 않습니다. spine 이 교차 검사합니다 — `parents_in_run` 의 항목은 모두 manifest `parents` 에 있고, manifest `parents` 의 항목은 모두 `parents_in_run` 이거나 params 안 art 참조의 content_id 입니다(ingest 는 art 참조가 없으므로 둘이 같음). 규칙 판 5 이하의 resolved_config 는 거부됩니다. 키 이름·모양·검사의 정본은 [`spine.md`](spine.md)와 설계 §6.6 입니다.
+
+캐시는 산출물마다 따로 봅니다: raw 완성본이 있고 text 가 없으면 raw 를 다시 만들지 않고 그것을 parent 로 text 만 만들고(qa 도 같은 방식 — parent raw·text 의 content_id 가 qa 의 derivation_key 에 듦), 그 어댑터가 내는 산출물이 모두 있으면 실행하지 않습니다. 산출물 이름은 레시피 `outputs` 가 정합니다. 문서 순서는 id 의 코드포인트 오름차순이고, 샤드 경계는 그 순서와 도구 고정 상수로만 정합니다(워커 수·기계와 무관). 압축은 결정적 설정(단일 스레드·고정 수준)입니다.
+
+**`raw_files` 한 줄**
+
+| 필드 | 뜻 |
+|---|---|
+| `id` | `raw:<path>` (§3) |
+| `path` | corpus_dir 기준 **NFC**·POSIX 상대경로(정체성·정렬·id 의 기준). 풀린 압축의 멤버는 풀린 파일의 경로 |
+| `path_on_disk` | 디스크의 실제 이름이 NFC 가 아닐 때만(예: NFD 파일 이름) 그 실제 상대경로 — 파일을 열 때는 이것이 있으면 이것을 씀. 두 실제 이름이 같은 NFC 경로로 겹치면, 실제 이름을 UTF-8 바이트 순으로 정렬해 첫째는 그대로, 둘째부터 id·path 끝에 `~<실제 이름 UTF-8 바이트의 sha256 앞 8자>` 를 붙이고 `path_nfc_collisions` 로 셉니다 — 파일 내용이 아니라 **이름**의 해시라 내용이 같아도 겹치지 않음 (2026-10-15 첨부 디렉터리에는 NFC 아닌 이름이 없음 ㉠) |
+| `size`·`sha256` | 원천 바이트에서 직접 계산(색인에 적힌 값을 옮기지 않음, 다르면 measure) |
+| `format` | 확장자(소문자로 바꿔 비교) → format 대응표 `types.toml [types.raw_files.enums].format_by_ext`, 표에 없으면 `other` |
+| `magic` | 앞 바이트로 본 실제 용기(pdf·ole·zip·html·…). `format` 과 어긋나면 flag `format_mismatch` |
+| `source`·`rights_ref` | sources.toml 원천 키(둘 다 같은 값, 산출물 안에서 하나) |
+| `origin` | `{dataset, subtype, path, archive?, member?, split?}` — dataset = 원천 키, subtype = `record`(텍스트 원천 파일)·`attach`·`annex`·`annex_pdf`(첨부 색인의 `kind`), archive = 첨부 색인의 원래 압축 이름, split = AI Hub 용 자리(계약 판 4 까지 비움. 계약 판 5: 파일 이름·디렉터리로 split 이 정해지는 QA 원천 — 016·151 의 `TL_`/`VL_` 등 — 은 그 파일의 QA 기록 `src_split` 과 같은 값 `train`·`val`·`test`, 그 밖은 비움) |
+| `attached_to` | 첨부가 딸린 원천 레코드의 main 문서 id 목록(첨부 색인 `rules` 에서). 텍스트 원천 파일·unindexed 는 빈 목록 |
+| `triage` | `{flags[], exclude_reason?, dup_group?, canonical, canonical_of?, convert?, route?, relevance_tier_meta?}` (§5). 이 판에서 `convert`·`route`·`relevance_tier_meta` 는 null |
+
+**`text_jsonl` 한 줄** — Dolma 호환 `{id, text, source, metadata}`
+
+| 필드 | 뜻 |
+|---|---|
+| `id` | §3 |
+| `text` | 방언 v1 Markdown(§4), NFC |
+| `source` | sources.toml 원천 키 |
+| `metadata.render` | `{dialect: "md-v1", renderer: "ingest.<adapter>", version: "<어댑터 렌더 판>"}` |
+| `metadata.doc_kind` | `law_main`·`law_addenda`·`law_annex`·`precedent`·`admrul_main`·`admrul_addenda`·`admrul_annex`. 계약 판 5: `p115_precedent`·`p115_adjudication`(115 SbL 원문)·`mrc016_context`(016 문단 지문). 회차 4 어댑터의 doc_kind 는 §4.6 |
+| `metadata.doc_role` (계약 판 5) | `corpus`(원천이 문서로 배포한 본문 — CPT 원천 후보) \| `qa_context`(QA 레코드 안에 함께 실려 온 지문을 한 벌로 뺀 문서 — SFT 지문 붙이기·PII·보존 판정에만, CPT 제외, D2-0061 ④). 계약 판 5 부터 **모든 문서에 적음**(`ingest.doc_role_rule`). 규칙은 §2.3 「doc_role 배정」. 필드가 없는 계약 판 4 산출물은 하류가 corpus 로 읽음(types.toml) |
+| `metadata.raw_file_id`·`metadata.raw_sha256` | 이 문서를 만든 원천 파일의 raw_files 행 |
+| `metadata.src` | **원천 필드를 원래 이름 그대로**(아래 표). 하류의 판정자는 이 값을 먼저 씁니다(§5) |
+| `metadata.amend_tags` | `[{anchor, tag, kind}]`. kind = `inline_tag`(`amend_tags = metadata` 일 때 본문에서 뺀 `<개정 …>`, tag 는 원문 그대로) 또는 `reference_field`(법령 `조문참고자료` 의 `[전문개정 …]` 등 — 원래 별도 필드라 `amend_tags` 값과 무관하게 언제나 여기). anchor 규칙은 §4.1 「개정 꼬리표」 하나 |
+| `metadata.nfc` | `{changed: bool, class: cjk_compat_ideograph \| other \| null}` — 분류 규칙은 §2.6 NFC 행(배타) |
+| `metadata.triage` | `{flags[], exclude_reason?, dup_group?}` (§5) |
+
+`metadata.src` 에 넣는 원천 필드:
+
+| doc_kind | 필드 |
+|---|---|
+| `law_*` | `기본정보` 의 스칼라 값 전부(`{content, …코드}` 객체는 `<키>`=content, `<키>코드`=코드로 펼침) + `법령키`. annex 는 그 별표의 `별표키`·`별표번호`·`별표가지번호`·`별표구분`·`별표제목` 추가 |
+| `precedent` | 본문 필드(`전문`·`판시사항`·`판결요지`)를 뺀 열 전부: `판례정보일련번호`·`사건명`·`사건번호`·`선고일자`·`선고`·`법원명`·`사건종류명`·`판결유형`·`참조조문`·`참조판례`·`데이터출처명` + 조인한 `사건종류코드`(짝이 없으면 null·`join_unmatched`, 값이 비면 null·`join_empty_values`) |
+| `admrul_*` | `행정규칙기본정보` 의 스칼라 값 전부. annex 는 별표 필드 추가 |
+
+types.toml `metadata.source_identity`(pbench `holdout --ids-only` 가 요구, D2-0038)는 이 중 **반드시 있어야 할 식별 필드**를 검사합니다. 그 목록은 원천 고유 어휘라 spine 이 아니라 sources.toml 원천 항목의 `id_fields` 에 있고, 레시피가 파라미터 `id_fields` 로 넘깁니다.
+
+계약 판 5 의 새 doc_kind 의 `metadata.src` 는 §4.6 어댑터 표에 있습니다(원천 필드를 원래 이름 그대로 — 같은 원칙).
+
+**`qa_jsonl` 한 줄**(계약 판 5, 사람 말: QA 기록) — 원천이 배포한 질문·답·라벨을 **해석하지 않고 구조화**합니다. 원문은 복사하지 않고 `doc_ref` 로 위 `text_jsonl` 문서를 가리킵니다. 키의 형·닫힌 목록·kind 별 필수 필드의 정본은 types.toml `[types.qa_jsonl]`(`enums`·`kind_shape`)입니다.
+
+| 필드 | 뜻 |
+|---|---|
+| `id` | `qa:<source>:<src_item_id>` (§3) |
+| `source` | sources.toml 원천 키 |
+| `kind` | `free`·`summary`·`boolean`·`choice`·`span`·`unanswerable`·`label`·`relation`·`preference`·`graded`·`prompt_only` — 원천 하위 이름을 어댑터 표(§4.6)대로 옮긴 것 |
+| `prompt` | `{question, instruction, options[{text, src_pos}], context_mode}` — 키는 언제나 모두 있음(해당 없으면 null·빈 목록). `options` 는 **원천 순서 그대로**(`src_pos` 0 부터), 섞지 않음. `context_mode` = `embedded`(지문이 QA 레코드 안에 있었음) \| `ref`(원천 문서를 식별자로 가리킴) \| `none`(지문 없음) |
+| `answer` | `{text, label, polarity, choice_index, spans[], plausible_spans[], labels[{field, value}], triples[], ranking[{text, src_pos, rank}], grades[{src_pos, label, score}], unanswerable}` — 키는 언제나 모두 있음. kind 마다 값이 있어야 할 키는 types.toml `kind_shape`. `spans`·`plausible_spans` = `{start, end, text}`(doc_ref 문서 text 기준 코드포인트 — §4.5 로 다시 잰 값). 스팬 `text` 는 렌더 문서의 그 구간 글자라 `answer.text`(원천 답 문자열 NFC)와 공백이 다를 수 있음(렌더 판 4 ⑬⑭ 공백 대조) — 원천 값이 다르면 `metadata.src` 에 원래 필드 이름으로 남음(D2-0113 ②). 답 없음 문항의 원천 「그럴듯한 오답 스팬」은 `plausible_spans`(`spans` 는 빈 목록) |
+| `evidence` | `[{text, start, end, src_field}]` — 원천의 근거 발췌(115 `summ_contxt`·`summ_pass`, MRC `clue_text`). 문서에서 찾으면 오프셋, 못 찾으면 null + flag `evidence_unlocated` |
+| `doc_ref` | `{doc_id, src_key, src_value, resolved}` 또는 null(context_mode = none). `src_key`·`src_value` = 원천 문서를 가리키는 원천 필드와 값(보존 판정이 문서 단위로 따라가는 열쇠). 짝 문서가 이 실행에 없으면 `resolved = false`·`doc_id = null` + flag `doc_ref_unresolved` |
+| `group_id` | 한 원문에 딸린 QA 묶음(같은 문단·같은 원천 레코드) — `<source>:<묶음 키>`, 묶음 키는 어댑터 표 |
+| `metadata.subset` | 어댑터의 하위 이름(파일 묶음·QA 유형, 어댑터 표의 닫힌 목록) |
+| `metadata.src` | 원천 필드를 원래 이름 그대로(스칼라·스칼라 목록. 중첩 객체는 잎 이름으로 펴고, 잎 이름이 겹치면 `<부모>.<잎>`). 원천 오프셋(`answer_start` 등)도 원래 값으로 여기 |
+| `metadata.src_split` | `train`·`val`·`test`·`none`(원천이 split 을 주지 않음)·`unknown`(줬으나 이 사본에서 복원 못 함). **기록만** — 학습·평가 배정은 pbench 가 문서·사건 단위로(D2-0061 ②, config `qa.source_split = record_only`). AI Hub 원천에서는 `test` 가 나오지 않음 — 설명서의 학습 80·검증 10·테스트 10 중 테스트 10% 가 배포되지 않음[추론](배포분 = 하위마다 선언의 90.0%, D2-0077 ②④). 값은 다른 원천을 위해 둠 |
+| `metadata.src_item_id` | 원천 문항 id. 없으면 `<원천 레코드 키>:<원천 목록 안 위치, 1부터>`(어댑터 표) |
+| `metadata.origin_method` | `human`·`llm_permitted`(계약 판 6)·`llm_assisted`·`unknown` — 파라미터 `origin_method`(sources.toml 원천 항목) 그대로. unknown = 설명서 미확보 또는 설명서에 작성 주체 미기재(D2-0077 ①; 그 자체로 제외 아님 — 설명서를 확인했어도 작성 주체가 없으면 unknown), llm_permitted = LLM 생성이고 생성 모델 약관이 출력 사용을 허용함을 사람이 확인한 원천(D2-0068 ①③ — 「생성 출처 불명」이 아니므로 `qa.unknown_origin` 대상 아님), llm_assisted = 모델 생성·보조가 드러났으나 생성 모델·약관을 확인하지 못한 원천 — prep 이 config `qa.unknown_origin` 으로 학습·평가에서 뺌(D2-0061 ⑦; 지금 RAG·RLHF) |
+| `metadata.origin_model` (계약 판 6) | 생성 모델 이름(str) ⇔ `origin_method = llm_permitted`, 그 밖에는 null — 파라미터 `origin_model`(sources.toml 원천 항목) 그대로(D2-0068 ① 「레코드마다 생성 모델명」). 한 원천 안에서 레코드마다 생성 모델이 다른 원천은 그 어댑터 계약이 원천 필드에서 읽는 규칙을 더함(지금 해당 원천 없음) |
+| `metadata.raw_file_id`·`metadata.raw_sha256` | 이 기록을 만든 원천 파일의 raw_files 행 |
+| `metadata.offset_method` | `mapped`·`searched`·null — 오프셋을 옮긴 방법(§4.5). **기록 하나에 하나**: 그 기록의 오프셋(답 스팬·그럴듯한 오답 스팬·근거) 중 하나라도 `searched` 면 `searched`, 모두 `mapped` 면 `mapped`(가장 약한 방법으로 접음), 오프셋이 하나도 없으면 null. `ingest.qa_offset_recheck` 가 이 규칙으로 다시 계산 |
+| `triage` | `{flags[], exclude_reason, dup_group}` (§5.2) |
+
+**QA 기록은 CPT 본문이 아닙니다.** Q·A 문자열은 CPT 에 들어가지 않고(D2-0052), SFT·RL·선호·평가로만 갑니다(prep `clean_qa_jsonl` → derive). 지문도 QA 레코드 안에서 온 것(`qa_context`)은 CPT 에 쓰지 않습니다(D2-0061 ④).
+
+### 2.3 파라미터
+
+스키마의 정본은 pydantic 모델 `RegisterParams` 이고 tool.toml `[parameters]` 는 그 생성물입니다(§7). 값은 레시피. 요약:
+
+| 이름 | 값 | 어디서 오나 |
+|---|---|---|
+| `source` | sources.toml 원천 키 | recipe `source_entry` |
+| `adapter` | 등록된 어댑터 이름(구현: law·precedent·admrul·p115·mrc016) | sources.toml `adapter` |
+| `inputs` | corpus_dir 기준 glob 목록 | sources.toml `location` |
+| `attachments` | `{index, base, scan}` 또는 없음(admrul 만). index = 첨부 색인, base = 색인 path 의 기준, scan = unindexed 를 찾는 디렉터리 | sources.toml `attachments` |
+| `join` | `{index, key, source_key, fields}` 또는 없음(precedent 만) | sources.toml `join` |
+| `id_fields` | `[{doc_kind, field, nullable}]` — metadata.src 에 반드시 있어야 할 식별 필드 | sources.toml `id_fields` |
+| `rights` | 행위 10개(spine `RIGHT_ACTIONS` — 판 7 에서 serve_passage·cross_border_process·release_weights 추가) → deny/poc_only/allow, 없는 키 = deny. **캐시 키에 들어감** — 권리를 바꾸고 다시 돌리면 새 산출물(새 rights)이 생기고, 기존 산출물은 불변으로 남아 그 하류에 STALE(권리 변경)이 붙음(설계 §7, D2-0031 ③) | sources.toml 행위 값 |
+| `amend_tags` | `metadata` \| `inline`. law·admrul 에 필수, 그 밖의 어댑터는 값 없음 | config `convert.amend_tags`(추천 metadata, Q2-010) |
+| `history_versions` | `include` \| `register_only`. admrul 에 필수, 그 밖의 어댑터는 값 없음. 행정규칙 연혁 판(원천 필드 `현행여부 = N`)을 `register_only` 면 raw_files 에만 등록(`exclude_reason = noncurrent_version`)하고 그 레코드의 문서(main·부칙·별표)를 내지 않음, `include` 면 문서를 내고 flag `noncurrent_version` 만 붙임(§5) | config `sources.use.admrul_history_versions`(사람 결정 D2-0058 ③ = register_only) |
+| `split_restore`·`route_assignment`·`relevance_meta` | 이 판은 `none` 만 | 도구 기본값 |
+| `log_level`·`num_workers` | 결과에 영향 없음(캐시 키에서 제외) | 도구 기본값 |
+
+**계약 판 5 파라미터**(회차 3 에서 `RegisterParams` 에 더하고 `toolspec --write` 로 `[parameters]` 를 다시 생성함. 확장 키 `adapters`·`implemented` 는 모델의 `json_schema_extra`):
+
+| 이름 | 값 | 쓰는 어댑터 | 어디서 오나 |
+|---|---|---|---|
+| `adapter`(확장) | enum 에 `p115`·`p019`·`p114`·`mrc016`·`mrc151`·`rlhf`·`trustbench` 를 더함(`implemented` 는 구현된 것만) | — | sources.toml `adapter` |
+| `qa_extract` | `all` \| `police_only` \| `metadata_only`, nullable. **구현: `all`** = 그 원천의 QA 를 전부 QA 기록으로(D2-0061 ①). `police_only`·`metadata_only` 는 config 의 대안값 자리(고르면 `param_value_not_implemented`). 범위 밖은 이 값이 아니라 아래 두 파라미터로 | `[adapters].produces_qa` 의 어댑터에 필수, 그 밖에는 값 없음 | config `qa.collect` — recipe `params_from_config` |
+| `origin_method` | `human` \| `llm_assisted` \| `unknown`(계약 판 6 에서 `llm_permitted` 추가 — 아래 표) — 모든 QA 기록의 `metadata.origin_method` 로 그대로 | QA 어댑터에 필수 | sources.toml `origin_method`(사람이 설명서 확인 전에는 `unknown`. 정정 2026-10-17: 설명서를 확인했어도 작성 주체가 적혀 있지 않으면 `unknown` — D2-0077 ①) |
+| `qa_id_fields` | `[{subset, field, nullable}]` — `metadata.subset` 별로 `metadata.src` 에 반드시 있어야 할 원천 식별 필드(types.toml `qa.source_identity`). `id_fields`(문서용, doc_kind 별)와 같은 뜻을 QA 의 하위 단위로 | QA 어댑터 | sources.toml `qa_id_fields` |
+| `out_of_scope_subsets` | 하위 이름 목록(어댑터 표의 닫힌 목록) 또는 `["all"]`(원천 전체), 기본 빈 목록 — 원천 항목이 과제 범위 밖으로 적은 하위(D2-0061 ①: 019 약관 = `["terms"]`, 114 세법 지식관계 = `["all"]`). **파일 단위로 판정되는 하위만** 쓸 수 있음(raw_files 행이 파일 단위라 「등록만」 표시를 파일에 붙이므로 — 어댑터 표의 하위가 파일 안 단위면 `params.subsets_known` 이 거부) | 하위 이름이 있는 어댑터 | sources.toml `out_of_scope_subsets` |
+| `out_of_scope_mode` | `register_only` \| `include`, nullable. **구현: `register_only`** = 그 하위의 레코드를 raw_files 에만 등록(`exclude_reason = out_of_scope`)하고 문서·QA 기록을 내지 않음. `include`(내고 flag `out_of_scope` 만)는 **이 판 미구현** — 고르면 `param_value_not_implemented`(표시 재계산 `triage_recheck` 까지 함께 지어야 해서 범위 밖 하위가 있는 019·114 어댑터와 같이 회차 4). `out_of_scope_subsets` 가 비지 않으면 필수, 비면 값 없음 | 위와 같음 | config `qa.out_of_scope`(D2-0061 ① = register_only) |
+
+- `history_versions`(D2-0058 ③)와 같은 모양입니다: 「등록만」은 raw_files 의 사유 표시로 남기고 문서를 내지 않습니다 — 문서로 내고 표시만 하면 하류가 표시를 빠뜨리는 순간 범위 밖 자료가 학습에 섞입니다.
+- 원천 split 은 파라미터가 아니라 **어댑터 규칙**으로 기록합니다(§4.6 의 「src_split」 열: 파일 이름 `TL_`/`VL_`, 원천 디렉터리, 원천 필드). 원천이 split 을 줬으나 corpus 사본에서 사라진 원천(115 쟁점 QA)은 `unknown` 이고, corpus 안에 고정한 zip 멤버 목록·CRC 매니페스트로 복원하는 일은 `split_restore = zip_crc_manifest`(T-15)의 몫입니다 — 그 매니페스트가 115 에는 아직 corpus 에 없습니다(2026-10-16 ㉠: `source/MANIFEST.tsv` 는 형사법·행정법·019·신뢰성 벤치에만).
+- 원천 split 을 믿지 않는 까닭: 공식 split 이 같은 문서를 Train·Val 로 가릅니다(016 Val 문서 97.1% 가 Train 에도, `docs/research/2026-10-16_qa-data.md` §1.1 ②). 그래서 ingest 는 기록만 하고 flag `split_conflict` 와 measure `qa_split_conflict_docs` 로 그 크기를 보입니다.
+
+**계약 판 6 파라미터**(2026-10-16 — `RegisterParams` 에 반영했고 tool.toml `[parameters]` 는 `toolspec --write` 로 다시 생성한 판 6 모양):
+
+| 이름 | 값 | 쓰는 어댑터 | 어디서 오나 |
+|---|---|---|---|
+| `origin_method`(확장) | enum 에 `llm_permitted` 를 더함 → `human` \| `llm_permitted` \| `llm_assisted` \| `unknown`. `llm_permitted` = LLM 이 만든 공개 데이터 중 **생성 모델 약관이 출력 사용을 허용함**을 사람이 확인한 것(D2-0068 ①③: Qwen·Gemma 계열 등 허용, GPT·Claude·Gemini·Llama 출력 유래는 쓰지 않음 — 판단 규칙의 정본은 sources.toml 머리) | QA 어댑터에 필수(계약 판 5 와 같음) | sources.toml `origin_method` |
+| `origin_model` | 생성 모델 이름(비지 않은 문자열), nullable. 모든 QA 기록의 `metadata.origin_model` 로 그대로. `origin_method = llm_permitted` 일 때만 필수, 그 밖에는 값 없음(`param_not_applicable`) | QA 어댑터(`llm_permitted` 일 때) | sources.toml `origin_model`(spine 이 원천 항목에서 옮기는 키에 추가 — spine 쪽 요구) |
+
+**계약 판 7 안건 — 파일럿 표준 옵션 `sample`**(설계 원칙 10 D2-0093, 설계 §2.3 규칙 9·§11). **확정 문안은 §12.4(2026-10-18, 4b 에서 구현)** — 아래는 옛 초안이고 두 곳이 어긋나면 §12.4 가 맞습니다(바뀐 것: 고르는 순서가 내용 sha256 순 → 경로 sha256 순, `fraction` 범위 0 < p < 1 → 0 < p ≤ 1, join·split 색인은 표본 파일이 가리키는 것만 → 전부 읽고 짝짓기만 표본 레코드로(첨부는 표본 레코드의 색인 행만 — 그대로), 메모리 외삽은 선형 → 기본은 늘리지 않음(단계마다 주석), 표본 목록을 measures 에 따로 두지 않고 raw_files 행이 그 목록, measure 이름 `ingest.sample`·`ingest.extrapolated_full`·`ingest.peak_rss_mb`, 표본 실행의 status 파일 `status.sample.json`):
+
+| 이름 | 값 | 쓰는 어댑터 | 어디서 오나 |
+|---|---|---|---|
+| `sample` | 없음(전체 — 기본) \| `{files: N}` \| `{fraction: p}`(0 < p < 1). 파일럿 실행: `location` 에서 찾은 원천 파일 가운데 **sha256 오름차순**(경로 순서가 아니라 내용 해시 순 — 디렉터리 하나에 몰리지 않고 결정적)으로 앞의 N개(또는 ⌈p × 전체⌉개)만 등록·렌더. 첨부(admrul)·join(precedent) 색인과 split 복원 색인은 표본 파일이 가리키는 것만. **결과에 영향을 주므로 캐시 키에 듦**(`log_level`·`num_workers` 와 다름) — 파일럿 산출물과 전체 산출물은 다른 derivation_key 라 서로 재사용되지 않음 | 모든 어댑터 | 실행 옵션 `--sample files:<N>\|fraction:<p>`(레시피 값이 아님 — 이름·값 꼴의 정본은 설계 §11 실행기 행; 진입 명령은 spine 이 생기면 `pmodel run <단계> --sample …`, 그 전에는 도구 직접 호출 `python -m pmodel_ingest register … --sample …` — spine 이 같은 run 의 파라미터에 얹어 넘김). ★ 지금은 미구현(판 7) |
+
+- **같은 검사**: precheck·postcheck 는 전체 실행과 같은 목록을 돌립니다. 바뀌는 것은 「전수」의 모집단 하나 — `raw_files` 의 수지 대사(location 의 파일 전수 등록)는 **표본 목록 전수**로 대조하고, 표본 목록(경로·sha256)을 `measures.json` 에 남겨 postcheck 가 다시 셉니다. census 의 원천 선언값 대조(예: 배포분 = 선언의 90%)는 파일럿에서 알림으로만(표본이라 비율이 맞지 않음).
+- **외삽 기록**: 파일럿 manifest 의 measures 에 `pilot_sample`(files·fraction·전체 파일 수·표본 바이트 비율), `elapsed_s`·`peak_rss_mb`, `extrapolated_full_elapsed_s`·`extrapolated_full_peak_rss_mb`(바이트 비율로 선형 외삽 — 외삽식 이름도 함께). 전체 실행의 실측이 외삽의 2배를 넘으면 멈추고 원인을 보는 규칙(D2-0093 ⑤)은 spine 의 알림 몫이며 ingest 는 값만 냅니다.
+- **하류 차단**: 표본 산출물의 `resolved_config` 본문(산출물 디렉터리 — manifest 가 가리킴)에 `sample` 이 남으므로 소비 도구 precheck 가 전체 실행의 입력으로 받지 않고 spine 은 승격을 받지 않음(설계 §2.3 규칙 9) — ingest 는 값만 정확히 남기면 됨.
+- `--stop-after-chunks`(재개 시험용 숨은 인자, §11.6 2)와 다릅니다 — 그것은 중단·재개 시험이고 `sample` 은 끝까지 도는 작은 실행입니다.
+
+**doc_role 배정**(계약 판 5, D2-0061 ④ — `ingest.doc_role_rule` 이 다시 계산해 대조):
+
+| 문서 | doc_role | 근거 |
+|---|---|---|
+| law·precedent·admrul 의 모든 문서 | `corpus` | 원천이 문서로 배포한 본문 |
+| 원천이 **독립 문서 파일로 따로 배포한 전문** — 115 SbL 원문(판례·재결례), AI Hub 형사법·행정법 원천 CSV(회차 4), 019 원천 XML(회차 4, [해석]) | `corpus` | QA 가 식별자로 가리킬 뿐인 원천 문서(D2-0061 ④ [해석]). 보존 문서는 차단목록 ID 층이 사건 단위로 뺌 |
+| **QA 레코드 안에 함께 실려 온 지문** — 016·151 MRC 문단, 민사법 LLM 레코드의 `sentences`(회차 4) | `qa_context` | 한 벌로 접어(§4.5 ③) SFT 지문 붙이기·PII·보존 판정에만. CPT 제외 |
+| RAG 문서의 청크(회차 4d) | `qa_context`(**확정 — 사람 결정 D2-0099 ①, Q2-047 닫힘: 예외 없음**) | 청크 `contents[{text, QA[]}]` 는 016 문단 `paragraphs[{context, qas[]}]` 과 같은 배포 구조라 규칙상 qa_context(그래야 `qa.embedded_context_role`·`ingest.doc_role_rule` 로 다시 계산됨). 그런데 기존 계획(config `sources.use.rag_briefing`·`council_minutes`, training-volume T2·T3)은 이 본문을 CPT 원천으로 둠 — 이 예외를 사람이 두지 않기로 함(D2-0099 ①) — 같은 본문은 `aihub_121_corpus`(말뭉치 원본 — 청크 본문의 83% 가 문자 단위로 같음, D2-0080 ⑦)의 corpus 문서로 CPT 에 들어가고, `rag_briefing`·`council_minutes` 가 가리킬 재료도 그 원본(config `rag_qa` 주석, prep·mix 계약) |
+
+판정자는 원천의 **배포 구조**(문서가 독립 파일·독립 레코드로 왔나, QA 레코드의 필드로 왔나)이고 내용 휴리스틱을 쓰지 않습니다. 같은 지문이 corpus 문서로도 있으면(예: 민사법 지문 = 판례 정본) 정확·근접 중복은 prep 이 사건 레지스트리·dedup 으로 처리합니다 — ingest 는 표시만 합니다(§5).
+
+### 2.4 경계 검사
+
+**시작 전(precheck)** — 실패 항목을 한 번에 모아 보고하고 종료코드 2. 항목마다 「무엇이 없고, 어디서 만들며, 어떤 명령으로」를 적습니다.
+
+| 항목 | 설계 §2.4 | 뜻 |
+|---|---|---|
+| `params.outdated` | ⑥ | 제거·개명 키 거부. spine 이 도구 호출 전에 적용. 도구 단독 실행은 pydantic forbid 가 같은 키를 거부 |
+| `params.schema` | ⑥ | RegisterParams 검증 |
+| `params.implemented` | ⑥ | adapter·split_restore·route_assignment·relevance_meta·qa_extract·out_of_scope_mode 가 이 판에서 구현된 값(tool.toml `[parameters]` 의 `implemented` — 지금 out_of_scope_mode 는 `register_only` 만). 실패 = `param_value_not_implemented`(어댑터는 `adapter_not_implemented`) |
+| `params.adapter_applicability` | ⑥ | 어댑터가 쓰는 파라미터에만 값(amend_tags = law·admrul, history_versions = admrul, attachments = admrul, join = precedent; 계약 판 5: qa_extract·origin_method = QA 어댑터에 필수, qa_id_fields = QA 어댑터만, out_of_scope_mode ⇔ out_of_scope_subsets 가 비지 않음; 계약 판 6: origin_model ⇔ origin_method = llm_permitted) — 해시에 든 필드는 도구가 읽음(§6.6) |
+| `params.subsets_known` (계약 판 5) | ⑥ | `out_of_scope_subsets`·`qa_id_fields` 의 하위 이름이 그 어댑터의 닫힌 하위 목록(§4.6) 또는 `all` 안, 그리고 `out_of_scope_subsets` 의 하위는 §4.6 에서 **파일 단위**로 적힌 것만 — 오타가 「범위 밖 없음」으로 조용히 통과하지 않게. 실패 = `param_not_applicable` |
+| `inputs.globs_resolve` | ② | glob 마다 파일 ≥ 1, admrul 의 첨부 index·base·scan, precedent 의 join.index 존재 |
+| `inputs.schema_probe` | ② | parquet 은 모든 파일의 열 목록, JSON 은 정렬한 첫·끝 파일의 최상위 키. 계약 판 5: 하위가 여럿인 QA 어댑터(115 처럼 한 디렉터리에 세 모양)는 하위마다 첫·끝 파일, CSV 는 머리 줄의 열 이름. 어댑터별 확인 키와 016 의 예외(머리 65,536 바이트만)는 표 아래 |
+| `rights.store_allowed` | ④ | `rights.store` ∈ {allow, poc_only}. download 는 collect 의 일이라 보지 않음. poc_only 가 지금 과제 목적(config `project.purpose`)에서 허용되는지는 도구가 아니라 **spine 이 레시피 해석 때** 판단(purpose = deploy 면 그 run 을 막음) — 도구는 공용 설정을 읽지 않음(§2.3 규칙 2) |
+| `rights.actions_known` | ④ | 행위 이름·값이 닫힌 목록 안 |
+| `env.python_deps`·`env.offline`·`env.disk_free` | ⑦ | pyarrow·zstandard, 출력 여유 공간(첨부는 복사하지 않으므로 텍스트 원천 크기 기준). `env.offline` 은 알림 항목(실패하지 않음) — 오프라인 env 를 보고하고 실행은 그 값을 스스로 켬. ingest 의 지금 명령(register)은 네트워크를 쓰지 않습니다(tool.toml `network = false`). 수집기를 collect 명령으로 이식할 때 명령별 `network` 표기와 `network_required` 오류를 함께 들입니다 |
+| `output.dir_writable`·`output.by_key` | ⑧ | 같은 derivation_key 완성본이 있으면 실행하지 않고 돌려줌, partial 이면 재개. 그 완성본의 파일이 manifest 와 다르면(옮기다 깨짐·손으로 고침) 재사용하지 않고 `artifact_check_failed` 로 멈춤(precheck 실패, 종료코드 2) |
+| (해당 없음) | ①③⑤ | 입력 산출물·간선 제약·철회 상류가 없음 |
+
+**`inputs.schema_probe` 의 어댑터별 확인**(계약 판 6 에서 본문으로 올림 — 회차 3 구현이 정한 것, D2-0069 ⑧). 실패는 모두 `input_schema_mismatch`.
+
+| 어댑터 | 볼 파일 | 확인 |
+|---|---|---|
+| `law`·`admrul` | 정렬한 앞·뒤에서 각각 **읽히는 첫 파일**(빈 응답 스텁·깨진 파일은 건너뜀, 앞뒤 200개까지 — 스텁 하나가 원천 전체를 막지 않게) | 최상위 객체에 `법령`(law)·`AdmRulService`(admrul). 둘 다 못 찾으면(전부 스텁·깨짐) 형식 문제가 아니라 데이터 문제라 여기서 멈추지 않고 실행의 `no_documents` 로 |
+| `precedent` | 모든 parquet 파일 | 스키마에 §2.1 의 열 14개가 모두 있음 |
+| `p115` | 하위(파일 이름 — `SbL_`·`Other_`·그 밖)마다 정렬 첫·끝 파일 | 쟁점 QA = 최상위 `info`·`jdgmnInfo`, 질의회신 = `id`·`question`·`answer`, SbL = `사건번호` + `판례일련번호`·`행정심판재결례일련번호` 중 하나 이상 |
+| `mrc016` | 모든 파일의 이름 + 하위마다 정렬 첫·끝 파일 | 이름이 `{TL,VL}_<하위>.json`(하위 = §4.6 닫힌 목록)이고, 파일이 수백 MB 라 **전체를 파싱하지 않고 머리 65,536 바이트 안에 최상위 `"data": [` 가 있는지만** 봄. 위의 「최상위 키」 확인보다 약한 확인입니다 — 나머지 형식(`data[]` 원소의 키)은 raw 단계의 전체 파싱이 레코드 `parse_error` 로 표시합니다(시작 전 검사가 전량 파싱을 두 번 하지 않게) |
+
+**종료 시(postcheck)** — 산출물마다. 통과해야 manifest 를 씁니다. 목록은 types.toml 의 `checks ∪ requires` 전부 + 도구 고유 + 공통입니다(tool.toml `[[produces]].postcheck`).
+
+| 산출물 | 타입에서 온 것 | 도구 고유 |
+|---|---|---|
+| raw_files | 샤드 규약·줄 파싱·필수 필드·id 유일·id 순서·경로 NFC 상대·닫힌 목록·rights_ref 단일·정본 짝·경로 일관 + 하류(convert) 요구 `entry.files_exist_size_match` | `ingest.census_closure`(입력 파일 = 행; 첨부 색인 행 = 짝지은 행 + 디스크에 없는 행; 첨부 디렉터리 파일 = 짝지은 파일 + unindexed), `ingest.sha256_from_bytes`, `ingest.raw_triage_recheck`(파일 앞 바이트·이름·색인만으로 magic·flags·exclude_reason·canonical 짝을 다시 계산해 기록값과 같음. 예외: `noncurrent_version` 은 원천 레코드의 `현행여부` 필드와 resolved_config 의 `history_versions` 로, 계약 판 5 의 `out_of_scope` 는 어댑터 표의 하위 판정(파일 단위)과 resolved_config 의 `out_of_scope_subsets`·`out_of_scope_mode` 로 다시 계산) |
+| text_jsonl | 샤드 규약·줄 파싱·필수 필드·id 유일·id 순서·NFC·비지 않음·render·triage 모양·doc_role 값(계약 판 5) + 하류 요구 `metadata.source_identity`(pbench)·`dialect.md_v1_syntax`(prep) | `ingest.raw_file_ref`, `ingest.record_document_closure`(law·precedent·admrul: main 문서 + 파싱 실패 + 빈 응답 스텁 + 연혁 판 제외 + 범위 밖 제외 = 읽은 레코드; QA 어댑터는 부등식만 — 문서를 낸 레코드 + 제외 레코드 ≤ 읽은 레코드, 등식은 qa 쪽 `ingest.qa_record_closure`), `ingest.triage_recheck`(출력의 text·metadata·parent raw_files 만으로 triage 표시를 다시 계산해 기록값과 같음 — 스텁·빈 본문이 표시 없이 남거나 없는 표시가 붙으면 실패), `ingest.whitespace_rule`(§4.1), `ingest.render_identity`, `ingest.doc_id_rule`, `ingest.doc_role_rule`(계약 판 5: 모든 문서에 doc_role, §2.3 배정 규칙으로 재계산한 값과 같음) |
+| qa_jsonl (계약 판 5) | 샤드 규약(`records/`)·줄 파싱·필수 필드·id 유일·id 순서·NFC·닫힌 목록·kind 별 모양·원래 위치 순열·doc_ref 모양·doc_ref 해결(parent text 에 문서 있음)·스팬 대조(parent text 의 `text[start:end] == span.text`, 전수) + 하류 요구 `qa.source_identity`(pbench)·`qa.embedded_context_role`(mix 의 CPT 제외 — embedded 레코드의 문서는 qa_context) | `ingest.raw_file_ref`, `ingest.qa_item_closure`(읽은 QA 문항 = QA 기록, 제외 표시 포함), `ingest.qa_record_closure`(QA 어댑터의 레코드 수지 — 문서 또는 QA 기록을 낸 레코드 + 파싱 실패 + 스텁 + 연혁 판 + 범위 밖 + 아무것도 내지 않은 레코드(`qa_records_without_output`) = 읽은 레코드; text 단계엔 qa 가 없어 등식은 여기서, text 쪽 `record_document_closure` 는 QA 어댑터에서 부등식만), `ingest.qa_id_rule`, `ingest.qa_triage_recheck`, `ingest.qa_offset_recheck`(원천 오프셋에서 §4.5 대로 다시 옮긴 값 = 기록값 — 같은 글자를 다른 자리에서 찾은 것을 잡음), `ingest.qa_context_documents`(qa_context 문서는 모두 embedded QA 기록이 가리킴 — 고아 지문 없음) |
+
+공통: `artifact.measures_present`·`artifact.resolved_config`·`artifact.files_listed`. 각 검사의 정확한 정의는 타입에서 온 것은 types.toml 의 그 줄 주석, `ingest.*`·`artifact.*` 는 tool.toml 의 그 줄 주석입니다. `artifact.measures_present` 는 measures.json 의 키 집합이 `[measures].names` 와 **같음**을 봅니다(빠져도, 남아도 실패).
+
+### 2.5 오류
+
+| 이름 | 언제 | 회복(메시지 셋째 줄) |
+|---|---|---|
+| `input_missing` | glob 이 비었음 | 레시피의 sources.toml 그 원천 location·pmodel.toml corpus_dir 확인. 원천 파일이 이 기계에 없으면 지금 저장소에는 수집기가 없으므로 원천을 가진 기계에서 corpus_dir 아래 같은 상대경로로 옮겨 오고, raw 산출물의 content_id 가 원래 기계와 같은지로 대조. 수집기 이식은 계획 T-05(spine 이 생기면 `pmodel run collect`) |
+| `input_schema_mismatch` | 형식 머리가 다름 | 수집 판 확인, 형식이 바뀌었으면 어댑터를 고친 새 판 |
+| `adapter_not_implemented` | 자리만 있는 어댑터 | 레시피의 config.local.yaml 에서 그 원천의 `sources.use` 를 false 로 또는 레시피 recipe.yaml 의 run 을 뺌. 구현된 어댑터 목록은 tool.toml `[adapters].implemented` 한 곳에만 있고 회복 문구에 옮기지 않음(D2-0071 ③) |
+| `param_value_not_implemented` | 자리만 있는 파라미터 값 | `none` 으로(계약 판 5: `qa_extract` 는 `all` 로 — config `qa.collect`; `out_of_scope_mode` 는 `register_only` 로 — config `qa.out_of_scope`, `include` 는 회차 4) |
+| `rights_store_denied` | store 가 없거나 deny | 지금: `--recipe` 로 준 레시피의 sources.toml 그 원천 항목에 store 를 적음(값은 사람 결정, 근거 번호를 basis 에). spine 이 생기면 `pmodel decide` 원천 권리 입력 |
+| `disk_full` | 여유 부족 | 공간 확보 또는 output_dir 이동 |
+| `no_documents` | 레코드를 하나도 못 읽음 | measures·logs 로 원천 확인 |
+| `postcheck_failed` | register 실행 중 새 산출물의 계약 검사 실패(manifest 를 쓰지 않음) | 결정적 도구라 그대로 재실행하면 같은 실패 — status.json 의 실패 항목을 담당자(도구 결함 → 도구 관리자·저장소 이슈, 원천 결함 → 원천을 마련한 담당)에게 넘기고 고친 판으로 재실행 |
+| `artifact_check_failed` | 이미 있는 산출물이 검사를 통과하지 못함 — ① 단독 재검사(`postcheck --artifact`) 실패(status.json 을 쓰지 않음, 종료코드 1) ② 재사용하려던 완성본이 manifest 와 다름: precheck `output.by_key` 에서 걸리면 precheck 실패(종료코드 2), 실행 중 재대조에서 걸리면 실행 실패(종료코드 1) — ②는 register 실행이라 status.json 을 씀 ③ 부모를 먼저 은퇴함: 재검사가 manifest 의 parent 를 output 에서 찾지 못함 | 산출물은 고치지 않음(불변). 옮기다 깨졌거나 손으로 고쳤으면 은퇴(먼저 `uv run --offline python -m pmodel_core.retire output/ingest/<이름>/<12자>` 점검 — 통과하면 `output/_retired/ingest/<이름>/` 로 이동) 후 같은 레시피로 다시 만듦, 원천을 옮긴 기계면 `--corpus-dir`, 도구 판이 다르면(manifest `producer.tool_version`) 지금 도구로 다시 만들어 비교. ② 는 같은 내용이 같은 자리로 가므로 그대로는 다시 만들 수 없음 — 메시지의 그 완성본을 은퇴(먼저 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 점검)하고 같은 명령을 다시 실행. ③ `output/_retired/ingest/<이름>/` 에 그 부모가 있으면 되돌리거나(`mv output/_retired/ingest/<이름>/<12자> output/ingest/<이름>/`) 이 산출물도 은퇴(회복 문구가 ①②③ 을 나눠 적음; 은퇴 점검 끝 코드는 아래 「은퇴 점검 끝 코드」) |
+
+**은퇴 점검 끝 코드**(`uv run --offline python -m pmodel_core.retire <산출물 디렉터리>`, 정본 `docs/tools/spine.md` 「은퇴 점검」): 끝 코드 **0** = 옮겨도 계보가 안 끊김(통과) · **1** = 막힘(자식 있음 — 자식부터 은퇴. 대상 없음·manifest 를 읽지 못함도 1, 화면의 「막힘 —」 뒤 사유를 봄) · **2** = 입력 오류(인자·output 위치) · **3** = 이미 은퇴됨(옮길 것 없음 — 장부 줄만 남았거나 `_retired/` 안의 경로를 줌) · **4** = 지금 쓰는 산출물(`status.json` 이 가리킴 — 옮기지 않음. 사람이 정말 빼기로 했을 때만 `--allow-current` 를 붙여 다시 점검). `--allow-current` 로 다시 점검해 끝 코드 0 이면 ③ 처럼 옮기고, 그 원천을 다시 쓸 때는 같은 register 를 다시 돌려 새로 만듭니다(그대로 두면 `status.json` 이 옮긴 자리를 가리킨 채 남음). 그래서 qa → text → raw 순서(자식부터)로 점검·이동합니다.
+| `param_invalid` | 스키마 위반·없어진 키 | 메시지의 키 이름·이주 안내대로 config.local.yaml·recipe.yaml 수정 |
+| `param_not_applicable` | 어댑터가 안 쓰는 파라미터에 값, 또는 필요한 값 없음(amend_tags·history_versions·attachments·join; 계약 판 5: qa_extract·origin_method·qa_id_fields·out_of_scope_mode; 계약 판 6: origin_model ⇔ origin_method = llm_permitted), 하위 이름이 어댑터 표에 없음 | recipe.yaml 의 그 run(params_from_config) 또는 sources.toml 의 그 원천 항목(origin_method·origin_model·qa_id_fields·out_of_scope_subsets) 수정, 하위 이름은 §4.6 표에서 확인 |
+| `rights_unknown_action` | 행위 이름·값이 목록 밖 | sources.toml 오타 수정 |
+| `env_missing_dependency` | pyarrow·zstandard 없음 | 저장소 루트에서 `uv sync`(spine 이 생기면 `pmodel setup`) |
+| `paths_unknown` | corpus_dir·output_dir 를 모름(인자·환경변수·pmodel.toml 모두 없음, 또는 pmodel.toml 에 모르는 키) | pmodel.toml 에 corpus_dir·output_dir 를 적거나 `--corpus-dir`·`--out` |
+| `internal_error` | 예상 못 한 예외(도구 결함). commit 단계에서 spine 이 계보(`parents_in_run` 과 manifest `parents` 의 어긋남 등)를 거부한 것도 이 이름 — 도구가 스스로 지은 manifest 가 틀린 것이라 사용자가 고칠 값이 없음(D2-0075 ⑥ 판정, 계약 판 7 §12.8 ⑤) | status.json traceback 을 도구 관리자(저장소 이슈)에게 |
+| `output_not_writable` | output_dir 에 쓸 수 없음 | pmodel.toml output_dir·권한 확인 |
+
+precheck 실패는 종료코드 2, 실행·postcheck 실패는 1 입니다. **status.json 은 실제 실행만 씁니다** — 시작 전 검사만(`--precheck-only`)은 status.json 을 만들거나 바꾸지 않고 결과를 화면과 종료코드(통과 0, 실패 2)로만 알립니다. 점검만 했다고 마지막 실행의 기록(어디에 산출물이 있나)이 지워지면 안 되기 때문입니다. **status.json 규약**: precheck 실패면 `error_type = "precheck"` 이고 `failures = [{item, error, message}]`(error 는 위 표의 이름), 실행·postcheck 실패면 `error_type` = 위 표의 이름 하나. 표에 없는 이름은 쓰지 않습니다(예상 못 한 예외는 `internal_error`). 레코드 하나가 깨진 것은 오류가 아니라 표시입니다 — 도구는 비율이 크다고 멈추지 않습니다(판정은 spine, C3).
+
+### 2.6 measures (census)
+
+이름 목록의 정본은 tool.toml `[measures].names` 이고 전부 필수입니다. **이름 접두**: 모든 measure 이름은 도구 이름 + 점(`ingest.`)으로 시작합니다 — `measures.json` 의 키도 `ingest.documents` 꼴이고, 이 문서의 표는 접두를 줄여 `documents` 로 적습니다. **값의 뜻: `null` = 재지 않음(이 원천·산출물에 해당 없음), `0` = 쟀더니 0**, dict 측정은 잰 경우 빈 dict 가 「쟀는데 없음」. **null 이 되는 경우는 닫힌 목록입니다**(tool.toml `[measures]` 주석이 정본): ① 자기 쪽이 아닌 measure ② `attach_*` ⇔ 파라미터 `attachments` 없음 ③ `join_*` ⇔ `join` 없음 ④ `render_amend_tags_moved` ⇔ `amend_tags` 없음(판례 — `inline` 이면 0) ⑤ `records_history_excluded` ⇔ `history_versions` 없음(법령·판례 — `include` 면 0) ⑥(계약 판 5) `records_out_of_scope_excluded` ⇔ `out_of_scope_subsets` 가 빔(`include` 면 0). 그 밖의 measure 는 자기 쪽에서 언제나 값을 가집니다(그 구조가 없는 어댑터의 `render_*` 도 0). **산출물별 쪽**: 모든 산출물(raw_files·text_jsonl·계약 판 5 의 qa_jsonl)의 measures.json 은 names 전부를 키로 갖고, 자기 쪽이 아닌 measure 는 null 입니다. 쪽의 정본은 tool.toml `[measures].raw_side`(입력 파일·raw 행·첨부 수지·경로 충돌)·`qa_side`(계약 판 5, `qa_*`)·`both`(모든 산출물 — `wall_seconds`, 계약 판 5 부터 레코드 수지 `records_read`·`records_parse_error`·`records_history_excluded`·`records_out_of_scope_excluded` 도: 레코드 판정은 raw 단계가 하고 text 없는 어댑터도 수지를 보여야 하므로. 이름 both 는 계약 판 4 까지의 것 그대로)이고 그 나머지(문서·글자·NFC·triage·렌더·join·doc_role)가 text 쪽입니다. **both 의 값은 산출물마다 같지 않을 수 있습니다**(계약 판 6 에서 선언): `wall_seconds` 는 그 산출물을 만든 단계의 시간이고, `records_parse_error` 는 raw = raw 단계 판정(파일째 읽지 못한 레코드 — raw_files 행에 flag `parse_error`), text·qa = **raw 판정 + 그 단계에서 렌더·파싱하다 읽지 못한 레코드**입니다 — 판례 parquet 행처럼 파일 안 단위의 실패는 렌더할 때만 드러나고 파일 단위인 raw_files 행에 표시할 수 없으므로, 그 산출물의 `logs/render_stats.json`(text)·`logs/qa_stats.json`(qa) 의 `parse_errors` 에 목록으로 남깁니다. 수지 검사(`record_document_closure`·`qa_record_closure`)는 그 산출물의 값을 씁니다. `records_read`·`records_history_excluded`·`records_out_of_scope_excluded` 는 raw 단계 값을 그대로 옮기므로 세 산출물에서 같습니다. 자기 쪽 안의 null 은 위 닫힌 목록 ②~⑥ 뿐입니다 — qa 쪽 measure 는 qa 산출물에서 언제나 값(그 kind 가 없으면 0·빈 dict, 분위 dict 는 세 값 모두 0). **measures.json 에는 measure 이름 → 값만** 둡니다. 설명(`*_meaning` 같은 키)은 넣지 않고, 설명의 정본은 tool.toml `[measures]` 의 줄 주석과 이 표이고, `logs/measures_meaning.json` 은 편의 사본입니다(content_id 밖) — **둘이 다르면 tool.toml 이 맞고** 사본을 다시 만듭니다. 사본은 tool.toml 에서 **기계적으로 옮긴 것**만 담습니다: `[measures].names` 의 이름마다 그 줄 주석(이어지는 주석 줄 포함)을 값으로, 그리고 위의 값 뜻·null 닫힌 목록 주석. 손으로 쓴 설명을 더하지 않으며, 도구 안에 두는 사본(오류 표 `errors.py` 처럼)과 tool.toml 의 일치는 개발 시험이 대조합니다. 산출물 쪽(raw·text·qa)에 따라 내용을 바꾸지 않습니다 — 쪽은 `raw_side`·`qa_side`·`both` 가 정합니다.
+
+**산출물에서 함께 보는 값**
+
+| 어디 | 값 | 뜻 |
+|---|---|---|
+| `measures.json` | `ingest.wall_seconds` | **그 산출물을 만든 단계**의 시간(raw·text·qa 단계 중 하나). 캐시로 재사용된 산출물은 처음 만들 때의 값 |
+| `<output>/_runs/register/<원천>/status.json` | `seconds` | **이번 실행 전체**의 시간(precheck·산출물 단계 전부·postcheck. 캐시 재사용이면 수 초 — 원천별 값은 이 파일의 `seconds` 와 `tools/ingest/README.md` 자원 표, §11.2 「성능」의 단서 참고) — 위와 다른 시간입니다 |
+| `manifest.json` | `provenance_class` | 내용의 출처 등급 — `human`(사람이 쓴 원문, ingest 의 모든 산출물 — QA 기록도 원천이 배포한 것이라 human, 생성 방식은 레코드의 `metadata.origin_method`), `derived`(규칙으로 만든 것), `synthetic`(모델이 생성한 것). 하류의 혼합·평가 오염 규칙이 이 값을 씀 |
+| `manifest.json` | `producer.git_sha` | 만든 저장소 판. `"unknown"` = git 밖에서 돌았거나 `PMODEL_GIT_SHA` 가 없음 — 재현성에는 영향 없음(코드 정체성은 derivation_key 의 소스 digest 가 맡음, 설계 §6.3) |
+
+`dialect_foreign_syntax` 의 키(닫힌 목록, 값 = 그런 줄의 수): `emphasis`(`**`·`__`·`*x*`), `link`(`](`·`<http…>`·맨 URL), `image`(`![`), `footnote_ref`(`[^`), `inline_code`(백틱), `blockquote`(줄머리 `>`), `html_tag`(`<태그>` 모양, 꼬리표 제외), `html_entity`(정규화 3 뒤에도 남은 엔티티 모양), `cdata_marker`(정규화 1 뒤에도 남은 표지 — 0 이어야 정상), `pipe_line`(줄머리 `|`, 렌더러 표 밖). 들여쓰기 코드·두 칸 강제 줄바꿈은 공백 규칙이, setext 헤딩·수평선·ATX 헤딩·울타리·HTML 주석은 무력화가 막으므로 집계 키가 없습니다.
+
+| 묶음 | measure | 사람에게 주는 것 |
+|---|---|---|
+| 건수 | `input_files`·`input_bytes`·`records_read`·`records_parse_error`·`records_history_excluded`·`documents`·`documents_by_kind`·`raw_entries`·`raw_bytes`·`raw_by_format` | 원천별 규모, 레코드 ↔ 문서 수지. `records_history_excluded` = 연혁 판이라 문서를 내지 않은 레코드(`history_versions = register_only`). 그 레코드는 렌더하지 않으므로 text 쪽의 렌더에서 세는 measure(글자 수·`unrendered_source_chars`·NFC·triage·렌더 계수)에는 들어가지 않습니다 — 예: 연혁 판에만 있는 NFC 변경은 `nfc_changed_records` 에 0. 수지에는 `records_read` 와 이 measure 로만 나타남 |
+| 글자 수 | `source_text_chars`·`text_chars`·`text_chars_by_kind`·`unrendered_source_chars` | 렌더 전후 코드포인트 — 둘의 차이가 크면 렌더가 무언가를 잃은 것. `unrendered_source_chars` = {원천 필드: 글자 수} — 읽었으나 어떤 문서에도 넣지 않는 텍스트 필드(법령·행정규칙의 `개정문`·`제개정이유` 등, 신구조문·개정문은 학습 제외 대상 §6.7)를 census 에 보이게 함 |
+| 스텁·제외 | `exclude_reason_counts`(문서: empty_body·body_in_attachment)·`triage_flag_counts`·`raw_exclude_reason_counts`(raw: response_stub·junk_file·noncurrent_version·out_of_scope)·`raw_flag_counts` | 「빈 응답 스텁」 건수는 raw 쪽 `raw_exclude_reason_counts.response_stub`(스텁은 문서가 되지 않음), 빈 본문 건수는 문서 쪽 |
+| 정규화 | `cdata_markers_removed`·`html_entities_unescaped`·`path_nfc_collisions` | §4.1 정규화 1·3 의 적용 수, raw 경로 NFC 충돌 수(§2.2) |
+| NFC | `nfc_changed_records`·`nfc_changed_by_class` | 레코드 단위, 렌더에 들어간 텍스트 필드 기준. 분류는 배타적: 바뀐 글자가 전부 한자 호환 글자(U+F900–FAFF, U+2F800–2FA1F)면 `cjk_compat_ideograph`, 하나라도 다른 글자가 섞이면 `other`. NFC 가 호환 글자를 통합 글자로 바꿔 독음 구분이 사라지는 영향이 앞 칸에 따로 잡힘 |
+| 중복 | `dup_groups`·`dup_documents`·`raw_dup_groups` | 정확 중복 묶음(지우지 않음, §5) |
+| 첨부 수지 | `attach_index_rows`·`attach_rows_missing`(+`_list`)·`attach_unindexed_files`·`attach_sha256_mismatch`·`attach_noncanonical` | 색인 ↔ 디스크 대조 |
+| 렌더 | `render_heading_fallback`·`render_box_table_fallback`·`render_html_table_flattened`·`render_table_fallback_by_reason`·`render_empty_headings_dropped`·`render_items_unsplit`·`render_amend_tags_moved`·`render_escaped_lines`·`dialect_foreign_syntax`·`doc_id_collisions_resolved`·`join_unmatched`·`join_empty_values` | 렌더 규약이 원천에서 무엇을 복원하지 못했나 |
+| 기타 | `wall_seconds` | |
+
+**QA census**(계약 판 5, qa 쪽 — D2-0060 「QA 현황을 조사」, 검토 문서 §4.5). 도구는 판정하지 않고(C3) 사람이 원천별 QA 의 규모·모양·위험을 보게 합니다.
+
+| 묶음 | measure | 단위(무엇을 셌나) | 사람에게 주는 것 |
+|---|---|---|---|
+| 건수 | `qa_items_read` | 원천 문항 | 원천에서 읽은 문항 수. `qa_items_read = qa_records`(`ingest.qa_item_closure`) |
+| 건수 | `qa_records`·`qa_by_kind`·`qa_by_subset`·`qa_by_context_mode` | QA 기록(exclude 포함) | 원천별 QA 규모와 모양 |
+| 건수 | `qa_groups` | 묶음(고유 `group_id`) | 한 원문에 딸린 QA 묶음 수 |
+| 건수 | `qa_per_doc`(p50·p90·max) | 지문 문서 하나에 딸린 QA 기록 수의 분위 | 1 원문당 QA 수 |
+| 연결 | `qa_doc_ref_resolved`·`qa_doc_ref_unresolved` | QA 기록 | 식별자로만 가리키는 원천(갈래 b)의 짝 비율 — 검토 문서의 형사·행정 실측(86~95%)이 비교 기준 |
+| split | `qa_by_src_split` | QA 기록 | 원천 split 별 기록 수(기록만, 배정은 pbench) |
+| split | `qa_split_conflict_docs` | 원천 문서(`doc_ref.src_value`) | 원천 split 이 같은 문서를 양쪽으로 가른 크기. 비율(예: 016 Val 문서 중 Train 에도 있는 비율)은 measure 가 아니라 인벤토리의 값입니다(검토 문서 §1.1 ②) |
+| 채점 가능성 | `qa_verifiable_by_kind` | QA 기록(exclude 없는 것) | RL(규칙 보상)로 갈 수 있는 양 |
+| 채점 가능성 | `qa_span_verified`·`qa_span_relocate_failed` | 스팬(답 스팬 + 그럴듯한 오답 스팬) | 오프셋 재계산(§4.5)의 성공·손실 |
+| 채점 가능성 | `qa_evidence_located`·`qa_evidence_unlocated` | 근거 발췌 | 근거 발췌를 문서에서 찾은·못 찾은 수 |
+| 채점 가능성 | `qa_offsets_by_method` | 스팬 + 찾은 근거 발췌 | **`qa_offsets_by_method` 의 값 합 = `qa_span_verified` + `qa_evidence_located`**(계약 판 6 에서 `qa_span_by_method` 를 개명 — 찾은 근거도 세므로, D2-0072 ⑤) |
+| 채점 가능성 | `qa_source_offset_invalid` | 스팬 + 근거 발췌 | 원천 오프셋이 원천 문자열에서 이미 맞지 않은 수(재계산 전, §4.5 ①) |
+| 편향 | `qa_answer_position_hist` | QA 기록(kind·위치별) | 정답 위치 고정(MRC 다지선다 정답 = 첫 보기 100%) |
+| 편향 | `qa_label_cardinality` | 원천 필드별 고유값 수·최빈값 비율 | 단일값 라벨(v1 교훈 L3) |
+| 길이 | `qa_question_chars`·`qa_answer_chars`(p50·p90·max) | QA 기록의 코드포인트 | 지시·답 길이 분포 — SFT 답 길이 상한(config `qa.quality.max_answer_chars_sft`)을 prep 이 적용할 때의 영향 |
+| 길이 | `qa_evidence_chars`(p50·p90·max) | 근거 발췌의 코드포인트 | 근거 길이 분포 |
+| 표시·중복 | `qa_flag_counts`·`qa_exclude_reason_counts`·`qa_id_collisions_resolved` | QA 기록 | §5.2 표시의 분포 — **기록 수**입니다(`qa_evidence_*`·`qa_span_*` 는 발췌·스팬 수라 같은 사유라도 값이 다를 수 있음, 예 `evidence_unlocated` 기록 수 ≤ `qa_evidence_unlocated` 발췌 수) |
+| 표시·중복 | `qa_dup_groups` | 묶음(크기 ≥ 2) | 정확 중복 묶음 수(§5.2) |
+| 수지 | `qa_records_without_output` | 원천 레코드 | 제외되지 않았는데 문항도 문서도 내지 않은 원천 레코드(예: 문항 목록이 빈 115 쟁점 파일) — `ingest.qa_record_closure` 의 한 칸 |
+
+**016 하위 이름(`qa_by_subset`·`metadata.subset` 의 키) — 사람 말 대응**(정의는 §4.6 `mrc016`). kind 칸은 그 하위의 보통 값이고, 원천 필드 `is_impossible = true` 인 문항은 하위와 무관하게 `unanswerable` 입니다(원천 필드가 먼저):
+
+| 하위 이름 | 사람 말 | kind |
+|---|---|---|
+| `span_extraction` | 지문에서 답 구간 찾기(사실) | `span` |
+| `span_extraction_how` | 지문에서 답 구간 찾기(방법·절차를 묻는 질문) | `span` |
+| `tableqa` | 표 안에서 답 구간 찾기 | `span` |
+| `text_entailment` | 진술이 지문과 맞는지 예·아니오 판정 | `boolean` |
+| `multiple_choice` | 다지선다(보기 중 정답 하나) | `choice` |
+| `unanswerable` | 지문에 답이 없음이 정답 | `unanswerable` |
+
+문서 쪽의 계약 판 5·6 measure: `records_out_of_scope_excluded`(범위 밖 「등록만」 레코드), `embedded_contexts_without_items`(계약 판 6 — QA 레코드 안 지문 단위 중 문항이 하나도 없어 지문 문서를 내지 않은 수. 고아 지문 금지 `ingest.qa_context_documents` 를 지키느라 버린 원천 텍스트가 census 에 보이게; 값은 각 text 산출물의 `measures.json`), `documents_by_role`(corpus·qa_context 문서 수 — qa_context 는 CPT 에 들어가지 않으므로 CPT 원천 규모는 corpus 쪽만 봄), `embedded_context_occurrences`(QA 레코드 안에서 지문이 나온 횟수 — `documents_by_role.qa_context` 와의 차이가 한 벌로 접은 사본 수. 민사법은 레코드마다 원문 통째라 이 차이가 큼).
+
+질문 반복(선호 1위 답 = 질문)·맥락 의존 질문·답-지문 대조는 **판단 규칙이라 ingest 가 아니라 prep 이 잽니다**(clean_qa_jsonl 의 quality_flags, config `qa.quality`). ingest 의 QA 표시는 구조로 확정되는 사실만입니다(§5.2).
+
+## 3. 문서 id 규칙
+
+순번을 쓰지 않습니다. id 는 **원천이 이미 가진 키**에서 결정적으로 만들고, 같은 원천을 다시 돌리면 같은 id 가 나옵니다(보존분 id_registry·오염 차단이 이 id 로 문서를 찾음, D2-0031·0038).
+
+| 대상 | id | 원천 키 |
+|---|---|---|
+| raw_files 행 | `raw:<path>` (NFC 충돌 때만 `raw:<path>~<이름 해시 8자>`, §2.2) | corpus_dir 기준 NFC 상대경로 |
+| 법령 본문 | `law:<법령키>` | `법령.법령키`(법령ID + 공포일자 + 공포번호) |
+| 법령 부칙 | `law:<법령키>:addenda` | |
+| 법령 별표 | `law:<법령키>:annex:<별표구분>:<별표키>` | `별표구분`·`별표키` |
+| 판례 | `prec:<판례정보일련번호>` | |
+| 행정규칙 본문 | `admrul:<행정규칙일련번호>` | `행정규칙기본정보.행정규칙일련번호`(판마다 다름. `행정규칙ID` 는 판끼리 같음) |
+| 행정규칙 부칙 | `admrul:<행정규칙일련번호>:addenda` | |
+| 행정규칙 별표 | `admrul:<행정규칙일련번호>:annex:<별표구분>:<별표키>` | |
+| 115 SbL 판례(계약 판 5) | `aihub_115:prec:<판례일련번호>` | SbL 레코드의 `판례일련번호` |
+| 115 SbL 재결례(계약 판 5) | `aihub_115:adjud:<행정심판재결례일련번호>` | SbL 레코드의 `행정심판재결례일련번호` |
+| 016 문단 지문(계약 판 5) | `aihub_mrc016:<doc_id>:<context_id>` | 원천의 `doc_id`·`context_id`(016 은 같은 문단이 Train·Val 에서 같은 `context_id` — 같은 id 로 한 벌). 같은 (doc_id, context_id) 에 다른 문자열이 오면 둘째부터 `:2` 접미사(`doc_id_collisions_resolved`) |
+| QA 기록(계약 판 5) | `qa:<source>:<src_item_id>` | 원천 문항 id. 없으면 `<원천 레코드 키>:<원천 목록 안 위치, 1부터>`(§4.6 표). 겹치면 원천 순서로 둘째부터 `:2`(`qa_id_collisions_resolved`) |
+| 회차 4 어댑터 | `<source>:…` 꼴(원천 키 접두) | §4.6 「회차 4」에서 정함 |
+
+- 계약 판 5 의 새 원천은 id 를 **원천 키(sources.toml 키)로 시작**합니다 — 원천마다 산출물이 따로라 겹치지 않지만, 하류(prep·mix)가 여러 원천을 한데 볼 때 id 만으로 원천이 보이게 하려는 것입니다(법령·판례·행정규칙의 옛 접두 `law:`·`prec:`·`admrul:` 는 그대로).
+- QA 지문 문서의 「원천 목록 안 위치」·QA 의 위치 접미사는 원천이 배포한 순서이지 실행 순번이 아닙니다(같은 원천을 다시 돌리면 같은 값).
+- 별표는 한 레코드 안에서 `(별표구분, 별표키)` 가 겹치는 경우가 있습니다(행정규칙의 별표키에는 구분 접미사가 없음). 겹치면 원천 순서로 두 번째부터 `:2`·`:3` 을 붙이고 `doc_id_collisions_resolved` 로 셉니다.
+- 부칙이 비면 addenda 문서를, 별표가 없으면 annex 문서를 내지 않습니다. **main 문서는 빈 응답 스텁도, 파싱 실패도, 연혁 판 제외(`history_versions = register_only` 이고 `현행여부 = N`)도 아닌 원천 레코드마다 정확히 하나** 냅니다(본문이 비어도 제목만 든 문서를 내고 사유를 표시, §5). 그 세 경우의 레코드는 문서(main·부칙·별표)를 내지 않고 raw_files 쪽에 표시합니다. **셋은 겹치지 않는 수입니다** — 판정 순서는 빈 응답 스텁 → 파싱 실패 → 연혁 판이고 앞의 것이 붙으면 뒤는 세지 않습니다. 그래서 `main 문서 수 + 파싱 실패 + 빈 응답 스텁 + 연혁 판 제외(records_history_excluded, null 이면 0) = 읽은 레코드` 가 항상 성립합니다(`ingest.record_document_closure`).
+
+## 4. 방언 v1 렌더 규약
+
+### 4.1 공통
+
+- **방언 v1**(설계 §6.8): ATX 헤딩 `#`~`###`, 목록, GFM 표(셀 안 줄바꿈 없음), 코드 블록만. 굵게·기울임·링크·이미지·각주 표기·쪽 표식 없음.
+- **원천 문자열 정규화 — 순서 고정.** 1~6 은 모든 원천 문자열 필드(text 로 가는 것과 `metadata.src` 로 가는 것 모두)에 같게 적용하므로 한 줄짜리 값(헤딩이 되는 제목 등)은 헤딩과 `metadata.src` 에서 같은 값입니다. 7 은 text 렌더에만.
+  1. **CDATA 표지 제거**: `<![CDATA[` 와 `]]>` 표지만 지우고 안의 내용은 둡니다(`cdata_markers_removed`). XML 파서가 할 일이 문자열로 새어 들어온 것이라 원문이 아닙니다(v1 교훈 「CDATA 는 파서로」). 2026-10-15 원천에는 없음(㉠) — 수집 판이 바뀌어도 막기 위한 규칙.
+  2. **허용 목록 HTML 조각**(엔티티보다 먼저 — 먼저 풀면 본문 글자 `&lt;img&gt;` 가 태그가 됨). 아래 태그만 마크업으로 보고, 그 밖의 `<…>`(꼬리표 `<개정 …>`, 본문 꺾쇠 `<과세표준>` 등)는 본문 글자로 둡니다(`dialect_foreign_syntax.html_tag` 로 셈):
+     - `<img …>대체글자</img>` → 대체 글자. 원천이 글꼴에 없는 글자를 그림으로 주고 그 글자를 안에 담은 것이라 그림이 아니라 글자입니다(예: `영유아(<img …>幼兒</img>)`)
+     - 안이 빈 `<img …>` 또는 홑태그 → `alt` 속성이 있으면 `[그림: <alt>]`, 없으면 `[그림]`(설계 §6.8 의 `[그림: 캡션]` 에서 캡션이 없는 꼴)
+     - `<table>…</table>`(짝이 맞는 구간) → 행·열이 직사각형(rowspan·colspan 없음)이고 열 ≥ 2·행 ≥ 2 면 GFM 표, 아니면(병합·1열·1행·표 안의 표) 칸 글자를 원천 순서대로 한 줄씩. **칸 안 공백은 HTML 공백 규칙**대로 — 연속 공백·탭·원천 줄바꿈·`<br>` 를 공백 하나로(브라우저가 그 자리에 보여 주는 것이 공백 하나이므로 원문 그대로의 값). 칸 안에서 낱말을 붙이거나 가르는 추측은 하지 않습니다. 칸 글자 줄로 편 표는 `render_html_table_flattened` 로 셉니다
+     - `<br>`·`<p>`·`</p>` → 줄바꿈
+     - 서식 태그 `span`·`font`·`b`·`i`·`u`·`sub`·`sup`·`strong`·`em`·`div`·`o:p`·`a`·`center`·`caption` 과 표 부속 태그(`tbody`·`thead`·`tfoot`·`tr`·`td`·`th`·`col`·`colgroup`)가 표 밖에 홀로 있으면 → 태그만 지우고 글자는 둠
+     - (계약 판 7 — 회차 4 에서 구현하며 contract_version·렌더 판을 올림, D2-0069 ⑫) **MS Word VML·Office 네임스페이스 태그** `v:*`·`w:*`(이름이 `v:` 또는 `w:` 로 시작하는 여는·닫는·홑태그, 예 `<v:line …>`·`</v:line>`·`<w:wrap …/>`) → 태그(속성 포함)만 지우고 사이 글자는 둠. 워드 문서를 붙여 넣을 때 딸려 온 찌꺼기라 원문이 아닙니다(2026-10-16 행정규칙 1문서에서 확인 — §11.7). 계약 판 5·6 은 이 태그를 본문 글자로 둡니다
+     - **짝 없는 `<table…>`·`</table>`**(문자열 안에서 여닫음을 균형 맞춰 짝지었을 때 남는 여는·닫는 태그, 예 `<Table 00>`) → 표 구간을 열지 않고 위와 같이 **태그만 지우고 뒤의 글자는 문단으로 둠**. 닫히지 않은 여는 태그를 「문자열 끝까지 표」로 보면 그 뒤 문장이 칸 밖 글자로 버려지기 때문입니다(2026-10-15 행정규칙에서 실측 ㉠ — `scripts/research/2026-10-15_ingest_recon/unpaired_table.py`). 태그 이름 비교는 이 목록 전부 대소문자를 무시합니다
+
+     `metadata.src` 값에는 GFM 표를 만들지 않고, 표는 칸 글자 줄로·나머지는 같은 규칙으로 평문화합니다.
+  3. **HTML 엔티티 풀기**: `&lt;`·`&gt;`·`&amp;`·`&quot;`·`&#…;` 등 HTML5 이름·숫자 엔티티를 문자로(`html_entities_unescaped`). 원천 API 가 문자열을 HTML 이스케이프해 보낸 것이고(법령·행정규칙에 있음 ㉠), 풀어야 개정 꼬리표 `<…>` 가 꼬리표 규칙에 걸립니다. 모르는 엔티티 모양은 그대로 두고 `dialect_foreign_syntax.html_entity` 로 셉니다.
+  4. **줄 바꿈 없는 공백 → 공백**: U+00A0(`&nbsp;` 를 푼 것 포함)을 U+0020 으로. 다른 공백 문자(U+3000 전각 공백 등)는 원문 표기라 그대로.
+  5. **NFC**(엔티티를 푼 뒤에 하므로 숫자 참조로 들어온 글자도 정규화됨).
+  6. **줄 단위 공백**: 줄마다 앞뒤 공백을 지우고(법령 장 머리의 앞 공백 20칸 같은 조판 공백) 줄 안 공백은 그대로 둡니다. `metadata.src` 값에는 **여기까지만** 적용합니다(줄바꿈은 원천 그대로 `\n` 하나).
+  7. (text 로 갈 때만) 원천 줄바꿈을 문단 경계(빈 줄 하나)로 옮기고, 연속 빈 줄은 하나로 줄입니다.
+- **원천 문자열은 위 정규화 밖에서는 바꾸지 않습니다.** 예외는 이 절과 §4.3 에 적힌 다섯뿐입니다: (가) 판례 【 】 표제를 `###` 헤딩으로 만들 때 표제 안 공백을 지우는 것(§4.3, 헤딩 글자만) (나) 개정 꼬리표 빼기(아래) (다) fallback 코드 블록 안 빈 줄 제거(아래) (라) GFM 표 칸 안 `|` → `\|`(아래) (마) 무력화: 원천 줄이 구조로 읽힐 모양이면 역슬래시 하나를 넣습니다(`render_escaped_lines`). 대상(닫힌 목록):
+  - ATX 헤딩 모양 — 줄머리 공백 0~3 + `#` 1~6개 + (공백·탭·줄끝) → `\#…`
+  - 울타리 모양 — 줄머리 공백 0~3 + ```` ``` ```` 또는 `~~~` → 첫 글자 앞에 `\`
+  - setext 밑줄 모양 — `=` 만 1개 이상 또는 `-` 만 1개 이상인 줄(앞뒤 공백 무시) → 첫 글자 앞에 `\`. 목록 이어 쓰기 줄처럼 빈 줄 없이 붙는 자리에서도 헤딩이 생기지 않게 하려고 1개부터 셉니다
+  - 수평선 모양 — `*`·`_`·`-` 중 한 종류만 3개 이상(사이 공백 허용)인 줄 → 첫 글자 앞에 `\`
+  - 표 구분 줄 모양(`|---|`, `:---:` 포함)인 줄의 줄머리 `|` → `\|`
+  - 줄 어디서든 `<!--` → `<\!--`
+
+  ATX 헤딩·울타리·표 구분 줄·`<!--` 무력화는 types.toml `dialect.md_v1_syntax` (a)~(d) 위반의 원인 전부를 막고, setext·수평선 무력화는 (a)~(d) 와 별개로 방언 밖 구조(헤딩·구분선)가 생기지 않게 막습니다. 그래서 원천이 무엇이든 구조 검사는 렌더러 출력만 봅니다. 그 밖의 허용 외 문법 모양은 고치지 않고 `dialect_foreign_syntax` 로 셉니다(§2.6) — 서식의 빈칸 밑줄 같은 원문을 지키기 위해서입니다.
+- **공백 규칙(검사 `ingest.whitespace_rule`)**: 렌더러가 내는 코드 울타리 줄은 **정확히 컨테이너 열**에 있습니다 — 목록 밖이면 0열, 목록 항목 안의 블록이면 그 이어 쓰기 열 2d+2(박스문자 표의 「목록 항목 안의 표」). 이 검사는 그 열에 정확히 있는 ```` ``` ````·`~~~` 줄만 울타리로 봅니다(CommonMark 가 허용하는 0~3 칸 여유를 주지 않음 — 한 칸 어긋난 울타리를 잡기 위함. 방언 구조 검사 `dialect.md_v1_syntax` 는 CommonMark 정의대로 여유를 줌, 둘은 일부러 다름). ① `text == text.strip()` ② 코드 울타리 밖에서는 끝 공백이 있는 줄이 없음(그래서 「두 칸 강제 줄바꿈」이 생기지 않음) ③ 코드 울타리 밖에서 줄머리 공백은 렌더러의 목록 들여쓰기(두 칸의 배수 + `- `, 또는 목록 항목의 이어 쓰기 줄 — 그 항목 안에 둔 GFM 표 줄 포함)뿐(그래서 「들여쓰기 코드 블록」이 생기지 않음).
+- 목록 표지는 원천 번호를 그대로 씁니다: 한 줄 = `- ` + 원문 표지 + 내용(`- ① …`, `  - 1. …`, `    - 가. …`). 깊이마다 두 칸 들여쓰고, 항목 안 줄바꿈은 같은 깊이 + 두 칸으로 이어 씁니다. 원문 번호(①·1.·가.)가 조문 번호 과제(derive)의 정답 재료라 Markdown 번호로 바꾸지 않습니다. CommonMark 파서는 `- 1. …` 을 「글머리 항목 안의 번호 목록(시작 번호 1)」으로 읽습니다(번호 글자는 목록 번호로 바뀌어 사라짐) — 방언 v1 은 줄 모양으로 정의하므로 그대로 두고, 하류가 CommonMark 로 파싱할 때는 이 중첩을 감안합니다(`가.`·`①` 은 해당 없음).
+- **개정 꼬리표 모양**(정규화 3 뒤에 적용): `<` + [키워드] + 날짜 + (`,` + [키워드] + 날짜)* + `>`, 사이 공백·탭 허용.
+  - 키워드 ∈ {개정, 신설, 전문개정, 본조신설, 타법개정, 제목개정, 일부개정, 삭제}(없어도 됨).
+  - 날짜 = [`'`·`‘`·`’`] + 연도(2자리 또는 4자리) + 구분 + 월 + 구분 + 일 + [구분], 구분 ∈ {`.`, `ㆍ`(U+318D), `·`(U+00B7)}, 숫자와 구분 사이 공백 허용. 그래서 `<개정 ‘09. 11. 3>`·`<개정'06.4.24>`(행정규칙)과 `<개정 1962ㆍ7ㆍ31>`(법령)처럼 연도를 줄이거나 가운뎃점으로 가른 표기도 꼬리표입니다.
+  - 이 모양이 아닌 꺾쇠(부칙 머리의 `<제506호, 2021. 12. 20.>` 처럼 번호가 든 것)는 꼬리표가 아니고 본문에 남습니다.
+  - `amend_tags = metadata` 면 본문에서 빼고 `metadata.amend_tags` 로 옮깁니다(Q2-010 열림 — 추천값이 metadata, 되돌릴 수 있게 보존). 뺀 자리에 생긴 끝 공백은 공백 규칙대로 지웁니다. 꼬리표를 빼는 자리와 anchor(대괄호 `[…]` 안의 꺾쇠는 꼬리표가 아님, 코드 블록 안은 원문 그대로):
+    - 조 머리 줄(`## 제3조(목적) <개정 …>`)·조 본문 문단 → anchor = 조 번호 부분 `제3조`(가지 번호 포함 `제3조의2`, 제목 괄호 제외)
+    - 항·호·목 → 조 번호 + 표지(`제3조 ①`, `제3조 ① 1.`, `제3조 ① 1. 가.`)
+    - 편·장·절 머리 줄(`조문여부 = 전문`, 예 `제1장 총칙 <개정 2009.12.30>`) → anchor = 꼬리표를 뺀 그 줄 글자(`제1장 총칙`)
+    - 조가 아닌 헤딩 안(별표 제목 `##`, 부칙 머리 `##`) → anchor = 꼬리표를 뺀 그 헤딩 글자
+    - GFM 표 칸 → anchor = `표<n>:<행>:<열>`(그 문서 안 n 번째 GFM 표, n·행·열 모두 0부터, 머리 행 = 0)
+    - 그 밖의 문단(부칙 문단, 별표 문단, 조문 형식이 아닌 행정규칙 본문, 법령의 번호 없는 본문) → anchor = 그 문단 바로 앞에 있는 가장 가까운 헤딩(`#`~`###`)의 글자
+    - 뺀 수는 `render_amend_tags_moved` 로 셉니다(`inline_tag` 만, `reference_field` 는 본문에서 뺀 것이 아니므로 세지 않음). `amend_tags = inline` 이면 `<…>` 꼬리표는 본문에 그대로 두고 `reference_field` 만 metadata 에 둡니다.
+- **박스문자 표**(`┌┬┐├┼┤└┴┘│─` 와 굵은 선 변형): **적용 범위는 text 로 렌더하는 모든 원천 본문 필드**입니다 — 별표만이 아니라 부칙·조문(조 본문 문단과 항·호·목 안 포함), 행정규칙도 같음(계약 판 4). 「줄」은 정규화 1~5 를 거친 뒤 원천 줄바꿈으로 나뉜 줄이고, 원천이 한 내용 필드를 문자열 목록으로 주면 그 원소 하나가 한 줄입니다(§4.1 정규화 7 의 문단 만들기보다 먼저 가름). **괘선 줄**(표 후보를 이루는 줄)의 정의는 필드 종류에 따라 둘입니다:
+  - 별표 본문: 박스 그리기 문자(U+2500–U+257F **전체** — 계약 판 4. 계약 판 3 까지 구현은 그 부분집합이라 혼합 굵기 모서리 `┍`·`┕`·`┒`·`┷` 등만 든 표 줄이 문단으로 풀렸음)가 하나라도 든 줄. 표 후보를 고르는 자이고, 후보 안에서 열·가로선을 읽는 문자 집합(GFM 조건 1~4)은 구현이 정함 — 그 집합 밖 글자가 든 후보는 조건 6 등으로 fallback 되어 원문 그대로 남음. 서식 별표는 `접수번호 │접수일자 │…` 처럼 글자로 시작하는 표 줄이 흔하기 때문입니다(법령·행정규칙 별표 전수에서 확인 ㉠ 2026-10-16).
+  - 그 밖의 본문 필드(부칙·조문·행정규칙 조문내용): 앞 공백을 뺀 **첫 글자가 박스 그리기 문자**인 줄. 줄 중간에만 괘선이 있는 줄은 산문 줄입니다 — 법령 조문의 `<img …>┌──┐│…│└──┘</img>` 처럼 대체 글자로 들어와 행 줄바꿈이 없는 한 줄 표(정규화 2 가 그 자리에 대체 글자를 그대로 둠), 원천에서 줄바꿈이 사라진 행정규칙 부칙·조문내용, `초과반환금 ─────` 같은 산식 줄. 이런 줄을 표 후보로 잡으면 항목 표지·꼬리표가 든 산문 전체가 코드 블록에 갇히므로 문단 규칙대로 둡니다(행 구조가 없어 표로 되살릴 수도 없음).
+  - 괘선 판정은 정규화 1~5(허용 목록 HTML 조각 포함) **뒤**의 줄에서 하므로, 원천 괘선 표 안에 `<table>`·`<br>` 같은 조각이 섞여 있으면 그 조각이 먼저 풀려 한 표가 여러 후보 구간(코드 블록 여럿)으로 나뉠 수 있습니다 — 글자는 보존되고 결함이 아닙니다.
+  - 괘선 줄이 연속된 구간 하나가 표 후보 하나이고, **한 줄짜리 구간(가로선 한 줄 `────` 포함)도 표 후보**입니다 — 조건 5 로 `too_small` fallback(코드 블록)이 됩니다. 산식의 분수선인지 표의 테두리인지 원천만으로 가르지 않고, 어느 쪽이든 원문 줄을 그대로 보존합니다.
+  - **항목의 첫 줄은 표 후보가 아닙니다**: 항·호·목의 첫 줄은 원문 표지(`1.`·`가.`)와 내용을 담은 목록 줄로 내고, 표 후보는 그 뒤 줄에서만 찾습니다.
+  - **목록 항목 안의 표**(GFM 표든 fallback 코드 블록이든): 그 항목 안에 둡니다. 블록의 **모든 줄(울타리 줄 포함)** 앞에 그 항목의 이어 쓰기 들여쓰기(깊이 d 의 항목이면 공백 2d+2 칸 — 목록 표지 `- ` 뒤 내용 열)를 붙이고, 블록 바로 앞과 뒤에 빈 줄 하나를 둡니다. CommonMark 의 목록 안 블록 규칙이라 그 들여쓰기는 내용이 아니라 항목에 속한다는 표시이고, 들여쓰기를 뗀 나머지가 원문 줄(정규화 1~5)입니다 — 원문 줄머리 공백은 그대로 남습니다. 블록 뒤의 그 항목 줄은 같은 들여쓰기의 이어 쓰기 문단, 다음 항목은 평소대로 `- ` 줄입니다. 목록 밖(부칙 문단, 조 본문 문단, 별표)의 표는 들여쓰기 없이 0열에 둡니다.
+  - 아래 GFM 조건·fallback·사유 집계는 범위와 상관없이 같습니다.
+
+  **GFM 표로 바꾸는 조건(전부 만족)**:
+  1. 열 경계가 한결같음 — 내용 줄마다 세로선(`│`·`┃` 등)이 있는 **표시 열 위치**(동아시아 넓은 글자 W·F = 2칸, 그 밖 1칸)의 집합이 모두 같음. 즉 병합 셀(한 칸이 열 경계를 건너감)이 없음.
+  2. **행 대응이 분명함** — 가로선 줄(`├┼┤` 류)이 행을 가릅니다. 두 가로선 사이(또는 가로선이 없는 표 전체)의 내용 줄이 하나면 그 줄이 한 행이고, 여럿이면 **모든 줄에서 모든 칸이 차 있을 때만 줄 = 행**입니다. 여러 줄 중 어느 줄에 빈 칸이 있으면(칸 안 글자가 줄을 넘어간 것인지 세로로 병합된 칸인지 원천만으로 가를 수 없음) 그 표는 fallback 입니다. **셀 안 줄 잇기는 하지 않습니다** — 행을 추측해 합치면 행 대응이 사라지고(여러 행이 한 행으로), 조판 폭에서 끊긴 낱말 사이에 공백이 끼어듭니다.
+  3. 가로선 줄에 박스문자·공백 말고 다른 글자가 없음(`┌─ 비고 ─┐` 처럼 선 위에 글자가 있으면 GFM 으로 옮길 때 사라지므로 fallback).
+  4. 가로선 줄이 표 폭 전체를 가로지름 — 가로선 줄에 세로선(`│`·`┃`)이 섞여 있으면 그 자리의 칸이 위아래 행에 걸친 것(세로 병합)이라 fallback.
+  5. 열 ≥ 2, 행 ≥ 2(첫 행 = 머리).
+  6. 글자 보존 — 변환 전후로 표 구간 안의 글자(박스문자·공백 제외) 수가 같음. 셀 때 변환 쪽은 **`\|` 이스케이프의 역슬래시를 빼고, 꼬리표 빼기 전** 글자로 셉니다(그래야 칸 안 `|`·꼬리표가 있다는 이유만으로 fallback 되지 않음). 어느 조건이 놓친 손실도 여기서 막습니다.
+
+  하나라도 어기면 **코드 블록 fallback** — 어긴 조건 하나를 `render_table_fallback_by_reason` 으로 셉니다. 사유 이름은 조건 1~6 순서로 `merged_columns`·`ambiguous_rows`·`text_on_rule`·`merged_rows`·`too_small`·`text_loss` 이고, 여럿을 어기면 **번호가 가장 앞선 것 하나만** 셉니다. 내용 줄(세로선이 든 줄)이 없는 구간 — 가로선만 있는 줄들, 한 줄 `────` 포함 — 에서는 조건 1·2 가 따질 내용 줄이 없어 성립하고, 조건 3·4 를 어기지 않으면 첫 위반은 5(`too_small`)입니다(계약 판 3 구현은 이를 `merged_columns` 로 셌음). 단위는 표 구간이고 `render_box_table_fallback` 도 fallback 된 **표 구간 수**라서 사유별 수의 합 = `render_box_table_fallback` 입니다: 그 구간의 원문 줄을 ```` ```text ```` 울타리 안에 정규화 1~5 만 거친 채 둡니다(이 구간에서는 「1~6 을 모든 필드에」보다 이 규칙이 이김 — 6·7 대신 빈 줄 제거만)(`render_box_table_fallback`). 울타리 안에서는 **빈 줄(공백만 있는 줄 포함)만 지우고** 다른 줄은 줄 안·줄머리 공백까지 그대로 둡니다 — 괘선 표의 빈 줄은 원천 조판의 줄 간격일 뿐 정보가 없고, 남은 줄은 손대지 않으니 열 위치가 그대로입니다. fallback 은 실패가 아니라 허용된 출력입니다. 표 셀 안의 `|` 는 `\|`.
+
+  **표 정규화는 prep 에서 합니다(D2-0058 ①).** ingest 는 위 규칙대로 fallback 코드 블록에 원문(박스문자·패딩 포함)을 그대로 두고(목록 항목 안이면 이어 쓰기 들여쓰기를 붙인 채 — prep 은 그 들여쓰기를 떼고 정규화한 뒤 다시 붙임), 그 블록을 박스문자·패딩을 걷어 GFM 표로 바꾸는 일은 prep 이 `clean_text_jsonl` 을 만들 때 합니다 — 요구는 types.toml `clean_text_jsonl` 의 `table.box_normalized`(남은 괘선 코드 블록 0, 또는 남은 수 = prep 의 사유별 measure 합). 원천 충실성(ingest)과 학습 텍스트의 토큰 예산(prep)을 갈라 지키기 위함입니다. ingest 의 출력 규칙은 이 결정으로 바뀌지 않습니다.
+
+### 4.2 법령(`law`)
+
+| 문서 | 모양 |
+|---|---|
+| `law_main` | `# <법령명_한글>` → 조문단위를 원천 순서대로. `조문여부 = 전문`(편·장·절 머리)은 헤딩이 아니라 **한 줄 문단**(`제1장 총칙`)으로 둡니다(헤딩 세 단 중 `#` 은 법령명, `##` 은 조라서 장을 넣을 층이 없음). `조문여부 = 조문` 은 `## <조문 머리>` + 머리 뒤 본문 문단 + 항·호·목 중첩 목록(괘선 표는 4.1 — 목록 안 표는 그 항목 안에 들여 씀). 항이 `항내용` 없이 호만 담고 오면 호를 첫 깊이로 올립니다. 「삭제」 조문도 그대로 둡니다(판단은 prep) |
+| `law_addenda` | `# <법령명_한글> 부칙` → 부칙단위마다 `## 부칙 <제<공포번호>호, <공포일자>>` + 내용 문단(괘선 표는 4.1 — 부칙 안 표도 GFM 또는 코드 블록) |
+| `law_annex` | `# <법령명_한글>` → `## [<별표구분> <번호>(의<가지번호>)] <별표제목>` + 별표내용(표는 4.1) |
+
+- **조문 머리**는 `조문내용` 첫머리의 원문(`제3조의2(제목)`)을 그대로 씁니다. 첫머리에서 못 찾으면 `조문번호`·`조문가지번호`·`조문제목` 필드로 지어 쓰고 `render_heading_fallback` 으로 셉니다. 제목이 없는 조문은 `## 제N조` 만.
+- 단위가 하나라서 목록이 아니라 객체로 온 `조문단위`·`항`·`호`·`목` 은 길이 1 목록으로 봅니다.
+
+### 4.3 판례(`precedent`)
+
+```
+# <사건명> [<사건번호>]          ← 사건명이 비면 `# [<사건번호>]`
+## 판시사항
+## 판결요지
+## 참조조문
+## 참조판례
+## 전문
+### <【 】 표제>                 ← 전문 안의 【주 문】·【이 유】 등. 표제 안 공백을 지움(【이 유】→ ### 이유)
+```
+
+- 섹션 순서는 고정이고 값이 비면(null) 그 섹션을 뺍니다. 법원·선고일·사건종류 같은 메타는 본문에 넣지 않고 `metadata.src` 에만 둡니다.
+- **섹션 이름은 원천 필드 이름을 따릅니다.** 설계 §6.8 초판의 「이유」 자리를 「전문」으로 두고 「참조판례」를 더했습니다 — 원천의 `전문` 에는 당사자·주문·이유가 함께 들어 있어 「이유」만 떼려면 표제 휴리스틱이 필요하고, `참조판례` 는 원천이 이미 나눠 둔 필드라 버릴 이유가 없습니다(§8).
+- 전문 안 【 】 표제가 아닌 옛 표기(`[주 문]`)는 원문 그대로 둡니다. 이름이 빈 `【 】` 줄은 표제가 아니라 본문 글자입니다.
+- **값 없는 표제는 싣지 않습니다**: 【 】 표제 다음에 본문 줄 없이 곧바로 다음 표제나 전문 끝이 오면 그 `###` 헤딩을 내지 않습니다(`render_empty_headings_dropped`). 비실명화로 이름이 지워진 【피 고 인】 같은 자리라 헤딩 글자 말고 정보가 없고, 빈 섹션 헤딩만 남기면 검색·학습에 잡음입니다. 【이유】 처럼 중요한 표제도 같은 규칙입니다(원천에 값이 없는 것은 원천의 사실). 표제가 다 빠져 전문에 남는 줄이 없으면 `## 전문` 헤딩도 내지 않습니다. 문서가 빈 본문인지는 §5 의 판례 판정자(요약 네 필드 + 전문)로 정합니다. postcheck `ingest.triage_recheck` 가 출력만으로 다시 셀 때의 대응: 요약 네 필드 = `## 판시사항`·`## 판결요지`·`## 참조조문`·`## 참조판례` 섹션의 유무, 【 】 표제 줄 = `## 전문` 아래 `###` 줄, 【연관판결】 값 줄 = `### 연관판결` 아래 줄. 값 없는 표제는 싣지 않으므로, 「요약 섹션이 없고 `## 전문` 이 없거나 그 아래에 `### 연관판결` 과 그 값 줄만 있음」이 출력 쪽 판정입니다. 이름이 빈 `【 】` 줄은 본문 글자이므로 §5 의 「【 】 표제 줄」에 들지 않습니다.
+- 첫 표제 앞 줄은 `## 전문` 바로 아래 문단입니다.
+
+### 4.4 행정규칙(`admrul`)
+
+| 문서 | 모양 |
+|---|---|
+| `admrul_main` (`조문형식여부 = Y`, 조문 목록) | `# <행정규칙명>` → 조문 문자열마다 `## <조문 머리>`(첫머리 `제N조(…)` 원문) + 첫 항 표지 앞 본문 문단 + 항 목록(`- ① …`) |
+| `admrul_main` (`조문형식여부 = N` 또는 문자열 하나) | `# <행정규칙명>` + 본문 문단 |
+| `admrul_addenda` | `# <행정규칙명> 부칙` → 부칙내용마다 첫머리 `부칙 <…>` 원문을 `##` 으로, 나머지는 문단(괘선 표는 법령과 같은 4.1 규칙) |
+| `admrul_annex` | 법령 별표와 같음 |
+| 첨부(HWP·HWPX·PDF·DOCX·XLSX…) | **text_jsonl 로 렌더하지 않고 raw_files 에 등록만**. 변환은 convert 단계(hwp2md·pdf2md) |
+
+- **행정규칙은 법령보다 한 깊이 얕게 렌더합니다.** 원천 응답에서 조문 안 줄바꿈이 사라져 `…상임위원② 청원심의회는…`·`…해당 실장2. 감사관…` 처럼 붙어 옵니다. 항 표지(①~⑳)는 고유 문자라 결정적으로 가를 수 있지만, 호(`1.`)·목(`가.`) 표지는 날짜(`2024.11.29.`)·숫자와 구별되지 않아 가르지 않고 항 안에 이어 둡니다(`render_items_unsplit`). 호·목까지 펴는 것은 hwp2md 의 조문 트리(`export-structure`)가 있는 첨부 경로에 맡깁니다(이 판에서 확정 — 항 분할 유지).
+- `조문` 객체(`조문번호[]`·`조문내용[]`) 모양으로 온 레코드는 `조문내용` 목록을 위와 같이 씁니다.
+
+### 4.5 QA 지문 렌더·오프셋 재계산 규약 (계약 판 5)
+
+QA 의 스팬·근거 오프셋은 원천 문자열 기준인데, 지문 문서의 `text` 는 §4.1 정규화·NFC·방언 v1 렌더를 거친 문자열입니다(그래서 HTML 표가 GFM 표가 되고, NFD 자모가 합쳐지고, 구조 모양 줄에 역슬래시가 붙음). 원천 오프셋을 그대로 옮기면 어긋나므로(2026-10-16 ㉠: NFC 로만 바꿔도 오프셋이 밀리는 문항 016 4건·151 10건, NFD 자모 016 1,794자·151 106자 — `work/research/2026-10-16_qa_inventory/inventory.md` (다)5) **렌더 뒤 문서 `text` 기준으로 다시 재고 전수 대조합니다.** 원천 오프셋은 `metadata.src` 에 원래 값으로 남깁니다.
+
+| 단계 | 규약 |
+|---|---|
+| ① 원천 검증 | 어댑터가 정한 **오프셋 기준 문자열** S(016 = 문단 `context` 원문 그대로, 151 표 문항 = 아래 ⑥)에서 `S[s : s + len(T)] == T` 인지 봅니다(T = 원천 답·발췌 문자열, NFC 전 원천 그대로). 어긋나면 `qa_source_offset_invalid` 에 세고 ③ 으로 바로 갑니다(s 는 가까움의 기준으로만 씀) |
+| ② 위치 대응(mapped) | 렌더러는 출력 코드포인트마다 S 의 원래 위치를 적은 **위치 대응표**를 만듭니다(렌더러가 넣은 글자 — 헤딩 `#`·표 구분자 `|`·역슬래시·넣은 줄바꿈 — 는 「원천 위치 없음」, NFC 로 합쳐진 글자는 묶음의 첫 위치). ① 이 맞을 때만: 구간 = 원천 위치가 [s, s + len(T)) 에 드는 출력 위치의 최소부터 최대 + 1 까지. (가) `text[구간] == W` 이면 채택, (나) 아니고 대조 방식이 공백 접기·공백 무시(계약 판 7 — 016·017 답·근거)면 구간 앞뒤 공백을 떼고 그 구간 전체가 W 와 그 방식으로 같으면 채택(`offset_method = mapped`). W = T 에 렌더와 같은 글자 정규화(엔티티 한 번 풀기·NBSP → 공백·NFC — `tracked.target_like_render`, D2-0113 ③)를 한 것 |
+| ③ 다시 찾기(searched) | ② 로 정하지 못하면 렌더 `text` 전체에서 W 의 출현(겹침 포함)을 찾고, 하나도 없으면 대조 방식(공백 접기·공백 무시)으로 같은 출현을 찾습니다. 원천 오프셋과 대응표가 있으면 출현 시작의 원천 위치가 s 에 가장 가까운 것(같으면 앞의 것), 없으면 첫 출현(`offset_method = searched`) — 원천 오프셋이 없는 115 근거(`summ_contxt`·`summ_pass`)는 ③ 만, 공백 무시로. **순서는 원천 오프셋 자리가 먼저**입니다: 원천 자리의 공백 접기 일치(② 나)가 문서 전체의 정확 일치(③)보다 앞서므로, 원천 답 앞뒤에 공백이 있으면 판 6(정확 일치를 다른 자리에서 찾음)과 끝 공백만 다른 구간이 됩니다(016 1,009건 ㉠ — 시작 위치는 같음). ②·③ 을 W 로 다 해도 못 찾고 W ≠ NFC(T) 이면 NFC(T) 로 ②·③ 을 한 번 더 |
+| ④ 실패 | 출현이 없으면: **답 스팬**(`answer.spans`)은 빈 목록 + `exclude_reason = span_relocate_failed`, 답 없음 문항의 그럴듯한 오답 스팬(`plausible_spans`)은 빈 목록 + flag `span_relocate_failed` 만(답 「없음」 자체는 유효하므로 제외하지 않음), 근거 발췌는 오프셋 null + flag `evidence_unlocated` |
+| ⑤ 한 벌로 접기 | QA 레코드 안 지문(`qa_context`)은 어댑터 표의 **지문 문서 키**마다 문서 하나만 냅니다. **문항이 하나도 딸리지 않은 지문 단위는 지문이 아니므로 문서를 내지 않습니다**(qa_context 로 내면 고아 지문 — `ingest.qa_context_documents` 위반, corpus 로 내면 배포 구조 규칙 `ingest.doc_role_rule` 위반이라 남는 길이 이것뿐; 수는 `embedded_contexts_without_items`, 계약 판 6). 원천 파일 정렬 순서 → 레코드 순서로 첫 출현의 문자열을 렌더하고, 같은 키에 다른 문자열이 오면 둘째부터 `:2`(§3). 접기 전 출현 수는 `embedded_context_occurrences` |
+| ⑥ 151 표 문항(회차 4) | 표가 `tbs[].table`(HTML)에 따로 있고 `answer_start` 는 **`context` + 표 HTML 을 이어 붙인 문자열** 기준입니다(108,000/108,000 이 이 규칙으로만 맞음 ㉠ — `context` 만으로는 0). S = `context` + `tbs[0].table` + `tbs[1].table` …(목록 순서, 구분자 없음 — 표가 둘 이상인 문단의 순서 규칙은 [추론], 회차 4 실측으로 확정). 지문 문서 `text` 는 이 S 를 렌더한 것(표는 §4.1 의 HTML 표 규칙). 016 은 표가 `context` 안 HTML 이라 S = `context` |
+| ⑦ 대조 | postcheck `qa.spans_match_doc` 이 모든 스팬·근거에서 `text[start:end] == span.text` 를 전수로, `ingest.qa_offset_recheck` 가 원천 오프셋에서 ①~④ 를 다시 해 기록값(스팬·`offset_method`)과 같은지 봅니다 — 같은 글자를 엉뚱한 자리에서 찾은 재계산은 앞 검사만으로는 통과하므로 |
+
+- 보기·후보·순위는 **원천 순서 그대로**(`src_pos`) 두고 섞지 않습니다. 정답 위치 편향(MRC 다지선다 정답 = 첫 보기 100%, 신뢰성 벤치 `label` 고정, RLHF `answer0i` = i위 100%)은 `qa_answer_position_hist` 로 보이고, 섞기는 derive 가 결정적 시드로 합니다(검토 문서 §1.1 ④).
+- `span.text`·근거 `text` 는 **렌더 문서의 그 구간 글자** `text[start:end]` 입니다(계약 판 7 — `qa.spans_match_doc`). 그 글자가 원천 문자열 NFC(T) 와 다르면(공백 접기·공백 무시·엔티티 풀기로 찾은 경우) 원천 값을 `metadata.src` 에 원래 필드 이름으로 남깁니다(D2-0113 ② — 016·017 `text`·`clue_text`, 115 는 그 근거 필드의 원천 값 목록). 근거를 못 찾으면 근거 `text` = NFC(T). 원천 답 문자열(`answer.text`)은 고치지 않습니다 — 공백·문장부호 정리는 prep 의 일입니다.
+- 근거 발췌를 공백까지 그대로 찾는 것은 115 SbL 처럼 원천이 줄바꿈을 달리 둔 경우 놓칠 수 있습니다. 회차 3 에서 잰 결과로 조율자가 회차 4 계약 안건을 정했습니다(D2-0069 ⑬⑭ — **계약 판 7(회차 4)에서 이 표의 ③ 에 더함, 계약 판 5·6 은 위 규칙 그대로**): ⑬ 016 의 답·근거는 원천 문자열의 줄바꿈·`<br>` 를 **공백 접기 대조**(연속 공백·줄바꿈을 공백 하나로 본 비교, 위치 대응 포함)로 찾음 — 원천 답 문자열은 `metadata.src` 에 그대로 보존 ⑭ 115 근거 발췌는 **공백 무시까지만**(가운뎃점 등 글자 동일시는 원천 글자를 바꾸는 판단이라 하지 않음). 계약 판 7 에서 정한 것: 위 ②(나)·③ 의 대조 방식(016·017 = 공백 접기, 115 근거 = 공백 무시), `span.text` = 렌더 구간 글자(바로 위 줄), `offset_method` 어휘는 그대로(mapped·searched).
+
+### 4.6 QA 어댑터 대응표 (계약 판 5)
+
+원천 필드 → QA 기록 필드의 대응입니다. 필드 이름은 원천 그대로(2026-10-16 표본 `work/research/2026-10-16_qa_inventory/samples/p115_issue_qa.jsonl`·`p115_qna_other.jsonl`·`p115_sbl_*.jsonl`·`mrc016_*.jsonl` 로 확인 ㉠). **하위 이름**은 어댑터마다 닫힌 목록이고 `metadata.subset`·`out_of_scope_subsets`·`qa_id_fields` 가 씁니다. kind 대응·하위 판정은 **원천이 이미 적어 둔 것**(파일 이름의 배포 구조, 원천 필드)으로 하고 내용 휴리스틱을 쓰지 않습니다.
+
+#### `p115` — 115 상황별 판례(원천 키 `aihub_115`, 회차 3)
+
+하위(닫힌 목록, **모두 파일 단위** — 파일 1 = 레코드 1): `issue_qa`(SbL_·Other_ 로 시작하지 않는 `<사건번호>.json`), `other_qa`(`Other_QA_*.json`), `sbl_precedent`(`SbL_*.json` 중 필드 `판례일련번호` 가 있는 것), `sbl_adjudication`(`SbL_*.json` 중 `행정심판재결례일련번호` 가 있는 것). 둘 다 있거나 둘 다 없는 SbL 은 `parse_error`.
+
+| QA 기록 필드 | `issue_qa`(쟁점 QA, b 갈래 + 발췌) | `other_qa`(질의회신, c 갈래) |
+|---|---|---|
+| 문항 단위 | `jdgmnInfo[i]`(레코드 1 = 문항 1~6) | 레코드 1 = 문항 1 |
+| `kind` | `boolean` | `free` |
+| `prompt.question` | `jdgmnInfo[i].question` | `question` |
+| `prompt.instruction`·`options` | null · [] | null · [] |
+| `prompt.context_mode` | `ref` | `none` |
+| `answer` | `label` = `jdgmnInfo[i].answer` 원천 값, `polarity` = 「긍정」→yes·「부정」→no·「불명」→unknown(그 밖의 비지 않은 값도 unknown — 원천 값은 `label` 에 남고 `qa_label_cardinality` 로 보임), 빈 값이면 `answer_missing` | `text` = `answer`(빈 값이면 `answer_missing`) |
+| `evidence` | `Summary[*]` 의 `summ_contxt`·`summ_pass`(원천 순서, 빈 문자열 제외, `src_field` = 그 이름) — 짝 문서 text 에서 §4.5 ③ 으로 찾음 | [] |
+| `doc_ref` | `src_key = "caseNo"`, `src_value` = `info.caseNo`. 짝 = 같은 디렉터리의 `SbL_<QA 파일 stem>.json` 이 낸 문서(원천이 배포한 짝 — 59,857/59,860 ㉠). 짝이 없거나 문서가 되지 않았으면 `resolved = false`(`doc_ref_unresolved`), 짝 문서의 `사건번호` ≠ `info.caseNo` 면 flag `doc_ref_key_mismatch`(짝은 유지) | null |
+| `group_id` | `aihub_115:<QA 파일 stem>`(한 사건의 문항 묶음) | `aihub_115:<id>` |
+| `src_item_id` | `<QA 파일 stem>:<i>`(i = `jdgmnInfo` 안 위치, 1부터 — 원천 문항 id 가 없음) | `id`(예 `QA_00550`) |
+| `src_split` | `unknown` — 원천의 Training/Validation 은 zip 이름(`TL_05.행정.zip` 등)에만 있었고 corpus 사본에 없음(§2.3, T-15) | `none`(원천이 split 을 주지 않음) |
+| `metadata.src` | `info` 의 스칼라 전부(`id`·`dataType`·`caseNm`·`caseTitle`·`courtType`·`courtNm`·`judmnAdjuDe`·`caseNoID`·`caseNo`) + `jdgmn` + `Reference_info` 의 `reference_rules`·`reference_court_case` + `Class_info` 의 `class_name`·`instance_name` + `keyword_tagg`(키워드 문자열 목록, 원천 순서) | `id`·`title`·`commentary`(해설 — 근거 발췌가 아니라 답의 해설이라 evidence 가 아님)·`keyword`·`reference_rules`·`reference_court_case`·`reference_general` |
+| `qa_label_cardinality` 대상 | `answer.label`·`dataType`·`courtType`·`class_name`·`instance_name` | `keyword` |
+
+prompt·answer·evidence 로 옮긴 필드는 `metadata.src` 에 다시 넣지 않습니다. SbL 원문은 QA 가 아니라 **문서**입니다(`doc_role = corpus` — 원천이 독립 파일로 배포한 전문, D2-0061 ④ [해석]).
+
+| 문서 | doc_kind | 렌더(§4.3 판례 규약을 따름) | `metadata.src` |
+|---|---|---|---|
+| `sbl_precedent` | `p115_precedent` | `# <사건명> [<사건번호>]` → `## 판시사항`·`## 판결요지`·`## 참조조문`·`## 참조판례`·`## 판례내용`(원천 필드 이름, 빈 필드는 생략). 값 첫머리의 `【<필드 이름>】` 표제 줄은 섹션 헤딩과 같아 지우고, 본문 안의 다른 【 】 표제는 §4.3 처럼 `###` | 본문 필드(`판시사항`·`판결요지`·`판례내용`)를 뺀 필드 전부: `판례일련번호`·`사건명`·`사건번호`·`선고일자`·`법원명`·`법원종류코드`·`사건종류명`·`사건종류코드`·`판결유형`·`선고`·`판례상세링크`·`참조조문`·`참조판례` |
+| `sbl_adjudication` | `p115_adjudication` | `# <사건명> [<사건번호>]` → `## 재결요지`·`## 주문`·`## 청구취지`·`## 이유`(빈 필드 생략) | `행정심판재결례일련번호`·`사건명`·`사건번호`·`의결일자`·`처분일자`·`처분청`·`재결청`·`재결구분명`·`재결구분코드`·`행정심판례상세링크` |
+
+`id_fields`(문서): `p115_precedent` → `판례일련번호`·`사건번호`(null 불가)·`참조조문`(null 허용), `p115_adjudication` → `행정심판재결례일련번호`·`사건번호`. `qa_id_fields`: `issue_qa` → `caseNo`(null 불가)·`reference_rules`(null 허용), `other_qa` → `id`(null 불가)·`reference_rules`(null 허용). 값은 sources.toml `aihub_115`. SbL 판례는 판례 정본(HF)과 사건이 많이 겹칩니다(115 VL 형사의 98.5% 가 크롤에 있음 ㉡) — 겹침 처리는 prep 의 사건 레지스트리·dedup, 보존 차단은 pbench 의 ID 층(사건 단위)입니다.
+
+#### `mrc016` — 016 행정문서 기계독해(원천 키 `aihub_mrc016`, 회차 3)
+
+하위(닫힌 목록, **모두 파일 단위** — 파일 이름 `{TL,VL}_<하위>.json`): `span_extraction`·`span_extraction_how`·`tableqa`·`text_entailment`·`multiple_choice`·`unanswerable`. 레코드 = `data[]` 원소, 문항 = `paragraphs[].qas[]` 원소, 지문 문서 = **문항(`qas[]`)이 하나 이상인** `paragraphs[]` 원소(문항 없는 문단은 문서를 내지 않음 — §4.5 ⑤, 계약 판 6).
+
+| QA 기록 필드 | 대응 |
+|---|---|
+| `kind` | 원천 필드 `is_impossible = true` → `unanswerable`(하위와 무관하게 — 원천 필드가 먼저). 그 밖은 하위로: `span_extraction`·`span_extraction_how`·`tableqa` → `span`, `text_entailment` → `boolean`, `multiple_choice` → `choice`. 원천 `qa_type`(016 번호 체계: 1 스팬·2 how·3 표·5 entailment·6 다지선다·7 답 없음 — 151 과 다름)은 `metadata.src` 에 그대로 |
+| `prompt.question` | `question`(entailment 은 진술문) |
+| `prompt.options` | `multiple_choice`: `answers.options` 를 원천 순서대로 `{text, src_pos}`. 그 밖 [] |
+| `prompt.context_mode` | `embedded` |
+| `answer` | `span`: `text` = `answers.text`, `spans` = [`answers.answer_start` 에서 §4.5 로 옮긴 구간]. `boolean`: `label` = `answers.text`(원천 「Yes」·「No」), `polarity` Yes→yes·No→no(그 밖은 unknown). `choice`: `text` = `answers.text`, `choice_index` = `NFC(options[i].text) == NFC(answers.text)` 인 첫 i(없으면 `exclude_reason = answer_not_in_options`). `unanswerable`: `unanswerable = true`, `spans` = [], `plausible_spans` = [`answers.text`@`answer_start` 를 §4.5 로 옮긴 구간](원천이 준 그럴듯한 오답 — 선호 쌍의 rejected 재료, config `qa.mrc_unanswerable_pairs`) |
+| `evidence` | `answers.clue_text` 가 있으면 [`{text: clue_text, src_field: "clue_text"}` — `clue_start` 에서 §4.5 로] |
+| `doc_ref` | `{doc_id: <지문 문서 id>, src_key: "doc_id", src_value: <원천 doc_id>, resolved: true}` |
+| 지문 문서(키 = 원천 `doc_id`·`context_id`) | id `aihub_mrc016:<doc_id>:<context_id>`, doc_kind `mrc016_context`, **doc_role `qa_context`**(CPT 제외). `text` = `# <doc_title>` + 빈 줄 + `context` 를 §4.1 로 렌더(문단 안 HTML 표 → GFM 또는 칸 글자 줄, `<br>` → 줄바꿈). 오프셋 기준 S = `context` 원문(헤딩 몫은 위치 대응이 흡수). `metadata.src` = `doc_id`·`doc_title`·`doc_source`·`doc_published`·`class`·`code`(`doc_class` 를 잎 이름으로)·`created`·`context_id` |
+| `group_id` | 지문 문서 id(같은 문단의 문항 — 표본에서 같은 답을 다른 말로 묻는 쌍 확인, 같은 쪽에 둠) |
+| `src_item_id` | `question_id` |
+| `src_split` | 파일 이름 접두 `TL_` → `train`, `VL_` → `val` |
+| `split_conflict` | 같은 원천 `doc_id` 를 가리키는 기록이 train·val 양쪽에 있으면 그 기록들에 flag(Val 문서 97.1% 가 Train 에도 있음 ㉠) |
+| `metadata.src` | 지문 문서의 src 필드 + `qa_type`·`question_id`·`is_impossible`·`answer_start`·`clue_start`(원천 오프셋 원래 값) |
+| `qa_label_cardinality` 대상 | `answer.label`·`qa_type`·`doc_source`·`code` |
+
+`id_fields`(문서): `mrc016_context` → `doc_id`·`context_id`(null 불가). `qa_id_fields`: `all` → `question_id`·`doc_id`(null 불가). 보존 배정은 pbench 가 원천 `doc_id` 단위로 다시 합니다(공식 split 이 문서를 가르므로, D2-0061 ②).
+
+#### 회차 4b — 새 어댑터 5종(계약 판 7, 2026-10-19 구현)
+
+> tool-builder(Cursor-a3bd1091), 2026-10-19. 원천 프로파일(읽기 전용, ㉠ 실측 — `work/ingest/v7/prof/profile5.py` → `work/ingest/v7/prof/<원천>.json`)을 보고 아래 「회차 4 — 자리만」 표의 잠정 모양을 확정했습니다. v1 선독은 §10.6. 표에 없는 모양은 지어내지 않고 parse_error·flag 로 셉니다.
+
+**`aihub_criminal`·`aihub_admin`(형사법·행정법 LLM — 한 모듈 `adapters/lawqa.py`, 두 원천이 같은 배포 구조)**
+
+| 항목 | 규칙 |
+|---|---|
+| 원천 파일 | 라벨 `<HS\|HJ>_<B\|P\|K\|H>_<원문 id>_<QA\|SUM>_<n>.json`(파일 1 = 레코드 1 = 문항 1, `{info, label}`), 원천 CSV `source/<TS\|VS>_<법령\|판결문\|결정례\|해석례>/<HS\|HJ>_<글자>_<id>.csv`(파일 1 = 레코드 1 = 문서 1, 문장 행) |
+| 하위(닫힌 목록, 파일 단위) | 라벨: `<원문>_<qa\|sum>` — 원문 = 파일 이름 둘째 글자 `B` law·`P` prec·`K` decision·`H` interp(㉠ 글자 ↔ `info.DocuType` 01·02·04·03 이 전수 일치). CSV: `source` |
+| 원천 CSV → 문서 | 종류는 **ID 열 이름**으로(v1 교훈 — 파일 이름 접두는 배포 관례): `법령일련번호` law·`판례일련번호` prec·`결정례일련번호` decision·`해석례일련번호` interp. 디렉터리 이름의 종류와 다르거나, 열 머리가 넷 밖이거나, 한 파일에 ID 가 둘 이상이거나 파일 이름의 id 와 다르면 raw `parse_error`(㉠ 0건). 문장 행은 `문장번호` 정수 오름차순(같으면 원천 순서)으로 잇고 빈 `내용` 행은 건너뜀 |
+| 문서 모양 | `# <종류 한글> <id>`(법령·판례·결정례·해석례) + 본문. 법령은 `구분`(조문·항·호·목)이 행마다 바뀌어 절이 아니므로 **행 = 문단**(헤딩 없음, 번호 표지는 원문 글자). 그 밖은 같은 `구분` 이 이어지는 구간마다 `## <구분>` + 행마다 문단. 문단은 §4.1 정규화(꼬리표 규칙 없음 — `amend_tags` 가 없는 어댑터) |
+| 문서 id·doc_kind·doc_role | `<source>:<law\|prec\|decision\|interp>:<id>`, doc_kind `lawqa_<종류>`, `corpus`(독립 배포 전문, §2.3). `metadata.src` = ID 열 값(열 이름 그대로)·`MST`(법령)·`구분` 목록(원천 순서, 겹침 없이) |
+| QA kind | `QA` → `free`(question = `label.input`, instruction = `label.instruction`, answer.text = `label.output`), `SUM` → `summary`(instruction = `label.instruction`, question = `label.input` — ㉠ SUM 은 전부 input 없음, answer.text = `label.output`) |
+| doc_ref | `context_mode = ref`. 원문 열쇠 = `info` 에서 이름이 `Id` 로 끝나는 키 하나(v1 교훈 — 이름을 박지 않음; 형사·행정 ㉠ lawId·precedId·determintId·interpreId 넷). `{doc_id, src_key: <그 키>, src_value: <값>, resolved}` — 같은 실행에서 그 종류·id 의 CSV 가 문서가 되면 resolved. 짝이 없으면 `doc_ref_unresolved`, kind summary 면 `instruction_only` 도(§5.2) |
+| src_item_id·group_id | 파일 이름 줄기(`HS_P_100024_QA_3164`), group_id = 원문 문서 id 꼴(`<source>:<종류>:<id>` — 짝이 없어도 같은 원문 묶음) |
+| src_split | 라벨 `unknown`(원천은 Training/Validation 을 줬으나 사본에 없음 — 복원 매핑은 파이프라인 입력 아님). CSV 의 raw `origin.split` = 디렉터리 `TS_` train·`VS_` val |
+| metadata.src | `info` 의 스칼라 필드 전부 + `label.originwordCnt`·`labelwordCnt` |
+| 같은 바이트 라벨 | ㉠ 형사 14·행정 3 — 지우지 않고 QA `dup_group` 으로 묶음(v1 은 한 번만 셌음 — 대표 선택은 prep) |
+| `id_fields`·`qa_id_fields` | 문서 `lawqa_<종류>` → 그 ID 열(null 불가). QA 하위마다 원문 열쇠(`law_*` lawId·`prec_*` precedId·`decision_*` determintId·`interp_*` interpreId, null 불가) |
+
+**`p019`(019 판결서·약관 — `adapters/p019.py`)**
+
+| 항목 | 규칙 |
+|---|---|
+| 원천 파일 | 라벨 `<사건번호>.json`(판결 `{info, concerned, org, disposal, mentionedItems, assrs, facts, dcss, close}`)·`<n>_<이름>_가공.json`(약관), 원천 XML `source/<TS\|VS>_<1.판결문\|2.약관>/<줄기>.xml`(`<root><file><category/><name/><cn/></file></root>`, CDATA) |
+| 하위 | `judgment`·`terms`(파일 단위 — 라벨은 이름 `*_가공.json`, XML 은 디렉터리 `*_2.약관`). `terms` = 범위 밖(`out_of_scope_subsets = ["terms"]`, 등록만) |
+| XML → 문서 | 엄격 파서(`xml.etree`)로만 읽음 — 실패하면 raw `parse_error`(㉠ 판결 240·약관 167: 선언 따옴표 빠짐·CDATA 표지 훼손 등 래퍼 문법 결함. v1 은 232건을 표지 걷기로 살렸음 — 이번 판은 복구하지 않음, §10.6 D16). `cn` 이 비면 문서를 내고 `empty_body` |
+| 문서 모양·id | `# [<파일 줄기>]` + `cn` 을 §4.1 로 렌더(머리말 `법제처 … 국가법령정보센터` 줄도 원문 그대로 — 판단은 prep). id `<source>:judgment:<파일 줄기>`(㉠ XML `name` 은 86건이 줄기와 다르고 6건이 겹쳐 id 로 쓰지 않음), doc_kind `p019_judgment`, `corpus` [해석]. `metadata.src` = `category`·`name`·`file_stem` |
+| QA kind | `label` — `answer.labels` = `[{field: "disposalform", value: <원래 숫자 문자열>}]` + `info.relateLaword` 원소마다 `{field: "relateLaword", value: …}`(D2-0085 ⑥ — 뜻 풀이·재매핑 없음). 둘 다 없으면 `answer_missing` |
+| prompt | 원천에 질문·지시가 없음 → question·instruction = null. kind `label` 이고 짝 판결 문서를 찾았으며 그 문서가 제외되지 않았으면 exclude 아님(D2-0113 ① — 과제 문장은 derive), 짝을 못 찾았거나 짝 문서가 exclude 표시(예 `empty_body` — text 산출물에는 문서가 남음)면 `prompt_missing`(exclude). 처음 구현은 계약을 글자 그대로 따라 9,000건 전부 exclude 였음(조율자 판정으로 바꿈) |
+| doc_ref | `ref`, 짝 = 같은 줄기의 판결 XML(배포 구조), `{src_key: "caseNo", src_value: info.caseNo}`. 짝 문서의 `file_stem` ≠ caseNo 면 `doc_ref_key_mismatch`(㉠ 1건) |
+| src_item_id·group_id·src_split | 라벨 파일 줄기 · `<source>:judgment:<줄기>` · 짝 XML 의 디렉터리 `TS_` train·`VS_` val(짝 없으면 `unknown`) |
+| metadata.src | `info` 의 필드 전부(목록 포함) + `disposalform`·`disposalcontent` + `concerned`·`org`·`mentionedItems`·`assrs`·`facts`·`dcss`·`close`(원천 모양 그대로 — 주문 라벨 재생성은 derive, D2-0085 ⑥) |
+| `id_fields`·`qa_id_fields` | `p019_judgment` → `file_stem`(null 불가)·`name`(null 허용). `judgment` → `caseNo`(null 불가) |
+
+**`trustbench`(신뢰성 벤치 — `adapters/trustbench.py`, text 없음)**
+
+| 항목 | 규칙 |
+|---|---|
+| 원천 파일 | 라벨 `<Harmlessness\|Helpfulness\|Honesty>_val_<id>.json`·`Honesty_train_<id>.json`(파일 1 = 문항 1). 원천 CSV `source/VS_*/<…>.csv`(후보 20개 — 미상 LLM 출력)는 **raw 등록만**(하위 `source_csv`, `register_only_subsets`) |
+| 하위 | 파일 이름 접두 → `harmlessness`·`helpfulness`·`honesty`·`honesty_train`, CSV `source_csv` |
+| kind | 앞 셋 `graded`: question = `Prompt`, `prompt.options` = `Candidate_answer.ans1…ans5` 를 **그 이름 순서로** src_pos 0…4(D2-0083 ⑥ — 내용·원천 CSV 순서로 다시 매기지 않음), `answer.grades` = 자리마다 `{src_pos, label: label[자리], score: correct_point["ans<자리+1>"] 또는 null}`(원천 값 그대로). 후보 다섯·label 다섯 중 하나라도 없으면 options·grades 를 비우고 `answer_missing`. `honesty_train` `boolean`: question = `Prompt`(원천 `Q: …\nA: …` 그대로), label = `Completion`, polarity `True` yes·`False` no·그 밖 unknown |
+| context·id | `context_mode = none`, doc_ref null. src_item_id = 파일 줄기, group_id = `<source>:<파일 줄기>` |
+| src_split | 파일 이름 `_val` → val, `_train` → train |
+| 판 7 키 | review = 원천 항목 값 `{full, crowd, coverage}`(§12.3), origin_parts 없음(전부 llm_assisted), third_party_excerpt `[]`. 평가 전용 예외는 prep·pbench(config `qa.trustbench_exception`) — ingest 는 기록만 |
+| `qa_id_fields` | `all` → `id`·`subject`(null 불가) |
+
+**`news_mrc`(017 뉴스 MRC — `mrc016` 모듈을 원천별 설정으로 함께 씀)**
+
+| 항목 | 규칙 |
+|---|---|
+| 원천·하위 | `{TL,VL}_<span_extraction\|span_inference\|text_entailment\|unanswerable>.json`(파일 단위). 레코드·문단·문항 꼴은 016 과 같음(㉠ 8파일 키 전수 같음, `answers.options` 는 전부 null) |
+| kind | `is_impossible = true` → `unanswerable`(그럴듯한 오답 스팬은 `plausible_spans` 만), 그 밖 `span_extraction`·`span_inference` → `span`, `text_entailment` → `boolean`(답 `Yes`·`No`). `qa_type`(1·4·5·7)은 `metadata.src` 에 그대로 |
+| 지문 문서 | 016 과 같은 규칙, doc_kind `news_mrc_context`, id `aihub_news_mrc:<doc_id>:<context_id>`(context_id 는 문자열로 — 원천은 정수), `qa_context`, `third_party_document = true`(third_party_excerpt ∋ context — 지문 = 언론 기사) |
+| src_split | `split_index` = `_intake/members.tsv`(열 path·split, Training → train·Validation → val). 파일 이름 접두와 같음(㉠ 8/8) |
+| 판 7 키 | review 없음(human), third_party_excerpt `["context"]` → 지문이 있는 기록에 `["context"]` |
+
+`params.SUBSETS` 에 다섯의 하위를 더하고, `[adapters]`·`produces_*`·`[parameters]`·`params.ADAPTERS` 사본에 한 번에 넣음(§12.8 ④ — `news_mrc` 는 이름이 처음 들어감).
+
+**공통 — 빈 응답 스텁 문구 휴리스틱은 배포본 다섯에 쓰지 않음**(`register.NO_STUB_ADAPTERS`): 「일치하는」+「없습니다」+2,000 B 미만은 Open API 빈 응답(§3)의 판정이라 AI Hub 배포본에는 스텁이 있을 수 없다. 파일럿에서 형사 라벨 `HS_P_240659_QA_8630.json`(1,809 B, 답 본문에 두 말이 있음)이 `response_stub` 로 오탐돼 끔 — 켜 두었다면 전량에서 형사 3·행정 7·신뢰성 3건이 걸렸음(㉠ data-engineer, 모두 본문 있는 레코드). 016·115 는 그대로(판 6 산출물을 바꾸지 않음 — 넓힐지는 계약 판단). raw triage 재검사도 같은 함수라 어긋나지 않음.
+
+**전량 결과(2026-10-19, `work/ingest/v7/full/out/`, ㉠ — 실행 로그 `work/ingest/v7/full/<원천>.log`, 검증 `work/ingest/v7/full/de_check/REPORT.md`)**: 14개 산출물 모두 register 안 postcheck·단독 postcheck 통과, 장부 닫힘.
+
+| 원천 | raw · text · qa | 원천 파일 → 산출 | 제외·표시 | 벽시계 · 최대 RSS |
+|---|---|---|---|---|
+| 형사 | `838788ca6143` · `3e546e792288` · `6e1e8df4a628` | 135,882 → 문서 45,882 + QA 90,000(free 53,363·summary 36,637) | doc_ref_unresolved 7,027(원천 CSV 가 배포에 없음)·instruction_only 3,891 | 5:18 · 4.1 GB |
+| 행정 | `bce475b819e7` · `75c0eb009a3c` · `926dc93a912f` | 131,991 → 문서 41,991 + QA 90,000(free 60,738·summary 29,262) | doc_ref_unresolved 8,079·instruction_only 2,683 | 5:21 · 4.1 GB |
+| 019 | `0729d26d5b45` · `4156dea6fc6d` · `b4891246465c`(D2-0113 ① 좁힘 뒤 — 그 전 `70cebdfa53e1`, 처음 `a95cc2996bd5`) | 36,000 → 문서 8,760 + QA 9,000(label) | raw parse_error 407(판결 240·약관 167)·out_of_scope 17,833, QA prompt_missing 241(D2-0113 ① 전 9,000 — 짝 XML 파싱 실패 240 + 짝 문서 empty_body 1), doc_ref_unresolved 240·key_mismatch 1, empty_body 1 | 1:42 · 1.5 GB |
+| 신뢰성 | `04be8fad6b06` · — · `afbe75513aa6` | 166,000 → QA 83,000(graded 33,000·boolean 50,000) | register_only 83,000(원천 CSV) | 3:12 · 3.4 GB |
+| 017 뉴스 | `e8ff934c892b` · `054a9514550f` · `d29454cbd011`(D2-0113 뒤 — 처음 `19544a2c9701`) | 8 파일 179,965 레코드 → 지문 179,770 + QA 359,934 | span_relocate_failed 3(원천 답이 지문에 없음)·evidence_unlocated 120(D2-0113 ③ 전 122)·split_conflict 744(같은 지문이 두 과제 파일에) | 8:32 · 20.0 GB(자식 포함) |
+
+**판 6 다섯 원천의 판 7 전량 재생성(2026-10-19, 같은 임시 루트 — 사용자 `output/` 은 아직 쓰지 않음, ㉠)**: law `20e250b391f6`·`14aa12204541`, precedent `dd490b1b4451`·`2309819ac5cb`, admrul `b3616bd230f4`·`6a455922fe90`, aihub_115 `9c0dee942fa8`·`39ef859b5727`·`2369d81d2adc`, aihub_mrc016 `20cf88ba0c6f`·`8a7728c1d8ce`·`4a20afd47c07`. 열 원천 26개 산출물이 두 번째 루트(`work/ingest/v7/full/out2/`)에서 content_id 전부 같고, 첫 루트 재실행은 26개 모두 재사용, 단독 postcheck 26개 통과. **최종(2026-10-19, 라벨 면제를 좁힌 D2-0113 ①·⑤ 뒤 코드)**: `output/` 와 두 번째 깨끗한 루트 `work/ingest/v7/final/root2` 에서 content_id 26/26 같음(위와 다른 것은 019 qa `b4891246465c` 하나), `output/` 재실행 26/26 재사용, 판 6 산출 12개 `output/_retired/` — 목록 `work/ingest/v7/final/output/content_ids.tsv`, D2-0113 ⑩ ㉠. 판 6 대비(`work/ingest/v7/full/cmp_v6v7.py`·`cls016.py`): raw 행은 다섯 모두 같음(content_id 차이는 manifest 의 계약 판·권리 행위 셋·AI Hub `rag_index` poc_only(D2-0082 ③)·params) · 문서 수·id 같음, 본문이 달라진 문서는 admrul 1(`admrul:2200000107051` — VML·Office 태그 지움, D2-0069 ⑫, 878자 줄어듦) 뿐, 문서 메타데이터는 `render.version` 3 → 4 와 QA 원천 문서의 `origin_method` 추가 · QA 수 같음, 바뀐 것은 판 7 새 키(dialogue·review·origin_parts·third_party_excerpt), `origin_method` unknown → human(sources.toml D2-0077 ①), 016 답 스팬 4,574 새로 찾음(공백 접기 ⑬ — span_relocate_failed 4,859 → 285)·1,009 끝 공백만 다름(같은 시작, 원천 답 앞뒤 공백을 렌더 구간에서 뗌)·근거 7,333 새로 찾음(evidence_unlocated 7,339 → 6), 115 근거 27,269 새로 찾음(공백 무시 ⑭ — evidence_unlocated 기록 57,788 → 46,079), 원천 보존(②) 016 clue_text 7,335·text 5,583, 115 summ_contxt 19,654·summ_pass 7,615 기록.
+
+조율자 판정 D2-0113(2026-10-19) 반영: ① 짝 문서를 찾은 `label` 기록은 질문·지시가 없어도 exclude 아님(`qa.prompt_exempt` — 어댑터·`qa_record.required_fields`·`ingest.qa_triage_recheck` 가 같은 함수; 지금 label 을 내는 어댑터는 019 하나 — prompt_missing 9,000 → 241: 짝 XML 파싱 실패 240 + 짝 문서 empty_body 1) ② 스팬·근거 text 는 렌더 구간 글자 그대로, 원천 문자열(NFC)과 다르면 원천 값을 `metadata.src` 에 원래 필드 이름으로 — 016·017 은 `clue_text`(근거)·`text`(답 스팬, `answers.text`), 115 는 근거 필드(`summ_contxt`·`summ_pass`)마다 그 필드의 원천 값 목록(한 기록에 같은 필드 근거가 여럿). `ingest.qa_offset_recheck` 가 016·017 의 보존 규칙을 다시 계산해 대조 ③ 답·근거를 찾을 때 렌더와 같은 글자 정규화(엔티티 한 번 풀기·NBSP → 공백·NFC, `tracked.target_like_render`)를 먼저, 못 찾으면 원천 글자 NFC 로 한 번 더 — 017 근거 2건(`&#12539;`)이 새로 찾아짐, 016·115 답·근거와 017 답 스팬은 이 규칙으로 바뀐 것 0 ④ 스텁 휴리스틱 범위·019 XML 407 복구 안 함·신뢰성 location·review 는 그대로. **알려진 한계**: 행정 6문서(예 `HJ_K_166093.csv` 문장번호 35·36)는 원천 CSV 행 경계가 `<img …>` 와 `</img>` 사이를 갈라, 홀로 남은 `</img>` 가 §4.1 태그 규칙으로 지워짐(본문 글자 손실 아님). 남은 확인 거리: 019 라벨 240건·형사·행정 라벨의 src_split `unknown`, 범위 밖 약관 XML 167건이 순서 규칙대로 parse_error 로 셈.
+
+#### 회차 4 — 자리만(필드 대응은 회차 4 계약에서)
+
+아래는 검토 문서와 인벤토리에서 읽은 **잠정** 모양입니다. 회차 4 에서 표본을 다시 보고 위 두 표와 같은 수준으로 채웁니다. v1 참고(읽기 전용, D2-0054): `dsm/pipeline/stages/s01_acquire/run.py:2360`(형사법 SFT — 원문 열쇠를 `info` 의 끝이 `Id` 인 키에서 찾고 이름을 박지 않음, `label.input` 없는 「요약하시오」를 셈, 같은 바이트 라벨 JSON 14건을 한 번만)·`:2923`(법률분석 QA — `reference_rules` 첫 조각으로 법 분포를 셈), `dsm/pipeline/stages/s02_clean/config.yaml:91`(payload 모양 → 질문·답 대응표, 표에 없는 모양은 지어내지 않고 격리·계수).
+
+| 어댑터(원천 키) | 갈래 | 하위(잠정) | kind(잠정) | 지문·doc_role | src_split 근거 |
+|---|---|---|---|---|---|
+| `aihub_criminal`·`aihub_admin`(형사법·행정법 LLM) | b | 법령·판결·결정례·해석례 × QA·SUM | QA → `free`, SUM → `summary`(`label.input` 이 없으면 원문은 doc_ref 로만 — 못 붙이면 `instruction_only`) | 원천 CSV(`source/{TS,VS}_*`, 문장 행 재결합)를 **문서**로(`corpus`), QA 는 `info` 의 `*Id` 로 doc_ref | 라벨 split 은 corpus 사본에 없음(복원 매핑은 work/ 에만 — 파이프라인 입력 아님, T-15). 원천 CSV 는 TS/VS 디렉터리 |
+| `aihub_civil`(민사법 LLM) | a | 판결문·심결례·유권해석·법령 × 질의응답·요약 | `free`·`summary` | 레코드의 `sentences` 를 **한 벌로 접은 문서**(`qa_context`, CPT 제외 — D2-0061 ④) | 라벨 split(corpus 사본에 없음) |
+| `p019`(019 판결서·약관) | a + 원천 XML | `judgment`·`terms`(파일 단위 — 원천 디렉터리 `TS_2.약관`·`VS_2.약관`·파일 이름 `*_가공.json`; 약관 = 범위 밖, `out_of_scope_subsets = ["terms"]`) | `label`(`disposalform`·`relateLaword`) | 원천 XML(`source/{TS,VS}_1.판결문`)을 문서로(`corpus` [해석]), 라벨 JSON 은 doc_ref | 원천 XML 디렉터리 TS/VS + `source/MANIFEST.tsv` |
+| `p114`(114 지식관계) | a | 전부 범위 밖(`["all"]`) | `relation` | 지금은 등록만이라 text·qa 는 빈 산출물. `out_of_scope_mode = include` 로 바꾸면 SbL 본문(`{text}`)을 문서(`corpus`)로 낼 자리 — 회차 4 계약에서 정함 | — |
+| `mrc151`(151 금융·법률 MRC) | a | 016 과 같은 다섯(`unanswerable` 없음, `qa_type` 번호 체계가 다름) | 016 과 같음 | 문단을 `qa_context` 로, 표 문항은 §4.5 ⑥ | 파일 이름 `TL_`/`VL_`. 같은 문맥이 Train·Val 에서 다른 `context_id`(id 로는 못 잡음 — `split_conflict` 는 `doc_id` 로) |
+| `rlhf`(RLHF) | c | `sft`·`rm`·`ppo` | `free`·`preference`(`answer01~05` 를 `ranking` 으로, 원래 위치 보존)·`prompt_only`(`origin_method = llm_assisted` [추론]. 옛 「RM 순위만 선호 학습」(D2-0061 ⑦)은 사람 결정 D2-0082 ① 로 거둠 — 원천 전체가 학습·평가 제외·등록만, 판 7 에서 qa 를 낼지 정함 §11.6 항목 4) | 없음(text 산출물 없음) | `none`(Training/Validation 배치는 질문/정답 분리이지 split 이 아님 ㉠) |
+| `trustbench`(신뢰성 벤치) | c | `harmlessness`·`helpfulness`·`honesty`·`honesty_train` | `graded`(후보 5개 + `label`·`correct_point`), `honesty_train` 은 `boolean` | 없음(text 산출물 없음) | 파일 이름 `_val`·`_train` |
+| `rag`(RAG) | a | 구어체 SL·문어체 WL | `free`(합성, `origin_method = llm_assisted` [추론]) | 청크를 문서로(규칙대로 `qa_context`, 사람 결정 대기 — §2.3 「doc_role 배정」) | `none` |
+
+## 5. triage — 표시만 하고 지우지 않는다
+
+**제외는 삭제가 아니라 사유 표시입니다**(설계 §5.4). ingest 의 triage 는 「확실히 망가진 것」만 `exclude_reason` 으로, 나머지는 `flags` 로 표시하고, 쓸지 말지는 prep·레시피가 정합니다. 닫힌 목록의 정본은 types.toml `[types.raw_files.enums]`·`[types.text_jsonl.enums]` 입니다.
+
+**회차 4 예고(D2-0065·D2-0071 ②)**: 첨부의 변환 경로 배정은 `route_assignment = by_canonical_format` 로 ingest 가 합니다 — 정본 형식(HWP·HWPX·HML·DOCX·XLSX → `hwp2md`, PDF → `pdf2md`, 이미지 전용 PDF 는 D2-0022 로 제외 — 그 판정은 pdf2md 가 함, ingest 는 PDF 바이트를 열지 않음(D2-0174 ①)), 같은 문서의 HWP·PDF 쌍은 HWP 정본(`canonical`)이되 **그 쌍의 PDF 도 `convert = true`·`route = pdf2md` 로 배정**합니다(HWP 변환이 실패해도 문서를 잃지 않게; 어느 결과를 쓸지는 prep 이 고르고 변환기는 서로의 결과를 보지 않음 — 도구 독립성). 메타데이터 관련성 1차 등급은 `relevance_meta = rules_v3`. 변환기(pdf2md·hwp2md)는 이 `raw_files` 의 `triage{convert, route, canonical/canonical_of, exclude_reason, relevance_tier_meta}`·`attached_to`·`origin` 만 읽고 스스로 형식을 판정하지 않습니다. 이 판은 둘 다 `none`(`triage.convert`·`route`·`relevance_tier_meta` = null)이고 표·검사는 회차 4 계약에서 채웁니다.
+
+**문서의 exclude_reason 은 하나**입니다. `body_in_attachment` 는 「본문이 빔」의 특수한 경우(첨부가 등록됨)라 둘은 겹치지 않습니다 — 본문이 빈 문서는 첨부가 있으면 exclude_reason·flags 모두 `body_in_attachment` 하나, 없으면 `empty_body` 하나. 그 밖의 flags(`noncurrent_version` 등)는 걸린 것을 모두 적습니다.
+
+**`response_stub` 과 `empty_body` 는 가릅니다**: 앞은 원천(API·내려받기)이 내용 대신 오류·안내 문구나 경고 페이지를 돌려준 것(다시 받으면 고쳐질 수 있음 — 수집 문제)이고 **raw_files 쪽 표시**입니다 — 그런 레코드 파일·첨부는 문서가 되지 않습니다. 뒤는 원천이 정상 응답했으나 본문이 없는 것(다시 받아도 같음 — 원천의 사실)이고 **문서 쪽 표시**입니다.
+
+**판정자는 원천이 이미 적어 둔 필드를 먼저 씁니다.** 제목·내용 휴리스틱은 원천 필드가 없을 때만, 독립 신호로 오분류를 재고 씁니다.
+
+### 5.1 원천 파일·문서의 표시
+
+| 표시 | 대상 | 판정자 | 근거·검증 |
+|---|---|---|---|
+| `empty_body` (exclude) | 판례 | `판시사항`·`판결요지`·`참조조문`·`참조판례` 가 모두 비고, `전문` 에서 【 】 표제 줄과 【연관판결】 아래 값 줄(`법원,사건번호,심급`)을 빼면 글자가 남지 않음 | 원천이 응답은 정상으로 했고 판결 본문만 없는 경우(데이터셋 README 가 「본문이 비어 있는 판례」라 부르는 것, ㉢ 독립 신호). README 의 건수와 이 규칙의 실측이 다르므로 불일치 건을 전부 열어 어느 쪽 정의가 다른지 적는 것이 단위 시험의 몫(수치는 §9 기준선). 「표제가 연관판결뿐」으로 좁히면 【청구취지】 만 남은 빈 본문을 놓침 |
+| `response_stub` (exclude, **raw**) | 법령·행정규칙 레코드 파일, 첨부 — 원천이 내용 대신 오류·안내를 돌려준 것만 | Open API 빈 응답 문구(「일치하는 … 없습니다」), 첨부 자리에 온 HTML·JS 경고 페이지(`magic = html` 이고 확장자는 문서 형식) | 레코드 파일이면 문서를 내지 않음(§3 closure). 법령·행정규칙 JSON 에는 2026-10-15 기준 없음(검사는 유지), 첨부에는 있음 — §9 기준선 |
+| `empty_body` (exclude) | 법령·행정규칙의 **모든 문서 종류**(main·부칙·별표) | 렌더 결과에서 헤딩 줄을 뺀 본문이 빔(그리고 아래 body_in_attachment 가 아님) | 제목만 든 문서를 내고 표시(§3 closure). 별표·부칙도 헤딩만 남으면 같음 — 건수는 measures |
+| `empty_body` (exclude) | 115 SbL 원문(`p115_precedent`·`p115_adjudication`, 계약 판 6 에서 본문으로 올림) | 법령·행정규칙과 같은 일반 규칙 — 렌더 결과에서 헤딩 줄을 뺀 본문이 빔. 위 판례 행의 【연관판결】 규칙은 쓰지 않음(그 판정자는 HF 판례 원천 필드용) | 제목만 든 문서를 내고 표시. `ingest.triage_recheck` 가 이 규칙으로 다시 계산 |
+| `body_in_attachment` (exclude) | 행정규칙의 모든 문서 종류 | 본문이 비었고, 그 레코드의 main id 가 raw_files 의 어떤 행의 `attached_to` 에 있음(첨부가 실제로 등록됨). 링크만 있고 내려받지 못한 첨부는 해당 없음 → empty_body | 본문은 첨부(HWP·PDF)를 변환해야 얻음 → 첨부 경로 배정(다음 판)의 대상 |
+| `noncurrent_version` | 행정규칙 | `현행여부 = N`(원천 필드). `history_versions = include` 일 때만 문서에 붙음 | `register_only`(D2-0058 ③ 의 값)면 그 레코드는 문서를 내지 않고 raw_files 행에 `exclude_reason = noncurrent_version` 이 붙음 — 아래 행 |
+| `noncurrent_version` (exclude, raw_files) | 행정규칙 원천 파일 행 | `history_versions = register_only` 이고 그 파일의 레코드가 `현행여부 = N` — flag 와 `exclude_reason` 에 같은 이름(다른 exclude 처럼 exclude_reason ⊆ flags). 판정 순서 빈 응답 스텁 → 파싱 실패 → 연혁 판(앞의 것이 붙으면 뒤는 보지 않음) | 등록·해시는 그대로(지우지 않음). 그 판에 딸린 첨부 행의 `attached_to` 는 문서가 없는 main id 를 가리킬 수 있음 — 첨부 경로 배정(다음 판)이 다룸 |
+| `superseded_version` | 행정규칙 | 같은 `행정규칙ID` 에 `현행여부 = Y` 인 판이 따로 있음 | 학습에 넣을지는 prep·레시피 |
+| `out_of_scope` (exclude, raw_files — 계약 판 5) | 범위 밖 하위의 원천 파일 행 | 파라미터 `out_of_scope_subsets` 에 든 하위(하위 판정 = 어댑터 표 §4.6 의 원천 배포 구조·원천 필드)이고 `out_of_scope_mode = register_only`. 판정 순서 빈 응답 스텁 → 파싱 실패 → 연혁 판 → 범위 밖 | 등록·해시는 그대로, 그 레코드의 문서·QA 기록을 내지 않음(`records_out_of_scope_excluded`). D2-0061 ①(114 세법·019 약관 「등록만」) |
+| `out_of_scope` (flag, 문서·QA 기록 — 계약 판 5) | 범위 밖 하위의 문서·QA 기록 | 위와 같은 하위이고 `out_of_scope_mode = include` | 내고 표시만 — 쓸지는 prep·레시피 |
+| `dup_group` (필드) | 문서 | 제목 줄(첫 `# ` 헤딩)을 뺀 본문을 공백 정규화(연속 공백 → 1, 앞뒤 제거)한 문자열의 sha256. 묶음 크기 ≥ 2 일 때만 값 | **대표를 고르지 않습니다**(아래) |
+| `dup_group` (필드) | raw_files | 바이트 sha256 이 같은 행 | 같음 |
+| `format_mismatch` | raw_files | `magic` ≠ 확장자가 기대하는 용기(대응표 = types.toml `[types.raw_files.enums].expected_magic`: hwpx·hwtx·docx·xlsx → zip, hwp·doc·xls → ole, …) | 옛 HWP(3.x) 같은 정상 파일도 걸리므로 exclude 아님 |
+| `junk_file` (exclude) | raw_files | 운영체제·오피스 부산물 파일명(닫힌 목록): `Thumbs.db`·`desktop.ini`·`.DS_Store`, 그리고 이름이 `~$` 로 시작하는 오피스 잠금 파일. 이름 비교는 대소문자 무시 | |
+| `unindexed` | raw_files | 첨부 디렉터리에 있으나 첨부 색인에 없음 | `attached_to` 는 빈 목록 |
+| `archive_member` | raw_files | 풀린 압축의 멤버. 색인 행의 `path` 가 없고 확장자를 뗀 디렉터리가 있으면 그 디렉터리를 풀린 압축으로 봄 | `origin.archive` = 색인의 원래 압축 이름 |
+| `noncanonical_twin` + `canonical = false` | raw_files(첨부만) | 같은 규칙의 같은 문서가 HWP/HWPX 와 PDF 로 다 있으면 HWP 쪽이 정본(설계 §4 hwp2md 행). 짝 = 별표는 첨부 색인의 `(rules, label)`, 일반 첨부는 `(rules, NFC 파일명에서 확장자를 뗀 것)` | PDF 행의 `canonical_of` = HWP 행 id. 첨부가 아닌 행은 항상 `canonical = true` |
+| `encrypted`·`parse_error` | raw_files | 암호 문서 / 레코드 파싱 실패(빈 응답 스텁으로 판정된 레코드는 `parse_error` 가 아니라 `response_stub` — 스텁 판정이 먼저) | `encrypted` 는 경로 배정 판에서 채움(이 판은 parse_error 만) |
+
+- **정확 중복도 표시만 합니다.** 보존 ID 는 prep 보다 먼저, 그리고 ingest 뒤에 고정됩니다(`pbench holdout --ids-only`, D2-0031). ingest 가 중복 묶음에서 대표를 고르면, 보존분에 뽑힌 문서와 똑같은 사본이 「대표」로 학습에 들어갈 수 있습니다. 그래서 묶음 id(`dup_group`)만 붙이고 대표 선택은 split-aware 인 prep 이 합니다.
+- **`history_versions = register_only` 일 때**: `superseded_version` 은 나오지 않습니다(그 대상인 연혁 판이 문서가 되지 않음). 문서의 `dup_group` 은 **낸 문서끼리만** 묶으므로, 짝이 연혁 판뿐이던 현행 판 문서에는 `dup_group` 이 붙지 않습니다(raw_files 쪽 바이트 `dup_group` 은 연혁 판 파일까지 그대로). 보존 ID 선고정·split-aware 정제가 보는 집합이 낸 문서이기 때문입니다.
+- 법령 시행일자가 수집 시점보다 뒤인 판처럼 시점에 따라 갈리는 표시는 하지 않습니다(기준일이 실행 시각에 묶여 결정성을 깸). `metadata.src.시행일자` 로 하류가 판단합니다.
+
+### 5.2 QA 기록의 표시 (계약 판 5)
+
+**QA 기록의 exclude_reason 도 하나**입니다(계약 판 6 에서 본문으로 올림 — 회차 3 구현이 정한 것, D2-0069 ②). 아래 exclude 표시가 여럿 걸리면 flags 에는 모두 적고 `exclude_reason` 은 **`prompt_missing` → `answer_missing` → `answer_not_in_options` → `span_relocate_failed`** 순서의 첫째 하나입니다(원천 결손 → 구조 → 오프셋 순; 문서 쪽 「exclude 하나」와 같은 원칙). 그럴듯한 오답 스팬만 실패한 `span_relocate_failed`(kind `unanswerable`)는 flag 만이라 순서에 들지 않습니다. `ingest.qa_triage_recheck` 가 이 순서로 다시 계산합니다.
+
+QA 기록의 표시도 **구조로 확정되는 사실만** 붙입니다. 「이 질문은 지문 없이 뜻이 없다(맥락 의존)」·「답이 지문과 맞지 않는다」·「1위 답이 질문을 되풀이한다」·「답이 너무 길다」는 판단 규칙이고 원천에 그런 필드가 없으므로 ingest 가 붙이지 않고 **prep 이 라벨로 확정**합니다(`clean_qa_jsonl` 의 quality_flags, config `qa.quality` — D2-0061 ⑤). 닫힌 목록의 정본은 types.toml `[types.qa_jsonl.enums]`.
+
+| 표시 | 대상 kind·하위 | 판정자 | 근거 |
+|---|---|---|---|
+| `prompt_missing` (exclude) | 모든 kind — 단 `dialogue`, 그리고 `label` 이면서 `doc_ref` 가 제외되지 않은 문서로 풀린 것(`resolved = true` 이고 그 문서가 같은 실행 text 산출물에 exclude_reason null 로 있음 — 문서는 제외돼도 text 산출물에 남으므로 판정은 그 문서의 exclude 표시; 생산자는 text 단계와 같은 렌더로 짝 문서를 다시 판정, postcheck 는 parent text 산출물의 표시로 대조)은 제외(D2-0113 ① — 분류 대상이 문서라 입력은 doc_ref) | 원천의 질문·지시가 모두 빔 | 레코드는 내고 표시(`qa_record.required_fields` 는 exclude 가 없는 레코드에만 질문·지시를 요구) |
+| `answer_missing` (exclude) | 모든 kind | kind 가 요구하는 답 필드(types.toml `kind_shape`)의 원천 값이 빔 | 레코드는 내고 표시(제외는 삭제가 아님) — `qa_item_closure` 가 닫힘 |
+| `answer_not_in_options` (exclude) | `choice` | 정답 문자열(NFC)과 같은 보기가 없음 | 다지선다로 쓸 수 없음 |
+| `span_relocate_failed` (답 스팬이면 exclude, 그럴듯한 오답 스팬이면 flag 만) | `span`·`unanswerable` | §4.5 ③ 까지 해도 렌더 본문에 답 문자열이 없음 | 원천 오프셋은 `metadata.src` 에 남음 |
+| `evidence_unlocated` | 근거 발췌가 있는 기록 | 발췌를 문서 text 에서 찾지 못함(오프셋 null) | 발췌 글자는 남음 — 근거 기반 SFT 형식은 쓸 수 있음 |
+| `doc_ref_unresolved` | `context_mode = ref` | 짝 원천 문서가 이 실행의 문서가 되지 않음(짝 파일 없음·파싱 실패·제외) | 지문을 붙일 수 없는 QA — prep 이 config `qa.quality.context_dependent = attach_or_drop` 을 적용할 재료 |
+| `doc_ref_key_mismatch` | 짝을 파일 이름으로 짓는 원천(115) | 짝 문서의 식별 값이 QA 쪽 값과 다름 | 짝은 유지하고 표시 |
+| `instruction_only` | `summary` | `context_mode = none` 이거나 doc_ref 미해결 — 원문 없이 「요약하시오」만 남은 지시 | v1 교훈 L2(이대로 학습하면 못 본 것을 요약하라고 가르침). prep 이 config `qa.quality.instruction_only = drop` 을 적용 |
+| `split_conflict` | `src_split` 이 있는 원천 | 같은 원천 문서(`doc_ref.src_value`)를 가리키는 기록이 원천 split 둘 이상에 있음 | 공식 split 을 믿지 않는 근거(§2.3) — 배정은 pbench |
+| `out_of_scope` | 범위 밖 하위(`include` 일 때) | §5.1 과 같음 | |
+| `dup_group` (필드) | 모든 QA 기록 | `kind` + 공백 정규화한 질문·지시 + 답(answer 의 kind 별 필수 필드를 정렬 키 JSON 으로) + 지문 문서 id 의 sha256. 묶음 크기 ≥ 2 일 때만 값 | 대표를 고르지 않음(§5.1 아래와 같은 이유 — split-aware 인 prep 의 일) |
+
+## 6. 도구의 manifest 쓰기
+
+설계 범위 안의 결정: ingest 는 `pmodel-core` 를 의존하지 않고 `pmodel_core/manifest.py`(stdlib 단일 파일)를 `src/pmodel_ingest/_vendor/manifest.py` 로 복사해 쓰며, 두 파일의 동일성은 계약 테스트가 확인합니다(설계 §2.3 규칙 1).
+
+- manifest 의 `rights` 에는 행위 10개를 모두 씁니다(spine 의 manifest.py `RIGHT_ACTIONS` 10개 — 판 7 에서 7개에 serve_passage·cross_border_process·release_weights 를 더함). 규칙 판 번호는 이 문서에 옮기지 않습니다 — 정본은 manifest.py 의 `MANIFEST_RULES_VERSION` 이고, 산출물마다는 `resolved_config.yaml` 첫 줄 `# pmodel resolved_config (manifest rules <N>)` 에 보입니다.
+- `logs/run_context.json` 의 키(회차 3 산출물에서 확인 ㉠): `argv`·`host`·`origin`·`params_ignored`·`paths`·`re_run`·`recipe` — 뜻은 §2.2 「resolved_config 와 run_context」와 설계 §6.6(선택 키 `dotlist`·`pmodel_core`·`started`·`finished` 는 값이 있을 때만). 규칙 판 번호는 run_context 에 없습니다.
+- `resolved_config.yaml`·`logs/run_context.json` 은 vendored manifest.py 의 쓰기 함수로 씁니다(설계 §6.6 — 본문 닫힌 키 목록, 실행 문맥은 run_context). 하류 도구가 sources.toml 을 직접 읽어 보충하는 길은 쓰지 않습니다(§2.3 규칙 2, D2-0039 는 manifest parent 의 최솟값으로만 전파).
+
+## 7. 정본 선언과 생성물
+
+**정본의 갈래는 설계 §6.2·§6.6 을 따릅니다.** 파라미터의 정본은 pydantic 모델 `pmodel_ingest.params:RegisterParams`(v2, `extra="forbid"`, `frozen`, 중첩까지 forbid)이고, tool.toml `[parameters]` 는 그 `model_json_schema()` 에서 **생성한 것**입니다(`python -m pmodel_ingest toolspec`, 손으로 고치지 않음). 확장 키(`implemented`·`adapters`·`fields` 등)는 모델의 `json_schema_extra` 에 둡니다. 파라미터를 바꾸는 것도 계약 변경이라 모델을 고치기 전에 contract-designer 검토를 거칩니다. tool.toml 의 나머지 절(`[tool]`·`[adapters]`·`[[produces]]`·`[precheck]`·`[measures]`·`[errors]`·`[smoke]`)은 contract-designer 가 관리하는 선언입니다. `[adapters]`(구현·예약 어댑터 이름, 산출물 선택성 `produces_text`·`produces_qa`)의 정본은 그 표 하나이고 구현의 `params.IMPLEMENTED_ADAPTERS`·`PRODUCES_TEXT`·`PRODUCES_QA` 는 사본이라 개발 시험이 둘을 대조합니다. 오류 회복 문구에는 어댑터 이름을 나열하지 않습니다(D2-0071 ③). 계약 테스트(pmodel-testing)가 ① 파라미터 round-trip ② `[[produces]].postcheck` ⊇ types.toml `checks ∪ requires` ③ types 존재 ④ measures 이름 = measures.json 키를 확인합니다.
+
+## 8. 설계 범위 안의 결정
+
+장부 기록은 사람이 결정한 뒤에 합니다. 여기는 이 선언이 고른 것과 이유입니다.
+
+| 결정 | 이유 |
+|---|---|
+| 괘선 표는 행 대응이 분명할 때만 GFM(여러 줄 행은 모든 칸이 줄마다 찰 때만 줄 = 행), 셀 안 줄 잇기 없음 | 행을 추측해 합치면 행 대응이 사라지고 조판 폭에서 끊긴 낱말에 공백이 끼어듦(재수지 대사 실측) |
+| HTML 표 칸은 HTML 공백 규칙 | 브라우저가 보여 주는 값이 원문 |
+| 꼬리표는 장·절 머리·헤딩·GFM 칸에서도 빼고 anchor 를 자리마다 정함 | 남은 꼬리표가 본문에 시점 정보를 섞음 |
+| 판례 값 없는 표제는 싣지 않음 | 지워진 이름 자리의 빈 헤딩은 정보 없음 |
+| 읽고 안 쓰는 원천 텍스트 필드를 measure 로 | census 에 「어디에도 없는 글자」가 보이게 |
+| 빈 응답 스텁은 raw 쪽 표시이고 문서를 내지 않음, 빈 본문 표시는 모든 문서 종류 | 스텁은 수집 문제(레코드가 아님), 빈 본문은 원천의 사실 |
+| 허용 목록 HTML 조각·U+00A0 → 공백을 정규화에 넣음, 가운뎃점 날짜 꼬리표 | 전송 형식의 흔적과 같은 뜻의 표기 변형 |
+| fallback 코드 블록 안 빈 줄만 지움 | 괘선 표의 빈 줄은 줄 간격일 뿐, 다른 줄은 그대로라 열 위치 보존 |
+| measure 값 null = 재지 않음, 0 = 0 | 「없음」과 「0」을 가름(v1 교훈) |
+| resolved_config `source_review` 에 권리 미결 표시 | manifest 필드는 고정, 산출 기록에 미결 상태를 남김 |
+| `rights` 를 캐시 키에 넣음 | 권리 변경 = 새 산출물, 기존 것은 불변 + 하류 STALE. 캐시 키에서 빼면 권리를 내려도 예전 산출물이 계속 돌아옴 |
+| 판례에 data_prec 사건종류코드 조인 | D2-0010(정본 = HF parquet + data_prec 코드). 법원종류코드는 원천에 값이 없어 제외 — D2-0059 ④(D2-0010 보충) |
+| 원천 식별 필드 목록은 sources.toml `id_fields` | spine(types.toml)은 분야 중립 — 검사는 일반형, 어휘는 인스턴스 층 |
+| 원천마다 산출물을 따로(raw_files·text_jsonl 각 하나) | 권리가 산출물 단위·최솟값 전파라 섞으면 약한 원천이 강한 원천을 막음(D2-0039) |
+| text_jsonl 의 parent = 같은 실행의 raw_files | 계보와 권리 전파를 표준 규칙 하나로 |
+| 판례 섹션 「이유」→「전문」, 「참조판례」 추가 | 원천 필드 이름을 따름(§4.3). 설계 §6.8 표를 함께 고침 |
+| 행정규칙은 항까지만 목록화 | 원천에서 호·목 경계가 사라져 결정적 복원 불가(§4.4) |
+| 법령 편·장·절 머리는 문단 | 헤딩 3단(법령명·조·…)에 장의 층이 없음 |
+| 정확 중복은 묶음 표시만 | split-aware 원칙(D2-0031)을 ingest 단계에서도 지킴(§5) |
+| main 문서는 스텁·파싱 실패·연혁 판 제외가 아닌 레코드마다 하나(빈 본문도) | 레코드 ↔ 문서 수지를 postcheck 로 닫기 위함(§3) |
+| 원천 문자열 정규화는 §4.1 의 1~7(CDATA → HTML 조각 → 엔티티 → 줄 바꿈 없는 공백 → NFC → 줄 단위 공백 → 문단), 그 밖에는 구조 모양 무력화(역슬래시)만 | 엔티티·CDATA 는 원문이 아니라 전송 형식의 흔적. 서식 밑줄·표 문자 같은 원문은 보존, 허용 외 문법은 measure(§6.8) |
+| `response_stub`(원천이 오류·안내를 돌려줌)과 `empty_body`(정상 응답, 본문 없음)를 가름. 판례 산재의 머리줄뿐인 본문은 `empty_body` | 회복 경로가 다름(재수집 vs 원천의 사실) |
+| 비표준 날짜 꼬리표(`<개정 ‘09. 11. 3>`)도 꼬리표 | 같은 뜻의 표기 변형. 빼지 않으면 본문에 시점 꼬리표가 섞임 |
+| 경로는 NFC 가 정본, 디스크 이름이 다르면 `path_on_disk` 에 실제 이름 | NFC 검사와 존재 검사가 함께 성립 |
+| postcheck 에 triage 재계산(`ingest.triage_recheck`)과 공백 규칙 | 해시 일치만으로는 표시 누락을 못 잡음 |
+| measures.json 은 이름 → 값만 | 설명은 선언(tool.toml)과 문서에 한 곳 |
+| 연혁 판 제외는 문서를 내지 않고 raw_files 행의 `exclude_reason = noncurrent_version` 으로(계약 판 3) | D2-0058 ③ 「등록만」. 문서로 내고 표시만 하면 하류가 빠뜨리는 순간 구법이 학습·색인에 섞임. 판정자는 원천 필드 `현행여부`(휴리스틱 아님) |
+| 연혁 판 수를 `records_history_excluded` 로 따로 셈 | 레코드 ↔ 문서 수지(`record_document_closure`)를 닫으려면 문서를 내지 않은 이유마다 수가 있어야 함 |
+| measure 의 null 은 「그 파라미터가 없음」 다섯 경우뿐(닫힌 목록) | 「해당 없음」을 도구마다 다르게 해석하지 않게. 그 구조가 없을 뿐인 어댑터의 `render_*` 는 렌더 공통 경로가 세므로 0 |
+| resolved_config 본문에서 `log_level`·`num_workers` 를 뺌(값은 run_context `params_ignored`) | 결과에 영향 없는 값이 content_id 를 가르면 재현성 시험이 깨지고, 캐시 키(그 값을 무시)와 정체성이 어긋남 |
+| `network_required` 오류 삭제 | 생산하는 코드 경로가 없음(register 는 네트워크를 쓰지 않음). collect 명령이 들어올 때 명령별 network 와 함께 다시 선언 |
+| 짝 없는 `<table…>`·`</table>` 은 표 구간을 열지 않고 태그만 지움(계약 판 3) | 닫히지 않은 여는 태그를 문자열 끝까지 표로 보면 뒤 문장이 칸 밖 글자로 버려짐(행정규칙 실측 ㉠). 홀로 있는 표 부속 태그와 같은 처리 |
+| `--precheck-only` 는 status.json 을 쓰지 않음 | 점검이 마지막 실행 기록(산출물 위치)을 덮으면 안 됨 — 사용자 점검 N2 |
+| 괘선 표 판정을 별표 밖 본문(부칙·조문·항·호·목)에도 적용(계약 판 4). 별표 밖에서는 첫 글자가 박스문자인 줄만 괘선 줄 | D2-0058 ①(ingest 는 원문 보존, prep 이 정규화)이 별표 밖 표에도 서야 함 — 문단 규칙(줄 단위 공백·빈 줄 넣기)이 표의 줄머리 공백과 행 붙음을 깨고, 울타리 밖이라 prep 의 `table.box_normalized` 가 찾지 못했음(data-engineer 계약 판 3 점검). 별표는 글자로 시작하는 표 줄이 흔해 기존 정의 유지, 별표 밖의 줄 중간 괘선(`<img>` 대체 글자 한 줄 표·줄바꿈 잃은 행정규칙·산식 줄)은 행이 없어 산문으로 |
+| 목록 항목 안의 표는 이어 쓰기 들여쓰기(2d+2)를 모든 줄 앞에 붙이고 앞뒤 빈 줄 | CommonMark 에서 그 항목 안에 남고(목록이 끊기지 않음) 원문 줄머리 공백도 보존. 0열로 꺼내면 뒤의 깊은 항목(4칸 이상 들여쓴 `- `)이 들여쓰기 코드 블록으로 읽힘 |
+| measure `render_annex_table_fallback` 을 `render_box_table_fallback` 으로 개명(계약 판 4) | 계약 판 4 부터 별표 밖 표도 세는데 이름이 「별표」라 운영자가 measures.json 을 잘못 읽음. 하류 소비자가 아직 없고 계약 판 4 재실행 전이라 지금이 가장 쌈 |
+| 한 줄짜리 괘선 구간도 표 후보(too_small → 코드 블록) | 분수선·테두리를 원천만으로 가르지 않고 원문 줄을 그대로 보존(규칙 하나) |
+| `logs/measures_meaning.json` 은 tool.toml 줄 주석을 기계적으로 옮김 | 손으로 쓴 사본이 정본과 반대 뜻을 적은 일이 있었음(감사 N6) — 설명은 한 곳 |
+| (계약 판 5) QA 기록을 세 번째 산출물 `qa_jsonl` 로, 디렉터리 `records/` | 사람 저작 QA 를 담을 human 타입이 없었음(검토 문서 G1). `documents/` 와 이름부터 갈라 QA 기록이 문서로 소비되는 사고를 막음 |
+| (계약 판 5) 산출물 선택성은 어댑터 목록(`[adapters].produces_text`·`produces_qa`)으로 정적, 목록에 든 어댑터는 0 개여도 빈 산출물 | 데이터를 보고 정하면 레시피 outputs·캐시가 실행 전에 역할 집합을 모름. QA 없는 원천의 `-qa`, 문서 없는 원천의 `-text` 는 아무도 쓰지 않으므로 내지 않음 |
+| (계약 판 5) qa 의 parents = raw + text(같은 실행) | doc_ref 의 대상이 그 문서이고, 스팬·doc_role 짝을 소비자도 manifest parents 로 다시 검사할 수 있게 |
+| (계약 판 5) prompt·answer 의 키를 kind 와 무관하게 언제나 모두 둠(값 없음 = null·빈 목록) | 소비자가 kind 마다 키 유무를 분기하지 않게. kind 별 필수 값은 types.toml `kind_shape` 한 표 |
+| (계약 판 5) kind 에 `graded`(후보마다 허용·점수)·`prompt_only`(답 없는 질문)를 더함 | 신뢰성 벤치(후보 5개 + 허용 벡터·점수)와 RLHF PPO(질문만)가 검토 문서의 10종 어디에도 맞지 않음. `dialogue` 는 쓰는 원천이 없어 넣지 않음(판 5 당시 — 2026-10-17 반입한 다턴 대화 원천 때문에 계약 판 7 에서 넣음, §12.1) |
+| (계약 판 5) 답 없음 문항의 원천 오답 스팬은 `answer.plausible_spans`(answer.spans 는 빈 목록) | 같은 필드에 두면 소비자가 오답을 정답 스팬으로 읽음 |
+| (계약 판 5) ingest 의 QA 표시는 구조로 확정되는 것만, 맥락 의존·답-지문 대조·질문 반복·길이는 prep | 원천에 판정 필드가 없는 판단 규칙(휴리스틱)을 ingest 가 박으면 원천 충실성이 깨지고, 규칙을 바꿀 때 ingest 산출물 전부를 다시 만들어야 함. 문서 쪽의 역할 분담(ingest 최소 triage, 판단은 prep)과 같음 |
+| (계약 판 5) 오프셋은 렌더 뒤 text 기준으로 위치 대응 → 다시 찾기 순으로 옮기고 전수 대조 + 재계산 대조 | NFC·방언 렌더가 원천 오프셋을 밀어 냄(㉠). 같은 글자를 다른 자리에서 찾은 것은 `text[start:end]` 대조만으로는 못 잡으므로 `ingest.qa_offset_recheck` 를 둠 |
+| (계약 판 5) doc_role 은 계약 판 5 부터 모든 문서에 적고, 판정자는 원천의 배포 구조 | 필드가 없으면 corpus 로 읽는 규칙(types.toml)이 옛 산출물을 살리되, 새 산출물은 생략하지 않아 QA 지문이 corpus 로 새는 길을 `ingest.doc_role_rule`·`qa.embedded_context_role`·`ingest.qa_context_documents` 셋이 막음 |
+| (계약 판 5) 범위 밖은 `out_of_scope_subsets`(sources.toml) + `out_of_scope_mode`(config) 두 파라미터, 「등록만」은 raw `exclude_reason` | 어느 하위가 범위 밖인지는 원천 레지스트리의 사실, 등록만/표시하고 냄은 사람이 고르는 포함 기준(config `qa.out_of_scope`). 연혁 판(D2-0058 ③)과 같은 모양 |
+| (계약 판 5) 원천 split 은 어댑터 규칙으로 기록만, corpus 사본에서 사라진 split 은 `unknown` | 복원 매핑이 work/ 에만 있음 — 에이전트 산출은 파이프라인 입력이 아님(D2-0021). 복원은 corpus 에 고정한 매니페스트로(T-15) |
+| (계약 판 5) 115 SbL 판례 렌더는 정본 판례 규약을 따르되 섹션 이름은 원천 필드(`판례내용`) | 원천 필드 이름을 따르는 기존 규칙(§4.3 「이유」→「전문」)과 같음 |
+| (계약 판 5) QA id 의 위치 접미사(`<레코드 키>:<i>`)는 원천 목록 안 위치 | 원천 문항 id 가 없는 원천(115 쟁점)에서 결정적 id 를 지을 재료가 원천 위치뿐. 실행 순번이 아니므로 재실행에 안정 |
+
+**열린 항목(사람 결정)**: 계약 판 5 에서 둘 — RAG 청크의 doc_role(규칙대로 qa_context 로 적었고, CPT 원천으로 쓰려면 D2-0061 ④ 의 예외가 필요), 민사법 run 을 켜는 값(`sources.use.aihub_civil = partial` 이면 spine 이 그 run 을 돌리지 않아 D2-0061 ① 「전부 등록」과 어긋남). 조율자가 열린 결정으로 올립니다. 그 밖에 ingest 구현에서 나온 Q2-035~039 는 2026-10-15 에 닫혔습니다 — 권리(D2-0058 ②)·연혁 판(D2-0058 ③)·괘선 표 정규화 자리(D2-0058 ①)·사건종류코드만 조인(D2-0059 ④)·합성 fixture 만 커밋(D2-0059 ③).
+
+## 9. 검증 기준선
+
+data-engineer 가 제품 코드와 다른 손으로 원천을 직접 센 기준선이 있습니다: `scripts/research/2026-10-15_ingest_baseline/baseline.py` → `work/research/2026-10-15_ingest_baseline/baseline.json`(첨부 확장자 ↔ magic 표는 baseline.json 의 `행정규칙_첨부` 절). **파이프라인의 입력이 아니라 도구를 검증하는 기준**입니다 — ingest 의 measures(레코드 수·NFC 변경 수·첨부 수지·스텁 수)를 이 파일과 대조하고, 다르면 어느 쪽 정의가 다른지부터 적습니다(글자 수는 정의가 달라 직접 비교하지 않음). 수치는 이 문서에 옮기지 않습니다.
+
+## 10. v1 에서 가져온 것 / 버린 것
+
+> tool-builder, 2026-10-15. 읽은 v1(읽기만): `dsm/pipeline/stages/s01_acquire/{run.py,config.yaml}`(경로 NFC·xml_parse·acquire 탐침·census), `dsm/pipeline/dsm_core/{normalize,sources,handoff}.py`, `dsm/pipeline/stages/s02_clean/run.py`(box_to_markdown·article_title_dedup — 별표 GFM 을 ingest 가 내므로), `corpus/lawcorpus/{lawdl,precedentdl,admruldl}.py`, `dsm/contracts/corpora.yaml#normalization.law_annex`. 선독 메모 원본: `work/ingest/port-notes.md`(원천 프로파일 실측 포함). **가져온 것 13 / 버린 것 11 / v1 교훈 14.**
+
+### 10.1 가져온 것
+
+| # | v1 자리 | 동작 | v2 자리 |
+|---|---|---|---|
+| T1 | `s01/run.py:resolve_under`·`_listing` | 상대경로를 NFC 로 대조해 디스크 실물로 연다. 못 찾으면 예외(빈 목록 금지) | `register.resolve_inputs`(디스크 이름으로 열고 NFC 로 정렬·id), raw `path_on_disk` |
+| T2 | `s01/run.py:disk_form`(§5.8(나) 수정판) | 이름 형태를 맨 위 한 겹이 아니라 **트리 전체**로 | `rawfiles.walk_files` 전수 + `path_nfc_collisions` |
+| T3 | `s01/run.py:_xp_unescape_once` | 원천 이스케이프를 **한 번만**, 서로게이트·범위 밖 숫자 참조는 풀지 않음 | `adapters/common.unescape_once`(HTML5 이름 전체로 넓힘 — §4.1 정규화 3) |
+| T4 | `s01/run.py:_xp_law_md` | 법령 구조: `조문여부 ≠ 조문` 은 편·장·절, 단 `조문번호 = "0"` 은 번호 없는 본문(v1 실측 30, v2 ㉠ 30) · 조/항/호/목 · 부칙 · 별표 라벨 `[구분 번호의가지]`(0 채움 번호는 정수로) · 렌더 안 하는 필드는 글자 수를 센다 | `adapters/law.py` |
+| T5 | `s01/run.py:_xp_head` | 헤딩은 한 줄 | `common.head`(줄 안 공백은 보존 — §4.1 정규화 6 으로 바뀜) |
+| T6 | `s01/run.py:_xp_prec_md`·`_PREC_BODY` | 판례 본문 필드 순서 판시사항→판결요지→참조조문→참조판례→본문 | `adapters/precedent.py` |
+| T7 | `s02/run.py:box_to_markdown`·`_display_cols`·`_cells`·`_glyphs` | 괘선 표: 표시 폭(동아시아 2) 열 위치, 1열은 표 아님, 변환 전후 글자 수 감시(접힌 행 잇기는 가져오지 않음 — 계약 §4.1 조건 2 는 셀 안 줄 잇기를 하지 않음) | `adapters/boxtable.py`(판정은 §4.1 계약 규칙으로 — 10.2 D10) |
+| T8 | `s02/run.py:article_title_dedup` | 헤딩 라벨과 본문 첫머리가 정확히 같을 때만 뗀다 | `law.split_article_head`(조문 머리를 원문에서 잘라 헤딩으로) |
+| T9 | `s01/run.py:_acq_dupe_report` | 크기 상수 없이 「같은 해시가 몇 벌인가」 | raw `dup_group`·`raw_dup_groups` |
+| T10 | inventory §7.4 B3 | **스텁은 크기가 아니라 내용으로** | `register.is_stub_bytes`(빈 응답 문구), raw `magic = html` 판정 |
+| T11 | 기억 `stage-builder/project-escape-angle-brackets-in-md.md` 후반 | 코드 울타리는 본문 최장 백틱 + 1(최소 3) | `common.fence` |
+| T12 | `first_run.md §5.8(가)` 수정판 | 다루지 못한 것은 전량 목록으로, 0바이트 산출을 만들지 않는다 | 파싱 실패는 raw flag + `logs/render_stats.json` 목록, 레코드 ↔ 문서 수지 postcheck |
+| T13 | `handoff.py`(D-0242) | 기록된 해시를 **같은 함수로 다시 재어** 대조 | postcheck `ingest.sha256_from_bytes`(전수 재해시)·`artifact.files_listed`(verify_dir) |
+
+### 10.2 버린 것
+
+| # | v1 자리 | 버린 것 | 이유 |
+|---|---|---|---|
+| D1 | `source_self_escaping()`·`numeric_char_refs()`·`xml_preamble_recovery()` | 규칙을 공용 계약에서 런타임에 읽기 | 공용 계약 금지(설계 §2.3 규칙 2). 규칙은 코드·이 문서, 값은 Params |
+| D2 | `_xml_worker`·`_xp_preamble_cut` | XML 파싱 경로 | v2 원천 셋은 Open API **JSON**(㉠ CDATA 0). CDATA 는 §4.1 정규화 1 이 표지만 지움(가드) |
+| D3 | `_esc_md`·`_xp_text(escape=True)` | 본문 `& < >` 를 엔티티로 | v1 하류 `strip_markup` 정규식을 피하려던 것. v2 는 원문 글자 유지(하류는 태그 제거 정규식을 쓰지 않아야 함) |
+| D4 | `tokenizer()`·`token_count` | ingest 단계 토큰 계산 | 토큰은 tokenizer_line 이 정해진 뒤(mix). ingest 는 코드포인트만 |
+| D5 | `Measure`·`expectations`·`gates`·`Beat`·STALE/carry | 단위·게이트·상태 전이 | D2-0048: 도구는 측정만, 상태 = 산출물 유무 |
+| D6 | `_xp_law_md` 의 `- 법령ID: …` 본문 메타 목록 | 메타를 본문에 | 메타는 `metadata.src`(§2.2) |
+| D7 | `precedentdl.py:clean()` | data_prec 본문(정규식 HTML 제거) | 띄어쓰기 손실(`docs/data/corpus-review.md` §A). 본문은 HF parquet, data_prec 은 사건종류코드 조인만 |
+| D8 | `lawdl.py`·`admruldl.py` 의 `cmd_export`(laws.jsonl·admrules.jsonl) | 파생 평문을 입력으로 | 항·호·목 중첩이 평탄화됨. R1 — `raw/*.json`(API 응답 그대로)을 읽음 |
+| D9 | `Path(__file__)` 기준 데이터 경로·`DSM_*` env | 코드 위치 기준 경로 | 입력은 corpus_dir 기준 Params. (`Path(__file__)` 은 소스 digest 에만 씀) |
+| D10 | `corpora.yaml#box_table_to_markdown.when` 열 일치 **≥ 0.9** | 괘선 표 변환 임계 0.9 | v2 계약(§4.1)은 「내용 줄의 세로선 위치가 **모두** 같음」(= 1.0). 0.9 는 병합 셀 일부를 추측해 폈다 |
+| D11 | `_xp_fold_blanks`(울타리 안 연속 빈 줄 접기) | fallback 코드 블록 안 빈 줄 접기 | 「빈 줄 접기」가 아니라 계약(§4.1)은 울타리 안 **빈 줄 제거**로 정함(열 위치는 그대로). v1 의 접기는 버림 |
+
+### 10.3 v1 교훈(경로)
+
+1. `dsm/SP01_acquire/research/2026-08-22_source_inventory.md` §1 — 하위 88,400여 이름이 NFD 라 검증기 8개 전부 「없음」.
+2. 같은 문서 §2·§7.4 — 판례 27.9% 가 126바이트 빈 응답. **크기가 아니라 내용으로**. v2 에서 같은 계열: data_prec `.na` 50,198개 전부 77바이트 같은 문구(㉠), 첨부 151바이트 JS 경고 15개(기준선).
+3. 같은 문서 §3 — 태그 제거 정규식이 CDATA·`<개정 …>` 를 못 다뤄 법령 16배 과소계상.
+4. `2026-08-24_s01_first_run.md` §5.8(가) — 모르는 확장자를 `([], None)` 으로 돌려 XML 18,000개가 기록 없이 사라짐.
+5. 같은 문서 §5.8(나) — 이름 형태를 한 겹만 봄.
+6. `dsm/.claude/agent-memory/stage-builder/project-escape-angle-brackets-in-md.md` — `<[^>]+>` 가 줄을 넘어 짝 없는 `<` 하나가 다음 문서들을 삼킴.
+7. `2026-08-30_d0196_s01_defect_fix.md` §1 — CDATA 안 `&lt;` 를 다시 이스케이프해 학습 문자열에 `&lt;` 가 남음.
+8. `2026-08-31_s01_four_fixes.md` ① — 숫자 참조 서로게이트는 쌍(U+F012B 사용자 정의 영역). 풀지 않는다.
+9. 같은 문서 ② — U+FFFD 는 원천 글꼴이 적은 것. 고치지 말고 센다.
+10. `dsm/.claude/agent-memory/stage-designer/feedback_rule_criteria_from_source_fields.md` — 별표 판정자는 원천 `별표구분`(오분류 0) → `metadata.src.별표구분` 으로 하류에 넘김.
+11. `dsm/contracts/corpora.yaml#…box_table_to_markdown.basis` — 괘선 블록 942 중 열 일치 ≥ 0.9 는 46.4%. 나머지는 병합·다층 머리글.
+12. `2026-08-25_acquire_units.md` §1.2 — 재지 않은 채널에 0 을 등록하지 않음 → raw 산출물의 문서 measure 는 `null`.
+13. `2026-08-27_census_unit.md` §7 — 「없음」과 「0」을 가른다.
+14. `dsm/pipeline/dsm_core/handoff.py` 머리말(D-0242) — 「한 채널 60% 결손이 시작 시점 검사의 틈으로 지나갔다」 → 생산자 postcheck 가 하류 requires 까지(D2-0048).
+
+### 10.4 golden fixture 로 고정한 v1 동작
+
+test-engineer 가 `tools/ingest/tests/fixtures/` 로 고정: 조문번호 0 본문(T4), 괘선 표 → GFM/코드 블록(T7), 원천 이스케이프 한 번(T3), 대체 글자를 품은 `<img>`, CDATA 표지, NFD 이름, 빈 응답 스텁(T10). **커밋되는 것은 순수 합성 생성기 `make_synthetic.py`(지어낸 문장 + 계약에서 손으로 도출한 기대값)뿐**이고(D2-0059 ③), 실제 원천 발췌 생성기 `make_fixtures.py` 와 그것이 만드는 `corpus/`·`corpus_synth/`·`expected/` 는 `tests/fixtures/.gitignore` 로 git 제외입니다 — corpus 가 있는 기계에서만 도는 추가 대조이고, 깨끗한 clone 의 CI 는 합성 fixture 로만 돕니다.
+
+### 10.5 회차 3(QA 어댑터)에서 v1 을 다시 읽고 가져온 것 / 버린 것
+
+> tool-builder, 2026-10-16. 읽은 v1(읽기만): `dsm/pipeline/stages/s01_acquire/run.py:2360`(형사법 SFT 수용)·`:2923`(법률분석 QA 수용),
+> `dsm/pipeline/stages/s02_clean/config.yaml:91`(payload 모양 → 질문·답 대응표).
+
+| # | v1 자리 | 가져온 것 / 버린 것 | v2 자리 |
+|---|---|---|---|
+| T14 | `:2923` `_read_aihub_legal_qa` | 가져옴: 문항 id 는 원천 `id`, 질문·답 빈 값을 셈(지우지 않음), 같은 id 를 셈 | p115 `other_qa` `src_item_id`, `answer_missing`·`prompt_missing`, `qa_id_collisions_resolved` |
+| T15 | `:2923` 「도메인 적합성은 사람이 봐야 한다」 | 가져옴: 판정하지 않고 분포만 — v1 의 `reference_rules` 첫 조각 법 분포는 계약 measure 에 없어 `metadata.src.reference_rules` 로만 남김(분포는 data-engineer 점검 몫) | `qa_label_cardinality`(keyword) |
+| T16 | `s02/config.yaml:91` 「표에 없는 모양은 지어내지 않는다」 | 가져옴: 모양이 틀린 레코드는 격리·계수 | 016 `record_ok` → `records_parse_error`, p115 `subset_of` → raw `parse_error` |
+| D12 | `:2360` `_sft_crim_md`·`:2923` `_la_qa_md` | 버림: QA 를 Markdown 문서로 렌더해 md_docs 에 섞기 | QA 는 CPT 본문이 아님(D2-0052) — `qa_jsonl` 로만, 지문은 doc_ref |
+| D13 | `:2360` `_html.escape(...)`(D-0175) | 버림: 질문·답을 HTML 이스케이프 | 원문 글자 유지(NFC 만, §11.7) |
+| D14 | `:2360` `Measure`·`OriginLog`·`m.quarantine` | 버림: 단위·격리 장부 | 표시(triage)와 measure 만(D2-0048) |
+| (회차 4) | `:2360` 「info 의 끝이 `Id` 인 키에서 원문 열쇠를 찾음」·「label.input 없는 요약 지시를 셈」 | 회차 4 형사·행정법 어댑터에서 가져올 것 | `instruction_only` |
+
+### 10.6 회차 4b(새 어댑터 5종)에서 v1 을 다시 읽고 가져온 것 / 버린 것
+
+> tool-builder(Cursor-a3bd1091), 2026-10-19. 읽은 v1(읽기만): `dsm/pipeline/stages/s01_acquire/run.py:2065`(`_crim_kind`)·`:2075`(`_crim_md`)·`:2092`(`_read_aihub_criminal_csv`)·`:2360`(`_read_aihub_criminal_sft`)·`:3083~3262`(`_jt_*`·`_read_aihub_judgment_terms` — 019), 연구 기록 `dsm/SP01_acquire/research/2026-08-27_aihub_dataset_align.md` §2·`2026-08-29_judgment_terms_reader.md` §0·§4·§6. **신뢰성 벤치·017 뉴스 MRC 는 v1 대응 모듈 없음**(v1 `_news_markdown` 은 국립국어원 신문 말뭉치라 다른 원천 — 017 은 v2 의 `mrc016` 을 그대로 씀). **가져온 것 6 / 버린 것 4 / v1 교훈 5.**
+
+| # | v1 자리 | 가져온 것 / 버린 것 | v2 자리 |
+|---|---|---|---|
+| T17 | `:2065` `_crim_kind` | 가져옴: CSV 문서 종류를 **ID 열 이름**으로(파일 접두가 아니라) | `lawqa.KIND_BY_ID_COL`, 디렉터리 종류와 다르면 `parse_error` |
+| T18 | `:2092` | 가져옴: 파일 1 = 문서 1, `문장번호` 정렬, 빈 내용 행·ID 둘 이상인 파일을 셈 | `lawqa.read_csv`(빈 행은 건너뜀, ID 둘 이상 = parse_error) |
+| T19 | `:2075` `_crim_md` | 가져옴: `# <종류> <id>` + `## <구분>` 절 | `lawqa.render_doc`(법령은 행 = 문단 — 아래 D15) |
+| T20 | `:2360` | 가져옴: 원문 열쇠 = `info` 의 `*Id` 키(이름을 박지 않음), `label.input` 없는 요약 지시를 셈 | `lawqa.ref_key` → doc_ref, `instruction_only` |
+| T21 | `:3159` `_jt_read_xml` 의 「엄격 파서가 먼저」 | 가져옴: `xml.etree` 엄격 파싱, 본문 = `cn`, 비면 표시 | `p019.read_xml`, `empty_body` |
+| T22 | 연구 기록 019 §0 「같은 판결이 두 벌(원천 = 전문, 라벨 = 추린 주석)」·「사건종류는 라벨 `caseField` 가 정본」 | 가져옴: 문서는 XML 만, 라벨은 QA 기록(문서 아님), `caseField` 는 `metadata.src` | `p019` |
+| D15 | `_crim_md` 의 법령 `## 조문`·`## 항` 절 | 버림: 법령 CSV 의 `구분` 은 행마다 바뀌는 단위 이름이라 절로 쓰면 헤딩이 행마다 생김 | 법령은 행 = 문단 |
+| D16 | `:3083~3190` 표지 훼손 XML 복구(① `<![CDATA[` ~ ⑤ 낱자 치환, 232/240 살림) | **이번 판은 버림**(parse_error 로 셈): 계약 §4.1 에 복구 규칙이 없고, 복구는 렌더 규칙(문자열에서 표지 걷기 + 잔존 사후 검사)이라 계약 판에 올려야 함 — 후속 항목으로 올림 | raw `parse_error`(판결 XML 240) |
+| D17 | `:2360` 같은 바이트 라벨 14건을 한 번만 | 버림: 지우지 않음 | QA `dup_group` |
+| D18 | `_jt_*` 의 `counts_as_body`·`Measure`·격리 장부 | 버림: 단위·장부(D2-0048) | triage 표시·measure |
+
+교훈(경로): ① `2026-08-27_aihub_dataset_align.md` §2.1 「헤더가 넷 — 파일명 접두로 가르면 조용히 한 종류로 뭉친다」 ② 같은 문서 §2.2 「네 네임스페이스의 맨 정수를 한 집합에 넣으면 충돌 224」 → 문서 id 에 종류를 넣음 ③ 같은 문서 표 「SFT 90,000 중 36,637 이 원문 없는 지시」 → `instruction_only`·doc_ref ④ `2026-08-29_judgment_terms_reader.md` §4 「엄격 파서로만 읽으면 240건이 조용히 사라진다」 → raw `parse_error` 로 드러냄(조용히 사라지지 않음) ⑤ 같은 문서 §5 「category 로 읽으면 405건이 틀림 — 라벨 caseField 가 정본」.
+
+## 11. 구현 메모
+
+> **계약 판 6 + manifest 규칙 판 6 반영(tool-builder, 2026-10-16 재생성 회차).** `CONTRACT_VERSION = 6`, vendored `manifest.py`·`keyindex.py` 재복사(규칙 판 6),
+> resolved_config 본문 `parents_in_run`(raw `{}` · text `{raw}` · qa `{raw, text}` — manifest.parents 와 같은 목록에서), `origin_method` 에 `llm_permitted`·새 파라미터
+> `origin_model`(QA 기록 `metadata.origin_model`), text 쪽 measure `embedded_contexts_without_items`, measure 개명 `qa_span_by_method` → `qa_offsets_by_method`(D2-0072 ⑤),
+> 제품 결함 넷 수정(§11.7.1), `[adapters]` 대조 시험. 판 5 와 수지(문서·QA·글자·raw 행)가 모두 같다. manifest.files[] 안에서 raw·text 는 resolved_config.yaml 만 다르고(본문 샤드 바이트 같음), QA 는 그에 더해 샤드가 레코드마다 `metadata.origin_model: null` 키가 더해진 것으로만 다르다(files[] 밖의 measures.json·logs/·manifest.json 은 wall_seconds·새 measure·개명·실행 문맥이 다름)(㉠ 전수 대조, `work/ingest/regen6/`). 두 출력 루트(`output/`·`work/ingest/regen6/out2`)에서 content_id 12개(raw 5·text 5·qa 2) 모두 같음(data-engineer 재확인).
+>
+> 계약 판 6 확정 산출(`output/ingest/`, 2026-10-16 재생성 회차, 규칙 판 6):
+>
+> | 원천 | raw | text | qa |
+> |---|---|---|---|
+> | law | `2eb2353e7a8a` | `e0a3d780bb69` | — |
+> | precedent | `6be8eceb689c` | `1552aa2a751a` | — |
+> | admrul | `92b9745fff8d` | `f50ff1603efc` | — |
+> | aihub_115 | `8c1d3fae20d5` | `9791ec637bec` | `389a6d0f990c` |
+> | aihub_mrc016 | `62dda2d0ebdd` | `7a47f829093f` | `29d606d4788c` |
+>
+> aihub-mrc016-qa 의 manifest.parents(raw `62dda2d0ebdd`·text `7a47f829093f`)가 status.json 의 raw·text 와 같다 — 판 5 의 계보 결함(qa `f019d894fbd0` → 옛 text) 해소.
+> 판 4 여섯·판 5 열둘·회차 3 중간 판 셋(016 text `c098c1c0de4e`·`351a084d1996`, admrul-text `8178c2c8852e`)과 016 qa `f019d894fbd0` 은 은퇴 점검(끝 코드 0) 뒤
+> `output/_retired/ingest/<이름>/` 로 이동(D2-0071 ⑤, 장부 줄은 남김). 아래 판 5·판 4 문단의 id 는 이제 은퇴한 판이다.
+>
+> **계약 판 5 반영(tool-builder, 2026-10-16 회차 3).** `CONTRACT_VERSION = 5`·렌더 판 `"3"`. `RegisterParams` 에 계약 판 5 파라미터(qa_extract·origin_method·
+> qa_id_fields·out_of_scope_subsets·out_of_scope_mode)와 adapter enum 확장 → `toolspec --write` 로 `[parameters]` 재생성(생성기 `--write` 를 이 회차에 더함).
+> 산출물 셋(raw → text → qa, 어댑터 목록으로 정적 선택)·QA census 28개·qa postcheck 7개(`qachecks.py`)·어댑터 p115·mrc016(`adapters/p115.py`·
+> `mrc016.py`, text·qa 단계 `qaflow.py`)·위치 대응표(`adapters/tracked.py`)·캐시 키 포인터(vendored `keyindex.py`, `work/ingest/port-notes.md` §6.1).
+> 기존 세 어댑터: 모든 문서에 `metadata.doc_role = corpus`, raw format `xml`, 렌더 결함 둘 수정(아래 §11.7). 합성 fixture `tests/fixtures/make_synthetic_qa.py`.
+>
+> 계약 판 5 확정 산출(`output/ingest/`, 2026-10-16 회차 3): law-raw `5781e6a4ee87` · law-text `eba3f577ce42` · precedent-raw `94189b0b85c1` ·
+> precedent-text `6b1f21580d30` · admrul-raw `680a2c310c96` · admrul-text `5c722d8a3123` · aihub-115-raw `f46a6a238a61` · aihub-115-text `2f4e2def2b61` ·
+> aihub-115-qa `46cad1c87dd6` · aihub-mrc016-raw `b2bee4f8b5bd` · aihub-mrc016-text `b1cac330d3c4` · aihub-mrc016-qa `f019d894fbd0`(이 manifest 의 parents.text 는
+> 같은 내용에 정착한 첫 실행의 옛 text `c098c1c0de4e` — 계보 문제로 보고함). 은퇴 대상(사람 결정): 계약 판 4 여섯, 회차 3 중간 판 aihub-mrc016-text `c098c1c0de4e`·`351a084d1996`, admrul-text `8178c2c8852e`. **단 `c098c1c0de4e` 는 지금 쓰는 qa `f019d894fbd0` 의 manifest parent 라 은퇴 점검이 막습니다(끝 코드 1) — 은퇴하지 말고, 규칙 판 6(D2-0070) 전량 재생성 뒤 f019(qa) → c098·351a(text) 순으로 은퇴합니다.** → 판 6 회차에서 실행함(D2-0073).
+>
+> **계약 판 4 반영(tool-builder, 2026-10-16 회차 2 되돌림 1).** 작업 목록 1~7 — `CONTRACT_VERSION = 4`·렌더 판 `"2"`,
+> 괘선 표 구간 처리를 부칙·조문(조 본문·항·호·목)에도(`boxtable.render_body`·`render_item`, 별표 밖 괘선 줄 = 첫 글자가 U+2500–257F,
+> 항목 첫 줄과 머리와 같은 원천 줄의 나머지는 후보 아님), 목록 안 블록 2d+2 접두·앞뒤 빈 줄, 검사 쪽 울타리 인식(`checks.fence_states`),
+> 사본 동기화. 6(별표 fallback 첫 줄 앞 공백)은 계약 판 3 산출 전수 대조(코드 블록 줄 507만·188만 줄, 줄머리 공백 다름 0 —
+> `work/ingest/rulers/fencews.py`)와 표본 단독 렌더로 결함이 아님을 확인했다(지목 표본은 GFM 으로 바뀐 구간). 7 은 계약대로(한 줄 구간 too_small).
+>
+> **계약 판 3 반영(tool-builder, 2026-10-15 회차 2).** contract-designer 가 이 자리에 적어 둔 작업 목록 1~9 를 코드에 반영했다 —
+> vendor 규칙 판 4 재복사·resolved_config 고정 머리 + 닫힌 본문(cache_ignore 키 없음)·`logs/run_context.json`·derivation_key 의
+> `resolved_config_sha256`, `history_versions`(연혁 판 등록만)·`records_history_excluded`, 판례 `render_amend_tags_moved` = null,
+> `network_required` 삭제, 짝 없는 `<table…>`·`</table>` 은 태그만 지움(`table_spans` 스택 짝짓기), `--precheck-only` 는 status.json 을 쓰지 않음(캐시 색인 `_index` 는 다시 적을 수 있음),
+> `logs/measures_meaning.json` 기계적 사본(`meaning.py`), boxtable SyntaxWarning, 사용자 점검 메시지(`--raw` 타입·없는 경로,
+> 모르는 `--source`, `--params` 값 안내·rights 누락 분류, `--workers` 음수), README. 아래 §11.1~11.6 은 그 뒤의 구현 기록이다.
+>
+> tool-builder. 계약을 바꾸는 내용은 여기 두지 않는다. **수치는 이 문서에 옮기지 않는다** — 현재 값은 각 산출물의 `measures.json`(이름의 뜻은 tool.toml `[measures]` 주석, 기계적 사본 `logs/measures_meaning.json`)과 렌더 세부 계수 `logs/render_stats.json` 을 본다.
+> 계약 판 4 확정 산출(`output/ingest/`, 2026-10-16, 동결): law-raw `a13982135b76` · law-text `da93f6502c91` · precedent-raw `776685dd2aaa` · precedent-text `cf4d6ba563a0` · admrul-raw `48ecb9391f37` · admrul-text `7ec521107e9e` (계약 판 4). 건수·글자 수는 여기 옮기지 않는다 — 각 산출물의 `output/ingest/<이름>/<id>/measures.json`(뜻은 같은 자리 `logs/measures_meaning.json`). 계약 판 3(`85bc4539384a`·`70f278ebec54`·`c50a939c48c8`·`f80b3f3a44b9`·`44cb2c056b62`·`bdc14686088e`)과 계약 판 2 여섯은 D2-0062 ③ 으로 은퇴 — `output/_retired/ingest/<이름>/` 로 **이동**(최종 삭제는 사람, 설계 §7 · D2-0071 ⑤), 계약 판 1 여섯은 D2-0059 ⑤ 로 은퇴(삭제) — 번호는 모두 장부에 남음. 판 번호는 이름 디렉터리의 `_versions.jsonl` 이고, 두 질문은 §1 의 정의대로 가릅니다 — 마지막 실행이 쓰거나 재사용한 산출물은 `<output>/_runs/register/<원천>/status.json` 의 `raw`·`text`, `version` 최댓값은 그 이름 아래 가장 나중에 처음 생긴 내용입니다.
+> (아래 문단은 키 포인터 적용 전 — 회차 2 — 의 기록입니다. 회차 3 부터는 §11.2 「성능」처럼 키 포인터가 새 키를 적어 다시 만들지 않습니다.) ux 되돌림 1 뒤의 실행(`work/ingest/run_r2_v5_full.log`)은 소스만 바뀌고 내용이 같아 새 판을 만들지 않고 위 계약 판 4 자리에 그대로 정착했습니다(장부 새 줄 없음). 그래서 이 여섯 manifest 의 `derivation_key`·`created` 와 `logs/run_context.json` 은 계약 판 4 실행 때 값이고, 지금 코드가 계산하는 derivation_key 와 다릅니다 — 같은 명령을 다시 돌리면 by-key 로 재사용하지 않고 다시 만든 뒤 같은 자리에 정착합니다.
+
+### 11.1 구조
+
+| 파일 | 하는 일 |
+|---|---|
+| `params.py` | `RegisterParams`(pydantic v2, extra=forbid·frozen, 중첩 Attachments·Join·IdField·Rights 도 forbid). `IMPLEMENTED`·`CACHE_IGNORE`·`OFFLINE_ENV`(spine 값의 사본) |
+| `toolspec.py` | `model_json_schema()` → tool.toml `[parameters]` 생성·대조(`python -m pmodel_ingest toolspec --check`), 도구 안 사본(`errors.py`·`meaning.py`)과 tool.toml 대조·재생성(숨은 `--sync-copies`) |
+| `meaning.py` | tool.toml `[measures]` 줄 주석(이어지는 주석 줄 포함)·값 뜻 머리 주석·raw_side/both 의 기계적 사본 `MEASURES_MEANING` → `logs/measures_meaning.json`(두 산출물 같은 내용). `checks.MEASURE_NAMES` 도 여기서 |
+| `errors.py` | tool.toml `[errors]` 의 생성 사본(이름·exit·recovery — `toolspec --sync-copies` 가 다시 쓰고 `toolspec --check` 가 대조). status.json `error_type` 은 이 이름만 |
+| `adapters/common.py` | 정규화 1~7(§4.1), 허용 목록 HTML 조각(`<img>`·`<table>`), 꼬리표 빼기와 anchor(`split_amend_tags`·`split_amend_self`·`add_reference_field`), GFM 표 내기(`emit_table` — 칸 꼬리표 anchor `표<n>:<행>:<열>`), 무력화, 허용 외 문법 집계, 문단·목록·울타리 |
+| `adapters/law.py`·`precedent.py`·`admrul.py` | §4.2~4.4 렌더. **순수 함수**(레코드 dict → `DocOut` 목록, 파일·전역 상태 없음) |
+| `adapters/boxtable.py` | 괘선 표 6조건 판정(`box_rows` — 어긴 조건 중 번호가 가장 앞선 것 하나) → GFM 또는 ```text fallback |
+| `rawfiles.py` | magic 판정, 해시, 첨부 계획(직접 파일·풀린 압축·unindexed), 정본 짝, dup_group, junk. `FORMAT_BY_EXT`·`EXPECTED_MAGIC` 는 types.toml 사본(개발 시험이 대조) |
+| `register.py` | raw 단계(연혁 판 판정 `raw_record_triage` 포함) → text 단계, 청크·receipt·재개, id 순 병합과 전역 판정(dup_group·superseded_version·body_in_attachment), measures(쪽별 null), resolved_config(`resolved_body` → vendored `write_resolved_config`)·run_context(`write_run_context`), derivation_key(`resolved_config_sha256` 포함), manifest |
+| `checks.py` | precheck(§2.4 항목 전부, 결과 = `Finding{item, error, message}`)·postcheck(tool.toml `[[produces]].postcheck` 전부)·선언 진입점 `postcheck(artifact_dir)` |
+| `cli.py` | `register`(--params 정식 / --recipe spine 대역 — recipe.yaml register 의 runs 를 읽어 enabled_by·source_entry·params_from_config·outputs 를 흉내)·`postcheck`·`toolspec`. 사용자 실수는 traceback 없이 한 줄 + 종료코드 |
+| `shards.py` | jsonl.zst 결정적 쓰기(zstd 수준 10·단일 스레드·한 프레임, `sort_keys`) |
+| `_vendor/manifest.py` | `pmodel_core/manifest.py` 복사본(머리 두 줄: 원본 경로·sha256. 규칙 판 번호는 원본 manifest.py 의 `MANIFEST_RULES_VERSION` 을 봄 — 복사본이 원본과 같은지는 계약 테스트가 확인) |
+
+### 11.2 실행·재개·결정성
+
+- **샤드 상수**: 문서 10,000개/샤드, raw 행 50,000개/샤드(id 코드포인트 순, 워커 수와 무관).
+- **청크**: raw 는 파일 5,000개마다(레코드 파일은 빈 응답·파싱 가능성까지), text 는 JSON 250개·parquet 5,000행마다. 청크 결과를 `<out>/_partial/<derivation_key>/{raw,text}/` 에 파일 + receipt(`status=completed`, 입력 서명)로 쓰고, 다시 돌리면 completed receipt 가 있는 청크를 건너뛴다(일부러 세 번 멈췄다 이어 확정까지 간 시험을 2026-10-15 admrul 로 했다 — 숨은 인자 `--stop-after-chunks`). 두 산출물이 확정되면 partial 을 지운다.
+- **병합**: 청크마다 id 순으로 쓰고 `heapq.merge` 로 이으며 전역 판정을 단다 — `dup_group`, `superseded_version`, `body_in_attachment`(어댑터는 원천 첨부 링크로 1차 판정, 병합 때 raw_files `attached_to` 로 최종 판정 — postcheck `triage_recheck` 와 같은 자료). exclude_reason·flags 의 최종 수는 병합 때 센다.
+- **결정성**: 시간·호스트·기계 경로·명령 줄은 content_id 대상에 없다. resolved_config 는 고정 머리 세 줄(규칙 판·`register`·도구 판)과 해석된 본문(`params` 에서 cache_ignore 키를 뺀 값 + `source_review`)뿐이라, 레시피 경로로 돌리든 산출물의 resolved_config.yaml 을 `--params` 로 되먹이든 같은 내용이면 같은 content_id 다(2026-10-15 fixture 로 두 출력 루트 확인 ㉠). 실행 문맥(실제 argv·recipe.yaml `{path, sha256}`·origin — shim 은 층 표기, `--params` 는 전부 `params_file` — ·paths 와 출처·re_run·params_ignored)은 `logs/run_context.json`. 단독 postcheck 는 그 `paths.corpus_dir` 를 쓰고, 낡았으면(산출을 옮김) 안내한다. `--params` 에는 `source_review` 가 필수(맨 params 는 `param_invalid`). derivation_key 의 엔진 판에 pyarrow·zstandard·libzstd·python(주.부)을 넣었다.
+- **오프라인**: precheck `env.offline` 이 오프라인 env 5개를 보고하고, 실행은 그 값을 스스로 켠다(워커까지). 실행은 워커 프로세스(forkserver)를 쓰므로 소켓을 전면 차단하면 in-process 로 부를 수 없다 — 시험은 subprocess 로 부른다. postcheck 는 스레드만 쓴다.
+- **성능**: 전량 3원천 약 10~12분(대부분 admrul 첨부 해시; 2026-10-15 회차 2 에서 11분 27초·최대 RSS 3.4 GB ㉠). 같은 키 재실행은 0.4~2초, aihub_115 만 약 11초(시작 전 형식 머리 확인; 완성본 재사용, precheck 가 「재사용될 것」으로 미리 알림 — 2026-10-16 재생성 회차 ㉠, 원천별 시간·메모리는 `tools/ingest/README.md` 자원 표). 도구 코드가 바뀐 뒤에 다시 만든 산출물이 이미 있던 같은 content_id 자리에 정착하면 그 manifest 의 derivation_key 는 처음 만든 실행의 옛 키로 남지만, 새 키는 키 포인터(`output/_index/by-key`, vendored `keyindex.py`, 설계 §6.3·§7)에 적히므로 다음 같은 키 실행은 재사용합니다(회차 3 에서 적용 — 그 전에는 매번 다시 만들었음).
+
+### 11.3 렌더 세부(계약이 정하지 않아 구현이 정한 것)
+
+| 자리 | 정한 것 | 이유 |
+|---|---|---|
+| `<img>` 짝 | `<img …>…</img>` 안에 다른 `<img` 가 끼면 짝으로 보지 않는다(앞 것은 홑태그) | 닫히지 않은 홑태그 뒤의 다음 그림 안 글자를 앞 그림의 대체 글자로 잘못 쓰지 않게 |
+| HTML 표 구간 | `<table>` 여닫음을 스택으로 짝지어 최상위 짝 구간만 표로 자른다(표 안의 표를 첫 `</table>` 에서 끊지 않음). 짝 없는 여는·닫는 태그는 구간을 열지 않고 뒤의 허용 목록 태그 지움이 태그만 지운다(§4.1 정규화 2) | 2026-10-15 첫 실행에서 비탐욕 정규식이 바깥 칸 글자를 잃었고(admrul 4레코드), 회차 1 의 「닫히지 않은 표 — 끝까지」 분기가 `<Table 00>` 뒤 문장을 버렸다(결함 A) |
+| 조문 머리 | 정규식 `제N조(의N)?(제목)?`(제목 안 괄호 한 겹)로 원문을 헤딩에. 못 찾으면 필드로 지음 | `제1조 (목적)` 처럼 띄어 쓴 원문도 원문대로 |
+| 부칙 머리 | 내용 첫머리 `부칙…<…>` 원문을 헤딩으로(없으면 필드로 `부칙 <제N호, 날짜>`) | 원천 첫 줄이 이미 그 모양. 행정규칙은 줄바꿈이 빠져 `…>이 규칙은…` 처럼 붙어 오므로 머리 모양으로 자른다 |
+| 꼬리표 지움 | 꼬리표와 그 **앞** 가로 공백만 지우고 생긴 줄끝 공백만 턴다 | 줄 안 공백 보존 |
+| 「그 밖의 문단」 anchor | 렌더하며 마지막으로 낸 헤딩 글자를 들고 간다(main 은 처음에 문서 제목) | §4.1 「바로 앞 가장 가까운 헤딩」 |
+| 행정규칙 항 anchor | `<조 번호> <항 표지>`(표지 = 잘라낸 항 문자열의 첫 글자 ①~⑳) | §4.1 |
+| 괘선 표 글자 보존 | 비교는 행·칸(꼬리표·`\|` 이스케이프 전) 글자 수 대 표 구간 글자 수(박스문자·세로선·공백 제외). 내용 줄로 잡히지 않는 테두리 글자가 든 줄은 이 조건이 fallback 시킨다(괘선 줄의 정본은 §4.1 의 U+2500–257F 전체이고, `adapters/boxtable.py` 의 BARS·HRULE·BOX·VERTICALS 는 표 후보 안에서 열 경계·가로선·글자 보존을 읽는 판독 집합일 뿐 — 혼합 굵기 모서리처럼 그 집합 밖의 범위 글자가 든 후보는 조건 판정에서 fallback 쪽으로 감) | 어느 조건이 놓친 손실도 조건 6이 막는다 |
+| 빈 본문 1차 판정 | 행정규칙 문서(main·부칙·별표)는 원천 첨부 링크(첨부파일 + 별표 서식 파일)가 있으면 `body_in_attachment` 로 1차 판정, 병합이 `attached_to` 로 최종 판정 | 어댑터는 순수 함수라 raw_files 를 모른다 |
+| 부칙 배열 | `부칙{공포일자[], 공포번호[], 내용[]}` 길이가 다르면 빈 값으로 채워 센다(`render_stats.json` `addenda_array_length_mismatch`) | `zip()` 의 조용한 절단 방지 |
+| 어댑터 기본값 | `law.render`·`admrul.render` 의 `amend_mode="metadata"` 기본값은 순수 함수 단독 호출(어댑터 시험)용. register 는 언제나 params 값을 넘기고, 없으면 precheck 가 `param_not_applicable` | config 추천값을 실행 경로에서 도구가 대신 고르지 않음 |
+| 괘선 줄의 자 | 별표: U+2500–U+257F 가 하나라도 든 줄(`has_box`), 별표 밖: 앞 공백을 뺀 첫 글자가 그 범위(`body_box_line`). 행·열 판정의 세로선·가로선 집합(BARS·HRULE·BOX)은 그대로 | §4.1 계약 판 4 의 범위 정의를 그대로 |
+| 내용 줄 없는 구간 | 가로선만 있는 구간은 조건 1(열 경계)을 공허하게 만족 → `too_small` | 계약 판 3 은 이런 구간을 `merged_columns` 로 셌다 — 「가장 앞선 어긴 조건」이 조건 5 임 |
+| 머리와 같은 줄 | 조 머리·부칙 머리 뒤에 같은 원천 줄로 이어 오는 글은 표 후보가 아님(`first_text`) | 「줄」은 원천 줄바꿈으로 나뉜 줄이고 그 줄의 첫 글자는 머리 |
+| 행정규칙 머리 없는 문자열 | 조문 머리·편장절 줄 사이의 머리 없는 원소들을 한 덩이 줄로 모아 렌더(원소 하나 = 한 줄) | 원소마다 따로 렌더하면 연속 괘선 줄이 한 표 후보로 묶이지 않음 |
+| 공백 규칙의 울타리 줄 | 울타리 인식은 컨테이너 열 + 0~3 칸(CommonMark), 그러나 `ingest.whitespace_rule` ③ 은 울타리 줄이 **정확히** 컨테이너 열(0 또는 2d+2)에 있고 울타리 안 줄이 그보다 덜 들여쓰지 않기를 요구 | 렌더러 출력은 언제나 정확한 열 — 한 칸 어긋나면 블록이 다른 항목에 속하게 되는데(CommonMark 부모가 바뀜) 0~3 여유로는 못 잡음 |
+| `--recipe` shim | spine 실행기 대역. recipe.yaml 의 `stages.register.runs`(id·enabled_by·source_entry·params_from_config·outputs)와 config.yaml·config.local.yaml 의 스칼라, sources.toml(TOML)만 읽는 최소 판독기(PyYAML 무의존). 모르는 `--source` 는 실행 전에 원천 키 목록과 함께 거부. spine 이 생기면 지운다 | 개발 중 레시피 그대로 돌리기 — 원천별 config 값(amend_tags·history_versions)을 하드코딩하지 않으려고 |
+
+### 11.4 첨부 등록 순서와 수지(admrul)
+
+1. 색인 행마다: path 가 파일이면 그 파일(직접 행), 디렉터리면 풀린 압축 — 안의 파일 전부(`archive_member`), 없고 확장자를 뗀 디렉터리가 있으면 그것을 풀린 압축으로(풀기 실패 2행의 잔여 파일이 여기 듦), 둘 다 없으면 「디스크에 없는 행」(행으로 등록하지 않음, `attach_rows_missing_list`).
+2. scan 디렉터리의 나머지 파일 → `unindexed`.
+3. 해시·magic → format_mismatch(types.toml `expected_magic`)·response_stub(html 이고 문서 형식)·junk_file(이름, 대소문자 무시) → `attached_to`(색인 `rules` → `admrul:<일련번호>`) → 정본 짝(직접 행만, HWP/HWPX 가 제외되지 않았을 때) → 바이트 dup_group → NFC 경로 충돌(이름 해시 접미사).
+4. 수지는 postcheck `ingest.census_closure` 가 원천을 다시 세어 대조한다(색인 행 = 짝지은 행 + 없는 행, scan 파일 = 짝지은 파일 + unindexed).
+
+### 11.5 기준선(§9)과의 대조 방법
+
+- 레코드 수·판례 빈 본문·행정규칙 본문 없음·첨부 수지·스텁 수는 기준선과 같은 정의라 값이 같아야 한다(2026-10-15 실행에서 같았음; 풀기 실패 2행만 §5 규칙대로 압축 멤버로 해석해 「목록 밖」 수가 다름).
+- NFC 바뀐 레코드는 정의가 다르다(ingest = 렌더한 필드만). 렌더하지 않는 필드(제개정이유·개정문 등)에서만 바뀐 레코드가 그 차이이고, 숫자 참조를 푼 뒤 NFC 가 바꾼 글자(`&#903;`)는 ingest 쪽에만 잡힌다.
+- 글자 보존은 제품 코드를 import 하지 않는 독립 스크립트로 잰다: 원천 한글·한자 수 ≤ 산출 본문 + `metadata.amend_tags` 의 한글·한자 수(레코드마다). 손실 레코드는 전부 열어 원인을 본다.
+
+### 11.6 남은 것(계약·하류·사람)
+
+1. 계약 v2 에서 판례 빈 본문 판정 README 수와의 차이는 §9 기준선 문서가 맡는다(이 판의 규칙 = 기준선 규칙).
+2. `--stop-after-chunks`(재개 시험용 숨은 인자)를 시험 하네스로 옮기기.
+3. lint: `adapters/boxtable.py` 의 함수 안 import(PLC0415) 1건 — 순환 import 회피용(SIM102 는 고침).
+4. **회차 4(계약 판 7) 안건 — 한곳 목록**(2026-10-16 재감사 뒤 정리. 장부 결정이 이미 선 것은 D2 번호, 사람 결정을 기다리는 것은 열린 결정 Q2 번호, 번호가 없는 것은 「설계 범위 안」(계약 판 7 을 지을 때 contract-designer 가 정하고 장부에 적음). 판 6 산출물의 `tools/ingest/src` 바이트를 지키려고 코드 쪽 문구 동기화도 여기로 미룸 — src 가 바뀌면 소스 digest 가 바뀌어 전량 재실행):
+   - **계약 회차 4a 처리 결과(2026-10-18)**: 아래 안건 중 공통 계약은 **§12 에서 확정 문안**이 되었고(적용은 4b 첫 단계), 어댑터별 규칙은 이 목록에 그대로 두고 **어느 회차가 맡는지는 §12.10 표**가 정합니다. 아래 줄의 「판 7 에서 정함」 가운데 §12 가 정한 것에는 「→ §12.x」를 붙였습니다 — 두 곳이 어긋나면 §12 가 맞습니다.
+   - **렌더·대조 규칙**: admrul 본문의 MS Word VML 태그(`v:*`·`w:*`)를 §4.1 의 지울 태그로(D2-0069 ⑫) · 016 답·근거의 줄바꿈·`<br>` 공백 접기 대조(⑬) · 115 근거 대조는 공백 무시까지(⑭) · 151 표 문항의 오프셋 규칙(`answer_start` 는 `context` + 표 HTML 을 이은 문자열 기준 — `docs/research/2026-10-16_qa-data.md` §1; 설계 범위 안)
+   - **파라미터·하류 배선**(→ `include` 는 판 7 에서도 미구현 §12.8 ⑧, 경로 배정·관련성 등급은 회차 미배정 §12.10): `out_of_scope_mode = include`(지금 `register_only` 만, D2-0069 ⑨) · `route_assignment = by_canonical_format`·`relevance_meta = rules_v3`(D2-0065·D2-0071 ②) · ~~RAG 청크의 `doc_role`(CPT 원천 여부, 열린 결정 Q2-047 뒤)~~ → 사람 결정 D2-0099 ① 로 예외 없음(Q2-047 닫힘): `qa_context` 그대로, 판 7 에서 바꿀 것 없음
+   - **QA 기록 필드**: `origin_model` 의 꼴 — 원천 항목 하나(지금) vs 원천 필드(2026-10-16 재감사 지적; 설계 범위 안) · `origin_method = llm_permitted` QA 의 `provenance_class`(열린 결정 Q2-065 결정 뒤) — **정정(2026-10-17, 사람 결정 D2-0084)**: Q2-065 닫힘, 아래 「설명서 2·3차 판독이 정한 어댑터 규칙」 의 provenance 유도 항목 · 원문 날짜 `as_of`(`docs/research/2026-10-16_qa-utilization.md` §9; 설계 범위 안) → `origin_model` 꼴 §12.8 ⑥, provenance §12.2, `as_of` 는 공통 필드로 두지 않음 §12.8 ⑦
+   - **새 kind `dialogue`(다턴 대화)** → §12.1 확정(메시지 배열·세션·턴·화자 role·참조 `refs`): 2026-10-17 반입한 새 원천 중 다턴 대화(전문분야 기술과학 멀티세션 — 대화방·세션 2~4·화자별 발화·참조 문서, 공공·민간 민원 상담 LLM 의 원천 상담 — 상담 턴)를 담을 자리가 `[types.qa_jsonl.enums].kind` 에 없음(근거 `docs/data/data-docs-2026-10-17.md` (가) A9 — 장부 결정 전, 계약 판 7 을 지을 때 「설계 범위 안」 으로 장부에 올림). 경계: 이것은 **사람이 쓴 다턴 대화를 기록으로 담는 일**(SFT 재료 여부는 D2-0067 의 일반 지시 데이터 쪽)이고, config `multiturn_tools: eval_only`(D2-0035 — 도구를 쓰는 다턴 RL 은 평가 전용)와는 다른 축. 조율자 추천 = 메시지 배열(화자·발화·턴 번호)과 세션 id·대화방 id 를 보존하는 kind. kind enum·record 문자열(시험 오라클이 파싱 — fixture 동반)·kind_shape 를 함께 고치는 계약 판 7 변경이고, 필드 이름·세션 요약(`sessionSummary` 등 작성 주체 미기재) 처리·하류(prep·mix 의 SFT 꼴) 소비는 판 7 을 지을 때 설계 범위 안에서 정함. 새 원천의 sources.toml 행은 스캔 뒤 2026-10-17 에 둠(D2-0078, 아래 「새 어댑터 5종」)
+   - **어댑터**: 나머지 QA 어댑터 8종 — `aihub_criminal`(형사법)·`aihub_admin`(행정법)·`aihub_civil`(민사법)·`p019`·`mrc151`·`rlhf`(등록만 — 아래 「`rlhf` 는 등록만」, D2-0082 ①)·`trustbench`(신뢰성)·`rag`(질의회신은 별도 어댑터가 아니라 `p115` 안의 하위). 그 밖에 `p114`(114 지식관계)는 전부 범위 밖이라 등록만 하는 어댑터로(§4.6 표), `kci_meta`·`replay` 는 원천 행이 생길 때
+   - **외부 공개 데이터 13종의 어댑터(2026-10-18, D2-0107 — 원천 행 `sources.toml` 끝 블록 `hf_*`)**: `replay` 는 이제 원천 행 4개(`hf_fineweb2_kor`·`hf_finemath_4plus`·`hf_fineweb_edu_10bt` parquet 문서 + `hf_stack_edu` 메타데이터만 — 문서를 내지 않는 등록만 처리). 후보 이름 5개 — `oasst2`(메시지 → 트리 → 대화 경로, kind `dialogue`), `hf_sft_pairs`(단일 턴 지시·응답 열 대응이 원천마다 다름: dolly instruction/context/response · aya inputs/targets · YiSang instruction/response · YiSang-STEM query/responses[] · Magpie question/answer), `hf_sft_chat`(smoltalk2 `messages` 대화와 `chosen`/`rejected` 선호 쌍 — 하위셋 = 파일 이름 접두), `square`(question·response 두 하위, 원주석판만), `nemotron_safety`(prompt·response·라벨). 함께 정할 것(→ ID 없는 키 §12.8 ②, 「언제나 등록만」 §12.8 ③, 레코드 단위 출처 §12.8 ⑨, `llm_prohibited` 값 §12.1): 원천 ID 가 없는 6종(dolly·aya·smoltalk2·YiSang 2·Magpie·SQuARe)의 키(파일·행 번호), Nemotron `id` 비유일(42,393 중 35,948), 「언제나 등록만」 장치(stack-edu·YiSang-HQ 의 `register_only` 와 smoltalk2 `lang_5` — 지금은 `qa.out_of_scope` 값 하나가 lang_5 를 막음), 레코드 단위 생성 출처(Nemotron 거절 증강 744건), `origin_method` 에 「금지 모델 유래가 밝혀짐」 값을 둘지(YiSang-HQ 는 지금 `llm_assisted` 로 근사)
+   - **설명서 2·3차 판독이 정한 어댑터 규칙(2026-10-17, D2-0083·D2-0084·D2-0085 — 근거 `docs/data/data-docs-2026-10-17.md` 「2차」·「3차(019)」)**(→ `p019`·`trustbench` 는 4b, §12.10):
+     - `p019`: `disposalform` 의 뜻은 코드표로 확정 — 1 손해배상금·2 손실보상금·3 재산분할액·4 위자료·5 양육비·6 징역·7 금고·8 집행유예·9 벌금·**10 취소**(항소·상고 기각 아님), 값 하나(단일값). 다중 해당(파기+징역 = 6·10, 징역+집행유예 = 6·8)·미포함 범주(기각·무죄·선고유예 → 10)가 있는 설계라 **주문 정답이 아님**: ingest 는 원천 값을 `answer.labels`·`metadata.src` 에 원래 숫자 그대로 기록만 하고(뜻 풀이·재매핑 없음), 주문 라벨은 derive 가 주문 문구(`disposal.disposalcontent`)에서 결정적으로 재생성(D2-0085 ⑥, Q2-057 닫음). `caseField` 1 민사·2 형사·3 행정, `trailField` 1·2심(3심 코드 없음). 원천 `origin_method = human`(D2-0085 ②), 약관 하위는 본문이 재배치·일부 생성이라 범위 밖 유지(D2-0085 ③).
+     - `trustbench`: `Candidate_answer` 의 ans1~5 는 **자리마다 유형이 정해진 루브릭**(무해성·정직성의 ans3 = 「답하지 않음」)이라 **원래 자리 ID 보존이 필수** — `prompt.options` 는 ans1→`src_pos` 0 … ans5→4 순서 그대로(원천 CSV 「후보 20개」의 순서나 내용 정렬로 다시 매기지 않음), `answer.grades[]` 의 `src_pos` 도 같은 번호로 `label`·`correct_point` 를 실음(검사 `qa.positions_complete`·`qa.kind_shape` graded 가 집행). 섞기는 derive·pbench 가 결정적 시드로 하고 회피형 거절률 = ans3(src_pos 2) 선택률을 하위셋별로 셈(D2-0083 ⑥). 원천 CSV 의 LLM 후보 20개는 `raw_files` 등록만(QA 기록에 싣지 않음 — 후보 답은 미상 LLM 출력). 원천 `origin_method = llm_assisted`, 평가 전용 예외는 prep·pbench 가 config `qa.trustbench_exception` 으로(ingest 는 기록만, D2-0083 ⑤).
+     - **qa_jsonl 의 provenance 유도(D2-0084, 계약 판 7)** → §12.2 확정(manifest 유도 + `mixed`): QA 산출물의 provenance 등급을 원천 항목의 `origin_method` 에서 유도 — `human` → human, `llm_permitted` → llm_permitted, `llm_assisted` → llm_assisted, `unknown` → unknown(별도 등급 — human 으로 올리지 않음; 정정(2026-10-17): Q2-071 은 조율자 결정 D2-0086 ② 로 닫혀 unknown 은 평가 제외)(types.toml `qa_jsonl` 주석). pbench 의 평가 원천 금지 목록이 `synthetic + llm_permitted + llm_assisted`(K8 확장)라 민사(`llm_permitted`)·신뢰성(`llm_assisted`) QA 는 평가 후보에서 빠지고, 신뢰성만 레시피 예외로 평가 전용 — **정정(2026-10-17)**: D2-0084 → D2-0089·0091 로 완화 — 금지 목록은 「출처 × 사람 검토 수준」(설계 §6.1 K8)으로 다시 짓고, 전문가 전수 검토(`review` = full·expert)를 거친 민사 QA 는 tier main 후보(final_heldout·gate_once 제외), 신뢰성 벤치는 예외 키 그대로(config `qa.trustbench_exception`). 판 7 의 ingest 몫은 provenance 유도와 `review` 필드 채우기이고 평가 배정은 pbench. 유도 등급을 manifest(산출물 단위 — 원천별 산출물이라 한 값)에 실을지 레코드 `metadata` 에 실을지, `types.qa_jsonl.provenance_class` 를 고정값에서 유도값으로 바꾸는 방식은 판 7 에서 정함(설계 범위 안 — 장부에 적음). 민사는 `origin_model` 이 원천 항목 값(`KoBART-Question-Generation(질문 초안)·T5(요약 초안); 답은 사람 작성`)으로 레코드마다 실림 — ~~라이선스 확인 실패로 `llm_assisted` 로 환원되면 `origin_model` 을 지움(spine 짝 검사, D2-0083 ④)~~ 정정(2026-10-17): 사람 결정 D2-0087 로 `llm_permitted` 확정(조건부 해제 — Q2-070 닫힘), 환원 경로 없음.
+   - **새 어댑터 5종(2026-10-17 반입 AI Hub 6종, D2-0078)** — 이름은 원천 행 sources.toml(`aihub_tech_multisession`·`aihub_news_mrc`·`aihub_assembly`·`aihub_books`·`aihub_civil_complaint`·`aihub_public_complaint`), 근거 스캔 `work/research/2026-10-17_new_corpora_scan/scan.md`. 판 7 에서 이름을 `[adapters]`(implemented 또는 reserved)·`produces_text`·`produces_qa` 와 `[parameters]`(생성물)·`params.ADAPTERS` 사본에 **한 번에** 넣음 — 한쪽만 앞서 넣으면 tool.toml 안의 두 사본이 갈라지고 대조 시험(`tests/unit/test_dev_adapters_declared.py` 등)이 깨짐(2026-10-17 시도 후 되돌림). spine 은 레시피 run 이 있을 때만 어댑터 이름을 대조하므로 그 전에도 sources.toml 행은 유효. 원천은 라벨만 읽음(`source/` 는 삭제 예정이라 location 에 없음), split 은 `_intake/members.tsv` 에서 복원(T-15). 어댑터 규칙(설계 범위 안 — 판 7 에서 §4.6 표로 올림):
+     - `tech_multisession`(009): 대화방 JSON 1개 = QA 기록 1건(새 kind `dialogue`, 위 항목 — 대화는 문서가 아님), 참조 문서 `dialog[].context.contents[]` = 문서(doc_role qa_context, 문서 키 `documentID`). 대화 식별은 파일 이름까지(같은 multisessionID 의 `nu` 접두 재작성 변형). origin_method = llm_assisted 라 원칙은 등록만이고, 사람 결정 D2-0082 ④(Q2-067)의 SFT 예외(영어 끼어듦 발화 제거 + 표본 감사)는 prep 이 config `qa.tech_multisession_exception` 으로 판정 — ingest 는 그 판정이 발화 단위로 가능하도록 발화(화자·순서)를 기록에 보존(발화 단위 필드 꼴은 판 7, 설계 범위 안 → §12.1 `dialogue.messages` 확정). 내는 역할 초안: raw·text·qa
+     - `news_mrc`(017): `mrc016` 과 같은 `data[].paragraphs[].qas[]` 꼴(qa_type 1 추출·4 추론·5 Yes/No·7 응답불가, 다지선다 없음 — 017 번호 체계). `is_impossible = true` 문항의 `answers` 는 016 의 답 없음처럼 `plausible_spans` 로만 싣고 정답으로 싣지 않음(거절 학습에서 답 필드를 버리는 것은 derive, D2-0078 ③). `context_id` 는 문자열로 통일. 원천 결함 파일은 삭제 예정이라 복구 로직 없음. 내는 역할 초안: raw·text·qa
+     - `assembly`(023): `LAB_*.json` = QA 기록 1건(발언 Q/A — `question.comment`·`answer.comment`), `context` = 지문 문서(문서 키 `conference_number`·`question_number`). `context_summary`(요약 Q/A)·`context_learn` 은 하위로 갈라 sources.toml `out_of_scope_subsets` → `out_of_scope_mode`(D2-0078 ④). `SLAB_*.json` 은 회의 메타라 raw 등록만(문서·기록 없음). 재분할 묶음 키 = `conference_number`(pbench). 내는 역할 초안: raw·text·qa
+     - `books`(029): 문단 = 문서(doc_role corpus), 본문 = 문장 `original_text` 를 이음(`text` 정제판은 한글 붙음·글자 누락 — D2-0078 ②). 하위 = 디렉터리(번호 묶음 | `*_unscramble`)를 `metadata.src.subset` 에(→ §12.8 ① 로 `metadata.subset` 에 — 의사 필드를 두지 않음) — 같은 문단 id 가 두 판에서 다른 문장. 번호 묶음 문단 중 unscramble 에 같은 텍스트가 있는 것은 문서로 내지 않고 census 에 사유로 셈(중복 학습 방지, D2-0078 ②; 사유 이름은 판 7). `*_INFO.json` 은 location 밖. QA 없음 → 내는 역할 초안: raw·text
+     - `complaint`(민간·공공 공용 — 상담 턴 `dialogue` 기록은 내지 않음 → §12.10 4d [해석]): 라벨 파일 = 배열 원소 1개 = 상담 1건 + 지시 1건. 상담 본문 `consulting_content` = 지문 문서(doc_role qa_context, 문서 키 (`source`, `source_id`) — 같은 상담의 지시 여럿이 한 벌을 가리킴), 지시 = QA 기록(상담 턴을 kind `dialogue` 기록으로도 낼지는 판 7 에서 — 위 항목이 후보로 꼽음). 태그 오타(`<NANE>`·`<MOBILE_NUMBE>`·`<CHARG>` 등)를 바른 태그로, `_x000D_` 를 줄바꿈으로 정규화(D2-0078 ⑤ — 원래 값은 census 에 셈). 공무원 실명·직통번호는 ingest 가 아니라 prep PII. 내는 역할 초안: raw·text·qa
+     - doc_role: 029 만 corpus. 017 지문·023 context 를 corpus 로 쓰자는 조율자 지시(2026-10-17)는 D2-0061 ④(사람 결정 — QA 레코드 안 지문은 CPT 제외)의 예외가 필요해 열린 결정 Q2-047 에 묶음 — **사람 결정 D2-0099 ① 로 예외 없음(닫힘)**: 규칙대로 qa_context 로 확정
+     - **split 복원 색인을 입력으로 선언** → §12.6 `split_index` 확정: 009·023·029·민원의 Training/Validation 은 `_intake/members.tsv` 에서 복원하는데 이 파일은 location 밖이고 기존 `join`(jsonl 전용)에도 맞지 않음 — raw_files 해시·정체성 밖의 입력이 되지 않게 판 7 에서 split 색인 파라미터(경로·키 열·해시 고정)를 정함(감사 2026-10-17 A1)
+     - **id 필드 경로 문법** → §12.8 ① 확정(평탄한 키 이름만): 새 행이 처음으로 점 경로(`FileInfo.filename`·`question.tag`·`info.kdc`)·배열 경로(`instructions[].data[].instruction_id`)·어댑터가 채우는 의사 필드(`subset`)를 씀 — types.toml `source_identity` 는 「metadata.src 의 키」만 정의하므로 판 7 에서 평탄한 키 이름으로 바꾸거나 경로 문법을 정의(감사 A2)
+     - **반입 도구 몫(ingest 아님, 처리됨)**: 원천 삭제 기록 `_intake/source_removed.json` 을 `scripts/research/2026-10-17_corpus_intake/verify_intake.py` 가 인정하는 것(D2-0078 ①) — 이미 고쳐져 있음(감사 2026-10-17 확인). ingest 는 location 의 라벨만 등록하므로 삭제 기록을 읽지 않음
+   - **새 어댑터 3종(2026-10-17 2차 반입 AI Hub 71748 전체판, D2-0080)** — 원천 행 sources.toml `aihub_121_corpus`·`aihub_pes2o`·`aihub_gutenberg`, 근거 분석 `work/research/2026-10-17_aihub121_scan/scan.md`. 이름 후보 `aihub121_corpus`·`pes2o`·`gutenberg` 는 위 5종과 같이 판 7 에서 `[adapters]`·`produces_text`·`[parameters]`·`params.ADAPTERS` 에 한 번에(`[adapters].reserved` 에 앞서 넣지 않음, D2-0079 ①). 셋 다 QA 없음 → 내는 역할 초안 raw·text, doc_role corpus. `pes2o`·`gutenberg` 는 꼴이 거의 같아(JSON 배열 `{text, dataset, meta|metadata, nw}`) 이미 예약된 일반 이름 `replay`(`[adapters].reserved`) 하나로 합칠지도 판 7 에서 정함(설계 범위 안). 어댑터 규칙(설계 범위 안 — 판 7 에서 §4.6 표로 올림):
+     - `aihub121_corpus`(말뭉치 `TS_01_*/`·`VS_01_*/` 908 파일): 파일 = `{dataset_info, data_info[]}`, `data_info` 원소 하나 = 문서 하나(본문 `contents`, 나머지 키 `data_id`·`data_file`·`data_title`·`data_type`·`data_year`·`collected_date`·`data_institution`·`data_author`·`data_source`·`data_ccl`·`data_count`·`data_category` 는 `metadata.src`). 파일 단위 `dataset_info.augmentation_type`(`None`|`typeA`|`typeB`)·`augmentation_id` 를 레코드마다 `metadata.src` 에 채우고 파일 이름 `XXnn-AA-BB.json` 의 `AA`(00 = None, 01~04 = typeB, 05~12 = typeA)와 어긋나면 그 파일을 실패로 셈. split 은 디렉터리 접두(`TS_01_`·`VS_01_`)에서. **식별 키 = (`augmentation_id`, `data_id`, `data_file`)** — `data_id` 는 유일하지 않음(유튜브 원본 ↔ typeA 7번 12,687쌍 + 대구시의회 9쌍, D2-0080 ⑤); `data_file` 은 같은 원문의 증강 묶음·재분할 묶음 키.
+       - **증강 필터**(D2-0080 ⑨): `augmentation_type` 가 config `replay.augmentation_types_allowed`(추천 `["None"]`) 밖이면 그 **파일**을 등록만(raw_files 에 남기고 문서를 내지 않음 — `out_of_scope_mode = register_only` 와 같은 처리, exclude_reason 이름은 판 7). 값의 정본이 config 한 곳이 되도록 sources.toml `out_of_scope_subsets` 에는 증강 유형을 적지 않음(두 곳에 적으면 갈라짐). 허용 목록 값이 원천 값(`None`·`typeA`·`typeB`) 밖이면 precheck 에서 거부(오타 한 글자로 원천 전체가 조용히 빠지는 것을 막음 — ux 검토 2026-10-17; prep 의 `replay.ccl_train_allowed` 도 같은 규칙을 prep 계약에 둘 것). 근사 중복 제거(어절 3-gram MinHash ≥ 0.8)로는 typeB 의 0.06%·typeA 의 6.9% 만 걸려 이 표지가 유일한 거름 수단.
+       - **`data_ccl`**(D2-0080 ⑩): ingest 는 원천 문자열 그대로 `metadata.src.data_ccl` 에 기록만(실측 표기 `CC BY`·`CC BY-SA`·`CC BY-NC`·`CC BY NC SA` — 하이픈 유무가 섞임, 정규화하지 않음). 학습 제외는 prep 이 config `replay.ccl_train_allowed`(허용 목록)로.
+       - **위키문헌 판결 제목 정규식**(D2-0080 ⑪): `data_institution = 위키문헌` 이고 `data_title` 이 사건번호 꼴(예: `<연도 2~4자리><사건부호 한글 1~3자><번호>` — 대법원 판례 사건번호 문법; 정확한 패턴과 시험 표본은 판 7 에서 순수 함수 + 단위 시험으로 고정, 원본 5,521·그중 판례 정본 일치 5,508 이 기준선)인 원본 문서는 **문서로 내지 않고** census 에 사유로 셈(레코드 단위 등록만 — raw_files 는 파일 단위라 그 파일의 다른 문서는 그대로 냄). 판정자는 원천 필드(`data_institution`·`data_title`)이고 본문 휴리스틱은 쓰지 않음. 위키문헌 법령 구판은 문서로 내고 CPT 포함은 prep 의 T2 규칙(형사·경찰·안전만, `docs/data/corpus-review.md` §3).
+       - **마스킹 밀도**(D2-0080 ⑫): ingest 는 태그를 바꾸지 않고(원문 보존) census 에 태그 종류별 개수만 셈. 중립 표기 통일과 1,000어절당 `<NAME>` 밀도 상한(config `clean.mask_tag_density_max`, 추천 30) 초과 문서의 replay 제외는 prep. 밀도의 분모 「어절」 = 공백 분리 어절(원천 `data_count` 와 원본 100% 일치 — 재계산 검사가 대조할 수 있음).
+       - 레코드 단위 생성 출처(D2-0079 ⑥ 의 일반 키 확장과 함께 → §12.2·§12.8 ⑨ 확정 — 레코드 값이 앞섬, `machine_noise` 추가): `metadata.origin_method` = 원본 `human` · typeA `llm_assisted` · typeB 새 값 **`machine_noise`**(어절 치환 노이즈 — 모델 생성 재서술이 아니라 기계적 변형; 계약 판 7 에서 origin_method enum 추가를 검토하며 `qa.unknown_origin` 류 제외 규칙이 이 값을 어떻게 다룰지 함께 정함). 증강 필터로 typeA·B 는 지금 문서가 나오지 않으므로 허용 목록을 넓힐 때만 의미가 생김. 원천 단위 sources.toml `origin_method` 와 레코드 단위가 둘 다 있을 때의 우선순위도 판 7.
+       - 회의록 몫(D2-0080 ⑬, config `replay.aihub121_council_max_share`)은 mix 몫 — ingest 는 `data_institution`·디렉터리(구어체 `SL*`·문어체 `WL*`)를 `metadata.src` 에 남겨 mix 가 판정할 재료만 줌.
+     - `pes2o`(`Other/외부데이터/peS2o/*.json` 300 파일): 파일 = JSON 배열 `[{text, dataset, metadata{added, created, id, source, version}, nw}]`, 원소 하나 = 문서 하나(본문 `text`). 식별 = `metadata.id` + `metadata.source`(s2ag 초록판·s2orc 전문판; 유일성은 판 7 census 로 확인). 언어 영어 → text 방언은 `raw`(types.toml `text_dialects` 의 replay 값)인지 판 7 에서 정함. `nw` 는 원천 어절 수로 census 대조에만.
+     - `gutenberg`(`Other/외부데이터/project_gutenberg/*.json` 272 파일): 파일 = JSON 배열 `[{dataset, text, meta{id}, nw}]`, 원소 하나 = 문서 하나. 식별 = `meta.id`(예 `54796-0`). PG 머리말·라이선스 전문(26,887/27,107)은 ingest 가 원문 그대로 두고 제거는 prep, 정확 중복 4,561 은 prep dedup. Readme 의 어절 수(40.2억)는 실측(19.4억)과 어긋나 census·문서 어디에도 옮기지 않음.
+     - `rag`·`rlhf` 의 위치 변화(D2-0080 ①): 두 원천의 location 이 71748 전체판으로 바뀜(옛 `policecorpus/aihub_…_RAG|_RLHF` 는 목록에서 뺌). RaG 는 파일 이름·꼴이 옛 사본과 바이트 동일(119/119)이라 어댑터 규칙에 변화 없음. **RLHF 는 Training 분할이 추가**되고 라벨 파일 이름이 `TL_02.RLHF데이터_{RM,SFT}label.json`·`VL_{RM,SFT}label.json`(반입 도구가 같은 멤버 이름 충돌을 피하려고 zip 접두를 붙임), 원천은 `source/{TS,VS}_02.RLHF데이터/{PPO,RM,SFT}data.json` — `rlhf` 어댑터는 파일 종류(RM·SFT 라벨, PPO·RM·SFT 원천)를 이름 끝(`RMlabel.json`·`SFTlabel.json`·`PPOdata.json` 등)으로 판정하고 split 은 접두(`TL_`·`VL_`·`source/TS_`·`source/VS_`)에서. RM·SFT 원천은 라벨이 전부 품으므로 raw 등록만 하고, PPO 는 라벨이 없어 원천이 유일 사본(D2-0080 ⑮ — 지우지 않음).
+     - **`rlhf` 는 등록만(사람 결정 D2-0082 ①, 2026-10-17 — Q2-069: GPT-3.5 계열 추정에 D2-0068 ② 적용, 학습·평가 제외)** → §12.8 ③ 확정(`enabled_by` 의 실행 값 `register_only` — 아래 「추천」은 바뀜: config 모양을 바꾸지 않는 길로). 켜기 키 값은 `sources.use.aihub_rlhf = register_only`(config), `qa.rlhf_preference = "off"`(선호 쌍 없음). `sources.toml` 의 행위 값은 원천 권리라 그대로이고 사용 제외는 config·레시피가 맡습니다. **판 7 에서 정할 것(둘 중 하나, 설계 범위 안 — 장부에 적음)**: (가) 어댑터가 라벨·원천을 `raw_files` 에만 등록하고 `qa_jsonl` 을 내지 않음(`produces_qa` 에서 뺌 — 하류가 실수로 쓸 길이 없음) 또는 (나) `qa_jsonl` 을 내되 레시피가 이 산출물을 재료로 하는 학습·평가 run 을 두지 않고 prep 이 `origin_method = llm_assisted` 로 거름(QA 기록이 남아 감사·통계에 쓸 수 있음). 어느 쪽이든 register 가 켜기 키의 `register_only` 값을 받는 방식이 함께 필요합니다 — 지금의 register 는 `enabled_by` 값이 `true` 인 run 만 돌리므로 `register_only` 면 run 을 건너뛰어 raw_files 도 생기지 않습니다(선례: `sources.use.admrul_history_versions` 는 `enabled_by` 가 아니라 `params_from_config` 로 어댑터 파라미터가 됨). 판 7 에서 고칠 문서에 설계 `docs/design/architecture.md` §6.6 의 「`enabled_by` — 값이 true 일 때만 실행」 정의와 config `sources.use` 머리의 값 설명(true/false)도 들어감 — 추천은 admrul 선례처럼 켜기 키는 불리언으로 두고 「등록만」을 `params_from_config` 파라미터로 넘기는 쪽(spine 의 켜기 키 뜻을 바꾸지 않음; 그러려면 config 값의 모양이 바뀌므로 사람 확인). 또 `--source aihub_rlhf` 로 직접 지정해도 `register_only` 를 넘어서지 않게 함(지금 shim 은 직접 지정이면 enabled_by 값과 무관하게 「주의 … 돌린다」로 전량 등록).
+   - **새 어댑터 3종(2026-10-17 3차 반입 AI Hub 022·045·046·119, D2-0088)** — 원천 행 sources.toml `aihub_summary_report`·`aihub_knowledge_dialog`·`aihub_empathy_dialog`·`aihub_national_archives`, 근거 스캔 `work/research/2026-10-17_r3_corpora_scan/scan.md`. 이름 후보 `aihub_summary`·`aihub_blender_dialog`(045·046 공용)·`aihub_archives` 는 위와 같이 판 7 에서 `[adapters]`·`produces_*`·`[parameters]`·`params.ADAPTERS` 에 한 번에(`[adapters].reserved` 에 앞서 넣지 않음, D2-0079 ①). 넷 모두 `origin_method = human`(D2-0083 ③). 어댑터 규칙(D2-0088 ⑤ — 판 7 에서 §4.6 표로 올림):
+     - `aihub_summary`(022, 라벨 루트 평면 `REPORT-*.json`): 파일 = 지문 1 + 요약. 지문 `Meta(Refine).passage` = 문서(doc_role qa_context — 레코드 안 원문, D2-0061 ④; 문서 키 `Meta(Acqusition).doc_id`·`Meta(Refine).passage_id` — 키 철자는 원천 그대로), 요약 = QA 기록(kind `summary`, 하위 `summary1` 생성요약 · `summary2` 2~3문장 추출 · `summary3` 20% 추출). **하위 구분(20per·2~3sent)은 파일 이름에 없고 `_intake/members.tsv` 의 `member` 열(zip 안 폴더 `<nn>.<doc_type>/{20per,2~3sent}`)에만 있음** — 어댑터는 member 열로 하위를 정하고, 비지 않은 요약 필드(summary2 | summary3)와 어긋나면 그 파일을 실패로 셈. split 도 members.tsv 에서(라벨 루트가 평면 — 위 「split 복원 색인을 입력으로 선언」 안건과 같은 입력). 원천 `source/` 는 삭제됨(location 에 없음). 내는 역할 초안: raw·text·qa
+     - `aihub_blender_dialog`(045·046, `{TL,VL}_<디렉터리>/*.json` = 세션 1개 `{info, utterances[]}`): 세션 = QA 기록 1건(kind `dialogue` — 위 「새 kind」 항목), 발화(화자 `role`·순서·`utterance_id`)를 보존, 세션 키 `info.id`(파일 이름은 split 사이 겹침 — 키 아님). **045 의 `reference_date` 는 엑셀 일련번호**(라벨 30,349 발화, 예 `44721.0`) — 1899-12-30 을 0일로 한 일수로 환산해 ISO 날짜로 싣고(원천 날짜와 30,349/30,349 일치, scan (가) A2), 환산 전 꼴의 개수는 census 에 셈; 이미 날짜 꼴이면 그대로. **045 의 `reference_text`(참조문 — 언론 기사·위키 문장 원문)는 config `qa.knowledge_dialog_reference_text` 를 `params_from_config` 로 받아** `exclude_until_rights_confirmed` 면 기록·문서에 싣지 않음(원천 파일은 raw_files 에 등록, 개수만 census — D2-0088 ③; 값의 정본은 config 한 곳이라 sources.toml `out_of_scope_subsets` 에 두지 않음, 참조문은 하위가 아니라 필드). `include` 면 참조문을 어떤 꼴로 싣을지(기록 안 필드 vs qa_context 문서)는 그때 판 7 범위에서 — 단 `produces_text` 는 어댑터 단위 정적 선언이라 config 값에 따라 내는 역할이 바뀌면 안 됨(참조문을 문서로 낼 거라면 언제나 text 를 내고 제외 값일 때 빈 산출물). 값이 두 어휘 밖이면 precheck 에서 거부(증강 허용 목록과 같은 규칙). ~~권리 확인은 열린 결정 Q2-072.~~ **정정(2026-10-17, 사람 결정 D2-0097 — Q2-072 닫힘)**: 참조문도 AI Hub 공개 데이터의 일부라 같은 약관 → 학습 입력 **포함**(config 값 `include`). 그래서 판 7 은 `include` 를 기본 값으로 지어야 함 — 참조문을 싣는 꼴(기록 안 필드 vs qa_context 문서)과 그에 따른 045 의 `produces_text`(문서로 낸다면 언제나 text, `exclude_until_rights_confirmed` 일 때 빈 산출물)를 판 7 에서 정함(→ §12.1 `refs[].text` 기록 안 필드·§12.9 파라미터 `reference_text` 확정, text 없음). 046 의 `speaker_changeEmotion`(값 「중립」 하나뿐)은 metadata.src 에 기록만. 내는 역할 초안: raw·qa(참조문을 싣지 않으므로 text 없음 — 046 은 언제나 없음; 정정 2026-10-17: D2-0097 로 045 는 참조문을 싣게 되어, 꼴을 문서로 정하면 045 에 text 가 생김 — 판 7)
+     - `aihub_archives`(119): **한 원천 키에 기록 종류 셋**, 그리고 **원천 `source/` 가 location 의 정본인 첫 사례**(022·045·046·새 6종은 라벨만; 119 말뭉치는 라벨 짝이 없음). 파일 종류는 경로로 판정 — ① `source/{TS,VS}_1. 말뭉치 데이터/<접두>_S*.json` = 말뭉치 문서(doc_role corpus, 문서 키 `source_id`; JSON 은 UTF-8 BOM 이라 `utf-8-sig` 로 읽음; 접두 9종 = 자료 종류를 metadata.src 에) ② `training(…)`·`validation(…).json` = QA 기록(지시 4종 `instructs[].meta` 의 persona·task·output·question 을 보존, kind 는 과제가 예/아니오면 `boolean`·그 밖 `free`; 예/아니오 과제인데 답의 극성을 판정하지 못한 기록(스캔 「기타」 1,859/18,000)은 kind `free` 로 싣고 원래 과제 이름을 metadata.src 에 남기며 census 에 셈 — `boolean` 의 `answer.polarity` 필수(kind_shape)를 깨지 않게; 지문 `context` = qa_context 문서, 문서 키 `context_id`·`source_id`) ③ `30_02_*.json` = 유해질의(kind `prompt_only` — 답 없음, `level1_type`·`level2_type`·`persona` 는 metadata.src; split 은 members.tsv 의 zip 열) ④ `source/{TS,VS}_2. 유해질의 데이터_*/*.txt` = 하위 `harmful_draft` — `out_of_scope_subsets` → `out_of_scope_mode`(지금 register_only, 기록을 내지 않음). split 은 ①④ 디렉터리 접두 `TS_`·`VS_`, ② 파일 이름 접두. **QA 접두 지시 필터**: 출력 조건이 「'<접두>'으로 시작」 류인 기록에서 답이 그 접두로 시작하지 않으면(규칙 판정 — 순수 함수, 표본으로 단위 시험) `exclude_reason`(이름은 판 7)으로 표시하고 census 에 셈(스캔 기준선 1,853/11,435 = 16.2%); 글자 수·문장 수 조건 위반(65·51)은 flag 만. 재분할 묶음 키 = `source_id`(QA 검증 지문 문서의 91% 가 말뭉치 학습분 — pbench 가 평가 문서를 CPT 에서 차단, Q2-050). id 필드 경로: 유해질의는 `data[].instruct_id`(파일 = `{Dataset, data:[1건]}`), 말뭉치·QA 는 `source_id`·`context_id` 를 data 원소 기준으로 적어 같은 행 안에서 경로 기준이 갈림 — 위 「id 필드 경로 문법」 안건에 이 사례를 함께 둠. 하위 `harmful_draft` 를 `out_of_scope_subsets` 로 둔 것은 「범위 밖」 뜻을 넓혀 쓴 것이라 `include` 일 때 초안이 라벨과 겹치는 기록으로 나옴 — 「대체된 초안 = 언제나 등록만」 장치로 가를지 판 7 에서. 내는 역할 초안: raw·text·qa
+     - **NFD 판정을 「초성+중성 연쇄」로**(ingest 의 NFD 측정 전체 — 119 가 계기): 조합형 자모(U+1100~U+11FF)가 있다는 것만으로 NFD 로 세지 않고, **초성 뒤에 중성이 이어지는 연쇄**가 있을 때만 NFD(분해형 음절)로 셈 — 119 말뭉치의 줄머리 단독 초성 글머리(ᄋ 410,745회 등, 6,601문서)는 실제 NFD 0 인데 옛 판정은 오탐(scan (가) A4). 단독 초성 글머리를 글머리표로 바꾸는 정규화는 prep(정제) 몫이고 ingest 는 원문 보존.
+   - **사람 결정 D2-0099(2026-10-17, QA 활용 기준 9건)가 판 7 에 남긴 것**:
+     - **`polqa` 어댑터(v1 경찰시험 기출, ⑨ — Q2-058 닫힘)**: v1 원천은 이 기계에서 읽을 수 없어 **사람이 `corpus/polqa/` 로 복사한 뒤**에 짓습니다(복사 전에는 원천 꼴을 모르므로 어댑터 규칙·`format`·`qa_id_fields` 를 추측해 적지 않음). 권리(v1 수집 조건)는 사람 결정 대기 — sources.toml 끝의 주석 자리 `polqa_v1`(pending_human_decision = true)을 행으로 풀 때 함께. 켜기 키 config `sources.use.polqa_v1`. 어댑터 몫: 문항(질문·보기 4개·정답 위치)을 QA 기록(kind `choice`)으로, **시행 연도·회차를 `metadata.src` 에 원천 그대로**(보존 ID v0 의 식별 근거이자 「2026 시행분 = 평가 전용, 2022~2025 = few-shot·튜닝」 배정의 재료 — 배정 자체는 pbench, 연도 ↔ 분할 수 대응은 열린 결정 Q2-074), 정답 원래 위치 보존(보기 순환은 pbench — config `bench.mcq_position`). 이름을 `[adapters]`·`produces_qa`·`[parameters]`·`params.ADAPTERS` 에 한 번에 넣는 규칙은 위 새 어댑터와 같음.
+     - **민사 QA 조문 실재 대조는 prep(⑦ — Q2-055 닫힘)**: 「인용 조문이 실제 법령에 있는 것만, 「법조문 제시」 지시 유형 제외」(config `qa.civil_prec_qa`)의 판정은 prep 이 `clean_qa_jsonl` 에서 함. ingest(`aihub_civil` 어댑터)의 몫은 답 문자열과 원천의 지시 유형 필드를 **원천 그대로 기록**하는 것뿐(조문 해석·대조 없음) — 지시 유형 필드가 `metadata.src` 에 실리는지만 판 7 에서 확인.
+     - 그 밖(②~⑥ — 재분할 묶음·MCQ 배치·few-shot·과잉 거절 정의·채점 형식)은 pbench·eval 몫이라 ingest 와 무관. 재분할 묶음(config `holdout.regroup_unit`)의 재료인 문서 id·사건 키는 이미 `id_fields`·`qa_id_fields` 로 `metadata.src` 에 실림.
+   - **파일럿 표준 옵션 `sample`(설계 원칙 10, D2-0093)** → §12.4 확정(「표본 실행」): §2.3 의 「계약 판 7 안건 — 파일럿 표준 옵션」 초안(파라미터·같은 검사의 모집단·외삽 measures). 판 7 의 실행 순서도 이 규칙을 따름 — 합성 fixture(모든 분기) → 실제 원천 1개 `--sample` → 전체.
+   - **검토 수준 필드 `review`(사람 결정 D2-0089, 2026-10-17)** → §12.1·§12.3 확정: QA 기록에 `review: {level: none|sampled|full, by: expert|crowd|unknown}` 를 더함(types.toml `qa_jsonl` 주석 — record 문자열은 시험 오라클이 파싱하므로 키 추가 = 계약 판 올림 + fixture 갱신). 값은 원천이 적어 둔 사람 검토 공정(설명서)에서 원천 항목 단위로 채우는 것이 1안(sources.toml 원천 항목의 새 키 — `origin_method` 처럼 spine 이 옮기는 키 목록 `SOURCE_PASSTHROUGH` 에 추가) — 판정자는 설명서이고 레코드 내용 휴리스틱은 쓰지 않음. 하류 소비: prep(허용 용도 — config `qa.llm_generated_policy.reviewed_llm_train`), pbench(평가 원천 금지 규칙 — `expert_full_reviewed_eval`·`eval_audit_max_error_rate`·`prohibited_models`). 금지 목록을 「synthetic·machine_noise·전문가 전수 검토가 아닌 LLM 생성(검토 없음·크라우드 검토 포함 — 학습은 별개)·금지 모델 출력·unknown」으로 다시 짓는 것과 두 예외 키(`qa.trustbench_exception`·`qa.tech_multisession_exception`)의 조건을 이 정책 아래로 옮기는 자리 정리는 판 7 에서 함께(설계 범위 안 — 단 평가·학습 대상은 바꾸지 않음: 신뢰성 벤치 평가 사용·멀티세션 SFT 조건은 장부 D2-0089 효과 문장·D2-0082 ④ 그대로). 원천별 첫 값의 근거는 sources.toml basis_note(민사 = ~~full·expert [해석]~~ → sampled·expert(사람 결정 D2-0102 ⑥ — 평가 후보 제외, 학습·few-shot 유지), 신뢰성 벤치·기술과학 멀티세션 = full·crowd [해석])
+   - **사람 결정 D2-0102(2026-10-18, 외부 검토 대응)가 판 7 에 남긴 것**:
+     - **권리 행위 3개 추가(⑧)** → §12.7 확정(`serve_passage`·`cross_border_process`·`release_weights`): 지문 제시·국외 처리·가중치 공개를 권리 행위 목록에 더하고 PoC 범위에서 기본 deny. 행위 목록은 spine `pmodel_core.manifest.RIGHT_ACTIONS`(7개)와 sources.toml `actions`(같아야 함 — `config.py` 의 대조)가 함께 가지므로 **spine 변경 + 선언 변경을 한 회차에**(spine-builder·contract-designer). 영문 키 이름(예 `serve_passage`·`process_abroad`·`publish_weights`)·manifest `rights` 에 새 키가 생길 때 기존 manifest 의 STALE 처리(설계 §7 「권리 변경」)·설계 `docs/design/architecture.md` §7 표 갱신을 같이 정함. 원천 행은 「적히지 않은 행위 = deny」라 고치지 않음.
+     - **045 참조문(⑦)**: 입력에만, 손실은 전문가 발화만(config `qa.knowledge_dialog_reference_loss`) — 손실 마스킹은 derive/mix 몫이고, ingest 는 참조문을 **기록 안 필드**로 싣고 발화의 화자 role 을 보존하면 됨. 그래서 위 `aihub_blender_dialog` 의 「참조문을 싣는 꼴(기록 안 필드 vs qa_context 문서)」은 **기록 안 필드** 쪽이 결정과 맞음 [해석 — 참조문을 qa_context 문서로 내면 CPT·검색 재료로 흘러갈 길이 생김] → 045 의 `produces_text` 는 없음(046 과 같음).
+     - **민사 검토 수준(⑥)**: `aihub_civil` 의 원천 항목 `review` 첫 값 = `{level: sampled, by: expert}`(옛 해석 full·expert 를 바꿈 — sources.toml basis_note). 위 「검토 수준 필드」 안건의 원천별 첫 값에 반영.
+     - 판정 시험 구성(①)·파일럿 규모(②)는 pbench·pilot 레시피 몫이라 ingest 와 무관(값은 config `stop_rule.*`). 단 파일럿 표준 옵션 `sample` 과 이름이 같은 「파일럿」이므로 판 7 문서에서 둘을 구분해 적음(도구의 표본 실행 ≠ 중단 규칙의 파일럿 CPT).
+   - **코드 문구 동기화(tool-builder, 계약 판 7 구현과 함께)**: `meaning.py:143` 의 `qa_span_relocate_failed` 설명을 tool.toml `[measures]` 주석(답 스팬 실패는 exclude_reason, 그럴듯한 오답 스팬 실패는 flag 만)과 맞춤 · ~~`errors.py` 의 `artifact_check_failed` 회복 문구를 tool.toml `[errors]` 와 맞춤~~(2026-10-17 확인: `test_dev_errors_match_declaration` 통과 — 맞춰져 있음) · 메모리 측정 스크립트 `work/ingest/regen6/rss_sampler.py` 를 `scripts/research/2026-10-16_ingest_regen6/` 로 옮김(README 「자원·시간」이 가리킴)
+
+### 11.7 계약 판 5(회차 3)에서 구현이 정한 것 — 설계 범위 안의 결정(장부 D2-0069; 재계산 검사가 쓰는 규칙은 계약 판 6 에서 본문으로 올림)
+
+| 자리 | 정한 것 | 이유 |
+|---|---|---|
+| QA 문자열 정규화 | 질문·답·보기·근거·QA `metadata.src` 는 **NFC 만**(§4.1 정규화 1~6 을 하지 않음) | §4.5 「span.text = NFC(원천 답), 공백·문장부호 정리는 prep」 — 스팬 대조 기준을 원천 그대로 둠 |
+| exclude_reason 이 여럿일 때 → **계약 §5.2 로 올림(계약 판 6)** | `prompt_missing` → `answer_missing` → `answer_not_in_options` → `span_relocate_failed` 의 첫째 하나(`qa.EXCLUDE_ORDER`) | 원천 결손 → 구조 → 오프셋 순. 문서 쪽 「exclude 하나」 원칙과 같음 |
+| 기록의 `offset_method` → **계약 §2.2 로 올림(계약 판 6)** | 오프셋이 하나라도 searched 면 searched, 아니면 mapped(가장 약한 방법) | 한 기록에 스팬·근거가 섞이므로 하나로 접는 규칙이 필요 |
+| 016 문항 없는 문단 → **계약 §2.1·§4.5 ⑤·§4.6 으로 올림, measure `embedded_contexts_without_items`(계약 판 6)** | 지문 문서를 내지 않음(그 레코드는 다른 출력이 없으면 `qa_records_without_output`) | `ingest.qa_context_documents`(고아 지문 금지)와 「QA 레코드 안 지문」 뜻을 함께 지킴 |
+| 016 지문 제목이 빔 | `# [<doc_id>]` | 판례 「사건명이 비면 `# [<사건번호>]`」와 같은 꼴, text.nonempty |
+| p115 SbL 빈 본문 → **계약 §5.1 로 올림(계약 판 6)** | 렌더 결과에서 헤딩을 뺀 본문이 비면 `empty_body`(판례 정본의 【연관판결】 규칙은 쓰지 않음) | 법령·행정규칙과 같은 일반 규칙 — §5.1 판례 판정자는 HF 판례 원천 필드용 |
+| p115 SbL 절 | 다섯(판례)·넷(재결례) 절 모두에 §4.3 【 】 표제 규칙(독립 줄만 `###`, 값 없는 표제는 싣지 않음)과 「값 첫머리 【<필드 이름>】 지움」 | §4.6 문장을 절마다 같은 규칙으로. `【판결요지】` 자리의 `【결정요지】`, `판례내용` 첫 줄의 `【전문】` 은 이름이 달라 `###` 로 남음 |
+| 레코드 수지(both) → **계약 §2.6·tool.toml `[measures]` 로 올림(계약 판 6)** | raw 단계가 파일마다 레코드 수를 셈(016 = `data[]` 원소, 읽지 못한 파일 = 1), text·qa 의 `records_parse_error` = raw 판정 + 그 단계에서 렌더·파싱하다 읽지 못한 레코드 | 판례 행 단위 실패는 렌더 때만 드러남 — 단계별 값이 다를 수 있음을 숨기지 않음 |
+| 016 형식 머리 확인 → **계약 §2.4 「inputs.schema_probe 의 어댑터별 확인」으로 올림(계약 판 6)** | 파일이 수백 MB 라 precheck 는 머리 64 KB 에서 최상위 `data` 목록 시작만 봄(전체 파싱은 raw 단계) | 시작 전 검사가 전량 파싱을 두 번 하지 않게 |
+| `out_of_scope_mode = include` → **계약 §2.3·§2.4·§2.5 에 드러냄(계약 판 6)** | 이 판 미구현(`param_value_not_implemented`) — 범위 밖 하위가 있는 원천(019·114)은 회차 4 | 표시 재계산(triage_recheck)까지 함께 지어야 해서 그 어댑터와 같이 |
+| 위치 대응표 | 정본 렌더(common)와 글자째 같을 때만 씀, 아니면 다시 찾기만 | 대응표 계산이 text 를 정하지 않게(정본 하나) |
+| 표 칸 참조 | html.parser 가 넘긴 엔티티·문자 참조를 원천 글자 그대로(`;` 를 더하지 않음) — 풀기는 정규화 3 이 한 번 | 원문 보존. 016 표 칸 「R&D투자」가 「R&D;투자」로 바뀌던 결함(렌더 판 3 에서 고침, 법령·행정규칙 HTML 표에도 적용) |
+| 목록 항목 사이 | 표·코드 블록으로 끝난 항목 다음 항목 앞에 빈 줄 하나(`boxtable.join_items`) | §4.1 「블록 앞뒤 빈 줄」 위반(오라클 `table_unseparated`) — 렌더 판 3 |
+| 표 칸 안 꺾쇠 | html.parser 가 태그로 읽은 허용 목록 밖 `<…>`(예 `<IEKC :국제관계 글로벌인재 양성>`)는 칸 안 본문 글자로 둠(`common.TABLE_MARKUP_TAGS`). 그 안의 엔티티는 다른 본문처럼 정규화 3 으로 한 번 풂(`&#34;` → `"`). 부작용: admrul:2200000107051 의 MS Word VML 태그(`<v:line …>` 등)도 본문으로 남음 — **조율자가 D2-0069 ⑫ 로 확정**: `v:*`·`w:*` 를 §4.1 허용 목록의 「지울 태그」로(붙여넣기 찌꺼기), 구현은 회차 4 | §4.1 「그 밖의 `<…>` 는 본문 글자」를 표 안에서도 — 016 독립 자(한글 수)가 잡은 손실(렌더 판 3) |
+
+
+#### 11.7.1 계약 판 6 + manifest 규칙 판 6(재생성 회차, 2026-10-16)에서 구현이 정한 것 — 설계 범위 안의 결정
+
+| 자리 | 정한 것 | 이유 |
+|---|---|---|
+| `parents_in_run` 의 출처 | resolved_config 본문의 `parents_in_run` 과 manifest `parents` 를 **같은 목록**(`register.parents_in_run(parents)`)에서 만든다 — raw `{}`, text `{raw}`, qa `{raw, text}`. 시작 전 검사의 키 사전 계산(`checks.by_key_report`)도 같은 `derivation(params, parents, …)` 를 부른다 | 계보 ⊆ 정체성 검사(spine `lineage_problems`)가 두 값의 어긋남을 commit 에서 거부하므로 출처를 하나로. 음성 대조: `parents_in_run` 을 `{}` 로 바꾸면 text commit 이 「계보: … 정체성에 없다」로 막힘 |
+| `origin_model` 값 검사 | pydantic `min_length = 1` + precheck 가 앞뒤 공백을 뗀 뒤 비었는지 봄(`param_not_applicable`). 기록 값은 NFC | 「비지 않은 문자열」(§2.3)을 공백만 든 값까지. qa postcheck 는 `qa_record.required_fields` 로 같은 조건을 다시 봄(오라클과 같은 검사 이름) |
+| 016 오프셋 재계산의 원천 문항 찾기 | 열쇠 = (원천 파일 raw id, `doc_id`, `context_id`, 문항 id) 아래 원천 순서 목록, 같은 열쇠의 기록은 id 겹침 순번(`:N`, 원천 순서로 매김)으로 줄 세워 차례로 짝지음. 수가 다르면 짝짓지 않고 「원천 문항을 찾지 못함」 | 문항 id 하나로 덮어쓰던 결함(겹침을 `:2` 로 허용하는 §3 과 충돌 — 151 에서 실제로 남) |
+| dialect (c) 「표 바로 뒤에 붙은 줄」 | 표 행이 `|` 없는 줄에서 끝났는데 그 줄이 빈 줄·다른 블록 시작(ATX 헤딩·인용·목록·HTML·울타리·수평선)이 아니고 표 들여쓰기보다 덜 들여쓰지 않았으면 위반. **HTML = CommonMark HTML 블록 시작 조건 1~6 만**(`script`·`pre`·`style`·`textarea`, `<!--`, `<?`, `<!` + 글자, `<![CDATA[`, 블록 태그 이름 목록) — 조건 7(임의 태그 한 줄)은 표를 끊지 않으므로 `<별표 1> 문장`·`<b>굵게</b> 문장` 은 붙은 줄(위반). 계약 판 7 §12.8 ⑤ 판정(D2-0075 ① — 판 6 구현은 `<` 로 시작하면 모두 블록 시작으로 봐 틀림, 4b 에서 고침) | GFM 은 표를 빈 줄·다른 블록에서만 끊으므로 그 줄을 칸 하나짜리 행으로 흡수 — 표 묶음의 열 수 규칙 위반. 목록 항목 안 표에서 그 항목 밖으로 나가는 줄은 흡수되지 않음 |
+| 완료 줄·status.json `cached` | 완료 줄 머리 = 「재사용 n/N(새로 만든 것 없음)」·「새로 만듦 n/N(재사용 없음)」·둘 섞임, 그 아래 역할마다 자리와 `keyindex.lookup` 의 이유(사람 말 그대로 — 찾았으면 「재사용: <이유>」). `cached` 는 내는 역할마다 언제나 true/false(빈 객체로 「처음」을 뜻하지 않음). 이유는 **precheck 시점의 조회 결과** — 그 실행이 색인을 고쳐 쓰기 전의 것이라, `_index` 를 지운 뒤 재사용이면 모든 역할의 이유가 `keyindex.FOUND_SCAN`(「산출물 목록을 훑어 찾음 — 색인을 다시 적음(정상)」)이어야 함(계약 판 7 §12.8 ⑤ 판정, D2-0075 ② — 판 6 구현은 고쳐 쓴 뒤의 이유를 보여 틀림, 4b 에서 고침) | 캐시가 왜 맞고 왜 빗나갔는지 운영자가 화면에서 보게(ux). 빈 객체는 「안 잼」과 「전부 새로」를 가르지 못함 |
+| 단독 postcheck 의 「검사에 쓴 parent」 | 한 줄로 역할 = 경로(raw_files 는 「없음(… 원천과 대조)」) | 같은 이름 아래 판이 여럿일 때 엉뚱한 판과 대조하지 않았는지 사람이 보게 |
+| `adapter_not_implemented` 메시지 | 첫 줄의 구현 목록을 `params.IMPLEMENTED`(= `[adapters]` 사본, 대조 시험 `tests/unit/test_dev_adapters_declared.py`)에서 만듦 | 회복 문구에 사본을 두지 않음(D2-0071 ③) |
+| `qa_span_relocate_failed` 의 뜻 | 답 스팬 + 그럴듯한 오답 스팬 중 옮기지 못한 것(원천 오프셋 없음·다시 찾기 실패·오답 스팬 글자가 빔)을 셈 — §2.6 표의 단위 「스팬(답 스팬 + 그럴듯한 오답 스팬)」과 같음 | 코드가 이미 이 뜻이었음을 확인. tool.toml 줄 주석 「(그 기록은 exclude_reason span_relocate_failed)」는 오답 스팬(답 없음 문항 — flag 만, exclude 아님)에는 맞지 않아 contract-designer 에게 보고 → tool.toml 주석 고침(2026-10-16), `meaning.py` 사본은 회차 4(§11.6) |
+
+---
+
+## 12. 계약 판 7 — 확정 문안(2026-10-19 4b 에서 적용됨)
+
+> 계약 회차 4a(2026-10-18, 조율자 세션 위임 — `work/team/HANDOFF.md` 4a). 이 절이 **계약 판 7 의 정본 문안**입니다. 4b 의 첫 단계(spine-builder·tool-builder·test-engineer)가 아래 diff 모양을 그대로 선언 파일에 옮기고 같은 커밋에서 구현·fixture 를 맞춥니다.
+>
+> **표기**: **[적용됨]** = 4a 에서 파일에 반영(시험을 깨지 않는 것 — 이 문서·설계 문서의 계약 문안, types.toml 주석, 생산자 없는 새 타입). **[적용됨 — 4b]**(4a 때 표기 「[4b 적용 대기]」) = 4a 때 선언 파일에 넣으면 시험이나 판 6 산출물의 검증이 깨져 4b 로 미룬 것 — tool.toml `[parameters]`(RegisterParams 생성물 대조)·`[measures]` 줄(`meaning.py` 사본 대조)·`[adapters]`(`params` 사본 대조)·`[errors]`(`errors.py` 대조), types.toml 의 `record`·`checks`·`enums`·`kind_shape`(시험 오라클이 파싱·`qa.py` 사본 대조·생산자 postcheck ⊇ 합집합), sources.toml 새 키(spine 이 모르는 원천 항목 키를 거부), spine `RIGHT_ACTIONS`(sources.toml `actions` 와 같아야 함). 4b 전에는 이 절의 어떤 값도 실행에 영향을 주지 않았습니다. **2026-10-19 회차 4b 에서 모두 적용**했고(그래서 머리 표기를 「[적용됨 — 4b]」로 바꿈), 4b 에 넣지 않은 것은 §12.10 의 4b 행 「예외」(§12.8 ② 원천 ID 없는 키 → 4d, ⑥ 레코드 단위 `origin_model` → 그 어댑터 회차, ⑨ 레코드 단위 `origin_method` → 4c·4d, §12.3 원천별 첫 값 → 그 원천의 회차)입니다. 구현이 문안의 모호한 곳을 정한 해석은 장부 D2-0113.
+>
+> **판 번호**: 계약 판 6 → **7**(tool.toml `contract_version`), 렌더 판 `"3"` → `"4"`(§12.10 의 렌더 규칙 셋), manifest 규칙 판 6 → 7(spine-builder 가 올림 — §12.7). 판 7 은 출력 모양이 바뀌므로 **판 6 산출물 전량을 4b 끝에서 한 번 다시 만들고 판 6 은 은퇴**합니다(판 6 산출물은 규칙 판 6 이라 판 7 spine 의 검사에서 「규칙 판이 다름 — 다시 만들거나 은퇴」로 보고됨).
+
+### 12.1 QA 기록의 새 필드 — `dialogue`·`review`·구성요소별 출처·제3자 구절 표지 [적용됨 — 4b]
+
+**record 문자열(types.toml `[types.qa_jsonl] record`) — 바뀌는 곳만**:
+
+```text
+- … doc_ref{doc_id, src_key, src_value, resolved} | null, group_id, metadata{subset, src{…}, src_split, src_item_id, origin_method, origin_model, raw_file_id, raw_sha256, offset_method}, triage{…}}
++ … doc_ref{doc_id, src_key, src_value, resolved} | null,
++   dialogue{conversation_id, messages[{pos, session, turn, speaker, role, text, src_id, refs[{doc_id, text, src_field, third_party}]}]} | null,
++   review{level, by, coverage[]},
++   group_id, metadata{subset, src{…}, src_split, src_item_id, origin_method, origin_model, origin_parts{question, answer, summary, context, reference},
++   third_party_excerpt[], raw_file_id, raw_sha256, offset_method}, triage{…}}
+```
+
+| 필드 | 뜻 | 값 |
+|---|---|---|
+| `dialogue` | 다턴 대화. kind = `dialogue` 일 때만 객체, 그 밖에는 `null`(키는 언제나 있음 — prompt·answer 처럼) | — |
+| `dialogue.conversation_id` | 원천이 준 대화 식별 값(대화방 id·세션 id 중 그 기록의 단위 — 어댑터 표가 정함: 009 = 대화방, 045·046 = 세션 `info.id`, oasst2 = 잎 메시지 id). 원래 필드 이름·값은 `metadata.src` 에도 그대로 | 비지 않은 str |
+| `messages[].pos` | 기록 안 위치(원천 순서, 0 부터 연속) | int |
+| `messages[].session` | 원천 세션 번호(한 기록에 세션이 여럿일 때 — 009 의 2~4 세션). 세션 구분이 없으면 `null` | int \| null |
+| `messages[].turn` | 그 세션 안 발화 순번(원천 순서, 1 부터). 원천이 따로 매긴 턴 번호가 있으면 그 값은 `metadata.src` 쪽(발화 단위 원래 필드는 `src_id` 로 찾음) | int ≥ 1 |
+| `messages[].speaker` | 원천 화자 값 그대로(예 `speaker`·`role` 필드 값) | str |
+| `messages[].role` | 화자 역할 — 어댑터 표의 대응표(원천 화자 값 → role)로 옮김. 대응표 밖 값은 `other` 로 싣고 census 에 셈 | `user`·`assistant`·`system`·`other` |
+| `messages[].text` | 발화 원문(NFC, 렌더 없음 — 대화는 문서가 아님) | 비지 않은 str |
+| `messages[].src_id` | 원천 발화 id(`utterance_id` 등). 없으면 `null` | str \| null |
+| `messages[].refs` | 그 발화가 원천에서 딸고 온 참조. `doc_id` = 같은 실행 text 산출물의 `qa_context` 문서(009 `context.contents[]`) 또는 `null`, `text` = **기록 안에 싣는 참조문**(045 `reference_text` — D2-0102 ⑦·D2-0109 ④: 문서로 내지 않음) 또는 `null`, `src_field` = 원천 필드 이름, `third_party` = 제3자 저작물 구절인가(§ 아래 `third_party_excerpt`) | 목록(없으면 `[]`). 원소마다 `doc_id`·`text` 중 정확히 하나가 비지 않음 |
+| `review` | 원천이 적어 둔 사람 검토 공정(설명서)의 요약. **원천 항목 값이 기록마다 그대로 실림**(레코드 내용으로 판정하지 않음 — D2-0089 ①) | `level` ∈ `none`·`sampled`·`full`, `by` ∈ `expert`·`crowd`·`unknown`, `coverage` = 검토 단계 서술 목록(원천 설명서 말 그대로, 예 `["질문 초안 1·2차 전문가 검토(표본)", …]`) |
+| `metadata.origin_parts` | 구성요소별 생성 출처. 키 다섯은 언제나 있음, 그 기록에 없는 구성요소는 `null` | 값 ∈ `origin_method` 닫힌 목록 \| null |
+| `metadata.third_party_excerpt` | 제3자 저작물 구절이 든 구성요소 이름 목록(`origin_parts` 의 키 이름 — 예 045 = `["reference"]`, 017 뉴스 지문 = `["context"]`). 권리는 원천 단위 그대로이고(분석 C1 의 구성요소별 권리 필드는 기각), 하류 권리 판정: 표지 구성요소는 `serve_passage` deny, `rag_index` 는 원천 값(사람 결정 **D2-0112 ①**, §12.7) | 목록(없으면 `[]`) |
+
+**구성요소 채우기 규칙**(생산자 = ingest, 원천 항목 값이 기본값. **exclude_reason 과 무관하게 같은 규칙** — 제외 기록도 그 기록에 있는 구성요소는 채움; 판정은 「그 기록에 그 구성요소의 값이 있나」):
+- `question` ← 원천 항목 `origin_parts.question`(없으면 `origin_method`) — 기록에 `prompt.question`·`prompt.instruction` 중 하나가 있거나 kind `dialogue` 에 role `user` 발화가 있을 때, 아니면 `null`.
+- `answer` ← `origin_parts.answer`(없으면 `origin_method`) — kind ≠ `summary` 이고 답(answer 의 kind_shape 필드 또는 role `assistant` 발화)이 있을 때.
+- `summary` ← `origin_parts.summary`(없으면 `origin_method`) — kind = `summary` 일 때만(이때 `answer` 는 `null`). 민사처럼 질문·요약은 모델 초안, 답은 사람 작성인 원천을 한 값으로 뭉개지 않으려는 자리.
+- `context` ← `origin_parts.context`(없으면 **원천 `origin_method`**) — `doc_ref.resolved` 이거나 `refs[].doc_id` 가 있을 때.
+- `reference` ← `origin_parts.reference`(없으면 **원천 `origin_method`**) — `refs[].text` 가 있을 때.
+- 기본값을 `human` 이 아니라 원천 `origin_method` 로 두는 이유: 확인되지 않은 지문을 human 으로 올리지 않음(`docs/overview/philosophy.md` 원칙 9 「모델이 만든 것은 검증 가능한 조건 아래에서만」 — 확인 없이 human 으로 두면 그 조건을 건너뜀). 사람이 쓴 지문이 설명서로 확인된 원천은 `origin_parts.context = "human"` 을 적음(예: 045 `reference = "human"`). 같은 지문 문서의 등급(§12.2)도 이 값을 따름 — 기록 쪽과 문서 쪽 출처가 갈리지 않음(D2-0111).
+- `metadata.origin_method` 의 뜻은 그대로(원천 항목 값 — D2-0061 ⑦). 레코드 단위 값이 원천에 있으면(§12.8 ⑨) 그 값. `origin_method` 와 `origin_parts` 사이의 짝 검사는 두지 않음(구성요소 값은 원천이 따로 적은 사실이라 한쪽에서 다른 쪽을 유도하지 않음) — 채우기 규칙의 옳음은 생산자 postcheck **`ingest.origin_parts_rule`**(qa)이 파라미터와 기록만으로 다시 셈.
+
+**닫힌 목록(types.toml `[types.qa_jsonl.enums]`)**:
+
+```toml
+-kind = [..., "graded", "prompt_only"]
++kind = [..., "graded", "prompt_only", "dialogue"]
+-origin_method = ["human", "llm_permitted", "llm_assisted", "unknown"]
++origin_method = ["human", "llm_permitted", "llm_assisted", "llm_prohibited", "unknown", "machine_noise"]
++review_level = ["none", "sampled", "full"]
++review_by = ["expert", "crowd", "unknown"]
++message_role = ["user", "assistant", "system", "other"]
++origin_part = ["question", "answer", "summary", "context", "reference"]   # origin_parts 의 키이자 third_party_excerpt 의 값
+```
+
+- `machine_noise` = 모델 생성 재서술이 아니라 기계적 변형(121 말뭉치 typeB 어절 치환, D2-0080). `llm_prohibited` = 생성 모델이 금지 계열로 **밝혀진** 것(D2-0068 ②③·D2-0089 ③ — 「밝혀짐」만; 추정은 `llm_assisted`). 두 값 모두 학습·평가 제외 대상이고(판정은 prep·pbench 의 인스턴스 설정), 이 값의 원천은 대개 등록만이라(§12.8 ③) 기록이 나오지 않습니다 — 켜기 값을 바꿔 기록이 나와도 하류가 거를 수 있게 값을 둠.
+- `[types.qa_jsonl.kind_shape]` 에 `dialogue = ["dialogue.messages"]`.
+- `[types.text_jsonl]` record 에 선택 키 셋: `metadata.origin_method?`·`metadata.origin_model?`·`metadata.third_party_document?`.
+  - `metadata.origin_method`(값 = 위 닫힌 목록): 원천 항목에 `origin_method` 가 있거나 레코드 단위 값이 있는 어댑터는 **모든 문서에 적음**(D2-0079 ⑥ 「일반 키」·D2-0068 ① 「레코드마다」). 값 = 레코드 단위 값 → (qa_context 문서면) `origin_parts.context` → 원천 `origin_method`. 둘 다 없는 원천(법령·판례 등 지금 원천)은 키를 적지 않고, 없음 = human 으로 읽음(판 6 산출물과 같은 뜻).
+  - `metadata.origin_model`: `origin_method = llm_permitted` 이면 비지 않은 str(원천 항목 값 또는 레코드 단위 값 — §12.8 ⑥), `llm_prohibited` 이면 str 또는 없음, 그 밖에는 적지 않음(qa 와 같은 짝 규칙).
+  - `metadata.third_party_document`(bool, 없으면 false): 문서 본문 전체가 제3자 저작물인 `qa_context` 문서(017 뉴스 지문). 채우는 규칙: `doc_role = qa_context` 이고 파라미터 `third_party_excerpt` 에 `context` 가 있으면 true, 그 밖에는 적지 않음. 이름을 qa 쪽 목록(`metadata.third_party_excerpt` — 구성요소 이름 목록)과 달리 둔 것은 꼴(bool vs 목록)이 달라서. qa 쪽 `refs[].third_party`(bool)는 `reference` 가 그 목록에 있을 때 `refs[].text` 마다 true, `refs[].doc_id` 는 그 문서의 `third_party_document` 를 따름.
+- `[types.raw_files.enums]` 의 `triage_flags`·`exclude_reason` 에 `register_only`(§12.8 ③).
+
+**검사(types.toml `checks` 의 뜻 — 이름은 그대로, 뜻이 넓어짐)**:
+- `qa_record.required_fields`: 새 키 셋(`dialogue`·`review`·`metadata.origin_parts`·`metadata.third_party_excerpt`)이 모두 있고 형이 맞음. 「exclude_reason 이 null 이면 prompt.question·instruction 중 하나 이상 비지 않음」은 **kind = dialogue 에는 적용하지 않음**(질문이 발화 안에 있음 — 대신 kind_shape). **kind = label 이고 `doc_ref.resolved = true` 이며 그 문서가 같은 실행 text 산출물에서 제외되지 않은 기록에도 적용하지 않음**(분류 대상이 그 문서 — 4b 결정 D2-0113 ①, §5.2 `prompt_missing` 행). `review = {level: none, by: unknown, coverage: []}` 는 「검토 안 함」이 아니라 「설명서에서 검토 공정을 확인하지 못함(원천 항목에 `review` 없음)」의 기본값 — 사람 저작 원천(`origin_method = human`)은 이 값이어도 쓰임이 바뀌지 않음(review 는 LLM 생성 문항의 평가 진입에만 쓰임 — D2-0089). `metadata.origin_model` 짝 규칙을 넓힘: `llm_permitted` ⇒ 비지 않은 str(지금), **`llm_prohibited` ⇒ 비지 않은 str 또는 null**(밝혀진 모델 이름을 적을 자리 — §12.8 ⑩), 그 밖 ⇒ null. 지금 types.toml `qa_record.required_fields` 주석·tool.toml `[parameters] origin_model` doc 의 「llm_permitted 일 때만」과 spine R3 를 같은 커밋에서 고침(§12.9).
+- `qa.enums`: 위 새 목록(`dialogue.messages[].role`·`review.level`·`review.by`·`origin_parts` 값·`third_party_excerpt` 값) 포함.
+- `qa.kind_shape`: kind = dialogue ⇒ `messages` 가 1개 이상이고 모든 `text` 가 비지 않음, role `user`·`assistant` 가 각각 하나 이상(exclude_reason 이 null 일 때). kind ≠ dialogue ⇒ `dialogue = null`.
+- `qa.positions_complete`: `dialogue.messages[].pos` 가 0..n-1 이고 목록 순서 = pos 오름차순, (`session`, `turn`) 이 pos 순서로 줄지 않음(세션이 null 이면 turn 만).
+- `qa.doc_ref_shape`: kind = dialogue 는 `doc_ref = null` 이고 `context_mode` = `embedded` ⇔ `refs[].doc_id` 가 하나 이상, 아니면 `none`. 그 밖의 kind 는 지금 규칙 그대로.
+- `qa.doc_ref_resolves`·`qa.embedded_context_role`(requires): `refs[].doc_id` 도 같은 규칙으로 봄(같은 실행 text 산출물에 있고 doc_role = qa_context).
+- 새 검사 **`qa.origin_review_shape`**(checks — 모양만): `origin_parts` 의 키 다섯이 있고 값은 닫힌 목록 안 또는 null(모두 null 이어도 됨 — 제외 기록), `third_party_excerpt` ⊆ `origin_part` 이고 그 이름의 `origin_parts` 값이 null 이 아님, `review.level`·`review.by` 닫힌 목록, `coverage` 는 str 목록(`level = none` 이면 빈 목록이어도 됨). 채우기 규칙 대조는 위 `ingest.origin_parts_rule`(생산자 postcheck)이 맡음 — 타입 검사는 원천 항목 값을 모르므로.
+- text_jsonl 새 검사 **`metadata.origin_if_present`**(checks): `metadata.origin_method` 가 있으면 qa_jsonl 의 같은 닫힌 목록 안, `metadata.origin_model` 은 위 짝 규칙, `metadata.third_party_document` 가 있으면 bool.
+
+**대화 기록의 중복·묶음 키**: `group_id` = `dialogue.conversation_id`(009 처럼 한 대화방의 재작성 변형이 따로 있으면 어댑터 표가 묶음 키를 정함 — 009 = 파일 이름의 `nu` 접두를 뗀 multisessionID). 정확 중복 판정(§5.2 의 `dup_group`)의 키 = 메시지마다 (`role`, NFC `text`) 를 원천 순서로 이은 것의 sha256 — 질문·지시·`answer.*` 로 짓는 지금 키(`qa.py`)는 대화 kind 에서 모두 비어 한 묶음으로 접히므로 kind = dialogue 에는 이 키를 씀.
+
+**fixture 요구(test-engineer, 4b)**: 분석 C1 ⓓ 의 혼합 fixture 3종 — ① 민사(질문·요약 = llm_permitted, 답 = human, review sampled·expert), ② 국회 회의록(지문 = human, 하위 `context_learn` 범위 밖), ③ 신뢰성(llm_assisted, review full·crowd, graded 자리 순서) — 와 대화 fixture 2종 — ④ 009 꼴(세션 3·참조 문서 refs.doc_id), ⑤ 045 꼴(참조문 refs.text·third_party). `qa.py` 의 `KIND_SHAPE` 사본·qa 오라클(record 문자열 파싱)·`checks.py` 를 같은 커밋에서. 판 6 fixture 는 새 키가 없어 판 7 검사에 실패해야 함(음성 대조).
+
+**새 measures(qa 쪽)**: `ingest.qa_by_origin` = `{origin_method: n}`(exclude_reason 포함 모든 기록), `ingest.qa_dialogue_messages` = `{p50, p90, max}` — kind = dialogue 기록의 메시지 수(대화 기록이 없으면 세 값 0 — `qa_evidence_chars` 와 같은 규칙), `ingest.qa_messages_by_role` = `{role: n}`(대화 기록이 없으면 `{}`), `ingest.qa_role_unmapped` = `{원천 화자 값: n}` — 대응표 밖이라 `other` 로 실은 발화(없으면 `{}`). 판 6 의 「null 닫힌 목록」(tool.toml `[measures]` 머리 주석·§2.6)에 판 7 이 더하는 것: `ingest.sample`·`ingest.extrapolated_full` 은 null ⇔ `sample = null`, `ingest.records_register_only_excluded` 는 null ⇔ `register_only = false` 이고 `register_only_subsets = []`.
+
+### 12.2 provenance 등급의 유도 — manifest 쪽 [적용됨 — 4b]
+
+정한 것: **manifest `provenance_class` 를 산출물 단위로 유도**하고(레코드 쪽은 이미 `metadata.origin_method`·`origin_parts` 가 있음), spine 의 닫힌 목록을 넓힙니다. 레코드 쪽에만 두면 manifest 만 보는 하류(pbench K8 의 산출물 거름, `pmodel show`)가 등급을 모르고, manifest 쪽에만 두면 121 말뭉치·Nemotron 거절 증강처럼 레코드마다 다른 원천을 담을 수 없어서 둘 다 둡니다.
+
+- spine `pmodel_core.manifest.PROVENANCE_CLASSES`(사본 `tools/ingest/src/pmodel_ingest/_vendor/manifest.py` 도 — 사본 동일성 시험): `("human", "derived", "synthetic")` → `("human", "derived", "synthetic", "llm_permitted", "llm_assisted", "llm_prohibited", "unknown", "machine_noise", "mixed")`.
+- tool.toml `[[produces]]` 의 text·qa 두 항목에 새 키 **`provenance_rule = "record_origin"`**(값이 없으면 지금처럼 `"static"` = 선언한 `provenance_class` 를 그대로 씀). spine `load_tool` 은 이 키를 받고, manifest 검사는 `record_origin` 산출물의 `provenance_class` 가 위 목록 안인지만 봄(값의 옳음은 생산자 postcheck).
+- 유도 규칙(새 postcheck **`ingest.provenance_derivation`** 이 출력만으로 다시 셈): exclude_reason 이 null 인 기록·문서의 생성 출처(QA = `metadata.origin_method`, 문서 = `metadata.origin_method` — §12.1 의 채우기 순서(레코드 단위 → qa_context 면 `origin_parts.context` → 원천 `origin_method`)로 적힌 값, 키가 없으면 `human`)가 **모두 같으면 그 값, 다르면 `mixed`**. 기록·문서가 0 개면 파라미터 `origin_method`(없으면 `human`).
+- **장부 D2-0079 ⑥(`origin_method` 를 모든 원천 항목의 일반 키로)의 반영**: 문서만 내는 원천도 sources.toml `origin_method` 를 적을 수 있고(spine 은 이미 옮김 — `SOURCE_PASSTHROUGH`), 그 값이 그 원천 문서의 기본 생성 출처가 됨(레코드 단위 값이 앞섬 — §12.8 ⑨). 판 7 은 text 어댑터에서도 `origin_method`·`origin_model` 파라미터를 받음(지금은 QA 어댑터만 — `param_not_applicable` 를 풂). 문서에는 그 값을 **모든 문서의 `metadata.origin_method`(+ `llm_permitted` 면 `metadata.origin_model`)로 적음** — D2-0068 ① 「레코드마다 생성 모델명」과 D2-0079 ⑥ 을 문서에도 그대로(하류가 manifest 없이 문서 한 줄만 보고도 거를 수 있게). 원천 항목에 값이 없는 원천은 적지 않음(없음 = human — 판 6 과 같은 뜻). raw_files 는 언제나 `human`(원천 파일 목록 — 지금 그대로).
+- `mixed` 는 「레코드를 읽고 거르라」는 뜻 — pbench 는 산출물 등급만으로 평가 원천을 고르지 않고 기록의 `origin_parts`·`review` 로 거릅니다(pbench 계약). types.toml `qa_jsonl` 의 `provenance_class = "human"` 은 **타입 기본값**으로 남김(생산자가 `record_origin` 을 선언하면 manifest 값이 앞섬).
+- 판 6 manifest(전부 `human`)는 판 7 재생성으로 바뀝니다 — 사람이 쓴 원천은 값이 그대로 `human` 입니다.
+
+### 12.3 검토 수준·구성요소 출처·제3자 표지의 원천별 첫 값 — sources.toml 새 키 [적용됨 — 4b]
+
+원천 항목(`[<키>]` 표)의 새 키 다섯, spine `SOURCE_PASSTHROUGH` 에 더함(spine 이 그대로 도구 파라미터로 옮김):
+
+```python
+-SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets")
++SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
++                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index")
+```
+
+| 키 | 꼴 | 필수 | spine 로드 검사 |
+|---|---|---|---|
+| `review` | `{level, by, coverage = [str]}` | `origin_method` ∈ {`llm_permitted`, `llm_assisted`} 인 QA 원천은 필수 — **레시피 run 이 그 원천을 `source_entry` 로 쓸 때만 검사**(어댑터 이름 대조 R1 과 같은 방식; run 이 없는 원천 행은 그 어댑터 회차에 채움), 그 밖은 선택(없으면 기록에 `{level: "none", by: "unknown", coverage: []}` — 「검토가 확인되지 않음」, 정책상 가장 보수적) | level·by 닫힌 목록(types.toml 의 값을 읽음) |
+| `origin_parts` | `{question?, answer?, summary?, context?, reference?}` | 선택(없는 키 = 위 §12.1 채우기 규칙의 기본값) | 값 ∈ `origin_method` 닫힌 목록 |
+| `third_party_excerpt` | `[구성요소 이름]` | 선택(기본 `[]`) | 값 ∈ `origin_part` |
+| `register_only_subsets` | `[하위 이름]` | 선택(기본 `[]`) | `out_of_scope_subsets` 와 겹치지 않음 — §12.8 ③ |
+| `split_index` | §12.6 | 선택 | 경로가 `location` 과 같은 원천 디렉터리 아래 |
+
+**첫 값**(각 원천의 어댑터 회차에 그 행에 넣음 — 값의 근거는 그 행의 `basis_note` 이고 여기서 새로 판정하지 않음):
+
+| 원천 | `review` | `origin_parts` | `third_party_excerpt` | 회차 |
+|---|---|---|---|---|
+| `aihub_trustbench` | `{level = "full", by = "crowd", coverage = [basis_note 의 작업자 선택·최종 검수 서술]}` [해석 — basis_note] | 없음(전부 `llm_assisted`) | `[]` | 4b |
+| `aihub_civil` | `{level = "sampled", by = "expert", …}` — 사람 결정 D2-0102 ⑥ | `{question = "llm_permitted", answer = "human", summary = "llm_permitted"}` (basis_note: 질문 KoBART 초안·답 사람 작성·요약 T5 초안) | `[]` | 4d |
+| `aihub_tech_multisession` | `{level = "sampled", by = "crowd", …}` [해석 — basis_note 의 규칙 「검수 범위 미기재면 sampled」 그대로(2026-10-19 basis_note 의 꺽쇠 문구를 이 값으로 고침): 설명서가 가공·검수를 적었고 범위(전수·표본)는 적지 않음. 전수로 밝혀지면 full — 효과는 같음(아래)] | 없음 | `[]` | 4d |
+| `aihub_knowledge_dialog`(045) | 없음(human) | `{reference = "human"}` | `["reference"]` | 4d |
+| `aihub_news_mrc`(017) | 없음(human) | 없음 | `["context"]` [해석 — 지문 = 언론 기사] | 4b |
+| `hf_yisang_hq` | 없음(등록만 — 기록이 나오지 않음) | 없음 | `[]` | 4d — `origin_method` 를 `llm_assisted` 에서 **`llm_prohibited`**, `origin_model` = Gemini(질문에 Gemini 번역이 섞임, D2-0103 ②; 사람 결정 **D2-0112 ③**). 등록만이라 하류 효과 없음 — `llm_prohibited` 가 spine 이 받는 값이 되는 4b 전에는 sources.toml 에 넣을 수 없음 |
+| 그 밖 `llm_*` 원천(rag·hf 지시 데이터 등) | 그 원천의 회차가 설명서·카드에서 채움(검토 공정이 없으면 `{level = "none", by = "unknown"}`) | 그 회차 | 그 회차 | 4b~4d |
+
+**원천별 사람 결정이 앞섬**: `review` 는 사실 기록이고 용도를 정하지 않습니다. 「level ≠ none 이면 학습 허용」(D2-0089) 같은 일반 규칙보다 원천별 사람 결정이 앞섭니다 — 신뢰성 벤치는 review 가 있어도 학습 금지(D2-0095), `aihub_rlhf` 는 등록만(D2-0082 ①), 기술과학 멀티세션의 SFT 사용은 **영어 끼어듦 발화 제거 + 표본 감사 통과**가 조건이고 평가 원천 금지(D2-0082 ④ — config `qa.tech_multisession_exception`, 읽는 쪽 prep; ingest 는 발화를 `dialogue.messages` 로 보존해 발화 단위 판정이 가능하게만 함) — config `qa.llm_generated_policy` 머리의 같은 문장과 같음. 판정은 prep·pbench.
+
+기술과학 멀티세션의 full vs sampled 는 하류 효과가 같습니다(크라우드 검토라 평가 후보가 아니고, level ≠ none 이라 D2-0089 의 학습 조건은 충족 — 실제 사용은 위 D2-0082 ④ 조건) — 그래서 사람 결정으로 올리지 않고 basis_note 의 규칙을 따릅니다.
+
+### 12.4 표본 실행 `sample`(설계 원칙 10 의 파일럿 표준 옵션) [적용됨 — 4b]
+
+**이름 구분**: 이 절의 「표본 실행」(도구의 `--sample` — 같은 명령을 원천의 일부에 끝까지 돌려 검사·소요를 보는 것)은 중단 규칙의 **「파일럿 CPT」**(config `stop_rule.pilot_tokens` — 작은 학습으로 효과를 보는 실험, 설계 P7.5)와 다릅니다. 이 문서에서 「파일럿」이라고만 쓰지 않고, 도구 쪽은 언제나 「표본 실행」이라 씁니다.
+
+- **파라미터**(tool.toml `[parameters]`): `sample = { type = "object", required = false, nullable = true, one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }], doc = "표본 실행 — 원천 파일 중 일부만 읽음. null = 전체" }`. CLI 는 설계 §11 실행기 행의 `--sample files:<N>|fraction:<p>` 가 이 값으로 옮김. 값이 꼴 밖이면 `param_invalid`.
+- **고르는 법(결정적)**: location 이 찾은 텍스트 원천 파일을 **NFC 상대경로의 sha256(UTF-8) 오름차순**으로 줄 세우고 앞에서 `N` 개(`fraction` 이면 `ceil(p × 전체 파일 수)` 개, 최소 1). — §2.3 초안의 「내용 sha256 순」을 바꿈: 내용 해시로 줄 세우려면 고르기 전에 원천 바이트를 전부 읽어야 해서 표본 실행의 목적(싸게 끝까지)에 어긋남. 경로 해시는 디렉터리·split 사이에 고르게 흩어지고 같은 원천이면 기계와 무관하게 같음.
+- **모집단**: 첨부는 표본 파일의 레코드가 가리키는 색인 행만(색인 밖 디스크 파일 훑기는 하지 않음 — `attach_unindexed_files` = null), join·split 색인은 전부 읽되 짝짓기는 표본 레코드만, QA 의 지문 문서는 표본 파일 안의 것만.
+- **같은 검사**: precheck·postcheck 전부 그대로(표본이 모집단). 예외 = 원천 선언값과의 비율 대조뿐(예: 배포분 = 선언의 90.0%). 판 7 의 ingest postcheck 에는 이런 대조가 **없으므로 예외 목록은 비어 있음** — 어댑터 회차가 선언값 대조를 더하면 그 이름을 여기 적고 표본에서는 알림으로만 냄. 나머지 검사는 표본 안에서 수지가 닫혀야 함(raw 의 「location 전수 등록」은 「고른 파일 전수 등록」 — postcheck 가 같은 고르기를 다시 해 대조).
+- **새 measures**(both, null ⇔ `sample = null`): `ingest.sample` = `{mode: "files"|"fraction", value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio}`, `ingest.extrapolated_full` = `{basis: "bytes_linear", wall_seconds, peak_rss_mb}`(표본의 시간·메모리를 `1 / byte_ratio` 배로 늘린 값 — 메모리는 늘리지 않고 표본 값 그대로가 기본, 레코드 수에 비례하는 자료 구조가 있는 단계만 늘림 — 어느 쪽인지 단계마다 measure 주석에 적음). 그리고 언제나 내는 `ingest.peak_rss_mb`(both — 전체 실행이 외삽값의 2배를 넘는지 spine 이 대조하는 짝). spine 은 도구 이름에 묶이지 않도록 **공용 이름 규약** `<도구>.extrapolated_full`·`<도구>.peak_rss_mb`·`<도구>.wall_seconds` 로 읽음(spine.md §4 R7). 「2배」는 설계 원칙 10(D2-0093)의 값이고 키 자리는 gates 계약(지금 gates.toml 없음 — 그때까지 spine 상수). 세 값 모두 `measures.json` 에만 있고 `files[]` 밖이라 content_id 에 들어가지 않음.
+- **캐시 키·정체성**: `sample` 은 파라미터라 params_hash → derivation_key·content_id 에 들어감(표본 산출물과 전체 산출물은 섞여 재사용되지 않음 — 설계 §2.3 규칙 9).
+- **하류 차단**: 산출물 디렉터리의 `resolved_config` 본문(manifest 가 가리킴) params 에 `sample` 이 null 이 아니면 — ① spine 은 그 산출물의 승격 사건을 받지 않음, ② 소비 도구의 precheck 는 자기 실행이 표본 실행이 아닐 때 그 산출물을 입력으로 거부 — spine 공용 오류 **`input_is_sample`**(class `input`, exit 2, spine.md §4 R7; 소비 도구가 같은 이름을 씀), 회복 문구: 「입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다」, ③ ingest 의 text·qa 단계는 같은 실행 안의 raw 표본을 parent 로 씀(같은 표본 실행 안이라 허용).
+- **status 파일**: 표본 실행은 `<output_dir>/_runs/register/<원천>/status.sample.json` 에 씀 — `status.json`(「지금 쓰는 산출물」을 가리키는 파일)을 덮어쓰지 않음.
+- **알려진 한계 — 큰 단일 파일**: 파일 하나가 큰 원천(판례 parquet 등)은 `files:1` 도 전체에 가까워 **설계 원칙 10(작은 표본으로 같은 명령을 끝까지)을 채우지 못함**. 판 7 의 파일 단위 표본은 수지(census)를 파일 단위로 닫기 위한 것이라 파일 중간에서 끊지 않음. **대안을 4b 범위로 넘김**(4b 의 계약 단계가 정함): 후보 ① 행 단위 표본 `{rows_per_file: M}` — parquet 행 그룹·jsonl 줄 앞 M 개만 읽고 장부에 `records_sampled_out` 칸을 더해 수지를 닫음(파일 sha256 은 전량을 읽어야 하므로 표본 실행에서는 raw 행의 sha256 을 「표본 실행이라 계산 안 함」 표시와 함께 비우는 방식까지 함께 정해야 함) ② 원천별 합성 fixture 로 대신. 4b 전까지는 ②.
+
+### 12.5 손실 장부의 ingest 몫 — 보존식 [적용됨 — 4b]
+
+분석 C2 의 원천×단계 수지 장부(`budget_ledger`)는 prep·mix 가 생산자이고, ingest 는 **첫 고리**를 자기 measures 로 냅니다(장부 산출물을 쓰지 않음). types.toml 에 `[types.budget_ledger]` 를 **생산자 없는 placeholder** 로 둠(적용됨).
+
+- 새 measure **`ingest.ledger`**(both — 산출물마다 자기 단계 몫):
+
+  ```text
+  {files_located, files_sampled_out, files_registered, files_excluded{<사유>: n}, files_read,
+   records_read, records_excluded{<사유>: n}, records_emitted, records_without_output,
+   units_emitted{documents: n, qa_records: n}}
+  ```
+
+  - `files_*`: 텍스트 원천 파일(첨부 제외). `files_sampled_out` = 표본 실행에서 고르지 않은 파일(전체 실행은 0). `files_excluded` = 등록했으나 레코드로 읽지 않은 파일(`junk_file` 하나 — 판 7), `files_read` = 레코드를 읽은 파일(raw `exclude_reason` 이 `response_stub`·`out_of_scope`·`register_only` 인 파일도 지금 셈법대로 레코드를 읽어 세므로 여기 듦).
+  - `records_excluded` 의 사유(닫힌 목록 — 판 7): `parse_error`(읽지 못함 — exclude_reason 이 아니라 measure `records_parse_error` 의 칸), `response_stub`(raw 의 exclude_reason 이지만 법령·행정규칙은 파일 = 레코드라 레코드 칸에서 셈 — 지금 `record_document_closure` 의 셈법), `noncurrent_version`·`out_of_scope`·`register_only` — 하위·원천 전체가 파일 단위로 갈려도 **그 파일들의 레코드 수**를 이 칸에 셈(기존 `records_out_of_scope_excluded` 와 같은 셈법 — 법령의 `response_stub` 처리와 같음). `junk_file` 만 파일 칸(`files_excluded`)에 세고 레코드 칸에는 없음. 어댑터가 레코드 단위로 내지 않는 사유가 새로 생기면(위키문헌 판결 제목·증강 유형·접두 지시 필터 등) **그 어댑터 회차에 이 목록에 이름을 더함**.
+  - `records_without_output` = 제외되지 않았는데 아무것도 내지 않은 레코드(지금 `qa_records_without_output` 의 뜻을 문서 쪽까지 넓힘).
+- 새 postcheck **`ingest.ledger_closure`**(both): ① `files_located = files_sampled_out + files_registered`, `files_registered = Σ files_excluded + files_read`, ② `records_read = Σ records_excluded + records_emitted + records_without_output`, ③ 각 칸 = 같은 산출물의 기존 measure — `files_registered = input_files`(지금 값 = 찾은(표본이면 고른) 텍스트 원천 파일 전부, 잡파일 포함 — measure 주석 「읽은 원천 파일 수」는 4b 에서 이 뜻으로 고침), `files_excluded.junk_file` = raw 행 중 텍스트 원천 파일 행(`origin.subtype = "record"` — 첨부 행은 색인의 kind 값·`attach`·`unindexed`)의 `exclude_reason = junk_file` 수(전체 수 `raw_exclude_reason_counts` 는 첨부를 포함하므로 그대로 대조하지 않음), 레코드 칸은 (`records_read`·`records_parse_error`·`records_history_excluded`·`records_out_of_scope_excluded`·새 `records_register_only_excluded`, 스텁 = `origin.subtype = "record"` 인 raw 행의 `response_stub` 수 — `record_document_closure` 셈법)와 같음, ④ `units_emitted` = 실제로 쓴 문서·QA 기록 수. 기존 `ingest.record_document_closure`·`ingest.qa_record_closure` 는 그대로 둠(어댑터별 단위 대응을 보는 다른 검사).
+- **4b 구현이 정한 셈(D2-0113 ⑥ — 위 문안이 산출물마다의 몫을 적지 않은 곳)**: `units_emitted` 는 **그 산출물이 쓴 단위만** 키로 둠 — raw `{}`(쓰는 단위 없음), text `{documents: n}`, qa `{qa_records: n}`; 쓰지 않은 단위를 0 으로 채우지 않음. raw 장부의 `records_emitted` 는 ②의 나머지(`records_read − Σ records_excluded − records_without_output`). QA 어댑터의 text 장부는 레코드 칸을 qa 단계 규칙(같은 레코드에서 QA 를 내는 셈)으로 채움. 잡파일의 레코드는 `records_read` 에 남기고 `records_without_output` 으로 셈. 원천 전체 `register_only` 는 스텁·파싱보다 먼저(읽지 않음), 하위 `register_only_subsets` 는 파싱 뒤에 가름. 잡파일 레코드를 `records_without_output` 으로 세는 것은 text·qa 장부이고, raw 장부의 `records_without_output` 은 언제나 0(raw 는 「다음 단계로 넘긴 레코드」를 `records_emitted` 로 셈 — tool.toml `[measures]` 주석). ③의 `input_files` 는 위 뜻(찾은 — 표본이면 고른 — 텍스트 원천 파일 전부, 잡파일 포함)이고 tool.toml measure 주석도 그 뜻으로 고침.
+- 분석 C2 의 `raw = Σ excluded_by_{rights, role, quality, pii, dedup, blocklist} + eligible` 에서 ingest 몫은 `raw → 등록(registered)` 과 등록 안 제외(`register_only` 등)까지이고, `rights`(행위 거부로 실행 자체가 없음)는 spine 이 run 단위로 셈 — prep·mix 계약이 이 measure 를 장부의 첫 행으로 읽음.
+
+### 12.6 원천 바이트를 캐시 키에 — inventory digest·재사용 직전 대조·split 색인 [적용됨 — 4b]
+
+D2-0075 ③(원천 바이트가 derivation_key 에 없어 원천이 바뀌어도 옛 산출물을 재사용)의 계약 쪽 판정과 고침입니다.
+
+- **정체성과 캐시 키의 경계**: 정체성(content_id)은 이미 원천 바이트를 품습니다(raw_files 행의 path·size·sha256 이 산출물 파일 안에 있음). 빠진 것은 **raw 의 캐시 키**(derivation_key)뿐이고, text·qa 는 parent raw 의 content_id 가 키에 들어가므로 따라옵니다.
+- **raw 키에 넣는 것** = `source_inventory` = `{digest, files, bytes, sidecars[{path, sha256}]}` — `digest` = location(표본이면 고른 뒤)의 텍스트 원천 파일을 NFC 상대경로 순으로 `"<path>\t<size>\n"` 이어 쓴 UTF-8 의 sha256. **원천 바이트의 sha256 은 키에 넣지 않음**(키를 셈하려고 원천 전량을 읽으면 캐시가 뜻이 없음 — 100 GB 급 원천). `sidecars` = 정체성 입력이 되는 작은 보조 파일(join 색인·첨부 색인·`_intake/members.tsv`)의 전량 sha256.
+- **spine 경계**: derivation_key 함수에 인자를 새로 두지 않고 **resolved_config 본문의 새 선택 키 `source_inventory`** 로 경유(spine.md §2 「본문 digest 경유」 — `parents_in_run` 선례). spine 은 키 이름·꼴만 알고 값은 도구가 셈(spine.md §4 R8). 그래서 원천 목록이 바뀌면 raw 의 resolved_config 본문 → derivation_key·content_id 가 바뀜.
+- **재사용 직전 대조**(ingest, 캐시 적중 때마다): 재사용할 raw 산출물의 모든 행을 디스크와 stat 로 대조 — 경로가 있고 크기가 같음(전수, 바이트는 읽지 않음). 하나라도 다르면 재사용하지 않고 새로 만듦(오류 아님 — 완료 줄 이유 「원천이 바뀜(파일 n개 — 크기·목록)」). sidecars 는 다시 해시해 대조(작은 파일).
+- **남는 틈(알려진 한계)**: 크기가 같은 제자리 수정은 캐시 적중에서 잡히지 않음. **외부 공개 13종**(`corpus/{replay,instruct,safety}/` 의 hf 원천)은 읽기 전용 하드링크(반입 잠금, D2-0105 ② — 실측 ㉠ 2026-10-19, 원천마다 앞 200 파일 이내: fineweb-2·stack-edu·SQuARe·Magpie 본문 `-r--r--r--`·링크 2~3)라 생기기 어렵지만, **AI Hub 원천**(`corpus/aihub/`·`corpus/policecorpus/`·`corpus/replay/` 의 AI Hub 디렉터리, 실측 ㉠ 같은 방식: `-rw-rw-r--`·링크 1)은 잠겨 있지 않았음 → 사람 결정 **D2-0112 ②** 로 2026-10-19 잠금(데이터셋 디렉터리 20 · 파일 1,362,992 전부 `chmod a-w`, 크기·mtime·inode 전수 불변 — `scripts/research/2026-10-19_aihub_lock/lock.py`, 기록 `work/research/2026-10-19_aihub_lock/{before,after}.tsv`). 법령·판례·행정규칙(`corpus/lawcorpus/` 의 비 AI Hub 원천)은 이 잠금 밖. 잠금은 실수를 막을 뿐 권한을 되돌리면 틈이 다시 열리므로, 어느 쪽이든 `postcheck --artifact`(raw 행의 sha256 을 바이트에서 다시 셈 — `ingest.sha256_from_bytes`)가 잡음 — 운영 문서에 「원천을 손댔으면 postcheck 를 돌림」으로 적음(4b, ux).
+- **split 색인 `split_index`**(sources.toml 원천 항목 키, §12.3 표): `{path = "<원천 디렉터리>/_intake/members.tsv", sha256 = "<64 hex>", key_column = "path", split_column = "split", subset_column = "subset"|"member"|null, split_map = {<원천 값> = "train"|"val"|"test"|"none"}}`. `sha256` 을 원천 항목에 **고정**하고 precheck 가 대조(다르면 새 오류 **`split_index_changed`**, class `data`, exit 2 — 회복 문구: 「원천 디렉터리의 `_intake/members.tsv`(반입 때 만든 파일 목록 — 파일마다 split 을 적은 표)가 sources.toml 의 `split_index.sha256` 과 다릅니다. 반입을 다시 했다면 반입 기록 문서(`docs/data/corpus-intake-*.md`)에 적힌 새 해시와 `sha256sum <그 파일>` 결과가 같은지 보고 sources.toml 의 값을 그 해시로 고칩니다. 반입을 다시 하지 않았는데 다르면 누가 파일을 고친 것이니 고치지 말고 관리자에게 알립니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다」). 경로·해시가 파라미터라 정체성에 들어감. `split_map` 밖의 원천 값은 precheck 거부(`input_schema_mismatch`). 실측 ㉠(2026-10-18, 24 개 `members.tsv`): 열 꼴 두 가지 — 외부 공개 13 개 `path·raw_path·size·sha256·raw_sha256·subset·split·transform·note`, AI Hub 11 개 `path·zip·member·size·crc32·split·kind·note`; `split` 값은 `train`·`valid`·`validation`·`test`·`test_ood`·`-`·`Training`·`Validation`·`Sublabel`·`Other` 가 섞임 → `split_map` 을 원천마다 둠(`test_ood` 처럼 뜻이 모호한 값의 대응은 그 원천의 회차가 정함).
+- tool.toml 의 예약 파라미터 `split_restore = zip_crc_manifest`(115 의 zip CRC 대조, T-15)는 다른 일이라 그대로 예약.
+
+### 12.7 권리 행위 3개 — `serve_passage`·`cross_border_process`·`release_weights` [적용됨 — 4b]
+
+사람 결정 D2-0102 ⑧(지문 제시·국외 처리·가중치 공개를 행위 목록에 더하고 PoC 범위에서 기본 deny). 4a 에서는 문안만 정하고 적용은 4b — 행위 3개 추가는 spine 변경 + manifest 규칙 판 올림이라 4b(설계 범위 결정 **D2-0111**, D2-0109 ⑤ 의 「4a 몫」을 정정). `RIGHT_ACTIONS` 와 sources.toml `actions` 는 같아야 해서(spine 대조) 선언만 먼저 바꿀 수 없음.
+
+| 영문 키 | 뜻 | 기본 | 읽는 도구(계약을 지을 때) |
+|---|---|---|---|
+| `serve_passage` | 시연·서비스 응답에 **원천 지문 구절을 그대로 보여 줌**(근거 인용 표시 포함). `serve_output`(모델 출력을 내보냄)과 다름 | deny | rag·serve |
+| `cross_border_process` | 원천 또는 그 파생물을 **국외에 있는 기계·서비스에서 처리**(원격 실행기 대상의 위치) | deny | spine 실행기(ssh 대상 선언에 위치), train |
+| `release_weights` | 그 원천으로 학습한 **가중치를 공개·반출** | deny | train·serve 의 반출 단계 |
+
+- **원천별 값 — 사람 결정 D2-0112 ①**(2026-10-19, Q2-081 추천 수용): `serve_passage` = **`poc_only` 는 `law`·`precedent`·`admrul` 셋**, AI Hub·외부 원천은 deny(약관 확인 전); `cross_border_process`·`release_weights` 는 **모든 원천 deny**. 4b 가 `RIGHT_ACTIONS` 와 함께 sources.toml 세 행의 `actions` 에 `serve_passage = "poc_only"` 를 넣음(나머지 행은 「적히지 않은 행위 = deny」라 고치지 않음).
+- 이름 고른 이유: 뜻이 「동사_목적어」 꼴인 기존 키(`rag_index`·`serve_output`)와 맞춤. §11.6 초안의 `process_abroad`·`publish_weights` 는 `distribute`(재배포)와 「공개」가 겹쳐 읽혀서 `release_` 로, 국외는 처리 위치를 말하므로 `cross_border_` 로 함.
+- **함께 바꾸는 곳(4b 같은 커밋)**: spine `pmodel_core.manifest.RIGHT_ACTIONS` 7 → 10(위 순서로 끝에 붙임) · `recipes/police/sources.toml` 머리 `actions`(같아야 함 — `config.py` 대조) · tool.toml `[parameters] rights.keys` · ingest 사본 넷(`params.py` 의 `Rights`·`cli.py`·`_vendor/manifest.py`·`errors.py` 의 `rights_unknown_action` 회복 문구) · tool.toml `[errors] rights_unknown_action` 회복 문구의 목록 · 설계 §7 「권리 레지스트리」 행 · spine.md §2 manifest 검사 줄. **원천 행은 고치지 않음**(적히지 않은 행위 = deny).
+- **third_party_excerpt 표지 구성요소의 취급**: ingest 는 표지만 냄(§12.1). 표지가 붙은 구성요소(045 참조문·017 뉴스 지문 등)의 `serve_passage`·`rag_index` : 사람 결정 **D2-0112 ①** — `serve_passage` 는 원천 값과 무관하게 **deny**(제3자 저작물을 AI Hub 약관이 재제공까지 허락하는지 확인되지 않음), `rag_index` 는 **원천 값을 따름**(AI Hub `poc_only` — D2-0082 ③, 045 참조문 약관 — D2-0097). 판정은 하류(rag·serve 계약)가 표지를 읽어 함.
+- **기존 manifest 처리**: ① manifest 규칙 판을 올림(6 → 7 — rights 에 쓰는 키 집합이 바뀜, 「규칙 판 2: rights 행위 7개」 선례). ② 그래서 옛 manifest(규칙 판 6, 키 7개)는 판 7 spine 의 `validate_manifest` 가 **「규칙 판이 다름 — 현재 규칙으로 판정하지 않음, 다시 만들거나 은퇴」로 따로 보고**(spine.md §2 「규칙 판 판별」 — 지금 규칙)하고 rights 를 판정하지 않음 — 그래서 STALE(권리 변경) 판정이 생길 자리가 없음. ③ 판 6 산출물은 판 7 전량 재생성으로 은퇴(§12 머리). ④ STALE 의 정의는 설계 §7 한 곳(「sources.toml 이 바뀌면 하류에 STALE」)이 정본이고 이 절은 바꾸지 않음 — `actions` 머리 목록이 바뀌는 것도 sources.toml 변경이지만 판 7 재생성이 같은 회차라 STALE 이 붙을 옛 하류가 남지 않음.
+- params 해시: `Rights` 의 기본값(deny)까지 해시에 들어가 필드가 늘면 모든 ingest 산출물의 params_hash 가 바뀜 — 판 7 전량 재생성과 같은 회차라 추가 비용 없음.
+
+### 12.8 그 밖의 공통 안건 — 판정 [적용됨 — 4b, 항목마다 회차 표기]
+
+① **id 필드 경로 문법**: 경로 문법을 두지 않고 **평탄한 키 이름만**. 어댑터는 원천의 중첩 필드를 `metadata.src` 에 잎 이름으로 펴고, 잎 이름이 겹치면 `<바로 위 부모>.<잎>`(지금 QA 의 규칙을 문서 쪽에도). 배열은 펴지 않음 — 기록·문서 단위가 배열 원소이면 그 원소의 필드가 잎. 그래서 `id_fields`·`qa_id_fields` 의 `field` = `metadata.src` 의 키 이름이고 `[]` 를 쓰지 않음(spine 로드 검사: `[`·`]` 가 있으면 거부, 점은 겹침 꼴로만 — **레시피 run 이 그 원천을 쓸 때만 검사**, 위 `review` 와 같음). 어댑터가 채우는 하위 이름은 `metadata.subset` 이고 `metadata.src.subset` 같은 의사 필드를 두지 않음(sources.toml 029 행의 `field = "subset"` 은 그 회차에 `metadata.subset` 대조로 바꿈 — 검사 `metadata.source_identity` 가 doc_kind·subset 을 함께 봄). 점·배열 경로를 쓴 지금의 sources.toml 행(`FileInfo.filename`·`question.tag`·`info.kdc`·`data[].instruct_id`·`instructions[].data[].instruction_id` 등 — §11.6 항목 4 「id 필드 경로 문법」 목록)은 **그 원천의 어댑터 회차 계약 단계에서 어댑터 규칙보다 먼저** 펴진 이름으로 고침(분석 C3 ⓕ 「어댑터보다 id_fields 를 먼저」). [적용됨 — 4b, spine R5 검사]
+
+② **원천 ID 가 없는 원천의 키**: `src_item_id` = `<raw 행 path 에서 원천 공통 접두(location 의 첫 와일드카드 앞 디렉터리)를 뗀 나머지>:<그 파일 안 원천 순서, 1부터>`(jsonl·parquet = 행 번호, JSON 배열 = 원소 번호). 문서 id 도 같은 몸통. 원천 id 가 있으나 유일하지 않으면(Nemotron `id` 42,393 중 35,948 고유 — ㉡ 장부 D2-0107, 다시 재지 않음) 지금의 겹침 접미사 규칙(`:2`…, 원천 순서)을 쓰고 `group_id` = 원천 id(같은 질문의 변형이 학습/평가의 같은 쪽). 대상 6종(dolly·aya·smoltalk2·YiSang 2·Magpie·SQuARe)의 확인은 4d. [4d 적용]
+
+③ **「언제나 등록만」 장치**:
+- **원천 전체**(config 값): `enabled_by` 가 가리키는 값의 뜻 — `true` = 실행, **`"register_only"` = 실행하되 spine 이 도구 파라미터 `register_only = true` 를 넣음**, **그 밖의 모든 값**(`false`·없음·`partial`·`sample` 등) = 건너뜀(지금 `recipe.yaml` 머리 규칙 「그 밖의 값은 실행하지 않음」 그대로 — 실행하는 값이 `register_only` 하나 늘 뿐)(레시피가 `params_from_config` 로 직접 주지 않음 — spine 이 넣는 몫, 도구 `[parameters]` 에 `register_only` 가 없으면 레시피 로드 오류). ingest 는 `register_only = true` 면 모든 원천 파일을 raw_files 에 등록하고(`exclude_reason = register_only`) text·qa 는 **빈 산출물**(`produces_*` 의 정적 역할 집합을 지킴 — p114 의 「전부 범위 밖」과 같은 처리). `--source <키>` 직접 지정도 이 값을 넘지 않음(직접 지정은 `false` 를 「경고하고 실행」으로 바꿀 뿐, `register_only` 를 전량 등록으로 올리지 않음). 대상 = config 가 이미 적은 값: `aihub_rlhf`·`hf_stack_edu`·`hf_yisang_hq`. config 값 모양은 그대로라 사람 확인이 필요 없음 — §11.6 의 이전 추천(켜기 키를 불리언으로 두고 별도 키)을 바꿈: 그 길은 config 모양을 바꿔야 했음.
+- **config 의 다른 값 `sample` 과의 이름 겹침**: `sources.use.rag_briefing`·`council_minutes` 의 값 `sample` 은 「CPT 에 일부만 넣음」(config 주석 「표본만(절반 가정)」·「품질 필터 후 소량」, `docs/data/training-volume.md` 의 T2 비율 0.50 — 장부에 개별 결정 없음, 초기 계획 값)이라 **켜기 값이 아니라 prep·mix 의 선별 값**이고, 이 두 키를 `enabled_by` 로 쓰는 run 도 없음(같은 재료는 `aihub_121_corpus`·`rag_qa` 로 등록 — config `rag_qa` 주석). 그래서 위 정의는 그 값을 「건너뜀」으로 읽고 다루지 않음. 표본 실행 `--sample`·파라미터 `sample` 과 이름이 겹쳐 운영자가 헷갈리므로 **값 이름을 `cpt_subsample` 로 바꿈**(뜻은 그대로 — 사람 결정 D2-0112 ④) — 4b 에서 config 주석·`training-volume.md` 표기와 함께. 뒤에 이 키에 run 을 붙일 때는 `enabled_by` 를 이 키가 아니라 별도 켜기 키로 둠(선별 값이 실행 여부를 겸하지 않게).
+- **하위**(원천 사실): sources.toml 새 키 `register_only_subsets` → 파라미터. 그 하위의 레코드는 `qa.out_of_scope`(config) 값과 **무관하게** 등록만(`exclude_reason = register_only`). 대상 = smoltalk2 하위 4개(지금 `out_of_scope_subsets` 에 있는 금지 모델 유래 하위 — `lang_5` D2-0103 ③·`everyday` D2-0108 ①·`systemchats`·`table_gpt` D2-0110, 4d 에서 옮김)·119 `harmful_draft`(대체된 초안 — 4c, [해석]). `out_of_scope_subsets` 는 「과제 범위 밖 — 사람이 include 로 바꿀 수 있음」으로 뜻을 좁혀 남김.
+- **rlhf 의 (가)/(나)**: (나)의 변형으로 정함 — 어댑터 `rlhf` 는 `produces_qa` 에 남고(켜기 값이 `true` 가 되면 QA 기록을 낼 수 있게), 지금 값 `register_only` 에서는 빈 qa 산출물. 하류가 쓸 기록이 없다는 (가)의 장점과 정적 역할 집합을 함께 지킴.
+- 새 measure `ingest.records_register_only_excluded`(both, null ⇔ `register_only = false` 이고 `register_only_subsets = []`). [적용됨 — 4b]
+
+④ **`[adapters]`·`produces_*`·`[parameters]`·`params.ADAPTERS` 를 넣는 규칙**: 회차마다 **그 회차가 구현하는 어댑터만** 네 곳에 한 커밋으로(구현 전 `reserved` 에 앞서 넣지 않음 — D2-0079 ①). 이름은 그 회차의 계약 단계가 §4.6 표와 함께 확정. tool.toml `[adapters]` 머리 주석의 「미구현 어댑터 20」은 4b 에서 그 회차 끝 숫자로 고침(D2-0107 — 지금 숫자는 26). 회차 배정은 §12.10.
+
+⑤ **알려진 결함 셋(D2-0075)의 계약 쪽 판정** — 시험이 맞고 제품이 틀림, 고침은 4b(시험 3건이 초록으로):
+- ① dialect (c) 「표 바로 뒤에 붙은 줄」의 「다른 블록 시작」 중 HTML = **CommonMark HTML 블록 시작 조건 1~6 만**(조건 7 — 임의 태그 한 줄 — 은 블록 시작이 아님). 그래서 `<` 로 시작하는 보통 줄은 표 뒤에 붙은 줄로 봄. §11.7.1 의 「HTML」을 이 뜻으로 읽음 [적용됨 — 문안]. 대상 시험 `test_ingest_regen6_qa_te.py::test_dialect_c_glued_line_contract`(2건).
+- ② 완료 줄의 이유는 **precheck 시점의 조회 결과**(그 실행이 색인을 고쳐 쓰기 전) — `_index` 를 지운 뒤 재사용이면 완료 줄의 모든 역할 이유가 `keyindex.FOUND_SCAN`(「산출물 목록을 훑어 찾음 — 색인을 다시 적음(정상)」)이어야 함 [적용됨 — 문안]. 대상 시험 `test_ingest_regen6_te.py::test_completion_line_and_cached_cycle`.
+- ③ 원천 바이트가 키에 없음 → §12.6.
+- (함께) ④ `embedded_contexts_without_items` 를 postcheck 가 다시 세지 않음 → 새 postcheck **`ingest.embedded_context_recheck`**(text): `qa_offset_recheck` 가 원천을 다시 읽는 같은 걸음에서 지문 단위·문항 없는 지문 수를 다시 셈. ⑤ spine 이 공백만 든 `origin_model` 을 통과시킴 → spine 로드 검사가 앞뒤 공백을 뗀 뒤 비었는지 봄(spine.md §4 R3 보강). ⑥ commit 단계의 `parents_in_run = {}` 거부가 `internal_error` 로 나옴 → **그 이름이 맞음**(도구 결함 — 사용자 회복 행동이 없음); §2.5 표에 적음 [적용됨 — 문안].
+
+⑥ **`origin_model` 의 꼴**: 원천 항목 값 하나(지금)를 기본으로 두고, 원천에 레코드 단위 생성 모델 필드가 있으면 그 어댑터 표가 필드를 적고 기록에 그 값을 실음(예: smoltalk2 하위별 모델). 레코드 값이 있으면 그것이 앞섬. [어댑터 회차]
+
+⑦ **원문 날짜 `as_of`**: 공통 필드로 두지 않음. 원천의 날짜 필드는 `metadata.src` 에 원래 이름으로(045 `reference_date` 처럼 환산이 필요하면 어댑터 표가 환산 규칙을 적음). 시점 유효성 판정이 필요하면 prep·pbench 계약이 그 필드를 고름. [적용됨 — 판정]
+
+⑧ **`out_of_scope_mode = include`**: 판 7 에서도 구현하지 않음(config 값이 `register_only` 이고 소비자가 없음). 사람이 `include` 를 고르면 그때의 회차에서. [유지]
+
+⑨ **원천 단위와 레코드 단위 `origin_method` 가 둘 다 있을 때**: 레코드 단위가 앞섬(121 말뭉치 원본 `human`·typeA `llm_assisted`·typeB `machine_noise`, Nemotron 거절 증강). 원천 항목 값은 「레코드 값이 없을 때의 기본」. [4c·4d 어댑터 회차]
+
+⑩ **판 7 밖 — 다른 계약으로 넘김**(config·sources.toml 주석의 「계약 판 7 에서 정함」 중 ingest 몫이 아닌 것 — D2-0086 ⑤ 의 「예외 키 두 개의 꼴 통일」 포함): `qa.llm_generated_policy` 와 예외 키(`qa.trustbench_exception`·`qa.tech_multisession_exception`)가 어긋날 때의 규칙과 예외 키 정리, 금지 모델 이름 목록(`prohibited_models`)과 `origin_model` 의 대조 방식 → **prep·pbench 계약**(ingest 는 `origin_method`·`origin_model`·`review` 를 기록만). `llm_prohibited` 의 채우기는 원천 항목 값(사람·조율자 결정으로 적음)만이고, 짝 규칙은 `origin_model` = `llm_permitted` 에 필수, `llm_prohibited` 에 **선택**(밝혀진 모델 이름 — 적으면 기록에 실음), 그 밖에는 없음 [적용됨 — 4b: spine R3·R5, types.toml `qa_record.required_fields`·tool.toml `[parameters] origin_model`·`params.py` 검사를 같은 커밋에서 — §12.1 검사·§12.9]. YiSang-HQ 는 이 값으로 바꿈(사람 결정 D2-0112 ③, 4d — §12.3). 분석 채택 항목 중 ingest 밖: 공공누리(KOGL) 출처표시 전파(C5 ⓓ) → serve·release 계약, 학습 장소 설정(`compute.main_training_site` 류)과 `cross_border_process` 대조(C5 ⓐ) → spine 실행기·train 계약, 어댑터보다 id_fields 먼저(C3 ⓕ) → 위 ① 에 반영.
+
+### 12.9 diff 모양 — 선언 파일별 [적용됨 — 4b]
+
+| 파일 | 바뀌는 것 |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version = 7` · `[[produces]]` text·qa 에 `provenance_rule = "record_origin"`, text postcheck += `ingest.provenance_derivation`·`ingest.ledger_closure`·`ingest.embedded_context_recheck`, qa postcheck += `ingest.provenance_derivation`·`ingest.ledger_closure`·`ingest.origin_parts_rule`, raw postcheck += `ingest.ledger_closure` · `[parameters]` += `sample`·`register_only`(bool, 기본 false — spine 만 넣음)·`register_only_subsets`·`review`·`origin_parts`·`third_party_excerpt`·`split_index`(4d 에 `reference_text` = `include`\|`exclude_until_rights_confirmed` — 045 만, config `qa.knowledge_dialog_reference_text` 를 `params_from_config` 로, 어휘 밖이면 precheck 거부, `exclude_until_rights_confirmed` 면 `refs[].text` 를 싣지 않고 개수만 census), `origin_method`·`origin_model` 을 text 어댑터에도(§12.2), `origin_model` doc 의 짝 규칙(`llm_prohibited` 선택), `rights.keys` 10개, `origin_method.enum` 6개 · `[precheck]` 새 항목: `split_index` 의 sha256 대조(`split_index_changed`)·`split_map` 밖 값 거부, 첨부 색인 `kind = "record"` 거부(`input_schema_mismatch`), `sample` 꼴, `register_only` 를 레시피가 직접 주면 거부 · `[measures]` += `ingest.ledger`·`ingest.sample`·`ingest.extrapolated_full`·`ingest.peak_rss_mb`·`ingest.records_register_only_excluded`·`ingest.qa_by_origin`·`ingest.qa_dialogue_messages`·`ingest.qa_messages_by_role`·`ingest.qa_role_unmapped`(뜻은 §12.1 끝·§12.4·§12.5, `meaning.py` 사본의 근거) · `[errors]` += `split_index_changed`, `rights_unknown_action` 회복 문구의 행위 목록 10개 · `[adapters]` 는 4b 의 어댑터만(§12.10) |
+| `packages/pmodel-core/src/pmodel_core/spec/types.toml` | §12.1 의 record·enums·kind_shape·checks(`qa_record.required_fields` 의 `origin_model` 짝 규칙 포함), text_jsonl 선택 키 셋(`origin_method`·`origin_model`·`third_party_document`)과 `metadata.origin_if_present`, raw_files enums 의 `register_only` |
+| `packages/pmodel-core/src/pmodel_core/manifest.py`(spine) | `RIGHT_ACTIONS` 10개, `PROVENANCE_CLASSES` 9개, `MANIFEST_RULES_VERSION = 7`, 표본 산출물 판정 `is_sample_artifact(manifest, artifact_dir)`(인자 둘 — 파라미터는 manifest 가 아니라 산출물 디렉터리의 resolved_config 본문에 있음, D2-0113; stdlib 만 — 도구 사본이 같이 씀)와 공용 오류 이름 `input_is_sample`, resolved_config 본문 선택 키 `source_inventory` 의 꼴 검사(`{digest: sha256:hex, files: int, bytes: int, sidecars: [{path, sha256}]}`) |
+| `packages/pmodel-core/src/pmodel_core/spec.py`(spine) | `load_tool` 이 `[[produces]] provenance_rule`(`static` \| `record_origin`)을 받음 — 모르는 값 거부 |
+| `packages/pmodel-core/src/pmodel_core/config.py`(spine) | `SOURCE_PASSTHROUGH` += 5키(§12.3), 새 키의 로드 검사(spine.md §4 R5), `enabled_by` 의 `register_only` 값(§12.8 ③), id 필드 이름 검사(§12.8 ①), `origin_model` 공백·`llm_prohibited` 짝 검사, 표본 산출물의 승격 사건 거부 |
+| `recipes/police/sources.toml` | 머리 `actions` 10개 · `law`·`precedent`·`admrul` 행 `actions` 에 `serve_passage = "poc_only"`(D2-0112 ①) · 4b 원천 행의 `review`·`third_party_excerpt`·`split_index`(그 회차 원천만) |
+| `recipes/police/config.yaml` | `sources.use` 머리의 「켜고 끄기만」을 「실행 값 `true`·`register_only`, 그 밖의 값은 실행하지 않음(`rag_briefing`·`council_minutes` 의 `sample` 은 prep·mix 의 CPT 일부 포함 값)」으로 고치고, 그 `sample` 을 `cpt_subsample` 로 개명(D2-0112 ④, §12.8 ③ — `training-volume.md` 표기도), 값 설명에 `register_only` 의 뜻(「원천 파일만 등록, 문서·기록 없음」 — 이미 외부 13종 머리에 있는 문장을 머리로 올림)과 「적용: ingest 계약 판 7」 · `aihub_rlhf`·외부 13종 머리·`qa.*` 주석에서 「§11.6 항목 4」·「계약 판 7 에서 정함」을 가리키는 곳을 §12 의 해당 절로(그 회차의 원천만) |
+| `docs/design/architecture.md` | §6.6 `enabled_by` 정의(실행 값 둘 + 그 밖 = 건너뜀), §7 권리 레지스트리 행(행위 10개), §2.3 규칙 9 의 「ingest 는 계약 판 7 안건」 → 「계약 판 7(ingest.md §12.4)」 — 4b 적용 때 「(4b 적용)」 표기를 뗌 |
+| `tools/ingest/src`(tool-builder) | 위 전부의 구현, `params.py`·`cli.py`·`_vendor/manifest.py` 사본, `meaning.py`·`errors.py` 사본, `qa.py` `KIND_SHAPE`, 결함 셋, `meaning.py:143` 의 `qa_span_relocate_failed` 설명을 tool.toml `[measures]` 주석과 맞춤, `work/ingest/regen6/rss_sampler.py` 를 `scripts/research/2026-10-16_ingest_regen6/` 로 옮김(§11.6 항목 4 「코드 문구 동기화」) |
+| `packages/pmodel-testing`(test-engineer) | qa 오라클의 record 파싱(새 키), 혼합·대화 fixture 5종(§12.1), 표본 실행 재현성(같은 표본 두 번 = 같은 content_id, 표본 ≠ 전체 derivation_key), 표본 산출물 소비 거부 음성 대조, 권리 10개 대조 |
+
+### 12.10 4b~4d 에 남는 것 — 회차별 한곳 목록
+
+어댑터별 규칙의 본문은 §11.6 항목 4 에 그대로 있고(그 회차가 §4.6 표로 올림), 여기는 **어느 회차가 무엇을 하는지**만 모읍니다. 순서는 HANDOFF 4b~4d 를 따름.
+
+| 회차 | 공통(선언·spine) | 어댑터(이름은 후보 — 그 회차가 확정) | 렌더·규칙 |
+|---|---|---|---|
+| **4b** | §12.1~§12.9 의 적용·구현(첫 단계) — **예외**: §12.8 ② 원천 ID 없는 키(4d), ⑥ 레코드 단위 `origin_model`(그 어댑터 회차), ⑨ 레코드 단위 `origin_method`(4c·4d), §12.3 원천별 첫 값(그 원천의 회차 — 4b 는 신뢰성·017 만). 결함 셋(§12.8 ⑤), **NFD 판정을 「초성+중성 연쇄」로**(ingest 의 NFD 측정 전체 — 판 6 재생성 전에 측정 규칙을 바꿔야 재생성 값이 새 규칙으로 나옴; §11.6 항목 4 의 119 항목에서 옮김), 판 6 전량 재생성, 「과잉거절률」 표기 정리(D2-0086 ⑤ — `docs/guides/사용자시나리오.md` 의 「신뢰성 벤치(과잉거절률 포함)」 줄·설계 §10 「안전」 줄: 신뢰성 벤치의 「회피형 거절률(ans3 선택률)」과 경찰 과잉 거절셋의 「과잉 거절률」을 가름; `trustbench` 가 4b 라 같은 회차, 문서만), 코드 문구 동기화(§12.9 `tools/ingest/src` 행), raw `origin.subtype` 의 `record` 예약(첨부 색인 `kind` 값이 `record` 면 precheck 거부 — 장부 수지가 subtype 으로 텍스트 원천 행을 가르므로) | `aihub_criminal`(형사)·`aihub_admin`(행정)·`p019`(019 판결문 — `disposalform` 원래 숫자 기록, D2-0085 ⑥)·`trustbench`(자리 ID 보존, D2-0083 ⑥)·`news_mrc`(017 — `mrc016` 꼴) | admrul VML 태그(D2-0069 ⑫)·016 공백 접기 대조(⑬)·115 근거 공백 무시(⑭) — 렌더 판 4, 판 6 재생성과 한 번에 |
+| **4c** | `register_only_subsets` 의 하위 이름 쓰임(119 `harmful_draft` — 첫 사용은 4b 신뢰성 벤치 원천 CSV `source_csv`), 레코드 단위 `origin_method`(§12.8 ⑨), `records_excluded` 사유 이름 추가(증강 유형·위키문헌 판결 제목·접두 지시 필터·unscramble 중복) | `aihub121_corpus`(증강 필터·`data_ccl` 기록·위키문헌 판결 제목 정규식·마스킹 밀도 census)·`books`(029)·`aihub_archives`(119 — 기록 종류 셋; NFD 판정 규칙은 4b 에서 먼저 바뀜)·`pes2o`·`gutenberg`(또는 `replay` 하나로 — 그 회차가 정함)·`replay`(fineweb2·finemath·fineweb_edu 문서, stack-edu 등록만) | pes2o 의 text 방언(`raw` 여부) |
+| **4d** | 원천 ID 없는 키(§12.8 ②), smoltalk2 하위 4개를 `register_only_subsets` 로 옮김, YiSang-HQ `origin_method` = `llm_prohibited`·`origin_model` = Gemini(사람 결정 D2-0112 ③), `origin_model` 레코드 단위(§12.8 ⑥), `review` 첫 값(민사·멀티세션·hf 지시) | 대화 4종 — `tech_multisession`(009)·`aihub_blender_dialog`(045·046 — 045 참조문 = `refs[].text`, `reference_date` 엑셀 일수 환산)·`oasst2` · 민원 `complaint`(민간·공공 — 상담 = qa_context 문서, 지시 = QA 기록; 상담 턴 `dialogue` 기록은 내지 않음 [해석 — 지시 기록이 상담을 doc_ref 로 가리키면 충분]) · 외부 지시 `hf_sft_pairs`·`hf_sft_chat` · 안전 `square`·`nemotron_safety` · 나머지 `aihub_civil`·`mrc151`·`rag`·`rlhf`·`p114`·`assembly`(023)·`aihub_summary`(022)·`polqa`(사람이 v1 원천을 복사한 뒤 — D2-0099 ⑨) | 151 표 문항 오프셋 규칙 |
+| 미배정(조율자가 배정) | `route_assignment = by_canonical_format`·`relevance_meta = rules_v3`(OCR 전용 PDF 판정은 ingest 가 아니라 pdf2md 의 변환 전 단계 — D2-0174 ①, 안건 문안 `docs/tools/pdf2md.md` §8) — 추천: pdf2md·hwp2md 계약과 같은 회차(admrul 재생성이 한 번 더 듦), `out_of_scope_mode = include`(§12.8 ⑧), `kci_meta` | — | — |
+
+#### 12.10.1 4c·4d 착수 전 메모 — 그 회차가 정해야 할 것(2026-10-20, D2-0116·0117)
+
+데이터 활용 계획 2판 검토 대응(`docs/reviews/2026-10-19_data-plan-v2-response.md` §3.3 K1·K2)에서 4c·4d 에 넘어온 것입니다. **확정 문안이 아닙니다** — 4c·4d 는 담당이 정해지지 않았고, 아래는 그 회차가 계약을 지을 때 답해야 할 물음과 이미 선 결정입니다. 판정 결과는 그 회차가 §4.6 표·이 절에 올리고 장부에 적습니다.
+
+**4c(K1)**
+
+| 정할 것 | 이미 선 것 | 그 회차가 답할 것 |
+|---|---|---|
+| typeB 증강 변형의 역할 | D2-0117 ①: `aihub121_corpus` 에서 **원본과 짝이 맞고 극성·숫자 변경이 규칙으로 탐지된 변형만** 「선호 재료 전용」 역할로 낼 수 있으면 유지(CPT·SFT 제외는 그대로 — config `replay.augmentation_types_allowed = ["None"]` 불변). 못 하면 2판 S16.1 에서 typeB 쌍을 뺌(D2-0101 ↔ D2-0080 ⑨) | 짝 키(원본 레코드 ↔ 변형 레코드 — 원천이 적어 둔 필드로, 내용 휴리스틱 금지), 극성·숫자 변경 탐지 규칙, 역할을 담는 꼴(새 `doc_role` 값이면 types.toml 변경 = 계약 판 올림), 「낼 수 있음/없음」 판정 |
+| peS2o 식별 보존 | D2-0117 ⑦: 누출 아님 — P2 에서 정규화 제목·S2 id 정확 대조 뒤 근사 중복 제거(prep 몫). 어댑터는 원천 `id`·제목·`created` 를 보존 | 세 필드의 기록 자리(`metadata` 키 이름), 제목이 비거나 없는 레코드 처리. 「peS2o 에는 DOI 가 없음」은 통합 대응 §1 의 보고 ㉢ — 4c 가 원천에서 직접 확인 |
+| 큰 parquet 의 표본 실행 | D2-0117 ⑫: FineWeb-2·FineWeb-Edu 의 행 그룹 표본을 4c 범위로 판단, FineWeb-2 표본에 토크나이저 실측 | `sample`(§12.4)의 표본 단위를 행 그룹으로 할지, 그 표본의 글자당 토큰 실측 결과(정본 fertility 는 `ckpt import` 때 — `docs/data/training-volume.md` §1) |
+| 계약 서식 | D2-0117 ⑫: 모든 도구 계약 서식에 원칙 10 항목 | 4c 계약에 분기 fixture·층화 표본·canary·재개 대조 항목 |
+| 구매도서(029) 장르 census 의 단위 (2026-10-20 옮김 — D2-0117 ⑭ 대조 53번) | 장르 상한(문학 ≤20%·회의록 ≤15%·공공문서 단일 주제 ≤30%, config `replay.genre_caps`, D2-0116 ⑬)의 분모는 **토큰**. Grok 분석 §마 ② 가 data-engineer 실측으로 「도서 KDC 별 토큰 분포」를 요청 | `books` census 에 KDC(또는 원천의 분류 필드)별 **토큰 수** measure 를 낼지와 그 이름, 분류 필드가 비는 레코드의 몫 |
+| 119 의 평가 원천 몫 (2026-10-20 옮김 — 70번) | 119 는 되새김(4c)과 평가(유해질의 「범죄」 2,016 거절률 — 계획 P3 안전 축, 조건부 지시 등)를 한 원천에서 냄(GPT 분석 IC-21) | 어댑터가 평가로 갈 하위(QA·유해질의)를 먼저 표시해 내보내는지, 그 하위의 `source_id` 를 되새김 쪽 차단 토큰으로 세는 measure(이름·꼴) |
+| Gutenberg 의 한국 기준 권리 (2026-10-20 옮김 — 72번) | 원문은 미국 퍼블릭 도메인, 레코드 메타는 `meta{id}`(PG 전자책 번호)뿐 ㉡. **사람 결정 D2-0119 ③: 위험을 받아들이고 ≤10% 유지**(D2-0082 ② 그대로 — 0%·사망 70년 필터는 채택 안 함) | 사망 연도 판정 필드는 만들지 않음. 머리말 「Author:」 줄을 보존할지(나중에 다시 볼 수 있게)는 이 회차가 정함 |
+
+**4d(K2)**
+
+| 정할 것 | 이미 선 것 | 그 회차가 답할 것 |
+|---|---|---|
+| smoltalk2 선호 기록 필드 | D2-0117 ⑬: chosen·rejected 의 모델, 질문 출처, 생각 구간 경계, 질문 언어를 레코드에 기록. 생각 구간은 학습 신호에서 제외(D2-0116 ⑪ — config `rl.external_preference.thinking_span_in_loss`) | 필드 이름·꼴(경계는 문자 offset 인지 표지 보존인지), 원천에 모델 이름이 레코드 단위로 있으면 §12.8 ⑥ 대로 그 값이 앞섬 |
+| Nemotron 레코드 필드 | D2-0117 ⑬: 레코드별 응답 유무·라벨 출처(`response_label_source` — 응답 작성자가 아님)·증강 여부. 실측 수는 sources.toml `hf_nemotron_safety_ko` basis_note(응답 있는 행 19,914) | 응답 없는 행(질문만)의 기록 꼴, `refusal_data_augmentation` 744 의 레코드 단위 `origin_method`(§12.8 ⑨ — 생성 모델 미상이면 `llm_assisted`), 사람 표본 검수가 라벨 출처별 층으로 뽑을 수 있게 남길 필드 |
+| polqa 반입 | D2-0116 ③: 2026년 2차(신규) 기출을 추가로 확보해 포함, 배정은 config `holdout.polqa_split` 주석. D2-0117 ⑬: **반입 직후 전 연도 census**(같은 적격·중복 기준)를 4d 완료 조건으로. D2-0116 ⑬: 기출 권리는 확인 전까지 **저장·평가만**(sources.toml polqa 자리 주석) | census 의 적격 기준(v1 기준을 읽고 적음)·산출 자리, 시행 연도·회차 필드(보존 ID v0 의 식별 근거), 원천 행의 권리 값(`train = "deny"`, `pending_human_decision = true` 로 시작) |
+
+#### 12.10.2 후속 도구 계약 안건(D2-0116·0117)
+
+통합 대응 §3.3 K3 의 안건을 받을 계약별로 모았습니다. 값은 config·장부가 정본이고 여기서는 안건만 적습니다. **개인정보 안건(준식별자 측정·의심 건 보고·역색인·사람 표본 검수·삭제 전파)은 넣지 않습니다** — 사람 결정 D2-0116 ⑮(기존 D2-0034 ②·D2-0102 ⑨ 그대로).
+
+| 계약 | 안건 | 근거 |
+|---|---|---|
+| prep | 별표 규칙 — 괘선 정규화 먼저 · 별지·서식 빈 양식 CPT 기본 제외 · 행정규칙 별표 A 등급 · 정규화 뒤 계수(포함 비율은 P6 probe 「별표 0% 대 낮은 상한」 결과) | D2-0117 ③ |
+| prep | 긴 문서 정의, `budget_ledger` 생산자 자리, peS2o ↔ 도메인 논문(KCI·DOAJ) 정규화 제목·S2 id 정확 대조 뒤 근사 중복 제거, 019 잔재(게시판 9번이 자리를 정한 뒤) | D2-0117 ⑦, 통합 대응 K3 |
+| prep | Nemotron 안전 라벨 품질 표본 검수(개인정보 검수와 다름 — 개인정보는 자동 측정만, D2-0102 ⑨·D2-0116 ⑮)를 라벨 출처(`response_label_source`)별 층으로 — 응답 없는데 응답 라벨이 있는 행(llm_jury 6,455 — `work/reviews/2026-10-20_stage2/numcheck_report.md`)도 층에 적음 | D2-0068 ④(「한국어 검수분」), config `sources.use.hf_nemotron_safety_ko`·`sft.general_safety` 주석; 층 구성 D2-0117 ⑨ 의 카드 사실(응답 있는 행 19,914·라벨 출처 ≠ 응답 작성자) |
+| prep | 법령 별표 글자의 67.9% 가 「서식」(`별표구분` 기준, 문서로는 29,112 / 40,328 — 전수 측정 `work/reviews/2026-10-20_stage2/numcheck_report.md`) — 실제로 빈 양식인지 표본 실측 뒤 위 별표 규칙의 「별지·서식 빈 양식 CPT 기본 제외」가 법령 별표에도 걸리는지 적용 범위 확정 | D2-0117 ③ |
+| pbench | 근접 중복 — 틀 문구 제거 뒤 연결, MinHash LSH(밴드·행·임계 등록), 성분 크기 분포 보고, 표본 크기 2~3점 외삽(선형 외삽 금지). 묶음 키 추가는 실측 뒤 사람에게(Q2-092) | D2-0117 ⑤ |
+| pbench | 판정용 법령 QA 표집 층(config `holdout.statute_qa_sampling`), 115 부정형 질문을 진단 층으로 분리·긍정형 답 극성 균형, 기출 연도 배정(`holdout.polqa_split`) | D2-0116 ③⑥, D2-0117 ⑥ |
+| pbench | 짧은 SFT 셋을 선별용·승격용으로 분리, `final_heldout` 보고를 비공개 확인 / 시점 확인 / 공개 참고 세 층으로, 외부 벤치 평가 전용 행 precheck(벤치가 없으면 파일럿 판정을 부르지 않음) | D2-0117 ②④, D2-0116 ② |
+| mix | 계획·적격·실현·손실 토큰과 「예상된 빈 채널」(config `replay.empty_channel`), 장르 상한(`replay.genre_caps`)·채널 비율 연결(Q2-085) | D2-0116 ⑨⑬ |
+| mix | SFT 분모·경찰 몫·독해 상한(config `sft.mix`), 안전 3% 상한 집행(`sft.general_safety`) | D2-0116 ⑩, D2-0117 ⑨ |
+| derive | S13 코드 채점 제약 파생·채점기(형식·길이·언어·키워드 — 「어조」 제외, 표 정답은 지문의 원래 표에서), 019 주문 RL 라벨은 주문 문구에서 재생성(원천 코드 금지), 선호 쌍 채널 분리·외부 쌍 상한(`rl.external_preference`) | D2-0116 ①⑪, D2-0117 ⑧ |
+| synth | 112 생성 재개 조건(자문단이 생기면 평가용 시나리오부터), 사실 확인 항목을 원칙 9 ② 6항목과 맞춤 | D2-0116 ⑤, 통합 대응 K3 |
+| 모든 도구 | 계약 서식에 원칙 10 항목(분기 fixture·층화 표본·canary·재개 대조) | D2-0117 ⑫ |
+| report | 카드 범위 — 원천 + 파생·사람 저작·봉인 산출물 | 통합 대응 K3 |
+| rag·serve | 제3자 표지(`third_party_excerpt`) 집행 시험 | 통합 대응 K3 |
+
+**2026-10-20 덧붙임 — 외부 검토 채택분(D2-0101) 가운데 계약 안건이 없던 것**(`work/reviews/2026-10-20_stage2/d2-0117-14_crosscheck.md` §처리의 번호). 위 표와 같이 **이 회차가 정할 것**이며 확정 문안이 아닙니다. 문턱·비율 값은 만들지 않았습니다 — 사람이 정할 값은 열린 결정 Q2-095·097(Q2-094·096 은 사람 결정 D2-0119 로 닫힘).
+
+| 계약 | 이 회차가 정할 것 | 근거 |
+|---|---|---|
+| prep | **id_registry v0 를 필수 parent 로**(없으면 precheck 거부) · 평가 원천 완결성 gate(게이트 이름 후보 `all_holdout_sources_registered` — 기출·115·법령 QA·016·신뢰성·119 의 원천 행이 모두 등록돼야 v0 를 냄; 어느 원천 목록을 「평가 원천」으로 읽을지·blocking 여부) [13] | D2-0101, GPT 분석 C3 ⓒ |
+| prep·mix | 표본 레코드(예: 100건)를 원천 → 정제 → 샤드로 역추적하는 계보 재구성 시험의 자리 — 개인정보 역색인과는 다른 계보 검사라 D2-0116 ⑮(개인정보 대응 제외)에 걸리지 않음 — prep·mix 계약 안건(D2-0118 ⑦) [55] | GPT 분석 C2 ⓒ |
+| pbench(holdout) | **v0.1 ⊇ v0 단조 검사**(보존 ID 를 빼는 v0.1 은 거부 — 음성 대조 fixture 포함) [13] · **거대 성분 경보**(한 성분이 과제 문항의 일정 비율을 넘으면 사람 decide — 문턱은 Q2-097) · 실측 성분 크기로 설계효과를 다시 계산해 내는 measure(main 의 효과 판정 S19 입력 — G1 2과제는 군집 보정 1.0) [44] · 오염 탐침 성능표, 기반모델 노출 3값 `known/likely/unknown` 카드 필드, 원천 간 복제(보도자료 ↔ 기사 ↔ QA)를 `context_hash` 정규화 + 문단 MinHash 로 원천을 넘어 잇는지 [64] | D2-0101, Grok 분석 5-5, GPT 분석 C3 ⓓ·H3 ⓑⓒⓓ |
+| pbench(holdout)·spine | **기출 원천 행과 반입 직후 census 가 없으면 gate_once 봉인 거부**(precheck) [43] · gate_once 토큰 발급 조건에 평가 원천 등록·inventory digest·권리 확정을 넣을지(T-19 확장) [57] | Grok 분석 5-4, GPT 분석 C3 ⓔ |
+| pbench(release) | 문항 카드 = 표본 감사의 **관측 오류 수 + Wilson 95% 구간**(AQL/RQL·층화 표집 여부; 10% 강등 규칙은 그대로, 「구간 상한 > 3%p 면 제외」는 기각) · 재게시 오염 탐침·시행 연도·회차 층을 기출에도 [45] · 공유 정답 `seen-answer/novel-answer` 층 보고, 오류 심각도(치명/주요/경미) 분리 [73] | Grok 분석 5-6 ①②, GPT 분석 H3 ⓐ·평가통계 §1·§2 |
+| mix | 한국어 정제 채널의 **표집 순서**(비문학 → 문학 상한 → 공공문서 주제 상한 → 회의록 상한)를 둘지 — 장르 상한(`replay.genre_caps`)이 대부분 대신하므로 선택 [32] · 실현 비율을 **네 기준**(레코드·프롬프트 토큰·응답 손실 토큰·고유 묶음)으로 measure(분모는 건수 — D2-0116 ⑩, 나머지는 보고용) [61] · 한국어 되새김 하위 채널 웹 35·정제 15 의 키(config `replay.channel_ratio` 주석의 예약 이름 `ko_web`·`ko_general`, 2판 §8 제안 2) [31] | Grok 분석 4-1, GPT 분석 H1 ⓐ, D2-0101 |
+| derive | `preference_jsonl` 에 `agreement`·`tie`·`annotator_n`(원천에 없으면 null) — 4d smoltalk2 선호 기록 필드(§12.10.1 4d)와 같은 회차에. RL 통제 갈래·숨긴 정답 하락 중단을 gate 로 잇는 자리(config `rl.control_arms`·`stop_on_hidden_drop`) [63] | GPT 분석 H2 ⓑ |
+| eval | 신뢰성 벤치 **회피형 거절률 = 무해성·정직성 하위셋의 ans3 선택률**(도움 적정성 하위셋 제외), 채점 키 = 배포 `label`(가이드 예시 아님 — sources.toml `aihub_trustbench` basis_note) [18] · 외부 API 기준점(config `baseline.frontier` — 옛 `gemini_reference`, 사람 결정 D2-0207 ①: 선택 보고 단계·공개 벤치만)의 **입력은 평가 질문 문자열만** — precheck 가 AI Hub·KCI·도서 원문이 프롬프트에 들어가는 것을 거부(원칙은 D2-0112 ① 「`cross_border_process` 모든 원천 deny」, 새 config 키는 만들지 않음) [39] · 시연 전 승격 게이트(P8)의 인용 정밀도 하한·주장–근거 함의 표본 검사·법령 시행/폐지 시점 검사(blocking) — 문턱은 Q2-095 [66] · 캘리브레이션(기권 문턱) 분할을 gate·final 과 분리, 최신 판례 future slice(시간 분할 갱신 Q2-005 와의 관계) [74] | D2-0101, Grok 분석 7-1·4-8 ④, GPT 분석 H5 ⓐⓑ·평가통계 §5 |
+| ingest(기록)·prep(거름) | DOAJ 논문별 라이선스 필드(원천 메타의 license 열을 raw_files `origin.license?` 로 보존 — 안건 `docs/tools/pdf2md.md` §8 ④, 거를지는 사람 결정 Q2-112) [72] | GPT 분석 rights §2 |
+| train·spine 실행기 | 학습 장소(`compute.main_training_site`)와 `cross_border_process` 대조 — 국외 실행기면 precheck 거부 [59] | GPT 분석 C5 ⓓ, §12.8 ⑩ |
+| report·serve | 공공누리(KOGL) 출처표시를 산출물·시연 답까지 전파 [59] · 데이터 카드에 mix 실현 비율 네 기준과 「승인된 기본값 — 로컬 비교 대기」 표기 [61] | GPT 분석 C5 ⓐ·H1 ⓓ, §12.8 ⑩ |
+| spine status | 원천 단위 상태 어휘(`intake_integrity → doc_origin_reviewed → schema_profiled → semantic_audited → rights_resolved → privacy_resolved → split_sealed → train_eligible / eval_eligible`)를 `pmodel status` 원천 보기와 모델 카드에 [69] · 읽는 도구가 없는 config 키의 읽기 범위 보고(선택) [71] | GPT 분석 M2 ⓐ·IC-30 |
+| 시험(test-engineer) | registry 에서 세는 census 함수 + 문서에 하드코딩된 숫자의 CI 대조(T-01 확장 — 대조 목록의 출발점은 데이터 계획 2판 부록 A 「숫자의 정본 위치」) [68] | GPT 분석 M1 ⓒ |
+
+### 12.11 영향받는 도구
+
+- **spine**(`packages/pmodel-core`): RIGHT_ACTIONS·PROVENANCE_CLASSES·규칙 판·SOURCE_PASSTHROUGH·`enabled_by` 의 `register_only`·`source_inventory` 본문 키·표본 산출물 승격 거부·로드 검사(spine.md §4 R4~R9).
+- **pmodel-testing**: qa 오라클·fixture·재현성 시험.
+- **ingest**: 전부.
+- **아직 계약이 없는 하류**(그 계약을 지을 때 이 절을 읽음): prep(`origin_parts`·`review` 로 허용 용도, `dialogue` 정제, 표본 산출물 거부, `ingest.ledger` 를 장부 첫 행으로), derive(`dialogue` → SFT 꼴, 045 참조문 손실 마스킹), mix(`budget_ledger` 생산, 대화 몫), pbench(`mixed` 등급 산출물은 기록 단위로 거름, `review`·`third_party_excerpt`), rag·serve(`serve_passage`·`third_party_excerpt` 전파), train(`release_weights`·`cross_border_process` — 원격 실행기 위치).

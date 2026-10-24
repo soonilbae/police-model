@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: Apache-2.0
+"""tool.toml 의 모양 검사(설계 §6.2). pydantic 이 아니라 stdlib 로 — 검사기가 제품 의존을 갖지 않게.
+
+`validate_tool_toml(doc, tool_dir, registry)` 는 문제 문자열 목록을 돌려준다(빈 목록 = 통과).
+여기 규칙은 설계 §6.2 표본과 D2-0031·0042·0048 에서 읽은 것만이다. 도구 고유 표(`[adapters]` 같은)는
+`EXTRA_TABLES` 에 적어 허용하되, 모르는 최상위 표는 거부한다(오타가 조용히 무시되지 않게).
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+from typing import Any
+
+DESIGN_TABLES = {
+    "tool",
+    "source",
+    "engines",
+    "consumes",
+    "produces",
+    "edges",
+    "resources",
+    "run",
+    "models",
+    "parameters",
+    "measures",
+    "errors",
+    "strategies",
+    "smoke",
+    "precheck",
+}
+#: 설계 §6.2 표본에는 없지만 도구 선언에 쓰인 표. 늘리려면 이유를 적는다.
+EXTRA_TABLES = {
+    "adapters",  # ingest: 레시피에는 등록된 이름만(§6.6 코드 참조 금지) — 이름 목록의 정본
+}
+REQUIRED_TOOL_KEYS = (
+    "name",
+    "version",
+    "contract_version",
+    "determinism",
+    "seeded",
+    "entry",
+    "precheck",
+    "postcheck",
+    "params_model",
+    "commands",
+)
+_IMPORT_REF = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
+)
+_SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+_CHECK_NAME = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+COMMON_POSTCHECK_SCOPE = (
+    "artifact"  # 모든 도구 공통 postcheck 접두(tool.toml 주석 「공통(모든 도구)」)
+)
+
+
+def _dupes(xs: list[Any]) -> list[Any]:
+    seen: set[Any] = set()
+    return sorted({x for x in xs if x in seen or seen.add(x)}, key=str)
+
+
+def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path) -> list[str]:
+    p: list[str] = []
+    unknown = set(doc) - DESIGN_TABLES - EXTRA_TABLES
+    if unknown:
+        p.append(f"모르는 최상위 표: {sorted(unknown)}")
+
+    t = doc.get("tool")
+    if not isinstance(t, dict):
+        return [*p, "[tool] 표가 없다"]
+    for k in REQUIRED_TOOL_KEYS:
+        if k not in t:
+            p.append(f"[tool].{k} 없음")
+    if t.get("name") != tool_dir.name:
+        p.append(f"[tool].name={t.get('name')!r} ≠ 디렉터리 이름 {tool_dir.name!r}")
+    if "version" in t and not _SEMVER.match(str(t["version"])):
+        p.append(f"[tool].version 이 MAJOR.MINOR.PATCH 가 아님: {t['version']!r}")
+    cv = t.get("contract_version")
+    if not (isinstance(cv, int) and not isinstance(cv, bool) and cv >= 1):
+        p.append(f"[tool].contract_version 은 1 이상 정수: {cv!r}")
+    if t.get("determinism") not in ("deterministic", "nondeterministic"):
+        p.append(
+            f"[tool].determinism ∉ {{deterministic, nondeterministic}}: {t.get('determinism')!r}"
+        )
+    if not isinstance(t.get("seeded"), bool):
+        p.append(f"[tool].seeded 는 bool: {t.get('seeded')!r}")
+    for k in ("entry", "precheck", "postcheck", "params_model"):
+        if k in t and not _IMPORT_REF.match(str(t[k])):
+            p.append(f"[tool].{k} 가 'module:attr' 모양이 아님: {t[k]!r}")
+    cmds = t.get("commands")
+    if not (isinstance(cmds, list) and cmds and all(isinstance(c, str) and c for c in cmds)):
+        p.append(f"[tool].commands 는 비지 않은 문자열 목록: {cmds!r}")
+    ci = t.get("cache_ignore", [])
+    if not isinstance(ci, list):
+        p.append("[tool].cache_ignore 는 목록")
+    elif "num_workers" in ci and t.get("determinism") != "deterministic":
+        p.append("num_workers 는 determinism=deterministic 인 도구만 cache_ignore 가능(D2-0031)")
+    params = doc.get("parameters", {})
+    for k in ci if isinstance(ci, list) else []:
+        if k not in params:
+            p.append(f"cache_ignore 의 {k!r} 가 [parameters] 에 없다")
+
+    src = doc.get("source", {})
+    inc = src.get("include") if isinstance(src, dict) else None
+    if not (isinstance(inc, list) and inc):
+        p.append("[source].include 가 비었거나 없다(derivation_key 소스 digest 범위, D2-0031)")
+    else:
+        for rel in inc:
+            if not (repo_root / rel).exists():
+                p.append(f"[source].include 경로가 없다: {rel}")
+
+    # 산출·소비 타입
+    for sect in ("produces", "consumes"):
+        items = doc.get(sect, [])
+        if not isinstance(items, list):
+            p.append(f"[[{sect}]] 는 표 배열이어야 한다")
+            continue
+        roles = []
+        for i, it in enumerate(items):
+            ty = it.get("type")
+            if not ty:
+                p.append(f"[[{sect}]][{i}] type 없음")
+            elif not registry.has(ty):
+                p.append(f"[[{sect}]][{i}] type={ty!r} 가 types.toml 에 없다")
+            if not it.get("role"):
+                p.append(f"[[{sect}]][{i}] role 없음")
+            roles.append(it.get("role"))
+            if sect == "produces":
+                pc = it.get("postcheck")
+                if not (isinstance(pc, list) and pc):
+                    p.append(f"[[produces]][{i}] postcheck 목록 없음")
+                else:
+                    for d in _dupes(pc):
+                        p.append(f"[[produces]][{i}] postcheck 중복: {d}")
+                    for c in pc:
+                        if not _CHECK_NAME.match(str(c)):
+                            p.append(
+                                f"[[produces]][{i}] postcheck 이름 모양 `<범위>.<이름>` 아님: {c!r}"
+                            )
+        for d in _dupes([r for r in roles if r]):
+            p.append(f"[[{sect}]] role 중복: {d}")
+
+    pre = doc.get("precheck", {})
+    items = pre.get("items") if isinstance(pre, dict) else None
+    if not (isinstance(items, list) and items):
+        p.append("[precheck].items 없음(D2-0048 시작 전 전수 조사 목록)")
+    else:
+        for d in _dupes(items):
+            p.append(f"[precheck].items 중복: {d}")
+
+    meas = doc.get("measures", {}).get("names")
+    if not (isinstance(meas, list) and meas):
+        p.append("[measures].names 없음")
+    else:
+        for d in _dupes(meas):
+            p.append(f"[measures].names 중복: {d}")
+        for m in meas:
+            if not str(m).startswith(f"{tool_dir.name}."):
+                p.append(f"measure 이름이 `{tool_dir.name}.` 로 시작하지 않음: {m!r}")
+        # 산출물별 쪽(선택): raw_side·both 는 names 안, 서로 겹치지 않음
+        msec = doc.get("measures", {})
+        for k in ("raw_side", "both"):
+            v = msec.get(k)
+            if v is not None and (not isinstance(v, list) or not set(v) <= set(meas)):
+                p.append(
+                    f"[measures].{k} 가 names 의 부분집합인 목록이 아님: {sorted(set(v or []) - set(meas))}"
+                )
+        if set(msec.get("raw_side") or []) & set(msec.get("both") or []):
+            p.append(
+                f"[measures].raw_side 와 both 가 겹침: {sorted(set(msec['raw_side']) & set(msec['both']))}"
+            )
+
+    errs = doc.get("errors", {})
+    for name, e in errs.items() if isinstance(errs, dict) else []:
+        if not isinstance(e, dict) or not e.get("class") or not e.get("recovery"):
+            p.append(f"[errors].{name} 에 class·recovery 가 있어야 한다")
+        elif "exit" in e and e["exit"] not in (1, 2):
+            p.append(
+                f"[errors].{name}.exit ∉ {{1, 2}}(precheck 2, 실행·postcheck 1): {e['exit']!r}"
+            )
+
+    sm = doc.get("smoke", {})
+    ms = sm.get("max_seconds") if isinstance(sm, dict) else None
+    if not (isinstance(ms, int) and ms > 0):
+        p.append(f"[smoke].max_seconds 는 양의 정수: {ms!r}")
+    if isinstance(sm, dict) and sm.get("network") not in (False, None):
+        p.append("[smoke].network 는 false 여야 한다(T-24)")
+
+    for name, spec in params.items() if isinstance(params, dict) else []:
+        if not isinstance(spec, dict) or not ("type" in spec or "enum" in spec):
+            p.append(f"[parameters].{name} 에 type 또는 enum 이 없다")
+        elif "enum" in spec and "default" in spec and spec["default"] not in spec["enum"]:
+            p.append(f"[parameters].{name}.default={spec['default']!r} ∉ enum")
+        elif (
+            "implemented" in spec
+            and "enum" in spec
+            and not set(spec["implemented"]) <= set(spec["enum"])
+        ):
+            p.append(f"[parameters].{name}.implemented ⊄ enum")
+    return p
+
+
+def postcheck_coverage(doc: dict, registry: Any, tool: str) -> list[str]:
+    """[[produces]].postcheck ⊇ types.toml 의 checks ∪ requires(is_a 상속 포함), 그리고
+    postcheck 의 각 항목이 (타입 경계 검사 | `<tool>.*` | `artifact.*`) 중 하나 — 오타가 조용히 남지 않게."""
+    p: list[str] = []
+    for it in doc.get("produces", []):
+        ty = it.get("type")
+        if not ty or not registry.has(ty):
+            continue
+        need = registry.boundary_checks(ty)
+        have = list(it.get("postcheck", []))
+        missing = [c for c in need if c not in have]
+        if missing:
+            p.append(f"[[produces]] {ty}: postcheck 에 빠진 경계 검사 {missing}")
+        stray = [
+            c
+            for c in have
+            if c not in need
+            and not c.startswith(f"{tool}.")
+            and not c.startswith(f"{COMMON_POSTCHECK_SCOPE}.")
+        ]
+        if stray:
+            p.append(f"[[produces]] {ty}: 타입 사전에도 도구·공통 범위에도 없는 postcheck {stray}")
+    return p
+
+
+def code_contract_versions(src_dir: Path) -> list[tuple[str, int, object]]:
+    """도구 src 의 모듈 최상위 `CONTRACT_VERSION = <상수>` 들(AST, import 하지 않음)."""
+    out = []
+    for py in sorted(src_dir.rglob("*.py")):
+        if "__pycache__" in py.parts or "_vendor" in py.parts:
+            continue
+        for node in ast.parse(py.read_bytes()).body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "CONTRACT_VERSION" for t in node.targets
+            ):
+                try:
+                    out.append((str(py), node.lineno, ast.literal_eval(node.value)))
+                except ValueError:
+                    out.append((str(py), node.lineno, "<상수 아님>"))
+    return out

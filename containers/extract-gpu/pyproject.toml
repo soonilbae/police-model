@@ -1,0 +1,18 @@
+# extract-gpu 이미지(pdf2md) 실행 환경 — 설계 docs/design/architecture.md 「도구별 GPU 이미지·lock」.
+# 판본 근거: docs/research/2026-10-23_mineru-setup.md
+# 공급망 규칙: 공개된 지 2주가 안 된 판은 쓰지 않는다 — 단 mineru 4.0.12 하나는 사람 예외(D2-0216 ①, 2026-10-24). 기존 lock 의 다른 패키지 판은 그대로 두고(uv 가 잠긴 판을 유지), 새로 필요해진 간접 의존만 exclude-newer(2026-10-12) 이전 판으로 푼다.
+[project]
+name = "extract-gpu-env"
+version = "0.0.0"
+requires-python = "==3.12.14"
+dependencies = [
+    "mineru[full]==4.0.12",
+    "docvortex==0.5.16",
+    "mineru-vl-utils==2.0.5",
+    "vllm==0.28.0",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-10-12T00:00:00Z"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

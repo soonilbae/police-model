@@ -1,0 +1,781 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(M·K·A·T·R)
+"""시작 전 검사(precheck)와 종료 검사(postcheck) — tool.toml [precheck].items·[[produces]].postcheck 의 이름 그대로.
+
+precheck 는 시작 전 전수 조사(D2-0048): 실패를 모두 모아 돌려준다(앞 항목이 무너져 뒤 항목을 볼 수 없으면 거기서 멈춤).
+postcheck 는 binidx 의 checks ∪ requires + 도구 고유 검사 — 통과해야만 manifest 를 쓴다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import zstandard
+from pydantic import ValidationError
+
+from . import TOOL, tokline
+from . import artifacts as A
+from . import binidx as B
+from . import norm as N
+from . import rules as R
+from ._vendor import keyindex as K
+from ._vendor import manifest as M
+from .meaning import MEASURES_MEANING
+from .params import IMPLEMENTED, OUTDATED, MixParams
+from .shards import iter_shards, read_jsonl_zst
+from .typechecks import (
+    Problems,
+    blocklist_problems,
+    registry_problems,
+    text_family_problems,
+    tokenizer_problems,
+    training_problems,
+)
+
+ROLE = "binidx"
+OUT_TYPE = "binidx"
+TYPES = {
+    "corpus": "clean_text_jsonl",
+    "derived": "training_jsonl",
+    "registry": "id_registry",
+    "blocklist": "blocklist",
+    "tokenizer": "tokenizer_line",
+}
+TEXT_FAMILY = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl")
+BLEND_FORMAT = "megatron-mmidx-1"
+PHASE = "anneal"
+RETOKENIZE_N = 32
+
+
+@dataclass
+class Finding:
+    item: str
+    error: str
+    message: str
+
+
+@dataclass
+class Input:
+    role: str
+    index: int | None
+    ref: Any
+    dir: Path
+    manifest: dict[str, Any]
+
+    @property
+    def key(self) -> str:
+        return self.role if self.index is None else f"{self.role}[{self.index}]"
+
+    @property
+    def name(self) -> str:
+        return str(self.manifest.get("name"))
+
+
+@dataclass
+class Ctx:
+    params: MixParams | None = None
+    inputs: list[Input] = field(default_factory=list)
+    reg_units: list[dict[str, Any]] = field(default_factory=list)
+    block_keys: set[str] = field(default_factory=set)
+    block_head: dict[str, Any] | None = None
+    audit: dict[str, Any] | None = None
+    tok_dir: Path | None = None
+    tokenizer_line: str | None = None
+    lineage: dict[str, dict[str, dict[str, Any]]] = field(
+        default_factory=dict
+    )  # derived 키 → 원천 문서 표
+    key: str | None = None
+    body: dict[str, Any] | None = None
+    hit: Path | None = None
+
+    def of(self, role: str) -> list[Input]:
+        return [x for x in self.inputs if x.role == role]
+
+    def one(self, role: str) -> Input:
+        return self.of(role)[0]
+
+    @property
+    def exclude_doc(self) -> set[str]:
+        return {u["doc_id"] for u in self.reg_units if u.get("train_policy") == "exclude_doc"}
+
+    @property
+    def exclude_item(self) -> set[tuple[str, Any]]:
+        return {(u["doc_id"], u["item_key"]) for u in self.reg_units if u.get("kind") == "item"}
+
+
+def _load(out: Path, role: str, index: int | None, ref: Any, f: list[Finding]) -> Input | None:
+    label = role if index is None else f"{role}[{index}]"
+    try:
+        d = A.art_dir(out, ref.path)
+        m = M.read_manifest(d) if d.is_dir() else None
+    except (ValueError, M.ManifestError, OSError) as e:
+        f.append(Finding("inputs.manifest", "input_missing", f"{label}: {e}"))
+        return None
+    if m is None:
+        f.append(
+            Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"{label}: 산출물이 없다({ref.path} — manifest 없음)",
+            )
+        )
+        return None
+    if m.get("content_id") != ref.content_id:
+        f.append(
+            Finding("inputs.manifest", "input_missing", f"{label}: content_id 가 파라미터와 다르다")
+        )
+        return None
+    if m.get("type") != TYPES[role]:
+        f.append(
+            Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"{label}: 타입 {m.get('type')!r} ≠ 선언 {TYPES[role]!r}",
+            )
+        )
+        return None
+    return Input(role, index, ref, d, m)
+
+
+def _parent_dirs(out: Path, m: Mapping[str, Any]) -> list[tuple[str, Path | None, dict[str, Any]]]:
+    rows = []
+    for p in m.get("parents") or []:
+        d = A.find_dir(out, p["content_id"])
+        rows.append((p["role"], d, (M.read_manifest(d) or {}) if d is not None else {}))
+    return rows
+
+
+def lineage_docs(out: Path, m: Mapping[str, Any]) -> dict[str, dict[str, Any]] | None:
+    """training_jsonl 의 text 계열 parent 문서 표 {id: {exclude_reason, doc_role}}(없으면 None)."""
+    found = None
+    for _role, d, pm in _parent_dirs(out, m):
+        if d is None or pm.get("type") not in TEXT_FAMILY:
+            continue
+        found = found or {}
+        for r in iter_shards(d / "documents"):
+            ex = (
+                (r.get("labels") or {}).get("exclude_reason")
+                if "labels" in r
+                else (r["metadata"].get("triage") or {}).get("exclude_reason")
+            )
+            found[r["id"]] = {
+                "exclude_reason": ex,
+                "doc_role": r["metadata"].get("doc_role", "corpus"),
+            }
+    return found
+
+
+def parent_registry_units(out: Path, m: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    for _role, d, pm in _parent_dirs(out, m):
+        if d is not None and pm.get("type") == "id_registry":
+            return registry_problems(d)[2]
+    return None
+
+
+def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding]) -> Ctx:
+    ctx = Ctx()
+    for k in sorted(set(raw) & set(OUTDATED)):
+        f.append(Finding("params.outdated", "param_invalid", f"없어진 키 {k!r} — {OUTDATED[k]}"))
+    try:
+        p = MixParams.model_validate(dict(raw))
+    except ValidationError as e:
+        for x in e.errors(include_url=False):
+            role = str(x["loc"][0]) if x["loc"] else ""
+            if x["type"] in ("missing", "too_short") and role in TYPES:
+                f.append(Finding("inputs.manifest", "input_missing", f"필수 입력 {role} 이 없다"))
+            else:
+                f.append(
+                    Finding(
+                        "params.schema",
+                        "param_invalid",
+                        f"{'.'.join(map(str, x['loc']))}: {x['msg']}",
+                    )
+                )
+        f.sort(key=lambda x: x.error != "input_missing")
+        return ctx
+    ctx.params = p
+    for k, allowed in IMPLEMENTED.items():
+        if getattr(p, k) not in allowed:
+            f.append(
+                Finding(
+                    "params.implemented",
+                    "param_value_not_implemented",
+                    f"{k} = {getattr(p, k)!r} 은 이 판에서 구현되지 않았습니다(구현된 값: {allowed})",
+                )
+            )
+    for role in ("corpus", "derived"):
+        for i, ref in enumerate(getattr(p, role)):
+            if (x := _load(out, role, i, ref, f)) is not None:
+                ctx.inputs.append(x)
+    for role in ("registry", "blocklist", "tokenizer"):
+        if (x := _load(out, role, None, getattr(p, role), f)) is not None:
+            ctx.inputs.append(x)
+    return ctx
+
+
+def _sample_problem(m: Mapping[str, Any], d: Path, *, consumer_is_sample: bool) -> str | None:
+    """inputs.not_sample — 판정은 spine 공용 규칙(manifest.is_sample_artifact), 문구는 이 도구의 표본 옵션 `--limit`(공통 §A5, D2-0191 ①)."""
+    if consumer_is_sample or not M.is_sample_artifact(m, d):
+        return None
+    name = m.get("name") or d
+    return (
+        f"입력 `{name}` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다"
+    )
+
+
+def precheck(
+    raw_params: Mapping[str, Any], out: Path, *, key_of: Any = None
+) -> tuple[list[Finding], Ctx]:
+    f: list[Finding] = []
+    out = Path(out)
+    ctx = load_inputs(raw_params, out, f)
+    p = ctx.params
+    if p is None:
+        return f, ctx
+    for x in ctx.inputs:
+        try:
+            why = _sample_problem(x.manifest, x.dir, consumer_is_sample=p.limit is not None)
+        except (M.ManifestError, OSError, ValueError, KeyError) as e:
+            why = f"표본 여부를 판정하지 못함 — {e}"
+        if why:
+            f.append(Finding("inputs.not_sample", "input_is_sample", f"{x.key}: {why}"))
+    if len(ctx.inputs) != len(p.corpus) + len(p.derived) + 3:
+        return f, ctx
+    names = [x.name for x in ctx.inputs if x.role in ("corpus", "derived")]
+    for n in sorted({n for n in names if names.count(n) > 1 or not R.dataset_ok(n)}):
+        f.append(
+            Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                f"데이터셋 이름 {n!r} 가 겹치거나 [a-z0-9][a-z0-9_-]* 꼴이 아님(입력 산출물 이름 = 데이터셋 이름)",
+            )
+        )
+    # 입력 경계 검사(types checks ∪ requires)
+    reg = ctx.one("registry")
+    probs, _head, ctx.reg_units = registry_problems(reg.dir)
+    f += [
+        Finding("inputs.boundary_recheck", "input_invalid", f"registry {n}: {m}") for n, m in probs
+    ]
+    bl = ctx.one("blocklist")
+    probs, ctx.block_head, derived_rows = blocklist_problems(bl.dir, N.KNOWN_NORMS)
+    for n, m in probs:
+        item = (
+            "inputs.blocklist_norm" if n == "blocklist.norm_declared" else "inputs.boundary_recheck"
+        )
+        f.append(Finding(item, "input_invalid", f"blocklist {n}: {m}"))
+    ctx.block_keys = {str(r["key"]) for r in derived_rows}
+    tk = ctx.one("tokenizer")
+    ctx.tok_dir = tk.dir / "tokenizer"
+    ctx.tokenizer_line = tk.manifest.get("tokenizer_line")
+    probs, ctx.audit = tokenizer_problems(tk.dir, ctx.tokenizer_line, tokline)
+    tok_findings = [
+        Finding("inputs.boundary_recheck", "input_invalid", f"tokenizer {n}: {m}") for n, m in probs
+    ]
+    pm: list[str] = []
+    if ctx.audit is not None:
+        try:
+            pm = tokline.probes_match_problems(ctx.tok_dir, ctx.audit)
+        except ImportError as e:
+            pm = [f"tokenizer.probes_match: tokenizers 라이브러리를 불러오지 못함 — {e}"]
+        except (OSError, ValueError, Exception) as e:  # noqa: BLE001 — 파일 꼴이 깨져도 판 대조 실패로 보고
+            pm = [f"tokenizer.probes_match: 토크나이저를 읽지 못함 — {e}"]
+        f += [Finding("tokenizer.probes_match", "edges_tokenizer_mismatch", m) for m in pm]
+    if (
+        pm
+    ):  # probe 인코딩이 다르면 line 재계산도 함께 어긋남 — 원인 하나(라이브러리 판)로 보고(MX-06)
+        tok_findings = [
+            x
+            for x in tok_findings
+            if not (
+                "tokenizer.line_recomputes" in x.message
+                and ("probe" in x.message or "다시 계산한 line" in x.message)
+            )
+        ]
+    f += tok_findings
+    if ctx.audit is not None and not isinstance(ctx.audit.get("doc_sep_id"), int):
+        f.append(
+            Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                "tokenizer audit 의 doc_sep_id(문서 구분 토큰)가 정수가 아님 — ckpt 판이 doc_sep_id 를 적기 전 산출물이면 ckpt import 를 다시 돌립니다",
+            )
+        )
+    for x in ctx.of("corpus"):
+        cp = A.resolved_params(x.dir)
+        tdir = A.art_dir(out, cp["text"]["path"]) if isinstance(cp.get("text"), Mapping) else None
+        id_fields = (
+            A.resolved_params(tdir).get("id_fields") if tdir is not None and tdir.is_dir() else None
+        )
+        for n, m in text_family_problems(
+            x.dir, clean=True, id_fields=id_fields, clean_params=cp, measures=A.read_measures(x.dir)
+        ):
+            f.append(Finding("inputs.boundary_recheck", "input_invalid", f"{x.key} {n}: {m}"))
+    for x in ctx.of("derived"):
+        lin = lineage_docs(out, x.manifest)
+        ctx.lineage[x.key] = lin or {}
+        probs, _recs = training_problems(
+            x.dir, reg_units=parent_registry_units(out, x.manifest), lineage_docs=lin
+        )
+        f += [
+            Finding("inputs.boundary_recheck", "input_invalid", f"{x.key} {n}: {m}")
+            for n, m in probs
+        ]
+    # 같은 보존 판(registry)
+    want = reg.manifest["content_id"]
+    for x in [*ctx.of("corpus"), *ctx.of("derived"), bl]:
+        regs = [
+            pp["content_id"]
+            for pp in x.manifest.get("parents") or []
+            if pp.get("role") == "registry"
+        ]
+        if regs != [want]:
+            f.append(
+                Finding(
+                    "inputs.registry_same",
+                    "input_invalid",
+                    f"{x.key}: parent registry {regs} ≠ 이 실행의 registry {want} — 정제·파생·차단목록이 같은 보존 판이어야 함",
+                )
+            )
+    for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
+        f.append(Finding("upstream.revoked", "upstream_revoked", msg))
+    for x in [*ctx.of("corpus"), *ctx.of("derived")]:
+        if (x.manifest.get("rights") or {}).get("train", "deny") == "deny":
+            f.append(
+                Finding(
+                    "rights.train_allowed",
+                    "rights_action_denied",
+                    f"{x.key}({x.name}): rights.train = deny",
+                )
+            )
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        probe = out / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
+        probe.mkdir()
+        probe.rmdir()
+    except OSError as e:
+        f.append(
+            Finding("output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없다: {e}")
+        )
+    if key_of is not None and not f:
+        ctx.key, ctx.body = key_of(ctx)
+        hit, _how = K.lookup(out, ctx.key, tool=TOOL, name=key_of.name)
+        if hit is not None:
+            vp = M.verify_dir(hit)
+            if vp:
+                f.append(
+                    Finding(
+                        "output.by_key",
+                        "artifact_check_failed",
+                        f"재사용하려던 완성본 {hit.name} 이 manifest 와 다르다: {vp[:3]}",
+                    )
+                )
+            else:
+                ctx.hit = hit
+    return f, ctx
+
+
+# ───────────────────────────── 문서 흐름(실행·postcheck 공용) ─────────────────────────────
+
+
+def dataset_items(x: Input, ctx: Ctx) -> tuple[list[tuple[str, str | None, str, str | None]], int]:
+    """입력 하나의 문서 흐름 → ([(문서 id, 거름 사유 | None, 넣을 글, doc_role)], 표본 전 문서 수). 순서 = 문서 id 순."""
+    p = ctx.params
+    assert p is not None
+    allowed = R.allowed_roles(p.context_to_cpt)
+    sub = "documents" if x.role == "corpus" else "records"
+    recs = list(iter_shards(x.dir / sub))
+    n_all = len(recs)
+    if p.limit is not None and not A.is_sample(x.manifest, x.dir):
+        keep = R.take_sample([r["id"] for r in recs], p.limit)
+        recs = [r for r in recs if r["id"] in keep]
+    out = []
+    if x.role == "corpus":
+        ex = ctx.exclude_doc
+        for r in recs:
+            out.append(
+                (
+                    r["id"],
+                    R.corpus_drop(r, allowed, ex),
+                    r["text"],
+                    r["metadata"].get("doc_role", "corpus"),
+                )
+            )
+    else:
+        lin = ctx.lineage.get(x.key) or {}
+        ex_doc, ex_item = ctx.exclude_doc, ctx.exclude_item
+        for r in recs:
+            role = (lin.get(r["meta"]["source_doc_id"]) or {}).get("doc_role", "corpus")
+            why = R.derived_drop(
+                r,
+                block=ctx.block_keys,
+                exclude_doc=ex_doc,
+                exclude_item=ex_item,
+                src_role=role,
+                allowed=allowed,
+            )
+            out.append((r["id"], why, R.plain_render(r), role))
+    return out, n_all
+
+
+# ───────────────────────────── postcheck ─────────────────────────────
+
+_ABS = re.compile(r"(?<![\w<>.])/(?:home|DATA|tmp|raid|root|mnt|Users|var|opt|srv|data)/")
+
+
+def _abs_problems(d: Path, roots: list[str]) -> list[str]:
+    probs = []
+    for rel, p in M.content_files(d):
+        if rel.endswith(".bin") or rel.endswith(".idx"):
+            continue
+        data = p.read_bytes()
+        if rel.endswith(".zst"):
+            data = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)).read()
+        s = data.decode("utf-8", errors="replace")
+        if any(r and r in s for r in roots) or _ABS.search(s):
+            probs.append(f"{rel}: 절대경로가 있음")
+    return probs
+
+
+def _ledger_problems(led: Any) -> list[str]:
+    if not isinstance(led, Mapping) or not all(
+        k in led for k in ("in", "out", "dropped", "by_input", "tokens")
+    ):
+        return [f"mix.ledger 꼴이 아님: {led!r}"]
+    p = []
+    if set(led["dropped"]) != set(R.DROP_REASONS):
+        p.append(f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(R.DROP_REASONS)}")
+    if led["in"] != led["out"] + sum(led["dropped"].values()):
+        p.append(f"in {led['in']} ≠ out {led['out']} + Σ dropped {sum(led['dropped'].values())}")
+    for k, v in led["by_input"].items():
+        if v.get("in") != v.get("out") + sum((v.get("dropped") or {}).values()):
+            p.append(f"by_input.{k}: in ≠ out + Σ dropped")
+    for k in ("in", "out"):
+        if sum(v.get(k, 0) for v in led["by_input"].values()) != led[k]:
+            p.append(f"Σ by_input.{k} ≠ {k}")
+    return p
+
+
+def postcheck(
+    artifact_dir: Path,
+    *,
+    out: Path | None = None,
+    measures: Mapping[str, Any] | None = None,
+    params_raw: Mapping[str, Any] | None = None,
+) -> Problems:
+    d = Path(artifact_dir)
+    out = Path(out) if out is not None else d.parents[2]
+    probs: Problems = []
+    mf = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
+    try:
+        body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
+        rc = M.check_resolved_body(body)
+        if body.get("tool") != TOOL or body.get("role") != ROLE:
+            rc.append(f"본문 tool·role = {body.get('tool')}·{body.get('role')}")
+        probs += [("artifact.resolved_config", x) for x in rc]
+    except (M.ManifestError, OSError, ValueError, KeyError) as e:
+        return [("artifact.resolved_config", f"resolved_config 를 읽지 못함: {e}")]
+    raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
+    meas = dict(measures) if measures is not None else A.read_measures(d)
+    if set(meas) != set(MEASURES_MEANING["names"]):
+        probs.append(
+            (
+                "artifact.measures_present",
+                f"measures 키 ≠ [measures].names: 빠짐 {sorted(set(MEASURES_MEANING['names']) - set(meas))}, 남음 {sorted(set(meas) - set(MEASURES_MEANING['names']))}",
+            )
+        )
+    if mf is not None:
+        vd = M.verify_dir(d)
+        probs += [("artifact.files_listed", x) for x in vd]
+        if any(
+            not (isinstance(e, Mapping) and isinstance(e.get("sha256"), str) and e["sha256"])
+            for e in mf.get("files") or []
+        ) or not mf.get("files"):
+            probs.append(("manifest.files_sha256", "manifest files[] 에 sha256 이 빠진 항목"))
+        rec = {
+            e.get("path"): e.get("sha256") for e in mf.get("files") or [] if isinstance(e, Mapping)
+        }
+        now = {e["path"]: e["sha256"] for e in M.file_entries(d)}
+        if bad := sorted(p_ for p_ in set(rec) | set(now) if rec.get(p_) != now.get(p_)):
+            probs.append(
+                ("manifest.files_sha256", f"files[] 의 sha256 이 디스크와 다른 파일 {bad[:5]}")
+            )
+    f: list[Finding] = []
+    ctx = load_inputs(raw, out, f)
+    if ctx.params is None or f:
+        return [*probs, ("binidx.layout", f"입력을 다시 읽지 못함: {[x.message for x in f][:3]}")]
+    p = ctx.params
+    ctx.reg_units = registry_problems(ctx.one("registry").dir)[2]
+    ctx.block_keys = {
+        str(r["key"]) for r in blocklist_problems(ctx.one("blocklist").dir, N.KNOWN_NORMS)[2]
+    }
+    tk = ctx.one("tokenizer")
+    ctx.tok_dir = tk.dir / "tokenizer"
+    ctx.audit = json.loads((tk.dir / "tokenizer-audit.json").read_text(encoding="utf-8"))
+    for x in ctx.of("derived"):
+        ctx.lineage[x.key] = lineage_docs(out, x.manifest) or {}
+    eos = ctx.audit.get("doc_sep_id")
+    line = tk.manifest.get("tokenizer_line")
+    # binidx.blend_json · binidx.tokenizer_line
+    try:
+        blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [*probs, ("binidx.blend_json", f"blend.json 을 읽지 못함: {e}")]
+    need = ("format", "dtype", "tokenizer_line", "doc_sep_id", "seq_len_hint", "phase", "datasets")
+    if (
+        not all(k in blend for k in need)
+        or blend.get("format") != BLEND_FORMAT
+        or blend.get("dtype") != B.DTYPE
+    ):
+        probs.append(
+            ("binidx.blend_json", f"blend.json 키·format·dtype 이 규약과 다름: {sorted(blend)}")
+        )
+    if (
+        not line
+        or blend.get("tokenizer_line") != line
+        or (mf is not None and mf.get("tokenizer_line") != line)
+    ):
+        probs.append(
+            (
+                "binidx.tokenizer_line",
+                f"blend·manifest tokenizer_line ≠ 입력 tokenizer 의 line {line}",
+            )
+        )
+    if blend.get("doc_sep_id") != eos:
+        probs.append(
+            (
+                "binidx.eos_terminated",
+                f"blend.doc_sep_id {blend.get('doc_sep_id')} ≠ audit.doc_sep_id {eos}",
+            )
+        )
+    dsets = blend.get("datasets") or []
+    expected_names = [x.name for x in [*ctx.of("corpus"), *ctx.of("derived")]]
+    if [ds.get("name") for ds in dsets] != expected_names:
+        probs.append(
+            (
+                "binidx.blend_json",
+                f"datasets 이름·순서 {[ds.get('name') for ds in dsets]} ≠ 입력 순서 {expected_names}",
+            )
+        )
+    # binidx.layout
+    want_files = {"blend.json", "docs.jsonl.zst", M.RESOLVED_CONFIG_NAME} | {
+        f"{ds.get('path')}.{e}" for ds in dsets for e in ("bin", "idx")
+    }
+    have = set(A.content_paths(d))
+    if have != want_files:
+        probs.append(
+            (
+                "binidx.layout",
+                f"파일 집합이 다름: 남음 {sorted(have - want_files)}, 빠짐 {sorted(want_files - have)}",
+            )
+        )
+    if any(ds.get("path") != f"data/{ds.get('name')}" for ds in dsets):
+        probs.append(("binidx.layout", "datasets[].path 가 data/<name> 이 아님"))
+    # binidx.index_consistent · eos_terminated
+    lengths: dict[str, list[int]] = {}
+    for ds in dsets:
+        name = str(ds.get("name"))
+        ip, bp = d / f"{ds.get('path')}.idx", d / f"{ds.get('path')}.bin"
+        if not ip.is_file() or not bp.is_file():
+            continue
+        ip_probs, idx = B.read_index(ip)
+        probs += [("binidx.index_consistent", x) for x in ip_probs]
+        if not idx:
+            continue
+        ln = idx["lengths"]
+        lengths[name] = ln
+        ptr, acc = [], 0
+        for v in ln:
+            ptr.append(acc)
+            acc += v * B.ITEMSIZE
+        if (
+            idx["pointers"] != ptr
+            or idx["doc_index"] != list(range(len(ln) + 1))
+            or bp.stat().st_size != acc
+        ):
+            probs.append(
+                (
+                    "binidx.index_consistent",
+                    f"{name}: 포인터·문서 색인·bin 크기({bp.stat().st_size} vs {acc})가 길이와 맞지 않음",
+                )
+            )
+        if sum(ln) != ds.get("tokens") or len(ln) != ds.get("docs"):
+            probs.append(
+                (
+                    "binidx.index_consistent",
+                    f"{name}: 길이 합 {sum(ln)}·문서 {len(ln)} ≠ blend tokens {ds.get('tokens')}·docs {ds.get('docs')}",
+                )
+            )
+        with open(bp, "rb") as fh:
+            data = fh.read()
+        bad = 0
+        for i, v in enumerate(ln):
+            if (
+                v < 1
+                or int.from_bytes(
+                    data[(ptr[i] + (v - 1) * 4) : (ptr[i] + v * 4)], "little", signed=True
+                )
+                != eos
+            ):
+                bad += 1
+        if bad:
+            probs.append(("binidx.eos_terminated", f"{name}: EOS 로 끝나지 않는 문서 {bad}"))
+    tot = sum(int(ds.get("tokens") or 0) for ds in dsets)
+    for ds in dsets:
+        w = (int(ds.get("tokens") or 0) / tot) if tot else 0.0
+        if ds.get("weight") != w:
+            probs.append(
+                ("binidx.blend_json", f"{ds.get('name')}: weight {ds.get('weight')} ≠ 토큰 몫 {w}")
+            )
+    # binidx.docs_listed · doc_role_allowed · exclusions_applied · mix.retokenize
+    try:
+        rows = list(read_jsonl_zst(d / "docs.jsonl.zst"))
+    except (OSError, zstandard.ZstdError, ValueError) as e:
+        return [*probs, ("binidx.docs_listed", f"docs.jsonl.zst 를 읽지 못함: {e}")]
+    want_order = [(str(ds.get("name")), i) for ds in dsets for i in range(int(ds.get("docs") or 0))]
+    if [(r.get("dataset"), r.get("index")) for r in rows] != want_order:
+        probs.append(
+            (
+                "binidx.docs_listed",
+                f"docs.jsonl.zst 의 (dataset, index) 순서가 bin 순서와 다름(줄 {len(rows)}, 문서 {len(want_order)})",
+            )
+        )
+    if any(not r.get("doc_id") for r in rows) or any(
+        lengths.get(r.get("dataset"), [None] * (r.get("index", 0) + 1))[r.get("index", 0)]
+        != r.get("tokens")
+        for r in rows
+        if r.get("dataset") in lengths
+        and isinstance(r.get("index"), int)
+        and r["index"] < len(lengths[r["dataset"]])
+    ):
+        probs.append(("binidx.docs_listed", "doc_id 가 비었거나 tokens 가 idx 길이와 다름"))
+    allowed = R.allowed_roles(p.context_to_cpt)
+    if bad_roles := [r["doc_id"] for r in rows if r.get("doc_role") not in allowed]:
+        probs.append(
+            (
+                "binidx.doc_role_allowed",
+                f"허용 목록 {allowed} 밖 문서 {len(bad_roles)} — {bad_roles[:3]}",
+            )
+        )
+    ex_doc = ctx.exclude_doc
+    by_name = {x.name: x for x in [*ctx.of("corpus"), *ctx.of("derived")]}
+    included: dict[str, dict[str, tuple[int, str, str]]] = {}
+    for x in by_name.values():
+        items, _n = dataset_items(x, ctx)
+        included[x.name] = {
+            i: (k, t, role)
+            for k, (i, why, t, role) in enumerate([it for it in items if it[1] is None])
+        }
+    leak = [r["doc_id"] for r in rows if r.get("doc_id") in ex_doc]
+    residual = 0
+    for name, x in by_name.items():
+        if x.role != "derived":
+            continue
+        recs = {r["id"]: r for r in iter_shards(x.dir / "records")}
+        for r in rows:
+            if r.get("dataset") == name and (rec := recs.get(r.get("doc_id"))) is not None:
+                if R.block_hit(rec, ctx.block_keys):
+                    residual += 1
+                if rec["meta"]["source_doc_id"] in ex_doc:
+                    leak.append(r["doc_id"])
+    pt = (
+        [pp for pp in (mf or {}).get("parents") or []]
+        if mf is not None
+        else [{"role": "registry"}, {"role": "blocklist"}]
+    )
+    if not ({"registry", "blocklist"} <= {pp.get("role") for pp in pt}):
+        probs.append(
+            ("binidx.exclusions_applied", "manifest parents 에 id_registry·blocklist 가 없음")
+        )
+    if leak:
+        probs.append(
+            ("binidx.exclusions_applied", f"시점 분리 보존 문서(exclude_doc)가 들어감: {leak[:5]}")
+        )
+    if residual or meas.get("mix.blocklist_residual") != 0:
+        probs.append(
+            (
+                "binidx.exclusions_applied",
+                f"차단목록 남은 적중 {residual}(measure {meas.get('mix.blocklist_residual')}) — 0 이어야 함",
+            )
+        )
+    for name, rws in ((n, [r for r in rows if r.get("dataset") == n]) for n in included):
+        if [r.get("doc_id") for r in rws] != list(included[name]):
+            probs.append(
+                ("binidx.docs_listed", f"{name}: 넣은 문서 목록이 입력 규칙 재적용과 다름")
+            )
+    probs += retokenize_problems(d, dsets, rows, included, ctx)
+    led = meas.get("mix.ledger")
+    probs += [("mix.ledger_closure", x) for x in _ledger_problems(led)]
+    if isinstance(led, Mapping) and (
+        led.get("out") != len(rows)
+        or (led.get("tokens") or {}).get("out") != tot
+        or meas.get("mix.tokens_total") != tot
+    ):
+        probs.append(
+            (
+                "mix.ledger_closure",
+                f"장부 out {led.get('out')}·토큰 {(led.get('tokens') or {}).get('out')} ≠ 넣은 문서 {len(rows)}·토큰 {tot}",
+            )
+        )
+    roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
+    probs += [("mix.no_absolute_paths", x) for x in _abs_problems(d, roots)]
+    return probs
+
+
+def retokenize_problems(
+    d: Path,
+    dsets: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+    included: Mapping[str, Mapping[str, tuple[int, str, str]]],
+    ctx: Ctx,
+) -> Problems:
+    """mix.retokenize — 데이터셋마다 첫·끝·해시 순 표본 32 개를 다시 토큰화해 bin 조각과 같음."""
+    try:
+        from tokenizers import Tokenizer  # noqa: PLC0415 — 이 도구의 엔진 라이브러리(공통 §A8)
+    except ImportError as e:
+        return [("mix.retokenize", f"tokenizers 를 불러오지 못함 — {e}")]
+    assert ctx.tok_dir is not None and ctx.audit is not None
+    tok = Tokenizer.from_file(str(ctx.tok_dir / "tokenizer.json"))
+    eos = int(ctx.audit["doc_sep_id"])
+    probs: Problems = []
+    for ds in dsets:
+        name = str(ds.get("name"))
+        n = int(ds.get("docs") or 0)
+        if n == 0 or name not in included:
+            continue
+        idx = B.read_index(d / f"{ds['path']}.idx")[1]
+        if not idx:
+            continue
+        pick = sorted(
+            set(
+                [0, n - 1]
+                + sorted(
+                    range(n),
+                    key=lambda i: hashlib.sha256(f"retokenize:{name}:{i}".encode()).hexdigest(),
+                )[: RETOKENIZE_N - 2]
+            )
+        )
+        texts = {k: t for _id, (k, t, _r) in included[name].items()}
+        bad = []
+        for i in pick:
+            want = tok.encode(texts[i], add_special_tokens=False).ids + [eos]
+            got = B.read_tokens(
+                d / f"{ds['path']}.bin", idx["pointers"][i] // B.ITEMSIZE, idx["lengths"][i]
+            )
+            if got != want:
+                bad.append(i)
+        if bad:
+            probs.append(
+                (
+                    "mix.retokenize",
+                    f"{name}: 다시 토큰화한 문서 {len(bad)}/{len(pick)} 가 bin 과 다름(index {bad[:5]})",
+                )
+            )
+    return probs

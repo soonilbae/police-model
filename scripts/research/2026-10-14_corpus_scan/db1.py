@@ -1,0 +1,12 @@
+import sqlite3, sys
+db = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+q = lambda s: db.execute(s).fetchall()
+for r in q("select type,name,sql from sqlite_master"): print(r)
+print(q("select source,count(*),sum(selected),sum(deleted),sum(open_access),sum(selected and open_access) from records group by source"))
+print("ft", q("select source,selected,ft_status,count(*) from records where ft_status is not null group by 1,2,3"))
+print("text", q("select source,text_status,count(*),sum(text_chars) from records where text_status is not null group by 1,2"))
+print("lang", q("select source,language,count(*),sum(selected) from records group by 1,2 order by 3 desc limit 30"))
+print("tier", q("select source,journal_tier,count(*),sum(selected) from records group by 1,2"))
+print("year_sel", q("select source,year,count(*),sum(selected) from records group by 1,2 order by 1,2"))
+print("score_bins", q("""select source, case when score is null then 'null' when score<3 then '<3' when score<6 then '3-6' when score<10 then '6-10' when score<20 then '10-20' when score<50 then '20-50' when score<100 then '50-100' else '100+' end b, count(*), sum(selected) from records group by 1,2"""))
+print("hw", q("select source,set_spec,status,count(*),sum(n_records),min(win_from),max(win_until) from harvest_windows group by 1,2,3"))

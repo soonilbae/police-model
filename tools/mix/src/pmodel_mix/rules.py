@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(N)
+"""mix 판 1 규칙(docs/tools/mix.md §3) — 문서 거름·과제 평문화(plain-1)·차단목록 대조·표본 고르기. 순수 함수."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from . import norm as N
+
+PLAIN_RULES = "plain-1"
+DROP_REASONS = ("excluded_upstream", "doc_role", "exclude_doc", "blocklist", "registered_unit")
+SAMPLE_PREFIX = "sample:"
+_DATASET = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def allowed_roles(context_to_cpt: bool) -> list[str]:
+    return ["corpus", "qa_context"] if context_to_cpt else ["corpus"]
+
+
+def plain_render(rec: Mapping[str, Any]) -> str:
+    """plain-1: messages 의 content 를 차례로 `\\n` 으로 이음(역할 표지·특수 토큰 없음 — 설계 §6.4 plain_render)."""
+    return "\n".join(str(m["content"]) for m in rec["messages"])
+
+
+def corpus_drop(
+    rec: Mapping[str, Any], allowed: Iterable[str], exclude_doc: set[str]
+) -> str | None:
+    """문서 하나의 거름 사유(넣으면 None) — 순서: 제외 라벨 → doc_role → 시점 분리 보존 문서(exclude_doc)."""
+    if (rec.get("labels") or {}).get("exclude_reason") is not None:
+        return "excluded_upstream"
+    if (rec.get("metadata") or {}).get("doc_role", "corpus") not in set(allowed):
+        return "doc_role"
+    if rec["id"] in exclude_doc:
+        return "exclude_doc"
+    return None
+
+
+def derived_drop(
+    rec: Mapping[str, Any],
+    *,
+    block: set[str],
+    exclude_doc: set[str],
+    exclude_item: set[tuple[str, Any]],
+    src_role: str,
+    allowed: Iterable[str],
+) -> str | None:
+    """과제 레코드 하나의 거름 사유 — 순서: 원천 문서 doc_role → 보존 단위(registered_unit) → 차단목록(blocklist)."""
+    meta = rec["meta"]
+    if src_role not in set(allowed):
+        return "doc_role"
+    if (
+        meta["source_doc_id"] in exclude_doc
+        or (meta["source_doc_id"], meta["unit_key"]) in exclude_item
+    ):
+        return "registered_unit"
+    if block_hit(rec, block):
+        return "blocklist"
+    return None
+
+
+def block_hit(rec: Mapping[str, Any], block: set[str]) -> bool:
+    qa = rec["meta"].get("qa") or {}
+    k = N.keys(str(qa.get("question") or ""), str(qa.get("answer") or ""))
+    return k["question"] in block or k["question_answer"] in block
+
+
+def sample_rank(doc_id: str) -> str:
+    return hashlib.sha256((SAMPLE_PREFIX + doc_id).encode("utf-8")).hexdigest()
+
+
+def take_sample(ids: list[str], limit: int) -> set[str]:
+    return set(sorted(ids, key=lambda i: (sample_rank(i), i))[:limit])
+
+
+def dataset_ok(name: str) -> bool:
+    return bool(_DATASET.match(name))

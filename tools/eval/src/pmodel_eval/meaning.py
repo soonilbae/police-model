@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` — tool.toml `[measures]` 줄 주석의 기계적 사본(정본은 tool.toml, 공통 §A1).
+
+도구는 실행 때 tool.toml 을 읽지 않으므로(설치본에 없을 수 있음) 사본을 박아 두고, 같은지는 `toolspec --check` 와
+단위 시험이 본다. 손으로 쓴 설명을 더하지 않는다.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    """tool.toml 본문 → {names: {이름: 줄 주석}} (이어지는 주석 줄은 줄바꿈으로 붙임)."""
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names"))
+    names: dict[str, str] = {}
+    last: str | None = None
+    j += 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            last = m.group(1)
+            names[last] = (m.group(2) or "").rstrip()
+        else:
+            c = _COMMENT.match(lines[j])
+            if c and last is not None:
+                names[last] = (names[last] + "\n" + c.group(1).strip()).strip("\n")
+        j += 1
+    return {"names": names}
+
+
+# 아래는 생성물(tool.toml [measures] → 사본). 고칠 때는 tool.toml 을 고치고 다시 옮긴다.
+MEASURES_MEANING: dict[str, Any] = {
+    "names": {
+        "eval.n": "채점한 문항 수(순환 줄이 아니라 문항)",
+        "eval.accuracy": "main: 보기 순환 평균 정확도(문항마다 맞힌 순환 비율의 평균) — easy 면 null",
+        "eval.accuracy_strict": "main: 모든 순환에서 맞힌 문항 비율 — easy 면 null",
+        "eval.accuracy_ci_low": "main: 문항 재표집 부트스트랩 95% 백분위 하한 — easy 면 null",
+        "eval.accuracy_ci_high": "main: 같은 상한 — easy 면 null",
+        "eval.bpb": "easy: 정답 이어쓰기 BPB(문항 평균, 낮을수록 좋음) — main 이면 null",
+        "eval.bpb_ci_low": "easy: 부트스트랩 95% 하한 — main 이면 null",
+        "eval.bpb_ci_high": "easy: 같은 상한 — main 이면 null",
+        "eval.by_task": "과제별 점수 {과제: {n, accuracy|bpb, …, by_exposure{in_training|held_out|external: …}}}",
+        "eval.chance": "우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상",
+        "eval.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok}",
+        "eval.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB)",
+        "eval.ledger": "단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long}} — in = out + Σ dropped",
+        "eval.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
+        "eval.sample": "표본 실행 {limit, units_in, units_taken, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null",
+        "eval.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null",
+        "eval.wall_seconds": "이 실행의 벽시계 초",
+        "eval.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+    }
+}  # GENERATED

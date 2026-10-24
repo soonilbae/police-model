@@ -1,0 +1,83 @@
+# packages/pmodel-testing/stubs/stub-a/tool.toml — spine 수용 시험용 stub 도구(시험 fixture, 제품 도구 아님).
+# 정본 계약: docs/tools/spine.md §5.13. 소유: test-engineer. 제품 도구 목록(tools/*)·workspace 멤버에 들지 않는다.
+# [parameters] 는 pmodel_stub_a.params:MakeParams 에서 생성한 것(spine toolgen 규칙 = ingest toolspec 머리말) — 손으로 고치지 않는다.
+
+[tool]
+name = "stub-a"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false
+entry = "pmodel_stub_a.cli:main"
+precheck = "pmodel_stub_a.checks:precheck"
+postcheck = "pmodel_stub_a.checks:postcheck"
+params_model = "pmodel_stub_a.params:MakeParams"
+commands = ["make"]
+dev_commands = []
+network = false
+cache_ignore = []
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/stub-a/src"]
+
+[[produces]]
+type = "smoke_items"
+role = "items"
+provenance_class = "synthetic"
+parents = []
+postcheck = [
+  "smoke.lines_nfc",
+  "smoke.order_by_id",
+  "smoke.spans_codepoint",
+  "artifact.measures_present",
+  "artifact.resolved_config",
+  "artifact.files_listed",
+]
+
+[precheck]
+items = [
+  "params.schema",
+  "inputs.globs_resolve",
+  "rights.store_allowed",
+  "output.by_key",
+]
+not_applicable = ["inputs.manifest", "edges", "upstream.revoked"]
+
+[parameters]
+source = { type = "string", required = true, pattern = "^[a-z][a-z0-9_]*$", doc = "sources.toml 원천 키" }
+adapter = { type = "string", required = true, pattern = "^[a-z][a-z0-9_]*$", doc = "원천 항목의 adapter(source_entry 가 언제나 옮김)" }
+inputs = { type = "array", required = true, items = "string", min_items = 1, doc = "corpus_dir 기준 상대 glob — 파일 하나 = 청크 하나" }
+id_fields = { type = "array", required = false, items = "object", doc = "원천 항목의 id_fields(source_entry 가 언제나 옮김, 쓰지 않음)" }
+rights = { type = "object", required = false, keys = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"], values = ["deny", "poc_only", "allow"], missing = "deny", doc = "원천 권리 — 빠진 행위 deny" }
+score = { type = "float", required = true, doc = "measures stub-a.score 로 그대로(게이트 시험용)" }
+score_ci = { type = "array", required = false, nullable = true, items = "float", min_items = 2, doc = "[low, high] → measures stub-a.score_ci_low·high" }
+access_tier = { type = "string", required = false, nullable = true, enum = ["easy", "main", "gate_once", "final_heldout"], doc = "있으면 산출물에 access.json {tier} 를 씀(정체성에 듦)" }
+sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 정렬한 원천 파일 앞 N 개, fraction 이면 ceil(p × 전체) 개", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p < 1" }] }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 수 상한(표본 실행)" }
+
+[measures]
+names = [
+  "stub-a.items",                     # 쓴 문항 수
+  "stub-a.score",                     # 파라미터 score 그대로(게이트 시험용)
+  "stub-a.score_ci_low",
+  "stub-a.score_ci_high",
+  "stub-a.wall_seconds",              # 실행 시간(초) — R7 외삽 대조
+  "stub-a.peak_rss_mb",
+  "stub-a.extrapolated_full",         # 표본 실행만: {wall_seconds, peak_rss_mb} 전체 외삽값, 전체 실행은 null
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "tiny 레시피의 params_from_config·sources.toml 값을 고칩니다" }
+input_missing = { class = "input", exit = 2, recovery = "corpus_dir 아래 tiny 원천(stubs/make_corpus.py 가 만듦)을 확인합니다" }
+rights_store_denied = { class = "rights", exit = 2, recovery = "sources.toml 의 그 원천 항목에 store 를 적습니다" }
+network_blocked = { class = "environment", exit = 2, recovery = "오프라인 실행에서 네트워크를 쓰려 했습니다(시험 손잡이 open_socket)" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "도구 결함 — status.json 의 failures 를 봅니다" }
+internal_error = { class = "bug", exit = 1, recovery = "도구 결함 — status.json 의 traceback 을 봅니다" }
+
+[smoke]
+max_seconds = 60
+network = false
+note = "spine 수용 시험(packages/pmodel-testing/tests/test_p0_*.py)이 이 도구를 임시 저장소에 복사해 돌린다"

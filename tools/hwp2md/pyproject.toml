@@ -1,0 +1,22 @@
+[project]
+name = "pmodel-hwp2md"
+version = "0.1.0"
+description = "police-model hwp2md: HWP·HWPX·HML(rhwp)·DOCX·XLSX(표준 라이브러리 판독기) → md_docs (docs/tools/hwp2md.md)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# pmodel-core 를 의존하지 않는다(설계 §2.3 규칙 1): manifest·keyindex 는 _vendor/ 사본.
+# DOCX·XLSX 는 표준 라이브러리 zipfile + expat(D2-0173 ⑪) — 새 의존 없음. pydantic·zstandard 는 이미 lock 에 있음(ingest 와 같은 판 범위).
+dependencies = [
+    "pydantic>=2.6,<3",
+    "zstandard>=0.22",
+]
+
+[project.scripts]
+pmodel-hwp2md = "pmodel_hwp2md.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_hwp2md"]

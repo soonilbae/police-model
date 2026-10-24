@@ -1,0 +1,13 @@
+# v1 에서 이식한 교훈(feedback)
+
+
+- [기계 대조 수단](reference_mechanical_checks.md) — pmodel-testing 계약 시험·spec strict 로드·방언 오라클을 감사 첫 단계로 돌리는 법
+- [지적 번호 남기기](feedback_persist_finding_ids.md) — 재감사가 M2 등 번호로 오므로 감사 끝에 지적 목록을 메모리에 덮어쓴다
+- [최근 감사 지적](project_last_audit.md) — 2026-10-23 spine 2회차 마지막 감사: R1~R13 해소, 새 F1~F6(F1 §5.17 반말 27곳 목록이 휘발 파일에만)
+- [계획 정합 감사 지적](project_plan_audit.md) — 2026-10-23 D2-0166 확인 감사: N2~N13 풀림, 새 P1(status:123 2회차 진행 중)~P8 낮음; N1 사람 대기
+- [hwp2md 감사 지적](project_hwp2md_audit.md) — 계약 H1~H37 · 동결 구현 R2 H38~H54(대부분 R3 에서 해소), R3 H55~H58 해소, R4 H59~H62, R5 H63~H65(H63 D2-0201 중복), 다음 H66
+- [pdf2md 감사 지적](project_pdf2md_audit.md) — 판1 PD1~20·판1.3 PD21~40·구현 v1 PD41~54·v3 PD55~60·계약 판 2 PD61~75(PD61 재추출 쪽 「판 1 그대로」 모순), 다음 PD76
+- [세로 한 줄 감사 지적](project_vslice_audit.md) — 계약 V1~V29 · 구현 R1 I1~I11 · R2 I12~I20(I12 손잡이 산출물 재사용·I13 외삽 단위 이름), 다음 I21
+- [계획 점검 10-24](project_plan_audit_1024.md) — RAG 제외 뒤 전체 점검: H1~H4(H2 KCI 되살림 값 false)·M1~M8·L1~L5·방향 D1~D7; 하위 에이전트는 보고 파일을 못 씀
+- [계획 점검 10-24 2차](project_plan_audit_1024b.md) — CPT 레시피(D2-0210~0212) 뒤: C1~C14(C3 생성 QA 보존 단위 게이트 없음)·방향 E1~E5
+- [spine 정리 회차 감사](project_spine_cleanup_audit.md) — 2026-10-24 D2-0224: SR1~SR17(SR1 pbench 판 2 가 content_id 바꿈·SR2 pbench↔derive 사본), 다음 SR18

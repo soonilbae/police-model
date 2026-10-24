@@ -1,0 +1,168 @@
+# tools/pbench/tool.toml — 계약 판 1(docs/tools/pbench.md §11 초안 그대로 + [errors]·[measures] 문안·[parameters] 생성물).
+# [parameters] 는 pmodel_pbench.params:PbenchParams 에서 생성(`python -m pmodel_pbench toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`, 대조 시험 test_copies_match_tool_toml).
+
+[tool]
+name = "pbench"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false
+image = "pmodel/data-cpu"
+entry = "pmodel_pbench.cli:main"
+precheck = "pmodel_pbench.checks:precheck"
+postcheck = "pmodel_pbench.checks:postcheck"
+params_model = "pmodel_pbench.params:PbenchParams"
+commands = ["ids", "holdout"]          # ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/pbench/src"]
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+[[consumes]]
+type = "text_jsonl"
+role = "text"
+required = true
+commands = ["ids"]   # 명령별 consumes(spine 요구 S4 — 구현됨, D2-0189 ⑤)
+many = true                           # spine 요구 S2
+carries_rights = false
+
+[[consumes]]
+type = "bench_candidates"
+role = "candidates"
+required = true
+commands = ["holdout"]
+many = true
+carries_rights = true
+action = "evaluate"
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+required = true
+commands = ["holdout"]
+carries_rights = false
+
+[[consumes]]
+type = "qa_jsonl"
+role = "external"
+required = false
+commands = ["holdout"]
+many = true
+carries_rights = true
+action = "evaluate"
+
+[[produces]]
+type = "id_registry"
+role = "id_registry"
+commands = ["ids"]
+provenance_class = "derived"
+parents = [{ role = "text", from = "text", carries_rights = false }]
+postcheck = ["layout.unit_shards", "jsonl.parse_utf8", "unit.required_fields", "unit.id_unique", "unit.order_by_id", "unit.enums",
+             "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "eval_suite"
+role = "suite_easy"
+commands = ["holdout"]
+provenance_class = "derived"
+parents = [{ role = "candidates", from = "candidates", carries_rights = true },
+           { role = "external", from = "external", carries_rights = true, optional = true },
+           { role = "registry", from = "registry", carries_rights = false }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "pbench.tier_split_recheck", "pbench.position_balance", "pbench.items_from_candidates", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "eval_suite"
+role = "suite_main"
+commands = ["holdout"]
+provenance_class = "derived"
+parents = [{ role = "candidates", from = "candidates", carries_rights = true },
+           { role = "external", from = "external", carries_rights = true, optional = true },
+           { role = "registry", from = "registry", carries_rights = false }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "pbench.tier_split_recheck", "pbench.position_balance", "pbench.items_from_candidates", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "blocklist"
+role = "blocklist"
+commands = ["holdout"]
+provenance_class = "derived"
+parents = [{ role = "candidates", from = "candidates", carries_rights = true },
+           { role = "external", from = "external", carries_rights = true, optional = true },
+           { role = "registry", from = "registry", carries_rights = false }]
+postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_key", "blocklist.header",
+             "blocklist.norm_declared", "pbench.blocklist_covers", "pbench.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.tiers_implemented", "inputs.manifest", "inputs.not_sample",
+         "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind",
+         "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
+
+[parameters]
+text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] ≥ 1 — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. ids 명령 필수" }
+time_split_after = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-(0[1-9]|1[0-2])$", doc = "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. ids 명령 필수" }
+item_sampling = { type = "object", required = false, nullable = true, fields = { per_statute = "int", police_statute_max = "int", police_ministries = "array[string]" }, doc = "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. ids 명령 필수" }
+source_doc_policy = { type = "string", required = false, nullable = true, enum = ["keep_in_cpt", "remove_held_out"], doc = "ids: 원천 문서 정책 — config holdout.source_doc_policy. ids 명령 필수", implemented = ["keep_in_cpt"] }
+regroup_keys = { type = "array", required = false, nullable = true, items = "string", doc = "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 QA 입력이 있을 때만 뜻이 있음(판 1 해당 없음). ids 명령 필수", implemented = ["doc_id", "case_key", "context_hash", "question_near_dup"] }
+candidates = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 보존 ID id_registry 참조(제어 parent). holdout 명령 필수" }
+external = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래)" }
+tiers = { type = "array", items = "string", default = ["easy", "main"], doc = "holdout: 만들 tier — 판 1 구현은 easy·main", implemented = ["easy", "main"] }
+easy_share = { type = "float", minimum = 0.0, default = 0.5, doc = "holdout: 묶음을 easy 로 보낼 몫(sha256 첫 바이트 < 256 × 값)" }
+position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "holdout: 정답 위치 처리 — config bench.mcq_position. holdout 명령 필수", implemented = ["balanced_cyclic"] }
+seed = { type = "int", minimum = 0, default = 0, doc = "항목 표집·tier 나누기 시드(도구 기본값 0 — 보존 집합을 바꾸는 손잡이)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — ids: 입력마다 단위 해시 순 앞 N 단위 + 보존 바닥, holdout: 입력이 표본이면 전부(공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+
+# 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다.
+[measures]
+names = [
+  "pbench.units",               # ids: 보존 단위 수 {by_reason{time_split, item_sample, group_closure}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}}
+  "pbench.undated",             # ids: 선고일자가 null 이라 시점 판정을 못 한 판례 문서 수(본 문서 범위 — 표본이면 표본 안)
+  "pbench.dangi_converted",     # ids: 선고일자 연도가 4000 이상이라 단기 연호로 보고 2333 을 뺀 판례 수
+  "pbench.date_out_of_range",   # ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수
+  "pbench.police_stratum",      # ids: {statutes = 경찰 소관 묶음 법령 본문 수, items = 그 법령들에서 고른 항목 수}
+  "pbench.case_links",          # ids: 원심판결·연관판결 참조 하나마다 {linked 법원까지 같은 판례와 이음, court_mismatch 번호만 같고 법원이 다른 판례 쌍(이으면 안 되는 것 — 그 수만큼), not_in_corpus 번호가 코퍼스에 없음, unparsed 구간은 있으나 법원·사건번호를 읽지 못함 + 이름이 원심판결이 아닌 원심 구간(원판결 등 — 잇지 않음)}
+  "pbench.groups",              # ids: 보존 단위 묶음 {components 묶음 수, multi_unit 단위 둘 이상인 묶음, size_hist{1, 2, 3–5, 6–10, >10}, context_hash_edges 같은 본문 해시로 이은 간선 수(법령 포함 전체 그래프)}
+  "pbench.suite",               # holdout: tier → 과제 → {n 문항 수, position_counts 정답 자리별 문항 수}
+  "pbench.blocklist",           # holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수}
+  "pbench.ledger",              # 단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}). in = out + Σdropped(공통 §A4)
+  "pbench.sample",              # 표본 실행 {limit, units_in, units_taken, floor_added(ids), no_extrapolation?(외삽을 못 낸 사유)} — 표본이 아니면 null
+  "pbench.extrapolated_full",   # 표본 실행의 전체 외삽(공통 §A3 ③) {basis{by, ratio = 전체 ÷ 표본 단위, inherited = 상류 표본 비율을 이어받음}, wall_seconds = 표본 시간 × ratio, peak_rss_mb, memory_rule = holds_units(base + (표본 peak − base) × ratio), base_rss_mb = 입력을 읽기 전 메모리} — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation
+  "pbench.wall_seconds",        # 이 실행의 벽시계 초
+  "pbench.peak_rss_mb",         # 이 프로세스의 최대 상주 메모리(MB)
+]
+
+# 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(ids 와 holdout 은 받는 키가 다름 — docs/tools/pbench.md §5). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다. 봉인 tier(gate_once·final_heldout)는 판정용 시험 구성이 사람 결정으로 정해진 뒤의 판에서 엽니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(ids 는 ingest register, holdout 은 derive bench 와 pbench ids)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했습니다(메시지에 검사 이름). 상류 도구 결함이면 그 산출물을 만든 단계를 고친 판으로 다시 돌립니다. 평가 후보가 다른 보존 ID 판으로 만들어졌으면 평가 후보를 지금 보존 ID 판(id-registry-v0)으로 다시 만듭니다 — `pmodel run derive_bench`" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 이 단계의 행위(holdout = evaluate)가 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 30
+network = false

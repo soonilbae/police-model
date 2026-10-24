@@ -1,0 +1,8 @@
+# standard 등급(9GB 상태): GPU0 = VLM 서버, 워커 소형 모델은 GPU1·GPU0 남는 몫·CPU
+std_w3_smallgpu1_t4_u09|{"tier":"standard","workers":3,"threads":4,"worker_gpu":"1","vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std_w2_smallgpu1_t4_u06|{"tier":"standard","workers":2,"threads":4,"worker_gpu":"1","vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std_w2_smallgpu1_t4_u06_seq16|{"tier":"standard","workers":2,"threads":4,"worker_gpu":"1","vlm":{"gpu":"0","util":0.06,"max_num_seqs":16}}
+std_w2_smallgpu1_t4_u09_conc8|{"tier":"standard","workers":2,"threads":4,"worker_gpu":"1","max_conc":8,"vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std_w2_smallgpu1_t4_u09_chunk10|{"tier":"standard","workers":2,"threads":4,"worker_gpu":"1","chunk":10,"vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std_mix7_t4_u06|{"tier":"standard","workers":7,"threads":4,"worker_gpu":["0","1","1","1","","",""],"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std_inproc_w1|{"tier":"standard","workers":1,"threads":4,"vlm_inproc":true,"vlm_inproc_gpu":"0"}

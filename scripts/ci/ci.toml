@@ -1,0 +1,234 @@
+# 저장소 검사 기준값 — scripts/ci/*.py 가 읽는다(pre-commit·CI 공통). 기준을 바꿀 때는 이 파일만 고친다.
+#
+# 검사 대상 파일 = git 이 추적하거나 .gitignore 화이트리스트를 통과한 파일
+#   (`git ls-files --cached --others --exclude-standard`). corpus/·output/·work/·dsm/ 는 화이트리스트 밖이라
+#   git 이 들어가 보지도 않는다 — 검사 스크립트도 그 밖을 훑지 않는다.
+#
+# 알려진 공백(known_gap): 지금 위반이지만 고치려면 다른 결정이 먼저 필요한 것. 사유를 반드시 적는다.
+#   - 검사는 알려진 공백을 막지 않지만 매번 건수와 사유를 출력한다(조용히 숨기지 않음).
+#   - 목록이 낡으면(그 glob 에 걸리는 위반이 하나도 없으면) 실패한다 — 고친 뒤 목록에서 지우라는 뜻.
+
+[structure]
+layout_doc = "docs/guides/repository-layout.md"
+layout_heading = "## 2. 제안 트리"            # 이 절 첫 코드 블록의 최상위 항목이 저장소 최상위의 정본
+layout_excluded_marker = "여기부터 git 에서 제외"  # 이 줄 아래 최상위 항목 = git 에서 빠져야 하는 것
+gitignore = ".gitignore"
+testing_src = "packages/pmodel-testing/src"  # workspace·도구 목록은 계약 시험 키트(pmodel_testing.repo)를 그대로 부른다
+license_file = "LICENSE"
+license_spdx = "Apache-2.0"                  # 모든 member pyproject [project].license 와 같아야 함
+license_file_markers = ["Apache License", "Version 2.0"]
+notice_file = "NOTICE"
+# tools/<이름>/ 에 꼭 있어야 하는 것({name} = 디렉터리 이름). layout §3 표의 configs/default.yaml·tiny.yaml 은
+# 지금 도구(ingest)에 없어 넣지 않았다 — 문서와 실제 중 어느 쪽을 맞출지는 조율자 결정(S3 보고).
+tool_required = ["pyproject.toml", "README.md", "tool.toml", "src/pmodel_{name}/__init__.py", "tests"]
+tool_dir_skip = ["_template"]
+member_required = ["pyproject.toml"]
+same_version_glob = "tools/*/pyproject.toml"  # 도구 판은 저장소 단일 버전(D2-0012)
+
+# 구조 검사의 알려진 공백 — rule 을 적으면 그 규칙의 위반만 덮는다(같은 파일의 다른 위반은 그대로 보고)
+[[structure.known_gap]]
+glob = "docs/guides/사용자시나리오.md"
+rule = "non-ascii-name"
+reason = "조율자 결정 D2-0141: 에이전트 정의·README·장부 역사가 이 이름을 가리켜 바꾸지 않음"
+
+[large_files]
+max_bytes = 1048576                          # 1 MiB(layout §5·공학 관행 「≥ 1 MB」 차단)
+# 사유를 적어 하나씩 허용: { path = "…", reason = "…" }
+allow = []
+
+[secrets]
+allow_marker = "pmodel: allow-secret"        # 같은 줄에 이 표시가 있으면 넘김(시험 fixture 설명 등)
+max_scan_bytes = 2097152
+# 이름 = 정규식. 값 자체를 출력하지 않는다(앞 4자 + 길이만).
+[secrets.patterns]
+private_key = '-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'
+aws_access_key = '\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'
+github_token = '\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b'
+huggingface_token = '\bhf_[A-Za-z0-9]{30,}\b'
+llm_api_key = '\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}'
+slack_token = '\bxox[abprs]-[A-Za-z0-9-]{10,}'
+google_api_key = '\bAIza[0-9A-Za-z_-]{35}\b'
+assigned_secret = '''(?i)\b(?:api[_-]?key|secret[_-]?key|service[_-]?key|access[_-]?token|auth[_-]?token|password|passwd)\b["']?\s*[:=]\s*["'][A-Za-z0-9+/=_%.-]{20,}["']'''
+
+[license_header]
+required = "SPDX-License-Identifier: Apache-2.0"
+within_lines = 5                             # shebang·vendored 머리 두 줄 다음에 와도 되게
+skip_empty = true                            # 빈 __init__.py 는 넘김
+include = ["packages/**/*.py", "tools/**/*.py", "tests/**/*.py", "scripts/**/*.py", "scripts/**/*.sh"]
+exclude = ["scripts/research/**"]            # 날짜별 일회성 분석 스크립트 — 배포 코드가 아님
+
+[[license_header.known_gap]]
+glob = "tools/ingest/src/**"
+reason = "도구 소스 digest 가 derivation_key 에 들어간다 — 머리줄 한 줄로 ingest 산출물 전부 캐시 미적중. 다음 ingest 변경 때 함께"
+
+[[license_header.known_gap]]
+glob = "packages/pmodel-core/src/pmodel_core/manifest.py"
+reason = "도구가 바이트 그대로 복사해 쓴다(vendored) — 고치면 복사본 재복사와 ingest 재실행이 따라옴"
+
+[[license_header.known_gap]]
+glob = "packages/pmodel-core/src/pmodel_core/keyindex.py"
+reason = "manifest.py 와 같음(vendored 대상)"
+
+[[license_header.known_gap]]
+glob = "tools/pdf2md/src/pmodel_pdf2md/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(pdf2md 계약 판 1.3, D2-0183)"
+
+[[license_header.known_gap]]
+glob = "tools/pdf2md/src/pmodel_pdf2md/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/hwp2md/src/pmodel_hwp2md/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(hwp2md 계약 판 1, D2-0173)"
+
+[[license_header.known_gap]]
+glob = "tools/hwp2md/src/pmodel_hwp2md/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/pbench/src/pmodel_pbench/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 pbench 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/pbench/src/pmodel_pbench/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/prep/src/pmodel_prep/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 prep 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/prep/src/pmodel_prep/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/derive/src/pmodel_derive/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 derive 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/derive/src/pmodel_derive/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/mix/src/pmodel_mix/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 mix 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/mix/src/pmodel_mix/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/ckpt/src/pmodel_ckpt/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 ckpt 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/ckpt/src/pmodel_ckpt/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/cpt/src/pmodel_cpt/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 cpt 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/cpt/src/pmodel_cpt/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/eval/src/pmodel_eval/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 eval 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/eval/src/pmodel_eval/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[types_toml]
+types = "packages/pmodel-core/src/pmodel_core/spec/types.toml"
+spine_src = "packages/pmodel-core/src"       # 타입 사전은 spine 로더(strict)로도 읽는다 — 규칙을 두 번 쓰지 않게
+toml_glob = "**/*.toml"                      # 대상 파일 중 이 모양은 모두 TOML 문법 검사
+
+[portability]
+# 사람 결정 D2-0154 ④ — 단계 1(반입·ingest) 뒤에는 원본 보관소가 옮겨지거나 사라져도 이후 단계가 그대로 돌아야 한다.
+# 실행 입력은 corpus/(상대 경로)와 output/ 뿐, 보관소 경로는 반입 기록(_intake)·basis_note·주석의 정보로만.
+sources_glob = ["recipes/*/sources.toml"]
+# 원천 행의 위치 키(점 = 표 안의 키). 값이 표면 그 아래 문자열 전부. corpus 기준 상대 경로 — 절대 경로·`..`·빈 값 금지.
+# 이 밖의 키에 절대 경로가 나오면 [absolute-path] 로 잡는다(새 위치 키가 이 목록에서 조용히 빠지지 않게).
+location_keys = ["location", "attachments", "join.index", "split_index.path"]
+# 원본 보관소(읽기 전용, D2-0007·D2-0154 ③). 이 문자열이 코드·선언·산출물 manifest 값에 나오면 위반.
+archives = ["/raid/Research/dsm/source", "/DATA/raw-data", "/DATA/raw-data-agent", "/DATA/manual.tar"]
+scan_include = ["recipes/**", "packages/**", "tools/**"]
+scan_exclude = ["docs/**", "**/_intake/**"]
+ignore_keys = ["basis_note"]                 # 이 키 아래 값은 근거 기록(정보) — 보관소 경로를 적어도 된다
+output_dir = "output"                        # 출력 루트 기본값(PMODEL_OUTPUT > pmodel.toml output_dir > 이 값)
+manifest_glob = "**/manifest.json"           # 출력 루트 아래에서 보는 산출물 manifest
+
+[ruff]
+# ruff check·ruff format --check 범위. scripts/research 는 일회성 분석이라 뺀다.
+paths = ["packages", "tools", "tests", "scripts"]
+exclude = ["scripts/research"]
+
+# ruff 의 알려진 공백 — rule = "check" 또는 "format" 이면 그 모드에서만 빼고, 비우면 둘 다 뺀다.
+# 빠진 파일도 따로 재어 건수·사유를 출력하고, 전체 검사에서 그 모드 위반이 0건이면 낡은 목록으로 실패한다.
+# 파일 하나는 위에서부터 첫 항목에만 걸린다(순서 = 우선순위 — 좁은 항목을 먼저).
+[[ruff.known_gap]]
+glob = "packages/pmodel-core/src/pmodel_core/manifest.py"
+rule = "format"
+reason = "도구가 바이트 그대로 복사해 쓴다(vendored) — 다시 쓰면 복사본 재복사와 ingest 재실행이 따라옴(check 는 위반 0 이라 그대로 잰다)"
+
+[[ruff.known_gap]]
+glob = "packages/pmodel-core/src/pmodel_core/keyindex.py"
+rule = "format"
+reason = "manifest.py 와 같음(vendored 대상)"
+
+[[ruff.known_gap]]
+glob = "tools/pdf2md/src/pmodel_pdf2md/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py·partial.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐. hwp2md 사본(tools/hwp2md/src/pmodel_hwp2md/_vendor/)도 같은 상태 — 그 행은 hwp2md 팀 몫"
+
+[[ruff.known_gap]]
+glob = "tools/hwp2md/src/pmodel_hwp2md/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py·partial.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(hwp2md 계약 판 1, D2-0173)"
+
+[[ruff.known_gap]]
+glob = "tools/pbench/src/pmodel_pbench/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 pbench, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/prep/src/pmodel_prep/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 prep, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/derive/src/pmodel_derive/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 derive, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/mix/src/pmodel_mix/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 mix, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/ckpt/src/pmodel_ckpt/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 ckpt, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/cpt/src/pmodel_cpt/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 cpt, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "tools/eval/src/pmodel_eval/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py·access.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(세로 한 줄 eval, D2-0189)"
+
+[[ruff.known_gap]]
+glob = "packages/pmodel-core/src/**"
+rule = "format"
+reason = "ruff format 을 적용하면 spine 코드 줄이 상한 6,000(D2-0147)을 넘는다 — lint(check)는 그대로"
+
+[[ruff.known_gap]]
+glob = "tools/ingest/src/**"
+reason = "도구 소스 digest 가 derivation_key 에 들어간다 — 한 바이트만 바꿔도 ingest 산출물 전부 캐시 미적중. 다음 ingest 변경 때 함께"

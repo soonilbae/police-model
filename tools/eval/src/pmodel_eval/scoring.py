@@ -1,0 +1,261 @@
+# SPDX-License-Identifier: Apache-2.0
+"""채점 규칙(docs/tools/eval.md §3 ②~⑤·⑧) — 순수 파이썬. 엔진은 `Scorer`(이어쓰기 로그 확률)만 주입받는다.
+
+- 렌더 `render-1`: `질문: {question}\\n` + 보기마다 `{문자}. {보기}\\n` + `답:` (닫힌 책·0-shot)
+- 보기 문자 우도(main): 보기마다 이어쓰기 `" " + 문자` 의 로그 확률 합(프롬프트 id + 이어쓰기 id 를 따로 인코딩해 이음).
+  가장 큰 것(같으면 앞 자리)이 고른 답. 보기 순환: r = 0…k−1, 순환 r 의 j 번째 자리 = 원래 보기 (j − r) mod k
+  (정답 자리 c → (c + r) mod k). results 한 줄 = (문항, 순환).
+- 정답 BPB(easy): 이어쓰기 `" " + 정답 문자열` 의 음의 로그 확률 합 ÷ (ln 2 × 이어쓰기 UTF-8 바이트 수).
+- 집계: 과제별 평균과 문항 단위 재표집 부트스트랩 95% 백분위 CI(반복 bootstrap_n, 시드 `random.Random(f"{ci_seed}:{과제}")`).
+  main 문항 점수 = 맞힌 순환 비율(accuracy), 모든 순환에서 맞힘 = accuracy_strict. easy 과제 점수 = 문항 BPB 평균.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol
+
+RENDER = "render-1"
+HARNESS_VERSION = "eval-1"
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+LN2 = math.log(2.0)
+
+
+class Scorer(Protocol):
+    def logprobs(
+        self, requests: Sequence[tuple[list[int], list[int]]]
+    ) -> list[tuple[float, int, bool]]:
+        """(프롬프트 id, 이어쓰기 id) 마다 (이어쓰기 로그 확률 합, 이어쓰기 토큰 수, 모든 토큰이 argmax 인가)."""
+        ...
+
+
+def render(question: str, options: Sequence[str]) -> str:
+    lines = [f"질문: {question}"] + [f"{LETTERS[i]}. {o}" for i, o in enumerate(options)]
+    return "\n".join(lines) + "\n답:"
+
+
+def rotate(options: Sequence[Any], r: int) -> list[Any]:
+    k = len(options)
+    return [options[(j - r) % k] for j in range(k)]
+
+
+def argmax_first(values: Sequence[float]) -> int:
+    best = 0
+    for i in range(1, len(values)):
+        if values[i] > values[best]:
+            best = i
+    return best
+
+
+def _row(
+    item: dict[str, Any],
+    idx: int,
+    r: int,
+    prompt: str,
+    outs: list[dict[str, Any]],
+    expected: str,
+    extracted: str | None,
+    reward: float,
+    metric: str,
+    ci_seed: int,
+) -> dict[str, Any]:
+    return {
+        "problem_idx": idx,
+        "repeat": r,
+        "reward": reward,
+        "item_id": item["id"],
+        "native_id": item.get("native_id") or item["id"],
+        "task": item["task"],
+        "prompt": prompt,
+        "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "chat_line": None,
+        "gen_config": {"temperature": None, "top_p": None, "max_tokens": 0, "seed": ci_seed},
+        "condition": {"mode": "closed"},
+        "model_output": outs,
+        "expected_answer": expected,
+        "extracted_answer": extracted,
+        "scoring_details": {"judge": None, "rotation": r},
+        "metadata": {"category": item["task"], "metric": metric},
+    }
+
+
+def score(
+    items: Sequence[dict[str, Any]],
+    tier: str,
+    scorer: Scorer,
+    encode: Callable[[str], list[int]],
+    *,
+    ci_seed: int,
+) -> list[dict[str, Any]]:
+    """문항(id 순) → results 줄((problem_idx, repeat) 순). tier easy = BPB, 그 밖 = 보기 문자 우도 + 순환."""
+    reqs: list[tuple[list[int], list[int]]] = []
+    plan: list[
+        tuple[int, int, str, list[str], str]
+    ] = []  # (문항 idx, 순환, prompt, 이어쓰기들, 기대 답)
+    for idx, it in enumerate(items):
+        opts = [o["text"] for o in it["prompt"]["options"]]
+        k = len(opts)
+        c = int(it["answer"]["choice_index"])
+        if tier == "easy":
+            prompt = render(it["prompt"]["question"], opts)
+            conts = [" " + it["answer"]["text"]]
+            plan.append((idx, 0, prompt, conts, it["answer"]["text"]))
+        else:
+            for r in range(k):
+                prompt = render(it["prompt"]["question"], rotate(opts, r))
+                conts = [" " + LETTERS[j] for j in range(k)]
+                plan.append((idx, r, prompt, conts, LETTERS[(c + r) % k]))
+        for _i, _r, prompt, conts, _e in plan[-(1 if tier == "easy" else k) :]:
+            p_ids = encode(prompt)
+            reqs += [(p_ids, encode(cont)) for cont in conts]
+    res = scorer.logprobs(reqs)
+    rows, pos = [], 0
+    for idx, r, prompt, conts, expected in plan:
+        got = res[pos : pos + len(conts)]
+        pos += len(conts)
+        outs = [
+            {"continuation": c, "sum_logits": s, "num_tokens": n, "is_greedy": g}
+            for c, (s, n, g) in zip(conts, got, strict=True)
+        ]
+        if tier == "easy":
+            reward = bpb(outs[0]["sum_logits"], outs[0]["continuation"])
+            rows.append(
+                _row(items[idx], idx, r, prompt, outs, expected, None, reward, "bpb", ci_seed)
+            )
+        else:
+            pick = LETTERS[argmax_first([o["sum_logits"] for o in outs])]
+            rows.append(
+                _row(
+                    items[idx],
+                    idx,
+                    r,
+                    prompt,
+                    outs,
+                    expected,
+                    pick,
+                    1.0 if pick == expected else 0.0,
+                    "accuracy",
+                    ci_seed,
+                )
+            )
+    return rows
+
+
+def too_long_ids(
+    items: Sequence[dict[str, Any]], tier: str, encode: Callable[[str], list[int]], max_len: int
+) -> set[str]:
+    """렌더한 프롬프트 + 이어쓰기 토큰 수가 max_len 을 넘는 순환이 하나라도 있는 문항 id(자르지 않고 뺌 — eval.md §3 ⑧)."""
+    out: set[str] = set()
+    for it in items:
+        opts = [o["text"] for o in it["prompt"]["options"]]
+        k = len(opts)
+        if tier == "easy":
+            pairs = [(render(it["prompt"]["question"], opts), [" " + it["answer"]["text"]])]
+        else:
+            pairs = [
+                (
+                    render(it["prompt"]["question"], rotate(opts, r)),
+                    [" " + LETTERS[j] for j in range(k)],
+                )
+                for r in range(k)
+            ]
+        if any(len(encode(p)) + len(encode(c)) > max_len for p, cs in pairs for c in cs):
+            out.add(it["id"])
+    return out
+
+
+def bpb(sum_logits: float, continuation: str) -> float:
+    return -sum_logits / (LN2 * len(continuation.encode("utf-8")))
+
+
+def bootstrap_ci(values: Sequence[float], n: int, seed: str) -> tuple[float | None, float | None]:
+    if not values:
+        return None, None
+    rng = random.Random(seed)
+    m = len(values)
+    means = sorted(math.fsum(rng.choices(values, k=m)) / m for _ in range(n))
+    return means[int(0.025 * (n - 1))], means[int(round(0.975 * (n - 1)))]
+
+
+def aggregate(
+    rows: Sequence[dict[str, Any]],
+    items: Sequence[dict[str, Any]],
+    tier: str,
+    *,
+    bootstrap_n: int,
+    ci_seed: int,
+) -> dict[str, Any]:
+    """results 줄 → {scores{과제}, chance, overall, by_task(노출 표지별 포함)} — bundle·measures·rescore 가 같이 씀."""
+    per_item: dict[int, list[float]] = {}
+    for row in rows:
+        per_item.setdefault(row["problem_idx"], []).append(float(row["reward"]))
+    by_task: dict[str, list[int]] = {}
+    for idx in sorted(per_item):
+        by_task.setdefault(items[idx]["task"], []).append(idx)
+    easy = tier == "easy"
+
+    def item_score(idx: int) -> float:
+        v = per_item[idx]
+        return sum(v) / len(v)
+
+    def block(idxs: list[int], seed: str) -> dict[str, Any]:
+        vals = [item_score(i) for i in idxs]
+        lo, hi = bootstrap_ci(vals, bootstrap_n, seed)
+        mean = sum(vals) / len(vals) if vals else None
+        if easy:
+            return {"n": len(idxs), "bpb": mean, "ci_low": lo, "ci_high": hi}
+        strict = [1.0 if all(x == 1.0 for x in per_item[i]) else 0.0 for i in idxs]
+        return {
+            "n": len(idxs),
+            "accuracy": mean,
+            "accuracy_strict": sum(strict) / len(strict) if strict else None,
+            "ci_low": lo,
+            "ci_high": hi,
+        }
+
+    scores = {t: block(ix, f"{ci_seed}:{t}") for t, ix in sorted(by_task.items())}
+    overall = block(sorted(per_item), f"{ci_seed}:__all__")
+    detail: dict[str, Any] = {}
+    for t, ix in sorted(by_task.items()):
+        groups: dict[str, list[int]] = {}
+        for i in ix:
+            groups.setdefault(str((items[i].get("exposure") or {}).get("source_text")), []).append(
+                i
+            )
+        detail[t] = {
+            **scores[t],
+            "by_exposure": {g: block(gi, f"{ci_seed}:{t}:{g}") for g, gi in sorted(groups.items())},
+        }
+    chance = None
+    if not easy and per_item:
+        ks = [1.0 / len(items[i]["prompt"]["options"]) for i in sorted(per_item)]
+        chance = sum(ks) / len(ks)
+    return {"scores": scores, "chance": chance, "overall": overall, "by_task": detail}
+
+
+def rescore_rows(rows: Sequence[dict[str, Any]]) -> list[str]:
+    """eval.rescore 의 줄 단위 몫 — sum_logits 로 고른 답·reward 를 다시 계산해 줄과 같음."""
+    probs = []
+    for row in rows:
+        outs = row["model_output"]
+        if row["metadata"]["metric"] == "bpb":
+            want = bpb(outs[0]["sum_logits"], outs[0]["continuation"])
+            if want != row["reward"]:
+                probs.append(
+                    f"eval.rescore: {row['item_id']} BPB {row['reward']} ≠ 다시 계산 {want}"
+                )
+        else:
+            pick = LETTERS[argmax_first([o["sum_logits"] for o in outs])]
+            if (
+                pick != row["extracted_answer"]
+                or (1.0 if pick == row["expected_answer"] else 0.0) != row["reward"]
+            ):
+                probs.append(
+                    f"eval.rescore: {row['item_id']} 순환 {row['repeat']} 의 고른 답·reward 가 sum_logits 와 맞지 않음"
+                )
+        if len(probs) >= 3:
+            break
+    return probs

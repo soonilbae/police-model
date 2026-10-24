@@ -1,0 +1,2 @@
+- [lawcorpus 원천 숨은 모양](project_lawcorpus_source_quirks.md) — 판례 머리줄 973·JS 스텁 15·확장자 위장·첨부에만 본문 739 + ingest 산출의 GFM 행 접힘·빈 표제 삭제
+- [스캔 도구 함정](feedback_scan_tooling.md) — pkill -f 자기 살해·py3.14 forkserver·무한 정규식·재실행 중 산출 삭제

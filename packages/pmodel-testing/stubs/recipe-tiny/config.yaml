@@ -1,0 +1,32 @@
+# tiny 레시피 설정값 — spine 수용 시험 전용. 기준값은 여기 한 곳(gates.toml 은 threshold_ref 로 참조).
+schema_version: 1
+
+project:
+  purpose: poc                 # poc | deploy (A18 은 config.local.yaml 로 deploy)
+
+compute:
+  offline: true
+  network_stages: [collect]
+  extrapolation_alert_factor: 2.0
+  external_gpu:
+    enabled: false
+    executor: ssh
+    host: null
+    gpus: null
+    gpu_memory_gb: null
+    stages: [make]
+
+sources:
+  use:
+    tiny: true
+
+stub:
+  enabled: true
+  score: 0.8
+  score_ci: [0.7, 0.9]
+  tiers: {easy: easy, main: main, gate: gate_once, final: final_heldout}
+
+gates_tiny:
+  items_min: 3                 # make.items_min(blocking)
+  accuracy_advisory: 0.5       # evaluate.accuracy(advisory)
+  accuracy_min: 0.1            # pilot.accuracy_min(blocking, frozen)

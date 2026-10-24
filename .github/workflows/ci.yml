@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+# CI 뼈대(P0 저장소 골격) — 아직 원격에 연결하지 않았다. 잡 이름은 layout 「공학 관행」 CI(PR) 목록과 같다.
+#
+# - 검사 기준값은 scripts/ci/ci.toml, ruff 규칙은 pyproject.toml [tool.ruff] — 여기에는 값을 두지 않는다.
+# - 검사 스크립트는 stdlib 만 쓰고 `python3 -I` 로 돈다(pre-commit 과 같은 스크립트, 범위만 저장소 전체).
+# - 내려받기는 `uv sync --locked` 한 번뿐이고, 그 뒤 명령은 전부 `--offline`, 시험은 소켓 차단(pytest-socket).
+# - 외부 action 은 판 태그로 적었다. 원격 연결 때 commit sha 로 고정한다(layout 「판 고정」: git 의존은 sha).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"     # 설계 판(layout §1 한 장 요약 3). 개발 기계는 3.14
+  UV_PYTHON: "3.12"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-packages
+      - name: ruff check
+        run: uv run --offline --frozen python -I scripts/ci/run_ruff.py check
+      - name: ruff format --check
+        run: uv run --offline --frozen python -I scripts/ci/run_ruff.py format
+
+  # 시험은 두 잡 — 둘 다 PR 마다 돌고 둘 다 통과해야 한다(기본에서 빠진 slow 도 매 PR 검사, 약해지지 않음).
+  # 마커 정본은 pyproject.toml [tool.pytest.ini_options]. -m 은 마지막 것만 이긴다 — `slow or not slow` 는 gpu·network 까지 넣는다.
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-packages
+      - name: pytest 기본(오프라인 · 소켓 차단 · addopts 마커 not gpu and not network and not slow)
+        run: uv run --offline --frozen pytest -q --disable-socket
+
+  pytest-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-packages
+      - name: pytest 전체(slow 포함 — 음성 대조 · tiny 저장소 종단; gpu·network 는 계속 뺌)
+        run: uv run --offline --frozen pytest -q --disable-socket -m "not gpu and not network"
+
+  lock-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: uv.lock 이 pyproject 들과 맞는지(갱신하지 않음)
+        run: uv lock --check
+
+  structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_structure.py
+
+  portability:
+    # 사람 결정 D2-0154 ④ — 원본 보관소가 옮겨져도 이후 단계가 돌아야 한다. output/ 은 git 밖이라 CI 에서는
+    # 「잴 것 없음」으로 출력하고 sources 위치·코드·선언 파일만 잰다(산출물 manifest 는 개발 기계의 pre-commit 이 잰다).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_portability.py
+
+  license-header:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_license_header.py
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_secrets.py
+
+  large-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_large_files.py
+
+  types-toml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 -I scripts/ci/check_types_toml.py

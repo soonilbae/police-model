@@ -1,0 +1,8 @@
+# D2-0059 ③: 골든·smoke fixture 는 합성본만 커밋한다. 실제 원천 발췌·그 변형·그 기대 출력은 git 제외.
+#   커밋 대상 = make_synthetic.py(순수 합성 생성기 + 손 도출 기대값). 시험 test_ingest_v3_hygiene.py 가 git check-ignore 로 확인.
+corpus/
+corpus_synth/
+.corpus_stamp.json
+expected/
+# 실제 원천 발췌 생성기 — 기대값(LAW_EXPECT 등)에 원천 문장이 들어 있어 이것도 발췌다
+make_fixtures.py

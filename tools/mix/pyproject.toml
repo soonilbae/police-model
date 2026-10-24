@@ -1,0 +1,19 @@
+[project]
+name = "pmodel-mix"
+version = "0.1.0"
+description = "police-model mix (docs/tools/mix.md)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# pmodel-core 를 의존하지 않는다(설계 §2.3 규칙 1). 의존은 docs/design/vertical-slice.md §A2.
+dependencies = [
+    "pydantic>=2.6,<3",
+    "zstandard>=0.22",
+    "tokenizers==0.23.2",  # train-hf 이미지와 같은 판(A8)
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_mix"]

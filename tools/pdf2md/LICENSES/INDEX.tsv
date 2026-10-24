@@ -1,0 +1,27 @@
+name	version	license	sha256	file
+mineru	4.0.11	MinerU Open Source License (Apache-2.0 + 추가 조건 3)	2d9aeb5d15159329a20dd804f251c64860ba954fbd26ec02f802220e6d71cf5c	mineru-4.0.11/LICENSE.md
+mineru	4.0.12	MinerU Open Source License (Apache-2.0 + 추가 조건 3)	2d9aeb5d15159329a20dd804f251c64860ba954fbd26ec02f802220e6d71cf5c	mineru-4.0.12/LICENSE.md
+docvortex	0.5.12	MIT	ff54576f0fa4b4a677eaf63497a546d78502398d6c9dddb0984cfa02e5294d3b	docvortex-0.5.12/LICENSE.md
+docvortex	0.5.16	MIT (배포판에 동봉 이미지 코드 원문 없음 — 메타데이터 표기는 MIT AND Apache-2.0 AND BSD-3-Clause)	ff54576f0fa4b4a677eaf63497a546d78502398d6c9dddb0984cfa02e5294d3b	docvortex-0.5.16/LICENSE.md
+docvortex	0.5.12	BSD-3-Clause	6e164be54cbbcc6b75f9cc47d69ebf35ed474ad20f2f400998bf770095643e33	docvortex-0.5.12/licenses/image/LICENSE-CAROTENE
+docvortex	0.5.12	Apache-2.0	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	docvortex-0.5.12/licenses/image/LICENSE-OPENCV
+docvortex	0.5.12	(동봉 코드 출처 설명)	1e65a288506ab65bf05f8ceac423dcb0f953c4c84c11481c079bdc0db0bb3d51	docvortex-0.5.12/licenses/image/README.md
+mineru-vl-utils	2.0.5	Apache-2.0	0b0c9cbb9e9f032856deef12e761c0661f14fdbaf88753bb1e1c68d1f7e5a3da	mineru-vl-utils-2.0.5/LICENSE.md
+pypdfium2	5.14.0	Apache-2.0	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	pypdfium2-5.14.0/LICENSES/Apache-2.0.txt
+pypdfium2	5.14.0	BSD-3-Clause	a6d11f0694c0137e9b02924b9d33a159f6c72f220fa4655bb2e1ea3654377d39	pypdfium2-5.14.0/LICENSES/BSD-3-Clause.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	419896aea50c15d6e40c5b4baf4bd346f78223b9a354c7357ad00262afdc08ec	pypdfium2-5.14.0/LICENSES/CC-BY-4.0.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/abseil.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	c110d3ea2ad77467ce0dcff7d3337e6c8be8049a5103f4b9bd5fd911a77972e5	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/agg23.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/fast_float.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/freetype.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/icu.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	7312b68c5b25e9bf2b828706fb4e29588f22705112f411fd42e1f7d84c3d139a	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/lcms.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/libjpeg_turbo.ijg
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/libjpeg_turbo.md
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	c5ab0890a737c2dfa7ba675036554f6d17741d98629b0c2a145354d00617e6b2	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/libopenjpeg.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/libpng.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/llvm-libc.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	ba26c1263131696b86c10496b5066b918a20b7161822a80c274d0080105f6c93	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/pdfium-binaries.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	961eacd9633fff6d051db7208b755e9210e30efac7adec3e6a6d52798f0ccf0e	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/pdfium.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/simdutf.txt
+pypdfium2	5.14.0	(PDFium 빌드 구성 요소 — 원문 파일 이름의 라이선스)	33fd641c9f3b0e0be64bc78fea9e94807674cdd70c48477599226cb8956565fe	pypdfium2-5.14.0/data/linux_x64/BUILD_LICENSES/zlib.txt

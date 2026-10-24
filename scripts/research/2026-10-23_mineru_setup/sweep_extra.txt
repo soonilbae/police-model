@@ -1,0 +1,6 @@
+# 스레드 상한 유무(CPU 워커 2개) · 큰 PDF 처리 창 크기(교재 앞 120쪽, GPU1 워커 1개)
+std3_w2_cpu_nocap_u06|{"tier":"standard","workers":2,"threads":-1,"worker_gpu":"","vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std3_w2_cpu_t4_u06|{"tier":"standard","workers":2,"threads":4,"worker_gpu":"","vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std3_big120_win64_gpu1|{"tier":"standard","workers":1,"threads":4,"worker_gpu":"1","samples":"big120","window":64,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std3_big120_win16_gpu1|{"tier":"standard","workers":1,"threads":4,"worker_gpu":"1","samples":"big120","window":16,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std3_big120_chunk30_w4gpu1|{"tier":"standard","workers":4,"threads":4,"worker_gpu":"1","samples":"big120","chunk":30,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}

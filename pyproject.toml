@@ -1,0 +1,47 @@
+# 저장소 루트 — 패키지가 아니다. uv workspace 와 개발 도구 설정만 둔다.
+# 실행 환경 lock 은 이미지 단위(containers/<image>/uv.lock)이고, 여기 uv.lock 은 workspace(spine + data-cpu 도구) 것이다.
+[tool.uv.workspace]
+members = ["packages/*", "tools/ingest", "tools/pdf2md", "tools/hwp2md", "tools/pbench", "tools/prep", "tools/derive", "tools/mix", "tools/ckpt", "tools/cpt", "tools/eval"]
+
+[tool.uv]
+# 설계는 Python 3.12(environments 를 3.12 로 좁히는 것은 이미지 고정 때). 지금 개발 기계는 3.14 로 돈다.
+required-version = ">=0.5"
+# mix 의 tokenizers==0.23.2(docs/design/vertical-slice.md §A2·§A8)가 끌어오는 hf-xet 은 오프라인 lock 에서 3.14 용(cp314t) 휠 메타데이터를 찾다 실패한다
+# (uv 캐시엔 cp38-abi3 메타만 — train-hf 이미지 lock 과 같은 1.7.0). 판을 train-hf 와 같게 묶고 메타데이터를 선언한다(hf-xet 1.7.0 은 필수 의존 없음).
+# 조율자 지시(게시판 27번 구현 회차, 2026-10-23) — 구현 A 가 적용.
+constraint-dependencies = ["hf-xet==1.7.0", "huggingface-hub==1.33.0"]
+
+[[tool.uv.dependency-metadata]]
+name = "hf-xet"
+version = "1.7.0"
+requires-dist = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "pytest-socket>=0.7,<1",
+    "ruff>=0.6,<1",
+]
+
+[tool.pytest.ini_options]
+# 기본 `pytest -q` = 빠른 묶음(slow 제외). 전체 = `pytest -q -m "not gpu and not network"` — -m 은 마지막 것만 이긴다.
+# `-m "slow or not slow"` 는 gpu·network 까지 넣으므로 쓰지 않는다. CI 는 둘 다 돈다(.github/workflows/ci.yml pytest · pytest-full).
+addopts = "--strict-markers -m 'not gpu and not network and not slow'"
+markers = [
+    "gpu: GPU 가 있어야 도는 시험(nightly)",
+    "network: 네트워크가 있어야 도는 시험",
+    "slow: 오래 걸리는 시험(음성 대조 — 제품 사본을 깨뜨려 하위 pytest 를 띄움 · tiny 저장소 종단 — 임시 저장소에서 CLI 로 단계를 돌림). 기본 실행에서 빠지고 전체 명령(-m 'not gpu and not network')·CI 전체 잡에서 돈다",
+]
+testpaths = ["packages", "tools", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "PLC0415", "S301", "T20"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "N812"]  # 테스트는 모듈을 한 글자 별칭(M·C·S)으로 부른다
+"scripts/**" = ["T20"]

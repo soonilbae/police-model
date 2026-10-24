@@ -1,0 +1,6 @@
+{
+  "fx_gate": {
+    "n_min": 30,
+    "score_min": 0.5
+  }
+}

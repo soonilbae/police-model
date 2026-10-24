@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: Apache-2.0
+"""오류 이름 → {class, exit, recovery} — tool.toml [errors] 의 기계적 사본(`toolspec --check` 와 단위 시험이 대조).
+
+status.json 의 error_type 은 이 이름 가운데 하나다. 메시지 = 무엇이 / 왜, recovery = 어떻게.
+"""
+
+from __future__ import annotations
+
+ERRORS: dict[str, dict[str, object]] = {
+    "param_invalid": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 cpt.tiny_wiring·compute·base_model.training_method 를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+    },
+    "param_value_not_implemented": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, training_method = full). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
+    },
+    "input_missing": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력 산출물(학습 데이터 binidx·시작 체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(mix·ckpt import)를 먼저 돌리고 레시피 참조를 확인합니다",
+    },
+    "input_is_sample": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다",
+    },
+    "input_invalid": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력 산출물이 타입 경계 검사(차단 적용 계보·EOS 종결·색인 일치 등)를 통과하지 못했습니다. 메시지의 검사 이름을 보고 그 입력을 만든 단계(mix·ckpt)를 고친 판으로 다시 돌립니다",
+    },
+    "edges_tokenizer_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "학습 데이터와 시작 체크포인트의 토크나이저(tokenizer_line·문서 구분 토큰)가 다르거나, 이 인터프리터의 tokenizers 가 probe 를 다르게 인코딩합니다. mix 를 그 체크포인트의 토크나이저 산출물로 다시 돌리거나, train-hf 이미지의 tokenizers 판(0.23.2)을 확인합니다",
+    },
+    "upstream_revoked": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력이나 그 조상이 철회됐습니다. `pmodel show` 로 철회 이유를 보고, 상류를 다시 만들거나 `pmodel decide` 로 위험 감수를 결정합니다",
+    },
+    "rights_action_denied": {
+        "class": "rights",
+        "exit": 2,
+        "recovery": "학습 데이터의 rights.train 이 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 원천을 학습 데이터에서 뺍니다",
+    },
+    "engine_missing": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": 'GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images."pmodel/train-hf"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)',
+    },
+    "gpu_unavailable": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "torch 가 GPU 를 보지 못합니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)를 확인하고, 다른 프로세스가 GPU 를 쓰고 있지 않은지 봅니다",
+    },
+    "gpu_memory_insufficient": {
+        "class": "resource",
+        "exit": 2,
+        "recovery": "필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — config.yaml 의 추천값은 바꾸지 않습니다",
+    },
+    "oom": {
+        "class": "resource",
+        "exit": 1,
+        "recovery": "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>` 을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다",
+    },
+    "nan_loss": {
+        "class": "data",
+        "exit": 1,
+        "recovery": "손실이 NaN — 같은 명령을 `--limit 1` 로 돌려 첫 조각을 봅니다(trace 의 first_sha256)",
+    },
+    "output_not_writable": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다",
+    },
+    "disk_full": {
+        "class": "resource",
+        "exit": 2,
+        "recovery": "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다",
+    },
+    "artifact_check_failed": {
+        "class": "contract",
+        "exit": 1,
+        "recovery": "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출물을 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로 옮김) 같은 명령을 다시 돌립니다",
+    },
+    "postcheck_failed": {
+        "class": "contract",
+        "exit": 1,
+        "recovery": "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다",
+    },
+    "internal_error": {
+        "class": "bug",
+        "exit": 1,
+        "recovery": "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다",
+    },
+}
+
+
+def exit_code(name: str) -> int:
+    return int(ERRORS.get(name, ERRORS["internal_error"])["exit"])  # type: ignore[arg-type]
+
+
+def recovery(name: str) -> str:
+    return str(ERRORS.get(name, ERRORS["internal_error"])["recovery"])

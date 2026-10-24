@@ -1,0 +1,27 @@
+# v1 에서 이식한 교훈(feedback)
+
+- [feedback-dont-cite-coordinator-as-contract.md](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로 인용하지 마라 — 코드에 근거를 적기 전에 계약 원문과 ADR 본문을 직접 열어라
+- [feedback-id-overlap-namespace.md](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 — 계약에 적힌 겹침 수치를 그대로 믿지 말고 방법까지 재현해 보라
+- [feedback-missing-is-not-zero.md](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — null 과 왜 비었는지를 함께 적는다. 집계·감사 산출에서 반복해 나는 결함이다
+- [feedback-negative-control.md](feedback-negative-control.md) — 게이트 PASS 만으로 완료가 아니다 — 일부러 망가뜨려 FAIL 하는지 보이고 되돌린 출력까지 보고에 넣는다
+- [feedback-numbers-explain-themselves.md](feedback-numbers-explain-themselves.md) — 산출의 숫자는 자기 뜻을 스스로 밝혀야 한다 — rows_meaning·scope·status 같은 옆칸을 붙이라는 확인된 선호
+- [feedback-report-dont-fix-contracts.md](feedback-report-dont-fix-contracts.md) — 계약·다른 단위의 결함은 고치지 말고 선택지와 근거를 붙여 보고한다 — 특히 계약과 구현이 말이 다를 때
+- [feedback-sandbox-not-real-root.md](feedback-sandbox-not-real-root.md) — 산출이 바뀌는 수정은 DSM_ARTIFACT_ROOT 샌드박스에서만 검증한다 — 진짜 루트 재실행은 사람이 잡는다
+- [feedback-suspect-your-own-metric.md](feedback-suspect-your-own-metric.md) — 새로 만든 지표가 0% 나 100% 에 붙으면 규칙이 아니라 자를 잰 것이다 — 보고 전에 자를 먼저 의심하라
+- [feedback-independent-ruler-before-done.md](feedback-independent-ruler-before-done.md) — PASS·재현 일치여도 독립 자(원천 한글 수 vs 산출)로 보존을 재라 — 중첩 HTML 표 유실을 이것만 잡음
+- [reference-review-findings-in-transcripts.md](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
+- [feedback-postcheck-catches-contract-gap.md](feedback-postcheck-catches-contract-gap.md) — 선언된 postcheck 를 먼저 짓고 경계 사례 합성 fixture 로 돌려라 — 계약 두 문장 충돌을 실행 전에 잡음
+- [feedback-measure-memory-as-process-tree.md](feedback-measure-memory-as-process-tree.md) — 메모리는 프로세스 나무 PSS 합으로 재라(time 최대 RSS 는 하나뿐) — 판례 0.8 vs 18.9 GB, 워커 효과도 재 보고 적기
+- [project-train-hf-determinism.md](project-train-hf-determinism.md) — train-hf tiny CPT 결정성엔 use_deterministic_algorithms 필수(끄면 해시 다름), Qwen3.5 vocab 이 tiny 모델 92%
+- [feedback-unit-test-every-render-branch.md](feedback-unit-test-every-render-branch.md) — 종단 fixture 가 안 지나는 갈래(표 등)는 렌더·되돌림 왕복 단위 시험으로 — pdf2md unrender 표 결함을 이것만 잡음
+- [feedback-tool-input-unicode-escapes.md](feedback-tool-input-unicode-escapes.md) — 도구 입력의 \uXXXX 는 소스에 글자로 풀린다 — 정규식 쓴 뒤 비인쇄 글자 0 인지 세라
+- [project-pdfium-quirks.md](project-pdfium-quirks.md) — pdfium 오류 코드 잔류(센티넬 초기화)·자르기 상자 밖 글자·느슨한/잉크 글자 상자 차이
+- [feedback-worker-process-orphans.md](feedback-worker-process-orphans.md) — 작업 프로세스는 subprocess+PDEATHSIG(forkserver 풀은 고아·__main__ 재실행) · ruff unsafe fix 가 print 를 지움
+- [feedback-verify-v1-golden-exists.md](feedback-verify-v1-golden-exists.md) — 계약이 가리키는 v1 golden 이 실제로 있는지 grep 먼저 — mix MMIDIDX 는 v1 에 없었음
+- [feedback-rule-table-dead-category.md](feedback-rule-table-dead-category.md) — 우선순위 규칙 표는 범주마다 합성 1건으로 「항상 0」 죽은 범주 확인 — prep 차량 번호 사례
+- [project-uv-offline-hfxet.md](project-uv-offline-hfxet.md) — 3.14 workspace 오프라인 uv lock 이 hf-xet cp314t 메타로 실패 → 루트 constraint+dependency-metadata 우회
+- [feedback-contract-literal-over-interpretation.md](feedback-contract-literal-over-interpretation.md) — 애매한 계약 문안도 글자 그대로 구현, 더 나은 해석은 계약 질문으로(시험 오라클이 문안대로 읽음)
+- [project-train-hf-zstd-missing.md](project-train-hf-zstd-missing.md) — train-hf(3.12)에 zstandard 휠 없음(캐시는 cp314뿐) — 캐시 「있음」은 파이썬 태그까지 확인, 제품 우회 금지
+- [feedback-gpu-negative-control-forward.md](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리나 순전파 평가는 안 갈림 — 두 번 돌려 확인, 필요하면 시각 파일
+- [feedback-abs-path-check-roots.md](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오탐), scratchpad 의 profile.py 가 stdlib 가로챔
+- [feedback-ruff-format-vendor.md](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff

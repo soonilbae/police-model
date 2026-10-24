@@ -1,0 +1,23 @@
+[project]
+name = "pmodel-core"
+dynamic = ["version"]
+description = "spine: 산출물 타입·manifest·계보·실행 — 분야 중립"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# 런타임 의존 상한 10개(D2-0046). pyyaml = 레시피(recipe.yaml) 판독(D2-0064 ⑦ — 최소 판독기를 복제하면 규칙이 두 곳에 생김).
+# manifest.py·keyindex.py 는 도구가 복사해 쓰므로 계속 stdlib 만 쓴다.
+# CLI 는 stdlib argparse(조율자 결정 2026-10-22 — typer·rich 는 오프라인 lock 불가로 넣지 않음).
+dependencies = ["pyyaml>=6.0"]
+
+[project.scripts]
+pmodel = "pmodel_core.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_core"]
+
+[tool.hatch.version]
+path = "src/pmodel_core/package_info.py"

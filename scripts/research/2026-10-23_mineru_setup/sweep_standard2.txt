@@ -1,0 +1,8 @@
+# standard 등급 처리량 — 꼬리 효과를 줄이려 10쪽 묶음·표본 2벌(274쪽, 작업 30개)
+std2_w1_gpu1_u09|{"tier":"standard","workers":1,"threads":4,"worker_gpu":"1","chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std2_w3_gpu1_u09|{"tier":"standard","workers":3,"threads":4,"worker_gpu":"1","chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std2_w4_gpu1_u09|{"tier":"standard","workers":4,"threads":4,"worker_gpu":"1","chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.09,"max_num_seqs":64}}
+std2_w5_gpu01_u06|{"tier":"standard","workers":5,"threads":4,"worker_gpu":["0","1","1","1","1"],"chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std2_w9_gpu01cpu_u06|{"tier":"standard","workers":9,"threads":4,"worker_gpu":["0","1","1","1","1","","","",""],"chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std2_w8_cpu_t8_u06|{"tier":"standard","workers":8,"threads":8,"worker_gpu":"","chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}
+std2_w16_cpu_t4_u06|{"tier":"standard","workers":16,"threads":4,"worker_gpu":"","chunk":10,"repeat":2,"vlm":{"gpu":"0","util":0.06,"max_num_seqs":64}}

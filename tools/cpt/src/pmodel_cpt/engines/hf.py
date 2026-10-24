@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N818 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail)
+"""엔진 hf — transformers + torch, GPU 1장, 단일 프로세스의 짧은 학습(docs/tools/cpt.md §3 ②③).
+
+torch·transformers·safetensors 는 **함수 안에서만** import 한다(공통 §A2). 결정 조건 ①(CUBLAS_WORKSPACE_CONFIG)은
+`__main__` 이 torch import 전에 넣고, ②~⑤ 는 `determinism_setup` 이 켠다(끄는 손잡이 없음 — 시험용 env 만).
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import time
+from array import array
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+#: AdamW 상수(cpt.md §3 ② — 도구 상수 OPT_V1)
+OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.1, "clip_grad_norm": 1.0}
+ATTN_IMPLEMENTATION = (
+    "sdpa"  # 결정 조건 실측(work/research/2026-10-23_vslice_env/probe_sdpa)과 같은 값
+)
+CUBLAS_WORKSPACE = ":4096:8"
+
+
+class EngineFailure(Exception):
+    """학습 중 실패 — kind 는 tool.toml [errors] 이름(oom·nan_loss)."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind, self.message = kind, message
+
+
+def lr_at(step: int, total: int, warmup: int, peak: float) -> float:
+    """스텝 step(1부터)의 학습률 — 선형 예열 → 선형 감쇠(마지막 스텝에서 0). 같은 설정의 앞 N 스텝(limit)도 같은 값."""
+    if warmup > 0 and step <= warmup:
+        return peak * step / warmup
+    return peak * max(0, total - step) / max(1, total - warmup)
+
+
+def gpu_status() -> tuple[bool, int, str | None]:
+    import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    ok = torch.cuda.is_available()
+    n = torch.cuda.device_count() if ok else 0
+    return ok, n, (torch.cuda.get_device_name(0) if n else None)
+
+
+def determinism_setup(deterministic: bool) -> dict[str, Any]:
+    import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    if deterministic:
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+    flags = {
+        "cublas_workspace": os.environ.get("CUBLAS_WORKSPACE_CONFIG") == CUBLAS_WORKSPACE,
+        "deterministic_algorithms": bool(torch.are_deterministic_algorithms_enabled()),
+        "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
+        "cudnn_benchmark_off": not torch.backends.cudnn.benchmark,
+        "single_device": True,
+    }
+    flags["ok"] = all(flags.values())
+    return flags
+
+
+def train(
+    *,
+    init_model_dir: Path,
+    stream: array,
+    seq_len: int,
+    micro_batch: int,
+    grad_accum: int,
+    steps_total: int,
+    steps_run: int,
+    lr_peak: float,
+    warmup_steps: int,
+    seed: int,
+    dtype: str,
+    deterministic: bool,
+    out_model_dir: Path,
+    log: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도."""
+    import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+    import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    det = determinism_setup(deterministic)
+    dev = torch.device("cuda:0")
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
+    ).to(dev)
+    model.train()
+    opt = torch.optim.AdamW(
+        model.parameters(),
+        lr=lr_peak,
+        betas=OPT_V1["betas"],
+        eps=OPT_V1["eps"],
+        weight_decay=OPT_V1["weight_decay"],
+    )
+    per_step = micro_batch * grad_accum
+    n_tok = steps_run * per_step * seq_len
+    data = torch.tensor(stream[:n_tok], dtype=torch.long).view(
+        steps_run, grad_accum, micro_batch, seq_len
+    )
+    autocast = dtype == "bf16"
+    trace: list[dict[str, Any]] = []
+    torch.cuda.reset_peak_memory_stats(dev)
+    torch.cuda.synchronize(dev)
+    t0 = time.monotonic()
+    t1 = None
+    try:
+        for s in range(1, steps_run + 1):
+            lr = lr_at(s, steps_total, warmup_steps, lr_peak)
+            for g in opt.param_groups:
+                g["lr"] = lr
+            total = 0.0
+            for k in range(grad_accum):
+                x = data[s - 1, k].to(dev)
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=autocast):
+                    loss = model(input_ids=x, labels=x).loss
+                (loss / grad_accum).backward()
+                total += float(loss.detach())
+            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), OPT_V1["clip_grad_norm"])
+            opt.step()
+            opt.zero_grad(set_to_none=True)
+            mean = total / grad_accum
+            if not math.isfinite(mean):
+                raise EngineFailure("nan_loss", f"스텝 {s} 의 손실이 유한한 수가 아님({mean})")
+            trace.append(
+                {
+                    "step": s,
+                    "tokens": s * per_step * seq_len,
+                    "loss": mean,
+                    "lr": lr,
+                    "grad_norm": float(gn),
+                }
+            )
+            if s == 1:
+                torch.cuda.synchronize(dev)
+                t1 = time.monotonic()
+            if s == 1 or s % 50 == 0 or s == steps_run:
+                log(f"cpt: 스텝 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
+    except torch.cuda.OutOfMemoryError as e:
+        raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
+    torch.cuda.synchronize(dev)
+    t_end = time.monotonic()
+    peak_mb = round(torch.cuda.max_memory_allocated(dev) / 2**20, 1)
+    model.to(torch.bfloat16)
+    model.config.dtype = "bfloat16"
+    model.save_pretrained(str(out_model_dir), safe_serialization=True)
+    _share_mode(out_model_dir)
+    del model, opt, data
+    torch.cuda.empty_cache()
+    sps = (
+        (steps_run - 1) / (t_end - t1) if t1 is not None and steps_run > 1 and t_end > t1 else None
+    )
+    return {
+        "trace": trace,
+        "determinism": det,
+        "peak_gpu_mb": peak_mb,
+        "train_seconds": round(t_end - t0, 3),
+        "first_step_seconds": round(t1 - t0, 3) if t1 is not None else None,
+        "steps_per_second": round(sps, 3) if sps else None,
+    }
+
+
+def _share_mode(d: Path) -> None:
+    """save_pretrained 가 가중치를 600 으로 남김 — 다른 산출물 파일과 같은 권한(umask 기준)으로 맞춤(내용·정체성 영향 없음)."""
+    mask = os.umask(0)
+    os.umask(mask)
+    for p in d.iterdir():
+        if p.is_file():
+            p.chmod(0o666 & ~mask)
+
+
+def finite_problems(model_dir: Path) -> list[str]:
+    """cpt.finite_weights — 저장한 가중치에 NaN·inf 가 없음."""
+    import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+    from safetensors.torch import load_file  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    bad = []
+    for p in sorted(model_dir.glob("*.safetensors")):
+        for name, t in load_file(str(p)).items():
+            if not bool(torch.isfinite(t.float()).all()):
+                bad.append(name)
+    return [f"cpt.finite_weights: NaN·inf 가 든 가중치 {bad[:3]}"] if bad else []
+
+
+def expected_shapes(model_dir: Path) -> dict[str, list[int]]:
+    """config.json 으로 meta 장치에 모델을 세워 저장될 텐서 이름·모양(checkpoint.files_present 의 기준)."""
+    import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+    import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    cfg = transformers.AutoConfig.from_pretrained(str(model_dir))
+    with torch.device("meta"):
+        model = transformers.AutoModelForCausalLM.from_config(cfg)
+    return {n: list(p.shape) for n, p in model.named_parameters()}
+
+
+def versions() -> dict[str, str]:
+    import importlib.metadata  # noqa: PLC0415
+
+    return {
+        d: importlib.metadata.version(d)
+        for d in (
+            "torch",
+            "transformers",
+            "tokenizers",
+            "safetensors",
+            "accelerate",
+            "huggingface-hub",
+        )
+    }

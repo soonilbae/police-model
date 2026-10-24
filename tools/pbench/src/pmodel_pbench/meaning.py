@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [
+        "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다."
+    ],
+    "names": {
+        "pbench.units": "ids: 보존 단위 수 {by_reason{time_split, item_sample, group_closure}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}}",
+        "pbench.undated": "ids: 선고일자가 null 이라 시점 판정을 못 한 판례 문서 수(본 문서 범위 — 표본이면 표본 안)",
+        "pbench.dangi_converted": "ids: 선고일자 연도가 4000 이상이라 단기 연호로 보고 2333 을 뺀 판례 수",
+        "pbench.date_out_of_range": "ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수",
+        "pbench.police_stratum": "ids: {statutes = 경찰 소관 묶음 법령 본문 수, items = 그 법령들에서 고른 항목 수}",
+        "pbench.case_links": "ids: 원심판결·연관판결 참조 하나마다 {linked 법원까지 같은 판례와 이음, court_mismatch 번호만 같고 법원이 다른 판례 쌍(이으면 안 되는 것 — 그 수만큼), not_in_corpus 번호가 코퍼스에 없음, unparsed 구간은 있으나 법원·사건번호를 읽지 못함 + 이름이 원심판결이 아닌 원심 구간(원판결 등 — 잇지 않음)}",
+        "pbench.groups": "ids: 보존 단위 묶음 {components 묶음 수, multi_unit 단위 둘 이상인 묶음, size_hist{1, 2, 3–5, 6–10, >10}, context_hash_edges 같은 본문 해시로 이은 간선 수(법령 포함 전체 그래프)}",
+        "pbench.suite": "holdout: tier → 과제 → {n 문항 수, position_counts 정답 자리별 문항 수}",
+        "pbench.blocklist": "holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수}",
+        "pbench.ledger": "단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}). in = out + Σdropped(공통 §A4)",
+        "pbench.sample": "표본 실행 {limit, units_in, units_taken, floor_added(ids), no_extrapolation?(외삽을 못 낸 사유)} — 표본이 아니면 null",
+        "pbench.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3 ③) {basis{by, ratio = 전체 ÷ 표본 단위, inherited = 상류 표본 비율을 이어받음}, wall_seconds = 표본 시간 × ratio, peak_rss_mb, memory_rule = holds_units(base + (표본 peak − base) × ratio), base_rss_mb = 입력을 읽기 전 메모리} — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation",
+        "pbench.wall_seconds": "이 실행의 벽시계 초",
+        "pbench.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
+    },
+}  # GENERATED

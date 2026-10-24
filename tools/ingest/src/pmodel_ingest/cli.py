@@ -1,0 +1,665 @@
+# ruff: noqa: T201, PLC0415 — CLI 는 화면 출력이 일이다; 무거운 모듈은 하위 명령 안에서 늦게 import
+"""CLI — `python -m pmodel_ingest register …` (tool.toml entry = pmodel_ingest.cli:main).
+
+정식 경로: spine 이 레시피를 해석해 `{params, source_review}` 를 넘긴다 → `register --params <file.json>`(산출물의
+`resolved_config.yaml` 도 그대로 받는다 — 같은 실행을 다시 하는 명령, 같은 내용이면 같은 content_id).
+개발 경로 `register --recipe recipes/police [--source law …]` 는 **spine 실행기(`pmodel run register`)의 대역(shim)**이다:
+recipe.yaml 의 register 단계 run 마다 — enabled_by(config `sources.use.*`)가 true 인 것만, source_entry 의 sources.toml
+원천 항목을 params 로 옮기고, params_from_config 의 config 값(convert.amend_tags·sources.use.admrul_history_versions)을
+넣고, outputs 의 이름을 쓴다. YAML 은 들여쓰기 블록의 스칼라만 읽는 최소 판독기로 읽는다(PyYAML 무의존).
+spine 실행기가 생기면 이 경로를 지운다.
+종료코드: tool.toml [errors] 의 exit(precheck·경로 문제 2, 실행·postcheck 실패 1), 성공 0.
+상태는 `<out>/_runs/register/<source>/status.json`(error_type = tool.toml [errors] 이름). `--precheck-only` 는 쓰지 않는다.
+실행 문맥(실제 명령 줄·레시피 sha·경로와 출처·층 표기·재실행 명령)은 산출물의 `logs/run_context.json`.
+"""
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import json
+import os
+import sys
+import time
+import tomllib
+import traceback
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .errors import exit_code, recovery
+
+RIGHT_ACTIONS = ("download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute",
+                 "serve_passage", "cross_border_process", "release_weights")
+# pmodel.toml 규약 — spine pmodel_core.config 와 같은 동작(도구는 spine 을 import 하지 않으므로 동작만 맞춤)
+CONFIG_FILENAME = "pmodel.toml"
+CONFIG_ENV = "PMODEL_CONFIG"
+PATH_KEYS = {"corpus_dir": ("PMODEL_CORPUS", "corpus"), "output_dir": ("PMODEL_OUTPUT", "output"),
+             "work_dir": ("PMODEL_WORK", "work")}
+KNOWN_KEYS = frozenset(PATH_KEYS) | {"recipe"}
+
+
+class CliError(Exception):
+    """사용자가 고칠 수 있는 문제 — traceback 없이 「무엇이 / 어떻게」 한 줄 + 종료코드."""
+
+    def __init__(self, error: str, message: str) -> None:
+        super().__init__(message)
+        self.error, self.message = error, message
+
+
+# ── 경로(pmodel.toml) ──────────────────────────────────────────────────
+def find_config() -> Path | None:
+    explicit = os.environ.get(CONFIG_ENV, "").strip()
+    if explicit:
+        p = Path(explicit).expanduser()
+        if not p.is_file():
+            raise CliError("paths_unknown", f"{CONFIG_ENV} 가 가리키는 파일이 없다: {p} — {CONFIG_ENV} 를 지우거나 "
+                                            "올바른 pmodel.toml 경로로 바꾼다")
+        return p.resolve()
+    d = Path.cwd().resolve()
+    for cand in (d, *d.parents):
+        if (cand / CONFIG_FILENAME).is_file():
+            return cand / CONFIG_FILENAME
+    return None
+
+
+def read_config(p: Path) -> dict[str, Any]:
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise CliError("paths_unknown", f"{p} 를 읽지 못했다 — TOML 문법: {e}") from e
+    unknown = sorted(set(doc) - KNOWN_KEYS)
+    if unknown:
+        raise CliError("paths_unknown", f"{p}: 모르는 키 {', '.join(unknown)} — 아는 키: "
+                                        f"{', '.join(sorted(KNOWN_KEYS))}. 오타를 고친다(모르는 키는 무시하지 않는다)")
+    for k in PATH_KEYS:
+        if k in doc and (not isinstance(doc[k], str) or not doc[k].strip()):
+            raise CliError("paths_unknown", f"{p}: {k} 는 비어 있지 않은 문자열이어야 한다 (값 {doc[k]!r})")
+    return doc
+
+
+def resolve_dirs(args: argparse.Namespace, need: tuple[str, ...] = ("corpus_dir", "output_dir")
+                 ) -> tuple[dict[str, Path], dict[str, str], Path | None]:
+    """경로: 인자(--corpus-dir·--out) → env(PMODEL_CORPUS·PMODEL_OUTPUT) → pmodel.toml → pmodel.toml 옆 기본값.
+
+    반환: (경로, 출처, pmodel.toml 기준 디렉터리). 모르면 「cp pmodel.toml.example pmodel.toml」 안내와 함께 멈춘다.
+    """
+    cfg = find_config()
+    doc = read_config(cfg) if cfg is not None else {}
+    base = cfg.parent if cfg is not None else None
+    flags = {"corpus_dir": getattr(args, "corpus_dir", None), "output_dir": getattr(args, "out", None)}
+    vals: dict[str, Path] = {}
+    origins: dict[str, str] = {}
+    missing: list[str] = []
+    for key in need:
+        env_name, default = PATH_KEYS[key]
+        if flags.get(key):
+            vals[key], origins[key] = Path(flags[key]).expanduser().resolve(), "인자"
+        elif os.environ.get(env_name, "").strip():
+            vals[key], origins[key] = Path(os.environ[env_name]).expanduser().resolve(), f"env {env_name}"
+        elif key in doc:
+            p = Path(doc[key]).expanduser()
+            vals[key], origins[key] = (p if p.is_absolute() else base / p).resolve(), f"pmodel.toml ({cfg})"  # type: ignore[operator]
+        elif base is not None:
+            vals[key], origins[key] = (base / default).resolve(), f"기본값(pmodel.toml 옆 {default}/)"
+        else:
+            missing.append(key)
+    if missing:
+        raise CliError("paths_unknown", f"{'·'.join(missing)} 를 모른다 — pmodel.toml 을 찾지 못했다(현재 디렉터리와 그 위, "
+                                        f"env {CONFIG_ENV}). 저장소 루트에서 `cp pmodel.toml.example pmodel.toml` 하거나 "
+                                        "--corpus-dir·--out 를 준다")
+    return vals, origins, base
+
+
+# ── 레시피 shim(spine 대역) ─────────────────────────────────────────────
+def yaml_scalars(path: Path) -> dict[tuple[str, ...], str]:
+    """config.yaml 의 들여쓰기 블록 매핑에서 스칼라만 (키 경로 → 값) 으로. 목록·흐름 매핑은 건너뛴다(shim 전용)."""
+    out: dict[tuple[str, ...], str] = {}
+    if not path.is_file():
+        return out
+    stack: list[tuple[int, str]] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split(" #", 1)[0].rstrip() if not raw.lstrip().startswith("#") else ""
+        if not line.strip() or line.lstrip().startswith("- ") or ":" not in line:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        key, _, val = line.strip().partition(":")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        val = val.strip()
+        if not val:
+            stack.append((indent, key.strip()))
+        elif not val.startswith(("{", "[")):
+            out[(*[k for _, k in stack], key.strip())] = val.strip("'\"")
+    return out
+
+
+def yaml_key_paths(path: Path) -> list[tuple[str, ...]]:
+    """블록 매핑의 모든 키 경로(값이 매핑인 키 포함, 원천 순서). 목록 원소 줄은 건너뛴다(shim 전용)."""
+    out: list[tuple[str, ...]] = []
+    if not path.is_file():
+        return out
+    stack: list[tuple[int, str]] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split(" #", 1)[0].rstrip() if not raw.lstrip().startswith("#") else ""
+        if not line.strip() or line.lstrip().startswith("- ") or ":" not in line:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        key, _, val = line.strip().partition(":")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        out.append((*[k for _, k in stack], key.strip()))
+        if not val.strip():
+            stack.append((indent, key.strip()))
+    return out
+
+
+def check_config_local(recipe_dir: Path) -> None:
+    """config.local.yaml 의 키는 config.yaml 에 있는 키만(설계 §6.6 — 없는 키·오타는 무시하지 않고 거부). 값의 검사는 precheck."""
+    local = recipe_dir / "config.local.yaml"
+    if not local.is_file():
+        return
+    known = set(yaml_key_paths(recipe_dir / "config.yaml"))
+    dotted = sorted(".".join(k) for k in known)
+    bad = [k for k in yaml_key_paths(local) if k not in known]
+    if bad:
+        lines = []
+        for k in bad:
+            d = ".".join(k)
+            near = difflib.get_close_matches(d, dotted, n=2, cutoff=0.75)
+            lines.append(f"{d}" + (f" (비슷한 키: {', '.join(near)})" if near else ""))
+        raise CliError("param_invalid", f"{local} 에 config.yaml 에 없는 키가 있다: {'; '.join(lines)} — 오타를 고치거나 "
+                                        "줄을 지운다(없는 키는 무시하지 않고 거부, 설계 §6.6). 값을 바꿀 수 있는 키는 config.yaml 에 있는 것뿐")
+
+
+def config_value(recipe_dir: Path, *keys: str) -> tuple[str | None, str]:
+    """config.yaml → config.local.yaml(덮음) 순으로 키 경로 하나의 스칼라와 그 층(origin: config·config_local·tool_default)."""
+    val, layer = None, "tool_default"
+    for name, lay in (("config.yaml", "config"), ("config.local.yaml", "config_local")):
+        v = yaml_scalars(recipe_dir / name).get(tuple(keys))
+        if v is not None:
+            val, layer = v, lay
+    return val, layer
+
+
+def recipe_runs(recipe_dir: Path) -> list[dict[str, Any]]:
+    """recipe.yaml 의 `stages.register.runs` 목록 — id·enabled_by·source_entry·params_from_config·outputs(shim 전용 최소 판독기).
+
+    들여쓰기 블록만 읽는다: `- id: …` 가 run 하나를 열고, 그 아래 스칼라와 한 단계 중첩 매핑(params_from_config·outputs).
+    """
+    p = recipe_dir / "recipe.yaml"
+    if not p.is_file():
+        raise CliError("param_invalid", f"레시피 디렉터리에 recipe.yaml 이 없다: {recipe_dir} — --recipe recipes/police 처럼 준다")
+    runs: list[dict[str, Any]] = []
+    reg_indent = runs_indent = None
+    cur: dict[str, Any] | None = None
+    sub: str | None = None
+    sub_indent = 0
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.split(" #", 1)[0].rstrip() if not raw.lstrip().startswith("#") else ""
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        body = line.strip()
+        if reg_indent is None:
+            if body == "register:":
+                reg_indent = indent
+            continue
+        if indent <= reg_indent:
+            break  # register 단계 끝
+        if runs_indent is None:
+            if body == "runs:":
+                runs_indent = indent
+            continue
+        if indent <= runs_indent:
+            break
+        if body.startswith("- "):
+            cur = {"params_from_config": {}, "outputs": {}}
+            runs.append(cur)
+            sub = None
+            body = body[2:].strip()
+            indent += 2
+        if cur is None or ":" not in body:
+            continue
+        key, _, val = body.partition(":")
+        key, val = key.strip(), val.strip().strip("'\"")
+        if sub is not None and indent > sub_indent:
+            cur[sub][key] = val
+            continue
+        sub = None
+        if not val:
+            sub, sub_indent = key, indent
+            cur.setdefault(key, {})
+        else:
+            cur[key] = val
+    return runs
+
+
+def _sources(recipe_dir: Path) -> dict[str, Any]:
+    st = recipe_dir / "sources.toml"
+    if not st.is_file():
+        raise CliError("param_invalid", f"레시피 디렉터리에 sources.toml 이 없다: {recipe_dir} — --recipe recipes/police 처럼 준다")
+    return tomllib.loads(st.read_text(encoding="utf-8"))
+
+
+SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
+                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index")
+
+
+def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: bool = False
+                    ) -> tuple[dict[str, Any], dict[str, str]]:
+    """recipe 의 run 하나 → (params, origin). spine 의 source_entry·params_from_config 해석을 흉내(설계 §6.6).
+    register_only = enabled_by 값이 "register_only"(spine R6) — 레시피가 아니라 이 해석 단계가 파라미터를 넣는다."""
+    reg = _sources(recipe_dir)
+    source = run.get("source_entry") or run.get("id")
+    e = reg.get(source)
+    if not isinstance(e, dict):
+        keys = sorted(k for k, v in reg.items() if isinstance(v, dict))
+        raise CliError("param_invalid", f"sources.toml 에 원천 `{source}` 가 없다 — 적히지 않은 원천은 쓸 수 없다(D2-0034). "
+                                        f"sources.toml 의 원천 키: {', '.join(keys)}")
+    p: dict[str, Any] = {
+        "source": source, "adapter": e.get("adapter"), "inputs": list(e.get("location") or []),
+        "rights": {a: e[a] for a in RIGHT_ACTIONS if a in e},
+        "id_fields": list(e.get("id_fields") or []),
+    }
+    origin = {k: "recipe" for k in p}
+    # 있을 때만 같은 이름으로 옮기는 키 — spine pmodel_core.config.SOURCE_PASSTHROUGH 와 같은 규칙(R3, D2-0061)
+    for k in SOURCE_PASSTHROUGH:
+        if k in e:
+            p[k], origin[k] = e[k], "recipe"
+    pfc = run.get("params_from_config") or {}
+    if "register_only" in pfc:   # §12.8 ③·spine R6: register_only 는 spine 만 넣음
+        raise CliError("param_invalid", f"recipe.yaml 의 run {run.get('id')} 이 params_from_config 로 register_only 를 준다 — "
+                                        "register_only 는 spine 이 enabled_by 값(\"register_only\")에서 넣는 파라미터라 레시피가 "
+                                        "직접 줄 수 없다. 그 줄을 지우고 config.yaml 의 켜기 키를 register_only 로 둔다")
+    for param, dotted in pfc.items():
+        val, layer = config_value(recipe_dir, *dotted.split("."))
+        p[param], origin[param] = val, layer
+    if register_only:
+        p["register_only"], origin["register_only"] = True, "config"   # enabled_by 의 config 값에서
+    # spine R5: origin_method ∈ {llm_permitted, llm_assisted} 인 QA 원천을 run 이 쓰면 원천 항목에 review 필수
+    from .params import PRODUCES_QA
+
+    if e.get("adapter") in PRODUCES_QA and e.get("origin_method") in ("llm_permitted", "llm_assisted") and "review" not in e:
+        raise CliError("param_invalid", f"sources.toml [{source}] 은 origin_method = {e.get('origin_method')} 인 QA 원천인데 "
+                                        "review(검수 수준 {level, by, coverage}) 가 없다 — 원천 문서(데이터 설명서)의 검수 절차를 "
+                                        "보고 그 원천 항목에 review 를 적는다(모르면 level = \"none\", by = \"unknown\")")
+    return p, origin
+
+
+def source_review_of(recipe_dir: Path, source: str) -> dict[str, Any]:
+    """resolved_config 최상위 source_review — sources.toml 원천 항목의 권리 확정 여부 그대로(§2.2). 실행할 때마다 다시 읽는다."""
+    e = _sources(recipe_dir).get(source) or {}
+    if not isinstance(e.get("pending_human_decision"), bool):
+        raise CliError("param_invalid", f"{recipe_dir / 'sources.toml'} 의 [{source}] 에 pending_human_decision(true|false) 이 "
+                                        f"{'없다' if 'pending_human_decision' not in e else '참·거짓 값이 아니다'} — 모든 원천 항목에 "
+                                        "필수(권리가 사람 결정으로 확정됐는지). 확정됐으면 false, 초안이면 true 를 적는다")
+    basis = e.get("basis")
+    return {"source": source, "pending_human_decision": e.get("pending_human_decision"),
+            "basis": list(basis) if isinstance(basis, list) else basis}
+
+
+def plan_from_recipe(recipe_dir: Path, wanted: list[str] | None) -> list[tuple[dict[str, Any], bool]]:
+    """돌릴 (run, register_only) — recipe.yaml register 의 run 중 enabled_by 값이 true(실행) 또는 register_only(실행하되 등록만,
+    spine R6)인 것. 그 밖의 값은 건너뜀. `--source` 로 직접 지정하면 false 도 「주의」하고 돌리지만 register_only 를 넘지는 않음."""
+    _sources(recipe_dir)
+    check_config_local(recipe_dir)
+    runs = recipe_runs(recipe_dir)
+    by_id = {r.get("id"): r for r in runs}
+    if wanted:
+        unknown = [w for w in wanted if w not in by_id]
+        if unknown:
+            reg = _sources(recipe_dir)
+            keys = sorted(k for k, v in reg.items() if isinstance(v, dict))
+            raise CliError("param_invalid",
+                           f"--source {', '.join(unknown)}: recipe.yaml 의 register 단계에 그 run 이 없다. "
+                           f"돌릴 수 있는 원천: {', '.join(by_id)} (sources.toml 의 원천 키: {', '.join(keys)}). "
+                           "어댑터가 없는 원천(aihub_* 등)은 이 판에서 돌릴 수 없다")
+        chosen = []
+        for r in (by_id[w] for w in wanted):
+            val, _ = config_value(recipe_dir, *str(r.get("enabled_by", "")).split("."))
+            v = str(val).lower() if val is not None else ""
+            if v == "register_only":
+                print(f"   {r['id']}: {r.get('enabled_by')} = register_only — 등록만 한다(--source 로 지정해도 넘지 않음)")
+            elif v != "true":
+                print(f"   주의: {r['id']} 는 {r.get('enabled_by')} = {val if val is not None else '없음'} 이지만 "
+                      "--source 로 지정했으므로 돌린다")
+            chosen.append((r, v == "register_only"))
+        return chosen
+    chosen = []
+    for r in runs:
+        val, _ = config_value(recipe_dir, *str(r.get("enabled_by", "")).split("."))
+        v = str(val).lower() if val is not None else ""
+        if v not in ("true", "register_only"):
+            why = "꺼짐" if v in ("false", "") else "실행하는 값은 true·register_only 뿐(recipe.yaml enabled_by)"
+            print(f"   {r.get('id')}: {why}({r.get('enabled_by')} = {val if val is not None else '없음'}) — 건너뜀")
+            continue
+        chosen.append((r, v == "register_only"))
+    return chosen
+
+
+def load_params_file(path: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """params JSON, `{params, source_review}` 꾸러미, 또는 산출물의 resolved_config.yaml(머리 주석 + JSON 본문)."""
+    if not path.is_file():
+        raise CliError("param_invalid", f"--params 파일이 없다: {path}")
+    text = path.read_text(encoding="utf-8")
+    try:
+        body = json.loads("".join(ln for ln in text.splitlines(True) if not ln.lstrip().startswith("#")))
+    except json.JSONDecodeError as e:
+        raise CliError("param_invalid", f"--params 를 JSON 으로 읽지 못했다: {path} — {e}") from e
+    if isinstance(body, dict) and isinstance(body.get("params"), dict):
+        return body["params"], body.get("source_review")
+    return body, None
+
+
+def recovery_for(error: str, params_file: str | None) -> str:
+    """회복 안내. --params 단독 실행에서 값 문제면 레시피가 아니라 그 파일을 가리킨다(값을 준 곳을 고친다)."""
+    if params_file and error in ("param_invalid", "param_not_applicable", "rights_unknown_action"):
+        return (f"--params 로 준 파일의 그 키를 고칩니다: {params_file} (레시피를 거치지 않은 단독 실행. "
+                "그 파일이 산출물의 resolved_config.yaml 이면 그 산출물을 만든 레시피 값 — recipes/<이름>/ — 을 고쳐 다시 돌립니다)")
+    return recovery(error)
+
+
+# ── status.json ────────────────────────────────────────────────────────
+def status_name(sample: Any) -> str:
+    """표본 실행은 status.sample.json(§12.4 — 지금 쓰는 전체 산출물의 status.json 을 덮지 않음)."""
+    return "status.sample.json" if sample else "status.json"
+
+
+def write_status(out: Path, source: str, doc: dict[str, Any], name: str = "status.json") -> None:
+    d = out / "_runs" / "register" / source
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass  # output 에 쓸 수 없는 경우 — 화면 보고가 전부(output_not_writable)
+
+
+def failure_doc(state: str, failures: list[dict[str, Any]]) -> dict[str, Any]:
+    """status.json 규약(tool.toml [errors] 머리 주석): precheck 실패면 error_type = "precheck", failures[].error = 이름."""
+    return {"state": state, "error_type": "precheck",
+            "exit_code": 2,  # precheck 실패는 종료코드 2(ingest.md §2.5) — 항목의 오류 이름과 무관
+            "failures": failures}
+
+
+def completion_line(src: str, roles: dict[str, str], cached: dict[str, bool], how: dict[str, str], secs: float) -> str:
+    """완료 줄 — 재사용/새로 만든 수를 먼저, 역할마다 자리와 캐시 조회의 이유(keyindex.lookup 의 사람 말 그대로)."""
+    n, reused = len(roles), sum(1 for k in roles if cached.get(k))
+    made = n - reused
+    head = (f"재사용 {reused}/{n}(새로 만든 것 없음)" if made == 0 else
+            f"새로 만듦 {made}/{n}(재사용 없음)" if reused == 0 else f"재사용 {reused}/{n} · 새로 만듦 {made}/{n}")
+    t = f"{secs:.1f}초" if secs < 10 else f"{secs:.0f}초"
+    # 이유는 keyindex 의 사람 말 그대로 — 못 찾은 이유(MISS_*)는 「… — 새로 만듦」으로 끝나므로 재사용일 때만 머리를 붙인다
+    body = "\n".join(f"   {k} = {v} — {('재사용: ' if cached.get(k) else '') + how.get(k, '')}" for k, v in roles.items())
+    return f"완료 {src}: {head} ({t})\n{body}"
+
+
+# ── 명령 ────────────────────────────────────────────────────────────────
+def _argv(args: argparse.Namespace) -> list[str]:
+    """실제 명령 줄(run_context.argv) — 비밀 가림은 write_run_context 가 한다."""
+    prog = Path(sys.argv[0]).name if sys.argv and sys.argv[0] else "pmodel-ingest"
+    head = ["python", "-m", "pmodel_ingest"] if prog in ("__main__.py", "-m", "-c", "") else [prog]
+    return head + list(getattr(args, "_argv", []) or [])
+
+
+def cmd_register(args: argparse.Namespace) -> int:
+    from . import checks, register
+
+    dirs, origins, _base = resolve_dirs(args)
+    corpus, out = dirs["corpus_dir"], dirs["output_dir"]
+    print(f"pmodel-ingest {__version__}  corpus_dir={corpus} [{origins['corpus_dir']}]  "
+          f"output_dir={out} [{origins['output_dir']}]")
+    recipe_ref: dict[str, str] | None = None
+    value_where: dict[str, dict[str, str]] = {}  # 원천 → 파라미터 → 운영자가 고칠 자리(파일·키)
+    params_file: str | None = None
+    # (params, source_review, origin, raw 이름, text 이름)
+    plist: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, str], str | None, str | None, str | None]] = []
+    if args.params:
+        params_file = str(Path(args.params).expanduser().resolve())
+        raw, review = load_params_file(Path(args.params))
+        plist.append((raw, review, {}, None, None, None))
+    else:
+        recipe = Path(args.recipe).expanduser()
+        if not recipe.is_dir():
+            raise CliError("param_invalid", f"레시피 디렉터리가 없다: {recipe} — --recipe recipes/police 처럼 준다")
+        for run, reg_only in plan_from_recipe(recipe, args.source):
+            p, origin = params_from_run(recipe, run, register_only=reg_only)
+            outs = run.get("outputs") or {}
+            plist.append((p, source_review_of(recipe, p["source"]), origin, outs.get("raw"), outs.get("text"), outs.get("qa")))
+            where = {"config": "config.yaml", "config_local": "config.local.yaml", "tool_default": "config.yaml(값 없음)"}
+            pfc = run.get("params_from_config") or {}
+            value_where[p["source"]] = {
+                k: (f"{where.get(origin.get(k, ''), 'config.yaml')} 의 {pfc[k]}" if k in pfc
+                    else f"sources.toml [{p['source']}]") for k in p}
+        ry = (recipe / "recipe.yaml").resolve()
+        recipe_ref = {"path": str(ry), "sha256": hashlib.sha256(ry.read_bytes()).hexdigest()}
+    if not plist:
+        print("돌릴 원천이 없다(recipe 의 register run 이 모두 꺼짐).")
+        return 0
+    if args.sample:
+        smp = parse_sample(args.sample)
+        for raw_params, _r, origin, *_ in plist:
+            if isinstance(raw_params, dict):
+                raw_params["sample"] = smp
+                origin["sample"] = "dotlist"   # 명령 줄 덮어쓰기 층
+    rc = 0
+    for raw_params, review, origin, out_raw, out_text, out_qa in plist:
+        src = str(raw_params.get("source")) if isinstance(raw_params, dict) else "unknown"
+        st_name = status_name(raw_params.get("sample") if isinstance(raw_params, dict) else None)
+        stem = src.replace("_", "-")  # 산출물 이름 문법(설계 §6.3): 원천 키의 _ → -
+        raw_name = args.raw_name or out_raw or f"{stem}-raw"
+        text_name = args.text_name or out_text or f"{stem}-text"
+        qa_name = args.qa_name or out_qa or f"{stem}-qa"
+        print(f"== ingest register: {src}", flush=True)
+        t0 = time.time()
+        params, fail, info = checks.precheck(
+            raw_params if isinstance(raw_params, dict) else {}, corpus, out, raw_name=raw_name, text_name=text_name,
+            qa_name=qa_name,
+            source_review=review,
+            value_origin=(f"--params 파일 {params_file}" if params_file
+                          else value_where.get(src) or "sources.toml·config.yaml·recipe.yaml"),
+            create_output=not args.precheck_only, how_out=(pre_how := {}))
+        for f in info:
+            print(f"   {f.line()}")
+        if fail or params is None:
+            print("precheck 실패 — 시작하지 않는다:", *[f"  - {f.line()}" for f in fail], sep="\n", file=sys.stderr)
+            print(f"  → {recovery_for(fail[0].error or 'internal_error', params_file)}", file=sys.stderr)
+            doc = failure_doc("precheck_failed", [{"item": f.item, "error": f.error, "message": f.message,
+                                                   "recovery": recovery_for(f.error or "internal_error", params_file)}
+                                                  for f in fail])
+            if not args.precheck_only:  # 시작 전 검사만은 status.json 을 만들거나 바꾸지 않는다(§2.5)
+                write_status(out, src, doc, st_name)
+            rc = max(rc, doc["exit_code"])
+            continue
+        if args.precheck_only:
+            print("precheck 통과(--precheck-only — status.json 은 바꾸지 않음)")
+            continue
+        workers = args.workers or params.num_workers or min(16, os.cpu_count() or 1)
+        env = register.Env(
+            corpus=corpus, out=out, raw_name=raw_name, text_name=text_name, qa_name=qa_name, workers=workers,
+            stop_after_chunks=args.stop_after_chunks, argv=_argv(args), recipe=recipe_ref,
+            # --params 단독 실행은 설정 해석을 거치지 않았으므로 전부 params_file(설계 §6.6 ⑧), shim 은 층 표기
+            origin={k: ("params_file" if params_file else origin.get(k, "tool_default")) for k in params.model_dump()},
+            paths={"corpus_dir": {"path": str(corpus), "origin": origins["corpus_dir"]},
+                   "output_dir": {"path": str(out), "origin": origins["output_dir"]}},
+            source_review=review, precheck_how=pre_how)
+        write_status(out, src, {"state": "running", "error_type": None, "exit_code": None,
+                                "notes": [f.line() for f in info]}, st_name)
+        try:
+            res = register.run(params, env)
+        except register.IngestError as e:
+            print(f"실패({e.name}): {e.what}", *[f"  - {x}" for x in e.details[:40]], sep="\n", file=sys.stderr)
+            print(f"  → {recovery(e.name)}", file=sys.stderr)
+            write_status(out, src, {"state": "failed", "error_type": e.name, "exit_code": exit_code(e.name),
+                                    "message": e.what, "failures": e.details, "recovery": recovery(e.name)}, st_name)
+            rc = max(rc, exit_code(e.name))
+            continue
+        except Exception as e:  # noqa: BLE001 — 예상 못 한 예외: 화면엔 한 줄, traceback 은 status.json 에
+            print(f"실패(internal_error): {type(e).__name__}: {e} — traceback 은 {out}/_runs/register/{src}/status.json",
+                  file=sys.stderr)
+            write_status(out, src, {"state": "failed", "error_type": "internal_error", "exit_code": exit_code("internal_error"),
+                                    "message": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc(),
+                                    "recovery": recovery("internal_error")}, st_name)
+            rc = max(rc, exit_code("internal_error"))
+            continue
+        # 계약 판 5: 그 run 에서 생기는 역할의 키만(raw 는 언제나, text·qa 는 어댑터가 낼 때) — 내지 않는 역할은 null 로도 적지 않음
+        made = {"raw": res.raw_dir, "text": res.text_dir, "qa": res.qa_dir}
+        roles = {k: str(v) for k, v in made.items() if v is not None}
+        # cached: 내는 역할마다 언제나 true(재사용)/false(새로 만듦) — 빈 dict 로 「처음」을 뜻하지 않는다
+        cached = {k: bool(res.cached.get(k, False)) for k in roles}
+        secs = time.time() - t0
+        write_status(out, src, {"state": "completed", "error_type": None, "exit_code": 0, **roles,
+                                "cached": cached, "seconds": round(secs, 1)}, st_name)
+        print(completion_line(src, roles, cached, res.how, secs))
+    return rc
+
+
+def cmd_postcheck(args: argparse.Namespace) -> int:
+    from . import checks
+
+    art = Path(args.artifact)
+    if not (art / "manifest.json").is_file():
+        raise CliError("param_invalid", f"산출물이 아니다(manifest.json 없음): {art} — output/ingest/<이름>/<id>/ 를 준다 "
+                                        "(지금 판 = 그 이름 디렉터리의 _versions.jsonl 에서 version 이 가장 큰 줄)")
+    if args.raw:
+        rm = Path(args.raw) / "manifest.json"
+        if not rm.is_file():
+            raise CliError("param_invalid", f"--raw 가 산출물이 아니다(manifest.json 없음): {args.raw} — --raw 를 빼면 "
+                                            "text_jsonl 의 manifest.parents 로 찾는다")
+        try:
+            rman = json.loads(rm.read_text(encoding="utf-8"))
+            aman = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            rman, aman = {}, {}
+        rtype = rman.get("type")
+        if rtype != "raw_files":
+            raise CliError("param_invalid", f"--raw 에 {rtype} 산출물을 줬다: {args.raw} — raw_files 산출물"
+                                            "(output/ingest/<원천>-raw/<id>)을 주거나 --raw 를 빼면 manifest.parents 로 찾는다")
+        want = [p.get("content_id") for p in aman.get("parents", []) if p.get("role") == "raw"]
+        if want and rman.get("content_id") not in want:
+            raise CliError("param_invalid", f"--raw 가 이 text_jsonl 의 parent 가 아니다: {args.raw} "
+                                            f"({rman.get('content_id')} ≠ parent {want[0]}) — --raw 를 빼면 "
+                                            "manifest.parents 로 맞는 raw_files 를 찾는다")
+    corpus = None
+    if args.corpus_dir:
+        corpus = Path(args.corpus_dir).expanduser().resolve()
+        if not corpus.is_dir():
+            raise CliError("paths_unknown", f"--corpus-dir 가 없다: {corpus} — 이 기계의 원천 위치를 준다")
+    from ._vendor import manifest as M  # noqa: N812 — vendored manifest 관례(spine.md §3)
+
+    # 먼저 바이트를 manifest files[] 와 대조 — 바뀐·잘린 파일을 이름으로 알리고, 깨진 샤드를 열다 traceback 이 나지 않게
+    probs = M.verify_dir(art)
+    used: dict[str, Path] = {}
+    if not probs:
+        try:
+            probs = checks.postcheck(art, corpus=corpus, raw_dir=Path(args.raw) if args.raw else None, used_parents=used)
+        except Exception as e:  # noqa: BLE001 — 읽기 예외(깨진 압축·JSON 등)는 검사 실패로 알린다(traceback 금지, §2.5)
+            probs = [f"산출물을 읽지 못했다: {type(e).__name__}: {str(e)[:300]}"]
+    # 어느 parent 로 대조했는지 한 줄(같은 이름 아래 판이 여럿이면 엉뚱한 판과 대조하지 않았는지 사람이 보게)
+    if used:
+        where = "  ".join(f"{k} = {v}" for k, v in used.items())
+    elif (M.read_manifest(art) or {}).get("type") == "raw_files":
+        where = "없음(raw_files 는 parent 가 없고 원천과 대조)"
+    else:
+        where = "정하지 못함(아래 문제 참고)"
+    print(f"검사에 쓴 parent: {where}")
+    for p in probs:
+        print(f"  - {p.strip()}")
+    if not probs:
+        print("postcheck 통과")
+        return 0
+    # 단독 재검사 실패는 artifact_check_failed(register 문맥의 postcheck_failed 가 아님, ingest.md §2.5). status.json 은 쓰지 않음
+    print(f"  → {recovery('artifact_check_failed')}")
+    print(f"postcheck 실패 {len(probs)}건 (artifact_check_failed)", file=sys.stderr)
+    return exit_code("artifact_check_failed")
+
+
+def cmd_toolspec(args: argparse.Namespace) -> int:
+    from .toolspec import compare, copies_diff, parameters_table, sync_copies, write_parameters
+
+    if args.write:
+        write_parameters(Path(args.tool_toml))
+        print("tool.toml [parameters] 를 RegisterParams 에서 다시 만들었다")
+        return 0
+    if args.sync_copies:
+        sync_copies(Path(args.tool_toml))
+        print("errors.py·meaning.py 를 tool.toml 에서 다시 만들었다")
+        return 0
+    if args.check:
+        diffs = compare(Path(args.tool_toml))
+        for d in diffs:
+            print(f"  - {d}")
+        print("tool.toml [parameters] ↔ RegisterParams: " + ("같음" if not diffs else f"다름 {len(diffs)}"))
+        cdiffs = copies_diff(Path(args.tool_toml))
+        for d in cdiffs:
+            print(f"  - {d}")
+        print("tool.toml [errors]·[measures] ↔ 도구 안 사본: " + ("같음" if not cdiffs else f"다름 {len(cdiffs)}"))
+        return 0 if not (diffs or cdiffs) else 1
+    print(json.dumps(parameters_table(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def parse_sample(v: str) -> dict[str, Any]:
+    """`--sample files:N` 또는 `--sample fraction:p` → 파라미터 sample(꼴 검사는 precheck params.sample_shape)."""
+    mode, _, val = v.partition(":")
+    try:
+        if mode == "files":
+            return {"files": int(val)}
+        if mode == "fraction":
+            return {"fraction": float(val)}
+    except ValueError:
+        pass
+    raise CliError("param_invalid", f"--sample {v!r} — files:<정수 ≥ 1> 또는 fraction:<0 초과 1 이하> 로 준다(예 --sample files:200)")
+
+
+def _nonneg_int(v: str) -> int:
+    try:
+        n = int(v)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"정수가 아니다: {v!r}") from e
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"0 이상이어야 한다(0 = 자동): {n}")
+    return n
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="pmodel-ingest", description="원천 등록·NFC·방언 v1 렌더·census (docs/tools/ingest.md)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("register", help="원천 하나(또는 레시피의 원천들) → raw_files + text_jsonl")
+    g = r.add_mutually_exclusive_group(required=True)
+    g.add_argument("--params", help="spine 이 해석한 params JSON 파일, 또는 산출물의 resolved_config.yaml(같은 실행 다시)")
+    g.add_argument("--recipe", help="(spine 대역) 레시피 디렉터리 — sources.toml 원천 항목 + config.yaml sources.use·convert.amend_tags")
+    r.add_argument("--source", action="append", help="--recipe 와 함께: 원천 키(여러 번). 없으면 sources.use 가 true 이고 구현된 원천 전부")
+    r.add_argument("--corpus-dir", help="원천 루트(없으면 env PMODEL_CORPUS → pmodel.toml corpus_dir)")
+    r.add_argument("--out", help="output 루트 — 산출물은 <out>/ingest/<이름>/<id>/ (없으면 env PMODEL_OUTPUT → pmodel.toml output_dir)")
+    r.add_argument("--precheck-only", action="store_true", help="시작 전 검사만(재사용될 완성본도 알려 줌)")
+    r.add_argument("--workers", type=_nonneg_int, default=0,
+                   help="병렬 워커 수. 기본 0 = 자동(min(16, CPU 수)). 결과(content_id)에는 영향이 없다")
+    r.add_argument("--raw-name", help="raw_files 산출물 이름(기본 <source>-raw)")
+    r.add_argument("--text-name", help="text_jsonl 산출물 이름(기본 <source>-text)")
+    r.add_argument("--qa-name", help="qa_jsonl 산출물 이름(기본 <source>-qa, QA 어댑터만)")
+    r.add_argument("--sample", help="표본 실행(§12.4): files:N 또는 fraction:p — 산출물·status 가 따로(status.sample.json), 하류 전체 실행의 입력이 못 됨")
+    r.add_argument("--stop-after-chunks", type=int, default=None, help=argparse.SUPPRESS)  # 재개 시험용
+    r.set_defaults(func=cmd_register)
+    pc = sub.add_parser("postcheck", help="확정된 산출물 하나를 다시 전수 검사")
+    pc.add_argument("--artifact", required=True, help="output/ingest/<이름>/<id>/")
+    pc.add_argument("--raw", help="text_jsonl 이면 parent raw_files 디렉터리(없으면 manifest.parents 로 찾음)")
+    pc.add_argument("--corpus-dir", help="원천 루트(없으면 산출물의 logs/run_context.json → PMODEL_CORPUS → pmodel.toml)")
+    pc.set_defaults(func=cmd_postcheck)
+    ts = sub.add_parser("toolspec", help="RegisterParams → tool.toml [parameters] (생성·대조)")
+    ts.add_argument("--check", action="store_true")
+    ts.add_argument("--write", action="store_true", help="tool.toml [parameters] 를 RegisterParams 에서 다시 씀(생성물)")
+    ts.add_argument("--sync-copies", action="store_true", help=argparse.SUPPRESS)  # 개발용: tool.toml → errors.py·meaning.py
+    ts.add_argument("--tool-toml", default=str(Path(__file__).resolve().parents[2] / "tool.toml"))
+    ts.set_defaults(func=cmd_toolspec)
+    args = ap.parse_args(argv)
+    args._argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        return int(args.func(args))
+    except CliError as e:
+        print(f"실패({e.error}): {e.message}", file=sys.stderr)
+        return exit_code(e.error)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

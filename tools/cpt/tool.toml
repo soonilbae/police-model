@@ -1,0 +1,119 @@
+# tools/cpt/tool.toml — 계약 선언(초안 정본 docs/tools/cpt.md §8, 공통 docs/design/vertical-slice.md). 게시판 27번 구현 C 가 패키지와 함께 만듦.
+# [parameters] 는 pmodel_cpt.params:TrainParams 에서 생성한 것(`python -m pmodel_cpt toolspec --write`) — 손으로 고치지 않는다.
+# [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
+
+[tool]
+name = "cpt"
+version = "0.1.0"
+contract_version = 1
+determinism = "nondeterministic"       # 다른 GPU·드라이버에서는 비트가 갈릴 수 있음. 같은 기계·이미지에서는 결정 조건으로 content_id 같음(공통 §A6)
+seeded = true
+image = "pmodel/train-hf"
+entry = "pmodel_cpt.cli:main"
+precheck = "pmodel_cpt.checks:precheck"
+postcheck = "pmodel_cpt.checks:postcheck"
+params_model = "pmodel_cpt.params:TrainParams"
+commands = ["train"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/cpt/src"]
+
+[engines.hf]
+image = "pmodel/train-hf"
+
+[resources]
+gpus = 1
+
+[[consumes]]
+type = "binidx"
+role = "train"
+required = true
+carries_rights = true
+action = "train"
+
+[[consumes]]
+type = "checkpoint_hf"
+role = "init"
+required = true
+carries_rights = true
+
+[[produces]]
+type = "checkpoint_native"
+role = "final"
+provenance_class = "derived"
+parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
+postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "cpt.trace_matches",
+             "cpt.ledger_closure", "cpt.finite_weights", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "train_trace"
+role = "trace"
+provenance_class = "derived"
+parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
+postcheck = ["trace.shape", "trace.data_order", "cpt.order_recompute", "cpt.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
+         "edges.tokenizer_line", "edges.doc_sep", "edges.seq_len", "tokenizer.probes_match", "upstream.revoked", "rights.train_allowed",
+         "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
+
+[parameters]
+train = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "학습 데이터 binidx 참조 {ref, content_id, path} — spine 이 넣음" }
+init = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "시작 체크포인트 checkpoint_hf 참조 — spine 이 넣음" }
+engine = { type = "string", enum = ["hf", "automodel", "megatron"], default = "hf", doc = "학습 엔진", implemented = ["hf"] }
+schedule = { type = "object", required = true, fields = { budget_tokens = "int", seq_len = "int", micro_batch = "int", grad_accum = "int", lr_peak = "float", warmup_steps = "int", decay = "enum(linear_to_zero)", seed = "int", dtype = "enum(bf16|fp32)" }, doc = "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값)" }
+training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(config base_model.training_method)", implemented = ["full"] }
+gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 메모리 검사 상한으로만 읽음(판 1 은 1장)" }
+gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "최대 옵티마이저 스텝(표본 실행, 공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+
+[measures]
+names = [
+  "cpt.tokens_seen",                   # 학습한 토큰 수 = 스텝 × micro_batch × grad_accum × seq_len(trace 마지막 줄 tokens 와 같음)
+  "cpt.steps",                         # 이번에 돈 옵티마이저 스텝 수(limit 이면 그 값까지)
+  "cpt.loss_first",                    # 첫 스텝 손실(grad_accum 평균, 자연로그)
+  "cpt.loss_final",                    # 마지막 스텝 손실 — 배선 확인일 뿐 품질 주장 아님
+  "cpt.data_exhausted",                # true = binidx 조각이 budget_tokens 를 다 채우지 못함(반복 epoch 없음)
+  "cpt.tail_tokens_dropped",           # 이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수
+  "cpt.memory_estimate_gb",            # 판 1 식의 필요 메모리 추정(GB = 10^9 바이트) — docs/tools/cpt.md §3 ⑤
+  "cpt.peak_gpu_mb",                   # torch.cuda.max_memory_allocated(MiB)
+  "cpt.determinism",                   # 결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, ok}
+  "cpt.ledger",                        # 단위 = 토큰 — 장부 {unit, in = binidx 토큰, out = 학습한 토큰, dropped{beyond_budget(예산·limit 밖), tail}} — in = out + Σ dropped
+  "cpt.sample",                        # 표본 실행 {limit, units_in = 전체 스텝, units_taken = 돈 스텝, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null
+  "cpt.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 토큰, ratio = 전체 스텝 ÷ 표본 스텝(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds(고정 몫 + 첫 스텝 초 + (전체 − 1) ÷ 초당 스텝 — 이어받으면 표본 시간 × ratio), peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null
+  "cpt.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_CPT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
+  "cpt.wall_seconds",                  # 이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)
+  "cpt.peak_rss_mb",                   # 이 프로세스의 최대 상주 메모리(MB, getrusage)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 cpt.tiny_wiring·compute·base_model.training_method 를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, training_method = full). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물(학습 데이터 binidx·시작 체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(mix·ckpt import)를 먼저 돌리고 레시피 참조를 확인합니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 타입 경계 검사(차단 적용 계보·EOS 종결·색인 일치 등)를 통과하지 못했습니다. 메시지의 검사 이름을 보고 그 입력을 만든 단계(mix·ckpt)를 고친 판으로 다시 돌립니다" }
+edges_tokenizer_mismatch = { class = "input", exit = 2, recovery = "학습 데이터와 시작 체크포인트의 토크나이저(tokenizer_line·문서 구분 토큰)가 다르거나, 이 인터프리터의 tokenizers 가 probe 를 다르게 인코딩합니다. mix 를 그 체크포인트의 토크나이저 산출물로 다시 돌리거나, train-hf 이미지의 tokenizers 판(0.23.2)을 확인합니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회됐습니다. `pmodel show` 로 철회 이유를 보고, 상류를 다시 만들거나 `pmodel decide` 로 위험 감수를 결정합니다" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "학습 데이터의 rights.train 이 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 원천을 학습 데이터에서 뺍니다" }
+engine_missing = { class = "environment", exit = 2, recovery = "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)" }
+gpu_unavailable = { class = "environment", exit = 2, recovery = "torch 가 GPU 를 보지 못합니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)를 확인하고, 다른 프로세스가 GPU 를 쓰고 있지 않은지 봅니다" }
+gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — config.yaml 의 추천값은 바꾸지 않습니다" }
+oom = { class = "resource", exit = 1, recovery = "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>` 을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다" }
+nan_loss = { class = "data", exit = 1, recovery = "손실이 NaN — 같은 명령을 `--limit 1` 로 돌려 첫 조각을 봅니다(trace 의 first_sha256)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출물을 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로 옮김) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 60                       # smoke = CPU·합성 binidx·dims 최소 등록부(hidden 32·layers 1), torch 있는 환경에서만 — 없으면 건너뜀 표시(gpu 표지 시험은 nightly)
+network = false

@@ -1,0 +1,170 @@
+{
+ "generated_by": "scripts/research/2026-10-23_mineru_setup/download_weights.py",
+ "repos": [
+  {
+   "name": "MinerU-4_models_torch",
+   "repo_id": "opendatalab/MinerU-4_models_torch",
+   "revision": "2b3afb86f4d23fa623f6b2f4b2279ed4ef93a89d",
+   "resolved_sha": "2b3afb86f4d23fa623f6b2f4b2279ed4ef93a89d",
+   "commit_date": "2026-09-10T12:11:29+00:00",
+   "license_card": "apache-2.0",
+   "license_tags": [
+    "license:apache-2.0"
+   ],
+   "used_by": "basic·standard 등급 소형 모델(레이아웃·수식·OCR det/rec·직인 det·표)",
+   "files": [
+    {
+     "path": ".gitattributes",
+     "size": 1519,
+     "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+    },
+    {
+     "path": "Layout/PP-DocLayoutV2/config.json",
+     "size": 3787,
+     "sha256": "18a696b54c64c4fa582afcd3a41407c4b65a99dc7ab187ad2fed8af8e4128ad8"
+    },
+    {
+     "path": "Layout/PP-DocLayoutV2/inference.yml",
+     "size": 1482,
+     "sha256": "93100e0fb2cd76b9d246a853deea85e191d8333b2cfca7be76e82e4c4ebfa819"
+    },
+    {
+     "path": "Layout/PP-DocLayoutV2/model.safetensors",
+     "size": 214798436,
+     "sha256": "e60f3725aeedc88fd319416ef166bda79171a41516a301c27cab9132dc2739d2"
+    },
+    {
+     "path": "Layout/PP-DocLayoutV2/preprocessor_config.json",
+     "size": 575,
+     "sha256": "56281a70c931a291dcaf653605fb4df713fd823f65e939aecd6005c26346a103"
+    },
+    {
+     "path": "MFR/pp_formulanet_plus_m/PP-FormulaNet_plus-M.pth",
+     "size": 617465525,
+     "sha256": "bd9d40fd9c7759805e93cb54f14f5e91448a80b14aadc2bfb25c4c948b2974e8"
+    },
+    {
+     "path": "MFR/pp_formulanet_plus_m/PP-FormulaNet_plus-M_inference.yml",
+     "size": 2243888,
+     "sha256": "e57ba132b657d08d52d6c19bee94f1eefe12190fddc23e9b1f6a54b8f31e051f"
+    },
+    {
+     "path": "OCR/paddleocr/ch_PP-OCRv6_small_rec_infer.safetensors",
+     "size": 21204736,
+     "sha256": "f65a332afe5aa663f0b9d5706f4ae8457b5b4058a842d5c1eb22df505c27d642"
+    },
+    {
+     "path": "OCR/paddleocr/ch_PP-OCRv6_tiny_det_infer.safetensors",
+     "size": 1786412,
+     "sha256": "cae3c88d2a9902fd0293e6b17990428f54bfa7ec98f800a4368e95423a754d16"
+    },
+    {
+     "path": "OCR/paddleocr/seal_PP-OCRv4_det_infer.pth",
+     "size": 14506268,
+     "sha256": "a7777ca66448ab90948ce5a3257e4c959d6eacf0489fbadd5133dbe8f89662ae"
+    },
+    {
+     "path": "README.md",
+     "size": 28,
+     "sha256": "98b45ea81164d1e1a1dd82255207053b15cd6c69d922a1c5cf3387ce604d4b74"
+    },
+    {
+     "path": "Table/PP-LCNet_x1_0_table_cls.onnx",
+     "size": 6776877,
+     "sha256": "c84bf1d79c1c74d534b5b12adb14dd12151c42f7ae3e4be4f1042b830f80b949"
+    },
+    {
+     "path": "Table/slanet-plus.onnx",
+     "size": 7758305,
+     "sha256": "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b"
+    },
+    {
+     "path": "Table/unet.onnx",
+     "size": 8335007,
+     "sha256": "0ea48d3a17e35ef5c2e498a5e799566073234d39b1079ca21d9f4fafe73c6d20"
+    }
+   ],
+   "total_bytes": 894882845
+  },
+  {
+   "name": "MinerU2.5-Pro-2605-1.2B",
+   "repo_id": "opendatalab/MinerU2.5-Pro-2605-1.2B",
+   "revision": "08aaea840498d49ce16247b6263196cf02814885",
+   "resolved_sha": "08aaea840498d49ce16247b6263196cf02814885",
+   "commit_date": "2026-10-08T14:26:41+00:00",
+   "license_card": "apache-2.0",
+   "license_tags": [
+    "license:apache-2.0"
+   ],
+   "used_by": "standard 등급 VLM(vLLM 로 실행)",
+   "files": [
+    {
+     "path": ".gitattributes",
+     "size": 1570,
+     "sha256": "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930"
+    },
+    {
+     "path": "README.md",
+     "size": 15571,
+     "sha256": "8f829b69be518375b02023f795b3898adec98f5ac37208239884ad88e9a21cb7"
+    },
+    {
+     "path": "added_tokens.json",
+     "size": 800,
+     "sha256": "14155f41a9e51bee8ee7e5ff1b458418928d9ea86822ea5e98ae7bbdf1912ec8"
+    },
+    {
+     "path": "chat_template.jinja",
+     "size": 1017,
+     "sha256": "a0bc6f6fc7a29a80017a433e8f03a1cc1236e838a944a2d034295a60c4f2fddb"
+    },
+    {
+     "path": "config.json",
+     "size": 2871,
+     "sha256": "f91cad3c52a3d8f1d420b51459455b27d792db28bf5d1d08097ae96bf1c44730"
+    },
+    {
+     "path": "generation_config.json",
+     "size": 215,
+     "sha256": "405a603af8aed51b82ef71a5e16e7c053d11576fdc2db3c168d32bac2fd75f0d"
+    },
+    {
+     "path": "merges.txt",
+     "size": 1671853,
+     "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+    },
+    {
+     "path": "model.safetensors",
+     "size": 2312126640,
+     "sha256": "abf8681ca63b8dec7b67de257af47b821f179442f72998d0696ae2ed9232a5f0"
+    },
+    {
+     "path": "preprocessor_config.json",
+     "size": 316,
+     "sha256": "7070ae84a684ce2eb8d239c2cb38ff848085075784b213ea28a5ef5b3cdb445f"
+    },
+    {
+     "path": "special_tokens_map.json",
+     "size": 919,
+     "sha256": "badbadb9452d98337219d280879a65eafe224d661a0216114c7cbd3e40ff4984"
+    },
+    {
+     "path": "tokenizer.json",
+     "size": 11423550,
+     "sha256": "dceac5fc54a795ee7570d17902b47bd05412dc2afa62bdf325c3f97fcb5b87fe"
+    },
+    {
+     "path": "tokenizer_config.json",
+     "size": 6596,
+     "sha256": "d762430b9c668b5c3ad95e26626e3982d5b2a59c18ff214d621d1de4318ff376"
+    },
+    {
+     "path": "vocab.json",
+     "size": 2776833,
+     "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    }
+   ],
+   "total_bytes": 2328028751
+  }
+ ]
+}

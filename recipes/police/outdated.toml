@@ -1,0 +1,30 @@
+# recipes/police/outdated.toml — 없어지거나 이름이 바뀐 설정 키·값의 이주 안내 (contract-designer 2026-10-22)
+#
+# spine 의 outdated 게이트(packages/pmodel-core/src/pmodel_core/outdated.py)가 이 파일을 **스키마 검사보다 먼저** 읽어,
+# 여기 적힌 옛 키·옛 값이 config.local.yaml·config.yaml·recipe.yaml·sources.toml·gates.toml 에 남아 있으면 이주 안내와 함께 멈춥니다
+# (끝 코드 2 `outdated_key`). 모양·적용 규칙의 정본: docs/tools/spine.md §5.2.
+# 이 표가 spine 코드가 아니라 레시피 쪽에 있는 이유: 옛 키 이름에 분야 낱말이 들어갈 수 있고(spine 은 분야 중립), 키 목록은
+# 이 레시피(인스턴스)의 설정 이력이기 때문입니다(D2-0143).
+#
+# 키(닫힌 목록): scope(config | recipe | sources | gates | tool:<도구>) · path(점 경로, 조각 하나는 * 가능) ·
+#   kind(removed | renamed | value_renamed) · new(renamed = 새 키 점 경로, value_renamed = 새 값) · old(value_renamed 만 — 옛 값) ·
+#   since(결정 번호) · how(이주 방법 한 줄)
+# 키를 지우거나 이름·값을 바꾸는 회차는 여기에 한 줄을 더하고, shipped 레시피가 통과하는지 시험(spine.md §5.14 A07)으로 확인합니다.
+
+schema_version = 1
+
+[[rules]]
+scope = "config"
+path = "rights_law_precedent_admrul"
+kind = "removed"
+since = "D2-0062 ④"
+how = "이 키는 지워졌습니다 — 원천의 권리는 sources.toml 의 원천 항목에만 적습니다. config.local.yaml 에서 이 줄을 지웁니다"
+
+[[rules]]
+scope = "config"
+path = "sources.use.*"
+kind = "value_renamed"
+old = "sample"
+new = "cpt_subsample"
+since = "D2-0112 ④"
+how = "값 sample 은 cpt_subsample 로 이름이 바뀌었습니다 — 옛 값이 남으면 그 원천이 조용히 빠지므로 config.local.yaml 의 그 값을 cpt_subsample 로 고칩니다"

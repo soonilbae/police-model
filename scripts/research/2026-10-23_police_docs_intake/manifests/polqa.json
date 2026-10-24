@@ -1,0 +1,9 @@
+{"source_keys": ["polqa_v1", "polqa_v1_heldout"], "what": "경찰시험 기출(경찰공채·경찰승진) 회차별 JSON + 2026 시행분 시험지·정답 PDF",
+ "origin_archive": "/raid/Research/dsm/source/etc/경찰시험, /raid/Research/dsm/source/etc/경찰시험_held-out (읽기 전용 원본 보관소 — D2-0154 ③)",
+ "intake_date": "2026-10-23", "decision": ["D2-0162 ⑥", "D2-0116 ③⑬", "D2-0099 ⑨", "D2-0154 ③"], "board": 21,
+ "layout": {"경찰시험/": "2022~2025 시행분 — gate 층화 1,000 + 나머지 tune·few-shot 풀(config holdout.polqa_split)", "경찰시험_held-out/": "2026 시행분 — 평가 전용(reserve = final_heldout 후보, 봉인 대상). 학습·few-shot·튜닝 금지"},
+ "format_note": "회차 JSON 은 엄밀한 JSON 이 아님 — 지문(Context)에 파이썬식 삼중 따옴표 문자열. 원본 그대로 두고 어댑터가 관용 파서로 읽어야 함(census 스크립트 polqa_census.py 의 lenient_load)",
+ "subject_field": "Subject (원천 표기 — 헌법·형사법·경찰학·범죄학·형법·형사소송법·경찰실무종합 등, census.json subject_values)",
+ "license_declared": "없음(v1 카드 「계약에 없다」)", "rights_basis": "출제 기관 공개 시험 문제 — 공공 저작물 성격[추론], 확인 전까지 저장·평가만(D2-0116 ⑬)",
+ "skipped": "polqa_raw_normalized.jsonl — v1 이 만든 정규화 사본(v1 원본 목록 role normalized_view): 반입하지 않음(행 수 대조에만 읽음)",
+ "origin_method": "human", "v1_origin_lists": ["/DATA/artifacts/raw/police_exams/origin.jsonl", "/DATA/artifacts/raw/held_out_exams/origin.jsonl"]}

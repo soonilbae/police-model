@@ -1,0 +1,82 @@
+# packages/pmodel-testing/stubs/stub-b/tool.toml — spine 수용 시험용 stub 도구(시험 fixture, 제품 도구 아님).
+# 정본 계약: docs/tools/spine.md §5.13. 소유: test-engineer. [parameters] 는 pmodel_stub_b.params:EvalParams 에서 생성.
+# 명령 둘이 서로 다른 역할을 낸다 — [[produces]].commands(명령별 산출 역할, spine.md §5.1 spec.py·§5.13): results = evaluate, bundle = serve.
+
+[tool]
+name = "stub-b"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false
+entry = "pmodel_stub_b.cli:main"
+precheck = "pmodel_stub_b.checks:results_problems"
+postcheck = "pmodel_stub_b.checks:results_problems"
+params_model = "pmodel_stub_b.params:EvalParams"
+commands = ["evaluate", "serve"]
+dev_commands = []
+network = false
+cache_ignore = []
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/stub-b/src"]
+
+[[consumes]]
+type = "smoke_items"
+role = "suite"
+required = true
+carries_rights = true
+action = "evaluate"
+
+[[produces]]
+type = "smoke_results"
+role = "results"
+commands = ["evaluate"]
+provenance_class = "derived"
+parents = [{ role = "suite", from = "suite", carries_rights = true }]
+postcheck = ["smoke.results_shape", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "smoke_bundle"
+role = "bundle"
+commands = ["serve"]
+provenance_class = "derived"
+parents = [{ role = "suite", from = "suite", carries_rights = true }]
+postcheck = ["smoke.bundle_shape", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = [
+  "params.schema",
+  "inputs.manifest",
+  "inputs.not_sample",
+  "rights.evaluate_allowed",
+  "access.sealed_token",
+  "output.by_key",
+]
+
+[parameters]
+suite = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 산출물 참조 {ref, content_id, path} — spine 이 recipe consumes.suite 를 해석해 넣음" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "앞 N 문항만(표본 실행)" }
+
+[measures]
+names = [
+  "stub-b.accuracy",                  # 결정적 채점(id sha256 첫 바이트 % 4 ≠ 0)의 정답 비율. serve 는 null
+  "stub-b.accuracy_ci_low",           # Wilson 95%
+  "stub-b.accuracy_ci_high",
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "tiny 레시피의 consumes·params 를 고칩니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 문항 산출물이 없습니다 — 앞 단계(make)를 먼저 돌립니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력 문항의 rights.evaluate 가 deny 입니다" }
+sealed_access_denied = { class = "human", exit = 2, recovery = "봉인 평가 문항은 spine(`pmodel run <단계> --open-sealed <결정>`)을 거쳐서만 엽니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "도구 결함 — status.json 의 failures 를 봅니다" }
+internal_error = { class = "bug", exit = 1, recovery = "도구 결함 — status.json 의 traceback 을 봅니다" }
+
+[smoke]
+max_seconds = 60
+network = false
+note = "spine 수용 시험이 이 도구를 임시 저장소에 복사해 돌린다"

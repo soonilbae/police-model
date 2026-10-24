@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+# pre-commit 훅 — 전부 `repo: local` 이고 저장소 안 스크립트(scripts/ci/)를 부른다.
+# 외부 훅 저장소를 내려받지 않으므로 네트워크 없는 기계에서도 돈다.
+#
+# - 기준값(파일 크기 상한·비밀 패턴·머리줄 문구·허용 목록·알려진 공백)은 scripts/ci/ci.toml,
+#   ruff 규칙은 pyproject.toml [tool.ruff] 가 정본이다. 이 파일에는 값을 두지 않는다.
+# - CI(.github/workflows/ci.yml)가 같은 스크립트를 저장소 전체에 다시 돌린다.
+# - pre-commit 자체는 이 저장소의 의존이 아니다(uv.lock 밖). 쓰려면 따로 설치한 뒤 `pre-commit install`.
+#   python3 는 3.11 이상(tomllib)이어야 한다. ruff·uv-lock 훅은 uv 가 있어야 한다.
+minimum_pre_commit_version: "3.2.0"
+default_install_hook_types: [pre-commit]
+fail_fast: false
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (scripts/ci/ci.toml [ruff] 범위)
+        entry: uv run --offline --frozen python -I scripts/ci/run_ruff.py check
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: ruff-format
+        name: ruff format --check (고치지 않음)
+        entry: uv run --offline --frozen python -I scripts/ci/run_ruff.py format
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: large-files
+        name: 큰 파일 차단
+        entry: python3 -I scripts/ci/check_large_files.py
+        language: system
+
+      - id: secrets
+        name: 비밀값 탐지
+        entry: python3 -I scripts/ci/check_secrets.py
+        language: system
+        types: [text]
+
+      - id: license-header
+        name: 라이선스 머리줄
+        entry: python3 -I scripts/ci/check_license_header.py
+        language: system
+        types_or: [python, shell]
+
+      - id: types-toml
+        name: TOML 파서(타입 사전은 spine 로더 strict)
+        entry: python3 -I scripts/ci/check_types_toml.py
+        language: system
+        files: \.toml$
+
+      - id: structure
+        name: 저장소 구조(.gitignore 화이트리스트·layout 문서·파일 이름·모듈 모양·라이선스)
+        entry: python3 -I scripts/ci/check_structure.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: portability
+        name: 이식성(원천 위치 = corpus 상대 경로 · 코드·선언·산출물에 보관소 절대 경로 없음 — D2-0154 ④)
+        entry: python3 -I scripts/ci/check_portability.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: uv-lock
+        name: uv.lock 이 pyproject 와 맞는지(갱신하지 않음)
+        entry: uv lock --check --offline
+        language: system
+        files: (^|/)(pyproject\.toml|uv\.lock)$
+        pass_filenames: false

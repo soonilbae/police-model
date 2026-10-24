@@ -1,0 +1,109 @@
+# tools/derive/tool.toml — 계약 판 1(docs/tools/derive.md §9 초안 그대로 + [errors]·[measures] 문안·[parameters] 생성물).
+# [parameters] 는 pmodel_derive.params:DeriveParams 에서 생성(`python -m pmodel_derive toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+
+[tool]
+name = "derive"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false
+image = "pmodel/data-cpu"
+entry = "pmodel_derive.cli:main"
+precheck = "pmodel_derive.checks:precheck"
+postcheck = "pmodel_derive.checks:postcheck"
+params_model = "pmodel_derive.params:DeriveParams"
+commands = ["bench", "train"]          # 설계의 --split bench / --split train(D2-0177 ③)
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level", "num_workers"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/derive/src"]
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "clean"
+required = true
+carries_rights = true
+action = { bench = "evaluate", train = "train" }   # 명령별 행위(spine 요구 S4 — 구현됨, D2-0189 ⑤). 도구 precheck rights.*_allowed 도 그대로
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+required = true
+carries_rights = false
+
+[[produces]]
+type = "bench_candidates"
+role = "candidates"
+commands = ["bench"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "item.units_registered",
+             "derive.rederive", "derive.only_registered", "derive.ledger_closure", "derive.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "training_jsonl"
+role = "training"
+commands = ["train"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "split.no_registered_units", "record.lineage",
+             "derive.rederive", "derive.ledger_closure", "derive.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
+         "inputs.registry_same", "upstream.revoked", "rights.evaluate_allowed", "rights.train_allowed", "output.dir_writable", "output.by_key"]
+
+[parameters]
+clean = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제 문서 clean_text_jsonl(원천 하나) 참조 {ref, content_id, path} — spine 이 consumes.clean 을 해석해 넣음" }
+registry = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID id_registry 참조(제어 parent) — clean 을 만들 때의 판과 같아야 함" }
+tasks = { type = "array", items = "string", min_items = 1, default = ["article_number", "holding_polarity"], doc = "지을 과제 — 문서 doc_kind 에 맞는 과제만 돎", implemented = ["article_number", "holding_polarity"] }
+template = { type = "string", default = "tmpl-1", doc = "틀 문구 판(계약 상수)" }
+seed = { type = "int", minimum = 0, default = 0, doc = "오답 고르기·보기 섞기 시드(sha256 규칙, derive.md §3.4)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 입력이 표본이면 전부, 전체면 단위 해시 순 앞 N 단위(공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 판 1 은 한 프로세스, 결과는 워커 수와 무관)" }
+
+# 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 후보 항목(헤딩·분절로 찾은 조문·판시사항 항목).
+[measures]
+names = [
+  "derive.items",               # 과제 → {candidates = 헤딩·분절로 찾은 항목 수, emitted = 낸 문항·레코드 수}(이 입력에서 돈 과제만 키 — 돌지 않은 과제는 키 없음)
+  "derive.polarity",            # 낸 판시사항 극성 문항의 정답 표지별 수 {적극, 소극}(클래스 균형은 판 1 에서 하지 않고 셈). 판시사항 극성이 돌지 않으면 null
+  "derive.article",             # {laws_used = 조문 문항을 하나 이상 낸 법령 본문 수, laws_too_few = 적격 조가 4 개 미만이라 오답을 못 지은 법령 본문 수, distractor_excluded = 보존 문항의 오답 조라 학습에서 뺀 수(train)}. 조문 번호가 돌지 않으면 null
+  "derive.ledger",              # 단위 = 후보 항목(헤딩·분절로 찾은 조문·판시사항 항목) — 손실 장부(공통 §A4) in = out + Σdropped{excluded_upstream, no_title, deleted, duplicate_key, duplicate_title, generic_title, too_few_articles, no_marker, multi_marker, too_short, answer_in_prompt, held_out, not_held_out, unit_not_eligible, distractor_of_held_out}
+  "derive.sample",              # 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null
+  "derive.extrapolated_full",   # 표본 실행의 전체 외삽(공통 §A3 ③) {basis{by, ratio, inherited = 상류 표본 비율을 이어받음}, wall_seconds = 표본 시간 × ratio, peak_rss_mb = 표본 peak 그대로(memory_rule = streaming), base_rss_mb} — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation
+  "derive.wall_seconds",        # 이 실행의 벽시계 초
+  "derive.peak_rss_mb",         # 이 프로세스의 최대 상주 메모리(MB)
+]
+
+# 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/derive.md §4). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(clean = prep clean, registry = pbench ids)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했거나 정제 문서와 이 실행의 보존 ID 판이 다릅니다(메시지에 검사 이름). 보존 ID 판이 다르면 정제(`pmodel run clean`)를 지금 보존 ID 판으로 다시 돌린 뒤 이 단계를 다시 돌립니다. 상류 도구 결함이면 그 단계를 고친 판으로 다시 돌립니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 이 명령의 행위(bench = evaluate, train = train)가 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 30
+network = false

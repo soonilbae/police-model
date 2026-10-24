@@ -1,0 +1,258 @@
+name	version	license_expression	license	classifiers	flag
+accelerate	1.15.0		Apache	Apache Software License	
+agent-detector	2.0.0	MIT		MIT License	
+aiofiles	25.1.0		Apache-2.0	Apache Software License	
+aiohappyeyeballs	2.7.1		PSF-2.0	Python Software Foundation License	
+aiohttp	3.14.4	Apache-2.0 AND MIT			
+aiosignal	1.4.0		Apache 2.0	Apache Software License	
+aiosqlite	0.22.1			MIT License	
+annotated-doc	0.0.5	MIT			
+annotated-types	0.8.0	MIT		MIT License	
+anthropic	1.12.1		MIT	MIT License	
+anyio	4.15.1	MIT			
+apache-tvm-ffi	0.1.11		Apache 2.0	Apache Software License	
+astor	0.8.1		BSD-3-Clause	BSD License	
+attrs	26.1.0	MIT			
+beautifulsoup4	4.15.0		MIT License	MIT License	
+blake3	1.0.11		CC0-1.0 OR Apache-2.0		
+brotli	1.2.0		MIT		
+cachetools	7.2.1	MIT			
+cbor2	6.1.5	MIT			
+certifi	2026.7.22		MPL-2.0	Mozilla Public License 2.0 (MPL 2.0)	
+cffi	2.1.1	MIT-0			
+charset-normalizer	3.5.2		MIT		
+click	8.5.0	BSD-3-Clause			
+cloudpickle	3.1.2		BSD-3-Clause	BSD License	
+cobble	0.1.4			BSD License	
+compressed-tensors	0.17.0		Apache 2.0		
+cryptography	50.0.2	Apache-2.0 OR BSD-3-Clause			
+cuda-bindings	13.4.3	Apache-2.0			
+cuda-core	1.2.1	Apache-2.0			
+cuda-pathfinder	1.8.3	Apache-2.0			
+cuda-python	13.4.1	Apache-2.0			
+cuda-tile	1.6.0	Apache-2.0			
+cuda-toolkit	13.0.3.0				NO_LICENSE_METADATA
+depyf	0.20.0		MIT		
+detect-installer	0.2.1	0BSD			
+dill	0.4.1		BSD-3-Clause	BSD License	
+distro	1.9.0		Apache License, Version 2.0	Apache Software License	
+dnspython	2.8.0		ISC	ISC License (ISCL)	
+docstring_parser	0.18.0		MIT	MIT License	
+docvortex	0.5.16	MIT AND Apache-2.0 AND BSD-3-Clause			
+einops	0.8.2		MIT	MIT License	
+email-validator	2.3.0		Unlicense	The Unlicense (Unlicense)	
+et_xmlfile	2.0.0		MIT	MIT License	
+fastapi	0.136.3	MIT			
+fastapi-cli	0.0.32	MIT			
+fastapi-cloud-cli	0.26.0		MIT	MIT License	
+fastapi_offline	1.7.7		MIT		
+fastar	0.12.0	MIT		MIT License	
+fastsafetensors	0.4.0		Apache-2.0		
+filelock	3.32.7	MIT		MIT License	
+flashinfer-python	0.6.16.post3	Apache-2.0			
+flatbuffers	25.12.19		Apache 2.0	Apache Software License	
+fonttools	4.66.1		MIT		
+frozenlist	1.8.0		Apache-2.0		
+fsspec	2026.9.0	BSD-3-Clause			
+ftfy	6.3.1		Apache-2.0		
+googleapis-common-protos	1.75.5	Apache-2.0			
+gradio	6.30.0	Apache-2.0			
+gradio_client	2.7.2	Apache-2.0		Apache Software License	
+groovy	0.1.2			MIT License	
+grpcio	1.84.0	Apache-2.0			
+h11	0.16.0		MIT	MIT License	
+hf-gradio	0.4.1	MIT			
+hf-xet	1.7.0	Apache-2.0		Apache Software License	
+httpcore	1.0.9	BSD-3-Clause		BSD License	
+httpcore2	2.13.1	BSD-3-Clause		BSD License	
+httptools	0.8.0	MIT			
+httpx	0.28.1		BSD-3-Clause	BSD License	
+httpx-retries	0.6.0			MIT License	
+httpx2	2.13.1	BSD-3-Clause		BSD License	
+huggingface_hub	1.33.0		Apache-2.0	Apache Software License	
+humming-kernels	0.1.12				NO_LICENSE_METADATA
+idna	3.20	BSD-3-Clause			
+ijson	3.5.1	BSD-3-Clause AND ISC			
+interegular	0.3.3		MIT	MIT License	
+jieba	0.42.1		MIT	MIT License	
+Jinja2	3.1.6			BSD License	
+jiter	0.17.0	MIT			
+jmespath	1.1.0		MIT	MIT License	
+json_repair	0.63.5	MIT			
+jsonschema	4.26.0	MIT			
+jsonschema-specifications	2025.9.1	MIT			
+lark	1.2.2		MIT	MIT License	
+latex2mathml	3.81.1		MIT		
+llguidance	1.7.6	MIT			
+llvmlite	0.47.0	BSD-2-Clause AND Apache-2.0 WITH LLVM-exception			
+lm-format-enforcer	0.11.3		MIT	MIT License	
+loguru	0.7.3			MIT License	
+lxml	6.1.3		BSD-3-Clause		
+magika	1.0.3		Apache-2.0	Apache Software License	
+mammoth	1.13.0		BSD-2-Clause	BSD License	
+markdown-it-py	4.2.0			MIT License	
+MarkupSafe	3.0.4	BSD-3-Clause			
+mathml2omml	0.0.2		UNKNOWN	MIT License	
+mcp	2.3.0		MIT	MIT License	
+mcp-types	2.3.0		MIT	MIT License	
+mdurl	0.1.2			MIT License	
+metafile-render	0.3.0	MIT			
+mineru	4.0.12	LicenseRef-MinerU-Open-Source-License			
+mineru-llama-cpp	0.1.2				NO_LICENSE_METADATA
+mineru_vl_utils	2.0.5	Apache-2.0			
+mistral_common	1.12.0	Apache-2.0			
+ml_dtypes	0.6.0	Apache-2.0			
+model-hosting-container-standards	0.1.16		Apache-2.0	Apache Software License	
+modelscope	1.40.1	Apache-2.0			
+modelscope-hub	0.4.5		Apache-2.0	Apache Software License	
+mpmath	1.3.0		BSD	BSD License	
+msgspec	0.22.0	BSD-3-Clause			
+multidict	6.9.1		Apache License 2.0		
+nccl4py	0.6.0	Apache-2.0			
+networkx	3.7	BSD-3-Clause			
+nh3	0.3.7		MIT		
+ninja	1.13.2	Apache-2.0			
+numba	0.65.0		BSD	BSD License	
+numpy	2.3.5		Copyright (c) 2005-2025, NumPy Developers.	BSD License	
+nvidia-cublas	13.1.1.3	LicenseRef-NVIDIA-Proprietary			
+nvidia-cuda-cccl	13.3.4.3.1	LicenseRef-NVIDIA-Proprietary			
+nvidia-cuda-crt	13.4.92	LicenseRef-NVIDIA-Proprietary			
+nvidia-cuda-cupti	13.0.85		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cuda-nvcc	13.4.92	LicenseRef-NVIDIA-Proprietary			
+nvidia-cuda-nvdisasm	13.4.92	LicenseRef-NVIDIA-Proprietary			
+nvidia-cuda-nvrtc	13.0.88		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cuda-runtime	13.0.96	LicenseRef-NVIDIA-Proprietary			
+nvidia-cudnn-cu13	9.20.0.48	LicenseRef-NVIDIA-Proprietary			
+nvidia-cudnn-frontend	1.31.0		Apache-2.0 AND MIT	Apache Software License; MIT License	
+nvidia-cufft	12.0.0.61		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cufile	1.15.1.6		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-curand	10.4.0.35		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cusolver	12.0.4.66		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cusparse	12.6.3.3		LicenseRef-NVIDIA-Proprietary	Other/Proprietary License	
+nvidia-cusparselt-cu13	0.8.1		NVIDIA Proprietary Software		
+nvidia-cutlass-dsl	4.6.2			Other/Proprietary License	
+nvidia-cutlass-dsl-libs-base	4.6.2			Other/Proprietary License	
+nvidia-cutlass-dsl-libs-core	4.6.2			Other/Proprietary License	
+nvidia-cutlass-dsl-libs-cu12	4.6.2			Other/Proprietary License	
+nvidia-cutlass-dsl-libs-cu13	4.6.2			Other/Proprietary License	
+nvidia-ml-py	13.615.71		BSD	BSD License	
+nvidia-nccl-cu13	2.29.7	LicenseRef-NVIDIA-Proprietary			
+nvidia-nvjitlink	13.4.92	LicenseRef-NVIDIA-Proprietary			
+nvidia-nvshmem-cu13	3.4.5	LicenseRef-NVIDIA-Proprietary			
+nvidia-nvtx	13.0.85		Apache 2.0	Other/Proprietary License	
+nvidia-nvvm	13.4.92	LicenseRef-NVIDIA-Proprietary			
+nvtx	0.2.15	Apache-2.0 WITH LLVM-exception			
+olefile	0.47		BSD	BSD License	
+onnxruntime	1.30.0		MIT License	MIT License	
+openai	2.54.0		Apache-2.0	Apache Software License	
+openai-harmony	0.0.8				NO_LICENSE_METADATA
+opencv-python-headless	5.0.0.93		Apache 2.0	Apache Software License	
+openpyxl	3.1.5		MIT	MIT License	
+opentelemetry-api	1.45.1	Apache-2.0			
+opentelemetry-exporter-http-transport	0.66b1	Apache-2.0			
+opentelemetry-exporter-otlp	1.45.1	Apache-2.0			
+opentelemetry-exporter-otlp-common	0.66b1	Apache-2.0			
+opentelemetry-exporter-otlp-proto-common	1.45.1	Apache-2.0			
+opentelemetry-exporter-otlp-proto-grpc	1.45.1	Apache-2.0			
+opentelemetry-exporter-otlp-proto-http	1.45.1	Apache-2.0			
+opentelemetry-proto	1.45.1	Apache-2.0			
+opentelemetry-sdk	1.45.1	Apache-2.0			
+opentelemetry-semantic-conventions	0.66b1	Apache-2.0			
+opentelemetry-semantic-conventions-ai	0.5.1	Apache-2.0			
+orjson	3.13.0	MPL-2.0 AND (Apache-2.0 OR MIT)		Apache Software License; MIT License; Mozilla Public License 2.0 (MPL 2.0)	
+outlines_core	0.2.14		Apache-2.0		
+packaging	26.3	Apache-2.0 OR BSD-2-Clause			
+pandas	3.0.6		BSD 3-Clause License	BSD License	
+partial-json-parser	0.2.1.1.post7		MIT		
+pillow	12.3.0	MIT-CMU			
+prometheus-fastapi-instrumentator	8.1.0		ISC	OSI Approved	
+prometheus_client	0.26.0	Apache-2.0 AND BSD-2-Clause			
+propcache	0.5.4		Apache-2.0		
+protobuf	6.33.6		3-Clause BSD License		
+psutil	7.2.2		BSD-3-Clause		
+py-cpuinfo	9.0.0		MIT	MIT License	
+pybase64	1.5.1	BSD-2-Clause			
+pyclipper	1.4.0		MIT	OSI Approved; MIT License	
+pycountry	26.2.16	LGPL-2.1-only		GNU Lesser General Public License v2 (LGPLv2)	COPYLEFT?
+pycparser	3.1	BSD-3-Clause			
+pydantic	2.14.0	MIT			
+pydantic-extra-types	2.11.1	MIT		MIT License	
+pydantic-settings	2.15.0	MIT		MIT License	
+pydantic_core	2.50.0	MIT			
+pydub	0.25.1		MIT	MIT License	
+Pygments	2.21.0	BSD-2-Clause			
+PyJWT	2.15.1	MIT			
+pylatexenc	2.11		MIT	MIT License	
+pynvvideocodec	2.0.4		MIT	MIT License	
+pypdf	6.19.0	BSD-3-Clause			
+pypdfium2	5.14.0		BSD-3-Clause, Apache-2.0, dependency licenses		
+pypptx-with-oxml	1.0.3		MIT	MIT License	
+python-dateutil	2.9.0.post0		Dual License	BSD License; Apache Software License	
+python-docx	1.2.0		MIT	MIT License	
+python-dotenv	1.2.4		BSD-3-Clause		
+python-json-logger	4.2.0	BSD-2-Clause			
+python-multipart	0.0.32	Apache-2.0		Apache Software License	
+pytz	2026.5		MIT	MIT License	
+PyYAML	6.0.3		MIT	MIT License	
+pyzmq	27.2.0	BSD-3-Clause			
+quack-kernels	0.6.4				NO_LICENSE_METADATA
+referencing	0.37.0	MIT			
+regex	2026.9.29	Apache-2.0 AND CNRI-Python			
+reportlab	5.0.1		BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab In	BSD License	
+requests	2.34.2		Apache-2.0	Apache Software License	
+resvg_py	0.5.0				NO_LICENSE_METADATA
+rich	15.0.0		MIT	MIT License	
+rich-toolkit	0.20.6	MIT		MIT License	
+rignore	0.8.1		MIT		
+rl_accel	0.9.1		BSD license (see LICENSE.txt for details), Copyright (c) 2000-2022, ReportLab In	BSD License	
+rpds-py	2026.9.1	MIT			
+safehttpx	0.1.7			MIT License	
+safetensors	0.8.0			Apache Software License	
+semantic-version	2.10.0		BSD	BSD License	
+sentencepiece	0.2.2	Apache-2.0			
+sentry-sdk	2.71.0	MIT			
+setproctitle	1.3.8		BSD-3-Clause		
+setuptools	80.10.2	MIT			
+shapely	2.2.0	BSD-3-Clause			
+shellingham	1.5.4		ISC License	ISC License (ISCL)	
+six	1.17.0		MIT	MIT License	
+sniffio	1.3.1		MIT OR Apache-2.0	MIT License; Apache Software License	
+soupsieve	2.10	MIT		MIT License	
+sse-starlette	3.5.0	BSD-3-Clause			
+starlette	1.7.0	BSD-3-Clause			
+supervisor	4.3.0		BSD-derived (http://www.repoze.org/LICENSE.txt)		
+sympy	1.14.0		BSD	BSD License	
+tabulate	0.10.0	MIT			
+tiktoken	0.14.0		MIT License		
+tilelang	0.1.12	MIT			
+tinycss2	1.5.1			BSD License	
+tokenizers	0.23.2			Apache Software License	
+tokenspeed-mla	0.1.8		MIT License		
+tokenspeed-triton	3.8.10.post20260920		MIT		
+tomlkit	0.14.0		MIT	MIT License	
+torch	2.13.0	Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT			
+torch_c_dlpack_ext	0.1.5		Apache License	Apache Software License	
+torchaudio	2.11.0			BSD License	
+torchcodec	0.17.0				NO_LICENSE_METADATA
+torchvision	0.28.0		BSD		
+tqdm	4.70.1		MPL-2.0 AND MIT		
+transformers	5.19.0		Apache 2.0 License		
+triton	3.7.1			MIT License	
+truststore	0.10.4	MIT			
+typer	0.27.3	MIT			
+typing-inspection	0.4.4	MIT			
+typing_extensions	4.16.0	PSF-2.0			
+urllib3	2.8.0	MIT			
+uvicorn	0.54.0	BSD-3-Clause			
+uvloop	0.23.0		MIT License	Apache Software License; MIT License	
+vllm	0.28.0	Apache-2.0			
+watchfiles	1.3.0		MIT	MIT License	
+wcwidth	0.9.2			MIT License	
+webencodings	0.6.1			BSD License	
+websockets	17.2	BSD-3-Clause			
+xgrammar	0.2.8		Apache 2.0	Apache Software License	
+xlsxwriter	3.2.9		BSD-2-Clause	BSD License	
+yarl	1.25.1		Apache-2.0		
+z3-solver	4.15.4.0		MIT License		
+ziafont	0.11		MIT	MIT License	
+ziamath	0.13		MIT	MIT License	

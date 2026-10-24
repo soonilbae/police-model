@@ -1,0 +1,72 @@
+# tiny 레시피 — spine 수용 시험 전용(docs/tools/spine.md §5.13). 값은 config.yaml, 원천은 sources.toml.
+schema_version: 1
+name: tiny
+
+requires:
+  pmodel-core: ">=0.1,<0.2"
+
+stages:
+  make:
+    tool: stub-a
+    command: make
+    runs:
+      - id: easy
+        enabled_by: sources.use.tiny
+        source_entry: tiny
+        params_from_config: {score: stub.score, score_ci: stub.score_ci, access_tier: stub.tiers.easy}
+        outputs: {items: items-easy}
+      - id: main
+        enabled_by: sources.use.tiny
+        source_entry: tiny
+        params_from_config: {score: stub.score, score_ci: stub.score_ci, access_tier: stub.tiers.main}
+        outputs: {items: items-main}
+      - id: gate
+        enabled_by: sources.use.tiny
+        source_entry: tiny
+        params_from_config: {score: stub.score, score_ci: stub.score_ci, access_tier: stub.tiers.gate}
+        outputs: {items: items-gate}
+      - id: final
+        enabled_by: sources.use.tiny
+        source_entry: tiny
+        params_from_config: {score: stub.score, score_ci: stub.score_ci, access_tier: stub.tiers.final}
+        outputs: {items: items-final}
+
+  evaluate:
+    tool: stub-b
+    command: evaluate
+    runs:
+      - id: easy
+        enabled_by: stub.enabled
+        consumes: {suite: "art://stub-a/items-easy@gate_passed"}
+        outputs: {results: results-easy}
+
+  pilot:
+    tool: stub-b
+    command: evaluate
+    opens_sealed: gate_once
+    runs:
+      - id: gate
+        enabled_by: stub.enabled
+        consumes: {suite: "art://stub-a/items-gate@gate_passed"}
+        outputs: {results: results-gate}
+
+  report:
+    tool: stub-b
+    command: evaluate
+    kind: report
+    opens_sealed: final_heldout
+    runs:
+      - id: final
+        enabled_by: stub.enabled
+        consumes: {suite: "art://stub-a/items-final@gate_passed"}
+        outputs: {results: results-final}
+
+  serve:
+    tool: stub-b
+    command: serve
+    kind: serve
+    runs:
+      - id: easy
+        enabled_by: stub.enabled
+        consumes: {suite: "art://stub-a/items-easy@gate_passed"}
+        outputs: {bundle: bundle-easy}

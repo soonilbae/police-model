@@ -1,0 +1,722 @@
+# 산출물 타입 사전 v1 — 정본 (설계 docs/design/architecture.md §6.1·§2.4·§6.8, D2-0045·0048·0052)
+#
+# 읽는 법
+# - 관계는 `is_a`(형식 호환)와 `convert_to`(변환 도구 필요) 두 가지뿐입니다.
+# - `checks`   = 이 타입 자신의 스키마 검사(필드·샤드·offset·순서…).
+# - `requires` = 하류 소비자가 이 타입에 요구하는 것. 소비자가 새 필드를 요구하면 **여기에** 적고,
+#                생산자 코드는 고치지 않습니다 — 생산자 postcheck 가 자동으로 검사합니다(§2.4).
+# - 둘 다 is_a 사슬을 따라 상속됩니다. 그래서 상위 타입(text_jsonl)에 적는 항목은 모든 하위 타입
+#   (clean_text_jsonl·synthetic_text_jsonl)이 지킬 수 있는 것이어야 하고, 원천별 항목은
+#   「source 가 X 인 레코드에 한해」처럼 조건부로 적습니다.
+# - 생산자 postcheck = 소비자 precheck = checks ∪ requires (pmodel_core.spec.TypeRegistry.boundary_checks).
+#   계약 테스트가 「도구 tool.toml 의 [[produces]].postcheck ⊇ 이 합집합」을 확인합니다.
+# - 검사 이름은 `<범위>.<이름>` 식별자입니다. 뜻은 각 줄 주석과 docs/tools/<생산 도구>.md 「경계 검사」 절.
+# - status = "placeholder" 인 타입은 이름·관계만 세운 자리입니다(생산 도구 계약을 지을 때 채움).
+#
+# 공통 규약(전 타입)
+# - 텍스트 span·offset 단위는 유니코드 코드포인트(파이썬 str 인덱스). 바이트·UTF-16 아님(D2-0045).
+# - 텍스트 샤드는 jsonl.zst, 이름 `<dir>/shard_{idx:06d}.jsonl.zst`, idx 는 000000 부터 빈칸 없이.
+#   샤드 배정·문서 순서는 결정적(문서 id 의 코드포인트 오름차순, 샤드 경계는 순서 + 도구 고정 상수만으로).
+# - 모든 문자열은 NFC.
+#
+# 판 이력(이 파일은 판 번호를 갖지 않고, 바뀐 선언을 내는 생산 도구가 자기 contract_version 을 올림)
+# - 2026-10-16(D2-0060·0061, QA 기록): qa_jsonl(v1)·clean_qa_jsonl(v1-draft) 신설, text_jsonl 에 metadata.doc_role 과
+#   검사 metadata.doc_role_enum, raw_files·text_jsonl 의 triage 닫힌 목록에 out_of_scope, binidx 요구 binidx.doc_role_allowed.
+#   영향: ingest 계약 판 4 → 5(text_jsonl 출력 모양·raw_files 닫힌 목록이 바뀌고 세 번째 산출물이 생김). 판 4 산출물은
+#   doc_role 이 없어도 검사를 통과하고(없음 = corpus) 하류는 corpus 로 읽음. prep·mix 는 아직 계약이 없어 판 영향 없음.
+# - 2026-10-23(hwp2md 계약 docs/tools/hwp2md.md §3): md_docs 모양 확정(v1-draft 유지) — 본문·쪽 지도를 레코드 안에(문서별 파일 없음), md_path → md,
+#   page_basis 에 xlsx-sheet·none, pages_total·pages_excluded·triage·failure·선택 필드(page_parts·tables·figures·outline·blocks·line_ends), 닫힌 목록 [types.md_docs.enums].
+#   영향: 생산자가 아직 없음(hwp2md·pdf2md 계약 판 1 이 처음 냄), prep 계약 없음 — 판 영향 없음. 검사 이름은 그대로(뜻만 넓힘)
+# - 2026-10-23(세로 한 줄 계약 D2-0177 — docs/tools/{prep,pbench,derive,mix,ckpt,cpt,eval}.md): clean_text_jsonl 닫힌 목록 [enums] 과 labels.pii,
+#   relevance_tier·quality_bucket 의 「미판정」 값(U·unjudged — 판정 규칙이 아직 없는 생산자 판 1 이 거짓 등급을 적지 않게),
+#   placeholder 이던 id_registry·bench_candidates·eval_suite·blocklist·eval_results·training_jsonl·tokenizer_line·checkpoint_hf·checkpoint_native·
+#   train_trace 를 v1-draft 로, binidx 에 checks 와 요구 binidx.exclusions_applied. 영향: 모두 생산자가 처음 생김(판 1) — 기존 산출물 영향 없음
+
+schema_version = 1
+offset_unit = "codepoint"
+text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
+
+# ───────────────────────────── 원천과 문서 ─────────────────────────────
+
+[types.raw_files]
+status = "v1"
+provenance_class = "human"
+summary = "원천 파일 목록과 해시. 원천은 복사하지 않고 corpus_dir 기준 상대경로 + sha256 으로 고정. 행마다 origin·rights_ref·triage 표시"
+files = ["index/shard_{idx:06d}.jsonl.zst"]
+record = "{id, path, path_on_disk?, size, sha256, format, magic, source, rights_ref, origin{dataset, subtype, path, archive?, member?, split?}, attached_to[], triage{flags[], exclude_reason?, dup_group?, canonical, canonical_of?, convert?, route?, relevance_tier_meta?}}"
+checks = [
+  "layout.index_shards",          # index/shard_{idx:06d}.jsonl.zst 만 있고 idx 가 000000 부터 연속
+  "jsonl.parse_utf8",             # 모든 줄이 UTF-8 JSON 객체
+  "entry.required_fields",        # record 의 필수 필드가 모두 있고 형이 맞음(sha256 = 소문자 hex 64자, size = 0 이상 정수)
+  "entry.id_unique",              # id 가 산출물 안에서 유일
+  "entry.order_by_id",            # 줄 순서 = id 코드포인트 오름차순(샤드를 이어 읽은 순서)
+  "entry.path_relative_nfc",      # path 가 NFC·POSIX·상대경로, '..' 없음, corpus_dir 밖을 가리키지 않음
+  "entry.enums",                  # format·magic·triage.flags·triage.exclude_reason·triage.route 가 닫힌 목록 안
+  "entry.single_rights_ref",      # 모든 행의 rights_ref 가 같고 resolved_config.yaml 의 source 와 같음(권리는 산출물 단위, D2-0034·0039)
+  "triage.canonical_pairing",     # canonical = false 인 행은 canonical_of 가 같은 산출물의 canonical = true 인 행을 가리킴
+  "triage.route_consistent",      # convert = true ⇒ route ∈ {hwp2md, pdf2md}; route = null ⇒ convert ≠ true
+]
+requires = [
+  "entry.files_exist_size_match", # 소비자(convert 단계 변환기): 모든 행의 파일(path_on_disk 가 있으면 그것, 없으면 path)이 corpus_dir 아래
+                                  #   존재하고 크기가 size 와 같음(전수, stat). path 는 항상 NFC(entry.path_relative_nfc), 디스크 이름이 다를 때만 path_on_disk
+]
+
+[types.raw_files.enums]           # entry.enums 가 쓰는 닫힌 목록(정본). 값을 늘리면 contract_version 을 올림
+format = ["json", "jsonl", "parquet", "csv", "xml", "pdf", "hwp", "hwpx", "hwtx", "hml", "docx", "doc", "xlsx", "xls", "txt", "image", "other"]
+magic = ["pdf", "ole", "zip", "parquet", "html", "jpeg", "png", "gif", "bmp", "tiff", "text", "unknown"]   # 앞 바이트로 본 실제 용기
+format_by_ext = { pdf = "pdf", hwp = "hwp", hwpx = "hwpx", hwtx = "hwtx", hml = "hml", docx = "docx", doc = "doc", xlsx = "xlsx", xls = "xls", txt = "txt", json = "json", jsonl = "jsonl", csv = "csv", xml = "xml", parquet = "parquet", jpg = "image", jpeg = "image", png = "image", gif = "image", bmp = "image", tif = "image", tiff = "image" }   # 확장자(소문자로 바꿔 비교) → format. 여기 없는 확장자 = other
+expected_magic = { pdf = ["pdf"], hwp = ["ole"], doc = ["ole"], xls = ["ole"], hwpx = ["zip"], hwtx = ["zip"], docx = ["zip"], xlsx = ["zip"], parquet = ["parquet"], json = ["text"], jsonl = ["text"], csv = ["text"], xml = ["text"], txt = ["text"], hml = ["text"], image = ["jpeg", "png", "gif", "bmp", "tiff"] }   # format → 기대 용기. 여기 없는 format(other)은 format_mismatch 를 보지 않음
+triage_flags = ["format_mismatch", "response_stub", "junk_file", "unindexed", "archive_member", "noncanonical_twin", "encrypted", "parse_error", "noncurrent_version", "out_of_scope", "register_only"]   # exclude_reason ⊆ triage_flags(같은 이름을 flag 로도 붙임)
+exclude_reason = ["response_stub", "junk_file", "noncurrent_version", "out_of_scope", "register_only"]   # 확실히 망가진 것(response_stub·junk_file, §5.4 ①) +
+                                                  #   register_only: 언제나 등록만(원천 전체 — 생산자 파라미터 register_only = true, 또는 원천 항목의 register_only_subsets 하위의
+                                                  #   레코드 — 과제 범위 설정과 무관, 생산자 계약 판 7 §12.8 ③) +
+                                                  #   레시피가 「등록만」으로 정한 것(noncurrent_version: 원천이 현행이 아닌 판으로 표시한 레코드, 생산자 파라미터
+                                                  #   history_versions = register_only 일 때만, D2-0058 ③ — 원천별 판정 필드는 docs/tools/ingest.md §5;
+                                                  #   out_of_scope: 원천 항목이 과제 범위 밖으로 적은 하위의 레코드, 생산자 파라미터 out_of_scope_mode = register_only 일 때만, D2-0061 ①).
+                                                  #   그 밖은 flags 로만 표시하고 레시피가 정함
+route = ["hwp2md", "pdf2md"]
+
+[types.md_docs]
+status = "v1-draft"   # 모양은 hwp2md 계약(docs/tools/hwp2md.md §3, 2026-10-23)이 정함 — 두 생산자(hwp2md·pdf2md) 공용 정의 한 벌.
+                      #   pdf2md 계약(게시판 24번)은 이 정의에 맞추고 필요한 변경은 제안으로 올림. 두 생산자 계약이 모두 서면 v1
+provenance_class = "human"
+summary = "PDF·HWP 류 이진 문서를 변환한 중간 산출물 — 문서 1 = 원천 파일(raw_files 행) 1. 본문 Markdown 과 쪽 지도를 한 레코드에. 쪽 경계 보존(D2-0019), 쪽 개념이 없는 형식은 page_basis = none"
+files = ["documents/shard_{idx:06d}.jsonl.zst"]   # 본문(md)·쪽 지도(page_map)를 레코드 안에 담음 — 문서마다 파일을 두지 않음(hwp2md 만 13만 문서, 문서당 파일 둘이면
+                                                 #   manifest files[] 가 26만 줄). D2-0019 의 page_map.jsonl 줄 모양 {page, label, start_char, end_char, source_bbox?} 은 page_map 배열 항목으로 그대로
+record = "{id, source_id, md, page_basis, pages_total, page_map[{page, label, start_char, end_char, source_bbox?, flags?[]}], pages_excluded[{page, reason}], extractor{tool, engine, engine_version}, quality{body_chars, ...}, triage{flags[], exclude_reason}, failure?{code, detail}, page_parts?[{page, role, text, anchor_char?}], tables?[{n, page, start_char, end_char, rows, cols, cells, merged_cells, nested}], figures?[{n, page, start_char, end_char}], outline?[{level, kind, marker, start_char, end_char}], blocks?[{page, start_char, end_char, kind, source_bbox?, continues_prev?}], line_ends?[]}"
+# pdf2md 계약 §7 제안 채택(D2-0178): page_map[].flags?(enums.page_flags — 쪽 표시, 예 spacing_fail 은 prep 이 학습 제외), blocks[].continues_prev?(bool — 쪽을 넘어 이어지는 블록)·
+#   blocks[].kind ∈ enums.block_kind, exclude_reason ocr_only(파일 전체가 OCR 로만 읽힘 — D2-0022 의 사유 이름: md = "", page_map = [], pages_excluded = 모든 쪽, failure 없음),
+#   near_empty 는 「quality.body_chars < 생산자 파라미터 문턱 또는 생산자 계약이 정한 빈 결과(pdf2md: 모든 쪽이 빈 쪽)」
+offset_unit = "codepoint"
+# 필드의 뜻(정본 = docs/tools/hwp2md.md §3; pdf2md 쪽 세부는 그 계약)
+# - id = "md:" + (source_id 에서 앞의 "raw:" 를 뗀 것) — 파생 id(순번 금지). source_id = 부모 raw_files 행의 id(그 행 하나를 가리킴, D2-0065)
+# - md = 본문. 쪽 k 의 내용 앞에 쪽 표식 `<!-- page: k -->`(label 이 있으면 `<!-- page: k label="…" -->`, label 은 JSON 문자열 꼴) 과 줄바꿈 하나를 넣음.
+#   **표식과 그 뒤 줄바꿈 하나를 모두 지운 문자열 = 쪽 없는 본문**(쪽이 문단 한가운데서 바뀌면 표식이 문단 안에 끼고, 지우면 문단이 그대로 이어짐).
+#   원천 글자에 `<!--` 가 있으면 생산자가 `&lt;!--` 로 바꿔 표식과 섞이지 않게 함(건수는 생산자 measure)
+# - page_basis(인용 정본 구분, D2-0029): pdf-physical = PDF 물리 쪽, rhwp-layout = rhwp 조판 쪽(한컴 화면 쪽과 다를 수 있음),
+#   xlsx-sheet = 쪽 대신 시트(page = 시트 순번 1부터, label = 시트 이름), none = 쪽 개념 없음(DOCX 등 — 표식 0·page_map 빈 목록·pages_total null, 인용에 쪽을 쓰지 않음)
+# - pages_total = 원본 쪽(시트) 수(none·변환 실패 = null). pages_excluded = 생산자가 뺀 쪽과 사유(사유 목록은 생산자 계약 — hwp2md 는 언제나 빈 목록)
+# - triage.exclude_reason(닫힌 목록 enums.exclude_reason) = 그 파일 변환의 실패·빈 결과 — **지우지 않고 표시만**(레코드는 남고 쓸지는 prep, 같은 문서의 다른 형식 결과를 고르는 것도 prep — D2-0071 ②).
+#   conversion_error·conversion_timeout·encrypted 면 md = "" · page_basis = none · page_map·pages_excluded 빈 목록 · pages_total null · failure = {code: 엔진·라이브러리의 오류 코드, detail: 첫 줄 ≤ 200자, 절대경로 없음}.
+#   near_empty 면 md 는 그대로 둠(판정 규칙은 생산자 계약 — hwp2md: quality.body_chars < 파라미터 문턱). 그 밖이면 failure 없음.
+#   ※ near_empty 의 판정은 생산자마다 다름(hwp2md = 글자 수 문턱, pdf2md = 모든 쪽이 빈 쪽 — 위 줄). 소비자(prep)가 같은 문서의 두 생산자 결과를 고를 때는
+#     이 표시만으로 견주지 말고 quality.body_chars 로 한 기준을 씀(공용 문턱은 prep 계약의 일)
+#   본문 글자의 문법은 생산자 계약이 정함(hwp2md: 표·쪽 표식·그림 자리 표시 밖은 글자 그대로 — Markdown 으로 해석하지 않음, 구조는 글자 위치 칸으로만)
+# - quality.body_chars = md 에서 쪽 표식·그림 자리 표시를 빼고, **최상위 표 범위(tables[] 의 start_char..end_char) 안에서만** 표 태그(<table…>·<tr>·<td…>·<th…>·<caption>·<br> 와 닫는 태그,
+#   중첩 표 포함)를 뺀 공백 아닌 코드포인트 수(모든 생산자 공통 — 표 범위 밖의 `<…>` 꼴 원천 글자는 글자로 셈, HTML 이스케이프는 쓰인 대로). 그 밖의 quality 키는 생산자 계약
+# - 선택 필드(있으면 꼴이 맞아야 함 — record.required_fields): page_parts = 머리말·꼬리말·쪽 번호·각주·미주·방주(role ∈ enums.part_role) — 본문에 끼우지 않고 따로 둠,
+#   제거 판단은 prep(anchor_char = 본문의 참조 자리, page = null 은 page_basis = none 이거나 엔진이 걸린 쪽을 주지 않은 것). tables = 본문 안 표(HTML <table>)의 자리·격자 크기(병합 정보를 엔진이 주지 않으면 merged_cells = null; tables·figures 의 page 는 page_basis = none 이면 null), figures = 그림 자리 표시
+#   `<!-- figure: n -->` 의 자리, outline = 문서 개요(제목·조항 계층) 구조(본문 위치만 — 글자를 복사하지 않음), blocks·line_ends = pdf2md 몫(블록 쪽·좌표, 줄끝 위치 — 이음은 prep, D2-0163 ⑥; pdf2md 계약 판 2: 줄끝 하이픈은 글자 "-" 로 남고 그 바로 뒤가 줄끝 — 하이픈을 지울지는 prep)
+checks = [
+  "layout.documents_shards",      # documents/shard_{idx:06d}.jsonl.zst 만 있고 idx 연속. 문서 0 개면 샤드 0 개(text_jsonl 과 같음)
+  "jsonl.parse_utf8",
+  "record.required_fields",       # 필수 필드(id·source_id 비지 않은 str, md str, page_basis, pages_total int ≥ 1 | null, page_map·pages_excluded 목록,
+                                  #   extractor{tool, engine, engine_version} 비지 않은 str, quality 객체 + body_chars int ≥ 0, triage{flags 목록, exclude_reason str | null})가 있고
+                                  #   형과 닫힌 목록(enums 의 page_basis·exclude_reason·triage_flags·part_role·page_flags·block_kind(D2-0178), exclude_reason ⊆ flags)이 맞음, 선택 필드는 있으면 위 꼴,
+                                  #   id = "md:" + source_id[4:](source_id 는 "raw:" 로 시작), failure ⇔ exclude_reason ∈ {conversion_error, conversion_timeout, encrypted}
+  "record.id_unique",
+  "record.order_by_id",           # 문서 순서 = id 코드포인트 오름차순
+  "text.nfc",                     # md 와 레코드의 모든 문자열이 NFC
+  "page.markers_match_map",       # md 안 쪽 표식(꼴 `<!-- page: N -->` 또는 `<!-- page: N label="…" -->` + 줄바꿈) 수 = page_map 길이 = pages_total − len(pages_excluded)
+                                  #   (pages_total = null 이면 셋 다 0). page_map[k].page 는 오름차순이고 1..pages_total 에서 pages_excluded 의 page 를 뺀 것과 같음,
+                                  #   k 번째 표식은 page_map[k].start_char 바로 앞에서 끝나고 표식의 N·label = 그 항목의 page·label,
+                                  #   page_map[k].end_char = 다음 표식의 시작(마지막 쪽은 len(md)) — 쪽 범위가 표식을 뺀 본문을 빈틈없이 덮음.
+                                  #   page_basis = none 이면 표식 0·page_map 빈 목록·pages_total null (설계 §6.7 page_marker_check)
+  "page.map_offsets_in_range",    # 0 ≤ start_char ≤ end_char ≤ len(md)(코드포인트), page_map 은 쪽 순서대로 겹치지 않음.
+                                  #   선택 필드의 글자 위치(tables·figures·outline·blocks 의 start/end, page_parts.anchor_char, line_ends)도 0..len(md) 안이고 start ≤ end
+]
+requires = [
+  "page.basis_present",           # 소비자(prep): page_basis ∈ enums.page_basis — 인용 정본 구분(D2-0029). none 이면 인용에 쪽을 쓰지 않음
+]
+
+[types.md_docs.enums]             # record.required_fields 가 쓰는 닫힌 목록(정본). 값을 늘리면 생산자 contract_version 을 올림
+page_basis = ["pdf-physical", "rhwp-layout", "xlsx-sheet", "none"]
+exclude_reason = ["conversion_error", "conversion_timeout", "encrypted", "near_empty", "ocr_only"]   # 파일 단위 실패·빈 결과(표시만 — 레코드는 남음). pdf2md 의 파일 단위 사유는 그 계약이 제안해 더함
+triage_flags = ["conversion_error", "conversion_timeout", "encrypted", "near_empty", "engine_warning", "parts_dropped", "partial_result", "pages_unmapped", "layout_line_breaks", "ocr_only", "prior_ocr_only", "text_stripped", "page_parts_mixed"]   # exclude_reason ⊆ triage_flags. prior_ocr_only(pdf2md) = 2026-10-15 옛 OCR 표지 규칙에 걸림 — 빠졌는지는 exclude_reason 이 말함(되살림이면 flag 만, pdf2md 계약 판 2)
+                                                  #   engine_warning = 엔진이 경고를 냈으나 결과는 냄(건수는 quality), parts_dropped = 본문에 옮기지 못한 개체(수식·차트·OLE 등 — 종류별 수는 quality),
+                                                  #   partial_result = 원천 일부가 깨져 엔진이 일부만 옮겼을 수 있음(예: HWPX 구역 XML 이 잘 짜이지 않음 — 본문은 남김, 생산자 계약),
+                                                  #   pages_unmapped = 생산자가 쪽 나눔을 본문에 맞추지 못해 page_basis = none 으로 낸 문서(본문은 온전), layout_line_breaks = 본문에 조판 줄바꿈이 남음(문단 경계가 아닌 \n — 이음은 prep),
+                                                  #   page_parts_mixed = 생산자가 머리말·꼬리말·각주·쪽 번호를 본문과 가르지 못해 본문에 섞여 있을 수 있음(page_parts 가 비어도 「없음」이 아님)
+part_role = ["header", "footer", "page_number", "footnote", "endnote", "margin_note", "figure_text", "formula_text", "unplaced"]   # 뒤 셋은 D2-0178(pdf2md): 그림·수식 영역의 텍스트층 글자, 엔진 블록 밖 글자
+page_flags = ["respaced", "spacing_fail", "column_order_suspect", "low_output"]   # page_map[].flags(선택) — D2-0178(pdf2md 계약 §2.2.1)
+block_kind = ["heading", "text", "list", "reference", "toc", "table", "figure", "caption", "other"]   # blocks[].kind — D2-0178
+
+[types.text_jsonl]
+status = "v1"
+provenance_class = "human"
+summary = "Dolma 호환 {id, text, source, metadata}. text 는 경량 Markdown 방언 v1(§6.8) 또는 raw. metadata.doc_role 로 CPT 원천 문서와 QA 지문을 가름(D2-0061 ④)"
+files = ["documents/shard_{idx:06d}.jsonl.zst"]
+record = "{id, text, source, metadata{render{dialect, renderer, version}, doc_role?, origin_method?, origin_model?, third_party_document?, ...}}"
+# metadata.origin_method?·origin_model?·third_party_document?(생산자 계약 판 7 §12.1): 문서의 생성 출처(값 = qa_jsonl enums.origin_method — 없음 = human),
+#   생성 모델 이름(짝 규칙은 qa_jsonl 의 metadata.origin_model 과 같음), 본문 전체가 제3자 저작물인 qa_context 문서 표시(bool, 없음 = false).
+offset_unit = "codepoint"
+# metadata.doc_role(D2-0061 ④): corpus = 원천이 문서로 배포한 본문(CPT 원천 후보), qa_context = QA 레코드 안에 함께 실려 온
+#   지문(문단·원문)을 한 벌로 뺀 문서 — SFT 지문 붙이기·PII·보존 판정에만 쓰고 CPT 에는 넣지 않음(binidx.doc_role_allowed).
+#   필드가 없으면 corpus 로 읽음(QA 지문을 내지 않는 생산자·옛 산출물). QA 지문을 내는 생산자는 모든 문서에 값을 적고,
+#   그 짝(qa_jsonl 의 embedded 레코드 ↔ qa_context 문서)은 qa_jsonl 의 qa.embedded_context_role 이 검사함.
+# 문서가 0 개인 산출물(원천 레코드가 모두 「등록만」으로 빠진 경우)은 샤드 0 개(documents/ 없음)로 layout 규약을 만족함.
+checks = [
+  "layout.documents_shards",      # documents/shard_{idx:06d}.jsonl.zst 만 있고 idx 연속(사이드카 디렉터리는 하위 타입이 정함). 문서 0 개면 샤드 0 개
+  "jsonl.parse_utf8",
+  "record.required_fields",       # id(비지 않은 str)·text(str)·source(비지 않은 str)·metadata(객체)
+  "record.id_unique",
+  "record.order_by_id",           # 문서 순서 = id 코드포인트 오름차순(오염 차단이 파일명+줄번호로 식별, D2-0045)
+  "text.nfc",                     # text 와 metadata 의 모든 문자열이 NFC
+  "text.nonempty",                # text 가 빈 문자열이 아님(최소한 제목 헤딩)
+  "metadata.render",              # metadata.render = {dialect ∈ text_dialects, renderer: str, version: str}
+  "metadata.triage_if_present",   # metadata.triage 가 있으면 {flags: [닫힌 목록], exclude_reason: 닫힌 목록|null, dup_group: "sha256:…"|null}
+  "metadata.doc_role_enum",       # metadata.doc_role 이 있으면 enums.doc_role 안의 문자열(없으면 corpus 로 읽으므로 통과)
+  "metadata.origin_if_present",   # metadata.origin_method 가 있으면 qa_jsonl enums.origin_method 안, metadata.origin_model 은 llm_permitted ⇒ 비지 않은 str,
+                                  #   llm_prohibited ⇒ 비지 않은 str 또는 없음, 그 밖 ⇒ 없음(origin_method 가 없으면 origin_model 도 없음), metadata.third_party_document 가 있으면 bool
+]
+requires = [
+  "metadata.source_identity",     # 소비자(보존 ID 선고정·split-aware 정제, D2-0031·0038): 생산자가 resolved_config 의 id_fields 를 받았다면
+                                  #   id_fields 의 doc_kind 와 metadata.doc_kind 가 같은 레코드마다 metadata.src 에 그 필드가 키로 있음(값 null 허용 여부도 id_fields 가 정함).
+                                  #   필드 목록은 인스턴스 층(sources.toml 원천 항목의 id_fields)이 정함 — spine 은 분야 중립.
+                                  #   id_fields 를 받지 않은 생산자(합성 등)는 해당 없음
+  "dialect.md_v1_syntax",         # 소비자(prep): dialect = md-v1 인 text 의 「구조」가 방언 v1 안에 있음 — (a) 헤딩 줄(`#`+공백)의 깊이 ≤ 3
+                                  #   (b) 코드 울타리(```) 짝이 맞음 (c) 구분 줄(|---|)을 가진 표 묶음은 열 수가 같고 셀 안 줄바꿈 없음
+                                  #   (d) 쪽 표식·HTML 주석(<!-- -->) 없음. 울타리·표 줄은 목록 항목 안에 있으면 그 이어 쓰기 들여쓰기
+                                  #   (깊이 d 항목의 2d+2 칸, CommonMark 목록 안 블록)를 뗀 뒤 판정. 원천 문자열 안의 그 밖의 허용 외 문법(강조 표지·링크 모양 등)은
+                                  #   거부하지 않고 measure 로 집계(§6.8 「허용 외 문법은 measure 로」). raw 는 검사 안 함
+]
+
+[types.text_jsonl.enums]          # metadata.triage_if_present·metadata.doc_role_enum 이 쓰는 닫힌 목록(정본)
+doc_role = ["corpus", "qa_context"]   # 기본(필드 없음) = corpus. 값을 늘리면 생산자 contract_version 과 mix 의 허용 목록을 함께 봄
+triage_flags = ["empty_body", "body_in_attachment", "noncurrent_version", "superseded_version", "out_of_scope"]   # 중복은 flag 가 아니라 dup_group 필드(같은 값 = 같은 묶음).
+                                                  #   out_of_scope = 범위 밖 하위의 문서를 「등록만」이 아니라 「표시하고 냄」(out_of_scope_mode = include)으로 낸 것
+exclude_reason = ["empty_body", "body_in_attachment"]   # 확실히 쓸 수 없는 것만. 나머지는 flags, 판단은 prep·레시피
+# 빈 응답 스텁(원천이 내용 대신 오류·안내를 돌려준 것)은 문서가 되지 않으므로 여기 없음 — raw_files 의 exclude_reason = response_stub
+
+[types.clean_text_jsonl]
+status = "v1-draft"   # 생산자(prep) 계약 판 1(docs/tools/prep.md §3, D2-0177)이 닫힌 목록을 정함. 판정 규칙(품질·관련성·쪽 역할)은 판 2 이후 — 판 1 은 「미판정」 값을 적음
+is_a = "text_jsonl"
+provenance_class = "human"
+summary = "text_jsonl + attributes(float span) + labels(범주형) + page_spans. 중간 태거 결과는 사이드카, 최종본에서만 in-band 병합"
+files = ["documents/shard_{idx:06d}.jsonl.zst", "attributes/<name>/shard_{idx:06d}.jsonl.zst"]
+record = "text_jsonl + {attributes{<pmodel__tool__attr>: [[start, end, score]]}, labels{quality_bucket, relevance_tier, exclude_reason?, page_basis?, pii{rules, masked{<category>: n}}}, page_spans[{page, label?, start, end, page_role}]}"
+# labels.exclude_reason = 이 문서를 학습·평가 재료로 쓰지 않는 사유(enums.exclude_reason) — 문서는 지우지 않고 남김(제외는 삭제가 아님, 설계 §5.4).
+#   상류 text_jsonl 의 metadata.triage.exclude_reason 은 같은 이름으로 옮김. 소비자는 exclude_reason ≠ null 인 문서를 재료로 쓰지 않음.
+# labels.pii = {rules: "<생산자 마스킹 규칙 판>", masked: {<범주>: 가린 수}} — 범주 이름은 resolved_config 의 마스킹 범주 목록(인스턴스 설정)의 문자열.
+#   가린 자리는 본문 안 표지 `[PII:<범주>]`(ASCII 대괄호·콜론, NFC 불변)로 바뀜 — 표지 문법의 정본은 생산자 계약.
+offset_unit = "codepoint"
+checks = [
+  "attributes.sidecar_alignment", # 사이드카마다 샤드 수·줄 수 = 문서, 줄별 id 동일(어기면 거부)
+  "attributes.span_in_range",     # 모든 span 0 ≤ s ≤ e ≤ len(text)(코드포인트) — 계약 시험: 한글 문서 span 왕복
+  "attributes.name_pattern",      # 속성 이름 = pmodel__<tool>__<attr>
+  "labels.enums",                 # labels.quality_bucket·relevance_tier·exclude_reason·page_spans[].page_role 이 아래 [types.clean_text_jsonl.enums] 안
+  "page_spans.in_range",          # page_spans 의 start·end 가 범위 안, 쪽 순서대로
+  "table.box_normalized",         # 괘선 표 정규화(D2-0058 ①): ingest 가 원문 그대로 둔 괘선 표 fallback 코드 블록(```text 울타리 안에
+                                  #   박스 그리기 문자 U+2500–U+257F 가 든 줄이 있는 블록. 문서의 어느 본문 자리에 있든(원천별 범위는 docs/tools/ingest.md §4.1), 목록 항목 안이면 이어 쓰기 들여쓰기를 붙인 채 —
+                                  #   prep 은 그 들여쓰기를 떼고 정규화한 뒤 다시 붙임. 탐지 범위는 U+2500–U+257F 전체라 생산자의 변환 문자 집합보다 일부러 넓음: 혼합 굵기 모서리도 잡게)을 박스문자·패딩을 걷어 GFM 표로 바꿈.
+                                  #   남은 그런 블록 수 = 0, 또는 = prep measure 의 사유별 수 합(사유 이름 닫힌 목록과 measure 이름은 prep 계약이 정함).
+                                  #   바꾼 GFM 표는 dialect.md_v1_syntax (c) 를 지킴. 정규화는 ingest 가 아니라 prep 의 일(원천 충실성은 text_jsonl 이 보존)
+]
+requires = [
+  "labels.relevance_tier",        # 소비자(derive·pbench·mix): labels.relevance_tier ∈ enums.relevance_tier(A·B·C·X·U)가 모든 문서에 있음.
+                                  #   U = 미판정(판정 규칙을 돌리지 않음). 등급으로 거르는 소비자는 U 를 판정된 등급으로 읽지 않고, 거름을 켠 실행에서 U 를 만나면 precheck 에서 거부
+  "page_spans.present",           # 소비자(derive·pbench·eval retrieve): page_spans 필드가 있음(쪽 없는 원천은 빈 목록)
+  "pii.masking_applied",          # 소비자(pbench·derive·mix): PII 결정적 마스킹을 거친 본문(D2-0034) — 모든 문서에 labels.pii 가 있고 rules 가 생산자 규칙 판,
+                                  #   masked 의 키 ⊆ resolved_config 의 마스킹 범주, 본문의 표지 `[PII:<범주>]` 수 = Σ masked(범주별) — 소비자 재검사는 이 꼴까지. 「생산자의 탐지 함수를 본문에 다시 돌리면 0 건」은 생산자 postcheck 의 도구 고유 검사가 맡음(탐지 함수 사본을 소비자마다 두지 않음 — D2-0189 ⑦)
+]
+
+[types.clean_text_jsonl.enums]    # labels.enums 가 쓰는 닫힌 목록(정본, 생산자 계약 판 1 — D2-0177). 값을 늘리면 생산자 contract_version 을 올림
+relevance_tier = ["A", "B", "C", "X", "U"]          # U = 미판정(판정 규칙 없음 — 생산자 판 1). A·B·C·X 의 뜻은 설계 §4 prep 행·§5.4
+quality_bucket = ["low", "mid", "high", "unjudged"] # unjudged = 품질 구간을 재지 않음(생산자 판 1)
+exclude_reason = ["empty_body", "body_in_attachment"]   # 판 1 은 상류 text_jsonl 의 exclude_reason 만 옮김. 정제 규칙의 제외 사유는 판 2 이후에 더함
+page_role = ["body", "cover", "toc", "references", "english_abstract", "header_footer", "form", "blank"]   # 쪽 없는 원천은 page_spans = [] 라 쓰이지 않음
+
+[types.synthetic_text_jsonl]
+status = "placeholder"
+is_a = "text_jsonl"
+provenance_class = "synthetic"
+summary = "+ generator{checkpoint, prompt_hash}, fact_check"
+
+# ───────────────────────────── QA 기록 (원천이 배포한 질문·답·라벨, D2-0060·0061) ─────────────────────────────
+#
+# 원칙: 생산자(ingest)는 QA 를 해석하지 않고 있는 그대로 구조화합니다. 원천 필드는 metadata.src 에 원래 이름으로 두고,
+# 종류·지문 관계·split·생성 출처는 닫힌 목록으로 분류만 합니다. 품질 판단·제외는 prep(clean_qa_jsonl), 과제로 바꾸는 일은
+# derive 입니다(문서 쪽과 같은 역할 분담). 지문은 text_jsonl 문서로 한 벌만 두고 QA 기록은 doc_ref 로 가리킵니다 —
+# 그래서 Q·A 문자열은 CPT 본문에 들어가지 않습니다(D2-0052). 원천 고유 어휘(필드 이름·하위 이름·kind 대응)는 여기가 아니라
+# 생산 도구 계약(docs/tools/ingest.md)과 sources.toml 에 둡니다(spine 은 분야 중립).
+
+[types.qa_jsonl]
+status = "v1"
+provenance_class = "human"
+summary = "QA 기록 — 원천이 배포한 질문·답·라벨을 원문 복사 없이 구조화. 지문은 doc_ref 로 같은 실행의 text_jsonl 문서를 가리키고, 보기·후보·순위의 원래 위치와 원천 split·원천 문항 id 를 보존"
+files = ["records/shard_{idx:06d}.jsonl.zst"]   # 문서(documents/)와 디렉터리 이름부터 가름 — QA 기록이 문서로 소비되지 않게. 레코드 0 개면 샤드 0 개
+record = "{id, source, kind, prompt{question, instruction, options[{text, src_pos}], context_mode}, answer{text, label, polarity, choice_index, spans[{start, end, text}], plausible_spans[{start, end, text}], labels[{field, value}], triples[{subject, predicate, object}], ranking[{text, src_pos, rank}], grades[{src_pos, label, score}], unanswerable}, evidence[{text, start, end, src_field}], doc_ref{doc_id, src_key, src_value, resolved} | null, dialogue{conversation_id, messages[{pos, session, turn, speaker, role, text, src_id, refs[{doc_id, text, src_field, third_party}]}]} | null, review{level, by, coverage[]}, group_id, metadata{subset, src{…원천 필드 그대로}, src_split, src_item_id, origin_method, origin_model, origin_parts{question, answer, summary, context, reference}, third_party_excerpt[], raw_file_id, raw_sha256, offset_method}, triage{flags[], exclude_reason, dup_group}}"
+offset_unit = "codepoint"
+# 필드 규약
+# - id = "qa:<source>:<src_item_id>"(겹치면 원천 순서로 둘째부터 ":2"…). src_item_id = 원천이 준 문항 id, 없으면
+#   「<원천 레코드 키>:<원천 목록 안 위치, 1부터>」(실행 순번이 아니라 원천이 준 위치 — 생산자 계약의 어댑터 표).
+# - prompt·answer 의 키는 **언제나 모두 있음**(해당 없으면 null 또는 빈 목록). exclude_reason 이 null 인 레코드는 prompt.question·prompt.instruction 중 적어도 하나가 비지 않음(빈 것은 prompt_missing).
+#   예외(4b 결정 D2-0113 ①): kind = label 이고 doc_ref.resolved = true 이며 그 문서가 같은 실행 text 산출물에서 제외되지 않았으면 질문·지시가 없어도 됨 — 분류 대상이 그 문서라 입력은 doc_ref(과제 문장은 하류 derive 가 지음).
+#   prompt.options 는 원천 순서 그대로(src_pos = 0 부터 연속). 섞기는 하류(derive)가 결정적 시드로 하고 src_pos 를 보존.
+# - answer.unanswerable 은 bool(언제나). kind = unanswerable 이면 answer.spans = [] 이고 원천이 준 그럴듯한 오답 스팬은 plausible_spans.
+# - 오프셋(answer.spans·answer.plausible_spans·evidence 의 start/end)은 doc_ref.doc_id 문서의 text(렌더·NFC 뒤) 기준
+#   코드포인트 반열린 구간 [start, end). 원천 오프셋은 metadata.src 에 원래 값으로 남김. evidence 의 start/end 는 찾지 못하면 null.
+#   스팬·근거의 text 는 렌더 문서의 그 구간 글자이고(아래 qa.spans_match_doc), 원천 문자열이 공백 등으로 다르면 원천 값은 metadata.src 에 원래 필드 이름으로 남김(D2-0113 ②).
+# - doc_ref: context_mode = none ⇔ null. context_mode = embedded(지문이 QA 레코드 안에 있었음) ⇒ resolved = true.
+#   resolved = true ⇔ doc_id ≠ null. src_key·src_value = 원천 문서를 가리키는 원천 필드 이름과 값(보존 판정이 문서 단위로 따라감).
+# - group_id = 한 원문에 딸린 QA 묶음(같은 문단·같은 원천 레코드) — 같은 묶음은 학습/평가의 같은 쪽에 둠.
+# - metadata.src_split = 원천이 준 split 을 기록만(배정은 하류가 원천 문서 단위로 다시, D2-0061 ②). none = 원천이 split 을 주지 않음,
+#   unknown = 원천은 줬으나 이 사본에서 복원하지 못함. metadata.origin_method = 원천 항목(sources.toml)의 값(D2-0061 ⑦).
+# - metadata.origin_model = 생성 모델 이름: origin_method = llm_permitted 이면 비지 않은 str(필수), llm_prohibited 이면 str 또는 null(밝혀진 모델 이름),
+#   그 밖에는 null(D2-0068 ① 「레코드마다 생성 모델명」, D2-0071 ④, 생산자 계약 판 7 §12.8 ⑩).
+# - dialogue(판 7 §12.1): kind = dialogue 일 때만 객체, 그 밖에는 null(키는 언제나 있음). messages 는 원천 순서(pos 0 부터 연속),
+#   role ∈ enums.message_role(대응표 밖 화자 = other), refs 원소마다 doc_id(같은 실행 text 산출물의 qa_context 문서)·text(기록 안에 싣는 참고 글) 중 정확히 하나가 비지 않음.
+# - review = 원천 항목 값을 기록마다 그대로(레코드 내용으로 판정하지 않음, D2-0089 ①). 원천 항목에 없으면 {level: none, by: unknown, coverage: []}.
+# - metadata.origin_parts = 구성요소별 생성 출처(키 다섯은 언제나 있음, 그 기록에 없는 구성요소는 null — 채우기 규칙은 생산자 계약 §12.1),
+#   metadata.third_party_excerpt = 제3자 저작물 구절이 든 구성요소 이름 목록(⊆ enums.origin_part, 없으면 []).
+#   값의 출처(원천 항목 값 또는 원천 필드)는 생산자 계약이 정함 — 하류는 이 값으로 생성 모델 약관 규칙(인스턴스 원천 레지스트리 머리 규칙)을 다시 확인할 수 있음.
+# - provenance 유도 규칙(사람 결정 D2-0084 — 2026-10-17, 평가 금지 범위는 D2-0089·0091 로 완화 — 아래 bench_candidates 주석; 생산자 계약 판 7 에서 확정 — 4a 때는 주석만, 4b 에서 적용):
+#   위 provenance_class = "human" 은 타입 기본값이고, QA 산출물의 실제 provenance 등급은 원천 origin_method 에서 유도한다 —
+#   human → human, llm_permitted → llm_permitted, llm_assisted → llm_assisted, unknown → unknown(별도 등급 — human 으로 올리지 않음).
+#   한 산출물은 한 원천에서 나오므로(원천별 산출물) 등급은 산출물 단위. unknown 등급은 평가에서 제외(인스턴스 결정 — 금지 목록에
+#   unknown 을 포함하도록 정정됨); 판 7 은 평가 후보에서 빼는 쪽으로 짓는다.
+#   하류 pbench 는 이 등급으로 평가 원천을 거른다(아래 bench_candidates 주석 — K8 확장). 유도된 등급을 manifest·레코드 어디에 싣는지는 계약 판 7 이 정함.
+#   → 확정 문안(2026-10-18, 생산자 계약 문서 §12.2 — 4b 에서 적용됨: provenance_rule = record_origin, spine PROVENANCE_CLASSES): manifest provenance_class 를 산출물 단위로 유도
+#   (제외되지 않은 기록의 origin_method 가 모두 같으면 그 값, 다르면 mixed), spine 의 닫힌 목록에 출처 값들과 mixed 를 더함. 레코드 쪽은 metadata.origin_method·origin_parts.
+# - 검토 수준(사람 결정 D2-0089 — 2026-10-17, 생산자 계약 판 7 에서 record 키로 올림 — 4a 때는 주석만, 4b 에서 적용):
+#   review = {level: none|sampled|full, by: expert|crowd|unknown} — 원천이 적어 둔 사람 검토 공정(설명서)에서 채움. LLM 생성 QA 의 용도는 「출처(origin_method) × review」:
+#   검토가 있으면(level ≠ none) llm_permitted·llm_assisted 모두 학습 허용, full·expert 면 일반 평가 후보(최종 판정 tier 제외), 금지 모델 출력으로 밝혀진 것·검토 없는
+#   llm_assisted 는 학습·평가 제외. 판정 값(허용·감사 오류율 상한·금지 모델 계열)은 인스턴스 설정(레시피 층)에 있고 spine 은 키 꼴만 정한다.
+#   → 확정 문안(2026-10-18, 생산자 계약 문서 §12.1·§12.3 — 4b 에서 record·enums·checks 에 적용됨): review{level, by, coverage[]}(원천 항목 값을 기록마다),
+#   구성요소별 출처 metadata.origin_parts{question, answer, summary, context, reference}, 제3자 구절 표지 metadata.third_party_excerpt[],
+#   origin_method 에 llm_prohibited(금지 계열로 밝혀짐)·machine_noise(기계적 변형) 추가, kind dialogue 와 dialogue{conversation_id, messages[…]}.
+#   origin_model 짝 규칙은 llm_permitted 필수·llm_prohibited 선택(str 또는 null)·그 밖 null 로 바뀜 — 아래 required_fields 의 주석에 반영됨.
+# - triage: 「확실히 쓸 수 없는 것」만 exclude_reason, 나머지는 flags. 판단 규칙(맥락 의존·답-지문 대조·질문 반복·길이)은 prep.
+checks = [
+  "layout.records_shards",        # records/shard_{idx:06d}.jsonl.zst 만 있고 idx 가 000000 부터 연속(레코드 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "qa_record.required_fields",    # 위 record 의 키가 모두 있고 형이 맞음(prompt·answer 의 키 전부 포함), id·source·group_id·metadata.src_item_id 는 비지 않은 str,
+                                  #   metadata.raw_sha256 = 소문자 hex 64자, exclude_reason 이 null 인 레코드는 prompt.question·instruction 중 하나 이상 비지 않음
+                                  #   (kind = dialogue 는 제외 — 질문이 발화 안에 있음, 대신 qa.kind_shape; kind = label 이고 doc_ref 가 제외되지 않은 문서로 풀린 것도 제외 — D2-0113 ①), 판 7 키 dialogue·review·metadata.origin_parts·
+                                  #   metadata.third_party_excerpt 가 있고 형이 맞음, metadata.origin_model 은 origin_method = llm_permitted 이면 비지 않은 str,
+                                  #   llm_prohibited 이면 비지 않은 str 또는 null, 그 밖에는 null(D2-0071 ④, 판 7 §12.8 ⑩)
+                                  #   (같은 이름의 text_jsonl·md_docs 검사와 갈라 qa_record 범위로 둠 — 필수 필드가 다름)
+  "qa_record.id_unique",
+  "qa_record.order_by_id",        # 줄 순서 = id 코드포인트 오름차순(샤드를 이어 읽은 순서)
+  "text.nfc",                     # 모든 문자열 값이 NFC
+  "qa.enums",                     # kind·prompt.context_mode·answer.polarity·metadata.src_split·metadata.origin_method·metadata.offset_method·
+                                  #   triage.flags·triage.exclude_reason·dialogue.messages[].role·review.level·review.by·metadata.origin_parts 값·
+                                  #   metadata.third_party_excerpt 값이 enums 안(null 허용: polarity·offset_method·exclude_reason·origin_parts 값)
+  "qa.kind_shape",                # exclude_reason 이 null 인 레코드마다 kind_shape 표의 필드가 값이 있음(null·빈 문자열·빈 목록 아님) +
+                                  #   choice: 0 ≤ choice_index < len(prompt.options) 이고 answer.text = options[choice_index].text,
+                                  #   graded: len(grades) = len(prompt.options) 이고 grades 의 src_pos 집합 = options 의 src_pos 집합,
+                                  #   preference: ranking 의 rank 가 1 부터, unanswerable: answer.unanswerable = true 이고 answer.spans = [],
+                                  #   dialogue: messages 가 1개 이상이고 모든 text 가 비지 않음, role user·assistant 가 각각 하나 이상.
+                                  #   kind ≠ dialogue ⇒ dialogue = null(exclude_reason 과 무관)
+  "qa.positions_complete",        # prompt.options·answer.ranking 의 src_pos 가 각각 0..n-1 의 순열이고 목록 순서 = src_pos 오름차순(원래 위치 보존, 섞지 않음),
+                                  #   dialogue.messages[].pos 가 0..n-1 이고 목록 순서 = pos 오름차순, (session, turn) 이 pos 순서로 줄지 않음(session 이 null 이면 turn 만)
+  "qa.doc_ref_shape",             # context_mode ↔ doc_ref 규약(위 「필드 규약」): none ⇔ null, embedded ⇒ resolved, resolved ⇔ doc_id ≠ null, src_key·src_value 비지 않음.
+                                  #   kind = dialogue 는 doc_ref = null 이고 context_mode = embedded ⇔ refs[].doc_id 가 하나 이상, 아니면 none
+  "qa.doc_ref_resolves",          # resolved = true 인 doc_id 와 dialogue 의 refs[].doc_id 가 모두 parents 의 role = text 산출물에 문서 id 로 있음
+                                  #   (그 산출물이 없으면 그런 레코드가 0)
+  "qa.spans_match_doc",           # 오프셋이 있는 모든 스팬·근거: 0 ≤ start ≤ end ≤ len(문서 text) 이고 문서 text[start:end] == 그 항목의 text(코드포인트, 전수).
+                                  #   오프셋이 있으면 metadata.offset_method ≠ null, 오프셋이 하나도 없으면 null
+  "qa.origin_review_shape",       # (모양만, 판 7) metadata.origin_parts 의 키 다섯(enums.origin_part)이 있고 값은 enums.origin_method 안 또는 null(모두 null 이어도 됨 —
+                                  #   제외 기록), third_party_excerpt ⊆ origin_part 이고 그 이름의 origin_parts 값이 null 아님, review.level·review.by 닫힌 목록,
+                                  #   review.coverage 는 str 목록(level = none 이면 빈 목록이어도 됨). 채우기 규칙 대조는 생산자 postcheck(원천 항목 값을 아는 쪽)
+]
+requires = [
+  "qa.source_identity",           # 소비자(pbench holdout --ids-only, D2-0031·0038): 생산자가 resolved_config 의 qa_id_fields 를 받았다면
+                                  #   qa_id_fields 의 subset 과 metadata.subset 이 같은 레코드마다(subset = "all" 이면 모든 레코드) metadata.src 에 그 필드가 키로 있음(null 허용 여부도
+                                  #   qa_id_fields 가 정함). 필드 목록은 인스턴스 층(sources.toml 원천 항목의 qa_id_fields)이 정함 — spine 은 분야 중립
+  "qa.embedded_context_role",     # 소비자(mix 의 CPT 제외 규칙, D2-0061 ④): context_mode = embedded 인 레코드의 doc_ref 문서와 dialogue 의 refs[].doc_id 문서는
+                                  #   parents 의 role = text 산출물에서 metadata.doc_role = qa_context, context_mode = ref 인 레코드의 문서는 doc_role ∈ {corpus, 없음}.
+                                  #   QA 지문이 corpus 로 새어 CPT 에 들어가는 것을 생산 시점에 막음
+]
+
+[types.qa_jsonl.enums]            # qa.enums 가 쓰는 닫힌 목록(정본). 값을 늘리면 생산자 contract_version 을 올림
+kind = ["free", "summary", "boolean", "choice", "span", "unanswerable", "label", "relation", "preference", "graded", "prompt_only", "dialogue"]
+                                  # free = 자유 서술 답, summary = 요약 지시와 요약문, boolean = 예/아니오·긍정/부정(3값 포함), choice = 정답 하나인 보기 고르기,
+                                  # span = 지문 안 구간이 답, unanswerable = 지문에 답이 없음이 정답, label = 분류 라벨(값 하나 또는 집합), relation = 관계 세 쌍,
+                                  # preference = 후보의 순위, graded = 후보마다 허용·점수, prompt_only = 답 없는 질문(원천이 질문만 배포),
+                                  # dialogue = 다턴 대화(메시지 배열·화자·턴 번호·세션 — record 의 dialogue, 생산자 계약 판 7 §12.1)
+context_mode = ["embedded", "ref", "none"]   # embedded = 지문이 QA 레코드 안에 있었음, ref = 원천 문서를 식별자로 가리킴, none = 지문 없음
+polarity = ["yes", "no", "unknown"]          # boolean 의 원천 값(answer.label)을 생산자 계약의 대응표로 옮긴 것
+src_split = ["train", "val", "test", "none", "unknown"]
+                                  # test 는 원천이 시험 분할을 배포했을 때만 나옴 — 현 인스턴스의 일부 원천은 test 를 배포하지 않음(인스턴스 원천 레지스트리 머리 주석).
+                                  # 값은 다른 원천을 위해 둠
+origin_method = ["human", "llm_permitted", "llm_assisted", "llm_prohibited", "unknown", "machine_noise"]
+                                                       # 원천의 생성 방식(원천 항목 값, 레코드 단위 값이 있으면 그것). unknown = 확인하지 못함 — 생성 방식을 밝힌 근거 문서가 없거나 작성 주체가 적혀 있지 않음(그 자체로 제외 아님),
+                                                       # llm_permitted = LLM 생성이고 생성 모델 약관이 출력 사용을 허용함을 사람이 확인(생성 모델명 = metadata.origin_model,
+                                                       #   D2-0068 ①·D2-0071 ④) — 「생성 출처 불명」 규칙 대상 아님,
+                                                       # llm_assisted = 모델 생성·보조가 드러났으나 생성 모델·약관을 확인하지 못함 — 하류의 「생성 출처 불명」 규칙 대상(인스턴스 설정이 정함),
+                                                       # llm_prohibited = 생성 모델이 금지 계열로 **밝혀진** 것(추정은 llm_assisted), machine_noise = 모델 재서술이 아닌 기계적 변형.
+                                                       #   두 값은 학습·평가 제외 대상(판정은 하류 인스턴스 설정) — 대개 등록만이라 기록이 나오지 않음.
+                                                       # 값 추가: llm_permitted = 생산자 계약 판 6, llm_prohibited·machine_noise = 판 7
+review_level = ["none", "sampled", "full"]   # review.level — 원천 설명서의 사람 검토 범위(none = 검토 확인되지 않음, sampled = 표본·범위 미기재, full = 전수)
+review_by = ["expert", "crowd", "unknown"]   # review.by — 검토 주체
+message_role = ["user", "assistant", "system", "other"]   # dialogue.messages[].role — 원천 화자 값의 대응(대응표 밖 = other, census 에 셈)
+origin_part = ["question", "answer", "summary", "context", "reference"]   # metadata.origin_parts 의 키이자 metadata.third_party_excerpt 의 값
+offset_method = ["mapped", "searched"]       # mapped = 렌더 위치 대응으로 옮김, searched = 대응이 어긋나 렌더 본문에서 다시 찾음(생산자 계약 「오프셋 재계산」)
+triage_flags = ["doc_ref_unresolved", "doc_ref_key_mismatch", "instruction_only", "span_relocate_failed", "evidence_unlocated",
+                "answer_not_in_options", "answer_missing", "prompt_missing", "split_conflict", "out_of_scope"]
+                                  # doc_ref_unresolved = 가리킨 원천 문서가 이 실행에 없음, doc_ref_key_mismatch = 짝지은 문서의 식별 값이 QA 쪽 값과 다름,
+                                  # instruction_only = kind summary 인데 붙일 지문이 없음(context_mode none 또는 doc_ref 미해결 — 원문 없는 요약 지시, v1 교훈),
+                                  # span_relocate_failed = 스팬을 렌더 본문에 옮기지 못함, evidence_unlocated = 근거 발췌를 문서에서 찾지 못함(오프셋 null),
+                                  # answer_not_in_options = 정답 문자열이 보기에 없음, answer_missing = kind 가 요구하는 답이 원천에서 빔,
+                                  # prompt_missing = 원천의 질문·지시가 모두 빔,
+                                  # split_conflict = 같은 원천 문서(doc_ref.src_value)를 가리키는 레코드가 원천 split 양쪽에 있음,
+                                  # out_of_scope = 범위 밖 하위를 「표시하고 냄」(out_of_scope_mode = include)으로 낸 것
+exclude_reason = ["span_relocate_failed", "answer_not_in_options", "answer_missing", "prompt_missing"]   # exclude_reason ⊆ triage_flags. 확실히 쓸 수 없는 것만
+
+[types.qa_jsonl.kind_shape]       # qa.kind_shape 가 쓰는 표(정본): kind → 값이 있어야 할 필드(점 경로). 표에 없는 필드는 null·빈 목록이어도 됨
+free = ["answer.text"]
+summary = ["answer.text"]
+boolean = ["answer.label", "answer.polarity"]
+choice = ["prompt.options", "answer.choice_index", "answer.text"]
+span = ["answer.spans", "answer.text"]
+unanswerable = ["answer.unanswerable"]
+label = ["answer.labels"]
+relation = ["answer.triples"]
+preference = ["answer.ranking"]
+graded = ["prompt.options", "answer.grades"]
+prompt_only = []
+dialogue = ["dialogue.messages"]
+
+[types.clean_qa_jsonl]
+status = "v1-draft"   # 생산자(prep) 계약을 지을 때 확정. labels 의 값 목록·판정 규칙은 prep 계약이 정함
+is_a = "qa_jsonl"
+provenance_class = "human"
+summary = "qa_jsonl + labels(범주형 품질 판정). split-aware(보존 문서의 QA 는 학습 쪽 통계·대표 선택에 쓰지 않음), PII 결정적 마스킹(문서와 같은 함수, 마스킹 뒤 오프셋 재계산), 맥락 의존·답-지문 대조·질문 반복·길이 판정을 라벨로 확정(config qa.quality, D2-0061 ⑤)"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "qa_jsonl + {labels{relevance_tier, quality_flags[], exclude_reason?, allowed_uses[]}}"
+offset_unit = "codepoint"
+# 상속 검사(qa.doc_ref_resolves·qa.embedded_context_role)를 지키려면 prep 은 지문 문서를 지우지 않음 — 중복·제외는 라벨(제외는 삭제가 아님, 설계 §5.4).
+# labels.allowed_uses = 이 기록을 쓸 수 있는 하류 용도(enums.allowed_uses). exclude_reason 이 있으면 빈 목록. 「SFT 만」 같은 용도 제한(레시피가 허용한
+#   원천별 예외)을 exclude 하나로는 표현할 수 없어 둠 — derive·pbench 는 자기 용도가 목록에 있는 기록만 씀
+checks = [
+  "labels.qa_enums",              # labels.quality_flags·labels.exclude_reason·labels.allowed_uses 가 enums 안, exclude_reason ⊆ quality_flags ∪ qa_jsonl 의 exclude_reason,
+                                  #   exclude_reason ≠ null ⇒ allowed_uses = []
+]
+requires = [
+  "labels.relevance_tier",        # 소비자(derive·pbench): labels.relevance_tier ∈ {A, B, C, X} 가 모든 레코드에 있음(지문 문서에서 상속하거나 질문으로 판정 — prep 계약)
+  "pii.masking_applied",          # 소비자(derive·pbench): 질문·답·근거·보기에 PII 결정적 마스킹을 거침(문서와 같은 함수, D2-0034)
+]
+
+[types.clean_qa_jsonl.enums]      # 초안 — prep 계약이 확정. config qa.quality·qa.unknown_origin 의 키와 짝
+quality_flags = ["context_dependent", "context_unavailable", "instruction_only", "answer_not_in_context", "question_echo_top1", "answer_over_max_chars", "llm_assisted_origin", "out_of_scope"]
+                                  # 이름은 config 키와 맞춤(question_echo_top1 ↔ qa.quality.question_echo_top1, answer_over_max_chars ↔ qa.quality.max_answer_chars_sft,
+                                  #   llm_assisted_origin ↔ qa.unknown_origin). llm_assisted_origin = 원천 origin_method 가 llm_assisted(D2-0061 ⑦ 「생성 출처 불명」 —
+                                  #   origin_method unknown 은 「확인하지 못함 — 설명서 미확보 또는 작성 주체 미기재」, llm_permitted 는 「약관이 허용한 LLM 생성」(D2-0068 ①)이라 둘 다 대상 아님). 이 flag 는 exclude 로 쓰지 않고 allowed_uses 로 용도를 좁힘
+                                  #   (기본 빈 목록. 레시피가 허용한 원천별 예외만 그 용도로 좁혀 남김 — 예외가 exclude 규칙
+                                  #   「exclude 있으면 allowed_uses = []」에 막히지 않게 flag 로 둠. 예외 목록은 레시피 config 가 정함)
+exclude_reason = ["context_unavailable", "instruction_only", "answer_not_in_context", "question_echo_top1", "answer_over_max_chars", "out_of_scope"]
+allowed_uses = ["sft", "rl", "preference", "bench"]
+
+# ───────────────────────────── 대화·과제 (Nemotron 이름) ─────────────────────────────
+
+[types.training_jsonl]
+status = "v1-draft"   # 생산자(derive train) 계약 판 1(docs/tools/derive.md §4, D2-0177)
+provenance_class = "derived"
+summary = "OpenAI messages (+ tools, task_name)"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}}}"
+# meta.qa = 메시지를 짓기 전의 질문·정답 핵심 문자열(틀 문구 없이) — 소비자(mix)가 blocklist 파생 층 열쇠를 같은 정규화로 다시 계산하는 재료
+# id = "<task_name>:<source_doc_id>:<unit_key>" — 원천 문서 id 와 문서 안 단위 열쇠에서 파생(순번 없음). meta.split = "train"(이 타입은 학습 쪽만).
+# meta.unit_key = 문서 안 항목 열쇠(id_registry 의 item_key 와 같은 문법 — 생산자 계약), 문서 전체가 단위면 null.
+checks = [
+  "layout.records_shards",        # records/shard_{idx:06d}.jsonl.zst 만, idx 연속(레코드 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "record.required_fields",       # id·task_name(비지 않은 str)·messages(비지 않은 목록)·meta 의 키가 모두 있음
+  "record.id_unique",
+  "record.order_by_id",
+  "text.nfc",                     # 모든 문자열 NFC
+  "messages.roles",               # role ∈ {system, user, assistant}, system 은 맨 앞에만, user·assistant 가 번갈아 나오고 마지막이 assistant, content 가 비지 않은 str
+]
+requires = [
+  "split.no_registered_units",    # 소비자(mix): 어떤 레코드도 parent id_registry 의 단위에서 나오지 않음 — meta.source_doc_id 가 exclude_doc 단위의 doc_id 가 아니고,
+                                  #   (meta.source_doc_id, meta.unit_key) 가 exclude_item 단위의 (doc_id, item_key) 가 아님. 생산자 manifest parents 에 type 이 id_registry 인 parent 가 있음(역할 이름은 생산자 선언 — 지금 생산자들은 registry)
+  "record.lineage",               # 소비자(mix): meta.source_doc_id 가 type 이 text_jsonl 계열(is_a)인 parent 의 문서에 있고 그 문서의 labels.exclude_reason 이 null
+]
+
+[types."training_jsonl.plain"]
+status = "placeholder"
+convert_to = "text_jsonl"
+summary = "plain_render: 특수 토큰 없는 렌더(T4)"
+
+[types.synthetic_jsonl]
+status = "placeholder"
+is_a = "training_jsonl"
+provenance_class = "synthetic"
+
+[types.preference_jsonl]
+status = "placeholder"
+summary = "{prompt, chosen, rejected, source}"
+
+[types.rl_tasks]
+status = "placeholder"
+summary = "{prompt, verifier_ref, answer?, pass_rate?, meta}"
+
+[types.env_spec]
+status = "placeholder"
+summary = "시나리오 + 도구 정의 — 평가 전용 격리 트랙(D2-0035)"
+
+[types.verifier]
+status = "placeholder"
+summary = "Gym 호환 resource server (rl 보상 = eval 채점)"
+
+# ───────────────────────────── mix 전용 (sft·rl 은 이것만 소비, K3) ─────────────────────────────
+
+[types.mixed_training_jsonl]
+status = "placeholder"
+
+[types.mixed_rl_tasks]
+status = "placeholder"
+
+[types.mixed_preference_jsonl]
+status = "placeholder"
+
+[types.budget_ledger]
+status = "placeholder"
+# 생산자 없음(2026-10-18 자리만 세움 — 생산자·꼴은 prep·mix 계약이 정함). 원천 × 단계마다 건수·바이트·고유 문서 수·토큰 수·제외 사유별 수와
+#   입력 digest 를 한 행에 두고, 보존식 「들어온 것 = Σ 제외 사유 + 다음 단계로 간 것」을 단계마다 닫는 장부.
+#   첫 고리(원천 → 등록)는 ingest 산출물의 measures(ingest.ledger 와 그 postcheck — 생산자 계약 판 7 문안, 4b 적용)가 맡고 이 타입을 쓰지 않음.
+summary = "원천 × 단계 수지 장부(건수·바이트·고유 문서·토큰·제외 사유·digest) — 생산자 없음, prep·mix 계약에서 정함"
+
+[types.packed_parquet]
+status = "placeholder"
+summary = "input_ids + loss_mask (Megatron-Bridge 스키마, D2-0045)"
+
+[types.binidx]
+status = "v1-draft"   # 생산자(mix) 계약 판 1(docs/tools/mix.md §3, D2-0177)이 checks 를 채움
+summary = "Megatron bin/idx + blend.json (+ phase)"
+files = ["data/<dataset>.bin", "data/<dataset>.idx", "blend.json", "docs.jsonl.zst"]
+# <dataset> = blend 의 항목 이름([a-z0-9][a-z0-9_-]*). bin/idx = Megatron-Core 색인 데이터(MMIDIDX 판 1, 토큰 dtype 은 blend.json 의 dtype).
+# blend.json = {format: "megatron-mmidx-1", dtype, tokenizer_line, doc_sep_id, seq_len_hint, phase, datasets[{name, path, weight, docs, tokens, parent_role, doc_role}]}.
+# docs.jsonl.zst = 넣은 문서마다 {dataset, index, doc_id, tokens, doc_role} (줄 순서 = bin 안 순서) — 계보·오염 대조가 문서 id 로 거꾸로 찾는 자리.
+checks = [
+  "binidx.layout",                # files 의 자리만 있고 blend.json 의 datasets[].path 마다 .bin·.idx 짝이 있음
+  "binidx.index_consistent",      # idx 머리(MMIDIDX·판 1·dtype 코드)와 문서 수·길이·포인터가 bin 크기와 맞음, 문서 길이 합 = blend 의 tokens
+  "binidx.docs_listed",           # docs.jsonl.zst 의 줄 수 = 문서 수, dataset·index 순서가 bin 순서와 같고 doc_id 가 비지 않음
+]
+requires = [
+  "binidx.blend_json",            # blend.json 존재
+  "binidx.tokenizer_line",        # tokenizer_line 값 기록
+  "binidx.eos_terminated",        # 모든 문서 EOS 종결 — EOS = tokenizer_line audit 의 doc_sep_id(문서 구분 토큰, 대화 끝 토큰 eos_id 와 따로 — D2-0189 ⑩)
+  "manifest.files_sha256",        # manifest files[].sha256 전수
+  "binidx.doc_role_allowed",      # blend 에 든 text 계열 문서는 모두 metadata.doc_role ∈ mix 의 허용 목록(기본 corpus 만 — 필드 없음 = corpus;
+                                  #   인스턴스 설정이 허용할 때만 qa_context 도). 과제를 평문화(plain_render)해 넣은 문서는 그 과제에 붙은 지문 문서의
+                                  #   doc_role 을 물려받음 — qa_context 지문을 붙인 과제는 기본 허용 목록에서 빠짐. QA 지문은 CPT 에 넣지 않음(D2-0061 ④)
+  "binidx.exclusions_applied",    # 소비자(cpt, D2-0177): manifest parents 에 type 이 id_registry·blocklist 인 parent 가 있고, docs.jsonl.zst 의 doc_id 가 exclude_doc 단위가 아니며,
+                                  #   산출물에 넣은 문서를 blocklist 파생 층과 다시 대조해 **남은** 적중 수가 0(뺀 수와 따로 셈 — 생산자 measure `<생산자>.blocklist_residual` = 0, `<생산자>.blocklist_dropped` 는 뺀 수). 재대조는 생산자 postcheck 가 하고, 소비자는 그 measure 를 읽음(exclude_doc 대조는 소비자도 docs.jsonl.zst 로 다시 함 — D2-0191 ⑤). 원천 문서 자체는 막지 않음(D2-0125 — 막는 것은 단위·파생 열쇠)
+]
+
+# ───────────────────────────── 평가·오염 ─────────────────────────────
+
+[types.bench_candidates]
+status = "v1-draft"   # 생산자 derive 계약 판 1(docs/tools/derive.md §4, 명령 bench = 설계의 --split bench, D2-0177)
+# 평가 원천 금지(설계 §6.1 K8, 사람 결정 D2-0084 — Q2-065; 아래 정정으로 D2-0089·0091 로 완화): bench_candidates 의 재료는 provenance 등급 human 인 QA 만.
+#   K8 의 금지 목록을 synthetic 에서 synthetic + llm_permitted + llm_assisted 로 넓힘(계약 판 7 에서 검사로 올림 — 2026-10-23 v1-draft 판 1 은 derive 규칙 파생 문항만 내서 item_origin = derived — 이 거름의 검사 이름은 synth·pbench release 판에서).
+#   등급은 qa_jsonl 주석의 「provenance 유도 규칙」(원천 origin_method 에서). 예외: 벤치 자체가 LLM 후보로 구성된 평가 문항은
+#   레시피가 원천별로 정한 평가 전용 예외로만 허용하고 벤치 카드에 별도 등급으로 명시 — 어느 원천인지는 레시피 층(spine 에 원천 이름을 적지 않음).
+#   정정(사람 결정 D2-0089, 2026-10-17): 금지 목록은 「synthetic·machine_noise·전문가 전수 검토가 아닌 LLM 생성(검토 없음·크라우드 검토 포함 — 학습은 별개)·금지 모델 출력·unknown(D2-0086 ②)」으로 다시 짓는다 —
+#   llm_permitted·llm_assisted 라도 qa_jsonl 의 review 가 full·expert 면 tier main 후보만(final_heldout·gate_once 제외 — 인스턴스 결정이 D2-0089 ② 의
+#   「main·final_heldout」을 위 final_heldout 생성 문항 금지(D2-0035)와 함께 지키는 해석으로 좁힘, D2-0091 ①; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
+#   main 안에서 human 등급 문항과 따로 묶어 보고 — D2-0094 ①, 표본 감사 오류율 상한 초과 시 강등). 위 「평가 전용 예외」는 이 일반 규칙으로 흡수하지 않음(장부 효과 문장이 정본 — 판 7 은 키 자리만 정리, 평가 대상 불변; 값은 레시피 층 설정).
+summary = "derive·synth 의 평가 쪽 명령(설계의 --split bench — derive 판 1 은 명령 bench)만 생산, pbench 만 소비. item_origin·record_source"
+files = ["items/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task, item_origin, record_source, source, source_doc_id, unit_key, group_id, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring}"
+# id = "<task>:<source_doc_id>:<unit_key>"(파생 — 순번 없음). options 순서 = 생산자의 결정적 섞기 결과, key = 섞기 전 자리 표지(보존).
+checks = [
+  "layout.item_shards",           # items/shard_{idx:06d}.jsonl.zst 만, idx 연속(문항 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "item.required_fields",         # record 의 키가 모두 있고 형이 맞음(options ≥ 2, choice_index 가 options 안의 자리)
+  "item.id_unique",
+  "item.order_by_id",
+  "text.nfc",
+  "item.enums",                   # item_origin ∈ {human, derived, generated}, record_source ∈ {human, synthetic}, scoring ∈ {choice}(판 1)
+  "item.answer_in_options",       # answer.text = options[choice_index].text, 같은 text 의 보기가 둘 이상 없음
+  "item.answer_not_in_prompt",    # 정답 문자열(공백 정규화 뒤)이 question 안에 없음(정답이 질문에 새는 문항 금지 — v1 교훈 L6)
+]
+requires = [
+  "item.units_registered",        # 소비자(pbench): 모든 문항의 (source_doc_id, unit_key) 또는 source_doc_id 가 parent id_registry 의 단위이고 group_id 가 그 단위의 묶음
+]
+
+[types.id_registry]
+status = "v1-draft"   # 생산자(pbench ids) 계약 판 1(docs/tools/pbench.md §3, D2-0177)
+summary = "보존분 ID, 판 v0 / v0.1 / v1 (D2-0038)"
+files = ["registry.json", "units/shard_{idx:06d}.jsonl.zst"]
+record = "{unit_id, kind, source, doc_id, item_key, group_id, reason, train_policy}"
+# registry.json = {version: "v0"|"v0.1"|"v1", purpose: "wiring"|"study", rules_version, seed, regroup_keys[], sources[], inputs[{role, content_id}], counts{<reason>: n}}.
+# sources = 이 판이 다룬 원천 이름(입력 문서의 source 값 — 보존 단위가 0 인 원천도 적음). 소비자(prep 등)는 자기 원천이 여기 있는 판만 받음. purpose = wiring 은 배선 시험용 판(사전 등록 대상 아님)
+# 단위 = 보존 쪽으로 배정한 것 하나. kind = doc(문서 전체) | item(문서 안 항목 — item_key 가 문서 안 위치 열쇠, 문법은 생산자 계약).
+# unit_id = "<kind>:<doc_id>" 또는 "item:<doc_id>#<item_key>"(파생). group_id = 재분할 묶음(연결 성분, config 의 묶음 키) — 같은 묶음은 언제나 같은 쪽.
+# train_policy = exclude_doc(문서 전체를 학습 재료에서 뺌 — 시점 분리 보존분만, D2-0125) | exclude_item(문서는 학습 쪽에 남고 그 항목에서 파생한 학습·평가 기록만 막음)
+checks = [
+  "layout.unit_shards",           # registry.json 과 units/shard_{idx:06d}.jsonl.zst 만, idx 연속(단위 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "unit.required_fields",         # record 의 키가 모두 있음(kind = doc ⇔ item_key = null)
+  "unit.id_unique",
+  "unit.order_by_id",             # 줄 순서 = unit_id 코드포인트 오름차순
+  "unit.enums",                   # kind·reason·train_policy 가 아래 enums 안, kind = doc ⇒ train_policy = exclude_doc 이 아니어도 됨(항목 단위만 exclude_doc 불가)
+  "registry.header",              # registry.json 의 키가 모두 있고 version ∈ {v0, v0.1, v1}, purpose ∈ {wiring, study}, counts 의 합 = 단위 수, 단위의 source ⊆ sources
+  "group.closed",                 # 같은 group_id 의 단위는 모두 이 산출물에 있음(묶음이 반쪽만 보존 쪽에 오지 않음) — 생산자가 입력에서 다시 이은 성분과 같음
+]
+
+[types.id_registry.enums]
+kind = ["doc", "item"]
+reason = ["time_split", "item_sample", "group_closure"]   # time_split = 기준일 이후 문서(시점 분리), item_sample = 표집 규칙으로 고른 항목, group_closure = 묶음을 닫느라 함께 온 단위
+train_policy = ["exclude_doc", "exclude_item"]
+
+[types.eval_suite]
+status = "v1-draft"   # 생산자(pbench holdout) 계약 판 1(docs/tools/pbench.md §4, D2-0177) — 판 1 은 tier easy·main 만 냄(봉인 tier 는 판 2 이후)
+summary = "문항 + 분할 + tier{easy, main, gate_once, final_heldout} + 채점 규칙 + access"
+files = ["access.json", "suite.json", "items/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task, item_origin, record_source, reviewed_by, source, source_doc_id, unit_key, group_id, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring, exposure{question, source_text}}"
+# exposure(D2-0125 ⑤ — 문항마다 노출 표지): question = 질문·정답이 학습 데이터에서 막혔나(blocked | unknown), source_text = 근거 원문이 학습 데이터에 있나
+#   (in_training — 원천 지식 습득 문항 | held_out — 원문째 뺀 보지 않은 사건 | external — 외부 벤치). 값의 정본은 생산자 계약
+# access.json = {tier} (spine §5.7 — 정체성에 듦). suite.json = {tier, suite_rules_version, seed, tasks{<task>: {n, scoring, position_counts[]}}, inputs[{role, content_id}]}.
+# 문항 하나 = 산출물 하나의 tier 하나(tier 를 섞지 않음). position_counts = 정답 자리별 문항 수(정답 위치 균형 배치 — config bench.mcq_position).
+checks = [
+  "layout.item_shards",
+  "jsonl.parse_utf8",
+  "item.required_fields",
+  "item.id_unique",
+  "item.order_by_id",
+  "text.nfc",
+  "item.enums",
+  "item.answer_in_options",
+  "item.answer_not_in_prompt",
+  "suite.header",                 # suite.json 의 키가 모두 있고 tasks 의 n 합 = 문항 수, tier = access.json 의 tier
+]
+requires = [
+  "access.tier_present",          # 소비자(spine·eval): access.json 이 있고 tier ∈ {easy, main, gate_once, final_heldout} (spine access.read_tier 가 읽음)
+]
+
+[types.blocklist]
+status = "v1-draft"   # 생산자(pbench holdout) 계약 판 1(docs/tools/pbench.md §4, D2-0177)
+summary = "2층: id 층 + 파생 층"
+files = ["blocklist.json", "ids/shard_{idx:06d}.jsonl.zst", "derived/shard_{idx:06d}.jsonl.zst"]
+record = "ids: {unit_id, doc_id, item_key, train_policy} · derived: {key, kind, item_id}"
+# blocklist.json = {norm_version, key_rule, layers{ids: n, derived: n}, inputs[{role, content_id}]}.
+# derived.key = "sha256:<hex>" — 평가 문항의 정규화 문자열의 해시. kind = question(질문만) | question_answer(질문 + 정답). 정규화 규칙(norm_version)의 정본은 생산자 계약이고,
+#   소비자(mix)는 같은 규칙을 다시 돌려 대조함(n-gram 근접 대조는 판 2 이후 — 판 1 은 정규화 문자열 일치만).
+#   생산자 계약 판 2 초안이 kind title_answer(생산자가 따로 적은 항목 제목 + 정답 — 출처 문서 이름이 든 질문 문자열은 쓰지 않음)를 더함. kind 닫힌 목록은
+#   소비자(mix)가 그 kind 를 받는 판에서 enums 로 올림(지금은 생산자·소비자 검사 모두 두 kind 밖을 거부 — 생산자는 판 2 에서, 소비자는 그 다음 판에서 넓힘, docs/tools/pbench.md §4.3.1).
+checks = [
+  "layout.blocklist_shards",      # files 의 자리만, 각 층 샤드 idx 연속(층이 비면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "entry.required_fields",
+  "entry.order_by_key",           # ids 는 unit_id, derived 는 key 코드포인트 오름차순, 중복 없음
+  "blocklist.header",             # blocklist.json 의 키가 모두 있고 layers 의 수 = 각 층 줄 수
+]
+requires = [
+  "blocklist.norm_declared",      # 소비자(mix): norm_version 이 소비자가 아는 규칙 판(생산자·소비자가 같은 정규화 함수 사본 — 모르면 precheck 거부)
+]
+
+[types.eval_results]
+status = "v1-draft"   # 생산자(eval) 계약 판 1(docs/tools/eval.md §4, D2-0177)
+summary = "§6.5 + eval_trace.jsonl"
+files = ["results.jsonl", "bundle.json", "eval_trace.jsonl"]
+record = "{problem_idx, repeat, reward, item_id, native_id, task, prompt, prompt_hash, chat_line, gen_config, condition, model_output, expected_answer, extracted_answer, scoring_details, metadata}"
+# 설계 §6.5 의 nel results.jsonl 상위호환. bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version, seeds[], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance, dropped_items[{item_id, reason}]}.
+# eval_trace.jsonl = 첫 줄 {_type: "meta", derivation_key}, 그 뒤 문항마다 한 줄(재개용 — 정체성 밖이 아니라 정체성 안: 끝난 산출물의 마지막 상태).
+checks = [
+  "jsonl.parse_utf8",
+  "results.required_fields",      # record 의 키가 모두 있음(API 백엔드가 아니면 model_output = [{continuation, sum_logits, num_tokens, is_greedy}] — 보기 고르기 채점은 보기마다 하나, 정답 이어쓰기 채점(BPB)은 하나)
+  "results.order",                # 줄 순서 = (problem_idx, repeat) 오름차순, 중복 없음
+  "results.items_match_suite",    # item_id 집합 = parent eval_suite 의 문항 id 집합(limit 이면 그 앞 N 개) − bundle.json dropped_items(문항마다 사유 — 예: 프롬프트가 모델 최대 길이를 넘음)
+  "results.bundle",               # bundle.json 의 키가 모두 있고 Σ scores.n × (그 과제의 repeat 수) = results 줄 수(보기 순환이면 문항 하나에 repeat k 줄)
+]
+
+[types.contam_report]
+status = "placeholder"
+
+[types.ngram_index]
+status = "placeholder"
+
+# ───────────────────────────── 모델 ─────────────────────────────
+
+[types.tokenizer_line]
+status = "v1-draft"   # 생산자(ckpt import) 계약 판 1(docs/tools/ckpt.md §3, D2-0177)
+summary = "토크나이저 파일 + tokenizer-audit.json(라인 해시·특수 토큰 ID·probe) — mix·cpt·eval 이 같은 값을 씀(설계 §6.4)"
+files = ["tokenizer/<file>", "tokenizer-audit.json"]
+# tokenizer-audit.json = {line, semantics_sha256, special_token_ids{<토큰 문자열(content)>: id}, eos_id, doc_sep_id, vocab_size, probes[{text, ids_sha256}], library{name, version}, source{repo, revision, files{<file>: sha256}}}.
+# line = "sha256:" + sha256(semantics_sha256 ∥ 정렬된 special_token_ids ∥ probe 인코딩) — 계산 규칙의 정본은 생산자 계약. manifest.tokenizer_line = line.
+checks = [
+  "tokenizer.files_present",      # tokenizer/ 아래 생산자 계약의 필수 파일이 있고 source.files 의 sha256 과 같음
+  "tokenizer.audit_shape",        # audit 의 키가 모두 있고 probes 가 비지 않음(probe 문자열 집합은 생산자 상수 — 한글·한자·전각 구두점·이모지 포함)
+  "tokenizer.line_recomputes",    # 파일에서 line 을 다시 계산하면 audit.line = manifest.tokenizer_line
+]
+
+[types.chat_line]
+status = "placeholder"
+
+[types.checkpoint_hf]
+status = "v1-draft"   # 생산자(ckpt import) 계약 판 1(docs/tools/ckpt.md §3, D2-0177) — 판 1 은 무작위 초기화만
+summary = "safetensors + config + tokenizer_line·chat_line 참조 + model_family + tokenizer-audit.json"
+files = ["model/config.json", "model/<weights>.safetensors", "tokenizer/<file>", "tokenizer-audit.json", "checkpoint.json"]
+# checkpoint.json = {format: "hf", arch, model_family, params, dtype, init{mode: random|pretrained|continued, seed?, repo?, revision?, from_content_id?}, tokenizer_line, step, tokens_seen}.
+# init.mode: random = 시드로 만든 무작위 가중치, pretrained = 외부 가중치를 들여옴, continued = 다른 체크포인트(from_content_id)에서 이어 학습한 것
+checks = [
+  "checkpoint.files_present",     # files 의 자리가 있고 model/ 의 safetensors 가 config 의 매개변수를 모두 담음(이름·모양 대조)
+  "checkpoint.meta_shape",        # checkpoint.json 의 키가 모두 있고 format·init.mode 가 닫힌 값
+]
+requires = [
+  "checkpoint.tokenizer_line_matches",   # 소비자(cpt·eval): checkpoint.json.tokenizer_line = manifest.tokenizer_line = 동봉한 tokenizer-audit.json 의 line
+]
+
+[types.checkpoint_native]
+status = "v1-draft"   # 생산자(cpt) 계약 판 1(docs/tools/cpt.md §4, D2-0177) — 판 1 엔진 hf 는 checkpoint_hf 와 같은 파일 꼴(format = "hf")로 씀
+convert_to = "checkpoint_hf"
+files = ["model/config.json", "model/<weights>.safetensors", "tokenizer/<file>", "tokenizer-audit.json", "checkpoint.json"]
+checks = [
+  "checkpoint.files_present",
+  "checkpoint.meta_shape",        # + step·tokens_seen 이 0 이상 정수. format ∈ {hf}(판 1 — torch_dist·DCP 는 엔진이 생길 때 더함)
+]
+requires = [
+  "checkpoint.tokenizer_line_matches",   # 소비자(eval·ckpt): checkpoint_hf 와 같은 규칙
+]
+
+[types.checkpoint_lora]
+status = "placeholder"
+convert_to = "checkpoint_hf"
+
+[types.train_trace]
+status = "v1-draft"   # 생산자(cpt) 계약 판 1(docs/tools/cpt.md §4, D2-0177)
+files = ["trace.jsonl", "data_order.json"]
+# trace.jsonl = 스텝마다 {step, tokens, loss, lr, grad_norm}. data_order.json = {seed, order_rule, sequences, first_sha256, order_sha256} — 데이터 순서 시드·순서 기록(설계 §4 cpt 행).
+checks = [
+  "trace.shape",                  # 줄마다 키가 모두 있고 step 이 1 부터 빈틈없이 오름차순, loss 가 유한한 수
+  "trace.data_order",             # data_order.json 의 키가 모두 있고 sequences = 마지막 줄의 step × 스텝당 시퀀스 수
+]
+
+[types.rollouts]
+status = "placeholder"
+
+[types.gate_eval]
+status = "placeholder"
+summary = "산출물이 아니라 spine 장부 레코드(output/_registry/gate_evals.jsonl) — 모양의 정본 docs/tools/spine.md §5.6. 이 자리는 이름만 남김"
+
+[types.serve_bundle]
+status = "placeholder"
+summary = "eval serve 생산"
+
+# ───────────────────────────── spine 계약 시험 전용(stub 도구) ─────────────────────────────
+# status = "smoke": packages/pmodel-testing/stubs 의 stub 도구 둘만 생산·소비합니다(docs/tools/spine.md §5.13).
+# 제품 도구(tools/*)는 이 타입을 생산·소비하지 않습니다 — 계약 시험이 확인. 배선 검증용이지 품질 주장이 아님.
+
+[types.smoke_items]
+status = "smoke"
+summary = "합성 문항 묶음 — jsonl 샤드, 레코드 {id, text, spans[{start, end, text}]}, 선택 access.json(tier)"
+offset_unit = "codepoint"
+checks = [
+  "smoke.lines_nfc",              # 모든 문자열 NFC
+  "smoke.order_by_id",            # 줄 순서 = id 코드포인트 오름차순
+  "smoke.spans_codepoint",        # 모든 span: 0 ≤ start ≤ end ≤ len(text)(코드포인트) 이고 text[start:end] == span.text
+]
+
+[types.smoke_results]
+status = "smoke"
+summary = "합성 평가 결과 — 문항별 {id, correct}, measures 에 정확도와 CI"
+checks = ["smoke.results_shape"]  # 입력 문항 id 마다 한 줄, correct 는 bool
+
+[types.smoke_bundle]
+status = "smoke"
+summary = "합성 시연 묶음 — 철회 차단 serve 경로 시험용"
+checks = ["smoke.bundle_shape"]   # bundle.json 이 있고 입력 content_id 를 적음

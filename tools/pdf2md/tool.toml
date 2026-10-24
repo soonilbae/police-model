@@ -1,0 +1,234 @@
+# tools/pdf2md/tool.toml — 계약 선언 (contract-designer 2026-10-23 — 게시판 24번; 2026-10-24 계약 판 2 = contract_version 2(D2-0223 — 사람 결정 D2-0216 ③ 품질 4건:
+#   줄끝 하이픈·줄 안 공백·띠 안 본문 블록 바로잡기·no_parts_in_body 판정·옛 OCR 표지 표시) — 변경 이력은 docs/tools/pdf2md.md 머리)
+#
+# ★ 정본의 갈래(설계 §6.2·§6.6 — ingest 와 같음)
+#   - [parameters] 의 정본은 pydantic 모델 pmodel_pdf2md.params:ConvertParams(v2, extra="forbid", frozen, 중첩까지 forbid)이고,
+#     이 표는 그 model_json_schema() 에서 **생성한 것**입니다(`python -m pmodel_pdf2md toolspec`) — 손으로 고치지 않고, 계약 문안(docs/tools/pdf2md.md §2.3)이 바뀌면
+#     모델을 고친 뒤 다시 생성합니다.
+#   - cache_ignore 의 full_run_approval: 실행 전 승인 표시(결정 번호@파일럿 표본 id) — 산출물 정체와 무관, 기록은 logs/run_context.json(hwp2md 와 같음, D2-0185 ②)
+#   - 그 밖의 절은 contract-designer 가 관리하는 선언입니다. [errors].recovery 의 사본(src/.../errors.py)은 대조 시험을 둡니다.
+#   - md_docs 의 정의는 types.toml(정본 hwp2md 계약 §3) + pdf2md 제안 채택분(P-1·P-2·P-3·P-5·P-7 — 조율자 결정 D2-0178, pdf2md.md §7).
+#     P-4(공용 제어문자 검사)는 받지 않아 아래 pdf2md.no_control_chars 로 둠. 검사 목록은 이 채택으로 바뀌지 않았음(그때 contract_version 1)
+# 설명·근거는 docs/tools/pdf2md.md(운영자가 돌리는 법은 §0). 값은 레시피(recipe.yaml 의 pilot_pdf·convert_pdf 단계 → config.yaml convert.*·sources.toml).
+
+[tool]
+name = "pdf2md"
+version = "0.1.0"
+contract_version = 2                  # 구현 상수(params.py CONTRACT_VERSION)와 같아야 함. 출력 모양·규칙·도구 상수(pdf2md.md §3 표)를 바꾸면 올림. 판 2 = D2-0223(구현 대기 — params.py 는 아직 1)
+determinism = "nondeterministic"      # standard 등급(GPU VLM)의 결과가 같다는 근거가 아직 없음. 렌더는 결정적(시험 S-determinism).
+                                      #   파일럿에서 등급마다 두 번 돌려 같으면 다음 판에서 deterministic 으로(pdf2md.md §11 ⑨)
+seeded = true                         # 파라미터 seed 를 엔진 워커에 넘김(D2-0031 ① — 비결정 도구는 seed 가 있어야 캐시 허용)
+image = "pmodel/data-cpu"             # 도구 본체(쪽 판정·병합·렌더)는 data-cpu. 엔진은 [engines] 의 이미지에서 하위 프로세스로
+entry = "pmodel_pdf2md.cli:main"
+precheck = "pmodel_pdf2md.checks:precheck"
+postcheck = "pmodel_pdf2md.checks:postcheck"
+params_model = "pmodel_pdf2md.params:ConvertParams"
+commands = ["convert"]
+dev_commands = ["postcheck", "toolspec", "triage"]   # triage = 경로 목록의 쪽·파일 판정만 출력(산출물 없음 — census 대조 시험·사람 점검용)
+network = false                       # 엔진 감독 프로세스는 루프백만 있는 이름공간에서 돎(pdf2md.md §3.3.2)
+cache_ignore = ["log_level", "full_run_approval", "sample_cap"]          # 워커 수·스레드는 파라미터가 아님(도구가 정하고 run_context 에 기록 — 결과에 영향 없음)
+
+[run]
+protocol = 1                          # spine 실행 규약(spine.md §5.4)
+
+[source]
+include = ["tools/pdf2md/src"]        # engine/worker.py(엔진 환경에서 도는 코드)·_vendor 사본 포함. LICENSES 는 소스가 아님(precheck 가 대조)
+
+[engines.mineru]
+image = "pmodel/extract-gpu"          # containers/extract-gpu/(uv.lock·requirements.lock.txt·mineru-weights.lock.json·mineru.env)
+environment = "envs/extract-gpu"      # 저장소 뿌리 기준 규약 자리(git 무시). 기계마다 다르면 env PMODEL_PDF2MD_ENGINE_PYTHON(정체성 밖)
+pins_from = ["containers/extract-gpu/uv.lock", "containers/extract-gpu/mineru-weights.lock.json"]
+offline_env = "containers/extract-gpu/mineru.env"
+licenses = "tools/pdf2md/LICENSES/INDEX.tsv"
+
+[engines.fake]
+image = "pmodel/data-cpu"             # 시험·배선 점검용 결정적 가짜 엔진(pdf2md.md §3.3.5). 산출물 extractor.engine = "fake" 로 언제나 갈림
+
+[resources]
+gpus = 0                              # 기본(flash·fake) 0. standard 는 보이는 GPU 전부를 씀(precheck env.gpu) — 등급별 자원이라 이 칸 하나로 못 적음(spine 의 자원 표기는 도구 하나에 한 값)
+
+# ───────────────────────────── 입력 ─────────────────────────────
+[[consumes]]
+type = "raw_files"
+role = "raw"
+required = false                      # 보통 방식(convert_pdf)에서는 있어야 함 — 없으면 도구 precheck params.input_mode 가 막음. 파일럿 방식(pilot_pdf)에서만 없음(D2-0185 ③)
+carries_rights = true
+action = "store"                      # 변환 결과를 보관함. 목적(deploy)·poc_only 판단은 spine(spine.md §5.8)
+# 고르는 행 = triage.convert = true ∧ triage.route = "pdf2md"(D2-0065). 소비자 precheck = types.toml raw_files 의 checks ∪ requires
+
+# ───────────────────────────── 출력 ─────────────────────────────
+[[produces]]
+type = "md_docs"
+role = "md"
+provenance_class = "human"
+parents = [{ role = "raw", from = "raw", carries_rights = true, optional = true }]   # 파일럿 방식에서는 parent 없음(권리 = source_entry 의 rights)
+postcheck = [
+  # types.toml md_docs: checks ∪ requires
+  "layout.documents_shards",
+  "jsonl.parse_utf8",
+  "record.required_fields",
+  "record.id_unique",
+  "record.order_by_id",
+  "text.nfc",
+  "page.markers_match_map",
+  "page.map_offsets_in_range",
+  "page.basis_present",
+  # 도구 고유(pdf2md.md §2.4.2)
+  "pdf2md.records_closed",            # 레코드 = 고른 행(표본·limit 반영), source_id 집합 = 그 행 id 집합(보통: parent 의 convert∧route=pdf2md 행, 파일럿: 선정 목록 행). sha256 대조는 precheck 몫(D2-0183 ⑮)
+  "pdf2md.ledger_closure",            # §4 보존식 ①②③
+  "pdf2md.text_layer_only",           # 남은 쪽마다 출력(본문 범위 + page_parts) 공백 아닌 글자 다중집합 ⊆ 보이는 텍스트층(정규화·NFKC 동치 뒤 — 판 2: 줄끝 하이픈 표시 글자는 "-") — D2-0163 ②
+  "pdf2md.no_control_chars",          # md·page_parts 에 C0(줄바꿈 제외)·C1·U+FFFE·U+FFFF·「(cid:」 없음(공용화 P-4 는 보류 — D2-0178)
+  "pdf2md.markers_on_kept_pages",     # 표식 = pages_total − len(pages_excluded), 쪽 판정 기록의 빠진 쪽과 같음(설계 §6.7 page_marker_check)
+  "pdf2md.no_parts_in_body",          # 판 2: 쪽 부속(머리말·꼬리말·쪽 번호·각주·방주)과 같은 글의 출력 사본 수(본문 블록 + 부속) ≤ 그 쪽 텍스트층 사본 수 — 원문 반복은 통과(pdf2md.md §2.4.2)
+  "pdf2md.line_end_spaces",           # line_ends 자리마다 출력 공백 ⇔ 원시 텍스트층에서 그 줄 끝과 다음 공백 아닌 글자 사이에 공백 글자가 있었음, 그리고 그 공백은 하나(엔진이 끼운 공백 없음·있던 공백 지움 없음 — D2-0196 ①②). 여러 줄 블록이 있는 쪽은 줄끝 ≥ 1. 판 2: 줄은 pdfium 줄바꿈 또는 줄끝 하이픈 표시(FPDFText_IsHyphen) 뒤에서 바뀜
+  "pdf2md.label_rule",                # label = §3.5.3 규칙으로 다시 계산한 값
+  "pdf2md.engine_identity",           # extractor·manifest engine_versions = 파라미터·precheck 가 잰 판
+  "pdf2md.no_absolute_paths",         # documents·resolved_config·measures·logs(logs/run_context.json 은 뺌 — spine 실행 문맥 자리)에 이 기계의 절대경로 없음(D2-0154 ④·D2-0183 ⑫)
+  # 공통
+  "artifact.measures_present",
+  "artifact.resolved_config",
+  "artifact.files_listed",
+]
+
+[precheck]
+items = [
+  "params.outdated",
+  "params.schema",
+  "params.implemented",               # tier ∈ {flash, standard}, engine ∈ {mineru, fake}
+  "params.tier_decided",              # tier ≠ decide_after_pilot(tier_undecided)
+  "params.engine_applicability",      # mineru ⇒ engine_version 있음, fake ⇒ 없음
+  "params.sample_shape",
+  "params.input_mode",                # raw 와 (source·inputs·rights·pilot_selection) 가운데 정확히 한 방식(param_not_applicable)
+  "params.full_run_approved",         # 표본 실행이 아니거나 표본 크기가 sample_cap(그 원천의 파일럿 수)을 넘으면 full_run_approval 이 맞아야 함 — 같은 원천·등급·contract_version·tool_version·소스 digest·엔진 정체(full_run_not_approved — D2-0185 ②·D2-0190 ②)
+  "inputs.pilot_selection",           # (파일럿) 목록 sha256·그 원천 행 ≥ 1·경로가 inputs glob 안·파일 sha256·크기 = 목록 값(pilot_selection_invalid)
+  "inputs.pilot_requires_sample",     # (파일럿) sample 이 있고 files = 그 원천 목록 행 수
+  "inputs.manifest",                  # (보통) parent manifest 유효·타입 raw_files·소비자 경계 검사
+  "inputs.not_sample",                # spine 공용 input_is_sample(spine.md §4 R7)
+  "upstream.revoked",
+  "inputs.rows_selected",             # 고른 행 ≥ 1(no_rows_selected). 고른 파일이 모두 빠지거나 실패해도 오류가 아님(레코드는 표시된 채 남음)
+  "inputs.route_format",              # 고른 행 format ∈ {pdf, image}, exclude_reason = null
+  "rights.store_allowed",
+  "env.python_deps",                  # pypdfium2·zstandard·pydantic, pypdfium2 판 = 엔진 lock 의 판
+  "env.engine_python",                # (mineru)
+  "env.engine_pins",                  # (mineru) mineru = engine_version, 나머지 = containers/extract-gpu/uv.lock. 표본 실행이 아니면 engine_version 이 config.local.yaml 덮기에서 오면 거부(engine_version_mismatch — D2-0190 ①)
+  "env.engine_weights",               # (mineru, standard) mineru-weights.lock.json sha256·크기·.mineru_complete
+  "env.engine_license",               # (mineru) 설치판 라이선스 원문 sha256 = LICENSES/INDEX.tsv 의 그 판
+  "env.engine_offline",               # (mineru) 루프백만 있는 이름공간 + mineru.env 키 전부
+  "env.gpu",                          # (standard) GPU·남은 메모리·엔진 환경 torch.cuda
+  "env.disk_free",
+  "output.dir_writable",
+  "work.cache_writable",
+  "output.by_key",
+]
+not_applicable = [
+  "edges",                            # 토크나이저·대화 틀 무관
+  "sealed.access",                    # 봉인 평가 문항 아님
+]
+
+# ───────────────────────────── 파라미터 스키마 (생성물 — ConvertParams 에서 toolspec 으로) ─────────────────────────────
+# 계약 판 2(D2-0223 ⑤): revive_prior_ocr_only 의 doc 을 「false = 옛 OCR 표지 규칙을 계산해 걸리면 표시하고 뺌, true = 계산해 표시만(되살림), null = 계산 안 함」
+#   (pdf2md.md §2.3)으로 — 구현자가 pydantic 모델을 고친 뒤 toolspec 으로 아래 표를 다시 생성(손으로 고치지 않음). 이름·꼴은 판 1 과 같음
+[parameters]
+raw = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보통 방식의 입력 raw_files 참조(spine 이 recipe consumes.raw 를 해석해 넣음). 파일럿 방식에서는 없음" }
+source = { type = "string", required = false, nullable = true, doc = "파일럿 방식(pdf2md.md §5.3): source_entry 의 원천 키" }
+adapter = { type = "string", required = false, nullable = true, doc = "파일럿 방식: source_entry 가 옮기는 후보 어댑터 이름 — 기록만(도구는 형식 판정을 하지 않음)" }
+inputs = { type = "array", required = false, nullable = true, items = "string", doc = "파일럿 방식: 원천 위치 glob(corpus_dir 기준) — 선정 목록의 경로가 이 안에 있어야 함" }
+id_fields = { type = "array", required = false, nullable = true, items = "object", doc = "파일럿 방식: source_entry 가 언제나 옮기는 키 — 빈 목록이어야 함" }
+rights = { type = "object", required = false, nullable = true, keys = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"], values = ["deny", "poc_only", "allow"], missing = "deny", doc = "파일럿 방식: sources.toml 원천 항목의 해석값(manifest rights). 보통 방식은 parent 에서 전파" }
+sample_cap = { type = "int", required = false, nullable = true, minimum = 1, doc = "승인 없는 표본 실행의 파일 수 상한 = 그 원천의 파일럿 수(config convert.pdf_pilot 의 그 원천 몫 — run 마다 배선). null = 그 원천의 파일럿 수가 정해지지 않음 → 승인 없는 표본 실행을 거부. 승인(full_run_approval)이 맞으면 보지 않음. 산출물 정체 밖(cache_ignore)" }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}$", doc = "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). config convert.pdf_full_run_approval" }
+pilot_selection = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string" }, doc = "파일럿 방식: 커밋된 선정 목록(저장소 뿌리 기준 경로·sha256) — config convert.pdf_pilot.selection" }
+engine = { type = "string", enum = ["mineru", "fake"], default = "mineru", doc = "fake = 시험·배선 점검용(산출물에 그대로 남음). 레시피는 주지 않음", implemented = ["mineru", "fake"] }
+engine_version = { type = "string", required = false, nullable = true, doc = "config convert.pdf_engine_version. engine = mineru 이면 필수·설치 판과 같아야 함" }
+tier = { type = "string", required = true, enum = ["flash", "basic", "standard", "advanced", "decide_after_pilot"], doc = "config convert.pdf_tier. decide_after_pilot 이면 tier_undecided", implemented = ["flash", "standard"] }
+non_text_layer_chars = { type = "string", required = true, enum = ["strip"], doc = "config convert.pdf_non_text_layer_chars(D2-0163 ②)" }
+respace = { type = "string", required = true, enum = ["auto", "always", "off"], doc = "config convert.respace(D2-0024 ①)" }
+spacing_detect_word_len = { type = "float", required = true, doc = "config convert.spacing_word_len.detect" }
+spacing_fail_word_len = { type = "float", required = true, doc = "config convert.spacing_word_len.fail" }
+page_min_chars = { type = "int", required = true, minimum = 1, doc = "config convert.pdf_triage.page_min_chars" }
+garbled_page_share = { type = "float", required = true, doc = "config convert.pdf_triage.garbled_page_share" }
+garbled_file_share = { type = "float", required = true, doc = "config convert.pdf_triage.garbled_file_share" }
+hangul_missing_char_ratio = { type = "float", required = true, doc = "config convert.pdf_triage.hangul_missing_char_ratio" }
+invisible_ocr_layer = { type = "string", required = true, enum = ["exclude_and_count"], doc = "config convert.pdf_triage.invisible_ocr_layer(D2-0163 ③)" }
+vector_path_segments = { type = "int", required = true, minimum = 1, doc = "config convert.pdf_triage.vector_path_segments — 벡터만 쪽(V)의 경로 조각 수 합 문턱(D2-0180 ④)" }
+revive_prior_ocr_only = { type = "bool", required = false, nullable = true, doc = "config convert.pdf_triage.revive_prior_ocr_only — kci run 에만 배선. false = 2026-10-15 OCR 표지 규칙 적용(pdf2md.md §3.2.4)" }
+script_default = { type = "string", enum = ["ko", "latin", "other"], default = "ko", doc = "행에 origin.lang 이 없을 때의 글자 판정 방식" }
+seed = { type = "int", minimum = 0, default = 0 }
+sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 고른 행의 NFC 경로 sha256 순 앞 N 개 또는 ceil(p × 전체)", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }] }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "고른(표본이면 표본 안의) 행을 id 순 앞 N 개 — 배선 점검용" }
+log_level = { type = "string", enum = ["debug", "info", "warning"], default = "info" }
+
+# ───────────────────────────── measures ─────────────────────────────
+# 이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6
+[measures]
+names = [
+  "pdf2md.ledger",                    # §4 손실 장부
+  "pdf2md.file_classes",
+  "pdf2md.page_classes",
+  "pdf2md.ocr_layer_pages",           # D2-0163 ③ 건수
+  "pdf2md.encrypted_standard_files",
+  "pdf2md.engine",
+  "pdf2md.engine_runs",
+  "pdf2md.engine_dropped_blocks",
+  "pdf2md.engine_post_ocr_events",    # 수거 못 하면 null
+  "pdf2md.chars_stripped",            # {total, by_kind, share, share_text_blocks} — share = 걷어낸 글자 / 엔진 출력 공백 아닌 글자 전부(수식·그림 블록 포함) = 「모델 글자 비율」
+  "pdf2md.chars_unplaced",
+  "pdf2md.invisible_chars_removed",
+  "pdf2md.control_chars",
+  "pdf2md.pua_chars",
+  "pdf2md.respace",
+  "pdf2md.column_order",
+  "pdf2md.line_ends",                 # 판 2: {recorded, engine_spaces_removed, hyphen_breaks, hyphens_restored}
+  "pdf2md.inline_spaces",             # 판 2: 줄 안 공백 {from_raw, from_generated, restored, engine_removed, engine_judged, letterspaced}(pdf2md.md §3.4.4)
+  "pdf2md.parts",
+  "pdf2md.parts_reclassified",        # 판 2: 띠 안 본문 블록 바로잡기 {blocks, docs, by_role, by_kind, kept_first_heading}(pdf2md.md §3.4.1)
+  "pdf2md.labels",
+  "pdf2md.table_cells",               # {tables, cells, empty_cells} — 걷어냄 뒤 빈 칸
+  "pdf2md.tables_without_html",       # 엔진이 HTML 을 주지 않은 표 블록 수 — 그 영역 텍스트층 글자는 쪽 부속 unplaced 로(손실 없음)
+  "pdf2md.page_size_mismatch",        # 엔진 쪽 크기(width_pt·height_pt)와 텍스트층 자르기 상자 크기가 1pt 넘게 다른 쪽 수(좌표 맞춤 경고)
+  "pdf2md.low_output_pages",
+  "pdf2md.prior_ocr_only",            # 판 2: 옛 OCR 표지 {computed, mode, flagged, excluded, revived, also_new_rule} — computed = false 면 나머지 null(「0」과 「셈 안 함」을 가름, pdf2md.md §3.2.4)
+  "pdf2md.doc_check_failures",        # 0 이 아니면 도구 결함 신호
+  "pdf2md.content_dup_groups",
+  "pdf2md.sample",                    # null ⇔ sample = null ∧ limit = null(pdf2md.md §2.6 과 같음)
+  "pdf2md.extrapolated_full",         # 같은 조건에서만 값
+  "pdf2md.wall_seconds",
+  "pdf2md.peak_rss_mb",
+  "pdf2md.gpu_seconds",
+]
+
+# ───────────────────────────── 오류 ─────────────────────────────
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 없어진 키를 씁니다. 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 의 pilot_pdf(파일럿)·convert_pdf(전체) 단계를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "이 판에서 변환 등급은 flash·standard 만 됩니다(basic·advanced 는 구현하지 않음 — advanced 는 텍스트층 대신 그림 글자 인식을 섞음). config.local.yaml 의 convert.pdf_tier 를 flash 또는 standard 로 둡니다" }
+param_not_applicable = { class = "config", exit = 2, recovery = "입력 방식이나 엔진 값이 맞지 않습니다(메시지에 어느 것인지 있음). ① 입력 방식: 보통 변환 단계(convert_pdf)는 원본 파일 목록(consumes raw)이 있어야 하고, 파일럿 단계(pilot_pdf)는 원천 행과 선정 목록(config convert.pdf_pilot.selection)만 — 둘을 함께 주거나 둘 다 없으면 멈춥니다. ② 엔진: mineru 이면 판(config convert.pdf_engine_version)이 있어야 하고 fake 이면 없어야 합니다. recipe.yaml 의 그 단계와 params_from_config 를 확인합니다" }
+tier_undecided = { class = "config", exit = 2, recovery = "변환 등급이 아직 정해지지 않았습니다(config convert.pdf_tier = decide_after_pilot). 파일럿은 config.local.yaml 에 `convert:` 아래 `pdf_tier: flash` 한 줄을 적고 원천마다 표본 실행(`pmodel run pilot_pdf --run kci --sample files:50` 등 — docs/tools/pdf2md.md §0), 같은 표본을 `pdf_tier: standard` 로 바꿔 한 번 더 돌립니다. 결과를 사람이 보고 등급을 정하면 config.yaml 의 값을 고치고 config.local.yaml 의 그 줄을 지웁니다" }
+no_rows_selected = { class = "input", exit = 2, recovery = "입력 원본 파일 목록에 PDF 변환으로 배정된 행이 없습니다(convert = true, route = pdf2md 인 행 0). ① 지금 판에서는 풀리지 않습니다 — 원본 파일 목록에 변환 경로를 적는 일(ingest 의 경로 배정)이 아직 없습니다 ② ingest 가 경로 배정을 하는 판이 들어오면(docs/tools/pdf2md.md §8) ③ `pmodel run register --run <원천>` 으로 그 원천을 다시 등록한 뒤 이 명령을 다시 돌립니다. 그 전에 결과를 보려면 파일럿 방식(`pmodel run pilot_pdf`, §5.2)을 씁니다" }
+input_route_format = { class = "input", exit = 2, recovery = "PDF 변환으로 배정된 행 가운데 PDF·그림이 아닌 형식이 있거나 제외 표시가 붙은 행이 있습니다 — 입력 산출물을 만든 ingest 의 경로 배정 결함입니다. 그 원본 파일 목록의 status.json 과 함께 도구 관리자에게 알립니다(저장소 이슈)" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물 또는 그 원천 파일이 이 기계에 없습니다. 원본 파일 목록이 아직 없으면 먼저 `pmodel run register --run <원천>` 으로 만듭니다(그 원천의 등록 어댑터가 있어야 함 — 없으면 파일럿 방식 `pmodel run pilot_pdf`). 있는데도 못 찾으면 recipe.yaml 의 consumes 참조와 pmodel.toml 의 corpus_dir·output_dir 를, 원천 파일을 다른 기계에서 옮겨 왔다면 같은 상대경로에 두었는지 봅니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력 산출물이 철회되었거나 은퇴했습니다. `pmodel show` 로 그 산출물의 상태를 보고, 새 원본 파일 목록을 만들어 승인한 뒤 다시 돌립니다" }
+rights_store_denied = { class = "rights", exit = 2, recovery = "입력 산출물의 권리에 보관(store)이 허용되지 않았습니다. 레시피(--recipe 로 준 디렉터리)의 sources.toml 에서 그 원천 항목의 store 값을 확인합니다 — 값은 사람이 정하는 권리 결정이고 근거(basis)에 결정 번호를 적습니다" }
+env_missing_dependency = { class = "environment", exit = 2, recovery = "pypdfium2·zstandard·pydantic 을 불러오지 못했거나 pypdfium2 판이 엔진 환경 lock(containers/extract-gpu/uv.lock)과 다릅니다. 저장소 루트에서 `uv sync` 로 data-cpu 환경을 다시 설치합니다(설치를 한 번에 하는 `pmodel setup` 은 아직 없음)" }
+engine_env_missing = { class = "environment", exit = 2, recovery = "변환 엔진 실행 환경(저장소의 envs/extract-gpu)을 찾지 못했습니다. 다른 자리에 설치했다면 환경 변수 PMODEL_PDF2MD_ENGINE_PYTHON 에 그 파이썬 경로를 줍니다. 처음 설치는 네트워크가 되는 때에 `scripts/research/2026-10-23_mineru_setup/setup_env.sh`(지금은 GPU 가 있는 기계만 끝까지 통과 — GPU 없이 가벼운 등급만 쓰는 설치·폐쇄망 설치 꾸러미는 아직 없음)로 합니다" }
+engine_version_mismatch = { class = "environment", exit = 2, recovery = "설치된 변환 엔진(MinerU)이나 함께 쓰는 꾸러미의 판이 설정한 판과 다릅니다(메시지에 둘 다 있음). 다른 판으로는 돌리지 않습니다. 운영자가 할 일: 저장소를 최신으로 받은 뒤 엔진 환경을 다시 설치합니다. 설정 판이 저장소의 엔진 환경 판보다 앞서 있으면 판을 다시 고정하는 작업 전이라 멈추는 것이 정상입니다. 그동안 **표본 실행(사전 파일럿)만** config.local.yaml 에 설치된 판을 적어 돌릴 수 있습니다(docs/tools/pdf2md.md §5.2) — 전체 실행은 같은 판의 파일럿 승인이 있어야 열립니다. 판 올리는 절차는 §6.2" }
+engine_weights_mismatch = { class = "environment", exit = 2, recovery = "표준 등급이 쓰는 모델 가중치(저장소의 models/mineru)가 고정 목록(containers/extract-gpu/mineru-weights.lock.json)과 다르거나 없습니다. 네트워크가 되는 때에 `envs/extract-gpu/bin/python -I scripts/research/2026-10-23_mineru_setup/download_weights.py` 로 받고 같은 명령에 `--verify` 를 붙여 대조합니다. 가중치 없이 돌리려면 등급을 flash 로 둡니다" }
+engine_license_unknown = { class = "environment", exit = 2, recovery = "설치된 변환 엔진 판의 라이선스 원문이 도구에 동봉한 원문(tools/pdf2md/LICENSES/INDEX.tsv)과 다릅니다 — 판이 바뀌면 라이선스를 새로 확인해야 실행됩니다. 도구 관리자가 새 판의 원문을 LICENSES 에 넣고 조건이 바뀌었는지 사람이 확인한 판을 받아 씁니다" }
+engine_network_open = { class = "environment", exit = 2, recovery = "변환 엔진을 외부 망과 끊긴 상태로 띄울 수 없습니다(문서가 밖으로 나갈 길이 남음). 확인: `unshare -rn true` 가 오류 없이 끝나면 이 기계에서 됩니다. 「Operation not permitted」 이면 관리자에게 「사용자 네트워크 이름공간(unprivileged user namespace)을 허용해 달라」고 요청합니다. 컨테이너로 돌리는 길은 아직 없습니다" }
+gpu_unavailable = { class = "environment", exit = 2, recovery = "표준 등급에 쓸 GPU 가 보이지 않거나 남은 메모리가 모자라거나, 엔진 환경이 GPU 를 쓰지 못합니다(메시지에 어느 것인지 있음). `nvidia-smi` 로 다른 프로세스가 GPU 를 쓰는지 봅니다. 엔진 환경만 따로 점검하는 명령은 아직 없습니다 — 메시지의 판·장치 정보를 도구 관리자에게 넘깁니다. GPU 없이 돌리려면 등급을 flash 로 둡니다" }
+disk_full = { class = "resource", exit = 2, recovery = "output_dir 또는 work_dir(엔진 결과 캐시)의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir·work_dir 를 큰 디스크로 옮깁니다. 엔진 결과 캐시(<work_dir>/pdf2md/engine_cache)는 지워도 다시 계산됩니다" }
+output_not_writable = { class = "environment", exit = 2, recovery = "output_dir 또는 work_dir 에 쓸 수 없습니다. pmodel.toml 의 경로와 권한을 확인합니다" }
+paths_unknown = { class = "environment", exit = 2, recovery = "corpus_dir·output_dir·work_dir 를 모릅니다. 저장소 루트의 pmodel.toml 에 적거나 --corpus-dir·--out 을 줍니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "convert 실행 중 새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 실패 항목을 도구 관리자(저장소 이슈)에게 넘기고, 고친 판으로 다시 실행합니다. 엔진 결과 캐시는 남아 있어 다시 돌릴 때 GPU 를 다시 쓰지 않습니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "이미 있는 산출물(입력 원본 파일 목록 또는 재사용하려던 완성본)이 계약 검사를 통과하지 못했습니다. 산출물은 고치지 않습니다(불변). 먼저 저장소 루트에서 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 로 점검하고, 통과하면 output/_retired/<도구>/<이름>/ 로 옮긴 뒤 같은 레시피로 다시 만듭니다" }
+pilot_selection_invalid = { class = "input", exit = 2, recovery = "파일럿 선정 목록이 설정과 맞지 않습니다(메시지에 어느 행·무엇인지 있음): 목록 파일 sha256 이 config convert.pdf_pilot.selection.sha256 과 다름, 그 원천의 행이 없음, 경로가 원천 위치 밖, 파일 바이트가 목록의 sha256·크기와 다름, 또는 --sample files 수가 목록 행 수와 다름. 목록을 새로 만들었으면 저장소 루트에서 `sha256sum recipes/police/pilots/pdf2md_pilot_2026-10.tsv` 로 잰 64자 값 전체를 config.yaml 의 convert.pdf_pilot.selection.sha256 에 적습니다. 목록을 바꾸지 않았는데 다르면, 또는 원천 파일이 바뀌었으면 고치지 말고 관리자에게 알립니다" }
+pilot_requires_sample = { class = "input", exit = 2, recovery = "파일럿 방식은 표본 실행으로만 돕니다 — 같은 명령에 `--sample files:<그 원천 목록 행 수>` 를 붙입니다(docs/tools/pdf2md.md §5.2)" }
+full_run_not_approved = { class = "human", exit = 2, recovery = "PDF 전체 변환(또는 그 원천의 파일럿 수보다 큰 표본 실행)은 같은 엔진 판·같은 등급으로 돌린 파일럿 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 파일럿 표본이 없는지, 그 표본과 지금 실행의 원천·등급·도구 판·엔진 판 중 무엇이 다른지, 또는 표본 크기가 파일럿 수(config convert.pdf_pilot 의 그 원천 몫)를 넘는지가 적힙니다. ① 파일럿을 돌리고(docs/tools/pdf2md.md §0) ② 결과를 사람에게 보고하고 ③ 사람이 정한 결정 번호와 그 파일럿 표본 산출물 id(앞 12자)를 이 기계의 config.local.yaml 의 convert.pdf_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고(배포 config.yaml 의 값은 null 그대로) ④ config.local.yaml 의 판·등급 덮기를 지운 뒤 다시 돌립니다. 다른 엔진 판(예: 사전 파일럿 4.0.11)으로 만든 표본은 승인으로 쓸 수 없습니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 청크부터 이어 갑니다" }
+
+[smoke]
+fixtures = "tests/fixtures/make_pdfs.py"   # 순수 파이썬 합성 PDF 생성기(외부 라이브러리 없음, 결정적) + make_raw.py(합성 raw_files)
+command = "pytest tools/pdf2md/tests/test_smoke.py"   # 합성 raw_files → convert(engine = fake)를 subprocess 로
+max_seconds = 60
+network = false
+note = "tiny = 배선 검증이지 품질 주장이 아님. 실엔진은 gpu·slow 표시 시험(S-engine)에서만"

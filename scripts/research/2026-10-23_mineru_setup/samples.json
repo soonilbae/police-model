@@ -1,0 +1,82 @@
+{
+ "small": [
+  {
+   "id": "kci_9775909",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/52/oai_kci.go.kr_ARTI_9775909.pdf"
+  },
+  {
+   "id": "kci_10688341",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/6e/oai_kci.go.kr_ARTI_10688341.pdf"
+  },
+  {
+   "id": "kci_1177319",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/b3/oai_kci.go.kr_ARTI_1177319.pdf"
+  },
+  {
+   "id": "manual461",
+   "kind": "manual",
+   "path": "corpus/policecorpus/manual/경찰매뉴얼/manual461.pdf"
+  },
+  {
+   "id": "manual104",
+   "kind": "manual",
+   "path": "corpus/policecorpus/manual/경찰매뉴얼/manual104.pdf"
+  },
+  {
+   "id": "tb_traffic30",
+   "kind": "textbook",
+   "path": "corpus/policecorpus/textbook/경찰대학교재1/교통사고수사론.pdf",
+   "max_pages": 30
+  }
+ ],
+ "bigbook": [
+  {
+   "id": "tb_traffic_full",
+   "kind": "textbook",
+   "path": "corpus/policecorpus/textbook/경찰대학교재1/교통사고수사론.pdf"
+  }
+ ],
+ "mid": [
+  {
+   "id": "kci_9775909",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/52/oai_kci.go.kr_ARTI_9775909.pdf"
+  },
+  {
+   "id": "kci_10688341",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/6e/oai_kci.go.kr_ARTI_10688341.pdf"
+  },
+  {
+   "id": "kci_1177319",
+   "kind": "kci",
+   "path": "corpus/policecorpus/data/pdf/kci/b3/oai_kci.go.kr_ARTI_1177319.pdf"
+  },
+  {
+   "id": "manual461",
+   "kind": "manual",
+   "path": "corpus/policecorpus/manual/경찰매뉴얼/manual461.pdf"
+  },
+  {
+   "id": "manual104",
+   "kind": "manual",
+   "path": "corpus/policecorpus/manual/경찰매뉴얼/manual104.pdf"
+  },
+  {
+   "id": "tb_traffic_full",
+   "kind": "textbook",
+   "path": "corpus/policecorpus/textbook/경찰대학교재1/교통사고수사론.pdf"
+  }
+ ],
+ "big120": [
+  {
+   "id": "tb_traffic120",
+   "kind": "textbook",
+   "path": "corpus/policecorpus/textbook/경찰대학교재1/교통사고수사론.pdf",
+   "max_pages": 120
+  }
+ ]
+}

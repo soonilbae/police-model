@@ -1,0 +1,22 @@
+[project]
+name = "pmodel-testing"
+version = "0.1.0"
+description = "police-model 계약 테스트·독립 검사기(산출물 타입·방언 v1·vendored 동일성) — test-engineer 소유"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# 런타임 의존: 타입 사전 로더와 content_id 재계산에 pmodel-core 를 쓴다. 출력 샤드(jsonl.zst)를 읽으려면 zstandard.
+# 검사기는 제품 코드(tools/*/src)를 import 하지 않는다 — 독립 오라클이어야 하기 때문이다.
+dependencies = [
+    "pmodel-core",
+    "zstandard>=0.22",
+]
+
+[tool.uv.sources]
+pmodel-core = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_testing"]

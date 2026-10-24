@@ -1,0 +1,7 @@
+{"source_keys": ["police_offense_directive"], "what": "대검찰청 예규 「공소장 및 불기소장에 기재할 죄명에 관한 예규」(제1516호, 2026-03-13) 본문과 별표 죄명표 PDF",
+ "origin_archive": "/raid/Research/dsm/source/etc/죄명에_관한_예규, /raid/Research/dsm/source/etc/죄명표예규", "intake_date": "2026-10-23",
+ "decision": ["D2-0162 ⑤", "D2-0154 ③"], "board": 23, "license_declared": "없음",
+ "rights_basis": "행정규칙(예규) — 공공 저작물 성격[추론] → 보수 값(학습·시연 allow, 재배포 deny), 사람 확인 대기",
+ "skipped": "죄명표예규/…본문_제1516호.md — 본문 PDF 의 전사본(v1 원본 목록 role blocked_non_canonical, 원본 아님): 반입하지 않음",
+ "duplicates": "형법·군형법 죄명표 PDF 가 두 디렉터리에 같은 바이트로 있음 — 둘 다 반입(원본 구성 보존), _intake/duplicates.tsv, 중복 제거는 prep",
+ "kci_overlap": "해당 없음(학술지 아님)", "v1_origin_lists": ["/DATA/artifacts/raw/offense_code_directive/origin.jsonl"]}

@@ -1,0 +1,17 @@
+schema_version = 1
+
+[gates."ev.score_min"]
+stage = "ev"
+role = "out"
+measure = "fx.score"
+ci_low = "fx.score_ci_low"
+ci_high = "fx.score_ci_high"
+n_measure = "fx.n"
+n_min_ref = "fx_gate.n_min"
+op = ">="
+threshold_ref = "fx_gate.score_min"
+blocking = true
+frozen = false
+status = "active"
+basis = "spine.md §5.14 A13"
+summary = "합성 fixture"

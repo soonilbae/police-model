@@ -1,0 +1,21 @@
+- [ingest 회차 2 검사 묶음](project_ingest_r2_checks.md) — run_r2.sh 6개 id 로 판정, 기준선(연혁 판 1,525 등)·거짓 결손 처리·판 2 기준값
+- [QA 인벤토리 2026-10-16](project_qa_inventory.md) — QA 원천 11종 a/b/c 결합·MCQ 첫보기·RM 위치=순위·151 표 오프셋 함정, 스크립트 위치
+- [QA 품질·용도 2026-10-16](project_qa_quality.md) — 민사 조문 환각 61%·019 코드 모호·115 극성 편향·신뢰성 과잉거절 측정 불가, rules.py 위치
+- [ingest 회차 3 검사 묶음](project_ingest_r3_checks.md) — run_de_r3.sh, 115 근거 미발견=원천 재서술·가운뎃점, 016 같은 자리 판정(태그 가림), VML 역방향 사고
+- [ingest 재생성 판 6 검사](project_ingest_regen6_checks.md) — de_v5v6/de_check6, plausible 스팬 포함 집계, out2 12개(문서는 15), by-key 끊긴 포인터·_tmp 잔재
+- [AI Hub 설명서 판독 2026-10-17](project_data_docs.md) — rhwp 표 반복 함정·NFD 이름, 배포분=선언 90%, RLHF 1/10·RAG 1/5, 016 쌍둥이 80%, origin 추천
+- [새 6종 스캔 2026-10-17](project_new_corpora_scan.md) — 원천 6종 전부 라벨 중복(35 GiB), 029 text 정제 결함→original_text, 009 indeed LLM 흔적
+- [121 전체판 분석 2026-10-17](project_aihub121_scan.md) — 말뭉치 73% 증강(typeB 사실 뒤집힘), 위키문헌 판례=정본, RLHF GPT-3.5 단서, data_id 비유일
+- [3차 4종 스캔 2026-10-17](project_r3_corpora_scan.md) — 022·046 원천 삭제됨·045 후보·119 유지, 엑셀 날짜·초성 글머리 NFD 오탐·유해질의 원천=초안
+- [v1 대 v2 도메인 토큰 차 2026-10-21](project_v1v2_domain_gap.md) — v1 중복 4.0억·토크나이저 ×1.215, 원천 판례 겹침 0건 주장 반증, 법령 계수 부분별
+- [P0 spine S4 점검 2026-10-22](project_p0_spine_check.md) — ingest 키 무쓰기 재계산·status 를 scratch pmodel.toml 로·smoke _partial 잔재·offset start=0
+- [v1 PDF 변환 오류 2026-10-23](project_v1_pdf_conversion.md) — v1 KCI 변환 0편, MinerU4 txt 도 OCR·줄정보 없음, (y,x) 재정렬 2단 섞임, 스크립트 위치
+- [PDF 텍스트층 전수 2026-10-23](project_pdf_census.md) — 827,647쪽, U+0001=공백·imgmask 글줄·윤곽선 쪽 함정, census_rules.py 이식 대상, 재실행 3분
+- [hwp2md 기준선 2026-10-23](project_hwp2md_baseline.md) — export-markdown 쪽 넘는 표 되풀이·doclang 원문 일치·truth.py 전수 정답지·6,650=문서
+- [세로 한 줄 기준선 2026-10-23](project_vslice_baseline.md) — 판시사항 표지 한 줄 다중·법원+사건번호 키·dup_group 제목 제외·KCL⊂KBL·표본은 단위 해시 순
+- [pdf2md 원천 기준선 2026-10-23](project_pdf2md_baseline.md) — pdfium 대 census 3,290파일·pilot_truth.jsonl, 자르기 상자 밖 글자·U+FFFE·생성 공백·/Encrypt 거짓 양성
+- [구현 A 검증 2026-10-23](project_vslice_implA_check.md) — pbench·derive fixture 독립 재계산 스크립트·기대 수치, 조문 소거 단서·제목 숫자 노출·표본 묶음 닫기 0
+- [구현 C 검증 2026-10-23](project_vslice_implC_check.md) — ckpt·cpt·eval 독립 재계산 스크립트·기대 수치, 음성 대조의 캐시 포인터 오염·외삽 24배·권리 전부 allow
+- [세로 한 줄 B prep·mix 검사 2026-10-23](project_vslice_B_prep_mix.md) — 표 칸 공백 이음 낱말 안 공백 약 40%·번호판 대 사건번호 82,945·음성 대조는 sha 고쳐서
+- [세로 한 줄 파일럿 2026-10-23](project_vslice_pilot.md) — pilot.py 드라이버·raw 링크 필요, 평행 법령 누출·PII 차량/계좌 거짓 양성·외삽 고정비 곱함
+- [pdf2md 품질 4건 2026-10-24](project_pdf2md_quality4.md) — s08 붙음·띠 지표 거짓 양성(75·16=3건 자른 줄), count4.py 가 판정 기준, IsHyphen U+0002·생성 공백

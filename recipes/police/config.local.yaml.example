@@ -1,0 +1,3 @@
+# 사용자 변경분만 적습니다(config.yaml 에 있는 키만). 예:
+# cpt:
+#   replay_ratio: 0.30

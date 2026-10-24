@@ -1,0 +1,6 @@
+{"source_keys": ["police_journal"], "what": "경찰 분야 학술 PDF — 치안정책연구(치안정책연구소)·형사정책연구원 논문(형사정책연구)·형사정책연구원 보고서·경찰학연구(경찰대학) 중 KCI 와 겹치지 않는 몫",
+ "origin_archive": "/raid/Research/dsm/source/plain_text/{치안정책연구,형사정책연구원_논문,형사정책연구원_보고서,경찰학연구_논문}", "intake_date": "2026-10-23",
+ "decision": ["D2-0162 ⑤", "D2-0154 ③"], "board": 23, "license_declared": "없음(v1 카드 「계약에 없다」)",
+ "rights_basis": "학술지 논문·연구 보고서 — 저작권은 저자·발행 기관, 이용 조건 미확인 → 보수 값(학습·시연 allow, 재배포 deny), 사람 확인 대기",
+ "kci_overlap_rule": "KCI(corpus/policecorpus/data — corpus.sqlite 메타 + pdf/kci 원문)에 같은 논문 원문이 있으면 반입하지 않음(CPT 에서 KCI 쪽만 씀, D2-0162 ⑤). 겹침 판정 _intake/kci_overlap.tsv",
+ "v1_origin_lists": ["/DATA/artifacts/raw/academic_papers/origin.jsonl"]}

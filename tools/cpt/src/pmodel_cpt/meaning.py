@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` — tool.toml `[measures]` 줄 주석의 기계적 사본(정본은 tool.toml, 공통 §A1).
+
+도구는 실행 때 tool.toml 을 읽지 않으므로(설치본에 없을 수 있음) 사본을 박아 두고, 같은지는 `toolspec --check` 와
+단위 시험이 본다. 손으로 쓴 설명을 더하지 않는다.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    """tool.toml 본문 → {names: {이름: 줄 주석}} (이어지는 주석 줄은 줄바꿈으로 붙임)."""
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names"))
+    names: dict[str, str] = {}
+    last: str | None = None
+    j += 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            last = m.group(1)
+            names[last] = (m.group(2) or "").rstrip()
+        else:
+            c = _COMMENT.match(lines[j])
+            if c and last is not None:
+                names[last] = (names[last] + "\n" + c.group(1).strip()).strip("\n")
+        j += 1
+    return {"names": names}
+
+
+# 아래는 생성물(tool.toml [measures] → 사본). 고칠 때는 tool.toml 을 고치고 다시 옮긴다.
+MEASURES_MEANING: dict[str, Any] = {
+    "names": {
+        "cpt.tokens_seen": "학습한 토큰 수 = 스텝 × micro_batch × grad_accum × seq_len(trace 마지막 줄 tokens 와 같음)",
+        "cpt.steps": "이번에 돈 옵티마이저 스텝 수(limit 이면 그 값까지)",
+        "cpt.loss_first": "첫 스텝 손실(grad_accum 평균, 자연로그)",
+        "cpt.loss_final": "마지막 스텝 손실 — 배선 확인일 뿐 품질 주장 아님",
+        "cpt.data_exhausted": "true = binidx 조각이 budget_tokens 를 다 채우지 못함(반복 epoch 없음)",
+        "cpt.tail_tokens_dropped": "이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수",
+        "cpt.memory_estimate_gb": "판 1 식의 필요 메모리 추정(GB = 10^9 바이트) — docs/tools/cpt.md §3 ⑤",
+        "cpt.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB)",
+        "cpt.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, ok}",
+        "cpt.ledger": "단위 = 토큰 — 장부 {unit, in = binidx 토큰, out = 학습한 토큰, dropped{beyond_budget(예산·limit 밖), tail}} — in = out + Σ dropped",
+        "cpt.sample": "표본 실행 {limit, units_in = 전체 스텝, units_taken = 돈 스텝, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null",
+        "cpt.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 토큰, ratio = 전체 스텝 ÷ 표본 스텝(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds(고정 몫 + 첫 스텝 초 + (전체 − 1) ÷ 초당 스텝 — 이어받으면 표본 시간 × ratio), peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null",
+        "cpt.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_CPT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
+        "cpt.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
+        "cpt.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+    }
+}  # GENERATED

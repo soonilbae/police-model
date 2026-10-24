@@ -1,0 +1,47 @@
+# v1 에서 이식한 교훈(feedback)
+
+- [feedback_adding_a_stage.md](feedback_adding_a_stage.md) — 스테이지를 새로 만들 때 선언 밖에서 걸리는 셋 — artifact.schema.json 의 stage enum(차단), 사용자 문서의 스테이지 수, 한 SP 에 스테이지 둘일 때의 번호
+- [feedback_audit_findings_vs_decisions.md](feedback_audit_findings_vs_decisions.md) — 감사·검토가 넘긴 지적을 선언으로 옮기기 전에 — 이미 선 결정이 그 수정을 금지하거나, 지적이 이미 해소됐을 수 있다
+- [feedback_consumer_text_form.md](feedback_consumer_text_form.md) — 산출이 하류에 적절한지 볼 때 — 레코드 필드가 아니라 text 필드 '안의 문자열'을 보고, 변환 함수 이름을 전수 grep 해 부르는 곳이 없음을 증명한다
+- [feedback_counting_repeated_boilerplate.md](feedback_counting_repeated_boilerplate.md) — 반복 보일러플레이트(머리말·꼬리말·쪽번호)를 세는 규칙을 설계할 때 — 원문 그대로 세면 안 되고 kind 마다 규칙이 갈린다
+- [feedback_design_doc_sync.md](feedback_design_doc_sync.md) — SP*/design 문서를 현행 stage.yaml 과 다시 맞출 때 지키는 방식 — 절차 절은 정본으로 올리고 미확정 절의 취소선 이력은 보존한다
+- [feedback_documenting_unbuilt_tools.md](feedback_documenting_unbuilt_tools.md) — 아직 없는 도구(dsm 서브커맨드·설치 스크립트)를 사용자 문서에 적을 때 — selftest 가 줄머리 `dsm <cmd>` 를 실재 명령과 대조한다
+- [feedback_frozen_premise_conflict.md](feedback_frozen_premise_conflict.md) — frozen 게이트의 전제가 계약 안에서 모순일 때 — 구조 수정과 기준 선택을 분리하고, 문헌 다수 관행이 우리 설정에 전이되는지 먼저 따진다
+- [feedback_identity_design.md](feedback_identity_design.md) — 식별자·계보를 설계할 때 이 저장소가 요구하는 방식 — 순번 금지, 파생 id, 문자열 앵커, 그리고 "구조로 자르면 토크나이저 독립"이라는 오답
+- [feedback_name_content_split.md](feedback_name_content_split.md) — 계약이 「이름은 두고 내용만 바꾼다」로 결정했을 때 선언·문서를 맞추는 법 — 이름을 고치지 말고 갈린 사실을 만나는 자리마다 적는다
+- [feedback_new_asset_gate_closure.md](feedback_new_asset_gate_closure.md) — 새 선언·자료를 만들 때 반드시 돌리는 두 폐포 검사 — frozen 게이트가 요구하는 측정값, 그리고 배분↔라우터 대응
+- [feedback_output_record_design.md](feedback_output_record_design.md) — 스테이지 산출을 설계할 때 — 소비자에서 거꾸로 읽고, 격리는 경로가 아니라 필드로 가르고, 사람이 여는 길은 표본이 아니라 도구로 준다
+- [feedback_precondition_and_decision_deviation.md](feedback_precondition_and_decision_deviation.md) — 형식·항목별 전제(precondition)를 선언으로 올릴 때 — 승인된 결정과 어긋나면 재해석하지 말고 일탈로 세우고, 새 폐포 검사는 통과 가능한지 먼저 돌리고, 재료를 좁히면 하류 용도가 막히는지 센다
+- [feedback_required_paths_mechanics.md](feedback_required_paths_mechanics.md) — inputs.required_artifact_paths 를 채울 때의 기계적 제약 — 상류가 그 경로를 문자열 그대로 outputs 에 선언해야 하고, 와일드카드는 두 검사가 다른 답을 하며, produces 는 닫힌 enum 이다
+- [feedback_rule_criteria_from_source_fields.md](feedback_rule_criteria_from_source_fields.md) — 정제 규칙의 판정자를 고를 때 — 원천이 이미 적어 둔 필드를 먼저 찾고, 제목·내용 휴리스틱은 재서 버린다
+- [feedback_stop_rule_design.md](feedback_stop_rule_design.md) — 비싼 선택 작업에 "돌릴지 말지" 정지 규칙을 세울 때 — 판정 문서가 하류면 기계가 못 판정하고, HALT_AND_ASK 는 스테이지 전체를 잡는다
+- [feedback_unit_boundary_rules.md](feedback_unit_boundary_rules.md) — 스테이지 안에서 단위를 나눌 때 쓰는 판단 근거 — 소요 차이가 아니라 "그 검사가 어느 단위의 일도 아니게 되는가"와 "계약이 약속한 pass 가 단위로 존재하는가"
+- [feedback_unit_gpu_lane.md](feedback_unit_gpu_lane.md) — 단위 수준 gpu 가 실행 줄을 가른다 — 스테이지 수준 gpu 는 상속되지 않고, 애매하면 true 가 안전한 쪽이다
+- [feedback_user_doc_edits.md](feedback_user_doc_edits.md) — 사용자 문서(README 등)를 고칠 때 selftest [8s] 가 잡는 함정 — "N단계/N개 스테이지" 표기와 구현 현황 문구
+- [feedback_verify_baseline.md](feedback_verify_baseline.md) — 선언·설계 문서를 고친 뒤 돌리는 확인 셋 — dryrun 은 샌드박스에서, selftest 는 남의 편집과 겹치면 무관하게 깨진다
+- [feedback_verify_relayed_numbers.md](feedback_verify_relayed_numbers.md) — 다른 에이전트가 계산해 온 수치는 계약 원문으로 재계산한 뒤에만 옮긴다 — 유도식의 차원(class 분할)을 빠뜨린 값이 실제로 두 번 돌았다
+- [feedback_v2_declaration_pitfalls.md](feedback_v2_declaration_pitfalls.md) — v2 선언 함정 넷: 권리 최솟값 전파→원천별 산출물, 보존 ID 전 중복 대표 금지, 원천 문법 hard-fail 금지, requires 상속
+- [feedback_concurrent_implementer_reads_draft.md](feedback_concurrent_implementer_reads_draft.md) — 동시 구현자가 첫 설계 문안을 바로 구현한다 — 문구를 다시 바꾸기 전에 spine.md·코드부터 grep
+- [reference_review_reports_in_transcripts.md](reference_review_reports_in_transcripts.md) — 감사·ux 보고 원문은 파일이 아니라 세션 subagents/*.jsonl 에 — 번호 체계가 둘(감사 N·ux N)
+- [feedback_v2_tool_contract_bump_mechanics.md](feedback_v2_tool_contract_bump_mechanics.md) — v2 도구 계약 판 올림: [parameters] 생성물, contract_version 대조, recovery 사본, reserved 를 앞서 넣지 말 것(사본 갈라짐)
+- [feedback_types_record_string_is_parsed.md](feedback_types_record_string_is_parsed.md) — types.toml record 문자열은 시험 오라클이 파싱 — 키 추가 = 계약 판 올림 + fixture 수십 개 실패
+- [feedback_definition_copies_and_appended_notes.md](feedback_definition_copies_and_appended_notes.md) — enum 뜻을 바꾸면 사본 6곳+ grep, basis_note 덧붙일 땐 앞머리 낡은 문구도 — 그리고 spine 에 원천 이름 금지
+- [feedback_filter_value_single_home.md](feedback_filter_value_single_home.md) — 거름 기준 사람 값은 config 한 곳(out_of_scope_subsets 와 이중 기재 금지), 허용 목록은 원천 문자열 그대로, 수치는 한정어까지
+- [feedback_enabled_by_non_bool_value.md](feedback_enabled_by_non_bool_value.md) — sources.use 켜기 키에 register_only 등 비불리언 값 → 지금 register 는 run 을 건너뜀(raw_files 도 없음); YAML off 는 불리언
+- [feedback_grade_mapping_and_vocab_layers.md](feedback_grade_mapping_and_vocab_layers.md) — 결정을 등급 유도표로 옮길 때 unknown 을 넓은 쪽에 묶지 말 것(Q2 로), allowed_uses 에 권리 어휘 섞지 말 것
+- [feedback_relaxation_decision_gaps.md](feedback_relaxation_decision_gaps.md) — 금지 완화 결정 반영: 금지 목록 = 허용 조건 여집합, 옛 tier 결정·닫힌 Q2 와 맞대기, 예외 흡수는 설계 범위 아님
+- [feedback_new_key_duplicates_and_label_clash.md](feedback_new_key_duplicates_and_label_clash.md) — config 새 키 지시 시 같은 뜻 기존 키·YAML 지수 표기(0.5e9=문자열)·결정 문서 축 이름 충돌을 먼저 본다
+- [feedback_allocation_decision_vs_split_counts.md](feedback_allocation_decision_vs_split_counts.md) — 연도·하위별 용도 배정 결정은 기존 분할 수·게이트 하한과 원천 문항 수를 맞대 보고, 모자라면 Q2 로(Q2-074·075 선례)
+- [feedback_spine_contract_constraints.md](feedback_spine_contract_constraints.md) — spine 계약 숨은 제약: 도구 src 사본 추가=전 산출물 캐시 미적중, retire 가 읽는 status.json 꼴, 6,000줄 상한
+- [feedback_spine_data_file_text.md](feedback_spine_data_file_text.md) — spine 안 데이터 파일도 분야 어휘 오라클이 훑음, 문장 정본=파일·키 집합 정본=코드, 폐포 시험으로 묶기
+- [feedback_bulk_decision_rollout.md](feedback_bulk_decision_rollout.md) — 사람 결정 일괄 반영: 장부 append·대체 표시 꼴, 정본(config) 먼저 + 의미 diff, 그다음 파일 소유 나눈 포크 병렬
+- [feedback_converter_contract_engine_path.md](feedback_converter_contract_engine_path.md) — 변환기 계약: 엔진 공식 출력도 표 반복·줄 잘림 가능 → 독립 자 기준선 대조, 경로 선택은 엔진의 답으로
+- [feedback_new_tool_toml_before_impl.md](feedback_new_tool_toml_before_impl.md) — 구현 전 tool.toml 초안: 계약 시험 구현 몫 실패, [parameters] 초안 필요, run 에 고정 값 자리 없음, 번호는 장부 먼저
+- [feedback_parallel_teams_shared_files.md](feedback_parallel_teams_shared_files.md) — 동시 팀과 장부·types.toml·recipe 공유: 번호 먼저 append 로 잡기, 공유 타입은 먼저 쓴 쪽 정의+제안, stage 1=tool 1
+- [feedback_multi_tool_line_spine_gaps.md](feedback_multi_tool_line_spine_gaps.md) — 도구 사슬 계약 시 spine 공백: 표본 사슬·역할당 참조 하나·인터프리터 하나·enabled_by 없음=건너뜀, 도구 없는 단계는 주석
+- [feedback_arm_removal_orphans_stop_rule.md](feedback_arm_removal_orphans_stop_rule.md) — 갈래 삭제 결정 반영: 중단 규칙·판정 형식·봉인 토큰 범위·기본 행동이 고아가 됨 → 값 두고 Q2 로
+- [feedback_external_send_two_layers.md](feedback_external_send_two_layers.md) — 외부 API 전송 선언은 config 허용 목록 + sources.toml cross_border_process 두 층; 「되살림」 불리언을 켜면 대사 표지가 사라지는지 확인
+- [feedback_decision_rollout_cascade.md](feedback_decision_rollout_cascade.md) — 결정 반영 중 후속 결정 연쇄·결정 행이 인용한 하위 번호 오기(D2-0167 ②↔①) 처리, 같은 양 두 표현 금지
+- [feedback_key_impact_analysis.md](feedback_key_impact_analysis.md) — 키·정체성 안 분석: 규칙 판=전 산출물 무효, manifest 사본=전 도구 재계산, resolved_config 머리도 content, derivation_key 에 engine 칸 있음
+- [feedback_rule_vs_human_value_scope.md](feedback_rule_vs_human_value_scope.md) — 새 규칙이 사람 기준값과 맞닿을 때 사례를 사람 규칙 표시로 교차 집계해 그 범위만 Q2 로, 나머지는 계약에
+- [feedback_platform_flows_and_common_forms.md](feedback_platform_flows_and_common_forms.md) — 흐름 비강제·꼴 통일 선언: next --stage 가 이미 흐름, 뿌리 타입 이름 유지+is_a, spine 입력 타입 대조 없음

@@ -1,0 +1,37 @@
+# 화이트리스트: 최상위는 기본 전부 제외하고, 아래 목록만 허용한다.
+/*
+!/docs/
+!/packages/
+!/tools/
+!/recipes/
+!/containers/
+!/tests/
+!/scripts/
+!/.claude/
+!/pyproject.toml
+!/pmodel.toml.example
+!/README.md
+!/LICENSE
+!/NOTICE
+!/.gitignore
+!/.pre-commit-config.yaml
+!/.github/
+!/uv.lock
+
+# 명시 제외 (화이트리스트가 바뀌어도 이것들은 절대 들어가지 않는다)
+corpus/
+output/
+work/
+dsm/
+reviews/
+pmodel.toml
+config.local.yaml
+.env
+*.zst
+*.zip
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+_tmp-*/

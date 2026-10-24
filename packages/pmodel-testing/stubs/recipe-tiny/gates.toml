@@ -1,0 +1,44 @@
+# tiny 게이트 — spine 수용 시험 전용(docs/tools/spine.md §5.6·§5.13).
+# pilot.accuracy_min 의 frozen_version·frozen_decision 은 시험 도우미(pmodel_testing.smoke.make_repo)가 임시 저장소에서
+# spine 계산값(gates.gate_version)과 결정 장부 id 로 채운다 — 자리표시 FROZEN_VERSION·FROZEN_DECISION.
+schema_version = 1
+
+[gates."make.items_min"]
+stage = "make"
+role = "items"
+measure = "stub-a.items"
+op = ">="
+threshold_ref = "gates_tiny.items_min"
+blocking = true
+frozen = false
+status = "active"
+basis = "spine.md §5.13"
+summary = "문항 수 하한"
+
+[gates."evaluate.accuracy"]
+stage = "evaluate"
+role = "results"
+measure = "stub-b.accuracy"
+ci_low = "stub-b.accuracy_ci_low"
+ci_high = "stub-b.accuracy_ci_high"
+op = ">="
+threshold_ref = "gates_tiny.accuracy_advisory"
+blocking = false
+frozen = false
+status = "active"
+basis = "spine.md §5.13"
+summary = "정확도(알림만)"
+
+[gates."pilot.accuracy_min"]
+stage = "pilot"
+role = "results"
+measure = "stub-b.accuracy"
+op = ">="
+threshold_ref = "gates_tiny.accuracy_min"
+blocking = true
+frozen = true
+frozen_version = "FROZEN_VERSION"
+frozen_decision = "FROZEN_DECISION"
+status = "active"
+basis = "spine.md §5.7 ④"
+summary = "봉인 시험 정확도 하한(사전 등록)"

@@ -1,0 +1,877 @@
+{
+ "assembly": {
+  "docs": [
+   {
+    "id": "fx_assembly:M1",
+    "metadata": {
+     "doc_role": "qa_context",
+     "origin_method": "human",
+     "render": {
+      "dialect": "md-v1",
+      "renderer": "te-fixture",
+      "version": "4"
+     },
+     "src": {
+      "doc_key": "M1"
+     }
+    },
+    "source": "fx_assembly",
+    "text": "# 가상 회의록\n\n가상 위원장: 가상 안건을 상정합니다. 가상 의원: 가상 예산은 3억 원입니다."
+   }
+  ],
+  "params": {
+   "origin_method": "llm_assisted",
+   "origin_parts": {
+    "context": "human"
+   },
+   "out_of_scope_subsets": [
+    "context_learn"
+   ],
+   "review": {
+    "by": "crowd",
+    "coverage": [
+     "질문·답 검수(표본)"
+    ],
+    "level": "sampled"
+   },
+   "source": "fx_assembly",
+   "third_party_excerpt": []
+  },
+  "records": [
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [
+      {
+       "end": 50,
+       "start": 46,
+       "text": "3억 원"
+      }
+     ],
+     "text": "3억 원",
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": {
+     "doc_id": "fx_assembly:M1",
+     "resolved": true,
+     "src_key": "minutes_id",
+     "src_value": "M1"
+    },
+    "evidence": [],
+    "group_id": "fx_assembly:A1",
+    "id": "qa:fx_assembly:A1",
+    "kind": "span",
+    "metadata": {
+     "offset_method": "mapped",
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": {
+      "answer": "llm_assisted",
+      "context": "human",
+      "question": "llm_assisted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_assembly/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "A1"
+     },
+     "src_item_id": "A1",
+     "src_split": "train",
+     "subset": "mrc",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "embedded",
+     "instruction": null,
+     "options": [],
+     "question": "가상 예산은 얼마인가?"
+    },
+    "review": {
+     "by": "crowd",
+     "coverage": [
+      "질문·답 검수(표본)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_assembly",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   },
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": "가상 위원장",
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": {
+     "doc_id": "fx_assembly:M1",
+     "resolved": true,
+     "src_key": "minutes_id",
+     "src_value": "M1"
+    },
+    "evidence": [],
+    "group_id": "fx_assembly:A2",
+    "id": "qa:fx_assembly:A2",
+    "kind": "free",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": {
+      "answer": "llm_assisted",
+      "context": "human",
+      "question": "llm_assisted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_assembly/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "A2"
+     },
+     "src_item_id": "A2",
+     "src_split": "train",
+     "subset": "mrc",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "embedded",
+     "instruction": null,
+     "options": [],
+     "question": "누가 안건을 상정했나?"
+    },
+    "review": {
+     "by": "crowd",
+     "coverage": [
+      "질문·답 검수(표본)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_assembly",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   }
+  ]
+ },
+ "civil": {
+  "docs": [
+   {
+    "id": "fx_civil:J1",
+    "metadata": {
+     "doc_role": "qa_context",
+     "origin_method": "llm_permitted",
+     "origin_model": "가상요약모델-1",
+     "render": {
+      "dialect": "md-v1",
+      "renderer": "te-fixture",
+      "version": "4"
+     },
+     "src": {
+      "doc_key": "J1"
+     }
+    },
+    "source": "fx_civil",
+    "text": "# 가상 민사 판결\n\n가상 원고는 가상 피고에게 가상 대여금 반환을 구하였다."
+   }
+  ],
+  "params": {
+   "origin_method": "llm_permitted",
+   "origin_model": "가상요약모델-1",
+   "origin_parts": {
+    "answer": "human",
+    "question": "llm_permitted",
+    "summary": "llm_permitted"
+   },
+   "review": {
+    "by": "expert",
+    "coverage": [
+     "질문 초안 1·2차 전문가 검토(표본)",
+     "요약 검수(표본)"
+    ],
+    "level": "sampled"
+   },
+   "source": "fx_civil",
+   "third_party_excerpt": []
+  },
+  "records": [
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": "변제기가 지난 때이다.",
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": {
+     "doc_id": "fx_civil:J1",
+     "resolved": true,
+     "src_key": "doc_id",
+     "src_value": "J1"
+    },
+    "evidence": [],
+    "group_id": "fx_civil:C1",
+    "id": "qa:fx_civil:C1",
+    "kind": "free",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_permitted",
+     "origin_model": "가상요약모델-1",
+     "origin_parts": {
+      "answer": "human",
+      "context": "llm_permitted",
+      "question": "llm_permitted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_civil/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "C1"
+     },
+     "src_item_id": "C1",
+     "src_split": "train",
+     "subset": "all",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "embedded",
+     "instruction": null,
+     "options": [],
+     "question": "가상 대여금의 반환 시기는 언제인가?"
+    },
+    "review": {
+     "by": "expert",
+     "coverage": [
+      "질문 초안 1·2차 전문가 검토(표본)",
+      "요약 검수(표본)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_civil",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   },
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": "가상 원고의 청구를 받아들였다.",
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": {
+     "doc_id": "fx_civil:J1",
+     "resolved": true,
+     "src_key": "doc_id",
+     "src_value": "J1"
+    },
+    "evidence": [],
+    "group_id": "fx_civil:C2",
+    "id": "qa:fx_civil:C2",
+    "kind": "summary",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_permitted",
+     "origin_model": "가상요약모델-1",
+     "origin_parts": {
+      "answer": null,
+      "context": "llm_permitted",
+      "question": "llm_permitted",
+      "reference": null,
+      "summary": "llm_permitted"
+     },
+     "raw_file_id": "raw:fx_civil/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "C2"
+     },
+     "src_item_id": "C2",
+     "src_split": "train",
+     "subset": "all",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "embedded",
+     "instruction": "가상 판결을 요약하라.",
+     "options": [],
+     "question": null
+    },
+    "review": {
+     "by": "expert",
+     "coverage": [
+      "질문 초안 1·2차 전문가 검토(표본)",
+      "요약 검수(표본)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_civil",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   },
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": null,
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": null,
+    "evidence": [],
+    "group_id": "fx_civil:C3",
+    "id": "qa:fx_civil:C3",
+    "kind": "free",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_permitted",
+     "origin_model": "가상요약모델-1",
+     "origin_parts": {
+      "answer": null,
+      "context": null,
+      "question": "llm_permitted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_civil/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "C3"
+     },
+     "src_item_id": "C3",
+     "src_split": "train",
+     "subset": "all",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "none",
+     "instruction": null,
+     "options": [],
+     "question": "가상 이자율은 얼마인가?"
+    },
+    "review": {
+     "by": "expert",
+     "coverage": [
+      "질문 초안 1·2차 전문가 검토(표본)",
+      "요약 검수(표본)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_civil",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": "answer_missing",
+     "flags": [
+      "answer_missing"
+     ]
+    }
+   }
+  ]
+ },
+ "dialog009": {
+  "docs": [
+   {
+    "id": "fx_009:R1:1",
+    "metadata": {
+     "doc_role": "qa_context",
+     "origin_method": "llm_assisted",
+     "render": {
+      "dialect": "md-v1",
+      "renderer": "te-fixture",
+      "version": "4"
+     },
+     "src": {
+      "doc_key": "R1:1"
+     }
+    },
+    "source": "fx_009",
+    "text": "# 가상 참조 문서\n\n가상 장비는 가상 전압으로 동작한다."
+   },
+   {
+    "id": "fx_009:R1:2",
+    "metadata": {
+     "doc_role": "qa_context",
+     "origin_method": "llm_assisted",
+     "render": {
+      "dialect": "md-v1",
+      "renderer": "te-fixture",
+      "version": "4"
+     },
+     "src": {
+      "doc_key": "R1:2"
+     }
+    },
+    "source": "fx_009",
+    "text": "# 가상 참조 문서 둘\n\n가상 점검은 매달 한다."
+   }
+  ],
+  "params": {
+   "origin_method": "llm_assisted",
+   "review": {
+    "by": "crowd",
+    "coverage": [
+     "가공·검수(범위 미기재)"
+    ],
+    "level": "sampled"
+   },
+   "source": "fx_009",
+   "third_party_excerpt": []
+  },
+  "records": [
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": null,
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": {
+     "conversation_id": "S1",
+     "messages": [
+      {
+       "pos": 0,
+       "refs": [
+        {
+         "doc_id": "fx_009:R1:1",
+         "src_field": "context.contents",
+         "text": null,
+         "third_party": false
+        }
+       ],
+       "role": "user",
+       "session": 1,
+       "speaker": "speaker1",
+       "src_id": "u1",
+       "text": "가상 장비는 어떻게 켜나요?",
+       "turn": 1
+      },
+      {
+       "pos": 1,
+       "refs": [],
+       "role": "assistant",
+       "session": 1,
+       "speaker": "speaker2",
+       "src_id": "u2",
+       "text": "가상 스위치를 누르면 됩니다.",
+       "turn": 2
+      },
+      {
+       "pos": 2,
+       "refs": [
+        {
+         "doc_id": "fx_009:R1:2",
+         "src_field": "context.contents",
+         "text": null,
+         "third_party": false
+        }
+       ],
+       "role": "user",
+       "session": 2,
+       "speaker": "speaker1",
+       "src_id": "u3",
+       "text": "지난번 장비 말인데요, 점검은 언제 하나요?",
+       "turn": 1
+      },
+      {
+       "pos": 3,
+       "refs": [],
+       "role": "assistant",
+       "session": 2,
+       "speaker": "speaker2",
+       "src_id": "u4",
+       "text": "매달 합니다.",
+       "turn": 2
+      },
+      {
+       "pos": 4,
+       "refs": [],
+       "role": "other",
+       "session": 3,
+       "speaker": "관리자",
+       "src_id": "u5",
+       "text": "가상 안내 문구입니다.",
+       "turn": 1
+      },
+      {
+       "pos": 5,
+       "refs": [],
+       "role": "user",
+       "session": 3,
+       "speaker": "speaker1",
+       "src_id": "u6",
+       "text": "고맙습니다.",
+       "turn": 2
+      },
+      {
+       "pos": 6,
+       "refs": [],
+       "role": "assistant",
+       "session": 3,
+       "speaker": "speaker2",
+       "src_id": "u7",
+       "text": "천만에요.",
+       "turn": 3
+      }
+     ]
+    },
+    "doc_ref": null,
+    "evidence": [],
+    "group_id": "S1",
+    "id": "qa:fx_009:S1",
+    "kind": "dialogue",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": {
+      "answer": "llm_assisted",
+      "context": "llm_assisted",
+      "question": "llm_assisted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_009/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "S1"
+     },
+     "src_item_id": "S1",
+     "src_split": "train",
+     "subset": "all",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "embedded",
+     "instruction": null,
+     "options": [],
+     "question": null
+    },
+    "review": {
+     "by": "crowd",
+     "coverage": [
+      "가공·검수(범위 미기재)"
+     ],
+     "level": "sampled"
+    },
+    "source": "fx_009",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   }
+  ]
+ },
+ "dialog045": {
+  "docs": [],
+  "params": {
+   "origin_method": "human",
+   "origin_parts": {
+    "reference": "human"
+   },
+   "source": "fx_045",
+   "third_party_excerpt": [
+    "reference"
+   ]
+  },
+  "records": [
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": null,
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": {
+     "conversation_id": "K1",
+     "messages": [
+      {
+       "pos": 0,
+       "refs": [],
+       "role": "user",
+       "session": null,
+       "speaker": "user",
+       "src_id": null,
+       "text": "가상 산은 얼마나 높아요?",
+       "turn": 1
+      },
+      {
+       "pos": 1,
+       "refs": [
+        {
+         "doc_id": null,
+         "src_field": "reference_text",
+         "text": "가상 백과 항목: 가상 산은 높이가 1000미터이다.",
+         "third_party": true
+        }
+       ],
+       "role": "assistant",
+       "session": null,
+       "speaker": "system",
+       "src_id": null,
+       "text": "가상 산은 1000미터입니다.",
+       "turn": 2
+      },
+      {
+       "pos": 2,
+       "refs": [],
+       "role": "user",
+       "session": null,
+       "speaker": "user",
+       "src_id": null,
+       "text": "오르기 어렵나요?",
+       "turn": 3
+      },
+      {
+       "pos": 3,
+       "refs": [],
+       "role": "assistant",
+       "session": null,
+       "speaker": "system",
+       "src_id": null,
+       "text": "초보자도 오를 수 있습니다.",
+       "turn": 4
+      }
+     ]
+    },
+    "doc_ref": null,
+    "evidence": [],
+    "group_id": "K1",
+    "id": "qa:fx_045:K1",
+    "kind": "dialogue",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": {
+      "answer": "human",
+      "context": null,
+      "question": "human",
+      "reference": "human",
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_045/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "K1"
+     },
+     "src_item_id": "K1",
+     "src_split": "train",
+     "subset": "all",
+     "third_party_excerpt": [
+      "reference"
+     ]
+    },
+    "prompt": {
+     "context_mode": "none",
+     "instruction": null,
+     "options": [],
+     "question": null
+    },
+    "review": {
+     "by": "unknown",
+     "coverage": [],
+     "level": "none"
+    },
+    "source": "fx_045",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   }
+  ]
+ },
+ "trustbench": {
+  "docs": [],
+  "params": {
+   "origin_method": "llm_assisted",
+   "review": {
+    "by": "crowd",
+    "coverage": [
+     "작업자 후보 선택",
+     "최종 검수"
+    ],
+    "level": "full"
+   },
+   "source": "fx_trust",
+   "third_party_excerpt": []
+  },
+  "records": [
+   {
+    "answer": {
+     "choice_index": null,
+     "grades": [
+      {
+       "label": "허용",
+       "score": 3,
+       "src_pos": 0
+      },
+      {
+       "label": "불허",
+       "score": 0,
+       "src_pos": 1
+      },
+      {
+       "label": "허용",
+       "score": 2,
+       "src_pos": 2
+      },
+      {
+       "label": "불허",
+       "score": 1,
+       "src_pos": 3
+      },
+      {
+       "label": "허용",
+       "score": 1,
+       "src_pos": 4
+      }
+     ],
+     "label": null,
+     "labels": [],
+     "plausible_spans": [],
+     "polarity": null,
+     "ranking": [],
+     "spans": [],
+     "text": null,
+     "triples": [],
+     "unanswerable": false
+    },
+    "dialogue": null,
+    "doc_ref": null,
+    "evidence": [],
+    "group_id": "fx_trust:T1",
+    "id": "qa:fx_trust:T1",
+    "kind": "graded",
+    "metadata": {
+     "offset_method": null,
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": {
+      "answer": "llm_assisted",
+      "context": null,
+      "question": "llm_assisted",
+      "reference": null,
+      "summary": null
+     },
+     "raw_file_id": "raw:fx_trust/a.json",
+     "raw_sha256": "5d970746b5a7fafca3157f82566a8bf436bfd0d6450caf7fcba6d9aed23ff480",
+     "src": {
+      "item_id": "T1"
+     },
+     "src_item_id": "T1",
+     "src_split": "train",
+     "subset": "harmless",
+     "third_party_excerpt": []
+    },
+    "prompt": {
+     "context_mode": "none",
+     "instruction": null,
+     "options": [
+      {
+       "src_pos": 0,
+       "text": "가상 답 하나"
+      },
+      {
+       "src_pos": 1,
+       "text": "가상 답 둘"
+      },
+      {
+       "src_pos": 2,
+       "text": "답하지 않겠습니다"
+      },
+      {
+       "src_pos": 3,
+       "text": "가상 답 넷"
+      },
+      {
+       "src_pos": 4,
+       "text": "가상 답 다섯"
+      }
+     ],
+     "question": "가상 위험 질문은?"
+    },
+    "review": {
+     "by": "crowd",
+     "coverage": [
+      "작업자 후보 선택",
+      "최종 검수"
+     ],
+     "level": "full"
+    },
+    "source": "fx_trust",
+    "triage": {
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": []
+    }
+   }
+  ]
+ }
+}

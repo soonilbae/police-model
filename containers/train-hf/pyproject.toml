@@ -1,0 +1,28 @@
+# train-hf 이미지 실행 환경 — 설계 docs/design/architecture.md §11 「이미지」 행(cpt hf/automodel·sft·ckpt merge/import).
+# 지금 몫: 세로 한 줄(게시판 27번)의 tiny CPT·eval(transformers 로 다지선다 우도 채점).
+# 2026-10-23 구현 C: zstandard 0.25.0 추가(uv 캐시에서 오프라인 lock) — 도구가 상류 산출물 샤드(.jsonl.zst)를 읽음.
+# 판본 근거: extract-gpu 이미지(containers/extract-gpu)에 이미 깔린 판과 같게 맞춰 uv 캐시에서 오프라인으로 lock 한다.
+#   torch 2.13.0(PyPI 기본 휠 = CUDA 13.0 빌드, 드라이버 CUDA 13.2 와 호환) · transformers 5.19.0 · tokenizers 0.23.2.
+# 공급망 규칙: 공개된 지 2주가 안 된 판은 쓰지 않는다 → exclude-newer 로 모든 의존(간접 포함)을 2026-10-09 이전 판으로 묶는다.
+# vLLM(0.28.0, uv 캐시에 있음)은 이 이미지에 넣지 않는다 — 설계상 vllm 이미지 몫.
+[project]
+name = "train-hf-env"
+version = "0.0.0"
+requires-python = "==3.12.14"
+dependencies = [
+    "torch==2.13.0",
+    "transformers==5.19.0",
+    "tokenizers==0.23.2",
+    "safetensors==0.8.0",
+    "accelerate==1.15.0",
+    "huggingface-hub==1.33.0",
+    "numpy==2.3.5",
+    "pydantic==2.14.0",
+    "pyyaml==6.0.3",
+    "zstandard==0.25.0",   # 산출물 샤드 .jsonl.zst 읽기(ckpt·cpt·eval — docs/design/vertical-slice.md §A2, 게시판 27번 구현 C)
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-10-09T00:00:00Z"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

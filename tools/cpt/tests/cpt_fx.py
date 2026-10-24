@@ -1,0 +1,509 @@
+# SPDX-License-Identifier: Apache-2.0
+"""cpt·eval 단위 시험 fixture — 계약 타입 꼴(binidx·id_registry·blocklist·eval_suite)의 합성 산출물을 spine API 로 쓴다.
+
+원천 발췌 없음(토큰은 시드 난수, 문장은 지어낸 것). manifest·resolved_config·run_context 는 `pmodel_core.manifest`
+(workspace 환경)로 쓴다 — 손으로 흉내 내지 않는다. 같은 인자 → 같은 바이트(content_id).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import struct
+from pathlib import Path
+from typing import Any
+
+import zstandard
+from ckpt_fx import tokenizer_json
+from pmodel_core import manifest as mf  # noqa: N812 — 시험 별칭
+
+ALLOW = {a: "allow" for a in mf.RIGHT_ACTIONS}
+
+
+def _zst(rows: list[dict[str, Any]]) -> bytes:
+    data = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode(
+        "utf-8"
+    )
+    return zstandard.ZstdCompressor(level=3, write_content_size=True).compress(data)
+
+
+def ref(out: Path, art: Path) -> dict[str, str]:
+    m = mf.read_manifest(art)
+    return {
+        "ref": f"art://{art.parts[-3]}/{art.parts[-2]}@test",
+        "content_id": m["content_id"],
+        "path": "<output>/" + art.relative_to(out).as_posix(),
+    }
+
+
+def commit(
+    out: Path,
+    *,
+    tool: str,
+    name: str,
+    type_: str,
+    params: dict[str, Any],
+    write,
+    parents: list[dict[str, str]],
+    rights: dict[str, str] | None = None,
+    measures: dict[str, Any] | None = None,
+    tokenizer_line: str | None = None,
+    command: str = "make",
+) -> Path:
+    w = mf.ArtifactWriter(out, tool=tool, name=name)
+    write(w.path)
+    body = {
+        "tool": tool,
+        "tool_version": "0.1.0",
+        "role": name.split("-")[-1] or "x",
+        "command": command,
+        "contract_version": 1,
+        "params": params,
+        "params_hash_excludes": [],
+        "parents_in_run": {},
+    }
+    mf.write_resolved_config(w.path, body=body)
+    (w.path / mf.MEASURES_NAME).write_text(
+        json.dumps(measures or {}, sort_keys=True), encoding="utf-8"
+    )
+    final = w.commit(
+        {
+            "contract_version": 1,
+            "resumed_from": None,
+            "derivation_key": mf.KEY_PREFIX
+            + hashlib.sha256((name + json.dumps(params, sort_keys=True)).encode()).hexdigest(),
+            "name": name,
+            "type": type_,
+            "provenance_class": "derived",
+            "parents": parents,
+            "producer": {
+                "tool": tool,
+                "tool_version": "0.1.0",
+                "engine": None,
+                "engine_versions": None,
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": mf.params_hash(params),
+            "resolved_config": mf.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": tokenizer_line,
+            "chat_line": None,
+            "rights": rights or ALLOW,
+            "measures": mf.MEASURES_NAME,
+        }
+    )
+    return final
+
+
+def make_registry(out: Path, *, exclude_doc: list[str] = (), name: str = "ids") -> Path:
+    units = sorted(
+        (
+            {
+                "unit_id": f"doc:{d}",
+                "kind": "doc",
+                "source": "precedent",
+                "doc_id": d,
+                "item_key": None,
+                "group_id": f"g:{d}",
+                "reason": "time_split",
+                "train_policy": "exclude_doc",
+            }
+            for d in exclude_doc
+        ),
+        key=lambda u: u["unit_id"],
+    )
+
+    def write(p: Path) -> None:
+        (p / "units").mkdir()
+        if units:
+            (p / "units" / "shard_000000.jsonl.zst").write_bytes(_zst(units))
+        (p / "registry.json").write_text(
+            json.dumps(
+                {
+                    "version": "v0",
+                    "purpose": "wiring",
+                    "rules_version": "test",
+                    "seed": 0,
+                    "regroup_keys": [],
+                    "sources": ["precedent"],
+                    "inputs": [],
+                    "counts": {"time_split": len(units)},
+                },
+                sort_keys=True,
+            )
+        )
+
+    return commit(
+        out,
+        tool="pbench",
+        name=name,
+        type_="id_registry",
+        params={"limit": None, "fx": list(exclude_doc)},
+        write=write,
+        parents=[],
+        command="ids",
+    )
+
+
+def make_blocklist(out: Path, *, name: str = "block") -> Path:
+    def write(p: Path) -> None:
+        (p / "ids").mkdir()
+        (p / "derived").mkdir()
+        (p / "blocklist.json").write_text(
+            json.dumps(
+                {
+                    "norm_version": "norm-1",
+                    "key_rule": "test",
+                    "layers": {"ids": 0, "derived": 0},
+                    "inputs": [],
+                }
+            )
+        )
+
+    return commit(
+        out,
+        tool="pbench",
+        name=name,
+        type_="blocklist",
+        params={"limit": None},
+        write=write,
+        parents=[],
+        command="holdout",
+    )
+
+
+def _idx(lengths: list[int]) -> bytes:
+    n = len(lengths)
+    ptr, acc = [], 0
+    for x in lengths:
+        ptr.append(acc)
+        acc += 4 * x
+    return (
+        b"MMIDIDX\x00\x00"
+        + struct.pack("<Q", 1)
+        + struct.pack("<B", 4)
+        + struct.pack("<QQ", n, n + 1)
+        + struct.pack(f"<{n}i", *lengths)
+        + struct.pack(f"<{n}q", *ptr)
+        + struct.pack(f"<{n + 1}q", *range(n + 1))
+    )
+
+
+def synth_docs(
+    seed: int, n_docs: int, *, vocab: int, eos: int, mean_len: int = 300
+) -> list[list[int]]:
+    """Zipf 꼴 난수 토큰 문서(배울 수 있는 분포 — 손실이 내려감). 원천 발췌 없음."""
+    rng = random.Random(seed)
+    pool = [i for i in range(min(vocab, 4000)) if i != eos]
+    weights = [1.0 / (r + 1) for r in range(len(pool))]
+    docs = []
+    for _ in range(n_docs):
+        n = max(2, int(rng.expovariate(1.0 / mean_len)))
+        docs.append(rng.choices(pool, weights, k=n) + [eos])
+    return docs
+
+
+def make_binidx(
+    out: Path,
+    *,
+    registry: Path | None,
+    blocklist: Path | None,
+    tokenizer_line: str,
+    eos: int,
+    vocab: int,
+    datasets: dict[str, list[list[int]]],
+    doc_ids: dict[str, list[str]] | None = None,
+    rights: dict[str, str] | None = None,
+    residual: int | None = 0,
+    name: str = "binidx",
+    blend_line: str | None = None,
+    break_eos: bool = False,
+) -> Path:
+    doc_ids = doc_ids or {
+        ds: [f"{ds}:{i:04d}" for i in range(len(docs))] for ds, docs in datasets.items()
+    }
+    total = sum(len(d) for docs in datasets.values() for d in docs)
+
+    def write(p: Path) -> None:
+        (p / "data").mkdir()
+        rows, dsl = [], []
+        for ds, docs in datasets.items():
+            docs = [list(d) for d in docs]
+            if break_eos:
+                docs[0][-1] = 0
+            flat = [t for d in docs for t in d]
+            (p / "data" / f"{ds}.bin").write_bytes(struct.pack(f"<{len(flat)}i", *flat))
+            (p / "data" / f"{ds}.idx").write_bytes(_idx([len(d) for d in docs]))
+            tok = sum(len(d) for d in docs)
+            dsl.append(
+                {
+                    "name": ds,
+                    "path": f"data/{ds}",
+                    "weight": tok / total,
+                    "docs": len(docs),
+                    "tokens": tok,
+                    "parent_role": "corpus",
+                    "doc_role": "corpus",
+                }
+            )
+            rows += [
+                {
+                    "dataset": ds,
+                    "index": i,
+                    "doc_id": doc_ids[ds][i],
+                    "tokens": len(d),
+                    "doc_role": "corpus",
+                }
+                for i, d in enumerate(docs)
+            ]
+        (p / "blend.json").write_text(
+            json.dumps(
+                {
+                    "format": "megatron-mmidx-1",
+                    "dtype": "int32",
+                    "tokenizer_line": blend_line or tokenizer_line,
+                    "doc_sep_id": eos,
+                    "seq_len_hint": None,
+                    "phase": "cpt",
+                    "datasets": dsl,
+                },
+                sort_keys=True,
+                indent=1,
+            )
+        )
+        (p / "docs.jsonl.zst").write_bytes(_zst(rows))
+
+    params: dict[str, Any] = {"context_to_cpt": False, "limit": None, "vocab": vocab}
+    parents = []
+    for role, art in (("registry", registry), ("blocklist", blocklist)):
+        if art is not None:
+            params[role] = ref(out, art)
+            parents.append({"role": role, "content_id": params[role]["content_id"]})
+    measures = (
+        {} if residual is None else {"mix.blocklist_residual": residual, "mix.blocklist_dropped": 0}
+    )
+    return commit(
+        out,
+        tool="mix",
+        name=name,
+        type_="binidx",
+        params=params,
+        write=write,
+        parents=parents,
+        rights=rights,
+        measures=measures,
+        tokenizer_line=tokenizer_line,
+        command="cpt",
+    )
+
+
+def make_suite(
+    out: Path,
+    *,
+    tier: str = "main",
+    items: list[dict[str, Any]] | None = None,
+    name: str = "suite",
+    rights: dict[str, str] | None = None,
+) -> Path:
+    items = sorted(items if items is not None else default_items(), key=lambda it: it["id"])
+    tasks: dict[str, dict[str, Any]] = {}
+    for it in items:
+        tasks.setdefault(
+            it["task"],
+            {"n": 0, "scoring": "choice", "position_counts": [0] * len(it["prompt"]["options"])},
+        )
+        tasks[it["task"]]["n"] += 1
+        tasks[it["task"]]["position_counts"][it["answer"]["choice_index"]] += 1
+
+    def write(p: Path) -> None:
+        (p / "items").mkdir()
+        if items:
+            (p / "items" / "shard_000000.jsonl.zst").write_bytes(_zst(items))
+        (p / "access.json").write_text(json.dumps({"tier": tier}))
+        (p / "suite.json").write_text(
+            json.dumps(
+                {
+                    "tier": tier,
+                    "suite_rules_version": "test",
+                    "seed": 0,
+                    "tasks": tasks,
+                    "inputs": [],
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+
+    return commit(
+        out,
+        tool="pbench",
+        name=name,
+        type_="eval_suite",
+        params={"limit": None, "tier": tier},
+        write=write,
+        parents=[],
+        rights=rights,
+        command="holdout",
+    )
+
+
+def _item(
+    i: int, task: str, question: str, options: list[str], c: int, exposure: str
+) -> dict[str, Any]:
+    return {
+        "id": f"{task}:fx{i:03d}:u1",
+        "task": task,
+        "item_origin": "derived",
+        "record_source": "synthetic",
+        "reviewed_by": None,
+        "source": "law",
+        "source_doc_id": f"fx{i:03d}",
+        "unit_key": "u1",
+        "group_id": f"g{i}",
+        "prompt": {
+            "question": question,
+            "options": [{"text": o, "key": str(j)} for j, o in enumerate(options)],
+        },
+        "answer": {"choice_index": c, "text": options[c]},
+        "scoring": "choice",
+        "exposure": {"question": "blocked", "source_text": exposure},
+    }
+
+
+def default_items(n_main: int = 6) -> list[dict[str, Any]]:
+    """지어낸 4지 문항(조문 번호 맞히기 꼴·판시사항 극성 꼴)."""
+    out = []
+    for i in range(n_main):
+        if i % 2 == 0:
+            out.append(
+                _item(
+                    i,
+                    "article_number",
+                    f"가상법 제{i + 1}장의 「가상 의무」를 정한 조문은?",
+                    [f"제{i + 2}조", f"제{i + 3}조", f"제{i + 4}조", f"제{i + 5}조"],
+                    i % 4,
+                    "in_training",
+                )
+            )
+        else:
+            out.append(
+                _item(
+                    i,
+                    "holding_polarity",
+                    f"가상 사건 {i} 의 판시는 청구를 어떻게 보았나?",
+                    ["인용", "기각", "각하", "일부 인용"],
+                    (i + 1) % 4,
+                    "held_out",
+                )
+            )
+    return out
+
+
+def make_fake_checkpoint(
+    out: Path,
+    *,
+    line: str,
+    vocab: int = 258,
+    eos: int = 257,
+    name: str = "fake-init",
+    params: int = 140_000,
+) -> Path:
+    """엔진 없이 시작 전 검사만 볼 때 쓰는 체크포인트 꼴(가중치는 머리만 있는 빈 safetensors — 엔진 대조는 하지 않음)."""
+
+    def write(p: Path) -> None:
+        (p / "model").mkdir()
+        (p / "model" / "config.json").write_text(
+            json.dumps(
+                {
+                    "architectures": ["Qwen3ForCausalLM"],
+                    "model_type": "qwen3",
+                    "vocab_size": vocab,
+                    "hidden_size": 32,
+                    "num_hidden_layers": 1,
+                    "max_position_embeddings": 128,
+                }
+            )
+        )
+        hdr = json.dumps({"__metadata__": {"format": "pt"}}).encode()
+        (p / "model" / "model.safetensors").write_bytes(struct.pack("<Q", len(hdr)) + hdr)
+        (p / "tokenizer").mkdir()
+        (p / "tokenizer" / "tokenizer.json").write_text(
+            json.dumps(tokenizer_json(), ensure_ascii=False)
+        )
+        (p / "tokenizer" / "tokenizer_config.json").write_text(
+            json.dumps({"eos_token": "<|im_end|>"})
+        )
+        # 바이트 토크나이저라 probe id = UTF-8 바이트(tokline-1 의 ids_sha256 정의 그대로)
+        ids = list("경찰 x".encode())
+        h = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
+        audit = {"line": line, "doc_sep_id": eos, "probes": [{"text": "경찰 x", "ids_sha256": h}]}
+        (p / "tokenizer-audit.json").write_text(json.dumps(audit, ensure_ascii=False))
+        (p / "checkpoint.json").write_text(
+            json.dumps(
+                {
+                    "format": "hf",
+                    "arch": "qwen3",
+                    "model_family": "tiny-test",
+                    "params": params,
+                    "dtype": "bf16",
+                    "init": {"mode": "random", "seed": 0},
+                    "tokenizer_line": line,
+                    "step": 0,
+                    "tokens_seen": 0,
+                }
+            )
+        )
+
+    return commit(
+        out,
+        tool="ckpt",
+        name=name,
+        type_="checkpoint_hf",
+        params={"fx": True},
+        write=write,
+        parents=[],
+        tokenizer_line=line,
+        command="import",
+    )
+
+
+def cpt_bundle(
+    out: Path,
+    train: Path,
+    init: Path,
+    *,
+    budget_tokens: int = 40_000,
+    seq_len: int = 64,
+    micro_batch: int = 4,
+    limit: int | None = None,
+    gpu_memory_gb: int = 80,
+    seed: int = 0,
+    names: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "bundle_version": 1,
+        "origin": {},
+        "recipe": None,
+        "outputs": names or {"final": "tiny-cpt", "trace": "tiny-cpt-trace"},
+        "params": {
+            "train": ref(out, train),
+            "init": ref(out, init),
+            "engine": "hf",
+            "schedule": {
+                "budget_tokens": budget_tokens,
+                "seq_len": seq_len,
+                "micro_batch": micro_batch,
+                "grad_accum": 1,
+                "lr_peak": 3e-3,
+                "warmup_steps": 5,
+                "decay": "linear_to_zero",
+                "seed": seed,
+                "dtype": "bf16",
+            },
+            "training_method": "full",
+            "gpus": 1,
+            "gpu_memory_gb": gpu_memory_gb,
+            "limit": limit,
+        },
+    }

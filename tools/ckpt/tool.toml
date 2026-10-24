@@ -1,0 +1,80 @@
+# tools/ckpt/tool.toml — 계약 선언(초안 정본 docs/tools/ckpt.md §7, 공통 docs/design/vertical-slice.md). 게시판 27번 구현 C 가 패키지와 함께 만듦.
+# [parameters] 는 pmodel_ckpt.params:ImportParams 에서 생성한 것(`python -m pmodel_ckpt toolspec --write`) — 손으로 고치지 않는다.
+# [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
+
+[tool]
+name = "ckpt"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"          # CPU 시드 초기화·파일 복사만(GPU 를 쓰지 않음)
+seeded = false                         # 시드는 등록부 항목의 init_seed(파라미터)
+image = "pmodel/train-hf"
+entry = "pmodel_ckpt.cli:main"
+precheck = "pmodel_ckpt.checks:precheck"
+postcheck = "pmodel_ckpt.checks:postcheck"
+params_model = "pmodel_ckpt.params:ImportParams"
+commands = ["import"]                  # merge·convert 는 뒤로
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/ckpt/src"]
+
+[engines.hf]
+image = "pmodel/train-hf"
+
+[resources]
+gpus = 0
+
+[[produces]]
+type = "tokenizer_line"
+role = "tokenizer"
+provenance_class = "derived"
+parents = []
+postcheck = ["tokenizer.files_present", "tokenizer.audit_shape", "tokenizer.line_recomputes", "ckpt.license_present",
+             "ckpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "checkpoint_hf"
+role = "checkpoint"
+provenance_class = "derived"
+parents = [{ role = "tokenizer", from = "tokenizer", carries_rights = false }]
+postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "ckpt.reinit_matches",
+             "ckpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "env.engine_present", "env.offline", "env.tokenizer_files",
+         "output.dir_writable", "output.by_key"]
+
+[parameters]
+model = { type = "object", required = true, fields = { repo = "string?", revision = "string?", kind = "enum(random_init|base|instruct)", params_b = "float?", family = "string", instruct_pair = "string?", arch = "string", dims = { hidden = "int", layers = "int", heads = "int", kv_heads = "int", intermediate = "int", max_seq = "int" }, init_seed = "int", tokenizer = { repo = "string", revision = "string?", doc_sep_token = "string" } }, doc = "모델 등록부 항목(config base_model.models.<이름>) — kind 구현 값 random_init, arch 구현 값 qwen3", implemented = { arch = ["qwen3"], kind = ["random_init"] } }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+
+[measures]
+names = [
+  "ckpt.params",                       # 매개변수 수(묶인 임베딩은 한 번) — 정수
+  "ckpt.vocab_size",                   # 어휘 크기 = tokenizer.json 의 가장 큰 id + 1(패딩 없음)
+  "ckpt.embedding_share",              # 임베딩 매개변수 ÷ 전체 매개변수(0~1, 소수 넷째 자리)
+  "ckpt.tokenizer_line",               # tokenizer_line 값(sha256:…) — manifest.tokenizer_line 과 같음
+  "ckpt.wall_seconds",                 # 이 실행의 벽시계 초(캐시 재사용이면 재사용까지 걸린 초)
+  "ckpt.peak_rss_mb",                  # 이 프로세스의 최대 상주 메모리(MB, getrusage)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 base_model.models.<이름> 항목을 고칩니다 — 토크나이저 revision 은 이 기계 HF 캐시의 refs/main 값으로 고정합니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: model.kind = random_init, model.arch = qwen3). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+engine_missing = { class = "environment", exit = 2, recovery = "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)" }
+model_files_missing = { class = "environment", exit = 2, recovery = "토크나이저 파일이 이 기계 HF 캐시에 그 revision 으로 없습니다. 모델 조달은 네트워크 단계에서 따로 합니다(설계 §11) — 판 1 은 이 기계 HF 캐시에 이미 있는 스냅숏만 씁니다(HF_HOME 으로 캐시 위치를 확인)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출물을 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로 옮김) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 30                       # smoke 는 dims 를 더 줄인 fixture 등록부(hidden 32·layers 1)와 시험용 작은 토크나이저 fixture
+network = false
