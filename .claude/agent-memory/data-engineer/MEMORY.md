@@ -19,3 +19,4 @@
 - [세로 한 줄 B prep·mix 검사 2026-10-23](project_vslice_B_prep_mix.md) — 표 칸 공백 이음 낱말 안 공백 약 40%·번호판 대 사건번호 82,945·음성 대조는 sha 고쳐서
 - [세로 한 줄 파일럿 2026-10-23](project_vslice_pilot.md) — pilot.py 드라이버·raw 링크 필요, 평행 법령 누출·PII 차량/계좌 거짓 양성·외삽 고정비 곱함
 - [pdf2md 품질 4건 2026-10-24](project_pdf2md_quality4.md) — s08 붙음·띠 지표 거짓 양성(75·16=3건 자른 줄), count4.py 가 판정 기준, IsHyphen U+0002·생성 공백
+- [pdf2md 4.0.12 파일럿 2026-10-24](project_pdf2md_v4012_pilot.md) — v01~v06 diff·로그 단계·외삽, 청크 직렬·사후 검사가 엔진보다 김, 목차 47자 유실

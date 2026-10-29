@@ -112,6 +112,13 @@ def test_report_counts_page_flags_and_determinism(tmp_path):
     assert len(det) == 1, det
     (d,) = det.values()
     assert d["same_content_id"] is True and d["docs_differ"] == 0, d
+    md = (tmp_path / "rep/REPORT.md").read_text(encoding="utf-8")
+    # 품질 4건 수락 셈 구역 + 독립 셈 보고서 위치(S3), 속도 줄의 엔진 캐시 적중 수(S2) — 캐시를 끈 실행이라 재사용 표시는 없음
+    assert (
+        "## 품질 4건 수락 셈" in md and "work/research/2026-10-26_pdf2md_v5_judge/REPORT.md" in md
+    )
+    assert "캐시 적중 0회" in md and "엔진 캐시 재사용" not in md, md[:1500]
+    assert "## 결정성" in md and "### " in md  # 같은 입력 두 실행의 결정성 비교 구역
 
 
 def test_report_does_not_claim_determinism_for_reused_artifact(tmp_path):

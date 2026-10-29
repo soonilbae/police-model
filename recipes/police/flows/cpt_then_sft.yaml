@@ -1,0 +1,21 @@
+# CPT → SFT — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: cpt_then_sft
+description: 도메인 사전학습 뒤 지시학습. 지금 구현된 끝은 tiny_track(사전학습 산출 평가). 지시학습은 planned.
+ends: [tiny_track]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - tiny_init
+  - derive_train
+  - tiny_mix
+  - tiny_cpt
+  - tiny_track
+planned: [sft, eval, report]
+overrides: {}

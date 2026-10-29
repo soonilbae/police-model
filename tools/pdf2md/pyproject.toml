@@ -1,6 +1,6 @@
 [project]
 name = "pmodel-pdf2md"
-version = "0.1.0"
+version = "0.4.0"
 description = "police-model pdf2md: PDF 텍스트층 → 쪽 정보를 지킨 Markdown(md_docs) — 쪽 판정·MinerU 쪽 구성·텍스트층 병합 (docs/tools/pdf2md.md)"
 requires-python = ">=3.12"
 license = "Apache-2.0"

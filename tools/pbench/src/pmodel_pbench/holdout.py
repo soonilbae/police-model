@@ -8,10 +8,12 @@ pbench 는 문항을 짓지 않는다(규칙 파생은 derive 하나 — 같은 
 from __future__ import annotations
 
 import hashlib
+import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from . import _frame as F
 from . import norm as N
 from . import typechecks as T
 
@@ -106,6 +108,8 @@ class Built:
     measures: dict[str, Any]
     ledger: dict[str, Any]
     sample: dict[str, Any] | None
+    fixed_at: float | None = None
+    fixed_rss_mb: float | None = None
 
 
 def build(
@@ -124,9 +128,13 @@ def build(
     for role, rows in cands:
         by_input[role] = {"in": len(rows), "out": 0, "dropped": {}}
         for r in rows:
+            row = {k: r[k] for k in T.CAND_KEYS}
+            title = r.get("title")
+            if isinstance(title, str) and title.strip():
+                row["title"] = title
             pool.append(
                 {
-                    **{k: r[k] for k in T.CAND_KEYS},
+                    **row,
                     "reviewed_by": None,
                     "exposure": exposure_for(r, items_reg, docs_reg),
                     "_role": role,
@@ -154,7 +162,7 @@ def build(
                     gs, key=lambda g: hashlib.sha256(f"sample:{g}".encode()).hexdigest()
                 )[: params.limit]
             }
-        before = len(pool)
+        groups_in = sum(len(gs) for gs in groups_by_task.values())
         pool = [it for it in pool if (it["task"], it["group_id"]) in keep]
         for it_role in by_input.values():
             it_role["in"] = 0
@@ -162,9 +170,10 @@ def build(
             by_input[it["_role"]]["in"] += 1
         for role, _rows in externals:
             by_input[role]["dropped"] = {}
-        sample = {"limit": params.limit, "units_in": before, "units_taken": len(pool)}
+        sample = {"limit": params.limit, "units_in": groups_in, "units_taken": len(keep)}
     elif params.limit is not None:
-        sample = {"limit": params.limit, "units_in": len(pool), "units_taken": len(pool)}
+        n_groups = len({(it["task"], it["group_id"]) for it in pool})
+        sample = {"limit": params.limit, "units_in": n_groups, "units_taken": n_groups}
     tiers = [t for t in ("easy", "main") if t in params.tiers]
     split: dict[str, list[dict[str, Any]]] = {"easy": [], "main": []}
     for it in sorted(pool, key=lambda x: x["id"]):
@@ -227,7 +236,7 @@ def build(
         ),
         key=lambda x: x["unit_id"],
     )
-    derived, collisions = derived_layer(suites["easy"] + suites["main"])
+    derived, collisions, without_title = derived_layer(suites["easy"] + suites["main"])
     total_drop: Counter[str] = Counter()
     for v in by_input.values():
         total_drop.update(v["dropped"])
@@ -244,23 +253,42 @@ def build(
             "ids": len(ids),
             "derived": len(derived),
             "key_collisions": collisions,
+            "by_kind": {
+                k: sum(1 for r in derived if r["kind"] == k)
+                for k in ("question", "question_answer", "title_answer")
+            },
+            "without_title": without_title,
         },
     }
     return Built(suites, suite_json, ids, derived, measures, ledger, sample)
 
 
-def derived_layer(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """파생 층 — 문항마다 question·question_answer 열쇠 둘. 같은 열쇠는 한 줄(가장 작은 item_id), 겹친 수를 셈."""
+def derived_layer(
+    items: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    """파생 층 — 문항마다 question·question_answer, 제목이 있으면 title_answer. 같은 열쇠는 한 줄, 겹친 수를 셈."""
     seen: dict[str, dict[str, Any]] = {}
     collisions = 0
+    without: Counter[str] = Counter()
     for it in sorted(items, key=lambda x: x["id"]):
         q, a = it["prompt"]["question"], it["answer"]["text"]
-        for kind, key in (
+        pairs = [
             ("question", N.key_question(q)),
             ("question_answer", N.key_question_answer(q, a)),
-        ):
+        ]
+        title = it.get("title")
+        if isinstance(title, str) and title.strip():
+            pairs.append(("title_answer", N.key_title_answer(title, a)))
+        else:
+            without[str(it.get("task") or "")] += 1
+        for kind, key in pairs:
             if key in seen:
                 collisions += 1
                 continue
             seen[key] = {"key": key, "kind": kind, "item_id": it["id"]}
-    return sorted(seen.values(), key=lambda x: x["key"]), collisions
+    return sorted(seen.values(), key=lambda x: x["key"]), collisions, dict(without)
+
+
+def stamp() -> tuple[float, float]:
+    """지금 시각과 프로세스 최대 메모리. 고정 몫을 재는 자리."""
+    return time.monotonic(), F.peak_rss_mb()

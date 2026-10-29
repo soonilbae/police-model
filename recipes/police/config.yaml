@@ -13,8 +13,9 @@ project:
   purpose: poc                 # poc | deploy. 추천 poc: 산출물을 배포하지 않으므로 KCI 원문을 학습에 씀. 근거 D2-0002
   language: ko                 # 대화·보고서 언어
   users: [operator, officer]   # 기관 운영자(모델 제작) · 일선 경찰관(시연). 근거 D2-0029
+  flow: research               # 지금 쓸 흐름. 파일 recipes/police/flows/<이 값>.yaml. 닫힌 값 7개: eval_only · sft_only · cpt_then_sft · sft_then_rl · instruct_then_rl · cpt_sft_rl · research. 사람 결정 D2-0225 ①, 회차 D2-0244. 기본 research = 지금 레시피(tiny_*)와 같은 사슬. spine 이 읽음(구현 회차).
   vertical_slice: true         # 세로 한 줄(보존 ID → 정제 → 평가 후보 → 평가 묶음 → 기준점 → 학습 과제 → 혼합 → tiny CPT → 평가)을 켬. 사람 결정 D2-0175(함께 진행).
-                               #   레시피 주석 블록 「세로 한 줄」의 원천 아닌 run 들(pbench·ckpt·mix·cpt·eval)의 enabled_by. false 면 그 run 들을 건너뜀(D2-0177, docs/design/vertical-slice.md §A10)
+                               #   레시피 주석 블록 「세로 한 줄」의 원천 아닌 run 들(pbench·ckpt·mix·cpt·eval)의 enabled_by. false 면 그 run 들을 건너뜀(D2-0177, docs/design/vertical-slice.md §A10). 흐름 파일이 이 키를 끄지 않음(D2-0244).
 
 # ───────────────────────────────── 1. 하드웨어·실행 환경 ───────────────────────
 compute:
@@ -182,15 +183,15 @@ sources:
 # ───────────────────────────────── 3. 문서 선별(포함·제외 기준) ──────────────
 screening:
   academic:
-    cpt_tiers: [A, B]          # 학술논문 CPT 포함 등급 — 사람 결정 D2-0219(2026-10-24): C 등급은 빼되 아래 c_tier_include_domains 만 포함(D2-0216 ② 의 [A, B, C] 를 대체 — C 원문 있는 1,316편 표본에서 낱말 오탐이 많음). core 학술지 B·경계 구간 일반 법학지·행정규칙 B 는 D2-0216 ② 대로 포함
-    c_tier_include_domains: [사이버범죄·디지털수사]   # C 등급 중 포함할 분야(primary_domain 값) — D2-0219: 원문 있는 185편, 표본 6/6 관련(랜섬웨어·딥페이크·다크넷 등). 나머지 C 분야(대테러·안보 약 절반 관련, 범죄학·법과학·범죄심리는 낱말 오탐)는 제외. ★ 읽는 도구 없음(ingest kci_meta 어댑터·pdf2md 선택 안건)
+    cpt_tiers: [A, B]          # 학술논문 CPT 포함 등급 — 사람 결정 D2-0219(2026-10-24): C 등급은 빼되 아래 c_tier_include_domains 만 포함(D2-0216 ② 의 [A, B, C] 를 대체 — C 원문 있는 1,316편 표본에서 낱말 오탐이 많음). core 학술지 B·경계 구간 일반 법학지·행정규칙 B 는 D2-0216 ② 대로 포함. 읽는 도구: ingest kci_meta(계약 판 8 — 파라미터 academic_cpt_tiers, 메타데이터 등급으로 convert 를 정함 — docs/tools/ingest.md §13.4 ⑤). 이 값의 변환 편 수(메타데이터 기준 — 위·아래 주석의 편 수는 2026-10-15 본문 기준이라 다름)는 ingest.md §13.4 ⑤, 범위 결정 D2-0237 ①(변환 안 하는 논문 표본 검수로 다시 봄)
+    c_tier_include_domains: [사이버범죄·디지털수사]   # C 등급 중 포함할 분야(primary_domain 값) — D2-0219: 원문 있는 185편, 표본 6/6 관련(랜섬웨어·딥페이크·다크넷 등). 나머지 C 분야(대테러·안보 약 절반 관련, 범죄학·법과학·범죄심리는 낱말 오탐)는 제외. 읽는 도구: ingest kci_meta(계약 판 8 — 파라미터 academic_c_tier_domains, 분야는 메타데이터 domains 의 최고 점수 분야 — docs/tools/ingest.md §13.4 ⑤)
     exclude_core_journal_B: false   # D2-0216 ② — 모두 포함(옛 값 true, D2-0023 ②)
     boundary_band_rule: journal_then_fulltext   # 경계(3~6점) 논문: 형사 전문지 → 포함, 일반 법학지 → 학습 제외(등록만 — 사람 결정 D2-0207 ⑤, 아래 non_cpt_tiers), 그 밖은 본문 규칙(밀도≥10, 인문·문학은 ≥30). 사람 결정 D2-0051
     boundary_fulltext_density_min: 10           # 본문 치안 용어 밀도 하한(1만 자당). 형사 전문지 하위 25% 분위
     boundary_humanities_density_min: 30         # 인문·문학·예술·종교 분류 하한
   admrul:
     cpt_tiers: [A, B]          # 행정규칙 CPT 포함 등급 — D2-0216 ②: 모두 포함(옛 값 [A] — 경찰청·해경·법무부·공수처·대법원 형사 예규만, D2-0023 ①)
-  non_cpt_tiers: include         # D2-0216 ②(2026-10-24): 거르지 않음 — 변환·학습 모두 포함(옛 값 register_only, D2-0207 ⑤). 경계 구간 일반 법학지도 포함. 옛 설명: cpt_tiers 밖 문서(학술 C 등급·core 학술지의 B·경계 구간 일반 법학지, 행정규칙 B 등급 — 옛 「검색 색인에만」 쓰던 몫)의 처리. 사람 결정 D2-0207 ⑤:
+  non_cpt_tiers: include         # D2-0216 ②·D2-0219(2026-10-24): core 학술지 B·경계 구간 일반 법학지·행정규칙 B 는 변환·학습 포함(옛 값 register_only, D2-0207 ⑤). **학술 C 등급은 이 키가 아니라 academic.c_tier_include_domains 만 포함(나머지 C 제외 — D2-0219)**. 옛 설명: cpt_tiers 밖 문서(학술 C 등급·core 학술지의 B·경계 구간 일반 법학지, 행정규칙 B 등급 — 옛 「검색 색인에만」 쓰던 몫)의 처리. 사람 결정 D2-0207 ⑤:
                                #   **등록만**(원본 목록·메타데이터 — ingest), 변환(pdf2md·hwp2md)·학습에서 뺌. 값: register_only. 옛 키 rag_index_tiers(학술 [A, B, C]·행정규칙 [A, B] — D2-0204 로 읽는 도구 없음)를 대체.
                                #   ★ 지금 읽는 도구 없음 — 등급 라벨이 판 1 에서 U(types labels.relevance_tier)라 변환 전에 가를 판정자가 아직 없음. 가르는 자리(ingest kci_meta 어댑터의 1차 등급·pdf2md·hwp2md 입력 선택)는 그 계약 회차 안건
   triage_recall_min: 0.98      # 변환 전 사전 선별이 관련 문서를 빼지 않을 비율(제약). 근거 T-08
@@ -202,14 +203,14 @@ convert:
   pdf_engine: mineru           # 고정에 가까움(D2-0016). 표시용 — 도구에 넘기지 않음(엔진 이름은 도구 파라미터 기본값)
   pdf_engine_version: 4.0.12   # MinerU 판 고정 — 파일럿·전체 변환 판(사람 결정 D2-0163 ⑤·D2-0170 → 2026-10-24 4.0.12 재고정(D2-0216 ① 사람 예외 — 공개 2주 미만 판 금지의 유일한 예외; 함께 쓰는 docvortex 는 4.0.12 가 요구하는 0.5.16 — 예외가 이름으로 든 것은 mineru 하나이고 docvortex 0.5.16 은 2026-10-24 20:13 UTC 에 공개 2주가 지남, docs/tools/pdf2md.md §6.2)). 라이선스 = MinerU Open Source License(Apache-2.0 + 추가 조건 셋) — 원문을 도구와 함께 보관.
                                #   2.x·3.0 은 AGPL 이라 내려가지 않음. 함께 쓰는 docvortex·mineru-vl-utils 판과 모델 가중치 revision 고정은 containers/extract-gpu/ 의 lock 두 개(pdf2md 계약 §6.2).
-                               #   읽는 도구: pdf2md(계약 판 2 — 구현 대기, 판 1 은 구현됨) — 설치된 판이 이 값과 다르면 실행하지 않음(설치 판 4.0.12 로 재고정 완료 2026-10-24 — 값과 다르면 멈춤, D2-0170·D2-0216 ①)
+                               #   읽는 도구: pdf2md(계약 판 2) — 설치된 판이 이 값과 다르면 실행하지 않음(설치 판 4.0.12 로 재고정 완료 2026-10-24 — 값과 다르면 멈춤, D2-0170·D2-0216 ①)
   pdf_tier: standard           # 변환 품질 등급. 사람 결정 D2-0198 ②(2026-10-23): standard(정밀) — 읽기 순서·제목·본문 분류 우위. 이전: 사람 결정 D2-0163 ④: 파일럿에서 flash 와 standard 를 같은 수락 기준으로 비교한 뒤 정함 — 차이가 작으면 flash(추론 모델·GPU·OCR 없음).
                                #   값: decide_after_pilot | flash | standard(지금 — D2-0198 ②). 파일럿 결과를 사람에게 보고한 뒤 이 값을 고침. 읽는 도구: pdf2md — decide_after_pilot 이면 실행을 멈춤. 파일럿은 config.local.yaml 에 등급을 적고 돌림(운영 명령은 명령 줄 값 덮기를 받지 않음 — docs/tools/pdf2md.md §0)
   pdf_tier_candidates: [flash, standard]   # 파일럿에서 비교할 등급(MinerU 4.0 의 등급 넷 flash·basic·standard·advanced 중 — advanced 는 v1 에서 한글 오인식으로 제외). 표시용 — 도구가 읽지 않음(이 판에서 구현한 등급 = 이 둘)
   pdf_non_text_layer_chars: strip   # MinerU 가 텍스트층 방식(ocr_mode txt)에서도 OCR·수식 인식으로 채운 글자(텍스트층에 없는 글자)의 처리. 사람 결정 D2-0163 ②: strip = 걷어냄 —
                                #   D2-0024 의 수락 기준 「공백 아닌 글자열은 텍스트층과 같음」을 MinerU 출력 전체(표·수식·그림 블록 포함)에 적용(D2-0022 「OCR 하지 않음」을 지키는 방법). 값: strip
   pdf_triage:                  # 변환 전 쪽 판정 문턱 — 판정 자리는 pdf2md 의 변환 전 단계(PDF 바이트를 여는 판정은 pdf2md 하나가 함 — D2-0174 ①, ingest 는 PDF 를 열지 않음).
-                               #   사람 결정 D2-0163 ①(조사 work/research/2026-10-23_pdf_census/REPORT.md §11 추천 그대로). 읽는 도구: pdf2md(계약 판 2 — 구현 대기, 판 1 은 구현됨)
+                               #   사람 결정 D2-0163 ①(조사 work/research/2026-10-23_pdf_census/REPORT.md §11 추천 그대로). 읽는 도구: pdf2md(계약 판 2)
     page_min_chars: 30         # 텍스트층이 있다고 볼 쪽의 최소 글자 수(옛 규칙 200자는 짧은 정상 쪽까지 스캔으로 셌음)
                                #   파일 단위 OCR 전용 판정(텍스트층 없는 쪽 ≥ 90%)은 여기 두지 않음 — 바꿀 수 없는 고정 규칙 fixed.ocr_only_pdf(D2-0022)가 정본이고 도구는 계약 상수로 씀(D2-0165 ⑪)
     garbled_page_share: 0.10   # 쪽 안 깨진 글자 비율이 이 값을 넘으면 그 쪽 제외(OCR 로 넘기지 않음)
@@ -220,9 +221,9 @@ convert:
     invisible_ocr_layer: exclude_and_count   # 스캔 이미지 위 투명 OCR 글자층 쪽: 기본 제외하고 건수를 기록. 사람 결정 D2-0163 ③. 값: exclude_and_count
     revive_prior_ocr_only: true    # [사람 결정 D2-0198 ③(2026-10-23): 되살림 — 예전 선별에서 스캔본으로 뺐던 논문 중 글자층이 멀쩡한 것(기준선 표본 360 중 25)을 새 규칙으로 판정] 옛 값 false(D2-0163 ① — 2026-10-15 선별에서 OCR 전용으로 뺀 KCI 를 되살리지 않음, 초록만).
                                    #   값: true = 옛 표지 규칙으로 빼지 않음(새 규칙만으로 판정 — 글자층 없는 쪽·깨짐은 새 규칙이 뺌) | false = 옛 규칙에 걸리면 ocr_only + flag prior_ocr_only.
-                                   #   pdf2md 계약 판 2(D2-0223, 사람 결정 D2-0209 ⑦ 「되살린 논문 수 기록」 — 구현 대기): true 에서도 옛 규칙을 계산해 flag prior_ocr_only 만 붙이고(빼지 않음) 되살린 수를 measure pdf2md.prior_ocr_only 에 남김(docs/tools/pdf2md.md §3.2.4). 계약 판 1 은 true 에서 계산하지 않았음
+                                   #   pdf2md 계약 판 2(D2-0223, 사람 결정 D2-0209 ⑦ 「되살린 논문 수 기록」): true 에서도 옛 규칙을 계산해 flag prior_ocr_only 만 붙이고(빼지 않음) 되살린 수를 measure pdf2md.prior_ocr_only 에 남김(docs/tools/pdf2md.md §3.2.4). 계약 판 1 은 true 에서 계산하지 않았음
                                    #   읽는 곳: pdf2md 의 kci run 에만 배선(그때의 판정 규칙을 이식해 적용 — docs/tools/pdf2md.md §3.2.4)
-  pdf_pilot:                   # 전체 변환 전 파일럿 표본 수. 두 등급(pdf_tier_candidates)을 모두 돌려 비교 → 사람에게 보고 → 전체(사람 결정 D2-0163 ⑦, 원칙 10).
+  pdf_pilot:                   # 전체 변환 전 파일럿 표본 수. 등급을 정하기 전에는 두 등급(pdf_tier_candidates)을 모두 돌려 비교, 등급이 정해진 뒤(지금 pdf_tier = standard)는 그 등급만 → 사람에게 보고 → 전체(사람 결정 D2-0163 ⑦, 원칙 10).
                                #   표집 방법: 원천·층별 고정 선정 목록(아래 selection — 층과 몫은 docs/tools/pdf2md.md §5.4), 교재 2 = 경찰대학 교재 1 + 수사 교재 1. 두 등급이 같은 파일을 봄.
                                #   아래 세 수는 선정 목록의 원천별 행 수와 같아야 하고 사람이 파일럿 명령(--sample files:<수>)에 옮겨 적음 — 도구가 직접 읽지 않음
     kci: 50
@@ -233,14 +234,16 @@ convert:
                                #   알려 준 sha256 을 적음(목록을 다시 만들면 `sha256sum <path>` 의 64자 전체로 고침 — 다르면 도구가 멈춤, pilot_selection_invalid). 실행: docs/tools/pdf2md.md §0
       path: recipes/police/pilots/pdf2md_pilot_2026-10.tsv
       sha256: fd7404cb46c302694d9af51f54db8d445f25b999d5cd5b2d3e5dfe5f57b731e1   # 72행(KCI 50·매뉴얼 20·교재 1+1), script 열, 매뉴얼 「스캔 절반 이상」 = 빠진 쪽 > 2 이고 비율 ≥ 0.5 — 2026-10-23 sha256sum
-  pdf_full_run_approval: null  # 【사람이 적는 값】 PDF 전체 변환의 승인 = 「결정 번호@승인한 파일럿 표본 산출물 id 앞 12자」(예: D2-0199@0123456789ab) — 한글 문서 쪽 hwp_full_run_approval 과 같은 꼴·같은 자리(이 기계의 승인값은 config.local.yaml, 배포 값은 null).
-                               #   null 이거나 그 표본이 지금 실행과 다른 원천·등급·도구 판·엔진 판으로 만든 것이면 `--sample` 없는 실행을 도구가 거부(파일럿 먼저 — 원칙 10, D2-0185 ②).
+  pdf_full_run_approval: null  # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 PDF 전체 변환의 승인 = 「결정 번호@승인한 파일럿 표본 산출물 id 앞 12자」를 **원천마다 하나씩 쉼표로 이은 값**
+                               #   (예: D2-0240@0123456789ab,D2-0240@ba9876543210 — 파일럿 산출물이 원천마다 따로라 원천마다 한 항목; 실행과 맞는 항목이 하나라도 있으면 통과, D2-0234 ⑥). 결정 번호는 조율자가 장부에 올려 줌.
+                               #   한 항목짜리는 한글 문서 쪽 hwp_full_run_approval 과 같은 꼴·같은 자리. 승인 뒤 pdf2md 코드·계약을 고치면 「도구 소스가 다름」으로 승인이 무효(파일럿 다시 — docs/tools/pdf2md.md §0 10).
+                               #   null 이거나 맞는 항목이 없으면(다른 원천·등급·도구 판·엔진 판으로 만든 표본) `--sample` 없는 실행을 도구가 거부(파일럿 먼저 — 원칙 10, D2-0185 ②).
                                #   4.0.11 로 돌린 사전 파일럿 표본으로는 4.0.12 전체를 열 수 없음(사람 지시 2026-10-23 — 전체 변환 전 4.0.12 로 같은 표본 재확인). 산출물 정체(캐시 키)에는 들지 않음. 읽는 쪽: pdf2md 파라미터 full_run_approval
   hwp_engine: rhwp             # 한글 문서(HWP·HWPX·HML) 변환 엔진. 이 판은 rhwp 만(다른 값은 도구가 거부). 근거 D2-0017. 읽는 쪽: hwp2md 파라미터 engine
   respace: auto                # 띄어쓰기 소실 쪽만 기하 재추출. auto | always | off. 근거 D2-0024. 읽는 도구: pdf2md
   spacing_word_len:            # ★ 새 키(2026-10-23 pdf2md 계약, D2-0174 ⑬ — 사람 결정 D2-0198 ④: 4.5 유지, 줄 경계 공백 수정 뒤 파일럿으로 재확인): 띄어쓰기 소실 쪽 판정 기준 = 쪽의 한글 어절 평균 길이(단위: 음절 수 — 어절이 충분한 쪽만, 그 수는 도구 상수).
                                #   값은 D2-0024 가 받아들인 조사 docs/research/2026-10-15_spacing.md §3 의 respace.detect_word_len·spacing_fail_word_len 그대로(새로 고른 값이 아님).
-                               #   읽는 도구: pdf2md(구현 대기). 대안: 낮추면 더 많은 쪽을 재추출·실패로 표시, 높이면 덜. 파일럿의 실패 쪽 수를 보고 다시 봄
+                               #   읽는 도구: pdf2md. 대안: 낮추면 더 많은 쪽을 재추출·실패로 표시, 높이면 덜. 파일럿의 실패 쪽 수를 보고 다시 봄
     detect: 4.5                # 이 값을 넘는 쪽만 기하 재추출(respace = auto 일 때). 재는 글자열 = pdfium 텍스트 쪽 글자(pdfium 이 만든 공백 포함) — 조사(다른 라이브러리) 때보다 걸리는 쪽이 훨씬 적음(D2-0180 ③), 파일럿 뒤 다시 봄
     fail: 4.5                  # 재추출 뒤에도 넘으면(출력 블록 글자열로 잼) 그 쪽을 spacing_fail 로 표시 — 학습 제외는 prep(D2-0024 ③)
   hwp_timeout_seconds: 60      # 한글 문서 파일 하나의 변환 시간 상한(초) — 그 파일에 부르는 엔진 명령을 모두 합친 시간. 넘으면 그 문서를 「시간 초과」로 표시(실행은 계속).
@@ -256,7 +259,7 @@ convert:
                                #   (= 대개 그림·빈 서식이라 엔진 탓이 아님 — work/research/2026-10-23_hwp2md/BASELINE.md §4.1·§4.2). 짧은 정상 문서도 걸림(예: 「[별지 제6호 서식] 삭제 <날짜>」 28자 — 표시일 뿐).
                                #   대안: 올리면 짧은 정상 별표·「삭제」 서식까지 더 많이 표시, 내리면 그림만 있는 서식이 덜 표시됨. 읽는 쪽: hwp2md 파라미터 near_empty_chars
   hwp_full_run_approval: null  # 배포 기본값은 null — 이 기계의 승인값(D2-0209@b824e5d76b09, 사람 결정 D2-0209 ③)은 config.local.yaml 에 적음(운영자가 적는 값, 저장소에 싣지 않음). 【사람이 적는 값】 한글 문서 전체 변환의 승인 = 「결정 번호@승인한 파일럿 표본 산출물 id 앞 12자」(예: D2-0199@0123456789ab). 파일럿 결과를 사람에게 보고하고 사람이 「전체 진행」을 정하면
-                               #   이 파일(config.yaml — 커밋해서 다른 운영자도 같은 승인을 봄)에 적음. null 이거나 그 표본이 지금 실행과 다른 입력·층·도구 판·엔진으로 만든 것이면
+                               #   이 기계의 config.local.yaml 에 적음(승인한 표본이 이 기계의 산출물이라 배포 config 에는 싣지 않음 — PDF 쪽 pdf_full_run_approval 과 같은 자리). null 이거나 그 표본이 지금 실행과 다른 입력·층·도구 판·엔진으로 만든 것이면
                                #   `--sample` 없는 실행을 도구가 거부(파일럿 먼저 — 원칙 10, D2-0181 ①·D2-0182 ②④). 산출물 정체(캐시 키)에는 들지 않음. 읽는 쪽: hwp2md 파라미터 full_run_approval
   hwp_pilot:                   # 한글 문서 변환 파일럿(표본 실행 --sample)의 표집 층. 추천값(열린 결정 Q2-111 ② — data-engineer 표본 틀과 같은 칸, DRM 칸만 다름). 정본 설명 docs/tools/hwp2md.md §11.2.
                                #   실행: pmodel run convert --sample files:<아래 count 의 합 — 지금 135>(층을 고치면 이 수도 함께 고침 — 다르면 도구가 맞는 합을 알려 주고 멈춤).
@@ -302,7 +305,10 @@ clean:
                                #   적용 대상: 지금은 aihub_121_corpus 만. 빠지는 방식: 문서는 생기고 prep 이 replay 에서 뺌.
                                #   ★ 지금은 이 값을 읽는 도구가 없습니다(prep 판 1 은 읽지 않음 — prep 판 2 안건) — 값을 바꿔도 결과가 달라지지 않습니다
   near_empty_docs: exclude_from_train   # 사람 결정 D2-0199 ⑥(2026-10-23): 변환에서 「거의 빈 결과」(본문 글자가 convert.hwp_near_empty_chars=50 미만)로 표시된 문서는 학습 재료에서 아예 뺌. 값: exclude_from_train | keep. 읽는 쪽: prep(아직 이 값을 읽지 않음 — prep 판 2 에서 구현)
+  train_exclude_docs:            # 사람 결정 D2-0227(2026-10-25): 이 경로의 변환 문서는 학습 재료(사전학습·지시학습·강화학습)에서 뺀다. 변환 결과는 지우지 않는다. 고시 본문(조문)은 이 목록이 아니므로 그대로 둔다.
+    - lawcorpus/admrul/files/133/161080133.xlsx   # 「2026년 상품의 명칭과 류 구분에 관한 고시」 첨부 상품명 목록. 읽는 쪽: prep 가 md_docs 를 받을 때 labels.exclude_reason = excluded_from_train. 지금은 hwp 변환 결과가 학습 입력으로 아직 이어지지 않음.
   box_tables: normalize_to_gfm # 괘선 표: ingest 는 원문 보존, prep 이 박스문자·패딩을 지우고 GFM 표로. 사람 결정 D2-0058 ①. 값: normalize_to_gfm | keep(대안 keep = prep 도 원문 코드 블록 그대로 — 원천 그대로지만 학습 토큰이 박스문자·패딩에 쓰임). 읽는 쪽: prep 판 1(레시피 clean — 파라미터 box_tables, docs/tools/prep.md §3.2; 여러 줄 칸 표는 판 1 에서 바꾸지 않음 — D2-0189 ⑫)
+  annex_train_keep: [별표]     # 사람 결정 D2-0247: 법령·행정규칙 별표 문서(`doc_kind` law_annex·admrul_annex) 중 학습에 넣는 `별표구분`. 그 밖(서식·별지·도식·부도·별도·부록)은 labels.exclude_reason = annex_form. 부칙·조문은 이 키와 무관하게 넣음. 읽는 쪽: prep — 도구 상수 ANNEX_TRAIN_KEEP 와 값이 같아야 함(파라미터로 아직 안 올림 — 골든 content_id 유지).
 
 # ───────────────────────────────── 5a. QA·라벨형 데이터(사람 결정 D2-0061, 심층 검토 docs/research/2026-10-16_qa-data.md) ──
 qa:

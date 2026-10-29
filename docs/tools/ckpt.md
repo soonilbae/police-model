@@ -121,7 +121,7 @@ network = false
 
 - 선행: OLMo-core 의 tokenizer export audit(그대로 이식 — D2-0045), HF `from_config` 무작위 초기화(배선 시험의 흔한 관행). 주장 없음(배선용).
 - 구현(tool-builder): 자리 `tools/ckpt/`, 이미지 train-hf(인터프리터 = spine 요구 S3), workspace 멤버(의존 pydantic·zstandard 만 — 공통 §A2). 엔진 import 는 `engines/hf.py` 함수 안. v1 선독 `dsm/tools/b0_fertility.py`(fertility — 뒤로 몫, 읽기만).
-- **모델 원천의 권리 자리**(뒤로 안건): 사전학습 가중치를 들일 때 그 라이선스·행위 값을 어디에 둘지(sources.toml 모델 행 또는 등록부) — 사람 결정이 필요한 자리라 그 회차에 Q2 로 올림.
+- **모델 원천의 권리 자리**: 판 2(§11, D2-0244) — 등록부 항목의 선택 키 `actions`(행위 10). 없으면 evaluate·store 만 allow.
 
 ## 10. 구현 기록(판 1 — 2026-10-23, 게시판 27번 구현 C)
 
@@ -134,3 +134,32 @@ network = false
 - **v1 에서 가져온 것/버린 것**: v1 `dsm/tools/b0_fertility.py`(fertility)는 뒤로 몫이라 이번에 가져온 것 없음 — 판 1 은 fertility 를 재지 않음. v1 의 「모델 경로·리비전을 코드가 고름」은 버림(등록부 파라미터만).
 - **2회차(2026-10-23, D2-0189 ①⑩)**: 파라미터 `model.tokenizer.doc_sep_token`(필수) → audit `doc_sep_id`(어휘에 없으면 `param_invalid`) — tokline.py 확정 09:27 UTC(sha256 69e565ec2dd6…, cpt·eval 사본과 바이트 같음; line 계산은 그대로). tiny-wiring 실측: `<|endoftext|>` = 248,044, eos(`<|im_end|>`) = 248,046. tokenizer 산출물의 「다시 만들기」 안내는 `logs/run_context.json` 의 `re_run`(「같은 실행의 checkpoint 산출물의 resolved_config 로」). resolved_config.yaml 머리의 re-run 줄은 spine `manifest.py` 가 본문 tool·command 로 고정 렌더하고 다른 줄을 거부하므로(바이트 불변 사본) 도구가 바꾸지 못함 — 계약 질문으로 올림. `tools/ckpt/README.md`.
 - **3회차(2026-10-23, D2-0194 ①⑤⑦)**: `engine_missing` = §A2.1 문안(확인 의존 목록에 zstandard 포함 — ckpt 자체는 zstandard 를 쓰지 않아 검사하지 않음), `param_value_not_implemented` = §A5 꼴, `--precheck-only` 실패 → `<run_dir>/precheck.json`. 환경 준비 스크립트 `scripts/setup/train_hf_env.sh`(cpt.md §12 3회차).
+
+## 11. 판 2 계약 — 공개 기반·Instruct 들여오기 (H4, D2-0244)
+
+> 판 1(§1~§10) 행동은 그대로입니다. 이 절이 판 2에서 더하는 것입니다. 구현은 tool-builder. 도구 판 `0.2.0`, `contract_version` 2. `tool.toml` 의 `[parameters]` 는 구현이 `toolspec --write` 로 맞춥니다(지금 파일은 판 1 구현 값 — 코드를 올리기 전에 바꾸지 않음).
+
+### 11.1 더하는 일
+
+| 판 1 | 판 2 |
+|---|---|
+| `kind = random_init` 만. 가중치는 시드 난수. `chat_line` 없음. fertility 없음 | `kind = random_init \| base \| instruct`. `base`·`instruct` 는 HF 캐시에 있는 가중치·config 를 **복사만**(내려받지 않음, `network = false`). Instruct 는 `chat_line` 도 냄. fertility 는 파라미터 |
+
+- **`base`·`instruct`**: 필수 `model.repo`·`model.revision`(null 이면 `param_invalid`). 캐시에서 `model/*.safetensors`·`config.json`·토크나이저 파일을 찾아 `model/`·`tokenizer/` 로 복사. `checkpoint.json.init = {mode: pretrained, repo, revision}`. `model_family` 는 HF `config.json` 에서 결정적으로(등록부 `family` 와 다르면 `param_invalid` — 등록부를 고침). `ckpt.reinit_matches` 는 `random_init` 에만(사전학습 가중치를 다시 만들지 않음).
+- **`instruct`**: 위 + `chat_line` 산출(역할 `chat`). 템플릿 = 캐시의 `chat_template.jinja` 또는 `tokenizer_config.json` 의 `chat_template`. 없으면 `param_invalid`. 계산은 types `chat_line` 주석. `base`·`random_init` 은 이 역할이 없음(`[[produces]] commands` 또는 kind 조건 — 구현이 tool.toml 에 적음).
+- **`fertility`**: enum `skip` · `probes` · `full`, 기본 `skip`. `skip` = 안 잼(판 1 과 같음). `probes` = tokenizer_line 의 probe 7개 길이만 measure `ckpt.fertility_probes`. `full` = 본문 표본 BPB 용 전수 — GPU 예산표 확정 전에만, 기본 경로 아님. 값은 cache_ignore 가 아님(`probes`/`full` 이 content 에 들 수 있게 measure 만).
+- **권리**: 등록부 항목의 선택 키 `actions`(sources.toml 과 같은 행위 10). 없으면 evaluate·store 만 allow, 나머지 deny. 학습에 쓰려면 등록부에 `train: allow` 를 적음. LICENSE 파일이 캐시에 있으면 `tokenizer/LICENSE` 로 복사(판 1 과 같음).
+- **merge·convert 명령은 여전히 없음.**
+
+### 11.2 수용 시험(CK 판 2)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| CK-06 | fixture 작은 HF 스냅숏(`kind = base`, 캐시 꼴) → checkpoint_hf + tokenizer_line, `init.mode = pretrained`, 네트워크 접근 0 | revision null → `param_invalid` |
+| CK-07 | 같은 스냅숏 `kind = instruct` + 템플릿 → chat_line 세 값(manifest·chat-line.json·재계산) 같음 | 템플릿 없음 → `param_invalid` |
+| CK-08 | `kind = random_init` 는 판 1 과 같은 content_id(판 2 기본 `fertility = skip`) | fertility 기본을 `probes` 로 바꾼 대역 → 판 1 id 와 달라 잡음 |
+| CK-09 | 캐시에 가중치 없음 → `model_files_missing`, 내려받기 시도 없음 | — |
+
+### 11.3 선행
+
+HF `snapshot_download` 를 실행 경로에 두지 않음(원칙 7 — 조달은 네트워크 단계). 가중치 정체는 revision + 파일 sha256(audit `source.files`).

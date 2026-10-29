@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from pmodel_core import runner
 
-N_RUNNING = 1200   # i 가 1000 을 넘는 횟수(2**1024 부터 float 변환 불가)
+N_RUNNING = 1200  # i 가 1000 을 넘는 횟수(2**1024 부터 float 변환 불가)
 
 
 class _Clock:
@@ -62,19 +62,21 @@ def _args(tmp_path, n=N_RUNNING, limit=None):
 
 def _events(attempt: Path):
     f = attempt / "events.jsonl"
-    return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.is_file() else []
+    return (
+        [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.is_file() else []
+    )
 
 
 def test_long_run_finishes_without_overflow_and_sleep_capped(clock, tmp_path):
     ex, h, att, plan, limit, res = _args(tmp_path)
     st = runner._wait(ex, h, att, plan, limit, res)
     assert st["state"] == "done"
-    assert ex.calls == N_RUNNING + 1                       # running 을 전부 겪은 뒤에만 끝남(조기 종료 아님)
+    assert ex.calls == N_RUNNING + 1  # running 을 전부 겪은 뒤에만 끝남(조기 종료 아님)
     assert len(clock.sleeps) == N_RUNNING
     assert max(clock.sleeps) <= 1.0 and min(clock.sleeps) > 0
-    assert clock.sleeps[0] == pytest.approx(0.05)          # 처음엔 짧게
-    assert clock.sleeps[5:] == [1.0] * (N_RUNNING - 5)     # 곧 1초 간격으로 고정
-    assert res.alerts == []                                # limit 이 없으면 알림 없음
+    assert clock.sleeps[0] == pytest.approx(0.05)  # 처음엔 짧게
+    assert clock.sleeps[5:] == [1.0] * (N_RUNNING - 5)  # 곧 1초 간격으로 고정
+    assert res.alerts == []  # limit 이 없으면 알림 없음
     assert not (tmp_path / "events.jsonl").exists()
 
 
@@ -85,11 +87,15 @@ def test_extrapolation_alert_exactly_once(clock, tmp_path):
     assert [a.code for a in res.alerts] == ["extrapolation_exceeded"]
     assert "r1" in res.alerts[0].message and res.alerts[0].where == str(tmp_path)
     ev = [e for e in _events(tmp_path) if e["event"] == "alert"]
-    assert len(ev) == 1 and ev[0]["fields"]["code"] == "extrapolation_exceeded" and ev[0]["level"] == "warning"
+    assert (
+        len(ev) == 1
+        and ev[0]["fields"]["code"] == "extrapolation_exceeded"
+        and ev[0]["level"] == "warning"
+    )
 
 
 def test_no_alert_when_under_limit(clock, tmp_path):
-    ex, h, att, plan, _, res = _args(tmp_path, n=50)       # 약 45초 흐름
+    ex, h, att, plan, _, res = _args(tmp_path, n=50)  # 약 45초 흐름
     runner._wait(ex, h, att, plan, (100.0, 2.0, "wall_seconds"), res)
     assert res.alerts == [] and _events(tmp_path) == []
 
@@ -101,6 +107,7 @@ def test_no_wait_when_already_done(clock, tmp_path):
 
 
 # ---- 음성 대조: 고치기 전 셈이면 같은 시험 조건에서 넘침이 난다 ----
+
 
 def _legacy_wait():
     """제품 `_wait` 소스에서 지수 상한만 걷어 낸 함수(= 고치기 전). 걷어 낼 곳이 없으면 시험이 낡은 것이니 실패."""
@@ -117,8 +124,12 @@ def test_negative_control_legacy_formula_overflows(clock, tmp_path):
     ex, h, att, plan, limit, res = _args(tmp_path)
     with pytest.raises(OverflowError):
         legacy(ex, h, att, plan, limit, res)
-    assert len(clock.sleeps) > 1000                        # 상한 없이 i 가 1000 대까지 간 뒤에야 터짐(짧은 실행은 안전했음)
-    assert max(clock.sleeps) <= 1.0                        # 터지기 직전까지는 min(1.0, …) 이 가렸음 — 그래서 늦게 드러난 결함
+    assert (
+        len(clock.sleeps) > 1000
+    )  # 상한 없이 i 가 1000 대까지 간 뒤에야 터짐(짧은 실행은 안전했음)
+    assert (
+        max(clock.sleeps) <= 1.0
+    )  # 터지기 직전까지는 min(1.0, …) 이 가렸음 — 그래서 늦게 드러난 결함
 
 
 def test_negative_control_legacy_formula_fine_on_short_run(clock, tmp_path):

@@ -1,0 +1,22 @@
+# 연구 흐름(논문) — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: research
+description: 같은 지시학습 아래 사전학습 효과를 잼. 지금 레시피(tiny_*)가 이 흐름의 구현된 사슬.
+ends: [tiny_track]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - tiny_init
+  - tiny_baseline
+  - derive_train
+  - tiny_mix
+  - tiny_cpt
+  - tiny_track
+planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]
+overrides: {}

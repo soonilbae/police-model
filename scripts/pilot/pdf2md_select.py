@@ -21,6 +21,10 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+from typing import Any
+
+# 보조 목록(§5.4.1) 조건 — expect.file_class(새 규칙으로도 남는 문서 = 되살아날 문서)
+LEGACY_AUX_FILE_CLASSES = {"text", "mixed"}
 
 # 층 정의(계약 §5.4 표) — (원천, 층 이름, 몫, 조건). 위에서부터 배정.
 KCI_STRATA = ["two_column", "spacing_lost", "space_glyph", "garbled_edge", "pua_loss", "normal"]
@@ -244,6 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--no-verify", action="store_true", help="corpus 파일 다시 읽기를 건너뜀(시험용 합성 입력)"
     )
+    ap.add_argument(
+        "--legacy-aux",
+        action="store_true",
+        help="보조 목록 생성: 옛 OCR 표지에 걸린 KCI 논문 10편 → recipes/police/pilots/pdf2md_pilot_legacy_2026-10.tsv",
+    )
     a = ap.parse_args(argv)
     repo = Path(a.repo).resolve()
     global SPACING_DETECT
@@ -288,20 +297,91 @@ def main(argv: list[str] | None = None) -> int:
     counts: dict[str, int] = {}
     for r in picked:
         counts[f"{r['source']}/{r['stratum']}"] = counts.get(f"{r['source']}/{r['stratum']}", 0) + 1
-    sys.stdout.write(
-        json.dumps(
-            {
-                "out": a.out,
-                "sha256": hashlib.sha256(data).hexdigest(),
-                "rows": len(picked),
-                "strata": counts,
-                "notes": notes,
-            },
-            ensure_ascii=False,
-            indent=1,
-        )
-        + "\n"
-    )
+    result: dict[str, Any] = {
+        "out": a.out,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "rows": len(picked),
+        "strata": counts,
+        "notes": notes,
+    }
+
+    # ── --legacy-aux: 정답지(pilot_truth.jsonl)에서 KCI 논문 10편 보조 목록(§5.4.1 5b, 계약 판 2) ────────
+    if getattr(a, "legacy_aux", False):
+        legacy_count = 10
+        legacy_out = "recipes/police/pilots/pdf2md_pilot_legacy_2026-10.tsv"
+        truth_rel = "work/research/2026-10-23_pdf2md_baseline/pilot_truth.jsonl"
+        truth_path = repo / truth_rel
+        if not truth_path.exists():
+            sys.stdout.write(
+                f"주의: --legacy-aux 실행 결과, 정답지가 없어 보조 목록을 만들지 않음: {truth_rel}\n"
+            )
+        else:
+            # 정답지 행 읽기 — 고르는 규칙은 계약 §5.4.1 그대로:
+            #   source = kci ∧ legacy.expect_flag_pdf2md = true ∧ expect.file_class ∈ {text, mixed} ∧ 본 목록에 없는 경로
+            #   → NFC 경로 sha256 오름차순 → 같은 바이트(파일 sha256) 중복은 첫 파일만 → 앞 10편
+            truth_rows = [json.loads(ln) for ln in truth_path.open(encoding="utf-8")]
+            # 본 목록에 있는 경로 집합
+            main_paths: set[str] = {unicodedata.normalize("NFC", r["path"]) for r in picked}
+            # census 경로→행 인덱스(sha256·size 조회용)
+            census_by_path: dict[str, dict] = {
+                unicodedata.normalize("NFC", r["path"]): r for r in rows
+            }
+            candidates = []
+            for t in truth_rows:
+                if t.get("source") != "kci":
+                    continue
+                if not (t.get("legacy") or {}).get("expect_flag_pdf2md"):
+                    continue
+                if (t.get("expect") or {}).get("file_class") not in LEGACY_AUX_FILE_CLASSES:
+                    continue
+                nfc_path = unicodedata.normalize("NFC", t["path"])
+                if nfc_path in main_paths:
+                    continue
+                cr = census_by_path.get(nfc_path)
+                candidates.append((nfc_path, t, cr))
+            # NFC 경로 sha256 오름차순 정렬 → 같은 바이트 중복은 첫 파일만 → 앞 10개
+            candidates.sort(key=lambda x: hashlib.sha256(x[0].encode("utf-8")).hexdigest())
+            uniq = []
+            seen_bytes: set[str] = set()
+            for c in candidates:
+                key = c[2]["sha256"] if c[2] else "path:" + c[0]
+                if key in seen_bytes:
+                    continue
+                seen_bytes.add(key)
+                uniq.append(c)
+            top = uniq[:legacy_count]
+            if not top:
+                sys.stdout.write(
+                    "주의: --legacy-aux 실행 결과, 조건에 드는 KCI 행이 없어 보조 목록을 만들지 않음.\n"
+                )
+            else:
+                leg_lines = [
+                    "# pdf2md 보조 파일럿 목록 — 옛 OCR 표지에 걸린 KCI 논문(docs/tools/pdf2md.md §5.4.1 5b)",
+                    "# scripts/pilot/pdf2md_select.py --legacy-aux 가 만듦(손으로 고치지 않음)",
+                    f"# 재료 sha256: {truth_rel} {hashlib.sha256(truth_path.read_bytes()).hexdigest()}",
+                    "# 고르기: source=kci ∧ legacy.expect_flag_pdf2md=true ∧ expect.file_class∈{text,mixed} ∧ 본 목록에 없는 경로 → NFC 경로 sha256 오름차순 → 같은 바이트는 첫 파일만 → 앞 10편",
+                    f"# 조건에 드는 파일(같은 바이트 묶기 전 {len(candidates)}·묶은 뒤 {len(uniq)}) / 모자람: "
+                    + (f"{legacy_count - len(top)}편" if len(top) < legacy_count else "없음"),
+                    "source\tpath\tsha256\tsize\tstratum\tscript",
+                ]
+                for nfc_path, t, cr in top:
+                    sha = cr["sha256"] if cr else ""
+                    size = cr["size"] if cr else ""
+                    script = t.get("script", "ko")
+                    leg_lines.append(
+                        f"kci\t{nfc_path}\t{sha}\t{size}\tkci_prior_ocr_revivable\t{script}"
+                    )
+                leg_data = ("\n".join(leg_lines) + "\n").encode("utf-8")
+                leg_out = repo / legacy_out
+                leg_out.parent.mkdir(parents=True, exist_ok=True)
+                leg_out.write_bytes(leg_data)
+                result["legacy_aux"] = {
+                    "out": legacy_out,
+                    "sha256": hashlib.sha256(leg_data).hexdigest(),
+                    "rows": len(top),
+                }
+
+    sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=1) + "\n")
     return 0
 
 

@@ -17,7 +17,8 @@ if str(L.SRC) not in sys.path:
     sys.path.insert(0, str(L.SRC))
 
 
-def _fake_py(d, mineru="4.0.11"):
+def _fake_py(d, mineru=None):
+    mineru = mineru or L.lock_mineru()  # 설치 판 = 엔진 lock 판
     d.mkdir(parents=True, exist_ok=True)
     doc = {
         "python": "3.12.0",
@@ -47,7 +48,7 @@ def _sysnet(d, devs):
 def _params(**over):
     from pmodel_pdf2md.params import ConvertParams
 
-    p = L.base_params(**{"engine": "mineru", "engine_version": "4.0.11", **over})
+    p = L.base_params(**{"engine": "mineru", "engine_version": L.lock_mineru(), **over})
     p["raw"] = {
         "ref": "art://ingest/x@v1",
         "content_id": "merkle:sha256:" + "0" * 64,
@@ -61,31 +62,60 @@ def _errors(probs):
 
 
 def test_version_mismatch_detected(tmp_path, monkeypatch):
-    """S-version: 설치 판 4.0.11 ≠ 설정 판 4.0.12 → engine_version_mismatch(두 판이 메시지에)."""
+    """S-version: 설치 판 = 잠금 판(4.0.12) ≠ 설정 판 4.0.11 → 「설정 판」 문장의 engine_version_mismatch(두 판이 메시지에).
+    설치 판이 잠금과 같아 잠금 대조로는 안 잡히므로 설정 판 대조를 끄면 이 시험이 실패한다(음성 대조 S-version)."""
     from pmodel_pdf2md import envcheck
 
+    lock = L.lock_mineru()
     monkeypatch.setenv(L.ENGINE_PY_ENV, str(_fake_py(tmp_path / "env")))
     probs, facts = envcheck.check_engine_env(
-        _params(engine_version="4.0.12"), L.ROOT, sys_class_net=_sysnet(tmp_path / "net", ["lo"])
+        _params(engine_version="4.0.11"), L.ROOT, sys_class_net=_sysnet(tmp_path / "net", ["lo"])
     )
     hit = [
         p
         for p in probs
-        if p.error == "engine_version_mismatch" and "4.0.11" in p.message and "4.0.12" in p.message
+        if p.error == "engine_version_mismatch"
+        and "설정 판" in p.message
+        and "4.0.11" in p.message
+        and lock in p.message
     ]
-    assert hit, _errors(probs)
-    assert facts["engine_versions"]["mineru"] == "4.0.11"
+    assert hit, [(p.error, p.message) for p in probs]
+    assert facts["engine_versions"]["mineru"] == lock
 
 
-def test_version_match_has_no_mineru_mismatch(tmp_path, monkeypatch):
-    """대조(양성): 같은 판이면 「설정 판」 불일치는 없다(다른 꾸러미 lock 불일치는 가짜 탐침이라 있을 수 있음)."""
+def test_lock_mismatch_detected(tmp_path, monkeypatch):
+    """S-version(잠금): 설치 판 = 설정 판인데 엔진 lock 과 다르면 「엔진 lock」 문장의 engine_version_mismatch — 설정 판 대조와 별개의 검사."""
     from pmodel_pdf2md import envcheck
 
-    monkeypatch.setenv(L.ENGINE_PY_ENV, str(_fake_py(tmp_path / "env")))
+    monkeypatch.setenv(L.ENGINE_PY_ENV, str(_fake_py(tmp_path / "env", mineru="4.0.11")))
     probs, _ = envcheck.check_engine_env(
         _params(engine_version="4.0.11"), L.ROOT, sys_class_net=_sysnet(tmp_path / "net", ["lo"])
     )
     assert not [p for p in probs if "설정 판" in p.message], [p.message for p in probs]
+    hit = [
+        p
+        for p in probs
+        if p.error == "engine_version_mismatch"
+        and p.message.startswith("설치된 mineru 4.0.11")
+        and f"엔진 lock {L.lock_mineru()}" in p.message
+    ]
+    assert hit, [(p.error, p.message) for p in probs]
+
+
+def test_version_match_has_no_mineru_mismatch(tmp_path, monkeypatch):
+    """대조(양성): 설치 판 = 설정 판 = 잠금 판이면 mineru 판 불일치가 하나도 없다(다른 꾸러미 lock 불일치는 가짜 탐침이라 있을 수 있음)."""
+    from pmodel_pdf2md import envcheck
+
+    monkeypatch.setenv(L.ENGINE_PY_ENV, str(_fake_py(tmp_path / "env")))
+    probs, _ = envcheck.check_engine_env(
+        _params(), L.ROOT, sys_class_net=_sysnet(tmp_path / "net", ["lo"])
+    )
+    assert not [
+        p
+        for p in probs
+        if p.error == "engine_version_mismatch"
+        and ("설정 판" in p.message or "설치된 mineru " in p.message)
+    ], [p.message for p in probs]
 
 
 def test_network_mode_loopback_only_is_current(tmp_path):

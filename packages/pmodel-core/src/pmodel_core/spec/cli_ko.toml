@@ -20,7 +20,7 @@ todo = "화면의 「다음 명령」대로 진행합니다."
 short = "—"
 [exit.1]
 name = "사람 결정이 필요합니다"
-todo = "pmodel decide 로 정합니다(색인이 다르다는 문제만 pmodel index, 사람이 정할 값이 비었다는 문제는 화면의 「다음에 무엇을」 줄대로)."
+todo = "pmodel decide 로 정합니다(색인이 다르다는 문제만 pmodel index)."
 short = "결정 필요"
 [exit.2]
 name = "실행 전에 멈췄습니다 — 고치거나 정할 것이 있습니다"

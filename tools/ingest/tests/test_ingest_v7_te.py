@@ -39,7 +39,8 @@ def _tool() -> dict:
 
 # ═══════════════════ 1. 선언(§12.9 tool.toml) ═══════════════════
 def test_tool_contract_version_7():
-    assert _tool()["tool"]["contract_version"] == C.CONTRACT_VERSION_V7
+    """판 7 이후 판(판 8, D2-0236)도 판 7 의 선언을 그대로 지니므로 판 번호는 7 이상."""
+    assert _tool()["tool"]["contract_version"] >= C.CONTRACT_VERSION_V7
 
 
 def test_tool_parameters_v7():

@@ -1,0 +1,18 @@
+# Instruct → RL — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: instruct_then_rl
+description: 공개 Instruct 에 바로 강화학습. 강화학습 단계는 아직 레시피에 없음. 들여오기는 ckpt 판 2.
+ends: [tiny_init]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - derive_train
+  - tiny_init
+planned: [rl, eval, report]
+overrides: {}

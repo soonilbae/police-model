@@ -115,7 +115,8 @@ def test_respace_only_when_detected_and_only_spaces_change():
     po2 = _merge(L2, E2, words=(12.0, 30))
     assert po2.blocks[0].text == "가나 다라" and "respaced" in po2.flags
     po3 = _merge(L2, E2, words=(2.0, 30))
-    assert po3.blocks[0].text == "가나다라" and "respaced" not in po3.flags
+    # 계약 판 2: 줄 안 공백 규칙(§3.4.4)은 respace 감지 여부와 무관하게 적용 — sep=raw 공백 복원
+    assert po3.blocks[0].text == "가나 다라" and "respaced" not in po3.flags
 
 
 def test_respace_mismatch_keeps_merge():
@@ -124,7 +125,8 @@ def test_respace_mismatch_keeps_merge():
         1, [block("text", (0.05, 0.1, 0.9, 0.2), "가나다라")]
     )  # 엔진이 텍스트층 글자 하나를 빠뜨림
     po = _merge(L, E, words=(12.0, 30))
-    assert po.blocks[0].text == "가나다라" and po.stats["blocks_mismatch_kept"] == 1
+    # 계약 판 2: mismatch 블록에도 줄 안 공백 규칙(§3.4.4) 적용 — sep=raw 공백 복원
+    assert po.blocks[0].text == "가나 다라" and po.stats["blocks_mismatch_kept"] == 1
     E2 = epage(
         1, [block("text", (0.05, 0.1, 0.9, 0.2), "다라마가나")]
     )  # 블록 안 순서가 텍스트층과 다르면 LCS 밖 글자는 걷힘
@@ -248,3 +250,214 @@ def test_table_cell_line_end_recorded():
     E = epage(1, [block("table", (0.05, 0.1, 0.5, 0.2), html=html)])
     c = _merge(L, E).blocks[0].table.rows[0][0]
     assert c.text == "확인에필요한" and c.line_ends == [3]
+
+
+# ── letterspaced 정의(§3.4.4·§10.1): 양쪽 토막이 각각 한글 한 글자 — `(?<!\S)[가-힣] [가-힣](?!\S)` ──────────
+
+
+def _ls(line: str, engine: str | None = None) -> tuple[str, int]:
+    """텍스트층 한 줄 line(공백은 원문 공백)을 엔진 글(기본 = 공백을 뺀 글)과 맞춰 병합 → (출력 글, letterspaced 수)."""
+    L = layer(1, [(line, 50, 100)])
+    E = epage(
+        1,
+        [block("text", (0.05, 0.1, 0.5, 0.2), line.replace(" ", "") if engine is None else engine)],
+    )
+    po = _merge(L, E)
+    return po.blocks[0].text, po.stats.get("inline_spaces_letterspaced", 0)
+
+
+def test_letterspaced_counts_isolated_single_syllables():
+    """「구 분」「항 목」 — 앞뒤가 글자열 끝·공백인 낱글자 둘 사이 공백만 센다."""
+    assert _ls("구 분") == ("구 분", 1)
+    assert _ls("가 구 분 나") == ("가 구 분 나", 3)  # 낱글자 넷 — 틈마다 양쪽이 낱글자
+    assert (
+        _ls("해당 여부 구 분 비고")[1] == 1
+    )  # 두 글자 낱말 사이 공백(「해당 여부」)은 낱글자가 아니라 세지 않음
+
+
+def test_letterspaced_does_not_count_words_next_to_single_syllable():
+    """공백 양옆이 한글 음절이어도 한쪽 토막이 두 글자 이상이면 아님(옛 코드는 이것들을 전부 셌음)."""
+    for line in [
+        "공범이 있게",
+        "구 분류",
+        "분류 구",
+        "가나 다",
+        "가 나다",
+        "우리나라 법원은 판결한다",
+    ]:
+        text, n = _ls(line)
+        assert text == line and n == 0, (line, n)
+
+
+def test_letterspaced_ignores_non_korean_and_punctuation_neighbors():
+    for line in ["a b", "구 b", "가 1", "가.나 다", "(구 분)"]:
+        assert _ls(line)[1] == 0, line
+
+
+def test_letterspaced_not_counted_across_line_end_without_space():
+    """줄 바뀜만 있고 공백 글자가 없는 자리(「구⏎분」)는 공백이 아니라 붙은 글자 — 셈에 안 듦(글은 판 2 규칙대로 붙음)."""
+    L = layer(1, [("구", 50, 100), ("분", 50, 115)])
+    E = epage(1, [block("text", (0.05, 0.1, 0.5, 0.2), "구분")])
+    po = _merge(L, E)
+    assert po.blocks[0].text == "구분" and po.stats.get("inline_spaces_letterspaced", 0) == 0
+
+
+def test_letterspaced_not_counted_for_engine_judged_gap():
+    """텍스트층에서 바로 이웃이 아닌 짝(엔진 판단 공백)은 from_raw·from_generated 가 아니므로 letterspaced 에 안 듦."""
+    L = layer(1, [("구분", 50, 100)])
+    E = epage(1, [block("text", (0.05, 0.1, 0.5, 0.2), "구 분")])
+    po = _merge(L, E)
+    assert po.stats.get("inline_spaces_letterspaced", 0) == 0, po.stats
+
+
+def test_letterspaced_counted_only_changes_the_measure_not_the_text(monkeypatch):
+    """판정(본문)에는 영향 없음 — 셈 함수를 항상 거짓으로 바꿔도 출력 글은 같고 수만 0. (옛 정의 「음절 양옆」으로 되돌린 사본은 낱말 사이도 세므로 위 시험이 잡는다.)"""
+    cases = ["구 분", "공범이 있게", "가 구 분 나"]
+    base = [_ls(c) for c in cases]
+    monkeypatch.setattr(merge, "_is_letterspaced_gap", lambda s, p: False)
+    off = [_ls(c) for c in cases]
+    assert [t for t, _ in base] == [t for t, _ in off]
+    assert all(n == 0 for _, n in off)
+    # 옛 정의(공백 양옆이 한글 음절이면 셈) 사본
+    monkeypatch.setattr(
+        merge,
+        "_is_letterspaced_gap",
+        lambda s, p: (
+            0 < p < len(s) - 1
+            and merge._is_single_korean(s[p - 1])
+            and merge._is_single_korean(s[p + 1])
+        ),
+    )
+    assert (
+        _ls("공범이 있게")[1] == 1
+    )  # 옛 정의라면 1 — 새 정의 시험(위)이 0 을 요구하므로 되돌림이 잡힌다
+
+
+# ── 판 2 줄 안 공백 규칙 — D2-0226 ①(재추출 문자열도 생성 공백을 공백으로) · D2-0223 ②(남긴 블록은 엔진 공백을 지우지 않음) · M4(셈) ──
+
+
+def _gen_layer(line: str, gen_at: set[int]):
+    """텍스트층 한 줄(공백은 원문 공백) — gen_at 번째 글자(공백)는 pdfium 이 만든 공백으로 표시. 글자 간격 0.1em(문턱 0.15em 아래)."""
+    L = layer(1, [(line, 50, 100)], cw=10.0)
+    for i in gen_at:
+        assert line[i] == " "
+        L.generated[i] = True
+    # 공백 글자가 자리(폭)를 차지하지 않게 뒤 글자를 당김 — 이웃 글자 간격이 0.1em 으로 문턱(0.15em) 아래라 기하로는 공백이 안 생김
+    for i in sorted((i for i, ch in enumerate(line) if ch == " "), reverse=True):
+        for j in range(i + 1, len(line)):
+            x0, y0, x1, y1 = L.boxes[j]
+            L.boxes[j] = (x0 - 10.0 / 600.0, y0, x1 - 10.0 / 600.0, y1)
+    return L
+
+
+def _chars(L):
+    v = merge.normalize_layer(L)
+    return v.chars, v.width_pt
+
+
+def test_normalize_marks_raw_and_generated_spaces():
+    chars, _ = _chars(_gen_layer("가 나 다", {3}))
+    assert [c.sep for c in chars] == ["raw", "gen", "none"]
+
+
+def test_respaced_text_treats_generated_space_as_space():
+    """D2-0226 ①: 재추출 문자열에서도 pdfium 생성 공백 = 원래 공백(글자 간격은 문턱 0.15em 아래여도)."""
+    chars, w = _chars(_gen_layer("가나 다라", {2}))
+    assert merge.respaced_text(chars, w)[0] == "가나 다라"
+    chars, w = _chars(_gen_layer("가나 다 라", {4}))
+    assert merge.respaced_text(chars, w)[0] == "가나 다 라"  # 원문 공백(앞) + 생성 공백(뒤)
+    chars, w = _chars(layer(1, [("가나다라", 50, 100)], cw=10.0))
+    assert merge.respaced_text(chars, w)[0] == "가나다라"  # 가름 없고 간격이 문턱 아래 → 붙음
+
+
+def test_respaced_text_line_end_rule_unchanged():
+    """줄이 바뀌는 자리는 원문 공백이 있을 때만 공백(생성 공백 규칙과 무관 — 줄끝·하이픈 규칙은 그대로)."""
+    chars, w = _chars(layer(1, [("가나", 50, 100), ("다라", 50, 115)]))
+    assert merge.respaced_text(chars, w)[0] == "가나다라"
+    chars, w = _chars(layer(1, [("가나 ", 50, 100), ("다라", 50, 115)]))
+    assert merge.respaced_text(chars, w)[0] == "가나 다라"
+
+
+def _inline(line: str, gen_at: set[int], engine: str, respace="auto"):
+    L = _gen_layer(line, gen_at)
+    E = epage(1, [block("text", (0.05, 0.1, 0.9, 0.2), engine)])
+    po = _merge(L, E, respace=respace, words=(2.0, 30))
+    return po, {
+        k.removeprefix("inline_spaces_"): v
+        for k, v in po.stats.items()
+        if k.startswith("inline_spaces_")
+    }
+
+
+def test_inline_restored_counts_only_spots_the_engine_had_joined():
+    """M4: restored = 엔진 원문에서 그 자리 공백이 0 이었는데 되살린 수. from_raw·from_generated 는 출처별 수라 엔진이 이미 띄운 자리도 듦."""
+    line = "가 나 다"  # 원문 공백(1) · 생성 공백(3)
+    for engine, restored in (("가나다", 2), ("가 나다", 1), ("가나 다", 1), ("가 나 다", 0)):
+        po, s = _inline(line, {3}, engine)
+        assert po.blocks[0].text == line, (engine, po.blocks[0].text)
+        assert (s.get("from_raw"), s.get("from_generated"), s.get("restored", 0)) == (
+            1,
+            1,
+            restored,
+        ), (engine, s)
+
+
+def test_inline_engine_judged_counts_only_non_adjacent_spots():
+    """engine_judged = 텍스트층에서 바로 이웃이 아닌 짝(맞춤 틈)에서 엔진이 둔 공백만. 이웃 자리의 엔진 공백은 engine_removed 쪽."""
+    po, s = _inline("가나다라", set(), "가나 다라")  # 이웃인데 가름 없음 → 엔진 공백 지움
+    assert (
+        po.blocks[0].text == "가나다라"
+        and s.get("engine_removed") == 1
+        and not s.get("engine_judged")
+    ), s
+    po, s = _inline(
+        "가나다라", set(), "가 라"
+    )  # 엔진이 가운데 둘을 뺌 → 가·라 는 텍스트층에서 이웃이 아님 → 엔진 공백이 판단으로 남음
+    assert po.blocks[0].text == "가 라" and s.get("engine_judged") == 1, (po.blocks[0].text, s)
+    assert not s.get("restored") and not s.get("from_raw") and not s.get("engine_removed"), s
+
+
+def test_inline_stats_not_added_for_replaced_block_but_added_for_kept_block():
+    """M4: 재추출 문자열로 바뀐 블록은 inline_spaces·letterspaced 에 더하지 않음, 못 바꿔 남긴 블록은 더함."""
+    line = "가 나 다 라"  # 낱글자 넷 — 줄 안 공백이 모두 letterspaced 후보
+    po, s = _inline(
+        line, {3}, "가나다라", respace="always"
+    )  # 엔진 글자 = 텍스트층 글자 → 재추출 문자열로 바뀜
+    assert po.blocks[0].text == line and not any(s.values()), s
+    po, s = _inline(line, {3}, "가나다", respace="always")  # 엔진이 끝 글자를 뺌 → 남김
+    assert po.stats["blocks_mismatch_kept"] == 1
+    assert (
+        s.get("from_raw"),
+        s.get("from_generated"),
+        s.get("restored"),
+        s.get("letterspaced"),
+    ) == (
+        1,
+        1,
+        2,
+        2,
+    ), s
+
+
+def test_kept_block_on_respace_page_keeps_engine_space_at_none_spot():
+    """D2-0223 ②: 재추출 대상 쪽에서 못 바꿔 남긴 블록은 가름 없는 자리의 엔진 공백을 지우지 않음. 재추출 대상이 아니면 텍스트층을 따름."""
+    line = "비율은 측정값이영점일팔이다"
+    engine = "비율은 측정값이영 점일팔이"  # 「다」를 빠뜨려 재추출 문자열로 못 바꿈 · 「영 점」 엔진 공백
+    po, s = _inline(line, set(), engine, respace="always")
+    assert po.stats["blocks_mismatch_kept"] == 1
+    assert po.blocks[0].text == "비율은 측정값이영 점일팔이", po.blocks[0].text
+    assert not s.get("engine_removed"), s
+    po, s = _inline(line, set(), engine, respace="never")  # 재추출 대상 아님 → 텍스트층 따름
+    assert po.blocks[0].text == "비율은 측정값이영점일팔이" and s.get("engine_removed") == 1, (
+        po.blocks[0].text,
+        s,
+    )
+
+
+def test_kept_block_keeps_raw_and_generated_spaces_even_when_engine_joined():
+    """남긴 블록이라도 원문·생성 공백 자리는 텍스트층대로 공백(D2-0226 ①). 엔진이 끝 글자 「바」를 빠뜨려 「공백만 다름」이 성립하지
+    않아야 남긴 블록이 됨(엔진에만 있는 글자는 걷어내져 공백 아닌 글자열이 같아지므로 재추출 블록이 되어 이 시험이 헛돎)."""
+    po, s = _inline("가나 다라 마바", {5}, "가나다라마", respace="always")
+    assert po.stats["blocks_mismatch_kept"] == 1, po.stats
+    assert po.blocks[0].text == "가나 다라 마", po.blocks[0].text
+    assert (s.get("from_raw"), s.get("from_generated"), s.get("restored")) == (1, 1, 2), s

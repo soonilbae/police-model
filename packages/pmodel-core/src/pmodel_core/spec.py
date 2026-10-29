@@ -329,6 +329,8 @@ class ToolDecl:
     source_include: tuple[str, ...] = ()
     run_protocol: int | None = None
     approval_param: str | None = None   # [run].approval_param — 전체 실행 전 사람 승인 값을 받는 파라미터(§5.18.5)
+    sample_only_params: tuple[str, ...] = ()  # [run].sample_only_params — 표본 없는 run 의 run_key 에서만 뺌(§5.18.6 E3)
+    external_engine: bool = False       # [engines] 에 builtin 이 아닌 엔진 — 지름길 예외(§5.18.6 E2)
     measures: tuple[str, ...] = ()
     errors: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     consume_decls: tuple[ConsumeDecl, ...] = ()
@@ -525,12 +527,23 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
     """spine 실행 쪽이 읽는 선언(§5.1). 모양이 틀린 값은 문제로 올리고 None 으로 둔다(조용히 기본값을 채우지 않음)."""
     t, run = doc.get("tool") if isinstance(doc.get("tool"), Mapping) else {}, doc.get("run") or {}
     proto, ap = (run.get("protocol"), run.get("approval_param")) if isinstance(run, Mapping) else (None, None)
-    if isinstance(run, Mapping) and (set(run) - {"protocol", "approval_param"} or (proto is not None and (type(proto) is not int or proto < 1))):
-        problems.append(f"[run] 은 protocol = <1 이상 정수> 와 approval_param = \"<파라미터 이름>\" 만 받음 (값 {dict(run)!r})")
+    sop = run.get("sample_only_params") if isinstance(run, Mapping) else None
+    params_tbl = doc.get("parameters") if isinstance(doc.get("parameters"), Mapping) else {}
+    if isinstance(run, Mapping) and (set(run) - {"protocol", "approval_param", "sample_only_params"} or (proto is not None and (type(proto) is not int or proto < 1))):
+        problems.append(f"[run] 은 protocol·approval_param·sample_only_params 만 받음 (값 {dict(run)!r})")
         proto = None
-    if ap is not None and (not isinstance(ap, str) or ap not in (doc.get("parameters") or {}) or ap not in _strs(t.get("cache_ignore"))):
+    if ap is not None and (not isinstance(ap, str) or ap not in params_tbl or ap not in _strs(t.get("cache_ignore"))):
         problems.append(f"[run].approval_param = {ap!r} — [parameters] 에 있고 [tool].cache_ignore 에도 있는 파라미터 이름이어야 함(승인 값이 run_key·본문에 들지 않게)")
         ap = None
+    if sop is None:
+        sop_t: tuple[str, ...] = ()
+    elif not isinstance(sop, list) or not sop or len(set(sop)) != len(sop) or any(type(x) is not str or x not in params_tbl for x in sop):
+        problems.append(f"[run].sample_only_params = {sop!r} — [parameters] 에 있는 이름을 담은 목록(표본 없는 run 의 run_key 에서만 뺌)")
+        sop_t = ()
+    else:
+        sop_t = tuple(sop)
+    eng = doc.get("engines")
+    external = isinstance(eng, dict) and any(k != "builtin" for k in eng)
     cons: list[ConsumeDecl] = []
     tcmds = _strs(t.get("commands"))
     for i, c in enumerate(doc.get("consumes") or []):
@@ -554,6 +567,7 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
             **{k: t.get(k) for k in ("determinism", "seeded", "entry", "params_model", "image")},
             **{k: _strs(t.get(k)) for k in ("commands", "dev_commands", "cache_ignore")},
             "source_include": _strs((doc.get("source") or {}).get("include")), "run_protocol": proto, "approval_param": ap,
+            "sample_only_params": sop_t, "external_engine": external,
             "measures": _strs((doc.get("measures") or {}).get("names")),
             "errors": {k: v for k, v in errs.items() if isinstance(v, Mapping)} if isinstance(errs, Mapping) else {},
             "consume_decls": tuple(cons)}

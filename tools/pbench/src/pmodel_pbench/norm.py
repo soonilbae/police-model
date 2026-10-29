@@ -34,4 +34,17 @@ def key_question_answer(question: str, answer: str) -> str:
     )
 
 
+def key_title_answer(title: str, answer: str) -> str:
+    """판 2 — 제목 + 정답. 질문 문자열은 넣지 않는다(법령 이름이 열쇠에 남지 않게)."""
+    return (
+        "sha256:"
+        + hashlib.sha256(
+            ("title_answer" + SEP + norm(title) + SEP + norm(answer)).encode("utf-8")
+        ).hexdigest()
+    )
+
+
+TITLE_KEY_RULE = " | sha256('title_answer␞' + norm(title) + '␞' + norm(answer.text))"
+
+
 norm1 = norm  # 계약 이름 「norm-1」의 별칭(시험·소비자 사본이 이 이름으로 찾음)

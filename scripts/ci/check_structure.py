@@ -7,7 +7,8 @@
 - excluded-whitelisted / excluded-not-listed: 트리의 「git 에서 제외」 항목이 화이트리스트에 있거나 명시 제외 줄이 없다
 - tracked-ignored: .gitignore 에 걸리는데 git 이 추적 중(강제 add)
 - non-ascii-name / case-conflict: 파일 이름 규칙(layout 한 장 요약 6)
-- member-shape / tool-shape / tool-version: workspace member·tools/<이름>/ 모양, 도구 판 단일
+- member-shape / tool-shape: workspace member·tools/<이름>/ 모양 (도구 판은 도구마다 tool.toml 이 정함 — D2-0239 ②;
+  도구 안 판 일관 tool.toml ↔ pyproject ↔ __init__ ↔ uv.lock 은 계약 시험 test_contract_tools 가 봄)
 - license: member pyproject [project].license == ci.toml license_spdx, LICENSE·NOTICE 존재와 문구
 """
 
@@ -158,7 +159,6 @@ def check(root: Path, cfg: dict, files: list[str]) -> Result:  # noqa: ARG001 �
     tool_required = cfg_strs(sec, n, "tool_required", nonempty=True)
     member_required = cfg_strs(sec, n, "member_required", default=["pyproject.toml"])
     skip = set(cfg_strs(sec, n, "tool_dir_skip"))
-    version_glob = cfg_str(sec, n, "same_version_glob", default="tools/*/pyproject.toml")
     gaps = cfg_tables(sec, n, "known_gap", keys=GAP_KEYS)
     res = Result("check_structure")
     res.hint = (
@@ -259,15 +259,6 @@ def check(root: Path, cfg: dict, files: list[str]) -> Result:  # noqa: ARG001 �
             req = req.format(name=name)
             if not (root / "tools" / name / req).exists():
                 add(Finding(f"tools/{name}", "tool-shape", f"도구 디렉터리에 {req} 가 없다"))
-    versions: dict[str, list[str]] = {}
-    for pp in sorted(root.glob(version_glob)):
-        proj = project(pp)
-        if proj is not None:
-            versions.setdefault(str(proj.get("version", "(dynamic)")), []).append(
-                pp.relative_to(root).as_posix()
-            )
-    if len(versions) > 1:
-        add(Finding("tools", "tool-version", f"도구 판이 하나가 아니다: {versions}"))
 
     # 4. 라이선스 선언 ↔ LICENSE·NOTICE
     lic = root / lic_rel

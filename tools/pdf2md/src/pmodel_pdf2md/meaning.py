@@ -48,7 +48,9 @@ def from_tool_toml(text: str) -> dict[str, Any]:
 
 
 MEASURES_MEANING: dict[str, Any] = {
-    "값의_뜻": ["이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6"],
+    "값의_뜻": [
+        "이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6"
+    ],
     "names": {
         "pdf2md.ledger": "§4 손실 장부",
         "pdf2md.file_classes": "",
@@ -66,19 +68,22 @@ MEASURES_MEANING: dict[str, Any] = {
         "pdf2md.pua_chars": "",
         "pdf2md.respace": "",
         "pdf2md.column_order": "",
-        "pdf2md.line_ends": "",
+        "pdf2md.line_ends": "판 2: {recorded, engine_spaces_removed, hyphen_breaks, hyphens_restored}. v7: {reports, report_files, report_by_kind, serious} — 줄끝 검사 보고·심각 수(D2-0242)",
+        "pdf2md.inline_spaces": "판 2: 줄 안 공백 {from_raw, from_generated, restored, engine_removed, engine_judged, letterspaced}(pdf2md.md §3.4.4) — restored = 엔진 원문에 그 자리 공백이 0 이었는데 원문·생성 공백으로 되살린 수(from_raw+from_generated 보다 작을 수 있음: 엔진이 이미 띄운 자리는 출처만 셈), engine_judged = 텍스트층에서 바로 이웃이 아닌 짝(맞춤 틈)에서 엔진 공백을 둔 수, 재추출로 바뀐 블록은 더하지 않음 재추출 대상 쪽 남긴 블록·표 칸의 가름 없는 자리에 둔 엔진 공백은 어느 칸에도 세지 않음(여섯 칸의 합 ≠ 줄 안 공백 전부)",
         "pdf2md.parts": "",
+        "pdf2md.parts_reclassified": "판 2: 띠 안 본문 블록 바로잡기 {blocks, docs, by_role, by_kind, kept_first_heading}(pdf2md.md §3.4.1)",
         "pdf2md.labels": "",
         "pdf2md.table_cells": "{tables, cells, empty_cells} — 걷어냄 뒤 빈 칸",
         "pdf2md.tables_without_html": "엔진이 HTML 을 주지 않은 표 블록 수 — 그 영역 텍스트층 글자는 쪽 부속 unplaced 로(손실 없음)",
         "pdf2md.page_size_mismatch": "엔진 쪽 크기(width_pt·height_pt)와 텍스트층 자르기 상자 크기가 1pt 넘게 다른 쪽 수(좌표 맞춤 경고)",
         "pdf2md.low_output_pages": "",
-        "pdf2md.doc_check_failures": "0 이 아니면 도구 결함 신호",
+        "pdf2md.prior_ocr_only": "판 2: 옛 OCR 표지 {computed, mode, flagged, excluded, revived, also_new_rule} — computed = false 면 나머지 null(「0」과 「셈 안 함」을 가름, pdf2md.md §3.2.4)",
+        "pdf2md.doc_check_failures": "0 이 아니면 도구 결함 신호. 격리된 문서의 처리 중 셈(parts·chars_stripped·inline_spaces·line_ends·respace·labels·column_order·parts_reclassified·ledger 쪽 수 …)은 다른 measure 에 더하지 않음(measure = 레코드에 남은 결과의 합)",
         "pdf2md.content_dup_groups": "",
         "pdf2md.sample": "null ⇔ sample = null ∧ limit = null(pdf2md.md §2.6 과 같음)",
         "pdf2md.extrapolated_full": "같은 조건에서만 값",
         "pdf2md.wall_seconds": "",
-        "pdf2md.peak_rss_mb": "",
-        "pdf2md.gpu_seconds": "",
-    },
+        "pdf2md.peak_rss_mb": "최대 상주 메모리(MB) = 본 프로세스 + 잴 때까지 끝나 거둔 하위 프로세스(문서 풀 일꾼 등) 가운데 가장 큰 하나의 ru_maxrss 합. 엔진 프로세스가 살아 있을 때 재므로 엔진(GPU 추론) 메모리는 들지 않음, 동시 일꾼의 합도 아님. 동시 일꾼 수는 logs/run_context.json 의 params_ignored(document_pool_workers·max_concurrent_documents). 메모리 외삽 규칙은 별건(H12)",
+        "pdf2md.gpu_seconds": ""
+    }
 }  # GENERATED

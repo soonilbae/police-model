@@ -371,18 +371,30 @@ def post_suite(
     return f + F.common_postcheck(d, MEASURE_NAMES)
 
 
-def post_blocklist(d: Path, out: Path, n_items: int, n_units: int) -> list[F.Finding]:
+def n_titled(suites: dict[str, list[dict[str, Any]]]) -> int:
+    """제목(비지 않은 문자열 `title`)이 있는 문항 수 — 판 2 파생 층은 이 문항마다 `title_answer` 열쇠를 더함."""
+    return sum(
+        1
+        for rows in suites.values()
+        for it in rows
+        if isinstance(it.get("title"), str) and it["title"].strip()
+    )
+
+
+def post_blocklist(
+    d: Path, out: Path, n_items: int, n_units: int, n_title: int = 0
+) -> list[F.Finding]:
     f = _named(T.check("blocklist", d, out=out))
     ids = list(F.iter_shards(Path(d) / "ids"))
     der = list(F.iter_shards(Path(d) / "derived"))
     meas = F.read_json(Path(d) / M.MEASURES_NAME)
     coll = (meas.get("pbench.blocklist") or {}).get("key_collisions", 0)
-    if len(der) != 2 * n_items - coll or len(ids) != n_units:
+    if len(der) != 2 * n_items + n_title - coll or len(ids) != n_units:
         f.append(
             F.Finding(
                 "pbench.blocklist_covers",
                 "postcheck_failed",
-                f"파생 층 {len(der)} ≠ 문항 {n_items} × 2 − 겹침 {coll}, 또는 id 층 {len(ids)} ≠ 단위 {n_units}",
+                f"파생 층 {len(der)} ≠ 문항 {n_items} × 2 + 제목 있는 문항 {n_title} − 겹침 {coll}, 또는 id 층 {len(ids)} ≠ 단위 {n_units}",
             )
         )
     for x in F.no_absolute_paths_problems(d, out):
@@ -420,4 +432,6 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         return post_suite(
             d, out, tier, built, p, pool, [t for t in ("easy", "main") if t in p.tiers]
         )
-    return post_blocklist(d, out, sum(len(v) for v in built.suites.values()), len(built.ids))
+    return post_blocklist(
+        d, out, sum(len(v) for v in built.suites.values()), len(built.ids), n_titled(built.suites)
+    )

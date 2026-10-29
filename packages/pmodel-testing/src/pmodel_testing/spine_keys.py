@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 from pathlib import Path
 
@@ -17,7 +18,9 @@ from . import smoke
 STAGES = ("make", "evaluate")
 
 
-def collect_keys(root: Path, *, extra_env: dict[str, str] | None = None, netblock: bool = True) -> dict:
+def collect_keys(
+    root: Path, *, extra_env: dict[str, str] | None = None, netblock: bool = True
+) -> dict:
     """make → evaluate 를 돌리고 {단계/run: {run_key, base_key, components}, 도구/이름: {derivation_key, content_id}}."""
     for st in STAGES:
         r = smoke.pmodel(root, "run", st, "--json", extra_env=extra_env, netblock=netblock)
@@ -53,8 +56,6 @@ FROZEN_GLOBS = (
 
 def frozen_sources(repo_root: Path) -> dict[str, str]:
     """§5.18.0 이 건드리지 않겠다고 약속한 파일들의 sha256(저장소 루트 상대 경로 → hex)."""
-    import hashlib
-
     out: dict[str, str] = {}
     for pat in FROZEN_GLOBS:
         for p in sorted(Path(repo_root).glob(pat)):

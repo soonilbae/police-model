@@ -212,17 +212,17 @@ def test_shim_skips_disabled_source(tmp_path, fixture_corpus):
     """config.local.yaml 에서 sources.use.admrul = false → --source 없이 돌려도 admrul 산출물 없음(recipe enabled_by)."""
     rec = tmp_path / "recipe"
     shutil.copytree(G.ROOT / "recipes/police", rec)
-    # 계약 판 5: QA run 도 켜져 있으므로 세 원천 fixture 로 돌릴 때는 함께 끔(회차 4b 의 다섯 run 도)
-    off = (
-        "admrul",
-        "aihub_115",
-        "aihub_mrc016",
-        "aihub_criminal",
-        "aihub_admin",
-        "aihub_019",
-        "aihub_trustbench",
-        "aihub_news_mrc",
+    # 계약 판 5 이후 QA run(회차 3·4b)·PDF run(판 8 — kci·police_*)도 켜져 있으므로, fixture 에 있는 law·precedent 만 남기고
+    # 레시피의 나머지 run 은 모두 끔(목록을 고정하지 않고 recipe.yaml 의 enabled_by 에서 읽음 — run 이 늘어도 시험을 고치지 않게)
+    import re
+
+    keys = re.findall(
+        r"^\s+enabled_by: sources\.use\.(\w+)\s*$",
+        (G.ROOT / "recipes/police/recipe.yaml").read_text(encoding="utf-8"),
+        re.M,
     )
+    assert {"law", "precedent", "admrul"} <= set(keys), keys
+    off = tuple(k for k in keys if k not in ("law", "precedent"))
     (rec / "config.local.yaml").write_text(
         "sources:\n  use:\n" + "".join(f"    {k}: false\n" for k in off), encoding="utf-8"
     )

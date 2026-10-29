@@ -234,6 +234,14 @@ def test_admrul_attachment_rows(full_run, exp, want):
     assert not probs, "\n".join(probs)
 
 
+_V8_ROUTE_META = (
+    "ingest.route_counts",
+    "ingest.convert_counts",
+    "ingest.relevance_tier_meta_counts",
+    "ingest.meta_join",
+)
+
+
 def _conditional_null(name: str, source: str) -> bool:
     """자기 쪽 안의 null 닫힌 목록 ②~⑤(tool.toml [measures] 주석, 계약 판 3): attach_* 는 attachments 있는 admrul 만 값,
     join_* 는 join 있는 precedent 만 값, render_amend_tags_moved 는 amend_tags 없는 precedent 에서 null,
@@ -246,6 +254,10 @@ def _conditional_null(name: str, source: str) -> bool:
         return source == "precedent"
     if name == "ingest.records_history_excluded":
         return source != "admrul"
+    if (
+        name in _V8_ROUTE_META
+    ):  # 계약 판 8 §13.6: route_assignment = none·relevance_meta = none·meta_index 없음 — 세 원천 모두
+        return True
     if (
         name == "ingest.records_out_of_scope_excluded"
     ):  # ⑥(계약 판 5): out_of_scope_subsets 가 빔 — 세 원천 모두

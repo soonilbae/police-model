@@ -43,6 +43,7 @@ RAW_ENUMS = {
               "encrypted", "parse_error", "noncurrent_version", "out_of_scope", "register_only"},
     "exclude_reason": {"response_stub", "junk_file", "noncurrent_version", "out_of_scope", "register_only"},
     "route": {"hwp2md", "pdf2md"},
+    "relevance_tier_meta": {"A", "B", "C", "X"},
 }
 TEXT_FLAGS = {"empty_body", "body_in_attachment", "noncurrent_version", "superseded_version", "out_of_scope"}  # 스텁은 raw 쪽만(계약 v2)
 DOC_ROLES = {"corpus", "qa_context"}           # types.toml [types.text_jsonl.enums].doc_role 사본
@@ -180,6 +181,53 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
     if not params.out_of_scope_subsets and params.out_of_scope_mode is not None:
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                             "out_of_scope_mode 는 out_of_scope_subsets 가 비지 않을 때만 — recipe.yaml 의 그 run 에서 뺀다"))
+    # 계약 판 8 — route_assignment·relevance_meta·meta_index·academic_* 어댑터 적용 가능성
+    if ad in ("police_pdf", "kci_meta") and params.route_assignment == "none":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"{ad} 는 route_assignment = none 을 명시할 수 없음 — "
+                            "값을 주지 않으면 by_canonical_format 으로 해석됨(§13.2). recipe.yaml 에서 route_assignment 줄을 지운다"))
+    if ad not in ("police_pdf", "kci_meta") and params.route_assignment == "by_canonical_format":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"route_assignment = by_canonical_format 는 police_pdf·kci_meta 만 — 지금 {ad}. "
+                            "행정규칙 첨부의 경로 배정은 다음 회차 — 지금은 hwp2md 의 ingest_format 입력 방식"))
+    if ad == "kci_meta" and params.relevance_meta == "none":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            "kci_meta 는 relevance_meta = none 을 명시할 수 없음 — "
+                            "값을 주지 않으면 rules_v3 으로 해석됨(§13.4 ⑤). recipe.yaml 에서 relevance_meta 줄을 지운다"))
+    if ad != "kci_meta" and params.relevance_meta == "rules_v3":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"relevance_meta = rules_v3 는 kci_meta 만 — 지금 {ad}"))
+    # meta_index·academic_* — kci_meta 전용
+    if ad == "kci_meta":
+        if params.meta_index is None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                "kci_meta 에는 meta_index 가 필수 — sources.toml 의 kci 원천 항목에 meta_index = {path, sha256, source} 를 적는다"))
+        if params.academic_cpt_tiers is None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                "kci_meta 에는 academic_cpt_tiers 가 필수 — recipe.yaml 의 kci run params_from_config "
+                                "(config.yaml screening.academic.cpt_tiers)"))
+        if params.academic_c_tier_domains is None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                "kci_meta 에는 academic_c_tier_domains 가 필수 — recipe.yaml 의 kci run params_from_config "
+                                "(config.yaml screening.academic.c_tier_include_domains)"))
+        # academic_c_tier_domains 값이 DOMAIN_LABELS 밖이면 param_invalid
+        if params.academic_c_tier_domains is not None:
+            from .adapters.academic_rules import _DOMAIN_LABEL_SET
+            bad_domains = [d for d in params.academic_c_tier_domains if d not in _DOMAIN_LABEL_SET]
+            if bad_domains:
+                fail.append(Finding("params.adapter_applicability", "param_invalid",
+                                    f"academic_c_tier_domains 에 taxonomy 밖 분야 이름이 있다: {bad_domains} — "
+                                    f"corpus/policecorpus/config/taxonomy.yaml 의 label 값만 허용"))
+    else:
+        if params.meta_index is not None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                f"meta_index 는 kci_meta 만 — 지금 {ad}"))
+        if params.academic_cpt_tiers is not None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                f"academic_cpt_tiers 는 kci_meta 만 — 지금 {ad}"))
+        if params.academic_c_tier_domains is not None:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                f"academic_c_tier_domains 는 kci_meta 만 — 지금 {ad}"))
     # params.subsets_known — 하위 이름이 어댑터의 닫힌 목록(§4.6) 또는 all, out_of_scope 는 파일 단위 하위만
     known, file_level = SUBSETS.get(ad, ((), ()))
     for sub in params.register_only_subsets:
@@ -228,6 +276,10 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
             fail.append(Finding("inputs.globs_resolve", "input_missing", f"join.index 가 없다: {params.join.index}"))
         # inputs.split_index(판 7, §12.6) — sha256 고정 대조·열·split_map 밖 값
         fail += [Finding("inputs.split_index", name, msg) for name, msg in source_set.read_split_index(params, corpus)[1]]
+        # inputs.meta_index(계약 판 8, §13.4 ②③) — sha256·-wal·표 모양·파일 짝
+        if params.meta_index is not None:
+            from .adapters import kci_meta as _kci_mod
+            fail += [Finding("inputs.meta_index", name, msg) for name, msg in _kci_mod.check_meta(params, corpus)]
         # inputs.attach_kind_reserved(판 7, §12.10) — raw origin.subtype "record" 는 텍스트 원천 파일 행 전용
         if params.attachments is not None and (corpus / params.attachments.index).is_file():
             bad_kind = 0
@@ -592,6 +644,16 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
             enum_bad[f"exclude_reason={t.get('exclude_reason')}"] += 1
         if t.get("route") not in RAW_ENUMS["route"] | {None}:
             enum_bad[f"route={t.get('route')}"] += 1
+        if t.get("relevance_tier_meta") not in RAW_ENUMS["relevance_tier_meta"] | {None}:
+            enum_bad[f"relevance_tier_meta={t.get('relevance_tier_meta')}"] += 1
+        # origin 선택 키 꼴 검사(계약 판 8 §13.5)
+        org = r.get("origin") or {}
+        if "lang" in org:
+            import re as _re
+            if not _re.fullmatch(r"[a-z]{2}", str(org["lang"])):
+                enum_bad[f"origin.lang={org['lang']!r}"] += 1
+        if "record_id" in org and not str(org["record_id"]).strip():
+            enum_bad["origin.record_id=empty"] += 1
         p = r["path"]
         if not nfc_ok(p) or p.startswith("/") or ".." in PurePosixPath(p).parts or "\\" in p or not (
                 r["id"] == f"raw:{p}" or re.fullmatch(re.escape(f"raw:{p}") + r"~[0-9a-f]{8}", r["id"])):
@@ -639,6 +701,124 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
         probs.append(f"entry.files_exist_size_match: {len(miss)}행 — {miss[:5]}")
     if shabad:
         probs.append(f"ingest.sha256_from_bytes: 바이트에서 다시 계산한 sha256 이 다른 행 {len(shabad)} — {shabad[:5]}")
+
+    # ingest.route_rule(§13.6) — 모든 행이 §13.2 배정표·convert 규칙을 따름
+    if params.route_assignment == "by_canonical_format":
+        route_bad: list[str] = []
+        for r in rows:
+            t = r.get("triage") or {}
+            fmt = r.get("format", "other")
+            exp_route = rawfiles.ROUTE_BY_FORMAT.get(fmt)
+            got_route = t.get("route")
+            if got_route != exp_route:
+                route_bad.append(f"{r['id']}: route {got_route!r} ≠ expected {exp_route!r}")
+            # convert 규칙(§13.2):
+            # - route=null → convert=null
+            # - route 있고 exclude_reason ≠ null → convert=false
+            # - route 있고 exclude_reason=null → convert=bool (true 또는 false — kci_meta 의 등급 기반 false 허용)
+            exp_convert_null = (exp_route is None)
+            got_convert = t.get("convert")
+            got_exclude = t.get("exclude_reason")
+            if exp_convert_null and got_convert is not None:
+                route_bad.append(f"{r['id']}: route=null 이면 convert=null — got {got_convert!r}")
+            if not exp_convert_null and got_convert is None and got_exclude is None:
+                route_bad.append(f"{r['id']}: route={exp_route!r} 이고 exclude_reason=null 이면 convert 는 bool — got null")
+            if not exp_convert_null and got_exclude is not None and got_convert is not False:
+                route_bad.append(f"{r['id']}: route={exp_route!r} 이고 exclude_reason={got_exclude!r} 이면 convert=false — got {got_convert!r}")
+        if route_bad:
+            probs.append(f"ingest.route_rule: {len(route_bad)}행 — {route_bad[:3]}")
+
+    # ingest.relevance_recheck(§13.6) — kci_meta: 메타 행을 다시 읽어 등급·convert 를 재계산해 행과 같음
+    if params.adapter == "kci_meta" and params.meta_index is not None:
+        try:
+            from .adapters import kci_meta as _kci_chk
+            from pathlib import PurePosixPath as _PPPC
+            _meta_parent = str(_PPPC(params.meta_index.path).parent)
+            _data_parent_c = _PPPC(params.meta_index.path).parent.name
+            _conn_c = _kci_chk.open_meta(corpus / params.meta_index.path)
+            _rows_c = _kci_chk.load_rows(_conn_c, params.meta_index.source)
+            _conn_c.close()
+            _ft_idx_c = _kci_chk.build_ft_index(_rows_c, _data_parent_c)
+            relev_bad: list[str] = []
+            cpt_set = set(params.academic_cpt_tiers or [])
+            c_dom_set = set(params.academic_c_tier_domains or [])
+            for r in rows:
+                from .adapters import academic_rules as _ar
+                pdf_rel = rawfiles.nfc(r.get("path", ""))
+                key = pdf_rel[len(_meta_parent) + 1:] if pdf_rel.startswith(_meta_parent + "/") else pdf_rel
+                meta_row = _ft_idx_c.get(key)
+                if meta_row is None:
+                    # 짝 없는 행: convert=False 여야 하고 등급 재계산 불가 → 실패(§13.4 ③)
+                    got_convert = (r.get("triage") or {}).get("convert")
+                    if got_convert is not False:
+                        relev_bad.append(f"{r['id']}: 짝 메타 없음인데 convert={got_convert!r}(False 여야 함)")
+                    continue
+                scores = _ar.score_row(meta_row)
+                row_sc = {**meta_row, **scores}
+                exp_tier, _ = _ar.tier(row_sc)
+                got_tier = (r.get("triage") or {}).get("relevance_tier_meta")
+                if got_tier != exp_tier:
+                    relev_bad.append(f"{r['id']}: relevance_tier_meta {got_tier!r} ≠ 재계산 {exp_tier!r}")
+                dom = _ar.primary_domain(meta_row.get("domains"))
+                in_cpt = exp_tier in cpt_set
+                in_c_dom = (exp_tier == "C" and dom is not None and dom in c_dom_set)
+                is_deleted = (meta_row.get("deleted") == 1)
+                exp_convert = (not is_deleted) and (in_cpt or in_c_dom) and (r.get("triage") or {}).get("exclude_reason") is None
+                got_convert = (r.get("triage") or {}).get("convert")
+                if got_convert != exp_convert:
+                    relev_bad.append(f"{r['id']}: convert {got_convert!r} ≠ 재계산 {exp_convert!r}")
+            # matched = pdf_files 검사: 짝 없는 PDF 가 있으면 measure 차이로 잡음(§13.4 ③)
+            # facts 는 실행 중에는 dict, 단독 postcheck 때는 None → measures.json 에서 읽음
+            if facts is not None:
+                _mj = facts.get("meta_join") or {}
+            else:
+                _meas_path = d / "measures.json"
+                try:
+                    with open(_meas_path, encoding="utf-8") as _mf:
+                        _mj = (json.load(_mf).get("ingest.meta_join")) or {}
+                except (OSError, json.JSONDecodeError):
+                    _mj = {}
+            _pdf_files = _mj.get("pdf_files") if isinstance(_mj, dict) else None
+            _matched = _mj.get("matched") if isinstance(_mj, dict) else None
+            if _pdf_files is not None and _matched is not None and _matched != _pdf_files:
+                relev_bad.append(
+                    f"ingest.meta_join.matched({_matched}) ≠ pdf_files({_pdf_files}) — 짝 없는 PDF 있음"
+                )
+            if relev_bad:
+                probs.append(f"ingest.relevance_recheck: {len(relev_bad)}행 — {relev_bad[:3]}")
+        except Exception as _exc:  # noqa: BLE001
+            probs.append(f"ingest.relevance_recheck: 재계산 중 예외 — {_exc}")
+
+    # ingest.meta_sha256_match(§13.6) — kci_meta: 행 sha256 = 짝 메타 행 ft_sha256(전수)
+    if params.adapter == "kci_meta" and params.meta_index is not None:
+        try:
+            from .adapters import kci_meta as _kci_sha
+            from pathlib import PurePosixPath as _PPPS
+            _meta_parent_s = str(_PPPS(params.meta_index.path).parent)
+            _data_parent_s = _PPPS(params.meta_index.path).parent.name
+            _conn_s = _kci_sha.open_meta(corpus / params.meta_index.path)
+            _rows_s = _kci_sha.load_rows(_conn_s, params.meta_index.source)
+            _conn_s.close()
+            _ft_idx_s = _kci_sha.build_ft_index(_rows_s, _data_parent_s)
+            sha_bad: list[str] = []
+            for r in rows:
+                pdf_rel = rawfiles.nfc(r.get("path", ""))
+                key = pdf_rel[len(_meta_parent_s) + 1:] if pdf_rel.startswith(_meta_parent_s + "/") else pdf_rel
+                meta_row = _ft_idx_s.get(key)
+                if meta_row is None:
+                    # 짝 없는 행 — B1 과 동일, convert=False 를 이미 finish 에서 확인
+                    continue
+                ft_sha = (meta_row.get("ft_sha256") or "").strip()
+                row_sha = r.get("sha256") or ""
+                if not ft_sha:
+                    # ft_sha256 이 빈 값 — 전수 검사 약속에서 빈 값도 실패(§13.6, 고칠 것 1)
+                    sha_bad.append(f"{r['id']}: ft_sha256 이 빈 값(메타 행 오류)")
+                elif row_sha and ft_sha != row_sha:
+                    sha_bad.append(f"{r['id']}: sha256 {row_sha[:12]}… ≠ ft_sha256 {ft_sha[:12]}…")
+            if sha_bad:
+                probs.append(f"ingest.meta_sha256_match: {len(sha_bad)}행 — {sha_bad[:3]}")
+        except Exception as _exc:  # noqa: BLE001
+            probs.append(f"ingest.meta_sha256_match: 재계산 중 예외 — {_exc}")
 
     probs += raw_triage_recheck(rows, params=params, corpus=corpus, threads=threads)
     # ingest.census_closure — 원천을 다시 세어 대조(자기 measure 를 믿지 않음). 표본 실행은 같은 규칙으로 다시 고른 파일 수

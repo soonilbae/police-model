@@ -10,6 +10,7 @@ python -m pmodel_derive toolspec [--check|--write|--sync-copies]
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,8 @@ def _run(
         {"role": "registry", "content_id": reg.content_id},
     ]
     key = F.derivation_key(body, parents)
+    # 외삽 고정 몫(D2-0231, derive.md §14.2): 입력 읽기 직전의 시각·최대 메모리
+    t_read, rss_read = time.monotonic(), F.peak_rss_mb()
     docs = D.read_docs(clean.dir)
     src = sorted({d["source"] for d in docs})
     name = str(
@@ -60,15 +63,21 @@ def _run(
     o = D.derive(docs, units, command, p, input_is_sample=is_sample)
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m.update(D.measures(o, p))
-    # 외삽은 공통 §A3 ③ 꼴 — derive 는 streaming(문서를 흘려 읽음 — 메모리는 표본 peak 그대로)
+    # 외삽은 공통 §A3 판 2 꼴 — derive 는 streaming(메모리는 표본 peak 그대로). 고정 몫: 입력이 표본이면 입력을 읽기
+    # 직전까지, 아니면 표본을 고른 직후까지(전체를 한 번 읽는 일은 표본 크기와 무관). by 는 표본이면 상류의 것
+    fixed_at = t_read if is_sample or o.selected_at is None else o.selected_at
+    fixed_rss = rss_read if is_sample or o.selected_rss_mb is None else o.selected_rss_mb
     m.update(
         F.sample_measures(
             prefix="derive",
             sample=o.sample,
             inputs=[clean, reg],
-            by="후보 항목",
+            by="단위",
             memory_rule="streaming",
             t0=t0,
+            fixed_seconds=round(fixed_at - t0, 3),
+            fixed_rss_mb=fixed_rss,
+            by_from_upstream=True,
         )
     )
     sub = "items" if command == "bench" else "records"

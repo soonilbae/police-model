@@ -9,6 +9,8 @@ stub-a·stub-b·recipe-tiny 는 SC-00 골든 때문에 고치지 않으므로 �
 from __future__ import annotations
 
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,11 +28,13 @@ def _copy_tool(root: Path, src: str, dst: str | None = None) -> Path:
     dst = dst or src
     d = root / "tools" / dst
     shutil.copytree(STUBS / src, d, ignore=_IGN)
-    if dst != src:                       # 이름만 바꾼 사본(stub-c → stub-m)
+    if dst != src:  # 이름만 바꾼 사본(stub-c → stub-m)
         a, b = src.replace("-", "_"), dst.replace("-", "_")
         (d / "src" / f"pmodel_{a}").rename(d / "src" / f"pmodel_{b}")
         for f in [d / "tool.toml", *(d / "src" / f"pmodel_{b}").glob("*.py")]:
-            f.write_text(f.read_text(encoding="utf-8").replace(src, dst).replace(a, b), encoding="utf-8")
+            f.write_text(
+                f.read_text(encoding="utf-8").replace(src, dst).replace(a, b), encoding="utf-8"
+            )
     return d
 
 
@@ -51,17 +55,18 @@ def make_sc_repo(
     tmp_path: Path,
     *,
     name: str = "sc",
-    chain: str | None = None,                       # None | "simple"(s → d) | "deep"(s → m → d)
+    chain: str | None = None,  # None | "simple"(s → d) | "deep"(s → m → d)
     recipe_edit: Callable[[dict], None] | None = None,
     config_edit: Callable[[dict], None] | None = None,
-    toml_edit: dict[str, Callable[[str], str]] | None = None,   # {도구: tool.toml 글 손질}
+    toml_edit: dict[str, Callable[[str], str]] | None = None,  # {도구: tool.toml 글 손질}
     extra_config: dict | None = None,
 ) -> Path:
     """임시 저장소: pmodel.toml · tools/stub-c(+stub-b·stub-m) · recipes/sc · corpus/tiny.  단계 `s`(stub-c make, run r1·r2)."""
     root = Path(tmp_path) / name
     root.mkdir(parents=True)
     (root / "pmodel.toml").write_text(
-        'recipe = "sc"\noutput_dir = "output"\ncorpus_dir = "corpus"\nwork_dir = "work"\n', encoding="utf-8"
+        'recipe = "sc"\noutput_dir = "output"\ncorpus_dir = "corpus"\nwork_dir = "work"\n',
+        encoding="utf-8",
     )
     tools = ["stub-c"]
     _copy_tool(root, "stub-c")
@@ -71,23 +76,29 @@ def make_sc_repo(
     if chain == "deep":
         d = _copy_tool(root, "stub-c", "stub-m")
         t = (d / "tool.toml").read_text(encoding="utf-8")
-        t = t.replace(
-            "[[produces]]",
-            '[[consumes]]\ntype = "smoke_items"\nrole = "suite"\nrequired = true\ncarries_rights = true\naction = "evaluate"\n\n[[produces]]',
-            1,
-        ).replace(
-            "parents = []", 'parents = [{ role = "suite", from = "suite", carries_rights = true }]', 1
-        ).replace(
-            "[parameters]\n",
-            '[parameters]\nsuite = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 산출물 참조" }\n',
-            1,
+        t = (
+            t.replace(
+                "[[produces]]",
+                '[[consumes]]\ntype = "smoke_items"\nrole = "suite"\nrequired = true\ncarries_rights = true\naction = "evaluate"\n\n[[produces]]',
+                1,
+            )
+            .replace(
+                "parents = []",
+                'parents = [{ role = "suite", from = "suite", carries_rights = true }]',
+                1,
+            )
+            .replace(
+                "[parameters]\n",
+                '[parameters]\nsuite = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 산출물 참조" }\n',
+                1,
+            )
         )
         (d / "tool.toml").write_text(t, encoding="utf-8")
         pm = d / "src" / "pmodel_stub_m" / "params.py"
         pm.write_text(
             pm.read_text(encoding="utf-8").replace(
                 "    full_run_approval:",
-                "    suite: dict[str, Any] | None = Field(default=None, json_schema_extra={\"doc\": \"문항 산출물 참조\"})\n    full_run_approval:",
+                '    suite: dict[str, Any] | None = Field(default=None, json_schema_extra={"doc": "문항 산출물 참조"})\n    full_run_approval:',
                 1,
             ),
             encoding="utf-8",
@@ -105,45 +116,83 @@ def make_sc_repo(
     (rd / "gates.toml").write_text("schema_version = 1\n", encoding="utf-8")
 
     cfg = yaml.safe_load((tiny / "config.yaml").read_text(encoding="utf-8"))
-    cfg["stub"] = {"enabled": True, "score": 0.8, "approval": None, "pilot": PILOT_ROWS, "pilot_n": 5}
+    cfg["stub"] = {
+        "enabled": True,
+        "score": 0.8,
+        "approval": None,
+        "pilot": PILOT_ROWS,
+        "pilot_n": 5,
+    }
     cfg.pop("gates_tiny", None)
     cfg["compute"]["external_gpu"]["stages"] = ["s"]
     cfg.update(extra_config or {})
     if config_edit:
         config_edit(cfg)
-    (rd / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    (rd / "config.yaml").write_text(
+        yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
 
     stages: dict[str, Any] = {"s": {"tool": "stub-c", "command": "make", "runs": stub_runs()}}
     if chain == "simple":
         stages["d"] = {
-            "tool": "stub-b", "command": "evaluate",
-            "runs": [{"id": "x", "enabled_by": "stub.enabled", "consumes": {"suite": "art://stub-c/items-r1@gate_passed"},
-                      "outputs": {"results": "results-x"}}],
+            "tool": "stub-b",
+            "command": "evaluate",
+            "runs": [
+                {
+                    "id": "x",
+                    "enabled_by": "stub.enabled",
+                    "consumes": {"suite": "art://stub-c/items-r1@gate_passed"},
+                    "outputs": {"results": "results-x"},
+                }
+            ],
         }
     if chain == "deep":
         stages["m"] = {
-            "tool": "stub-m", "command": "make",
-            "runs": [{"id": "y", "enabled_by": "stub.enabled", "source_entry": "tiny",
-                      "consumes": {"suite": "art://stub-c/items-r1@gate_passed"},
-                      "params_from_config": {"score": "stub.score"}, "outputs": {"items": "items-y"}}],
+            "tool": "stub-m",
+            "command": "make",
+            "runs": [
+                {
+                    "id": "y",
+                    "enabled_by": "stub.enabled",
+                    "source_entry": "tiny",
+                    "consumes": {"suite": "art://stub-c/items-r1@gate_passed"},
+                    "params_from_config": {"score": "stub.score"},
+                    "outputs": {"items": "items-y"},
+                }
+            ],
         }
         stages["d"] = {
-            "tool": "stub-b", "command": "evaluate",
-            "runs": [{"id": "x", "enabled_by": "stub.enabled", "consumes": {"suite": "art://stub-m/items-y@gate_passed"},
-                      "outputs": {"results": "results-x"}}],
+            "tool": "stub-b",
+            "command": "evaluate",
+            "runs": [
+                {
+                    "id": "x",
+                    "enabled_by": "stub.enabled",
+                    "consumes": {"suite": "art://stub-m/items-y@gate_passed"},
+                    "outputs": {"results": "results-x"},
+                }
+            ],
         }
-    rec = {"schema_version": 1, "name": "sc", "requires": {"pmodel-core": ">=0.1,<0.2"}, "stages": stages}
+    rec = {
+        "schema_version": 1,
+        "name": "sc",
+        "requires": {"pmodel-core": ">=0.1,<0.2"},
+        "stages": stages,
+    }
     if recipe_edit:
         recipe_edit(rec)
-    (rd / "recipe.yaml").write_text(yaml.safe_dump(rec, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    (rd / "recipe.yaml").write_text(
+        yaml.safe_dump(rec, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
 
     for d in ("output", "work"):
         (root / d).mkdir()
-    import subprocess
-    import sys
-
-    r = subprocess.run([sys.executable, "-I", str(STUBS / "make_corpus.py"), str(root / "corpus")],
-                       capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [sys.executable, "-I", str(STUBS / "make_corpus.py"), str(root / "corpus")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     if r.returncode != 0:
         raise RuntimeError(r.stderr)
     return root
@@ -152,4 +201,6 @@ def make_sc_repo(
 def with_approval(toml: str) -> str:
     """tool.toml 의 [run] 에 `approval_param = "full_run_approval"` 를 더한다(§5.18.5)."""
     assert "approval_param" not in toml
-    return toml.replace("[run]\nprotocol = 1\n", '[run]\nprotocol = 1\napproval_param = "full_run_approval"\n', 1)
+    return toml.replace(
+        "[run]\nprotocol = 1\n", '[run]\nprotocol = 1\napproval_param = "full_run_approval"\n', 1
+    )

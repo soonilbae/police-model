@@ -12,7 +12,9 @@ import hashlib
 import io
 import json
 import re
+import time
 import uuid
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -272,6 +274,29 @@ def precheck(
         )
         f.append(Finding(item, "input_invalid", f"blocklist {n}: {m}"))
     ctx.block_keys = {str(r["key"]) for r in derived_rows}
+    # inputs.title_coverage(판 2, mix.md §13.1-6) — 제목 열쇠 줄이 있는데 제목을 안 싣는 학습 과제 입력이면 그 열쇠가 조용히 0 이 됨
+    if any(r.get("kind") == "title_answer" for r in derived_rows):
+        for x in ctx.of("derived"):
+            try:
+                has = isinstance(A.read_measures(x.dir).get("derive.titles"), Mapping)
+            except (OSError, ValueError) as e:
+                f.append(
+                    Finding(
+                        "inputs.title_coverage",
+                        "input_invalid",
+                        f"{x.key}: measures 를 읽지 못함 — {e}",
+                    )
+                )
+                continue
+            if not has:
+                f.append(
+                    Finding(
+                        "inputs.title_coverage",
+                        "input_invalid",
+                        f"{x.key}({x.name}): 차단목록에 title_answer 줄이 있는데 이 학습 과제 산출물의 measures 에 "
+                        "derive.titles 가 없음 — 제목을 싣지 않는 derive 판(판 1)이 만든 것이라 제목 열쇠가 걸리지 않음",
+                    )
+                )
     tk = ctx.one("tokenizer")
     ctx.tok_dir = tk.dir / "tokenizer"
     ctx.tokenizer_line = tk.manifest.get("tokenizer_line")
@@ -385,8 +410,13 @@ def precheck(
 # ───────────────────────────── 문서 흐름(실행·postcheck 공용) ─────────────────────────────
 
 
-def dataset_items(x: Input, ctx: Ctx) -> tuple[list[tuple[str, str | None, str, str | None]], int]:
-    """입력 하나의 문서 흐름 → ([(문서 id, 거름 사유 | None, 넣을 글, doc_role)], 표본 전 문서 수). 순서 = 문서 id 순."""
+def dataset_items(
+    x: Input, ctx: Ctx, stats: dict[str, Any] | None = None
+) -> tuple[list[tuple[str, str | None, str, str | None]], int]:
+    """입력 하나의 문서 흐름 → ([(문서 id, 거름 사유 | None, 넣을 글, doc_role)], 표본 전 문서 수). 순서 = 문서 id 순.
+
+    `stats` 를 주면 학습 과제 입력에 한해 채움(판 2): `block_kinds`(차단 적중 종류별 수 — Counter),
+    `records`(표본 뒤 들어온 기록 수)·`with_title`(그중 meta.qa.title 이 있는 수) — 차단으로 빠지기 전 기준."""
     p = ctx.params
     assert p is not None
     allowed = R.allowed_roles(p.context_to_cpt)
@@ -411,9 +441,12 @@ def dataset_items(x: Input, ctx: Ctx) -> tuple[list[tuple[str, str | None, str, 
     else:
         lin = ctx.lineage.get(x.key) or {}
         ex_doc, ex_item = ctx.exclude_doc, ctx.exclude_item
+        kinds: Counter[str] = Counter()
+        with_title = 0
         for r in recs:
             role = (lin.get(r["meta"]["source_doc_id"]) or {}).get("doc_role", "corpus")
-            why = R.derived_drop(
+            with_title += R.has_title(r)
+            why, kind = R.derived_drop_kind(
                 r,
                 block=ctx.block_keys,
                 exclude_doc=ex_doc,
@@ -421,7 +454,12 @@ def dataset_items(x: Input, ctx: Ctx) -> tuple[list[tuple[str, str | None, str, 
                 src_role=role,
                 allowed=allowed,
             )
+            if kind is not None:
+                kinds[kind] += 1
             out.append((r["id"], why, R.plain_render(r), role))
+        if stats is not None:
+            stats["block_kinds"] = kinds
+            stats["records"], stats["with_title"] = len(recs), with_title
     return out, n_all
 
 
@@ -469,7 +507,9 @@ def postcheck(
     out: Path | None = None,
     measures: Mapping[str, Any] | None = None,
     params_raw: Mapping[str, Any] | None = None,
+    timing: dict[str, float] | None = None,
 ) -> Problems:
+    """`timing` 을 주면 `retokenize_seconds`(mix.retokenize 둘레 시간 — 외삽 고정 몫 ②, mix.md §13.2)를 채움. 산출물에는 쓰지 않음."""
     d = Path(artifact_dir)
     out = Path(out) if out is not None else d.parents[2]
     probs: Problems = []
@@ -667,8 +707,12 @@ def postcheck(
     ex_doc = ctx.exclude_doc
     by_name = {x.name: x for x in [*ctx.of("corpus"), *ctx.of("derived")]}
     included: dict[str, dict[str, tuple[int, str, str]]] = {}
+    recount: dict[str, dict[str, Any]] = {}
     for x in by_name.values():
-        items, _n = dataset_items(x, ctx)
+        st: dict[str, Any] = {}
+        items, _n = dataset_items(x, ctx, st)
+        if st:
+            recount[x.name] = st
         included[x.name] = {
             i: (k, t, role)
             for k, (i, why, t, role) in enumerate([it for it in items if it[1] is None])
@@ -710,7 +754,10 @@ def postcheck(
             probs.append(
                 ("binidx.docs_listed", f"{name}: 넣은 문서 목록이 입력 규칙 재적용과 다름")
             )
+    t_rt = time.monotonic()
     probs += retokenize_problems(d, dsets, rows, included, ctx)
+    if timing is not None:
+        timing["retokenize_seconds"] = round(time.monotonic() - t_rt, 3)
     led = meas.get("mix.ledger")
     probs += [("mix.ledger_closure", x) for x in _ledger_problems(led)]
     if isinstance(led, Mapping) and (
@@ -724,8 +771,37 @@ def postcheck(
                 f"장부 out {led.get('out')}·토큰 {(led.get('tokens') or {}).get('out')} ≠ 넣은 문서 {len(rows)}·토큰 {tot}",
             )
         )
+    probs += [("mix.ledger_closure", x) for x in _by_kind_problems(meas, recount)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.no_absolute_paths", x) for x in _abs_problems(d, roots)]
+    return probs
+
+
+def _by_kind_problems(
+    meas: Mapping[str, Any], recount: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """판 2 measure 둘이 입력 규칙 재적용과 같음 — 차단 종류별 수의 합 = 차단 수, title_coverage = 다시 센 값."""
+    probs = []
+    bk = meas.get("mix.blocklist_dropped_by_kind")
+    want_k = {k: 0 for k in R.BLOCK_KIND_ORDER}
+    for st in recount.values():
+        for k, n in st["block_kinds"].items():
+            want_k[k] += n
+    if bk != want_k:
+        probs.append(f"mix.blocklist_dropped_by_kind {bk} ≠ 입력 규칙 재적용 {want_k}")
+    if isinstance(bk, Mapping) and sum(v for v in bk.values() if isinstance(v, int)) != meas.get(
+        "mix.blocklist_dropped"
+    ):
+        probs.append(
+            f"mix.blocklist_dropped_by_kind 의 합 ≠ mix.blocklist_dropped {meas.get('mix.blocklist_dropped')}"
+        )
+    want_t = {
+        n: {"records": st["records"], "with_title": st["with_title"]} for n, st in recount.items()
+    }
+    if meas.get("mix.title_coverage") != want_t:
+        probs.append(
+            f"mix.title_coverage {meas.get('mix.title_coverage')} ≠ 입력 규칙 재적용 {want_t}"
+        )
     return probs
 
 
@@ -765,6 +841,9 @@ def retokenize_problems(
         texts = {k: t for _id, (k, t, _r) in included[name].items()}
         bad = []
         for i in pick:
+            if i not in texts:  # bin 에 문서가 더 있음 — 멈추지 않고 보고
+                bad.append(i)
+                continue
             want = tok.encode(texts[i], add_special_tokens=False).ids + [eos]
             got = B.read_tokens(
                 d / f"{ds['path']}.bin", idx["pointers"][i] // B.ITEMSIZE, idx["lengths"][i]

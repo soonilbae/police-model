@@ -1,0 +1,18 @@
+# 평가만(기준점) — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: eval_only
+description: 학습하지 않음. 들여온 모델을 같은 평가 묶음으로 잼.
+ends: [tiny_baseline]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - tiny_init
+  - tiny_baseline
+planned: [report]
+overrides: {}

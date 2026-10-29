@@ -213,7 +213,14 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     if ctx.hit is not None and knobs is None:
         K.record(out, key, ctx.hit)
         return {checks.ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {checks.ROLE: True}}
+    t_r2 = (
+        time.monotonic()
+    )  # R2 — 입력 문서를 전부 읽어 표본 단위를 고름(외삽 고정 몫, prep.md §16)
     docs, sample = checks.selected_inputs(ctx.text_dir, params, ctx.reg_units, ctx.reg_is_sample)
+    r2_seconds, fixed_rss = (
+        time.monotonic() - t_r2,
+        extrap.rss_now_mb(),
+    )  # 문서 목록이 메모리에 든 직후
     reg_doc_ids = {u["doc_id"] for u in ctx.reg_units}
     part = P.Partial(out, key, STAGE)
     crash_after = _crash_after(knobs)
@@ -270,7 +277,10 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         rss=_peak_rss_mb(),
         knobs=knobs,
     )
-    probs = checks.postcheck(w.path, out=out, measures=meas, params_raw=body["params"])
+    timing: dict[str, float] = {}
+    probs = checks.postcheck(
+        w.path, out=out, measures=meas, params_raw=body["params"], timing=timing
+    )
     if probs:
         raise Fail(
             "postcheck_failed",
@@ -289,14 +299,26 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     meas["prep.peak_rss_mb"] = _peak_rss_mb()
     if sample is not None:
         ins = [(ctx.text_m, ctx.text_dir), (ctx.reg_m, ctx.reg_dir)]
+        inputs_sample = any(A.is_sample(m, d) for m, d in ins)
+        # 고정 몫(prep.md §16): 통제 입력 준비(t0 → R1 시작)는 늘 고정. 입력 읽기 R1·R2·R3 는 입력이 표본이 아닐 때만
+        # 고정(표본이면 읽기도 표본 크기에 비례 — 비율을 이어받는 경우, extrap.extrapolate 의 inherited 와 같은 조건)
+        taken, total = sample.get("units_taken") or 0, sample.get("units_in") or 0
+        inherits = bool(inputs_sample and taken and total / taken == 1.0)
+        fixed = (ctx.r1_started or t0) - t0
+        if not inherits:
+            fixed += ctx.r1_seconds + r2_seconds + timing.get("r3_seconds", 0.0)
+        up = extrap.upstream_basis(ins)
         meas["prep.extrapolated_full"] = extrap.extrapolate(
             sample,
             by="문서",
             wall=meas["prep.wall_seconds"],
             peak=meas["prep.peak_rss_mb"],
             base=base_rss,
-            inputs_sample=any(A.is_sample(m, d) for m, d in ins),
-            upstream=extrap.upstream_ratio(ins),
+            inputs_sample=inputs_sample,
+            upstream=up[0] if up else None,
+            upstream_by=up[1] if up else None,
+            fixed_seconds=fixed,
+            fixed_rss_mb=fixed_rss,
         )
     (w.path / M.MEASURES_NAME).write_text(
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"

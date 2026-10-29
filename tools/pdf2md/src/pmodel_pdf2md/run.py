@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import concurrent.futures.process
 import hashlib
 import importlib
 import json
+import multiprocessing
 import os
 import resource
 import sys
@@ -35,7 +38,7 @@ from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from ._vendor import partial as P
 from .meaning import MEASURES_MEANING
-from .merge import TEXT_KINDS, PageOut, merge_page
+from .merge import TEXT_KINDS, PageOut, merge_page, reclassify_band_blocks
 from .model import EngineJob, PageLayer, TriageConfig, exclude_reason_for
 from .params import CACHE_IGNORE, CONTRACT_VERSION, ConvertParams
 
@@ -97,6 +100,7 @@ class Side:
     gpu_seconds: float = 0.0
     page_size_mismatch: list[int] = field(default_factory=list)
     page_size_unknown: int = 0
+    parts_reclassified: dict = field(default_factory=dict)  # 계약 판 2: 띠 바로잡기 통계 dict
 
 
 # ───────────────────────────── 엔진·판정(묶음 A) 접점 ─────────────────────────────
@@ -381,6 +385,19 @@ def prepare(row: dict[str, Any], p: ConvertParams, ctx: C.Ctx, versions: dict[st
     )
 
 
+def _drop_processing_counts(side: Side) -> None:
+    """문서 단위 검사로 격리된 문서의 처리 중 셈을 지움(measure = 레코드에 남은 결과의 합 — 계약 §2.6 「measure 의 셈 범위」).
+    엔진을 부른 사실(engine_called·engine·gpu_seconds·post_ocr·unknown_types)과 쪽 판정·파일 판정은 그대로 — 격리 수는 doc_check 가 센다."""
+    side.stats = {}
+    side.stripped_by_kind = {}
+    side.parts_reclassified = {}
+    side.labels = {}
+    side.columns = {}
+    side.pages_blank = 0
+    side.low_output = 0
+    side.page_size_mismatch = []
+
+
 def finish(prep: Prep, out: Any, p: ConvertParams, ctx: C.Ctx) -> tuple[dict[str, Any], Side]:
     """§3.4~§3.6 — 엔진 결과(out = EngineOutcome | None) → 병합·렌더·문서 단위 검사."""
     rec, side, tri, by_page = prep.rec, prep.side, prep.tri, prep.layers
@@ -463,6 +480,13 @@ def finish(prep: Prep, out: Any, p: ConvertParams, ctx: C.Ctx) -> tuple[dict[str
         st.update(po.stats)
         by_kind.update(po.stripped_by_kind)
         pages_out.append(po)
+    # 계약 판 2: 띠 바로잡기(§3.4.1) — 쪽 부속으로 옮긴 블록을 집계
+    band_stats = reclassify_band_blocks(pages_out)
+    side.parts_reclassified = band_stats
+    # pdf2md.parts 에도 반영: 옮긴 블록의 역할별 수를 st 에 더함
+    for _role, _cnt in (band_stats.get("by_role") or {}).items():
+        st[f"part_{_role}"] = st.get(f"part_{_role}", 0) + _cnt
+
     per_page = {
         po.page: Q.nonspace_count(
             [b.text for b in po.blocks]
@@ -515,6 +539,8 @@ def finish(prep: Prep, out: Any, p: ConvertParams, ctx: C.Ctx) -> tuple[dict[str
     )
     bad = C.doc_check(rec, by_page)
     if bad:
+        # measure 는 레코드에 남은 결과만 셈 — 격리된 문서의 처리 중 셈은 뺌(격리 수는 doc_check_failures)
+        _drop_processing_counts(side)
         side.doc_check = sorted(bad)
         name = sorted(bad)[0]
         rec = _fail_record(rec, f"doc_check:{name}", "; ".join(bad[name])[:DETAIL_MAX])
@@ -531,6 +557,102 @@ def _sum(d: list[dict[str, int]]) -> dict[str, int]:
     for x in d:
         c.update(x)
     return dict(sorted(c.items()))
+
+
+def _n_workers() -> int:
+    """D2-0226 ③ — 문서 단위 병렬 프로세스 수: min(CPU 코어, env 상한, 64).
+    64 상한: v1 의 805 스레드 사고 방지(§13). env PMODEL_PDF2MD_WORKERS = 없으면 코어 수.
+    이 값은 실행 환경 변수이므로 content_id·cache_ignore·derivation_key 에 포함하지 않음."""
+    cpu = os.cpu_count() or 1
+    cap = int(os.environ.get("PMODEL_PDF2MD_WORKERS") or 0) or cpu
+    return min(cpu, cap, 64)
+
+
+def _cancel(futs: list[Any]) -> None:
+    for f in futs:
+        f.cancel()
+
+
+def _prepare_one(
+    row: dict[str, Any], p: ConvertParams, ctx: C.Ctx, versions: dict[str, str]
+) -> Prep:
+    """프로세스 풀 일꾼 — prepare 래핑(D2-0226 ③). 모듈 최상위 함수: ProcessPoolExecutor(spawn) 에서 피클 가능해야 함.
+    입력 파일 자체의 문제(손상·암호 등)는 prepare 가 레코드로 적음. 그 밖의 예외(프로그래밍 오류·환경 문제)는 레코드로 바꾸지 않고
+    그대로 올려 실행 실패(internal_error, 끝 코드 1)로 끝낸다 — 결함이 「추출 실패 파일 몇 편」으로 묻히지 않게(계약 §2.5)."""
+    return prepare(row, p, ctx, versions)
+
+
+def _finish_one(prep: Prep, out: Any, p: ConvertParams, ctx: C.Ctx) -> tuple[dict[str, Any], Side]:
+    """프로세스 풀 일꾼 — finish 래핑(D2-0226 ③). 문서 단위 검사 위반은 finish 가 그 문서만 격리 레코드로 적음.
+    그 밖의 예외는 레코드로 바꾸지 않고 그대로 올려 실행 실패(internal_error)로 끝낸다(_prepare_one 과 같음)."""
+    return finish(prep, out, p, ctx)
+
+
+def _build_prior_ocr_measure(recs: list[dict[str, Any]], p: ConvertParams) -> dict[str, Any]:
+    """pdf2md.prior_ocr_only 계측(계약 판 2, params.revive_prior_ocr_only 세 가지 모드)."""
+    mode_val = p.revive_prior_ocr_only
+    if mode_val is None:
+        return {
+            "computed": False,
+            "mode": None,
+            "flagged": None,
+            "excluded": None,
+            "revived": None,
+            "also_new_rule": None,
+        }
+    flagged = sum(1 for r in recs if "prior_ocr_only" in r["triage"]["flags"])
+    # excluded: 옛 규칙에 의해 제외된 것(file_class == "prior_ocr_only" 로 판별)
+    excluded = sum(1 for r in recs if r["quality"].get("file_class") == "prior_ocr_only")
+    # revived: 옛 규칙에 걸렸지만 새 규칙에 의해 제외되지 않아 살아남은 것(mode=true 일 때)
+    revived = (
+        sum(
+            1
+            for r in recs
+            if "prior_ocr_only" in r["triage"]["flags"]
+            and r["triage"].get("exclude_reason") is None
+        )
+        if mode_val is True
+        else 0
+    )
+    # also_new_rule: 옛 규칙 flag 가 있으면서 새 규칙(scan_only 등)으로도 제외된 것
+    also_new_rule = sum(
+        1
+        for r in recs
+        if "prior_ocr_only" in r["triage"]["flags"]
+        and r["quality"].get("file_class") != "prior_ocr_only"
+        and r["triage"].get("exclude_reason") is not None
+    )
+    return {
+        "computed": True,
+        "mode": "revive" if mode_val is True else "exclude",
+        "flagged": flagged,
+        "excluded": excluded,
+        "revived": revived,
+        "also_new_rule": also_new_rule,
+    }
+
+
+def _aggregate_parts_reclassified(sides: list[Side]) -> dict:
+    """여러 문서의 parts_reclassified dict 를 합산(계약 §2.6)."""
+    total_blocks = 0
+    total_docs = 0
+    by_role: Counter = Counter()
+    by_kind: Counter = Counter()
+    total_kept = 0
+    for s in sides:
+        d = s.parts_reclassified or {}
+        total_blocks += d.get("blocks", 0)
+        total_docs += d.get("docs", 0)
+        by_role.update(d.get("by_role") or {})
+        by_kind.update(d.get("by_kind") or {})
+        total_kept += d.get("kept_first_heading", 0)
+    return {
+        "blocks": total_blocks,
+        "docs": total_docs,
+        "by_role": dict(by_role),
+        "by_kind": dict(by_kind),
+        "kept_first_heading": total_kept,
+    }
 
 
 def build_measures(
@@ -643,7 +765,23 @@ def build_measures(
         "pdf2md.line_ends": {
             "recorded": sum(len(r["line_ends"]) for r in recs),
             "engine_spaces_removed": st.get("engine_spaces_removed", 0),
+            "hyphen_breaks": st.get("hyphen_breaks", 0),  # 계약 판 2
+            "hyphens_restored": st.get("hyphens_restored", 0),  # 계약 판 2
+            "reports": 0,  # 사후 검사가 채움(D2-0242)
+            "report_files": 0,
+            "report_by_kind": {},
+            "serious": 0,
         },
+        "pdf2md.inline_spaces": {  # 계약 판 2
+            "from_raw": st.get("inline_spaces_from_raw", 0),
+            "from_generated": st.get("inline_spaces_from_generated", 0),
+            "restored": st.get("inline_spaces_restored", 0),
+            "engine_removed": st.get("inline_spaces_engine_removed", 0),
+            "engine_judged": st.get("inline_spaces_engine_judged", 0),
+            "letterspaced": st.get("inline_spaces_letterspaced", 0),
+        },
+        "pdf2md.parts_reclassified": _aggregate_parts_reclassified(sides),  # 계약 판 2
+        "pdf2md.prior_ocr_only": _build_prior_ocr_measure(recs, p),  # 계약 판 2
         "pdf2md.parts": {
             k: st.get(f"part_{k}", 0)
             for k in (
@@ -734,7 +872,7 @@ def sample_measure(
 
 
 def peak_rss_mb() -> float:
-    """자기 + 기다린 하위 프로세스 가운데 최대(ru_maxrss, KB) 합 — 엔진 하위 프로세스 포함의 근사(프로세스 나무 PSS 합 아님)."""
+    """자기 + 이미 거둔 하위 프로세스 가운데 최대(ru_maxrss, KB) 합 — 엔진 프로세스는 아직 살아 있을 때 재므로 들지 않음(프로세스 나무 합 아님)."""
     me = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     ch = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     return round((me + ch) / 1024.0, 1)
@@ -759,17 +897,9 @@ def _write_shards(d: Path, recs: list[dict[str, Any]]) -> None:
         )
 
 
-def _read_layers_fn(ctx: C.Ctx) -> Any:
-    tl = _mod("textlayer")
-
-    def read(row: dict[str, Any], pages: list[int]) -> dict[int, PageLayer] | None:
-        try:
-            path = (ctx.corpus_dir or Path(".")) / (row.get("path_on_disk") or row["path"])
-            return {L.page: L for L in tl.read_pages(path, pages)}
-        except Exception:  # noqa: BLE001 — 다시 읽지 못함은 검사 실패로 적음
-            return None
-
-    return read
+def _read_layers_fn(ctx: C.Ctx) -> C.LayerReader:
+    """산출물 사후 검사가 원문 텍스트층을 다시 읽는 함수(피클 가능 — 문서 단위 병렬 재독용)."""
+    return C.LayerReader(ctx.corpus_dir)
 
 
 def convert(
@@ -887,6 +1017,7 @@ def _convert(
         return {ROLE: hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
     part = P.Partial(out, key, COMMAND)
     crash_after = int(os.environ.get("PMODEL_PDF2MD_CRASH_AFTER") or 0)
+    n_workers_run = _n_workers()  # 문서 풀·사후 검사 프로세스 수(실행 문맥에 기록)
     recs: list[dict[str, Any]] = []
     sides: list[Side] = []
     fresh = 0
@@ -905,11 +1036,58 @@ def _convert(
             continue
         part.claim(cname, sig)
         lines = []
-        preps = [prepare(row, params, ctx, versions) for row in chunk]
+        # D2-0226 ③: 문서 단위 병렬 처리 — spawn ProcessPool(GIL 우회 + pdfium 상태 비상속).
+        # n_workers == 1 이면 풀 없이 직접 실행(시험 기준선 · 재현 가능성 보장).
+        n_workers = n_workers_run
+        _use_pool = n_workers > 1 and len(chunk) > 1
+
+        # ① prepare (쪽 판정·텍스트층 읽기) — 프로세스 풀
+        if _use_pool:
+            _mp_ctx = multiprocessing.get_context("spawn")
+            try:
+                with concurrent.futures.ProcessPoolExecutor(
+                    max_workers=n_workers, mp_context=_mp_ctx
+                ) as pool:
+                    # submit 으로 제출 후 순서 보존(입력 순서 == 결과 순서)
+                    futs = [pool.submit(_prepare_one, row, params, ctx, versions) for row in chunk]
+                    try:
+                        preps = [f.result() for f in futs]
+                    except BaseException:
+                        _cancel(futs)  # 일꾼 예외는 실행 실패로 올림 — 남은 문서를 더 돌리지 않음
+                        raise
+            except concurrent.futures.process.BrokenProcessPool:
+                # 일꾼 프로세스 비정상 종료(세그폴트 등) → 이 청크를 직렬로 재시도
+                preps = [_prepare_one(row, params, ctx, versions) for row in chunk]
+        else:
+            preps = [_prepare_one(row, params, ctx, versions) for row in chunk]
+
+        # ② 엔진 — 부모 프로세스에서 한 번에(세션·GPU 상태 공유)
         jobs = [j for j in (x.job() for x in preps) if j is not None]
         outs = {o.job_id: o for o in session.run_many(jobs)} if jobs else {}
-        for x in preps:
-            rec, side = finish(x, outs.get(x.rec["id"]), params, ctx)
+
+        # ③ finish (병합·렌더·문서 검사) — 프로세스 풀
+        if _use_pool:
+            try:
+                with concurrent.futures.ProcessPoolExecutor(
+                    max_workers=n_workers, mp_context=_mp_ctx
+                ) as pool:
+                    futs = [
+                        pool.submit(_finish_one, prep, outs.get(prep.rec["id"]), params, ctx)
+                        for prep in preps
+                    ]
+                    try:
+                        results = [f.result() for f in futs]
+                    except BaseException:
+                        _cancel(futs)
+                        raise
+            except concurrent.futures.process.BrokenProcessPool:
+                results = [
+                    _finish_one(prep, outs.get(prep.rec["id"]), params, ctx) for prep in preps
+                ]
+        else:
+            results = [_finish_one(prep, outs.get(prep.rec["id"]), params, ctx) for prep in preps]
+
+        for x, (rec, side) in zip(preps, results, strict=True):
             x.layers = {}
             recs.append(rec)
             sides.append(side)
@@ -1015,7 +1193,15 @@ def _convert(
         origin=bundle.get("origin") or {},
         paths=paths,
         re_run=f"pmodel tool {TOOL} {COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
-        params_ignored={k: pd[k] for k in CACHE_IGNORE},
+        # 실행 문맥(정체성 밖): 일꾼 수는 파라미터가 아니라 도구가 정함 — 실제로 쓴 값을 여기에 남김(D2-0226 ③·M6).
+        # document_pool_workers = 문서 풀 프로세스 수(상한 min(코어, env PMODEL_PDF2MD_WORKERS, 64)), max_concurrent_documents =
+        # 청크(CHUNK_FILES 파일) 안에서만 병렬이라 동시에 처리되는 문서 수의 상한, postcheck_pool_workers = 산출물 재독 검사 프로세스 수.
+        params_ignored={
+            **{k: pd[k] for k in CACHE_IGNORE},
+            "document_pool_workers": n_workers_run,
+            "max_concurrent_documents": min(n_workers_run, CHUNK_FILES),
+            "postcheck_pool_workers": min(n_workers_run, len(chosen)),
+        },
         dotlist=None,
     )
     post = C.postcheck(
@@ -1028,6 +1214,7 @@ def _convert(
                 "engine_versions"
             ),  # precheck 가 잰 판(엔진 세션 판과 대조)
             measure_names=MEASURE_NAMES,
+            workers=n_workers_run,
         ),
     )
     bad = C.failed(post)

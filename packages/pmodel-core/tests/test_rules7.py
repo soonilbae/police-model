@@ -492,6 +492,110 @@ def test_r5_split_index_shape(tmp_path):
     )
 
 
+# ── R5 meta_index 꼴 검사(§13.4 ①·§13.10 표·spine.md §4 R5) — 로드 시점 ────
+
+HEX64 = "e00d81f116daed715b62ed520aa0f0dc05ce21411dcafb5d8d309464a6f179d3"
+_MI_OK = f'meta_index = {{ path = "policecorpus/data/corpus.sqlite", sha256 = "{HEX64}", source = "kci" }}\n'
+
+
+def test_r5_meta_index_accepted(tmp_path):
+    """올바른 meta_index 는 로드 때 통과하고 source_entry_params 로 옮겨진다."""
+    reg = _reg(tmp_path, _MI_OK, into="doc_gen")
+    assert reg.problems == ()
+    p, origin = C.source_entry_params(reg, "doc_gen")
+    assert "meta_index" in p, p
+    assert origin["meta_index"] == "recipe"
+    mi = p["meta_index"]
+    assert mi["path"] == "policecorpus/data/corpus.sqlite"
+    assert mi["sha256"] == HEX64
+    assert mi["source"] == "kci"
+
+
+def test_r5_meta_index_shape_rejected(tmp_path):
+    """꼴이 틀리면 로드 때 problems 에 올라간다(run 을 쓰지 않아도)."""
+    # 키가 모자람
+    p = tmp_path / "s_bad.toml"
+    p.write_text(
+        (tmp_path / "s_bad.toml").parent.parent.__str__(),  # unused, 아래에서 직접 씀
+    )
+    p = tmp_path / "s_bad.toml"
+
+    def _load(extra: str) -> C.SourceRegistry:
+        src = _reg(tmp_path, extra, into="doc_gen")
+        return src
+
+    # 키가 모자람(path 빠짐)
+    r1 = _load(f'meta_index = {{ sha256 = "{HEX64}", source = "kci" }}\n')
+    assert any("세 키의 표" in x for x in r1.problems), r1.problems
+
+    # 여분 키 있음
+    r2 = _load(
+        f'meta_index = {{ path = "a/b.sqlite", sha256 = "{HEX64}", source = "kci", extra = 1 }}\n'
+    )
+    assert any("세 키의 표" in x for x in r2.problems), r2.problems
+
+    # sha256 이 짧음
+    r3 = _load('meta_index = { path = "a/b.sqlite", sha256 = "ABC", source = "kci" }\n')
+    assert any("meta_index.sha256" in x for x in r3.problems), r3.problems
+
+    # sha256 이 대문자 포함
+    r4 = _load(
+        'meta_index = { path = "a/b.sqlite", '
+        'sha256 = "E00D81F116DAED715B62ED520AA0F0DC05CE21411DCAFB5D8D309464A6F179D3", '
+        'source = "kci" }\n'
+    )
+    assert any("meta_index.sha256" in x for x in r4.problems), r4.problems
+
+    # path 가 빈 문자열
+    r5 = _load(f'meta_index = {{ path = "", sha256 = "{HEX64}", source = "kci" }}\n')
+    assert any("meta_index.path" in x for x in r5.problems), r5.problems
+
+    # source 가 빈 문자열
+    r6 = _load(f'meta_index = {{ path = "a/b.sqlite", sha256 = "{HEX64}", source = "" }}\n')
+    assert any("meta_index.source" in x for x in r6.problems), r6.problems
+
+
+@pytest.mark.parametrize(
+    "path, ok",
+    [
+        # ── 통과 케이스 ──
+        ("policecorpus/data/corpus.sqlite", True),
+        ("sub/dir/index.db", True),
+        # ── 거부 케이스(음성 대조) — 절대경로 ──
+        ("/abs/corpus/data.sqlite", False),
+        ("/corpus.sqlite", False),
+        # ── 거부 케이스(음성 대조) — '..' 성분 ──
+        ("corpus/../other/data.sqlite", False),
+        ("../parent/data.sqlite", False),
+        ("a/b/../../c/data.sqlite", False),
+    ],
+)
+def test_r5_meta_index_path_relative(tmp_path, path, ok):
+    """meta_index.path 가 절대경로·'..' 성분이면 로드 때 거부, 상대경로는 통과."""
+    reg = _reg(
+        tmp_path,
+        f'meta_index = {{ path = "{path}", sha256 = "{HEX64}", source = "kci" }}\n',
+        into="doc_gen",
+    )
+    if ok:
+        assert reg.problems == (), reg.problems
+    else:
+        assert any("meta_index.path" in x for x in reg.problems), reg.problems
+        bad_reason = "절대경로" if path.startswith("/") else ".."
+        assert any(bad_reason in x for x in reg.problems), reg.problems
+
+
+def test_r5_meta_index_does_not_affect_other_entries(tmp_path):
+    """meta_index 가 있는 항목의 검사가 없는 다른 항목에 영향을 주지 않는다."""
+    # doc_gen 에 meta_index 를 더해도 qa_gen 의 problems 가 늘지 않는다
+    reg_without = _reg(tmp_path, "", into="doc_gen")
+    reg_with = _reg(tmp_path, _MI_OK, into="doc_gen")
+    assert reg_without.problems == reg_with.problems == ()
+    # qa_gen 항목의 source_entry_params 에 meta_index 가 없다
+    p_qa, _ = C.source_entry_params(reg_with, "qa_gen")
+    assert "meta_index" not in p_qa
+
+
 @pytest.mark.parametrize(
     "field, ok",
     [

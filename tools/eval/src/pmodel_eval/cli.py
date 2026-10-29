@@ -154,6 +154,14 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         )
     enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
     tier = plan.tier or "main"
+    # 외삽 고정 몫(eval.md §13) — t0 → S.score 직전(precheck·봉인 확인·엔진 import·모델·토크나이저 적재)에서 문항에 비례하는 몫을 뺌:
+    # 고른 문항마다 하는 거름(길이 점검)은 늘 빼고, suite 가 표본이면 문항 읽기도 뺌(표본이 아니면 suite 전체를 읽으므로 고정)
+    pre_score = time.monotonic()
+    fixed_rss = extrap.rss_now_mb()  # 모델·토크나이저를 올린 뒤
+    suite_is_sample = M.is_sample_artifact(plan.suite_m, plan.suite_dir)
+    fixed_seconds = (
+        (pre_score - t0) - plan.filter_seconds - (plan.read_seconds if suite_is_sample else 0.0)
+    )
     rows = S.score(plan.kept, tier, scorer, enc, ci_seed=p.ci_seed)
     agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
     peak = scorer.peak_gpu_mb()
@@ -209,6 +217,7 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     )
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
+        up = extrap.upstream_basis(ins)
         measures["eval.extrapolated_full"] = extrap.extrapolate(
             measures["eval.sample"],
             by="문항",
@@ -216,7 +225,10 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
             peak=measures["eval.peak_rss_mb"],
             base=base_rss,
             inputs_sample=any(M.is_sample_artifact(m, d) for m, d in ins),
-            upstream=extrap.upstream_ratio(ins),
+            upstream=up[0] if up else None,
+            upstream_by=up[1] if up else None,
+            fixed_seconds=max(fixed_seconds, 0.0),
+            fixed_rss_mb=fixed_rss,
         )
     body = checks.resolved_body(p)
     M.write_resolved_config(w.path, body=body)

@@ -4,6 +4,8 @@
 >
 > **정본의 갈래**: `tools/eval/tool.toml`(구현됨 — 처음 초안은 §8), types.toml `eval_results`·`eval_suite`(입력). 값은 config `bench.mcq_position`·`eval.bootstrap_n`. **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/eval/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전 — GPU 단계 환경 준비(vertical-slice §A2.1) 뒤. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
+> **판 2 일부(2026-10-25, H6 앞 정리 회차 — D2-0231, 계약 문안만 — 구현은 다음 회차)**: **외삽 고정 몫**만(§13). 규칙·산출물 바이트는 바뀌지 않으므로 `contract_version` 은 **1 그대로**(measures 만 바뀜). 겹치는 곳은 §13 이 이깁니다.
+
 ## 1. 하는 일 — 판 1 과 뒤로
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
@@ -154,6 +156,11 @@ network = false
 | EV-06 | evaluate = deny 인 suite → `rights_action_denied` | — |
 | EV-07 | baseline(ckpt 산출)과 track(cpt 산출)의 bundle 이 같은 suite content_id·같은 문항 집합(VL-12) | — |
 | EV-08 | workspace 환경에서 entry·checks·params import 됨, 실행 → `engine_missing` | — |
+| EV-09 | **고정 몫 외삽(§13)**: 표본 실행의 `eval.extrapolated_full` 에 `fixed_seconds`·`fixed_rss_mb`, `wall_seconds = fixed + (표본 − fixed) × ratio`, 표본 시간보다 작지 않음. 가짜 엔진(EV-02)의 적재에 지연을 두면 `fixed_seconds` ≥ 그 지연 | 고정 몫을 비율에 곱하는 판 1 셈 대역 → 지연이 비율만큼 곱해져 기대보다 훨씬 크게 나와 잡힘 |
+| EV-10 | **고정 끝 표지**: 고정 구간은 `S.score` 호출 **직전**에서 끝남 — 채점 쪽에 지연을 두면(가짜 엔진의 `score` 대역) `fixed_seconds` 에 안 들어가고 비율을 곱함 | 고정 끝을 `S.score` 뒤(집계 뒤)로 잡은 구현 → 채점 지연이 고정에 들어가 잡힘 |
+| EV-11 | **문항 읽기는 고정이 아님(입력이 표본일 때)**: suite 가 표본 산출물이면 문항 읽기·거름 시간이 `fixed_seconds` 에서 빠지고 `inherited = true`, `basis.by` = 상류 `by`. suite 가 표본이 아니면(스스로 `limit`) 문항 읽기는 고정에 듦 | 문항 읽기를 늘 고정으로 넣은 구현 → 읽기에 둔 지연이 `fixed_seconds` 에 들어가 잡힘 |
+| EV-12 | **정체성 불변**: 측정(시간·메모리)만 다르면 `content_id` 가 같음(소스가 달라 `derivation_key` 가 바뀌면 본문에 실린 키 때문에 달라짐 — §13 판 올림 문단), `contract_version = 1` | 산출물에 측정 값을 넣은 구현 → content_id 가 갈라져 잡힘 |
+| EV-13 | **재기록 금지**: `fixed_seconds`·`fixed_rss_mb` 는 `extrapolated_full` 안에만 있고 params·resolved_config 에 없음 | 정체성 쪽에 넣은 구현 → `artifact.resolved_config` 검사가 잡음 |
 
 ## 10. 선행 연구 비교
 
@@ -175,3 +182,27 @@ network = false
 - **v1 에서 가져온 것/버린 것**(`dsm/tools/harness/likelihood.py`·`perplexity.py`): 가져옴 — 동점이면 첫 후보, 보기 본문이 아니라 표기(문자) 우도, 문항별 기록(로그 확률까지), 부트스트랩 CI, BPB 분모 = UTF-8 바이트. 버림 — 후보 토큰 길이 불균일·절단을 「위반」으로 빼는 규칙(판 1 계약은 이어쓰기를 따로 인코딩하고 자르지 않음), 데이터에서 유도한 CI 시드(계약은 `ci_seed` 파라미터), 프롬프트 최적화·모델별 다른 틀.
 - **2회차(2026-10-23, D2-0189 ⑬⑱⑲·D2-0191 ③)**: 시험 손잡이 `PMODEL_EVAL_ENGINE=fake`(`engines/fake.py` — 이어쓰기 토큰 로그 확률 = −1 − 9·u, u = sha256(canonical(앞 id 전부 + [토큰])) 앞 8바이트 ÷ 2⁶⁴, torch 없이 workspace 환경에서 cli 전 경로가 돎 — 가중치 이름·모양 대조와 GPU·메모리 검사만 건너뜀)·`PMODEL_EVAL_BREAK`, 둘 다 `knobs.py` 한 자리에서 읽고 켜지면 `eval.test_knobs`·캐시 포인터 안 씀; 길이 초과 = 순환·이어쓰기 가운데 하나라도 (프롬프트 + 이어쓰기 토큰) > `max_position_embeddings` 면 문항째 뺌 → `bundle.dropped_items[{item_id, reason: prompt_too_long}]`·`eval.ledger.dropped.prompt_too_long`(ledger out = 채점한 문항), `results.items_match_suite` = 묶음 − dropped; postcheck `eval.ledger_closure`(보존식 + dropped.prompt_too_long = dropped_items 수); `input_is_sample` 은 `--limit`. `tools/eval/README.md`.
 - **3회차(2026-10-23, D2-0194 ③④⑤⑦)**: recovery 문안 — `sealed_access_denied` = §A5 문안, `engine_missing` = §A2.1 문안, `param_value_not_implemented` = §A5 꼴. 외삽 = `{basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항, inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak), memory_rule: streaming, base_rss_mb}`, 비율 1 이고 입력이 표본이면 상류 비율 이어받음(없으면 null + `eval.sample.no_extrapolation`). 장부 `unit` = 「문항」. `--precheck-only` 실패 → `<run_dir>/precheck.json`.
+
+## 13. 판 2 — 외삽 고정 몫(2026-10-25, D2-0231)
+
+공통 §A3 판 2(고정 몫 셈·`by`·재기록 금지)를 따릅니다. **왜**: 판 1 은 파이썬·torch import 와 모델·토크나이저 적재 몫까지 비율로 곱했습니다. 표본(문항 20~31 개)의 도구 시간이 8.1~9.5 초뿐이라 그 대부분이 고정 몫인데 ratio 2296 을 곱해 18,674~21,714 초(≈ 5.2~6.0 시간)가 나왔습니다(㉡ `output/eval/*/*/measures.json` 네 줄).
+
+**셈**:
+- **`fixed_seconds`** = t0(= `main()` 첫 줄 — `eval.wall_seconds` 의 t0) → **`S.score` 호출 직전**(㉡ `cli.run_evaluate` 의 `S.score(...)` 줄 — precheck·봉인 확인·엔진 import·모델 적재·토크나이저 적재까지)에서 **문항 읽기·거름 시간을 뺀 값**. 단 suite 가 표본 산출물이 아니면(스스로 `limit` 으로 앞 N 문항을 고르는 실행 — suite 전체를 읽음) 문항 읽기도 고정에 들어감(표본 크기와 무관하게 전체를 읽으므로). 문항 읽기 둘레는 `checks.precheck` 안에서 재서 돌려줌(산출물에는 쓰지 않음).
+- 채점(`S.score`)·집계(`S.aggregate` — 부트스트랩이 문항 수에 비례)는 비율을 곱하는 쪽. 사후 검사는 표본 시간에 들지 않음(판 1 과 같은 자리 — `eval.wall_seconds` 는 사후 검사 앞까지, 알려진 한계는 공통 §A3 판 2).
+- **`fixed_rss_mb`** = `S.score` 직전의 프로세스 메모리(모델·토크나이저를 올린 뒤). `memory_rule` 은 판 1 그대로 `streaming`(기록만). GPU 쪽은 `eval.peak_gpu_mb` 그대로이고 외삽하지 않음.
+- **`by`**: 스스로 고른 비율이면 `"문항"`, 이어받으면 상류 `by`(㉡ 파일럿에서 `by = 문항`, ratio 2296 은 문서 수의 비율 — 이름만 문항이라 사람이 틀리게 읽음. 이어받으면 이 문제가 풀림. 비율을 곱하는 문서/문항의 어긋남 자체(V2-02 와 이어짐)는 이 회차 밖).
+- 이 도구의 `extrap.py` 는 prep·mix 와 함수 꼴이 같은 별개 사본(prep.md §16 구현 지시) — 같은 셈을 넣음.
+
+**알려진 효과**(㉠ 거친 산수 — 고정을 6~7 초로 가정하면 표본 시간 8.1~9.5 초 가운데 채점이 약 1~3.5 초뿐이고, 그에 ratio 2296 을 곱하면 외삽 시간이 대략 0.7~2.3 시간. 표본이 20~31 문항이라 기울기를 믿을 수 없으므로 **확정 값이 아님** — 파일럿 재실행에서 data-engineer 가 새 외삽과 실측을 대조).
+
+**판 올림**: 없음(`contract_version = 1`). measures 만 바뀌고 `measures.json` 은 content_id 에서 빠집니다(EV-12). 소스가 바뀌어 `derivation_key` 의 소스 digest 가 바뀌면 캐시가 한 번 빗나가고, `bundle.json`·`eval_trace.jsonl` 이 `derivation_key` 를 본문에 싣기 때문에(§2 9번) content_id 도 달라집니다(허용 — 소스가 다르면 같은 입력이어도 다른 산출물로 봄. 측정만 달라지는 경우는 같은 content_id). [정정 2026-10-25: 처음 문안 「같은 content_id」는 9번과 어긋났음 — 시험 EV-12 가 발견]
+
+**구현 지시(다음 회차 tool-builder)**:
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/eval/src/pmodel_eval/extrap.py` | `extrapolate(…, fixed_seconds, fixed_rss_mb, upstream_by)`·`upstream_basis`(prep.md §16 과 같은 셈). |
+| `tools/eval/src/pmodel_eval/checks.py` | `precheck` 가 문항 읽기·거름 둘레 시간을 `plan` 에 담아 돌려줌. |
+| `tools/eval/src/pmodel_eval/cli.py` | `run_evaluate`: `S.score` 직전의 시각·메모리를 재서 `extrapolate` 에 넘김. 지금 `wall` 은 196행 근처에서 한 번 잼. |
+| 시험 | `tools/eval/tests/` 에 EV-09~EV-13 과 음성 대조(가짜 엔진 — GPU 없이). |

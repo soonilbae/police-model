@@ -32,7 +32,8 @@ TRIAGE_FLAGS = (
     "superseded_version",
     "out_of_scope",
 )
-EXCLUDE_REASONS = ("empty_body", "body_in_attachment")
+EXCLUDE_REASONS = ("empty_body", "body_in_attachment")  # 상류 text_jsonl metadata.triage
+LABEL_EXCLUDE = (*EXCLUDE_REASONS, "annex_form")  # clean_text_jsonl labels — D2-0247
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
 PAGE_ROLES = (
@@ -283,7 +284,7 @@ def text_family_problems(
             if (
                 labels.get("quality_bucket") not in QUALITY_BUCKETS
                 or labels.get("relevance_tier") not in RELEVANCE_TIERS
-                or labels.get("exclude_reason") not in (None, *EXCLUDE_REASONS)
+                or labels.get("exclude_reason") not in (None, *LABEL_EXCLUDE)
             ):
                 bag.add("labels.enums", rid)
             if labels.get("relevance_tier") not in RELEVANCE_TIERS:

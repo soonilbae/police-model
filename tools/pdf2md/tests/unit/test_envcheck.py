@@ -39,19 +39,23 @@ def _fake_python(
     return p
 
 
+# 엔진 lock(containers/extract-gpu/uv.lock)에서 판을 읽는다 — 시험이 특정 판을 흉내 내지 않게(판이 올라도 시험은 그대로).
+LOCK = E.lock_versions(REPO)
 GOOD = {
-    "mineru": "4.0.11",
-    "docvortex": "0.5.12",
-    "mineru-vl-utils": "2.0.5",
-    "vllm": "0.28.0",
-    "torch": "2.13.0+cu130",
-    "pypdfium2": "5.14.0",
+    "mineru": LOCK["mineru"],
+    "docvortex": LOCK["docvortex"],
+    "mineru-vl-utils": LOCK["mineru-vl-utils"],
+    "vllm": LOCK["vllm"],
+    "torch": LOCK["torch"] + "+cu130",
+    "pypdfium2": LOCK["pypdfium2"],
 }
+OTHER_VERSION = "4.0.11"  # 잠금과 일부러 다른(옛) 설정 판
+assert LOCK["mineru"] != OTHER_VERSION
 
 
 def _params(**kw):
     return SimpleNamespace(
-        **{"engine": "mineru", "engine_version": "4.0.11", "tier": "flash", **kw}
+        **{"engine": "mineru", "engine_version": LOCK["mineru"], "tier": "flash", **kw}
     )
 
 
@@ -79,9 +83,11 @@ def test_version_mismatch_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lo_only: Path
 ) -> None:
     monkeypatch.setenv(E.ENGINE_PY_ENV, str(_fake_python(tmp_path, GOOD)))
-    probs, _ = E.check_engine_env(_params(engine_version="4.0.12"), REPO, sys_class_net=lo_only)
+    probs, _ = E.check_engine_env(
+        _params(engine_version=OTHER_VERSION), REPO, sys_class_net=lo_only
+    )
     assert [(p.item, p.error) for p in probs] == [("env.engine_pins", "engine_version_mismatch")]
-    assert "4.0.11" in probs[0].message and "4.0.12" in probs[0].message
+    assert LOCK["mineru"] in probs[0].message and OTHER_VERSION in probs[0].message
 
 
 def test_dependency_pin_mismatch(

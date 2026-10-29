@@ -10,11 +10,14 @@ types.toml 을 읽지 않으므로(설치본에 없을 수 있음) 사본을 두
 
 from __future__ import annotations
 
+import concurrent.futures
+import concurrent.futures.process
 import contextlib
 import hashlib
 import io
 import json
 import math
+import multiprocessing
 import os
 import re
 import shutil
@@ -694,7 +697,8 @@ def approval_problems(
 ) -> list[dict[str, str]]:
     """params.full_run_approved(D2-0185 ②) — 표본 실행이 아니면 승인 값 D2-NNNN@<id12> 가 있고, 그 id 의 산출물이 pdf2md 표본
     산출물이며 지금 실행과 원천·등급·엔진 이름·계약 판·도구 판·소스 digest·엔진 정체(판 전부·가중치 lock)가 같음.
-    결정 장부에 그 번호가 있는지는 보지 않음(번호는 사람 기록)."""
+    승인 값은 쉼표로 구분한 여러 항목일 수 있다(원천마다 파일럿 표본 산출물이 달라서) — 항목 하나라도 이 실행과 맞으면 통과하고,
+    하나도 안 맞으면 항목마다 무엇이 다른지 모두 알린다. 결정 장부에 그 번호가 있는지는 보지 않음(번호는 사람 기록)."""
     item, err = "params.full_run_approved", "full_run_not_approved"
     if params.is_sample:
         # 승인 없는 표본 실행은 그 원천의 파일럿 수(sample_cap) 이하만(D2-0190 ②). null 이면 승인 없이는 거부
@@ -727,17 +731,63 @@ def approval_problems(
             problem(
                 item,
                 err,
-                "표본 실행이 아닌데 전체 변환 승인 값(full_run_approval = D2-NNNN@<파일럿 표본 id 12자>)이 비었음",
+                "표본 실행이 아닌데 전체 변환 승인 값(full_run_approval = D2-NNNN@<파일럿 표본 id 12자>"
+                "[,D2-NNNN@<id 12자>…])이 비었음",
             )
         ]
-    dec, _, id12 = params.full_run_approval.partition("@")
+    # 승인 값은 쉼표로 구분한 여러 항목일 수 있음(원천마다 파일럿 표본 산출물이 다름 — 항목 하나가 이 실행과 맞으면 통과)
+    items = approval_items(params.full_run_approval)
+    if not items:
+        return [problem(item, err, "전체 변환 승인 값에 항목(D2-NNNN@<id 12자>)이 하나도 없음")]
+    per_item = [
+        _approval_item_problems(
+            it,
+            params,
+            ctx,
+            facts,
+            tool=tool,
+            tool_version=tool_version,
+            contract_version=contract_version,
+            source_digest=source_digest,
+        )
+        for it in items
+    ]
+    if any(not x for x in per_item):
+        return []
+    return [pr for x in per_item for pr in x]
+
+
+def approval_items(value: str) -> list[str]:
+    """승인 값 → 항목 목록(`D2-NNNN@<id12>` 쉼표 구분, 공백 허용, 순서 유지·중복 제거)."""
+    seen: dict[str, None] = {}
+    for it in value.split(","):
+        it = it.strip()
+        if it:
+            seen.setdefault(it, None)
+    return list(seen)
+
+
+def _approval_item_problems(
+    approval: str,
+    params: ConvertParams,
+    ctx: Ctx,
+    facts: Mapping[str, Any],
+    *,
+    tool: str,
+    tool_version: str,
+    contract_version: int,
+    source_digest: str,
+) -> list[dict[str, str]]:
+    """승인 항목 하나(D2-NNNN@<id12>)와 지금 실행의 대조 — 빈 목록 = 맞음."""
+    item, err = "params.full_run_approved", "full_run_not_approved"
+    dec, _, id12 = approval.partition("@")
     hits = sorted(ctx.output_dir.glob(f"{tool}/[!_]*/{id12}/{M.MANIFEST_NAME}"))
     if not hits:
         return [
             problem(
                 item,
                 err,
-                f"승인 값 {params.full_run_approval}: 파일럿 표본 산출물 {tool}/<이름>/{id12} 가 출력 루트에 없음",
+                f"승인 값 {approval}: 파일럿 표본 산출물 {tool}/<이름>/{id12} 가 출력 루트에 없음",
             )
         ]
     d = hits[0].parent
@@ -746,9 +796,7 @@ def approval_problems(
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         meas = json.loads((d / M.MEASURES_NAME).read_text(encoding="utf-8"))
     except (M.ManifestError, OSError, ValueError) as e:
-        return [
-            problem(item, err, f"승인 값 {params.full_run_approval}: 표본 산출물을 읽지 못함 — {e}")
-        ]
+        return [problem(item, err, f"승인 값 {approval}: 표본 산출물을 읽지 못함 — {e}")]
     sp = body.get("params") or {}
     prod = m.get("producer") or {}
     diffs: list[str] = []
@@ -798,7 +846,7 @@ def approval_problems(
         problem(
             item,
             err,
-            f"승인 값 {params.full_run_approval}({dec}): 파일럿 표본 {id12} 과 지금 실행이 다름 — {x}",
+            f"승인 값 {approval}({dec}): 파일럿 표본 {id12} 과 지금 실행이 다름 — {x}",
         )
         for x in diffs
     ]
@@ -1117,21 +1165,111 @@ def text_layer_problems(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -
     return out
 
 
-def parts_in_body_problems(r: Mapping[str, Any]) -> list[str]:
-    """pdf2md.no_parts_in_body — 블록 단위: 쪽 부속(머리말·꼬리말·쪽 번호·각주·방주)의 글과 같은 본문 블록이 그 쪽에 없음."""
+def _layer_nonspace_str(lay: PageLayer) -> str:
+    """텍스트층에서 보이는 원문 글자만 NFKC 비공백 문자열로 이음(계약 판 2 parts_in_body v2 검사용)."""
+    buf: list[str] = []
+    hyphen_flags = getattr(lay, "hyphen", [])
+    for i, c in enumerate(lay.text):
+        if lay.generated[i] or not lay.visible[i]:
+            continue
+        is_hyph = bool(hyphen_flags and i < len(hyphen_flags) and hyphen_flags[i])
+        if is_hyph:
+            buf.append("-")
+            continue
+        if c in SPACE_GLYPH_CHARS:
+            continue  # 공백 글리프(U+0001~0003·U+FFFE·U+FFFF)는 변환에서 공백이 되므로 비공백 문자열에서 뺀다(KCI 527460)
+        for u in unicodedata.normalize("NFKC", c):
+            if not u.isspace():
+                buf.append(u)
+    return "".join(buf)
+
+
+def _count_substr(hay: str, needle: str) -> int:
+    """hay 안에 needle 이 겹치지 않게 몇 번 나오는지."""
+    if not needle:
+        return 0
+    n = k = 0
+    while True:
+        k = hay.find(needle, k)
+        if k < 0:
+            break
+        n += 1
+        k += len(needle)
+    return n
+
+
+def parts_in_body_problems(
+    r: Mapping[str, Any],
+    layers: Mapping[int, PageLayer] | None = None,
+) -> list[str]:
+    """pdf2md.no_parts_in_body — 쪽 부속이 본문에 중복 등장하는지 검사.
+    계약 판 2(layers 가 있을 때): 출력 사본 수(본문 + 부속) > 텍스트층 사본 수일 때만 실패.
+    계약 판 1(layers 없을 때): 부속 글과 같은 본문 블록이 그 쪽에 있으면 실패(하위 호환)."""
     md = r.get("md") or ""
-    body: dict[int, set[str]] = {}
-    for b in r.get("blocks") or []:
-        t = "".join(R.unrender(md[b["start_char"] : b["end_char"]]).split())
-        if t:
-            body.setdefault(b["page"], set()).add(t)
-    out = []
-    for pp in r.get("page_parts") or []:
-        if pp["role"] in BODY_FORBIDDEN_ROLES:
-            t = "".join(pp["text"].split())
-            if t and t in body.get(pp["page"], set()):
-                out.append(f"쪽 {pp['page']}: {pp['role']} 글이 본문 블록에 있음({t[:30]!r})")
-    return out
+    parts = r.get("page_parts") or []
+
+    if layers is not None:
+        # ── 판 2: 사본 수 비교 ──────────────────────────────────────────────────
+        body: dict[int, list[str]] = {}
+        for b in r.get("blocks") or []:
+            t = "".join(
+                u
+                for u in unicodedata.normalize(
+                    "NFKC", R.unrender(md[b["start_char"] : b["end_char"]])
+                )
+                if not u.isspace()
+            )
+            if t:
+                body.setdefault(b["page"], []).append(t)
+        layer_nonspace: dict[int, str] = {
+            pg: _layer_nonspace_str(lay) for pg, lay in layers.items()
+        }
+        out = []
+        seen: set[tuple[int, str]] = set()
+        for pp in parts:
+            if pp["role"] not in BODY_FORBIDDEN_ROLES:
+                continue
+            t = "".join(u for u in unicodedata.normalize("NFKC", pp["text"]) if not u.isspace())
+            if not t or (pp["page"], t) in seen:
+                continue
+            seen.add((pp["page"], t))
+            in_body = sum(1 for b in body.get(pp["page"], []) if b == t)
+            if not in_body:
+                continue
+            in_parts = sum(
+                1
+                for q in parts
+                if q["page"] == pp["page"]
+                and q["role"] in BODY_FORBIDDEN_ROLES
+                and "".join(u for u in unicodedata.normalize("NFKC", q["text"]) if not u.isspace())
+                == t
+            )
+            in_layer = _count_substr(layer_nonspace.get(pp["page"], ""), t)
+            if in_body + in_parts > in_layer:
+                msg = (
+                    f"쪽 {pp['page']}: {pp['role']} 글이 본문에도 있고 텍스트층 사본 수"
+                    f"({in_layer})보다 많음({in_body + in_parts}) — {t[:30]!r}"
+                )
+                if in_layer == 0:
+                    # 사본 0 = 텍스트층 읽기 실패·글자 규칙 어긋남의 신호(KCI 527460) — 조용히 격리하지 않고 까닭을 적는다.
+                    # 판정은 그대로(출력 사본 > 텍스트층 사본이면 실패 — §2.4.2). 앞 문구는 독립 셈(count4)이 파싱하므로 바꾸지 않고 뒤에 붙인다.
+                    msg += " · 텍스트층에서 부속 글 자체를 못 찾음(텍스트층을 읽지 못했거나 글자 규칙이 어긋났을 수 있음)"
+                out.append(msg)
+        return out
+    else:
+        # ── 판 1 하위 호환 ──────────────────────────────────────────────────────
+        body_set: dict[int, set[str]] = {}
+        for b in r.get("blocks") or []:
+            t = "".join(R.unrender(md[b["start_char"] : b["end_char"]]).split())
+            if t:
+                body_set.setdefault(b["page"], set()).add(t)
+        out = []
+        for pp in parts:
+            if pp["role"] in BODY_FORBIDDEN_ROLES:
+                t = "".join(pp["text"].split())
+                if t and t in body_set.get(pp["page"], set()):
+                    out.append(f"쪽 {pp['page']}: {pp['role']} 글이 본문 블록에 있음({t[:30]!r})")
+        return out
 
 
 _ENTITY_CHAR = {b: a for a, b in R.CELL_ENTITIES}
@@ -1168,16 +1306,24 @@ class _RawChar:
 
 def _raw_chars(lay: PageLayer) -> list[_RawChar]:
     """병합과 따로 짠 원시 읽기(D2-0196 ②) — 만든 글자·보이지 않는 글자·제어 글자를 빼고, 공백 글자(공백 글리프 포함)는
-    앞 글자의 space_after 로만 기록. 정규화(NFC·결합)는 하지 않고 글자 하나 = 한 칸."""
+    앞 글자의 space_after 로만 기록. 정규화(NFC·결합)는 하지 않고 글자 하나 = 한 칸.
+    계약 판 2: pdfium 줄끝 하이픈 표시(is_hyphen=True)는 공백 글리프가 아닌 '-' 로 처리."""
     out: list[_RawChar] = []
+    hyphen_flags = getattr(lay, "hyphen", [])  # list[bool] 또는 빈 리스트
     for i, c in enumerate(lay.text):
         if lay.generated[i] or not lay.visible[i]:
             continue
         o = ord(c)
+        # 계약 판 2: 하이픈 표시 글자를 공백 글리프보다 먼저 확인
+        is_hyph = bool(hyphen_flags and i < len(hyphen_flags) and hyphen_flags[i])
         if c in _RAW_SPACE_GLYPHS:
-            if out:
-                out[-1].space_after = True
-            continue
+            if is_hyph:
+                c = "-"  # 줄끝 하이픈 → '-' 로
+                # fall through to normal char handling below
+            else:
+                if out:
+                    out[-1].space_after = True
+                continue
         if o == 0 or (o < 0x20 and c not in "\t\n\r") or 0x80 <= o <= 0x9F:
             continue
         if c.isspace():
@@ -1213,8 +1359,10 @@ def line_end_problems(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -> 
     아닌 글자 사이에 공백 글자가 있었음, 그리고 그 공백은 하나(§3.4.4 「줄 경계의 공백」, D2-0196 ①②).
     **병합 모듈의 함수를 쓰지 않는다** — 짝짓기는 여기서 독자적으로: md 쪽 줄끝 앞 글자 몇 개(NFKD 단위)와 같은 꼴로 끝나는
     원시 글자 자리를 찾고(가장 길게 맞는 자리, 동점이면 다음 글자까지 맞는 자리), 그 글자의 space_after 로 정답을 정한다.
-    블록의 마지막 줄 끝(at == 블록 끝)은 공백 판정 대상이 아님. 여러 줄 블록 = 원시 글자 중 상자 중심이 블록 안(가장 작은 블록
-    우선)이고 블록 글에 있는 글자가 둘 이상의 원시 줄에 걸친 본문 블록 — 그런 블록이 있는 남은 쪽은 줄끝 ≥ 1(표 블록은 이 하한에서만 뺌)."""
+    블록의 마지막 줄 끝(at == 블록 끝)은 공백 판정 대상이 아님. 여러 줄 블록 = 상자 중심이 블록 안(가장 작은 블록
+    우선)인 원시 줄 가운데 그 줄 글자의 절반 이상이 블록 글에 있고 그런 글자가 둘 이상이며
+    그 줄의 공백 아닌 글자열이 블록 글(공백 제외)의 연속 부분인 줄이 둘 이상인 본문 블록
+    — 그런 블록이 있는 남은 쪽은 줄끝 ≥ 1(표 블록은 이 하한에서만 뺌). 한 글자 줄·연도 줄은 세지 않음(D2-0240)."""
     md = r.get("md") or ""
     out: list[str] = []
     ends = r.get("line_ends") or []
@@ -1257,6 +1405,14 @@ def line_end_problems(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -> 
                 }
             else:
                 view[b["start_char"]] = seg
+                # 렌더가 넣은 제목 표시(`#`×깊이 + 공백, §3.5.1 ⑦)는 텍스트층에 없음 — 표 태그처럼 짝짓기에서 뺌(D2-0240)
+                heads = {
+                    b["start_char"] + m.start() + i
+                    for m in R._HEADING.finditer(seg)
+                    for i in range(m.end() - m.start())
+                }
+                if heads:
+                    tags[b["start_char"]] = heads
         for at in mine:
             hit = next((b for b in pblocks if b["start_char"] < at < b["end_char"]), None)
             if hit is None:
@@ -1346,12 +1502,21 @@ def line_end_problems(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -> 
             elif has_space and at + 1 < len(md) and md[at + 1].isspace():
                 out.append(f"쪽 {page}: 줄끝 {at} 의 공백이 하나가 아님")
         # 여러 줄 블록 → 줄끝 ≥ 1
+        # 한 글자 줄(세로 쪼갠 「사/후/관/리」 등)은 제목 글자에 우연히 들어 가도 줄로 세지 않음(D2-0240)
         multi = False
         if not mine:
             cand = [b for b in pblocks if b["kind"] != "table"]
-            lines_by_block: dict[int, set[int]] = {}
+            match_n: dict[int, dict[int, int]] = {}
+            total_n: dict[int, dict[int, int]] = {}
+            line_ch: dict[int, dict[int, list[str]]] = {}
             texts = {
                 id(b): {u for u in _nfkd_units(md[b["start_char"] : b["end_char"]])} for b in cand
+            }
+            block_ns = {
+                id(b): "".join(
+                    u for u in _nfkd_units(md[b["start_char"] : b["end_char"]]) if not u.isspace()
+                )
+                for b in cand
             }
             for rc in raw:
                 cx = (rc.box[0] + rc.box[2]) / 2
@@ -1367,14 +1532,120 @@ def line_end_problems(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -> 
                         area = (x1 - x0) * (y1 - y0)
                         if best_b is None or area < best_area:
                             best_b, best_area = b, area
-                if best_b is not None and best_b["kind"] != "table":
-                    us = _nfkd_units(rc.ch)
-                    if us and all(u in texts[id(best_b)] for u in us):
-                        lines_by_block.setdefault(id(best_b), set()).add(rc.line)
-            multi = any(len(v) >= 2 for v in lines_by_block.values())
+                if best_b is None or best_b["kind"] == "table":
+                    continue
+                bid = id(best_b)
+                tn = total_n.setdefault(bid, {})
+                tn[rc.line] = tn.get(rc.line, 0) + 1
+                line_ch.setdefault(bid, {}).setdefault(rc.line, []).append(rc.ch)
+                us = _nfkd_units(rc.ch)
+                if us and all(u in texts[bid] for u in us):
+                    mn = match_n.setdefault(bid, {})
+                    mn[rc.line] = mn.get(rc.line, 0) + 1
+            multi = False
+            for bid, tn in total_n.items():
+                mn = match_n.get(bid, {})
+                ns = block_ns.get(bid, "")
+                n_lines = 0
+                for ln, tot in tn.items():
+                    hit = mn.get(ln, 0)
+                    ln_ns = "".join(
+                        u
+                        for ch in line_ch.get(bid, {}).get(ln, [])
+                        for u in _nfkd_units(ch)
+                        if not u.isspace()
+                    )
+                    if hit >= 2 and hit * 2 >= tot and ln_ns and ln_ns in ns:
+                        n_lines += 1
+                if n_lines >= 2:
+                    multi = True
+                    break
         if multi and not mine:
             out.append(f"쪽 {page}: 여러 줄 블록이 있는데 줄끝 기록 0")
     return out
+
+
+#: 한 문서 줄끝 문제가 이 수 이상이면 심각(실행 중단). 줄끝 기록이 20 이상이면 max(이 값, 기록÷4).
+_LE_SERIOUS_MIN = 10
+_LE_SERIOUS_FRAC_DEN = 4
+_LE_SERIOUS_FRAC_FLOOR = 20
+LINE_END_REPORTS_NAME = "line_end_reports.json"
+_LE_DOC = re.compile(r"^(.+): 쪽 ")
+_LE_KIND = (
+    ("여러 줄 블록이 있는데 줄끝 기록 0", "missing_line_ends"),
+    ("맞추지 못함", "unpaired"),
+    ("앞 글자를 읽지 못함", "unpaired"),
+    ("하나가 아님", "multi_space"),
+    ("공백이 원시 텍스트층과 다름", "space_mismatch"),
+)
+
+
+def line_end_kind(msg: str) -> str:
+    """줄끝 검사 메시지 → 닫힌 종류 이름(보고 칸)."""
+    for needle, name in _LE_KIND:
+        if needle in msg:
+            return name
+    return "other"
+
+
+def line_end_serious_threshold(n_ends: int) -> int:
+    """한 문서에서 이 수 이상이면 심각. n_ends < 20 이면 10, 아니면 max(10, n_ends//4)."""
+    if n_ends >= _LE_SERIOUS_FRAC_FLOOR:
+        return max(_LE_SERIOUS_MIN, n_ends // _LE_SERIOUS_FRAC_DEN)
+    return _LE_SERIOUS_MIN
+
+
+def _line_end_doc_id(msg: str) -> str:
+    m = _LE_DOC.match(msg)
+    return m.group(1) if m else msg.split(": ", 1)[0]
+
+
+def split_line_end_issues(
+    messages: list[str], ends_by_id: Mapping[str, int]
+) -> tuple[list[str], list[str]]:
+    """줄끝 문제 목록 → (심각, 보고). 한 문서의 개수가 문턱 미만이면 전부 보고(실행을 멈추지 않음 — D2-0242)."""
+    by: dict[str, list[str]] = {}
+    for msg in messages:
+        by.setdefault(_line_end_doc_id(msg), []).append(msg)
+    serious: list[str] = []
+    reports: list[str] = []
+    for did, msgs in by.items():
+        if len(msgs) >= line_end_serious_threshold(ends_by_id.get(did, 0)):
+            serious.extend(msgs)
+        else:
+            reports.extend(msgs)
+    return serious, reports
+
+
+def _write_line_end_reports(
+    d: Path, reports: list[str], serious: list[str], measures: dict[str, Any]
+) -> None:
+    """logs/line_end_reports.json 과 measures.pdf2md.line_ends 의 보고 칸. 정체성 밖(logs·measures)."""
+    by_kind = dict(Counter(line_end_kind(m) for m in reports))
+    files = sorted({_line_end_doc_id(m) for m in reports})
+    payload = {
+        "reports": len(reports),
+        "report_files": len(files),
+        "report_by_kind": by_kind,
+        "serious": len(serious),
+        "items": reports,
+        "serious_items": serious,
+    }
+    logs = d / M.LOGS_DIR
+    logs.mkdir(exist_ok=True)
+    (logs / LINE_END_REPORTS_NAME).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    le = measures.get("pdf2md.line_ends")
+    if isinstance(le, dict):
+        le["reports"] = len(reports)
+        le["report_files"] = len(files)
+        le["report_by_kind"] = by_kind
+        le["serious"] = len(serious)
+        (d / M.MEASURES_NAME).write_text(
+            json.dumps(measures, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
 
 def label_problems(r: Mapping[str, Any]) -> list[str]:
@@ -1403,12 +1674,64 @@ def doc_check(r: Mapping[str, Any], layers: Mapping[int, PageLayer]) -> dict[str
         "text.nfc": nfc_problems(r),
         "pdf2md.text_layer_only": text_layer_problems(r, layers),
         "pdf2md.no_control_chars": control_problems(r),
-        "pdf2md.no_parts_in_body": parts_in_body_problems(r),
+        "pdf2md.no_parts_in_body": parts_in_body_problems(r, layers),
     }
     return {k: v for k, v in res.items() if v}
 
 
 # ───────────────────────────── postcheck(산출물 전수) ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class LayerReader:
+    """산출물 사후 검사가 원문 PDF 의 텍스트층을 다시 읽는 함수 — 피클 가능한 값 객체(프로세스 풀 일꾼으로 보내려고)."""
+
+    corpus_dir: Path | None
+
+    def __call__(self, row: Mapping[str, Any], pages: list[int]) -> dict[int, PageLayer] | None:
+        from . import textlayer as tl  # noqa: PLC0415 — pypdfium2 는 쓸 때만 읽음
+
+        try:
+            path = (self.corpus_dir or Path(".")) / (row.get("path_on_disk") or row["path"])
+            return {x.page: x for x in tl.read_pages(path, pages)}
+        except Exception:  # noqa: BLE001 — 다시 읽지 못함은 검사 실패로 적음
+            return None
+
+
+def _post_doc(
+    job: tuple[dict[str, Any], dict[str, Any] | None, Any, bool],
+) -> tuple[list[str], list[str], list[str]]:
+    """문서 하나의 텍스트층 재독 검사 → (no_parts_in_body 문제, text_layer_only 문제, line_end_spaces 문제) — 문제마다 「<id>: 」를 앞에 붙임.
+    모듈 최상위 함수(프로세스 풀 일꾼으로 피클 가능). 텍스트층은 문서마다 한 번만 읽음."""
+    r, row, read_layers, skip = job
+    rid = r["id"]
+    layers = None
+    if r.get("page_map") and not skip and row is not None and read_layers is not None:
+        layers = read_layers(row, [p["page"] for p in r["page_map"]])
+    pibb = [f"{rid}: {m}" for m in parts_in_body_problems(r, layers)]
+    if not r.get("page_map") or skip:
+        return pibb, [], []
+    if layers is None:
+        return pibb, [f"{rid}: 텍스트층을 다시 읽지 못함"], []
+    return (
+        pibb,
+        [f"{rid}: {m}" for m in text_layer_problems(r, layers)],
+        [f"{rid}: {m}" for m in line_end_problems(r, layers)],
+    )
+
+
+def _map_docs(fn: Any, jobs: list[Any], workers: int) -> list[Any]:
+    """문서 단위 일을 workers 개 프로세스(spawn)로 나눠 돌리되 결과는 jobs 순서 그대로(pool.map). 일이 적거나 workers ≤ 1 이면 순차.
+    일꾼 프로세스가 비정상 종료하면(BrokenProcessPool) 순차로 다시 돌림. 일꾼의 일반 예외는 그대로 올림(결함 — 숨기지 않음)."""
+    n = min(workers, len(jobs))
+    if n <= 1:
+        return [fn(j) for j in jobs]
+    ctx = multiprocessing.get_context("spawn")
+    try:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=n, mp_context=ctx) as pool:
+            return list(pool.map(fn, jobs, chunksize=max(1, len(jobs) // (n * 4))))
+    except concurrent.futures.process.BrokenProcessPool:
+        return [fn(j) for j in jobs]
 
 
 @dataclass
@@ -1423,6 +1746,7 @@ class PostInputs:
     abs_paths: tuple[str, ...] = ()
     engine_versions: Mapping[str, str] | None = None
     measure_names: tuple[str, ...] = ()
+    workers: int = 1  # 재독 검사 프로세스 수(문서 단위 병렬 — 결과는 순차와 같음). read_layers 가 LayerReader 일 때만 씀
 
 
 def postcheck(artifact_dir: Path, post: PostInputs) -> dict[str, list[str]]:
@@ -1523,29 +1847,24 @@ def postcheck(artifact_dir: Path, post: PostInputs) -> dict[str, list[str]]:
         if got != [k for k in range(1, pt + 1) if k not in excl]:
             mk.append(f"{r['id']}: 표식 {got[:10]}… ≠ 1..{pt} − 제외 {sorted(excl)[:10]}")
     res["pdf2md.markers_on_kept_pages"] = mk[:50]
-    res["pdf2md.no_parts_in_body"] = [
-        f"{r['id']}: {m}" for r in recs for m in parts_in_body_problems(r)
-    ][:50]
-    res["pdf2md.label_rule"] = [f"{r['id']}: {m}" for r in recs for m in label_problems(r)][:50]
-    tl: list[str] = []
-    le: list[str] = []
+    # ── 텍스트층을 다시 읽는 세 검사(no_parts_in_body·text_layer_only·line_end_spaces) — 문서마다 한 번 읽어 셋을 함께 ──
+    # 문서 단위로 독립이라 프로세스 풀로 병렬화해도 같은 결과(문서 순서 보존 — pool.map). post.workers = 1 이거나 읽기 함수가
+    # 피클 가능한 LayerReader 가 아니면 순차(결과는 같음). 판 2: parts_in_body 는 텍스트층 사본 수 비교(§2.4.2·D2-0196 ②).
     rows_by_id = {f"md:{row['id'][4:]}": row for row in sel or []}
-    for r in recs:
-        if not r.get("page_map") or post.skip_layer_checks:
-            continue
-        row = rows_by_id.get(r["id"])
-        layers = (
-            post.read_layers(row, [p["page"] for p in r["page_map"]])
-            if (row and post.read_layers)
-            else None
-        )
-        if layers is None:
-            tl.append(f"{r['id']}: 텍스트층을 다시 읽지 못함")
-            continue
-        tl += [f"{r['id']}: {m}" for m in text_layer_problems(r, layers)]
-        le += [f"{r['id']}: {m}" for m in line_end_problems(r, layers)]
+    jobs = [(r, rows_by_id.get(r["id"]), post.read_layers, post.skip_layer_checks) for r in recs]
+    per_doc = _map_docs(
+        _post_doc, jobs, post.workers if isinstance(post.read_layers, LayerReader) else 1
+    )
+    res["pdf2md.no_parts_in_body"] = [m for x in per_doc for m in x[0]][:50]
+    res["pdf2md.label_rule"] = [f"{r['id']}: {m}" for r in recs for m in label_problems(r)][:50]
+    tl = [m for x in per_doc for m in x[1]]
+    le = [m for x in per_doc for m in x[2]]
     res["pdf2md.text_layer_only"] = tl[:50]
-    res["pdf2md.line_end_spaces"] = le[:50]
+    ends_by_id = {str(r.get("id")): len(r.get("line_ends") or []) for r in recs}
+    serious, reports = split_line_end_issues(le, ends_by_id)
+    res["pdf2md.line_end_spaces"] = serious[:50]
+    if not post.skip_layer_checks:
+        _write_line_end_reports(d, reports, serious, measures)
     ei: list[str] = []
     eng = measures.get("pdf2md.engine") or {}
     for r in recs:

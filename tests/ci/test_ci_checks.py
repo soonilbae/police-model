@@ -100,7 +100,6 @@ notice_file = "NOTICE"
 tool_required = ["pyproject.toml", "README.md", "tool.toml", "src/pmodel_{{name}}/__init__.py", "tests"]
 tool_dir_skip = ["_template"]
 member_required = ["pyproject.toml"]
-same_version_glob = "tools/*/pyproject.toml"
 
 [large_files]
 max_bytes = 20000
@@ -454,7 +453,9 @@ def test_structure_tool_shape(repo, capsys):
     assert rc == 1 and "tools/demo: [tool-shape] 도구 디렉터리에 README.md 가 없다" in out
 
 
-def test_structure_tool_version_split(repo, capsys):
+def test_structure_tool_versions_may_differ(repo, capsys):
+    """D2-0239 ②: 도구 판은 도구마다 tool.toml 이 정함 — 도구끼리 판이 달라도 구조 검사는 통과(옛 tool-version 규칙 없음).
+    도구 안 일관(tool.toml ↔ pyproject ↔ __init__ ↔ uv.lock)은 pmodel-testing test_contract_tools 가 잡음(음성 대조 그쪽)."""
     put(
         repo,
         "tools/other/pyproject.toml",
@@ -464,7 +465,21 @@ def test_structure_tool_version_split(repo, capsys):
         put(repo, f"tools/other/{rel}", HEADER)
     put(repo, "pyproject.toml", '[tool.uv.workspace]\nmembers = ["packages/*", "tools/*"]\n')
     rc, out = run_check("check_structure", repo, capsys)
-    assert rc == 1 and "[tool-version]" in out
+    assert rc == 0 and "tool-version" not in out, out
+
+
+def test_structure_still_catches_other_rule_with_split_versions(repo, capsys):
+    """대조: 판이 갈린 상태에서도 다른 구조 위반(도구 모양)은 그대로 잡힘 — 위 통과가 검사 전체를 끈 결과가 아님."""
+    put(
+        repo,
+        "tools/other/pyproject.toml",
+        '[project]\nname = "pmodel-other"\nversion = "0.2.0"\nlicense = "Apache-2.0"\n',
+    )
+    for rel in ("tool.toml", "src/pmodel_other/__init__.py", "tests/test_o.py"):
+        put(repo, f"tools/other/{rel}", HEADER)
+    put(repo, "pyproject.toml", '[tool.uv.workspace]\nmembers = ["packages/*", "tools/*"]\n')
+    rc, out = run_check("check_structure", repo, capsys)
+    assert rc == 1 and "tools/other: [tool-shape] 도구 디렉터리에 README.md 가 없다" in out, out
 
 
 def test_structure_member_without_pyproject(repo, capsys):

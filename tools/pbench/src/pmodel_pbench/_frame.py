@@ -433,9 +433,12 @@ def peak_rss_mb() -> float:
 BASE_RSS_MB: float | None = None
 
 
-def upstream_ratio(inputs: Iterable[Input]) -> float | None:
-    """표본 입력들의 `<생산 도구>.extrapolated_full.basis.ratio` 최댓값(없으면 None)."""
-    got = []
+def upstream_basis(inputs: Iterable[Input]) -> tuple[float, str] | None:
+    """표본 입력들의 `<생산 도구>.extrapolated_full.basis` 중 **최대 ratio 와 그 입력의 `by`**.
+
+    ratio 가 같으면 앞 입력. 입력의 `by` 가 문자열이 아니면 빈 글(호출 쪽이 자기 이름으로 대신함).
+    표본 산출물이 없거나 ratio 가 없으면 None."""
+    got: list[tuple[float, str]] = []
     for i in inputs:
         if not M.is_sample_artifact(i.manifest, i.dir):
             continue
@@ -446,8 +449,21 @@ def upstream_ratio(inputs: Iterable[Input]) -> float | None:
             and isinstance(ef.get("basis"), Mapping)
             and isinstance(ef["basis"].get("ratio"), int | float)
         ):
-            got.append(ef["basis"]["ratio"])
-    return max(got) if got else None
+            by = ef["basis"].get("by")
+            got.append((ef["basis"]["ratio"], by if isinstance(by, str) else ""))
+    if not got:
+        return None
+    best = got[0]
+    for g in got[1:]:
+        if g[0] > best[0]:
+            best = g
+    return best
+
+
+def upstream_ratio(inputs: Iterable[Input]) -> float | None:
+    """표본 입력들의 `<생산 도구>.extrapolated_full.basis.ratio` 최댓값(없으면 None)."""
+    b = upstream_basis(inputs)
+    return None if b is None else b[0]
 
 
 def sample_measures(
@@ -458,13 +474,23 @@ def sample_measures(
     by: str,
     memory_rule: str,
     t0: float,
+    fixed_seconds: float | None = None,
+    fixed_rss_mb: float | None = None,
+    now: float | None = None,
+    rss_mb: float | None = None,
+    by_from_upstream: bool = False,
 ) -> dict[str, Any]:
     """`<도구>.sample`·`extrapolated_full`·`wall_seconds`·`peak_rss_mb` — 외삽 꼴 하나(공통 §A3 ③).
 
-    시간만 선형(표본 시간 × ratio). 메모리는 streaming = 표본 peak 그대로, holds_units = base + (peak − base) × ratio.
-    입력이 표본이면(하류 단계) ratio 를 상류 표본 산출물에서 이어받고 inherited = true, 상류에 값이 없으면 null + no_extrapolation."""
-    wall = round(time.monotonic() - t0, 3)
-    rss = peak_rss_mb()
+    시간만 선형. `fixed_seconds` 를 주면(D2-0231) 그 시각까지의 고정 몫은 비율을 곱하지 않고,
+    그 뒤만 곱한다. 주지 않으면 판 1 셈(표본 시간 × ratio) 그대로.
+    `by_from_upstream` 을 켜면 입력이 표본일 때(inherited) `basis.by` 를 최대 ratio 를 낸 상류 입력의 `by` 로
+    둔다(없으면 `by` 인자 그대로). 꺼져 있으면 `by` 인자 그대로.
+    메모리는 streaming = 표본 peak 그대로, holds_units 는 고정 몫이 있으면 fixed_rss 부터, 없으면 base 부터.
+    입력이 표본이면(하류 단계) ratio 를 상류 표본 산출물에서 이어받고 inherited = true, 상류에 값이 없으면 null + no_extrapolation.
+    `now`·`rss_mb` 는 시계·메모리 주입(시험). 없으면 지금 시각·이 프로세스의 최대 메모리."""
+    wall = round((time.monotonic() if now is None else now) - t0, 3)
+    rss = peak_rss_mb() if rss_mb is None else float(rss_mb)
     base = BASE_RSS_MB if BASE_RSS_MB is not None else rss
     out: dict[str, Any] = {
         f"{prefix}.wall_seconds": wall,
@@ -478,7 +504,10 @@ def sample_measures(
     inherited = any(M.is_sample_artifact(i.manifest, i.dir) for i in inputs)
     ratio: float | None
     if inherited:
-        ratio = upstream_ratio(inputs)
+        basis_up = upstream_basis(inputs)
+        ratio = None if basis_up is None else basis_up[0]
+        if by_from_upstream and basis_up is not None and basis_up[1]:
+            by = basis_up[1]
         if ratio is None:
             sample["no_extrapolation"] = (
                 "입력이 표본인데 상류 표본 산출물에 외삽 비율(extrapolated_full.basis.ratio)이 없음"
@@ -489,12 +518,22 @@ def sample_measures(
             sample["no_extrapolation"] = "표본 단위가 0 이라 비율을 낼 수 없음"
     out[f"{prefix}.sample"] = sample
     if ratio is not None:
-        peak = rss if memory_rule == "streaming" else base + (rss - base) * ratio
+        if fixed_seconds is None:
+            wall_full = wall * ratio
+            peak = rss if memory_rule == "streaming" else base + (rss - base) * ratio
+            fixed: dict[str, float] = {}
+        else:
+            fs = float(fixed_seconds)
+            fr = float(base if fixed_rss_mb is None else fixed_rss_mb)
+            wall_full = max(wall, fs + max(0.0, wall - fs) * ratio)
+            peak = rss if memory_rule == "streaming" else max(rss, fr + (rss - fr) * ratio)
+            fixed = {"fixed_seconds": round(fs, 3), "fixed_rss_mb": round(fr, 1)}
         out[f"{prefix}.extrapolated_full"] = {
             "basis": {"by": by, "ratio": ratio, "inherited": inherited},
-            "wall_seconds": round(wall * ratio, 3),
+            "wall_seconds": round(wall_full, 3),
             "peak_rss_mb": round(peak, 1),
             "memory_rule": memory_rule,
+            **fixed,
             "base_rss_mb": round(base, 1),
         }
     return out

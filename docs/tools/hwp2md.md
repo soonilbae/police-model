@@ -48,9 +48,9 @@
   - **무엇을 대조하나(D2-0182 ②·D2-0187 ①⑦)**: **지금 실행과 같은 산출물 이름** 아래 `<output>/hwp2md/<그 이름>/<id 12자>/` 가 있고, 그 resolved_config 의 `sample` 이 null 이 아니며(표본 실행 산출물 — spine 공용 판정 `is_sample_artifact`), ① 그 표본의 resolved_config `params` 에서 `sample` 과 캐시 키 밖 키(`log_level`·`num_workers`·`full_run_approval`)를 뺀 나머지가 지금 실행의 같은 값과 **모두** 같음(`input_select`·`engine`·`timeout_seconds`·`near_empty_chars`·`pilot` … — 다만 입력 참조 `raw`·`text` 는 **content_id 로만** 비교하고 `ref`·`path` 문자열은 이름표로 봄: 같은 내용을 `@v7`·`@approved` 처럼 다른 꼴로 가리켜도 같은 입력, D2-0192 ①) ② 그 표본의 `pilot` 이 null 이 아님(「층 무시」 표본은 승인 근거가 될 수 없음) ③ 도구 판(manifest 의 `contract_version`·도구 소스 digest)이 같음 ④ 엔진 정체 = **rhwp 판·커밋·탐침 digest** 가 같음(바이너리 sha256·python 판은 기록만 — 같은 커밋을 다시 빌드해도 승인이 유지되게). 하나라도 다르면 거부 — 입력이 바뀌었거나(ingest 재생성) 층·도구·엔진이 바뀐 뒤에는 그 입력으로 파일럿을 다시 돌려 다시 승인받아야 함. 승인 번호 자체가 장부에 있는지는 보지 않음(도구는 장부를 읽지 않음 — 번호는 사람이 적는 기록).
   - 이 값은 **캐시 키 밖**(넣으면 파일럿-전체 짝짓기 `pilot_missing` 이 깨지고 번호만 바꿔도 전량을 다시 변환) — 실행 기록 `logs/run_context.json` 의 `params_ignored` 한 곳에 남음(D2-0182 ③).
   - **재실행**: resolved_config 머리의 재실행 명령(`pmodel tool hwp2md convert -c resolved_config.yaml`)은 캐시 키 밖 값을 싣지 않으므로 `+full_run_approval=<값>` 을 덧붙여야 함(꼴: `pmodel tool hwp2md convert -c <resolved_config.yaml> +full_run_approval=D2-NNNN@<id 12자>` — spine 안건 §15.3).
-  - **한계**: spine 이 실행 전 승인 장치를 내기 전까지의 도구 쪽 장치(§15.3 ⓪). spine 의 「같은 명령 두 번」 지름길은 도구를 띄우지 않으므로 이미 끝난 실행을 다시 판정하지는 않음.
+  - **한계**: 승인 대조는 도구 precheck 가 합니다(spine §5.18.5 와 함께 — §15.3). 엔진이 있는 도구는 「같은 명령 두 번」 지름길을 타지 않아, 이미 끝난 실행도 도구가 떠서 재사용 직전 엔진 대조를 합니다.
 - **「파일 몇 개만 빨리」**(층 무시 — 배선만 볼 때): `config.local.yaml` 에 `convert: {hwp_pilot: null}` 을 적고 `pmodel run convert --sample files:5` — 고른 행을 경로 sha256 순으로 앞 5 개(§11.1). 끝나면 그 줄을 지움(층이 없으면 파일럿 보고 항목의 층별 수가 비어 있음).
-- **설정을 바꾸면**: `convert.hwp_pilot`·`text` 입력은 파일럿에서만 쓰지만 파라미터라 전체 실행의 캐시 키에도 들어가, 바꾸면 결과가 같아도 `pmodel status` 에 전체 실행이 「낡음」으로 뜸(spine 안건 — §15.3).
+- **설정을 바꾸면**: `convert.hwp_pilot` 은 표본 없는 실행의 run_key 에서 빠져, 층만 바꿔도 `pmodel status` 가 전체 실행을 「낡음」으로 띄우지는 않음(§15.3). 본문에는 층 값이 그대로라 전체를 다시 돌리면 도구 캐시는 미적중. `text` 입력이 바뀌면 전체 실행 키가 바뀜.
 
 ## 1. 하는 일 · 하지 않는 일
 
@@ -164,7 +164,7 @@
 
 - **빌드 전제**(`scripts/tools/build_rhwp.sh`): ① **인터넷이 필요함** — Rust 설치(rustup)·소스 받기(git)·의존 crate 받기. 폐쇄망 기계는 소스 + vendored crates 를 담은 오프라인 묶음(D2-0017 의 ※, D2-0041 — **아직 없음**)이 생겨야 빌드할 수 있음 ② C 링커(`cc`)가 있어야 함(Rust 빌드가 씀) ③ sudo 불필요, 시간은 ㉡ 이 서버에서 13분 48초(rhwp 검토 「확정」 절) ④ 결과 자리: 스크립트가 pmodel.toml 의 `work_dir` 아래 `tools/bin/rhwp` 에 씀(구현 회차가 스크립트를 work_dir 을 따르게 고침 — §16).
 - **다른 기계에서 빌드하면 바이너리 해시가 달라질 수 있습니다**(빌드 스크립트가 그때의 Rust 안정판을 받음). 그래서 precheck 는 해시 일치를 요구하지 않고 **행동으로** 고정합니다: ① 바이너리가 있고 실행됨(glibc 가 맞지 않으면 여기서 걸림 — `engine_cannot_run`) ② `--version` = `rhwp v0.8.7`(`engine_version_mismatch`) ③ **행동 대조** — 도구 소스에 든 합성 HWPX 탐침 파일(원천 글자 없음, `tools/hwp2md/src/` 안 — 소스 digest 에 듦)을 이 계약이 쓰는 rhwp 명령으로 돌린 출력의 sha256 이 도구 상수와 같음(`engine_probe_mismatch`). 해시가 기준과 다르면 **알림만**(「기준 빌드와 다른 빌드 — 행동 대조 통과」) 하고 manifest 에 그 해시를 적음.
-- **엔진 정체 = 행동(D2-0187 ①)**: 재사용·승인 대조가 보는 엔진 정체는 **rhwp 판·커밋·탐침 digest** 셋. manifest `producer.engine_versions` 에는 바이너리 sha256·python 판도 적지만 대조하지 않음 — 같은 커밋을 다시 빌드하면 출력이 같아 같은 content_id 의 옛 manifest(옛 해시)가 남으므로, 해시를 대조하면 승인·재사용이 영영 실패함(㉢ 감사 재현 `work/team/hwp2md/audit_repro/r1_engine_change_dedupe.py`). 바이너리는 도구 소스(`[source].include`) 밖이라 derivation_key 에 들지 않으므로 `output.by_key` 는 재사용 직전에 그 셋이 지금과 같을 때만 재사용하고, 다르면 다시 만듭니다(ingest §12.6 의 「재사용 직전 대조」와 같은 꼴). 키 자체에 넣는 길은 spine 안건(§15.3).
+- **엔진 정체 = 행동(D2-0187 ①)**: 재사용·승인 대조가 보는 엔진 정체는 **rhwp 판·커밋·탐침 digest** 셋. manifest `producer.engine_versions` 에는 바이너리 sha256·python 판도 적지만 대조하지 않음 — 같은 커밋을 다시 빌드하면 출력이 같아 같은 content_id 의 옛 manifest(옛 해시)가 남으므로, 해시를 대조하면 승인·재사용이 영영 실패함(㉢ 감사 재현 `work/team/hwp2md/audit_repro/r1_engine_change_dedupe.py`). 바이너리는 도구 소스(`[source].include`) 밖이라 바이너리 해시 자체는 derivation_key 에 들지 않습니다. 같은 셋(판·커밋·탐침)은 캐시 키 `engine_versions` 에도 들어가고, 재사용 직전에 한 번 더 대조합니다(ingest §12.6 과 같은 꼴 — §15.3). 다르면 다시 만듭니다.
 - **판을 올릴 때**: 표본 회귀(같은 표본 → 같은 출력)를 거침(D2-0017). 판·커밋·탐침 digest 를 함께 바꾸고 계약 판을 올림.
 - **해시를 설정으로 고정하지 않는 이유**: 같은 커밋을 다른 기계·다른 Rust 판으로 빌드하면 바이너리 해시가 달라질 수 있어, 해시 고정은 다른 기계의 운영자를 막음(이식성). 판 문자열은 흉내 낼 수 있으므로(㉢ test-plan 의 가짜 엔진) 판 + 행동 대조 둘로 막고, 실제 해시는 manifest 에 적어 사후에 가릴 수 있게 함.
 - **허용 명령(닫힌 목록)**: `info`·`export-text`·`export-markdown`·`export-tables`·`export-structure`·`dump-pages`·`headers-footers`·`export-doclang`·`batch`(앞의 것들로만). 그 밖의 명령(편집·변환 저장·`mcp-serve`·서명·계보·`threat-scan` 포함)은 부르지 않음 — 원천 파일 옆에 쓰거나 다른 일을 하는 명령을 막음. rhwp 의 JSON 봉투에 든 `source`(입력 절대경로)는 산출물에 옮기지 않음.
@@ -249,7 +249,7 @@ pydantic 모델(`pmodel_hwp2md.params:ConvertParams`, `extra = "forbid"`, `froze
 | `timeout_seconds` | int ≥ 1 | 필수 | config `convert.hwp_timeout_seconds` | §5.1 |
 | `near_empty_chars` | int ≥ 0 | 필수 | config `convert.hwp_near_empty_chars`(새 키, Q2-111 ①) | §5.2 |
 | `sample` | `{files: int ≥ 1}` \| `{fraction: 0 < p ≤ 1}` \| null | null | spine(`--sample`) | §11.1 |
-| `pilot` | `{strata: [{name: str, count: int ≥ 0, where: [{field: str, values: [str ≥ 1개]}], order: sha256 \| size_desc}] ≥ 1개}` \| null | null | config `convert.hwp_pilot`(새 키, Q2-111 ②) | 표본 실행의 표집 규칙(§11.2). `sample = null` 이면 읽지 않음. 다만 파라미터라 전체 실행의 캐시 키에도 들어가, 이 값을 바꾸면 전체 실행도 다시 돎(spine 안건 §15.3 ② 가 풀면 없어짐) |
+| `pilot` | `{strata: [{name: str, count: int ≥ 0, where: [{field: str, values: [str ≥ 1개]}], order: sha256 \| size_desc}] ≥ 1개}` \| null | null | config `convert.hwp_pilot`(새 키, Q2-111 ②) | 표본 실행의 표집 규칙(§11.2). `sample = null` 이면 읽지 않음. 표본 없는 실행의 run_key 에서는 빠짐(§15.3 E3)이라 층 값만 바꿔도 단계가 「낡음」으로 뜨지는 않음. 본문에는 그대로라, 층을 바꾼 뒤 전체를 다시 돌리면 도구 캐시는 미적중 |
 | `full_run_approval` | str `D2-NNNN@<12 hex>`(꼴 `^D2-[0-9]{4}@[0-9a-f]{12}$`) \| null | null | config `convert.hwp_full_run_approval`(사람이 적는 승인 결정 번호 + 승인한 파일럿 표본 산출물 id — 이 기계의 값은 `config.local.yaml`, 배포 config 는 null) | 표본 실행이 아닌데 null 이거나 표본 대조가 맞지 않으면 precheck 거부(§0 — D2-0181 ①·D2-0182 ②). `cache_ignore`(산출물 정체에 들지 않음), 값은 `logs/run_context.json` 의 `params_ignored` 에만 |
 | `log_level` | enum `debug` \| `info` \| `warning` | `info` | — | `cache_ignore` |
 | `num_workers` | int ≥ 0 | 0(자동) | — | 파일 간 병렬 수. 결과와 무관(`cache_ignore`) |
@@ -439,7 +439,7 @@ pydantic 모델(`pmodel_hwp2md.params:ConvertParams`, `extra = "forbid"`, `froze
 
 ### 12.3 캐시 키
 
-derivation_key = 설계 §6.3 의 성분(params_hash·소스 digest·contract_version·resolved_config sha256·parents content_id). 엔진 정체는 §4.1 의 재사용 직전 대조로 지킴(키 성분으로 넣는 것은 spine 안건 — §15.3).
+derivation_key = 설계 §6.3 의 성분(params_hash·소스 digest·contract_version·resolved_config sha256·parents content_id)에 엔진 정체(판·커밋·탐침)를 `engine_versions` 로 더한 것. 바이너리 해시·파이썬 판은 키 밖이고, 재사용 직전에 판·커밋·탐침을 한 번 더 대조합니다(§4.1·§15.3).
 
 ## 13. 선행 연구 비교
 
@@ -494,7 +494,7 @@ derivation_key = 설계 §6.3 의 성분(params_hash·소스 digest·contract_ve
 ### 15.3 다른 도구 안건(이 회차는 고치지 않음)
 
 - **ingest(게시판 8번에 덧붙임)**: ① `route_assignment = by_canonical_format` 구현 — 들어오면 hwp2md 임시 고르기 은퇴(§2.2) ② 연혁 판 「등록만」 행정규칙의 첨부를 배정할지(㉠ 1,257 행) ③ `hwtx`·`xls`·`doc` 의 경로(지금 어느 변환기에도 배정 안 됨, ㉠ 42 행) ④ `encrypted` 표시(rhwp 가 DRM 보호를 알아봄 — ㉠ `.xlsx` 이름의 Fasoo DRM 용기) ⑤ 메타데이터 관련성 등급(`relevance_meta`)이 생기면 파일럿 우선 층을 text 입력 대신 그 필드로 ⑥ raw 별표 첨부 행에 그 별표 문서를 가리키는 키(예 `별표키`) — 있으면 파일럿 층의 「본문이 첨부에만」을 규칙 단위 근사(`text_rule.`) 대신 1:1 로(D2-0184).
-- **spine(게시판 25번에 덧붙임 — ⑦~⑩)**: ⓪ 실행 전 사람 승인 장치(지금은 도구가 config `convert.hwp_full_run_approval` 로 대신 — §0, D2-0181 ①·D2-0182 ②), 그리고 resolved_config 재실행 머리가 캐시 키 밖 승인 값을 싣는 길 ① 엔진 정체(바이너리 해시·행동 대조 digest)를 derivation_key 성분으로 — resolved_config 본문 선택 키(예 `engine_identity`, `source_inventory` 선례 R8). **그리고 run_key 에도 넣거나 `[engines]` 를 선언한 도구를 「같은 명령 두 번」 지름길의 예외로** — 지금은 run_key 가 같으면 spine 이 도구를 띄우지 않아 §4.1 의 「재사용 직전 대조」가 `pmodel run` 에서는 돌지 않음(`pmodel tool` 직접 실행에서만). 그 전까지의 한계: rhwp 를 다시 빌드해 행동이 바뀌어도 `pmodel run convert` 는 옛 산출물을 「이미 끝남」으로 둠 — 엔진을 바꾼 뒤에는 `pmodel tool hwp2md convert` 로 돌리거나 옛 산출물을 은퇴 ② 표본 실행에서만 넣는 파라미터(`pilot`) — `--sample` 일 때만 `params_from_config` 를 적용하는 길(없으면 전체 실행의 캐시 키에도 듦).
+- **spine(게시판 25번에 덧붙임 — ⑦~⑩)**: ⓪ 실행 전 사람 승인 장치는 spine §5.18.5 와 도구 precheck 가 함께 봄. ① 엔진 정체는 resolved_config 본문에 넣지 않음(D2-0229). 캐시 키 `engine_versions` 에는 행동(rhwp 판·커밋·탐침)만 넣고, `[engines]` 도구는 「같은 명령 두 번」 지름길을 타지 않아 §4.1 의 재사용 직전 대조가 `pmodel run` 에서도 돈다(spine.md §5.18.6 E1·E2). ② `pilot` 은 표본 없는 실행의 run_key 에서만 빠짐(`[run].sample_only_params`, E3) — 본문에는 그대로라 층 값을 바꾼 뒤 전체를 다시 돌리면 도구 캐시만 미적중.
 - **공용 시험 기준(spine·사람 몫 — 이 회차에 못 고침)**: `packages/pmodel-testing` 의 `md_docs_oracle` 이 `body_chars` 를 옛 정의(`<table>…</table>` 최단 일치로 표 전체를 지움)로 셈 — types.toml md_docs 의 공용 정의(최상위 표 범위 `tables[]` 안의 표 태그만 뺌, D2-0187 ⑥)로 맞춰야 함(R3 H45).
 - **prep(계약 없음)**: md_docs 를 읽을 때 HTML 표 → GFM 정규화, `page_parts` 제거 판단, HWP·PDF 쌍 고르기, `near_empty` 문서와 PDF 짝.
 

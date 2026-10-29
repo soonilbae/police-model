@@ -7,7 +7,9 @@
 (손으로 세지 않음). 층은 선정 목록(recipes/police/pilots/pdf2md_pilot_2026-10.tsv)에서 경로로 찾는다. census 는 이 스크립트만 읽고
 두 곳에만 쓴다 — 층 모집단 수(층 가중 외삽)와 「census 판정과 다른 파일」 목록. census 가 없으면 그 두 칸은 null(이유 적음).
 값이 없으면 0 이 아니라 null(「재지 않음」). 판정하지 않는다 — 수치만(등급 결정은 사람).
-같은 원천·등급 산출물이 둘이면 덮지 않고 결정성(content_id) 비교에 쓴다.
+같은 원천·등급·같은 입력 목록의 산출물이 둘이면 덮지 않고 결정성(content_id) 비교에 쓴다 — 보조 표본(옛 OCR 표지 확인용)은 본 표본과 입력이
+달라 견주지 않는다. 보고서 머리에 「품질 4건 수락 셈」(measure 에서 센 값 — 합격·불합격 판정 없음)과 독립 셈 보고서 위치를 적는다.
+엔진 결과 캐시를 재사용한 실행은 속도·일정이 GPU 실행 기준이 아니므로 그렇게 적는다. 경로는 저장소 뿌리 기준 상대 경로.
 """
 
 from __future__ import annotations
@@ -70,12 +72,35 @@ CENSUS_KO = {
     "empty": "빈 문서",
     "broken": "열리지 않음",
 }
+# 보조 표본(§5.4.1 5b — 옛 OCR 표지에 걸린 KCI 논문) 선정 목록의 층 이름 — 본 목록의 층(SELECT.STRATUM_KO)과 따로
+AUX_STRATUM_KO = {"kci_prior_ocr_revivable": "옛 OCR 표지 확인용"}
+# 사람에게 올리는 품질 4건 수락 셈의 독립 판정 보고서(data-engineer — 이 스크립트의 measure 셈과 따로 센 것)
+JUDGE_REPORT_REL = "work/research/2026-10-26_pdf2md_v5_judge/REPORT.md"
+CACHE_NOTE = "엔진 캐시 재사용 — 속도·일정은 GPU 실행 기준이 아님"
 SOURCE_KO = {
     "kci": "KCI 논문",
     "police_manual": "경찰 매뉴얼",
     "police_textbook": "경찰대학 교재",
     "police_investigation_textbook": "수사 교재",
 }
+
+
+def rel_path(p: Path | str, repo: Path | None) -> str:
+    """저장소 뿌리 기준 상대 경로(저장소 밖이면 그대로) — 보고서에 이 기계의 절대 경로를 적지 않음."""
+    q = Path(p)
+    if repo is not None:
+        try:
+            return q.resolve().relative_to(repo.resolve()).as_posix()
+        except ValueError:
+            pass
+    return q.as_posix()
+
+
+def stratum_ko(k: str) -> str:
+    """층 이름(사람 이름) — 본 목록 → 보조 목록 → 선정 목록에 없음(옛 보고서의 「?」 대신)."""
+    if k == "?":
+        return "선정 목록에 없음"
+    return SELECT.STRATUM_KO.get(k) or AUX_STRATUM_KO.get(k) or k
 
 
 def _select_module(repo: Path):
@@ -161,7 +186,10 @@ def page_flags(rec: dict) -> Counter:
 
 
 def summarize(
-    art: Path, sel: dict[str, dict[str, str]], census: dict[str, dict] | None
+    art: Path,
+    sel: dict[str, dict[str, str]],
+    census: dict[str, dict] | None,
+    repo: Path | None = None,
 ) -> dict[str, Any]:
     rc = read_json_body(art / "resolved_config.yaml")
     man = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
@@ -230,6 +258,9 @@ def summarize(
         b["converted"] = b["outcomes"].get("text", 0) + b["outcomes"].get("mixed", 0)
         b["success_rate"] = _ratio(b["converted"], b["files"])
         b["outcomes"] = {HUMAN.get(k, k): v for k, v in sorted(b["outcomes"].items())}
+    aux = bool(strata) and set(strata) <= set(
+        AUX_STRATUM_KO
+    )  # 보조 표본 = 모든 문서가 보조 목록의 층
     triage_only = {s for (src, s) in SELECT.TRIAGE_ONLY_STRATA if src == source}
     main_docs = [d for d in per_doc.values() if d["stratum"] not in triage_only]
     conv_main = sum(1 for d in main_docs if d["outcome"] in ("text", "mixed"))
@@ -250,7 +281,7 @@ def summarize(
                 differs.append(
                     {
                         "path": p,
-                        "stratum": SELECT.STRATUM_KO.get(d["stratum"], d["stratum"]),
+                        "stratum": stratum_ko(d["stratum"]),
                         "census": CENSUS_KO.get(c.get("verdict"), c.get("verdict"))
                         if c.get("status") == "ok"
                         else CENSUS_KO["broken"],
@@ -260,14 +291,21 @@ def summarize(
                         "pdf2md": HUMAN.get(d["outcome"], d["outcome"]),
                     }
                 )
+    ps = params.get("pilot_selection") or {}
+    er = meas.get("pdf2md.engine_runs") or {}
     return {
-        "artifact": str(art),
+        "artifact": rel_path(art, repo),
+        "_art_abs": str(art),
+        "aux": aux,  # 보조 표본(옛 OCR 표지 확인용) — 본 표본과 입력이 달라 결정성·층 가중·일정 외삽에서 뺌
+        # 같은 입력 목록·같은 표본 크기일 때만 결정성을 견줌(원천·등급이 같아도 입력이 다르면 비교가 아님)
+        "input_signature": [ps.get("sha256"), params.get("sample"), params.get("limit")],
         "content_id": man.get("content_id"),
         "derivation_key": man.get("derivation_key"),
         "source": source,
         "tier": params.get("tier"),
         "engine": params.get("engine"),
         "engine_versions": (meas.get("pdf2md.engine") or {}).get("versions"),
+        "contract_version": rc.get("contract_version"),  # 계약 판 번호(판 2 확인용)
         "records": n,
         "outcomes": {HUMAN.get(k, k): v for k, v in sorted(Counter(outs).items())},
         "success": {
@@ -280,7 +318,7 @@ def summarize(
                 "converted": conv_main,
                 "files": len(main_docs),
                 "rate": _ratio(conv_main, len(main_docs)),
-                "excluded_strata": sorted(SELECT.STRATUM_KO.get(s, s) for s in triage_only),
+                "excluded_strata": sorted(stratum_ko(s) for s in triage_only),
             },
         },
         "census_differs": differs if census is not None else None,
@@ -304,6 +342,9 @@ def summarize(
             "note": "옛 OCR 표지 규칙에 걸린 파일(flag) — 그중 새 규칙으로는 남았을 파일만 그 표지로 빠짐(D2-0190 ③). "
             "revived = 그때 OCR 전용으로 뺐는데 이번에 남는 파일(Q2-118)",
         },
+        "prior_ocr_v2": meas.get(
+            "pdf2md.prior_ocr_only"
+        ),  # 계약 판 2: {computed, mode, flagged, …} 또는 None(판 1)
         "pages": {
             "total": pages_total,
             "kept": pages_kept,
@@ -322,7 +363,7 @@ def summarize(
             "page_flags": flags.get("column_order_suspect", 0),
             "two_column_stratum": strata.get("two_column"),
         },
-        "by_stratum": {SELECT.STRATUM_KO.get(k, k): v for k, v in sorted(strata.items())},
+        "by_stratum": {stratum_ko(k): v for k, v in sorted(strata.items())},
         "markers_match_docs": {"ok": markers_ok, "docs": n, "share": _ratio(markers_ok, n)},
         "chars_stripped": {
             "total": cs.get("total"),
@@ -345,13 +386,26 @@ def summarize(
         if tc
         else None,
         "parts": meas.get("pdf2md.parts"),
+        "line_ends": meas.get(
+            "pdf2md.line_ends"
+        ),  # 계약 판 2: {recorded, engine_spaces_removed, hyphen_breaks, hyphens_restored}
+        "inline_spaces": meas.get("pdf2md.inline_spaces"),  # 계약 판 2: 줄 안 공백 여섯 칸
+        "parts_reclassified": meas.get(
+            "pdf2md.parts_reclassified"
+        ),  # 계약 판 2: 띠 안 본문 블록 바로잡기
         "reference_blocks": kinds.get("reference", 0),
         "block_kinds": dict(kinds),
         "speed": {
             "pages_per_second": _ratio(pages_kept, wall),
             "wall_seconds": wall,
             "gpu_seconds": meas.get("pdf2md.gpu_seconds"),
-            "peak_rss_mb": meas.get("pdf2md.peak_rss_mb"),
+            "peak_rss_mb": meas.get(
+                "pdf2md.peak_rss_mb"
+            ),  # 본 프로세스 + 가장 큰 하위 프로세스 하나(엔진 메모리 빠짐, 일꾼 합이 아님)
+            # 엔진 결과 캐시 적중 수/호출 수 — 적중이 있으면 이 속도·일정은 엔진(GPU) 시간이 빠진 값
+            "engine_calls": er.get("calls"),
+            "engine_cache_hits": er.get("cache_hits"),
+            "cache_reused": bool(er.get("cache_hits")),
         },
         "extrapolated_full": {
             "measure": meas.get("pdf2md.extrapolated_full"),
@@ -397,6 +451,12 @@ def weighted(
             "note": "산출물에 문서별 시간이 없어 층 가중 쪽/초를 따로 셀 수 없음",
         },
     }
+    if s.get("aux"):
+        out["weighted"] = None
+        out["note"] = (
+            "보조 표본(옛 OCR 표지 확인용)이라 층 가중·일정 외삽을 하지 않음 — 본 표본의 대표값이 아님"
+        )
+        return out
     if pop is None:
         out["weighted"] = None
         out["note"] = f"census 가 없어 층 모집단을 셀 수 없음({CENSUS_REL})"
@@ -404,7 +464,7 @@ def weighted(
     nst = Counter(d["stratum"] for d in docs)
     w = {st: pop.get((s["source"], st), 0) / k for st, k in nst.items() if k}
     out["weights"] = {
-        SELECT.STRATUM_KO.get(k, k): {
+        stratum_ko(k): {
             "population": pop.get((s["source"], k), 0),
             "sample": nst[k],
             "weight": round(v, 2),
@@ -434,8 +494,9 @@ def weighted(
 
 
 def determinism(runs: list[dict]) -> dict[str, Any]:
+    """같은 원천·같은 등급·같은 입력 목록(main 에서 묶음)의 두 실행을 견줌 — 서로 다른 입력(본 표본 ↔ 보조 표본)은 견주지 않음."""
     a, b = runs[0], runs[1]
-    if Path(a["artifact"]).resolve() == Path(b["artifact"]).resolve():
+    if Path(a["_art_abs"]).resolve() == Path(b["_art_abs"]).resolve():
         return {
             "runs": [a["content_id"], b["content_id"]],
             "same_artifact": True,
@@ -482,7 +543,7 @@ def tier_diff(a: dict, b: dict, top: int = 5) -> dict[str, Any]:
         rows.append(
             {
                 "path": p,
-                "stratum": SELECT.STRATUM_KO.get(a["_per_doc"][p]["stratum"], "?"),
+                "stratum": stratum_ko(a["_per_doc"][p]["stratum"]),
                 "body_chars": [x, y],
                 "diff": y - x,
                 "kind_diff": {k: v for k, v in sorted(kd.items()) if v},
@@ -508,6 +569,82 @@ def js(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False)
 
 
+def prior_ocr_summary(s: dict) -> str:
+    """계약 판 2 prior_ocr_only measure 의 표시 — 셋을 가름: 판 1(measure 없음) · 셈 안 함 · 0(셈) · 값."""
+    pov2 = s.get("prior_ocr_v2")
+    if pov2 is None:
+        return "이 판은 세지 않음"  # 판 1 산출물(measure 없음)
+    if not pov2.get("computed"):
+        return "셈 안 함"  # revive_prior_ocr_only = null
+    if pov2.get("flagged") == 0:
+        return "0(셈)"  # 셈했으나 걸린 파일 없음
+    return (
+        f"표지에 걸린 파일 {pov2['flagged']} · 그 표지로 뺀 파일 {pov2['excluded']} · "
+        f"되살아난 파일 {pov2['revived']} · 새 규칙으로도 빠졌을 파일 {pov2['also_new_rule']} "
+        f"(모드: {pov2['mode']})"
+    )
+
+
+def run_title(s: dict) -> str:
+    ev = s["engine_versions"] or {}
+    eng = f"엔진 {s['engine']} {fmt(ev.get('mineru') or ev.get('fake'))}"
+    if s.get("aux"):
+        return f"보조 표본 — 옛 OCR 표지 확인용 ({SOURCE_KO.get(s['source'], s['source'])} {s['records']}편 × {s['tier']}, {eng})"
+    return f"{SOURCE_KO.get(s['source'], s['source'])} × {s['tier']} ({eng})"
+
+
+def cache_line(s: dict) -> str | None:
+    """엔진 결과 캐시를 재사용한 실행이면 속도·일정이 GPU 실행 기준이 아니라는 말(없으면 None) — 적중 수는 속도 줄에 따로 적음."""
+    return CACHE_NOTE if s["speed"].get("cache_reused") else None
+
+
+def acceptance_section(runs: list[dict]) -> list[str]:
+    """「품질 4건 수락 셈」 — 계약 §10.1 의 네 건을 이 보고가 읽은 measure 로만 쉬운 말로 적음. 합격·불합격 판정은 하지 않음.
+    보조 표본의 옛 OCR 표지 수는 보조 표본 구역 한 곳에만 적음(여기엔 적지 않음)."""
+    out = [
+        "## 품질 4건 수락 셈 (도구가 스스로 센 값 — 합격·불합격 판정은 하지 않음)",
+        "",
+        "- 이 값은 산출물의 measure 에서만 읽었음. **독립 셈**(제품 코드와 따로 원문 PDF 를 다시 센 것)은 "
+        f"`{JUDGE_REPORT_REL}` 에 있고, 수락 판정은 두 쪽을 함께 보고 사람이 함 — 두 쪽이 다르면 독립 셈을 따를 것.",
+        "- 「문서 단위 검사로 격리된 문서」가 0 이 아니면 도구 결함 신호임(정상 문서가 검사에 걸려 빠진 것).",
+        "",
+    ]
+    main_runs = [s for s in runs if not s.get("aux")]
+    for s in main_runs:
+        le, inl = s.get("line_ends") or {}, s.get("inline_spaces") or {}
+        pr = s.get("parts_reclassified") or {}
+        dcf = s.get("doc_check_failures") or {}
+        n_dc = sum(v for v in dcf.values() if isinstance(v, int))
+        out.append(
+            f"### {SOURCE_KO.get(s['source'], s['source'])} × {s['tier']} ({s['records']}편)"
+        )
+        if not le and not inl:
+            out += [
+                "- 이 판 산출물은 줄끝·줄 안 공백을 세지 않음(계약 판 1) — 수락 셈 대상이 아님",
+                "",
+            ]
+            continue
+        out += [
+            f"- ① 줄끝 하이픈: 줄끝 {fmt(le.get('recorded'))}곳 기록 · 하이픈으로 끊긴 낱말 {fmt(le.get('hyphen_breaks'))}곳 · "
+            f"엔진이 빼 버려 도구가 되살린 하이픈 {fmt(le.get('hyphens_restored'))}곳 · 줄끝에서 지운 엔진 공백 {fmt(le.get('engine_spaces_removed'))}곳",
+            f"- ① 줄 안 공백(텍스트층 따름): 원문 공백 {fmt(inl.get('from_raw'))}곳 · pdfium 이 만든 공백 {fmt(inl.get('from_generated'))}곳을 공백으로 둠 "
+            f"(그중 엔진이 붙여 놓은 것을 되살린 곳 {fmt(inl.get('restored'))}) · 엔진 공백을 지운 곳 {fmt(inl.get('engine_removed'))} · "
+            f"짝이 이웃이 아니라 엔진 판단을 둔 곳 {fmt(inl.get('engine_judged'))} · 한 글자씩 벌린 조판 {fmt(inl.get('letterspaced'))}",
+            f"- ② 머리말·꼬리말(띠 안 본문 블록): 쪽 부속으로 옮긴 블록 {fmt(pr.get('blocks'))}개({fmt(pr.get('docs'))}편) · "
+            f"첫 제목이라 남긴 것 {fmt(pr.get('kept_first_heading'))}",
+            f"- ③ 정상 문서가 검사에 걸려 격리된 문서: {n_dc}편" + (f" {js(dcf)}" if dcf else ""),
+            f"- ④ 옛 OCR 표지(이전 선별에서 스캔본으로 뺀 표지): {prior_ocr_summary(s)}",
+            "",
+        ]
+    aux_runs = [s for s in runs if s.get("aux")]
+    if aux_runs:
+        out += [
+            "- 보조 표본(옛 OCR 표지 확인용)의 ④ 수치는 아래 「보조 표본」 구역 한 곳에만 적음.",
+            "",
+        ]
+    return out
+
+
 def render_md(rep: dict) -> str:
     out = [
         f"# pdf2md 파일럿 보고 — {rep['date']}",
@@ -515,18 +652,30 @@ def render_md(rep: dict) -> str:
         "> scripts/pilot/pdf2md_report.py 가 산출물에서만 셈(손으로 세지 않음). 판정·등급 결정은 하지 않음 — 사람 몫.",
         "",
     ]
+    reused = [s for s in rep["runs"] if s["speed"].get("cache_reused")]
+    if reused:
+        out += [
+            f"> **주의 — {CACHE_NOTE}.** 엔진 결과 캐시를 재사용한 실행({', '.join(sorted({SOURCE_KO.get(s['source'], s['source']) for s in reused}))})은 "
+            "병합·렌더(CPU)만 다시 돈 시간이라, 아래 속도·전체 일정 외삽을 전체 변환 시간으로 읽으면 안 됨. 전체 일정은 캐시 없이 돌려 잰 값으로 따로 확인해야 함.",
+            "",
+        ]
+    out += acceptance_section(rep["runs"])
     for s in rep["runs"]:
         sx = s["success"]
+        cv = s.get("contract_version")
+        ex = sx["excluding_triage_strata"]
         out += [
-            f"## {SOURCE_KO.get(s['source'], s['source'])} × {s['tier']} (엔진 {s['engine']} "
-            f"{fmt((s['engine_versions'] or {}).get('mineru') or (s['engine_versions'] or {}).get('fake'))})",
+            f"## {run_title(s)}",
             "",
-            f"- 산출물 `{s['artifact']}` · content_id `{s['content_id']}`",
+            f"- 산출물 `{s['artifact']}` · content_id `{s['content_id']}`"
+            + (f" · **계약 판 {cv}**" if cv is not None else ""),
             f"- 결과(사람 이름): {js(s['outcomes'])}",
-            f"- 성공률: 전체 {sx['all']['converted']}/{sx['all']['files']} ({fmt(sx['all']['rate'])}) · "
-            f"깨짐·스캔 층({', '.join(sx['excluding_triage_strata']['excluded_strata']) or '없음'}) 뺀 분모 "
-            f"{sx['excluding_triage_strata']['converted']}/{sx['excluding_triage_strata']['files']} "
-            f"({fmt(sx['excluding_triage_strata']['rate'])})",
+            f"- 성공률: 전체 {sx['all']['converted']}/{sx['all']['files']} ({fmt(sx['all']['rate'])})"
+            + (
+                f" · 깨짐·스캔 층({', '.join(ex['excluded_strata'])}) 뺀 분모 {ex['converted']}/{ex['files']} ({fmt(ex['rate'])})"
+                if ex["excluded_strata"]
+                else ""
+            ),
             "- 층별:",
         ]
         out += [
@@ -536,11 +685,13 @@ def render_md(rep: dict) -> str:
             for k, v in s["by_stratum"].items()
         ]
         po = s["prior_ocr_flagged"]
-        out.append(
-            f"- 이전 선별(2026-10-15) 스캔본 표지에 걸린 파일: {po['files']} · 그 표지 때문에 뺀 파일 {po['excluded_by_it']}"
-            f" · 그때 뺐는데 이번에 되살아난 파일 {fmt(po['revived'])}"
-            f"(표본 안 그때 표지 {fmt(po['prior_marked_in_sample'])})"
-        )
+        # 옛 OCR 표지 수는 이 한 줄에만 적음(같은 구역에 다른 방식의 셈을 나란히 두지 않음). 판 1 산출물(measure 없음)이고 census 가 있을 때만
+        # 옛 정답지 기준 셈을 다음 줄에 덧붙임
+        out.append(f"- 옛 OCR 표지(이전 선별 2026-10-15) — 판 2 계측: {prior_ocr_summary(s)}")
+        if s.get("prior_ocr_v2") is None and po["revived"] is not None:
+            out.append(
+                f"  - 판 1 산출물이라 옛 정답지 기준 셈: 그때 뺐는데 이번에 되살아난 파일 {po['revived']}(표본 안 그때 표지 {po['prior_marked_in_sample']})"
+            )
         d = s["census_differs"]
         out.append(f"- census 판정과 다른 파일: {'null(census 없음)' if d is None else len(d)}")
         out += [
@@ -548,6 +699,8 @@ def render_md(rep: dict) -> str:
             for x in (d or [])
         ]
         cs = s["chars_stripped"]
+        sp = s["speed"]
+        cl = cache_line(s)
         out += [
             f"- 쪽: 전체 {s['pages']['total']} · 남김 {s['pages']['kept']} · 뺀 쪽 "
             + (
@@ -565,22 +718,42 @@ def render_md(rep: dict) -> str:
             + (f" ({cs['note']})" if cs["note"] else ""),
             f"- 표 칸 빈 비율: {js(s['table_cells'])}",
             f"- 쪽 부속: {js(s['parts'])} · 참고문헌 블록 {s['reference_blocks']}",
-            f"- 속도: {fmt(s['speed']['pages_per_second'])} 쪽/초 (실행 {fmt(s['speed']['wall_seconds'])} 초, GPU {fmt(s['speed']['gpu_seconds'])} 초)",
-            f"- 전체 외삽(바이트 비례, 원천 위치 전체 {js(s['extrapolated_full']['located'])}): {s['extrapolated_full']['wall_human']}",
+            f"- 속도: {fmt(sp['pages_per_second'])} 쪽/초 (실행 {fmt(sp['wall_seconds'])} 초, GPU {fmt(sp['gpu_seconds'])} 초)"
+            f" · 엔진 호출 {fmt(sp['engine_calls'])}회 중 캐시 적중 {fmt(sp['engine_cache_hits'])}회"
+            + (f" — **{cl}**" if cl else "")
+            + f" · 최대 메모리(본 프로세스 + 가장 큰 하위 프로세스 하나 — 엔진 메모리 빠짐) {fmt(sp['peak_rss_mb'])} MB",
         ]
-        w = s["weighting"]
-        out.append(
-            f"- 층 가중 외삽: 비가중 {js(w['unweighted'])} · 가중 {js(w.get('weighted'))}"
-            + (f" · {w['note']}" if w.get("note") else "")
-        )
-        if w.get("kci_in_scope_linear"):
+        if s.get("aux"):
             out.append(
-                f"  - KCI 범위 안 {w['kci_in_scope_linear']['files']}편 기준: {w['kci_in_scope_linear']['time_human']}"
+                "- 전체 외삽·층 가중 외삽: 하지 않음(보조 표본은 스캔 쪽이 많아 대표값이 아님)"
             )
+        else:
+            out.append(
+                f"- 전체 외삽(바이트 비례, 원천 위치 전체 {js(s['extrapolated_full']['located'])}): {s['extrapolated_full']['wall_human']}"
+                + (f" — **{CACHE_NOTE}(참고 못 함)**" if cl else "")
+            )
+            w = s["weighting"]
+            out.append(
+                f"- 층 가중 외삽: 비가중 {js(w['unweighted'])} · 가중 {js(w.get('weighted'))}"
+                + (f" · {w['note']}" if w.get("note") else "")
+                + (f" — **{CACHE_NOTE}(참고 못 함)**" if cl else "")
+            )
+            if w.get("kci_in_scope_linear"):
+                out.append(
+                    f"  - KCI 범위 안 {w['kci_in_scope_linear']['files']}편 기준: {w['kci_in_scope_linear']['time_human']}"
+                    + (f" — **{CACHE_NOTE}(참고 못 함)**" if cl else "")
+                )
         out += [f"- 문서 단위 검사 실패: {js(s['doc_check_failures'])}", ""]
+    out += ["## 결정성", ""]
+    if not rep["determinism"]:
+        out += [
+            "- 이번 보고에는 같은 원천·같은 등급·같은 입력의 두 번째 실행이 없어 결정성을 견주지 않았음(하지 않은 일이지 같다는 뜻이 아님). "
+            "본 표본과 보조 표본은 입력이 달라 서로 견주지 않음.",
+            "",
+        ]
     for key, d in rep["determinism"].items():
         out += [
-            f"## 결정성 — {key}",
+            f"### {key}",
             "",
             (
                 f"- {d['note']}"
@@ -605,6 +778,77 @@ def render_md(rep: dict) -> str:
         out.append("")
     out += ["## 남은 위험", ""] + ([f"- {x}" for x in rep["risks"]] or ["- (없음)"]) + [""]
     return "\n".join(out)
+
+
+def compare_runs(runs: list[dict]) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    """결정성(같은 원천·같은 등급·같은 입력의 두 실행만) · 두 등급 차이 · 남은 위험 목록."""
+    # 결정성 묶음 = 같은 원천 · 같은 등급 · 같은 입력(선정 목록·표본 크기) — 본 표본과 보조 표본은 서로 다른 묶음(견주지 않음)
+    groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+    for s in runs:
+        groups[(s["source"], s["tier"] or "", js([s["aux"], s["input_signature"]]))].append(s)
+
+    def glabel(src: str, tier: str, g: list[dict]) -> str:
+        return f"{src} × {tier}" + (" (보조 표본)" if g[0]["aux"] else "")
+
+    det = {
+        glabel(src, tier, g): determinism(g)
+        for (src, tier, _sig), g in sorted(groups.items())
+        if len(g) >= 2
+    }
+    diffs = {}
+    for src in sorted({s["source"] for s in runs}):
+        fl = [
+            g
+            for (s0, t0, _), g in groups.items()
+            if s0 == src and t0 == "flash" and not g[0]["aux"]
+        ]
+        st = [
+            g
+            for (s0, t0, _), g in groups.items()
+            if s0 == src and t0 == "standard" and not g[0]["aux"]
+        ]
+        if fl and st:
+            diffs[src] = tier_diff(fl[0][0], st[0][0])
+    risks = []
+    if "4.0.11" in {
+        (s["engine_versions"] or {}).get("mineru") for s in runs if s["engine"] == "mineru"
+    }:
+        risks.append(
+            "MinerU 4.0.11 로 돌렸음(사전 파일럿) — 4.0.12 로 같은 표본 재확인 필요(전체 변환 전, D2-0170·D2-0185 ①)"
+        )
+    # 계약 판 섞임 경고
+    cv_set = {s.get("contract_version") for s in runs if s.get("contract_version") is not None}
+    if len(cv_set) > 1:
+        risks.append(f"계약 판이 섞임: {sorted(cv_set)} — 같은 판끼리만 비교할 것")
+    # 엔진 판 섞임 경고
+    ev_set = {
+        (s["engine_versions"] or {}).get("mineru") or (s["engine_versions"] or {}).get("fake")
+        for s in runs
+        if (s["engine_versions"] or {}).get("mineru") or (s["engine_versions"] or {}).get("fake")
+    }
+    if len(ev_set) > 1:
+        risks.append(f"엔진 판이 섞임: {sorted(ev_set)} — 같은 판끼리만 비교할 것")
+    for key, d in det.items():
+        if d.get("same_artifact"):
+            risks.append(
+                f"{key}: 같은 산출물을 두 번 넣어 결정성을 견주지 못함 — 두 번째 실행의 산출물을 따로 주어야 함"
+            )
+    for (src, tier, _sig), g in sorted(groups.items()):
+        if len(g) < 2 and not g[0]["aux"]:
+            risks.append(
+                f"{src} × {tier}: 같은 입력의 두 번째 실행이 없어 결정성을 견주지 않았음(§5.2 — 등급마다 두 번)"
+            )
+    cached = [s for s in runs if s["speed"].get("cache_reused")]
+    if cached:
+        risks.append(
+            f"{CACHE_NOTE}: "
+            + ", ".join(
+                f"{SOURCE_KO.get(s['source'], s['source'])}{'(보조 표본)' if s['aux'] else ''} {s['speed']['engine_cache_hits']}/{s['speed']['engine_calls']}"
+                for s in cached
+            )
+            + " — 전체 변환 일정은 캐시 없이 돌려 잰 값으로 따로 확인해야 함"
+        )
+    return det, diffs, risks
 
 
 SELECT: Any = None
@@ -643,6 +887,17 @@ def main(argv: list[str] | None = None) -> int:
     repo = Path(a.repo).resolve()
     SELECT = _select_module(repo)
     sel = selection(repo / a.selection)
+    # 산출물마다 자기가 쓴 선정 목록(resolved_config 의 pilot_selection.path)의 층도 읽음 — 보조 표본의 층이 「?」로 안 나오게(경로는 목록마다 다름)
+    for x in a.artifacts:
+        try:
+            ps = (read_json_body(Path(x) / "resolved_config.yaml").get("params") or {}).get(
+                "pilot_selection"
+            ) or {}
+        except (OSError, ValueError):
+            continue
+        if ps.get("path"):
+            for k, v in selection(repo / ps["path"]).items():
+                sel.setdefault(k, v)
     census = pop = None
     in_scope = None
     if (repo / CENSUS_REL).is_file():
@@ -655,42 +910,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         pop = SELECT.population(rows, two)
         in_scope = sum(1 for r in rows if r["source"] == "kci" and r.get("in_scope"))
-    runs = [summarize(Path(x).resolve(), sel, census) for x in a.artifacts]
-    runs.sort(key=lambda s: (s["source"], s["tier"] or "", s["artifact"]))
+    runs = [summarize(Path(x).resolve(), sel, census, repo) for x in a.artifacts]
+    runs.sort(key=lambda s: (s["source"], s["tier"] or "", s["aux"], s["artifact"]))
     for s in runs:
         s["weighting"] = weighted(s, pop, in_scope)
-    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for s in runs:
-        groups[(s["source"], s["tier"])].append(s)
-    det = {
-        f"{src} × {tier}": determinism(g)
-        for (src, tier), g in sorted(groups.items())
-        if len(g) >= 2
-    }
-    diffs = {}
-    for src in sorted({s["source"] for s in runs}):
-        if groups.get((src, "flash")) and groups.get((src, "standard")):
-            diffs[src] = tier_diff(groups[(src, "flash")][0], groups[(src, "standard")][0])
-    risks = []
-    if "4.0.11" in {
-        (s["engine_versions"] or {}).get("mineru") for s in runs if s["engine"] == "mineru"
-    }:
-        risks.append(
-            "MinerU 4.0.11 로 돌렸음(사전 파일럿) — 4.0.12 로 같은 표본 재확인 필요(전체 변환 전, D2-0170·D2-0185 ①)"
-        )
-    for key, d in det.items():
-        if d.get("same_artifact"):
-            risks.append(
-                f"{key}: 같은 산출물을 두 번 넣어 결정성을 견주지 못함 — 두 번째 실행의 산출물을 따로 주어야 함"
-            )
-    for (src, tier), g in sorted(groups.items()):
-        if len(g) < 2:
-            risks.append(
-                f"{src} × {tier}: 실행이 하나라 결정성을 견주지 못함(§5.2 — 등급마다 두 번)"
-            )
+    det, diffs, risks = compare_runs(runs)
     rep = {
         "date": a.date,
-        "runs": [{k: v for k, v in s.items() if k != "_per_doc"} for s in runs],
+        "judge_report": JUDGE_REPORT_REL,
+        "runs": [{k: v for k, v in s.items() if k not in ("_per_doc", "_art_abs")} for s in runs],
         "determinism": det,
         "tier_diff": diffs,
         "risks": risks,

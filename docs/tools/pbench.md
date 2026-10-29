@@ -8,6 +8,8 @@
 >
 > **판 2 초안(2026-10-24, spine 정리 회차 — D2-0224)**: §4.3.1 `title_answer`·§10 고정 몫 외삽과 비율 단위·§8 `pbench.blocklist` 갈래·PB-16~22. 구현 회차에 contract_version 2 로 올림(지금 tool.toml 은 판 1 — 올리면 `test_contract_version_matches_code_constant` 가 구현 전까지 1건 실패).
 >
+> **판 2 마감(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231)**: pbench 쪽 구현은 끝났고(tool.toml 판 2), 이 회차는 **소비자 쪽 문안**을 확정합니다 — derive 가 싣는 `title`(derive.md §14.1)·mix 가 받는 `title_answer` 줄(mix.md §13.1)·types.toml `blocklist.enums.derived_kind` 와 `bench_candidates` 의 `title?` 선언(이 회차에 올림). pbench 문안의 바뀐 곳은 §4.3.1 마지막 두 항목·§10 의 `by` 항목과 마지막 항목·PB-23 입니다. pbench **산출물의 내용은 바뀌지 않고**(content_id 불변), 코드는 공유 `_frame.py` 의 선택 인자 하나와 holdout 호출 한 곳만 바뀝니다(§10 `by` 항목).
+>
 > **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/pbench/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
 ## 1. 하는 일 — 세로 한 줄 몫(판 1)과 뒤로
@@ -87,13 +89,14 @@ types.toml `id_registry`. `registry.json.version = "v0"`, `purpose = "wiring"`(�
 
 - **왜**: 보존 조문 문항과 **다른 법령**의 학습 기록이 「조문 제목 → 정답 조 번호」가 같은 경우가 있습니다(예: 경찰수사규칙 ↔ 해양경찰수사규칙, 정형 공단법들 — 파일럿 D7, `work/research/2026-10-23_vslice_pilot/sibling_*.json`). `question`·`question_answer` 열쇠는 질문 문자열 전체(법령 이름이 든 틀)를 해시하므로 법령 이름 하나만 달라도 열쇠가 갈려 못 잡습니다.
 - **열쇠**: 파생 층에 `kind = title_answer` 줄을 더함 — `key = "sha256:" + sha256("title_answer" + "␞" + norm(title) + "␞" + norm(answer.text))`(UTF-8). `norm` 은 위 `norm-1` 그대로(정규화 함수를 바꾸지 않으므로 `norm_version` 은 `norm-1` 유지). 앞머리 `"title_answer␞"` 는 같은 문자열을 해시하는 다른 kind 열쇠와 섞이지 않게 하는 갈래 표지입니다.
-- **법령 이름을 빼는 법 = 구조로**: 열쇠 재료에 **질문 문자열을 쓰지 않습니다.** `title` 은 생산자(derive)가 문항을 지을 때 쓴 조문 제목을 **따로 적은 필드**에서 읽습니다(법령 이름은 그 필드에 처음부터 없음). 질문 틀(「…」에서 「…」을(를) 정한 조문은 무엇입니까?)에서 「」 조각을 떼는 정규식은 쓰지 않습니다 — 틀이 바뀌면 조용히 0 이 되는 휴리스틱이라(v1 교훈 — 정규화 한 글자가 쓰는 쪽과 읽는 쪽에서 갈리면 차단이 0, 판정자는 원천·생산자가 적은 필드를 먼저). 입력 자리: `bench_candidates` 문항의 선택 필드 `title`(str | null — 조문 번호 맞히기처럼 제목이 정답의 단서인 과제만 값, 나머지는 null). **이 필드의 정의는 derive 판 2 계약 몫**(다음 회차 — 이름·자리를 거기서 확정하고 types.toml `bench_candidates.record` 를 함께 고침; 이 문서는 추천 이름 `title` 로 읽음).
+- **법령 이름을 빼는 법 = 구조로**: 열쇠 재료에 **질문 문자열을 쓰지 않습니다.** `title` 은 생산자(derive)가 문항을 지을 때 쓴 조문 제목을 **따로 적은 필드**에서 읽습니다(법령 이름은 그 필드에 처음부터 없음). 질문 틀(「…」에서 「…」을(를) 정한 조문은 무엇입니까?)에서 「」 조각을 떼는 정규식은 쓰지 않습니다 — 틀이 바뀌면 조용히 0 이 되는 휴리스틱이라(v1 교훈 — 정규화 한 글자가 쓰는 쪽과 읽는 쪽에서 갈리면 차단이 0, 판정자는 원천·생산자가 적은 필드를 먼저). 입력 자리: `bench_candidates` 문항의 선택 필드 `title`(**확정 2026-10-25 — D2-0230**: 비지 않은 NFC 문자열, 제목이 정답의 단서인 과제 = 조문 번호 맞히기만 값을 가지고 나머지 과제는 **키 자체가 없음** — null·빈 글을 쓰지 않음). 정의는 derive.md §14.1, 선언은 types.toml `bench_candidates.record` 의 `title?`. pbench 는 키가 없거나 빈 글이면 「제목 없음」(아래 `without_title`)으로 셈 — 이 처리는 이미 구현되어 있음.
 - **어느 문항에**: 두 tier·외부 문항 중 `title` 이 비지 않은 문항만. `title` 이 없거나 null 인 문항은 이 열쇠를 만들지 않고 `pbench.blocklist.without_title{<task>: n}` 에 셈(조용히 0 이 되지 않게 — 과제별 수를 보고서가 봄).
 - **같은 열쇠**: 지금 규칙 그대로 — 같은 열쇠는 한 줄(가장 작은 item_id), 겹친 수는 `key_collisions`. 평행 법령의 두 평가 문항이 같은 제목·정답이면 열쇠 한 줄로 모임(정상).
 - **`blocklist.json.key_rule`**: `title_answer` 줄이 하나 이상이면 지금 글 뒤에 ` | sha256('title_answer␞' + norm(title) + '␞' + norm(answer.text))` 를 붙이고, 없으면 **지금 글 그대로**.
 - **기존 열쇠를 바꾸지 않음(추가만)**: `norm-1` 함수·`question`·`question_answer` 열쇠의 계산은 그대로이고, `title` 이 없는 입력(판 1 derive 의 후보 — 지금 모두)에서는 `title_answer` 줄이 0 이고 `key_rule` 도 그대로라 **차단목록의 내용 파일(`blocklist.json`·`ids/`·`derived/`) 바이트가 판 1 과 같습니다**(PB-19). 다만 **content_id 는 바뀝니다** — content_id 에 드는 resolved_config 본문에 `contract_version` 이 적히므로(판 2), pbench 산출물 넷(registry·suite 둘·blocklist — ㉠ 2026-10-24 output/pbench 4)이 한 번 새 content_id 가 되고 하류(derive_bench·mix·cpt·eval)가 한 번 낡음이 됩니다(spine 키 규칙은 그대로 — spine.md §5.18.0).
 - **생산자 검사의 kind 목록은 이 판에서 넓힘**: pbench 자기 사후 검사도 파생 층 kind 를 닫힌 목록으로 봅니다(㉠ `tools/pbench/src/pmodel_pbench/typechecks.py:165` `DERIVED_KINDS`, 954행). 판 2 는 이 목록에 `title_answer` 를 더하고, 이 파일은 derive 와 **바이트 같은 공유 사본**이라(시험 `tools/pbench/tests/test_pbench_unit.py:34-38`) derive 사본도 같은 회차에 같게 고침(derive 는 차단목록을 읽지 않으므로 행동 무변경, 소스 digest 만 바뀌어 derive 단계가 한 번 다시 돎 — 내용·contract_version 이 같아 content_id 같음).
-- **소비자 쪽은 다음 회차**: mix 가 이 열쇠로 학습 기록을 빼는 일(mix.md §3 — 학습 기록 `meta.qa` 에 제목을 따로 두는 derive train 판 2 와 함께, 빠지는 수를 measure 로)은 **다음 회차**입니다. **순서 제약**: 지금 mix 는 파생 층 `kind ∉ {question, question_answer}` 인 줄을 경계 검사 실패로 거부합니다(㉠ `tools/mix/src/pmodel_mix/typechecks.py:594-598`). 그래서 `title_answer` 줄이 실제로 생기는 때(derive bench 가 `title` 을 싣는 때)는 mix 가 그 kind 를 받는 판과 **같은 회차 또는 그 뒤**여야 합니다. pbench 의 이 판은 `title` 이 없는 지금 입력에서 줄 0 이므로 먼저 들어가도 사슬이 깨지지 않습니다. types.toml `blocklist` 의 kind 닫힌 목록(지금 주석)은 mix 가 받는 판에서 enum 으로 올림(생산자·소비자 사본과 한 번에).
+- **소비자 쪽 문안(확정 2026-10-25, D2-0230)**: mix 가 이 열쇠로 학습 기록을 빼는 일은 mix.md §13.1, 그 재료인 학습 기록 `meta.qa.title` 은 derive.md §14.1, 닫힌 목록은 types.toml `blocklist.enums.derived_kind`(= `question`·`question_answer`·`title_answer`). 지금 mix 는 `kind ∉ {question, question_answer}` 인 줄을 경계 검사 실패로 거부합니다(㉠ `tools/mix/src/pmodel_mix/typechecks.py:594-598`) — mix 판 2 가 이 거부를 풉니다.
+- **순서 제약(구현 회차가 지킬 것 — 어기면 사슬이 한 번 깨짐)**: ① **닫힌 목록 세 사본과 types.toml 은 한 커밋**: pbench·derive 공유 `typechecks.py` 의 `DERIVED_KINDS`(이 판에서 이미 세 값 — 바이트 같은 공유 사본), mix `typechecks.py` 의 같은 목록(지금 두 값), types.toml `blocklist.enums.derived_kind`(이 회차에 올림). 사본이 표와 다르면 시험 PB-23(pbench·derive)·MX-10(mix)이 잡음. ② **mix 판 2 가 derive 판 2 보다 먼저 또는 같은 커밋**: derive 판 2 의 후보가 `title` 을 싣는 순간부터 pbench holdout 이 `title_answer` 줄을 만들고, 판 1 mix 는 그 차단목록을 입력 경계 검사에서 거부함. 지금 사슬은 derive 판 1 후보(제목 없음)라 줄 0 이므로 먼저 들어간 pbench 판 2 는 안전함. ③ **사슬 다시 돌리는 순서**: `derive_bench`(판 2) → `holdout` → `derive_train`(판 2) → `tiny_mix`(판 2) → 이하 GPU 단계. 이전 산출물은 content_id 가 달라져 다시 만들어짐 — 표본 산출물뿐이라 허용(사람 지시). ④ pbench 의 `contract_version`·tool.toml 은 이 회차에 바뀌지 않음(산출물 내용 불변 — 코드는 §10 `by` 항목의 한 줄만).
 
 ### 4.4 외부 벤치 갈래 — ingest 어댑터 안건(조율자 회차 결정 대기, 공통 §A14 ③)
 
@@ -149,7 +152,7 @@ pydantic `pmodel_pbench.params:IdsParams`·`HoldoutParams`(명령마다 모델 �
 
 - `id_registry`: types `id_registry` checks 전부 + `pbench.selection_recheck`(resolved_config 와 입력으로 고르기를 다시 해 단위 집합이 같음) · `pbench.groups_recheck`(연결 성분을 다시 이어 같음) · `pbench.ledger_closure` · `pbench.no_absolute_paths` · 공통 셋.
 - `suite_easy`·`suite_main`: types `eval_suite` checks ∪ requires + `pbench.tier_split_recheck`(묶음 → tier 다시 계산) · `pbench.position_balance`(tier·과제마다 정답 자리별 수의 최대−최소 ≤ 1, 외부 문항 제외) · `pbench.items_from_candidates`(문항 = 후보 ∪ 외부 − 셈한 제외, 정답 동일) · `pbench.ledger_closure` · 공통 셋.
-- `blocklist`: types `blocklist` checks ∪ requires + `pbench.blocklist_covers`(파생 층 = 두 묶음 문항 수 × 2 열쇠 − 겹친 열쇠, id 층 = registry 단위 수) · 공통 셋.
+- `blocklist`: types `blocklist` checks ∪ requires + `pbench.blocklist_covers`(파생 층 = 두 묶음 문항 수 × 2 열쇠 + 제목이 있는 문항 수(판 2 `title_answer` — §4.3.1) − 겹친 열쇠, id 층 = registry 단위 수) · 공통 셋.
 
 ## 8. measures 와 손실 장부
 
@@ -176,8 +179,8 @@ pydantic `pmodel_pbench.params:IdsParams`·`HoldoutParams`(명령마다 모델 �
 
 - **고정 몫을 따로 잼**: `extrapolated_full` 에 `fixed_seconds`(프로세스 시작부터 **표본을 고른 직후**까지 — ids: 입력 전체 읽기·단위 열쇠·묶음 그래프·`take_sample` 끝; holdout: 입력 읽기 끝. 입력이 표본이라 비율을 이어받는 실행(`inherited = true`)은 입력을 읽기 시작하기 전까지 — 입력 읽기도 표본 크기에 비례하므로)와 `fixed_rss_mb`(그 시점의 프로세스 최대 메모리)를 더함.
 - **셈**: `wall_seconds = fixed_seconds + (표본 시간 − fixed_seconds) × ratio`. 메모리(holds_units) = `fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio` — 판 1 의 `base_rss_mb` 자리를 `fixed_rss_mb` 가 대신하고 `base_rss_mb` 는 기록만. 어느 값도 표본에서 잰 값보다 작지 않음.
-- **비율의 단위(V2-04)**: ids 의 `ratio` = 입력 가운데 **ids 가 고르는 단위 종류**(법령키·판례정보일련번호 — §3.1)의 전체 수 ÷ 표본에 든 그 단위 수. 단위가 아닌 종류의 문서(판 1 의 행정규칙 — `not_a_unit_kind`)는 분자에 넣지 않음. `basis.by` = `"단위"`(ratio 의 셈 단위 — 공통 §A3 동결 구현 표의 두 칸을 하나로). holdout 은 지금 그대로 `by = "후보 묶음"`.
-- **공유 사본**: 이 셈이 있는 `_frame.py` 는 derive 와 바이트 같은 사본입니다(시험 `tools/pbench/tests/test_pbench_unit.py:34-38`). 그래서 두 사본을 같은 회차에 같게 고치되, 고정 몫 시각은 **선택 인자**(주지 않으면 판 1 셈 그대로)로 두어 derive 의 외삽 행동은 바뀌지 않게 합니다 — derive 는 소스 digest 만 바뀌어 한 번 다시 돎(내용·contract_version 같아 content_id 같음). derive·prep·mix 의 고정 몫 적용은 그 도구 판 2(다음 회차).
+- **비율의 단위(V2-04)**: ids 의 `ratio` = 입력 가운데 **ids 가 고르는 단위 종류**(법령키·판례정보일련번호 — §3.1)의 전체 수 ÷ 표본에 든 그 단위 수. 단위가 아닌 종류의 문서(판 1 의 행정규칙 — `not_a_unit_kind`)는 분자에 넣지 않음. `basis.by` = `"단위"`(ratio 의 셈 단위 — 공통 §A3 동결 구현 표의 두 칸을 하나로). holdout 은 스스로 고른 비율이면 지금 그대로 `by = "후보 묶음"`, **비율을 이어받는 실행(`inherited = true` — 표본 사슬의 보통 경우)이면 `by` 도 상류의 `by` 를 이어받음**(2026-10-25 보강, D2-0231 — 이어받은 비율은 상류 단위의 비율인데 이름만 「후보 묶음」이면 하류(mix·eval)가 그 이름을 그대로 베껴 화면에 틀린 단위가 보임. 파일럿 ㉡ `output/eval/*/measures.json` 에서 `by: 문항` 에 ratio 2296 — 그 ratio 는 문서 수의 비율). 구현은 공유 `_frame.sample_measures` 의 선택 인자 `by_from_upstream`(기본 꺼짐)을 holdout 호출만 켜는 것 — ids 는 상류가 없어 해당 없음(PB-16~22 는 그대로 통과해야 하고, 이어받는 holdout 의 `basis.by` 단언 PB-24 를 더함).
+- **공유 사본**: 이 셈이 있는 `_frame.py` 는 derive 와 바이트 같은 사본입니다(시험 `tools/pbench/tests/test_pbench_unit.py:34-38`). 그래서 두 사본을 같은 회차에 같게 고치되, 고정 몫 시각은 **선택 인자**(주지 않으면 판 1 셈 그대로)로 두어 derive 의 외삽 행동은 바뀌지 않게 합니다 — derive 는 소스 digest 만 바뀌어 한 번 다시 돎(내용·contract_version 같아 content_id 같음). derive·prep·mix·eval 의 고정 몫 적용은 각 도구 계약(derive.md §14.2·prep.md §16·mix.md §13.2·eval.md §13)과 공통 §A3 판 2 에 확정(2026-10-25, D2-0231) — 시작 시각 기준은 이 도구와 같은 꼴(도구 `main()` 첫 줄의 단조 시계 = `<도구>.wall_seconds` 의 t0).
 
 공통 §A3. ids 의 표본은 입력마다 단위 해시 순 앞 N + **보존 바닥**(시점 분리·항목 표집 규칙마다 ≥ 1 단위). 경찰 소관 묶음을 표본에서도 지나게 하려면 `item_sample` 의 바닥이 경찰 소관 법령 하나도 더함(바닥 규칙의 「규칙마다」에 「경찰 소관 묶음」을 한 갈래로 셈 — 사실표 §5 의 「법령@20 에 경찰 소관 0」).
 
@@ -340,6 +343,8 @@ network = false
 | PB-20 | **(판 2) 고정 몫 외삽**: 시계를 주입한 단위 시험 — `fixed_seconds = 100`, 표본 시간 101, ratio 1000 → `wall_seconds = 1100`; 메모리 `fixed_rss_mb = 500`, 표본 peak 501 → 1,500 | 판 1 셈(표본 시간 × ratio = 101,000) → 단언이 잡음 |
 | PB-21 | **(판 2) 비율 단위**: 행정규칙 문서(단위 아님)가 든 입력 → `units_in`·ratio 의 분자에 행정규칙이 없고 `basis.by = "단위"` | 행정규칙을 분자에 센 대역 → ratio 가 달라 잡음 |
 | PB-22 | **(판 2, 파일럿 — data-engineer, CI 밖)** 실제 원천에서 `--limit 50` 과 `--limit 2000` 의 외삽 시간이 서로 2배 안(판 1 은 ㉡ 129,106.6초 대 3,320.8초 — `scale_fit.json`) | — |
+| PB-23 | **(판 2 소비자 사본)** 파생 층 kind 닫힌 목록의 pbench·derive 공유 사본(`DERIVED_KINDS`)이 types.toml `blocklist.enums.derived_kind` 와 같은 값·같은 순서(mix 사본은 MX-10) | 사본에서 `title_answer` 를 뺀 대역(또는 types 에 없는 kind 를 더한 대역) → 시험이 차이를 잡음 |
+| PB-24 | **(판 2 보강)** 입력이 표본이라 비율을 이어받는 holdout 의 `holdout.extrapolated_full.basis.by` = 상류 산출물의 `basis.by`(여러 입력이면 최대 비율을 낸 입력의 것), 스스로 고른 비율이면 `"후보 묶음"` | `by` 를 늘 `"후보 묶음"` 으로 쓰는 판 1 대역 → 상류가 `"문서"` 일 때 잡힘 |
 
 ## 14. 선행 연구 비교
 

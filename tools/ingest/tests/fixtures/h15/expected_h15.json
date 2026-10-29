@@ -1,0 +1,386 @@
+{
+ "kci": [
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/ea/oai_kci.go.kr_ARTI_100001.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "lang": "ko",
+    "path": "policecorpus/data/pdf/kci/ea/oai_kci.go.kr_ARTI_100001.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100001",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/ea/oai_kci.go.kr_ARTI_100001.pdf",
+   "rights_ref": "kci",
+   "sha256": "211984732a28f4e0111807537035e8936f5baf245b885fda1b3cecf7793e4925",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": true,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "A",
+    "route": "pdf2md"
+   }
+  },
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/eb/oai_kci.go.kr_ARTI_100002.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "lang": "en",
+    "path": "policecorpus/data/pdf/kci/eb/oai_kci.go.kr_ARTI_100002.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100002",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/eb/oai_kci.go.kr_ARTI_100002.pdf",
+   "rights_ref": "kci",
+   "sha256": "5b8531bacf2786b645c5a4e577da0bfb2504f8d29b31da21588a5f78bcebd2db",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": true,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "B",
+    "route": "pdf2md"
+   }
+  },
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/ec/oai_kci.go.kr_ARTI_100003.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "path": "policecorpus/data/pdf/kci/ec/oai_kci.go.kr_ARTI_100003.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100003",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/ec/oai_kci.go.kr_ARTI_100003.pdf",
+   "rights_ref": "kci",
+   "sha256": "4db19cd78c40938324fe372cbdf87b18e7c3e8811923a0fd965f64df73406a56",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": true,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "C",
+    "route": "pdf2md"
+   }
+  },
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/ed/oai_kci.go.kr_ARTI_100004.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "path": "policecorpus/data/pdf/kci/ed/oai_kci.go.kr_ARTI_100004.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100004",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/ed/oai_kci.go.kr_ARTI_100004.pdf",
+   "rights_ref": "kci",
+   "sha256": "c820269ef2475e6a545f146863ba4220afbc9326a261c3fe73a636a3e936d02c",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": false,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "C",
+    "route": "pdf2md"
+   }
+  },
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/ee/oai_kci.go.kr_ARTI_100005.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "lang": "ja",
+    "path": "policecorpus/data/pdf/kci/ee/oai_kci.go.kr_ARTI_100005.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100005",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/ee/oai_kci.go.kr_ARTI_100005.pdf",
+   "rights_ref": "kci",
+   "sha256": "08fc5c1d557890eb2c94ede78088237585542a54b19685e86e3505e21c05e674",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": false,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "X",
+    "route": "pdf2md"
+   }
+  },
+  {
+   "attached_to": [],
+   "format": "pdf",
+   "id": "raw:policecorpus/data/pdf/kci/ef/oai_kci.go.kr_ARTI_100006.pdf",
+   "magic": "pdf",
+   "origin": {
+    "dataset": "kci",
+    "lang": "zh",
+    "path": "policecorpus/data/pdf/kci/ef/oai_kci.go.kr_ARTI_100006.pdf",
+    "record_id": "kci:oai:kci.go.kr:ARTI/100006",
+    "subtype": "record"
+   },
+   "path": "policecorpus/data/pdf/kci/ef/oai_kci.go.kr_ARTI_100006.pdf",
+   "rights_ref": "kci",
+   "sha256": "d81e79c856aa9e8ca0bc2c82b986193174f97b514033330b69e235dad8242b4d",
+   "size": 591,
+   "source": "kci",
+   "triage": {
+    "canonical": true,
+    "canonical_of": null,
+    "convert": true,
+    "dup_group": null,
+    "exclude_reason": null,
+    "flags": [],
+    "relevance_tier_meta": "A",
+    "route": "pdf2md"
+   }
+  }
+ ],
+ "kci_meta_join": {
+  "deleted": 0,
+  "lang": {
+   "en": 1,
+   "ja": 1,
+   "ko": 1,
+   "zh": 1
+  },
+  "lang_unmapped": {
+   "라틴어": 1
+  },
+  "matched": 6,
+  "pdf_files": 6,
+  "primary_domain_missing": 1,
+  "rows_without_file": 1
+ },
+ "kci_tier_counts": {
+  "A": 2,
+  "B": 1,
+  "C": 2,
+  "X": 1,
+  "c_included_by_domain": 1
+ },
+ "police": {
+  "police_investigation_textbook": [
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/textbook/수사교재/사례1.pdf",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_investigation_textbook",
+     "path": "policecorpus/textbook/수사교재/사례1.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/textbook/수사교재/사례1.pdf",
+    "rights_ref": "police_investigation_textbook",
+    "sha256": "0152dc8368ddccc348871ad95ab9c5875f869beab8baff3d483dc32ea69f3f11",
+    "size": 592,
+    "source": "police_investigation_textbook",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   }
+  ],
+  "police_manual": [
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/manual/경찰매뉴얼/manual1.pdf",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_manual",
+     "path": "policecorpus/manual/경찰매뉴얼/manual1.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/manual/경찰매뉴얼/manual1.pdf",
+    "rights_ref": "police_manual",
+    "sha256": "97addc4fa9363a0f152f19680bd3ca3cf99834df7310222b1afd05027ffd9dc1",
+    "size": 585,
+    "source": "police_manual",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": "sha256:97addc4fa9363a0f152f19680bd3ca3cf99834df7310222b1afd05027ffd9dc1",
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   },
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/manual/경찰매뉴얼/manual2.pdf",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_manual",
+     "path": "policecorpus/manual/경찰매뉴얼/manual2.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/manual/경찰매뉴얼/manual2.pdf",
+    "rights_ref": "police_manual",
+    "sha256": "8257cb87206150cf2a68b9469ae49cd2d9b607fc52bd3a318be9668353eff5f9",
+    "size": 585,
+    "source": "police_manual",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   },
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/manual/경찰매뉴얼/manual3.pdf",
+    "magic": "html",
+    "origin": {
+     "dataset": "police_manual",
+     "path": "policecorpus/manual/경찰매뉴얼/manual3.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/manual/경찰매뉴얼/manual3.pdf",
+    "rights_ref": "police_manual",
+    "sha256": "8a9c8874dfe68f460eedf1b48df94f6ee1e29a8420e56de622a9ba4732ed855e",
+    "size": 117,
+    "source": "police_manual",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": false,
+     "dup_group": null,
+     "exclude_reason": "response_stub",
+     "flags": [
+      "format_mismatch",
+      "response_stub"
+     ],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   },
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/manual/경찰매뉴얼/manual4.PDF",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_manual",
+     "path": "policecorpus/manual/경찰매뉴얼/manual4.PDF",
+     "subtype": "record"
+    },
+    "path": "policecorpus/manual/경찰매뉴얼/manual4.PDF",
+    "rights_ref": "police_manual",
+    "sha256": "2eb1dc8d25b1518848560e6f002c92a077163bbd62c490226282d7e9b03e41a3",
+    "size": 592,
+    "source": "police_manual",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   },
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/manual/경찰매뉴얼/manual5.pdf",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_manual",
+     "path": "policecorpus/manual/경찰매뉴얼/manual5.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/manual/경찰매뉴얼/manual5.pdf",
+    "rights_ref": "police_manual",
+    "sha256": "97addc4fa9363a0f152f19680bd3ca3cf99834df7310222b1afd05027ffd9dc1",
+    "size": 585,
+    "source": "police_manual",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": "sha256:97addc4fa9363a0f152f19680bd3ca3cf99834df7310222b1afd05027ffd9dc1",
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   }
+  ],
+  "police_textbook": [
+   {
+    "attached_to": [],
+    "format": "pdf",
+    "id": "raw:policecorpus/textbook/경찰대학교재1/교재1.pdf",
+    "magic": "pdf",
+    "origin": {
+     "dataset": "police_textbook",
+     "path": "policecorpus/textbook/경찰대학교재1/교재1.pdf",
+     "subtype": "record"
+    },
+    "path": "policecorpus/textbook/경찰대학교재1/교재1.pdf",
+    "rights_ref": "police_textbook",
+    "sha256": "a0d9968a40b867d3f5d09e69619d34c9bc2b6749e057220441a06546dac58fc8",
+    "size": 587,
+    "source": "police_textbook",
+    "triage": {
+     "canonical": true,
+     "canonical_of": null,
+     "convert": true,
+     "dup_group": null,
+     "exclude_reason": null,
+     "flags": [],
+     "relevance_tier_meta": null,
+     "route": "pdf2md"
+    }
+   }
+  ]
+ }
+}

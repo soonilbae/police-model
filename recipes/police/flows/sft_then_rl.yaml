@@ -1,0 +1,18 @@
+# SFT → RL — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: sft_then_rl
+description: 지시학습 뒤 강화학습. 두 단계 모두 아직 레시피에 없음.
+ends: [tiny_init]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - derive_train
+  - tiny_init
+planned: [sft, rl, eval, report]
+overrides: {}

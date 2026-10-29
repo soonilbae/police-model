@@ -415,11 +415,12 @@ def test_d_state_ko_equals_name_table(text):
         "failed": "실패",
         "blocked": "막힘",
         "decision": "결정 대기",
+        "awaiting_approval": "사람 승인 대기",  # §5.11.6 ① 10 (spine 정리 회차)
         "stale": "낡음",
         "ready": "실행 가능",
         "done": "끝남",
         "off": "꺼짐",
-    }  # 회차 전 값(--json 불변)
+    }  # 회차 전 값 + 새 값 하나(--json 값 목록 §5.11.6 ① 10)
 
 
 # ── (e) 막힘 짧은 이유 ───────────────────────────────────────────────────────

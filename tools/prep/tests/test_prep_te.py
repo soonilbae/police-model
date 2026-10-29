@@ -179,9 +179,9 @@ def test_pr_03_docs_and_metadata_preserved(ch, tmp_path) -> None:
             assert json.dumps(a["metadata"], sort_keys=True, ensure_ascii=False) == json.dumps(
                 b["metadata"], sort_keys=True, ensure_ascii=False
             )
-            assert b["labels"]["exclude_reason"] == a["metadata"]["triage"]["exclude_reason"], b[
-                "id"
-            ]
+            from pmodel_prep.rules import exclude_reason as _excl
+
+            assert b["labels"]["exclude_reason"] == _excl(a["metadata"]), b["id"]
     ex = {
         r["id"]: r["labels"]["exclude_reason"]
         for s in ("law", "precedent", "admrul")

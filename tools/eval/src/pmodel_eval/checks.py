@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -130,6 +131,9 @@ class Plan:
     dropped: list[dict[str, str]] = field(
         default_factory=list
     )  # bundle.dropped_items[{item_id, reason}]
+    # 외삽 고정 몫(eval.md §13) — 둘레 시간(초), 산출물에는 쓰지 않음: 문항 읽기(suite 전체 경계 검사)·거름(고른 문항마다 토큰화하는 길이 점검)
+    read_seconds: float = 0.0
+    filter_seconds: float = 0.0
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -246,8 +250,10 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         if why:
             plan.fail("inputs.not_sample", "input_is_sample", why)
     # inputs.boundary_recheck
+    t_read = time.monotonic()
     try:
         plan.items_all, sp = SC.boundary_problems(plan.suite_dir)
+        plan.read_seconds = time.monotonic() - t_read
     except Fail as e:
         plan.fail(
             "inputs.boundary_recheck", e.error_type, f"suite(eval_suite) 경계 검사: {e.message}"
@@ -360,6 +366,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             cfg = _json(plan.model_dir / "model" / "config.json")
             meta = _json(plan.model_dir / "checkpoint.json")
             enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
+            t_est = time.monotonic()
             longest = max(
                 (
                     len(
@@ -375,6 +382,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 ),
                 default=0,
             )
+            plan.filter_seconds += time.monotonic() - t_est
             est = (
                 int(meta.get("params") or 0) * 2
                 + longest * hf.BATCH_V1 * int(cfg.get("vocab_size", 0)) * 4
@@ -407,7 +415,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             max_len = int(
                 _json(plan.model_dir / "model" / "config.json")["max_position_embeddings"]
             )
+            t_long = time.monotonic()
             long_ids = S.too_long_ids(plan.items, plan.tier or "main", enc, max_len)
+            plan.filter_seconds += time.monotonic() - t_long
             plan.kept = [it for it in plan.items if it["id"] not in long_ids]
             plan.dropped = [{"item_id": i, "reason": "prompt_too_long"} for i in sorted(long_ids)]
             if long_ids:

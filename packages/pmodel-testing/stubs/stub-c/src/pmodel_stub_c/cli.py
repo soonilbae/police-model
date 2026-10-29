@@ -118,7 +118,12 @@ def _injected() -> list[dict[str, Any]]:
     for part in filter(None, os.environ.get("PMODEL_STUB_FAIL", "").split(";")):
         name, _, msg = part.partition("=")
         out.append(
-            {"item": "inputs.globs_resolve", "error": name, "message": msg or f"{name} 주입", "recovery": "tool.toml [errors]"}
+            {
+                "item": "inputs.globs_resolve",
+                "error": name,
+                "message": msg or f"{name} 주입",
+                "recovery": "tool.toml [errors]",
+            }
         )
     return out
 
@@ -172,7 +177,9 @@ def _make(a: argparse.Namespace, bundle: dict[str, Any], t0: float) -> dict[str,
             "param_invalid", f"파라미터가 스키마에 맞지 않는다: {e.errors(include_url=False)}"
         ) from e
     if os.environ.get("PMODEL_STUB_SLEEP"):
-        time.sleep(float(os.environ["PMODEL_STUB_SLEEP"]))      # 사전 점검에서도 잠듦(SC-09: 사전 점검은 외삽 알림을 내지 않음)
+        time.sleep(
+            float(os.environ["PMODEL_STUB_SLEEP"])
+        )  # 사전 점검에서도 잠듦(SC-09: 사전 점검은 외삽 알림을 내지 않음)
     corpus = a.corpus_dir or os.environ.get("PMODEL_CORPUS")
     corpus = Path(corpus).resolve() if corpus else None
     pre = checks.precheck(params, corpus_dir=corpus)
@@ -189,11 +196,19 @@ def _make(a: argparse.Namespace, bundle: dict[str, Any], t0: float) -> dict[str,
     inj = _injected()
     if inj:  # 시험 손잡이 PMODEL_STUB_FAIL="이름=메시지;이름=메시지" — 도구가 쓴 실패 항목을 그대로 만든다(SC-01~03)
         probs = inj
-    if a.precheck_only:  # 실패면 <run_dir>/precheck.json(§A1), 끝 코드 2(환경 범주 3 은 spine 이 갈래로 정함)
-        if probs and not os.environ.get("PMODEL_STUB_NO_PRECHECK_JSON"):    # 손잡이: 기록을 남기지 않는 도구(SC-02 음성 대조)
+    if (
+        a.precheck_only
+    ):  # 실패면 <run_dir>/precheck.json(§A1), 끝 코드 2(환경 범주 3 은 spine 이 갈래로 정함)
+        if probs and not os.environ.get(
+            "PMODEL_STUB_NO_PRECHECK_JSON"
+        ):  # 손잡이: 기록을 남기지 않는 도구(SC-02 음성 대조)
             _write_json(
                 Path(a.run_dir) / "precheck.json",
-                {"error_type": probs[0]["error"], "failures": probs, "message": probs[0]["message"]},
+                {
+                    "error_type": probs[0]["error"],
+                    "failures": probs,
+                    "message": probs[0]["message"],
+                },
             )
         print(json.dumps({"precheck": pre}, ensure_ascii=False))
         raise SystemExit(2 if probs else 0)
@@ -207,7 +222,9 @@ def _make(a: argparse.Namespace, bundle: dict[str, Any], t0: float) -> dict[str,
     )
     files = _choose(all_files, params.sample)
     p = params.model_dump(mode="json")
-    approval = p.pop("full_run_approval", None)      # cache_ignore — 본문·params_hash 밖, run_context.params_ignored 에만
+    approval = p.pop(
+        "full_run_approval", None
+    )  # cache_ignore — 본문·params_hash 밖, run_context.params_ignored 에만
     body: dict[str, Any] = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
@@ -306,7 +323,11 @@ def _make(a: argparse.Namespace, bundle: dict[str, Any], t0: float) -> dict[str,
                 if os.environ.get("PMODEL_STUB_EXTRAP_WALL")
                 else round(wall * len(all_files) / max(1, len(files)), 3),
                 "peak_rss_mb": _rss_mb(),
-                "basis": {"by": "파일", "ratio": round(len(all_files) / max(1, len(files)), 3), "inherited": False},
+                "basis": {
+                    "by": "파일",
+                    "ratio": round(len(all_files) / max(1, len(files)), 3),
+                    "inherited": False,
+                },
                 "fixed_seconds": 0.5,
             }
             if params.sample or params.limit
@@ -329,9 +350,15 @@ def _make(a: argparse.Namespace, bundle: dict[str, Any], t0: float) -> dict[str,
         re_run=f"pmodel tool {TOOL} make -c {M.RESOLVED_CONFIG_NAME}",
         params_ignored={"full_run_approval": approval} if approval is not None else None,
     )
-    if not os.environ.get("PMODEL_STUB_NO_MEANING"):     # SC-12: 뜻 파일이 없으면 spine 은 이름만 보임
+    if not os.environ.get("PMODEL_STUB_NO_MEANING"):  # SC-12: 뜻 파일이 없으면 spine 은 이름만 보임
         (w.path / "logs" / "measures_meaning.json").write_text(
-            json.dumps({n: f"뜻 글: {n} 의 시험용 설명" for n in MEASURES}, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            json.dumps(
+                {n: f"뜻 글: {n} 의 시험용 설명" for n in MEASURES},
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
             encoding="utf-8",
         )
     post = checks.postcheck(w.path, measure_names=list(MEASURES))

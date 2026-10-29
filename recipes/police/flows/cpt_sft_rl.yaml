@@ -1,0 +1,21 @@
+# CPT → SFT → RL — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: cpt_sft_rl
+description: 연구 흐름 끝 사슬의 학습 부분. 지금 구현된 끝은 tiny_track.
+ends: [tiny_track]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - tiny_init
+  - derive_train
+  - tiny_mix
+  - tiny_cpt
+  - tiny_track
+planned: [sft, rl, eval, report]
+overrides: {}

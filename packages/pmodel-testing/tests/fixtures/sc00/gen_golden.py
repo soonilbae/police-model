@@ -17,7 +17,9 @@ text = json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 if "--write" in sys.argv:
     (Path(__file__).parent / "expected_keys.json").write_text(text, encoding="utf-8")
     (Path(__file__).parent / "frozen_sources.json").write_text(
-        json.dumps(spine_keys.frozen_sources(smoke.PKG.parents[1]), indent=1, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(spine_keys.frozen_sources(smoke.PKG.parents[1]), indent=1, sort_keys=True)
+        + "\n",
+        encoding="utf-8",
     )
 else:
     sys.stdout.write(text)

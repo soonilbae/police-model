@@ -147,6 +147,65 @@ def test_approval_bad_pattern_is_param_invalid(inp):
     assert run.rc == 2 and set(run.codes()) & {"param_invalid", "full_run_not_approved"}, run
 
 
+# ── S1: 승인 값은 쉼표로 이은 여러 항목(원천마다 파일럿 표본 산출물이 다름) — 하나라도 맞으면 통과 ─────────────────────────────
+
+
+def test_approval_value_accepts_comma_separated_items():
+    """full_run_approval 패턴: 한 항목 · 쉼표(뒤 공백 허용)로 이은 여러 항목은 통과, 항목 꼴이 틀린 것이 하나라도 있으면 param_invalid 꼴."""
+    from pmodel_pdf2md import checks as C
+    from pmodel_pdf2md.params import ConvertParams
+
+    ok = "D2-0001@0123456789ab"
+    for v in (ok, f"{ok},D2-0002@abcdef012345", f"{ok}, D2-0002@abcdef012345,D2-0003@fedcba987654"):
+        assert ConvertParams(**L.base_params(full_run_approval=v)).full_run_approval == v
+    for v in (
+        "",
+        ",",
+        f"{ok},",
+        f",{ok}",
+        f"{ok};D2-0002@abcdef012345",
+        f"{ok},D2-0002@xyz",
+        "D2-1@0123456789ab",
+    ):
+        with pytest.raises(Exception):  # noqa: B017, PT011 — pydantic ValidationError
+            ConvertParams(**L.base_params(full_run_approval=v))
+    assert C.approval_items(f"{ok}, D2-0002@abcdef012345,{ok}") == [ok, "D2-0002@abcdef012345"]
+
+
+@pytest.mark.slow
+def test_approval_multi_item_passes_if_any_item_matches(inp):
+    """S1: 이 실행과 맞는 표본이 항목 중 하나(앞·뒤 어디든)면 통과, 맞지 않는 항목(없는 산출물·다른 등급 표본)이 섞여 있어도 됨."""
+    base, ref, corpus, out = inp
+    good = _pilot(base, ref, corpus, out, tag="good")
+    other = _pilot(base, ref, corpus, out, tag="other", tier="standard")
+    ghost = f"D2-9997@{'0123456789ab'}"
+    g, o = f"{L.TEST_DECISION}@{good.art.name}", f"D2-9998@{other.art.name}"
+    for tag, val in (("first", f"{g},{o}"), ("last", f"{ghost}, {o}, {g}")):
+        out_k = base / f"out_{tag}"
+        shutil.copytree(out, out_k, ignore=shutil.ignore_patterns(L.OUT_NAME))
+        run = _full(base, ref, corpus, out_k, val, tag=tag)
+        assert run.rc == 0, (tag, run)
+
+
+@pytest.mark.slow
+def test_approval_multi_item_all_wrong_rejected_and_each_item_reported(inp):
+    """S1: 항목이 모두 맞지 않으면 거부(full_run_not_approved), 항목마다 무엇이 다른지 메시지에 모두 적힘."""
+    base, ref, corpus, out = inp
+    other = _pilot(base, ref, corpus, out, tag="other", tier="standard")
+    ghost = "D2-9997@0123456789ab"
+    bad = f"D2-9998@{other.art.name}"
+    run = _full(base, ref, corpus, out, f"{ghost},{bad}")
+    _rejected(run)
+    text = run.proc.stderr + json_dump(run.status)
+    assert ghost in text and bad in text, text[-1500:]
+
+
+def json_dump(x) -> str:
+    import json
+
+    return json.dumps(x, ensure_ascii=False)
+
+
 def test_normal_mode_without_raw_not_applicable(inp):
     """판 1.4: 보통 단계(파일럿 입력 없음)에서 raw 가 없으면 param_not_applicable(입력 방식이 하나도 아님)."""
     base, ref, corpus, out = inp

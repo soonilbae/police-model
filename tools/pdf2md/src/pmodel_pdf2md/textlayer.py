@@ -324,10 +324,14 @@ def _chars(
         sizes: list[float] = []
         visible: list[bool] = []
         generated: list[bool] = []
+        hyphen: list[
+            bool
+        ] = []  # 글자마다 pdfium 줄끝 하이픈 표시(FPDFText_IsHyphen = 1) — 계약 판 2
         lines: list[int] = []
         objs: list[int] = []
         rect = R.FS_RECTF()
         line = 0
+        _hyp_break = False  # 직전에 출력한 글자가 줄끝 하이픈 표시였나 — 뒤따르는 생성 \n 의 줄 번호 올림을 한 번만 하게 함
         i = 0
         while i < n:
             u = int(R.FPDFText_GetUnicode(tp, i))
@@ -339,7 +343,10 @@ def _chars(
                 if 0xDC00 <= lo <= 0xDFFF:
                     u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00)
                     step = 2
-            ch = "\ufffd" if 0xD800 <= u <= 0xDFFF else chr(u)
+            # 계약 판 2 §3.4.2 ②: pdfium 줄끝 하이픈 표시(FPDFText_IsHyphen = 1)는 공백 글리프가 아니라 '-'.
+            # 판정자는 표시이고 글자값(U+0002)이 아님 — 표시 없는 U+0002 는 그대로 공백 글리프(triage 정규화가 공백으로 바꿈).
+            is_hyp = R.FPDFText_IsHyphen(tp, i) == 1
+            ch = "-" if is_hyp else ("\ufffd" if 0xD800 <= u <= 0xDFFF else chr(u))
             gen = R.FPDFText_IsGenerated(tp, i) == 1
             have_box = bool(R.FPDFText_GetLooseCharBox(tp, i, ctypes.byref(rect)))
             if (
@@ -353,6 +360,7 @@ def _chars(
             a = _addr(ob) if ob else 0
             text.append(ch)
             generated.append(gen)
+            hyphen.append(is_hyp)
             visible.append(modes.get(a, 0) not in _HIDDEN_MODES)
             objs.append(order.get(a, -1))
             lines.append(line)
@@ -363,8 +371,21 @@ def _chars(
                     else (0.0, 0.0, 0.0, 0.0)
                 )
                 sizes.append(0.0 if gen else round(float(R.FPDFText_GetFontSize(tp, i)), 3))
-            if gen and ch == "\n":
+            # 줄 번호 올림: 줄끝 하이픈 뒤에서 올리고, 뒤따르는 생성 \n 은 한 번만(§3.4.2 ②, 계약 판 2).
+            # 생성 공백(gen=True, ch≠'\n')은 _hyp_break 를 초기화하지 않음 — 하이픈과 생성 \n 사이에
+            # pdfium 이 생성 공백을 끼워도 두 번 올라가지 않게 하기 위함.
+            if is_hyp:
                 line += 1
+                _hyp_break = True
+            elif gen and ch == "\n":
+                if _hyp_break:
+                    _hyp_break = False  # 이미 하이픈에서 올렸음 — 건너뜀
+                else:
+                    line += 1
+            elif not gen:
+                _hyp_break = (
+                    False  # 비생성 글자가 나오면 플래그 초기화(생성 공백은 초기화하지 않음)
+                )
             i += step
         return {
             "text": "".join(text),
@@ -372,6 +393,7 @@ def _chars(
             "sizes": sizes,
             "visible": visible,
             "generated": generated,
+            "hyphen": hyphen,
             "lines": lines,
             "objs": objs,
         }
@@ -421,9 +443,10 @@ def _read_page(doc: pdfium.PdfDocument, page_no: int, want_boxes: bool) -> PageL
             return layer
         layer.metrics = metrics
         layer.text = ch["text"]
-        layer.visible, layer.generated, layer.lines, layer.objs = (
+        layer.visible, layer.generated, layer.hyphen, layer.lines, layer.objs = (
             ch["visible"],
             ch["generated"],
+            ch["hyphen"],
             ch["lines"],
             ch["objs"],
         )

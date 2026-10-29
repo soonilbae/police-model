@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""판 규약 — 저장소 단일 버전 + git sha (D2-0012·D2-0046).
+"""판 규약 — 도구 판은 tool.toml 이 정하고, 저장소 판은 git sha (D2-0012·D2-0046·D2-0239).
 
 `__version__` 이 유일한 원본이다(pyproject 가 hatch 로 읽는다). sha 는
 `PMODEL_GIT_SHA` env → 패키지 옆 `.git_sha` 파일(오프라인 번들 생성기가 기록) → `git rev-parse` 순.

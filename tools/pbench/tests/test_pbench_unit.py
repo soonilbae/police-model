@@ -215,7 +215,12 @@ def test_holdout_on_fixture(fresh, tmp_path):
     }
     bl = fresh / st["blocklist"]
     der = list(F.iter_shards(bl / "derived"))
-    assert len(der) == 2 * len(allrows)
+    # 판 2 — 문항마다 question·question_answer 둘 + 제목이 있는 문항의 title_answer(같은 열쇠는 한 줄)
+    title_keys = {
+        norm.key_title_answer(r["title"], r["answer"]["text"]) for r in allrows if r.get("title")
+    }
+    assert len(der) == 2 * len(allrows) + len(title_keys)
+    assert {r["key"] for r in der if r["kind"] == "title_answer"} == title_keys
     # 결정성: 같은 입력 두 번 → 같은 content_id(두 번째는 캐시 재사용)
     rc2, st2, _ = run("pbench", "holdout", p, fresh, tmp_path / "r-ho2")
     assert rc2 == 0 and st2["cached"] == {"suite_easy": True, "suite_main": True, "blocklist": True}
@@ -289,10 +294,75 @@ def test_sample_extrapolation_shape(fresh, tmp_path):
     m = _measures(fresh, "pbench", "id-registry-v0")
     ef, s = m["pbench.extrapolated_full"], m["pbench.sample"]
     assert ef["basis"] == {
-        "by": "문서",
+        "by": "단위",
         "ratio": s["units_in"] / s["units_taken"],
         "inherited": False,
     }
     assert ef["memory_rule"] == "holds_units"
-    want = ef["base_rss_mb"] + (m["pbench.peak_rss_mb"] - ef["base_rss_mb"]) * ef["basis"]["ratio"]
-    assert abs(ef["peak_rss_mb"] - want) <= 1.0  # 메모리를 선형(peak × ratio)으로 키우지 않음
+    ratio = ef["basis"]["ratio"]
+    want_wall = ef["fixed_seconds"] + (m["pbench.wall_seconds"] - ef["fixed_seconds"]) * ratio
+    want_rss = ef["fixed_rss_mb"] + (m["pbench.peak_rss_mb"] - ef["fixed_rss_mb"]) * ratio
+    assert abs(ef["wall_seconds"] - want_wall) <= 0.01
+    assert abs(ef["peak_rss_mb"] - max(m["pbench.peak_rss_mb"], want_rss)) <= 1.0
+
+
+def test_fixed_share_is_not_multiplied():
+    """판 2 PB-20 — 고정 100초에 표본 101초, 비율 1000 이면 전체는 1,100초. 표본 시간 전체에 비율을 곱하면 101,000."""
+    out = F.sample_measures(
+        prefix="pbench",
+        sample={"units_in": 1000, "units_taken": 1},
+        inputs=[],
+        by="단위",
+        memory_rule="holds_units",
+        t0=0.0,
+        fixed_seconds=100,
+        fixed_rss_mb=500,
+        now=101,
+        rss_mb=501,
+    )
+    ef = out["pbench.extrapolated_full"]
+    assert ef["wall_seconds"] == 1100
+    assert ef["peak_rss_mb"] == 1500
+    assert ef["basis"]["by"] == "단위"
+
+
+def test_title_answer_key_ignores_statute_name():
+    """판 2 PB-16·17 — 제목과 정답이 같으면 법령 이름이 달라도 열쇠가 같고, 질문 열쇠와는 갈린다."""
+    a = "제18조"
+    k1 = norm.key_title_answer("수사의 개시", a)
+    k2 = norm.key_title_answer("수사의 개시", a)
+    other = norm.key_title_answer("수사의 종결", a)
+    q1 = norm.key_question("경찰수사규칙에서 수사의 개시를 정한 조문은 무엇입니까?")
+    q2 = norm.key_question("해양경찰수사규칙에서 수사의 개시를 정한 조문은 무엇입니까?")
+    assert k1 == k2 and k1 != other and q1 != q2
+    assert k1 != norm.key_question_answer("수사의 개시", a)
+
+
+def test_missing_title_adds_no_title_answer_row():
+    rows, collisions, missing = holdout.derived_layer(
+        [
+            {
+                "id": "a",
+                "task": "statute",
+                "prompt": {"question": "경찰수사규칙에서 수사의 개시를 정한 조문은?"},
+                "answer": {"text": "제18조"},
+                "title": "수사의 개시",
+            },
+            {
+                "id": "b",
+                "task": "statute",
+                "prompt": {"question": "해양경찰수사규칙에서 수사의 개시를 정한 조문은?"},
+                "answer": {"text": "제18조"},
+                "title": "수사의 개시",
+            },
+            {
+                "id": "c",
+                "task": "other",
+                "prompt": {"question": "제목 없는 문항"},
+                "answer": {"text": "예"},
+            },
+        ]
+    )
+    kinds = [r["kind"] for r in rows]
+    assert kinds.count("title_answer") == 1 and collisions == 1
+    assert missing == {"other": 1}

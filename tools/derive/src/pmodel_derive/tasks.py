@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,6 +23,9 @@ RULE_VERSION = "derive-1"
 ARTICLE_TMPL = "「{law}」에서 「{title}」을(를) 정한 조문은 무엇입니까?"
 POLARITY_TMPL = "다음 판시사항의 쟁점에 대한 판단은 무엇입니까?\n{issue}"
 POLARITY_OPTIONS = ("적극", "소극")
+#: 과제별 제목 정책(판 2, D2-0230 — derive.md §14.1). required = 후보 `title`·학습 `meta.qa.title` 이 모든 줄에 있음, none = 키 없음.
+#: 과제를 더하면 여기에 행이 있어야 한다(없으면 `policy_of` 가 거부 — 조용히 none 이 되지 않음).
+TITLE_POLICY = {"article_number": "required", "holding_polarity": "none"}
 LETTERS = "ABCDEFGHIJ"
 HOLDING_SECTION = re.compile(r"(?:^|\n)## 판시사항\n(.*?)(?=\n## |\Z)", re.S)
 #: 항목 표지 — `[k]` 또는 한글 음절 뒤가 아닌 자리의 「가.」~「하.」 열네 글자 열거(계약 §3.2, D2-0189 ⑨ —
@@ -111,6 +115,21 @@ class Out:
         default_factory=set
     )  # 이 입력에서 돈 과제(그 doc_kind 문서가 하나라도 있었음)
     sample: dict[str, Any] | None = None
+    #: 낸 줄의 과제 × {with_title, without_title}(판 2 — `derive.titles`)
+    titles: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: 표본을 고른 직후의 `time.monotonic()` — 입력이 표본이 아닐 때 외삽 고정 몫의 끝(D2-0231)
+    selected_at: float | None = None
+    selected_rss_mb: float | None = None
+
+
+def policy_of(task: str) -> str:
+    """과제의 제목 정책 — 표에 없는 과제는 만들 수 없음(KeyError 대신 뜻을 아는 오류)."""
+    try:
+        return TITLE_POLICY[task]
+    except KeyError:
+        raise ValueError(
+            f"TITLE_POLICY 에 과제 {task!r} 의 행이 없음 — 과제를 더할 때 정책을 함께 정해야 함"
+        ) from None
 
 
 def _item(
@@ -121,8 +140,9 @@ def _item(
     question: str,
     opts: list[tuple[str, int]],
     answer: str,
+    title: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "id": f"{task}:{doc['id']}:{unit_key}",
         "task": task,
         "item_origin": "derived",
@@ -135,6 +155,11 @@ def _item(
         "answer": {"choice_index": [t for t, _ in opts].index(answer), "text": answer},
         "scoring": "choice",
     }
+    if (
+        title is not None
+    ):  # 값이 있는 줄에만(null·빈 글을 쓰지 않음 — 줄 바이트는 키 정렬이라 순서 무관)
+        row["title"] = title
+    return row
 
 
 def _record(
@@ -145,12 +170,16 @@ def _record(
     texts: list[str],
     answer: str,
     seed: int,
+    title: str | None = None,
 ) -> dict[str, Any]:
     rid = f"{task}:{doc['id']}:{unit_key}"
     order = shuffle(rid, texts, seed)
     lines = "\n".join(f"{LETTERS[i]}. {t}" for i, t in enumerate(order))
     letter = LETTERS[order.index(answer)]
-    return {
+    qa = {"question": question, "answer": answer}
+    if title is not None:
+        qa["title"] = title
+    rec = {
         "id": rid,
         "task_name": task,
         "messages": [
@@ -164,9 +193,10 @@ def _record(
             "group_id": f"doc:{doc['id']}",
             "split": "train",
             "rule_version": RULE_VERSION,
-            "qa": {"question": question, "answer": answer},
+            "qa": qa,
         },
     }
+    return rec
 
 
 def excluded(doc: dict[str, Any]) -> bool:
@@ -228,11 +258,13 @@ def article_docs(doc: dict[str, Any], command: str, reg: Registry, seed: int, o:
                     q,
                     [(t, texts.index(t)) for t in order],
                     a.key,
+                    title=a.title,
                 )
             )  # type: ignore[index]
         else:
-            o.rows.append(_record(task, doc, a.key, q, [a.key, *wrong], a.key, seed))
+            o.rows.append(_record(task, doc, a.key, q, [a.key, *wrong], a.key, seed, title=a.title))
         o.emitted[task] += 1
+        o.titles[(task, "with_title")] += 1
         o.laws_used.add(doc["id"])
 
 
@@ -272,6 +304,7 @@ def polarity_docs(doc: dict[str, Any], command: str, reg: Registry, seed: int, o
         else:
             o.rows.append(_record(task, doc, key, q, list(POLARITY_OPTIONS), str(ans), seed))
         o.emitted[task] += 1
+        o.titles[(task, "without_title")] += 1
         o.polarity[str(ans)] += 1
 
 
@@ -309,6 +342,7 @@ def derive(
     reg = Registry.of(units)
     o = Out()
     docs, o.sample = sample_docs(sorted(docs, key=lambda d: d["id"]), params.limit, input_is_sample)
+    o.selected_at, o.selected_rss_mb = time.monotonic(), F.peak_rss_mb()
     for doc in docs:
         kind = (doc.get("metadata") or {}).get("doc_kind")
         if kind == "law_main" and "article_number" in params.tasks:
@@ -348,6 +382,16 @@ def measures(o: Out, params: Any) -> dict[str, Any]:
         if "article_number" in o.ran
         else None,
         "derive.ledger": ledger,
+        # 이 입력에서 돈 과제만 키(돌지 않으면 키 없음 — 0 은 「돌았는데 없음」). 정책 표는 TITLE_POLICY
+        "derive.titles": {
+            t: {
+                "policy": policy_of(t),
+                "with_title": int(o.titles.get((t, "with_title"), 0)),
+                "without_title": int(o.titles.get((t, "without_title"), 0)),
+            }
+            for t in params.tasks
+            if t in o.ran
+        },
     }
 
 

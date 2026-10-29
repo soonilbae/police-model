@@ -2,7 +2,7 @@
 # ruff: noqa: N812 — 모듈 한 글자 별칭(M·K·A·P·T·S)·계약 예외 이름(Fail)
 """문서 하나의 정제(판 1, docs/tools/prep.md §3)와 표본 단위 고르기(§9·공통 §A3) — 순수 함수.
 
-순서: ① 제외 사유 옮기기 ② 괘선 표 정규화(box-1) ③ PII 결정적 마스킹(pii-1 — 정규화한 본문에) ④ 「미판정」 라벨.
+순서: ① 제외 사유(상류 옮기기 + 별표 서식 D2-0247) ② 괘선 표 정규화(box-1) ③ PII 결정적 마스킹(pii-1 — 정규화한 본문에) ④ 「미판정」 라벨.
 ②를 ③보다 먼저 두는 까닭: 표지 `[PII:…]` 가 칸 글자 폭을 바꿔 정규화할 수 있던 표의 열이 어긋나지 않게(설계 범위 안의 결정).
 """
 
@@ -28,6 +28,24 @@ UNIT_FIELDS = {
     "admrul_annex": "행정규칙일련번호",
 }
 SAMPLE_PREFIX = "sample:"
+#: 법령·행정규칙 별표 문서(D2-0247). 학습에 넣는 `별표구분` = ANNEX_TRAIN_KEEP. config `clean.annex_train_keep` 과 값이 같아야 함
+ANNEX_DOC_KINDS = frozenset({"law_annex", "admrul_annex"})
+ANNEX_TRAIN_KEEP = frozenset({"별표"})
+ANNEX_FORM_REASON = "annex_form"
+
+
+def annex_exclude(meta: Mapping[str, Any]) -> str | None:
+    """별표 문서인데 학습에 넣을 구분이 아니면 annex_form. 조문·부칙은 None."""
+    if meta.get("doc_kind") not in ANNEX_DOC_KINDS:
+        return None
+    gu = str((meta.get("src") or {}).get("별표구분") or "").strip() or "별표"
+    return None if gu in ANNEX_TRAIN_KEEP else ANNEX_FORM_REASON
+
+
+def exclude_reason(meta: Mapping[str, Any]) -> str | None:
+    """labels.exclude_reason — 상류 triage 가 있으면 그대로, 없으면 별표 서식 규칙."""
+    excl = (meta.get("triage") or {}).get("exclude_reason")
+    return excl if excl else annex_exclude(meta)
 
 
 def clean_doc(
@@ -38,7 +56,7 @@ def clean_doc(
     통계 = {normalized, kept{사유: n}, masked{범주: n}, protected{꼴: n}, chars_in, chars_out}."""
     meta = rec["metadata"]
     text = rec["text"]
-    excl = (meta.get("triage") or {}).get("exclude_reason")
+    excl = exclude_reason(meta)
     boxed, n_norm, kept = T.normalize_boxes(text, convert=box_convert)
     masked_text, masked, prot = T.mask(boxed, pii_mask, pii_keep)
     out = {
@@ -101,7 +119,7 @@ def choose_units(
 def empty_totals() -> dict[str, Any]:
     return {
         "docs_in": 0,
-        "excluded": {r: 0 for r in ("empty_body", "body_in_attachment")},
+        "excluded": {r: 0 for r in ("empty_body", "body_in_attachment", ANNEX_FORM_REASON)},
         "candidates": 0,
         "normalized": 0,
         "kept": dict.fromkeys(T.KEEP_REASONS, 0),

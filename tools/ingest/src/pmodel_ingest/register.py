@@ -48,7 +48,7 @@ from .shards import (
 )
 
 TOOL = "ingest"
-CONTRACT_VERSION = 7          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
+CONTRACT_VERSION = 8          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
 ENGINE = "builtin"
 BOX_THRESHOLD = 0.9          # 괘선 표 열 일치 임계(v1 사람 결정 2026-08-30 값). config.yaml 후보로 보고
 JSON_FILES_PER_CHUNK = 250
@@ -215,6 +215,9 @@ def check_record_file(adapter: str, path: str) -> tuple[int, str, str, str | Non
             data = p.read_bytes()
             if adapter not in NO_STUB_ADAPTERS and is_stub_bytes(data):
                 return size, sha, magic, "response_stub", None, info
+            if adapter in ("police_pdf", "kci_meta"):
+                # PDF 원천 — JSON 파싱 없이 해시만(§13.3·§13.4). route·convert 는 build_raw_entries 뒤에서 채움
+                return size, sha, magic, None, None, info
             if adapter in MRC_ADAPTERS:
                 split, subset = mrc016.parse_name(name, adapter)
                 info["split"], info["subset"] = split, subset
@@ -418,7 +421,36 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                              "attach": None, "path_nfc_collisions": 0, "files_located": len(located),
                              "sample": source_set.sample_measure(params, corpus, located, files),
                              "records": {k: recs.get(k, 0) for k in ("read", "parse_error", "history", "out_of_scope",
-                                                                     "register_only")}}
+                                                                     "register_only")},
+                             "route_assignment": params.route_assignment,
+                             "relevance_meta": params.relevance_meta,
+                             "meta_join": None}
+    # ── 경로 배정(§13.2) — police_pdf·kci_meta ────────────────────────────
+    if params.route_assignment == "by_canonical_format":
+        if params.adapter == "kci_meta" and params.meta_index is not None:
+            from .adapters import kci_meta as _kci
+            from pathlib import PurePosixPath as _PPP
+            _meta_parent_rel = str(_PPP(params.meta_index.path).parent)
+            _data_parent = _PPP(params.meta_index.path).parent.name
+            _conn = _kci.open_meta(corpus / params.meta_index.path)
+            try:
+                _rows = _kci.load_rows(_conn, params.meta_index.source)
+            finally:
+                _conn.close()
+            _ft_index = _kci.build_ft_index(_rows, _data_parent)
+            _finish_info = _kci.finish(entries, _ft_index, params, _meta_parent_rel)
+            # deleted 는 finish() 가 이미 계산(짝 맞은 entries 중 deleted=1, §13.6)
+            # rows_without_file: ft_index 키 중 고르기 전 전체 파일(located)에 없는 것(§13.6 — 표본이 아님)
+            _located_keys: set[str] = set()
+            for _lp in located:
+                _lrel = rawfiles.nfc(_lp.relative_to(corpus).as_posix())
+                _lkey = _lrel[len(_meta_parent_rel) + 1:] if _lrel.startswith(_meta_parent_rel + "/") else _lrel
+                _located_keys.add(_lkey)
+            _finish_info["rows_without_file"] = sum(1 for _k in _ft_index if _k not in _located_keys)
+            facts["meta_join"] = _finish_info
+        elif params.adapter == "police_pdf":
+            from .adapters import police_pdf as _ppdf
+            _ppdf.finish(entries)
     if params.attachments is not None and params.adapter == "admrul":
         a = params.attachments
         index_rows = read_index(corpus / a.index)
@@ -487,7 +519,8 @@ def record_junk(entries: Any) -> int:
     return sum(1 for e in entries if e["origin"]["subtype"] == "record" and e["triage"]["exclude_reason"] == "junk_file")
 
 
-def raw_measures(entries: list[dict[str, Any]], facts: dict[str, Any], dup_groups: int) -> dict[str, Any]:
+def raw_measures(entries: list[dict[str, Any]], facts: dict[str, Any], dup_groups: int,
+                 params: "RegisterParams | None" = None) -> dict[str, Any]:
     """raw 쪽 measure(tool.toml raw_side). 첨부 색인이 없는 원천은 attach_* = null(재지 않음)."""
     fl: Counter = Counter()
     ex: Counter = Counter()
@@ -501,6 +534,41 @@ def raw_measures(entries: list[dict[str, Any]], facts: dict[str, Any], dup_group
 
     def a(k: str) -> Any:
         return att.get(k, 0) if has_att else None
+
+    # 경로 배정 measure — route_assignment = none 이면 None(§13.6). 테스트 _conditional_null 이 True 로 처리
+    # 닫힌 집합의 키는 0 이어도 모두 포함(§13.6 「0 인 키도 다 둠」)
+    _ROUTE_KEYS = ("hwp2md", "null", "pdf2md")   # ROUTE_BY_FORMAT 비-None 값 + null(알파벳 순)
+    _CONVERT_KEYS = ("false", "null", "true")    # bool + null 세 가지(알파벳 순)
+    _TIER_KEYS = ("A", "B", "C", "X", "null")    # relevance_tier_meta 등급 + null(설계 §5.4)
+    has_route = facts.get("route_assignment") == "by_canonical_format"
+    route_counts: dict[str, int] | None = None
+    convert_counts: dict[str, int] | None = None
+    relevance_tier_meta_counts: dict[str, Any] | None = None
+    if has_route:
+        rc: Counter = Counter({k: 0 for k in _ROUTE_KEYS})   # 0 채우기
+        cc: Counter = Counter({k: 0 for k in _CONVERT_KEYS})  # 0 채우기
+        for e in entries:
+            t = e["triage"]
+            route_val = t.get("route")
+            rc["null" if route_val is None else route_val] += 1  # null 키: "null"(JSON 규약, §13.6)
+            # convert 값: True→"true", False→"false", None→"null" (JSON 규약에 맞춤)
+            cv = t.get("convert")
+            cc["null" if cv is None else ("true" if cv else "false")] += 1
+        route_counts = {k: v for k, v in sorted(rc.items())}
+        convert_counts = {k: v for k, v in sorted(cc.items())}
+    # relevance_meta 가 rules_v3 이면 null 이 아님 — 파라미터로 정함(§13.6, 데이터가 아님)
+    _relev_meta = (params.relevance_meta if params is not None else None) or facts.get("relevance_meta")
+    has_relev = has_route and _relev_meta == "rules_v3"
+    if has_relev:
+        tc: Counter = Counter({k: 0 for k in _TIER_KEYS})  # 0 채우기
+        for e in entries:
+            tier_val = e["triage"].get("relevance_tier_meta")
+            tc["null" if tier_val is None else tier_val] += 1  # null 키: "null"(JSON 규약, §13.6)
+        # c_included_by_domain: finish() 가 정확히 계산해 meta_join 에 넣음
+        _mj = facts.get("meta_join") or {}
+        c_by_dom = _mj.get("c_included_by_domain", 0)
+        relevance_tier_meta_counts = {k: v for k, v in sorted(tc.items())}
+        relevance_tier_meta_counts["c_included_by_domain"] = c_by_dom
 
     return {
         "ingest.raw_entries": len(entries),
@@ -516,6 +584,10 @@ def raw_measures(entries: list[dict[str, Any]], facts: dict[str, Any], dup_group
         "ingest.attach_sha256_mismatch": a("sha256_mismatch"),
         "ingest.attach_noncanonical": a("noncanonical"),
         "ingest.path_nfc_collisions": facts.get("path_nfc_collisions", 0),
+        "ingest.route_counts": route_counts,
+        "ingest.convert_counts": convert_counts,
+        "ingest.relevance_tier_meta_counts": relevance_tier_meta_counts,
+        "ingest.meta_join": facts.get("meta_join"),
     }
 
 
@@ -972,7 +1044,7 @@ def run(params: RegisterParams, env: Env) -> Result:
             e["triage"]["flags"] = sorted(dict.fromkeys(e["triage"]["flags"]))
         dup_groups = rawfiles.mark_dup_groups(entries)
         entries.sort(key=lambda e: e["id"])
-        meas = raw_measures(entries, facts, dup_groups)
+        meas = raw_measures(entries, facts, dup_groups, params=params)
         meas.update(records_measures(facts["records"], params))
         meas["ingest.ledger"] = ledger.build(
             ledger.file_fields(located=facts["files_located"], registered=facts["input_files"], junk=record_junk(entries)),

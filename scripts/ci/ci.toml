@@ -23,7 +23,6 @@ notice_file = "NOTICE"
 tool_required = ["pyproject.toml", "README.md", "tool.toml", "src/pmodel_{name}/__init__.py", "tests"]
 tool_dir_skip = ["_template"]
 member_required = ["pyproject.toml"]
-same_version_glob = "tools/*/pyproject.toml"  # 도구 판은 저장소 단일 버전(D2-0012)
 
 # 구조 검사의 알려진 공백 — rule 을 적으면 그 규칙의 위반만 덮는다(같은 파일의 다른 위반은 그대로 보고)
 [[structure.known_gap]]

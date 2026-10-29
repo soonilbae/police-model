@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import inspect
@@ -510,7 +511,7 @@ def test_pb_registry_header_ledger_paths(ch) -> None:
 
 
 def test_pb_blocklist_covers(ch) -> None:
-    """blocklist: id 층 = registry 단위 수, 파생 층 = 두 묶음 문항 × 2 열쇠 − 겹침, 열쇠 = norm-1 sha256(독립 계산)."""
+    """blocklist: id 층 = registry 단위 수, 파생 층 = 두 묶음 문항 × 2 열쇠 + 제목 있는 문항의 title_answer − 겹침, 열쇠 = norm-1 sha256(독립 계산)."""
     h = ch.holdout()
     bl = h.need("blocklist")
     ids = V.rows(bl, "ids")
@@ -519,6 +520,10 @@ def test_pb_blocklist_covers(ch) -> None:
     for t in ("easy", "main"):
         for it in V.suite_items(h.need(f"suite_{t}")):
             want |= set(V.block_keys(it["prompt"]["question"], it["answer"]["text"]))
+            # 판 2 — 제목 + 정답 열쇠(독립 계산, 계약 §4.3.1 — 질문 문자열은 쓰지 않음)
+            if it.get("title"):
+                tk = "title_answer␞" + V.norm1(it["title"]) + "␞" + V.norm1(it["answer"]["text"])
+                want.add("sha256:" + hashlib.sha256(tk.encode()).hexdigest())
     got = {x["key"] for x in V.rows(bl, "derived")}
     assert got == want, f"제품만 {len(got - want)} · 기대만 {len(want - got)}"
     assert V.read_json(bl / "blocklist.json")["norm_version"] == "norm-1"

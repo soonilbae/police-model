@@ -701,26 +701,34 @@ def extrapolation_problems(d: Path, tool: str, upstream: dict[str, float]) -> li
         )
     probs = []
     keys = {"basis", "wall_seconds", "peak_rss_mb", "memory_rule", "base_rss_mb"}
+    fixed_keys = {"fixed_seconds", "fixed_rss_mb"}  # 판 2(D2-0231) — 둘이 함께 오거나 함께 없음
     bas = ef.get("basis")
-    if set(ef) != keys or not isinstance(bas, dict) or set(bas) != {"by", "ratio", "inherited"}:
+    if (
+        not keys <= set(ef) <= keys | fixed_keys
+        or len(set(ef) & fixed_keys) == 1
+        or not isinstance(bas, dict)
+        or set(bas) != {"by", "ratio", "inherited"}
+    ):
         return [
             f"{d.name}: 꼴이 다름 {sorted(ef)} / basis {sorted(bas) if isinstance(bas, dict) else repr(bas)}"
         ]
     b, ratio = ef["basis"], ef["basis"]["ratio"]
     if ef["memory_rule"] != MEMORY_RULE[tool]:
         probs.append(f"{d.name}: memory_rule {ef['memory_rule']} ≠ {MEMORY_RULE[tool]}")
-    if abs(ef["wall_seconds"] - m[f"{tool}.wall_seconds"] * ratio) > max(
-        0.05, 0.01 * ef["wall_seconds"]
-    ):
+    sample_wall = m[f"{tool}.wall_seconds"]
+    fixed = ef.get("fixed_seconds", 0.0)  # 판 1 산출물은 고정 몫 0 — 표본 × 비율
+    want_wall = fixed + (sample_wall - fixed) * ratio
+    if abs(ef["wall_seconds"] - want_wall) > max(0.05, 0.01 * ef["wall_seconds"]):
         probs.append(
-            f"{d.name}: 시간 {ef['wall_seconds']} ≠ 표본 {m[f'{tool}.wall_seconds']} × {ratio}"
+            f"{d.name}: 시간 {ef['wall_seconds']} ≠ 고정 {fixed} + (표본 {sample_wall} − 고정) × {ratio}"
+        )
+    if ef["wall_seconds"] < sample_wall - 0.05:
+        probs.append(
+            f"{d.name}: 외삽 시간 {ef['wall_seconds']} 이 표본 측정값 {sample_wall} 보다 작음"
         )
     peak = m[f"{tool}.peak_rss_mb"]
-    want = (
-        peak
-        if ef["memory_rule"] == "streaming"
-        else ef["base_rss_mb"] + (peak - ef["base_rss_mb"]) * ratio
-    )
+    base = ef.get("fixed_rss_mb", ef["base_rss_mb"])
+    want = peak if ef["memory_rule"] == "streaming" else base + (peak - base) * ratio
     if abs(ef["peak_rss_mb"] - want) > 1.0:
         probs.append(
             f"{d.name}: 메모리 {ef['peak_rss_mb']} ≠ 규칙 {ef['memory_rule']} 값 {want:.1f}(선형으로 키우지 않음)"

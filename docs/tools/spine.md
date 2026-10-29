@@ -159,6 +159,7 @@ fixture: 이번 최소분은 v1 동작(정규화·분할)을 옮기지 않으므
 |---|---|---|---|
 | R4 | **권리 행위 10개**: `RIGHT_ACTIONS` 끝에 `serve_passage`·`cross_border_process`·`release_weights`(기본 deny). `MANIFEST_RULES_VERSION` 6 → 7. 옛 manifest(규칙 판 6)는 「규칙 판 판별」(§2)대로 따로 보고 — rights 를 판정하지 않으므로 STALE 판정도 없음, 판 7 전량 재생성으로 은퇴. STALE 정의는 설계 §7 그대로 | §12.7 | **구현됨**: `manifest.RIGHT_ACTIONS`(10)·`MANIFEST_RULES_VERSION = 7`, `config.load_sources` 의 `actions` 대조 문구 「행위 10개」. sources.toml `actions` 10개·`law`·`precedent`·`admrul` 의 `serve_passage = "poc_only"`(D2-0112 ①). 도구 사본(`_vendor/manifest.py` 등)은 tool-builder |
 | R5 | **원천 항목 새 키**: `SOURCE_PASSTHROUGH` += `review`·`origin_parts`·`third_party_excerpt`·`register_only_subsets`·`split_index`, 로드 검사(닫힌 목록 값은 types.toml 에서 읽음 — spine 에 원천 이름·분야 말을 두지 않음). `origin_method` ∈ {`llm_permitted`, `llm_assisted`} 인 QA 원천은 `review` 필수, `id_fields`·`qa_id_fields` 의 `field` 에 `[`·`]` 가 있으면 거부하고 점은 겹침 꼴(`<바로 위 부모>.<잎>` 한 번)으로만 받음, `register_only_subsets` 와 `out_of_scope_subsets` 는 겹치지 않음(같은 하위가 둘에 있으면 거부), `split_index.path` 는 그 원천 `location` 의 디렉터리 아래 `_intake/members.tsv` 인지·`sha256` 이 64 hex 인지(바이트 대조는 도구 precheck) — 모두 **레시피 run 이 그 원천을 `source_entry` 로 쓸 때만**(R1 의 어댑터 대조와 같음; run 이 없는 행은 그 어댑터 회차에 채우므로 `test_repo_recipe` 의 strict 로드가 깨지지 않음). `origin_model` 은 앞뒤 공백을 뗀 뒤 비었는지 봄(R3 보강, D2-0075 ⑤), `llm_prohibited` 에는 선택(그 밖은 R3 그대로) | §12.3·§12.6·§12.8 ①⑤ | **구현됨**: `config.SOURCE_PASSTHROUGH`(+5, 닫힌 키 목록 `SOURCE_ENTRY_KEYS` 에 함께), run 단위 검사 `config.check_run_source(decl, reg, key, params, *, recipe, stage, run_id, types=None)` — 닫힌 목록은 `spec.TypeRegistry.enum(<이름>)`(타입들의 `enums` 에서 같은 이름의 목록, 타입마다 다르면 KeyError). 「QA 원천」 = 그 run 이 `review_level` enum 을 가진 타입(또는 그 하위)을 내는 run. `origin_model` 공백·`llm_prohibited` 짝은 로드 때(`config.ORIGIN_MODEL_METHODS`) |
+| R5b | **원천 항목 새 키 `meta_index`(ingest 계약 판 8)**: `SOURCE_PASSTHROUGH` += `meta_index`(닫힌 키 목록 `SOURCE_ENTRY_KEYS` 에 함께), 로드 검사는 꼴만 — 표 `{path, sha256, source}` 세 키(그 밖 키 거부), `path` = corpus 상대 POSIX 경로(비지 않은 str, 절대경로·`..` 없음), `sha256` = 64 hex 소문자, `source` = 비지 않은 str. 바이트 대조·`-wal` 검사는 도구 precheck(`meta_index_changed`). 검사 시점은 R5 와 달리 **원천 항목을 읽을 때 모든 행**(run 이 없는 행도 — 지금 이 키를 가진 행은 `kci` 하나). ingest shim 의 사본(`pmodel_ingest.cli.SOURCE_PASSTHROUGH`)·sources.toml 의 `kci.meta_index` 와 **한 커밋**(spine 은 모르는 키를 거부하고, shim 은 사본에 없으면 조용히 빠뜨림) | §13.4 ①·§13.10 | **구현됨(2026-10-27, D2-0236·D2-0237)**: `config.SOURCE_PASSTHROUGH`·`META_INDEX_KEYS`·`_meta_index_problems`(원천 항목 로드 검사 — `path` 의 절대경로·`..` 는 `_relative_path_problem` 으로 거부). 남은 것 없음 |
 | R6 | **`enabled_by` 의 실행 값 둘**: `true` = 실행, `"register_only"` = 실행하되 도구 파라미터 `register_only = true` 를 spine 이 넣음(도구 `[parameters]` 에 그 키가 없으면 레시피 오류, 레시피가 그 파라미터를 직접 주면 레시피 오류). 그 밖의 모든 값(`false`·없음·`partial`·`sample` 등) = 건너뜀(지금 규칙 그대로). 직접 지정 실행도 이 값을 넘지 않음. config 의 선별 값 `sample`(prep·mix 몫)을 `cpt_subsample` 로 개명(사람 결정 D2-0112 ④, ingest.md §12.8 ③ — 4b) | §12.8 ③ | **구현됨**: `config.run_enable(decl, value, given, *, enabled_by, recipe, stage, run_id, forced=False) → RunEnable{run, inject, problems, note}`(`value is True` 만 실행 — `1`·`"true"` 는 건너뜀), 도구 파라미터 이름은 `spec.ToolDecl.parameters`. config 개명·설계 §6.6 은 이 회차의 다른 몫 |
 | R7 | **표본 산출물 차단**: resolved_config params 에 `sample`(또는 `limit`)이 null 이 아니면 승격 사건을 받지 않고, 소비 도구가 쓸 공용 판정 `is_sample_artifact(manifest, artifact_dir)`(파라미터는 산출물 디렉터리의 resolved_config 본문에서 읽음) 와 공용 오류 `input_is_sample`(class input, exit 2 — 문구는 ingest.md §12.4)를 둠. 외삽 2배 초과 알림(설계 §2.3 규칙 9)은 **공용 이름 규약** `<도구>.extrapolated_full` 과 전체 실행의 `<도구>.wall_seconds`·`<도구>.peak_rss_mb` 를 대조(spine 이 한 도구의 이름에 묶이지 않음). 기준 2배 = 설계 원칙 10(D2-0093), 키 자리는 gates 계약(그 전까지 상수) | §12.4 | **구현됨**: `manifest.is_sample_artifact(manifest, artifact_dir)`(본문 params 를 읽어야 해서 산출물 디렉터리를 함께 받음 — 읽지 못하면 ManifestError, 「표본 아님」으로 치지 않음)·`SAMPLE_PARAM_KEYS`·`INPUT_IS_SAMPLE`(+`_CLASS`·`_EXIT`)·`input_is_sample_message(name)`·`sample_input_problem(manifest, dir, *, consumer_is_sample)`; 승격 거부 `config.promotion_problems(dir)`(승격 사건 모듈이 생기면 그것이 부름), 외삽 대조 `config.extrapolation_alerts(tool, sample_measures, full_measures)`·`EXTRAPOLATION_FACTOR = 2.0`. 표본 실행은 `status.sample.json` — `status.json` 을 덮지 않음(도구 몫) |
 | R8 | **resolved_config 본문 선택 키 `source_inventory`** = `{digest, files, bytes, sidecars[{path, sha256}]}` — 원천을 읽는 도구가 셈, spine 은 꼴만 검사. 본문이 derivation_key(resolved_config_sha256)에 들어가므로 키 함수에 인자를 새로 두지 않음(`parents_in_run` 선례) | §12.6 | **구현됨**: `manifest.RESOLVED_OPTIONAL_KEYS` 에 `source_inventory`, 꼴 `SOURCE_INVENTORY_KEYS` — digest = `sha256:<64 hex>`, files·bytes = 0 이상 정수, sidecars[].sha256 = 64 hex(접두 없음, files[] 와 같음)·path 중복 거부(순서는 보지 않음). D2-0075 ③ |
@@ -800,7 +801,9 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 | ⑧ 표본 전용 파라미터(hwp2md `pilot`)가 전체 실행 키에 듦 | 도구 본문 params 또는 spine run_key | 도구가 전체 실행 본문에서 그 값을 null 로 쓰면 hwp2md 전체 산출물의 resolved_config 바이트가 바뀜 → **지금 도는 hwp2md 전체 변환의 산출물 content_id 가 다음 실행에서 바뀜**(다시 변환) | **E3**: run_key 만 — tool.toml `[run]` 에 표본 전용 파라미터 목록을 선언하고 spine 이 표본 없는 run 의 run_key 에서 그 값을 뺌. 그 도구 단계만 한 번 「낡음」→ 띄우면 캐시 적중(본문은 그대로라 derivation_key 동일). 층 값을 바꿔도 전체 실행이 「낡음」으로 뜨지 않음. 남는 것: 층 값을 바꾼 뒤 누가 전체를 다시 돌리면 도구 캐시는 미적중(본문에 값이 있음) — 그때만 재계산 |
 | V2-01 시험 손잡이 값을 본문 선택 키 `test_knobs` 로 | `manifest.py` 선택 키 → 사본 열 곳 | ⑦⑰ 의 「판을 올리지 않으면」과 같음(열 도구 한 번 재계산) — ⑦⑰ 과 같은 회차에 묶으면 한 번으로 끝남 | **E4**: 손잡이 env 가 켜진 실행은 도구가 keyindex 를 조회·기록하지 않고, spine 지름길·`completed_outputs` 가 `test_knobs` 표지(`config.test_knobs_of`, 지금 있음)가 있는 산출물을 재사용 대상으로 치지 않음 — 키 무변경. 남는 구멍: 손잡이가 내용을 바꾸지 않는 경우(잠자기·중단 재개) 같은 content_id 디렉터리를 진짜 실행이 만나면 measures 의 표지 때문에 승격이 막힘 → 손잡이 실행은 산출물 이름에 갈래 `.test` 를 붙여 디렉터리를 가름(이름 문법의 갈래 하나 — 규칙 판 4) |
 
-**사람에게 물을 것(열린 결정 Q2-125, 장부 D2-0224)**: 「엔진 정체·시험 손잡이를 산출물의 정체성(같은 산출물인지 가르는 값)에 넣을지」 — (가) 넣는다: 저장 규칙 판을 올리고 지금까지 만든 산출물 전부를 다시 만듦(전체 변환 포함 — 시간 단위) (나) 정체성에는 넣지 않고 재사용 판정에만 넣는다(E1·E2·E3·E4): 그 도구만 한 번 다시 계산하거나 색인만 다시 적고, 기존 산출물은 그대로. **추천 (나)** — 같은 내용이면 같은 산출물로 보는 지금 원칙과 맞고, 돌고 있는 전체 변환을 버리지 않으며, 결함(엔진이 바뀌었는데 재사용함·시험 산출물을 재사용함)은 재사용 판정만으로 막힘. (가)가 필요해지는 때(엔진만 다르고 내용이 같은 두 산출물을 따로 보존해야 하는 연구 비교)가 오면 그때 규칙 판 하나로 묶어 올림.
+**사람 결정(2026-10-25, D2-0229)**: 엔진 정체·시험 손잡이는 산출물 정체성에 넣지 않는다. 저장 규칙 판·resolved_config 본문·content_id 는 그대로이고, 이미 만든 산출물은 다시 만들지 않는다. 엔진이 바뀌었는데 재사용함·시험 산출물을 재사용함은 E1·E2·E3·E4 로만 막는다. 엔진만 다르고 내용이 같은 두 산출물을 따로 보존해야 하면 그때 규칙 판을 올린다.
+
+**구현(2026-10-25)**: E2 는 `runner` 가 `external_engine` 도구의 지름길을 타지 않음. E3 는 `[run].sample_only_params`(hwp2md `pilot`)를 표본 없는 run 의 run_key 에서만 뺌. E4 는 시험 손잡이 env 가 켜지면 지름길을 타지 않고 산출물 이름에 `.test` 를 붙이며, `completed_outputs` 는 `test_knobs` 표지와 `.test` 이름을 재사용으로 치지 않음. hwp2md 는 손잡이가 켜지면 캐시 조회·포인터를 하지 않음. E1 은 hwp2md 캐시 키의 `engine_versions` 에 행동(판·커밋·탐침)만 넣음 — 바이너리 해시·파이썬 판은 키 밖. 이미 만든 한글 변환 **전체** 산출물에만 그 키의 포인터를 덧붙인다(`reindex_pointers`, 파일은 고치지 않음). 표본에는 붙이지 않는다 — 붙이면 옛 표본이 재사용되고, 그 표본의 기록된 키는 바뀐 도구 코드와 달라 전체 실행 승인이 계속 막힌다. pdf2md 는 이미 엔진 판을 키에 넣고 있어 키에 더 넣지 않음.
 
 #### 5.18.7 수용 시험(SC — 항목마다 음성 대조)
 
@@ -829,3 +832,47 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 - **derive**: pbench 와 바이트 같은 공유 사본 `_frame.py`·`typechecks.py` 를 같은 회차에 같게 고침(행동 무변경 — 고정 몫 인자는 선택, kind 목록은 derive 가 쓰지 않음). 소스 digest 만 바뀌어 derive 단계가 한 번 다시 돎.
 - **시험(test-engineer)**: SC-00~12, 끝 코드 6 을 단언하던 도구 입력 오류 시험의 갱신(§5.18.1), D2-0220 ③ 의 `runner._wait` 결함 회귀 시험.
 - **사용자 문서(ux-manager 확인)**: `docs/guides/사용자시나리오.md` 의 전체 변환 승인 대목(「사람 승인 대기」 상태와 `pmodel show` 의 다시 만드는 명령), 끝 코드 표(1 에 사람이 적는 승인 값).
+
+### 5.19 흐름 파일·입력 타입 대조 (H4, 2026-10-28 — D2-0225·D2-0244)
+
+범위 = 설계 §5.0.5 ①의 소비자 쪽 아님(ckpt 는 ckpt.md §11) · ⑤⑥⑦⑨. md_docs 공통 꼴·sft/rl 계약은 밖. **키를 바꾸지 않음**(§5.18.0 과 같음 — 흐름 이름은 캐시 키·resolved_config 본문·content_id 에 넣지 않음).
+
+#### 5.19.1 흐름 파일
+
+- **자리**: `recipes/<레시피>/flows/<이름>.yaml`. 이름 = 파일 stem = 본문 `name`. 닫힌 일곱: `eval_only`·`sft_only`·`cpt_then_sft`·`sft_then_rl`·`instruct_then_rl`·`cpt_sft_rl`·`research`.
+- **고르기**: config `project.flow`(문자열, 필수). 기본값 `research`(지금 레시피 tiny_* 사슬). 없는 이름·파일 없음 → `recipe_invalid`(끝 코드 2, 어디 = 그 키·경로).
+- **최상위 키**(닫힘): `schema_version`(1)·`name`·`description`·`ends`(단계 이름 목록, 1개 이상)·`uses?`·`planned?`·`overrides?`. 그 밖은 로드 오류. `RECIPE_TOP` 에 `flows` 를 넣지 않음.
+- **`uses`**: 카탈로그(`recipe.yaml` stages) 이름만. 없으면 `ends` 각각의 상류 폐포(`_upstream`) 합. `enabled_by` 는 흐름이 끄지 않음.
+- **`planned`**: 카탈로그에 **없는** 이름만. 로드는 통과. `next`·`status` 는 있는 단계만 걷고, 구현된 `uses` 가 모두 끝났고 `planned` 가 남으면 상태 이유 = 「이 흐름의 다음 단계 <첫 planned> 은 아직 레시피에 없습니다」(실행 단계 아님, 끝 코드 0).
+- **`ends`**: 각 원소는 `uses` ∪ `planned`. 구현된 끝 = `ends` ∩ 카탈로그.
+- **`overrides`**: 키 = 카탈로그 단계 이름. 값 = `{init|model|model_native: "art://…"}` 만(`MODEL_ROLES`). 그 단계 run 의 그 역할을 덮음. 다른 consumes 역할은 거부. 로드 때 타입 폐포: 참조가 가리키는 생산 타입 ⊆ 그 역할 `[[consumes]].type` 의 `is_a` 사슬(생산자가 아직 없으면 역할 선언 타입만 봄 — 실행 때 §5.19.3 이 다시 봄).
+- **`(도구, 산출물 이름)` 한 단계만**: 레시피 전체에서 같은 `(tool, outputs 값)` 을 두 단계가 내면 로드 오류. 지금 카탈로그가 어기면 구현 전에 레시피를 고침(고치는 것은 이 회차 구현의 전제 — 어긴 쌍이 있으면 지시서에 적음).
+
+#### 5.19.2 `next`·`status`
+
+- `next_stage` / `all_status` 의 걷는 집합 = 레시피 파일 순서 ∩ 흐름 `uses`(구현된 것). `pmodel next --stage <끝>` 은 그 끝이 `uses` ∪ `planned` 가 아니면 `input_invalid`.
+- 흐름 이름은 화면 한 줄(`[screen.next.flow]` — 「흐름 <이름>」). `--json` 에 `flow`(문자열) 키를 **더함**(닫힌 목록 11).
+
+#### 5.19.3 해석 때 타입 대조
+
+- `resolver.resolve` 뒤, 파라미터로 넘기기 전: 입력 산출물 `manifest.type` 이 그 역할 consumes 타입 또는 그 `is_a` 하위가 아니면 `input_invalid`(어디 = 단계·역할·실제 타입·기대 타입). 도구 precheck 보다 먼저. `is_a` 해석은 이미 `spec.TypeRegistry` 에 있음.
+
+#### 5.19.4 기록(정체성 밖)
+
+- `logs/run_context.json` 에 `flow`(문자열). attempt `plan.json` 에 같은 키. **resolved_config 본문·derivation_key·run_key·manifest 닫힌 필드에 넣지 않음** — 같은 입력·같은 파라미터면 흐름이 달라도 재사용(D2-0047).
+
+#### 5.19.5 구현 예산·모듈
+
+- 새 모듈 `flows.py`: `FLOW_TOP`·`MODEL_ROLES`·`load_flow(path) -> Flow`·`chain(bundle, flow) -> tuple[str, …]`·`apply_overrides(bundle, flow)`. 호출은 `recipe.load` 와 `runner.next_stage`/`all_status`/`resolver` 끝. **코드 줄 순증 ≤ 150**(지금 5833/6000). 넘치면 기존 주석·죽은 가지를 줄임. 상한은 올리지 않음.
+
+#### 5.19.6 수용 시험(FL — 항목마다 음성 대조)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| FL-01 | `project.flow = research` 로 `next` 가 tiny_* 사슬의 첫 미완만 봄 | `eval_only` 로 바꾸면 `tiny_cpt` 를 고르지 않음 |
+| FL-02 | 없는 흐름 이름 → `recipe_invalid` | 파일을 그 이름으로 두면 통과 |
+| FL-03 | `overrides` 에 `corpus:` 역할 → 로드 오류 | `init:` 만 있으면 통과 |
+| FL-04 | 입력 manifest.type 이 consumes 와 `is_a` 불일치 → `input_invalid`(도구 띄우기 전) | `checkpoint_native` → `checkpoint_hf` 역할은 통과(D2-0244 `is_a`) |
+| FL-05 | 같은 `(tool, 산출물 이름)` 두 단계 → 로드 오류 | 이름만 다르면 통과 |
+| FL-06 | 구현된 uses 끝 + planned 남음 → 화면 문구, 실행 단계 없음, 끝 코드 0 | planned 를 uses 에 넣으면 로드 오류 |
+| FL-07 | 두 흐름이 같은 tiny_init 파라미터로 실행 → content_id 같음(흐름 이름이 키 밖) | 흐름 이름을 resolved_config 본문에 넣는 대역 → content_id 달라 잡음 |

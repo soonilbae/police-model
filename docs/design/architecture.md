@@ -1,6 +1,6 @@
 # police-model v2 설계 — 독립 도구의 연계 (v2.7, 2026-10-23 · 2026-10-24 정리)
 
-> **2026-10-24 플랫폼 목표(판 번호 그대로)**: 사람 결정 D2-0221 — 목표는 **치안 분야 특화 언어모델 개발을 지원하는 플랫폼**입니다. CPT → SFT → RL 의 흐름을 강제하지 않고, 단계를 필요에 따라 독립적으로 골라 잇습니다(§5.0 — 단계 독립성·대표 흐름·판정 규칙의 자리·흐름 표현 방식 제안·막는 곳 목록). 같은 날 사람 결정 D2-0222 — 단계별 입출력 꼴을 최대한 통일합니다(§6.9 공통 입출력 꼴 — 제안, 다음 types 판 안건). 연구 계획(같은 SFT 아래 CPT 효과)은 이 플랫폼 위의 **연구 흐름** 하나이고, 이 문서의 B0·B1·중단 규칙·pilot 문구는 그 흐름의 것입니다. 남은 확인은 열린 결정 Q2-123.
+> **2026-10-24 플랫폼 목표(판 번호 그대로)**: 사람 결정 D2-0221 — 목표는 **치안 분야 특화 언어모델 개발을 지원하는 플랫폼**입니다. CPT → SFT → RL 의 흐름을 강제하지 않고, 단계를 필요에 따라 독립적으로 골라 잇습니다(§5.0). 같은 날 사람 결정 D2-0222 — 단계별 입출력 꼴을 최대한 통일합니다(§6.9). Q2-123 은 D2-0225 로 닫혔고, H4 회차 D2-0244 가 흐름 파일·타입 관계 선언을 옮겼습니다(코드 구현은 spine.md §5.19·ckpt.md §11). 연구 계획(같은 SFT 아래 CPT 효과)은 이 플랫폼 위의 **연구 흐름** 하나이고, 이 문서의 B0·B1·중단 규칙·pilot 문구는 그 흐름의 것입니다.
 
 > **2026-10-24 CPT 레시피(판 번호 그대로)**: 사람 결정 D2-0210·D2-0211 — 우리 CPT = 원문 + 재서술(모델 생성) + QA(규칙 파생 유형(시작 세트 D2-0213) + 정답 감사 통과 생성 QA), QA 는 학습 전 구간에서 원문·재서술이 나올 때마다 바로 뒤에 붙이고 학습률 감쇠 구간에서 더 붙임(D2-0212). 판정·최종 보고 모두 이 레시피(옛 「핵심 비교는 생성 글 없음」 D2-0162 ② 를 대체). 원문만 CPT(B1p)는 대리 모델 절제로, 「+생성」 갈래는 B1 에 흡수, 생성(synth)이 본 CPT 파일럿의 선행 단계(§3 synth·mix 행, §9, §10 pilot 행).
 
@@ -184,7 +184,7 @@
 - **중단 규칙**(config `stop_rule`, gates.toml 의 `pilot.*`, 계획 P7.5)은 **연구 흐름의 판정 규칙**입니다. 플랫폼 전체에 강제되는 순서가 아닙니다. 「본 CPT 를 할 가치가 있나」를 그 흐름 안에서 판정합니다. SFT 만·Instruct → RL 같은 다른 흐름은 pilot 판정을 거치지 않습니다. 판단 불가일 때의 기본 행동(본 CPT 축소, `stop_rule.indeterminate_default`)도 연구 흐름 안에서만 적용됩니다.
 - 단계 고유의 안전 게이트는 어느 흐름에서 그 단계를 쓰든 그대로 적용됩니다. synth 생성 품질, rl 의 「보상↑·숨긴 정답 셋↓이면 즉시 중단」, safety 가 여기에 듭니다. 이 게이트들은 흐름이 아니라 단계에 붙어 있습니다.
 
-#### 5.0.4 흐름을 레시피로 적는 법 — 제안(정하지 않음, 열린 결정 Q2-123)
+#### 5.0.4 흐름을 레시피로 적는 법 — 채택(사람 결정 D2-0225, 회차 D2-0244)
 
 **지금 spine 이 하는 것**(㉠ 2026-10-24 코드에서 읽음):
 - 레시피 run 의 `consumes` 는 `art://<도구>/<이름>@<v<N> | approved | gate_passed>` 꼴의 고정 참조입니다(`resolver.py` `_REF`). 그래서 입력 연결이 단계 선언에 박혀 있습니다.
@@ -194,26 +194,26 @@
 
 | 안 | 모양 | 지금 spine 으로 되나 | 장단 |
 |---|---|---|---|
-| **1안(추천) 카탈로그 + 흐름 파일** | `recipe.yaml` 의 `stages` = 단계 카탈로그(입력 연결의 기본값 포함). `recipes/police/flows/<흐름>.yaml` = 끝 단계(들) + 학습 단계의 입력 모델 연결(역할 → `art://` 참조). 어느 흐름을 쓸지는 config 키 하나(제안 `project.flow` — 사람이 고르는 값, D2-0049 한 곳)로 고름 | 안 됨 — spine 안건: ① 흐름 파일 로더 ② `next`·`status` 가 그 흐름의 사슬만 보기 ③ consumes 덮기는 모델 역할(`init`·`model`)만 허용하고 로드 때 타입 폐포 검사 ④ manifest·resolved_config 에 흐름 이름 남기기 | 입력 선택이 파일에 남아 재현됨(D2-0047 의 정신). 흐름 하나를 더하는 일 = 파일 하나. config 는 한 곳 그대로 |
+| **1안(채택) 카탈로그 + 흐름 파일** | `recipe.yaml` 의 `stages` = 단계 카탈로그(입력 연결의 기본값 포함). `recipes/police/flows/<흐름>.yaml` = 끝 단계(들) + 학습 단계의 입력 모델 연결(역할 → `art://` 참조). 어느 흐름을 쓸지는 config `project.flow`(사람이 고르는 값, D2-0049 한 곳) | **H4 계약 D2-0244** — 구현은 spine.md §5.19. 흐름 이름은 `logs/run_context.json`·attempt `plan.json` 에만(resolved_config 본문·캐시 키 밖 — 같은 입력은 흐름이 달라도 재사용) | 입력 선택이 파일에 남아 재현됨(D2-0047 의 정신). 흐름 하나를 더하는 일 = 파일 하나. config 는 한 곳 그대로 |
 | 대안 A 갈래 단계 + 끝 단계 지정 | 입력 연결이 다른 학습 단계를 카탈로그에 따로 둠(예 `sft_on_base`·`sft_on_cpt`). 흐름은 `pmodel next --stage <끝 단계>` 로 고르고, 안 쓰는 갈래는 `enabled_by` 로 끔 | **됨**(spine 변경 없음) | 조합마다 단계가 늘고, 이름 붙은 흐름이 문서에만 있음. 그냥 `pmodel next` 는 카탈로그 전체를 걸음. 1안을 짓기 전의 첫 걸음으로 쓸 수 있음 |
 | 대안 B 명령 옵션 | `pmodel run <단계> --from <산출물 참조>` 로 단계 하나의 입력을 명령 줄에서 바꿈 | 안 됨(옵션 없음) | **비추천** — 「운영 명령은 값 덮기를 받지 않음」(D2-0047)과 부딪히고, 무엇을 입력으로 골랐는지가 레시피에 남지 않음. 같은 일은 개발용 `pmodel tool … -c` 로 이미 할 수 있음 |
 
 #### 5.0.5 흐름을 지금 막는 곳 — 다음 spine·도구 판 안건
 
-(㉠ 2026-10-24 grep. types.toml·tool.toml·코드는 이 판에서 고치지 않았습니다. 각 행은 담당 회차 안건입니다.)
+(㉠ 2026-10-24 grep. H4 회차 D2-0244 가 ①②⑤⑥⑦⑨ 계약을 지었고, ② 의 types 관계는 이 판에서 바꿨습니다. 코드 구현은 다음 회차입니다.)
 
 | # | 자리 | 막는 것 | 안건(담당) |
 |---|---|---|---|
-| ① | `tools/ckpt/tool.toml` `[parameters] model` 의 `implemented.kind = ["random_init"]` | 공개 기반·Instruct 모델을 들여오지 못함(계약 enum 은 `base`·`instruct` 를 허용). 모든 실제 흐름의 첫 단추 | ckpt 판 2 — `base`·`instruct` 구현, Instruct 는 chat_line 도 냄(tool-builder) |
-| ② | `tools/ckpt/tool.toml` `commands = ["import"]`(merge·convert 는 뒤로) + types.toml `checkpoint_native.convert_to = "checkpoint_hf"` | cpt 산출(`checkpoint_native`)을 `checkpoint_hf` 만 받는 sft·rl(§4 sft·rl 행)로 넘길 길이 없음 → CPT → SFT 가 막힘 | 둘 중 하나 — `checkpoint_native` 를 `checkpoint_hf` 의 `is_a` 로(판 1 엔진 hf 는 파일 꼴이 같음 — §6.9 대응표), 또는 `ckpt convert` 구현(contract-designer → types 판) |
+| ① | `tools/ckpt/tool.toml` `[parameters] model` 의 `implemented.kind = ["random_init"]` | 공개 기반·Instruct 모델을 들여오지 못함(계약 enum 은 `base`·`instruct` 를 허용). 모든 실제 흐름의 첫 단추 | **H4 계약 D2-0244** — ckpt.md §11. 구현 tool-builder(판 0.2.0·계약 판 2) |
+| ② | types.toml `checkpoint_native` | cpt 산출을 `checkpoint_hf` 만 받는 단계로 넘길 길이 | **선언 적용(D2-0244)** — `is_a = "checkpoint_hf"`. `ckpt convert` 는 이 회차 없음. 엔진 hf 가 아닌 형식이 생기면 그때 별도 타입 |
 | ③ | `tools/cpt/tool.toml` `[[consumes]] init` = `checkpoint_hf` 만 | CPT 를 이어 하기(cpt 산출 → cpt)도 ② 와 같은 이유로 막힘. SFT 산출(`checkpoint_hf`)에서 CPT 하는 길은 열려 있음 | ② 와 함께 |
-| ④ | `tools/sft`·`tools/rl` 없음, types.toml `mixed_training_jsonl`·`mixed_rl_tasks`·`mixed_preference_jsonl`·`chat_line` 은 placeholder | SFT·RL 이 들어가는 흐름 전부가 아직 돌지 않음. 설계 §4 는 입력 모델을 `checkpoint_hf` 로만 적어 출처를 묻지 않음(막지 않음) | sft·rl 계약 회차 — 「입력 체크포인트의 출처를 묻지 않는다」를 계약 문구로 둠. Instruct 입력은 chat_line 필수 |
-| ⑤ | `packages/pmodel-core/src/pmodel_core/runner.py:603` `next_stage` | 레시피 파일 순서가 곧 한 줄 순서. 카탈로그에 갈래 단계를 두면 그냥 `pmodel next` 가 모든 갈래를 차례로 고름 | spine — 흐름 사슬만 걷기(1안 ②) |
-| ⑥ | `recipe.py:22` `RECIPE_TOP`, `cli.py:29` `ARGS` | 흐름을 적을 자리와 고를 옵션이 없음 | spine — 1안 ①④ |
-| ⑦ | `recipe.py:439` `producer_stage` | 같은 도구·이름을 두 단계가 내도 로드 오류가 없고, 첫 단계만 상류로 봄 → 흐름마다 같은 산출물 이름을 쓰면 사슬이 엉뚱한 단계로 감 | spine — 「(도구, 산출물 이름) 은 레시피 안에서 한 단계만」 로드 검사 |
+| ④ | `tools/sft`·`tools/rl` 없음, types.toml `mixed_training_jsonl`·`mixed_rl_tasks`·`mixed_preference_jsonl` 은 placeholder(`chat_line` 은 D2-0244 로 v1-draft) | SFT·RL 이 들어가는 흐름 전부가 아직 돌지 않음. 설계 §4 는 입력 모델을 `checkpoint_hf` 로만 적어 출처를 묻지 않음(막지 않음) | sft·rl 계약 회차 — 「입력 체크포인트의 출처를 묻지 않는다」를 계약 문구로 둠. Instruct 입력은 chat_line 필수 |
+| ⑤ | `packages/pmodel-core/src/pmodel_core/runner.py` `next_stage` | 레시피 파일 순서가 곧 한 줄 순서 | **H4 계약 D2-0244** — spine.md §5.19. 구현 회차 |
+| ⑥ | `recipe.py` `RECIPE_TOP` | 레시피 안에 flows 키 없음(의도 — 흐름은 별도 디렉터리) | **H4 계약 D2-0244** — `project.flow` + `flows/<이름>.yaml`. RECIPE_TOP 에 flows 를 넣지 않음 |
+| ⑦ | `recipe.py` `producer_stage` | 같은 도구·이름을 두 단계가 내도 로드 오류가 없음 | **H4 계약 D2-0244** — spine.md §5.19 「(도구, 산출물 이름) 한 단계만」 |
 | ⑧ | `recipe.py:157` `opens_sealed`(tier 마다 여는 단계는 하나, `final_heldout` 은 `kind: report` 단계만) | 흐름마다 보고 단계를 따로 두면 둘째 단계부터 거부됨 | **고정 규칙이라 유지**(D2-0030). 흐름 비교 최종 보고는 보고 단계 하나가 여러 흐름의 산출물을 함께 받는 꼴로 짓기(report 계약) |
-| ⑨ | spine 이 입력 산출물의 `manifest.type` 을 consumes 타입과 `is_a` 로 맞대 보지 않음(`is_a` 를 쓰는 곳은 `config.py:429` 하나) | 흐름을 자유롭게 이으면 잘못 이은 입력을 도구 precheck 만 잡음 | spine — 해석 때 타입 대조(1안 ③과 같은 검사) |
-| ⑩ | config `base_model.primary` 하나(config.yaml:519)·`sft.arms`(config.yaml:824)·`experiments` | 학습 입력 모델과 갈래가 연구 흐름의 값으로만 있음. 흐름이 입력 모델을 고르는 키가 없음 | 1안이면 흐름 파일이 고름. 기관 운영 묶음(§6.6.1)과 같은 회차에서 |
+| ⑨ | spine 이 입력 산출물의 `manifest.type` 을 consumes 타입과 `is_a` 로 맞대 보지 않음 | 잘못 이은 입력을 도구 precheck 만 잡음 | **H4 계약 D2-0244** — spine.md §5.19 해석 때 타입 대조 |
+| ⑩ | config `base_model.primary` · `sft.arms` · `experiments` | 학습 입력 모델과 갈래가 연구 흐름의 값으로만 있음 | 흐름 파일 `overrides`(모델 역할만). 운영 묶음(§6.6.1)은 게시판 25번 |
 | ⑪ | 문서의 고정 순서 문구(§0 ⑤·§5.1·계획 한 장 요약 ②·사용자 시나리오 §2 표) | 하나뿐인 순서처럼 읽힘 | **이 판에서 정리함** — 「연구 흐름」으로 표시 |
 
 ### 5.1 주 흐름 — 연구 흐름(CPT → SFT → RL 전체 사슬)의 그림
@@ -294,6 +294,7 @@
 - **제외는 삭제가 아니라 표시입니다.** 등급과 사유가 산출물에 남으므로, 기준을 바꿀 때 다시 수집하거나 변환하지 않고 필터만 바꾸면 됩니다.
 - **관련성 등급기의 정밀도·재현율은 사람이 검수한 표본(`pmodel label`)으로 재고 measure 로 냅니다.** 에이전트 초안 라벨 기준 수치(학술 0.91/0.90)는 도구 완료의 **목표**이지 현재 추정치가 아닙니다. 경계 구간(예: KCI 키워드 점수 6~10점)은 정밀도가 낮으므로 레시피에서 따로 다룹니다.
 - 규칙과 기준값의 출발점은 2026-10-15 탐색 분석(`scripts/research/2026-10-15_doc_screen/`)입니다. 분석 결과물(목록) 자체를 입력으로 쓰지 않고(R1), 확정된 규칙을 ingest·prep 의 코드와 레시피 값으로 옮깁니다.
+- **학술 원천의 예외(2026-10-27 설계 — D2-0236, 사람 확인 Q2-128)**: 본문 판정(②)이 아직 없고 PDF 변환이 GPU 를 많이 쓰므로, ingest 계약 판 8 은 ③ 의 학술 사용 결정 값(D2-0219 — A·B + C 중 사이버범죄·디지털수사, config `screening.academic`)을 ① 자리에서 메타데이터 등급으로 미리 적용해 `convert` 를 정합니다(변환하지 않는 논문도 등록·등급 표시는 남음 — 위 「제외는 삭제가 아니라 표시」). 이때 옛 본문 포함 규칙과의 일치율(㉠ 0.9867)은 재현율이 아니므로, 재현율은 변환하지 않는 논문의 사람 검수 표본으로 잽니다(`docs/tools/ingest.md` §13.4 ⑤).
 
 ### 5.5 OCR 전용 PDF 는 100% 제외 (D2-0022)
 
@@ -585,9 +586,9 @@ PDF·HWP 를 추출할 때 **쪽 경계 정보를 잃지 않습니다.** 근거 
 
 왜 Markdown 방언인가: 법령·판례의 **계층(조·항·호, 판시사항/판결요지/전문)** 과 **표(별표·범칙금액표)** 는 평문으로 펴면 사라지고, 완전한 Markdown 은 변환기마다 달라서 하류가 흔들립니다. 작은 방언 하나면 구조는 남기고 모양은 같아집니다. 토크나이저 fertility 측정도 이 모양 기준입니다(`docs/data/training-volume.md`).
 
-### 6.9 공통 입출력 꼴 — 타입을 적은 수의 꼴로 모은다 (사람 결정 D2-0222 · 제안, 다음 types 판 안건)
+### 6.9 공통 입출력 꼴 — 타입을 적은 수의 꼴로 모은다 (사람 결정 D2-0222 · 채택 D2-0225 ④ · 회차 D2-0244)
 
-> **지금은 제안입니다.** types.toml 은 이 판에서 고치지 않았습니다. 대응표 승인은 열린 결정 Q2-123 ④ 에서 받고, 승인되면 다음 types 판과 해당 도구의 계약 판에서 옮깁니다. 아래 표의 상태·생산·소비는 ㉠ 2026-10-24 에 `types.toml` 과 `tools/*/tool.toml` 을 파이썬으로 읽어 잰 것입니다. 「계획」은 설계 §4 의 도구 표를 따른 것이고 아직 선언은 없습니다.
+> **대응표는 채택됐습니다**(D2-0225 ④). H4 회차(D2-0244)가 옮긴 것 = `checkpoint_native` 관계(`convert_to` → `is_a checkpoint_hf`)와 `chat_line` 초안. **md_docs 를 D 로 맞추는 일·문항 Q 통일·eval 결과 샤드는 이 회차 밖**(변환기·derive·pbench·eval 다음 판). 아래 표의 상태·생산·소비는 ㉠ 2026-10-24 측정 + 2026-10-28 H4 선언.
 
 단계를 자유롭게 잇고 바꿔 끼우려면(§5.0) 입출력이 같은 꼴이어야 합니다. 그래서 **데이터는 다섯 공통 꼴로, 모델은 체크포인트 한 꼴로** 모읍니다. 파일은 「JSONL(행 하나 = 레코드 하나) + manifest」로 통일하고, 큰 학습 묶음만 예외로 둡니다. 예외(binidx 등)는 같은 JSONL 에서 결정적으로 만든 파생입니다.
 
@@ -639,9 +640,9 @@ PDF·HWP 를 추출할 때 **쪽 경계 정보를 잃지 않습니다.** 근거 
 | `rollouts` | placeholder | (계획 rl) | — | — | — | **E 로**(처음부터 eval_results 행 꼴) |
 | `ngram_index` | placeholder | (계획 pbench) | — | — | — | X |
 | `tokenizer_line` | v1-draft | ckpt | mix | `tokenizer/<파일>`·`tokenizer-audit.json` | 토크나이저 + 감사 | C 의 부분(체크포인트 안 `tokenizer/` 와 같은 파일 — 따로 받는 산출물로는 남김) |
-| `chat_line` | placeholder | (계획 ckpt import·sft) | (계획 eval·rl·mix) | — | — | C 의 부분(같은 방식) |
+| `chat_line` | v1-draft | ckpt import 판 2(Instruct) | (계획 eval·rl·mix·sft) | `chat-template.jinja`·`chat-line.json` | line + kwargs + 렌더 판 | C 의 부분(D2-0244) |
 | `checkpoint_hf` | v1-draft | ckpt | cpt·eval | `model/`·`tokenizer/`·`tokenizer-audit.json`·`checkpoint.json` | 위 C 요지 | **C 뿌리** — 그대로 |
-| `checkpoint_native` | v1-draft | cpt | eval | checkpoint_hf 와 같은 파일(`format = "hf"`) | 같음 + step·tokens_seen | **C 로(관계만 바꿈)** — `convert_to` → `is_a checkpoint_hf`(엔진 hf 인 동안). 다른 형식 엔진이 생기면 그때 별도 타입. §5.0.5 ② 를 함께 풂 |
+| `checkpoint_native` | v1-draft | cpt | eval | checkpoint_hf 와 같은 파일(`format = "hf"`) | 같음 + step·tokens_seen | **C 로(관계만 바꿈, D2-0244 적용)** — `is_a checkpoint_hf`. 다른 형식 엔진이 생기면 그때 별도 타입 |
 | `checkpoint_lora` | placeholder | (계획 ckpt) | — | — | — | `convert_to checkpoint_hf` 유지(부분 파라미터 학습은 연구 묶음에서 쓰지 않음 — D2-0127) |
 | `train_trace` | v1-draft | cpt | — | `trace.jsonl`·`data_order.json` | 학습 곡선·데이터 순서 | R — 파일만 샤드 규칙으로(낮은 우선순위, cpt 다음 판) |
 | `gate_eval` | placeholder | (spine 장부) | — | `output/_registry/gate_evals.jsonl` | spine.md §5.6 | 산출물 아님 — 대상 밖 |
@@ -819,7 +820,7 @@ PDF·HWP 를 추출할 때 **쪽 경계 정보를 잃지 않습니다.** 근거 
 - rl 엔진 비교: TRL 로 시작
 - npy_mix 형식, OLMo-core 엔진: 삭제
 - Guardrails, 양자화: 시연 요구가 생길 때
-- 도구별 SemVer·태그 릴리스·문서 사이트·CITATION·SECURITY: 배포 전환 시(지금은 단일 버전 + git sha)
+- 도구별 SemVer·태그 릴리스·문서 사이트·CITATION·SECURITY: 배포 전환 시(지금은 도구별 릴리스 절차 없음 — 도구 판 숫자는 도구마다 tool.toml 이 정하고 산출물 정체에 들어감, 저장소 판은 git sha; D2-0239 ②)
 - 장부 분할: 하나 + scope 필드
 - OpenLineage·MLflow 내보내기, ngram_index, Curator 엔진: 필요가 생길 때
 

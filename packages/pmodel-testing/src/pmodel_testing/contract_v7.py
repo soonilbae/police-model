@@ -54,6 +54,7 @@ SOURCE_PASSTHROUGH_V7 = (
     "third_party_excerpt",
     "register_only_subsets",
     "split_index",
+    "meta_index",  # H15 ingest §13.4 ①·spine.md §4 R5
 )
 
 # §12.1 닫힌 목록

@@ -260,19 +260,23 @@ def _run_origin(base, params, corpus, out, origin, extra_env):
 @pytest.mark.slow
 def test_pd42_full_run_with_config_local_engine_version_rejected(tmp_path):
     """전체 실행(표본 아님)에서 엔진 판이 사용자 덮기(config.local — origin 층 config_local)에서 왔으면 engine_version_mismatch —
-    사전 파일럿용 덮기(4.0.11)로 전체 변환이 돌지 않게. 표본 실행에는 이 이유의 거부가 없음."""
+    사전 파일럿용 덮기로 전체 변환이 돌지 않게. 표본 실행에는 이 이유의 거부가 없음.
+    설치 판 = 설정 판 = 엔진 lock 판(4.0.12)으로 두어 설치·잠금 대조에는 걸리지 않게 하고, 「층에서 덮음」 규칙만이 전체 실행을 거부하게 한다
+    (음성 대조 PD42 — 그 규칙을 끄면 이 시험이 실패)."""
+    ver = L.lock_mineru()
     corpus, out, ref, _ = L.make_input(tmp_path, ["two_column"])
-    env = {L.ENGINE_PY_ENV: str(_fake_py(tmp_path / "env", "4.0.11"))}
+    env = {L.ENGINE_PY_ENV: str(_fake_py(tmp_path / "env", ver))}
     p = L.base_params(
         raw=ref,
         engine="mineru",
-        engine_version="4.0.11",
+        engine_version=ver,
         full_run_approval=f"{L.TEST_DECISION}@0123456789ab",
     )
     rc, codes, msgs = _run_origin(
         tmp_path / "f", p, corpus, out, {"engine_version": "config_local"}, env
     )
     assert rc == 2 and "engine_version_mismatch" in codes, (rc, codes)
+    assert "config_local 층에서 덮음" in msgs, msgs  # 설치·잠금 대조가 아니라 층 규칙이 거부한 것
     rc2, codes2, msgs2 = _run_origin(
         tmp_path / "s",
         {**p, "full_run_approval": None, "sample": {"files": 1}},

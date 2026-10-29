@@ -13,8 +13,8 @@
 
 [tool]
 name = "pdf2md"
-version = "0.1.0"
-contract_version = 2                  # 구현 상수(params.py CONTRACT_VERSION)와 같아야 함. 출력 모양·규칙·도구 상수(pdf2md.md §3 표)를 바꾸면 올림. 판 2 = D2-0223(구현 대기 — params.py 는 아직 1)
+version = "0.4.0"                     # 도구 판 = pyproject.toml·__init__.py 의 판과 같음(계약 시험이 대조). 0.4.0 = v7(D2-0242 — 줄끝 검사 심각/보고 분리). 0.3.0 = v6(D2-0240). 0.2.0 = 계약 판 2 정정(D2-0234 ⑦)
+contract_version = 2                  # 구현 상수(params.py CONTRACT_VERSION)와 같아야 함. 출력 모양·규칙·도구 상수(pdf2md.md §3 표)를 바꾸면 올림. 판 2 = D2-0223·D2-0226
 determinism = "nondeterministic"      # standard 등급(GPU VLM)의 결과가 같다는 근거가 아직 없음. 렌더는 결정적(시험 S-determinism).
                                       #   파일럿에서 등급마다 두 번 돌려 같으면 다음 판에서 deterministic 으로(pdf2md.md §11 ⑨)
 seeded = true                         # 파라미터 seed 를 엔진 워커에 넘김(D2-0031 ① — 비결정 도구는 seed 가 있어야 캐시 허용)
@@ -80,7 +80,7 @@ postcheck = [
   "pdf2md.no_control_chars",          # md·page_parts 에 C0(줄바꿈 제외)·C1·U+FFFE·U+FFFF·「(cid:」 없음(공용화 P-4 는 보류 — D2-0178)
   "pdf2md.markers_on_kept_pages",     # 표식 = pages_total − len(pages_excluded), 쪽 판정 기록의 빠진 쪽과 같음(설계 §6.7 page_marker_check)
   "pdf2md.no_parts_in_body",          # 판 2: 쪽 부속(머리말·꼬리말·쪽 번호·각주·방주)과 같은 글의 출력 사본 수(본문 블록 + 부속) ≤ 그 쪽 텍스트층 사본 수 — 원문 반복은 통과(pdf2md.md §2.4.2)
-  "pdf2md.line_end_spaces",           # line_ends 자리마다 출력 공백 ⇔ 원시 텍스트층에서 그 줄 끝과 다음 공백 아닌 글자 사이에 공백 글자가 있었음, 그리고 그 공백은 하나(엔진이 끼운 공백 없음·있던 공백 지움 없음 — D2-0196 ①②). 여러 줄 블록이 있는 쪽은 줄끝 ≥ 1. 판 2: 줄은 pdfium 줄바꿈 또는 줄끝 하이픈 표시(FPDFText_IsHyphen) 뒤에서 바뀜
+  "pdf2md.line_end_spaces",           # 줄끝 자리 공백 ⇔ 원시 텍스트층(D2-0196). v7(D2-0242): 한 문서에서 문제가 드물면(아래 문턱 미만) 실행을 멈추지 않고 logs/line_end_reports.json 에만 적음. 한 문서에서 10곳 이상이거나(줄끝 기록이 20 이상이면 그 ¼), 본문 짝짓기가 그 문턱을 넘으면 심각 — 그때만 이 검사가 실패. 판 2: 줄은 pdfium 줄바꿈 또는 줄끝 하이픈 표시 뒤에서 바뀜
   "pdf2md.label_rule",                # label = §3.5.3 규칙으로 다시 계산한 값
   "pdf2md.engine_identity",           # extractor·manifest engine_versions = 파라미터·precheck 가 잰 판
   "pdf2md.no_absolute_paths",         # documents·resolved_config·measures·logs(logs/run_context.json 은 뺌 — spine 실행 문맥 자리)에 이 기계의 절대경로 없음(D2-0154 ④·D2-0183 ⑫)
@@ -132,11 +132,12 @@ not_applicable = [
 raw = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보통 방식의 입력 raw_files 참조(spine 이 recipe consumes.raw 를 해석해 넣음). 파일럿 방식에서는 없음" }
 source = { type = "string", required = false, nullable = true, doc = "파일럿 방식(pdf2md.md §5.3): source_entry 의 원천 키" }
 adapter = { type = "string", required = false, nullable = true, doc = "파일럿 방식: source_entry 가 옮기는 후보 어댑터 이름 — 기록만(도구는 형식 판정을 하지 않음)" }
+meta_index = { type = "object", required = false, nullable = true, doc = "source_entry 가 옮기는 kci 보조 색인(ingest 몫). pdf2md 는 받지 않고 기록만" }
 inputs = { type = "array", required = false, nullable = true, items = "string", doc = "파일럿 방식: 원천 위치 glob(corpus_dir 기준) — 선정 목록의 경로가 이 안에 있어야 함" }
 id_fields = { type = "array", required = false, nullable = true, items = "object", doc = "파일럿 방식: source_entry 가 언제나 옮기는 키 — 빈 목록이어야 함" }
 rights = { type = "object", required = false, nullable = true, keys = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"], values = ["deny", "poc_only", "allow"], missing = "deny", doc = "파일럿 방식: sources.toml 원천 항목의 해석값(manifest rights). 보통 방식은 parent 에서 전파" }
 sample_cap = { type = "int", required = false, nullable = true, minimum = 1, doc = "승인 없는 표본 실행의 파일 수 상한 = 그 원천의 파일럿 수(config convert.pdf_pilot 의 그 원천 몫 — run 마다 배선). null = 그 원천의 파일럿 수가 정해지지 않음 → 승인 없는 표본 실행을 거부. 승인(full_run_approval)이 맞으면 보지 않음. 산출물 정체 밖(cache_ignore)" }
-full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}$", doc = "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). config convert.pdf_full_run_approval" }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}(,[ ]*D2-[0-9]{4}@[0-9a-f]{12})*$", doc = "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 원천마다 파일럿 표본 산출물이 달라 쉼표로 여러 항목을 적을 수 있음(D2-NNNN@id12,D2-NNNN@id12) — 항목 하나라도 이 실행의 원천·등급·엔진·계약 판·도구 판·소스 digest 와 맞으면 통과. 표본 실행이 아닌데 null 이거나 어느 표본도 지금 실행과 맞지 않으면 precheck 거부(full_run_not_approved). config convert.pdf_full_run_approval" }
 pilot_selection = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string" }, doc = "파일럿 방식: 커밋된 선정 목록(저장소 뿌리 기준 경로·sha256) — config convert.pdf_pilot.selection" }
 engine = { type = "string", enum = ["mineru", "fake"], default = "mineru", doc = "fake = 시험·배선 점검용(산출물에 그대로 남음). 레시피는 주지 않음", implemented = ["mineru", "fake"] }
 engine_version = { type = "string", required = false, nullable = true, doc = "config convert.pdf_engine_version. engine = mineru 이면 필수·설치 판과 같아야 함" }
@@ -151,7 +152,7 @@ garbled_file_share = { type = "float", required = true, doc = "config convert.pd
 hangul_missing_char_ratio = { type = "float", required = true, doc = "config convert.pdf_triage.hangul_missing_char_ratio" }
 invisible_ocr_layer = { type = "string", required = true, enum = ["exclude_and_count"], doc = "config convert.pdf_triage.invisible_ocr_layer(D2-0163 ③)" }
 vector_path_segments = { type = "int", required = true, minimum = 1, doc = "config convert.pdf_triage.vector_path_segments — 벡터만 쪽(V)의 경로 조각 수 합 문턱(D2-0180 ④)" }
-revive_prior_ocr_only = { type = "bool", required = false, nullable = true, doc = "config convert.pdf_triage.revive_prior_ocr_only — kci run 에만 배선. false = 2026-10-15 OCR 표지 규칙 적용(pdf2md.md §3.2.4)" }
+revive_prior_ocr_only = { type = "bool", required = false, nullable = true, doc = "config convert.pdf_triage.revive_prior_ocr_only — kci run 에만 배선. false = 옛 OCR 표지 규칙을 계산해 걸리면 표시하고 뺌, true = 계산해 표시만(되살림), null = 계산 안 함" }
 script_default = { type = "string", enum = ["ko", "latin", "other"], default = "ko", doc = "행에 origin.lang 이 없을 때의 글자 판정 방식" }
 seed = { type = "int", minimum = 0, default = 0 }
 sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 고른 행의 NFC 경로 sha256 순 앞 N 개 또는 ceil(p × 전체)", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }] }
@@ -178,8 +179,8 @@ names = [
   "pdf2md.pua_chars",
   "pdf2md.respace",
   "pdf2md.column_order",
-  "pdf2md.line_ends",                 # 판 2: {recorded, engine_spaces_removed, hyphen_breaks, hyphens_restored}
-  "pdf2md.inline_spaces",             # 판 2: 줄 안 공백 {from_raw, from_generated, restored, engine_removed, engine_judged, letterspaced}(pdf2md.md §3.4.4)
+  "pdf2md.line_ends",                 # 판 2: {recorded, engine_spaces_removed, hyphen_breaks, hyphens_restored}. v7: {reports, report_files, report_by_kind, serious} — 줄끝 검사 보고·심각 수(D2-0242)
+  "pdf2md.inline_spaces",             # 판 2: 줄 안 공백 {from_raw, from_generated, restored, engine_removed, engine_judged, letterspaced}(pdf2md.md §3.4.4) — restored = 엔진 원문에 그 자리 공백이 0 이었는데 원문·생성 공백으로 되살린 수(from_raw+from_generated 보다 작을 수 있음: 엔진이 이미 띄운 자리는 출처만 셈), engine_judged = 텍스트층에서 바로 이웃이 아닌 짝(맞춤 틈)에서 엔진 공백을 둔 수, 재추출로 바뀐 블록은 더하지 않음 재추출 대상 쪽 남긴 블록·표 칸의 가름 없는 자리에 둔 엔진 공백은 어느 칸에도 세지 않음(여섯 칸의 합 ≠ 줄 안 공백 전부)
   "pdf2md.parts",
   "pdf2md.parts_reclassified",        # 판 2: 띠 안 본문 블록 바로잡기 {blocks, docs, by_role, by_kind, kept_first_heading}(pdf2md.md §3.4.1)
   "pdf2md.labels",
@@ -188,12 +189,12 @@ names = [
   "pdf2md.page_size_mismatch",        # 엔진 쪽 크기(width_pt·height_pt)와 텍스트층 자르기 상자 크기가 1pt 넘게 다른 쪽 수(좌표 맞춤 경고)
   "pdf2md.low_output_pages",
   "pdf2md.prior_ocr_only",            # 판 2: 옛 OCR 표지 {computed, mode, flagged, excluded, revived, also_new_rule} — computed = false 면 나머지 null(「0」과 「셈 안 함」을 가름, pdf2md.md §3.2.4)
-  "pdf2md.doc_check_failures",        # 0 이 아니면 도구 결함 신호
+  "pdf2md.doc_check_failures",        # 0 이 아니면 도구 결함 신호. 격리된 문서의 처리 중 셈(parts·chars_stripped·inline_spaces·line_ends·respace·labels·column_order·parts_reclassified·ledger 쪽 수 …)은 다른 measure 에 더하지 않음(measure = 레코드에 남은 결과의 합)
   "pdf2md.content_dup_groups",
   "pdf2md.sample",                    # null ⇔ sample = null ∧ limit = null(pdf2md.md §2.6 과 같음)
   "pdf2md.extrapolated_full",         # 같은 조건에서만 값
   "pdf2md.wall_seconds",
-  "pdf2md.peak_rss_mb",
+  "pdf2md.peak_rss_mb",               # 최대 상주 메모리(MB) = 본 프로세스 + 잴 때까지 끝나 거둔 하위 프로세스(문서 풀 일꾼 등) 가운데 가장 큰 하나의 ru_maxrss 합. 엔진 프로세스가 살아 있을 때 재므로 엔진(GPU 추론) 메모리는 들지 않음, 동시 일꾼의 합도 아님. 동시 일꾼 수는 logs/run_context.json 의 params_ignored(document_pool_workers·max_concurrent_documents). 메모리 외삽 규칙은 별건(H12)
   "pdf2md.gpu_seconds",
 ]
 
@@ -223,7 +224,7 @@ postcheck_failed = { class = "contract", exit = 1, recovery = "convert 실행 �
 artifact_check_failed = { class = "contract", exit = 1, recovery = "이미 있는 산출물(입력 원본 파일 목록 또는 재사용하려던 완성본)이 계약 검사를 통과하지 못했습니다. 산출물은 고치지 않습니다(불변). 먼저 저장소 루트에서 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 로 점검하고, 통과하면 output/_retired/<도구>/<이름>/ 로 옮긴 뒤 같은 레시피로 다시 만듭니다" }
 pilot_selection_invalid = { class = "input", exit = 2, recovery = "파일럿 선정 목록이 설정과 맞지 않습니다(메시지에 어느 행·무엇인지 있음): 목록 파일 sha256 이 config convert.pdf_pilot.selection.sha256 과 다름, 그 원천의 행이 없음, 경로가 원천 위치 밖, 파일 바이트가 목록의 sha256·크기와 다름, 또는 --sample files 수가 목록 행 수와 다름. 목록을 새로 만들었으면 저장소 루트에서 `sha256sum recipes/police/pilots/pdf2md_pilot_2026-10.tsv` 로 잰 64자 값 전체를 config.yaml 의 convert.pdf_pilot.selection.sha256 에 적습니다. 목록을 바꾸지 않았는데 다르면, 또는 원천 파일이 바뀌었으면 고치지 말고 관리자에게 알립니다" }
 pilot_requires_sample = { class = "input", exit = 2, recovery = "파일럿 방식은 표본 실행으로만 돕니다 — 같은 명령에 `--sample files:<그 원천 목록 행 수>` 를 붙입니다(docs/tools/pdf2md.md §5.2)" }
-full_run_not_approved = { class = "human", exit = 2, recovery = "PDF 전체 변환(또는 그 원천의 파일럿 수보다 큰 표본 실행)은 같은 엔진 판·같은 등급으로 돌린 파일럿 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 파일럿 표본이 없는지, 그 표본과 지금 실행의 원천·등급·도구 판·엔진 판 중 무엇이 다른지, 또는 표본 크기가 파일럿 수(config convert.pdf_pilot 의 그 원천 몫)를 넘는지가 적힙니다. ① 파일럿을 돌리고(docs/tools/pdf2md.md §0) ② 결과를 사람에게 보고하고 ③ 사람이 정한 결정 번호와 그 파일럿 표본 산출물 id(앞 12자)를 이 기계의 config.local.yaml 의 convert.pdf_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고(배포 config.yaml 의 값은 null 그대로) ④ config.local.yaml 의 판·등급 덮기를 지운 뒤 다시 돌립니다. 다른 엔진 판(예: 사전 파일럿 4.0.11)으로 만든 표본은 승인으로 쓸 수 없습니다" }
+full_run_not_approved = { class = "human", exit = 2, recovery = "PDF 전체 변환(또는 그 원천의 파일럿 수보다 큰 표본 실행)은 같은 엔진 판·같은 등급으로 돌린 파일럿 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 파일럿 표본이 없는지, 그 표본과 지금 실행의 원천·등급·도구 판·엔진 판 중 무엇이 다른지, 또는 표본 크기가 파일럿 수(config convert.pdf_pilot 의 그 원천 몫)를 넘는지가 적힙니다. ① 파일럿을 돌리고(docs/tools/pdf2md.md §0) ② 결과를 사람에게 보고하고 ③ 사람이 정한 결정 번호와 그 파일럿 표본 산출물 id(앞 12자)를 이 기계의 config.local.yaml 의 convert.pdf_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고(원천이 여러 개면 쉼표로 이어 `D2-NNNN@<id>,D2-NNNN@<id>` — 항목 하나가 이 실행과 맞으면 통과. 배포 config.yaml 의 값은 null 그대로) ④ config.local.yaml 의 판·등급 덮기를 지운 뒤 다시 돌립니다. 다른 엔진 판(예: 사전 파일럿 4.0.11)으로 만든 표본은 승인으로 쓸 수 없습니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 청크부터 이어 갑니다" }
 
 [smoke]

@@ -416,7 +416,7 @@ def test_manifest_lineage_and_identity(full):
         ("raw", full["ref"]["content_id"])
     ]
     assert m["rights"] == L.RAW.RIGHTS_OK
-    assert m["contract_version"] == 1
+    assert m["contract_version"] == 2  # 계약 판 2(D2-0223)
     ev = m["producer"]["engine_versions"] or {}
     assert m["producer"]["engine"] == "fake" and ev.get("fake") == "fake-1", m["producer"]
 

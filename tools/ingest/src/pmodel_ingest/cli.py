@@ -37,6 +37,8 @@ CONFIG_ENV = "PMODEL_CONFIG"
 PATH_KEYS = {"corpus_dir": ("PMODEL_CORPUS", "corpus"), "output_dir": ("PMODEL_OUTPUT", "output"),
              "work_dir": ("PMODEL_WORK", "work")}
 KNOWN_KEYS = frozenset(PATH_KEYS) | {"recipe"}
+# spine 이 받는 키 중 shim 이 처리하지 않는 것 — 없어도 되고, 있어도 오류가 아님(config.py OTHER_KEYS + 실행기 키)
+_SPINE_TOLERATED_KEYS = frozenset({"images", "hosts"})
 
 
 class CliError(Exception):
@@ -68,7 +70,7 @@ def read_config(p: Path) -> dict[str, Any]:
         doc = tomllib.loads(p.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise CliError("paths_unknown", f"{p} 를 읽지 못했다 — TOML 문법: {e}") from e
-    unknown = sorted(set(doc) - KNOWN_KEYS)
+    unknown = sorted(set(doc) - KNOWN_KEYS - _SPINE_TOLERATED_KEYS)
     if unknown:
         raise CliError("paths_unknown", f"{p}: 모르는 키 {', '.join(unknown)} — 아는 키: "
                                         f"{', '.join(sorted(KNOWN_KEYS))}. 오타를 고친다(모르는 키는 무시하지 않는다)")
@@ -172,11 +174,40 @@ def check_config_local(recipe_dir: Path) -> None:
                                         "줄을 지운다(없는 키는 무시하지 않고 거부, 설계 §6.6). 값을 바꿀 수 있는 키는 config.yaml 에 있는 것뿐")
 
 
-def config_value(recipe_dir: Path, *keys: str) -> tuple[str | None, str]:
-    """config.yaml → config.local.yaml(덮음) 순으로 키 경로 하나의 스칼라와 그 층(origin: config·config_local·tool_default)."""
-    val, layer = None, "tool_default"
+def yaml_flow_list(path: Path) -> dict[tuple[str, ...], list[str]]:
+    """config.yaml 에서 흐름 목록([A, B, C] 꼴) 값만 (키 경로 → 항목 목록) 으로(shim 전용)."""
+    import re as _re
+    out: dict[tuple[str, ...], list[str]] = {}
+    if not path.is_file():
+        return out
+    stack: list[tuple[int, str]] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split(" #", 1)[0].rstrip() if not raw.lstrip().startswith("#") else ""
+        if not line.strip() or line.lstrip().startswith("- ") or ":" not in line:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        key, _, val = line.strip().partition(":")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        val = val.strip()
+        if not val:
+            stack.append((indent, key.strip()))
+        elif val.startswith("[") and val.endswith("]"):
+            items = [s.strip().strip("'\"") for s in _re.split(r",\s*", val[1:-1].strip()) if s.strip()]
+            out[(*[k for _, k in stack], key.strip())] = items
+    return out
+
+
+def config_value(recipe_dir: Path, *keys: str) -> tuple[str | list[str] | None, str]:
+    """config.yaml → config.local.yaml(덮음) 순으로 키 경로 하나의 스칼라·흐름목록과 그 층(origin: config·config_local·tool_default).
+    흐름 목록([A, B]) 이면 list[str] 을 반환하고, 스칼라면 str 을 반환한다. 없으면 None·"tool_default" 를 반환한다."""
+    val: str | list[str] | None = None
+    layer = "tool_default"
     for name, lay in (("config.yaml", "config"), ("config.local.yaml", "config_local")):
-        v = yaml_scalars(recipe_dir / name).get(tuple(keys))
+        p = recipe_dir / name
+        v: str | list[str] | None = yaml_scalars(p).get(tuple(keys))
+        if v is None:
+            v = yaml_flow_list(p).get(tuple(keys))
         if v is not None:
             val, layer = v, lay
     return val, layer
@@ -243,7 +274,8 @@ def _sources(recipe_dir: Path) -> dict[str, Any]:
 
 
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
-                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index")
+                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
+                      "meta_index")
 
 
 def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: bool = False

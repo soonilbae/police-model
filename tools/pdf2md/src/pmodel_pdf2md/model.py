@@ -199,6 +199,9 @@ class PageLayer(_Ser):
     sizes: list[float] = field(default_factory=list)
     visible: list[bool] = field(default_factory=list)
     generated: list[bool] = field(default_factory=list)
+    hyphen: list[bool] = field(
+        default_factory=list
+    )  # 글자마다 pdfium 줄끝 하이픈 표시(FPDFText_IsHyphen = 1). 기본 빈 리스트 = 전부 False. 묶음 B(merge.py)가 이 이름·꼴로 읽음 — 바꾸려면 조율자 경유(계약 판 2 §9)
     lines: list[int] = field(default_factory=list)
     objs: list[int] = field(default_factory=list)
     metrics: dict[str, float] = field(default_factory=dict)

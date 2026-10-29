@@ -6,6 +6,8 @@
 >
 > **정본의 갈래**: `tools/mix/tool.toml`(구현됨 — 처음 초안은 §8), types.toml `binidx`(판 1 이 checks 를 채움). **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/mix/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
+> **판 2(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231, 계약 문안만 — 구현은 다음 회차)**: ① 차단목록 파생 층의 **`title_answer` 줄을 받고**, 학습 기록의 `meta.qa.title` 로 같은 열쇠를 지어 대조함(§13.1 — 평행 법령 차단) ② **외삽 고정 몫**(§13.2). 판 올림 = 1 → **2**(§13.3). 겹치는 곳은 §13 이 이깁니다.
+
 ## 1. 하는 일 — 판 1 과 뒤로
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
@@ -24,7 +26,7 @@
 
 1. **문서 거름**(corpus): `labels.exclude_reason ≠ null` → `dropped.excluded_upstream` · `metadata.doc_role`(없으면 corpus) ∉ `doc_roles_allowed` → `dropped.doc_role` · 문서 id 가 registry 의 `exclude_doc` 단위 → `dropped.exclude_doc`. **항목 단위(`exclude_item`)의 문서는 넣음**(D2-0125 keep_in_cpt).
 2. **과제 평문화**(derived): `messages` 의 content 를 차례로 `\n` 으로 이은 글(역할 표지·특수 토큰 없음 — 설계 §6.4 `plain_render`, 렌더 판 `plain-1`). doc_role 은 corpus(판 1 과제는 corpus 문서에서만 나옴 — 다르면 `binidx.doc_role_allowed` 규칙대로 물려받음).
-3. **차단목록 대조**(derived): 레코드 `meta.qa` 의 질문·정답으로 `norm-1`(pbench.md §4.3 사본) 열쇠 `question`·`question_answer` 를 만들어 blocklist 파생 층과 대조 — 적중하면 넣지 않고 `dropped.blocklist` 와 `mix.blocklist_dropped` 에 셈(조용히 넣지 않음). 다 넣은 뒤 산출물의 학습 레코드 전부를 다시 대조한 **남은** 적중 수 `mix.blocklist_residual` 은 0 이어야 함(types `binidx.exclusions_applied` — cpt 가 읽는 값은 이것). 레코드의 (source_doc_id, unit_key) 가 registry 단위면 `dropped.registered_unit`(derive 가 이미 막았어야 함 — 0 이 아니면 경고 measure, VL-03).
+3. **차단목록 대조**(derived): 레코드 `meta.qa` 의 질문·정답으로 `norm-1`(pbench.md §4.3 사본) 열쇠 `question`·`question_answer`(**판 2: 제목이 있으면 `title_answer` 도 — §13.1**)를 만들어 blocklist 파생 층과 대조 — 적중하면 넣지 않고 `dropped.blocklist` 와 `mix.blocklist_dropped` 에 셈(조용히 넣지 않음). 다 넣은 뒤 산출물의 학습 레코드 전부를 다시 대조한 **남은** 적중 수 `mix.blocklist_residual` 은 0 이어야 함(types `binidx.exclusions_applied` — cpt 가 읽는 값은 이것). 레코드의 (source_doc_id, unit_key) 가 registry 단위면 `dropped.registered_unit`(derive 가 이미 막았어야 함 — 0 이 아니면 경고 measure, VL-03).
 4. **토큰화**: 공통 §A8 — 문서마다 `encode(text, add_special_tokens=False) + [doc_sep_id]`(tokenizer audit 의 문서 구분 토큰 — 공통 §A8, D2-0189 ⑩). dtype = int32(어휘가 65,535 를 넘음 — 블렌드에 적음).
 5. **데이터셋**: 입력 하나 = 데이터셋 하나(이름 = 입력 산출물 이름, 예 `law-clean`·`law-train`), 순서 = 레시피 입력 순서(corpus 들 → derived 들), 데이터셋 안 문서 순서 = 문서 id 순. 무게 = 그 데이터셋 토큰 / 전체 토큰(판 1 은 자연 몫 — `blend_rule = natural`). 섞는 순서는 cpt 가 시드로 정함(cpt.md §3).
 6. **파일**: types `binidx`(`data/<dataset>.bin|.idx` — MMIDIDX 판 1: 머리 `MMIDIDX\x00\x00` + `<Q` 판 1 + `<B` dtype 코드 + `<Q` 문서 수 + `<Q` 문서 색인 수, 그 뒤 int32 길이들·int64 바이트 포인터들·int64 문서 색인; golden 은 Megatron-Core `_IndexWriter` 의 바이트 꼴을 손으로 짠 작은 bin/idx(v1 에는 bin/idx 쓰기가 없음 — 구현 B 확인, D2-0189 ⑯)), `blend.json`, `docs.jsonl.zst`.
@@ -51,7 +53,7 @@
 
 ## 6. measures 와 손실 장부
 
-`mix.datasets{<이름>: {docs, tokens, chars, weight}}` · `mix.tokens_total` · `mix.tokens_per_char{<이름>: x}` · `mix.blocklist_dropped`(뺀 수) · `mix.blocklist_residual`(남은 적중 — 0) · `mix.exclusions{exclude_doc, registered_unit}` · `mix.ledger`(단위 둘 — 문서: `in = out + Σ dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}`, 토큰: `out` 만, 「계획·적격·실현」 토큰은 뒤로) · 공통 §A3 넷.
+`mix.datasets{<이름>: {docs, tokens, chars, weight}}` · `mix.tokens_total` · `mix.tokens_per_char{<이름>: x}` · `mix.blocklist_dropped`(뺀 수) · `mix.blocklist_residual`(남은 적중 — 0) · `mix.exclusions{exclude_doc, registered_unit}` · `mix.ledger`(단위 둘 — 문서: `in = out + Σ dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}`, 토큰: `out` 만, 「계획·적격·실현」 토큰은 뒤로) · 공통 §A3 넷. **판 2**: `mix.blocklist_dropped_by_kind`·`mix.title_coverage` 가 더해짐(§13.1).
 
 ## 7. 오류
 
@@ -160,6 +162,14 @@ network = false
 | MX-04 | train = deny 인 corpus → `rights_action_denied`(VL-06) | — |
 | MX-05 | 같은 입력 두 번 → content_id 같음, num_workers 무관 | — |
 | MX-06 | tokenizers 판을 바꾼 환경(시험용 probe 사본 변조) → `edges_tokenizer_mismatch` | — |
+| MX-07 | **제목 열쇠 차단(판 2)**: 질문 문구는 평가 문항과 다르지만 `meta.qa.title`+정답이 평가 문항의 `title_answer` 열쇠와 같은 학습 기록이 빠지고(`dropped.blocklist` +1), `mix.blocklist_dropped_by_kind.title_answer` = 그 수, 산출물을 다시 대조한 `mix.blocklist_residual` = 0 | 판 1 처럼 `title` 을 무시하는 구현(시험 분기) → 그 레코드가 남아 `blocklist_residual` ≥ 1 과 `binidx.exclusions_applied` 실패로 잡힘 |
+| MX-08 | **열쇠 같음**: mix 의 `norm-1` 사본이 만든 `title_answer` 열쇠가 pbench `key_title_answer` 와 골든 묶음(NFC 두 꼴·대소문자·공백 종류·구두점)에서 같음 — 앞서 둘(`question`·`question_answer`)의 대조(단위 시험)와 같은 자리 | 정규화 한 단계(공백 제거 등)를 뺀 사본 → 골든이 갈라져 잡힘 |
+| MX-09 | **경계 kind**: 차단목록의 파생 층에 `title_answer` 줄이 있어도 입력 경계 검사(`entry.required_fields`)가 받고, types 닫힌 목록 밖 kind(예 `answer_only`) 줄은 거부 | 닫힌 목록 검사를 푼 구현 → 모르는 kind 줄이 통과해 잡힘 |
+| MX-10 | **닫힌 목록 사본**: mix `typechecks.py` 의 kind 목록이 types.toml `blocklist.enums.derived_kind` 와 같은 값·같은 순서(pbench·derive 공유 사본은 PB-23) | 사본에서 `title_answer` 를 빼면(판 1 목록) 시험 실패 — 판 1 사본이 남은 구현을 잡음 |
+| MX-11 | **조용한 0 방지**: 차단목록에 `title_answer` 줄이 1 줄 이상인데 학습 과제 입력의 measures 에 `derive.titles` 가 없음(derive 판 1 산출물) → precheck `inputs.title_coverage` 가 `input_invalid` 로 거부(실행 시작 전) — recovery 는 「학습 과제 산출물을 지금 derive 판으로 다시 만듭니다」 | 이 검사를 뺀 구현 → 판 1 학습 과제 + 판 2 차단목록이 조용히 통과해 `mix.title_coverage.with_title` = 0 인 채로 끝남(시험이 그 0 을 단언) |
+| MX-12 | **제목 없는 기록**: `meta.qa.title` 이 없는 기록(극성 과제)은 `title_answer` 열쇠를 만들지 않고 오류도 없음, 앞서 둘의 대조(MX-02)는 그대로 | `title` 없음을 빈 글로 간주해 열쇠를 지으면 모든 극성 기록이 한 열쇠로 모여 잘못 걸림 → 시험이 잡음 |
+| MX-13 | **고정 몫 외삽(§13.2)**: `mix.extrapolated_full` 에 `fixed_seconds`(= 통제 입력·토크나이저 적재 + 사후 검사 `mix.retokenize` 시간)·`fixed_rss_mb`(적재 직후), `wall_seconds = fixed + (표본 − fixed) × ratio`, 표본 시간보다 작지 않음 | 고정 몫을 비율에 곱하는 대역(표본 시간 × ratio) → 적재에 지연을 둔 시험(토크나이저 적재 대역)에서 기대보다 크게 나와 잡힘 |
+| MX-14 | **비율 단위 이어받기**: 입력이 표본이면 `basis.by` = 상류 `by`, `basis.ratio` = 상류 최대 비율, `inherited = true`; 입력이 표본이 아니면 `by = "문서"` | `by` 를 늘 `"문서"` 로 쓰는 판 1 구현 → 상류가 다른 단위일 때 잡힘 |
 
 ## 10. 선행 연구 비교
 
@@ -176,3 +186,52 @@ network = false
 - **설계 범위 안의 결정**: ① blend.json 키 = types 의 닫힌 꼴 그대로(`phase = "anneal"`, `seq_len_hint = null` — 판 1 은 seq_len 을 cpt 가 정함), `datasets[].doc_role` 은 문자열(한 가지면 그 값, 섞이면 `mixed`) ② 과제 거름 순서 = 원천 문서 doc_role → 보존 단위 → 차단목록 ③ 과제의 doc_role 은 lineage parent(정제 문서)의 doc_role 을 물려받음 ④ `mix.tokens_per_char` = (토큰 − EOS 수) / 글자 수 ⑤ 표본(`limit`) = 입력이 표본이 아니면 입력마다 `sha256("sample:"+문서 id)` 앞 N ⑥ 재개 조각 = 데이터셋마다 문서 10,000(산출물 바이트와 무관) ⑦ tokenizer probe 가 다르면 line 재계산 실패도 같은 원인이라 `edges_tokenizer_mismatch` 하나로 보고(MX-06).
 - **사본**: `norm.py`(pbench `norm.py` 와 결과 대조 — 단위 시험), `tokline.py`(ckpt `tokline.py` 바이트 사본, 2회차 판 sha256 69e565ec2dd6…), `textcheck.py`(prep `textrules.py` 의 울타리·괘선 블록·표지·방언 발췌 — `pii.masking_applied` 는 꼴만, D2-0189 ⑦).
 - **2회차(2026-10-23)**: 문서 끝 토큰 = audit `doc_sep_id`(blend.json `doc_sep_id`, ⑩), 시험 손잡이 `PMODEL_MIX_BREAK=crash_after_chunks:<n>` + measure `mix.test_knobs`, `input_is_sample` 문구 `--limit`.
+
+## 13. 판 2 — `title_answer` 차단과 외삽 고정 몫(2026-10-25, D2-0230·D2-0231)
+
+### 13.1 `title_answer` — 평행 법령 차단의 소비자 쪽
+
+**배경**: pbench 판 2 는 차단목록 파생 층에 세 번째 열쇠 `title_answer`(= `sha256("title_answer" + "␞" + norm(제목) + "␞" + norm(정답))` — 정규화 `norm-1`)를 이미 지음(pbench.md §4.3.1). 판 1 mix 는 `kind ∉ {question, question_answer}` 줄을 경계 검사에서 거부합니다(㉠ `typechecks.py` 594~598행). 이 절은 그 거부를 풀고 열쇠를 실제로 대조하는 문안입니다.
+
+1. **경계 검사의 받는 kind**: 차단목록 파생 층의 `kind` 는 types.toml `blocklist.enums.derived_kind`(`question`·`question_answer`·`title_answer`) 안이어야 함. mix `typechecks.py` 의 목록은 이 표의 **사본**이고 MX-10 이 같음을 확인. 목록 밖이면 지금처럼 `entry.required_fields`(kind·key 꼴)로 거부(조용히 건너뛰지 않음).
+2. **열쇠 만들기**: `norm.keys(question, answer, title=None)` 가 `title` 이 (공백 제거 뒤) 비지 않은 문자열이면 `title_answer` 열쇠를 **더** 돌려줌 — 키가 없거나 비었으면 열쇠 둘만(MX-12). 규칙은 pbench `norm.py` 의 `key_title_answer` 와 같은 사본(MX-08).
+3. **차단 대조**: `rules.block_hit` 가 세 열쇠 가운데 하나라도 차단목록에 있으면 적중. 재료는 학습 기록의 `meta.qa.{question, answer, title}`(`title` 은 derive.md §14.1).
+4. **셈**: 한 기록은 **가장 먼저 걸린 열쇠 하나**로만 셈 — 순서 `question_answer` → `question` → `title_answer`. 그래서 `mix.blocklist_dropped_by_kind{question_answer, question, title_answer}` 의 합 = `mix.blocklist_dropped`, 그리고 `title_answer` 칸은 「**앞 두 열쇠로는 안 걸리고 제목 열쇠로만 걸려 새로 빠진 수**」 — 이 열쇠가 실제로 얼마나 더 막았는지를 한 숫자로 보는 자리(사람이 보는 것 — 막는 판정 문턱은 없음. **2026-10-26 사람 결정 D2-0232 ①: 법령 학습 기록의 10% 를 넘으면 사람에게 알림** — 알림 구현은 다음 회차, 첫 전체 규모 값 2.1%). 손실 장부의 `dropped.blocklist` 는 합 그대로.
+5. **남은 적중**: `mix.blocklist_residual`(산출물의 학습 기록 전부를 같은 세 열쇠로 다시 대조한 수)은 0 이어야 함 — 판 1 과 같은 규칙, 열쇠만 셋(types `binidx.exclusions_applied`).
+6. **조용한 0 방지**(precheck `inputs.title_coverage`): 차단목록 파생 층에 `title_answer` 줄이 1 줄 이상이면 **학습 과제 입력마다** 그 산출물의 measures 에 `derive.titles` 가 있어야 함(derive 판 2 가 싣는 measure — derive.md §14.1). 없으면 `input_invalid`(derive 판 1 이 만든 학습 과제는 제목이 없어 이 열쇠가 영원히 안 걸림 — 거부가 조용한 누출보다 낫습니다). 줄이 0 이면 이 검사는 하지 않음(제목 열쇠가 없는 차단목록은 판 1 과 같음). 읽는 값은 입력 manifest·measures 뿐이라 비용 없음.
+7. **`mix.title_coverage{<학습 과제 데이터셋 이름>: {records, with_title}}`**: 데이터셋마다 들어온 기록 수와 그중 `meta.qa.title` 이 있는 수(차단으로 빠지기 전 입력 기준). 판정은 하지 않고 사람이 본다 — 단 6 의 검사를 통과했는데 `with_title` 이 0 인 데이터셋이 있으면(극성만 든 입력이면 정상) 보고서가 그대로 보여 줌.
+8. **바뀌지 않는 것**: 문서 거름(§3-1)·평문화·토큰화·파일 꼴·`norm_version = norm-1`·`blocklist.norm_declared`(같은 정규화 판이라 새 판 이름 없음).
+
+### 13.2 외삽 — 고정 몫(V2-03)
+
+공통 §A3 판 2(고정 몫 셈·`by`·재기록 금지)를 따릅니다. 이 도구가 **고정**으로 세는 곳(판 1 은 이 곳도 비율을 곱해 3.2 시간으로 부풀었음 — 표본 시간의 큰 몫이 토크나이저·통제 입력 적재였음, ㉠ 같은 파일의 두 점으로 맞춘 직선의 절편 ≈ 4 초):
+
+- **구간 ①(실행 앞 고정)**: t0(= `main()` 첫 줄 — `mix.wall_seconds` 의 t0) → **첫 입력 문서를 읽기 직전**까지 = precheck(통제 입력 manifest·registry·blocklist 읽기·`tokenizer.probes_match` 탐침)·registry·blocklist 적재·`Tokenizer.from_file`. 통제 입력은 표본 비율과 무관한 전체 크기라 비율을 곱하지 않음.
+- **구간 ②(사후 검사 고정)**: postcheck 의 `mix.retokenize`(데이터셋마다 문서 32 개를 다시 토큰화 — 문서 수가 아니라 데이터셋 수에 비례). 나머지 사후 검사(인덱스 일관·EOS·교차 대조)는 문서 수에 비례하므로 **고정이 아님**.
+- `fixed_seconds` = ① + ②. 입력 문서 읽기·거름·평문화·차단 대조·토큰화·쓰기는 모두 비율을 곱하는 쪽.
+- `fixed_rss_mb` = 구간 ① 끝(토크나이저 적재 직후)의 프로세스 메모리. `memory_rule` 은 판 1 그대로 `streaming`(**기록만** — 표본 실측에서 메모리가 문서 수에 따라 늘었음: 문서 1,766 → 20,804 → 86,726 개에 777 → 3,759 → 6,090 MB, ㉡ `work/research/2026-10-23_vslice_pilot/scale_fit.json` 의 점. 이는 「흘려 읽는다」는 선언과 어긋나므로 **외삽 메모리가 실제보다 작게 나올 수 있음**. 메모리 규칙을 바꾸는 일은 이 회차 밖 — 전체 규모 실행 전 자원 확인이 이 값을 그대로 믿지 말고 표본 실측의 증가 추세를 함께 볼 것).
+- **`by`**: 입력이 표본이면 상류 `by`(최대 비율을 낸 입력의 것)·`inherited = true`, 아니면 `"문서"`(`sample.units_taken` 이 센 단위).
+- 표본 시간 = `mix.wall_seconds`(사후 검사까지 포함 — 판 1 과 같은 자리라 기준 변화 없음).
+- 구현: 도구 자체 `extrap.py` 의 `extrapolate` 에 `fixed_seconds`·`fixed_rss_mb`·`upstream_by` 인자, `upstream_ratio` 옆에 `upstream_basis`(비율과 `by` 를 함께 돌려줌). 값은 `cli.run_cpt` 가 구간 ① 끝(`Tokenizer.from_file` 직후)에 한 번 재고, 구간 ② 는 `checks.postcheck` 가 `mix.retokenize` 둘레의 시간을 돌려주는 자리(타이밍 값을 넘기는 인자 하나 — 산출물에 쓰지 않음).
+
+### 13.3 판 올림과 tool.toml 갱신안
+
+- `contract_version` **1 → 2**. 이유: 같은 입력이라도 차단목록에 `title_answer` 줄이 있으면 **빠지는 기록이 달라져 산출물 바이트가 바뀌고**, precheck 가 새 검사·새 거부를 가짐(입력 경계가 달라짐). 외삽 고정 몫만이라면 measures 만 바뀌어 올리지 않아도 됨.
+- `[precheck].items` 에 `inputs.title_coverage` 추가(`inputs.blocklist_norm` 뒤). `[measures].names` 에 `mix.blocklist_dropped_by_kind`·`mix.title_coverage` 추가(`mix.blocklist_residual` 뒤).
+- tool.toml `contract_version` 과 코드 상수 `CONTRACT_VERSION` 은 같은 커밋에서 올림. `[errors]` 는 새 이름이 없음(`input_invalid` 재사용).
+- 고치지 않는 것: content_id 규칙, `resolved_config` 본문 규칙, 저장 규칙 판 7, `derivation_key` 성분, `run_key` 성분(이 도구 `body_and_key` 의 성분은 그대로 — `title_answer` 열쇠는 입력 안에 있으므로 새 성분이 없음), `_vendor` 사본.
+
+### 13.4 구현 지시(다음 회차 tool-builder — 코드는 이 회차에 쓰지 않음)
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/mix/src/pmodel_mix/typechecks.py` | 파생 층 kind 검사(594~598행 근처 `("question", "question_answer")`)를 모듈 상수 `DERIVED_KINDS`(세 값 — types 닫힌 목록 사본)로. |
+| `tools/mix/src/pmodel_mix/norm.py` | `keys(question, answer, title=None)` 에 `title_answer` 추가(`key_title_answer` — pbench 사본과 같은 규칙). |
+| `tools/mix/src/pmodel_mix/rules.py` | `block_hit` 이 `meta.qa.title` 을 읽어 세 열쇠 대조, 적중 종류를 돌려주는 짝 함수(셈 순서 §13.1-4). `derived_drop` 은 적중 종류를 호출자에게 전달. |
+| `tools/mix/src/pmodel_mix/checks.py` | precheck `inputs.title_coverage`(입력 measures 의 `derive.titles` 확인), postcheck `mix.retokenize` 의 시간 돌려주기. |
+| `tools/mix/src/pmodel_mix/cli.py` | `run_cpt`: 구간 ① 끝 시각·메모리 측정, `blocklist_dropped_by_kind`·`title_coverage` measures, `extrap.extrapolate` 호출에 고정 몫. |
+| `tools/mix/src/pmodel_mix/extrap.py` | `upstream_basis`·`extrapolate(fixed_seconds, fixed_rss_mb, upstream_by)`(공통 §A3 판 2 의 셈). |
+| `tools/mix/src/pmodel_mix/meaning.py`·`__init__.py`·`tools/mix/tool.toml` | 새 measure 뜻 문구, `CONTRACT_VERSION = 2`, 위 §13.3. |
+| 시험 | `tools/mix/tests/` 에 MX-07~MX-14 와 음성 대조. 합성 fixture 의 차단목록은 pbench `holdout` 이 만든 것(또는 같은 규칙으로 손으로 짠 골든 — `title_answer` 줄 포함)을 씀. |
+
+**순서 제약**: **mix 판 2 가 derive 판 2 보다 먼저이거나 같은 커밋**이어야 합니다(pbench.md §4.3.1 순서 제약 ②). mix 판 2 는 `title_answer` 줄이 없는 차단목록·제목 없는 학습 기록도 판 1 처럼 처리하므로(§13.1-6 은 줄이 0 이면 검사 안 함) 단독으로 먼저 들어가도 안전합니다.

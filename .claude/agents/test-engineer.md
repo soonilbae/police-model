@@ -2,7 +2,7 @@
 name: test-engineer
 description: 테스트만 쓴다 — 계약 테스트(packages/pmodel-testing), 도구 단위 테스트, golden fixture, 음성 대조(일부러 깨뜨려 잡히는지), smoke·재현성 시험, CI 잡. 제품 코드·선언·레시피는 고치지 않는다. 구현자와 분리해 「자기 코드를 자기가 검사」하지 않게 한다.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: opus
+model: sonnet
 effort: high
 memory: project
 color: teal

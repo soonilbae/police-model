@@ -260,6 +260,27 @@ def finish_attachment_entries(entries: list[dict[str, Any]], plan: list[dict[str
     return dict(st)
 
 
+#: §13.2 경로 배정 표 — format → 변환 도구 이름(None = 배정 없음). hwtx·xls·doc 는 hwp2md 가 아직 지원하지 않아 null.
+ROUTE_BY_FORMAT: dict[str, str | None] = {
+    "pdf": "pdf2md", "image": "pdf2md",
+    "hwp": "hwp2md", "hwpx": "hwp2md", "hml": "hwp2md", "docx": "hwp2md", "xlsx": "hwp2md",
+    "hwtx": None, "xls": None, "doc": None,
+}
+
+
+def assign_route(entry: dict[str, Any]) -> None:
+    """§13.2 by_canonical_format — entry.triage.route·convert 를 채운다. exclude_reason 이 있으면 convert=False.
+
+    순수 함수처럼 동작하지만 entry 를 제자리에서 바꾼다(mutable dict — base_entry 와 같은 방식).
+    format 이 ROUTE_BY_FORMAT 에 없으면 route = None(예: other, txt, json 등).
+    """
+    fmt = entry.get("format", "other")
+    route = ROUTE_BY_FORMAT.get(fmt)
+    triage = entry["triage"]
+    triage["route"] = route
+    triage["convert"] = (route is not None) and (triage.get("exclude_reason") is None)
+
+
 def mark_dup_groups(entries: list[dict[str, Any]]) -> int:
     """바이트 sha256 이 같은 행 묶음(크기 ≥ 2)에 dup_group 을 단다. 대표는 고르지 않는다(§5). 반환: 묶음 수."""
     by: dict[str, list[dict[str, Any]]] = defaultdict(list)

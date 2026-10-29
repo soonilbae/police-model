@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -209,6 +210,8 @@ class Result:
     ledger: dict[str, Any]
     sample: dict[str, Any] | None
     components: dict[str, list[str]] = field(default_factory=dict)  # group_id → unit_ids(재검사용)
+    fixed_at: float | None = None
+    fixed_rss_mb: float | None = None
 
 
 def link(docs: list[Doc], regroup: tuple[str, ...]) -> tuple[UF, dict[str, int]]:
@@ -323,7 +326,8 @@ def take_sample(
     limit = params.limit
     keys: dict[int, set[str]] = defaultdict(set)
     for d in all_docs:
-        keys[d.input_idx].add(d.sample_key)
+        if d.kind in UNIT_RULES:  # 행정규칙처럼 단위가 아닌 문서는 비율 분자에서 뺌(판 2)
+            keys[d.input_idx].add(d.sample_key)
     taken: set[tuple[int, str]] = set()
     for i in range(n_inputs):
         taken |= {(i, k) for k in sorted(keys[i], key=lambda k: sha("sample:" + k))[:limit]}
@@ -351,8 +355,10 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
     cutoff = cutoff_of(params.time_split_after)
     all_docs = [d for docs in per_input for d in docs]
     sample = None
+    fixed_at = fixed_rss = None
     if params.limit is not None:
         taken, sample = take_sample(all_docs, len(per_input), params, cutoff)
+        fixed_at, fixed_rss = time.monotonic(), F.peak_rss_mb()
         docs = [d for d in all_docs if (d.input_idx, d.sample_key) in taken]
     else:
         docs = all_docs
@@ -463,7 +469,16 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
             "context_hash_edges": links["context_hash_edges"],
         },
     }
-    return Result(units, counts, measures, ledger, sample, dict(groups))
+    return Result(
+        units,
+        counts,
+        measures,
+        ledger,
+        sample,
+        dict(groups),
+        fixed_at=fixed_at,
+        fixed_rss_mb=fixed_rss,
+    )
 
 
 def read_inputs(inputs: list[F.Input]) -> tuple[list[list[Doc]], list[str]]:

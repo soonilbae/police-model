@@ -250,6 +250,15 @@ def run_key(components: Mapping) -> str:
     return "sha256:" + hashlib.sha256(canonical_json(components)).hexdigest()
 
 
+def key_params(params: Mapping, decl: spec.ToolDecl) -> dict:
+    """run_key 에 넣는 파라미터. cache_ignore 는 항상 빼고, 표본 전용 파라미터는 표본 없는 실행에서만 뺀다(§5.18.6 E3).
+    본문(resolved_config)은 도구가 그대로 둔다 — 이 함수는 실행 키만 바꾼다."""
+    drop = set(decl.cache_ignore)
+    if all(params.get(k) is None for k in SAMPLE_KEYS):
+        drop.update(decl.sample_only_params)
+    return {k: v for k, v in params.items() if k not in drop}
+
+
 def sample_option(decl: spec.ToolDecl) -> str | None:
     """그 도구가 받는 표본 옵션(안내 글자 — §A5, D2-0191 ①). 없으면 None."""
     return next((o for k, o in (("limit", "--limit <N>"), ("sample", "--sample files:<N>")) if k in decl.parameters), None)
@@ -386,7 +395,7 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
         comp = {"rules": RUN_RULES_VERSION, "stage": stage, "run_id": r["id"], "tool": decl.name, "tool_version": decl.tool_version,
                 "contract_version": decl.contract_version, "command": st["command"],
                 "source_digest": tree_digest([bundle.root / p for p in decl.source_include], bundle.root),
-                "params": {k: v for k, v in params.items() if k not in decl.cache_ignore}, "inputs": inputs}
+                "params": key_params(params, decl), "inputs": inputs}
         base = {k: v for k, v in comp.items() if k != "inputs"}   # 「같은 명령·같은 설정」만 — 입력 판·자리는 뺌(§A11 S1b)
         base["params"] = {k: _ref_only(v) for k, v in comp["params"].items() if k not in SAMPLE_KEYS}
         out.append(RunPlan(stage, r["id"], decl.name, st["command"], params, origin, review, dict(r.get("outputs") or {}), inputs,

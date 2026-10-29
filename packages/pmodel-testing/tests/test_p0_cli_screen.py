@@ -57,7 +57,7 @@ EXPECT_RC = {
     "B:status --stage": 0,
     "B:status --stage 오타": 2,
     "B:show 없는 대상": 2,
-    "B:tool 파라미터 실패": 6,
+    "B:tool 파라미터 실패": 2,  # §5.18.1: 도구 입력·설정 오류는 6 이 아니라 2
     "C:권리 status": 0,
     "C:권리 run": 2,
     "C:권리 next": 2,

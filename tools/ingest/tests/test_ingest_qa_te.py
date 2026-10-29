@@ -126,6 +126,13 @@ def test_measure_sides_qa(te, a):
         "ingest.extrapolated_full",
         "ingest.records_register_only_excluded",
     }
+    # 판 8 §13.6: QA 어댑터는 route_assignment = none·relevance_meta = none·meta_index 없음 → 새 measure 넷은 null.
+    cond_null |= {
+        "ingest.route_counts",
+        "ingest.convert_counts",
+        "ingest.relevance_tier_meta_counts",
+        "ingest.meta_join",
+    }
     probs = []
     for kind, mine in (("raw", raw_side), ("text", text_side), ("qa", qa_side)):
         ms = _qm(te, a, kind)
@@ -856,7 +863,14 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
     v7m = importlib.util.module_from_spec(v7)
     v7.loader.exec_module(v7m)
     v7m.r4b_module().build(corpus)
-    rec = V3.copy_recipe(tmp_path / "recipe", sources_edit=v7m.news_sha_edit)
+    # 판 8(H15, ingest.md §13.8): PDF 원천 run 넷(kci·police_manual·police_textbook·police_investigation_textbook)도 켜짐 →
+    # 합성 PDF 원천(fixtures/h15/make_h15.py)을 location 자리에, kci 의 meta_index.sha256 은 합성 sqlite 의 해시로(§13.4 ① 해시 고정).
+    import ingest_h15_lib as H15
+
+    H15.MK.build_police(corpus)
+    _rel, kci_sha = H15.MK.build_kci(corpus)
+    kci_edit = H15.kci_sha_edit(kci_sha)
+    rec = V3.copy_recipe(tmp_path / "recipe", sources_edit=lambda t: kci_edit(v7m.news_sha_edit(t)))
     r = G.run_register(corpus, tmp_path / "out", tmp_path / "work", recipe=rec)
     assert r.returncode == 0, f"{r.returncode}\n{r.stdout[-2500:]}\n{r.stderr[-1500:]}"
     names = set(G.find_artifacts(tmp_path / "out"))
@@ -875,6 +889,12 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
             for k in ("raw", "text", "qa")
         }
         | {"aihub-trustbench-raw", "aihub-trustbench-qa"}
+        | {
+            "kci-raw",
+            "police-manual-raw",
+            "police-textbook-raw",
+            "police-investigation-textbook-raw",
+        }
     )
     assert names == want, f"빠짐 {sorted(want - names)}, 남음 {sorted(names - want)}"
     assert not any(n.startswith(("law-qa", "precedent-qa", "admrul-qa")) for n in names), (

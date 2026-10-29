@@ -8,17 +8,17 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 #: tool.toml [adapters] 의 사본(implemented + reserved 순서). 개발 시험·toolspec --check 가 tool.toml 과 같은지 본다.
 ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench",
-            "news_mrc",
-            "aihub_civil", "p114", "mrc151", "rlhf", "rag", "kci_meta", "replay")
+            "news_mrc", "police_pdf", "kci_meta",
+            "aihub_civil", "p114", "mrc151", "rlhf", "rag", "replay")
 IMPLEMENTED_ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019",
-                        "trustbench", "news_mrc")
+                        "trustbench", "news_mrc", "police_pdf", "kci_meta")
 #: 산출물 선택성(계약 판 5) — tool.toml [adapters].produces_text·produces_qa 의 사본. raw 는 언제나.
 PRODUCES_TEXT = ("law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114",
-                 "mrc016", "mrc151", "rag", "kci_meta", "replay", "news_mrc")
+                 "mrc016", "mrc151", "rag", "replay", "news_mrc")
 PRODUCES_QA = ("aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf",
                "trustbench", "rag", "news_mrc")
 #: 어댑터의 하위 이름(닫힌 목록, ingest.md §4.6). 값 = (하위 이름 목록, 파일 단위로 판정되는 하위). 구현된 QA 어댑터만 —
@@ -45,8 +45,8 @@ RIGHT_LEVELS = ("deny", "poc_only", "allow")
 IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "adapter": IMPLEMENTED_ADAPTERS,
     "split_restore": ("none",),
-    "route_assignment": ("none",),
-    "relevance_meta": ("none",),
+    "route_assignment": ("none", "by_canonical_format"),   # police_pdf·kci_meta 의 기본값(§13.2)
+    "relevance_meta": ("none", "rules_v3"),                 # kci_meta 의 기본값(§13.4 ⑤)
     "qa_extract": ("all", None),   # None = QA 어댑터가 아니라 값이 없음(적용 여부는 params.adapter_applicability)
     "out_of_scope_mode": ("register_only", None),   # include(내고 표시만)는 이 판 미구현 — 범위 밖 하위가 있는 원천은 회차 4
 }
@@ -143,6 +143,15 @@ class SplitIndex(BaseModel):
     split_column: str = Field(min_length=1)
     subset_column: str | None = None
     split_map: dict[str, Literal["train", "val", "test", "none"]]
+
+
+class MetaIndex(BaseModel):
+    """KCI 메타데이터 원천 corpus.sqlite — {path, sha256, source}. kci_meta 어댑터에 필수(계약 판 8 §13.4)."""
+
+    model_config = _STRICT
+    path: str = Field(min_length=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source: str = Field(min_length=1)
 
 
 def sample_problem(v: Any) -> str | None:
@@ -261,16 +270,44 @@ class RegisterParams(BaseModel):
     )
     route_assignment: Literal["none", "by_canonical_format"] = Field(
         default="none",
-        json_schema_extra={"implemented": ["none"],
-                           "doc": "첨부의 pdf2md/hwp2md 경로 배정 자리. none 이면 triage.route = null, convert = null"},
+        json_schema_extra={"implemented": ["none", "by_canonical_format"],
+                           "doc": "pdf2md/hwp2md 경로 배정(§13.2). none 이면 triage.route = null, convert = null. police_pdf·kci_meta 는 값이 없으면 by_canonical_format 으로 해석(해석된 값이 resolved_config 에 보임). 다른 어댑터는 by_canonical_format 을 주면 param_not_applicable"},
     )
     relevance_meta: Literal["none", "rules_v3"] = Field(
         default="none",
-        json_schema_extra={"implemented": ["none"],
-                           "doc": "메타데이터 관련성 1차 등급(§5.4 ①) 자리. none 이면 triage.relevance_tier_meta = null"},
+        json_schema_extra={"implemented": ["none", "rules_v3"],
+                           "doc": "메타데이터 관련성 1차 등급(§5.4 ①, §13.4 ⑤). none 이면 triage.relevance_tier_meta = null. kci_meta 는 값이 없으면 rules_v3 으로 해석. 다른 어댑터는 rules_v3 을 주면 param_not_applicable"},
+    )
+    meta_index: MetaIndex | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["kci_meta"],
+                           "doc": "KCI corpus.sqlite 의 경로·sha256·원천 이름. kci_meta 어댑터에 필수. sources.toml meta_index, 계약 판 8 §13.4"},
+    )
+    academic_cpt_tiers: list[Literal["A", "B", "C", "X"]] | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["kci_meta"],
+                           "doc": "변환(convert=true) 하는 관련성 등급 목록. kci_meta 어댑터에 필수. config screening.academic.cpt_tiers, 계약 판 8 §13.4 ⑤"},
+    )
+    academic_c_tier_domains: list[str] | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["kci_meta"],
+                           "doc": "C 등급 중 변환할 주요 분야 목록(primary_domain 이 이 목록에 있는 C 등급만 변환). 비어도 됨. kci_meta 어댑터에 필수. config screening.academic.c_tier_include_domains, 계약 판 8 §13.4 ⑤"},
     )
     log_level: Literal["debug", "info", "warning"] = "info"
     num_workers: int = Field(default=0, ge=0, json_schema_extra={"doc": "0 = 자동. 결과에 영향 없음"})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapter_defaults(cls, data: Any) -> Any:
+        """police_pdf·kci_meta 는 route_assignment 를 주지 않으면 by_canonical_format, kci_meta 는 relevance_meta 를 주지 않으면 rules_v3(§13.2)."""
+        if not isinstance(data, dict):
+            return data
+        ad = data.get("adapter")
+        if ad in ("police_pdf", "kci_meta") and "route_assignment" not in data:
+            data = {**data, "route_assignment": "by_canonical_format"}
+        if ad == "kci_meta" and "relevance_meta" not in data:
+            data = {**data, "relevance_meta": "rules_v3"}
+        return data
 
     @field_validator("sample")
     @classmethod

@@ -1,0 +1,21 @@
+{
+ "blocklist_json": {
+  "key_rule": "sha256(norm(question)) | sha256(norm(question) + '␞' + norm(answer.text))",
+  "layers": {
+   "derived": 30,
+   "ids": 14
+  },
+  "norm_version": "norm-1"
+ },
+ "derived_digest": "64530f7a5d83e5d386a75c8e1c88dfe2fb862465f5cc71e42740a95c0098d724",
+ "derived_n": 30,
+ "ids_digest": "1f7387a8ac22cb5d0398a25f6f81baaff166c012e81df7e07a58df2da0b38295",
+ "ids_n": 14,
+ "inputs_roles": [
+  "candidates",
+  "candidates",
+  "registry"
+ ],
+ "pbench_contract_version": 1,
+ "source_rev": "0789c30ad3a23e290ce0bcf8f3e789de87bd7721"
+}

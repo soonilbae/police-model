@@ -14,7 +14,7 @@
 
 | 소비(역할: 타입) | 산출(역할: 타입) |
 |---|---|
-| `train`: binidx, action `train`, carries · `init`: checkpoint_hf, carries | `final`: checkpoint_native(`checkpoint.json.format = "hf"`, `init = {mode: continued, from_content_id: <init>}`) · `trace`: train_trace. 둘 다 parents = train·init(carries) — rights = 두 입력의 최솟값(예: 법령·판례·행정규칙의 `release_weights = deny` 가 그대로 내려옴) |
+| `train`: binidx, action `train`, carries · `init`: checkpoint_hf, carries | `final`: checkpoint_native(`checkpoint.json.format = "hf"`, `init = {mode: continued, from_content_id: <init>}`) · `trace`: train_trace. 둘 다 parents = train·init(carries) — rights = 두 입력의 최솟값(예: 법령·판례·행정규칙의 `release_weights = deny` 가 그대로 내려옴). **`init` 는 `checkpoint_hf` 또는 그 `is_a` 하위**(D2-0244 — `checkpoint_native` 가 `is_a checkpoint_hf` 이므로 이전 산출로 이어 학습하는 길이 열림. 코드 판은 그대로, spine 타입 대조가 받음) |
 
 - **간선**: `binidx.blend_json.tokenizer_line` = `init` 의 tokenizer_line(precheck `edges.tokenizer_line` — 설계 §6.4) · `seq_len` ≤ init `dims.max_seq`(`edges.seq_len`).
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭(N)
-"""mix 판 1 규칙(docs/tools/mix.md §3) — 문서 거름·과제 평문화(plain-1)·차단목록 대조·표본 고르기. 순수 함수."""
+"""mix 규칙(docs/tools/mix.md §3, 판 2 차단 §13.1) — 문서 거름·과제 평문화(plain-1)·차단목록 대조·표본 고르기. 순수 함수."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from . import norm as N
 
 PLAIN_RULES = "plain-1"
 DROP_REASONS = ("excluded_upstream", "doc_role", "exclude_doc", "blocklist", "registered_unit")
+#: 차단 열쇠의 셈 순서 — 한 기록은 가장 먼저 걸린 열쇠 하나로만 셈(mix.md §13.1-4)
+BLOCK_KIND_ORDER = ("question_answer", "question", "title_answer")
 SAMPLE_PREFIX = "sample:"
 _DATASET = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -39,6 +41,32 @@ def corpus_drop(
     return None
 
 
+def derived_drop_kind(
+    rec: Mapping[str, Any],
+    *,
+    block: set[str],
+    exclude_doc: set[str],
+    exclude_item: set[tuple[str, Any]],
+    src_role: str,
+    allowed: Iterable[str],
+) -> tuple[str | None, str | None]:
+    """과제 레코드 하나의 (거름 사유, 차단 적중 종류) — 순서: 원천 문서 doc_role → 보존 단위(registered_unit) → 차단목록(blocklist).
+
+    적중 종류는 사유가 `blocklist` 일 때만(`BLOCK_KIND_ORDER` 안), 아니면 None."""
+    meta = rec["meta"]
+    if src_role not in set(allowed):
+        return "doc_role", None
+    if (
+        meta["source_doc_id"] in exclude_doc
+        or (meta["source_doc_id"], meta["unit_key"]) in exclude_item
+    ):
+        return "registered_unit", None
+    kind = block_hit_kind(rec, block)
+    if kind is not None:
+        return "blocklist", kind
+    return None, None
+
+
 def derived_drop(
     rec: Mapping[str, Any],
     *,
@@ -48,24 +76,37 @@ def derived_drop(
     src_role: str,
     allowed: Iterable[str],
 ) -> str | None:
-    """과제 레코드 하나의 거름 사유 — 순서: 원천 문서 doc_role → 보존 단위(registered_unit) → 차단목록(blocklist)."""
-    meta = rec["meta"]
-    if src_role not in set(allowed):
-        return "doc_role"
-    if (
-        meta["source_doc_id"] in exclude_doc
-        or (meta["source_doc_id"], meta["unit_key"]) in exclude_item
-    ):
-        return "registered_unit"
-    if block_hit(rec, block):
-        return "blocklist"
+    """과제 레코드 하나의 거름 사유(넣으면 None) — 적중 종류가 필요하면 `derived_drop_kind`."""
+    return derived_drop_kind(
+        rec,
+        block=block,
+        exclude_doc=exclude_doc,
+        exclude_item=exclude_item,
+        src_role=src_role,
+        allowed=allowed,
+    )[0]
+
+
+def block_hit_kind(rec: Mapping[str, Any], block: set[str]) -> str | None:
+    """학습 기록의 meta.qa.{question, answer, title} 로 만든 열쇠가 차단목록에 있으면 먼저 걸린 종류(없으면 None).
+
+    `title` 이 없거나 비면 title_answer 열쇠가 없어 앞 둘만 대조(판 1 과 같음)."""
+    qa = rec["meta"].get("qa") or {}
+    k = N.keys(str(qa.get("question") or ""), str(qa.get("answer") or ""), qa.get("title"))
+    for kind in BLOCK_KIND_ORDER:
+        if kind in k and k[kind] in block:
+            return kind
     return None
 
 
+def has_title(rec: Mapping[str, Any]) -> bool:
+    """학습 기록의 meta.qa.title 이 (공백 제거 뒤) 비지 않은 문자열인가 — mix.title_coverage 의 with_title."""
+    t = (rec["meta"].get("qa") or {}).get("title")
+    return isinstance(t, str) and bool(t.strip())
+
+
 def block_hit(rec: Mapping[str, Any], block: set[str]) -> bool:
-    qa = rec["meta"].get("qa") or {}
-    k = N.keys(str(qa.get("question") or ""), str(qa.get("answer") or ""))
-    return k["question"] in block or k["question_answer"] in block
+    return block_hit_kind(rec, block) is not None
 
 
 def sample_rank(doc_id: str) -> str:

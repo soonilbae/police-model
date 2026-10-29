@@ -202,6 +202,59 @@ def run_jobs(
     return [r for r in results if r is not None]
 
 
+def _test_knob_on() -> bool:
+    """시험 손잡이(정체성 밖). 켜지면 캐시 조회·포인터를 하지 않고 이름에 `.test` 를 붙인다."""
+    if os.environ.get("PMODEL_HWP2MD_BREAK"):
+        return True
+    raw = os.environ.get("PMODEL_HWP2MD_CRASH_AFTER") or ""
+    return raw.isdigit() and int(raw) > 0
+
+
+def reindex_pointers(output_dir: Path) -> list[str]:
+    """이미 만든 전체 실행 산출물에 엔진 정체(판·커밋·탐침)를 넣은 캐시 키 포인터만 덧붙인다.
+
+    산출물 파일·content_id 는 고치지 않는다. 표본 산출물은 건너뛴다. 다음 전체 실행이 같은 엔진이면 이 포인터로 다시 쓰고, 엔진이 다르면 찾지 못한다.
+    """
+    output_dir = Path(output_dir)
+    root = output_dir / TOOL
+    if not root.is_dir():
+        return []
+    src = M.tree_digest([SRC_DIR], ROOT)
+    noted: list[str] = []
+    for name_dir in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_")):
+        for child in sorted(
+            p for p in name_dir.iterdir() if p.is_dir() and not p.name.startswith("_")
+        ):
+            try:
+                m = M.read_manifest(child)
+            except M.ManifestError:
+                continue
+            if not m or not isinstance(m.get("params_hash"), str):
+                continue
+            ev = checks.cache_engine_versions((m.get("producer") or {}).get("engine_versions"))
+            rc = child / M.RESOLVED_CONFIG_NAME
+            if ev is None or not rc.is_file():
+                continue
+            try:
+                sample = (M.read_resolved_config(rc)["body"].get("params") or {}).get("sample")
+            except (M.ManifestError, OSError):
+                continue
+            if sample is not None:
+                continue  # 표본은 포인터를 붙이지 않음 — 붙이면 옛 표본이 재사용되고, 그 기록 키로는 전체 실행 승인이 안 됨
+            key = checks.convert_derivation_key(
+                parents=list(m.get("parents") or []),
+                params_hash=m["params_hash"],
+                resolved_config_sha256=M.KEY_PREFIX + M.file_sha256(rc),
+                source_digest=src,
+                engine_versions=ev,
+            )
+            if key == m.get("derivation_key"):
+                continue
+            keyindex.record(output_dir, key, child)
+            noted.append(child.relative_to(output_dir).as_posix())
+    return noted
+
+
 def _workers(p: ConvertParams) -> int:
     if p.num_workers:
         return p.num_workers
@@ -263,22 +316,19 @@ def _convert(
     }
     parents = [{"role": "raw", "content_id": p.raw.content_id}]
     ident = checks.engine_identity(work)
-    key = M.derivation_key(
+    knob = _test_knob_on()
+    if knob and not name.endswith(".test"):
+        name = name + ".test"  # 시험 실행은 다른 디렉터리(§5.18.6 E4) — 진짜 산출물을 덮지 않음
+    key = checks.convert_derivation_key(
         parents=parents,
         params_hash=M.params_hash(pj),
         resolved_config_sha256=M.resolved_config_sha256(body=body),
-        tool=TOOL,
-        tool_version=TOOL_VERSION,
-        engine=None,
-        engine_versions=None,
-        contract_version=CONTRACT_VERSION,
         source_digest=M.tree_digest([SRC_DIR], ROOT),
-        image_digest=None,
-        tokenizer_line=None,
-        chat_line=None,
-        seed=None,
+        engine_versions=checks.cache_engine_versions(ident),
     )
-    hit, _why = keyindex.lookup(out, key, tool=TOOL, name=name)
+    hit = None
+    if not knob:
+        hit, _why = keyindex.lookup(out, key, tool=TOOL, name=name)
     if hit is not None:
         hm = M.read_manifest(hit) or {}
         if checks.same_engine((hm.get("producer") or {}).get("engine_versions"), ident):
@@ -384,6 +434,7 @@ def _convert(
             part,
             parents,
             pj,
+            knob,
         )
     except BaseException:
         shutil.rmtree(w.path, ignore_errors=True)  # 실패한 실행의 임시 산출물을 치움(H62)
@@ -414,6 +465,7 @@ def _write_artifact(
     part,
     parents,
     pj,
+    knob: bool,
 ) -> dict[str, Any]:
     if records:
         (w.path / rawio.DOCS_DIR).mkdir()
@@ -523,7 +575,8 @@ def _write_artifact(
             "measures": M.MEASURES_NAME,
         }
     )
-    keyindex.record(out, key, final)
+    if not knob:
+        keyindex.record(out, key, final)
     if not P.cleanup(out, key):
         print(
             f"{TOOL}: 경고 — 부분 산출물 _partial/{key.split(':')[-1]}/ 를 지우지 못함(산출물은 완성)",

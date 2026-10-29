@@ -11,6 +11,7 @@ import prep_fixture as F
 import pytest
 from pmodel_core import manifest as mf
 from pmodel_prep import checks
+from pmodel_prep.rules import exclude_reason
 from pmodel_prep.shards import read_jsonl_zst, write_jsonl_zst
 
 
@@ -46,9 +47,7 @@ def test_pr03_docs_ids_order_metadata_and_exclusions(world):
         assert [r["id"] for r in out_docs] == [r["id"] for r in in_docs]
         assert all(o["metadata"] == i["metadata"] for o, i in zip(out_docs, in_docs, strict=True))
         for o, i in zip(out_docs, in_docs, strict=True):
-            assert o["labels"]["exclude_reason"] == (i["metadata"].get("triage") or {}).get(
-                "exclude_reason"
-            )
+            assert o["labels"]["exclude_reason"] == exclude_reason(i["metadata"])
     led = json.loads((_art(world, world.results["law"][1]) / "measures.json").read_text())[
         "prep.ledger"
     ]

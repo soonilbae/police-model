@@ -5,6 +5,6 @@
 spine(pmodel-core)을 import 하지 않는다(설계 §2.3 규칙 1). mineru 는 engine/worker.py 만 엔진 환경에서 import 한다.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.4.0"
 TOOL = "pdf2md"
 TOOL_VERSION = __version__

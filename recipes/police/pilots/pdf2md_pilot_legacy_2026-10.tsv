@@ -1,0 +1,16 @@
+# pdf2md 보조 파일럿 목록 — 옛 OCR 표지에 걸린 KCI 논문(docs/tools/pdf2md.md §5.4.1 5b)
+# scripts/pilot/pdf2md_select.py --legacy-aux 가 만듦(손으로 고치지 않음)
+# 재료 sha256: work/research/2026-10-23_pdf2md_baseline/pilot_truth.jsonl b30ec034b91d79c8520d48799b3788e06e4ec2e67f820539211845ff9baa17e1
+# 고르기: source=kci ∧ legacy.expect_flag_pdf2md=true ∧ expect.file_class∈{text,mixed} ∧ 본 목록에 없는 경로 → NFC 경로 sha256 오름차순 → 같은 바이트는 첫 파일만 → 앞 10편
+# 조건에 드는 파일(같은 바이트 묶기 전 325·묶은 뒤 325) / 모자람: 없음
+source	path	sha256	size	stratum	script
+kci	policecorpus/data/pdf/kci/b3/oai_kci.go.kr_ARTI_594072.pdf	b393638de7df918715d31a5b05868380c22c352ad7c4c0e1872d338fe948634c	1402683	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/69/oai_kci.go.kr_ARTI_9938950.pdf	69ca4dede035647f0dfa84cc129de8e04cf99fb2e7204f5c0c0e9d63f9cff1f2	4810259	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/dd/oai_kci.go.kr_ARTI_1040051.pdf	ddbbe27f4744dd462c75e804d07905ef691d3117f98737f04a26eb669cf85f7f	11992032	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/4c/oai_kci.go.kr_ARTI_122390.pdf	4ca8b9baa2d5b94fea7f440ea1676ca7d9c6c7a07091c6ffa1038a3fc54301d6	778077	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/22/oai_kci.go.kr_ARTI_10625286.pdf	2263b26d68743ed45d0b515c2ce8f53007ad0dea2a92dce507703b8f77dec176	2380980	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/56/oai_kci.go.kr_ARTI_270285.pdf	567d55b1d1280fd0fc2b83ad647d32033989c9d6255402493847db0973b78d45	599580	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/5a/oai_kci.go.kr_ARTI_10300506.pdf	5a4a91e6357dc7e409491c61dcb2686b83aba982a488b8d465be53a22dc7a8db	3072446	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/9e/oai_kci.go.kr_ARTI_144623.pdf	9e146d09909d299e5def9f212ab2c9c3f3ac93c6c7e1daadd02e3ecdca3a529f	1587704	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/b6/oai_kci.go.kr_ARTI_9627495.pdf	b6b654db42d26f8743392a70ed4cc80315d3d24f332cc9c69232838c076d44a4	1032547	kci_prior_ocr_revivable	ko
+kci	policecorpus/data/pdf/kci/c1/oai_kci.go.kr_ARTI_10551433.pdf	c12032d69603f3da87e952422754cd42850dfdf7dc89cc33f4b7200c82e5d98f	10159064	kci_prior_ocr_revivable	ko

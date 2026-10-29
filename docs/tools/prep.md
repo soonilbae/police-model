@@ -1,16 +1,20 @@
 # prep — 정제(`clean`) — 계약 판 1(세로 한 줄 몫)
 
-> 설계 [`architecture.md`](../design/architecture.md) §4(prep 행)·§5.4·§6.1·§6.7·§6.8, 결정 D2-0024(띄어쓰기 보정)·D2-0029(채널별 쪽 역할 규칙)·D2-0031(split-aware)·D2-0034(PII 결정적 마스킹)·D2-0058 ①(괘선 표 정규화는 prep)·D2-0061 ⑤(QA 정제)·D2-0177(이 회차). 공통 규약은 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(「공통 §A…」).
+> 설계 [`architecture.md`](../design/architecture.md) §4(prep 행)·§5.4·§6.1·§6.7·§6.8, 결정 D2-0024(띄어쓰기 보정)·D2-0029(채널별 쪽 역할 규칙)·D2-0031(split-aware)·D2-0034(PII 결정적 마스킹)·D2-0058 ①(괘선 표 정규화는 prep)·D2-0061 ⑤(QA 정제)·D2-0177(이 회차)·D2-0247(별표 서식 학습 제외). 공통 규약은 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(「공통 §A…」).
 >
 > **정본의 갈래**: `tools/prep/tool.toml`(구현됨 — 처음 초안은 §10), types.toml `clean_text_jsonl`(판 1 이 [enums]·labels.pii 를 정함). 값은 config `clean.*`.
 >
 > **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/prep/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
+> **판 2 일부(2026-10-25, H6 앞 정리 회차 — D2-0231, 계약 문안만 — 구현은 다음 회차)**: **외삽 고정 몫**만(§16). 규칙·산출물 바이트는 바뀌지 않으므로 `contract_version` 은 **1 그대로**(measures 만 바뀜). 겹치는 곳은 §16 이 이깁니다.
+
 ## 1. 하는 일 — 세로 한 줄 몫(판 1)과 뒤로
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|
-| ingest `text_jsonl` 한 원천을 받아 `clean_text_jsonl` 하나: ① 상류 제외 사유 옮기기 ② **괘선 표 정규화**(D2-0058 ① — 규칙에 맞는 표만 GFM, 나머지는 사유를 세고 그대로) ③ **PII 결정적 마스킹**(config `clean.pii_mask` 아홉 범주, `pii_keep` 은 가리지 않음) ④ 「미판정」 라벨(relevance_tier `U`·quality_bucket `unjudged` — 판정 규칙이 없는 판이 거짓 등급을 적지 않음) ⑤ 쪽 없는 원천의 `page_spans = []` ⑥ **id_registry 를 필수 parent 로** — 판 1 은 통계·대표 선택을 하지 않으므로 split-aware 가 할 일이 없음을 measure 로 남김 | `md_docs` 입력(pdf2md·hwp2md)·쪽 역할 분류와 제거(page_map)·띄어쓰기 보정(kiwi)·줄끝 이음, 품질 구간·관련성 판정(규칙 + TF-IDF 선형 분류기, 정밀도 measure), exact·MinHash dedup(보존 문서는 대표 후보 제외·지우지 않음 — split-aware 의 실제 몫), 이름 NER, 별표·서식 규칙(ingest.md §12.10.2 prep 안건), 행정규칙 개정 꼬리표 잔재 걷기(사실표 §2.3), 긴 문서 정의·문서 길이 상한(사실표 §1 — 496만 자 별표), `qa_jsonl` → `clean_qa_jsonl`, `budget_ledger`, 평가 원천 완결성 gate |
+| ingest `text_jsonl` 한 원천을 받아 `clean_text_jsonl` 하나: | ① 상류 제외 사유 옮기기 ② **별표 서식 학습 제외**(D2-0247 — `law_annex`·`admrul_annex` 중 `별표구분` ≠ `별표` 이면 `annex_form`) ③ **괘선 표 정규화**(D2-0058 ① — 규칙에 맞는 표만 GFM, 나머지는 사유를 세고 그대로) ④ **PII 결정적 마스킹**(config `clean.pii_mask` 아홉 범주, `pii_keep` 은 가리지 않음) ⑤ 「미판정」 라벨(relevance_tier `U`·quality_bucket `unjudged` — 판정 규칙이 없는 판이 거짓 등급을 적지 않음) ⑥ 쪽 없는 원천의 `page_spans = []` ⑦ **id_registry 를 필수 parent 로** — 판 1 은 통계·대표 선택을 하지 않으므로 split-aware 가 할 일이 없음을 measure 로 남김 | `md_docs` 입력(pdf2md·hwp2md)·쪽 역할 분류와 제거(page_map)·띄어쓰기 보정(kiwi)·줄끝 이음, 품질 구간·관련성 판정(규칙 + TF-IDF 선형 분류기, 정밀도 measure), exact·MinHash dedup(보존 문서는 대표 후보 제외·지우지 않음 — split-aware 의 실제 몫), 이름 NER, 행정규칙 개정 꼬리표 잔재 걷기(사실표 §2.3), 긴 문서 정의·문서 길이 상한(사실표 §1 — 496만 자 별표), `qa_jsonl` → `clean_qa_jsonl`, `budget_ledger`, 평가 원천 완결성 gate |
+
+한글 변환 결과(`md_docs`)를 받는 판에서는 config `clean.train_exclude_docs` 의 경로를 학습 제외로 남긴다(`labels.exclude_reason = excluded_from_train`). 문서는 지우지 않는다. 지금 판 1 입력은 ingest 본문이라 이 목록을 읽지 않는다.
 
 ## 2. 입력과 출력
 
@@ -25,7 +29,19 @@
 
 ### 3.1 제외 사유
 
-`labels.exclude_reason` = 상류 `metadata.triage.exclude_reason`(`empty_body`·`body_in_attachment`) 그대로. 그 밖은 null. 제외 문서도 아래 ②③ 을 거침(본문이 있으면).
+`labels.exclude_reason` 은 다음 순서로 하나만 남긴다. 문서는 지우지 않는다. 제외 문서도 아래 ②③ 을 거침(본문이 있으면).
+
+1. 상류 `metadata.triage.exclude_reason`(`empty_body`·`body_in_attachment`)이 있으면 그대로.
+2. 없으면 **별표 서식 규칙(D2-0247)**: `metadata.doc_kind` 가 `law_annex` 또는 `admrul_annex` 이고 `metadata.src.별표구분`(없으면 `"별표"`)이 config `clean.annex_train_keep`(지금 `["별표"]`, 도구 상수 `ANNEX_TRAIN_KEEP`)에 없으면 `annex_form`.
+3. 그 밖은 null.
+
+**넣는 것**: 조문(`law_main`·`admrul_main`)·부칙(`law_addenda`·`admrul_addenda`)·별표구분 `별표`인 별표 문서. **빼는 것**(학습): 서식·별지·도식·부도·별도·부록. 값은 config 에 적고 도구 상수와 같아야 한다(파라미터로 올리면 골든 content_id 가 바뀌어 이번은 상수).
+
+### 3.1.1 수용 시험(PR-13)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| PR-13 | 별표구분 `별표` 문서 → `exclude_reason` null(상류 제외가 없을 때). 별표구분 `서식` 문서 → `annex_form`. 부칙 문서 → null | 서식을 학습에 넣은 산출물 → `prep.labels_rule` 이 기대(`annex_form`)와 달라 실패 |
 
 ### 3.2 괘선 표 정규화(types `table.box_normalized`)
 
@@ -72,7 +88,7 @@
 
 ## 6. postcheck
 
-types `clean_text_jsonl` 의 checks ∪ requires(상속 포함 — `layout.documents_shards` … `pii.masking_applied`, 이름은 types 의 목록 그대로) + 도구 고유 `prep.docs_preserved`(문서 id 집합 = 입력, 순서 같음) · `prep.metadata_unchanged`(metadata 바이트 대조, render 포함) · `prep.box_tables_recheck`(입력 블록을 다시 판정해 바꾼 수·사유별 수 같음) · `prep.pii_recheck`(입력 본문에 규칙을 다시 돌려 범주별 수 같음, 출력에 다시 돌리면 0 — 보호 구간 밖) · `prep.labels_rule`(판 1 라벨 = §3.4 값 그대로 — 판정 규칙 없는 판이 등급을 적지 않음) · `prep.ledger_closure` · `prep.no_absolute_paths` · 공통 셋.
+types `clean_text_jsonl` 의 checks ∪ requires(상속 포함 — `layout.documents_shards` … `pii.masking_applied`, 이름은 types 의 목록 그대로) + 도구 고유 `prep.docs_preserved`(문서 id 집합 = 입력, 순서 같음) · `prep.metadata_unchanged`(metadata 바이트 대조, render 포함) · `prep.box_tables_recheck`(입력 블록을 다시 판정해 바꾼 수·사유별 수 같음) · `prep.pii_recheck`(입력 본문에 규칙을 다시 돌려 범주별 수 같음, 출력에 다시 돌리면 0 — 보호 구간 밖) · `prep.labels_rule`(판 1 라벨 = §3.4 값 그대로 — 판정 규칙 없는 판이 등급을 적지 않음) · `prep.ledger_closure` · `prep.no_absolute_paths`(이 기계의 출력·저장소 루트 문자열은 모든 파일에서, `/home/…`·`/data/…` 같은 일반 경로 꼴은 `documents/` 밖 파일에서만 — 문서 본문은 판결문 속 「/data/cust.dmp」 같은 실제 글이라 일반 꼴을 걸면 헛걸림, 전체 실행에서 발견 2026-10-25) · 공통 셋.
 
 ## 7. measures 와 손실 장부
 
@@ -176,6 +192,12 @@ network = false
 | PR-05 | registry 없이 실행 → precheck `input_missing`(필수 parent) | — |
 | PR-06 | 같은 입력 두 번 → content_id 같음, `num_workers` 를 바꿔도 같음 | — |
 | PR-07 | `--limit` 표본은 registry 단위의 문서를 반드시 포함 | — |
+| PR-08 | **고정 몫 외삽(§16)**: 표본 실행의 `prep.extrapolated_full` 에 `fixed_seconds`·`fixed_rss_mb`, `wall_seconds = fixed + (표본 − fixed) × ratio`, 표본 시간보다 작지 않음. 입력 읽기에 지연을 둔 fixture(시험용 읽기 대역)로 `fixed_seconds` ≥ 그 지연 × 읽기 횟수(셋 — §16 의 R1·R2·R3) | 고정 몫을 비율에 곱하는 판 1 셈 대역 → 지연이 비율만큼 곱해져 기대보다 훨씬 크게 나와 잡힘 |
+| PR-09 | **세 읽기 모두 고정**: 입력이 표본이 아닐 때 precheck 의 원천 훑기(R1)·`selected_inputs`(R2)·postcheck 의 다시 고르기(R3)를 각각 따로 지연시키면 `fixed_seconds` 가 셋의 합 이상 | R3(또는 R1)을 고정에서 빼먹은 구현 → 그 지연만큼 `fixed_seconds` 가 모자라 잡힘 |
+| PR-10 | **이어받기 실행**(입력이 표본): 입력 읽기를 고정에 넣지 않음 — `fixed_seconds` 는 통제 입력 준비(R1 앞)까지, `inherited = true`, `basis.by` = 상류 `by`, `ratio` = 상류 최대 비율 | 입력 읽기를 고정으로 넣은 구현 → 입력 읽기에 둔 지연이 `fixed_seconds` 에 들어가 잡힘 |
+| PR-11 | **정체성 불변**: 같은 fixture·같은 파라미터에서 판 2 구현이 만든 산출물의 `content_id` 가 판 1 구현의 것과 같음(골든 content_id 한 개), `contract_version = 1` | 산출물에 시간·측정 값을 넣은 구현 → content_id 가 갈라져 잡힘 |
+| PR-12 | **재기록 금지**: `fixed_seconds`·`fixed_rss_mb` 는 `extrapolated_full` 안에만 있고 params·resolved_config 에 없음 | 정체성 쪽에 넣은 구현 → `artifact.resolved_config` 검사가 잡음 |
+| PR-13 | 별표구분 `별표` 문서 → `exclude_reason` null(상류 제외가 없을 때). 별표구분 `서식` 문서 → `annex_form`. 부칙 문서 → null(D2-0247) | 서식을 학습에 넣은 산출물 → `prep.labels_rule` 이 기대(`annex_form`)와 달라 실패 |
 
 ## 13. 선행 연구 비교
 
@@ -195,3 +217,34 @@ network = false
 - **설계 범위 안의 결정**: ① 순서 = 표 정규화 → PII(표지가 칸 폭을 바꿔 정규화할 수 있던 표가 어긋나지 않게) ② 사유 판정 순서 nested_box → irregular_columns → single_column → no_row_border(처음 걸린 하나), 테두리 줄에 세로선이 섞이면(위아래 병합)·내용 줄에 세로선 아닌 박스 글자가 섞이면 irregular_columns ③ 바꾼 표 앞뒤가 빈 줄이 아니면 빈 줄 하나(GFM 이 앞 문단을 머리로 흡수하지 않게) ④ PII 겹침 우선순위 = 표 순서(foreigner_id 를 resident_id 앞에 — 계약 꼴 [1-8]·[5-8] 을 그대로 두고 둘 다 살아 있게), 가리지 않을 범주도 자리를 잡음 ⑤ account 에서 유효한 `YYYY-MM-DD` 날짜는 뺌 ⑥ case_number 보호 꼴은 앞이 「제」·숫자가 아니고 숫자 뒤가 년·월·일·조·항·호 등 단위 글자가 아닐 때만(「제14조의2」·「2024년12월」을 사건번호로 세지 않게) ⑦ 표본 단위 열쇠 = pbench ids 와 같은 규칙(빈 값이면 문서 id) ⑧ 샤드 = 문서 10,000, 재개 = `_partial/<key>/clean/` receipt(spine partial 규칙의 사본).
 - **사본**: mix 는 `textrules.py` 의 울타리·괘선 블록·PII 표지·방언 부분만 발췌(`pmodel_mix/textcheck.py`) — PII 탐지 재실행은 이 도구 postcheck 몫(D2-0189 ⑦). 같은 답인지는 mix 단위 시험.
 - **2회차(2026-10-23)**: 사유 `multiline_cell`(판정 순서 맨 끝 — D2-0189 ⑫), 시험 손잡이 `PMODEL_PREP_BREAK=crash_after_shards:<n>` + measure `prep.test_knobs`(켜지면 캐시 재사용·키 포인터 안 씀), `input_is_sample` 문구의 표본 옵션 `--limit`.
+
+## 16. 판 2 — 외삽 고정 몫(2026-10-25, D2-0231)
+
+공통 §A3 판 2(고정 몫 셈·`by`·재기록 금지)를 따릅니다. **왜**: 판 1 은 입력 전체를 읽는 몫까지 비율로 곱했습니다. 판례 표본(문서 53 개 · 도구 65.8 초 — 거의 전부가 입력 읽기 몫, ㉡ `output/prep/precedent-clean/*/measures.json`)에 ratio 2296 을 곱해 약 151,069 초(≈ 42 시간)가 나왔습니다. 입력을 읽는 곳이 **세 군데**이고 모두 표본 크기와 무관하게 입력 전체를 읽습니다(㉡ `tools/prep/src/pmodel_prep/checks.py`):
+
+| 표지 | 어디 | 하는 일 |
+|---|---|---|
+| R1 | `checks.precheck`(190행 근처) | 원천 이름을 모으려 `documents` 샤드 전체를 훑음 |
+| R2 | `checks.selected_inputs`(`cli.run_clean` 에서 호출) | 입력 문서를 전부 읽어 표본 단위를 고름 |
+| R3 | `checks.postcheck`(362행 근처) | 같은 `selected_inputs` 를 다시 불러 산출물과 대조 |
+
+**셈**:
+- **입력이 표본이 아닐 때**(표본 실행의 보통 경우): `fixed_seconds` = (t0 → R1 시작) + R1 + R2 + R3 의 시간 합. 통제 입력(registry) 준비와 세 읽기는 비율을 곱하지 않음. 세 읽기를 각각 `time.monotonic()` 으로 둘레를 재서 더함(산출물에는 쓰지 않음).
+- **입력이 표본일 때**(`inherited = true`): 입력 읽기도 표본 크기에 비례하므로 읽기는 고정에서 뺌 — `fixed_seconds` = t0 → R1 시작(통제 입력 준비)까지.
+- `fixed_rss_mb` = R2 끝(입력 문서 목록을 메모리에 든 직후)의 프로세스 메모리. `memory_rule` 은 판 1 그대로 `streaming` — **기록만**(`selected_inputs` 는 입력 전체를 목록으로 들고 있어 이 도구의 메모리는 입력 크기에 따라 늘고 쓰기 쪽은 표본에 비례함. 표본 실행의 peak 가 이미 입력 전체 적재를 포함하므로 지금 셈이 크게 모자라지는 않으나, 입력이 표본일 때 하류 도구가 보는 값과 다름 — 메모리 규칙 정리는 이 회차 밖).
+- 표본 시간 = `prep.wall_seconds`(사후 검사까지 — 판 1 과 같은 자리).
+- **`by`**: 스스로 고른 비율이면 `"문서"`(ratio 의 셈 단위 — 공통 §A3 동결 구현 표의 prep 행과 이미 같음, 바꾸지 않음), 이어받으면 상류 `by`.
+- 입력이 표본이 아닌 prep 의 ratio 는 판 1 그대로 「문서 수」(고른 단위 수의 비율과 다름 — `select_units_in`·`select_units_taken` 에 적힘). 외삽 시간은 이 ratio 를 따름. 단위 비율로 바꾸는 일은 V2-02 와 함께 보는 안건이라 이 회차 밖(남은 위험).
+
+**알려진 효과**(㉠ 같은 표본 실행의 점 두 개로 맞춘 직선 — `work/research/2026-10-23_vslice_pilot/scale_fit.json` 의 `points` ㉡ 에서 계산한 근사이며 실제 전체 실행 값이 아님): 판례 고정 ≈ 65 초 + 문서당 ≈ 0.0087 초 → 전체 ≈ 1,100 초(판 1 추정 151,069 초), 법령 고정 ≈ 33 초 + 단위당 ≈ 0.104 초 → ≈ 620 초(5,612 초), 행정규칙 고정 ≈ 59 초 + 단위당 ≈ 0.046 초 → ≈ 1,090 초(27,572 초). 파일럿 재실행에서 이 직선과 새 외삽이 몇 배 어긋나는지 보고(data-engineer, CI 밖).
+
+**판 올림**: 없음(`contract_version = 1`). measures 의 `prep.extrapolated_full` 에 키 둘이 더해질 뿐이고 `measures.json` 은 content_id 에서 빠집니다(PR-11). 소스가 바뀌므로 `derivation_key` 의 소스 digest 가 바뀌어 캐시는 한 번 빗나가지만 같은 입력이면 같은 content_id 로 같은 산출물이 다시 만들어집니다(허용 — 표본 산출물뿐). `[measures].names` 는 그대로(`prep.extrapolated_full` 안의 키 추가라 이름 목록 불변).
+
+**구현 지시(다음 회차 tool-builder)**:
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/prep/src/pmodel_prep/extrap.py` | `extrapolate(…, fixed_seconds, fixed_rss_mb, upstream_by)` — 공통 §A3 판 2 의 셈(`wall = max(표본, fixed + (표본 − fixed) × ratio)`). `upstream_ratio` 옆에 `upstream_basis`(비율과 `by`). 이 파일은 mix·eval 의 `extrap.py` 와 함수 꼴이 같은 별개 사본(㉠ `diff` — 머리 설명과 `import resource` 자리만 다르고 바이트는 같지 않음, 사본 동일 시험 없음)이므로 세 도구에 **같은 셈**을 넣되 같은 회차에서 맞춤 — cpt 의 것은 다른 셈이라 건드리지 않음. |
+| `tools/prep/src/pmodel_prep/checks.py` | R1·R3 둘레 시간 재기(반환값 또는 인자로 전달 — 산출물에 쓰지 않음), R2 는 `cli.py` 에서. |
+| `tools/prep/src/pmodel_prep/cli.py` | `run_clean`: R1 시작 시각·R2 둘레 시간·R2 끝 메모리 측정, `extrapolate` 호출에 넘김. 지금 `wall` 은 사후 검사 뒤에 한 번 더 잼(288행 근처). |
+| 시험 | `tools/prep/tests/` 에 PR-08~PR-12 와 음성 대조. |

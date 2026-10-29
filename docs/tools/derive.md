@@ -6,6 +6,8 @@
 >
 > **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/derive/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
+> **판 2(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231, 계약 문안만 — 구현은 다음 회차)**: ① 후보·학습 기록에 **제목 필드**를 따로 실음(§14.1 — 평행 법령 차단 `title_answer` 의 재료) ② **외삽 고정 몫**(§14.2). 판 올림 = 1 → **2**(§14.3 — 산출물 줄이 바뀌므로). 판 1 문안(§1~§13)은 그대로 읽고, 겹치는 곳은 §14 가 이깁니다. 규칙 QA 유형 확장(D2-0213 — H5)은 이 판에 섞지 않음.
+
 ## 1. 하는 일 — 세로 한 줄 몫(판 1)과 뒤로
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
@@ -46,7 +48,7 @@
 
 ### 3.3 학습 레코드 꼴(`train`)
 
-`messages = [{role: "user", content: <질문> + "\n" + <보기 줄들 "A. …"> + "\n답:"}, {role: "assistant", content: "<문자>. <정답>"}]`, `meta = {source, source_doc_id, unit_key, group_id: "doc:<doc_id>", split: "train", rule_version: "derive-1", qa: {question, answer}}`. 보기 문자 = A·B·C·D 를 섞은 순서대로. 평문화(plain_render)·특수 토큰 없는 렌더는 mix 몫(설계 §6.4 T4).
+`messages = [{role: "user", content: <질문> + "\n" + <보기 줄들 "A. …"> + "\n답:"}, {role: "assistant", content: "<문자>. <정답>"}]`, `meta = {source, source_doc_id, unit_key, group_id: "doc:<doc_id>", split: "train", rule_version: "derive-1", qa: {question, answer}}`. 보기 문자 = A·B·C·D 를 섞은 순서대로. 평문화(plain_render)·특수 토큰 없는 렌더는 mix 몫(설계 §6.4 T4). **판 2**: 조문 번호 과제의 `qa` 는 `title` 도 가짐(§14.1).
 
 ### 3.4 결정성
 
@@ -73,7 +75,7 @@
 
 ## 6. measures 와 손실 장부
 
-`derive.items{<task>: {candidates, emitted}}`(이 입력에서 돈 과제만 키로 — 돌지 않은 과제는 키 없음) · `derive.polarity{적극, 소극}`(판시사항 극성이 돌지 않으면 **null**) · `derive.article{laws_used, laws_too_few, distractor_excluded}`(조문 번호가 돌지 않으면 null — 0 은 「돌았는데 없음」, D2-0189 ⑨) · `derive.ledger`(단위 = 후보 항목 — `in` = 헤딩·분절로 찾은 항목, `out` = 낸 문항·레코드, `dropped{excluded_upstream, no_title, deleted, duplicate_key, duplicate_title, generic_title, too_few_articles, no_marker, multi_marker, too_short, answer_in_prompt, held_out(train 에서), not_held_out(bench 에서), unit_not_eligible, distractor_of_held_out(train 에서)}`) · 공통 §A3 넷.
+`derive.items{<task>: {candidates, emitted}}`(이 입력에서 돈 과제만 키로 — 돌지 않은 과제는 키 없음) · `derive.polarity{적극, 소극}`(판시사항 극성이 돌지 않으면 **null**) · `derive.article{laws_used, laws_too_few, distractor_excluded}`(조문 번호가 돌지 않으면 null — 0 은 「돌았는데 없음」, D2-0189 ⑨) · `derive.ledger`(단위 = 후보 항목 — `in` = 헤딩·분절로 찾은 항목, `out` = 낸 문항·레코드, `dropped{excluded_upstream, no_title, deleted, duplicate_key, duplicate_title, generic_title, too_few_articles, no_marker, multi_marker, too_short, answer_in_prompt, held_out(train 에서), not_held_out(bench 에서), unit_not_eligible, distractor_of_held_out(train 에서)}`) · 공통 §A3 넷. **판 2**: `derive.titles{<task>: {policy, with_title, without_title}}` 가 더해짐(§14.1).
 
 ## 7. 오류
 
@@ -177,6 +179,12 @@ network = false
 | DV-06 | 같은 입력 두 번 → content_id 같음 | — |
 | DV-07 | train = deny 원천의 clean 으로 train 명령 → `rights_action_denied`, bench 는 evaluate 가 allow 면 통과 | — |
 | DV-08 | **소거 단서 차단**(D2-0189 ⑧): bench 문항의 오답 보기 조가 train 산출물에 정답으로 나오지 않음, `dropped.distractor_of_held_out` = 보존 문항 × 3(겹친 조 제외) | 이 거름을 끈 구현(시험 분기) → fixture 경찰 소관 법령의 평가 문항 오답이 모두 학습 정답이 되어 시험이 잡음 |
+| DV-09 | **제목 필드(판 2)**: fixture 의 조문 번호 후보마다 `title` 이 있고 질문에 끼운 조문 제목과 글자까지 같음(`ARTICLE_TMPL` 에 넣은 `a.title`), 학습 기록은 `meta.qa.title` 이 같은 값, 판시사항 극성은 후보·기록 모두 키 없음. `derive.titles` 가 과제별 `policy`·`with_title`·`without_title` 을 맞게 셈 | `title` 을 질문 문자열에서 정규식으로 떼어 채우는 구현(시험 분기) 대신 틀 문구 `tmpl-1` 을 바꿔 보기 → 정상 구현은 `title` 이 그대로, 떼어 채우는 구현은 `title` 이 틀린 값이 되어 시험이 잡음 |
+| DV-10 | **정책 검사**: `derive.title_policy` — policy 가 `required` 인 과제(조문 번호)는 낸 후보·기록 전부 `title` 이 있음, `none` 인 과제(판시사항 극성)는 전부 없음 | 조문 후보 한 줄에서 `title` 을 지운 산출물 → `derive.title_policy` 실패, 극성 후보에 `title: null` 을 넣은 산출물 → 실패(null·빈 글 거부) |
+| DV-11 | **형 검사**: 공유 `typechecks.py` 의 후보·학습 기록 검사가 `title` 이 있으면 비지 않은 NFC 문자열일 것을 요구(빈 글·null·정수·NFD → 실패), `meta.qa.title` 도 같음 | `title: ""`·`title: null`·NFD 제목 후보 각 1 줄 → 각각 `item.required_fields`/`record.required_fields`/`text.nfc` 로 잡힘 |
+| DV-12 | **차단 연결(한 쌍)**: derive 판 2 의 `bench` 후보 → pbench `holdout` → 파생 층에 `title_answer` 열쇠가 후보의 조문 수만큼 생기고(`pbench.blocklist` 의 `title_answer` 줄 수 = `derive.titles.article_number.with_title`), 같은 법령으로 지은 `train` 기록은 mix 판 2 에서 그 열쇠에 걸려 빠짐(MX-07). **이 시험은 사슬 시험 — derive·pbench·mix 가 같은 합성 fixture 를 씀** | derive 가 `title` 을 싣지 않는 대역 → 줄 수가 0 이 되어 `title_answer` 줄 수 ≠ `with_title` 로 잡힘(조용한 0 방지) |
+| DV-13 | **판 1 과의 관계**: 판 2 후보에서 `title` 키를 뺀 줄이 판 1 후보 줄과 같고, 판 2 학습 기록에서 `meta.qa.title` 을 뺀 줄이 판 1 줄과 같음(문항·보기 순서·id 불변) | 틀·섞기·id 규칙을 건드린 구현 → 두 줄이 갈라져 잡힘 |
+| DV-14 | **고정 몫 외삽(§14.2)**: 고정 구간 끝에서 잰 `fixed_seconds`·`fixed_rss_mb` 가 `derive.extrapolated_full` 에 들고, `wall_seconds = fixed + (표본 − fixed) × ratio`, 이어받은 표본이면 `basis.by` = 상류 `by`, 표본 시간보다 작게 나오지 않음, 고정 몫을 안 넘기면 판 1 셈(공통 §A3 판 2) | 고정 몫을 비율에 곱하는 대역(표본 시간 × ratio) → 고정 몫이 큰 fixture(입력 읽기에 `sleep` 을 둔 시험 분기)에서 기대보다 훨씬 커 잡힘 |
 
 ## 12. 선행 연구 비교
 
@@ -187,3 +195,57 @@ network = false
 - 자리 `tools/derive/`, 이미지 data-cpu, 의존 pydantic·zstandard. 명령 `bench`·`train`.
 - v1 선독: `dsm/pipeline/stages/s03_augment/_s03lib/derive.py`(오답 보기를 코드가 고르는 방식 — 가져옴; LLM 재서술·제목 휴리스틱 정답 — 버림).
 - `article_eligible`·헤딩 정규식은 pbench 와 같은 문안(PB-09). 틀 문구 `tmpl-1` 은 상수.
+
+## 14. 판 2 — 제목 필드와 외삽 고정 몫(2026-10-25, D2-0230·D2-0231)
+
+### 14.1 제목 필드 `title` — 평행 법령 차단의 재료
+
+**왜**: 같은 법령 조문을 평가 문항으로 빼고도 학습에서 그 법령 조문을 「조문 이름 → 번호」꼴이 다른 틀로 가르치면(예: 학습 쪽은 `qa.question` 이 달라짐) 문항 문자열이 달라 `question`·`question_answer` 열쇠(§4.3 pbench)에 안 걸립니다. pbench 는 항목 **제목 + 정답** 의 세 번째 열쇠(`title_answer`, pbench.md §4.3.1)를 이미 짓습니다. 그 열쇠를 지을 **재료**(제목)를 derive 가 후보에, 같은 값을 학습 기록에 싣는 것이 이 절입니다(§A14.1 V2-09).
+
+**과제별 정책 표(판 2 상수 `TITLE_POLICY`)** — 새 과제는 행을 더해야 합니다(행이 없으면 구현은 그 과제를 만들 수 없음 — `param_value_not_implemented` 와 같은 꼴로 거부, 조용히 `none` 으로 두지 않음):
+
+| 과제 | policy | 후보 `title` | 학습 기록 `meta.qa.title` |
+|---|---|---|---|
+| `article_number` | `required` | 문항 질문에 끼운 그 조문 제목(조문 헤딩 괄호 안 — 앞뒤 공백 제거·NFC, `ARTICLE_TMPL.format(law=…, title=a.title)` 의 `a.title` 과 같은 값). **법령 이름은 들지 않음** | 같은 값 |
+| `holding_polarity` | `none` | 키 없음 | 키 없음 |
+
+- **질문 문자열에서 다시 떼어내지 않음** — 짓는 자리(`tasks.article_docs`)에서 `a.title` 을 그대로 `_item`·`_record` 에 넘깁니다(틀이 바뀌면 조용히 0 건이 되는 길을 막음).
+- `title` 키는 값이 있는 줄에만 둡니다 — null·빈 글을 쓰지 않음(소비자가 둘 다 받아 주지만 선언은 「있으면 비지 않은 NFC 문자열」, types.toml `bench_candidates.record` 의 `title?`).
+- 조문 제목이 없어 빠지는 조(`no_title`)는 §3.1 대로 후보가 되지 않으므로 `required` 인 과제에 제목 없는 줄은 생기지 않습니다(DV-10 이 확인).
+- 학습 기록의 `meta.qa` = `{question, answer}`(극성) 또는 `{question, answer, title}`(조문 번호). 선언 `training_jsonl.record` 의 `qa{…}` 에 `title?` 를 더하는 일은 **이 회차가 types.toml 의 그 타입을 건드리지 않으므로 구현 회차(조율자 승인) 몫** — 한 줄 변경안은 `work/team/task-h6-prereq.md` §0.
+- `rule_version = derive-1`·`template = tmpl-1` **불변** — 문항을 짓는 규칙·틀은 바뀌지 않고 필드만 늘기 때문(DV-13).
+- measure `derive.titles{<task>: {policy, with_title, without_title}}`(이 입력에서 돈 과제만 키 — 돌지 않으면 키 없음, 모두 0 이면 0): 소비자·사람이 「제목이 몇 건 실렸나」를 보는 자리. 과제 표본이 0 건이라 `with_title = 0` 이어도 정책이 `required` 인데 `without_title > 0` 이면 postcheck `derive.title_policy` 실패.
+- postcheck 에 `derive.title_policy`(새 이름, 두 produces 모두 — 후보·학습 기록의 줄 단위로 위 표 대조)를 더합니다. 공유 `typechecks.py` 의 `BOUNDARY` 이름은 **늘리지 않음**(`test_boundary_names_match_types_toml` 가 types.toml 의 검사 목록과 같아야 하므로 — 형 검사는 기존 `item.required_fields`·`record.required_fields` 안에 넣음).
+
+### 14.2 외삽 — 고정 몫(V2-04)
+
+공통 §A3 판 2(고정 몫 셈·`by`·재기록 금지)를 따릅니다. 이 도구의 값:
+
+- **`fixed_seconds`** = 도구 `main()` 첫 줄(= `derive.wall_seconds` 의 t0)에서 **입력 읽기 직전**까지(인자 검증·precheck·import 몫). 입력이 표본인 경우(레시피의 보통 경우)는 입력 읽기를 고정에 넣지 않습니다 — 입력은 이미 표본이라 비율을 곱해야 전체 크기가 됩니다. 입력이 표본이 아니면 문서를 읽어 `sample_docs` 로 표본을 고르는 일까지가 고정 몫(그 일은 표본 크기와 무관하게 전체를 한 번 읽음 — 비율을 곱하면 안 됨).
+- **`fixed_rss_mb`** = 위 구간 끝의 프로세스 최대 메모리. `memory_rule` 은 판 1 그대로 `streaming`(기록만 — 메모리 셈은 바꾸지 않음. 표본 규모에서 메모리가 단위 수에 따라 늘었다는 측정이 있어 `holds_units` 재검토는 남은 위험, §A14.1 V2-05 쪽과 같이 다음 판).
+- **`by`**: 입력이 표본이면 **상류의 `by`**(`inherited = true` 와 짝 — 비율의 단위를 지금처럼 이 도구가 새로 이름 붙이지 않음), 아니면 ratio 가 세는 **고른 단위**(`"단위"` — 법령키·판례정보일련번호, 공통 §A3 동결 구현 표의 derive 행. 판 1 의 `후보 항목` 은 장부 단위 이름이라 ratio 의 셈과 달랐음). 구현은 공유 `_frame.sample_measures` 에 선택 인자(`by_from_upstream: bool = False`)를 더해 하며, 이 파일은 pbench 와 **바이트가 같은 공유 사본**이라 같은 커밋에서 두 도구 사본을 함께 고칩니다 — 기본값이 꺼짐이라 pbench ids 의 산출 measures 는 그대로이고, pbench holdout 만 호출에서 켭니다(pbench.md §10 `by` 항목, PB-24). 두 도구 모두 산출물 내용·content_id 는 불변(소스 digest 만 바뀜)이고 PB-16~22 는 그대로 통과해야 합니다.
+- **표본 시간**은 `derive.wall_seconds` 그대로(사후 검사 앞까지 — 사후 검사의 다시 짓기는 안 셈. 전체 규모에서 사후 검사가 다시 짓기만큼 더 걸리는 한계는 공통 §A3 판 2 「알려진 한계」).
+- 값을 넘기는 곳: `cli._run` 의 `F.sample_measures(…)` 호출(지금 고정 인자 없음) — 입력 읽기 직전에 `time.monotonic()` 과 최대 메모리를 한 번 재서 넘깁니다. 고르는 쪽(`tasks.sample_docs`)은 바뀌지 않음.
+- 판 1 대비 효과: 입력이 표본인 경우 `derive.wall_seconds` 가 작아(0.05~0.34 초, ㉠ 파일럿 measures) 고정 몫이 곧 표본 시간에 가깝고 외삽 시간은 고정 몫 + 작은 기울기로 줄어듦 — derive 의 추정(115~329 초)은 원래 작아서 결정에 영향이 적고, 이 절은 **공통 셈을 다섯 도구가 같게 하려는 것**(§A14.1 V2-04).
+
+### 14.3 판 올림과 tool.toml 갱신안
+
+- `contract_version` **1 → 2**. 이유: 후보 줄에 `title`·학습 기록 `meta.qa` 에 `title` 이 더해져 **산출물 바이트가 바뀌므로**(content_id 가 한 번 바뀜 — 표본 산출물뿐이라 허용). 외삽 고정 몫 부분만이라면 measures 만 바뀌어 판을 올리지 않아도 됨(measures.json 은 content_id 에서 빠짐) — 올리는 까닭은 제목 필드 하나입니다.
+- `[measures].names` 에 `derive.titles` 추가(맨 뒤).
+- `[produces.candidates].postcheck`·`[produces.training].postcheck` 에 `derive.title_policy` 추가(`derive.rederive` 옆 — tool.toml 의 postcheck 이름 목록).
+- `tool.toml` 의 `contract_version` 과 코드 상수 `CONTRACT_VERSION` 을 같은 커밋에서 올립니다(`test_contract_version_matches_code_constant`).
+- 고치지 않는 것: content_id 규칙, `resolved_config` 본문 규칙, 저장 규칙 판 7, `derivation_key` 성분, `run_key` 성분, 소스 digest 규칙(하나도 안 건드림 — 바뀌는 것은 도구 코드·`contract_version` 뿐).
+
+### 14.4 구현 지시(다음 회차 tool-builder — 코드는 이 회차에 쓰지 않음)
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/derive/src/pmodel_derive/tasks.py` | 상수 `TITLE_POLICY`(위 표). `_item`·`_record` 에 선택 인자 `title: str \| None = None`(있으면 후보 줄 `title`, 학습 기록 `meta.qa.title`). `article_docs` 가 `a.title` 을 넘김. `Out` 에 `titles: Counter`(과제 × with/without)와 `measures()` 의 `derive.titles`. |
+| `tools/derive/src/pmodel_derive/typechecks.py`(**공유 사본**) | `_check_items` 의 `title` 형 검사(있으면 비지 않은 str, NFC), `_check_training` 의 `meta.qa.title` 형 검사. `CAND_KEYS` 는 그대로(부분집합 검사라 선택 키는 통과). `DERIVED_KINDS` 는 이미 세 값 — 바꾸지 않음. pbench 사본도 같은 커밋. |
+| `tools/derive/src/pmodel_derive/_frame.py`(**공유 사본**) | `sample_measures(…, by_from_upstream=False)` — 켜면 `inherited` 일 때 `basis.by` 를 상류 `extrapolated_full.basis.by`(최대 ratio 를 낸 입력의 것)로. pbench 사본도 같은 커밋. |
+| `tools/derive/src/pmodel_derive/checks.py` | `post` 에 `derive.title_policy`. |
+| `tools/derive/src/pmodel_derive/cli.py` | `_run`: 입력 읽기 직전의 시각·메모리를 재서 `sample_measures` 에 `fixed_seconds`·`fixed_rss_mb`·`by_from_upstream=True`, `by` 는 입력이 표본이 아닐 때만 `"단위"`. |
+| `tools/derive/src/pmodel_derive/meaning.py`·`__init__.py`·`tools/derive/tool.toml` | `derive.titles` 뜻 문구(이름 목록은 meaning 에서 나옴), `CONTRACT_VERSION = 2`, `contract_version = 2`. |
+| 시험 | `tools/derive/tests/` 에 DV-09~DV-14 와 이 표의 음성 대조. |
+
+**순서 제약**: derive 판 2 는 mix 판 2(mix.md §13)보다 **나중이거나 같은 커밋**이어야 합니다(pbench.md §4.3.1 순서 제약 ②). derive 판 2 의 후보가 먼저 들어가면 판 1 mix 가 `title_answer` 줄이 든 차단목록을 거부합니다.

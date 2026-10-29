@@ -86,7 +86,34 @@ def _outputs(bundle: RecipeBundle, status: dict | None, roles: list[str]) -> dic
     return out if ok else None
 
 
-def completed_outputs(bundle: RecipeBundle, stage: str, run_id: str, *, sample: bool = False) -> dict[str, Path] | None:
+_KNOB_ENV = {  # 시험 손잡이 env. 켜지면 지름길을 타지 않고 산출물 이름에 .test (E4)
+    "hwp2md": ("PMODEL_HWP2MD_BREAK", "PMODEL_HWP2MD_CRASH_AFTER"),
+    "pdf2md": ("PMODEL_PDF2MD_BREAK", "PMODEL_PDF2MD_CRASH_AFTER"),
+    "prep": ("PMODEL_PREP_BREAK",), "mix": ("PMODEL_MIX_BREAK",), "cpt": ("PMODEL_CPT_BREAK",),
+    "eval": ("PMODEL_EVAL_BREAK", "PMODEL_EVAL_ENGINE"), "derive": ("PMODEL_DERIVE_BREAK",),
+    "pbench": ("PMODEL_PBENCH_BREAK",), "ckpt": ("PMODEL_CKPT_BREAK",), "ingest": ("PMODEL_INGEST_BREAK",),
+}
+
+
+def knob_env(tool: str) -> dict[str, str]:
+    """이 프로세스에 켜진 그 도구의 시험 손잡이. 빈 값·0 은 꺼짐."""
+    return {k: v for k in _KNOB_ENV.get(tool, ()) if (v := os.environ.get(k)) and v != "0"}
+
+
+def test_variant(name: str) -> str:
+    """산출물 이름에 갈래 .test 하나(이미 있으면 그대로). 이름 문법은 규칙 판 4 그대로."""
+    return name if name.endswith(".test") else f"{name}.test"
+
+
+def blocked_reuse(outs: dict[str, Path]) -> bool:
+    """시험 손잡이 산출물은 재사용 대상이 아님 — measures 표지 또는 이름 갈래 .test."""
+    for d in outs.values():
+        if len(d.parts) >= 2 and d.parts[-2].endswith(".test") or config.test_knobs_of(d) is not None:
+            return True
+    return False
+
+
+def completed_outputs(bundle: RecipeBundle, stage: str, run_id: str, *, sample: bool = False, taint: bool = False) -> dict[str, Path] | None:
     """이 run 의 끝난 산출물(§5.11.5, D2-0152) — 마지막 전체 attempt 가 공용 완료 판정(attempt_complete)을 통과하면 그 status.json 의
     역할 → 디렉터리. 전체 attempt 가 없으면 도구 단독 실행 규칙(completed + 산출 경로마다 manifest 유효 — executor 의 같은 검사). 그 밖 None."""
     rd = run_dir(bundle, stage, run_id)
@@ -97,6 +124,8 @@ def completed_outputs(bundle: RecipeBundle, stage: str, run_id: str, *, sample: 
         return None
     roles = list(next((r.get("outputs") or {} for r in bundle.stage(stage)["runs"] if r["id"] == run_id), {}))
     outs = _outputs(bundle, _json(rd / ("status.sample.json" if sample else "status.json")), roles)
+    if outs is not None and not taint and blocked_reuse(outs):      # taint=True 는 시험 손잡이 산출물도 돌려줌(status 가 「재사용 안 함」을 알리는 용도)
+        return None
     return outs if outs is not None and (full or all(executor._is_full_valid(d) for d in outs.values())) else None
 
 
@@ -308,8 +337,10 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         last = same[-1] if same else None
         done = bool(same) and kin[-1] is last and executor.attempt_complete(out, last.dir)
         outs = _outputs(bundle, _json(rd / sname), list(plan.outputs)) if done else None
-        # 지름길: 같은 run_key 의 마지막 attempt 가 완료일 때만. 원천을 읽는 run 은 제외(run_key 에 원천 내용 없음 — 도구 캐시가 정함)
-        if outs is not None and plan.source_review is None and not precheck_only:
+        if outs is not None and blocked_reuse(outs):
+            outs = None          # 시험 산출물은 끝났어도 재사용하지 않음(done 은 그대로라 resume 가 안 켜짐)
+        # 지름길: 같은 run_key 의 마지막 attempt 가 완료일 때만. 원천 run 은 제외. 엔진 도구·시험 손잡이는 예외(E2·E4).
+        if outs is not None and plan.source_review is None and not precheck_only and not decl.external_engine and not knob_env(plan.tool):
             _judge(bundle, plan, outs, res, sample=sample, only_missing=True, ar=ar)
             _event(last.dir, plan, "rejudged")
             res.runs.append({"run_id": plan.run_id, "state": "reused", "attempt": last.n, "resumed": False, **_smi(plan),
@@ -337,7 +368,8 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         executor.write_json_once(a / "params.json", {
             "bundle_version": 1, "params": plan.params, **({"source_review": plan.source_review} if plan.source_review else {}),
             "origin": plan.origin, "recipe": {"path": str(rp), "sha256": hashlib.sha256(rp.read_bytes()).hexdigest()},
-            "outputs": plan.outputs, "stage": plan.stage, "run_id": plan.run_id})
+            "outputs": {r: test_variant(n) for r, n in plan.outputs.items()} if knob_env(plan.tool) else plan.outputs,
+            "stage": plan.stage, "run_id": plan.run_id})
         _event(a, plan, "plan", run_key=plan.run_key, resume=resume, **({"sample_inputs": plan.sample_inputs} if plan.sample_inputs else {}))
         if token:
             _event(a, plan, "token_issued", tier=plan.sealed_tier)
@@ -546,6 +578,9 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
         elif same and full[-1] is same[-1] and executor.attempt_complete(bundle.settings.output_dir, same[-1].dir) \
                 and completed_outputs(bundle, stage, plan.run_id, sample=so) is not None:      # 끝남도 공용 판정 하나(§5.11.6 ⑧)
             st, why = "done", "끝남"
+        elif same and full[-1] is same[-1] and executor.attempt_complete(bundle.settings.output_dir, same[-1].dir) and blocked_reuse(
+                completed_outputs(bundle, stage, plan.run_id, sample=so, taint=True) or {}):
+            st, why = "ready", "실행 가능(지난 산출물은 시험 손잡이로 만든 것이라 재사용하지 않음)"
         elif sp := _spent(bundle, plan):
             st, why = "blocked", f"막힘(봉인 이미 엶 — {sp})"
             ss.problems.append(Problem("sealed_already_opened", f"{stage}/{plan.run_id}: {why}", stage, "pmodel show access"))
@@ -662,8 +697,9 @@ def stage_target(bundle: RecipeBundle, stage: str) -> tuple[StageResult, dict]:
     last = sorted((a.dir.joinpath("handle.json").stat().st_mtime, a.plan) for s in _upstream(bundle, stage)
                   for r in bundle.stage(s).get("runs") or [] for a in _kin(executor.Executor.detect(run_dir(bundle, s, r["id"])), True)[-1:]
                   if completed_outputs(bundle, s, r["id"], sample=True))
-    if not last:
-        return stage_status(bundle, stage), {}
+    full = stage_status(bundle, stage)
+    if not last or full.state == "done":      # 전체 실행이 이미 끝났으면 옛 표본 사슬로 되돌리지 않음
+        return full, {}
     opt = {k: last[-1][1].get(k) for k in ("sample", "limit") if last[-1][1].get(k) is not None}
     ss, o = StageResult(stage), _sample_opt(opt)
     plans = _plans(bundle, stage, ss, run_ids=None, accept_risk=None, **{"sample": opt.get("sample"), "limit": opt.get("limit")})

@@ -40,14 +40,31 @@ def _name(bundle: dict[str, Any], role: str) -> str:
 
 
 def _measures(
-    t0: float, extra: dict[str, Any], sample: dict[str, Any] | None, inputs: list[F.Input], by: str
+    t0: float,
+    extra: dict[str, Any],
+    sample: dict[str, Any] | None,
+    inputs: list[F.Input],
+    by: str,
+    *,
+    fixed_at: float | None = None,
+    fixed_rss_mb: float | None = None,
+    by_from_upstream: bool = False,
 ) -> dict[str, Any]:
-    """measures 전부 — 해당 없는 것은 null. 외삽은 공통 §A3 ③ 꼴(pbench 둘 = holds_units — 단위 전부를 메모리에 둠)."""
+    """measures 전부 — 해당 없는 것은 null. 외삽은 고정 몫을 뺀 뒤 비율을 곱한다(판 2)."""
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m.update(extra)
+    fixed_s = None if fixed_at is None else round(fixed_at - t0, 3)
     m.update(
         F.sample_measures(
-            prefix="pbench", sample=sample, inputs=inputs, by=by, memory_rule="holds_units", t0=t0
+            prefix="pbench",
+            sample=sample,
+            inputs=inputs,
+            by=by,
+            memory_rule="holds_units",
+            t0=t0,
+            fixed_seconds=fixed_s,
+            fixed_rss_mb=fixed_rss_mb,
+            by_from_upstream=by_from_upstream,
         )
     )
     return m
@@ -86,7 +103,15 @@ def run_ids(
     per_input, sources = U.read_inputs(ins)
     res = U.build(per_input, sources, p)
     header = U.registry_header(p, ins, sources, res.counts)
-    measures = _measures(t0, {**res.measures, "pbench.ledger": res.ledger}, res.sample, ins, "문서")
+    measures = _measures(
+        t0,
+        {**res.measures, "pbench.ledger": res.ledger},
+        res.sample,
+        ins,
+        "단위",
+        fixed_at=res.fixed_at,
+        fixed_rss_mb=res.fixed_rss_mb,
+    )
 
     def write(d: Path) -> None:
         F.write_sharded(d / "units", res.units)
@@ -146,6 +171,7 @@ def holdout_build(
         )
         for i, r in enumerate(p.external)
     ]
+    t_before, rss_before = H.stamp()
     crow = [(c.role, list(F.iter_shards(c.dir / "items"))) for c in cands]
     erow = [(e.role, list(F.iter_shards(e.dir / "records"))) for e in exts]
     pool = {r["id"]: r["answer"]["text"] for _, rows in crow for r in rows}
@@ -154,6 +180,8 @@ def holdout_build(
             it, _why = H.external_item(r)
             if it is not None:
                 pool[it["id"]] = it["answer"]["text"]
+    reg_units = list(F.iter_shards(reg.dir / "units"))
+    t_after, rss_after = H.stamp()
     is_sample = any(M.is_sample_artifact(c.manifest, c.dir) for c in cands + exts)
     meta = (
         [{"role": "candidates", "content_id": c.content_id} for c in cands]
@@ -163,11 +191,16 @@ def holdout_build(
     built = H.build(
         crow,
         erow,
-        list(F.iter_shards(reg.dir / "units")),
+        reg_units,
         p,
         inputs_are_sample=is_sample,
         inputs_meta=meta,
     )
+    # 표본 입력을 이어받으면 읽기 시작 전이 고정 몫. 아니면 입력을 다 읽은 직후.
+    if is_sample:
+        built.fixed_at, built.fixed_rss_mb = t_before, rss_before
+    else:
+        built.fixed_at, built.fixed_rss_mb = t_after, rss_after
     return built, pool, {"candidates": cands, "registry": [reg], "external": exts}
 
 
@@ -185,12 +218,16 @@ def run_holdout(
     params = p.model_dump(mode="json")
     seed_tiers = [t for t in ("easy", "main") if t in p.tiers]
     n_items = sum(len(v) for v in built.suites.values())
+    n_title = C.n_titled(built.suites)
     measures = _measures(
         t0,
         {**built.measures, "pbench.ledger": built.ledger},
         built.sample,
         ins["candidates"] + ins["registry"] + ins["external"],
-        "문항",
+        "후보 묶음",
+        fixed_at=built.fixed_at,
+        fixed_rss_mb=built.fixed_rss_mb,
+        by_from_upstream=True,  # PB-24 — 표본 입력을 이어받으면 basis.by 는 상류의 것(ids 는 켜지 않음)
     )
     outcomes = []
     for role, tier in (("suite_easy", "easy"), ("suite_main", "main")):
@@ -217,7 +254,12 @@ def run_holdout(
             d / "blocklist.json",
             {
                 "norm_version": N.NORM_VERSION,
-                "key_rule": N.KEY_RULE,
+                "key_rule": N.KEY_RULE
+                + (
+                    N.TITLE_KEY_RULE
+                    if any(r["kind"] == "title_answer" for r in built.derived)
+                    else ""
+                ),
                 "layers": {"ids": len(built.ids), "derived": len(built.derived)},
                 "inputs": built.suite_json["main"]["inputs"],
             },
@@ -235,7 +277,7 @@ def run_holdout(
             parents,
             rights,
             write_bl,
-            lambda d: C.post_blocklist(d, out, n_items, len(built.ids)),
+            lambda d: C.post_blocklist(d, out, n_items, len(built.ids), n_title),
         )
     )
     hits = {}

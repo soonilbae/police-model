@@ -274,6 +274,20 @@ def check_text_jsonl(
     return r
 
 
+_LANG2 = re.compile(r"^[a-z]{2}$")
+
+
+def raw_origin_optional_problems(origin: dict) -> list[str]:
+    """raw_files origin 의 선택 키(types.toml raw_files entry.required_fields — 있을 때만 값, null·빈 글 금지):
+    lang = ISO 639-1 두 글자 소문자, record_id = 비지 않은 str(생산자 ingest 계약 판 8 §13.5)."""
+    bad = []
+    if "lang" in origin and not (isinstance(origin["lang"], str) and _LANG2.match(origin["lang"])):
+        bad.append(f"origin.lang={origin['lang']!r}")
+    if "record_id" in origin and not (isinstance(origin["record_id"], str) and origin["record_id"]):
+        bad.append(f"origin.record_id={origin['record_id']!r}")
+    return bad
+
+
 def check_raw_files(
     art: Path, types_toml: Path, *, corpus_dir: Path | None, source_key: str | None
 ) -> dict[str, list[str]]:
@@ -317,6 +331,8 @@ def check_raw_files(
             bad.append("sha256")
         if not isinstance(o.get("origin"), dict):
             bad.append("origin")
+        else:
+            bad += raw_origin_optional_problems(o["origin"])
         if not isinstance(o.get("attached_to"), list):
             bad.append("attached_to")
         if (
@@ -376,6 +392,9 @@ def check_raw_files(
             )
         if tri.get("route") is not None and tri["route"] not in en.get("route", []):
             r["entry.enums"].append(f"{where}: route {tri['route']!r} 닫힌 목록 밖")
+        rtm = tri.get("relevance_tier_meta")
+        if rtm is not None and rtm not in en.get("relevance_tier_meta", []):
+            r["entry.enums"].append(f"{where}: relevance_tier_meta {rtm!r} 닫힌 목록 밖")
         rights.add(o.get("rights_ref"))
         if tri.get("convert") is True and tri.get("route") not in ("hwp2md", "pdf2md"):
             r["triage.route_consistent"].append(

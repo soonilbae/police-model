@@ -6,6 +6,7 @@ from __future__ import annotations
 import prep_fixture as F
 import pytest
 from pmodel_prep import textrules as T
+from pmodel_prep.rules import ANNEX_FORM_REASON, clean_doc
 
 MULTI = F.load_upstream_module().FINE_TABLE  # 「기록 누락 / (반복)」 두 줄 칸 — multiline_cell
 FINE = F.load_upstream_module().box_table(
@@ -157,3 +158,39 @@ def test_dialect_catches_broken_table():
     bad = "| a | b |\n| --- | --- |\n| 1 |\n"
     assert any(p.startswith("(c)") for p in T.dialect_problems(bad))
     assert T.dialect_problems("```text\n열린 채") == ["(b) 코드 울타리 짝이 맞지 않음"]
+
+
+def _annex_rec(doc_kind: str, *, gu: str | None = None, triage: str | None = None) -> dict:
+    src: dict = {}
+    if gu is not None:
+        src["별표구분"] = gu
+    return {
+        "id": "t:1",
+        "text": "본문",
+        "source": "law",
+        "metadata": {
+            "doc_kind": doc_kind,
+            "src": src,
+            "triage": {"exclude_reason": triage} if triage else {},
+        },
+    }
+
+
+def _excl(rec: dict) -> str | None:
+    out, _st = clean_doc(rec, pii_mask=[], pii_keep=[], box_convert=False)
+    return out["labels"]["exclude_reason"]
+
+
+def test_pr13_annex_form():
+    """D2-0247: 별표만 학습, 서식은 annex_form, 부칙은 넣음. 상류 empty_body 가 앞선다."""
+    assert _excl(_annex_rec("law_annex", gu="별표")) is None
+    assert _excl(_annex_rec("admrul_annex", gu="별표")) is None
+    assert _excl(_annex_rec("law_annex", gu="서식")) == ANNEX_FORM_REASON
+    assert _excl(_annex_rec("law_annex", gu="별지")) == ANNEX_FORM_REASON
+    assert _excl(_annex_rec("admrul_annex", gu="부록")) == ANNEX_FORM_REASON
+    assert _excl(_annex_rec("law_annex", gu="도식")) == ANNEX_FORM_REASON
+    assert _excl(_annex_rec("law_addenda")) is None
+    assert _excl(_annex_rec("admrul_addenda")) is None
+    assert _excl(_annex_rec("law_main")) is None
+    assert _excl(_annex_rec("law_annex", gu="서식", triage="empty_body")) == "empty_body"
+    assert _excl(_annex_rec("law_annex")) is None  # 별표구분 없음 → 별표로 침

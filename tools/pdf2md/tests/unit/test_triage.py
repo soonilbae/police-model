@@ -71,14 +71,28 @@ def test_legacy_rule_only_when_revive_false(built: dict) -> None:
     assert set(exp["legacy"]["flags_include"]) <= set(r.flags)
     assert {str(k): v for k, v in r.excluded.items()} == exp["legacy"]["pages_excluded"]
     assert r.legacy["scanned"] is True and r.kept == []
-    assert _classify(p, replace(CFG, revive_prior_ocr_only=True)).file_class == "text"
-    # D2-0190 ③: 새 규칙이 이미 파일째 빼는 파일에도 flag 는 붙고, 판정·제외 사유는 앞선 것 그대로
+    # 계약 판 2(D2-0223 ⑤): true 에서도 옛 규칙을 계산하고 flag 를 붙이되 판정은 바꾸지 않음
+    r_true = _classify(p, replace(CFG, revive_prior_ocr_only=True))
+    assert r_true.file_class == "text", "true 모드에서 판정을 prior_ocr_only 로 바꾸지 않아야 함"
+    assert "prior_ocr_only" in r_true.flags, "true 모드에서도 prior_ocr_only flag 가 붙어야 함"
+    assert r_true.legacy is not None and r_true.legacy["scanned"] is True, (
+        "true 모드에서도 legacy 계산"
+    )
+    assert r_true.kept != [], "true 모드에서는 파일을 변환해야 함"
+    # D2-0190 ③: 새 규칙이 이미 파일째 빠지는 파일에도 flag 는 붙고, 판정·제외 사유는 앞선 것 그대로
     r2 = _classify(built["scan_only"][0], replace(CFG, revive_prior_ocr_only=False))
     assert r2.file_class == "scan_only" and r2.exclude_reason == "ocr_only"
     assert "prior_ocr_only" in r2.flags and r2.legacy["scanned"] is True
+    # S-legacy-flag: true 모드에서도 scan_only 파일에 flag 붙음(판정은 그대로)
+    r2t = _classify(built["scan_only"][0], replace(CFG, revive_prior_ocr_only=True))
+    assert r2t.file_class == "scan_only" and r2t.exclude_reason == "ocr_only"
+    assert "prior_ocr_only" in r2t.flags
     # 옛 규칙에 안 걸리는 정상 파일은 flag 없음
     r3 = _classify(built["two_column"][0], replace(CFG, revive_prior_ocr_only=False))
     assert r3.file_class == "text" and "prior_ocr_only" not in r3.flags and r3.legacy is not None
+    # true 모드에서도 옛 규칙에 안 걸리는 정상 파일은 flag 없음
+    r3t = _classify(built["two_column"][0], replace(CFG, revive_prior_ocr_only=True))
+    assert r3t.file_class == "text" and "prior_ocr_only" not in r3t.flags and r3t.legacy is not None
 
 
 def test_thresholds_come_from_config(built: dict) -> None:

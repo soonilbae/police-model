@@ -65,7 +65,7 @@ def sample_measure(params: Any, corpus: Path, located: list[Path], picked: list[
 
 
 def sidecar_paths(params: Any) -> list[str]:
-    """정체성 입력이 되는 작은 보조 파일(§12.6) — join 색인·첨부 색인·split 색인. corpus 기준 경로."""
+    """정체성 입력이 되는 작은 보조 파일(§12.6) — join 색인·첨부 색인·split 색인·meta_index. corpus 기준 경로."""
     out = []
     if getattr(params, "join", None) is not None:
         out.append(params.join.index)
@@ -73,6 +73,8 @@ def sidecar_paths(params: Any) -> list[str]:
         out.append(params.attachments.index)
     if getattr(params, "split_index", None) is not None:
         out.append(params.split_index.path)
+    if getattr(params, "meta_index", None) is not None:
+        out.append(params.meta_index.path)
     return out
 
 

@@ -567,8 +567,10 @@ def test_ux2_tool_error_class_reaches_exit_code_and_status(tmp_path):
     assert (r.rc, r.codes) == (3, ["environment"]), r.stdout
     assert (
         "engine_missing" in r.doc["problems"][0]["message"]
-        and "환경을 만듭니다" in r.doc["problems"][0]["message"]
-    )
+    )  # §5.18.1: 무엇이 = 오류 이름 + 도구 message
+    assert (
+        "환경을 만듭니다. 그 뒤 같은 명령" in r.doc["problems"][0]["next"]
+    )  # 다음에 무엇을 = recovery 전문(첫 문장만이 아님)
     assert "지난 시작 전 검사 실패 engine_missing: 환경을 만듭니다" in _status_reasons(root, "make")
     r = _run(
         root, "run", "make", "--run", "easy", extra_env=env

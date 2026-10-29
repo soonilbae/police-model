@@ -65,7 +65,7 @@ def test_page_and_file_class(fx_dir, name):
 
 
 def test_legacy_rule_only_when_revive_false(fx_dir):
-    """S-legacy: revive_prior_ocr_only = false → ocr_only + prior_ocr_only, null → 변환. 긴 쪽 대조 문서는 둘 다 변환."""
+    """S-legacy(판 2): false → ocr_only + prior_ocr_only, true → 변환 + flag prior_ocr_only(D2-0223 ⑤), null → 변환·flag 없음."""
     e = L.expect()
     _, r_false = _classify(fx_dir / e["legacy_short"]["file"], revive_prior_ocr_only=False)
     _, r_null = _classify(fx_dir / e["legacy_short"]["file"], revive_prior_ocr_only=None)
@@ -76,12 +76,21 @@ def test_legacy_rule_only_when_revive_false(fx_dir):
     assert set(leg["flags_include"]) <= set(r_false.flags), r_false.flags
     assert {str(k): v for k, v in r_false.excluded.items()} == leg["pages_excluded"]
     assert r_false.kept == []
-    for r in (r_null, r_true):
-        assert (
-            r.exclude_reason is None
-            and "prior_ocr_only" not in r.flags
-            and r.kept == list(range(1, 11))
-        )
+    # null: 옛 규칙 계산 안 함 — flag 없음, legacy = None(D2-0223 ⑤)
+    assert (
+        r_null.exclude_reason is None
+        and "prior_ocr_only" not in r_null.flags
+        and r_null.kept == list(range(1, 11))
+        and r_null.legacy is None
+    ), r_null
+    # true(판 2): 옛 규칙 계산해 flag 붙임, 판정은 바꾸지 않음(되살림 — D2-0223 ⑤, S-legacy 판 2)
+    assert (
+        r_true.exclude_reason is None
+        and "prior_ocr_only" in r_true.flags
+        and r_true.kept == list(range(1, 11))
+        and r_true.legacy is not None
+        and r_true.legacy["scanned"] is True
+    ), r_true
     assert long_false.exclude_reason is None and long_false.kept == [1, 2], long_false
 
 

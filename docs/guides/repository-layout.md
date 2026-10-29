@@ -1,6 +1,6 @@
 # police-model 저장소 디렉터리 구성 (2026-10-14, 2026-10-15 갱신)
 
-> **v2.1 갱신(2026-10-14)**: lock 은 도구별이 아니라 **이미지 단위**(`containers/<image>/uv.lock`)이고, 도구별 SemVer·릴리스 workflow·문서 사이트·CITATION·SECURITY 는 배포 전환 시로 미룹니다(D2-0012). 지금은 단일 버전 + git sha 입니다. 결정 장부의 정본은 `recipes/police/ledger/decisions.jsonl` 하나이고, 열린 결정은 `docs/decisions/open.md` 입니다.
+> **v2.1 갱신(2026-10-14)**: lock 은 도구별이 아니라 **이미지 단위**(`containers/<image>/uv.lock`)이고, 도구별 SemVer·릴리스 workflow·문서 사이트·CITATION·SECURITY 는 배포 전환 시로 미룹니다(D2-0012). 도구 판 숫자는 도구마다 tool.toml 이 정하고, 저장소의 판은 git sha 입니다(재해석 D2-0239 ②). 결정 장부의 정본은 `recipes/police/ledger/decisions.jsonl` 하나이고, 열린 결정은 `docs/decisions/open.md` 입니다.
 >
 > GitHub 업로드를 전제로, 설계 문서 [`architecture.md`](../design/architecture.md) 의 13개 모듈(D2-0006)을 담을 저장소 구성을 정합니다.
 > 사람 요청: **문서는 `docs/` 에 모으고, 모듈별로 디렉터리를 둔다.** 그리고 **필요한 데이터·코드·문서는 모두 프로젝트 디렉터리(`/DATA/police-model`) 안에 둔다. v1(`dsm/`)은 참고용일 뿐 고려 대상이 아니다**(D2-0007).
@@ -153,7 +153,7 @@
 
 | 파일 | 내용 | 근거 |
 |---|---|---|
-| `pyproject.toml` | 배포명 `pmodel-<모듈>`, import `pmodel_<모듈>`, CLI `pmodel-<모듈>`, 판은 **저장소 단일 버전 + git sha**(모듈별 SemVer 는 배포 전환 시, D2-0012). `pmodel-core` 에만 범위 의존 | langchain(범위 의존), llama_index(배포명 규칙) |
+| `pyproject.toml` | 배포명 `pmodel-<모듈>`, import `pmodel_<모듈>`, CLI `pmodel-<모듈>`, 판 숫자는 **도구마다**(tool.toml `[tool] version` 과 같은 값 — 도구 안 일치는 계약 시험이 대조), 저장소의 판은 git sha. 도구별 릴리스 절차(SemVer 태그·릴리스 흐름)는 없음(D2-0012, 재해석 D2-0239 ②). `pmodel-core` 에만 범위 의존 | langchain(범위 의존), llama_index(배포명 규칙) |
 | `tool.toml` | consumes / produces(타입은 `types.toml` 이름만) / parameters(스키마만, 값 없음) / measures / errors / image / smoke | Nemotron `step.toml` |
 | `configs/default.yaml` · `configs/tiny.yaml` | 도메인 중립 기본값. tiny 는 default 를 상속하고 **배선 검증 전용**(품질 주장 금지). **엔진 없는 도구는 생략 가능** — 기본값의 정본은 pydantic 파라미터 모델(설계 §6.6)이고 smoke 는 합성 fixture 로 돎(예: ingest). 엔진 프로파일이 필요한 도구만 둠(2026-10-22 조율자 결정 D2-0141) | Nemotron `tiny.yaml` |
 | `src/pmodel_<모듈>/engines/` | 엔진을 갈아 끼우는 자리(예: cpt 의 `hf`·`megatron`·`stub`). 무거운 엔진이 있는 모듈은 `stub` 엔진을 둠. 엔진이 없는 모듈(ingest)은 `engines/` 디렉터리를 두지 않고 tool.toml 의 `[engines.builtin]` 하나로 tiny fixture 를 그대로 돌림(어댑터 레지스트리는 `adapters/`) | v1 stub 엔진 규약 |
@@ -176,7 +176,7 @@
 | uv workspace | **member**: `packages/*` 와 도구 패키지(코드). **실행 환경 lock 은 이미지 단위**(`containers/<image>/uv.lock`): data-cpu · extract-gpu · vllm · train-hf · (train-megatron) · rl. 같은 이미지를 쓰는 도구는 lock 하나를 공유 |
 | 이미지 ↔ 모듈 | 각 `tool.toml` 의 `image =` 가 정본입니다. data-cpu · extract-gpu · vllm · train-hf · train-megatron · rl |
 | 외부 프레임워크 | NeMo-RL, Megatron-Bridge 등은 **서브모듈로 넣지 않고** 이미지 태그와 commit 을 `containers/versions.lock` 에 고정합니다 |
-| 판 | **지금은 저장소 단일 버전 + git sha**(D2-0012). 산출물 manifest 에 `tool`·`tool_version`·`git_sha`·`image_digest` 를 기록. 모듈별 SemVer·태그(`pmodel-ingest/v0.2.1`)는 배포 전환 시 |
+| 판 | **도구별 릴리스 절차(SemVer 태그·릴리스 흐름)는 없음. 도구 판 숫자는 도구마다 tool.toml 이 정하고 산출물 정체에 들어가며(resolved_config 의 `tool_version`), 저장소의 판은 git sha**(D2-0012, 재해석 D2-0239 ②). 그래서 도구마다 판이 다를 수 있음(예: measure 셈법을 바꾼 도구만 올림 — D2-0234 ⑦). 산출물 manifest 에 `tool`·`tool_version`·`git_sha`·`image_digest` 를 기록. 모듈별 SemVer·태그(`pmodel-ingest/v0.2.1`)는 배포 전환 시 |
 | 인스턴스 판 고정 | `recipes/police/recipe.yaml#requires` 에 pmodel-core 와 각 도구의 판을 고정합니다(verl `REQUIRED_VERL.txt` 방식) |
 | 배포 | PoC 단계에서는 PyPI 에 올리지 않습니다. GitHub Release 와 내부 wheel 만 씁니다 |
 

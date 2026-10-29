@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: T201 — 음성 대조 출력 증거
 """tool.toml 계약(설계 §6.2·§6.6, D2-0031·0042·0048): 모양, 타입 존재, postcheck ⊇ 경계 검사,
 [parameters] ↔ pydantic Params 일치, smoke 예산."""
 
 from __future__ import annotations
 
 import importlib
+import re
+import shutil
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -34,13 +39,96 @@ def test_postcheck_covers_type_boundary_checks(td, registry):
     assert not probs, "\n".join(probs)
 
 
+def _init_version(td: Path, *, allow_import: bool = True) -> str | None:
+    """src/pmodel_<이름>/__init__.py 의 __version__ — 글자 그대로면 읽고, 다른 상수에서 오면(예 TOOL_VERSION) 설치된 패키지를
+    별도 프로세스로 import 해 읽음(이 프로세스의 import 상태를 건드리지 않음)."""
+    pkg = f"pmodel_{td.name}"
+    m = re.search(
+        r'^__version__\s*=\s*"([^"]+)"',
+        (td / "src" / pkg / "__init__.py").read_text(encoding="utf-8"),
+        re.M,
+    )
+    if m:
+        return m.group(1)
+    if not allow_import:
+        return None
+    r = subprocess.run(
+        [sys.executable, "-c", f"import {pkg}; print({pkg}.__version__)"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else None
+
+
+def _toml(p: Path) -> dict:
+    """캐시 없이 읽음(repo.load_toml 은 경로로 캐시 — 음성 대조가 같은 파일을 고쳐 다시 읽음)."""
+    return tomllib.loads(p.read_text(encoding="utf-8"))
+
+
+def tool_version_problems(td: Path, lock: Path, *, allow_import: bool = True) -> list[str]:
+    """D2-0239 ②: 도구 판은 그 도구의 tool.toml [tool].version 이 정하고, pyproject [project].version·__init__.__version__·
+    uv.lock 의 그 패키지 판이 모두 같아야 함(도구끼리는 달라도 됨). 없음은 같음으로 세지 않음."""
+    want = _toml(td / "tool.toml").get("tool", {}).get("version")
+    pp = _toml(td / "pyproject.toml").get("project", {})
+    lock_v = {p["name"]: p.get("version") for p in _toml(lock).get("package", [])}.get(
+        pp.get("name")
+    )
+    got = {
+        "pyproject": pp.get("version"),
+        "__init__": _init_version(td, allow_import=allow_import),
+        "uv.lock": lock_v,
+    }
+    if not want:
+        return ["tool.toml [tool].version 없음"]
+    return [f"{k} 판 {v!r} ≠ tool.toml {want!r}" for k, v in got.items() if v != want]
+
+
 @pytest.mark.parametrize("td", TOOLS, ids=lambda p: p.name)
 def test_tool_version_matches_pyproject(td):
-    doc = repo.load_toml(td / "tool.toml")
-    pp = repo.load_toml(td / "pyproject.toml")
-    assert doc["tool"]["version"] == pp["project"]["version"], (
-        "tool.toml [tool].version ≠ pyproject version"
-    )
+    """도구 안 판 일관 — tool.toml ↔ pyproject ↔ __init__ ↔ uv.lock."""
+    probs = tool_version_problems(td, ROOT / "uv.lock")
+    assert not probs, probs
+
+
+def test_tool_versions_may_differ_between_tools():
+    """D2-0239 ②: 도구끼리 판이 달라도 됨 — 지금 저장소의 판 분포를 보여 주고, 각 도구 안 일관만 요구."""
+    vs = {td.name: repo.load_toml(td / "tool.toml")["tool"]["version"] for td in TOOLS}
+    print("도구별 판:", vs)
+    assert all(vs.values())
+
+
+@pytest.mark.parametrize("where", ["tool.toml", "pyproject.toml", "__init__.py", "uv.lock"])
+def test_negative_tool_version_drift_caught(tmp_path, where):
+    """음성 대조: 도구 사본(ckpt — __init__ 이 글자 그대로)에서 한 곳의 판만 바꾸면 위 판정이 잡음."""
+    src = ROOT / "tools" / "ckpt"
+    td = tmp_path / "tools" / "ckpt"
+    for rel in ("tool.toml", "pyproject.toml", "src/pmodel_ckpt/__init__.py"):
+        (td / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / rel, td / rel)
+    lock = tmp_path / "uv.lock"
+    shutil.copy2(ROOT / "uv.lock", lock)
+    assert tool_version_problems(td, lock, allow_import=False) == [], "사본 준비 오류"
+    cur = _toml(td / "tool.toml")["tool"]["version"]
+    if where == "uv.lock":
+        text = lock.read_text(encoding="utf-8")
+        new = re.sub(r'(name = "pmodel-ckpt"\nversion = ")[^"]+', r"\g<1>9.9.9", text, count=1)
+        assert new != text
+        lock.write_text(new, encoding="utf-8")
+    else:
+        f = {
+            "tool.toml": td / "tool.toml",
+            "pyproject.toml": td / "pyproject.toml",
+            "__init__.py": td / "src/pmodel_ckpt/__init__.py",
+        }[where]
+        text = f.read_text(encoding="utf-8")
+        pat = r'(\bversion\s*=\s*")' if where != "__init__.py" else r'(__version__\s*=\s*")'
+        new = re.sub(pat + re.escape(cur), r"\g<1>9.9.9", text, count=1)
+        assert new != text, f"{where} 에서 판 줄을 못 찾음"
+        f.write_text(new, encoding="utf-8")
+    probs = tool_version_problems(td, lock, allow_import=False)
+    print(f"음성 대조[{where} 판만 바꿈] →", probs)
+    assert probs
 
 
 def test_smoke_budget_sum():

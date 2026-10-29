@@ -230,7 +230,8 @@ SOURCE_RENAMED = {"adapter": "adapter", "location": "inputs", "id_fields": "id_f
 #: 있을 때만 같은 이름의 파라미터로 옮기는 키(R3: QA 원천의 origin_method·origin_model·qa_id_fields·out_of_scope_subsets,
 #: D2-0061·D2-0072 ①; R5: 검토 수준·구성요소 출처·제3자 표지·등록만 하위·split 색인 — 생산자 계약 판 7).
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
-                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index")
+                      "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
+                      "meta_index")
 #: 파라미터로 가지 않는 키 — resolved_config source_review 로 가는 것과 기록용.
 SOURCE_REVIEW_KEYS = ("pending_human_decision", "basis")
 SOURCE_INFO_KEYS = ("format", "retention", "cutoff", "license", "terms_url", "terms_sha256", "basis_note")
@@ -267,8 +268,11 @@ def _check_source_entry(key: str, e: Mapping[str, Any], problems: list[str]) -> 
     loc = e.get("location")
     if not (isinstance(loc, list) and loc and all(isinstance(x, str) and x for x in loc)):
         problems.append(f"{at}: location 은 비지 않은 문자열 목록(corpus_dir 기준 상대 glob)이어야 함 (값 {loc!r})")
-    elif any(x.startswith("/") for x in loc):
-        problems.append(f"{at}: location 에 절대경로 — corpus_dir 기준 상대 glob 만 씀")
+    else:
+        for x in loc:
+            r = _relative_path_problem(x)
+            if r is not None:
+                problems.append(f"{at}: location {x!r} — {r}")
     for a in RIGHT_ACTIONS:
         if a in e and e[a] not in RIGHT_LEVELS:
             problems.append(f"{at}: {a} = {e[a]!r} ∉ {{{', '.join(RIGHT_LEVELS)}}}")
@@ -294,6 +298,8 @@ def _check_source_entry(key: str, e: Mapping[str, Any], problems: list[str]) -> 
     for k in ("attachments", "join"):
         if k in e and not isinstance(e[k], Mapping):
             problems.append(f"{at}: {k} 는 표여야 함 (값 {e[k]!r})")
+    if "meta_index" in e:
+        problems += _meta_index_problems(at, e.get("meta_index"))
 
 
 def load_sources(path: Path, *, strict: bool = False) -> SourceRegistry:
@@ -398,6 +404,8 @@ REVIEW_REQUIRED_METHODS = ("llm_permitted", "llm_assisted")
 REVIEW_KEYS = ("level", "by", "coverage")
 SPLIT_INDEX_KEYS = ("path", "sha256", "key_column", "split_column", "subset_column", "split_map")
 SPLIT_INDEX_OPTIONAL = ("subset_column",)
+#: meta_index 의 닫힌 키(§13.4 ①·§13.10 표·spine.md §4 R5).
+META_INDEX_KEYS: frozenset[str] = frozenset({"path", "sha256", "source"})
 #: split 색인 자리 — 원천 디렉터리(location 의 고정 앞부분이나 그 위) 아래의 반입 파일 목록.
 SPLIT_INDEX_TAIL = ("_intake", "members.tsv")
 #: 닫힌 목록 이름(types.toml 의 enums) — 값은 사전에서 읽는다(spine 에 값을 두지 않음).
@@ -511,6 +519,43 @@ def check_run_source(decl: ToolDecl, reg: SourceRegistry, key: str, params: Mapp
                        f"(등록만 = 언제나 등록만, 범위 밖 = 사람이 include 로 바꿀 수 있음)")
     if "split_index" in e:
         out += _split_index_problems(at, e.get("split_index"), e.get("location"))
+    return out
+
+
+def _relative_path_problem(val: str) -> str | None:
+    """절대경로이거나 '..' 성분을 가지면 이유 문자열 반환, 그렇지 않으면 None.
+
+    빈 문자열 여부는 호출 전에 따로 검사한다.
+    location 항목·meta_index.path 가 공유한다(같은 기준·같은 함수, D2-0054).
+    """
+    sp = PurePosixPath(val)
+    if sp.is_absolute():
+        return "절대경로 — corpus_dir 기준 상대경로만 씀"
+    if ".." in sp.parts:
+        return "'..' 성분 포함 — 상위 디렉터리 탈출 금지"
+    return None
+
+
+def _meta_index_problems(at: str, mi: Any) -> list[str]:
+    """meta_index 꼴 검사 — 로드 시점(§13.4 ①·spine.md §4 R5). 빈 목록 = 맞음.
+
+    꼴: `{path: str, sha256: 64자리 소문자 hex, source: str}`. 그 밖 키 거부.
+    path 는 corpus_dir 기준 상대경로여야 한다(절대경로·'..' 성분 거부).
+    """
+    if not isinstance(mi, Mapping) or set(mi) != META_INDEX_KEYS:
+        return [f"{at}: meta_index 는 {{{', '.join(sorted(META_INDEX_KEYS))}}} 세 키의 표여야 함 (값 {mi!r})"]
+    out = []
+    if not isinstance(mi["path"], str) or not mi["path"]:
+        out.append(f"{at}: meta_index.path 는 비어 있지 않은 문자열 (값 {mi['path']!r})")
+    else:
+        reason = _relative_path_problem(mi["path"])
+        if reason is not None:
+            out.append(f"{at}: meta_index.path = {mi['path']!r} — {reason}")
+    sha = mi["sha256"]
+    if not isinstance(sha, str) or len(sha) != 64 or not sha or set(sha) - set("0123456789abcdef"):
+        out.append(f"{at}: meta_index.sha256 는 소문자 64 hex (값 {sha!r})")
+    if not isinstance(mi["source"], str) or not mi["source"]:
+        out.append(f"{at}: meta_index.source 는 비어 있지 않은 문자열 (값 {mi['source']!r})")
     return out
 
 

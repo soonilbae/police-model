@@ -761,7 +761,7 @@ MUTATIONS = [
     (
         "§5.11.6 ⑧ 끝남 판정을 attempt_complete 만으로 되돌림(역할 빠진 완료를 끝남으로)",
         "runner.py",
-        " \\\n                and completed_outputs(bundle, stage, plan.run_id) is not None:",
+        " \\\n                and completed_outputs(bundle, stage, plan.run_id, sample=so) is not None:",
         ":",
         [T + "test_p0_cli_r1.py"],
         "completed_without_output_role",

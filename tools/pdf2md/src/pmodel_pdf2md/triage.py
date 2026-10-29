@@ -154,7 +154,10 @@ le les des du et est qui dans pour pas sur au par plus ce sont avec der die das 
 STOP = frozenset(_STOP_TEXT.split())
 SPACE_GLYPH_CHARS = "".join(
     map(chr, (0x01, 0x02, 0x03, 0xFFFE, 0xFFFF))
-)  # §3.4.2 공백 글리프 표(쪽 판정·병합 공통)
+)  # §3.4.2 공백 글리프 표(쪽 판정·병합 공통). 정본 한 곳(D2-0185 ⑧) — 병합·검사가 여기서 가져감.
+# 계약 판 2 줄끝 하이픈 예외(§3.4.2 ②): FPDFText_IsHyphen = 1 인 글자(pdfium U+0002)는 textlayer._chars 가
+# '-' 로 바꿔 PageLayer.text 에 넣음 → 이 정규화·c01 셈에서는 공백 글리프 U+0002 로 보이지 않음.
+# 표시 없는 U+0002 는 여전히 공백 글리프로 정규화됨(census §5 와 같음).
 _SPACE_GLYPHS = re.compile("[" + re.escape(SPACE_GLYPH_CHARS) + "]")
 
 
@@ -490,7 +493,8 @@ def _page_stats(layer: PageLayer, m: dict[str, Any]) -> dict[str, Any]:
         "pua": m["pua"],
         "c01": sum(
             layer.text.count(c) for c in SPACE_GLYPH_CHARS
-        ),  # 공백으로 바꾼 공백 글리프 수(원문 기준)
+        ),  # 공백으로 바꾼 공백 글리프 수(원문 기준). 줄끝 하이픈 표시(FPDFText_IsHyphen=1)는 textlayer 가 '-' 로 바꿔
+        # layer.text 에 넣으므로 U+0002 로 세이지 않음(계약 판 2 — space_glyph_to_space 가 아닌 line_ends.hyphen_breaks 로 셈)
         "nul": layer.text.count("\x00"),
         "ctl": m["ctl"],
     }
@@ -553,12 +557,18 @@ def classify(layers: Sequence[PageLayer], cfg: TriageConfig, script: str) -> Tri
     legacy = None
     flags: list[str] = []
     prior_hit = False
-    if cfg.revive_prior_ocr_only is False and verdict != "broken":
-        # D2-0190 ③(문서 판 1.6): 옛 규칙에 걸리면 **언제나** flag prior_ocr_only. 새 규칙으로 이미 파일째 빠지는 파일
-        # (스캔본·깨짐·한글 빠짐)은 그 판정(file_class)과 제외 사유를 그대로 두고, 새 규칙으로 남을 파일만 옛 표지로 뺌.
+    if cfg.revive_prior_ocr_only is not None and verdict != "broken":
+        # 계약 판 2(D2-0223 ⑤): false·true 모두 옛 규칙을 계산해 flag 를 붙임.
+        # false: 판 1 그대로 — 걸리면(text·mixed·empty) verdict 를 prior_ocr_only 로 바꿔 뺌.
+        # true: 판정을 바꾸지 않고 flag prior_ocr_only 만(「되살림」 모드 — D2-0209 ⑦).
+        # D2-0190 ③: 새 규칙으로 이미 파일째 빠지는 파일에도 flag 는 붙고 판정·제외 사유는 앞선 것 그대로.
         legacy = legacy_flags([L.text for L in layers], len(layers))
         prior_hit = bool(legacy["scanned"] or legacy["garbled"])
-        if prior_hit and verdict in ("text", "mixed", "empty"):
+        if (
+            cfg.revive_prior_ocr_only is False
+            and prior_hit
+            and verdict in ("text", "mixed", "empty")
+        ):
             verdict = "prior_ocr_only"
     if verdict in ("scan_only", "garbled", "hangul_missing", "prior_ocr_only"):
         excluded = {p: PAGE_CLASS_REASON.get(c, "ocr_only_file") for p, c in pc.items()}
@@ -582,6 +592,9 @@ def classify(layers: Sequence[PageLayer], cfg: TriageConfig, script: str) -> Tri
         reason, flags = "near_empty", ["near_empty"]
     elif verdict == "broken":  # 모든 쪽이 추출 예외(E) — census broken 과 같음(D2-0183 ⑦)
         reason, failure, kept = "conversion_error", "extract_failed", []
+    # 계약 판 2: true 모드(되살림)에서 옛 규칙에 걸린 파일은 판정을 바꾸지 않되 flag 를 붙임(D2-0190 ③)
+    if prior_hit:
+        flags = flags + ["prior_ocr_only"]
     return TriageResult(
         script=script,
         pages_total=len(layers),

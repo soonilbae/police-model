@@ -21,6 +21,7 @@ import resource
 import sys
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,16 @@ from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, MixParams
 from .shards import write_jsonl_zst
+
+_ITEM_RECOVERY = {
+    # 판 2(mix.md §13.1-6): 입력이 derive 판 1 산출물이라 제목이 없음 — 일반 안내보다 구체적으로
+    "inputs.title_coverage": "학습 과제 산출물을 지금 derive 판으로 다시 만듭니다(`pmodel run derive_train` 으로 제목이 실린 학습 과제를 만들고 승인한 뒤 이 명령을 다시 돌립니다)",
+}
+
+
+def _recovery_of(x) -> str:
+    return _ITEM_RECOVERY.get(x.item) or recovery(x.error)
+
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(__file__).resolve().parents[3]
@@ -143,7 +154,7 @@ def _precheck_fail(findings: list[checks.Finding]) -> Fail:
         findings[0].error,
         msg,
         [
-            {"item": x.item, "error": x.error, "message": x.message, "recovery": recovery(x.error)}
+            {"item": x.item, "error": x.error, "message": x.message, "recovery": _recovery_of(x)}
             for x in findings
         ],
     )
@@ -181,6 +192,8 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck tokenizer.probes_match 가 있음을 확인)
 
     tok = Tokenizer.from_file(str(ctx.tok_dir / "tokenizer.json"))  # type: ignore[operator]
+    # 외삽 고정 몫 ①(mix.md §13.2) — t0 → 첫 입력 문서를 읽기 직전. 통제 입력(registry·blocklist·tokenizer)은 표본 비율과 무관
+    fixed_a, fixed_rss = round(time.monotonic() - t0, 3), extrap.rss_now_mb()
     eos = int(
         ctx.audit["doc_sep_id"]
     )  # 문서 구분 토큰(공통 §A8, D2-0189 ⑩ — 대화 끝 eos_id 가 아님)
@@ -190,8 +203,14 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     datasets: list[dict[str, Any]] = []
     led_by: dict[str, dict[str, Any]] = {}
     sample_in = sample_taken = 0
+    kinds: Counter[str] = Counter()
+    title_cov: dict[str, dict[str, int]] = {}
     for x in [*ctx.of("corpus"), *ctx.of("derived")]:
-        items, n_all = checks.dataset_items(x, ctx)
+        st: dict[str, Any] = {}
+        items, n_all = checks.dataset_items(x, ctx, st)
+        if st:
+            kinds.update(st["block_kinds"])
+            title_cov[x.name] = {"records": st["records"], "with_title": st["with_title"]}
         sample_in += n_all
         sample_taken += len(items)
         drops = dict.fromkeys(R.DROP_REASONS, 0)
@@ -324,7 +343,9 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             for ds in datasets
         },
         "mix.blocklist_dropped": dropped["blocklist"],
+        "mix.blocklist_dropped_by_kind": {k: kinds.get(k, 0) for k in R.BLOCK_KIND_ORDER},
         "mix.blocklist_residual": 0,
+        "mix.title_coverage": title_cov,
         "mix.exclusions": {
             "exclude_doc": dropped["exclude_doc"],
             "registered_unit": dropped["registered_unit"],
@@ -342,7 +363,10 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "mix.peak_rss_mb": None,
         "mix.test_knobs": knobs,
     }
-    probs = checks.postcheck(w.path, out=out, measures=meas, params_raw=body["params"])
+    timing: dict[str, float] = {}
+    probs = checks.postcheck(
+        w.path, out=out, measures=meas, params_raw=body["params"], timing=timing
+    )
     if probs:
         raise Fail(
             "postcheck_failed",
@@ -361,6 +385,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     meas["mix.wall_seconds"], meas["mix.peak_rss_mb"] = wall, _peak_rss_mb()
     if sample is not None:
         data_in = [*ctx.of("corpus"), *ctx.of("derived")]
+        up = extrap.upstream_basis((x.manifest, x.dir) for x in ctx.inputs)
         meas["mix.extrapolated_full"] = extrap.extrapolate(
             sample,
             by="문서",
@@ -368,7 +393,10 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             peak=meas["mix.peak_rss_mb"],
             base=base_rss,
             inputs_sample=all(A.is_sample(x.manifest, x.dir) for x in data_in),
-            upstream=extrap.upstream_ratio((x.manifest, x.dir) for x in ctx.inputs),
+            upstream=up[0] if up else None,
+            upstream_by=up[1] if up else None,
+            fixed_seconds=fixed_a + timing.get("retokenize_seconds", 0.0),  # ① + ②(mix.retokenize)
+            fixed_rss_mb=fixed_rss,
         )
     assert set(meas) == set(MEASURES_MEANING["names"])
     (w.path / M.MEASURES_NAME).write_text(
@@ -447,7 +475,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         findings, _ctx = checks.precheck(raw, out)
         for x in findings:
             print(
-                f"{TOOL}: {x.error}: [{x.item}] {x.message}\n  → {recovery(x.error)}",
+                f"{TOOL}: {x.error}: [{x.item}] {x.message}\n  → {_recovery_of(x)}",
                 file=sys.stderr,
             )
         if not findings:
@@ -465,7 +493,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                         "item": x.item,
                         "error": x.error,
                         "message": x.message,
-                        "recovery": recovery(x.error),
+                        "recovery": _recovery_of(x),
                     }
                     for x in findings
                 ],

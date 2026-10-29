@@ -353,7 +353,7 @@ requires-dist = [
 
 [[package]]
 name = "pmodel-pdf2md"
-version = "0.1.0"
+version = "0.4.0"
 source = { editable = "tools/pdf2md" }
 dependencies = [
     { name = "pydantic" },

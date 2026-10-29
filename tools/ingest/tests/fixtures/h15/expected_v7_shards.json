@@ -1,0 +1,2855 @@
+{
+ "artifacts": {
+  "admrul-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "admrul",
+     "amend_tags": "metadata",
+     "attachments": {
+      "base": "lawcorpus/admrul",
+      "index": "lawcorpus/admrul/files.jsonl",
+      "scan": "lawcorpus/admrul/files"
+     },
+     "history_versions": "register_only",
+     "id_fields": [
+      {
+       "doc_kind": "admrul_main",
+       "field": "행정규칙ID",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_main",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_addenda",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_annex",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/admrul/raw/*.json"
+     ],
+     "join": null,
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "admrul",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 4975,
+     "digest": "sha256:d0919670ff2a5fedac38446aa16cef4b4c35d4c97bda3234fe7d3c44e174cf09",
+     "files": 5,
+     "sidecars": [
+      {
+       "path": "lawcorpus/admrul/files.jsonl",
+       "sha256": "2739b97d20c54e9e82586b1610ce3b08b35baece9993b7139841b7eda1c4da76"
+      }
+     ]
+    },
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "admrul"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "d2306bba68aae98cfb00967eccd6d33fb79ab116aa4aeb2bbde66a2ef643ea79"
+   }
+  },
+  "admrul-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "admrul",
+     "amend_tags": "metadata",
+     "attachments": {
+      "base": "lawcorpus/admrul",
+      "index": "lawcorpus/admrul/files.jsonl",
+      "scan": "lawcorpus/admrul/files"
+     },
+     "history_versions": "register_only",
+     "id_fields": [
+      {
+       "doc_kind": "admrul_main",
+       "field": "행정규칙ID",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_main",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_addenda",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "admrul_annex",
+       "field": "행정규칙일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/admrul/raw/*.json"
+     ],
+     "join": null,
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "admrul",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:65bae08ecffb923dd048e2e0b3ea5c12e75b00585bd50585f0e3787d053ff8a3"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "admrul"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "0db47d7cfc7b0121b7aba8ca2cf23239708cfc3884629cffdb2c659178d51909"
+   }
+  },
+  "aihub-019-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p019",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p019_judgment",
+       "field": "file_stem",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p019_judgment",
+       "field": "name",
+       "nullable": true
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률_규정_텍스트_분석_데이터/*.json",
+      "lawcorpus/법률_규정_텍스트_분석_데이터/source/*/*.xml"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": "register_only",
+     "out_of_scope_subsets": [
+      "terms"
+     ],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "judgment"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_019",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:64bf71864af9e6193c0c92c81ba315a2d7d3e6b9bb40ab483c44419f55c98ed8",
+     "text": "merkle:sha256:bdbce0cd98a5272c20b4f88d6ab2c2ae16eac19c8d9973f7ed6e038cced669a3"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082",
+      "D2-0085"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_019"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "78f0192237032ab0eb8e68881ab6ef45665cc26e9a454714492ecef9030f3784"
+   }
+  },
+  "aihub-019-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p019",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p019_judgment",
+       "field": "file_stem",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p019_judgment",
+       "field": "name",
+       "nullable": true
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률_규정_텍스트_분석_데이터/*.json",
+      "lawcorpus/법률_규정_텍스트_분석_데이터/source/*/*.xml"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": "register_only",
+     "out_of_scope_subsets": [
+      "terms"
+     ],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "judgment"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_019",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 4809,
+     "digest": "sha256:229125d496274134f51ebffbfa11d02a0b82b1b4decfffeeb1db2107e10c01b9",
+     "files": 12,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082",
+      "D2-0085"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_019"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "94cab902882db2c508cc55ecb1e2ea122563d9ba72d9de854058cfda58c6a013"
+   }
+  },
+  "aihub-019-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p019",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p019_judgment",
+       "field": "file_stem",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p019_judgment",
+       "field": "name",
+       "nullable": true
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률_규정_텍스트_분석_데이터/*.json",
+      "lawcorpus/법률_규정_텍스트_분석_데이터/source/*/*.xml"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": "register_only",
+     "out_of_scope_subsets": [
+      "terms"
+     ],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "judgment"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_019",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:64bf71864af9e6193c0c92c81ba315a2d7d3e6b9bb40ab483c44419f55c98ed8"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082",
+      "D2-0085"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_019"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "30f441d34a1a75ee139ad76f0ad098df99ac9cc0b345b853eb19322aa0ca77ce"
+   }
+  },
+  "aihub-115-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p115",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p115_precedent",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "사건번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "참조조문",
+       "nullable": true
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "행정심판재결례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "사건번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률-규정_텍스트_분석_데이터_고도화_상황에_따른_판례_데이터/*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "id",
+       "nullable": false,
+       "subset": "other_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "other_qa"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_115",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:6c1f9a67e032da8ffd7a9eb20cbe2f35bee90cc179a7c971b6ed7e9f5f503e96",
+     "text": "merkle:sha256:6fc8eea1f6d65ecd424b0e514513ec86a341d36efa3c85a01e5966cf469ea424"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_115"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "ef7de45bc831500203740aad20cda4499280e271be88040b6fdd5c983a28c6eb"
+   }
+  },
+  "aihub-115-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p115",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p115_precedent",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "사건번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "참조조문",
+       "nullable": true
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "행정심판재결례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "사건번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률-규정_텍스트_분석_데이터_고도화_상황에_따른_판례_데이터/*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "id",
+       "nullable": false,
+       "subset": "other_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "other_qa"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_115",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 5577,
+     "digest": "sha256:d05dfad1d7943b561558d5da6f7ff3f49cc84f0c7b0ea8f9415d54a0d2fcc8e3",
+     "files": 10,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_115"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "f0e5edabb8027e07dfb8dc48409370ce1d808da0138631c3946412a6eea478f6"
+   }
+  },
+  "aihub-115-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "p115",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "p115_precedent",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "사건번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_precedent",
+       "field": "참조조문",
+       "nullable": true
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "행정심판재결례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "p115_adjudication",
+       "field": "사건번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/법률-규정_텍스트_분석_데이터_고도화_상황에_따른_판례_데이터/*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "caseNo",
+       "nullable": false,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "issue_qa"
+      },
+      {
+       "field": "id",
+       "nullable": false,
+       "subset": "other_qa"
+      },
+      {
+       "field": "reference_rules",
+       "nullable": true,
+       "subset": "other_qa"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_115",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:6c1f9a67e032da8ffd7a9eb20cbe2f35bee90cc179a7c971b6ed7e9f5f503e96"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_115"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "bd90c39d90b2a10e889b2eaf779ad2aefff3e425d605a5afd8b6a134837573d6"
+   }
+  },
+  "aihub-admin-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_admin",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/HJ_*.json",
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HJ_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_admin",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:ceb0610bc192dfedd18867e354b6e629f4b201d1d9b82c826857d1b986ff0c38",
+     "text": "merkle:sha256:6a089e358a50cf7be5fffd1d7aba25e5ae0e33d6c026baa388b942a09551f1c0"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_admin"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "82ebbaeb12722021f30b70da49d36ee585753221a83d058629b5421291cd99fd"
+   }
+  },
+  "aihub-admin-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_admin",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/HJ_*.json",
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HJ_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_admin",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 2482,
+     "digest": "sha256:08b855333e3ea4f32306cc0265adf0c2f1c2757aeffcaed8a5d73f752fc7887f",
+     "files": 9,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_admin"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "bb434bf5093d7e517d3a715756cb92e672161ebc2592627d3ba9dfebca2ed5be"
+   }
+  },
+  "aihub-admin-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_admin",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/HJ_*.json",
+      "lawcorpus/행정법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HJ_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_admin",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:ceb0610bc192dfedd18867e354b6e629f4b201d1d9b82c826857d1b986ff0c38"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_admin"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "e9aa8d75a1cc5b5e21c5567c24531a282ec13d29c339a7897cc7dfbea94a952f"
+   }
+  },
+  "aihub-criminal-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_criminal",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/HS_*.json",
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HS_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_criminal",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:3a0532a7c76f49b95e83da68e6f0aff85fb856085fc24e3aac9a04b27f9e6c36",
+     "text": "merkle:sha256:1afffa568ad3f7eedac4fee7025a8d67450f99b6ce4caeb9e3e33aab764d867e"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_criminal"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "f14adead646cc96c2d1ce257bd7eda60d4893120a09b8394022ae5d244d34767"
+   }
+  },
+  "aihub-criminal-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_criminal",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/HS_*.json",
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HS_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_criminal",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 2482,
+     "digest": "sha256:86eb76516f8177f55707d159b6b753e8202f713e2f609b3c6d10e3854fbb2b4c",
+     "files": 9,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_criminal"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "4fe0a5cc2d38c2e4d82fc880438a5a5b472569b444c6d38621fbdff1e4fdc0cf"
+   }
+  },
+  "aihub-criminal-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "aihub_criminal",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "lawqa_law",
+       "field": "법령일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_prec",
+       "field": "판례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_decision",
+       "field": "결정례일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "lawqa_interp",
+       "field": "해석례일련번호",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/HS_*.json",
+      "lawcorpus/형사법_LLM_사전학습_및_Instruction_Tuning_데이터/source/*/HS_*.csv"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_qa"
+      },
+      {
+       "field": "lawId",
+       "nullable": false,
+       "subset": "law_sum"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_qa"
+      },
+      {
+       "field": "precedId",
+       "nullable": false,
+       "subset": "prec_sum"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_qa"
+      },
+      {
+       "field": "determintId",
+       "nullable": false,
+       "subset": "decision_sum"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_qa"
+      },
+      {
+       "field": "interpreId",
+       "nullable": false,
+       "subset": "interp_sum"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_criminal",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:3a0532a7c76f49b95e83da68e6f0aff85fb856085fc24e3aac9a04b27f9e6c36"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_criminal"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "7e8f0a85bc50764662b60fdab843c2f168f78a1048634d412041213a2a7cdfa6"
+   }
+  },
+  "aihub-mrc016-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "mrc016",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "mrc016_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "mrc016_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "policecorpus/행정_문서_대상_기계독해_데이터/TL_*.json",
+      "policecorpus/행정_문서_대상_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_mrc016",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:466b5e1e02cee8081c6908e1e1cb677eda7c433b91a01f013b6cd825f051e348",
+     "text": "merkle:sha256:0ac3258bba9c91158ff54aad80de043a6e5ecdd440916e066dac20c061ce672c"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_mrc016"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "911486d2e8c3f0f59aeda9a6ea008b5339492b6deb58a7ad6dcc83630eac2cb2"
+   }
+  },
+  "aihub-mrc016-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "mrc016",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "mrc016_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "mrc016_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "policecorpus/행정_문서_대상_기계독해_데이터/TL_*.json",
+      "policecorpus/행정_문서_대상_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_mrc016",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 10278,
+     "digest": "sha256:fe78605c3cf8f1377a9db4564c7bfc25a8b5731005da2729faff22f538563536",
+     "files": 8,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_mrc016"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "682390171ef4b1ab301e8a3665d157ba001b1b3d5c60c0820de7e3726414e068"
+   }
+  },
+  "aihub-mrc016-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "mrc016",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "mrc016_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "mrc016_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "policecorpus/행정_문서_대상_기계독해_데이터/TL_*.json",
+      "policecorpus/행정_문서_대상_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_mrc016",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:466b5e1e02cee8081c6908e1e1cb677eda7c433b91a01f013b6cd825f051e348"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_mrc016"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "9329d2985e973f0108cab677db63a68f333e140dfbabdd68e9262e9396b7f2bb"
+   }
+  },
+  "aihub-news-mrc-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "news_mrc",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "replay/뉴스_기사_기계독해_데이터/TL_*.json",
+      "replay/뉴스_기사_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_news_mrc",
+     "split_index": {
+      "key_column": "path",
+      "path": "replay/뉴스_기사_기계독해_데이터/_intake/members.tsv",
+      "sha256": "ee86f2f4c4460a72ddb53b15b95788347b68720daad3d4da08d30b23ecaa7a4e",
+      "split_column": "split",
+      "split_map": {
+       "Training": "train",
+       "Validation": "val"
+      },
+      "subset_column": null
+     },
+     "split_restore": "none",
+     "third_party_excerpt": [
+      "context"
+     ]
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:9b17ddf18d279f990b0e2b730ee8ce85754817b6deb0135e9e70489cba1d52ed",
+     "text": "merkle:sha256:dd0de1412f8cb62b8192ad03ad7c938ad75016a6b469f11d8d2fa92ba2ec497f"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0078",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_news_mrc"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "e89c661424a6ef76fad721f06ae20434797fc9f4b0995c7eff1a7f444c1f70f9"
+   }
+  },
+  "aihub-news-mrc-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "news_mrc",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "replay/뉴스_기사_기계독해_데이터/TL_*.json",
+      "replay/뉴스_기사_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_news_mrc",
+     "split_index": {
+      "key_column": "path",
+      "path": "replay/뉴스_기사_기계독해_데이터/_intake/members.tsv",
+      "sha256": "ee86f2f4c4460a72ddb53b15b95788347b68720daad3d4da08d30b23ecaa7a4e",
+      "split_column": "split",
+      "split_map": {
+       "Training": "train",
+       "Validation": "val"
+      },
+      "subset_column": null
+     },
+     "split_restore": "none",
+     "third_party_excerpt": [
+      "context"
+     ]
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 1920,
+     "digest": "sha256:39d6bf6fc6171fe3bcefba4557c13725fc23c3d3a5909abc424df2ad876d7820",
+     "files": 3,
+     "sidecars": [
+      {
+       "path": "replay/뉴스_기사_기계독해_데이터/_intake/members.tsv",
+       "sha256": "ee86f2f4c4460a72ddb53b15b95788347b68720daad3d4da08d30b23ecaa7a4e"
+      }
+     ]
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0078",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_news_mrc"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "226f86b3c892ea6b30a468fe3eaf5630e5370b289cbc6ad9b55ef3118cddf271"
+   }
+  },
+  "aihub-news-mrc-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "news_mrc",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "doc_id",
+       "nullable": false
+      },
+      {
+       "doc_kind": "news_mrc_context",
+       "field": "context_id",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "replay/뉴스_기사_기계독해_데이터/TL_*.json",
+      "replay/뉴스_기사_기계독해_데이터/VL_*.json"
+     ],
+     "join": null,
+     "origin_method": "human",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "question_id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "doc_id",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_news_mrc",
+     "split_index": {
+      "key_column": "path",
+      "path": "replay/뉴스_기사_기계독해_데이터/_intake/members.tsv",
+      "sha256": "ee86f2f4c4460a72ddb53b15b95788347b68720daad3d4da08d30b23ecaa7a4e",
+      "split_column": "split",
+      "split_map": {
+       "Training": "train",
+       "Validation": "val"
+      },
+      "subset_column": null
+     },
+     "split_restore": "none",
+     "third_party_excerpt": [
+      "context"
+     ]
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:9b17ddf18d279f990b0e2b730ee8ce85754817b6deb0135e9e70489cba1d52ed"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0078",
+      "D2-0082"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_news_mrc"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "87d4b34efe619af572fd830128a31f3f4adfd10ea82faccda7b037b32af309ff"
+   }
+  },
+  "aihub-trustbench-qa": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "trustbench",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [],
+     "inputs": [
+      "policecorpus/초거대_언어모델_신뢰성_벤치마크_데이터/*.json",
+      "policecorpus/초거대_언어모델_신뢰성_벤치마크_데이터/source/VS_*/*.csv"
+     ],
+     "join": null,
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "subject",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [
+      "source_csv"
+     ],
+     "relevance_meta": "none",
+     "review": {
+      "by": "crowd",
+      "coverage": [
+       "후보 답: 미상 LLM 답 20개 중 숙련 작업자가 ans1~5 를 선택(맞는 답이 없으면 직접 작성)",
+       "최종 데이터셋 사람 직접 검수(구축활용가이드라인 쪽 55·69)"
+      ],
+      "level": "full"
+     },
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_trustbench",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:a023eadc70aeaa1d60488bf7b46c404ce83e4ce9df82b7577dc7609014303c68"
+    },
+    "role": "qa",
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082",
+      "D2-0083",
+      "D2-0084",
+      "D2-0089",
+      "D2-0095"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_trustbench"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "records/shard_000000.jsonl.zst": "0ba368d8195c8dc5e5b832c17d7cd684ddd62392e60530d2510201763833dcaf"
+   }
+  },
+  "aihub-trustbench-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "trustbench",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [],
+     "inputs": [
+      "policecorpus/초거대_언어모델_신뢰성_벤치마크_데이터/*.json",
+      "policecorpus/초거대_언어모델_신뢰성_벤치마크_데이터/source/VS_*/*.csv"
+     ],
+     "join": null,
+     "origin_method": "llm_assisted",
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": "all",
+     "qa_id_fields": [
+      {
+       "field": "id",
+       "nullable": false,
+       "subset": "all"
+      },
+      {
+       "field": "subject",
+       "nullable": false,
+       "subset": "all"
+      }
+     ],
+     "register_only": false,
+     "register_only_subsets": [
+      "source_csv"
+     ],
+     "relevance_meta": "none",
+     "review": {
+      "by": "crowd",
+      "coverage": [
+       "후보 답: 미상 LLM 답 20개 중 숙련 작업자가 ans1~5 를 선택(맞는 답이 없으면 직접 작성)",
+       "최종 데이터셋 사람 직접 검수(구축활용가이드라인 쪽 55·69)"
+      ],
+      "level": "full"
+     },
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "deny",
+      "download": "deny",
+      "evaluate": "allow",
+      "rag_index": "poc_only",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "deny",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "aihub_trustbench",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 1773,
+     "digest": "sha256:434aa54bf65cb5d24484075d95783ac7044fe8db7ac9e54944a29195330e0f94",
+     "files": 7,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0061",
+      "D2-0076",
+      "D2-0034",
+      "D2-0039",
+      "D2-0077",
+      "D2-0082",
+      "D2-0083",
+      "D2-0084",
+      "D2-0089",
+      "D2-0095"
+     ],
+     "pending_human_decision": false,
+     "source": "aihub_trustbench"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "6ce03ff5b25713c9155120f1d500b71d3817de77aec509d536f7f2400fae18a9"
+   }
+  },
+  "law-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "law",
+     "amend_tags": "metadata",
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "law_main",
+       "field": "법령ID",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_main",
+       "field": "법령키",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_addenda",
+       "field": "법령키",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_annex",
+       "field": "법령키",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/data/raw/*.json"
+     ],
+     "join": null,
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "law",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 6175,
+     "digest": "sha256:a97699e4f2d61060f856225ffec07dd38b219010163a1bb84d3e33952f9a09d1",
+     "files": 1,
+     "sidecars": []
+    },
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "law"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "980246bc8c9e419081a6aa8f78a09473b635d8516b864fd1edf78b304061034f"
+   }
+  },
+  "law-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "law",
+     "amend_tags": "metadata",
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "law_main",
+       "field": "법령ID",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_main",
+       "field": "법령키",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_addenda",
+       "field": "법령키",
+       "nullable": false
+      },
+      {
+       "doc_kind": "law_annex",
+       "field": "법령키",
+       "nullable": false
+      }
+     ],
+     "inputs": [
+      "lawcorpus/data/raw/*.json"
+     ],
+     "join": null,
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "law",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:acd496102bec5bfc53821e113be05bb3a97871b9e47aaffa22284bc903dd8dca"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "law"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "c557ab564d2c2ef5661ab818e3fdea16f8559e52cc0856b71646abeecb12fbb7"
+   }
+  },
+  "precedent-raw": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "precedent",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "precedent",
+       "field": "판례정보일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "precedent",
+       "field": "사건번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "precedent",
+       "field": "참조조문",
+       "nullable": true
+      }
+     ],
+     "inputs": [
+      "lawcorpus/hf_joonhok/data/train-*.parquet"
+     ],
+     "join": {
+      "fields": [
+       "사건종류코드"
+      ],
+      "index": "lawcorpus/data_prec/manifest.jsonl",
+      "key": "판례일련번호",
+      "source_key": "판례정보일련번호"
+     },
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "precedent",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {},
+    "role": "raw",
+    "source_inventory": {
+     "bytes": 4763,
+     "digest": "sha256:e6c405e7a39d3302567b7156d6e51a388046b1a492af78ffb6febf517646d8fb",
+     "files": 1,
+     "sidecars": [
+      {
+       "path": "lawcorpus/data_prec/manifest.jsonl",
+       "sha256": "576f97aff26f757003869c0cb0cbfda1fd22c428a44f714fea5fb43b145daef0"
+      }
+     ]
+    },
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0010",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "precedent"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "index/shard_000000.jsonl.zst": "eb9269dd38409a08b267021db1d81c3e93b10952f9f0f63e00301e58044787ae"
+   }
+  },
+  "precedent-text": {
+   "resolved_config": {
+    "command": "register",
+    "contract_version": 7,
+    "params": {
+     "adapter": "precedent",
+     "amend_tags": null,
+     "attachments": null,
+     "history_versions": null,
+     "id_fields": [
+      {
+       "doc_kind": "precedent",
+       "field": "판례정보일련번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "precedent",
+       "field": "사건번호",
+       "nullable": false
+      },
+      {
+       "doc_kind": "precedent",
+       "field": "참조조문",
+       "nullable": true
+      }
+     ],
+     "inputs": [
+      "lawcorpus/hf_joonhok/data/train-*.parquet"
+     ],
+     "join": {
+      "fields": [
+       "사건종류코드"
+      ],
+      "index": "lawcorpus/data_prec/manifest.jsonl",
+      "key": "판례일련번호",
+      "source_key": "판례정보일련번호"
+     },
+     "origin_method": null,
+     "origin_model": null,
+     "origin_parts": null,
+     "out_of_scope_mode": null,
+     "out_of_scope_subsets": [],
+     "qa_extract": null,
+     "qa_id_fields": [],
+     "register_only": false,
+     "register_only_subsets": [],
+     "relevance_meta": "none",
+     "review": null,
+     "rights": {
+      "cross_border_process": "deny",
+      "distribute": "allow",
+      "download": "allow",
+      "evaluate": "allow",
+      "rag_index": "allow",
+      "release_weights": "deny",
+      "serve_output": "allow",
+      "serve_passage": "poc_only",
+      "store": "allow",
+      "train": "allow"
+     },
+     "route_assignment": "none",
+     "sample": null,
+     "source": "precedent",
+     "split_index": null,
+     "split_restore": "none",
+     "third_party_excerpt": []
+    },
+    "params_hash_excludes": [
+     "log_level",
+     "num_workers"
+    ],
+    "parents_in_run": {
+     "raw": "merkle:sha256:2b0d0c63bdc85abe10c41ddb1b786a229e4fd5c7e1574bf3ee86e31e4cdcf027"
+    },
+    "role": "text",
+    "source_review": {
+     "basis": [
+      "D2-0058",
+      "D2-0010",
+      "D2-0034",
+      "D2-0039"
+     ],
+     "pending_human_decision": false,
+     "source": "precedent"
+    },
+    "tool": "ingest",
+    "tool_version": "0.1.0"
+   },
+   "shards": {
+    "documents/shard_000000.jsonl.zst": "15d86fd96efc1d1e71bc161a0faf61fc80e2be9fdbd37b926b2a8b52ee8d8216"
+   }
+  }
+ },
+ "rev": "0789c30",
+ "sources": [
+  "law",
+  "precedent",
+  "admrul",
+  "aihub_115",
+  "aihub_mrc016",
+  "aihub_criminal",
+  "aihub_admin",
+  "aihub_019",
+  "aihub_trustbench",
+  "aihub_news_mrc"
+ ]
+}

@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -352,6 +353,43 @@ def same_engine(a: dict[str, Any] | None, b: dict[str, Any]) -> bool:
     return isinstance(a, dict) and all(a.get(k) == b.get(k) for k in ENGINE_COMPARE_KEYS)
 
 
+def cache_engine_versions(ident: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """캐시 키에 넣는 엔진 정체 — 행동만(판·커밋·탐침). 바이너리 해시·파이썬 판은 기록만이고 키에 넣지 않음(D2-0187 ①·§5.18.6 E1)."""
+    if not isinstance(ident, Mapping) or any(
+        k not in ident or not isinstance(ident[k], str) for k in ENGINE_COMPARE_KEYS
+    ):
+        return None
+    return {k: ident[k] for k in ENGINE_COMPARE_KEYS}
+
+
+def convert_derivation_key(
+    *,
+    parents: list[dict[str, Any]],
+    params_hash: str,
+    resolved_config_sha256: str,
+    source_digest: str,
+    engine_versions: dict[str, str] | None,
+) -> str:
+    """변환 캐시 키. engine 인자는 None(producer.engine 기록과 별개 — 예전 호출과 같은 자리)."""
+    from . import CONTRACT_VERSION, TOOL_VERSION  # noqa: PLC0415
+
+    return M.derivation_key(
+        parents=parents,
+        params_hash=params_hash,
+        resolved_config_sha256=resolved_config_sha256,
+        tool=TOOL,
+        tool_version=TOOL_VERSION,
+        engine=None,
+        engine_versions=engine_versions,
+        contract_version=CONTRACT_VERSION,
+        source_digest=source_digest,
+        image_digest=None,
+        tokenizer_line=None,
+        chat_line=None,
+        seed=None,
+    )
+
+
 def engine_identity(work_dir: Path) -> dict[str, str]:
     """manifest producer.engine_versions(키 = rhwp·rhwp_commit·rhwp_sha256·rhwp_probe·python — D2-0182 ⑤)."""
     h = hashlib.sha256()
@@ -424,28 +462,20 @@ def approval_problems(
         or (m.get("producer") or {}).get("tool_version") != TOOL_VERSION
     ):
         diffs.append("도구 판(tool_version·contract_version)이 다름")
+    cur = engine_identity(work_dir)
     try:
-        key = M.derivation_key(
+        key = convert_derivation_key(
             parents=m.get("parents") or [],
             params_hash=m.get("params_hash", ""),
             resolved_config_sha256=M.KEY_PREFIX + M.file_sha256(d / M.RESOLVED_CONFIG_NAME),
-            tool=TOOL,
-            tool_version=TOOL_VERSION,
-            engine=None,
-            engine_versions=None,
-            contract_version=CONTRACT_VERSION,
             source_digest=M.tree_digest([SRC_DIR], ROOT),
-            image_digest=None,
-            tokenizer_line=None,
-            chat_line=None,
-            seed=None,
+            engine_versions=cache_engine_versions(cur),
         )
         if key != m.get("derivation_key"):
             diffs.append("도구 소스가 다름(표본을 만든 뒤 도구 코드가 바뀜)")
     except M.ManifestError as e:
         diffs.append(f"표본의 캐시 키를 다시 셈하지 못함: {e}")
     got = (m.get("producer") or {}).get("engine_versions") or {}
-    cur = engine_identity(work_dir)
     if any(got.get(k) != cur.get(k) for k in ENGINE_COMPARE_KEYS):
         diffs.append("엔진 정체(rhwp 판·커밋·행동 대조 탐침)가 다름")
     return [

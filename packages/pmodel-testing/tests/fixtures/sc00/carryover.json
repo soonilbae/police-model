@@ -1,0 +1,9 @@
+{
+ "doc": "의도한 이월(test_sc00_keys_golden.py) — 다시 만들지 않고 @approved 로 재사용하는 옛 산출물. 각 항목은 근거 커밋의 도구 소스 digest 로 derivation_key 가 다시 맞아야 한다. 목록에 없는 산출물은 지금 소스로 맞아야 한다.",
+ "artifacts": [
+  {"name": "ingest/law-raw", "content_id": "merkle:sha256:20e250b391f6c1e19075ea69ef562a9bbc3ce134bbc2d0e09bb692507f33b8e2", "tool": "ingest", "rev": "0789c30", "decision": "D2-0236 ⑦"},
+  {"name": "ingest/precedent-raw", "content_id": "merkle:sha256:dd490b1b44516d9f722e150583c017580e8abc1f2677527e08002b4d56c0840e", "tool": "ingest", "rev": "0789c30", "decision": "D2-0236 ⑦"},
+  {"name": "ingest/aihub-mrc016-raw", "content_id": "merkle:sha256:20cf88ba0c6fe71aa2fe223189f1523a44f555a6a898a6e4cf0462317620f5e4", "tool": "ingest", "rev": "0789c30", "decision": "D2-0236 ⑦"},
+  {"name": "ingest/aihub-news-mrc-raw", "content_id": "merkle:sha256:e8ff934c892b04c015cb95f460d590cb43dcb24b2894464b29506b2fa0ef8243", "tool": "ingest", "rev": "0789c30", "decision": "D2-0236 ⑦"}
+ ]
+}

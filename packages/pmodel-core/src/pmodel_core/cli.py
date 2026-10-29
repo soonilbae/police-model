@@ -358,7 +358,8 @@ def _show_extra(b: recipe.RecipeBundle, d: Path, m: dict, measures: dict) -> lis
     """사람용 화면에만 더하는 줄(--json 의 키는 늘지 않음): measure 뜻(`logs/measures_meaning.json` — 없으면 이름만, §5.18.2) · 표본 환산의 근거와
     고정 몫(§5.18.4) · 다시 만드는 명령(승인 값은 content_id 밖이라 resolved_config 머리에 없음 — run_context 의 params_ignored 에서, §5.18.5)."""
     try:
-        names = (json.loads((d / mf.LOGS_DIR / "measures_meaning.json").read_text(encoding="utf-8")) or {}).get("names") or {}
+        names = json.loads((d / mf.LOGS_DIR / "measures_meaning.json").read_text(encoding="utf-8")) or {}
+        names = names["names"] if isinstance(names.get("names"), dict) else names      # {"names": {측정값: 뜻}} 또는 바로 {측정값: 뜻}
     except (OSError, ValueError, AttributeError):
         names = {}
     out = [tx("screen.show.measure_meaning", measure=k, meaning=names[k]) for k in measures if isinstance(names.get(k), str)]
@@ -591,7 +592,8 @@ def _emit(a: argparse.Namespace, result: Any, probs: list[Problem], alerts: list
         alerts = [x for x in alerts if x.code != "pilot_missing"]      # 이미 시작한 실행의 화면에는 「표본 먼저」를 내지 않음(§5.11.6 ⑥)
     alerts = [x for x in alerts if x.code not in {p.code for p in probs}]      # 문제 블록이 같은 것을 말하면 알림은 뺌
     out = [*body, *_alert_lines(a, alerts), *_problem_lines(probs, a.line), *([tx("screen.json_hint")] if probs else [])]
-    out += [tx("screen.result", name=tx(f"exit.{code}.name"), todo=tx(f"exit.{code}.todo"), code=code)] if code else []
+    todo = tx("problem.human_input_needed.todo") if probs and probs[0].code == "human_input_needed" else tx(f"exit.{code}.todo")      # §5.18.1 예외 — decide 를 권하지 않음
+    out += [tx("screen.result", name=tx(f"exit.{code}.name"), todo=todo, code=code)] if code else []
     cmds = list(dict.fromkeys([*(c for p in probs if (c := _pcmd(p, a))), *((_cmd(n, a.line) or n) for n in nxt)]))
     out += [tx("screen.next_head"), *(tx("screen.next_item", cmd=c) for c in cmds)] if cmds else []
     if out:

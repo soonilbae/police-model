@@ -33,7 +33,8 @@ TRIAGE_FLAGS = (
     "superseded_version",
     "out_of_scope",
 )
-EXCLUDE_REASONS = ("empty_body", "body_in_attachment")
+EXCLUDE_REASONS = ("empty_body", "body_in_attachment")  # 상류 text_jsonl metadata.triage
+LABEL_EXCLUDE = (*EXCLUDE_REASONS, "annex_form")  # clean_text_jsonl labels — D2-0247
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
 PAGE_ROLES = (
@@ -63,6 +64,8 @@ REGISTRY_PURPOSES = ("wiring", "study")
 _SHARD = re.compile(r"^shard_(\d{6})\.jsonl\.zst$")
 _ATTR_NAME = re.compile(r"^pmodel__[a-z0-9][a-z0-9-]*__[a-z0-9_]+$")
 _DUP = re.compile(r"^sha256:[0-9a-f]{64}$")
+#: 차단목록 파생 층 kind 의 닫힌 목록 — types.toml `blocklist.enums.derived_kind` 의 사본(판 2, D2-0230; 시험 MX-10)
+DERIVED_KINDS = ("question", "question_answer", "title_answer")
 MAX_SAMPLES = 5
 
 
@@ -283,7 +286,7 @@ def text_family_problems(
             if (
                 labels.get("quality_bucket") not in QUALITY_BUCKETS
                 or labels.get("relevance_tier") not in RELEVANCE_TIERS
-                or labels.get("exclude_reason") not in (None, *EXCLUDE_REASONS)
+                or labels.get("exclude_reason") not in (None, *LABEL_EXCLUDE)
             ):
                 bag.add("labels.enums", rid)
             if labels.get("relevance_tier") not in RELEVANCE_TIERS:
@@ -592,8 +595,7 @@ def blocklist_problems(
                     bag.add("entry.required_fields", f"{layer}/{shard}:{ln}")
                     continue
                 if layer == "derived" and (
-                    r["kind"] not in ("question", "question_answer")
-                    or not _DUP.match(str(r["key"]))
+                    r["kind"] not in DERIVED_KINDS or not _DUP.match(str(r["key"]))
                 ):
                     bag.add("entry.required_fields", f"{layer}/{shard}:{ln} kind·key 꼴")
                 rows.append(r)

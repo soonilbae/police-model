@@ -1,0 +1,18 @@
+# SFT 만 — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
+schema_version: 1
+name: sft_only
+description: 공개 기반 또는 Instruct 위에 지시학습만. 지시학습 단계는 아직 레시피에 없음.
+ends: [tiny_init]
+uses:
+  - register
+  - convert
+  - convert_pdf
+  - pilot_pdf
+  - holdout_ids
+  - clean
+  - derive_bench
+  - holdout
+  - derive_train
+  - tiny_init
+planned: [sft, eval, report]
+overrides: {}

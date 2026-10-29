@@ -140,7 +140,7 @@ ORIGIN_METHODS = (
 )
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
-CLEAN_EXCLUDE = ("empty_body", "body_in_attachment")
+CLEAN_EXCLUDE = ("empty_body", "body_in_attachment", "annex_form")  # D2-0247
 PAGE_ROLES = (
     "body",
     "cover",
@@ -162,7 +162,7 @@ SCORINGS = ("choice",)
 TIERS = ("easy", "main", "gate_once", "final_heldout")
 EXPOSURE_QUESTION = ("blocked", "unknown")
 EXPOSURE_SOURCE = ("in_training", "held_out", "external")
-DERIVED_KINDS = ("question", "question_answer")
+DERIVED_KINDS = ("question", "question_answer", "title_answer")
 KNOWN_NORM_VERSIONS = ("norm-1",)
 MESSAGE_ROLES = ("system", "user", "assistant")
 QA_KINDS = (
@@ -832,6 +832,9 @@ def _check_items(
             and isinstance(an.get("text"), str)
             and 0 <= an["choice_index"] < len(opts)
         )
+        if ok and "title" in r:
+            # 판 2(D2-0230): title 은 선택이지만 있으면 비지 않은 문자열(null·빈 글 거부 — NFC 는 text.nfc 가 봄)
+            ok = isinstance(r["title"], str) and bool(r["title"].strip())
         if suite and ok:
             ex = r.get("exposure")
             ok = isinstance(ex, dict) and set(ex) == {"question", "source_text"}
@@ -1069,6 +1072,14 @@ def _check_training(
         ):
             rep.add("record.required_fields", f"{rid!r}: id·task_name·messages·meta 꼴이 아님")
             continue
+        qa = meta.get("qa")
+        if isinstance(qa, dict) and "title" in qa:
+            t = qa["title"]
+            if not (isinstance(t, str) and t.strip()):
+                rep.add(
+                    "record.required_fields", f"{rid!r}: meta.qa.title 이 비지 않은 문자열이 아님"
+                )
+                continue
         if not nfc_ok(r):
             rep.add("text.nfc", f"{rid}: NFC 가 아닌 문자열")
         why = messages_problem(r["messages"])

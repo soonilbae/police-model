@@ -165,6 +165,23 @@ CONTROLS = [
         ],
     ),
     (
+        "PD42: 전체 실행에서 엔진 판을 사용자 설정 층이 덮어도 통과시킴",
+        "checks.py",
+        '    if origin is not None and origin.get("engine_version") not in (',
+        '    if False and origin is not None and origin.get("engine_version") not in (',
+        [
+            T
+            + "test_pdf2md_audit3_te.py::test_pd42_full_run_with_config_local_engine_version_rejected"
+        ],
+    ),
+    (
+        "S-version 잠금: 설치 판 ↔ 엔진 lock 대조를 끔(설정 판 대조와 별개)",
+        "envcheck.py",
+        '    if lock.get("mineru") != ev["mineru"]:',
+        "    if False:",
+        [T + "test_pdf2md_envcheck_te.py::test_lock_mismatch_detected"],
+    ),
+    (
         "S-cache: 엔진 캐시 키에 병합 규칙(merge.py 해시)을 넣음",
         "engine/cache.py",
         '        "engine_request_version": ENGINE_REQUEST_VERSION,\n    }',
@@ -242,6 +259,23 @@ CONTROLS = [
         [T + "test_pdf2md_approval_te.py::test_approval_other_source_rejected"],
     ),
     (
+        "S1 승인: 여러 항목 중 첫 항목만 보는 사본",
+        "checks.py",
+        "    if any(not x for x in per_item):\n",
+        "    if per_item and not per_item[0]:\n",
+        [T + "test_pdf2md_approval_te.py::test_approval_multi_item_passes_if_any_item_matches"],
+    ),
+    (
+        "S1 승인: 항목이 하나도 안 맞아도 통과시키는 사본",
+        "checks.py",
+        "    if any(not x for x in per_item):\n",
+        "    if True:\n",
+        [
+            T
+            + "test_pdf2md_approval_te.py::test_approval_multi_item_all_wrong_rejected_and_each_item_reported"
+        ],
+    ),
+    (
         "판 1.4 승인: 표본 산출물인지 보지 않음",
         "checks.py",
         '    if sp.get("sample") is None and sp.get("limit") is None:',
@@ -283,15 +317,22 @@ CONTROLS = [
     (
         "판 1.6 S-legacy-flag: 옛 규칙을 새 규칙이 남긴 파일에만",
         "triage.py",
-        '    if cfg.revive_prior_ocr_only is False and verdict != "broken":',
-        '    if cfg.revive_prior_ocr_only is False and verdict in ("text", "mixed", "empty"):',
+        '    if cfg.revive_prior_ocr_only is not None and verdict != "broken":',
+        '    if cfg.revive_prior_ocr_only is not None and verdict in ("text", "mixed", "empty"):',
         [T + "test_pdf2md_triage_te.py::test_legacy_flag_also_on_files_new_rule_excludes"],
+    ),
+    (
+        "판 2 prior_ocr_only: 되살림(true) 모드에서 옛 규칙 표지를 계산하지 않음(false 모드에서만)",
+        "triage.py",
+        '    if cfg.revive_prior_ocr_only is not None and verdict != "broken":',
+        '    if cfg.revive_prior_ocr_only is False and verdict != "broken":',
+        [T + "test_pdf2md_triage_te.py::test_legacy_rule_only_when_revive_false"],
     ),
     (
         "사전 파일럿 회귀(판 1.7 D2-0196): 다음 줄 머리 공백을 버림(같은 줄 공백만 접음 — v3 결함 PD55, 낱말이 붙음)",
         "merge.py",
-        '            if c not in "\\r\\n" and clusters:',
-        '            if c not in "\\r\\n" and clusters and clusters[-1][3] == line:',
+        "                if clusters:\n                    clusters[-1][4] = True  # space_after",
+        "                if clusters and clusters[-1][3] == int(layer.lines[i]):\n                    clusters[-1][4] = True  # space_after",
         [CONV + "::test_line_end_spaces_regression_leading_space_lines"],
     ),
     (

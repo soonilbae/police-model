@@ -14,7 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 #: tool.toml [tool].contract_version 과 같아야 한다(계약 시험). 출력 모양·규칙·도구 상수를 바꾸면 올린다.
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 #: 이 판에서 구현된 값(params.implemented — 그 밖은 param_value_not_implemented).
 IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "tier": ("flash", "standard"),
@@ -115,6 +115,12 @@ class ConvertParams(BaseModel):
             "doc": "파일럿 방식: source_entry 가 옮기는 후보 어댑터 이름 — 기록만(도구는 형식 판정을 하지 않음)"
         },
     )
+    meta_index: dict[str, Any] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "source_entry 가 옮기는 kci 보조 색인(ingest 몫). pdf2md 는 받지 않고 기록만"
+        },
+    )
     inputs: list[str] | None = Field(
         default=None,
         json_schema_extra={
@@ -142,9 +148,9 @@ class ConvertParams(BaseModel):
     )
     full_run_approval: str | None = Field(
         default=None,
-        pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$",
+        pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}(,[ ]*D2-[0-9]{4}@[0-9a-f]{12})*$",
         json_schema_extra={
-            "doc": "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). config convert.pdf_full_run_approval"
+            "doc": "전체 변환 승인 = 결정 번호@승인한 파일럿 표본 산출물 id 12자(사람이 적음). 원천마다 파일럿 표본 산출물이 달라 쉼표로 여러 항목을 적을 수 있음(D2-NNNN@id12,D2-NNNN@id12) — 항목 하나라도 이 실행의 원천·등급·엔진·계약 판·도구 판·소스 digest 와 맞으면 통과. 표본 실행이 아닌데 null 이거나 어느 표본도 지금 실행과 맞지 않으면 precheck 거부(full_run_not_approved). config convert.pdf_full_run_approval"
         },
     )
     pilot_selection: PilotSelection | None = Field(
@@ -214,7 +220,7 @@ class ConvertParams(BaseModel):
     revive_prior_ocr_only: bool | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "config convert.pdf_triage.revive_prior_ocr_only — kci run 에만 배선. false = 2026-10-15 OCR 표지 규칙 적용(pdf2md.md §3.2.4)"
+            "doc": "config convert.pdf_triage.revive_prior_ocr_only — kci run 에만 배선. false = 옛 OCR 표지 규칙을 계산해 걸리면 표시하고 뺌, true = 계산해 표시만(되살림), null = 계산 안 함"
         },
     )
     script_default: Literal["ko", "latin", "other"] = Field(

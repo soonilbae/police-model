@@ -38,7 +38,7 @@ def layer(
             gen.append(True)
             ln.append(li)
             ob.append(-1)
-    return PageLayer(page, W, H, 0, "".join(t), bx, sz, vis, gen, ln, ob)
+    return PageLayer(page, W, H, 0, "".join(t), bx, sz, vis, gen, [], ln, ob)
 
 
 def block(t: str, bbox: tuple[float, float, float, float], content: str = "", **kw) -> EngineBlock:

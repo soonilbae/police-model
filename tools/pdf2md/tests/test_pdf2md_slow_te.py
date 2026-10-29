@@ -12,6 +12,7 @@ import hashlib
 import json
 import shutil
 import sys
+from collections import Counter
 
 import pdf2md_te_lib as L
 import pytest
@@ -386,8 +387,11 @@ def test_legacy_revive_false_end_to_end(tmp_path):
 # ── S-version(종단) ─────────────────────────────────────────────────────────────────────────────────────────
 
 
-def fake_engine_python(d, mineru_version="4.0.11"):
+def fake_engine_python(d, mineru_version=None):
     """엔진 환경 파이썬 자리에 둘 가짜 — 어떤 인자로 불려도 판 탐침 꼴 JSON 한 줄(mineru = mineru_version)을 냄. 불린 횟수를 파일에 적음."""
+    mineru_version = (
+        mineru_version or L.lock_mineru()
+    )  # 설치 판 = 엔진 lock 판(잠금 대조에는 안 걸리고 설정 판 대조만 보게)
     d.mkdir(parents=True, exist_ok=True)
     calls = d / "calls.log"
     doc = {
@@ -411,20 +415,20 @@ def fake_engine_python(d, mineru_version="4.0.11"):
 
 
 def test_engine_version_mismatch_stops_before_running(tmp_path):
-    """S-version: 엔진 파이썬이 4.0.11 이라 답하는데 engine_version = 4.0.12 → engine_version_mismatch(끝 코드 2), 실행 안 함(워커를 띄우지 않음)."""
+    """S-version: 엔진 파이썬이 잠금 판(4.0.12)이라 답하는데 설정 engine_version = 4.0.11 → engine_version_mismatch(끝 코드 2, 「설정 판」 문장),
+    실행 안 함(워커를 띄우지 않음). 설치 판 = 잠금 판이라 잠금 대조로는 안 잡히고 설정 판 대조만이 잡는다."""
     corpus, out, ref, _ = L.make_input(tmp_path, ["two_column"])
     py, calls = fake_engine_python(tmp_path / "fakeenv")
     run = L.run_convert(
         tmp_path,
-        L.base_params(raw=ref, engine="mineru", engine_version="4.0.12"),
+        L.base_params(raw=ref, engine="mineru", engine_version="4.0.11"),
         corpus=corpus,
         out=out,
         extra_env={L.ENGINE_PY_ENV: str(py)},
     )
     assert run.rc == 2 and "engine_version_mismatch" in run.codes(), run
-    assert "4.0.11" in json.dumps(run.status, ensure_ascii=False) and "4.0.12" in json.dumps(
-        run.status, ensure_ascii=False
-    )
+    st = json.dumps(run.status, ensure_ascii=False)
+    assert "4.0.11" in st and L.lock_mineru() in st and "설정 판" in st, st
     assert not (out / "pdf2md").exists() or not list((out / "pdf2md").rglob("manifest.json"))
     lines = calls.read_text().splitlines() if calls.exists() else []
 
@@ -550,6 +554,99 @@ def test_failure_shape_doc_check_isolates_only_that_document(tmp_path):
     assert _rec(run, ents, "invisible_text")["triage"]["exclude_reason"] is None
     dcf = L.measures(run.art)["pdf2md.doc_check_failures"]
     assert dcf.get("pdf2md.no_control_chars") == 1, dcf  # 검사 이름별 위반 문서 수
+
+
+_DC_MUTATION = (
+    "    bad = C.doc_check(rec, by_page)\n",
+    '    if "two_column" in rec["id"]:\n        rec["md"] = rec["md"] + "\\x07"\n    bad = C.doc_check(rec, by_page)\n',
+)
+# 처리 중 셈이 레코드에 남은 결과의 합이어야 하는 measure(M5) — 격리된 문서는 레코드에 남지 않으므로 더하지 않아야 함
+_BALANCE_KEYS = (
+    "pdf2md.parts",
+    "pdf2md.chars_stripped",
+    "pdf2md.chars_unplaced",
+    "pdf2md.line_ends",
+    "pdf2md.inline_spaces",
+    "pdf2md.respace",
+    "pdf2md.labels",
+    "pdf2md.column_order",
+    "pdf2md.parts_reclassified",
+    "pdf2md.table_cells",
+)
+
+
+def _balance_run(tmp_path, names, *, mutate_dc: bool, drop_counts: bool = True):
+    """names 를 변환(mutate_dc = 제품 사본이 two_column* 문서의 본문에 제어문자를 넣어 문서 검사로 격리시킴). drop_counts=False 면
+    사본에서 격리 문서의 처리 중 셈을 지우는 호출도 뺌(= 옛 동작)."""
+    src = None
+    if mutate_dc or not drop_counts:
+        src = L.copy_src(tmp_path / "dc")
+        if mutate_dc:
+            L.mutate(src, "run.py", *_DC_MUTATION)
+        if not drop_counts:
+            L.mutate(
+                src,
+                "run.py",
+                "        _drop_processing_counts(side)\n",
+                "        pass\n",
+            )
+    corpus, out, ref, ents = L.make_input(tmp_path, names)
+    run = L.run_convert(tmp_path, L.base_params(raw=ref), corpus=corpus, out=out, src=src)
+    assert run.rc == 0, run
+    return run, ents
+
+
+def _balance_measures(run) -> dict:
+    m = L.measures(run.art)
+    return {k: m[k] for k in _BALANCE_KEYS}
+
+
+def _record_sums(run) -> dict:
+    recs = list(L.records(run.art).values())
+    parts: Counter = Counter()
+    for r in recs:
+        parts.update(pp["role"] for pp in r["page_parts"])
+    return {
+        "parts": dict(parts),
+        "line_ends_recorded": sum(len(r["line_ends"]) for r in recs),
+        "pages_with_label": sum(1 for r in recs for it in r["page_map"] if it.get("label")),
+    }
+
+
+def test_measures_count_only_what_survives_in_records(tmp_path):
+    """M5: 문서 단위 검사로 격리된 문서(two_column*)의 처리 중 셈은 measure 에 더하지 않음 — 격리가 있는 실행의 measure 는 그 문서를
+    처음부터 뺀 실행의 measure 와 같고, 레코드에서 다시 센 수(parts·line_ends.recorded·pages_with_label)와 맞음. doc_check_failures 는 격리를 셈."""
+    all_names = list(L.FULL_SET)
+    rest = [n for n in all_names if not n.startswith("two_column")]
+    assert len(rest) < len(all_names)
+    a, _ = _balance_run(tmp_path / "quar", all_names, mutate_dc=True)
+    b, _ = _balance_run(tmp_path / "rest", rest, mutate_dc=False)
+    ma, mb = _balance_measures(a), _balance_measures(b)
+    assert ma == mb, {k: (ma[k], mb[k]) for k in ma if ma[k] != mb[k]}
+    sums = _record_sums(a)
+    m = L.measures(a.art)
+    assert {k: v for k, v in m["pdf2md.parts"].items() if v} == {
+        k: v for k, v in sums["parts"].items() if v
+    }
+    assert m["pdf2md.line_ends"]["recorded"] == sums["line_ends_recorded"], (
+        m["pdf2md.line_ends"],
+        sums,
+    )
+    assert m["pdf2md.labels"]["pages_with_label"] == sums["pages_with_label"], (
+        m["pdf2md.labels"],
+        sums,
+    )
+    assert sum(m["pdf2md.doc_check_failures"].values()) >= 2  # 격리 수는 그대로 셈
+    assert m["pdf2md.ledger"]["files_failed"]["doc_check"] == 2
+
+
+def test_negative_control_measures_count_quarantined_docs(tmp_path):
+    """음성 대조(M5): 격리 문서의 처리 중 셈을 지우지 않는 사본 → 위 대조가 어긋남(measure 가 레코드에 없는 문서의 수를 더함)."""
+    all_names = list(L.FULL_SET)
+    rest = [n for n in all_names if not n.startswith("two_column")]
+    a, _ = _balance_run(tmp_path / "quar", all_names, mutate_dc=True, drop_counts=False)
+    b, _ = _balance_run(tmp_path / "rest", rest, mutate_dc=False)
+    assert _balance_measures(a) != _balance_measures(b), "옛 동작인데도 같음 — 대조가 무의미"
 
 
 # ── 엔진 결과 캐시에 넣은 엔진 출력으로 종단(판 1.6 — 가짜 엔진이 내지 않는 표 블록·다른 쪽 크기) ──────────────────────────────

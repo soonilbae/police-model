@@ -2,7 +2,7 @@
 name: data-engineer
 description: 데이터 검증 담당. 어떤 도구든 산출물(manifest)을 내면 자동으로 붙어 수지 대사·표본 원문·분포·경계·규약 준수를 검사하고, 원천 반입·선별 규칙의 실측(프로파일링)도 맡는다. 검증 스크립트는 쓰되 제품 코드·데이터·선언은 고치지 않는다. v1 의 output-inspector 를 넓힌 역할.
 tools: Read, Grep, Glob, Bash, Write
-model: opus
+model: sonnet
 effort: high
 memory: project
 color: orange

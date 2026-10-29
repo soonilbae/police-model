@@ -40,6 +40,14 @@ for _p in (HERE, TESTING_SRC):
         sys.path.insert(0, str(_p))
 
 
+def lock_mineru() -> str:
+    """엔진 lock(containers/extract-gpu/uv.lock)의 mineru 판 — 제품 코드를 거치지 않고 잠금 파일을 직접 읽는다(시험이 판을 흉내 내지 않게)."""
+    import tomllib
+
+    d = tomllib.loads((ROOT / "containers/extract-gpu/uv.lock").read_text(encoding="utf-8"))
+    return next(p["version"] for p in d["package"] if p["name"] == "mineru")
+
+
 def load_fixture_module(name: str):
     spec = importlib.util.spec_from_file_location(
         f"pdf2md_{name}", HERE / "fixtures" / f"{name}.py"

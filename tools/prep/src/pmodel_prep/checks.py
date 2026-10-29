@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -59,6 +60,9 @@ class Ctx:
     body: dict[str, Any] | None = None
     hit: Path | None = None
     hit_how: str = ""
+    # 외삽 고정 몫(prep.md §16): R1 을 시작한 단조 시각과 R1 둘레 시간 — 산출물에는 쓰지 않음
+    r1_started: float | None = None
+    r1_seconds: float = 0.0
 
 
 def _input(
@@ -187,7 +191,9 @@ def precheck(
     probs, ctx.reg_head, ctx.reg_units = registry_problems(ctx.reg_dir)
     for name, msg in probs:
         f.append(Finding("inputs.boundary_recheck", "input_invalid", f"registry {name}: {msg}"))
+    ctx.r1_started = time.monotonic()  # R1 — 원천 이름을 모으려 documents 전체를 훑음(prep.md §16)
     sources = sorted({str(r.get("source")) for r in iter_shards(ctx.text_dir / "documents")})
+    ctx.r1_seconds = time.monotonic() - ctx.r1_started
     reg_sources = set((ctx.reg_head or {}).get("sources") or [])
     if miss := [s for s in sources if s not in reg_sources]:
         f.append(
@@ -264,8 +270,8 @@ def _abs_problems(d: Path, roots: list[str]) -> list[str]:
             if r and r in s:
                 probs.append(f"{rel}: 출력·저장소 루트 절대경로가 있음")
                 break
-        else:
-            if m := _ABS.search(s):
+        else:  # 일반 경로 꼴은 문서 본문(판결문 속 「/data/…」 같은 실제 글)에는 걸지 않음 — 이 기계의 루트만 위에서 걸러짐
+            if not rel.startswith("documents/") and (m := _ABS.search(s)):
                 probs.append(f"{rel}: 절대경로 꼴 {s[max(0, m.start() - 10) : m.end() + 20]!r}")
     ms = d / M.MEASURES_NAME
     if ms.is_file() and any(r and r in ms.read_text(encoding="utf-8") for r in roots):
@@ -317,9 +323,11 @@ def postcheck(
     out: Path | None = None,
     measures: Mapping[str, Any] | None = None,
     params_raw: Mapping[str, Any] | None = None,
+    timing: dict[str, float] | None = None,
 ) -> Problems:
     """산출물 하나의 종료 검사 전수. commit 전(임시 디렉터리)에는 out·measures·params_raw 를 넘기고, 단독 재검사에서는
-    산출물의 resolved_config·measures.json·manifest 를 읽는다(out = 산출물의 세 단계 위)."""
+    산출물의 resolved_config·measures.json·manifest 를 읽는다(out = 산출물의 세 단계 위).
+    `timing` 을 주면 `r3_seconds`(입력 다시 읽기 R3 둘레 시간 — 외삽 고정 몫, prep.md §16)를 채움. 산출물에는 쓰지 않음."""
     d = Path(artifact_dir)
     out = Path(out) if out is not None else d.parents[2]
     probs: Problems = []
@@ -359,7 +367,10 @@ def postcheck(
     )
     _rp, _head, units = registry_problems(reg_dir)
     reg_m = M.read_manifest(reg_dir) or {}
+    t_r3 = time.monotonic()  # R3 — 같은 selected_inputs 를 다시 불러 산출물과 대조(prep.md §16)
     inputs, sample = selected_inputs(text_dir, p, units, A.is_sample(reg_m, reg_dir))
+    if timing is not None:
+        timing["r3_seconds"] = time.monotonic() - t_r3
     outputs = list(iter_shards(d / "documents"))
     if [r["id"] for r in outputs] != [r["id"] for r in inputs]:
         probs.append(
