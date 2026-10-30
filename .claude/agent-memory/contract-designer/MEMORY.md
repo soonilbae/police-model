@@ -45,3 +45,7 @@
 - [feedback_key_impact_analysis.md](feedback_key_impact_analysis.md) — 키·정체성 안 분석: 규칙 판=전 산출물 무효, manifest 사본=전 도구 재계산, resolved_config 머리도 content, derivation_key 에 engine 칸 있음
 - [feedback_rule_vs_human_value_scope.md](feedback_rule_vs_human_value_scope.md) — 새 규칙이 사람 기준값과 맞닿을 때 사례를 사람 규칙 표시로 교차 집계해 그 범위만 Q2 로, 나머지는 계약에
 - [feedback_platform_flows_and_common_forms.md](feedback_platform_flows_and_common_forms.md) — 흐름 비강제·꼴 통일 선언: next --stage 가 이미 흐름, 뿌리 타입 이름 유지+is_a, spine 입력 타입 대조 없음
+- [feedback_sample_param_and_hf_adapters.md](feedback_sample_param_and_hf_adapters.md) — 표본 축 추가는 sample 안 키로(spine --limit 안내 우선순위 함정), HF jsonl NaN 리터럴, 주석 열 설명 실측, 표본 단계 신설 비용
+- [feedback_run_end_screen_and_record_filters.md](feedback_run_end_screen_and_record_filters.md) — 끝 화면 문구=cli_ko [screen.run]+<도구>.sample 규약, ingest 운영 명령은 shim, 레코드 거름=등록만 확장, 외삽 단계별 식
+- [feedback_approval_lock_and_postcheck_timing.md](feedback_approval_lock_and_postcheck_timing.md) — 표본 전용 승인 잠금(어댑터 집합·기존 이름)·후검사 시간은 상태 파일·보정 순환 검증 피하기·결정 결과 먼저 재기
+- [feedback_per_record_marker_as_flag.md](feedback_per_record_marker_as_flag.md) — 기록 단위 새 표시는 record 칸 말고 triage_flags 확장(옛 승인 산출물 보호), 판정자 집합을 점검 id 목록과 맞대기

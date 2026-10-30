@@ -125,6 +125,9 @@ def test_measure_sides_qa(te, a):
         "ingest.sample",
         "ingest.extrapolated_full",
         "ingest.records_register_only_excluded",
+        "ingest.records_language_register_only",  # 판 10 ⑨: languages_allowed = null 이면 null
+        "ingest.qa_language_index",  # 판 11 ⑩: language_index = null 이면 null(qa 쪽인데 null 이 되는 유일한 예외)
+        "ingest.qa_language_script",  # 판 12 ⑪: language_script_subsets = [] 이면 null
     }
     # 판 8 §13.6: QA 어댑터는 route_assignment = none·relevance_meta = none·meta_index 없음 → 새 measure 넷은 null.
     cond_null |= {
@@ -870,7 +873,40 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
     H15.MK.build_police(corpus)
     _rel, kci_sha = H15.MK.build_kci(corpus)
     kci_edit = H15.kci_sha_edit(kci_sha)
-    rec = V3.copy_recipe(tmp_path / "recipe", sources_edit=lambda t: kci_edit(v7m.news_sha_edit(t)))
+    # 판 9(ingest.md §14.5): 레시피에 hf_* 13 run 이 켜짐(config sources.use 가 true·register_only) → 합성 원천(fixtures/v9_te/make_v9.py)을
+    # sources.toml location 자리에(파일 이름·와일드카드 자리는 같고 디렉터리만 다름).
+    import v9_lib as V9
+
+    for hf_key in V9.MK.SOURCES:
+        V9.MK.build(corpus, hf_key, locations=st[hf_key]["location"])
+    # 판 11(ingest.md §16.4): smoltalk2 의 language_index 는 Aya 두 parquet 의 sha256 을 원천 항목에 박는다 → 합성 Aya 파일의 sha256 으로 바꿔 쓴다.
+    import hashlib
+
+    li = st["hf_smoltalk2_qwen3"]["language_index"]
+
+    def li_edit(t: str) -> str:
+        for rel, real in zip(li["paths"], li["sha256"], strict=True):
+            t = t.replace(real, hashlib.sha256((corpus / rel).read_bytes()).hexdigest())
+        return t
+
+    rec = V3.copy_recipe(
+        tmp_path / "recipe", sources_edit=lambda t: li_edit(kci_edit(v7m.news_sha_edit(t)))
+    )
+    # 판 11(§16.2): hf_* 13 run 은 표본 전용 잠금 — 같은 출력 루트에 표본(files:1)을 먼저 돌려 raw id 12자를 승인 값으로 config.local.yaml 에 적고 전체를 돈다.
+    hf_keys = list(V9.MK.SOURCES)
+    # 판 12 ⑥: 파일이 하나뿐인 원천의 files:1 은 실질 전체 표본이라 승인이 필요 → 원천마다 부분 표본(파일 하나 + 행 1, oasst2 는 행 상한이 없어 파일 하나)
+    for k in hf_keys:
+        shape = "files:1" if V9.MK.SOURCES[k]["adapter"] == "oasst2" else "files:1,rows:1"
+        args = ["--recipe", str(rec), "--out", str(tmp_path / "out"), "--sample", shape, "--source", k]
+        rs = G.run_register(corpus, tmp_path / "out", tmp_path / "work", recipe=rec, args=args)
+        assert rs.returncode == 0, f"표본 {k} {rs.returncode}\n{rs.stdout[-2500:]}\n{rs.stderr[-1500:]}"
+    ids = {k: L.sample_raw_id(tmp_path / "out", k) for k in hf_keys}
+    assert all(ids.values()), ids
+    (rec / "config.local.yaml").write_text(
+        "sources:\n  full_run_approval:\n"
+        + "".join(f"    {k}: D2-0254@{v}\n" for k, v in ids.items()),
+        encoding="utf-8",
+    )
     r = G.run_register(corpus, tmp_path / "out", tmp_path / "work", recipe=rec)
     assert r.returncode == 0, f"{r.returncode}\n{r.stdout[-2500:]}\n{r.stderr[-1500:]}"
     names = set(G.find_artifacts(tmp_path / "out"))
@@ -894,6 +930,18 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
             "police-manual-raw",
             "police-textbook-raw",
             "police-investigation-textbook-raw",
+        }
+        # 판 9: 13 원천 — raw 는 전부, text 는 replay·hf_sft_pairs 어댑터만(tool.toml produces_text), qa 는 QA 어댑터 다섯(produces_qa)
+        | {f"{k.replace('_', '-')}-raw" for k in V9.MK.SOURCES}
+        | {
+            f"{k.replace('_', '-')}-text"
+            for k, v in V9.MK.SOURCES.items()
+            if v["adapter"] in ("replay", "hf_sft_pairs")
+        }
+        | {
+            f"{k.replace('_', '-')}-qa"
+            for k, v in V9.MK.SOURCES.items()
+            if v["adapter"] in V9.MK.QA_ADAPTERS
         }
     )
     assert names == want, f"빠짐 {sorted(want - names)}, 남음 {sorted(names - want)}"

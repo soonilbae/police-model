@@ -1,11 +1,11 @@
-"""손실 장부(§12.5)·provenance 유도(§12.2)·표본 외삽·최대 메모리(§12.4) — register 와 postcheck 가 함께 쓰는 순수 함수."""
+"""손실 장부(§12.5)·provenance 유도(§12.2)·표본 외삽(시간만, §17.2)·실측 최대 메모리 — register 와 postcheck 가 함께 쓰는 순수 함수."""
 from __future__ import annotations
 
 import resource
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-RECORD_REASONS = ("parse_error", "response_stub", "noncurrent_version", "out_of_scope", "register_only")
+RECORD_REASONS = ("parse_error", "response_stub", "noncurrent_version", "out_of_scope", "register_only", "register_only_language")
 FILE_FIELDS = ("files_located", "files_sampled_out", "files_registered", "files_excluded", "files_read")
 
 
@@ -16,24 +16,37 @@ def peak_rss_mb() -> float:
     return round(max(me, kids) / 1024, 1)
 
 
-def extrapolate(sample: Mapping[str, Any] | None, wall: float, rss: float, *, scale_rss: bool | float) -> dict[str, Any] | None:
-    """ingest.extrapolated_full — 바이트 비율로 선형(basis = bytes_linear). 메모리: True = 1 / byte_ratio 배(qa 병합 — 기록 전부를
-    메모리에), 수 = 그 배수(상한 1 / byte_ratio — text 의 샤드 묶음처럼 상한까지만 자라는 자료 구조), False = 표본 값 그대로(raw)."""
+def row_ratio(sample: Mapping[str, Any]) -> tuple[float, str]:
+    """text·qa 의 행 길이 보정 q 와 basis 이름 — rows_per_file 이 없으면 (1, bytes_linear), 행 바이트 둘이 있으면 비(bytes_rowbytes_linear),
+    못 재는 형식(JSON 배열)은 레코드 비(bytes_records_linear)."""
+    if not sample.get("rows_per_file"):
+        return 1.0, "bytes_linear"
+    rb, rr = sample.get("row_bytes_in_sampled_files"), sample.get("row_bytes_read")
+    if rb is not None and rr is not None:
+        return float(rb) / max(float(rr), 1.0), "bytes_rowbytes_linear"
+    tot = int(sample.get("records_in_sampled_files") or 0)
+    read = int(sample.get("records_read") or 0)
+    return tot / max(read, 1), "bytes_records_linear"
+
+
+def extrapolate(sample: Mapping[str, Any] | None, wall: float, *, stage: str, fixed_seconds: float = 0.0) -> dict[str, Any] | None:
+    """ingest.extrapolated_full(계약 판 12, §17.2 — 메모리 예상 제거 D2-0256) = {basis, multiplier, fixed_seconds, wall_seconds} — 시간만.
+
+    배율 multiplier: raw = 1 / byte_ratio, text·qa = (1 / byte_ratio) × q (q = row_ratio).
+    시간: wall_seconds = fixed_seconds + (wall − fixed_seconds) × multiplier (fixed_seconds = 표본 크기와 무관한 몫 — 언어 색인 짓기)."""
     if not sample:
         return None
-    r = float(sample.get("byte_ratio") or 0) or 1.0
-    if scale_rss is True:
-        f = 1 / r
-    elif scale_rss is False:
-        f = 1.0
-    else:
-        f = min(1 / r, max(1.0, float(scale_rss)))
-    return {"basis": "bytes_linear", "wall_seconds": round(wall / r, 1), "peak_rss_mb": round(rss * f, 1)}
-
-
-def shard_buffer_factor(units: int, per_shard: int) -> float:
-    """text 단계 메모리 배수 — 문서를 샤드 하나(per_shard 개)까지 모았다가 쓰므로 전량의 묶음 / 표본의 첫 묶음."""
-    return per_shard / max(1, min(units, per_shard))
+    ratio = float(sample.get("byte_ratio") or 0) or 1.0
+    mult = 1 / ratio
+    basis = "bytes_linear"
+    if stage != "raw":
+        q, basis = row_ratio(sample)
+        mult *= q
+    if stage not in ("raw", "qa", "text"):
+        raise ValueError(f"모르는 단계 {stage!r}")
+    fixed = min(max(float(fixed_seconds), 0.0), float(wall))
+    return {"basis": basis, "multiplier": mult, "fixed_seconds": round(fixed, 1),
+            "wall_seconds": round(fixed + (float(wall) - fixed) * mult, 1)}
 
 
 def file_fields(*, located: int, registered: int, junk: int) -> dict[str, Any]:
@@ -46,7 +59,8 @@ def record_excluded(meas: Mapping[str, Any], stubs: int) -> dict[str, int]:
     return {"parse_error": int(meas.get("ingest.records_parse_error") or 0), "response_stub": stubs,
             "noncurrent_version": int(meas.get("ingest.records_history_excluded") or 0),
             "out_of_scope": int(meas.get("ingest.records_out_of_scope_excluded") or 0),
-            "register_only": int(meas.get("ingest.records_register_only_excluded") or 0)}
+            "register_only": int(meas.get("ingest.records_register_only_excluded") or 0),
+            "register_only_language": int(meas.get("ingest.records_language_register_only") or 0)}
 
 
 def build(files: Mapping[str, Any], meas: Mapping[str, Any], stubs: int, *, emitted: int | None,

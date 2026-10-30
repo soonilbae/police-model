@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from . import qa as Q
-from .adapters import lawqa, mrc016, p019, p115, trustbench
+from .adapters import hfdata, lawqa, mrc016, p019, p115, trustbench
+from .chunkerr import IdAmbiguous
 from .shards import read_jsonl_zst, write_jsonl_zst
 
 P115_FILES_PER_CHUNK = 500   # 파일 1 = 레코드 1 인 어댑터(115·형사·행정·019·신뢰성 벤치)의 청크 크기
@@ -137,7 +138,7 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
             nfc_cls[nfc_class(d.ctx.nfc_classes)] += 1
         if d.exclude_reason:
             excl[d.exclude_reason] += 1
-        h = body_hash(row["text"])
+        h = body_hash(row["text"], row["metadata"]["render"]["dialect"])
         if h:
             hashes.append(h)
 
@@ -153,13 +154,15 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
         if adapter in (*lawqa.ADAPTERS, "p019", "trustbench"):
             # 파일 1 = 레코드 1(§4.6 회차 4b). 장부(판 7): 문서 또는 문항을 낸 레코드 = with_output — text·qa 단계가 같게 셈
             st["records"] += 1
+            n_docs0 = len(docs)
             try:
                 rec = _one_file(adapter, stage, name, raw, data, f, source=source, origin=origin,
                                 doc_map=doc_map, add_doc=add_doc)
                 if rec is not None:
                     st["items_read"] += 1
                     recs.append(rec)
-                st["with_output"] += 1
+                # 판 10(§12.5): text 장부의 records_emitted = 문서를 낸 레코드(qa 단계 셈을 빌리지 않음)
+                st["without_output" if stage == "text" and len(docs) == n_docs0 else "with_output"] += 1
             except Exception as e:  # noqa: BLE001
                 parse_errors.append([f["raw_id"], f"{type(e).__name__}: {str(e)[:200]}"])
             continue
@@ -172,8 +175,8 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                 if stage == "text":
                     if subset.startswith("sbl_"):
                         add_doc(p115.render_sbl(data, subset, source), f["raw_id"], f["raw_sha"])
-                    # 장부(판 7): 문서 또는 문항을 낼 레코드 — qa 단계의 with_output 과 같은 셈
-                    st["with_output" if subset.startswith("sbl_") or p115.items_in(data, subset) else "without_output"] += 1
+                    # 판 10(§12.5): text 장부의 records_emitted = 문서를 낸 레코드(SbL 파일)
+                    st["with_output" if subset.startswith("sbl_") else "without_output"] += 1
                     continue
                 n_items = p115.items_in(data, subset)
                 st["items_read"] += n_items
@@ -211,6 +214,7 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
             if not mrc016.record_ok(e):
                 continue  # raw 단계가 레코드 parse_error 로 셈
             st["records"] += 1
+            n_docs0 = len(docs)
             try:
                 produced = False
                 for p in e["paragraphs"]:
@@ -241,8 +245,8 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                     produced = produced or bool(items)
                 if stage == "qa":
                     st["with_output" if produced else "without_output"] += 1
-                else:
-                    st["with_output" if any(p["qas"] for p in e["paragraphs"]) else "without_output"] += 1
+                else:   # 판 10: text 장부 = 문서를 낸 레코드(지문의 첫 출현 레코드만 문서를 씀)
+                    st["with_output" if len(docs) > n_docs0 else "without_output"] += 1
             except Exception as ex:  # noqa: BLE001
                 parse_errors.append([f"{f['raw_id']}#{ri}", f"{type(ex).__name__}: {str(ex)[:200]}"])
     out = Path(job["out"])
@@ -378,10 +382,14 @@ def merge_qa(jobs: list[tuple[str, dict[str, Any]]]) -> tuple[list[dict[str, Any
         recs.extend(read_jsonl_zst(Path(job["out"])))
     seen: Counter = Counter()
     collisions = 0
+    originals = {r["id"] for r in recs}   # 계약 판 12(§17.3 ⑤ 나): 접미사를 붙인 id 가 다른 레코드의 원래 id 와 같으면 모호
     for r in recs:
         seen[r["id"]] += 1
         if seen[r["id"]] > 1:
-            r["id"] = f"{r['id']}:{seen[r['id']]}"
+            new = f"{r['id']}:{seen[r['id']]}"
+            if new in originals:
+                raise IdAmbiguous(f"겹침 접미사를 붙인 id {new} 가 다른 레코드의 원래 id 와 같음")
+            r["id"] = new
             collisions += 1
     splits: dict[str, set[str]] = {}
     for r in recs:
@@ -421,19 +429,33 @@ def qa_measures(recs: list[dict[str, Any]], receipts: list[dict[str, Any]], mst:
     for r in recs:
         if r["kind"] == "choice" and r["answer"]["choice_index"] is not None:
             pos_hist.setdefault("choice", Counter())[str(r["answer"]["choice_index"])] += 1
-    flat = {"aihub_criminal": lawqa.CARDINALITY, "aihub_admin": lawqa.CARDINALITY, "p019": p019.CARDINALITY,
-            "trustbench": (*trustbench.CARDINALITY, "answer.label")}.get(adapter, mrc016.CARDINALITY)
-    card_fields = (p115.CARDINALITY["issue_qa"] + p115.CARDINALITY["other_qa"]) if adapter == "p115" else flat
-    by_field: dict[str, list[Any]] = {f: [] for f in card_fields}
-    for r in recs:
-        fields = (p115.CARDINALITY.get(r["metadata"]["subset"], ()) if adapter == "p115" else flat)
-        for f in fields:
-            v = r["answer"]["label"] if f == "answer.label" else r["metadata"]["src"].get(f)
-            if f == "answer.label" and r["kind"] != "boolean":
-                continue
-            if adapter in ("trustbench", "p019", *lawqa.ADAPTERS) and f != "answer.label" and f not in r["metadata"]["src"]:
-                continue   # 하위마다 필드가 다른 원천 — 그 필드가 없는 기록은 세지 않음
-            by_field[f].append(v)
+        elif r["kind"] == "graded":   # 허용(label 1)인 후보의 원천 위치(tool.toml 문안 — 판 9 가 graded·preference 기록을 처음 대량으로 냄)
+            for g in r["answer"]["grades"]:
+                if str(g.get("label")) == "1":
+                    pos_hist.setdefault("graded", Counter())[str(g["src_pos"])] += 1
+        elif r["kind"] == "preference":   # 1위 후보의 원천 위치
+            for x in r["answer"]["ranking"]:
+                if x.get("rank") == 1:
+                    pos_hist.setdefault("preference", Counter())[str(x["src_pos"])] += 1
+    if adapter in hfdata.HF_ADAPTERS:   # 판 9 §14.3 — 하위(모양)마다 census 범주형 열, 기록 라벨로 옮긴 열은 answer 에서 읽음
+        by_field = {}
+        for r in recs:
+            for f in hfdata.CARDINALITY.get(r["kind"] if adapter == "hf_sft_chat" else r["metadata"]["subset"], ()):
+                by_field.setdefault(f, []).append(hfdata.census_values(r, f))
+    else:
+        flat = {"aihub_criminal": lawqa.CARDINALITY, "aihub_admin": lawqa.CARDINALITY, "p019": p019.CARDINALITY,
+                "trustbench": (*trustbench.CARDINALITY, "answer.label")}.get(adapter, mrc016.CARDINALITY)
+        card_fields = (p115.CARDINALITY["issue_qa"] + p115.CARDINALITY["other_qa"]) if adapter == "p115" else flat
+        by_field: dict[str, list[Any]] = {f: [] for f in card_fields}
+        for r in recs:
+            fields = (p115.CARDINALITY.get(r["metadata"]["subset"], ()) if adapter == "p115" else flat)
+            for f in fields:
+                v = r["answer"]["label"] if f == "answer.label" else r["metadata"]["src"].get(f)
+                if f == "answer.label" and r["kind"] != "boolean":
+                    continue
+                if adapter in ("trustbench", "p019", *lawqa.ADAPTERS) and f != "answer.label" and f not in r["metadata"]["src"]:
+                    continue   # 하위마다 필드가 다른 원천 — 그 필드가 없는 기록은 세지 않음
+                by_field[f].append(v)
     ev = [e for r in recs for e in r["evidence"]]
     out = {
         "ingest.qa_items_read": sum(r["items_read"] for r in receipts),

@@ -31,28 +31,36 @@ def te_module():
     return mk
 
 
-def run_qa(
+# 계약 판 11(ingest.md §16.2): 표본 전용 잠금이 걸리는 어댑터 여섯 — 표본 없이 끝까지 돌리려면 같은 output_dir 에 같은 설정의 표본 실행 산출물이 있고
+# 그 raw id 12자를 `full_run_approval` 로 줘야 한다. 판 9·10 시험은 「표본 없이 돌리는」 것이 본뜻이 아니므로 run_qa 가 표본을 먼저 돌려 승인 값을 채운다.
+LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+APPROVAL_DECISION = "D2-0254"
+
+
+def _exec(
     adapter: str,
     corpus: Path,
     out: Path,
     *,
-    src: Path | None = None,
-    timeout: int = 300,
-    extra: tuple[str, ...] = (),
-    params: dict[str, Any] | None = None,
+    params: dict[str, Any],
+    extra: tuple[str, ...],
+    src: Path | None,
+    timeout: int,
+    name: str = "params.json",
+    site_extra: str = "",
+    env_extra: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess:
-    """params = `register --params` 꾸러미를 직접 줌(없으면 fixture 의 params(adapter))."""
-    mk = te_module()
     work = out.parent / f"_run_{adapter}"
     work.mkdir(parents=True, exist_ok=True)
-    pf = work / "params.json"
-    pf.write_text(json.dumps(params or mk.params(adapter), ensure_ascii=False), encoding="utf-8")
+    pf = work / name
+    pf.write_text(json.dumps(params, ensure_ascii=False), encoding="utf-8")
     site = work / "_offline_site"
     site.mkdir(exist_ok=True)
-    (site / "sitecustomize.py").write_text(G._OFFLINE_SITE, encoding="utf-8")
+    (site / "sitecustomize.py").write_text(G._OFFLINE_SITE + site_extra, encoding="utf-8")   # site_extra: 시험이 실행 중 함수를 바꿔 끼우는 코드(판 12 묶음 실패 시험)
     env = dict(os.environ)
     for k in ("PMODEL_CONFIG", "PMODEL_CORPUS", "PMODEL_OUTPUT", "PMODEL_WORK"):
         env.pop(k, None)
+    env.update(env_extra or {})
     env["PYTHONPATH"] = os.pathsep.join([str(site), str(src or G.TOOL / "src")])
     cmd = [
         sys.executable,
@@ -70,6 +78,51 @@ def run_qa(
         *extra,
     ]
     return subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, timeout=timeout)
+
+
+def sample_raw_id(out: Path, source: str) -> str | None:
+    """out 의 그 원천 raw 산출물 중 표본 실행(resolved_config params.sample ≠ null)의 디렉터리 이름(id 12자) — 없으면 None."""
+    import ingest_v3_lib as V3
+
+    for d in G.find_artifacts(out).get(source.replace("_", "-") + "-raw", []):
+        if (V3.read_resolved(d)[1].get("params") or {}).get("sample"):
+            return d.name
+    return None
+
+
+def run_qa(
+    adapter: str,
+    corpus: Path,
+    out: Path,
+    *,
+    src: Path | None = None,
+    timeout: int = 300,
+    extra: tuple[str, ...] = (),
+    params: dict[str, Any] | None = None,
+    approve: bool = True,
+    force_approve: bool = False,
+) -> subprocess.CompletedProcess:
+    """params = `register --params` 꾸러미를 직접 줌(없으면 fixture 의 params(adapter)).
+
+    approve(판 11): 표본 전용 잠금 어댑터를 표본 없이(params.sample·`--sample` 둘 다 없음) 돌리고 승인 값도 안 줬으면, 같은 out 에 같은 설정의
+    표본(파일 하나·행 1)을 먼저 돌려 그 raw id 로 승인 값을 채운다 — 잠금을 시험하는 시험은 approve=False."""
+    mk = te_module()
+    pk = params or mk.params(adapter)
+    p = pk["params"]
+    if (
+        approve
+        and p.get("adapter") in LOCKED_ADAPTERS
+        and (force_approve or (not p.get("sample") and "--sample" not in extra))   # force_approve: 실질 전체 표본(판 12 ⑥)도 승인 값이 필요
+        and not p.get("full_run_approval")
+    ):
+        # 판 12 ⑥: 고른 파일이 전부이고 행 상한도 없으면 「실질 전체 표본」이라 승인이 필요하다 → 표본은 파일 하나 + 행 1(oasst2 는 행 상한이 없어 파일 하나만)
+        pre_sample = {"files": 1} if p.get("adapter") == "oasst2" else {"files": 1, "rows_per_file": 1}
+        pre = {**pk, "params": {**p, "sample": pre_sample}}
+        pr = _exec(adapter, corpus, out, params=pre, extra=(), src=src, timeout=timeout, name="params_pre.json")
+        rid = sample_raw_id(out, p["source"]) if pr.returncode == 0 else None
+        if rid:
+            pk = {**pk, "params": {**p, "full_run_approval": f"{APPROVAL_DECISION}@{rid}"}}
+    return _exec(adapter, corpus, out, params=pk, extra=extra, src=src, timeout=timeout)
 
 
 def stem(adapter: str) -> str:

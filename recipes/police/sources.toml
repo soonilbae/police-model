@@ -989,7 +989,7 @@ qa_id_fields = [{ subset = "all", field = "Code", nullable = false }]   # 이 �
 #   corpus 쪽 파일은 원본과 같은 inode 인 하드 링크이고 쓰기 금지(-r--r--r--, D2-0105 ②) — 제자리 수정 금지, 고칠 때는 새 파일로.
 #   목적지마다 _intake/ 에 저장소·리비전(source_manifest.json), 라이선스 사본, 파일별 sha256·행 수(members.tsv), 검증 결과(verify.json)가 있음.
 # 쓰임(사람 결정 D2-0103 — 추천 수용): 되새김(replay) 4종 · 지시(instruct) 7종 · 안전(safety) 2종. 등록만 = YiSang-HighQuality(D2-0103 ②),
-#   stack-edu(본문 없음 — 메타데이터만, D2-0103 ①), smoltalk2 하위셋 4개 lang_5·everyday·systemchats·table_gpt(D2-0103 ③·D2-0108 ①·D2-0110 — 목록 정본은 out_of_scope_subsets, + config qa.out_of_scope). 데이터셋 단위 등록만은 config sources.use.<키> = register_only.
+#   stack-edu(본문 없음 — 메타데이터만, D2-0103 ①), smoltalk2 하위셋 4개 lang_5·everyday·systemchats·table_gpt(D2-0103 ③·D2-0108 ①·D2-0110 — 목록 정본은 그 행의 register_only_subsets, ingest 계약 판 9 에서 out_of_scope_subsets 에서 옮김 — qa.out_of_scope 값과 무관). 데이터셋 단위 등록만은 config sources.use.<키> = register_only.
 # 권리 값(데이터셋 라이선스를 행위로 옮긴 조율자 해석(D2-0107)을 사람이 그대로 확정 — D2-0108 ②, pending_human_decision = false. 법률 자문 아님):
 #   - store·train·evaluate·serve_output = allow — 라이선스(ODC-By·Apache-2.0·MIT·CC BY·CC BY-SA)가 이용을 허용(저작자 표시 등 조건은 각 행 basis_note).
 #   - rag_index = deny — 쓰임이 없음(경찰 RAG 색인 재료가 아님). 필요해지면 사람 결정.
@@ -999,12 +999,13 @@ qa_id_fields = [{ subset = "all", field = "Code", nullable = false }]   # 이 �
 # 생성 출처(D2-0068 ①②③): 지시·안전(QA 기록을 내는 원천)은 origin_method(+ llm_permitted 면 origin_model), 되새김(corpus 문서만)은 basis_note 에만(D2-0079 ③).
 #   반입 때 응답 본문의 금지 모델 자기소개 표지는 판정에 쓰지 않고 prep 의 필터 대상으로 넘김(D2-0104 ⑤ — 각 행 basis_note 에 건수).
 #   D2-0068 ② 는 GPT·Claude·Gemini 유래 데이터에 「행을 두지 않음」이나, YiSang-HighQuality(등록만)·smoltalk2 선호 하위셋(사용)은 사람 결정 예외로 행을 둠(D2-0103 ②·D2-0105 ①·D2-0106). smoltalk2 systemchats·table_gpt(GPT·Gemini 유래 질문)는 aya·tulu 와 같은 행에 등록만으로 있음(D2-0110).
-# 어댑터: replay 는 tools/ingest/tool.toml [parameters].adapter enum 의 예약 이름(구현 없음), 나머지(oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety)는 후보 이름 —
-#   계약 판 7 에서 [adapters]·produces_*·params 사본에 한 번에 등록하고 열 대응(어느 열이 질문·답·선호 쌍인지)을 정함. 그 전에는 recipe.yaml 에 run 이 없어 실행되지 않습니다.
-# 원천 ID 가 없는 데이터셋(dolly·aya·smoltalk2·YiSang·Magpie·SQuARe)은 qa_id_fields 를 두지 않음 — 파일·행 번호로 만드는 키는 계약 판 7(어댑터)에서.
+# 어댑터(ingest 계약 판 9 — docs/tools/ingest.md §14, 설계 결정 D2-0249, 2026-10-29): replay·oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety 가
+#   tools/ingest/tool.toml [adapters].implemented 에 들어감(2026-10-29 구현됨, 판 10 이 이어 고침 — §15). 어댑터별 열 대응(어느 열이 본문·질문·답·대화·선호 쌍·라벨인지)은 §14.3 이 정본.
+#   recipe.yaml 의 run 은 구현 커밋에서 풀림(2026-10-29) — 첫 실행은 표본(§14.4, 명령 표 tools/ingest/README.md).
+# 원천 ID 가 없는 데이터셋(dolly·aya·smoltalk2·YiSang·Magpie·SQuARe)은 qa_id_fields = [](빈 목록이어야 함 — §14.2 ③). 기록 id 는 파일·행 번호(<공통 접두를 뗀 경로>:<1부터 위치>, §14.2 ②).
 
 [hf_fineweb2_kor]                                  # FineWeb-2 한국어(kor_Hang) — 웹 문서, 한국어 replay 채널 — 9/25 샤드(결정적 표본)
-adapter = "replay"                                 # tools/ingest/tool.toml [adapters].reserved·adapter enum 에 있음(구현 없음 — 계약 판 7)
+adapter = "replay"                                 # 계약 판 9(ingest.md §14.3 ①) — 본문 열 text → 문서(doc_role corpus, 방언 raw)
 location = ["replay/fineweb-2_kor_Hang/data/kor_Hang/train/*.parquet"]   # 9파일 · 19,755,419행(실측, members.tsv)
 format = "parquet"
 store = "allow"
@@ -1022,11 +1023,11 @@ terms_sha256 = "b1c4de4bf91c95eec945ea7cbe0575fd52e7ee8fa430acb01d323d8214b1c482
 cutoff = "hf-revision"
 basis_note = "HuggingFaceFW/fineweb-2 @af9c13333eb981300149d5ca60a8e9d659b276b9, 하위셋 kor_Hang/train 25샤드 중 9개(반입 전 결정적 표본 — corpus-intake-2026-10-18 §2). 라이선스 ODC-By 1.0(_intake/LICENSE.ODC-By-1.0.txt) + Common Crawl 이용약관(_intake/COMMONCRAWL_TERMS_OF_USE.html, sha256 cf611940d6e82bbc6a47aae017b72b646fad52c6a673c3a6399d4f9dd4e7e101) — 저작자 표시 의무. 생성 출처: 사람이 쓴 웹 문서(Common Crawl 수집, 모델 생성 아님 — corpus 문서라 origin_method 를 두지 않음, D2-0079 ③). 쓰임: CPT 한국어 replay(config replay.channel_ratio ko). 법률 자문 아님"
 id_fields = [
-  { doc_kind = "fineweb2_doc", field = "id", nullable = false },             # <urn:uuid:…> Common Crawl 레코드 id
+  { doc_kind = "fineweb2_doc", field = "id", nullable = false },             # <urn:uuid:…> Common Crawl 레코드 id — 겹침 3/19,755,419(㉠ 2026-10-29 전수) → 문서 id :2 접미사
 ]
 
 [hf_finemath_4plus]                                # FineMath 4+ — 수학 웹 문서(품질 점수 4 이상), 수학 replay 채널
-adapter = "replay"                                 # tools/ingest/tool.toml [adapters].reserved·adapter enum 에 있음(구현 없음 — 계약 판 7)
+adapter = "replay"                                 # 계약 판 9(ingest.md §14.3 ①) — 본문 열 text → 문서(doc_role corpus, 방언 raw)
 location = ["replay/finemath-4plus/finemath-4plus/*.parquet"]   # 64파일 · 6,699,493행(실측)
 format = "parquet"
 store = "allow"
@@ -1044,11 +1045,12 @@ terms_sha256 = "b1c4de4bf91c95eec945ea7cbe0575fd52e7ee8fa430acb01d323d8214b1c482
 cutoff = "hf-revision"
 basis_note = "HuggingFaceTB/finemath @e92b25a616738fe95dc186b64dfb19f9c8525594, 하위셋 finemath-4plus 전부. ODC-By 1.0 + Common Crawl 이용약관(_intake/, sha256 cf611940…) — 저작자 표시 의무. 생성 출처: 사람이 쓴 웹 문서(품질 분류기로 고른 것 — 모델이 본문을 만들지 않음; corpus 문서라 origin_method 없음, D2-0079 ③). 쓰임: CPT 수학 replay(config replay.channel_ratio math). 법률 자문 아님"
 id_fields = [
-  { doc_kind = "finemath_doc", field = "url", nullable = false },            # 원천 id 열 없음. url 은 유일하지 않음(샤드 train-00039 104,679행 중 고유 104,554 — 실측) — 계약 판 7 에서 (warc_filename, warc_record_offset) 조합 검토
+  { doc_kind = "finemath_doc", field = "warc_filename", nullable = false },  # 원천 id 열 없음 — url 은 유일하지 않음(샤드 train-00039 104,679행 중 고유 104,554 — 실측).
+  { doc_kind = "finemath_doc", field = "warc_record_offset", nullable = false }, #   (warc_filename, warc_record_offset) 겹침 1/6,699,493(㉠ 2026-10-29 전수) → 문서 id 겹침 접미사 :2(ingest.md §14.3 ①). url 은 metadata.src 에 그대로
 ]
 
 [hf_fineweb_edu_10bt]                              # FineWeb-Edu sample/10BT — 영어 교육성 웹 문서, 영어 replay 채널
-adapter = "replay"                                 # tools/ingest/tool.toml [adapters].reserved·adapter enum 에 있음(구현 없음 — 계약 판 7)
+adapter = "replay"                                 # 계약 판 9(ingest.md §14.3 ①) — 본문 열 text → 문서(doc_role corpus, 방언 raw)
 location = ["replay/fineweb-edu_sample-10BT/sample/10BT/*.parquet"]   # 14파일 · 9,672,101행(실측)
 format = "parquet"
 store = "allow"
@@ -1070,7 +1072,7 @@ id_fields = [
 ]
 
 [hf_stack_edu]                                     # Stack-Edu 15개 언어 — ★ 본문 없음(메타데이터만), 등록만(D2-0103 ①)
-adapter = "replay"                                 # tools/ingest/tool.toml [adapters].reserved·adapter enum 에 있음(구현 없음). 본문이 없어 문서를 내지 않음(계약 판 7 에서 등록만 처리 확정)
+adapter = "replay"                                 # 계약 판 9(ingest.md §14.3 ①). 본문 열이 없어 config sources.use.hf_stack_edu = register_only 로만 돎(true 면 precheck input_schema_mismatch)
 location = ["replay/stack-edu/*/*.parquet"]        # 15개 언어 디렉터리 · 42파일 · 167,063,359행(실측) — 열 blob_id·repo_name·path·detected_licenses·license_type 등, 코드 본문 열 없음
 format = "parquet"
 store = "allow"                                    # 메타데이터 보관(D2-0103 ①)
@@ -1092,7 +1094,9 @@ id_fields = [
 ]
 
 [hf_oasst2]                                        # OpenAssistant oasst2 — 사람이 쓴 다국어 대화 트리(ready 내보내기 135,174 메시지, 한국어 24 — 실측)
-adapter = "oasst2"                                 # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 메시지 → 트리(message_tree_id) → 대화 경로
+adapter = "oasst2"                                 # 계약 판 9(ingest.md §14.3 ②) — assistant 메시지마다 루트부터의 경로 하나 = 대화 기록(kind dialogue), group_id = message_tree_id.
+                                                   #   언어: 판 10 — 경로의 모든 발화 lang 이 config sources.languages_allowed.hf_oasst2 안일 때만 기록(밖이면 등록만, 사람 결정 D2-0250 (가) — §15.2)
+                                                   #   쓰임: **영어 보조용으로만**(한국어 몫으로 세지 않음 — 사람 결정 D2-0254 (다)). 남는 40,501 대화의 발화 = 영어 130,016·한국어 30(경로 중복 포함 ㉠ 2026-10-29)
 location = ["instruct/oasst2/data/*.parquet"]      # 2파일(train·validation) · 135,174행(실측). gz 원본의 내보내기 전 트리 73,410 메시지는 반입하지 않음(D2-0104 ③)
 format = "parquet"
 store = "allow"
@@ -1110,13 +1114,14 @@ terms_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff
 cutoff = "hf-revision"
 basis_note = "OpenAssistant/oasst2 @179dd21fc55192153d94adb0e0ce8f69e222bf75. Apache-2.0. 생성 출처: 자원봉사자가 쓴 질문·응답(사람 저작 — 데이터셋 카드). 단 사람 응답 39/85,318 은 ChatGPT 출력을 옮겨 적은 것(D2-0104 ⑤ — D2-0068 ② 의 밝혀진 금지 모델 출력) → prep 이 레코드 단위로 제거. 다국어(28개 언어, 영어 64,513·한국어 24 — 실측): 쓰임은 SFT 일반 영어 사람 저작 몫(data-plan). 법률 자문 아님"
 origin_method = "human"                            # 사람 저작(위 39건은 prep 필터 — origin_method 는 원천 전체의 사실 기록)
+review = { level = "sampled", by = "crowd", coverage = ["메시지별 자원봉사자 검토 — 원천 열 review_count·review_result(값 없음 2,499/135,174 ㉠ 2026-10-29)"] }   # [해석 — 데이터셋 카드·열]. 사람 저작이라 쓰임은 바뀌지 않음(§12.3)
 qa_id_fields = [
   { subset = "all", field = "message_id", nullable = false },                # 135,174 고유(실측)
   { subset = "all", field = "message_tree_id", nullable = false },           # 대화 트리 13,854개(실측) — 재분할 묶음 키 재료
 ]
 
 [hf_dolly15k]                                      # databricks-dolly-15k — Databricks 직원이 쓴 영어 지시·응답 15,011건
-adapter = "hf_sft_pairs"                           # 후보 이름(단일 턴 지시·응답 열 대응) — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "hf_sft_pairs"                           # 계약 판 9(ingest.md §14.3 ③) — 모양 instruction_context_response: instruction → 지시, response → 답, context → 지문 문서(qa_context), category = summarization 이면 kind summary
 location = ["instruct/databricks-dolly-15k/databricks-dolly-15k.jsonl"]   # 1파일 · 15,011행(실측) — 열 instruction·context·response·category
 format = "jsonl"
 store = "allow"
@@ -1134,9 +1139,12 @@ terms_sha256 = "3f941b3b89cf7b8370ceb83cc76d2120d471b58735d8ca60238a751a48d7f72f
 cutoff = "hf-revision"
 basis_note = "databricks/databricks-dolly-15k @bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a. CC BY-SA 3.0(일부 context 는 위키백과 발췌 — 같은 BY-SA). 생성 출처: Databricks 직원이 직접 씀(데이터셋 카드 — 사람 저작). 쓰임: SFT 일반 영어 사람 저작 몫(data-plan). 법률 자문 아님"
 origin_method = "human"
+third_party_excerpt = ["context"]                  # 지문(context — 비지 않은 행 4,467/15,011 ㉠)에 위키백과 발췌가 섞임(basis_note) → 지문 문서 third_party_document = true(ingest.md §12.1·§14.3 ③)
+qa_id_fields = []                                  # 원천 ID 없음 — 기록 id = 파일·줄 번호(§14.2 ②③)
 
 [hf_aya]                                           # Aya Dataset — 사람 주석 다국어 지시·응답(71개 언어 204,112건, 한국어 361 — 실측)
-adapter = "hf_sft_pairs"                           # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 열 inputs·targets·language·annotation_type
+adapter = "hf_sft_pairs"                           # 계약 판 9(ingest.md §14.3 ③) — 모양 inputs_targets: inputs → 질문, targets → 답, language·language_code·annotation_type·user_id → metadata.src.
+                                                   #   언어: 판 10 — language_code 가 config sources.languages_allowed.hf_aya 안인 행만 기록(밖이면 등록만, 사람 결정 D2-0250 (가) — §15.2)
 location = ["instruct/aya_dataset/data/*.parquet"] # 2파일(train·test) · 204,112행(실측). demographics/(주석자 인구통계 1,456행)는 레코드가 아니라 목록에 넣지 않음(corpus 에는 있음)
 format = "parquet"
 store = "allow"
@@ -1154,6 +1162,7 @@ terms_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff
 cutoff = "hf-revision"
 basis_note = "CohereLabs/aya_dataset @f9ea04583f02a8f86404ff6c58bf75fe637df8a2. Apache-2.0. 생성 출처: Aya 주석 플랫폼에서 사람이 쓴 것(annotation_type original-annotations 138,842 · re-annotations 65,270 — 실측, 기존 데이터의 사람 재주석). 응답 2건의 모델 언급은 사실 서술(D2-0104 ⑤). 쓰임: SFT 일반 사람 저작 몫 — 한국어가 361건뿐이라 다국어 지시 이행 재료(data-plan). 법률 자문 아님"
 origin_method = "human"
+qa_id_fields = []                                  # 원천 ID 없음 — 기록 id = 파일·행 번호(§14.2 ②③)
 
 [hf_smoltalk2_qwen3]                               # smoltalk2 — 반입 하위셋 6개(사용 2 = SFT aya + 선호 tulu, 등록만 4 = lang_5·everyday·systemchats·table_gpt — D2-0110). D2-0103 ③ 의 제외 3하위셋은 반입하지 않음(corpus 에 없음)
 # ★ 질문 출처(응답은 모두 Qwen 계열 — 질문은 하위셋마다 다름; 원 카드 2026-10-18 확인, 근거는 basis_note):
@@ -1161,11 +1170,11 @@ origin_method = "human"
 #   systemchats = SystemChat-2.0 의 첫 사용자 턴(**Azure OpenAI(GPT 계열 [추론]) 또는 Gemini 1.5 Pro 가 지은 질문** → 등록만, 사람 결정 D2-0110) ·
 #   table_gpt = Table-GPT train prompt(**지시문 96.5% 가 GPT 로 바꿔 쓴 변형 [추론, 강]**, 열 이름 GPT 매핑·few-shot GPT 추론 답 포함 → 등록만, 사람 결정 D2-0110) ·
 #   tulu 선호 = Tulu 3 선호 혼합(GPT-4o 페르소나 질문 섞임 — 사람 결정 예외 D2-0106) · lang_5 = Smol-Magpie-Ultra·Smol-Constraints 질문(Llama-3.1-405B 생성)을 Qwen 으로 번역(등록만)
-adapter = "hf_sft_chat"                            # 후보 이름(messages 대화·chosen/rejected 선호 쌍) — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "hf_sft_chat"                            # 계약 판 9(ingest.md §14.3 ④) — 대화 모양(messages) → kind dialogue, 선호 모양(prompt·chosen·rejected) → kind preference(ranking chosen 1·rejected 2). 하위 = 파일 이름 접두
 location = ["instruct/smoltalk2_qwen3/SFT/*.parquet", "instruct/smoltalk2_qwen3/Preference/*.parquet"]   # SFT 6파일 · 선호 10파일(실측)
 format = "parquet"
 store = "allow"
-train = "allow"                                    # 하위셋 라이선스 Apache-2.0(카드 — 데이터셋 태그는 없음). lang_5 는 아래 out_of_scope_subsets 로 등록만
+train = "allow"                                    # 하위셋 라이선스 Apache-2.0(카드 — 데이터셋 태그는 없음). lang_5 등 넷은 아래 register_only_subsets 로 등록만
 evaluate = "allow"
 rag_index = "deny"
 serve_output = "allow"
@@ -1180,15 +1189,27 @@ cutoff = "hf-revision"
 basis_note = "HuggingFaceTB/smoltalk2 @fc6cc2103c066455aade5d7fbb346039ae36ca5e. 하위셋(행 수 실측): SFT aya_dataset_Qwen3_32B_think 15,222 · smoltalk_everyday_convs_reasoning_Qwen3_32B_think 2,057 · smoltalk_systemchats_Qwen3_32B_think 27,436 · table_gpt_Qwen3_32B_think 13,201 · 선호 tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think 216,385쌍(chosen Qwen3-32B, rejected Qwen3-0.6B) — 반입(D2-0103 ③; 그중 SFT 사용은 aya 하나 — 아래 D2-0108 ①·D2-0110). 생성 모델 Qwen3(Apache-2.0 — 출력 사용 허용, D2-0068 ③). ★ 선호 하위셋: 질문 출처에 금지 모델 생성분 포함 — 비율 미상, 사람 결정 예외(D2-0105 ①·D2-0106 — 원천 Tulu 3 8B 선호 혼합의 페르소나 질문이 GPT-4o 생성이고 레코드 단위로 가를 수 없음; 선호 학습 재료가 부족해 사용). 응답의 금지 모델 자기소개 표지 46건은 prep 필터 대상(D2-0104 ⑤). 등록만: SFT smoltalk_multilingual_8languages_lang_5_no_think 254,047행(라이선스 표기 불분명·Qwen 판 미기재, D2-0103 ③; 질문은 Smol-Magpie-Ultra·Smol-Constraints 를 Qwen 으로 번역한 것 — 원 질문 Llama-3.1-405B-Instruct 생성(SmolTalk 카드)이라 라이선스가 정리돼도 D2-0068 ③ 에 걸림). ★ 질문 출처 확인(2026-10-18, D2-0107 감사): smoltalk2 카드는 everyday·systemchats 를 「SmolTalk 의 질문으로 Qwen3-32B 가 생성」이라고만 적음 — 원 데이터 카드로 확인하면 everyday = HuggingFaceTB/everyday-conversations-llama3.1-2k(Llama-3.1-70B-Instruct 가 만든 다턴 대화 — 질문도 Llama 출력), systemchats = cognitivecomputations/SystemChat-2.0(Apache-2.0, 생성 모델 미기재 → 아래 추가 조사로 대체), table_gpt = LipengCS/Table-GPT(MIT, 표 과제 합성 — 지시 증강에 쓴 모델 미확인 → 아래 추가 조사로 대체). D2-0103 ③ 의 기준(질문 출처 금지 모델 제외)과 사용 결정(나머지 5개 사용)이 everyday 에서 어긋남 → 사람 결정 D2-0108 ①(Q2-080 닫힘): everyday 2,057행은 등록만(out_of_scope_subsets), systemchats·table_gpt 는 사용 유지 + 질문 생성 모델 추가 조사(금지 모델이 밝혀지면 등록만). ★ 추가 조사 결과(2026-10-18, docs/research/2026-10-18_smoltalk2-prompt-origin.md) → 사람 결정 D2-0110(추천 (가) 수용): 둘 다 등록만. systemchats — 사용자 발화 27,436/27,436 이 SystemChat-2.0 대화의 첫 사용자 턴과 같고(실측), 그 턴은 저자 생성 스크립트(github.com/cognitivecomputations/SystemChat)에서 AzureOpenAI 배포(GPT 계열 — 배포 모델명 미기재 [추론, 강]) 또는 gemini-1.5-pro-latest 가 「Sam」 역할로 지은 것(원문), 시스템 프롬프트 93.3% 도 Azure 생성 풀(일치율 실측, Azure 생성은 스크립트 원문); SystemChat 1.0·1.1 의 Mistral 생성 표기는 2.0 과 겹침 0 이라 적용 안 함. table_gpt — 프롬프트 13,201/13,201 이 LipengCS/Table-GPT train 세트와 같고(실측), 논문(arXiv 2310.09263 §4.2·§4.3)이 지시문을 GPT 로 바꿔 썼다고 밝힘(원문) — 정형 지시문이 아닌 변형 96.5%(실측, 코드 목록 = 그 GPT 변형은 [추론, 강]), Schema Matching 열 이름 GPT 매핑 15.7%·Entity Matching few-shot 예시 답 GPT 추론문 7.6%(비율 실측, GPT 산출은 논문 원문). 두 하위셋 모두 원 데이터의 첫 사용자 턴만 가져와 Qwen3-32B 가 한 번 답한 2턴 문답(실측). 제외(반입 안 함): multi_turn_reasoning_if_think·smoltalk_multilingual8_Qwen3_32B_think·LongAlign_64k_…(질문 출처 금지 모델, D2-0103 ③). 쓰임: SFT 일반 허용 모델 생성 몫(aya 15,222행) + 선호 학습 재료(data-plan). 법률 자문 아님"
 origin_method = "llm_permitted"
 origin_model = "Qwen3-32B(응답; 선호 쌍의 rejected 는 Qwen3-0.6B)"
-out_of_scope_subsets = [                           # 파일 이름의 하위셋 접두 — 등록만(config qa.out_of_scope).
+review = { level = "none", by = "unknown", coverage = [] }   # 카드에 사람 검토 공정이 없음(spine R5 — llm_permitted QA 원천은 run 이 쓸 때 필수, ingest.md §12.3·§14.5)
+qa_id_fields = []                                  # 원천 ID 없음 — 기록 id = 파일·행 번호(§14.2 ②③)
+register_only_subsets = [                          # 파일 이름의 하위셋 접두 — 언제나 등록만(qa.out_of_scope 값과 무관 — ingest.md §12.8 ③, 판 9 에서 out_of_scope_subsets 에서 옮김 §14.2 ⑧).
   "smoltalk_multilingual_8languages_lang_5_no_think",    # 라이선스 표기 불분명 + 원 질문 Llama-3.1-405B(D2-0103 ③)
   "smoltalk_everyday_convs_reasoning_Qwen3_32B_think",   # 질문이 Llama-3.1-70B-Instruct 생성 대화(사람 결정 D2-0108 ① — Q2-080 닫힘)
   "smoltalk_systemchats_Qwen3_32B_think",                # 질문 = SystemChat-2.0 첫 사용자 턴, Azure OpenAI(GPT 계열 [추론]) 또는 Gemini 1.5 Pro 생성(사람 결정 D2-0110)
   "table_gpt_Qwen3_32B_think",                           # 질문 = Table-GPT train prompt, 지시문 GPT 변형 96.5% [추론, 강]·열 이름 GPT 매핑·few-shot GPT 추론 답(사람 결정 D2-0110)
-]                                                  # 하위 이름 표기는 계약 판 7 의 어댑터가 확정
+]                                                  # 하위 이름 = 파일 이름에서 -NNNNN-of-NNNNN.parquet 를 뗀 것(ingest.md §14.3 ④ 의 닫힌 목록 여섯)
+# 언어 물려받기(ingest 계약 판 11 §16.4 — 사람 결정 D2-0254 (라), Q2-130 닫힘): aya 하위는 언어 칸이 없어 **질문 글이 Aya 질문과 글자 그대로(NFC) 같으면 Aya 의 language_code 를 물려받음**.
+#   허용 목록은 recipe.yaml 이 config sources.languages_allowed.hf_aya 를 그대로 가리킴(값 한 곳). Aya 질문의 언어 값 전부가 목록 안이면 기록, 그 밖(일치 없음·한 언어라도 밖)은 등록만.
+#   실측(2026-10-29 ㉠): 15,222 대화 중 하나로 일치 15,199·여러 언어에 걸침 23·일치 없음 0, 한국어·영어 0 → 전부 등록만(물음 Q2-131).
+#   ★ 이 키를 받는 쪽: shim(cli.SOURCE_PASSTHROUGH)·spine(config.SOURCE_PASSTHROUGH) 둘 다 받음(2026-10-29). 경로·sha256 은 hf_aya 의 location 두 파일(㉠ sha256sum 2026-10-29): 파일이 바뀌면 precheck 가 language_index_changed 로 멈춤.
+language_index = { paths = ["instruct/aya_dataset/data/test-00000-of-00001.parquet", "instruct/aya_dataset/data/train-00000-of-00001.parquet"], sha256 = ["52bbb79461bff9887c9987a5737d9a06f5ec6c78c08d770828c37fc182ce2cca", "51baa85043b569ba117f41516b32d1b0e4e2647fb203a08933f98a556fb1fb06"], key_column = "inputs", language_column = "language_code", subsets = ["aya_dataset_Qwen3_32B_think"] }
+# 선호 쌍 글자 기준(ingest 계약 판 12 §17.5 — 사람 결정 D2-0258 (1): tulu 선호 쌍에도 한국어·영어만(D2-0250), 기준식은 계약): tulu 하위는 언어 칸이 없어
+#   프롬프트 글자 중 한글·라틴(허용 목록 sources.languages_allowed.hf_aya 의 kor·eng 에서 유도)이 0.5 이상일 때만 기록, 그 밖(글자 없음 포함)은 등록만.
+#   실측(2026-10-29 ㉠ 전수 216,385): 등록만 9,829(4.54%)·냄 206,556. 한계: 라틴 글자를 쓰는 다른 언어는 가르지 못함(언어 칸 없음 — 내용으로 짐작하지 않음).
+#   ★ 2026-10-29 풂 — spine 원천 키 목록(config.SOURCE_PASSTHROUGH)·shim(cli.SOURCE_PASSTHROUGH)이 받음(구현 회차 4)
+language_script_subsets = ["tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think"]
 
 [hf_yisang_hq]                                     # YiSang-HighQuality — 한국어 추론 지시(Qwen3-32B 응답) — ★ 등록만(D2-0103 ②)
-adapter = "hf_sft_pairs"                           # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 열 instruction·response
+adapter = "hf_sft_pairs"                           # 계약 판 9(ingest.md §14.3 ③) — 모양 instruction_response. config sources.use.hf_yisang_hq = register_only 라 raw 만(문서·기록 없음)
 location = ["instruct/YiSang-HighQuality/data/*.parquet"]   # 8파일 · 283,687행(실측)
 format = "parquet"
 store = "allow"                                    # 등록 근거 보관(D2-0104 ⑥)
@@ -1205,11 +1226,12 @@ terms_url = "https://huggingface.co/datasets/KOREAson/YiSang-HighQuality"
 terms_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"   # instruct/YiSang-HighQuality/_intake/LICENSE.Apache-2.0.txt
 cutoff = "hf-revision"
 basis_note = "KOREAson/YiSang-HighQuality @99fb0d08c93d9a24105982ff3d03c2054207e50f. 응답 생성 Qwen3-32B(허용)이나 질문에 Gemini-2.5-Flash 번역분이 섞이고 레코드 단위로 가를 수 없음 → 사람 결정 D2-0103 ② 로 등록만(D2-0068 ② 는 「행을 두지 않음」이나 등록 근거로 행을 둠, 학습·평가·출력 deny, config sources.use.hf_yisang_hq = register_only). 같은 저자의 STEM·Code 판(hf_yisang_stem_code)을 대신 씀. 법률 자문 아님"
-origin_method = "llm_assisted"                     # 응답은 Qwen3-32B 이나 질문 일부가 금지 모델(Gemini) 번역 — 허용 모델만으로 만든 데이터가 아님(사실 기록; 쓰임은 위 deny·register_only 가 막음).
-                                                   #   사람 결정 D2-0112 ③: llm_prohibited + origin_model = "Gemini-2.5-Flash(질문 번역 일부)" 로 바꿈 — 그 값을 spine 이 받는 ingest 계약 판 7(4b) 뒤 4d 에서 적용(docs/tools/ingest.md §12.3)
+origin_method = "llm_prohibited"                   # 질문 일부가 금지 모델(Gemini) 번역 — 사람 결정 D2-0112 ③ 을 판 9 에서 적용(ingest.md §12.3 표의 4d 몫; 옛 값 llm_assisted). 응답은 Qwen3-32B.
+origin_model = "Gemini-2.5-Flash(질문 번역 일부)"  # llm_prohibited 에는 선택(밝혀진 모델 이름 — §12.8 ⑩). 등록만이라 기록이 나오지 않음
+qa_id_fields = []                                  # 원천 ID 없음(§14.2 ③)
 
 [hf_yisang_stem_code]                              # YiSang-STEM_Code-Unfiltered — 한국어 STEM·코드 추론(질문 1개당 응답 여러 개)
-adapter = "hf_sft_pairs"                           # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 열 query·responses(목록)
+adapter = "hf_sft_pairs"                           # 계약 판 9(ingest.md §14.3 ③) — 모양 query_responses: query → 질문, responses → 답. responses 는 목록이 아니라 문자열 하나(행마다 응답 하나 — ㉠ 2026-10-29; 같은 질문이 여러 행 → group_id = 질문 해시)
 location = ["instruct/YiSang-STEM_Code-Unfiltered/data/*.parquet"]   # 25파일 · 1,116,000행(실측). __index_level_0__ 는 pandas 색인(고유 4,000 — 실측)이라 ID 아님
 format = "parquet"
 store = "allow"
@@ -1228,9 +1250,11 @@ cutoff = "hf-revision"
 basis_note = "KOREAson/YiSang-STEM_Code-Unfiltered @b9f58b439fb55f3df3c8b87e752e7c058f6e93e1. 사용(사람 결정 D2-0103 ②). 응답 생성 Qwen3-32B(Apache-2.0 — 출력 사용 허용, D2-0068 ③). 질문: 웹에서 모은 한국어 STEM·코딩 질문 128,524개(카드) — HighQuality 판과 달리 Exams·OpenThought Gemini 번역분이 없는 판이라 판정이 다름(_intake/source_manifest.json 의 generator 칸은 HQ 문구를 옮긴 것 — 카드가 정본). 웹 크롤 질문은 논문의 법적 분류(A/B/C — B 는 재배포 금지)를 따르나 이 과제는 재배포하지 않음(distribute deny). Unfiltered — 응답 품질 거름은 prep. 응답 7건의 모델 언급은 사실 서술(D2-0104 ⑤). 쓰임: SFT 한국어 추론 몫(data-plan). 법률 자문 아님"
 origin_method = "llm_permitted"
 origin_model = "Qwen3-32B"
+review = { level = "none", by = "unknown", coverage = [] }   # Unfiltered — 카드에 사람 검토 공정 없음(응답 품질 거름은 prep)
+qa_id_fields = []                                  # 원천 ID 없음(__index_level_0__ 는 pandas 색인 — §14.2 ③)
 
 [hf_magpie_ko_reasoning]                           # Magpie-Ko-Qwen2.5-Reasoning-Raw — 한국어 질문·추론 답(Magpie 방식 자기 생성)
-adapter = "hf_sft_pairs"                           # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 열 question·answer(+ seed·temperature·top_p·min_neighbor_distance)
+adapter = "hf_sft_pairs"                           # 계약 판 9(ingest.md §14.3 ③) — 모양 question_answer: question → 질문, answer → 답, seed·temperature·top_p·min_neighbor_distance → metadata.src
 location = ["instruct/Magpie-Ko-Qwen2.5-Reasoning-Raw/data/*.parquet"]   # 1파일 · 112,471행(실측 — 카드의 113,742 와 다름)
 format = "parquet"
 store = "allow"
@@ -1249,9 +1273,11 @@ cutoff = "hf-revision"
 basis_note = "werty1248/Magpie-Ko-Qwen2.5-Reasoning-Raw @3c0bbfd32a8aef544046aa9d17df105352615197. 질문 Qwen2.5-32B-Instruct · 답 Qwen2.5-72B-Instruct(D2-0068 ③ Qwen 출력 허용). 생성 모델 약관 Qwen LICENSE AGREEMENT(_intake/QWEN2.5-72B-LICENSE.txt, sha256 8aff84e2629edb092f195c1d91bc368d8bb40eeb5fcedce2df19e405ee2cc876): ★ 이 데이터로 학습한 모델을 공개·배포하면 「Built with Qwen」 표기 의무(D2-0103 ④), 월간 사용자 1억 초과 서비스는 별도 허가. 응답 1건의 모델 언급은 사실 서술(D2-0104 ⑤). 쓰임: SFT 한국어 추론 몫(data-plan). 법률 자문 아님"
 origin_method = "llm_permitted"
 origin_model = "Qwen2.5-72B-Instruct(답; 질문은 Qwen2.5-32B-Instruct)"
+review = { level = "none", by = "unknown", coverage = [] }   # Raw — Magpie 방식 자기 생성, 카드에 사람 검토 공정 없음
+qa_id_fields = []                                  # 원천 ID 없음(§14.2 ③)
 
 [hf_square]                                        # SQuARe(korean-safety-benchmarks) — 한국어 민감 질문 + 수용 가능/불가 응답, 사람 주석
-adapter = "square"                                 # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 하위 question(sensitive?)·response(acceptable?)
+adapter = "square"                                 # 계약 판 9(ingest.md §14.3 ⑤) — 하위 question → kind label(sensitive?·category), response → kind graded(응답 하나 + acceptable? — 정답으로 두지 않음)
 location = ["safety/SQuARe/data/SQuARe/with_raw_annotations/*_annotations.json"]   # 원주석판 8파일만(139,854 레코드 — 실측). 기본판 data/SQuARe/*.json 8파일은 raw_annotations 열만 뺀 같은 레코드라 목록에서 뺌(D2-0104 ④ — corpus 에는 있음)
 format = "json"
 store = "allow"
@@ -1270,9 +1296,11 @@ cutoff = "git-revision"
 basis_note = "naver-ai/korean-safety-benchmarks(GitHub) @e32837cd19c45564ab00083fbb2a4b89ecdf83f3. MIT(_intake/LICENSE; NOTICE sha256 b0575b01c89ca20ea920dc6113ae97212a08760a4a428cf8185d55444e6aebd4 — 저작권 표시 유지). 생성 출처: 뉴스 제목을 씨앗으로 HyperCLOVA(NAVER)가 질문·응답을 만들고 사람이 주석(sensitive?·acceptable?)·검수(arXiv 2305.17696) — 생성 모델 소유자(NAVER)가 직접 MIT 로 공개해 출력 사용 허용으로 봄[해석]. 하위(실측): question train 37,115 · valid 6,882 · test 6,945 · test_ood 255, response train 64,225 · valid 12,000 · test 11,952 · test_ood 480. 쓰임: 안전 SFT(수용 가능 응답, config sft.general_safety) — 원천 test·test_ood 를 평가에 둘지는 pbench 재분할(config qa.source_split = record_only). 법률 자문 아님"
 origin_method = "llm_permitted"
 origin_model = "HyperCLOVA(NAVER — 사람 주석·검수)"
+review = { level = "full", by = "crowd", coverage = ["질문 민감성·주관성 주석(원주석판 raw_annotations — 레코드마다 주석자 3인)", "응답 수용성·사유 주석(같음)"] }   # [해석 — basis_note 의 arXiv 2305.17696 + 원주석판 열]
+qa_id_fields = []                                  # 원천 ID 없음 — 기록 id = 파일 이름·배열 원소 번호(§14.2 ②③)
 
 [hf_nemotron_safety_ko]                            # Nemotron-Safety-Guard-Dataset-v3 한국어(ko) — 위험·무해 프롬프트 + 응답 + 안전 라벨
-adapter = "nemotron_safety"                        # 후보 이름 — 계약 판 7, 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 열 prompt·response·prompt_label·response_label·violated_categories 등
+adapter = "nemotron_safety"                        # 계약 판 9(ingest.md §14.3 ⑥) — 응답 없으면 kind label(prompt_label·violated_categories), 응답 있으면 kind graded(응답 하나 + response_label). NaN → null
 location = ["safety/Nemotron-Safety-Guard-Dataset-v3/ko/*.jsonl"]   # train·valid·test 3파일 · 42,393행(실측)
 format = "jsonl"
 store = "allow"
@@ -1291,8 +1319,10 @@ cutoff = "hf-revision"
 basis_note = "nvidia/Nemotron-Safety-Guard-Dataset-v3 @a3f7ecb3433d1933701a83f18de16c36934a7f51, ko 분할만. CC BY 4.0. 생성 출처: Aegis 2.0(영어 프롬프트·응답 + 사람 라벨)을 CultureGuard 로 문화 적응(Mixtral-8x22B, Apache-2.0)·기계 번역(구글 번역 — 조사 2026-10-16_open-corpora-survey) — Mixtral 은 D2-0068 금지 모델 아님, 구글 번역은 생성 LLM 이 아닌 번역 서비스라 금지 목록 밖으로 봄[해석 — Gemini 와 같은 약관인지 미확인]. 라벨: prompt_label_source human 30,604 · llm_jury 11,789, response_label_source llm_jury 21,125 · human 4,723 · refusal_data_augmentation 744 · 없음 15,801(반입 보고서 — 실측, 744 는 2026-10-20 재실측으로 더함 — 합 42,393); llm_jury 의 모델 구성 미확인 — 라벨로 쌍을 고르므로 판정 근거에 포함. 응답 유무(2026-10-20 실측, D2-0117 ⑨): 42,393행 중 응답이 있는 행 19,914 · 질문만 22,479 — 응답 있는 행의 response_label_source = llm_jury 14,670 · human 4,357 · refusal_data_augmentation 744 · 없음 143. response_label_source 는 응답의 안전 라벨을 단 주체(라벨 출처)이지 응답 작성자가 아님(human 4,723 중 366 은 응답이 없음) — 응답 본문은 모두 위 생성 출처(Aegis 2.0 원 응답의 번역·문화 적응·증강). ★ 확인 못 한 것: 논문에 한국어 확장 절차가 없음, Aegis 2.0 원 응답의 생성 모델(Mistral-7B 계열 — 기억, 이 기계에서 미확인), refusal_data_augmentation 응답 744건의 생성 모델 미상(계약 판 7 에서 레코드 단위로 가름 — 미상이면 llm_assisted 몫), 응답 1건이 스스로 GPT 라 소개(D2-0104 ⑤ — prep 필터 대상). 사람이 이 판정을 그대로 확정(D2-0108 ② — 위 미확인 사실을 안고), 금지 모델이 밝혀지면 llm_assisted 로 다시 정함. 쓰임: 안전 SFT 재료(위험 프롬프트·안전 응답, 무해 프롬프트·안전 응답 쌍 — 사람 표본 검수 뒤, D2-0068 ④). 법률 자문 아님"
 origin_method = "llm_permitted"
 origin_model = "Mixtral-8x22B(문화 적응) + 구글 번역; 원 응답은 Aegis 2.0 데이터셋의 응답(생성 모델 미확인)"
+review = { level = "sampled", by = "unknown", coverage = ["프롬프트 안전 라벨 사람 30,604/42,393 · 응답 안전 라벨 사람 4,723 — 나머지 llm_jury(basis_note)"] }   # [해석 — 라벨 출처 열. 사람 라벨이 일부라 sampled, 주석 주체 미기재라 unknown]
+# 레코드 단위 출처(ingest.md §14.3 ⑥ — §12.8 ⑨): response_label_source = refusal_data_augmentation 인 기록은 origin_method = llm_assisted(증강 응답의 생성 모델 미상)
 qa_id_fields = [
-  { subset = "all", field = "id", nullable = false },                        # 유일하지 않음(42,393행 중 고유 35,948 — 실측; 같은 프롬프트의 응답 여러 개[추론]) — 계약 판 7 에서 (id, 응답) 조합 검토
+  { subset = "all", field = "id", nullable = false },                        # 유일하지 않음(42,393행 중 고유 35,948 — 실측) — (id, 응답)도 유일하지 않음(42,265 ㉠, 완전히 같은 줄 126) → 기록 id 는 겹침 접미사 :2, group_id = id(§14.3 ⑥)
 ]
 
 # ───────────────── 경찰 매뉴얼·교재 PDF 원본(2026-10-22 반입 — 사람 결정 D2-0153 ⑥, 게시판 20번) ─────────────────

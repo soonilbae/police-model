@@ -6,21 +6,33 @@ tool.toml `[parameters]` 는 `pmodel_ingest.toolspec.parameters_table()` 이 이
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 #: tool.toml [adapters] 의 사본(implemented + reserved 순서). 개발 시험·toolspec --check 가 tool.toml 과 같은지 본다.
 ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench",
-            "news_mrc", "police_pdf", "kci_meta",
-            "aihub_civil", "p114", "mrc151", "rlhf", "rag", "replay")
+            "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square",
+            "nemotron_safety",
+            "aihub_civil", "p114", "mrc151", "rlhf", "rag")
 IMPLEMENTED_ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019",
-                        "trustbench", "news_mrc", "police_pdf", "kci_meta")
+                        "trustbench", "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs",
+                        "hf_sft_chat", "square", "nemotron_safety")
 #: 산출물 선택성(계약 판 5) — tool.toml [adapters].produces_text·produces_qa 의 사본. raw 는 언제나.
 PRODUCES_TEXT = ("law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114",
-                 "mrc016", "mrc151", "rag", "replay", "news_mrc")
+                 "mrc016", "mrc151", "rag", "replay", "news_mrc", "hf_sft_pairs")
 PRODUCES_QA = ("aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf",
-               "trustbench", "rag", "news_mrc")
+               "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+#: 계약 판 9(§14.2 ③·§14.4) — 원천 ID 가 없는 QA 어댑터(qa_id_fields 는 빈 목록이어야 함)와 행 단위 표본(rows_per_file)을 받는 어댑터.
+#: 어댑터 코드·시험은 원천 이름이 아니라 이 목록(어댑터 이름)과 열 집합·파일 이름 규칙·파라미터로만 가른다.
+QA_ID_ABSENT = ("hf_sft_pairs", "hf_sft_chat", "square")
+LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+#: 계약 판 11(§16.2) — 표본이 아닌 실행에 full_run_approval 이 있어야 하는 어댑터(판 9 어댑터 여섯 — tool.toml [parameters].full_run_approval.adapters 의 사본)
+ROWS_ADAPTERS = ("replay", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+#: 계약 판 10(§15.2)·판 11(§16.4) — languages_allowed 를 받는 어댑터(언어 칸이 어댑터 표에 있음 — hf_sft_chat 은 language_index 가 물려준 언어, 따로면 param_not_applicable;
+#: tool.toml [parameters].languages_allowed.adapters 의 사본)
+LANGUAGE_ADAPTERS = ("hf_sft_pairs", "oasst2", "hf_sft_chat")
 #: 어댑터의 하위 이름(닫힌 목록, ingest.md §4.6). 값 = (하위 이름 목록, 파일 단위로 판정되는 하위). 구현된 QA 어댑터만 —
 #: 나머지 어댑터는 그 계약에서 채운다(그 전에는 precheck 가 adapter_not_implemented 로 먼저 막음).
 _LAWQA = (*(f"{k}_{t}" for k in ("law", "prec", "decision", "interp") for t in ("qa", "sum")), "source")
@@ -36,6 +48,21 @@ SUBSETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                    ("harmlessness", "helpfulness", "honesty", "honesty_train", "source_csv")),
     "news_mrc": (("span_extraction", "span_inference", "text_entailment", "unanswerable"),
                  ("span_extraction", "span_inference", "text_entailment", "unanswerable")),
+    # 계약 판 9(ingest.md §14.3) — oasst2 는 하위 하나, hf_sft_pairs 는 열 집합 모양 다섯(파일 단위), hf_sft_chat 은 파일 이름 접두 여섯(파일 단위),
+    # square 는 파일 이름 앞 토큰 둘(파일 단위), nemotron_safety 는 레코드 단위(응답 유무) — 파일 단위로 쓸 수 없음(등록만·범위 밖 하위 불가)
+    "oasst2": (("conversation",), ("conversation",)),
+    "hf_sft_pairs": (("instruction_context_response", "inputs_targets", "instruction_response", "query_responses",
+                      "question_answer"),
+                     ("instruction_context_response", "inputs_targets", "instruction_response", "query_responses",
+                      "question_answer")),
+    "hf_sft_chat": (("aya_dataset_Qwen3_32B_think", "smoltalk_everyday_convs_reasoning_Qwen3_32B_think",
+                     "smoltalk_multilingual_8languages_lang_5_no_think", "smoltalk_systemchats_Qwen3_32B_think",
+                     "table_gpt_Qwen3_32B_think", "tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think"),
+                    ("aya_dataset_Qwen3_32B_think", "smoltalk_everyday_convs_reasoning_Qwen3_32B_think",
+                     "smoltalk_multilingual_8languages_lang_5_no_think", "smoltalk_systemchats_Qwen3_32B_think",
+                     "table_gpt_Qwen3_32B_think", "tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think")),
+    "square": (("question", "response"), ("question", "response")),
+    "nemotron_safety": (("prompt_only", "prompt_response"), ()),
 }
 RIGHT_ACTIONS = ("download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute",
                  "serve_passage", "cross_border_process", "release_weights")
@@ -50,8 +77,8 @@ IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "qa_extract": ("all", None),   # None = QA 어댑터가 아니라 값이 없음(적용 여부는 params.adapter_applicability)
     "out_of_scope_mode": ("register_only", None),   # include(내고 표시만)는 이 판 미구현 — 범위 밖 하위가 있는 원천은 회차 4
 }
-#: 결과에 영향이 없어 캐시 키에서 빼는 것(tool.toml cache_ignore). rights 는 키에 들어간다(권리 변경 = 새 산출물).
-CACHE_IGNORE = ("log_level", "num_workers")
+#: 결과에 영향이 없어 캐시 키에서 빼는 것(tool.toml cache_ignore). rights 는 키에 들어간다(권리 변경 = 새 산출물). full_run_approval(판 11)은 실행 전 승인 표시일 뿐 산출물 정체와 무관.
+CACHE_IGNORE = ("log_level", "num_workers", "full_run_approval")
 #: 오프라인 실행 env(spine pmodel_core.config.OFFLINE_ENV 와 같은 값 — 도구는 spine 을 import 하지 않으므로 사본).
 #: ingest 는 네트워크를 쓰지 않지만 실행 중 이 값을 켜 하위 프로세스까지 오프라인으로 돈다(env.offline).
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "UV_OFFLINE": "1",
@@ -59,6 +86,7 @@ OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1", "TRANSFORMERS_
 
 Level = Literal["deny", "poc_only", "allow"]
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class Attachments(BaseModel):
@@ -154,20 +182,48 @@ class MetaIndex(BaseModel):
     source: str = Field(min_length=1)
 
 
+class LanguageIndex(BaseModel):
+    """언어 물려받기 색인(계약 판 11 §16.4) — 다른 원천 파일(parquet)의 key_column 글(NFC)마다 language_column 값 집합. sha256 은 원천 항목에 고정.
+    paths 와 sha256 은 같은 길이·같은 순서(파일마다 하나)."""
+
+    model_config = _STRICT
+    paths: list[str] = Field(min_length=1)
+    sha256: list[str] = Field(min_length=1)
+    key_column: str = Field(min_length=1)
+    language_column: str = Field(min_length=1)
+    subsets: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _shape(self) -> LanguageIndex:
+        if len(self.paths) != len(self.sha256):
+            raise ValueError(f"language_index.paths {len(self.paths)}개와 sha256 {len(self.sha256)}개의 수가 달라 파일마다 짝이 안 맞는다")
+        bad = [h for h in self.sha256 if not _HEX64.match(h)]
+        if bad:
+            raise ValueError(f"language_index.sha256 은 소문자 16진 64자여야 한다 (틀린 값 {bad[:2]!r})")
+        return self
+
+
 def sample_problem(v: Any) -> str | None:
-    """sample 꼴(§12.4): {files: int ≥ 1} 또는 {fraction: 0 < p ≤ 1} 하나. 맞으면 None."""
-    if not isinstance(v, dict) or len(v) != 1:
-        return f"sample 은 {{files: N}} 또는 {{fraction: p}} 하나여야 한다 (값 {v!r})"
-    (k, x), = v.items()
-    if k == "files":
-        if isinstance(x, bool) or not isinstance(x, int) or x < 1:
-            return f"sample.files 는 1 이상 정수여야 한다 (값 {x!r})"
-        return None
-    if k == "fraction":
-        if isinstance(x, bool) or not isinstance(x, (int, float)) or not (0 < float(x) <= 1) or math.isnan(float(x)):
-            return f"sample.fraction 은 0 < p ≤ 1 인 수여야 한다 (값 {x!r})"
-        return None
-    return f"sample 의 키는 files 또는 fraction — {k!r} 는 모른다"
+    """sample 꼴(§12.4·§14.4) — {files: N}·{fraction: p}·{rows_per_file: M}·{files: N, rows_per_file: M}·{fraction: p, rows_per_file: M}.
+    {files}·{fraction} 은 둘 중 하나만, rows_per_file 은 선택(int ≥ 1). 맞으면 None."""
+    if not isinstance(v, dict) or not v:
+        return f"sample 은 {{files: N}}·{{fraction: p}}·{{rows_per_file: M}} 꼴(files·fraction 은 하나만, rows_per_file 은 함께 가능)이어야 한다 (값 {v!r})"
+    for k in v:
+        if k not in ("files", "fraction", "rows_per_file"):
+            return f"sample 의 키는 files·fraction·rows_per_file — {k!r} 는 모른다"
+    if "files" in v and "fraction" in v:
+        return f"sample 은 files 와 fraction 을 함께 줄 수 없다 (값 {v!r})"
+    x = v.get("files")
+    if "files" in v and (isinstance(x, bool) or not isinstance(x, int) or x < 1):
+        return f"sample.files 는 1 이상 정수여야 한다 (값 {x!r})"
+    x = v.get("fraction")
+    if "fraction" in v and (isinstance(x, bool) or not isinstance(x, (int, float)) or not (0 < float(x) <= 1)
+                            or math.isnan(float(x))):
+        return f"sample.fraction 은 0 < p ≤ 1 인 수여야 한다 (값 {x!r})"
+    x = v.get("rows_per_file")
+    if "rows_per_file" in v and (isinstance(x, bool) or not isinstance(x, int) or x < 1):
+        return f"sample.rows_per_file 은 1 이상 정수여야 한다 (값 {x!r})"
+    return None
 
 
 class RegisterParams(BaseModel):
@@ -243,14 +299,36 @@ class RegisterParams(BaseModel):
         default=[],
         json_schema_extra={"doc": "언제나 등록만 하는 하위 이름 목록(어댑터 표 ingest.md §4.6 의 파일 단위 하위) — qa.out_of_scope 값과 무관하게 그 하위 레코드는 exclude_reason register_only. out_of_scope_subsets 와 겹치지 않음. sources.toml register_only_subsets, 계약 판 7 §12.8 ③"},
     )
+    languages_allowed: list[str] | None = Field(
+        default=None, min_length=1,
+        json_schema_extra={"adapters": list(LANGUAGE_ADAPTERS),
+                           "doc": "원천 언어 칸의 허용 값 목록(원천 표기 그대로). 목록 밖 언어의 레코드는 기록을 내지 않고 등록만(장부 records_excluded.register_only_language). null = 거르지 않음. 언어 칸은 어댑터 표가 정함(hf_sft_pairs 모양 inputs_targets = language_code, oasst2 = 경로의 모든 발화 lang, hf_sft_chat = language_index 가 물려준 언어 — 그 하위만). config sources.languages_allowed.<원천>, 계약 판 10 §15.2·판 11 §16.4"},
+    )
+    language_index: LanguageIndex | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["hf_sft_chat"],
+                           "doc": "언어 물려받기 색인 {paths, sha256, key_column, language_column, subsets} — corpus_dir 기준 다른 원천 파일(parquet)의 key_column 글(NFC)마다 language_column 값 집합. subsets 의 레코드는 첫 사용자 발화(NFC)가 색인 글과 글자 그대로 같고 그 언어 값 전부가 languages_allowed 안일 때만 기록, 그 밖(일치 없음 포함)은 등록만. precheck 가 sha256 을 대조(다르면 language_index_changed). sources.toml language_index, 계약 판 11 §16.4"},
+    )
+    language_script_subsets: list[str] = Field(
+        default=[],
+        json_schema_extra={"adapters": ["hf_sft_chat"],
+                           "doc": "글자 종류로 언어를 가르는 하위 이름 목록(선호 모양 하위만 — 언어 칸이 없는 하위). 그 하위의 레코드는 프롬프트(NFC)의 글자(일반 범주 L*) 중 languages_allowed 에서 유도한 글자(kor·ko → 한글, eng·en → 라틴)가 0.5 이상일 때만 기록, 그 밖(글자 없음 포함)은 등록만(장부 register_only_language). languages_allowed 와 함께만. sources.toml language_script_subsets, 계약 판 12 §17.5"},
+    )
+    full_run_approval: str | None = Field(
+        default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$",
+        json_schema_extra={"adapters": list(LOCKED_ADAPTERS),
+                           "doc": "전체 실행 승인 = 결정 번호@승인한 표본의 raw 산출물 id 앞 12자(사람이 적음). 판 9 어댑터 여섯에서 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). 산출물 정체 밖(cache_ignore). config sources.full_run_approval.<원천>, 계약 판 11 §16.2"},
+    )
     split_index: SplitIndex | None = Field(
         default=None,
         json_schema_extra={"doc": "반입 파일 목록의 split 색인 {path, sha256, key_column, split_column, subset_column, split_map} — precheck 가 sha256 을 대조(다르면 split_index_changed), split_map 밖 값은 거부. 원천 split(raw origin.split·QA metadata.src_split)을 이 표로. sources.toml split_index, 계약 판 7 §12.6"},
     )
     sample: dict[str, Any] | None = Field(
         default=None,
-        json_schema_extra={"one_of": [{"files": "int ≥ 1"}, {"fraction": "float, 0 < p ≤ 1"}],
-                           "doc": "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). null = 전체. CLI --sample files:<N>|fraction:<p>. 계약 판 7 §12.4"},
+        json_schema_extra={"one_of": [{"files": "int ≥ 1"}, {"fraction": "float, 0 < p ≤ 1"}, {"rows_per_file": "int ≥ 1"},
+                                      {"files": "int ≥ 1", "rows_per_file": "int ≥ 1"},
+                                      {"fraction": "float, 0 < p ≤ 1", "rows_per_file": "int ≥ 1"}],
+                           "doc": "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). rows_per_file 이 있으면 고른 파일마다 원천 순서 앞 M 레코드만(parquet 행 그룹 순서·jsonl 줄·JSON 배열 원소 — replay·hf_sft_pairs·hf_sft_chat·square·nemotron_safety 만). null = 전체. CLI --sample files:<N>|fraction:<p>[,rows:<M>]|rows:<M>. 계약 판 7 §12.4·판 9 §14.4"},
     )
     qa_id_fields: list[QaIdField] = Field(
         default=[],

@@ -18,8 +18,9 @@ from typing import Any
 
 from . import qa as Q
 from ._vendor import manifest as M
-from .adapters import lawqa, mrc016, p019, p115, trustbench
+from .adapters import hfdata, lawqa, mrc016, p019, p115, trustbench
 from .adapters.tracked import PosIndex, relocate, render_tracked
+from .params import QA_ID_ABSENT
 from .shards import iter_shards, read_jsonl_zst, shard_paths
 
 ENUMS = {
@@ -68,13 +69,18 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
     원천 순서). 문항 id 는 겹칠 수 있으므로(§3 — 둘째부터 `:2`) id 하나로 덮어쓰지 않고 (파일, 레코드, 문단) 안의 원천 순서 목록으로 둔다."""
     from .qaflow import plan_files
 
+    if params.adapter in hfdata.HF_ADAPTERS:   # 판 9 — 원천을 다시 읽어 센다(hfflow.census)
+        from . import hfflow
+
+        return hfflow.census(params, corpus, raw)
     plan = plan_files(params, corpus, raw)
     if params.adapter in ONE_FILE:
         with ThreadPoolExecutor(max_workers=threads) as ex:
             got = list(ex.map(lambda f: _one_file_census(params.adapter, f), plan))
         return {"items": {f["raw_id"]: n for f, (ok, n) in zip(plan, got, strict=True) if ok and n},
                 "with": sum(1 for ok, _ in got if ok), "without": 0, "sources": {}, "embedded": 0,
-                "embedded_without_items": 0}
+                "embedded_without_items": 0,
+                "docs_records": sum(1 for ok, n in got if ok and n == 0)}   # 판 10: 문서를 낸 레코드 = 문항 없는 파일(CSV·XML 원문)
 
     def load(f: dict[str, Any]) -> Any:
         try:
@@ -85,7 +91,8 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
     with ThreadPoolExecutor(max_workers=threads) as ex:
         docs = list(ex.map(load, plan))
     items: dict[str, int] = {}
-    with_out = without = 0
+    with_out = without = docs_rec = 0
+    seen_ctx: set[tuple[str, str, str]] = set()   # 판 10: 지문 문서는 (문서 id, 지문 id, 지문 해시)의 첫 출현 레코드가 씀
     emb = emb_without = 0   # 판 7 ingest.embedded_context_recheck — 레코드 안 지문 단위(출현)·문항 없는 지문
     sources: dict[tuple[str, str, str, str], list[tuple[Any, ...]]] = {}
     for f, doc in zip(plan, docs, strict=True):
@@ -98,6 +105,7 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
                 continue
             n = p115.items_in(doc, sub)
             items[f["raw_id"]] = n
+            docs_rec += sub.startswith("sbl_")
             if sub.startswith("sbl_") or n > 0:
                 with_out += 1
             else:
@@ -107,6 +115,7 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
             if not mrc016.record_ok(e):
                 continue
             produced = False
+            new_doc = False
             for p in e["paragraphs"]:
                 items[f["raw_id"]] = items.get(f["raw_id"], 0) + len(p["qas"])
                 if not p["qas"]:   # 문항 없는 문단은 지문 문서가 되지 않음
@@ -115,18 +124,23 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
                 emb += 1
                 produced = True     # 문항이 있으면 QA 기록을 냄(지문 문서는 첫 출현만)
                 did, cid = mrc016.ctx_key(e, p)
+                ck = (did, cid, mrc016.ctx_hash(p))
+                if ck not in seen_ctx:
+                    seen_ctx.add(ck)
+                    new_doc = True
                 for q in p["qas"]:
                     a = q.get("answers") or {}
                     qid = unicodedata.normalize("NFC", str(q["question_id"])).strip()
                     sources.setdefault((f["raw_id"], did, cid, qid), []).append(
                         (p["context"], a.get("text"), a.get("answer_start"), a.get("clue_text"), a.get("clue_start"),
                          mrc016.kind_of(mrc016.parse_name(name, params.adapter)[1] or "", q)))
+            docs_rec += new_doc
             if produced:
                 with_out += 1
             else:
                 without += 1
     return {"items": items, "with": with_out, "without": without, "sources": sources, "embedded": emb,
-            "embedded_without_items": emb_without}
+            "embedded_without_items": emb_without, "docs_records": docs_rec}
 
 
 def _one_file_census(adapter: str, f: dict[str, Any]) -> tuple[bool, int]:
@@ -259,6 +273,10 @@ def postcheck_qa(d: Path, *, params: Any, corpus: Path, raw_dir: Path, text_dir:
     if led and led.get("records_without_output") != meas.get("ingest.qa_records_without_output"):
         probs.append(f"ingest.ledger_closure: ③ records_without_output {led.get('records_without_output')} ≠ "
                      f"qa_records_without_output {meas.get('ingest.qa_records_without_output')}")
+    from .checks import language_measure_problems, sample_rows_problems
+
+    probs += sample_rows_problems(meas, params, corpus)
+    probs += language_measure_problems(meas, params)
     probs += provenance_problems(d, expected_provenance, good, default=params.origin_method, qa=True)
     for name, n in sorted(c.items()):
         probs.append(f"{name}: {n}건 (예: {ex[name]})")
@@ -325,8 +343,11 @@ def _origin_rule(r: dict[str, Any], params: Any, docs: dict[str, dict[str, Any]]
     """ingest.origin_parts_rule(§12.1) — 원천 항목 값(파라미터)과 기록만으로 origin_parts·third_party_excerpt·review·
     origin_method·refs[].third_party 를 다시 지어 대조."""
     rid, m = r["id"], r["metadata"]
-    opd = params.origin_parts.model_dump() if params.origin_parts is not None else None
-    want = Q.origin_parts_for(r, params.origin_method, opd)
+    # 판 9 §14.3 ⑥ — 레코드 단위 출처가 앞섬(응답 라벨 출처가 증강인 기록 = llm_assisted, 구성요소 출처도 그 값, origin_model null)
+    ov = hfdata.record_origin_override(params.adapter, m["src"])
+    om_want = ov or params.origin_method
+    opd = None if ov else (params.origin_parts.model_dump() if params.origin_parts is not None else None)
+    want = Q.origin_parts_for(r, om_want, opd)
     if m.get("origin_parts") != want:
         bad("ingest.origin_parts_rule", f"{rid} origin_parts {m.get('origin_parts')} ≠ {want}")
     wt = [x for x in params.third_party_excerpt if want.get(x) is not None]
@@ -335,8 +356,10 @@ def _origin_rule(r: dict[str, Any], params: Any, docs: dict[str, dict[str, Any]]
     wr = params.review.model_dump() if params.review is not None else Q.REVIEW_DEFAULT
     if r.get("review") != wr:
         bad("ingest.origin_parts_rule", f"{rid} review {r.get('review')} ≠ 원천 항목 값 {wr}")
-    if m.get("origin_method") != params.origin_method:
-        bad("ingest.origin_parts_rule", f"{rid} origin_method {m.get('origin_method')!r} ≠ {params.origin_method!r}")
+    if m.get("origin_method") != om_want:
+        bad("ingest.origin_parts_rule", f"{rid} origin_method {m.get('origin_method')!r} ≠ {om_want!r}")
+    if ov and m.get("origin_model") is not None:
+        bad("ingest.origin_parts_rule", f"{rid} 레코드 단위 출처 {ov} 인데 origin_model {m.get('origin_model')!r}")
     for msg in (r.get("dialogue") or {}).get("messages") or []:
         for rf in msg.get("refs") or []:
             if not _empty(rf.get("text")) and str(rf.get("text")).strip():
@@ -417,6 +440,41 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
     if not (items == len(recs) == meas.get("ingest.qa_items_read") == meas.get("ingest.qa_records")):
         probs.append(f"ingest.qa_item_closure: 원천 문항 {items} · 기록 {len(recs)} · qa_items_read "
                      f"{meas.get('ingest.qa_items_read')} · qa_records {meas.get('ingest.qa_records')} 가 같지 않다")
+    if params.adapter == "oasst2":   # 판 10(§15.5 ③): 원천에서 경로를 다시 지어 전수 대조 + 언어 재판정
+        from . import hfflow
+
+        probs += hfflow.oasst_path_problems(params, corpus, raw, recs)
+    if params.adapter in hfdata.HF_ADAPTERS:   # 판 9 독립 자 — 원천에서 다시 센 글자 수 = 기록이 싣는 글자 수(질문·답·보기·순위·발화)
+        got_chars = sum(hfdata.record_chars(r) for r in recs)
+        if census.get("chars") != got_chars:
+            probs.append(f"ingest.qa_item_closure: 원천에서 다시 센 글자 수 {census.get('chars')} ≠ 기록이 싣는 글자 수 {got_chars} — 옮기다 줄었거나 늘었다")
+        got_labels = Counter(t for r in recs for t in hfdata.record_labels(r))
+        if census.get("labels", Counter()) != got_labels:
+            diff = (census.get("labels", Counter()) - got_labels) + (got_labels - census.get("labels", Counter()))
+            probs.append(f"ingest.qa_item_closure: 원천에서 다시 센 라벨·등급 값 ≠ 기록의 값 — 어긋난 값 {len(diff)}종(예 {list(diff)[:2]})")
+    if params.language_index is not None and params.adapter == "hf_sft_chat":   # 판 11(§16.4): 색인을 따로 지어 재판정 + measure 칸 대조
+        from . import hfflow
+
+        probs += hfflow.language_index_problems(params, corpus, raw, recs, census)
+        want_li, got_li = census.get("language_index"), meas.get("ingest.qa_language_index")
+        if got_li != want_li:
+            probs.append(f"ingest.qa_item_closure: qa_language_index {got_li!r} ≠ 원천·색인에서 다시 센 값 {want_li!r}")
+    elif meas.get("ingest.qa_language_index") is not None:
+        probs.append(f"ingest.qa_item_closure: language_index = null 인데 qa_language_index = {meas.get('ingest.qa_language_index')!r}(닫힌 목록 ⑩)")
+    # 판 12(§17.5): 선호 쌍 글자 기준 — 프롬프트 글자를 따로 적은 판정으로 다시 세어 measure 칸과 낸 기록 집합이 같아야 함
+    if params.language_script_subsets and params.adapter == "hf_sft_chat":
+        want_sc, got_sc = census.get("script"), meas.get("ingest.qa_language_script")
+        if got_sc != want_sc:
+            probs.append(f"ingest.qa_item_closure: qa_language_script {got_sc!r} ≠ 원천에서 글자를 다시 세어 판정한 값 {want_sc!r}")
+        got_set = {(r["metadata"]["raw_file_id"], int(r["metadata"]["src_item_id"].rsplit(":", 1)[1]))
+                   for r in recs if r["metadata"]["subset"] in params.language_script_subsets}
+        want_set = census.get("script_want", set())
+        if got_set != want_set:
+            miss, extra = sorted(want_set - got_set), sorted(got_set - want_set)
+            probs.append(f"ingest.qa_item_closure: 글자 기준 재판정 — 냈어야 하는데 기록이 없는 레코드 {len(miss)}건(예 {miss[:2]})·"
+                         f"기준 미달인데 기록이 있는 레코드 {len(extra)}건(예 {extra[:2]})")
+    elif meas.get("ingest.qa_language_script") is not None:
+        probs.append(f"ingest.qa_item_closure: language_script_subsets = [] 인데 qa_language_script = {meas.get('ingest.qa_language_script')!r}(닫힌 목록 ⑪)")
     # ingest.qa_record_closure — 레코드 수지(원천에서 다시 셈)
     records = recount(params, corpus)
     rec_rows = [r for r in raw.values() if (r.get("origin") or {}).get("subtype") == "record"]
@@ -430,11 +488,20 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
     else:
         with_out = census["with"]
     wo = meas.get("ingest.qa_records_without_output")
+    lang = meas.get("ingest.records_language_register_only")
+    lang_want = census.get("language_excluded", 0) if params.languages_allowed is not None else None
+    if lang != lang_want:   # 판 10: 언어 허용 목록 밖이라 등록만 한 레코드 수 — 원천을 다시 읽어 언어를 재판정한 값과 같아야 함
+        probs.append(f"ingest.qa_record_closure: records_language_register_only {lang!r} ≠ 원천에서 다시 판정한 값 {lang_want!r}")
+    if params.adapter in hfdata.HF_ADAPTERS:   # 파싱 실패 = 파일 단위(raw 행 parse_error) + 레코드 단위(원천을 다시 읽어 센 형식 밖 레코드)
+        raw_perr = sum(1 for r in rec_rows if "parse_error" in r["triage"]["flags"] and r["triage"]["exclude_reason"] is None)
+        if perr != raw_perr + census.get("errors", 0):
+            probs.append(f"ingest.qa_record_closure: records_parse_error {perr} ≠ 파일 단위 {raw_perr} + 원천에서 다시 센 형식 밖 레코드 "
+                         f"{census.get('errors', 0)}")
     if wo != census["without"]:
         probs.append(f"ingest.qa_record_closure: qa_records_without_output {wo} ≠ 원천에서 다시 센 값 {census['without']}")
-    if with_out + perr + stubs + hist + oos + ro + (wo or 0) != records or meas.get("ingest.records_read") != records:
+    if with_out + perr + stubs + hist + oos + ro + (lang or 0) + (wo or 0) != records or meas.get("ingest.records_read") != records:
         probs.append(f"ingest.qa_record_closure: 낸 레코드 {with_out} + 파싱 실패 {perr} + 스텁 {stubs} + 연혁 판 {hist} "
-                     f"+ 범위 밖 {oos} + 등록만 {ro} + 아무것도 내지 않음 {wo} ≠ 원천 레코드 {records}(records_read "
+                     f"+ 범위 밖 {oos} + 등록만 {ro} + 언어 등록만 {lang or 0} + 아무것도 내지 않음 {wo} ≠ 원천 레코드 {records}(records_read "
                      f"{meas.get('ingest.records_read')})")
 
 
@@ -450,6 +517,12 @@ def _id_rule(params: Any, raw: dict[str, dict[str, Any]], recs: list[dict[str, A
         src = m["src"]
         if params.adapter in mrc016.SHAPES:
             want = unicodedata.normalize("NFC", str(src.get("question_id"))).strip()
+        elif params.adapter in hfdata.HF_ADAPTERS:   # 판 9 §14.2 ②③ — 원천 ID(oasst2·nemotron) 또는 <rel>:<위치>(없는 어댑터)
+            from . import hfflow
+
+            want = hfflow.expected_src_item_id(params, r, raw, census.get("read", {}))
+            if params.adapter in QA_ID_ABSENT and r["id"] != base:
+                bad("ingest.qa_id_rule", f"{r['id']} — 원천 ID 없는 어댑터의 id 는 겹침 접미사가 붙을 수 없다(파일·위치로 유일)")
         elif params.adapter in ONE_FILE:   # 파일 1 = 문항 1 — 라벨 파일 줄기
             name = str(raw.get(m["raw_file_id"], {}).get("path", "")).rsplit("/", 1)[-1]
             want = unicodedata.normalize("NFC", name[: -len(".json")] if name.endswith(".json") else name)
@@ -467,6 +540,50 @@ def _id_rule(params: Any, raw: dict[str, dict[str, Any]], recs: list[dict[str, A
     for rid, poss in pos_by_file.items():
         if sorted(poss) != list(range(1, census["items"].get(rid, 0) + 1)):
             bad("ingest.qa_id_rule", f"{rid} 문항 위치 {sorted(poss)[:6]} ≠ 1..{census['items'].get(rid, 0)}")
+
+
+# ── 표식 아홉 독립 사본(계약 판 12 §17.3 ⑩·§17.4) — 제품 함수(hfdata.marker_flags)와 따로, 기록만으로 다시 정함 ──
+_SELF_INTRO = re.compile(r"(?i)(I am|I'm) (ChatGPT|Claude|Gemini|Bard)\b|(trained|developed|created|made) by (OpenAI|Anthropic|Google DeepMind)|"
+                         r"저는 (ChatGPT|챗GPT|챗지피티|클로드|Claude|제미나이|Gemini|바드)|(OpenAI|오픈AI|Anthropic|앤트로픽)(가|에서|이) (개발|만든|훈련)")
+_THINK_ADAPTERS = {"oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"}
+
+
+def _unclosed_think(text: str) -> bool:
+    opens = [m.start() for m in re.finditer("<think>", text)]
+    closes = [m.start() for m in re.finditer("</think>", text)]
+    return bool(opens) and (not closes or opens[-1] > closes[-1])
+
+
+def _markers_indep(adapter: str, r: dict[str, Any]) -> set[str]:
+    out: set[str] = set()
+    a, p, src = r["answer"], r["prompt"], r["metadata"]["src"]
+    msgs = (r.get("dialogue") or {}).get("messages") or []
+    asst = [m["text"] for m in msgs if m.get("role") == "assistant"]
+    if adapter in _THINK_ADAPTERS:
+        texts = [a.get("text"), *[x.get("text") for x in a.get("ranking") or []], *[o.get("text") for o in p.get("options") or []], *asst]
+        if any(isinstance(t, str) and _unclosed_think(t) for t in texts):
+            out.add("think_truncated")
+    if adapter == "oasst2":
+        deleted, review = src.get("path_deleted") or [], src.get("path_review_result") or []
+        if deleted and deleted[-1] is True:
+            out.add("last_turn_deleted")
+        if review and review[-1] is False:
+            out.add("last_turn_review_rejected")
+        if any(_SELF_INTRO.search(t) for t in asst):
+            out.add("forbidden_self_intro_regex")
+    if adapter == "nemotron_safety":
+        ps, rs = src.get("prompt_label_source"), src.get("response_label_source")
+        if src.get("reconstruction_id_if_redacted") is not None or p.get("question") is None:
+            out.add("prompt_redacted")
+        if ps == "llm_jury":
+            out.add("prompt_label_by_model")
+        if rs == "llm_jury" and r["kind"] == "graded":
+            out.add("response_label_by_model")
+        if rs == "refusal_data_augmentation":
+            out.add("response_label_augmented")
+        if ps not in ("human", "llm_jury", None) or rs not in ("human", "llm_jury", "refusal_data_augmentation", None):
+            out.add("label_source_unknown")
+    return out
 
 
 def _triage_recheck(params: Any, raw: dict[str, dict[str, Any]], docs: dict[str, dict[str, Any]],
@@ -543,6 +660,7 @@ def _triage_recheck(params: Any, raw: dict[str, dict[str, Any]], docs: dict[str,
                     bad("ingest.qa_triage_recheck", f"{r['id']} 짝 문서 {dr['doc_id']} ≠ 재계산 {want_doc}")
             if r["metadata"]["src_split"] in ("train", "val", "test") and len(splits.get(dr["src_value"], ())) > 1:
                 fl.add("split_conflict")
+        fl |= _markers_indep(params.adapter, r)   # 판 12 표식 아홉
         excl = next((x for x in Q.EXCLUDE_ORDER if x in fl and not (x == "span_relocate_failed" and k == "unanswerable")),
                     None)
         dup = key if kc[key] >= 2 else None
@@ -565,8 +683,8 @@ def _offset_recheck(params: Any, docs: dict[str, dict[str, Any]], recs: list[dic
         if text is None:
             continue
         methods: list[str] = []
-        if params.adapter in ONE_FILE:
-            pass   # 오프셋을 내지 않는 어댑터(§4.6 회차 4b) — offset_method 는 null 이어야 함(아래 대조)
+        if params.adapter in ONE_FILE or params.adapter in hfdata.HF_ADAPTERS:
+            pass   # 오프셋을 내지 않는 어댑터(§4.6 회차 4b, 판 9 §14.3) — offset_method 는 null 이어야 함(아래 대조)
         elif params.adapter == "p115":
             kept = r["metadata"]["src"]
             for e in r["evidence"]:

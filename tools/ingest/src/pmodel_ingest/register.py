@@ -18,10 +18,11 @@ import os
 import platform
 import shutil
 import time
+import traceback
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,14 +31,14 @@ import pyarrow
 import pyarrow.parquet as pq
 import zstandard
 
-from . import __version__, ledger, rawfiles, source_set
+from . import __version__, chunkerr, hfflow, ledger, rawfiles, source_set
 from ._vendor import keyindex
 from ._vendor import manifest as M
-from .adapters import admrul, law, lawqa, mrc016, p019, p115, precedent, trustbench
+from .adapters import admrul, hfdata, law, lawqa, mrc016, p019, p115, precedent, trustbench
 from .adapters.boxtable import FALLBACK_REASONS
 from .adapters.common import FOREIGN_KEYS, DocOut, deep_nfc, nfc_class, render_meta
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, PRODUCES_QA, PRODUCES_TEXT, RegisterParams
+from .params import CACHE_IGNORE, PRODUCES_QA, PRODUCES_TEXT, SUBSETS, RegisterParams
 from .shards import (
     DOCS_PER_SHARD,
     ROWS_PER_SHARD,
@@ -48,7 +49,7 @@ from .shards import (
 )
 
 TOOL = "ingest"
-CONTRACT_VERSION = 8          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
+CONTRACT_VERSION = 12          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
 ENGINE = "builtin"
 BOX_THRESHOLD = 0.9          # 괘선 표 열 일치 임계(v1 사람 결정 2026-08-30 값). config.yaml 후보로 보고
 JSON_FILES_PER_CHUNK = 250
@@ -60,9 +61,11 @@ ADAPTERS: dict[str, Callable[..., list[DocOut]]] = {
 
 
 class IngestError(Exception):
-    def __init__(self, name: str, what: str, exit_code: int = 1, details: list[str] | None = None) -> None:
+    def __init__(self, name: str, what: str, exit_code: int = 1, details: list[str] | None = None,
+                 extra: dict[str, Any] | None = None) -> None:
         super().__init__(f"{name}: {what}")
         self.name, self.what, self.exit_code, self.details = name, what, exit_code, details or []
+        self.extra = extra or {}   # 상태 파일에만 더하는 칸(계약 판 12 §17.3 ①: failed_chunk·chunks·traceback)
 
 
 @dataclass
@@ -202,12 +205,25 @@ def check_record_file(adapter: str, path: str) -> tuple[int, str, str, str | Non
     정보 = {records: 이 파일의 원천 레코드 수(스텁·파싱 실패 파일은 1), record_errors: 모양이 틀린 레코드 수(016 data[] 원소),
     subset: 하위 이름(QA 어댑터, 파일 단위 §4.6), split: 원천 split(016 파일 이름 TL_/VL_)} — 계약 판 5 레코드 수지(both)."""
     p = Path(path)
-    size, sha, magic = rawfiles.hash_file(p)
+    nlines = None
+    if adapter in hfdata.HF_ADAPTERS and hfdata.fmt_of(p) == "jsonl":   # 판 9: jsonl 레코드 수를 해시를 재는 같은 걸음에서 셈(§14.4)
+        size, sha, magic, nlines = rawfiles.hash_file_lines(p)
+    else:
+        size, sha, magic = rawfiles.hash_file(p)
     err = None
     current = None
     info: dict[str, Any] = {"records": 1, "record_errors": 0, "subset": None, "split": None}
     name = unicodedata.normalize("NFC", p.name)
     try:
+        if adapter in hfdata.HF_ADAPTERS:
+            # 계약 판 9(§14.2·§14.3): 레코드 수 = parquet 꼬리의 행 수·jsonl 비지 않은 줄·JSON 배열 길이(행을 읽지 않음 — 등록만 원천도 같음),
+            # 하위·split = 파일 이름·열 집합. 행 단위 문제(선호 쌍 턴 모양 등)는 text·qa 단계가 records_parse_error 로 셈
+            d = hfdata.describe_file(adapter, p, SUBSETS.get(adapter, ((), ()))[1])
+            info["subset"], info["split"] = d["subset"], d["split"]
+            n, cerr = (nlines, None) if nlines is not None else hfdata.count_records(p)
+            info["records"] = n
+            err = d["err"] or cerr
+            return size, sha, magic, err, None, _err_info(info, err)
         if adapter == "precedent":
             pq.read_schema(p)
             info["records"] = int(pq.ParquetFile(p).metadata.num_rows)
@@ -372,6 +388,7 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
     entries: list[dict[str, Any]] = []
     parse_err: dict[str, str] = {}
     recs: Counter = Counter()  # 레코드 수지(both): read·parse_error·history·out_of_scope·register_only
+    rows_m = (params.sample or {}).get("rows_per_file") if params.sample else None   # 판 9 §14.4 — 고른 파일마다 앞 M 레코드만 읽음
     n_chunks = (len(files) + RAW_FILES_PER_CHUNK - 1) // RAW_FILES_PER_CHUNK
     for ci in range(n_chunks):
         sl = slice(ci * RAW_FILES_PER_CHUNK, (ci + 1) * RAW_FILES_PER_CHUNK)
@@ -380,12 +397,21 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
         r = part.done(name, sig)
         if r is None:
             jobs = [(params.adapter, str(p)) for p in files[sl]]
-            if env.workers > 1 and len(jobs) > 50:
-                with ProcessPoolExecutor(max_workers=env.workers) as ex:
-                    res = list(ex.map(_check_record_job, jobs, chunksize=32))
-            else:
-                res = [check_record_file(*j) for j in jobs]
-            r = part.complete(name, sig, {"rows": [[rel, *x] for rel, x in zip(rels[sl], res, strict=True)]}, [])
+            try:   # 계약 판 12(§17.3 ①): 묶음 실패는 이름 있는 오류 — 읽기(원천 파일 열기·해시)는 input_read_failed, 영수증 쓰기는 disk_full·output_not_writable
+                try:
+                    if env.workers > 1 and len(jobs) > 50:
+                        with ProcessPoolExecutor(max_workers=env.workers) as ex:
+                            res = list(ex.map(_check_record_job, jobs, chunksize=32))
+                    else:
+                        res = [check_record_file(*j) for j in jobs]
+                except OSError as e:
+                    raise chunkerr.InputReadError(f"{type(e).__name__}: {e}") from e
+                r = part.complete(name, sig, {"rows": [[rel, *x] for rel, x in zip(rels[sl], res, strict=True)]}, [])
+            except Exception as e:  # noqa: BLE001
+                reused_n = len(part.resumed)
+                raise chunk_failure("raw", name, {"_where": {"file": rels[sl][0] if rels[sl] else None, "start": ci * RAW_FILES_PER_CHUNK,
+                                                                       "stop": min((ci + 1) * RAW_FILES_PER_CHUNK, len(files))}},
+                                    e, {"total": n_chunks, "reused": reused_n, "completed": ci - reused_n, "cancelled": n_chunks - ci - 1}) from e
             env.log(f"  raw 레코드 파일 청크 {ci + 1}/{n_chunks}")
         for (rel, size, sha, magic, err, current, info), disk in zip(r["rows"], files[sl], strict=True):
             e = rawfiles.base_entry(rel, params.source, "record", size, sha, magic)
@@ -399,8 +425,10 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                 if sp is not None:
                     e["origin"]["split"] = sp
             fl, reason = raw_record_triage(params, err, current, info.get("subset"))
-            rec_n = int(info.get("records", 1))
+            tot_n = int(info.get("records", 1))
+            rec_n = min(tot_n, rows_m) if rows_m else tot_n   # 읽은 레코드(행 단위 표본이면 앞 M 개까지)
             recs["read"] += rec_n
+            recs["total"] += tot_n   # 고른 파일의 원천 레코드 수(records_in_sampled_files)
             if reason == "register_only":   # 그 파일의 레코드 수 전부(스텁·파싱 실패 파일도 지금 셈법대로 1)
                 recs["register_only"] += rec_n
             elif err and err != "response_stub":
@@ -417,9 +445,14 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
             if err:  # 빈 응답 스텁·파싱 실패 — 문서를 내지 않음(연혁 판 제외는 parse_err 가 아니라 raw 행의 exclude_reason)
                 parse_err[e["id"]] = err
             entries.append(e)
+    row_bytes = None   # 판 11(§12.4): 행 길이 보정의 자 — 행 단위 표본(rows_per_file)에서 parquet 행 그룹 메타데이터·jsonl 줄 바이트(JSON 배열은 못 잼)
+    if rows_m and params.adapter in hfdata.HF_ADAPTERS:
+        got = [x for x in (hfdata.row_bytes(pp, rows_m) for pp in files) if x is not None]
+        row_bytes = (sum(a for a, _ in got), sum(b for _, b in got)) if got else None
     facts: dict[str, Any] = {"input_files": len(files), "input_bytes": sum(e["size"] for e in entries),
-                             "attach": None, "path_nfc_collisions": 0, "files_located": len(located),
-                             "sample": source_set.sample_measure(params, corpus, located, files),
+                                                         "attach": None, "path_nfc_collisions": 0, "files_located": len(located),
+                             "sample": source_set.sample_measure(params, corpus, located, files, records_total=recs["total"],
+                                                                 records_read=recs["read"], row_bytes=row_bytes),
                              "records": {k: recs.get(k, 0) for k in ("read", "parse_error", "history", "out_of_scope",
                                                                      "register_only")},
                              "route_assignment": params.route_assignment,
@@ -428,8 +461,9 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
     # ── 경로 배정(§13.2) — police_pdf·kci_meta ────────────────────────────
     if params.route_assignment == "by_canonical_format":
         if params.adapter == "kci_meta" and params.meta_index is not None:
-            from .adapters import kci_meta as _kci
             from pathlib import PurePosixPath as _PPP
+
+            from .adapters import kci_meta as _kci
             _meta_parent_rel = str(_PPP(params.meta_index.path).parent)
             _data_parent = _PPP(params.meta_index.path).parent.name
             _conn = _kci.open_meta(corpus / params.meta_index.path)
@@ -507,6 +541,8 @@ def records_measures(rc: dict[str, int], params: RegisterParams) -> dict[str, An
         # 판 7 null 닫힌 목록 ⑧: register_only = false 이고 register_only_subsets = [] 면 재지 않음
         "ingest.records_register_only_excluded": (rc.get("register_only", 0)
                                                   if params.register_only or params.register_only_subsets else None),
+        # 판 10 null 닫힌 목록 ⑨: languages_allowed = null 이면 재지 않음. raw 는 언어를 보지 않고 넘기므로 0
+        "ingest.records_language_register_only": 0 if params.languages_allowed is not None else None,
     }
 
 
@@ -662,10 +698,11 @@ def finalize_doc(d: DocOut, *, source: str, adapter: str, raw_id: str, raw_sha: 
     return {"id": d.id, "text": text, "source": source, "metadata": deep_nfc(meta)}
 
 
-def body_hash(text: str) -> str | None:
-    """dup_group 재료: 첫 `# ` 제목 줄을 뺀 본문을 공백 정규화한 것의 sha256. 본문이 비면 None(묶지 않음)."""
+def body_hash(text: str, dialect: str | None = None) -> str | None:
+    """dup_group 재료(계약 판 12 §17.3 ②): 방언 md-v1 문서는 첫 `# ` 제목 줄(렌더가 붙인 제목)을 뺀 본문, 방언 raw 문서(`metadata.render.dialect` = "raw" —
+    첫 `# ` 줄이 원문 본문)는 전체 text 를 공백 정규화한 것의 sha256. 본문이 비면 None(묶지 않음)."""
     first, _, rest = text.partition("\n")
-    body = rest if first.startswith("# ") else text
+    body = rest if (first.startswith("# ") and dialect != "raw") else text
     norm = " ".join(body.split())
     if not norm:
         return None
@@ -810,14 +847,30 @@ def text_jobs(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     return jobs
 
 
+def chunk_failure(label: str, name: str, job: dict[str, Any], exc: BaseException, stats: dict[str, int]) -> IngestError:
+    """묶음 하나의 실패 → 이름 있는 오류(계약 판 12 §17.3 ① 표) + 상태 파일 칸 failed_chunk·chunks(·traceback)."""
+    from .errors import exit_code
+
+    err_name = chunkerr.classify(exc)
+    where = chunkerr.locator(job, label, name)
+    brief = chunkerr.brief(exc)
+    extra: dict[str, Any] = {"failed_chunk": {**where, "error": brief}, "chunks": dict(stats)}
+    if err_name == "internal_error":
+        extra["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    loc = f"{where['file']} [{where['start']}, {where['stop']})" if where["file"] else name
+    return IngestError(err_name, f"{label} 묶음 {name}({loc}) 에서 실패 — {brief}", exit_code(err_name), extra=extra)
+
+
 def run_text_chunks(jobs: list[tuple[str, dict[str, Any]]], part: Partial, env: Env,
                     fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                     sig_src: Callable[[dict[str, Any]], Any] | None = None, label: str = "text") -> list[dict[str, Any]]:
+    """묶음(청크)을 돌려 영수증을 모음. 계약 판 12(§17.3 ①): 영수증은 **끝나는 순서대로** 씀(조립은 jobs 순서 — 출력 바이트 불변),
+    묶음 하나가 예외로 끝나면 아직 시작하지 않은 묶음을 모두 취소하고 돌던 묶음은 끝나기를 기다려(죽이지 않음) 영수증을 쓴 뒤 이름 있는 오류로 실패."""
     fn = fn or process_chunk
     receipts: dict[str, dict[str, Any]] = {}
     todo: list[tuple[str, dict[str, Any], str]] = []
     for name, job in jobs:
-        sig = sig_of(sig_src(job) if sig_src else {k: v for k, v in job.items() if k not in ("out", "corpus")})
+        sig = sig_of(sig_src(job) if sig_src else {k: v for k, v in job.items() if k not in ("out", "corpus", "lang_map")})
         r = part.done(name, sig)
         if r is not None:
             receipts[name] = r
@@ -825,11 +878,21 @@ def run_text_chunks(jobs: list[tuple[str, dict[str, Any]]], part: Partial, env: 
             todo.append((name, job, sig))
     if part.resumed:
         env.log(f"  재개: 끝난 청크 {len(part.resumed)}개를 건너뜀, 남은 청크 {len(todo)}개")
+    reused = len(receipts)
     done_n = 0
+    started = 0
+    failure: tuple[str, dict[str, Any], BaseException] | None = None
 
-    def finish(name: str, sig: str, res: dict[str, Any]) -> None:
-        nonlocal done_n
-        receipts[name] = part.complete(name, sig, res, [f"{name}.jsonl.zst"])
+    def stats() -> dict[str, int]:
+        return {"total": len(jobs), "reused": reused, "completed": done_n, "cancelled": len(todo) - started}
+
+    def finish(name: str, job: dict[str, Any], sig: str, res: dict[str, Any]) -> None:
+        nonlocal done_n, failure
+        try:
+            receipts[name] = part.complete(name, sig, res, [f"{name}.jsonl.zst"])
+        except OSError as e:   # 영수증을 못 씀 — 쓰기 오류
+            failure = failure or (name, job, e)
+            return
         done_n += 1
         if done_n % 20 == 0 or done_n == len(todo):
             env.log(f"  {label} 청크 {done_n}/{len(todo)}")
@@ -838,12 +901,39 @@ def run_text_chunks(jobs: list[tuple[str, dict[str, Any]]], part: Partial, env: 
 
     if env.workers > 1 and len(todo) > 1:
         with ProcessPoolExecutor(max_workers=env.workers) as ex:
-            futs = [(name, sig, ex.submit(fn, job)) for name, job, sig in todo]
-            for name, sig, fut in futs:
-                finish(name, sig, fut.result())
+            pending: dict[Any, tuple[int, str, dict[str, Any], str]] = {}
+            it = enumerate(todo)
+            while True:
+                while failure is None and len(pending) < env.workers:   # 돌고 있는 것이 워커 수를 넘지 않게만 내보냄 — 실패 때 「시작 안 한 묶음」이 분명
+                    nxt = next(it, None)
+                    if nxt is None:
+                        break
+                    pending[ex.submit(fn, nxt[1][1])] = (nxt[0], *nxt[1])
+                    started += 1
+                if not pending:
+                    break
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for fut in sorted(done, key=lambda f: pending[f][0]):   # 같이 끝난 것은 todo 순
+                    _i, name, job, sig = pending.pop(fut)
+                    try:
+                        res = fut.result()
+                    except Exception as e:  # noqa: BLE001 — RowError 가 아닌 예외 = 묶음 실패
+                        failure = failure or (name, job, e)
+                        continue
+                    finish(name, job, sig, res)
     else:
         for name, job, sig in todo:
-            finish(name, sig, fn(job))
+            started += 1
+            try:
+                res = fn(job)
+            except Exception as e:  # noqa: BLE001
+                failure = (name, job, e)
+                break
+            finish(name, job, sig, res)
+            if failure is not None:
+                break
+    if failure is not None:
+        raise chunk_failure(label, failure[0], failure[1], failure[2], stats())
     return [receipts[name] for name, _ in jobs]
 
 
@@ -877,7 +967,7 @@ def merged_docs(jobs: list[tuple[str, dict[str, Any]]], receipts: list[dict[str,
                     st["exclude_resolved_by_raw"] += 1
                 tri["exclude_reason"] = final
                 tri["flags"] = [f for f in tri["flags"] if f not in ("empty_body", "body_in_attachment")] + [final]
-            h = body_hash(doc["text"])
+            h = body_hash(doc["text"], ((doc.get("metadata") or {}).get("render") or {}).get("dialect"))
             if h and hcount[h] >= 2:
                 tri["dup_group"] = h
                 st["dup_documents"] += 1
@@ -1055,19 +1145,22 @@ def run(params: RegisterParams, env: Env) -> Result:
         write_json(w.path / "logs" / "raw_facts.json",
                    {"closure": facts.get("attach"), "parse_errors": parse_err,
                     "input_files": facts["input_files"], "records": facts["records"]})
-        wall = round(time.time() - t0, 1)
+        wall_raw = time.time() - t0   # 외삽에는 반올림 전 값(measure 에 적는 값만 0.1초 단위)
+        wall = round(wall_raw, 1)
         rss = ledger.peak_rss_mb()
         raw_meas_full = {**{k: None for k in checks.MEASURE_NAMES}, **meas,
                          "ingest.input_files": facts["input_files"], "ingest.input_bytes": facts["input_bytes"],
                          "ingest.sample": facts["sample"], "ingest.peak_rss_mb": rss,
-                         "ingest.extrapolated_full": ledger.extrapolate(facts["sample"], wall, rss, scale_rss=False),
+                         "ingest.extrapolated_full": ledger.extrapolate(facts["sample"], wall_raw, stage="raw"),
                          "ingest.wall_seconds": wall}  # 그 산출물을 만든 단계(raw)의 시간
         write_json(w.path / M.MEASURES_NAME, dict(sorted(raw_meas_full.items())))
         write_meaning(w.path)
         write_context(w.path, params, env, final_dir_of(env, env.raw_name, w.path))
         mf = manifest_fields(params, name=env.raw_name, type_="raw_files", key=raw_key, parents=[], resumed=part.resumed)
+        t_pc = time.time()
         problems = checks.postcheck_raw(w.path, params=params, corpus=env.corpus, expected_params_hash=mf["params_hash"],
                                         facts=facts, expected_provenance=mf["provenance_class"])
+        env.timings["raw_postcheck_seconds"] = time.time() - t_pc
         if problems:
             res.failures += [f"raw_files: {p}" for p in problems]
             raise IngestError("postcheck_failed", "raw_files postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
@@ -1132,7 +1225,12 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     t1 = time.time()
     parse_err = _excluded_record_files(raw_entries)
     part = Partial(partial_root / text_key.split(":")[1], "text")
-    if params.adapter in QA_ADAPTERS:
+    if params.adapter in hfdata.HF_ADAPTERS:   # 계약 판 9 — (파일, 레코드 구간) 청크
+        files = hfflow.plan(params, env.corpus, raw_entries)
+        registry = hfflow.id_registry(params, files)
+        jobs = hfflow.jobs_for("text", params, files, part.dir, registry)
+        receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk)
+    elif params.adapter in QA_ADAPTERS:
         plan = qaflow.plan_files(params, env.corpus, raw_entries)
         reg = qaflow.mrc016_registry(params.source, plan, env.workers) if params.adapter in MRC_ADAPTERS else None
         jobs = qaflow.jobs_for("text", params, plan, part.dir, reg)
@@ -1165,15 +1263,15 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
 
     w = M.ArtifactWriter(env.out, tool=TOOL, name=env.text_name)
     write_sharded(w.path / "documents", tap(docs_iter), DOCS_PER_SHARD, allow_empty=True)
-    meas = text_measures(receipts, mst, raw_entries, raw_meas, time.time() - t1, params)
+    wall_text = time.time() - t1   # 외삽에는 반올림 전 값
+    meas = text_measures(receipts, mst, raw_entries, raw_meas, wall_text, params)
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
         emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"documents": meas["ingest.documents"]})
     rss = ledger.peak_rss_mb()
     meas.update({"ingest.sample": raw_meas.get("ingest.sample"), "ingest.peak_rss_mb": rss,
-                 "ingest.extrapolated_full": ledger.extrapolate(raw_meas.get("ingest.sample"), meas["ingest.wall_seconds"],
-                                                                rss, scale_rss=ledger.shard_buffer_factor(
-                                                                    meas["ingest.documents"], DOCS_PER_SHARD))})
+                 "ingest.extrapolated_full": ledger.extrapolate(
+                     raw_meas.get("ingest.sample"), wall_text, stage="text")})
     meas = {k: meas[k] for k in sorted(meas)}
     prov = ledger.derive_provenance(prov_units, default=params.origin_method, qa=False)
     write_resolved(w.path, params, "text", env, parents)
@@ -1191,8 +1289,10 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     write_context(w.path, params, env, final_dir_of(env, env.text_name, w.path))
     mf = manifest_fields(params, name=env.text_name, type_="text_jsonl", key=text_key, parents=parents,
                          resumed=part.resumed, provenance=prov)
+    t_pc = time.time()
     problems = checks.postcheck_text(w.path, params=params, corpus=env.corpus, raw_dir=res.raw_dir,
                                      expected_params_hash=mf["params_hash"], expected_provenance=prov)
+    env.timings["text_postcheck_seconds"] = time.time() - t_pc
     if problems:
         res.failures += [f"text_jsonl: {p}" for p in problems]
         raise IngestError("postcheck_failed", "text_jsonl postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
@@ -1208,24 +1308,48 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
 
     t2 = time.time()
     part = Partial(partial_root / qa_key.split(":")[1], "qa")
-    plan = qaflow.plan_files(params, env.corpus, raw_entries)
-    reg = qaflow.mrc016_registry(params.source, plan, env.workers) if params.adapter in MRC_ADAPTERS else None
-    jobs = qaflow.jobs_for("qa", params, plan, part.dir, reg)
-    receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig, label="qa")
+    li_idx: dict[bytes, Any] | None = None
+    li_stats: dict[str, int] = {}
+    fixed_seconds = 0.0
+    if params.language_index is not None:   # 판 11(§16.4): 언어 색인은 청크 전에 지음 — 표본 크기와 무관한 고정 몫(외삽 fixed_seconds), 메모리는 기저에 듦
+        t_idx = time.time()
+        li_idx, li_stats, li_probs = source_set.read_language_index(params, env.corpus)
+        if li_probs:   # precheck 뒤 원천이 바뀜
+            raise IngestError(li_probs[0][0], "; ".join(m for _n, m in li_probs), 2)
+        fixed_seconds = time.time() - t_idx
+    if params.adapter in hfdata.HF_ADAPTERS:   # 계약 판 9
+        jobs = hfflow.jobs_for("qa", params, hfflow.plan(params, env.corpus, raw_entries), part.dir, None, li_idx)
+        receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk, label="qa")
+    else:
+        plan = qaflow.plan_files(params, env.corpus, raw_entries)
+        reg = qaflow.mrc016_registry(params.source, plan, env.workers) if params.adapter in MRC_ADAPTERS else None
+        jobs = qaflow.jobs_for("qa", params, plan, part.dir, reg)
+        receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig, label="qa")
     recs, mst = qaflow.merge_qa(jobs)
     w = M.ArtifactWriter(env.out, tool=TOOL, name=env.qa_name)
     write_sharded(w.path / "records", recs, DOCS_PER_SHARD, allow_empty=True)
     meas: dict[str, Any] = {k: None for k in MEASURE_NAMES_()}
-    meas.update(records_measures_from(raw_meas, sum(len(r["parse_errors"]) for r in receipts)))
+    meas.update(records_measures_from(raw_meas, sum(len(r["parse_errors"]) for r in receipts),
+                                      sum(int(r.get("language_excluded", 0)) for r in receipts)
+                                      if params.languages_allowed is not None else None))
     meas.update(qaflow.qa_measures(recs, receipts, mst, params.adapter))
-    meas["ingest.wall_seconds"] = round(time.time() - t2, 1)
+    if params.language_index is not None:   # 판 11: 색인 셈 + 대상 하위 레코드의 판정 합(청크 receipt 합)
+        meas["ingest.qa_language_index"] = {**li_stats, **{
+            k2: sum(int((r.get("lang_index") or {}).get(k1, 0)) for r in receipts)
+            for k1, k2 in zip(hfflow.LANG_INDEX_COUNTS, ("records_judged", "matched_one", "matched_multi", "unmatched", "emitted"), strict=True)}}
+    if params.language_script_subsets:   # 판 12(§17.5): 글자 판정 셈(청크 receipt 합) — 비면 null
+        meas["ingest.qa_language_script"] = {
+            k2: sum(int((r.get("lang_script") or {}).get(k1, 0)) for r in receipts)
+            for k1, k2 in zip(hfflow.LANG_SCRIPT_COUNTS, ("records_judged", "no_letters", "below_ratio", "emitted"), strict=True)}
+    wall_qa = time.time() - t2   # 외삽에는 반올림 전 값
+    meas["ingest.wall_seconds"] = round(wall_qa, 1)
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
         emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"qa_records": len(recs)})
     rss = ledger.peak_rss_mb()
     meas.update({"ingest.sample": raw_meas.get("ingest.sample"), "ingest.peak_rss_mb": rss,
-                 "ingest.extrapolated_full": ledger.extrapolate(raw_meas.get("ingest.sample"), meas["ingest.wall_seconds"],
-                                                                rss, scale_rss=True)})
+                 "ingest.extrapolated_full": ledger.extrapolate(
+                     raw_meas.get("ingest.sample"), wall_qa, stage="qa", fixed_seconds=fixed_seconds)})
     prov = ledger.derive_provenance(recs, default=params.origin_method, qa=True)
     write_resolved(w.path, params, "qa", env, parents)
     write_json(w.path / M.MEASURES_NAME, dict(sorted(meas.items())))
@@ -1237,8 +1361,10 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     mf = manifest_fields(params, name=env.qa_name, type_="qa_jsonl", key=qa_key, parents=parents, resumed=part.resumed,
                          provenance=prov)
     text_dir = res.text_dir if any(p["role"] == "text" for p in parents) else None
+    t_pc = time.time()
     problems = checks.postcheck_qa(w.path, params=params, corpus=env.corpus, raw_dir=res.raw_dir, text_dir=text_dir,
                                    expected_params_hash=mf["params_hash"], expected_provenance=prov)
+    env.timings["qa_postcheck_seconds"] = time.time() - t_pc
     if problems:
         res.failures += [f"qa_jsonl: {p}" for p in problems]
         raise IngestError("postcheck_failed", "qa_jsonl postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
@@ -1254,8 +1380,9 @@ def MEASURE_NAMES_() -> tuple[str, ...]:  # noqa: N802 — checks 와의 순환 
     return MEASURE_NAMES
 
 
-def records_measures_from(raw_meas: dict[str, Any], stage_errors: int) -> dict[str, Any]:
-    """text·qa 산출물의 레코드 수지(both) — raw 단계의 판정 + 그 단계에서 렌더·파싱하다 읽지 못한 레코드."""
+def records_measures_from(raw_meas: dict[str, Any], stage_errors: int, language: int | None = None) -> dict[str, Any]:
+    """text·qa 산출물의 레코드 수지(both) — raw 단계의 판정 + 그 단계에서 렌더·파싱하다 읽지 못한 레코드.
+    language = 그 단계가 언어 허용 목록 밖이라 등록만 한 레코드 수(판 10 — languages_allowed = null 이면 None)."""
     perr = raw_meas.get("ingest.records_parse_error")
     return {
         "ingest.records_read": raw_meas.get("ingest.records_read"),
@@ -1263,6 +1390,7 @@ def records_measures_from(raw_meas: dict[str, Any], stage_errors: int) -> dict[s
         "ingest.records_history_excluded": raw_meas.get("ingest.records_history_excluded"),
         "ingest.records_out_of_scope_excluded": raw_meas.get("ingest.records_out_of_scope_excluded"),
         "ingest.records_register_only_excluded": raw_meas.get("ingest.records_register_only_excluded"),
+        "ingest.records_language_register_only": language,
     }
 
 
@@ -1303,7 +1431,7 @@ def text_measures(receipts: list[dict[str, Any]], mst: dict[str, Any], raw_entri
     has_join = any("join_missing" in r and r.get("join_used") for r in receipts)
     out.update({
         # 레코드 수지(both)는 raw 단계의 판정 + 이 단계에서 렌더하다 읽지 못한 레코드(판례 행·QA 원천 레코드)
-        **records_measures_from(raw_meas, row_errors),
+        **records_measures_from(raw_meas, row_errors, total("language_excluded") if params.languages_allowed is not None else None),
         "ingest.documents": total("documents"),
         "ingest.documents_by_kind": merged("by_kind"),
         "ingest.documents_by_role": {"corpus": 0, "qa_context": 0, **(merged("roles") if any("roles" in r for r in receipts)

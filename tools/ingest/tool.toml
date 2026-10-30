@@ -16,7 +16,27 @@
 [tool]
 name = "ingest"
 version = "0.1.0"
-contract_version = 8                  # 출력 모양·규칙을 바꾸면 올림(derivation_key 에 들어감, §6.3). 구현 상수(register.py)가 같은 값이어야 함
+contract_version = 12                 # 출력 모양·규칙을 바꾸면 올림(derivation_key 에 들어감, §6.3). 구현 상수(register.py)가 같은 값이어야 함
+# v12(2026-10-29, ingest.md §17 — ingest 회차 4 계약 단계, 사람 결정 D2-0256·D2-0257·D2-0258 (1) · 문안 D2-0259 · 구현됨 2026-10-29 §17.13): 메모리 외삽 제거(extrapolated_full = 시간만,
+#   실측 peak_rss_mb 는 남음 — §17.2), 청크 실패 시 남은 묶음 취소·끝난 순서 영수증·새 오류 input_read_failed·record_id_ambiguous(§17.3 ①⑤), 방언 raw 문서의 dup_group =
+#   전체 본문(②), 깨진 행 = 어디서나 parse error 하나(③④), 실질 전체 표본은 승인 요구·승인은 표본 전 단계 완성 때만(⑥⑦), 판 9 어댑터의 본문 칸 비문자열 = 형식 오류·SQuARe
+#   score NaN → null(⑧⑨), QA 표식 아홉(types.toml qa_jsonl.enums.triage_flags — Nemotron 라벨 출처 넷 ⑩, prompt_redacted·think_truncated·oasst2 셋 §17.4), smoltalk2 선호 쌍
+#   글자 기준(파라미터 language_script_subsets·measure qa_language_script §17.5). 출력 바이트가 바뀌는 것 = replay·dolly text(dup_group)·Nemotron·oasst2·smoltalk2·YiSang-STEM qa.
+#   id 는 바뀌지 않음. 판 11 산출물은 표본뿐 — 판 12 구현 뒤 13원천 표본을 다시 돌려 그 표본으로 승인함(§17.8)
+# v11(2026-10-29, ingest.md §16 — ingest 회차 3 계약 단계, 사람 결정 D2-0254 · 문안 D2-0255 · 구현됨 2026-10-29): 판 9 어댑터 여섯의 「표본 전용」 잠금(파라미터 full_run_approval·
+#   precheck params.full_run_approved·오류 full_run_not_approved — hwp2md·pdf2md 와 같은 이름, [run].approval_param), 외삽 판 11(메모리 = 지금 상주 메모리 증가분 × 배율 × 작업 여유,
+#   행 길이 보정, 고정 몫 — §12.4), 언어 물려받기(hf_sft_chat 의 language_index — 질문 글이 다른 원천 질문과 같으면 그 언어; 새 precheck inputs.language_index·
+#   오류 language_index_changed·measure qa_language_index), 끝 화면 두 줄. 출력 바이트가 바뀌는 것 = smoltalk2 qa(aya 하위가 등록만으로) — 그래서 판을 올림.
+#   types.toml 은 그대로. 판 10 산출물은 표본뿐(하류 입력 불가) — 판 11 구현 뒤 13원천 표본을 다시 돌려 그 표본으로 승인함(§16.7)
+# v10(2026-10-29, ingest.md §15 — ingest 회차 2 계약 단계, D2-0250~D2-0253 · 구현됨 2026-10-29): 언어 허용 목록 languages_allowed(사람 결정 D2-0250 (가) —
+#   hf_sft_pairs 의 inputs_targets 모양·oasst2 만, 목록 밖 레코드는 등록만 — 장부 사유 register_only_language, measure records_language_register_only),
+#   graded 기록의 dup_group 키에 후보(응답) 본문(§5.2), 장부 records_emitted = 「그 산출물에 단위를 하나 이상 쓴 레코드」 하나로(§12.5 — qa 어댑터의
+#   text 장부 예외를 없앰), 외삽 extrapolated_full 의 raw = 바이트 배율만·메모리 = 기저 + 늘어난 몫 × 배율(§12.4·§14.4 — 키 rss_base_mb·multiplier),
+#   ingest.sample 에 records_read, 열 확인 square·nemotron_safety = 모든 파일. 검사 이름·오류 이름·types.toml 은 그대로. 판 9 산출물(표본뿐)은 쓰지 않음
+# v9(2026-10-29, ingest.md §14 — ingest 회차 1 계약 단계, D2-0249 · 구현됨 2026-10-29): 일반 분야 공개 데이터 어댑터 6개(replay·oasst2·hf_sft_pairs·hf_sft_chat·square·
+#   nemotron_safety — 원천 13행), 원천 ID 없는 어댑터의 qa_id_fields = [](§14.2 ③), 행 단위 표본 sample.rows_per_file(§14.4), 방언 raw 문서(replay 본문·dolly 지문 —
+#   whitespace_rule 제외, render_identity 가 raw 를 받음), NaN → null(§14.2 ④). types.toml·검사 이름·오류 이름은 그대로.
+#   판 7·8 산출물은 그대로 쓰임(requires 불변) — 판 9 의 첫 실행은 새 원천만 하나씩(§14.6)
 # v7(2026-10-19, ingest.md §12 — 4b 첫 단계, 구현과 함께 적용): QA 기록 dialogue·review·metadata.origin_parts·third_party_excerpt,
 #   문서 metadata.origin_method·origin_model·third_party_document, manifest provenance_class 를 기록 출처에서 유도(provenance_rule = record_origin),
 #   표본 실행 sample·손실 장부 ingest.ledger·원천 목록 source_inventory(캐시 키)·split_index·register_only(_subsets)·권리 행위 10개,
@@ -53,10 +73,15 @@ dev_commands = ["postcheck", "toolspec"]   # postcheck = 기존 산출물 단독
 network = false                       # 지금 명령(register)은 네트워크를 쓰지 않음. 이 값은 commands 전부에 걸리므로,
                                       #   수집기(corpus/lawcorpus/*dl.py)를 collect 명령으로 이식할 때는 명령별 표기
                                       #   [commands.<명령>].network 로 나누고 그때 network_required 오류를 다시 선언함(지금은 없음)
-cache_ignore = ["log_level", "num_workers"]
+cache_ignore = ["log_level", "num_workers", "full_run_approval"]
+# full_run_approval(판 11): 실행 전 승인 표시(결정 번호@표본 raw 산출물 id 12자) — 산출물 정체와 무관, 기록은 logs/run_context.json 의 params_ignored 한 곳(hwp2md·pdf2md 와 같음, ingest.md §16.2)
 # num_workers 를 빼는 이유: determinism = deterministic 이고 샤드 경계가 워커 수와 무관(§6.2).
 # rights 는 캐시 키에 **넣습니다**: sources.toml 의 권리를 바꾸고 다시 돌리면 새 derivation_key → 새 산출물(새 rights).
 # 기존 산출물·manifest 는 불변이라 그대로 남고, 그 하류에 STALE(권리 변경)이 붙습니다(설계 §7, D2-0031 ③).
+
+[run]                                 # spine 실행 규약 층(spine.md §5.18.5 — 도구 데이터 계약 아님, 소스 digest 밖). protocol 은 아직 없음(ingest 단독 shim 이 정본 명령)
+approval_param = "full_run_approval"  # 판 11(ingest.md §16.2): 레시피가 이 파라미터를 실은 run(13원천)만 spine 이 승인 판정 — 값이 null 이면 표본 없는 실행을 띄우지 않음(human_input_needed).
+                                      #   도구 쪽 판정은 precheck params.full_run_approved(shim 에서도 같음)
 
 [source]                              # derivation_key 의 소스 digest 범위(D2-0031)
 include = ["tools/ingest/src"]        # _vendor/manifest.py(pmodel_core/manifest.py 복사본) 포함 — pmodel-core 를 의존하지 않음
@@ -65,21 +90,22 @@ include = ["tools/ingest/src"]        # _vendor/manifest.py(pmodel_core/manifest
 image = "pmodel/data-cpu"
 
 [adapters]                            # 레시피에는 이 이름만 씀(_target_ 금지, §6.6). contract-designer 소유 절(D2-0071 ③) — 구현 상수는 사본, 대조 시험
-implemented = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta"]   # p115·mrc016 = ingest 회차 3(2026-10-16), aihub_criminal·aihub_admin·p019·trustbench·news_mrc = 회차 4b(2026-10-19, tool-builder — 구현 상태 반영), police_pdf·kci_meta = 계약 판 8(H15, ingest.md §13 — D2-0236·D2-0237, 구현 완료 2026-10-27)
-reserved = ["aihub_civil", "p114", "mrc151", "rlhf", "rag", "replay"]   # 자리만. 고르면 precheck 가 거부.
+implemented = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"]   # p115·mrc016 = ingest 회차 3(2026-10-16), aihub_criminal·aihub_admin·p019·trustbench·news_mrc = 회차 4b(2026-10-19, tool-builder — 구현 상태 반영), police_pdf·kci_meta = 계약 판 8(H15, ingest.md §13 — D2-0236·D2-0237, 구현 완료 2026-10-27), replay·oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety = 계약 판 9(ingest 회차 1, ingest.md §14 — D2-0249, 선언 2026-10-29 · 구현 회차가 params 사본·코드를 같은 커밋에서)
+reserved = ["aihub_civil", "p114", "mrc151", "rlhf", "rag"]   # 자리만. 고르면 precheck 가 거부.
                                       #   QA 어댑터(D2-0060·0061): p115·mrc016 = ingest 회차 3, 형사·행정·019·신뢰성 벤치·뉴스 MRC = 회차 4b, 나머지 = 회차 4c~4d(§12.10). 어댑터별 원천 필드 대응은 ingest.md §4.6
-                                      #   sources.toml 행에만 있고 여기에는 아직 없는 어댑터 이름 15개 — 2026-10-17 반입(D2-0078) tech_multisession·assembly·books·complaint,
+                                      #   sources.toml 행에만 있고 여기에는 아직 없는 어댑터 이름 — 2026-10-17 반입(D2-0078) tech_multisession·assembly·books·complaint,
                                       #   71748 전체판(D2-0080) aihub121_corpus·pes2o·gutenberg, 3차 반입(D2-0088) aihub_summary·aihub_blender_dialog·aihub_archives,
-                                      #   외부 공개(D2-0107) hf_sft_chat·hf_sft_pairs·oasst2·square·nemotron_safety.
-                                      #   그래서 sources.toml 이 쓰는 미구현 어댑터는 21개(위 reserved 가운데 6 + 이 15; 회차 4b 끝 숫자, 2026-10-19 실측 — 그 뒤 원천 행이 늘어
-                                      #   2026-10-27 ㉠ 29개: reserved 6 + 이 15 + polqa 1 + bench_* 7). 이 이름들은
+                                      #   polqa, bench_* (외부 공개 D2-0107 의 다섯은 판 9 에서 implemented 로 — 2026-10-29).
+                                      #   그래서 sources.toml 이 쓰는 미구현 어댑터는 판 9 뒤 ㉠ 2026-10-29 셈으로 이 목록(아래 reserved 5 중 sources.toml 이 쓰는 것 + 위 이름들) — 숫자는
+                                      #   ingest.md §14.5 의 셈 줄이 정본(여기 옮기지 않음 — 2026-10-19 21개·2026-10-27 29개는 그때 숫자). 이 이름들은
                                       #   그 어댑터를 구현하는 회차에서 [parameters].adapter enum·params 사본과 한 번에 넣음(여기만 앞서 넣으면 두 사본이 갈라지고 대조 시험이 깨짐). 규칙 ingest.md §12.8 ④
 # 산출물 선택성(계약 판 5): 어댑터가 어느 산출물을 내는지는 이 두 목록이 **정적으로** 정합니다(데이터를 보고 정하지 않음 — 레시피 배선이 미리 알 수 있게).
 #   raw_files 는 언제나, text_jsonl 은 produces_text 의 어댑터만, qa_jsonl 은 produces_qa 의 어댑터만. 목록에 든 어댑터는 레코드가 0 개여도
 #   (원천 레코드가 모두 「등록만」으로 빠져도) 빈 산출물을 냄. 레시피의 run outputs 키 = 그 어댑터가 내는 역할 집합(spine 이 검사, docs/tools/spine.md §4).
 #   police_pdf·kci_meta 는 두 목록 어디에도 없음 — raw_files 만 내는 어댑터(계약 판 8, ingest.md §13.3·§13.4 ⑥ 초록 text_jsonl 은 내지 않음).
-produces_text = ["law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rag", "replay", "news_mrc"]
-produces_qa = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"]
+#   판 9: replay 는 text 만(되새김 문서), hf_sft_pairs 는 text(dolly 지문 — 다른 원천은 빈 text 산출물) + qa, oasst2·hf_sft_chat·square·nemotron_safety 는 qa 만(ingest.md §14.1).
+produces_text = ["law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rag", "replay", "news_mrc", "hf_sft_pairs"]
+produces_qa = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"]
 
 [resources]
 gpus = 0
@@ -129,7 +155,10 @@ postcheck = [
   "ingest.route_rule",                # 판 8: route_assignment = by_canonical_format 일 때 §13.2 배정표·convert 규칙을 모든 행이 따름
   "ingest.relevance_recheck",         # 판 8: kci_meta — corpus.sqlite 행을 다시 읽어 등급·convert 를 재계산해 기록값과 같음
   "ingest.meta_sha256_match",         # 판 8: kci_meta — 행 sha256 = 짝 메타 행 ft_sha256(전수)
-  "ingest.ledger_closure",            # 판 7: ingest.ledger 의 보존식 ①② + 칸 = 같은 산출물의 기존 measure(③) + 원천을 다시 찾은 파일 수(표본이면 같은 고르기) (ingest.md §12.5)
+  "ingest.ledger_closure",            # 판 7: ingest.ledger 의 보존식 ①② + 칸 = 같은 산출물의 기존 measure(③) + 원천을 다시 찾은 파일 수(표본이면 같은 고르기) (ingest.md §12.5).
+                                      #   판 9: rows_per_file 이 있으면 records_read + records_unread = records_in_sampled_files(§14.4)
+                                      #   판 10: ③ 에 records_excluded.register_only_language = ingest.records_language_register_only(raw 는 0 — 언어를 보지 않음, §15.2),
+                                      #   records_emitted = 그 산출물에 단위를 하나 이상 쓴 레코드(raw = 제외 칸 밖 전부 — 단위가 파일 행이라, §12.5)
   # 공통(모든 도구)
   "artifact.measures_present",        # measures.json 의 키 집합 = [measures].names (빠져도 남아도 실패)
   "artifact.resolved_config",         # resolved_config.yaml 존재·params_hash 재계산 일치·본문 최상위 키가 설계 §6.6 닫힌 목록과 같음·
@@ -168,9 +197,10 @@ postcheck = [
                                       #   QA 어댑터(produces_qa): 문서를 낸 레코드가 제외 표시 레코드와 겹치지 않고 그 수 + 제외 수 ≤ 읽은 레코드 수 —
                                       #   등식은 qa 산출물의 ingest.qa_record_closure 가 닫음(text 단계엔 qa 가 아직 없으므로). 넷은 raw_files 쪽에 표시하고
                                       #   서로 겹치지 않게 셈 — 판정 순서 스텁 → 파싱 실패 → 연혁 판 → 범위 밖. 제외된 레코드의 딸린 문서(부칙·별표·지문)도 내지 않음
-  "ingest.render_identity",           # metadata.render = {dialect: "md-v1", renderer: "ingest.<adapter>", version: 어댑터 렌더 판}
-  "ingest.triage_recheck",           # 출력의 text·metadata·parent raw_files 만으로 triage 표시(exclude_reason·flags·dup_group)를 다시 계산해 기록값과 같음
-  "ingest.whitespace_rule",           # text == text.strip(), 울타리 밖 끝 공백 줄 없음, 울타리 밖 줄머리 공백은 목록 들여쓰기(두 칸의 배수 + `- `)와
+  "ingest.render_identity",           # metadata.render = {dialect: "md-v1", renderer: "ingest.<adapter>", version: 어댑터 렌더 판}. 판 9: replay·hf_sft_pairs 문서는 dialect "raw"(version "1", §14.2 ⑤)
+  "ingest.triage_recheck",           # 출력의 text·metadata·parent raw_files 만으로 triage 표시(exclude_reason·flags·dup_group)를 다시 계산해 기록값과 같음.
+                                      #   판 12(§17.3 ②): dup_group 재료 = 방언 raw 문서는 전체 text, md-v1 은 첫 `# ` 줄을 뺀 본문(둘 다 공백 정규화)
+  "ingest.whitespace_rule",           # (md-v1 문서만 — 판 9 의 raw 문서는 원문 공백 그대로라 보지 않음, §14.2 ⑤) text == text.strip(), 울타리 밖 끝 공백 줄 없음, 울타리 밖 줄머리 공백은 목록 들여쓰기(두 칸의 배수 + `- `)와
                                       #   목록 항목의 이어 쓰기 줄(2d+2 칸 — 그 항목 안의 문단·GFM 표 줄·울타리 줄 포함)뿐.
                                       #   렌더러가 내는 울타리 줄은 **정확히** 컨테이너 열(목록 밖 0열, 목록 항목 안 2d+2 열)에 있고 이 검사는 그 열의 ``` · ~~~ 줄만
                                       #   울타리로 봄(0~3 칸 여유 없음 — 한 칸 어긋남을 잡음. dialect.md_v1_syntax 는 CommonMark 여유를 줌; 계약 판 4, ingest.md §4.1 공백 규칙)
@@ -223,11 +253,19 @@ postcheck = [
   "ingest.raw_file_ref",              # 모든 QA 기록의 metadata.raw_file_id 가 parent raw_files 에 있고 metadata.raw_sha256 이 그 행의 sha256 과 같음
   "ingest.qa_item_closure",           # 읽은 QA 문항 수(qa_items_read) = QA 기록 수(qa_records, exclude_reason 이 있는 것 포함). 문항 단위는 어댑터 표(ingest.md §4.6).
                                       #   파싱 실패·스텁·범위 밖으로 빠진 원천 레코드의 문항은 qa_items_read 에 들지 않음(그 레코드는 아래 qa_record_closure 가 셈)
+                                      #   판 10(§15.2·§15.5): 원천을 다시 읽는 독립 자에 ① oasst2 경로 재구성(assistant 기록마다 parent_id 사슬로 다시 만든 발화의
+                                      #   src_id·role·text 열 = 기록의 dialogue.messages, 전수) ② 언어 허용 목록 재판정(낸 기록 = 원천 언어 칸으로 다시 고른 집합)을 얹음.
+                                      #   판 11(§16.4): ③ language_index 가 있으면 색인 파일을 다시 읽어 색인을 따로 짓고 그 하위 레코드마다 물려받은 언어로 다시 판정(낸 기록 = 다시 고른 집합,
+                                      #   measure qa_language_index 의 칸 = 다시 센 값). 새 검사 이름 없음.
+                                      #   판 12(§17.5): language_script_subsets 의 하위는 프롬프트 글자를 따로 적은 판정으로 다시 세어 낸 기록 = 다시 고른 집합, measure qa_language_script 의 칸 = 다시 센 값.
+                                      #   §17.3 ③④: 깨진 행(읽었으나 레코드로 풀지 못함·표 밖 모양)은 독립 셈에서도 parse error 하나(빈 본문·without 에 들지 않음)
   "ingest.qa_record_closure",         # QA 어댑터의 레코드 수지: (문서 또는 QA 기록을 하나 이상 낸 레코드 수, parent text 가 있으면 함께 봄) + 파싱 실패 + 빈 응답 스텁
-                                      #   + 연혁 판 제외 + 범위 밖 제외 + 문항도 문서도 내지 않은 레코드(qa_records_without_output) = 읽은 원천 레코드 수(records_read).
+                                      #   + 연혁 판 제외 + 범위 밖 제외 + 언어 등록만(판 10) + 문항도 문서도 내지 않은 레코드(qa_records_without_output) = 읽은 원천 레코드 수(records_read).
                                       #   text 를 내지 않는 어댑터(rlhf·trustbench)의 수지도 여기서 닫힘
   "ingest.qa_id_rule",                # id = qa:<source>:<src_item_id>(겹침 접미사 포함)이고 src_item_id 가 원천 필드에서 어댑터 표대로 재계산한 값과 같음
-  "ingest.qa_triage_recheck",         # 출력의 QA 기록·parent raw·text 만으로 triage(flags·exclude_reason·dup_group)를 다시 계산해 기록값과 같음
+  "ingest.qa_triage_recheck",         # 출력의 QA 기록·parent raw·text 만으로 triage(flags·exclude_reason·dup_group)를 다시 계산해 기록값과 같음.
+                                      #   판 12(§17.3 ⑩·§17.4): 표식 아홉(prompt_redacted·think_truncated·last_turn_deleted·last_turn_review_rejected·forbidden_self_intro_regex·
+                                      #   prompt_label_by_model·response_label_by_model·response_label_augmented·label_source_unknown)도 기록의 글·metadata.src 만으로 따로 적은 판정으로 다시 셈
   "ingest.qa_offset_recheck",         # 원천 오프셋(metadata.src)에서 「QA 지문 렌더·오프셋 재계산 규약」(ingest.md §4.5)대로 다시 옮긴 스팬·근거·offset_method 가
                                       #   기록값과 같음 — 같은 글자를 다른 자리에서 찾은 것(어긋난 재계산)을 qa.spans_match_doc 만으로는 못 잡으므로
   "ingest.qa_context_documents",      # qa_context 문서는 모두 이 실행의 embedded QA 기록 하나 이상이 doc_ref 로 가리킴(고아 지문 없음) —
@@ -259,15 +297,39 @@ items = [
                                       #   origin_model 은 origin_method = llm_permitted 일 때 필수, llm_prohibited 일 때 선택, 그 밖에는 없음 — 계약 판 6·7,
                                       #   origin_method 는 text 어댑터에도 선택(판 7 §12.2), review·origin_parts·third_party_excerpt 는 produces_qa 어댑터만(판 7),
                                       #   meta_index·academic_cpt_tiers·academic_c_tier_domains 는 kci_meta 만(필수),
-                                      #   route_assignment=by_canonical_format 는 police_pdf·kci_meta 만, relevance_meta=rules_v3 는 kci_meta 만 — 계약 판 8(§13)
-  "params.subsets_known",             # out_of_scope_subsets·qa_id_fields 의 subset 값이 그 어댑터의 하위 이름(ingest.md §4.6 어댑터 표) 또는 all 안,
-                                      #   out_of_scope_subsets 의 하위는 어댑터 표에서 파일 단위로 적힌 것만(raw 「등록만」 표시가 파일 행에 붙으므로) — 계약 판 5
-  "params.sample_shape",              # 판 7: sample = {files: int ≥ 1} 또는 {fraction: 0 < p ≤ 1} 하나(bool·문자열·두 키·모르는 키 거부 — param_invalid, ingest.md §12.4)
+                                      #   route_assignment=by_canonical_format 는 police_pdf·kci_meta 만, relevance_meta=rules_v3 는 kci_meta 만 — 계약 판 8(§13),
+                                      #   판 9(§14.2 ③·§14.3·§14.4): qa_id_fields 는 원천 ID 가 있는 QA 어댑터에 필수(비지 않음)이고 원천 ID 없는 어댑터
+                                      #   hf_sft_pairs·hf_sft_chat·square 에는 빈 목록이어야 함, replay 의 id_fields 는 doc_kind 하나, sample.rows_per_file 는
+                                      #   replay·hf_sft_pairs·hf_sft_chat·square·nemotron_safety 만(oasst2·판 8 까지의 어댑터는 없음).
+                                      #   판 10(§15.2): languages_allowed 는 hf_sft_pairs·oasst2 만(그 밖 어댑터에 값이 있으면 param_not_applicable). hf_sft_pairs 에서 원천 모양이
+                                      #   언어 열이 없는 모양이면 inputs.schema_probe 가 같은 오류(param_not_applicable)로 멈춤.
+                                      #   판 11(§16.4): languages_allowed 는 hf_sft_chat 에도 — 단 language_index 와 함께일 때만(따로면 param_not_applicable), language_index 는 hf_sft_chat 만.
+                                      #   full_run_approval 은 판 9 어댑터 여섯만(§16.2).
+                                      #   판 12(§17.5): language_script_subsets 는 hf_sft_chat 만, languages_allowed 와 함께만(따라서 language_index 도 함께 — 그것만 있는 구성은 불허), 그 하위는 선호 모양, languages_allowed 값이 모두
+                                      #   글자 대응표(kor·ko → 한글, eng·en → 라틴) 안 — 어기면 param_not_applicable
+  "params.subsets_known",             # out_of_scope_subsets·qa_id_fields 의 subset 값이 그 어댑터의 하위 이름(ingest.md §4.6 어댑터 표 — 판 9 어댑터는 §14.3) 또는 all 안,
+                                      #   out_of_scope_subsets 의 하위는 어댑터 표에서 파일 단위로 적힌 것만(raw 「등록만」 표시가 파일 행에 붙으므로) — 계약 판 5.
+                                      #   판 10 확정(§15.5 ①): register_only_subsets 와 out_of_scope_subsets 에 같은 하위가 있으면 이 항목이 param_not_applicable 로 멈춤
+  "params.sample_shape",              # 판 7: sample = {files: int ≥ 1} 또는 {fraction: 0 < p ≤ 1} 하나(bool·문자열·두 키·모르는 키 거부 — param_invalid, ingest.md §12.4).
+                                      #   판 9: 선택 키 rows_per_file(int ≥ 1)를 더함 — 꼴 다섯 {files}·{fraction}·{rows_per_file}·{files, rows_per_file}·{fraction, rows_per_file}(§14.4)
   "params.register_only_by_spine",    # 판 7: register_only 는 spine 만 넣음 — 레시피 run 의 params_from_config 가 직접 주면 거부(param_invalid, ingest.md §12.8 ③·spine R6).
                                       #   shim(--recipe)이 레시피 해석 단계에서 봄. register_only_subsets 는 out_of_scope_subsets 와 겹치지 않고 하위 이름은 params.subsets_known
+  "params.full_run_approved",         # 판 11(ingest.md §16.2, 사람 결정 D2-0254 (가)): 판 9 어댑터 여섯(replay·oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety)이고 sample = null 이면
+                                      #   full_run_approval(D2-NNNN@<id 12자>)이 있어야 하고, <output_dir>/ingest/<이 run 의 raw 산출물 이름>/ 아래 이름이 그 12자로 시작하는 완성 산출물(manifest 있음)이
+                                      #   ⓐ 표본 실행 산출물(resolved_config params.sample ≠ null) ⓑ 같은 source ⓒ 그 params 에서 sample·cache_ignore 키를 뺀 나머지 = 지금 params 의 같은 몫(권리·언어 목록·색인 포함)
+                                      #   ⓓ 그 manifest 의 derivation_key = 그 params 로 지금 도구(같은 contract_version·같은 소스 digest)가 다시 계산한 값 — 넷 다 맞아야 함. 하나라도 어긋나면 full_run_not_approved
+                                      #   (메시지에 빈 값·없는 표본·표본 아님·무엇이 다른지). 표본 실행(sample ≠ null)은 보지 않음. 그 밖 어댑터에 값이 있으면 param_not_applicable.
+                                      #   결정 번호는 꼴만 봄(장부를 읽지 않음 — 도구는 docs 를 읽지 않음). spine 은 같은 값을 [run].approval_param 으로 먼저 봄.
+                                      #   판 12(§17.3 ⑥⑦): ⑥ sample ≠ null 이어도 「실질 전체 표본」(고른 파일 = 모든 파일이고 rows_per_file 이 없거나 고른 파일 각각의 레코드 수 최대 이상)이면
+                                      #   전체 실행으로 보고 같은 판정; ⓐ 에 「가리킨 표본이 실질 전체 표본이 아님(ingest.sample 의 files_sampled < files_located 또는 records_unread > 0)」을 더함.
+                                      #   ⑦ ⓔ 그 표본 raw 와 같은 실행의 모든 단계 산출물이 완성 — produces_text 면 text 출력 이름 아래, produces_qa 면 qa 출력 이름 아래에 parents 에 그 raw content_id 가
+                                      #   들고 params(cache_ignore 뺌, sample 포함)가 같은 완성 산출물(manifest 있음 = 후검사 통과)이 하나 이상. 어기면 full_run_not_approved
   "inputs.globs_resolve",             # ② inputs 의 glob 마다 파일 ≥ 1, attachments 의 index·base·scan 존재(admrul), join.index 존재(precedent)
   "inputs.split_index",               # 판 7: split_index.path 의 바이트 sha256 = split_index.sha256(다르면 split_index_changed), key_column·split_column(·subset_column) 열이 있고
                                       #   split 열 값이 모두 split_map 안(밖이면 input_schema_mismatch) (ingest.md §12.6)
+  "inputs.language_index",            # 판 11(ingest.md §16.4): language_index 가 있으면(hf_sft_chat 만 — 그 밖 어댑터는 param_not_applicable) paths 마다 파일이 있고(없으면 input_missing)
+                                      #   바이트 sha256 = sha256 의 같은 자리(다르면 language_index_changed), key_column·language_column 열이 있음(없으면 input_schema_mismatch),
+                                      #   subsets ⊆ 어댑터 표의 하위 이름(params.subsets_known 이 봄), languages_allowed 가 함께 있어야 함(없으면 param_not_applicable)
   "inputs.meta_index",                # 판 8: meta_index.path(corpus.sqlite)의 sha256 = meta_index.sha256(다르면 meta_index_changed), -wal 없음,
                                       #   records 표 필수 열 있음, ft_status='ok' 행에 ft_path 가 sources.toml.inputs glob 파일과 짝(없으면 meta_record_missing)
   "inputs.attach_kind_reserved",      # 판 7: 첨부 색인 행의 kind 가 "record" 면 거부(input_schema_mismatch) — raw origin.subtype = record 는 텍스트 원천 행 예약(장부 수지가 이것으로 가름, §12.10)
@@ -275,7 +337,11 @@ items = [
                                       #   판 5: 하위가 여럿인 QA 어댑터는 하위마다(어댑터 표의 하위 판정으로 고른 파일 묶음마다) 정렬 첫·끝 파일, CSV 는 머리 줄의 열 이름.
                                       #   예외(판 6 에서 계약 본문으로): mrc016 은 원천 파일이 수백 MB 라 파일 전체를 파싱하지 않고 첫·끝 파일의 머리 65,536 바이트 안에
                                       #   최상위 `"data": [` 가 있는지만 봄(최상위 키 확인보다 약함 — 나머지 형식은 raw 단계 파싱이 parse_error 로 표시), 파일 이름은
-                                      #   전부 {TL,VL}_<하위>.json 이어야 함. 어댑터별 확인 키는 ingest.md §2.4 「inputs.schema_probe 의 어댑터별 확인」
+                                      #   전부 {TL,VL}_<하위>.json 이어야 함. 어댑터별 확인 키는 ingest.md §2.4 「inputs.schema_probe 의 어댑터별 확인」.
+                                      #   판 9(§14.3): replay = text + id_fields 열(register_only 면 열을 보지 않음), hf_sft_pairs·hf_sft_chat = 파일마다 열 집합이 어댑터 표의
+                                      #   모양 하나와 정확히 같음(한 원천은 모양 하나 — hf_sft_chat 은 대화·선호 둘), square = 첫·끝 파일의 배열 첫 원소 키, nemotron_safety·dolly = 첫·끝 파일 첫 줄 키.
+                                      #   판 10(§15.5 ⑤): square·nemotron_safety·hf_sft_pairs 의 jsonl 은 **모든 파일**(첫·끝만 보던 판 5 규칙은 파일이 수천인 원천의 비용 때문 —
+                                      #   이 원천들은 파일 3~8개). languages_allowed 가 있으면 어댑터 표의 언어 열이 있어야 함(없으면 param_not_applicable)
   "rights.store_allowed",             # ④ rights.store ∈ {allow, poc_only}. 키 없음 = deny(D2-0034). download 는 collect 의 일이라 보지 않음.
                                       #   poc_only 가 지금 과제 목적(config project.purpose)에서 허용되는지는 도구가 판단하지 않음 —
                                       #   공용 설정을 읽지 않으므로(§2.3 규칙 2) spine 이 레시피 해석 때 막음(purpose = deploy 면 poc_only 원천을 실행하지 않음)
@@ -295,9 +361,14 @@ not_applicable = [
 # ───────────────────────────── 파라미터 스키마 (값은 레시피) ─────────────────────────────
 # ※ 이 표는 RegisterParams 에서 생성한 것(`python -m pmodel_ingest toolspec --write`) — 계약 판 7 파라미터 반영(sample·register_only·register_only_subsets·review·
 #   origin_parts·third_party_excerpt·split_index, origin_method·origin_model 을 text 어댑터에도, rights 행위 10개, origin_method 6값 — ingest.md §12.9). 손으로 고치지 않음
+# ※ 판 9 예외(2026-10-29, contract-designer — ingest.md §14.5): adapter enum·implemented, QA 전용 파라미터 다섯의 adapters, sample 의 rows_per_file 을 **문안으로 손으로 고침**.
+#   구현 회차가 RegisterParams 를 고친 뒤 toolspec --write 로 다시 만든 결과가 이 줄들과 같아야 함(그 전까지 round-trip·toolspec 대조 시험은 「구현 몫」으로 실패)
+# ※ 판 10 예외(2026-10-29, contract-designer — ingest.md §15.6): languages_allowed 한 줄을 **문안으로 손으로 더함**. 같은 규칙(재생성 결과가 이 줄과 같아야 함)
+# ※ 판 11 예외(2026-10-29, contract-designer — ingest.md §16.6): full_run_approval·language_index 두 줄을 더하고 languages_allowed 의 adapters·doc 를 **문안으로 손으로 고침**. 같은 규칙
+# ※ 판 12 예외(2026-10-29, contract-designer — ingest.md §17.7): language_script_subsets 한 줄을 **문안으로 손으로 더함**. 같은 규칙(재생성 결과가 이 줄과 같아야 함)
 [parameters]
 source = { type = "string", required = true, pattern = "^[a-z][a-z0-9_]*$", doc = "sources.toml 의 원천 키. rights_ref 로 씀. 산출물 이름은 레시피 outputs 가 주며 원천 키의 _ 는 - 로 바꿔 씀(예 aihub_criminal → aihub-criminal-raw, 설계 §6.3 이름 문법)" }
-adapter = { type = "string", required = true, enum = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta", "aihub_civil", "p114", "mrc151", "rlhf", "rag", "replay"], implemented = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta"] }
+adapter = { type = "string", required = true, enum = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "aihub_civil", "p114", "mrc151", "rlhf", "rag"], implemented = ["law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
 inputs = { type = "array", required = true, items = "string", min_items = 1, doc = "corpus_dir 기준 상대 glob. 정렬해 읽음" }
 attachments = { type = "object", required = false, nullable = true, fields = { index = "string", base = "string", scan = "string" }, doc = "corpus_dir 기준 상대경로. index = 첨부 색인(files.jsonl), base = 색인의 path 가 가리키는 기준 디렉터리, scan = unindexed 를 찾으려 훑는 디렉터리(base 아래)", adapters = ["admrul"] }
 join = { type = "object", required = false, nullable = true, fields = { index = "string", key = "string", source_key = "string", fields = "array[string]" }, doc = "보조 색인 조인: index(jsonl)의 key 와 원천의 source_key 가 같은 행에서 fields 를 metadata.src 로. 키는 양쪽을 10진 정수 문자열로 정규화해 비교(앞 0·공백 제거, 정수가 아니면 짝 없음). 짝 없으면 null + join_unmatched, 짝은 있으나 값이 빈 문자열이면 null + join_empty_values", adapters = ["precedent"] }
@@ -305,17 +376,21 @@ id_fields = { type = "array", required = true, items = "object", fields = { doc_
 rights = { type = "object", required = true, keys = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"], values = ["deny", "poc_only", "allow"], missing = "deny", doc = "sources.toml 원천 항목의 해석값. 캐시 키에 들어감(권리 변경 = 새 산출물)" }
 amend_tags = { type = "string", required = false, nullable = true, enum = ["metadata", "inline"], doc = "개정 꼬리표 <개정 …> 를 본문에서 빼 metadata.amend_tags 로(metadata) 또는 본문에 둠(inline). Q2-010", adapters = ["law", "admrul"] }
 history_versions = { type = "string", required = false, nullable = true, enum = ["include", "register_only"], doc = "행정규칙 연혁 판(원천 필드 현행여부 = N). include = 문서를 내고 flag noncurrent_version, register_only = raw_files 에만 등록(exclude_reason noncurrent_version)하고 그 레코드의 문서(main·부칙·별표)를 내지 않음. admrul 에 필수. config sources.use.admrul_history_versions, D2-0058 ③", adapters = ["admrul"] }
-qa_extract = { type = "string", required = false, nullable = true, enum = ["all", "police_only", "metadata_only"], doc = "QA 기록으로 낼 범위. all = 그 원천의 QA 전부(D2-0061 ①). police_only·metadata_only 는 config qa.collect 의 대안값 자리(이 판 미구현). produces_qa 어댑터에 필수, 그 밖에는 값 없음. config qa.collect", implemented = ["all"], adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"] }
+qa_extract = { type = "string", required = false, nullable = true, enum = ["all", "police_only", "metadata_only"], doc = "QA 기록으로 낼 범위. all = 그 원천의 QA 전부(D2-0061 ①). police_only·metadata_only 는 config qa.collect 의 대안값 자리(이 판 미구현). produces_qa 어댑터에 필수, 그 밖에는 값 없음. config qa.collect", implemented = ["all"], adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
 origin_method = { type = "string", required = false, nullable = true, enum = ["human", "llm_permitted", "llm_assisted", "llm_prohibited", "unknown", "machine_noise"], doc = "모든 QA 기록의 metadata.origin_method 와 모든 문서의 metadata.origin_method(qa_context 문서는 origin_parts.context 가 앞섬)로 그대로. unknown = 원천 설명서 미확인(그 자체로 제외 아님), llm_permitted = LLM 생성이고 생성 모델 약관이 출력 사용을 허용함을 사람이 확인(계약 판 6, D2-0068 ①·D2-0071 ④), llm_prohibited = 생성 모델이 금지 계열로 밝혀짐, machine_noise = 기계적 변형(계약 판 7). produces_qa 어댑터에 필수, text 어댑터는 선택(값이 없으면 문서에 적지 않음 = human, 계약 판 7 §12.2). sources.toml origin_method, D2-0061 ⑦·D2-0079 ⑥" }
 origin_model = { type = "string", required = false, nullable = true, doc = "생성 모델 이름 — 모든 QA 기록의 metadata.origin_model 과 문서의 metadata.origin_model 로 그대로. origin_method = llm_permitted 이면 필수(비지 않은 문자열), llm_prohibited 이면 선택(밝혀진 모델 이름), 그 밖에는 값 없음(계약 판 7 §12.8 ⑩). sources.toml origin_model, D2-0068 ①" }
-review = { type = "object", required = false, nullable = true, fields = { level = "string", by = "string", coverage = "array[string]" }, doc = "원천 설명서의 사람 검토 공정 {level: none|sampled|full, by: expert|crowd|unknown, coverage: [str]} — 모든 QA 기록의 review 로 그대로. 없으면 기록에 {level: none, by: unknown, coverage: []}. origin_method ∈ {llm_permitted, llm_assisted} 인 QA 원천은 필수(spine R5). sources.toml review, 계약 판 7 §12.1·§12.3", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"] }
-origin_parts = { type = "object", required = false, nullable = true, fields = { question = "string?", answer = "string?", summary = "string?", context = "string?", reference = "string?" }, doc = "구성요소별 생성 출처 {question?, answer?, summary?, context?, reference?} — 없는 키는 origin_method. 기록의 metadata.origin_parts 채우기 규칙과 qa_context 문서의 metadata.origin_method 가 씀. sources.toml origin_parts, 계약 판 7 §12.1", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"] }
-third_party_excerpt = { type = "array", items = "string", default = [], doc = "제3자 저작물 구절이 든 구성요소 이름 목록 — 기록의 metadata.third_party_excerpt(그 기록에 있는 구성요소만), context 가 있으면 qa_context 문서에 metadata.third_party_document = true. sources.toml third_party_excerpt, 계약 판 7 §12.1", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"] }
+review = { type = "object", required = false, nullable = true, fields = { level = "string", by = "string", coverage = "array[string]" }, doc = "원천 설명서의 사람 검토 공정 {level: none|sampled|full, by: expert|crowd|unknown, coverage: [str]} — 모든 QA 기록의 review 로 그대로. 없으면 기록에 {level: none, by: unknown, coverage: []}. origin_method ∈ {llm_permitted, llm_assisted} 인 QA 원천은 필수(spine R5). sources.toml review, 계약 판 7 §12.1·§12.3", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
+origin_parts = { type = "object", required = false, nullable = true, fields = { question = "string?", answer = "string?", summary = "string?", context = "string?", reference = "string?" }, doc = "구성요소별 생성 출처 {question?, answer?, summary?, context?, reference?} — 없는 키는 origin_method. 기록의 metadata.origin_parts 채우기 규칙과 qa_context 문서의 metadata.origin_method 가 씀. sources.toml origin_parts, 계약 판 7 §12.1", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
+third_party_excerpt = { type = "array", items = "string", default = [], doc = "제3자 저작물 구절이 든 구성요소 이름 목록 — 기록의 metadata.third_party_excerpt(그 기록에 있는 구성요소만), context 가 있으면 qa_context 문서에 metadata.third_party_document = true. sources.toml third_party_excerpt, 계약 판 7 §12.1", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
 register_only = { type = "bool", default = false, doc = "원천 파일을 모두 raw_files 에 등록만(exclude_reason register_only)하고 text·qa 는 빈 산출물. 레시피가 직접 주지 않음 — spine 이 enabled_by 값 register_only 일 때 넣음(spine R6, 계약 판 7 §12.8 ③)" }
 register_only_subsets = { type = "array", items = "string", default = [], doc = "언제나 등록만 하는 하위 이름 목록(어댑터 표 ingest.md §4.6 의 파일 단위 하위) — qa.out_of_scope 값과 무관하게 그 하위 레코드는 exclude_reason register_only. out_of_scope_subsets 와 겹치지 않음. sources.toml register_only_subsets, 계약 판 7 §12.8 ③" }
+languages_allowed = { type = "array", required = false, nullable = true, items = "string", min_items = 1, doc = "원천 언어 칸의 허용 값 목록(원천 표기 그대로). 목록 밖 언어의 레코드는 기록을 내지 않고 등록만(장부 records_excluded.register_only_language). null = 거르지 않음. 언어 칸은 어댑터 표가 정함(hf_sft_pairs 모양 inputs_targets = language_code, oasst2 = 경로의 모든 발화 lang, hf_sft_chat = language_index 가 물려준 언어 — 그 하위만). config sources.languages_allowed.<원천>, 계약 판 10 §15.2·판 11 §16.4", adapters = ["hf_sft_pairs", "oasst2", "hf_sft_chat"] }
+language_index = { type = "object", required = false, nullable = true, fields = { paths = "array[string]", sha256 = "array[string]", key_column = "string", language_column = "string", subsets = "array[string]" }, doc = "언어 물려받기 색인 {paths, sha256, key_column, language_column, subsets} — corpus_dir 기준 다른 원천 파일(parquet)의 key_column 글(NFC)마다 language_column 값 집합. subsets 의 레코드는 첫 사용자 발화(NFC)가 색인 글과 글자 그대로 같고 그 언어 값 전부가 languages_allowed 안일 때만 기록, 그 밖(일치 없음 포함)은 등록만. precheck 가 sha256 을 대조(다르면 language_index_changed). sources.toml language_index, 계약 판 11 §16.4", adapters = ["hf_sft_chat"] }
+language_script_subsets = { type = "array", items = "string", default = [], doc = "글자 종류로 언어를 가르는 하위 이름 목록(선호 모양 하위만 — 언어 칸이 없는 하위). 그 하위의 레코드는 프롬프트(NFC)의 글자(일반 범주 L*) 중 languages_allowed 에서 유도한 글자(kor·ko → 한글, eng·en → 라틴)가 0.5 이상일 때만 기록, 그 밖(글자 없음 포함)은 등록만(장부 register_only_language). languages_allowed 와 함께만. sources.toml language_script_subsets, 계약 판 12 §17.5", adapters = ["hf_sft_chat"] }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}$", doc = "전체 실행 승인 = 결정 번호@승인한 표본의 raw 산출물 id 앞 12자(사람이 적음). 판 9 어댑터 여섯에서 표본 실행이 아닌데 null 이거나 그 표본이 지금 실행과 다르면 precheck 거부(full_run_not_approved). 산출물 정체 밖(cache_ignore). config sources.full_run_approval.<원천>, 계약 판 11 §16.2", adapters = ["replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
 split_index = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string", key_column = "string", split_column = "string", subset_column = "string?", split_map = "object" }, doc = "반입 파일 목록의 split 색인 {path, sha256, key_column, split_column, subset_column, split_map} — precheck 가 sha256 을 대조(다르면 split_index_changed), split_map 밖 값은 거부. 원천 split(raw origin.split·QA metadata.src_split)을 이 표로. sources.toml split_index, 계약 판 7 §12.6" }
-sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). null = 전체. CLI --sample files:<N>|fraction:<p>. 계약 판 7 §12.4", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }] }
-qa_id_fields = { type = "array", items = "object", fields = { subset = "string", field = "string", nullable = "bool" }, default = [], doc = "metadata.subset 별로 QA 기록의 metadata.src 에 반드시 있어야 할 원천 식별 필드(subset = all 이면 모든 기록). types.toml qa.source_identity 가 검사. produces_qa 어댑터에 필수(비지 않음). sources.toml qa_id_fields", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc"] }
+sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). rows_per_file 이 있으면 고른 파일마다 원천 순서 앞 M 레코드만(parquet 행 그룹 순서·jsonl 줄·JSON 배열 원소 — replay·hf_sft_pairs·hf_sft_chat·square·nemotron_safety 만). null = 전체. CLI --sample files:<N>|fraction:<p>[,rows:<M>]|rows:<M>. 계약 판 7 §12.4·판 9 §14.4", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }, { rows_per_file = "int ≥ 1" }, { files = "int ≥ 1", rows_per_file = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1", rows_per_file = "int ≥ 1" }] }
+qa_id_fields = { type = "array", items = "object", fields = { subset = "string", field = "string", nullable = "bool" }, default = [], doc = "metadata.subset 별로 QA 기록의 metadata.src 에 반드시 있어야 할 원천 식별 필드(subset = all 이면 모든 기록). types.toml qa.source_identity 가 검사. produces_qa 어댑터에 필수(비지 않음). sources.toml qa_id_fields", adapters = ["aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf", "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"] }
 out_of_scope_subsets = { type = "array", items = "string", default = [], doc = "과제 범위 밖 하위 이름 목록(어댑터 표 ingest.md §4.6 의 닫힌 목록, 파일 단위로 판정되는 하위만) 또는 [\"all\"]. 기본 빈 목록. sources.toml out_of_scope_subsets, D2-0061 ①" }
 out_of_scope_mode = { type = "string", required = false, nullable = true, enum = ["register_only", "include"], doc = "범위 밖 하위의 처리. register_only = raw_files 에만 등록(exclude_reason out_of_scope)하고 문서·QA 기록을 내지 않음, include = 내고 flag out_of_scope. out_of_scope_subsets 가 비지 않으면 필수, 비면 값 없음. config qa.out_of_scope", implemented = ["register_only"] }
 split_restore = { type = "string", enum = ["none", "zip_crc_manifest"], default = "none", doc = "AI Hub split 복원(T-15) 자리", implemented = ["none"] }
@@ -336,6 +411,9 @@ num_workers = { type = "int", minimum = 0, default = 0, doc = "0 = 자동. 결�
 #   ④ render_amend_tags_moved ⇔ params.amend_tags = null(inline 이면 0) ⑤ records_history_excluded ⇔ params.history_versions = null(include 면 0)
 #   ⑥ records_out_of_scope_excluded ⇔ params.out_of_scope_subsets 가 빔(include 면 0) — 계약 판 5.
 #   ⑦ sample·extrapolated_full ⇔ params.sample = null ⑧ records_register_only_excluded ⇔ params.register_only = false 이고 register_only_subsets 가 빔 — 계약 판 7.
+#   ⑨ records_language_register_only ⇔ params.languages_allowed = null — 계약 판 10.
+#   ⑩ qa_language_index ⇔ params.language_index = null — 계약 판 11(qa 쪽인데 null 이 되는 예외).
+#   ⑪ qa_language_script ⇔ params.language_script_subsets 가 빔 — 계약 판 12(§17.5, qa 쪽 예외 둘째).
 #   그 밖의 render_* 는 그 구조가 없는 어댑터에서도 렌더 공통 경로가 세므로 0(예: law 의 render_empty_headings_dropped = 0).
 #   qa_* 는 qa 쪽(qa_side)이라 raw·text 의 measures.json 에서는 ① 로 null, qa 산출물에서는 언제나 값(그 kind 가 없으면 0·빈 dict).
 #   문서 쪽의 documents_by_role·embedded_context_occurrences 는 QA 지문이 없는 어댑터에서도 값(qa_context 0).
@@ -440,30 +518,53 @@ names = [
   "ingest.qa_dialogue_messages",      # 판 7: {p50, p90, max} — kind = dialogue 기록의 메시지 수(대화 기록이 없으면 세 값 모두 0)
   "ingest.qa_messages_by_role",       # 판 7: {role: n} — 대화 메시지의 role 별 수(대화 기록이 없으면 {})
   "ingest.qa_role_unmapped",          # 판 7: {원천 화자 값: n} — 어댑터 대응표 밖이라 role = other 로 실은 발화(없으면 {})
+  "ingest.qa_language_index",         # 판 11(§16.4): {index_files, index_rows, index_keys, records_judged, matched_one, matched_multi, unmatched, emitted} — language_index 의 셈
+                                      #   (index_keys = 서로 다른 NFC 글 수, records_judged = 대상 하위의 판정한 레코드, matched_multi = 글 하나가 언어 둘 이상, emitted = 목록 안이라 낸 레코드;
+                                      #   records_judged − emitted 가 records_language_register_only 의 그 하위 몫). null ⇔ language_index = null(닫힌 목록 ⑩)
+  "ingest.qa_language_script",        # 판 12(§17.5): {records_judged, no_letters, below_ratio, emitted} — language_script_subsets 하위의 글자 판정 셈(records_judged = 판정한 레코드,
+                                      #   no_letters = 글자 없음, below_ratio = 허용 글자 비율 < 0.5, emitted = 낸 기록; records_judged − emitted 가 records_language_register_only 의 그 하위 몫).
+                                      #   null ⇔ language_script_subsets 가 빔(닫힌 목록 ⑪)
   "ingest.ledger",                    # 판 7(both): 손실 장부의 ingest 몫 {files_located, files_sampled_out, files_registered, files_excluded{junk_file}, files_read,
                                       #   records_read, records_excluded{parse_error, response_stub, noncurrent_version, out_of_scope, register_only}, records_emitted,
                                       #   records_without_output, units_emitted{documents|qa_records}}. 파일 칸 = 텍스트 원천 파일(첨부 제외)이고 세 산출물에서 같음.
-                                      #   레코드 칸은 산출물마다 자기 단계 몫: raw = 다음 단계로 넘긴 레코드를 emitted(units_emitted = {}), text·qa = 문서 또는 QA 기록을
-                                      #   하나 이상 낸 레코드를 emitted(qa 어댑터의 text 는 qa 단계와 같은 셈 — 문항도 문서도 없는 레코드만 without_output),
+                                      #   레코드 칸은 산출물마다 자기 단계 몫. 판 10(§12.5): records_emitted = **그 산출물에 단위를 하나 이상 쓴 레코드** 하나의 뜻 —
+                                      #   text = 문서를 낸 레코드, qa = 문서 또는 QA 기록을 낸 레코드(qa_record_closure 셈과 같음 — D2-0253 ①; 지문 없는 QA 원천의 text 장부는 emitted 0·나머지 without_output),
+                                      #   raw = 제외 칸 밖 레코드 전부(raw 의 단위는 파일 행이라 레코드는 그 행에 실려 넘어감, units_emitted = {}). 판 9 까지의
+                                      #   「qa 어댑터의 text 는 qa 단계와 같은 셈」 예외는 없앰. records_excluded 에 판 10 사유 register_only_language — 닫힌 목록 키는 모든 장부에 다 둠(raw 는 언제나 0, languages_allowed = null 이면 0 — D2-0253 ②).
                                       #   records_excluded.parse_error = 그 산출물의 records_parse_error. 보존식은 ingest.md §12.5
-  "ingest.sample",                    # 판 7(both): {mode: files|fraction, value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio} — 표본 실행만(아니면 null)
-  "ingest.extrapolated_full",         # 판 7(both): {basis: "bytes_linear", wall_seconds, peak_rss_mb} — 표본 실행만(아니면 null). wall_seconds = 그 단계 시간 / byte_ratio,
-                                      #   peak_rss_mb: raw = 표본 값 그대로(청크 단위로 쓰고 버림), text = 문서를 샤드 하나(10,000)까지 모았다가 쓰므로
-                                      #   × 10,000 / min(표본 문서 수, 10,000)(상한 1 / byte_ratio), qa = 병합이 기록 전부를 메모리에 두므로 / byte_ratio
-  "ingest.peak_rss_mb",               # 판 7(both): 그 산출물까지 실행의 최대 상주 메모리(MB, 본 프로세스와 끝난 워커 중 큰 값 — getrusage) — 언제나 값
+  "ingest.sample",                    # 판 7(both): {mode: files|fraction, value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio} — 표본 실행만(아니면 null).
+                                      #   판 9: + {rows_per_file, records_in_sampled_files, records_unread} — rows_per_file 이 없으면 셋 다 null(ingest.md §14.4)
+                                      #   판 10: + records_read(고른 파일에서 읽은 레코드 수 — 언제나 값; 실행 끝 화면의 「읽은 N」, spine 공용 이름 규약 <도구>.sample — §15.4)
+                                      #   판 11: + {row_bytes_in_sampled_files, row_bytes_read} — 행 길이 보정의 자(§12.4): parquet = 행 그룹 메타데이터의 비압축 크기(total_byte_size)
+                                      #   — 고른 파일 전부 / 읽은 행(다 읽은 행 그룹은 전부, 일부만 읽은 행 그룹은 그 안 읽은 행 비율로 안분), jsonl = 줄 바이트(고른 파일 크기 / 읽은 줄).
+                                      #   rows_per_file 이 없거나 JSON 배열(square)이면 둘 다 null
+  "ingest.extrapolated_full",         # 판 12(both, ingest.md §12.4 「외삽 식」이 정본 — 이 주석은 요약): {basis, multiplier, fixed_seconds, wall_seconds} — 표본 실행만(아니면 null).
+                                      #   ★ 판 12(사람 결정 D2-0256 — §17.2): 메모리 외삽을 뺌(판 11 의 rss_base_mb·rss_delta_mb·work_factor·peak_rss_mb 와 basis 의 +hw 없음 — 시간만).
+                                      #   multiplier: raw = 1 / byte_ratio(파일 바이트 전부를 해시, basis "bytes_linear"),
+                                      #   text·qa = (1 / byte_ratio) × q — rows_per_file 이 없으면 q = 1(basis "bytes_linear"), 있으면 q = row_bytes_in_sampled_files / row_bytes_read
+                                      #   (basis "bytes_rowbytes_linear" — 행 길이 보정), 그 둘이 null 이면 q = records_in_sampled_files / max(records_read, 1)(basis "bytes_records_linear").
+                                      #   wall_seconds = fixed_seconds + (그 단계 시간 − fixed_seconds) × multiplier — fixed_seconds = 표본 크기와 무관한 몫(언어 색인 짓기, 없으면 0).
+                                      #   ★ 단계 시간만(청크 처리·병합·쓰기): precheck·기동·후검사는 빠짐(후검사·실행 전체 예상은 run 상태 파일 timings·run_estimate — §16.3),
+                                      #   청크 병렬 이득을 넣지 않은 선형 추정(표본의 청크가 워커보다 적으면 전체 실행이 더 빠를 수 있음 — 상한 쪽)
+  "ingest.peak_rss_mb",               # 판 7(both, 판 12 에도 남음 — 실측만, 외삽 짝 없음 §17.2): 그 산출물까지 실행의 최대 상주 메모리(MB) = **한 프로세스 최대**(본 프로세스와 끝난 워커 각각의 고수위 중 가장 큰 하나 — getrusage,
+                                      #   프로세스 합이 아님 — 판 11 에서 이름 뜻을 적음). 언제나 값. 단계를 넘어 누적되는 고수위라 뒤 단계 값 ≥ 앞 단계 값
   "ingest.records_register_only_excluded", # 판 7(both): register_only(원천 전체) 또는 register_only_subsets(하위)로 등록만 한 레코드 수(raw exclude_reason register_only)
-  "ingest.wall_seconds",               # 그 산출물을 만든 단계의 시간(raw 단계 / text 단계 / qa 단계). status.json 의 seconds(실행 전체)와 다름
+  "ingest.records_language_register_only", # 판 10(both): languages_allowed 밖 언어라 기록을 내지 않고 등록만 한 레코드 수 — text·qa 는 그 수, raw 는 0(언어를 보지 않고 넘김).
+                                      #   oasst2 는 assistant 레코드만 셈(prompter 레코드는 원래 기록을 내지 않음 — qa_records_without_output). 수 하나만 냄 —
+                                      #   언어 값별 분포는 census 범주형(qa_label_cardinality 의 language_code·lang)이 낸 기록에서 셈(§15.2)
+  "ingest.wall_seconds",               # 그 산출물을 만든 단계의 시간(raw 단계 / text 단계 / qa 단계) — 후검사·precheck·기동은 빠짐(판 11 에서 적음). status.json 의 seconds(실행 전체)와 다름
 ]
 # 산출물별 쪽(모든 산출물의 measures.json 은 names 전부를 키로 가짐). 자기 쪽이 아닌 measure 는 null.
 # raw_files 쪽 = raw_side, qa_jsonl 쪽 = qa_side, 모든 산출물 = both(이름은 산출물이 둘이던 판 4 까지의 것 그대로), text_jsonl 쪽 = 그 나머지.
-# 자기 쪽 안의 null 은 위 닫힌 목록 ②~⑧ 뿐.
+# 자기 쪽 안의 null 은 위 닫힌 목록 ②~⑪ 뿐.
 raw_side = ["ingest.input_files", "ingest.input_bytes", "ingest.raw_entries", "ingest.raw_bytes", "ingest.raw_by_format",
             "ingest.raw_flag_counts", "ingest.raw_exclude_reason_counts", "ingest.raw_dup_groups", "ingest.path_nfc_collisions",
             "ingest.route_counts", "ingest.convert_counts", "ingest.relevance_tier_meta_counts", "ingest.meta_join",
             "ingest.attach_index_rows", "ingest.attach_rows_missing", "ingest.attach_rows_missing_list",
             "ingest.attach_unindexed_files", "ingest.attach_sha256_mismatch", "ingest.attach_noncanonical"]
 both = ["ingest.wall_seconds", "ingest.records_read", "ingest.records_parse_error", "ingest.records_history_excluded", "ingest.records_out_of_scope_excluded",
-        "ingest.ledger", "ingest.sample", "ingest.extrapolated_full", "ingest.peak_rss_mb", "ingest.records_register_only_excluded"]
+        "ingest.ledger", "ingest.sample", "ingest.extrapolated_full", "ingest.peak_rss_mb", "ingest.records_register_only_excluded",
+        "ingest.records_language_register_only"]
 # records_* 넷이 both 인 까닭(판 5): 레코드 판정(스텁·파싱 실패·연혁 판·범위 밖)은 raw 단계가 하고, text 를 내지 않는 어댑터(rlhf·trustbench)도 수지를 보여야 함.
 # both 의 값은 산출물마다 같지 않을 수 있음(판 6 에서 선언): wall_seconds 는 단계마다, records_parse_error 는 raw 판정 + 그 단계에서 읽지 못한 레코드.
 #   records_read·records_history_excluded·records_out_of_scope_excluded 는 raw 단계 값 그대로라 세 산출물에서 같음
@@ -474,7 +575,7 @@ qa_side = ["ingest.qa_items_read", "ingest.qa_records", "ingest.qa_by_kind", "in
            "ingest.qa_answer_position_hist", "ingest.qa_label_cardinality", "ingest.qa_question_chars", "ingest.qa_answer_chars",
            "ingest.qa_evidence_chars", "ingest.qa_flag_counts", "ingest.qa_exclude_reason_counts", "ingest.qa_dup_groups",
            "ingest.qa_id_collisions_resolved", "ingest.qa_records_without_output", "ingest.qa_by_origin", "ingest.qa_dialogue_messages",
-           "ingest.qa_messages_by_role", "ingest.qa_role_unmapped"]
+           "ingest.qa_messages_by_role", "ingest.qa_role_unmapped", "ingest.qa_language_index", "ingest.qa_language_script"]
 
 # ───────────────────────────── 오류 (실패 메시지의 재료, Nemotron errors/recovery) ─────────────────────────────
 # 메시지 = 「무엇이 / 왜 / 어떻게(recovery)」 세 줄. 종료코드: precheck 실패 2, 실행·postcheck 실패 1.
@@ -497,7 +598,7 @@ no_documents = { class = "data", exit = 1, recovery = "원천 레코드를 하�
 postcheck_failed = { class = "contract", exit = 1, recovery = "register 실행 중 새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — <output>/_runs/register/<원천>/status.json 의 실패 항목을 담당자(도구 결함이면 도구 관리자 — 저장소 이슈, 원천 결함이면 원천을 마련한 담당)에게 넘기고, 고친 판으로 다시 실행합니다" }
 artifact_check_failed = { class = "contract", exit = 1, recovery = "이미 있는 산출물이 계약 검사를 통과하지 못했습니다. 산출물은 고치지 않습니다(불변). 세 경우가 있습니다 — ① 단독 재검사(postcheck --artifact)에서 걸림: 옮기거나 복사하다 파일이 깨졌거나 손으로 고쳤다면 그 산출물을 은퇴하고(먼저 저장소 루트에서 `uv run --offline python -m pmodel_core.retire output/ingest/<이름>/<12자>` 로 점검하고, 통과하면 그 디렉터리를 output/_retired/ingest/<이름>/ 로 옮김) 같은 레시피로 다시 만듭니다. 원천 루트를 옮긴 기계라면 --corpus-dir 로 이 기계의 원천 위치를 주고 다시 검사합니다. 산출물을 만든 도구 판과 지금 도구 판이 다르면(manifest producer.tool_version) 지금 도구로 다시 만들어 비교합니다. ② register 가 재사용하려던 같은 derivation_key 의 완성본이 manifest 와 다름(시작 전 검사 output.by_key 또는 실행 중 재대조, status.json 에 기록): 같은 내용은 같은 자리로 가므로 그대로는 다시 만들 수 없습니다 — 메시지에 적힌 그 완성본을 은퇴하고(먼저 저장소 루트에서 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 로 자식이 없는지 점검하고, 통과하면 output/_retired/ingest/<이름>/ 로 옮김) 같은 명령을 다시 실행합니다. ③ 부모를 먼저 은퇴함(재검사가 manifest 의 parent 를 찾지 못함): output/_retired/ingest/<이름>/ 에 그 부모가 있으면 되돌리거나(mv 로 제자리에) 이 산출물도 은퇴합니다" }
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 없어진 키를 씁니다. 메시지의 키 이름과 이주 안내대로 config.local.yaml 또는 recipe.yaml 을 고칩니다" }
-param_not_applicable = { class = "config", exit = 2, recovery = "이 어댑터가 쓰지 않는 파라미터에 값이 있거나 필요한 값이 없습니다(amend_tags·history_versions·attachments·join, QA 어댑터의 qa_extract·origin_method·qa_id_fields, 범위 밖 하위가 있을 때의 out_of_scope_mode, origin_method = llm_permitted 일 때의 origin_model), 또는 하위 이름이 어댑터 표에 없습니다. recipe.yaml 의 그 원천 run(params_from_config)이나 sources.toml 의 그 원천 항목(origin_method·origin_model·qa_id_fields·out_of_scope_subsets)을 고칩니다. origin_method 를 모르면 unknown 을 적습니다 — human·llm_assisted 는 원천 설명서를, llm_permitted 는 생성 모델과 그 약관까지 확인한 사람이 정하는 값입니다(학습·평가 사용에 영향). llm_permitted 이면 origin_model 에 생성 모델 이름을 적고, 아니면 origin_model 을 지웁니다. 하위 이름은 docs/tools/ingest.md §4.6 표에서 확인합니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_not_applicable = { class = "config", exit = 2, recovery = "이 어댑터가 쓰지 않는 파라미터에 값이 있거나 필요한 값이 없습니다(amend_tags·history_versions·attachments·join, QA 어댑터의 qa_extract·origin_method·qa_id_fields, 범위 밖 하위가 있을 때의 out_of_scope_mode, origin_method = llm_permitted 일 때의 origin_model, 언어 칸이 있는 원천에만 쓰는 languages_allowed), 또는 하위 이름이 어댑터 표에 없거나 같은 하위가 register_only_subsets 와 out_of_scope_subsets 에 함께 있습니다. recipe.yaml 의 그 원천 run(params_from_config)이나 sources.toml 의 그 원천 항목(origin_method·origin_model·qa_id_fields·out_of_scope_subsets·register_only_subsets)을 고칩니다. origin_method 를 모르면 unknown 을 적습니다 — human·llm_assisted 는 원천 설명서를, llm_permitted 는 생성 모델과 그 약관까지 확인한 사람이 정하는 값입니다(학습·평가 사용에 영향). llm_permitted 이면 origin_model 에 생성 모델 이름을 적고, 아니면 origin_model 을 지웁니다. 하위 이름은 docs/tools/ingest.md §4.6 표에서 확인합니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 rights_unknown_action = { class = "rights", exit = 2, recovery = "sources.toml 의 행위 이름 또는 값이 목록(download·store·train·evaluate·rag_index·serve_output·distribute·serve_passage·cross_border_process·release_weights / deny·poc_only·allow) 밖입니다. 오타를 고칩니다" }
 split_index_changed = { class = "data", exit = 2, recovery = "원천 디렉터리의 `_intake/members.tsv`(반입 때 만든 파일 목록 — 파일마다 split 을 적은 표)가 sources.toml 의 `split_index.sha256` 과 다릅니다. 반입을 다시 했다면 반입 기록 문서(`docs/data/corpus-intake-*.md`)에 적힌 새 해시와 `sha256sum <그 파일>` 결과가 같은지 보고 sources.toml 의 값을 그 해시로 고칩니다. 반입을 다시 하지 않았는데 다르면 누가 파일을 고친 것이니 고치지 말고 관리자에게 알립니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다" }   # spine 공용 오류(spine.md §4 R7). ingest 는 산출물을 입력으로 받지 않아 내지 않음 — 이름 규약을 지키려고 선언
@@ -505,6 +606,12 @@ env_missing_dependency = { class = "environment", exit = 2, recovery = "pyarrow 
 paths_unknown = { class = "environment", exit = 2, recovery = "corpus_dir·output_dir 를 모릅니다. 저장소 루트의 pmodel.toml 에 corpus_dir·output_dir 를 적거나(허용 키: corpus_dir·output_dir·work_dir·recipe, 모르는 키는 거부 — docs/tools/spine.md) --corpus-dir·--out 을 줍니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 청크부터 이어 가지만 같은 자리에서 다시 실패할 수 있습니다" }
 output_not_writable = { class = "environment", exit = 2, recovery = "output_dir 에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+full_run_not_approved = { class = "human", exit = 2, recovery = "이 원천은 「표본 전용」으로 잠겨 있어 전체 실행은 표본 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 표본이 없는지·표본 실행 산출물이 아닌지, 그 표본과 지금 실행의 파라미터·계약 판·도구 소스 중 무엇이 다른지가 적힙니다. ① 같은 명령에 --sample 을 붙여 표본 실행(원천별 표본 꼴은 tools/ingest/README.md 「표본으로 먼저 돌리기」) ② 끝 화면과 산출물을 사람에게 보고 ③ 사람이 「진행」을 정하면 결정 번호와 그 표본의 원본 목록(raw) 산출물 id 앞 12자를 --recipe 로 준 레시피의 config.local.yaml 에 sources.full_run_approval.<원천 키>: D2-NNNN@<id 12자> 로 적고(배포 config.yaml 의 값은 null 그대로) ④ --sample 없이 다시 돌립니다. 승인 뒤 도구 코드·계약 판·그 원천의 설정이 바뀌면 승인이 맞지 않으므로 표본부터 다시 돌립니다. 표본 꼴이 원천 전체를 읽으면(fraction:1, 모든 파일보다 큰 rows: 등) 표본이 아니라 전체 실행으로 보므로 승인 값이 있어야 하고, 그런 실행은 승인 근거가 되지 않습니다. 승인할 표본은 그 실행의 모든 단계(원본 목록·문서·기록)가 후검사를 통과해 끝난 것이어야 합니다 — 한 단계라도 없으면 표본을 다시 돌려 끝까지 통과시킵니다" }
+language_index_changed = { class = "data", exit = 2, recovery = "언어 물려받기 색인(sources.toml 그 원천 항목의 language_index.paths — 다른 원천의 파일)의 sha256 이 language_index.sha256 과 다릅니다. 그 원천을 다시 반입했다면 반입 기록의 새 해시와 `sha256sum <파일>` 이 같은지 확인한 뒤 language_index.sha256 을 고칩니다(값이 바뀌면 이 원천의 산출물도 새로 만들어짐). 반입하지 않았는데 다르면 원천 파일이 바뀐 것이므로 반입 기록을 봅니다" }
+# 판 12(ingest.md §17.3 ①⑤): 실행 중 청크 실패의 이름 둘. 청크 하나가 실패하면 시작하지 않은 청크는 취소하고, 끝난 청크는 영수증이 남아 같은 명령의 재실행이 재사용함.
+#   쓰기 예외는 disk_full(공간·할당량)·output_not_writable(그 밖)로 — 선언된 종료코드 그대로. status.json 에 failed_chunk·chunks 칸(§17.3 ①)
+input_read_failed = { class = "input", exit = 1, recovery = "실행 중 원천 파일을 읽지 못했습니다(파일이 깨졌거나 디스크 읽기 오류). status.json 의 failed_chunk 에 파일과 위치가 적힙니다. `sha256sum <그 파일>` 이 반입 기록(원천 디렉터리의 _intake/members.tsv)의 값과 같은지 확인합니다 — 다르면 원천을 다시 반입하고, 같으면 디스크·파일 시스템을 점검합니다. 고친 뒤 같은 명령을 다시 돌리면 끝난 청크는 건너뛰고 이어 갑니다" }
+record_id_ambiguous = { class = "data", exit = 1, recovery = "레코드 id 가 모호합니다 — 여러 칸을 ':' 로 잇는 id 의 앞 칸 값에 ':' 가 들었거나, 겹침 접미사(:N)를 붙인 id 가 다른 레코드의 원래 id 와 같습니다. 메시지의 원천 값을 보고 --recipe 로 준 레시피의 sources.toml 에서 그 원천의 id_fields(문서) 또는 qa_id_fields(QA)를 ':' 가 들지 않는 원천 필드로 바꾸거나 칸 순서를 바꿉니다(':' 가 들 수 있는 칸을 마지막에). 원천 필드로 풀 수 없으면 도구 관리자(저장소 이슈)에게 원천 이름과 메시지를 알립니다" }
 meta_index_changed = { class = "data", exit = 2, recovery = "meta_index.path(corpus.sqlite)의 sha256 이 sources.toml meta_index.sha256 과 다르거나 WAL 파일이 남아 있습니다. 반입을 다시 했다면 반입 기록 문서의 새 해시와 `sha256sum <그 파일>` 결과가 같은지 보고 sources.toml 의 meta_index.sha256 을 그 해시로 고칩니다. 반입을 다시 하지 않았는데 다르면 고치지 말고 관리자에게 알립니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 meta_record_missing = { class = "input", exit = 2, recovery = "PDF 파일에 corpus.sqlite 의 짝 메타 행이 없습니다(ft_path 로 찾지 못함). corpus.sqlite 의 ft_path 접두와 이 원천의 파일 경로를 대조하고, 메타데이터가 없는 파일은 반입 기록을 확인합니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 

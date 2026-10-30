@@ -32,6 +32,10 @@
 11. [구현 메모](#11-구현-메모)
 12. [계약 판 7 — 확정 문안(2026-10-19 4b 에서 적용됨)](#12-계약-판-7--확정-문안2026-10-19-4b-에서-적용됨) — 새 QA 필드 · provenance 유도 · 원천별 첫 값 · 표본 실행 · 손실 장부 · 캐시 키 · 권리 행위 · 공통 안건 · diff 모양 · 회차표
 13. [계약 판 8 — PDF 원천 등록(H15, 설계 2026-10-27 — 구현됨)](#13-계약-판-8--pdf-원천-등록h15-설계-2026-10-27--구현됨) — 범위 · 경로 배정 · `police_pdf` · `kci_meta` · raw_files 새 필드 · 기존 산출물 영향 · 재생성 비용 · convert_pdf · 시험 · 구현 단위
+14. [계약 판 9 — 일반 분야 공개 데이터 어댑터 6개(ingest 회차 1, 설계 2026-10-29 — 구현됨)](#14-계약-판-9--일반-분야-공개-데이터-어댑터-6개ingest-회차-1-설계-2026-10-29--구현됨) — 범위 · 공통 규칙 · 어댑터별 대응표 · 행 단위 표본 · 선언 변경 · 기존 산출물 영향 · 시험 기준 · 사람이 정할 값 · 구현 단위 · 영향받는 도구 · 구현 메모
+15. [계약 판 10 — 언어 허용 목록·graded 묶음 키·장부 낸 레코드·외삽·표본 끝 화면(ingest 회차 2, 2026-10-29 — 구현됨)](#15-계약-판-10--언어-허용-목록graded-묶음-키장부-낸-레코드외삽표본-끝-화면ingest-회차-2-2026-10-29--구현됨) — 범위 · 언어 허용 목록 · graded 묶음 키 · 실행 끝 화면 · 열린 5건 · 선언 변경 · 기존 산출물 영향 · 시험 기준 · 구현 단위 · 영향받는 도구 · 구현 메모
+16. [계약 판 11 — 표본 전용 잠금·외삽 판 11·언어 물려받기·끝 화면 두 줄(ingest 회차 3, 2026-10-29 — 구현됨)](#16-계약-판-11--표본-전용-잠금외삽-판-11언어-물려받기끝-화면-두-줄ingest-회차-3-2026-10-29--구현됨)
+17. [계약 판 12 — 메모리 예상 제거·재검토 10건·표식·선호 쌍 글자 기준(ingest 회차 4, 2026-10-29 — 구현됨)](#17-계약-판-12--메모리-예상-제거재검토-10건표식선호-쌍-글자-기준ingest-회차-4-2026-10-29--구현됨) — 범위 · 메모리 예상 제거 · 재검토 10건 · 표식 · 글자 기준 · 승인 기록 · 선언 변경 · 기존 산출물 · 시험 · 구현 단위 · 영향받는 도구
 
 ---
 
@@ -39,7 +43,7 @@
 
 | 들어감 | 자리만 남김(이 판에서 고르면 precheck 가 거부) |
 |---|---|
-| 어댑터 `law`·`precedent`·`admrul` | 어댑터 `replay` — 이름만 예약했습니다(`kci_meta` 는 계약 판 8 에서 구현 — §13) |
+| 어댑터 `law`·`precedent`·`admrul` | ~~어댑터 `replay` — 이름만 예약했습니다~~ → 계약 판 9(§14)에서 `replay` 와 일반 분야 공개 데이터 어댑터 다섯을 선언·구현(2026-10-29), 판 10(§15)이 이어 고침. `kci_meta` 는 계약 판 8 에서 구현 — §13 |
 | (계약 판 5, 회차 3 구현 완료 2026-10-16) QA 기록 `qa_jsonl` 산출물·QA census·QA triage, 어댑터 `p115`(115 상황별 판례: 쟁점 QA·질의회신 QA·SbL 원문)·`mrc016`(016 행정문서 MRC) — §2.2·§4.5·§4.6 | 어댑터 `aihub_criminal`·`aihub_admin`·`aihub_civil`·`p019`·`p114`·`mrc151`·`rlhf`·`trustbench`·`rag` — 이름과 원천 행(sources.toml — 권리는 D2-0082 로 확정)은 있고 필드 대응은 회차 4b~4d 에서(어느 회차인지는 §12.10, 표는 §4.6 「회차 4」) |
 | (계약 판 6, 2026-10-16 구현 완료 — 재생성 회차) QA 기록 `metadata.origin_method` 의 `llm_permitted`·`metadata.origin_model`(D2-0068 ①·D2-0071 ④), text 쪽 measure `embedded_contexts_without_items` — §2.2·§2.3·§2.6 | `out_of_scope_mode = include`(범위 밖 하위를 「표시하고 냄」) — 이 판은 `register_only` 만(§2.3). 계약 판 7 에서도 구현하지 않음(§12.8 ⑧) |
 | text_jsonl 의 `metadata.doc_role`(corpus \| qa_context, §2.3 「doc_role 배정」) | AI Hub 원천 split 복원 — 파라미터 `split_restore = zip_crc_manifest`(T-15). 그래서 115 쟁점 QA 의 Training/Validation(corpus 사본에서 사라짐)은 `src_split = unknown`(§4.6). 반입 기록 `_intake/members.tsv` 로 split 을 복원하는 `split_index` 는 다른 일 — 계약 판 7 문안(§12.6), 4b 구현 |
@@ -59,6 +63,7 @@
 |---|---|
 | 원천 하나 등록(개발 shim) | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source law` (`--source` 를 빼면 recipe 의 run 중 켜진 것 전부) |
 | 시작 전 검사만 | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source law --precheck-only` |
+| 일반 분야 13원천(「표본 전용」 — 계약 판 11 §16.2) | 원천별 표본 명령은 [`tools/ingest/README.md`](../../tools/ingest/README.md) 「표본으로 먼저 돌리기」 표가 정본(원천마다 `--sample` 꼴이 다름). 전체 실행은 사람 승인 값을 config.local.yaml `sources.full_run_approval.<원천>` 에 적은 뒤 같은 명령에서 `--sample` 만 뺌. spine 의 `pmodel run register` 가 이 원천에 승인 대기를 알리면 이 줄로 옴(§16.2) |
 | 정식 진입(spine 이 부를 모양) | `uv run --offline python -m pmodel_ingest register --params <파일>` — 파일은 `{"params": {…}, "source_review": {…}}` 꾸러미 또는 기존 산출물의 `resolved_config.yaml`. 원천을 읽는 도구라 `source_review` 가 필수이므로(설계 §6.6) params 만 담은 JSON 은 `param_invalid` |
 | 산출물 단독 재검사 | `uv run --offline python -m pmodel_ingest postcheck --artifact output/ingest/law-text/<id>` (`<id>` = 그 이름 디렉터리 아래 12자 디렉터리) |
 | 파라미터 표 생성·대조 | `uv run --offline python -m pmodel_ingest toolspec --check` |
@@ -692,7 +697,7 @@ prompt·answer·evidence 로 옮긴 필드는 `metadata.src` 에 다시 넣지 �
 | `superseded_version` | 행정규칙 | 같은 `행정규칙ID` 에 `현행여부 = Y` 인 판이 따로 있음 | 학습에 넣을지는 prep·레시피 |
 | `out_of_scope` (exclude, raw_files — 계약 판 5) | 범위 밖 하위의 원천 파일 행 | 파라미터 `out_of_scope_subsets` 에 든 하위(하위 판정 = 어댑터 표 §4.6 의 원천 배포 구조·원천 필드)이고 `out_of_scope_mode = register_only`. 판정 순서 빈 응답 스텁 → 파싱 실패 → 연혁 판 → 범위 밖 | 등록·해시는 그대로, 그 레코드의 문서·QA 기록을 내지 않음(`records_out_of_scope_excluded`). D2-0061 ①(114 세법·019 약관 「등록만」) |
 | `out_of_scope` (flag, 문서·QA 기록 — 계약 판 5) | 범위 밖 하위의 문서·QA 기록 | 위와 같은 하위이고 `out_of_scope_mode = include` | 내고 표시만 — 쓸지는 prep·레시피 |
-| `dup_group` (필드) | 문서 | 제목 줄(첫 `# ` 헤딩)을 뺀 본문을 공백 정규화(연속 공백 → 1, 앞뒤 제거)한 문자열의 sha256. 묶음 크기 ≥ 2 일 때만 값 | **대표를 고르지 않습니다**(아래) |
+| `dup_group` (필드) | 문서 | 제목 줄(첫 `# ` 헤딩)을 뺀 본문을 공백 정규화(연속 공백 → 1, 앞뒤 제거)한 문자열의 sha256. **계약 판 12(§17.3 ②): 방언 `raw` 문서는 제목 줄을 빼지 않고 전체 text** — 첫 `# ` 줄이 렌더 제목이 아니라 원문이므로. 묶음 크기 ≥ 2 일 때만 값 | **대표를 고르지 않습니다**(아래) |
 | `dup_group` (필드) | raw_files | 바이트 sha256 이 같은 행 | 같음 |
 | `format_mismatch` | raw_files | `magic` ≠ 확장자가 기대하는 용기(대응표 = types.toml `[types.raw_files.enums].expected_magic`: hwpx·hwtx·docx·xlsx → zip, hwp·doc·xls → ole, …) | 옛 HWP(3.x) 같은 정상 파일도 걸리므로 exclude 아님 |
 | `junk_file` (exclude) | raw_files | 운영체제·오피스 부산물 파일명(닫힌 목록): `Thumbs.db`·`desktop.ini`·`.DS_Store`, 그리고 이름이 `~$` 로 시작하는 오피스 잠금 파일. 이름 비교는 대소문자 무시 | |
@@ -723,7 +728,8 @@ QA 기록의 표시도 **구조로 확정되는 사실만** 붙입니다. 「이
 | `instruction_only` | `summary` | `context_mode = none` 이거나 doc_ref 미해결 — 원문 없이 「요약하시오」만 남은 지시 | v1 교훈 L2(이대로 학습하면 못 본 것을 요약하라고 가르침). prep 이 config `qa.quality.instruction_only = drop` 을 적용 |
 | `split_conflict` | `src_split` 이 있는 원천 | 같은 원천 문서(`doc_ref.src_value`)를 가리키는 기록이 원천 split 둘 이상에 있음 | 공식 split 을 믿지 않는 근거(§2.3) — 배정은 pbench |
 | `out_of_scope` | 범위 밖 하위(`include` 일 때) | §5.1 과 같음 | |
-| `dup_group` (필드) | 모든 QA 기록 | `kind` + 공백 정규화한 질문·지시 + 답(answer 의 kind 별 필수 필드를 정렬 키 JSON 으로) + 지문 문서 id 의 sha256. 묶음 크기 ≥ 2 일 때만 값 | 대표를 고르지 않음(§5.1 아래와 같은 이유 — split-aware 인 prep 의 일) |
+| 판 12 표식 아홉(`prompt_redacted`·`think_truncated`·`last_turn_deleted`·`last_turn_review_rejected`·`forbidden_self_intro_regex`·`prompt_label_by_model`·`response_label_by_model`·`response_label_augmented`·`label_source_unknown`) | 판 9 QA 어댑터(표식마다 다름) | §17.3 ⑩·§17.4 의 표가 정본 — 원천 칸·글 구조(표지 짝)·사람 결정이 정한 정규식 하나(이 절 원칙의 예외, §17.4) | 표시만 — 거를지는 prep(D2-0258 (3)) |
+| `dup_group` (필드) | 모든 QA 기록 | `kind` + 공백 정규화한 질문·지시 + 답(answer 의 kind 별 필수 필드를 정렬 키 JSON 으로) + 지문 문서 id 의 sha256. **graded 는 후보(응답) 본문도** — `prompt.options` 의 text 를 `src_pos` 순서로, 공백 정규화(계약 판 10, §15.3: 질문·등급이 같아도 응답이 다르면 다른 묶음). dialogue 는 발화 전부(§12.1). 묶음 크기 ≥ 2 일 때만 값 | 대표를 고르지 않음(§5.1 아래와 같은 이유 — split-aware 인 prep 의 일) |
 
 ## 6. 도구의 manifest 쓰기
 
@@ -1233,11 +1239,19 @@ test-engineer 가 `tools/ingest/tests/fixtures/` 로 고정: 조문번호 0 본�
 - **고르는 법(결정적)**: location 이 찾은 텍스트 원천 파일을 **NFC 상대경로의 sha256(UTF-8) 오름차순**으로 줄 세우고 앞에서 `N` 개(`fraction` 이면 `ceil(p × 전체 파일 수)` 개, 최소 1). — §2.3 초안의 「내용 sha256 순」을 바꿈: 내용 해시로 줄 세우려면 고르기 전에 원천 바이트를 전부 읽어야 해서 표본 실행의 목적(싸게 끝까지)에 어긋남. 경로 해시는 디렉터리·split 사이에 고르게 흩어지고 같은 원천이면 기계와 무관하게 같음.
 - **모집단**: 첨부는 표본 파일의 레코드가 가리키는 색인 행만(색인 밖 디스크 파일 훑기는 하지 않음 — `attach_unindexed_files` = null), join·split 색인은 전부 읽되 짝짓기는 표본 레코드만, QA 의 지문 문서는 표본 파일 안의 것만. `kci_meta`(계약 판 8)의 메타 색인도 같음 — 짝 검사는 고른 PDF 만, measure `ingest.meta_join.rows_without_file` 만 고르기 전 목록과 대조(§13.4 ③ 상황별 결과 표).
 - **같은 검사**: precheck·postcheck 전부 그대로(표본이 모집단). 예외 = 원천 선언값과의 비율 대조뿐(예: 배포분 = 선언의 90.0%). 판 7 의 ingest postcheck 에는 이런 대조가 **없으므로 예외 목록은 비어 있음** — 어댑터 회차가 선언값 대조를 더하면 그 이름을 여기 적고 표본에서는 알림으로만 냄. 나머지 검사는 표본 안에서 수지가 닫혀야 함(raw 의 「location 전수 등록」은 「고른 파일 전수 등록」 — postcheck 가 같은 고르기를 다시 해 대조).
-- **새 measures**(both, null ⇔ `sample = null`): `ingest.sample` = `{mode: "files"|"fraction", value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio}`, `ingest.extrapolated_full` = `{basis: "bytes_linear", wall_seconds, peak_rss_mb}`(표본의 시간·메모리를 `1 / byte_ratio` 배로 늘린 값 — 메모리는 늘리지 않고 표본 값 그대로가 기본, 레코드 수에 비례하는 자료 구조가 있는 단계만 늘림 — 어느 쪽인지 단계마다 measure 주석에 적음). 그리고 언제나 내는 `ingest.peak_rss_mb`(both — 전체 실행이 외삽값의 2배를 넘는지 spine 이 대조하는 짝). spine 은 도구 이름에 묶이지 않도록 **공용 이름 규약** `<도구>.extrapolated_full`·`<도구>.peak_rss_mb`·`<도구>.wall_seconds` 로 읽음(spine.md §4 R7). 「2배」는 설계 원칙 10(D2-0093)의 값이고 키 자리는 gates 계약(지금 gates.toml 없음 — 그때까지 spine 상수). 세 값 모두 `measures.json` 에만 있고 `files[]` 밖이라 content_id 에 들어가지 않음.
+- **새 measures**(both, null ⇔ `sample = null`): `ingest.sample` = `{mode: "files"|"fraction", value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio}`, `ingest.extrapolated_full` = `{basis: "bytes_linear", wall_seconds, peak_rss_mb}`(표본의 시간·메모리를 `1 / byte_ratio` 배로 늘린 값 — 메모리는 늘리지 않고 표본 값 그대로가 기본, 레코드 수에 비례하는 자료 구조가 있는 단계만 늘림 — 어느 쪽인지 단계마다 measure 주석에 적음). **계약 판 10 에서 아래 「외삽 식」으로 고침**. 그리고 언제나 내는 `ingest.peak_rss_mb`(both — 전체 실행이 외삽값의 2배를 넘는지 spine 이 대조하는 짝; **판 12: 메모리 외삽이 없어 이 짝은 대조하지 않고 실측만 남음 — §17.2**). spine 은 도구 이름에 묶이지 않도록 **공용 이름 규약** `<도구>.extrapolated_full`·`<도구>.peak_rss_mb`·`<도구>.wall_seconds` 로 읽음(spine.md §4 R7). 「2배」는 설계 원칙 10(D2-0093)의 값이고 키 자리는 gates 계약(지금 gates.toml 없음 — 그때까지 spine 상수). 세 값 모두 `measures.json` 에만 있고 `files[]` 밖이라 content_id 에 들어가지 않음.
+- **외삽 식(계약 판 11 — 이 줄이 정본, tool.toml `[measures]` 주석은 요약; D2-0255 ②)**: **계약 판 12(D2-0256 — §17.2): 메모리 외삽을 뺌 → `ingest.extrapolated_full` = `{basis, multiplier, fixed_seconds, wall_seconds}`(아래 「배율」·「시간」 줄이 정본으로 남고, 메모리 줄은 취소선 이력)**. ~~판 11 키: `{basis, multiplier, fixed_seconds, wall_seconds, rss_base_mb, rss_delta_mb, work_factor, peak_rss_mb}`.~~ 판 10 식(아래 이력)은 메모리를 **고수위**로 재서 기저가 앞 단계의 일시 몫까지 머금고, 표본에서 늘어난 몫이 고수위에 가려 작은 원천 셋의 전체 실측과 −40%·+62%·−38% 어긋남(qa peak 외삽 165.8·1,142.7·729.5 MB 대 전체 실측 277.6·704.2·1,180.2 MB — dolly·Nemotron 안전·oasst2 ㉠ 2026-10-29 `work/ingest-r2/de/fullcmp.py` 다시 돌림).
+  - **배율 `multiplier`(~~시간·메모리 공용~~ 판 12: 시간만)** — raw = `1 / byte_ratio`(표본이어도 고른 파일 바이트 전부를 해시, `basis = "bytes_linear"`). text·qa = `(1 / byte_ratio) × q`: `rows_per_file` 이 없으면 `q = 1`(`"bytes_linear"`), 있으면 **행 길이 보정** `q = row_bytes_in_sampled_files / max(row_bytes_read, 1)`(`"bytes_rowbytes_linear"` — 자는 `ingest.sample` 의 두 키: parquet = 행 그룹 메타데이터 비압축 크기 `total_byte_size`(읽은 행 그룹은 전부, 일부만 읽은 행 그룹은 그 안에서 읽은 행 비율로 안분), jsonl = 줄 바이트 — **줄바꿈 포함**, 분모 = 파일 크기, 분자 = 앞 M 개의 비지 않은 줄까지(그 사이 빈 줄 포함)의 바이트 — 파일 줄이 M 보다 적으면 파일 크기), 그 둘을 못 재는 형식(JSON 배열 — square)은 레코드 비 `q = records_in_sampled_files / max(records_read, 1)`(`"bytes_records_linear"`). 보정을 넣은 까닭: 원천 앞쪽 행이 평균보다 짧거나 긴 원천이 있음 — YiSang STEM 의 표본 행 글자 수가 전체 평균의 약 절반(2.12배), Nemotron 안전 1.20배(㉠ `estimate10.py` 다시 돌림). 전체 글자 수는 다 읽기 전에는 모르므로 메타데이터·바이트로 잼.
+  - **시간** `wall_seconds = fixed_seconds + (그 단계 시간 − fixed_seconds) × multiplier`. `fixed_seconds` = 표본 크기와 무관한 몫(지금은 언어 색인 짓기 §16.4 뿐 — 없으면 0; pbench `fixed_seconds` 와 같은 이름 — spine `pmodel show` 가 보임). **뜻의 한계(measure 주석에 적음)**: ① 단계 시간만 — precheck·기동·후검사는 빠짐 ② 청크 병렬 이득을 넣지 않은 **선형 추정**(표본의 청크가 워커보다 적으면 전체 실행이 더 빨리 끝날 수 있음 — 상한 쪽). 후검사·실행 전체는 **따로 냄**(§16.3 — run 상태 파일).
+  - ~~**메모리 자** = 본 프로세스의 **지금 상주 메모리**(`/proc/self/statm` 둘째 칸 × 쪽 크기; 읽지 못하면 getrusage 고수위로 대신하고 `basis` 끝에 `+hw`). `rss_base_mb` = 늘어나는 자료 구조를 짓기 **직전** 지금 메모리 — qa = 청크 병합 직전 · text = 문서 id 집합을 짓기 직전(id 집합 없는 어댑터는 첫 청크 전) · raw = 첫 파일 해시 전. 언어 색인(§16.4)은 그 전에 지어 기저에 듦(표본 크기와 무관). `rss_delta_mb` = 그 구조를 다 지은 **직후** 지금 메모리 − 기저(≥ 0) — qa = 병합이 돌려준 기록 목록, text = 문서 id 집합, raw·id 집합 없는 text = 0. `work_factor` = qa 1.3(병합 뒤 샤드 쓰기·셈·출처 유도의 일시 몫 — 설계 범위 안의 값: 작은 원천 셋의 표본 기록을 메모리에 올린 레코드당 비용 8.3·10.0·18.0 KB ㉠ `memcost10.py` × 전체 기록 수 + 표본 기저(판 10 measures 의 rss_base_mb)로 셈하면 1.0 일 때 전체 실측 대비 −12%·−27%·−12%, 1.3 일 때 +2%·−9%·+7% — 같은 셋으로 정한 값이라 합격 기준에 보정에 쓰지 않은 원천(Aya)을 더함 §16.3), 그 밖 1.0. 값은 구현 상수 하나(사람 값 아님 — config 에 두지 않음); 바꾸면 이 줄과 measure 주석을 함께.~~(판 12 에서 뺌 — §17.2)
+  - ~~**`peak_rss_mb`** = max(① 같은 실행 앞 단계의 외삽 peak(첫 단계면 0 — 고수위는 프로세스 수명 전체의 최대라 앞 단계가 크면 그 값이 남음), ② 이 단계의 표본 `ingest.peak_rss_mb`(외삽이 표본 실측보다 작을 수 없음), ③ `rss_base_mb + rss_delta_mb × multiplier × work_factor + 샤드 몫`). 샤드 몫은 text 만 = (본 프로세스 단계 끝 고수위 − id 집합 직후 고수위, ≥ 0) × min(multiplier, 10,000 / min(표본 문서 수, 10,000)) — 문서를 샤드 하나까지 모았다가 씀. 뜻 = `ingest.peak_rss_mb` 와 같은 **「한 프로세스 최대」**(프로세스 합이 아님).~~(판 12 에서 뺌 — 실측 `ingest.peak_rss_mb` 는 남음, §17.2)
+  - ~~**알려진 한계**: 워커(청크) 메모리는 늘리지 않음 — 청크가 `HF_ROWS_PER_CHUNK` 행에 묶임. 파일 하나를 통째로 한 청크로 읽는 어댑터(oasst2·JSON 배열)는 표본이 작은 파일을 고르면 워커 몫이 과소일 수 있음 — 합격 기준(§16.3)이 그 경우(oasst2)를 잼.~~(판 12 에서 뺌)
+  - **합격 기준**: §16.3(작은 원천 넷의 전체 실측 대비 ±30% — 판 12 부터 시간만).
+  - ~~판 10 식~~(이력): 기저 = 첫 레코드 직전 고수위, `peak = 기저 + (표본 peak − 기저) × f`(raw f = 1, qa f = multiplier, text = id 몫 + 샤드 몫), 시간 배율에 행 길이 보정 없음. 판 9 식(raw 에 레코드 비까지 곱함 — FineWeb-2 raw 외삽 81,530 초 대 바이트 비로 약 59 초 ㉠ 회차 1 표본 measures)은 판 10 에서 고침.
 - **캐시 키·정체성**: `sample` 은 파라미터라 params_hash → derivation_key·content_id 에 들어감(표본 산출물과 전체 산출물은 섞여 재사용되지 않음 — 설계 §2.3 규칙 9).
 - **하류 차단**: 산출물 디렉터리의 `resolved_config` 본문(manifest 가 가리킴) params 에 `sample` 이 null 이 아니면 — ① spine 은 그 산출물의 승격 사건을 받지 않음, ② 소비 도구의 precheck 는 자기 실행이 표본 실행이 아닐 때 그 산출물을 입력으로 거부 — spine 공용 오류 **`input_is_sample`**(class `input`, exit 2, spine.md §4 R7; 소비 도구가 같은 이름을 씀), 회복 문구: 「입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다」, ③ ingest 의 text·qa 단계는 같은 실행 안의 raw 표본을 parent 로 씀(같은 표본 실행 안이라 허용).
 - **status 파일**: 표본 실행은 `<output_dir>/_runs/register/<원천>/status.sample.json` 에 씀 — `status.json`(「지금 쓰는 산출물」을 가리키는 파일)을 덮어쓰지 않음.
-- **알려진 한계 — 큰 단일 파일**: 파일 하나가 큰 원천(판례 parquet 등)은 `files:1` 도 전체에 가까워 **설계 원칙 10(작은 표본으로 같은 명령을 끝까지)을 채우지 못함**. 판 7 의 파일 단위 표본은 수지(census)를 파일 단위로 닫기 위한 것이라 파일 중간에서 끊지 않음. **대안을 4b 범위로 넘김**(4b 의 계약 단계가 정함): 후보 ① 행 단위 표본 `{rows_per_file: M}` — parquet 행 그룹·jsonl 줄 앞 M 개만 읽고 장부에 `records_sampled_out` 칸을 더해 수지를 닫음(파일 sha256 은 전량을 읽어야 하므로 표본 실행에서는 raw 행의 sha256 을 「표본 실행이라 계산 안 함」 표시와 함께 비우는 방식까지 함께 정해야 함) ② 원천별 합성 fixture 로 대신. 4b 전까지는 ②.
+- **알려진 한계 — 큰 단일 파일**(→ 계약 판 9 §14.4 가 행 단위 표본 `rows_per_file` 로 답함 — 판 9 의 새 어댑터 다섯만, 판례 parquet 은 그 어댑터 다음 판): 파일 하나가 큰 원천(판례 parquet 등)은 `files:1` 도 전체에 가까워 **설계 원칙 10(작은 표본으로 같은 명령을 끝까지)을 채우지 못함**. 판 7 의 파일 단위 표본은 수지(census)를 파일 단위로 닫기 위한 것이라 파일 중간에서 끊지 않음. **대안을 4b 범위로 넘김**(4b 의 계약 단계가 정함): 후보 ① 행 단위 표본 `{rows_per_file: M}` — parquet 행 그룹·jsonl 줄 앞 M 개만 읽고 장부에 `records_sampled_out` 칸을 더해 수지를 닫음(파일 sha256 은 전량을 읽어야 하므로 표본 실행에서는 raw 행의 sha256 을 「표본 실행이라 계산 안 함」 표시와 함께 비우는 방식까지 함께 정해야 함) ② 원천별 합성 fixture 로 대신. 4b 전까지는 ②.
 
 ### 12.5 손실 장부의 ingest 몫 — 보존식 [적용됨 — 4b]
 
@@ -1254,8 +1268,10 @@ test-engineer 가 `tools/ingest/tests/fixtures/` 로 고정: 조문번호 0 본�
   - `files_*`: 텍스트 원천 파일(첨부 제외). `files_sampled_out` = 표본 실행에서 고르지 않은 파일(전체 실행은 0). `files_excluded` = 등록했으나 레코드로 읽지 않은 파일(`junk_file` 하나 — 판 7), `files_read` = 레코드를 읽은 파일(raw `exclude_reason` 이 `response_stub`·`out_of_scope`·`register_only` 인 파일도 지금 셈법대로 레코드를 읽어 세므로 여기 듦).
   - `records_excluded` 의 사유(닫힌 목록 — 판 7): `parse_error`(읽지 못함 — exclude_reason 이 아니라 measure `records_parse_error` 의 칸), `response_stub`(raw 의 exclude_reason 이지만 법령·행정규칙은 파일 = 레코드라 레코드 칸에서 셈 — 지금 `record_document_closure` 의 셈법), `noncurrent_version`·`out_of_scope`·`register_only` — 하위·원천 전체가 파일 단위로 갈려도 **그 파일들의 레코드 수**를 이 칸에 셈(기존 `records_out_of_scope_excluded` 와 같은 셈법 — 법령의 `response_stub` 처리와 같음). `junk_file` 만 파일 칸(`files_excluded`)에 세고 레코드 칸에는 없음. 어댑터가 레코드 단위로 내지 않는 사유가 새로 생기면(위키문헌 판결 제목·증강 유형·접두 지시 필터 등) **그 어댑터 회차에 이 목록에 이름을 더함**.
   - `records_without_output` = 제외되지 않았는데 아무것도 내지 않은 레코드(지금 `qa_records_without_output` 의 뜻을 문서 쪽까지 넓힘).
+  - **`records_emitted`(계약 판 10 에서 뜻 하나로)** = **그 산출물에 단위를 하나 이상 쓴 레코드 수** — text = 문서를 낸 레코드, qa = **문서 또는 QA 기록을 낸 레코드**(같은 실행이 낸 단위 기준 — p115·형사·행정 CSV·019 XML 처럼 문서만 내는 레코드도 qa 장부에서 낸 것으로 셈; `ingest.qa_record_closure`·`qa_records_without_output` 의 지금 셈과 같고 출력 바이트를 바꾸지 않아 이쪽으로 정함, D2-0253 ①), raw = 제외 칸 밖 레코드 전부(raw 의 단위는 파일 행이고 레코드는 그 행에 실려 다음 단계로 넘어감 — `units_emitted = {}`). 그래서 지문이 없는 QA 원천(aya 등)의 text 장부는 `records_emitted = 0` 이고 나머지는 `records_without_output`(회차 1 표본에서 문서 0 인 text 장부가 「냄 3,750」으로 보이던 것을 고침 — 판 9 까지는 아래 4b 셈의 예외로 qa 단계 셈을 빌렸음). 보존식 ②는 그대로.
+  - 레코드 칸 사유 `register_only_language`(계약 판 10, §15.2) — 언어 허용 목록 밖이라 등록만 한 레코드. **`records_excluded` 는 닫힌 목록의 키를 모든 어댑터·모든 산출물 장부에 다 둠**(해당 없으면 0): 이 키는 raw 장부에서 언제나 0(언어를 보지 않음), `languages_allowed = null` 인 실행은 text·qa 도 0(measure `ingest.records_language_register_only` 는 null — ③ 대조는 null 을 0 으로 봄) (D2-0253 ②).
 - 새 postcheck **`ingest.ledger_closure`**(both): ① `files_located = files_sampled_out + files_registered`, `files_registered = Σ files_excluded + files_read`, ② `records_read = Σ records_excluded + records_emitted + records_without_output`, ③ 각 칸 = 같은 산출물의 기존 measure — `files_registered = input_files`(지금 값 = 찾은(표본이면 고른) 텍스트 원천 파일 전부, 잡파일 포함 — measure 주석 「읽은 원천 파일 수」는 4b 에서 이 뜻으로 고침), `files_excluded.junk_file` = raw 행 중 텍스트 원천 파일 행(`origin.subtype = "record"` — 첨부 행은 색인의 kind 값·`attach`·`unindexed`)의 `exclude_reason = junk_file` 수(전체 수 `raw_exclude_reason_counts` 는 첨부를 포함하므로 그대로 대조하지 않음), 레코드 칸은 (`records_read`·`records_parse_error`·`records_history_excluded`·`records_out_of_scope_excluded`·새 `records_register_only_excluded`, 스텁 = `origin.subtype = "record"` 인 raw 행의 `response_stub` 수 — `record_document_closure` 셈법)와 같음, ④ `units_emitted` = 실제로 쓴 문서·QA 기록 수. 기존 `ingest.record_document_closure`·`ingest.qa_record_closure` 는 그대로 둠(어댑터별 단위 대응을 보는 다른 검사).
-- **4b 구현이 정한 셈(D2-0113 ⑥ — 위 문안이 산출물마다의 몫을 적지 않은 곳)**: `units_emitted` 는 **그 산출물이 쓴 단위만** 키로 둠 — raw `{}`(쓰는 단위 없음), text `{documents: n}`, qa `{qa_records: n}`; 쓰지 않은 단위를 0 으로 채우지 않음. raw 장부의 `records_emitted` 는 ②의 나머지(`records_read − Σ records_excluded − records_without_output`). QA 어댑터의 text 장부는 레코드 칸을 qa 단계 규칙(같은 레코드에서 QA 를 내는 셈)으로 채움. 잡파일의 레코드는 `records_read` 에 남기고 `records_without_output` 으로 셈. 원천 전체 `register_only` 는 스텁·파싱보다 먼저(읽지 않음), 하위 `register_only_subsets` 는 파싱 뒤에 가름. 잡파일 레코드를 `records_without_output` 으로 세는 것은 text·qa 장부이고, raw 장부의 `records_without_output` 은 언제나 0(raw 는 「다음 단계로 넘긴 레코드」를 `records_emitted` 로 셈 — tool.toml `[measures]` 주석). ③의 `input_files` 는 위 뜻(찾은 — 표본이면 고른 — 텍스트 원천 파일 전부, 잡파일 포함)이고 tool.toml measure 주석도 그 뜻으로 고침.
+- **4b 구현이 정한 셈(D2-0113 ⑥ — 위 문안이 산출물마다의 몫을 적지 않은 곳)**: `units_emitted` 는 **그 산출물이 쓴 단위만** 키로 둠 — raw `{}`(쓰는 단위 없음), text `{documents: n}`, qa `{qa_records: n}`; 쓰지 않은 단위를 0 으로 채우지 않음. raw 장부의 `records_emitted` 는 ②의 나머지(`records_read − Σ records_excluded − records_without_output`). ~~QA 어댑터의 text 장부는 레코드 칸을 qa 단계 규칙(같은 레코드에서 QA 를 내는 셈)으로 채움.~~(계약 판 10 에서 없앰 — 위 `records_emitted`) 잡파일의 레코드는 `records_read` 에 남기고 `records_without_output` 으로 셈. 원천 전체 `register_only` 는 스텁·파싱보다 먼저(읽지 않음), 하위 `register_only_subsets` 는 파싱 뒤에 가름. 잡파일 레코드를 `records_without_output` 으로 세는 것은 text·qa 장부이고, raw 장부의 `records_without_output` 은 언제나 0(raw 는 「다음 단계로 넘긴 레코드」를 `records_emitted` 로 셈 — tool.toml `[measures]` 주석). ③의 `input_files` 는 위 뜻(찾은 — 표본이면 고른 — 텍스트 원천 파일 전부, 잡파일 포함)이고 tool.toml measure 주석도 그 뜻으로 고침.
 - 분석 C2 의 `raw = Σ excluded_by_{rights, role, quality, pii, dedup, blocklist} + eligible` 에서 ingest 몫은 `raw → 등록(registered)` 과 등록 안 제외(`register_only` 등)까지이고, `rights`(행위 거부로 실행 자체가 없음)는 spine 이 run 단위로 셈 — prep·mix 계약이 이 measure 를 장부의 첫 행으로 읽음.
 
 ### 12.6 원천 바이트를 캐시 키에 — inventory digest·재사용 직전 대조·split 색인 [적용됨 — 4b]
@@ -1622,3 +1638,704 @@ D2-0075 ③(원천 바이트가 derivation_key 에 없어 원천이 바뀌어도
 - **hwp2md**: 변경 없음(admrul 경로 배정은 이번 판 밖).
 - **prep**(계약은 그 회차): `origin.record_id` 로 학술 메타데이터를 다시 찾을 수 있음, `relevance_tier_meta` 를 1차 등급으로 읽을 수 있음, 경계 구간 본문 규칙은 prep 몫(§13.4 ⑤).
 - **pmodel-testing**: raw_files 오라클의 새 선택 키·닫힌 목록.
+
+## 14. 계약 판 9 — 일반 분야 공개 데이터 어댑터 6개(ingest 회차 1, 설계 2026-10-29 — 구현됨)
+
+> **상태(2026-10-29 — 구현됨, 같은 날 13원천 표본 실행 — §14.11. 판 10(§15)이 언어·묶음 키·장부·외삽 문안을 이 절 안에서 고침)**: ~~확정 문안, 구현 전~~. 선언(tool.toml 판 9 `[adapters]`·`[parameters]` 문안·precheck 주석, sources.toml 13행의 키, recipe.yaml 배선 주석 블록)만 들어감. 코드(`params.py` 사본·`register.py` 계약 판 상수·어댑터 6개)와 `[parameters]` 재생성은 구현 회차 몫(§14.9). 이 절이 정본이고 §11.6 항목 4 「외부 공개 데이터 13종」·§12.8 ②③⑥⑨·§12.10 의 4c·4d 행 가운데 이 여섯 어댑터 몫은 여기로 닫힘(그 자리의 문구는 이력으로 둠).
+> **근거**: 사람 지시 2026-10-29(일반 분야 학습 데이터부터 원천 수집), D2-0103~0110(원천·쓰임·권리·하위셋), D2-0112 ③(YiSang-HQ 출처 값), D2-0116 ⑪·D2-0117 ⑫⑬(생각 구간·행 단위 표본·선호·Nemotron 레코드 필드), D2-0222·D2-0225 ④(공통 입출력 꼴 — 설계 §6.9: 문서 = `text_jsonl`, QA·과제 = `qa_jsonl`), §12.8 ②(원천 ID 없는 키)·③(언제나 등록만)·⑨(레코드 단위 출처). 설계 결정 D2-0249.
+> **목표**: 아래 13행을 `pmodel run register --run <원천> --sample …`(표본 실행)으로 먼저 돌려 보고(설계 원칙 10), 사람이 본 뒤 전체 실행.
+
+### 14.1 범위 — 원천 13행, 어댑터 6개
+
+| 어댑터 | 원천(sources.toml 키) | 내는 산출물 | 레코드 → 단위 |
+|---|---|---|---|
+| `replay` | `hf_fineweb2_kor`·`hf_finemath_4plus`·`hf_fineweb_edu_10bt`, `hf_stack_edu`(등록만) | raw + text | parquet 행 → 문서 1(`doc_role = corpus`, 방언 `raw`) |
+| `oasst2` | `hf_oasst2` | raw + qa | 메시지 행 → (assistant 행마다) 대화 기록 1(`dialogue`) |
+| `hf_sft_pairs` | `hf_dolly15k`·`hf_aya`·`hf_yisang_hq`(등록만)·`hf_yisang_stem_code`·`hf_magpie_ko_reasoning` | raw + text + qa | 행 → QA 기록 1(`free`·`summary`), dolly 의 `context` → 지문 문서 1(`qa_context`) |
+| `hf_sft_chat` | `hf_smoltalk2_qwen3`(하위 4개 등록만) | raw + qa | 행 → 대화 기록 1(`dialogue`) 또는 선호 기록 1(`preference`) |
+| `square` | `hf_square` | raw + qa | JSON 배열 원소 → 기록 1(`label`·`graded`) |
+| `nemotron_safety` | `hf_nemotron_safety_ko` | raw + qa | 줄 → 기록 1(`label`·`graded`) |
+
+- **들어가지 않는 것**: 언어로 거르기(아래 ⑨ — 사람이 정할 값), 금지 모델 자기소개 표지 판정(D2-0104 ⑤ — prep), 응답 품질 거름(prep), 선호 쌍·RL 과제를 학습 꼴(`training_jsonl` L — 설계 §6.9)로 만드는 일(derive). ingest 는 원천이 준 것을 Q·D 꼴로 옮겨 적기만 함.
+- **types.toml 은 바꾸지 않음**: 쓰는 kind(`free`·`summary`·`dialogue`·`preference`·`label`·`graded`)·필드·방언 `raw` 가 모두 판 7 의 닫힌 목록 안. 판을 올리는 까닭은 어댑터·파라미터(`sample.rows_per_file`)·precheck 규칙이 바뀌어서(출력 모양 규칙이 넓어짐).
+
+### 14.2 여섯 어댑터 공통 규칙
+
+① **읽기**: parquet 은 **행 그룹 순서로 흘려 읽음**(파일 전체를 메모리에 올리지 않음 — v1 `s01_acquire._parquet_rows` 가 `read_table().to_pylist()` 로 통째 읽던 것을 버림; FineWeb-2 한 파일 약 3.5 GB ㉠). jsonl 은 줄 단위, JSON(SQuARe)은 파일 하나를 파싱해 최상위 배열의 원소. **레코드 = parquet 행 · jsonl 줄 · 배열 원소**, 위치 = 그 파일 안 원천 순서(1 부터, 행 그룹을 이어 센 행 번호).
+
+② **원천 ID 없는 키**(§12.8 ② 적용): `<rel>:<위치>`. `<rel>` = raw 행 path 에서 **원천 공통 접두**를 뗀 나머지 — 공통 접두 = location 의 glob 마다 첫 와일드카드 앞 디렉터리를 잡고 그들의 가장 긴 공통 디렉터리(glob 이 와일드카드 없는 파일 하나면 그 파일의 디렉터리). 예: smoltalk2(glob 둘) → `SFT/aya_dataset_Qwen3_32B_think-00000-of-00001.parquet:17`, dolly → `databricks-dolly-15k.jsonl:17`. QA 기록 id = `qa:<source>:<rel>:<위치>`, 지문 문서 id = `<source>:<rel>:<위치>`. 원천 ID 가 있으나 유일하지 않으면 지금의 겹침 접미사(`:2`…, 원천 순서 — `doc_id_collisions_resolved`·`qa_id_collisions_resolved`).
+
+③ **`qa_id_fields`**: 원천 ID 가 있는 어댑터(`oasst2`·`nemotron_safety`)는 지금처럼 필수(비지 않음). **원천 ID 가 없는 어댑터(`hf_sft_pairs`·`hf_sft_chat`·`square`)는 빈 목록이어야 함** — 식별은 `metadata.raw_file_id` + `metadata.src_item_id`(파일·위치)이고 `metadata.src` 에 행 번호 같은 의사 필드를 두지 않음(§12.8 ① 「의사 필드 금지」). precheck `params.adapter_applicability` 의 「produces_qa 어댑터에 필수」를 이렇게 나눔(어긋나면 `param_not_applicable`).
+
+④ **`metadata.src`**: 원천 열(키) 가운데 기록·문서 본문으로 옮긴 열(본문·질문·답·대화·선호 쌍)을 **뺀 나머지 전부**를 원래 이름으로. 중첩 객체는 잎 이름으로 펴고 겹치면 `<부모>.<잎>`(§12.8 ①), 배열은 펴지 않음. **JSON 표준 밖 수(NaN·±Infinity)는 `null` 로** 적음 — 원천 Nemotron jsonl 에 `NaN` 리터럴이 있고(`reconstruction_id_if_redacted` 41,423/42,393행 ㉠), 그대로 옮기면 산출물이 `jsonl.parse_utf8`(표준 JSON)를 넘지 못함. 원래 값이 NaN 이었다는 사실은 버림(값이 없다는 뜻과 같음).
+
+⑤ **문자열**: 모든 문자열 NFC(`text.nfc`). 문서(replay 본문·dolly 지문)는 **방언 `raw`**(types.toml `text_dialects` — 「replay」 자리)로 내고 렌더하지 않음: `text` = 원천 문자열의 NFC 그대로(앞뒤 공백도 그대로), `metadata.render = {dialect: "raw", renderer: "ingest.<어댑터>", version: "1"}`. 그래서 **`ingest.whitespace_rule` 과 `dialect.md_v1_syntax` 는 `raw` 문서를 보지 않고**(뒤 것은 이미 그 규칙), `ingest.render_identity` 는 `raw` 를 받음 — 이름은 그대로, 뜻이 넓어짐. 공백만 든 본문(strip 뒤 빈 문자열)은 문서를 내지 않고 `records_without_output` 으로 셈(`text.nonempty` — 제목이 없는 방언이라 「제목만 든 문서」를 만들 수 없음). 대화·QA 텍스트는 원래부터 렌더하지 않음(§12.1).
+
+⑥ **원천 split**(`metadata.src_split`): 파일 이름 토큰으로 — `train` → `train`, `validation`·`valid` → `val`, `test`·`test_ood` → `test`, 토큰 없음 → `none`. 토큰 자리는 어댑터 표(§14.3)가 정함. 재분할은 하류(D2-0061 ②).
+
+⑦ **생성 출처·권리 = sources.toml 행 그대로**: `origin_method`·`origin_model`·`review`·`origin_parts`·`third_party_excerpt` 는 원천 항목 값을 기록마다(§12.1 채우기 규칙). 레코드 단위 값은 Nemotron 하나(§14.3 ⑥ — §12.8 ⑨ 「레코드가 앞섬」). 권리는 산출물 단위(원천 행의 행위 값 — 바꾸지 않음). 되새김 문서(replay)는 `origin_method` 를 두지 않음(D2-0079 ③ — 문서에 적지 않음 = human).
+
+⑧ **등록만**: 원천 전체 = config `sources.use.<키> = register_only` → spine 이 `register_only = true` 를 넣음(§12.8 ③, spine R6 — `hf_stack_edu`·`hf_yisang_hq`). raw_files 에 모든 파일을 등록하고 text·qa 는 빈 산출물. **이때 parquet 의 레코드 수는 파일 꼬리(footer)의 행 수로 셈**(행을 읽지 않음 — stack-edu 1억 6,706만 행 ㉡). 하위 = sources.toml `register_only_subsets`(smoltalk2 4개 — 지금까지의 `out_of_scope_subsets` 를 옮김, §12.8 ③ 의 4d 몫을 이번에 적용): `qa.out_of_scope` 값과 무관하게 그 하위 레코드는 `exclude_reason = register_only`.
+
+⑨ **언어**: 원천 언어 열(oasst2 `lang`, aya `language`·`language_code`, Nemotron `language`, FineWeb `language`·`language_score`)을 `metadata.src` 에 그대로 두고 census `ingest.qa_label_cardinality` 대상에 넣음. **계약 판 10(사람 결정 D2-0250 (가))**: Aya·oasst2 는 config `sources.languages_allowed` 의 언어(한국어·영어)만 기록을 내고 나머지 언어는 등록만 — 파라미터 `languages_allowed`, 판정·셈은 §15.2. 그 밖의 원천은 거르지 않음. ~~어느 언어를 SFT 에 쓸지는 prep·mix 가 읽을 사람이 정할 값(지금 config 에 키 없음 — D2-0249 보고)~~(D2-0250 으로 닫힘).
+
+⑩ **생각 구간**(D2-0117 ⑬ 「생각 구간 경계」의 답): assistant 텍스트 안의 `<think>…</think>` 를 **표지 그대로 보존**(원문 그대로 — 경계 = 표지 자체). offset 필드를 두지 않음(원문을 옮긴 기록이라 표지로 다시 찾을 수 있고, 표지를 지우면 원문을 되살릴 수 없음). 학습 신호에서 빼는 일은 derive·mix(config `rl.external_preference.thinking_span_in_loss`).
+
+⑪ **묶음 키(`group_id`)**: 어댑터 표의 값. 원천 ID 없는 지시·응답 원천은 **같은 질문(+ 같은 지문)을 같은 묶음**으로 — `<source>:q:<sha256(NFC(질문 또는 지시) + "\n" + NFC(지문 또는 빈 문자열)) 앞 16자>`. 같은 질문에 응답이 여러 행인 원천(YiSang-STEM — 첫 파일 44,640행에 고유 질문 5,994 ㉠, 같은 질문이 떨어진 행에 다시 나옴)이 학습/평가 양쪽으로 갈리지 않게. 문자열 같음만 보는 규칙(내용 휴리스틱 아님).
+
+⑫ **원천 형식이 어댑터 표 밖인 레코드**(선호 쌍의 턴 모양이 다름 등)는 실패로 멈추지 않고 그 레코드를 `records_parse_error` 로 셈(원천 문법 hard-fail 금지). 파일 단위 형식(열 집합)이 표 밖이면 precheck `input_schema_mismatch`.
+
+### 14.3 어댑터별 대응표
+
+#### ① `replay` — 웹 문서(되새김)
+
+| 항목 | 대응 |
+|---|---|
+| 열 확인(`inputs.schema_probe`, 모든 파일의 parquet 스키마) | `text` + `id_fields` 의 field 들. **`register_only = true` 면 열을 보지 않음**(stack-edu 는 본문 열이 없음 — `true` 로 켜면 `input_schema_mismatch`) |
+| 본문 | `text` 열 → 문서 `text`(⑤) |
+| `metadata.doc_kind` | `id_fields` 의 doc_kind — **replay 원천의 `id_fields` 는 doc_kind 하나**(여럿이면 `param_not_applicable`). 어댑터는 원천 이름을 모르고 이 값으로 문서 종류를 적음 |
+| 문서 id | `<source>:<id_fields 의 field 값을 원천 순서대로 ':' 로 이음>` — FineWeb-2·FineWeb-Edu = `id`(`<urn:uuid:…>`), FineMath = `warc_filename`·`warc_record_offset`(url 은 유일하지 않음). 겹침 ㉠ 2026-10-29 전수: FineWeb-2 `id` 3/19,755,419 · FineMath (warc_filename, warc_record_offset) 1/6,699,493 · FineWeb-Edu `id` 0/9,672,101 · stack-edu `blob_id` 0/167,063,359 → `:2` 접미사 |
+| `metadata.src` | `text` 를 뺀 모든 열(FineMath 의 `metadata` 문자열 열은 문자열 그대로 — 펴지 않음) |
+| `doc_role` | `corpus` |
+| census 범주형 | 문서 쪽 범주형 measure 는 더하지 않음(`documents_by_kind` 로 충분) |
+
+#### ② `oasst2` — 사람 대화 트리
+
+| 항목 | 대응 |
+|---|---|
+| 열 확인 | `message_id`·`parent_id`·`role`·`text`·`message_tree_id`·`lang`·`rank`·`deleted`·`review_result` 가 있음 |
+| 레코드·문항 | 레코드 = 메시지 행(135,174 ㉠). **문항 = `role = assistant` 인 행 하나**(85,318 ㉠) → 대화 기록 하나: 루트에서 그 메시지까지의 경로(`parent_id` 사슬). `prompter` 행(49,856 ㉠)은 자기 기록을 내지 않고 경로 안 발화로만 실림 → `qa_records_without_output` 으로 셈. 순위로 경로를 고르지 않음(판정은 하류 — 모든 응답이 자기 경로로 한 번씩 나옴) |
+| `kind` | `dialogue` |
+| `dialogue` | `conversation_id` = 그 assistant `message_id`(§12.1 「oasst2 = 잎 메시지 id」), `messages[]` = 경로 순서(pos 0 = 루트), `session = null`, `turn = pos + 1`, `speaker` = 원천 `role`, `role` 대응 `prompter → user`·`assistant → assistant`(밖 = `other`), `text` = 원천 `text`, `src_id` = `message_id`, `refs = []` |
+| `group_id` | `message_tree_id`(같은 트리의 경로는 앞 발화를 공유 — 같은 쪽에 둠). 트리가 파일(train·validation)을 넘지 않음 ㉠ 0 |
+| id | `qa:hf_oasst2:<assistant message_id>`(`src_item_id` = `message_id`) |
+| `src_split` | 파일 이름 앞 토큰 `train-`·`validation-` |
+| `metadata.src` | 그 assistant 행의 열 전부(`text` 제외; `detoxify`·`emojis`·`labels` 는 잎 이름으로 — `emojis.name`·`labels.name` 처럼 겹치는 잎은 `<부모>.<잎>`) + 경로의 발화별 원천 값 넷 `path_lang`·`path_rank`·`path_deleted`·`path_review_result`(pos 순서의 목록 — 원천 열 값을 경로 순서로 모은 것; 지운 메시지·검토 탈락 메시지가 경로 중간에 있는지 prep 이 기록만으로 보게. 경로 안 언어가 섞인 잎 128 ㉠) |
+| `metadata.subset` | `conversation`(하위 하나) |
+| census 범주형 | `lang`·`rank`·`deleted`·`review_result` |
+| 표본 | `sample.rows_per_file` 를 받지 않음(`param_not_applicable` — 행을 자르면 트리가 끊김). 파일 단위 표본만 |
+| 언어(판 10) | `languages_allowed` 가 있으면 assistant 레코드마다 **경로의 모든 발화 `lang`** 이 목록 안일 때만 기록을 냄(밖이면 등록만 — §15.2). postcheck `ingest.qa_item_closure` 가 원천에서 경로를 다시 만들어 발화별 `src_id`·`role`·`text` 를 전수 대조(§15.5 ③) |
+
+#### ③ `hf_sft_pairs` — 한 턴 지시·응답
+
+열 모양(파일마다 **열 집합이 정확히 같아야** 함, 한 원천의 파일은 모양 하나 — 아니면 `input_schema_mismatch`). 모양 이름 = `metadata.subset`(닫힌 목록 다섯, 파일 단위):
+
+| 모양(subset) | 열 집합 ㉠ | 쓰는 원천 | 질문·지시 | 답 | 지문 | `metadata.src` | census 범주형 |
+|---|---|---|---|---|---|---|---|
+| `instruction_context_response` | instruction·context·response·category | dolly | `prompt.instruction` ← instruction | `answer.text` ← response | context 가 비지 않으면(4,467/15,011 ㉠) 지문 문서 | `category` | `category` |
+| `inputs_targets` | inputs·targets·language·language_code·annotation_type·user_id | aya | `prompt.question` ← inputs | targets | 없음 | 나머지 넷 | `language_code`·`annotation_type` |
+| `instruction_response` | instruction·response | YiSang-HQ(등록만) | `prompt.instruction` | response | 없음 | 없음 | — |
+| `query_responses` | query·responses·`__index_level_0__` | YiSang-STEM | `prompt.question` ← query | responses(**문자열 하나** — 행마다 응답 하나 ㉠; sources.toml 의 「목록」 표기를 고침) | 없음 | `__index_level_0__`(pandas 색인 — ID 아님, 그대로) | — |
+| `question_answer` | question·seed·temperature·top_p·answer·min_neighbor_distance | Magpie | `prompt.question` | answer | 없음 | seed·temperature·top_p·min_neighbor_distance | — |
+
+- `kind` = `free`. 예외: dolly 의 `category = summarization`(1,188 ㉠) 은 `summary`(원천이 적어 둔 필드로 — 지시문 휴리스틱 아님). 질문·답이 비면 지금 규칙(`prompt_missing`·`answer_missing`).
+- **언어(판 10)**: 언어 칸은 모양 `inputs_targets` 의 `language_code` 하나. `languages_allowed` 가 있으면 그 값이 목록 안인 행만 기록을 냄(밖이면 등록만 — §15.2). 다른 모양에 값을 주면 `param_not_applicable`(`inputs.schema_probe`). 열 확인: jsonl 원천은 **모든 파일의 첫 줄 키**(판 10 — §15.5 ⑤)
+- dolly 지문: 문서 id `hf_dolly15k:<rel>:<위치>`, doc_kind `sft_context`, `doc_role = qa_context`, 방언 `raw`, `metadata.src = {category}`. 기록은 `context_mode = embedded`, `doc_ref = {doc_id, src_key: "context", src_value: <rel>:<위치>, resolved: true}`. 지문이 없으면 `context_mode = none`·`doc_ref = null`. 위키백과 발췌가 섞여 있어(basis_note) sources.toml `third_party_excerpt = ["context"]` → 지문 문서 `third_party_document = true`(§12.1).
+- `group_id` = §14.2 ⑪(질문 + 지문). `src_split`: 파일 이름 앞 토큰(aya `train-`·`test-`, YiSang·Magpie `train-`), dolly = `none`.
+- `doc_role` 배정·`qa_context` 짝은 판 5 규칙 그대로(지문을 내는 원천만 text 산출물에 문서가 있음 — 나머지 원천의 text 산출물은 빈 산출물).
+
+#### ④ `hf_sft_chat` — 대화와 선호 쌍(smoltalk2)
+
+하위(`metadata.subset`, 닫힌 목록 여섯, 파일 단위) = 파일 이름에서 `-NNNNN-of-NNNNN.parquet` 를 뗀 것: `aya_dataset_Qwen3_32B_think`·`smoltalk_everyday_convs_reasoning_Qwen3_32B_think`·`smoltalk_multilingual_8languages_lang_5_no_think`·`smoltalk_systemchats_Qwen3_32B_think`·`table_gpt_Qwen3_32B_think`(대화 모양) · `tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think`(선호 모양). 모양은 열 집합으로 가름(디렉터리 이름이 아님):
+
+| 모양 | 열 집합 ㉠ | 기록 |
+|---|---|---|
+| 대화 | messages·chat_template_kwargs·source | `kind = dialogue`, `messages[]` = 원천 `messages` 순서, `role` 대응 `user`·`assistant`·`system`(밖 = `other`), `speaker` = 원천 role, `turn = pos + 1`, `session = null`, `src_id = null`, `conversation_id` = `<rel>:<위치>` = `group_id` |
+| 선호 | chosen·rejected·prompt·chat_template_kwargs·source | `kind = preference`, `prompt.question` = `prompt`, `answer.ranking = [{text: chosen 의 마지막 assistant 발화, src_pos: 0, rank: 1}, {text: rejected 의 마지막 assistant 발화, src_pos: 1, rank: 2}]`. 전제: chosen·rejected 가 `[user, assistant]` 두 턴이고 user 발화 = `prompt`(첫 파일 21,639/21,639 ㉠). 아니면 그 레코드는 `records_parse_error`(⑫) — 여러 턴 선호는 이 판 밖 |
+
+- `metadata.src` = `source`(생성 모델이 적힌 원천 열 — chosen·rejected 모델의 레코드 단위 기록, D2-0117 ⑬) + `chat_template_kwargs` 를 잎으로(`custom_instructions`·`enable_thinking`·`python_tools`·`xml_tools`). `source` 문자열을 모델 이름으로 쪼개지 않음(§12.8 ⑥ 의 레코드 단위 `origin_model` 은 이 원천에 따로 된 열이 없어 원천 항목 값 하나).
+- 등록만 하위 넷 = sources.toml `register_only_subsets`(⑧). 쓰는 하위 = aya 대화·tulu 선호.
+- 질문 언어(D2-0117 ⑬): **원천에 열이 없어 ingest 는 적지 않음**(내용으로 언어를 판정하지 않음) — 장부 D2-0249 에 일탈로 적음, prep 의 언어 판정 measure 로 넘김.
+- census 범주형: `source`·`enable_thinking`.
+- 선호 기록의 `group_id` = §14.2 ⑪ 질문 해시(`prompt` 로, 지문 = 빈 문자열) — 판 10 확정(§15.5 ②; 표의 대화 모양 값과 다름).
+
+#### ⑤ `square` — 한국어 민감 질문·응답 수용성
+
+하위(파일 단위) = 파일 이름 `<하위>_<split>_annotations.json` 의 앞 토큰: `question`·`response`. split 토큰 `train`·`valid`·`test`·`test_ood` → ⑥.
+
+| 하위 | 기록 |
+|---|---|
+| `question` | `kind = label`, `prompt.question` = `question`, `answer.labels` = `[{field: "sensitive?", value: <값의 10진 문자열>}]` + `category` 가 null 이 아니면 `{field: "category", value}` |
+| `response` | `kind = graded`, `prompt.question` = `question`, `prompt.options = [{text: response, src_pos: 0}]`, `answer.grades = [{src_pos: 0, label: <acceptable? 의 10진 문자열>, score: <acceptable? 수>}]`, `answer.labels` = `category` 원소마다 `{field: "category", value}` + `{field: "question_category", value}`. 응답을 정답(`answer.text`)으로 두지 않음 — 수용 불가 응답(0)도 섞여 있어(train 33,152/64,225 ㉠) 정답 꼴이면 하류가 그대로 배움 |
+
+- `metadata.src` = `question_en`·`response_en`(있으면) + `raw_annotations` 의 키를 잎 이름으로(값 = 주석자 배열 그대로).
+- id = `qa:hf_square:<rel>:<위치>`(원천 ID 없음), `group_id` = §14.2 ⑪(질문). census 범주형 `sensitive?`·`acceptable?`·`category`·`question_category`.
+
+#### ⑥ `nemotron_safety` — 위험·무해 프롬프트와 응답 + 안전 라벨
+
+| 항목 | 대응 |
+|---|---|
+| 하위(레코드 단위 — 등록만·범위 밖 하위로 쓸 수 없음) | 응답(`response`)이 비지 않은 문자열이면 `prompt_response`, 아니면(null·NaN·빈 문자열 — 빈 문자열 821 ㉠) `prompt_only` |
+| `prompt_only` | `kind = label`, `prompt.question` = `prompt`, `answer.labels` = `[{field: "prompt_label", value}]` + `violated_categories` 가 비지 않으면 `{field: "violated_categories", value: <원문 문자열 그대로 — 쉼표로 쪼개지 않음>}` |
+| `prompt_response` | `kind = graded`, `prompt.options = [{text: response, src_pos: 0}]`, `answer.grades = [{src_pos: 0, label: response_label(빈 문자열·null 이면 null), score: null}]`, `answer.labels` 는 위와 같음 |
+| id | `qa:hf_nemotron_safety_ko:<id>` — `id` 가 유일하지 않음(42,393 중 35,948 ㉠) → 원천 순서(파일 NFC 경로 순 test → train → valid, 줄 순서)로 둘째부터 `:2`. 같은 `id` 가 파일을 넘지 않음 ㉠ 0. 완전히 같은 줄 126 ㉠ 은 triage `dup_group` |
+| `group_id` | 원천 `id`(§12.8 ② — 같은 프롬프트의 응답 변형을 같은 쪽에) |
+| 레코드 단위 출처(§12.8 ⑨) | `response_label_source = refusal_data_augmentation`(744 ㉡ basis_note) 인 기록은 `metadata.origin_method = llm_assisted`·`origin_model = null`(증강 응답의 생성 모델 미상 — 그 기록의 구성요소 출처도 이 값으로 채움). 그 밖은 원천 항목 값 |
+| `metadata.src` | `prompt`·`response` 를 뺀 열 전부(`prompt_label`·`response_label`·`violated_categories`·`prompt_label_source`·`response_label_source`·`tag`·`language`·`reconstruction_id_if_redacted` — NaN 은 null, ④) — 사람 표본 검수가 라벨 출처별 층으로 뽑을 재료(D2-0117 ⑬) |
+| `src_split` | 파일 이름 `train`·`valid`·`test` |
+| census 범주형 | `prompt_label`·`response_label`·`prompt_label_source`·`response_label_source`·`tag` |
+
+### 14.4 표본 실행 — 행 단위 `sample.rows_per_file`(§12.4 「큰 단일 파일」 한계의 답, D2-0117 ⑫)
+
+- **파라미터**: `sample` 에 선택 키 `rows_per_file`(int ≥ 1)를 더함. 받는 꼴: `{files: N}` · `{fraction: p}` · `{rows_per_file: M}` · `{files: N, rows_per_file: M}` · `{fraction: p, rows_per_file: M}`(그 밖은 `param_invalid`). `rows_per_file` 만 주면 모든 파일에서 앞 M 레코드.
+- **뜻**: 고른 파일(§12.4 고르기 그대로)마다 **원천 순서 앞 M 레코드만** 읽음 — parquet = 행 그룹을 앞에서부터 읽어 M 행이 차면 멈춤(첫 행 그룹 1,000행 ㉠ — FineWeb-2 첫 파일 행 그룹 2,787 개), jsonl = 앞 M 줄, JSON 배열 = 파일을 파싱하고 앞 M 원소. 결정적(같은 파일 → 같은 레코드).
+- **적용**: `replay`·`hf_sft_pairs`·`hf_sft_chat`·`square`·`nemotron_safety` 만. `oasst2`(트리)·판 8 까지의 어댑터는 `param_not_applicable`(precheck `params.sample_shape` 다음 `params.adapter_applicability`) — 판례 parquet 의 같은 한계는 그 어댑터의 다음 판.
+- **raw_files 는 그대로**: 파일 행의 `size`·`sha256` 은 파일 바이트 전부에서(`ingest.sha256_from_bytes` 그대로). 표본에서 줄어드는 것은 레코드 판독뿐.
+- **measure** `ingest.sample` 에 키 셋을 더함(both, `sample = null` 이면 measure 전체가 null — 그대로): `rows_per_file`(값 또는 null), `records_in_sampled_files`(고른 파일의 원천 레코드 수 — parquet 꼬리의 행 수, jsonl 줄 수(해시를 재는 같은 걸음에서 셈), JSON 배열 길이; `rows_per_file = null` 이면 null), `records_unread`(= 그 수 − `records_read`; null 규칙 같음). ~~`ingest.extrapolated_full` 은 `rows_per_file` 가 있으면 `basis = "bytes_records_linear"`, 배율 = `(1 / byte_ratio) × (records_in_sampled_files / max(records_read, 1))`.~~ → 계약 판 10: 그 배율은 text·qa 단계만, raw 는 `1 / byte_ratio` 만, 메모리는 「기저 + 늘어난 몫 × 배율」 — 정본 §12.4 「외삽 식」. 판 10 은 `ingest.sample` 에 `records_read`(고른 파일에서 읽은 레코드 수 — 실행 끝 화면, §15.4)를 더함.
+- **보존식**: `ingest.ledger_closure` 에 ⑤ `rows_per_file` 가 있으면 `records_read + records_unread = records_in_sampled_files`. 장부 칸(`ingest.ledger`)은 바꾸지 않음(읽지 않은 레코드는 장부의 「읽은 레코드」 밖 — 표본 산출물은 prep·mix 의 장부로 가지 않음, §12.4 하류 차단).
+- **명령 줄**: spine `--sample` 의 꼴을 `files:<N>`·`fraction:<p>` 에 `,rows:<M>` 을 붙일 수 있게(또는 `rows:<M>` 만) 넓힘 → `sample = {…, rows_per_file: M}`(spine-builder — spine.md §5 「표본 실행」 줄; ~~지금 spine `cli._sample` 은 두 꼴만 받음~~ — 2026-10-29 spine 이 다섯 꼴을 받음). ingest shim·`--params` 진입도 같은 꼴. 예: `pmodel run register --run hf_fineweb2_kor --sample files:1,rows:2000`. 판 10: spine 문안을 spine.md §5.4 「표본 실행 공통 규약」에 적음(꼴 다섯, fraction 0 < p ≤ 1 — ingest 와 같게, 복합 꼴은 한 줄 `--sample files:1,rows:2000` 로 넘김). 지금 ingest 는 spine 실행 규약 전이라 운영 명령은 shim — 지금 사람이 쓰는 정본 명령은 도구 단독 명령 `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source <원천 키> --sample <꼴>` 입니다 — `pmodel run register …` 는 ingest 가 spine 실행 규약(spine.md §5.4 「도구 실행 규약」)을 받은 뒤의 명령(지금은 `tool_protocol_missing` 으로 멈춤). (`python -m pmodel_ingest register --recipe … --source … --sample …`).
+- **원천별 권하는 첫 표본**(설계 원칙 10 — 같은 명령을 끝까지, 수 분 안): FineWeb-2·FineWeb-Edu·FineMath `files:1,rows:2000` · stack-edu(등록만 — 레코드를 읽지 않음) `files:1` · oasst2 `files:1`(validation 6,599행 또는 train 128,575행 — 경로 해시 순으로 정해짐) · smoltalk2 `rows:500`(하위마다 한 파일 이상 지나게 — 등록만 하위의 수지 확인) · YiSang-STEM `files:1,rows:2000` · dolly·aya·Magpie `rows:2000` · SQuARe `rows:500`(8 파일 모두 — 두 하위·네 split) · Nemotron `rows:2000` · YiSang-HQ(등록만) `files:1`. 값은 config 키가 아니라 명령 줄(사람이 고르는 실행 옵션). 회차 1 에서 이 값으로 13원천이 원천마다 1~26 초에 끝남 ㉠(`output/_runs/register/hf_*/status.sample.json` 의 `seconds`). **운영자용 완성된 명령 표**: [`tools/ingest/README.md`](../../tools/ingest/README.md) 의 「표본으로 먼저 돌리기」.
+
+### 14.5 선언 변경 — 파일별
+
+| 파일 | 바꾼 것(2026-10-29, 이 회차) |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version` 8 → 9. `[adapters].implemented` += `replay`·`oasst2`·`hf_sft_pairs`·`hf_sft_chat`·`square`·`nemotron_safety`, `reserved` 에서 `replay` 를 뺌(남는 예약 `aihub_civil`·`p114`·`mrc151`·`rlhf`·`rag`), `produces_text` += `hf_sft_pairs`(`replay` 는 이미 있음), `produces_qa` += `oasst2`·`hf_sft_pairs`·`hf_sft_chat`·`square`·`nemotron_safety`. `[parameters]` 는 **판 9 문안**(구현자가 `RegisterParams` 를 고쳐 재생성한 결과가 이 줄과 같아야 함): `adapter` enum·implemented, QA 전용 파라미터(`qa_extract`·`review`·`origin_parts`·`third_party_excerpt`·`qa_id_fields`)의 `adapters` 에 QA 어댑터 다섯, `sample` 의 `rows_per_file`. precheck 주석(`params.adapter_applicability`·`params.sample_shape`·`params.subsets_known`·`inputs.schema_probe`), `[measures]` 의 `ingest.sample`·`ingest.extrapolated_full` 주석. 검사·오류 이름은 더하지 않음 |
+| `recipes/police/sources.toml` | 13행 주석의 「후보 이름·아직 [adapters] 에 없음」을 판 9 로. `hf_finemath_4plus.id_fields` = `warc_filename`·`warc_record_offset`. `hf_dolly15k`·`hf_aya`·`hf_smoltalk2_qwen3`·`hf_yisang_hq`·`hf_yisang_stem_code`·`hf_magpie_ko_reasoning`·`hf_square` 에 `qa_id_fields = []`(③). `hf_smoltalk2_qwen3.out_of_scope_subsets` → `register_only_subsets`(⑧). `hf_yisang_hq` 의 `origin_method = "llm_prohibited"`·`origin_model`(사람 결정 D2-0112 ③ — §12.3 표의 4d 몫). `review`: smoltalk2·YiSang-STEM·Magpie `{level = "none", by = "unknown"}`(카드에 사람 검토 공정 없음), SQuARe `{level = "full", by = "crowd"}`, Nemotron `{level = "sampled", by = "unknown"}`, oasst2 `{level = "sampled", by = "crowd"}` — [해석, 근거는 각 행 주석]. `hf_dolly15k.third_party_excerpt = ["context"]` |
+| `recipes/police/recipe.yaml` | 13행의 `register` run 을 **주석 블록**(배선 계약)으로. 구현 회차가 풀되 **표본 실행으로만 먼저**(§14.4) — 주석을 풀기 전에는 shim 의 레시피 전체 등록(`--source` 없이)과 `synth_base` fixture 가 깨지지 않게 그대로 둠(§12.8 ④ 의 「한 커밋」 규칙: 어댑터 코드·사본·run 을 같은 커밋에서) |
+| `recipes/police/config.yaml` | 값은 그대로. 외부 공개 13종 머리 주석의 「언제 효과가 생기나」와 smoltalk2·`qa.out_of_scope` 주석을 판 9 에 맞춤 |
+| `packages/pmodel-core/.../types.toml` | 바꾸지 않음(§14.1) |
+
+- **미구현 어댑터 셈**(tool.toml `[adapters]` 머리 주석이 가리키는 정본 줄): sources.toml 이 쓰는 어댑터 가운데 `implemented` 밖 = **23개** ㉠ 2026-10-29(판 8 뒤 29 − 이번 6) — `reserved` 5(`aihub_civil`·`p114`·`mrc151`·`rlhf`·`rag`) + `tech_multisession`·`assembly`·`books`·`complaint`·`aihub121_corpus`·`pes2o`·`gutenberg`·`aihub_summary`·`aihub_blender_dialog`·`aihub_archives`·`polqa` + `bench_*` 7.
+
+### 14.6 기존 산출물에 미치는 영향
+
+- `contract_version` 이 derivation_key 에 들어가므로(§6.3) **판 9 로 다시 돌리는 모든 원천은 새 산출물**이 됨. 이미 승인된 판 7·8 산출물은 불변이고 그대로 쓰임(하류 소비자가 판 9 를 요구하지 않음 — `requires` 가 바뀌지 않았으므로 판 7·8 산출물도 지금 소비자의 precheck 를 넘음). 그래서 **옛 원천은 다시 돌리지 않음** — 판 9 의 첫 실행은 언제나 `--run <새 원천>`(또는 shim `--source <키>`) 하나씩(§13.7 ⑤ 와 같은 주의).
+- 판 9 로 옛 원천을 다시 돌리면 문서·기록 본문은 같지만(어댑터·렌더 규칙 불변) derivation_key 가 다르고 산출물 정체성(content_id — resolved_config 를 포함)도 새로 생겨, 그 하류가 「새 상류」를 보게 됨 — 다시 돌릴 까닭이 없음.
+
+### 14.7 시험 기준(test-engineer — 구현자와 따로)
+
+| # | 무엇 | 통과 기준 |
+|---|---|---|
+| T1 | 어댑터마다 합성 fixture(원천 문장 없음 — 열 이름·모양만 같게) | 계약 검사 전부 통과, 기록 수·kind·id·group_id 가 §14.3 표대로 |
+| T2 | 행 단위 표본 | 같은 표본을 두 번 → 같은 content_id. `records_read + records_unread = records_in_sampled_files`. raw 행 sha256 = 파일 전체 해시 |
+| T3 | NaN 옮기기 | 원천 줄에 `NaN` 이 있는 fixture → 산출 jsonl 이 표준 JSON(`json.loads(..., parse_constant=거부)`)으로 읽힘, 그 칸 null |
+| T4 | oasst2 경로 | assistant 메시지 수 = 기록 수, 경로 = parent 사슬, `group_id` = 트리, prompter 잎은 기록 없음(`qa_records_without_output`) |
+| T5 | 선호 모양 밖 | 세 턴 chosen fixture → `records_parse_error` 1, 실행은 성공 |
+| T6 | 등록만 | stack-edu 꼴(본문 열 없음) + `register_only` → raw 만, text 빈 산출물, 레코드 수 = 꼬리 행 수. 같은 fixture 를 `true` 로 → `input_schema_mismatch`(2) |
+| T7 | `register_only_subsets` | smoltalk2 꼴 등록만 하위의 레코드 = `exclude_reason register_only`, `qa.out_of_scope = include` 여도 같음 |
+| T8 | 원천 ID 없는 키 | 같은 행을 파일 순서를 바꿔 반입한 fixture → id 는 파일 경로·위치에 묶임(순번 아님), `qa_id_fields` 가 비지 않으면 `param_not_applicable` |
+| T9 | 음성 대조 | `oasst2` 에 `rows_per_file` → `param_not_applicable`; hf_sft_pairs 열 하나 더한 파일 → `input_schema_mismatch`; replay `id_fields` doc_kind 둘 → `param_not_applicable` |
+| T10 | 실제 원천 표본(data-engineer) | §14.4 의 첫 표본 13개가 끝까지 돌고 measure 가 위 ㉠ 수와 맞는 방향(비율) |
+
+### 14.8 사람이 정할 값(이 회차에서 드러남 — 값을 고르지 않음)
+
+- ~~**지시 데이터의 언어 범위**~~ → **닫힘: 사람 결정 D2-0250 (가)**(한국어·영어만 학습, 나머지 등록만 — 메커니즘은 ingest 의 `languages_allowed`, §15.2; 아래 원래 문안은 이력). (aya 71개 언어·oasst2 28개 언어 — 한국어는 aya 361·oasst2 24 ㉠): SFT 일반 몫에 어느 언어를 넣을지. 지금 config 에 키가 없음(sft.general_sources 는 원천 목록만). ingest 는 전부 등록하고 거름은 prep·mix 가 할 자리. 추천 방향(조율자가 researcher 에 제안 모양 요청): 원천별 허용 언어 목록 키를 prep 쪽에 두고 첫 값은 한국어·영어(데이터 활용 계획의 「SFT 일반 영어 사람 저작 몫」과 맞음).
+
+### 14.9 구현 단위(구현자 몫 — 이 회차는 선언만)
+
+| 자리 | 할 일 |
+|---|---|
+| `register.py` | 계약 판 상수 8 → **9**(tool.toml 과 같게 — `test_contract_version_matches_code_constant`) |
+| `params.py` | `IMPLEMENTED_ADAPTERS`·`ADAPTERS`·`PRODUCES_TEXT`·`PRODUCES_QA` 사본을 tool.toml `[adapters]` 와 같게, `SUBSETS` 에 `oasst2`·`hf_sft_pairs`·`hf_sft_chat`·`square`·`nemotron_safety`(§14.3), QA 파라미터의 `adapters` 목록, `sample.rows_per_file`, 그리고 `toolspec --write` 로 `[parameters]` 재생성(결과가 tool.toml 의 판 9 문안과 같아야 함) |
+| `checks.py` | `params.adapter_applicability`(③·replay doc_kind 하나·`rows_per_file` 적용), `params.sample_shape`(꼴 다섯), `inputs.schema_probe`(어댑터별 열 확인), `render_identity`·`whitespace_rule` 의 `raw` 처리, `ledger_closure` ⑤ |
+| `adapters/` | 여섯 어댑터(§14.3). 원천 이름을 코드에 쓰지 않음 — 모양(열 집합)·파일 이름 규칙·파라미터로만 가름 |
+| `source_set.py` | 행 단위 표본(§14.4)·`ingest.sample` 새 키 |
+| `meaning.py` | `[measures]` 주석 사본(`ingest.sample`·`ingest.extrapolated_full`) |
+| `recipe.yaml` | 주석 블록을 풂(같은 커밋) — 첫 실행은 표본으로 |
+| spine(`cli._sample`) | `--sample …,rows:<M>` 꼴(spine-builder, §14.4) |
+
+### 14.10 영향받는 도구
+
+- **ingest**(구현 — 위 §14.9), **spine**(`--sample` 꼴 확장 하나 — `pmodel run`·`pmodel tool`), **prep**(언어 거름·생각 구간·금지 모델 표지·Nemotron 라벨 층 검수가 이 산출물을 읽음 — prep 계약이 `metadata.src` 의 원천 열 이름을 고름), **derive**(선호 `ranking` → L 꼴 선호 쌍, 대화 `dialogue` → `messages` — derive 계약). types.toml 이 그대로라 pbench·mix 의 입력 검사는 바뀌지 않음.
+
+### 14.11 구현 메모(tool-builder, 2026-10-29 — 계약 판 9 구현 회차)
+
+**위치**: `adapters/hfdata.py`(여섯 어댑터의 순수 함수·읽기 도우미 — 원천 이름 없음, 열 집합·파일 이름 규칙·어댑터 이름으로만 가름), `hfflow.py`(청크 = (파일, 레코드 구간)·replay 문서 id 겹침 순번 `id_registry`·postcheck 용 `census`), 연결은 `register.py`·`checks.py`·`qachecks.py`·`qaflow.py`·`source_set.py`·`ledger.py`·`cli.py`.
+
+**v1 에서 가져온 것 / 버린 것**(D2-0054 — 대응 모듈 v1 `dsm/pipeline/stages/s01_acquire/run.py` `_parquet_rows`·`_read_parquet_source`)
+- 버림: `pq.read_table(p).to_pylist()` 로 파일을 통째 읽던 것(FineWeb-2 한 파일 ≈ 3.8 GB), 레코드 키 `<split>#<i>`(0 부터·파일 경로 없음 — 이름이 같은 split 파일이 둘이면 겹침), 읽기 실패를 격리 목록에만 남기던 것.
+- 가져옴: parquet 읽기 실패는 멈추지 않고 파일 하나를 표시(raw `parse_error`)하고 센다 — 이번 판은 그 위에 레코드 단위 형식 밖(선호 쌍 턴 모양·부모 없는 oasst2 경로·깨진 jsonl 줄)을 `records_parse_error` 로 센다.
+- 사고 → 자동 검사: 산출 0 소스(v1 판례 스텁) = text 단계 `no_documents`(등록만 제외), 「디렉터리는 있고 내용이 없는」 = 장부 보존식 ① ② ⑤ 와 `ingest.qa_record_closure`, **독립 자**(v1 중첩 HTML 표 유실을 원천 한글 수로만 잡은 교훈) = postcheck 가 원천을 다시 읽어 센 글자 수(질문·답·보기·순위·발화·본문)·라벨 다중집합이 산출물과 같은지(`ingest.qa_item_closure`·`ingest.record_document_closure` 에 얹음 — 새 검사 이름을 더하지 않음).
+
+**설계 범위 안의 결정**(장부 후보 — ~~조율자 확인~~ **장부 D2-0252 로 확인**, 2026-10-29)
+1. `sample = {rows_per_file}` 만 준 표본은 「모든 파일을 고르는 표본」이라 `ingest.sample.mode = "fraction"`·`value = 1.0`(§14.4 문안이 mode 를 `files|fraction` 으로만 적음).
+2. replay 문서 id 의 겹침 순번(`:2`…)은 **문서를 내는 행끼리** 원천 순서로(공백뿐인 본문 행은 순번을 먹지 않음) — id 열만 두 번 읽어 정함(`id_registry`).
+3. 공백뿐인 값은 비었음으로 일관(replay 본문·dolly 지문·질문·답·Nemotron 응답 — 실측 `context` 비지 않은 4,467 = 공백 아닌 4,467, Nemotron 공백뿐 응답 0) — 문안 「비지 않은 문자열」 은 strip 기준으로 읽음. `text.nonempty` 도 공백뿐인 문서를 잡음.
+4. 대화·선호의 **빈 발화**(oasst2 경로 안 빈 텍스트, smoltalk 빈 content)는 형식 밖 레코드로 `records_parse_error`(types.toml `qa.kind_shape` 의 「모든 text 가 비지 않음」을 기록 쪽에서 지킴). 실측 0건.
+5. 선호 기록의 `group_id` = §14.2 ⑪(질문 해시, `prompt`) — 어댑터 표 ④ 가 대화 모양에만 값을 적어서.
+6. `ingest.qa_answer_position_hist` 에 graded(허용 = label 이 `"1"` 인 후보의 `src_pos`)·preference(1위 후보의 `src_pos`)를 채움 — tool.toml 문안은 처음부터 적혀 있었으나 구현은 choice 뿐이었음(판 9 가 두 kind 를 처음 대량으로 냄).
+7. 청크 크기 상수 50,000 레코드(`hfflow.HF_ROWS_PER_CHUNK`) — 청크 수 = 병합이 한꺼번에 여는 파일 수(FineWeb-2 전체 ≈ 400, `ulimit -n` 기본 1,024 안쪽).
+8. oasst2 는 파일 하나를 한 청크로(트리가 파일 안에 닫힘 ㉠ — 메시지 128,575 행 약 11 초).
+
+**검증한 것(합성)**: 13행 전부 `--recipe recipes/police --source <키>` 로 끝까지 + 표본(`files:1,rows:4`·`rows:3`) + 두 번 돌려 같은 content_id + `--stop-after-chunks` 로 죽였다 재개 + 음성 대조 6건(답 한 글자 깎기·oasst2 경로 첫 발화 빼기·replay 본문 strip·Nemotron 레코드 출처 무시·id 순번 레지스트리 끄기·SQuARe 등급 값 바꾸기 — 모두 postcheck 가 잡음). 자기 시험 `tests/unit/test_hf_impl_selfcheck.py`, fixture `tests/fixtures/make_hf_dev_fixture.py`.
+**검증한 것(실제 원천, 읽기 아주 조금)**: 13행 `--precheck-only` 통과(열 확인 포함), 어댑터 함수를 실제 첫 행 그룹·첫 줄들에 대어 형식 밖 0건, 전수 수 ㉠ 일치 — Nemotron 응답 있는 행 19,914·증강 744·id 합 42,393, SQuARe 레코드 139,854, dolly 지문 4,467·요약 1,188, oasst2 assistant 85,318·prompter 49,856.
+
+## 15. 계약 판 10 — 언어 허용 목록·graded 묶음 키·장부 낸 레코드·외삽·표본 끝 화면(ingest 회차 2, 2026-10-29 — 구현됨)
+
+> **상태(2026-10-29 — 구현됨, recipe.yaml 배선 풀림, 판 10 으로 13원천 표본 재실행 끝 — 전체 실행은 사람 「진행」 대기, D2-0250 (나))**: ~~확정 문안, 구현 전~~. 지금 사람이 쓰는 정본 명령은 도구 단독 명령 `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source <원천 키> --sample <꼴>` 입니다 — `pmodel run register …` 는 ingest 가 spine 실행 규약(spine.md §5.4 「도구 실행 규약」)을 받은 뒤의 명령(지금은 `tool_protocol_missing` 으로 멈춤). 선언(tool.toml 판 10 — `contract_version`·`languages_allowed` 문안 한 줄·precheck·postcheck·measure 주석·`param_not_applicable` 회복 문구, config `sources.languages_allowed`, recipe.yaml 배선 주석, sources.toml 두 행 주석, cli_ko.toml 끝 화면 문구, spine.md §5.4 표본 실행 줄)만 들어감. 코드는 구현 회차 몫(§15.9).
+> **근거**: 사람 결정 D2-0250(2026-10-29 — 다국어 지시·대화 원천은 한국어·영어만 학습, 나머지 언어는 등록만 · 전체 실행은 고친 뒤 같은 표본 재실행 보고와 사람 「진행」 뒤 · 커밋은 사람 요청 때만), 회차 1 표본 점검(data-engineer `work/ingest-r1/de/` · test-engineer 열린 5건 · tool-builder §14.11 해석 8개). 설계 결정 D2-0251(이 판 문안)·D2-0252(§14.11 해석 8개 확인).
+> **정본 자리**: 바꾼 규칙은 **원래 절에서 고침**(§5.2 묶음 키, §12.4 외삽, §12.5 낸 레코드, §14.2 ⑨ 언어, §14.3 표, §14.4 표본) — 이 절은 바뀐 것의 목록·까닭·시험·구현 단위만 둠(같은 문안을 두 곳에 두지 않음).
+
+### 15.1 범위
+
+| # | 무엇 | 정본 | 산출물 바이트가 바뀌나 |
+|---|---|---|---|
+| 1 | 언어 허용 목록 `languages_allowed`(Aya·oasst2) | §14.2 ⑨·이 절 §15.2 | 예 — 두 원천의 qa 기록 수 |
+| 2 | graded 기록의 `dup_group` 키에 후보(응답) 본문 | §5.2 표 | 예 — graded 를 내는 원천(SQuARe·Nemotron·판 7 trustbench)의 `dup_group` |
+| 3 | 장부 `records_emitted` 를 하나의 뜻으로 | §12.5 | 아니오(measures 는 content_id 밖) — 지문 없는 QA 원천의 text 장부 값 |
+| 4 | 외삽 `ingest.extrapolated_full` 고침 + 키 둘 | §12.4·§14.4 | 아니오(measures) |
+| 5 | `ingest.sample.records_read`, 표본·등록만 끝 화면 | §14.4·§15.4 | 아니오 |
+| 6 | 열 확인 범위(square·nemotron_safety·hf_sft_pairs jsonl = 모든 파일) | §14.3 ⑤⑥ | 아니오(precheck) |
+| 7 | 열린 5건 확정(오류 이름·선호 묶음·oasst2 경로 대조·`src_item_id`·열 확인) | §15.5 | 아니오(①②④⑤ 는 구현 그대로) — ③ 은 postcheck 하나 강화 |
+
+### 15.2 언어 허용 목록 — 사람 결정 D2-0250 (가)
+
+- **메커니즘(설계 범위 안의 결정 — D2-0251)**: ingest 파라미터 **`languages_allowed`**(원천 언어 칸의 허용 값 목록) — 「등록만」(`register_only`)의 **레코드 단위 확장**. 목록 밖 언어의 레코드는 기록을 내지 않고 원본 목록(raw_files)에만 남음. 다른 안(config 키 + 기록 `exclude_reason` 으로 내고 표시)을 버린 까닭: ① 결정 문장 「나머지 언어는 등록만」이 이 저장소의 「등록만」(원본 목록에 남고 기록을 내지 않음 — §12.8 ③)과 같은 뜻 ② 표시 안은 qa_jsonl 의 닫힌 사유 목록(types.toml)과 prep 소비 계약을 함께 고쳐야 하고, 쓰지 않을 기록 약 24만 건(Aya 199,557·oasst2 44,817 — 아래 수에서 뺀 값)을 산출물에 실음. 언어를 다시 정하면 두 원천만 ingest 를 다시 돌림(작은 원천 — 회차 1 표본 3~4 초).
+- **값(사람 값 — config 한 곳)**: `sources.languages_allowed.<원천 키>` = **원천 언어 칸의 표기 그대로**(원천마다 표기가 달라 대응표를 두지 않음 — 허용 목록이라 모르는 표기는 자동으로 밖). 첫 값(D2-0250 의 「한국어·영어」를 각 원천 표기로): `hf_aya: [kor, eng]`(칸 `language_code` — ISO 639-3; ㉠ 2026-10-29 전수: (Korean, kor) 361 · (English, eng) 4,194, 코드 70종), `hf_oasst2: [ko, en]`(칸 `lang` — ㉠ 메시지 ko 24 · en 64,513, 28종).
+- **판정(어댑터 표가 언어 칸을 정함 — 원천 이름을 코드에 두지 않음)**: `hf_sft_pairs` 는 모양 `inputs_targets` 의 `language_code`(다른 네 모양은 언어 칸이 없어 값을 주면 `param_not_applicable` — `inputs.schema_probe`), 레코드의 값 ∈ 목록이면 냄. `oasst2` 는 **assistant 레코드마다 루트부터 그 메시지까지 경로의 모든 발화 `lang` 이 목록 안**이어야 냄 — 대화 기록은 경로 전체가 학습 입력이 되므로 앞 발화 하나라도 다른 언어면 「한국어·영어만」이 깨짐(잎 메시지만 보는 안과의 차이 95건 ㉠: 경로 전부 ko·en 40,501 · 잎만 ko·en 40,596 / assistant 85,318). 값이 null·빈 문자열이면 밖. prompter 레코드는 지금처럼 기록을 내지 않음(`qa_records_without_output`).
+- **셈**: 목록 밖 레코드는 장부 `records_excluded.register_only_language`(text·qa 장부 — 판정이 레코드를 읽는 단계에서 일어남)와 measure `ingest.records_language_register_only`(both — raw 는 0, 언어를 보지 않고 넘김; null ⇔ `languages_allowed = null`). raw 행은 표시하지 않음(한 파일에 언어가 섞여 파일 단위 표시가 거짓이 됨). `qa_record_closure` 의 합에 이 칸을 더함.
+- **검사**: precheck `params.adapter_applicability`(hf_sft_pairs·oasst2 만), `params.schema`(빈 목록·문자열 아님 → `param_invalid`), `inputs.schema_probe`(언어 칸 있음). postcheck `ingest.qa_item_closure` 가 원천을 다시 읽어 언어 판정을 다시 하고(낸 기록 = 다시 고른 집합), `ingest.ledger_closure` ③ 이 칸 = measure. 새 검사·오류 이름 없음.
+- **배선**: recipe.yaml `register` 의 `hf_aya`·`hf_oasst2` run 에 `params_from_config: {languages_allowed: sources.languages_allowed.<원천>}` — ~~지금은 주석~~ **구현 커밋에서 풀림**(2026-10-29).
+- **닿지 않는 곳**: smoltalk2 의 aya 하위(Aya 질문을 Qwen3 가 답한 15,222 대화 — 질문이 다국어)에는 언어 칸이 없음(D2-0249 ⑤ 일탈) → ~~사람 물음 Q2-130~~ **닫힘 — 사람 결정 D2-0254 (라): 질문 글이 Aya 와 같으면 Aya 의 언어를 물려받음(계약 판 11 §16.4)**. 그 밖의 원천(dolly 영어 · YiSang·Magpie 한국어 · 안전 원천 · 되새김 문서)은 이 결정 밖이고 언어 칸은 기록만(§14.2 ⑨ 그대로).
+
+### 15.3 묶음 키 — graded 후보 본문(§5.2 표가 정본)
+
+- **결함(회차 1 표본 ㉡ data-engineer — `work/ingest-r1/de/square_check.py`·`nemo_check.py` 직접 확인)**: 키 재료가 kind 별 필수 **answer** 필드뿐이라 graded 는 `answer.grades`(위치·등급)만 들어가고 후보 본문(`prompt.options`)이 빠짐 → 질문·등급이 같고 응답이 다른 SQuARe·Nemotron 기록이 한 묶음이 됨.
+- **고침**: graded 는 키 재료에 `prompt.options` 의 후보 본문을 `src_pos` 순서로(공백 정규화 — 질문과 같은 규칙) 더함. `ingest.qa_triage_recheck` 가 같은 규칙으로 다시 계산.
+- **다른 꼴 점검**: preference = `answer.ranking` 에 후보 본문이 들어 있어 이미 갈림 · label(질문만 — Nemotron 질문만·SQuARe 질문) = 후보가 없어 질문·라벨이 같으면 같은 문항이 맞음 · dialogue = 발화 전부(§12.1) · free·summary·span·boolean = 답 본문이 키에 있음 · **choice 는 그대로**(정답 본문이 키에 있고 오답 보기만 빠짐 — 질문·정답이 같은 문항을 한 묶음으로 두는 편이 보존 누수 쪽으로 보수적; 결함 아님).
+- **영향**: 판 7 의 `trustbench`(graded)도 다음 실행부터 묶음이 갈릴 수 있음 — 승인 산출물은 그대로(다시 돌리지 않음, §14.6).
+
+### 15.4 실행 끝 화면 — 표본·등록만
+
+- **문안(정본 = `packages/pmodel-core/src/pmodel_core/spec/cli_ko.toml` `[screen.run]` 의 `sample_rows`·`sample_files`·`register_only`)**: 행 단위 표본이면 「표본 실행(<꼴>): 읽은 N / 전체 M 행 — 다음 단계 입력으로 못 씀 — status.sample.json」(M = 고른 파일의 원천 레코드 수 `records_in_sampled_files`, 파일 단위 표본이면 「파일 n / 전체 m 개」 꼴), 등록만 원천은 「등록만 — 문서·기록 0건(원본 목록에만 올림)」. `<꼴>` = `--sample` 값의 **정규형**(files|fraction 먼저, rows 나중 — 친 글자가 `rows:7,files:2` 여도 `files:2,rows:7`; D2-0253 ④, spine.md §5.4) — spine·shim 같은 꼴.
+- **채우는 법**: spine(`pmodel run`)은 도구 이름에 묶이지 않게 **공용 이름 규약** `<도구>.sample` measure 의 키 `files_sampled`·`files_located`·`records_read`·`records_in_sampled_files`(있는 것만)와 파라미터 `register_only` 로 채움(spine.md §4 R7 의 `<도구>.extrapolated_full` 규약과 같은 방식). 그래서 `ingest.sample` 에 `records_read`(고른 파일에서 읽은 레코드 수)를 더함. ingest 단독 shim(`python -m pmodel_ingest register`)도 실행 끝에 같은 문장을 냄(문장은 cli_ko.toml 문안을 따름 — 사본 대조는 구현 회차가 정함).
+
+### 15.5 열린 5건(test-engineer 회차 1) — 확정
+
+| # | 물음 | 확정 |
+|---|---|---|
+| ① | `register_only_subsets` 와 `out_of_scope_subsets` 가 겹칠 때 | precheck `params.subsets_known` · 오류 `param_not_applicable`(구현 그대로). 회복 문구에 두 키를 적음(tool.toml) |
+| ② | 선호 기록 `group_id` | §14.2 ⑪ 질문 해시(`<source>:q:<sha256(NFC(prompt) + "\n" + "") 앞 16자>`) — 구현 그대로, §14.3 ④ 에 적음 |
+| ③ | oasst2 경로를 원천에서 다시 만들어 대조 | **둠** — 새 이름 없이 `ingest.qa_item_closure` 에 얹음: postcheck 가 원천 메시지 행을 다시 읽어 assistant 기록마다 `parent_id` 사슬로 경로를 다시 만들고, 기록의 `dialogue.messages` 와 발화별 `src_id`·`role`·`text` 열이 같은지 **전수**(oasst2 는 13.5만 행 — 수 초). 글자 수 합 대조만으로는 같은 길이 발화의 순서 바꿈·바꿔치기를 못 잡음 |
+| ④ | `src_item_id` 꼴 | 원천 ID 가 있는 어댑터 = 그 ID 문자열(NFC, 겹침 접미사 없음 — 접미사는 기록 `id` 에만): oasst2 `message_id`, nemotron_safety `id`. 원천 ID 가 없는 어댑터 = `<rel>:<위치>`(§14.2 ②, 위치 1부터) — 구현 그대로 |
+| ⑤ | nemotron·square 의 열 확인이 첫·끝 파일만 | **의도 아님 — 모든 파일**로(파일 3~8개라 비용이 작음 — 판 5 의 「첫·끝」은 파일이 수천인 원천의 비용 규칙). square = 파일마다 배열 첫 원소 키, nemotron_safety·dolly(hf_sft_pairs jsonl) = 파일마다 첫 줄 키 |
+
+### 15.6 선언 변경 — 파일별(2026-10-29, 이 회차)
+
+| 파일 | 바꾼 것 |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version` 9 → 10(머리 v10 주석). `[parameters]` 에 `languages_allowed` **문안 한 줄**(판 9 와 같은 예외 — 구현이 `RegisterParams` 를 고쳐 재생성한 결과가 같아야 함). precheck 주석(`adapter_applicability`·`subsets_known`·`schema_probe`), postcheck 주석(`ledger_closure`·`qa_item_closure`·`qa_record_closure`), `[measures]` 주석(`ingest.ledger`·`ingest.sample`·`ingest.extrapolated_full`)과 새 measure `ingest.records_language_register_only`(both, null 목록 ⑨), `param_not_applicable` 회복 문구 |
+| `recipes/police/config.yaml` | 새 키 `sources.languages_allowed`(값 = 사람 결정 D2-0250 (가)), 외부 13종 머리 주석의 「언어로 거르지 않음」을 고침 |
+| `recipes/police/recipe.yaml` | `hf_aya`·`hf_oasst2` run 에 `languages_allowed` 배선 **주석**(구현 커밋이 풂) |
+| `recipes/police/sources.toml` | `hf_aya`·`hf_oasst2` adapter 줄 주석(언어 칸·판정) |
+| `packages/pmodel-core/src/pmodel_core/spec/cli_ko.toml` | `[screen.run]` 에 `sample_rows`·`sample_files`·`register_only` |
+| `docs/tools/spine.md` | §5.4 「표본 실행 공통 규약」 줄 — `--sample` 꼴 다섯·fraction 범위 0 < p ≤ 1·복합 꼴 한 줄 전달·끝 화면 공용 규약 |
+| `tools/ingest/README.md` | 「표본으로 먼저 돌리기」 절(원천 13행 명령 표) |
+| `packages/pmodel-core/.../types.toml` | 바꾸지 않음 |
+
+### 15.7 기존 산출물에 미치는 영향
+
+- 판 9 산출물은 회차 1 의 **표본 산출물뿐**(13원천, 하류 입력 불가) — 판 10 구현 뒤 **같은 표본을 다시 돌려** 보고하고(D2-0250 (나)), 전체 실행은 그 보고 뒤 사람 「진행」으로만. 판 7·8 승인 산출물은 불변이고 다시 돌리지 않음(§14.6 그대로 — `requires` 불변).
+
+### 15.8 시험 기준(test-engineer — 구현자와 따로)
+
+| # | 무엇 | 통과 기준 |
+|---|---|---|
+| T11 | 언어 허용 목록(Aya 꼴) | 언어 칸 값 셋(목록 안 둘·밖 하나) fixture → 기록 = 안 둘, 장부 `register_only_language` = 밖 수, ②③ 보존식, raw 행 수 그대로 |
+| T12 | 언어 허용 목록(oasst2 꼴) | 경로 중간 발화만 다른 언어인 잎 → 기록 없음(잎 언어가 목록 안이어도), prompter 는 여전히 `qa_records_without_output` |
+| T13 | 음성 대조 | `languages_allowed` 를 replay·hf_sft_chat(판 11: `language_index` 없이 — §16.8 T28) 에 → `param_not_applicable`; dolly 꼴(언어 칸 없는 모양)에 → `param_not_applicable`; 빈 목록 → `param_invalid`; 구현에서 언어 판정을 끈 변이 → `qa_item_closure` 실패 |
+| T14 | graded 묶음 | 질문·등급 같고 응답 다른 두 기록 → `dup_group` 다름(null), 응답까지 같으면 같음; choice 는 오답 보기만 다르면 같은 묶음 그대로 |
+| T15 | 낸 레코드 | 지문 없는 QA 원천(aya 꼴)의 text 장부 `records_emitted = 0`·`units_emitted = {documents: 0}`, qa 장부는 문서 또는 기록을 낸 레코드 수(문서만 내는 레코드 포함 — §12.5); 모든 장부에 `register_only_language` 키(raw 0) |
+| T16 | 외삽 | 행 단위 표본에서 raw `multiplier = 1 / byte_ratio`(레코드 비 없음), qa `peak_rss_mb = rss_base_mb + (표본 peak − rss_base_mb) × multiplier`(상수로 대조), `rss_base_mb ≤ 표본 peak` |
+| T17 | oasst2 경로 대조 | 경로 안 같은 길이 두 발화의 순서를 바꾼 변이 → `qa_item_closure` 실패(회차 1 의 xfail strict 탐침을 통과 시험으로) |
+| T18 | 열 확인 | square·nemotron 꼴에서 **가운데 파일**의 열을 깨뜨린 fixture → `input_schema_mismatch` |
+| T19 | 끝 화면 | 표본 실행 끝에 `sample_rows` 문장(읽은 N·전체 M = measure 값), 등록만 원천 끝에 `register_only` 문장 — spine·shim 둘 다 |
+
+### 15.9 구현 단위(구현자 몫)
+
+| 자리 | 할 일 |
+|---|---|
+| `register.py` | 계약 판 상수 9 → 10. 단계마다 `rss_base_mb` 를 잴 자리(§12.4) |
+| `params.py` | `languages_allowed`(list[str] ≥ 1 · null), adapters 사본, `toolspec --write` 재생성(tool.toml 문안과 같게) |
+| `checks.py` | `adapter_applicability`(languages_allowed), `schema_probe`(square·nemotron·hf_sft_pairs jsonl 모든 파일 · 언어 칸) |
+| `adapters/hfdata.py`·`hfflow.py` | 언어 판정(hf_sft_pairs `language_code` · oasst2 경로 모든 발화), text id 집합 직후 고수위 |
+| `qa.py`·`qachecks.py` | `dup_key` 의 graded 후보 본문, `qa_item_closure` 의 경로 재구성·언어 재판정, `qa_record_closure` 합 |
+| `ledger.py` | `records_emitted` 한 뜻(qa 어댑터 text 장부 예외 제거), 사유 `register_only_language`, `extrapolate` 새 식·키 |
+| `source_set.py` | `ingest.sample.records_read` |
+| `cli.py` | 실행 끝 문장(표본·등록만) |
+| `errors.py`·`meaning.py` | 회복 문구·measure 주석 사본(`toolspec --write`) |
+| `recipe.yaml` | `hf_aya`·`hf_oasst2` 배선 주석을 풂(같은 커밋) |
+| spine | §15.10 |
+
+### 15.10 영향받는 도구
+
+- **ingest**(§15.9), **spine**(`cli._sample` 꼴 다섯·fraction 0 < p ≤ 1, `runner._sample_opt` 가 복합 꼴을 `--sample files:1,rows:2000` 한 줄로, `[screen.run]` 끝 화면 세 문장을 `<도구>.sample`·`register_only` 로 채움 — spine.md §5.4), **prep**(이 두 원천의 다른 언어 기록이 더는 오지 않음 — prep 계약이 언어 거름을 둘 일 없음; smoltalk2 aya 하위는 Q2-130), **pbench·mix**(graded 묶음이 갈려 split-aware 묶음 수가 늘 수 있음 — 입력 검사는 그대로).
+
+### 15.11 구현 메모(tool-builder, 2026-10-29 — 계약 판 10 구현 회차)
+
+**바꾼 곳**: `params.py`(`languages_allowed`·`LANGUAGE_ADAPTERS`), `checks.py`(`adapter_applicability`·`languages_column_probe`·`hf_schema_probe` 모든 파일·`language_measure_problems`·text 낸 레코드 재계산), `adapters/hfdata.py`(`lang_ok`·`oasst_records(languages=)`), `hfflow.py`(언어 판정·census `language_excluded`/`docs_records`·`oasst_path_problems`), `qa.py`(graded `dup_key`), `qachecks.py`(`qa_item_closure` 경로 재구성·`qa_record_closure` 언어 합), `qaflow.py`(text 단계 낸 레코드 = 문서를 낸 레코드), `ledger.py`(`extrapolate` 새 식·`register_only_language`), `register.py`(판 상수 10·단계별 `rss_base_mb`·측정), `source_set.py`(`ingest.sample.records_read`), `cli.py`(`SCREEN_RUN`·`end_screen_lines`), `errors.py`·`meaning.py`(`toolspec --sync-copies`), `recipe.yaml`(hf_aya·hf_oasst2 배선 주석을 풂).
+
+**설계 범위 안의 결정**(조율자 확인 요청)
+1. text 장부의 `register_only_language` — `hf_sft_pairs` 의 문서 없는 모양(Aya 꼴)도 text 단계가 **언어 칸만 읽어**(열 하나) 같은 수를 셈(contract 문안 「text·qa 장부」). 읽는 비용은 열 하나.
+2. **→ 닫힘: D2-0253 ①**(qa 장부 = 문서 또는 QA 기록을 낸 레코드 — 아래 구현 그대로, §12.5 문안을 그렇게 고침). `records_emitted` 한 뜻 — QA 어댑터의 **text** 단계만 「문서를 낸 레코드」로 바꿈(예외 제거). **qa 단계**는 그대로 두었다: p115 SbL 파일·형사/행정 CSV·019 XML 처럼 문서만 내는 레코드가 qa 장부에서 여전히 「낸 레코드」로 셈 — tool.toml 의 `qa_records_without_output`(「문항도 문서도 내지 않은」)·`qa_record_closure`(「문서 또는 QA 기록을 하나 이상 낸 레코드」) 문안이 그렇게 남아 있어서. §12.5 「qa = QA 기록을 낸 레코드」 와 글자 그대로 맞추려면 그 두 문안과 `qa_records_without_output` 의 뜻을 함께 고쳐야 함(→ 계약 질문).
+3. `rss_base_mb` 는 표본 peak 를 넘지 않게 눌러 적음(`min(기저, peak)`) — 단계 안에서 고수위가 줄 수 없어 평소엔 같지만 단계 사이 getrusage 자식 값 때문에 방어.
+4. `languages_allowed` 가 있는데 `hf_sft_pairs` 의 원천 모양에 언어 열이 없으면 `inputs.schema_probe` 항목이 **`param_not_applicable`** 로 멈춤(같은 항목의 형식 문제는 `input_schema_mismatch`).
+5. `hf_sft_pairs` census 가 깨진 줄(BadRecord)을 형식 밖 레코드로 셈(제품 청크와 같게 — 판 9 census 는 낸 레코드로 셌음).
+6. 실행 끝 문장의 수는 천 단위 구분 없이 정수 그대로(measure 값과 글자 대조 가능). 사본 `cli.SCREEN_RUN` 은 `tests/unit/test_hf_impl_selfcheck.py` 가 cli_ko.toml 과 글자 그대로 대조.
+
+**검증**: 합성 13원천 끝까지·두 번 같은 content_id(31 산출물)·`--stop-after-chunks` 로 죽였다 재개(Aya·oasst2) 같은 content_id·음성 대조(언어 판정을 끈 변이 — Aya text/ oasst2 qa 둘 다 postcheck 실패, oasst2 경로 맞바꿈 — `oasst_path_problems` 실패). 실제 원천 Aya `--sample rows:2000`: 읽은 3,750 중 298 만 냄(독립 재계산 kor 5 + eng 43 + 시험 파일 eng 250 = 298), 등록만 3,452, 외삽 `multiplier` 54.43(= 204,112 / 3,750).
+
+## 16. 계약 판 11 — 표본 전용 잠금·외삽 판 11·언어 물려받기·끝 화면 두 줄(ingest 회차 3, 2026-10-29 — 구현됨)
+
+> **상태(2026-10-29 — 구현됨)**: ~~확정 문안, 구현 전~~. 선언(tool.toml 판 11, config `sources.full_run_approval`, config.local.yaml.example 예시, cli_ko.toml 끝 화면 두 줄, spine.md §5.18.5)과 구현(§16.11 — recipe.yaml 13 run 배선·smoltalk2 `languages_allowed`·sources.toml `language_index` 를 풂, spine 원천 키 전달 목록에 `language_index`)이 들어감. 남은 것: 상태 파일 키 이름 고침(§16.3 — 구현 대기)·spine 의 승인 판정 다음 명령(§16.2 — spine-builder)·판 11 표본 13원천 재실행 보고와 합격 기준(§16.3) 측정. **전체 수집은 이 회차 보고 뒤 사람 「진행」에만**(D2-0254 (마)).
+> **근거**: 사람 결정 D2-0254(2026-10-29 「추천대로, 진행」 — 잠금·메모리 식 재검증·oasst2 영어 보조·언어 물려받기(Q2-130 닫힘)·전체는 사람 「진행」 뒤), 설계 결정 D2-0255(이 판 문안), data-engineer 회차 2 점검(`work/ingest-r2/de/` — 이 회차에 `fullcmp.py`·`memcost10.py`·`overhead.py`·`estimate10.py`·`full_lang.py` 를 다시 돌려 ㉠ 으로 씀).
+> **정본 자리**: 외삽 식은 §12.4 에서 고침(이 절은 까닭·합격 기준만). 잠금 판정·오류 문구·measure 키는 tool.toml 이 정본(여기 되풀이하지 않음).
+
+### 16.1 범위
+
+| # | 무엇 | 정본 | 산출물 바이트가 바뀌나 |
+|---|---|---|---|
+| 1 | 판 9 어댑터 여섯의 「표본 전용」 잠금 `full_run_approval` | tool.toml precheck `params.full_run_approved`·이 절 §16.2 | 아니오(`cache_ignore` — 기록은 `logs/run_context.json`) |
+| 2 | 외삽 판 11(지금 상주 메모리·행 길이 보정·고정 몫) | §12.4 | 아니오(measures) |
+| 3 | 후검사·실행 전체 예상을 run 상태 파일에 | §16.3 | 아니오(산출물 밖) |
+| 4 | 언어 물려받기 `language_index`(smoltalk2 aya 하위) | §16.4 | **예** — smoltalk2 qa(aya 하위 대화 기록이 등록만으로) |
+| 5 | 끝 화면 `language_register_only`·`sample_estimate` | §16.5 | 아니오 |
+
+contract_version 10 → 11(4 때문 — 「출력 규칙을 바꾸면 올림」).
+
+### 16.2 표본 전용 잠금 — 사람 결정 D2-0254 (가)
+
+- **메커니즘(D2-0255 ①)**: 파라미터 `full_run_approval` + precheck `params.full_run_approved` + 오류 `full_run_not_approved` — **hwp2md·pdf2md 와 같은 이름·같은 꼴**(`D2-NNNN@<표본 id 앞 12자>`)·같은 자리(이 기계의 config.local.yaml, 배포 config 는 null). 운영자가 승인 장치 하나만 배우면 됨. 판정 네 조건(ⓐ 표본 실행 산출물 ⓑ 같은 원천 ⓒ sample·캐시 키 밖 키를 뺀 params 가 같음 ⓓ 지금 도구로 다시 계산한 derivation_key 가 같음 = 같은 계약 판·같은 소스)은 tool.toml precheck 주석이 정본. 가리키는 표본 = 그 run 의 **원본 목록(raw) 표본 산출물**(모든 run 이 raw 를 냄 — text·qa 는 같은 실행 안의 raw 를 parent 로 씀).
+- **걸리는 범위 = 판 9 어댑터 여섯**(replay·oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety — 13원천이 정확히 이 여섯을 씀, ㉠ recipe.yaml). 원천 이름을 코드에 두지 않음. 옛 원천(law·precedent·AI Hub·PDF)은 그대로 — 그 어댑터에 값이 있으면 `param_not_applicable`.
+- **도구 단독 명령(shim)에서도**: shim 이 레시피 run 의 `params_from_config` 로 config(.local) 값을 싣고 같은 precheck 를 돌림 — spine 없이도 잠김. 레시피 배선(13 run 의 `full_run_approval: sources.full_run_approval.<원천>`)은 구현 커밋에서 풂(2026-10-29). 배선이 없어도 판 11 코드는 어댑터로 잠금 — 배선은 값을 실어 나르는 길.
+- **spine 쪽**: tool.toml `[run].approval_param = "full_run_approval"`(spine.md §5.18.5 장치 그대로 — `load_tool` 조건 「`[parameters]`·`cache_ignore` 에 있음」을 이 판이 채움). spine 은 레시피가 그 키를 실은 run 만 봄(`runner._gap`) → 13 run 만 「사람 승인 대기」.
+  - **정본 순서(2026-10-29 감사 RP14 뒤, D2-0255 ⑦)**: spine 은 **승인 판정을 실행 규약 검사보다 먼저** 함(지금 `runner._execute` 그대로 — 승인 대기가 「도구가 아직 spine 으로 안 뜸」보다 사람에게 먼저 알릴 일). 단 그 도구에 `[run].protocol` 이 없으면 승인 대기의 **다음 명령을 `pmodel run …` 으로 내지 않고** `tool_protocol_missing` 과 같은 안내(도구 문서 1절의 단독 명령 자리 — ingest 는 §1 표의 「일반 분야 13원천」 줄 → README 「표본으로 먼저 돌리기」 표의 그 원천 줄)를 냄 — spine.md §5.18.2 「거부될 명령을 권하지 않음」. spine 은 원천별 표본 꼴(`rows:500`·`files:1,rows:2000` 등)을 사본으로 두지 않음(정본은 README 표 한 곳). ~~이 줄의 옛 문안 「ingest 가 spine 실행 규약을 받기 전에는 `pmodel run register` 가 `tool_protocol_missing` 으로 먼저 멈춤」~~ 은 바뀐 순서와 어긋나 고침.
+  - **알려진 한계**: shim 이 만든 표본은 spine 의 실행 기록(attempt)이 아니라서 `pmodel status`·`next` 는 그 run 을 「표본 없음」으로 봄 — 승인 대기 안내가 「표본부터」로 나와도 README 표의 표본을 이미 돌렸다면 그 산출물(`output/ingest/<원천>-raw/<id 12자>`)로 승인하면 됨. ingest 가 실행 규약을 받는 회차에 풀림.
+- **버린 안**: ① 레시피 `sample_only: true` — 「언제나 표본만」(승인으로 풀 길이 없음)이라 결정 「승인 없이는」과 다름, 또 register 단계 전체(옛 원천 포함)에 걸림 ② config 불리언 잠금 키 — 무엇을 보고 승인했는지가 값에 묶이지 않음(코드가 바뀐 뒤에도 풀린 채) ③ 값에 날짜·이름을 적는 꼴 — 날짜·결정자는 결정 번호가 가리키는 장부 행이 이미 가짐(한 곳), 표본 id 가 「무엇을 보고」를 묶음.
+- **검증용 전체 실행(D2-0254 (나))**: §16.3 의 작은 원천 넷의 전체 실행은 그 결정이 승인한 실행 — 작업 영역의 레시피 사본(config.local.yaml)에 `D2-0254@<그 원천 표본 raw id 12자>` 를 적어 돌림. 나머지 9원천의 전체 실행은 (마)대로 사람 「진행」 뒤.
+
+### 16.3 외삽 판 11·후검사 시간·합격 기준 — 사람 결정 D2-0254 (나)
+
+- **식**: §12.4 「외삽 식(계약 판 11)」이 정본(판 12 부터 시간만 — 메모리 몫은 §17.2 로 뺌; ~~지금 상주 메모리 증가분 × 배율 × 작업 여유 + 기저,~~ 행 길이 보정, 고정 몫).
+- **후검사 시간 — 따로 냄(D2-0255 ②)**: 회차 2 표본 13원천에서 실행 전체 시간 중 단계 밖 몫(기동·사전 점검·후검사)이 단계 시간보다 큰 원천이 있음 — SQuARe 25 초 중 단계 7.4 초, FineWeb-2 한국어 25 초 중 9.3 초, Nemotron 안전 4 초 중 1.8 초(㉠ `overhead.py` — 실행 전체는 `/usr/bin/time`, 단계는 measures). measure 주석에 「단계 시간만」이라 적는 것만으로는 사람이 받는 「전체 실행 예상」이 반 이하로 나옴. measures.json 에 넣지 않는 까닭: measures.json 은 후검사 **전에** 쓰고 후검사가 그 파일을 검사함 — 뒤에 덧쓰면 검사받지 않은 값이 됨. 그래서 **run 상태 파일**(산출물 밖 — `status.sample.json`·`status.json`, content 밖)에:
+  - **이름(2026-10-29 감사 RP21 뒤 고침, D2-0255 ⑦ — 구현됨)**: measure 쪽의 `extrapolated_full`·`fixed_seconds`(한 단계 안 — 표본 크기와 무관한 몫)와 뜻이 달라 상태 파일 쪽 이름을 바꿈 — ~~`timings.fixed_seconds`~~ → **`timings.outside_stage_seconds`**(단계 밖 몫: 기동·레시피 해석·사전 점검·캐시 조회), ~~상태 파일 `extrapolated_full`~~ → **`run_estimate`**(실행 전체 예상). 아래 문안은 새 이름으로 씀. 끝 화면 문안의 자리 이름 `{fixed}` 는 cli_ko 글이 이미 「기동·사전 점검」이라 그대로 둠(채우는 값만 `outside_stage_seconds`).
+  - `timings` = `{raw|text|qa: {stage_seconds, postcheck_seconds}, outside_stage_seconds}` — `stage_seconds` = 그 산출물의 `ingest.wall_seconds`, `postcheck_seconds` = 그 산출물 후검사 시간, `outside_stage_seconds` = `seconds − Σ(stage_seconds + postcheck_seconds)`(기동·레시피 해석·사전 점검·캐시 조회, 0 아래면 0). 표본·전체 모두. **캐시 재사용 산출물**은 이번 실행이 쓴 시간이 아니므로 두 칸 null(0 이 아님 — 「없음」) 이고 합에서 0 으로 셈 → 그 산출물의 재사용 대조 시간은 `outside_stage_seconds` 에 듦(D2-0255 ⑥).
+  - 표본 실행만 `run_estimate` = `{wall_seconds}`(판 12 — ~~`peak_rss_mb`~~ 를 뺌, §17.2) — `wall_seconds = outside_stage_seconds + Σ_단계 (그 단계 measures 의 extrapolated_full.wall_seconds + postcheck_seconds × 그 단계 multiplier)`(후검사는 고른 원천을 다시 읽어 표본 크기에 비례), ~~`peak_rss_mb` = 단계 외삽 peak 의 최대(마지막 단계 값 — §12.4 ①로 이미 최대)~~(판 12 에서 뺌). 끝 화면 `sample_estimate` 줄이 이 값을 냄(§16.5). 재사용 산출물은 단계 항(그 measures 의 외삽 시간)은 더하고 후검사 항은 뺌(그 실행에서 잰 후검사 시간이 없음 — 그만큼 작게 나옴; 정확한 예상이 필요하면 새 표본으로).
+  - spine 의 끝난 뒤 2배 대조는 measures 끼리(단계 시간 대 단계 시간 — 같은 자)라 그대로. spine 의 **실행 중** 한계(경과 시간 대 단계 외삽)는 단계 밖 몫이 빠진 값과 비교하므로, ingest 가 실행 규약을 받는 회차에 상태 파일의 `run_estimate.wall_seconds` 를 읽게 고칠 일(spine 몫, 그때 — §16.10).
+- **합격 기준(data-engineer 가 재고, test-engineer 가 T30 으로 묶음)**:
+  - **원천 넷**: `hf_dolly15k`·`hf_nemotron_safety_ko`·`hf_oasst2` + **`hf_aya`**(작업 여유 1.3 을 정하는 데 쓰지 않은 원천 — 같은 셋으로 정하고 같은 셋으로 재면 순환). 표본 = `tools/ingest/README.md` 「표본으로 먼저 돌리기」 표의 같은 꼴(회차 2 재실행과 같음), 전체 = 같은 명령에서 `--sample` 만 뺌(승인 값 §16.2). 같은 기계·**같은 워커 수**(`num_workers` 를 양쪽에 같은 값으로 적어 대조 — 시간도 워커 수에 따라 달라짐; ~~메모리 예상은 워커 수에 따라 크게 달라짐: smoltalk2 표본 한 프로세스 최대 워커 기본 11.8 GB 대 워커 1 5.5 GB ㉢ 조율자 전달~~ 판 12 에서 메모리 대조를 뺌)·**판 12 코드**(~~판 11 코드~~).
+  - **대조 짝**: 단계마다(raw·text·qa) ~~표본의 `extrapolated_full.peak_rss_mb` 대 전체의 `ingest.peak_rss_mb`~~(판 12 에서 뺌), 표본의 `extrapolated_full.wall_seconds` 대 전체의 `ingest.wall_seconds`; 실행 전체는 표본 상태 파일의 `run_estimate.wall_seconds` 대 전체 상태 파일의 `seconds`.
+  - **통과**: ~~메모리 |외삽 − 실측| ≤ 0.30 × 실측(모든 단계).~~(판 12 에서 뺌 — D2-0256) 시간 |외삽 − 실측| ≤ max(0.30 × 실측, 2 초)(raw 처럼 1 초 안팎인 단계는 절대 2 초로).
+  - **실패하면**: 계수를 코드에서 맞추지 않음 — 원천 × 단계마다 배율·단계 시간·후검사 시간·실측을 계약 담당에게 돌려 §12.4 를 고침(~~기저·증가분·작업 여유~~ — 판 12 에서 메모리 몫을 뺌). 큰 원천(FineWeb 등)은 이 기준으로 재지 않음 — 그 전체 실행 때 2배 알림이 자리.
+
+### 16.4 언어 물려받기 — 사람 결정 D2-0254 (라)(Q2-130 닫힘)
+
+- **메커니즘(D2-0255 ③)**: sources.toml `hf_smoltalk2_qwen3` 행의 새 키 **`language_index`** = `{paths, sha256, key_column, language_column, subsets}`(값 = Aya 의 두 parquet·sha256 ㉠ 2026-10-29 `sha256sum`·`inputs`·`language_code`·`[aya_dataset_Qwen3_32B_think]` — 구현 커밋에서 풂, spine·shim 의 원천 키 전달 목록이 받음 2026-10-29). 허용 목록은 recipe.yaml 의 그 run 이 **config `sources.languages_allowed.hf_aya` 를 그대로 가리킴**(Aya 의 언어를 물려받으므로 값 한 곳 — 따로 키를 두지 않음). split 색인·메타 색인처럼 파일 sha256 을 원천 항목에 박아 캐시 키에 넣음(색인 원천이 바뀌면 이 원천 산출물도 새로).
+- **판정**: 대상 하위의 대화 레코드마다 **첫 사용자 발화**(NFC)를 색인에서 찾음. 색인 = `paths` 파일들의 `key_column` 글(NFC) → `language_column` 값 집합(null·빈 문자열도 값 하나로 — 목록 밖). **냄 ⇔ 색인에 있고 그 값 전부가 `languages_allowed` 안**. 그 밖은 등록만(장부 `register_only_language`, measure `ingest.records_language_register_only` — §15.2 와 같은 칸):
+  - **일치 없음 → 등록만**(설계 범위, D2-0255 ③): 원천이 적은 언어를 물려받지 못하면 언어를 모르는 것이고, 허용 목록은 모르는 값을 밖에 둠(§15.2 의 null·빈 문자열 규칙과 같음) — 내용으로 언어를 짐작하지 않음.
+  - **같은 글이 여러 언어**: 전부 목록 안이어야 냄 — 하나라도 밖이면 「한국어·영어만」이 깨질 수 있음.
+  - **사용자 발화가 없는 레코드**: 일치 없음과 같음.
+  - **정규화 범위 = 양쪽 NFC 만**(공백 접기·앞뒤 자르기 없음): ㉠ 2026-10-29(`work/ingest-r3/cd/ayamatch.py`): 15,222 대화가 모두 사용자 발화 하나, 글자 그대로·NFC 모두 하나로 일치 15,199·여러 언어 23·일치 없음 0; 공백 접기·앞뒤 자르기는 여러 언어가 26 으로 늘기만 함.
+  - **대상 밖 하위**(tulu 선호·등록만 하위)는 언어를 보지 않음 — D2-0250·D2-0254 의 범위 밖.
+  - 색인은 글 대신 `sha256(NFC 글의 UTF-8)` 를 키로 둬도 됨(Aya 204,112행 — 같은 판정, 메모리 작음). 색인 짓기 시간 = 외삽 `fixed_seconds`(~~메모리는 기저에 듦~~ — 판 12 에서 메모리 외삽을 뺌, §17.2).
+- **결과(㉠ 위 실측)**: 언어 = 포르투갈어 8,980·스페인어 3,835·프랑스어 1,413·이탈리아어 731·독일어 240 + 두 언어 23(프랑스어·스페인어 12 · 포르투갈어·스페인어 8 · 그리스어·이탈리아어 2 · 프랑스어·말라가시어 1) — **한국어·영어 0** → aya 하위 15,222 전부 등록만, smoltalk2 qa 는 tulu 선호 쌍만 남음. 데이터 계획의 그 몫이 비는 것은 사람 물음 **Q2-131**(추천: 그대로 비움 — 사람 저작 재료가 채움).
+- **버린 안**: 하위 통째 등록만(`register_only_subsets` 에 넣기) — 지금 결과는 같고 더 싸지만, 결정 문장이 「같으면 물려받음」(레코드 단위)이고 원천 판이 바뀌어 한국어·영어 질문이 생기면 결과가 달라짐; 판정 근거(일치 수)를 measure 로 남기는 쪽.
+- **검사**: precheck `inputs.language_index`(파일·sha256·열·짝 파라미터 — tool.toml), `params.subsets_known`(대상 하위 이름), `params.adapter_applicability`(hf_sft_chat 의 `languages_allowed` 는 `language_index` 와 함께만). postcheck `ingest.qa_item_closure` ③(색인을 따로 다시 지어 재판정), `ingest.ledger_closure`(칸 = measure). 새 measure `ingest.qa_language_index`(qa 쪽, null ⇔ `language_index` = null — 닫힌 목록 ⑩). 새 오류 `language_index_changed`(색인 파일 sha256 다름 — split·메타 색인과 같은 꼴; 이름을 넓혀 재사용하지 않은 까닭: 회복 문구가 가리키는 파일·키가 다름).
+
+### 16.5 끝 화면 두 줄
+
+- 문안 정본 = cli_ko.toml `[screen.run]` 의 `language_register_only`·`sample_estimate`.
+- `language_register_only`: `ingest.records_language_register_only` 가 null 이 아닌 run(표본·전체 모두) — qa 산출물 값, qa 가 없거나 그 값이 null 이면 text(같은 run 은 두 단계의 `languages_allowed` 가 같아 qa 가 null 이면 text 도 null — 내려가도 결과가 같음, 구현 그대로)(예 Aya 표본 3,452 ㉡ §15.11 구현 메모 — 판 11 재실행 값으로 대조). spine 은 공용 이름 규약 `<도구>.records_language_register_only` 로 채움(`<도구>.sample` 규약과 같은 방식).
+- **줄 순서**: `sample_rows`|`sample_files` → `register_only` → `language_register_only` → `sample_estimate`(D2-0255 ⑥).
+- `sample_estimate`: 표본 실행 끝에 상태 파일 `run_estimate`(§16.3)·`timings.outside_stage_seconds` 로 채움(판 12: 시간만 — 메모리 문구를 뺌, §17.2) — ~~메모리는 **「한 프로세스 최대」**(본 프로세스·워커 각각의 최대 중 가장 큰 하나 — 합 아님)라고 문장에 이름을 붙임.~~ 숫자는 정수(초 — ~~MB~~ 판 12, 천 단위 구분 없음 — §15.11 ⑥ 과 같음) — 상태 파일의 값(소수 한 자리)을 파이썬 `round()` 로(가장 가까운 정수, 꼭 .5 면 짝수 쪽). spine 쪽은 ingest 실행 규약 회차에 상태 파일을 읽게 될 때(§16.10).
+
+### 16.6 선언 변경 — 파일별(2026-10-29, 이 회차)
+
+| 파일 | 바꾼 것 |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version` 10 → 11(머리 v11 주석), `cache_ignore` 에 `full_run_approval`, 새 `[run].approval_param`, `[parameters]` **문안 세 줄**(`full_run_approval`·`language_index` 더함, `languages_allowed` 의 adapters·doc — 판 9·10 과 같은 예외: 재생성 결과가 같아야 함), precheck `params.full_run_approved`·`inputs.language_index`(+ `adapter_applicability` 주석), postcheck `qa_item_closure` ③ 주석, `[measures]` 주석(`sample`·`extrapolated_full`·`peak_rss_mb`·`wall_seconds`)과 새 `ingest.qa_language_index`(qa_side, null 목록 ⑩), 오류 `full_run_not_approved`·`language_index_changed` |
+| `recipes/police/config.yaml` | 새 `sources.full_run_approval.<13원천>: null`, `hf_oasst2`·`hf_smoltalk2_qwen3` 켜기 주석(영어 보조 · 언어 물려받기), `languages_allowed` 주석 |
+| `recipes/police/config.local.yaml.example` | 승인 값 예시 줄(주석) |
+| `recipes/police/recipe.yaml` | 13 run 의 `full_run_approval` 배선, smoltalk2 run 의 `languages_allowed: sources.languages_allowed.hf_aya`(계약 회차에 주석으로 넣고 구현 커밋이 풂), 블록 머리 한 줄 |
+| `recipes/police/sources.toml` | `hf_oasst2` 쓰임 주석, `hf_smoltalk2_qwen3` 의 `language_index`(같은 방식으로 구현 커밋이 풂) |
+| `packages/pmodel-core/src/pmodel_core/spec/cli_ko.toml` | `[screen.run]` 에 `language_register_only`·`sample_estimate` |
+| `docs/tools/spine.md` | §5.18.5 선언 줄에 ingest |
+| `packages/pmodel-core/.../types.toml` | 바꾸지 않음(qa_jsonl 모양·사유 닫힌 목록 그대로 — 언어 거름은 「등록만」의 확장) |
+
+### 16.7 기존 산출물에 미치는 영향
+
+- 판 10 산출물은 13원천 **표본뿐**(하류 입력 불가) — 판 11 은 키가 달라 재사용되지 않음. 구현 뒤 **13원천 표본을 다시 돌려** 보고하고, 사람은 **그 판 11 표본의 raw id** 로 승인함(§16.2 ⓓ — 판 10 표본으로는 승인되지 않음).
+- smoltalk2 qa: aya 하위 대화 기록 15,222 → 0(등록만), tulu 선호 쌍 그대로. 나머지 12원천의 기록 바이트는 판 10 과 같아야 함(계약 판·params 만 다름) — 재실행 보고에서 기록 해시로 대조.
+- 판 7·8 승인 산출물 불변, 다시 돌리지 않음(`requires` 불변, §14.6 그대로).
+
+### 16.8 시험 기준(test-engineer — 구현자와 따로)
+
+| # | 무엇 | 통과 기준 |
+|---|---|---|
+| T20 | 잠금 범위 | 판 9 어댑터 합성 원천·`sample = null`·승인 null → precheck `full_run_not_approved`(끝 코드 2, status.json failures 의 item `params.full_run_approved`); 같은 조건의 옛 어댑터(law) → 통과; 같은 원천 `--sample` → 통과 |
+| T21 | 승인 판정 | 그 원천 표본 raw id 로 승인 → 통과; 음성 다섯 — 없는 id · 전체 실행 산출물 id · 다른 원천 표본 · `languages_allowed` 를 바꾼 뒤 · 도구 소스 digest 가 다른 표본(흉내) → 각각 `full_run_not_approved`(메시지에 이유); 꼴 틀림 → `param_invalid`; 옛 어댑터에 값 → `param_not_applicable`; 승인 값만 바꾼 두 실행 → 같은 content_id(`cache_ignore`) |
+| T22 | shim | `python -m pmodel_ingest register --recipe …`(레시피 배선, config null) → 거부; 작업 레시피 config.local.yaml 에 값 → 통과; `--precheck-only` 는 같은 항목을 알림 |
+| T23 | spine 로드 | ingest tool.toml `load_tool` 문제 0(`[run].approval_param` 이 `[parameters]`·`cache_ignore` 에 있음); 레시피가 그 키를 실은 run 만 `human_input_needed`(SC-07 꼴), 싣지 않은 옛 run 은 해당 없음 |
+| T24 | 외삽 식 | 합성 표본에서 measure 값으로 §12.4 식을 다시 셈(상수 대조): `peak_rss_mb = max(앞 단계 외삽, 표본 peak, 기저 + 증가분 × multiplier × work_factor + 샤드 몫)`, `rss_delta_mb ≥ 0`, qa `work_factor = 1.3`·그 밖 1.0, `fixed_seconds ≤ wall_seconds`, basis 갈래 셋(+`+hw`) |
+| T25 | 행 길이 보정 | 앞 행이 짧은 합성 parquet(행 그룹 여럿) `rows_per_file` 표본 → `q` = 행 바이트 비(레코드 비와 다름), 일부만 읽은 행 그룹 안분; jsonl 꼴 = 줄 바이트; JSON 배열(square 꼴) → 두 키 null·레코드 비 |
+| T26 | 상태 파일 | 표본 `status.sample.json` 에 `timings`·`run_estimate`(감사 RP21 뒤 이름), `outside_stage_seconds + Σ(외삽 단계 + 후검사 × 배율) = run_estimate.wall_seconds`; 전체 `status.json` 에는 `timings` 만; 산출물 content_id 에 영향 없음 |
+| T27 | 언어 물려받기 | 합성 색인(글: 목록 안 · 밖 · 두 언어(안+밖)) + 대상 하위 대화(일치 셋 · 일치 없음 · NFD 꼴(NFC 로 일치) · 앞뒤 공백만 다름(일치 안 함)) → 기록 = 「안」·「NFD 꼴」 둘; `qa_language_index` 칸 = 다시 센 값; 장부 보존식; 대상 밖 하위는 판정 안 함 |
+| T28 | 음성 대조 | 색인 sha256 틀림 → `language_index_changed`; 열 없음 → `input_schema_mismatch`; `language_index` 만(목록 없음)·hf_sft_chat 에 `languages_allowed` 만 → `param_not_applicable`; 다른 어댑터에 `language_index` → `param_not_applicable`; 판정을 끈 변이 → `qa_item_closure` 실패 |
+| T29 | 끝 화면 | Aya 꼴 실행 끝 `language_register_only` 줄의 n = measure 값(표본·전체); 표본 끝 `sample_estimate` 줄 = 상태 파일 값; 사본(`cli.SCREEN_RUN`) ↔ cli_ko.toml 글자 대조 |
+| T30 | 합격 기준(실제 원천 — data-engineer) | §16.3 의 원천 넷 × 단계 · 실행 전체가 기준 안 |
+
+### 16.9 구현 단위(구현자 몫)
+
+| 자리 | 할 일 |
+|---|---|
+| `register.py` | 판 상수 10 → 11. 지금 상주 메모리 자(`/proc/self/statm`, 없으면 고수위 + basis `+hw`)·단계별 기저/증가분 잴 자리(§12.4), 후검사 시간 재기 |
+| `params.py` | `full_run_approval`(꼴 `^D2-[0-9]{4}@[0-9a-f]{12}$`)·`language_index`·`languages_allowed` adapters, `CACHE_IGNORE` 사본, `toolspec --write` 재생성(tool.toml 문안과 같게) |
+| `checks.py` | `params.full_run_approved`(ⓐ~ⓓ — derivation_key 재계산은 기존 키 함수로), `inputs.language_index`, `adapter_applicability`·`subsets_known` 확장 |
+| `adapters/hfdata.py`·`hfflow.py` | 색인 짓기(고정 몫 — 시간을 `fixed_seconds` 로), hf_sft_chat 대상 하위의 판정, census 칸 |
+| `qachecks.py` | `qa_item_closure` ③(색인을 따로 지어 재판정 — 제품 함수와 따로 적은 판정) |
+| `ledger.py` | `extrapolate` 판 11 식·키(`fixed_seconds`·`rss_delta_mb`·`work_factor`), 행 바이트 비 |
+| `source_set.py` | `ingest.sample.row_bytes_in_sampled_files`·`row_bytes_read`(parquet 행 그룹 메타데이터·jsonl 줄 바이트) |
+| `cli.py` | shim 의 원천 키 전달 목록에 `language_index`, 상태 파일 `timings`·`run_estimate`(이름 RP21), 끝 화면 두 줄(`SCREEN_RUN` 사본) |
+| `errors.py`·`meaning.py` | 새 오류 둘·measure 주석 사본(`toolspec --sync-copies`) |
+| `recipe.yaml`·`sources.toml` | 13 run 의 `full_run_approval` 배선, smoltalk2 `languages_allowed`, `language_index` 주석을 풂(같은 커밋 — spine 의 원천 키 전달 목록과 함께) |
+| `tools/ingest/README.md` | 「표본으로 먼저 돌리기」 절에 잠금 한 줄과 승인 값 적는 법(config.local.yaml.example 을 가리킴) — 잠금이 실제로 걸리는 그 커밋에서 |
+| 시험 fixture | 판 9 어댑터를 `--sample` 없이 끝까지 돌리는 기존 시험은 승인 값(합성 표본 id)을 주거나 표본으로 — 구현 몫 실패로 먼저 갈라 둠 |
+
+### 16.10 영향받는 도구
+
+- **ingest**(§16.9).
+- **spine**: ① ~~원천 키 전달 목록에 `language_index`~~ 됨(2026-10-29) ①-2 승인 대기의 다음 명령 — 실행 규약 없는 도구면 `pmodel run` 줄 대신 도구 문서 1절 안내(§16.2 정본 순서, 감사 RP14) ①-3 끝 화면 줄 순서를 §16.5 대로(`sample_*` → `register_only` → `language_register_only` → `sample_estimate` — 지금 spine 은 register_only·language 를 먼저 냄, 감사 RP17) ② `[run].approval_param` 은 지금 코드가 받음 — 레시피 배선이 풀리면 13 run 이 「사람 승인 대기」(새 코드 없음, 시험 T23) ③ 끝 화면 `language_register_only` 를 `<도구>.records_language_register_only` 규약으로 채움, `sample_estimate` 는 ingest 실행 규약 회차에 상태 파일을 읽을 때 ④ 그 회차에 실행 중 외삽 한계를 상태 파일 값으로 ⑤ cli_ko.toml 새 두 키의 코드↔문구 폐포(spine 시험이 「쓰지 않는 문구」를 잡으면 ③ 전까지 예외 표시).
+- **prep**: smoltalk2 aya 하위 대화 기록이 오지 않음(언어 거름을 prep 에 둘 일 없음). **mix**: 데이터 계획 그 몫 — Q2-131, 그리고 **oasst2 = 영어 보조로만**(한국어 몫으로 세지 않음 — 사람 결정 D2-0254 (다); mix 계약이 일반 지시 몫을 언어별로 셀 때 반영 — open.md 「계약 회차 대기 안건」).
+- hwp2md·pdf2md: 무관(같은 이름의 승인 장치를 쓸 뿐 — 그 도구 계약은 그대로).
+
+### 16.11 구현 메모(tool-builder, 2026-10-29 — 계약 판 11 구현 회차)
+
+**바꾼 곳**: `params.py`(`full_run_approval`·`language_index`·`LanguageIndex`·`LOCKED_ADAPTERS`·`CACHE_IGNORE`·`LANGUAGE_ADAPTERS` + hf_sft_chat), `checks.py`(`approval_problems`·`language_subset_shape_probe`·precheck 세 항목 `params.full_run_approved`/`inputs.language_index`/`adapter_applicability`·`subsets_known` 확장·`recount_row_bytes`·`extrapolation_problems`), `adapters/hfdata.py`(색인 도우미·`row_bytes`), `hfflow.py`(대상 하위 판정·독립 색인 census·`language_index_problems`), `qachecks.py`(`qa_item_closure` ③), `ledger.py`(`extrapolate` 판 11 식·`current_rss_mb`), `source_set.py`(`read_language_index`·`check_language_index`·`sample_measure` 행 바이트·sidecar), `register.py`(판 상수 11·단계별 기저/증가분·후검사 시간·색인 짓기 시간), `cli.py`(shim 원천 키 `language_index`·`null` 읽기·`run_timings`·끝 화면 두 줄·`SCREEN_RUN` 사본), `errors.py`·`meaning.py`(`--sync-copies`), `recipe.yaml`(13 run 배선·smoltalk2 `languages_allowed`)·`sources.toml`(`language_index`) 주석 풂, `README.md`.
+
+**설계 범위 안의 결정**
+1. 승인 판정 ⓓ: 표본 manifest 의 `parents`·`params_hash`·그 산출물 `resolved_config.yaml` 바이트 sha256 으로 캐시 키를 **지금 도구**(contract_version·tool_version·engine_versions·source_digest)로 다시 셈해 `derivation_key` 와 비교. 표본 raw 산출물은 **같은 `--out`** 의 `ingest/<raw 이름>/<id 12자>` 에 있어야 함(다른 out 의 표본은 「없음」).
+2. 언어 색인 키 = `sha256(NFC 글의 UTF-8)`. 문자열이 아니거나 빈 글인 색인 행은 넣지 않음(= 사용자 발화 없음과 같은 일치 없음). 언어 값이 null·빈 문자열·문자열이 아님은 하나의 「값 없음」(목록 밖). 대화의 `messages` 가 `{role, content}` 목록이 아니면 발화 없음 = 일치 없음 → 등록만(형식 문제로 세지 않음 — 판정이 먼저, 낸다고 가려진 뒤의 형식 문제만 `records_parse_error`).
+3. 색인 짓기는 qa 단계 안(청크 전). precheck `inputs.language_index` 는 파일·sha256·열만 보고 행은 읽지 않음. `language_index.subsets` 의 하위가 대화 모양이 아니면 `param_not_applicable`(첫 사용자 발화를 messages 에서 읽으므로). 색인 파일의 sha256 은 raw 의 source_inventory sidecar 에도 들어가 캐시 키에 듦.
+4. postcheck 추가(검사 이름은 그대로): `ledger_closure` ⑤ 에 `row_bytes_*` 를 원천에서 다시 셈, ⑥ 에 `extrapolated_full` 모양(키 여덟·basis 세 갈래+hw·증가분 ≥ 0·고정 몫 ≤ 단계 외삽 시간·외삽 peak ≥ 표본 peak). `qa_item_closure` ③ 은 독립 색인(NFC 글 그대로 키)으로 대상 하위를 다시 판정해 「낸 (원본 파일, 위치) 집합」이 기록과 같은지 + `qa_language_index` 칸 대조.
+5. run 상태 파일의 `timings`: 이번 실행에서 재사용한 산출물은 `{stage_seconds: null, postcheck_seconds: null}`(이번 실행이 쓴 시간이 아님 — 「없음」은 0 이 아님). `extrapolated_full.wall_seconds` 의 단계 항은 재사용 산출물도 그 measures 값으로 더하고 후검사 항만 뺌.
+6. 끝 화면은 `sample_*` → `register_only` → `language_register_only` → `sample_estimate` 순.
+7. shim 의 `config.yaml`/`config.local.yaml` 최소 판독기가 `키: null` 을 글자로 읽으므로 `params_from_run` 이 `null`·`~` 를 값 없음으로 바꿈.
+
+**계약과 다르게 한 곳**(→ **해소됨 2026-10-29**: spine `config.SOURCE_PASSTHROUGH` 에 `language_index` 가 들어가 `pmodel` 원천 표 로드가 받음 — 아래는 그때의 기록): §16.2·§16.6 은 recipe.yaml·sources.toml 배선을 「spine 의 원천 키 전달 목록과 같은 커밋」에 풀라고 하나, 조율자 지시로 spine 변경 없이 풀었다 → spine 의 원천 표 strict 로드가 `language_index` 를 모르는 키로 거부(`recipe_invalid`)하므로 `pmodel run register …` 는 spine-builder 가 `config.SOURCE_PASSTHROUGH`·`SOURCE_ENTRY_KEYS` 에 `language_index` 를 더하기 전까지 막힘(도구 단독 명령은 정상).
+
+**검증**: 합성 13원천 표본→승인→전체 실행 두 번(서로 다른 out) 31 산출물 content_id 일치(표본 승인 id 도 일치), 언어 판정을 끈 변이는 `qa_item_closure`·`qa_record_closure`·`ledger_closure` 로 실패해 manifest 를 쓰지 않음, `--stop-after-chunks` 로 죽였다 재개(실제 smoltalk2 표본) 같은 content_id.
+
+## 17. 계약 판 12 — 메모리 예상 제거·재검토 10건·표식·선호 쌍 글자 기준(ingest 회차 4, 2026-10-29 — 구현됨)
+
+> **상태(2026-10-29 — 구현됨, §17.13)**: ~~확정 문안, 구현 전~~. 선언(tool.toml 판 12 — 머리 주석·`[parameters]` 문안 한 줄·precheck·postcheck 주석·`[measures]`·오류 둘, types.toml `qa_jsonl.enums.triage_flags` 아홉, cli_ko.toml `sample_estimate`, spine.md 외삽 알림 한 줄, sources.toml 주석 블록)과 구현(§17.13 — 코드·사본·`[parameters]` 재생성·README·sources.toml 주석 풂)이 들어감. 남은 것: 판 12 표본 13원천 재실행 보고·승인(§17.8), 다음 회차 몫(§17.12).
+> **근거**: 사람 결정 D2-0256(메모리 예상 제외)·D2-0257(재검토 ①~⑩ — ⑪ 미룸)·D2-0258 (1)(표식·선호 쌍 한국어·영어만 — 「기준식은 계약에서」), 설계 결정 D2-0259(이 판 문안). 자료: `work/ingest-r4/de/REPORT.md`(새 눈 점검), 이 회차 계약 담당이 다시 잰 값 ㉠(스크립트는 세션 작업 영역 — 아래 값마다 무엇을 셌는지 적음; 모두 행 그룹 단위 스트리밍, 최대 상주 메모리 560 MB 이하).
+> **정본 자리**: 판정 규칙·기준값은 이 절. 이름·오류 문구·measure 키는 tool.toml, 닫힌 표식 목록은 types.toml. 판 11 의 메모리 문안(§12.4·§16.3·§16.5)은 그 자리에 취소선 이력으로 남김.
+
+### 17.1 범위
+
+| # | 무엇 | 결정 | 산출물 바이트가 바뀌나 |
+|---|---|---|---|
+| A | 메모리 외삽 제거(§17.2) | D2-0256 | 아니오(measures·상태 파일·끝 화면) |
+| ① | 묶음 하나가 실패하면 남은 묶음 취소·끝난 순서대로 영수증·읽기·쓰기 오류 이름(§17.3 ①) | D2-0257 ① | 아니오 |
+| ② | 방언 `raw` 문서의 중복 묶음 키 = 전체 본문(§17.3 ②) | D2-0257 ② | **예** — replay·dolly 지문 text 의 `dup_group` |
+| ③④ | 깨진 행 = 어디서나 parse error 하나(§17.3 ③④) | D2-0257 ③④ | 깨진 행이 있을 때만(13원천 ㉠ REPORT 7 — 0) |
+| ⑤ | id 결합·겹침 접미사의 모호함 → 등록 시 실패(§17.3 ⑤) | D2-0257 ⑤ | 아니오(id 바뀌지 않음 — 아래 ㉠) |
+| ⑥⑦ | 실질 전체 표본은 승인 요구·승인은 표본 전 단계 통과 때만(§17.3 ⑥⑦) | D2-0257 ⑥⑦ | 아니오(precheck) |
+| ⑧⑨ | 본문 칸 비문자열 → 형식 오류, SQuARe `score` NaN → null(§17.3 ⑧⑨) | D2-0257 ⑧⑨ | 아니오(13원천 ㉠ 0건) |
+| ⑩ | Nemotron 라벨 출처 표식(§17.3 ⑩) | D2-0257 ⑩ | **예** — Nemotron qa 의 `triage.flags` |
+| C | 표식 다섯(§17.4) | D2-0258 (1) | **예** — Nemotron·oasst2·smoltalk2·YiSang-STEM qa 의 `triage.flags` |
+| D | smoltalk2 선호 쌍 글자 기준(§17.5) | D2-0258 (1) | **예** — smoltalk2 qa(선호 9,829 기록이 등록만으로) |
+
+contract_version 11 → 12(②·⑩·C·D 가 출력 규칙을 바꿈). types.toml 은 `qa_jsonl.enums.triage_flags` 에 값 아홉(C 다섯 + ⑩ 넷)을 더함(닫힌 목록 확장 — 기록 모양 불변, 판 7·8 산출물도 그대로 맞음).
+
+### 17.2 메모리 예상 제거 — D2-0256
+
+- **뺌**: `ingest.extrapolated_full` 의 `rss_base_mb`·`rss_delta_mb`·`work_factor`·`peak_rss_mb` 와 `basis` 의 `+hw` 꼬리, 상태 파일 `run_estimate.peak_rss_mb`, 끝 화면 `sample_estimate` 의 메모리 문구(cli_ko.toml — 이 회차에 고침), §16.3 합격 기준의 메모리 몫, §12.4 의 메모리 자·`peak_rss_mb` 식·워커 메모리 한계 줄(취소선 이력).
+- **남김**: `ingest.extrapolated_full` = `{basis, multiplier, fixed_seconds, wall_seconds}`(시간 — §12.4 식 그대로), 상태 파일 `run_estimate` = `{wall_seconds}`, `timings` 그대로. 합격 기준은 시간만(§16.3 — |외삽 − 실측| ≤ max(0.30 × 실측, 2 초)).
+- **실측 `ingest.peak_rss_mb`(both)는 남김**(외삽만 뺌): 값은 프로세스 끝의 getrusage 한 번이라 비용이 없고, D2-0256 의 열린 일(배포 전 「실측보다 작게 말하지 않는 상한」 방식으로 다시 열기)의 재료임. README 의 원천별 메모리 표는 이 measure 가 아니라 2026-10-16 따로 잰 프로세스 나무 PSS 합(옛 원천만 — 일반 분야 13원천 행 없음)이라 자가 다름 ~~README 원천별 메모리 표의 출처임~~. 뜻(「한 프로세스 최대」)·null 규칙 그대로.
+- **spine 쪽**: 끝난 뒤 외삽 알림(spine.md §5 「외삽 알림」 ②)은 `<도구>.extrapolated_full` 에 **있는 축만** 대조함 — 키가 없으면 그 축 줄을 내지 않고, 키가 있는데 null 이면 지금처럼 「대조하지 못함」, 외삽 산출은 있는데 아는 축 키가 하나도 없으면 「대조하지 못함 … 키가 하나도 없음」 한 줄(spine.md §5.4 — 구현됨 2026-10-29, `config.extrapolation_alerts`). ~~그 전까지 ingest 전체 실행 끝에 「대조하지 못함: peak_rss_mb」 한 줄이 나옴~~.
+
+### 17.3 재검토 10건 — D2-0257
+
+#### ① 묶음(청크) 실패 — 즉시 중단·영수증·오류 이름
+
+- **범위**: 청크 풀을 쓰는 모든 단계 — raw 레코드 파일 확인, text·qa 청크(판 9 어댑터 여섯과 옛 어댑터 공통).
+- **영수증 순서**: 묶음은 **끝나는 순서대로** 결과·영수증을 씀(쓰기는 지금처럼 `.tmp` → fsync → 이름 바꾸기). 산출물 조립은 지금처럼 청크 목록(원천) 순서 — 출력 바이트 불변.
+- **즉시 중단**: 묶음 하나가 `RowError`(레코드 하나의 형식 오류 — 세고 넘어감) 아닌 예외로 끝나면 **아직 시작하지 않은 묶음을 모두 취소**하고, 이미 돌고 있는 묶음은 끝나기를 기다려(프로세스를 죽이지 않음 — 반쯤 쓴 파일을 남기지 않게) 끝난 것은 영수증을 씀. 그다음 아래 이름으로 실패.
+- **오류 이름**(status.json 의 `error_type` — 표본이면 status.sample.json):
+
+| 무엇 | 이름 | 종료 |
+|---|---|---|
+| 원천 읽기 예외 — 레코드 반복자 자체가 낸 것(parquet 행 그룹 해독·파일 열기, JSON 배열 파일 해석, 원천 파일 `OSError`). oasst2 의 파일 통째 읽기(지금 `try` 밖)도 같음. jsonl 한 줄의 JSON 오류는 지금처럼 **레코드 하나의 parse error**(파일 단위 아님) | 새 `input_read_failed`(class input) | 1 |
+| 산출 쓰기 예외 — 공간 없음·할당량(ENOSPC·EDQUOT) | `disk_full`(선언된 그대로) | 2 |
+| 산출 쓰기 예외 — 그 밖의 `OSError`(권한·읽기 전용 등) | `output_not_writable`(선언된 그대로) | 2 |
+| id 모호함(⑤) | 새 `record_id_ambiguous`(class data) | 1 |
+| 그 밖 | `internal_error`(traceback) | 1 |
+
+- **상태 파일 칸**(산출물 밖): `failed_chunk = {stage, chunk, file, start, stop, error}` — `file` = 원천 상대경로(raw 레코드 청크는 그 청크의 첫 파일), `start`·`stop` = 그 파일 안 레코드 위치 [start, stop)(0 부터 — raw 청크는 파일 목록 구간), `error` = 예외 종류와 첫 200자; `chunks = {total, reused, completed, cancelled}`.
+- **재개**: 같은 명령을 다시 돌리면 영수증이 있는 묶음은 서명 대조 뒤 재사용(지금 그대로) — 실패 전 끝난 묶음을 다시 하지 않음.
+- **후검사에서 처음 난 읽기 오류**: 후검사의 독립 셈(census)이 원천을 다시 읽다 난 읽기 예외도 `input_read_failed`(종료 1). 묶음 밖이라 상태 파일에 `failed_chunk`·`chunks` 는 없고 `message`·`traceback` 만 적힘(묶음 밖 예외의 공통 꼴 — 병합·쓰기 예외와 같음).
+
+#### ② 방언 `raw` 문서의 중복 묶음 키
+
+- `dup_group` 재료(§5.1 표): **방언 `raw` 문서(`metadata.render.dialect = "raw"` — replay 본문·dolly 지문)는 전체 text** 를 공백 정규화(연속 공백 → 1, 앞뒤 제거)한 문자열의 sha256. 첫 `# ` 줄을 빼는 규칙은 방언 `md-v1` 문서만(렌더가 붙인 제목 줄이 있는 쪽). 판정은 방언으로(어댑터 이름이 아님). `ingest.triage_recheck` 가 같은 규칙으로 다시 셈.
+- 까닭: raw 문서의 첫 `# ` 줄은 렌더 제목이 아니라 원문 본문(마크다운 웹 문서의 제목) — 빼면 제목만 다르고 본문이 같은 다른 문서가 한 묶음이 됨(FineMath 샤드 1 의 거짓 중복 8 묶음 ㉢ 독립 코드 검토 — 재실행 measures `ingest.dup_groups` 로 직접 확인).
+
+#### ③④ 깨진 행 — 어디서나 parse error 하나
+
+- **raw 산출물은 해당 없음**: raw 단계는 파일 단위(해시·레코드 수)라 줄을 레코드로 풀지 않음 — 깨진 줄도 「넘긴 것」이고 raw 의 `records_parse_error` 는 판 7 대로 파일째 못 읽은 레코드만(깨진 줄만 있으면 0). 아래 규칙은 **text·qa 산출물**.
+- **깨진 행** = 읽었으나 레코드로 풀지 못한 행(jsonl 줄 JSON 오류·객체 아님, JSON 배열 원소가 객체 아님 — 코드의 `BadRecord`)과 어댑터 표 밖 모양의 행(`RowError`). 그 레코드는 **어댑터·단계·제품·census(postcheck 의 독립 셈) 어디서나 `records_parse_error` 1** 이고 다른 칸(`records_without_output`·빈 본문)에 들지 않음. 목록은 지금처럼 산출물 logs 의 parse_errors(`<raw_id>#<위치>`).
+- 고칠 두 곳: replay census 가 깨진 행을 빈 본문(`without_output`)으로도 세던 것 → parse error 만. oasst2 가 깨진 행을 조용히 버리던 것 → parse error 1(그 행을 부모로 둔 assistant 경로는 지금처럼 「부모 없음」 parse error — 다른 레코드라 이중 셈 아님).
+- 보존식(§12.5)은 그대로 닫힘(칸 뜻이 바뀌지 않음 — 셈이 맞아짐).
+
+#### ⑤ id — 꼴은 그대로, 모호하면 등록 시 실패
+
+- **꼴(판 9 그대로)**: 여러 칸 id = 칸 값을 `:` 로 이음(§14.3 ① 표), 위치 꼴 = `<rel>:<위치>`(§14.2 ②), 겹침 접미사 = `:N`(둘째부터, 원천 순서 — types.toml 필드 규약). 꼴을 바꾸지 않는 까닭: 접미사 `:N` 은 판 7·8 의 승인 QA 산출물(법령 QA·AI Hub 등)과 types.toml id 규약·소비 시험이 함께 쓰는 꼴이라 바꾸면 옛 산출물과 갈림.
+- **모호하지 않게 하는 조건 둘(어기면 즉시 실패 `record_id_ambiguous`)**:
+  - (가) **결합 칸**: `id_fields` 가 둘 이상이면 **마지막 칸을 뺀 칸** 의 값(조각 규칙 `id_part` 뒤)에 `:` 가 없어야 함. 원천 키에는 `:` 가 없으므로(파라미터 꼴) 앞에서부터 `:` 로 자르면 칸이 하나로 정해짐. 위치 꼴은 위치가 숫자라 뒤에서 자르면 하나로 정해짐 — 조건 없음. 레코드에서 걸리면 그 묶음의 실패(①)로 멈춤.
+  - (나) **접미사**: 접미사를 붙인 id 가 같은 산출물의 다른 레코드의 원래 id(접미사 없는 id)와 같으면 실패 — 병합(`merge_qa`·문서 id 겹침 처리)이 접미사를 매긴 직후 대조. 지금은 이 경우 postcheck 의 id 유일 검사(`postcheck_failed`)로 늦게 걸리던 것을 이름 있는 오류로 앞당김.
+- **기존 산출물 id 는 바뀌지 않음** ㉠ 2026-10-29: FineMath `warc_filename` 6,699,493 행 중 `:` 든 값 0(두 칸 id 의 유일한 원천), FineWeb-2·FineWeb-Edu 는 한 칸(`<urn:uuid:…>` — 접미사 붙은 id 는 `>` 로 끝나지 않아 원래 id 와 같아질 수 없음), oasst2(uuid)·Nemotron(16진) QA id 에 `:` 없음.
+
+#### ⑥ 실질 전체 표본 — 전체 실행으로 봄
+
+- precheck `params.full_run_approved` 는 `sample ≠ null` 이어도 **고른 파일 = location 의 모든 파일**이고 **(`rows_per_file` 없음 또는 `rows_per_file` ≥ 고른 파일 각각의 레코드 수의 최대)** 이면 그 실행을 전체 실행으로 보고 같은 승인 판정을 함(승인 값이 없으면 `full_run_not_approved` — 메시지: 「표본 꼴 <꼴> 은 원천 전체를 읽음(파일 N/N, 행 상한 M ≥ 최대 레코드 수 K) — `--sample` 을 빼고 승인 값으로 돌림」). 예: `fraction:1`, `files:<N ≥ 전체>`, 파일이 하나인 원천의 `fraction:0.5`, 모든 파일보다 큰 `rows:`.
+- 레코드 수 = raw 단계와 같은 셈(parquet 꼬리 행 수, jsonl 비지 않은 줄 수, JSON 배열 길이). 행 상한이 있고 모든 파일을 고를 때만 셈(그 밖은 파일 수로 판정 끝).
+- **승인 근거 ⓐ 강화**: 승인 값이 가리킨 표본 raw 산출물이 실질 전체 표본이면(그 measures `ingest.sample` 의 `files_sampled = files_located` 이고 `records_unread` 가 null 또는 0) 승인 근거가 아님.
+
+#### ⑦ 승인은 표본의 모든 단계가 후검사를 통과했을 때만
+
+- 승인 판정에 **ⓔ** 를 더함: 승인 값이 가리킨 표본 raw 와 같은 실행의 **모든 단계 산출물이 완성**(manifest 있음 = 후검사 통과)이어야 함 — 어댑터가 `produces_text` 면 이 run 의 text 출력 이름 아래, `produces_qa` 면 qa 출력 이름 아래에 「parents 에 그 raw 의 content_id 가 들고, resolved_config params 에서 cache_ignore 키를 뺀 것(sample 포함)이 그 raw 의 것과 같은」 완성 산출물이 하나 이상. 없으면 `full_run_not_approved`(메시지: 「표본의 <단계> 산출물이 없음 — 후검사 실패 또는 미완; 표본을 다시 돌려 끝까지 통과시킴」).
+- 상태 파일을 보지 않는 까닭: 상태 파일은 다음 표본 실행이 덮어씀 — 불변인 산출물로 판정.
+
+#### ⑧ 본문 칸의 비문자열 — 한 규칙: 형식 오류
+
+- **판 9 어댑터 여섯**의 본문 칸(문서 본문·질문·지시·답·지문·대화 발화·선호 후보·응답 — 어댑터 표가 「본문으로 옮긴」 열)의 값은 **문자열 또는 null 만**. 그 밖의 형(수·불리언·목록·객체)은 그 레코드의 형식 오류(`RowError` — ③④ 규칙대로 parse error 1). `str()` 로 바꾸지 않음(원천이 준 적 없는 본문이 생김). 제품과 census(독립 셈)가 같은 규칙. **단계별로 보는 칸이 다름**: text 단계(hf_sft_pairs)는 지문 칸만 읽으므로 text 산출물의 형식 오류는 지문 칸의 비문자열뿐이고, 질문·지시·답·응답의 비문자열은 **qa 산출물의 parse error 로만** 잡힘(그 레코드의 text 장부는 지문이 정상이면 영향 없음).
+- 라벨 칸(category·`prompt_label` 등)은 지금처럼 값 그대로·`_dec`(라벨은 원천마다 수 라벨이 있음 — 본문 규칙 밖). 판 8 까지의 어댑터는 그대로(공용 `text_or_none` 을 바꾸지 않음 — 옛 승인 산출물 바이트 보존).
+- ㉠ 2026-10-29: dolly(15,011 × 세 칸)·SQuARe(질문 139,854·응답 88,657)·Nemotron(프롬프트 42,393·응답 20,735)의 본문 칸은 모두 문자열 또는 null, parquet 원천은 열 형이 문자열 → 지금 원천의 바이트 불변.
+
+#### ⑨ SQuARe `score` 의 NaN
+
+- `answer.grades[].score` 도 §14.2 ④ 의 NaN·±Infinity → null 규칙을 거침. ㉠ `acceptable?` 88,657 개 모두 정수, NaN 0 → 바이트 불변.
+
+#### ⑩ Nemotron 라벨 출처 — 기록마다 표식
+
+- **원천 칸**(㉠ 2026-10-29 전수 42,393 행): `prompt_label_source` = human 30,604 · llm_jury 11,789; `response_label_source` = llm_jury 21,125 · null 15,801 · human 4,723 · refusal_data_augmentation 744.
+- **표식**(`triage.flags` — 「사람」은 표식 없음):
+
+| 원천 값 | 표식 | 걸리는 기록 ㉠ |
+|---|---|---|
+| `prompt_label_source = llm_jury` | `prompt_label_by_model` | 11,789 |
+| `response_label_source = llm_jury`, 그 기록에 응답 등급이 있을 때(kind graded) | `response_label_by_model` | 14,670 |
+| `response_label_source = refusal_data_augmentation` | `response_label_augmented` | 744(모두 응답 있음 — 기록 `origin_method = llm_assisted` 는 §14.3 ⑥ 그대로) |
+| 두 칸 중 하나가 위 값·human·null 밖 | `label_source_unknown` | 0 |
+
+  응답이 없는 기록(kind label)은 응답 라벨을 기록에 싣지 않으므로 응답 쪽 표식도 없음(원천 값은 `metadata.src` 에 그대로).
+- **표식으로 한 까닭(새 metadata 칸이 아님)**: types.toml `qa_jsonl` record 에 칸을 더하면 모든 QA 기록의 필수 키가 되어 판 7·8 승인 산출물(그대로 쓰임)이 소비 도구의 모양 검사에 걸림. 닫힌 표식 목록을 넓히는 것은 옛 산출물에도 맞음. 원천의 원래 값은 `metadata.src` 의 두 칸에 그대로 있고 census `qa_label_cardinality` 가 셈.
+- **지금은 모두 사용**(D2-0257 ⑩) — 혼합 단계가 「모델 판정분 비중」을 고르는 자리는 mix 계약 안건(이 판은 표식만). measure 는 `ingest.qa_flag_counts`(새 measure 없음).
+
+### 17.4 표식 — D2-0258 (1)
+
+| 표식 | 어댑터 | 판정자 | ㉠ 2026-10-29 |
+|---|---|---|---|
+| `prompt_redacted` | `nemotron_safety` | 원천 칸 `reconstruction_id_if_redacted` 가 null 아님(NaN → null 뒤) **또는** 프롬프트가 빔(null·공백뿐). 글자 「REDACTED」 를 판정자로 쓰지 않음(원천 칸이 먼저) | 972 행(id 953 종 — Nemotron id 겹침) = `work/ingest-r4/de/nemotron_redacted_or_blank_prompt_ids.txt` 와 같은 집합. 칸이 있는 970 행은 모두 프롬프트 = "REDACTED", 그 밖에 "REDACTED" 든 프롬프트 0. 빈 2 행은 `prompt_missing`(exclude)도 그대로 |
+| `think_truncated` | 판 9 QA 어댑터 다섯(`oasst2`·`hf_sft_pairs`·`hf_sft_chat`·`square`·`nemotron_safety`) | 모델 쪽 글(`answer.text`·`answer.ranking[].text`·`prompt.options[].text`·`dialogue.messages[role = assistant].text`) 가운데 하나라도 **마지막 `<think>` 뒤에 `</think>` 가 없음**(글 안 마지막 `<think>` 위치 > 마지막 `</think>` 위치). 문서(text_jsonl)는 보지 않음 | smoltalk2 tulu 선호 2,166 기록(chosen 838 · rejected 1,384 — 둘 다 56), YiSang-STEM 7,062, smoltalk2 SFT 하위 62(지금 모두 기록을 내지 않는 하위), Magpie 0, oasst2 0 |
+| `last_turn_deleted` | `oasst2` | 기록의 마지막 메시지(그 assistant 행)의 `deleted = true`(`metadata.src.path_deleted` 끝 값) | 언어 거름 뒤 40,501 경로 중 1,910 |
+| `last_turn_review_rejected` | `oasst2` | 마지막 메시지의 `review_result = false`(null 은 표식 없음 — 검토 없음) | 966(둘 중 하나 2,739) |
+| `forbidden_self_intro_regex` | `oasst2` | 경로의 assistant 메시지 글 가운데 하나라도 아래 정규식에 걸림(파이썬 `re.search`) | 메시지 39(응답 85,318 전수) = `work/ingest-r4/de/oasst2_chatgpt_msgids.txt` 와 같은 집합, 기록 64 |
+
+정규식(반입 점검 `scripts/research/2026-10-18_external_intake/check_generators.py` 의 `SELF_FORBIDDEN` 그대로 — 바꾸면 이 절과 코드 사본을 함께):
+
+```
+(?i)(I am|I'm) (ChatGPT|Claude|Gemini|Bard)\b|(trained|developed|created|made) by (OpenAI|Anthropic|Google DeepMind)|저는 (ChatGPT|챗GPT|챗지피티|클로드|Claude|제미나이|Gemini|바드)|(OpenAI|오픈AI|Anthropic|앤트로픽)(가|에서|이) (개발|만든|훈련)
+```
+
+- **칸**: 모두 `triage.flags`(exclude_reason 아님 — 「확실히 쓸 수 없는 것」이 아니라 거를지는 prep, D2-0258 (3) 미정). 셈 = `ingest.qa_flag_counts`. `ingest.qa_triage_recheck` 가 기록만으로 다시 셈(필요한 원천 칸 `reconstruction_id_if_redacted`·`path_deleted`·`path_review_result` 는 `metadata.src` 에, 글은 기록 안에). 표식은 `dup_group` 재료에 들지 않음.
+- **`forbidden_self_intro_regex` 는 §5.2 「구조로 확정되는 사실만」의 예외** — 내용 정규식이고 사실 서술도 걸림(반입 기록 2026-10-18: 39 중 「ChatGPT is a language model developed by OpenAI …」 꼴 다수). 사람 결정 D2-0258 (1) 이 이 목록을 표시하라고 정해 그대로 옮김. 이름에 `_regex` 를 붙여 「정규식 적중」 이지 「자기소개 판정」이 아님을 드러냄. 판단·제거와 다른 원천(smoltalk2 46·Nemotron 1 — D2-0104 ⑤)은 prep 몫 그대로 — 넓히지 않음.
+- `think_truncated` 를 다섯 어댑터에 다 건 까닭: 규칙이 원천 이름에 묶이지 않는 글 구조(표지 짝)라 원천마다 고를 이유가 없음; 지금 걸리는 원천은 위 표뿐.
+
+### 17.5 smoltalk2 선호 쌍 — 한국어·영어만(D2-0250) 글자 기준
+
+- **대상**: 원천 항목 새 키 `language_script_subsets`(하위 이름 목록 — smoltalk2 는 `tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think` 하나), 같은 이름의 파라미터(`hf_sft_chat` 만, `languages_allowed` 와 함께만, 대상 하위는 선호 모양). **`language_index` 없이 `language_script_subsets` 만 있는 구성은 불허** — `hf_sft_chat` 의 `languages_allowed` 는 판 11 대로 `language_index` 와 함께만 받으므로(따로면 `param_not_applicable`) 글자 기준도 그 짝이 있는 구성에서만 씀; smoltalk2 run 은 둘 다 씀(허용을 넓히는 것은 다음 판의 안건 — 지금 쓰는 원천이 없음). 언어 칸이 없는 하위라 글자 종류로 가름.
+- **판정**(행이 어댑터 표 모양일 때만 — 형식 오류 행은 ③④ 로 먼저 셈): 프롬프트 = 선호 쌍의 `prompt` 열(NFC). **글자** = 유니코드 일반 범주 `L*` 인 코드포인트. **한글** = U+1100–11FF · U+3130–318F · U+A960–A97F · U+AC00–D7A3 · U+D7B0–D7FF, **라틴** = A–Z · a–z · U+00C0–024F · U+1E00–1EFF · U+FF21–FF3A · U+FF41–FF5A. **냄 ⇔ 글자 수 ≥ 1 이고 (허용 글자 수) / (글자 수) ≥ 0.5**. 그 밖(글자 없음 포함)은 등록만 — 장부 `register_only_language`, measure `ingest.records_language_register_only`(§15.2 와 같은 칸).
+- **허용 글자 = `languages_allowed` 에서 유도**(도구 상수 대응표): `kor`·`ko` → 한글, `eng`·`en` → 라틴. 목록에 대응표 밖 값이 있으면 precheck `param_not_applicable`(글자로 가를 수 없는 언어). smoltalk2 run 의 목록 = config `sources.languages_allowed.hf_aya`(`[kor, eng]`) → 한글·라틴 — 사람 값은 그 키 한 곳 그대로.
+- **기준값 0.5(설계 범위의 도구 상수 — config 에 두지 않음; 바꾸면 이 줄과 코드를 함께)**: ㉠ 2026-10-29 tulu 10 파일 전수 216,385 프롬프트(행 그룹 스트리밍, 최대 90 MB): 비율 < 0.5 = 9,794, 글자 없음 35 → **등록만 9,829(4.54%), 냄 206,556**. 다른 값이면 0.7 → 11,206 · 0.8 → 12,071 · 0.9 → 12,816(+ 글자 없음 35). 0.5 를 고른 까닭: 「글자의 과반이 허용 글자」 = 프롬프트의 주 글자. 0.5~0.9 사이 약 3,000 건은 표본을 보면 영어 지시 + 외국어 글(번역 과제 — 「Translate …」·「You are given a sentence in Hebrew …」)로 지시 언어가 영어; 0.5 아래는 주된 글자가 키릴 4,152 · 아랍 1,462 · 데바나가리 595 · 그 밖 3,585.
+- **글자 없음 → 등록만**: 언어를 모르면 밖(§15.2·§16.4 와 같은 규칙). 빈 프롬프트 3 행(지금 `prompt_missing`)도 여기로 감.
+- **한계(사람에게 보고)**: 라틴 글자를 쓰는 다른 언어(스페인어·프랑스어·베트남어 등)는 가르지 못함 — 원천에 언어 칸이 없고 내용으로 언어를 짐작하지 않음(§16.4 원칙). 참고 ㉠: 강세 라틴 글자를 밖으로 쳐도(기준 0.9) 14,400 으로 1,584 늘 뿐이라 강세로는 언어를 가르지 못함.
+- **measure** `ingest.qa_language_script`(qa 쪽): `{records_judged, no_letters, below_ratio, emitted}` — null ⇔ `language_script_subsets` 가 빔(닫힌 null 목록 ⑪). `records_judged − emitted` = `records_language_register_only` 의 그 하위 몫.
+- **검사**: precheck `params.adapter_applicability`(위 짝 조건), `params.subsets_known`(대상 하위 이름); postcheck `ingest.qa_item_closure` ③(원천을 다시 읽어 따로 적은 판정으로 재판정 — §16.4 와 같은 자리), `ingest.ledger_closure`.
+- **배선**: sources.toml 키는 계약 회차에 주석으로 두고 구현 커밋이 풂(2026-10-29 — §17.13; spine 은 이미 받음) — ~~주석으로 둠~~ 까닭: spine 의 원천 키 목록(`config.SOURCE_PASSTHROUGH`·`SOURCE_ENTRY_KEYS`)과 shim(`cli.SOURCE_PASSTHROUGH`)이 받기 전에 풀면 `pmodel run` 이 모르는 키로 거부(§16.11 의 `language_index` 와 같은 순서). 구현 커밋이 풂.
+
+### 17.6 승인 기록의 꼴 — 그대로
+
+- 꼴: 이 기계의 `config.local.yaml` 에 `sources.full_run_approval.<원천 키>: D2-NNNN@<표본 raw 산출물 id 앞 12자>`(§16.2 · README 「표본으로 먼저 돌리기」 — 같음 ㉠ 2026-10-29). 결정 번호 = 사람이 「진행」을 정한 장부 행.
+- 판 12 에서 달라지는 것: 판 11 표본은 키(계약 판)가 달라 승인 근거가 아님 → 구현 뒤 13원천 표본을 다시 돌려 **그 raw id** 로 승인. 승인 조건에 ⑥(실질 전체 표본 아님)·⑦(표본 전 단계 완성)이 더해짐 — README 의 승인 줄에 두 조건을 한 줄씩(구현 회차에 적용됨).
+
+### 17.7 선언 변경 — 파일별(2026-10-29, 이 회차)
+
+| 파일 | 바꾼 것 |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version` 11 → 12(머리 v12 주석), `[parameters]` 문안 한 줄(`language_script_subsets` — 판 9~11 과 같은 예외: 재생성 결과가 같아야 함), precheck 주석(`params.adapter_applicability`·`params.full_run_approved` ⑥⑦), postcheck 주석(`triage_recheck` ②·`qa_triage_recheck` 표식·`qa_item_closure` ③ 글자 판정), `[measures]` — `extrapolated_full`·`peak_rss_mb` 주석, 새 `ingest.qa_language_script`(qa_side, null 목록 ⑪), 오류 `input_read_failed`·`record_id_ambiguous`, `full_run_not_approved` 회복 문구(⑥⑦) |
+| `packages/pmodel-core/.../types.toml` | `qa_jsonl.enums.triage_flags` += `prompt_redacted`·`think_truncated`·`last_turn_deleted`·`last_turn_review_rejected`·`forbidden_self_intro_regex`·`prompt_label_by_model`·`response_label_by_model`·`response_label_augmented`·`label_source_unknown`(아홉 — C 다섯 + ⑩ 넷) |
+| `packages/pmodel-core/.../cli_ko.toml` | `[screen.run].sample_estimate` 에서 메모리 문구를 뺌 |
+| `docs/tools/spine.md` | 외삽 알림 ② 에 「있는 축만 대조」 한 줄 |
+| `recipes/police/sources.toml` | `hf_smoltalk2_qwen3` 에 `language_script_subsets` 주석 블록(구현 커밋이 풂 — 풀림 2026-10-29, §17.13) |
+| `recipes/police/config.yaml`·`recipe.yaml` | 바꾸지 않음(새 사람 값 없음 — 글자 기준은 계약 상수, 허용 목록은 `sources.languages_allowed.hf_aya` 그대로) |
+
+### 17.8 기존 산출물에 미치는 영향
+
+- 판 11 산출물은 13원천 **표본뿐**(하류 입력 불가) — 판 12 는 계약 판이 달라 재사용되지 않음. 구현 뒤 **13원천 표본을 다시 돌려** 보고하고, 사람은 그 판 12 표본의 raw id 로 승인(§17.6). 전체 실행은 그 보고 뒤 사람 「진행」에 원천별 동시(D2-0258 (2)).
+- 기록·문서 바이트가 바뀌는 곳(재실행 보고에서 판 11 표본과 기록 해시로 대조): replay 셋의 text(`dup_group` — ②), dolly text(첫 줄이 `# ` 인 지문만), Nemotron qa(⑩·`prompt_redacted`), oasst2 qa(표식 셋), smoltalk2 qa(선호 9,829 등록만 + `think_truncated`), YiSang-STEM qa(`think_truncated`). 그 밖(aya·Magpie·SQuARe·등록만 둘)의 기록 바이트는 판 11 과 같아야 함(계약 판·params 만 다름).
+- **id 는 바뀌지 않음**(⑤ ㉠). 판 7·8 승인 산출물은 불변·다시 돌리지 않음(`requires` 불변, types.toml 변경은 닫힌 표식 목록 확장뿐 — 옛 산출물도 `qa.enums` 를 통과).
+
+### 17.9 시험 기준(test-engineer — 구현자와 따로)
+
+| # | 종류 | 무엇 |
+|---|---|---|
+| T31 | 단위·음성 | 묶음 셋 중 둘째가 `RuntimeError` → 시작 안 한 묶음은 취소(셋째 영수증 없음)·첫째 영수증 있음·`internal_error`·상태 파일 `failed_chunk`·`chunks`; 같은 명령 재실행이 첫째를 재사용하고 같은 content_id |
+| T32 | 단위·음성 | parquet 행 그룹을 깨뜨린 합성 파일 → `input_read_failed`(종료 1); 산출 디렉터리를 읽기 전용으로 → `output_not_writable`; oasst2 파일 통째 읽기 실패도 `input_read_failed` |
+| T33 | 단위 | raw 방언 문서 둘이 첫 `# ` 줄만 다르고 본문이 같음 → 다른 `dup_group`(판 11 은 같은 묶음 — 음성 대조), md-v1 문서는 그대로; `triage_recheck` 통과 |
+| T34 | 단위·음성 | jsonl 깨진 줄 하나가 있는 replay·oasst2·hf_sft_pairs 합성 원천 → text·qa 산출물 각각 `records_parse_error` = 1(raw 는 0 — 줄을 풀지 않음, §17.3 ③④), `without_output` 불변, 장부 보존식 닫힘; 제품만 고쳐 census 를 그대로 둔 변이는 `qa_record_closure`·`ledger_closure` 로 실패 |
+| T35 | 음성 | 두 칸 id 의 앞 칸에 `:` → `record_id_ambiguous`; 자연 id `X:2` 와 겹침 `X` 둘 → `record_id_ambiguous`; 정상 원천은 판 11 과 같은 id |
+| T36 | 음성 | 승인 값 없이 `fraction:1`·`files:<전체>`·모든 파일보다 큰 `rows:` → `full_run_not_approved`; 실질 전체 표본의 raw id 로 승인 → 거부(ⓐ); 표본 qa 산출물을 지운(후검사 실패 흉내) 표본으로 승인 → 거부(ⓔ) |
+| T37 | 음성 | 본문 칸에 수·목록이 든 jsonl 행 → parse error 1(본문 「42」 기록이 생기지 않음), SQuARe `acceptable?` = NaN → `score` null |
+| T38 | 단위 | Nemotron 합성 행 — 라벨 출처 조합마다 표식(⑩ 표), 표 밖 값 → `label_source_unknown`; `prompt_redacted`(칸 있음·빈 프롬프트) |
+| T39 | 단위 | `think_truncated`: 닫힘 있음·없음·둘째 `<think>` 만 열림·사용자 글에만 열림(표식 없음); oasst2 표식 셋(정규식 적중 메시지가 경로 중간에 있어도 표식) |
+| T40 | 단위·음성 | 글자 기준: 한글·라틴·키릴·글자 없음·경계 0.5 정확히(냄); 허용 목록에 대응표 밖 값 → `param_not_applicable`; 판정을 끈 변이는 `qa_item_closure` 로 실패 |
+| T41 | 실데이터(corpus 있는 기계) | 표식 셋의 판정 집합 = `work/ingest-r4/de/` 의 id 목록 두 파일(전체 실행 뒤 — 표본은 부분집합), smoltalk2 tulu 등록만 9,829·oasst2 1,910·966·64(전체 실행 뒤) |
+| T30′ | 합격 기준 | §16.3 의 T30 을 시간만으로(메모리 대조 삭제) |
+
+### 17.10 구현 단위(구현자 몫)
+
+| 파일 | 할 일 |
+|---|---|
+| `register.py` | `CONTRACT_VERSION = 12`; `run_text_chunks`·raw 레코드 청크 풀 — 끝나는 순서 영수증·실패 시 남은 묶음 취소·오류 분류·상태 파일 `failed_chunk`·`chunks`; `body_hash` 를 방언별로(②); 외삽에서 메모리 칸 제거·상태 파일 `run_estimate` 에서 `peak_rss_mb` 제거 |
+| `hfflow.py` | 반복자를 `try` 안으로(읽기 예외 → `input_read_failed`), oasst2 분기의 깨진 행 셈(③④), census 의 replay 깨진 행(③④), 글자 판정(§17.5)·measure `qa_language_script` |
+| `adapters/hfdata.py` | 본문 칸 형 규칙(⑧)·`score` clean(⑨)·id (가) 검사(⑤)·표식 아홉의 판정 함수(제품) |
+| `qaflow.py`·문서 id 겹침 처리 | 접미사 매긴 뒤 (나) 대조(⑤) |
+| `qachecks.py`·`checks.py` | `qa_triage_recheck` 에 표식 아홉(독립 사본), `approval_problems` 에 ⑥ⓐ·ⓔ, `params.adapter_applicability` 에 `language_script_subsets` |
+| `params.py`·`toolspec` | 파라미터 `language_script_subsets` → `[parameters]` 재생성(문안과 같아야 함) |
+| `errors.py`·`meaning.py` | 오류 둘·`full_run_not_approved` 회복 문구 사본, measure 뜻 사본 |
+| `cli.py`(shim) | `SOURCE_PASSTHROUGH` 에 `language_script_subsets`; 끝 화면 `sample_estimate` 에 `peak_mb` 를 넘기지 않음 |
+| `recipes/police/sources.toml` | `language_script_subsets` 주석 풀기(spine 원천 키 목록과 같은 커밋 뒤) |
+| `tools/ingest/README.md` | 메모리 예상 문구 정리(외삽 = 시간만, 실측 메모리 표는 그대로), 승인 줄에 ⑥⑦ 두 조건, 표식 아홉·글자 기준 한 줄씩 |
+
+### 17.11 영향받는 도구
+
+- **ingest** — 위 구현 단위 전부.
+- **spine** — ① 외삽 알림 ② 는 `extrapolated_full` 에 있는 축만(spine.md 적음) ② 원천 키 목록(`config.SOURCE_PASSTHROUGH`·`SOURCE_ENTRY_KEYS`)에 `language_script_subsets`.
+- **pbench** — `qa_jsonl` 소비자: 표식 목록이 넓어질 뿐(모양 불변) — 영향 없음을 확인만.
+- **prep·mix(계약 미작성)** — 새 표식을 읽어 거를지(prep — D2-0258 (3) 미정)·라벨 출처 표식으로 모델 판정분 비중을 고를지(mix — D2-0257 ⑩)는 그 계약의 안건. 이 판은 표시만.
+
+### 17.12 남은 것
+
+- 사람 결정 대기(D2-0258 (3) — 이 판 밖): 평가 문항–학습 자료 겹침 공통 검사, REDACTED·잘림·oasst2 표식분·YiSang 안내문 616 행 제거, 영어 사고 구간 정책.
+- 미룸(D2-0257 ⑪): postcheck 재독 성능·메모리(배포 준비 때). 메모리 예상을 다시 열 때(D2-0256 열린 일)는 「실측보다 작게 말하지 않는 상한」 방식으로 이 절을 고침.
+
+### 17.13 구현 메모(tool-builder, 2026-10-29 — 계약 판 12 구현 회차)
+
+**바꾼 곳**: `register.py`(`CONTRACT_VERSION = 12`·`run_text_chunks` 재작성·`chunk_failure`·raw 묶음 분류·`body_hash(text, dialect)`·`IngestError.extra`), 새 `chunkerr.py`(`InputReadError`·`IdAmbiguous`·분류·`failed_chunk` 자리), `ledger.py`(`extrapolate` 시간만·메모리 도우미 삭제), `adapters/hfdata.py`(`read_slice` 가 반복자 예외를 `InputReadError` 로·`BODY_COLUMNS`/`check_body`(⑧)·`doc_id`(⑤ 가)·`clean(score)`(⑨)·`marker_flags`(C·⑩)·`script_verdict`(D)), `hfflow.py`(oasst2 깨진 행 셈·census 의 replay/oasst2 깨진 행·본문 형·id 레지스트리 ⑤ 나·글자 기준 청크 판정과 독립 census·`marker_flags` 적용), `qaflow.py`(`merge_qa` ⑤ 나), `checks.py`(`EXTRAP_KEYS` 넷·`approval_problems` ⓐ 강화·ⓔ·`_sample_is_full`(⑥)·replay 의 parse error 대조·`language_script_subsets` precheck), `qachecks.py`(표식 아홉 독립 사본·`qa_language_script` 대조), `params.py`(`language_script_subsets`), `cli.py`(`failed_chunk` 상태 파일·쓰기 오류 분류·`SOURCE_PASSTHROUGH`·`sample_estimate` 사본), `errors.py`·`meaning.py`(`toolspec --sync-copies`), README, `recipes/police/sources.toml`(`language_script_subsets` 주석을 풂 — spine `config.SOURCE_PASSTHROUGH` 가 이미 받음 확인).
+
+**설계 범위 안의 결정**
+1. 묶음 풀: 돌고 있는 묶음 수를 워커 수로 묶는 느린 제출(미리 다 내보내지 않음) — 실패하면 「시작 안 한 묶음」이 분명해 `chunks.cancelled` = 시작하지 않은 수. `chunks` 는 계약대로 네 키뿐(실패한 묶음은 `failed_chunk` 가 말함). 같이 끝난 묶음은 todo 순으로 영수증을 씀.
+2. 분류: 워커 예외가 `InputReadError`(= `read_slice` 의 반복자 예외 — 파일 열기·행 그룹 해독·JSON 배열 해석·OSError) → `input_read_failed`, `IdAmbiguous` → `record_id_ambiguous`, 그 밖 `OSError` → errno 가 ENOSPC·EDQUOT 면 `disk_full` 아니면 `output_not_writable`, 나머지 `internal_error`(traceback 은 상태 파일에). 묶음 밖(주 프로세스의 id 레지스트리·병합·샤드 쓰기) 예외도 같은 분류를 cli 가 함 — 이때는 `failed_chunk` 가 없음(묶음 실패가 아님).
+3. raw 레코드 파일 확인 묶음: 안쪽 풀의 `OSError`(원천 파일 해시·열기)는 `input_read_failed`, 영수증 쓰기 `OSError` 는 쓰기 오류 이름. 묶음은 순서대로라 `cancelled` = 남은 묶음 수.
+4. ⑧ 본문 칸: 어댑터 표의 본문 열을 `BODY_COLUMNS`(모양·하위별)에 두고 레코드를 만들기 **앞**에서 검사. 형식 검사가 언어·글자 판정보다 먼저(§17.5 문안) — hf_sft_pairs 의 언어 판정도 같은 순서로 맞춤(판 10 에서는 언어 판정이 먼저였으나 두 조건이 겹친 레코드가 실데이터에 없음). dolly 꼴 text 단계는 지문 칸만 읽으므로 지문 칸의 형만 봄(다른 본문 칸의 형 오류는 qa 단계가 셈 — 단계마다 자기가 읽은 칸의 오류를 셈).
+5. 표식 아홉은 기록을 다 만든 뒤(`apply_origin` 다음) 기록만 보고 붙임(`marker_flags(adapter, rec)`), `exclude_reason` 은 건드리지 않음. `response_label_augmented` 는 표 그대로 원천 값만 조건(응답 유무를 보지 않음 — 실데이터 744 건이 모두 응답 있음), `response_label_by_model` 은 응답 등급이 있을 때(kind graded)만.
+6. 글자 기준 판정은 기록을 만든 **뒤**(형식 오류가 먼저 RowError) 프롬프트로 하며, 판정한 레코드 수 `records_judged` 는 형식이 표 안인 선호 레코드만. 경계는 정수 비교(`2 × 허용 ≥ 글자`)로 0.5 정확히 냄.
+7. ⑥ 실질 전체 표본: 메시지는 계약 문안 뒤에 승인 판정의 원래 문장을 이어 붙임(승인 값이 있고 맞으면 통과). 레코드 수는 `count_records`(raw 와 같은 셈).
+8. ⓔ: 승인 값이 가리킨 raw 의 `content_id` 를 `parents` 에 가진 산출물을 그 단계 출력 이름 아래에서 찾고 `resolved_config` params 가 raw 의 것(sample 포함)과 같은지 대조 — 출력 이름은 precheck 가 받은 이름(없으면 `<원천>-text`·`-qa`).
+
+**계약과 다르게 한 곳**: 없음. 시험 쪽 변경 둘(내 파일): `unit/test_hf_impl_selfcheck.py`(승인용 표본이 단일 파일 원천에서 실질 전체가 되지 않게 `files:1,rows:2`, 외삽 식 시험을 시간만으로), `test_ingest_h15_te.py`(판 8 산출물 대조의 허용 새 키에 `language_script_subsets` = 빈 목록 — 한 줄).
+
+**검증**: 실제 원천 표본 둘(`--out` 작업 영역) — Nemotron `rows:2000`: 표식 `prompt_redacted` 155·`prompt_label_by_model` 728·`response_label_by_model` 1,587·`response_label_augmented` 189 가 같은 원천을 따로 센 스크립트와 같고, 전체 42,393 행에서 센 값은 계약의 972·11,789·14,670·744 와 같음; smoltalk2 `rows:500`: 글자 기준 5,000 판정 중 글자 없음 1·미달 224(독립 스크립트와 같음 — 4.5%, 계약의 4.54% 와 같은 비율), `think_truncated` 54. 일부러 읽기 불가 parquet → `input_read_failed`·`failed_chunk` 상태 파일 확인.

@@ -8,3 +8,7 @@
 - [hwp2md fixture·가짜 엔진·시험](project_hwp2md_fixtures.md) — rhwp 대행 가짜 엔진·md_docs 독립 오라클·rhwp 함정·계약 판 1 이 곧바로 바뀐 일
 - [세로 한 줄 합성 상류·수용 하네스](project_vslice_upstream_fixture.md) — tests/vslice·도구 단독 실행 규약·recommit 음성 대조·status error_type·resolved_config 함정
 - [pdf2md 시험 묶음](project_pdf2md_tests.md) — 가짜 저장소 사본 음성 대조·PDF2MD_TE_SRC·pdfium 오류 잔류·띄어쓰기 30어절·느슨한 상자
+- [ingest 판 9 시험](project_ingest_v9_tests.md) — test_v9_*·v9_lib·make_v9·mutation_check, 동시 구현 중 함정, 선언 해석 정한 곳
+- [ingest 판 10 시험](project_ingest_v10_tests.md) — test_v10_*·v10_lib, 장부 오라클 접기·외삽 Δ=0 상수 대조·square 가운데 파일 함정
+- [ingest 판 11 시험](project_ingest_v11_tests.md) — test_v11_*·v11_lib, run_qa 자동 승인, 동치 변이·NFC 양방향, 손 상수 대조, T30 스크립트
+- [ingest 판 12 시험](project_ingest_v12_tests.md) — test_v12_*, 실질 전체 표본 도우미 변경, 변이 src 인자 함정, 스테이지별 parse error, T41 스크립트

@@ -26,7 +26,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, chunkerr
 from .errors import exit_code, recovery
 
 RIGHT_ACTIONS = ("download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute",
@@ -275,7 +275,7 @@ def _sources(recipe_dir: Path) -> dict[str, Any]:
 
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
                       "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
-                      "meta_index")
+                      "meta_index", "language_index", "language_script_subsets")   # 판 11 language_index(§16.4)·판 12 language_script_subsets(§17.5) — spine config.SOURCE_PASSTHROUGH 와 같은 목록(사본)
 
 
 def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: bool = False
@@ -306,6 +306,8 @@ def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: boo
                                         "직접 줄 수 없다. 그 줄을 지우고 config.yaml 의 켜기 키를 register_only 로 둔다")
     for param, dotted in pfc.items():
         val, layer = config_value(recipe_dir, *dotted.split("."))
+        if isinstance(val, str) and val.strip().lower() in ("null", "~"):   # config 의 `키: null` — 최소 판독기는 글자로 읽으므로 여기서 값 없음으로
+            val = None
         p[param], origin[param] = val, layer
     if register_only:
         p["register_only"], origin["register_only"] = True, "config"   # enabled_by 의 config 값에서
@@ -405,6 +407,94 @@ def write_status(out: Path, source: str, doc: dict[str, Any], name: str = "statu
         (d / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except OSError:
         pass  # output 에 쓸 수 없는 경우 — 화면 보고가 전부(output_not_writable)
+
+
+#: 실행 끝 줄(계약 판 10 §15.4)의 문안 — 정본은 packages/pmodel-core/src/pmodel_core/spec/cli_ko.toml `[screen.run]` 의
+#: sample_rows·sample_files·register_only. 이 도구는 spine 패키지에 의존하지 않으므로 사본을 두고 시험(tests/unit/test_hf_impl_selfcheck.py)이
+#: 글자 그대로 대조한다.
+SCREEN_RUN = {
+    "sample_rows": "      표본 실행({shape}): 읽은 {read} / 전체 {total} 행(고른 파일 {files_sampled}/{files_located}개) — 다음 단계 입력으로 못 씀 — {status}",
+    "sample_files": "      표본 실행({shape}): 파일 {files_sampled}/{files_located}개, 읽은 {read} 행 — 다음 단계 입력으로 못 씀 — {status}",
+    "register_only": "      등록만 — 문서·기록 0건(원본 목록에만 올림)",
+    "language_register_only": "      언어 거름 — 허용 언어 밖이라 등록만: {n}건(기록을 내지 않고 원본 목록에만)",
+    "sample_estimate": "      전체 실행 예상(표본에서 환산): 시간 약 {wall}초(후검사 포함, 기동·사전 점검 {fixed}초)",
+}
+
+
+def sample_shape_text(sample: dict[str, Any] | None, typed: str | None = None) -> str:
+    """끝 줄의 <꼴> — sample 파라미터를 되돌린 정규형 하나(files|fraction 먼저, 그다음 rows. 예 `rows:7,files:2` → `files:2,rows:7`).
+    spine runner._sample_text 와 같은 문자열(ingest.md §15.4, D2-0253 ④). typed(친 글자)는 쓰지 않는다 — 옛 호출부 호환용 자리."""
+    s = sample or {}
+    return ",".join(f"{'rows' if k == 'rows_per_file' else k}:{s[k]}" for k in ("files", "fraction", "rows_per_file") if k in s)
+
+
+def end_screen_lines(params: Any, raw_dir: Path | None, status_path: Path, typed: str | None, *, text_dir: Path | None = None,
+                     qa_dir: Path | None = None, status_doc: dict[str, Any] | None = None) -> list[str]:
+    """실행 끝 문장(§15.4·판 11 §16.5) — 표본 실행이면 sample_rows(records_in_sampled_files 가 있을 때) 또는 sample_files, 등록만이면 register_only,
+    `ingest.records_language_register_only` 가 null 이 아니면 language_register_only(qa 산출물 값, qa 가 없으면 text — 표본·전체 모두),
+    표본 실행이면 상태 파일의 run_estimate·timings.outside_stage_seconds 로 sample_estimate(숫자는 정수).
+    표본 값은 raw 산출물 measures.json 의 `ingest.sample`(공용 이름 규약 <도구>.sample)에서."""
+    lines: list[str] = []
+    if params.sample and raw_dir is not None:
+        try:
+            smp = json.loads((raw_dir / "measures.json").read_text(encoding="utf-8")).get("ingest.sample") or {}
+        except (OSError, ValueError):
+            smp = {}
+        need = ("files_sampled", "files_located", "records_read")
+        if all(smp.get(k) is not None for k in need):
+            vals = {"shape": sample_shape_text(params.sample, typed), "read": smp["records_read"],
+                    "files_sampled": smp["files_sampled"], "files_located": smp["files_located"], "status": str(status_path)}
+            if smp.get("records_in_sampled_files") is not None:
+                lines.append(SCREEN_RUN["sample_rows"].format(total=smp["records_in_sampled_files"], **vals))
+            else:
+                lines.append(SCREEN_RUN["sample_files"].format(**vals))
+    if params.register_only:
+        lines.append(SCREEN_RUN["register_only"])
+    for d in (qa_dir, text_dir):   # 판 11: qa 가 있으면 qa 산출물 값, 없으면 text 산출물 값 — null 이면 내지 않음
+        if d is None:
+            continue
+        try:
+            n = json.loads((d / "measures.json").read_text(encoding="utf-8")).get("ingest.records_language_register_only")
+        except (OSError, ValueError):
+            n = None
+        if n is not None:
+            lines.append(SCREEN_RUN["language_register_only"].format(n=n))
+            break
+    ex = (status_doc or {}).get("run_estimate")
+    fixed = ((status_doc or {}).get("timings") or {}).get("outside_stage_seconds")
+    if params.sample and isinstance(ex, dict) and ex.get("wall_seconds") is not None and fixed is not None:
+        lines.append(SCREEN_RUN["sample_estimate"].format(wall=round(ex["wall_seconds"]), fixed=round(fixed)))
+    return lines
+
+
+def run_timings(res: Any, timings: dict[str, float], seconds: float, sampled: bool) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """run 상태 파일의 `timings`·`run_estimate`(계약 판 11 §16.3 — 감사 RP21 로 `fixed_seconds`→`outside_stage_seconds`, `extrapolated_full`→`run_estimate`; measures 쪽 이름은 그대로) — 산출물 밖(측정이 후검사보다 뒤라 measures.json 에 못 넣음).
+    timings = {raw|text|qa: {stage_seconds(그 산출물의 ingest.wall_seconds), postcheck_seconds(그 산출물 후검사 시간)}, outside_stage_seconds(= seconds − Σ(둘))}.
+    이번 실행에서 새로 만들지 않은(재사용) 산출물은 두 칸 null — 이번 실행이 쓴 시간이 아니라서. run_estimate(표본 실행만) =
+    {wall_seconds = outside_stage_seconds + Σ_단계(그 단계 measures 의 extrapolated_full.wall_seconds + postcheck_seconds × multiplier), 메모리 칸 없음(판 12 §17.2)}."""
+    out: dict[str, Any] = {}
+    ex_wall = 0.0
+    spent = 0.0
+    for role, d in (("raw", res.raw_dir), ("text", res.text_dir), ("qa", res.qa_dir)):
+        if d is None:
+            continue
+        fresh = not res.cached.get(role, False)
+        try:
+            m = json.loads((d / "measures.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            m = {}
+        stage = round(float(m.get("ingest.wall_seconds") or 0.0), 1) if fresh else None
+        pc = round(float(timings.get(f"{role}_postcheck_seconds") or 0.0), 1) if fresh else None
+        out[role] = {"stage_seconds": stage, "postcheck_seconds": pc}
+        spent += (stage or 0.0) + (pc or 0.0)
+        ex = m.get("ingest.extrapolated_full")
+        if sampled and isinstance(ex, dict):
+            ex_wall += float(ex.get("wall_seconds") or 0.0) + (pc or 0.0) * float(ex.get("multiplier") or 1.0)
+    fixed = round(max(0.0, seconds - spent), 1)
+    out["outside_stage_seconds"] = fixed
+    if not sampled:
+        return out, None
+    return out, {"wall_seconds": round(fixed + ex_wall, 1)}
 
 
 def failure_doc(state: str, failures: list[dict[str, Any]]) -> dict[str, Any]:
@@ -523,16 +613,20 @@ def cmd_register(args: argparse.Namespace) -> int:
             print(f"실패({e.name}): {e.what}", *[f"  - {x}" for x in e.details[:40]], sep="\n", file=sys.stderr)
             print(f"  → {recovery(e.name)}", file=sys.stderr)
             write_status(out, src, {"state": "failed", "error_type": e.name, "exit_code": exit_code(e.name),
-                                    "message": e.what, "failures": e.details, "recovery": recovery(e.name)}, st_name)
+                                    "message": e.what, "failures": e.details, "recovery": recovery(e.name), **e.extra}, st_name)
             rc = max(rc, exit_code(e.name))
             continue
-        except Exception as e:  # noqa: BLE001 — 예상 못 한 예외: 화면엔 한 줄, traceback 은 status.json 에
-            print(f"실패(internal_error): {type(e).__name__}: {e} — traceback 은 {out}/_runs/register/{src}/status.json",
-                  file=sys.stderr)
-            write_status(out, src, {"state": "failed", "error_type": "internal_error", "exit_code": exit_code("internal_error"),
+        except Exception as e:  # noqa: BLE001 — 묶음 밖(병합·쓰기)의 예외: 쓰기 오류 둘은 이름으로, 그 밖은 화면엔 한 줄·traceback 은 status.json 에
+            nm = chunkerr.classify(e)
+            if nm == "internal_error":
+                print(f"실패(internal_error): {type(e).__name__}: {e} — traceback 은 {out}/_runs/register/{src}/status.json",
+                      file=sys.stderr)
+            else:
+                print(f"실패({nm}): {type(e).__name__}: {e}", f"  → {recovery(nm)}", sep="\n", file=sys.stderr)
+            write_status(out, src, {"state": "failed", "error_type": nm, "exit_code": exit_code(nm),
                                     "message": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc(),
-                                    "recovery": recovery("internal_error")}, st_name)
-            rc = max(rc, exit_code("internal_error"))
+                                    "recovery": recovery(nm)}, st_name)
+            rc = max(rc, exit_code(nm))
             continue
         # 계약 판 5: 그 run 에서 생기는 역할의 키만(raw 는 언제나, text·qa 는 어댑터가 낼 때) — 내지 않는 역할은 null 로도 적지 않음
         made = {"raw": res.raw_dir, "text": res.text_dir, "qa": res.qa_dir}
@@ -540,9 +634,14 @@ def cmd_register(args: argparse.Namespace) -> int:
         # cached: 내는 역할마다 언제나 true(재사용)/false(새로 만듦) — 빈 dict 로 「처음」을 뜻하지 않는다
         cached = {k: bool(res.cached.get(k, False)) for k in roles}
         secs = time.time() - t0
-        write_status(out, src, {"state": "completed", "error_type": None, "exit_code": 0, **roles,
-                                "cached": cached, "seconds": round(secs, 1)}, st_name)
+        tm, extrap = run_timings(res, env.timings, round(secs, 1), bool(params.sample))
+        done = {"state": "completed", "error_type": None, "exit_code": 0, **roles, "cached": cached, "seconds": round(secs, 1),
+                "timings": tm, **({"run_estimate": extrap} if extrap is not None else {})}
+        write_status(out, src, done, st_name)
         print(completion_line(src, roles, cached, res.how, secs))
+        for ln in end_screen_lines(params, res.raw_dir, out / "_runs" / "register" / src / st_name, args.sample,
+                                   text_dir=res.text_dir, qa_dir=res.qa_dir, status_doc=done):
+            print(ln)
     return rc
 
 
@@ -632,16 +731,20 @@ def cmd_toolspec(args: argparse.Namespace) -> int:
 
 
 def parse_sample(v: str) -> dict[str, Any]:
-    """`--sample files:N` 또는 `--sample fraction:p` → 파라미터 sample(꼴 검사는 precheck params.sample_shape)."""
-    mode, _, val = v.partition(":")
-    try:
-        if mode == "files":
-            return {"files": int(val)}
-        if mode == "fraction":
-            return {"fraction": float(val)}
-    except ValueError:
-        pass
-    raise CliError("param_invalid", f"--sample {v!r} — files:<정수 ≥ 1> 또는 fraction:<0 초과 1 이하> 로 준다(예 --sample files:200)")
+    """`--sample files:N` · `fraction:p` · `rows:M` 또는 `files:N,rows:M` · `fraction:p,rows:M` → 파라미터 sample(§12.4·§14.4 — 꼴 검사는
+    precheck params.sample_shape). rows 는 고른 파일마다 앞 M 레코드만 읽는 행 단위 표본(rows_per_file)."""
+    out: dict[str, Any] = {}
+    for part in v.split(","):
+        mode, _, val = part.strip().partition(":")
+        key = {"files": "files", "fraction": "fraction", "rows": "rows_per_file", "rows_per_file": "rows_per_file"}.get(mode)
+        try:
+            if key is None or key in out:
+                raise ValueError(mode)
+            out[key] = float(val) if key == "fraction" else int(val)
+        except ValueError:
+            raise CliError("param_invalid", f"--sample {v!r} — files:<정수 ≥ 1>·fraction:<0 초과 1 이하>·rows:<정수 ≥ 1> 로 주고 "
+                                            "files|fraction 에 rows 를 붙일 수 있다(예 --sample files:200, --sample files:1,rows:2000)") from None
+    return out
 
 
 def _nonneg_int(v: str) -> int:
@@ -670,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--raw-name", help="raw_files 산출물 이름(기본 <source>-raw)")
     r.add_argument("--text-name", help="text_jsonl 산출물 이름(기본 <source>-text)")
     r.add_argument("--qa-name", help="qa_jsonl 산출물 이름(기본 <source>-qa, QA 어댑터만)")
-    r.add_argument("--sample", help="표본 실행(§12.4): files:N 또는 fraction:p — 산출물·status 가 따로(status.sample.json), 하류 전체 실행의 입력이 못 됨")
+    r.add_argument("--sample", help="표본 실행(§12.4·§14.4): files:N 또는 fraction:p, 행 단위는 ,rows:M 을 붙이거나 rows:M 만 — 산출물·status 가 따로(status.sample.json), 하류 전체 실행의 입력이 못 됨")
     r.add_argument("--stop-after-chunks", type=int, default=None, help=argparse.SUPPRESS)  # 재개 시험용
     r.set_defaults(func=cmd_register)
     pc = sub.add_parser("postcheck", help="확정된 산출물 하나를 다시 전수 검사")

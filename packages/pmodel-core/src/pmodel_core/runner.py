@@ -294,7 +294,9 @@ def _gap(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected) -> tuple[P
     key = next((r.get("params_from_config") or {} for r in bundle.stage(plan.stage)["runs"] if r["id"] == plan.run_id), {}).get(ap, ap)
     sk = _kin(det, True)
     pil = completed_outputs(bundle, plan.stage, plan.run_id, sample=True) if sk and sk[-1].plan.get("base_key") == plan.base_key else None
-    nxt = [f"pmodel show {'/'.join(d.parts[-3:])}" for d in pil.values()] if pil else [pilot_cmd(bundle, plan.stage, plan.run_id)]
+    # 표본 명령은 pmodel 이 띄울 수 있는 도구(`[run].protocol`)일 때만 권함 — 아니면 거부될 명령 대신 tool_protocol_missing 과 같은 안내(도구 문서 1절)
+    solo = f"docs/tools/{bundle.tools[plan.tool].name}.md 1절의 단독 명령 표" if bundle.tools[plan.tool].run_protocol is None else None
+    nxt = [f"pmodel show {'/'.join(d.parts[-3:])}" for d in pil.values()] if pil else [solo or pilot_cmd(bundle, plan.stage, plan.run_id)]
     return Problem("human_input_needed", f"단계 {plan.stage} 실행 {plan.run_id}: 전체 실행 승인 값이 비었음", key, nxt[0]), nxt
 
 
@@ -315,7 +317,27 @@ def pilot_alerts(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected | N
 def _sample_opt(params: dict) -> str:
     """표본 옵션을 명령 줄 글자로(다음 명령이 표본을 이어 가게 — UX R1 [4])."""
     smp, lim = params.get("sample"), params.get("limit")
-    return (f" --limit {lim}" if lim is not None else "") + "".join(f" --sample {k}:{v}" for k, v in (smp or {}).items())
+    return (f" --limit {lim}" if lim is not None else "") + (f" --sample {_sample_text(smp)}" if smp else "")
+
+
+def _sample_text(smp: dict) -> str:
+    """sample 파라미터 → 한 줄 `--sample` 값(files|fraction 먼저, rows 나중 — 예 files:1,rows:2000)."""
+    return ",".join(f"{'rows' if k == 'rows_per_file' else k}:{smp[k]}" for k in ("files", "fraction", "rows_per_file") if k in smp)
+
+
+def _sample_report(plan: RunPlan, outs: dict[str, Path], rd: Path) -> dict:
+    """끝 화면용 표본·등록만 정보(공용 이름 규약 `<도구>.sample` measure·파라미터 register_only). 없으면 빈 dict."""
+    rep: dict = {}
+    # 언어 거름으로 등록만 된 수 — 공용 이름 규약 `<도구>.records_language_register_only`: qa 산출물의 값, qa 가 없으면 text(raw 는 늘 0 이라 안 봄). null 이면 내지 않음.
+    key = f"{plan.tool}.records_language_register_only"
+    if (n := next((v for r in ("qa", "text") if r in outs and isinstance(v := _measures(outs[r]).get(key), int) and not isinstance(v, bool)), None)) is not None:
+        rep["language_register_only"] = n
+    if plan.params.get("register_only") is True:
+        rep["register_only"] = True
+    if executor.is_sample_plan(plan.params) and (smp := plan.params.get("sample")):
+        m = next((v for d in outs.values() if isinstance(v := _measures(d).get(f"{plan.tool}.sample"), dict)), None)
+        rep.update(shape=_sample_text(smp), status=str(rd / "status.sample.json"), measure=m or {})
+    return rep
 
 
 def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_only: bool, open_sealed: str | None,
@@ -324,9 +346,6 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
     rd = rd or run_dir(bundle, plan.stage, plan.run_id)
     sample = executor.is_sample_plan(plan.params)
     sname = "status.sample.json" if sample else "status.json"
-    if decl.run_protocol is None:
-        raise RunFailedError(Problem("tool_protocol_missing", f"단계 {plan.stage} 의 실행 {plan.run_id} — 도구 {decl.name}",
-                                     f"docs/tools/{decl.name}.md 1절", ""))
     with executor.run_lock(rd):
         det = executor.Executor.detect(rd)
         if (run := det.running) is not None:
@@ -351,6 +370,9 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             res.problems.append(gap[0])
             res.next += gap[1]
             return
+        if decl.run_protocol is None:
+            raise RunFailedError(Problem("tool_protocol_missing", f"단계 {plan.stage} 의 실행 {plan.run_id} — 도구 {decl.name}",
+                                         f"docs/tools/{decl.name}.md 1절", ""))
         resume, token = last is not None and not done, None
         if plan.sealed_tier is not None:    # 시작 전 검사는 검사만(토큰 없음 — D2-0145 ②). 이미 연 봉인은 issue 가 먼저 한 길(끝 8)
             st = (bundle.recipe.get("stages") or {}).get(plan.stage) or {}
@@ -414,6 +436,8 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             return
         info.update(state="completed", outputs=_row(outs, lambda r: bool((status.get("cached") or {}).get(r))))
         _event(a, plan, "outputs", outputs=info["outputs"])
+        if rep := _sample_report(plan, outs, rd):
+            info["sample_report"] = rep
         if smp is not None:
             full = {k: v for d in outs.values() for k, v in _measures(d).items()}
             for m in (m for x in config.extrapolation_alerts(plan.tool, smp, full, factor=factor) if (m := _ALERT.match(x))):
@@ -598,7 +622,7 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
             st, why = "awaiting_approval", f"사람 승인 대기: 전체 실행 승인 값이 비었음(설정 키 {gap[0].where}) — 표본 " + ("있음" if gap[1][0].startswith("pmodel show") else "없음")
             ss.gap.append(gap[0])
             appr += gap[1]
-            pilots += [] if gap[1][0].startswith("pmodel show") else [plan]
+            pilots += [plan] if gap[1][0].startswith("pmodel run") else []     # 표본 명령을 띄울 수 있을 때만(규약 없는 도구는 안내 줄)
         elif done:
             old, new = done[-1].plan.get("components") or {}, plan.components
             st, why = "stale", "낡음: " + next((ko for k, ko in STALE_WHY if (old.get("params", {}).get(k) != new["params"].get(k)

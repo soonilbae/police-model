@@ -43,7 +43,7 @@ stages:
   # 계약 판 5, D2-0060·0061). QA 가 없는 원천(law·precedent·admrul)은 qa 를 적지 않습니다. QA 기록 이름 = <원천>-qa.
   # law·precedent·admrul, QA 원천 aihub_115·aihub_mrc016(회차 3 구현)과 aihub_criminal·aihub_admin·aihub_019·aihub_trustbench·aihub_news_mrc(회차 4b,
   # 계약 판 7), PDF 원천 kci·police_manual·police_textbook·police_investigation_textbook(계약 판 8 — docs/tools/ingest.md §13, D2-0236·D2-0237 —
-  # raw 만 냄, 경로 배정 convert·route 포함)을 배선합니다 — run 14개. 나머지 원천(sources.toml 의 aihub_*·hf_* 행, 권리는 확정)은 어댑터가 구현될 때 run 을 켭니다 —
+  # raw 만 냄, 경로 배정 convert·route 포함)을 배선합니다 — run 14개에 더해 외부 공개 데이터 hf_* 13행(ingest 계약 판 9 — docs/tools/ingest.md §14, 2026-10-29 구현)의 run 이 아래에 있습니다. 나머지 원천(sources.toml 의 aihub_* 행, 권리는 확정)은 어댑터가 구현될 때 run 을 켭니다 —
   # 아래 맨 끝의 주석 블록이 그 배선의 계약입니다(회차 4c·4d). 어댑터 없이 run 을 켜면
   # precheck 가 adapter_not_implemented 로 멈추고, 그 run 이 recipe 전체 실행(--source 없이)을 막으므로 구현 회차가 주석을 풉니다.
   # 보존 ID 선고정(pbench holdout --ids-only, D2-0031·0038)도 이 단계의 run 입니다(prep 보다 먼저 — 사용자 시나리오 2단계).
@@ -191,6 +191,135 @@ stages:
       #     register 는 그 값을 raw_files 만으로 받음(문서·QA 기록 없음 — spine 이 register_only = true 를 넣음, ingest 계약 판 7 §12.8 ③).
       #     이 원천을 재료로 하는 학습·평가 run(derive 선호 쌍 등 — config qa.rlhf_preference = off)을 이 레시피에 두지 않습니다.
       #
+      # 계약 판 9(ingest 회차 1 — 일반 분야 공개 데이터 13행, docs/tools/ingest.md §14 · D2-0249, 2026-10-29). 어댑터 코드·params 사본과 같은 커밋에서 run 을 풀었습니다(2026-10-29 구현 회차).
+      #   (§12.8 ④ — 어댑터와 같은 커밋.) ★ 표본 실행으로만 먼저: `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source <id> --sample …`(지금 정본 — pmodel run register 는 ingest 가 spine 실행 규약을 받은 뒤)
+      #   (원천별 첫 표본은 §14.4 — 예 hf_fineweb2_kor 는 --sample files:1,rows:2000). --run 없이 register 전체를 돌리면 옛 원천까지 판 10 새 산출물이 생기고(§14.6)
+      #   FineWeb 등 수십 GB 원천의 전체 실행이 한꺼번에 뜸 — 사람이 표본을 본 뒤 원천 하나씩 전체 실행.
+      #   outputs 의 역할 = [adapters] produces_text·produces_qa(§14.1). out_of_scope_mode 는 없음(smoltalk2 하위는 register_only_subsets — qa.out_of_scope 무관).
+      #   ★ 계약 판 11(§16.2, 사람 결정 D2-0254 (가)·(마)): 13 run 은 「표본 전용」 — 아래 각 run 의 full_run_approval 배선이 config sources.full_run_approval.<원천> 을
+      #     가리키고, 값이 null 이면 --sample 없는 실행을 도구(shim 포함)가 거부(full_run_not_approved). 승인 값은 이 기계의 config.local.yaml 에만.
+      - id: hf_fineweb2_kor                           # FineWeb-2 한국어 웹 문서 — doc_role corpus(방언 raw)
+        enabled_by: sources.use.hf_fineweb2_kor
+        source_entry: hf_fineweb2_kor
+        params_from_config:
+          full_run_approval: sources.full_run_approval.hf_fineweb2_kor   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-fineweb2-kor-raw
+          text: hf-fineweb2-kor-text
+      - id: hf_finemath_4plus                           # 수학 웹 문서
+        enabled_by: sources.use.hf_finemath_4plus
+        source_entry: hf_finemath_4plus
+        params_from_config:
+          full_run_approval: sources.full_run_approval.hf_finemath_4plus   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-finemath-4plus-raw
+          text: hf-finemath-4plus-text
+      - id: hf_fineweb_edu_10bt                           # 영어 교육성 웹 문서
+        enabled_by: sources.use.hf_fineweb_edu_10bt
+        source_entry: hf_fineweb_edu_10bt
+        params_from_config:
+          full_run_approval: sources.full_run_approval.hf_fineweb_edu_10bt   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-fineweb-edu-10bt-raw
+          text: hf-fineweb-edu-10bt-text
+      - id: hf_stack_edu                           # enabled_by 값 register_only → raw 만 채워지고 text 는 빈 산출물(본문 열 없음)
+        enabled_by: sources.use.hf_stack_edu
+        source_entry: hf_stack_edu
+        params_from_config:
+          full_run_approval: sources.full_run_approval.hf_stack_edu   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-stack-edu-raw
+          text: hf-stack-edu-text
+      - id: hf_oasst2                           # assistant 메시지마다 대화 기록(kind dialogue)
+        enabled_by: sources.use.hf_oasst2
+        source_entry: hf_oasst2
+        params_from_config:
+          qa_extract: qa.collect
+          languages_allowed: sources.languages_allowed.hf_oasst2   # ingest 계약 판 10(docs/tools/ingest.md §15.2, 사람 결정 D2-0250 (가)) — 허용 언어 밖 레코드는 등록만
+          full_run_approval: sources.full_run_approval.hf_oasst2   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-oasst2-raw
+          qa: hf-oasst2-qa
+      - id: hf_dolly15k                           # text = 지문(context) 문서 — doc_role qa_context
+        enabled_by: sources.use.hf_dolly15k
+        source_entry: hf_dolly15k
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_dolly15k   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-dolly15k-raw
+          text: hf-dolly15k-text
+          qa: hf-dolly15k-qa
+      - id: hf_aya                           # text 는 빈 산출물(지문 없음) — hf_sft_pairs 의 정적 역할 집합
+        enabled_by: sources.use.hf_aya
+        source_entry: hf_aya
+        params_from_config:
+          qa_extract: qa.collect
+          languages_allowed: sources.languages_allowed.hf_aya   # ingest 계약 판 10(docs/tools/ingest.md §15.2, 사람 결정 D2-0250 (가)) — 허용 언어 밖 레코드는 등록만
+          full_run_approval: sources.full_run_approval.hf_aya   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-aya-raw
+          text: hf-aya-text
+          qa: hf-aya-qa
+      - id: hf_yisang_hq                           # enabled_by 값 register_only → raw 만, text·qa 빈 산출물
+        enabled_by: sources.use.hf_yisang_hq
+        source_entry: hf_yisang_hq
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_yisang_hq   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-yisang-hq-raw
+          text: hf-yisang-hq-text
+          qa: hf-yisang-hq-qa
+      - id: hf_yisang_stem_code                           # text 는 빈 산출물
+        enabled_by: sources.use.hf_yisang_stem_code
+        source_entry: hf_yisang_stem_code
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_yisang_stem_code   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-yisang-stem-code-raw
+          text: hf-yisang-stem-code-text
+          qa: hf-yisang-stem-code-qa
+      - id: hf_magpie_ko_reasoning                           # text 는 빈 산출물
+        enabled_by: sources.use.hf_magpie_ko_reasoning
+        source_entry: hf_magpie_ko_reasoning
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_magpie_ko_reasoning   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-magpie-ko-reasoning-raw
+          text: hf-magpie-ko-reasoning-text
+          qa: hf-magpie-ko-reasoning-qa
+      - id: hf_smoltalk2_qwen3                           # 대화(dialogue)·선호(preference). 하위 넷은 register_only_subsets 로 등록만
+        enabled_by: sources.use.hf_smoltalk2_qwen3
+        source_entry: hf_smoltalk2_qwen3
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_smoltalk2_qwen3   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+          languages_allowed: sources.languages_allowed.hf_aya   # 판 11 §16.4(사람 결정 D2-0254 (라)) — aya 하위가 Aya 의 언어를 물려받음(값은 Aya 의 키 하나), sources.toml language_index 와 짝
+        outputs:
+          raw: hf-smoltalk2-qwen3-raw
+          qa: hf-smoltalk2-qwen3-qa
+      - id: hf_square                           # label·graded
+        enabled_by: sources.use.hf_square
+        source_entry: hf_square
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_square   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-square-raw
+          qa: hf-square-qa
+      - id: hf_nemotron_safety_ko                           # label·graded
+        enabled_by: sources.use.hf_nemotron_safety_ko
+        source_entry: hf_nemotron_safety_ko
+        params_from_config:
+          qa_extract: qa.collect
+          full_run_approval: sources.full_run_approval.hf_nemotron_safety_ko   # 판 11 §16.2(사람 결정 D2-0254 (가)) — 표본 전용 잠금: 값이 null 이면 --sample 없는 실행을 도구가 거부
+        outputs:
+          raw: hf-nemotron-safety-ko-raw
+          qa: hf-nemotron-safety-ko-qa
+
       # 계약 판 7(AI Hub 새 6종, D2-0078 — 어댑터 미구현이라 주석만. 어댑터가 tools/ingest/tool.toml [adapters].implemented 에 들어가는 회차가 주석을 풉니다.
       #   outputs 의 역할(raw·text·qa)은 판 7 에서 그 어댑터를 produces_text·produces_qa 에 넣는 것과 함께 확정 — 아래는 안건(docs/tools/ingest.md §11.6 항목 4)대로의 초안):
       # - id: aihub_tech_multisession

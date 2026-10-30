@@ -55,6 +55,8 @@ SOURCE_PASSTHROUGH_V7 = (
     "register_only_subsets",
     "split_index",
     "meta_index",  # H15 ingest §13.4 ①·spine.md §4 R5
+    "language_index",  # ingest 판 11 §16.4·§16.10 ①
+    "language_script_subsets",  # ingest 판 12 §17.5·§17.11
 )
 
 # §12.1 닫힌 목록

@@ -231,7 +231,7 @@ SOURCE_RENAMED = {"adapter": "adapter", "location": "inputs", "id_fields": "id_f
 #: D2-0061·D2-0072 ①; R5: 검토 수준·구성요소 출처·제3자 표지·등록만 하위·split 색인 — 생산자 계약 판 7).
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
                       "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
-                      "meta_index")
+                      "meta_index", "language_index", "language_script_subsets")
 #: 파라미터로 가지 않는 키 — resolved_config source_review 로 가는 것과 기록용.
 SOURCE_REVIEW_KEYS = ("pending_human_decision", "basis")
 SOURCE_INFO_KEYS = ("format", "retention", "cutoff", "license", "terms_url", "terms_sha256", "basis_note")
@@ -670,15 +670,18 @@ def extrapolation_alerts(tool: str, sample_measures: Mapping[str, Any], full_mea
                          factor: float | None) -> list[str]:
     """표본 실행의 `<도구>.extrapolated_full` 과 전체 실행의 `<도구>.wall_seconds`·`<도구>.peak_rss_mb` 대조(공용 이름 규약).
 
-    알림만 낸다(막지 않음). 한쪽 값이 없으면 「같다」가 아니라 「대조하지 못함」 줄을 낸다.
+    알림만 낸다(막지 않음). 한쪽 값이 없으면 「같다」가 아니라 「대조하지 못함」 줄을 낸다. 표본 외삽에 키가 없는 축은 대조하지 않는다.
     """
     if not isinstance(factor, (int, float)) or isinstance(factor, bool) or factor <= 0:
         return [f"대조하지 못함: 배수 compute.extrapolation_alert_factor = {factor!r} 가 양수가 아님(config.yaml)"]
     ext = sample_measures.get(f"{tool}.extrapolated_full")
     if not isinstance(ext, Mapping):
         return [f"대조하지 못함: 표본 실행 measures 에 {tool}.extrapolated_full 이 없음"]
+    axes = [k for k in EXTRAPOLATED_MEASURES if k in ext]      # 대조 축 = 표본 외삽에 키가 있는 것만(없는 축은 줄을 내지 않음 — 도구가 그 외삽을 내지 않는다고 정한 것)
+    if not axes:
+        return [f"대조하지 못함: 표본 실행 measures 의 {tool}.extrapolated_full 에 {'·'.join(EXTRAPOLATED_MEASURES)} 키가 하나도 없음"]
     out = []
-    for k in EXTRAPOLATED_MEASURES:
+    for k in axes:
         e, f = ext.get(k), full_measures.get(f"{tool}.{k}")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (e, f)):
             out.append(f"대조하지 못함: {k} — 외삽값 {e!r}, 전체 실행 {tool}.{k} = {f!r}")

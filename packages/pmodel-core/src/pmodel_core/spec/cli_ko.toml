@@ -504,6 +504,15 @@ output = "      {role}: {artifact}"
 output_cached = "      {role}: {artifact} (같은 결과가 이미 있어 다시 씀)"
 skipped = "  {run_id}: 꺼짐 — {note}"
 sample_input = "      표본 입력: {name} 의 표본 판({artifact}) — 입력 {role}"   # 표본 사슬(vertical-slice §A11 S1): 앞 단계의 표본 결과를 입력으로 씀
+# 실행 끝 줄(docs/tools/ingest.md §15.4 — 2026-10-29, 구현됨). 값은 공용 이름 규약 <도구>.sample measure 와 파라미터 register_only 에서(spine.md §5.4 「표본 실행 공통 규약」).
+#   shape = --sample 값의 정규형(files|fraction 먼저, rows 나중 — rows:7,files:2 → files:2,rows:7; spine.md §5.4), status = 그 run 의 status.sample.json 경로. 표본이면 아래 둘 중 하나(records_in_sampled_files 가 있으면 sample_rows)
+sample_rows = "      표본 실행({shape}): 읽은 {read} / 전체 {total} 행(고른 파일 {files_sampled}/{files_located}개) — 다음 단계 입력으로 못 씀 — {status}"
+sample_files = "      표본 실행({shape}): 파일 {files_sampled}/{files_located}개, 읽은 {read} 행 — 다음 단계 입력으로 못 씀 — {status}"
+register_only = "      등록만 — 문서·기록 0건(원본 목록에만 올림)"
+# 판 11(docs/tools/ingest.md §16.5 — 2026-10-29, 구현됨): 언어 거름으로 등록만이 된 레코드 수(공용 이름 규약 <도구>.records_language_register_only — qa 산출물 값, qa 가 없으면 text; null 이면 내지 않음)와
+#   표본 실행의 전체 실행 시간 예상(run 상태 파일 status.sample.json 의 run_estimate — 판 11 감사 뒤 이름, 구현됨 · 후검사 포함; {fixed} = timings.outside_stage_seconds; 판 12 부터 메모리 예상은 내지 않음 — D2-0256). 표본·전체 모두 language_register_only 를 냄
+language_register_only = "      언어 거름 — 허용 언어 밖이라 등록만: {n}건(기록을 내지 않고 원본 목록에만)"
+sample_estimate = "      전체 실행 예상(표본에서 환산): 시간 약 {wall}초(후검사 포함, 기동·사전 점검 {fixed}초)"   # ingest 계약 판 12(D2-0256): 메모리 예상을 뺌 — 시간만
 
 [screen.next]
 all_done = "모든 단계가 끝났거나 꺼져 있습니다."
@@ -588,7 +597,7 @@ description = "단계 하나를 실행합니다 — 계획 → 도구 실행 →
 [help.run.args]
 stage = { metavar = "<단계>", text = "실행할 단계 이름(recipe.yaml 의 stages 아래 이름, pmodel status 에 보이는 이름)." }
 "--run" = { metavar = "<실행 이름>", text = "그 단계의 실행 가운데 이것만 돌립니다(여러 번 줄 수 있음). 실행 이름은 pmodel next 의 실행 계획이나 pmodel status 의 이유 줄에 보입니다." }
-"--sample" = { metavar = "<files:N|fraction:F>", text = "표본 실행 — 앞의 N개 파일 또는 F 비율만(예: files:1). 결과는 표본으로 표시되어 전체 실행의 입력이 되지 않습니다." }
+"--sample" = { metavar = "<files:N|fraction:F|rows:M|files:N,rows:M|fraction:F,rows:M>", text = "표본 실행 — 앞의 N개 파일 또는 F 비율(0 초과 1 이하)만, rows:M 은 고른 파일마다 앞 M 행만(예: files:1, files:1,rows:2000). 결과는 표본으로 표시되어 전체 실행의 입력이 되지 않습니다." }
 "--limit" = { metavar = "<N>", text = "표본 실행 — 도구가 정한 단위로 앞 N 개만(입력이 여럿이면 입력마다 N 개). 단위의 뜻은 도구마다 다르며 「표본 먼저」 알림 줄에 그 도구의 설명이 나옵니다." }
 "--precheck-only" = { text = "도구를 끝까지 돌리지 않고 사전 점검만 합니다(아무 산출물도 만들지 않음)." }
 "--accept-risk" = { metavar = "<결정 번호 R-…>", text = "철회된 상류를 위험을 감수하고 쓰기로 한 결정(pmodel decide 가 알려 준 번호)." }
@@ -606,7 +615,7 @@ dotlist = { metavar = "<키=값>", text = "값 바꾸기: a.b=값(있는 키) ·
 "--params-table" = { text = "도구 코드에서 tool.toml 의 파라미터 표를 만들어 비교합니다." }
 "--check" = { text = "--params-table 과 함께: 비교만 합니다(다르면 끝 코드 2)." }
 "--write" = { text = "--params-table 과 함께: tool.toml 의 파라미터 표를 새로 씁니다." }
-"--sample" = { metavar = "<files:N|fraction:F>", text = "표본 실행 — 앞의 N개 파일 또는 F 비율만." }
+"--sample" = { metavar = "<files:N|fraction:F|rows:M|files:N,rows:M|fraction:F,rows:M>", text = "표본 실행 — 앞의 N개 파일 또는 F 비율(0 초과 1 이하)만, rows:M 은 고른 파일마다 앞 M 행만(예: files:1,rows:2000)." }
 "--limit" = { metavar = "<N>", text = "표본 실행 — 도구가 정한 단위로 앞 N 개만(입력이 여럿이면 입력마다 N 개). 단위의 뜻은 도구마다 다르며 「표본 먼저」 알림 줄에 그 도구의 설명이 나옵니다." }
 "--precheck-only" = { text = "사전 점검만 합니다." }
 

@@ -11,3 +11,4 @@
 - [계획 점검 10-24](project_plan_audit_1024.md) — RAG 제외 뒤 전체 점검: H1~H4(H2 KCI 되살림 값 false)·M1~M8·L1~L5·방향 D1~D7; 하위 에이전트는 보고 파일을 못 씀
 - [계획 점검 10-24 2차](project_plan_audit_1024b.md) — CPT 레시피(D2-0210~0212) 뒤: C1~C14(C3 생성 QA 보존 단위 게이트 없음)·방향 E1~E5
 - [spine 정리 회차 감사](project_spine_cleanup_audit.md) — 2026-10-24 D2-0224: SR1~SR17(SR1 pbench 판 2 가 content_id 바꿈·SR2 pbench↔derive 사본), 다음 SR18
+- [replay 원천 수집 감사](project_ingest_replay_audit.md) — ingest 판 9·10 RP1~RP13 · 판 11 RP14~RP24 · 판 12 RP25~RP33(RP25 구현 전 잔재·RP27 spine 외삽 알림 문서), 다음 RP34

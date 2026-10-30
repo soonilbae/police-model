@@ -65,7 +65,8 @@ BAD_SAMPLES = [
     {"fraction": "0.5"},
     {"files": 2, "fraction": 0.5},
     {},
-    {"rows_per_file": 3},
+    # 판 9 에서 `rows_per_file` 이 선택 키가 됨(ingest.md §14.4) — 옛 「모르는 키」 음성은 test_v9_negative 의 새 표본 꼴 음성으로 옮김.
+    #   판 8 까지의 어댑터에 주면 param_invalid 가 아니라 param_not_applicable(test_v9_negative.test_rows_per_file_on_pre_v9_adapter_is_not_applicable)
     "files:2",
     [2],
 ]
@@ -183,8 +184,9 @@ def test_sample_measures(samp):
             and ex.get("basis") == "bytes_linear"
             and all(
                 isinstance(ex.get(x), (int, float)) and ex[x] >= 0
-                for x in ("wall_seconds", "peak_rss_mb")
+                for x in ("wall_seconds",)
             )
+            and set(ex) == {"basis", "multiplier", "fixed_seconds", "wall_seconds"}   # 판 12(§17.2): 메모리 외삽 칸 없음 — 시간만
         ):
             probs.append(f"{k}: extrapolated_full {ex}")
         led = m.get("ingest.ledger") or {}
@@ -279,7 +281,10 @@ def test_sample_cli_flag_same_as_param(samp, tmp_path):
     )
 
 
-@pytest.mark.parametrize("flag", ["files:0", "fraction:1.5", "rows:3", "files", "files:abc"])
+@pytest.mark.parametrize(
+    "flag",
+    ["files:0", "fraction:1.5", "rows:0", "rows:abc", "files:1,rows:0", "files", "files:abc"],
+)  # 판 9: `rows:<M>`(M ≥ 1)은 올바른 꼴이 됨 — 옛 "rows:3" 음성은 빼고 값이 틀린 rows 꼴로
 def test_sample_cli_flag_bad(samp, tmp_path, flag):
     r = V7.L.run_qa(
         "mrc016", samp["corpus"], tmp_path / "bad", params=V7.params(), extra=("--sample", flag)

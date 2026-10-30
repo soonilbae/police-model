@@ -52,7 +52,9 @@ def test_not_implemented_message_lists_code_constant(tmp_path):
     """adapter_not_implemented 메시지의 구현 목록 = params.IMPLEMENTED_ADAPTERS 에서 만든 것."""
     raw = {
         "source": "x",
-        "adapter": "replay",
+        "adapter": _adapters()["reserved"][
+            0
+        ],  # 판 9 에서 replay 가 구현으로 옮겨 감 — 예약 이름 하나(선언에서 읽음)
         "inputs": ["*.json"],
         "id_fields": [],
         "rights": {"store": "allow"},

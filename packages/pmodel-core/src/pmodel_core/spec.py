@@ -315,6 +315,7 @@ class ToolDecl:
     #: `[parameters]` 의 키(파라미터 이름) — spine 이 넣는 파라미터(R6 register_only)가 선언에 있는지 본다.
     parameters: tuple[str, ...] = ()
     limit_doc: str | None = None    # [parameters].limit 의 doc — 표본 옵션의 뜻을 화면에(vertical-slice §A3)
+    sample_rows: bool = False      # [parameters].sample 이 행 단위(rows_per_file)를 받는 선언인가 — 표본 옵션 안내 글자만 정함(받는지 거르는 일은 도구 precheck)
     # ── spine 실행 쪽이 읽는 선언(노출만, 해석은 읽는 모듈) ──
     tool_version: str | None = None
     contract_version: int | None = None
@@ -573,6 +574,14 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
             "consume_decls": tuple(cons)}
 
 
+def _takes_rows(sample_decl: Any) -> bool:
+    """`[parameters].sample` 의 선언(one_of 꼴 목록 또는 fields)에 rows_per_file 키가 있나."""
+    if not isinstance(sample_decl, Mapping):
+        return False
+    forms = [*(sample_decl.get("one_of") or []), sample_decl.get("fields") or {}]
+    return any(isinstance(f, Mapping) and "rows_per_file" in f for f in forms)
+
+
 def load_tool(path: Path, registry: TypeRegistry | None = None, *, strict: bool = False) -> ToolDecl:
     """tool.toml 의 산출·소비·어댑터 목록을 읽는다. 문제는 `.problems`(strict 면 ConfigError)."""
     p = Path(path)
@@ -622,7 +631,7 @@ def load_tool(path: Path, registry: TypeRegistry | None = None, *, strict: bool 
     decl = ToolDecl(name=name, source=str(p), produces=tuple(produces), consumes=tuple(consumes),
                     adapters=adapters, problems=tuple(problems), unregistered=unregistered,
                     parameters=tuple(params_table), limit_doc=(params_table.get("limit") or {}).get("doc")
-                    if isinstance(params_table.get("limit"), Mapping) else None, **run_fields)
+                    if isinstance(params_table.get("limit"), Mapping) else None, sample_rows=_takes_rows(params_table.get("sample")), **run_fields)
     if strict and problems:
         raise ConfigError(f"{p}: 도구 선언 문제:\n  " + "\n  ".join(problems))
     return decl

@@ -25,6 +25,50 @@ uv run --offline python -m pmodel_ingest toolspec --check   # RegisterParams·er
 spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시피를 해석해 `{params, source_review}` 를 `--params` 로 넘김).
 지금은 그 명령이 없습니다.
 
+## 표본으로 먼저 돌리기(일반 분야 공개 데이터 13종)
+
+큰 원천은 **전체를 돌리기 전에 언제나 표본으로 같은 명령을 끝까지** 돌려 봅니다(설계 원칙 10). 표본 실행은 원천 파일의 일부(`files:`·`fraction:`)
+또는 파일마다 앞 몇 행(`rows:`)만 읽고, 검사는 전체 실행과 똑같이 합니다. 아래 값으로 원천마다 수 초~수십 초에 끝납니다(2026-10-29 이 기계 실측).
+전체 실행은 표본 결과 보고를 사람이 보고 「진행」한 뒤에만 합니다. **지금 쓰는 정본 명령은 아래 표의 도구 단독 명령**(`python -m pmodel_ingest register …`)입니다 — `pmodel run register` 는 ingest 가 spine 실행 규약을 받은 뒤의 명령(지금은 멈춤). 규칙과 근거는 [`docs/tools/ingest.md`](../../docs/tools/ingest.md) 의 「표본 실행 — 행 단위」 절.
+
+| 원천 키 | 이름 | 권하는 `--sample` | 명령(저장소 루트에서 그대로) |
+|---|---|---|---|
+| `hf_fineweb2_kor` | FineWeb-2 한국어 웹 문서 | `files:1,rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_fineweb2_kor --sample files:1,rows:2000` |
+| `hf_finemath_4plus` | FineMath 4+ 수학 웹 문서 | `files:1,rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_finemath_4plus --sample files:1,rows:2000` |
+| `hf_fineweb_edu_10bt` | FineWeb-Edu 영어 교육 웹 문서 | `files:1,rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_fineweb_edu_10bt --sample files:1,rows:2000` |
+| `hf_stack_edu` | Stack-Edu 코드 메타데이터(등록만) | `files:1` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_stack_edu --sample files:1` |
+| `hf_oasst2` | OpenAssistant 사람 대화 | `files:1` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_oasst2 --sample files:1` |
+| `hf_dolly15k` | Dolly 15k 영어 지시 | `rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_dolly15k --sample rows:2000` |
+| `hf_aya` | Aya 다국어 지시 | `rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_aya --sample rows:2000` |
+| `hf_smoltalk2_qwen3` | SmolTalk2 대화·선호 쌍 | `rows:500` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_smoltalk2_qwen3 --sample rows:500` |
+| `hf_yisang_hq` | YiSang 고품질(등록만) | `files:1` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_yisang_hq --sample files:1` |
+| `hf_yisang_stem_code` | YiSang STEM·코드 한국어 추론 | `files:1,rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_yisang_stem_code --sample files:1,rows:2000` |
+| `hf_magpie_ko_reasoning` | Magpie-Ko 한국어 추론 | `rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_magpie_ko_reasoning --sample rows:2000` |
+| `hf_square` | SQuARe 민감 질문·응답 | `rows:500` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_square --sample rows:500` |
+| `hf_nemotron_safety_ko` | Nemotron 안전 라벨 한국어 | `rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_nemotron_safety_ko --sample rows:2000` |
+
+- `--sample` 꼴: `files:<N>`(파일 N 개) · `fraction:<p>`(파일 비율, 0 초과 1 이하) · `rows:<M>`(모든 파일에서 앞 M 행) · `files:<N>,rows:<M>` · `fraction:<p>,rows:<M>`. oasst2 는 대화 나무가 끊기므로 `rows:` 를 받지 않습니다(`files:` 만).
+- **표본 산출물은 다음 단계의 입력이 될 수 없습니다** — 정제(prep) 같은 다음 단계를 전체로 돌리면 「입력이 표본」으로 멈춥니다. 표본과 전체 결과는 내용이 달라 서로 재사용되지 않습니다.
+- 표본 실행의 기록은 `<output>/_runs/register/<원천 키>/status.sample.json`(전체 실행의 `status.json` 을 덮지 않음). 산출물은 같은 `<output>/ingest/<이름>/` 아래 따로 생깁니다.
+- 실행 끝에 「표본 실행(꼴): 읽은 N / 전체 M 행 — 다음 단계 입력으로 못 씀」, 등록만 원천은 「등록만 — 문서·기록 0건」이 나옵니다(꼴은 정규형 — `rows:7,files:2` 로 쳐도 `files:2,rows:7`).
+- 전체 실행 시간의 예상은 산출물 `measures.json` 의 `ingest.extrapolated_full`(시간만 — 계약 판 12 에서 메모리 예상을 뺌: 배율 × 단계 시간, 행 길이 보정)입니다.
+  후검사·기동·사전 점검을 포함한 **실행 전체** 시간 예상은 표본 실행의 `status.sample.json` 에 `run_estimate`(wall_seconds)와 `timings`(`outside_stage_seconds` 등) 로 있고, 실행 끝에 「전체 실행 예상(표본에서 환산)」 한 줄로 나옵니다.
+  시간은 청크 병렬 이득을 넣지 않은 선형 추정이라 상한 쪽입니다. 메모리는 예상하지 않습니다 — 실측은 산출물 measures 의 `ingest.peak_rss_mb`(한 프로세스 최대 RSS)입니다. 아래 「자원·시간」 표의 메모리는 2026-10-16 옛 원천을 따로 잰 프로세스 나무 PSS 합이라 자가 다르고, 일반 분야 13원천 행은 없습니다.
+- **이 13개 원천은 「표본 전용」으로 잠겨 있습니다**(계약 판 11 — 사람 결정 D2-0254). 같은 명령에서 `--sample` 을 빼면 승인 값이 없는 한 `full_run_not_approved` 로 시작 전에 멈춥니다(종료코드 2).
+  전체 실행은 ① 위 표본 실행 ② 끝 화면과 산출물을 사람에게 보고 ③ 사람이 「진행」을 정하면 결정 번호와 **그 표본의 원본 목록(raw) 산출물 id 앞 12자**를 이 기계의
+  `recipes/police/config.local.yaml` 에 `sources.full_run_approval.<원천 키>: D2-NNNN@<id 12자>` 로 적고(예시: `recipes/police/config.local.yaml.example`, 배포 `config.yaml` 의 값은 null 그대로)
+  ④ `--sample` 없이 다시 돌립니다. 승인한 뒤에 도구 코드·계약 판·그 원천의 설정(권리·언어 목록·색인)이 바뀌면 승인이 맞지 않으므로 표본부터 다시 돌립니다. 승인 값은 산출물 정체(캐시 키)에 들지 않습니다.
+  승인할 표본은 두 조건을 만족해야 합니다(계약 판 12): ⓐ 부분만 본 표본이어야 합니다 — 고른 파일이 원천의 모든 파일이고 읽지 않은 행이 없는 「실질 전체 표본」(`fraction:1`, 모든 파일보다 큰 `rows:` 등)은 승인 근거가 아니고, 그런 꼴로 돌리는 것 자체가 전체 실행으로 보여 승인 값이 필요합니다.
+  ⓑ 그 실행의 모든 단계(원본 목록·문서·기록)가 후검사를 통과해 산출물이 있어야 합니다 — 한 단계라도 후검사에서 실패했으면 표본을 다시 돌려 끝까지 통과시킵니다.
+- 묶음(청크) 하나가 실패하면(원천 읽기 오류 `input_read_failed`, 쓰기 오류 `disk_full`·`output_not_writable`, id 모호함 `record_id_ambiguous`, 그 밖 `internal_error`) 아직 시작하지 않은 묶음은 취소하고 돌던 묶음은 끝내 영수증을 남긴 뒤 멈춥니다.
+  어느 묶음인지는 `status.json`(표본 실행이면 `status.sample.json`) 의 `failed_chunk`(단계·묶음·원천 파일·레코드 위치·오류)와 `chunks`(전체·재사용·완료·취소 수)에 있고, 고친 뒤 같은 명령을 다시 돌리면 끝난 묶음은 건너뜁니다. 후검사에서 처음 난 읽기 오류는 묶음 밖이라 `failed_chunk` 없이 `message`·`traceback` 만 적힙니다.
+- QA 기록의 표식(`triage.flags`) 아홉이 더해졌습니다: `prompt_redacted`·`think_truncated`·`last_turn_deleted`·`last_turn_review_rejected`·`forbidden_self_intro_regex`(oasst2 의 자기소개 정규식 적중 — 사실 서술도 걸림, 거를지는 정제 몫)와
+  Nemotron 라벨 출처 `prompt_label_by_model`·`response_label_by_model`·`response_label_augmented`·`label_source_unknown`. 건수는 qa 산출물 `measures.json` 의 `ingest.qa_flag_counts`.
+- 선호 쌍 글자 기준(`hf_smoltalk2_qwen3` 의 tulu 하위, 계약 판 12 §17.5): 언어 칸이 없어 프롬프트의 글자 중 한글·라틴(허용 언어 `kor`·`eng` 에서 유도)이 절반 이상일 때만 기록을 내고, 그 밖(글자 없음 포함)은 등록만 합니다.
+  끝 화면의 「언어 거름 … 등록만」에 합쳐지고 자세한 셈은 `ingest.qa_language_script`(판정·글자 없음·기준 미달·낸 수)입니다. 라틴 글자를 쓰는 다른 언어는 가르지 못합니다.
+- 언어 물려받기(`hf_smoltalk2_qwen3`): 언어 칸이 없는 하위(aya)는 첫 사용자 발화가 Aya 질문과 글자 그대로(NFC) 같으면 Aya 의 언어를 물려받아, 그 값 전부가 허용 언어 안일 때만 기록을 냅니다(일치가 없으면 등록만).
+  끝 화면의 「언어 거름 — 허용 언어 밖이라 등록만: N건」이 그 수이고, 자세한 셈은 qa 산출물 `measures.json` 의 `ingest.qa_language_index` 입니다.
+
 ## 결과를 볼 곳
 
 | 무엇 | 어디 |
@@ -53,7 +97,7 @@ spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시�
 ## 자원·시간(2026-10-16 이 기계에서 잰 것 — 계약 판 6·규칙 판 6 재생성)
 
 CPU 전용(GPU 없음), 네트워크 없음, 기본 워커 16(= min(16, CPU 수)). 디스크는 텍스트 원천 크기의 약 3배 여유를 precheck 가 요구합니다(첨부는 복사하지 않음).
-「메모리」 = 실행 중 프로세스 나무(본 프로세스 + 워커) PSS 합의 최댓값(1초마다 잼 — 측정 스크립트는 `scripts/research/2026-10-16_ingest_regen6/` 로 옮길 예정, 회차 4), 괄호 안은 가장 큰 프로세스 하나의 최대 RSS(`/usr/bin/time -v`).
+「메모리」 = 실행 중 프로세스 나무(본 프로세스 + 워커) PSS 합의 최댓값 — 산출물 measure `ingest.peak_rss_mb`(한 프로세스 최대)와 다른 자이고 이 표에 일반 분야 13원천 행은 없습니다(1초마다 잼 — 측정 스크립트는 `scripts/research/2026-10-16_ingest_regen6/` 로 옮길 예정, 회차 4), 괄호 안은 가장 큰 프로세스 하나의 최대 RSS(`/usr/bin/time -v`).
 
 | 원천 | 새로 만들 때 시간 | 메모리(워커 16) | 워커 4 로 줄이면 | 캐시 재사용 실행 |
 |---|---|---|---|---|

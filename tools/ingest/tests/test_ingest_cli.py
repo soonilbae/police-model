@@ -267,6 +267,7 @@ def _conditional_null(name: str, source: str) -> bool:
         "ingest.sample",
         "ingest.extrapolated_full",
         "ingest.records_register_only_excluded",
+        "ingest.records_language_register_only",  # ⑨(계약 판 10): languages_allowed = null
     )
 
 

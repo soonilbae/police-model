@@ -21,7 +21,10 @@ VERIFIABLE = ("boolean", "choice", "span", "unanswerable", "label", "relation", 
 CONTEXT_MODES = ("embedded", "ref", "none")
 SPLITS = ("train", "val", "test", "none", "unknown")
 QA_FLAGS = ("doc_ref_unresolved", "doc_ref_key_mismatch", "instruction_only", "span_relocate_failed", "evidence_unlocated",
-            "answer_not_in_options", "answer_missing", "prompt_missing", "split_conflict", "out_of_scope")
+            "answer_not_in_options", "answer_missing", "prompt_missing", "split_conflict", "out_of_scope",
+            # 계약 판 12(ingest.md §17.3 ⑩·§17.4) — types.toml qa_jsonl.enums.triage_flags 아홉
+            "prompt_redacted", "think_truncated", "last_turn_deleted", "last_turn_review_rejected", "forbidden_self_intro_regex",
+            "prompt_label_by_model", "response_label_by_model", "response_label_augmented", "label_source_unknown")
 #: exclude_reason 가 여럿 걸리면 이 순서의 첫째 하나(설계 범위 안의 결정 — 원천 결손 → 구조 → 오프셋)
 EXCLUDE_ORDER = ("prompt_missing", "answer_missing", "answer_not_in_options", "span_relocate_failed")
 KIND_SHAPE: dict[str, tuple[str, ...]] = {   # types.toml [types.qa_jsonl.kind_shape] 사본(개발 시험이 대조)
@@ -142,7 +145,7 @@ def _get(rec: dict[str, Any], path: str) -> Any:
 
 
 def dup_key(rec: dict[str, Any]) -> str | None:
-    """§5.2 dup_group 재료: kind + 공백 정규화한 질문·지시 + kind 의 필수 answer 필드(정렬 키 JSON) + 지문 문서 id.
+    """§5.2 dup_group 재료: kind + 공백 정규화한 질문·지시 + kind 의 필수 answer 필드(정렬 키 JSON) + 지문 문서 id(+ graded 는 후보 본문).
     kind = dialogue 는 메시지마다 (role, NFC text) 를 원천 순서로 이은 것(§12.1 「대화 기록의 중복·묶음 키」)."""
     if rec["kind"] == "dialogue":
         msgs = [[m.get("role"), unicodedata.normalize("NFC", m.get("text") or "")]
@@ -154,7 +157,11 @@ def dup_key(rec: dict[str, Any]) -> str | None:
     ins = " ".join(str(p.get("instruction") or "").split())
     ans = {f: _get(rec, f) for f in KIND_SHAPE.get(rec["kind"], ()) if f.startswith("answer.")}
     doc = (rec.get("doc_ref") or {}).get("doc_id")
-    body = json.dumps([rec["kind"], q, ins, ans, doc], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    parts: list[Any] = [rec["kind"], q, ins, ans, doc]
+    if rec["kind"] == "graded":   # 계약 판 10(§15.3): 후보(응답) 본문을 src_pos 순으로, 공백 정규화 — 질문·등급이 같아도 응답이 다르면 다른 묶음
+        opts = sorted(p.get("options") or [], key=lambda o: o.get("src_pos") if isinstance(o.get("src_pos"), int) else -1)
+        parts.append([" ".join(unicodedata.normalize("NFC", str(o.get("text") or "")).split()) for o in opts])
+    body = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

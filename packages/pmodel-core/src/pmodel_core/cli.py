@@ -98,17 +98,29 @@ def say(*parts: object) -> None:
 
 
 def _sample(v: str | None, a: argparse.Namespace | None = None) -> dict | None:
-    k, _, n = (v or "").partition(":")
+    """`--sample` 꼴 다섯(spine.md §5.4) → 도구 파라미터 sample. 도구가 rows_per_file 을 받는지는 도구 precheck 의 일."""
     if v is None:
         return None
-    try:
-        if k == "files" and int(n) >= 1 and str(int(n)) == n:
-            return {"files": int(n)}
-        if k == "fraction" and 0 < float(n) < 1:
-            return {"fraction": float(n)}
-    except ValueError:
-        pass
-    raise _bad_input(f"--sample {v} — 받는 꼴: files:<1 이상 정수> · fraction:<0 과 1 사이>",
+    out: dict = {}
+    for piece in v.split(","):
+        k, _, n = piece.partition(":")
+        key = {"files": "files", "fraction": "fraction", "rows": "rows_per_file"}.get(k)
+        if key is None or key in out or ({"files", "fraction"} <= ({key} | set(out))):
+            break
+        try:
+            if key == "fraction":
+                out[key] = float(n)
+                if not 0 < out[key] <= 1:
+                    break
+            elif int(n) < 1 or str(int(n)) != n:
+                break
+            else:
+                out[key] = int(n)
+        except ValueError:
+            break
+    else:
+        return {k: out[k] for k in ("files", "fraction", "rows_per_file") if k in out}
+    raise _bad_input(f"--sample {v} — 받는 꼴: files:<1 이상 정수> · fraction:<0 초과 1 이하> · rows:<1 이상 정수> · 앞의 둘 중 하나와 rows 를 쉼표로(예: files:1,rows:2000)",
                      _line(_set(a.line, "--sample", "files:1")) if a is not None else "pmodel run --help")
 
 
@@ -487,6 +499,23 @@ def _run_lines(a: argparse.Namespace, r: dict) -> list[str]:
         out += [tx("screen.run.output_cached" if o.get("cached") else "screen.run.output", role=k, artifact=o["path"])
                 for k, o in (x.get("outputs") or {}).items()]
         out += [tx("screen.run.sample_input", role=k, name=v.split("/")[1], artifact=v) for k, v in (x.get("sample_inputs") or {}).items()]
+        out += _sample_report_lines(x.get("sample_report"))
+    return out
+
+
+def _sample_report_lines(rep: dict | None) -> list[str]:
+    """표본·등록만 끝 줄(공용 이름 규약 — spine.md §5.4). 순서: 표본 → 등록만 → 언어 거름. 값이 없는 키가 필요한 문장은 내지 않음."""
+    if not rep:
+        return []
+    out, m, ks = [], rep.get("measure") or {}, ("files_sampled", "files_located")
+    if rep.get("shape") and all(m.get(k) is not None for k in (*ks, "records_read")):
+        fill = {"shape": rep["shape"], "status": rep["status"], "read": m["records_read"], "files_sampled": m[ks[0]], "files_located": m[ks[1]]}
+        out.append(tx("screen.run.sample_rows", total=m["records_in_sampled_files"], **fill) if m.get("records_in_sampled_files") is not None
+                   else tx("screen.run.sample_files", **fill))
+    if rep.get("register_only"):
+        out.append(tx("screen.run.register_only"))
+    if rep.get("language_register_only") is not None:
+        out.append(tx("screen.run.language_register_only", n=rep["language_register_only"]))
     return out
 
 

@@ -10,6 +10,8 @@
 
 ## 1. 하는 일 — 세로 한 줄 몫(판 1)과 뒤로
 
+> **대기 안건(일반 분야 정제를 짤 때 — 2026-10-29, 사람 결정 D2-0258 (3) 미정 → 열린 물음 Q2-132)**: ① 평가 문항–학습 자료 겹침 공통 검사(prep 측정·표시 + mix 제거, 생성 산출물 포함) ② ingest 판 12 표식분(`prompt_redacted`·`think_truncated`·oasst2 셋 — `docs/tools/ingest.md` §17.4)·YiSang 안내문 616 행 제거 ③ 영어 사고 구간 정책. 사람 결정 전에는 이 계약에 넣지 않음.
+
 | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|
 | ingest `text_jsonl` 한 원천을 받아 `clean_text_jsonl` 하나: | ① 상류 제외 사유 옮기기 ② **별표 서식 학습 제외**(D2-0247 — `law_annex`·`admrul_annex` 중 `별표구분` ≠ `별표` 이면 `annex_form`) ③ **괘선 표 정규화**(D2-0058 ① — 규칙에 맞는 표만 GFM, 나머지는 사유를 세고 그대로) ④ **PII 결정적 마스킹**(config `clean.pii_mask` 아홉 범주, `pii_keep` 은 가리지 않음) ⑤ 「미판정」 라벨(relevance_tier `U`·quality_bucket `unjudged` — 판정 규칙이 없는 판이 거짓 등급을 적지 않음) ⑥ 쪽 없는 원천의 `page_spans = []` ⑦ **id_registry 를 필수 parent 로** — 판 1 은 통계·대표 선택을 하지 않으므로 split-aware 가 할 일이 없음을 measure 로 남김 | `md_docs` 입력(pdf2md·hwp2md)·쪽 역할 분류와 제거(page_map)·띄어쓰기 보정(kiwi)·줄끝 이음, 품질 구간·관련성 판정(규칙 + TF-IDF 선형 분류기, 정밀도 measure), exact·MinHash dedup(보존 문서는 대표 후보 제외·지우지 않음 — split-aware 의 실제 몫), 이름 NER, 행정규칙 개정 꼬리표 잔재 걷기(사실표 §2.3), 긴 문서 정의·문서 길이 상한(사실표 §1 — 496만 자 별표), `qa_jsonl` → `clean_qa_jsonl`, `budget_ledger`, 평가 원천 완결성 gate |

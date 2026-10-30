@@ -17,3 +17,4 @@
 - [feedback_pilot_dry_run_and_budget.md](feedback_pilot_dry_run_and_budget.md) — 파일럿 전 엔진 캐시 건식 재병합, 검사는 구현 함수 공유 금지, 사람 예산 규칙(되돌림 2·sonnet·자식 2)을 첫 배분에
 - [feedback_pilot_without_human_approval.md](feedback_pilot_without_human_approval.md) — 사람 승인이 필요한 경로면 도구 단독 드라이버로 work/ 두 루트 파일럿, 동결 지문 확인 뒤 재실행, 외삽은 세 점 추정과 나란히
 - [feedback_check_metric_origin.md](feedback_check_metric_origin.md) — 사람에게 올라간 결함 수치도 셈 정의부터 재현(75곳=표시 줄 수 사례), 엔진만 바꾼 파일럿을 수정 전 코드로 먼저
+- [feedback_extrapolation_sanity.md](feedback_extrapolation_sanity.md) — 표본 외삽 measure(시간·메모리)는 처리량·레코드당 크기로 대조한 뒤 보고

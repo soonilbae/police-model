@@ -190,6 +190,7 @@ RECORD_EXCLUDE_REASONS = (
     "noncurrent_version",
     "out_of_scope",
     "register_only",
+    "register_only_language",  # 판 10(ingest.md §15.2·§12.5) — 언어 허용 목록 밖이라 등록만 한 레코드
 )
 
 

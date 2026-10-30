@@ -20,3 +20,8 @@
 - [세로 한 줄 파일럿 2026-10-23](project_vslice_pilot.md) — pilot.py 드라이버·raw 링크 필요, 평행 법령 누출·PII 차량/계좌 거짓 양성·외삽 고정비 곱함
 - [pdf2md 품질 4건 2026-10-24](project_pdf2md_quality4.md) — s08 붙음·띠 지표 거짓 양성(75·16=3건 자른 줄), count4.py 가 판정 기준, IsHyphen U+0002·생성 공백
 - [pdf2md 4.0.12 파일럿 2026-10-24](project_pdf2md_v4012_pilot.md) — v01~v06 diff·로그 단계·외삽, 청크 직렬·사후 검사가 엔진보다 김, 목차 47자 유실
+- [ingest 회차 1 HF 표본 2026-10-29](project_ingest_r1_hf_sample.md) — 13원천 통과, 외삽 raw·RSS 과대 원인, graded dup_group 거짓 묶음, 앞 M행 편향
+- [ingest 회차 2 HF 표본 2026-10-29](project_ingest_r2_hf_sample.md) — 판 10 회귀·언어·묶음 통과, 외삽 메모리식 잔여 결함, 소형 3종 전체 실측, 병렬·후검사 시간
+- [ingest 회차 3 외삽 합격 2026-10-29](project_ingest_r3_extrap_accept.md) — T30 불합격 원인 4, 큰 표본 직접 추정(FineWeb-2 3.9h·YiSang 66~81GB), 판 11 회귀 통과
+- [ingest 회차 4 새 눈 점검 2026-10-29](project_ingest_r4_fresh_eyes.md) — FW2 평가 문항 620 문서·Nemotron REDACTED 970·사고 잘림·tulu 언어 구멍, contam 메모리 폭증 함정
+- [ingest 판 12 표본 점검 2026-10-29](project_ingest_r5_v12_sample_check.md) — 회귀·표식 독립 대조 통과, STEM 잘림 파일 편중, 승인 초안·precheck 통과

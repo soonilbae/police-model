@@ -103,6 +103,28 @@ def hash_file(path: Path) -> tuple[int, str, str]:
     return size, h.hexdigest(), magic_of(head)
 
 
+def hash_file_lines(path: Path) -> tuple[int, str, str, int]:
+    """(크기, sha256, magic, 비지 않은 줄 수) — jsonl 의 레코드 수를 해시를 재는 같은 걸음에서 셈(ingest.md §14.4). 줄 = b"\\n" 로 끝나는 바이트열,
+    마지막 줄은 개행이 없어도 한 줄. 공백뿐인 줄은 레코드가 아님."""
+    h = hashlib.sha256()
+    size = 0
+    head = b""
+    lines = 0
+    tail = b""   # 청크 경계에 걸친 마지막 미완성 줄
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            if size == 0:
+                head = chunk[:HEAD_BYTES]
+            size += len(chunk)
+            h.update(chunk)
+            parts = (tail + chunk).split(b"\n")
+            tail = parts.pop()
+            lines += sum(1 for ln in parts if ln.strip())
+    if tail.strip():
+        lines += 1
+    return size, h.hexdigest(), magic_of(head), lines
+
+
 def hash_many(paths: list[Path], threads: int) -> list[tuple[int, str, str]]:
     """여러 파일 해시(순서 보존). hashlib 은 GIL 을 놓으므로 스레드로 디스크를 채운다."""
     if threads <= 1:

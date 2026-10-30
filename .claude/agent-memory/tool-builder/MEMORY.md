@@ -25,3 +25,6 @@
 - [feedback-gpu-negative-control-forward.md](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리나 순전파 평가는 안 갈림 — 두 번 돌려 확인, 필요하면 시각 파일
 - [feedback-abs-path-check-roots.md](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오탐), scratchpad 의 profile.py 가 stdlib 가로챔
 - [feedback-ruff-format-vendor.md](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
+- [feedback-declared-measure-text-vs-impl.md](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보라
+- [project-ingest-v11-lock-and-index.md](project-ingest-v11-lock-and-index.md) — 승인은 같은 --out 표본만·색인은 job 으로(forkserver)·워커 수가 외삽 메모리를 바꿈·sources.toml 키는 spine strict
+- [project-ingest-v12-chunk-fail-and-full-sample.md](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 제출해야 취소가 섬·실질 전체 표본 거부가 단일 레코드 합성 fixture 를 깸

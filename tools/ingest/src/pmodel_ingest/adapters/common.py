@@ -20,7 +20,15 @@ RENDER_VERSION = "4"  # 4 = 계약 판 7(admrul VML·Office 태그 지움, 016 �
 DIALECT = "md-v1"
 
 
+#: 계약 판 9(ingest.md §14.2 ⑤) — 렌더하지 않고 원천 문자열의 NFC 그대로 내는 어댑터(방언 raw, version "1"). hfdata.RAW_DOC_ADAPTERS 와 같은 목록
+RAW_DOC_ADAPTERS = ("replay", "hf_sft_pairs")
+RAW_DIALECT = "raw"
+RAW_VERSION = "1"
+
+
 def render_meta(adapter: str) -> dict[str, str]:
+    if adapter in RAW_DOC_ADAPTERS:
+        return {"dialect": RAW_DIALECT, "renderer": f"ingest.{adapter}", "version": RAW_VERSION}
     return {"dialect": DIALECT, "renderer": f"ingest.{adapter}", "version": RENDER_VERSION}
 
 

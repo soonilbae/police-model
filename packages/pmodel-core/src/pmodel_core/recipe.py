@@ -261,7 +261,8 @@ def key_params(params: Mapping, decl: spec.ToolDecl) -> dict:
 
 def sample_option(decl: spec.ToolDecl) -> str | None:
     """그 도구가 받는 표본 옵션(안내 글자 — §A5, D2-0191 ①). 없으면 None."""
-    return next((o for k, o in (("limit", "--limit <N>"), ("sample", "--sample files:<N>")) if k in decl.parameters), None)
+    smp = "--sample files:<N>" + ("[,rows:<M>]" if decl.sample_rows else "")
+    return next((o for k, o in (("limit", "--limit <N>"), ("sample", smp)) if k in decl.parameters), None)
 
 
 def sample_args(decl: spec.ToolDecl, sample: dict | None, limit: int | None, again: str | None = None) -> dict:
@@ -272,7 +273,7 @@ def sample_args(decl: spec.ToolDecl, sample: dict | None, limit: int | None, aga
         if (opt := sample_option(decl)) is None:
             raise RecipeError(Problem("sample_not_supported", msg, at, "옵션 없이 같은 명령"))
         raise RecipeError(Problem("sample_not_supported", f"{msg} — 이 도구의 표본 옵션: {opt}", at,
-                                  f"{again} {opt.replace('<N>', '1')}" if again else "옵션 없이 같은 명령", "other"))
+                                  f"{again} {opt.partition('[')[0].replace('<N>', '1')}" if again else "옵션 없이 같은 명령", "other"))
     return {k: v for k, v in (("sample", sample), ("limit", limit)) if v is not None}
 
 

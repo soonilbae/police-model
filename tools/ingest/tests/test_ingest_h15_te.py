@@ -27,6 +27,11 @@ import pytest
 
 EXP = H.expected()
 CONTRACT_NEW_PARAMS = ("meta_index", "academic_cpt_tiers", "academic_c_tier_domains")
+V10_NEW_PARAMS = (
+    "languages_allowed",
+    "language_index",
+    "language_script_subsets",
+)  # 판 10(§15.2)·판 11(§16.4)·판 12(§17.5) — 옛 산출물에 없던 키가 null(판 12 는 빈 목록)로 해석되어 나타남
 
 
 def _flat_diff(got: dict, want: dict, pre: str = "") -> dict:
@@ -170,7 +175,9 @@ def test_t1_police_measures_and_ledger(police):
 def test_t1_police_resolved_params(police):
     """§13.2: police_pdf 는 값을 주지 않으면 by_canonical_format 으로 해석하고 resolved_config 에 보임. 학술 파라미터는 값 없음."""
     p = H.resolved(_police_arts(police)["police-manual-raw"])
-    assert p["contract_version"] == 8
+    assert (
+        p["contract_version"] == _declared_cv()
+    )  # 판 9 에서 선언이 9 로 올라감(test_tool_declares_contract_9 가 값을 고정)
     pp = p["params"]
     assert pp["adapter"] == "police_pdf" and pp["route_assignment"] == "by_canonical_format"
     assert pp["relevance_meta"] == "none"
@@ -256,7 +263,7 @@ def test_t2_kci_resolved_and_sidecar(kci):
     """§13.2: kci_meta 기본 해석 by_canonical_format·rules_v3, config 값이 파라미터로, meta_index 가 원천 항목에서, sidecar 에 sqlite(§13.4 ⑦)."""
     body = H.resolved(_kci_art(kci))
     p = body["params"]
-    assert body["contract_version"] == 8
+    assert body["contract_version"] == _declared_cv()
     assert (p["route_assignment"], p["relevance_meta"]) == ("by_canonical_format", "rules_v3")
     assert p["academic_cpt_tiers"] == ["A", "B"] and p["academic_c_tier_domains"] == [H.CYBER]
     assert p["meta_index"] == {"path": kci["rel"], "sha256": kci["sha"], "source": "kci"}
@@ -674,23 +681,32 @@ def _resolved_diff(a, b, path=""):
 
 
 def _resolved_bad(got: dict, want: dict) -> list[str]:
-    """§13.7 ③ 이 허용한 차이(contract_version 7 → 8·새 파라미터 키 값 null·parents_in_run) 밖의 차이."""
+    """§13.7 ③ 이 허용한 차이(contract_version 7 → 선언된 판(지금 9)·새 파라미터 키 값 null·parents_in_run) 밖의 차이."""
     bad = []
     for n, w in want.items():
         if n not in got:
             bad.append(f"{n}: 판 8 산출물 없음")
             continue
         for path, old, new in _resolved_diff(w["resolved_config"], got[n]["resolved_config"]):
-            if path == "contract_version" and (old, new) == (7, 8):
+            if path == "contract_version" and (old, new) == (7, _declared_cv()):
                 continue
             if (
                 path.startswith("params.")
-                and path.split(".")[1] in CONTRACT_NEW_PARAMS
+                and path.split(".")[1] in (*CONTRACT_NEW_PARAMS, *V10_NEW_PARAMS)
                 and old == "<없음>"
-                and new is None
+                and (new is None or (path == "params.language_script_subsets" and new == []))
             ):
                 continue
             if path.startswith("parents_in_run."):
+                continue
+            # 판 11(§16.2): 캐시 키에서 빼는 파라미터에 full_run_approval 이 늘었다(params_hash 를 셈할 때 빼는 목록 — 산출물 정체와 무관)
+            if (
+                path == "params_hash_excludes"
+                and isinstance(new, list)
+                and isinstance(old, list)
+                and [x for x in new if x not in old] == ["full_run_approval"]
+                and [x for x in old if x not in new] == []
+            ):
                 continue
             bad.append(f"{n}: {path} {old!r} → {new!r}")
     return bad
@@ -819,14 +835,17 @@ def test_t7_negative_plain_open_creates_shm(tmp_path):
     assert not shm.exists(), "immutable=1 인데도 -shm 이 생김"
 
 
-def test_tool_declares_contract_8():
-    """판 8(D2-0236): tool.toml contract_version = 8 이고 판 7 검사(test_tool_contract_version_7 의 「7 이상」)와 짝."""
+def _declared_cv() -> int:
     import tomllib
 
-    t = tomllib.loads(
+    return tomllib.loads(
         (Path(__file__).resolve().parents[1] / "tool.toml").read_text(encoding="utf-8")
-    )
-    assert t["tool"]["contract_version"] == 8
+    )["tool"]["contract_version"]
+
+
+def test_tool_declares_contract_at_least_9():
+    """판 9(D2-0249) 이후: tool.toml contract_version ≥ 9 (판 10 = ingest.md §15). 판 8 산출물 시험은 _declared_cv 로 선언을 따라감."""
+    assert _declared_cv() >= 9
 
 
 # ═══════════════════ §13.4 ③ 상황별 결과 표 — 짝 검사 전수·rows_without_file 의 모집단·deleted 의 범위 ═══════════════════
