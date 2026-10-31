@@ -231,7 +231,7 @@ SOURCE_RENAMED = {"adapter": "adapter", "location": "inputs", "id_fields": "id_f
 #: D2-0061·D2-0072 ①; R5: 검토 수준·구성요소 출처·제3자 표지·등록만 하위·split 색인 — 생산자 계약 판 7).
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
                       "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
-                      "meta_index", "language_index", "language_script_subsets")
+                      "meta_index", "language_index", "language_script_subsets", "record_exclusions")
 #: 파라미터로 가지 않는 키 — resolved_config source_review 로 가는 것과 기록용.
 SOURCE_REVIEW_KEYS = ("pending_human_decision", "basis")
 SOURCE_INFO_KEYS = ("format", "retention", "cutoff", "license", "terms_url", "terms_sha256", "basis_note")
@@ -519,6 +519,33 @@ def check_run_source(decl: ToolDecl, reg: SourceRegistry, key: str, params: Mapp
                        f"(등록만 = 언제나 등록만, 범위 밖 = 사람이 include 로 바꿀 수 있음)")
     if "split_index" in e:
         out += _split_index_problems(at, e.get("split_index"), e.get("location"))
+    if "record_exclusions" in e:
+        out += _record_exclusions_problems(at, e.get("record_exclusions"))
+    return out
+
+
+#: record_exclusions 원소의 키(필수 셋 + 선택 pair)와 까닭의 닫힌 값 — 꼴만 본다(id 가 원천에 있는지·쌍의 일치는 도구 precheck 의 일).
+RECORD_EXCLUSION_REQUIRED = ("id", "reason", "decision")
+RECORD_EXCLUSION_REASONS = ("answer_conflict", "duplicate_item")
+
+
+def _record_exclusions_problems(at: str, ex: Any) -> list[str]:
+    """record_exclusions 꼴 검사 — 로드 시점. 목록, 원소마다 {id, reason, decision}(+선택 pair) 비지 않은 문자열, reason 은 닫힌 값."""
+    if not isinstance(ex, list):
+        return [f"{at}: record_exclusions 는 {{id, reason, decision}}(+ 선택 pair) 표의 목록이어야 함 (값 {ex!r})"]
+    out = []
+    for i, x in enumerate(ex):
+        w = f"{at}: record_exclusions[{i}]"
+        miss = [k for k in RECORD_EXCLUSION_REQUIRED if k not in x] if isinstance(x, dict) else []
+        extra = sorted(set(x) - {*RECORD_EXCLUSION_REQUIRED, "pair"}) if isinstance(x, dict) else []
+        if not isinstance(x, dict) or miss or extra:
+            out.append(f"{w} 는 {{id, reason, decision}}(+ 선택 pair) 표여야 함" + (f" — 빠진 키 {miss}" if miss else "") + (f" — 모르는 키 {extra}" if extra else "")
+                       + ("" if isinstance(x, dict) else f" (값 {x!r})"))
+            continue
+        out += [f"{w}.{k} 는 비어 있지 않은 문자열 (값 {x[k]!r})" for k in (*RECORD_EXCLUSION_REQUIRED, "pair")
+                if k in x and (not isinstance(x[k], str) or not x[k].strip())]
+        if isinstance(x.get("reason"), str) and x["reason"] not in RECORD_EXCLUSION_REASONS:
+            out.append(f"{w}.reason = {x['reason']!r} ∉ {{{', '.join(RECORD_EXCLUSION_REASONS)}}}")
     return out
 
 

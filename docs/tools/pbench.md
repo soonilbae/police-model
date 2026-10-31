@@ -1,4 +1,4 @@
-# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`) — 계약 판 1(세로 한 줄 몫)
+# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`) — 지금 계약 판 2(구현됨), 판 3(§16 — 평가 전용 원천의 문항) 문안
 
 > 설계 [`architecture.md`](../design/architecture.md) §4(pbench 행)·§5.1·§8·§10, 결정 D2-0030(봉인 평가)·D2-0031(보존 ID 선고정·split-aware)·D2-0038(판 v0/v0.1/v1)·D2-0061 ②(QA 는 문서·사건 단위로 다시 배정)·D2-0099 ②③(재분할 묶음·정답 위치 균형)·D2-0116 ⑥(판정용 법령 QA 표집 틀)·D2-0125(원천 문서는 막지 않음)·D2-0177(이 회차). 공통 규약은 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(이하 「공통 §A…」).
 >
@@ -110,6 +110,8 @@ types.toml `id_registry`. `registry.json.version = "v0"`, `purpose = "wiring"`(�
 | `doc-id`(`doc_id` 도) | `metadata.src_item_id` |
 | 파일 이름 줄기 | `metadata.subset` |
 | — | `kind = choice`, `context_mode = none`, `doc_ref = null`, `metadata.origin_method = human`(행 값), rights = 행 값(evaluate·store allow, train deny) |
+
+> **2026-10-30 갱신(D2-0264)**: 어댑터는 원천 이름 없는 `bench_items` 하나로 바뀜(ingest 계약 판 13 문안 — `docs/tools/ingest.md` §18). 위 표와 달라지는 것: `metadata.subset` = 파일 경로(확장자 뺌, 「파일 이름 줄기」 아님), `src_item_id` = `<경로>:<위치>`, 변호사시험 정답 열 `gt`·지식 `label` 같은 대응, 추론 4과제는 지문 문서가 있어 이 갈래의 「지문 있는 입력 전체 거부」에 걸림(문항 Q 꼴 회차에서 기록 단위 처리로). 보존 ID 쪽은 §16.
 
 KCL MCQA 는 KBL 변호사시험과 질문·보기가 겹쳐(사실표 §4 — 283/283) 같이 쓰면 이중 집계라 판 1 갈래에 넣지 않습니다. 어댑터가 생기면 레시피 `holdout` run 에 `external: ["art://ingest/bench-kbl-qa@approved"]` 를 더하고, 외부 문항은 `suite_main` 에 들어갑니다(사람 저작·평가 전용 — tier main 만).
 
@@ -357,3 +359,51 @@ network = false
 - 원심판결·연관판결 파싱은 사실표 측정 스크립트의 꼴을 직접 확인해 정규식 상수로(실패 꼴 measure).
 - `article_eligible`·`norm` 은 derive·mix 와 같은 문안 — 대조 시험 PB-09·PB-10(test-engineer).
 - fixture: 공통 §A12 의 vslice fixture.
+
+## 16. 계약 판 3 — 평가 전용 원천의 문항을 보존 ID 로(`ids` 의 `qa` 입력, 문안 2026-10-30 — 구현 대기)
+
+> 근거: 사람 결정 D2-0263, 문안 D2-0264(설계 범위 안 — 새 사람 값 없음). 계획 P1 「보존 ID 선고정 … QA 도 입력」(`docs/plan/rebuild-plan.md` P1 표)의 평가 전용 원천 몫. 학습 허용 QA 원천(115·019·MRC 등)의 보존 규칙은 이 판 밖(다음 판 — 그 원천의 문서·사건 단위 배정).
+> **이 목록이 「평가용 목록 고정」입니다**: 승인된 `id-registry-eval-v0` 하나가 평가 문항 전부(경찰시험 기출 두 행 + 외부 벤치 7행)의 id·원천·묶음을 고정하고, `registry.json.inputs` 가 그 문항을 담은 ingest qa 산출물의 content_id 를 고정합니다. AI Hub 17종·경찰 문서 반입(나 — 백서·죄명 예규·학술지 3종, DOAJ 는 이번 묶음 밖)의 전체 실행 전에 승인하고, 학습 자료와의 겹침 검사(정제 단계 — open.md Q2-132 ①)가 이것을 입력으로 받습니다.
+
+### 16.1 누가·어떤 꼴로 — 이미 정해진 것을 따름
+
+- **생산자 = pbench `ids`**(계획의 `holdout --ids-only` — D2-0177 ③), **꼴 = types.toml `id_registry`**(설계 §6.9 R 꼴). ingest 가 아님 — ingest 는 원천마다 따로 돌고(권리가 산출물 단위), 원천을 넘는 묶음(같은 문항이 두 벤치에 — KCL MCQA 283 이 KBL 변호사시험과 겹침 ㉡ §4.4)은 여러 원천을 함께 보는 쪽만 지을 수 있음.
+- **배선 판과 따로 냄**: 레시피 `holdout_ids` 에 run `eval` 을 더해 출력 `id-registry-eval-v0`. 지금의 `id-registry-v0`(법령·판례 — 배선 판)과 섞지 않는 까닭: 그 판을 받는 prep·derive·mix 의 보존 ID 사본(닫힌 목록 — pbench 사본까지 넷)이 새 kind 를 모름 — 섞으면 세 도구가 실행 전에 거부. 사람이 법령·판례 보존 규칙(Q2-114 등)을 확정해 판정용(`purpose = study`) 판을 낼 때 text·qa 를 한 run 으로 모으고, 이 판의 단위는 그대로 들어감(단조 — v0.1 ⊇ v0 와 같은 규칙).
+
+### 16.2 입력과 단위
+
+- **새 consumes**: `qa` — `qa_jsonl`, 여럿(S2), 선택, 명령 `ids`, `carries_rights = false`(산출에 문항 글이 없음 — id·묶음만). `text` 도 선택으로 바꾸고 「`text`·`qa` 가운데 하나 이상」을 precheck 가 봄.
+- **평가 전용만**: qa 입력마다 manifest 권리 `train = deny` 이고 `evaluate ∈ {allow, poc_only}` 여야 함(새 precheck `inputs.qa_eval_only` → 아니면 `input_invalid` 「학습 허용 QA 원천의 보존 규칙은 다음 판」). 원천 이름이 아니라 권리로 가름.
+- **단위**: 입력 기록 **전부**(`exclude_reason` 이 있는 것도 — 학습 자료에 그 글이 들면 똑같이 겹침) → `kind = record`, `unit_id = "record:<기록 id>"`, `doc_id` = 기록 id, `item_key = null`, `source` = 기록 원천, `train_policy = exclude_item`(그 문항과 같은 글·그 문항에서 파생한 기록을 막음 — 원천은 원래 학습 금지).
+- **선언한 제외**(ingest 판 15 — `docs/tools/ingest.md` §21, 사람 결정 D2-0273): 원천 행 `record_exclusions` 로 뺀 기록은 qa 산출물에 없으므로 단위가 되지 않음(따로 거르지 않음 — 「입력 기록 전부」 그대로). 목록이 바뀌면 KBL qa 산출물이 새로 생기고 이 목록도 새 판으로 다시 승인.
+- **사유**: `final_reserve` = 원천이 파라미터 `final_heldout_sources`(config `holdout.final_heldout_sources` — 사람 결정 D2-0116 ③·D2-0199 ①·D2-0208 의 옮김: 경찰시험 2026 시행분)에 듦, 그 밖 `eval_source`. 문항 단위 tier(gate·tune·few-shot 풀 — config `holdout.polqa_split`)는 `holdout` 이 나눔(이 판 아님).
+
+### 16.3 묶음(평가 문항끼리)
+
+- **네 묶음 키(config `holdout.regroup_unit`)를 기록에 어떻게** — 평가 전용 원천의 기록은 모두 보존 쪽이라 네 키가 지키려는 「같은 묶음은 같은 쪽」은 이미 지켜짐. 그래서 판 3 은 성분을 **기록으로 남기는 데까지**만 하고, 평가 안 분할(gate·tune)에 네 키를 모두 적용하는 일은 tier 를 실제로 나누는 `holdout` 판(v0.1)에서 함. 키마다: `doc_id`(config 뜻 = 원천 문서 id) → 기록의 지문 문서(`doc_ref.doc_id`)가 같은 기록끼리 — 판 13 산출은 기록마다 자기 지문이라 간선 0 · `case_key` → 기록에 사건 키가 없어 적용 안 함 · `context_hash` → 판 3 은 적용 안 함(지문 본문은 qa 의 parent 인 text 산출물에 있고, 같은 원천 안에서 쓰면 템플릿 벤치의 공유 지문으로 다른 문항이 뭉침 — KoBBQ; v0.1 에서 원천 사이만으로) · `question_near_dup` → 아래 r1·r2. 적용하지 않은 키는 measure `pbench.qa_units.keys_not_applied` 에 적음.
+- 간선 r1 = 같은 원천 안 같은 `group_id`(ingest 가 지은 묶음 — 질문 + 지문 + 보기의 정확 일치, ingest.md §18.3 ⑩). `question_near_dup` 의 「같은 원천 안 정확 일치」 층.
+- 간선 r2 = **원천이 다른** 두 기록의 문항 열쇠가 같음: `sha256(N(질문 또는 지시) + "\x1e" + "\x1f".join(정렬한 N(보기 글)))`, N = NFC → 유니코드 공백 전부 지움. 질문·지시가 빈 기록은 열쇠 없음. 같은 원천 안에는 r2 를 쓰지 않음(템플릿 벤치 — 줄기·보기가 같고 지문만 다른 문항이 원천 안에 많음; 원천 안 묶음은 r1). `question_near_dup` 의 「원천 사이 정규화 일치」 층. **MinHash 근접(D2-0117 ⑤ 「밴드·행·임계 등록」)은 holdout v0.1** — 까닭은 위(평가 안 분할에만 영향).
+- 기록 단위는 법령·판례 문서 단위와 잇지 않음(이 판). 성분 id 규칙은 §3.3 그대로(`group:<단위 열쇠 최솟값>` — 기록이면 기록 id).
+
+### 16.4 registry.json·measure·검사
+
+- `registry.json`: `sources` += qa 입력 원천, `inputs` += `{role: "qa", content_id}`, `counts` += `eval_source`·`final_reserve`. **`purpose`: qa 만 입력인 run(이 `eval` run) = `study`** — 단위가 사람이 정한 권리·쓰임(평가 전용 행 — D2-0169 ①·D2-0199 ①·D2-0208)만으로 정해져 1차 사전 등록의 평가 문항 목록이 될 수 있음. text 가 입력에 있으면 지금처럼 `wiring`(text 쪽 보존 규칙은 사람 확정 전 — Q2-114 등). `registry.header` 검사는 그대로(purpose 닫힌 목록 안).
+- measure: `pbench.units` 에 `by_kind{doc, item, record}`·by_reason 두 값, 새 `pbench.qa_units` = `{by_source{<원천>: {records, excluded}}, cross_source_edges, multi_source_components, largest_component, keys_not_applied[]}`(ids — qa 입력이 없으면 null). `pbench.ledger` ids 단위에 기록 몫(`in` 기록 = `out` 단위 — 버리는 기록 없음).
+- precheck: `inputs.qa_eval_only`(위), `inputs.final_sources_wired`(`final_heldout_sources` ⊆ qa 입력 원천 — 아니면 `input_missing` 「최종 보존 후보 원천의 qa 산출물이 입력에 없음」), `inputs.one_source_each`·`inputs.unit_keys_disjoint`·`inputs.boundary_recheck` 는 qa 입력에도. text 쪽 필수 파라미터(`time_split_after`·`item_sampling`·`source_doc_policy`)는 「text 입력이 있을 때 필수」로.
+- postcheck: `pbench.selection_recheck`·`pbench.groups_recheck` 가 qa 몫까지 다시 지어 같음, 새 `pbench.records_cover_inputs`(입력 기록 id 마다 단위 정확히 하나).
+- 표본: `--limit N` 은 qa 입력에도 「입력마다 단위 열쇠 해시 순 앞 N + 묶음 바닥」(§10). 입력이 표본이면 표본으로만(공통 §A3).
+
+### 16.5 선언 변경 — 파일별
+
+| 파일 | 언제 | 무엇 |
+|---|---|---|
+| types.toml `id_registry` | **구현 커밋**(사본 넷과 같은 커밋 — 지금 바꾸면 사본 대조 시험이 깨짐, 2026-10-30 감사 RP37 로 되돌림) | `enums.kind` += `record`, `enums.reason` += `eval_source`·`final_reserve`, 주석(kind = record 의 필드 규칙, `unit.required_fields` 의 「kind ∈ {doc, record} ⇔ item_key = null」) |
+| config `holdout.final_heldout_sources` | **지금 적용** | `[polqa_v1_heldout]` — 읽는 도구 없음(이 판 구현 대기) |
+| `recipes/police/recipe.yaml` | 지금은 주석 블록 · 구현 커밋이 풂 | `holdout_ids` 에 run `eval`(consumes `qa` = 9행 qa 산출물 `@approved`, params `final_heldout_sources`·`regroup_keys`, outputs `id_registry: id-registry-eval-v0`, `enabled_by: sources.use.polqa_v1`) |
+| `tools/pbench/tool.toml` | 구현 커밋 | `contract_version` 2 → 3, `[[consumes]]` qa(위 16.2) · text `required = false`, `[parameters]` `qa`·`final_heldout_sources`(생성물), precheck 둘, postcheck 하나, measure 하나·주석 |
+| 공유 경계 검사 `typechecks.py` 의 `_check_qa`(사본 넷 — pbench·derive·prep·mix, 바이트 같음 시험) | 구현 커밋((가) 구현 회차 — D2-0272) | qa 입력의 경계 재검사(`inputs.boundary_recheck`)가 판 13 기록을 받게: ① `qa.doc_ref_resolves`·`qa.embedded_context_role` 은 **그 qa 산출물의 manifest parents 중 role text 산출물**의 문서로 풂(평가 기록의 지문 문서 — pbench 는 그 text 를 consumes 로 선언하지 않고 경계 검사에서만 읽음, 산출에 싣지 않음) ② `qa.source_identity` 는 resolved_config 의 `qa_id_fields` 를 **하위(subset)별로**(subset = all 만 보던 것을 넓힘 — 하위 하나에만 ID 열이 있는 원천, ingest.md §18.3 ⑤). 없으면 지문 있는 평가 기록(기출·KBL 추론·KoBBQ)과 하위별 ID 원천(KoSimpleQA)이 실행 전에 거부됨 |
+| 보존 ID 사본 넷 | 구현 커밋(types.toml 과 같은 커밋) | `tools/pbench/src/pmodel_pbench/typechecks.py`·`tools/derive/src/pmodel_derive/typechecks.py`(바이트 같은 사본)·`tools/prep/src/pmodel_prep/typechecks.py`·`tools/mix/src/pmodel_mix/typechecks.py` 의 `UNIT_KINDS`·`UNIT_REASONS` |
+
+- **기존 산출물**: 배선 판 `id-registry-v0` 은 바이트가 같지만 계약 판이 바뀌어 다시 셈(세로 한 줄 표본 — CPU 분 단위). 하류 승인은 그대로 쓰임(`requires` 불변).
+- **시험(test-engineer)**: PB-30 qa 만 입력·text 만 입력·둘 다(배선 판 바이트 불변) · PB-31 `train = allow` qa 입력 → `input_invalid` · PB-32 원천 사이 같은 문항 → 한 성분, 같은 원천 템플릿 문항 → 따로 · PB-33 `final_heldout_sources` 원천 기록 = `final_reserve`, 입력에 없으면 `input_missing` · PB-34 제외 기록도 단위 · PB-35 사본 넷이 types.toml 과 같음 · PB-36 실데이터: 단위 수 = 9행 기록 합(ingest.md §18.1), KCL MCQA ↔ KBL 변호사시험 성분 수 보고.
+- **영향받는 도구**: pbench(위), derive·prep·mix(사본만 — 새 kind 를 받는 일은 각 도구가 이 판을 소비할 때), spine 없음.

@@ -513,6 +513,8 @@ register_only = "      등록만 — 문서·기록 0건(원본 목록에만 올
 #   표본 실행의 전체 실행 시간 예상(run 상태 파일 status.sample.json 의 run_estimate — 판 11 감사 뒤 이름, 구현됨 · 후검사 포함; {fixed} = timings.outside_stage_seconds; 판 12 부터 메모리 예상은 내지 않음 — D2-0256). 표본·전체 모두 language_register_only 를 냄
 language_register_only = "      언어 거름 — 허용 언어 밖이라 등록만: {n}건(기록을 내지 않고 원본 목록에만)"
 sample_estimate = "      전체 실행 예상(표본에서 환산): 시간 약 {wall}초(후검사 포함, 기동·사전 점검 {fixed}초)"   # ingest 계약 판 12(D2-0256): 메모리 예상을 뺌 — 시간만
+# 판 15(docs/tools/ingest.md §21.4, D2-0276): 읽은 레코드 < 1,000 또는 변동 몫(단계 시간 − 고정 몫) < 1초이면 위 예상 줄 아래에 한 줄(상태 파일 run_estimate.reliable = false). 값은 숨기지 않음
+sample_estimate_unreliable = "      (이 예상은 표본이 작아 믿기 어렵습니다 — 읽은 행 {read}개·변하는 몫 {var}초. 원천별 권장 표본은 README 표)"
 
 [screen.next]
 all_done = "모든 단계가 끝났거나 꺼져 있습니다."

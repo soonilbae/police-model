@@ -48,13 +48,18 @@ def test_recovery_text_names_no_adapter():
     assert not leaked, f"회복 문구에 어댑터 이름 {leaked}"
 
 
-def test_not_implemented_message_lists_code_constant(tmp_path):
-    """adapter_not_implemented 메시지의 구현 목록 = params.IMPLEMENTED_ADAPTERS 에서 만든 것."""
+def test_not_implemented_message_lists_code_constant(tmp_path, monkeypatch):
+    """adapter_not_implemented 메시지의 구현 목록 = 코드 상수(params.IMPLEMENTED)에서 만든 것.
+    예약 이름이 남아 있으면 그것으로, 모두 구현으로 옮겨 갔으면(판 14 이후) 구현 목록에서 한 이름을 뺀 합성으로 같은 경로를 본다."""
+    reserved = _adapters()["reserved"]
+    if reserved:
+        adapter = reserved[0]
+    else:
+        adapter = "bench_items"
+        monkeypatch.setitem(checks.IMPLEMENTED, "adapter", tuple(x for x in checks.IMPLEMENTED["adapter"] if x != adapter))
     raw = {
         "source": "x",
-        "adapter": _adapters()["reserved"][
-            0
-        ],  # 판 9 에서 replay 가 구현으로 옮겨 감 — 예약 이름 하나(선언에서 읽음)
+        "adapter": adapter,
         "inputs": ["*.json"],
         "id_fields": [],
         "rights": {"store": "allow"},
@@ -67,7 +72,9 @@ def test_not_implemented_message_lists_code_constant(tmp_path):
         source_review={"source": "x", "pending_human_decision": False, "basis": None},
     )
     msg = next(f.message for f in fail if f.error == "adapter_not_implemented")
-    assert msg.endswith("이 판의 구현: " + "·".join(params.IMPLEMENTED_ADAPTERS)), msg
+    want = checks.IMPLEMENTED["adapter"] if not reserved else params.IMPLEMENTED_ADAPTERS
+    assert msg.endswith("이 판의 구현: " + "·".join(str(x) for x in want)), msg
+    assert adapter not in want
 
 
 # ── 계약 판 6 파라미터 origin_model(precheck params.adapter_applicability) ──

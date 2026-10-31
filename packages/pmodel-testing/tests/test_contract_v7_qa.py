@@ -258,6 +258,47 @@ def test_label_exempt_negative(name, brk):
     assert hit, rep
 
 
+def _summary_case() -> tuple[list[dict], list[dict]]:
+    """판 16 요약 기록 — 질문·지시가 없고 지문 문서(qa_context)로 doc_ref 가 풀림(D2-0277 ②)."""
+    recs, docs = _label_case()
+    recs[0]["kind"] = "summary"
+    recs[0]["answer"].update(text="요약문", labels=[])
+    return recs, docs
+
+
+def test_summary_with_resolved_document_is_exempt_from_question_rule():
+    recs, docs = _summary_case()
+    rep = _run("civil", recs, docs)
+    assert not [x for x in rep.get("qa_record.required_fields", []) if "질문·지시가 모두 빔" in x], rep
+
+
+SUMMARY_BREAKS = [
+    ("지문 문서가 제외됨", lambda recs, docs: docs[0]["metadata"].update(triage={"exclude_reason": "empty_body", "flags": ["empty_body"]})),
+    ("doc_ref 가 풀리지 않음", lambda recs, docs: recs[0].update(doc_ref={"doc_id": None, "src_key": "caseNo", "src_value": "X", "resolved": False})),
+    ("지문 문서가 text 산출물에 없음", lambda recs, docs: docs.clear()),
+    ("kind 가 summary 도 label 도 아님(free)", lambda recs, docs: recs[0].update(kind="free")),
+]
+
+
+@pytest.mark.parametrize(("name", "brk"), SUMMARY_BREAKS, ids=[b[0] for b in SUMMARY_BREAKS])
+def test_summary_exempt_negative(name, brk):
+    """음성 대조: 예외 조건 하나라도 빠지면 「질문·지시가 모두 빔」."""
+    recs, docs = _summary_case()
+    brk(recs, docs)
+    hit = [x for x in _run("civil", recs, docs).get("qa_record.required_fields", []) if "질문·지시가 모두 빔" in x]
+    assert hit, name
+
+
+def test_new_flags_are_in_the_declared_enum_and_accepted():
+    """판 16 표식 둘(output_prefix_unmet·polarity_undetermined)은 types.toml 표식 목록에 있고 오라클이 받아들인다."""
+    recs, docs = _label_case()
+    recs[0]["triage"]["flags"] = ["output_prefix_unmet", "polarity_undetermined"]
+    assert _run("civil", recs, docs) == {}
+    recs[0]["triage"]["flags"] = ["output_prefix_unmeet"]
+    rep2 = _run("civil", recs, docs)
+    assert "닫힌 목록 밖" in str(rep2.get("qa.enums")), "오타 표식이 통과함 — 닫힌 목록 검사가 빠졌다"
+
+
 # ═══════════════════ 3. 오라클 음성 대조 — 일부러 깨뜨림 ═══════════════════
 _DEL = object()
 

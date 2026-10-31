@@ -8,6 +8,7 @@ manifest 를 쓴다(S4). 생산자 postcheck = types.toml checks ∪ requires(�
 from __future__ import annotations
 
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from . import benchchecks as BC
 from . import ledger, rawfiles, source_set
 from ._vendor import manifest as M
 from .adapters.common import RENDER_VERSION
@@ -33,6 +35,8 @@ from .params import (
     PRODUCES_QA,
     PRODUCES_TEXT,
     QA_ID_ABSENT,
+    QA_ID_OPTIONAL,
+    QA_ID_PER_SUBSET,
     ROWS_ADAPTERS,
     SUBSETS,
     RegisterParams,
@@ -51,7 +55,8 @@ RAW_ENUMS = {
 }
 TEXT_FLAGS = {"empty_body", "body_in_attachment", "noncurrent_version", "superseded_version", "out_of_scope"}  # 스텁은 raw 쪽만(계약 v2)
 DOC_ROLES = {"corpus", "qa_context"}           # types.toml [types.text_jsonl.enums].doc_role 사본
-QA_CONTEXT_KINDS = {"mrc016_context", "news_mrc_context", "sft_context"}          # QA 레코드 안에서 뺀 지문 문서(doc_role 배정 규칙 ingest.md §2.3, 판 9 dolly 꼴 지문 sft_context)
+QA_CONTEXT_KINDS = {"mrc016_context", "news_mrc_context", "mrc151_context", "sft_context", "item_context",
+                    "civil_context", "assembly_context", "complaint_consult", "report_passage", "rag_chunk", "archive_qa_context", "tech_reference_doc"}          # QA 레코드 안에서 뺀 지문 문서(doc_role 배정 규칙 ingest.md §2.3, 판 9 dolly 꼴 지문 sft_context)
 TEXT_EXCLUDE = {"empty_body", "body_in_attachment"}
 #: tool.toml [measures].names — meaning.py 의 기계적 사본에서(개발 시험·toolspec --check 가 tool.toml 과 같은지 본다)
 MEASURE_NAMES: tuple[str, ...] = tuple(MEASURES_MEANING["names"])
@@ -214,16 +219,32 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                             f"{ad} 는 원천 ID 가 없는 어댑터라 qa_id_fields 가 빈 목록이어야 한다(ingest.md §14.2 ③ — 식별은 "
                             "metadata.raw_file_id + metadata.src_item_id). sources.toml 의 그 원천 항목에서 qa_id_fields 를 비운다"))
-    elif is_qa and ad not in QA_ID_ABSENT and not params.qa_id_fields:
+    elif is_qa and ad not in QA_ID_ABSENT and ad not in QA_ID_PER_SUBSET and ad not in QA_ID_OPTIONAL and not params.qa_id_fields:
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                             f"{ad} 에는 qa_id_fields 가 필수(비지 않음) — sources.toml 의 그 원천 항목 qa_id_fields"))
     if not is_qa and params.qa_id_fields:
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                             f"qa_id_fields 는 QA 어댑터(produces_qa)만 — 지금 {ad}"))
-    # 계약 판 9(§14.3 ①): replay 의 id_fields 는 doc_kind 하나(어댑터는 원천 이름을 모르고 이 값으로 문서 종류를 적음)
-    if ad == "replay" and len({f.doc_kind for f in params.id_fields}) > 1:
+    # 계약 판 9(§14.3 ①): replay 의 id_fields 는 doc_kind 하나(어댑터는 원천 이름을 모르고 이 값으로 문서 종류를 적음). 판 14: json_records 도 같음
+    if ad in ("replay", "json_records") and len({f.doc_kind for f in params.id_fields}) > 1:
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
-                            f"replay 의 id_fields 는 doc_kind 하나여야 한다 — 지금 {sorted({f.doc_kind for f in params.id_fields})}"))
+                            f"{ad} 의 id_fields 는 doc_kind 하나여야 한다 — 지금 {sorted({f.doc_kind for f in params.id_fields})}"))
+    # 계약 판 16(§19.3): reference_text 는 dialogue_records 만
+    if params.reference_text is not None and ad != "dialogue_records":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"reference_text 는 dialogue_records 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
+    # 계약 판 15(§21.2): record_exclusions 는 bench_items 만
+    if params.record_exclusions and ad != "bench_items":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"record_exclusions 는 bench_items 만 — 지금 {ad}. sources.toml 의 그 원천 행에서 record_exclusions 를 지운다"))
+    # 계약 판 14(§19.2 ④·§19.3)
+    if params.augmentation_types_allowed is not None and ad != "json_records":
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            f"augmentation_types_allowed 는 json_records 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
+    if ad == "register_files" and not (params.register_only or ("all" in params.out_of_scope_subsets and params.out_of_scope_mode == "register_only")):
+        fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                            "register_files 는 모든 파일을 등록만 하는 값이 있어야 한다 — 원천 전체 등록만(register_only = true: config sources.use.<원천> = register_only) 또는 "
+                            "out_of_scope_subsets = [\"all\"] 와 out_of_scope_mode(config qa.out_of_scope). 둘 다 없으면 조용히 다 내지 않고 여기서 멈춘다(ingest.md §19.3)"))
     # 계약 판 9(§14.4): sample.rows_per_file 는 행 단위 표본을 받는 어댑터만(oasst2 는 트리라 행을 자르면 끊김, 판 8 까지의 어댑터는 다음 판)
     if params.sample and "rows_per_file" in params.sample and ad not in ROWS_ADAPTERS:
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
@@ -285,6 +306,8 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
                                 f"academic_c_tier_domains 는 kci_meta 만 — 지금 {ad}"))
     # params.subsets_known — 하위 이름이 어댑터의 닫힌 목록(§4.6) 또는 all, out_of_scope 는 파일 단위 하위만
     known, file_level = SUBSETS.get(ad, ((), ()))
+    if ad in QA_ID_PER_SUBSET:   # 판 13(§18.3 ④): 하위 = location 이 찾은 문항 파일마다 하나 — 고정 목록이 아니라 파일에서
+        known = file_level = bench_subsets(params, corpus)
     for sub in params.register_only_subsets:
         if sub not in file_level:
             fail.append(Finding("params.subsets_known", "param_not_applicable",
@@ -309,7 +332,7 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
             fail.append(Finding("params.subsets_known", "param_not_applicable",
                                 f"qa_id_fields 의 subset {q.subset!r} 는 {ad} 의 하위가 아니다 — 하위(ingest.md §4.6): "
                                 f"{', '.join(known) or '없음'}, 또는 all"))
-    if not params.id_fields and ad in PRODUCES_TEXT and ad != "hf_sft_pairs":
+    if not params.id_fields and ad in PRODUCES_TEXT and ad not in ("hf_sft_pairs", "bench_items", "json_qa_records", "dialogue_records"):
         fail.append(Finding("params.schema", "param_invalid",
                             "id_fields 가 비었다 — sources.toml 원천 항목의 id_fields(metadata.src 에 반드시 있어야 할 식별 필드)를 적는다"))
     for k, allowed in IMPLEMENTED.items():
@@ -365,6 +388,10 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
         fail += [Finding("inputs.schema_probe", "input_schema_mismatch", m.split(": ", 1)[1] if m.startswith("inputs.") else m)
                  for m in schema_probe(params, corpus)]
         fail += [Finding("inputs.schema_probe", "param_not_applicable", m) for m in languages_column_probe(params, corpus)]
+        if ad in QA_ID_PER_SUBSET:   # 판 13(§18.3 ⑤): qa_id_fields 는 원천 ID 열이 있는 하위에 그 열 하나, 없는 하위에는 항목 없음
+            fail += [Finding("params.adapter_applicability", "param_not_applicable", m) for m in bench_id_problems(params, corpus)]
+        if ad == "bench_items" and params.record_exclusions:   # 판 15(§21.2 ②~④): 목록이 지금 원천과 맞는지 — 표본 실행에서도 전수
+            fail += [Finding("params.record_exclusions", "record_exclusion_unmatched", m) for m in record_exclusion_problems(params, corpus)]
     # params.full_run_approved(계약 판 11, §16.2) — 판 9 어댑터 여섯에서 표본이 아닌 실행은 승인 값이 맞아야 함(도구 단독 명령에서도 같음)
     # 계약 판 12(§17.3 ⑥): 표본 꼴이어도 고른 파일이 모든 파일이고 행 상한이 없거나 가장 긴 파일 이상이면 실질 전체 실행 — 같은 승인 판정
     full_like = ad in LOCKED_ADAPTERS and params.sample is not None and corpus.is_dir() and _sample_is_full(params, corpus)
@@ -454,7 +481,20 @@ def _sample_is_full(params: RegisterParams, corpus: Path) -> str:
     rows = (params.sample or {}).get("rows_per_file")
     if not rows:
         return head
-    biggest = max((H.count_records(p)[0] for p in picked), default=0)
+    if params.adapter in ("json_records", "register_files"):   # 판 14: JSON 은 배열이 아닌 꼴(data_info·paragraphs)도 레코드 수를 셈
+        from . import jsonchecks
+
+        biggest = max((jsonchecks.count(p) for p in picked), default=0)
+    elif params.adapter in ("json_qa_records", "dialogue_records"):   # 판 16: 모양마다 행이 다름(독립 사본 jsonqachecks.count)
+        from . import jsonqachecks
+
+        biggest = max((jsonqachecks.count(p, params.adapter) for p in picked), default=0)
+    elif params.adapter == "mrc_paragraphs":
+        from . import jsonchecks
+
+        biggest = max((jsonchecks.count(p) for p in picked), default=0)
+    else:
+        biggest = max((H.count_records(p)[0] for p in picked), default=0)
     return f"{head}, 행 상한 {rows} ≥ 최대 레코드 수 {biggest}" if rows >= biggest else ""
 
 
@@ -605,6 +645,12 @@ def schema_probe(params: RegisterParams, corpus: Path) -> Problems:
     if not files:
         return []
     probs: Problems = []
+    if params.adapter == "bench_items":
+        return bench_schema_probe(files)
+    if params.adapter == "json_records":
+        return json_schema_probe(params, corpus)
+    if params.adapter in ("json_qa_records", "dialogue_records"):
+        return json_qa_schema_probe(params, corpus)
     if params.adapter in ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"):
         return hf_schema_probe(params, files)
     if params.adapter == "precedent":
@@ -616,7 +662,7 @@ def schema_probe(params: RegisterParams, corpus: Path) -> Problems:
             cols = set(pq.read_schema(p).names)
             if need - cols:
                 probs.append(f"inputs.schema_probe: {rel} 에 열이 없다: {sorted(need - cols)} (input_schema_mismatch)")
-    elif params.adapter in ("p115", "mrc016", "news_mrc"):
+    elif params.adapter in ("p115", "mrc016", "news_mrc", "mrc_paragraphs"):
         probs += qa_schema_probe(params.adapter, files)
     elif params.adapter in ("aihub_criminal", "aihub_admin", "p019", "trustbench"):
         probs += label_schema_probe(params.adapter, files)
@@ -639,6 +685,48 @@ def schema_probe(params: RegisterParams, corpus: Path) -> Problems:
             rel, doc = probe
             if top and (not isinstance(doc, dict) or top not in doc):
                 probs.append(f"inputs.schema_probe: {rel} 최상위에 `{top}` 가 없다 (input_schema_mismatch)")
+    return probs
+
+
+def json_schema_probe(params: RegisterParams, corpus: Path) -> Problems:
+    """판 14(§19.2 ①) inputs.schema_probe — location 의 glob 마다 정렬 첫·끝 파일의 머리(최상위 꼴 + 첫 레코드의 키)가 모양 표 안인지. 나머지 파일은 raw 단계의 훑기가
+    같은 오류(input_schema_mismatch)로 멈춘다. augmentation_types_allowed 가 있는데 info_list_contents 파일이 하나도 없으면 param_not_applicable 감."""
+    from .adapters import jsonrec as J
+
+    probs: Problems = []
+    shapes: set[str] = set()
+    for grp in source_set.glob_groups(corpus, list(params.inputs)):
+        ends = [grp[0], grp[-1]] if grp else []
+        for p in dict.fromkeys(ends):
+            r = J.head_shape(p)
+            rel = rawfiles.rel_nfc(p, corpus)
+            if r["err"] is not None:
+                continue   # 읽지 못하는 파일은 모양 불일치가 아니라 raw 단계가 parse_error 1 로 세고 계속(D2-0277 ⑧)
+            if r["shape"] is None:
+                probs.append(f"inputs.schema_probe: {rel} 의 최상위 꼴·첫 레코드 키가 json_records 모양 표(ingest.md §19.2: {'·'.join(J.DOC_SHAPES)}) 밖 (input_schema_mismatch)")
+            else:
+                shapes.add(r["shape"])
+    if params.augmentation_types_allowed is not None and not probs and "info_list_contents" not in shapes:
+        probs.append("inputs.schema_probe: augmentation_types_allowed 가 있는데 info_list_contents 모양(dataset_info 가 있는 파일)을 첫·끝 파일에서 찾지 못했다 (param_not_applicable)")
+    return probs
+
+
+def json_qa_schema_probe(params: RegisterParams, corpus: Path) -> Problems:
+    """판 16(§19.2·§19.3 ①) inputs.schema_probe — location 의 glob 마다 정렬 첫·끝 파일의 머리가 어댑터의 모양 표 안인지(초안 txt 는 건너뜀). 나머지 파일은 raw 단계의 훑기가 같은 오류로 멈춘다."""
+    from .adapters import jsonqa as QAD
+
+    allowed = QAD.QA_SHAPES + QAD.NON_ITEM_SHAPES if params.adapter == QAD.ADAPTER_QA else QAD.DIALOGUE_SHAPES
+    probs: Problems = []
+    for grp in source_set.glob_groups(corpus, list(params.inputs)):
+        grp = [p for p in grp if p.suffix.lower() != ".txt"]
+        ends = [grp[0], grp[-1]] if grp else []
+        for p in dict.fromkeys(ends):
+            r = QAD.head_shape(p, params.adapter)
+            rel = rawfiles.rel_nfc(p, corpus)
+            if r["err"] is not None:
+                continue   # 읽지 못하는 파일은 모양 불일치가 아니라 raw 단계가 parse_error 1 로 세고 계속(D2-0277 ⑧)
+            if r["shape"] is None:
+                probs.append(f"inputs.schema_probe: {rel} 의 최상위 꼴·첫 레코드 키가 {params.adapter} 모양 표(ingest.md §19.2·§19.3: {'·'.join(allowed)}) 밖 (input_schema_mismatch)")
     return probs
 
 
@@ -670,6 +758,137 @@ def languages_column_probe(params: RegisterParams, corpus: Path) -> list[str]:
             out.append(f"languages_allowed 가 있는데 {rel} 의 모양 {shape} 에는 언어 열이 없다 — 언어 열은 {H.LANGUAGE_SHAPE} 모양의 "
                        f"`{H.LANGUAGE_COLUMN}` 뿐(ingest.md §15.2). recipe.yaml 의 그 run 에서 languages_allowed 줄을 지운다")
             break
+    return out
+
+
+def bench_files(params: RegisterParams, corpus: Path) -> list[tuple[str, str, Path]]:
+    """bench_items 의 문항 파일 (rel, 원천 공통 접두를 뗀 rel, 경로) — 확장자 json·jsonl·parquet 인 파일만(PDF 등은 등록 전용)."""
+    from .adapters import benchitems as B
+    from .adapters import hfdata as H
+
+    prefix = H.common_prefix(params.inputs)
+    files = sorted({rawfiles.rel_nfc(Path(p), corpus): Path(p) for g in params.inputs
+                    for p in glob.glob(str(corpus / g)) if Path(p).is_file()}.items())
+    return [(rel, H.rel_of(rel, prefix), p) for rel, p in files if B.item_format(p) is not None]
+
+
+def bench_subsets(params: RegisterParams, corpus: Path) -> tuple[str, ...]:
+    from .adapters import benchitems as B
+
+    if not corpus.is_dir():
+        return ()
+    return tuple(sorted({B.subset_of(r) for _rel, r, _p in bench_files(params, corpus)}))
+
+
+def record_exclusion_problems(params: RegisterParams, corpus: Path) -> list[str]:
+    """판 15(§21.2) precheck params.record_exclusions ②~④ — 목록의 id·pair 가 모두 이 원천의 기록이고(②), 각 쌍의 질문·보기 글(W 정규화, 위치별)이 같고(③),
+    answer_conflict 쌍은 정답(정답 자리)이 달라 두 쪽 모두 목록에 서로를 pair 로 두고, duplicate_item 은 정답이 같고 pair 는 목록에 없음(④).
+    목록에 적힌 파일만 독립 사본(benchchecks)으로 다시 읽는다. 꼴(키 넷·까닭 두 값·결정 번호 꼴·id 겹침·id ≠ pair)은 파라미터 검증(param_invalid)이 먼저 봄."""
+    from . import benchchecks as BC
+    from .adapters import hfdata as H
+
+    prefix = H.common_prefix(params.inputs)
+    paths = {r: p for _rel, r, p in bench_files(params, corpus)}
+    wanted: dict[str, set[str]] = {}
+    for x in params.record_exclusions:
+        for ident in (x.id, x.pair):
+            wanted.setdefault(ident.rsplit(":", 1)[0], set()).add(ident)
+    info: dict[str, tuple[str, list[str], int | None]] = {}
+    out: list[str] = []
+
+    def w(v: Any) -> str:
+        return "".join(ch for ch in unicodedata.normalize("NFC", v if isinstance(v, str) else "") if not ch.isspace())
+
+    for rel, idents in sorted(wanted.items()):
+        p = paths.get(rel)
+        if p is None:
+            out.append(f"목록의 파일 {rel!r} 가 이 원천의 문항 파일이 아님(원천 공통 접두 {prefix!r} 를 뗀 경로) — id·pair {sorted(idents)[:2]}")
+            continue
+        try:
+            rows, _n = BC.load(p)
+        except Exception as e:  # noqa: BLE001
+            out.append(f"{rel} 를 읽지 못함: {type(e).__name__}")
+            continue
+        cols: set[str] = set()
+        for r in rows:
+            if r is not None:
+                cols |= set(r)
+        cand = BC.shapes(cols)
+        if len(cand) != 1:
+            out.append(f"{rel} 의 모양이 하나로 정해지지 않음")
+            continue
+        for pos, row in enumerate(rows, start=1):
+            if row is None:
+                continue
+            try:
+                e = BC.expect(cand[0], cols, row, rel, pos, params.source)
+            except BC.Bad:
+                continue
+            if e["item"] in idents:
+                info[e["item"]] = (w(e["question"] if e["question"] is not None else e["instruction"]), [w(o) for o in e["options"]], e["choice_index"])
+    ids = {x.id: x for x in params.record_exclusions}
+    for x in params.record_exclusions:
+        a, b = info.get(x.id), info.get(x.pair)
+        if a is None:
+            out.append(f"id {x.id!r} 가 원천의 기록이 아님(파일 안 위치가 없거나 읽을 수 없는 행)")
+        if b is None:
+            out.append(f"pair {x.pair!r}(id {x.id!r} 의 짝)가 원천의 기록이 아님")
+        if a is None or b is None:
+            continue
+        if a[0] != b[0] or a[1] != b[1]:
+            out.append(f"id {x.id!r} 와 pair {x.pair!r} 의 질문·보기 글(공백 지운 NFC)이 같지 않음 — 같은 문항이 아니다")
+            continue
+        if x.reason == "answer_conflict":
+            if a[2] == b[2]:
+                out.append(f"answer_conflict 인데 id {x.id!r} 와 pair {x.pair!r} 의 정답이 같음({a[2]!r})")
+            back = ids.get(x.pair)
+            if back is None or back.reason != "answer_conflict" or back.pair != x.id:
+                out.append(f"answer_conflict 쌍 {x.id!r}↔{x.pair!r} 는 두 쪽 모두 목록에 서로를 pair 로 두어야 함")
+        else:
+            if a[2] != b[2]:
+                out.append(f"duplicate_item 인데 id {x.id!r} 와 pair {x.pair!r} 의 정답이 다름({a[2]!r} ≠ {b[2]!r})")
+            if x.pair in ids:
+                out.append(f"duplicate_item 의 pair {x.pair!r}(남는 쪽)가 목록에도 있음 — 늦은 쪽만 목록에 둔다")
+    return out
+
+
+def bench_schema_probe(files: list[tuple[str, Path]]) -> Problems:
+    """판 13(§18.2) inputs.schema_probe — 모든 문항 파일의 열 집합(JSON·jsonl 은 모든 원소 키의 합집합)이 모양 일곱 중 정확히 하나와 맞음(0 개·둘 이상 → 거부)."""
+    from .adapters import benchitems as B
+
+    probs: Problems = []
+    for rel, p in files:
+        if B.item_format(p) is None:
+            continue
+        cols = B.schema_columns(p)
+        hits = B.shape_matches(cols)
+        if cols is None:
+            probs.append(f"inputs.schema_probe: {rel} 의 열 집합을 읽지 못했다 (input_schema_mismatch)")
+        elif len(hits) != 1:
+            probs.append(f"inputs.schema_probe: {rel} 의 열 집합 {sorted(cols)} 이 bench_items 의 모양 일곱(ingest.md §18.2) 중 "
+                         f"{'어느 것과도 맞지 않는다' if not hits else f'{len(hits)}개와 맞는다({hits})'} — 열 하나 더·빠짐도 거부 (input_schema_mismatch)")
+    return probs
+
+
+def bench_id_problems(params: RegisterParams, corpus: Path) -> list[str]:
+    """판 13(§18.3 ⑤) — 하위(파일)마다: 원천 ID 열이 있으면 qa_id_fields 에 그 열 하나(비지 않음, 이 하위 또는 all), 없으면 이 하위에 해당하는 항목 없음."""
+    from .adapters import benchitems as B
+
+    out: list[str] = []
+    for rel, r, p in bench_files(params, corpus):
+        cols = B.schema_columns(p)
+        shape = B.shape_of(cols)
+        if shape is None:
+            continue   # 모양 문제는 schema_probe 가 이미 막음
+        sub = B.subset_of(r)
+        want = B.id_column(shape, cols or [])
+        mine = [q for q in params.qa_id_fields if q.subset in ("all", sub)]
+        got = sorted(q.field for q in mine)
+        if want is None and got:
+            out.append(f"qa_id_fields 의 {got} 는 {rel}(하위 {sub}, 모양 {shape})에 해당하는데 이 하위에는 원천 ID 열이 없다 — 그 항목을 지운다(ingest.md §18.3 ⑤)")
+        elif want is not None and (got != [want] or any(q.nullable for q in mine)):
+            out.append(f"{rel}(하위 {sub}, 모양 {shape})의 원천 ID 열은 {want} — qa_id_fields 에 {{subset = {sub!r} 또는 \"all\", field = {want!r}, nullable = false}} 하나가 "
+                       f"있어야 한다(지금 이 하위에 해당하는 항목 {got}, ingest.md §18.3 ⑤)")
     return out
 
 
@@ -846,6 +1065,24 @@ def check_layout(d: Path, sub: str, *, allow_empty: bool = False) -> Problems:
     return probs
 
 
+def artifact_contract_version(d: Path) -> int:
+    """검사할 산출물의 계약 판 — manifest 가 있으면(단독 재검사·재사용 검사) 그 contract_version, 아직 없으면(쓰기 전 postcheck) 지금 판."""
+    from .register import CONTRACT_VERSION
+
+    try:
+        m = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
+    except M.ManifestError:
+        m = None
+    v = (m or {}).get("contract_version")
+    return v if isinstance(v, int) and not isinstance(v, bool) else CONTRACT_VERSION
+
+
+def measure_names_at(version: int) -> tuple[str, ...]:
+    """그 계약 판의 산출물이 가졌어야 할 measure 이름 — tool.toml [measures].since(처음 생긴 판)보다 이른 판의 산출물에는 그 이름을 요구하지 않는다(ingest.md §20.3)."""
+    since = MEASURES_MEANING.get("since", {})
+    return tuple(n for n in MEASURE_NAMES if int(since.get(n, 0)) <= version)
+
+
 def check_artifact_common(d: Path, *, expected_params_hash: str | None, payload_dir: str) -> Problems:
     probs: Problems = []
     mp = d / M.MEASURES_NAME
@@ -853,8 +1090,9 @@ def check_artifact_common(d: Path, *, expected_params_hash: str | None, payload_
         probs.append("artifact.measures_present: measures.json 이 없다")
     else:
         meas = json.loads(mp.read_text(encoding="utf-8"))
-        miss = [k for k in MEASURE_NAMES if k not in meas]
-        extra = sorted(set(meas) - set(MEASURE_NAMES))
+        names = measure_names_at(artifact_contract_version(d))
+        miss = [k for k in names if k not in meas]
+        extra = sorted(set(meas) - set(names))
         if miss or extra:
             probs.append(f"artifact.measures_present: 키 집합이 선언과 다름 — 없음 {miss}, 선언 밖 {extra}")
     rc = d / M.RESOLVED_CONFIG_NAME
@@ -1167,6 +1405,9 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
                                      stubs=raw_stub_rows(rows), emitted=None, units={}, sampled=bool(params.sample))
     probs += sample_rows_problems(meas, params, corpus)
     probs += language_measure_problems(meas, params)
+    probs += json_repairs_problems(meas, params, corpus)
+    if meas.get("ingest.records_declared_excluded") != ledger.declared_measure(params.record_exclusions, []):   # 판 15(§21.2): raw 는 0 값 dict, 목록이 비면 null
+        probs.append(f"ingest.ledger_closure: ③ records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ raw 의 값(0 값 dict 또는 null)")
     got = manifest_provenance(d, expected_provenance)
     if got not in (None, "human"):
         probs.append(f"ingest.provenance_derivation: raw_files 의 provenance_class 는 human — {got!r}")
@@ -1189,6 +1430,7 @@ def raw_triage_recheck(rows: list[dict[str, Any]], *, params: RegisterParams, co
     rec_err: dict[str, str | None] = {}
     rec_current: dict[str, str | None] = {}
     rec_subset: dict[str, str | None] = {}
+    rec_nonitem: dict[str, bool] = {}
     recs = [r for r in rows if (r.get("origin") or {}).get("subtype") == "record"]
     if recs:
         # 프로세스 풀을 쓰지 않는다 — forkserver 가 소켓을 열어 오프라인(소켓 차단) 환경에서 막힌다(env.offline)
@@ -1198,6 +1440,19 @@ def raw_triage_recheck(rows: list[dict[str, Any]], *, params: RegisterParams, co
         rec_err = {r["id"]: x[3] for r, x in zip(recs, res, strict=True)}
         rec_current = {r["id"]: x[4] for r, x in zip(recs, res, strict=True)}
         rec_subset = {r["id"]: x[5].get("subset") for r, x in zip(recs, res, strict=True)}
+        if params.adapter == "json_records":   # 판 14(§19.2 ④): 증강 유형이 허용 목록 밖인 파일 = 등록만(원천을 다시 읽은 aug_type 으로 판정)
+            from .register import aug_excluded
+
+            rec_nonitem = {r["id"]: aug_excluded(params, x[5]) for r, x in zip(recs, res, strict=True)}
+        if params.adapter in ("json_qa_records", "dialogue_records"):   # 판 16: 회의 메타(SLAB)는 문항 0 등록 전용
+            rec_nonitem = {r["id"]: bool(x[5].get("non_item")) for r, x in zip(recs, res, strict=True)}
+        if params.adapter == "bench_items":   # 판 13: 하위 = 원천 공통 접두를 뗀 경로에서 확장자를 뗀 것(파일 이름만으로는 못 구함), 문항 파일이 아닌 파일은 등록 전용
+            from .adapters import benchitems as _B
+            from .adapters import hfdata as _H
+
+            _pre = _H.common_prefix(params.inputs)
+            rec_nonitem = {r["id"]: bool(x[5].get("non_item")) for r, x in zip(recs, res, strict=True)}
+            rec_subset = {r["id"]: (None if rec_nonitem[r["id"]] else _B.subset_of(_H.rel_of(r["path"], _pre))) for r in recs}
     # 색인에서 정본 짝 다시 짓기
     exp_noncanon: dict[str, str] = {}
     if params.attachments is not None:
@@ -1257,6 +1512,9 @@ def raw_triage_recheck(rows: list[dict[str, Any]], *, params: RegisterParams, co
             reason = "response_stub"
         elif err:
             flags.add("parse_error")
+        elif org.get("subtype") == "record" and rec_nonitem.get(r["id"]):   # 판 13(§18.3 ⑨): 문항 파일이 아닌 파일 = 등록 전용
+            flags.add("register_only")
+            reason = "register_only"
         elif org.get("subtype") == "record" and rec_subset.get(r["id"]) in params.register_only_subsets:
             flags.add("register_only")
             reason = "register_only"
@@ -1493,7 +1751,7 @@ def expected_doc_id(doc_kind: str, src: dict[str, Any], source: str = "") -> str
         return f"{source}:prec:{_num(src.get('판례일련번호'))}"
     if doc_kind == "p115_adjudication":
         return f"{source}:adjud:{_num(src.get('행정심판재결례일련번호'))}"
-    if doc_kind in ("mrc016_context", "news_mrc_context"):
+    if doc_kind in ("mrc016_context", "news_mrc_context", "mrc151_context"):
         return f"{source}:{s('doc_id')}:{s('context_id')}"
     # 판 7 회차 4b
     if doc_kind.startswith("lawqa_"):
@@ -1542,7 +1800,13 @@ def doc_origin_problems(meta: dict[str, Any], params: RegisterParams) -> list[tu
         out.append(("metadata.origin_if_present", f"origin_method {om!r} 인데 origin_model"))
     if "third_party_document" in meta and not isinstance(tp, bool):
         out.append(("metadata.origin_if_present", f"third_party_document {tp!r}"))
-    want = doc_origin_meta(str(meta.get("doc_role")), doc_origin(params))
+    origin = doc_origin(params)
+    if params.adapter == "json_records":   # 판 14(§19.2 ④): 레코드 단위 생성 출처 — 증강 유형이 있으면 그 대응(None → human, typeA → llm_assisted, typeB → machine_noise)이 원천 항목 값보다 앞섬
+        at = (meta.get("src") or {}).get("augmentation_type")
+        ro = {"None": "human", "typeA": "llm_assisted", "typeB": "machine_noise"}.get(at) if isinstance(at, str) else None
+        if ro is not None:
+            origin = {**origin, "origin_method": ro}
+    want = doc_origin_meta(str(meta.get("doc_role")), origin)
     got = {k: meta[k] for k in ("origin_method", "origin_model", "third_party_document") if k in meta}
     if got != want:
         out.append(("ingest.provenance_derivation", f"생성 출처 키 {got} ≠ 원천 항목 값으로 다시 지은 {want}(§12.1)"))
@@ -1551,7 +1815,7 @@ def doc_origin_problems(meta: dict[str, Any], params: RegisterParams) -> list[tu
 
 def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Path,
                    expected_params_hash: str | None, expected_provenance: str | None = None) -> Problems:
-    probs = check_layout(d, "documents", allow_empty=params.adapter in PRODUCES_QA or params.register_only)
+    probs = check_layout(d, "documents", allow_empty=params.adapter in PRODUCES_QA or params.register_only or params.adapter == "json_records")
     raw = {r["id"]: r for r in iter_shards(raw_dir / "index")}
     from .adapters import hfdata as H
     raw_dialect = params.adapter in H.RAW_DOC_ADAPTERS   # 판 9(§14.2 ⑤): 방언 raw 문서 — 렌더하지 않음
@@ -1571,6 +1835,12 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
     prov_seen: set[str] = set()
     n_docs = 0
     doc_chars = 0   # 판 9 독립 자 — 쓴 문서의 글자 수 합(원천에서 다시 센 글자 수와 대조)
+    is_bench = params.adapter == "bench_items"   # 판 13: 문서마다 방언이 다름(열 하나 raw·둘 이상 md-v1) — 방언은 문서의 metadata.render 가 정하고 원천에서 다시 지은 기대와 대조
+    bench_keys: Counter = Counter()
+    json_digest: dict[str, list[int]] = {}   # 판 14: raw 파일 id → [문서 수, 해시 합]
+    jqa_docs: Counter = Counter()   # 판 16: (raw 파일 id, 문서 id, 본문 sha256) — 원천에서 다시 지은 기대와 대조
+    from . import jsonchecks
+    from .adapters import jsonqa as QAD
 
     def bad(name: str, ex: str) -> None:
         c[name] += 1
@@ -1605,7 +1875,9 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
                 if not (isinstance(rd, dict) and rd.get("dialect") in ("md-v1", "raw")
                         and isinstance(rd.get("renderer"), str) and isinstance(rd.get("version"), str)):
                     bad("metadata.render", rid)
+                doc_raw = raw_dialect or (is_bench and isinstance(rd, dict) and rd.get("dialect") == "raw")
                 want_rd = ({"dialect": H.RAW_DIALECT, "renderer": renderer, "version": H.RAW_VERSION} if raw_dialect
+                           else {"dialect": rd.get("dialect") if isinstance(rd, dict) else None, "renderer": renderer, "version": "1"} if is_bench
                            else {"dialect": "md-v1", "renderer": renderer, "version": RENDER_VERSION})
                 if rd != want_rd:
                     bad("ingest.render_identity", rid)
@@ -1634,30 +1906,50 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
                 for fld, nullable in idf.get(str(kind), []):
                     if fld not in src or (src[fld] in (None, "") and not nullable):
                         bad("metadata.source_identity", f"{rid} {fld}")
-                if not raw_dialect:   # raw 문서는 원문 그대로라 방언·공백 규칙을 보지 않음(§14.2 ⑤)
+                if not doc_raw:   # raw 문서는 원문 그대로라 방언·공백 규칙을 보지 않음(§14.2 ⑤)
                     for p in dialect_problems(text):
                         bad("dialect.md_v1_syntax", f"{rid} {p}")
                     for p in whitespace_problems(text):
                         bad("ingest.whitespace_rule", f"{rid} {p}")
                 tri_d = tri if isinstance(tri, dict) else {}
-                empty = False if raw_dialect else (precedent_empty(text) if kind == "precedent" else not body_lines(text))
-                recheck.append((rid, str(kind), {} if raw_dialect else src, tri_d.get("exclude_reason"),   # raw 문서는 src 를 재계산에 쓰지 않음(수천만 문서의 메모리)
+                empty = False if doc_raw else (precedent_empty(text) if kind == "precedent" else not body_lines(text))
+                recheck.append((rid, str(kind), {} if doc_raw else src, tri_d.get("exclude_reason"),   # raw 문서는 src 를 재계산에 쓰지 않음(수천만 문서의 메모리)
                                 list(tri_d.get("flags") or []), tri_d.get("dup_group"), empty))
                 if kind == "admrul_main" and str(src.get("현행여부") or "").strip() == "Y":
                     current_ids.add(str(src.get("행정규칙ID") or "").strip())
                 rr = raw.get(meta.get("raw_file_id"))
                 if rr is None or rr.get("sha256") != meta.get("raw_sha256"):
                     bad("ingest.raw_file_ref", rid)
-                if kind == H.DOC_KIND_CONTEXT:   # 판 9 §14.3 ③: 지문 문서 id = <source>:<rel>:<위치>(rel = raw 행 path 에서 원천 공통 접두를 뗀 것)
+                if is_bench:   # 판 13: 문서 id·방언·본문은 원천에서 다시 지은 기대와 한 번에 대조(아래 bench_keys) — 여기서는 문서 종류만
+                    bench_keys[BC.doc_key(str(meta.get("raw_file_id")), r)] += 1
+                    if kind != "item_context":
+                        bad("ingest.doc_id_rule", f"{rid} doc_kind {kind!r} ≠ item_context")
+                elif params.adapter in QAD.ADAPTERS:   # 판 16: 문서 id = <source>:<키 칸 값들>[:N] — 칸 목록은 doc_kind 가 정함(adapters/jsonqa.DOC_FIELDS)
+                    fields = QAD.DOC_FIELDS.get(str(kind))
+                    if fields is None:
+                        bad("ingest.doc_id_rule", f"{rid} doc_kind {kind!r} 가 {params.adapter} 의 표 밖")
+                    else:
+                        for fld in fields:
+                            if src.get(fld) in (None, ""):
+                                bad("metadata.source_identity", f"{rid} {fld}")
+                        exp = f"{params.source}:" + ":".join(H.id_part(src.get(f)) for f in fields)
+                        if not (rid == exp or re.fullmatch(re.escape(exp) + r":(?:[2-9]|[1-9]\d+)", rid)):
+                            bad("ingest.doc_id_rule", f"{rid} ≠ {exp}")
+                        jqa_docs[(str(meta.get("raw_file_id")), rid, hashlib.sha256(text.encode("utf-8")).hexdigest())] += 1
+                elif kind == H.DOC_KIND_CONTEXT:   # 판 9 §14.3 ③: 지문 문서 id = <source>:<rel>:<위치>(rel = raw 행 path 에서 원천 공통 접두를 뗀 것)
                     rel = H.rel_of(str((rr or {}).get("path", "")), H.common_prefix(params.inputs))
                     if not re.fullmatch(re.escape(f"{params.source}:{rel}:") + r"[1-9]\d*", rid):
                         bad("ingest.doc_id_rule", f"{rid} ≠ {params.source}:{rel}:<위치>")
                 else:
                     exp = (f"{params.source}:" + ":".join(H.id_part(src.get(f)) for f, _n in idf.get(str(kind), []))
-                           if params.adapter == "replay" and idf.get(str(kind)) else expected_doc_id(str(kind), src, params.source))
+                           if params.adapter in ("replay", "json_records") and idf.get(str(kind)) else expected_doc_id(str(kind), src, params.source))
+                    if params.adapter == "json_records":   # 판 14: 문서 대조용 해시(파일별 문서 수·합) — 원천에서 다시 지은 것과 아래에서 대조
+                        _dg = json_digest.setdefault(str(meta.get("raw_file_id")), [0, 0])
+                        _dg[0] += 1
+                        _dg[1] = (_dg[1] + jsonchecks.doc_key(str(meta.get("raw_file_id")), text, [H.id_part(src.get(f)) for f, _n in idf.get(str(kind), [])])) & ((1 << 64) - 1)
                     if exp is None or not (rid == exp or re.fullmatch(re.escape(exp) + r":(?:[2-9]|[1-9]\d+)", rid)):
                         bad("ingest.doc_id_rule", f"{rid} ≠ {exp}")
-                if kind in ("law_main", "precedent", "admrul_main") or params.adapter == "replay":
+                if kind in ("law_main", "precedent", "admrul_main") or params.adapter in ("replay", "json_records"):
                     mains += 1
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         probs.append(f"jsonl.parse_utf8: {e}")
@@ -1688,6 +1980,9 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
         exp_dup = h if (h and hcount[h] >= 2) else None
         if exc != exp_exc or set(flags) != exp_flags or dup != exp_dup:
             bad("ingest.triage_recheck", f"{rid} 기록({exc}, {sorted(flags)}, {dup and dup[:15]}) ≠ 재계산({exp_exc}, {sorted(exp_flags)}, {exp_dup and exp_dup[:15]})")
+    declared_ids: list[str] = []   # 판 15: QA 어댑터 분기가 채움
+    census_cache: dict[str, Any] = {}   # 원천 다시 읽기(source_census)를 한 번만
+    json_census: dict[str, Any] | None = None   # 판 14: 아래 closure 분기가 채움(장부의 duplicate_record 대조 재료)
     # ingest.record_document_closure — 원천 레코드를 다시 센다
     records = recount_records(params, corpus)
     meas = json.loads((d / M.MEASURES_NAME).read_text(encoding="utf-8")) if (d / M.MEASURES_NAME).is_file() else {}
@@ -1712,9 +2007,36 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
         if overlap:
             probs.append(f"ingest.record_document_closure: 제외 표시된 원천 파일에서 문서가 나옴 {overlap[:3]}")
         produced = len(doc_raw_ids) if params.adapter == "p115" else sum(doc_raw_ids.values())
+        if params.adapter in ("mrc016", "news_mrc", "mrc_paragraphs", *QAD.ADAPTERS):   # 한 레코드가 문서를 여럿 냄(문단이 여럿인 MRC 레코드·RAG 청크·대화 참조) — 「문서를 낸 레코드」는 원천을 다시 읽어 레코드 단위로 셈
+            from .qachecks import source_census
+
+            census_cache["c"] = source_census(params, corpus, raw)
+            produced = census_cache["c"]["docs_records"]
         if produced + (perr or 0) + stubs + hist + (oos_meas or 0) + ro > records:
             probs.append(f"ingest.record_document_closure: 문서를 낸 레코드 {produced} + 파싱 실패 {perr} + 스텁 {stubs} + 연혁 판 "
                          f"{hist} + 범위 밖 {oos_meas} + 등록만 {ro} > 원천 레코드 {records}")
+    elif params.adapter == "json_records":
+        # 판 14(§19.2): 원천을 독립 사본(jsonchecks)으로 다시 읽어 — 문서를 낼 레코드·공백뿐·위키문헌 판결 제목·재배열 판 중복·형식 밖을 다시 센다
+        cen_j = jsonchecks.census(params, corpus, raw)
+        json_census = cen_j
+        raw_perr = jsonchecks.file_parse_errors(params, corpus, raw)   # 판 15 ㉯: 파일 단위 실패의 셈 단위(읽지 못함 1 · 증강 번호 어긋남 = 레코드 전부)
+        if (perr or 0) != raw_perr + cen_j["errors"]:
+            probs.append(f"ingest.record_document_closure: records_parse_error {perr} ≠ 파일 단위 {raw_perr} + 원천에서 다시 센 형식 밖 레코드 {cen_j['errors']}")
+        if cen_j["chars"] != doc_chars:
+            probs.append(f"ingest.record_document_closure: 원천 본문 글자 수 {cen_j['chars']} ≠ 쓴 문서의 글자 수 {doc_chars} — 본문이 줄었거나 늘었다")
+        got_d = {k: tuple(v) for k, v in json_digest.items() if v[0]}
+        if got_d != cen_j["by_file"]:
+            bad_f = sorted(k for k in set(got_d) | set(cen_j["by_file"]) if got_d.get(k) != cen_j["by_file"].get(k))
+            probs.append(f"ingest.doc_id_rule: 문서가 원천에서 다시 지은 기대와 다름(raw 파일별 문서 수·id·본문 해시) — 어긋난 파일 {len(bad_f)}개(예 {bad_f[:2]})")
+        if mains + cen_j["blank"] + cen_j["title"] + cen_j["dup"] + (perr or 0) + stubs + hist + (oos_meas or 0) + ro != records:
+            probs.append(f"ingest.record_document_closure: 문서 {mains} + 공백뿐인 본문 {cen_j['blank']} + 위키문헌 판결 제목 {cen_j['title']} + 재배열 판 중복 {cen_j['dup']} "
+                         f"+ 파싱 실패 {perr} + 빈 응답 스텁 {stubs} + 연혁 판 제외 {hist} + 범위 밖 {oos_meas} + 등록만 {ro} ≠ 원천 레코드 {records}")
+        try:
+            rs = json.loads((d / "logs" / "render_stats.json").read_text(encoding="utf-8")).get("stats", {})
+        except (OSError, ValueError):
+            rs = {}
+        if int(rs.get("title_case_excluded", 0)) != cen_j["title"]:
+            probs.append(f"ingest.record_document_closure: 위키문헌 판결 제목 제외 {rs.get('title_case_excluded', 0)} ≠ 원천에서 다시 센 값 {cen_j['title']}")
     elif params.adapter == "replay":
         # 판 9: 본문이 공백뿐인 레코드는 문서를 내지 않음(records_without_output) — 원천을 다시 읽어 센다
         from . import hfflow
@@ -1738,12 +2060,34 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
     if params.adapter in PRODUCES_QA:
         from .qachecks import source_census
 
-        census = source_census(params, corpus, raw)
+        census = census_cache.get("c") or source_census(params, corpus, raw)
         emitted = census["docs_records"]   # 판 10(§12.5): text 장부의 records_emitted = 문서를 낸 레코드(qa 단계 셈을 빌리지 않음)
+        declared_ids = list(census.get("declared_ids", []))   # 판 15(§21.2)
+        want_decl = ledger.declared_measure(params.record_exclusions, declared_ids)
+        if meas.get("ingest.records_declared_excluded") != want_decl:
+            probs.append(f"ingest.ledger_closure: ③ records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ 원천에서 다시 센 값 {want_decl!r}")
         lang_want = census.get("language_excluded", 0) if params.languages_allowed is not None else None
         if meas.get("ingest.records_language_register_only") != lang_want:   # 판 10: 언어 허용 목록 밖 레코드 수 — 원천을 다시 판정
             probs.append(f"ingest.ledger_closure: ③ records_language_register_only {meas.get('ingest.records_language_register_only')!r} "
                          f"≠ 원천에서 다시 판정한 값 {lang_want!r}")
+        if params.adapter in QAD.ADAPTERS:
+            want_docs = census["jqa"]["docs"]
+            if jqa_docs != want_docs:
+                miss, extra = want_docs - jqa_docs, jqa_docs - want_docs
+                probs.append(f"ingest.doc_id_rule: 문서가 원천에서 다시 지은 기대와 다름(주인 raw 파일·id·본문 sha256) — 없는 문서 {sum(miss.values())}건"
+                             f"(예 {[k[1] for k in list(miss)[:2]]})·어긋난 문서 {sum(extra.values())}건(예 {[k[1] for k in list(extra)[:2]]})")
+            got_un = {k: v for k, v in (meas.get("ingest.unrendered_source_chars") or {}).items() if v}
+            if got_un != census["jqa"]["unrendered"]:
+                probs.append(f"ingest.record_document_closure: unrendered_source_chars {got_un} ≠ 원천에서 다시 센 값 {census['jqa']['unrendered']} — 옮기지 않은 글 칸의 글자 수")
+        if is_bench:
+            bn = census["bench"]
+            if bench_keys != bn["docs"]:
+                miss, extra = bn["docs"] - bench_keys, bench_keys - bn["docs"]
+                probs.append(f"ingest.doc_id_rule: 지문 문서가 원천에서 다시 지은 기대와 다름(방언·id·본문 sha256) — 없는 문서 {sum(miss.values())}건"
+                             f"(예 {[k[1] for k in list(miss)[:2]]})·어긋난 문서 {sum(extra.values())}건(예 {[k[1] for k in list(extra)[:2]]})")
+            want_rep = {"files": bn["repairs"][0], "strings": bn["repairs"][1]}
+            if meas.get("ingest.json_repairs") != want_rep:
+                probs.append(f"ingest.ledger_closure: ⑦ ingest.json_repairs {meas.get('ingest.json_repairs')!r} ≠ 원천을 다시 읽어 센 값 {want_rep!r}")
         if params.adapter == "hf_sft_pairs" and census.get("context_chars") != doc_chars:
             probs.append(f"ingest.record_document_closure: 원천 지문 글자 수 {census.get('context_chars')} ≠ 쓴 지문 문서의 글자 수 {doc_chars}")
         for key, name in (("embedded", "ingest.embedded_context_occurrences"),
@@ -1754,7 +2098,8 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
     raw_led = read_measures(raw_dir).get("ingest.ledger") or {}
     probs += ledger.closure_problems(meas.get("ingest.ledger"), files={k: raw_led.get(k) for k in ledger.FILE_FIELDS},
                                      meas=meas, stubs=stubs, emitted=emitted, units={"documents": n_docs},
-                                     sampled=bool(params.sample))
+                                     sampled=bool(params.sample), duplicates=json_census["dup"] if json_census else 0,
+                                     declared=len(declared_ids))
     if meas.get("ingest.documents") != n_docs:
         probs.append(f"ingest.ledger_closure: ④ ingest.documents {meas.get('ingest.documents')} ≠ 쓴 문서 {n_docs}")
     probs += sample_rows_problems(meas, params, corpus)
@@ -1769,6 +2114,27 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
     return probs
 
 
+def json_repairs_problems(meas: dict[str, Any], params: RegisterParams, corpus: Path) -> Problems:
+    """ingest.ledger_closure ⑦(판 13 §18.3 ② — raw): measure ingest.json_repairs 는 bench_items 만 값({files, strings} — 삼중 따옴표를 고쳐 읽은 JSON 파일 수·바꾼 글 수),
+    그 밖은 null. 고른 파일을 독립 사본(benchchecks.load)으로 다시 읽어 센 값과 같아야 한다."""
+    got = meas.get("ingest.json_repairs")
+    if params.adapter != "bench_items":
+        return [] if got is None else [f"ingest.ledger_closure: ⑦ bench_items 가 아닌데 ingest.json_repairs = {got!r}"]
+    from . import benchchecks as BC
+
+    files = strings = 0
+    for _rel, p in input_files(params, corpus):
+        if p.suffix.lower() == ".json":
+            try:
+                n = BC.load(p)[1]
+            except (OSError, ValueError):
+                continue
+            files += bool(n)
+            strings += n
+    want = {"files": files, "strings": strings}
+    return [] if got == want else [f"ingest.ledger_closure: ⑦ ingest.json_repairs {got!r} ≠ 원천을 다시 읽어 센 값 {want!r}"]
+
+
 def input_files(params: RegisterParams, corpus: Path) -> list[tuple[str, Path]]:
     """이 실행의 텍스트 원천 파일(표본이면 같은 규칙으로 다시 고른 것)."""
     return sorted({rawfiles.rel_nfc(p, corpus): p for p in source_set.selected_inputs(params, corpus)[1]}.items())
@@ -1778,17 +2144,24 @@ def recount_records(params: RegisterParams, corpus: Path, threads: int = 16) -> 
     """원천 레코드 수를 원천에서 다시 센다(자기 measure 를 믿지 않음): 판례 = parquet 행, 016 = 파일마다 data[] 원소 수
     (읽지 못한 파일은 1), 그 밖 = 파일 수."""
     files = input_files(params, corpus)
-    if params.adapter in ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"):
+    if params.adapter in ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "bench_items", "json_records",
+                          "json_qa_records", "dialogue_records"):
         return recount_rows(params, corpus)[1]
+    if params.adapter == "register_files":   # 판 14: JSON 배열 길이·{data_info: 목록} 길이·그 밖 1(독립 사본)
+        from . import jsonchecks
+
+        return sum(jsonchecks.count(p) for _, p in files)
     if params.adapter == "precedent":
         import pyarrow.parquet as pq
 
         return sum(pq.ParquetFile(p).metadata.num_rows for _, p in files)
-    if params.adapter in ("mrc016", "news_mrc"):
+    if params.adapter in ("mrc016", "news_mrc", "mrc_paragraphs"):
+        rows_m = (params.sample or {}).get("rows_per_file") if params.sample else None   # 판 16: 행 단위 표본 — data[] 앞 M 개
+
         def n(p: Path) -> int:
             try:
                 doc = json.loads(p.read_bytes())
-                return len(doc["data"]) if isinstance(doc, dict) and isinstance(doc.get("data"), list) else 1
+                return (min(len(doc["data"]), rows_m) if rows_m else len(doc["data"])) if isinstance(doc, dict) and isinstance(doc.get("data"), list) else 1
             except (OSError, ValueError):
                 return 1
         with ThreadPoolExecutor(max_workers=threads) as ex:
@@ -1804,7 +2177,20 @@ def recount_rows(params: RegisterParams, corpus: Path) -> tuple[int, int]:
     m = (params.sample or {}).get("rows_per_file") if params.sample else None
     tot = read = 0
     for _rel, p in input_files(params, corpus):
-        n, _err = H.count_records(p)
+        if params.adapter == "bench_items":   # 판 13: 문항 파일이 아닌 파일은 레코드 0, JSON 은 고쳐 읽은 배열 길이(독립 사본)
+            from . import benchchecks as BC
+
+            n = BC.count(p)
+        elif params.adapter in ("json_qa_records", "dialogue_records"):   # 판 16
+            from . import jsonqachecks
+
+            n = jsonqachecks.count(p, params.adapter)
+        elif params.adapter in ("json_records", "register_files", "mrc_paragraphs"):
+            from . import jsonchecks
+
+            n = jsonchecks.count(p)
+        else:
+            n, _err = H.count_records(p)
         tot += n
         read += min(n, m) if m else n
     return tot, read
@@ -1823,7 +2209,7 @@ def language_measure_problems(meas: dict[str, Any], params: RegisterParams) -> P
 
 def recount_row_bytes(params: RegisterParams, corpus: Path, rows: int) -> tuple[int, int] | None:
     """ingest.sample.row_bytes_* 를 원천에서 다시 셈(제품 함수 hfdata.row_bytes 와 따로 적음): parquet = 행 그룹 total_byte_size 합 / 앞 `rows` 행까지
-    (일부만 읽은 행 그룹은 읽은 행 비율), jsonl = 파일 크기 / 앞 `rows` 개 비지 않은 줄까지의 바이트. JSON 배열 등 못 재는 파일은 건너뜀, 하나도 못 재면 None."""
+    (읽은 행 그룹은 통째), jsonl = 파일 크기 / 앞 `rows` 개 비지 않은 줄까지의 바이트. JSON 배열 등 못 재는 파일은 건너뜀, 하나도 못 재면 None."""
     import pyarrow.parquet as pq
 
     tot = read = 0
@@ -1838,8 +2224,8 @@ def recount_row_bytes(params: RegisterParams, corpus: Path, rows: int) -> tuple[
                     rg = md.row_group(g)
                     t += rg.total_byte_size
                     take = min(left, rg.num_rows)
-                    if take:
-                        r += rg.total_byte_size * take / rg.num_rows
+                    if take:   # 판 15(D2-0276): 읽은 행 그룹은 통째로 읽음
+                        r += rg.total_byte_size
                     left -= take
                 tot, read, got = tot + round(t), read + round(r), True
             elif p.suffix == ".jsonl":
@@ -1857,7 +2243,7 @@ def recount_row_bytes(params: RegisterParams, corpus: Path, rows: int) -> tuple[
 
 
 EXTRAP_KEYS = ("basis", "multiplier", "fixed_seconds", "wall_seconds")
-EXTRAP_BASES = ("bytes_linear", "bytes_rowbytes_linear", "bytes_records_linear")
+EXTRAP_BASES = ("bytes_linear", "bytes_rowbytes_linear", "bytes_records_linear", "bytes_parse_rows_build")   # 가운데 둘은 판 14 까지의 산출물(읽기), 끝 = 판 15(D2-0276): 행 단위 표본의 text·qa 전부 — 읽기 몫 바이트 비·짓기 몫 행 비, 키 parse_seconds·build_seconds 를 더함
 
 
 def extrapolation_problems(meas: dict[str, Any], params: RegisterParams) -> Problems:
@@ -1866,7 +2252,8 @@ def extrapolation_problems(meas: dict[str, Any], params: RegisterParams) -> Prob
     ex = meas.get("ingest.extrapolated_full")
     if not params.sample:
         return [] if ex is None else ["ingest.ledger_closure: ⑥ sample = null 인데 ingest.extrapolated_full 에 값이 있다"]
-    if not isinstance(ex, dict) or set(ex) != set(EXTRAP_KEYS):
+    extra = ("parse_seconds", "build_seconds") if isinstance(ex, dict) and ex.get("basis") == "bytes_parse_rows_build" else ()
+    if not isinstance(ex, dict) or set(ex) != set(EXTRAP_KEYS) | set(extra):
         return [f"ingest.ledger_closure: ⑥ 표본 실행인데 ingest.extrapolated_full 의 키가 {list(EXTRAP_KEYS)} 가 아님: {ex!r}"]
     probs: Problems = []
     if str(ex["basis"]) not in EXTRAP_BASES:
@@ -1876,9 +2263,26 @@ def extrapolation_problems(meas: dict[str, Any], params: RegisterParams) -> Prob
     return probs
 
 
+def by_glob_problems(smp: dict[str, Any], params: RegisterParams, corpus: Path) -> Problems:
+    """ingest.ledger_closure ⑤(판 14 §19.4) — ingest.sample.by_glob: 층화 어댑터의 표본 실행은 {location glob: 고른 파일 수}(합 = files_sampled, 다시 센 값과 같음),
+    그 밖은 null. 판 13 까지의 산출물에는 키가 없다(호환 — 없으면 null 로 읽음)."""
+    got = smp.get("by_glob")
+    if params.adapter not in source_set.STRATIFIED_ADAPTERS:
+        return [] if got is None else [f"ingest.ledger_closure: ⑤ 층화 어댑터가 아닌데 ingest.sample.by_glob = {got!r}"]
+    want = source_set.by_glob(params, corpus, source_set.selected_inputs(params, corpus)[1])
+    probs: Problems = []
+    if got != want:
+        probs.append(f"ingest.ledger_closure: ⑤ ingest.sample.by_glob {got!r} ≠ 다시 센 값 {want!r}")
+    elif got is not None and sum(got.values()) != smp.get("files_sampled"):
+        probs.append(f"ingest.ledger_closure: ⑤ by_glob 합 {sum(got.values())} ≠ files_sampled {smp.get('files_sampled')}")
+    return probs
+
+
 def sample_rows_problems(meas: dict[str, Any], params: RegisterParams, corpus: Path) -> Problems:
     """ingest.ledger_closure ⑤(행 단위 표본) + ⑥(외삽 모양, 판 11)."""
-    return _sample_rows_problems(meas, params, corpus) + extrapolation_problems(meas, params)
+    smp = meas.get("ingest.sample")
+    bg = by_glob_problems(smp, params, corpus) if (params.sample and isinstance(smp, dict)) else []
+    return _sample_rows_problems(meas, params, corpus) + bg + extrapolation_problems(meas, params)
 
 
 def _sample_rows_problems(meas: dict[str, Any], params: RegisterParams, corpus: Path) -> Problems:

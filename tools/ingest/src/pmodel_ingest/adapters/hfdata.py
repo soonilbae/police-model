@@ -26,7 +26,7 @@ from .. import qa as Q
 from ..chunkerr import IdAmbiguous, InputReadError  # noqa: F401 — IdAmbiguous 는 id 조립(⑤)이 씀
 from .common import RAW_DIALECT, RAW_DOC_ADAPTERS, RAW_VERSION, DocCtx, DocOut, nfc_classes  # noqa: F401 — 다시 내보냄(checks 가 H.RAW_* 로 읽음)
 
-HF_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+HF_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "bench_items", "json_records", "json_qa_records", "dialogue_records")   # 끝의 bench_items = 계약 판 13(adapters/benchitems.py) — 같은 (파일, 레코드 구간) 청크 틀을 씀
 # 문서를 방언 raw 로 내는 어댑터(§14.2 ⑤ — 렌더하지 않고 원천 문자열의 NFC 그대로)의 이름·방언·판은 common.py 의 RAW_* 가 정본
 DOC_KIND_CONTEXT = "sft_context"      # hf_sft_pairs 의 지문 문서(dolly 꼴) — doc_role qa_context
 CONTEXT_COLUMN = "context"
@@ -319,8 +319,8 @@ def _read_slice(path: Path, start: int, stop: int | None, columns: list[str] | N
 
 
 def row_bytes(path: Path, rows: int) -> tuple[int, int] | None:
-    """행 길이 보정의 자(계약 판 11 §12.4) — (파일 전체의 행 바이트, 앞 `rows` 레코드가 차지하는 행 바이트). parquet = 행 그룹 메타데이터의 비압축 크기
-    (total_byte_size, 다 읽은 행 그룹은 전부·일부만 읽은 행 그룹은 그 안에서 읽은 행 비율로 안분), jsonl = 줄 바이트(파일 크기 / 앞 `rows` 개의 비지 않은 줄까지).
+    """읽기 몫 배율의 자(계약 판 11 §12.4 → 판 15 D2-0276 §21.4) — (파일 전체의 행 바이트, 앞 `rows` 레코드를 읽느라 읽은 바이트). parquet = 행 그룹 메타데이터의 비압축 크기
+    (total_byte_size, **읽은 행 그룹은 통째** — 행 그룹 하나를 일부만 써도 그 그룹 전체를 읽음), jsonl = 줄 바이트(파일 크기 / 앞 `rows` 개의 비지 않은 줄까지).
     못 재는 형식(JSON 배열)·읽지 못한 파일은 None."""
     f = fmt_of(path)
     try:
@@ -331,10 +331,9 @@ def row_bytes(path: Path, rows: int) -> tuple[int, int] | None:
             for g in range(md.num_row_groups):
                 rg = md.row_group(g)
                 tot += rg.total_byte_size
-                if left > 0:
-                    take = min(left, rg.num_rows)
-                    read += rg.total_byte_size * (take / rg.num_rows if rg.num_rows else 1.0)
-                    left -= take
+                if left > 0:   # 판 15(D2-0276): 읽은 행 그룹은 통째로 읽으므로 그 행 그룹 전체 바이트(안분하지 않음)
+                    read += rg.total_byte_size
+                    left -= min(left, rg.num_rows)
             return int(round(tot)), int(round(read))
         if f == "jsonl":
             size = path.stat().st_size
@@ -795,7 +794,7 @@ def marker_flags(adapter: str, rec: dict[str, Any]) -> set[str]:
 
 
 # ── 선호 쌍 글자 기준(계약 판 12 §17.5) ──────────────────────────────────────────
-SCRIPT_RATIO_MIN = 0.5   # 허용 글자 / 글자 ≥ 0.5 일 때만 냄(도구 상수 — 바꾸면 ingest.md §17.5 와 qachecks 의 독립 사본을 함께)
+SCRIPT_RATIO_MIN = 0.5   # 허용 글자 / 글자 ≥ 0.5 일 때만 냄(도구 상수 — 바꾸면 ingest.md §17.5 와 hfflow.independent_script 의 독립 사본을 함께)
 SCRIPT_RANGES: dict[str, tuple[tuple[int, int], ...]] = {
     "hangul": ((0x1100, 0x11FF), (0x3130, 0x318F), (0xA960, 0xA97F), (0xAC00, 0xD7A3), (0xD7B0, 0xD7FF)),
     "latin": ((0x41, 0x5A), (0x61, 0x7A), (0xC0, 0x24F), (0x1E00, 0x1EFF), (0xFF21, 0xFF3A), (0xFF41, 0xFF5A)),

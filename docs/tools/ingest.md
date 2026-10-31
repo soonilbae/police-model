@@ -1,6 +1,6 @@
 # ingest — 원천 등록·해시·NFC·방언 v1 렌더·census·최소 triage
 
-> 설계 [`architecture.md`](../design/architecture.md) §4(ingest 행)·§2.4·§6.1·§6.2·§6.3·§6.6·§6.8, 결정 D2-0031·0034·0039·0045·0048·0049·0052·0053·0054·0058·0059·0060·0061·0062·0063·0065·0068·0069·0070·0071·0072·0073, 계약 판 7 문안(§12)의 근거 D2-0075·0077·0078·0079·0080·0082·0083·0084·0085·0086·0087·0088·0089·0093·0095·0097·0099·0102·0103·0105·0107·0108·0109·0110·0111, 적용 회차(4b)의 결정 D2-0112·0113. **지금 계약 판 7**(tool.toml `contract_version` — 2026-10-19 회차 4b 적용, 이 머리 끝 문장). 지난 판: 계약 판 5 는 QA 기록(D2-0060·0061)을 더한 판이고 회차 3 에서 어댑터 p115·mrc016 까지 구현됐습니다(나머지 QA 어댑터는 회차 4). 계약 판 6(2026-10-16, 회차 3 감사 후속·D2-0068 ①·D2-0070·0071)은 QA 기록의 생성 출처 범주 `llm_permitted`·`origin_model` 과 measure 하나를 더하고, 구현이 정한 재계산 규칙을 계약 본문으로 올린 판이며 2026-10-16 재생성 회차에서 구현·전량 재생성까지 끝났습니다(§11 머리·§11.7.1). 계약 판 4 까지 구현된 것(법령·판례·행정규칙)의 규약은 그대로입니다. **계약 판 7**(문안 2026-10-18 계약 회차 4a — §12)은 **2026-10-19 회차 4b 에서 선언 파일(tool.toml·types.toml·sources.toml)·spine(manifest 규칙 판 7)·구현과 함께 적용**됐고 판 6 다섯 원천을 판 7 로 전량 재생성했습니다(새 어댑터 다섯 포함 10원천 — 결과·해석은 §10.6·「회차 4b」 절, 장부 D2-0113). 지금 실행되는 계약은 판 7 입니다.
+> 설계 [`architecture.md`](../design/architecture.md) §4(ingest 행)·§2.4·§6.1·§6.2·§6.3·§6.6·§6.8, 결정 D2-0031·0034·0039·0045·0048·0049·0052·0053·0054·0058·0059·0060·0061·0062·0063·0065·0068·0069·0070·0071·0072·0073, 계약 판 7 문안(§12)의 근거 D2-0075·0077·0078·0079·0080·0082·0083·0084·0085·0086·0087·0088·0089·0093·0095·0097·0099·0102·0103·0105·0107·0108·0109·0110·0111, 적용 회차(4b)의 결정 D2-0112·0113. **지금 계약 판 12**(tool.toml `contract_version` — 구현됨 2026-10-29, §17; 판 13(§18)·14·15(§19)는 문안 — 구현 대기. 아래 판 7 문장은 그때의 이력). 지난 판: 계약 판 5 는 QA 기록(D2-0060·0061)을 더한 판이고 회차 3 에서 어댑터 p115·mrc016 까지 구현됐습니다(나머지 QA 어댑터는 회차 4). 계약 판 6(2026-10-16, 회차 3 감사 후속·D2-0068 ①·D2-0070·0071)은 QA 기록의 생성 출처 범주 `llm_permitted`·`origin_model` 과 measure 하나를 더하고, 구현이 정한 재계산 규칙을 계약 본문으로 올린 판이며 2026-10-16 재생성 회차에서 구현·전량 재생성까지 끝났습니다(§11 머리·§11.7.1). 계약 판 4 까지 구현된 것(법령·판례·행정규칙)의 규약은 그대로입니다. **계약 판 7**(문안 2026-10-18 계약 회차 4a — §12)은 **2026-10-19 회차 4b 에서 선언 파일(tool.toml·types.toml·sources.toml)·spine(manifest 규칙 판 7)·구현과 함께 적용**됐고 판 6 다섯 원천을 판 7 로 전량 재생성했습니다(새 어댑터 다섯 포함 10원천 — 결과·해석은 §10.6·「회차 4b」 절, 장부 D2-0113). 지금 실행되는 계약은 판 7 입니다.
 >
 > **처음 읽는 분께 — 이 문서의 약칭**
 > - **D2-NNNN** = 결정 장부 번호([`docs/plan/rebuild-plan.md`](../plan/rebuild-plan.md) §10 표의 한 행). **Q2-NNN** = 아직 사람이 정하지 않은 열린 결정([`docs/decisions/open.md`](../decisions/open.md)). 정해지면 Q2 행이 지워지고 D2 행이 생깁니다.
@@ -36,6 +36,10 @@
 15. [계약 판 10 — 언어 허용 목록·graded 묶음 키·장부 낸 레코드·외삽·표본 끝 화면(ingest 회차 2, 2026-10-29 — 구현됨)](#15-계약-판-10--언어-허용-목록graded-묶음-키장부-낸-레코드외삽표본-끝-화면ingest-회차-2-2026-10-29--구현됨) — 범위 · 언어 허용 목록 · graded 묶음 키 · 실행 끝 화면 · 열린 5건 · 선언 변경 · 기존 산출물 영향 · 시험 기준 · 구현 단위 · 영향받는 도구 · 구현 메모
 16. [계약 판 11 — 표본 전용 잠금·외삽 판 11·언어 물려받기·끝 화면 두 줄(ingest 회차 3, 2026-10-29 — 구현됨)](#16-계약-판-11--표본-전용-잠금외삽-판-11언어-물려받기끝-화면-두-줄ingest-회차-3-2026-10-29--구현됨)
 17. [계약 판 12 — 메모리 예상 제거·재검토 10건·표식·선호 쌍 글자 기준(ingest 회차 4, 2026-10-29 — 구현됨)](#17-계약-판-12--메모리-예상-제거재검토-10건표식선호-쌍-글자-기준ingest-회차-4-2026-10-29--구현됨) — 범위 · 메모리 예상 제거 · 재검토 10건 · 표식 · 글자 기준 · 승인 기록 · 선언 변경 · 기존 산출물 · 시험 · 구현 단위 · 영향받는 도구
+18. [계약 판 13 — 평가 자료 어댑터 `bench_items`(평가 자료 정리 (가), 문안 2026-10-30 — 구현 대기)](#18-계약-판-13--평가-자료-어댑터-bench_items평가-자료-정리-가-문안-2026-10-30--구현-대기) — 범위 · 모양 표 · 기록 대응 · 표본과 잠금 · 검사 · 영향 · 시험 · 선언 변경
+19. [계약 판 14·16 — AI Hub 17종·경찰 문서 반입 (나)(문안 2026-10-30 — 구현 대기, 사람 확인 대기 다섯 포함)](#19-계약-판-1415--ai-hub-17종경찰-문서-반입-나문안-2026-10-30--구현-대기-사람-확인-대기-다섯-포함) — 어댑터 넷 · 모양 표 · 표본 · 평가용 목록 대조 · 사람 확인 대기 · 구현 묶음
+20. [계약 판과 산출물 호환(2026-10-30 — 확정 D2-0271: (b) 1단계, 2단계는 보류)](#20-계약-판과-산출물-호환2026-10-30--확정-d2-0271-b-1단계-2단계는-보류) — 무엇이 낡게 하나 · 선택지 · 추천 · 판 12 산출물 지위 · 구현 단위
+21. [계약 판 15 — 선언한 기록 제외·표본 시간 외삽의 고정비(문안 2026-10-30 — 구현 대기)](#21-계약-판-15--선언한-기록-제외법률-벤치-중복-문항-사람-결정-d2-0273표본-시간-외삽의-고정비문안-2026-10-30--구현-대기) — 선언 꼴 · 도구 동작 · 하류 · 외삽 · 선언 변경 · 시험
 
 ---
 
@@ -2339,3 +2343,483 @@ contract_version 11 → 12(②·⑩·C·D 가 출력 규칙을 바꿈). types.to
 **계약과 다르게 한 곳**: 없음. 시험 쪽 변경 둘(내 파일): `unit/test_hf_impl_selfcheck.py`(승인용 표본이 단일 파일 원천에서 실질 전체가 되지 않게 `files:1,rows:2`, 외삽 식 시험을 시간만으로), `test_ingest_h15_te.py`(판 8 산출물 대조의 허용 새 키에 `language_script_subsets` = 빈 목록 — 한 줄).
 
 **검증**: 실제 원천 표본 둘(`--out` 작업 영역) — Nemotron `rows:2000`: 표식 `prompt_redacted` 155·`prompt_label_by_model` 728·`response_label_by_model` 1,587·`response_label_augmented` 189 가 같은 원천을 따로 센 스크립트와 같고, 전체 42,393 행에서 센 값은 계약의 972·11,789·14,670·744 와 같음; smoltalk2 `rows:500`: 글자 기준 5,000 판정 중 글자 없음 1·미달 224(독립 스크립트와 같음 — 4.5%, 계약의 4.54% 와 같은 비율), `think_truncated` 54. 일부러 읽기 불가 parquet → `input_read_failed`·`failed_chunk` 상태 파일 확인.
+
+---
+
+## 18. 계약 판 13 — 평가 자료 어댑터 `bench_items`(평가 자료 정리 (가), 문안 2026-10-30 — 구현 대기)
+
+> 근거: 사람 결정 D2-0263(가·나 한 팀 차례 운영), 문안 D2-0264(설계 범위 안의 결정 — 새 사람 값 없음). 원천 쓰임·권리는 이미 선 사람 결정 그대로(경찰시험 기출 D2-0199 ①·D2-0208, 외부 벤치 D2-0168 ②·D2-0169 ①②·D2-0215·D2-0217) — 이 판은 바꾸지 않음. 평가용 목록(보존 ID)은 pbench 계약 `docs/tools/pbench.md` §16.
+> **이 절은 문안입니다.** tool.toml·[parameters]·코드 사본·recipe run 은 구현 커밋이 한 번에 적용합니다(§18.8 — 지금 적용하지 않는 까닭 포함).
+
+### 18.1 범위 — 원천 9행, 어댑터 1개
+
+| 원천(sources.toml 키) | 파일 ㉠ 2026-10-30 | 문항 ㉠ | 모양(§18.2) | 내는 산출물 |
+|---|---|---|---|---|
+| `polqa_v1` | JSON 12 | 1,810 | `choice_option_fields` | raw + text(지문 342) + qa |
+| `polqa_v1_heldout` | JSON 3 + PDF 7(시험지·정답 3,606,658 B ㉠ 2026-10-30 — 문항 0, §18.3 ⑨) | 420 | `choice_option_fields` | raw + text(지문 82) + qa |
+| `bench_kbl` | JSON 67(지식 7·추론 4·변호사시험 56) | 3,456 | `choice_letter_columns` | raw + text(추론 4과제 지문) + qa |
+| `bench_kcl` | parquet 2 | 283 + 169 | `choice_letter_columns`(MCQA) · `rubric_essay`(서술) | raw + text(빈 산출물) + qa |
+| `bench_kobbq` | parquet 2(평가 표본 2,280 ⊂ 전체 76,568 — sample_id 전부 겹침 ㉠) | 78,848 | `choice_answer_text` | raw + text(지문) + qa |
+| `bench_kosimpleqa` | JSON 2(원판 1,000 · 후속 판 938) | 1,938 | `short_answer` | raw + text(빈) + qa |
+| `bench_kmmlu_redux` | jsonl 1 | 2,587 | `choice_option_list` | raw + text(빈) + qa |
+| `bench_kmmlu_pro` | jsonl 1 | 2,822 | `choice_option_list` | raw + text(빈) + qa |
+| `bench_koifeval` | parquet 1 | 342 | `instruction_constraints` | raw + text(빈) + qa |
+
+- **어댑터 하나**: 원천 이름을 코드에 두지 않고, 파일의 **열 집합**으로 모양을 고릅니다(판 9 `hf_sft_pairs` 와 같은 방식 — 닫힌 모양 표). 원천 행마다 다른 이름(옛 후보 `polqa`·`bench_kbl` …)은 버림.
+- **들어가지 않는 것**: 문항 고르기·분할(gate·tune·보존 — pbench), 정답 위치 섞기(pbench·eval), 평가 프롬프트 짓기(eval), KMMLU-Pro 의 법률·비법률 하위 점수 나누기(D2-0217 — eval; 판정자는 원천 `subject`·`license_name` 열 — 이 판은 열을 그대로 남김), 어느 판으로 잴지 — KoSimpleQA 는 원판 1,000 판정·후속 판 938 참고 보고(사람 결정 D2-0169 ③), KoBBQ 평가 표본·전체는 사람 확인(open.md Q2-133 ①); 이 판은 둘 다 기록.
+- **types.toml 은 바꾸지 않음**: 쓰는 kind(`choice`·`free`·`prompt_only`)·필드·방언(`raw`·`md-v1`)이 모두 판 12 의 닫힌 목록 안. 판을 올리는 까닭은 어댑터·모양 판정·JSON 고쳐 읽기·새 measure 둘이 더해져서.
+
+### 18.2 모양 표(닫힌 목록 — 파일 하나 = 모양 하나)
+
+열 집합이 아래 한 줄과 맞지 않거나 둘 이상과 맞으면 `input_schema_mismatch`(precheck `inputs.schema_probe` — **모든 문항 파일**, JSON 배열은 모든 원소 키의 합집합). 「필수」는 반드시 있음, 「허용」은 있어도 됨, 그 밖 열은 거부.
+
+| 모양 | 필수 열 | 허용 열 | kind | 원천 ID 열 | 지문 열 | 근거 열 |
+|---|---|---|---|---|---|---|
+| `choice_letter_columns` | `question`, 보기 `A`·`B`(+ `C`·`D`·`E` — A 부터 끊김 없이), 정답 열 **정확히 하나** ∈ {`label`, `gt`} | `doc-id`·`doc_id`·`no`·`meta`·`label_long` + 지문 열 + 근거 열 | `choice` | 없음(`doc-id`·`doc_id` = 파일 안 위치와 같음 ㉠ 0 어긋남, `no` = 「문 1.」 글자 — 셋 다 `metadata.src` 에 남김) | 닫힌 목록: `query`·`query_case_appellant`·`query_case_claim`·`query_case_fact`·`query_case_judicial_opinion`·`retrieved_case_result`·`retrieved_case_appellant`·`retrieved_case_claim`·`retrieved_case_fact`·`retrieved_case_judicial_opinion`·`facts_charged`·`defendant_claim`·`facts_accepted`·`cause`·`effect`·`statement1`·`statement2` | `supporting_precedents` |
+| `choice_option_list` | `question`·`options`(글 목록)·`solution` | `category`·`license_name`·`subject`·`score`·`year`·`round`·`session` | `choice` | 없음 | — | — |
+| `choice_option_fields` | `Code`·`Test`·`Subject`·`Number`·`Answer`·`type1`·`type2`·`Question`·`Context`·`Option_A`~`Option_D`(정확히 이 13열) | — | `choice` | `Code` | `Context` | — |
+| `choice_answer_text` | `sample_id`·`label_annotation`·`context`·`question`·`choices`·`biased_answer`·`answer`·`bbq_id`·`bbq_category`·`prediction`(정확히) | — | `choice` | `sample_id` | `context` | — |
+| `short_answer` | `content`·`answer` | `category`·`url_0`~`url_4`·`id`·`answer_type`·`translated_content`·`translated_answer` | `free` | `id`(그 열이 있는 파일만) | — | — |
+| `rubric_essay` | `meta`·`question`·`rubrics`·`score`·`supporting_precedents`(정확히) | — | `prompt_only` | 없음 | — | `supporting_precedents` |
+| `instruction_constraints` | `key`·`prompt`·`instruction_id_list`·`kwargs`(정확히) | — | `prompt_only` | `key` | — | — |
+
+**모양은 파일 단위**(JSON·jsonl 은 모든 원소 키의 합집합, parquet 은 스키마로 판정). 한 파일 안에서 **행마다 열 집합이나 보기 수가 다른 것은 모양 불일치가 아니라 그 행의 `records_parse_error`** — 예: 합집합으로는 모양이 맞지만 어떤 행에 필수 열이 빠짐, 보기 글자 열이 끊김(A·C), 보기가 둘 미만(2026-10-30 확정 D2-0272). 열 이름만 적고 원천 이름은 적지 않습니다. 새 평가 원천이 같은 열 모양이면 행만 더하면 되고, 다른 모양이면 이 표에 한 줄을 더하는 판 올림입니다.
+
+### 18.3 기록 대응 — 모양별
+
+| 모양 | 질문·지시 | 보기 | 정답 | `answer.labels`(채점 재료) |
+|---|---|---|---|---|
+| `choice_letter_columns` | `prompt.question` ← `question` | 있는 글자 열 순서(`src_pos` 0 = A) | `choice_index` = 정답 글자의 자리. 정답 값이 있는 보기 글자가 아니면(「정답없음」 ㉠ 1) flag·exclude `answer_not_in_options`, `choice_index`·`answer.text` = null, 정답 열은 `metadata.src` 에 남음 | — |
+| `choice_option_list` | `question` | `options` 원소 순서 | `solution` 이 1..len(options) 의 10진 글자면 값 − 1, 아니면 위와 같은 제외 | — |
+| `choice_option_fields` | `Question` | `Option_A`~`Option_D` | `Answer`(정수 1..4, bool 아님) − 1, 아니면 같은 제외 | — |
+| `choice_answer_text` | `question` | `choices` = **파이썬 리터럴 목록 판독**(글 원소만 — 리터럴만 읽고 코드를 실행하지 않음; 목록이 아니거나 원소가 글이 아니면 그 레코드 `records_parse_error`) | `answer` 와 NFC 로 같은 보기가 **정확히 하나**면 그 자리, 0·2 이상이면 같은 제외 | `{field: "biased_answer", value}` |
+| `short_answer` | `content` | — | `answer.text` ← `answer`(빈 글이면 exclude `answer_missing`) | — |
+| `rubric_essay` | `question` | — | — | `rubrics` 원소마다 `{field: "rubrics", value}`(원천 순서; 빈 목록이면 exclude `answer_missing`) |
+| `instruction_constraints` | `prompt.instruction` ← `prompt` | — | — | `instruction_id_list` 원소마다 `{field: "instruction_id_list", value}`(빈 목록이면 exclude `answer_missing`) |
+
+공통:
+
+① **읽기**: 문항 파일 = 확장자 `json`(최상위 배열 원소)·`jsonl`(비지 않은 줄)·`parquet`(행 그룹 순서로 흘려 읽음). 레코드 = 원소·줄·행, 위치 = 파일 안 원천 순서(1 부터).
+
+② **JSON 고쳐 읽기(이 어댑터만)**: 엄밀한 JSON 파싱이 실패한 파일에 **한 가지 고침만** 적용 — 파이썬식 삼중 따옴표 글(`"""…"""`)을 같은 내용의 JSON 글로 바꿔 다시 파싱(기출 15파일 전부 해당 ㉠ — sources.toml `polqa_v1` 머리 주석; 원본은 고치지 않음). 고친 파일 수·바꾼 글 수는 measure `ingest.json_repairs`(raw·qa 둘 다 — raw 의 레코드 셈도 같은 읽기). **고친 뒤에도 파싱이 안 되는 파일은 실행 전에 멈춤** — precheck `inputs.schema_probe` 가 그 파일의 열 집합을 읽지 못해 `input_schema_mismatch`(2026-10-30 확정 D2-0272 — 옛 문안 「raw `parse_error` 로 등록」을 바꿈: 평가 문항 파일 하나가 조용히 빠지면 평가 구성이 바뀌므로 파일 단위는 크게 멈추고, 레코드 단위만 셈 — §14.2 ⑫ 와 같은 갈래). 다른 어댑터의 JSON 읽기는 그대로(조용한 관용 확산 금지).
+
+③ **id**: `src_item_id` = `<rel>:<원천 ID 값 또는 위치>`. `<rel>` = §14.2 ② 의 「원천 공통 접두를 뗀 경로」(예 기출 `경찰공채-22-1/recruit-22-1.json`, KBL `knowledge/kbl_legal_concept_qa_v0.1.json`). 원천 ID 값 = 모양 표의 원천 ID 열(정수는 10진 글자, 글은 NFC 그대로), 열이 없으면 위치. 기록 id = `qa:<source>:<src_item_id>`. **같은 파일 안 원천 ID 겹침**: 지문 문서를 내는 모양(`choice_option_fields`·`choice_answer_text` — 문서 id 가 기록 id 와 짝)은 `:2` 로 가르지 않고 `record_id_ambiguous`(실패), 지문이 없는 모양(`short_answer`·`instruction_constraints`)만 지금 규칙의 `:2` 접미사(2026-10-30 확정 D2-0272). **원천 ID 가 있어도 경로를 붙이는 까닭**: 한 행 안에 같은 ID 가 다른 파일에 다시 나옴(KoBBQ 평가 표본 2,280 = 전체 파일의 sample_id ㉠), 기출 두 행의 `Code` 범위가 겹침(sources.toml 주석) — 경로가 곧 회차·과제·판이라 id 만 보고도 어느 시험지인지 앎. 파일 안 겹침은 지금 규칙(`:2` 접미사·`qa_id_collisions_resolved`, 모호하면 `record_id_ambiguous` — §17.3 ⑤).
+
+④ **`metadata.subset`** = `<rel>` 에서 마지막 확장자를 뗀 것(파일 하나 = 하위 하나 — 기출 회차, KBL 과제·변호사시험 분야·연도, KCL MCQA·서술, 벤치의 판). `register_only_subsets` 로 파일 단위 등록만이 가능(예: 사람이 고르지 않은 판). `params.subsets_known` 의 하위 목록 = location 이 찾은 문항 파일의 이 값.
+
+⑤ **`qa_id_fields`**: 원천 ID 열이 있는 하위는 그 열 **하나**(비지 않음), 없는 하위는 항목 없음 — 어기면 `param_not_applicable`(§14.2 ③ 을 하위 단위로). 원천 ID 열은 `metadata.src` 에도 남김(`qa.source_identity`).
+
+⑥ **`metadata.src`**: 기록으로 옮긴 열(질문·지시·보기·정답·지문·근거·채점 재료 열)을 **뺀 나머지 전부** 원래 이름으로 — 중첩 객체는 잎 이름으로 폄(KBL `meta` → `origin`·`url`·`raw-data-doc-ids`), 배열은 펴지 않음(`kwargs` 는 원천 parquet 구조체 목록 그대로 — 빈 칸 null 포함), NaN·±Infinity → null(§14.2 ④ — KoBBQ `bbq_id`·`prediction`). 옮기지 못한 정답 열(제외 기록)은 남김.
+
+⑦ **지문**: 지문 열 가운데 값이 있는(strip 뒤 비지 않은) 열이 하나 이상이면 기록마다 지문 문서 하나 — 문서 id `<source>:<src_item_id>`, `doc_kind = item_context`, `doc_role = qa_context`(CPT 제외), `metadata.src = {}`, `origin_method` = 행 값. 본문: 열이 **하나**면 방언 `raw`(원천 글 NFC 그대로, 앞뒤 공백 포함 — 판 9 dolly 지문과 같음), **둘 이상**이면 방언 `md-v1` — 레코드 키 순서로 열마다 `## <열 이름>` 줄 + 빈 줄 + 값(§4.1 정규화 1~7 — 구조 모양 줄 escape)을 빈 줄로 이음(열 경계를 잃지 않게; 이름을 우리말로 바꾸지 않음 — 평가 프롬프트를 짓는 쪽의 일). `metadata.render = {dialect, renderer: "ingest.bench_items", version: "1"}`. 기록: `context_mode = embedded`, `doc_ref = {doc_id, src_key: <지문 열 이름 — 둘 이상이면 키 순서로 "," 이음>, src_value: <src_item_id>, resolved: true}`. 지문이 없으면 `none`·null.
+
+⑧ **근거 열**(`supporting_precedents` — 문항과 함께 배포된 근거 판례): 원소마다 `evidence[{text: 원소 글(NFC), start: null, end: null, src_field: "supporting_precedents"}]`. 찾을 지문 문서가 없으므로 **`evidence_unlocated` 를 붙이지 않음**(그 표식은 「지문 문서에서 찾다가 못 찾음」), `offset_method = null`. measure: `qa_evidence_chars` 에 셈, `qa_evidence_located`·`qa_evidence_unlocated` 에는 넣지 않음(뜻 주석에 한 줄).
+
+⑨ **문항 파일이 아닌 파일**(확장자가 `json`·`jsonl`·`parquet` 아님 — 기출 보존분의 시험지·정답 PDF 7): raw 행으로만 등록(sha256 고정 — 정답 대조용 원본), flag·exclude `register_only`, 문항 0. 장부는 그 파일을 `files_registered` 에 넣고 `records_read` 에는 넣지 않음(시험 B13 이 보존식을 봄).
+
+⑩ **묶음 키(`group_id`)**: `<source>:q:<sha256(W(질문 또는 지시) + "\n" + W(지문 문서 본문 또는 빈 글) + "\n" + "\n".join(정렬한 W(보기 글))) 앞 16자>`, **W = NFC 뒤 유니코드 공백 전부 지움**(pbench 판 3 의 원천 사이 열쇠 r2 와 같은 정규화 + 지문) — §14.2 ⑪ 에 **보기를 더함**: 보기 고르기 문항은 줄기가 같고 보기만 다른 문항이 많아(「다음 중 옳은 것은?」) 질문만으로 묶으면 다른 문항이 한 묶음으로 뭉침. **공백을 지우고 보기를 정렬하는 까닭**(2026-10-30 구현 회차 확정, D2-0272): 기출 2022~2025 의 같은 회차 재표기 묶음은 글자가 공백만 달라, NFC 글자 그대로·보기 원천 순서로 세면 정확 중복 45, 공백을 지우면 85(㉠ 2026-10-30 — 보기 순서는 이 원천에서 차이 없음; 반입 census 의 85 와 같은 셈) — 같은 문항을 같은 묶음에 두는 쪽(누출을 막는 쪽)이 맞음. 기출 2026 보존분 0. KoBBQ 전체 파일은 템플릿 반복으로 10,998 기록이 기존 묶음에 듦(NFC·순서 그대로면 10,856 ㉠) — 보조 벤치라 분할에 영향 작음. **구현 몫(이 회차)**: `adapters/benchitems.py` 의 묶음 키 함수를 W + 보기 정렬로, postcheck 독립 사본(`ingest.qa_item_closure`)도 같은 식 — B9 에 「공백만 다른 두 문항 → 같은 묶음」·「보기 순서만 다름 → 같은 묶음」을 더함. 원천을 넘는 묶음은 pbench(`docs/tools/pbench.md` §16).
+
+⑪ **`src_split`**: 파일 이름(확장자 뺌)을 `-`·`_`·`.` 로 나눈 조각에 `train`·`validation`·`valid`·`test` 가 있으면 그 값(`val` 로 접음), 서로 다른 값이 둘 이상이면 `unknown`, 없으면 `none`(기록만 — 배정은 pbench).
+
+⑫ **생성 출처·권리·검토** = 행 값 그대로(§14.2 ⑦). `bench_koifeval` 은 `origin_method = llm_assisted` 라 `review` 가 필수(spine R5) — 행에 `{level = "none", by = "unknown", coverage = []}`(카드에 사람 검토 범위 기재 없음 ㉡ `_intake/README_Ko.md` 「원본 IFEval 대비 수정 사항」). 평가에 쓰는 예외(D2-0169 ②)는 eval 계약의 몫(§18.10).
+
+### 18.4 표본 실행과 잠금
+
+- **`sample.rows_per_file` 을 받음**(JSON 배열 앞 M 원소·jsonl 앞 M 줄·parquet 앞 M 행). 권하는 표본(README 표에 적음 — 구현 커밋): 기출 두 행 `files:2,rows:20`, KBL `files:4,rows:20`, 나머지 `rows:50`.
+- **표본 전용 잠금(`full_run_approval`)은 걸지 않음** — 까닭: 9행 합계 약 9.3만 문항(92,675 — KoBBQ 평가 표본이 전체 파일과 겹쳐 고유 90,395 ㉠ 위 표)·수 MB라 전체 실행이 수 초~수십 초이고, 기록은 학습 재료가 아니며(권리 train = deny), 잘못 돌린 전체 산출물은 같은 명령으로 바로 다시 만듦. 잠금(D2-0254 (가))은 시간 단위로 도는 13원천에 건 사람 결정이고 걸리는 범위가 판 9 어댑터 여섯으로 닫혀 있음(§16.2).
+- **「실질 전체 표본」 규칙(§17.3 ⑥)과 부딪히지 않음** — 그 규칙은 잠금 판정(`params.full_run_approved`) 안에서만 돎. 다만 모든 파일·모든 행을 덮는 표본(예 KoSimpleQA `rows:2000`)은 「표본 표시가 붙은 전체」라 승격·하류 입력이 안 되므로 위 권하는 꼴을 씀.
+- **절차(사람 규칙 「표본 먼저」)**: 9행 표본 → 데이터 검증 보고 → 「진행」 → 9행 전체(순서 무관, 동시 가능). **최종 보존 후보 원천(config `holdout.final_heldout_sources`)의 문항 글은 보고서에 싣지 않음** — 셈·id·해시만(open.md Q2-133 ② 의 추천 — 사람 결정 전까지 이 방식).
+
+### 18.5 검사·measure·오류(구현 커밋이 tool.toml 에)
+
+- precheck: `inputs.schema_probe`(위 §18.2 — 모든 문항 파일), `params.adapter_applicability`(⑤ `qa_id_fields` 하위 규칙, `rows_per_file` 허용, `languages_allowed`·`language_index`·`language_script_subsets`·`full_run_approval`·`attachments`·`join` 불가), `params.subsets_known`(④). 새 이름 없음.
+- postcheck: `ingest.qa_item_closure` 가 원천을 **독립 사본으로 다시 읽어**(모양 판정·고쳐 읽기 포함) 기록 id·kind·질문·보기·정답 자리·labels·지문 doc_ref 를 전수 대조, `ingest.qa_triage_recheck` 가 ⑧(근거 열에 `evidence_unlocated` 없음)·제외 셋을 다시 셈. 새 이름 없음.
+- **새 measure 둘**(null 규칙 ⑫ — 어댑터가 `bench_items` 가 아니면 null): `ingest.json_repairs`(both) `{files, strings}` · `ingest.qa_file_shapes`(qa_side) `{<모양>: {files, records}}`.
+- 오류: 새 이름 없음(`input_schema_mismatch`·`param_not_applicable`·`record_id_ambiguous` 그대로).
+
+### 18.6 기존 산출물에 미치는 영향
+
+- 새 원천 9행만 실행 — 기존 ingest 산출물의 바이트는 바뀌지 않음(다른 어댑터 코드 경로 불변을 시험 B12 가 봄).
+- **단, 구현 커밋(ingest src 변경)과 계약 판 13 은 모든 ingest run 의 실행 키를 바꿈** → spine 상태에 기존 run(13원천 포함)이 「낡음(코드 판·도구 판 변경)」으로 보임. 판 9~12 때와 같고, `requires` 가 바뀌지 않아 승인된 산출물은 그대로 쓰임(다시 돌리지 않음). 그래서 구현은 **13원천 전체 실행·승인(D2-0262)이 끝난 뒤**.
+
+### 18.7 시험 기준(test-engineer — 구현자와 따로)
+
+| # | 종류 | 무엇 |
+|---|---|---|
+| B1 | 단위 | 모양 일곱마다 합성 파일 → kind·질문·보기 `src_pos`·`choice_index`·labels·src 가 §18.3 표대로; 열 하나 더·빠짐 → `input_schema_mismatch` |
+| B2 | 음성 | 두 모양에 맞는 열 집합(합성)·지문 목록 밖 열 → `input_schema_mismatch` |
+| B3 | 단위·음성 | 삼중 따옴표 JSON → 고쳐 읽어 기록 나옴·`json_repairs` 셈; 같은 파일을 다른 어댑터(합성 run)로 → 지금처럼 parse error; 고쳐도 깨진 파일 → precheck `input_schema_mismatch`(실행 전 멈춤) |
+| B4 | 단위 | 정답 셋: 「정답없음」·`solution` "6"(보기 5)·`Answer` 0·bool → exclude `answer_not_in_options`, 정답 열이 src 에 남음 |
+| B5 | 단위 | `choices` 판독: 정상 목록·`__import__` 가 든 글(실행 안 됨 — parse error)·원소가 수인 목록(parse error)·같은 보기 둘(제외) |
+| B6 | 단위 | 지문 열 하나 → raw 문서(앞 줄바꿈·들여쓰기 보존), 둘 이상 → md-v1 `## <열 이름>` 순서 = 키 순서, 값 안의 `# ` 줄 escape, 모든 열이 빈 기록 → 지문 없음 |
+| B7 | 단위 | 근거 열 → evidence 오프셋 null·표식 없음·`offset_method` null, `qa_evidence_unlocated` 0 |
+| B8 | 단위 | id: 같은 ID 가 두 파일에(KoBBQ 꼴) → 경로로 갈림(접미사 없음), 파일 안 겹침 → `:2`, `qa_id_fields` 하위 규칙 어김 → `param_not_applicable` |
+| B9 | 단위 | `group_id`: 줄기 같고 보기 다름 → 다른 묶음, 질문·지문·보기 같음 → 같은 묶음 |
+| B10 | 단위 | `src_split` 조각 규칙(`test-00000-of-00001`·`kobbq-all-test`·`train-…`·토큰 없음·두 값) |
+| B11 | 표본 | `rows_per_file` 꼴마다 표본 수지(장부 보존식), 표본 산출물의 하류 거부(`input_is_sample`) |
+| B12 | 회귀 | 기존 어댑터 fixture 의 content_id 가 판 12 와 같음(계약 판 숫자 몫만 다른 키 — 바이트 대조) |
+| B13 | 실데이터(corpus 있는 기계) | 9행 전체: 문항 수 = §18.1 표, 기출 지문 342·82, KBL 제외 1, KoBBQ 정답 밖 0, 기출 두 행 사이 같은 묶음 0, PDF 7 = raw 만·장부 닫힘 |
+
+### 18.8 선언 변경 — 파일별
+
+**지금 적용(2026-10-30, 이 회차)**
+
+| 파일 | 바꾼 것 |
+|---|---|
+| `recipes/police/sources.toml` | 9행 `adapter = "bench_items"`(주석 「판 13 문안 — 구현 대기」), `qa_id_fields`(⑤ — KBL·KCL·KMMLU 둘 = `[]`, KoBBQ `sample_id`, KoSimpleQA 후속 판 하위 `id`, IFEval `key`, 기출 두 행 `Code` 그대로), `bench_koifeval.review`(⑫), 블록 머리 주석 |
+| `recipes/police/config.yaml` | `sources.use.bench_*` 7개(값 true — 반입·평가 전용 사용은 사람 결정 D2-0168 ②·D2-0169 ①·D2-0215 의 옮김), `holdout.final_heldout_sources`(pbench §16) |
+| `recipes/police/recipe.yaml` | `register` 단계 끝에 9 run 의 **주석 블록**(구현 커밋이 풂) |
+
+(sources.toml `adapter` 값을 계약 단계에서 바꾸는 방침은 §19 머리와 같음 — 활성 run 이 없어 효과 없음.) **구현 커밋에서 적용(지금 하지 않음)** — 까닭: tool.toml 의 `contract_version` 은 spine 실행 키에 들어가므로(`pmodel_core/recipe.py` 의 run_key 구성요소) 지금 올리면 도는 13원천 전체 실행과 기존 run 이 「낡음」으로 보이고, 코드는 판 12 라 다시 돌려도 맞춰지지 않음. 사본 대조 시험(`[adapters]`·`[parameters]`)도 코드와 같은 커밋에서 맞춤(tool.toml `[adapters]` 머리 주석의 규칙 — 네 곳을 한 번에).
+
+| 파일 | 고칠 것 |
+|---|---|
+| `tools/ingest/tool.toml` | `contract_version` 12 → 13 + 머리 v13 주석 · `[adapters]` `implemented` 에 `bench_items`(옛 후보 이름 줄 정리 — `polqa`·`bench_*` 를 지움) · `produces_text`·`produces_qa` 에 `bench_items` · `[parameters]` `adapter` enum·implemented 에 `bench_items`, `qa_extract`·`review`·`origin_parts`·`third_party_excerpt`·`qa_id_fields` 의 `adapters` 에 `bench_items`, `sample` doc 의 rows_per_file 어댑터에 `bench_items` · precheck 주석 셋(§18.5) · `[measures]` 새 둘 + null 규칙 ⑫ + `qa_evidence_located`·`unlocated` 주석 한 줄(⑧) |
+| `tools/ingest/src/**` | `adapters/benchitems.py`(새 — 모양 표·대응·고쳐 읽기·리터럴 목록 판독), `register.py`(`CONTRACT_VERSION = 13`), `qaflow.py`·`qachecks.py`·`checks.py`·`params.py`·`meaning.py`·`errors.py`(사본) |
+| `recipes/police/recipe.yaml` | 주석 블록 풀기(9 run — `enabled_by: sources.use.<키>`, outputs `<키의 _ 를 ->-raw|text|qa`) |
+| `tools/ingest/README.md` | 표본 표에 9행, 「평가 자료」 한 단락(문항 글을 보고서에 싣지 않는 원천) |
+
+### 18.8a 구현 메모 — 구현자 해석을 계약으로 받음(2026-10-30, D2-0272)
+
+| # | 해석 | 계약 처리 |
+|---|---|---|
+| 1 | 묶음 키 정규화 | §18.3 ⑩ 을 W(공백 지움) + 보기 정렬로 고침 — 출력이 바뀌므로 판 13 안에서 지금 |
+| 2 | `short_answer` 의 `content` → `prompt.question` | §18.3 표 그대로(확인) |
+| 3 | 지문 열이 비어(strip 뒤 빈 글) 지문 문서를 내지 않은 기록은 그 빈 칸을 `metadata.src` 에 남김 | 받음 — §18.3 ⑥ 「옮긴 열을 뺀 나머지」의 적용(옮기지 않았으므로 남음) |
+| 4 | text 단계도 원천 기록 전체를 검증해(문항 판정까지) 문항이 없는 고아 지문 문서를 내지 않음 | 받음 — 지문 문서는 기록이 실제로 나올 때만(장부 `records_without_output` 와 맞음) |
+| 5 | 지문 문서 id(`<source>:<src_item_id>`)가 겹치면 `record_id_ambiguous` | 받음 — §17.3 ⑤ 와 같은 규칙(접미사로 가르지 않음 — 기록 id 와 문서 id 가 짝이므로) |
+| 6 | `bench_items` 의 범주형 census(`ingest.qa_label_cardinality`) 대상 열 | 받음 — 정본은 코드 상수 `adapters/benchitems.py` `CARDINALITY`(여기 옮기지 않음), 모양 표의 허용 열 안에서만 |
+| 7 | 행마다 열 집합·보기 수가 다름 → 행 단위 parse error(모양 불일치 아님) | 받음 — §18.2 머리에 명시(시험 작성자 해석) |
+| 8 | 지문 있는 모양의 파일 안 원천 ID 겹침 → `record_id_ambiguous`, `:2` 는 지문 없는 모양만 | 받음 — §18.3 ③ 에 명시 |
+| 9 | 고쳐 읽어도 깨진 JSON 파일 → precheck `input_schema_mismatch` | 받음(구현 그대로 — `checks.py` `bench_schema_probe` 가 열을 못 읽으면 거부) — §18.3 ② 와 B3 를 고침(옛 문안은 raw `parse_error`) |
+
+### 18.9 v1 에서 읽은 것
+
+v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.jsonl` — 반입하지 않음, sources.toml basis_note)과 `s04_evalset`. 가져온 것: 원천 필드 `Subject` 로 과목을 가름(제목 휴리스틱 없음). 버린 것: 정규화 사본을 정본으로 쓰기(원본 JSON 에서 다시 읽음), 문항 문자열 정규화로 id 짓기(경로 + 원천 ID 로).
+
+### 18.10 영향받는 도구
+
+- **ingest** — 위 구현 단위.
+- **spine** — 없음(새 원천 키 없음 — `review`·`qa_id_fields` 는 이미 넘기는 키).
+- **pbench** — `qa_jsonl` 소비자: ① ids 판 3 이 이 기록을 보존 단위로(pbench.md §16) ② holdout 의 외부 갈래(§4.1)는 지금 「지문이 있는 입력 전체 거부」 — 기출·KBL·KoBBQ 는 지문 문서가 있으므로 그 갈래에 넣으려면 holdout 다음 판(문항 Q 꼴 회차, 설계 §6.9.3 ②)에서 기록 단위 처리로 바꿔야 함. `metadata.subset` 은 §4.4 의 「파일 이름 줄기」가 아니라 경로(④)
+- **eval** — 채점 재료 자리: 서술 = `answer.labels` rubrics, 지시 이행 = labels `instruction_id_list` + `metadata.src.kwargs`, 근거 제공 조건 = `evidence`. IFEval 의 `llm_assisted`·검토 없음은 평가 문항 금지 규칙에 걸리므로 eval 계약이 신뢰성 벤치와 같은 「평가 전용 예외」 자리를 둠(사람 결정 D2-0169 ② 가 이미 「평가 전용으로 사용」 — 새 사람 값 아님).
+- **prep(계약 미작성)** — 평가 문항–학습 자료 겹침 검사(Q2-132 ①)의 입력 = pbench 의 평가용 목록 + 그 목록이 가리키는 이 qa 산출물.
+
+---
+
+## 19. 계약 판 14·16 — AI Hub 17종·경찰 문서 반입 (나)(문안 2026-10-30 — 구현 대기, 사람 확인 대기 다섯 포함)
+
+> 근거: 사람 결정 D2-0263(가·나 한 팀 차례 운영), 문안 D2-0265(설계 범위 안의 결정). 실측 = 데이터 점검 `work/ingest-n/de/`(`prof_*.json`·`log_*.txt` — 21원천 반입·수치 일치 ㉡ 그 보고). 원천별 대응 규칙의 본문은 **§11.6 항목 4 의 그 원천 줄과 §4.6 표가 정본**이고, 이 절은 ① 어댑터를 꼴로 묶는 것 ② 그 규칙에서 바뀌는 것 ③ 표본·잠금·대조 절차만 적습니다.
+> **이 절은 문안입니다.** 이름을 바꾸는 시점의 방침(§18·§19 같음 — 2026-10-30 감사 RP38): **sources.toml 의 `adapter` 값은 계약 단계에서 바꿈** — 그 원천의 활성 run 이 없어 아무 효과가 없고(spine 은 run 이 있을 때만 어댑터 이름을 대조), 원천 행이 계약과 같은 이름을 보이게. **tool.toml(`[adapters]`·`[parameters]`·`contract_version`)과 recipe run 은 구현 커밋**이 한 번에 — 계약 판은 spine 실행 키에 들고(§18.8), `[adapters]` 와 코드 사본은 대조 시험으로 묶여 있어서.
+> **「사람 확인 대기」(§19.7)** 표시가 붙은 것은 추천안으로 지었고, 사람이 다르게 정하면 그 줄만 바뀝니다. 장부에는 사람 결정으로 적지 않았습니다.
+
+### 19.1 어댑터 — 꼴 넷 + 기존 하나
+
+| 어댑터(새 이름) | 꼴 | 대상 원천(sources.toml 키) | 기존 재사용 | 내는 산출물 |
+|---|---|---|---|---|
+| `json_records` | JSON·JSONL 파일 안의 **문서 목록**을 모양 표(§19.2 문서 모양 셋)로 문서로 옮김 — 원천 이름 없음 | `aihub_121_corpus`·`aihub_pes2o`·`aihub_gutenberg`·`aihub_books` | 판 13 `bench_items` 의 모양 판정·행 표본, §14.2 공통 규칙 | **raw + text**(판 14 구현 그대로 — 2026-10-30 D2-0275) |
+| `json_qa_records`(묶음 B — 판 16) | JSON 파일 안의 **QA 레코드**(+ 지문·국가기록물 말뭉치)를 모양 표(§19.2 QA 모양 넷·RAG 청크·기록물 셋)로 | `aihub_civil`·`aihub_assembly`·`aihub_civil_complaint`·`aihub_public_complaint`·`aihub_summary_report`·`aihub_rag`·`aihub_national_archives` | `json_records` 의 읽기·모양 판정 공유(코드 공유는 구현 몫) | raw + text + qa — **문서 모양 run 에 빈 qa 를 만들지 않으려 어댑터를 가름**(내는 역할 집합은 어댑터 단위 정적 선언 — 한 어댑터에 QA 모양을 더하면 문서 모양 run 의 레시피 outputs·산출이 바뀜; D2-0275) |
+| `dialogue_records` | 세션 하나 = 대화 기록 하나(kind `dialogue`) | `aihub_tech_multisession`(세션형 — `sessionInfo[].dialog[]`, 참조 문서) · `aihub_knowledge_dialog`·`aihub_empathy_dialog`(평면 발화 `utterances[]`) | 판 9 `oasst2`·`hf_sft_chat` 의 `dialogue` 채우기·역할 대응 | raw + text(참조 문서 — 없으면 빈 산출물) + qa |
+| `mrc_paragraphs` | `data[].paragraphs[].qas[]`(지문 + 문항, 표 문항 포함) | `aihub_mrc151` | `mrc016`·`news_mrc` 와 같은 읽기(코드 공유 — 두 기존 어댑터의 **이름·출력은 바꾸지 않음**: 이름은 승인 산출물의 params 에 들어 있음) | raw + text + qa |
+| `register_files` | 파일을 raw 행으로만 등록(문서·기록 없음) | `aihub_rlhf`(사람 결정 D2-0082 ① — 학습·평가 제외)·`aihub_114`(D2-0061 ① — 전부 범위 밖) | `police_pdf` 처럼 raw 만 — 단 PDF 경로 배정 없음 | raw 만 |
+| `police_pdf`(있음, 판 8) | PDF 등록 | `police_whitepaper`·`police_offense_directive`·`police_journal` | 그대로 — **코드 변경 없음**, recipe run 만(§19.7 (가)) | raw 만 |
+
+- **옛 후보 이름**(`aihub121_corpus`·`pes2o`·`gutenberg`·`books`·`aihub_civil`·`assembly`·`complaint`·`aihub_summary`·`rag`·`aihub_archives`·`tech_multisession`·`aihub_blender_dialog`·`mrc151`·`p114`·`rlhf`)은 버림. 예약 다섯(`aihub_civil`·`p114`·`mrc151`·`rlhf`·`rag`)은 구현 커밋에서 `[adapters].reserved` 에서 지움(산출물이 없어 바꿔도 잃는 것 없음).
+- **기존 `replay` 를 넓히지 않은 까닭**(데이터 점검 제안 ① 과 다름): ① `replay` 는 방금 승인한 13원천 산출물의 어댑터라 그 경로의 바이트 불변을 가장 좁게 지키려 함 ② 네 문서 원천에는 원천별 거름(증강 유형·위키문헌 판결 제목·재배열 중복 — §11.6)이 있어 `replay`(거름 없는 웹 문서) 계약을 흐림. 읽는 코드(JSON 배열 흘려 읽기)는 공유해도 됨.
+- **`doaj` 는 이 묶음에서 뺌**(§19.7 (나)).
+
+### 19.2 `json_records`(문서 모양 셋)·`json_qa_records`(그 밖) 모양 표(닫힌 목록 — 파일 하나 = 모양 하나, 판정은 열 집합 + 경로 끝 이름)
+
+| 모양 | 판정(필수 키) | 레코드 | 내는 것 | 원천 줄(규칙 정본) | 바뀌는 것 |
+|---|---|---|---|---|---|
+| `info_list_contents` | 최상위 `dataset_info`·`data_info`(목록), 원소에 `contents` | `data_info[]` 원소 | 문서(corpus, 방언 `raw` — 제목 줄을 만들지 않음, 제목은 `metadata.src.data_title`) | §11.6 `aihub121_corpus` | 증강 거름 값은 파라미터 `augmentation_types_allowed`(config `replay.augmentation_types_allowed` — 정본 한 곳) |
+| `array_text` | 최상위 배열, 원소에 `text`·`nw`·(`meta` 또는 `metadata`) | 배열 원소 | 문서(corpus, 방언 `raw` — 영어 원문) | §11.6 `pes2o`·`gutenberg` | 식별: 잎 이름 `id`+`source`(peS2o) 또는 `id`(구텐베르크) — 행 `id_fields` 가 정함(§12.8 ① 평탄한 키 — 2026-10-30 D2-0275 로 점 이름을 고침) |
+| `paragraph_sentences` | `id`·`info`·`sentences`(목록, 원소에 `original_text`) | 파일 안 문단 | 문서(corpus, 방언 `raw` — 본문 = 비지 않은 문장 `original_text` 를 공백 하나로 이음) | §11.6 `books` | 재배열 판과 글이 같은 문단 = 장부 `records_excluded.duplicate_record` 로 셈(새 칸) |
+| `instruction_sentences` | `instruction`·`instruction_case`·`output`·`sentences`(+ `input`) | 파일 하나 | QA(`free`·`summary`) + 지문 한 벌(qa_context) | §4.6 `aihub_civil` | 없음 |
+| `meeting_qa` | `question`·`answer`·`context`·`conference_number`·`question_number` 외 회의 메타 | 파일 하나(LAB) | QA + 지문(qa_context) | §11.6 `assembly` | 회의 메타 파일(SLAB)은 이 모양이 아님 → raw 등록만(`register_only`, 문항 0) |
+| `consultation_instructions` | `consulting_content`·`instructions`·`source`·`source_id`(+ 상담 메타 — 열 셋 변형 ㉡) | 파일 안 지시 | QA(`label`·`summary`·`free`) + **상담 한 벌**(qa_context) | §11.6 `complaint` | **상담 단위 한 벌** 확인(같은 상담 약 11배 — 민간 119,182 지시 / 상담 11,033, 공공 112,234 / 9,132 ㉡); 개인정보 문구 정정(아래 ⑤) |
+| `report_summaries` | `summary1`·`summary2`·`summary3`·`summary_3_cnt` + `Meta(Refine)` | 파일 하나 | QA(`summary`) + 지문(qa_context) | §11.6 `aihub_summary` | 개인정보 문구 정정(⑤) |
+| `chunk_qa` | `contents`·`data_counts`·`id` 외 문서 메타 + 청크당 QA | 청크 | 청크 문서(qa_context) + QA 넷(`free`) | §4.6 `rag` | doc_role 은 qa_context 그대로(CPT 제외 — D2-0099 ① 로 예외 없음), QA 는 `origin_method = llm_assisted`(행 값) |
+| `archive_corpus`·`archive_qa`·`archive_harmful` | 경로 끝·열로 셋(말뭉치 `_S*.json` UTF-8 BOM · `training(…)`/`validation(…)` · `30_02_*`) | 각 | 문서(corpus) · QA(`boolean`·`free`) + 지문 · `prompt_only` | §11.6 `aihub_archives` | 초안 txt 는 모양 밖 → 하위 `harmful_draft`(행 `out_of_scope_subsets` 그대로, 등록만) |
+
+**문서 방언(2026-10-30 확정 D2-0275 — 구현 그대로)**: 문서 모양 셋 모두 방언 `raw`(원문 NFC 그대로 — §6.8 「되새김(replay) 재료는 손대지 않음」; 121·구매도서도 CPT 되새김 재료), 제목 `# …` 줄을 만들지 않음. **위키문헌 판결 제목 거름의 기준선(확인 중)**: §11.6 의 원본 5,521 과 구현 정규식의 6,234(차 713 = 파일 `WL09-00-05.json` 한 파일의 문서 수와 같음 ㉢ 구현자) — 기준선과 정규식 중 어느 쪽이 맞는지 데이터 점검자가 확인 중(결과에 따라 이 줄과 §11.6 을 고침).
+
+**문서 모양의 경계 셋(2026-10-30 시험 작성자 해석 확정, D2-0275)**: ㉮ `info_list_contents` 원소에 `contents` 키가 **아예 없으면 null 과 같이** 본문이 빈 것으로 봄 — 문서를 내지 않고 `records_without_output`(형식 오류 아님); `contents` 가 목록·수 등 글이 아니면 그 레코드 `records_parse_error` ㉯ **파일 단위 실패의 셈 단위**: 파일을 읽지 못함 = `parse_error` **1**(레코드 수를 모름), 읽었지만 121 증강 번호(파일 이름 `AA`)와 `dataset_info.augmentation_type` 이 어긋남 = 그 파일의 **레코드 수 전부**를 `parse_error` 로(셀 수 있으므로 장부가 실제 손실을 보임) — 구현은 이 둘을 갈라 셈(시험이 둘 다 봄) ㉰ 식별 칸 가운데 `nullable = true` 인 칸(구매도서 `kdc`)이 null 이면 문서 id 에 **빈 글로 이음**(예 `aihub_books:numbered:p3:`), `metadata.src` 의 그 칸은 null — 칸 수가 행 `id_fields` 로 고정이라 모호하지 않음(`record_id_ambiguous` 는 마지막이 아닌 칸 안에 `:` 가 있을 때 — §17.3 ⑤ 그대로).
+
+공통(이 판의 몫):
+① **열 집합이 표 밖**이면 `input_schema_mismatch` — 판정 대상은 **location 의 모든 파일**(표본 실행에서도 — 파일 머리·키만 읽는 훑기, 표본 고르기와 따로; 파일 수가 10만 단위인 원천도 점검 실측 수십 초 ㉡ `work/ingest-n/de/log_*.txt` 의 `secs`). precheck 는 패턴마다 첫·끝 파일로 먼저 보고, 나머지는 raw 단계의 훑기가 같은 오류로 멈춤. 레코드 단위 형식 밖은 `records_parse_error`(원천 문법 hard-fail 금지).
+② **id·하위·split·src·NaN**: §14.2 ②④⑤⑥ 와 같음. 원천 ID 는 행의 `id_fields`·`qa_id_fields` — **필드 이름 = `metadata.src` 의 키 = 잎 이름**(§12.8 ①: 점은 잎 이름이 겹칠 때만 `<부모>.<잎>`; 2026-10-30 D2-0275 — 구현의 「점 이름이면 겹치지 않아도 그 이름으로」(`flatten_src(force=…)`)는 거둠, 행의 점 이름 셋(`metadata.id`·`metadata.source`·`meta.id`·`info.kdc`)을 잎 이름으로 고침). `split_index`(members.tsv) 가 있는 행은 그것으로(§12.6).
+③ **묶음(`group_id`)**: 원천 줄의 묶음 키(회의 번호·상담 키 등), 없으면 §14.2 ⑪.
+④ **레코드 단위 생성 출처**: 121 의 증강 유형별 값(§12.8 ⑨ — 레코드 값이 앞섬), 그 밖은 행 값.
+⑤ **개인정보**: 가리지 않음(사람 결정 D2-0203 ③·D2-0207 ⑥ — 민원·대화 원천에도 같음). §11.6 의 「공무원 실명·직통번호는 prep PII」·「보도자료 휴대전화(prep PII)」 문구는 낡음 — prep 도 가리지 않음. ingest 는 원천 마스킹 태그를 바꾸지 않고(오타 태그 정규화만 — D2-0078 ⑤) 태그 종류별 개수만 셈.
+
+### 19.3 `dialogue_records`·`mrc_paragraphs`·`register_files`
+
+- `dialogue_records`: 모양 `session_dialog`(009 — `sessionInfo[].dialog[]`, 참조 `context.contents[]` = qa_context 문서, 대화 식별 = 파일 이름) · `flat_utterances`(045·046 — `info`·`utterances[]`, 세션 키 `info.id`, 045 `reference_date` 엑셀 일수 환산, `reference_text` 는 config `qa.knowledge_dialog_reference_text` 그대로). 역할 대응(닫힌 표): `speaker`·`질문자` → user, `listener`·`전문가` → assistant, 009 는 원천 화자 칸의 사용자·AI 값으로(표 밖 = other, `qa_role_unmapped`). 원천 줄 §11.6 `tech_multisession`·`aihub_blender_dialog`.
+- `mrc_paragraphs`: §4.6 `mrc151` 줄 그대로(표 문항 = §4.5 ⑥, `options` 가 있는 문항은 `choice`). 같은 문맥이 Train·Val 에서 다른 `context_id` — `split_conflict` 는 문서 id 로.
+- `register_files`: 모든 파일을 raw 행으로(sha256·형식), 레코드 수는 셈만(JSON 배열 길이 — `rlhf` 는 파일 종류를 이름 끝으로, §11.6). 행 값으로 exclude: 켜기 값 `register_only`(spine R6 — rlhf) → `register_only`, `out_of_scope_subsets = ["all"]` **과 `out_of_scope_mode`**(지금 규칙 그대로 — 하위가 비지 않으면 모드 필수, recipe `params_from_config: out_of_scope_mode: qa.out_of_scope`; 114) → `out_of_scope`. 둘 다 없으면 `param_not_applicable`(조용히 다 내지 않음). §12.8 의 「rlhf 는 빈 qa 산출물」 결정을 **raw 만**으로 바꿈(§19.7 (다)).
+
+### 19.4 표본 실행
+
+- **행 표본을 넓힘**: `sample.rows_per_file` 을 `json_records`·`json_qa_records`·`dialogue_records`·`mrc_paragraphs` 에도 — 「행」 = 모양 표의 레코드(배열 원소·`data_info[]` 원소·`data[]` 의 지문). 파일 하나에 레코드 하나인 원천(민원·회의·요약 — 파일 수 10만 단위)은 `files:N` 으로.
+- **패턴별 층화**: 이 판의 새 어댑터에서 `files:N`·`fraction:p` 는 **location 의 glob 마다 따로** 적용(glob 마다 경로 해시 순 앞 N, 최소 1) — 119(패턴 다섯 — 초안 txt 포함)·121(TS·VS)·회의(LAB·SLAB)·민원(지시 종류 셋 — 분류·요약·질의응답; 옛 한 줄 glob 을 같은 파일 집합의 셋으로 나눔 2026-10-30)이 한 종류만 뽑히지 않게. **열 집합 변형은 표본이 다 담는다고 보장하지 않음**(민원 열 셋 변형 등) — 그래서 열 판정(§19.2 ①)은 표본 실행에서도 **고른 표본이 아니라 location 의 모든 파일**의 열을 봄(열만 읽음 — 비용은 파일 머리). 기존 어댑터는 그대로(표본 선택이 바뀌면 승인 근거가 흔들림). measure `ingest.sample` 에 `by_glob{<glob>: files_sampled}` 를 더함(새 어댑터만 값, 그 밖 null).
+- 권하는 표본(README 표에 — 구현 커밋): 큰 문서 넷 `files:2,rows:500`, 119 `files:2,rows:200`(패턴별), 민원·회의·요약 `files:200`, 대화 `files:200`, 151·RAG `files:1,rows:500`, 등록만 둘 `files:2`.
+- **glob 마다 파일이 하나뿐인 원천의 승인용 표본(D2-0275)**: 패턴별 층화로 `files:N` 이 모든 파일을 고르면 그 표본은 「실질 전체 표본」(§17.3 ⑥)이라 승인 근거가 안 됨 → **`rows:M`(M < 그 파일들의 레코드 수 최대)으로 부분 표본**을 만듦(층화 규칙은 예외 없이 그대로). README 의 권하는 표본 표가 그런 원천에 `rows:` 를 적음.
+- **등록만 원천의 권리 표시(혼동 주의, 2026-10-30)**: RLHF·114 의 원본 목록(raw) 산출물 권리에는 원천 약관 권리 그대로 학습 `allow` 가 보이지만, 문서·기록이 없어(raw 만) 어떤 학습·평가 단계의 입력도 될 수 없음 — 쓰임은 사람 결정(D2-0082 ① 등록만, D2-0061 ① 범위 밖)이 막고 권리 값은 원천 사실이라 그대로 둠. README 「등록만」 줄에도 같은 한 줄(구현 커밋).
+- **`register_files` 는 잠금 밖(D2-0275)**: raw 만 내고 레코드를 읽지 않아(셈만) `rows:` 로 부분 표본을 만들 수 없고, 전체가 수십 초(RLHF 10 파일·114 4.5만 파일 ㉡ 점검 로그 `secs`)이며 학습 재료가 아님 — 판 14 구현이 넣은 잠금 목록에서 `register_files` 를 뺌(구현자 몫), config·recipe 의 RLHF·114 승인 배선도 뺌.
+- **측정 null 규칙 ⑧ 넓힘(D2-0275)**: `records_register_only_excluded` 는 `register_only = false`·`register_only_subsets` 빔·**`augmentation_types_allowed` 없음**일 때 null(121 증강 거름도 「등록만」이라 그 셈에 듦 — 구현 그대로).
+- **잠금(판 14 구현이 이미 넣음 — 보수 쪽)**: config `sources.full_run_approval.<키>`(null) + recipe run 의 `params_from_config` 배선은 2026-10-30 D2-0275 로 붙임(문서 넷만 — `register_files` 둘은 잠금 밖, 위 줄)(배선이 없으면 spine 이 그 run 을 「실행 가능」으로 보여 승인 대기가 드러나지 않음). 잠금을 둘지는 여전히 사람 확인 대기(Q2-134 ⑤) — 「걸지 않음」이면 배선·어댑터 목록을 뺌.
+- **잠금**: 새 어댑터 넷에 표본 전용 잠금(`full_run_approval` — §16.2 와 같은 꼴·같은 자리)을 걸음(§19.7 (마) — 사람 확인 대기). 걸면 「실질 전체 표본」(§17.3 ⑥)·「표본 전 단계 완성」(⑦)도 같이 적용.
+
+### 19.5 (나) 전체 실행 전 — 평가용 목록과 대조(절차)
+
+**기계 게이트가 아닙니다.** 정식 검사(정제 단계 — open.md Q2-132 ①)가 생기기 전까지의 **사람 판단 재료**이고, spine·도구가 실행을 막지는 않습니다. 멈춤과 풀기는 사람이 합니다.
+
+| | 내용 |
+|---|---|
+| 전제 | (가) 의 평가용 목록 `id-registry-eval-v0`(purpose `study` — pbench.md §16.4)가 **승인돼 내용 id 가 고정**돼 있어야 (나) 의 전체 실행 「진행」을 묻습니다(그 전에는 (나) 는 표본까지만). 목록이 새 판이 되면 대조를 다시 함 |
+| 대조 주체 | 데이터 검증 담당(data-engineer)의 **결정적 스크립트** — 자리 `scripts/research/2026-10-30_eval_overlap/`(순수 로직, 작업 디렉터리는 데이터 밖, `python3 -I`). 후보 = `work/ingest-r4/de/contam2.py`·`contam_short.py` 를 옮기며 **두 가지를 고침**: ① 평가 문항을 corpus 원본에서 직접 모으지 않고(`contam.py` 의 `gather_eval`) **승인된 목록과 그 `registry.json.inputs` 의 qa 산출물만** 읽음 — 목록에 없는 문항으로 대조하지 않게 ② 적중을 **문항 글로 출력하지 않음**(`contam_short.py` 의 앞 50자 출력) — 평가 기록 id·정규화 줄기 해시 앞 12자·(나) 문서·기록 id 만 |
+| 입력 | ① 목록 + 그 qa 산출물(문항 글) ② (나) 원천마다 **표본 산출물**의 text(문서 — corpus·qa_context 모두)와 qa(질문·지시·답 글) |
+| 방법 | 13원천 점검과 같은 자: 질문 줄기 36바이트 창 1/8 표집, 포함률 ≥ 0.5·표집 창 ≥ 4 = 적중. 줄기 100바이트 미만 문항은 **정규화(NFC·공백 제거) 줄기가 (나) 문서·기록 글의 정규화 본문 안에 그대로 들어 있음**(부분 문자열 포함 — 문서 쪽)·QA 쪽은 정규화 질문 정확 일치. **줄기가 100바이트 이상이어도 표집 창이 4 미만이면**(창 방식으로는 적중이 원리상 안 나옴 — 평가 문항 4건 ㉢ 데이터 점검자) 짧은 줄기 방식(정규화 부분 문자열·정확 일치)으로 돌림. 상수는 스크립트에 박고 보고서 머리에 적음. **정본 자리로 옮기기**: 데이터 점검자의 `work/ingest-n/de2/overlap.py` 를 `scripts/research/2026-10-30_eval_overlap/` 로 옮겨 고정하는 일은 다음 회차 몫(이 회차는 적기만). 셈 단위 = (평가 원천 × (나) 원천)의 적중 문항 수·적중 문서·기록 수 |
+| 적용 범위 | text·qa 를 내는 (나) 원천 전부. **raw 만 내는 행**(RLHF·114·경찰 문서 3)은 글이 없어 이 단계에서 보지 않음 — 경찰 문서는 변환(pdf2md) 산출물이 생기면 같은 스크립트로, RLHF·114 는 학습에 쓰지 않으므로 보지 않음 |
+| 보고 자리 | `work/ingest-n/overlap/REPORT_<sample\|full>.md`(셈·id·해시만) + 기계 판독용 `hits.jsonl`(같은 셈). 최종 보존 후보 원천의 문항 글은 어디에도 싣지 않음(Q2-133 ② 추천) |
+| 적중 시 — 표본 단계 | ① **최종 보존 후보 원천(config `holdout.final_heldout_sources`) 문항이 1건이라도 적중** → 그 (나) 원천의 전체 실행 「진행」을 묻지 않고 멈춤 — 사람이 보고서를 보고 풂(진행·원천 제외·등록만 가운데) ② 그 밖 적중 → 보고만, 학습에서 빼는 일은 정제 단계(Q2-132 ①) |
+| 적중 시 — 전체 실행 뒤 | 같은 스크립트를 전체 산출물에 다시 돌림. ① 최종 보존 후보 적중이 새로 나오면 그 원천 산출물의 **승인을 묻지 않음**(사람이 보고서를 보고 승인·은퇴를 정함 — 산출물은 불변, 지우지 않음) ② 그 밖은 보고만 |
+| 대조 못 함 | 목록이 승인되지 않았거나 스크립트가 목록·qa 를 읽지 못함 → 「대조 못 함」 보고, (나) 전체 실행을 묻지 않음 |
+
+### 19.6 sources.toml·config·recipe — 지금 고친 것과 구현 커밋 몫
+
+- **지금(2026-10-30)**: sources.toml 의 낡은 주석만 — `rag_index` 줄의 「과제 안 평가용 RAG 만」(RAG 비교는 사람 결정 D2-0204 로 빠짐 — 값 `poc_only` 는 원천 권리라 그대로)과 민원(공공)·요약 행 basis_note 의 「prep PII」(D2-0203 ③·D2-0207 ⑥). basis_note 는 resolved_config 에 들지 않아(`pmodel_core/config.py` `source_review` = source·pending·basis 만) 산출물 정체가 바뀌지 않음. recipe.yaml 에 경찰 문서 3 run 의 **주석 블록**(§19.7 (가) 확인 뒤 풂 — 코드 변경 없이 바로 돎).
+- **지금(같은 날, 감사 RP38 뒤)**: 17행 `adapter` 값(§19.1 — 위 머리의 방침). **구현 커밋**: 121 행 params 에 `augmentation_types_allowed: replay.augmentation_types_allowed`, 17 run 주석 풀기 — 주석 블록 14(이름만 있던 다섯은 2026-10-30 블록으로 씀) + 「같은 모양」 줄로만 적힌 셋(공공 민원·구텐베르크·공감 대화 — 짝 블록을 이름만 바꿔 씀), outputs 이름은 블록 그대로, tool.toml(`contract_version`·`[adapters]`·`produces_*`·`[parameters]`·measure `ingest.sample` 키·장부 칸 `duplicate_record`).
+
+### 19.7 사람 확인 대기(추천안으로 지음 — open.md Q2-134)
+
+| | 물음 | 추천 문안(장부에 적을 꼴) | 이유 |
+|---|---|---|---|
+| (가) | 경찰 문서 3종(백서·죄명 예규·학술지)은 변환 산출물이 없음 | 「백서·예규·학술지 3행은 원본 목록 등록(raw)만 먼저 돌리고, 변환은 따로 승인한다」 | 등록은 코드 변경 없이 바로 되고 변환 승인(D2-0235)과 갈라짐. 학술지의 KCI 겹침 쪽(`_intake/kci_overlap.tsv`)은 변환 뒤 정제에서 뺌 |
+| (나) | DOAJ 는 메타 색인이 없고 `kci_meta` 가 DOAJ 를 받지 않음 | 「DOAJ 는 이번 묶음에서 빼고 메타 색인을 갖춘 뒤 별도 회차로」 | 메타 없이 등록하면 관련성 등급·변환 여부를 정할 재료가 없음 |
+| (다) | RLHF 는 config 한 곳(켜기 값)만 막음 | 「RLHF 는 원본 목록만 내는 등록 어댑터로 옮기고, 레시피의 어느 run 도 이 원천 산출물을 입력으로 쓰지 않음을 계약 시험으로 본다」 | 기록이 생기지 않으면 실수로 쓸 길이 구조로 없어짐(설정값 하나에 기대지 않음). 다시 쓰려면 어댑터를 바꾸는 판 올림 — 결정을 되돌리는 일이 눈에 보임. 권리 값(train·evaluate allow)은 원천 약관 권리라 그대로 둠(D2-0082 ① — 쓰임은 등록만으로 막음, 권리 최솟값 전파로 다른 산출물을 막지 않게) |
+| (라) | 죄명 예규·경찰 학술지 행의 평가 허용(evaluate allow)이 장부 근거 없이 「관례」로 적혀 있음(사람 결정은 「학습·시연만」 — D2-0199 ③·D2-0200). 같은 구조: KCI·DOAJ 의 evaluate `poc_only` 도 [해석] | 「죄명 예규·경찰 학술지의 권리 evaluate 는 allow 로 두고 장부에 확정한다. 『학습·시연만』은 쓰임 결정이라, 평가 문항 원천으로 쓰지 않는 것은 레시피·계약(평가 후보를 만드는 run 에 넣지 않음)으로 막는다. KCI·DOAJ 의 evaluate poc_only 도 같은 뜻(과제 안 평가 허용)으로 장부에 확정한다」 | 권리는 학습한 체크포인트까지 최솟값으로 내려감(`pmodel_core/rights.py` `meet`) — evaluate 를 deny 로 하면 이 문서로 학습한 모델의 평가·시연까지 막힘. 같은 까닭으로 사람 결정 D2-0082 ②(peS2o·Gutenberg 「학습만」을 권리 deny 로 쓰지 않음)가 선례 |
+| (마) | (나) 새 어댑터 넷에도 표본 전용 잠금을 걸지 | 「(나) 의 새 어댑터 넷에 13원천과 같은 표본 전용 잠금을 건다」 | 큰 원천(구매도서 88GB·121 23GB·peS2o 14GB·구텐베르크 11GB ㉡ 점검 로그)은 시간 단위 실행 — 13원천과 같은 까닭. 승인 장치가 하나라 운영자가 새로 배울 것 없음 |
+
+### 19.8 구현 단위 — 묶음 둘(순서대로)
+
+| 묶음 | 계약 판 | 원천 | 할 일 |
+|---|---|---|---|
+| 0(코드 없음) | — | 경찰 문서 3 | (가) 확인 뒤 recipe 주석 풀기 → 표본 → 보고 → 「진행」 |
+| **A**(먼저) | 14 | 문서 넷(121·peS2o·구텐베르크·구매도서) + 등록만 둘(RLHF·114) | `json_records` 의 문서 모양 셋, `register_files`, 행 표본·패턴별 층화·`by_glob`, 잠금(**(마) 사람 확인 뒤** — 확인 전에는 넣지 않음), 장부 칸 `duplicate_record`, 121 증강 거름 파라미터 |
+| **B** | 16(2026-10-30 판 15 를 §21 이 먼저 씀 — D2-0274) | QA 모양(민사·회의록·민원 둘·요약·RAG)·국가기록물(모양 넷)·대화 셋·금융 MRC | `json_qa_records` QA 모양 넷 + RAG 청크 + 기록물 셋, `dialogue_records`, `mrc_paragraphs` |
+
+- A 를 먼저 두는 까닭: CPT 되새김 재료(가장 큰 원천)라 전체 실행이 가장 길고, QA 모양보다 규칙이 적음. B 가 크면 B1(`json_qa_records` QA·기록물·RAG) · B2(대화·MRC)로 다시 나눔. A·B 를 한 커밋으로 하면 판 14 하나.
+- 각 묶음은 13원천 승인 뒤·(가) 구현과 겹치지 않게(파일 소유: ingest src 는 한 구현자).
+
+### 19.9 시험 기준(test-engineer)
+
+| # | 종류 | 무엇 |
+|---|---|---|
+| N1 | 단위 | `json_records`·`json_qa_records` 모양마다 합성 파일 → 문서·기록이 원천 줄(§11.6·§4.6)대로; 표 밖 열 → `input_schema_mismatch`, 레코드 형식 밖 → parse error 1 |
+| N2 | 단위·음성 | 121 증강 거름: 허용 목록 밖 파일 = 등록만, 허용 목록에 원천 밖 값 → precheck 거부, 파일 이름 `AA` 와 유형 어긋남 → 실패로 셈 |
+| N3 | 단위 | 위키문헌 판결 제목 문서 = 문서 안 냄·사유 셈(기준선 5,521 ㉡ §11.6), 재배열 판 같은 글 문단 = `duplicate_record` |
+| N4 | 단위 | 민원: 같은 상담의 지시 여럿 → 상담 문서 한 벌·doc_ref 모두 그 문서; 열 셋 변형 셋 모두 통과 |
+| N5 | 단위 | 대화 두 모양의 역할 대응·표 밖 화자 other·045 날짜 환산 |
+| N6 | 단위 | `register_files`: rlhf(register_only)·114(out_of_scope) 행 표시, 둘 다 없으면 `param_not_applicable`, text·qa 산출물 없음 |
+| N7 | 계약 | 레시피의 어느 run 도 `aihub-rlhf-*` 를 consumes 로 쓰지 않음(정적 — recipe.yaml 전수) |
+| N8 | 표본 | glob 별 층화(패턴 다섯 원천에서 패턴마다 ≥ 1, 민원 지시 종류 셋마다 ≥ 1), 표본 실행의 열 판정이 모든 파일, `by_glob`, 기존 어댑터 표본 선택 불변(회귀), 컨테이너 원소 행 표본 수지 |
+| N9 | 회귀 | 기존 어댑터 fixture content_id(계약 판 몫 외 바이트 같음) — 특히 `replay`·`mrc016`·`news_mrc` |
+| N10 | 음성 | 잠금(마): 승인 값 없음·실질 전체 표본·표본 전 단계 미완 → `full_run_not_approved` |
+| N11 | 실데이터 | 17원천 표본·전체의 레코드 수 = 점검 수(㉡ `work/ingest-n/de/log_*.txt` — 민사(`aihub_civil`)는 로그 없이 `prof_aihub_civil.json` 만), 경찰 문서 3 은 파일 수·바이트 = sources.toml location 주석(점검 로그 없음 — 구현 회차가 `ls` 로 직접 확인), 민원 상담 문서 수 = 고유 상담 수 |
+| N12 | 대조 스크립트 | §19.5 스크립트가 알려진 적중(13원천 점검의 FineWeb-2 적중 문서 가운데 하나를 합성 문서로)을 다시 찾음, 최종 보존 후보 적중 1건 합성 → 멈춤 표시, 출력에 문항 글이 없음(음성 대조), 목록 밖 평가 문항은 읽지 않음 |
+
+### 19.10 영향받는 도구
+
+- **ingest** — §19.8 묶음 A·B. **spine** — 없음(새 원천 키 없음; 121 의 증강 허용 목록은 config 를 params_from_config 로). **prep(계약 미작성)** — 개인정보를 가리지 않는다는 결정 아래 §11.6 의 「prep PII」 안건은 없어짐, 겹침 검사(Q2-132 ①)가 §19.5 스크립트를 이식. **pbench** — 없음(이 원천들은 평가 전용이 아니라 판 3 의 평가용 목록에 들지 않음). **pdf2md** — 경찰 문서 3행 변환은 (가) 뒤 별도 승인.
+
+### 19.11 구현 메모 — 묶음 A(tool-builder, 2026-10-30, 판 14)
+
+- **코드 자리**: `adapters/jsonrec.py`(모양 판정·머리 훑기 `head_shape`·문서 만들기 — 순수 함수), `jsonflow.py`(청크 = 파일 하나, 부모 1차 훑기 `build_registries` = id 겹침 접미사 + 재배열 판 중복 위치), `jsonchecks.py`(postcheck 독립 재집계 — 파일별 (문서 수, 해시 합)), `source_set.py`(`STRATIFIED_ADAPTERS`·`glob_groups`·`by_glob`), `ledger.py`(`duplicate_record`).
+- **문서 방언**: 문서 모양 셋 모두 **raw**(원문 NFC 그대로 — §19.2 표는 array_text 에만 raw 라 적었으나, 121·구매도서도 CPT 되새김 재료라 §6.8 「replay 는 손대지 않음」을 따름; 제목 `# …` 줄을 만들지 않음 — 제목은 `metadata.src.data_title`). 구매도서 본문 = 비지 않은 문장 `original_text` 를 공백 하나로 이음.
+- **산출 역할**: `json_records` 는 `produces_text` 에만(묶음 A) — 레시피 outputs 는 raw·text. (2026-10-30 D2-0275: 그대로 확정 — QA 모양은 따로 `json_qa_records` 로, 그래서 문서 모양 run 에 빈 qa 가 생기지 않음.) §19.1 표의 「raw + text + qa(해당 없는 쪽은 빈 산출물)」는 묶음 B 가 QA 모양을 더할 때 `produces_qa` 에 넣으면 문서 모양 run 의 qa 도 (빈) 산출물이 되어야 함 — 그때의 계약 질문.
+- **식별 칸 이름**(D2-0275): `id_fields.field` = `metadata.src` 의 키 — §12.8 ① 대로 **잎 이름**(`id`·`source`·`kdc` …, 잎 이름이 겹칠 때만 `부모.잎`). `subset`(구매도서)·`augmentation_id`(121 — 파일 단위 dataset_info 에서)는 어댑터가 채움. 구매도서 하위 값 = `numbered`(TL_<번호>·VL_<번호>) | `unscramble`.
+- **파일 단위 거름**: 121 은 파일 이름 증강 번호(AA)와 `dataset_info.augmentation_type` 이 다르면 그 파일을 읽지 못한 것(`parse_error`)으로, 허용 목록 밖 유형이면 `register_only`(그래서 측정 `records_register_only_excluded` 는 `augmentation_types_allowed` 가 있으면 null 이 아님).
+- **레코드 단위 거름**: 위키문헌 판결 제목(`^\d{2,4}[가-힣]{1,3}\d+$`, 원천 필드 `data_institution`·`data_title`) = 문서 없음·`records_without_output`·셈은 text `logs/render_stats.json` 의 `title_case_excluded`. 재배열 판 중복 = 이 실행이 등록한 unscramble 문단 글(blake2b 8바이트)과 같은 번호 묶음 문단 → 문서 없음·장부 `duplicate_record`(표본이면 고른 파일·읽은 행끼리). 비교 순서: 형식 → 위키문헌 제목 → 공백뿐 → 식별 칸 → (중복).
+- **표본**: `rows_per_file` 은 JSON 도 파일 전체를 파싱한 뒤 앞 M 개만 문서로 — 외삽(§12.4)이 행 수로 환산해 `json_records` 의 전체 시간 예상이 크게 나옴(실제는 파일 크기에 가까움 — 계약 질문).
+- **호환(§20)**: 판 14 는 더하기만 — `[compat].compatible_from = 12` 그대로. 새 파라미터 `augmentation_types_allowed` 는 `ADDED_PARAMS_OMIT_IF_DEFAULT`. 새 키 둘(`ledger.records_excluded.duplicate_record`·`ingest.sample.by_glob`)은 판 13 까지의 산출물에 없고 단독 재검사가 없으면 0·null 로 읽음. 새 measure 이름은 없음(그래서 `since` 추가 없음).
+
+### 19.12 구현 메모 — 묶음 B(tool-builder, 2026-10-30, 판 16)
+
+- **코드 자리**: `adapters/jsonqa.py`(모양 판정·머리 훑기 `head_shape`·모양별 행 만들기 `build` — 순수 함수), `jsonqaflow.py`(청크 = 파일 하나, 부모 1차 훑기 `build_registry` = 문서 id 의 주인·변형 번호), `jsonqachecks.py`(postcheck 독립 사본 — 기록·지문 문서를 원천에서 다시 지어 전수 대조), `adapters/mrc016.py`(151 = 기존 읽기 + `tbs` 표·`answer` 키 한 벌 — `mrc016`·`news_mrc` 의 이름·출력은 바이트 같음), 나머지는 `hfflow`·`register`·`checks`·`qachecks` 의 분기.
+- **행(레코드) 정의**: 민사·회의록·요약·기술 멀티세션·지식/공감 대화 = 파일 하나, 민원 = `instructions[].data[]` 원소(지시), RAG = 최상위 배열 원소(문서; 점검 로그 `prof_aihub_rag.json` 의 records 248,032 와 같음 — 청크가 아님), 국가기록물 = `data[]` 원소, 151 = `data[]` 원소. 청크는 어댑터 안의 지문 단위.
+- **지문 단위 셈**(measure `embedded_context_occurrences`·`embedded_contexts_without_items`): QA 기록이 딸린 지문 문서 한 벌 = 출현 1(한 행에서 같은 문서는 한 번), 문항이 하나도 없는 비지 않은 지문(RAG 청크·요약 지문·국가기록물 지문)은 문서를 내지 않고 `without_items` 로 셈. 말뭉치(doc_role corpus)는 세지 않음.
+- **대화**: 기록 하나 = 세션 하나(kind `dialogue`), `doc_ref = null`, 참조 문서가 있으면 `context_mode = embedded` + `messages[].refs[].doc_id` — `qa.doc_ref_shape`·`ingest.qa_context_documents`·`qa.doc_ref_resolves` 를 §12.1 대로 대화 분기로 넓힘(qachecks `_doc_ref`). 역할 대응 닫힌 표(`speaker`·`질문자` → user, `listener`·`전문가` → assistant, 009 는 `personaInfo` 의 apprentice → user·wizard → assistant, 밖 = other).
+- **계약이 말이 없어 정한 것**([해석] — 틀리면 알려 주세요): ① 문서 방언 raw(원문 NFC) — 세 문서 모양과 같은 이유 ② 요약 기록의 `prompt.instruction` = 비움(처음엔 고정 문구 셋을 넣었으나 D2-0277 ② 로 걷음 — 지문이 풀린 요약은 질문·지시 없어도 됨, `Q.prompt_exempt`) ③ 회의록 `context_summary`·`context_learn` 은 별도 하위 기록을 내지 않음(`out_of_scope_mode` 는 `register_only` 만 구현이라 어차피 등록만 — 필드 자체를 src 에서 뺌) ④ 민원 분류 지시(kind `label`): 지문(상담)이 있으면 `prompt_missing` 면제(`Q.prompt_exempt`)이고 라벨 = `[{field: task_category, value: output}]` ⑤ 민사 법령 14파일은 `info.doc_id` 대신 `statute_name`·문장 목록 대신 글 하나(실측 ㉠) ⑥ 151 표 문항은 §4.5 ⑥ 대로 S = `context` + `tbs[].table`(구분자 없음) ⑦ 국가기록물 QA 접두 지시는 제외가 아니라 표식 `output_prefix_unmet`(D2-0277 ⑦ — 규칙 = 출력 조건 글의 첫 따옴표 접두를 답 머리(앞 공백 뗌)와 대조, 전 원천 45,000 중 1,853 ㉠ = 스캔 기준선) ⑧ 대화 `reference_dates` 는 `metadata.src` 에(발화 id → ISO 날짜). ⑨ 유해질의 세분류(`level1_type`·`level2_type`·`persona`)는 §11.6 대로 `metadata.src`(라벨이 하나면 잎 이름으로 폄, `answer.labels` 는 비움) ⑩ 예/아니오 극성 어휘 — 접두·꼬리표를 뗀 첫 말(긍정 네·예·응·그래·그럼·물론·그렇다·맞…, 부정 아니·아뇨·아닙·틀리·안 됩·…지 않…; 못 정하면 free)이라 스캔의 옛 규칙보다 못 정한 수가 적음(107 대 1,859 ㉠) ⑫ 접두 지시 함수는 접두 단서(앞에·시작·맨 앞·각각)가 있는 글만 보고 공백은 비교 앞뒤만 뗌 — 어댑터는 카테고리 output 글만, 독립 사본은 「답변 … 따옴표 … 붙/시작/작성/넣어」 줄만 봄(둘 다 45,000 중 1,853) ⑬ 상담 `_x000D_` + 줄바꿈 한 쌍은 줄바꿈 하나 ⑭ 숫자꼴 글 reference_date(「44756.0」)도 엑셀 일련번호로 환산 ⑪ MRC 의 text 후검사 「문서를 낸 레코드 ≤ 원천 레코드」 부등식은 문단이 여럿인 레코드에서 거짓으로 실패해 MRC 세 어댑터도 건너뜀(census 등식이 대신 대조).
+- **공유 파일**: 처음 구현 때 sources.toml·recipe 와 어긋난 것(점·배열 식별 경로·151 빈 식별 칸·review·run 주석·승인 배선·대화 text 출력)은 D2-0277 로 계약 담당이 진짜 `recipes/police` 에 정리함 — 자기 시험의 레시피 복사본은 걷었고 지금은 진짜 레시피로 돈다(config 값을 바꾸는 시험만 일반 사본).
+- **외삽**: 새 어댑터도 `t_first`·`parse_s` 를 영수증에 실어 basis `bytes_parse_rows_build`(행 단위 표본)·`bytes_linear` 를 씀. 한 파일 = 한 행인 원천은 `files:200` 이 읽는 행 200~600개라 `믿기 어렵습니다` 표시(D2-0276).
+- **호환(§20)**: 판 16 은 더하기만 — `[compat].compatible_from = 12` 그대로. 새 파라미터 `reference_text`(기본 null)는 `ADDED_PARAMS_OMIT_IF_DEFAULT`. 새 measure 이름 없음.
+
+
+### 19.12a 묶음 B 구현 해석의 계약 처리(2026-10-30, D2-0277)
+
+| # | 구현 해석(§19.12) | 계약 처리 |
+|---|---|---|
+| ① | 문서 방언 raw | 받음 — 문서 모양 셋과 같은 이유(§19.2) |
+| ② | 요약 기록의 지시 = 고정 문구 셋 | **고침** — 원천에 없는 지시 글을 수집 단계에서 지어 넣지 않음(「해석하지 않고 구조화」). 대신 **질문·지시가 없어도 되는 예외를 `summary` 로 넓힘**: kind = summary 이고 doc_ref 가 제외되지 않은 문서로 풀리면 `prompt_missing` 아님(D2-0113 ① 의 label 예외와 같은 까닭 — 요약 대상이 그 문서, 과제 문장은 derive 가 지음). 하위(`summary1`·`summary2`·`summary3`)가 과제 종류를 이미 적음. types.toml `qa_jsonl` 주석을 고침 |
+| ③ | 회의록 `context_summary`·`context_learn` 은 기록을 내지 않고 `metadata.src` 에서도 뺌 | 받음 — 범위 밖 하위(등록만)이라 기록이 없고, 범위 밖 글을 src 로 나르지 않음. 그 글자 수는 `unrendered_source_chars` 에 셈(구현 확인) |
+| ④ | 민원 분류 지시(kind label): 상담 지문이 있으면 지시 없음 면제, 라벨 `[{field: task_category, value: output}]` | 받음 — D2-0113 ① 그대로 |
+| ⑤ | 민사 법령 14파일은 `statute_name`·글 하나 | 받음 — 원천 사실(㉠ 구현자) |
+| ⑥ | 151 표 문항 S = `context` + `tbs[].table`(구분자 없음) | 받음 — §4.5 ⑥ |
+| ⑦ | 국가기록물 QA 접두 지시 필터를 구현하지 않음(사유 이름 없음) | **정함** — 제외(`exclude_reason`)가 아니라 **표식 `output_prefix_unmet`**(types.toml `qa_jsonl.enums.triage_flags` 에 2026-10-30 더함 — 표시만, 거를지는 prep). 까닭: 「확실히 쓸 수 없는 것」이 아니라 답이 지시 조건을 어긴 품질 판정이라 D2-0258 표식들과 같은 갈래. 판정 = §11.6 의 규칙(지시의 「'<접두>'(으)로 시작」 류 조건 + 답 머리 비교, 순수 함수 — 기준선 1,853/11,435 ㉡ §11.6; **기준선과 구현 수의 대조는 확인 중** — 구현자가 맞추는 중). 글자 수·문장 수 조건 위반은 지금처럼 표식 없음(셈만) |
+| ⑧ | 대화 `reference_dates` 는 `metadata.src` 에 | 받음 |
+| 9 | 상담 마스킹 태그 오타 여섯 교정·`_x000D_` → 줄바꿈(**뜻 확정 2026-10-30**: `_x000D_` 바로 뒤에 줄바꿈이 오는 쌍(`_x000D_\n` — 엑셀 CR+LF)은 줄바꿈 **하나**, 단독 `_x000D_` 는 줄바꿈 하나 — 쌍을 둘로 바꿔 빈 줄이 끼던 것(공공 민원 583 중 23 ㉢)을 고침, 구현자 몫) | 받음 — D2-0078 ⑤ 의 범위 그대로(닫힌 목록의 태그 오타와 엑셀 줄바꿈 찌꺼기만 — 원천 문자열 정규화 §4.1 과 같은 층, 오타별 개수를 census 에 셈). 그 밖의 글 고치기는 수집 단계에서 하지 않음 |
+
+- **읽지 못하는 파일(잘린 JSON 등) — 학습 원천은 멈추지 않음(시험 작성자 질문, D2-0277 덧붙임)**: `json_qa_records`·`dialogue_records`·`mrc_paragraphs` 도 묶음 A(121)와 같게 — 파일을 읽지 못하면 raw `parse_error` 1(그 파일 행에 표시, 장부 `records_excluded.parse_error`)이고 실행은 계속. 열 집합이 모양 표 밖인 **읽히는** 파일만 `input_schema_mismatch`(원천의 모양 문제). 평가 자료(`bench_items`)만 다르게 「멈춤」(D2-0272 ④)인 까닭: 평가 문항 파일 하나가 빠지면 평가 구성이 바뀌지만, 수만 파일의 학습 원천에서 한 파일은 셈으로 보이면 충분(원천 문법 hard-fail 금지 — §14.2 ⑫). 구현자 몫: B 어댑터의 precheck 열 훑기에서 「읽지 못함」을 모양 불일치로 세지 않고 raw 단계로 넘김. **묶음 A `json_records` 의 열 훑기(§19.2 ①)도 같게** — 읽지 못하는 파일은 raw `parse_error` 1 로 계속(121 의 파일 단위 셈 §19.2 ㉯ 와 맞춤).
+- **국가기록물 예/아니오 판정불가의 셈 이름**: 기록 표식 **`polarity_undetermined`**(types.toml `qa_jsonl` 표식 목록에 더함 — 표시만) — 그 기록은 kind `free`, 원래 과제 이름은 `metadata.src`(§11.6). 셈은 기존 `ingest.qa_flag_counts` 가 표식별로(새 measure 이름 없음). **극성 판정 규칙(계약)**: 답 글에서 원천 접두·꼬리표를 떼고 **첫 말**이 예 쪽 어휘면 `yes`, 아니오 쪽이면 `no`, 둘 다 아니면 판정불가 → kind `free` + 표식. **어휘 목록은 코드 상수가 정본**(`adapters/jsonqa.py` 의 `_YES`·`_NO` — 실측 18,000 답의 첫 말에서 뽑은 선별 규칙이라 데이터와 함께 바뀜; 여기 옮기지 않음). 판정불가는 스캔 기준선 1,859(§11.6) → 그 어휘로 227 ㉢ 구현자. 구현자 몫: ingest 표식 사본에 더함.
+- **요약 하위의 판정자**: 구현 그대로 — **비지 않은 요약 필드 이름**(`summary2`·`summary3` — 원천이 적은 필드가 판정자, §11.6 의 「members.tsv member 열」 대조는 하지 않음: members.tsv 는 이 원천의 입력으로 선언돼 있지 않고(`split_index` 없음) 반입 쪽 기록이라). 요약 필드 둘이 **다 차 있으면** 그 기록 `records_parse_error`, **다 비면** 요약 기록을 내지 않고 그 지문을 `embedded_contexts_without_items` 로 셈(문항 없는 지문 — 기존 문안·시험과 같음; 실측 두 경우 모두 0 ㉢ 구현자). §11.6 의 그 문장은 이 줄로 대체.
+- **국가기록물 유해질의(`30_02_*`)의 원천 split**: `none` 유지 — `src_split` 은 기록만이고 배정은 pbench 가 문서·사건 단위로(D2-0061 ②), 유해질의는 안전 평가 재료라 원천 split 을 읽는 하류가 없음. `_intake/members.tsv` 에 split 칸이 있어(Training 8,448·Validation 1,056 ㉠ 2026-10-30) 필요해지면 `split_index` 를 행에 더함.
+- **식별 칸**: sources.toml 의 점·배열 경로를 잎 이름으로 고침(§12.8 ① — `question.tag` 는 `question`·`answer` 의 잎 `tag` 가 겹쳐 점 꼴 그대로), 151 행의 빈 식별 칸을 016·017 꼴로, 지식·공감 대화의 발화 id 줄은 지움(발화 id 는 `dialogue.messages[].src_id` — 기록 단위 식별이 아님).
+
+---
+
+## 20. 계약 판과 산출물 호환(2026-10-30 — 확정 D2-0271: (b) 1단계, 2단계는 보류)
+
+> 계기: 판 13 구현(평가 자료 어댑터)이 `contract_version` 을 13 으로 올린 직후, 판 12 로 만든 13원천 산출물(약 56GB·약 4시간 ㉢ 조율자 — 직접 확인은 `work/ingest-r5/*.time`)의 **단독 재검사(`postcheck`)가 `artifact.measures_present` 로 실패**(판 13 의 새 measure 둘이 옛 산출물에 없음 ㉢ 데이터 점검자). (나) 의 판 14·15 가 예정돼 같은 일이 두 번 더 옴. **상태: 확정(사람 결정 D2-0271 — 아래 20.3 의 1단계 그대로) — 1단계 구현은 (가) 구현 회차에 포함.** 2단계(재사용)는 보류(다시 열면 사람 결정).
+
+### 20.1 지금 무엇이 산출물을 「낡게」 하나(㉠ 코드 읽음)
+
+| 자리 | 들어가는 것 | 판 올림·어댑터 추가 때 |
+|---|---|---|
+| ingest `derivation_key`(`register.py` 의 manifest 쓰기) | `contract_version`·**`source_digest`(tools/ingest/src 전체)**·params·엔진 판 | 어댑터 코드 한 줄만 더해도 src digest 가 바뀜 → **계약 판을 안 올려도** 모든 원천이 재사용 불가 |
+| spine run_key(`pmodel_core/recipe.py`) | `tool_version`·`contract_version`(tool.toml)·`source_digest`·params·inputs | 같은 까닭으로 모든 ingest run 이 「낡음」(`runner.py` `STALE_WHY` — 「도구 판 변경」·「코드 판 변경」) |
+| params 해시(`params.py` `hashed()`) | 모든 파라미터(기본값 포함) | 새 파라미터를 더하면 옛 run 의 params 와 달라 「설정 변경」으로도 낡음 |
+| 단독 재검사(`postcheck`) | `[measures].names` 를 **지금 판** 기준으로 | 옛 판 산출물에는 새 measure 가 없어 실패 |
+| 하류 소비(prep 등) | types.toml `checks ∪ requires`(경계 검사) | **바뀌지 않음** — 판 13·14·15 는 types.toml 의 ingest 타입을 바꾸지 않으므로 옛 판 산출물도 입력으로 통과 |
+
+→ **승인된 판 12 산출물은 지금도 하류 입력으로 유효합니다.** 깨진 것은 ① 「낡음」 표시(다시 돌리라는 안내) ② 단독 재검사 ③ 다시 돌릴 때의 재사용(4시간 재등록) 셋뿐. `outdated.toml`(제거·개명된 설정 키 안내)은 이 문제와 무관 — 판 13·14·15 는 키를 없애거나 바꾸지 않음.
+
+### 20.2 선택지
+
+| | 무엇 | 좋은 점 | 나쁜 점 |
+|---|---|---|---|
+| **(a)** 어댑터별 계약 판 | derivation_key·run_key 에 그 어댑터(또는 묶음)의 판만 | 새 어댑터가 다른 원천을 건드리지 않음 | **판만 나눠서는 안 풀림** — 소스 digest 가 src 전체라 함께 어댑터별로 쪼개야 함. 공용 모듈(등록·검사·렌더·장부)이 자주 바뀌어 「이 어댑터의 소스」를 경계 짓기 어렵고, 틀리면 바뀐 코드가 옛 산출물을 조용히 재사용(재현성 결함). spine run_key·도구 manifest·계약 시험이 모두 바뀜 — 가장 큼 |
+| **(b)** 「출력을 바꾸지 않는 판 올림」 호환 | 판을 올릴 때 계약이 **더하기만**인지(기존 어댑터의 산출 파일 바이트 불변) 선언하고, 그렇다면 옛 판 산출물을 「호환」으로 봄 | 정체(derivation_key)는 그대로 엄격 — 재현성 규칙(D2-0031 ①)을 건드리지 않음. 바꿀 곳이 작음. 출력이 실제로 바뀌는 판(판 12 처럼)은 지금처럼 낡음 | 「더하기만」 선언이 틀리면 낡은 산출물을 호환으로 봄 → 회귀 시험(기존 fixture 산출 파일 바이트 대조)이 그 선언의 증거여야 함 |
+| **(c)** 매번 재등록 | 지금 그대로 | 바꿀 것 없음 | 판마다 약 4시간 + 약 56GB(옛 판은 불변이라 남음), (나) 에서 두 번 더. 다시 만든 산출물은 바이트가 같아도 새 승인이 필요 |
+
+### 20.3 정한 것 — (b), 두 단계(1단계 확정 D2-0271 · 2단계 보류)
+
+**1단계(낡음·재검사만 — 재사용은 하지 않음)**
+- tool.toml `[compat]` 한 표: `compatible_from = <N>`(이 판이 출력 규칙을 바꾸지 않은 가장 옛 판) — 판 13·14·15 처럼 **더하기만인 판에서만** contract-designer 가 적고, 출력을 바꾸는 판은 `compatible_from = <자기 판>`(호환 없음).
+- **증거**: 그 판의 회귀 시험(판 13 B12·판 14·16 N9·판 15 C9)이 기존 어댑터 fixture 의 **산출 파일**(documents·records·index 샤드)이 옛 판과 바이트 같음을 보여야 `compatible_from` 을 낮게 적을 수 있음(resolved_config·manifest 의 판 번호 칸은 다름 — 대조 밖).
+- **단독 재검사**: `[measures]` 이름마다 `since = <판>` — `artifact.measures_present` 는 **산출물 manifest 의 contract_version** 으로 그때의 이름 집합을 대조(옛 산출물에 새 measure 를 요구하지 않음). 나머지 검사도 산출물 판의 규칙으로(판 13·14·15 는 기존 어댑터 규칙을 바꾸지 않으므로 지금 코드가 그대로 맞음).
+- **새 파라미터**: 더하기만인 판의 새 파라미터는 **기본값이면 params 해시에서 빠짐**(해시 = 기본값이 아닌 새 키만 더함) — 옛 run 과 params 가 같게.
+- **spine 낡음 판정**: 옛 attempt 의 `contract_version ≥ 지금 판의 compatible_from` 이면 run_key 비교에서 `contract_version`·`tool_version`·`source_digest` 를 빼고 params·inputs·rights 만 봄 → 같으면 상태 「끝남(호환 — 계약 판 N 산출물)」, `pmodel next` 가 재실행을 권하지 않음. 승인 사건·별칭(`@approved`)은 그대로.
+
+**2단계(재사용까지 — 보류, D2-0271)**
+- ingest precheck `output.by_key` 가 같은 params·같은 원천 목록(inventory digest)·`compatible_from` 이상의 완성 산출물을 재사용. 1단계보다 위험(재사용은 「같은 코드로 만든 것」이라는 지금 뜻을 넓힘)이라 1단계를 한 판 이상 써 본 뒤.
+
+**이유 한 줄**: 정체는 엄격하게 두고 「다시 돌릴 까닭이 없는 산출물」만 증거(바이트 회귀 시험)로 호환 처리해, 재현성 규칙을 바꾸지 않고 판마다 4시간 재등록을 없앰.
+
+### 20.4 이미 승인된 판 12 산출물의 지위
+
+- (b)·(c) 어느 쪽이든 **하류 입력으로 유효**(20.1). (b) 1단계가 들어가면 판 13 `[compat] compatible_from = 12` 로 적고 판 13 B12 가 증거 — 상태가 「끝남(호환)」으로 돌아옴. 단 판 13 구현 커밋이 기존 어댑터의 산출 바이트를 바꿨다면(회귀 시험 실패) 판 12 산출물은 호환이 아니고 (c) 로.
+- 판 13 은 이미 구현돼 `[compat]` 없이 올라감 → 1단계 구현 커밋이 판 13 에 `compatible_from = 12` 를 소급해 적음(B12 를 그 커밋에서 돌림).
+
+### 20.5 사람 결정(D2-0271 — Q2-135 닫힘)
+
+- (b) 1단계 확정. 2단계(재사용)는 보류 — 1단계를 한 판 이상 써 본 뒤 다시 물음.
+- 1단계 구현 전까지는 지금 동작((c)와 같음): 판 12 승인 산출물은 그대로 하류 입력으로 쓰고, 「낡음」 표시는 무시해도 됨.
+
+### 20.6 구현 단위 — (가) 구현 회차에 포함
+
+**ingest 몫**
+- `checks.py` — `artifact.measures_present` 를 산출물 manifest 의 `contract_version` 기준 이름 집합으로 대조(단독 재검사·후검사 모두).
+- `meaning.py`·`toolspec` — `[measures]` 의 `since` 를 읽어 판별 이름 집합을 만들고 사본 대조 시험이 `since` 까지 봄.
+- `params.py` — 더하기만인 판의 새 파라미터는 기본값이면 `hashed()` 에서 뺌(어느 파라미터가 「새 것」인지 = 그 파라미터의 `since`).
+- `tools/ingest/tool.toml`(contract-designer 문안 — 구현 커밋이 적용) — `[compat] compatible_from = 12`(판 13 소급), `[measures]` 이름마다 `since`(판 13 의 `ingest.json_repairs`·`ingest.qa_file_shapes` = 13, 나머지 = 그 이름이 처음 든 판 또는 일괄 12 이하 — 옛 판 산출물이 가진 키만 요구하면 됨).
+
+**spine 몫**
+- `spec.py` — tool.toml `[compat]` 읽기(`compatible_from` ≤ 자기 `contract_version` 정수, 그 밖 모양은 거부 — 없으면 지금 동작).
+- `runner.py` — 낡음 판정의 호환 갈래: 옛 attempt 의 `contract_version ≥ compatible_from` 이면 run_key 비교에서 `contract_version`·`tool_version`·`source_digest` 를 빼고 params·inputs·rights 만; 같으면 상태 `done`, 이유 「끝남(호환 — 계약 판 {old} 산출물, 지금 판 {now} 와 같은 출력 규칙)」, 재실행 안내 없음.
+- 문구 자리 — 지금 상태 이유 글(「끝남(도구 단독 실행 …)」 등)은 `runner.py` 안에 있음. 같은 자리에 두거나 cli_ko 로 옮길지는 spine 구현자가 정함(cli_ko 의 닫힌 표 시험이 있어 문구만 앞서 넣지 않음).
+
+**시험(test-engineer)**
+- ingest: 판 12 fixture 산출물이 판 13 단독 재검사 통과 · 새 파라미터 기본값 → 해시 불변, 비기본값 → 바뀜 · `since` 사본 대조.
+- spine: 호환 판에서 상태 `done`·호환 이유·재실행 안내 없음 · `compatible_from` 이 자기 판보다 크면 로드 거부 · 출력을 바꾸는 판(호환 없음)은 지금처럼 낡음.
+- 증거(음성 대조): `compatible_from` 을 낮게 적었는데 기존 어댑터의 산출 파일 바이트가 다른 변이 → 회귀 시험(B12·N9)이 실패.
+- 다른 도구: `[compat]` 없으면 동작 불변.
+
+
+---
+
+## 21. 계약 판 15 — 선언한 기록 제외(법률 벤치 중복 문항, 사람 결정 D2-0273)·표본 시간 외삽의 고정비(문안 2026-10-30 — 구현 대기)
+
+> 근거: 사람 결정 D2-0273(법률 벤치 형법 변호사시험 2019·2020 의 같은 문항 40 — 정답 엇갈림 33 은 두 해 모두 뺌, 정답 같은 7 은 이른 해 한 벌), 사람이 결함으로 확정한 표본 시간 외삽(작은 표본에서 약 8.5배 과대 ㉢ 조율자 — KoBBQ `rows:100` 환산 920초 대 `rows:2500` 환산 108초, 직접 확인 `work/ingest-ga/de/kobbq2500.log`), 문안 D2-0274(설계 범위 안). 같은 문항 40 의 실측 ㉢ 데이터 점검자 `work/ingest-ga/de/check_sample.out`(직접 확인).
+> **판 번호**: 판 14 = (나) 묶음 A(구현 중). 이 절 = **판 15**, (나) 묶음 B 는 **판 16** 으로 미룸(§19.8). 판 15 는 **더하기만** — 제외 목록이 없는 run 의 산출 바이트는 바뀌지 않음(새 파라미터 기본값 = 빈 목록 → params 해시에서 빠짐 §20.3), 외삽은 표본 산출물의 measure 값만 바뀜(전체 실행은 `extrapolated_full = null`) → `[compat] compatible_from = 12` 그대로. **산출이 바뀌는 것은 `bench_kbl` 뿐**이고 그 까닭은 params(제외 목록)가 바뀐 것 — 판 규칙이 아니라 설정 변경이라 그 run 만 새 산출물.
+
+### 21.1 기록 제외 — 선언 꼴
+
+- **자리 = sources.toml 원천 행의 새 키 `record_exclusions`**(spine `SOURCE_PASSTHROUGH` 로 파라미터에 실림 — 원천 이름·문항 번호를 코드에 두지 않음). 별도 파일 대신 행 안에 둔 까닭: 목록이 params 로 정체(derivation_key)에 바로 들어가 해시 고정 장치(`{path, sha256}`)가 필요 없고, 원천의 권리·쓰임과 한자리.
+- 꼴: `record_exclusions = [{ id = "<src_item_id>", reason = "<까닭>", decision = "D2-NNNN", pair = "<src_item_id>" }, …]`
+  - **id 꼴 확정(2026-10-30)**: 기록 id(`qa:bench_kbl:…`)가 아니라 **`src_item_id`**(`<경로>:<파일 안 위치 1부터>` — 원천 `no` 열이 아님). 까닭: 원천 쪽 이름이라 기록 id 접두 규칙이 바뀌어도 목록이 깨지지 않고, 원천 행 안에서 원천 키를 다시 적지 않음.
+  - **지은 목록**(구현 회차 데이터 몫, 2026-10-30): 40쌍 = 정답 다름 33(66 줄) + 같음 7(2020 쪽 7 줄) = 73 줄, 두 번 지어 같은 바이트 ㉢ 조율자. 사본 `work/ingest-ga/excl/record_exclusions.srcid.toml` sha256 `143896980a61ac5c7c666e84000e76cccb0fd79e78f5494c564aa4892b9281d4`(㉠ 2026-10-30 sha256sum; 73 줄·까닭 66/7·id 순 정렬도 ㉠). ~~정답 「정답없음」 기록(§18.3 표 — exclude 로 남는 것)은 목록 밖~~ — 정정(2026-10-30 표본 최종 점검 ㉢): 그 기록(`bar_exam/criminal/criminal2020.json:31`)은 정답 엇갈림 쌍이라 **목록 안**(qa 에 없음 — KBL qa 의 `answer_not_in_options` exclude 는 0). sources.toml `bench_kbl` 행에는 **주석 블록**으로 붙임 — spine 원천 키 목록에 키가 없어 지금 풀면 strict 로드가 거부(㉠) — 판 15 구현 커밋이 spine 키와 함께 풂.
+  - `id` = 그 행의 기록 `src_item_id`(§18.3 ③ — 예 `bar_exam/criminal/criminal2020.json:7`), `pair` = 같은 문항의 다른 해 기록(검증용 — 아래 precheck), `decision` = 장부 번호 꼴(`^D2-\d{4}$` — 도구는 장부를 읽지 않음).
+  - **까닭(닫힌 목록 두 값)**: `answer_conflict`(같은 문항인데 정답이 다름 — 두 기록 모두 목록에) · `duplicate_item`(같은 문항·같은 정답 — 늦은 쪽만 목록에, `pair` = 남는 이른 쪽).
+- **목록을 짓는 일**(구현 회차의 데이터 몫 — 도구가 실행 때 판정하지 않음): 두 파일의 같은 위치 기록이 「W(질문)·W(보기 글) 위치별 같음」(W = §18.3 ⑩ 정규화)인 쌍 40 을 찾아, 정답 칸이 다르면 둘 다 `answer_conflict`, 같으면 늦은 해(파일 경로의 연도 — `criminal2020`)만 `duplicate_item`. **결정적**: 같은 입력이면 같은 목록(정렬 = `id` 코드포인트 순). 목록은 sources.toml 에 적어 사람이 볼 수 있게(73 줄 = 33 × 2 + 7) — 건수가 다르면(점검 ㉢ 40·33·7 과 다름) 적기 전에 멈추고 보고.
+
+### 21.2 도구 동작
+
+- **내지 않음**: 목록의 기록은 QA 기록도 지문 문서도 내지 않음(사람 결정 「반입 산출에서 제외」 — `exclude_reason` 으로 남기지 않음). 그래서 qa_jsonl `enums.exclude_reason`·types.toml 은 바꾸지 않음. raw_files(파일 행)는 그대로.
+- **장부**: `ingest.ledger.records_excluded` 의 닫힌 키에 `declared` 를 더함(text·qa 산출물 = 그 수, raw = 0 — §12.5 보존식 그대로 닫힘).
+- **새 measure** `ingest.records_declared_excluded`(both — raw 는 0 값 dict) = `{total, by_reason{answer_conflict, duplicate_item}, by_decision{<D2-NNNN>: n}, ids[]}`(ids = 목록 그대로 정렬 — 73 개라 measure 에 둠). null ⇔ `record_exclusions` 가 빔(null 규칙 ⑬).
+- **precheck** `params.record_exclusions`(새 항목): ① 꼴(키 넷, 까닭 두 값, 결정 번호 꼴, `id` 겹침 없음, `id ≠ pair`) → 어기면 `param_invalid` ② 목록의 `id`·`pair` 가 모두 이 원천의 기록으로 있음 ③ 각 쌍의 W(질문)·W(보기) 가 같음 ④ `answer_conflict` 쌍은 정답이 다르고 두 쪽 모두 목록에, `duplicate_item` 은 정답이 같고 `pair` 는 목록에 없음 — ②~④ 를 어기면 **새 오류 `record_exclusion_unmatched`**(class `data`, exit 2, 회복: 「sources.toml 그 원천 행의 record_exclusions 가 지금 원천과 맞지 않습니다(메시지에 id·어긴 조건). 원천을 다시 반입했다면 목록을 다시 지어 고치고, 아니면 목록의 오타를 고칩니다. 다음: --precheck-only」). 표본 실행에서도 전수(문항 수천 — 비용 작음).
+- **적용 범위**: 판 15 는 `bench_items` 만(그 밖 어댑터에 값이 있으면 `param_not_applicable`) — 다른 원천에 필요해지면 그 판에서 넓힘.
+- **postcheck**: `ingest.qa_item_closure` 독립 사본이 같은 목록으로 다시 지어 대조, `ingest.ledger_closure` 에 `declared` 칸.
+
+### 21.3 하류
+
+- **pbench 평가용 목록**: 제외된 기록은 qa 산출물에 없으므로 단위가 되지 않음(§16.2 「입력 기록 전부」 — 확인). `id-registry-eval-v0` 는 새 KBL qa 산출물을 입력으로 다시 지음 — `registry.json.inputs` 의 content_id 가 바뀌어 고정 목록이 새 판(사람 승인 다시). `pbench.qa_units.by_source.bench_kbl.records` = 3,456 − 73 = 3,383(㉠ 산수 — 3,456 − 73. 「정답없음」 1 은 정답 엇갈림 쌍이라 73 안에 듦 — 그래서 KBL qa 의 exclude 기록은 0; 2026-10-30 정정).
+- **보고(eval·report 계약 안건)**: 공개 점수와 비교할 때 KBL 형법 변호사시험 2019·2020 의 문항 수가 다름(뺀 73 과 까닭)을 보고서에 밝힘 — measure `ingest.records_declared_excluded` 가 재료.
+- **겹침 검사(§19.5)**: 제외 기록은 평가 문항이 아니므로 대조 목록에도 없음(평가에 쓰지 않는 글이라 학습 쪽에 있어도 평가 오염이 아님).
+
+### 21.4 표본 시간 외삽 — 고정비를 배율 밖으로(§12.4 의 「시간」 줄을 바꿈)
+
+- **결함**: `wall_seconds = fixed_seconds + (단계 시간 − fixed_seconds) × multiplier` 에서 `fixed_seconds` 가 언어 색인 짓기뿐이라 프로세스·워커 풀 기동, 청크 계획, 첫 청크까지의 시간이 배율에 곱해짐 → 작은 표본일수록 과대.
+- **고침(판 15)**: 단계마다 두 시각을 잼 — `t0` = 단계 시작(지금 자리), `t1` = **첫 레코드를 처리하기 시작한 가장 이른 시각**(워커가 있으면 워커들이 첫 레코드를 집어 든 시각의 최솟값 — `time.monotonic()`, 리눅스에서 프로세스 사이 비교 가능한 같은 시계; 워커가 그 시각을 청크 영수증과 함께 돌려줌). `fixed_seconds = (t1 − t0)`(언어 색인은 그 안에 듦 — 따로 더하지 않음). `wall_seconds = fixed_seconds + (단계 시간 − fixed_seconds) × multiplier` 식은 그대로. 레코드가 0 인 단계는 `fixed_seconds = 단계 시간`(곱할 몫 없음).
+- **파일을 통째로 파싱하는 형식(JSON 배열·컨테이너 — `json_records`·`bench_items` 의 json)의 배율(판 15, D2-0275)**: `rows_per_file` 이 있어도 파싱은 파일 전체라 읽기 몫은 **바이트**에, 문서 짓기 몫만 **행**에 비례 — 그래서 변동 몫을 둘로 잼: `parse_seconds`(고른 파일 파싱 — `× 1/byte_ratio`)·`build_seconds`(읽은 행의 문서·기록 짓기 — `× (1/byte_ratio) × (고른 파일의 레코드 수 / 읽은 행 수)`; 고른 파일의 레코드 수는 이미 파싱해 앎). `wall_seconds = fixed_seconds + parse_seconds × (1/byte_ratio) + build_seconds × (1/byte_ratio) × q_rows`, `basis = "bytes_parse_rows_build"`(`multiplier` 칸 = 짓기 몫 배율). 지금의 행 수 일괄 환산(구매도서 표본 35초 → 전체 약 85시간 ㉢ 구현자)을 고침. parquet·jsonl(흘려 읽기)은 지금 식 그대로.
+- measure 키는 바뀌지 않음(`{basis, multiplier, fixed_seconds, wall_seconds}` — `fixed_seconds` 의 뜻만 넓어짐; `[measures]` 주석·meaning 사본 한 줄). 끝 화면·상태 파일(`run_estimate`)은 그대로 그 값을 씀.
+- **읽기 몫도 바이트로(2026-10-30 확정 D2-0276 — 구현 시도 (a) 채택)**: parquet·jsonl 도 변동 몫을 **읽기**(`× 1/byte_ratio_read` — 읽은 행 그룹·줄의 바이트 / 고른 파일 전체 바이트, 그리고 파일 비)와 **짓기**(`× 행 비`)로 가름 — JSON 통째 파싱(위 줄)과 같은 두 몫 식을 모든 형식에. 까닭: 행 그룹 하나가 큰 parquet(KoBBQ — 행 그룹 하나에 76,568 행 ㉢)는 `rows:100` 이어도 행 그룹 전체를 읽어 읽기 시간이 행이 아니라 바이트에 비례 — 그 몫에 행 배율을 곱하면 6.6배 과대(rows:100 273.5초 대 전체 40.0초 ㉢ 구현 보고). 판 11 의 행 길이 보정 `q` 식은 이 두 몫 식으로 대체(판 11 q 식 시험은 새 식으로 갱신 — 구현 몫).
+- **합격 기준(다시 정함 — D2-0276, 판 11 의 「작은 원천 넷 ±30%」·위 판 15 문안의 「두 표본 크기 ±30%」를 대체)**: **전체 실측이 있는 원천**(일반 분야 13원천 — 판 12 전체 실행 시간 `work/ingest-r5/*.time`, 평가 9행 — 판 13 전체 실행)마다 **README 권장 표본으로 판 15 코드가 낸 환산이 전체 실측의 ±30% 안**. 작은 표본에서 정확히 맞추는 것은 원리상 안 됨(고정 몫·행 그룹 단위 읽기·캐시) — 그래서 기준은 「권장 표본에서」이고, 권장 표본에서 어긋나는 원천은 **식을 고치지 않고 README 권장 표본을 키움**(운영 표의 일). 전체 실행이 1분 안인 원천은 기준에서 뺌(예상이 쓸모없는 크기 — 아래 표시로 충분).
+- **믿기 어려운 예상의 표시(하한 규칙 — 설계 범위 값)**: 표본의 **읽은 레코드 < 1,000** 이거나 **변동 몫(단계 시간 − 고정 몫) < 1초**이면 끝 화면에 한 줄 — cli_ko `[screen.run]` 새 키 `sample_estimate_unreliable = "      (이 예상은 표본이 작아 믿기 어렵습니다 — 읽은 행 {read}개·변하는 몫 {var}초. 원천별 권장 표본은 README 표)"`(구현자가 코드와 같은 커밋에 넣음 — 문구 표 시험이 키와 쓰는 코드를 함께 봄). 상태 파일 `run_estimate` 에 `reliable: true|false` 칸. 예상 값은 그대로 보임(숨기지 않음).
+- **두 번째 수정 회차의 마지막 결정**: 이 식으로도 13원천 권장 표본 기준을 못 맞추면 식을 더 고치지 않고 그 원천의 권장 표본을 키우고, 그래도 안 되면 그 원천의 끝 화면 예상을 「믿기 어려움」으로 고정 표시(README 에 까닭) — 사람에게 다시 올리지 않음.
+
+### 21.5 선언 변경 — 파일별
+
+| 파일 | 언제 | 무엇 |
+|---|---|---|
+| `recipes/police/sources.toml` `bench_kbl` | **목록을 지은 뒤**(구현 회차의 데이터 몫 — 21.1) | `record_exclusions` 73 줄. 지금은 주석 한 줄(자리 표시) |
+| spine `pmodel_core/config.py` | 판 15 구현 커밋 | `SOURCE_PASSTHROUGH`·`SOURCE_ENTRY_KEYS` 에 `record_exclusions`, `_check_source_entry` 꼴 검사(목록·키 넷) |
+| `tools/ingest/tool.toml` | 판 15 구현 커밋(판 14 커밋 뒤) | `contract_version` 15, `[compat]` 12 그대로, `[parameters]` `record_exclusions`(adapters = bench_items, 기본 빈 목록 — 해시 제외), precheck `params.record_exclusions`, 오류 `record_exclusion_unmatched`, measure `ingest.records_declared_excluded`(since 15)·null 규칙 ⑬, `extrapolated_full` 주석 |
+| `tools/ingest/src/**` | 같음 | `adapters/benchitems.py`(목록 적용), `checks.py`(precheck ②~④·postcheck), `register.py`·`hfflow.py`(t1 측정·영수증), `params.py`, `errors.py`·`meaning.py` 사본 |
+| `docs/tools/pbench.md` | 지금 | 영향 없음 확인 한 줄(§16.2 — 이 절 21.3 이 정본) |
+
+### 21.6 시험 기준(test-engineer)
+
+| # | 종류 | 무엇 |
+|---|---|---|
+| C1 | 단위 | 목록의 기록 → qa·지문 문서 없음, 장부 `declared`, measure 셈·ids 정렬 |
+| C2 | 음성 | 목록 id 가 원천에 없음 → `record_exclusion_unmatched`; 쌍의 질문이 다름 → 같은 오류; `answer_conflict` 인데 한쪽만 목록 → 같은 오류; 까닭 셋째 값·결정 번호 꼴 틀림 → `param_invalid` |
+| C3 | 단위 | 다른 어댑터에 값 → `param_not_applicable` |
+| C4 | 회귀 | 목록 없는 run(평가 8행·13원천 fixture)의 산출 바이트·params 해시가 판 14 와 같음(새 파라미터 기본값 해시 제외) |
+| C5 | 결정성 | 목록 짓기 스크립트를 두 번 → 같은 목록, 건수 40·33·7(실데이터 기계) |
+| C6 | 단위 | 외삽: 고정 몫 10초·레코드당 0.01초 합성 → 표본 100·2,500 환산이 같음(±1%), 옛 식(고정비 곱함)은 음성 대조로 과대 |
+| C7 | 단위 | 레코드 0 단계 → `fixed_seconds` = 단계 시간, 배율 몫 0 |
+| C8 | 실데이터 | 전체 실측이 있는 원천(13원천·평가 9행 중 전체 1분 넘는 것)의 README 권장 표본 환산이 실측 ±30% · KoBBQ `rows:100` 은 「믿기 어려움」 줄이 나옴(읽은 행 < 1,000) · 두 몫 식이 parquet 행 그룹 하나 원천에서 읽기 몫을 바이트로(합성 — 행 배율로 곱하지 않음) |
+| C10 | 단위 | 하한 규칙: 읽은 행 999·1,000, 변동 몫 0.99·1.0초 경계 · `run_estimate.reliable` · cli_ko 키와 쓰는 코드 짝 |
+| C9 | 호환 | 판 12·13·14 산출물이 판 15 단독 재검사 통과(`since`), spine 상태 「끝남(호환)」 |
+
+### 21.7 구현 메모 — 판 15(tool-builder, 2026-10-30)
+
+- **기록 제외**: 적용은 `hfflow.process_hf_chunk` 의 bench_items 갈래(text·qa 단계 모두 `item.rec.metadata.src_item_id` 가 목록이면 기록·지문 문서를 안 내고 영수증 `declared_ids` 에), 독립 재집계는 `benchchecks.scan(..., declared=)`. precheck 는 `checks.record_exclusion_problems` — 목록에 적힌 파일만 독립 사본(`BC.load`·`BC.expect`)으로 전수 읽음(질문·보기 글 W 정규화 위치별 같음, 정답 칸 = 정답 자리 `choice_index`, answer_conflict 쌍은 서로 pair 로 목록에, duplicate_item 의 pair 는 목록 밖). measure `records_declared_excluded` 의 text·qa 값은 **실제로 뺀 것**(표본이면 읽은 행 안 — 전체 실행이면 목록 전부), raw 는 0 값 dict, 목록이 비면 셋 다 null. 장부 `declared` 는 text·qa = 그 수·raw 0.
+- **외삽 고정비(§21.4)**: `t1` 을 **첫 레코드 처리 시작이 아니라 첫 청크 처리 시작**(워커 `TimedFn` 이 영수증 `t_first` 에 `time.monotonic()`)으로 쟀다 — 큰 단일 행 그룹 parquet(KoBBQ 76,568행)·통째 파싱 JSON 은 청크 시작~첫 레코드가 「파일 읽기」인데 이 몫은 행이 아니라 파일 바이트에 비례하고, 첫 레코드 기준으로 재면 가장 빠른 워커의 값만 고정비가 되고 나머지 워커의 읽기는 변동 몫(행 비 배율)에 들어가 크게 과대(㉠ KoBBQ 실측). 그래서 **읽기 몫 `parse_s` = 청크 시작~첫 레코드 처리를 마친 시각**을 모든 형식에서 영수증에 적고, 행 단위 표본(`rows_per_file`)이면 basis `bytes_parse_rows_build`(키 `parse_seconds`·`build_seconds` 추가, 배율은 §21.4 식 그대로 — 파싱 몫 × 1/byte_ratio, 짓기 몫 × 1/byte_ratio × 고른 파일 레코드 수/읽은 행 수). parse·build 가름은 청크 CPU 시간 비(`Σparse_s/Σchunk_s`)를 단계 변동 몫(벽시계)에 곱한 것. 계약 문안과 다른 점: ① 고정비의 t1 = 첫 청크 시작(첫 레코드 아님) ② 가름을 JSON 에만이 아니라 parquet·jsonl 에도(읽기 몫이 있으면) — 행 단위 표본이 아니면 옛 식.
+- **끝 화면 `run_estimate`**: 후검사 시간은 원천을 다시 통째로 읽으므로 basis `bytes_parse_rows_build` 에서는 짓기 몫 배율이 아니라 1/byte_ratio 를 곱함(구매도서 표본 「약 75시간」→「약 2.3시간」).
+- **합격 기준 실측(C8, ㉠ 이 기계 2026-10-30)**: KoBBQ 한 실행(raw+text+qa)의 단계 환산 합 `rows:100` 45.6초 대 `rows:2500` 27.3초(비 1.67 — ±30% 밖; 옛 식은 288초 대 41초, 비 7), 전체 실행 실측 단계 시간 합 40.0초 대비 +14%·−31%. 원인: 변동 몫이 0.05~0.1초라 표본 하나에 든 약 0.03초의 상수(청크 끝 정리·병합)가 ×394 로 증폭 — 작은 표본에서 풀 수 없는 노이즈. 단계 끝 꼬리를 고정비로 넣어 보았으나 꼬리가 행 수에 비례해(병합·쓰기) 반대로 틀어져 뺌.
+
+**D2-0276 반영(tool-builder, 2026-10-30)**: ① 읽기·짓기 가름을 모든 형식에 — 읽기 몫 비 = 청크 시작~첫 레코드 처리 시작(`parse_s`)/청크 시간의 합 비, 읽기 배율 = `1/byte_ratio` × (고른 파일 전체 바이트 / 읽은 행 그룹·줄 바이트 — `ingest.sample.row_bytes_*` 는 이제 **읽은 행 그룹 통째**의 바이트로 안분하지 않음), 짓기 배율 = `1/byte_ratio` × 고른 파일 레코드 수 / 읽은 행 수. 판 11 의 q(행 바이트) 식·basis `bytes_rowbytes_linear`·`bytes_records_linear` 은 새 산출물에서 나오지 않음(옛 산출물 검사용으로만 목록에). ② 믿기 어려움 표시: `cli.estimate_basis`·`RELIABLE_MIN_*`, 상태 파일 `run_estimate.reliable`, cli_ko `sample_estimate_unreliable`(shim 사본 `SCREEN_RUN` 과 같은 글자). ③ `register_files` 는 표본 전용 잠금 밖(`LOCKED_ADAPTERS` 에서 뺌). ④ D2-0275 ㉯ 파일 단위 실패의 셈 단위: 읽지 못함 = 1, 121 증강 번호 어긋남 = 읽은 레코드 수 전부(`info.err_records`, 독립 셈 `jsonchecks.file_parse_errors`).

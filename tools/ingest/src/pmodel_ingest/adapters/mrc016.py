@@ -24,7 +24,15 @@ ADAPTER = "mrc016"
 SUBSETS = ("span_extraction", "span_extraction_how", "tableqa", "text_entailment", "multiple_choice", "unanswerable")
 #: 같은 꼴의 다른 원천(017 뉴스 MRC — 회차 4b, ingest.md §4.6). 어댑터 이름 → (하위 닫힌 목록, 지문 doc_kind)
 SHAPES = {"mrc016": (SUBSETS, "mrc016_context"),
-          "news_mrc": (("span_extraction", "span_inference", "text_entailment", "unanswerable"), "news_mrc_context")}
+          "news_mrc": (("span_extraction", "span_inference", "text_entailment", "unanswerable"), "news_mrc_context"),
+          # 판 16(ingest.md §19.3): 151 금융·법률 MRC — 같은 읽기, 답 칸 이름이 `answer`(단수), 응답불가 없음
+          "mrc_paragraphs": (("span_extraction", "span_extraction_how", "tableqa", "text_entailment", "multiple_choice"), "mrc151_context")}
+#: 문항의 답 객체 칸 이름 — 016·017 은 `answers`, 151 은 `answer`
+ANSWER_KEY = {"mrc_paragraphs": "answer"}
+
+
+def answer_key(adapter: str) -> str:
+    return ANSWER_KEY.get(adapter, "answers")
 SPLIT_BY_PREFIX = {"TL": "train", "VL": "val"}
 _NAME = re.compile(r"^(TL|VL)_([a-z_]+)\.json$")
 KIND_BY_SUBSET = {"span_extraction": "span", "span_extraction_how": "span", "tableqa": "span", "span_inference": "span",
@@ -42,7 +50,7 @@ def parse_name(name: str, adapter: str = ADAPTER) -> tuple[str | None, str | Non
     return SPLIT_BY_PREFIX[m.group(1)], m.group(2)
 
 
-def record_ok(e: Any) -> bool:
+def record_ok(e: Any, ans_key: str = "answers") -> bool:
     """레코드(data[] 원소) 모양 — 아니면 그 레코드는 parse_error 로 센다(파일은 그대로)."""
     if not isinstance(e, dict) or not str(e.get("doc_id") or "").strip() or not isinstance(e.get("paragraphs"), list):
         return False
@@ -51,7 +59,7 @@ def record_ok(e: Any) -> bool:
                 and isinstance(p.get("qas"), list)):
             return False
         for q in p["qas"]:
-            if not (isinstance(q, dict) and str(q.get("question_id") or "").strip() and isinstance(q.get("answers"), dict)):
+            if not (isinstance(q, dict) and str(q.get("question_id") or "").strip() and isinstance(q.get(ans_key), dict)):
                 return False
     return True
 
@@ -60,8 +68,20 @@ def ctx_key(e: dict[str, Any], p: dict[str, Any]) -> tuple[str, str]:
     return (unicodedata.normalize("NFC", str(e["doc_id"])).strip(), unicodedata.normalize("NFC", str(p["context_id"])).strip())
 
 
-def ctx_hash(p: dict[str, Any]) -> str:
-    return hashlib.sha256(p["context"].encode("utf-8")).hexdigest()
+#: 표가 `context` 밖 `tbs[].table`(HTML)에 따로 있는 어댑터 — 오프셋 기준 S = `context` + 표 HTML 을 이어 붙인 것(§4.5 ⑥, 151)
+TABLE_ADAPTERS = ("mrc_paragraphs",)
+
+
+def source_text(p: dict[str, Any], adapter: str = ADAPTER) -> str:
+    """오프셋 기준 문자열 S(§4.5 ①·⑥) — 016·017 은 `context` 그대로, 151 은 `context` 뒤에 `tbs[0].table`·`tbs[1].table`… 을 구분자 없이 이음."""
+    s = p["context"]
+    if adapter in TABLE_ADAPTERS and isinstance(p.get("tbs"), list):
+        s += "".join(t["table"] for t in p["tbs"] if isinstance(t, dict) and isinstance(t.get("table"), str))
+    return s
+
+
+def ctx_hash(p: dict[str, Any], adapter: str = ADAPTER) -> str:
+    return hashlib.sha256(source_text(p, adapter).encode("utf-8")).hexdigest()
 
 
 def doc_base_id(source: str, key: tuple[str, str]) -> str:
@@ -83,11 +103,11 @@ class Rendered:
     index: PosIndex | None      # 위치 대응표(렌더 정본 text 와 한 글자라도 다르면 None — 다시 찾기만)
 
 
-def render_context(e: dict[str, Any], p: dict[str, Any], doc_id: str, doc_kind: str = "mrc016_context") -> Rendered:
+def render_context(e: dict[str, Any], p: dict[str, Any], doc_id: str, doc_kind: str = "mrc016_context", adapter: str = ADAPTER) -> Rendered:
     """지문 문서: `# <doc_title>` + 빈 줄 + context 를 §4.1 로 렌더. 오프셋 기준 S = context 원문(헤딩 몫은 대응표가 흡수)."""
     ctx = DocCtx()
     title = head(nfc(e.get("doc_title"), ctx)) or f"[{e.get('doc_id')}]"
-    S = p["context"]
+    S = source_text(p, adapter)
     body = paragraphs(clean(S, ctx), ctx)
     head_line = f"# {title}"
     text = join_blocks([head_line, body])
@@ -123,16 +143,16 @@ def keep_source(rec: dict[str, Any], field: str, source_value: str, located: str
 
 
 def qa_items(e: dict[str, Any], p: dict[str, Any], rend: Rendered, *, subset: str, split: str, source: str,
-             origin_method: str, raw_file_id: str, raw_sha256: str, origin_model: str | None = None
-             ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+             origin_method: str, raw_file_id: str, raw_sha256: str, origin_model: str | None = None, ans_key: str = "answers",
+             adapter: str = ADAPTER) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """문단 하나의 문항들 → QA 기록. 스팬·근거는 §4.5 ①~④ 로 rend.doc.text 기준 오프셋."""
-    S = p["context"]
+    S = source_text(p, adapter)
     text = unicodedata.normalize("NFC", rend.doc.text)
     dsrc = doc_src(e, p)
     side = {"offset_invalid": 0, "m_mapped": 0, "m_searched": 0, "span_failed": 0, "span_verified": 0}
     out: list[dict[str, Any]] = []
     for q in p["qas"]:
-        a = q.get("answers") or {}
+        a = q.get(ans_key) or {}
         kind = kind_of(subset, q)
         qid = unicodedata.normalize("NFC", str(q["question_id"])).strip()
         src = {**dsrc, "qa_type": q.get("qa_type"), "question_id": q.get("question_id"),

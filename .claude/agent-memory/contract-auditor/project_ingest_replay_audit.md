@@ -1,6 +1,6 @@
 ---
 name: ingest-replay-audit
-description: 2026-10-29 일반 분야 원천 수집 감사 — 판 9·10 RP1~RP13, 판 11 RP14~RP24, 판 12(D2-0256~0259 메모리 예상 제거·재검토·표식·글자 기준) RP25~RP33, 다음 RP34
+description: 2026-10-29 일반 분야 원천 수집 감사 — 판 9·10 RP1~RP13, 판 11 RP14~RP24, 판 12 RP25~RP33, 2026-10-30 판 13·14·15·pbench 3 문안(가·나) RP34~RP45, 다음 RP46
 metadata:
   type: project
 ---
@@ -39,5 +39,20 @@ metadata:
 - RP32 input_read_failed 회복 문구(tool.toml:613)·README:64 「status.json 의 failed_chunk」 — 표본은 status.sample.json, 후검사 읽기 오류는 failed_chunk 없음
 - RP33 hfdata.py:798 「qachecks 의 독립 사본」 실제는 hfflow.py:451; §17.13 ⑥ 정수 비교 vs 제품 0.5*letters(결과 같음) — 낮음
 - 통과: 표식 아홉 4곳·정규식 4사본 바이트 같음·글자 범위 같음·toolspec 같음·v12 시험 125 통과, ㉠ Nemotron 972/11,789/14,670/744·tulu 216,385→9,829/206,556 재계산 일치, prep·mix 계약 불변
+
+판 13(가)·14·15(나)·pbench 3 문안 감사(2026-10-30 — D2-0263~0265, Q2-133·134, 구현 전·시험 안 돌림):
+- RP34 Q2-134 ④/§19.7(라) 「예규·학술지 evaluate deny」 추천 = D2-0082 ② 선례(「학습만」을 deny 로 읽으면 meet 최솟값으로 체크포인트 평가·시연 막힘)·rights.py:31 meet 와 충돌 — 최우선
+- RP35 Q2-133 ① KoSimpleQA 판 = D2-0169 ③ 로 이미 닫힘(원판 1,000 판정·938 참고) — 다시 물음
+- RP36 기출 보존분 PDF 실제 7개 3,606,658 B(26-2 두 개 포함) vs ingest.md:2357·2416·2459·sources.toml:950 「5 · 2,629,415 B」
+- RP37 types.toml id_registry enums 지금 바꿈 → test_pbench_unit.py:55 실패(정적); 사본 넷인데(mix typechecks:59 포함) pbench.md §16.5·types 주석은 셋(pbench·derive·prep), §16.1 은 prep·derive·mix
+- RP38 (가) sources.toml adapter 지금 bench_items vs (나) 「구현 커밋이」 — 효과 없음(활성 run 0, test_v9_declare 는 HF_KEYS 만); §12.8 ④(ingest.md:1321)는 tool.toml 네 곳 규칙이라 근거 안 됨
+- RP39 §19.5 대조 결측: 전체 뒤 적중 처리·보고 자리·멈춤 해제 주체·짧은 줄기의 문서 쪽 방법·raw 만 행 적용·contam_short.py 가 적중 글 50자 출력·contam.py 가 corpus 원본 직접 읽음
+- RP40 pbench §16.3 regroup_unit 네 키 중 case_key·context_hash 의 record 처리 없음(KoBBQ 템플릿 context 로 뭉칠 위험), doc_id 키 뜻 바뀜(config:511)
+- RP41 id-registry-eval-v0 purpose=wiring(사전 등록 대상 아님) 인데 (나) 대조의 「고정 기준」 · 「경찰 문서 4종」(pbench:366·recipe:773·D2-0263) vs §19 3종+DOAJ 제외
+- RP42 §19.6 「17 run 주석 풀기 기존 outputs 이름 그대로」 — 주석 블록 있는 것 9~10, outputs 없는 8(civil·114·mrc151·rag·rlhf·public_complaint·gutenberg·empathy); recipe:204 rlhf 「text 만 안 적음」 낡음
+- RP43 §19.4 층화: 민원 glob 1개(층화 효과 없음·열 셋 변형 표본 보장 없음), 119 는 패턴 다섯(txt 포함)
+- RP44 권리 비대칭: KCI·DOAJ evaluate poc_only [해석](sources:1458·1475) 은 (라)와 같은 구조인데 안 물음; RLHF 권리 train·evaluate allow 그대로; D2-0265 ①·§19.8 A 가 대기 중 (다)(마)를 이미 넣음
+- RP45 잔재: status.md 에 D2-0262~0265·Q2-133·134 없음, config:142·144 「300문항·reserve 300」, config:142 「어댑터 대기(회차 4d)」, D2-0263 「(나) 계약 절(뒤 회차)」, 9.2만 재계산 92,675(고유 90,395), ingest.md:3 「지금 계약 판 7」·pbench.md:1 「계약 판 1」
+- 통과: 목차 앵커·표 열 수·§참조, 판 번호 계획(13→14→15·pbench 2→3, 상수 12·2), §18.1 파일·행 수(KCL·KoBBQ·KMMLU·IFEval ㉠), 11모양·17행·21원천 산수, 「과제 안 평가용 RAG」 49 삭제·0 남음, 추가 types 줄 도메인 어휘 0, run_key 에 types.toml 없음, 레시피 _target_·latest·env 0
 
 **Why:** 조율자는 바뀐 축만 다시 부른다. **How to apply:** 재감사 때 위 줄만 grep 으로 다시 확인. [[feedback-persist-finding-ids]]

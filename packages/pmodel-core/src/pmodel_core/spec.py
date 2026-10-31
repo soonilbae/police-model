@@ -315,6 +315,7 @@ class ToolDecl:
     #: `[parameters]` 의 키(파라미터 이름) — spine 이 넣는 파라미터(R6 register_only)가 선언에 있는지 본다.
     parameters: tuple[str, ...] = ()
     limit_doc: str | None = None    # [parameters].limit 의 doc — 표본 옵션의 뜻을 화면에(vertical-slice §A3)
+    compatible_from: int | None = None   # [compat].compatible_from — 이 판 이상의 옛 산출물은 도구 판·코드 판이 달라도 「끝남(호환)」(runner 낡음 판정)
     sample_rows: bool = False      # [parameters].sample 이 행 단위(rows_per_file)를 받는 선언인가 — 표본 옵션 안내 글자만 정함(받는지 거르는 일은 도구 precheck)
     # ── spine 실행 쪽이 읽는 선언(노출만, 해석은 읽는 모듈) ──
     tool_version: str | None = None
@@ -564,7 +565,8 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
                                 c.get("carries_rights") is True, act if act in RIGHT_ACTIONS else None, c.get("many") is True,
                                 _strs(cmds), tuple((k, v) for k, v in acts.items() if v in RIGHT_ACTIONS)))
     errs, cv = doc.get("errors") or {}, t.get("contract_version")
-    return {"tool_version": t.get("version"), "contract_version": cv if type(cv) is int else None,
+    cf = _compat_from(doc.get("compat"), cv, problems)
+    return {"compatible_from": cf, "tool_version": t.get("version"), "contract_version": cv if type(cv) is int else None,
             **{k: t.get(k) for k in ("determinism", "seeded", "entry", "params_model", "image")},
             **{k: _strs(t.get(k)) for k in ("commands", "dev_commands", "cache_ignore")},
             "source_include": _strs((doc.get("source") or {}).get("include")), "run_protocol": proto, "approval_param": ap,
@@ -572,6 +574,17 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
             "measures": _strs((doc.get("measures") or {}).get("names")),
             "errors": {k: v for k, v in errs.items() if isinstance(v, Mapping)} if isinstance(errs, Mapping) else {},
             "consume_decls": tuple(cons)}
+
+
+def _compat_from(compat: Any, cv: Any, problems: list[str]) -> int | None:
+    """tool.toml `[compat] compatible_from = N` — 출력 규칙을 바꾸지 않은 가장 옛 계약 판. 정수 1 이상이고 자기 contract_version 이하여야 한다. 없으면 None(호환 없음)."""
+    if compat is None:
+        return None
+    n = compat.get("compatible_from") if isinstance(compat, Mapping) else None
+    if not isinstance(compat, Mapping) or set(compat) != {"compatible_from"} or type(n) is not int or n < 1 or (type(cv) is int and n > cv):
+        problems.append(f"[compat] 은 compatible_from = <1 이상 정수, 자기 contract_version({cv!r}) 이하> 하나만 받음 (값 {compat!r})")
+        return None
+    return n
 
 
 def _takes_rows(sample_decl: Any) -> bool:

@@ -618,6 +618,8 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
                 f" — 도구가 알린 실패 {te[0]}: {te[1]}" if te else "")
         elif not full and completed_outputs(bundle, stage, plan.run_id, sample=so):
             st, why = "done", "끝남(도구 단독 실행 — spine 실행 기록 없음)"   # 규약 전 도구(§5.0 ④)의 status.json 을 읽기만
+        elif done and (cw := _compat_why(bundle.tools[plan.tool], done[-1].plan.get("components") or {}, plan.components)):
+            st, why = "done", cw      # 호환 갈래(ingest.md §20.3 1단계) — 재실행 안내 없음·승인 사건·별칭 그대로. 승인 값 판정도 이미 끝난 run 이라 건너뜀
         elif gap:      # 전체 실행 승인 값이 비었음 — 완료 전체 attempt 가 없을 때만 여기까지 옴(§5.18.5)
             st, why = "awaiting_approval", f"사람 승인 대기: 전체 실행 승인 값이 비었음(설정 키 {gap[0].where}) — 표본 " + ("있음" if gap[1][0].startswith("pmodel show") else "없음")
             ss.gap.append(gap[0])
@@ -649,6 +651,21 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
                 "decision": ["pmodel decide", *(decide_line(i) for i in items)]}.get(ss.state, [])
     ss.next = list(dict.fromkeys([*ss.next, *chain]))
     return ss
+
+
+#: 호환 판정에서 비교 밖인 run_key 성분 — 도구·코드 판(출력 규칙이 같다고 도구가 `[compat]` 로 보증한 범위)
+_COMPAT_SKIP = ("contract_version", "tool_version", "source_digest")
+
+
+def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
+    """옛 완료 attempt 가 「호환」이면 상태 이유 글, 아니면 None. 호환 = 도구가 `[compat].compatible_from` 을 적었고, 옛 attempt 의 계약 판이
+    compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음."""
+    cf, ov, nv = getattr(decl, "compatible_from", None), old.get("contract_version"), new.get("contract_version")
+    if cf is None or type(ov) is not int or type(nv) is not int or not cf <= ov <= nv:
+        return None
+    if {k: v for k, v in old.items() if k not in _COMPAT_SKIP} != {k: v for k, v in new.items() if k not in _COMPAT_SKIP}:
+        return None
+    return f"끝남(호환 — 계약 판 {ov} 산출물, 지금 판 {nv} 와 같은 출력 규칙)"
 
 
 def _sample_chain(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected, ss: StageResult) -> list[str]:

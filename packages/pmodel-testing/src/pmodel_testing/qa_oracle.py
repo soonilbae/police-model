@@ -250,10 +250,11 @@ def _origin_review_problems(o: dict[str, Any], en: dict[str, Any]) -> list[str]:
 
 def _label_exempt(o: dict[str, Any], docs: dict[str, dict[str, Any]] | None) -> bool:
     """D2-0113 ①(types.toml qa_jsonl 필드 규약): kind = label 이고 doc_ref.resolved 이며 그 문서가 같은 실행 text 산출물에
-    있고 제외되지 않았으면 질문·지시가 없어도 됨. text parent 가 없으면(docs = None) 문서를 확인할 수 없어 예외 아님."""
+    있고 제외되지 않았으면 질문·지시가 없어도 됨. 판 16(D2-0277 ②): kind = summary 도 같음(요약 대상이 그 문서 — 과제 문장은 derive 가 지음).
+    text parent 가 없으면(docs = None) 문서를 확인할 수 없어 예외 아님."""
     dr = o.get("doc_ref")
     if (
-        o.get("kind") != "label"
+        o.get("kind") not in ("label", "summary")
         or not isinstance(dr, dict)
         or dr.get("resolved") is not True
         or docs is None

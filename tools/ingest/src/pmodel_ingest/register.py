@@ -34,7 +34,20 @@ import zstandard
 from . import __version__, chunkerr, hfflow, ledger, rawfiles, source_set
 from ._vendor import keyindex
 from ._vendor import manifest as M
-from .adapters import admrul, hfdata, law, lawqa, mrc016, p019, p115, precedent, trustbench
+from .adapters import (
+    admrul,
+    benchitems,
+    hfdata,
+    jsonqa,
+    jsonrec,
+    law,
+    lawqa,
+    mrc016,
+    p019,
+    p115,
+    precedent,
+    trustbench,
+)
 from .adapters.boxtable import FALLBACK_REASONS
 from .adapters.common import FOREIGN_KEYS, DocOut, deep_nfc, nfc_class, render_meta
 from .meaning import MEASURES_MEANING
@@ -49,7 +62,7 @@ from .shards import (
 )
 
 TOOL = "ingest"
-CONTRACT_VERSION = 12          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
+CONTRACT_VERSION = 16          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
 ENGINE = "builtin"
 BOX_THRESHOLD = 0.9          # 괘선 표 열 일치 임계(v1 사람 결정 2026-08-30 값). config.yaml 후보로 보고
 JSON_FILES_PER_CHUNK = 250
@@ -187,7 +200,7 @@ def read_index(path: Path) -> list[dict[str, Any]]:
 
 MRC_ADAPTERS = mrc016.SHAPES.keys()   # 016 꼴 원천(mrc016·news_mrc)
 #: 빈 응답 스텁(Open API 응답)이 있을 수 없는 배포본 원천 — 문구 휴리스틱을 쓰지 않음(회차 4b: 형사 QA 본문 「일치하는 … 없습니다」 오탐 ㉠ 1건)
-NO_STUB_ADAPTERS = ("aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc")
+NO_STUB_ADAPTERS = ("aihub_criminal", "aihub_admin", "p019", "trustbench", "news_mrc", "mrc_paragraphs")
 STUB_PHRASES = ("일치하는 판례가 없습니다", "일치하는 법령이 없습니다", "일치하는 행정규칙이 없습니다")
 
 
@@ -215,6 +228,31 @@ def check_record_file(adapter: str, path: str) -> tuple[int, str, str, str | Non
     info: dict[str, Any] = {"records": 1, "record_errors": 0, "subset": None, "split": None}
     name = unicodedata.normalize("NFC", p.name)
     try:
+        if adapter == benchitems.ADAPTER:
+            # 계약 판 13(§18.3 ①②⑨): 문항 파일 = json·jsonl·parquet(JSON 은 삼중 따옴표만 고쳐 읽음), 그 밖(시험지·정답 PDF)은 레코드 0 인 등록 전용 파일.
+            # 하위 이름은 원천 공통 접두가 필요해 호출자(build_raw_entries·raw_triage_recheck)가 붙임
+            ff = benchitems.file_facts(p)
+            info.update({"records": ff["records"], "split": ff["split"], "shape": ff["shape"], "non_item": ff["non_item"],
+                         "repair_strings": ff["repair_strings"]})
+            err = ff["err"]
+            return size, sha, magic, err, None, _err_info(info, err)
+        if adapter == jsonrec.ADAPTER:
+            # 계약 판 14(§19.2): 파일 하나를 통째로 파싱해 모양(표 안 셋)·레코드 수·증강 유형을 정함. split·subset 은 경로 접두가 필요해 호출자가 채움
+            jf = jsonrec.json_facts(p)
+            info.update({"records": jf["records"], "shape": jf["shape"], "aug_type": jf["aug_type"], "shape_err": jf["shape_err"],
+                         "err_records": jf["err_records"]})
+            err = jf["err"]
+            return size, sha, magic, err, None, _err_info(info, err)
+        if adapter in jsonqa.ADAPTERS:
+            # 계약 판 16(§19.2·§19.3): 파일 하나를 통째로 파싱해 모양·행 수를 정함(초안 txt 는 읽지 않음). split 은 경로 접두가 필요해 호출자가 채움
+            qf = jsonqa.facts(p, adapter)
+            info.update({"records": qf["records"], "shape": qf["shape"], "subset": qf["subset"], "shape_err": qf["shape_err"], "non_item": qf["non_item"]})
+            return size, sha, magic, qf["err"], None, _err_info(info, qf["err"])
+        if adapter == jsonrec.REGISTER_ADAPTER:   # 판 14(§19.3): 파일을 raw 행으로만 — 레코드 수는 셈만, 깨진 JSON 은 파일째 parse_error
+            rf = jsonrec.register_facts(p)
+            info["records"] = rf["records"]
+            err = rf["err"]
+            return size, sha, magic, err, None, _err_info(info, err)
         if adapter in hfdata.HF_ADAPTERS:
             # 계약 판 9(§14.2·§14.3): 레코드 수 = parquet 꼬리의 행 수·jsonl 비지 않은 줄·JSON 배열 길이(행을 읽지 않음 — 등록만 원천도 같음),
             # 하위·split = 파일 이름·열 집합. 행 단위 문제(선호 쌍 턴 모양 등)는 text·qa 단계가 records_parse_error 로 셈
@@ -290,16 +328,37 @@ def check_record_file(adapter: str, path: str) -> tuple[int, str, str, str | Non
                     err = "최상위 data 가 목록이 아님"
                 else:
                     info["records"] = len(recs)
-                    info["record_errors"] = sum(1 for e in recs if not mrc016.record_ok(e))
+                    bad = [i for i, e in enumerate(recs) if not mrc016.record_ok(e, mrc016.answer_key(adapter))]
+                    info["record_errors"], info["record_error_pos"] = len(bad), bad   # 위치는 행 단위 표본(판 16)에서 앞 M 개 안의 것만 세려고
     except Exception as e:  # noqa: BLE001 — 깨진 레코드는 멈출 일이 아니라 표시할 일(§2.1)
         err = f"{type(e).__name__}: {str(e)[:200]}"
     return size, sha, magic, err, (current if err is None else None), _err_info(info, err)
 
 
 def _err_info(info: dict[str, Any], err: str | None) -> dict[str, Any]:
-    if err is not None:
+    if err is not None and not info.get("err_records"):   # err_records(판 15 ㉯): 파일은 읽었고 레코드 수를 앎 — 그 수 전부가 parse_error
         info["records"], info["record_errors"] = 1, 0
     return info
+
+
+def aug_excluded(params: RegisterParams, info: dict[str, Any]) -> bool:
+    """판 14(§19.2 ④·§11.6 ⑨): 증강 유형이 허용 목록(augmentation_types_allowed) 밖인 info_list_contents 파일 = 등록만(raw register_only). 목록이 없으면 거르지 않음."""
+    allowed = params.augmentation_types_allowed
+    return allowed is not None and info.get("shape") == "info_list_contents" and info.get("aug_type") not in allowed
+
+
+def jsonrec_head_scan(paths: list[Path], corpus: Path, workers: int, adapter: str = jsonrec.ADAPTER) -> list[tuple[str, str]]:
+    """고르지 않은 파일의 모양 훑기(머리만) — [(경로, 사유)]: 모양이 표 밖인 파일. 읽지 못한 파일(깨짐)은 등록하지 않으므로 여기서 보지 않음."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(p: Path) -> tuple[str, str] | None:
+        r = jsonrec.head_shape(p) if adapter == jsonrec.ADAPTER else jsonqa.head_shape(p, adapter)
+        if r["shape"] is None and r["err"] is None:
+            return rawfiles.rel_nfc(p, corpus), f"머리의 최상위 꼴·첫 레코드 키가 {adapter} 모양 표(ingest.md §19.2·§19.3) 밖"
+        return None
+
+    with ThreadPoolExecutor(max_workers=max(4, min(32, workers * 2))) as ex:
+        return [x for x in ex.map(one, paths) if x]
 
 
 def out_of_scope(params: RegisterParams, subset: str | None) -> bool:
@@ -308,8 +367,8 @@ def out_of_scope(params: RegisterParams, subset: str | None) -> bool:
     return bool(oos) and ("all" in oos or (subset is not None and subset in oos))
 
 
-def raw_record_triage(params: RegisterParams, err: str | None, current: str | None, subset: str | None = None
-                      ) -> tuple[list[str], str | None]:
+def raw_record_triage(params: RegisterParams, err: str | None, current: str | None, subset: str | None = None,
+                      non_item: bool = False) -> tuple[list[str], str | None]:
     """텍스트 원천 파일 행의 (flags, exclude_reason). 판정 순서 빈 응답 스텁 → 파싱 실패 → 연혁 판 → 범위 밖(앞의 것이
     붙으면 뒤는 보지 않음, §3·§5). 연혁 판 = history_versions = register_only 이고 원천 현행여부 = N. 범위 밖 =
     out_of_scope_mode = register_only 이고 그 파일의 하위가 out_of_scope_subsets 안(include 면 raw 표시 없이 문서·QA 에 flag).
@@ -323,6 +382,8 @@ def raw_record_triage(params: RegisterParams, err: str | None, current: str | No
         return ["response_stub"], "response_stub"
     if err:
         return ["parse_error"], None
+    if non_item:   # 계약 판 13(§18.3 ⑨): 문항 파일이 아닌 파일(기출 시험지·정답 PDF) — 등록만, 문항 0
+        return ["register_only"], "register_only"
     if subset is not None and subset in params.register_only_subsets:
         return ["register_only"], "register_only"
     if params.history_versions == "register_only" and current == "N":
@@ -333,7 +394,35 @@ def raw_record_triage(params: RegisterParams, err: str | None, current: str | No
 
 
 def _check_record_job(job: tuple[str, str]) -> tuple[int, str, str, str | None, str | None, dict[str, Any]]:
-    return check_record_file(*job)
+    t = time.monotonic()   # 판 15(§21.4): 이 파일을 처리하기 시작한 시각 — raw 단계의 첫 처리 시각(고정비)을 위해 info 에 실음(register 가 꺼냄)
+    r = check_record_file(*job)
+    r[5]["_t"] = t
+    return r
+
+
+class TimedFn:
+    """워커에 넘기는 청크 함수의 래퍼(판 15 §21.4) — 청크 처리를 시작한 시각(time.monotonic, 프로세스 사이 비교 가능)을 영수증 `t_first` 에(청크 함수가 첫 레코드 시각을 적었으면 그것), 청크 처리 시간을 `chunk_s` 에 실어 돌려줌.
+    단계의 고정비 fixed_seconds = (영수증 t_first 의 최솟값 − 단계 시작). 파일 통째 파싱 시간(`parse_s`)은 청크 함수가 스스로 적음."""
+
+    def __init__(self, fn: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        self.fn = fn
+
+    def __call__(self, job: dict[str, Any]) -> dict[str, Any]:
+        t = time.monotonic()
+        t_cpu = time.perf_counter()
+        res = self.fn(job)
+        if res.get("t_first") is None:   # 청크 함수가 첫 레코드 처리 시작 시각을 적지 않았으면(법령·판례·QA 원천 등) 청크 처리 시작 시각
+            res["t_first"] = t
+        res["chunk_s"] = time.perf_counter() - t_cpu
+        return res
+
+
+def stage_fixed_seconds(t_firsts: Any, m0: float, wall: float, records: int) -> float:
+    """판 15(§21.4) fixed_seconds = 단계 시작~첫 레코드 처리 시작의 가장 이른 시각(m0 보다 이른 값 = 재개로 건너뛴 옛 영수증은 무시). 레코드 0 단계·시각이 없으면 단계 시간 전체."""
+    if records <= 0:
+        return wall
+    ts = [t for t in t_firsts if t is not None and t >= m0]
+    return min(max(min(ts) - m0, 0.0), wall) if ts else wall
 
 
 # ── partial(청크·receipt) ───────────────────────────────────────────────
@@ -389,6 +478,14 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
     parse_err: dict[str, str] = {}
     recs: Counter = Counter()  # 레코드 수지(both): read·parse_error·history·out_of_scope·register_only
     rows_m = (params.sample or {}).get("rows_per_file") if params.sample else None   # 판 9 §14.4 — 고른 파일마다 앞 M 레코드만 읽음
+    bench_prefix = (hfdata.common_prefix(params.inputs) if params.adapter in (benchitems.ADAPTER, jsonrec.ADAPTER, jsonrec.REGISTER_ADAPTER,
+                                                                           *jsonqa.ADAPTERS) else "")
+    t_firsts: list[float | None] = []   # 판 15(§21.4): raw 단계의 파일 처리 시작 시각(워커)
+    shape_errs: list[tuple[str, str]] = []   # 판 14(§19.2 ①): 모양이 표 밖인 파일 — 원천의 문제라 input_schema_mismatch 로 멈춤(파일 단위 parse_error 아님)
+    if params.adapter in (jsonrec.ADAPTER, jsonqa.ADAPTER_QA, jsonqa.ADAPTER_DIALOGUE) and len(files) < len(located):
+        picked = set(files)   # 표본 실행에서도 열 판정은 location 의 모든 파일 — 고르지 않은 파일은 머리만 읽는 훑기(§19.4)
+        shape_errs += jsonrec_head_scan([p for p in located if p not in picked], corpus, env.workers, params.adapter)
+    repairs: Counter = Counter()   # 판 13: measure ingest.json_repairs 재료 — 삼중 따옴표를 고쳐 읽은 JSON 파일 수·바꾼 글 수
     n_chunks = (len(files) + RAW_FILES_PER_CHUNK - 1) // RAW_FILES_PER_CHUNK
     for ci in range(n_chunks):
         sl = slice(ci * RAW_FILES_PER_CHUNK, (ci + 1) * RAW_FILES_PER_CHUNK)
@@ -403,7 +500,7 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                         with ProcessPoolExecutor(max_workers=env.workers) as ex:
                             res = list(ex.map(_check_record_job, jobs, chunksize=32))
                     else:
-                        res = [check_record_file(*j) for j in jobs]
+                        res = [_check_record_job(j) for j in jobs]
                 except OSError as e:
                     raise chunkerr.InputReadError(f"{type(e).__name__}: {e}") from e
                 r = part.complete(name, sig, {"rows": [[rel, *x] for rel, x in zip(rels[sl], res, strict=True)]}, [])
@@ -414,17 +511,35 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                                     e, {"total": n_chunks, "reused": reused_n, "completed": ci - reused_n, "cancelled": n_chunks - ci - 1}) from e
             env.log(f"  raw 레코드 파일 청크 {ci + 1}/{n_chunks}")
         for (rel, size, sha, magic, err, current, info), disk in zip(r["rows"], files[sl], strict=True):
+            t_firsts.append(info.pop("_t", None))   # 판 15(§21.4)
             e = rawfiles.base_entry(rel, params.source, "record", size, sha, magic)
             disk_rel = disk.relative_to(corpus).as_posix()
             if disk_rel != rel:
                 e["path_on_disk"] = disk_rel
+            if params.adapter == benchitems.ADAPTER and not info.get("non_item"):   # 판 13 §18.3 ④: 하위 = 원천 공통 접두를 뗀 경로에서 확장자를 뗀 것
+                info["subset"] = benchitems.subset_of(hfdata.rel_of(rel, bench_prefix))
+                if info.get("repair_strings"):
+                    repairs["files"] += 1
+                    repairs["strings"] += int(info["repair_strings"])
+            if params.adapter in jsonqa.ADAPTERS:   # 판 16: split = 경로 성분 접두(TS_·TL_·VS_·VL_·training(·validation()
+                info["split"] = jsonqa.split_of(hfdata.rel_of(rel, bench_prefix))
+                if info.get("shape_err"):
+                    shape_errs.append((rel, info["shape_err"]))
+            if params.adapter in (jsonrec.ADAPTER, jsonrec.REGISTER_ADAPTER):   # 판 14: split = 경로 성분의 TS_·TL_·VS_·VL_ 접두, 하위(구매도서꼴) = 첫 디렉터리
+                rp = hfdata.rel_of(rel, bench_prefix)
+                info["split"] = jsonrec.split_of(rp)
+                if info.get("shape") == "paragraph_sentences":
+                    info["subset"] = jsonrec.book_subset(rp)
+                if info.get("shape_err"):
+                    shape_errs.append((rel, info["shape_err"]))
             if info.get("split"):
                 e["origin"]["split"] = info["split"]
             if params.split_index is not None:   # §12.6 — 반입 기록의 split 이 어댑터 규칙(파일 이름 등)보다 앞섬
                 sp = source_set.split_for(rel, split_map, params)
                 if sp is not None:
                     e["origin"]["split"] = sp
-            fl, reason = raw_record_triage(params, err, current, info.get("subset"))
+            fl, reason = raw_record_triage(params, err, current, info.get("subset"),
+                                           non_item=bool(info.get("non_item")) or aug_excluded(params, info))
             tot_n = int(info.get("records", 1))
             rec_n = min(tot_n, rows_m) if rows_m else tot_n   # 읽은 레코드(행 단위 표본이면 앞 M 개까지)
             recs["read"] += rec_n
@@ -432,9 +547,10 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
             if reason == "register_only":   # 그 파일의 레코드 수 전부(스텁·파싱 실패 파일도 지금 셈법대로 1)
                 recs["register_only"] += rec_n
             elif err and err != "response_stub":
-                recs["parse_error"] += 1
+                recs["parse_error"] += rec_n if info.get("err_records") else 1
             elif not err:
-                recs["parse_error"] += int(info.get("record_errors", 0))
+                pos = info.get("record_error_pos")
+                recs["parse_error"] += (sum(1 for i in pos if i < rows_m) if (pos is not None and rows_m) else int(info.get("record_errors", 0)))
             if reason == "noncurrent_version":
                 recs["history"] += 1
             elif reason == "out_of_scope":
@@ -445,6 +561,9 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
             if err:  # 빈 응답 스텁·파싱 실패 — 문서를 내지 않음(연혁 판 제외는 parse_err 가 아니라 raw 행의 exclude_reason)
                 parse_err[e["id"]] = err
             entries.append(e)
+    if shape_errs:
+        raise IngestError("input_schema_mismatch", f"{params.adapter} 모양 표(ingest.md §19.2·§19.3) 밖의 파일 {len(shape_errs)}개 — 예 {shape_errs[0][0]}: {shape_errs[0][1]}", 2,
+                          [f"{r}: {w}" for r, w in shape_errs[:20]])
     row_bytes = None   # 판 11(§12.4): 행 길이 보정의 자 — 행 단위 표본(rows_per_file)에서 parquet 행 그룹 메타데이터·jsonl 줄 바이트(JSON 배열은 못 잼)
     if rows_m and params.adapter in hfdata.HF_ADAPTERS:
         got = [x for x in (hfdata.row_bytes(pp, rows_m) for pp in files) if x is not None]
@@ -457,6 +576,9 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                                                                      "register_only")},
                              "route_assignment": params.route_assignment,
                              "relevance_meta": params.relevance_meta,
+                             "t_firsts": t_firsts,
+                             "json_repairs": ({"files": repairs["files"], "strings": repairs["strings"]}
+                                              if params.adapter == benchitems.ADAPTER else None),
                              "meta_join": None}
     # ── 경로 배정(§13.2) — police_pdf·kci_meta ────────────────────────────
     if params.route_assignment == "by_canonical_format":
@@ -540,7 +662,8 @@ def records_measures(rc: dict[str, int], params: RegisterParams) -> dict[str, An
         "ingest.records_out_of_scope_excluded": rc["out_of_scope"] if params.out_of_scope_subsets else None,
         # 판 7 null 닫힌 목록 ⑧: register_only = false 이고 register_only_subsets = [] 면 재지 않음
         "ingest.records_register_only_excluded": (rc.get("register_only", 0)
-                                                  if params.register_only or params.register_only_subsets else None),
+                                                  if params.register_only or params.register_only_subsets
+                                                  or params.augmentation_types_allowed is not None else None),   # 판 14: 증강 거름도 파일을 등록만 하게 함
         # 판 10 null 닫힌 목록 ⑨: languages_allowed = null 이면 재지 않음. raw 는 언어를 보지 않고 넘기므로 0
         "ingest.records_language_register_only": 0 if params.languages_allowed is not None else None,
     }
@@ -680,7 +803,7 @@ def finalize_doc(d: DocOut, *, source: str, adapter: str, raw_id: str, raw_sha: 
     if join_vals is not None:
         src.update(join_vals)
     meta: dict[str, Any] = {
-        "render": render_meta(adapter),
+        "render": d.render or render_meta(adapter),
         "doc_kind": d.doc_kind,
         "raw_file_id": raw_id,
         "raw_sha256": raw_sha,
@@ -866,7 +989,7 @@ def run_text_chunks(jobs: list[tuple[str, dict[str, Any]]], part: Partial, env: 
                     sig_src: Callable[[dict[str, Any]], Any] | None = None, label: str = "text") -> list[dict[str, Any]]:
     """묶음(청크)을 돌려 영수증을 모음. 계약 판 12(§17.3 ①): 영수증은 **끝나는 순서대로** 씀(조립은 jobs 순서 — 출력 바이트 불변),
     묶음 하나가 예외로 끝나면 아직 시작하지 않은 묶음을 모두 취소하고 돌던 묶음은 끝나기를 기다려(죽이지 않음) 영수증을 쓴 뒤 이름 있는 오류로 실패."""
-    fn = fn or process_chunk
+    fn = TimedFn(fn or process_chunk)
     receipts: dict[str, dict[str, Any]] = {}
     todo: list[tuple[str, dict[str, Any], str]] = []
     for name, job in jobs:
@@ -1053,7 +1176,7 @@ class Result:
     failures: list[str] = field(default_factory=list)
 
 
-QA_ADAPTERS = ("p115", "mrc016", "news_mrc", "aihub_criminal", "aihub_admin", "p019", "trustbench")   # QA 어댑터(text·qa 단계는 qaflow)
+QA_ADAPTERS = ("p115", "mrc016", "news_mrc", "mrc_paragraphs", "aihub_criminal", "aihub_admin", "p019", "trustbench")   # QA 어댑터(text·qa 단계는 qaflow)
 
 
 def _reuse(env: Env, kind: str, role: str, name: str, key: str, res: Result) -> Path | None:
@@ -1116,6 +1239,7 @@ def run(params: RegisterParams, env: Env) -> Result:
 
     os.environ.update(OFFLINE_ENV)  # env.offline — 워커 프로세스까지 오프라인으로
     t0 = time.time()
+    m0 = time.monotonic()   # 판 15(§21.4): 단계 시작(raw)
     res = Result()
     if env.inventory is None:
         env.inventory = source_set.inventory(params, env.corpus)
@@ -1136,6 +1260,8 @@ def run(params: RegisterParams, env: Env) -> Result:
         entries.sort(key=lambda e: e["id"])
         meas = raw_measures(entries, facts, dup_groups, params=params)
         meas.update(records_measures(facts["records"], params))
+        meas["ingest.json_repairs"] = facts["json_repairs"]   # 판 13(both): bench_items 만 값, 그 밖은 null
+        meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, [])   # 판 15(both): raw 는 0 값 dict, 목록이 비면 null
         meas["ingest.ledger"] = ledger.build(
             ledger.file_fields(located=facts["files_located"], registered=facts["input_files"], junk=record_junk(entries)),
             meas, record_stubs(entries), emitted=None, units={})
@@ -1151,7 +1277,9 @@ def run(params: RegisterParams, env: Env) -> Result:
         raw_meas_full = {**{k: None for k in checks.MEASURE_NAMES}, **meas,
                          "ingest.input_files": facts["input_files"], "ingest.input_bytes": facts["input_bytes"],
                          "ingest.sample": facts["sample"], "ingest.peak_rss_mb": rss,
-                         "ingest.extrapolated_full": ledger.extrapolate(facts["sample"], wall_raw, stage="raw"),
+                         "ingest.extrapolated_full": ledger.extrapolate(
+                             facts["sample"], wall_raw, stage="raw",
+                             fixed_seconds=stage_fixed_seconds(facts["t_firsts"], m0, wall_raw, int(facts["records"]["read"]))),
                          "ingest.wall_seconds": wall}  # 그 산출물을 만든 단계(raw)의 시간
         write_json(w.path / M.MEASURES_NAME, dict(sorted(raw_meas_full.items())))
         write_meaning(w.path)
@@ -1223,16 +1351,20 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     from . import checks, qaflow
 
     t1 = time.time()
+    m1 = time.monotonic()
     parse_err = _excluded_record_files(raw_entries)
     part = Partial(partial_root / text_key.split(":")[1], "text")
     if params.adapter in hfdata.HF_ADAPTERS:   # 계약 판 9 — (파일, 레코드 구간) 청크
         files = hfflow.plan(params, env.corpus, raw_entries)
-        registry = hfflow.id_registry(params, files)
+        registry = hfflow.id_registry(params, files, workers=env.workers)
+        if params.adapter == jsonrec.ADAPTER:
+            env.log(f"  재배열 판 중복 {registry['stats']['duplicate_records']}건, 겹친 id {sum(len(v) for v in registry['dups'].values())}건")
         jobs = hfflow.jobs_for("text", params, files, part.dir, registry)
         receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk)
     elif params.adapter in QA_ADAPTERS:
         plan = qaflow.plan_files(params, env.corpus, raw_entries)
-        reg = qaflow.mrc016_registry(params.source, plan, env.workers) if params.adapter in MRC_ADAPTERS else None
+        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"))
+               if params.adapter in MRC_ADAPTERS else None)
         jobs = qaflow.jobs_for("text", params, plan, part.dir, reg)
         receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig)
     else:
@@ -1265,13 +1397,18 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     write_sharded(w.path / "documents", tap(docs_iter), DOCS_PER_SHARD, allow_empty=True)
     wall_text = time.time() - t1   # 외삽에는 반올림 전 값
     meas = text_measures(receipts, mst, raw_entries, raw_meas, wall_text, params)
+    declared_ids = [i for r in receipts for i in r.get("declared_ids", [])]   # 판 15
+    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids)
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
-        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"documents": meas["ingest.documents"]})
+        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"documents": meas["ingest.documents"]},
+        duplicates=sum(int(r.get("dup_records", 0)) for r in receipts), declared=len(declared_ids))
     rss = ledger.peak_rss_mb()
     meas.update({"ingest.sample": raw_meas.get("ingest.sample"), "ingest.peak_rss_mb": rss,
                  "ingest.extrapolated_full": ledger.extrapolate(
-                     raw_meas.get("ingest.sample"), wall_text, stage="text")})
+                     raw_meas.get("ingest.sample"), wall_text, stage="text",
+                     fixed_seconds=stage_fixed_seconds([r.get("t_first") for r in receipts], m1, wall_text, int(raw_meas.get("ingest.records_read") or 0)),
+                     parse_fraction=ledger.parse_fraction(receipts))})
     meas = {k: meas[k] for k in sorted(meas)}
     prov = ledger.derive_provenance(prov_units, default=params.origin_method, qa=False)
     write_resolved(w.path, params, "text", env, parents)
@@ -1307,22 +1444,24 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     from . import checks, qaflow
 
     t2 = time.time()
+    m2 = time.monotonic()
     part = Partial(partial_root / qa_key.split(":")[1], "qa")
     li_idx: dict[bytes, Any] | None = None
     li_stats: dict[str, int] = {}
-    fixed_seconds = 0.0
-    if params.language_index is not None:   # 판 11(§16.4): 언어 색인은 청크 전에 지음 — 표본 크기와 무관한 고정 몫(외삽 fixed_seconds), 메모리는 기저에 듦
-        t_idx = time.time()
+    if params.language_index is not None:   # 판 11(§16.4): 언어 색인은 청크 전에 지음 — 표본 크기와 무관한 고정 몫(외삽 fixed_seconds)
         li_idx, li_stats, li_probs = source_set.read_language_index(params, env.corpus)
         if li_probs:   # precheck 뒤 원천이 바뀜
             raise IngestError(li_probs[0][0], "; ".join(m for _n, m in li_probs), 2)
-        fixed_seconds = time.time() - t_idx
     if params.adapter in hfdata.HF_ADAPTERS:   # 계약 판 9
-        jobs = hfflow.jobs_for("qa", params, hfflow.plan(params, env.corpus, raw_entries), part.dir, None, li_idx)
+        qa_plan = hfflow.plan(params, env.corpus, raw_entries)
+        qa_reg = (hfflow.id_registry(params, qa_plan, workers=env.workers)
+                  if params.adapter in jsonqa.ADAPTERS else None)   # 판 16: 문서 id 의 주인·변형(text 단계와 같은 등록부)
+        jobs = hfflow.jobs_for("qa", params, qa_plan, part.dir, qa_reg, li_idx)
         receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk, label="qa")
     else:
         plan = qaflow.plan_files(params, env.corpus, raw_entries)
-        reg = qaflow.mrc016_registry(params.source, plan, env.workers) if params.adapter in MRC_ADAPTERS else None
+        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"))
+               if params.adapter in MRC_ADAPTERS else None)
         jobs = qaflow.jobs_for("qa", params, plan, part.dir, reg)
         receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig, label="qa")
     recs, mst = qaflow.merge_qa(jobs)
@@ -1333,6 +1472,10 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
                                       sum(int(r.get("language_excluded", 0)) for r in receipts)
                                       if params.languages_allowed is not None else None))
     meas.update(qaflow.qa_measures(recs, receipts, mst, params.adapter))
+    declared_ids = [i for r in receipts for i in r.get("declared_ids", [])]   # 판 15
+    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids)
+    if params.adapter == benchitems.ADAPTER:   # 판 13(qa_side): 문항을 읽은 파일의 모양별 파일 수·레코드 수
+        meas["ingest.qa_file_shapes"] = benchitems.shapes_measure(qa_plan)
     if params.language_index is not None:   # 판 11: 색인 셈 + 대상 하위 레코드의 판정 합(청크 receipt 합)
         meas["ingest.qa_language_index"] = {**li_stats, **{
             k2: sum(int((r.get("lang_index") or {}).get(k1, 0)) for r in receipts)
@@ -1345,11 +1488,13 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     meas["ingest.wall_seconds"] = round(wall_qa, 1)
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
-        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"qa_records": len(recs)})
+        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"qa_records": len(recs)}, declared=len(declared_ids))
     rss = ledger.peak_rss_mb()
     meas.update({"ingest.sample": raw_meas.get("ingest.sample"), "ingest.peak_rss_mb": rss,
                  "ingest.extrapolated_full": ledger.extrapolate(
-                     raw_meas.get("ingest.sample"), wall_qa, stage="qa", fixed_seconds=fixed_seconds)})
+                     raw_meas.get("ingest.sample"), wall_qa, stage="qa",
+                     fixed_seconds=stage_fixed_seconds([r.get("t_first") for r in receipts], m2, wall_qa, int(raw_meas.get("ingest.records_read") or 0)),
+                     parse_fraction=ledger.parse_fraction(receipts))})
     prov = ledger.derive_provenance(recs, default=params.origin_method, qa=True)
     write_resolved(w.path, params, "qa", env, parents)
     write_json(w.path / M.MEASURES_NAME, dict(sorted(meas.items())))
@@ -1391,6 +1536,7 @@ def records_measures_from(raw_meas: dict[str, Any], stage_errors: int, language:
         "ingest.records_out_of_scope_excluded": raw_meas.get("ingest.records_out_of_scope_excluded"),
         "ingest.records_register_only_excluded": raw_meas.get("ingest.records_register_only_excluded"),
         "ingest.records_language_register_only": language,
+        "ingest.json_repairs": raw_meas.get("ingest.json_repairs"),   # 판 13(both): raw 단계 값 그대로(text·qa 가 같은 읽기를 다시 하지 않음)
     }
 
 

@@ -28,6 +28,8 @@ POSITIONS_IMPLEMENTED = ("balanced_cyclic",)
 LOG_LEVELS = ("debug", "info", "warning", "error")
 IDS_KEYS = (
     "text",
+    "qa",
+    "final_heldout_sources",
     "time_split_after",
     "item_sampling",
     "source_doc_policy",
@@ -68,20 +70,26 @@ class ItemSampling(BaseModel):
 
 
 D_TEXT = _doc(
-    "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] ≥ 1 — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. ids 명령 필수"
+    "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. 판 3: text·qa 가운데 하나 이상(precheck)"
+)
+D_QA = _doc(
+    "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 평가 전용 원천(권리 train = deny 이고 evaluate ≠ deny)의 문항 기록을 보존 단위(kind record)로(계약 판 3, pbench.md §16). spine 이 레시피 consumes.qa(목록, S2)를 해석해 넣음. text·qa 가운데 하나 이상"
+)
+D_FINAL = _doc(
+    "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3"
 )
 D_SPLIT = _doc(
-    "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. ids 명령 필수"
+    "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. text 입력이 있으면 필수(판 3)"
 )
 D_SAMP = _doc(
-    "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. ids 명령 필수"
+    "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. text 입력이 있으면 필수(판 3)"
 )
 D_POLICY = _doc(
-    "ids: 원천 문서 정책 — config holdout.source_doc_policy. ids 명령 필수",
+    "ids: 원천 문서 정책 — config holdout.source_doc_policy. text 입력이 있으면 필수(판 3)",
     implemented=list(POLICIES_IMPLEMENTED),
 )
 D_REGROUP = _doc(
-    "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 QA 입력이 있을 때만 뜻이 있음(판 1 해당 없음). ids 명령 필수",
+    "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 qa 입력이 있을 때 뜻이 있음(판 3 — 같은 원천 안 같은 group_id + 원천 사이 정규화 질문·보기 일치; case_key·context_hash 는 기록에 해당 없어 pbench.qa_units.keys_not_applied). ids 명령 필수",
     implemented=list(REGROUP_IMPLEMENTED),
 )
 D_SEED = _doc("항목 표집·tier 나누기 시드(도구 기본값 0 — 보존 집합을 바꾸는 손잡이)")
@@ -104,10 +112,16 @@ D_POS = _doc(
 
 class IdsParams(BaseModel):
     model_config = _STRICT
-    text: list[ArtRef] = Field(min_length=1, json_schema_extra=D_TEXT)
-    time_split_after: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", json_schema_extra=D_SPLIT)
-    item_sampling: ItemSampling = Field(json_schema_extra=D_SAMP)
-    source_doc_policy: Literal["keep_in_cpt", "remove_held_out"] = Field(json_schema_extra=D_POLICY)
+    text: list[ArtRef] = Field(default=[], json_schema_extra=D_TEXT)
+    qa: list[ArtRef] = Field(default=[], json_schema_extra=D_QA)
+    final_heldout_sources: list[str] = Field(default=[], json_schema_extra=D_FINAL)
+    time_split_after: str | None = Field(
+        default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", json_schema_extra=D_SPLIT
+    )
+    item_sampling: ItemSampling | None = Field(default=None, json_schema_extra=D_SAMP)
+    source_doc_policy: Literal["keep_in_cpt", "remove_held_out"] | None = Field(
+        default=None, json_schema_extra=D_POLICY
+    )
     regroup_keys: list[Literal["doc_id", "case_key", "context_hash", "question_near_dup"]] = Field(
         min_length=1, json_schema_extra=D_REGROUP
     )
@@ -140,6 +154,8 @@ class PbenchParams(BaseModel):
 
     model_config = _STRICT
     text: list[ArtRef] | None = Field(default=None, json_schema_extra=D_TEXT)
+    qa: list[ArtRef] = Field(default=[], json_schema_extra=D_QA)
+    final_heldout_sources: list[str] = Field(default=[], json_schema_extra=D_FINAL)
     time_split_after: str | None = Field(
         default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", json_schema_extra=D_SPLIT
     )

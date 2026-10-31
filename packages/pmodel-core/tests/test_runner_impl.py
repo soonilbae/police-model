@@ -553,3 +553,29 @@ def test_run_record_unreadable_is_2(repo):
 def test_ask_default_enter(monkeypatch):
     monkeypatch.setattr("builtins.input", lambda q: "")
     assert cli.ask("번호: ", "R-1") == "R-1" and cli.ask("번호: ", "") == ""
+
+
+def _compat_edit(repo, compat: bool):
+    t = repo / "tools/stub-a/tool.toml"
+    s = t.read_text().replace("contract_version = 1", "contract_version = 2", 1)
+    t.write_text(s + ("\n[compat]\ncompatible_from = 1\n" if compat else ""))
+
+
+def test_compat_done_not_stale_and_no_rerun_advice(repo):
+    assert run(repo, "run", "make").rc == 0
+    n = len(smoke.attempts(repo, "make", "easy"))
+    _compat_edit(repo, compat=True)
+    st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
+    assert st["state"] == "done" and all(r["reason"].startswith("끝남(호환 — 계약 판 1 산출물, 지금 판 2") for r in st["runs"]), st
+    assert not any(x.startswith("pmodel run make") for x in st["next"]), st["next"]
+    assert run(repo, "next").doc["result"].get("stage") != "make"                    # next 가 make 의 재실행을 권하지 않음
+    assert len(smoke.attempts(repo, "make", "easy")) == n                           # 아무것도 다시 돌지 않음(2단계 재사용도 아님)
+    assert {e["alias"] for e in smoke.ledger(repo, "promotions")} == {"gate_passed"}   # 승격 사건 그대로
+
+
+def test_compat_off_stays_stale_when_output_rules_change(repo):
+    """음성 대조: [compat] 가 없는(출력을 바꾸는 판) 도구는 판이 올라가면 지금처럼 낡음."""
+    assert run(repo, "run", "make").rc == 0
+    _compat_edit(repo, compat=False)
+    st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
+    assert st["state"] == "stale" and st["runs"][0]["reason"].startswith("낡음"), st

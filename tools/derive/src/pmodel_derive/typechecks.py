@@ -9,8 +9,9 @@ boundary_checks 와 같은지는 각 도구 시험 `test_boundary_names_match_ty
 한계(판 1, 숨기지 않음):
 - `pii.masking_applied` 의 「생산자의 탐지 함수를 본문에 다시 돌리면 0 건」은 생산자(prep)의 규칙 사본이 없어 **돌리지 않는다** —
   표지 수 = Σ masked·범주 ⊆ 생산자 마스킹 범주·rules 꼴만 본다(계약 질문으로 보고).
-- `qa_jsonl` 의 지문·대화 검사(`qa.doc_ref_resolves`·`qa.spans_match_doc`·`qa.embedded_context_role`)는 지문이 없는 외부 문항(context_mode = none)만
-  통과시킨다 — 지문·대화가 있는 레코드는 이 판이 확인하지 못하므로 실패로 보고한다(모름 ≠ 통과).
+- `qa_jsonl` 의 지문 검사(`qa.doc_ref_resolves`·`qa.spans_match_doc`·`qa.embedded_context_role`)는 그 qa 산출물의 parent 문서 산출물(manifest.parents 의 text_jsonl 계열)을
+  찾을 수 있을 때 doc_ref 를 풀어 본다(계약 판 3 — ids 의 qa 입력이 지문 문서를 가진 평가 자료를 받으려고). parent 를 찾지 못하면 지문이 있는 레코드는 실패로 보고한다(모름 ≠ 통과).
+  **대화(dialogue)가 있는 레코드는 이 판도 확인하지 못해 실패로 보고한다.**
 - `group.closed` 의 소비자 쪽 판정은 구조만 본다 — group_id 꼴(`group:<열쇠>`), 문서·항목 단위가 한 묶음에 섞이지 않음, 항목 묶음은 단위 하나,
   한 묶음 안 train_policy 가 같음. 입력에서 성분을 다시 잇는 완전한 재검사는 생산자 postcheck `pbench.groups_recheck` 의 몫.
 """
@@ -151,8 +152,12 @@ PAGE_ROLES = (
     "form",
     "blank",
 )
-UNIT_KINDS = ("doc", "item")
-UNIT_REASONS = ("time_split", "item_sample", "group_closure")
+UNIT_KINDS = (
+    "doc",
+    "item",
+    "record",
+)  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록
+UNIT_REASONS = ("time_split", "item_sample", "group_closure", "eval_source", "final_reserve")
 TRAIN_POLICIES = ("exclude_doc", "exclude_item")
 REGISTRY_VERSIONS = ("v0", "v0.1", "v1")
 REGISTRY_PURPOSES = ("wiring", "study")
@@ -714,9 +719,13 @@ def _check_registry(d: Path, rep: Report) -> None:
         if set(r) != set(UNIT_KEYS):
             rep.add("unit.required_fields", f"{u!r}: 키 {sorted(r)}")
             continue
-        if (r["kind"] == "doc") != (r["item_key"] is None):
-            rep.add("unit.required_fields", f"{u}: kind = doc ⇔ item_key = null 아님")
-        want = f"doc:{r['doc_id']}" if r["kind"] == "doc" else f"item:{r['doc_id']}#{r['item_key']}"
+        if (r["kind"] in ("doc", "record")) != (r["item_key"] is None):
+            rep.add("unit.required_fields", f"{u}: kind ∈ {{doc, record}} ⇔ item_key = null 아님")
+        want = (
+            f"{r['kind']}:{r['doc_id']}"
+            if r["kind"] in ("doc", "record")
+            else f"item:{r['doc_id']}#{r['item_key']}"
+        )
         if u != want:
             rep.add("unit.required_fields", f"{u}: unit_id 가 {want!r} 가 아님")
         if not (
@@ -728,8 +737,8 @@ def _check_registry(d: Path, rep: Report) -> None:
                 "unit.enums",
                 f"{u}: kind/reason/train_policy = {r['kind']}/{r['reason']}/{r['train_policy']}",
             )
-        elif r["kind"] == "item" and r["train_policy"] == "exclude_doc":
-            rep.add("unit.enums", f"{u}: 항목 단위가 exclude_doc")
+        elif r["kind"] in ("item", "record") and r["train_policy"] == "exclude_doc":
+            rep.add("unit.enums", f"{u}: 항목·기록 단위가 exclude_doc")
     order_checks(rows, "unit_id", rep, "unit.id_unique", "unit.order_by_id")
     hp = Path(d) / "registry.json"
     if not hp.is_file():
@@ -760,7 +769,12 @@ def _check_registry(d: Path, rep: Report) -> None:
             )
     for g, us in groups.items():
         kinds = {u.get("kind") for u in us}
-        if len(kinds) > 1:
+        if "record" in kinds and len(kinds) > 1:
+            rep.add(
+                "group.closed",
+                f"{g}: 기록 단위가 문서·항목 단위와 한 묶음에 섞임(판 3 — 기록 묶음은 기록끼리)",
+            )
+        elif len(kinds) > 1:
             rep.add(
                 "group.closed",
                 f"{g}: 문서 단위와 항목 단위가 한 묶음에 섞임(항목 단위는 문서 묶음으로 번지지 않음)",
@@ -1140,7 +1154,46 @@ def _get(r: Mapping[str, Any], dotted: str) -> Any:
     return x
 
 
-def _check_qa(d: Path, rep: Report) -> None:
+def _qa_doc_index(
+    d: Path,
+    out: Path | None,
+    given: Mapping[str, list[Path]] | None,
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, str | None], dict[str, str]] | None:
+    """(문서 id → doc_role, 오프셋 검사에 필요한 문서 id → text) — qa 산출물의 parent 문서 산출물에서. 알 수 없으면 None."""
+    texts = parents_of(d, out, given, TEXT_FAMILY)
+    if not texts:
+        return None
+    need = {
+        r["doc_ref"]["doc_id"]
+        for r in rows
+        if isinstance(r.get("doc_ref"), dict)
+        and r["doc_ref"].get("doc_id")
+        and any(
+            isinstance(it, dict) and (it.get("start") is not None or it.get("end") is not None)
+            for it in [
+                *(r.get("answer") or {}).get("spans", []),
+                *(r.get("answer") or {}).get("plausible_spans", []),
+                *(r.get("evidence") or []),
+            ]
+        )
+    }
+    roles: dict[str, str | None] = {}
+    body: dict[str, str] = {}
+    for t in texts:
+        for r in F.iter_shards(Path(t) / "documents"):
+            roles[r["id"]] = (r.get("metadata") or {}).get("doc_role")
+            if r["id"] in need:
+                body[r["id"]] = r.get("text") or ""
+    return roles, body
+
+
+def _check_qa(
+    d: Path,
+    rep: Report,
+    out: Path | None = None,
+    given: Mapping[str, list[Path]] | None = None,
+) -> None:
     for p in layout_problems(d, [], ["records"]):
         rep.add("layout.records_shards", p)
     rows = (
@@ -1150,6 +1203,8 @@ def _check_qa(d: Path, rep: Report) -> None:
     )
     params = producer_params(d)
     qa_id_fields = params.get("qa_id_fields") or []
+    has_ref = any(isinstance(r, dict) and r.get("doc_ref") is not None for r in rows)
+    idx = _qa_doc_index(d, out, given, rows) if has_ref else None
     for r in rows:
         rid = r.get("id")
         if (
@@ -1185,11 +1240,47 @@ def _check_qa(d: Path, rep: Report) -> None:
         cm, ref = r["prompt"].get("context_mode"), r.get("doc_ref")
         if (cm == "none") != (ref is None):
             rep.add("qa.doc_ref_shape", f"{rid}: context_mode {cm!r} 와 doc_ref 가 맞지 않음")
-        if ref is not None or r.get("dialogue") is not None:
-            msg = f"{rid}: 지문·대화가 있는 외부 문항 — pbench 판 1 은 이 검사를 돌리지 못함(지문 없는 문항만)"
+        if r.get("dialogue") is not None or (ref is not None and idx is None):
+            msg = f"{rid}: 지문·대화가 있는 외부 문항 — 대화이거나 parent 문서 산출물을 찾지 못해 이 검사를 돌리지 못함"
             rep.add("qa.doc_ref_resolves", msg)
             rep.add("qa.spans_match_doc", msg)
             rep.add("qa.embedded_context_role", msg)
+        elif ref is not None and idx is not None:
+            roles, body = idx
+            did = ref.get("doc_id") if isinstance(ref, dict) else None
+            if ref.get("resolved") is True and did not in roles:
+                rep.add(
+                    "qa.doc_ref_resolves", f"{rid}: doc_ref.doc_id {did!r} 가 parent 문서에 없음"
+                )
+            elif ref.get("resolved") is True:
+                want = "qa_context" if cm == "embedded" else None
+                role = roles[did]
+                if (cm == "embedded" and role != want) or (
+                    cm == "ref" and role not in ("corpus", None)
+                ):
+                    rep.add(
+                        "qa.embedded_context_role",
+                        f"{rid}: context_mode {cm} 인데 문서 doc_role {role!r}",
+                    )
+                for it in [
+                    *r["answer"].get("spans", []),
+                    *r["answer"].get("plausible_spans", []),
+                    *(r.get("evidence") or []),
+                ]:
+                    if isinstance(it, dict) and (
+                        it.get("start") is not None or it.get("end") is not None
+                    ):
+                        t = body.get(did, "")
+                        s0, e0 = it.get("start"), it.get("end")
+                        if not (
+                            isinstance(s0, int)
+                            and isinstance(e0, int)
+                            and 0 <= s0 <= e0 <= len(t)
+                            and t[s0:e0] == it.get("text")
+                        ):
+                            rep.add(
+                                "qa.spans_match_doc", f"{rid}: 스팬 [{s0}:{e0}] 가 문서 본문과 다름"
+                            )
         parts = meta.get("origin_parts")
         if parts is not None and not (
             isinstance(parts, dict)
@@ -1200,6 +1291,11 @@ def _check_qa(d: Path, rep: Report) -> None:
         src = meta.get("src") or {}
         for f in qa_id_fields:
             name = f.get("field") if isinstance(f, dict) else f
+            sub = (
+                f.get("subset", "all") if isinstance(f, dict) else "all"
+            )  # 판 3: 하위마다 다른 원천 ID 열(bench_items) — 그 하위 기록만
+            if sub not in ("all", meta.get("subset")):
+                continue
             if name not in src:
                 rep.add("qa.source_identity", f"{rid}: metadata.src 에 {name!r} 가 없음")
     order_checks(rows, "id", rep, "qa_record.id_unique", "qa_record.order_by_id")
@@ -1225,7 +1321,7 @@ def check(
     elif type_ == "training_jsonl":
         _check_training(Path(d), rep, out, parents)
     elif type_ == "qa_jsonl":
-        _check_qa(Path(d), rep)
+        _check_qa(Path(d), rep, out, parents)
     return rep.problems()
 
 

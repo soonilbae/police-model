@@ -42,7 +42,8 @@ MEASURES_MEANING: dict[str, Any] = {
         "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다."
     ],
     "names": {
-        "pbench.units": "ids: 보존 단위 수 {by_reason{time_split, item_sample, group_closure}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}}",
+        "pbench.units": "ids: 보존 단위 수 {by_kind{doc, item, record}, by_reason{time_split, item_sample, group_closure, eval_source, final_reserve}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}} (판 3: by_kind·새 사유 둘)",
+        "pbench.qa_units": "ids(판 3, pbench.md §16.4): qa 입력의 기록 단위 {by_source{<원천>: {records, excluded}}, cross_source_edges 원천 사이 정규화 질문+보기 일치로 합친 간선 수, multi_source_components 원천이 둘 이상인 묶음 수, largest_component 가장 큰 묶음의 기록 수, keys_not_applied[] 요청했으나 기록에 적용하지 않은 묶음 키(case_key·context_hash)}. qa 입력이 없으면 null",
         "pbench.undated": "ids: 선고일자가 null 이라 시점 판정을 못 한 판례 문서 수(본 문서 범위 — 표본이면 표본 안)",
         "pbench.dangi_converted": "ids: 선고일자 연도가 4000 이상이라 단기 연호로 보고 2333 을 뺀 판례 수",
         "pbench.date_out_of_range": "ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수",

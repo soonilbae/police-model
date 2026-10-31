@@ -33,7 +33,7 @@ def te_module():
 
 # 계약 판 11(ingest.md §16.2): 표본 전용 잠금이 걸리는 어댑터 여섯 — 표본 없이 끝까지 돌리려면 같은 output_dir 에 같은 설정의 표본 실행 산출물이 있고
 # 그 raw id 12자를 `full_run_approval` 로 줘야 한다. 판 9·10 시험은 「표본 없이 돌리는」 것이 본뜻이 아니므로 run_qa 가 표본을 먼저 돌려 승인 값을 채운다.
-LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "json_records")   # json_records = 판 14(§19.4). register_files 는 raw 만 내는 값싼 등록이라 잠그지 않기로 함
 APPROVAL_DECISION = "D2-0254"
 
 
@@ -116,7 +116,7 @@ def run_qa(
         and not p.get("full_run_approval")
     ):
         # 판 12 ⑥: 고른 파일이 전부이고 행 상한도 없으면 「실질 전체 표본」이라 승인이 필요하다 → 표본은 파일 하나 + 행 1(oasst2 는 행 상한이 없어 파일 하나만)
-        pre_sample = {"files": 1} if p.get("adapter") == "oasst2" else {"files": 1, "rows_per_file": 1}
+        pre_sample = {"files": 1} if p.get("adapter") in ("oasst2", "register_files") else {"files": 1, "rows_per_file": 1}
         pre = {**pk, "params": {**p, "sample": pre_sample}}
         pr = _exec(adapter, corpus, out, params=pre, extra=(), src=src, timeout=timeout, name="params_pre.json")
         rid = sample_raw_id(out, p["source"]) if pr.returncode == 0 else None

@@ -14,22 +14,24 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 #: tool.toml [adapters] 의 사본(implemented + reserved 순서). 개발 시험·toolspec --check 가 tool.toml 과 같은지 본다.
 ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench",
             "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square",
-            "nemotron_safety",
-            "aihub_civil", "p114", "mrc151", "rlhf", "rag")
-IMPLEMENTED_ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019",
-                        "trustbench", "news_mrc", "police_pdf", "kci_meta", "replay", "oasst2", "hf_sft_pairs",
-                        "hf_sft_chat", "square", "nemotron_safety")
+            "nemotron_safety", "bench_items", "json_records", "register_files", "json_qa_records", "dialogue_records", "mrc_paragraphs")   # 판 14: + json_records(문서 모양 셋)·register_files. 예약 다섯(aihub_civil·p114·mrc151·rlhf·rag)은 이름을 버림(ingest.md §19.1)
+IMPLEMENTED_ADAPTERS = ADAPTERS
 #: 산출물 선택성(계약 판 5) — tool.toml [adapters].produces_text·produces_qa 의 사본. raw 는 언제나.
-PRODUCES_TEXT = ("law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114",
-                 "mrc016", "mrc151", "rag", "replay", "news_mrc", "hf_sft_pairs")
-PRODUCES_QA = ("aihub_criminal", "aihub_admin", "aihub_civil", "p115", "p019", "p114", "mrc016", "mrc151", "rlhf",
-               "trustbench", "rag", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+PRODUCES_TEXT = ("law", "precedent", "admrul", "aihub_criminal", "aihub_admin", "p115", "p019",
+                 "mrc016", "replay", "news_mrc", "hf_sft_pairs", "bench_items", "json_records", "json_qa_records", "dialogue_records", "mrc_paragraphs")   # 판 14: json_records(문서 모양 — 묶음 B 가 QA 모양을 더할 때 produces_qa 도 정함)
+PRODUCES_QA = ("aihub_criminal", "aihub_admin", "p115", "p019", "mrc016",
+               "trustbench", "news_mrc", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "bench_items", "json_qa_records", "dialogue_records", "mrc_paragraphs")
 #: 계약 판 9(§14.2 ③·§14.4) — 원천 ID 가 없는 QA 어댑터(qa_id_fields 는 빈 목록이어야 함)와 행 단위 표본(rows_per_file)을 받는 어댑터.
 #: 어댑터 코드·시험은 원천 이름이 아니라 이 목록(어댑터 이름)과 열 집합·파일 이름 규칙·파라미터로만 가른다.
 QA_ID_ABSENT = ("hf_sft_pairs", "hf_sft_chat", "square")
-LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+#: 계약 판 13(§18.3 ⑤) — 원천 ID 열이 하위(파일)마다 있거나 없는 어댑터: qa_id_fields 는 하위마다 그 열 하나(있을 때)·항목 없음(없을 때), 어기면 param_not_applicable.
+#: 하위 이름은 파일에서 나오므로(§18.3 ④) 고정 목록(SUBSETS)이 아니라 location 이 찾은 문항 파일에서 구한다(checks.bench_subsets)
+QA_ID_PER_SUBSET = ("bench_items",)
+#: 판 16(ingest.md §19.2) — qa_id_fields 가 선택인 어댑터(원천 행마다 있거나 없음 — 민사·RAG 는 파일·위치로 식별): 필수 검사·금지 검사를 하지 않음
+QA_ID_OPTIONAL = ("json_qa_records", "dialogue_records")
+LOCKED_ADAPTERS = ("replay", "oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "json_records", "json_qa_records", "dialogue_records", "mrc_paragraphs")   # 끝 = 판 14(§19.4 잠금 — 사람 확인 대기 Q2-134 (마), 추천안). register_files(RLHF·114)는 잠금 밖(D2-0275 ⑧)
 #: 계약 판 11(§16.2) — 표본이 아닌 실행에 full_run_approval 이 있어야 하는 어댑터(판 9 어댑터 여섯 — tool.toml [parameters].full_run_approval.adapters 의 사본)
-ROWS_ADAPTERS = ("replay", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety")
+ROWS_ADAPTERS = ("replay", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety", "bench_items", "json_records", "json_qa_records", "dialogue_records", "mrc_paragraphs")
 #: 계약 판 10(§15.2)·판 11(§16.4) — languages_allowed 를 받는 어댑터(언어 칸이 어댑터 표에 있음 — hf_sft_chat 은 language_index 가 물려준 언어, 따로면 param_not_applicable;
 #: tool.toml [parameters].languages_allowed.adapters 의 사본)
 LANGUAGE_ADAPTERS = ("hf_sft_pairs", "oasst2", "hf_sft_chat")
@@ -48,6 +50,14 @@ SUBSETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                    ("harmlessness", "helpfulness", "honesty", "honesty_train", "source_csv")),
     "news_mrc": (("span_extraction", "span_inference", "text_entailment", "unanswerable"),
                  ("span_extraction", "span_inference", "text_entailment", "unanswerable")),
+    "mrc_paragraphs": (("span_extraction", "span_extraction_how", "tableqa", "text_entailment", "multiple_choice"),
+                       ("span_extraction", "span_extraction_how", "tableqa", "text_entailment", "multiple_choice")),
+    # 판 16(ingest.md §19.2·§19.3) — json_qa_records 의 하위는 모양에서 정해져 이름이 많음. 파일 단위로 갈리는 하위(범위 밖·등록만 가능) = 유해질의 초안 txt 와 회의록의 요약·학습 갈래(레코드 안 갈래라 실제로는 기록을 안 냄)
+    "json_qa_records": (("judgment_qa", "judgment_summary", "statute_qa", "statute_summary", "decision_qa", "decision_summary",
+                         "interpretation_qa", "interpretation_summary", "qa", "classification", "summary", "summary1", "summary2", "summary3",
+                         "spoken", "written", "unknown", "harmful", "harmful_draft", "context_summary", "context_learn"),
+                        ("harmful_draft", "context_summary", "context_learn")),
+    "dialogue_records": (("session_dialog", "flat_utterances"), ()),
     # 계약 판 9(ingest.md §14.3) — oasst2 는 하위 하나, hf_sft_pairs 는 열 집합 모양 다섯(파일 단위), hf_sft_chat 은 파일 이름 접두 여섯(파일 단위),
     # square 는 파일 이름 앞 토큰 둘(파일 단위), nemotron_safety 는 레코드 단위(응답 유무) — 파일 단위로 쓸 수 없음(등록만·범위 밖 하위 불가)
     "oasst2": (("conversation",), ("conversation",)),
@@ -79,6 +89,9 @@ IMPLEMENTED: dict[str, tuple[str, ...]] = {
 }
 #: 결과에 영향이 없어 캐시 키에서 빼는 것(tool.toml cache_ignore). rights 는 키에 들어간다(권리 변경 = 새 산출물). full_run_approval(판 11)은 실행 전 승인 표시일 뿐 산출물 정체와 무관.
 CACHE_IGNORE = ("log_level", "num_workers", "full_run_approval")
+#: 계약 판이 **더하기만**일 때(ingest.md §20.3) 새로 더한 파라미터 — 값이 기본값이면 params 해시에서 뺀다(옛 판 run 과 params 가 같게). 판 13 은 새 파라미터가 없어 비어 있음.
+#: 더할 때: 이름을 여기 적고 같은 판에서 tool.toml [compat].compatible_from 의 증거(회귀 시험)를 갖춘다
+ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("augmentation_types_allowed", "record_exclusions", "reference_text")   # 판 14(§19.2): 기본값 null 이면 옛 run 과 params 가 같음
 #: 오프라인 실행 env(spine pmodel_core.config.OFFLINE_ENV 와 같은 값 — 도구는 spine 을 import 하지 않으므로 사본).
 #: ingest 는 네트워크를 쓰지 않지만 실행 중 이 값을 켜 하위 프로세스까지 오프라인으로 돈다(env.offline).
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "UV_OFFLINE": "1",
@@ -120,6 +133,16 @@ class QaIdField(BaseModel):
     subset: str
     field: str
     nullable: bool
+
+
+class RecordExclusion(BaseModel):
+    """선언한 기록 제외 한 줄(계약 판 15 §21.1) — id·pair 는 src_item_id(`<경로>:<파일 안 위치>`), reason 은 닫힌 목록 둘, decision 은 장부 번호 꼴."""
+
+    model_config = _STRICT
+    id: str = Field(min_length=1)
+    reason: Literal["answer_conflict", "duplicate_item"]
+    decision: str = Field(pattern=r"^D2-[0-9]{4}$")
+    pair: str = Field(min_length=1)
 
 
 class Rights(BaseModel):
@@ -314,6 +337,24 @@ class RegisterParams(BaseModel):
         json_schema_extra={"adapters": ["hf_sft_chat"],
                            "doc": "글자 종류로 언어를 가르는 하위 이름 목록(선호 모양 하위만 — 언어 칸이 없는 하위). 그 하위의 레코드는 프롬프트(NFC)의 글자(일반 범주 L*) 중 languages_allowed 에서 유도한 글자(kor·ko → 한글, eng·en → 라틴)가 0.5 이상일 때만 기록, 그 밖(글자 없음 포함)은 등록만(장부 register_only_language). languages_allowed 와 함께만. sources.toml language_script_subsets, 계약 판 12 §17.5"},
     )
+    augmentation_types_allowed: list[Literal["None", "typeA", "typeB"]] | None = Field(
+        default=None, min_length=1,
+        json_schema_extra={"adapters": ["json_records"],
+                           "doc": "파일 단위 증강 유형(dataset_info.augmentation_type)의 허용 값 — 목록 밖 유형의 info_list_contents 파일은 문서를 내지 않고 raw_files 에만 등록(exclude_reason register_only). "
+                                  "null = 거르지 않음. 값은 원천 표기(None·typeA·typeB) — 오타는 거부(조용히 원천 전체가 빠지지 않게). config replay.augmentation_types_allowed, 계약 판 14 §19.2"},
+    )
+    record_exclusions: list[RecordExclusion] = Field(
+        default=[],
+        json_schema_extra={"adapters": ["bench_items"],
+                           "doc": "선언한 기록 제외 [{id, reason, decision, pair}] — 목록의 기록은 QA 기록도 지문 문서도 내지 않음(장부 records_excluded.declared, measure ingest.records_declared_excluded). "
+                                  "id·pair = 기록 src_item_id(<경로>:<파일 안 위치 1부터>), reason = answer_conflict(같은 문항 정답 다름 — 두 기록 모두 목록에) | duplicate_item(같은 문항 같은 정답 — 늦은 쪽만, pair = 남는 쪽), "
+                                  "decision = 장부 번호 D2-NNNN. precheck 가 원천과 대조(record_exclusion_unmatched). 기본 빈 목록 = params 해시에서 빠짐. sources.toml 원천 행 record_exclusions, 계약 판 15 §21.1"},
+    )
+    reference_text: Literal["include", "exclude_until_rights_confirmed"] | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["dialogue_records"],
+                           "doc": "발화의 참조문(reference_text)을 기록의 refs[].text 로 싣는가 — include = 싣고 exclude_until_rights_confirmed·null = 싣지 않음(제외한 발화 수는 render_stats 에 셈). config qa.knowledge_dialog_reference_text, 계약 판 16 §19.3"},
+    )
     full_run_approval: str | None = Field(
         default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$",
         json_schema_extra={"adapters": list(LOCKED_ADAPTERS),
@@ -328,7 +369,7 @@ class RegisterParams(BaseModel):
         json_schema_extra={"one_of": [{"files": "int ≥ 1"}, {"fraction": "float, 0 < p ≤ 1"}, {"rows_per_file": "int ≥ 1"},
                                       {"files": "int ≥ 1", "rows_per_file": "int ≥ 1"},
                                       {"fraction": "float, 0 < p ≤ 1", "rows_per_file": "int ≥ 1"}],
-                           "doc": "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). rows_per_file 이 있으면 고른 파일마다 원천 순서 앞 M 레코드만(parquet 행 그룹 순서·jsonl 줄·JSON 배열 원소 — replay·hf_sft_pairs·hf_sft_chat·square·nemotron_safety 만). null = 전체. CLI --sample files:<N>|fraction:<p>[,rows:<M>]|rows:<M>. 계약 판 7 §12.4·판 9 §14.4"},
+                           "doc": "표본 실행 — 원천 파일 중 일부만 읽음(NFC 상대경로 sha256 순 앞 N 개, fraction 이면 ceil(p × 전체) 개, 최소 1). rows_per_file 이 있으면 고른 파일마다 원천 순서 앞 M 레코드만(parquet 행 그룹 순서·jsonl 줄·JSON 배열 원소 — replay·hf_sft_pairs·hf_sft_chat·square·nemotron_safety·bench_items 만). null = 전체. CLI --sample files:<N>|fraction:<p>[,rows:<M>]|rows:<M>. 계약 판 7 §12.4·판 9 §14.4"},
     )
     qa_id_fields: list[QaIdField] = Field(
         default=[],
@@ -387,6 +428,18 @@ class RegisterParams(BaseModel):
             data = {**data, "relevance_meta": "rules_v3"}
         return data
 
+    @field_validator("record_exclusions")
+    @classmethod
+    def _exclusions_shape(cls, v: list[RecordExclusion]) -> list[RecordExclusion]:
+        ids = [x.id for x in v]
+        dup = sorted({i for i in ids if ids.count(i) > 1})
+        if dup:
+            raise ValueError(f"record_exclusions 의 id 가 겹친다: {dup[:3]}")
+        same = [x.id for x in v if x.id == x.pair]
+        if same:
+            raise ValueError(f"record_exclusions 의 id 와 pair 가 같다: {same[:3]}")
+        return v
+
     @field_validator("sample")
     @classmethod
     def _sample_shape(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -402,4 +455,7 @@ class RegisterParams(BaseModel):
         d = self.model_dump(mode="json")
         for k in CACHE_IGNORE:
             d.pop(k, None)
+        for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
+            if k in d and d[k] == type(self).model_fields[k].get_default(call_default_factory=True):
+                d.pop(k)
         return d

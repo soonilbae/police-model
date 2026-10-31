@@ -270,8 +270,9 @@ def test_t16_extrapolated_full_has_the_declared_keys_and_sample_records_read(row
     for k in ("raw", "text", "qa"):
         m = V.measures(r, k)
         ex, smp = m["ingest.extrapolated_full"], m["ingest.sample"]
-        # 판 12(§17.2, D2-0256): 메모리 칸이 사라져 시간 외삽 네 키만(자세한 식은 test_v11_extrapolation)
-        assert set(ex) == {"basis", "multiplier", "fixed_seconds", "wall_seconds"}, (k, sorted(ex))
+        # 판 12(§17.2, D2-0256): 메모리 칸이 사라져 시간 외삽 네 키만 · 판 15(§21.4): 행 단위 표본의 text·qa 는 읽기·짓기 두 몫(parse_seconds·build_seconds 가 더해짐)
+        base = {"basis", "multiplier", "fixed_seconds", "wall_seconds"}
+        assert set(ex) == (base | {"parse_seconds", "build_seconds"} if k != "raw" else base), (k, sorted(ex))
         assert smp["records_read"] == exp["read"] == 2, (k, smp)
         assert smp["records_in_sampled_files"] == exp["total"] == 4, (k, smp)
         assert abs(smp["byte_ratio"] - exp["byte_ratio"]) < 1e-6, (
@@ -302,15 +303,14 @@ def test_t16_raw_multiplier_is_inverse_byte_ratio_only(rows_case):
 
 @pytest.mark.parametrize("kind", ["text", "qa"])
 def test_t16_text_qa_multiplier_has_the_row_length_correction(rows_case, kind):
-    """판 11: parquet 행 단위 표본의 q 는 레코드 비가 아니라 행 바이트 비(row_bytes_in_sampled_files / row_bytes_read, basis bytes_rowbytes_linear)."""
+    """판 15(§21.4): 행 단위 표본의 text·qa 는 두 몫 식 — multiplier 칸 = 짓기 몫 배율 = (1/byte_ratio) × (고른 파일 레코드 수 / 읽은 행 수). 판 11 의 행 바이트 비 q 는 대체됨."""
     r, exp = rows_case
     m = V.measures(r, kind)
     ex, smp = m["ingest.extrapolated_full"], m["ingest.sample"]
-    q = smp["row_bytes_in_sampled_files"] / max(smp["row_bytes_read"], 1)
-    want = (1 / exp["byte_ratio"]) * q
+    want = (1 / exp["byte_ratio"]) * (smp["records_in_sampled_files"] / max(smp["records_read"], 1))
     assert ex["multiplier"] == pytest.approx(want, rel=1e-3), f"{kind}: {ex['multiplier']} ≠ {want}"
-    assert ex["basis"].split("+")[0] == "bytes_rowbytes_linear"
-    assert _close(ex["wall_seconds"], m["ingest.wall_seconds"] * want, want), (kind, ex)
+    assert ex["basis"] == "bytes_parse_rows_build"
+    assert ex["parse_seconds"] + ex["build_seconds"] == pytest.approx(m["ingest.wall_seconds"] - ex["fixed_seconds"], abs=0.11)
 
 
 @pytest.mark.parametrize("kind", ["text", "qa"])
@@ -364,9 +364,9 @@ def _ex(stage: str, sample=SAMPLE_ROWS, wall=10.0, **kw):
 # 시간 배율 raw = 3, text·qa = 3 × (12000 / 6000) = 6(행 바이트 키가 없는 표본이라 레코드 비). 고정 몫은 배율을 타지 않는다.
 CONSTANT_CASES = [
     ("raw", dict(stage="raw"), (3.0, 30.0, "bytes_linear")),
-    ("qa", dict(stage="qa"), (6.0, 60.0, "bytes_records_linear")),
-    ("text", dict(stage="text"), (6.0, 60.0, "bytes_records_linear")),
-    ("qa 고정 몫 4 초", dict(stage="qa", fixed_seconds=4.0), (6.0, 4.0 + 6.0 * 6, "bytes_records_linear")),  # 4 + (10 − 4) × 6
+    ("qa", dict(stage="qa"), (6.0, 60.0, "bytes_parse_rows_build")),
+    ("text", dict(stage="text"), (6.0, 60.0, "bytes_parse_rows_build")),
+    ("qa 고정 몫 4 초", dict(stage="qa", fixed_seconds=4.0), (6.0, 4.0 + 6.0 * 6, "bytes_parse_rows_build")),  # 4 + (10 − 4) × 6
     ("qa 파일 단위 표본", dict(stage="qa", sample=SAMPLE_FILES), (3.0, 30.0, "bytes_linear")),
     ("raw 파일 단위 표본", dict(stage="raw", sample=SAMPLE_FILES), (3.0, 30.0, "bytes_linear")),
 ]
@@ -375,7 +375,8 @@ CONSTANT_CASES = [
 @pytest.mark.parametrize(("name", "kw", "want"), CONSTANT_CASES, ids=[c[0] for c in CONSTANT_CASES])
 def test_t16_extrapolation_formula_against_hand_computed_constants(name, kw, want):
     got = _ex(**kw)
-    assert got is not None and set(got) == {"basis", "multiplier", "fixed_seconds", "wall_seconds"}, got
+    base = {"basis", "multiplier", "fixed_seconds", "wall_seconds"}
+    assert got is not None and set(got) == (base | {"parse_seconds", "build_seconds"} if got["basis"] == "bytes_parse_rows_build" else base), got
     have = (got["multiplier"], got["wall_seconds"], got["basis"])
     print(f"외삽 상수 대조[{name}] → {have}")
     assert have[:2] == pytest.approx(want[:2], rel=1e-3) and have[2] == want[2], f"{name}: {have} ≠ {want}"

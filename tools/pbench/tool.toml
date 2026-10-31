@@ -1,11 +1,11 @@
-# tools/pbench/tool.toml — 계약 판 1(docs/tools/pbench.md §11 초안 그대로 + [errors]·[measures] 문안·[parameters] 생성물).
+# tools/pbench/tool.toml — 계약 판 3(2026-10-30 구현: ids 의 qa 입력 — pbench.md §16). 판 1 은 docs/tools/pbench.md §11 초안 + [errors]·[measures] 문안·[parameters] 생성물.
 # [parameters] 는 pmodel_pbench.params:PbenchParams 에서 생성(`python -m pmodel_pbench toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`, 대조 시험 test_copies_match_tool_toml).
 
 [tool]
 name = "pbench"
 version = "0.1.0"
-contract_version = 2
+contract_version = 3   # 판 3(pbench.md §16, D2-0264): ids 가 평가 전용 원천의 qa 입력을 보존 단위(kind record)로 — 새 consumes qa·measure qa_units·precheck 둘·postcheck 하나
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -30,9 +30,17 @@ image = "pmodel/data-cpu"
 [[consumes]]
 type = "text_jsonl"
 role = "text"
-required = true
+required = false                      # 판 3: text·qa 가운데 하나 이상(precheck params.schema 가 봄)
 commands = ["ids"]   # 명령별 consumes(spine 요구 S4 — 구현됨, D2-0189 ⑤)
 many = true                           # spine 요구 S2
+carries_rights = false
+
+[[consumes]]
+type = "qa_jsonl"
+role = "qa"                           # 판 3(pbench.md §16.2): 평가 전용 원천(train = deny, evaluate ≠ deny)의 문항 기록 — 산출에 문항 글이 없어 권리를 싣지 않음
+required = false
+commands = ["ids"]
+many = true
 carries_rights = false
 
 [[consumes]]
@@ -65,9 +73,10 @@ type = "id_registry"
 role = "id_registry"
 commands = ["ids"]
 provenance_class = "derived"
-parents = [{ role = "text", from = "text", carries_rights = false }]
+parents = [{ role = "text", from = "text", carries_rights = false },
+           { role = "qa", from = "qa", carries_rights = false, optional = true }]
 postcheck = ["layout.unit_shards", "jsonl.parse_utf8", "unit.required_fields", "unit.id_unique", "unit.order_by_id", "unit.enums",
-             "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.ledger_closure",
+             "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.records_cover_inputs", "pbench.ledger_closure",
              "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -110,15 +119,17 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.tiers_implemented", "inputs.manifest", "inputs.not_sample",
-         "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind",
+         "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind", "inputs.qa_eval_only", "inputs.final_sources_wired",
          "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
-text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] ≥ 1 — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. ids 명령 필수" }
-time_split_after = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-(0[1-9]|1[0-2])$", doc = "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. ids 명령 필수" }
-item_sampling = { type = "object", required = false, nullable = true, fields = { per_statute = "int", police_statute_max = "int", police_ministries = "array[string]" }, doc = "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. ids 명령 필수" }
-source_doc_policy = { type = "string", required = false, nullable = true, enum = ["keep_in_cpt", "remove_held_out"], doc = "ids: 원천 문서 정책 — config holdout.source_doc_policy. ids 명령 필수", implemented = ["keep_in_cpt"] }
-regroup_keys = { type = "array", required = false, nullable = true, items = "string", doc = "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 QA 입력이 있을 때만 뜻이 있음(판 1 해당 없음). ids 명령 필수", implemented = ["doc_id", "case_key", "context_hash", "question_near_dup"] }
+text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. 판 3: text·qa 가운데 하나 이상(precheck)" }
+qa = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 평가 전용 원천(권리 train = deny 이고 evaluate ≠ deny)의 문항 기록을 보존 단위(kind record)로(계약 판 3, pbench.md §16). spine 이 레시피 consumes.qa(목록, S2)를 해석해 넣음. text·qa 가운데 하나 이상" }
+final_heldout_sources = { type = "array", items = "string", default = [], doc = "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3" }
+time_split_after = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-(0[1-9]|1[0-2])$", doc = "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. text 입력이 있으면 필수(판 3)" }
+item_sampling = { type = "object", required = false, nullable = true, fields = { per_statute = "int", police_statute_max = "int", police_ministries = "array[string]" }, doc = "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. text 입력이 있으면 필수(판 3)" }
+source_doc_policy = { type = "string", required = false, nullable = true, enum = ["keep_in_cpt", "remove_held_out"], doc = "ids: 원천 문서 정책 — config holdout.source_doc_policy. text 입력이 있으면 필수(판 3)", implemented = ["keep_in_cpt"] }
+regroup_keys = { type = "array", required = false, nullable = true, items = "string", doc = "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 qa 입력이 있을 때 뜻이 있음(판 3 — 같은 원천 안 같은 group_id + 원천 사이 정규화 질문·보기 일치; case_key·context_hash 는 기록에 해당 없어 pbench.qa_units.keys_not_applied). ids 명령 필수", implemented = ["doc_id", "case_key", "context_hash", "question_near_dup"] }
 candidates = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수" }
 registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 보존 ID id_registry 참조(제어 parent). holdout 명령 필수" }
 external = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래)" }
@@ -132,7 +143,8 @@ log_level = { type = "string", enum = ["debug", "info", "warning", "error"], def
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다.
 [measures]
 names = [
-  "pbench.units",               # ids: 보존 단위 수 {by_reason{time_split, item_sample, group_closure}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}}
+  "pbench.units",               # ids: 보존 단위 수 {by_kind{doc, item, record}, by_reason{time_split, item_sample, group_closure, eval_source, final_reserve}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}} (판 3: by_kind·새 사유 둘)
+  "pbench.qa_units",            # ids(판 3, pbench.md §16.4): qa 입력의 기록 단위 {by_source{<원천>: {records, excluded}}, cross_source_edges 원천 사이 정규화 질문+보기 일치로 합친 간선 수, multi_source_components 원천이 둘 이상인 묶음 수, largest_component 가장 큰 묶음의 기록 수, keys_not_applied[] 요청했으나 기록에 적용하지 않은 묶음 키(case_key·context_hash)}. qa 입력이 없으면 null
   "pbench.undated",             # ids: 선고일자가 null 이라 시점 판정을 못 한 판례 문서 수(본 문서 범위 — 표본이면 표본 안)
   "pbench.dangi_converted",     # ids: 선고일자 연도가 4000 이상이라 단기 연호로 보고 2333 을 뺀 판례 수
   "pbench.date_out_of_range",   # ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수

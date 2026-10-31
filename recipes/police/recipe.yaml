@@ -155,6 +155,7 @@ stages:
       # ── PDF 원천(계약 판 8 — docs/tools/ingest.md §13.8, D2-0236·D2-0237). raw 만(outputs 는 raw 하나 — [adapters] 의 produces_text·produces_qa 밖).
       #    PDF 를 열지 않고 등록만 하고, 행마다 route = pdf2md 와 convert(변환 여부)를 적음 — 아래 convert_pdf 가 convert = true 행만 변환.
       #    ★ 실행은 언제나 원천 하나씩(pmodel_ingest register --source <키>) — --source 를 빼면 옛 원천 10개도 다시 돌아 새 산출물이 생김(§13.7 ⑤).
+      #    (2026-10-30 D2-0265: 경찰 문서 3행은 아래 주석 블록 — 등록만 먼저, doaj 는 이번 묶음 밖 — ingest.md §19.7 (가)(나))
       #    doaj·police_whitepaper·police_offense_directive·police_journal 은 어댑터는 같지만 run 을 켜지 않음(변환 승인 D2-0235 밖 — §13.1).
       - id: kci
         enabled_by: sources.use.kci
@@ -182,13 +183,70 @@ stages:
         source_entry: police_investigation_textbook
         outputs:
           raw: police-investigation-textbook-raw
+      # ── 경찰 문서 3행 — 원본 목록 등록만(ingest.md §19.7 (가) — 사람 확인 대기, D2-0265). 어댑터 police_pdf 는 이미 있어 코드 변경 없이 돎. ★ 풀었음(2026-10-30 묶음 0 — 표본부터)
+      #    변환(convert_pdf·pilot_pdf)은 이 등록 뒤 따로 승인. 학술지의 KCI 겹침 쪽은 변환 뒤 정제에서 뺌(sources.toml police_journal basis_note).
+      - id: police_whitepaper
+        enabled_by: sources.use.police_whitepaper
+        source_entry: police_whitepaper
+        outputs:
+          raw: police-whitepaper-raw
+      - id: police_offense_directive
+        enabled_by: sources.use.police_offense_directive
+        source_entry: police_offense_directive
+        outputs:
+          raw: police-offense-directive-raw
+      - id: police_journal
+        enabled_by: sources.use.police_journal
+        source_entry: police_journal
+        outputs:
+          raw: police-journal-raw
       #
-      # 회차 4c~4d(같은 모양. text 를 내지 않는 어댑터 rlhf 는 text 를 적지 않음.
-      #   sources.toml 에 out_of_scope_subsets 가 있는 원천(aihub_114)은 params_from_config 에 out_of_scope_mode: qa.out_of_scope 를 더함):
-      #   aihub_civil · aihub_114 · aihub_mrc151 ·
-      #   aihub_rag(enabled_by: sources.use.rag_qa) · aihub_rlhf
+      # ── (나) 이름만 적혀 있던 다섯 — 어댑터는 ingest.md §19.1(D2-0265). 묶음 A(판 14): aihub_114·aihub_rlhf 는 풀었음, 나머지 셋(민사·151·RAG)은 묶음 B 가 풂 ──
+      - id: aihub_civil                             # json_qa_records(모양 instruction_sentences — 판 16)
+        enabled_by: sources.use.aihub_civil
+        source_entry: aihub_civil
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_civil   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-civil-raw
+          text: aihub-civil-text                   # 판결문 문장 한 벌 — qa_context
+          qa: aihub-civil-qa
+      - id: aihub_mrc151                            # mrc_paragraphs
+        enabled_by: sources.use.aihub_mrc151
+        source_entry: aihub_mrc151
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_mrc151   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-mrc151-raw
+          text: aihub-mrc151-text
+          qa: aihub-mrc151-qa
+      - id: aihub_rag                               # json_qa_records(모양 chunk_qa — 판 16) — 켜기 키 이름이 원천 키와 다름
+        enabled_by: sources.use.rag_qa
+        source_entry: aihub_rag
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_rag   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-rag-raw
+          text: aihub-rag-text                     # 청크 — qa_context(CPT 제외)
+          qa: aihub-rag-qa
+      - id: aihub_114                               # register_files — 원본 목록만(전부 범위 밖)
+        enabled_by: sources.use.aihub_114
+        source_entry: aihub_114
+        params_from_config:
+          out_of_scope_mode: qa.out_of_scope
+        outputs:
+          raw: aihub-114-raw
+      - id: aihub_rlhf                              # register_files — 원본 목록만(text·qa 없음 — §19.7 (다) 사람 확인 대기)
+        enabled_by: sources.use.aihub_rlhf
+        source_entry: aihub_rlhf
+        outputs:
+          raw: aihub-rlhf-raw
       #   ★ aihub_rlhf 는 학습·평가 제외(사람 결정 D2-0082 ① — GPT-3.5 계열 추정, D2-0068 ②): 등록만. enabled_by 값이 sources.use.aihub_rlhf = register_only 이고,
       #     register 는 그 값을 raw_files 만으로 받음(문서·QA 기록 없음 — spine 이 register_only = true 를 넣음, ingest 계약 판 7 §12.8 ③).
+      #     (2026-10-30 D2-0265: 어댑터를 raw 만 내는 register_files 로 — 옛 「빈 qa 산출물」(§12.8)을 바꿈, 사람 확인 대기 Q2-134 ③)
       #     이 원천을 재료로 하는 학습·평가 run(derive 선호 쌍 등 — config qa.rlhf_preference = off)을 이 레시피에 두지 않습니다.
       #
       # 계약 판 9(ingest 회차 1 — 일반 분야 공개 데이터 13행, docs/tools/ingest.md §14 · D2-0249, 2026-10-29). 어댑터 코드·params 사본과 같은 커밋에서 run 을 풀었습니다(2026-10-29 구현 회차).
@@ -322,95 +380,228 @@ stages:
 
       # 계약 판 7(AI Hub 새 6종, D2-0078 — 어댑터 미구현이라 주석만. 어댑터가 tools/ingest/tool.toml [adapters].implemented 에 들어가는 회차가 주석을 풉니다.
       #   outputs 의 역할(raw·text·qa)은 판 7 에서 그 어댑터를 produces_text·produces_qa 에 넣는 것과 함께 확정 — 아래는 안건(docs/tools/ingest.md §11.6 항목 4)대로의 초안):
-      # - id: aihub_tech_multisession
-      #   enabled_by: sources.use.aihub_tech_multisession
-      #   source_entry: aihub_tech_multisession
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #   outputs:
-      #     raw: aihub-tech-multisession-raw
-      #     text: aihub-tech-multisession-text       # 참조 문서 — doc_role qa_context
-      #     qa: aihub-tech-multisession-qa           # 대화(kind dialogue, 판 7) — origin_method llm_assisted — SFT 예외 조건은 config qa.tech_multisession_exception(D2-0082 ④)
+      - id: aihub_tech_multisession
+        enabled_by: sources.use.aihub_tech_multisession
+        source_entry: aihub_tech_multisession
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_tech_multisession   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-tech-multisession-raw
+          text: aihub-tech-multisession-text       # 참조 문서 — doc_role qa_context
+          qa: aihub-tech-multisession-qa           # 대화(kind dialogue, 판 7) — origin_method llm_assisted — SFT 예외 조건은 config qa.tech_multisession_exception(D2-0082 ④)
       #
-      # - id: aihub_assembly
-      #   enabled_by: sources.use.aihub_assembly
-      #   source_entry: aihub_assembly
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #     out_of_scope_mode: qa.out_of_scope       # sources.toml out_of_scope_subsets(요약·context_learn)
-      #   outputs:
-      #     raw: aihub-assembly-raw
-      #     text: aihub-assembly-text                # context — doc_role qa_context(corpus 예외 없음 — D2-0099 ①, Q2-047 닫힘)
-      #     qa: aihub-assembly-qa
+      - id: aihub_assembly
+        enabled_by: sources.use.aihub_assembly
+        source_entry: aihub_assembly
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_assembly   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+          out_of_scope_mode: qa.out_of_scope       # sources.toml out_of_scope_subsets(요약·context_learn)
+        outputs:
+          raw: aihub-assembly-raw
+          text: aihub-assembly-text                # context — doc_role qa_context(corpus 예외 없음 — D2-0099 ①, Q2-047 닫힘)
+          qa: aihub-assembly-qa
       #
-      # - id: aihub_books
-      #   enabled_by: sources.use.aihub_books
-      #   source_entry: aihub_books
-      #   outputs:
-      #     raw: aihub-books-raw
-      #     text: aihub-books-text                   # 문단 — doc_role corpus(CPT replay 한국어 정제). QA 없음
+      - id: aihub_books
+        enabled_by: sources.use.aihub_books
+        source_entry: aihub_books
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_books   # 표본 전용 잠금(판 14 — ingest.md §19.4; 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+        outputs:
+          raw: aihub-books-raw
+          text: aihub-books-text                   # 문단 — doc_role corpus(CPT replay 한국어 정제). QA 없음
       #
-      # - id: aihub_civil_complaint                   # aihub_public_complaint 도 같은 모양(어댑터 complaint 공용), 이름의 civil → public
-      #   enabled_by: sources.use.aihub_civil_complaint
-      #   source_entry: aihub_civil_complaint
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #   outputs:
-      #     raw: aihub-civil-complaint-raw
-      #     text: aihub-civil-complaint-text         # 상담 본문 — doc_role qa_context
-      #     qa: aihub-civil-complaint-qa
+      - id: aihub_civil_complaint                   # json_qa_records(모양 consultation_instructions — 판 16)
+        enabled_by: sources.use.aihub_civil_complaint
+        source_entry: aihub_civil_complaint
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_civil_complaint   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-civil-complaint-raw
+          text: aihub-civil-complaint-text         # 상담 본문 — doc_role qa_context
+          qa: aihub-civil-complaint-qa
+      - id: aihub_public_complaint                  # json_qa_records(모양 consultation_instructions — 판 16)
+        enabled_by: sources.use.aihub_public_complaint
+        source_entry: aihub_public_complaint
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_public_complaint   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-public-complaint-raw
+          text: aihub-public-complaint-text         # 상담 본문 — doc_role qa_context
+          qa: aihub-public-complaint-qa
       #
       # 계약 판 7(AI Hub 71748 전체판 말뭉치·외부데이터, D2-0080 — 어댑터 aihub121_corpus·pes2o·gutenberg 미구현이라 주석만. 셋 다 QA 없음 → raw·text.
       #   aihub_rag·aihub_rlhf 는 위 「회차 4」 목록 그대로(sources.toml 의 location 만 전체판으로 바뀜; aihub_rlhf 는 제외 — D2-0082 ①)):
-      # - id: aihub_121_corpus
-      #   enabled_by: sources.use.aihub_121_corpus
-      #   source_entry: aihub_121_corpus
-      #   params_from_config:
-      #     augmentation_types_allowed: replay.augmentation_types_allowed   # 목록 밖 증강 유형 = 등록만(D2-0080 ⑨). 파라미터 이름은 판 7 에서 확정
-      #   outputs:
-      #     raw: aihub-121-corpus-raw
-      #     text: aihub-121-corpus-text              # 말뭉치 원본 — doc_role corpus(CPT replay 한국어). data_ccl·마스킹·회의록 몫은 prep·mix(config replay·clean)
+      - id: aihub_121_corpus
+        enabled_by: sources.use.aihub_121_corpus
+        source_entry: aihub_121_corpus
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_121_corpus   # 표본 전용 잠금(판 14 — ingest.md §19.4; 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          augmentation_types_allowed: replay.augmentation_types_allowed   # 목록 밖 증강 유형 = 등록만(D2-0080 ⑨, ingest.md §19.2). 파라미터 이름 확정(판 14)
+        outputs:
+          raw: aihub-121-corpus-raw
+          text: aihub-121-corpus-text              # 말뭉치 원본 — doc_role corpus(CPT replay 한국어). data_ccl·마스킹·회의록 몫은 prep·mix(config replay·clean)
       #
-      # - id: aihub_pes2o                             # aihub_gutenberg 도 같은 모양(어댑터 gutenberg), 이름의 pes2o → gutenberg
-      #   enabled_by: sources.use.aihub_pes2o
-      #   source_entry: aihub_pes2o
-      #   outputs:
-      #     raw: aihub-pes2o-raw
-      #     text: aihub-pes2o-text                   # 영어 — doc_role corpus(CPT replay 영어 — 1순위 peS2o·Gutenberg 상한은 config replay.english_channel, D2-0082 ②)
+      - id: aihub_pes2o                             # 영어 학술 논문 — 모양 array_text
+        enabled_by: sources.use.aihub_pes2o
+        source_entry: aihub_pes2o
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_pes2o   # 표본 전용 잠금(판 14 — ingest.md §19.4; 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+        outputs:
+          raw: aihub-pes2o-raw
+          text: aihub-pes2o-text                   # 영어 — doc_role corpus(CPT replay 영어 — 1순위 peS2o·Gutenberg 상한은 config replay.english_channel, D2-0082 ②)
+      - id: aihub_gutenberg                         # 영어 전자책 — pes2o 와 같은 모양(array_text), 이름만 다름
+        enabled_by: sources.use.aihub_gutenberg
+        source_entry: aihub_gutenberg
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_gutenberg   # 표본 전용 잠금(판 14 — ingest.md §19.4; 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+        outputs:
+          raw: aihub-gutenberg-raw
+          text: aihub-gutenberg-text               # 영어 — doc_role corpus(영어 채널의 소량, 고어체)
       #
       # 계약 판 7(AI Hub 3차 반입 4종, D2-0088 — 어댑터 aihub_summary·aihub_blender_dialog·aihub_archives 미구현이라 주석만.
       #   outputs 의 역할은 판 7 에서 produces_text·produces_qa 와 함께 확정 — 아래는 안건(docs/tools/ingest.md §11.6 항목 4)대로의 초안):
-      # - id: aihub_summary_report
-      #   enabled_by: sources.use.aihub_summary_report
-      #   source_entry: aihub_summary_report
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #   outputs:
-      #     raw: aihub-summary-report-raw
-      #     text: aihub-summary-report-text          # 지문 — doc_role qa_context(CPT 제외). 하위 20per·2~3sent 는 _intake/members.tsv 의 member 열
-      #     qa: aihub-summary-report-qa              # 요약(kind summary) — summary1 생성요약·summary2/3 추출요약
+      - id: aihub_summary_report
+        enabled_by: sources.use.aihub_summary_report
+        source_entry: aihub_summary_report
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_summary_report   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-summary-report-raw
+          text: aihub-summary-report-text          # 지문 — doc_role qa_context(CPT 제외). 하위 20per·2~3sent 는 _intake/members.tsv 의 member 열
+          qa: aihub-summary-report-qa              # 요약(kind summary) — summary1 생성요약·summary2/3 추출요약
       #
-      # - id: aihub_knowledge_dialog                  # aihub_empathy_dialog 도 같은 모양(어댑터 aihub_blender_dialog 공용), 이름의 knowledge → empathy,
-      #                                               #   params_from_config 의 reference_text 줄은 빼고
-      #   enabled_by: sources.use.aihub_knowledge_dialog
-      #   source_entry: aihub_knowledge_dialog
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #     reference_text: qa.knowledge_dialog_reference_text   # 참조문 학습 입력 포함(사람 결정 D2-0097 — 처음 D2-0088 ③ 의 「권리 확인 전 제외」를 바꿈). 파라미터 이름은 판 7 에서 확정
-      #   outputs:
-      #     raw: aihub-knowledge-dialog-raw
-      #     qa: aihub-knowledge-dialog-qa            # 세션 = kind dialogue(판 7). 참조문은 기록 안 필드로(D2-0097 include + D2-0102 ⑦ 입력에만 — text 역할 없음 [해석 D2-0109 ④], 판 7 에서 확정)
+      - id: aihub_knowledge_dialog                  # dialogue_records(모양 flat_utterances — 판 16)
+        enabled_by: sources.use.aihub_knowledge_dialog
+        source_entry: aihub_knowledge_dialog
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_knowledge_dialog   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+          reference_text: qa.knowledge_dialog_reference_text   # 참조문 학습 입력 포함(사람 결정 D2-0097 — 처음 D2-0088 ③ 의 「권리 확인 전 제외」를 바꿈). 파라미터 이름은 판 7 에서 확정
+        outputs:
+          raw: aihub-knowledge-dialog-raw
+          text: aihub-knowledge-dialog-text
+          qa: aihub-knowledge-dialog-qa            # 세션 = kind dialogue(판 7). 참조문은 기록 안 필드로(D2-0097 include + D2-0102 ⑦ 입력에만 — text 역할 없음 [해석 D2-0109 ④], 판 7 에서 확정)
+      - id: aihub_empathy_dialog                    # dialogue_records(모양 flat_utterances — 판 16; 참조문 없음)
+        enabled_by: sources.use.aihub_empathy_dialog
+        source_entry: aihub_empathy_dialog
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_empathy_dialog   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+        outputs:
+          raw: aihub-empathy-dialog-raw
+          text: aihub-empathy-dialog-text
+          qa: aihub-empathy-dialog-qa            # 세션 = kind dialogue(판 7). 참조문은 기록 안 필드로(D2-0097 include + D2-0102 ⑦ 입력에만 — text 역할 없음 [해석 D2-0109 ④], 판 7 에서 확정)
       #
-      # - id: aihub_national_archives
-      #   enabled_by: sources.use.aihub_national_archives
-      #   source_entry: aihub_national_archives
-      #   params_from_config:
-      #     qa_extract: qa.collect
-      #     out_of_scope_mode: qa.out_of_scope       # sources.toml out_of_scope_subsets(harmful_draft — 유해질의 원천 초안 txt)
-      #   outputs:
-      #     raw: aihub-national-archives-raw         # 원천 말뭉치·라벨 QA·유해질의 라벨·초안 txt 모두
-      #     text: aihub-national-archives-text       # 말뭉치 문서(doc_role corpus — CPT replay 한국어) + QA 지문(qa_context)
-      #     qa: aihub-national-archives-qa           # QA(조건부 지시) + 유해질의(kind prompt_only — 거절 평가·경찰 과잉 거절셋 위험 대조 보충 — D2-0099 ⑧)
+      - id: aihub_national_archives
+        enabled_by: sources.use.aihub_national_archives
+        source_entry: aihub_national_archives
+        params_from_config:
+          full_run_approval: sources.full_run_approval.aihub_national_archives   # 표본 전용 잠금(판 16 — ingest.md §19.4; 잠금 자체는 사람 확인 대기 Q2-134 ⑤ — 잠그는 쪽이 보수)
+          qa_extract: qa.collect
+          out_of_scope_mode: qa.out_of_scope       # sources.toml out_of_scope_subsets(harmful_draft — 유해질의 원천 초안 txt)
+        outputs:
+          raw: aihub-national-archives-raw         # 원천 말뭉치·라벨 QA·유해질의 라벨·초안 txt 모두
+          text: aihub-national-archives-text       # 말뭉치 문서(doc_role corpus — CPT replay 한국어) + QA 지문(qa_context)
+          qa: aihub-national-archives-qa           # QA(조건부 지시) + 유해질의(kind prompt_only — 거절 평가·경찰 과잉 거절셋 위험 대조 보충 — D2-0099 ⑧)
+
+      # ── 평가 자료 9행(경찰시험 기출 두 행 + 외부 벤치 7) — 어댑터 bench_items(ingest 계약 판 13 문안 docs/tools/ingest.md §18, D2-0264). ★ 판 13 구현과 함께 풂(2026-10-30) ──
+      #   모든 run 이 raw·text·qa 셋을 냄(지문이 없는 원천의 text 는 빈 산출물). 표본 전용 잠금 없음(§18.4) — 그래도 표본 → 보고 → 「진행」.
+      #   params_from_config 는 qa_extract 하나(나머지는 sources.toml 행에서 spine 이 넘김).
+      #
+      - id: polqa_v1
+        enabled_by: sources.use.polqa_v1
+        source_entry: polqa_v1
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: polqa-v1-raw
+          text: polqa-v1-text
+          qa: polqa-v1-qa
+
+      - id: polqa_v1_heldout
+        enabled_by: sources.use.polqa_v1_heldout
+        source_entry: polqa_v1_heldout
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: polqa-v1-heldout-raw
+          text: polqa-v1-heldout-text
+          qa: polqa-v1-heldout-qa
+
+      - id: bench_kbl
+        enabled_by: sources.use.bench_kbl
+        source_entry: bench_kbl
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kbl-raw
+          text: bench-kbl-text
+          qa: bench-kbl-qa
+
+      - id: bench_kcl
+        enabled_by: sources.use.bench_kcl
+        source_entry: bench_kcl
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kcl-raw
+          text: bench-kcl-text
+          qa: bench-kcl-qa
+
+      - id: bench_kobbq
+        enabled_by: sources.use.bench_kobbq
+        source_entry: bench_kobbq
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kobbq-raw
+          text: bench-kobbq-text
+          qa: bench-kobbq-qa
+
+      - id: bench_kosimpleqa
+        enabled_by: sources.use.bench_kosimpleqa
+        source_entry: bench_kosimpleqa
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kosimpleqa-raw
+          text: bench-kosimpleqa-text
+          qa: bench-kosimpleqa-qa
+
+      - id: bench_kmmlu_redux
+        enabled_by: sources.use.bench_kmmlu_redux
+        source_entry: bench_kmmlu_redux
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kmmlu-redux-raw
+          text: bench-kmmlu-redux-text
+          qa: bench-kmmlu-redux-qa
+
+      - id: bench_kmmlu_pro
+        enabled_by: sources.use.bench_kmmlu_pro
+        source_entry: bench_kmmlu_pro
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-kmmlu-pro-raw
+          text: bench-kmmlu-pro-text
+          qa: bench-kmmlu-pro-qa
+
+      - id: bench_koifeval
+        enabled_by: sources.use.bench_koifeval
+        source_entry: bench_koifeval
+        params_from_config:
+          qa_extract: qa.collect
+        outputs:
+          raw: bench-koifeval-raw
+          text: bench-koifeval-text
+          qa: bench-koifeval-qa
 
   # ── convert: 한글 문서 변환(hwp2md 계약 판 1 — docs/tools/hwp2md.md §0, D2-0173·D2-0187 ⑪). 표본 실행이 아닌 실행은 사람 승인(config convert.hwp_full_run_approval)이 있어야 돎 ──
   # 경로 배정(ingest route_assignment)이 생기기 전까지 config convert.hwp_input_select = ingest_format(임시 고르기 — 입력에 경로 배정이 생기면 도구가 거부, 그때 그 키와 이 줄을 지움).
@@ -647,6 +838,18 @@ stages:
           source_doc_policy: holdout.source_doc_policy
         outputs:
           id_registry: id-registry-v0                # 배선 판(registry.json purpose = wiring — 판정용 v0 가 아님)
+      # ── 평가용 목록(pbench ids 계약 판 3 구현 — docs/tools/pbench.md §16, D2-0264). ★ 판 3 구현과 함께 풂(2026-10-30). 배선 판 v0 와 섞지 않음(하류 사본이 kind record 를 모름) ──
+      - id: eval
+        enabled_by: sources.use.polqa_v1
+        consumes:
+          qa: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kbl-qa@approved",
+               "art://ingest/bench-kcl-qa@approved", "art://ingest/bench-kobbq-qa@approved", "art://ingest/bench-kosimpleqa-qa@approved",
+               "art://ingest/bench-kmmlu-redux-qa@approved", "art://ingest/bench-kmmlu-pro-qa@approved", "art://ingest/bench-koifeval-qa@approved"]
+        params_from_config:
+          final_heldout_sources: holdout.final_heldout_sources
+          regroup_keys: holdout.regroup_unit
+        outputs:
+          id_registry: id-registry-eval-v0           # 평가 문항 전부의 id·원천·묶음 — AI Hub 17종·경찰 문서(3종 — DOAJ 는 이번 묶음 밖) 전체 실행 전에 승인(D2-0263, ingest.md §19.5)
 
   clean:
     tool: prep

@@ -126,8 +126,11 @@ def test_measure_sides_qa(te, a):
         "ingest.extrapolated_full",
         "ingest.records_register_only_excluded",
         "ingest.records_language_register_only",  # 판 10 ⑨: languages_allowed = null 이면 null
+        "ingest.records_declared_excluded",  # 판 15(§21.2): record_exclusions 가 빔이면 null
         "ingest.qa_language_index",  # 판 11 ⑩: language_index = null 이면 null(qa 쪽인데 null 이 되는 유일한 예외)
         "ingest.qa_language_script",  # 판 12 ⑪: language_script_subsets = [] 이면 null
+        "ingest.json_repairs",  # 판 13 ⑫: 어댑터가 bench_items 가 아니면 null(both)
+        "ingest.qa_file_shapes",  # 판 13 ⑫: 어댑터가 bench_items 가 아니면 null(qa 쪽)
     }
     # 판 8 §13.6: QA 어댑터는 route_assignment = none·relevance_meta = none·meta_index 없음 → 새 measure 넷은 null.
     cond_null |= {
@@ -879,6 +882,29 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
 
     for hf_key in V9.MK.SOURCES:
         V9.MK.build(corpus, hf_key, locations=st[hf_key]["location"])
+    # 판 13(ingest.md §18): 평가 자료 9 run(bench_items)도 켜짐 → 합성 원천(fixtures/v13_dev/make_v13.py)을 location 자리에(표본 전용 잠금 없음)
+    v13 = importlib.util.spec_from_file_location("make_v13", G.FIXTURES / "v13_dev" / "make_v13.py")
+    v13m = importlib.util.module_from_spec(v13)
+    v13.loader.exec_module(v13m)
+    v13m.build_all(corpus)
+    # 판 14(ingest.md §19, 묶음 A): 문서 모양 4 run(json_records)·등록만 2 run(register_files)·경찰 문서 PDF 3 run 도 켜짐 → 합성 원천을 location 자리에
+    import v14_lib as V14
+
+    for k14 in (*V14.SYNTH_KEYS_DOC, *V14.SYNTH_KEYS_REG):
+        V14.build_synthetic(corpus, k14)
+    # 판 16(ingest.md §19, 묶음 B): QA 모양·대화·151 열한 run 도 켜짐 → 합성 원천(v16_data — 지어낸 글)을 location 자리에
+    import v16_data as V16D
+    import v16_lib as V16
+
+    b_world = V16D.b_world(G.ROOT / "recipes" / "police")
+    for _files16, _pre16 in b_world.values():
+        V16.put(corpus, _files16)
+    pdf = H15.MK.POLICE_FILES[0][2]
+    for k14 in ("police_whitepaper", "police_offense_directive", "police_journal"):
+        for g14 in st[k14]["location"]:
+            pp = corpus / g14.replace("*", "합성")
+            pp.parent.mkdir(parents=True, exist_ok=True)
+            pp.write_bytes(pdf)
     # 판 11(ingest.md §16.4): smoltalk2 의 language_index 는 Aya 두 parquet 의 sha256 을 원천 항목에 박는다 → 합성 Aya 파일의 sha256 으로 바꿔 쓴다.
     import hashlib
 
@@ -889,14 +915,24 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
             t = t.replace(real, hashlib.sha256((corpus / rel).read_bytes()).hexdigest())
         return t
 
+    def no_exclusions(t: str) -> str:
+        # 판 15(§21.1): bench_kbl 행의 record_exclusions(실제 형법 변호사시험 2019·2020 의 73 줄)는 합성 원천의 문항과 맞지 않으므로 이 e2e 의 사본에서는 뺀다
+        # (기록 제외 자체는 test_v15_exclusions 가 KBL 꼴 합성으로 본다).
+        import re
+
+        out, n = re.subn(r"(?ms)^record_exclusions\s*=\s*\[.*?^\]\s*$", "", t)
+        assert n == 1, "sources.toml 에서 record_exclusions 배열을 찾지 못함"
+        return out
+
     rec = V3.copy_recipe(
-        tmp_path / "recipe", sources_edit=lambda t: li_edit(kci_edit(v7m.news_sha_edit(t)))
+        tmp_path / "recipe", sources_edit=lambda t: no_exclusions(li_edit(kci_edit(v7m.news_sha_edit(t))))
     )
     # 판 11(§16.2): hf_* 13 run 은 표본 전용 잠금 — 같은 출력 루트에 표본(files:1)을 먼저 돌려 raw id 12자를 승인 값으로 config.local.yaml 에 적고 전체를 돈다.
-    hf_keys = list(V9.MK.SOURCES)
-    # 판 12 ⑥: 파일이 하나뿐인 원천의 files:1 은 실질 전체 표본이라 승인이 필요 → 원천마다 부분 표본(파일 하나 + 행 1, oasst2 는 행 상한이 없어 파일 하나)
+    hf_keys = [*V9.MK.SOURCES, *V14.SYNTH_KEYS_DOC, *b_world]  # 판 14 의 json_records 4 run·판 16 의 B 열한 run 도 같은 잠금(§19.4) — register_files 둘은 잠그지 않음
+    no_rows = {k for k in hf_keys if k in V9.MK.SOURCES and V9.MK.SOURCES[k]["adapter"] == "oasst2"}
+    # 판 12 ⑥: 파일이 하나뿐인 원천의 files:1 은 실질 전체 표본이라 승인이 필요 → 원천마다 부분 표본(파일 하나 + 행 1, 행 상한이 없는 oasst2·register_files 는 파일 하나)
     for k in hf_keys:
-        shape = "files:1" if V9.MK.SOURCES[k]["adapter"] == "oasst2" else "files:1,rows:1"
+        shape = b_world[k][1] if k in b_world else "files:1" if k in no_rows else "files:1,rows:1"
         args = ["--recipe", str(rec), "--out", str(tmp_path / "out"), "--sample", shape, "--source", k]
         rs = G.run_register(corpus, tmp_path / "out", tmp_path / "work", recipe=rec, args=args)
         assert rs.returncode == 0, f"표본 {k} {rs.returncode}\n{rs.stdout[-2500:]}\n{rs.stderr[-1500:]}"
@@ -943,6 +979,13 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
             for k, v in V9.MK.SOURCES.items()
             if v["adapter"] in V9.MK.QA_ADAPTERS
         }
+        # 판 13: 평가 자료 9행 — bench_items 는 raw·text·qa 셋(지문이 없는 원천의 text 는 빈 산출물)
+        | {f"{k.replace('_', '-')}-{r}" for k in v13m.SOURCES for r in ("raw", "text", "qa")}
+        # 판 14: 문서 모양 4 run 은 raw·text(qa 없음), 등록만 2 run 은 raw 만, 경찰 문서 PDF 3 run 은 raw 만
+        | {f"{k.replace('_', '-')}-{r}" for k in V14.SYNTH_KEYS_DOC for r in ("raw", "text")}
+        | {f"{k.replace('_', '-')}-raw" for k in (*V14.SYNTH_KEYS_REG, "police_whitepaper", "police_offense_directive", "police_journal")}
+        # 판 16: 묶음 B 열한 run — raw·text·qa 셋(지식·공감 대화의 text 는 문서가 없어 빈 산출물)
+        | {f"{k.replace('_', '-')}-{r}" for k in b_world for r in ("raw", "text", "qa")}
     )
     assert names == want, f"빠짐 {sorted(want - names)}, 남음 {sorted(names - want)}"
     assert not any(n.startswith(("law-qa", "precedent-qa", "admrul-qa")) for n in names), (

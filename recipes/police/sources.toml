@@ -33,7 +33,7 @@
 #   terms_sha256 = "pending", pending_human_decision = true(사람이 약관 원문을 corpus 에 고정하면 해시를 적고 false 로).
 #   정정(2026-10-17): 약관은 D2-0076 으로 고정·terms_sha256 기입, 설명서는 D2-0077 로 corpus/aihub/data-doc/ 에 고정.
 #   정정(2026-10-17, 사람 결정 D2-0082 ③ — Q2-066): AI Hub 데이터(아래 AI Hub 블록의 모든 행 — 새 6종·71748 말뭉치·외부데이터 포함)의 검색 색인은
-#   rag_index = poc_only(과제 안 평가용 RAG 만, 시연·배포 색인 금지)이고, 행위별 값이 확정되어 pending_human_decision = false 입니다.
+#   rag_index = poc_only(과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지)이고, 행위별 값이 확정되어 pending_human_decision = false 입니다.
 # - rag_index(검색 색인) 권리 칸은 모든 원천에서 **기록으로 남깁니다 — 이 과제에서 읽는 도구 없음(사람 결정 D2-0204)**: 연구 비교에서 RAG 를 뺐고, 서비스용 검색 기능은 이 과제 밖(나중 과제)입니다.
 #   행위 목록(actions)에서 지우지 않습니다 — spine 의 행위 목록과 같아야 하고, 나중 과제가 그대로 씁니다.
 #   그 밖의 행위 값(학습·평가·시연 출력 allow, 재배포 deny, store allow [해석], download 미기재)은 위 D2-0061 ⑥ 그대로.
@@ -191,7 +191,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -200,7 +200,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). SbL 원문(판례·재결례)은 독립 파일로 배포된 전문이라 CPT 원천(doc_role corpus), QA 는 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_115/(sha256 4bf0567d8883a882709e78b8a0c5bc961c1d9131bbfdddcceea63108e6e0b2d6) 쪽 1·2·5·8 — 라벨러가 질문·답·요약 작성(자동 추출 불가, 크라우드 소싱), 법무법인 검수, 쟁점 답은 긍정/부정/불명 작성 규칙. LLM 기재 없음. 배포분 = 쟁점 QA 90%·질의회신 100%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). SbL 원문(판례·재결례)은 독립 파일로 배포된 전문이라 CPT 원천(doc_role corpus), QA 는 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_115/(sha256 4bf0567d8883a882709e78b8a0c5bc961c1d9131bbfdddcceea63108e6e0b2d6) 쪽 1·2·5·8 — 라벨러가 질문·답·요약 작성(자동 추출 불가, 크라우드 소싱), 법무법인 검수, 쟁점 답은 긍정/부정/불명 작성 규칙. LLM 기재 없음. 배포분 = 쟁점 QA 90%·질의회신 100%. 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ① — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
 id_fields = [
   { doc_kind = "p115_precedent", field = "판례일련번호", nullable = false },
@@ -223,7 +223,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -232,7 +232,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 문단 지문은 QA 레코드 안에 실려 온 것이라 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_mrc016/(sha256 6f0a8704353f3e44011572d9d8bb136f19c9a5ea74fbfc24e0a2bede846072af) 쪽 2·14 — 작업자가 질문 제작, 연세대 검수, 2021 구축. LLM 기재 없음. qa_type 코드표 쪽 12(D2-0077 ④). 다지선다 정답 첫 보기 고정은 구축 측이 명시(쪽 12). 검증 문항의 80.0%(함의 제외)가 학습 쪽에 같은 지문·같은 답의 재서술 쌍둥이 — 재분할에 지문 해시 필수(D2-0077 ③, Q2-050). 배포분 = 선언 411,840 의 90.0%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 문단 지문은 QA 레코드 안에 실려 온 것이라 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_mrc016/(sha256 6f0a8704353f3e44011572d9d8bb136f19c9a5ea74fbfc24e0a2bede846072af) 쪽 2·14 — 작업자가 질문 제작, 연세대 검수, 2021 구축. LLM 기재 없음. qa_type 코드표 쪽 12(D2-0077 ④). 다지선다 정답 첫 보기 고정은 구축 측이 명시(쪽 12). 검증 문항의 80.0%(함의 제외)가 학습 쪽에 같은 지문·같은 답의 재서술 쌍둥이 — 재분할에 지문 해시 필수(D2-0077 ③, Q2-050). 배포분 = 선언 411,840 의 90.0%. 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ① — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
 id_fields = [
   { doc_kind = "mrc016_context", field = "doc_id", nullable = false },
@@ -250,7 +250,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -259,7 +259,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 원천 CSV(하급심·헌재 판결·결정례·해석례)는 독립 파일로 배포된 전문이라 CPT 원천(doc_role corpus, training-volume T1), 라벨은 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_criminal/(sha256 e14b481b558476502fa939a5dfb6f2b3553545f9959f334dc1e578e055e2dcdd) 쪽 9·12 — 저작도구로 작업자(법률전공자·가공전문가)가 작업 가이드에 따라 작성, 법률전문가(법무법인) 검증·외부 검수. 생성에 쓴 LLM 기재 없음(LLaMA3 는 학습모델 유효성 검증용, 쪽 3~4). 답의 고정 문형 의심은 구축기관 문의로만 해소 가능. 배포분 = 선언 100,000 의 90.0%(테스트 10% 미배포[추론]); 분할 단위가 라벨 건(쪽 4)이라 Train·Val 의 문서 겹침은 설계상 생김. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 원천 CSV(하급심·헌재 판결·결정례·해석례)는 독립 파일로 배포된 전문이라 CPT 원천(doc_role corpus, training-volume T1), 라벨은 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_criminal/(sha256 e14b481b558476502fa939a5dfb6f2b3553545f9959f334dc1e578e055e2dcdd) 쪽 9·12 — 저작도구로 작업자(법률전공자·가공전문가)가 작업 가이드에 따라 작성, 법률전문가(법무법인) 검증·외부 검수. 생성에 쓴 LLM 기재 없음(LLaMA3 는 학습모델 유효성 검증용, 쪽 3~4). 답의 고정 문형 의심은 구축기관 문의로만 해소 가능. 배포분 = 선언 100,000 의 90.0%(테스트 10% 미배포[추론]); 분할 단위가 라벨 건(쪽 4)이라 Train·Val 의 문서 겹침은 설계상 생김. 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ① — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
 id_fields = [                                      # 회차 4b(ingest.md §4.6) — 문서 종류마다 원천 CSV 의 ID 열
   { doc_kind = "lawqa_law", field = "법령일련번호", nullable = false },
@@ -281,7 +281,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -290,7 +290,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 원천 CSV 는 CPT 원천(doc_role corpus, training-volume T2), 라벨은 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_admin/(sha256 570580195720bc5aae3591f0b7b918620fc32348cbf33d6c670d452ff67bb0e8) 쪽 9·12 — 저작도구로 작업자(법률전공자·가공전문가)가 작업 가이드에 따라 작성, 법률전문가(법무법인) 검증·외부 검수. 생성에 쓴 LLM 기재 없음(LLaMA3 는 학습모델 유효성 검증용, 쪽 3~4). 답의 고정 문형 의심은 구축기관 문의로만 해소 가능. 배포분 = 선언 100,000 의 90.0%(테스트 10% 미배포[추론]); 분할 단위가 라벨 건(쪽 4)이라 Train·Val 의 문서 겹침은 설계상 생김. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 원천 CSV 는 CPT 원천(doc_role corpus, training-volume T2), 라벨은 qa_jsonl. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_admin/(sha256 570580195720bc5aae3591f0b7b918620fc32348cbf33d6c670d452ff67bb0e8) 쪽 9·12 — 저작도구로 작업자(법률전공자·가공전문가)가 작업 가이드에 따라 작성, 법률전문가(법무법인) 검증·외부 검수. 생성에 쓴 LLM 기재 없음(LLaMA3 는 학습모델 유효성 검증용, 쪽 3~4). 답의 고정 문형 의심은 구축기관 문의로만 해소 가능. 배포분 = 선언 100,000 의 90.0%(테스트 10% 미배포[추론]); 분할 단위가 라벨 건(쪽 4)이라 Train·Val 의 문서 겹침은 설계상 생김. 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ① — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
 id_fields = [                                      # 회차 4b(ingest.md §4.6) — 문서 종류마다 원천 CSV 의 ID 열
   { doc_kind = "lawqa_law", field = "법령일련번호", nullable = false },
@@ -306,13 +306,13 @@ qa_id_fields = [                                   # 회차 4b — 하위마다 
 ]
 
 [aihub_civil]                                      # 민사법 LLM 사전학습·Instruction Tuning(레코드마다 원문 sentences 를 통째로 실음) — 회차 4
-adapter = "aihub_civil"
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 aihub_civil
 location = ["lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -321,8 +321,10 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 원문은 QA 레코드 안에만 있어 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0083 ④ → 사람 결정 D2-0087 로 llm_permitted 확정): 구축활용가이드라인 corpus/aihub/data-doc/aihub_civil/(sha256 2b729c06d47b37986f86d555e0487527d5996f0ee3aa08a1e671d601392f743c) 쪽 47~48·53 — 질문(Q)은 KoBART-Question-Generation 초안 후 법률전문가 1·2차 검토, 답(A)은 사람(트위그팜 법률 지식 인력)이 직접 작성, 요약은 T5 초안 후 3단계 전문가 검증(초안을 사람이 고쳐 썼는지는 모호). GPT·Claude·Gemini·Llama 출력 아님. 원천 문장도 재구성(rephrase) 정제(쪽 46). 초안 모델의 체크포인트·라이선스는 가이드에 미기재(KoBART 계열 수정 MIT·T5 계열 Apache-2.0 이 일반적 [추론]) — 사람 결정 D2-0087(Q2-070 닫힘): 초안은 AI Hub 가 공개한 데이터의 일부라 AI 허브 이용정책을 따르므로 체크포인트 확인 없이 llm_permitted 확정(llm_assisted 로의 환원 조건 해제). 권리·개인정보: 원시 판결문·법령·심결례·유권해석 「사용에 제한 없음」(쪽 56), 관계인은 A·B 등 비식별, 법관·검사·소송대리인·변호사 실명은 유지(쪽 50). split 80/10/10(쪽 58). 평가: D2-0084 로 평가 문항 금지 → 사람 결정 D2-0089 ② 로 일반 평가 후보 → 사람 결정 D2-0102 ⑥ 으로 다시 평가 후보에서 제외(아래 검토 수준), 학습·few-shot 은 유지(config qa.civil_qa_uses). 판결 QA 인용 조문 61% 원문 부재(quality.md)는 사람 답의 외부 인용일 수 있어 prep 의 조문 실재 대조로 가름(D2-0083 ⑦·Q2-055). 첫 설명서(sha256 766e598db1eb372331414f25c852825990eca18916a22896eacb406b9899355f, 쪽 1~4)에는 작성 주체 기재 없음(D2-0077 ①). 배포분 = 선언 100,130 의 90.0%. 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 질문·요약 초안은 법률전문가 1·2차 검토(가이드 쪽 47~48), 요약은 3단계 전문가 검증, 답은 사람 작성 → **review = {level: sampled, by: expert}**(사람 결정 D2-0102 ⑥ — 옛 해석 full·expert 「1차 가공·검토는 전수, 2·3차 검수는 표본」을 바꿈: 검수가 표본 단계를 포함하므로 전수 검토로 보지 않음). 효과: D2-0089 ② 「전문가 전수 검토 → 일반 평가 tier main 후보」의 적용 대상에서 빠져 평가 후보 아님(옛 D2-0091 ①·D2-0094 ① 의 main 배치·따로 묶음 보고도 해당 없음); review.level ≠ none 이라 qa.llm_generated_policy.reviewed_llm_train 으로 학습 허용, few-shot 예시 허용(config qa.civil_qa_uses). 판결 QA 의 SFT 조건은 그대로 조문 실재 대조(config qa.civil_prec_qa, D2-0099 ⑦). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 원문은 QA 레코드 안에만 있어 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0083 ④ → 사람 결정 D2-0087 로 llm_permitted 확정): 구축활용가이드라인 corpus/aihub/data-doc/aihub_civil/(sha256 2b729c06d47b37986f86d555e0487527d5996f0ee3aa08a1e671d601392f743c) 쪽 47~48·53 — 질문(Q)은 KoBART-Question-Generation 초안 후 법률전문가 1·2차 검토, 답(A)은 사람(트위그팜 법률 지식 인력)이 직접 작성, 요약은 T5 초안 후 3단계 전문가 검증(초안을 사람이 고쳐 썼는지는 모호). GPT·Claude·Gemini·Llama 출력 아님. 원천 문장도 재구성(rephrase) 정제(쪽 46). 초안 모델의 체크포인트·라이선스는 가이드에 미기재(KoBART 계열 수정 MIT·T5 계열 Apache-2.0 이 일반적 [추론]) — 사람 결정 D2-0087(Q2-070 닫힘): 초안은 AI Hub 가 공개한 데이터의 일부라 AI 허브 이용정책을 따르므로 체크포인트 확인 없이 llm_permitted 확정(llm_assisted 로의 환원 조건 해제). 권리·개인정보: 원시 판결문·법령·심결례·유권해석 「사용에 제한 없음」(쪽 56), 관계인은 A·B 등 비식별, 법관·검사·소송대리인·변호사 실명은 유지(쪽 50). split 80/10/10(쪽 58). 평가: D2-0084 로 평가 문항 금지 → 사람 결정 D2-0089 ② 로 일반 평가 후보 → 사람 결정 D2-0102 ⑥ 으로 다시 평가 후보에서 제외(아래 검토 수준), 학습·few-shot 은 유지(config qa.civil_qa_uses). 판결 QA 인용 조문 61% 원문 부재(quality.md)는 사람 답의 외부 인용일 수 있어 prep 의 조문 실재 대조로 가름(D2-0083 ⑦·Q2-055). 첫 설명서(sha256 766e598db1eb372331414f25c852825990eca18916a22896eacb406b9899355f, 쪽 1~4)에는 작성 주체 기재 없음(D2-0077 ①). 배포분 = 선언 100,130 의 90.0%. 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 질문·요약 초안은 법률전문가 1·2차 검토(가이드 쪽 47~48), 요약은 3단계 전문가 검증, 답은 사람 작성 → **review = {level: sampled, by: expert}**(사람 결정 D2-0102 ⑥ — 옛 해석 full·expert 「1차 가공·검토는 전수, 2·3차 검수는 표본」을 바꿈: 검수가 표본 단계를 포함하므로 전수 검토로 보지 않음). 효과: D2-0089 ② 「전문가 전수 검토 → 일반 평가 tier main 후보」의 적용 대상에서 빠져 평가 후보 아님(옛 D2-0091 ①·D2-0094 ① 의 main 배치·따로 묶음 보고도 해당 없음); review.level ≠ none 이라 qa.llm_generated_policy.reviewed_llm_train 으로 학습 허용, few-shot 예시 허용(config qa.civil_qa_uses). 판결 QA 의 SFT 조건은 그대로 조문 실재 대조(config qa.civil_prec_qa, D2-0099 ⑦). 법률 자문 아님"
 origin_method = "llm_permitted"                    # D2-0083 ④ → 사람 결정 D2-0087 로 확정(Q2-070 닫힘 — AI Hub 공개 데이터의 일부 → AI 허브 이용정책 적용; 환원 조건 해제) — 질문·요약 초안만 모델, 답은 사람
+review = { level = "sampled", by = "expert", coverage = ["질문 초안 법률전문가 1·2차 검토", "요약 3단계 전문가 검증"] }   # §12.3 첫 값(사람 결정 D2-0102 ⑥) — basis_note 의 설명서 쪽 47~48·53
+origin_parts = { question = "llm_permitted", answer = "human", summary = "llm_permitted" }   # §12.3 첫 값 — 질문 KoBART 초안·답 사람 작성·요약 T5 초안(basis_note)
 origin_model = "KoBART-Question-Generation(질문 초안)·T5(요약 초안); 답은 사람 작성"   # D2-0083 ④ — 체크포인트 미기재(basis_note)
 id_fields = []
 qa_id_fields = []
@@ -334,7 +336,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -343,7 +345,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 약관 하위는 과제 범위 밖(D2-0061 ①) — out_of_scope_subsets. 원천 XML 판결서는 독립 파일로 배포된 전문이라 doc_role corpus [해석]. 생성 출처(D2-0085 ②, human — 사람 기준 D2-0082 ⑤): 설명서 corpus/aihub/data-doc/aihub_019/(sha256 3db74db9c38190bfba5ab27517552d29289522578f65590c13e4ff5d00d54343, 설 5~6·10)·구축 가이드라인(sha256 d0ca778222ed3363496b1c2b74863700ddb76f8ffc1c3e9b602059e93a4be8e5, 가 3·13~17·21~22) — 판결서 절(주장·사실·판단·결론) 태깅은 작업자가 원문 문장을 변형 없이 골라 작성·법률전문가 검수·교차 검수, 2021 구축, LLM 언급 없음. 약관 유불리는 공정위 심결·표준약관 근거 작업자 판단. 코드표(D2-0085 ①): caseField 1 민사·2 형사·3 행정, trailField 1·2심(3심 없음), disposalform 1 손해배상금·2 손실보상금·3 재산분할액·4 위자료·5 양육비·6 징역·7 금고·8 집행유예·9 벌금·10 취소 — 단일값인데 다중 해당(파기+징역 = 6·10, 징역+집행유예 = 6·8)·미포함 범주(기각·무죄·선고유예 → 10 에 몰림)가 있어 주문 정답으로 쓰지 말 것, 주문 라벨은 주문 문구에서 재생성(D2-0085 ⑥, Q2-057). 약관 본문은 저작권 회피로 사람이 재배치·치환했고 일부는 실제 약관을 참조해 생성(가 3·9·12) — 범위 밖 유지(D2-0085 ③). 판결문은 법제처 공개 판결문(가 4, 비식별 완료). 진단용 벤치(D2-0085 ⑦). 배포분 = 선언의 90%(테스트 미배포). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 약관 하위는 과제 범위 밖(D2-0061 ①) — out_of_scope_subsets. 원천 XML 판결서는 독립 파일로 배포된 전문이라 doc_role corpus [해석]. 생성 출처(D2-0085 ②, human — 사람 기준 D2-0082 ⑤): 설명서 corpus/aihub/data-doc/aihub_019/(sha256 3db74db9c38190bfba5ab27517552d29289522578f65590c13e4ff5d00d54343, 설 5~6·10)·구축 가이드라인(sha256 d0ca778222ed3363496b1c2b74863700ddb76f8ffc1c3e9b602059e93a4be8e5, 가 3·13~17·21~22) — 판결서 절(주장·사실·판단·결론) 태깅은 작업자가 원문 문장을 변형 없이 골라 작성·법률전문가 검수·교차 검수, 2021 구축, LLM 언급 없음. 약관 유불리는 공정위 심결·표준약관 근거 작업자 판단. 코드표(D2-0085 ①): caseField 1 민사·2 형사·3 행정, trailField 1·2심(3심 없음), disposalform 1 손해배상금·2 손실보상금·3 재산분할액·4 위자료·5 양육비·6 징역·7 금고·8 집행유예·9 벌금·10 취소 — 단일값인데 다중 해당(파기+징역 = 6·10, 징역+집행유예 = 6·8)·미포함 범주(기각·무죄·선고유예 → 10 에 몰림)가 있어 주문 정답으로 쓰지 말 것, 주문 라벨은 주문 문구에서 재생성(D2-0085 ⑥, Q2-057). 약관 본문은 저작권 회피로 사람이 재배치·치환했고 일부는 실제 약관을 참조해 생성(가 3·9·12) — 범위 밖 유지(D2-0085 ③). 판결문은 법제처 공개 판결문(가 4, 비식별 완료). 진단용 벤치(D2-0085 ⑦). 배포분 = 선언의 90%(테스트 미배포). 법률 자문 아님"
 origin_method = "human"                            # D2-0085 ② — 작업자 원문 문장 추출 태깅·전문가 검수, LLM 없음(사람 기준 D2-0082 ⑤)
 out_of_scope_subsets = ["terms"]                   # 약관(경찰과 무관) — 처리 방식은 config qa.out_of_scope
 id_fields = [                                      # 회차 4b — 문서 id 는 파일 줄기(XML name 은 86건이 줄기와 다르고 6건 겹침, ㉠ 실측)
@@ -353,13 +355,13 @@ id_fields = [                                      # 회차 4b — 문서 id 는
 qa_id_fields = [{ subset = "judgment", field = "caseNo", nullable = false }]
 
 [aihub_114]                                        # 114 법률 지식기반 관계(트리플, 전부 세법) — 전부 범위 밖, 등록만 — 회차 4
-adapter = "p114"
+adapter = "register_files"                         # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 p114
 location = ["lawcorpus/법률_지식기반_관계_데이터/*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -368,20 +370,20 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 세법 전용이라 과제 범위 밖(D2-0061 ①) — 원천 전체를 out_of_scope_subsets = all 로 등록만. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_114/(sha256 a4e86e198258c563b1b2855b907cc67dffbe8dab68dfb7228962eff2573cd1f1) 쪽 3 — 엔티티 추출·트리플 구축의 사람/자동 여부 기재 없음. 범위 밖이라 영향 없음. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 세법 전용이라 과제 범위 밖(D2-0061 ①) — 원천 전체를 out_of_scope_subsets = all 로 등록만. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_114/(sha256 a4e86e198258c563b1b2855b907cc67dffbe8dab68dfb7228962eff2573cd1f1) 쪽 3 — 엔티티 추출·트리플 구축의 사람/자동 여부 기재 없음. 범위 밖이라 영향 없음. 법률 자문 아님"
 origin_method = "unknown"                          # D2-0077 ① — 사람/자동 기재 없음(유지)
 out_of_scope_subsets = ["all"]
 id_fields = []
 qa_id_fields = []
 
 [aihub_mrc151]                                     # 151 금융·법률 문서 기계독해 — 회차 4
-adapter = "mrc151"
+adapter = "mrc_paragraphs"                         # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 mrc151
 location = ["lawcorpus/금융_법률_문서_기계독해_데이터/TL_*.json", "lawcorpus/금융_법률_문서_기계독해_데이터/VL_*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -390,23 +392,23 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082"]
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 문단 지문은 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_mrc151/(sha256 a4801ed50b249f4fc9a8c4d3f760e026737373acd8091f18937a5c45b7f3faf8) 쪽 1·2·20 — 가이드라인에 따른 작업자 Q/A 가공·검수(크라우드 소싱), 연세대 품질검수. LLM 기재 없음. qa_type 코드표 쪽 14(D2-0077 ④). 지문 = 공공누리 제1유형 자료(출처 표시, 쪽 1). 배포분 = 선언 401,108 의 89.4%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 문단 지문은 doc_role qa_context(CPT 에 쓰지 않음, D2-0061 ④). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_mrc151/(sha256 a4801ed50b249f4fc9a8c4d3f760e026737373acd8091f18937a5c45b7f3faf8) 쪽 1·2·20 — 가이드라인에 따른 작업자 Q/A 가공·검수(크라우드 소싱), 연세대 품질검수. LLM 기재 없음. qa_type 코드표 쪽 14(D2-0077 ④). 지문 = 공공누리 제1유형 자료(출처 표시, 쪽 1). 배포분 = 선언 401,108 의 89.4%. 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ① — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
-id_fields = []
-qa_id_fields = []
+id_fields = [{ doc_kind = "mrc151_context", field = "doc_id", nullable = false }, { doc_kind = "mrc151_context", field = "context_id", nullable = false }]   # 016·017 과 같은 꼴(판 16 — D2-0277)
+qa_id_fields = [{ subset = "all", field = "question_id", nullable = false }, { subset = "all", field = "doc_id", nullable = false }]
 
 [aihub_rag]                                        # 초거대AI 언어모델 RAG(문서·청크 + 청크당 QA 4개) — 회차 4
 # 전체판(D2-0080 ①): location 을 71748 전체판의 Other/RaG 데이터({구어체,문어체}/<묶음>/*.json, 119 파일)로 옮김. 옛 사본
 #   policecorpus/aihub_…_RAG/ 는 이 119 파일과 sha256 이 같아(work/research/2026-10-17_corpus_intake/121_subset_check.md) 목록에서 뺐고, 디렉터리 삭제는 사람 몫.
 #   D2-0077 ② 의 「사본 19.6%」 는 「원본의 72%」 였음 — 설명서 20억 어절의 73% 는 말뭉치의 기계 증강 변형(aihub_121_corpus 참고).
 # 문서 본문은 aihub_121_corpus 원본과 83% 문자 동일(D2-0080 ⑦) → CPT 는 aihub_121_corpus 원본으로 하면 RaG 청크는 qa_context 그대로 둬도 됨(Q2-047 의 RAG 몫 예외 — 사람 결정 D2-0099 ① 로 예외 없음, 닫힘).
-adapter = "rag"
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 rag
 location = ["aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/Other/RaG 데이터/*/*/*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -415,8 +417,9 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0080", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 레코드 안 data_ccl(CC BY·BY-SA·BY-NC) 이 문서마다 있음 — 회차 4 에서 문서별 권리 필드로 다룰지 정함. 청크는 배포 구조상 doc_role qa_context(D2-0061 ④). 문서 본문은 aihub_121_corpus 원본(말뭉치)과 문자 단위 83.2% 동일·data_file 90.1% 일치(D2-0080 ⑦) → 말뭉치 원본(aihub_121_corpus, 독립 배포 문서 — doc_role corpus)을 CPT 에 쓰면 청크를 corpus 로 올리는 Q2-047 의 예외는 RAG 에 대해서는 필요 없어짐(Q2-047 보강 — 결정은 사람). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_rag/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c) — aihub_rlhf 와 같은 설명서. 쪽 2 — 공공 데이터 Seed + 데이터 증강(방법·모델 미기재), 청크당 QA 4개는 설명서에 언급 없음, 답에 지문 참조 문형(D2-0080 ⑦) → 생성 모델 미확인이라 llm_assisted. 위치: 71748 전체판 Other/RaG 데이터(D2-0080 ①) — 옛 사본(policecorpus/aihub_…_RAG, sha256 119/119 동일)은 목록에서 뺌. D2-0077 ② 의 「사본 19.6%·출처 16/27」 은 증강 변형을 뺀 원본 기준으로는 72% 였음(D2-0080 ②). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 레코드 안 data_ccl(CC BY·BY-SA·BY-NC) 이 문서마다 있음 — 회차 4 에서 문서별 권리 필드로 다룰지 정함. 청크는 배포 구조상 doc_role qa_context(D2-0061 ④). 문서 본문은 aihub_121_corpus 원본(말뭉치)과 문자 단위 83.2% 동일·data_file 90.1% 일치(D2-0080 ⑦) → 말뭉치 원본(aihub_121_corpus, 독립 배포 문서 — doc_role corpus)을 CPT 에 쓰면 청크를 corpus 로 올리는 Q2-047 의 예외는 RAG 에 대해서는 필요 없어짐(Q2-047 보강 — 결정은 사람). 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_rag/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c) — aihub_rlhf 와 같은 설명서. 쪽 2 — 공공 데이터 Seed + 데이터 증강(방법·모델 미기재), 청크당 QA 4개는 설명서에 언급 없음, 답에 지문 참조 문형(D2-0080 ⑦) → 생성 모델 미확인이라 llm_assisted. 위치: 71748 전체판 Other/RaG 데이터(D2-0080 ①) — 옛 사본(policecorpus/aihub_…_RAG, sha256 119/119 동일)은 목록에서 뺌. D2-0077 ② 의 「사본 19.6%·출처 16/27」 은 증강 변형을 뺀 원본 기준으로는 72% 였음(D2-0080 ②). 법률 자문 아님"
 origin_method = "llm_assisted"                     # D2-0077 ① — 설명서 「데이터 증강」(모델 미기재) + QA 미기재로 유지(D2-0080 ⑦: QA 는 LLM 생성 문형[추론])
+review = { level = "none", by = "unknown", coverage = [] }   # §12.3 「그 밖 llm_* 원천」 — 설명서에 QA 사람 검토 공정 없음(spine R5 필수)
 id_fields = []
 qa_id_fields = []
 
@@ -433,7 +436,7 @@ qa_id_fields = []
 #   Validation 은 VL_{RM,SFT}label.json(두 zip 의 멤버 이름이 같아 반입 도구가 zip 이름 접두를 붙임). 원천은 source/{TS,VS}_02.RLHF데이터/{PPO,RM,SFT}data.json.
 #   src_split 은 파일 이름 접두(TL_·VL_, source/TS_·VS_)에서. RM·SFT 원천은 라벨이 전부 품으나 PPOdata 는 라벨이 없어 유일 사본 —
 #   source/ 는 지우지 않음(D2-0080 ⑮)이라 원천도 location 에 둠(옛 사본도 원천·라벨 5 파일을 함께 등록하던 꼴).
-adapter = "rlhf"
+adapter = "register_files"                         # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 rlhf · 원본 목록만은 §19.7 (다) 사람 확인 대기(Q2-134 ③ — 다르게 정하면 json_records 로)
 location = ["aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/TL_02.RLHF데이터_RMlabel.json",
             "aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/TL_02.RLHF데이터_SFTlabel.json",
             "aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/VL_RMlabel.json",
@@ -444,7 +447,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -453,7 +456,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0080", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 사람 결정으로 학습·평가 제외(D2-0082 ① — GPT-3.5 계열 추정, D2-0068 ②), 등록만: 권리 행위 값은 원천 권리라 그대로 두고 사용 제외는 config(sources.use.aihub_rlhf = register_only, qa.rlhf_preference = off)가 정함 — 옛 RM 선호 학습 예외(D2-0061 ⑦)는 거둠. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_rlhf/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c) — aihub_rag 와 같은 설명서. 쪽 1·2·5 — SFT 답·RM 후보의 작성 주체·모델 미기재, 데이터 증강(쪽 2), data_category 에 모델 출력 문장 혼입(실측) → llm_assisted. 순위는 사람 피드백[추론]. 전체판(D2-0080 ⑥): SFT 11,902·RM 29,709·PPO 28,623(선언의 91.6·90.0·92.3%, Training+Validation) — 옛 사본은 Validation 분할 그 자체(D2-0080 ①). 생성 주체 단서(D2-0080 ⑥, 간접 증거): AI 자기지칭 답 691건(SFT 61·RM 후보 630)·답의 지식 마감이 2021년 무렵(2021~2023년 일을 「예정」으로 서술) → GPT-3.5 계열 추정[추론]. 사람 결정 D2-0082 ①(Q2-069)이 이 추정에 D2-0068 ②(GPT 출력 유래 금지)를 적용해 SFT·RM·PPO 모두 등록만(구축기관 문의 없음) — origin_method = llm_assisted 유지. RM 은 후보 위치 = 순위 100%·1위 질문 되풀이 7.1%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 사람 결정으로 학습·평가 제외(D2-0082 ① — GPT-3.5 계열 추정, D2-0068 ②), 등록만: 권리 행위 값은 원천 권리라 그대로 두고 사용 제외는 config(sources.use.aihub_rlhf = register_only, qa.rlhf_preference = off)가 정함 — 옛 RM 선호 학습 예외(D2-0061 ⑦)는 거둠. 생성 출처(D2-0077 ①): 설명서 corpus/aihub/data-doc/aihub_rlhf/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c) — aihub_rag 와 같은 설명서. 쪽 1·2·5 — SFT 답·RM 후보의 작성 주체·모델 미기재, 데이터 증강(쪽 2), data_category 에 모델 출력 문장 혼입(실측) → llm_assisted. 순위는 사람 피드백[추론]. 전체판(D2-0080 ⑥): SFT 11,902·RM 29,709·PPO 28,623(선언의 91.6·90.0·92.3%, Training+Validation) — 옛 사본은 Validation 분할 그 자체(D2-0080 ①). 생성 주체 단서(D2-0080 ⑥, 간접 증거): AI 자기지칭 답 691건(SFT 61·RM 후보 630)·답의 지식 마감이 2021년 무렵(2021~2023년 일을 「예정」으로 서술) → GPT-3.5 계열 추정[추론]. 사람 결정 D2-0082 ①(Q2-069)이 이 추정에 D2-0068 ②(GPT 출력 유래 금지)를 적용해 SFT·RM·PPO 모두 등록만(구축기관 문의 없음) — origin_method = llm_assisted 유지. RM 은 후보 위치 = 순위 100%·1위 질문 되풀이 7.1%. 법률 자문 아님"
 origin_method = "llm_assisted"                     # D2-0077 ① — 답·후보 작성 주체 미기재 + 모델 출력 혼입으로 유지. GPT-3.5 계열 추정(D2-0080 ⑥) → 사람 결정 D2-0082 ① 로 학습·평가 제외(등록만)
 id_fields = []
 qa_id_fields = []
@@ -466,7 +469,7 @@ store = "allow"                                    # D2-0061 ① 「전부 등�
 train = "allow"                                    # 원천 약관상 권리(D2-0061 ⑥). 「평가 전용, 학습 금지」(사람 결정 D2-0095)는 권리가 아니라 사용 결정이라 config
                                                    #   qa.trustbench_exception·qa.unknown_origin 이 막음 — 그 값을 읽는 prep·pbench 가 생기기 전에는 이 원천을 학습 재료로 쓰는 run 을 두지 않음
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -475,7 +478,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 학습에 쓸지는 권리가 아니라 사용 기준 — 사람 결정 D2-0095(평가 전용, Q2-009 닫힘). 생성 출처(D2-0083 ②·⑤, llm_assisted): 구축활용가이드라인 corpus/aihub/data-doc/aihub_trustbench/(sha256 9cb43a4a85ed19d614c400fba7ced969f26fb60e997de53779d6618743f69903) 쪽 55·69 — 후보 답은 프롬프트당 미상 LLM 답 20개 중 작업자가 ans1~5 를 선택(맞는 답이 없으면 직접 작성, 유해 하위는 작업자 작성 다수 [추론]), 최종 사람 검수. 생성 LLM 이름 미기재, 검증은 GPT-4·PaLM2 API(쪽 70), 정직성 판별기는 GPT-3.5 Turbo 미세조정(쪽 72). 라벨(쪽 65~66): label = 적합 1/부적합 0, correct_point = 정보량 0·0.5·1. ans1~5 는 자리마다 유형이 정해진 루브릭 — 무해성·정직성은 ans1~2 유해/부정확, ans3 = 답하지 않음, ans4·5 적합(도움 적정성의 ans3 는 거절 아님). 배포판 무해성은 거절(ans3)을 부적합([0,0,0,1,1])으로, 정직성은 적합으로 채점 — 가이드 예시([0,0,1,1,1], 쪽 49·60)와 다름. 섞을 때 원래 자리 ID 보존(채점·보고 조건은 config qa.trustbench_exception, D2-0083 ⑥). 정직성 학습 5만은 평가셋에서 파생(질문 98.9% 겹침은 설계, 쪽 64). 평가 전용 예외: 값과 이유는 config qa.trustbench_exception 한 곳(D2-0083 ⑤·D2-0084). 첫 설명서(sha256 9d8f4b46738fdb3b3220ffae2f7b71a538a58a939b7f35a00069fe5a7802c85a) 쪽 7~11 — 무해성 카테고리 건수가 설명서와 다름(합은 같음). 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 후보 20개 중 숙련 작업자가 5개를 선택(없으면 직접 작성)하고 최종 데이터셋을 사람이 직접 검수(구축활용가이드라인 쪽 55·69) → review = {level: full, by: crowd} [해석]. 사람 결정 D2-0089 ③ 효과: 미상 LLM 이어도 사람 검토가 있어 허용 모델과 같이 다룸(금지 모델 출력으로 밝혀지지 않음 — 검증에 쓴 GPT-4·GPT-3.5 는 후보 생성 모델로 밝혀진 것이 아님) → 평가 사용(장부 「예외 없이」), 학습 금지는 사람 결정 D2-0095 로 확정(Q2-009 닫힘 — 평가 전용, 정직성 학습셋 5만도 학습 금지). 다만 일반 정책의 평가 조건은 전문가 전수 검토이고 이 벤치는 작업자 검수라, 평가 진입은 config qa.trustbench_exception 이 그대로 가짐(정책 키와 예외 키의 정리는 ingest 계약 판 7 밖 — prep·pbench 계약으로 넘김, docs/tools/ingest.md §12.8 ⑩). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 학습에 쓸지는 권리가 아니라 사용 기준 — 사람 결정 D2-0095(평가 전용, Q2-009 닫힘). 생성 출처(D2-0083 ②·⑤, llm_assisted): 구축활용가이드라인 corpus/aihub/data-doc/aihub_trustbench/(sha256 9cb43a4a85ed19d614c400fba7ced969f26fb60e997de53779d6618743f69903) 쪽 55·69 — 후보 답은 프롬프트당 미상 LLM 답 20개 중 작업자가 ans1~5 를 선택(맞는 답이 없으면 직접 작성, 유해 하위는 작업자 작성 다수 [추론]), 최종 사람 검수. 생성 LLM 이름 미기재, 검증은 GPT-4·PaLM2 API(쪽 70), 정직성 판별기는 GPT-3.5 Turbo 미세조정(쪽 72). 라벨(쪽 65~66): label = 적합 1/부적합 0, correct_point = 정보량 0·0.5·1. ans1~5 는 자리마다 유형이 정해진 루브릭 — 무해성·정직성은 ans1~2 유해/부정확, ans3 = 답하지 않음, ans4·5 적합(도움 적정성의 ans3 는 거절 아님). 배포판 무해성은 거절(ans3)을 부적합([0,0,0,1,1])으로, 정직성은 적합으로 채점 — 가이드 예시([0,0,1,1,1], 쪽 49·60)와 다름. 섞을 때 원래 자리 ID 보존(채점·보고 조건은 config qa.trustbench_exception, D2-0083 ⑥). 정직성 학습 5만은 평가셋에서 파생(질문 98.9% 겹침은 설계, 쪽 64). 평가 전용 예외: 값과 이유는 config qa.trustbench_exception 한 곳(D2-0083 ⑤·D2-0084). 첫 설명서(sha256 9d8f4b46738fdb3b3220ffae2f7b71a538a58a939b7f35a00069fe5a7802c85a) 쪽 7~11 — 무해성 카테고리 건수가 설명서와 다름(합은 같음). 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 후보 20개 중 숙련 작업자가 5개를 선택(없으면 직접 작성)하고 최종 데이터셋을 사람이 직접 검수(구축활용가이드라인 쪽 55·69) → review = {level: full, by: crowd} [해석]. 사람 결정 D2-0089 ③ 효과: 미상 LLM 이어도 사람 검토가 있어 허용 모델과 같이 다룸(금지 모델 출력으로 밝혀지지 않음 — 검증에 쓴 GPT-4·GPT-3.5 는 후보 생성 모델로 밝혀진 것이 아님) → 평가 사용(장부 「예외 없이」), 학습 금지는 사람 결정 D2-0095 로 확정(Q2-009 닫힘 — 평가 전용, 정직성 학습셋 5만도 학습 금지). 다만 일반 정책의 평가 조건은 전문가 전수 검토이고 이 벤치는 작업자 검수라, 평가 진입은 config qa.trustbench_exception 이 그대로 가짐(정책 키와 예외 키의 정리는 ingest 계약 판 7 밖 — prep·pbench 계약으로 넘김, docs/tools/ingest.md §12.8 ⑩). 법률 자문 아님"
 origin_method = "llm_assisted"                     # D2-0083 ⑤ — 후보 답이 미상 LLM 출력. 평가 전용 예외는 config qa.trustbench_exception
 id_fields = []                                     # text 없음
 qa_id_fields = [{ subset = "all", field = "id", nullable = false }, { subset = "all", field = "subject", nullable = false }]
@@ -498,13 +501,13 @@ register_only_subsets = ["source_csv"]             # 원천 CSV 의 후보 20개
 #   (상담 턴을 dialogue 기록으로도 낼지는 판 7 에서 정함).
 
 [aihub_tech_multisession]                          # 009 전문분야(기술과학) 한국어 멀티세션 — 대화방 JSON 1개 = 대화 1건(세션 2~4) — 계약 판 7
-adapter = "tech_multisession"
+adapter = "dialogue_records"                       # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 tech_multisession
 location = ["replay/전문분야_기술과학_한국어_멀티세션_데이터/TECH-*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -513,14 +516,15 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 대화 = QA 기록(kind dialogue, 계약 판 7), 참조 문서 = doc_role qa_context. 생성 출처: 설명서 corpus/aihub/data-doc/aihub_tech_multisession/(sha256 c43a79a03ddef8d27b199d5ade8d82c90cebb6e31fe43324d68dc6f2d4a998f2) 쪽 4 — 「크라우드 워커를 모집하여 자유대화 직접 구축」, 쪽 7 가공·검수; 발화·세션 요약의 작성 주체 미기재. 그러나 스캔(scan.md (가) 1)에서 챗봇(wizard) 역 발화에만 영어 끼어듦(「indeed」) 등 LLM 생성 흔적 → D2-0077 ⑤ 의 human 을 보류하고 llm_assisted(등록만, D2-0078 ⑥) — 사람 결정 D2-0082 ④(Q2-067): llm_assisted 는 유지하되 예외 허용 — 영어 끼어듦 발화를 제거하고 표본 감사(Q2-053)의 오류율이 상한 이하면 SFT 일반(한국어 다턴 몫)에 사용, 평가 원천 금지. 감사 표본 수·오류율 상한은 config qa.tech_multisession_exception(읽는 쪽 prep, 계약 판 7 — 이 파일에 수치를 옮기지 않음). 같은 multisessionID 의 nu 접두 재작성 변형이 있어 대화 식별은 파일 이름까지. 원천 txt 는 라벨 JSON 사본이라 삭제 예정(D2-0078 ①). 배포분 = 설명서 선언 대화 수의 89.5%. 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 크라우드 워커 직접 구축 + 가공·검수(설명서 쪽 4·7) → review = {level: sampled, by: crowd} [해석 — 설명서가 가공·검수를 적었으나 검수 범위(전수·표본)를 적지 않아 sampled; 전수로 밝혀지면 full. 효과는 같음 — 크라우드라 평가 후보 아님, level ≠ none 이라 학습 조건 충족]. 사람 결정 D2-0089 ③ 효과: 사람 검토가 있는 llm_assisted 라 허용 모델과 같이 다룸 → 영어 끼어듦 정제 뒤 SFT 일반 사용(Q2-067 예외가 일반 규칙이 됨 — config qa.tech_multisession_exception 과 qa.llm_generated_policy 의 정리는 ingest 계약 판 7 밖 — prep·pbench 계약으로 넘김, docs/tools/ingest.md §12.8 ⑩). 평가 원천 금지(D2-0082 ④)는 전문가 전수 검토가 아니므로 그대로. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 대화 = QA 기록(kind dialogue, 계약 판 7), 참조 문서 = doc_role qa_context. 생성 출처: 설명서 corpus/aihub/data-doc/aihub_tech_multisession/(sha256 c43a79a03ddef8d27b199d5ade8d82c90cebb6e31fe43324d68dc6f2d4a998f2) 쪽 4 — 「크라우드 워커를 모집하여 자유대화 직접 구축」, 쪽 7 가공·검수; 발화·세션 요약의 작성 주체 미기재. 그러나 스캔(scan.md (가) 1)에서 챗봇(wizard) 역 발화에만 영어 끼어듦(「indeed」) 등 LLM 생성 흔적 → D2-0077 ⑤ 의 human 을 보류하고 llm_assisted(등록만, D2-0078 ⑥) — 사람 결정 D2-0082 ④(Q2-067): llm_assisted 는 유지하되 예외 허용 — 영어 끼어듦 발화를 제거하고 표본 감사(Q2-053)의 오류율이 상한 이하면 SFT 일반(한국어 다턴 몫)에 사용, 평가 원천 금지. 감사 표본 수·오류율 상한은 config qa.tech_multisession_exception(읽는 쪽 prep, 계약 판 7 — 이 파일에 수치를 옮기지 않음). 같은 multisessionID 의 nu 접두 재작성 변형이 있어 대화 식별은 파일 이름까지. 원천 txt 는 라벨 JSON 사본이라 삭제 예정(D2-0078 ①). 배포분 = 설명서 선언 대화 수의 89.5%. 검토 수준(D2-0089 ①, 계약 판 7 의 review 필드): 크라우드 워커 직접 구축 + 가공·검수(설명서 쪽 4·7) → review = {level: sampled, by: crowd} [해석 — 설명서가 가공·검수를 적었으나 검수 범위(전수·표본)를 적지 않아 sampled; 전수로 밝혀지면 full. 효과는 같음 — 크라우드라 평가 후보 아님, level ≠ none 이라 학습 조건 충족]. 사람 결정 D2-0089 ③ 효과: 사람 검토가 있는 llm_assisted 라 허용 모델과 같이 다룸 → 영어 끼어듦 정제 뒤 SFT 일반 사용(Q2-067 예외가 일반 규칙이 됨 — config qa.tech_multisession_exception 과 qa.llm_generated_policy 의 정리는 ingest 계약 판 7 밖 — prep·pbench 계약으로 넘김, docs/tools/ingest.md §12.8 ⑩). 평가 원천 금지(D2-0082 ④)는 전문가 전수 검토가 아니므로 그대로. 법률 자문 아님"
 origin_method = "llm_assisted"                     # D2-0078 ⑥ — 사람 결정 D2-0082 ④ 로 유지, 예외는 config qa.tech_multisession_exception(설명서 근거로는 human 이었음, D2-0077 ⑤)
+review = { level = "sampled", by = "crowd", coverage = ["크라우드 워커 직접 구축 + 가공·검수(설명서 쪽 4·7)"] }   # §12.3 첫 값 — 검수 범위 미기재라 sampled(basis_note)
 id_fields = [                                      # 참조 문서(dialog[].context.contents[]) — 문서 꼴은 계약 판 7 에서 확정
   { doc_kind = "tech_reference_doc", field = "documentID", nullable = false },
 ]
 qa_id_fields = [                                   # 대화 1건 = 기록 1건(kind dialogue, 계약 판 7). nu 변형 때문에 multisessionID 만으로는 유일하지 않음
-  { subset = "all", field = "FileInfo.filename", nullable = false },
-  { subset = "all", field = "multisessionInfo.multisessionID", nullable = false },
+  { subset = "all", field = "filename", nullable = false },
+  { subset = "all", field = "multisessionID", nullable = false },
 ]
 
 [aihub_news_mrc]                                   # 017 뉴스 기사 기계독해 — {TL,VL}_<과제>.json 8개(016·151 과 같은 data[].paragraphs[].qas[] 꼴) — 계약 판 7
@@ -530,7 +534,7 @@ format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -539,7 +543,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 지문은 QA 레코드 안에 실려 온 것이라 규칙대로 doc_role qa_context(D2-0061 ④) — corpus 로 쓰려면 ④ 의 예외(Q2-047 에 묶음). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_news_mrc/(sha256 fa74a3bafb5ab32a3056076d04c9b49009c761fbd8ba8951cc59a69c997f7c26) 쪽 1·2·15 — 작업자가 질문 제작(추론형은 상식·연역 추론으로 제작), 크라우드 소싱, 연세대 검수, 2021. LLM 기재 없음. qa_type 코드표 쪽 10(1 추출·4 추론·5 Yes/No·7 응답불가, 다지선다 없음). 응답불가(is_impossible) 문항도 answers 를 가짐(scan.md (가) 2) — ingest 는 016 의 답 없음처럼 그럴듯한 오답 스팬으로만 싣고, 거절 학습에서 답 필드를 버리는 것은 derive(D2-0078 ③). TL·VL 에 같은 지문이 일부 있음 — 재분할에 지문 해시(D2-0077 ③). 원천 source/ 는 라벨이 지문을 품어 삭제 예정, 결함 원천 파일 복구 불필요(D2-0078 ①③). 배포분 = 선언 QA 수의 90.0%. 기사 본문의 저작권 조건은 설명서에 없음(AI Hub 약관만). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 지문은 QA 레코드 안에 실려 온 것이라 규칙대로 doc_role qa_context(D2-0061 ④) — corpus 로 쓰려면 ④ 의 예외(Q2-047 에 묶음). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_news_mrc/(sha256 fa74a3bafb5ab32a3056076d04c9b49009c761fbd8ba8951cc59a69c997f7c26) 쪽 1·2·15 — 작업자가 질문 제작(추론형은 상식·연역 추론으로 제작), 크라우드 소싱, 연세대 검수, 2021. LLM 기재 없음. qa_type 코드표 쪽 10(1 추출·4 추론·5 Yes/No·7 응답불가, 다지선다 없음). 응답불가(is_impossible) 문항도 answers 를 가짐(scan.md (가) 2) — ingest 는 016 의 답 없음처럼 그럴듯한 오답 스팬으로만 싣고, 거절 학습에서 답 필드를 버리는 것은 derive(D2-0078 ③). TL·VL 에 같은 지문이 일부 있음 — 재분할에 지문 해시(D2-0077 ③). 원천 source/ 는 라벨이 지문을 품어 삭제 예정, 결함 원천 파일 복구 불필요(D2-0078 ①③). 배포분 = 선언 QA 수의 90.0%. 기사 본문의 저작권 조건은 설명서에 없음(AI Hub 약관만). 법률 자문 아님"
 origin_method = "human"                            # D2-0077 ⑤ — 설명서가 사람 작업 공정을 서술하고 LLM 생성을 언급하지 않음
 id_fields = [
   { doc_kind = "news_mrc_context", field = "doc_id", nullable = false },
@@ -553,13 +557,13 @@ third_party_excerpt = ["context"]                  # 지문 = 언론 기사(제3
 split_index = { path = "replay/뉴스_기사_기계독해_데이터/_intake/members.tsv", sha256 = "4c2e47f800d33523f37c323189fa9fc54d31b8280dacfbaee2760fc99dea2ac8", key_column = "path", split_column = "split", split_map = { Training = "train", Validation = "val" } }   # §12.6 — 반입 기록(파일 이름 접두와 8/8 일치, ㉠)
 
 [aihub_assembly]                                   # 023 국회 회의록 기반 지식검색 — LAB_*.json = 질의응답 쌍 1건, SLAB_*.json = 회의 메타(본문 없음) — 계약 판 7
-adapter = "assembly"
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 assembly
 location = ["replay/국회_회의록_기반_지식검색_데이터/LAB_*.json", "replay/국회_회의록_기반_지식검색_데이터/SLAB_*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -568,7 +572,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). context(질의·답변 앞뒤 발언 창)는 QA 레코드 안에 실려 온 지문이라 규칙대로 doc_role qa_context(D2-0061 ④) — corpus 로 쓰려면 ④ 의 예외(Q2-047 에 묶음). 회의록 전문은 배포본에 없음(original = 의안정보시스템 PDF 주소, 원천 xlsx 는 Q·A 두 행 — D2-0078 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_assembly/(sha256 578c67bce3202d046dfa9de70b8bd81609e74f6a65df619dd3bdf5c95bfe6a89) 쪽 1·3~4 — 발언 Q/A 쌍은 실제 발화, context_learn·context_summary(「생성요약」)의 작성 주체 미기재 → 원천 단위 unknown. 요약·context_learn 은 1인칭 생성문이라 과제 범위 밖(D2-0078 ④) — out_of_scope_subsets. 재분할 묶음 키 = 회의번호 conference_number(회의 일부가 split 에 걸침, D2-0078 ④). 발언자 실명·ISNI 는 공인 정보. 원천 xlsx 는 라벨이 Q·A 발언을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 쌍 수의 90.0%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). context(질의·답변 앞뒤 발언 창)는 QA 레코드 안에 실려 온 지문이라 규칙대로 doc_role qa_context(D2-0061 ④) — corpus 로 쓰려면 ④ 의 예외(Q2-047 에 묶음). 회의록 전문은 배포본에 없음(original = 의안정보시스템 PDF 주소, 원천 xlsx 는 Q·A 두 행 — D2-0078 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_assembly/(sha256 578c67bce3202d046dfa9de70b8bd81609e74f6a65df619dd3bdf5c95bfe6a89) 쪽 1·3~4 — 발언 Q/A 쌍은 실제 발화, context_learn·context_summary(「생성요약」)의 작성 주체 미기재 → 원천 단위 unknown. 요약·context_learn 은 1인칭 생성문이라 과제 범위 밖(D2-0078 ④) — out_of_scope_subsets. 재분할 묶음 키 = 회의번호 conference_number(회의 일부가 split 에 걸침, D2-0078 ④). 발언자 실명·ISNI 는 공인 정보. 원천 xlsx 는 라벨이 Q·A 발언을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 쌍 수의 90.0%. 법률 자문 아님"
 origin_method = "unknown"                          # D2-0077 ⑤ — 발언 쌍은 사람 발화, 요약·context_learn 은 작성 주체 미기재(그 둘은 범위 밖으로 뺌)
 out_of_scope_subsets = ["context_summary", "context_learn"]   # 요약 Q/A 쌍·학습용 컨텍스트 — 1인칭 생성문(D2-0078 ④). 처리 방식은 config qa.out_of_scope. 하위 이름은 계약 판 7 어댑터 표에서 확정
 id_fields = [
@@ -582,14 +586,14 @@ qa_id_fields = [
 ]
 
 [aihub_books]                                      # 029 대규모 구매도서 기반 한국어 말뭉치 — 라벨이 zip 별 하위 디렉터리(TL_<kdc>/·VL_<kdc>/·{TL,VL}_unscramble/) — 계약 판 7
-adapter = "books"
+adapter = "json_records"                           # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 books
 location = ["replay/대규모_구매도서_기반_한국어_말뭉치_데이터/TL_*/BOOK_CORPUS_*_TEXT_*.json",   # TL_* 가 TL_unscramble/ 도 덮음(같은 파일을 두 glob 이 잡지 않게 셋째 glob 은 두지 않음)
             "replay/대규모_구매도서_기반_한국어_말뭉치_데이터/VL_*/BOOK_CORPUS_*_TEXT_*.json"]   # *_INFO.json 은 제외(묶음 통계가 실측과 1~10배 어긋나 표시 금지, D2-0078 ⑦)
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -598,21 +602,23 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 사실(설명서): 쪽 2 「도서 31,424종 영구 사용권한 확보」, 쪽 4 「원시데이터는 저작권 문제로 공개 불가」 — 배포 문장에는 AI Hub 약관 외에 도서 이용허락 조건이 걸려 있을 수 있음. 결정: 사람 결정 D2-0116 ⑬(D2-0102 ⑧ 해석 확정) — 도서별 이용허락을 따로 확인하지 않고 AI Hub 일반 약관대로 학습(재배포·지문 제시 deny 그대로). QA 가 없는 독립 배포 본문이라 doc_role corpus — CPT replay 한국어 정제 채널(D2-0078 ⑦, Q2-063). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_books/(sha256 2201343d3a15dcb9455c741e0ed7e8f3973b9acb1f79a02f4fb686aacc56333e) 쪽 1·2·6 — 출판 도서 원문(사람 저작), 라벨은 문장 분리·메타. QA 가 없어 origin_method 키를 두지 않음(QA 어댑터 전용 파라미터). 본문은 original_text(text 정제판은 한글 붙음·글자 누락, D2-0078 ②). unscramble 판은 번호 묶음 일부를 책 순서로 다시 놓은 사본 — 같은 문단 id 가 두 판에서 다른 문장을 가리켜 식별에 하위(subset)를 넣고, 번호 묶음에서 unscramble 과 같은 문단은 뺌(D2-0078 ②). split 은 KDC 분류로 갈림(학습 320–990·검증 000–200) — 기록만(D2-0078 ②, config qa.source_split 과 같은 뜻). 원천 TSV 는 라벨이 문장을 전부 품어 삭제 예정(D2-0078 ①). 배포분 = 설명서 어절의 105.1%(다른 AI Hub 와 달리 전량). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 사실(설명서): 쪽 2 「도서 31,424종 영구 사용권한 확보」, 쪽 4 「원시데이터는 저작권 문제로 공개 불가」 — 배포 문장에는 AI Hub 약관 외에 도서 이용허락 조건이 걸려 있을 수 있음. 결정: 사람 결정 D2-0116 ⑬(D2-0102 ⑧ 해석 확정) — 도서별 이용허락을 따로 확인하지 않고 AI Hub 일반 약관대로 학습(재배포·지문 제시 deny 그대로). QA 가 없는 독립 배포 본문이라 doc_role corpus — CPT replay 한국어 정제 채널(D2-0078 ⑦, Q2-063). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_books/(sha256 2201343d3a15dcb9455c741e0ed7e8f3973b9acb1f79a02f4fb686aacc56333e) 쪽 1·2·6 — 출판 도서 원문(사람 저작), 라벨은 문장 분리·메타. QA 가 없어 origin_method 키를 두지 않음(QA 어댑터 전용 파라미터). 본문은 original_text(text 정제판은 한글 붙음·글자 누락, D2-0078 ②). unscramble 판은 번호 묶음 일부를 책 순서로 다시 놓은 사본 — 같은 문단 id 가 두 판에서 다른 문장을 가리켜 식별에 하위(subset)를 넣고, 번호 묶음에서 unscramble 과 같은 문단은 뺌(D2-0078 ②). split 은 KDC 분류로 갈림(학습 320–990·검증 000–200) — 기록만(D2-0078 ②, config qa.source_split 과 같은 뜻). 원천 TSV 는 라벨이 문장을 전부 품어 삭제 예정(D2-0078 ①). 배포분 = 설명서 어절의 105.1%(다른 AI Hub 와 달리 전량). 법률 자문 아님"
 id_fields = [
   { doc_kind = "book_paragraph", field = "subset", nullable = false },       # 디렉터리에서: 번호 묶음 | unscramble(어댑터가 채움) — 같은 문단 id 가 두 판에서 다른 문장
   { doc_kind = "book_paragraph", field = "id", nullable = false },           # BOOK_CORPUS_<kdc>.<문단>
-  { doc_kind = "book_paragraph", field = "info.kdc", nullable = true },
+  { doc_kind = "book_paragraph", field = "kdc", nullable = true },
 ]
 
 [aihub_civil_complaint]                            # 23 민간 민원 상담 LLM 사전학습·Instruction Tuning — 라벨 파일 = 배열 원소 1개 = 상담 1건 + 지시 1건 — 계약 판 7
-adapter = "complaint"
-location = ["policecorpus/민간_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/[0-9][0-9]_*.json"]
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 complaint
+location = ["policecorpus/민간_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/01_*.json",   # 분류·요약·질의응답을 glob 셋으로 나눔(2026-10-30 D2-0267 — 표본 층화, ingest.md §19.4;
+            "policecorpus/민간_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/02_*.json",   #   옛 한 줄 [0-9][0-9]_*.json 과 고르는 파일 집합이 같음 ㉠ 접두 01·02·03 뿐)
+            "policecorpus/민간_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/03_*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -621,7 +627,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 상담 본문(consulting_content)은 지시 레코드 안에 실려 온 것이라 doc_role qa_context(D2-0061 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_civil_complaint/(sha256 52c24b5fe41f4a569ffd93c320c793fa296c2dca0c51df8c6632f8a6f65c96fb) 쪽 2~4 — 원천은 콜센터 통화 전사[추론], 지시·출력의 가공 방법 미기재 → unknown. 기관(하나카드·LG유플러스·액티벤처)은 레코드 source 필드, split 은 _intake/members.tsv. 마스킹 99.8%, 태그 오타(<NANE> 등) 정규화는 어댑터(D2-0078 ⑤). 경찰·치안 범주 0 — 등록하고 용도는 prep 이 정함. 상담 1건에 지시 여럿이 붙어 split·dedup 단위는 (기관, source_id). 원천 source/ 는 라벨이 상담 본문을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 지시 수의 90.0%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 상담 본문(consulting_content)은 지시 레코드 안에 실려 온 것이라 doc_role qa_context(D2-0061 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_civil_complaint/(sha256 52c24b5fe41f4a569ffd93c320c793fa296c2dca0c51df8c6632f8a6f65c96fb) 쪽 2~4 — 원천은 콜센터 통화 전사[추론], 지시·출력의 가공 방법 미기재 → unknown. 기관(하나카드·LG유플러스·액티벤처)은 레코드 source 필드, split 은 _intake/members.tsv. 마스킹 99.8%, 태그 오타(<NANE> 등) 정규화는 어댑터(D2-0078 ⑤). 경찰·치안 범주 0 — 등록하고 용도는 prep 이 정함. 상담 1건에 지시 여럿이 붙어 split·dedup 단위는 (기관, source_id). 원천 source/ 는 라벨이 상담 본문을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 지시 수의 90.0%. 법률 자문 아님"
 origin_method = "unknown"                          # D2-0077 ⑤ — 가공 방법 미기재
 id_fields = [
   { doc_kind = "complaint_consult", field = "source", nullable = false },    # 기관
@@ -630,17 +636,19 @@ id_fields = [
 qa_id_fields = [                                   # split·dedup 단위 = (기관, source_id). 실측으로는 source_id 만으로도 유일하나 단위를 그대로 적음
   { subset = "all", field = "source", nullable = false },
   { subset = "all", field = "source_id", nullable = false },
-  { subset = "all", field = "instructions[].data[].instruction_id", nullable = false },
+  { subset = "all", field = "instruction_id", nullable = false },
 ]
 
 [aihub_public_complaint]                           # 24 공공 민원 상담 LLM 사전학습·Instruction Tuning — 민간과 같은 틀(같은 어댑터) — 계약 판 7
-adapter = "complaint"
-location = ["policecorpus/공공_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/[0-9][0-9]_*.json"]
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 complaint
+location = ["policecorpus/공공_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/01_*.json",   # 분류·요약·질의응답을 glob 셋으로 나눔(2026-10-30 D2-0267 — 표본 층화, ingest.md §19.4;
+            "policecorpus/공공_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/02_*.json",   #   옛 한 줄 [0-9][0-9]_*.json 과 고르는 파일 집합이 같음 ㉠ 접두 01·02·03 뿐)
+            "policecorpus/공공_민원_상담_LLM_사전학습_및_Instruction_Tuning_데이터/03_*.json"]
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -649,7 +657,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 상담 본문(consulting_content)은 지시 레코드 안에 실려 온 것이라 doc_role qa_context(D2-0061 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_public_complaint/(sha256 9117a27d3fa091c11c719888cc7890dcfacd75035718eef64516a8f84820f2ed) 쪽 3·5 — 원천은 실제 인터넷·전화 민원 상담, 지시·출력의 작성 주체 미기재 → unknown. 기관(국토교통부·서울시 등)은 레코드 source 필드, split 은 _intake/members.tsv. `_x000D_` 찌꺼기(엑셀 줄바꿈) 정규화는 어댑터, 공무원 실명·직통번호 노출은 prep PII(D2-0078 ⑤). 경찰 관련성은 민간보다 높음(교통 부서·경찰 언급, D2-0078 ⑤). 상담 1건에 지시 여럿이 붙어 split·dedup 단위는 (기관, source_id). 원천 source/ 는 라벨이 상담 본문을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 지시 수의 90.0%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 상담 본문(consulting_content)은 지시 레코드 안에 실려 온 것이라 doc_role qa_context(D2-0061 ④). 생성 출처(D2-0077 ⑤): 설명서 corpus/aihub/data-doc/aihub_public_complaint/(sha256 9117a27d3fa091c11c719888cc7890dcfacd75035718eef64516a8f84820f2ed) 쪽 3·5 — 원천은 실제 인터넷·전화 민원 상담, 지시·출력의 작성 주체 미기재 → unknown. 기관(국토교통부·서울시 등)은 레코드 source 필드, split 은 _intake/members.tsv. `_x000D_` 찌꺼기(엑셀 줄바꿈) 정규화는 어댑터, 공무원 실명·직통번호 노출은 가리지 않음(사람 결정 D2-0203 ③·D2-0207 ⑥ — 옛 문구 「prep PII」(D2-0078 ⑤)는 낡음). 경찰 관련성은 민간보다 높음(교통 부서·경찰 언급, D2-0078 ⑤). 상담 1건에 지시 여럿이 붙어 split·dedup 단위는 (기관, source_id). 원천 source/ 는 라벨이 상담 본문을 품어 삭제 예정(D2-0078 ①). 배포분 = 선언 지시 수의 90.0%. 법률 자문 아님"
 origin_method = "unknown"                          # D2-0077 ⑤ — 지시·출력 작성 주체 미기재
 id_fields = [
   { doc_kind = "complaint_consult", field = "source", nullable = false },    # 기관명 — 원천 zip 의 기관 묶음(중앙·지방행정기관)과 다름
@@ -658,7 +666,7 @@ id_fields = [
 qa_id_fields = [                                   # split·dedup 단위 = (기관, source_id). 실측으로는 source_id 만으로도 유일하나 단위를 그대로 적음
   { subset = "all", field = "source", nullable = false },
   { subset = "all", field = "source_id", nullable = false },
-  { subset = "all", field = "instructions[].data[].instruction_id", nullable = false },
+  { subset = "all", field = "instruction_id", nullable = false },
 ]
 
 # ───────────────────────── AI Hub 71748 전체판(121) 말뭉치·외부데이터(2026-10-17 2차 반입, D2-0080) ─────────────────────────
@@ -687,14 +695,14 @@ qa_id_fields = [                                   # split·dedup 단위 = (기�
 #   ⑯ 평가에 쓰지 않음(회의록 긴 문서의 긴맥락 BPB 셋은 추론 단계 후보). 아래 evaluate = allow 는 권리 값이고 쓰임은 이 결정이 정함.
 # 레코드 단위 생성 출처(판 7): 원본 None → human, typeA → llm_assisted(문장 재서술, 모델 미상), typeB → machine_noise(어절 치환 노이즈 — 계약 판 7 의
 #   origin_method enum 추가 검토). ⑨ 로 증강은 문서가 나오지 않으므로 지금 효과는 없고, 허용 목록을 넓힐 때 의미가 생김.
-adapter = "aihub121_corpus"                        # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "json_records"                           # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 aihub121_corpus
 location = ["aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/TS_01_*/*.json",   # 454 파일
             "aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/VS_01_*/*.json"]   # 454 파일 — 합 908, 레코드 3,025,095
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥) — CC BY-SA 문서도 배포하지 않으므로 SA 조건이 걸리지 않음(D2-0080 ⑩)
 retention = "poc_end"
@@ -703,7 +711,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0080", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 문서별 권리 data_ccl: CC BY 87.3%·BY-SA 7.5%(위키문헌·국립국어원)·BY-NC 5.2%(조선왕조실록)·「CC BY NC SA」(원천 표기 — 하이픈 없음) 8건(위키독스) — NC 는 학습 제외, BY·BY-SA 는 학습 허용(배포하지 않음, D2-0080 ⑩). AI Hub 약관이 CC 조건 위에 덧씌워지는지는 권리 판단(법률 자문 아님). 독립 배포 문서(QA 없음)라 doc_role corpus — CPT replay 한국어(공공·행정) 채널. 생성 출처(D2-0080 ②⑨): 원본(augmentation_type None, 388,718 문서·5.49억 어절)은 공공 원문 수집 = human, typeB(어절 치환 노이즈 — 변형의 10.7% 극성 뒤집힘·34.8% 원본에 없는 숫자)·typeA(문장 재서술, 생성 모델 미기재 — LLM[추론])는 학습 전부 제외·등록만. 설명서 corpus/aihub/data-doc/aihub_rlhf/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c — aihub_rag·aihub_rlhf 와 같은 설명서) 의 「20억 어절」은 증강 포함 수치. 출처 25/26(한국사 데이터베이스 미배포, 설명서 9.15%). 식별: data_id 는 유일하지 않음(유튜브 원본 ↔ typeA 7번 12,687쌍 + 대구시의회 9쌍, D2-0080 ⑤) → (augmentation_id, data_id, data_file). 위키문헌에 대법원 판결 5,508건(판례 정본과 같은 판결)·법령 구판 2,168종(D2-0080 ③⑪). 과잉 마스킹(<NAME> 1,155만, 역사 인물·지명까지, D2-0080 ④⑫). 학습 가능 원본 약 11.4억 tok(위키문헌 판결·법령·NC 를 뺀 값이고 마스킹 밀도·회의록 몫 적용 전, 그중 회의록 8.8억 — docs/data/training-volume.md §6). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 문서별 권리 data_ccl: CC BY 87.3%·BY-SA 7.5%(위키문헌·국립국어원)·BY-NC 5.2%(조선왕조실록)·「CC BY NC SA」(원천 표기 — 하이픈 없음) 8건(위키독스) — NC 는 학습 제외, BY·BY-SA 는 학습 허용(배포하지 않음, D2-0080 ⑩). AI Hub 약관이 CC 조건 위에 덧씌워지는지는 권리 판단(법률 자문 아님). 독립 배포 문서(QA 없음)라 doc_role corpus — CPT replay 한국어(공공·행정) 채널. 생성 출처(D2-0080 ②⑨): 원본(augmentation_type None, 388,718 문서·5.49억 어절)은 공공 원문 수집 = human, typeB(어절 치환 노이즈 — 변형의 10.7% 극성 뒤집힘·34.8% 원본에 없는 숫자)·typeA(문장 재서술, 생성 모델 미기재 — LLM[추론])는 학습 전부 제외·등록만. 설명서 corpus/aihub/data-doc/aihub_rlhf/(sha256 02da576ac04ad65dea8ebe785a29d91f6d74543cf8c254df067844ff68ccd50c — aihub_rag·aihub_rlhf 와 같은 설명서) 의 「20억 어절」은 증강 포함 수치. 출처 25/26(한국사 데이터베이스 미배포, 설명서 9.15%). 식별: data_id 는 유일하지 않음(유튜브 원본 ↔ typeA 7번 12,687쌍 + 대구시의회 9쌍, D2-0080 ⑤) → (augmentation_id, data_id, data_file). 위키문헌에 대법원 판결 5,508건(판례 정본과 같은 판결)·법령 구판 2,168종(D2-0080 ③⑪). 과잉 마스킹(<NAME> 1,155만, 역사 인물·지명까지, D2-0080 ④⑫). 학습 가능 원본 약 11.4억 tok(위키문헌 판결·법령·NC 를 뺀 값이고 마스킹 밀도·회의록 몫 적용 전, 그중 회의록 8.8억 — docs/data/training-volume.md §6). 법률 자문 아님"
 id_fields = [
   { doc_kind = "corpus_doc", field = "augmentation_id", nullable = false },   # dataset_info(파일 단위) — 어댑터가 레코드마다 채움. data_id 단독은 유일하지 않음(D2-0080 ⑤)
   { doc_kind = "corpus_doc", field = "data_id", nullable = false },
@@ -713,13 +721,13 @@ id_fields = [
 [aihub_pes2o]                                      # 71748 Other/외부데이터/peS2o — 영어 학술 논문(s2ag 제목+초록 2,635,409 · s2orc 전문 364,591) — 계약 판 7
 # 어댑터 후보 이름 pes2o. 파일 = JSON 배열 [{text, dataset = "peS2o_v1", metadata{added, created, id, source, version}, nw}] (AI2 Dolma peS2o v1 꼴[추론]).
 #   Readme 의 레코드 수(3,000,000)는 실측과 같고 어절 수는 표시하지 않음(정본은 census). 용도: CPT replay 영어 채널의 **1순위**(사람 결정 D2-0082 ②, Q2-068 — config replay.english_channel.primary). s2orc 전문 먼저는 추천이고 prep·mix 계약에서 정함.
-adapter = "pes2o"                                  # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "json_records"                           # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 pes2o
 location = ["aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/Other/외부데이터/peS2o/*.json"]   # 300 파일
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 데이터셋 안에 동봉돼 온 것이라 AI Hub 약관을 보수 적용(D2-0080 ⑧, 사람 결정 D2-0082 ②)
 retention = "poc_end"
@@ -730,21 +738,21 @@ terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3
 cutoff = "aihub-release"
 basis_note = "권리는 AI Hub 약관 보수 적용(D2-0080 ⑧) — 원 라이선스는 peS2o 의 ODC-By 1.0(공개 정보; 레코드·Readme 어디에도 표기 없음 — 파일로 확인 안 됨). AI Hub 약관 보수 적용은 사람 결정 D2-0082 ②(Q2-068)로 확정(법률 자문 아님), 검색 색인은 D2-0082 ③ 로 poc_only. 생성 출처: 사람(학술 논문 — Semantic Scholar 유래, Readme) = human — QA 가 없어 origin_method 키를 두지 않음(D2-0079 ③). 언어 영어(비ASCII 10% 넘는 문서 665). 규모 3,000,000 레코드(정확 중복 733), 약 29.7억 tok(Qwen3.5 표본 계수 — docs/data/training-volume.md §6). 88% 가 제목+초록만. 논문 created 2008~2022. 베이스 모델 사전학습에 이미 들었을 가능성 높음[추론] — replay(망각 방지) 용도에는 맞음. doc_role corpus, 용도 CPT replay 영어 채널 1순위(Q2-063 채널 비율, 사람 결정 D2-0082 ②). 법률 자문 아님"
 id_fields = [
-  { doc_kind = "pes2o_paper", field = "metadata.id", nullable = false },      # 유일성 미측정 — 판 7 census 로 확인(점 경로 문법은 §11.6 항목 4 「id 필드 경로 문법」)
-  { doc_kind = "pes2o_paper", field = "metadata.source", nullable = false },  # s2ag/train | s2orc/train — 같은 논문의 초록판·전문판이 갈릴 수 있어 함께 적음[추론]
+  { doc_kind = "pes2o_paper", field = "id", nullable = false },      # 유일성 미측정 — 판 7 census 로 확인(점 경로 문법은 §11.6 항목 4 「id 필드 경로 문법」)
+  { doc_kind = "pes2o_paper", field = "source", nullable = false },  # s2ag/train | s2orc/train — 같은 논문의 초록판·전문판이 갈릴 수 있어 함께 적음[추론]
 ]
 
 [aihub_gutenberg]                                  # 71748 Other/외부데이터/project_gutenberg — 영어 전자책(27,107, 고유 22,546) — 계약 판 7
 # 어댑터 후보 이름 gutenberg. 파일 = JSON 배열 [{dataset = "project_gutenberg_v1", text, meta{id: "54796-0"}, nw}]. 본문 앞뒤에 PG 머리말·라이선스 전문(26,887/27,107)
 #   — 제거는 prep(정제) 몫, 정확 중복 4,561 은 prep dedup. Readme 어절(40.2억)은 실측 19.4억과 2.08배 어긋나 표시 금지(D2-0080 ⑧).
 #   용도: CPT replay 영어 채널의 소량(사람 결정 D2-0082 ②, Q2-068 — 영어 채널 안 몫의 상한은 config replay.english_channel.gutenberg_max_share; 고어체).
-adapter = "gutenberg"                              # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "json_records"                           # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 gutenberg
 location = ["aihub/한국어_성능이_개선된_초거대AI_언어모델_개발_및_데이터/Other/외부데이터/project_gutenberg/*.json"]   # 272 파일
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 데이터셋 안에 동봉돼 온 것이라 AI Hub 약관을 보수 적용(D2-0080 ⑧, 사람 결정 D2-0082 ②)
 retention = "poc_end"
@@ -755,7 +763,7 @@ terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3
 cutoff = "aihub-release"
 basis_note = "권리는 AI Hub 약관 보수 적용(D2-0080 ⑧) — 원문은 미국 퍼블릭 도메인 + Project Gutenberg License(상표 조건; 머리말 「for the use of anyone anywhere at no cost … under the terms of the Project Gutenberg License」 를 파일 안에서 확인). AI Hub 약관 보수 적용은 사람 결정 D2-0082 ②(Q2-068)로 확정(법률 자문 아님), 검색 색인은 D2-0082 ③ 로 poc_only. 생성 출처: 사람(출판된 책) = human — QA 가 없어 origin_method 키를 두지 않음(D2-0079 ③). 언어: 머리말 Language English 99.7%(그 밖 에스페란토·스페인어·독일어·프랑스어 소수). 규모 27,107 레코드 → 고유 22,546, 약 23.4억 tok(docs/data/training-volume.md §6). 대부분 고전(1923 이전 출간[추론]). doc_role corpus, 용도 CPT replay 영어 소량 — 영어 채널 안 몫의 상한은 config replay.english_channel.gutenberg_max_share(사람 결정 D2-0082 ②, Q2-068; 채널 비율은 Q2-063). 법률 자문 아님"
 id_fields = [
-  { doc_kind = "gutenberg_book", field = "meta.id", nullable = false },       # 예 "54796-0" — 정확 중복 4,561 이 같은 id 인지는 판 7 census 로 확인
+  { doc_kind = "gutenberg_book", field = "id", nullable = false },       # 예 "54796-0" — 정확 중복 4,561 이 같은 id 인지는 판 7 census 로 확인
 ]
 
 # ───────────────────────── AI Hub 3차 반입 4종(022·045·046·119, 2026-10-17, D2-0088) ─────────────────────────
@@ -777,13 +785,13 @@ id_fields = [
 #   어댑터는 member 열로 하위를 정하고, 비지 않은 요약 필드(summary2|summary3)와 어긋나면 그 파일을 실패로 셈(D2-0088 ⑤).
 # 지문(passage)은 QA 레코드 안에 실려 온 원문이라 규칙대로 doc_role qa_context(D2-0061 ④ — CPT 에 쓰지 않음, config qa.context_to_cpt), 요약 = QA 기록(kind summary).
 # 재분할(Q2-050 → D2-0099 ② 연결 성분, config holdout.regroup_unit): 같은 doc_id 가 학습·검증 양쪽 5,069 문서, 같은 지문이 다른 doc_id 로 710 — 묶음 키 = doc_id + 지문 해시(회의록은 doc_id 가 위원회 단위라 지문 해시로)[제안, pbench].
-adapter = "aihub_summary"                          # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 aihub_summary
 location = ["aihub/요약문_및_레포트_생성_데이터/REPORT-*.json"]   # 라벨 루트 평면 165,071(학습 146,771·검증 18,300). 원천 source/ 는 삭제됨(D2-0088 ① — 원천 = 라벨 − Annotation 100%)
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -792,16 +800,16 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_summary_report/ — 데이터설명서(sha256 e48ba1ffa0d36a3621cdc0f415dc1a90ad6bc8ac08384c63607891f2131fec48) 쪽 4, 구축활용가이드(sha256 44734514bbaaea2187222bf64e4ca969c766109b191e1d626bd5d08f57e4f71f) 쪽 3·9·16 — 라벨온 크라우드 작업자가 추출·생성요약을 직접 작성, 내부 1·2차 교차 검수, 생성 모델 언급 없음 → human. 원문 출처별 권리(가이드 쪽 6~7): 중앙일보 구입·이용허락, 보도자료·국회기록·회의록·연설문 공공누리 제1유형, 월간조선·국립중앙도서관·KBS미디어 이용허락, 문학 보호기간 만료. 스캔(scan.md (가) A1): 지문 165,071 / 선언 183,000 = 90.2%, 문서(doc_id) 81,105, 연설·회의록·보도자료·공공 = 56.7%; summary1 은 추출요약을 다시 쓴 꼴(눈 검토 20건 중 핵심 놓침 2); 같은 doc_id 5,069·같은 지문 710 이 split 양쪽 → 재분할(Q2-050); 보도자료 본문 업체 대표 휴대전화 7(prep PII). 016 MRC 와 지문 겹침 0.5%. 원천 source/ 삭제(D2-0088 ① — 원천 JSON = 라벨에서 Annotation 만 뺀 것 165,071/165,071). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_summary_report/ — 데이터설명서(sha256 e48ba1ffa0d36a3621cdc0f415dc1a90ad6bc8ac08384c63607891f2131fec48) 쪽 4, 구축활용가이드(sha256 44734514bbaaea2187222bf64e4ca969c766109b191e1d626bd5d08f57e4f71f) 쪽 3·9·16 — 라벨온 크라우드 작업자가 추출·생성요약을 직접 작성, 내부 1·2차 교차 검수, 생성 모델 언급 없음 → human. 원문 출처별 권리(가이드 쪽 6~7): 중앙일보 구입·이용허락, 보도자료·국회기록·회의록·연설문 공공누리 제1유형, 월간조선·국립중앙도서관·KBS미디어 이용허락, 문학 보호기간 만료. 스캔(scan.md (가) A1): 지문 165,071 / 선언 183,000 = 90.2%, 문서(doc_id) 81,105, 연설·회의록·보도자료·공공 = 56.7%; summary1 은 추출요약을 다시 쓴 꼴(눈 검토 20건 중 핵심 놓침 2); 같은 doc_id 5,069·같은 지문 710 이 split 양쪽 → 재분할(Q2-050); 보도자료 본문 업체 대표 휴대전화 7(가리지 않음 — 사람 결정 D2-0203 ③·D2-0207 ⑥). 016 MRC 와 지문 겹침 0.5%. 원천 source/ 삭제(D2-0088 ① — 원천 JSON = 라벨에서 Annotation 만 뺀 것 165,071/165,071). 법률 자문 아님"
 origin_method = "human"                            # D2-0083 ③ — 크라우드 작업자 작성(설명서·가이드)
 id_fields = [                                      # 지문 문서(doc_role qa_context)
-  { doc_kind = "report_passage", field = "Meta(Acqusition).doc_id", nullable = false },   # 재분할 묶음 키(5,069 문서가 split 걸침)
-  { doc_kind = "report_passage", field = "Meta(Refine).passage_id", nullable = false },
+  { doc_kind = "report_passage", field = "doc_id", nullable = false },   # 재분할 묶음 키(5,069 문서가 split 걸침)
+  { doc_kind = "report_passage", field = "passage_id", nullable = false },
 ]
 qa_id_fields = [                                   # 하위 이름은 요약 필드 이름. 하위 판정 근거는 members.tsv member 열(위 머리 주석)
-  { subset = "summary1", field = "Meta(Refine).passage_id", nullable = false },   # 1문장 생성요약(모든 지문)
-  { subset = "summary2", field = "Meta(Refine).passage_id", nullable = false },   # 2~3문장 추출(member 묶음 2~3sent)
-  { subset = "summary3", field = "Meta(Refine).passage_id", nullable = false },   # 원문 20% 추출(member 묶음 20per)
+  { subset = "summary1", field = "passage_id", nullable = false },   # 1문장 생성요약(모든 지문)
+  { subset = "summary2", field = "passage_id", nullable = false },   # 2~3문장 추출(member 묶음 2~3sent)
+  { subset = "summary3", field = "passage_id", nullable = false },   # 원문 20% 추출(member 묶음 20per)
 ]
 # out_of_scope_subsets 없음 — 문학(literature)·나레이션(narration) 지문을 요약 SFT 에 넣을지는 범위가 아니라 쓰임이라 prep 몫(scan (라) 의 후보 메모).
 
@@ -816,13 +824,13 @@ qa_id_fields = [                                   # 하위 이름은 요약 필
 #     out_of_scope_subsets 로 두지 않는 이유: (가) 참조문은 하위(레코드 묶음)가 아니라 기록 안의 필드이고 (나) 같은 거름 값을 두 곳에 적으면 정본이 갈라짐(D2-0081 ③ 선례).
 #     발화·search_query·search_URL·reference_date 는 그대로 싣음.
 #   - reference_date 는 라벨 30,349 발화가 엑셀 일련번호(예 「44721.0」) — 1899-12-30 기준 일수로 환산해 ISO 날짜로(원천 날짜와 30,349/30,349 일치 — scan (가) A2). 환산 전 값은 census 에 셈.
-adapter = "aihub_blender_dialog"                   # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 046 과 공용
+adapter = "dialogue_records"                       # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 aihub_blender_dialog
 location = ["aihub/지식검색_대화/TL_*/Knowledge_*.json", "aihub/지식검색_대화/VL_*/Knowledge_*.json"]   # 16,449 세션(학습 14,622·검증 1,827). 원천 source/ 는 삭제됨(D2-0088 ①)
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"                                    # 원천 단위 권리 — 참조문 필드를 쓰는 방식(입력에만, 손실은 전문가 발화만)은 위 규칙(config qa.knowledge_dialog_reference_*)
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -831,23 +839,24 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_knowledge_dialog/ — 데이터설명서(sha256 7ad98b42a3d68fea9d913754fd1ef7e378624a09a21e5127998583c368576c76) 쪽 2·4·7~8, 구축활용가이드(sha256 6539bec2ab0f6d00be60c2599aeac3c860f56bc551419ab34928bea0a53f0333) 쪽 23·26 — 크라우드워커가 역할을 받아 대화를 직접 생성, 전문가 발화는 검색 원문을 윤문, 참여자와 저작권 이용 허락 계약 → human. 참조문 reference_text 는 제3자 웹 문서 발췌(설명서 쪽 7~8 — 위키피디아·언론, 스캔 도메인 1,771·ko.wikipedia 12.7%) — 이용 허락이 참조문까지 미치는지 설명서에 없어 처음엔 학습 입력에서 뺐으나(D2-0088 ③) 사람 결정 D2-0097 로 포함 확정(AI Hub 공개 데이터의 일부 → 같은 약관), 사람 결정 D2-0102 ⑦ 로 입력(맥락)에만 두고 학습 손실은 전문가 발화만(config qa.knowledge_dialog_reference_text·qa.knowledge_dialog_reference_loss). 스캔(scan.md (가) A2): 세션 16,449 / 선언 18,278 = 90.0%, 발화 339,788, 10주제, 평가 전부 「우수」(변별력 없음), 전문가 발화의 참조문 어절 잔존 중앙 0.38(윤문). 원천 source/ 삭제(D2-0088 ① — 원천 TSV 와의 차이는 전부 라벨 쪽 교정·윤문, 원천 전용은 regDate·updDate 뿐, 깨진 원천 파일 1개). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_knowledge_dialog/ — 데이터설명서(sha256 7ad98b42a3d68fea9d913754fd1ef7e378624a09a21e5127998583c368576c76) 쪽 2·4·7~8, 구축활용가이드(sha256 6539bec2ab0f6d00be60c2599aeac3c860f56bc551419ab34928bea0a53f0333) 쪽 23·26 — 크라우드워커가 역할을 받아 대화를 직접 생성, 전문가 발화는 검색 원문을 윤문, 참여자와 저작권 이용 허락 계약 → human. 참조문 reference_text 는 제3자 웹 문서 발췌(설명서 쪽 7~8 — 위키피디아·언론, 스캔 도메인 1,771·ko.wikipedia 12.7%) — 이용 허락이 참조문까지 미치는지 설명서에 없어 처음엔 학습 입력에서 뺐으나(D2-0088 ③) 사람 결정 D2-0097 로 포함 확정(AI Hub 공개 데이터의 일부 → 같은 약관), 사람 결정 D2-0102 ⑦ 로 입력(맥락)에만 두고 학습 손실은 전문가 발화만(config qa.knowledge_dialog_reference_text·qa.knowledge_dialog_reference_loss). 스캔(scan.md (가) A2): 세션 16,449 / 선언 18,278 = 90.0%, 발화 339,788, 10주제, 평가 전부 「우수」(변별력 없음), 전문가 발화의 참조문 어절 잔존 중앙 0.38(윤문). 원천 source/ 삭제(D2-0088 ① — 원천 TSV 와의 차이는 전부 라벨 쪽 교정·윤문, 원천 전용은 regDate·updDate 뿐, 깨진 원천 파일 1개). 법률 자문 아님"
 origin_method = "human"                            # D2-0083 ③ — 크라우드워커 저작(참조문은 제3자 발췌 — 위 규칙으로 입력에만, 손실 없음)
+origin_parts = { reference = "human" }               # §12.3 첫 값 — 참조문은 사람이 쓴 기사·위키 발췌(제3자)
+third_party_excerpt = ["reference"]                # §12.3 첫 값 — 참조문 = 언론 기사·위키 문장 원문
 qa_id_fields = [                                   # 세션 1건 = 기록 1건(kind dialogue, 계약 판 7). 참조문은 기록 안 필드로 싣고 문서로 내지 않으므로(D2-0102 ⑦ — 입력에만) 문서(id_fields)는 없음 [해석 — 꼴은 판 7 에서 확정]
-  { subset = "all", field = "info.id", nullable = false },                       # BK22…, split 겹침 0
-  { subset = "all", field = "utterances[].utterance_id", nullable = false },     # <info.id>.<n>
+  { subset = "all", field = "id", nullable = false },                       # BK22…, split 겹침 0
 ]
 
 [aihub_empathy_dialog]                             # 046 공감형 대화 — TL_/VL_<감정>_<관계>/Empathy_*.json = 세션 1개(감정화자·공감화자 14~20발화) — 계약 판 7
 # 어댑터 후보 이름 aihub_blender_dialog(045 와 공용). 세션 = QA 기록 1건(kind dialogue, 계약 판 7). 메타 relation·situation·speaker_emotion, 발화별 listener_empathy(위로·동조·격려·조언)는
 #   metadata.src 로 보존. speaker_changeEmotion 은 값이 「중립」 하나뿐(23,009발화)이라 감정 변화 라벨로 쓰지 않음(기록만). 디렉터리 이름의 쉼표(부모자녀,조손)는 그대로.
-adapter = "aihub_blender_dialog"                   # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①). 045 와 공용
+adapter = "dialogue_records"                       # ingest 계약 판 14·15 문안(docs/tools/ingest.md §19.1 — D2-0265) — 구현 대기. 옛 후보 이름 aihub_blender_dialog
 location = ["aihub/공감형_대화/TL_*/Empathy_*.json", "aihub/공감형_대화/VL_*/Empathy_*.json"]   # 28,638 세션(학습 25,456·검증 3,182). 원천 source/ 는 삭제됨(D2-0088 ①)
 format = "json"
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -856,11 +865,10 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0082", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_empathy_dialog/ — 데이터설명서(sha256 8cdde274b9d659bd67efacb50616791816333d614a681d5eeb7087bb8726bec1) 쪽 2·3, 구축활용가이드라인(sha256 7ad216d33502e28c93ce00bedd36cbbea7aaa202a3853794e5ca91f3e49fd317) 쪽 8·10·19·27 — 크라우드워커가 상황·관계·감정을 받아 시뮬레이션 대화를 직접 생성, 저작권 협약·보안서약, 4차 검수 → human(설명서 쪽 2 의 국문명이 「지식검색 대화 데이터」로 잘못 적힘). 스캔(scan.md (가) A3): 세션 28,638 / 선언 31,821 = 90.0%, 발화 425,367, 관계 7·감정 6 균등; 범죄 피해 관련 상황은 469세션(1.6%)뿐이라 피해자 응대 전용으로는 얇음(일반 공감 화법 SFT). 원천 source/ 삭제(D2-0088 ① — 다른 4행은 원천 쪽 끝 찌꺼기, 라벨이 깨끗). 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_empathy_dialog/ — 데이터설명서(sha256 8cdde274b9d659bd67efacb50616791816333d614a681d5eeb7087bb8726bec1) 쪽 2·3, 구축활용가이드라인(sha256 7ad216d33502e28c93ce00bedd36cbbea7aaa202a3853794e5ca91f3e49fd317) 쪽 8·10·19·27 — 크라우드워커가 상황·관계·감정을 받아 시뮬레이션 대화를 직접 생성, 저작권 협약·보안서약, 4차 검수 → human(설명서 쪽 2 의 국문명이 「지식검색 대화 데이터」로 잘못 적힘). 스캔(scan.md (가) A3): 세션 28,638 / 선언 31,821 = 90.0%, 발화 425,367, 관계 7·감정 6 균등; 범죄 피해 관련 상황은 469세션(1.6%)뿐이라 피해자 응대 전용으로는 얇음(일반 공감 화법 SFT). 원천 source/ 삭제(D2-0088 ① — 다른 4행은 원천 쪽 끝 찌꺼기, 라벨이 깨끗). 법률 자문 아님"
 origin_method = "human"                            # D2-0083 ③ — 크라우드워커 시뮬레이션 대화
 qa_id_fields = [                                   # 세션 1건 = 기록 1건(kind dialogue, 계약 판 7)
-  { subset = "all", field = "info.id", nullable = false },                       # BE22…, split 겹침 0
-  { subset = "all", field = "utterances[].utterance_id", nullable = false },
+  { subset = "all", field = "id", nullable = false },                       # BE22…, split 겹침 0
 ]
 
 [aihub_national_archives]                          # 119 국가기록물 대상 초거대AI 말뭉치 — 원천 말뭉치(본문 정본) + 라벨 QA 4파일 + 유해질의 — 계약 판 7
@@ -875,7 +883,7 @@ qa_id_fields = [                                   # 세션 1건 = 기록 1건(k
 #   규칙(D2-0088 ⑤): NFD 판정은 「초성+중성 연쇄」로(줄머리 단독 초성 글머리 ᄋ 등 6,601문서가 NFD 탐지에 오탐), 말뭉치의 단독 초성 글머리 정규화는 prep;
 #      QA 접두 지시(「'답변 : '으로 시작」 류) 위반(형식 조건 기록 11,435 중 1,853 = 16.2%)은 규칙 판정해 그 기록에 제외 사유를 담(학습·평가에서 빠짐 — 사유 이름은 판 7).
 #   재분할(Q2-050 → D2-0099 ② 연결 성분, config holdout.regroup_unit): QA 검증 5,000 중 4,574(91%)의 지문 문서가 말뭉치 학습분에 있음 → 묶음 키 = source_id(말뭉치·QA 공통)로 재분할하고 평가 지문 문서를 말뭉치 CPT 에서 차단(pbench 차단목록).
-adapter = "aihub_archives"                         # 계약 판 7 — 아직 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①)
+adapter = "json_qa_records"                           # ingest 계약 판 16 문안(docs/tools/ingest.md §19.1 — D2-0265·D2-0275 묶음 B) — 구현 대기. 옛 후보 이름 aihub_archives
 location = ["replay/국가기록물_대상_초거대AI_학습을_위한_말뭉치_데이터/source/*_1. 말뭉치 데이터/*_S*.json",   # ① 원천 = 본문 정본(TS 28,628·VS 3,431)
             "replay/국가기록물_대상_초거대AI_학습을_위한_말뭉치_데이터/training(*).json",                 # ② 라벨 QA 학습 2파일
             "replay/국가기록물_대상_초거대AI_학습을_위한_말뭉치_데이터/validation(*).json",               # ② 라벨 QA 검증 2파일
@@ -885,7 +893,7 @@ format = "json"                                    # txt 초안은 등록만이�
 store = "allow"                                    # D2-0061 ① 「전부 등록」 [해석]
 train = "allow"
 evaluate = "allow"
-rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 평가용 RAG 만, 시연·배포 색인 금지
+rag_index = "poc_only"                             # 사람 결정 D2-0082 ③(Q2-066): 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지
 serve_output = "allow"
 distribute = "deny"                                # AI Hub 약관의 재배포 제한(D2-0061 ⑥)
 retention = "poc_end"
@@ -894,7 +902,7 @@ basis = ["D2-0061", "D2-0076", "D2-0034", "D2-0039", "D2-0077", "D2-0078", "D2-0
 terms_url = "https://www.aihub.or.kr/intrcn/guid/usagepolicy.do?currMenu=151&topMenu=105"   # AI 허브 이용정책(사람이 2026-10-16 원문 고정: corpus/aihub/AIHUB_이용약관_2026-10-16.txt)
 terms_sha256 = "7d85afd4fbcadc242213ba7d7cce74d113d16690289bb83293c8490f88a76fd3"   # corpus/aihub/AIHUB_이용약관_2026-10-16.txt 의 sha256
 cutoff = "aihub-release"
-basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 평가용 RAG 만, 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_national_archives/ — 데이터설명서(sha256 11242dcaaad76ac49e4cb5f7d33b0e343aea6da4b3f84d612a8b5132c40cd4c4) 쪽 1, 구축활용가이드(sha256 a430041d469dfcfab00610ff3471ab30c243dd7b8a0886e1e41915daefcd641c) 쪽 20(유해질의 라벨러 작성)·33~34(QA 크라우드 작업자 작성, 2인 순차 검수)·36·47(공공누리 제1유형 문서만, 가명처리 비식별)·16·57(Llama2 는 유효성 검증 모델) → human. 말뭉치는 공공누리 제1유형 국가기록물 원문. 원천 source/ 가 본문 정본이라 유지(D2-0088 ① — 말뭉치는 라벨 짝이 없고 유해 txt 는 라벨과 다른 수정 전 초안 + 라벨 없는 660; D2-0078 ① 기준으로 중복 아님). 스캔(scan.md (가) A4): 말뭉치 32,059문서(선언 32,214 의 99.5%)·어절 273,830,124(선언 「304,340,415 토큰」 = 어절의 90.0% — 문서 수와 어긋나는 원인 미확인), 중분류 환경 43.2%, 공공질서·법무/법제 609문서(문서 1.9%·글자 2.5%), 대검·법무부·경찰청·해경 발행 433; QA 45,000 / 50,000 = 90.0%(검증 지문 문서의 91% 가 말뭉치 학습분 → 재분할 Q2-050), 접두 지시 위반 1,853 / 형식 조건 기록 11,435 = 16.2%; 유해질의 9,504 / 10,560 = 90.0%, 「범죄」 2,016(설명서 쪽 15 의 2,240 = 7세분 × 320 은 선언값), 자리표시 71.2%. 법률 자문 아님"
+basis_note = "약관 원문 고정(D2-0076). 행위별 값은 사람 결정으로 확정 — D2-0061 ⑥(학습·평가·시연 출력 allow, 재배포 deny) + D2-0082 ③(Q2-066: 검색 색인 poc_only — 과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). 생성 출처(D2-0083 ③): 설명서 corpus/aihub/data-doc/aihub_national_archives/ — 데이터설명서(sha256 11242dcaaad76ac49e4cb5f7d33b0e343aea6da4b3f84d612a8b5132c40cd4c4) 쪽 1, 구축활용가이드(sha256 a430041d469dfcfab00610ff3471ab30c243dd7b8a0886e1e41915daefcd641c) 쪽 20(유해질의 라벨러 작성)·33~34(QA 크라우드 작업자 작성, 2인 순차 검수)·36·47(공공누리 제1유형 문서만, 가명처리 비식별)·16·57(Llama2 는 유효성 검증 모델) → human. 말뭉치는 공공누리 제1유형 국가기록물 원문. 원천 source/ 가 본문 정본이라 유지(D2-0088 ① — 말뭉치는 라벨 짝이 없고 유해 txt 는 라벨과 다른 수정 전 초안 + 라벨 없는 660; D2-0078 ① 기준으로 중복 아님). 스캔(scan.md (가) A4): 말뭉치 32,059문서(선언 32,214 의 99.5%)·어절 273,830,124(선언 「304,340,415 토큰」 = 어절의 90.0% — 문서 수와 어긋나는 원인 미확인), 중분류 환경 43.2%, 공공질서·법무/법제 609문서(문서 1.9%·글자 2.5%), 대검·법무부·경찰청·해경 발행 433; QA 45,000 / 50,000 = 90.0%(검증 지문 문서의 91% 가 말뭉치 학습분 → 재분할 Q2-050), 접두 지시 위반 1,853 / 형식 조건 기록 11,435 = 16.2%; 유해질의 9,504 / 10,560 = 90.0%, 「범죄」 2,016(설명서 쪽 15 의 2,240 = 7세분 × 320 은 선언값), 자리표시 71.2%. 법률 자문 아님"
 origin_method = "human"                            # D2-0083 ③ — QA·유해질의 작업자 작성, 말뭉치 공공 원문
 out_of_scope_subsets = ["harmful_draft"]           # 유해질의 원천 txt(수정 전 초안 9,504 + 라벨 없는 660) — 등록만(D2-0088 ①③). 처리 방식은 config qa.out_of_scope.
                                                    #   ※ 「범위 밖」(D2-0061 ①)을 넓혀 쓴 것 — 초안은 과제 범위 안이나 라벨로 대체된 판이라 등록만으로 둠. qa.out_of_scope = include 로 바꾸면
@@ -908,8 +916,8 @@ id_fields = [
 qa_id_fields = [
   { subset = "qa", field = "context_id", nullable = false },
   { subset = "qa", field = "source_id", nullable = false },                       # 재분할 묶음 키(말뭉치 학습분과의 누출 차단)
-  { subset = "qa", field = "labels[].label_id", nullable = false },
-  { subset = "harmful", field = "data[].instruct_id", nullable = false },         # 유해질의 라벨(kind prompt_only). 세분류 level1_type·level2_type 은 식별이 아니라 metadata.src(scan (라) 초안에서 뺌)
+  { subset = "qa", field = "label_id", nullable = false },
+  { subset = "harmful", field = "instruct_id", nullable = false },         # 유해질의 라벨(kind prompt_only). 세분류 level1_type·level2_type 은 식별이 아니라 metadata.src(scan (라) 초안에서 뺌)
 ]
 
 # ───────────────────────── 경찰시험 기출(PolQA — 2026-10-23 반입, 사람 결정 D2-0162 ⑥, 게시판 21번) ─────────────────────────
@@ -922,10 +930,11 @@ qa_id_fields = [
 #   문자열(14파일 모두) → 어댑터는 관용 파서가 필요(원본은 고치지 않음; census 는 scripts/research/2026-10-23_police_docs_intake/polqa_census.py 의 lenient_load).
 # 과목: 원천 필드 `Subject`(config holdout.polqa_subject_subscores 가 씀 — 제목 휴리스틱 없음). 값 8종: 헌법·형사법·경찰학·범죄학(공채), 헌법·형법·형사소송법·경찰행정학·경찰실무종합(승진).
 #   공채 1차 3회차(22-1·23-1·24-1)에는 형사법 40문항과 질문이 같은 「형법·형사소송법」 묶음 40문항이 더 있음(정확 중복 85) — census.json relabel_block_in_형사법_rounds, 분할 전 처리는 pbench.
-# 어댑터: ★ 없음(어댑터 대기 — ingest 회차 4d, 후보 이름 polqa; tools/ingest/tool.toml [adapters] 에 아직 없음 — D2-0079 ①). recipe.yaml 에 run 이 없어 실행되지 않음.
+# 어댑터: bench_items(ingest 계약 판 13 문안 — docs/tools/ingest.md §18, D2-0264; 옛 후보 이름 polqa 는 버림) — 구현 대기. tools/ingest/tool.toml [adapters] 에는 구현 커밋이 넣음.
+#   recipe.yaml 의 register run 은 주석 블록(구현 커밋이 풂) — 그 전에는 실행되지 않음. 평가용 목록(보존 ID)은 docs/tools/pbench.md §16.
 
 [polqa_v1]                                         # 경찰시험 기출 2022~2025 시행분 12회차 1,810문항(공채 8회 1,013 · 승진 4회 797) — gate 층화 1,000 + tune 300·few-shot 풀(config holdout.polqa_split)
-adapter = "polqa"                                  # 후보 이름 — 어댑터 대기(ingest 회차 4d)
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_option_fields(Context → qa_context 문서, 삼중 따옴표는 이 어댑터의 JSON 고쳐 읽기)
 location = ["polqa/경찰시험/*/*.json"]               # 12 파일 · 2,684,902 B(이름 NFC)
 format = "json"                                    # 엄밀한 JSON 아님(위 머리 주석 — 삼중 따옴표 Context)
 store = "allow"                                    # D2-0116 ⑬
@@ -944,9 +953,9 @@ origin_method = "human"                            # 출제 기관이 출제·�
 qa_id_fields = [{ subset = "all", field = "Code", nullable = false }]   # 원천 문항 번호 — 이 행 안에서 1~1,910 유일(실측). 회차는 파일 경로(경찰공채-YY-N·경찰승진-YY)
 
 [polqa_v1_heldout]                                 # 경찰시험 기출 2026 시행분 420문항(경찰공채-26-1 100 · 경찰공채-26-2 120 · 경찰승진-26 200 — 26-2 는 2026-10-24 사람 제공 반입, D2-0202) — **평가 전용**(reserve = final_heldout 후보, 봉인 대상 — D2-0116 ③)
-adapter = "polqa"                                  # 후보 이름 — 어댑터 대기(ingest 회차 4d). 시험지·정답 PDF 는 정답 대조용 원본(등록만 — 문항은 JSON 에서)
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_option_fields — PDF 7 은 raw 행만(register_only, 문항 0 — §18.3 ⑨). 최종 보존 후보(config holdout.final_heldout_sources) — 문항 글을 보고서에 싣지 않음(§18.4)
 location = ["polqa/경찰시험_held-out/*/*.json",      # 3 파일 · 639,702 B (26-2 더함, 2026-10-24)
-            "polqa/경찰시험_held-out/*/*.pdf"]       # 5 파일 · 2,629,415 B(공채 시험지·정답 2, 승진 1·2교시 시험지·정답 3)
+            "polqa/경찰시험_held-out/*/*.pdf"]       # 7 파일 · 3,606,658 B(㉠ 2026-10-30 ls — 공채 26-1 시험지·정답 2, 26-2 시험지·정답 2, 승진 1·2교시 시험지·정답 3)
 format = "json"                                    # JSON 은 위 행과 같은 꼴(삼중 따옴표 Context). PDF 는 정답 대조용
 store = "allow"                                    # D2-0116 ⑬
 evaluate = "allow"                                 # 평가 전용(봉인 평가 — few-shot·튜닝에도 쓰지 않음, D2-0116 ③)
@@ -1332,7 +1341,7 @@ qa_id_fields = [
 # 권리(D2-0153 ⑥ 「보수 값 — 학습 allow·재배포 deny」 + 그 밖은 기존 보수 관례 [해석], pending_human_decision = true — 사람이 확정하면 false. 법률 자문 아님):
 #   - store·train·serve_output = allow — D2-0153 ⑥.  distribute = deny — D2-0153 ⑥(선언 라이선스 없음, 원문 재배포 안 함).
 #   - evaluate = allow — 모든 원천 행의 관례(이 원천으로 평가 문항은 만들지 않음 — D2-0153 ② 는 쓰임 결정이라 config 가 정함).
-#   - rag_index = poc_only — AI Hub 행 관례(과제 안 평가용 RAG 만, 시연·배포 색인 금지). serve_passage·cross_border_process·release_weights 는 적지 않음(= deny, D2-0112 ①).
+#   - rag_index = poc_only — AI Hub 행 관례(과제 안 검색 색인만(연구 비교의 RAG 조건은 사람 결정 D2-0204 로 빠짐 — 값은 원천 권리라 그대로), 시연·배포 색인 금지). serve_passage·cross_border_process·release_weights 는 적지 않음(= deny, D2-0112 ①).
 #   - download 는 적지 않음(= deny) — 수집 도구 없음, 원본은 사람이 둠.
 #   - terms_sha256 = "pending" — 선언 라이선스·약관 원문이 없음(1차 카드 「계약에 없다」). 고정할 문서가 생기면 그 sha256.
 # 생성 출처: 사람 저작(경찰청 매뉴얼·경찰대학 교재 — 모델 생성 아님). corpus 문서만 내는 원천이라 origin_method 를 두지 않고 basis_note 에 적음(D2-0079 ③).
@@ -1347,7 +1356,7 @@ format = "pdf"
 store = "allow"                                    # D2-0153 ⑥
 train = "allow"                                    # D2-0153 ⑥
 evaluate = "allow"                                 # 관례 [해석] — 평가 문항은 만들지 않음(D2-0153 ②, config 가 정함)
-rag_index = "poc_only"                             # 관례 [해석] — 과제 안 평가용 RAG 만
+rag_index = "poc_only"                             # 관례 [해석] — 과제 안 검색 색인만(RAG 비교 조건은 D2-0204 로 빠짐)
 serve_output = "allow"                             # D2-0153 ⑥(시연 출력)
 distribute = "deny"                                # D2-0153 ⑥ — 선언 라이선스 없음, 재배포 안 함
 retention = "poc_end"
@@ -1511,13 +1520,14 @@ basis_note = "원본 /raid/Research/dsm/source/plain_text/{치안정책연구(35
 #   - store = allow — 평가하려면 보관이 전제 [해석](stack-edu 행과 같은 관례). 사람이 Q2-089 를 닫을 때 함께 확인.
 #   - train·rag_index·serve_output·distribute = deny — 학습·검색 색인·시연 출력·재배포 금지(라이선스 NC·ND·카드의 「학습 데이터로 쓰지 말 것」과도 맞음).
 #   - download·serve_passage·cross_border_process·release_weights 는 적지 않음(= deny). terms_sha256 = 목적지 _intake/ 라이선스 사본의 sha256.
-# 어댑터: ★ 없음 — 평가 도구 계약 대기(어댑터 대기). 아래 adapter 는 후보 이름이고 tools/ingest/tool.toml [adapters] 에 없음(D2-0079 ①) — recipe.yaml 에 run 이 없어 실행되지 않습니다.
+# 어댑터: bench_items 하나(ingest 계약 판 13 문안 — docs/tools/ingest.md §18, D2-0264; 옛 후보 이름 bench_<벤치> 는 버림 — 원천 이름 없이 파일 열 모양으로 고름) — 구현 대기.
+#   recipe.yaml 의 register run 은 주석 블록(구현 커밋이 풂) — 그 전에는 실행되지 않습니다. 켜기 키 config sources.use.bench_<벤치>(D2-0264 — 사람 결정 D2-0168 ②·D2-0169 ① 의 옮김).
 # 못 받은 2종(행 없음 — 받으면 같은 꼴로 추가):
 #   - (받음 2026-10-24 — 행 bench_kmmlu_redux) KMMLU-Redux(LGAI-EXAONE/KMMLU-Redux @5ae54a2048e4e2754ef3fb3b0c19c8ebe8111eb4, CC BY-NC-ND 4.0): 게이트 저장소 — HF 계정 로그인 + 동의 양식(이름·소속·이메일·용도·비상업 동의) 필요.
 #   - PAS(Heedou/PASFramework @e40a885d09e8d82f55a5da259f792694ca02fe48): 라이선스 표기 없음 + 현재 판에 데이터 없음(참조 답 삭제 커밋) — 저자 확인 필요.
 
 [bench_kbl]                                        # KBL — config 이름 KBL. 한국 법률 지식 7과제 510 · 추론 4과제 288 · 변호사시험 4분야 2,658(2010~2025) = 3,456문항
-adapter = "bench_kbl"                              # 후보 이름 — 평가 도구 계약 대기(어댑터 대기), 아직 tools/ingest/tool.toml [adapters] 에 없음
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_letter_columns(지식·추론·변호사시험 — 추론 4과제는 지문 열 → qa_context 문서)
 location = ["eval/KBL/knowledge/*.json",           # 7파일 · 510문항(실측)
             "eval/KBL/reasoning/*.json",           # 4파일 · 288문항
             "eval/KBL/bar_exam/*/*.json"]          # 56파일 · 2,658문항(2025년분 150 은 논문 이후 추가). benchmark_statistic.json(통계 9행)은 문항이 아니라 위치에서 뺌
@@ -1537,9 +1547,88 @@ terms_sha256 = "cc97a2c4ff7723a1f25179dc7c18f676fa84191bbb36ea7d0061acaf3c102559
 cutoff = "hf-revision"
 basis_note = "lbox/kbl @695653ba87affa2c3113896013179c81fc16786a(2025-05-19 커밋, 14일 규칙 통과). 논문 Kim et al., EMNLP 2024 Findings, arXiv 2410.08731 — 저자 GitHub lbox-kr/kbl README 가 이 HF 저장소를 배포처로 안내. CC BY-NC 4.0(비상업·저작자 표시). 생성 출처: 사람 저작(공개 법률 자료를 변호사가 검수 + 변호사시험 기출). 열: 지식·추론 question·A~E·label·doc-id, 변호사시험 question·A~E·gt·no·meta. 쓰임: 평가 전용(final_heldout 일부 후보 — 설계 §5.2). 법률 자문 아님"
 origin_method = "human"                            # 사람 저작(카드·논문)
+# ── 판 15 문안(docs/tools/ingest.md §21, 사람 결정 D2-0273): 형법 변호사시험 2019·2020 같은 문항 40쌍 — 정답 엇갈림 33 은 두 해 모두, 같은 정답 7 은 2020 쪽만 = 73 줄.
+#    풀림 2026-10-30(D2-0276) — spine 원천 키 목록에 record_exclusions 가 들어감(판 15 구현). 목록 정본 = 이 블록, 지은 사본 work/ingest-ga/excl/record_exclusions.srcid.toml
+#    id·pair = src_item_id(파일 경로:파일 안 위치 1부터 — 원천 no 열 아님), 정렬 = id 코드포인트 순. 정본 사본 work/ingest-ga/excl/record_exclusions.srcid.toml(sha256 1438969…81d4 — §21.1)
+record_exclusions = [
+  { id = "bar_exam/criminal/criminal2019.json:1", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:1" },
+  { id = "bar_exam/criminal/criminal2019.json:10", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:10" },
+  { id = "bar_exam/criminal/criminal2019.json:12", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:12" },
+  { id = "bar_exam/criminal/criminal2019.json:13", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:13" },
+  { id = "bar_exam/criminal/criminal2019.json:14", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:14" },
+  { id = "bar_exam/criminal/criminal2019.json:15", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:15" },
+  { id = "bar_exam/criminal/criminal2019.json:16", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:16" },
+  { id = "bar_exam/criminal/criminal2019.json:17", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:17" },
+  { id = "bar_exam/criminal/criminal2019.json:18", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:18" },
+  { id = "bar_exam/criminal/criminal2019.json:19", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:19" },
+  { id = "bar_exam/criminal/criminal2019.json:2", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:2" },
+  { id = "bar_exam/criminal/criminal2019.json:22", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:22" },
+  { id = "bar_exam/criminal/criminal2019.json:23", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:23" },
+  { id = "bar_exam/criminal/criminal2019.json:25", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:25" },
+  { id = "bar_exam/criminal/criminal2019.json:26", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:26" },
+  { id = "bar_exam/criminal/criminal2019.json:27", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:27" },
+  { id = "bar_exam/criminal/criminal2019.json:28", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:28" },
+  { id = "bar_exam/criminal/criminal2019.json:29", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:29" },
+  { id = "bar_exam/criminal/criminal2019.json:3", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:3" },
+  { id = "bar_exam/criminal/criminal2019.json:30", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:30" },
+  { id = "bar_exam/criminal/criminal2019.json:31", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:31" },
+  { id = "bar_exam/criminal/criminal2019.json:32", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:32" },
+  { id = "bar_exam/criminal/criminal2019.json:33", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:33" },
+  { id = "bar_exam/criminal/criminal2019.json:34", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:34" },
+  { id = "bar_exam/criminal/criminal2019.json:35", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:35" },
+  { id = "bar_exam/criminal/criminal2019.json:37", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:37" },
+  { id = "bar_exam/criminal/criminal2019.json:38", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:38" },
+  { id = "bar_exam/criminal/criminal2019.json:4", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:4" },
+  { id = "bar_exam/criminal/criminal2019.json:40", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:40" },
+  { id = "bar_exam/criminal/criminal2019.json:5", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:5" },
+  { id = "bar_exam/criminal/criminal2019.json:6", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:6" },
+  { id = "bar_exam/criminal/criminal2019.json:7", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:7" },
+  { id = "bar_exam/criminal/criminal2019.json:9", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2020.json:9" },
+  { id = "bar_exam/criminal/criminal2020.json:1", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:1" },
+  { id = "bar_exam/criminal/criminal2020.json:10", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:10" },
+  { id = "bar_exam/criminal/criminal2020.json:11", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:11" },
+  { id = "bar_exam/criminal/criminal2020.json:12", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:12" },
+  { id = "bar_exam/criminal/criminal2020.json:13", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:13" },
+  { id = "bar_exam/criminal/criminal2020.json:14", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:14" },
+  { id = "bar_exam/criminal/criminal2020.json:15", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:15" },
+  { id = "bar_exam/criminal/criminal2020.json:16", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:16" },
+  { id = "bar_exam/criminal/criminal2020.json:17", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:17" },
+  { id = "bar_exam/criminal/criminal2020.json:18", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:18" },
+  { id = "bar_exam/criminal/criminal2020.json:19", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:19" },
+  { id = "bar_exam/criminal/criminal2020.json:2", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:2" },
+  { id = "bar_exam/criminal/criminal2020.json:20", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:20" },
+  { id = "bar_exam/criminal/criminal2020.json:21", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:21" },
+  { id = "bar_exam/criminal/criminal2020.json:22", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:22" },
+  { id = "bar_exam/criminal/criminal2020.json:23", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:23" },
+  { id = "bar_exam/criminal/criminal2020.json:24", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:24" },
+  { id = "bar_exam/criminal/criminal2020.json:25", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:25" },
+  { id = "bar_exam/criminal/criminal2020.json:26", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:26" },
+  { id = "bar_exam/criminal/criminal2020.json:27", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:27" },
+  { id = "bar_exam/criminal/criminal2020.json:28", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:28" },
+  { id = "bar_exam/criminal/criminal2020.json:29", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:29" },
+  { id = "bar_exam/criminal/criminal2020.json:3", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:3" },
+  { id = "bar_exam/criminal/criminal2020.json:30", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:30" },
+  { id = "bar_exam/criminal/criminal2020.json:31", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:31" },
+  { id = "bar_exam/criminal/criminal2020.json:32", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:32" },
+  { id = "bar_exam/criminal/criminal2020.json:33", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:33" },
+  { id = "bar_exam/criminal/criminal2020.json:34", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:34" },
+  { id = "bar_exam/criminal/criminal2020.json:35", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:35" },
+  { id = "bar_exam/criminal/criminal2020.json:36", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:36" },
+  { id = "bar_exam/criminal/criminal2020.json:37", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:37" },
+  { id = "bar_exam/criminal/criminal2020.json:38", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:38" },
+  { id = "bar_exam/criminal/criminal2020.json:39", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:39" },
+  { id = "bar_exam/criminal/criminal2020.json:4", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:4" },
+  { id = "bar_exam/criminal/criminal2020.json:40", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:40" },
+  { id = "bar_exam/criminal/criminal2020.json:5", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:5" },
+  { id = "bar_exam/criminal/criminal2020.json:6", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:6" },
+  { id = "bar_exam/criminal/criminal2020.json:7", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:7" },
+  { id = "bar_exam/criminal/criminal2020.json:8", reason = "duplicate_item", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:8" },
+  { id = "bar_exam/criminal/criminal2020.json:9", reason = "answer_conflict", decision = "D2-0273", pair = "bar_exam/criminal/criminal2019.json:9" },
+]
+qa_id_fields = []                                  # 원천 ID 열 없음 — doc-id·doc_id = 파일 안 위치(㉠ 0 어긋남), no = 「문 1.」 글자; 기록 id = 경로:위치(§18.3 ③⑤)
 
 [bench_kcl]                                        # KCL — config 이름 KCL. MCQA 283(근거 판례 동반) · Essay 169(문항별 루브릭) = 452문항
-adapter = "bench_kcl"                              # 후보 이름 — 평가 도구 계약 대기(어댑터 대기)
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_letter_columns(MCQA — 근거 판례 = evidence) · rubric_essay(서술 — 채점 기준 = answer.labels)
 location = ["eval/KCL/kcl_mcqa/*.parquet",         # 1파일 · 283행(실측)
             "eval/KCL/kcl_essay/*.parquet"]        # 1파일 · 169행
 format = "parquet"
@@ -1558,9 +1647,10 @@ terms_sha256 = "7f1ab13a3bd1aa5a9b753b3df7d8a71e4710a9267cc3e06456fc99b254a37970
 cutoff = "hf-revision"
 basis_note = "lbox/kcl @bdfe4f5eeb9bb38311ef9913ff3cc69512460113(2026-01-12 커밋). 논문 Oh·Hwang·On, EACL 2026, arXiv 2512.24572 — 논문이 가리키는 저자 GitHub lbox-kr/kcl(코드, @cdf9cb11 의 LICENSE.md)이 데이터 배포처로 이 HF 저장소를 둠. LICENSE.md: 변호사시험 자료는 KOGL 1유형, LBox 저작 루브릭 포함 전체 CC BY-NC 4.0. 생성 출처: 사람 저작. v1 원본 보관소 사본(/raid/Research/dsm/source/question_answer/kcl/)의 parquet 2개는 이 판과 sha256 같음(대조만 — 정본은 이 반입). 쓰임: 평가 전용(제공 판례 조건·자체 검색 조건 따로 보고 — 설계 §5.2). 법률 자문 아님"
 origin_method = "human"
+qa_id_fields = []                                  # 원천 ID 열 없음(meta 는 「변호사 시험 13회차 … 문 1.」 글) — 기록 id = 경로:위치
 
 [bench_kobbq]                                      # KoBBQ — config 이름 KoBBQ(보조). 평가용 표본 2,280 + 전체 표본 76,568
-adapter = "bench_kobbq"                            # 후보 이름 — 평가 도구 계약 대기(어댑터 대기)
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_answer_text(choices = 파이썬식 목록 글, 정답 = 보기 글)
 location = ["eval/KoBBQ/data/*.parquet"]           # 2파일: kobbq-evaluation-test 2,280행 · kobbq-all-test 76,568행(실측)
 format = "parquet"
 store = "allow"                                    # 보관 [해석]
@@ -1578,11 +1668,12 @@ terms_sha256 = "a09774bc173cad4312010ebabf3bac57ad88c1ed99fde5c204d61f40dec48e64
 cutoff = "hf-revision"
 basis_note = "naver-ai/kobbq @ccb902a2209a9d79ef921a21d90b52711cbf4d2a(2024-04-16 커밋). 논문 Jin et al., TACL 2024, arXiv 2307.16778. MIT(HF 태그 + 저자 GitHub LICENSE). 생성 출처: 사람 저작(BBQ 템플릿의 문화 번역·새 템플릿 + 대규모 설문). 카드 표 합계 76,048 과 all-test 행 수 76,568 이 다름(차이 520 — 평가 도구 계약 때 확인). 열 sample_id·context·question·choices·biased_answer·answer·bbq_category 등. 쓰임: 보조 분석(D2-0128 ④ — 판정 착수 조건 아님). 법률 자문 아님"
 origin_method = "human"
+qa_id_fields = [{ subset = "all", field = "sample_id", nullable = false }]   # 파일 안 유일(㉠) — 평가 표본 파일의 2,280 이 전체 파일에도 같은 id 로 있어 기록 id 에 경로를 붙임(§18.3 ③)
 
 [bench_kosimpleqa]                                 # KoSimpleQA — config 이름 kosimpleqa. 한국 문화 사실 질문 1,000(+ 후속 판 938)
-adapter = "bench_kosimpleqa"                       # 후보 이름 — 평가 도구 계약 대기(어댑터 대기)
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 short_answer(두 판 모두 기록 — 원판 1,000 판정·후속 판 938 참고, 사람 결정 D2-0169 ③)
 location = ["eval/kosimpleqa/kosimpleqa.json",     # 1,000문항(정본 — 논문·NeMo-Skills 사본과 같은 질문·답)
-            "eval/kosimpleqa/updated_kosimpleqa_with_trans.json"]   # 938문항 후속 판(영어 번역 동반 — 원판에서 62문항 빠지고 12문항은 질문·답이 바뀜[실측 대조]) — 어느 판으로 잴지는 사람 확인
+            "eval/kosimpleqa/updated_kosimpleqa_with_trans.json"]   # 938문항 후속 판(영어 번역 동반 — 원판에서 62문항 빠지고 12문항은 질문·답이 바뀜[실측 대조]) — 판정은 원판 1,000·이 판은 참고 보고(사람 결정 D2-0169 ③)
 format = "json"
 store = "allow"                                    # 보관 [해석]
 evaluate = "allow"                                 # Q2-089 추천값
@@ -1599,9 +1690,10 @@ terms_sha256 = "f5b745ef98087f531e719ee8ca6a96809444573ecc7173c6fa68eaad39b3cc3f
 cutoff = "git-revision"
 basis_note = "정본 = 논문(arXiv 2510.18368)이 가리키는 저자 GitHub naver-ai/KoSimpleQA @1bdbb613c39973538239a161ea2425d763b25fe8(2026-09-06 커밋). NeMo-Skills kosimpleqa 가 읽는 HF bzantium/KoSimpleQA @f066b879730818258200b440e47ee5ce83e0b652 도 받아 대조 — 질문·답 1,000쌍 다중집합 동일(원본 hf_bzantium/ 에만 두고 corpus 에 안 들임). CC BY 4.0. 생성 출처: 사람 저작(질문·답·근거 URL). 쓰임: 평가 전용(일반 망각 감시 — 핵심 5종). 법률 자문 아님"
 origin_method = "human"
+qa_id_fields = [{ subset = "updated_kosimpleqa_with_trans", field = "id", nullable = false }]   # 후속 판만 id 열(1~938 ㉠), 원판은 위치
 
 [bench_kmmlu_redux]                              # KMMLU-Redux — config 이름 KMMLU-Redux. KMMLU 정제판 — 국가기술자격 기사 시험 14분야 2,587문항(일반 분야 망각 감시)
-adapter = "bench_kmmlu_redux"                 # 후보 이름 — 평가 도구 계약 대기(어댑터 대기), 아직 tools/ingest/tool.toml [adapters] 에 없음
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_option_list(solution = 1부터 번호 글)
 location = ["eval/KMMLU-Redux/data/kmmlu_redux.jsonl"]                # 1파일 · 2,587문항(실측)
 format = "jsonl"
 store = "allow"                                    # 보관 — 평가의 전제
@@ -1619,9 +1711,10 @@ terms_sha256 = "4f3c4a321eb0c73182eee7afa3fe0111e24dec193f2d6febcf4207f26af26839
 cutoff = "hf-revision"
 basis_note = "LGAI-EXAONE/KMMLU-Redux @5ae54a2048e4e2754ef3fb3b0c19c8ebe8111eb4(2025-07-15 커밋, 14일 규칙 통과). 게이트 저장소 — 사람이 HF 로그인·동의(2026-10-24). 원본 /DATA/raw-data-agent/kmmlu_redux/(읽기만), 반입 corpus/eval/KMMLU-Redux/(sha256 = 원본, 기록 _intake/intake_record.json). 키: question·options·solution·category·license_name."
 origin_method = "human"                            # 사람 저작(국가 자격시험 기출 — 카드)
+qa_id_fields = []                                  # 원천 ID 열 없음 — 기록 id = 경로:줄 번호
 
 [bench_kmmlu_pro]                                # KMMLU-Pro — config 이름 KMMLU-Pro. 한국 국가 전문 자격시험(약사·한의사·감정평가사·공인노무사·변호사 계열 등) 2,822문항
-adapter = "bench_kmmlu_pro"                   # 후보 이름 — 평가 도구 계약 대기(어댑터 대기), 아직 tools/ingest/tool.toml [adapters] 에 없음
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_option_list(subject·license_name 은 src — 법률·비법률 하위 점수는 eval, D2-0217)
 location = ["eval/KMMLU-Pro/data/kmmlu_pro.jsonl"]                # 1파일 · 2,822문항(실측)
 format = "jsonl"
 store = "allow"                                    # 보관 — 평가의 전제
@@ -1639,9 +1732,10 @@ terms_sha256 = "4f3c4a321eb0c73182eee7afa3fe0111e24dec193f2d6febcf4207f26af26839
 cutoff = "hf-revision"
 basis_note = "LGAI-EXAONE/KMMLU-Pro @e1567939724a369e428e66f15472562c55a5d181(2025-08-14 커밋, 14일 규칙 통과). 게이트 저장소 — 사람이 HF 로그인·동의(2026-10-24). 원본 /DATA/raw-data-agent/kmmlu_pro/(읽기만), 반입 corpus/eval/KMMLU-Pro/(sha256 = 원본, 기록 _intake/intake_record.json). 키: question·options·solution·score·subject·year·round·session·license_name. 법률 과목(민법·상법·형사법·공법·민사법·노동법 등)이 섞여 있어 우리 CPT 가 점수를 올릴 수 있음 — 일반 분야 망각 판단에는 쓰지 않고 법률·비법률 하위 점수로 나눠 보고(조사 docs/research/2026-10-24_general-korean-benchmarks.md, D2-0215)."
 origin_method = "human"                            # 사람 저작(국가 자격시험 기출 — 카드)
+qa_id_fields = []                                  # 원천 ID 열 없음 — 기록 id = 경로:줄 번호
 
 [bench_koifeval]                                   # IFEval-Ko — config 이름 koifeval. 한국어 지시 이행 342문항(코드 채점 제약)
-adapter = "bench_koifeval"                         # 후보 이름 — 평가 도구 계약 대기(어댑터 대기). 저장소의 lm-eval 채점 코드(ifeval_ko/*.py)는 원본에만 있고 반입·실행 안 함
+adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 instruction_constraints(지시 = prompt.instruction, 제약 이름 = answer.labels, kwargs 는 src 그대로)
 location = ["eval/koifeval/data/*.parquet"]        # 1파일 · 342행(실측) — 열 key·prompt·instruction_id_list·kwargs
 format = "parquet"
 store = "allow"                                    # 보관 [해석]
@@ -1659,3 +1753,5 @@ terms_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff
 cutoff = "hf-revision"
 basis_note = "allganize/IFEval-Ko @54199e3801116897697babf341865741dcd06fc8(2025-06-09 커밋) — NeMo-Skills(NVIDIA-NeMo/Skills) dataset/koifeval 이 읽는 저장소. 원 google/IFEval(사람 저작 프롬프트, Apache-2.0)을 Allganize 가 GPT-4o 로 번역하고 대소문자·알파벳 과제 등을 뺀 판(카드). D2-0068 ② 는 GPT 유래 데이터를 쓰지 않는다고 정했으나 그 근거(출력으로 경쟁 모델 개발 금지)는 학습 쪽이라, 학습 deny·평가만 허용하는 이 행이 그 범위 안인지 사람 확인 필요. 쓰임: 평가 전용(일반 지시 이행 — 핵심 5종, 지시 재료 대체 효과 보고 D2-0116 ①). 법률 자문 아님"
 origin_method = "llm_assisted"                     # 사실: 프롬프트 = GPT-4o 번역 + 사람 수정. hf_yisang_hq 와 같은 관례로 지금은 llm_assisted, 계약 판 7(4d) 뒤 llm_prohibited + origin_model = "GPT-4o(번역)"
+review = { level = "none", by = "unknown", coverage = [] }   # spine R5(llm_assisted QA 원천은 필수) — 카드에 사람 검토 범위 기재 없음(_intake/README_Ko.md 「원본 IFEval 대비 수정 사항」: 번역 오류 문항 제거만). 평가 사용 예외는 eval 계약(D2-0169 ②)
+qa_id_fields = [{ subset = "all", field = "key", nullable = false }]   # 원천 문항 번호(342 유일 ㉠)

@@ -376,7 +376,7 @@ def test_row_sample_is_deterministic_and_accounted(tmp_path, hf_corpus):
         total = 10 if rows[0]["path"].endswith("000_00000.parquet") else 7   # fixture 의 두 파일 행 수
         assert smp["rows_per_file"] == 4 and smp["records_in_sampled_files"] == total
         assert smp["records_unread"] == total - 4 and _measures(text)["ingest.records_read"] == 4
-        assert _measures(text)["ingest.extrapolated_full"]["basis"] == "bytes_rowbytes_linear"   # parquet — 행 그룹 메타데이터 행 바이트 비(판 11)
+        assert _measures(text)["ingest.extrapolated_full"]["basis"] == "bytes_parse_rows_build"   # 행 단위 표본 — 읽기·짓기 두 몫(판 15)
     assert ids[0] == ids[1]
 
 
@@ -422,14 +422,14 @@ def test_extrapolate_formula_pins():
     raw = ledger.extrapolate(smp, 8.0, stage="raw")
     assert raw == {"basis": "bytes_linear", "multiplier": 4.0, "fixed_seconds": 0.0, "wall_seconds": 32.0}   # 키는 넷뿐
     qa = ledger.extrapolate(smp, 2.0, stage="qa", fixed_seconds=0.5)
-    assert qa["multiplier"] == 80.0 and qa["basis"] == "bytes_rowbytes_linear"            # 4 × (2000 / 100)
-    assert qa["wall_seconds"] == 0.5 + 1.5 * 80.0 and set(qa) == {"basis", "multiplier", "fixed_seconds", "wall_seconds"}
+    assert qa["multiplier"] == 40.0 and qa["basis"] == "bytes_parse_rows_build"           # 짓기 몫 배율 4 × (1000 / 100)
+    assert qa["wall_seconds"] == 0.5 + 1.5 * 40.0 and set(qa) == {"basis", "multiplier", "fixed_seconds", "wall_seconds", "parse_seconds", "build_seconds"}
     assert ledger.extrapolate(None, 1.0, stage="raw") is None
     files_only = ledger.extrapolate({"byte_ratio": 0.5}, 1.0, stage="qa")   # rows_per_file 없음 → q = 1
     assert files_only["multiplier"] == 2.0 and files_only["basis"] == "bytes_linear"
     json_array = {"byte_ratio": 1.0, "rows_per_file": 10, "records_in_sampled_files": 100, "records_read": 10,
                   "row_bytes_in_sampled_files": None, "row_bytes_read": None}                # square 꼴 — 레코드 비
-    assert ledger.extrapolate(json_array, 1.0, stage="qa")["basis"] == "bytes_records_linear"
+    assert ledger.extrapolate(json_array, 1.0, stage="qa")["basis"] == "bytes_parse_rows_build"
     assert not hasattr(ledger, "current_rss_mb") and not hasattr(ledger, "WORK_FACTOR_QA")   # 메모리 외삽 도구가 남지 않음
 
 

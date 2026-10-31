@@ -7,16 +7,11 @@
 
 from __future__ import annotations
 
-import copy
-import json
 import re
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
-import pytest
 import v9_lib as V
-import v11_lib as X
 
 MK = V.MK
 _nm = MK._nm
@@ -138,8 +133,8 @@ def test_t38_origin_stays_llm_assisted_for_augmented_response():
 def test_t38_flag_lists_are_in_types_toml():
     import tomllib
 
-    T = tomllib.loads(V.TYPES.read_text(encoding="utf-8"))["types"]["qa_jsonl"]["enums"]["triage_flags"]
-    assert NEW_FLAGS <= set(T), sorted(NEW_FLAGS - set(T))
+    flags_enum = tomllib.loads(V.TYPES.read_text(encoding="utf-8"))["types"]["qa_jsonl"]["enums"]["triage_flags"]
+    assert set(flags_enum) >= NEW_FLAGS, sorted(NEW_FLAGS - set(flags_enum))
 
 
 def test_t38_tampered_flag_is_caught_by_triage_recheck(tmp_path):
@@ -217,7 +212,7 @@ def test_t39_think_truncated_on_chat_adapter_only_for_assistant_text():
     MK.write_parquet(c / ("instruct/smol/" + MK.SMOL_AYA), rows, schema=schema, row_group_size=2)
     r = V.ok(V.run(SM_KEY, corp=c, tag="t39c"))
     by = {x["id"]: x for x in V.recs(r)}
-    for i, (_m_, exp) in enumerate(cases, 1):
+    for i, (_, exp) in enumerate(cases, 1):
         got = "think_truncated" in flags_of(by[f"qa:{SM_KEY}:{MK.SMOL_AYA}:{i}"])
         assert got == exp, (i, got, exp)
 

@@ -10,14 +10,11 @@ language_column 값 **집합**(null·빈 문자열도 값 하나)을 얻고, 일
 from __future__ import annotations
 
 import copy
-import shutil
 import unicodedata
 from pathlib import Path
 from typing import Any
 
 import ingest_golden_lib as G
-import ingest_qa_te_lib as L
-import pytest
 import v9_lib as V
 import v10_lib as W
 import v11_lib as X
@@ -98,7 +95,7 @@ def oracle(index_rows: list[tuple[str | None, str | None]], allowed: list[str]) 
 def test_oracle_matches_hand_written_expectations():
     """오라클 자체의 점검 — 위 CASES 의 손으로 적은 기대와 같다."""
     o = oracle(IDX_ROWS_1 + IDX_ROWS_2, ALLOWED)
-    for i, (_m_, emit, branch) in enumerate(CASES, 1):
+    for i, (_, emit, branch) in enumerate(CASES, 1):
         assert o[i] == (emit, branch), (i, o[i], emit, branch)
 
 

@@ -58,6 +58,7 @@ def from_tool_toml(text: str) -> dict[str, Any]:
         "raw_side": list(sect.get("raw_side", [])),
         "both": list(sect.get("both", [])),
         "qa_side": list(sect.get("qa_side", [])),
+        "since": dict(sect.get("since", {})),
     }
 
 
@@ -75,6 +76,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "  ⑨ records_language_register_only ⇔ params.languages_allowed = null — 계약 판 10.",
         "  ⑩ qa_language_index ⇔ params.language_index = null — 계약 판 11(qa 쪽인데 null 이 되는 예외).",
         "  ⑪ qa_language_script ⇔ params.language_script_subsets 가 빔 — 계약 판 12(§17.5, qa 쪽 예외 둘째).",
+        "  ⑫ json_repairs·qa_file_shapes ⇔ params.adapter 가 bench_items 가 아님 — 계약 판 13(§18.5; json_repairs 는 both 라 raw·text·qa 모두, qa_file_shapes 는 qa 쪽).",
         "  그 밖의 render_* 는 그 구조가 없는 어댑터에서도 렌더 공통 경로가 세므로 0(예: law 의 render_empty_headings_dropped = 0).",
         "  qa_* 는 qa 쪽(qa_side)이라 raw·text 의 measures.json 에서는 ① 로 null, qa 산출물에서는 언제나 값(그 kind 가 없으면 0·빈 dict).",
         "  문서 쪽의 documents_by_role·embedded_context_occurrences 는 QA 지문이 없는 어댑터에서도 값(qa_context 0).",
@@ -150,7 +152,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "ingest.qa_offsets_by_method": "{mapped, searched: n} — 옮긴 방법별 오프셋 수(스팬 + 찾은 근거 발췌). 값 합 = qa_span_verified + qa_evidence_located\n(계약 판 6 에서 qa_span_by_method 를 개명 — 찾은 근거도 세므로, D2-0072 ⑤). qa_flag_counts·qa_exclude_reason_counts 는 기록 수, qa_span_*·qa_evidence_* 는 스팬·발췌 수",
         "ingest.qa_span_relocate_failed": "옮기지 못한 스팬 수(답 스팬 실패는 exclude_reason, 그럴듯한 오답 스팬 실패는 flag 만 — ingest.md §4.5 ④)",
         "ingest.qa_evidence_located": "문서에서 찾아 오프셋을 단 근거 발췌 수",
-        "ingest.qa_evidence_unlocated": "찾지 못한 근거 발췌 수(오프셋 null, flag evidence_unlocated)",
+        "ingest.qa_evidence_unlocated": "찾지 못한 근거 발췌 수(오프셋 null, flag evidence_unlocated). 판 13(§18.3 ⑧): bench_items 의 supporting_precedents(문항과 함께 배포된 근거 — 찾을 지문 문서가 없음)는\n「찾다 못 찾음」이 아니므로 located·unlocated 어디에도 넣지 않음(qa_evidence_chars 에는 셈)",
         "ingest.qa_answer_position_hist": "{kind: {src_pos: n}} — choice 의 정답 위치, graded 의 허용(label 1) 위치, preference 의 1위 후보 위치. 위치 편향을 보이게",
         "ingest.qa_label_cardinality": "{원천 필드: {n_unique, top_ratio}} — 어댑터 표가 범주형으로 적은 metadata.src 필드와 answer.label·labels 의 고유값 수·최빈값 비율",
         "ingest.qa_question_chars": "{p50, p90, max} — prompt.question(없으면 instruction) 코드포인트",
@@ -167,12 +169,15 @@ MEASURES_MEANING: dict[str, Any] = {
         "ingest.qa_role_unmapped": "판 7: {원천 화자 값: n} — 어댑터 대응표 밖이라 role = other 로 실은 발화(없으면 {})",
         "ingest.qa_language_index": "판 11(§16.4): {index_files, index_rows, index_keys, records_judged, matched_one, matched_multi, unmatched, emitted} — language_index 의 셈\n(index_keys = 서로 다른 NFC 글 수, records_judged = 대상 하위의 판정한 레코드, matched_multi = 글 하나가 언어 둘 이상, emitted = 목록 안이라 낸 레코드;\nrecords_judged − emitted 가 records_language_register_only 의 그 하위 몫). null ⇔ language_index = null(닫힌 목록 ⑩)",
         "ingest.qa_language_script": "판 12(§17.5): {records_judged, no_letters, below_ratio, emitted} — language_script_subsets 하위의 글자 판정 셈(records_judged = 판정한 레코드,\nno_letters = 글자 없음, below_ratio = 허용 글자 비율 < 0.5, emitted = 낸 기록; records_judged − emitted 가 records_language_register_only 의 그 하위 몫).\nnull ⇔ language_script_subsets 가 빔(닫힌 목록 ⑪)",
-        "ingest.ledger": "판 7(both): 손실 장부의 ingest 몫 {files_located, files_sampled_out, files_registered, files_excluded{junk_file}, files_read,\nrecords_read, records_excluded{parse_error, response_stub, noncurrent_version, out_of_scope, register_only}, records_emitted,\nrecords_without_output, units_emitted{documents|qa_records}}. 파일 칸 = 텍스트 원천 파일(첨부 제외)이고 세 산출물에서 같음.\n레코드 칸은 산출물마다 자기 단계 몫. 판 10(§12.5): records_emitted = **그 산출물에 단위를 하나 이상 쓴 레코드** 하나의 뜻 —\ntext = 문서를 낸 레코드, qa = 문서 또는 QA 기록을 낸 레코드(qa_record_closure 셈과 같음 — D2-0253 ①; 지문 없는 QA 원천의 text 장부는 emitted 0·나머지 without_output),\nraw = 제외 칸 밖 레코드 전부(raw 의 단위는 파일 행이라 레코드는 그 행에 실려 넘어감, units_emitted = {}). 판 9 까지의\n「qa 어댑터의 text 는 qa 단계와 같은 셈」 예외는 없앰. records_excluded 에 판 10 사유 register_only_language — 닫힌 목록 키는 모든 장부에 다 둠(raw 는 언제나 0, languages_allowed = null 이면 0 — D2-0253 ②).\nrecords_excluded.parse_error = 그 산출물의 records_parse_error. 보존식은 ingest.md §12.5",
-        "ingest.sample": "판 7(both): {mode: files|fraction, value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio} — 표본 실행만(아니면 null).\n판 9: + {rows_per_file, records_in_sampled_files, records_unread} — rows_per_file 이 없으면 셋 다 null(ingest.md §14.4)\n판 10: + records_read(고른 파일에서 읽은 레코드 수 — 언제나 값; 실행 끝 화면의 「읽은 N」, spine 공용 이름 규약 <도구>.sample — §15.4)\n판 11: + {row_bytes_in_sampled_files, row_bytes_read} — 행 길이 보정의 자(§12.4): parquet = 행 그룹 메타데이터의 비압축 크기(total_byte_size)\n— 고른 파일 전부 / 읽은 행(다 읽은 행 그룹은 전부, 일부만 읽은 행 그룹은 그 안 읽은 행 비율로 안분), jsonl = 줄 바이트(고른 파일 크기 / 읽은 줄).\nrows_per_file 이 없거나 JSON 배열(square)이면 둘 다 null",
-        "ingest.extrapolated_full": "판 12(both, ingest.md §12.4 「외삽 식」이 정본 — 이 주석은 요약): {basis, multiplier, fixed_seconds, wall_seconds} — 표본 실행만(아니면 null).\n★ 판 12(사람 결정 D2-0256 — §17.2): 메모리 외삽을 뺌(판 11 의 rss_base_mb·rss_delta_mb·work_factor·peak_rss_mb 와 basis 의 +hw 없음 — 시간만).\nmultiplier: raw = 1 / byte_ratio(파일 바이트 전부를 해시, basis \"bytes_linear\"),\ntext·qa = (1 / byte_ratio) × q — rows_per_file 이 없으면 q = 1(basis \"bytes_linear\"), 있으면 q = row_bytes_in_sampled_files / row_bytes_read\n(basis \"bytes_rowbytes_linear\" — 행 길이 보정), 그 둘이 null 이면 q = records_in_sampled_files / max(records_read, 1)(basis \"bytes_records_linear\").\nwall_seconds = fixed_seconds + (그 단계 시간 − fixed_seconds) × multiplier — fixed_seconds = 표본 크기와 무관한 몫(언어 색인 짓기, 없으면 0).\n★ 단계 시간만(청크 처리·병합·쓰기): precheck·기동·후검사는 빠짐(후검사·실행 전체 예상은 run 상태 파일 timings·run_estimate — §16.3),\n청크 병렬 이득을 넣지 않은 선형 추정(표본의 청크가 워커보다 적으면 전체 실행이 더 빠를 수 있음 — 상한 쪽)",
+        "ingest.qa_file_shapes": "판 13: {모양: {files, records}} — 문항을 읽은 파일의 모양(ingest.md §18.2 닫힌 목록 일곱)별 파일 수·읽은 레코드 수(표본이면 앞 rows_per_file 개까지).\nnull ⇔ 어댑터가 bench_items 가 아님(닫힌 목록 ⑫)",
+        "ingest.ledger": "판 7(both): 손실 장부의 ingest 몫 {files_located, files_sampled_out, files_registered, files_excluded{junk_file}, files_read,\nrecords_read, records_excluded{parse_error, response_stub, noncurrent_version, out_of_scope, register_only, register_only_language, duplicate_record, declared}, records_emitted,\nrecords_without_output, units_emitted{documents|qa_records}}. 파일 칸 = 텍스트 원천 파일(첨부 제외)이고 세 산출물에서 같음.\n레코드 칸은 산출물마다 자기 단계 몫. 판 10(§12.5): records_emitted = **그 산출물에 단위를 하나 이상 쓴 레코드** 하나의 뜻 —\ntext = 문서를 낸 레코드, qa = 문서 또는 QA 기록을 낸 레코드(qa_record_closure 셈과 같음 — D2-0253 ①; 지문 없는 QA 원천의 text 장부는 emitted 0·나머지 without_output),\nraw = 제외 칸 밖 레코드 전부(raw 의 단위는 파일 행이라 레코드는 그 행에 실려 넘어감, units_emitted = {}). 판 9 까지의\n「qa 어댑터의 text 는 qa 단계와 같은 셈」 예외는 없앰. records_excluded 에 판 15 사유 declared(선언한 기록 제외 — text·qa 가 그 수, raw 는 0) · 판 14 사유 duplicate_record(재배열 판과 글이 같은 구매도서 문단 — text 쪽만 값, raw 는 언제나 0; 판 13 까지의 장부에는 키가 없음 = 0) · 판 10 사유 register_only_language — 닫힌 목록 키는 모든 장부에 다 둠(raw 는 언제나 0, languages_allowed = null 이면 0 — D2-0253 ②).\nrecords_excluded.parse_error = 그 산출물의 records_parse_error. 보존식은 ingest.md §12.5",
+        "ingest.sample": "판 7(both): {mode: files|fraction, value, files_located, bytes_located, files_sampled, bytes_sampled, byte_ratio} — 표본 실행만(아니면 null).\n판 9: + {rows_per_file, records_in_sampled_files, records_unread} — rows_per_file 이 없으면 셋 다 null(ingest.md §14.4)\n판 10: + records_read(고른 파일에서 읽은 레코드 수 — 언제나 값; 실행 끝 화면의 「읽은 N」, spine 공용 이름 규약 <도구>.sample — §15.4)\n판 11: + {row_bytes_in_sampled_files, row_bytes_read} — 행 길이 보정의 자(§12.4): parquet = 행 그룹 메타데이터의 비압축 크기(total_byte_size)\n— 고른 파일 전부 / 읽은 행(다 읽은 행 그룹은 전부, 일부만 읽은 행 그룹은 그 안 읽은 행 비율로 안분), jsonl = 줄 바이트(고른 파일 크기 / 읽은 줄).\nrows_per_file 이 없거나 JSON 배열(square)이면 둘 다 null\n판 14: + by_glob({location glob: 고른 파일 수}) — 표본 files·fraction 을 glob 마다 따로 고르는 어댑터(json_records·register_files)만 값(합 = files_sampled), 그 밖은 null. 판 13 까지의 산출물에는 키가 없음(없으면 null 로 읽음)",
+        "ingest.extrapolated_full": "판 12(both, ingest.md §12.4 「외삽 식」이 정본 — 이 주석은 요약): {basis, multiplier, fixed_seconds, wall_seconds} — 표본 실행만(아니면 null).\n★ 판 12(사람 결정 D2-0256 — §17.2): 메모리 외삽을 뺌(판 11 의 rss_base_mb·rss_delta_mb·work_factor·peak_rss_mb 와 basis 의 +hw 없음 — 시간만).\nmultiplier: raw = 1 / byte_ratio(파일 바이트 전부를 해시, basis \"bytes_linear\"),\ntext·qa = (1 / byte_ratio) × q — rows_per_file 이 없으면 q = 1(basis \"bytes_linear\"), 있으면 q = row_bytes_in_sampled_files / row_bytes_read\n(basis \"bytes_rowbytes_linear\" — 행 길이 보정), 그 둘이 null 이면 q = records_in_sampled_files / max(records_read, 1)(basis \"bytes_records_linear\").\nwall_seconds = fixed_seconds + (그 단계 시간 − fixed_seconds) × multiplier — fixed_seconds = 표본 크기와 무관한 몫(언어 색인 짓기, 없으면 0).\n★ 단계 시간만(청크 처리·병합·쓰기): precheck·기동·후검사는 빠짐(후검사·실행 전체 예상은 run 상태 파일 timings·run_estimate — §16.3),\n청크 병렬 이득을 넣지 않은 선형 추정(표본의 청크가 워커보다 적으면 전체 실행이 더 빠를 수 있음 — 상한 쪽)\n★ 판 15(ingest.md §21.4, D2-0273·D2-0275): fixed_seconds = 단계 시작~첫 레코드 처리 시작(워커 최솟값, time.monotonic — 언어 색인 짓기·풀 기동·청크 계획 포함, 레코드 0 단계는 단계 시간 전체)로 뜻이 넓어짐.\n판 15(D2-0276): 행 단위 표본(rows_per_file)의 text·qa 는 모든 형식에서 변동 몫을 **읽기**(청크 시작~첫 레코드 처리 시작의 비 × 1/byte_ratio × 고른 파일 전체 바이트 / 읽은 행 그룹·줄 바이트)와\n**짓기**(× 1/byte_ratio × 고른 파일의 레코드 수 / 읽은 행 수)로 가름 — basis = bytes_parse_rows_build, 키 parse_seconds·build_seconds 를 더하고 multiplier = 짓기 몫 배율(판 11 의 q 식을 대체).\n행 단위 표본이 아니거나 raw 는 bytes_linear. ingest.sample.row_bytes_* 는 읽은 **행 그룹 통째**의 바이트(안분하지 않음)",
         "ingest.peak_rss_mb": "판 7(both, 판 12 에도 남음 — 실측만, 외삽 짝 없음 §17.2): 그 산출물까지 실행의 최대 상주 메모리(MB) = **한 프로세스 최대**(본 프로세스와 끝난 워커 각각의 고수위 중 가장 큰 하나 — getrusage,\n프로세스 합이 아님 — 판 11 에서 이름 뜻을 적음). 언제나 값. 단계를 넘어 누적되는 고수위라 뒤 단계 값 ≥ 앞 단계 값",
         "ingest.records_register_only_excluded": "판 7(both): register_only(원천 전체) 또는 register_only_subsets(하위)로 등록만 한 레코드 수(raw exclude_reason register_only)",
         "ingest.records_language_register_only": "판 10(both): languages_allowed 밖 언어라 기록을 내지 않고 등록만 한 레코드 수 — text·qa 는 그 수, raw 는 0(언어를 보지 않고 넘김).\noasst2 는 assistant 레코드만 셈(prompter 레코드는 원래 기록을 내지 않음 — qa_records_without_output). 수 하나만 냄 —\n언어 값별 분포는 census 범주형(qa_label_cardinality 의 language_code·lang)이 낸 기록에서 셈(§15.2)",
+        "ingest.json_repairs": "판 13(both): {files, strings} — 삼중 따옴표를 JSON 글로 바꿔 고쳐 읽은 JSON 파일 수·바꾼 글 수(bench_items 만 — raw 단계가 세고 text·qa 가 같은 값을 옮김; 고쳐도 읽지 못한 파일은 세지 않음,\nraw parse_error). null ⇔ 어댑터가 bench_items 가 아님(닫힌 목록 ⑫, ingest.md §18.3 ②)",
+        "ingest.records_declared_excluded": "판 15(both, ingest.md §21.2): 선언한 기록 제외(파라미터 record_exclusions)로 QA 기록·지문 문서를 내지 않은 레코드 {total, by_reason{answer_conflict, duplicate_item}, by_decision{<D2-NNNN>: n}, ids[](src_item_id 코드포인트 순)}.\ntext·qa = 이 단계가 실제로 뺀 것(표본이면 읽은 행 안), raw = 0 값 dict(키는 같고 total 0·ids []). null ⇔ record_exclusions 가 빔(닫힌 목록 ⑬). 장부 records_excluded.declared = total",
         "ingest.wall_seconds": "그 산출물을 만든 단계의 시간(raw 단계 / text 단계 / qa 단계) — 후검사·precheck·기동은 빠짐(판 11 에서 적음). status.json 의 seconds(실행 전체)와 다름"
     },
     "쪽": [
@@ -212,7 +217,9 @@ MEASURES_MEANING: dict[str, Any] = {
         "ingest.extrapolated_full",
         "ingest.peak_rss_mb",
         "ingest.records_register_only_excluded",
-        "ingest.records_language_register_only"
+        "ingest.records_language_register_only",
+        "ingest.json_repairs",
+        "ingest.records_declared_excluded"
     ],
     "qa_side": [
         "ingest.qa_items_read",
@@ -248,6 +255,12 @@ MEASURES_MEANING: dict[str, Any] = {
         "ingest.qa_messages_by_role",
         "ingest.qa_role_unmapped",
         "ingest.qa_language_index",
-        "ingest.qa_language_script"
-    ]
+        "ingest.qa_language_script",
+        "ingest.qa_file_shapes"
+    ],
+    "since": {
+        "ingest.json_repairs": 13,
+        "ingest.qa_file_shapes": 13,
+        "ingest.records_declared_excluded": 15
+    }
 }  # GENERATED

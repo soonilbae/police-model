@@ -38,6 +38,7 @@ def _run(tmp_path: Path, modes: list[str], workers: int):
     return part, jobs, lambda p=part: register.run_text_chunks(jobs, p, _env(workers), fn=r4_helpers.chunk_fn)
 
 
+@pytest.mark.enable_socket  # workers=2 는 프로세스 풀의 로컬 소켓쌍을 만든다 — --disable-socket 아래에서도 이 시험만 허용(외부 연결 없음)
 @pytest.mark.parametrize("workers", [1, 2])
 def test_chunk_failure_cancels_unstarted_and_names_the_error(tmp_path, workers):
     part, jobs, go = _run(tmp_path, ["ok", "boom", "ok"], workers)

@@ -21,7 +21,7 @@ DIALECT = "md-v1"
 
 
 #: 계약 판 9(ingest.md §14.2 ⑤) — 렌더하지 않고 원천 문자열의 NFC 그대로 내는 어댑터(방언 raw, version "1"). hfdata.RAW_DOC_ADAPTERS 와 같은 목록
-RAW_DOC_ADAPTERS = ("replay", "hf_sft_pairs")
+RAW_DOC_ADAPTERS = ("replay", "hf_sft_pairs", "json_records", "json_qa_records", "dialogue_records")   # json_records = 계약 판 14(ingest.md §19.2) — 문서 모양 셋 모두 방언 raw
 RAW_DIALECT = "raw"
 RAW_VERSION = "1"
 
@@ -702,3 +702,4 @@ class DocOut:
     body_text: str = ""              # 제목 줄을 뺀 본문 — dup_group 의 재료
     merge: dict[str, Any] = field(default_factory=dict)  # 전역 판정용(행정규칙 판 등)
     doc_role: str = "corpus"         # metadata.doc_role(계약 판 5): corpus | qa_context — 배정 규칙 ingest.md §2.3
+    render: dict[str, str] | None = None   # 문서마다 방언이 다른 어댑터(bench_items — 열 하나 raw·둘 이상 md-v1, 판 13 §18.3 ⑦)의 metadata.render. None 이면 render_meta(어댑터)

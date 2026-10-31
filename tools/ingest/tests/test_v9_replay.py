@@ -236,7 +236,7 @@ def test_fw2_rows_per_file_2_reads_first_two_rows_of_every_file():
     want = {f"{FW2}:{row['id']}" for _p, _i, row in read}
     assert {d["id"] for d in docs} == want and len(read) == 4
     # 판 11(§12.4): parquet 행 단위 표본은 행 길이 보정(행 바이트 비) — 레코드 비가 아니다
-    assert V.measures(r, "text")["ingest.extrapolated_full"]["basis"].split("+")[0] == "bytes_rowbytes_linear"
+    assert V.measures(r, "text")["ingest.extrapolated_full"]["basis"] == "bytes_parse_rows_build"
     assert not V.oracle_problems(r), V.oracle_problems(r)
 
 

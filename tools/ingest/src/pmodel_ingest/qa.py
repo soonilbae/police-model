@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Container
@@ -24,7 +25,9 @@ QA_FLAGS = ("doc_ref_unresolved", "doc_ref_key_mismatch", "instruction_only", "s
             "answer_not_in_options", "answer_missing", "prompt_missing", "split_conflict", "out_of_scope",
             # 계약 판 12(ingest.md §17.3 ⑩·§17.4) — types.toml qa_jsonl.enums.triage_flags 아홉
             "prompt_redacted", "think_truncated", "last_turn_deleted", "last_turn_review_rejected", "forbidden_self_intro_regex",
-            "prompt_label_by_model", "response_label_by_model", "response_label_augmented", "label_source_unknown")
+            "prompt_label_by_model", "response_label_by_model", "response_label_augmented", "label_source_unknown",
+            # 계약 판 16(ingest.md §19.12a ⑦, D2-0277) — 표시만
+            "output_prefix_unmet", "polarity_undetermined")
 #: exclude_reason 가 여럿 걸리면 이 순서의 첫째 하나(설계 범위 안의 결정 — 원천 결손 → 구조 → 오프셋)
 EXCLUDE_ORDER = ("prompt_missing", "answer_missing", "answer_not_in_options", "span_relocate_failed")
 KIND_SHAPE: dict[str, tuple[str, ...]] = {   # types.toml [types.qa_jsonl.kind_shape] 사본(개발 시험이 대조)
@@ -86,8 +89,25 @@ def prompt_exempt(rec: dict[str, Any], excluded_docs: Container[str] = ()) -> bo
     """질문·지시가 비어도 prompt_missing 이 아닌 기록(§5.2) — 대화(질문이 발화 안에), 그리고 짝 문서를 찾았고 그 문서가 같은 실행
     text 산출물에서 exclude 표시가 없는 label(D2-0113 ① — 분류 대상이 문서). excluded_docs = exclude_reason 이 있는 문서 id."""
     dr = rec.get("doc_ref")
-    return rec["kind"] == "dialogue" or (rec["kind"] == "label" and isinstance(dr, dict) and dr.get("resolved") is True
-                                         and dr.get("doc_id") not in excluded_docs)
+    return rec["kind"] == "dialogue" or (rec["kind"] in ("label", "summary") and isinstance(dr, dict) and dr.get("resolved") is True
+                                         and dr.get("doc_id") not in excluded_docs)   # 판 16(D2-0277): 요약도 — 요약 대상이 그 문서, 과제 문장은 derive 가 지음
+
+
+PREFIX_CUE = re.compile(r"앞에|시작|맨 앞|각각")
+QUOTED_PREFIX = re.compile(r"['\"\u201c\u2018](.*?)['\"\u201d\u2019]")
+
+
+def output_prefix_unmet(output_texts: list[str], response: str | None) -> bool | None:
+    """국가기록물 QA 접두 지시(§11.6·§19.12a ⑦) — 출력 조건 글이 따옴표로 접두를 걸면(「답변은 '답변 : '으로 시작하게 해줘」·「답변과 근거 앞에 각각 'A', 'B'」 …)
+    답이 첫 따옴표 접두로 시작하지 않으면 True, 지키면 False, 접두 조건이 없으면 None. 비교는 답의 앞 공백과 접두의 앞뒤 공백을 뗀 뒤(스캔 기준선 1,853/11,435 와 같은 규칙).
+    표시만 한다(`output_prefix_unmet` 표식) — 거를지는 하류."""
+    for t in output_texts:
+        if not PREFIX_CUE.search(t or ""):   # 접두 조건 단서가 없는 글(말투·과제·질문 글 속 따옴표)은 건너뜀 — 어느 글 목록을 줘도 같은 뜻
+            continue
+        m = QUOTED_PREFIX.search(t or "")
+        if m:
+            return not unicodedata.normalize("NFC", response or "").lstrip().startswith(unicodedata.normalize("NFC", m.group(1)).strip())
+    return None
 
 
 def finish(rec: dict[str, Any], flags: set[str], methods: list[str]) -> dict[str, Any]:

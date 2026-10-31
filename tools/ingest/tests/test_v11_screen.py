@@ -10,10 +10,8 @@
 from __future__ import annotations
 
 import re
-
 from pathlib import Path
 
-import pytest
 import v9_lib as V
 import v10_lib as W
 
@@ -95,7 +93,7 @@ def test_t29_language_line_follows_the_list_not_a_constant():
 def _estimate_candidates(r) -> set[str]:
     st = V.status(r, "status.sample.json")
     ex, fixed = st["run_estimate"], st["timings"]["outside_stage_seconds"]
-    assert set(ex) == {"wall_seconds"}, ex
+    assert set(ex) == {"wall_seconds", "reliable"}, ex  # 판 15: reliable 칸
     tmpl = _run_tmpl()["sample_estimate"].strip()
 
     def ints(x: float) -> set[int]:

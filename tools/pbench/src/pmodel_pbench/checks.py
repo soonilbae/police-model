@@ -33,6 +33,7 @@ from .params import (
 
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 TEXT_TYPE = "text_jsonl"
+QA_TYPE = "qa_jsonl"
 
 
 def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Finding]]:
@@ -72,7 +73,7 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
 def implemented(command: str, p: Any) -> list[F.Finding]:
     f = []
     if command == "ids":
-        if p.source_doc_policy not in POLICIES_IMPLEMENTED:
+        if p.source_doc_policy is not None and p.source_doc_policy not in POLICIES_IMPLEMENTED:
             f.append(
                 F.Finding(
                     "params.implemented",
@@ -103,10 +104,17 @@ def implemented(command: str, p: Any) -> list[F.Finding]:
 
 def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, list[F.Input]]:
     sample = p.limit is not None
-    res: dict[str, list[F.Input]] = {"text": [], "candidates": [], "registry": [], "external": []}
+    res: dict[str, list[F.Input]] = {
+        "text": [],
+        "qa": [],
+        "candidates": [],
+        "registry": [],
+        "external": [],
+    }
     refs: list[tuple[str, str, Any, str]] = []
     if command == "ids":
         refs = [("text", f"text[{i}]", r, TEXT_TYPE) for i, r in enumerate(p.text)]
+        refs += [("qa", f"qa[{i}]", r, QA_TYPE) for i, r in enumerate(p.qa)]
     else:
         refs = [
             ("candidates", f"candidates[{i}]", r, "bench_candidates")
@@ -132,6 +140,31 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     if p is None:
         return f
     f += implemented(command, p)
+    if (
+        command == "ids"
+    ):  # 계약 판 3(§16.2·§16.4): text·qa 가운데 하나 이상, text 쪽 필수 파라미터는 text 입력이 있을 때만 필수
+        if not p.text and not p.qa:
+            f.append(
+                F.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    "입력이 없습니다 — text(법령·판례 문서)와 qa(평가 전용 원천의 문항 기록) 가운데 하나 이상이 필요합니다(레시피 run 의 consumes)",
+                )
+            )
+        if p.text:
+            miss = [
+                k
+                for k in ("time_split_after", "item_sampling", "source_doc_policy")
+                if getattr(p, k) is None
+            ]
+            if miss:
+                f.append(
+                    F.Finding(
+                        "params.schema",
+                        "param_invalid",
+                        f"text 입력이 있으면 {', '.join(miss)} 가 필수입니다(config holdout.* 에서 레시피 params_from_config 로)",
+                    )
+                )
     ins = _inputs(command, p, Path(out), f)
     if any(x.item == "inputs.manifest" for x in f):
         return f
@@ -208,6 +241,48 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                                 f"{inp.role}: 단위 규칙 표의 {kind} → {U.UNIT_RULES[kind]!r} 가 생산자 id_fields 에 없습니다",
                             )
                         )
+        qa_sources: set[str] = set()
+        for inp in ins[
+            "qa"
+        ]:  # 계약 판 3(§16.2·§16.4): 평가 전용 원천만, 입력마다 원천 하나·입력끼리·text 와 겹치지 않음
+            srcs = Counter(r.get("source") for r in F.iter_shards(inp.dir / "records"))
+            if len(srcs) > 1:
+                f.append(
+                    F.Finding(
+                        "inputs.one_source_each",
+                        "input_invalid",
+                        f"{inp.role}({inp.ref}) 에 원천이 여럿 섞였습니다 {dict(srcs)} — 원천마다 산출물 하나(산출물 단위 권리)",
+                    )
+                )
+            for s_ in srcs:
+                if s_ in seen:
+                    f.append(
+                        F.Finding(
+                            "inputs.one_source_each",
+                            "input_invalid",
+                            f"원천 {s_!r} 가 {seen[s_]} 와 {inp.role} 두 입력에 있습니다",
+                        )
+                    )
+                seen[str(s_)] = inp.role
+                qa_sources.add(str(s_))
+            rt = F.rights_of(inp.manifest)
+            if rt["train"] != "deny" or rt["evaluate"] == "deny":
+                f.append(
+                    F.Finding(
+                        "inputs.qa_eval_only",
+                        "input_invalid",
+                        f"{inp.role}({inp.ref}) 의 권리가 평가 전용이 아닙니다(train = {rt['train']}, evaluate = {rt['evaluate']}) — 학습 허용 QA 원천의 보존 규칙은 다음 판입니다(pbench.md §16.2)",
+                    )
+                )
+        lost = [x for x in p.final_heldout_sources if x not in qa_sources]
+        if lost:
+            f.append(
+                F.Finding(
+                    "inputs.final_sources_wired",
+                    "input_missing",
+                    f"최종 보존 후보 원천의 qa 산출물이 입력에 없습니다: {lost} — 레시피 run 의 consumes.qa 에 그 원천의 qa 산출물을 더하거나 config holdout.final_heldout_sources 를 고칩니다",
+                )
+            )
         if clash:
             f.append(
                 F.Finding(
@@ -282,8 +357,10 @@ def _named(probs: dict[str, list[str]]) -> list[F.Finding]:
 def post_ids(d: Path, out: Path, inputs: list[F.Input], p: IdsParams) -> list[F.Finding]:
     f = _named(T.check("id_registry", d, out=out))
     got = list(F.iter_shards(Path(d) / "units"))
-    per_input, sources = U.read_inputs(inputs)
-    again = U.build(per_input, sources, p)
+    text_ins = [x for x in inputs if x.role.startswith("text[")]
+    qa_ins = [x for x in inputs if x.role.startswith("qa[")]
+    per_input, sources, qa = U.read_inputs(text_ins, qa_ins)
+    again = U.build(per_input, sources, p, qa)
     if [u["unit_id"] for u in got] != [u["unit_id"] for u in again.units]:
         f.append(
             F.Finding(
@@ -300,6 +377,25 @@ def post_ids(d: Path, out: Path, inputs: list[F.Input], p: IdsParams) -> list[F.
                 "pbench.groups_recheck",
                 "postcheck_failed",
                 "입력으로 다시 이은 묶음이 산출과 다릅니다",
+            )
+        )
+    # pbench.records_cover_inputs(계약 판 3 §16.4) — 입력 기록 id 마다 kind = record 단위가 정확히 하나(고른 표본이면 고른 기록만)
+    rec_units = Counter(u["doc_id"] for u in got if u["kind"] == "record")
+    want = Counter(
+        u["doc_id"] for u in again.units if u["kind"] == "record"
+    )  # 다시 지은 단위 = 입력에서 읽은 기록 몫(표본이면 고른 기록)
+    in_ids = Counter(r.id for recs in qa for r in recs)
+    if (
+        rec_units != want
+        or any(v != 1 for v in rec_units.values())
+        or not set(rec_units) <= set(in_ids)
+        or (p.limit is None and set(rec_units) != set(in_ids))
+    ):
+        f.append(
+            F.Finding(
+                "pbench.records_cover_inputs",
+                "postcheck_failed",
+                f"입력 기록 {len(in_ids)} 개 대 kind = record 단위 {sum(rec_units.values())} 개 — 기록마다 단위가 정확히 하나여야 합니다",
             )
         )
     meas = F.read_json(Path(d) / M.MEASURES_NAME)
@@ -421,6 +517,11 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
                 out, f"text[{i}]", r.model_dump(), expect_type=TEXT_TYPE, consumer_is_sample=True
             )
             for i, r in enumerate(p.text)
+        ] + [
+            F.load_input(
+                out, f"qa[{i}]", r.model_dump(), expect_type=QA_TYPE, consumer_is_sample=True
+            )
+            for i, r in enumerate(p.qa)
         ]
         return post_ids(d, out, ins, p)
     p = HoldoutParams.model_validate(body["params"])

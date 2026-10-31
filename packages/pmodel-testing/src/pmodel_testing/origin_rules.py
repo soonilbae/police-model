@@ -191,6 +191,8 @@ RECORD_EXCLUDE_REASONS = (
     "out_of_scope",
     "register_only",
     "register_only_language",  # 판 10(ingest.md §15.2·§12.5) — 언어 허용 목록 밖이라 등록만 한 레코드
+    "duplicate_record",  # 판 14(ingest.md §19.2) — 재배열 판과 글이 같은 구매도서 문단(text 쪽만 값)
+    "declared",  # 판 15(ingest.md §21.1) — 레시피가 선언한 기록 제외(text·qa 가 그 수)
 )
 
 

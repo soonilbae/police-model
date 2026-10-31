@@ -12,3 +12,6 @@
 - [ingest 판 10 시험](project_ingest_v10_tests.md) — test_v10_*·v10_lib, 장부 오라클 접기·외삽 Δ=0 상수 대조·square 가운데 파일 함정
 - [ingest 판 11 시험](project_ingest_v11_tests.md) — test_v11_*·v11_lib, run_qa 자동 승인, 동치 변이·NFC 양방향, 손 상수 대조, T30 스크립트
 - [ingest 판 12 시험](project_ingest_v12_tests.md) — test_v12_*, 실질 전체 표본 도우미 변경, 변이 src 인자 함정, 스테이지별 parse error, T41 스크립트
+- [ingest 판 13·호환·pbench 3 시험](project_ingest_v13_tests.md) — B12 기준 커밋 git archive, 진짜 판12 산출물 재검사, pbench ids qa 시험, real_checks.py
+- [ingest 판 14 시험](project_ingest_v14_tests.md) — json_records·register_files, 닫힌 목록 갱신 지점, 레시피 e2e 합성 원천
+- [ingest 판 16 묶음 B 시험](project_ingest_v16_tests.md) — 레시피 사본 멱등·run_full 승인 도우미·열 판정 가운데 파일·발견한 결함 둘

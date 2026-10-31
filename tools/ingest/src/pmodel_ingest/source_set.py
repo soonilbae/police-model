@@ -52,10 +52,41 @@ def pick(located: list[Path], corpus: Path, sample: dict[str, Any] | None) -> li
     return [p for p in located if p in keep]
 
 
+#: 계약 판 14(§19.4) — 파일 표본(files·fraction)을 location 의 glob 마다 따로 적용하는 어댑터(새 어댑터만 — 기존 어댑터의 표본 선택은 바뀌지 않음).
+#: 한 파일을 둘 이상의 glob 이 잡으면 앞선 glob 에 속함.
+STRATIFIED_ADAPTERS = ("json_records", "register_files", "json_qa_records", "dialogue_records", "mrc_paragraphs")
+
+
+def glob_groups(corpus: Path, globs: list[str]) -> list[list[Path]]:
+    """glob 마다 그 glob 이 처음 잡은 파일(NFC 경로 순) — 앞선 glob 이 잡은 파일은 뒤 glob 에서 뺌."""
+    taken: set[Path] = set()
+    out: list[list[Path]] = []
+    for g in globs:
+        grp = [p for p in resolve_inputs(corpus, [g]) if p not in taken]
+        taken.update(grp)
+        out.append(grp)
+    return out
+
+
 def selected_inputs(params: Any, corpus: Path) -> tuple[list[Path], list[Path]]:
-    """(찾은 파일, 이 실행이 등록할 파일). 표본이 아니면 둘이 같다."""
+    """(찾은 파일, 이 실행이 등록할 파일). 표본이 아니면 둘이 같다. 층화 어댑터(STRATIFIED_ADAPTERS)의 files·fraction 표본은 glob 마다 따로 고른다."""
     located = resolve_inputs(corpus, params.inputs)
-    return located, pick(located, corpus, params.sample)
+    sample = params.sample
+    if params.adapter in STRATIFIED_ADAPTERS and sample and ("files" in sample or "fraction" in sample):
+        keep: set[Path] = set()
+        for grp in glob_groups(corpus, list(params.inputs)):
+            if grp:
+                keep.update(pick(grp, corpus, sample))
+        return located, [p for p in located if p in keep]
+    return located, pick(located, corpus, sample)
+
+
+def by_glob(params: Any, corpus: Path, picked: list[Path]) -> dict[str, int] | None:
+    """measure ingest.sample.by_glob(판 14) — {location glob: 고른 파일 수}. 층화 어댑터의 표본 실행만 값, 그 밖은 None."""
+    if not params.sample or params.adapter not in STRATIFIED_ADAPTERS:
+        return None
+    ps = set(picked)
+    return {g: sum(1 for p in grp if p in ps) for g, grp in zip(params.inputs, glob_groups(corpus, list(params.inputs)), strict=True)}
 
 
 def sample_measure(params: Any, corpus: Path, located: list[Path], picked: list[Path], *, records_total: int | None = None,
@@ -72,6 +103,7 @@ def sample_measure(params: Any, corpus: Path, located: list[Path], picked: list[
     value = params.sample.get(mode, 1.0)
     return {"mode": mode, "value": value, "files_located": len(located), "bytes_located": bl,
             "files_sampled": len(picked), "bytes_sampled": bs, "byte_ratio": (bs / bl) if bl else 1.0,
+            "by_glob": by_glob(params, corpus, picked),   # 판 14(§19.4): 층화 어댑터만 {glob: 고른 파일 수}, 그 밖은 null
             "records_read": records_read,   # 판 10(§15.4): 고른 파일에서 읽은 레코드 수 — 실행 끝 화면의 「읽은 N」(spine 공용 규약)
             "rows_per_file": rows,
             "records_in_sampled_files": records_total if rows else None,

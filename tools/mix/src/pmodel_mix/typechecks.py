@@ -56,8 +56,12 @@ ORIGIN_METHODS = (
     "machine_noise",
     "unknown",
 )
-UNIT_KINDS = ("doc", "item")
-UNIT_REASONS = ("time_split", "item_sample", "group_closure")
+UNIT_KINDS = (
+    "doc",
+    "item",
+    "record",
+)  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록
+UNIT_REASONS = ("time_split", "item_sample", "group_closure", "eval_source", "final_reserve")
 TRAIN_POLICIES = ("exclude_doc", "exclude_item")
 REGISTRY_VERSIONS = ("v0", "v0.1", "v1")
 REGISTRY_PURPOSES = ("wiring", "study")

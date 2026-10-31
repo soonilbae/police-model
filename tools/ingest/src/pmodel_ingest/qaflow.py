@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import qa as Q
-from .adapters import hfdata, lawqa, mrc016, p019, p115, trustbench
+from .adapters import benchitems, hfdata, lawqa, mrc016, p019, p115, trustbench
 from .chunkerr import IdAmbiguous
 from .shards import read_jsonl_zst, write_jsonl_zst
 
@@ -49,25 +49,26 @@ def _name(rel: str) -> str:
 
 
 # ── 016 지문 등록부: (doc_id, context_id, 문자열 해시) → (문서 id, 첫 출현) ─────────────────────
-def _scan_contexts(job: tuple[int, str]) -> list[tuple[int, str, str, str]]:
-    fi, path = job
+def _scan_contexts(job: tuple[int, str, str, int | None]) -> list[tuple[int, str, str, str]]:
+    fi, path, adapter, rows = job
+    ak = mrc016.answer_key(adapter)
     doc = json.loads(Path(path).read_bytes())
     out = []
-    for ri, e in enumerate(doc.get("data") or []):
-        if not mrc016.record_ok(e):
+    for ri, e in enumerate((doc.get("data") or [])[:rows]):   # rows = 행 단위 표본(판 16): data[] 앞 M 개
+        if not mrc016.record_ok(e, ak):
             continue
         for p in e["paragraphs"]:
             if not p["qas"]:  # 문항이 없는 문단은 어느 QA 의 지문도 아님 — 문서를 내지 않음(고아 지문 금지, qa_context_documents)
                 continue
             k = mrc016.ctx_key(e, p)
-            out.append((ri, k[0], k[1], mrc016.ctx_hash(p)))
+            out.append((ri, k[0], k[1], mrc016.ctx_hash(p, adapter)))
     return out
 
 
-def mrc016_registry(source: str, plan: list[dict[str, Any]], workers: int) -> dict[str, list[Any]]:
+def mrc016_registry(source: str, plan: list[dict[str, Any]], workers: int, adapter: str = "mrc016", rows: int | None = None) -> dict[str, list[Any]]:
     """원천 파일 정렬 순서 → 레코드 순서로 첫 출현을 정하고, 같은 키에 다른 문자열이 오면 둘째부터 `:2`(§3·§4.5 ⑤).
     반환: "doc_id\\tcontext_id\\thash" → [문서 id, 첫 출현 파일 번호, 첫 출현 레코드 번호]."""
-    jobs = [(fi, f["disk"]) for fi, f in enumerate(plan)]
+    jobs = [(fi, f["disk"], adapter, rows) for fi, f in enumerate(plan)]
     if workers > 1 and len(jobs) > 1:
         with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as ex:
             scans = list(ex.map(_scan_contexts, jobs))
@@ -210,8 +211,9 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
         split, subset = mrc016.parse_name(name, adapter)
         if job.get("split_from_index"):
             split = f.get("split")
-        for ri, e in enumerate(data.get("data") or [] if isinstance(data, dict) else []):
-            if not mrc016.record_ok(e):
+        ak = mrc016.answer_key(adapter)
+        for ri, e in enumerate((data.get("data") or [] if isinstance(data, dict) else [])[:job.get("rows")]):
+            if not mrc016.record_ok(e, ak):
                 continue  # raw 단계가 레코드 parse_error 로 셈
             st["records"] += 1
             n_docs0 = len(docs)
@@ -223,12 +225,12 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                             st["embedded_without_items"] += 1
                         continue
                     k = mrc016.ctx_key(e, p)
-                    entry = reg[f"{k[0]}\t{k[1]}\t{mrc016.ctx_hash(p)}"]
+                    entry = reg[f"{k[0]}\t{k[1]}\t{mrc016.ctx_hash(p, adapter)}"]
                     owner = (entry[1], entry[2]) == (job["file_index"][fi], ri)
                     if stage == "text":
                         st["embedded"] += 1
                         if owner:
-                            rend = mrc016.render_context(e, p, entry[0], mrc016.SHAPES[adapter][1])
+                            rend = mrc016.render_context(e, p, entry[0], mrc016.SHAPES[adapter][1], adapter)
                             add_doc(rend.doc, f["raw_id"], f["raw_sha"])
                             if entry[0] != mrc016.doc_base_id(source, k):
                                 st["collisions"] += 1
@@ -236,10 +238,10 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                     st["items_read"] += len(p["qas"])
                     if owner:
                         produced = True
-                    rend = mrc016.render_context(e, p, entry[0], mrc016.SHAPES[adapter][1])
+                    rend = mrc016.render_context(e, p, entry[0], mrc016.SHAPES[adapter][1], adapter)
                     items, sd = mrc016.qa_items(e, p, rend, subset=subset or "", split=split or "unknown", source=source,
                                                 origin_method=origin, origin_model=origin_model,
-                                                raw_file_id=f["raw_id"], raw_sha256=f["raw_sha"])
+                                                raw_file_id=f["raw_id"], raw_sha256=f["raw_sha"], ans_key=ak, adapter=adapter)
                     side.update(sd)
                     recs.extend(items)
                     produced = produced or bool(items)
@@ -338,7 +340,7 @@ def jobs_for(stage: str, params: Any, plan: list[dict[str, Any]], chunk_dir: Pat
         local = sel if params.adapter == "p115" else list(range(len(sel)))
         job = {"stage": stage, "adapter": params.adapter, "source": params.source, "origin_method": params.origin_method,
                "origin_model": params.origin_model, "origin": origin_params(params), "doc_origin": doc_origin(params),
-               "split_from_index": params.split_index is not None,
+               "split_from_index": params.split_index is not None, "rows": (params.sample or {}).get("rows_per_file"),
                "plan": sub_plan, "sel": local, "file_index": dict(zip(local, sel, strict=True)),
                "registry": registry, "doc_files": doc_files, "doc_map": doc_map,
                "out": str(chunk_dir / f"{name}.jsonl.zst")}
@@ -368,7 +370,7 @@ def job_sig(job: dict[str, Any]) -> dict[str, Any]:
     dm = hashlib.sha256(json.dumps(job.get("doc_map"), sort_keys=True).encode()).hexdigest() if job.get("doc_map") else None
     return {"stage": job["stage"], "adapter": job["adapter"], "source": job["source"], "origin": job["origin_method"],
             "origin_model": job.get("origin_model"), "origin_v7": job.get("origin"), "doc_origin": job.get("doc_origin"),
-            "split_from_index": job.get("split_from_index"),
+            "split_from_index": job.get("split_from_index"), "rows": job.get("rows"),
             "splits": [job["plan"][i].get("split") for i in job["sel"]],
             "files": [job["plan"][i]["raw_id"] + "@" + job["plan"][i]["raw_sha"] for i in job["sel"]], "registry": rh,
             "doc_map": dm}
@@ -437,7 +439,13 @@ def qa_measures(recs: list[dict[str, Any]], receipts: list[dict[str, Any]], mst:
             for x in r["answer"]["ranking"]:
                 if x.get("rank") == 1:
                     pos_hist.setdefault("preference", Counter())[str(x["src_pos"])] += 1
-    if adapter in hfdata.HF_ADAPTERS:   # 판 9 §14.3 — 하위(모양)마다 census 범주형 열, 기록 라벨로 옮긴 열은 answer 에서 읽음
+    if adapter == benchitems.ADAPTER:   # 판 13: 하위가 파일 하나씩이라 범주형 열은 모양 표가 아니라 기록 src 에 있는 열 이름으로(원천 이름 없음)
+        by_field = {}
+        for r in recs:
+            for f in benchitems.CARDINALITY:
+                if f in r["metadata"]["src"]:
+                    by_field.setdefault(f, []).append(r["metadata"]["src"][f])
+    elif adapter in hfdata.HF_ADAPTERS:   # 판 9 §14.3 — 하위(모양)마다 census 범주형 열, 기록 라벨로 옮긴 열은 answer 에서 읽음
         by_field = {}
         for r in recs:
             for f in hfdata.CARDINALITY.get(r["kind"] if adapter == "hf_sft_chat" else r["metadata"]["subset"], ()):
@@ -476,7 +484,8 @@ def qa_measures(recs: list[dict[str, Any]], receipts: list[dict[str, Any]], mst:
         "ingest.qa_offsets_by_method": {"mapped": side["m_mapped"], "searched": side["m_searched"]},
         "ingest.qa_span_relocate_failed": side["span_failed"],
         "ingest.qa_evidence_located": sum(1 for e in ev if e["start"] is not None),
-        "ingest.qa_evidence_unlocated": sum(1 for e in ev if e["start"] is None),
+        # 판 13(§18.3 ⑧): 문항과 함께 배포된 근거(bench_items 의 supporting_precedents — 찾을 지문 문서가 없음)는 찾다 못 찾은 것이 아니라 located·unlocated 에 넣지 않음
+        "ingest.qa_evidence_unlocated": sum(1 for e in ev if e["start"] is None and not (adapter == benchitems.ADAPTER and e["src_field"] == benchitems.EVIDENCE_COL)),
         "ingest.qa_answer_position_hist": {k: dict(sorted(v.items(), key=lambda x: int(x[0]))) for k, v in pos_hist.items()},
         "ingest.qa_label_cardinality": {f: Q.cardinality(v) for f, v in by_field.items()},
         "ingest.qa_question_chars": Q.pct([len(r["prompt"]["question"] or r["prompt"]["instruction"] or "") for r in recs

@@ -88,26 +88,38 @@ def run_ids(
         )
         for i, r in enumerate(p.text)
     ]
+    qins = [
+        F.load_input(
+            out,
+            f"qa[{i}]",
+            r.model_dump(),
+            expect_type=C.QA_TYPE,
+            consumer_is_sample=p.limit is not None,
+        )
+        for i, r in enumerate(p.qa)
+    ]
     body = F.resolved_body(
         role="id_registry",
         command="ids",
         params=p.model_dump(mode="json"),
         cache_ignore=CACHE_IGNORE,
     )
-    parents = [{"role": "text", "content_id": x.content_id} for x in ins]
+    parents = [{"role": "text", "content_id": x.content_id} for x in ins] + [
+        {"role": "qa", "content_id": x.content_id} for x in qins
+    ]
     key = F.derivation_key(body, parents)
     name = _name(bundle, "id_registry")
     hit = F.cached(out, key, name)
     if hit is not None:
         return {"id_registry": hit.relative_to(out).as_posix(), "cached": {"id_registry": True}}
-    per_input, sources = U.read_inputs(ins)
-    res = U.build(per_input, sources, p)
-    header = U.registry_header(p, ins, sources, res.counts)
+    per_input, sources, qa = U.read_inputs(ins, qins)
+    res = U.build(per_input, sources, p, qa)
+    header = U.registry_header(p, ins + qins, sources, res.counts)
     measures = _measures(
         t0,
         {**res.measures, "pbench.ledger": res.ledger},
         res.sample,
-        ins,
+        ins + qins,
         "단위",
         fixed_at=res.fixed_at,
         fixed_rss_mb=res.fixed_rss_mb,
@@ -125,7 +137,7 @@ def run_ids(
         parents,
         F.rights_min([]),
         write,
-        lambda d: C.post_ids(d, out, ins, p),
+        lambda d: C.post_ids(d, out, ins + qins, p),
         key=key,
     )
     final = F.commit(

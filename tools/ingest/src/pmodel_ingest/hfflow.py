@@ -12,13 +12,19 @@ parquet 은 행 그룹 경계로 나눠 한 번에 행 그룹 하나만 읽는�
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from . import benchchecks as BC
+from . import jsonflow, jsonqaflow
 from . import qa as Q
+from .adapters import benchitems as B
 from .adapters import hfdata as H
+from .adapters import jsonqa as QAD
+from .adapters import jsonrec as J
 from .chunkerr import IdAmbiguous
 from .params import SUBSETS
 from .shards import write_jsonl_zst
@@ -38,17 +44,26 @@ def plan(params: Any, corpus: Path, raw_entries: dict[str, dict[str, Any]]) -> l
     n_total = 원천 레코드 수(parquet 꼬리·jsonl 비지 않은 줄·JSON 배열 길이), n_read = min(n_total, rows_per_file)."""
     from .qaflow import plan_files
 
+    if params.adapter == J.ADAPTER:   # 판 14: 파일을 읽지 않음 — 모양은 읽는 쪽(청크·훑기)이 파일에서 정함
+        return jsonflow.plan(params, raw_entries, corpus)
+    if params.adapter in QAD.ADAPTERS:   # 판 16: 같은 틀
+        return jsonqaflow.plan(params, raw_entries, corpus)
     out = []
     m = rows_limit(params)
     closed = SUBSETS.get(params.adapter, ((), ()))[1]
+    prefix = H.common_prefix(params.inputs)
     for f in plan_files(params, corpus, raw_entries):
         p = Path(f["disk"])
-        d = H.describe_file(params.adapter, p, closed)
-        n, err = H.count_records(p)
+        if params.adapter == B.ADAPTER:   # 판 13: 하위 = 원천 공통 접두를 뗀 경로에서 확장자를 뗀 것, 모양 = 열 집합(합집합)
+            d = B.describe_file(p, H.rel_of(f["rel"], prefix))
+            n, err = B.count_records(p)
+        else:
+            d = H.describe_file(params.adapter, p, closed)
+            n, err = H.count_records(p)
         if d["err"] or err:   # raw 단계가 parse_error 로 표시해 plan_files 가 걸렀어야 함 — 바뀐 파일 방어
             continue
         out.append({**f, "subset": d["subset"], "shape": d["shape"], "split": d["split"], "n_total": n,
-                    "n_read": min(n, m) if m else n})
+                    "n_read": min(n, m) if m else n, **({"cols": d["cols"]} if params.adapter == B.ADAPTER else {})})
     return out
 
 
@@ -60,10 +75,14 @@ def _doc_kind(params: Any) -> str:
     return params.id_fields[0].doc_kind if params.id_fields else ""
 
 
-def id_registry(params: Any, files: list[dict[str, Any]]) -> dict[int, dict[int, int]]:
+def id_registry(params: Any, files: list[dict[str, Any]], workers: int = 1) -> Any:
     """replay 문서 id 의 겹침 접미사 — {파일 번호: {위치(1 부터): 순번(2…)}}. 원천 순서(파일 순서 → 행 순서)로 둘째 문서부터.
     id 열만 두 번 읽는다(열 선택) — 1차: 겹침 후보 해시 모으기, 2차: 후보의 (파일, 위치, id) 를 모아 실제 문자열로 확인한 뒤
     후보 행의 본문이 공백뿐인지(문서를 내지 않음) 그 행만 다시 읽어 순번에서 뺌."""
+    if params.adapter == J.ADAPTER:   # 판 14: 겹침 접미사 + 재배열 판 중복 위치(jsonflow.build_registries) — 파일 병렬 훑기
+        return jsonflow.build_registries(params, files, workers)
+    if params.adapter in QAD.ADAPTERS:   # 판 16: 문서 id 의 주인·변형(파일 번호 → 등록부)
+        return jsonqaflow.build_registry(params, files, workers)
     if params.adapter != "replay":
         return {}
     cols = _id_fields(params)
@@ -123,8 +142,26 @@ def jobs_for(stage: str, params: Any, files: list[dict[str, Any]], chunk_dir: Pa
     base = {"stage": stage, "adapter": params.adapter, "source": params.source, "origin_method": params.origin_method,
             "origin_model": params.origin_model, "origin": origin_params(params), "doc_origin": doc_origin(params),
             "prefix": prefix, "id_fields": _id_fields(params), "doc_kind": _doc_kind(params),
-            "languages": list(params.languages_allowed) if params.languages_allowed is not None else None}
+            "languages": list(params.languages_allowed) if params.languages_allowed is not None else None,
+            "declared": sorted(x.id for x in params.record_exclusions) if params.adapter == B.ADAPTER else []}   # 판 15(§21.2)
     out: list[tuple[str, dict[str, Any]]] = []
+    if params.adapter == J.ADAPTER:   # 판 14: 청크 = 파일 하나(JSON 은 통째 파싱), 레코드 구간 [0, 행 상한)
+        base = {**base, "id_fields_nullable": [[f.field, f.nullable] for f in params.id_fields]}
+        for fi, f in enumerate(files):
+            if f["n_read"] == 0:
+                continue
+            name = f"f{fi:04d}_c00000"
+            out.append((name, {**base, "file": f, "start": 0, "stop": f["n_read"], **jsonflow.jobs_extra(registry or {"dups": {}, "skip": {}}, fi),
+                               "out": str(chunk_dir / f"{name}.jsonl.zst")}))
+        return out
+    if params.adapter in QAD.ADAPTERS:   # 판 16: 청크 = 파일 하나(JSON 통째 파싱), 행 구간 [0, 행 상한)
+        for fi, f in enumerate(files):
+            if f["n_read"] == 0:
+                continue
+            name = f"f{fi:04d}_c00000"
+            out.append((name, {**base, "file": f, "file_index": fi, "start": 0, "stop": f["n_read"], **jsonqaflow.jobs_extra(params),
+                               "registry": (registry or {}).get(fi, {}), "out": str(chunk_dir / f"{name}.jsonl.zst")}))
+        return out
     for fi, f in enumerate(files):
         p = Path(f["disk"])
         if params.adapter == "oasst2" or H.fmt_of(p) == "json":
@@ -146,11 +183,29 @@ def jobs_for(stage: str, params: Any, files: list[dict[str, Any]], chunk_dir: Pa
     return out
 
 
+def _mark(it: Any, box: list[float | None]) -> Any:
+    """반복자의 첫 항목이 나온 시각(= 첫 레코드를 처리하기 시작한 시각)을 box[0] 에 적음(이미 있으면 그대로) — 판 15 §21.4 t1."""
+    for x in it:
+        if box[0] is None:
+            box[0] = time.monotonic()
+        yield x
+
+
+def _prelude(t_chunk: float, box: list[float | None]) -> float:
+    """청크 시작~첫 레코드 처리 시작 = 읽기 몫(JSON 통째 파싱·parquet 행 그룹 통째 읽기 — 파일 바이트에 비례, 판 15 D2-0276 §21.4)."""
+    return (box[0] - t_chunk) if box[0] is not None else 0.0
+
+
 def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
     """청크 하나(워커 프로세스) — stage = text 면 문서, qa 면 QA 기록을 파일로 쓰고 집계(receipt 본문)를 돌려준다."""
     from .adapters.common import nfc_class
     from .register import body_hash, finalize_doc
 
+    t_chunk = time.monotonic()
+    if job["adapter"] == J.ADAPTER:   # 판 14
+        return jsonflow.process_chunk(job)
+    if job["adapter"] in QAD.ADAPTERS:   # 판 16
+        return jsonqaflow.process_chunk(job)
     stage, adapter, source = job["stage"], job["adapter"], job["source"]
     f = job["file"]
     path = Path(f["disk"])
@@ -169,6 +224,8 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
     hashes: list[str] = []
     st = {"records": 0, "nfc_records": 0, "source_chars": 0, "collisions": 0, "embedded": 0, "items_read": 0,
           "with_output": 0, "without_output": 0, "language_excluded": 0}
+    tbox: list[float | None] = [None]   # 판 15(§21.4): 이 청크가 첫 레코드를 처리하기 시작한 시각(time.monotonic) — 영수증 t_first
+    declared_ids: list[str] = []   # 판 15: 이 청크에서 선언한 기록 제외로 뺀 src_item_id
     langs = job.get("languages")
     li_st: Counter = Counter()   # 판 11 qa_language_index 의 청크 몫
     sc_st: Counter = Counter()   # 판 12 qa_language_script 의 청크 몫
@@ -207,7 +264,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
         n = stop - start
         st["records"] = n
         if langs is not None and shape == H.LANGUAGE_SHAPE:
-            for pos, row in H.read_slice(path, start, stop, [H.LANGUAGE_COLUMN, *H.BODY_COLUMNS[shape]]):   # 형식(본문 칸의 형) → 언어 순(§17.5)
+            for pos, row in _mark(H.read_slice(path, start, stop, [H.LANGUAGE_COLUMN, *H.BODY_COLUMNS[shape]]), tbox):   # 형식(본문 칸의 형) → 언어 순(§17.5)
                 if isinstance(row, H.BadRecord):
                     err(pos, row.reason)
                 elif not H.body_ok(shape, row):
@@ -219,10 +276,41 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
                     st["without_output"] += 1
         else:
             st["without_output"] = n
+    elif adapter == B.ADAPTER:   # 판 13(§18.3): 행 하나 → QA 기록 + (지문이 있으면) 지문 문서. text 단계도 기록 전체를 검증해 문서는 기록이 서는 행에서만 냄(고아 지문 방지)
+        seen_docs: set[str] = set()
+        decl = set(job.get("declared") or ())
+        for pos, row in _mark(B.read_slice(path, start, stop, None), tbox):
+            st["records"] += 1
+            if isinstance(row, H.BadRecord):
+                err(pos, row.reason)
+                continue
+            try:
+                item = B.build(source=source, shape=shape, cols=f["cols"], row=row, rel=rel, pos=pos, split=split,
+                               origin_method=origin, origin_model=model, raw_id=raw_id, raw_sha=raw_sha)
+            except H.RowError as e:
+                err(pos, str(e))
+                continue
+            if item.rec["metadata"]["src_item_id"] in decl:   # 판 15(§21.2): 선언한 기록 제외 — 기록도 지문 문서도 안 냄, 장부 declared
+                declared_ids.append(item.rec["metadata"]["src_item_id"])
+                continue
+            if stage == "text":
+                if item.doc is None:
+                    st["without_output"] += 1
+                    continue
+                if item.doc.id in seen_docs:   # 같은 파일 안 원천 ID 겹침 — 지문 문서 id 가 모호(기록 id 는 :N 접미사로 가르지만 doc_ref 가 문서를 못 가림)
+                    raise IdAmbiguous(f"지문 문서 id {item.doc.id} 가 같은 묶음 안에서 겹침 — 원천 ID 열이 유일하지 않음")
+                seen_docs.add(item.doc.id)
+                st["embedded"] += 1
+                add_doc(item.doc, pos)
+                st["with_output"] += 1
+            else:
+                recs.append(item.rec)
+                st["items_read"] += 1
+                st["with_output"] += 1
     elif adapter == "oasst2":
         rows = []
         n_rows = 0
-        for pos, r in H.read_slice(path, 0, None):
+        for pos, r in _mark(H.read_slice(path, 0, None), tbox):
             n_rows += 1
             if isinstance(r, H.BadRecord):   # 계약 판 12 ③④: 깨진 행 = parse error 하나(조용히 버리지 않음)
                 err(pos, r.reason)
@@ -238,7 +326,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
             parse_errors.append([f"{raw_id}#{mid}", why])
     else:
         cols = ["context", "category"] if (adapter == "hf_sft_pairs" and stage == "text") else None
-        for pos, row in H.read_slice(path, start, stop, cols):
+        for pos, row in _mark(H.read_slice(path, start, stop, cols), tbox):
             st["records"] += 1
             if isinstance(row, H.BadRecord):
                 err(pos, row.reason)
@@ -315,7 +403,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
                 "hashes": hashes, "current_ids": [], "join_missing": 0, "join_empty": {}, "join_used": False,
                 "roles": dict(roles), "embedded": st["embedded"], "embedded_without_items": 0,
                 "with_output": st["with_output"], "without_output": st["without_output"],
-                "language_excluded": st["language_excluded"]}
+                "language_excluded": st["language_excluded"], "declared_ids": declared_ids, "parse_s": _prelude(t_chunk, tbox), "t_first": tbox[0]}
     om = job.get("origin") or {}
     third = om.get("third_party_excerpt") or []
     for r in recs:
@@ -328,7 +416,8 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
     write_jsonl_zst(out, recs)   # 원천 순서(병합이 id 겹침 접미사를 원천 순서로 매김)
     return {"records": st["records"], "parse_errors": parse_errors, "qa_records": len(recs),
             "items_read": st["items_read"], "with_output": st["with_output"], "without_output": st["without_output"],
-            "language_excluded": st["language_excluded"], "side": dict.fromkeys(QA_SIDE, 0),
+            "language_excluded": st["language_excluded"], "declared_ids": declared_ids, "parse_s": _prelude(t_chunk, tbox), "t_first": tbox[0],
+            "side": dict.fromkeys(QA_SIDE, 0),
             "lang_index": {k: li_st.get(k, 0) for k in LANG_INDEX_COUNTS},
             "lang_script": {k: sc_st.get(k, 0) for k in LANG_SCRIPT_COUNTS}}
 
@@ -338,8 +427,12 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
     """문서·QA 를 내는 원천 파일을 다시 읽어 (제품 함수와 따로 적은 판정으로) 센다:
     items[raw_id] = 문항 수, with/without = 낸/아무것도 내지 않은 레코드 수, errors = 형식이 표 밖인 레코드 수(records_parse_error 의 단계 몫),
     embedded = 지문이 있는 레코드 수(지문 문서 재료), chars = 기록·문서로 옮겨지는 원천 글자 수(독립 자), context_chars = 지문 글자 수."""
-    files = plan(params, corpus, raw)
     ad = params.adapter
+    if ad in QAD.ADAPTERS:   # 판 16: 원천을 독립 사본(jsonqachecks)으로 다시 읽어 기록·지문 문서의 기대값을 지음
+        from . import jsonqachecks
+
+        return jsonqachecks.census(params, corpus, raw)
+    files = plan(params, corpus, raw)
     items: dict[str, int] = {}
     with_out = without = errors = embedded = chars = context_chars = lang_out = docs_rec = 0
     langs = params.languages_allowed   # 판 10: 언어 허용 목록(없으면 None)
@@ -350,6 +443,8 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
     scr_count: Counter = Counter()
     scr_want: set[tuple[str, int]] = set()
     read = {f["raw_id"]: f["n_read"] for f in files}
+    bench: dict[str, Any] = {"exp": Counter(), "docs": Counter(), "repairs": [0, 0], "shapes": {}}   # 판 13
+    declared_all: list[str] = []   # 판 15: 선언한 기록 제외로 빠진 src_item_id
     for f in files:
         p = Path(f["disk"])
         n = f["n_read"]
@@ -386,6 +481,26 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
                 chars += H.row_chars(ad, f["shape"], f["subset"], r)
             items[f["raw_id"]] = k
             with_out += k
+        elif ad == B.ADAPTER:   # 판 13: 원천을 독립 사본(benchchecks)으로 다시 읽어 기록·문서의 기대값을 지음
+            sc = BC.scan(p, H.rel_of(f["rel"], H.common_prefix(params.inputs)), f["raw_id"], params.source, n,
+                         frozenset(x.id for x in params.record_exclusions))
+            declared_all.extend(sc["declared"])
+            items[f["raw_id"]] = sc["items"]
+            with_out += sc["items"]
+            errors += sc["errors"]
+            embedded += sc["ctx_docs"]
+            docs_rec += sc["ctx_docs"]
+            chars += sc["chars"]
+            context_chars += sc["ctx_chars_raw"]
+            labels.update(sc["labels"])
+            bench["exp"].update(sc["exp"])
+            bench["docs"].update(sc["docs"])
+            bench["repairs"][0] += 1 if sc["repairs"] else 0
+            bench["repairs"][1] += sc["repairs"]
+            if sc["shape"]:
+                d = bench["shapes"].setdefault(sc["shape"], {"files": 0, "records": 0})
+                d["files"] += 1
+                d["records"] += n
         elif ad == "oasst2":
             rows = []
             bad_rows = 0   # 계약 판 12 ③④ — 깨진 행도 parse error
@@ -440,6 +555,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
             "embedded": embedded, "embedded_without_items": 0, "errors": errors, "read": read, "chars": chars,
             "context_chars": context_chars, "labels": labels, "language_excluded": lang_out,
             "docs_records": docs_rec,
+            "bench": bench if ad == B.ADAPTER else None, "declared_ids": sorted(declared_all),
             "script": ({"records_judged": scr_count["judged"], "no_letters": scr_count["no_letters"], "below_ratio": scr_count["below_ratio"],
                         "emitted": scr_count["emitted"]} if (ad == "hf_sft_chat" and params.language_script_subsets) else None),
             "script_want": scr_want,

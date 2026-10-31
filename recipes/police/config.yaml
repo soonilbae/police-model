@@ -139,9 +139,20 @@ sources:
                                #   2022~2025 층화 = gate, 나머지 = tune·few-shot 풀(값과 배정은 holdout.polqa_split 주석). 반입 직후 전 연도 census 뒤 확정(4d 완료 조건 — D2-0117 ⑬).
                                #   권리: 최종 확인은 대기, 그때까지 **저장·평가만**(D2-0116 ⑬ — 학습 금지는 위 용도와 같음; few-shot 풀·dev-tune 도 「평가」 범위 — 사람 결정 D2-0199 ①, Q2-093 닫힘). 근거 D2-0099 ⑨·D2-0015·D2-0096 ①·D2-0116 ③⑬
                                #   ★ 2026-10-23 반입(게시판 21번, docs/data/corpus-intake-2026-10-23_police-docs.md): corpus/polqa/, sources.toml 행 polqa_v1(2022~2025 12회차 1,810문항)·
-                               #   polqa_v1_heldout(2026 시행분 300문항 — 아래 키). 과목 필드 = 원천 `Subject`(8종) — holdout.polqa_subject_subscores 가 씀. 어댑터 대기(회차 4d) — 지금 효과 없음
+                               #   polqa_v1_heldout(2026 시행분 420문항 — 26-2 회차 120 을 2026-10-24 더함, D2-0202·D2-0208 — 아래 키). 과목 필드 = 원천 `Subject`(8종) — holdout.polqa_subject_subscores 가 씀. 어댑터 bench_items = ingest 계약 판 13 문안(구현 대기, D2-0264) — 지금 효과 없음
     polqa_v1_heldout: true     # 경찰시험 기출 2026 시행분(경찰공채-26-1 100·경찰공채-26-2 120·경찰승진-26 200 = 420) — **평가 전용**(reserve = final_heldout 후보, 봉인 대상 — D2-0116 ③). polqa_v1 과 행을 나눈 것은
-                               #   쓰임·권리가 달라서(사람 결정 D2-0199 ①: polqa_v1 = 평가 전용(few-shot·튜닝 포함), 이 행 = 봉인 평가 전용). 2026 2차 기출은 사람이 구해 이 행에 더함(D2-0202 — 그때 최종 보존 수는 미결, D2-0207 ④). false 면 reserve 300 의 재료가 사라짐. 추천 true. 근거 D2-0116 ③·D2-0162 ⑥·D2-0199 ①·D2-0202
+                               #   쓰임·권리가 달라서(사람 결정 D2-0199 ①: polqa_v1 = 평가 전용(few-shot·튜닝 포함), 이 행 = 봉인 평가 전용). 2026 2차 기출은 사람이 구해 이 행에 더함(D2-0202 — 더해짐, 최종 보존 수 = 2026 적격 전부 420 — 사람 결정 D2-0208). false 면 reserve 420 의 재료가 사라짐. 추천 true. 근거 D2-0116 ③·D2-0162 ⑥·D2-0199 ①·D2-0202
+    # ── 외부 평가 벤치 7종(2026-10-23·24 반입 — 사람 승인 D2-0168 ②·D2-0215, 권리 = 평가 전용 D2-0169 ①). 키 = sources.toml 원천 키(bench_*).
+    #    값 true = ingest 가 등록(QA 기록·지문 문서를 만듦 — 학습 재료가 아님, 권리 train = deny) · false = 등록하지 않음. 키는 2026-10-30 더함(D2-0264 — 사람 결정의 옮김, 새 값 아님).
+    #    ★ 지금 효과 없음: 어댑터 bench_items 는 ingest 계약 판 13 문안(docs/tools/ingest.md §18) — 구현 대기, recipe.yaml 의 run 은 주석 블록.
+    #    어느 판으로 잴지는 이 키가 아니라 평가 단계에서 — KoSimpleQA 원판 1,000 판정·후속 판 참고(D2-0169 ③), KoBBQ 는 open.md Q2-133 ①; 둘 다 기록함
+    bench_kbl: true            # KBL — 법률 지식·추론·변호사시험(핵심 5종)
+    bench_kcl: true            # KCL — 변호사시험 다지선다·서술(핵심 5종)
+    bench_kobbq: true          # KoBBQ — 사회적 편향(보조, D2-0128 ④)
+    bench_kosimpleqa: true     # KoSimpleQA — 한국 문화 사실 단답(핵심 5종)
+    bench_kmmlu_redux: true    # KMMLU-Redux — 국가기술자격 기사(핵심 5종 — 일반 분야 망각 감시)
+    bench_kmmlu_pro: true      # KMMLU-Pro — 국가 전문 자격(전체·법률·비법률 하위 점수 함께 — D2-0217)
+    bench_koifeval: true       # IFEval-Ko — 한국어 지시 이행(핵심 5종 — GPT-4o 번역 질문이나 평가 전용으로 사용, D2-0169 ②)
     # ── 외부 공개 데이터 13종(Hugging Face·GitHub, 2026-10-18 반입 — D2-0103~0106). 키 = sources.toml 원천 키(hf_*). 반입 기록 docs/data/corpus-intake-2026-10-18.md.
     #    값 true = ingest 가 등록(문서·QA 기록을 만듦) · register_only = 원본 목록(raw_files)에만 등록하고 문서·QA 기록을 내지 않음 · false = 등록하지 않음.
     #    ★ 언제 효과가 생기나: 어댑터 6개(replay·oasst2·hf_sft_pairs·hf_sft_chat·square·nemotron_safety)는 ingest 계약 판 9 로 구현됨(docs/tools/ingest.md §14, 2026-10-29 — 13원천 표본 실행까지).
@@ -207,6 +218,24 @@ sources:
     hf_smoltalk2_qwen3: null
     hf_square: null
     hf_nemotron_safety_ko: null
+    # (나) 묶음 A(판 14 — ingest.md §19.4·§19.11, 2026-10-30 D2-0275): 같은 잠금. 잠금 자체는 사람 확인 대기(open.md Q2-134 ⑤) — 그 전에는 잠근 쪽(보수)
+    aihub_121_corpus: null
+    aihub_pes2o: null
+    aihub_gutenberg: null
+    aihub_books: null
+    # (나) 묶음 B(판 16 — 2026-10-30 D2-0277): 같은 잠금(사람 확인 대기 Q2-134 ⑤ — 그 전에는 잠근 쪽)
+    aihub_civil: null
+    aihub_mrc151: null
+    aihub_rag: null
+    aihub_tech_multisession: null
+    aihub_assembly: null
+    aihub_civil_complaint: null
+    aihub_public_complaint: null
+    aihub_summary_report: null
+    aihub_knowledge_dialog: null
+    aihub_empathy_dialog: null
+    aihub_national_archives: null
+    #   RLHF·114(등록만 어댑터)는 잠금 밖 — raw 만·수십 초·부분 표본을 못 만듦(ingest.md §19.4, D2-0275)
   kci_train: poc_only          # KCI 를 학습에 쓰는 조건. 추천 poc_only. deploy 로 바꾸면 자동 제외. 근거 D2-0002·0034
 
 # ───────────────────────────────── 3. 문서 선별(포함·제외 기준) ──────────────
@@ -505,6 +534,9 @@ holdout:
                                #   연도 배정(사람 결정 D2-0116 ③, Q2-074 닫힘): reserve(final_heldout) 420 = 2026년 적격 문항 전부(2026년 2차(신규) 120 포함 — D2-0208; 옛 값 300) · gate 1,000 = 2022~2025 층화 추출(few-shot·tune 에 쓰지 않음) ·
                                #   tune 300·few-shot 풀 = 2022~2025 나머지. 반입 직후 전 연도에 같은 적격·중복 기준으로 census 한 뒤 확정(값은 그 뒤에도 사람이 바꿈). ★ 지금 읽는 도구 없음(pbench 미작성)
                                #   기출 원천 행과 그 census 가 없으면 gate_once 를 봉인하지 않음 — pbench·spine 계약 안건(docs/tools/ingest.md §12.10.2, Grok 분석 5-4)
+  final_heldout_sources: [polqa_v1_heldout]   # 최종 보존 후보(봉인 평가 전용) 원천 — 보존 ID 의 사유 final_reserve(docs/tools/pbench.md §16). 값 = 사람 결정 D2-0116 ③·D2-0199 ①·D2-0208 의 옮김
+                               #   (2026 시행분 420 = 최종 보존 전부 — 새 값 아님, 키는 2026-10-30 D2-0264). 외부 벤치의 final_heldout 일부 후보(설계 §5.2)는 정해지지 않아 넣지 않음.
+                               #   이 원천의 문항 글은 데이터 점검 보고서에 싣지 않음(셈·id·해시만 — open.md Q2-133 ② 추천). ★ 지금 읽는 도구 없음(pbench 판 3 구현 대기)
   polqa_subject_subscores: true   # 기출 점수를 과목별(경찰학·형법·형사소송법·헌법 등 — 원천이 적어 둔 과목 필드로, 제목 휴리스틱 금지) 하위 점수로도 보고. 사람 결정 D2-0162 ⑦:
                                #   교재 지식의 효과는 이 과목별 하위 점수로만 주장 — 1차 사전 등록(stop_rule.preregistration p3_end)에 넣음. 반입 때 과목 필드를 확인(게시판 21번). ★ 지금 읽는 도구 없음
   statute_qa_sampling:         # 판정용 법령 QA(stop_rule.g1_tasks 의 statute_article) 표집 틀. 사람 결정 D2-0116 ⑥: 법령마다 균등 1문항 + 경찰 소관 법령 층만 최대 5문항.

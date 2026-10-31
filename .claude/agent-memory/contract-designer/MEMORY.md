@@ -23,7 +23,7 @@
 - [feedback_v2_declaration_pitfalls.md](feedback_v2_declaration_pitfalls.md) — v2 선언 함정 넷: 권리 최솟값 전파→원천별 산출물, 보존 ID 전 중복 대표 금지, 원천 문법 hard-fail 금지, requires 상속
 - [feedback_concurrent_implementer_reads_draft.md](feedback_concurrent_implementer_reads_draft.md) — 동시 구현자가 첫 설계 문안을 바로 구현한다 — 문구를 다시 바꾸기 전에 spine.md·코드부터 grep
 - [reference_review_reports_in_transcripts.md](reference_review_reports_in_transcripts.md) — 감사·ux 보고 원문은 파일이 아니라 세션 subagents/*.jsonl 에 — 번호 체계가 둘(감사 N·ux N)
-- [feedback_v2_tool_contract_bump_mechanics.md](feedback_v2_tool_contract_bump_mechanics.md) — v2 도구 계약 판 올림: [parameters] 생성물, contract_version 대조, recovery 사본, reserved 를 앞서 넣지 말 것(사본 갈라짐)
+- [feedback_v2_tool_contract_bump_mechanics.md](feedback_v2_tool_contract_bump_mechanics.md) — v2 도구 계약 판 올림: [parameters] 생성물, contract_version 대조·spine run_key(실행 중 올리지 말 것), recovery 사본, reserved 앞서 넣지 말 것
 - [feedback_types_record_string_is_parsed.md](feedback_types_record_string_is_parsed.md) — types.toml record 문자열은 시험 오라클이 파싱 — 키 추가 = 계약 판 올림 + fixture 수십 개 실패
 - [feedback_definition_copies_and_appended_notes.md](feedback_definition_copies_and_appended_notes.md) — enum 뜻을 바꾸면 사본 6곳+ grep, basis_note 덧붙일 땐 앞머리 낡은 문구도 — 그리고 spine 에 원천 이름 금지
 - [feedback_filter_value_single_home.md](feedback_filter_value_single_home.md) — 거름 기준 사람 값은 config 한 곳(out_of_scope_subsets 와 이중 기재 금지), 허용 목록은 원천 문자열 그대로, 수치는 한정어까지

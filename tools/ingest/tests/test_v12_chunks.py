@@ -9,7 +9,6 @@ T31 은 두 겹: ① `register.run_text_chunks` 에 가짜 묶음 함수를 넣�
 from __future__ import annotations
 
 import errno
-import json
 import os
 import time
 from pathlib import Path
@@ -25,6 +24,9 @@ DO = "hf_dolly15k"
 
 
 # ═══════════════════ T31 ① 단위 ═══════════════════
+# 병렬 묶음 풀(ProcessPoolExecutor)은 워커와 통신하려고 로컬 소켓쌍(unix)을 만든다 — pytest-socket 의 `--disable-socket` 아래에서는 이 표지를 단 시험만 소켓을 허용한다
+# (네트워크 시험이 아님: 외부로 나가는 연결은 없음). 이 파일을 따로 돌릴 때 같은 효과를 내려면 `--allow-unix-socket`.
+
 def _fn(job):
     if job.get("sleep"):
         time.sleep(job["sleep"])
@@ -84,6 +86,7 @@ def test_t31_unit_rerun_reuses_the_finished_chunk(tmp_path):
     assert _receipts(part2) == [f"c00000{i}.receipt.json" for i in range(3)]
 
 
+@pytest.mark.enable_socket
 def test_t31_unit_parallel_failure_cancels_not_yet_started_and_waits_for_running(tmp_path):
     """워커 2: 첫째는 0.6 초 걸리는 정상, 둘째는 즉시 실패 → 셋째는 시작하지 않음. 돌던 첫째는 끝나기를 기다려 영수증을 씀(죽이지 않음)."""
     register, part, jobs, env = _harness(
@@ -98,6 +101,7 @@ def test_t31_unit_parallel_failure_cancels_not_yet_started_and_waits_for_running
     assert e.extra["failed_chunk"]["chunk"] == "c000001"
 
 
+@pytest.mark.enable_socket
 def test_t31_unit_receipts_are_written_in_finish_order_but_output_order_is_the_job_order(tmp_path):
     register, part, jobs, env = _harness(tmp_path, [("c000000", {"sleep": 0.5}), ("c000001", {}), ("c000002", {})], workers=2)
     res = register.run_text_chunks(jobs, part, env, fn=_fn)

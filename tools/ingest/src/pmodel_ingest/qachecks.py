@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from . import benchchecks as BC
 from . import qa as Q
 from ._vendor import manifest as M
 from .adapters import hfdata, lawqa, mrc016, p019, p115, trustbench
@@ -111,8 +112,10 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
             else:
                 without += 1
             continue
-        for e in (doc.get("data") or []) if isinstance(doc, dict) else []:
-            if not mrc016.record_ok(e):
+        ak = mrc016.answer_key(params.adapter)
+        rows_m = (params.sample or {}).get("rows_per_file") if params.sample else None   # 판 16: 행 단위 표본 — data[] 앞 M 개
+        for e in ((doc.get("data") or []) if isinstance(doc, dict) else [])[:rows_m]:
+            if not mrc016.record_ok(e, ak):
                 continue
             produced = False
             new_doc = False
@@ -124,15 +127,15 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
                 emb += 1
                 produced = True     # 문항이 있으면 QA 기록을 냄(지문 문서는 첫 출현만)
                 did, cid = mrc016.ctx_key(e, p)
-                ck = (did, cid, mrc016.ctx_hash(p))
+                ck = (did, cid, mrc016.ctx_hash(p, params.adapter))
                 if ck not in seen_ctx:
                     seen_ctx.add(ck)
                     new_doc = True
                 for q in p["qas"]:
-                    a = q.get("answers") or {}
+                    a = q.get(ak) or {}
                     qid = unicodedata.normalize("NFC", str(q["question_id"])).strip()
                     sources.setdefault((f["raw_id"], did, cid, qid), []).append(
-                        (p["context"], a.get("text"), a.get("answer_start"), a.get("clue_text"), a.get("clue_start"),
+                        (mrc016.source_text(p, params.adapter), a.get("text"), a.get("answer_start"), a.get("clue_text"), a.get("clue_start"),
                          mrc016.kind_of(mrc016.parse_name(name, params.adapter)[1] or "", q)))
             docs_rec += new_doc
             if produced:
@@ -254,6 +257,7 @@ def postcheck_qa(d: Path, *, params: Any, corpus: Path, raw_dir: Path, text_dir:
                     bad("qa.source_identity", f"{r['id']} {q.field}")
     # ingest.qa_context_documents — qa_context 문서는 모두 embedded 기록이 가리킴
     pointed = {r["doc_ref"]["doc_id"] for r in good if r.get("doc_ref") and r["prompt"]["context_mode"] == "embedded"}
+    pointed |= {rf["doc_id"] for r in good if r["kind"] == "dialogue" for m in (r.get("dialogue") or {}).get("messages") or [] for rf in m.get("refs") or [] if rf.get("doc_id")}
     for did, dd in docs.items():
         if dd["metadata"].get("doc_role") == "qa_context" and did not in pointed:
             bad("ingest.qa_context_documents", f"고아 지문 {did}")
@@ -268,7 +272,8 @@ def postcheck_qa(d: Path, *, params: Any, corpus: Path, raw_dir: Path, text_dir:
                 if params.adapter == "p115" else census["with"])
     probs += ledger.closure_problems(meas.get("ingest.ledger"), files={k: raw_led.get(k) for k in ledger.FILE_FIELDS},
                                      meas=meas, stubs=raw_stub_rows(raw.values()), emitted=with_out,
-                                     units={"qa_records": len(recs)}, sampled=bool(params.sample))
+                                     units={"qa_records": len(recs)}, sampled=bool(params.sample),
+                                     declared=len(census.get("declared_ids", [])))
     led = meas.get("ingest.ledger") if isinstance(meas.get("ingest.ledger"), dict) else {}
     if led and led.get("records_without_output") != meas.get("ingest.qa_records_without_output"):
         probs.append(f"ingest.ledger_closure: ③ records_without_output {led.get('records_without_output')} ≠ "
@@ -393,6 +398,18 @@ def _kind_shape(r: dict[str, Any], bad: Any) -> None:
 
 def _doc_ref(r: dict[str, Any], docs: dict[str, dict[str, Any]], bad: Any) -> None:
     rid, dr, mode = r["id"], r["doc_ref"], r["prompt"]["context_mode"]
+    if r["kind"] == "dialogue":   # 판 16(§12.1·§19.3): 대화는 doc_ref = null, context_mode = embedded ⇔ messages[].refs[].doc_id 가 하나 이상 — 그 문서는 text 산출물에 qa_context 로 있어야 함
+        refs = [rf["doc_id"] for m in (r.get("dialogue") or {}).get("messages") or [] for rf in m.get("refs") or [] if rf.get("doc_id")]
+        if dr is not None:
+            bad("qa.doc_ref_shape", f"{rid} dialogue 인데 doc_ref")
+        if (mode == "embedded") != bool(refs):
+            bad("qa.doc_ref_shape", f"{rid} context_mode {mode} ↔ 문서 참조 {len(refs)}개")
+        for did in refs:
+            if did not in docs:
+                bad("qa.doc_ref_resolves", f"{rid} → {did}")
+            elif docs[did]["metadata"].get("doc_role") != "qa_context":
+                bad("qa.embedded_context_role", f"{rid} embedded → doc_role {docs[did]['metadata'].get('doc_role')!r}")
+        return
     if mode == "none":
         if dr is not None:
             bad("qa.doc_ref_shape", f"{rid} context_mode none 인데 doc_ref")
@@ -435,6 +452,8 @@ def _spans(r: dict[str, Any], docs: dict[str, dict[str, Any]], bad: Any) -> None
 def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: dict[str, dict[str, Any]],
               recs: list[dict[str, Any]], meas: dict[str, Any], census: dict[str, Any], recount: Any,
               probs: list[str]) -> None:
+    from . import ledger
+
     # ingest.qa_item_closure — 원천에서 다시 센 문항 수 = 기록 수 = measure
     items = sum(census["items"].values())
     if not (items == len(recs) == meas.get("ingest.qa_items_read") == meas.get("ingest.qa_records")):
@@ -448,10 +467,33 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
         got_chars = sum(hfdata.record_chars(r) for r in recs)
         if census.get("chars") != got_chars:
             probs.append(f"ingest.qa_item_closure: 원천에서 다시 센 글자 수 {census.get('chars')} ≠ 기록이 싣는 글자 수 {got_chars} — 옮기다 줄었거나 늘었다")
-        got_labels = Counter(t for r in recs for t in hfdata.record_labels(r))
+        got_labels = Counter(t for r in recs for t in (BC.rec_labels(r) if params.adapter == "bench_items" else hfdata.record_labels(r)))
         if census.get("labels", Counter()) != got_labels:
             diff = (census.get("labels", Counter()) - got_labels) + (got_labels - census.get("labels", Counter()))
             probs.append(f"ingest.qa_item_closure: 원천에서 다시 센 라벨·등급 값 ≠ 기록의 값 — 어긋난 값 {len(diff)}종(예 {list(diff)[:2]})")
+    if params.adapter in ("json_qa_records", "dialogue_records"):   # 판 16(§19.9 N1·N4·N5): 원천을 독립 사본(jsonqachecks)으로 다시 읽어 기록 id·kind·질문·답·라벨·지문 doc_id·대화 메시지를 전수 대조
+        from . import jsonqachecks
+
+        exp = census["jqa"]["exp"]
+        got = Counter((r["metadata"]["raw_file_id"], r["metadata"]["src_item_id"], jsonqachecks.rec_digest(r)) for r in recs)
+        if got != exp:
+            miss, extra = exp - got, got - exp
+            probs.append(f"ingest.qa_item_closure: 원천에서 다시 지은 기록과 다름(id·kind·하위·질문·지시·답·라벨·극성·지문 doc_id·대화 메시지) — "
+                         f"없는 기록 {sum(miss.values())}건(예 {[k[1] for k in list(miss)[:2]]})·어긋난 기록 {sum(extra.values())}건(예 {[k[1] for k in list(extra)[:2]]})")
+    if params.adapter == "bench_items":   # 판 13(§18.5): 원천을 독립 사본으로 다시 읽어 기록 id·kind·질문·보기·정답 자리·labels·근거·src·지문 doc_ref 를 전수 대조 + measure 둘
+        bn = census["bench"]
+        got = Counter((r["metadata"]["raw_file_id"], r["metadata"]["src_item_id"], BC.rec_digest(r)) for r in recs)
+        if got != bn["exp"]:
+            miss, extra = bn["exp"] - got, got - bn["exp"]
+            probs.append(f"ingest.qa_item_closure: 원천에서 다시 지은 기록과 다름(id·kind·질문·보기·정답 자리·labels·근거·src·지문 doc_ref·표식·묶음 키) — "
+                         f"없는 기록 {sum(miss.values())}건(예 {[k[1] for k in list(miss)[:2]]})·어긋난 기록 {sum(extra.values())}건(예 {[k[1] for k in list(extra)[:2]]})")
+        if meas.get("ingest.qa_file_shapes") != bn["shapes"]:
+            probs.append(f"ingest.qa_item_closure: qa_file_shapes {meas.get('ingest.qa_file_shapes')!r} ≠ 원천에서 다시 센 값 {bn['shapes']!r}")
+        want_rep = {"files": bn["repairs"][0], "strings": bn["repairs"][1]}
+        if meas.get("ingest.json_repairs") != want_rep:
+            probs.append(f"ingest.qa_item_closure: ingest.json_repairs {meas.get('ingest.json_repairs')!r} ≠ 원천을 다시 읽어 센 값 {want_rep!r}")
+    elif meas.get("ingest.qa_file_shapes") is not None:
+        probs.append(f"ingest.qa_item_closure: bench_items 가 아닌데 qa_file_shapes = {meas.get('ingest.qa_file_shapes')!r}")
     if params.language_index is not None and params.adapter == "hf_sft_chat":   # 판 11(§16.4): 색인을 따로 지어 재판정 + measure 칸 대조
         from . import hfflow
 
@@ -489,6 +531,10 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
         with_out = census["with"]
     wo = meas.get("ingest.qa_records_without_output")
     lang = meas.get("ingest.records_language_register_only")
+    declared = len(census.get("declared_ids", []))   # 판 15(§21.2): 선언한 기록 제외 — 원천을 다시 읽어 센 수
+    want_decl = ledger.declared_measure(params.record_exclusions, census.get("declared_ids", []))
+    if meas.get("ingest.records_declared_excluded") != want_decl:
+        probs.append(f"ingest.qa_record_closure: records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ 원천에서 다시 센 값 {want_decl!r}")
     lang_want = census.get("language_excluded", 0) if params.languages_allowed is not None else None
     if lang != lang_want:   # 판 10: 언어 허용 목록 밖이라 등록만 한 레코드 수 — 원천을 다시 읽어 언어를 재판정한 값과 같아야 함
         probs.append(f"ingest.qa_record_closure: records_language_register_only {lang!r} ≠ 원천에서 다시 판정한 값 {lang_want!r}")
@@ -499,9 +545,9 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
                          f"{census.get('errors', 0)}")
     if wo != census["without"]:
         probs.append(f"ingest.qa_record_closure: qa_records_without_output {wo} ≠ 원천에서 다시 센 값 {census['without']}")
-    if with_out + perr + stubs + hist + oos + ro + (lang or 0) + (wo or 0) != records or meas.get("ingest.records_read") != records:
+    if with_out + perr + stubs + hist + oos + ro + (lang or 0) + (wo or 0) + declared != records or meas.get("ingest.records_read") != records:
         probs.append(f"ingest.qa_record_closure: 낸 레코드 {with_out} + 파싱 실패 {perr} + 스텁 {stubs} + 연혁 판 {hist} "
-                     f"+ 범위 밖 {oos} + 등록만 {ro} + 언어 등록만 {lang or 0} + 아무것도 내지 않음 {wo} ≠ 원천 레코드 {records}(records_read "
+                     f"+ 범위 밖 {oos} + 등록만 {ro} + 언어 등록만 {lang or 0} + 아무것도 내지 않음 {wo} + 선언한 제외 {declared} ≠ 원천 레코드 {records}(records_read "
                      f"{meas.get('ingest.records_read')})")
 
 
@@ -517,6 +563,10 @@ def _id_rule(params: Any, raw: dict[str, dict[str, Any]], recs: list[dict[str, A
         src = m["src"]
         if params.adapter in mrc016.SHAPES:
             want = unicodedata.normalize("NFC", str(src.get("question_id"))).strip()
+        elif params.adapter in ("json_qa_records", "dialogue_records"):   # 판 16: 원천 id 의 조합 — 값은 qa_item_closure 가 원천에서 다시 지은 id 와 대조하므로 여기서는 id 모양만
+            want = m["src_item_id"]
+        elif params.adapter == "bench_items":   # 판 13(§18.3 ③): <rel>:<원천 ID 또는 위치> — 값은 qa_item_closure 가 원천에서 다시 지은 id 와 대조하므로 여기서는 id 모양만(겹침 접미사 허용)
+            want = m["src_item_id"]
         elif params.adapter in hfdata.HF_ADAPTERS:   # 판 9 §14.2 ②③ — 원천 ID(oasst2·nemotron) 또는 <rel>:<위치>(없는 어댑터)
             from . import hfflow
 
@@ -548,6 +598,10 @@ _SELF_INTRO = re.compile(r"(?i)(I am|I'm) (ChatGPT|Claude|Gemini|Bard)\b|(traine
 _THINK_ADAPTERS = {"oasst2", "hf_sft_pairs", "hf_sft_chat", "square", "nemotron_safety"}
 
 
+_PREFIX_LINE = re.compile(r"답변.*['\"“‘][^'\"”’]*['\"”’].*(?:시작|붙|달아|작성|넣어)")
+_PREFIX_QUOTE = re.compile(r"['\"“‘]([^'\"”’]*)['\"”’]")
+
+
 def _unclosed_think(text: str) -> bool:
     opens = [m.start() for m in re.finditer("<think>", text)]
     closes = [m.start() for m in re.finditer("</think>", text)]
@@ -571,6 +625,16 @@ def _markers_indep(adapter: str, r: dict[str, Any]) -> set[str]:
             out.add("last_turn_review_rejected")
         if any(_SELF_INTRO.search(t) for t in asst):
             out.add("forbidden_self_intro_regex")
+    if adapter == "json_qa_records" and r["kind"] in ("free", "boolean") and "label_id" in src:   # 국가기록물 QA 기록만(src.label_id) — 민원 등은 질문 글에 따옴표가 있어도 접두 지시가 아님   # 판 16(D2-0277 ⑦): 접두 지시 — 지시 줄의 첫 따옴표 접두를 답 머리와 대조(기록만으로 다시 정함)
+        shown = a.get("label") if r["kind"] == "boolean" else a.get("text")
+        for ln in (p.get("instruction") or "").split("\n"):
+            qm = _PREFIX_QUOTE.search(ln) if _PREFIX_LINE.search(ln) else None   # 출력 조건 줄만 — 「답변 … 앞/시작 … 붙여/작성/넣어」 꼴(과제 글의 따옴표는 접두 조건이 아님)
+            if qm:
+                if not unicodedata.normalize("NFC", shown or "").lstrip().startswith(unicodedata.normalize("NFC", qm.group(1)).strip()):
+                    out.add("output_prefix_unmet")
+                break
+    if adapter == "json_qa_records" and r["kind"] == "free" and "label_id" in src and src.get("task") == "yes_no" and isinstance(a.get("text"), str) and a["text"].strip():
+        out.add("polarity_undetermined")   # 예/아니오 과제 파일의 free 기록 = 극성을 못 정한 것(boolean 이었으면 kind 가 boolean)
     if adapter == "nemotron_safety":
         ps, rs = src.get("prompt_label_source"), src.get("response_label_source")
         if src.get("reconstruction_id_if_redacted") is not None or p.get("question") is None:
@@ -620,15 +684,21 @@ def _triage_recheck(params: Any, raw: dict[str, dict[str, Any]], docs: dict[str,
                 fl.add("answer_missing")
             elif not a["spans"]:
                 fl.add("span_relocate_failed")
-        if k == "choice":
+        if k == "choice" and params.adapter == "bench_items":   # 판 13(§18.3): 정답 자리가 없으면(choice_index = null) answer_not_in_options — answer_missing 이 아님
+            ci = a["choice_index"]
+            if not (isinstance(ci, int) and 0 <= ci < len(p["options"]) and a["text"] == p["options"][ci]["text"]):
+                fl.add("answer_not_in_options")
+        elif k == "choice":
             if _empty(a["text"]) or not p["options"]:
                 fl.add("answer_missing")
             elif a["text"] not in [o["text"] for o in p["options"]]:
                 fl.add("answer_not_in_options")
+        if k == "prompt_only" and params.adapter == "bench_items" and not a["labels"]:   # 판 13: 채점 재료(루브릭·제약 이름)가 비면
+            fl.add("answer_missing")
         if k == "unanswerable" and r["metadata"]["src"].get("answer_start") is not None and not a["plausible_spans"]:
             fl.add("span_relocate_failed")
-        if any(e.get("start") is None for e in r["evidence"]):
-            fl.add("evidence_unlocated")
+        if any(e.get("start") is None and not (params.adapter == "bench_items" and e.get("src_field") == "supporting_precedents") for e in r["evidence"]):
+            fl.add("evidence_unlocated")   # 판 13(§18.3 ⑧): 문항과 함께 배포된 근거(찾을 지문 문서가 없음)는 표식을 붙이지 않음
         if dr is not None:
             if not dr["resolved"]:
                 fl.add("doc_ref_unresolved")

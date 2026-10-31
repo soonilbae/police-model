@@ -47,6 +47,9 @@ spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시�
 | `hf_square` | SQuARe 민감 질문·응답 | `rows:500` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_square --sample rows:500` |
 | `hf_nemotron_safety_ko` | Nemotron 안전 라벨 한국어 | `rows:2000` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source hf_nemotron_safety_ko --sample rows:2000` |
 
+- **「이 예상은 표본이 작아 믿기 어렵습니다」(판 15, D2-0276)**: 표본에서 읽은 행이 1,000 미만이거나 변하는 몫(단계 시간 − 고정 몫)이 1초 미만이면 끝 화면 예상 줄 아래에 이 한 줄이 붙고 상태 파일 `run_estimate.reliable` 이 `false` 입니다(값은 숨기지 않음). 평가 자료 9행은 전체가 1분 안팎이라 늘 이 표시가 붙는 것이 정상입니다.
+- 환산 실측 대조(2026-10-30, 이 기계, 권장 표본 → 끝 화면 예상 ÷ 전체 실측; **전체 실측은 13원천을 한꺼번에 돌린 시간이라 부하가 섞임**): oasst2 0.89 · smoltalk2 0.76 · yisang_stem_code 0.88 · KoBBQ(평가) 0.81 — ±30% 안. 
+  **이 원천의 예상은 믿기 어려움 — 실측**: FineWeb-2 1.35(환산 19,513초 대 14,481초) · FineMath 1.50(10,353 대 6,908) · FineWeb-Edu 1.51(14,034 대 9,286) — 권장 표본에서 +35~51% 과대; magpie 0.69(47.8초 대 69.1초) · square 0.64(55.2 대 86.5) — 표본을 6배 키워도 환산이 약 50초로 같아 표본 크기가 아니라 부하가 섞인 전체 실측 쪽 문제로 보임(부하 없는 전체 실측 없음). 이 다섯은 끝 화면 예상을 참고로만 보세요(결정 D2-0276: 식을 더 고치지 않고 고정 표시).
 - `--sample` 꼴: `files:<N>`(파일 N 개) · `fraction:<p>`(파일 비율, 0 초과 1 이하) · `rows:<M>`(모든 파일에서 앞 M 행) · `files:<N>,rows:<M>` · `fraction:<p>,rows:<M>`. oasst2 는 대화 나무가 끊기므로 `rows:` 를 받지 않습니다(`files:` 만).
 - **표본 산출물은 다음 단계의 입력이 될 수 없습니다** — 정제(prep) 같은 다음 단계를 전체로 돌리면 「입력이 표본」으로 멈춥니다. 표본과 전체 결과는 내용이 달라 서로 재사용되지 않습니다.
 - 표본 실행의 기록은 `<output>/_runs/register/<원천 키>/status.sample.json`(전체 실행의 `status.json` 을 덮지 않음). 산출물은 같은 `<output>/ingest/<이름>/` 아래 따로 생깁니다.
@@ -68,6 +71,91 @@ spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시�
   끝 화면의 「언어 거름 … 등록만」에 합쳐지고 자세한 셈은 `ingest.qa_language_script`(판정·글자 없음·기준 미달·낸 수)입니다. 라틴 글자를 쓰는 다른 언어는 가르지 못합니다.
 - 언어 물려받기(`hf_smoltalk2_qwen3`): 언어 칸이 없는 하위(aya)는 첫 사용자 발화가 Aya 질문과 글자 그대로(NFC) 같으면 Aya 의 언어를 물려받아, 그 값 전부가 허용 언어 안일 때만 기록을 냅니다(일치가 없으면 등록만).
   끝 화면의 「언어 거름 — 허용 언어 밖이라 등록만: N건」이 그 수이고, 자세한 셈은 qa 산출물 `measures.json` 의 `ingest.qa_language_index` 입니다.
+
+## AI Hub 문서 원천 넷·등록만 원천 둘·경찰 문서 셋(계약 판 14 묶음 A, ingest.md §19)
+
+어댑터 `json_records`(문서 모양 셋 — 파일의 최상위 꼴과 첫 레코드 키로 `info_list_contents`·`array_text`·`paragraph_sentences` 를 고름, 표 밖이면 `input_schema_mismatch` 로 멈춤 —
+표본 실행에서도 location 의 **모든 파일**의 머리를 훑음)·`register_files`(raw 만 — RLHF·114)는 원천 이름 없이 모양·파라미터로만 가릅니다. 문서는 방언 raw(원문 NFC 그대로)로 `text` 만 냅니다.
+**`json_records` 는 표본 전용으로 잠겨 있습니다**(판 11 과 같은 장치, 사람 확인 대기 Q2-134 (마)): 표본 → 사람이 보고 → 「진행」(승인 값) 뒤에만 전체 실행. `register_files`(RLHF·114)는 잠금 밖입니다(D2-0275 ⑧ — 읽지 않고 등록만).
+표본의 `files:`·`fraction:` 은 **location 의 glob 마다 따로** 적용합니다(glob 마다 경로 해시 순 앞 N, 최소 1 — 실제 고른 수는 raw 산출물 `ingest.sample.by_glob`). `rows:M` 은 고른 파일마다 앞 M 레코드(JSON 은 파일 전체를 파싱하므로 읽기 시간은 파일 크기에 비례 — 끝 화면의 「전체 실행 예상」은 읽기 몫을 바이트 비로, 문서 짓기 몫을 행 비로 따로 환산합니다).
+
+| 원천 키 | 어댑터·모양 | 권하는 `--sample` | 명령(저장소 루트에서 그대로) |
+|---|---|---|---|
+| `aihub_121_corpus` | `json_records` · `info_list_contents` | `files:20,rows:150` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_121_corpus --sample files:20,rows:150` |
+| `aihub_pes2o` | `json_records` · `array_text` | `files:2,rows:500` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_pes2o --sample files:2,rows:500` |
+| `aihub_gutenberg` | `json_records` · `array_text` | `files:3,rows:20` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_gutenberg --sample files:3,rows:20` |
+| `aihub_books` | `json_records` · `paragraph_sentences` | `files:12,rows:100` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_books --sample files:12,rows:100` |
+| `aihub_rlhf` | `register_files`(등록만) | `files:1` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_rlhf --sample files:1` |
+| `aihub_114` | `register_files`(등록만) | `files:200` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source aihub_114 --sample files:200` |
+| `police_whitepaper` | `police_pdf`(등록만) | `files:3` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source police_whitepaper --sample files:3` |
+| `police_offense_directive` | `police_pdf`(등록만) | `files:3` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source police_offense_directive --sample files:3` |
+| `police_journal` | `police_pdf`(등록만) | `files:10` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source police_journal --sample files:10` |
+
+- RLHF 는 location 이 단일 파일 glob 넷 + 디렉터리 glob 둘이라 glob 마다 N 개를 고르면 `files:4` 는 10/10 파일(실질 전체 표본 → 승인 값 필요)입니다. `files:1`(6/10) 또는 `files:2`(8/10)를 쓰세요.
+- 121: 증강 유형(`config replay.augmentation_types_allowed`, 추천 `["None"]`) 밖 파일은 **등록만**(raw `register_only`) — 표본에 원본이 적게 잡히는 것이 정상입니다. 파일 이름 증강 번호(`XXnn-AA-BB.json` 의 AA)와 `dataset_info.augmentation_type` 이 다르면 그 파일은 읽지 못한 것으로 셉니다.
+  위키문헌 판결 제목(사건번호 꼴) 문서는 문서로 내지 않고(`records_without_output`, 셈은 text 산출물 `logs/render_stats.json` 의 `title_case_excluded`).
+- 구매도서: 번호 묶음 문단 중 **이 실행이 등록한** `unscramble` 파일에 같은 글이 있는 문단은 문서로 내지 않고 장부 `ingest.ledger.records_excluded.duplicate_record` 로 셉니다(표본이면 고른 파일·읽은 행끼리만 맞춰 봄).
+- 같은 id 가 겹치는 말뭉치(구텐베르크 등)는 원천 순서로 둘째부터 `:2`… 접미사(`ingest.doc_id_collisions_resolved`).
+
+## AI Hub QA·RAG·기록물·대화·MRC 열한 원천(계약 판 16 묶음 B, ingest.md §19)
+
+어댑터 셋: `json_qa_records`(QA 모양 여덟 — 민사·회의록·민원 상담·요약·RAG 청크·국가기록물 말뭉치/QA/유해질의, 회의 메타와 초안 txt 는 등록만)·`dialogue_records`(기술과학 멀티세션·지식검색·공감형 대화)·
+`mrc_paragraphs`(금융·법률 MRC 151 — `mrc016`·`news_mrc` 와 같은 읽기, 표 문항은 `context` + `tbs[].table` 기준). 원천 이름을 코드에 두지 않고 파일의 최상위 꼴 + 레코드 키 + 경로·파일 이름 규칙 + 파라미터로만 가릅니다.
+셋 모두 raw·text·qa 를 내고(지문이 없는 원천의 text 는 빈 산출물), **표본 전용으로 잠겨 있습니다**(판 11 과 같은 장치 — 표본 → 사람이 보고 → 「진행」 승인 값 뒤에만 전체 실행).
+표본의 `files:`·`fraction:` 은 location 의 glob 마다 따로 적용하고, 표본 실행에서도 location 의 **모든 파일**의 머리를 훑어 모양이 표 밖이면 `input_schema_mismatch` 로 멈춥니다.
+
+이 열한 run 은 진짜 `recipes/police` 에 풀려 있습니다(계약 D2-0277 — 승인 대기: 표본 → 사람이 보고 → 「진행」).
+
+| 원천 키 | 어댑터·모양 | 권하는 `--sample` | 실표본 결과(2026-10-30, 이 기계) |
+|---|---|---|---|
+| `aihub_civil` | `json_qa_records` · 민사(instruction_sentences) | `files:200` | 200파일/90,118 → 기록 200·지문 200 |
+| `aihub_mrc151` | `mrc_paragraphs` | `files:3,rows:300` | 6파일/10, 1,800행/59,186 → 기록 6,364·지문 1,800 (표 문항 3,000 모두 구간 확인) |
+| `aihub_rag` | `json_qa_records` · RAG 청크(chunk_qa) | `files:3,rows:200` | 3파일/119, 600행 → 기록 49,224·청크 12,306 |
+| `aihub_tech_multisession` | `dialogue_records` · session_dialog | `files:200` | 200파일/54,049 → 대화 200·참조 문서 941(출현 962 — 같은 문서 한 벌로 접음 21) |
+| `aihub_assembly` | `json_qa_records` · 회의록(meeting_qa) | `files:200` | LAB 200 + SLAB 200(등록만) /51,460 → 기록 200·지문 200 |
+| `aihub_civil_complaint` | `json_qa_records` · 상담(consultation_instructions) | `files:200` | 600파일(glob 셋 × 200)/119,182 → 기록 600·상담 문서 580 |
+| `aihub_public_complaint` | 같음 | `files:200` | 600파일/112,234 → 기록 600·상담 문서 583 |
+| `aihub_summary_report` | `json_qa_records` · 요약(report_summaries) | `files:200` | 200파일/165,071 → 기록 400(summary1 200·summary2 105·summary3 95)·지문 200 |
+| `aihub_knowledge_dialog` | `dialogue_records` · flat_utterances | `files:200` | 400파일(TL·VL × 200)/16,449 → 대화 400 |
+| `aihub_empathy_dialog` | 같음 | `files:200` | 400파일/28,638 → 대화 400 |
+| `aihub_national_archives` | `json_qa_records` · 말뭉치·QA·유해질의 | `files:5,rows:200` | 19파일/51,731(glob 다섯 × ≤5) → 기록 805·문서 805, 초안 txt 5 등록만 |
+
+- 명령: `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source <키> --sample <표본>`.
+- 한 파일이 한 레코드인 원천(민사·멀티세션·회의록·요약·지식·공감 대화)은 읽은 행이 1,000 개를 넘어야 끝 화면 시간 예상을 믿을 수 있습니다(위 권장 표본은 200~600행이라 「믿기 어렵습니다」가 붙음).
+  시간 예상이 필요하면 `files:600`(지식·공감은 `files:600` = 1,200행)처럼 키우세요. 정확성 확인용이면 위 권장 표본으로 충분합니다.
+- 문서 id 의 주인: 같은 키(상담 `기관:상담번호`·판결문 `doc_id`·기술 참조 `documentID` …)를 여러 행이 가리키면 **본문이 같으면 한 벌**(첫 출현 행이 씀), 본문이 다르면 둘째부터 `:2`… 접미사.
+- 민사 법령 14파일은 `info.doc_id` 가 없고 문장 목록이 글 하나라서 법령 이름(`statute_name`)을 문서 키로, 글 하나를 그대로 문서로 냅니다.
+- 상담 본문의 `_x000D_` 는 줄바꿈으로, 마스킹 태그 오타(`<NANE>` 등 여섯)는 바른 태그로 바꾸고 바꾼 횟수는 text 산출물 `logs/render_stats.json` 에 셉니다.
+- 지식검색 대화의 참조문은 config `qa.knowledge_dialog_reference_text`(`include` | `exclude_until_rights_confirmed`)를 `reference_text` 로 받아 `include` 일 때만 발화의 `refs[].text` 로 싣습니다(문서로 내지 않음). `reference_date`(엑셀 일련번호)는 ISO 날짜로 바꿔 `metadata.src.reference_dates` 에.
+- 국가기록물: 예/아니오 과제 파일의 답에서 지시가 건 출력 접두(「답변 : 」 류)와 「정답 :」·「답변 :」 꼬리표를 뗀 첫 말이 긍정(네·예·응·그래·그럼·물론·그렇다·맞아 …)이면 `boolean`(yes), 부정(아니·아뇨·아닙니다·그렇지 않 …)이면 no,
+  못 정하면 `free` 로 싣고 원래 과제 이름을 `metadata.src.task` 에 남깁니다(전 원천 18,000 중 못 정한 것 107 ㉠ — 스캔의 옛 규칙은 1,859). 출력 조건이 따옴표 접두를 걸었는데 답이 그 접두(첫 따옴표)로 시작하지 않으면 표식 `output_prefix_unmet`(표시만 —
+  45,000 중 1,853 ㉠ = 스캔 기준선과 같음). 초안 txt 는 하위 `harmful_draft` 로 등록만(`out_of_scope_subsets`).
+- 요약·레포트: 원천에 지시 글이 없어 `prompt.instruction` 은 비어 있고(하위 summary1~3 이 과제 종류), 지문이 풀린 요약은 질문·지시가 없어도 `prompt_missing` 이 아닙니다.
+- 회의록: `context_summary`·`context_learn` 은 기록으로도 `metadata.src` 로도 옮기지 않고 글자 수만 text 산출물 `ingest.unrendered_source_chars` 에 셉니다.
+- 151: 표 문항(`tableqa`)의 `answer_start` 는 `context` 뒤에 표 HTML 을 이어 붙인 문자열 기준이라(§4.5 ⑥) 지문 문서 본문도 그 문자열을 렌더한 것입니다. 표본에서 `span_relocate_failed` 가 0 건인지 보세요.
+- RAG 전체(점검 로그 `work/ingest-n/de/prof_aihub_rag.json` ㉡ 의 248,032행 → QA 3,276,232건)는 qa 병합이 기록을 메모리에 모읍니다(표본 49,224건에서 qa 단계 최대 RSS 0.85 GB ㉠, 이 기계 503 GB).
+
+## 평가 자료 9행(경찰시험 기출 두 행 + 외부 벤치 7) — 어댑터 `bench_items`(계약 판 13)
+
+시험 문항을 반입한 원천입니다(학습 재료가 아님 — 권리 train = deny). 어댑터가 원천 이름 없이 **파일의 열 집합**으로 모양(일곱 가지)을 고르고, 문항 파일은 json·jsonl·parquet 입니다.
+기출 JSON 은 파이썬식 삼중 따옴표가 섞여 엄밀한 JSON 이 아니라 이 어댑터만 그 한 가지를 고쳐 읽고(원본은 그대로, 고친 파일·글 수는 `ingest.json_repairs`), 시험지·정답 PDF 는 원본 목록에만 등록합니다(문항 0).
+**표본 전용 잠금은 걸지 않았습니다**(전체가 수 초~수십 초 — 그래도 표본 → 사람이 보고 → 「진행」). **경찰시험 2026 시행분(`polqa_v1_heldout`)은 최종 보존 후보라 문항 글을 화면·보고서에 싣지 않고 수·id·해시만 봅니다.**
+
+| 원천 키 | 권하는 `--sample` | 명령(저장소 루트에서 그대로) |
+|---|---|---|
+| `polqa_v1` | `files:2,rows:20` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source polqa_v1 --sample files:2,rows:20` |
+| `polqa_v1_heldout` | `files:2,rows:20` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source polqa_v1_heldout --sample files:2,rows:20` |
+| `bench_kbl` | `files:4,rows:20` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kbl --sample files:4,rows:20` |
+| `bench_kcl` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kcl --sample rows:50` |
+| `bench_kobbq` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kobbq --sample rows:50` |
+| `bench_kosimpleqa` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kosimpleqa --sample rows:50` |
+| `bench_kmmlu_redux` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kmmlu_redux --sample rows:50` |
+| `bench_kmmlu_pro` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_kmmlu_pro --sample rows:50` |
+| `bench_koifeval` | `rows:50` | `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source bench_koifeval --sample rows:50` |
+
+- 산출물은 raw(원본 목록)·text(지문 문서 — 지문 열이 없는 원천은 빈 산출물)·qa(문항 기록). 문항 하나 = 기록 하나(보기 고르기는 `kind = choice`, 정답 위치가 보기 글자에 없으면 `answer_not_in_options` 로 제외 표시).
+- 전체 크기(㉠ 2026-10-30 이 기계 실측, 임시 폴더 전체 실행): 문항 92,675·지문 문서 기출 342+82·KBL 288·KoBBQ 78,848. KoBBQ 가 가장 커서 약 70초·상주 메모리 약 2.2 GB(사후 검사가 원천을 독립 사본으로 다시 읽음).
+- 평가용 목록(보존 ID)은 pbench `ids` 가 이 기록을 받아 `id-registry-eval-v0` 로 고정합니다(`docs/tools/pbench.md` §16).
 
 ## 결과를 볼 곳
 

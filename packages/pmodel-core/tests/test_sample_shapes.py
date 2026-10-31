@@ -179,3 +179,77 @@ def test_extrapolation_compares_only_axes_with_a_key():
     # 축 키가 하나도 없으면 조용히 통과하지 않고 한 줄
     out = config.extrapolation_alerts("demo", {"demo.extrapolated_full": {"basis": "x"}}, f, factor=2.0)
     assert len(out) == 1 and out[0].startswith("대조하지 못함")
+
+
+# ── [compat] compatible_from (ingest.md §20.3 1단계) ──────────────────────────────
+
+def _decl(tmp_path, compat: str, cv: int = 3):
+    from pmodel_core import spec
+    (p := tmp_path / "tool.toml").write_text(f'[tool]\nname = "t"\ncommands = ["c"]\ncontract_version = {cv}\n{compat}', encoding="utf-8")
+    return spec.load_tool(p)
+
+
+def test_compat_declaration(tmp_path):
+    assert _decl(tmp_path, "").compatible_from is None and not _decl(tmp_path, "").problems          # 없으면 지금과 같음
+    d = _decl(tmp_path, "[compat]\ncompatible_from = 2\n")
+    assert d.compatible_from == 2 and not d.problems
+    assert _decl(tmp_path, "[compat]\ncompatible_from = 3\n").compatible_from == 3                     # 자기 판과 같음 = 호환 없음과 같은 뜻, 허용
+    for bad in ("compatible_from = 4", "compatible_from = 0", 'compatible_from = "2"', "compatible_from = 2.0", "compatible_from = true",
+                "compatible_from = 2\nextra = 1", ""):
+        d = _decl(tmp_path, f"[compat]\n{bad}\n")
+        assert d.compatible_from is None and any("[compat]" in x for x in d.problems), bad
+
+
+def _comp(cv, **kw):
+    return {"rules": 1, "stage": "s", "run_id": "r", "tool": "t", "tool_version": f"v{cv}", "contract_version": cv, "command": "c",
+            "source_digest": f"d{cv}", "params": {"a": 1, "rights": {"x": "y"}}, "inputs": {"i": "c1"}, **kw}
+
+
+def test_compat_why():
+    d = SimpleNamespace(compatible_from=2)
+    why = runner._compat_why(d, _comp(2), _comp(4))
+    assert why == "끝남(호환 — 계약 판 2 산출물, 지금 판 4 와 같은 출력 규칙)"
+    assert runner._compat_why(d, _comp(4), _comp(4)) is not None                                           # 같은 판(코드만 다름도 호환)
+    assert runner._compat_why(d, _comp(1), _comp(4)) is None                                               # 옛 판이 compatible_from 보다 낮음 = 출력 규칙이 다름
+    assert runner._compat_why(SimpleNamespace(compatible_from=None), _comp(2), _comp(4)) is None           # [compat] 없는 도구는 지금처럼
+    assert runner._compat_why(d, _comp(5), _comp(4)) is None                                               # 더 새 판의 산출물은 호환으로 보지 않음
+    for key, val in (("params", {"a": 2, "rights": {"x": "y"}}), ("inputs", {"i": "c2"}), ("command", "z")):
+        assert runner._compat_why(d, _comp(2, **{key: val}), _comp(4)) is None, key                       # params·inputs·rights 가 다르면 낡음
+    assert runner._compat_why(d, _comp(2, params={"a": 1, "rights": {"x": "n"}}), _comp(4)) is None
+
+
+# ── record_exclusions (ingest.md §21 — 꼴만, 의미는 도구 precheck) ───────────────────
+
+GOOD = [{"id": "a.csv:1", "reason": "answer_conflict", "decision": "D2-0274", "pair": "a.csv:2"},
+        {"id": "a.csv:2", "reason": "duplicate_item", "decision": "D2-0274"}]
+
+
+def test_record_exclusions_shape():
+    from pmodel_core import config
+    assert "record_exclusions" in config.SOURCE_PASSTHROUGH and "record_exclusions" in config.SOURCE_ENTRY_KEYS
+    f = config._record_exclusions_problems
+    assert f("at", GOOD) == [] and f("at", []) == []
+    bad = {
+        "not a list": {"id": "x"},
+        "str items": ["x"],
+        "missing decision": [{"id": "x", "reason": "answer_conflict"}],
+        "missing id": [{"reason": "answer_conflict", "decision": "d"}],
+        "unknown key": [{**GOOD[0], "note": "z"}],
+        "bad reason": [{**GOOD[0], "reason": "other"}],
+        "reason not str": [{**GOOD[0], "reason": 3}],
+        "empty id": [{**GOOD[0], "id": ""}],
+        "id not str": [{**GOOD[0], "id": 7}],
+        "decision not str": [{**GOOD[0], "decision": None}],
+        "pair not str": [{**GOOD[0], "pair": 5}],
+    }
+    for name, val in bad.items():
+        out = f("at", val)
+        assert out and all(x.startswith("at: record_exclusions") for x in out), (name, out)
+    assert f("at", [{**GOOD[0], "reason": "other"}, "x"]).__len__() == 2          # 원소마다 따로 알림
+
+
+def test_record_exclusions_checked_on_source_entry(tmp_path):
+    import test_rules7 as t7
+    assert t7._check(tmp_path, t7.REVIEW + 'record_exclusions = [{ id = "a:1", reason = "answer_conflict", decision = "D2-0274" }]\n') == []
+    probs = t7._check(tmp_path, t7.REVIEW + 'record_exclusions = [{ id = "a:1", reason = "nope", decision = "D2-0274" }]\n')
+    assert any("record_exclusions[0].reason" in x for x in probs), probs

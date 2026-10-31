@@ -275,7 +275,7 @@ def _sources(recipe_dir: Path) -> dict[str, Any]:
 
 SOURCE_PASSTHROUGH = ("attachments", "join", "origin_method", "origin_model", "qa_id_fields", "out_of_scope_subsets",
                       "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "split_index",
-                      "meta_index", "language_index", "language_script_subsets")   # 판 11 language_index(§16.4)·판 12 language_script_subsets(§17.5) — spine config.SOURCE_PASSTHROUGH 와 같은 목록(사본)
+                      "meta_index", "language_index", "language_script_subsets", "record_exclusions")   # 판 11 language_index(§16.4)·판 12 language_script_subsets(§17.5)·판 15 record_exclusions(§21.1) — spine config.SOURCE_PASSTHROUGH 와 같은 목록(사본)
 
 
 def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: bool = False
@@ -418,7 +418,35 @@ SCREEN_RUN = {
     "register_only": "      등록만 — 문서·기록 0건(원본 목록에만 올림)",
     "language_register_only": "      언어 거름 — 허용 언어 밖이라 등록만: {n}건(기록을 내지 않고 원본 목록에만)",
     "sample_estimate": "      전체 실행 예상(표본에서 환산): 시간 약 {wall}초(후검사 포함, 기동·사전 점검 {fixed}초)",
+    "sample_estimate_unreliable": "      (이 예상은 표본이 작아 믿기 어렵습니다 — 읽은 행 {read}개·변하는 몫 {var}초. 원천별 권장 표본은 README 표)",
 }
+
+#: 판 15(D2-0276 §21.4) 하한 규칙 — 읽은 레코드가 이보다 적거나 변동 몫(단계 시간 − 고정 몫의 합)이 이보다 짧으면 예상이 믿기 어려움
+RELIABLE_MIN_RECORDS = 1000
+RELIABLE_MIN_VARIABLE_SECONDS = 1.0
+
+
+def estimate_basis(raw_dir: Path | None, *dirs: Path | None) -> tuple[int | None, float]:
+    """(표본의 읽은 레코드 수, 변동 몫 합 = Σ단계 max(단계 시간 − extrapolated_full.fixed_seconds, 0)) — measures.json 에서. 읽지 못하면 (None, 0)."""
+    read = None
+    var = 0.0
+    for d in (raw_dir, *dirs):
+        if d is None:
+            continue
+        try:
+            m = json.loads((d / "measures.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if d is raw_dir:
+            read = (m.get("ingest.sample") or {}).get("records_read")
+        ex = m.get("ingest.extrapolated_full")
+        if isinstance(ex, dict):
+            var += max(float(m.get("ingest.wall_seconds") or 0.0) - float(ex.get("fixed_seconds") or 0.0), 0.0)
+    return read, var
+
+
+def estimate_reliable(read: int | None, var: float) -> bool:
+    return read is not None and read >= RELIABLE_MIN_RECORDS and var >= RELIABLE_MIN_VARIABLE_SECONDS
 
 
 def sample_shape_text(sample: dict[str, Any] | None, typed: str | None = None) -> str:
@@ -464,6 +492,9 @@ def end_screen_lines(params: Any, raw_dir: Path | None, status_path: Path, typed
     fixed = ((status_doc or {}).get("timings") or {}).get("outside_stage_seconds")
     if params.sample and isinstance(ex, dict) and ex.get("wall_seconds") is not None and fixed is not None:
         lines.append(SCREEN_RUN["sample_estimate"].format(wall=round(ex["wall_seconds"]), fixed=round(fixed)))
+        if ex.get("reliable") is False:   # 판 15(D2-0276): 표본이 작아 예상을 믿기 어려움 — 값은 숨기지 않고 한 줄 덧붙임
+            read, var = estimate_basis(raw_dir, text_dir, qa_dir)
+            lines.append(SCREEN_RUN["sample_estimate_unreliable"].format(read=read if read is not None else 0, var=f"{var:.1f}"))
     return lines
 
 
@@ -489,12 +520,17 @@ def run_timings(res: Any, timings: dict[str, float], seconds: float, sampled: bo
         spent += (stage or 0.0) + (pc or 0.0)
         ex = m.get("ingest.extrapolated_full")
         if sampled and isinstance(ex, dict):
-            ex_wall += float(ex.get("wall_seconds") or 0.0) + (pc or 0.0) * float(ex.get("multiplier") or 1.0)
+            mult = float(ex.get("multiplier") or 1.0)
+            if ex.get("basis") == "bytes_parse_rows_build":   # 판 15: 후검사는 원천을 다시 통째로 읽으므로 짓기 몫(행 비) 배율이 아니라 바이트 비
+                br = float(((m.get("ingest.sample") or {}).get("byte_ratio")) or 0.0)
+                mult = 1.0 / br if br > 0 else mult
+            ex_wall += float(ex.get("wall_seconds") or 0.0) + (pc or 0.0) * mult
     fixed = round(max(0.0, seconds - spent), 1)
     out["outside_stage_seconds"] = fixed
     if not sampled:
         return out, None
-    return out, {"wall_seconds": round(fixed + ex_wall, 1)}
+    read, var = estimate_basis(res.raw_dir, res.text_dir, res.qa_dir)
+    return out, {"wall_seconds": round(fixed + ex_wall, 1), "reliable": estimate_reliable(read, var)}
 
 
 def failure_doc(state: str, failures: list[dict[str, Any]]) -> dict[str, Any]:

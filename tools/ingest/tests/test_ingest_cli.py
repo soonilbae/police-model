@@ -268,6 +268,9 @@ def _conditional_null(name: str, source: str) -> bool:
         "ingest.extrapolated_full",
         "ingest.records_register_only_excluded",
         "ingest.records_language_register_only",  # ⑨(계약 판 10): languages_allowed = null
+        "ingest.json_repairs",  # ⑫(계약 판 13): 어댑터가 bench_items 가 아니면 null
+        "ingest.qa_file_shapes",  # ⑫(계약 판 13)
+        "ingest.records_declared_excluded",  # 판 15(§21.2): record_exclusions 가 빔이면 null
     )
 
 

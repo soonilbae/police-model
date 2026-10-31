@@ -25,3 +25,6 @@
 - [ingest 회차 3 외삽 합격 2026-10-29](project_ingest_r3_extrap_accept.md) — T30 불합격 원인 4, 큰 표본 직접 추정(FineWeb-2 3.9h·YiSang 66~81GB), 판 11 회귀 통과
 - [ingest 회차 4 새 눈 점검 2026-10-29](project_ingest_r4_fresh_eyes.md) — FW2 평가 문항 620 문서·Nemotron REDACTED 970·사고 잘림·tulu 언어 구멍, contam 메모리 폭증 함정
 - [ingest 판 12 표본 점검 2026-10-29](project_ingest_r5_v12_sample_check.md) — 회귀·표식 독립 대조 통과, STEM 잘림 파일 편중, 승인 초안·precheck 통과
+- [ingest-n 21원천 프로파일 2026-10-30](project_ingest_n_profile.md) — 전부 반입됨·수 일치, 어댑터 미구현 14종, 119 표본 층화·replay 점경로·4 PDF pdf2md 산출물 없음
+- [ingest 13원천 전체 수집 점검 2026-10-30](project_ingest_r5_full_run_check.md) — 장부·표식·언어 거름 전부 일치, FW2 스팸 2.5%, 판 13 선언 변경으로 단독 postcheck 실패
+- [평가 자료 (가) 9행 표본 점검 2026-10-30](project_ga_bench_sample_check.md) — 전부 일치, KBL criminal2019=2020 복제, 외삽 8배 과대, pbench 표본 실행법

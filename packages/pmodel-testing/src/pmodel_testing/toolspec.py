@@ -33,6 +33,7 @@ DESIGN_TABLES = {
 #: 설계 §6.2 표본에는 없지만 도구 선언에 쓰인 표. 늘리려면 이유를 적는다.
 EXTRA_TABLES = {
     "adapters",  # ingest: 레시피에는 등록된 이름만(§6.6 코드 참조 금지) — 이름 목록의 정본
+    "compat",  # 산출물 호환(ingest.md §20, D2-0271): `compatible_from` 하나 — 더하기만인 판에서만 낮게 적고, 증거는 그 도구의 회귀 시험
 }
 REQUIRED_TOOL_KEYS = (
     "name",
@@ -70,6 +71,16 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
     t = doc.get("tool")
     if not isinstance(t, dict):
         return [*p, "[tool] 표가 없다"]
+    if "compat" in doc:
+        c, cv = doc["compat"], t.get("contract_version")
+        if not isinstance(c, dict) or set(c) != {"compatible_from"}:
+            p.append(f"[compat] 은 compatible_from 하나만 가진다(지금 {sorted(c) if isinstance(c, dict) else c!r})")
+        else:
+            v = c["compatible_from"]
+            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                p.append(f"[compat].compatible_from 은 1 이상의 정수(지금 {v!r})")
+            elif isinstance(cv, int) and not isinstance(cv, bool) and v > cv:
+                p.append(f"[compat].compatible_from({v}) 이 [tool].contract_version({cv}) 보다 큼")
     for k in REQUIRED_TOOL_KEYS:
         if k not in t:
             p.append(f"[tool].{k} 없음")

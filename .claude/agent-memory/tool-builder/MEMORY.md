@@ -28,3 +28,5 @@
 - [feedback-declared-measure-text-vs-impl.md](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보라
 - [project-ingest-v11-lock-and-index.md](project-ingest-v11-lock-and-index.md) — 승인은 같은 --out 표본만·색인은 job 으로(forkserver)·워커 수가 외삽 메모리를 바꿈·sources.toml 키는 spine strict
 - [project-ingest-v12-chunk-fail-and-full-sample.md](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 제출해야 취소가 섬·실질 전체 표본 거부가 단일 레코드 합성 fixture 를 깸
+- [project-ingest-v14-json-records.md](project-ingest-v14-json-records.md) — 판 14 묶음 A: 새 장부/표본 키가 기존 오라클 44건을 깸(회귀 아님 확인법)·잠금 배선은 config 키 선행·층화 표본 files:4 가 실질 전체·JSON 외삽 과대
+- [project-ingest-v16-qa-dialogue-mrc.md](project-ingest-v16-qa-dialogue-mrc.md) — 판 16 묶음 B: 실표본이 잡은 법령 14파일·151 표 ⑥, 행당 문서 여럿이면 text 부등식 깨짐, 지문 단위 셈, 합성 표본이 문서를 안 고르면 검사가 가림

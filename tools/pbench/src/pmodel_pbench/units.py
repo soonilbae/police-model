@@ -17,6 +17,8 @@ from typing import Any
 
 from . import _frame as F
 from . import articles
+from . import qaunits as QU
+from .params import REGROUP_KEYS
 
 #: 단위 규칙 표(doc_kind → 단위 열쇠 필드, metadata.src). 정본 이름은 sources.toml 의 id_fields(대조 시험 PB-13)
 UNIT_RULES: dict[str, str] = {
@@ -351,13 +353,28 @@ def take_sample(
     }
 
 
-def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result:
-    cutoff = cutoff_of(params.time_split_after)
+def build(
+    per_input: list[list[Doc]],
+    sources: list[str],
+    params: Any,
+    qa: list[list[QU.Rec]] | None = None,
+) -> Result:
+    """qa = 평가 전용 원천의 문항 기록(입력마다 한 목록, 계약 판 3 §16) — 없으면 판 2 까지와 똑같이 돈다."""
+    qa = qa or []
+    cutoff = cutoff_of(params.time_split_after) if params.time_split_after else 0
     all_docs = [d for docs in per_input for d in docs]
     sample = None
     fixed_at = fixed_rss = None
+    qtaken: set[str] | None = None
     if params.limit is not None:
         taken, sample = take_sample(all_docs, len(per_input), params, cutoff)
+        if qa:  # §16.4 표본: qa 입력도 입력마다 단위 열쇠 해시 순 앞 N + 묶음 바닥
+            qtaken, qfloor = QU.sample_take(
+                qa, params.limit, UF, tuple(k for k in params.regroup_keys if k in QU.QA_KEYS)
+            )
+            sample["units_in"] += sum(len(x) for x in qa)
+            sample["units_taken"] += len(qtaken)
+            sample["floor_added"] += qfloor
         fixed_at, fixed_rss = time.monotonic(), F.peak_rss_mb()
         docs = [d for d in all_docs if (d.input_idx, d.sample_key) in taken]
     else:
@@ -398,7 +415,7 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
             )
     police = {"statutes": 0, "items": 0}
     s = params.item_sampling
-    for d in docs:
+    for d in docs:  # 문서가 없으면(qa 만 입력) 돌지 않음
         if d.kind != "law_main":
             continue
         pol = is_police(d, s)
@@ -418,8 +435,15 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
                     "train_policy": "exclude_item",
                 }
             )
+    qa_units: dict[str, Any] | None = None
+    qa_ledger: dict[str, Any] = {}
+    if qa:
+        qunits, qa_units, qa_ledger = QU.build_units(qa, params, UF, qtaken)
+        units += qunits
     units.sort(key=lambda u: u["unit_id"])
-    counts = {r: 0 for r in ("time_split", "item_sample", "group_closure")}
+    counts = {r: 0 for r in (("time_split", "item_sample", "group_closure") if per_input else ())}
+    if qa:
+        counts.update({QU.REASON_EVAL: 0, QU.REASON_FINAL: 0})
     for u in units:
         counts[u["reason"]] += 1
     groups: dict[str, list[str]] = defaultdict(list)
@@ -439,6 +463,7 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
             "out": out,
             "dropped": {"not_a_unit_kind": nak, "not_selected": len(mine) - out - nak},
         }
+    by_input.update(qa_ledger)
     ledger = {
         "in": sum(v["in"] for v in by_input.values()),
         "out": sum(v["out"] for v in by_input.values()),
@@ -450,11 +475,19 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
     }
     by_source = dict.fromkeys(sorted(set(sources)), 0)
     by_policy = {"exclude_doc": 0, "exclude_item": 0}
+    by_kind = {"doc": 0, "item": 0, "record": 0}
     for u in units:
         by_source[u["source"]] = by_source.get(u["source"], 0) + 1
         by_policy[u["train_policy"]] += 1
+        by_kind[u["kind"]] += 1
     measures = {
-        "pbench.units": {"by_reason": dict(counts), "by_source": by_source, "by_policy": by_policy},
+        "pbench.units": {
+            "by_kind": by_kind,
+            "by_reason": dict(counts),
+            "by_source": by_source,
+            "by_policy": by_policy,
+        },
+        "pbench.qa_units": qa_units,
         "pbench.undated": date_st["undated"],
         "pbench.dangi_converted": date_st["dangi"] + date_st["dangi_out_of_range"],
         "pbench.date_out_of_range": date_st["out_of_range"] + date_st["dangi_out_of_range"],
@@ -481,25 +514,45 @@ def build(per_input: list[list[Doc]], sources: list[str], params: Any) -> Result
     )
 
 
-def read_inputs(inputs: list[F.Input]) -> tuple[list[list[Doc]], list[str]]:
+def read_inputs(
+    inputs: list[F.Input], qa_inputs: list[F.Input] | None = None
+) -> tuple[list[list[Doc]], list[str]] | tuple[list[list[Doc]], list[str], list[list[QU.Rec]]]:
+    """text 입력 → (문서 요약 목록, 원천). qa_inputs 를 주면 (…, 기록 요약 목록)을 더하고 원천에 qa 원천을 합침(계약 판 3)."""
     per_input, sources = [], []
     for i, inp in enumerate(inputs):
         docs = [summarize(r, i) for r in F.iter_shards(inp.dir / "documents")]
         per_input.append(docs)
         sources += sorted({d.source for d in docs})
-    return per_input, sources
+    if qa_inputs is None:
+        return per_input, sources
+    qa = QU.read_inputs(qa_inputs)
+    for recs in qa:
+        sources += sorted({r.source for r in recs})
+    return per_input, sources, qa
 
 
 def registry_header(
     params: Any, inputs: list[F.Input], sources: list[str], counts: dict[str, int]
 ) -> dict[str, Any]:
+    has_text = any(inp.role.startswith("text[") for inp in inputs)
+    has_qa = any(inp.role.startswith("qa[") for inp in inputs)
+    used = [
+        k
+        for k in REGROUP_KEYS
+        if k in params.regroup_keys
+        and ((has_text and k in USED_REGROUP_KEYS) or (has_qa and k in QU.QA_KEYS))
+    ]
     return {
         "version": REGISTRY_VERSION,
-        "purpose": PURPOSE,
+        # qa 만 입력인 run = 단위가 사람이 정한 권리·쓰임만으로 정해져 판정용 평가 문항 목록이 될 수 있음(§16.4). text 가 있으면 보존 규칙이 사람 확정 전 — 배선 판
+        "purpose": PURPOSE if has_text else "study",
         "rules_version": RULES_VERSION,
         "seed": params.seed,
-        "regroup_keys": [k for k in USED_REGROUP_KEYS if k in params.regroup_keys],
+        "regroup_keys": used,
         "sources": sorted(set(sources)),
-        "inputs": [{"role": "text", "content_id": inp.content_id} for inp in inputs],
+        "inputs": [
+            {"role": "qa" if inp.role.startswith("qa[") else "text", "content_id": inp.content_id}
+            for inp in inputs
+        ],
         "counts": dict(counts),
     }

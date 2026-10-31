@@ -246,3 +246,37 @@ def test_contract_version_matches_code_constant(td):
     assert found, f"{td.name}: src 에 CONTRACT_VERSION 상수가 없다(선언 {want} 와 대조 불가)"
     bad = [f"{f}:{ln} = {v!r}" for f, ln, v in found if v != want]
     assert not bad, f"tool.toml contract_version = {want} 인데 구현 상수가 다름: {bad}"
+
+
+# ── [compat](산출물 호환, ingest.md §20 / D2-0271) 선언 모양 ──
+def _toml_with_compat(compat):
+    doc = repo.load_toml(ROOT / "tools/ingest/tool.toml")
+    if compat is None:
+        doc.pop("compat", None)
+    else:
+        doc["compat"] = compat
+    return doc
+
+
+def test_compat_table_is_an_allowed_top_level_table_with_one_integer_key(registry):
+    td = ROOT / "tools/ingest"
+    cv = repo.load_toml(td / "tool.toml")["tool"]["contract_version"]
+    assert not toolspec.validate_tool_toml(_toml_with_compat({"compatible_from": cv}), td, registry, ROOT)
+    assert not toolspec.validate_tool_toml(_toml_with_compat(None), td, registry, ROOT), "없으면 지금 동작(호환 없음)"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"compatible_from": 10**6}, {"compatible_from": "12"}, {"compatible_from": True}, {"compatible_from": 0}, {"compatible_from": 12, "x": 1}, {}],
+    ids=["too_big", "string", "bool", "zero", "extra_key", "empty"],
+)
+def test_compat_table_bad_shapes_are_rejected(registry, bad):
+    probs = toolspec.validate_tool_toml(_toml_with_compat(bad), ROOT / "tools/ingest", registry, ROOT)
+    assert any("compat" in x for x in probs), probs
+
+
+def test_unknown_top_level_table_is_still_rejected(registry):
+    doc = _toml_with_compat(None)
+    doc["compatibility"] = {"x": 1}  # 오타 표는 계속 거부(compat 허용이 문을 열어 두지 않는다)
+    probs = toolspec.validate_tool_toml(doc, ROOT / "tools/ingest", registry, ROOT)
+    assert any("모르는 최상위 표" in x for x in probs), probs
