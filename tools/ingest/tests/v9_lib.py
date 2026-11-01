@@ -173,7 +173,12 @@ def _arts(out: Path, key: str, sample: dict | None = None) -> dict[str, Path]:
             continue
         lst = a[name]
         if len(lst) > 1:
-            lst = [d for d in lst if ((V3.read_resolved(d)[1].get("params") or {}).get("sample") or None) == (sample or None)]
+            lst = [
+                d
+                for d in lst
+                if ((V3.read_resolved(d)[1].get("params") or {}).get("sample") or None)
+                == (sample or None)
+            ]
         res[k] = G.one({name: lst}, name)
     return res
 

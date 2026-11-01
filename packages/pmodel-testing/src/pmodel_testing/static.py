@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import re
+import tomllib
 from pathlib import Path
 
 #: spine 은 분야 중립(설계 §3, D2-0046). 아래 어휘가 pmodel-core src 어디에든(주석·문자열·toml 포함) 나오면 실패.
@@ -147,12 +148,95 @@ def domain_terms(line: str) -> list[str]:
     return found
 
 
+#: 공용 타입 정의의 「사유 값 목록」 키 — 사람 결정(D2-0307)이 이 자리의 값(예: duty_precedent·annex_form)을 어휘 규칙
+#: 예외로 두었다. 예외는 아래 좁은 자리뿐이다(그 밖의 키·spine 코드·다른 타입의 주석은 그대로 잡는다).
+REASON_ENUM_KEYS = frozenset({"reason", "exclude_reason"})
+_TABLE_HEADER = re.compile(r"^\[([A-Za-z0-9_.\-]+)\]")
+_ENUM_TABLE = re.compile(r"^types\.([A-Za-z0-9_\-]+)\.enums$")
+_KEY_LINE = re.compile(r"^([A-Za-z0-9_\-]+)\s*=\s*\[")
+
+
+def _split_comment(line: str) -> tuple[str, str]:
+    """TOML 한 줄을 (코드부, 주석부) 로 가른다 — 따옴표 안의 # 는 주석이 아니다."""
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\" and quote == '"':
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#":
+            return line[:i], line[i:]
+        i += 1
+    return line, ""
+
+
+def _registered_reason_values(text: str) -> dict[str, set[str]]:
+    """types.toml 에서 타입별 사유 값 목록(enums.reason·enums.exclude_reason)의 값 집합. 못 읽으면 빈 dict."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+    out: dict[str, set[str]] = {}
+    for tname, spec in (data.get("types") or {}).items():
+        enums = spec.get("enums") if isinstance(spec, dict) else None
+        if not isinstance(enums, dict):
+            continue
+        for key in REASON_ENUM_KEYS:
+            vals = enums.get(key)
+            if isinstance(vals, list):
+                out.setdefault(tname, set()).update(v for v in vals if isinstance(v, str))
+    return out
+
+
+def _is_spine_types_toml(f: Path) -> bool:
+    return f.name == "types.toml" and f.parent.name == "spec"
+
+
+def _types_toml_hits(text: str) -> list[tuple[int, str, str]]:
+    """spec/types.toml 의 (줄 번호, 말, 줄) — 사유 값 목록 예외(D2-0307)를 뺀 것.
+
+    예외 둘(그 밖은 일반 규칙):
+      E1  `[types.<T>.enums]` 표 안의 `reason = [...]`·`exclude_reason = [...]` 줄 — 값 목록과 그 값을 풀어 쓴 뒤따르는 주석.
+      E2  `types.<T>` 와 그 하위 표 안의 `#` 주석에서, 같은 T 의 사유 값 목록에 실린 값 이름을 그대로 가리키는 말.
+    """
+    registered = _registered_reason_values(text)
+    table = ""
+    hits: list[tuple[int, str, str]] = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = _TABLE_HEADER.match(line)
+        if m:
+            table = m.group(1)
+        em = _ENUM_TABLE.match(table)
+        km = _KEY_LINE.match(line)
+        if em and km and km.group(1) in REASON_ENUM_KEYS:
+            continue  # E1
+        tname = table.split(".")[1] if table.startswith("types.") and table.count(".") >= 1 else ""
+        allowed = registered.get(tname, set())
+        code, comment = _split_comment(line)
+        for term in domain_terms(code):
+            hits.append((n, term, line))
+        for term in domain_terms(comment):
+            if term not in allowed:  # E2
+                hits.append((n, term, line))
+    return hits
+
+
 def domain_vocab_hits(src_dir: Path) -> list[str]:
     hits: list[str] = []
     for f in sorted(src_dir.rglob("*")):
         if not f.is_file() or "__pycache__" in f.parts or f.suffix not in TEXT_SUFFIXES:
             continue
-        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        text = f.read_text(encoding="utf-8")
+        if _is_spine_types_toml(f):
+            for n, term, line in _types_toml_hits(text):
+                hits.append(f"{f}:{n}: {term!r} — {line.strip()[:90]}")
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
             for term in domain_terms(line):
                 hits.append(f"{f}:{n}: {term!r} — {line.strip()[:90]}")
     return hits

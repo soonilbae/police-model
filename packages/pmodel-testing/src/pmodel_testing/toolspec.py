@@ -74,7 +74,9 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
     if "compat" in doc:
         c, cv = doc["compat"], t.get("contract_version")
         if not isinstance(c, dict) or set(c) != {"compatible_from"}:
-            p.append(f"[compat] 은 compatible_from 하나만 가진다(지금 {sorted(c) if isinstance(c, dict) else c!r})")
+            p.append(
+                f"[compat] 은 compatible_from 하나만 가진다(지금 {sorted(c) if isinstance(c, dict) else c!r})"
+            )
         else:
             v = c["compatible_from"]
             if not isinstance(v, int) or isinstance(v, bool) or v < 1:

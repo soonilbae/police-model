@@ -49,3 +49,7 @@
 - [feedback_run_end_screen_and_record_filters.md](feedback_run_end_screen_and_record_filters.md) — 끝 화면 문구=cli_ko [screen.run]+<도구>.sample 규약, ingest 운영 명령은 shim, 레코드 거름=등록만 확장, 외삽 단계별 식
 - [feedback_approval_lock_and_postcheck_timing.md](feedback_approval_lock_and_postcheck_timing.md) — 표본 전용 승인 잠금(어댑터 집합·기존 이름)·후검사 시간은 상태 파일·보정 순환 검증 피하기·결정 결과 먼저 재기
 - [feedback_per_record_marker_as_flag.md](feedback_per_record_marker_as_flag.md) — 기록 단위 새 표시는 record 칸 말고 triage_flags 확장(옛 승인 산출물 보호), 판정자 집합을 점검 id 목록과 맞대기
+- [feedback_wiring_new_run_pitfalls.md](feedback_wiring_new_run_pitfalls.md) — 새 run 배선: consumes 역할 이름=파라미터 이름(spine), config 새 키는 NEW_KEYS_SINCE_HEAD 시험, 승인 전 입력은 단계 전체 「막힘」
+- [feedback_config_value_frozen_by_split_test.md](feedback_config_value_frozen_by_split_test.md) — config 값 변경은 열쇠·status 불변이어도 cf1 시험(HEAD 단일 config 값 대조)이 막음 — 먼저 돌릴 것
+- [feedback_closure_edge_and_wiring_traps.md](feedback_closure_edge_and_wiring_traps.md) — 간선 추가·배선: 이음≠단위 열쇠, 사유 새 이름 금지, 재지 않는 칸 null, 승인 잠금은 derivation_key, 미승인 ref 하나=단계 막힘
+- [feedback_dictated_text_vs_ledger_tail.md](feedback_dictated_text_vs_ledger_tail.md) — 지시받은 상태 문구도 장부 끝 행·pmodel status 보다 늦을 수 있음 — 끝 행까지 보고 다르면 보고에 밝힘

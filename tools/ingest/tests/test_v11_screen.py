@@ -34,8 +34,12 @@ def _fields(s: str) -> set[str]:
 def test_t29_cli_ko_declares_the_two_new_sentences_with_declared_fields():
     run = _run_tmpl()
     assert _fields(run["language_register_only"]) == {"n"}
-    assert _fields(run["sample_estimate"]) == {"wall", "fixed"}, "판 12: 메모리 문구(peak_mb)가 사라짐"
-    assert "MB" not in run["sample_estimate"] and "메모리" not in run["sample_estimate"], "판 12: 예상 줄에 메모리가 없다(시간만)"
+    assert _fields(run["sample_estimate"]) == {"wall", "fixed"}, (
+        "판 12: 메모리 문구(peak_mb)가 사라짐"
+    )
+    assert "MB" not in run["sample_estimate"] and "메모리" not in run["sample_estimate"], (
+        "판 12: 예상 줄에 메모리가 없다(시간만)"
+    )
     assert "후검사 포함" in run["sample_estimate"]
 
 
@@ -45,7 +49,9 @@ def test_t29_product_copy_equals_cli_ko_toml_letter_for_letter():
     run = _run_tmpl()
     for key, text in cli.SCREEN_RUN.items():
         assert key in run, f"cli_ko.toml [screen.run] 에 {key} 가 없음"
-        assert text == run[key].rstrip("\n"), f"{key}: 사본과 cli_ko.toml 이 글자 그대로 같지 않음\n사본: {text!r}\ntoml: {run[key]!r}"
+        assert text == run[key].rstrip("\n"), (
+            f"{key}: 사본과 cli_ko.toml 이 글자 그대로 같지 않음\n사본: {text!r}\ntoml: {run[key]!r}"
+        )
     for key in ("language_register_only", "sample_estimate"):
         assert key in cli.SCREEN_RUN, f"제품 사본에 {key} 가 없음"
 
@@ -56,7 +62,10 @@ def _lang_line(n: int) -> str:
 
 
 def test_t29_language_line_in_a_full_run_equals_the_measure():
-    r = V.ok(W.run_cli("aya", over={"languages_allowed": ALLOWED}, tag="t29_full"), "Aya 전체 + 언어 목록")
+    r = V.ok(
+        W.run_cli("aya", over={"languages_allowed": ALLOWED}, tag="t29_full"),
+        "Aya 전체 + 언어 목록",
+    )
     n = V.measures(r, "qa")["ingest.records_language_register_only"]
     assert n == 3, f"합성 Aya 에서 목록 밖은 deu·fra·None 3행: {n}"
     want = _lang_line(n)
@@ -66,7 +75,15 @@ def test_t29_language_line_in_a_full_run_equals_the_measure():
 
 
 def test_t29_language_line_in_a_sample_run_equals_the_measure_of_the_sample():
-    r = V.ok(W.run_cli("aya", over={"languages_allowed": ALLOWED}, extra=("--sample", "files:1,rows:4"), tag="t29_s"), "Aya 표본 + 언어 목록")
+    r = V.ok(
+        W.run_cli(
+            "aya",
+            over={"languages_allowed": ALLOWED},
+            extra=("--sample", "files:1,rows:4"),
+            tag="t29_s",
+        ),
+        "Aya 표본 + 언어 목록",
+    )
     n = V.measures(r, "qa")["ingest.records_language_register_only"]
     assert n is not None
     assert _lang_line(n) in _out(r), f"기대 {_lang_line(n)!r}\n{_out(r)[-700:]}"
@@ -127,7 +144,9 @@ def _lines(sample, status_doc, **kw):
     from pmodel_ingest import cli
 
     params = SimpleNamespace(sample=sample, register_only=False)
-    return cli.end_screen_lines(params, None, Path("/x/status.sample.json"), None, status_doc=status_doc, **kw)
+    return cli.end_screen_lines(
+        params, None, Path("/x/status.sample.json"), None, status_doc=status_doc, **kw
+    )
 
 
 def test_t29_const_estimate_line_numbers_come_from_the_status_file_as_integers():
@@ -140,8 +159,14 @@ def test_t29_const_estimate_line_numbers_come_from_the_status_file_as_integers()
 
 def test_t29_const_no_estimate_line_for_a_full_run_or_without_status_values():
     doc = {"run_estimate": {"wall_seconds": 10.0}, "timings": {"outside_stage_seconds": 1.0}}
-    assert not [ln for ln in _lines(None, doc) if "전체 실행 예상" in ln], "전체 실행(sample 없음)에는 예상 줄이 없다"
-    assert not [ln for ln in _lines({"files": 1}, {"timings": {"outside_stage_seconds": 1.0}}) if "전체 실행 예상" in ln]
+    assert not [ln for ln in _lines(None, doc) if "전체 실행 예상" in ln], (
+        "전체 실행(sample 없음)에는 예상 줄이 없다"
+    )
+    assert not [
+        ln
+        for ln in _lines({"files": 1}, {"timings": {"outside_stage_seconds": 1.0}})
+        if "전체 실행 예상" in ln
+    ]
     assert not [ln for ln in _lines({"files": 1}, None) if "전체 실행 예상" in ln]
 
 
@@ -151,12 +176,24 @@ def test_t29_const_language_line_prefers_qa_over_text_and_zero_is_not_null(tmp_p
     qa, text = tmp_path / "qa", tmp_path / "text"
     qa.mkdir()
     text.mkdir()
-    (qa / "measures.json").write_text(json.dumps({"ingest.records_language_register_only": 0}), encoding="utf-8")
-    (text / "measures.json").write_text(json.dumps({"ingest.records_language_register_only": 5}), encoding="utf-8")
+    (qa / "measures.json").write_text(
+        json.dumps({"ingest.records_language_register_only": 0}), encoding="utf-8"
+    )
+    (text / "measures.json").write_text(
+        json.dumps({"ingest.records_language_register_only": 5}), encoding="utf-8"
+    )
     got = [ln.strip() for ln in _lines(None, None, qa_dir=qa, text_dir=text) if "언어 거름" in ln]
-    assert got == [_lang_line(0)], f"qa 값(0)이 아니라 text 값이 나오거나 0 을 null 처럼 생략함: {got}"
-    (qa / "measures.json").write_text(json.dumps({"ingest.records_language_register_only": None}), encoding="utf-8")
+    assert got == [_lang_line(0)], (
+        f"qa 값(0)이 아니라 text 값이 나오거나 0 을 null 처럼 생략함: {got}"
+    )
+    (qa / "measures.json").write_text(
+        json.dumps({"ingest.records_language_register_only": None}), encoding="utf-8"
+    )
     got2 = [ln for ln in _lines(None, None, qa_dir=qa, text_dir=text) if "언어 거름" in ln]
     print("qa null →", got2)
-    (text / "measures.json").write_text(json.dumps({"ingest.records_language_register_only": None}), encoding="utf-8")
-    assert not [ln for ln in _lines(None, None, qa_dir=qa, text_dir=text) if "언어 거름" in ln], "둘 다 null 인데 줄이 나옴"
+    (text / "measures.json").write_text(
+        json.dumps({"ingest.records_language_register_only": None}), encoding="utf-8"
+    )
+    assert not [ln for ln in _lines(None, None, qa_dir=qa, text_dir=text) if "언어 거름" in ln], (
+        "둘 다 null 인데 줄이 나옴"
+    )

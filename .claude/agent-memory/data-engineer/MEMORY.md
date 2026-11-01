@@ -28,3 +28,11 @@
 - [ingest-n 21원천 프로파일 2026-10-30](project_ingest_n_profile.md) — 전부 반입됨·수 일치, 어댑터 미구현 14종, 119 표본 층화·replay 점경로·4 PDF pdf2md 산출물 없음
 - [ingest 13원천 전체 수집 점검 2026-10-30](project_ingest_r5_full_run_check.md) — 장부·표식·언어 거름 전부 일치, FW2 스팸 2.5%, 판 13 선언 변경으로 단독 postcheck 실패
 - [평가 자료 (가) 9행 표본 점검 2026-10-30](project_ga_bench_sample_check.md) — 전부 일치, KBL criminal2019=2020 복제, 외삽 8배 과대, pbench 표본 실행법
+- [평가 자료 (가) 전체 실행 점검 2026-10-31](project_ga_full_run_check.md) — 전수 일치, 목록 판 2 001fb62dd3b3·92,602, 겹침 거짓 양성 1·기출 0
+- [ingest-n 전체 수집 점검 2026-10-31](project_ingest_n_full_run_check.md) — 20원천 장부·독립 셈 일치, books 가 2026 기출 적중(틀 표현 39자), de3 스크립트
+- [경찰 문서 3종 변환 표본 2026-11-01](project_police_pdf_conv_sample.md) — 수지 일치·표 칸 배정 결함·구판 2단 논문 공백·표본 판 외삽 오류
+- [경찰 문서 3종 변환 전체 판 2026-11-01](project_police_pdf_conv_full.md) — 수지·권리·재현 통과, kicj_report39 쪽크기 불일치·표 칸·psi221/222 646쪽 제외
+- [연구용 보존 목록 표본 2026-11-01](project_study_registry_sample.md) — 독립 재현 일치·직무 후보 305<500·전체 실행 시 판례 문서 약 2천 묶음 닫기, c3/c11 스크립트
+- [연구용 보존 목록 전체 판 2026-11-01](project_study_registry_full.md) — 목표 초과=묶음 닫기(계약대로)·counted_reserved 이름 오해·원천 사이 같은 사건 16쌍 갈라짐, d2/d4/d7/d13b
+- [연구용 보존 목록 새 표본 2026-11-01](project_study_registry_sample2.md) — §17.12 표본 전부 일치·group_id 174 이름 바뀜(016 지문)·전체 예측 40기록·status 낡은 승인 문제, de4
+- [연구용 보존 목록 새 전체 판 2026-11-01](project_study_registry_full2.md) — 4bfb6480419d 전수 재구현 일치·변경 3원인(+판례 문서 26)·재실행 바이트 같음, de5

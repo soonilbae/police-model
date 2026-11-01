@@ -269,12 +269,24 @@ def _summary_case() -> tuple[list[dict], list[dict]]:
 def test_summary_with_resolved_document_is_exempt_from_question_rule():
     recs, docs = _summary_case()
     rep = _run("civil", recs, docs)
-    assert not [x for x in rep.get("qa_record.required_fields", []) if "질문·지시가 모두 빔" in x], rep
+    assert not [
+        x for x in rep.get("qa_record.required_fields", []) if "질문·지시가 모두 빔" in x
+    ], rep
 
 
 SUMMARY_BREAKS = [
-    ("지문 문서가 제외됨", lambda recs, docs: docs[0]["metadata"].update(triage={"exclude_reason": "empty_body", "flags": ["empty_body"]})),
-    ("doc_ref 가 풀리지 않음", lambda recs, docs: recs[0].update(doc_ref={"doc_id": None, "src_key": "caseNo", "src_value": "X", "resolved": False})),
+    (
+        "지문 문서가 제외됨",
+        lambda recs, docs: docs[0]["metadata"].update(
+            triage={"exclude_reason": "empty_body", "flags": ["empty_body"]}
+        ),
+    ),
+    (
+        "doc_ref 가 풀리지 않음",
+        lambda recs, docs: recs[0].update(
+            doc_ref={"doc_id": None, "src_key": "caseNo", "src_value": "X", "resolved": False}
+        ),
+    ),
     ("지문 문서가 text 산출물에 없음", lambda recs, docs: docs.clear()),
     ("kind 가 summary 도 label 도 아님(free)", lambda recs, docs: recs[0].update(kind="free")),
 ]
@@ -285,7 +297,11 @@ def test_summary_exempt_negative(name, brk):
     """음성 대조: 예외 조건 하나라도 빠지면 「질문·지시가 모두 빔」."""
     recs, docs = _summary_case()
     brk(recs, docs)
-    hit = [x for x in _run("civil", recs, docs).get("qa_record.required_fields", []) if "질문·지시가 모두 빔" in x]
+    hit = [
+        x
+        for x in _run("civil", recs, docs).get("qa_record.required_fields", [])
+        if "질문·지시가 모두 빔" in x
+    ]
     assert hit, name
 
 
@@ -296,7 +312,9 @@ def test_new_flags_are_in_the_declared_enum_and_accepted():
     assert _run("civil", recs, docs) == {}
     recs[0]["triage"]["flags"] = ["output_prefix_unmeet"]
     rep2 = _run("civil", recs, docs)
-    assert "닫힌 목록 밖" in str(rep2.get("qa.enums")), "오타 표식이 통과함 — 닫힌 목록 검사가 빠졌다"
+    assert "닫힌 목록 밖" in str(rep2.get("qa.enums")), (
+        "오타 표식이 통과함 — 닫힌 목록 검사가 빠졌다"
+    )
 
 
 # ═══════════════════ 3. 오라클 음성 대조 — 일부러 깨뜨림 ═══════════════════

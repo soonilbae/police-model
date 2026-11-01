@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """spine 규모 상한 측정(D2-0046) — 넘으면 종료코드 1.
 
-- spine 줄 수: packages/pmodel-core/src/pmodel_core/**/*.py 코드 줄 수(빈 줄·주석 줄 제외) ≤ 6,000 (사람 결정 D2-0147 ④ — 전체 줄은 기록만)
+- spine 줄 수: packages/pmodel-core/src/pmodel_core/**/*.py 코드 줄 수(빈 줄·주석 줄 제외) ≤ 7,000 (사람 결정 D2-0147 ④ 의 6,000 을 D2-0289 로 7,000 으로 올림 — 전체 줄은 기록만)
 - 도구 중앙값 2배: spine 코드 줄 수 ≤ 2 × median(tools/*/src/**/*.py 코드 줄 수). 코드가 있는 도구가 없으면 「잴 수 없음」
 - 런타임 의존: packages/pmodel-core/pyproject.toml [project].dependencies 개수 ≤ 10
 
@@ -17,7 +17,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-SPINE_MAX_LINES = 6000
+SPINE_MAX_LINES = 7000
 SPINE_MAX_DEPS = 10
 MEDIAN_FACTOR = 2
 

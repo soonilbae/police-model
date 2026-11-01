@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 _TITLE = re.compile(r"^[0-9]{2,4}[가-힣]{1,3}[0-9]+$")
+_HEON = re.compile(r"^[0-9]{2,4}헌")
 _UNSCR = re.compile(r"^[TV]L_unscramble$")
 _MASK = (1 << 64) - 1
 
@@ -142,7 +143,7 @@ def _body(shape: str, row: dict[str, Any]) -> tuple[str | None, bool]:
 
 def _scan(args: tuple) -> dict[str, Any]:
     """파일 하나 — 레코드마다 결과(문서 해시·본문 글 해시·안 낸 사유·오류)를 모음."""
-    disk, rel, raw_id, limit, id_fields, role = args
+    disk, rel, raw_id, limit, id_fields, role, scope = args
     doc = _read(Path(disk))
     shape, lst, ff = _unpack(doc)
     out: dict[str, Any] = {"shape": shape, "errors": 0, "blank": 0, "title": 0, "read": 0, "emit": [], "unscr": []}
@@ -165,7 +166,8 @@ def _scan(args: tuple) -> dict[str, Any]:
             continue
         if shape == "info_list_contents":
             inst, title = row.get("data_institution"), row.get("data_title")
-            if isinstance(inst, str) and _nfc(inst).strip() == "위키문헌" and isinstance(title, str) and _TITLE.match(_nfc(title).strip()):
+            if isinstance(inst, str) and _nfc(inst).strip() == "위키문헌" and isinstance(title, str) and _TITLE.match(_nfc(title).strip()) \
+                    and not (scope == "court_only" and _HEON.match(_nfc(title).strip())):
                 out["title"] += 1
                 continue
         if body is None or not body.strip():
@@ -199,7 +201,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], workers: i
     rows = [r for r in sorted(raw.values(), key=lambda r: r["id"]) if (r.get("origin") or {}).get("subtype") == "record"
             and (r.get("triage") or {}).get("exclude_reason") is None
             and not {"parse_error", "response_stub"} & set((r.get("triage") or {}).get("flags") or [])]
-    jobs = [(str(corpus / r.get("path_on_disk", r["path"])), _rel(r["path"], prefix), r["id"], limit, idf, None) for r in rows]
+    jobs = [(str(corpus / r.get("path_on_disk", r["path"])), _rel(r["path"], prefix), r["id"], limit, idf, None, getattr(params, "title_case_scope", None)) for r in rows]
     res = None
     if workers > 1 and len(jobs) > 1:
         try:

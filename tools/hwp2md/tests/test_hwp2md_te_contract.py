@@ -115,9 +115,7 @@ def test_md_docs_enums_hold_values_this_tool_writes():
 
 
 def _config_convert() -> dict:
-    import yaml
-
-    return yaml.safe_load(L.CONFIG_YAML.read_text(encoding="utf-8"))["convert"]
+    return L.config_base()["convert"]
 
 
 def test_config_keys_for_parameters():
@@ -144,7 +142,7 @@ def test_config_pilot_shape_and_sum():
             assert w["field"].startswith(("raw.", "text.", "text_rule.")), w
             assert w["values"] and all(isinstance(v, str) for v in w["values"]), w
     total = sum(s["count"] for s in strata)
-    cfg = L.CONFIG_YAML.read_text(encoding="utf-8")
+    cfg = L.config_text()
     head = cfg[
         cfg.index("hwp_pilot:") : cfg.index("strata:", cfg.index("hwp_pilot:"))
     ]  # 층 목록 머리 주석

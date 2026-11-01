@@ -182,11 +182,14 @@ def test_sample_measures(samp):
         if not (
             isinstance(ex, dict)
             and ex.get("basis") == "bytes_linear"
-            and all(
-                isinstance(ex.get(x), (int, float)) and ex[x] >= 0
-                for x in ("wall_seconds",)
-            )
-            and set(ex) == {"basis", "multiplier", "fixed_seconds", "wall_seconds"}   # 판 12(§17.2): 메모리 외삽 칸 없음 — 시간만
+            and all(isinstance(ex.get(x), (int, float)) and ex[x] >= 0 for x in ("wall_seconds",))
+            and set(ex)
+            == {
+                "basis",
+                "multiplier",
+                "fixed_seconds",
+                "wall_seconds",
+            }  # 판 12(§17.2): 메모리 외삽 칸 없음 — 시간만
         ):
             probs.append(f"{k}: extrapolated_full {ex}")
         led = m.get("ingest.ledger") or {}

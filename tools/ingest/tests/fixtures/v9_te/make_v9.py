@@ -858,7 +858,12 @@ def build(corpus: Path, key: str, locations: list[str] | None = None) -> list[st
             "token_count": 3,
         }
         # 판 12 ⑥: 문서가 하나뿐이면 어떤 표본도 실질 전체 표본이라 승인용 표본을 못 만든다 → 둘째 문서
-        put("train-00000.parquet", write_parquet, [row, {**row, "id": UUID("e2"), "text": "둘째 교육 문서"}], row_group_size=2)
+        put(
+            "train-00000.parquet",
+            write_parquet,
+            [row, {**row, "id": UUID("e2"), "text": "둘째 교육 문서"}],
+            row_group_size=2,
+        )
     elif key == "hf_stack_edu":
         for f, rows in SE_FILES.items():
             put(f, write_parquet, rows, row_group_size=3)

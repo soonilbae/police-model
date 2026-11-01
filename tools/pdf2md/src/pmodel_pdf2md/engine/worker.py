@@ -7,7 +7,7 @@ import 하지 않는다(엔진 환경에는 도구 패키지가 없음 — `-I` 
 
 규약(engine/__init__.Pool): 표준 입력 한 줄 = 작업 {tid, pdf, file_sha256, pages[1부터], attempt, out}, 표준 출력 한 줄 = 응답.
 시작하면 {"ready": true, "versions": {...}} 를 한 번. 환경: containers/extract-gpu/mineru.env + 감독이 주는
-PMODEL_PDF2MD_TIER·PMODEL_PDF2MD_SEED·PMODEL_PDF2MD_SERVER_URL·PMODEL_PDF2MD_THREADS·스레드 상한 변수.
+PMODEL_PDF2MD_TIER·PMODEL_PDF2MD_SEED·PMODEL_PDF2MD_SERVER_URL·PMODEL_PDF2MD_THREADS·PMODEL_PDF2MD_LOCK_DIR(잠금 파일 자리)·스레드 상한 변수.
 호출 규약(§3.3.1): 파이썬 파서 API(MinerUParser)만, parse_mode="txt" 명시, image_analysis=False, VLM 은 주소를 명시한 127.0.0.1 서버.
 """
 
@@ -306,6 +306,25 @@ def probe_main(cuda: bool) -> int:
     return 0
 
 
+def relocate_locks() -> None:
+    """MinerU 가 가중치 폴더(`MINERU_MODEL_BASE_DIR/.locks`)에 잠금 파일을 쓰는 자리를 작업 영역으로 옮김(읽기 전용 가중치 배치에서도 돎).
+
+    엔진의 잠금 자리는 가중치 폴더에 박혀 있어 환경 변수만으로는 못 옮김(㉡ mineru/model/download.py ModelRepo.lock_path) — 감독이
+    PMODEL_PDF2MD_LOCK_DIR(= <work_dir>/locks/mineru) 을 주면 그 한 메서드만 바꿈. 가중치·출력 바이트는 그대로, 잠금 파일 자리만."""
+    d = os.environ.get("PMODEL_PDF2MD_LOCK_DIR")
+    if not d:
+        return
+    from pathlib import Path  # noqa: PLC0415
+
+    from mineru.model import download as dl  # noqa: PLC0415 — 엔진 환경에서만
+
+    def lock_path(self) -> Path:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.local_name).strip("._") or "model"
+        return Path(d) / f"{safe}.lock"
+
+    dl.ModelRepo.lock_path = lock_path
+
+
 def main() -> int:
     tier = os.environ.get("PMODEL_PDF2MD_TIER", "flash")
     nthreads = int(os.environ.get("PMODEL_PDF2MD_THREADS", "1") or 1)
@@ -317,6 +336,7 @@ def main() -> int:
     from mineru.config import VlmConfig  # noqa: PLC0415
     from mineru.parser import MinerUParser  # noqa: PLC0415
 
+    relocate_locks()
     captured: list[str] = []
     logger.add(
         lambda m: captured.append(f"{m.record['level'].name} {m.record['message']}"), level="INFO"

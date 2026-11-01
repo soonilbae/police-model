@@ -157,7 +157,18 @@ UNIT_KINDS = (
     "item",
     "record",
 )  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록
-UNIT_REASONS = ("time_split", "item_sample", "group_closure", "eval_source", "final_reserve")
+UNIT_REASONS = (
+    "time_split",
+    "item_sample",
+    "group_closure",
+    "eval_source",
+    "final_reserve",
+    "duty_precedent",
+    "case_reserve",
+    "doc_reserve",
+    "eval_use",
+    "follows_doc",
+)  # 앞 다섯 = 판 3 까지, 뒤 다섯 = 계약 판 4(pbench.md §17.3 — 연구용 보존 목록)
 TRAIN_POLICIES = ("exclude_doc", "exclude_item")
 REGISTRY_VERSIONS = ("v0", "v0.1", "v1")
 REGISTRY_PURPOSES = ("wiring", "study")
@@ -737,8 +748,8 @@ def _check_registry(d: Path, rep: Report) -> None:
                 "unit.enums",
                 f"{u}: kind/reason/train_policy = {r['kind']}/{r['reason']}/{r['train_policy']}",
             )
-        elif r["kind"] in ("item", "record") and r["train_policy"] == "exclude_doc":
-            rep.add("unit.enums", f"{u}: 항목·기록 단위가 exclude_doc")
+        elif r["kind"] == "item" and r["train_policy"] == "exclude_doc":
+            rep.add("unit.enums", f"{u}: 항목 단위가 exclude_doc")
     order_checks(rows, "unit_id", rep, "unit.id_unique", "unit.order_by_id")
     hp = Path(d) / "registry.json"
     if not hp.is_file():
@@ -769,22 +780,25 @@ def _check_registry(d: Path, rep: Report) -> None:
             )
     for g, us in groups.items():
         kinds = {u.get("kind") for u in us}
-        if "record" in kinds and len(kinds) > 1:
+        if "item" in kinds and len(kinds) > 1:
             rep.add(
                 "group.closed",
-                f"{g}: 기록 단위가 문서·항목 단위와 한 묶음에 섞임(판 3 — 기록 묶음은 기록끼리)",
-            )
-        elif len(kinds) > 1:
-            rep.add(
-                "group.closed",
-                f"{g}: 문서 단위와 항목 단위가 한 묶음에 섞임(항목 단위는 문서 묶음으로 번지지 않음)",
+                f"{g}: 항목 단위가 문서·기록 단위와 한 묶음에 섞임(항목 단위는 문서 묶음으로 번지지 않음)",
             )
         elif kinds == {"item"} and len(us) > 1:
             rep.add(
                 "group.closed", f"{g}: 항목 단위 묶음에 단위가 {len(us)}개(항목은 자기 하나가 묶음)"
             )
+        # 판 4(pbench.md §17.3): QA 기록이 문서의 묶음에 함께 올 수 있다(follows_doc·묶음 닫기) — 같은 묶음은 같은 쪽이라 정책은 하나
         if len({u.get("train_policy") for u in us}) > 1:
             rep.add("group.closed", f"{g}: 한 묶음 안 train_policy 가 갈림(같은 묶음은 같은 쪽)")
+        if any(
+            u.get("kind") == "record" and u.get("train_policy") == "exclude_doc" for u in us
+        ) and not any(u.get("kind") == "doc" for u in us):
+            rep.add(
+                "unit.enums",
+                f"{g}: 기록 단위가 exclude_doc 인데 묶음에 문서 단위가 없음(exclude_doc 기록은 문서 묶음 안에서만)",
+            )
 
 
 # ───────────────────────────── 문항(bench_candidates·eval_suite) ─────────────────────────────

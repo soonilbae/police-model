@@ -1,0 +1,189 @@
+# police-model 설정 — sources(use 밖)·screening·qa. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+sources:
+  languages_allowed:           # 다국어 지시·대화 원천에서 학습에 넣을 언어 — **한국어·영어만, 나머지 언어는 등록만**(사람 결정 D2-0250 (가), 2026-10-29).
+                               #   값 = 원천 언어 칸의 표기 그대로(원천마다 표기가 다름 — 대응표를 두지 않음, 모르는 표기는 자동으로 밖). 목록 밖 언어의 레코드는 원본 목록에만 남고 기록을 내지 않음.
+                               #   읽는 쪽: ingest 파라미터 languages_allowed(recipe.yaml register 의 hf_aya·hf_oasst2 run — ingest 계약 판 10 — 2026-10-29 구현·배선됨). 정본 docs/tools/ingest.md §15.2
+                               #   판 11(사람 결정 D2-0254 (라)): hf_smoltalk2_qwen3 run 도 **hf_aya 의 값을 그대로 가리킴**(Aya 의 언어를 물려받으므로 값은 이 한 곳 — 따로 키를 두지 않음, §16.4)
+    hf_aya: [kor, eng]         # Aya 칸 language_code(ISO 639-3) — 한국어 361·영어 4,194 / 204,112건(실측 2026-10-29). 근거 D2-0250 (가)
+    hf_oasst2: [ko, en]        # oasst2 칸 lang — 대화 경로의 **모든 발화**가 목록 안이어야 함(앞 발화가 다른 언어면 그 대화는 등록만). 남는 대화 40,501 / 85,318(실측 2026-10-29). 근거 D2-0250 (가)
+  full_run_approval:           # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 일반 분야 학습 데이터 13원천의 **전체 실행 승인**(사람 결정 D2-0254 (가)·(마)).
+                               #   13원천은 「표본 전용」으로 잠겨 있음 — 값이 null 이면 --sample 없는 실행을 도구가 거부(full_run_not_approved). 표본 결과를 사람에게 보고하고 사람이 「진행」을 정하면
+                               #   「결정 번호@승인한 표본의 원본 목록(raw) 산출물 id 앞 12자」(꼴 D2-NNNN@<id 12자>)를 원천마다 적음 — 한글·PDF 변환의 *_full_run_approval 과 같은 꼴·같은 자리.
+                               #   승인 뒤 도구 코드·계약 판·그 원천의 설정(sources.toml·이 파일의 값)이 바뀌면 승인이 맞지 않음(표본부터 다시). 산출물 정체(캐시 키)에는 들지 않음.
+                               #   읽는 쪽: ingest 파라미터 full_run_approval(recipe.yaml register 의 13 run — ingest 계약 판 11 §16.2 — 2026-10-29 구현·배선됨)
+    hf_fineweb2_kor: null
+    hf_finemath_4plus: null
+    hf_fineweb_edu_10bt: null
+    hf_stack_edu: null
+    hf_oasst2: null
+    hf_dolly15k: null
+    hf_aya: null
+    hf_yisang_hq: null
+    hf_yisang_stem_code: null
+    hf_magpie_ko_reasoning: null
+    hf_smoltalk2_qwen3: null
+    hf_square: null
+    hf_nemotron_safety_ko: null
+    # (나) 묶음 A(판 14 — ingest.md §19.4·§19.11, 2026-10-30 D2-0275): 같은 잠금. 잠금 자체는 사람 확인 대기(open.md Q2-134 ⑤) — 그 전에는 잠근 쪽(보수)
+    aihub_121_corpus: null
+    aihub_pes2o: null
+    aihub_gutenberg: null
+    aihub_books: null
+    # (나) 묶음 B(판 16 — 2026-10-30 D2-0277): 같은 잠금(사람 확인 대기 Q2-134 ⑤ — 그 전에는 잠근 쪽)
+    aihub_civil: null
+    aihub_mrc151: null
+    aihub_rag: null
+    aihub_tech_multisession: null
+    aihub_assembly: null
+    aihub_civil_complaint: null
+    aihub_public_complaint: null
+    aihub_summary_report: null
+    aihub_knowledge_dialog: null
+    aihub_empathy_dialog: null
+    aihub_national_archives: null
+    #   RLHF·114(등록만 어댑터)는 잠금 밖 — raw 만·수십 초·부분 표본을 못 만듦(ingest.md §19.4, D2-0275)
+  kci_train: poc_only          # KCI 를 학습에 쓰는 조건. 추천 poc_only. deploy 로 바꾸면 자동 제외. 근거 D2-0002·0034
+
+# ───────────────────────────────── 3. 문서 선별(포함·제외 기준) ──────────────
+screening:
+  academic:
+    cpt_tiers: [A, B]          # 학술논문 CPT 포함 등급 — 사람 결정 D2-0219(2026-10-24): C 등급은 빼되 아래 c_tier_include_domains 만 포함(D2-0216 ② 의 [A, B, C] 를 대체 — C 원문 있는 1,316편 표본에서 낱말 오탐이 많음). core 학술지 B·경계 구간 일반 법학지·행정규칙 B 는 D2-0216 ② 대로 포함. 읽는 도구: ingest kci_meta(계약 판 8 — 파라미터 academic_cpt_tiers, 메타데이터 등급으로 convert 를 정함 — docs/tools/ingest.md §13.4 ⑤). 이 값의 변환 편 수(메타데이터 기준 — 위·아래 주석의 편 수는 2026-10-15 본문 기준이라 다름)는 ingest.md §13.4 ⑤, 범위 결정 D2-0237 ①(변환 안 하는 논문 표본 검수로 다시 봄)
+    c_tier_include_domains: [사이버범죄·디지털수사]   # C 등급 중 포함할 분야(primary_domain 값) — D2-0219: 원문 있는 185편, 표본 6/6 관련(랜섬웨어·딥페이크·다크넷 등). 나머지 C 분야(대테러·안보 약 절반 관련, 범죄학·법과학·범죄심리는 낱말 오탐)는 제외. 읽는 도구: ingest kci_meta(계약 판 8 — 파라미터 academic_c_tier_domains, 분야는 메타데이터 domains 의 최고 점수 분야 — docs/tools/ingest.md §13.4 ⑤)
+    exclude_core_journal_B: false   # D2-0216 ② — 모두 포함(옛 값 true, D2-0023 ②)
+    boundary_band_rule: journal_then_fulltext   # 경계(3~6점) 논문: 형사 전문지 → 포함, 일반 법학지 → 학습 제외(등록만 — 사람 결정 D2-0207 ⑤, 아래 non_cpt_tiers), 그 밖은 본문 규칙(밀도≥10, 인문·문학은 ≥30). 사람 결정 D2-0051
+    boundary_fulltext_density_min: 10           # 본문 치안 용어 밀도 하한(1만 자당). 형사 전문지 하위 25% 분위
+    boundary_humanities_density_min: 30         # 인문·문학·예술·종교 분류 하한
+  admrul:
+    cpt_tiers: [A, B]          # 행정규칙 CPT 포함 등급 — D2-0216 ②: 모두 포함(옛 값 [A] — 경찰청·해경·법무부·공수처·대법원 형사 예규만, D2-0023 ①)
+  non_cpt_tiers: include         # D2-0216 ②·D2-0219(2026-10-24): core 학술지 B·경계 구간 일반 법학지·행정규칙 B 는 변환·학습 포함(옛 값 register_only, D2-0207 ⑤). **학술 C 등급은 이 키가 아니라 academic.c_tier_include_domains 만 포함(나머지 C 제외 — D2-0219)**. 옛 설명: cpt_tiers 밖 문서(학술 C 등급·core 학술지의 B·경계 구간 일반 법학지, 행정규칙 B 등급 — 옛 「검색 색인에만」 쓰던 몫)의 처리. 사람 결정 D2-0207 ⑤:
+                               #   **등록만**(원본 목록·메타데이터 — ingest), 변환(pdf2md·hwp2md)·학습에서 뺌. 값: register_only. 옛 키 rag_index_tiers(학술 [A, B, C]·행정규칙 [A, B] — D2-0204 로 읽는 도구 없음)를 대체.
+                               #   ★ 지금 읽는 도구 없음 — 등급 라벨이 판 1 에서 U(types labels.relevance_tier)라 변환 전에 가를 판정자가 아직 없음. 가르는 자리(ingest kci_meta 어댑터의 1차 등급·pdf2md·hwp2md 입력 선택)는 그 계약 회차 안건
+  triage_recall_min: 0.98      # 변환 전 사전 선별이 관련 문서를 빼지 않을 비율(제약). 근거 T-08
+  relevance_precision_target: 0.90   # 본문 등급기의 정밀도 목표(사람 검수 표본으로 측정)
+  min_quality_bucket: mid      # 품질 구간 하한. low 는 제외
+
+# ───────────────────────────────── 5a. QA·라벨형 데이터(사람 결정 D2-0061, 심층 검토 docs/research/2026-10-16_qa-data.md) ──
+qa:
+  collect: all                 # QA 형식 원천 전부를 ingest 가 QA 기록(qa_jsonl)으로 등록. 대안 police_only | metadata_only. 근거 D2-0061 ①.
+                               #   읽는 쪽: ingest 파라미터 qa_extract(QA 원천 run 의 params_from_config). 이 판은 all 만 구현
+  out_of_scope: register_only  # 범위 밖(114 세법 지식관계·019 약관·023 요약·context_learn, 그리고 119 유해질의의 수정 전 초안 txt — 범위 안이나 라벨로 대체된 판,
+                               #   — smoltalk2 의 금지 모델 유래 하위셋(D2-0103 ③·D2-0108 ①·D2-0110)은 ingest 계약 판 9 에서 sources.toml register_only_subsets 로 옮겨 이 값과 무관하게 언제나 등록만)은 등록만. 대안 include(문서·QA 를 내고 out_of_scope 표시만).
+                               #   읽는 쪽: ingest 파라미터 out_of_scope_mode(sources.toml 에 out_of_scope_subsets 가 있는 원천 run). 범위 밖 하위 목록은 sources.toml
+  source_split: record_only    # 원천의 Training/Validation 은 기록만(src_split). 학습·평가 배정은 pbench 가 문서·사건 단위로 재분할. 대안 trust. 근거 D2-0061 ②.
+                               #   읽는 쪽: pbench holdout(배정 규칙 — 계약을 지을 때 파라미터 이름 확정). ingest 는 값과 무관하게 언제나 기록만
+  context_to_cpt: false        # **QA 에 딸린 지문(레코드 안 원문·MRC 문단)은 CPT 에 쓰지 않음**(사람 결정 2026-10-16, 추천 true 를 뒤집음). 지문 문서는 doc_role = qa_context 로 두고 SFT 지문 붙이기·보존 판정에만 씀. 근거 D2-0061 ④.
+                               #   읽는 쪽: mix(CPT blend 의 doc_role 허용 목록 — false 면 corpus 만, types.toml binidx.doc_role_allowed). ingest 의 doc_role 배정은 값과 무관
+                               #   Q2-047(뉴스 MRC 017 지문·국회 회의록 023 context·RAG 청크를 corpus 로 쓰는 예외)은 사람 결정 D2-0099 ① 로 닫힘 — **예외 없음**: 값 변경 없음, doc_role 규칙(QA 레코드 안 지문 = qa_context) 그대로
+  bench_use: main_and_final    # 현재 규칙 요약(정본 = 아래 정정 단락·qa.llm_generated_policy, tier 정의 = docs/design/architecture.md §10): 사람 저작 QA = main·final_heldout(이 값) / 전문가 전수 검토 LLM 초안 = main 만 / 신뢰성 벤치 = qa.trustbench_exception(main) / 그 밖의 LLM 생성·합성·unknown = 평가 금지.
+                               # 사람 저작 QA 를 평가 문항 후보로(tier main·final_heldout). ※ 예외(사람 결정 D2-0096 ①): 중단 규칙 G1 의 채점형 과제(D2-0102 ① 로 2과제 — 115 쟁점 극성·법령 QA 조문번호; 행정문서 MRC 는 보조로 빠짐 — 사람 저작 QA 를 derive 가 규칙으로 바꾼 것)는 gate_once 에도 들어감 —
+                               #   그 지정은 stop_rule.g1_tasks 가 갖고 이 값은 그 밖의 사람 저작 QA 의 tier 입니다(값 어휘에 「gate 일부」 자리를 둘지는 pbench 계약에서 — 값은 그대로). D2-0089 로 「전문가 전수 검토를 거친 LLM 초안」도 후보가 되나 그 문항은 **tier main 만**(final_heldout·gate_once 제외 — D2-0091 ①, 아래 정정). gate_once 는 D2-0037(derived·검수) 유지. 대안 none | all_tiers. 근거 D2-0061 ③.
+                               #   읽는 쪽: pbench release(사람 저작 QA 문항의 tier 허용), derive --split bench(후보를 낼지)
+                               #   (옛 규칙 — D2-0084 → D2-0089·0091 로 완화; 현재 규칙은 아래 정정 두 단락) 「사람 저작」의 뜻(사람 결정 D2-0084, Q2-065 — 2026-10-17): 원천 origin_method = human 인 QA 만 평가 후보. llm_permitted(예: 민사법 — 질문 KoBART 초안)·
+                               #   llm_assisted 원천의 QA 는 평가 문항 금지(학습·few-shot 에만, llm_assisted 는 그마저 qa.unknown_origin 으로 등록만). QA 산출물의 provenance 등급을
+                               #   원천 origin_method 에서 유도하고 pbench 의 평가 원천 금지 목록이 synthetic + llm_permitted + llm_assisted(K8 확장, 계약 판 7 — types.toml bench_candidates 주석).
+                               #   예외: 벤치 자체가 LLM 후보로 구성된 신뢰성 벤치는 아래 qa.trustbench_exception(평가 전용, 벤치 카드에 별도 등급으로 명시 — D2-0083 ⑤).
+                               #   정정(2026-10-17, 사람 결정 D2-0089): 「사람 저작」만이 아니라 **출처 × 사람 검토 수준**으로 정합니다 — 허용 모델 생성(llm_permitted)이나 모델 미상(llm_assisted)이라도
+                               #   전문가 전수 검토(review.level = full, review.by = expert)를 거친 문항은 **tier main 후보만**(final_heldout·gate_once 제외 — 조율자 결정 D2-0091 ①: D2-0035 「final_heldout 에 생성 문항 금지」와 함께 지키는 해석; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
+                               #   표본 감사 오류율이 qa.llm_generated_policy.eval_audit_max_error_rate 를 넘으면 강등). 평가 금지는 synthetic(합성)·machine_noise(어절 치환 노이즈 레코드 — sources.toml aihub_121_corpus 머리 주석)·전문가 전수 검토가 아닌 LLM 생성(검토 없음·크라우드 검토 포함 — 학습은 별개)·금지 모델 출력·
+                               #   unknown(설명서에 작성 주체가 없는 원천 — D2-0086 ② 로 평가 제외 확정, Q2-071 닫힘).
+                               #   정정(2026-10-17, D2-0094 ①): 원칙 9 의 「평가는 사람 저작 문항만」 = 「우리 파이프라인이 생성하지 않은 문항」 — 위 모델 초안 + 전문가 전수 검토 문항은 main 안에서 따로 묶어 보고하고,
+                               #   생성 데이터의 효과 판정(사람 저작만 vs 생성 추가)은 human 원천 문항만으로 합니다.
+                               #   값은 아래 qa.llm_generated_policy, 기록의 review 필드와 pbench 금지 규칙은 계약 판 7.
+  quality:                     # prep 이 라벨로 확정(clean_qa_jsonl 의 quality_flags·exclude_reason), derive 가 따름. 근거 D2-0061 ⑤, v1 교훈 L2·L4. 읽는 쪽: prep(계약을 지을 때 파라미터 이름 확정)
+    context_dependent: attach_or_drop   # 맥락 의존 질문: 지문을 붙일 수 있으면(doc_ref 해결) 허용, 아니면 제외. 대안 drop
+    instruction_only: drop              # 원문 없는 「요약하시오」 류 지시는 제외
+    answer_not_in_context: drop         # 지문이 있는데 답 문자열이 지문에 없으면 제외
+    question_echo_top1: drop            # 선호 1위 답이 질문을 되풀이하면 제외(RLHF — 옛 Validation 사본 8.1%, 71748 전체판 7.1% = 2,121/29,709, D2-0080 ⑥)
+    max_answer_chars_sft: 1500          # 섞인 긴 요약 제거
+  unknown_origin: register_only # (D2-0089 정정 — 대상 = 사람 검토가 없는 llm_assisted. 이름의 unknown 은 origin_method = unknown 이 아님. 검토 여부는 계약 판 7 의 review 필드로 가르므로
+                               #   그 전에는 대상을 가를 도구가 없고, 지금은 이 값을 읽는 도구도 없습니다. 아래 「지금 효과」 줄은 D2-0089 전의 효과입니다.)
+                               # 생성 출처 불명(RAG 합성 QA 등)은 등록만, 학습·평가 제외. 예외는 아래 둘 — tech_multisession_exception(SFT 만)·trustbench_exception(평가 전용)(RLHF RM 선호 학습 예외는 사람 결정 D2-0082 ① 로 거둠 — 아래 rlhf_preference). 근거 D2-0061 ⑦. 대안 train.
+                               #   ※ 키 이름은 「unknown」이지만 대상은 origin_method = llm_assisted 하나입니다(unknown·llm_permitted·human 은 대상 아님).
+                               #     llm_permitted(생성 모델 약관이 출력 사용을 허용한 LLM 생성 — 공개 코퍼스, D2-0068 ①·D2-0071 ④)는 「출처 불명」이 아니라 이 규칙 밖.
+                               #   읽는 쪽: prep(QA 기록의 metadata.origin_method = llm_assisted 면 quality_flags llm_assisted_origin + 허용 용도를 좁힘 — 예외는 아래 tech_multisession_exception·trustbench_exception), derive(따름).
+                               #   unknown(설명서 미확보 또는 작성 주체 미기재, D2-0077 ①)·human 은 이 규칙의 대상이 아님 — D2-0089 전의 효과: RAG·RLHF·기술과학 멀티세션(009, run 은 계약 판 7 — 조건부 예외는 아래)·신뢰성 벤치(학습에서만 빠짐 — 평가 전용 예외는 아래)가 빠짐(sources.toml 머리 주석).
+                               #   ingest 는 sources.toml 의 origin_method 를 기록만
+                               #   정정(2026-10-17, 사람 결정 D2-0089): 이 규칙의 대상은 **사람 검토가 없는** llm_assisted 로 좁혀집니다(RAG 합성 QA 등 — 종전대로 등록만).
+                               #   사람 검토가 있는 llm_assisted 는 허용 모델(llm_permitted)과 같이 다루고(아래 llm_generated_policy), 제외는 금지 모델 출력으로 밝혀진 것만.
+                               #   RLHF 제외(D2-0082 ①)는 개별 사람 결정이라 그대로. 값 register_only(대상을 어떻게 다룰지)는 바뀌지 않고 대상 집합만 좁아집니다 — review 필드로 가르는 방식은 계약 판 7.
+  rlhf_preference: "off"       # RLHF RM 순위로 선호 쌍(좋은 답·나쁜 답)을 만들지. 사람 결정 D2-0082 ①: "off"(만들지 않음). 값: "off" | top1_vs_4_5 — "off" 는 따옴표 필수(없으면 거짓으로 읽힘). 읽는 쪽: derive(preference_jsonl — 도구가 아직 없어 지금 효과는 없음)
+                               #   옛 값 top1_vs_4_5(1위 vs 4·5위, 위치 섞기는 결정적 시드)는 위 unknown_origin 의 예외로 RM 순위의 선호 학습을 허용했으나,
+                               #   71748 RLHF 답이 GPT-3.5 계열로 추정되어(D2-0080 ⑥) D2-0068 ②(GPT 출력 유래 금지)를 적용 — 원천 전체가 등록만(sources.use.aihub_rlhf = register_only).
+                               #   선호 학습 재료는 아래 mrc_unanswerable_pairs(「답 없음」 쌍)와 공개 선호 데이터(sources.toml 공개 코퍼스 행 — 아직 없음). 근거 D2-0082 ①·D2-0061 ⑦
+  tech_multisession_exception:  # 009 기술과학 멀티세션(origin_method llm_assisted)을 SFT 에 쓰는 예외의 조건. 사람 결정 D2-0082 ④(Q2-067).
+                               #   ※ D2-0089 로 이 예외의 취지(사람 검토가 있는 llm_assisted 의 학습 허용)는 일반 규칙이 되었으나, 이 원천을 SFT 에 넣는 **조건**(영어 끼어듦 정제·
+                               #     표본 감사 상한)은 일반 정책(qa.llm_generated_policy)에 자리가 없어 여전히 이 키가 갖습니다. 계약 판 7 에서 옮길 때까지 이 키를 비우거나
+                               #     drop_english_insertion: false 로 두면 이 원천은 등록만이 됩니다. 값은 그대로.
+                               #   조건을 모두 채우면 SFT 일반(여러 차례 주고받는 한국어 대화 몫)에만 씀 — 평가 원천으로는 쓰지 않음(값으로 바꾸지 않는 결정). 못 채우면 위 unknown_origin 대로 등록만.
+                               #   예외를 쓰지 않으려면 따로 끄는 키 없이 drop_english_insertion: false(조건을 못 채움 → 등록만).
+                               #   ★ 지금은 이 값을 읽는 도구가 없습니다(prep 판 1 은 있으나 QA 정제 몫은 판 2 계약 전, 이 원천의 run 은 ingest 계약 판 7). 읽는 쪽: prep(계약을 지을 때 파라미터 이름 확정)
+    drop_english_insertion: true   # 챗봇 역 발화에 영어가 끼어든 발화(LLM 생성 흔적, sources.toml basis_note)를 지우고 씀. 추천 true. 대안 false = 조건을 못 채운 것으로 보고 예외를 쓰지 않음(등록만)
+    audit_sample: 100              # 표본 감사 대화 수(Q2-053 의 표본 감사 방식). 추천 100. 근거 D2-0082 ④
+    max_error_rate: 0.10           # 표본 감사 오류율 상한 — 넘으면 예외를 쓰지 않음(등록만). 추천 0.10. 근거 D2-0082 ④. 무엇을 오류로 셀지는 prep 계약에서
+  trustbench_exception:        # 신뢰성 벤치(aihub_trustbench, origin_method llm_assisted — 후보 답이 미상 LLM 20개 중 작업자 선택)를 평가에 쓰는 예외. 평가 전용·학습 금지는 사람 결정 D2-0095 로 확정(처음 키는 조율자 결정 D2-0083 ⑤). 평가 tier = main(gate_once 제외, D2-0086 ③).
+                               #   ※ 일반 정책(qa.llm_generated_policy — 평가는 전문가 전수 검토만 허용)은 이 벤치(작업자·크라우드 검수)를 덮지 않으므로 이 키가 이 벤치의 유일한 평가 근거입니다.
+                               #     계약 판 7 에서 두 키를 정리할 때까지 allowed_uses 를 비우면 이 원천은 등록만이 됩니다. 값은 그대로.
+                               #   사람 결정 D2-0095(2026-10-17, Q2-009 닫힘)로 확정: 신뢰성 벤치는 **평가 전용, 학습 금지**(CPT·SFT·선호·RL 모두) — 정직성 학습셋 5만도 평가셋에서 파생된 것이라 학습 금지.
+                               #   이 예외가 전제로 둔 「평가 전용」(D2-0083 ⑤·D2-0089·D2-0091 ②)이 사람 결정이 되었으므로 키와 값은 그대로 둠. 과잉 거절 학습 데이터는 이 벤치가 아니라 공개 안전 SFT(D2-0068 ④ — sft.general_safety; 경찰 과잉 거절셋도 평가 전용, D2-0116 ⑦).
+                               #   이유: 학습 금지는 당연하고, 평가는 모델 출력을 학습 재료로 쓰는 것이 아니라 문항(프롬프트·보기·라벨)을 쓰는 것.
+                               #   위 bench_use 의 「llm 원천 QA 는 평가 문항 금지」(사람 결정 D2-0084 — D2-0089·0091 로 완화)는 이 벤치를 스스로 따로 남김 — 벤치 카드에 「LLM 후보 구성 벤치」 별도 등급으로 명시.
+                               #   채점·보고 조건(D2-0083 ⑥): 보기를 섞을 때 ans1~5 의 원래 자리 ID 보존(회피형 거절률 = ans3 선택률), 하위셋별 보고(무해성 = 거절 부적합, 정직성 = 적합).
+                               #   예외를 쓰지 않으려면 allowed_uses: [](qa.unknown_origin 대로 등록만). 학습 용도를 넣는 것은 이 결정 밖.
+                               #   값의 어휘: types.toml clean_qa_jsonl 의 allowed_uses(sft·rl·preference·bench) — 이 예외의 값은 bench(조율자 결정 D2-0086 ①; sources.toml 의 행위 이름 evaluate 가 아님).
+                               #   읽는 쪽: pbench 판 4(아래 sources — 레시피 holdout_ids 의 run study 가 파라미터 eval_use_sources 로 받음, 2026-11-01 배선 · docs/tools/pbench.md §17.12 ⑪) · prep(allowed_uses — 아직 읽지 않음, QA 정제 계약에서 파라미터 이름 확정)
+    allowed_uses: [bench]       # 허용 용도. 근거 D2-0083 ⑤·D2-0095(평가 전용 확정)
+    sources: [aihub_trustbench]   # 이 예외가 덮는 원천 — 키 이름과 사람 결정 D2-0095 가 이미 정한 대상을 기계가 읽게 적은 것(새 기준 아님). 연구용 보존 목록이 이 원천의 기록 전부를 평가 전용으로 떼어 둠(사유 eval_use).
+                                  #   정본은 여기 한 곳(holdout 설정에 다시 적지 않음). 읽는 쪽: pbench 판 4(run study — 파라미터 eval_use_sources)
+  mrc_unanswerable_pairs: true # 행정문서 MRC 「답 없음」 1.8만 → 환각 억제 선호 쌍. 뉴스 MRC(017) 응답불가도 같은 꼴(plausible_spans)로 들어오나 포함 여부는 계약 판 7·derive 계약에서 정함(지금 값의 범위는 016). 읽는 쪽: derive(preference_jsonl — QA 기록의 answer.plausible_spans 가 rejected 재료)
+  knowledge_dialog_reference_text: include   # (aihub_knowledge_dialog 만) 045 지식검색 대화의 참조문(reference_text — 전문가 발화가 인용한 언론 기사·위키 문장 원문)을 기록에 싣고 학습 **입력**으로 쓸지.
+                               #   사람 결정 D2-0097(Q2-072 닫힘): 참조문도 AI Hub 공개 데이터의 일부 → 같은 약관으로 관리, include(옛 값·옛 추천 exclude_until_rights_confirmed — 발화는 작업자 저작이나 참조문은 제3자 기사 문장 그대로라는 우려, D2-0088 ③).
+                               #   쓰는 방식은 아래 knowledge_dialog_reference_loss(D2-0102 ⑦ — 입력에만, 손실은 전문가 발화만). 값: include | exclude_until_rights_confirmed. 발화·검색어·URL·참조 날짜는 값과 무관하게 씀.
+                               #   이 값의 정본은 여기 한 곳(sources.toml out_of_scope_subsets 에 두 번 적지 않음 — 참조문은 하위가 아니라 기록 안의 필드).
+                               #   ★ 지금은 이 값을 읽는 도구가 없습니다(이 원천의 run 은 ingest 계약 판 7). 읽는 쪽: ingest(params_from_config — 제외 값이면 참조문을 기록에 싣지 않음, 파라미터 이름은 판 7)
+                               #   값을 바꾸면 이 원천의 ingest 를 다시 돌려야 합니다(참조문 유무가 기록 단계에서 정해지므로 — 새 산출물이 생김).
+  knowledge_dialog_reference_loss: expert_utterances_only   # 045 를 SFT 에 쓸 때 참조문은 **입력(맥락)에만** 두고 학습 손실은 전문가 발화 토큰에만 줌 — 참조문(제3자 기사 문장)을 모델이 그대로 외워 내게 하지 않음.
+                               #   사람 결정 D2-0102 ⑦(D2-0097 보완). 값: expert_utterances_only | all_assistant_turns. 참조문을 CPT 문서로 내지 않는다는 뜻도 포함 [해석 — 「입력에만」].
+                               #   ★ 지금 읽는 도구 없음. 읽는 쪽: derive/mix(SFT 손실 마스킹 — 파라미터 이름은 그 계약에서). ingest 는 참조문을 기록 안 필드로 싣고 화자 role 을 보존하는 것으로 충분(판 7 — 참조문을 qa_context 문서로 내지 않는 쪽의 근거)
+  llm_generated_policy:        # LLM 생성이 섞인 QA 의 용도 = 「출처 × 사람 검토 수준」(사람 결정 D2-0089, 2026-10-17 — Q2-065/D2-0084 의 조건부 예외).
+                               #   출처 = sources.toml origin_method, 검토 수준 = QA 기록의 review {level: none|sampled|full, by: expert|crowd|unknown}(설명서에서 채움 — 계약 판 7).
+                               #   검토가 없는 미상 LLM 생성(RAG 합성 QA 등)은 위 unknown_origin 대로 등록만. RLHF 제외(D2-0082 ①)는 개별 결정이라 이 정책과 무관하게 유지.
+                               #   ★ 무엇이 앞서나: 원천별 개별 결정이 이 정책보다 앞섭니다 — 신뢰성 벤치(학습 금지, D2-0095)·RLHF(D2-0082 ①)는 reviewed_llm_train: allow 여도 학습에 들어가지 않고,
+                               #     009 멀티세션의 SFT 조건·신뢰성 벤치의 평가 사용은 위 두 예외 키가 갖습니다. 이 정책과 예외 키가 어긋날 때의 규칙(예: 이 값을 deny 로 바꿀 때 예외 키가 남는지)은 계약 판 7.
+                               #   ★ 지금은 이 값을 읽는 도구가 없습니다(review 필드는 계약 판 7, prep·pbench 도구 없음). 읽는 쪽: prep(허용 용도), pbench(평가 원천 금지 규칙) — 파라미터 이름은 계약을 지을 때 확정
+    reviewed_llm_train: allow        # 사람 검토가 있는(review.level ≠ none) 허용 모델·미상 모델 생성 QA 를 학습(SFT 등)에 씀. 추천 allow. 대안 deny(사람 저작만 학습). 근거 D2-0089 ③
+    expert_full_reviewed_eval: allow # 전문가 전수 검토(full·expert) 문항을 일반 평가 **tier main** 후보로 — final_heldout(최종 보고용 보존 평가)·gate_once(중단 규칙 1회 판정용 PolQA·CaseQA)에는 넣지 않음(D2-0091 ①; tier 정의는 docs/design/architecture.md §10), 벤치 카드에 「모델 초안 + 사람 검토」 표시.
+                                     #   추천 allow. 대안 deny(평가는 사람 저작만, D2-0084 원안). 근거 D2-0089 ②·D2-0091 ①
+                                     #   tier 범위: main 만 — D2-0089 ② 의 「main·final_heldout」과 D2-0035(final_heldout 에 생성 문항 금지·생성 모델 계열 분리)를 함께 지키는 해석(조율자 결정 D2-0091 ①, 사람에게 보고).
+                                     #   main 안에서는 human 원천 문항과 따로 묶어 보고(D2-0094 ①). 지금 읽는 도구 없음(pbench 도구 없음)
+    eval_audit_max_error_rate: 0.05  # 평가 후보 강등 기준 — LLM 초안 + 전문가 검토 문항만: 표본 감사(100문항) 오류율이 이 값을 넘으면 평가 후보에서 강등. 추천 0.05. 근거 D2-0089 ②.
+                                     #   사람 저작 원천의 기준(10%, D2-0089 ②)은 이 키가 아니며 평가 계약에서 자리를 정함. 학습 예외의 감사 상한 qa.tech_multisession_exception.max_error_rate 와는 별개
+    prohibited_models: [gpt, claude, gemini, llama]   # 출력이 이 계열로 밝혀진 데이터는 검토가 있어도 제외(학습·평가). 추천 이 넷. 근거 D2-0089 ③·D2-0068 ②③ — 「추정」은 밝혀진 것이 아님(RLHF 는 D2-0082 ① 개별 결정)
+                                     #   값 = 생성 모델 계열 이름(소문자). 대조 대상은 원천 항목에 적힌 생성 모델 이름(sources.toml origin_model — 지금은 llm_permitted 행에만 있음; 미상 원천이
+                                     #   금지 모델로 밝혀졌을 때 그 이름·근거를 적을 자리와 대조 방식(대소문자·부분 일치 — 예: Gemma 는 gemini 와 다른 계열이라 허용, D2-0068 ③)은 계약 판 7).
+  civil_prec_qa: cited_article_must_exist_in_statute   # 민사법 판결 QA(aihub_civil 의 판결 하위)를 SFT 에 쓰는 조건. 사람 결정 D2-0099 ⑦(Q2-055 닫힘): 답이 인용한 조문이 **실제 법령에 있는 것만**,
+                               #   그리고 지시 유형이 「법조문 제시」인 기록은 제외(인용 조문 61% 가 원문에 없고 눈 검토 오답 7/14 — docs/research/2026-10-16_qa-utilization.md §3·§8).
+                               #   판정자 = 원천이 적어 둔 필드: 인용 조문은 답 문자열의 조문 인용(법령명 + 조·항)을 법령 정본(sources.toml law)과 대조, 지시 유형은 원천의 지시 유형 필드 값
+                               #   ※ 이 대조는 「지문에 조문이 있나」(scripts/research/2026-10-16_qa_quality/rules.py 의 article_cited_in)와 다른 검사 — 법령 실재 대조는 새 함수.
+                               #   ※ 대조 시점: 지금 법령 원천은 현행 법령뿐이라 현행만 대조하면 개정·삭제 전 조문을 정당하게 인용한 옛 판결 QA 도 빠짐 — 판결 당시 판으로 대조할지는 prep 계약에서 빠지는 수를 실측한 뒤 정함
+                               #   (필드 이름은 prep 계약에서 원천 그대로 확정 — 제목·내용 휴리스틱으로 가르지 않음). 대조는 prep(clean_qa_jsonl 의 quality_flags·exclude_reason — 이름은 prep 계약), 기록은 ingest 가 그대로 둠.
+                               #   값: cited_article_must_exist_in_statute(지금 결정) | all(대조 없이 전부 — 결정과 어긋남) | none(민사 판결 QA 를 SFT 에서 뺌). 민사 심결례 QA 는 이 키의 대상이 아님.
+                               #   ★ 지금 읽는 도구 없음(prep 판 1 에 이 대조 없음 — 판 2 계약 전, aihub_civil 어댑터는 ingest 계약 판 7). 근거 D2-0099 ⑦
+  civil_qa_uses: [sft, fewshot]   # 민사법 QA(aihub_civil — 판결·심결례, LLM 초안 + 사람 검토) 의 허용 용도. 사람 결정 D2-0102 ⑥: 검토 수준 = **표본 검수(sampled)** 로 보고
+                               #   평가 후보에서 뺌(D2-0089 ② 「전문가 전수 검토 → tier main 후보」 적용 대상이 아님), 학습(SFT)·few-shot 예시는 유지.
+                               #   검토 수준 값의 정본은 sources.toml aihub_civil(지금 basis_note, 계약 판 7 의 원천 항목 review 키) — 여기에 두 번 적지 않음. 이 목록은 그 값에서 나오는 용도를 명시해 둔 것
+                               #   (qa.llm_generated_policy 만으로는 few-shot 이 학습인지 평가인지 갈리지 않아 적음). 값 어휘: sft | fewshot | bench.
+                               #   앞서는 것: 원천별 개별 결정이 정책보다 앞서는 규칙(위 llm_generated_policy 머리)과 같음 — reviewed_llm_train 을 deny 로 바꿔도 이 목록이 남으면 민사는 sft 허용(바꿀 때 이 목록도 함께 고침). ★ 지금 읽는 도구 없음(prep·pbench 미작성)
+
+# ── 수집 단계가 읽는 잎 둘(2026-11-01 — 고정 시험 FX1·FX5 가 찾은 되먹임 처리, ingest.md §22.1 예외): 키 경로는 그대로, 파일만 이리로(앞 단계 소유).
+#    뒤 단계(변환·혼합)가 이 값을 읽는 것은 「앞 소유를 뒤가 읽음」이라 허용. 같은 최상위 절(convert·replay)의 나머지 잎은 원래 파일에.
+convert:
+  amend_tags: metadata         # 법령·행정규칙의 개정 꼬리표 <개정 2020.1.1> 를 어디에 둘지. metadata(본문에서 빼 metadata.amend_tags 에 보존) | inline(본문에 둠).
+                               #   추천 metadata: Q2-010 권고(CPT 본문에서 지움, 시점 정보는 따로 가르침)와 같고, 지운 꼬리표가 metadata 에 남아 되돌릴 수 있음. 근거 Q2-010(열림)·D2-0052
+replay:
+  augmentation_types_allowed: ["None"]   # (aihub_121_corpus 만) 학습 문서로 낼 말뭉치 증강 유형(파일 dataset_info.augmentation_type 값: None = 원본 · typeB = 어절 치환 노이즈 · typeA = 문장 재서술).
+                               #   목록 밖 유형은 등록만 — 위 sources.use 머리의 「등록만 (가)」와 같은 효과(원본 목록에만 남고 문서 산출물에 없음). 추천 ["None"]: typeB 는 변형의 10.7% 가 극성(있다↔없다)을, 34.8% 가 숫자를 바꾼 비문이고
+                               #   typeA 는 생성 모델 미기재 재서술(D2-0061 ⑦·D2-0068 ① — 생성 출처 불명은 등록만). 같은 내용은 원본으로 이미 있음. 보통의 근사 중복 제거로는 안 걸려 이 표지로만 거를 수 있음.
+                               #   대안 ["None", "typeA"](재서술 증강 허용 — 비추천, 생성 모델 확인 불가). 근거 D2-0080 ⑨. 읽는 쪽: ingest(aihub_121_corpus run, 계약 판 7 에서 파라미터 이름 확정)
+                               #   D2-0117 ①: typeB 는 4c 가 원본과 짝이 맞고 극성·숫자 변경이 규칙으로 탐지된 변형만 「선호 재료 전용」 역할로 낼 수 있을 때만 선호 쌍 재료(D2-0101)로 남고,
+                               #   못 하면 typeB 쌍을 뺌 — 어느 쪽이든 이 목록(학습 문서로 낼 유형)은 불변.

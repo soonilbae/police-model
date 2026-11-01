@@ -32,11 +32,17 @@ def recipe(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def corpora(recipe, tmp_path_factory):
-    return {k: X.put(tmp_path_factory.mktemp("v16clock_" + k) / "corpus", b(recipe)) for k, (b, _p) in CASES.items()}
+    return {
+        k: X.put(tmp_path_factory.mktemp("v16clock_" + k) / "corpus", b(recipe))
+        for k, (b, _p) in CASES.items()
+    }
 
 
 def _refused(r) -> None:
-    assert r.proc.returncode == 2 and "full_run_not_approved" in X.text_of(r), (r.proc.returncode, X.text_of(r)[-1200:])
+    assert r.proc.returncode == 2 and "full_run_not_approved" in X.text_of(r), (
+        r.proc.returncode,
+        X.text_of(r)[-1200:],
+    )
 
 
 @pytest.mark.parametrize("key", list(CASES))
@@ -62,7 +68,9 @@ def test_wrong_approval_value_is_refused(recipe, corpora, key):
     _b, pre = CASES[key]
     out = X.V.fresh_dir(f"v16lw_{key}") / "out"
     X.ok(X.run(recipe, key, corpora[key], sample=pre, out=out, tag="ws"))
-    (recipe / "config.local.yaml").write_text(f"sources:\n  full_run_approval:\n    {key}: D2-0276@000000000000\n", encoding="utf-8")
+    (recipe / "config.local.yaml").write_text(
+        f"sources:\n  full_run_approval:\n    {key}: D2-0276@000000000000\n", encoding="utf-8"
+    )
     try:
         r = X.run(recipe, key, corpora[key], out=out, tag="wr")
     finally:
@@ -70,7 +78,9 @@ def test_wrong_approval_value_is_refused(recipe, corpora, key):
     _refused(r)
     stem = key.replace("_", "-")
     arts = G.find_artifacts(out)
-    assert all(len(arts.get(f"{stem}-{k}", [])) <= 1 for k in ("raw", "text", "qa")), "거부인데 전체 실행 산출물이 더 생김(표본 것만 있어야 함)"
+    assert all(len(arts.get(f"{stem}-{k}", [])) <= 1 for k in ("raw", "text", "qa")), (
+        "거부인데 전체 실행 산출물이 더 생김(표본 것만 있어야 함)"
+    )
 
 
 @pytest.mark.parametrize("key", FAMILY)
@@ -83,14 +93,18 @@ def test_sample_with_an_unfinished_stage_cannot_be_the_approval_basis(recipe, co
     rid = G.find_artifacts(out)[f"{stem}-raw"][0].name
     for m in (out / "ingest").glob(f"{stem}-qa/*/manifest.json"):
         m.unlink()
-    (recipe / "config.local.yaml").write_text(f"sources:\n  full_run_approval:\n    {key}: D2-0276@{rid}\n", encoding="utf-8")
+    (recipe / "config.local.yaml").write_text(
+        f"sources:\n  full_run_approval:\n    {key}: D2-0276@{rid}\n", encoding="utf-8"
+    )
     try:
         r = X.run(recipe, key, corpora[key], out=out, tag="ur")
     finally:
         (recipe / "config.local.yaml").unlink(missing_ok=True)
     _refused(r)
     stem = key.replace("_", "-")
-    assert len(G.find_artifacts(out).get(f"{stem}-qa", [])) == 0, "미완 표본을 근거로 전체 실행 산출물이 생김"
+    assert len(G.find_artifacts(out).get(f"{stem}-qa", [])) == 0, (
+        "미완 표본을 근거로 전체 실행 산출물이 생김"
+    )
 
 
 @pytest.mark.parametrize("key", list(CASES))

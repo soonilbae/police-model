@@ -1,0 +1,20 @@
+# police-model 설정 — clean. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+clean:
+  spacing_model: kiwi          # 줄끝 이음·자간 재결합에만 씀. kiwi(기본, Apache) | quickspacer(정확하나 무거움)
+  page_roles_drop: [cover, toc, references, english_abstract, header_footer, form, blank]   # 쪽 역할별 제거
+  keep_law_footnotes: true     # KCI 법학 논문 각주 유지. 추천 true(Q2-011 기본값). 파일럿 뒤 재검토
+  pii_mask: []                 # 사람 결정 D2-0203(2026-10-23): 개인정보 가리기를 하지 않음 — 문맥 없는 숫자 꼴 가림이 법령 훈령 번호·날짜를 깨뜨림(세로 한 줄 표본 25/25 거짓 양성). 판례·교재는 이미 가명·비실명. 사람 결정 D2-0207 ⑥: 민원·대화 원천(AI Hub 민원·상담 대화 등)에도 똑같이 가리지 않음(D2-0203 확장). 이전 값: [resident_id, phone, account, passport, driver_license, foreigner_id, email, vehicle_plate, street_address]
+  pii_keep: [case_number, statute_citation]   # 인용에 필요하므로 가리지 않음. 근거 D2-0034
+  dedup: minhash               # 판례·AI Hub 판결 교차 중복 제거
+  mask_tag_density_max: 30     # 마스킹 태그 과잉 문서의 replay 제외 기준 — 1,000어절당 <NAME> 태그 수가 이 값을 넘으면 그 문서를 CPT replay 에서 뺌(태그 자체는 중립 표기 하나로 통일).
+                               #   대상: AI Hub 71748 말뭉치 원본(레코드 77.5% 에 태그, 역사 인물·지명까지 가림 — 그대로 넣으면 모델이 태그를 생성함). 표본 밀도: 조선왕조실록 38 · 회의록 20~31 · 보도자료 9~18.
+                               #   추천 30(실록 대부분과 태그가 가장 짙은 회의록을 뺌). 대안 20(회의록 상당수까지 뺌 — 남는 양이 크게 줄어듦) · 40(실록 일부도 넣음). 근거 D2-0080 ④⑫.
+                               #   적용 대상: 지금은 aihub_121_corpus 만. 빠지는 방식: 문서는 생기고 prep 이 replay 에서 뺌.
+                               #   ★ 지금은 이 값을 읽는 도구가 없습니다(prep 판 1 은 읽지 않음 — prep 판 2 안건) — 값을 바꿔도 결과가 달라지지 않습니다
+  near_empty_docs: exclude_from_train   # 사람 결정 D2-0199 ⑥(2026-10-23): 변환에서 「거의 빈 결과」(본문 글자가 convert.hwp_near_empty_chars=50 미만)로 표시된 문서는 학습 재료에서 아예 뺌. 값: exclude_from_train | keep. 읽는 쪽: prep(아직 이 값을 읽지 않음 — prep 판 2 에서 구현)
+  train_exclude_docs:            # 사람 결정 D2-0227(2026-10-25): 이 경로의 변환 문서는 학습 재료(사전학습·지시학습·강화학습)에서 뺀다. 변환 결과는 지우지 않는다. 고시 본문(조문)은 이 목록이 아니므로 그대로 둔다.
+    - lawcorpus/admrul/files/133/161080133.xlsx   # 「2026년 상품의 명칭과 류 구분에 관한 고시」 첨부 상품명 목록. 읽는 쪽: prep 가 md_docs 를 받을 때 labels.exclude_reason = excluded_from_train. 지금은 hwp 변환 결과가 학습 입력으로 아직 이어지지 않음.
+  box_tables: normalize_to_gfm # 괘선 표: ingest 는 원문 보존, prep 이 박스문자·패딩을 지우고 GFM 표로. 사람 결정 D2-0058 ①. 값: normalize_to_gfm | keep(대안 keep = prep 도 원문 코드 블록 그대로 — 원천 그대로지만 학습 토큰이 박스문자·패딩에 쓰임). 읽는 쪽: prep 판 1(레시피 clean — 파라미터 box_tables, docs/tools/prep.md §3.2; 여러 줄 칸 표는 판 1 에서 바꾸지 않음 — D2-0189 ⑫)
+  annex_train_keep: [별표]     # 사람 결정 D2-0247: 법령·행정규칙 별표 문서(`doc_kind` law_annex·admrul_annex) 중 학습에 넣는 `별표구분`. 그 밖(서식·별지·도식·부도·별도·부록)은 labels.exclude_reason = annex_form. 부칙·조문은 이 키와 무관하게 넣음. 읽는 쪽: prep — 도구 상수 ANNEX_TRAIN_KEEP 와 값이 같아야 함(파라미터로 아직 안 올림 — 골든 content_id 유지).
+

@@ -688,7 +688,7 @@ qa_id_fields = [                                   # split·dedup 단위 = (기�
 #      config replay.augmentation_types_allowed(한 곳). out_of_scope_subsets 로 두 번 적지 않음(값의 정본이 갈라짐). 보통의 근사 중복 제거로는 안 걸려 증강 표지로 거름.
 #   ⑩ data_ccl ∈ {"CC BY-NC", "CC BY NC SA"}(원천 표기 그대로)(조선왕조실록·위키독스, 원본 어절 0.8%) 문서는 학습 제외 — ingest 는 data_ccl 을 metadata.src 에 기록만,
 #      제외는 prep(허용 목록 config replay.ccl_train_allowed). 권리 행위 값(train = allow)은 원천 단위라 문서별 CC 조건을 여기서 표현하지 않음.
-#   ⑪ 위키문헌의 대법원 판결 원본(제목이 사건번호, 5,521 — 판례 정본과 같은 판결, 보존분 누출 경로)은 **등록만** — 제목 정규식 순수 함수(판 7)로
+#   ⑪ 위키문헌의 대법원 판결 원본(제목이 사건번호, 6,234 — 2026-10-31 정정 ingest.md §22.4 ③, 옛 기준선 5,521; 헌재 결정 포함 — 헌재를 뺄지는 새 파라미터 title_case_scope(기본 꺼짐), 판례 원천에 헌재 결정이 없는지 확인은 아직 안 함 — 판례 정본과 같은 판결, 보존분 누출 경로)은 **등록만** — 제목 정규식 순수 함수(판 7)로
 #      판정해 문서로 내지 않고 census 에 사유로 셈. 보존분 누출 방지라 고정 규칙이고 사람이 고르는 값이 아니어서 config 키를 두지 않음. 위키문헌 법령 구판(2,168종)은 문서로 내되 CPT 포함은 T2 규칙(형사·경찰·안전만, docs/data/corpus-review.md §3) — prep 몫.
 #   ⑫ 마스킹 태그(<NAME> 등, 원본 레코드 77.5%)는 prep 이 중립 표기 하나로 통일하고 1,000어절당 <NAME> 밀도 상한(config clean.mask_tag_density_max) 초과 문서를 replay 에서 제외 — prep 몫.
 #   ⑬ 121 원본 replay 안 회의록(지방의회, 원본 토큰의 72%) 몫 상한은 config replay.aihub121_council_max_share — mix 몫.

@@ -153,7 +153,7 @@ def test_cover_joined_title_records_line_ends():
         eojeol_fn=quality.eojeol_len,
         layer_words=None,
     )
-    assert po.blocks and po.blocks[0].line_ends, (po.blocks[0].text if po.blocks else None)
+    assert po.blocks and po.blocks[0].line_ends, po.blocks[0].text if po.blocks else None
     b = po.blocks[0]
     prefix = "#" * (b.level or 1) + " "
     md = prefix + b.text

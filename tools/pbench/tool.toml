@@ -1,11 +1,11 @@
-# tools/pbench/tool.toml — 계약 판 3(2026-10-30 구현: ids 의 qa 입력 — pbench.md §16). 판 1 은 docs/tools/pbench.md §11 초안 + [errors]·[measures] 문안·[parameters] 생성물.
+# tools/pbench/tool.toml — 계약 판 4(2026-11-01 구현: ids 의 도메인 QA 입력·연구용 보존 목록 — pbench.md §17). 판 3(2026-10-30 구현: ids 의 qa 입력 — pbench.md §16). 판 1 은 docs/tools/pbench.md §11 초안 + [errors]·[measures] 문안·[parameters] 생성물.
 # [parameters] 는 pmodel_pbench.params:PbenchParams 에서 생성(`python -m pmodel_pbench toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`, 대조 시험 test_copies_match_tool_toml).
 
 [tool]
 name = "pbench"
 version = "0.1.0"
-contract_version = 3   # 판 3(pbench.md §16, D2-0264): ids 가 평가 전용 원천의 qa 입력을 보존 단위(kind record)로 — 새 consumes qa·measure qa_units·precheck 둘·postcheck 하나
+contract_version = 4   # 판 4(pbench.md §17, D2-0301): ids 가 도메인 QA(qa_domain)·직무 판례·옛 판 품음(registry_prior)을 더해 연구용 보존 목록 v0 를 냄 — 새 consumes 셋·새 사유 다섯·measure prior_groups_merged·precheck 둘·postcheck 둘. 판 3(D2-0264): qa 입력(평가 전용 원천)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -16,10 +16,15 @@ params_model = "pmodel_pbench.params:PbenchParams"
 commands = ["ids", "holdout"]          # ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level"]
+cache_ignore = ["log_level", "full_run_approval"]
 
 [run]
 protocol = 1
+approval_param = "full_run_approval"   # pbench.md §17.12 ⑩: 레시피가 이 파라미터를 실은 run(study)만 spine 이 전체 실행 승인 대기로 봄(값 null → 사람 입력 필요). v0·eval 은 싣지 않아 해당 없음. 도구 쪽 판정은 precheck params.full_run_approved
+
+[compat]                              # 판 4(pbench.md §17.6, D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판 — 판 4 는 더하기만(새 역할·새 파라미터는 기본 없음이라 판 3 이상 두 run 의 params·산출 단위·registry.json 바이트 불변,
+                                      #   measures.json 에만 새 이름 하나가 null 로 늘고 단독 재검사는 그 이름을 판 4 부터 요구함). 증거 = 회귀 시험(tools/pbench/tests/test_pbench_v4_dev.py PB-47 배선 판·평가 판 fixture 산출 파일 바이트 같음)
+compatible_from = 3
 
 [source]
 include = ["tools/pbench/src"]
@@ -41,6 +46,28 @@ role = "qa"                           # 판 3(pbench.md §16.2): 평가 전용 �
 required = false
 commands = ["ids"]
 many = true
+carries_rights = false
+
+[[consumes]]
+type = "qa_jsonl"
+role = "qa_domain"                    # 판 4(pbench.md §17.2): 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny)의 기록 — 산출에 문항 글이 없어 권리를 싣지 않음. parent text(지문 문서)는 경계 검사·묶음에서만 읽음
+required = false
+commands = ["ids"]
+many = true
+carries_rights = false
+
+[[consumes]]
+type = "id_registry"
+role = "registry_prior"               # 판 4(§17.4): 옛 배선 판(파라미터 이름도 `registry_prior` — 역할 이름 그대로, §17.11 ⑥-1) — 제어 parent, 새 판이 그 단위를 같은 id·사유·정책으로 품는지 postcheck 가 봄
+required = false
+commands = ["ids"]
+carries_rights = false
+
+[[consumes]]
+type = "id_registry"
+role = "registry_eval"                # 판 4(§17.2): 평가 목록(파라미터 이름도 `registry_eval`) — 제어 parent, 원천이 겹치지 않는지 postcheck 가 봄
+required = false
+commands = ["ids"]
 carries_rights = false
 
 [[consumes]]
@@ -74,10 +101,13 @@ role = "id_registry"
 commands = ["ids"]
 provenance_class = "derived"
 parents = [{ role = "text", from = "text", carries_rights = false },
-           { role = "qa", from = "qa", carries_rights = false, optional = true }]
+           { role = "qa", from = "qa", carries_rights = false, optional = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry_prior", from = "registry_prior", carries_rights = false, optional = true },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false, optional = true }]
 postcheck = ["layout.unit_shards", "jsonl.parse_utf8", "unit.required_fields", "unit.id_unique", "unit.order_by_id", "unit.enums",
-             "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.records_cover_inputs", "pbench.ledger_closure",
-             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.record_links_one_side", "pbench.records_cover_inputs", "pbench.ledger_closure",
+             "pbench.contains_prior", "pbench.sources_disjoint_from", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "eval_suite"
@@ -119,12 +149,21 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.tiers_implemented", "inputs.manifest", "inputs.not_sample",
-         "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind", "inputs.qa_eval_only", "inputs.final_sources_wired",
+         "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind", "inputs.qa_eval_only", "inputs.final_sources_wired", "inputs.qa_domain_not_eval_only", "inputs.qa_domain_sources_wired", "inputs.count_values_match",
+         "params.full_run_approved",
          "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
 text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. 판 3: text·qa 가운데 하나 이상(precheck)" }
 qa = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 평가 전용 원천(권리 train = deny 이고 evaluate ≠ deny)의 문항 기록을 보존 단위(kind record)로(계약 판 3, pbench.md §16). spine 이 레시피 consumes.qa(목록, S2)를 해석해 넣음. text·qa 가운데 하나 이상" }
+qa_domain = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny — 평가 전용 원천이면 input_invalid)의 기록 가운데 보존 규칙이 고른 것을 보존 단위(kind record)로(계약 판 4, pbench.md §17). 그 qa 의 parent text(지문 문서)는 경계 검사·묶음에서만 읽음. qa 와 같은 run 에서 받지 않음. 기본 [](params 해시에서 빠짐)" }
+registry_prior = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 옛 배선 판 id_registry 참조(제어 parent registry_prior) — 있으면 postcheck pbench.contains_prior 가 옛 판의 단위마다 같은 unit_id·reason·train_policy 가 새 판에 있는지 봄(계약 판 4, pbench.md §17.4). 기본 null(params 해시에서 빠짐)" }
+registry_eval = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "ids: 평가 목록 id_registry 참조(제어 parent registry_eval) — 있으면 postcheck pbench.sources_disjoint_from 가 이 판의 sources 가 평가 목록의 sources 와 겹치지 않음을 봄(계약 판 4, pbench.md §17.2). 기본 null(params 해시에서 빠짐)" }
+qa_reserve = { type = "object", required = false, nullable = true, doc = "ids: 원천별 보존 문항 수 목표 {<원천>: {target_items, count_where?, count_except?}} — config holdout.qa_reserve(사람 값 Q2-140·D2-0306). 사건·문서 단위로 해시 순에 셈이 1 이상인 단위만 목표 문항 수에 닿을 때까지 고름. 셈 대상 기록 = 제외 표시 없음 ∧ count_where({키: [값…]} — 키마다 기록 값이 목록에 있음) ∧ count_except(어느 키에도 맞지 않음). 키 꼴 = subset(metadata.subset) 또는 src.<필드>(metadata.src.<필드>), 값 = 원천 문자열 그대로(어느 기록에도 맞지 않는 값은 input_invalid). 목록에 없는 원천은 학습만(보존 0). qa_domain 이 있을 때만 뜻이 있음. 기본 null(params 해시에서 빠짐)" }
+duty_precedent_articles = { type = "array", items = "string", default = [], doc = "ids: 직무 판례 조문 목록 — config holdout.duty_precedent_articles(사람 값 Q2-140·D2-0306). 항목 꼴 「<법령 이름>」 = 그 법 전 조문, 「<법령 이름> 제N조[의M]」 = 그 조 하나(항·호는 보지 않음, 이름은 공백을 지운 문자열이 같아야 함). 판례 원문의 참조조문 칸을 pbench.md §17.11 ② 규칙(괄호·머리표 지움·쉼표로 나눔·앞 조각 법령 이름 이어받기)으로 읽어 인용 가운데 하나라도 걸리면 그 판례가 후보. 기본 [](params 해시에서 빠짐)" }
+duty_precedent_max = { type = "int", required = false, nullable = true, minimum = 0, doc = "ids: 직무 판례(duty_precedent) 상한 — config holdout.duty_precedent_max(사람 값 Q2-140). 후보(시점 분리·묶음 닫기로 이미 보존된 판례는 뺌)를 sha256(duty:<seed>:<판례일련번호>) 순으로 앞에서 이만큼. duty_precedent_articles 가 있으면 필수. 기본 null(params 해시에서 빠짐)" }
+eval_use_sources = { type = "array", items = "string", default = [], doc = "ids: 쓰임이 평가 전용인 학습 허용 원천 이름 목록 — config qa.trustbench_exception.sources(ingest 설정 — 사람 결정 D2-0095 의 정본 한 곳). qa_domain 원천이 여기 들면 기록 전부 사유 eval_use. 목록의 원천은 qa_domain 입력에 있어야 함. 기본 [](params 해시에서 빠짐)" }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-[0-9]{4}@[0-9a-f]{12}$", doc = "ids: 전체 실행 승인 = 결정 번호@승인한 표본 산출물 id 12자(사람이 적음 — config holdout.study_full_run_approval, 이 기계의 config.local.yaml). qa_domain 이 있는 실행이 --limit 없이 돌 때 null 이거나 같은 이름 아래 그 id 의 표본 산출물이 없거나 그 표본의 파라미터·입력 content_id·도구 판이 지금 실행과 다르면 precheck 거부(full_run_not_approved). text·qa 만인 실행(v0·eval)에는 걸지 않음. cache_ignore(산출물 정체에 들지 않음). pbench.md §17.11 ⑥-5" }
 final_heldout_sources = { type = "array", items = "string", default = [], doc = "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3" }
 time_split_after = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-(0[1-9]|1[0-2])$", doc = "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. text 입력이 있으면 필수(판 3)" }
 item_sampling = { type = "object", required = false, nullable = true, fields = { per_statute = "int", police_statute_max = "int", police_ministries = "array[string]" }, doc = "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. text 입력이 있으면 필수(판 3)" }
@@ -143,8 +182,9 @@ log_level = { type = "string", enum = ["debug", "info", "warning", "error"], def
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다.
 [measures]
 names = [
-  "pbench.units",               # ids: 보존 단위 수 {by_kind{doc, item, record}, by_reason{time_split, item_sample, group_closure, eval_source, final_reserve}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}} (판 3: by_kind·새 사유 둘)
-  "pbench.qa_units",            # ids(판 3, pbench.md §16.4): qa 입력의 기록 단위 {by_source{<원천>: {records, excluded}}, cross_source_edges 원천 사이 정규화 질문+보기 일치로 합친 간선 수, multi_source_components 원천이 둘 이상인 묶음 수, largest_component 가장 큰 묶음의 기록 수, keys_not_applied[] 요청했으나 기록에 적용하지 않은 묶음 키(case_key·context_hash)}. qa 입력이 없으면 null
+  "pbench.units",               # ids: 보존 단위 수 {by_kind{doc, item, record}, by_reason{time_split, item_sample, group_closure, eval_source, final_reserve, duty_precedent, case_reserve, doc_reserve, eval_use, follows_doc}, by_source{<원천>: n}, by_policy{exclude_doc, exclude_item}} (판 3: by_kind·새 사유 둘)
+  "pbench.qa_units",            # ids(판 3, pbench.md §16.4): qa 입력의 기록 단위 {by_source{<원천>: {records, excluded}}, cross_source_edges 원천 사이 정규화 질문+보기 일치로 합친 간선 수, multi_source_components 원천이 둘 이상인 묶음 수, largest_component 가장 큰 묶음의 기록 수, keys_not_applied[] 요청했으나 기록에 적용하지 않은 묶음 키(case_key·context_hash)}. 판 4 qa_domain 입력(연구용 보존 목록)에서는 by_source 에 counted_records(셈 대상 기록 수 = 제외 표시 없음 ∧ 셈 조건 count_where·count_except 에 맞음)·counted_primary(1차 몫 — 사유 case_reserve·doc_reserve 로 연 단위의 셈 대상 수, 목표와 대조하는 값이며 목표가 없는 원천은 0)·counted_reserved(보존된 셈 대상 수 — 1차 몫에 묶음 닫기·문서 따름으로 끌려온 셈 대상까지, 목표보다 클 수 있음)·reserved_records·reserved_units·by_reason 이 더해지고, qa_doc_edges{doc_ref, case_key, dup_group, group_id}(QA 기록을 문서·다른 기록에 이은 간선 열쇠별 수 — 제외 표시가 있는 지문 문서는 dup_group 간선을 만들지 않음)가 더해지며, 최상위에 cross_source_case_edges(원천 사이 사건 간선 수 = Σ_열쇠 (그 열쇠의 기록이 걸친 원천 수 − 1))·same_source_case_edges(같은 원천 안 다른 단위를 잇는 사건 간선 수 = Σ_열쇠 Σ_원천 (그 원천 안에서 걸친 단위 수 − 1))·passage_record_edges(같은 지문으로 다른 (원천, 단위)를 잇는 간선 수 = Σ_지문 해시 (걸친 (원천, 단위) 수 − 1))가 더해지는데 이 세 칸은 그 열쇠를 요청한 실행에서만 값이 있고(앞 둘은 case_key, 셋째는 context_hash) 요청하지 않았으면 null — 재지 않은 것은 0 이 아니다. cross_source_edges 는 null(판 3 의 질문+보기 일치 값은 도메인 입력 run 에서 재지 않음). qa 입력이 없으면 null
+  "pbench.prior_groups_merged", # ids(판 4, pbench.md §17.4): registry_prior(옛 배선 판)가 있는 전체 실행 — 새 판의 묶음 하나에 옛 묶음이 둘 이상 든 만큼의 합(QA 간선으로 옛 묶음이 합쳐진 수 — 같은 쪽이라 실패 아님). registry_prior 가 없거나 표본이면 null
   "pbench.undated",             # ids: 선고일자가 null 이라 시점 판정을 못 한 판례 문서 수(본 문서 범위 — 표본이면 표본 안)
   "pbench.dangi_converted",     # ids: 선고일자 연도가 4000 이상이라 단기 연호로 보고 2333 을 뺀 판례 수
   "pbench.date_out_of_range",   # ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수
@@ -173,6 +213,7 @@ output_not_writable = { class = "environment", exit = 2, recovery = "출력 루�
 disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
 artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
 postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+full_run_not_approved = { class = "human", exit = 2, recovery = "도메인 문답(qa_domain)이 있는 연구용 보존 목록의 전체 실행은 표본 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 표본 산출물이 없는지, 그 표본과 지금 실행의 파라미터·입력·도구 판 중 무엇이 다른지가 적힙니다. ① `pmodel run holdout_ids --run study --limit <config holdout.study_sample_limit>` 으로 표본 ② 결과를 사람에게 보고 ③ 사람이 정한 결정 번호와 그 표본 산출물 id(앞 12자)를 config.local.yaml 의 holdout.study_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고 ④ 같은 명령(--limit 없이)을 다시 돌립니다. 입력·파라미터·도구 코드가 바뀌면 표본부터 다시 돌려 다시 승인받습니다(docs/tools/pbench.md §17.11 ⑥-5)" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
 
 [smoke]

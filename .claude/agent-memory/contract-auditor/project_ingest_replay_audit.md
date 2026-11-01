@@ -1,6 +1,6 @@
 ---
 name: ingest-replay-audit
-description: 2026-10-29 일반 분야 원천 수집 감사 — 판 9·10 RP1~RP13, 판 11 RP14~RP24, 판 12 RP25~RP33, 2026-10-30 판 13·14·15·pbench 3 문안(가·나) RP34~RP45, 다음 RP46
+description: 2026-10-29~11-01 일반 분야 원천 수집·P1 감사 — RP1~RP56(판 9~17), 2026-11-01 P1 완료 점검 RP57~RP62, 다음 RP63
 metadata:
   type: project
 ---
@@ -55,4 +55,26 @@ metadata:
 - RP45 잔재: status.md 에 D2-0262~0265·Q2-133·134 없음, config:142·144 「300문항·reserve 300」, config:142 「어댑터 대기(회차 4d)」, D2-0263 「(나) 계약 절(뒤 회차)」, 9.2만 재계산 92,675(고유 90,395), ingest.md:3 「지금 계약 판 7」·pbench.md:1 「계약 판 1」
 - 통과: 목차 앵커·표 열 수·§참조, 판 번호 계획(13→14→15·pbench 2→3, 상수 12·2), §18.1 파일·행 수(KCL·KoBBQ·KMMLU·IFEval ㉠), 11모양·17행·21원천 산수, 「과제 안 평가용 RAG」 49 삭제·0 남음, 추가 types 줄 도메인 어휘 0, run_key 에 types.toml 없음, 레시피 _target_·latest·env 0
 
+P1 마무리 묶음 코드 회차 감사(2026-10-31 — D2-0282~0285, ingest 판 17·spine §5.20·설정 분리, 시험 안 돌림):
+- RP46 최우선: §22.7·D2-0285 ⑧ 전제「출력 바뀌는 셋(json_records·mrc_paragraphs·dialogue_records)에 전체 산출물 없음」거짓 — 121 corpus·mrc151·tech_multisession 전체 산출물 있음(ingest.sample=null). 구현이 새 파라미터 셋 기본 꺼짐(§22.11·README:143)으로 우회 → §22.4「정함」①②③·SD1~3·D2-0285 ⑤ 와 모순, 켜기는 사람 안건인데 open.md 없음
+- RP47 config.yaml:24·:52 compute.jobs_memory_floor_gb 같은 파일 안 두 번(주석 서로 다름) — 세 로더 모두 파일 안 중복 못 잡음
+- RP48 runner.py 순차는 실패 뒤에도 모든 run 띄움 vs --jobs 는 새 run 안 띄움; spine.md §5.20 ④「지금 실패하면 멈춤」틀림, JB1 문구 모호
+- RP49 spine 코드 줄 5999/6000 · RP50 D2-0284 ② 해설·근거 요약 안건이 prep/mix/derive.md 에 0건
+- RP51 잔재: §22 제목·목차「구현 대기」, D2-0285「구현 전」, holdout.yaml:18·config.yaml:24「구현 대기」, ingest README:25-32 vs :140 정본 명령 모순, handoff H10 미해결 표시, status.md 회차 없음, tool.toml:22「새 파라미터 둘」(셋)
+- RP52 D2-0285「열한 파일」 vs 12 · RP53 §22.4 ③ 기준선 6,234 미반영(sources.toml:691·ingest.md:2626 N3 5,521)·헌재 확인 기록 없음
+- RP54 양식 예시 키: ingest §23.2 ②③ metadata origin_model 빠짐(코드 항상 씀), spine plan.json 예시에 resumed_attempt·accept_risk·sample_inputs 빠짐, hwp2md figures·outline·page_parts 조건부 표시 없음
+- RP55 overlap.py:42 DEFAULT 45 사본·--recipe 없으면 조용히 45·셋째 YAML 판독기; §19.5(ingest.md:2585) 자리 scripts/research/... 없는 경로
+- RP56 shim 오류 코드 param_invalid·origin `config` vs §22.1 config_duplicate_key·config:<파일>(§22.11 에만 적힘)
+- 낮음: 목차 §23 없음·§19 앵커 깨짐(ingest.md:40), open.md:43·45 Q2-136 공지 중복, CF1「모든 run(지금 56)」 실제 82(register 56)
+- 통과: HEAD 단일 config 562 잎 = 분리 564 − 새 키 2, 값 차이 0·파일 간 중복 0·§22.1 표 일치, full_run_approval 28 전부 null, 하한 45 한 곳, contract 17=register.py, protocol 1, compatible_from 12, 새 파라미터 셋 = OMIT 목록, 표식 하류 사본 없음, postcheck 다섯 도구 실재, 115 어댑터 diff 없음
+
 **Why:** 조율자는 바뀐 축만 다시 부른다. **How to apply:** 재감사 때 위 줄만 grep 으로 다시 확인. [[feedback-persist-finding-ids]]
+
+P1 완료 점검(2026-11-01 — 읽기만, 시험 안 돌림; 보존 목록 v0 항목은 사람 확인 중이라 보류):
+- RP57 최우선: prep 하류 수용 — prep 판 1 은 law·precedent·admrul 셋만 받음. 39 text 산출물은 registry_covers_source 실패(id-registry-v0 sources 셋뿐), 10 은 provenance≠human 으로 거부(unknown 3·llm_permitted 3·llm_assisted 3·llm_prohibited 1), md_docs(pdf2md 7·hwp2md 1) 소비 선언 없음, text @approved 셋뿐. 필드 꼴은 표본 30 산출물 이상 0. 「통과」 기준 정의가 문서·gates.toml 에 없음
+- RP58 「텍스트 정본 없음」 건수 미보고(status·handoff 0건). ㉠ OCR 전용 PDF 1,182(KCI 1,125·매뉴얼 55·학술지 2), PDF 변환 실패 61·빈 3, HWP near_empty 5,144(원문 짧음 5,087·긴데 빔 4·모름 53)·실패 14·암호 6. D2-0027 「쌍」은 admrul PDF 미변환이라 셀 수 없음
+- RP59 닫힌 Q2 잔존: open.md:76·77(Q2-133·134 → D2-0278), :79(Q2-138 → D2-0291 ②), :80(Q2-139 → D2-0291 ①)
+- RP60 잔재: spine.md:963 「구현 대기」·D2-0290 「구현 전」(코드 runner.py:244·350 §5.21 구현), status.md:100 (나) 「구현 대기」, status 에 D2-0289~0299 회차 없음, architecture.md:95 「test-engineer 작성 중」, plan:157 「PAS 는 라이선스 확인 뒤」·holdout.yaml:33 「나머지(KoBBQ·PAS)」(PAS 삭제 D2-0169 ④, 나머지 = KMMLU-Pro·KoBBQ), D2-0297 「고정 시험 34건」 vs 조율자 54
+- RP61 경찰 3종 raw 최신 판 = 표본(2026-11-01 재실행) · @approved = 전체(8fffdb3dca9a·61092ea3757d·eb580b7aa213)
+- RP62 낮음: config.yaml:70 sources.use.doaj=true vs D2-0280 ① P1 제외(run 없음); KMMLU-Redux·Pro intake_record 에 revision 없음(basis_note 에만); prep typechecks.py:49 ORIGIN_METHODS 에 synthetic(types.toml:352 엔 없음)
+- 통과: 56 run 전체 산출물 전부(doaj 만 run 없음), 레코드·파일 수지 0(134 산출물), qa_items_read = qa_records, 스팬 전수(답+그럴듯한 오답 = verified+failed, 016·151·017), origin 표본 0 빠짐, 권리 10행위 = spine RIGHT_ACTIONS, 57행 값 오류 0·pending 0, manifest rights = 현재 레지스트리 134/134, 미기재 deny = rights.py:23-28·test_rights_impl.py:17, 평가 9행 전체·승인, replay 13 전체, pdf2md 경찰 3종 전체 존재, 되먹임 정적 361 키 중 뒷단계 소유 읽기 0, 재현 work/repro-main-v17 159 일치·0 불일치(표본 수준)

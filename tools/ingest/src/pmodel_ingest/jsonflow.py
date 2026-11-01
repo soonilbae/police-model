@@ -54,7 +54,7 @@ def _open(path: Path) -> tuple[str, list[Any], dict[str, Any]]:
 
 def scan_file(args: tuple) -> dict[str, Any]:
     """1차 훑기(워커) — 파일 하나의 문서를 낼 레코드마다 (위치, id 해시[, 글 해시]). positions 가 있으면 그 위치의 id 문자열도 낸다(2차)."""
-    disk, rel, stop, source, doc_kind, id_fields, positions = args
+    disk, rel, stop, source, doc_kind, id_fields, positions, title_scope = args
     shape, rows, ff = _open(Path(disk))
     subset = J.book_subset(rel) if shape == "paragraph_sentences" else None
     pos_a, id_a, th_a = array("I"), array("Q"), array("Q")
@@ -64,7 +64,7 @@ def scan_file(args: tuple) -> dict[str, Any]:
         if isinstance(row, H.BadRecord):
             continue
         try:
-            d, _why = J.build_doc(source=source, shape=shape, row=row, doc_kind=doc_kind, id_fields=id_fields, subset=subset)
+            d, _why = J.build_doc(source=source, shape=shape, row=row, doc_kind=doc_kind, id_fields=id_fields, subset=subset, title_scope=title_scope)
         except H.RowError:
             continue
         if d is None:
@@ -97,7 +97,7 @@ def _scan_job(files: list[dict[str, Any]], params: Any, prefix: str, positions: 
     src, kind, idf = params.source, doc_kind_of(params), id_fields_of(params)
     idxs = list(range(len(files))) if only is None else only
     jobs = [(files[i]["disk"], H.rel_of(files[i]["rel"], prefix), files[i]["n_read"], src, kind, idf,
-             (positions or {}).get(i)) for i in idxs]
+             (positions or {}).get(i), params.title_case_scope) for i in idxs]
     res = None
     if workers > 1 and len(jobs) > 1:
         try:
@@ -216,7 +216,8 @@ def process_chunk(job: dict[str, Any]) -> dict[str, Any]:
             parse_errors.append([f"{raw_id}#{pos}", row.reason[:200]])
             continue
         try:
-            d, why = J.build_doc(source=source, shape=shape, row=row, doc_kind=job["doc_kind"], id_fields=id_fields, subset=subset)
+            d, why = J.build_doc(source=source, shape=shape, row=row, doc_kind=job["doc_kind"], id_fields=id_fields, subset=subset,
+                                 title_scope=job.get("title_scope"))
         except H.RowError as e:
             parse_errors.append([f"{raw_id}#{pos}", str(e)[:200]])
             continue

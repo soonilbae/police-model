@@ -156,12 +156,38 @@ def yaml_key_paths(path: Path) -> list[tuple[str, ...]]:
     return out
 
 
+def config_files(recipe_dir: Path) -> list[tuple[Path, str]]:
+    """설정 파일 층(ingest.md §22.1 — spine 로더와 같은 규칙): `config.yaml` ⊕ `config/*.yaml`(이름 순) — [(경로, origin 표기)]. config.local.yaml 은 따로(마지막, 덮음).
+    origin = `config`(config.yaml)·`config:<파일 이름>`(config/*.yaml) — logs 에만 쓰고 정체(resolved_config)에는 안 들어감. `config/` 밖의 다른 yaml 은 읽지 않음."""
+    out = [(recipe_dir / "config.yaml", "config")]
+    d = recipe_dir / "config"
+    if d.is_dir():
+        out += [(p, f"config:{p.name}") for p in sorted(d.glob("*.yaml"))]
+    return out
+
+
+def check_config_duplicates(recipe_dir: Path) -> None:
+    """같은 키 경로(잎, 또는 잎을 가진 매핑과 그 잎)가 두 파일에서 정의되면 거부(config_duplicate_key — spine 로더와 같은 규칙, ingest.md §22.1).
+    매핑이 두 파일에 걸치는 것은 키 집합이 겹치지 않을 때뿐(예 `sources` — `use` 만 공통 파일)."""
+    seen: list[tuple[str, set[tuple[str, ...]], set[tuple[str, ...]]]] = []   # (이름, 모든 키 경로, 잎 경로)
+    for p, _lay in config_files(recipe_dir):
+        paths = yaml_key_paths(p)
+        allp = set(paths)
+        leaves = {k for k in allp if not any(o != k and o[: len(k)] == k for o in allp)}
+        for name, other_all, other_leaves in seen:
+            dup = sorted((leaves & other_all) | (other_leaves & allp))
+            if dup:
+                raise CliError("param_invalid", f"config_duplicate_key: 같은 키가 두 설정 파일에 있다 — {name} 과 {p.name}: {'.'.join(dup[0])}"
+                                                " — 한 키는 한 파일에만 둔다(ingest.md §22.1)")
+        seen.append((p.name, allp, leaves))
+
+
 def check_config_local(recipe_dir: Path) -> None:
-    """config.local.yaml 의 키는 config.yaml 에 있는 키만(설계 §6.6 — 없는 키·오타는 무시하지 않고 거부). 값의 검사는 precheck."""
+    """config.local.yaml 의 키는 config.yaml·config/*.yaml 에 있는 키만(설계 §6.6 — 없는 키·오타는 무시하지 않고 거부). 값의 검사는 precheck."""
     local = recipe_dir / "config.local.yaml"
     if not local.is_file():
         return
-    known = set(yaml_key_paths(recipe_dir / "config.yaml"))
+    known = {k for p, _l in config_files(recipe_dir) for k in yaml_key_paths(p)}
     dotted = sorted(".".join(k) for k in known)
     bad = [k for k in yaml_key_paths(local) if k not in known]
     if bad:
@@ -203,14 +229,23 @@ def config_value(recipe_dir: Path, *keys: str) -> tuple[str | list[str] | None, 
     흐름 목록([A, B]) 이면 list[str] 을 반환하고, 스칼라면 str 을 반환한다. 없으면 None·"tool_default" 를 반환한다."""
     val: str | list[str] | None = None
     layer = "tool_default"
-    for name, lay in (("config.yaml", "config"), ("config.local.yaml", "config_local")):
-        p = recipe_dir / name
+    for p, lay in (*config_files(recipe_dir), (recipe_dir / "config.local.yaml", "config_local")):
         v: str | list[str] | None = yaml_scalars(p).get(tuple(keys))
         if v is None:
             v = yaml_flow_list(p).get(tuple(keys))
         if v is not None:
             val, layer = v, lay
     return val, layer
+
+
+#: (원천, 파라미터) → 그 값이 온 config/<파일>.yaml 이름 — 운영자 안내문 전용(origin 의 층 이름은 manifest 규칙의 고정 집합이라 파일 이름을 못 실음)
+ORIGIN_FILES: dict[tuple[str, str], str] = {}
+
+
+def _where_file(where: dict[str, str], layer: str, source: str = "", param: str = "") -> str:
+    """운영자가 고칠 설정 파일 이름 — config/*.yaml 에서 온 값이면 `config/<파일>`."""
+    f = ORIGIN_FILES.get((source, param))
+    return f"config/{f}" if f and layer == "config" else where.get(layer, "config.yaml")
 
 
 def recipe_runs(recipe_dir: Path) -> list[dict[str, Any]]:
@@ -308,7 +343,11 @@ def params_from_run(recipe_dir: Path, run: dict[str, Any], *, register_only: boo
         val, layer = config_value(recipe_dir, *dotted.split("."))
         if isinstance(val, str) and val.strip().lower() in ("null", "~"):   # config 의 `키: null` — 최소 판독기는 글자로 읽으므로 여기서 값 없음으로
             val = None
-        p[param], origin[param] = val, layer
+        p[param] = val
+        if layer.startswith("config:"):   # config/<파일>.yaml 층 — manifest 규칙의 origin 층 이름은 config(고정 집합)이라 층만 적고 파일 이름은 안내용 표에
+            ORIGIN_FILES[(source, param)] = layer.split(":", 1)[1]
+            layer = "config"
+        origin[param] = layer
     if register_only:
         p["register_only"], origin["register_only"] = True, "config"   # enabled_by 의 config 값에서
     # spine R5: origin_method ∈ {llm_permitted, llm_assisted} 인 QA 원천을 run 이 쓰면 원천 항목에 review 필수
@@ -337,6 +376,7 @@ def plan_from_recipe(recipe_dir: Path, wanted: list[str] | None) -> list[tuple[d
     """돌릴 (run, register_only) — recipe.yaml register 의 run 중 enabled_by 값이 true(실행) 또는 register_only(실행하되 등록만,
     spine R6)인 것. 그 밖의 값은 건너뜀. `--source` 로 직접 지정하면 false 도 「주의」하고 돌리지만 register_only 를 넘지는 않음."""
     _sources(recipe_dir)
+    check_config_duplicates(recipe_dir)
     check_config_local(recipe_dir)
     runs = recipe_runs(recipe_dir)
     by_id = {r.get("id"): r for r in runs}
@@ -374,6 +414,13 @@ def plan_from_recipe(recipe_dir: Path, wanted: list[str] | None) -> list[tuple[d
 
 def load_params_file(path: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """params JSON, `{params, source_review}` 꾸러미, 또는 산출물의 resolved_config.yaml(머리 주석 + JSON 본문)."""
+    p, review, _outs = load_params_bundle(path)
+    return p, review
+
+
+def load_params_bundle(path: Path) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, str]]:
+    """load_params_file + spine 꾸러미(spine.md §5.4 `{bundle_version, params, source_review?, origin, recipe, outputs: {역할: 이름}, stage, run_id}`)의
+    산출물 이름 `outputs`(raw·text·qa → 이름). 꾸러미가 아니면 빈 dict."""
     if not path.is_file():
         raise CliError("param_invalid", f"--params 파일이 없다: {path}")
     text = path.read_text(encoding="utf-8")
@@ -382,8 +429,9 @@ def load_params_file(path: Path) -> tuple[dict[str, Any], dict[str, Any] | None]
     except json.JSONDecodeError as e:
         raise CliError("param_invalid", f"--params 를 JSON 으로 읽지 못했다: {path} — {e}") from e
     if isinstance(body, dict) and isinstance(body.get("params"), dict):
-        return body["params"], body.get("source_review")
-    return body, None
+        outs = body.get("outputs")
+        return body["params"], body.get("source_review"), ({str(k): str(v) for k, v in outs.items()} if isinstance(outs, dict) else {})
+    return body, None, {}
 
 
 def recovery_for(error: str, params_file: str | None) -> str:
@@ -400,8 +448,8 @@ def status_name(sample: Any) -> str:
     return "status.sample.json" if sample else "status.json"
 
 
-def write_status(out: Path, source: str, doc: dict[str, Any], name: str = "status.json") -> None:
-    d = out / "_runs" / "register" / source
+def write_status(out: Path, source: str, doc: dict[str, Any], name: str = "status.json", run_dir: Path | None = None) -> None:
+    d = run_dir if run_dir is not None else out / "_runs" / "register" / source
     try:
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -413,8 +461,8 @@ def write_status(out: Path, source: str, doc: dict[str, Any], name: str = "statu
 #: sample_rows·sample_files·register_only. 이 도구는 spine 패키지에 의존하지 않으므로 사본을 두고 시험(tests/unit/test_hf_impl_selfcheck.py)이
 #: 글자 그대로 대조한다.
 SCREEN_RUN = {
-    "sample_rows": "      표본 실행({shape}): 읽은 {read} / 전체 {total} 행(고른 파일 {files_sampled}/{files_located}개) — 다음 단계 입력으로 못 씀 — {status}",
-    "sample_files": "      표본 실행({shape}): 파일 {files_sampled}/{files_located}개, 읽은 {read} 행 — 다음 단계 입력으로 못 씀 — {status}",
+    "sample_rows": "      표본 실행({shape}): 읽은 {read} / 전체 {total} 행(고른 파일 {files_sampled}/{files_located}개) — 전체 실행의 입력으로 못 씀(같은 표본 꼴의 다음 단계 표본 입력은 됨) — {status}",
+    "sample_files": "      표본 실행({shape}): 파일 {files_sampled}/{files_located}개, 읽은 {read} 행 — 전체 실행의 입력으로 못 씀(같은 표본 꼴의 다음 단계 표본 입력은 됨) — {status}",
     "register_only": "      등록만 — 문서·기록 0건(원본 목록에만 올림)",
     "language_register_only": "      언어 거름 — 허용 언어 밖이라 등록만: {n}건(기록을 내지 않고 원본 목록에만)",
     "sample_estimate": "      전체 실행 예상(표본에서 환산): 시간 약 {wall}초(후검사 포함, 기동·사전 점검 {fixed}초)",
@@ -574,8 +622,8 @@ def cmd_register(args: argparse.Namespace) -> int:
     plist: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, str], str | None, str | None, str | None]] = []
     if args.params:
         params_file = str(Path(args.params).expanduser().resolve())
-        raw, review = load_params_file(Path(args.params))
-        plist.append((raw, review, {}, None, None, None))
+        raw, review, bundle_outs = load_params_bundle(Path(args.params))
+        plist.append((raw, review, {}, bundle_outs.get("raw"), bundle_outs.get("text"), bundle_outs.get("qa")))
     else:
         recipe = Path(args.recipe).expanduser()
         if not recipe.is_dir():
@@ -587,7 +635,7 @@ def cmd_register(args: argparse.Namespace) -> int:
             where = {"config": "config.yaml", "config_local": "config.local.yaml", "tool_default": "config.yaml(값 없음)"}
             pfc = run.get("params_from_config") or {}
             value_where[p["source"]] = {
-                k: (f"{where.get(origin.get(k, ''), 'config.yaml')} 의 {pfc[k]}" if k in pfc
+                k: (f"{_where_file(where, origin.get(k, ''), p['source'], k)} 의 {pfc[k]}" if k in pfc
                     else f"sources.toml [{p['source']}]") for k in p}
         ry = (recipe / "recipe.yaml").resolve()
         recipe_ref = {"path": str(ry), "sha256": hashlib.sha256(ry.read_bytes()).hexdigest()}
@@ -601,6 +649,7 @@ def cmd_register(args: argparse.Namespace) -> int:
                 raw_params["sample"] = smp
                 origin["sample"] = "dotlist"   # 명령 줄 덮어쓰기 층
     rc = 0
+    run_dir = Path(args.run_dir).expanduser() if getattr(args, "run_dir", None) else None
     for raw_params, review, origin, out_raw, out_text, out_qa in plist:
         src = str(raw_params.get("source")) if isinstance(raw_params, dict) else "unknown"
         st_name = status_name(raw_params.get("sample") if isinstance(raw_params, dict) else None)
@@ -616,7 +665,7 @@ def cmd_register(args: argparse.Namespace) -> int:
             source_review=review,
             value_origin=(f"--params 파일 {params_file}" if params_file
                           else value_where.get(src) or "sources.toml·config.yaml·recipe.yaml"),
-            create_output=not args.precheck_only, how_out=(pre_how := {}))
+            create_output=not args.precheck_only, how_out=(pre_how := {}), run_dir=run_dir)
         for f in info:
             print(f"   {f.line()}")
         if fail or params is None:
@@ -626,7 +675,7 @@ def cmd_register(args: argparse.Namespace) -> int:
                                                    "recovery": recovery_for(f.error or "internal_error", params_file)}
                                                   for f in fail])
             if not args.precheck_only:  # 시작 전 검사만은 status.json 을 만들거나 바꾸지 않는다(§2.5)
-                write_status(out, src, doc, st_name)
+                write_status(out, src, doc, st_name, run_dir)
             rc = max(rc, doc["exit_code"])
             continue
         if args.precheck_only:
@@ -640,16 +689,16 @@ def cmd_register(args: argparse.Namespace) -> int:
             origin={k: ("params_file" if params_file else origin.get(k, "tool_default")) for k in params.model_dump()},
             paths={"corpus_dir": {"path": str(corpus), "origin": origins["corpus_dir"]},
                    "output_dir": {"path": str(out), "origin": origins["output_dir"]}},
-            source_review=review, precheck_how=pre_how)
+            source_review=review, precheck_how=pre_how, run_dir=run_dir)
         write_status(out, src, {"state": "running", "error_type": None, "exit_code": None,
-                                "notes": [f.line() for f in info]}, st_name)
+                                "notes": [f.line() for f in info]}, st_name, run_dir)
         try:
             res = register.run(params, env)
         except register.IngestError as e:
             print(f"실패({e.name}): {e.what}", *[f"  - {x}" for x in e.details[:40]], sep="\n", file=sys.stderr)
             print(f"  → {recovery(e.name)}", file=sys.stderr)
             write_status(out, src, {"state": "failed", "error_type": e.name, "exit_code": exit_code(e.name),
-                                    "message": e.what, "failures": e.details, "recovery": recovery(e.name), **e.extra}, st_name)
+                                    "message": e.what, "failures": e.details, "recovery": recovery(e.name), **e.extra}, st_name, run_dir)
             rc = max(rc, exit_code(e.name))
             continue
         except Exception as e:  # noqa: BLE001 — 묶음 밖(병합·쓰기)의 예외: 쓰기 오류 둘은 이름으로, 그 밖은 화면엔 한 줄·traceback 은 status.json 에
@@ -661,21 +710,24 @@ def cmd_register(args: argparse.Namespace) -> int:
                 print(f"실패({nm}): {type(e).__name__}: {e}", f"  → {recovery(nm)}", sep="\n", file=sys.stderr)
             write_status(out, src, {"state": "failed", "error_type": nm, "exit_code": exit_code(nm),
                                     "message": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc(),
-                                    "recovery": recovery(nm)}, st_name)
+                                    "recovery": recovery(nm)}, st_name, run_dir)
             rc = max(rc, exit_code(nm))
             continue
         # 계약 판 5: 그 run 에서 생기는 역할의 키만(raw 는 언제나, text·qa 는 어댑터가 낼 때) — 내지 않는 역할은 null 로도 적지 않음
         made = {"raw": res.raw_dir, "text": res.text_dir, "qa": res.qa_dir}
         roles = {k: str(v) for k, v in made.items() if v is not None}
+        status_roles = roles
+        if run_dir is not None:   # protocol 1: status 에는 출력 루트 기준 상대경로 <도구>/<이름>/<id 12자>(spine.md §5.4) — 화면은 절대경로 그대로
+            status_roles = {k: Path(v).resolve().relative_to(out.resolve()).as_posix() if Path(v).is_absolute() else v for k, v in roles.items()}
         # cached: 내는 역할마다 언제나 true(재사용)/false(새로 만듦) — 빈 dict 로 「처음」을 뜻하지 않는다
         cached = {k: bool(res.cached.get(k, False)) for k in roles}
         secs = time.time() - t0
         tm, extrap = run_timings(res, env.timings, round(secs, 1), bool(params.sample))
-        done = {"state": "completed", "error_type": None, "exit_code": 0, **roles, "cached": cached, "seconds": round(secs, 1),
+        done = {"state": "completed", "error_type": None, "exit_code": 0, **status_roles, "cached": cached, "seconds": round(secs, 1),
                 "timings": tm, **({"run_estimate": extrap} if extrap is not None else {})}
-        write_status(out, src, done, st_name)
+        write_status(out, src, done, st_name, run_dir)
         print(completion_line(src, roles, cached, res.how, secs))
-        for ln in end_screen_lines(params, res.raw_dir, out / "_runs" / "register" / src / st_name, args.sample,
+        for ln in end_screen_lines(params, res.raw_dir, (run_dir if run_dir is not None else out / "_runs" / "register" / src) / st_name, args.sample,
                                    text_dir=res.text_dir, qa_dir=res.qa_dir, status_doc=done):
             print(ln)
     return rc
@@ -803,6 +855,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--source", action="append", help="--recipe 와 함께: 원천 키(여러 번). 없으면 sources.use 가 true 이고 구현된 원천 전부")
     r.add_argument("--corpus-dir", help="원천 루트(없으면 env PMODEL_CORPUS → pmodel.toml corpus_dir)")
     r.add_argument("--out", help="output 루트 — 산출물은 <out>/ingest/<이름>/<id>/ (없으면 env PMODEL_OUTPUT → pmodel.toml output_dir)")
+    r.add_argument("--run-dir", help="spine 실행 규약(spine.md §5.4)의 run 디렉터리 — status.json·by_key.jsonl 을 여기에 씀(없으면 <out>/_runs/register/<원천>/). "
+                                     "주면 status 의 산출물 경로를 출력 루트 기준 상대경로 ingest/<이름>/<id 12자> 로 적음")
     r.add_argument("--precheck-only", action="store_true", help="시작 전 검사만(재사용될 완성본도 알려 줌)")
     r.add_argument("--workers", type=_nonneg_int, default=0,
                    help="병렬 워커 수. 기본 0 = 자동(min(16, CPU 수)). 결과(content_id)에는 영향이 없다")

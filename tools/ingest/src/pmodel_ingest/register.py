@@ -24,6 +24,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -62,7 +63,7 @@ from .shards import (
 )
 
 TOOL = "ingest"
-CONTRACT_VERSION = 16          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
+CONTRACT_VERSION = 17          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
 ENGINE = "builtin"
 BOX_THRESHOLD = 0.9          # 괘선 표 열 일치 임계(v1 사람 결정 2026-08-30 값). config.yaml 후보로 보고
 JSON_FILES_PER_CHUNK = 250
@@ -101,6 +102,7 @@ class Env:
     timings: dict[str, float] = field(default_factory=dict)
     inventory: dict[str, Any] | None = None     # raw 본문 source_inventory(§12.6) — run 이 시작할 때 원천에서 잰다
     precheck_how: dict[str, tuple[bool, str]] = field(default_factory=dict)  # 역할 → (적중, 이유) — precheck 때의 조회
+    run_dir: Path | None = None                 # spine 실행 규약의 run 디렉터리(없으면 <out>/_runs/register/<원천>) — status·by_key.jsonl 의 자리(판 17)
 
 
 # ── 판·digest ────────────────────────────────────────────────────────────
@@ -467,6 +469,12 @@ def sig_of(obj: Any) -> str:
 
 
 # ── raw 단계 ─────────────────────────────────────────────────────────────
+def attachment_rows_of_sample(index_rows: list[dict[str, Any]], files: list[Path]) -> set[int]:
+    """표본 실행 — 고른 레코드 파일(행정규칙 `<번호>_<ID>.json`)을 `rules` 가 가리키는 첨부 색인 행의 번호(ingest.md §12.4). 파일 이름 줄기 = 색인 rules 값(실측 ㉠ 21,911 값 모두 일치)."""
+    stems = {unicodedata.normalize("NFC", p.stem) for p in files}
+    return {i for i, r in enumerate(index_rows) if stems & {unicodedata.normalize("NFC", str(x)) for x in (r.get("rules") or [])}}
+
+
 def build_raw_entries(params: RegisterParams, env: Env, part: Partial
                       ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str]]:
     """raw_files 행 전부(정렬 전) + 측정 재료 + 파싱 실패 {raw_id: 사유}."""
@@ -610,7 +618,8 @@ def build_raw_entries(params: RegisterParams, env: Env, part: Partial
     if params.attachments is not None and params.adapter == "admrul":
         a = params.attachments
         index_rows = read_index(corpus / a.index)
-        plan, missing, closure = rawfiles.plan_attachments(index_rows, corpus, a.base, a.scan)
+        only_rows = (attachment_rows_of_sample(index_rows, files) if params.sample else None)   # 표본이면 고른 레코드가 가리키는 색인 행만(§12.4, 판 17)
+        plan, missing, closure = rawfiles.plan_attachments(index_rows, corpus, a.base, a.scan, only_rows)
         paths = [corpus / pl.get("disk", pl["path"]) for pl in plan]
         hashed: list[tuple[int, str, str]] = []
         n_chunks = (len(plan) + RAW_FILES_PER_CHUNK - 1) // RAW_FILES_PER_CHUNK
@@ -1225,9 +1234,52 @@ def raw_stat_changes(raw_dir: Path, corpus: Path) -> int:
     return n
 
 
-def _commit(w: Any, mf: dict[str, Any], env: Env, key: str) -> Path:
+BY_KEY_NAME = "by_key.jsonl"
+_ROLE_OF_TYPE = {"raw_files": "raw", "text_jsonl": "text", "qa_jsonl": "qa"}
+
+
+def by_key_path(out: Path, source: str, run_dir: Path | None = None) -> Path:
+    """run 디렉터리의 덧붙이기 전용 키 기록 — spine 실행이면 그 run 디렉터리, shim 이면 <out>/_runs/register/<원천>(판 17, ingest.md §22.3)."""
+    return (run_dir if run_dir is not None else out / "_runs" / "register" / source) / BY_KEY_NAME
+
+
+def append_by_key(path: Path, key: str, role: str, content_id: str, sample: bool) -> None:
+    """한 줄 {derivation_key, role, content_id, sample, ts} 를 덧붙임. 산출물을 새로 썼든 이미 있는 것으로 수렴했든 commit 뒤에 부른다.
+    manifest 는 불변이라(같은 내용이면 옛 manifest 의 키가 남음) 지금 도구가 다시 센 키가 그 content_id 를 가리키는지는 이 기록이 증거 — 승인 대조 ⓓ 가 읽음."""
+    line = json.dumps({"derivation_key": key, "role": role, "content_id": content_id, "sample": sample,
+                       "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}, ensure_ascii=False)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass  # output 에 쓸 수 없는 경우 — 산출물 쓰기에서 이미 이름 있는 오류로 멈췄을 것
+
+
+def read_by_key(path: Path) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    try:
+        for ln in path.read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                out.append(d)
+    except OSError:
+        pass
+    return out
+
+
+def _commit(w: Any, mf: dict[str, Any], env: Env, key: str, source: str = "", sample: bool = False) -> Path:
     d = w.commit(mf)
     remember_key(env.out, key, d, env)
+    try:
+        cid = str((M.read_manifest(d) or {}).get("content_id", ""))
+    except M.ManifestError:
+        cid = ""
+    if cid and source:
+        append_by_key(by_key_path(env.out, source, env.run_dir), key, _ROLE_OF_TYPE.get(str(mf.get("type")), str(mf.get("type"))), cid, sample)
     return d
 
 
@@ -1292,7 +1344,7 @@ def run(params: RegisterParams, env: Env) -> Result:
         if problems:
             res.failures += [f"raw_files: {p}" for p in problems]
             raise IngestError("postcheck_failed", "raw_files postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
-        res.raw_dir = _commit(w, mf, env, raw_key)
+        res.raw_dir = _commit(w, mf, env, raw_key, params.source, bool(params.sample))
         env.log(f"raw_files 확정 → {res.raw_dir}")
         env.timings["raw_seconds"] = time.time() - t0
 
@@ -1363,7 +1415,8 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
         receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk)
     elif params.adapter in QA_ADAPTERS:
         plan = qaflow.plan_files(params, env.corpus, raw_entries)
-        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"))
+        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"),
+                                      bool(params.drop_duplicate_records))
                if params.adapter in MRC_ADAPTERS else None)
         jobs = qaflow.jobs_for("text", params, plan, part.dir, reg)
         receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig)
@@ -1433,7 +1486,7 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     if problems:
         res.failures += [f"text_jsonl: {p}" for p in problems]
         raise IngestError("postcheck_failed", "text_jsonl postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
-    d = _commit(w, mf, env, text_key)
+    d = _commit(w, mf, env, text_key, params.source, bool(params.sample))
     env.timings["text_seconds"] = time.time() - t1
     env.log(f"text_jsonl 확정 → {d}")
     return d
@@ -1460,7 +1513,8 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
         receipts = run_text_chunks(jobs, part, env, fn=hfflow.process_hf_chunk, label="qa")
     else:
         plan = qaflow.plan_files(params, env.corpus, raw_entries)
-        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"))
+        reg = (qaflow.mrc016_registry(params.source, plan, env.workers, params.adapter, (params.sample or {}).get("rows_per_file"),
+                                      bool(params.drop_duplicate_records))
                if params.adapter in MRC_ADAPTERS else None)
         jobs = qaflow.jobs_for("qa", params, plan, part.dir, reg)
         receipts = run_text_chunks(jobs, part, env, fn=qaflow.process_qa_chunk, sig_src=qaflow.job_sig, label="qa")
@@ -1488,7 +1542,8 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     meas["ingest.wall_seconds"] = round(wall_qa, 1)
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
-        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"qa_records": len(recs)}, declared=len(declared_ids))
+        emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"qa_records": len(recs)},
+        duplicates=sum(int(r.get("dup_records", 0)) for r in receipts), declared=len(declared_ids))
     rss = ledger.peak_rss_mb()
     meas.update({"ingest.sample": raw_meas.get("ingest.sample"), "ingest.peak_rss_mb": rss,
                  "ingest.extrapolated_full": ledger.extrapolate(
@@ -1513,7 +1568,7 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
     if problems:
         res.failures += [f"qa_jsonl: {p}" for p in problems]
         raise IngestError("postcheck_failed", "qa_jsonl postcheck 실패 — manifest 를 쓰지 않았다", 1, res.failures)
-    d = _commit(w, mf, env, qa_key)
+    d = _commit(w, mf, env, qa_key, params.source, bool(params.sample))
     env.timings["qa_seconds"] = time.time() - t2
     env.log(f"qa_jsonl 확정 → {d}")
     return d

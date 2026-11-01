@@ -73,6 +73,10 @@ def base_env(repo: Path, workdir: Path) -> dict[str, str]:
         p = tmp / sub
         p.mkdir(parents=True, exist_ok=True)
         env[k] = str(p)
+    # 엔진의 모델 잠금 파일 자리 — 가중치 폴더가 아니라 작업 영역(읽기 전용 가중치 배치 지원). worker.relocate_locks 가 읽음
+    locks = workdir / "locks" / "mineru"
+    locks.mkdir(parents=True, exist_ok=True)
+    env["PMODEL_PDF2MD_LOCK_DIR"] = str(locks)
     t = tmp / "tmp"
     if len(str(t)) > SHORT_TMP_MAX:
         # vLLM 이 TMPDIR 아래에 유닉스 소켓을 만든다 — 경로가 107자를 넘으면 서버가 뜨지 않음(㉠ 2026-10-23 smoke).

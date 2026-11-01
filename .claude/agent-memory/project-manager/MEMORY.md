@@ -18,3 +18,5 @@
 - [feedback_pilot_without_human_approval.md](feedback_pilot_without_human_approval.md) — 사람 승인이 필요한 경로면 도구 단독 드라이버로 work/ 두 루트 파일럿, 동결 지문 확인 뒤 재실행, 외삽은 세 점 추정과 나란히
 - [feedback_check_metric_origin.md](feedback_check_metric_origin.md) — 사람에게 올라간 결함 수치도 셈 정의부터 재현(75곳=표시 줄 수 사례), 엔진만 바꾼 파일럿을 수정 전 코드로 먼저
 - [feedback_extrapolation_sanity.md](feedback_extrapolation_sanity.md) — 표본 외삽 measure(시간·메모리)는 처리량·레코드당 크기로 대조한 뒤 보고
+- [feedback_format_specific_files.md](feedback_format_specific_files.md) — 서식 정리는 파일 지정으로만(_vendor 사본·소스 지문 보호)
+- [feedback_ledger_rows_by_coordinator.md](feedback_ledger_rows_by_coordinator.md) — 장부 새 행은 main 이 올림, 하위가 쓰면 번호를 main 에게 먼저 받기

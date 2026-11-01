@@ -1,0 +1,105 @@
+# police-model 설정 — convert. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+# ───────────────────────────────── 4. 문서 변환·정제 ───────────────────────────
+convert:
+  pdf_engine: mineru           # 고정에 가까움(D2-0016). 표시용 — 도구에 넘기지 않음(엔진 이름은 도구 파라미터 기본값)
+  pdf_engine_version: 4.0.12   # MinerU 판 고정 — 파일럿·전체 변환 판(사람 결정 D2-0163 ⑤·D2-0170 → 2026-10-24 4.0.12 재고정(D2-0216 ① 사람 예외 — 공개 2주 미만 판 금지의 유일한 예외; 함께 쓰는 docvortex 는 4.0.12 가 요구하는 0.5.16 — 예외가 이름으로 든 것은 mineru 하나이고 docvortex 0.5.16 은 2026-10-24 20:13 UTC 에 공개 2주가 지남, docs/tools/pdf2md.md §6.2)). 라이선스 = MinerU Open Source License(Apache-2.0 + 추가 조건 셋) — 원문을 도구와 함께 보관.
+                               #   2.x·3.0 은 AGPL 이라 내려가지 않음. 함께 쓰는 docvortex·mineru-vl-utils 판과 모델 가중치 revision 고정은 containers/extract-gpu/ 의 lock 두 개(pdf2md 계약 §6.2).
+                               #   읽는 도구: pdf2md(계약 판 2) — 설치된 판이 이 값과 다르면 실행하지 않음(설치 판 4.0.12 로 재고정 완료 2026-10-24 — 값과 다르면 멈춤, D2-0170·D2-0216 ①)
+  pdf_tier: standard           # 변환 품질 등급. 사람 결정 D2-0198 ②(2026-10-23): standard(정밀) — 읽기 순서·제목·본문 분류 우위. 이전: 사람 결정 D2-0163 ④: 파일럿에서 flash 와 standard 를 같은 수락 기준으로 비교한 뒤 정함 — 차이가 작으면 flash(추론 모델·GPU·OCR 없음).
+                               #   값: decide_after_pilot | flash | standard(지금 — D2-0198 ②). 파일럿 결과를 사람에게 보고한 뒤 이 값을 고침. 읽는 도구: pdf2md — decide_after_pilot 이면 실행을 멈춤. 파일럿은 config.local.yaml 에 등급을 적고 돌림(운영 명령은 명령 줄 값 덮기를 받지 않음 — docs/tools/pdf2md.md §0)
+  pdf_tier_candidates: [flash, standard]   # 파일럿에서 비교할 등급(MinerU 4.0 의 등급 넷 flash·basic·standard·advanced 중 — advanced 는 v1 에서 한글 오인식으로 제외). 표시용 — 도구가 읽지 않음(이 판에서 구현한 등급 = 이 둘)
+  pdf_non_text_layer_chars: strip   # MinerU 가 텍스트층 방식(ocr_mode txt)에서도 OCR·수식 인식으로 채운 글자(텍스트층에 없는 글자)의 처리. 사람 결정 D2-0163 ②: strip = 걷어냄 —
+                               #   D2-0024 의 수락 기준 「공백 아닌 글자열은 텍스트층과 같음」을 MinerU 출력 전체(표·수식·그림 블록 포함)에 적용(D2-0022 「OCR 하지 않음」을 지키는 방법). 값: strip
+  pdf_triage:                  # 변환 전 쪽 판정 문턱 — 판정 자리는 pdf2md 의 변환 전 단계(PDF 바이트를 여는 판정은 pdf2md 하나가 함 — D2-0174 ①, ingest 는 PDF 를 열지 않음).
+                               #   사람 결정 D2-0163 ①(조사 work/research/2026-10-23_pdf_census/REPORT.md §11 추천 그대로). 읽는 도구: pdf2md(계약 판 2)
+    page_min_chars: 30         # 텍스트층이 있다고 볼 쪽의 최소 글자 수(옛 규칙 200자는 짧은 정상 쪽까지 스캔으로 셌음)
+                               #   파일 단위 OCR 전용 판정(텍스트층 없는 쪽 ≥ 90%)은 여기 두지 않음 — 바꿀 수 없는 고정 규칙 fixed.ocr_only_pdf(D2-0022)가 정본이고 도구는 계약 상수로 씀(D2-0165 ⑪)
+    garbled_page_share: 0.10   # 쪽 안 깨진 글자 비율이 이 값을 넘으면 그 쪽 제외(OCR 로 넘기지 않음)
+    garbled_file_share: 0.50   # 깨진 쪽이 이 비율을 넘으면 파일 제외
+    hangul_missing_char_ratio: 0.75   # 한글 빠짐 파일 판정 문턱: 한국어 문서인데 한글이 거의 없고 글자(문자) 비율이 이 값보다 **낮으면** 파일 제외(문장부호·숫자만 남은 파일)
+    vector_path_segments: 15000   # ★ 새 키(2026-10-23 pdf2md 계약 판 1.2, D2-0180 ④ — 사람 결정 D2-0198 ④: 15,000 유지, 수정 뒤 파일럿으로 재확인): 글자가 거의 없는 쪽에서 선·곡선 조각 수 합이 이 값 이상이면 「벡터만 쪽」(글자를 윤곽선으로 그린 쪽)으로 빼냄.
+                               #   추천 15000: 원천 기준선(work/research/2026-10-23_pdf2md_baseline/)에서 12,000~20,000 사이는 결과가 거의 같고 이전 조사 판정과 가장 잘 맞음. 낮추면 더 많은 쪽을 뺌. 읽는 도구: pdf2md
+    invisible_ocr_layer: exclude_and_count   # 스캔 이미지 위 투명 OCR 글자층 쪽: 기본 제외하고 건수를 기록. 사람 결정 D2-0163 ③. 값: exclude_and_count
+    revive_prior_ocr_only: true    # [사람 결정 D2-0198 ③(2026-10-23): 되살림 — 예전 선별에서 스캔본으로 뺐던 논문 중 글자층이 멀쩡한 것(기준선 표본 360 중 25)을 새 규칙으로 판정] 옛 값 false(D2-0163 ① — 2026-10-15 선별에서 OCR 전용으로 뺀 KCI 를 되살리지 않음, 초록만).
+                                   #   값: true = 옛 표지 규칙으로 빼지 않음(새 규칙만으로 판정 — 글자층 없는 쪽·깨짐은 새 규칙이 뺌) | false = 옛 규칙에 걸리면 ocr_only + flag prior_ocr_only.
+                                   #   pdf2md 계약 판 2(D2-0223, 사람 결정 D2-0209 ⑦ 「되살린 논문 수 기록」): true 에서도 옛 규칙을 계산해 flag prior_ocr_only 만 붙이고(빼지 않음) 되살린 수를 measure pdf2md.prior_ocr_only 에 남김(docs/tools/pdf2md.md §3.2.4). 계약 판 1 은 true 에서 계산하지 않았음
+                                   #   읽는 곳: pdf2md 의 kci run 에만 배선(그때의 판정 규칙을 이식해 적용 — docs/tools/pdf2md.md §3.2.4)
+  pdf_pilot:                   # 전체 변환 전 파일럿 표본 수. 등급을 정하기 전에는 두 등급(pdf_tier_candidates)을 모두 돌려 비교, 등급이 정해진 뒤(지금 pdf_tier = standard)는 그 등급만 → 사람에게 보고 → 전체(사람 결정 D2-0163 ⑦, 원칙 10).
+                               #   표집 방법: 원천·층별 고정 선정 목록(아래 selection — 층과 몫은 docs/tools/pdf2md.md §5.4), 교재 2 = 경찰대학 교재 1 + 수사 교재 1. 두 등급이 같은 파일을 봄.
+                               #   아래 세 수는 선정 목록의 원천별 행 수와 같아야 하고 사람이 파일럿 명령(--sample files:<수>)에 옮겨 적음 — 도구가 직접 읽지 않음
+    kci: 50
+    manual: 20                 # 경찰 매뉴얼(sources.use.police_manual)
+    textbook: 2                # 교재(경찰대학 교재·수사 교재에서)
+    # 경찰 문서 3종(2026-11-01 — 선정 목록 없이 convert_pdf 의 표본 실행으로 파일럿: 경로 해시 순 앞 N 파일, 표본 잇기는 ingest 표본 raw). 위 「세 수」 규칙(선정 목록 행 수) 밖.
+    #   추천값(사람이 바꿀 수 있음 — 파일 수 ㉠ 전체 raw: 백서 7·예규 8·학술지 60, 표본 raw: 3·3·10): 표본 raw 안에서 고르므로 그 수 이하
+    whitepaper: 2              # 경찰백서(sources.use.police_whitepaper) — 평가 문항 생성 재료(학습 deny)
+    directive: 2               # 죄명 예규(sources.use.police_offense_directive)
+    journal: 5                 # 경찰 학술지·연구 보고서(sources.use.police_journal) — 쪽이 많아(전체 20,181 쪽 ㉢) 표본도 시간이 듦
+    selection:                 # 이번 파일럿의 고정 선정 목록(사람 지시 2026-10-23 「변환 도구가 완료되면 파일럿까지」, D2-0176) — 배선 값(사람 값 아님).
+                               #   ingest 원본 파일 목록에 PDF 원천이 생기기 전까지 파일럿 단계(pilot_pdf)가 이 목록의 파일만 엶. 목록을 만드는 스크립트 scripts/pilot/pdf2md_select.py 가
+                               #   알려 준 sha256 을 적음(목록을 다시 만들면 `sha256sum <path>` 의 64자 전체로 고침 — 다르면 도구가 멈춤, pilot_selection_invalid). 실행: docs/tools/pdf2md.md §0
+      path: recipes/police/pilots/pdf2md_pilot_2026-10.tsv
+      sha256: fd7404cb46c302694d9af51f54db8d445f25b999d5cd5b2d3e5dfe5f57b731e1   # 72행(KCI 50·매뉴얼 20·교재 1+1), script 열, 매뉴얼 「스캔 절반 이상」 = 빠진 쪽 > 2 이고 비율 ≥ 0.5 — 2026-10-23 sha256sum
+  pdf_full_run_approval: null  # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 PDF 전체 변환의 승인 = 「결정 번호@승인한 파일럿 표본 산출물 id 앞 12자」를 **원천마다 하나씩 쉼표로 이은 값**
+                               #   (예: D2-0240@0123456789ab,D2-0240@ba9876543210 — 파일럿 산출물이 원천마다 따로라 원천마다 한 항목; 실행과 맞는 항목이 하나라도 있으면 통과, D2-0234 ⑥). 결정 번호는 조율자가 장부에 올려 줌.
+                               #   한 항목짜리는 한글 문서 쪽 hwp_full_run_approval 과 같은 꼴·같은 자리. 승인 뒤 pdf2md 코드·계약을 고치면 「도구 소스가 다름」으로 승인이 무효(파일럿 다시 — docs/tools/pdf2md.md §0 10).
+                               #   null 이거나 맞는 항목이 없으면(다른 원천·등급·도구 판·엔진 판으로 만든 표본) `--sample` 없는 실행을 도구가 거부(파일럿 먼저 — 원칙 10, D2-0185 ②).
+                               #   4.0.11 로 돌린 사전 파일럿 표본으로는 4.0.12 전체를 열 수 없음(사람 지시 2026-10-23 — 전체 변환 전 4.0.12 로 같은 표본 재확인). 산출물 정체(캐시 키)에는 들지 않음. 읽는 쪽: pdf2md 파라미터 full_run_approval
+  pdf_full_run_approval_by_source:   # 【사람이 적는 값 — 이 기계의 config.local.yaml 에, 배포 값은 null】 경찰 문서 3종 PDF 전체 변환의 승인 — 원천마다 하나(꼴은 위 pdf_full_run_approval 의 한 항목 D2-NNNN@<표본 id 12자>).
+                               #   위 키를 같이 쓰면 그 안의 옛 원천 승인 값이 새 run 에 넘어가 표본 실행까지 막혀서(2026-11-01 실측 ㉢ 조율자) 원천별로 가름 — 기존 넷(kci·매뉴얼·교재 둘)은 위 키 그대로.
+                               #   승인 값은 pdf2md 의 cache_ignore 라 실행 열쇠·산출물 정체 밖. 읽는 쪽: recipe.yaml convert_pdf 의 세 run(full_run_approval)
+    police_whitepaper: null
+    police_offense_directive: null
+    police_journal: null
+  hwp_engine: rhwp             # 한글 문서(HWP·HWPX·HML) 변환 엔진. 이 판은 rhwp 만(다른 값은 도구가 거부). 근거 D2-0017. 읽는 쪽: hwp2md 파라미터 engine
+  respace: auto                # 띄어쓰기 소실 쪽만 기하 재추출. auto | always | off. 근거 D2-0024. 읽는 도구: pdf2md
+  spacing_word_len:            # ★ 새 키(2026-10-23 pdf2md 계약, D2-0174 ⑬ — 사람 결정 D2-0198 ④: 4.5 유지, 줄 경계 공백 수정 뒤 파일럿으로 재확인): 띄어쓰기 소실 쪽 판정 기준 = 쪽의 한글 어절 평균 길이(단위: 음절 수 — 어절이 충분한 쪽만, 그 수는 도구 상수).
+                               #   값은 D2-0024 가 받아들인 조사 docs/research/2026-10-15_spacing.md §3 의 respace.detect_word_len·spacing_fail_word_len 그대로(새로 고른 값이 아님).
+                               #   읽는 도구: pdf2md. 대안: 낮추면 더 많은 쪽을 재추출·실패로 표시, 높이면 덜. 파일럿의 실패 쪽 수를 보고 다시 봄
+    detect: 4.5                # 이 값을 넘는 쪽만 기하 재추출(respace = auto 일 때). 재는 글자열 = pdfium 텍스트 쪽 글자(pdfium 이 만든 공백 포함) — 조사(다른 라이브러리) 때보다 걸리는 쪽이 훨씬 적음(D2-0180 ③), 파일럿 뒤 다시 봄
+    fail: 4.5                  # 재추출 뒤에도 넘으면(출력 블록 글자열로 잼) 그 쪽을 spacing_fail 로 표시 — 학습 제외는 prep(D2-0024 ③)
+  hwp_timeout_seconds: 60      # 한글 문서 파일 하나의 변환 시간 상한(초) — 그 파일에 부르는 엔진 명령을 모두 합친 시간. 넘으면 그 문서를 「시간 초과」로 표시(실행은 계속).
+                               #   상한 근처 파일은 기계 속도에 따라 결과가 갈릴 수 있어 도구가 그 수를 따로 셈(timing.over_half_timeout). 「거의 빈 결과」는 실패가 아니라 표시(아래 hwp_near_empty_chars).
+                               #   같은 문서의 PDF 는 ingest 가 처음부터 pdf2md 에도 배정해 두므로 정제 단계(prep)가 두 결과 중 쓸 것을 고름(변환기는 서로의 결과를 보지 않음, D2-0065·D2-0071 ②).
+                               #   대안: 올리면 큰 파일을 더 살리나 전체 시간이 늚, 내리면 반대. 근거: rhwp 검토 표본 600 중 1 개가 60초를 넘음(docs/research/2026-10-15_rhwp-review.md §3),
+                               #   기준선 시간 분포 work/research/2026-10-23_hwp2md/BASELINE.md §4.2. 읽는 쪽: hwp2md 파라미터 timeout_seconds
+  hwp_input_select: ingest_format   # 【바꾸지 않음 — 배선 값】 변환할 행을 고르는 방식(사람이 정하는 값이 아님, D2-0173 ①). ingest_format = 「임시 고르기(경로 배정 전까지)」 — ingest 가 적은 형식 필드로 고름.
+                               #   route = ingest 가 경로를 배정한 행만(설계 정본) — 지금 ingest 산출물에는 경로 배정이 없어 route 로 바꾸면 「고를 행 0」(no_rows_selected)으로 멈춤.
+                               #   ingest 가 경로 배정을 내면 도구가 ingest_format 을 거부함 → 그때 배포판 관리자가 이 키와 recipe.yaml 의 그 줄을 함께 지움(도구 기본값 route). 읽는 쪽: hwp2md 파라미터 input_select
+  hwp_near_empty_chars: 50     # 「거의 빈 결과」 문턱 — 변환한 본문 글자(공백·쪽 표식·그림 자리·표 태그 제외)가 이보다 적으면 그 문서를 「거의 빈 결과」로 표시(지우지 않음 — 학습에서는 빠짐: clean.near_empty_docs, D2-0199 ⑥).
+                               #   추천 50(열린 결정 Q2-111 ①). 근거: 원문 쪽에서 직접 센 글자가 문턱 미만인 파일의 몫과 변환 결과가 문턱 미만인 파일 수가 표본 칸마다 거의 같음
+                               #   (= 대개 그림·빈 서식이라 엔진 탓이 아님 — work/research/2026-10-23_hwp2md/BASELINE.md §4.1·§4.2). 짧은 정상 문서도 걸림(예: 「[별지 제6호 서식] 삭제 <날짜>」 28자 — 표시일 뿐).
+                               #   대안: 올리면 짧은 정상 별표·「삭제」 서식까지 더 많이 표시, 내리면 그림만 있는 서식이 덜 표시됨. 읽는 쪽: hwp2md 파라미터 near_empty_chars
+  hwp_full_run_approval: null  # 배포 기본값은 null — 이 기계의 승인값(D2-0209@b824e5d76b09, 사람 결정 D2-0209 ③)은 config.local.yaml 에 적음(운영자가 적는 값, 저장소에 싣지 않음). 【사람이 적는 값】 한글 문서 전체 변환의 승인 = 「결정 번호@승인한 파일럿 표본 산출물 id 앞 12자」(예: D2-0199@0123456789ab). 파일럿 결과를 사람에게 보고하고 사람이 「전체 진행」을 정하면
+                               #   이 기계의 config.local.yaml 에 적음(승인한 표본이 이 기계의 산출물이라 배포 config 에는 싣지 않음 — PDF 쪽 pdf_full_run_approval 과 같은 자리). null 이거나 그 표본이 지금 실행과 다른 입력·층·도구 판·엔진으로 만든 것이면
+                               #   `--sample` 없는 실행을 도구가 거부(파일럿 먼저 — 원칙 10, D2-0181 ①·D2-0182 ②④). 산출물 정체(캐시 키)에는 들지 않음. 읽는 쪽: hwp2md 파라미터 full_run_approval
+  hwp_pilot:                   # 한글 문서 변환 파일럿(표본 실행 --sample)의 표집 층. 추천값(열린 결정 Q2-111 ② — data-engineer 표본 틀과 같은 칸, DRM 칸만 다름). 정본 설명 docs/tools/hwp2md.md §11.2.
+                               #   실행: pmodel run convert --sample files:<아래 count 의 합 — 지금 135>(층을 고치면 이 수도 함께 고침 — 다르면 도구가 맞는 합을 알려 주고 멈춤).
+                               #   고르는 법: 위 층부터 차례로, 층마다 조건(where — 모두 만족)에 맞는 파일을 sha256 순(order: size_desc = 큰 파일부터)으로 count 개. 모자라면 모자란 수를 다음 층에 넘김
+                               #     (count: 0 인 층 = 앞 층에서 넘어온 몫만 뽑음), 같은 파일은 한 번만.
+                               #   조건 이름: raw.format = 확장자로 본 형식, raw.magic = 앞 바이트로 본 용기(ole = HWP5·옛 오피스, zip = HWPX·DOCX·XLSX, text = 글자 파일(HML 등), unknown = 알 수 없음 — HWP3·DRM 이 섞임),
+                               #     text.metadata.src.소관부처명 = 첨부가 딸린 행정규칙 본문의 소관 기관(다른 기관을 보려면 values 만 바꿈 — 원천 문자열 그대로),
+                               #     text_rule.metadata.triage.exclude_reason: body_in_attachment = 본문이 첨부(HWP·PDF)에만 있는 문서(본문·별표)가 하나라도 있는 행정규칙의 첨부
+                               #     (text_rule. = 그 규칙의 본문과 별표·부칙 문서까지 봄 — 별표 하나하나와 첨부를 잇는 키가 없어 규칙 단위 근사, docs/tools/hwp2md.md §11.2·D2-0184).
+                               #   ※ 이 값과 text 입력은 파일럿에서만 쓰지만 바꾸면 결과가 같아도 전체 실행이 「낡음」으로 뜸(spine 안건 — docs/tools/hwp2md.md §15.3).
+                               #   「파일 몇 개만 빨리」: config.local.yaml 에 hwp_pilot: null 을 적고 --sample files:5. 읽는 쪽: hwp2md 파라미터 pilot
+    strata:
+      - {name: hwp_police_attach, count: 20, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [ole]}, {field: text.metadata.src.소관부처명, values: [경찰청, 해양경찰청]}, {field: text_rule.metadata.triage.exclude_reason, values: [body_in_attachment]}]}
+      - {name: hwp_police, count: 0, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [ole]}, {field: text.metadata.src.소관부처명, values: [경찰청, 해양경찰청]}]}
+      - {name: hwp_attach, count: 20, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [ole]}, {field: text_rule.metadata.triage.exclude_reason, values: [body_in_attachment]}]}
+      - {name: hwp_rest, count: 10, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [ole]}]}
+      - {name: hwpx_police_attach, count: 20, where: [{field: raw.format, values: [hwpx]}, {field: raw.magic, values: [zip]}, {field: text.metadata.src.소관부처명, values: [경찰청, 해양경찰청]}, {field: text_rule.metadata.triage.exclude_reason, values: [body_in_attachment]}]}
+      - {name: hwpx_police, count: 0, where: [{field: raw.format, values: [hwpx]}, {field: raw.magic, values: [zip]}, {field: text.metadata.src.소관부처명, values: [경찰청, 해양경찰청]}]}
+      - {name: hwpx_attach, count: 20, where: [{field: raw.format, values: [hwpx]}, {field: raw.magic, values: [zip]}, {field: text_rule.metadata.triage.exclude_reason, values: [body_in_attachment]}]}
+      - {name: hwpx_rest, count: 10, where: [{field: raw.format, values: [hwpx]}, {field: raw.magic, values: [zip]}]}
+      - {name: hwp_as_hwpx, count: 3, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [zip]}]}
+      - {name: hwpx_as_hwp5, count: 3, where: [{field: raw.format, values: [hwpx]}, {field: raw.magic, values: [ole]}]}
+      - {name: hwp_unknown, count: 3, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [unknown]}]}
+      - {name: hwp_text, count: 3, where: [{field: raw.format, values: [hwp]}, {field: raw.magic, values: [text]}]}
+      - {name: drm_candidates, count: 4, where: [{field: raw.format, values: [hwpx, xlsx]}, {field: raw.magic, values: [unknown]}]}
+      - {name: hml, count: 3, where: [{field: raw.format, values: [hml]}]}
+      - {name: docx, count: 5, where: [{field: raw.format, values: [docx]}]}
+      - {name: xlsx, count: 5, where: [{field: raw.format, values: [xlsx]}, {field: raw.magic, values: [zip]}]}
+      - {name: hwp_largest, count: 3, order: size_desc, where: [{field: raw.format, values: [hwp]}]}
+      - {name: hwpx_largest, count: 3, order: size_desc, where: [{field: raw.format, values: [hwpx]}]}

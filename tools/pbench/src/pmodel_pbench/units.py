@@ -112,6 +112,10 @@ class Doc:
     origin_unparsed: int = 0
     related_refs: tuple[tuple[str, str], ...] = ()  # (법원, 사건번호)
     related_unparsed: int = 0
+    duty_ref: str | None = None  # 판례의 원천 참조조문 문자열(판 4 직무 판례 대조용)
+    excluded: bool = (
+        False  # metadata.triage.exclude_reason 이 있음(판 4 — QA ↔ 문서 지문 해시 간선에서만 거름)
+    )
 
 
 def summarize(rec: dict[str, Any], input_idx: int) -> Doc:
@@ -133,6 +137,7 @@ def summarize(rec: dict[str, Any], input_idx: int) -> Doc:
         sample_key,
         (meta.get("triage") or {}).get("dup_group"),
     )
+    d.excluded = bool((meta.get("triage") or {}).get("exclude_reason"))
     text = rec.get("text") or ""
     if kind == "law_main":
         d.law_name = src.get("법령명_한글")
@@ -142,6 +147,7 @@ def summarize(rec: dict[str, Any], input_idx: int) -> Doc:
         d.eligible = tuple(articles.eligible_keys(text))
     elif kind == "precedent":
         d.date_raw = src.get("선고일자")
+        d.duty_ref = src.get("참조조문") if isinstance(src.get("참조조문"), str) else None
         d.court = norm_court(src.get("법원명"))
         d.case_nos = tuple(
             m
@@ -214,6 +220,9 @@ class Result:
     components: dict[str, list[str]] = field(default_factory=dict)  # group_id → unit_ids(재검사용)
     fixed_at: float | None = None
     fixed_rss_mb: float | None = None
+    docs: list[Any] = field(
+        default_factory=list
+    )  # 이 실행이 본 문서 목록(표본이면 고른 문서) — 판 4 study.build 가 이어서 씀
 
 
 def link(docs: list[Doc], regroup: tuple[str, ...]) -> tuple[UF, dict[str, int]]:
@@ -289,6 +298,11 @@ def qualifies(d: Doc, params: Any, cutoff: int) -> dict[str, bool]:
         n = min(len(d.eligible), k_for(d, params.item_sampling))
         q["item_sample"] = n > 0
         q["police"] = n > 0 and is_police(d, params.item_sampling)
+    arts = getattr(params, "duty_precedent_articles", None)
+    if arts and d.kind == "precedent":  # 판 4 — 직무 판례 후보가 표본에 하나는 들게(보존 바닥)
+        from .study import cites  # noqa: PLC0415 — 순환 import 를 피함
+
+        q["duty"] = cites(d.duty_ref, list(arts))
     return q
 
 
@@ -339,7 +353,7 @@ def take_sample(
             if ok:
                 qual[rule].add((d.input_idx, d.sample_key))
     floor = 0
-    for rule in ("time_split", "item_sample", "police"):
+    for rule in ("time_split", "item_sample", "police", "duty"):
         if qual[rule] and not (qual[rule] & taken):
             taken.add(min(qual[rule], key=lambda u: sha("sample:" + u[1])))
             floor += 1
@@ -511,6 +525,7 @@ def build(
         dict(groups),
         fixed_at=fixed_at,
         fixed_rss_mb=fixed_rss,
+        docs=docs,
     )
 
 
@@ -536,23 +551,39 @@ def registry_header(
 ) -> dict[str, Any]:
     has_text = any(inp.role.startswith("text[") for inp in inputs)
     has_qa = any(inp.role.startswith("qa[") for inp in inputs)
+    has_dom = any(inp.role.startswith("qa_domain[") for inp in inputs)
+    from .study import QA_DOMAIN_KEYS  # noqa: PLC0415 — 순환 import 를 피함
+
     used = [
         k
         for k in REGROUP_KEYS
         if k in params.regroup_keys
-        and ((has_text and k in USED_REGROUP_KEYS) or (has_qa and k in QU.QA_KEYS))
+        and (
+            (has_text and k in USED_REGROUP_KEYS)
+            or (has_qa and k in QU.QA_KEYS)
+            or (has_dom and k in QA_DOMAIN_KEYS)
+        )
     ]
+    from . import study as S  # noqa: PLC0415
+
+    def role(inp: F.Input) -> str:
+        return (
+            "qa_domain"
+            if inp.role.startswith("qa_domain[")
+            else "qa"
+            if inp.role.startswith("qa[")
+            else "text"
+        )
+
     return {
         "version": REGISTRY_VERSION,
-        # qa 만 입력인 run = 단위가 사람이 정한 권리·쓰임만으로 정해져 판정용 평가 문항 목록이 될 수 있음(§16.4). text 가 있으면 보존 규칙이 사람 확정 전 — 배선 판
-        "purpose": PURPOSE if has_text else "study",
-        "rules_version": RULES_VERSION,
+        # qa 만 입력인 run = 단위가 사람이 정한 권리·쓰임만으로 정해져 판정용 평가 문항 목록이 될 수 있음(§16.4). text 가 있으면 보존 규칙이 사람 확정 전 — 배선 판.
+        # 판 4: 도메인 QA 입력(qa_domain)이 있는 run = 연구용 보존 목록(study, rules_version 2, §17.1)
+        "purpose": S.PURPOSE if has_dom else (PURPOSE if has_text else "study"),
+        "rules_version": S.RULES_VERSION if has_dom else RULES_VERSION,
         "seed": params.seed,
         "regroup_keys": used,
         "sources": sorted(set(sources)),
-        "inputs": [
-            {"role": "qa" if inp.role.startswith("qa[") else "text", "content_id": inp.content_id}
-            for inp in inputs
-        ],
+        "inputs": [{"role": role(inp), "content_id": inp.content_id} for inp in inputs],
         "counts": dict(counts),
     }

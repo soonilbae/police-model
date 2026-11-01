@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: PLC0415 — 시험 안에서 늦게 import(수집이 구현 도중 상태에 깨지지 않게)
 """runner·cli 단위 시험(S2-A) — tiny 레시피 + stub 도구 둘로 `python -m pmodel_core.cli` 를 하위 프로세스로.
 
 수용 시험 A01~A29 는 test-engineer 몫(packages/pmodel-testing). 여기는 구현자 쪽 확인만.
@@ -566,11 +567,19 @@ def test_compat_done_not_stale_and_no_rerun_advice(repo):
     n = len(smoke.attempts(repo, "make", "easy"))
     _compat_edit(repo, compat=True)
     st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
-    assert st["state"] == "done" and all(r["reason"].startswith("끝남(호환 — 계약 판 1 산출물, 지금 판 2") for r in st["runs"]), st
+    assert st["state"] == "done" and all(
+        r["reason"].startswith("끝남(호환 — 계약 판 1 산출물, 지금 판 2") for r in st["runs"]
+    ), st
     assert not any(x.startswith("pmodel run make") for x in st["next"]), st["next"]
-    assert run(repo, "next").doc["result"].get("stage") != "make"                    # next 가 make 의 재실행을 권하지 않음
-    assert len(smoke.attempts(repo, "make", "easy")) == n                           # 아무것도 다시 돌지 않음(2단계 재사용도 아님)
-    assert {e["alias"] for e in smoke.ledger(repo, "promotions")} == {"gate_passed"}   # 승격 사건 그대로
+    assert (
+        run(repo, "next").doc["result"].get("stage") != "make"
+    )  # next 가 make 의 재실행을 권하지 않음
+    assert (
+        len(smoke.attempts(repo, "make", "easy")) == n
+    )  # 아무것도 다시 돌지 않음(2단계 재사용도 아님)
+    assert {e["alias"] for e in smoke.ledger(repo, "promotions")} == {
+        "gate_passed"
+    }  # 승격 사건 그대로
 
 
 def test_compat_off_stays_stale_when_output_rules_change(repo):
@@ -579,3 +588,34 @@ def test_compat_off_stays_stale_when_output_rules_change(repo):
     _compat_edit(repo, compat=False)
     st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
     assert st["state"] == "stale" and st["runs"][0]["reason"].startswith("낡음"), st
+
+
+def test_standalone_done_run_is_not_relaunched(repo):
+    """RP2: spine 실행 기록(attempt) 없이 산출물만 있는 run(= 단독 실행으로 만든 것)은 「끝남」 — pmodel run 이 다시 띄우지 않음."""
+    import shutil
+
+    assert run(repo, "run", "make", "--run", "easy").rc == 0
+    rd = smoke.run_dir(repo, "make", "easy")
+    for a in rd.glob("attempt_*"):
+        shutil.rmtree(a)  # 단독 실행 산출물 흉내 — status.json 만 남음
+    assert not list(rd.glob("attempt_*"))
+    st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
+    assert "단독 실행" in next(r["reason"] for r in st["runs"] if r["run_id"] == "easy")
+    r = run(repo, "run", "make", "--run", "easy")
+    row = r.doc["result"]["runs"][0]
+    assert (
+        r.rc == 0
+        and row["state"] == "already_done"
+        and "단독 실행" in row["note"]
+        and row["outputs"]
+    ), r.doc
+    assert not list(rd.glob("attempt_*")), "끝남 run 을 다시 띄웠음"
+
+
+def test_jobs_and_approval_lines_flags_parse_end_to_end(repo):
+    r = run(repo, "run", "make", "--jobs", "2")
+    assert r.rc == 0 and {x["state"] for x in r.doc["result"]["runs"]} == {"completed"}
+    assert run(repo, "run", "make", "--jobs", "0").codes == ["input_invalid"]
+    r = run(repo, "show", "--approval-lines", "make")
+    assert r.rc == 0 and r.doc["result"] == {"stage": "make", "approval_lines": []}
+    assert run(repo, "show", "--approval-lines", "nope").rc == 2

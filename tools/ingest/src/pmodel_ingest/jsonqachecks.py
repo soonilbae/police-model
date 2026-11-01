@@ -14,6 +14,7 @@ import unicodedata
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -166,7 +167,7 @@ def _dk(parts: list[str]) -> str:
     return ":".join(parts)
 
 
-def expect(shape: str, row: Any, stem: str, hint: str | None, mode: str | None, include_ref: bool) -> Row:
+def expect(shape: str, row: Any, stem: str, hint: str | None, mode: str | None, include_ref: bool, drop_empty: bool = False) -> Row:
     """모양별 기대 — 틀리면 BadRowError. docslot = 지문 문서의 (키, 본문 sha) 또는 None(최종 id 는 호출자가 정함)."""
     o = Row()
     if shape != "consult" and not isinstance(row, dict):
@@ -340,13 +341,13 @@ def expect(shape: str, row: Any, stem: str, hint: str | None, mode: str | None, 
         o.src_extra[iid] = [lbs[0].get(f) for f in ("level1_type", "level2_type", "persona")] if len(lbs) == 1 else None   # 세분류는 metadata.src(§11.6)
         return o
     if shape == "session":
-        return _expect_session(row, stem, o)
+        return _expect_session(row, stem, o, drop_empty)
     if shape == "flat":
         return _expect_flat(row, include_ref, o)
     raise BadRowError("모양")
 
 
-def _expect_session(row: dict[str, Any], stem: str, o: Row) -> Row:
+def _expect_session(row: dict[str, Any], stem: str, o: Row, drop_empty: bool = False) -> Row:
     mi = row.get("multisessionInfo")
     if not isinstance(mi, dict):
         raise BadRowError("multisessionInfo")
@@ -360,6 +361,7 @@ def _expect_session(row: dict[str, Any], stem: str, o: Row) -> Row:
             who[sp] = role
     msgs: list[list[Any]] = []
     docs: dict[str, tuple[str, str]] = {}
+    dropped = 0
     for si, s in enumerate(row["sessionInfo"]):
         if not isinstance(s, dict) or not isinstance(s.get("dialog"), list):
             raise BadRowError("session")
@@ -370,6 +372,9 @@ def _expect_session(row: dict[str, Any], stem: str, o: Row) -> Row:
                 raise BadRowError("dialog")
             text = _t(u.get("utterance"))
             if text is None:
+                if drop_empty:
+                    dropped += 1
+                    continue
                 raise BadRowError("utterance")
             refs: list[Any] = []
             cx = u.get("context") if isinstance(u.get("context"), dict) else {}
@@ -389,6 +394,8 @@ def _expect_session(row: dict[str, Any], stem: str, o: Row) -> Row:
             sp = u.get("speaker")
             sid = f"{s.get('sessionID')}:{ti}" if s.get("sessionID") is not None else None
             msgs.append([who.get(sp, "other") if isinstance(sp, str) else "other", _nfc(sp) if isinstance(sp, str) else "", text, sess, ti, sid, refs])
+    if dropped and not msgs:
+        raise BadRowError("발화")
     has = any(r for m in msgs for r in m[6])
     for key, (_k2, dt) in docs.items():
         if has:
@@ -408,7 +415,6 @@ def _iso(v: Any) -> str | None:
     if isinstance(v, str) and _NUM.match(v):
         v = float(v)
     if isinstance(v, (int, float)) and v == v and abs(v) < 2_958_466:
-        from datetime import date
         return date.fromordinal(date(1899, 12, 30).toordinal() + int(v)).isoformat()
     return _nfc(v.strip()) if isinstance(v, str) and v.strip() else None
 
@@ -446,7 +452,7 @@ def _expect_flat(row: dict[str, Any], include_ref: bool, o: Row) -> Row:
 
 # ── 파일 하나 ──────────────────────────────────────────────────────────────
 def _scan(args: tuple) -> dict[str, Any]:
-    disk, name, stem, hint, limit, include_ref = args
+    disk, name, stem, hint, limit, include_ref, drop_empty = args
     out: dict[str, Any] = {"n": 0, "errors": 0, "rows": []}
     try:
         doc = _read(Path(disk))
@@ -461,7 +467,7 @@ def _scan(args: tuple) -> dict[str, Any]:
     out["n"] = len(rows)
     for row in rows[:limit]:
         try:
-            out["rows"].append(expect(shape, row, stem, hint, mode, include_ref))
+            out["rows"].append(expect(shape, row, stem, hint, mode, include_ref, drop_empty))
         except (BadRowError, KeyError, AttributeError, TypeError):
             out["errors"] += 1
             out["rows"].append(None)
@@ -492,6 +498,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], workers: i
     jqa = {exp: Counter[(raw_id, item_id, digest)], docs: Counter[(raw_id, 문서 id, 본문 sha256)]}."""
     limit = (params.sample or {}).get("rows_per_file") if params.sample else None
     include_ref = getattr(params, "reference_text", None) == "include"
+    drop_empty = getattr(params, "empty_message", None) == "drop"
     rows = [r for r in sorted(raw.values(), key=lambda r: r["id"]) if (r.get("origin") or {}).get("subtype") == "record"
             and (r.get("triage") or {}).get("exclude_reason") is None
             and not {"parse_error", "response_stub"} & set((r.get("triage") or {}).get("flags") or [])]
@@ -502,7 +509,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], workers: i
         stem = nm[:-5] if nm.lower().endswith(".json") else nm
         parts = _nfc(path).split("/")
         hint = "spoken" if "구어체" in parts else "written" if "문어체" in parts else None
-        jobs.append((str(corpus / r.get("path_on_disk", path)), nm, stem, hint, limit, include_ref))
+        jobs.append((str(corpus / r.get("path_on_disk", path)), nm, stem, hint, limit, include_ref, drop_empty))
     res = None
     if workers > 1 and len(jobs) > 1:
         try:

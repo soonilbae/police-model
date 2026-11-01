@@ -1149,8 +1149,8 @@ def test_negative_control_kept_block_ignores_raw_and_generated_spaces(tmp_path):
 @pytest.mark.slow
 def test_negative_control_report_legacy_same_zero(tmp_path, baseline_outcomes):
     """S-report-legacy: 세 경우를 같은 「0」으로 적는 보고 스크립트 사본 → 실패."""
-    rep = tmp_path / "pdf2md_report.py"
-    s = (L.ROOT / "scripts/pilot/pdf2md_report.py").read_text(encoding="utf-8")
+    rep = tmp_path / "pilot_report.py"
+    s = (L.ROOT / "tools/pdf2md/src/pmodel_pdf2md/pilot_report.py").read_text(encoding="utf-8")
     for ph in ('"이 판은 세지 않음"', '"셈 안 함"', '"0(셈)"'):
         assert s.count(ph) == 1, (
             f"보고 스크립트에 대상 글 {ph} 가 {s.count(ph)}번 — 대조를 새 줄에 맞춰야 함"

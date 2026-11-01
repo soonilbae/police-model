@@ -5,7 +5,7 @@
 ```
 python -m pmodel_derive {bench|train} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_derive postcheck <산출물 디렉터리> [--out <output_dir>]
-python -m pmodel_derive toolspec [--check|--write|--sync-copies]
+python -m pmodel_derive toolspec [--check|--write|--sync-copies]   # --sync-copies 직후 `uv run --offline ruff format tools/derive/src` 한 번 더(생성 사본 포맷)
 ```
 
 ## 구현 메모(구현 A, 2026-10-23)

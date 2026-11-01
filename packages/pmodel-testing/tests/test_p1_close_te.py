@@ -1,0 +1,603 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: RUF001 — 한글 문장
+"""P1 마무리 묶음(ingest.md §22.1·§22.10, spine.md §5.20) 계약 시험 — CF1·CF2·CF3·CF5·RP2·JB1·AL1 (test-engineer).
+
+spine 자기 시험(packages/pmodel-core/tests/test_p1_close.py)은 가짜 입력·monkeypatch 단위이고, 이 파일은 **저장소 레시피 사본**과 **합성 저장소(stub 도구) 위에서 CLI 를 끝까지**
+돌려 계약 문안으로만 기대값을 정한다(제품 함수의 반환값을 기대값으로 쓰지 않음). 각 시험은 짝 음성 대조(소스 사본에 결함을 심거나 입력을 깨뜨리면 같은 판정이 거짓이 됨)를 둔다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+from pmodel_core import config, resolver
+from pmodel_core import recipe as R
+from pmodel_testing import smoke
+
+ROOT = Path(__file__).resolve().parents[3]
+REAL = ROOT / "recipes" / "police"
+CORE_SRC = ROOT / "packages" / "pmodel-core" / "src"
+TOML = 'recipe = "police"\ncorpus_dir = "corpus"\noutput_dir = "out"\nwork_dir = "work"\n'
+
+
+# ═══════════════════ 저장소 사본 도우미 ═══════════════════
+@pytest.fixture(scope="module")
+def shared_tools(tmp_path_factory) -> Path:
+    """도구 소스를 한 번만 복사(같은 순간의 바이트 — 소스 지문이 모든 사본에서 같다)."""
+    d = tmp_path_factory.mktemp("p1_tools") / "tools"
+    shutil.copytree(
+        ROOT / "tools", d, ignore=shutil.ignore_patterns("__pycache__", "tests", "*.pyc")
+    )
+    return d
+
+
+def make_real(base: Path, name: str, shared: Path) -> Path:
+    root = base / name
+    shutil.copytree(
+        REAL, root / "recipes" / "police", ignore=shutil.ignore_patterns("config.local.yaml")
+    )
+    shutil.copytree(shared, root / "tools")
+    (root / "pmodel.toml").write_text(TOML, encoding="utf-8")
+    return root
+
+
+def bundle(root: Path):
+    return R.load_bundle(config.load_settings(root))
+
+
+def cli(root: Path, *args: str, env_extra: dict | None = None, timeout: float = 240):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PMODEL_", "PYTEST_"))}
+    env.update(env_extra or {})
+    p = subprocess.run(
+        [sys.executable, "-m", "pmodel_core.cli", *args],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    doc = None
+    if "--json" in args:
+        try:
+            doc = json.loads(p.stdout)
+        except ValueError:
+            doc = None
+    return p, doc
+
+
+def codes(doc) -> list[str]:
+    return [x.get("code") for x in (doc or {}).get("problems") or []]
+
+
+def snapshot(root: Path) -> dict[str, tuple[int, float]]:
+    return {
+        str(p.relative_to(root)): (p.stat().st_size, p.stat().st_mtime)
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and "__pycache__" not in p.parts
+    }
+
+
+# ═══════════════════ CF1 — 나누기 전후 모든 run 의 계획이 바이트 같음 ═══════════════════
+NEW_KEYS_SINCE_HEAD = {
+    "compute.jobs_memory_floor_gb",
+    "holdout.eval_overlap_min_chars",
+    "convert.pdf_pilot.whitepaper",
+    "convert.pdf_pilot.directive",
+    "convert.pdf_pilot.journal",
+    "convert.pdf_full_run_approval_by_source.police_whitepaper",
+    "convert.pdf_full_run_approval_by_source.police_offense_directive",
+    "convert.pdf_full_run_approval_by_source.police_journal",
+    "holdout.qa_reserve",
+    "holdout.duty_precedent_articles",
+    "holdout.duty_precedent_max",
+    "holdout.study_sample_limit",
+    "holdout.study_full_run_approval",
+    "qa.trustbench_exception.sources",
+}  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 끝 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪)
+UNREAD_NEW_KEYS = {
+    "compute.jobs_memory_floor_gb",
+    "holdout.eval_overlap_min_chars",
+}  # 읽는 run 이 없어야 하는 것(나머지 여섯은 새 run 이 읽음 — 옛 단일 파일 사본에도 같은 값으로 더해 비교)
+
+
+def head_config_text() -> str:
+    p = subprocess.run(
+        ["git", "-C", str(ROOT), "show", "HEAD:recipes/police/config.yaml"],
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        pytest.skip("git HEAD 판 config.yaml 을 꺼내지 못함")
+    return p.stdout
+
+
+def leaves(d, at=""):
+    if isinstance(d, dict) and d:
+        for k, v in d.items():
+            yield from leaves(v, f"{at}.{k}" if at else str(k))
+    else:
+        yield at, d
+
+
+def plans_of(root: Path) -> dict[str, object]:
+    b = bundle(root)
+    out: dict[str, object] = {}
+    for st, sd in b.recipe["stages"].items():
+        for r in sd.get("runs") or []:
+            try:
+                for p in R.plan_stage(
+                    b, st, sample=None, limit=None, run_ids=[r["id"]], accept_risk=None
+                ):
+                    out[f"{st}/{p.run_id}"] = (
+                        p.skipped,
+                        p.run_key,
+                        p.base_key,
+                        json.dumps(p.params, sort_keys=True, ensure_ascii=False, default=str),
+                    )
+            except (R.RecipeError, resolver.RefError) as e:  # 막힌 run 도 같은 이유로 막혀야 함
+                out[f"{st}/{r['id']}"] = str([x.code for x in e.problems])
+    return out
+
+
+@pytest.fixture(scope="module")
+def cf1_world(tmp_path_factory, shared_tools):
+    base = tmp_path_factory.mktemp("cf1")
+    old, new = make_real(base, "old", shared_tools), make_real(base, "new", shared_tools)
+    shutil.rmtree(old / "recipes/police/config")
+    # 옛 단일 파일 = HEAD 의 config.yaml + 그 뒤 더해진 키(같은 값). 나누기만의 효과를 보려고 값이 새로 생긴 키는 양쪽에 같게 둔다.
+    head = yaml.safe_load(head_config_text())
+    cur = R.read_base_config(new / "recipes/police")
+    for key in NEW_KEYS_SINCE_HEAD:
+        src, dst, parts = cur, head, key.split(".")
+        for part in parts[:-1]:
+            src, dst = src[part], dst.setdefault(part, {})
+        dst[parts[-1]] = src[parts[-1]]
+    (old / "recipes/police/config.yaml").write_text(
+        yaml.safe_dump(head, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    return {"old": old, "new": new, "po": plans_of(old), "pn": plans_of(new)}
+
+
+def test_cf1_split_recipe_plans_are_byte_identical_to_the_single_file_recipe(cf1_world):
+    """나누기 전(git HEAD 의 단일 config.yaml)과 지금 나눈 레시피 — 같은 순간의 소스·sources·recipe·gates 로 모든 run 의 params·run_key·base_key·건너뜀·막힘 이유가 같다."""
+    po, pn = cf1_world["po"], cf1_world["pn"]
+    assert po == pn, [k for k in po if po[k] != pn.get(k)][:5]
+    planned = [v for v in po.values() if isinstance(v, tuple) and v[0] is None]
+    assert len(planned) >= 56, f"계획이 선 run 이 {len(planned)} — 계약은 56 이상(§22.10 CF1)"
+
+
+def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and_the_unread_two_are_unread(
+    cf1_world,
+):
+    old = dict(leaves(yaml.safe_load(head_config_text())))
+    new = dict(leaves(R.read_base_config(cf1_world["new"] / "recipes/police")))
+    added = {
+        next((k for k in sorted(NEW_KEYS_SINCE_HEAD) if p == k or p.startswith(k + ".")), p)
+        for p in set(new) - set(old)
+    }  # 선언한 키 아래의 잎은 그 키 하나로 접음(qa_reserve 는 표) — 선언 밖 잎은 제 이름 그대로 남아 실패
+    assert added == NEW_KEYS_SINCE_HEAD and not (set(old) - set(new)), (
+        "나누며 키가 사라지거나 선언 밖 키가 더해짐"
+    )
+    assert all(new[k] == old[k] for k in old), [k for k in old if new[k] != old[k]]
+    rec = yaml.safe_load(
+        (cf1_world["new"] / "recipes/police/recipe.yaml").read_text(encoding="utf-8")
+    )
+    used = {
+        v
+        for st in rec["stages"].values()
+        for r in st.get("runs") or []
+        for v in (r.get("params_from_config") or {}).values()
+    }
+    assert not (used & UNREAD_NEW_KEYS), (
+        "새 키를 run 이 읽으면 나누기 전후 정체가 달라짐(CF1 의 전제가 깨짐)"
+    )
+
+
+def test_cf1_negative_control_a_changed_value_in_a_split_file_changes_the_plans(
+    cf1_world, tmp_path, shared_tools
+):
+    """음성 대조: 나눈 파일 하나의 값이 다르면 같은 비교가 거짓이 된다(비교가 값을 보고 있음)."""
+    root = make_real(tmp_path, "mut", shared_tools)
+    qa = R.read_base_config(root / "recipes/police")["qa"]["collect"]
+    (root / "recipes/police/config.local.yaml").write_text(
+        f"qa:\n  collect: {'sample' if qa != 'sample' else 'all'}\n", encoding="utf-8"
+    )
+    assert plans_of(root) != cf1_world["po"], (
+        "qa.collect 를 바꿨는데 어느 run 의 계획도 안 바뀜 — 시험이 값을 안 봄"
+    )
+
+
+# ═══════════════════ CF2·CF3 — 겹침 거부·config.local ═══════════════════
+@pytest.fixture
+def real(tmp_path, shared_tools):
+    return make_real(tmp_path, "r", shared_tools)
+
+
+def cfg_dir(root: Path) -> Path:
+    return root / "recipes" / "police" / "config"
+
+
+def probe(root: Path):
+    return cli(root, "run", "register", "--run", "hf_dolly15k", "--precheck-only", "--json")
+
+
+def test_cf2_same_leaf_in_two_files_is_refused_naming_both_files_and_the_key(real):
+    qa_val = R.read_base_config(real / "recipes/police")["qa"]["collect"]
+    for label, body in (
+        ("다른 값", "qa:\n  collect: other\n"),
+        ("같은 값", f"qa:\n  collect: {qa_val}\n"),
+    ):
+        (cfg_dir(real) / "zz_dup.yaml").write_text(body, encoding="utf-8")
+        p, doc = probe(real)
+        assert p.returncode != 0 and "config_duplicate_key" in codes(doc), (label, p.stdout[-600:])
+        msg = json.dumps(doc, ensure_ascii=False)
+        assert "qa.collect" in msg and "ingest.yaml" in msg and "zz_dup.yaml" in msg, (
+            f"{label}: 두 파일·키가 메시지에 없음"
+        )
+    (cfg_dir(real) / "zz_dup.yaml").write_text("qa: 5\n", encoding="utf-8")  # 매핑 대 잎
+    p, doc = probe(real)
+    assert "config_duplicate_key" in codes(doc), p.stdout[-400:]
+
+
+def test_cf2_a_mapping_spanning_two_files_with_disjoint_keys_is_accepted_and_ignored_yaml_is_not_read(
+    real,
+):
+    base = R.read_base_config(real / "recipes/police")
+    assert {"use", "languages_allowed", "full_run_approval", "kci_train"} == set(base["sources"]), (
+        "sources 가 나눈 두 파일에 걸쳐 있음(키 집합이 안 겹침)"
+    )
+    (real / "recipes/police/extra.yaml").write_text(
+        "qa:\n  collect: other\n", encoding="utf-8"
+    )  # config/ 밖의 yaml 은 읽지 않음
+    (cfg_dir(real) / "notes.txt").write_text(
+        "qa:\n  collect: other\n", encoding="utf-8"
+    )  # yaml 이 아닌 파일도
+    p, doc = probe(real)
+    assert "config_duplicate_key" not in codes(doc), p.stdout[-500:]
+
+
+def test_cf2_negative_control_loader_without_the_duplicate_check_would_accept(real, tmp_path):
+    """음성 대조: 겹침 검사(`if dups:`)를 끈 spine 사본은 같은 입력을 받아들인다 — 위 시험이 그 검사를 보고 있음."""
+    (cfg_dir(real) / "zz_dup.yaml").write_text("qa:\n  collect: other\n", encoding="utf-8")
+    mut = tmp_path / "core_src"
+    shutil.copytree(CORE_SRC, mut, ignore=shutil.ignore_patterns("__pycache__"))
+    f = mut / "pmodel_core" / "recipe.py"
+    t = f.read_text(encoding="utf-8")
+    old = '    if dups:\n        raise RecipeError([Problem("config_duplicate_key"'
+    assert old in t, "recipe.py 의 겹침 검사가 바뀜 — 변이를 새로 지어야 함"
+    f.write_text(
+        t.replace(
+            old, '    if False:\n        raise RecipeError([Problem("config_duplicate_key"', 1
+        ),
+        encoding="utf-8",
+    )
+    p, doc = cli(
+        real,
+        "run",
+        "register",
+        "--run",
+        "hf_dolly15k",
+        "--precheck-only",
+        "--json",
+        env_extra={"PYTHONPATH": str(mut)},
+    )
+    assert "config_duplicate_key" not in codes(doc), (
+        "겹침 검사를 꺼도 거부됨 — 시험이 그 검사를 보고 있지 않음"
+    )
+
+
+def test_cf3_config_local_overrides_keys_of_the_split_files_and_unknown_keys_are_refused(real):
+    rd = real / "recipes/police"
+    before = bundle(real)
+    local = rd / "config.local.yaml"
+    local.write_text(
+        "qa:\n  collect: sample\nscreening:\n  academic:\n    cpt_tiers: [A]\n", encoding="utf-8"
+    )  # 둘 다 config/ingest.yaml 의 키
+    b = bundle(real)
+    assert b.config["qa"]["collect"] == "sample" and b.config["screening"]["academic"][
+        "cpt_tiers"
+    ] == ["A"]
+    assert b.config_origin["qa.collect"] == "config_local"
+    assert before.config_origin["qa.collect"] == "config:ingest.yaml", (
+        "origin 은 나눈 파일 이름(logs 용)"
+    )
+    for bad in ("qa:\n  no_such_key_zz: 1\n", "no_such_section_zz:\n  a: 1\n"):
+        local.write_text(bad, encoding="utf-8")
+        with pytest.raises(R.RecipeError) as e:
+            bundle(real)
+        assert e.value.problems[0].code == "config_unknown_key", bad
+    local.write_text("compute:\n  jobs_memory_floor_gb: 8\n", encoding="utf-8")  # 공통 파일의 키도
+    assert bundle(real).config["compute"]["jobs_memory_floor_gb"] == 8
+
+
+# ═══════════════════ CF5 — origin 은 logs 에만 ═══════════════════
+def _tiny(tmp_path, name, *, split: bool):
+    root = smoke.make_repo(tmp_path, name=name)
+    if split:
+        rd = smoke.recipe_dir(root)
+        cfg = yaml.safe_load((rd / "config.yaml").read_text(encoding="utf-8"))
+        moved = {"stub": cfg.pop("stub")}
+        (rd / "config.yaml").write_text(
+            yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+        (rd / "config").mkdir()
+        (rd / "config" / "splitfile.yaml").write_text(
+            yaml.safe_dump(moved, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+    return root
+
+
+def test_cf5_file_names_are_not_in_the_artifact_identity_and_same_values_give_the_same_content_id(
+    tmp_path,
+):
+    a, b = _tiny(tmp_path, "one", split=False), _tiny(tmp_path, "two", split=True)
+    for r in (a, b):
+        res = smoke.pmodel(r, "run", "make", "--run", "easy", "--json")
+        assert res.rc == 0, str(res)
+    da, db = (
+        smoke.only_artifact(a, "stub-a", "items-easy"),
+        smoke.only_artifact(b, "stub-a", "items-easy"),
+    )
+    ma, mb = smoke.manifest(da), smoke.manifest(db)
+    assert ma["content_id"] == mb["content_id"] and ma["derivation_key"] == mb["derivation_key"], (
+        "같은 값을 다른 파일에 두었더니 산출물 정체가 달라짐"
+    )
+    assert "splitfile" not in (db / "resolved_config.yaml").read_text(encoding="utf-8"), (
+        "resolved_config.yaml 바이트에 설정 파일 이름이 있음(content_id 에 들어감)"
+    )
+    assert (da / "resolved_config.yaml").read_bytes() == (db / "resolved_config.yaml").read_bytes()
+    # 출처(origin)가 logs 에 남는지는 도구 몫(ingest CF5 가 따로 봄) — 여기서는 정체 밖임만 고정
+
+
+# ═══════════════════ RP2 — 「끝남」 run 은 다시 띄우지 않음 ═══════════════════
+def _launches(root: Path) -> int:
+    return smoke.trace_count(root, "stub-a")
+
+
+def _drop_attempts(root: Path, run: str) -> None:
+    for d in (root / "output" / "_runs" / "make" / run).glob("attempt_*"):
+        shutil.rmtree(d)
+
+
+def _rp2_scenario(root: Path, *, touch_source: bool, env_extra: dict | None = None):
+    first = smoke.pmodel(root, "run", "make", "--run", "easy", "--json")
+    assert first.rc == 0 and _launches(root) == 1, str(first)
+    _drop_attempts(root, "easy")  # 도구 단독 실행 산출물 = status 는 있고 spine 의 attempt 는 없음
+    if touch_source:
+        p = root / "tools" / "stub-a" / "src" / "pmodel_stub_a" / "cli.py"
+        p.write_text(
+            p.read_text(encoding="utf-8") + "\n# 소스 지문을 바꾸는 한 줄\n", encoding="utf-8"
+        )
+    return smoke.pmodel(root, "run", "make", "--run", "easy", "--json", extra_env=env_extra)
+
+
+@pytest.mark.parametrize("touch_source", [False, True], ids=["same_key", "source_changed"])
+def test_rp2_standalone_finished_run_is_not_launched_again(tmp_path, touch_source):
+    """attempt 없는 산출물 run = 끝남(단독). 키가 같든(소스 그대로) 달라졌든(도구 소스가 바뀜 — 전량 재등록 사고의 모양) 도구를 다시 띄우지 않고 「이미 끝남」으로 셈."""
+    root = smoke.make_repo(tmp_path)
+    res = _rp2_scenario(root, touch_source=touch_source)
+    assert res.rc == 0, str(res)
+    run = res.doc["result"]["runs"][0]
+    assert _launches(root) == 1, "끝남인 run 을 도구가 다시 떴음"
+    assert run["state"] == "already_done" and run["note"].startswith("끝남"), run
+
+
+def test_rp2_negative_control_without_the_guard_the_tool_is_launched_again(tmp_path):
+    """음성 대조: `_already_done` 호출을 끈 spine 사본은 같은 상황에서 도구를 다시 띄운다."""
+    root = smoke.make_repo(tmp_path)
+    mut = tmp_path / "core_src"
+    shutil.copytree(CORE_SRC, mut, ignore=shutil.ignore_patterns("__pycache__"))
+    f = mut / "pmodel_core" / "runner.py"
+    t = f.read_text(encoding="utf-8")
+    old = "(fin := _already_done(bundle, plan, kin)) is not None"
+    assert old in t, "runner 의 끝남 검사가 바뀜 — 변이를 새로 지어야 함"
+    f.write_text(
+        t.replace(old, "False and (fin := _already_done(bundle, plan, kin)) is not None", 1),
+        encoding="utf-8",
+    )
+    pp = os.pathsep.join([str(mut), str(smoke.NETBLOCK)])
+    res = _rp2_scenario(root, touch_source=True, env_extra={"PYTHONPATH": pp})
+    assert _launches(root) == 2, (
+        "끝남 검사를 꺼도 도구가 안 떴음 — 시험이 그 검사를 보고 있지 않음: " + str(res)[-400:]
+    )
+
+
+# ═══════════════════ JB1 — --jobs ═══════════════════
+SLEEP = {"PMODEL_STUB_SLEEP": "3"}
+
+
+def _set_floor(root: Path, gb: float) -> None:
+    rd = smoke.recipe_dir(root)
+    cfg = yaml.safe_load((rd / "config.yaml").read_text(encoding="utf-8"))
+    cfg["compute"]["jobs_memory_floor_gb"] = gb
+    (rd / "config.yaml").write_text(
+        yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+
+
+def _starts(root: Path, runs: list[str]) -> list[float]:
+    out = []
+    for r in runs:
+        ev = next(e for e in smoke.events(root, "make", r) if e["event"] == "submit")
+        out.append(time.mktime(time.strptime(ev["ts"][:19], "%Y-%m-%dT%H:%M:%S")))
+    return sorted(out)
+
+
+def _jobs_run(tmp_path, name, *args, floor=0.0, env_extra=None, runs=("easy", "main")):
+    root = smoke.make_repo(tmp_path, name=name)
+    _set_floor(root, floor)
+    cmd = ["run", "make", *[x for r in runs for x in ("--run", r)], *args, "--json"]
+    return root, smoke.pmodel(root, *cmd, extra_env={**SLEEP, **(env_extra or {})}, timeout=240)
+
+
+def test_jb1_two_jobs_run_two_runs_at_once_and_default_is_one_at_a_time(tmp_path):
+    root, res = _jobs_run(tmp_path, "j2", "--jobs", "2")
+    assert res.rc == 0 and [r["run_id"] for r in res.doc["result"]["runs"]] == ["easy", "main"], (
+        str(res)
+    )
+    s = _starts(root, ["easy", "main"])
+    assert s[1] - s[0] <= 1, f"--jobs 2 인데 둘째 run 이 {s[1] - s[0]:.0f}초 늦게 뜸(동시가 아님)"
+    root1, res1 = _jobs_run(tmp_path, "j1")
+    assert res1.rc == 0
+    s1 = _starts(root1, ["easy", "main"])
+    assert s1[1] - s1[0] >= 3, f"--jobs 없이는 하나씩이어야 함(둘째가 {s1[1] - s1[0]:.0f}초 뒤)"
+
+
+def test_jb1_below_the_memory_floor_the_next_run_waits_for_the_running_one(tmp_path):
+    """하한을 이 기계의 남은 메모리보다 훨씬 크게(가짜 큰 값) 두면 --jobs 2 여도 둘째는 첫째가 끝나야 뜬다. 끝내 다 돈다(교착 없음)."""
+    root, res = _jobs_run(tmp_path, "jf", "--jobs", "2", floor=1.0e9)
+    assert res.rc == 0 and len(res.doc["result"]["runs"]) == 2, str(res)
+    s = _starts(root, ["easy", "main"])
+    assert s[1] - s[0] >= 3, f"메모리 하한 아래인데 둘째가 {s[1] - s[0]:.0f}초 만에 뜸"
+
+
+def test_jb1_a_failure_lets_started_runs_finish_and_starts_no_new_ones(tmp_path):
+    """모든 run 이 실패하는 도구(open_socket) — --jobs 2 로 네 run 을 청하면 먼저 뜬 둘만 돌고 나머지는 띄우지 않는다(멈춤 규칙은 그대로)."""
+    root, res = _jobs_run(
+        tmp_path,
+        "jx",
+        "--jobs",
+        "2",
+        runs=("easy", "main", "gate", "final"),
+        env_extra={"PMODEL_STUB_BREAK": "open_socket", "PMODEL_STUB_SLEEP": "1"},
+    )
+    assert res.rc != 0, str(res)
+    assert _launches(root) == 2, f"실패 뒤에도 새 run 을 띄움(도구 기동 {_launches(root)}회)"
+
+
+def test_jb1_negative_control_ignoring_jobs_makes_the_runs_sequential(tmp_path):
+    """음성 대조: `--jobs` 를 무시하는 spine 사본(스레드풀 크기 1)은 동시 시험의 판정을 거짓으로 만든다."""
+    mut = tmp_path / "core_src"
+    shutil.copytree(CORE_SRC, mut, ignore=shutil.ignore_patterns("__pycache__"))
+    f = mut / "pmodel_core" / "runner.py"
+    t = f.read_text(encoding="utf-8")
+    old = "ThreadPoolExecutor(jobs) if jobs > 1 else None"
+    assert old in t, "runner 의 풀 생성이 바뀜 — 변이를 새로 지어야 함"
+    f.write_text(t.replace(old, "None", 1), encoding="utf-8")
+    pp = os.pathsep.join([str(mut), str(smoke.NETBLOCK)])
+    root, res = _jobs_run(tmp_path, "jm", "--jobs", "2", env_extra={"PYTHONPATH": pp})
+    s = _starts(root, ["easy", "main"])
+    assert s[1] - s[0] >= 3, "풀을 없앴는데도 동시에 뜸 — 시험이 동시성을 보고 있지 않음"
+
+
+# ═══════════════════ AL1 — pmodel show --approval-lines ═══════════════════
+LINE = re.compile(
+    r"^sources\.full_run_approval\.(\w+): (D2-____@([0-9a-f]{12})|\(표본 없음 — 먼저 .+\))( .*)?$"
+)
+
+
+def locked_runs_from_recipe(root: Path) -> dict[str, str]:
+    """계약 문안으로 따로: 그 단계(register) run 가운데 params_from_config 에 full_run_approval 이 배선되고 켜진 것 → {run id: 설정 키}."""
+    rd = root / "recipes" / "police"
+    rec = yaml.safe_load((rd / "recipe.yaml").read_text(encoding="utf-8"))
+    cfg = R.read_base_config(rd)
+    out = {}
+    for r in rec["stages"]["register"]["runs"]:
+        key = (r.get("params_from_config") or {}).get("full_run_approval")
+        if key is None:
+            continue
+        on = R.cfg_get(cfg, r["enabled_by"], None) if r.get("enabled_by") else True
+        if on not in (False, None):
+            out[r["id"]] = key
+    return out
+
+
+def test_al1_every_run_waiting_for_approval_gets_one_line_and_nothing_is_written(real):
+    want = locked_runs_from_recipe(real)
+    assert len(want) >= 25, want
+    before = snapshot(real)
+    p, _ = cli(real, "show", "--approval-lines", "register")
+    assert p.returncode == 0, p.stderr[-500:]
+    lines = p.stdout.splitlines()
+    got = {}
+    for ln in lines:
+        m = LINE.match(ln)
+        assert m, f"승인 줄 꼴이 아닌 출력 줄: {ln!r}"
+        got[m[1]] = ln
+    assert set(got) == set(want), (
+        f"빠짐 {sorted(set(want) - set(got))} · 넘침 {sorted(set(got) - set(want))}"
+    )
+    assert all(ln.startswith(want[rid] + ": ") for rid, ln in got.items()), (
+        "설정 키가 recipe 의 params_from_config 값과 다름"
+    )
+    assert all("표본 없음" in ln for ln in got.values()), "표본이 하나도 없는데 표본 id 가 나옴"
+    assert snapshot(real) == before, "show --approval-lines 가 파일을 썼다(쓰기 없음이어야 함)"
+
+
+@pytest.fixture(scope="module")
+def al1_sampled(tmp_path_factory, shared_tools):
+    """진짜 레시피 사본에서 합성 원천 하나(hf_dolly15k)로 표본 둘: 부분 표본(rows:1) 다음 실질 전체 표본(files:1) — 가장 최근 완성 표본이 줄에 나온다."""
+    sys.path.insert(0, str(ROOT / "tools" / "ingest" / "tests"))
+    import ingest_golden_lib as G  # noqa: PLC0415
+    import v9_lib as V  # noqa: PLC0415
+
+    root = make_real(tmp_path_factory.mktemp("al1"), "r", shared_tools)
+    V.MK.build(
+        root / "corpus", "hf_dolly15k", locations=G.sources_toml()["hf_dolly15k"]["location"]
+    )
+    return root
+
+
+def _approval_line(root: Path, rid: str) -> str:
+    p, _ = cli(root, "show", "--approval-lines", "register")
+    return next(ln for ln in p.stdout.splitlines() if f".{rid}:" in ln)
+
+
+def _raw_ids(root: Path) -> list[Path]:
+    return sorted(
+        (root / "out" / "ingest" / "hf-dolly15k-raw").glob("*/manifest.json"),
+        key=lambda m: m.stat().st_mtime,
+    )
+
+
+def test_al1_line_carries_the_latest_complete_sample_raw_id(al1_sampled):
+    root = al1_sampled
+    p, doc = cli(
+        root, "run", "register", "--run", "hf_dolly15k", "--sample", "files:1,rows:1", "--json"
+    )
+    assert p.returncode == 0, p.stdout[-800:] + p.stderr[-300:]
+    ids = [m.parent.name for m in _raw_ids(root)]
+    assert len(ids) == 1
+    line = _approval_line(root, "hf_dolly15k")
+    assert line == f"sources.full_run_approval.hf_dolly15k: D2-____@{ids[0]}", line
+    # 두 번째 표본(다른 행 수)을 돌리면 가장 최근 완성 표본의 id 로 줄이 바뀐다
+    time.sleep(1.1)
+    p, doc = cli(
+        root, "run", "register", "--run", "hf_dolly15k", "--sample", "files:1,rows:2", "--json"
+    )
+    assert p.returncode == 0, p.stdout[-800:] + p.stderr[-300:]
+    ids2 = [m.parent.name for m in _raw_ids(root)]
+    assert len(ids2) == 2 and ids2[-1] != ids[0]
+    assert (
+        _approval_line(root, "hf_dolly15k")
+        == f"sources.full_run_approval.hf_dolly15k: D2-____@{ids2[-1]}"
+    )
+    # 실질 전체 표본(files:1 — 파일이 하나뿐)은 ingest 의 잠금이 표본으로 받지 않으므로(§17.3 ⑥) 실제 산출물로는 못 만든다 — 「승인 근거 안 됨」 표시는 spine 자기 시험(합성 measure)이 본다
+
+
+def test_al1_negative_control_without_the_sample_id_the_line_says_no_sample(al1_sampled, tmp_path):
+    """음성 대조: 완성 표본을 못 찾는 spine 사본(completed_outputs(sample=True) 가 항상 None)은 표본이 있는데도 「표본 없음」 줄을 낸다."""
+    root = al1_sampled
+    if not _raw_ids(root):
+        cli(root, "run", "register", "--run", "hf_dolly15k", "--sample", "files:1,rows:1", "--json")
+    mut = tmp_path / "core_src"
+    shutil.copytree(CORE_SRC, mut, ignore=shutil.ignore_patterns("__pycache__"))
+    f = mut / "pmodel_core" / "runner.py"
+    t = f.read_text(encoding="utf-8")
+    old = "(so := completed_outputs(bundle, stage, p.run_id, sample=True))"
+    assert old in t, "runner.approval_lines 가 바뀜 — 변이를 새로 지어야 함"
+    f.write_text(t.replace(old, "(so := None)", 1), encoding="utf-8")
+    p, _ = cli(root, "show", "--approval-lines", "register", env_extra={"PYTHONPATH": str(mut)})
+    line = next(ln for ln in p.stdout.splitlines() if ".hf_dolly15k:" in ln)
+    assert "표본 없음" in line, (
+        "표본 id 를 못 찾게 했는데도 id 줄이 나옴 — 시험이 표본 id 를 보고 있지 않음"
+    )

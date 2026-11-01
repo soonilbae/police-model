@@ -131,6 +131,23 @@ def test_sc00_negative_frozen_source_change_caught(tmp_path):
 # ── 실제 산출물(읽기 전용) ───────────────────────────────────────────────
 
 OUT = REPO / "output"
+
+
+def _real_output_present() -> bool:
+    """이월 목록이 가리키는 실제 산출물이 **전부** output/ 에 있는가 — 깨끗한 사본(output/ 은 있어도 비었거나, 표본 실행으로 몇 개만 생긴 경우)에서 거짓 실패하지 않게."""
+    if not OUT.is_dir():
+        return False
+    arts = json.loads((FIX / "carryover.json").read_text(encoding="utf-8"))["artifacts"]
+    return all(
+        list((OUT / e["tool"]).glob(f"*/{e['content_id'].split(':')[-1][:12]}")) for e in arts
+    )
+
+
+needs_real_output = pytest.mark.skipif(
+    not _real_output_present(),
+    reason="실제 output 없음 — 이월 목록이 가리키는 산출물이 <repo>/output 에 전부는 없음(깨끗한 사본·다른 기계)",
+)
+
 REAL = [
     "ingest/law-raw",
     "ingest/precedent-raw",
@@ -203,7 +220,7 @@ def check_real(d: Path, *, tamper: str | None = None) -> tuple[list[str], bool]:
     return bad, matched
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 @pytest.mark.parametrize("pat", REAL)
 def test_sc00_real_artifact_keys_recompute(pat):
     dirs = _real_dirs(pat)
@@ -310,7 +327,7 @@ def carryover_problems(
     return probs
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 def test_sc00_real_derivation_key_recomputed_for_some_in_each_family():
     """ingest: 모든 (작은) 실제 산출물이 지금 소스로 맞거나, 이월 목록의 근거 커밋 소스로 맞아야 한다(숨은 키 성분 없음).
     다른 도구: 소스가 그 뒤 바뀐 산출물은 다시 셀 수 없으니 일치가 하나 이상."""
@@ -325,10 +342,39 @@ def test_sc00_real_derivation_key_recomputed_for_some_in_each_family():
         for d in _real_dirs(pat):
             if sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) >= 3_000_000:
                 continue
-            _, ok = check_real(d)
-            hits.setdefault(pat.split("/")[0], []).append(ok)
-    print("도구별 derivation_key 재계산 일치:", hits)
+            bad, ok = check_real(d)
+            m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+            hits.setdefault(pat.split("/")[0], []).append(ok or (not bad and compat_ok(m)))
+    print("도구별 derivation_key 재계산 일치 또는 [compat] 호환:", hits)
     assert any(any(v) for v in hits.values()), hits
+
+
+def compat_ok(m: dict, tools_dir: Path | None = None) -> bool:
+    """D2-0271 호환 규칙(1단계): 도구가 tool.toml `[compat].compatible_from` 을 선언했고 산출물 manifest 의 contract_version 이 그 판 이상이면 소스 지문이 달라도 「끝남(호환)」.
+    (소스 지문이 바뀐 도구의 옛 산출물을 키 재계산 불일치만으로 낡았다고 보지 않는다 — 불일치의 책임이 호환 선언에 있음.)"""
+    import tomllib
+
+    tool = m["producer"]["tool"]
+    toml = (tools_dir or REPO / "tools") / tool / "tool.toml"
+    if not toml.is_file():
+        return False
+    cf = tomllib.loads(toml.read_text(encoding="utf-8")).get("compat", {}).get("compatible_from")
+    return isinstance(cf, int) and int(m.get("contract_version", 0)) >= cf
+
+
+def test_sc00_compat_judgement_needs_a_declaration_and_a_new_enough_contract(tmp_path):
+    """음성 대조: 선언이 없거나 manifest 판이 선언보다 옛것이면 호환이 아님."""
+    (tmp_path / "t1").mkdir()
+    (tmp_path / "t1" / "tool.toml").write_text(
+        "[tool]\nname = 't1'\n\n[compat]\ncompatible_from = 3\n", encoding="utf-8"
+    )
+    (tmp_path / "t2").mkdir()
+    (tmp_path / "t2" / "tool.toml").write_text("[tool]\nname = 't2'\n", encoding="utf-8")
+    mk = lambda tool, cv: {"producer": {"tool": tool}, "contract_version": cv}  # noqa: E731
+    assert compat_ok(mk("t1", 3), tmp_path) and compat_ok(mk("t1", 5), tmp_path)
+    assert not compat_ok(mk("t1", 2), tmp_path), "선언보다 옛 판 산출물이 호환으로 셈됨"
+    assert not compat_ok(mk("t2", 9), tmp_path), "선언 없는 도구가 호환으로 셈됨"
+    assert not compat_ok(mk("nope", 9), tmp_path)
 
 
 def _tampered_rev_digest(tool: str, rev: str) -> str:
@@ -353,7 +399,7 @@ def _tampered_rev_digest(tool: str, rev: str) -> str:
         return M.tree_digest([Path(td) / "tools" / tool / "src"], Path(td))
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 @pytest.mark.parametrize("how", ["없는 커밋", "다른 소스의 커밋"])
 def test_sc00_negative_carryover_wrong_rev_caught(how):
     """음성 대조: 이월 항목의 근거 커밋을 다른 것으로 바꾸면 항목마다 실패."""
@@ -366,7 +412,7 @@ def test_sc00_negative_carryover_wrong_rev_caught(how):
     assert len([p for p in probs if "근거 커밋" in p]) == len(CARRYOVER), probs
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 def test_sc00_negative_undeclared_carryover_caught():
     """음성 대조: 목록에서 항목 하나를 빼면 그 산출물이 「신고 안 된 이월」로 잡힘."""
     probs = carryover_problems(CARRYOVER[1:])
@@ -374,7 +420,7 @@ def test_sc00_negative_undeclared_carryover_caught():
     assert any(CARRYOVER[0]["name"] in p and "신고 안 된 이월" in p for p in probs), probs
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 def test_sc00_negative_stale_carryover_entry_caught():
     """음성 대조: output 에 없는 content_id 를 목록에 두면 「목록이 낡음」."""
     probs = carryover_problems(
@@ -384,7 +430,7 @@ def test_sc00_negative_stale_carryover_entry_caught():
     assert any("output 에 없음" in p for p in probs), probs
 
 
-@pytest.mark.skipif(not OUT.is_dir(), reason="output/ 없음(환경)")
+@needs_real_output
 def test_sc00_negative_real_tampered_params_hash_caught():
     d = _real_dirs("ingest/law-raw")[0]
     bad, matched = check_real(d, tamper="params_hash")

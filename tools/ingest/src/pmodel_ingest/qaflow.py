@@ -49,26 +49,38 @@ def _name(rel: str) -> str:
 
 
 # ── 016 지문 등록부: (doc_id, context_id, 문자열 해시) → (문서 id, 첫 출현) ─────────────────────
-def _scan_contexts(job: tuple[int, str, str, int | None]) -> list[tuple[int, str, str, str]]:
-    fi, path, adapter, rows = job
+def record_signature(e: dict[str, Any]) -> str:
+    """레코드(data[] 원소) 하나의 내용 지문 — 중복 레코드 판정(drop_duplicate_records, 판 17)."""
+    return hashlib.sha256(json.dumps(e, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _scan_contexts(job: tuple[int, str, str, int | None, bool]) -> tuple[list[tuple[int, str, str, str]], list[tuple[int, str]]]:
+    fi, path, adapter, rows, with_sigs = job
     ak = mrc016.answer_key(adapter)
     doc = json.loads(Path(path).read_bytes())
     out = []
+    sigs: list[tuple[int, str]] = []
     for ri, e in enumerate((doc.get("data") or [])[:rows]):   # rows = 행 단위 표본(판 16): data[] 앞 M 개
         if not mrc016.record_ok(e, ak):
             continue
+        if with_sigs:
+            sigs.append((ri, record_signature(e)))
         for p in e["paragraphs"]:
             if not p["qas"]:  # 문항이 없는 문단은 어느 QA 의 지문도 아님 — 문서를 내지 않음(고아 지문 금지, qa_context_documents)
                 continue
             k = mrc016.ctx_key(e, p)
             out.append((ri, k[0], k[1], mrc016.ctx_hash(p, adapter)))
-    return out
+    return out, sigs
 
 
-def mrc016_registry(source: str, plan: list[dict[str, Any]], workers: int, adapter: str = "mrc016", rows: int | None = None) -> dict[str, list[Any]]:
+DUPS_KEY = "\x00dups"   # 등록부의 특별 키 — drop_duplicate_records 가 켜졌을 때만, 중복 레코드 [[파일 번호, 레코드 번호], …]
+
+
+def mrc016_registry(source: str, plan: list[dict[str, Any]], workers: int, adapter: str = "mrc016", rows: int | None = None,
+                    drop_duplicates: bool = False) -> dict[str, list[Any]]:
     """원천 파일 정렬 순서 → 레코드 순서로 첫 출현을 정하고, 같은 키에 다른 문자열이 오면 둘째부터 `:2`(§3·§4.5 ⑤).
-    반환: "doc_id\\tcontext_id\\thash" → [문서 id, 첫 출현 파일 번호, 첫 출현 레코드 번호]."""
-    jobs = [(fi, f["disk"], adapter, rows) for fi, f in enumerate(plan)]
+    반환: "doc_id\\tcontext_id\\thash" → [문서 id, 첫 출현 파일 번호, 첫 출현 레코드 번호]. drop_duplicates 면 내용이 같은 둘째 이후 레코드를 DUPS_KEY 에 모음."""
+    jobs = [(fi, f["disk"], adapter, rows, drop_duplicates) for fi, f in enumerate(plan)]
     if workers > 1 and len(jobs) > 1:
         with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as ex:
             scans = list(ex.map(_scan_contexts, jobs))
@@ -76,8 +88,18 @@ def mrc016_registry(source: str, plan: list[dict[str, Any]], workers: int, adapt
         scans = [_scan_contexts(j) for j in jobs]
     reg: dict[str, list[Any]] = {}
     variants: dict[tuple[str, str], int] = {}
-    for fi, rows in enumerate(scans):
-        for ri, did, cid, h in rows:
+    if drop_duplicates:
+        seen_sig: set[str] = set()
+        dups: list[list[int]] = []
+        for fi, (_rows, sigs) in enumerate(scans):
+            for ri, sg in sigs:
+                if sg in seen_sig:
+                    dups.append([fi, ri])
+                else:
+                    seen_sig.add(sg)
+        reg[DUPS_KEY] = dups
+    for fi, (rows_, _sigs) in enumerate(scans):
+        for ri, did, cid, h in rows_:
             key = f"{did}\t{cid}\t{h}"
             if key in reg:
                 continue
@@ -118,8 +140,9 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
     side: Counter = Counter()
     hashes: list[str] = []
     st = {"records": 0, "nfc_records": 0, "source_chars": 0, "collisions": 0, "embedded": 0, "embedded_without_items": 0,
-          "items_read": 0, "with_output": 0, "without_output": 0}
+          "items_read": 0, "with_output": 0, "without_output": 0, "dup_records": 0}
     reg: dict[str, list[Any]] = job.get("registry") or {}
+    dup_set = {(int(a), int(b)) for a, b in reg.get(DUPS_KEY, [])}   # 판 17: drop_duplicate_records — 내용이 같은 둘째 이후 레코드
     doc_files: dict[str, int] = job.get("doc_files") or {}
     doc_map: dict[str, Any] = job.get("doc_map") or {}
 
@@ -216,6 +239,9 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
             if not mrc016.record_ok(e, ak):
                 continue  # raw 단계가 레코드 parse_error 로 셈
             st["records"] += 1
+            if dup_set and (job["file_index"][fi], ri) in dup_set:   # 중복 레코드 — 문서·문항을 내지 않고 장부 duplicate_record 로
+                st["dup_records"] += 1
+                continue
             n_docs0 = len(docs)
             try:
                 produced = False
@@ -264,7 +290,7 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                 "annex_fallback": 0, "amend_moved": 0, "collisions": st["collisions"], "stats": dict(agg),
                 "hashes": hashes, "current_ids": [], "join_missing": 0, "join_empty": {}, "join_used": False,
                 "roles": dict(roles), "embedded": st["embedded"], "embedded_without_items": st["embedded_without_items"],
-                "with_output": st["with_output"], "without_output": st["without_output"]}
+                "with_output": st["with_output"], "without_output": st["without_output"], "dup_records": st["dup_records"]}
     om = job.get("origin") or {}
     split_of = {plan[i]["raw_id"]: plan[i].get("split") for i in sel}
     for r in recs:
@@ -275,7 +301,7 @@ def process_qa_chunk(job: dict[str, Any]) -> dict[str, Any]:
                        third_party_docs="context" in (om.get("third_party_excerpt") or []))
     write_jsonl_zst(out, recs)  # 원천 순서(병합이 id 겹침 접미사를 원천 순서로 매김)
     return {"records": st["records"], "parse_errors": parse_errors, "qa_records": len(recs),
-            "items_read": st["items_read"], "with_output": st["with_output"], "without_output": st["without_output"],
+            "items_read": st["items_read"], "with_output": st["with_output"], "without_output": st["without_output"], "dup_records": st["dup_records"],
             "side": {k: side.get(k, 0) for k in QA_SIDE}}
 
 

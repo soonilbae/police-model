@@ -146,7 +146,7 @@ def jobs_for(stage: str, params: Any, files: list[dict[str, Any]], chunk_dir: Pa
             "declared": sorted(x.id for x in params.record_exclusions) if params.adapter == B.ADAPTER else []}   # 판 15(§21.2)
     out: list[tuple[str, dict[str, Any]]] = []
     if params.adapter == J.ADAPTER:   # 판 14: 청크 = 파일 하나(JSON 은 통째 파싱), 레코드 구간 [0, 행 상한)
-        base = {**base, "id_fields_nullable": [[f.field, f.nullable] for f in params.id_fields]}
+        base = {**base, "id_fields_nullable": [[f.field, f.nullable] for f in params.id_fields], "title_scope": params.title_case_scope}
         for fi, f in enumerate(files):
             if f["n_read"] == 0:
                 continue

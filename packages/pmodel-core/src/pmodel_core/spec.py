@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """선언 로더 — 타입 사전 `spec/types.toml`(설계 §6.1)과 도구 선언 `tool.toml` 의 산출·계보 부분(§6.2).
 
-- 관계는 `is_a`(형식 호환)와 `convert_to`(변환 도구 필요) 둘뿐이다.
-- `checks`(자기 스키마 검사)와 `requires`(하류 소비자가 요구하는 것)는 is_a 사슬을 따라 상속한다.
-  생산자 postcheck = 소비자 precheck = checks ∪ requires (§2.4, D2-0048).
-- 파일이 없거나 비어 있어도 import·로드는 실패하지 않는다(빈 사전 + 문제 목록).
-  `strict=True` 면 문제를 예외로 올린다 — CI·계약 테스트는 strict 로 부른다.
-- 로드 시점에 세운다: 없는 타입을 가리키는 is_a·convert_to, is_a 순환, 목록이 아닌 checks·requires,
-  알려진 필드의 오타 의심(가까운 이름).
-- tool.toml 은 `[[produces]]`·`[[consumes]]`·`[adapters]` 와 `[parameters]` 의 키 이름만 해석한다(선택 산출물·선택 parent·
-  provenance_rule·spine 이 넣는 파라미터, docs/tools/spine.md §4 R1·R2·R6·R9). 나머지 표의 모양은 계약 시험(pmodel-testing toolspec)이 본다.
-- spine 실행 쪽이 읽는 선언(`[tool]` 의 판·명령·entry·cache_ignore, `[source].include`, `[run].protocol`, `[measures].names`,
-  `[errors]`, `[[consumes]]` 의 type·required·carries_rights·action·many·commands)은 `ToolDecl` 이 노출만 한다(spine.md §5.1 「기존 모듈 고침」).
+- 관계는 `is_a`(형식 호환)와 `convert_to`(변환 도구 필요) 둘뿐. `checks`·`requires` 는 is_a 사슬을 따라 상속(생산자 postcheck = 소비자 precheck, §2.4).
+- 파일이 없거나 비어도 로드는 실패하지 않는다(빈 사전 + 문제 목록). `strict=True` 면 문제를 예외로 올린다(CI·계약 시험).
+- 로드 시점에 세운다: 없는 타입을 가리키는 is_a·convert_to, is_a 순환, 목록이 아닌 checks·requires, 알려진 필드의 오타 의심.
+- tool.toml 은 `[[produces]]`·`[[consumes]]`·`[adapters]`·`[parameters]` 키 이름과, spine 실행 쪽이 읽는 선언(`[tool]` 판·명령·entry, `[source].include`,
+  `[run]`, `[measures].names`, `[errors]`, `[compat]`)만 `ToolDecl` 이 노출한다(spine.md §5.1). 나머지 표의 모양은 계약 시험이 본다.
 """
 from __future__ import annotations
 
@@ -578,10 +572,8 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
 
 def _compat_from(compat: Any, cv: Any, problems: list[str]) -> int | None:
     """tool.toml `[compat] compatible_from = N` — 출력 규칙을 바꾸지 않은 가장 옛 계약 판. 정수 1 이상이고 자기 contract_version 이하여야 한다. 없으면 None(호환 없음)."""
-    if compat is None:
-        return None
     n = compat.get("compatible_from") if isinstance(compat, Mapping) else None
-    if not isinstance(compat, Mapping) or set(compat) != {"compatible_from"} or type(n) is not int or n < 1 or (type(cv) is int and n > cv):
+    if compat is not None and (not isinstance(compat, Mapping) or set(compat) != {"compatible_from"} or type(n) is not int or n < 1 or (type(cv) is int and n > cv)):
         problems.append(f"[compat] 은 compatible_from = <1 이상 정수, 자기 contract_version({cv!r}) 이하> 하나만 받음 (값 {compat!r})")
         return None
     return n

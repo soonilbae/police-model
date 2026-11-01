@@ -154,16 +154,32 @@ def test_t21_negative_wrong_approvals_are_each_refused_with_a_reason():
         errs = X.failure_errors(o, k)
         print(f"[{name}] →", r.returncode, errs)
         assert r.returncode == 2 and "full_run_not_approved" in errs, (name, r.stdout[-800:])
-        msgs[name] = next(f["message"] for f in X.failures(o, k) if f["error"] == "full_run_not_approved")
+        msgs[name] = next(
+            f["message"] for f in X.failures(o, k) if f["error"] == "full_run_not_approved"
+        )
         assert X.full_raw_id(o, k) is None, f"{name}: 거부했는데 전체 산출물이 생김"
     # ③ 언어 목록을 바꾼 전체 실행
-    r = X.go("hf_aya", aya_corp, aya2, X.mkparams("hf_aya", approval=X.approval_of(aya_s), languages_allowed=["kor", "eng"]))
-    assert r.returncode == 2 and "full_run_not_approved" in X.failure_errors(aya2, "hf_aya"), r.stdout[-800:]
-    m3 = next(f["message"] for f in X.failures(aya2, "hf_aya") if f["error"] == "full_run_not_approved")
+    r = X.go(
+        "hf_aya",
+        aya_corp,
+        aya2,
+        X.mkparams("hf_aya", approval=X.approval_of(aya_s), languages_allowed=["kor", "eng"]),
+    )
+    assert r.returncode == 2 and "full_run_not_approved" in X.failure_errors(aya2, "hf_aya"), (
+        r.stdout[-800:]
+    )
+    m3 = next(
+        f["message"] for f in X.failures(aya2, "hf_aya") if f["error"] == "full_run_not_approved"
+    )
     assert "languages_allowed" in m3, f"무엇이 다른지가 메시지에 없음: {m3}"
     msgs["언어 목록이 다름"] = m3
     # 대조: 같은 설정으로는 통과
-    r_ok = X.go("hf_aya", aya_corp, aya2, X.mkparams("hf_aya", approval=X.approval_of(aya_s), languages_allowed=["kor"]))
+    r_ok = X.go(
+        "hf_aya",
+        aya_corp,
+        aya2,
+        X.mkparams("hf_aya", approval=X.approval_of(aya_s), languages_allowed=["kor"]),
+    )
     assert r_ok.returncode == 0, r_ok.stdout[-1200:]
     # 이유 문장이 서로 다름(한 문장을 돌려쓰지 않음)
     assert len(set(msgs.values())) == len(msgs), msgs
@@ -202,7 +218,9 @@ def test_t21_negative_sample_made_by_another_tool_source_is_refused(tmp_path):
     out = X.fresh("t21_src")
     other = L.copy_src(tmp_path / "othersrc")
     reg = other / "pmodel_ingest" / "register.py"
-    reg.write_text(reg.read_text(encoding="utf-8") + "\n# te: 소스 digest 만 다르게\n", encoding="utf-8")
+    reg.write_text(
+        reg.read_text(encoding="utf-8") + "\n# te: 소스 digest 만 다르게\n", encoding="utf-8"
+    )
     rid = X.sample_run(key, corp, out, src=other)
     r = X.go(key, corp, out, X.mkparams(key, approval=X.approval_of(rid)))
     errs = X.failure_errors(out, key)
@@ -217,7 +235,16 @@ def test_t21_negative_sample_made_by_another_tool_source_is_refused(tmp_path):
 
 @pytest.mark.parametrize(
     "bad",
-    ["D2-54@0123456789ab", "d2-0254@0123456789ab", "D2-0254@0123456789a", "D2-0254@0123456789abc", "D2-0254@0123456789AB", "D2-0254 0123456789ab", "승인", ""],
+    [
+        "D2-54@0123456789ab",
+        "d2-0254@0123456789ab",
+        "D2-0254@0123456789a",
+        "D2-0254@0123456789abc",
+        "D2-0254@0123456789AB",
+        "D2-0254 0123456789ab",
+        "승인",
+        "",
+    ],
 )
 def test_t21_malformed_value_is_param_invalid(bad):
     key = DOLLY
@@ -238,7 +265,10 @@ def test_t21_two_runs_differing_only_in_approval_value_have_the_same_identity():
     ids = []
     for i, decision in enumerate(("D2-0254", "D2-0301")):
         corp, out, rid = _sampled(f"t21_id{i}")
-        assert X.go(key, corp, out, X.mkparams(key, approval=X.approval_of(rid, decision))).returncode == 0
+        assert (
+            X.go(key, corp, out, X.mkparams(key, approval=X.approval_of(rid, decision))).returncode
+            == 0
+        )
         ids.append((rid, X.full_raw_id(out, key)))
     assert ids[0][0] == ids[1][0], "같은 입력의 표본 id 가 다름(결정성)"
     assert ids[0][1] == ids[1][1] and ids[0][1], f"승인 값이 정체에 들어감: {ids}"

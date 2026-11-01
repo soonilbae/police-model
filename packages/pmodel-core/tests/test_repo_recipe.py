@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 from pmodel_core import config as C
+from pmodel_core import recipe as R
 from pmodel_core import spec as S
 
 
@@ -104,7 +105,7 @@ def _source_runs():
     out = []
     for recipe_path in RECIPES:
         doc = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
-        cfg = yaml.safe_load((recipe_path.parent / "config.yaml").read_text(encoding="utf-8"))
+        cfg = R.read_base_config(recipe_path.parent)
         reg = C.load_sources(recipe_path.parent / "sources.toml", strict=True)
         for stage_name, stage in (doc.get("stages") or {}).items():
             decl = S.load_tool(ROOT / "tools" / stage["tool"] / "tool.toml", strict=True)

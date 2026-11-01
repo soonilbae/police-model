@@ -322,9 +322,9 @@ def test_a24_measure_loc_within_limits_and_recorded():
 def test_a24_negative_limit_one_line_fails(tmp_path):
     """인자 대역: measure_loc 에 상한 인자가 없어 사본의 상수를 1 로 바꿔 돌린다(스크립트는 고치지 않음)."""
     src = (ROOT / "scripts/measure_loc.py").read_text(encoding="utf-8")
-    assert "SPINE_MAX_LINES = 6000" in src
+    assert "SPINE_MAX_LINES = 7000" in src
     cp = tmp_path / "measure_loc.py"
-    cp.write_text(src.replace("SPINE_MAX_LINES = 6000", "SPINE_MAX_LINES = 1"), encoding="utf-8")
+    cp.write_text(src.replace("SPINE_MAX_LINES = 7000", "SPINE_MAX_LINES = 1"), encoding="utf-8")
     r = subprocess.run(
         [sys.executable, "-I", str(cp), "--root", str(ROOT)],
         capture_output=True,

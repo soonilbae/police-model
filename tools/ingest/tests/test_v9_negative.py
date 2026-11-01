@@ -480,7 +480,9 @@ def test_row_sample_closure_break_is_caught(tmp_path, name, fn):
 def test_gap_probe_tampered_oasst2_path_text_is_caught_by_qa_item_closure(base_oa, tmp_path):
     """(회차 1 의 xfail 탐침 → 판 10 통과 시험, §15.5 ③) 경로 안 발화 하나의 글자를 바꿔(원천과 달라짐) 두면
     postcheck ingest.qa_item_closure 가 원천을 다시 읽어 경로를 다시 만들어 대조하는 데서 잡는다. 짝 대조: 손대지 않은 산출물은 통과."""
-    assert not V.postcheck("qa", base_oa.arts["qa"], base_oa), "짝 대조: 손대지 않은 산출물이 이미 실패"
+    assert not V.postcheck("qa", base_oa.arts["qa"], base_oa), (
+        "짝 대조: 손대지 않은 산출물이 이미 실패"
+    )
     s = V.scratch(base_oa, tmp_path)
 
     def fn(rows):

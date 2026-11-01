@@ -39,7 +39,7 @@ def ctx_of(job_or_params: dict[str, Any], f: dict[str, Any], rel: str, shape: st
     j = job_or_params
     return QA.Ctx(source=j["source"], shape=shape, rel=rel, pos=ri + 1, split=f.get("split") or "none", origin_method=j["origin_method"],
                   origin_model=j.get("origin_model"), raw_id=f["raw_id"], raw_sha=f["raw_sha"], fctx=fctx, subset_hint=QA.subset_hint(f["rel"]),
-                  reference_text=j.get("reference_text"))
+                  reference_text=j.get("reference_text"), empty_message=j.get("empty_message"))
 
 
 def _open(path: Path, adapter: str) -> tuple[str, list[Any], dict[str, Any]]:
@@ -54,10 +54,10 @@ def _open(path: Path, adapter: str) -> tuple[str, list[Any], dict[str, Any]]:
 
 def scan_file(args: tuple) -> list[tuple[int, str, str]]:
     """1차 훑기(워커) — 행마다 만드는 문서 [(행 번호, 문서 키, 본문 해시)] (행 순서). 형식 밖 행은 건너뜀(청크가 parse error 로 셈)."""
-    disk, rel, adapter, source, split, om, omodel, ref_text, stop, raw_id, full_rel = args
+    disk, rel, adapter, source, split, om, omodel, ref_text, stop, raw_id, full_rel, empty_message = args
     shape, rows, fctx = _open(Path(disk), adapter)
     out: list[tuple[int, str, str]] = []
-    base = {"source": source, "origin_method": om, "origin_model": omodel, "reference_text": ref_text}
+    base = {"source": source, "origin_method": om, "origin_model": omodel, "reference_text": ref_text, "empty_message": empty_message}
     f = {"split": split, "raw_id": raw_id, "raw_sha": "", "rel": full_rel}
     for ri, row in enumerate(rows[:stop]):
         try:
@@ -73,7 +73,7 @@ def build_registry(params: Any, files: list[dict[str, Any]], workers: int) -> di
     """파일 번호 → {'키\\t해시': [최종 문서 id, 첫 출현 파일 번호, 첫 출현 행 번호]} (mrc016 등록부와 같은 규칙, 청크마다 제 파일 몫만 받음)."""
     prefix = H.common_prefix(params.inputs)
     jobs = [(f["disk"], H.rel_of(f["rel"], prefix), params.adapter, params.source, f.get("split"), params.origin_method, params.origin_model,
-             params.reference_text, f["n_read"], f["raw_id"], f["rel"]) for f in files]
+             params.reference_text, f["n_read"], f["raw_id"], f["rel"], getattr(params, "empty_message", None)) for f in files]
     scans = None
     if workers > 1 and len(jobs) > 1:
         try:
@@ -99,7 +99,7 @@ def build_registry(params: Any, files: list[dict[str, Any]], workers: int) -> di
 
 
 def jobs_extra(params: Any) -> dict[str, Any]:
-    return {"reference_text": getattr(params, "reference_text", None)}
+    return {"reference_text": getattr(params, "reference_text", None), "empty_message": getattr(params, "empty_message", None)}
 
 
 # ── 청크(파일 하나) ─────────────────────────────────────────────────────────
@@ -129,7 +129,8 @@ def process_chunk(job: dict[str, Any]) -> dict[str, Any]:
     hashes: list[str] = []
     st = {"records": 0, "nfc_records": 0, "source_chars": 0, "collisions": 0, "embedded": 0, "embedded_without_items": 0, "items_read": 0,
           "with_output": 0, "without_output": 0}
-    ctx_job = {"source": source, "origin_method": job["origin_method"], "origin_model": job["origin_model"], "reference_text": job.get("reference_text")}
+    ctx_job = {"source": source, "origin_method": job["origin_method"], "origin_model": job["origin_model"], "reference_text": job.get("reference_text"),
+               "empty_message": job.get("empty_message")}
     for ri, row in enumerate(rows[:job["stop"]]):
         st["records"] += 1
         try:

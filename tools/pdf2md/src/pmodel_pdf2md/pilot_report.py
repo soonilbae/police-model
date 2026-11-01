@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""pdf2md 파일럿 보고(docs/tools/pdf2md.md §5.5) → work/pdf2md-pilot/<YYYY-MM-DD>/REPORT.md · report.json.
+"""`python -m pmodel_pdf2md report` — pdf2md 파일럿 보고(docs/tools/pdf2md.md §5.5) → work/pdf2md-pilot/<YYYY-MM-DD>/REPORT.md · report.json.
+(옛 scripts/pilot/pdf2md_report.py 를 도구 개발 명령으로 옮긴 것 — 산출물(output/)을 만들지 않고 work/ 에만 씀)
 
-    uv run --offline --frozen python -I scripts/pilot/pdf2md_report.py --artifacts <md_docs 산출물 디렉터리> … [--date YYYY-MM-DD]
+    python -m pmodel_pdf2md report --artifacts <md_docs 산출물 디렉터리> … [--date YYYY-MM-DD]
 
 원천 × 등급(flash·standard) 표로, 산출물의 measures.json·레코드(documents/shard_*.jsonl.zst)·resolved_config.yaml 에서 센다
 (손으로 세지 않음). 층은 선정 목록(recipes/police/pilots/pdf2md_pilot_2026-10.tsv)에서 경로로 찾는다. census 는 이 스크립트만 읽고
@@ -649,7 +650,7 @@ def render_md(rep: dict) -> str:
     out = [
         f"# pdf2md 파일럿 보고 — {rep['date']}",
         "",
-        "> scripts/pilot/pdf2md_report.py 가 산출물에서만 셈(손으로 세지 않음). 판정·등급 결정은 하지 않음 — 사람 몫.",
+        "> python -m pmodel_pdf2md report 가 산출물에서만 셈(손으로 세지 않음). 판정·등급 결정은 하지 않음 — 사람 몫.",
         "",
     ]
     reused = [s for s in rep["runs"] if s["speed"].get("cache_reused")]
@@ -854,15 +855,16 @@ def compare_runs(runs: list[dict]) -> tuple[dict[str, Any], dict[str, Any], list
 SELECT: Any = None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> int:
     global SELECT
     ap = argparse.ArgumentParser(
-        description="PDF 변환 파일럿 결과 보고서를 만듭니다(REPORT.md·report.json). 판정·등급 결정은 하지 않습니다 — 수치만."
+        prog="pmodel_pdf2md report",
+        description="PDF 변환 파일럿 결과 보고서를 만듭니다(REPORT.md·report.json). 판정·등급 결정은 하지 않습니다 — 수치만.",
     )
     ap.add_argument(
         "--repo",
-        default=str(Path(__file__).resolve().parents[2]),
-        help="저장소 뿌리(기본: 이 스크립트가 있는 저장소)",
+        default=str(repo_root or Path(__file__).resolve().parents[4]),
+        help="저장소 뿌리(기본: 이 도구가 있는 저장소)",
     )
     ap.add_argument(
         "--artifacts",

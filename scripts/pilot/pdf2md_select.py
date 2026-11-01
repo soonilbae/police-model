@@ -160,9 +160,18 @@ def script_of(r: dict) -> str:
 SPACING_DETECT: float = float("nan")  # main 이 config 에서 채움
 
 
+def _config_text(repo: Path) -> str:
+    """config.yaml 과 config/*.yaml 의 글을 이어 붙임(yaml 라이브러리 없이 절만 찾는 정규식용 — 절은 한 파일에만 있음)."""
+    rd = repo / "recipes/police"
+    return "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (rd / "config.yaml", *sorted((rd / "config").glob("*.yaml")))
+    )
+
+
 def config_spacing_detect(repo: Path) -> float:
     """config convert.spacing_word_len.detect(yaml 라이브러리 없이 그 절만 읽음 — -I 실행)."""
-    text = (repo / "recipes/police/config.yaml").read_text(encoding="utf-8")
+    text = _config_text(repo)
     m = re.search(r"^  spacing_word_len:.*\n(?:\s*#.*\n)*\s+detect:\s*([0-9.]+)", text, re.M)
     if not m:
         raise SystemExit("config convert.spacing_word_len.detect 를 찾지 못함")
@@ -171,7 +180,7 @@ def config_spacing_detect(repo: Path) -> float:
 
 def config_counts(repo: Path) -> dict[str, int]:
     """config convert.pdf_pilot 의 kci·manual·textbook(yaml 라이브러리 없이 그 절만 읽음)."""
-    text = (repo / "recipes/police/config.yaml").read_text(encoding="utf-8")
+    text = _config_text(repo)
     m = re.search(r"^  pdf_pilot:\s*(?:#.*)?\n((?:    .*\n|\s*\n)+)", text, re.M)
     if not m:
         raise SystemExit("config convert.pdf_pilot 를 찾지 못함")

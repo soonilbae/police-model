@@ -85,7 +85,7 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
              text_name: str | None = None, source_review: dict[str, Any] | None = None,
              value_origin: str | dict[str, str] = "sources.toml·config.yaml·recipe.yaml",
              create_output: bool = True, qa_name: str | None = None, how_out: dict[str, Any] | None = None,
-             ) -> tuple[RegisterParams | None, list[Finding], list[Finding]]:
+             run_dir: Path | None = None) -> tuple[RegisterParams | None, list[Finding], list[Finding]]:
     """시작 전 전수 조사(§2.4). 반환: (params, 실패 목록, 알림 목록). 실패는 한 번에 모아 보고한다.
 
     항목마다 「무엇이 없고, 어디서 만들며, 어떤 명령으로」를 적고, 오류 이름은 tool.toml [errors] 를 쓴다.
@@ -233,6 +233,11 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
     if params.reference_text is not None and ad != "dialogue_records":
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                             f"reference_text 는 dialogue_records 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
+    # 계약 판 17(§22.4): empty_message 는 dialogue_records 만, title_case_scope 는 json_records 만
+    for name, only in (("empty_message", "dialogue_records"), ("title_case_scope", "json_records"), ("drop_duplicate_records", "mrc_paragraphs")):
+        if getattr(params, name) is not None and ad != only:
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                f"{name} 는 {only} 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
     # 계약 판 15(§21.2): record_exclusions 는 bench_items 만
     if params.record_exclusions and ad != "bench_items":
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
@@ -399,7 +404,7 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
         stem0 = params.source.replace("_", "-")
         try:
             why = approval_problems(params, out, raw_name or f"{stem0}-raw", source_review,
-                                    text_name=text_name or f"{stem0}-text", qa_name=qa_name or f"{stem0}-qa")
+                                    text_name=text_name or f"{stem0}-text", qa_name=qa_name or f"{stem0}-qa", run_dir=run_dir)
         except Exception as e:  # noqa: BLE001 — 판정 중 읽기 예외도 거부로 알린다(승인을 추측하지 않음)
             why = [f"표본 산출물을 판정하다 읽지 못했다: {type(e).__name__}: {str(e)[:200]}"]
         if full_like and why:
@@ -525,7 +530,7 @@ def _stage_artifacts_done(out: Path, params: RegisterParams, raw_cid: str, raw_p
 
 
 def approval_problems(params: RegisterParams, out: Path, raw_name: str, source_review: dict[str, Any] | None = None, *,
-                      text_name: str | None = None, qa_name: str | None = None) -> list[str]:
+                      text_name: str | None = None, qa_name: str | None = None, run_dir: Path | None = None) -> list[str]:
     """params.full_run_approved(계약 판 11 §16.2) — 승인 값 `D2-NNNN@<표본 raw id 12자>` 가 가리키는 산출물이 지금 실행의 표본인가. 맞으면 빈 목록.
     ⓐ 표본 실행 산출물(resolved_config params.sample ≠ null) ⓑ 같은 원천 ⓒ sample·cache_ignore 키를 뺀 params 가 지금 params 와 같음(권리·언어 목록·색인 포함)
     ⓓ 그 manifest 의 derivation_key = 그 파라미터로 지금 도구(같은 계약 판·같은 소스 digest·같은 엔진 판)가 다시 계산한 값. 결정 번호는 꼴만 봄(장부를 읽지 않음).
@@ -575,7 +580,14 @@ def approval_problems(params: RegisterParams, out: Path, raw_name: str, source_r
             engine=ENGINE, engine_versions=engine_versions(), contract_version=CONTRACT_VERSION, source_digest=source_digest(),
             image_digest=None, tokenizer_line=None, chat_line=None, seed=None)
         if key != m.get("derivation_key"):
-            diffs.append("표본을 만든 뒤 도구 소스·계약 판·엔진 판이 바뀜(표본의 캐시 키를 지금 도구로 다시 셈한 값과 다름)")
+            # 판 17(ingest.md §22.3 — H10 (ii)): 같은 내용 표본을 코드만 바꿔 다시 돌리면 산출물이 이미 있는 것으로 수렴해 manifest 의 키는 옛 소스 지문 그대로다 —
+            # 그때 run 디렉터리의 by_key.jsonl 에 「지금 키 → 이 표본의 content_id」 줄이 있으면 같은 표본으로 본다(manifest·산출물은 불변)
+            from .register import by_key_path, read_by_key
+
+            seen = any(x.get("derivation_key") == key and x.get("role") == "raw" and x.get("content_id") == m.get("content_id")
+                       for x in read_by_key(by_key_path(out, params.source, run_dir)))
+            if not seen:
+                diffs.append("표본을 만든 뒤 도구 소스·계약 판·엔진 판이 바뀜(표본의 캐시 키를 지금 도구로 다시 셈한 값과 다름 — run 디렉터리의 by_key.jsonl 에도 지금 키로 이 표본을 가리키는 줄이 없음)")
     except M.ManifestError as e:
         diffs.append(f"표본의 캐시 키를 다시 셈하지 못함: {e}")
     stem = params.source.replace("_", "-")
@@ -1381,7 +1393,22 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
     if params.attachments is not None:
         a = params.attachments
         with open(corpus / a.index, encoding="utf-8") as fh:
-            index_lines = sum(1 for ln in fh if ln.strip())
+            index_all = [json.loads(ln) for ln in fh if ln.strip()]
+        index_lines = len(index_all)
+        unsel_claimed: set[str] = set()   # 표본 실행: 고르지 않은 색인 행이 차지한 파일(색인 밖이 아님)
+        if params.sample:   # 판 17(ingest.md §12.4): 표본은 고른 레코드가 가리키는 색인 행만 — 레코드 파일 이름 줄기 = 색인 rules 값
+            stems = {unicodedata.normalize("NFC", Path(str(r["path"])).stem) for r in rows if (r.get("origin") or {}).get("subtype") == "record"}
+            chosen = [bool(stems & {unicodedata.normalize("NFC", str(x)) for x in (ir.get("rules") or [])}) for ir in index_all]
+            index_lines = sum(chosen)
+            for ir, ok in zip(index_all, chosen, strict=True):
+                if ok:
+                    continue
+                pth = corpus / a.base / ir["path"]
+                cand = pth if pth.is_file() else pth if pth.is_dir() else pth.with_suffix("") if pth.with_suffix("").is_dir() else None
+                if cand is None:
+                    continue
+                for f in ([cand] if cand.is_file() else rawfiles.walk_files(cand)):
+                    unsel_claimed.add(rawfiles.rel_nfc(f, corpus))
         att = [r for r in rows if (r.get("origin") or {}).get("subtype") not in ("record", "unindexed")]
         direct = sum(1 for r in att if "archive_member" not in r["triage"]["flags"])
         archives = {r["path"][: len(r["path"]) - len(r["origin"].get("member", "")) - 1]
@@ -1393,7 +1420,8 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
         if direct + len(archives) + missing != index_lines:
             probs.append(f"ingest.census_closure: 색인 행 {index_lines} ≠ 짝지은 행 {direct}+{len(archives)}(압축) + 없는 행 {missing}")
         scan_prefix = rawfiles.rel_nfc(corpus / a.scan, corpus).rstrip("/") + "/"
-        disk = len(rawfiles.walk_files(corpus / a.scan))
+        reg_disk = {rawfiles.nfc(str(r.get("path_on_disk", r["path"]))) for r in rows}
+        disk = len([f for f in rawfiles.walk_files(corpus / a.scan) if rawfiles.rel_nfc(f, corpus) not in unsel_claimed or rawfiles.rel_nfc(f, corpus) in reg_disk])
         in_scan = sum(1 for r in rows if r["path"].startswith(scan_prefix))
         if disk != in_scan:
             probs.append(f"ingest.census_closure: 첨부 디렉터리 파일 {disk} ≠ 등록 행(짝 + unindexed) {in_scan}")
@@ -2098,7 +2126,7 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
     raw_led = read_measures(raw_dir).get("ingest.ledger") or {}
     probs += ledger.closure_problems(meas.get("ingest.ledger"), files={k: raw_led.get(k) for k in ledger.FILE_FIELDS},
                                      meas=meas, stubs=stubs, emitted=emitted, units={"documents": n_docs},
-                                     sampled=bool(params.sample), duplicates=json_census["dup"] if json_census else 0,
+                                     sampled=bool(params.sample), duplicates=json_census["dup"] if json_census else int((census_cache.get("c") or {}).get("dups", 0)),
                                      declared=len(declared_ids))
     if meas.get("ingest.documents") != n_docs:
         probs.append(f"ingest.ledger_closure: ④ ingest.documents {meas.get('ingest.documents')} ≠ 쓴 문서 {n_docs}")

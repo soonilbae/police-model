@@ -94,7 +94,7 @@ def test_police_gates_load():
     yaml = pytest.importorskip("yaml")
     gs = G.load_gates(
         root / "gates.toml",
-        config=yaml.safe_load((root / "config.yaml").read_text()),
+        config=__import__("pmodel_core.recipe", fromlist=["x"]).read_base_config(root),
         recipe=yaml.safe_load((root / "recipe.yaml").read_text()),
         tools={},
     )

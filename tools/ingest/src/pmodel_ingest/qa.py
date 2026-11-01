@@ -27,7 +27,7 @@ QA_FLAGS = ("doc_ref_unresolved", "doc_ref_key_mismatch", "instruction_only", "s
             "prompt_redacted", "think_truncated", "last_turn_deleted", "last_turn_review_rejected", "forbidden_self_intro_regex",
             "prompt_label_by_model", "response_label_by_model", "response_label_augmented", "label_source_unknown",
             # 계약 판 16(ingest.md §19.12a ⑦, D2-0277) — 표시만
-            "output_prefix_unmet", "polarity_undetermined")
+            "output_prefix_unmet", "polarity_undetermined", "empty_message_dropped")
 #: exclude_reason 가 여럿 걸리면 이 순서의 첫째 하나(설계 범위 안의 결정 — 원천 결손 → 구조 → 오프셋)
 EXCLUDE_ORDER = ("prompt_missing", "answer_missing", "answer_not_in_options", "span_relocate_failed")
 KIND_SHAPE: dict[str, tuple[str, ...]] = {   # types.toml [types.qa_jsonl.kind_shape] 사본(개발 시험이 대조)

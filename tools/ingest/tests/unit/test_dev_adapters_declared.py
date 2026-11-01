@@ -56,7 +56,11 @@ def test_not_implemented_message_lists_code_constant(tmp_path, monkeypatch):
         adapter = reserved[0]
     else:
         adapter = "bench_items"
-        monkeypatch.setitem(checks.IMPLEMENTED, "adapter", tuple(x for x in checks.IMPLEMENTED["adapter"] if x != adapter))
+        monkeypatch.setitem(
+            checks.IMPLEMENTED,
+            "adapter",
+            tuple(x for x in checks.IMPLEMENTED["adapter"] if x != adapter),
+        )
     raw = {
         "source": "x",
         "adapter": adapter,

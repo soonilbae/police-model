@@ -1,4 +1,4 @@
-# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`) — 지금 계약 판 2(구현됨), 판 3(§16 — 평가 전용 원천의 문항) 문안
+# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`) — 지금 계약 판은 [`tools/pbench/tool.toml`](../../tools/pbench/tool.toml) 의 `contract_version` 이 정본(판 3 = §16 평가 전용 원천의 문항, 판 4 = §17 연구용 보존 목록 — 둘 다 구현됨)
 
 > 설계 [`architecture.md`](../design/architecture.md) §4(pbench 행)·§5.1·§8·§10, 결정 D2-0030(봉인 평가)·D2-0031(보존 ID 선고정·split-aware)·D2-0038(판 v0/v0.1/v1)·D2-0061 ②(QA 는 문서·사건 단위로 다시 배정)·D2-0099 ②③(재분할 묶음·정답 위치 균형)·D2-0116 ⑥(판정용 법령 QA 표집 틀)·D2-0125(원천 문서는 막지 않음)·D2-0177(이 회차). 공통 규약은 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(이하 「공통 §A…」).
 >
@@ -407,3 +407,320 @@ network = false
 - **기존 산출물**: 배선 판 `id-registry-v0` 은 바이트가 같지만 계약 판이 바뀌어 다시 셈(세로 한 줄 표본 — CPU 분 단위). 하류 승인은 그대로 쓰임(`requires` 불변).
 - **시험(test-engineer)**: PB-30 qa 만 입력·text 만 입력·둘 다(배선 판 바이트 불변) · PB-31 `train = allow` qa 입력 → `input_invalid` · PB-32 원천 사이 같은 문항 → 한 성분, 같은 원천 템플릿 문항 → 따로 · PB-33 `final_heldout_sources` 원천 기록 = `final_reserve`, 입력에 없으면 `input_missing` · PB-34 제외 기록도 단위 · PB-35 사본 넷이 types.toml 과 같음 · PB-36 실데이터: 단위 수 = 9행 기록 합(ingest.md §18.1), KCL MCQA ↔ KBL 변호사시험 성분 수 보고.
 - **영향받는 도구**: pbench(위), derive·prep·mix(사본만 — 새 kind 를 받는 일은 각 도구가 이 판을 소비할 때), spine 없음.
+
+
+---
+
+## 입력·출력 양식(D2-0282 ③ — ingest.md §22.8 틀, 2026-10-31)
+
+> 처음 보는 사람이 산출물을 열어 보고 검사하는 길. 예시 줄은 이 도구의 **합성 fixture**(지어낸 글 — 실제 원천·평가 글 아님)를 돌린 산출물의 한 줄이고, 긴 값은 `…` 로 줄였습니다.
+
+### 산출물 디렉터리 그림
+
+```
+output/pbench/id-registry-<판>/<id 12자>/        (명령 ids — 같은 모양으로 eval-suite·blocklist 도 manifest·measures·logs 를 가짐)
+├── manifest.json        (마지막에 씀)
+├── measures.json
+├── resolved_config.yaml
+├── registry.json        (규칙 판·시드·입력 content_id·분할 키 — 문항·문서 글 없음)
+├── units/shard_000000.jsonl.zst   (한 줄 = 고정 단위 하나)
+└── logs/ {run_context.json, measures_meaning.json}
+<run_dir>/status.json — 산출물 경로는 출력 루트 기준 상대경로 pbench/id-registry-<판>/<id 12자>
+```
+
+### 산출물 종류마다 예시 한 줄
+
+**`id_registry` 의 `registry.json`(요약 — 입력 산출물은 content_id 로만 가리킴)**
+
+```json
+{"counts": {"group_closure": 1, "item_sample": 11, "time_split": 2}, "inputs": [{"content_id": "merkle:sha256:823f68c1e8cdb786b337ab65c270b4a544b4aa7ae40344…", "role": "text"}, {"content_id": "merkle:sha256:85514f0cdd5036b46d47392baae008907e7c9bd90d0f55…", "role": "text"}], "purpose": "wiring", "regroup_keys": ["doc_id", "case_key"], "rules_version": 1, "seed": 0, "sources": ["admrul", "law"], "version": "v0"}
+```
+
+**`id_registry` 의 `units/shard_*.jsonl.zst` 한 줄 — 고정 단위(문서 단위 재분할·시간 분할 판정, 글 없음)**
+
+```json
+{"doc_id": "prec:990001", "group_id": "group:990001", "item_key": null, "kind": "doc", "reason": "time_split", "source": "precedent", "train_policy": "exclude_doc", "unit_id": "doc:prec:990001"}
+```
+
+### 검사 명령
+
+```
+uv run --offline python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]   # 산출물 단독 재검사
+pmodel show <산출물>                                                                           # 산출물 요약(spine)
+```
+
+### 표본 꼴 표
+
+pbench 는 표본 실행이 아니라 `limit`(문항·문서 상한) 꼴을 씁니다 — 꼴과 운영 순서는 tools/pbench/README.md 와 이 문서의 명령 절을 따릅니다.
+
+> **2026-11-01 갱신(D2-0294 — §16 의 판 3·D2-0293 ① 「P1 최종 확정」 대체)**: 본문 의존 보존 판정(사건·지문·근접 중복 묶음, 본문 tier 셋)은 **P3 `holdout` 이 P2 정제 결과를 입력으로** 하여 v0.1 을 **자기 산출물로** 냄 — P1 의 v0(배선 판·평가 판)은 바꾸지 않고, 정제는 v0.1 때문에 다시 돌지 않음. 판정 규칙(근접 문턱 추천 Jaccard 0.8 — 사람 값, 거대 성분 경보 Q2-097)과 measure(v0.1 추가분 수·정제 문서 중 비중)는 P3 계약 안건. §16.3 의 「MinHash 근접은 holdout v0.1 에서」는 이 뜻으로 읽음.
+
+## 17. 계약 판 4 — 연구용 보존 목록 v0(`ids` 의 도메인 QA 입력, 문안 2026-11-01 — 구현됨(§17.10), 계약 확정 §17.11 — 구현됨, 원천 사이 같은 사건·같은 지문 간선과 신뢰성 벤치 배선 §17.12 — 구현 대기, 조율자 결정 D2-0301)
+
+> 근거: 계획 P1 「보존 ID 선고정」(D2-0031·D2-0038·D2-0061 ②), D2-0294(본문 의존 tier 는 P3 v0.1 — 이 판 밖), D2-0292(뒷단계는 앞단계를 낡게 하지 않음). **2026 기출의 문항 글은 이 판의 어떤 산출·보고에도 싣지 않음**(id·해시·셈만).
+
+### 17.1 무엇을 내나 — 새 이름, 옛 두 판은 그대로
+
+- **새 산출물 `id-registry-study-v0`**(새 run `holdout_ids.study`): `registry.json version = "v0"`, **`purpose = "study"`**, `rules_version = 2`. 하류(정제·파생·혼합)는 **자기 다음 실행에서** 이 판을 고름(레시피의 그 run consumes 를 바꾸는 것은 그 하류 단계의 변경 — 앞단계를 낡게 하지 않음).
+- **옛 판 둘은 철회하지 않음**:
+  - `id-registry-v0`(배선 판, `purpose = wiring` — 정제 산출 `law/admrul/precedent-clean` 의 부모)은 세로 한 줄 전용으로 남습니다. 승인 그대로이고, 새 정제 실행은 쓰지 않습니다.
+  - `id-registry-eval-v0`(평가 전용 9원천)은 **그 9원천의 정본**입니다. 새 판은 그 원천들을 입력으로 받지 않습니다(중복 배정 없음 — 17.2).
+- **옛 판 처리 초안(승인 뒤 할 일)**:
+  1. 새 판을 승인합니다.
+  2. 레시피의 `clean`·`derive_*`·`mix` run 이 `art://pbench/id-registry-study-v0@approved` 를 받게 바꿉니다(각 단계 자신의 변경 — 자기 새 판이 생김).
+  3. 배선 판은 「세로 한 줄 배선 전용」 표시만 남깁니다. 은퇴(`retire`)는 세로 한 줄을 새 판으로 다시 돌린 뒤에 조율자가 정합니다.
+
+### 17.2 입력과 원천 나눔
+
+| 역할 | 타입 | 원천 | 비고 |
+|---|---|---|---|
+| `text`(있던 것) | text_jsonl, 여럿 | 법령·판례·행정규칙(지금 배선 판과 **같은 산출물**) | 메타데이터 tier — 지금 규칙 그대로 |
+| **`qa_domain`(새)** | qa_jsonl, 여럿, `carries_rights = false` | 학습에도 쓰는 도메인 QA — 115(쟁점·질의회신)·016·019·형사법·행정법·민사법·신뢰성 벤치(+ 필요하면 뉴스 독해·151). **확정(§17.11): 레시피 run 은 보존 몫이 있는 넷(115·016·019·형사법)만 받음 — §17.12 ⑪ 에서 신뢰성 벤치(쓰임이 평가 전용 — 기록 전부 `eval_use`)를 더해 다섯** | 그 qa 의 parent text(지문 문서)는 판 3 처럼 경계 검사·묶음에서만 manifest parents 로 읽음 |
+| `qa`(판 3) | — | 평가 전용 9원천 | **이 run 은 받지 않음** — precheck `inputs.qa_domain_not_eval_only`: `qa_domain` 입력의 권리가 `train = deny` 이고 `evaluate` 허용이면(평가 전용) `input_invalid`(「평가 전용 원천은 평가 목록이 정본」) |
+
+- **정본 규칙**: 한 원천은 한 목록에만 들어갑니다 — 평가 전용(권리 train deny)이면 평가 목록, 그 밖은 이 판. 원천 집합이 겹치지 않으므로 충돌 판정이 필요 없고, postcheck `pbench.sources_disjoint_from(eval 목록 — 선택 control parent)` 가 확인합니다.
+
+### 17.3 단위 규칙(메타데이터·구조만 — 본문 의존은 P3)
+
+| 규칙(reason) | 대상 | 고르는 법 | train_policy |
+|---|---|---|---|
+| `time_split`·`item_sample`·`group_closure` | 법령·판례 | **판 2 그대로**(같은 시드·같은 config 값) | 그대로 |
+| **`duty_precedent`(새)** | 판례 | 원천 `참조조문` 필드가 config `holdout.duty_precedent_articles`(사람 값 — 17.5)의 조문을 인용한 판례 중 `sha256("duty:<seed>:<판례일련번호>")` 순 앞 `duty_precedent_max` 개(사람 값) | `exclude_item`(문서는 CPT 에 남음 — D2-0125 `keep_in_cpt`; 그 판례에서 파생한 학습·평가 기록만 막음) |
+| **`case_reserve`(새)** | 사건 단위 QA(115 쟁점·019 판결·형사법 판례 QA) | 사건 열쇠 = 법원 + 정규화 사건번호(원천 필드 — `caseNo`·`precedId` 등, 어댑터가 적은 `metadata.src`), `sha256("case:<seed>:<원천>:<사건>")` 순으로 사건을 골라 **그 사건의 문항 수 합이 config 목표(`holdout.qa_reserve.<원천>.target_items`)에 닿을 때까지** — 사건의 문항은 모두 같은 쪽. 원천 공식 split 은 쓰지 않음(D2-0061 ②) | `exclude_item` |
+| **`doc_reserve`(새)** | 문서 단위 QA(016·151 등 독해) | 지문 문서 열쇠(원천 `doc_id`)로 같은 해시 순 — 목표 문항 수까지, 같은 문서의 문항은 모두 같은 쪽 | `exclude_item` |
+| **`eval_use`(새)** | 쓰임이 평가 전용인 학습 허용 원천(신뢰성 벤치 — 사람 결정 D2-0095, 처음 문안의 config `holdout.eval_use_sources` 는 만들지 않음 — 정본은 ingest 설정 `qa.trustbench_exception.sources`, §17.12 ⑪) | 기록 전부 | `exclude_item` |
+| **`follows_doc`(새)** | QA 기록이 `doc_ref`·사건 열쇠로 이미 보존된 문서(시점 분리 판례 등)를 가리킴 | 그 문서의 묶음에 함께(묶음 닫기와 같은 셈) | 문서의 정책 |
+
+- **묶음**: 판 2 의 문서 간선(doc_id·case_key·context_hash)에 더해 QA ↔ 문서 간선 셋(`doc_ref.doc_id`, 사건 열쇠 = 판례 원천의 법원 + 사건번호, 지문 본문 해시 `dup_group`). `question_near_dup`(MinHash)은 P3 v0.1(본문 의존 — D2-0294). **§17.12: 도메인 문답 기록끼리 같은 사건(법원 + 사건번호)·같은 지문(지문 본문 해시)으로 잇는 간선을 더함 — 원천이 달라도**(판례 원문이 코퍼스에 없어도 같은 사건의 문항이 갈리지 않게).
+- **단위 kind**: QA 는 판 3 의 `record`(kind·reason enum 은 types.toml `id_registry` — 새 reason 다섯을 구현 커밋에서 사본 넷과 함께).
+
+### 17.4 옛 배선 판을 그대로 품음 — 단조 검사
+
+- 새 run 은 **같은 `text` 입력·같은 시드·같은 법령·판례 규칙 값**을 씁니다(레시피에서 같은 config 키).
+- 파라미터 `registry_prior`(새, 선택 — control parent 역할 이름과 같음 = 배선 판 `@approved`. 첫 문안의 이름 `contains`·평가 목록 쪽 `disjoint_from` 은 §17.11 ⑥-1 에서 역할 이름 `registry_prior`·`registry_eval` 로 바꿈 — 구현됨)가 있으면 postcheck **`pbench.contains_prior`**: 옛 판의 단위마다 새 판에 같은 `unit_id`·`reason`·`train_policy` 가 있음(빠지거나 정책이 바뀌면 실패).
+  - `group_id` 는 QA 간선으로 옛 묶음 둘이 합쳐질 때만 달라질 수 있습니다 — 합쳐진 수를 measure `pbench.prior_groups_merged` 로 보고하고, 같은 쪽(보존)이라 실패가 아닙니다.
+- 평가 목록과는 원천이 겹치지 않으므로 「품음」이 아니라 「겹치지 않음」을 봅니다(17.2).
+
+### 17.5 사람 값(open.md Q2-140 — 추천)
+
+> **닫힘 2026-11-01 — 사람 결정 D2-0306**(019·형사법은 아래 추천과 다른 값, 115 는 국민권익위원회 심결례를 셈에서 뺌, 직무 조문에 옛 음주 조문 더함). 값의 정본은 config `holdout.qa_reserve`·`duty_precedent_articles`·`duty_precedent_max` — 아래 표는 제안 당시 기록입니다. `eval_use_sources` 는 §17.11 「값」에서 주지 않기로 했다가 §17.12 ⑪ 에서 ingest 설정 `qa.trustbench_exception.sources`(정본 한 곳)로 받게 바꿈.
+
+| 값 | 추천 | 이유 |
+|---|---|---|
+| `holdout.qa_reserve.<원천>.target_items` | 115 쟁점 **1,500** · 016 독해 **1,200** · 019 판결 **1,000** · 형사법 판례 QA **1,000** · 그 밖(행정·민사·뉴스·151) **0**(학습만) | 판정 과제 최소 1,000(config `min_items_per_task`) + 표본 감사 100 + 묶음 손실·쉬움/주 tier 여유. 판정·보조 과제가 없는 원천은 학습에 남김 |
+| `holdout.duty_precedent_articles` | 형사소송법 제200조의3·제211조, 도로교통법 제44조(계획 P1 표의 예) + 경찰관 직무집행법 전 조문 | 직무 판례 평가의 재료. 목록은 원천 `참조조문` 표기 그대로 대조 |
+| `holdout.duty_precedent_max` | **500** | 직무 판례의 학습 파생을 너무 많이 막지 않게(문서는 CPT 에 남음) |
+| `holdout.eval_use_sources` | `[aihub_trustbench]` | 사람 결정 D2-0095 의 옮김(새 값 아님) |
+
+### 17.6 판 번호·호환·표본
+
+- pbench **판 4**, `[compat] compatible_from = 3`(새로 둠 — 더하기만: 새 역할·새 파라미터는 기본 없음이라 기존 두 run 의 params·산출 바이트 불변). 증거 = 회귀 시험(배선 판·평가 판 fixture 산출 파일 바이트 같음). 기존 두 판은 「끝남(호환)」.
+- **표본 먼저**: `pmodel run holdout_ids --run study --limit <N>`(공통 §A3 — 입력마다 단위 해시 순 앞 N + 보존 바닥, 판 2 와 같은 꼴) → 데이터 점검 보고(원천별 보존 문항 수·사건 수·묶음 크기 분포·옛 판 품음·평가 목록과 겹침 0 — 2026 기출 글 없음) → 사람 「진행」 → 전체 → 승인.
+
+### 17.7 구현 단위(tool-builder — pbench 만)
+
+`tools/pbench/src/**`(units·groups·checks·params·cli), `tools/pbench/tool.toml`(판 4·`[[consumes]]` qa_domain·registry_prior·`[parameters]`·precheck·postcheck·measure·`[compat]`), recipe 의 `holdout_ids.study` run(주석 블록 → 사람 값 뒤 풂), config `holdout.qa_reserve`·`duty_precedent_*`·`eval_use_sources`(사람 값 확정 뒤 — contract-designer). types.toml `id_registry.enums.reason` 다섯 추가와 사본 넷(pbench·derive·prep·mix typechecks)은 **같은 구현 커밋**.
+
+### 17.8 시험 기준
+
+PB-40 배선 판 품음(같은 단위·정책, 빠지면 실패 — 음성 대조) · PB-41 평가 전용 원천을 `qa_domain` 으로 주면 `input_invalid` · PB-42 사건 단위: 같은 사건의 문항이 모두 같은 쪽, 목표 문항 수에서 멈춤(결정적 — 두 번 같은 바이트) · PB-43 문서 단위 재분할(016) · PB-44 `follows_doc`: 시점 분리 판례를 가리키는 QA 가 그 묶음에 · PB-45 `duty_precedent` 조문 대조(표기 그대로)·상한 · PB-46 원천 공식 split 을 읽지 않음(split 을 바꾼 합성 입력 → 같은 단위) · PB-47 `[compat]` — 기존 두 판 상태 「끝남(호환)」, 산출 파일 바이트 같음 · PB-48 출력·measure 에 기록 글이 없음(id·해시·셈만) · PB-49 표본 보존 바닥.
+
+### 17.9 예상 소요
+
+계약 0.5일(이 절 + 사람 값 확인) · 구현 2~3일 · 시험 1일 · 실행: 표본 수 분, 전체 — 도메인 QA 기록 수백만 ㉢ 각 원천 census 의 합, 메타데이터·해시만이라 **1시간 안팎**(추정) · 사람 확인 3번(사람 값 · 표본 보고 뒤 「진행」 · 승인).
+
+### 17.10 구현 메모(tool-builder, 2026-11-01, pbench 판 4)
+
+- **입력·파라미터**: 새 역할 `qa_domain`(qa_jsonl, 여럿)·제어 parent `registry_prior`·`registry_eval`(파라미터 이름도 같음 — 처음 구현의 `contains`·`disjoint_from` 은 §17.11 ⑥-1 로 바꿈). 새 파라미터 `qa_reserve`·`duty_precedent_articles`·`duty_precedent_max`·`eval_use_sources` — 모두 기본이 없음/빈 값이고 **기본이면 params 해시·resolved_config 에서 뺌**(`params.dump` — 판 3 이하 run 의 params·단위·registry.json 바이트 불변). `qa` 와 `qa_domain` 은 한 run 에서 함께 받지 않음(`params.schema`).
+- **precheck 둘**: `inputs.qa_domain_not_eval_only`(권리 train = deny 이고 evaluate 허용이면 `input_invalid`), `inputs.qa_domain_sources_wired`(`eval_use_sources`·`qa_reserve` 의 원천이 `qa_domain` 입력에 없으면 `input_missing` — 계약에 없던 항목, 오타 방지용). **postcheck 둘**: `pbench.contains_prior`(전체 실행에서만 — 표본은 옛 단위를 다 못 만듦), `pbench.sources_disjoint_from`.
+- **측정**: 새 이름 `pbench.prior_groups_merged`(contains 가 있는 전체 실행만 값, 아니면 null) — 단독 재검사는 이 이름을 **판 4 부터** 요구(`MEASURE_SINCE`, ingest 의 measure since 와 같은 장치). `pbench.qa_units` 는 도메인 입력이면 원천마다 `{records, excluded, reserved_records, reserved_units, by_reason}`.
+- **계약 해석(문안이 열어 둔 곳 — 조율자·계약 담당 확인)**:
+  1. 사건 열쇠 = `metadata.src` 의 `caseNo`(없으면 `precedId`) + `courtNm`(정규화), 사건 열쇠가 없으면 `doc_ref.src_value`(없으면 doc_id)의 문서 단위, 둘 다 없으면 기록 하나가 단위(사유 `doc_reserve`). 어느 갈래인지는 원천 설정이 아니라 **기록마다** 정함 — 그래서 목표가 있는 원천은 사건 QA 와 문서 QA 가 섞여 고름(실데이터 형사법 표본: 사건 362·문서 638 문항). 「형사법 판례 QA 만 1,000」이면 갈래를 가르는 설정이 필요(계약 질문).
+  2. 목표 문항 수는 제외된 기록(`exclude_reason`)을 세지 않음(단위에는 들어감).
+  3. `duty_precedent` 후보에서 시점 분리·묶음 닫기로 이미 보존된 판례는 뺀 뒤 상한을 적용(상한이 새로 막는 수를 뜻하게). 후보와 정렬은 `sha256("duty:<seed>:<판례일련번호>")`.
+  4. `follows_doc` 은 보존 규칙이 직접 고르지 않은 기록에만(고른 기록은 자기 사유 — 정책은 묶음을 따름).
+  5. **한 묶음 안 `train_policy` 는 하나**(types.toml `group.closed`)라서, 묶음에 시점 분리(exclude_doc) 문서가 하나라도 있으면 그 묶음의 직무 판례·QA 기록 단위도 exclude_doc — 계약 17.3 표의 `duty_precedent = exclude_item`·`follows_doc = 문서의 정책` 과 맞추려면 이 해석이 필요. 시점 분리 문서가 없는 묶음은 exclude_item(문서는 CPT 에 남음). 이를 위해 공유 검사(`typechecks.py` — pbench·derive 바이트 같은 사본)의 두 줄을 풀었음: 기록 단위가 문서 단위와 한 묶음에 섞일 수 있음, 기록 단위의 exclude_doc 는 묶음에 문서 단위가 있을 때만 허용.
+  6. 묶음 간선: 판 2 문서 간선 + QA ↔ 문서 셋(`doc_ref.doc_id`·사건 열쇠(법원+사건번호가 같을 때만)·지문 본문 해시 dup_group) + 같은 원천 안 같은 group_id. 원천 사이 질문 근접(r2)·MinHash 는 적용하지 않고 `keys_not_applied` 에 `question_near_dup` 를 적음.
+  7. 표본(`--limit N`)의 qa_domain 은 입력마다 `sha256("sample:"+단위 열쇠)` 앞 N 단위(사건·문서는 통째), text 쪽은 판 2 와 같고 직무 판례 후보 하나는 바닥으로 보장.
+- **공유 선언**: types.toml `id_registry.enums.reason` 에 다섯 추가, 사본 넷(`pbench`·`derive` 는 같은 파일, `prep`·`mix` 는 `UNIT_REASONS` 만). **prep·mix 의 경계 검사는 kind `record` 의 unit_id(`record:<id>`)를 아직 모릅니다**(`want` 파생이 doc·item 만) — 이 판을 소비하는 쪽의 변경이라 이번에는 건드리지 않음.
+- **호환**: `[compat] compatible_from = 3`. 평가 판 `id-registry-eval-v0`(판 3 산출)는 `pmodel status` 에서 「끝남(호환 — 계약 판 3 산출물, 지금 판 4…)」. 배선 판 run `v0` 는 마지막 전체 실행이 계약 판 2 라 범위 밖 — 판 3 때부터 이미 「낡음: 코드 판 변경」이며 그대로(compatible_from = 2 로 하려면 판 3 의 text 전용 출력 불변을 증거로 계약 담당이 정해야 함).
+- **실데이터 표본(scratch `work/pbench-v4/out`, 진짜 output 은 읽기만 — 입력은 심볼릭 링크)**: 추천값(Q2-140 확정 전 시험값 — 저장소 레시피에는 넣지 않음)으로 전체 실행 한 번 11분(㉠ 벽시계 10분 59초 — postcheck 의 다시 짓기 포함), 최대 상주 메모리 4.1 GB. 도메인 QA 입력 아홉 원천 기록 합 1,535,462(㉠ `pbench.qa_units.by_source.records` 합). 옛 배선 판 `1407d7d087c2` 단위 전부를 같은 id·사유·정책으로 품고(`contains_prior` 통과, 합쳐진 옛 묶음 0), 평가 목록 `001fb62dd3b3` 과 원천이 겹치지 않음(`sources_disjoint_from` 통과).
+
+### 17.11 계약 확정(2026-11-01 — 사람 값 D2-0306 · 조율자 결정 D2-0307 · 설계 범위 D2-0308) — 구현됨(2026-11-01)
+
+> 시험 담당이 찾은 모호점 여섯과 §17.10 의 구현 해석을 문안으로 닫고, 사람 값을 config 에 넣고, 레시피 run `holdout_ids.study` 를 풀었습니다. 아래 「⑥ 구현자에게」는 구현되었고(표본 `8c70cffb3318`·전체 `21570010458a` 가 이 규칙으로 나옴), 그 뒤의 고침은 §17.12 입니다. 판 번호는 **판 4 그대로**(정식 산출물이 아직 없음 — scratch 만), `[compat] compatible_from = 3` 그대로.
+
+**값** — 정본은 config `holdout.qa_reserve`·`duty_precedent_articles`·`duty_precedent_max`(사람 값)·`study_sample_limit`(표본 크기 — 설계 범위)·`study_full_run_approval`(사람이 config.local.yaml 에 적는 승인, 배포 값 null). 수치는 config 에만 둡니다. 신뢰성 벤치의 「평가 전용」은 ingest 설정 `qa.trustbench_exception`(사람 결정 D2-0095)이 정본이라 이 run 에 `eval_use_sources` 를 주지 않습니다(같은 결정을 두 곳에 적지 않음 — 파라미터는 남겨 둠). **→ §17.12 ⑪ 에서 바꿈**: 이렇게 두면 신뢰성 벤치가 어느 보존 목록에도 들지 않아(평가 목록은 권리 train deny 원천만), 정본 키 안에 대상 원천 `sources` 를 적고 그 키를 `eval_use_sources` 로 받습니다(여전히 한 곳).
+
+#### ① 셈 조건 — `qa_reserve.<원천>.count_where`·`count_except`(새 키, D2-0306 ③·D2-0307 ①)
+
+- **키 꼴**: `subset`(= 기록의 `metadata.subset`, 어댑터가 원천 구조에서 적은 하위셋 이름) 또는 `src.<필드>`(= `metadata.src.<필드>`, 원천 필드) → **원천 문자열 그대로의 목록**. 다른 키 꼴은 `params.schema`(`param_invalid`).
+- **셈 대상 기록** = 제외 표시(`triage.exclude_reason`) 없음 ∧ `count_where` 의 키마다 기록 값이 목록에 있음 ∧ `count_except` 의 어느 키에도 맞지 않음. 기록에 그 키가 없으면 「맞지 않음」. 두 키가 없으면 지금처럼 모든 기록이 셈 대상.
+- **고르기**: 단위(사건·문서·기록 — §17.10 해석 1)의 셈 = 그 단위의 셈 대상 기록 수. 해시 순(§17.3)으로 **셈이 1 이상인 단위만** 고르고 셈 합이 `target_items` 에 닿으면 멈춤. 고른 단위의 기록은 셈 대상이 아니어도 **모두 같은 사유·같은 쪽**(형사법 요약 문항은 같은 판례의 사건 단위에 들어 자기 사건을 따라감 — D2-0307 ①). 셈 대상이 없는 단위는 열지 않고, 묶음 닫기로만 보존 쪽에 갑니다.
+- **오타 막기**: 한 원천 입력에서 `count_where`·`count_except` 의 값 하나가 어느 기록에도 맞지 않으면 실행이 `input_invalid`(어느 원천·키·값인지 — 쓰기 전에). precheck 이름 `inputs.count_values_match`(구현자가 붙임 — §17.12 ⑧ 에서 승인).
+- **measure**: `pbench.qa_units.by_source.<원천>` 에 `counted_records`(셈 대상 기록 수)·`counted_reserved`(보존된 셈 대상 수 — 1차 몫에 묶음 닫기·문서 따름으로 끌려온 셈 대상까지 더한 값이라 목표보다 클 수 있음) 칸을 더함(새 measure 이름 없음). **목표와 대조하는 값은 1차 몫 셈 `counted_primary`(§17.12 ⑥)** — 이 줄의 첫 문안(「counted_reserved = 목표와 대조하는 값」)은 닫기 몫을 포함하는 실제 셈과 달라 고침(데이터 점검 지적, 2026-11-01).
+- **판정자 실측 ㉠**(2026-11-01, 이 절 작성자가 잼): 115(`ingest/aihub-115-qa/2369d81d2adc`) 쟁점 문항 63,998 가운데 `src.courtNm` = 국민권익위원회 15,306 — 모두 `src.courtType` = 심결례. `courtType` 심결례는 15,343 으로, 차 37 은 공정거래위원회·국가보훈처 심결례. 결정 글귀(「국민권익위원회 심결례」)대로 **`src.courtNm` 으로 가름**(37 건은 셈에 남음). 질의회신 문항(`subset` other_qa) 20,160 은 결정의 「판례 분석 쟁점」 밖이라 `count_where subset: [issue_qa]` 로 셈에서 뺌. 형사법(`ingest/aihub-criminal-qa/6e1e8df4a628`) 90,000 = prec_qa 7,903 · prec_sum 31,087 · 법령·결정례·해석례 문답과 요약 51,010 — 셈은 prec_qa 만.
+
+#### ② 참조조문 읽는 법 — `duty_precedent`(지금 구현의 대조를 바꿈)
+
+지금 구현(쉼표 조각이 config 항목 글자로 시작하는가)은 법령 이름을 이어받지 못해 「형사소송법 제211조, 제212조」의 뒤 조, 「[1] …」·「가. …」 머리표, 「구 도로교통법(… 개정되기 전의 것) 제41조」를 놓칩니다 — ㉠ 판례 원문(`ingest/precedent-text/2309819ac5cb`)에서 **지금 구현 159 건, 아래 규칙 305 건**(앞 159 건은 모두 뒤에 포함). 사람 결정 D2-0306 ② 의 셈은 아래 규칙의 값입니다. 규칙(데이터 점검 셈 스크립트 `work/holdout-study/de/ref_parse.py` 와 같은 결과 — 시험 오라클로 씀):
+
+1. **지움**: `[현행 …]` 꼬리표, 괄호 `( … )` 안(4겹까지 — 개정 이력 등). `[n]`·`［n］` 표시는 구분자로 바꿈.
+2. **나눔**: `/`·`,`·`;`·줄바꿈·앞뒤 공백이 있는 ` · `.
+3. **조각마다**: 「제N항·호·목」 또는 「가목」 꼴로 시작하면 건너뜀(앞 조의 하위). 「제N조[의M]」 로 시작하면 **앞 조각의 법령 이름**의 조. 「<이름> 제N조[의M]」 이면 이름 = 공백을 지우고 앞머리 「가.」·「나.」… 표시와 「구」를 지운 것; 이름이 「같은법·동법·같은법률」이면 앞 이름을 이어받음. 조가 없는 조각은 그 법령 이름 자체(전 조문 인용) — 「같은법·동법」이면 버림. 「제200조의 3」 처럼 「의」 뒤 공백은 지움.
+4. **대조**: config 항목 「<이름>」 → 그 이름의 어떤 인용이든; 「<이름> 제N조[의M]」 → (이름, N[의M]) 이 **같은** 인용(항·호는 보지 않음). 이름은 공백을 지운 문자열이 같아야 함.
+
+알려진 한계: 「구」를 지우므로 옛 판·현행 판의 같은 조 번호를 가리지 않습니다(조 번호의 뜻이 판마다 다를 수 있음). 사람 결정의 셈이 이 규칙의 값이라 그대로 두고, 표본 보고에서 조문별 건수를 보입니다.
+
+#### ③ 모호점 여섯 — 결정
+
+| # | 물음 | 결정 | 이유 |
+|---|---|---|---|
+| 1 | 법령 이름만 적으면 | **그 법 전 조문.** config 표기 = 법령 이름만(「경찰관 직무집행법」). 시행령·시행규칙은 이름이 달라 걸리지 않음 | 사람 결정 「경찰관 직무집행법 전 조문」의 가장 짧은 표기 — 조 번호를 늘어놓으면 개정 때 빠짐 |
+| 2 | 「제44조」와 「제44조의2」 | **걸리지 않음**(조 번호 완전 일치 — 제440조도 아님) | 의N 조는 다른 조문(②-4) |
+| 3 | 이미 보존된 판례와 상한 | 시점 분리·묶음 닫기로 이미 보존된 판례는 **직무 후보에서 빼고** 상한 적용 — 구현 그대로 | 상한이 「직무 판례 규칙이 새로 막는 수」를 뜻하게 |
+| 4 | 제외 표시 기록과 목표 | **목표 문항 수에 세지 않음** — 구현 그대로(①의 셈 대상 정의) | 제외 기록은 평가에도 못 씀 — 세면 쓸 문항이 목표보다 모자람 |
+| 5 | 지문 해시(dup_group) 간선 | **유지.** 조건 둘: 제외 표시가 있는 문서는 이 간선을 만들지 않음 · `pbench.qa_units` 에 `qa_doc_edges`(간선 열쇠별 수 `{doc_ref, case_key, dup_group, group_id}`) 칸을 더해 표본 보고에서 봄 | 사람이 정한 묶음 키(지문 해시 — config `holdout.regroup_unit`)이고, 공백 정규화 본문 sha256 의 정확 일치라 거짓 양성 길은 빈·틀 본문뿐 — 그 길만 막고 셈으로 확인 |
+| 6 | 도메인 문답 입력 없는 실행에 직무·보존 몫 설정 | **거부** — `params.schema`(`param_invalid`): 「qa_reserve·duty_precedent_*·eval_use_sources 는 도메인 문답 입력(qa_domain — 레시피 run study)이 있을 때만 씁니다」 | 지금은 판례 문서만 있으면 통과시키고 무시함(단위는 같고 params 해시만 달라짐 — 조용한 무시) |
+
+#### ④ 구현자 해석(§17.10) — 승인·고침
+
+- **한 묶음 정책 하나, 시점 분리 문서가 있으면 exclude_doc** — 승인. 묶음 닫힘(types.toml `group.closed`)의 뜻 그대로이고, 직무 판례가 시점 분리 판례와 같은 사건이면 원문도 빠지는 것은 같은 사건의 누출 길이라 맞음.
+- **사건 열쇠가 있으면 사건 단위, 없으면 문서 단위(기록마다)** — 승인. 원천 안에서 갈래를 가르는 설정(§17.10 의 계약 질문)은 ①의 셈 조건이 대신합니다. **고침 하나**: 사건 열쇠 칸 — 형사법 원천은 `courtName`·`caseNum` 이라 지금 구현(`courtNm`·`caseNo`, 없으면 `precedId`)은 판례 원문과 사건번호로 잇지 못함. 칸 순서: 법원 = `courtNm` | `courtName`, 사건번호 = `caseNo` | `caseNum`, 둘 다 없으면 `precedId`(단위만 — 판례 원문과 잇지 않음).
+- **공유 검사 두 줄 완화**(기록 단위가 문서 단위 묶음에 섞일 수 있음 · 기록 단위의 exclude_doc 은 묶음에 문서 단위가 있을 때만) — 승인. 사본(pbench·derive) 바이트 같음 유지.
+- **precheck `inputs.qa_domain_sources_wired`** — 승인(오타 막기). `qa_reserve` 의 원천이 입력에 없으면 `input_missing`.
+- **`question_near_dup` 미적용 · `keys_not_applied`** — 승인(본문 의존 — P3 v0.1, D2-0294).
+
+#### ⑤ 레시피 배선 — `holdout_ids.study`(recipe.yaml)
+
+- `consumes`: `text` = run v0 와 같은 세 산출물 · `qa_domain` = 115·016·019·형사법 문답 `@approved` · `registry_prior` = `id-registry-v0@approved`(= 1407d7d087c2) · `registry_eval` = `id-registry-eval-v0@approved`(= 760412bba16d — 공용 실행 새 판; 옛 001fb62dd3b3 은 승인 별칭이 아니라 걸리지 않음, 옛 폴더는 그대로 — D2-0307 ④).
+- `params_from_config`: run v0 와 같은 네 키 + `qa_reserve`·`duty_precedent_articles`·`duty_precedent_max`·`full_run_approval`(= `holdout.study_full_run_approval`). `sample_from_config: holdout.study_sample_limit`. 출력 `id-registry-study-v0`.
+- 상태: 네 문답 산출물이 승인되기 전에는 `pmodel status` 에서 단계 `holdout_ids` 가 「막힘(앞 단계가 먼저)」으로 보임(run v0 의 「낡음 — 코드 판 변경」은 그대로이고, `--run v0` 로 따로 돌 수 있음 — D2-0307 ⑤). 정제·혼합이 이 판을 받는 일은 그 단계의 판 올림(P2 — D2-0307 ②).
+
+#### ⑥ 구현자에게(pbench — 판 4 안에서 고침)
+
+1. **제어 입력 파라미터 이름 = 역할 이름**: `contains` → `registry_prior`, `disjoint_from` → `registry_eval`. spine 은 레시피 consumes 의 역할 이름을 그대로 파라미터 이름으로 넣음(`recipe.py` plan_stage `params[role]`) — 지금 이름이면 `IdsParams` 가 `registry_prior` 를 모르는 키로 거부(㉠ 2026-11-01 확인). postcheck 이름 `pbench.contains_prior`·`pbench.sources_disjoint_from` 은 그대로.
+2. **셈 조건**(①): `QaReserve` 에 `count_where`·`count_except`, 단위 고르기·셈, 값 오타 `input_invalid`, measure 칸 둘.
+3. **참조조문 읽기**(②): `cites()` 를 규칙 1~4 로. 시험 오라클 = `ref_parse.py` 의 예 넷 + 실데이터 305(전체 실행 데이터 점검에서).
+4. **study 전용 파라미터 거부**(③-6): `params.schema` 조건을 「qa_domain 없음」으로(지금은 「qa_domain·text 둘 다 없음」).
+5. **전체 실행 승인**: 새 파라미터 `full_run_approval`(str `^D2-[0-9]{4}@[0-9a-f]{12}$` | null, 기본 null, `cache_ignore`) + precheck `params.full_run_approved` + 오류 `full_run_not_approved`(human). qa_domain 이 있는 실행이 `--limit` 없이 돌 때 — 값이 null 이거나, 같은 이름(`id-registry-study-v0`) 아래 그 id 의 **표본** 산출물이 없거나, 그 표본의 params(`limit`·cache_ignore 밖)·입력 content_id·도구 판(`tool_version`·`contract_version`)·도구 소스(표본 manifest 의 `derivation_key` 를 지금 도구로 다시 셈한 값 — 판이 같아도 코드가 바뀌면 다름)가 지금 실행과 다르면 거부(한글 문서 변환 hwp2md.md §0 과 같은 대조). text·qa 만인 run(v0·eval)에는 걸지 않음(그 run 들의 params·산출 바이트 불변). recovery: 「표본을 먼저 돌려(pmodel run holdout_ids --run study --limit <config holdout.study_sample_limit>) 사람에게 보고하고, 승인 결정 번호와 그 표본 산출물 id 앞 12자를 config.local.yaml 의 holdout.study_full_run_approval 에 D2-NNNN@<12자> 로 적은 뒤 같은 명령」.
+6. **사건 열쇠 칸**(④): 형사법 `courtName`·`caseNum`.
+7. **지문 해시 간선**(③-5): 제외 표시 문서 거름 + `qa_doc_edges` 칸.
+8. `[parameters]` 다시 생성(`toolspec --write`)·오류·measure 사본 동기화(`--sync-copies`).
+
+#### ⑦ 시험 더함(PB)
+
+PB-50 셈 조건: 115 의 국민권익위원회·질의회신 문항은 단위를 열지 않음, 형사법 요약 문항은 고른 사건에 함께 들되 셈 밖, 없는 값 → `input_invalid` · PB-51 참조조문: 이어받기·`[n]`·「가.」·「구」·괄호·「같은 법」 양성, 「제44조의2」·「제440조」·「도로교통법시행령」 음성 · PB-52 qa_domain 없는 실행 + study 전용 파라미터 → `param_invalid` · PB-53 `full_run_not_approved`(null·표본 없음·params 다름) 와 v0·eval 바이트 불변 · PB-54 저장소 레시피 run study 가 spine 계획을 통과(역할 이름 = 파라미터 이름) · 저장소 시험 `test_p1_close_te.py` 의 `NEW_KEYS_SINCE_HEAD` 에 새 config 키 다섯(`holdout.qa_reserve`·`holdout.duty_precedent_articles`·`holdout.duty_precedent_max`·`holdout.study_sample_limit`·`holdout.study_full_run_approval` — run study 가 읽음).
+
+#### ⑧ 남은 한계
+
+- 입력 밖 원천(행정·민사·뉴스 독해 등)의 문항이 시점 분리·직무 판례를 가리켜도 이 판은 보지 않습니다 — 정제의 경계 검사 몫(문항 단위 표기 수용은 P2 — D2-0307 ②).
+
+### 17.12 원천 사이 같은 사건·같은 지문 — 문항 ↔ 문항 간선, 신뢰성 벤치 배선(2026-11-01 — 데이터 점검 실측·감사 지적 · 설계 범위 결정 D2-0313) — 구현 대기
+
+> **왜**: 전체 실행 산출 `id-registry-study-v0/21570010458a` 에서 법원과 사건번호가 같은데 한쪽 문항만 보존된 쌍이 16(019↔115 4 · 019↔형사법 12 — 데이터 점검 실측, 이 절 작성자가 같은 규칙으로 다시 세어 16 ㉠). 판례 원문이 코퍼스에 없으면 문항 ↔ 문서 간선이 생기지 않고, §17.3 의 간선 셋에는 문항끼리 잇는 길이 없기 때문입니다. 같은 판결의 문항이 학습과 보존 양쪽에 갈리면 그 판결 사실이 학습으로 샙니다. 같은 까닭으로 같은 지문(지문 본문 해시)의 문항끼리도 잇습니다(③ — 사람 결정 D2-0099 ② 「네 키로 이은 연결 성분」). 그리고 신뢰성 벤치가 어느 보존 목록에도 들지 않던 빈틈을 배선으로 막습니다(⑪). 판 4 의 다른 규칙(1차 몫·직무 판례·문서 따름)은 그대로입니다.
+
+#### ① 사건 간선 — 언제·무엇을
+
+- **언제**: `qa_domain` 입력이 있고 `regroup_keys` 에 `case_key` 가 있을 때만(레시피 run `study`). text 전용(run `v0`)·qa 전용(run `eval`)은 이 길을 타지 않습니다.
+- **무엇을**: 도메인 문답 기록 둘의 **이음 열쇠(법원, 사건번호)** 가 하나라도 같으면 같은 묶음 — 원천이 같든 다르든, 단위(§17.10 해석 1)가 다르든. 표본 실행(`--limit`)에서는 표본에 든 기록끼리만.
+- **제외 표시 기록도 잇습니다** — 사건 열쇠는 본문이 아니라 원천 필드라 지문 해시 간선(§17.11 ③-5)의 「빈·틀 본문」 거짓 양성 길이 없습니다.
+- 사건번호 칸 없이 `precedId` 만 있는 기록(§17.11 ④ 「단위만」)은 잇지 않습니다.
+
+#### ② 이음 열쇠 정규화
+
+1. **법원** = 원천 칸 `courtNm` | `courtName` 의 첫 비지 않은 값 → NFC → 모든 공백 지움 → 약칭 넷 풀기(`고법`→`고등법원` · `지법`→`지방법원` · `행법`→`행정법원` · `가법`→`가정법원`) → 괄호 문자 `(`·`)` 지움 → 끝의 `재판부` 지움(원외재판부 표기 「부산고등법원(창원)」·「부산고등법원창원」·「부산고등법원창원재판부」가 하나로). **빈 값이면 열쇠 없음** — 빈 법원끼리도 잇지 않습니다.
+2. **사건번호** = `caseNo` | `caseNum` 의 첫 비지 않은 값 → NFC → 모든 공백 지움 → 사건번호 꼴(판 2 문서 쪽과 같은 정규식 — `units.py` `CASE_NO`)을 **전부** 찾음. 병합·본소/반소·참가처럼 쉼표로 여럿이면 **찾은 번호마다 열쇠 하나**(그 기록은 열쇠가 여럿 — 어느 하나가 같으면 이음). 꼴에 맞는 번호가 없으면(심결례 「…호」 등) 열쇠 없음.
+3. **같은 열쇠** = 법원 문자열과 사건번호 문자열이 둘 다 같음. 법원 없이 번호만으로는 잇지 않습니다.
+- 문항 ↔ 판례 문서의 사건 간선(§17.3)도 run `study` 안에서는 이 열쇠로 찾습니다(문서 쪽 법원도 1단계를 거침). 판 2 문서 ↔ 문서 간선의 법원 정규화는 **그대로**(배선 판 바이트 불변).
+- **단위 열쇠(1차 몫 해시 순의 재료 `<법원>|<사건번호 원문 정규화>`)는 지금 그대로** — 약칭 풀기를 단위 열쇠에 넣으면 해시 순서가 바뀌어 1차 몫이 바뀝니다.
+- **실측 ㉠**(2026-11-01, 이 절 작성자 — `21570010458a` 의 도메인 입력 넷, 읽기만): 사건번호 칸이 있는 기록 115 63,998 · 019 9,000 · 형사법 50,595(016 없음). 형사법 11,605 건은 법원 칸이 비어 잇지 않음. 같은 번호인데 법원 문자열이 다른 경우 412 가운데 약칭 차이(「서울행법」·「서울가법」·「부산가법」 등)가 120, 나머지는 실제로 다른 법원(예: 대구지방법원·울산지방법원) — **번호만으로 이으면 거짓 양성**이라 법원을 열쇠에 둡니다. 판 2 정규화(약칭 둘)로는 원천 사이에 걸친 열쇠 2,557 · 갈라진 열쇠 16(데이터 점검과 같음), 위 규칙으로는 2,685 · 36(019↔115 24 · 019↔형사법 12). 끌려올 기록 어림 39(115 15 · 019 12 · 형사법 12), 보존과 닿는 가장 큰 묶음 6 기록 — 문서 간선을 뺀 어림이라 실제 값은 새 표본·전체 실행의 measure 로 봅니다.
+- **알려진 한계**: 법원 오타·끝 잘림(「서울고등법웝」·「서울중앙지방법」 등, 실측 열 건 안팎)은 풀지 않습니다(맞춤 표를 두면 원천 이름 의존이 생김).
+
+#### ③ 같은 지문 간선(문항 ↔ 문항) — 적용
+
+- **판단: 적용.** 지금 구현은 지문 해시를 「문항 ↔ text 입력 문서」에만 쓰고(text 입력의 해시와 겹칠 때만 기록에 해시를 채움), 같은 지문을 가진 **문항끼리**는 잇지 않습니다. 그런데 `keys_not_applied` 에는 `question_near_dup` 만 있어 이 빠짐이 드러나지 않았습니다(감사 지적). 묶음 키는 사람이 정한 「네 키로 이은 연결 성분」(config `holdout.regroup_unit`, D2-0099 ②)이라 빼는 쪽이 결정에서 벗어납니다. 비용은 이미 훑는 parent 지문 문서를 거름 없이 한 번 훑는 몫뿐입니다.
+- **무엇을**: 도메인 문답 기록의 parent 지문 문서(`doc_ref` 가 resolved 인 문서)의 `metadata.triage.dup_group` 이 같으면 같은 묶음 — 원천이 같든 다르든. 값은 공백 정규화 본문의 sha256(`"sha256:…"` — types.toml `metadata.triage_if_present`)이라 원천 사이에도 같은 뜻입니다. **제외 표시가 있는 지문 문서는 잇지 않음**(§17.11 ③-5 와 같은 조건). 언제: `qa_domain` 입력이 있고 `regroup_keys` 에 `context_hash` 가 있을 때만.
+- 문항 ↔ text 입력 문서의 지문 해시 간선(§17.11 ③-5)은 그대로입니다. 이 고침 뒤 run `study` 의 `keys_not_applied` 는 `question_near_dup` 하나(그대로) — `context_hash` 는 문항 사이에도 적용되므로 적지 않습니다. run `eval`(판 3) 의 `keys_not_applied` 는 그대로.
+- **실측 ㉠**(같은 입력 넷): parent 지문 문서 가운데 해시를 가진 것 115 431 · 016 44,382 · 019 2 · 형사법 129. 지문 해시 하나가 문서 둘 이상에 걸친 것 18,761(016 18,685). 그러나 `21570010458a` 에서 이 해시로 갈라진 묶음은 **0** — 지금 입력에서 보존 단위·쪽은 바뀌지 않고 묶음 이름(`group_id`)만 바뀔 수 있습니다(실측: 016 163개 — 장부 D2-0316, 근거 `work/holdout-study/de4/`). 새 원천(뉴스 독해·151 등)이 들어올 때를 막는 고침입니다.
+- **알려진 한계(D2-0313)**: 수집(ingest)은 `dup_group` 을 **한 산출물 안에서**, 본문이 같은 문서가 2개 이상일 때만 답니다(ingest.md §5 `dup_group` 행, `tools/ingest` `qaflow.py` 의 묶음 크기 ≥ 2 조건). 그래서 서로 다른 부모 산출물에 하나씩 있는 같은 본문 지문은 둘 다 값이 비어 **지문 간선이 생기지 않습니다** — 위 「원천 사이에도 같은 뜻」은 값이 있을 때의 이야기입니다. 산출물 사이로 넓히는 일은 P2 로 넘깁니다(조율자 결정). 이 절은 그 범위를 고치지 않습니다.
+
+#### ④ 끌려온 기록의 사유 — `group_closure` 그대로(새 이름 없음)
+
+- 이 간선들로 보존 쪽에 온 기록의 사유는 지금처럼: 1차 몫이 고른 기록은 자기 사유(`case_reserve`·`doc_reserve`), 보존된 문서를 가리키면 `follows_doc`, 그 밖은 `group_closure`.
+- 이유: 뜻(같은 묶음이라 함께 보존)이 `group_closure` 와 같습니다. 새 이름이면 types.toml `id_registry` 사유 값과 사본 넷(pbench·derive 같은 파일, prep·mix `UNIT_REASONS`)이 함께 바뀌어 **정제·파생·혼합 도구의 소스가 바뀌고 그 단계 산출이 모두 낡음**이 됩니다. 「어느 간선으로 끌려왔나」는 ⑥ 의 셈으로 충분합니다. **types.toml 변경 없음.**
+
+#### ⑤ 1차 몫·정책은 그대로
+
+- 원천마다 해시 순으로 단위를 열고 셈 합이 목표에 닿으면 멈추는 규칙(§17.11 ①)은 바뀌지 않습니다. 간선은 고른 **뒤** 묶음 닫기에서만 작용합니다(증거 = ⑥ `counted_primary` 와 1차 몫 기록 집합이 이전 전체 실행과 같음 — 신뢰성 벤치는 목표가 없어 1차 몫과 무관).
+- 정책은 §17.11 ④ 그대로(묶음에 시점 분리 문서가 있으면 exclude_doc). 이 간선이 옛 묶음 둘을 이으면 `pbench.prior_groups_merged` 에 셈이 오르고, 정책이 다른 옛 묶음을 이으면 `group.closed` 가 실패해 **산출 없이 멈춥니다**(조용히 고치지 않음 — 사람에게 보고).
+
+#### ⑥ measure — `pbench.qa_units` 의 칸(새 measure 이름 없음)
+
+| 칸 | 뜻 |
+|---|---|
+| `by_source.<원천>.counted_primary`(새) | 1차 몫(사유 `case_reserve`·`doc_reserve` 로 연 단위)의 셈 대상 기록 수. **목표와 대조하는 값** — 원천의 셈 대상이 모자라지 않으면 `counted_primary ≥ target_items` 이고, 마지막으로 연 단위의 셈을 빼면 `target_items` 미만. 목표가 없는 원천은 0(잰 값 — 연 단위 없음) |
+| `by_source.<원천>.counted_reserved`(뜻 고침) | 보존된 셈 대상 기록 수 = 1차 몫 + 묶음 닫기·문서 따름으로 끌려온 셈 대상. 목표보다 클 수 있음(예: `21570010458a` 의 019 — 직접 확인) |
+| `cross_source_case_edges`(새) | 원천 사이 사건 간선 수 = Σ_열쇠 (그 열쇠의 기록이 걸친 원천 수 − 1). 합집합 순서와 무관한 셈 |
+| `same_source_case_edges`(새) | 같은 원천 안 다른 단위를 잇는 사건 간선 수 = Σ_열쇠 Σ_원천 (그 원천 안에서 그 열쇠의 기록이 걸친 단위 수 − 1) |
+| `passage_record_edges`(새) | 같은 지문으로 다른 단위를 잇는 간선 수 = Σ_지문 해시 (그 해시의 기록이 걸친 (원천, 단위) 수 − 1) |
+| `cross_source_edges`(값 고침) | 판 3 의 「원천 사이 질문 + 보기 일치」 — 도메인 입력 run 에서는 재지 않으므로 **null**(지금 구현은 0 을 박음 — `tool.toml` `[measures]` 머리 규칙 「해당 없는 measure 는 null, 0 은 재어 보니 0」 위반, 감사 지적) |
+
+- **재지 않은 칸은 null(D2-0313)**: 새 칸 셋 중 `cross_source_case_edges`·`same_source_case_edges` 는 `regroup_keys` 에 `case_key` 가 없는 실행에서, `passage_record_edges` 는 `context_hash` 가 없는 실행에서 **0 이 아니라 null** 입니다 — 그 간선을 찾지 않았으므로 「재어 보니 0」이 아닙니다(`tools/pbench/tool.toml` `[measures]` 머리 규칙 「해당 없는 measure 는 null」). 도메인 입력 자체가 없는 run 은 아래처럼 칸을 만들지 않습니다.
+- **비슷한 두 칸의 뜻 차이**: `multi_source_components` 는 원천이 둘 이상 섞인 묶음 수이고 **텍스트 원천(법령·판례·행정규칙 문서)도 원천으로 셉니다**(문항 ↔ 문서 간선으로 생긴 묶음 포함). `cross_source_case_edges` 는 **문답 기록끼리만** 같은 사건으로 이은 원천 사이 간선 수입니다(문서 단위는 세지 않음). 그래서 앞의 값이 커도 뒤의 값은 작을 수 있습니다.
+- 열쇠별 셈 `qa_doc_edges`(§17.11 ③-5)의 칸 집합 `{doc_ref, case_key, dup_group, group_id}` 은 그대로입니다(그 `case_key`·`dup_group` 은 문항 ↔ 문서).
+- 도메인 입력이 없는 run(v0·eval)의 `pbench.qa_units` 꼴과 값은 그대로(새 칸 없음, eval 의 `cross_source_edges` 는 잰 값 그대로).
+
+#### ⑦ postcheck 하나 더 — `pbench.record_links_one_side`
+
+- 도메인 입력이 있을 때: 이음 열쇠(① 의 사건 열쇠 — `case_key` 를 쓸 때, ③ 의 지문 해시 — `context_hash` 를 쓸 때)가 같은 도메인 기록은 **모두 보존 단위가 있거나 모두 없음**. 아니면 `postcheck_failed`(갈라진 열쇠 수·열쇠 종류·원천 쌍만 — 문항 글·사건번호 원문·해시 값은 싣지 않음). `pbench.groups_recheck`(같은 코드로 다시 짓기)와 달리 간선 빠짐 자체를 직접 봅니다.
+
+#### ⑧ precheck 목록(run `study`) — §17.10 「둘」의 갱신
+
+- 도메인 입력 쪽 precheck = `inputs.qa_domain_not_eval_only` · `inputs.qa_domain_sources_wired`(⑪ 의 `eval_use_sources` 원천도 여기서 봄) · **`inputs.count_values_match`**(§17.11 ① 오타 막기 — 구현자가 이름 붙여 더한 것, 승인) · `params.full_run_approved`(§17.11 ⑥-5). 나머지 공통 항목과 순서는 `tools/pbench/tool.toml` `[precheck].items` 가 정본입니다. 이 절은 precheck 를 더하지 않습니다.
+
+#### ⑨ 판 번호·호환·승인 — 표본부터 다시
+
+- **판 4 그대로, `[compat] compatible_from = 3` 그대로**. 이유: 판 4 의 연구용 목록 산출 둘(표본 `8c70cffb3318` · 전체 `21570010458a`)은 승인 전이라 승인된 판 4 연구용 산출이 없습니다(§17.11 과 같은 상황). 배선 판·평가 판은 이 길을 타지 않아 params·산출 바이트·기존 실행 키가 바뀌지 않습니다(증거 = PB-47·PB-58). 새 파라미터가 없어 `[parameters]` 도 그대로입니다.
+- **전체 `21570010458a` 는 승인하지 않습니다** — 새 코드의 단독 재검사에서는 다시 고른 단위가 달라 `pbench.selection_recheck` 로 걸립니다(정상). 폴더는 그대로 둡니다(불변).
+- **표본 먼저 — 새 코드로 표본을 다시 돌리고, 그 표본 id 로 전체 실행 승인을 다시 받습니다.** 옛 승인(표본 `8c70cffb3318`)은 새 코드의 전체 실행을 열지 못합니다: 도구가 승인 값의 표본 manifest 의 `derivation_key` 를 지금 도구로 다시 셈해 도구 소스가 바뀌었음을 잡고(`full_run_not_approved` — 「도구 소스가 다름」, §17.11 ⑥-5), ⑪ 로 입력(신뢰성 벤치)·파라미터(`eval_use_sources`)도 달라집니다. 사람이 `config.local.yaml` 의 `holdout.study_full_run_approval` 을 새 결정 번호@새 표본 id 로 고쳐 적습니다.
+- **새 표본 점검에 더할 것**: 갈라진 사건 열쇠·지문 해시 0(⑦), 1차 몫 기록 집합과 `counted_primary` 가 같은 크기의 옛 표본 `8c70cffb3318` 과 같음(신뢰성 벤치 몫 밖), 신뢰성 벤치 기록이 모두 사유 `eval_use`·정책 exclude_item, 원천 사이 간선 셈. 전체 실행 점검에는 끌려온 기록 수가 ② 의 어림(39)과 크게 다르면 원인 보고를 더합니다.
+
+#### ⑩ 승인 대기 줄 — `[run].approval_param`
+
+- `tools/pbench/tool.toml` `[run]` 에 `approval_param = "full_run_approval"` 를 선언합니다(이 회차에 적음 — tool.toml 은 도구 소스 digest 밖이고, 이 키는 실행 키에 들지 않음). 효과: run `study` 의 전체 실행 승인 값이 비면 `pmodel status` 가 「사람 입력 필요」 줄에 config 키 `holdout.study_full_run_approval` 을 보이고 전체 실행을 띄우지 않습니다(spine.md §5.18.5). run `v0`·`eval` 은 레시피가 이 파라미터를 싣지 않아 해당 없음.
+- **이 범위 밖(보고만)**: `tools/pdf2md/tool.toml`·`tools/hwp2md/tool.toml` 도 `full_run_approval` 을 `cache_ignore` 에 두고 precheck 로 판정하지만 `[run].approval_param` 이 없어, spine 의 승인 대기 줄에 잡히지 않습니다 — 그 도구 계약 회차에서.
+
+#### ⑪ 신뢰성 벤치 배선 — 정본 한 곳에서 받기
+
+- **빈틈**: 신뢰성 벤치는 권리가 train allow(평가 전용은 권리가 아니라 사용 결정 D2-0095)라 평가 목록(권리 train deny 원천만 — §17.2)에 들지 않고, §17.11 「값」에서 이 run 에도 `eval_use_sources` 를 주지 않아 **어느 보존 목록에도 없었습니다**(감사 지적). 그러면 하류가 보존 목록만 보고는 그 문항을 학습에서 막지 못합니다.
+- **배선**: 사람 결정의 정본 키 `qa.trustbench_exception`(ingest 설정) 안에 그 예외가 덮는 원천을 `sources: [aihub_trustbench]` 로 적고(키 이름과 D2-0095 가 이미 정한 대상을 기계가 읽게 적은 것 — 새 기준 아님), 레시피 run `study` 가 `params_from_config: eval_use_sources: qa.trustbench_exception.sources` 로 받습니다. `holdout` 쪽에는 다시 적지 않습니다(한 곳).
+- **입력**: `qa_domain` 에 `art://ingest/aihub-trustbench-qa@approved` 를 더합니다(precheck `inputs.qa_domain_sources_wired` 가 요구). **그 승인 판이 필요합니다** — 지금 `ingest/aihub-trustbench-qa` 에는 승인 별칭이 없습니다(산출 `afbe75513aa6` 하나, `pmodel status` 의 register 줄 「결정 대기(승인)」). 승인 전에는 run `study` 가 「앞 단계가 먼저」로 막힙니다 — 데이터 점검 → 승인이 새 표본보다 먼저입니다.
+- **결과**: 신뢰성 벤치 기록 전부가 사유 `eval_use`·정책 exclude_item 단위로 이 목록에 들어갑니다(§17.3 표 — 구현됨). 사건·지문 열쇠가 없어 ①·③ 간선과는 닿지 않습니다.
+
+#### ⑫ 구현자에게(pbench — 판 4 안에서 고침)
+
+1. `study.py`: 이음 법원 정규화 함수(② 1 — `units.norm_court` 결과에 약칭 둘·괄호·끝 `재판부` 를 더함). 기록 요약(`DRec`)에 이음 열쇠(이음 법원, 정규화 사건번호들) 칸을 두고, **단위 열쇠(`unit_key`)와 그 재료는 바꾸지 않음**. 문서 쪽 사건 색인(`by_case`)의 열쇠도 이음 법원으로(run study 안 — `units.link` 는 손대지 않음).
+2. `study.py` `read_inputs`: `context_hash` 를 쓰면 resolved `doc_ref` 의 parent 지문 문서 해시를 **거름 없이**(text 입력 해시와 겹치는지와 무관하게) 기록에 채움 — 제외 표시 문서는 채우지 않음. 문항 ↔ text 문서 간선은 지금처럼 text 쪽 색인에 있을 때만.
+3. `study.py` `build()`: 도메인 입력일 때 기록 노드끼리 사건 이음 열쇠 간선(`case_key`)·지문 해시 간선(`context_hash`). 사유 배정 순서는 그대로(④).
+4. measure 칸(⑥): `counted_primary`(원천별)·`cross_source_case_edges`·`same_source_case_edges`·`passage_record_edges`, 도메인 입력 run 의 `cross_source_edges` = null(지금 `study.py` 의 `"cross_source_edges": 0`). 도메인 입력이 없으면 새 칸을 만들지 않음.
+5. postcheck `pbench.record_links_one_side`(⑦) — `checks.py` `post_ids` 와 `tool.toml` 의 ids run `postcheck` 목록(`pbench.groups_recheck` 뒤).
+6. 문안 사본: `tool.toml` `[measures]` 의 `pbench.qa_units` 주석과 `meaning.py` 의 같은 문구 — `counted_reserved` 의 「목표와 대조하는 값」을 「1차 몫에 끌려온 셈 대상까지 — 목표보다 클 수 있음」으로, 새 칸 뜻·`cross_source_edges` null 조건을 더함. 사본 동기화(`--sync-copies`).
+7. 파라미터 `eval_use_sources` 의 doc 문구(`params.py` → `[parameters]` 다시 생성): 「config holdout.eval_use_sources」를 「config qa.trustbench_exception.sources(ingest 설정 — 정본 한 곳)」로. 값의 꼴·기본은 그대로.
+8. 하지 않을 것: types.toml·derive·prep·mix 사본(사유 이름 그대로), 새 파라미터(없음), `contract_version`·`[compat]`, `units.py` 의 판 2 정규화. `[run].approval_param`·레시피·config 는 이 회차 계약 담당이 적음(⑩·⑪).
+
+#### ⑬ 시험 더함(PB)
+
+- **PB-55 원천 사이 같은 사건(16쌍 꼴 — 음성 대조)**: 합성 도메인 입력 둘 — 원천 A(019 꼴 `courtNm` 「서울고등법원」·`caseNo` 「2019나1234,2019나5678(병합)」)와 원천 B(형사법 꼴 `courtName` 「서울고등법원」·`caseNum` 「2019나5678」), 판례 원문 없음. A 의 사건이 1차 몫에 들면 B 의 기록도 보존·같은 `group_id`·사유 `group_closure`. 음성: 이음 간선을 끈 빌드(monkeypatch)의 산출은 `pbench.record_links_one_side` 로 실패.
+- **PB-56 정규화 양성·음성**: 양성 — 공백 섞인 번호(「2019 나 1234」)·NFD 입력·약칭(「서울행법」↔「서울행정법원」·「서울가법」·「고법」·「지법」)·원외재판부 표기 셋. 음성 — 같은 번호·다른 법원(대구지방법원·울산지방법원), 법원 빈 값 둘, `precedId` 만 있는 기록, 사건번호 꼴이 없는 번호(「…호」).
+- **PB-57 1차 몫 불변**: 같은 입력에 간선이 있는 빌드와 없는 빌드의 1차 몫 기록 집합·`counted_primary` 가 같음. 약칭 법원 단위의 해시 순서(단위 열쇠)가 지금 구현과 같음.
+- **PB-58 옛 판 불변**: run v0(text 전용)·eval(qa 전용) fixture 의 산출 파일 바이트·`params_hash`·`pbench.qa_units` 꼴과 값(eval 의 `cross_source_edges`·`keys_not_applied` 포함)이 이 고침 전과 같음(PB-47 의 연장).
+- **PB-59 measure 값**: 열쇠 하나에 원천 셋 → `cross_source_case_edges` 2, 같은 원천 두 단위 → `same_source_case_edges` 1, 같은 지문 문서 둘(다른 원천) → `passage_record_edges` 1. `counted_primary ≤ counted_reserved`, 목표에 닿고 마지막 단위를 빼면 목표 미만(셈 대상이 모자라지 않는 합성). 도메인 입력 run 의 `cross_source_edges` 가 null(0 이면 실패 — 음성).
+- **PB-60 제외 표시**: 한쪽 기록이 `triage.exclude_reason` 을 가져도 사건 간선으로 같은 묶음(셈에는 들지 않음 — §17.11 ③-4). 제외 표시가 있는 지문 문서는 지문 간선을 만들지 않음.
+- **PB-61 같은 지문 간선**: 서로 다른 원천·다른 문서 id 의 지문 문서가 같은 `dup_group` 이면 그 문항들이 같은 쪽 — text 입력에 그 해시가 없어도. `keys_not_applied` = `["question_near_dup"]`.
+- **PB-62 결정성**: 두 번 실행 바이트 같음. 도메인 입력 순서를 바꿔도 단위·`group_id` 같음.
+- **PB-63 postcheck 음성 대조**: 산출 units 에서 끌려온 기록 하나를 빼면 `pbench.record_links_one_side` 실패(메시지에 문항 글·사건번호 원문·해시 값 없음 — PB-48 의 연장).
+- **PB-64 precheck 목록 정합**: `inputs.count_values_match` 가 `tool.toml` `[precheck].items` 에 있고 값 오타에서 `input_invalid`(PB-50 의 이름 고정).
+- **PB-65 신뢰성 벤치 배선**: 저장소 레시피 run study 의 spine 계획에 `eval_use_sources = ["aihub_trustbench"]`(config `qa.trustbench_exception.sources` 에서)와 `qa_domain` 다섯이 실리고, 합성 실행에서 그 원천 기록 전부가 `eval_use`·exclude_item. `qa_domain` 에서 그 입력을 빼면 `inputs.qa_domain_sources_wired` → `input_missing`.
+- **PB-66 승인 대기 줄**: `[run].approval_param` 선언 뒤 run study(승인 값 null)는 `pmodel status` 에서 「사람 입력 필요」(`holdout.study_full_run_approval`), run v0·eval 의 run_key·상태는 선언 전과 같음. 옛 표본(도구 소스가 다른) 승인 값 → `full_run_not_approved`.
+- 저장소 시험 `test_p1_close_te.py` 의 `NEW_KEYS_SINCE_HEAD` 에 새 config 키 `qa.trustbench_exception.sources`.

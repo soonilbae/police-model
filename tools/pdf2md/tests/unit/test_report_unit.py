@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: RUF001, E501, N802, N803 — 한글 문장, 모듈 별칭 R
-"""파일럿 보고 스크립트(scripts/pilot/pdf2md_report.py) 단위 시험 — 합성 실행 요약으로 묶기·문구·경로를 확인(PDF·실행 없음).
+"""파일럿 보고 모듈(tools/pdf2md/src/pmodel_pdf2md/pilot_report.py — `python -m pmodel_pdf2md report`) 단위 시험 — 합성 실행 요약으로 묶기·문구·경로를 확인(PDF·실행 없음).
 
 대상: 보조 표본을 본 표본과 견주지 않음(M4) · 보조 표본 구역의 제목·숫자 한 곳(M3) · 엔진 캐시 재사용 표시(S2) ·
 품질 4건 수락 셈 구역(S3) · 저장소 상대 경로.
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[4]
 @pytest.fixture(scope="module")
 def R():
     spec = importlib.util.spec_from_file_location(
-        "pdf2md_report_t", ROOT / "scripts/pilot/pdf2md_report.py"
+        "pdf2md_report_t", ROOT / "tools/pdf2md/src/pmodel_pdf2md/pilot_report.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

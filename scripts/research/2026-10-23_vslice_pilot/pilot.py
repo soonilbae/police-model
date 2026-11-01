@@ -3,7 +3,7 @@
 
 쓰는 곳: <root>/output(출력 루트 — 실제 output/ 아님), <root>/runs, <root>/hf-home, <root>/pilot_runs.jsonl.
 입력: 실제 output/ingest/{law,precedent,admrul}-text/<id> 를 <root>/output/ingest/... 로 심볼릭 링크(읽기만).
-값: recipes/police/config.yaml 의 세로 한 줄 키(recipe.yaml params_from_config 와 같은 대응).
+값: recipes/police/config.yaml·config/*.yaml 의 세로 한 줄 키(recipe.yaml params_from_config 와 같은 대응).
 사용: .venv/bin/python -I pilot.py <root> [--tag run1] [--steps a,b,...]
 """
 from __future__ import annotations
@@ -28,7 +28,20 @@ TOK_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.tx
              "chat_template.jinja", "special_tokens_map.json", "LICENSE")
 LIMIT = 50
 
-CFG = yaml.safe_load((REPO / "recipes/police/config.yaml").read_text(encoding="utf-8"))
+def _base_config(rd) -> dict:
+    """config.yaml ⊕ config/*.yaml — recipe.read_base_config 와 같은 합침(pmodel_core 가 없는 환경이면 최상위 절만 합침)."""
+    try:
+        from pmodel_core.recipe import read_base_config
+        return read_base_config(rd)
+    except ImportError:
+        out: dict = {}
+        for p in (rd / "config.yaml", *sorted((rd / "config").glob("*.yaml"))):
+            for k, v in (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).items():
+                out[k] = {**out.get(k, {}), **v} if isinstance(v, dict) else v
+        return out
+
+
+CFG = _base_config(REPO / "recipes/police")
 
 
 def cfg(key: str):

@@ -10,3 +10,4 @@
 - [project_ci_checks_round2.md](project_ci_checks_round2.md) — scripts/ci 2회차: 낡은 공백 규칙 vs 「둘 다 제외」, ruff 대상 git 목록, ruff_cmd 먼저·잠근 판 고르기, stdout 세 모양, scratch 음성 대조
 - [feedback_message_tails.md](feedback_message_tails.md) — 반말 꼬리 일괄 정리: 문자열 토큰 변환기·조사 예외·시험 단언 조각 원문 유지·돌연변이 자리 개수 비교
 - [project_vslice_spine_round.md](project_vslice_spine_round.md) — 세로 한 줄 S1~S4: lock 깨짐엔 --no-sync, before 사본 기준선, run_context 표시 불가, consumes 역할 중복 금지
+- [project_p1_close_round.md](project_p1_close_round.md) — P1 마무리: CF1 은 같은 순간 old/new 대조, 줄 상한 5999/6000, config.yaml 직접 읽는 외부 시험 깨짐

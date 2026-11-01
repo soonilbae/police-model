@@ -122,9 +122,12 @@ def test_schedule_and_steps():
 
 def test_memory_formula_within_30pct_of_probe():
     """CP-06 — 조율자 실측(hidden 512·층 4·어휘 248,128·seq 512 × 배치 8, 매개변수 138,843,136 → 할당 14,098.3 MiB)."""
-    r = json.loads(
-        (KF.ROOT / "work/research/2026-10-23_vslice_env/probe_sdpa/run_A/result.json").read_text()
-    )
+    probe = KF.ROOT / "work/research/2026-10-23_vslice_env/probe_sdpa/run_A/result.json"
+    if not probe.is_file():
+        pytest.skip(
+            f"실측 결과 없음 — {probe.relative_to(KF.ROOT)} (git 밖 작업물: 실측한 기계에서만 돎)"
+        )
+    r = json.loads(probe.read_text())
     est = checks.memory_estimate_bytes(
         params=r["model"]["params"],
         vocab=r["model"]["vocab"],

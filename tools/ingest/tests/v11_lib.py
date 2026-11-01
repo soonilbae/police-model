@@ -28,7 +28,9 @@ LOCKED_SOURCES = {
     "square": "hf_square",
     "nemotron_safety": "hf_nemotron_safety_ko",
 }
-SAMPLE_OF = {"hf_oasst2": {"files": 1}}  # 그 밖은 행 단위 표본을 줘도 됨 — 단 oasst2 는 rows_per_file 이 없다(§14.4)
+SAMPLE_OF = {
+    "hf_oasst2": {"files": 1}
+}  # 그 밖은 행 단위 표본을 줘도 됨 — 단 oasst2 는 rows_per_file 이 없다(§14.4)
 DECISION = "D2-0254"
 _N = itertools.count(1)
 
@@ -40,7 +42,9 @@ def sample_for(key: str, rows: int | None = 2) -> dict:
     return s
 
 
-def mkparams(key: str, *, sample: dict | None = None, approval: str | None = None, **over: Any) -> dict:
+def mkparams(
+    key: str, *, sample: dict | None = None, approval: str | None = None, **over: Any
+) -> dict:
     kw = dict(over)
     if sample is not None:
         kw["sample"] = sample
@@ -71,10 +75,20 @@ def go(
     )
 
 
-def sample_run(key: str, corp: Path, out: Path, *, sample: dict | None = None, src: Path | None = None, **over: Any):
+def sample_run(
+    key: str,
+    corp: Path,
+    out: Path,
+    *,
+    sample: dict | None = None,
+    src: Path | None = None,
+    **over: Any,
+):
     p = mkparams(key, sample=sample or sample_for(key), **over)
     r = go(key, corp, out, p, src=src)
-    assert r.returncode == 0, f"표본 실행 {key} 실패 {r.returncode}\n{r.stdout[-1800:]}\n{r.stderr[-1200:]}"
+    assert r.returncode == 0, (
+        f"표본 실행 {key} 실패 {r.returncode}\n{r.stdout[-1800:]}\n{r.stderr[-1200:]}"
+    )
     rid = L.sample_raw_id(out, key)
     assert rid, f"{key}: 표본 raw 산출물이 없음"
     return rid

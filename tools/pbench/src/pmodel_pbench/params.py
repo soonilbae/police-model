@@ -7,9 +7,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 REGROUP_KEYS = ("doc_id", "case_key", "context_hash", "question_near_dup")
@@ -29,6 +29,14 @@ LOG_LEVELS = ("debug", "info", "warning", "error")
 IDS_KEYS = (
     "text",
     "qa",
+    "qa_domain",
+    "registry_prior",
+    "registry_eval",
+    "qa_reserve",
+    "duty_precedent_articles",
+    "duty_precedent_max",
+    "eval_use_sources",
+    "full_run_approval",
     "final_heldout_sources",
     "time_split_after",
     "item_sampling",
@@ -62,6 +70,24 @@ class ArtRef(BaseModel):
     path: str = Field(pattern=r"^<output>/")
 
 
+def _count_keys(v: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+    """셈 조건 키 꼴 = 「subset」 또는 「src.<필드>」(pbench.md §17.11 ①) — 그 밖은 스키마 위반(param_invalid)."""
+    for k in v or {}:
+        if k != "subset" and not (k.startswith("src.") and len(k) > 4):
+            raise ValueError(f"셈 조건 키 {k!r}: 「subset」 또는 「src.<필드>」 꼴만 씁니다")
+    return v
+
+
+class QaReserve(BaseModel):
+    model_config = _STRICT
+    target_items: int = Field(ge=0)
+    count_where: dict[str, Annotated[list[str], Field(min_length=1)]] | None = None
+    count_except: dict[str, Annotated[list[str], Field(min_length=1)]] | None = None
+
+    _check_where = field_validator("count_where")(_count_keys)
+    _check_except = field_validator("count_except")(_count_keys)
+
+
 class ItemSampling(BaseModel):
     model_config = _STRICT
     per_statute: int = Field(ge=0)
@@ -74,6 +100,30 @@ D_TEXT = _doc(
 )
 D_QA = _doc(
     "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 평가 전용 원천(권리 train = deny 이고 evaluate ≠ deny)의 문항 기록을 보존 단위(kind record)로(계약 판 3, pbench.md §16). spine 이 레시피 consumes.qa(목록, S2)를 해석해 넣음. text·qa 가운데 하나 이상"
+)
+D_QA_DOMAIN = _doc(
+    "ids: 입력 qa_jsonl 참조 목록 [{ref, content_id, path}] — 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny — 평가 전용 원천이면 input_invalid)의 기록 가운데 보존 규칙이 고른 것을 보존 단위(kind record)로(계약 판 4, pbench.md §17). 그 qa 의 parent text(지문 문서)는 경계 검사·묶음에서만 읽음. qa 와 같은 run 에서 받지 않음. 기본 [](params 해시에서 빠짐)"
+)
+D_PRIOR = _doc(
+    "ids: 옛 배선 판 id_registry 참조(제어 parent registry_prior) — 있으면 postcheck pbench.contains_prior 가 옛 판의 단위마다 같은 unit_id·reason·train_policy 가 새 판에 있는지 봄(계약 판 4, pbench.md §17.4). 기본 null(params 해시에서 빠짐)"
+)
+D_EVAL = _doc(
+    "ids: 평가 목록 id_registry 참조(제어 parent registry_eval) — 있으면 postcheck pbench.sources_disjoint_from 가 이 판의 sources 가 평가 목록의 sources 와 겹치지 않음을 봄(계약 판 4, pbench.md §17.2). 기본 null(params 해시에서 빠짐)"
+)
+D_RESERVE = _doc(
+    "ids: 원천별 보존 문항 수 목표 {<원천>: {target_items, count_where?, count_except?}} — config holdout.qa_reserve(사람 값 Q2-140·D2-0306). 사건·문서 단위로 해시 순에 셈이 1 이상인 단위만 목표 문항 수에 닿을 때까지 고름. 셈 대상 기록 = 제외 표시 없음 ∧ count_where({키: [값…]} — 키마다 기록 값이 목록에 있음) ∧ count_except(어느 키에도 맞지 않음). 키 꼴 = subset(metadata.subset) 또는 src.<필드>(metadata.src.<필드>), 값 = 원천 문자열 그대로(어느 기록에도 맞지 않는 값은 input_invalid). 목록에 없는 원천은 학습만(보존 0). qa_domain 이 있을 때만 뜻이 있음. 기본 null(params 해시에서 빠짐)"
+)
+D_DUTY_ART = _doc(
+    "ids: 직무 판례 조문 목록 — config holdout.duty_precedent_articles(사람 값 Q2-140·D2-0306). 항목 꼴 「<법령 이름>」 = 그 법 전 조문, 「<법령 이름> 제N조[의M]」 = 그 조 하나(항·호는 보지 않음, 이름은 공백을 지운 문자열이 같아야 함). 판례 원문의 참조조문 칸을 pbench.md §17.11 ② 규칙(괄호·머리표 지움·쉼표로 나눔·앞 조각 법령 이름 이어받기)으로 읽어 인용 가운데 하나라도 걸리면 그 판례가 후보. 기본 [](params 해시에서 빠짐)"
+)
+D_DUTY_MAX = _doc(
+    "ids: 직무 판례(duty_precedent) 상한 — config holdout.duty_precedent_max(사람 값 Q2-140). 후보(시점 분리·묶음 닫기로 이미 보존된 판례는 뺌)를 sha256(duty:<seed>:<판례일련번호>) 순으로 앞에서 이만큼. duty_precedent_articles 가 있으면 필수. 기본 null(params 해시에서 빠짐)"
+)
+D_FULL = _doc(
+    "ids: 전체 실행 승인 = 결정 번호@승인한 표본 산출물 id 12자(사람이 적음 — config holdout.study_full_run_approval, 이 기계의 config.local.yaml). qa_domain 이 있는 실행이 --limit 없이 돌 때 null 이거나 같은 이름 아래 그 id 의 표본 산출물이 없거나 그 표본의 파라미터·입력 content_id·도구 판이 지금 실행과 다르면 precheck 거부(full_run_not_approved). text·qa 만인 실행(v0·eval)에는 걸지 않음. cache_ignore(산출물 정체에 들지 않음). pbench.md §17.11 ⑥-5"
+)
+D_EVAL_USE = _doc(
+    "ids: 쓰임이 평가 전용인 학습 허용 원천 이름 목록 — config qa.trustbench_exception.sources(ingest 설정 — 사람 결정 D2-0095 의 정본 한 곳). qa_domain 원천이 여기 들면 기록 전부 사유 eval_use. 목록의 원천은 qa_domain 입력에 있어야 함. 기본 [](params 해시에서 빠짐)"
 )
 D_FINAL = _doc(
     "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3"
@@ -114,6 +164,16 @@ class IdsParams(BaseModel):
     model_config = _STRICT
     text: list[ArtRef] = Field(default=[], json_schema_extra=D_TEXT)
     qa: list[ArtRef] = Field(default=[], json_schema_extra=D_QA)
+    qa_domain: list[ArtRef] = Field(default=[], json_schema_extra=D_QA_DOMAIN)
+    registry_prior: ArtRef | None = Field(default=None, json_schema_extra=D_PRIOR)
+    registry_eval: ArtRef | None = Field(default=None, json_schema_extra=D_EVAL)
+    qa_reserve: dict[str, QaReserve] | None = Field(default=None, json_schema_extra=D_RESERVE)
+    duty_precedent_articles: list[str] = Field(default=[], json_schema_extra=D_DUTY_ART)
+    duty_precedent_max: int | None = Field(default=None, ge=0, json_schema_extra=D_DUTY_MAX)
+    eval_use_sources: list[str] = Field(default=[], json_schema_extra=D_EVAL_USE)
+    full_run_approval: str | None = Field(
+        default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$", json_schema_extra=D_FULL
+    )
     final_heldout_sources: list[str] = Field(default=[], json_schema_extra=D_FINAL)
     time_split_after: str | None = Field(
         default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", json_schema_extra=D_SPLIT
@@ -155,6 +215,16 @@ class PbenchParams(BaseModel):
     model_config = _STRICT
     text: list[ArtRef] | None = Field(default=None, json_schema_extra=D_TEXT)
     qa: list[ArtRef] = Field(default=[], json_schema_extra=D_QA)
+    qa_domain: list[ArtRef] = Field(default=[], json_schema_extra=D_QA_DOMAIN)
+    registry_prior: ArtRef | None = Field(default=None, json_schema_extra=D_PRIOR)
+    registry_eval: ArtRef | None = Field(default=None, json_schema_extra=D_EVAL)
+    qa_reserve: dict[str, QaReserve] | None = Field(default=None, json_schema_extra=D_RESERVE)
+    duty_precedent_articles: list[str] = Field(default=[], json_schema_extra=D_DUTY_ART)
+    duty_precedent_max: int | None = Field(default=None, ge=0, json_schema_extra=D_DUTY_MAX)
+    eval_use_sources: list[str] = Field(default=[], json_schema_extra=D_EVAL_USE)
+    full_run_approval: str | None = Field(
+        default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$", json_schema_extra=D_FULL
+    )
     final_heldout_sources: list[str] = Field(default=[], json_schema_extra=D_FINAL)
     time_split_after: str | None = Field(
         default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", json_schema_extra=D_SPLIT
@@ -183,8 +253,42 @@ class PbenchParams(BaseModel):
     )
 
 
+#: 판 4 가 더한 키 — 기본값이면 params 해시·resolved_config 에서 뺀다(판 3 이하 실행의 params·산출 바이트 불변, [compat] 의 근거)
+ADDED_PARAMS_OMIT_IF_DEFAULT = (
+    "qa_domain",
+    "registry_prior",
+    "registry_eval",
+    "qa_reserve",
+    "duty_precedent_articles",
+    "duty_precedent_max",
+    "eval_use_sources",
+    "full_run_approval",
+)
+
+
+def dump(p: BaseModel) -> dict[str, object]:
+    """resolved_config 의 params — 판 4 가 더한 키가 기본값(없음)이면 적지 않는다."""
+    d = p.model_dump(mode="json")
+    for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
+        if k in d and d[k] in (None, [], {}):
+            del d[k]
+    for v in (
+        d.get("qa_reserve") or {}
+    ).values():  # 셈 조건이 없는 원천의 params 는 그 키가 생기기 전과 같게
+        for c in ("count_where", "count_except"):
+            if v.get(c) is None:
+                v.pop(c, None)
+    return d
+
+
 MODELS: dict[str, type[BaseModel]] = {"ids": IdsParams, "holdout": HoldoutParams}
 #: 없어진·바뀐 키(spine outdated 규칙과 같은 꼴 — 키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}
-CACHE_IGNORE = ("log_level",)
+CACHE_IGNORE = (
+    "log_level",
+    "full_run_approval",
+)  # tool.toml [tool].cache_ignore — ids 명령(holdout 은 아래)
+HOLDOUT_CACHE_IGNORE = (
+    "log_level",
+)  # holdout 은 full_run_approval 을 받지 않으므로 본문의 params_hash_excludes 가 옛 판과 같음
 PARAMS_MODEL = PbenchParams  # tool.toml [tool].params_model

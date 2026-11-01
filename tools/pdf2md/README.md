@@ -31,7 +31,7 @@ PDF 원천의 원본 파일 목록이 생긴 뒤에 됩니다.
 python -m pmodel_pdf2md convert --params <params.json> --out <output_dir> --run-dir <run_dir> \
        [--corpus-dir <corpus_dir>] [--work-dir <work_dir>] [--precheck-only]
 python -m pmodel_pdf2md postcheck --artifact <산출물 디렉터리> --out <output_dir> [--corpus-dir <corpus_dir>] [--work-dir <work_dir>]
-python -m pmodel_pdf2md toolspec [--check | --write | --sync-copies]
+python -m pmodel_pdf2md toolspec [--check | --write | --sync-copies]   # --sync-copies 직후 `uv run --offline ruff format tools/pdf2md/src` 한 번 더(생성 사본 포맷)
 python -m pmodel_pdf2md triage --corpus-dir <corpus_dir> --params <params.json> [--script ko|latin|other] <상대경로 …>
 ```
 

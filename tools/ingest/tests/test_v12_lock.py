@@ -42,9 +42,29 @@ def _refused(key, corp, sample):
 
 
 # DOLLY: 파일 1개, AYA(v10 합성): 파일 2개 × 4행
-DOLLY_REFUSED = [{"fraction": 1}, {"files": 5}, {"fraction": 0.5}, {"rows_per_file": 100}, {"files": 1, "rows_per_file": 100}]
-AYA_REFUSED = [{"files": 2}, {"files": 7}, {"fraction": 1}, {"rows_per_file": 4}, {"rows_per_file": 5}, {"files": 2, "rows_per_file": 9}]
-AYA_PASSING = [{"files": 1}, {"files": 1, "rows_per_file": 100}, {"fraction": 0.5}, {"rows_per_file": 3}, {"files": 2, "rows_per_file": 3}, {"fraction": 1, "rows_per_file": 2}]
+DOLLY_REFUSED = [
+    {"fraction": 1},
+    {"files": 5},
+    {"fraction": 0.5},
+    {"rows_per_file": 100},
+    {"files": 1, "rows_per_file": 100},
+]
+AYA_REFUSED = [
+    {"files": 2},
+    {"files": 7},
+    {"fraction": 1},
+    {"rows_per_file": 4},
+    {"rows_per_file": 5},
+    {"files": 2, "rows_per_file": 9},
+]
+AYA_PASSING = [
+    {"files": 1},
+    {"files": 1, "rows_per_file": 100},
+    {"fraction": 0.5},
+    {"rows_per_file": 3},
+    {"files": 2, "rows_per_file": 3},
+    {"fraction": 1, "rows_per_file": 2},
+]
 
 
 @pytest.mark.parametrize("sample", DOLLY_REFUSED, ids=[str(s) for s in DOLLY_REFUSED])
@@ -61,7 +81,10 @@ def test_t36_dolly_effectively_full_samples_need_approval(sample):
 @pytest.mark.parametrize("sample", AYA_REFUSED, ids=[str(s) for s in AYA_REFUSED])
 def test_t36_aya_effectively_full_samples_need_approval(sample):
     r, errs, _out = _refused(AY, W.corpus("aya"), sample)
-    assert r.returncode == 2 and "full_run_not_approved" in errs, (sample, (r.stdout + r.stderr)[-500:])
+    assert r.returncode == 2 and "full_run_not_approved" in errs, (
+        sample,
+        (r.stdout + r.stderr)[-500:],
+    )
 
 
 @pytest.mark.parametrize("sample", AYA_PASSING, ids=[str(s) for s in AYA_PASSING])
@@ -102,7 +125,9 @@ def test_t36_approval_needs_every_stage_of_the_sample_to_be_complete():
         shutil.rmtree(d)
     r = X.go(DO, corp, out, X.mkparams(DO, approval=appr))
     errs = X.failure_errors(out, DO)
-    msg = next((f["message"] for f in X.failures(out, DO) if f["error"] == "full_run_not_approved"), "")
+    msg = next(
+        (f["message"] for f in X.failures(out, DO) if f["error"] == "full_run_not_approved"), ""
+    )
     print("qa 없음 →", r.returncode, errs, msg[:140])
     assert r.returncode == 2 and "full_run_not_approved" in errs
     assert "qa" in msg, f"어느 단계가 없는지가 메시지에 없음: {msg}"
@@ -115,7 +140,9 @@ def test_t36_approval_needs_every_stage_of_the_sample_to_be_complete():
     for d in X.artifact_dirs(out2, DO, "text"):
         shutil.rmtree(d)
     r2 = X.go(DO, corp, out2, X.mkparams(DO, approval=X.approval_of(rid2)))
-    msg2 = next((f["message"] for f in X.failures(out2, DO) if f["error"] == "full_run_not_approved"), "")
+    msg2 = next(
+        (f["message"] for f in X.failures(out2, DO) if f["error"] == "full_run_not_approved"), ""
+    )
     assert r2.returncode == 2 and "text" in msg2, (r2.returncode, msg2)
 
 

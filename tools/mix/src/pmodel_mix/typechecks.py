@@ -61,7 +61,18 @@ UNIT_KINDS = (
     "item",
     "record",
 )  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록
-UNIT_REASONS = ("time_split", "item_sample", "group_closure", "eval_source", "final_reserve")
+UNIT_REASONS = (
+    "time_split",
+    "item_sample",
+    "group_closure",
+    "eval_source",
+    "final_reserve",
+    "duty_precedent",
+    "case_reserve",
+    "doc_reserve",
+    "eval_use",
+    "follows_doc",
+)  # 앞 다섯 = 판 3 까지, 뒤 다섯 = pbench 계약 판 4(연구용 보존 목록, pbench.md §17.3)
 TRAIN_POLICIES = ("exclude_doc", "exclude_item")
 REGISTRY_VERSIONS = ("v0", "v0.1", "v1")
 REGISTRY_PURPOSES = ("wiring", "study")

@@ -24,12 +24,17 @@ precheck = "pmodel_pdf2md.checks:precheck"
 postcheck = "pmodel_pdf2md.checks:postcheck"
 params_model = "pmodel_pdf2md.params:ConvertParams"
 commands = ["convert"]
-dev_commands = ["postcheck", "toolspec", "triage"]   # triage = 경로 목록의 쪽·파일 판정만 출력(산출물 없음 — census 대조 시험·사람 점검용)
+dev_commands = ["postcheck", "toolspec", "triage", "show", "report"]   # triage = 경로 목록의 쪽·파일 판정만 출력(산출물 없음 — census 대조 시험·사람 점검용).
+                                      #   show = 문서 하나의 변환 본문·원본 쪽 그림 대조, report = 파일럿 대조표(work/pdf2md-pilot/) — 둘 다 산출물(output/)을 만들지 않음(spine.md §5.21 ⑨)
 network = false                       # 엔진 감독 프로세스는 루프백만 있는 이름공간에서 돎(pdf2md.md §3.3.2)
 cache_ignore = ["log_level", "full_run_approval", "sample_cap"]          # 워커 수·스레드는 파라미터가 아님(도구가 정하고 run_context 에 기록 — 결과에 영향 없음)
 
 [run]
 protocol = 1                          # spine 실행 규약(spine.md §5.4)
+
+[compat]                              # spine.md §5.21 ⑦(D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. 엔진 잠금 파일 자리(작업 영역으로)·show/report 개발 명령은 출력 바이트를 바꾸지 않음 —
+                                      #   판 2 이상의 기존 md 산출물은 소스 지문이 달라도 spine 낡음 판정이 「끝남(호환)」(증거: tools/pdf2md/tests/test_pdf2md_v18_dev.py)
+compatible_from = 2
 
 [source]
 include = ["tools/pdf2md/src"]        # engine/worker.py(엔진 환경에서 도는 코드)·_vendor 사본 포함. LICENSES 는 소스가 아님(precheck 가 대조)

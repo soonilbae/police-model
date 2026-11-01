@@ -41,7 +41,15 @@ def _recipe_without_exclusions(base: Path) -> Path:
     if not dst.exists():
         shutil.copytree(G.ROOT / "recipes/police", dst)
         st = dst / "sources.toml"
-        st.write_text(re.sub(r"^record_exclusions = \[.*?^\]\n", "", st.read_text(encoding="utf-8"), flags=re.S | re.M), encoding="utf-8")
+        st.write_text(
+            re.sub(
+                r"^record_exclusions = \[.*?^\]\n",
+                "",
+                st.read_text(encoding="utf-8"),
+                flags=re.S | re.M,
+            ),
+            encoding="utf-8",
+        )
     return dst
 
 
@@ -58,7 +66,14 @@ def runs(tmp_path_factory):
                 corpus,
                 out,
                 base / f"work_{tag}",
-                args=["--recipe", str(_recipe_without_exclusions(base)), "--out", str(out), "--source", k],
+                args=[
+                    "--recipe",
+                    str(_recipe_without_exclusions(base)),
+                    "--out",
+                    str(out),
+                    "--source",
+                    k,
+                ],
             )
             assert r.returncode == 0, f"{k} {r.returncode}\n{r.stdout[-2000:]}\n{r.stderr[-1000:]}"
         res[tag] = (out, G.find_artifacts(out))

@@ -261,17 +261,30 @@ def _toml_with_compat(compat):
 def test_compat_table_is_an_allowed_top_level_table_with_one_integer_key(registry):
     td = ROOT / "tools/ingest"
     cv = repo.load_toml(td / "tool.toml")["tool"]["contract_version"]
-    assert not toolspec.validate_tool_toml(_toml_with_compat({"compatible_from": cv}), td, registry, ROOT)
-    assert not toolspec.validate_tool_toml(_toml_with_compat(None), td, registry, ROOT), "없으면 지금 동작(호환 없음)"
+    assert not toolspec.validate_tool_toml(
+        _toml_with_compat({"compatible_from": cv}), td, registry, ROOT
+    )
+    assert not toolspec.validate_tool_toml(_toml_with_compat(None), td, registry, ROOT), (
+        "없으면 지금 동작(호환 없음)"
+    )
 
 
 @pytest.mark.parametrize(
     "bad",
-    [{"compatible_from": 10**6}, {"compatible_from": "12"}, {"compatible_from": True}, {"compatible_from": 0}, {"compatible_from": 12, "x": 1}, {}],
+    [
+        {"compatible_from": 10**6},
+        {"compatible_from": "12"},
+        {"compatible_from": True},
+        {"compatible_from": 0},
+        {"compatible_from": 12, "x": 1},
+        {},
+    ],
     ids=["too_big", "string", "bool", "zero", "extra_key", "empty"],
 )
 def test_compat_table_bad_shapes_are_rejected(registry, bad):
-    probs = toolspec.validate_tool_toml(_toml_with_compat(bad), ROOT / "tools/ingest", registry, ROOT)
+    probs = toolspec.validate_tool_toml(
+        _toml_with_compat(bad), ROOT / "tools/ingest", registry, ROOT
+    )
     assert any("compat" in x for x in probs), probs
 
 

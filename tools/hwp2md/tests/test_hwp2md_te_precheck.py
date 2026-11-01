@@ -474,6 +474,10 @@ def test_python_deps_missing(tmp_path, synth, need_rhwp):
 
 
 def test_work_dir_not_writable(tmp_path, synth, need_rhwp):
+    if os.geteuid() == 0:
+        pytest.skip(
+            "실행자가 root(uid 0 — unshare 의 root 매핑 포함) — 읽기 전용 폴더에도 써서 「쓰기 불가」를 만들 수 없음"
+        )
     env, _c, d, cid = setup(tmp_path, synth, need_rhwp)
     env.work.chmod(0o555)
     try:
@@ -483,6 +487,10 @@ def test_work_dir_not_writable(tmp_path, synth, need_rhwp):
 
 
 def test_output_not_writable(tmp_path, synth, need_rhwp):
+    if os.geteuid() == 0:
+        pytest.skip(
+            "실행자가 root(uid 0 — unshare 의 root 매핑 포함) — 읽기 전용 폴더에도 써서 「쓰기 불가」를 만들 수 없음"
+        )
     env, _c, d, cid = setup(tmp_path, synth, need_rhwp)
     run_dir = env.output / "_runs/convert-hwp/run1"
     run_dir.mkdir(parents=True)

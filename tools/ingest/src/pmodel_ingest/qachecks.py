@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import unicodedata
@@ -94,6 +95,8 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
     items: dict[str, int] = {}
     with_out = without = docs_rec = 0
     seen_ctx: set[tuple[str, str, str]] = set()   # 판 10: 지문 문서는 (문서 id, 지문 id, 지문 해시)의 첫 출현 레코드가 씀
+    seen_rec: set[str] = set()
+    dups_n = 0
     emb = emb_without = 0   # 판 7 ingest.embedded_context_recheck — 레코드 안 지문 단위(출현)·문항 없는 지문
     sources: dict[tuple[str, str, str, str], list[tuple[Any, ...]]] = {}
     for f, doc in zip(plan, docs, strict=True):
@@ -117,6 +120,12 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
         for e in ((doc.get("data") or []) if isinstance(doc, dict) else [])[:rows_m]:
             if not mrc016.record_ok(e, ak):
                 continue
+            if getattr(params, "drop_duplicate_records", None):   # 판 17: 내용이 같은 둘째 이후 레코드 — 제품과 따로 적은 지문(md5·정렬 JSON)으로 다시 판정
+                dg = hashlib.md5(json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+                if dg in seen_rec:
+                    dups_n += 1
+                    continue
+                seen_rec.add(dg)
             produced = False
             new_doc = False
             for p in e["paragraphs"]:
@@ -143,7 +152,7 @@ def source_census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], thr
             else:
                 without += 1
     return {"items": items, "with": with_out, "without": without, "sources": sources, "embedded": emb,
-            "embedded_without_items": emb_without, "docs_records": docs_rec}
+            "embedded_without_items": emb_without, "docs_records": docs_rec, "dups": dups_n}
 
 
 def _one_file_census(adapter: str, f: dict[str, Any]) -> tuple[bool, int]:
@@ -273,7 +282,7 @@ def postcheck_qa(d: Path, *, params: Any, corpus: Path, raw_dir: Path, text_dir:
     probs += ledger.closure_problems(meas.get("ingest.ledger"), files={k: raw_led.get(k) for k in ledger.FILE_FIELDS},
                                      meas=meas, stubs=raw_stub_rows(raw.values()), emitted=with_out,
                                      units={"qa_records": len(recs)}, sampled=bool(params.sample),
-                                     declared=len(census.get("declared_ids", [])))
+                                     duplicates=int(census.get("dups", 0)), declared=len(census.get("declared_ids", [])))
     led = meas.get("ingest.ledger") if isinstance(meas.get("ingest.ledger"), dict) else {}
     if led and led.get("records_without_output") != meas.get("ingest.qa_records_without_output"):
         probs.append(f"ingest.ledger_closure: ③ records_without_output {led.get('records_without_output')} ≠ "
@@ -545,9 +554,10 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
                          f"{census.get('errors', 0)}")
     if wo != census["without"]:
         probs.append(f"ingest.qa_record_closure: qa_records_without_output {wo} ≠ 원천에서 다시 센 값 {census['without']}")
-    if with_out + perr + stubs + hist + oos + ro + (lang or 0) + (wo or 0) + declared != records or meas.get("ingest.records_read") != records:
+    dups = int(census.get("dups", 0))   # 판 17: drop_duplicate_records 로 뺀 중복 레코드(원천을 다시 읽어 센 수)
+    if with_out + perr + stubs + hist + oos + ro + (lang or 0) + (wo or 0) + declared + dups != records or meas.get("ingest.records_read") != records:
         probs.append(f"ingest.qa_record_closure: 낸 레코드 {with_out} + 파싱 실패 {perr} + 스텁 {stubs} + 연혁 판 {hist} "
-                     f"+ 범위 밖 {oos} + 등록만 {ro} + 언어 등록만 {lang or 0} + 아무것도 내지 않음 {wo} + 선언한 제외 {declared} ≠ 원천 레코드 {records}(records_read "
+                     f"+ 범위 밖 {oos} + 등록만 {ro} + 언어 등록만 {lang or 0} + 아무것도 내지 않음 {wo} + 선언한 제외 {declared} + 중복 레코드 {dups} ≠ 원천 레코드 {records}(records_read "
                      f"{meas.get('ingest.records_read')})")
 
 
@@ -635,6 +645,12 @@ def _markers_indep(adapter: str, r: dict[str, Any]) -> set[str]:
                 break
     if adapter == "json_qa_records" and r["kind"] == "free" and "label_id" in src and src.get("task") == "yes_no" and isinstance(a.get("text"), str) and a["text"].strip():
         out.add("polarity_undetermined")   # 예/아니오 과제 파일의 free 기록 = 극성을 못 정한 것(boolean 이었으면 kind 가 boolean)
+    if adapter == "dialogue_records" and r["kind"] == "dialogue" and r["metadata"]["subset"] == "session_dialog":   # 판 17: 빈 발화를 건너뛰면 원천 차례 turn 에 빈자리가 남음
+        by_sess: dict[Any, list[int]] = {}
+        for m in msgs:
+            by_sess.setdefault(m.get("session"), []).append(m.get("turn"))
+        if any(t != list(range(1, len(t) + 1)) for t in by_sess.values()):
+            out.add("empty_message_dropped")
     if adapter == "nemotron_safety":
         ps, rs = src.get("prompt_label_source"), src.get("response_label_source")
         if src.get("reconstruction_id_if_redacted") is not None or p.get("question") is None:

@@ -24,17 +24,25 @@ def test_same_input_twice_gives_same_content_ids_and_rerun_reuses(recipe, tmp_pa
     corpus = X.put(tmp_path / "corpus", build(recipe))
     a = X.ok(X.run(recipe, key, corpus, sample=pre, tag="a"))
     b = X.ok(X.run(recipe, key, corpus, sample=pre, tag="b"))
-    assert set(a.arts) == {"raw", "text", "qa"} and X.content_ids(a) == X.content_ids(b), "같은 입력을 두 번 돌렸더니 content_id 가 다름(결정적이지 않음)"
+    assert set(a.arts) == {"raw", "text", "qa"} and X.content_ids(a) == X.content_ids(b), (
+        "같은 입력을 두 번 돌렸더니 content_id 가 다름(결정적이지 않음)"
+    )
     again = X.ok(X.run(recipe, key, corpus, sample=pre, out=a.out, tag="a2"))
     assert "재사용 3/3(새로 만든 것 없음)" in again.proc.stdout, again.proc.stdout[-600:]
     assert X.content_ids(again) == X.content_ids(a)
 
 
-@pytest.mark.parametrize("key", ["aihub_civil", "aihub_tech_multisession", "aihub_national_archives"])
+@pytest.mark.parametrize(
+    "key", ["aihub_civil", "aihub_tech_multisession", "aihub_national_archives"]
+)
 def test_tiny_sample_says_its_full_run_estimate_is_not_reliable(recipe, tmp_path, key):
     """읽은 행이 1000 에 못 미치는 표본의 전체 실행 예상은 「믿기 어렵습니다」(한 파일 = 한 행인 원천의 `files:N` 표본이 특히 — D2-0276). status.sample.json 의 run_estimate.reliable 도 거짓."""
     build, pre = CASES[key]
     r = X.ok(X.run(recipe, key, X.put(tmp_path / "corpus", build(recipe)), sample=pre))
-    st = json.loads((r.out / "_runs" / "register" / key / "status.sample.json").read_text(encoding="utf-8"))
-    assert st["run_estimate"]["reliable"] is False and st["run_estimate"]["wall_seconds"] is not None
+    st = json.loads(
+        (r.out / "_runs" / "register" / key / "status.sample.json").read_text(encoding="utf-8")
+    )
+    assert (
+        st["run_estimate"]["reliable"] is False and st["run_estimate"]["wall_seconds"] is not None
+    )
     assert "믿기 어렵습니다" in r.proc.stdout, r.proc.stdout[-500:]

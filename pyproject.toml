@@ -4,7 +4,8 @@
 members = ["packages/*", "tools/ingest", "tools/pdf2md", "tools/hwp2md", "tools/pbench", "tools/prep", "tools/derive", "tools/mix", "tools/ckpt", "tools/cpt", "tools/eval"]
 
 [tool.uv]
-# 설계는 Python 3.12(environments 를 3.12 로 좁히는 것은 이미지 고정 때). 지금 개발 기계는 3.14 로 돈다.
+# 이 작업 공간(데이터 처리 도구·pmodel)의 파이썬 = 3.14 고정(사람 결정 D2-0289 ① — 이 서버 3.14.6; 옛 문구 「설계는 3.12」를 대체). PDF 엔진·GPU 학습 환경은 별도 3.12(README 표). 재사용 열쇠(derivation_key)에 파이썬 앞 두 자리·zstandard·pyarrow 판이
+# 들어가므로 판이 다르면 같은 내용도 다시 계산(README 머리). GPU 학습 환경 envs/train-hf 는 별도 이미지(이 고정 밖). requires-python 을 좁히는 일은 다음 구현 커밋(spine.md §5.21).
 required-version = ">=0.5"
 # mix 의 tokenizers==0.23.2(docs/design/vertical-slice.md §A2·§A8)가 끌어오는 hf-xet 은 오프라인 lock 에서 3.14 용(cp314t) 휠 메타데이터를 찾다 실패한다
 # (uv 캐시엔 cp38-abi3 메타만 — train-hf 이미지 lock 과 같은 1.7.0). 판을 train-hf 와 같게 묶고 메타데이터를 선언한다(hf-xet 1.7.0 은 필수 의존 없음).

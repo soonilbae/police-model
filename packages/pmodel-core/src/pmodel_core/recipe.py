@@ -4,10 +4,11 @@
 spine 이 넣은 키만 origin 에. run_key 에는 실행기·호스트·경로·시간·env·accept-risk·토큰·게이트를 넣지 않는다."""
 from __future__ import annotations
 
+import copy
 import difflib
 import hashlib
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -110,7 +111,37 @@ def _leaves(d: Any, at: str, tag: str) -> dict[str, str]:
     return {k2: v2 for k, v in d.items() for k2, v2 in _leaves(v, f"{at}.{k}" if at else str(k), tag).items()}
 
 
-def merge_config(base: Mapping, local: Mapping) -> tuple[dict, dict[str, str]]:
+def combine_config(parts: Sequence[tuple[str, Mapping]]) -> tuple[dict, dict[str, str], list[tuple[str, str, str]]]:
+    """`config.yaml` ⊕ `config/*.yaml`(이름 순) 깊이 합침 — 순수 함수(ingest shim 이 같은 규칙의 사본을 씀, ingest.md §22.1). parts = [(파일 이름, 문서)].
+    매핑끼리는 재귀(키 집합이 겹치지 않을 때만), 그 밖이 두 파일에 있으면 겹침. → (합친 설정, 잎 점 경로 → `config:<파일>`, [(점 경로, 먼저 파일, 나중 파일)])."""
+    merged, where, dups = {}, {}, []
+
+    def go(dst: dict, src: Mapping, at: str, name: str) -> None:
+        for k, v in src.items():
+            p = f"{at}.{k}" if at else str(k)
+            if k not in dst:
+                dst[k] = copy.deepcopy(v)
+                where.update(_leaves(v, p, f"config:{name}"))
+            elif isinstance(dst[k], dict) and isinstance(v, Mapping):
+                go(dst[k], v, p, name)
+            else:
+                dups.append((p, next((w for q, w in where.items() if q == p or q.startswith(p + ".")), "?").removeprefix("config:"), name))
+
+    for name, doc in parts:
+        go(merged, doc or {}, "", name)
+    return merged, where, dups
+
+
+def read_base_config(rdir: Path) -> dict:
+    """`config.yaml` ⊕ `config/*.yaml`(config.local 제외) 합친 값 — 설정 파일을 직접 읽는 도구·시험·스크립트용(겹치면 ConfigError)."""
+    parts = [(p.name, _read(p, "yaml")) for p in (rdir / "config.yaml", *sorted((rdir / "config").glob("*.yaml"))) if p.is_file()]
+    merged, _, dups = combine_config(parts)
+    if dups:
+        raise ConfigError(f"설정 키 {dups[0][0]} 가 {dups[0][1]} 와 {dups[0][2]} 두 파일에 있음")
+    return merged
+
+
+def merge_config(base: Mapping, local: Mapping, base_origin: Mapping[str, str] | None = None) -> tuple[dict, dict[str, str]]:
     """config.local.yaml 은 config.yaml 에 있는 키의 값만 바꾼다(dict 는 재귀, list·스칼라는 치환, `~키` 삭제 없음).
     돌려주는 origin = 잎 점 경로 → `config` | `config_local`."""
     origin: dict[str, str] = {}
@@ -137,7 +168,7 @@ def merge_config(base: Mapping, local: Mapping) -> tuple[dict, dict[str, str]]:
     merged = go(base or {}, local or {}, "")
     if probs:
         raise RecipeError(probs)
-    return merged, origin
+    return merged, {k: (base_origin or {}).get(k, v) if v == "config" else v for k, v in origin.items()}      # 잎의 파일 이름은 logs 용(plan.origin 은 그대로 config)
 
 
 def _recipe_problems(doc: Any, where: str, tools: Mapping, cfg: Mapping | None = None) -> list[Problem]:
@@ -217,6 +248,8 @@ def load_bundle(settings: config.Settings, *, recipe: str | None = None) -> Reci
              "sources": rdir / "sources.toml", "gates": rdir / "gates.toml"}
     if not files["recipe"].is_file():
         raise _bad(f"레시피가 없음: {files['recipe']}", "pmodel.toml recipe")
+    for p in sorted((rdir / "config").glob("*.yaml")):      # 나눈 설정 — `config/` 밖의 다른 yaml 은 읽지 않음(ingest.md §22.1)
+        files[f"config/{p.name}"] = p
     docs = {k: (_read(p, "toml" if p.suffix == ".toml" else "yaml") if p.is_file() else {}) for k, p in files.items()}
     if bad := [Problem("config_invalid" if n.startswith("config") else "recipe_invalid", f"키 {k!r} 가 문자열이 아님 — YAML 1.1 은 on·off·yes·no 를 참·거짓으로 읽음(따옴표로 감쌈)",
                        f"{files[n]} {at}", NXT) for n, d in docs.items() for at, k in _nonstr_keys(d, "")]:
@@ -225,7 +258,10 @@ def load_bundle(settings: config.Settings, *, recipe: str | None = None) -> Reci
     if old := [p for k, d in docs.items() if isinstance(d, Mapping)
                for p in outdated.check(d, scope="config" if k.startswith("config") else k, where=str(files[k]), rules=rules)]:
         raise outdated.OutdatedKeyError(old)
-    cfg, origin = merge_config(docs["config"], docs["config_local"])                # ②
+    base, base_origin, dups = combine_config([("config.yaml", docs["config"]), *((k[7:], d) for k, d in docs.items() if k.startswith("config/"))])
+    if dups:
+        raise RecipeError([Problem("config_duplicate_key", f"설정 키 {p} 가 {a} 와 {b} 두 파일에 있음", f"{rdir}/config/{b}", NXT) for p, a, b in dups])
+    cfg, origin = merge_config(base, docs["config_local"], base_origin)             # ②
     tools: dict[str, spec.ToolDecl] = {}
     types = spec.default_registry()
     for st in (docs["recipe"].get("stages") or {}).values() if isinstance(docs["recipe"], Mapping) else ():

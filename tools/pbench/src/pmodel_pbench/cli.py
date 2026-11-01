@@ -20,12 +20,13 @@ from . import _frame as F
 from . import checks as C
 from . import holdout as H
 from . import norm as N
+from . import study as S
 from . import toolspec
 from . import units as U
 from ._vendor import manifest as M
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, HoldoutParams, IdsParams
+from .params import CACHE_IGNORE, HOLDOUT_CACHE_IGNORE, HoldoutParams, IdsParams, dump
 
 DEFAULT_NAMES = {
     "id_registry": "id-registry-v0",
@@ -98,28 +99,69 @@ def run_ids(
         )
         for i, r in enumerate(p.qa)
     ]
+    dins = [
+        F.load_input(
+            out,
+            f"qa_domain[{i}]",
+            r.model_dump(),
+            expect_type=C.QA_TYPE,
+            consumer_is_sample=p.limit is not None,
+        )
+        for i, r in enumerate(p.qa_domain)
+    ]
+    ctl = [
+        F.load_input(
+            out,
+            role,
+            ref.model_dump(),
+            expect_type="id_registry",
+            consumer_is_sample=p.limit is not None,
+        )
+        for role, ref in (("registry_prior", p.registry_prior), ("registry_eval", p.registry_eval))
+        if ref is not None
+    ]
     body = F.resolved_body(
         role="id_registry",
         command="ids",
-        params=p.model_dump(mode="json"),
+        params=dump(p),
         cache_ignore=CACHE_IGNORE,
     )
-    parents = [{"role": "text", "content_id": x.content_id} for x in ins] + [
-        {"role": "qa", "content_id": x.content_id} for x in qins
-    ]
+    parents = (
+        [{"role": "text", "content_id": x.content_id} for x in ins]
+        + [{"role": "qa", "content_id": x.content_id} for x in qins]
+        + [{"role": "qa_domain", "content_id": x.content_id} for x in dins]
+        + [{"role": x.role, "content_id": x.content_id} for x in ctl]
+    )
     key = F.derivation_key(body, parents)
     name = _name(bundle, "id_registry")
     hit = F.cached(out, key, name)
     if hit is not None:
         return {"id_registry": hit.relative_to(out).as_posix(), "cached": {"id_registry": True}}
     per_input, sources, qa = U.read_inputs(ins, qins)
-    res = U.build(per_input, sources, p, qa)
-    header = U.registry_header(p, ins + qins, sources, res.counts)
+    prior_merged: int | None = None
+    if dins:
+        wanted = (
+            {d.dup_group for docs in per_input for d in docs if d.dup_group and not d.excluded}
+            if "context_hash" in p.regroup_keys
+            else None
+        )
+        dom = S.read_inputs(dins, out, wanted, S.count_keys_of(p))
+        for recs in dom:
+            sources += sorted({r.source for r in recs})
+        res = S.build(per_input, sources, p, dom)
+    else:
+        res = U.build(per_input, sources, p, qa)
+    prior = next((x for x in ctl if x.role == "registry_prior"), None)
+    if (
+        prior is not None and p.limit is None
+    ):  # 표본은 옛 단위를 다 못 만들 수 있어 품음을 보지 않음(전체 실행에서만)
+        _bad, prior_merged = S.prior_check(list(F.iter_shards(prior.dir / "units")), res.units)
+    header = U.registry_header(p, ins + qins + dins, sources, res.counts)
     measures = _measures(
         t0,
-        {**res.measures, "pbench.ledger": res.ledger},
+        {**res.measures, "pbench.ledger": res.ledger, "pbench.prior_groups_merged": prior_merged},
         res.sample,
-        ins + qins,
+        ins + qins + dins,
         "단위",
         fixed_at=res.fixed_at,
         fixed_rss_mb=res.fixed_rss_mb,
@@ -137,7 +179,7 @@ def run_ids(
         parents,
         F.rights_min([]),
         write,
-        lambda d: C.post_ids(d, out, ins + qins, p),
+        lambda d: C.post_ids(d, out, ins + qins + dins + ctl, p),
         key=key,
     )
     final = F.commit(
@@ -253,7 +295,7 @@ def run_holdout(
             return C.post_suite(d, out, tier, built, p, pool, seed_tiers)
 
         body = F.resolved_body(
-            role=role, command="holdout", params=params, cache_ignore=CACHE_IGNORE
+            role=role, command="holdout", params=params, cache_ignore=HOLDOUT_CACHE_IGNORE
         )
         outcomes.append(
             F.Outcome(role, "eval_suite", _name(bundle, role), body, parents, rights, write, post)
@@ -278,7 +320,7 @@ def run_holdout(
         )
 
     body = F.resolved_body(
-        role="blocklist", command="holdout", params=params, cache_ignore=CACHE_IGNORE
+        role="blocklist", command="holdout", params=params, cache_ignore=HOLDOUT_CACHE_IGNORE
     )
     outcomes.append(
         F.Outcome(
@@ -332,11 +374,36 @@ def _dev_postcheck(args: list[str]) -> int:
     return 0 if not found else 1
 
 
+def _precheck_with_name(argv: list[str] | None) -> Any:
+    """precheck 에 이 실행의 산출물 이름(꾸러미 outputs.id_registry)을 건넴 — 전체 실행 승인의 표본을 같은 이름 아래에서 찾는 데 씀.
+    공유 틀(_frame.run_protocol)은 precheck(명령, params, 출력 루트) 셋만 넘기므로 꾸러미는 명령 줄의 --params 에서 다시 읽는다."""
+    args = list(sys.argv[1:] if argv is None else argv)
+
+    def pre(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
+        path = next(
+            (
+                a.split("=", 1)[1] if a.startswith("--params=") else args[i + 1]
+                for i, a in enumerate(args)
+                if a.startswith("--params=") or (a == "--params" and i + 1 < len(args))
+            ),
+            None,
+        )
+        name = None
+        if path is not None:
+            try:
+                name = _name(F.read_json(Path(path)), "id_registry")
+            except (OSError, ValueError):
+                name = None
+        return C.precheck(command, raw, out, name)
+
+    return pre
+
+
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
         commands={"ids": run_ids, "holdout": run_holdout},
-        precheck=C.precheck,
+        precheck=_precheck_with_name(argv),
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},
     )

@@ -48,9 +48,7 @@ def from_tool_toml(text: str) -> dict[str, Any]:
 
 
 MEASURES_MEANING: dict[str, Any] = {
-    "값의_뜻": [
-        "이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6"
-    ],
+    "값의_뜻": ["이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6"],
     "names": {
         "pdf2md.ledger": "§4 손실 장부",
         "pdf2md.file_classes": "",
@@ -84,6 +82,6 @@ MEASURES_MEANING: dict[str, Any] = {
         "pdf2md.extrapolated_full": "같은 조건에서만 값",
         "pdf2md.wall_seconds": "",
         "pdf2md.peak_rss_mb": "최대 상주 메모리(MB) = 본 프로세스 + 잴 때까지 끝나 거둔 하위 프로세스(문서 풀 일꾼 등) 가운데 가장 큰 하나의 ru_maxrss 합. 엔진 프로세스가 살아 있을 때 재므로 엔진(GPU 추론) 메모리는 들지 않음, 동시 일꾼의 합도 아님. 동시 일꾼 수는 logs/run_context.json 의 params_ignored(document_pool_workers·max_concurrent_documents). 메모리 외삽 규칙은 별건(H12)",
-        "pdf2md.gpu_seconds": ""
-    }
+        "pdf2md.gpu_seconds": "",
+    },
 }  # GENERATED

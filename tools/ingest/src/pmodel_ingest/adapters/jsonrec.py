@@ -283,11 +283,17 @@ def body_of(shape: str, row: dict[str, Any]) -> str | None:
     return v
 
 
-def is_title_case(row: dict[str, Any]) -> bool:
-    """위키문헌 판결 제목 문서인가(§11.6 ⑪) — data_institution = 위키문헌 이고 data_title 이 사건번호 꼴."""
+CONSTITUTIONAL_CASE = re.compile(r"^\d{2,4}헌")   # 헌법재판소 사건부호는 「헌」 으로 시작(헌가·헌나·헌다·헌라·헌마·헌바·헌사·헌아)
+
+
+def is_title_case(row: dict[str, Any], scope: str | None = None) -> bool:
+    """위키문헌 판결 제목 문서인가(§11.6 ⑪) — data_institution = 위키문헌 이고 data_title 이 사건번호 꼴.
+    scope = court_only 면 헌법재판소 결정(사건부호 「헌」)은 거르지 않음(판 17 ingest.md §22.4 ③ — 판례 원천과 겹치는 것은 법원 판결뿐). None = 지금 동작(전부 거름)."""
     inst, title = row.get("data_institution"), row.get("data_title")
-    return (isinstance(inst, str) and H.nfc(inst).strip() == WIKI_INSTITUTION and isinstance(title, str)
-            and TITLE_CASE.match(H.nfc(title).strip()) is not None)
+    if not (isinstance(inst, str) and H.nfc(inst).strip() == WIKI_INSTITUTION and isinstance(title, str)
+            and TITLE_CASE.match(H.nfc(title).strip()) is not None):
+        return False
+    return not (scope == "court_only" and CONSTITUTIONAL_CASE.match(H.nfc(title).strip()) is not None)
 
 
 def text_hash(text: str) -> int:
@@ -312,11 +318,11 @@ def src_of(shape: str, row: dict[str, Any], id_fields: list[tuple[str, bool]], s
 
 
 def build_doc(*, source: str, shape: str, row: dict[str, Any], doc_kind: str, id_fields: list[tuple[str, bool]],
-              subset: str | None) -> tuple[DocOut | None, str | None]:
+              subset: str | None, title_scope: str | None = None) -> tuple[DocOut | None, str | None]:
     """레코드 하나 → (문서 | None, 안 낸 사유 | None). 사유: blank(본문이 공백뿐·없음) · title_case(위키문헌 판결 제목, §11.6 ⑪).
     형식이 틀리면 RowError(records_parse_error 로 셈). 방언 raw — 원천 문자열의 NFC 그대로(§14.2 ⑤)."""
     body = body_of(shape, row)
-    if shape == "info_list_contents" and is_title_case(row):
+    if shape == "info_list_contents" and is_title_case(row, title_scope):
         return None, "title_case"
     if not H.nonblank(body):
         return None, "blank"

@@ -23,7 +23,38 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 SCREEN = ROOT / "scripts/research/2026-10-15_doc_screen"
-TAXONOMY = ROOT / "corpus/policecorpus/config/taxonomy.yaml"
+
+
+def corpus_dir() -> Path:
+    """원천 corpus 자리 — env PMODEL_CORPUS, 없으면 pmodel.toml 의 corpus_dir(상대경로는 pmodel.toml 기준), 그것도 없으면 <repo>/corpus."""
+    import os
+    import tomllib
+
+    if env := os.environ.get("PMODEL_CORPUS", "").strip():
+        return Path(env).expanduser()
+    cfg = ROOT / "pmodel.toml"
+    if cfg.is_file():
+        v = tomllib.loads(cfg.read_text(encoding="utf-8")).get("corpus_dir")
+        if isinstance(v, str) and v.strip():
+            p = Path(v).expanduser()
+            return p if p.is_absolute() else (cfg.parent / p)
+    return ROOT / "corpus"
+
+
+TAXONOMY = corpus_dir() / "policecorpus/config/taxonomy.yaml"
+
+
+def require_taxonomy() -> Path:
+    """분류표(git 밖 원천 자료)가 없으면 이유를 적고 건너뜀(시험 안에서만 부름)."""
+    if not TAXONOMY.is_file():
+        import pytest
+
+        pytest.skip(
+            f"분류표 없음 — {TAXONOMY} (원천 corpus 가 있는 기계에서만 돎: pmodel.toml 의 corpus_dir)"
+        )
+    return TAXONOMY
+
+
 #: 원 스크립트 경로(§13.4 ⑤) — 시험이 「원 스크립트가 있는가」를 볼 때 씀
 ORIGINALS = (SCREEN / "lexicon.py", SCREEN / "s4_relevance.py")
 
@@ -69,7 +100,7 @@ def taxonomy_labels() -> dict[str, str]:
     """taxonomy.yaml domains.<키>.label — {키: 이름}(파일 순서)."""
     import yaml
 
-    d = yaml.safe_load(TAXONOMY.read_text(encoding="utf-8"))
+    d = yaml.safe_load(require_taxonomy().read_text(encoding="utf-8"))
     return {k: v["label"] for k, v in d["domains"].items()}
 
 

@@ -8,6 +8,8 @@
     python -m pmodel_pdf2md postcheck --artifact <산출물 디렉터리> --out <output_dir> [--corpus-dir …] [--work-dir …]
     python -m pmodel_pdf2md toolspec [--check | --write | --sync-copies]
     python -m pmodel_pdf2md triage --corpus-dir <corpus_dir> <상대경로 …> [--script ko|latin|other] --params <params.json>
+    python -m pmodel_pdf2md show --artifact <산출물> [--doc <문서 id>] [--png-dir <자리>]   (문서 하나의 본문·원본 쪽 그림 대조)
+    python -m pmodel_pdf2md report --artifacts <산출물 …> [--date YYYY-MM-DD]               (파일럿 대조표 — work/pdf2md-pilot/<날짜>/)
 끝 코드: 0 성공, 1 데이터·계약 실패(postcheck 등), 2 precheck·입력·설정 실패. 표본 실행(sample·limit)은 status.sample.json.
 시험 손잡이(env, 정체성 밖): PMODEL_PDF2MD_CRASH_AFTER=<k> — 이번 실행에서 새 청크 k 개 뒤 끝 코드 75 로 죽음(재개 시험).
 """
@@ -246,7 +248,24 @@ def cmd_triage(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_show(argv: list[str]) -> int:
+    from . import show as SHOW  # noqa: PLC0415 — 개발 명령(그림·압축 해제 의존은 쓸 때만)
+
+    return SHOW.main(argv, repo_root=RUN.REPO_ROOT)
+
+
+def cmd_report(argv: list[str]) -> int:
+    from . import pilot_report as PR  # noqa: PLC0415
+
+    return PR.main(argv, repo_root=RUN.REPO_ROOT)
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["show"]:  # 인자 해석은 각 명령이(spine 이 부르지 않는 개발 명령)
+        return cmd_show(raw[1:])
+    if raw[:1] == ["report"]:
+        return cmd_report(raw[1:])
     ap = argparse.ArgumentParser(
         prog="pmodel_pdf2md",
         description="PDF 텍스트층 → 쪽 정보를 지킨 Markdown(md_docs). 운영자는 `pmodel run convert_pdf` 로 돌립니다"
@@ -322,7 +341,11 @@ def main(argv: list[str] | None = None) -> int:
         help="글자 판정 방식(ko = 한국어, latin = 라틴 문자 언어, other = 그 밖) — 기본 ko",
     )
     tr.add_argument("paths", nargs="+", help="corpus_dir 기준 PDF 상대경로(여럿)")
-    a = ap.parse_args(argv)
+    sub.add_parser(
+        "show", help="문서 하나의 변환 본문·원본 쪽 그림 대조(개발 명령 — `show --help`)"
+    )
+    sub.add_parser("report", help="파일럿 대조표(개발 명령 — `report --help`)")
+    a = ap.parse_args(raw)
     return {
         "convert": cmd_convert,
         "postcheck": cmd_postcheck,

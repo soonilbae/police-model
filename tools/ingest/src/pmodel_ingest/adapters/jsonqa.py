@@ -365,6 +365,7 @@ class Ctx:
     fctx: dict[str, Any]
     subset_hint: str | None = None
     reference_text: str | None = None
+    empty_message: str | None = None   # session_dialog 의 빈 발화 처리 — drop 이면 그 발화만 건너뜀(판 17)
     roles_extra: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -714,6 +715,7 @@ def _session(c: Ctx, row: dict[str, Any]) -> Built:
     metas: list[dict[str, Any]] = []
     docs: dict[str, DocSpec] = {}
     built = Built()
+    dropped = 0
     for si, s in enumerate(row["sessionInfo"]):
         if not isinstance(s, dict) or not isinstance(s.get("dialog"), list):
             raise RowErr("sessionInfo 원소·dialog 모양이 아님")
@@ -724,6 +726,10 @@ def _session(c: Ctx, row: dict[str, Any]) -> Built:
                 raise RowErr("dialog 원소가 객체가 아님")
             text = _s(u.get("utterance"), "utterance")
             if text is None:
+                if c.empty_message == "drop":   # 판 17: 빈 발화만 건너뜀 — 메시지를 싣지 않고(pos 는 실린 메시지로 0 부터), 원천 차례 turn 은 그대로, 표식 empty_message_dropped
+                    built.notes["empty_message_dropped"] += 1
+                    dropped += 1
+                    continue
                 raise RowErr("utterance 가 비었음")
             refs = []
             ctxd = u.get("context") if isinstance(u.get("context"), dict) else {}
@@ -743,8 +749,11 @@ def _session(c: Ctx, row: dict[str, Any]) -> Built:
             msgs.append((u.get("speaker"), text, f"{s.get('sessionID')}:{ti}" if s.get("sessionID") is not None else None))
             metas.append({"session": sess, "turn": ti, "refs": refs,
                           "role": kinds.get(u.get("speaker"), "other")})
+    if dropped and not msgs:
+        raise RowErr("발화가 모두 비었음")
     return _dialogue(c, built, rid, msgs, metas, group=f"{c.source}:multisession:{rid}", subset="session_dialog",
-                     src=_flat({"FileInfo": fi, "multisessionID": rid, "topicInfo": row.get("topicInfo") or {}}, set()), docs=list(docs.values()))
+                     src=_flat({"FileInfo": fi, "multisessionID": rid, "topicInfo": row.get("topicInfo") or {}}, set()), docs=list(docs.values()),
+                     flags={"empty_message_dropped"} if dropped else None)
 
 
 def _ref_texts(v: Any) -> list[str]:
@@ -800,7 +809,7 @@ def _flat_utt(c: Ctx, row: dict[str, Any]) -> Built:
 
 
 def _dialogue(c: Ctx, built: Built, conv_id: str, msgs: list[tuple[Any, Any, str | None]], metas: list[dict[str, Any]], *, group: str,
-              subset: str, src: dict[str, Any], docs: list[DocSpec]) -> Built:
+              subset: str, src: dict[str, Any], docs: list[DocSpec], flags: set[str] | None = None) -> Built:
     out = []
     for pos, ((sp, text, sid), m) in enumerate(zip(msgs, metas, strict=True)):
         sps = sp if isinstance(sp, str) else ""
@@ -811,7 +820,7 @@ def _dialogue(c: Ctx, built: Built, conv_id: str, msgs: list[tuple[Any, Any, str
                      src=src, src_split=c.split, origin_method=c.origin_method, raw_file_id=c.raw_id, raw_sha256=c.raw_sha,
                      context_mode="embedded" if has_doc else "none", origin_model=c.origin_model)
     rec["dialogue"] = {"conversation_id": H.nfc(conv_id), "messages": out}
-    flags: set[str] = set()
+    flags = set(flags or ())
     roles = {m["role"] for m in out}
     if not out or "user" not in roles or "assistant" not in roles:
         built.notes["dialogue_roles_incomplete"] += 1

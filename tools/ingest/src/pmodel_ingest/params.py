@@ -91,7 +91,7 @@ IMPLEMENTED: dict[str, tuple[str, ...]] = {
 CACHE_IGNORE = ("log_level", "num_workers", "full_run_approval")
 #: 계약 판이 **더하기만**일 때(ingest.md §20.3) 새로 더한 파라미터 — 값이 기본값이면 params 해시에서 뺀다(옛 판 run 과 params 가 같게). 판 13 은 새 파라미터가 없어 비어 있음.
 #: 더할 때: 이름을 여기 적고 같은 판에서 tool.toml [compat].compatible_from 의 증거(회귀 시험)를 갖춘다
-ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("augmentation_types_allowed", "record_exclusions", "reference_text")   # 판 14(§19.2): 기본값 null 이면 옛 run 과 params 가 같음
+ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("augmentation_types_allowed", "record_exclusions", "reference_text", "empty_message", "title_case_scope", "drop_duplicate_records")   # 판 14(§19.2): 기본값 null 이면 옛 run 과 params 가 같음
 #: 오프라인 실행 env(spine pmodel_core.config.OFFLINE_ENV 와 같은 값 — 도구는 spine 을 import 하지 않으므로 사본).
 #: ingest 는 네트워크를 쓰지 않지만 실행 중 이 값을 켜 하위 프로세스까지 오프라인으로 돈다(env.offline).
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "UV_OFFLINE": "1",
@@ -354,6 +354,25 @@ class RegisterParams(BaseModel):
         default=None,
         json_schema_extra={"adapters": ["dialogue_records"],
                            "doc": "발화의 참조문(reference_text)을 기록의 refs[].text 로 싣는가 — include = 싣고 exclude_until_rights_confirmed·null = 싣지 않음(제외한 발화 수는 render_stats 에 셈). config qa.knowledge_dialog_reference_text, 계약 판 16 §19.3"},
+    )
+    empty_message: Literal["error", "drop"] | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["dialogue_records"],
+                           "doc": "기술 멀티세션(session_dialog)의 빈 발화 처리 — error·null = 지금 동작(발화 하나가 비면 그 세션 전체가 형식 오류), drop = 빈 발화만 건너뜀"
+                                  "(그 메시지를 싣지 않고 pos 는 실린 메시지로 0 부터 다시, 원천 차례는 turn 에 그대로, 기록에 표식 empty_message_dropped — 표시만; 발화가 하나도 안 남으면 형식 오류). "
+                                  "켜는 것은 사람 결정이라 기본값은 지금 동작이며 params 해시에서 빠짐. 계약 판 17 ingest.md §22.4 ①"},
+    )
+    drop_duplicate_records: bool | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["mrc_paragraphs"],
+                           "doc": "내용이 같은 data[] 레코드의 둘째 이후를 내지 않고 장부 records_excluded.duplicate_record 로 셈(첫 출현이 남음 — 파일 순서 → 레코드 순서). "
+                                  "null·false = 지금 동작(중복 레코드의 문항도 기록으로 나가 id 에 :2…). 켜는 것은 사람 결정이라 기본값은 지금 동작이며 params 해시에서 빠짐. 계약 판 17 ingest.md §22.4 ②"},
+    )
+    title_case_scope: Literal["all", "court_only"] | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["json_records"],
+                           "doc": "위키문헌 판결 제목 문서(사건번호 꼴 제목)를 거르는 범위 — all·null = 지금 동작(전부 거름), court_only = 헌법재판소 결정(사건부호 「헌」)은 거르지 않고 문서로 냄"
+                                  "(거름의 까닭은 판례 원천과의 중복인데 판례 원천은 법원 판결뿐). 켜는 것은 사람 결정이라 기본값은 지금 동작이며 params 해시에서 빠짐. 계약 판 17 ingest.md §22.4 ③"},
     )
     full_run_approval: str | None = Field(
         default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$",

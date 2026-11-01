@@ -188,7 +188,7 @@ def test_t19_cli_ko_declares_the_three_sentences_with_the_declared_fields():
 
 
 def test_t19_shim_row_sample_sentence_has_read_and_total_from_the_measures():
-    """`--sample files:1,rows:2` → 「표본 실행(files:1,rows:2): 읽은 2 / 전체 4 행(고른 파일 1/2개) — 다음 단계 입력으로 못 씀 — …status.sample.json」."""
+    """`--sample files:1,rows:2` → 「표본 실행(files:1,rows:2): 읽은 2 / 전체 4 행(고른 파일 1/2개) — 전체 실행의 입력으로 못 씀(같은 표본 꼴의 다음 단계 표본 입력은 됨) — …status.sample.json」."""
     shape = "files:1,rows:2"
     r = V.ok(W.run_cli("aya", extra=("--sample", shape)), "shim 행 표본")
     read, total, chosen = V.sample_rows(
@@ -211,7 +211,10 @@ def test_t19_shim_row_sample_sentence_has_read_and_total_from_the_measures():
     print("shim 끝 화면 →", [ln for ln in out.splitlines() if "표본 실행" in ln][:1])
     assert want in out, f"표본 끝 문장이 없음. 기대: {want!r}\n실제 끝: {out[-600:]}"
     line = next(ln for ln in out.splitlines() if want in ln)
-    assert "다음 단계 입력으로 못 씀" in line and "status.sample.json" in line, line
+    assert (
+        "전체 실행의 입력으로 못 씀(같은 표본 꼴의 다음 단계 표본 입력은 됨)" in line
+        and "status.sample.json" in line
+    ), line
 
 
 def test_t19_shim_file_sample_uses_the_files_sentence():
@@ -225,9 +228,12 @@ def test_t19_shim_file_sample_uses_the_files_sentence():
     out = _out(r)
     print("shim 파일 표본 끝 화면 →", [ln for ln in out.splitlines() if "표본 실행" in ln][:1])
     assert want in out, f"기대: {want!r}\n실제 끝: {out[-500:]}"
-    assert "읽은 " in want and "전체" not in want
+    row_total = re.compile(
+        r"전체 \d+ 행"
+    )  # 행 문장의 「읽은 N / 전체 M 행」 — 파일 표본 문장에는 없음(새 문구의 「전체 실행」과 다름)
+    assert "읽은 " in want and not row_total.search(want)
     # 행 문장이 섞여 나오지 않음
-    assert "전체" not in "".join(ln for ln in out.splitlines() if "표본 실행" in ln)
+    assert not row_total.search("".join(ln for ln in out.splitlines() if "표본 실행" in ln))
 
 
 def test_t19_full_run_has_no_sample_sentence():
@@ -256,7 +262,11 @@ def test_t19_register_only_sentence_matches_artifacts_zero_documents():
 # ── 끝 화면의 <꼴> 은 친 글자가 아니라 정규형(files|fraction 먼저, rows 나중, 수는 값으로 — ingest.md §15.4·spine.md §5.4, D2-0253 ④) ──
 # (친 글자, 정규형, 같은 뜻의 sample dict) — 정규형·dict 는 이 파일이 손으로 적은 기대값
 CANON_CASES = [
-    ("rows:7,files:1", "files:1,rows:7", {"files": 1, "rows_per_file": 7}),  # 판 12 ⑥: files:2(전부)+rows:7(≥ 최대 4)은 실질 전체 표본이라 승인이 필요 — 일부 파일로
+    (
+        "rows:7,files:1",
+        "files:1,rows:7",
+        {"files": 1, "rows_per_file": 7},
+    ),  # 판 12 ⑥: files:2(전부)+rows:7(≥ 최대 4)은 실질 전체 표본이라 승인이 필요 — 일부 파일로
     ("fraction:0.10,rows:2", "fraction:0.1,rows:2", {"fraction": 0.1, "rows_per_file": 2}),
     ("rows:3,fraction:0.50", "fraction:0.5,rows:3", {"fraction": 0.5, "rows_per_file": 3}),
     ("fraction:0.50", "fraction:0.5", {"fraction": 0.5}),

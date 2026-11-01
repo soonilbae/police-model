@@ -39,7 +39,17 @@ def params(key: str = "bench_kbl", **over: Any) -> dict:
         "qa_extract": "all",
         "id_fields": s.get("id_fields", []),
     }
-    for k in ("qa_id_fields", "origin_method", "origin_model", "review", "origin_parts", "third_party_excerpt", "register_only_subsets", "out_of_scope_subsets", "split_index"):
+    for k in (
+        "qa_id_fields",
+        "origin_method",
+        "origin_model",
+        "review",
+        "origin_parts",
+        "third_party_excerpt",
+        "register_only_subsets",
+        "out_of_scope_subsets",
+        "split_index",
+    ):
         if k in s:
             p[k] = s[k]
     for k, v in over.items():
@@ -47,7 +57,10 @@ def params(key: str = "bench_kbl", **over: Any) -> dict:
             p.pop(k, None)
         else:
             p[k] = v
-    return {"params": p, "source_review": {"source": key, "pending_human_decision": False, "basis": ["가상"]}}
+    return {
+        "params": p,
+        "source_review": {"source": key, "pending_human_decision": False, "basis": ["가상"]},
+    }
 
 
 # ── 파일 쓰기 ──
@@ -103,19 +116,48 @@ def corpus_with(files: dict[str, Any]) -> Path:
 _CACHE: dict[tuple, V.Run] = {}
 
 
-def run(files: dict[str, Any], *, key: str = "bench_kbl", over: dict | None = None, sample: dict | None = None, tag: str = "", src: Path | None = None) -> V.Run:
+def run(
+    files: dict[str, Any],
+    *,
+    key: str = "bench_kbl",
+    over: dict | None = None,
+    sample: dict | None = None,
+    tag: str = "",
+    src: Path | None = None,
+) -> V.Run:
     """합성 파일로 register 한 번(세션 캐시 — 같은 입력은 한 번만)."""
     over = dict(over or {})
     over.setdefault("inputs", sorted({"x/*." + n.rsplit(".", 1)[1] for n in files}))
     over.setdefault("qa_id_fields", [])
     if sample is not None:
         over["sample"] = sample
-    ck = (key, json.dumps({k: [list(map(str, v)) if isinstance(v, tuple) else v for v in (f,)] for k, f in files.items()}, default=str, sort_keys=True), json.dumps(over, sort_keys=True, default=str), tag)
+    ck = (
+        key,
+        json.dumps(
+            {
+                k: [list(map(str, v)) if isinstance(v, tuple) else v for v in (f,)]
+                for k, f in files.items()
+            },
+            default=str,
+            sort_keys=True,
+        ),
+        json.dumps(over, sort_keys=True, default=str),
+        tag,
+    )
     if ck in _CACHE:
         return _CACHE[ck]
     c = corpus_with(files)
     out = V.fresh_dir(f"v13o_{key}") / "out"
-    proc = L._exec(key, c, out, params=params(key, **over), extra=(), src=src or L.src_base(), timeout=300, name="p.json")
+    proc = L._exec(
+        key,
+        c,
+        out,
+        params=params(key, **over),
+        extra=(),
+        src=src or L.src_base(),
+        timeout=300,
+        name="p.json",
+    )
     r = V.Run(key, proc, out, c, V._arts(out, key, sample) if proc.returncode == 0 else {}, [])
     _CACHE[ck] = r
     return r
@@ -151,7 +193,13 @@ def oracle_problems(r: V.Run) -> dict[str, list[str]]:
         rep = A.check_text_jsonl(r.arts["text"], V.TYPES, id_fields=p.get("id_fields") or None)
         out.update({f"text:{k}": v for k, v in rep.items() if v})
     if "qa" in r.arts:
-        rep = Q.check_qa_jsonl(r.arts["qa"], V.TYPES, text_art=r.arts.get("text"), qa_id_fields=p.get("qa_id_fields"), source=r.key)
+        rep = Q.check_qa_jsonl(
+            r.arts["qa"],
+            V.TYPES,
+            text_art=r.arts.get("text"),
+            qa_id_fields=p.get("qa_id_fields"),
+            source=r.key,
+        )
         out.update({f"qa:{k}": v for k, v in rep.items() if v})
     for k, art in r.arts.items():
         probs = R.ledger_problems(G.measures(art).get("ingest.ledger"))

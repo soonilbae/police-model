@@ -30,3 +30,7 @@
 - [project-ingest-v12-chunk-fail-and-full-sample.md](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 제출해야 취소가 섬·실질 전체 표본 거부가 단일 레코드 합성 fixture 를 깸
 - [project-ingest-v14-json-records.md](project-ingest-v14-json-records.md) — 판 14 묶음 A: 새 장부/표본 키가 기존 오라클 44건을 깸(회귀 아님 확인법)·잠금 배선은 config 키 선행·층화 표본 files:4 가 실질 전체·JSON 외삽 과대
 - [project-ingest-v16-qa-dialogue-mrc.md](project-ingest-v16-qa-dialogue-mrc.md) — 판 16 묶음 B: 실표본이 잡은 법령 14파일·151 표 ⑥, 행당 문서 여럿이면 text 부등식 깨짐, 지문 단위 셈, 합성 표본이 문서를 안 고르면 검사가 가림
+- [project-ingest-v17-protocol-bykey.md](project-ingest-v17-protocol-bykey.md) — 판 17: 표본 재실행 시 manifest 옛 키(수렴)로 승인 깨짐→by_key.jsonl, shim 설정 나눔 로더, 새 파라미터 기본 null
+- [project-v18-blocked-points-round.md](project-v18-blocked-points-round.md) — §5.21 회차: 오프라인 uv lock 은 requires-python 변경 시 재해석 실패·EV1 @v3 vs @approved 불일치·MinerU 잠금 자리 박힘
+- [project-pbench-v4-study-registry.md](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 11분 4GB·옛 params 해시 보존·duty_precedent 어휘 시험 충돌
+- [project-pbench-v4-contract-fix-round.md](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공유라 argv 로 이름 전달·status 차이 원인 가리기·params_hash None 버림·TE 변이 앵커 줄 보존

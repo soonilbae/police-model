@@ -611,6 +611,7 @@ stages:
     command: convert
     runs:
       - id: admrul
+        sample_from_config: convert.hwp_pilot.strata   # 「표본 먼저」 안내의 표본 수 = 층 몫(count)의 합(spine.md §5.18.2) — 안내 글자만, 실행 열쇠 밖
         enabled_by: sources.use.admrul
         consumes:
           raw: "art://ingest/admrul-raw@approved"
@@ -717,6 +718,73 @@ stages:
           full_run_approval: convert.pdf_full_run_approval
         outputs:
           md: police-investigation-textbook-md
+      # ── 경찰 문서 3종(2026-11-01 — 표본 → 보고 → 승인 → 전체; 입력은 승인된 ingest 원본 목록, 표본은 표본 잇기) ──
+      - id: police_whitepaper                           # 같은 꼴 — 경찰백서 — 학습 deny·평가 allow 권리가 md 로 그대로(raw 의 권리를 나름)
+        sample_from_config: convert.pdf_pilot.whitepaper   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖)
+        enabled_by: sources.use.police_whitepaper
+        consumes:
+          raw: "art://ingest/police-whitepaper-raw@approved"
+        params_from_config:
+          sample_cap: convert.pdf_pilot.whitepaper            # 승인 없는 표본 실행의 상한 = 이 원천의 파일럿 수(pilot_pdf 와 같은 꼴, D2-0190 ②)
+          engine_version: convert.pdf_engine_version
+          tier: convert.pdf_tier
+          non_text_layer_chars: convert.pdf_non_text_layer_chars
+          respace: convert.respace
+          spacing_detect_word_len: convert.spacing_word_len.detect
+          spacing_fail_word_len: convert.spacing_word_len.fail
+          page_min_chars: convert.pdf_triage.page_min_chars
+          garbled_page_share: convert.pdf_triage.garbled_page_share
+          garbled_file_share: convert.pdf_triage.garbled_file_share
+          hangul_missing_char_ratio: convert.pdf_triage.hangul_missing_char_ratio
+          invisible_ocr_layer: convert.pdf_triage.invisible_ocr_layer
+          vector_path_segments: convert.pdf_triage.vector_path_segments
+          full_run_approval: convert.pdf_full_run_approval_by_source.police_whitepaper   # 원천별 승인 키(옛 원천 승인 값이 넘어오지 않게 — 2026-11-01)
+        outputs:
+          md: police-whitepaper-md
+      - id: police_offense_directive                           # 같은 꼴 — 죄명 예규
+        sample_from_config: convert.pdf_pilot.directive   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖)
+        enabled_by: sources.use.police_offense_directive
+        consumes:
+          raw: "art://ingest/police-offense-directive-raw@approved"
+        params_from_config:
+          sample_cap: convert.pdf_pilot.directive            # 승인 없는 표본 실행의 상한 = 이 원천의 파일럿 수(pilot_pdf 와 같은 꼴, D2-0190 ②)
+          engine_version: convert.pdf_engine_version
+          tier: convert.pdf_tier
+          non_text_layer_chars: convert.pdf_non_text_layer_chars
+          respace: convert.respace
+          spacing_detect_word_len: convert.spacing_word_len.detect
+          spacing_fail_word_len: convert.spacing_word_len.fail
+          page_min_chars: convert.pdf_triage.page_min_chars
+          garbled_page_share: convert.pdf_triage.garbled_page_share
+          garbled_file_share: convert.pdf_triage.garbled_file_share
+          hangul_missing_char_ratio: convert.pdf_triage.hangul_missing_char_ratio
+          invisible_ocr_layer: convert.pdf_triage.invisible_ocr_layer
+          vector_path_segments: convert.pdf_triage.vector_path_segments
+          full_run_approval: convert.pdf_full_run_approval_by_source.police_offense_directive   # 원천별 승인 키(옛 원천 승인 값이 넘어오지 않게 — 2026-11-01)
+        outputs:
+          md: police-offense-directive-md
+      - id: police_journal                           # 같은 꼴 — 경찰 학술지·연구 보고서 60편(KCI 겹침 쪽은 정제에서 뺌 — sources.toml basis_note)
+        sample_from_config: convert.pdf_pilot.journal   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖)
+        enabled_by: sources.use.police_journal
+        consumes:
+          raw: "art://ingest/police-journal-raw@approved"
+        params_from_config:
+          sample_cap: convert.pdf_pilot.journal            # 승인 없는 표본 실행의 상한 = 이 원천의 파일럿 수(pilot_pdf 와 같은 꼴, D2-0190 ②)
+          engine_version: convert.pdf_engine_version
+          tier: convert.pdf_tier
+          non_text_layer_chars: convert.pdf_non_text_layer_chars
+          respace: convert.respace
+          spacing_detect_word_len: convert.spacing_word_len.detect
+          spacing_fail_word_len: convert.spacing_word_len.fail
+          page_min_chars: convert.pdf_triage.page_min_chars
+          garbled_page_share: convert.pdf_triage.garbled_page_share
+          garbled_file_share: convert.pdf_triage.garbled_file_share
+          hangul_missing_char_ratio: convert.pdf_triage.hangul_missing_char_ratio
+          invisible_ocr_layer: convert.pdf_triage.invisible_ocr_layer
+          vector_path_segments: convert.pdf_triage.vector_path_segments
+          full_run_approval: convert.pdf_full_run_approval_by_source.police_journal   # 원천별 승인 키(옛 원천 승인 값이 넘어오지 않게 — 2026-11-01)
+        outputs:
+          md: police-journal-md
   #     - id: admrul                                  # 같은 꼴 — 행정규칙 첨부 PDF(경로 배정 뒤), raw art://ingest/admrul-raw@approved, md: admrul-pdf-md
 
   # ── pilot_pdf: PDF 변환 파일럿(파일럿 입력 방식 — docs/tools/pdf2md.md §0·§5.3, D2-0176·D2-0185) ──
@@ -730,6 +798,7 @@ stages:
     command: convert
     runs:
       - id: kci
+        sample_from_config: convert.pdf_pilot.kci   # 「표본 먼저」 안내의 표본 수 = 이 원천의 고른 목록 행 수(안내 글자만, 실행 열쇠 밖)
         enabled_by: sources.use.kci
         source_entry: kci
         params_from_config:
@@ -752,6 +821,7 @@ stages:
         outputs:
           md: kci-md                                # 이름 규칙(원천 키 _→- + -역할) — 표본 산출물이라 같은 이름의 전체 판과 섞이지 않음
       - id: police_manual
+        sample_from_config: convert.pdf_pilot.manual   # 「표본 먼저」 안내의 표본 수 = 이 원천의 고른 목록 행 수(안내 글자만, 실행 열쇠 밖)
         enabled_by: sources.use.police_manual
         source_entry: police_manual
         params_from_config:
@@ -850,6 +920,31 @@ stages:
           regroup_keys: holdout.regroup_unit
         outputs:
           id_registry: id-registry-eval-v0           # 평가 문항 전부의 id·원천·묶음 — AI Hub 17종·경찰 문서(3종 — DOAJ 는 이번 묶음 밖) 전체 실행 전에 승인(D2-0263, ingest.md §19.5)
+      # ── 연구용 보존 목록(pbench ids 계약 판 4 — docs/tools/pbench.md §17·§17.11·§17.12, D2-0301·0306·0307·0308). 표본 먼저: pmodel run holdout_ids --run study --limit <config holdout.study_sample_limit> ──
+      #   text·시드·법령/판례 규칙 값은 run v0 와 같게(옛 배선 판을 그대로 품는지 postcheck 가 봄). 평가 전용 원천은 받지 않음(평가 목록이 정본 — run eval).
+      #   도메인 문답은 보존 몫이 있는 넷(D2-0306 ① 그 밖 0) + 신뢰성 벤치(쓰임이 평가 전용 — 기록 전부 사유 eval_use; 대상 원천의 정본은 config qa.trustbench_exception.sources 한 곳, §17.12 ⑪).
+      #   ★ 구현 대기(§17.12 「구현자에게」): 같은 사건·같은 지문 문항끼리 잇는 간선. 신뢰성 벤치 문답이 승인되기 전에는 이 run 이 「앞 단계가 먼저」로 막힘.
+      - id: study
+        enabled_by: sources.use.aihub_115              # 다섯 원천 가운데 하나(다섯 다 켜져 있고 승인돼야 입력이 해석됨)
+        sample_from_config: holdout.study_sample_limit   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖)
+        consumes:
+          text: ["art://ingest/law-text@approved", "art://ingest/precedent-text@approved", "art://ingest/admrul-text@approved"]
+          qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
+                      "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
+          registry_prior: "art://pbench/id-registry-v0@approved"        # 품음(postcheck pbench.contains_prior) — 승인 별칭 = 1407d7d087c2(배선 판)
+          registry_eval: "art://pbench/id-registry-eval-v0@approved"    # 겹치지 않음(postcheck pbench.sources_disjoint_from) — 승인 별칭 = 760412bba16d(공용 실행 새 판, D2-0291 ②). 옛 001fb62dd3b3 은 승인 별칭이 아니라 걸리지 않음(D2-0307 ④)
+        params_from_config:
+          time_split_after: holdout.recent_precedent_after
+          item_sampling: holdout.statute_qa_sampling
+          regroup_keys: holdout.regroup_unit
+          source_doc_policy: holdout.source_doc_policy
+          qa_reserve: holdout.qa_reserve
+          duty_precedent_articles: holdout.duty_precedent_articles
+          duty_precedent_max: holdout.duty_precedent_max
+          eval_use_sources: qa.trustbench_exception.sources   # 쓰임이 평가 전용인 원천(사람 결정 D2-0095 — 정본 한 곳)
+          full_run_approval: holdout.study_full_run_approval   # 전체 실행 승인(D2-NNNN@<표본 id 12자> — null 이면 --limit 없는 실행을 도구가 거부)
+        outputs:
+          id_registry: id-registry-study-v0          # 연구용 보존 목록(registry.json purpose = study). 정제·파생·혼합이 받는 일은 그 단계의 판 올림(P2 — D2-0307 ②)
 
   clean:
     tool: prep

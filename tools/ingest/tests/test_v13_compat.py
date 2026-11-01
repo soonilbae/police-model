@@ -33,10 +33,17 @@ def _tool() -> dict:
 @pytest.fixture(scope="module")
 def baseline_src(tmp_path_factory) -> Path:
     base = tmp_path_factory.mktemp("baseline12")
-    p = subprocess.run(f"git -C {ROOT} archive {BASELINE_COMMIT} tools/ingest/src | tar -x -C {base}", shell=True, capture_output=True, text=True)
+    p = subprocess.run(
+        f"git -C {ROOT} archive {BASELINE_COMMIT} tools/ingest/src | tar -x -C {base}",
+        shell=True,
+        capture_output=True,
+        text=True,
+    )
     if p.returncode != 0 or not (base / "tools/ingest/src/pmodel_ingest").is_dir():
         pytest.skip(f"기준 커밋 {BASELINE_COMMIT} 의 소스를 꺼내지 못함: {p.stderr[-200:]}")
-    assert "CONTRACT_VERSION = 12" in (base / "tools/ingest/src/pmodel_ingest/register.py").read_text(encoding="utf-8"), "기준 소스가 판 12 가 아님"
+    assert "CONTRACT_VERSION = 12" in (
+        base / "tools/ingest/src/pmodel_ingest/register.py"
+    ).read_text(encoding="utf-8"), "기준 소스가 판 12 가 아님"
     return base / "tools/ingest/src"
 
 
@@ -45,7 +52,9 @@ def test_compat_declaration_is_backed_by_the_regression_baseline():
     t = _tool()
     cf, cv = t["compat"]["compatible_from"], t["tool"]["contract_version"]
     assert cf <= cv
-    assert cf >= BASELINE_VERSION, f"compatible_from={cf} 을 {BASELINE_VERSION} 보다 낮게 적으려면 그 판의 산출 바이트 증거(회귀 시험의 기준 커밋)가 더 옛 판이어야 한다"
+    assert cf >= BASELINE_VERSION, (
+        f"compatible_from={cf} 을 {BASELINE_VERSION} 보다 낮게 적으려면 그 판의 산출 바이트 증거(회귀 시험의 기준 커밋)가 더 옛 판이어야 한다"
+    )
 
 
 def test_measure_since_copy_matches_tool_toml_and_selects_names_by_version():
@@ -56,8 +65,11 @@ def test_measure_since_copy_matches_tool_toml_and_selects_names_by_version():
     since = t["measures"]["since"]
     assert dict(MEASURES_MEANING["since"]) == since, "meaning.py 사본과 tool.toml since 가 다름"
     names = set(t["measures"]["names"])
-    assert set(since) <= names and all(isinstance(v, int) and 1 <= v <= t["tool"]["contract_version"] for v in since.values())
+    assert set(since) <= names and all(
+        isinstance(v, int) and 1 <= v <= t["tool"]["contract_version"] for v in since.values()
+    )
     assert set(NEW_MEASURES) <= set(since) and all(since[n] == 13 for n in NEW_MEASURES)
+
     # 판마다 그 판까지 생긴 이름만(since 없는 이름은 처음부터) — 선언의 since 에서 따로 셈
     def want(v):
         return {n for n in names if since.get(n, 0) <= v}
@@ -93,7 +105,9 @@ def test_real_version_12_artifacts_pass_the_version_13_standalone_postcheck(base
         probs = _recheck(d, corp)
         print(key, kind, "→", probs[:2])
         assert not probs, f"{key}-{kind}: 판 12 산출물이 판 13 재검사에서 실패: {probs[:3]}"
-        assert not any(n in json.loads((d / "measures.json").read_text(encoding="utf-8")) for n in NEW_MEASURES), "전제: 판 12 산출물에는 새 measure 가 없다"
+        assert not any(
+            n in json.loads((d / "measures.json").read_text(encoding="utf-8")) for n in NEW_MEASURES
+        ), "전제: 판 12 산출물에는 새 measure 가 없다"
 
 
 def test_negative_control_version_13_artifact_without_the_new_measures_fails(tmp_path):
@@ -126,7 +140,9 @@ def test_version_12_artifact_carrying_a_version_13_name_is_flagged_as_undeclared
     me = json.loads(mp.read_text(encoding="utf-8"))
     me["ingest.json_repairs"] = None
     mp.write_text(json.dumps(me, ensure_ascii=False), encoding="utf-8")
-    assert any("measures_present" in p for p in _recheck(arts["qa"], corp)), "판 12 인데 판 13 의 이름을 가진 산출물은 선언 밖이다"
+    assert any("measures_present" in p for p in _recheck(arts["qa"], corp)), (
+        "판 12 인데 판 13 의 이름을 가진 산출물은 선언 밖이다"
+    )
 
 
 # ═══════════════════ 새 파라미터 기본값은 해시에서 빠짐 ═══════════════════
@@ -142,15 +158,21 @@ def test_added_param_with_default_value_is_omitted_from_the_hash_payload(monkeyp
 
     # 선언된 목록(판 14·15 가 더한 파라미터)은 실제 파라미터 이름이고 기본값이 있어야 한다. 규칙 자체는 합성으로 목록에 넣어 시험한다(language_script_subsets 의 기본값은 빈 목록)
     fields = P.RegisterParams.model_fields
-    assert all(k in fields and not fields[k].is_required() for k in P.ADDED_PARAMS_OMIT_IF_DEFAULT), P.ADDED_PARAMS_OMIT_IF_DEFAULT
+    assert all(
+        k in fields and not fields[k].is_required() for k in P.ADDED_PARAMS_OMIT_IF_DEFAULT
+    ), P.ADDED_PARAMS_OMIT_IF_DEFAULT
     real = P.ADDED_PARAMS_OMIT_IF_DEFAULT
-    assert "language_script_subsets" not in real, "판 12 에서 더한 파라미터는 목록 밖(판 12 산출물 해시에 이미 들어 있음)"
+    assert "language_script_subsets" not in real, (
+        "판 12 에서 더한 파라미터는 목록 밖(판 12 산출물 해시에 이미 들어 있음)"
+    )
     base_h = _params().hashed()
     assert "language_script_subsets" in base_h, "대조: 목록이 비면 기본값도 해시 재료에 든다"
     monkeypatch.setattr(P, "ADDED_PARAMS_OMIT_IF_DEFAULT", (*real, "language_script_subsets"))
     omitted = _params().hashed()
     assert "language_script_subsets" not in omitted, "기본값이면 해시 재료에서 빠져야 함"
-    assert {k: v for k, v in base_h.items() if k != "language_script_subsets"} == omitted, "그 밖 키는 그대로"
+    assert {k: v for k, v in base_h.items() if k != "language_script_subsets"} == omitted, (
+        "그 밖 키는 그대로"
+    )
     nondefault = _params(language_script_subsets=["tulu_x"], languages_allowed=["kor"]).hashed()
     assert nondefault["language_script_subsets"] == ["tulu_x"], "기본값이 아니면 해시 재료에 든다"
     assert _params().hashed() == omitted
@@ -185,7 +207,16 @@ def compare_runs(a: dict[str, Path], b: dict[str, Path]) -> list[str]:
     return bad
 
 
-HF_KEYS = ["hf_fineweb2_kor", "hf_dolly15k", "hf_aya", "hf_oasst2", "hf_square", "hf_nemotron_safety_ko", "hf_smoltalk2_qwen3", "hf_stack_edu"]
+HF_KEYS = [
+    "hf_fineweb2_kor",
+    "hf_dolly15k",
+    "hf_aya",
+    "hf_oasst2",
+    "hf_square",
+    "hf_nemotron_safety_ko",
+    "hf_smoltalk2_qwen3",
+    "hf_stack_edu",
+]
 
 
 @pytest.mark.parametrize("key", HF_KEYS)
@@ -219,9 +250,28 @@ def test_b12_old_qa_adapters_payload_bytes_equal_version_12(baseline_src, tmp_pa
 
 def test_b12_law_family_payload_bytes_equal_version_12(baseline_src, synth_corpus, tmp_path):
     runs = {}
+    import ingest_v3_lib as V3
+
+    rec = V3.copy_recipe(
+        tmp_path / "recipe", single_config=True
+    )  # 판 12 옛 shim 은 나눈 설정(config/*.yaml)을 못 읽음 — 합쳐 한 파일로 쓴 사본
     for tag, src in (("old", baseline_src), ("new", L.src_base())):
         out = tmp_path / f"out_{tag}"
-        r = G.run_register(synth_corpus, out, tmp_path / f"work_{tag}", src=src)
+        args = [
+            "--recipe",
+            str(rec),
+            "--out",
+            str(out),
+            "--source",
+            "law",
+            "--source",
+            "precedent",
+            "--source",
+            "admrul",
+        ]
+        r = G.run_register(
+            synth_corpus, out, tmp_path / f"work_{tag}", recipe=rec, args=args, src=src
+        )
         assert r.returncode == 0, f"{tag}: {r.stdout[-600:]}{r.stderr[-400:]}"
         runs[tag] = {f"{n}": v[0] for n, v in G.find_artifacts(out).items()}
     bad = compare_runs(runs["old"], runs["new"])
@@ -233,11 +283,23 @@ def test_b12_contract_version_is_the_only_declared_difference_in_the_manifest(ba
     mans = {}
     for tag, src in (("old", baseline_src), ("new", L.src_base())):
         out = V.fresh_dir(f"b12m_{tag}") / "out"
-        assert L.run_qa("hf_dolly15k", corp, out, params=V.MK.params("hf_dolly15k"), src=src).returncode == 0
+        assert (
+            L.run_qa(
+                "hf_dolly15k", corp, out, params=V.MK.params("hf_dolly15k"), src=src
+            ).returncode
+            == 0
+        )
         mans[tag] = G.manifest(V._arts(out, "hf_dolly15k")["qa"])
-    assert (mans["old"]["contract_version"], mans["new"]["contract_version"]) == (12, _tool()["tool"]["contract_version"])
-    assert mans["old"]["derivation_key"] != mans["new"]["derivation_key"], "정체(키)는 엄격하게 그대로 달라진다 — 호환은 키가 아니라 재검사·상태 쪽"
-    assert mans["old"]["params_hash"] == mans["new"]["params_hash"], "새 파라미터가 없으므로 params 해시는 같다"
+    assert (mans["old"]["contract_version"], mans["new"]["contract_version"]) == (
+        12,
+        _tool()["tool"]["contract_version"],
+    )
+    assert mans["old"]["derivation_key"] != mans["new"]["derivation_key"], (
+        "정체(키)는 엄격하게 그대로 달라진다 — 호환은 키가 아니라 재검사·상태 쪽"
+    )
+    assert mans["old"]["params_hash"] == mans["new"]["params_hash"], (
+        "새 파라미터가 없으므로 params 해시는 같다"
+    )
 
 
 def test_each_declared_added_param_is_omitted_at_its_default_and_present_otherwise():
@@ -248,7 +310,9 @@ def test_each_declared_added_param_is_omitted_at_its_default_and_present_otherwi
         assert k not in _params().hashed(), f"{k}: 기본값인데 해시 재료에 듦"
     probe = {
         "augmentation_types_allowed": ["None"],
-        "record_exclusions": [{"id": "x", "reason": "duplicate_item", "decision": "D2-0273", "pair": "y"}],
+        "record_exclusions": [
+            {"id": "x", "reason": "duplicate_item", "decision": "D2-0273", "pair": "y"}
+        ],
     }
     for k in P.ADDED_PARAMS_OMIT_IF_DEFAULT:
         if k not in probe:

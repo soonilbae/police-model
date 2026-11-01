@@ -137,6 +137,9 @@ def _materials(repo):
     )
     (repo / "recipes/police").mkdir(parents=True)
     shutil.copy2(L.ROOT / "recipes/police/config.yaml", repo / "recipes/police/config.yaml")
+    shutil.copytree(
+        L.ROOT / "recipes/police/config", repo / "recipes/police/config"
+    )  # 설정을 나눈 뒤(ingest.md §22.1) convert 절은 config/convert.yaml
     return rows
 
 

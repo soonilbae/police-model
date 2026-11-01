@@ -1,0 +1,18 @@
+# police-model 설정 — rl. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+rl:
+  phases: [dpo, rlvr]
+  dpo_epochs: 1
+  external_preference:         # 외부 선호 쌍(smoltalk2 tulu — sources.use.hf_smoltalk2_qwen3, D2-0105·0106 사용 유지). 사람 결정 D2-0116 ⑪. 넣음/뺌 비교를 함께 보고.
+                               #   ★ 지금 읽는 도구 없음(읽는 쪽: derive·mix — 선호 쌍 채널 분리·상한 집행)
+    max_share: pending         # 선호 학습 안 외부 쌍 몫의 상한(규칙 파생 쌍 대비). 값은 P10 전 사람이 정함 — Q2-087
+    thinking_span_in_loss: false   # 생각 구간(<think>…</think>)은 학습 신호에서 제외. 구간 경계는 4d 어댑터가 기록(D2-0117 ⑬)
+  rlvr_rewards: [set_f1, exact_match]       # 우연 정답률 낮은 보상만
+  control_arms: [random_reward, format_reward, cross_family, same_data_sft]   # 거짓 이득 통제 — 켤 갈래 목록(사람 결정 D2-0127: 대조 실험은 이 파일에서 설정). 근거 설계 §9
+                               #   cross_family = 다른 계열 모델로 같은 RL(옛 이름 cross_family_gemma — 모델은 9B 이하 다른 계열 학습 후보 base_model.models.other-family-le9b, screen 에서 고름 — D2-0162 ⑧)
+                               #   same_data_sft = 같은 문항·정답으로 지시학습만 더 한 갈래(「정답을 더 본 효과」와 「강화학습 방식의 효과」 분리 — 연구 검토 대응 H4·H9, Spurious Rewards)
+  stop_on_hidden_drop: true    # 보상↑·숨긴 정답셋↓ 이면 즉시 중단. 근거 D2-0035
+  scope: primary_first       # 강화학습 범위. primary_first = base_model.primary 에서 먼저 하고, expand_condition 을 채울 때만 replication 모델로 넓힘 | all. 사람 결정 D2-0128(2026-10-22)
+  expand_condition: [beats_same_data_sft, transfers_to_unseen_format]   # 넓히는 조건(모두) — 같은 데이터 추가 SFT 갈래보다 낫고, 학습하지 않은 문제 형식에서도 나아짐
+  multiturn_tools: eval_only   # 다턴·도구 사용은 평가 전용(학습 안 함). 근거 D2-0035
+

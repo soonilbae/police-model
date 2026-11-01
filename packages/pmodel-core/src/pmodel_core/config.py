@@ -1,18 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """기계별 설정 `pmodel.toml` 과 오프라인 env.
 
-경로의 기준은 **pmodel.toml 이 있는 디렉터리**다. 코드 위치(`Path(__file__)`)를 기준으로 삼지 않는다 —
-worktree 마다 갈라지고, 그것도 조용히 갈라진다(v1 paths.py).
-
-탐색: env `PMODEL_CONFIG`(파일 경로) → 시작 디렉터리(기본 현재 디렉터리)에서 위로 `pmodel.toml`.
-덮기: env `PMODEL_CORPUS`·`PMODEL_OUTPUT`·`PMODEL_WORK` 가 있으면 그것이 이긴다.
-모든 경로에 출처(env / pmodel.toml / 기본값)를 붙인다 — 어느 루트를 보고 있는지 보이게.
-
-레시피 배선 중 원천 레지스트리 몫(설계 §6.6 「레시피 단계 배선」, docs/tools/spine.md §4 R1·R3)도 여기 둔다:
-`load_sources` 가 원천 레지스트리(레시피 디렉터리의 sources.toml)를 읽고, `source_entry_params` 가 run 의 `source_entry` 를
-도구 파라미터로 옮기며, `check_run_outputs` 가 run 의 `outputs` 키 집합 = 그 run 에서 생기는 역할 집합인지 본다.
-판 7(spine.md §4 R5~R7): `check_run_source`(run 이 쓰는 원천 항목의 새 키), `run_enable`(enabled_by 의 실행 값 둘),
-`promotion_problems`(표본 산출물 승격 거부), `extrapolation_alerts`(표본 외삽 대조).
+경로의 기준은 **pmodel.toml 이 있는 디렉터리**다. 코드 위치(`Path(__file__)`)를 기준으로 삼지 않는다 — worktree 마다 조용히 갈라진다(v1 paths.py).
+탐색: env `PMODEL_CONFIG` → 시작 디렉터리에서 위로 `pmodel.toml`. 덮기: env `PMODEL_CORPUS`·`PMODEL_OUTPUT`·`PMODEL_WORK`. 모든 경로에 출처를 붙인다.
+원천 레지스트리 몫(spine.md §4 R1·R3·R5~R7)도 여기: `load_sources`·`source_entry_params`·`check_run_outputs`·`check_run_source`·`run_enable`·
+`promotion_problems`·`extrapolation_alerts`.
 """
 from __future__ import annotations
 
@@ -524,27 +516,23 @@ def check_run_source(decl: ToolDecl, reg: SourceRegistry, key: str, params: Mapp
     return out
 
 
-#: record_exclusions 원소의 키(필수 셋 + 선택 pair)와 까닭의 닫힌 값 — 꼴만 본다(id 가 원천에 있는지·쌍의 일치는 도구 precheck 의 일).
+#: record_exclusions 원소의 필수 키(+선택 pair)와 까닭의 닫힌 값 — 꼴만 본다(원천에 있는 id 인지·쌍의 일치는 도구 precheck 의 일).
 RECORD_EXCLUSION_REQUIRED = ("id", "reason", "decision")
 RECORD_EXCLUSION_REASONS = ("answer_conflict", "duplicate_item")
 
 
 def _record_exclusions_problems(at: str, ex: Any) -> list[str]:
-    """record_exclusions 꼴 검사 — 로드 시점. 목록, 원소마다 {id, reason, decision}(+선택 pair) 비지 않은 문자열, reason 은 닫힌 값."""
+    """record_exclusions 꼴 — 목록, 원소마다 {id, reason, decision}(+선택 pair) 비지 않은 문자열, reason 은 닫힌 값."""
     if not isinstance(ex, list):
         return [f"{at}: record_exclusions 는 {{id, reason, decision}}(+ 선택 pair) 표의 목록이어야 함 (값 {ex!r})"]
     out = []
     for i, x in enumerate(ex):
-        w = f"{at}: record_exclusions[{i}]"
-        miss = [k for k in RECORD_EXCLUSION_REQUIRED if k not in x] if isinstance(x, dict) else []
-        extra = sorted(set(x) - {*RECORD_EXCLUSION_REQUIRED, "pair"}) if isinstance(x, dict) else []
-        if not isinstance(x, dict) or miss or extra:
-            out.append(f"{w} 는 {{id, reason, decision}}(+ 선택 pair) 표여야 함" + (f" — 빠진 키 {miss}" if miss else "") + (f" — 모르는 키 {extra}" if extra else "")
-                       + ("" if isinstance(x, dict) else f" (값 {x!r})"))
+        w, keys = f"{at}: record_exclusions[{i}]", set(x) if isinstance(x, dict) else set()
+        if not isinstance(x, dict) or set(RECORD_EXCLUSION_REQUIRED) - keys or keys - {*RECORD_EXCLUSION_REQUIRED, "pair"}:
+            out.append(f"{w} 는 {{id, reason, decision}}(+ 선택 pair) 표여야 함 (값 {x!r})")
             continue
-        out += [f"{w}.{k} 는 비어 있지 않은 문자열 (값 {x[k]!r})" for k in (*RECORD_EXCLUSION_REQUIRED, "pair")
-                if k in x and (not isinstance(x[k], str) or not x[k].strip())]
-        if isinstance(x.get("reason"), str) and x["reason"] not in RECORD_EXCLUSION_REASONS:
+        out += [f"{w}.{k} 는 비어 있지 않은 문자열 (값 {x[k]!r})" for k in (*RECORD_EXCLUSION_REQUIRED, "pair") if k in x and not (isinstance(x[k], str) and x[k].strip())]
+        if isinstance(x["reason"], str) and x["reason"] not in RECORD_EXCLUSION_REASONS:
             out.append(f"{w}.reason = {x['reason']!r} ∉ {{{', '.join(RECORD_EXCLUSION_REASONS)}}}")
     return out
 

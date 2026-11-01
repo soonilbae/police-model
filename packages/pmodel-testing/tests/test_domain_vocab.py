@@ -169,3 +169,79 @@ def test_neg_injected_line_in_spine_copy(tmp_path):
     print("\n".join(hits))  # noqa: T201 — 음성 대조 출력 증거
     lines = {h.split(": ", 1)[0].rsplit("/", 1)[-1] for h in hits}
     assert lines == {f"types.toml:{n_types}", f"{py.name}:{n_py}"}, hits
+
+
+# ── 사유 값 목록 예외(D2-0307)의 범위 — 예외는 좁고, 그 밖은 여전히 잡혀야 한다 ──────────────────────────────
+
+_ENUM_TOML = (
+    "[types.alpha]\n"
+    "# 설명: annex_form 은 사유 값\n"
+    "[types.alpha.enums]\n"
+    'exclude_reason = ["empty_body", "annex_form"]   # 별표 서식 제외 — 값을 풀어 쓴 주석\n'
+    'reason = ["duty_precedent"]\n'
+    'kind = ["doc", "item"]\n'
+)
+
+
+def _spec_dir(tmp_path, text):
+    d = tmp_path / "src/pmodel_core/spec"
+    d.mkdir(parents=True)
+    (d / "types.toml").write_text(text, encoding="utf-8")
+    return tmp_path / "src"
+
+
+def test_reason_list_exempt_positive(tmp_path):
+    """사유 값 목록 자리(값·풀이 주석)와 같은 타입 주석의 값 이름은 통과한다."""
+    assert static.domain_vocab_hits(_spec_dir(tmp_path, _ENUM_TOML)) == []
+
+
+@pytest.mark.parametrize(
+    ("label", "extra"),
+    [
+        # 같은 어휘가 다른 키(사유 목록이 아닌 열거·일반 키)에 들어감
+        ("other_enum_key", 'kind2 = ["doc", "annex_form"]\n'),  # 기준 enums 표의 뒤에 이어 붙음
+        ("plain_key", '[types.alpha.extra]\nnote = "duty_precedent"\n'),
+        ("plain_list_key", '[types.beta]\nfields = ["duty_precedent"]\n'),
+        # 사유 키 이름이어도 enums 표 밖이면 예외 아님
+        ("reason_outside_enums", '[types.beta]\nreason = ["duty_precedent"]\n'),
+        # 사유 값 이름이어도 다른 타입의 주석이면 예외 아님(E2 는 같은 타입만)
+        ("comment_in_other_type", "[types.beta]\n# duty_precedent 와 같은 말\n"),
+        # 값 이름이 아닌 분야 어휘는 같은 타입 주석이라도 잡힘
+        ("other_vocab_in_comment", "[types.alpha.extra]\n# 별표 서식\n"),
+        ("other_vocab_in_enum_comment", "# 부칙 설명\n"),
+    ],
+)
+def test_neg_reason_exemption_is_narrow(tmp_path, label, extra):
+    src = _spec_dir(tmp_path, _ENUM_TOML + extra)
+    base = len(_ENUM_TOML.splitlines())
+    hits = static.domain_vocab_hits(src)
+    print("\n".join(hits))  # noqa: T201 — 음성 대조 출력 증거
+    assert hits, label
+    # 추가한 줄만 잡히고, 기준 줄은 계속 통과
+    assert all(int(h.split(": ", 1)[0].rsplit(":", 1)[1]) > base for h in hits), hits
+
+
+@pytest.mark.parametrize("name", ["other.toml", "x.py", "types.yaml"])
+def test_neg_reason_list_outside_spine_types_toml_caught(tmp_path, name):
+    """같은 모양의 사유 목록이라도 spec/types.toml 이 아닌 파일이면 예외가 아니다."""
+    body = _ENUM_TOML if name.endswith(".toml") else 'REASON = ["duty_precedent"]\n'
+    (tmp_path / name).write_text(body, encoding="utf-8")
+    assert static.domain_vocab_hits(tmp_path), name
+
+
+def test_neg_real_spine_copy_reason_words_elsewhere_caught(tmp_path):
+    """실제 spine 사본: 사유 값 어휘를 .py·다른 키·다른 타입 주석에 넣으면 정확히 그 줄들만 잡힌다."""
+    dst = tmp_path / "src"
+    shutil.copytree(SPINE_SRC, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    types = dst / "pmodel_core/spec/types.toml"
+    n = len(types.read_text(encoding="utf-8").splitlines())
+    with types.open("a", encoding="utf-8") as fh:
+        fh.write('[types.zz_probe]\n# annex_form\nnote = "duty_precedent"\n')
+    py = next(p for p in sorted((dst / "pmodel_core").glob("*.py")) if p.name != "__init__.py")
+    n_py = len(py.read_text(encoding="utf-8").splitlines()) + 1
+    with py.open("a", encoding="utf-8") as fh:
+        fh.write("REASON = 'duty_precedent'\n")
+    hits = static.domain_vocab_hits(dst)
+    print("\n".join(hits))  # noqa: T201
+    lines = {h.split(": ", 1)[0].rsplit("/", 1)[-1] for h in hits}
+    assert lines == {f"types.toml:{n + 2}", f"types.toml:{n + 3}", f"{py.name}:{n_py}"}, hits

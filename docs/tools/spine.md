@@ -544,7 +544,7 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
   - (a) `[problem]` 키 = `EXIT_CODES` 의 모든 문제 코드(같은 집합), `[exit]` 키 = `EXIT_CODES` 의 숫자.
   - (b) `[alert]` 키 = 코드가 알림으로 내는 코드 집합(`pilot_missing`·`extrapolation_exceeded`·`rights_pending`·`tool_protocol_missing`·`stage_unreadable`) — 빠진 것도, 쓰이지 않는 것도 금지.
   - (c) `[help]` 의 명령 = `cli.COMMANDS`, `[help.<명령>.args]` 키 = `cli.ARGS` 의 인자(꼬리표 `! + ? * :int` 를 뗀 이름).
-  - (d) 이름 표의 키 = 코드의 닫힌 목록: `stage_state` = `runner.STATES` · `run_state` = run 결과의 `state` 값 전부(§5.11 `--json` run 결과 — 지금 completed·reused·failed·precheck_ok·precheck_failed·cancelled·skipped) · `executor_state` = `executor.STATES` · `outcome` = 판정 3값 · `decide_kind` = 결정 항목 종류 5(approve·revoked·sealed·frozen·replay) · `choice` = 종류별 선택 전부 8(§5.11 decide 항목 표 — 철회는 항목이 아님, §5.11.6 ⑦) · `decision_kind` = `decisions.KINDS` · `tier` = `access.TIERS` · `alias` = `registry.ALIASES` + `v` · `rights_level`·`rights_action` = `manifest.RIGHT_LEVELS`·`RIGHT_ACTIONS` · `gate_status` = `gates.STATUSES` · `path` = `config.PATH_KEYS` · `executor` = 실행기 `kind` 값(local·ssh).
+  - (d) 이름 표의 키 = 코드의 닫힌 목록: `stage_state` = `runner.STATES` · `run_state` = run 결과의 `state` 값 전부(§5.11 `--json` run 결과 — 지금 completed·reused·failed·precheck_ok·precheck_failed·cancelled·skipped·already_done — `already_done` = 「끝남」(단독·호환 포함) run 을 다시 띄우지 않고 셈, 2026-10-31 §5.20 ②) · `executor_state` = `executor.STATES` · `outcome` = 판정 3값 · `decide_kind` = 결정 항목 종류 5(approve·revoked·sealed·frozen·replay) · `choice` = 종류별 선택 전부 8(§5.11 decide 항목 표 — 철회는 항목이 아님, §5.11.6 ⑦) · `decision_kind` = `decisions.KINDS` · `tier` = `access.TIERS` · `alias` = `registry.ALIASES` + `v` · `rights_level`·`rights_action` = `manifest.RIGHT_LEVELS`·`RIGHT_ACTIONS` · `gate_status` = `gates.STATUSES` · `path` = `config.PATH_KEYS` · `executor` = 실행기 `kind` 값(local·ssh).
   - (e) `[blocked_reason]` 키 ⊆ 문제 코드.
   - (f) 아래 (h) 의 시나리오 출력에 `<?` 가 없음(채우지 않은 자리표시).
   - (g) 분야 중립: 이 파일도 `pmodel_testing.static.domain_vocab_hits` 0(spine 소스 전체 검사에 이미 듦 — 확인만).
@@ -698,11 +698,11 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 
 ### 5.15 줄 수·의존 기록
 
-- **상한**: D2-0046(절대 6,000줄 + 도구 중앙값 2배 이하 + 런타임 의존 ≤ 10)이 D2-0041 의 「도구 평균 이하」를 대체했습니다(장부 D2-0041 끝 ※). 계획 P0 표의 「줄 수 ≤ 도구 평균」 문구는 같은 뜻의 옛 표기이고 지금 도구가 ingest 하나라 평균 = 중앙값입니다. 잴 때는 **`scripts/measure_loc.py`**(D2-0046 그대로)만 씁니다 — 다른 셈법을 두지 않음.
+- **상한**: D2-0046(절대 6,000줄 + 도구 중앙값 2배 이하 + 런타임 의존 ≤ 10)이 D2-0041 의 「도구 평균 이하」를 대체했습니다(장부 D2-0041 끝 ※). **지금 절대 상한은 7,000 코드 줄**입니다(사람 결정 D2-0289 ③ 「공용 명령 코드 줄 수 상한 6,000 → 7,000」, 계약 D2-0290 ⑧·§5.21 11번, 상수 `scripts/measure_loc.py` `SPINE_MAX_LINES`) — 아래 6,000 이 나오는 줄은 그 결정 전 기록입니다. 계획 P0 표의 「줄 수 ≤ 도구 평균」 문구는 같은 뜻의 옛 표기이고 지금 도구가 ingest 하나라 평균 = 중앙값입니다. 잴 때는 **`scripts/measure_loc.py`**(D2-0046 그대로)만 씁니다 — 다른 셈법을 두지 않음.
 - **지금 값(2026-10-22, 이 계약을 쓰기 전 — 내가 잰 값)**: spine 8파일 2,667줄(코드 줄 2,243), ingest 30파일 10,236줄 → 상한 min(6,000, 20,472) = 6,000, 의존 1개(pyyaml). §5.1 줄 예산 합 약 2,880줄 + 기존 모듈 고침 약 60줄 → 끝난 뒤 약 5,600줄(여유 약 400). 넘으면 구현자가 줄이고, 줄일 수 없으면 조율자에게(상한은 사람 결정).
 - **의존(끝난 뒤 1개)**: pyyaml. argparse·sqlite3·secrets·fcntl 은 stdlib. typer·rich 는 이번 P0 에서 넣지 않음(D2-0142 — 오프라인 캐시에 없어 lock 을 만들 수 없음), pydantic 은 도구 쪽 의존(spine 은 하위 프로세스로만 씀 — D2-0144). 오프라인 설치 번들의 wheelhouse 조건은 §2 pyyaml 메모와 같음.
-- **줄 여유(2026-10-22 S2 실측 — 내가 잰 값)**: spine 24파일 5,987줄 / 상한 6,000(D2-0046, 사람 결정 — 바꾸지 않음) → **여유 13줄**. 다음 회차의 기능(`pmodel setup --offline`·`check`·`label`·`smoke`·갈래·시드 펼치기)은 이 여유로 들어가지 않으므로, 그 회차는 **먼저 기존 모듈을 줄이는 정리**(긴 docstring·문구 표를 데이터 파일로, `config.py`·`spec.py`·`runner.py` 의 겹친 검사 묶기)로 자리를 만든 뒤 넣습니다. 정리로도 모자라면 상한을 바꿀지는 사람에게 묻습니다(조율자가 열린 결정으로). **열린 결정 Q2-106**(상한을 전체 줄로 셀지 코드 줄로 셀지) — 결정 전에는 지금 측정(`scripts/measure_loc.py` 의 전체 줄, A24)을 그대로 씁니다.
-- **셈법 확정(사람 결정 D2-0147 ④, Q2-106 닫힘)**: 상한 6,000 은 **코드 줄**(빈 줄·주석 줄 제외)로 셉니다. 전체 줄은 기록만. 2026-10-22 코드 줄 5,022 / 전체 5,999 → 여유 978줄. 위 「여유 13줄」·「먼저 정리」 문단은 이 결정 전 기준입니다.
+- **줄 여유(2026-10-22 S2 실측 — 내가 잰 값, 상한 7,000 결정 전 기록)**: spine 24파일 5,987줄 / 그때 상한 6,000(D2-0046 — 2026-10-31 D2-0289 ③ 으로 7,000) → **여유 13줄**. 다음 회차의 기능(`pmodel setup --offline`·`check`·`label`·`smoke`·갈래·시드 펼치기)은 이 여유로 들어가지 않으므로, 그 회차는 **먼저 기존 모듈을 줄이는 정리**(긴 docstring·문구 표를 데이터 파일로, `config.py`·`spec.py`·`runner.py` 의 겹친 검사 묶기)로 자리를 만든 뒤 넣습니다. 정리로도 모자라면 상한을 바꿀지는 사람에게 묻습니다(조율자가 열린 결정으로). **열린 결정 Q2-106**(상한을 전체 줄로 셀지 코드 줄로 셀지) — 결정 전에는 지금 측정(`scripts/measure_loc.py` 의 전체 줄, A24)을 그대로 씁니다.
+- **셈법 확정(사람 결정 D2-0147 ④, Q2-106 닫힘)**: 상한(그때 6,000, 지금 7,000 — D2-0289 ③)은 **코드 줄**(빈 줄·주석 줄 제외)로 셉니다. 전체 줄은 기록만. 2026-10-22 코드 줄 5,022 / 전체 5,999 → 여유 978줄. 위 「여유 13줄」·「먼저 정리」 문단은 이 결정 전 기준입니다.
 - **기록 자리**: A24 가 measure_loc 출력을 남기고, 조율자가 `docs/overview/status.md` 에 「spine 줄 수·의존 수」 한 줄로 옮깁니다(수치를 이 문서에 두 번 적지 않음 — 위 「지금 값」은 계약 시점의 기준선).
 
 ### 5.16 이 회차의 결정(장부)
@@ -878,3 +878,109 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 | FL-05 | 같은 `(tool, 산출물 이름)` 두 단계 → 로드 오류 | 이름만 다르면 통과 |
 | FL-06 | 구현된 uses 끝 + planned 남음 → 화면 문구, 실행 단계 없음, 끝 코드 0 | planned 를 uses 에 넣으면 로드 오류 |
 | FL-07 | 두 흐름이 같은 tiny_init 파라미터로 실행 → content_id 같음(흐름 이름이 키 밖) | 흐름 이름을 resolved_config 본문에 넣는 대역 → content_id 달라 잡음 |
+
+### 5.20 P1 마무리 묶음 코드 회차의 spine 몫(2026-10-31, contract-designer — 사람 결정 D2-0281·D2-0282·D2-0283·D2-0284, 문안 D2-0285 — 구현됨)
+
+> 함께 읽을 곳: `docs/tools/ingest.md` §22(설정 파일 표·로더 규칙·shim·시험 CF·RP·BK·AL·JB). **불변 조건**: run_key 구성요소·`RUN_RULES_VERSION`·manifest 규칙 판·`_vendor/manifest.py` 를 바꾸지 않음(모든 산출물의 정체 불변).
+
+① **설정 로더**(ingest.md §22.1): `config.yaml` ⊕ `config/*.yaml`(이름 순, 깊이 합침, 같은 키 경로가 두 파일이면 새 문제 코드 `config_duplicate_key`) → `config.local.yaml`. `merge_config` 의 origin = `config:<파일>`·`config_local`. 나누기 전후 모든 run 의 params·run_key 가 같음(시험 CF1)이 이 회차의 합격 조건. cli_ko 에 `config_duplicate_key` 세 문장.
+
+② **「끝남」 run 을 다시 띄우지 않음**: `pmodel run <단계>` 는 상태가 `done`(이유 「끝남(도구 단독 실행)」·「끝남(호환)」 포함)인 run 을 띄우지 않고 「이미 끝남」으로 셈 — 다시 하려면 그 산출물을 은퇴시키는 지금 길(`pmodel_core.retire`)만. 까닭: ingest 가 실행 규약을 받은 뒤 attempt 없는 shim 산출물 run 을 띄우면 소스 지문이 바뀐 도구가 키를 못 맞춰 전량 재등록(수 시간). 시험 RP2.
+
+③ **`pmodel show --approval-lines <단계>`**(새 선택 — 쓰기 없음): 그 단계에서 「사람 승인 대기」인 run 마다 한 줄 `<설정 키>: D2-____@<가장 최근 완성 표본 raw 산출물 id 앞 12자>`(설정 키 = 그 run 의 `[run].approval_param` 이 가리키는 `params_from_config` 값). 결정 번호 자리는 비워 둠(사람이 장부 번호를 적음 — spine 은 장부 번호를 만들지 않음). 완성 표본이 없으면 `<설정 키>: (표본 없음 — 먼저 <표본 명령>)`. 표본이 「실질 전체 표본」이면 그 줄에 「승인 근거 안 됨」 표시(ingest §17.3 ⑥ 판정을 manifest 의 `ingest.sample` measure 로 — 공용 이름 규약 `<도구>.sample`). 화면 문구 cli_ko `[screen.show].approval_line`·`approval_none`·`approval_not_basis`. 시험 AL1.
+
+④ **`pmodel run <단계> --jobs N`**(동시 실행): 같은 단계의 run 을 최대 N 개 동시에(기본 1 = 지금 동작). 다음 run 을 띄우기 전에 `/proc/meminfo` 의 `MemAvailable` 이 config **`compute.jobs_memory_floor_gb`** 이상인지 보고 아니면 기다림(폴링 — 실행기 고정값 간격). 한 run 이 실패하면 이미 뜬 run 은 끝까지, **새 run 은 띄우지 않음**. **순차(기본 `--jobs 1`)는 다름** — 실패해도 남은 run 을 차례로 띄움(지금 `runner.py` 동작, ㉡ 감사 RP48). 둘을 맞출지는 다음 spine 회차 안건(spine 코드 줄 5,999/6,000 — 줄 줄이기와 함께; 이 회차는 코드를 고치지 않고 동작을 그대로 적음). `--jobs` 와 `--sample`·`--limit` 은 함께 쓸 수 있음. ssh 실행기에는 적용하지 않음(local 만 — 다른 실행기는 거부 `option_not_supported`). 시험 JB1.
+
+⑤ **양식 절**: 이 문서와 새 `packages/pmodel-core/README.md` 에 「입력·출력 양식」(run 디렉터리·status 파일·manifest 예시 한 벌·`pmodel show`·`pmodel status --json` 의 예시) — ingest.md §22.8 의 틀.
+
+
+#### 5.20.1 입력·출력 양식 (⑤ — 예시는 합성 도구 stub-a 의 tiny 레시피 실제 출력에서, 실제 원천 글 없음)
+
+**① 설정 파일 꼴** — 레시피 폴더(`recipes/<레시피>/`)에 이렇게 둡니다. 읽는 순서: `config.yaml` → `config/*.yaml`(이름 순) → `config.local.yaml`(이 기계의 값만, git 제외).
+
+```
+recipes/police/
+  config.yaml            # 공통: schema_version · project · compute · sources.use · base_model · people · schedule · fixed
+  config/ingest.yaml     # sources 의 use 밖 · screening · qa
+  config/convert.yaml    # convert          config/holdout.yaml  # holdout · bench     config/clean.yaml  # clean
+  config/mix.yaml  cpt.yaml  synth.yaml  sft.yaml  rl.yaml  eval.yaml  decision.yaml  serve.yaml
+  config.local.yaml      # 바꾸고 싶은 키만(합친 설정에 있는 키만 — 오타는 config_unknown_key)
+  recipe.yaml  sources.toml  gates.toml  outdated.toml
+```
+
+```yaml
+# config.yaml (공통)                     # config/convert.yaml (단계별)
+compute:                                  convert:
+  offline: true                             pdf_engine: mineru
+  jobs_memory_floor_gb: 32                  spacing_word_len: {detect: 4.5}
+```
+
+같은 키(잎)를 두 파일에 적으면 `config_duplicate_key`(두 파일·키를 보임). 한 매핑(`sources`)이 두 파일에 걸치는 것은 키 집합이 안 겹칠 때만. `config/` 밖의 다른 yaml 은 읽지 않음. 값이 같으면 파일을 옮겨도 run_key 가 같습니다(파일 이름은 `pmodel show` 가 아니라 로더의 origin 표에만).
+
+**② run 디렉터리** — `<출력 루트>/_runs/<단계>/<run 이름>/`:
+
+```
+status.json                  # 도구가 마지막에 씀(완료 판정의 보조 — 완료는 manifest 유무)
+attempt_001/                 # 시도마다 하나(자동 재시도 없음)
+  plan.json  params.json  handle.json  events.jsonl  rc  stdout.log
+```
+
+`plan.json`(spine 이 씀 — run_key 구성요소와 실행 문맥. 최상위 키는 이 15개가 전부이고 `components.params` 만 줄여 보임):
+
+```json
+{"stage": "make", "run_id": "easy", "tool": "stub-a", "command": "make", "executor": "local",
+ "run_key": "sha256:bd8e23…", "base_key": "sha256:e08acd…", "sample": null, "limit": null, "precheck_only": false,
+ "resume": false, "resumed_attempt": null, "accept_risk": null, "sample_inputs": {},
+ "components": {"rules": 1, "stage": "make", "run_id": "easy", "tool": "stub-a", "tool_version": "0.1.0", "contract_version": 1,
+                "command": "make", "source_digest": "sha256:9b09ac…", "inputs": {},
+                "params": {"adapter": "tiny", "source": "tiny", "score": 0.8, "rights": {"train": "poc_only", "store": "allow"}}}}
+```
+
+`status.json`(도구가 씀 — 표본 실행은 `status.sample.json`):
+
+```json
+{"state": "completed", "exit_code": 0, "error_type": null, "seconds": 0.013, "cached": {"items": false}, "items": "stub-a/items-easy/8e74f2d65d12"}
+```
+
+**③ 산출물과 manifest** — `<출력 루트>/<도구>/<이름>/<id 12자>/`(불변, manifest 가 마지막에 쓰임): `manifest.json` · `resolved_config.yaml` · `measures.json` · `access.json` · `logs/` · 데이터 샤드. `manifest.json`(요약):
+
+```json
+{"type": "smoke_items", "name": "items-easy", "version": 1, "content_id": "merkle:sha256:8e74f2d65d12…",
+ "derivation_key": "sha256:1f8193…", "params_hash": "sha256:36a865…", "contract_version": 1, "parents": [],
+ "producer": {"tool": "stub-a", "tool_version": "0.1.0"}, "provenance_class": "synthetic",
+ "rights": {"train": "poc_only", "store": "allow", "distribute": "deny"},
+ "files": [{"path": "items/part-00000.jsonl", "sha256": "5baff8…", "size": 1781}]}
+```
+
+**④ 결정 장부 한 줄**(`recipes/<레시피>/ledger/decisions.jsonl`, 덧붙이기만):
+
+```json
+{"id": "R-2b29eb77", "kind": "revoke", "decision": "표본 입력으로 만든 시험 판 — 전체 판으로 대체", "evidence": "…", "approved_by": "…", "date": "2026-10-31", "scope": "run", "refs": {"content_id": "merkle:sha256:7278d9…"}, "ts": "2026-10-31T02:13:59+00:00"}
+```
+
+**⑤ 검사 명령**: `pmodel status [--stage <단계>] [--json]`(단계마다 상태·이유·다음 명령) · `pmodel show <단계>|<도구>/<이름>[/<id12>] [--verify]`(자세한 내용·내용 지문 재계산) · `pmodel show --approval-lines <단계>`(승인 줄 초안 — `<설정 키>: D2-____@<표본 raw id 12자>`, 쓰기 없음) · `pmodel run <단계> --jobs N`(같은 단계의 run 을 N 개 동시에, 남은 메모리가 `compute.jobs_memory_floor_gb` 이상일 때만 새로 띄움). `--json` 의 틀은 `{"schema": "pmodel.cli/1", "command", "ok", "exit_code", "result", "problems", "alerts", "next"}`.
+
+### 5.21 막힌 곳 고침 회차(재현 검증 뒤, 2026-10-31 — 사람 결정 D2-0288·D2-0289, 문안 D2-0290 — 구현됨, 12 만 미룸)
+
+> **현재 상태(2026-11-01 P1 마감 정리, D2-0305)**: 1~11 구현됨(화면 줄 자르기 `cli.py` `CLIP`·표본 옵션 `recipe.sample_option`·「승인하기」 절·ingest 판 17 의 색인 행 고르기·pdf2md `[compat]`·`show`/`report`·`scripts/research/2026-10-31_*`·상한 7,000). 8 은 사람 결정 D2-0291 ② 로 「옛 판은 물림(retire)」으로 바뀜. 12 의 설치 설정 고정은 D2-0291 ① 로 다음 네트워크 개발 회차에 미룸(Q2-138·Q2-139 닫힘). 아래 「이 절은 문안」·「구현 대기」 문구는 쓴 때의 기록입니다.
+
+> 근거: 재현 보고 `work/repro-p1/compare/report_final.md`(깨끗한 사본에서 P1 표본 재수행 — 소스 지문 넷 같음, 같은 params 인 산출물은 산출 파일 같음, content_id 차이는 계약 판·입력 참조 몫 ㉢ 재현 담당). **불변 조건: 기존 산출물 낡음 금지** — 아래 표의 「출력 바이트」 칸이 「영향 없음」이 아니면 그 줄의 우회를 따름. **지금 본 트리의 판 17 표본 재실행이 끝날 때까지 `tools/*/src`·`packages/pmodel-core/src` 는 고치지 않음**(D2-0289) — 이 절은 문안.
+
+| # | 막힌 곳 | 정함 | 출력 바이트 | 담당 |
+|---|---|---|---|---|
+| 1 | 공용 명령 화면이 사전 점검 실패 사유를 안 보임 | 도구 표준 출력의 마지막 JSON(precheck 항목·메시지·`recovery`)을 읽어 세 줄 화면(§5.18.1)에 — 항목 이름은 `--json` 에만, 화면은 메시지·회복 문구 | 영향 없음(화면) | spine |
+| 2 | 「다음 명령」이 도구가 받지 않는 표본 옵션을 권함 | 도구 `[parameters]` 에 있는 표본 옵션(`--sample files:<N>[,rows:<M>]`·`--limit <N>`)만으로 짓기(`recipe.sample_option` 을 화면 다음 명령에도) | 영향 없음 | spine |
+| 3 | 화면 한 줄이 6KB(산출 경로·문제 목록 이어 붙임) | 화면 줄은 가로 300자에서 자르고 「… (전체는 `--json`)」 — `--json` 은 그대로 | 영향 없음 | spine |
+| 4 | 문서 결함 — ① 승인하기 절 없음 ② 표본 잇기 규칙(어떤 표본이 어느 단계 입력이 되나 — 표본 사슬 S1)이 여러 곳에 흩어짐 ③ 옛 문구(「수집은 도구 단독」·「convert_pdf 아직 없음」·「설정은 config.yaml 하나」) ④ git 에 없는 참조(`docs/reviews` — 저장소 밖) ⑤ 표본 권장 꼴·소요가 빠진 14원천 ⑥ 한글 문서 파일럿 층 몫 합 ⑦ 폐쇄망 엔진·가중치·rhwp 이진 배치 | ① `docs/guides/사용자시나리오.md` 에 「승인하기」 절 하나(`pmodel show --approval-lines` → config.local.yaml → `pmodel run`) ② 같은 문서의 「표본으로 먼저」 절 한 곳이 정본(표본 사슬 규칙 — 앞 단계의 같은 꼴 표본만 입력, 표본 산출물은 승격 불가), 다른 문서는 그 절을 가리킴 ③ 옛 문구를 지금 사실로(공용 실행 명령 `pmodel run register`, `convert_pdf` 있음, 공통 + 단계별 설정) ④ 저장소 밖 경로는 「작업 기록(저장소 밖)」 표시 또는 저장소 안 문서로 바꿈 ⑤ 권장 꼴·소요 표에 14원천(law·admrul·precedent·aihub_115·aihub_criminal·aihub_admin·aihub_019·aihub_trustbench·aihub_mrc016·aihub_news_mrc·kci·police_manual·police_textbook·police_investigation_textbook) — 소요 = 재현 실측(`work/repro-p1/compare/batch_results*.txt` ㉢ — 예 mrc016 `files:1` 592초·admrul `files:20` 138초; **law 는 재현에서 돌리지 않아 실측 없음 — 구현 회차가 잼**) ⑥ 숫자를 문서에 복제하지 않고 「config `convert.hwp_pilot.strata` 몫의 합(지금 135)」 꼴 ⑦ 설치 꾸러미는 만들지 않고, 다른 기계에서 복사해 오는 자리와 확인 명령만: MinerU 가중치(`containers/extract-gpu/mineru-weights.lock.json` 의 sha256·크기 → precheck `env.engine_weights`), rhwp 이진(`<work_dir>/tools/bin/rhwp` → precheck `env.engine_present`), uv 캐시·휠(`uv sync --offline --frozen` 이 성공하면 됨) | 영향 없음(문서) | 문서 ①②③④⑥⑦ = contract-designer·ux-manager, ⑤ = tool-builder(실측 표) |
+| 5 | 행정규칙 표본이 첨부 색인 전체(204,852 행 ㉢)를 등록 — §12.4 「표본 파일의 레코드가 가리키는 색인 행만」과 다름 | 계약 그대로 두고 구현을 계약에 맞춤(표본일 때만 고른 레코드가 가리키는 색인 행) | **표본 산출물만 바뀜** — 전체 실행은 모든 레코드를 고르므로 같은 색인 행 → 전체 산출물 바이트 불변(시험이 증명). 승인된 행정규칙 전체 산출물은 그대로 | tool-builder(ingest) — **이 회차의 ingest 코드 변경은 지금 승인 대기·전체 실행 대기 원천들의 전체 실행이 끝난 뒤**(소스 지문이 바뀌면 그 표본 승인이 다시 필요 — ingest.md §22.3) |
+| 6 | 깨끗한 사본에서 실패하는 시험 25건 ㉢ | 외부 자원·고정 경로(corpus·모델·rhwp·GPU·본 트리 산출물)에 기대는 시험 = 자원이 없으면 **이유를 적고 건너뜀**(`pytest.skip("<자원> 없음 — <자리>")`, 조용한 통과 금지); 분야 어휘·라이선스 머리·ruff 결함 = 고침 | 영향 없음 | test-engineer |
+| 7 | 변환 엔진이 가중치 폴더에 잠금 파일을 씀(읽기 전용 배치에서 실패) | 잠금 자리를 작업 영역(`<work_dir>/locks/mineru/`)으로 — **먼저 엔진이 받는 환경 변수로**(`containers/extract-gpu/mineru.env` — pdf2md 소스 밖, 정체 밖)로 되면 그것만; 코드가 필요하면 pdf2md 에 `[compat]`(D2-0271 장치 — 도구별 선택)을 같은 커밋에 두어 기존 md 산출물이 「끝남(호환)」 | 영향 없음(가중치·출력 그대로) — 코드 변경 시 낡음은 `[compat]` 로 막음 | tool-builder(pdf2md) |
+| 8 | 평가용 목록이 도구 직접 실행으로 만들어져 승인 항목이 안 뜸 | **(2026-10-31 고침 — 옛 문안 「같은 content_id 로 수렴」은 틀림)**: 도구 직접 실행 판은 입력 참조를 `…@v3`(판 번호), spine 실행은 `…@approved`(별칭)로 resolved_config 에 적어 params 가 달라 content_id 가 다름(`760412bba16d` ≠ `001fb62dd3b3` ㉢ 구현자; 담긴 목록 `registry.json` 은 sha256 같음). 그래서 **같은 내용의 새 판을 공용 실행으로 한 번 만들어 사람이 승인하고, 옛 판은 그대로 둠**(지우지 않음 — 불변; 하류는 승인 별칭으로 새 판을 씀) — 사람 확인 open.md Q2-138 → **D2-0291 ② 로 닫힘: 새 판 승인, 옛 판은 물림(retire)** | 영향 없음(담긴 목록 같음 — 새 판은 참조 표기만 다름) | 운영(조율자) — 코드 없음 |
+| 9 | PDF 변환 보고·쪽 그림이 `scripts/pilot/` 의 개발 스크립트 | pdf2md `dev_commands` 에 `show`(문서 하나의 쪽 그림·본문 대조 — hwp2md `show` 꼴)·`report`(파일럿 대조표) | 영향 없음(산출물을 만들지 않는 명령) — 소스 변경 낡음은 7 의 `[compat]` 로 | tool-builder(pdf2md) |
+| 10 | 결정 근거 스크립트가 git 밖(`work/`) | `work/ingest-ga/excl/build_exclusions.py` → `scripts/research/2026-10-31_kbl_exclusions/`, `work/ingest-v1cmp/` → `scripts/research/2026-10-31_v1_115_reconcile/`(읽기 전용 보관 — 실행 경로 그대로 적음; 2026-10-31 옮겨짐) | 영향 없음 | tool-builder |
+| 11 | spine 코드 줄 상한 6,000 → 7,000(사람 결정 D2-0289 ③) | 상수 자리 `scripts/measure_loc.py` `SPINE_MAX_LINES` 와 시험 `packages/pmodel-testing/tests/test_p0_contract.py`(상수 문자열 대조)·설계 문서의 상한 문구 | 영향 없음 | spine-builder |
+| 12 | 실행 파이썬 고정 3.14(D2-0289 ① — 기본 작업 공간만, 학습·PDF 엔진 환경은 3.12) | 문서에 적음(README 「환경별 파이썬 판」 표). **`requires-python` 좁히기는 이 기계에서 못 함**(오프라인 lock 재해석에 필요한 pydantic-core 휠이 캐시에 없음 ㉢ 구현자) → **네트워크가 되는 기계에서** data-cpu 도구 일곱(ingest·pdf2md·hwp2md·pbench·prep·derive·mix)과 `packages/*` 만 `">=3.14,<3.15"` 로 좁히고 `uv.lock` 재생성(휠 판이 바뀌지 않음을 lock diff 로 확인); **학습 이미지 3.12 도구(cpt·ckpt·eval)는 제외** — 사람 확인 open.md Q2-139 → **D2-0291 ① 로 닫힘: 지금 하지 않음, 다음 네트워크 개발 회차에** | 영향 없음(지금 3.14 로 돌고 있음 — 열쇠 그대로; lock 의 휠 판이 같아야 함) | spine-builder(루트·packages)·tool-builder(tools) — 네트워크 되는 기계에서 |
+
+**구현 단위**(파일 겹치지 않게): spine-builder = `packages/pmodel-core/src/pmodel_core/{cli.py,runner.py}`·`spec/cli_ko.toml`(1·2·3)·`scripts/measure_loc.py`(11)·루트·packages 의 pyproject(12) · tool-builder = `tools/ingest/**`(5)·`tools/pdf2md/**`·`containers/extract-gpu/mineru.env`(7·9)·`scripts/research/2026-10-31_*`(10)·README 표(4⑤)·tools 의 pyproject(12) · test-engineer = 6 의 시험과 아래 시험 · 문서(4 ①②③④⑥⑦) = contract-designer → ux-manager 검토.
+
+**시험 기준**: UX1 사전 점검 실패 시 화면에 메시지·회복 문구(항목 이름은 `--json` 에만) · UX2 다음 명령이 도구의 표본 옵션만 · UX3 화면 줄 ≤ 300자 + `--json` 은 전체 · AD1 행정규칙 표본 = 고른 레코드가 가리키는 색인 행만, 전체 실행 산출물 바이트가 지금과 같음(회귀) · TS1 깨끗한 사본(자원 없음)에서 실패 0 — 건너뜀마다 이유 글 · PD1 잠금 파일이 가중치 폴더에 생기지 않음(읽기 전용 마운트 흉내) · PD2 `show`·`report` 가 산출물을 만들지 않음, `[compat]` 이 있으면 기존 md 산출물 상태 「끝남(호환)」 · EV1 `pmodel run holdout_ids --run eval` 이 기존과 같은 content_id(실데이터 — 운영 확인) · LOC1 상한 7,000 상수·시험 문자열 일치.

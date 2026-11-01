@@ -111,7 +111,7 @@ def test_domain_labels_negative(tmp_path):
     """음성 대조: taxonomy.yaml 의 label 하나를 바꾼 사본과 견주면 어긋남."""
     import yaml
 
-    d = yaml.safe_load(O.TAXONOMY.read_text(encoding="utf-8"))
+    d = yaml.safe_load(O.require_taxonomy().read_text(encoding="utf-8"))
     d["domains"]["cybercrime"]["label"] = "사이버범죄"
     tx2 = {k: v["label"] for k, v in d["domains"].items()}
     _keyed, labels = _labels_of(O.taxonomy_labels())
@@ -122,11 +122,9 @@ def test_domain_labels_negative(tmp_path):
 
 def test_config_c_domains_are_labels():
     """config screening.academic.c_tier_include_domains 의 값이 taxonomy label 안(목록 밖이면 precheck param_invalid 가 될 값)."""
-    import yaml
+    from pmodel_core.recipe import read_base_config
 
-    c = yaml.safe_load((G.ROOT / "recipes/police/config.yaml").read_text(encoding="utf-8"))[
-        "screening"
-    ]["academic"]
+    c = read_base_config(G.ROOT / "recipes/police")["screening"]["academic"]
     assert set(c["c_tier_include_domains"]) <= set(O.taxonomy_labels().values()), c[
         "c_tier_include_domains"
     ]

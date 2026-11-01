@@ -37,9 +37,11 @@
 16. [계약 판 11 — 표본 전용 잠금·외삽 판 11·언어 물려받기·끝 화면 두 줄(ingest 회차 3, 2026-10-29 — 구현됨)](#16-계약-판-11--표본-전용-잠금외삽-판-11언어-물려받기끝-화면-두-줄ingest-회차-3-2026-10-29--구현됨)
 17. [계약 판 12 — 메모리 예상 제거·재검토 10건·표식·선호 쌍 글자 기준(ingest 회차 4, 2026-10-29 — 구현됨)](#17-계약-판-12--메모리-예상-제거재검토-10건표식선호-쌍-글자-기준ingest-회차-4-2026-10-29--구현됨) — 범위 · 메모리 예상 제거 · 재검토 10건 · 표식 · 글자 기준 · 승인 기록 · 선언 변경 · 기존 산출물 · 시험 · 구현 단위 · 영향받는 도구
 18. [계약 판 13 — 평가 자료 어댑터 `bench_items`(평가 자료 정리 (가), 문안 2026-10-30 — 구현 대기)](#18-계약-판-13--평가-자료-어댑터-bench_items평가-자료-정리-가-문안-2026-10-30--구현-대기) — 범위 · 모양 표 · 기록 대응 · 표본과 잠금 · 검사 · 영향 · 시험 · 선언 변경
-19. [계약 판 14·16 — AI Hub 17종·경찰 문서 반입 (나)(문안 2026-10-30 — 구현 대기, 사람 확인 대기 다섯 포함)](#19-계약-판-1415--ai-hub-17종경찰-문서-반입-나문안-2026-10-30--구현-대기-사람-확인-대기-다섯-포함) — 어댑터 넷 · 모양 표 · 표본 · 평가용 목록 대조 · 사람 확인 대기 · 구현 묶음
+19. [계약 판 14·16 — AI Hub 17종·경찰 문서 반입 (나)(문안 2026-10-30 — 구현 대기, 사람 확인 대기 다섯 포함)](#19-계약-판-1416--ai-hub-17종경찰-문서-반입-나문안-2026-10-30--구현-대기-사람-확인-대기-다섯-포함) — 어댑터 넷 · 모양 표 · 표본 · 평가용 목록 대조 · 사람 확인 대기 · 구현 묶음
 20. [계약 판과 산출물 호환(2026-10-30 — 확정 D2-0271: (b) 1단계, 2단계는 보류)](#20-계약-판과-산출물-호환2026-10-30--확정-d2-0271-b-1단계-2단계는-보류) — 무엇이 낡게 하나 · 선택지 · 추천 · 판 12 산출물 지위 · 구현 단위
-21. [계약 판 15 — 선언한 기록 제외·표본 시간 외삽의 고정비(문안 2026-10-30 — 구현 대기)](#21-계약-판-15--선언한-기록-제외법률-벤치-중복-문항-사람-결정-d2-0273표본-시간-외삽의-고정비문안-2026-10-30--구현-대기) — 선언 꼴 · 도구 동작 · 하류 · 외삽 · 선언 변경 · 시험
+21. [계약 판 15 — 선언한 기록 제외(법률 벤치 중복 문항, 사람 결정 D2-0273)·표본 시간 외삽의 고정비(문안 2026-10-30 — 구현 대기)](#21-계약-판-15--선언한-기록-제외법률-벤치-중복-문항-사람-결정-d2-0273표본-시간-외삽의-고정비문안-2026-10-30--구현-대기) — 선언 꼴 · 도구 동작 · 하류 · 외삽 · 선언 변경 · 시험
+22. [P1 마무리 묶음 코드 회차 — ingest 계약 판 17 · spine 몫 · 설정 분리(2026-10-31 — 구현됨, §22.11)](#22-p1-마무리-묶음-코드-회차--ingest-계약-판-17--spine-몫--설정-분리2026-10-31--구현됨-2211) — 설정 분리 · 실행 규약 · 옛 지문 결함 · 작은 결함 · 겹침 하한 · 해설 경로 · 판 번호 · 양식 절 · 구현 단위 · 시험
+23. [입력·출력 양식(D2-0282 ③ — 계약 판 17 §22.8 틀, 2026-10-31)](#23-입력출력-양식d2-0282-③--계약-판-17-228-틀-2026-10-31) — 디렉터리 그림 · 예시 한 줄 · 검사 명령 · 표본 꼴 표
 
 ---
 
@@ -561,6 +563,9 @@ prompt·answer·evidence 로 옮긴 필드는 `metadata.src` 에 다시 넣지 �
 
 `id_fields`(문서): `p115_precedent` → `판례일련번호`·`사건번호`(null 불가)·`참조조문`(null 허용), `p115_adjudication` → `행정심판재결례일련번호`·`사건번호`. `qa_id_fields`: `issue_qa` → `caseNo`(null 불가)·`reference_rules`(null 허용), `other_qa` → `id`(null 불가)·`reference_rules`(null 허용). 값은 sources.toml `aihub_115`. SbL 판례는 판례 정본(HF)과 사건이 많이 겹칩니다(115 VL 형사의 98.5% 가 크롤에 있음 ㉡) — 겹침 처리는 prep 의 사건 레지스트리·dedup, 보존 차단은 pbench 의 ID 층(사건 단위)입니다.
 
+
+**v1 대 v2 분량 대사(2026-10-31, ㉢ 데이터 점검 — 직접 확인 `scripts/research/2026-10-31_v1_115_reconcile/`(스크립트 — 옛 자리 `work/ingest-v1cmp/`, 결과 표 `v1_docs.tsv`·`v2_docs.tsv`·`sha.tsv` 는 그 README 가 가리킴))**: v1 의 115 문서 96,389 는 v2 text 71,245 문서와 맞음 — 차이는 ① v1 이 TS/VS 두 사본의 같은 사건을 따로 셈(사건 사본 42,638 줄어듦) ② 표제 섹션 표현 차(약 −9.7M자) ③ v2 에 새로 든 행정심판 재결례 17,494(늘어남). v1 은 쟁점 QA·질의회신을 본문으로 세지 않았음(v2 도 QA 기록으로만). **용도가 열린 글 둘**: 질의회신 해설 `commentary`(약 8.2M자·20,160건)와 쟁점 원문 `jdgmn`(약 9.4M자)은 `metadata.src` 에만 있어 어떤 학습 글에도 오르지 않음 — 쓸지는 사람 확인(open.md Q2-136). 쟁점 근거 요약(약 41.7M자, 기록마다 되풀이)은 본문과 겹침.
+
 #### `mrc016` — 016 행정문서 기계독해(원천 키 `aihub_mrc016`, 회차 3)
 
 하위(닫힌 목록, **모두 파일 단위** — 파일 이름 `{TL,VL}_<하위>.json`): `span_extraction`·`span_extraction_how`·`tableqa`·`text_entailment`·`multiple_choice`·`unanswerable`. 레코드 = `data[]` 원소, 문항 = `paragraphs[].qas[]` 원소, 지문 문서 = **문항(`qas[]`)이 하나 이상인** `paragraphs[]` 원소(문항 없는 문단은 문서를 내지 않음 — §4.5 ⑤, 계약 판 6).
@@ -960,7 +965,7 @@ test-engineer 가 `tools/ingest/tests/fixtures/` 로 고정: 조문번호 0 본�
 | `params.py` | `RegisterParams`(pydantic v2, extra=forbid·frozen, 중첩 Attachments·Join·IdField·Rights 도 forbid). `IMPLEMENTED`·`CACHE_IGNORE`·`OFFLINE_ENV`(spine 값의 사본) |
 | `toolspec.py` | `model_json_schema()` → tool.toml `[parameters]` 생성·대조(`python -m pmodel_ingest toolspec --check`), 도구 안 사본(`errors.py`·`meaning.py`)과 tool.toml 대조·재생성(숨은 `--sync-copies`) |
 | `meaning.py` | tool.toml `[measures]` 줄 주석(이어지는 주석 줄 포함)·값 뜻 머리 주석·raw_side/both 의 기계적 사본 `MEASURES_MEANING` → `logs/measures_meaning.json`(두 산출물 같은 내용). `checks.MEASURE_NAMES` 도 여기서 |
-| `errors.py` | tool.toml `[errors]` 의 생성 사본(이름·exit·recovery — `toolspec --sync-copies` 가 다시 쓰고 `toolspec --check` 가 대조). status.json `error_type` 은 이 이름만 |
+| `errors.py` | tool.toml `[errors]` 의 생성 사본(이름·exit·recovery — `toolspec --sync-copies` 가 다시 쓰고(**다시 쓴 직후 `uv run --offline ruff format tools/ingest/src` 를 한 번 더** — 생성 사본이 포맷 규칙에 어긋나 lint 가 깨짐, `meaning.py` 도 같음) `toolspec --check` 가 대조). status.json `error_type` 은 이 이름만 |
 | `adapters/common.py` | 정규화 1~7(§4.1), 허용 목록 HTML 조각(`<img>`·`<table>`), 꼬리표 빼기와 anchor(`split_amend_tags`·`split_amend_self`·`add_reference_field`), GFM 표 내기(`emit_table` — 칸 꼬리표 anchor `표<n>:<행>:<열>`), 무력화, 허용 외 문법 집계, 문단·목록·울타리 |
 | `adapters/law.py`·`precedent.py`·`admrul.py` | §4.2~4.4 렌더. **순수 함수**(레코드 dict → `DocOut` 목록, 파일·전역 상태 없음) |
 | `adapters/boxtable.py` | 괘선 표 6조건 판정(`box_rows` — 어긴 조건 중 번호가 가장 앞선 것 하나) → GFM 또는 ```text fallback |
@@ -1367,7 +1372,7 @@ D2-0075 ③(원천 바이트가 derivation_key 에 없어 원천이 바뀌어도
 
 #### 12.10.1 4c·4d 착수 전 메모 — 그 회차가 정해야 할 것(2026-10-20, D2-0116·0117)
 
-데이터 활용 계획 2판 검토 대응(`docs/reviews/2026-10-19_data-plan-v2-response.md` §3.3 K1·K2)에서 4c·4d 에 넘어온 것입니다. **확정 문안이 아닙니다** — 4c·4d 는 담당이 정해지지 않았고, 아래는 그 회차가 계약을 지을 때 답해야 할 물음과 이미 선 결정입니다. 판정 결과는 그 회차가 §4.6 표·이 절에 올리고 장부에 적습니다.
+데이터 활용 계획 2판 검토 대응(`docs/reviews/2026-10-19_data-plan-v2-response.md` §3.3 K1·K2 — 저장소 밖, 이 기계만)에서 4c·4d 에 넘어온 것입니다. **확정 문안이 아닙니다** — 4c·4d 는 담당이 정해지지 않았고, 아래는 그 회차가 계약을 지을 때 답해야 할 물음과 이미 선 결정입니다. 판정 결과는 그 회차가 §4.6 표·이 절에 올리고 장부에 적습니다.
 
 **4c(K1)**
 
@@ -1439,7 +1444,7 @@ D2-0075 ③(원천 바이트가 derivation_key 에 없어 원천이 바뀌어도
 
 ## 13. 계약 판 8 — PDF 원천 등록(H15, 설계 2026-10-27 — 구현됨)
 
-> **상태(2026-10-27 — 구현됨, 감사 지적 보완 중)**: 선언(types.toml raw_files·tool.toml 판 8·spine.md R5b·sources.toml·recipe.yaml register run 넷·config.yaml 주석)과 ingest 코드·시험이 들어감(독립 감사 `docs/reviews/2026-10-27_h15_contract-audit.md` — 판 번호·오류·검사·measure 이름이 문서·코드·tool.toml·types.toml 에서 같음). 구현 회차가 정한 세부는 D2-0238(§13.4 ③ 상황별 결과 표·§13.6 이 정본). **`convert_pdf` 를 풀기 전에 남은 것**: 감사의 「막는 것」(짝 없는 PDF·빈 `ft_sha256` 을 postcheck 가 실패로 셈 — §13.6)과 measure 표기를 코드가 따르는 것(tool-builder)과 그 음성 대조(test-engineer), 정식 등록 산출물로 기준선 재현(T8, data-engineer). 이 절이 정본이고 앞 절(§1·§2.6·§12.10)은 이 절에 맞춤(2026-10-27).
+> **상태(2026-10-27 — 구현됨, 감사 지적 보완 중)**: 선언(types.toml raw_files·tool.toml 판 8·spine.md R5b·sources.toml·recipe.yaml register run 넷·config.yaml 주석)과 ingest 코드·시험이 들어감(독립 감사 `docs/reviews/2026-10-27_h15_contract-audit.md`(저장소 밖 — 이 기계만) — 판 번호·오류·검사·measure 이름이 문서·코드·tool.toml·types.toml 에서 같음). 구현 회차가 정한 세부는 D2-0238(§13.4 ③ 상황별 결과 표·§13.6 이 정본). **`convert_pdf` 를 풀기 전에 남은 것**: 감사의 「막는 것」(짝 없는 PDF·빈 `ft_sha256` 을 postcheck 가 실패로 셈 — §13.6)과 measure 표기를 코드가 따르는 것(tool-builder)과 그 음성 대조(test-engineer), 정식 등록 산출물로 기준선 재현(T8, data-engineer). 이 절이 정본이고 앞 절(§1·§2.6·§12.10)은 이 절에 맞춤(2026-10-27).
 > **근거**: D2-0065(선택 신호는 raw_files triage 하나), D2-0071 ②(HWP·PDF 짝), D2-0153 ⑥·D2-0154 ①(매뉴얼·교재 권리), D2-0174 ①⑪(ingest 는 PDF 바이트를 열지 않음·PDF 원천 등록안), D2-0198 ⑤(학술 원문 권리), D2-0216 ②·D2-0219(학술 변환 범위 — config `screening.academic`), D2-0235(표준 등급 PDF 전체 변환 승인). 설계 결정 D2-0236.
 > **목표**: `pmodel run convert_pdf --run kci|police_manual|police_textbook|police_investigation_textbook` 이 돌 수 있게 — 입력이 될 원본 파일 목록(raw_files)을 경로 배정(`convert`·`route`)과 함께 냄.
 
@@ -2578,12 +2583,12 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 | | 내용 |
 |---|---|
 | 전제 | (가) 의 평가용 목록 `id-registry-eval-v0`(purpose `study` — pbench.md §16.4)가 **승인돼 내용 id 가 고정**돼 있어야 (나) 의 전체 실행 「진행」을 묻습니다(그 전에는 (나) 는 표본까지만). 목록이 새 판이 되면 대조를 다시 함 |
-| 대조 주체 | 데이터 검증 담당(data-engineer)의 **결정적 스크립트** — 자리 `scripts/research/2026-10-30_eval_overlap/`(순수 로직, 작업 디렉터리는 데이터 밖, `python3 -I`). 후보 = `work/ingest-r4/de/contam2.py`·`contam_short.py` 를 옮기며 **두 가지를 고침**: ① 평가 문항을 corpus 원본에서 직접 모으지 않고(`contam.py` 의 `gather_eval`) **승인된 목록과 그 `registry.json.inputs` 의 qa 산출물만** 읽음 — 목록에 없는 문항으로 대조하지 않게 ② 적중을 **문항 글로 출력하지 않음**(`contam_short.py` 의 앞 50자 출력) — 평가 기록 id·정규화 줄기 해시 앞 12자·(나) 문서·기록 id 만 |
+| 대조 주체 | 데이터 검증 담당(data-engineer)의 **결정적 스크립트** — 자리 `scripts/ops/eval_overlap/`(§22.5 — 이식됨 2026-10-31; 순수 로직, 작업 디렉터리는 데이터 밖, `python3 -I`). 후보 = `work/ingest-r4/de/contam2.py`·`contam_short.py` 를 옮기며 **두 가지를 고침**: ① 평가 문항을 corpus 원본에서 직접 모으지 않고(`contam.py` 의 `gather_eval`) **승인된 목록과 그 `registry.json.inputs` 의 qa 산출물만** 읽음 — 목록에 없는 문항으로 대조하지 않게 ② 적중을 **문항 글로 출력하지 않음**(`contam_short.py` 의 앞 50자 출력) — 평가 기록 id·정규화 줄기 해시 앞 12자·(나) 문서·기록 id 만 |
 | 입력 | ① 목록 + 그 qa 산출물(문항 글) ② (나) 원천마다 **표본 산출물**의 text(문서 — corpus·qa_context 모두)와 qa(질문·지시·답 글) |
-| 방법 | 13원천 점검과 같은 자: 질문 줄기 36바이트 창 1/8 표집, 포함률 ≥ 0.5·표집 창 ≥ 4 = 적중. 줄기 100바이트 미만 문항은 **정규화(NFC·공백 제거) 줄기가 (나) 문서·기록 글의 정규화 본문 안에 그대로 들어 있음**(부분 문자열 포함 — 문서 쪽)·QA 쪽은 정규화 질문 정확 일치. **줄기가 100바이트 이상이어도 표집 창이 4 미만이면**(창 방식으로는 적중이 원리상 안 나옴 — 평가 문항 4건 ㉢ 데이터 점검자) 짧은 줄기 방식(정규화 부분 문자열·정확 일치)으로 돌림. 상수는 스크립트에 박고 보고서 머리에 적음. **정본 자리로 옮기기**: 데이터 점검자의 `work/ingest-n/de2/overlap.py` 를 `scripts/research/2026-10-30_eval_overlap/` 로 옮겨 고정하는 일은 다음 회차 몫(이 회차는 적기만). 셈 단위 = (평가 원천 × (나) 원천)의 적중 문항 수·적중 문서·기록 수 |
+| 방법 | 13원천 점검과 같은 자: 질문 줄기 36바이트 창 1/8 표집, 포함률 ≥ 0.5·표집 창 ≥ 4 = 적중. 줄기 100바이트 미만 문항은 **정규화(NFC·공백 제거) 줄기가 (나) 문서·기록 글의 정규화 본문 안에 그대로 들어 있음**(부분 문자열 포함 — 문서 쪽)·QA 쪽은 정규화 질문 정확 일치. **줄기가 100바이트 이상이어도 표집 창이 4 미만이면**(창 방식으로는 적중이 원리상 안 나옴 — 평가 문항 4건 ㉢ 데이터 점검자) 짧은 줄기 방식(정규화 부분 문자열·정확 일치)으로 돌림. 상수는 스크립트에 박고 보고서 머리에 적음. **정본 자리**: `scripts/ops/eval_overlap/`(§22.5 — 2026-10-31 이식). 셈 단위 = (평가 원천 × (나) 원천)의 적중 문항 수·적중 문서·기록 수 |
 | 적용 범위 | text·qa 를 내는 (나) 원천 전부. **raw 만 내는 행**(RLHF·114·경찰 문서 3)은 글이 없어 이 단계에서 보지 않음 — 경찰 문서는 변환(pdf2md) 산출물이 생기면 같은 스크립트로, RLHF·114 는 학습에 쓰지 않으므로 보지 않음 |
 | 보고 자리 | `work/ingest-n/overlap/REPORT_<sample\|full>.md`(셈·id·해시만) + 기계 판독용 `hits.jsonl`(같은 셈). 최종 보존 후보 원천의 문항 글은 어디에도 싣지 않음(Q2-133 ② 추천) |
-| 적중 시 — 표본 단계 | ① **최종 보존 후보 원천(config `holdout.final_heldout_sources`) 문항이 1건이라도 적중** → 그 (나) 원천의 전체 실행 「진행」을 묻지 않고 멈춤 — 사람이 보고서를 보고 풂(진행·원천 제외·등록만 가운데) ② 그 밖 적중 → 보고만, 학습에서 빼는 일은 정제 단계(Q2-132 ①) |
+| 적중 시 — 표본 단계 | (2026-10-31 D2-0284 ① — 겹친 부분의 가장 긴 연속 글자가 config `holdout.eval_overlap_min_chars`(45) 미만인 적중은 질문 틀로 보고 멈추지 않음, 보고에는 셈 — §22.5) ① **최종 보존 후보 원천(config `holdout.final_heldout_sources`) 문항이 1건이라도 적중** → 그 (나) 원천의 전체 실행 「진행」을 묻지 않고 멈춤 — 사람이 보고서를 보고 풂(진행·원천 제외·등록만 가운데) ② 그 밖 적중 → 보고만, 학습에서 빼는 일은 정제 단계(Q2-132 ①) |
 | 적중 시 — 전체 실행 뒤 | 같은 스크립트를 전체 산출물에 다시 돌림. ① 최종 보존 후보 적중이 새로 나오면 그 원천 산출물의 **승인을 묻지 않음**(사람이 보고서를 보고 승인·은퇴를 정함 — 산출물은 불변, 지우지 않음) ② 그 밖은 보고만 |
 | 대조 못 함 | 목록이 승인되지 않았거나 스크립트가 목록·qa 를 읽지 못함 → 「대조 못 함」 보고, (나) 전체 실행을 묻지 않음 |
 
@@ -2619,7 +2624,7 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 |---|---|---|
 | N1 | 단위 | `json_records`·`json_qa_records` 모양마다 합성 파일 → 문서·기록이 원천 줄(§11.6·§4.6)대로; 표 밖 열 → `input_schema_mismatch`, 레코드 형식 밖 → parse error 1 |
 | N2 | 단위·음성 | 121 증강 거름: 허용 목록 밖 파일 = 등록만, 허용 목록에 원천 밖 값 → precheck 거부, 파일 이름 `AA` 와 유형 어긋남 → 실패로 셈 |
-| N3 | 단위 | 위키문헌 판결 제목 문서 = 문서 안 냄·사유 셈(기준선 5,521 ㉡ §11.6), 재배열 판 같은 글 문단 = `duplicate_record` |
+| N3 | 단위 | 위키문헌 판결 제목 문서 = 문서 안 냄·사유 셈(기준선 6,234 — §22.4 ③ 정정, 옛 5,521 ㉡ §11.6), 재배열 판 같은 글 문단 = `duplicate_record` |
 | N4 | 단위 | 민원: 같은 상담의 지시 여럿 → 상담 문서 한 벌·doc_ref 모두 그 문서; 열 셋 변형 셋 모두 통과 |
 | N5 | 단위 | 대화 두 모양의 역할 대응·표 밖 화자 other·045 날짜 환산 |
 | N6 | 단위 | `register_files`: rlhf(register_only)·114(out_of_scope) 행 표시, 둘 다 없으면 `param_not_applicable`, text·qa 산출물 없음 |
@@ -2823,3 +2828,192 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 - **합격 기준 실측(C8, ㉠ 이 기계 2026-10-30)**: KoBBQ 한 실행(raw+text+qa)의 단계 환산 합 `rows:100` 45.6초 대 `rows:2500` 27.3초(비 1.67 — ±30% 밖; 옛 식은 288초 대 41초, 비 7), 전체 실행 실측 단계 시간 합 40.0초 대비 +14%·−31%. 원인: 변동 몫이 0.05~0.1초라 표본 하나에 든 약 0.03초의 상수(청크 끝 정리·병합)가 ×394 로 증폭 — 작은 표본에서 풀 수 없는 노이즈. 단계 끝 꼬리를 고정비로 넣어 보았으나 꼬리가 행 수에 비례해(병합·쓰기) 반대로 틀어져 뺌.
 
 **D2-0276 반영(tool-builder, 2026-10-30)**: ① 읽기·짓기 가름을 모든 형식에 — 읽기 몫 비 = 청크 시작~첫 레코드 처리 시작(`parse_s`)/청크 시간의 합 비, 읽기 배율 = `1/byte_ratio` × (고른 파일 전체 바이트 / 읽은 행 그룹·줄 바이트 — `ingest.sample.row_bytes_*` 는 이제 **읽은 행 그룹 통째**의 바이트로 안분하지 않음), 짓기 배율 = `1/byte_ratio` × 고른 파일 레코드 수 / 읽은 행 수. 판 11 의 q(행 바이트) 식·basis `bytes_rowbytes_linear`·`bytes_records_linear` 은 새 산출물에서 나오지 않음(옛 산출물 검사용으로만 목록에). ② 믿기 어려움 표시: `cli.estimate_basis`·`RELIABLE_MIN_*`, 상태 파일 `run_estimate.reliable`, cli_ko `sample_estimate_unreliable`(shim 사본 `SCREEN_RUN` 과 같은 글자). ③ `register_files` 는 표본 전용 잠금 밖(`LOCKED_ADAPTERS` 에서 뺌). ④ D2-0275 ㉯ 파일 단위 실패의 셈 단위: 읽지 못함 = 1, 121 증강 번호 어긋남 = 읽은 레코드 수 전부(`info.err_records`, 독립 셈 `jsonchecks.file_parse_errors`).
+
+---
+
+## 22. P1 마무리 묶음 코드 회차 — ingest 계약 판 17 · spine 몫 · 설정 분리(2026-10-31 — 구현됨, §22.11)
+
+> 근거: 사람 결정 D2-0281(에이전트 없이 재수행)·D2-0282(상시 원칙 다섯)·D2-0283(설정 분리를 빈틈 수정과 한 회차로)·D2-0284(「추천대로」 — 겹침 하한·해설 경로·순서), 문안 D2-0285(설계 범위 안). spine 쪽 문안의 정본은 `docs/tools/spine.md` §5.20 — 이 절은 ingest 몫과 두 도구에 걸친 규칙.
+> **불변 조건**: 이 회차는 **이미 있는 전체 산출물의 바이트·정체를 바꾸지 않음**(일반 분야 13원천·AI Hub 표본·평가 9행·법령·판례·행정규칙·KCI·경찰 PDF·pdf2md·hwp2md·pbench 세로 한 줄). 바뀌는 출력은 전체 산출물이 아직 없는 어댑터의 표본뿐(아래 22.6).
+
+### 22.1 설정 분리(D2-0283·D2-0282 ⑤) — 키 경로는 그대로, 파일만 나눔
+
+- **정체에 들어가는 것은 값뿐**(㉠ 2026-10-31 코드): ingest `resolved_config` 본문(`register.py` `resolved_body`) = params **값**, spine run_key(`recipe.py`) = params **값**; 키 경로·설정이 온 층(origin)·레시피 경로는 `logs/run_context.json`(content_id 밖)과 spine `RunPlan.origin`(키 밖)에만. 승인 대조(§16.2 ⓒⓓ)도 값만. → **값이 같으면 파일을 옮겨도 정체 불변.**
+- **파일 표(확정)** — 나누는 일은 구현 커밋(로더와 같은 커밋):
+
+| 파일 | 최상위 절(잎 키 수 ㉠ 2026-10-31) |
+|---|---|
+| `recipes/police/config.yaml`(공통) | `schema_version` · `project`(5) · `compute`(16) · `people`(6) · `schedule`(1) · `fixed`(6) · `sources.use`(켜기 키 — 모든 단계의 `enabled_by`) · `base_model`(107 — 여러 단계) |
+| `recipes/police/config/ingest.yaml` | `sources` 의 `use` 밖(`languages_allowed`·`full_run_approval`·`kci_train`) · `screening`(11) · `qa`(25 — 수집·혼합이 함께 읽음, 첫 소비자 기준) |
+| `config/convert.yaml` | `convert`(28 — 잎 `amend_tags` 만 빼고, 아래 예외) |
+| `config/holdout.yaml` | `holdout`(21) · `bench`(12) |
+| `config/clean.yaml` | `clean`(11) |
+| `config/mix.yaml` | `replay`(13) |
+| `config/cpt.yaml` · `config/synth.yaml` · `config/sft.yaml` · `config/rl.yaml` | `cpt`(37) · `synth`(42) · `sft`(16) · `rl`(10) |
+| `config/eval.yaml` | `eval`(6) · `baseline`(7) · `safety`(9) |
+| `config/decision.yaml` | `stop_rule`(25) · `experiments`(48) |
+| `config/serve.yaml` | `serve`(7) |
+
+- **알려진 한계 둘(감사 RP47·RP56)**: ① **같은 파일 안**의 같은 키(YAML 매핑 키 중복)는 세 로더(spine·shim·대조 스크립트) 모두 잡지 못함 — YAML 판독기가 뒤 값으로 덮음(2026-10-31 `compute.jobs_memory_floor_gb` 가 config.yaml 에 두 번 — 하나 지움). 파일 사이 중복만 `config_duplicate_key` ② ingest shim 은 그 오류를 `param_invalid` 안에(메시지에 `config_duplicate_key`) 내고, origin 층 이름은 manifest 규칙의 고정 집합이라 `config` 하나(파일 이름은 안내문에만 — §22.11).
+- **잎 단위 예외(2026-11-01 — 고정 시험 FX1·FX5)**: 수집(register) run 이 읽는 `convert.amend_tags`(법령·행정규칙)·`replay.augmentation_types_allowed`(121 말뭉치) 두 잎은 **키 경로 그대로 `config/ingest.yaml` 에** — 앞 단계가 뒤 단계 소유 파일을 읽으면 뒤 단계 설정이 앞 단계 실행 열쇠에 드는 되먹임(설계 §2.3 ⑩). 값·키 경로가 같아 실행 열쇠 불변. 매핑이 두 파일에 걸치는 것은 잎이 겹치지 않을 때만(로더 규칙 그대로) — 지금 `sources`·`convert`·`replay` 셋.
+- **로더 규칙(spine·ingest shim 같은 규칙 — 둘 다 같은 시험)**: `config.yaml` ⊕ `config/*.yaml`(이름 순)을 깊이 합침 → `config.local.yaml` 이 덮음. **같은 키 경로(잎, 또는 잎을 가진 매핑과 그 잎)가 두 파일에서 정의되면 거부**(`config_duplicate_key` — 메시지에 두 파일·키). 매핑이 두 파일에 걸칠 수 있는 것은 키 집합이 겹치지 않을 때뿐(지금은 `sources` 하나 — `use` 만 공통). `config.local.yaml` 의 키 ⊆ 합친 키(지금 규칙). origin 은 `config:<파일 이름>` 꼴로 logs 에만. `config/` 밖의 다른 yaml 은 읽지 않음.
+- **이행**: 키 경로가 그대로라 `outdated.toml` 개명 규칙·옛 위치 읽기 호환 기간이 **필요 없음**. recipe.yaml `params_from_config` 문자열·config.local.yaml 그대로.
+- **장부**: 옛 원칙 D2-0049(설정값은 한 파일에)는 D2-0282 ⑤ 로 대체 — 「값은 한 곳」의 뜻은 「같은 키는 한 파일에만」(로더가 거부로 지킴)으로 남음.
+
+### 22.2 ingest 가 spine 실행 규약을 받음(판 17)
+
+- tool.toml `[run].protocol = 1`. 명령 줄 `python -m pmodel_ingest register --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--corpus-dir <dir>] [--precheck-only]`(spine.md §5.4 규약) — ingest 의 `--params` 해석기가 이미 꾸러미 꼴을 읽음. status 파일(`<run_dir>/status.json`·`status.sample.json`)은 지금 자리·키에 규약 키(`state`·`error_type`·`exit_code`·역할별 경로·`cached`·`seconds`·`failures`)를 맞춤.
+- **shim 은 남김**(`--recipe … --source …`): 같은 params·같은 코드면 spine 실행과 **같은 derivation_key·content_id**(시험 RP1). shim 은 spine 실행 기록(attempt)을 남기지 않음 — 운영 문서는 `pmodel run register` 를 정본 명령으로.
+- **이미 있는 shim 산출물의 지위(정함)**: 그 run 에는 attempt 가 없으므로 spine 상태는 지금처럼 「끝남(도구 단독 실행)」이고 **낡음이 아님**(D2-0271 호환 판정은 attempt 가 있는 run 에만 걸림). 승인 별칭(`@approved`)은 그대로 하류 입력. **`pmodel run register` 는 「끝남」(단독·호환 포함) run 을 다시 띄우지 않음**(spine.md §5.20 ② — 다시 띄우면 소스 지문이 바뀐 도구가 키를 못 맞춰 수 시간 재등록). by-key 재사용(D2-0271 2단계)은 여전히 보류.
+
+### 22.3 같은 표본 재실행의 옛 지문 결함(handoff H10) — (ii) 를 택함
+
+- **결함**: 같은 내용 표본을 다시 돌리면 `manifest.ArtifactWriter.commit` 이 이미 있는 산출물로 수렴(`_settle_existing` — 멱등)해 manifest 의 `derivation_key`(옛 소스 지문)가 남고, 승인 대조 ⓓ(지금 도구로 다시 계산한 키 = manifest 의 키)가 거부.
+- **고침 = (ii) 승인 대조 ⓓ 를 by-key 기록으로 확인**: ingest 가 run 디렉터리에 **덧붙이기 전용 `by_key.jsonl`**(`{derivation_key, role, content_id, sample, ts}` — 산출물을 새로 쓰든 이미 있는 것으로 수렴하든 commit 뒤 한 줄)을 남기고, ⓓ 는 「다시 계산한 키 → 그 표본의 content_id」 줄이 있으면 통과(없으면 지금처럼 manifest 의 키와 대조). 산출물 디렉터리·manifest 는 그대로 불변.
+- **(i)(수렴 때 키 기록)을 버린 까닭**: manifest 는 불변이라 기록할 자리가 manifest 밖이어야 하고, 그 쓰기를 `manifest.py` 에 넣으면 모든 도구의 `_vendor/manifest.py` 사본이 바뀌어 **모든 도구의 소스 지문이 바뀜**(세로 한 줄 산출물 전부 낡음). (ii) 는 ingest 코드만 바뀜. pdf2md·hwp2md 의 같은 승인 장치는 같은 결함이 드러나면 같은 방식으로(이번 범위 밖 — 기록만).
+- 고친 뒤에도 소스 지문은 바뀌므로 **아직 전체 실행을 안 한 잠금 원천은 표본을 새 코드로 한 번 다시 돌려 승인**(D2-0283 「승인 재취득 한 번」).
+
+### 22.4 작은 결함 넷(판 17)
+
+> **2026-10-31 감사 RP46 뒤 고침(D2-0285 ⑤)**: 출력이 바뀌는 ①②③ 은 대상 원천(기술 멀티세션 qa·금융·법률 독해 qa·121 말뭉치 text)에 **전체 산출물이 이미 있어**(㉡ 감사자) 지금 켜면 그 run 이 낡음 → **새 파라미터 셋, 기본 꺼짐**(기본값 = 지금 동작이라 params 해시에서 빠짐 — §20.3, 기존 전체 산출물 바이트·키 불변). **켜면 그 원천을 다시 등록·다시 승인해야 함** — 켤지는 사람 확인(open.md Q2-137).
+
+| # | 결함 | 정함 |
+|---|---|---|
+| ① | 기술 멀티세션: 빈 발화 하나 때문에 세션 5개가 통째로 형식 오류 ㉢ 시험 | **새 파라미터 `empty_message`(기본 null = 지금 동작 — 세션 통째 형식 오류)**, `drop` 이면 빈 발화만 건너뜀 — 그 메시지를 싣지 않고(`pos` 는 실린 메시지로 0 부터 다시, 원천 차례는 `turn` 에 그대로) 기록에 새 표식 `empty_message_dropped`(types.toml `qa_jsonl` 표식 — 표시만). 셈은 `qa_flag_counts`. 사용자·도우미 발화가 하나도 안 남으면 지금처럼 형식 오류 |
+| ② | 금융·법률 독해의 중복 1건이 어느 칸에 세이는지 없음 | **새 파라미터 `drop_duplicate_records`(기본 null = 지금 동작)**, `true` 면 같은 원천 문항 id·같은 내용의 두 번째부터 기록을 내지 않고 장부 칸 `records_excluded.duplicate_record`(판 14 칸)에 셈 |
+| ③ | 위키문헌 판결 제목 거름 기준선 5,521(§11.6) 대 정규식 6,234 ㉢(차 713 = `WL09-00-05.json` 한 파일) | **정규식이 정본·기준선을 6,234 로 정정**(원천 필드 판정 — 기준선은 그때의 측정). **새 파라미터 `title_case_scope`(기본 null = 지금 동작 — 헌재 결정도 거름), `court_only` 이면 헌법재판소 결정(제목 사건부호가 「헌」 으로 시작 — 헌가·헌나·헌다·헌라·헌마·헌바·헌사·헌아)은 거름에서 뺌(문서로 냄)**: 거름의 까닭은 판례 원천(precedent)과의 중복(5,521 중 5,508 이 판례 정본과 일치 ㉡ §11.6)인데, 판례 원천은 법원 판결이라 헌재 결정이 중복이 아님. 새 기준선 = 6,234 − 헌재 결정 수(구현 회차가 데이터로 셈 — data-engineer 가 판례 원천에 헌재 결정이 없음을 함께 확인, 있으면 이 줄을 되돌림) | **헌재 조건 확인(판례 원천에 헌재 결정이 없는지)은 아직 안 함** — 켜기 전에 확인.
+| ④ | 작은 원천의 메모리 사용 | **설계 변경 없음** — 출력 바이트가 같은 범위에서만 구현이 줄여도 됨(회귀 시험 B12·N9 가 증거). 계약 수치(메모리 예상)는 판 12 에서 이미 뺌 |
+
+### 22.5 겹침 대조의 길이 하한(D2-0284 ①)과 정본 자리
+
+- §19.5 의 「적중 시」 ① 을 고침: 최종 보존 후보 원천 문항이 적중해도 **겹친 부분의 가장 긴 연속 글자가 하한 미만이면 멈추지 않음**(질문 틀 거짓 양성 — 보고에는 셈). 하한 = config **`holdout.eval_overlap_min_chars`(값 45 — 사람 결정 D2-0284 ①, 2026-10-31 이 회차가 키를 더함)** — 설정 분리 뒤 `config/holdout.yaml`.
+- **정본 자리**: 이번 회차는 `scripts/ops/eval_overlap/`(운영 스크립트 — 운영 문서가 부르는 명령, 순수 로직·결정적, 작업 디렉터리는 데이터 밖)로 **이식**: 대상 `work/ingest-n/de3/s13_overlap_rule.py`·`o_full.py`(+ §19.5 의 규칙 — 승인된 목록·그 qa 만 읽음, 문항 글 출력 없음, 표집 창 4 미만은 짧은 줄기 방식). 설정 하한을 config 에서 읽음. **도구로 올리는 일**(pbench 의 `contam_report` 명령 — types.toml 자리 있음)은 정제 단계 계약과 같이(Q2-132 ①) — 이 회차 밖.
+
+### 22.6 판례 분석 원천(115)의 해설 경로(D2-0284 ②, Q2-136 닫음) — **수집 산출물은 바꾸지 않음**
+
+- **낡음 판정(㉠ 계약 읽음)**: 해설 `commentary` 는 이미 115 QA 기록의 `metadata.src` 에 있고(§4.6 `p115` 표 — `other_qa` 하위), 쟁점 근거 요약 `summ_contxt`·`summ_pass` 는 쟁점 QA 기록의 `evidence` 에 있음. 해설을 ingest text 의 새 문서로 내면 **115 산출 바이트가 바뀌어 판 올림·호환 불가(그 run 낡음, 재등록·재승인)** → **바꾸지 않음**.
+- **대안(정함)**: ① 해설을 학습 글로 쓰는 일은 **정제 단계(prep)** 가 115 `qa_jsonl` 의 `metadata.src.commentary` 를 읽어 학습 문서로 냄(prep 계약 안건 — 원천 이름은 prep 의 원천별 규칙 표에서, 수집 산출물 불변) ② 쟁점 근거 요약을 학습 분량 합산에서 빼는 일은 **혼합 단계(mix)·파생(derive)** 의 예산 규칙(QA 를 CPT 글로 펼 때 evidence 를 분량에 세지 않음) — 두 계약의 안건으로 적음. ingest 판 17 은 이 둘에 손대지 않음.
+
+### 22.7 판 번호·호환
+
+- ingest **판 17**(22.2 실행 규약·22.3 by-key 기록·22.4 ①②③). **`[compat] compatible_from = 12` 유지 근거(감사 RP46 뒤 고침)**: 판 17 은 더하기만 — 출력이 바뀔 수 있는 결함 셋은 기본 꺼진 새 파라미터라(22.4) 기본값에서 모든 어댑터의 산출 바이트가 판 16 과 같음(회귀 시험). ~~「출력이 바뀌는 셋에 전체 산출물이 없음」~~ 전제는 틀렸음(그 셋에 전체 산출물 있음 ㉡ 감사자). 판 12 산출물(13원천)·평가 9행 전체 산출물의 바이트 불변을 회귀 시험이 증명.
+- spine: 계약 판 숫자가 없음(규칙 판 `RUN_RULES_VERSION`·manifest 규칙 판 **불변** — 키 구성요소를 바꾸지 않음).
+- types.toml: `qa_jsonl.enums.triage_flags` += `empty_message_dropped`(이 회차가 더함 — ingest 표식 사본은 구현 몫).
+
+### 22.8 도구 문서 입출력 양식 절(D2-0282 ③)
+
+- 다섯 문서(ingest·pdf2md·hwp2md·pbench·spine)에 **「입력·출력 양식」 절 하나**: ① 산출물 디렉터리 그림(파일·샤드) ② 산출물 종류마다 **예시 레코드 한 줄**(golden fixture 에서 — 실제 원천 글 대신 fixture 글, 봉인·평가 원천 글 금지) ③ **검사 명령**(`uv run --offline python -m pmodel_<도구> postcheck <산출물 디렉터리>` · `pmodel show <산출물>`) ④ 그 도구의 표본 꼴 표 위치. 지금 상태 ㉠ 2026-10-31: 다섯 문서 모두 JSON 예시 0, 단독 검사 명령 ingest 3·hwp2md 1·pdf2md 0·pbench 0, spine README 없음.
+
+### 22.9 구현 단위 — 파일이 겹치지 않게
+
+| 담당 | 파일 | 할 일 |
+|---|---|---|
+| **spine-builder** | `packages/pmodel-core/src/pmodel_core/{recipe.py,config.py,runner.py,cli.py,executor.py}`, `spec/cli_ko.toml`, `recipes/police/config.yaml` → `config/*.yaml` 나누기, `docs/tools/spine.md` 양식 절 | 로더(22.1)·나누기, 「끝남」 run 을 다시 띄우지 않음, `--jobs N`·메모리 하한 대기, `pmodel show --approval-lines`(spine.md §5.20), 문구 |
+| **tool-builder(ingest)** | `tools/ingest/**`(src·tool.toml·tests·README), `scripts/ops/eval_overlap/**`, `docs/tools/{ingest,pdf2md,hwp2md,pbench}.md` 의 양식 절(예시는 각 도구 fixture 에서) | 22.2·22.3·22.4·22.5, shim 의 설정 로더(spine 과 같은 규칙 — **spine 의 나누기와 같은 커밋**: 나눈 뒤 shim 이 옛 단일 파일만 읽으면 절이 비어 실패) |
+| **test-engineer** | `packages/pmodel-testing/**`·각 도구 tests 의 새 시험 | 22.10 |
+
+- 순서: spine·ingest 를 한 커밋(설정 나누기·shim 로더)으로 → 시험 → 판 17 표본(새 코드로 한 번) → 사람 승인 한 번(D2-0283).
+
+### 22.10 시험 기준
+
+| # | 무엇 |
+|---|---|
+| CF1 | **나누기 전후 모든 run(전 단계 82, 그중 등록 56)의 `plan_stage` params·run_key·base_key 가 바이트 같음**(정적 — 실행 없음) |
+| CF2 | 같은 키가 두 파일에 → `config_duplicate_key`, `sources` 처럼 키 집합이 겹치지 않는 매핑은 통과 |
+| CF3 | config.local 키 ⊆ 합친 키(나눈 파일의 키도), 없는 키 거부 |
+| CF4 | ingest shim 과 spine 이 모든 register run 에 같은 params 를 냄 |
+| CF5 | origin 은 logs 에만(`resolved_config.yaml` 바이트에 파일 이름 없음) |
+| RP1 | 같은 params 로 shim 실행과 `pmodel run register` 실행이 같은 content_id·derivation_key(합성 원천 둘) |
+| RP2 | attempt 없는 shim 산출물 run = 「끝남(단독)」, `pmodel run register` 가 그 run 을 띄우지 않음(음성: 띄우면 실패) |
+| RP3 | status 파일 규약 키, 끝 코드 0·1·2, `--precheck-only` |
+| BK1 | 같은 내용 표본을 코드만 바꿔 다시 → `by_key.jsonl` 에 새 키 줄, 승인 ⓓ 통과 · 기록 없음·다른 content_id 줄 → 거부 |
+| BK2 | manifest·산출물 디렉터리 바이트 불변, `_vendor/manifest.py` 사본 불변(모든 도구) |
+| AL1 | `pmodel show --approval-lines register` 가 승인 대기 run 마다 `<설정 키>: D2-____@<표본 raw id 12자>` 줄만(파일을 쓰지 않음), 표본 없는 run 은 「표본 없음」 |
+| JB1 | `--jobs 2` 에서 동시 2 run, 메모리 하한 아래면 다음 run 이 기다림(가짜 메모리 값); 하나 실패하면 이미 뜬 run 은 끝까지·새 run 없음 · 순차(`--jobs 1`)는 실패해도 남은 run 을 띄움(지금 동작 — spine.md §5.20 ④, 맞출지는 다음 spine 회차) |
+| SD1 | `empty_message = drop`: 빈 발화 하나 세션 → 기록 나옴·표식·pos 연속, 발화가 모두 빈 세션 → 형식 오류 · 기본(null): 지금 동작(세션 형식 오류)·params 해시 불변 |
+| SD2 | `drop_duplicate_records = true`: 151 중복 → `duplicate_record` 1 · 기본: 지금 동작 |
+| SD3 | `title_case_scope = court_only`: 법원 사건번호 = 거름, 「헌」 사건부호 = 문서 냄 · 기본: 둘 다 거름 |
+| SD4 | 회귀: 판 12·13~16 의 전체 산출물을 낸 어댑터 fixture 바이트 같음 |
+| OV1 | 대조 스크립트: 최장 겹침 44자 → 멈추지 않음(셈만), 45자 → 멈춤 표시, 하한을 config 에서 읽음 |
+| OV2 | 출력에 문항 글 없음, 승인된 목록 밖 문항을 읽지 않음, 같은 입력 두 번 같은 바이트 |
+| DOC1 | 다섯 도구 문서에 양식 절·예시 레코드(fixture 와 같은 키)·검사 명령이 있음(정적 grep 시험) |
+
+
+### 22.11 구현 메모(tool-builder, 2026-10-31, 판 17)
+
+- **실행 규약**: tool.toml `[run].protocol = 1`. `register --params <꾸러미> --out --run-dir [--corpus-dir] [--precheck-only]` — 꾸러미의 `outputs`(역할 → 이름)을 산출물 이름으로 받음(없으면 `<원천>-raw·-text·-qa`). `--run-dir` 를 주면 status 의 산출물 경로가 출력 루트 기준 상대경로 `ingest/<이름>/<id 12자>`(화면은 절대경로 그대로), 안 주면(shim) 지금 자리·절대경로 그대로. precheck 실패의 status `state` 는 지금 값 `precheck_failed`(+ `error_type = "precheck"`) 그대로 — 규약의 「completed|failed」 와 달라도 spine 이 `completed` 만 성공으로 읽어 문제 없음(기존 시험이 고정한 값이라 바꾸지 않음).
+- **같은 params → 같은 키·content_id(RP1 실제 확인)**: 합성 원천(RAG)으로 `pmodel run register --run aihub_rag --sample rows:1` 과 shim 을 돌려 raw·text·qa 셋 모두 `content_id`·`derivation_key` 가 같음(`tests/test_v17_dev.py`).
+- **by_key.jsonl(H10 (ii))**: `<run_dir>/by_key.jsonl`(shim = `<out>/_runs/register/<원천>/`) 덧붙이기 전용, 줄 = `{derivation_key, role, content_id, sample, ts}` — 산출물을 새로 쓰든 이미 있는 것으로 수렴하든 commit 뒤 한 줄(`register._commit`). 승인 대조 ⓓ 는 manifest 의 키와 다르면 이 기록에 「지금 도구로 다시 센 키 → 이 표본의 raw content_id」 줄이 있는지 봄(`checks.approval_problems`). `_vendor/manifest.py` 사본은 건드리지 않음(소스 지문에 manifest 사본이 들어 있어 건드리면 모든 도구의 승인이 무효). 실데이터 재현: 표본을 코드가 바뀐 뒤 같은 꼴로 다시 돌리면 manifest 는 옛 키 그대로, by_key.jsonl 에 새 줄 — 승인 값은 그 raw id 그대로 통과(`tests/test_v17_dev.py` BK1·BK2).
+- **shim 설정 로더**: `cli.config_files()` = `config.yaml` ⊕ `config/*.yaml`(이름 순) 다음 `config.local.yaml`(덮음). 같은 키 경로(잎, 또는 잎을 가진 매핑과 그 잎)가 두 파일에 있으면 거부(오류 `param_invalid` — 메시지에 `config_duplicate_key`, 두 파일·키), `config.local.yaml` 의 키는 합친 키 ⊆. origin 층 이름은 manifest 규칙의 고정 집합(`config`)이라 파일 이름은 안내문 전용 표(`ORIGIN_FILES`)에만 — 운영자 안내는 「config/ingest.yaml 의 qa.collect」 꼴로 나옴. 나눈 레시피(`recipes/police/config/*.yaml`)에서 모든 register run 이 `params_from_config` 키를 합친 층에서 값으로 해석함을 시험이 확인.
+- **작은 결함(전부 새 파라미터 — 기본값 null = 지금 동작이라 `ADDED_PARAMS_OMIT_IF_DEFAULT`, 기존 전체 산출물 바이트·params 해시 불변)**: ① `empty_message`(`dialogue_records`: `drop` 이면 빈 발화만 건너뜀·`turn` 은 원천 차례 그대로·표식 `empty_message_dropped`, 독립 재검사는 세션 안 `turn` 빈자리로 재계산) ③ `title_case_scope`(`json_records`: `court_only` 면 사건부호 「헌」 시작 제목은 문서로 냄). 켜는 값은 사람 결정이라 레시피·config 에 아직 연결하지 않음(키 이름 후보: config `qa.tech_empty_message`·`replay.title_case_scope`). ② `drop_duplicate_records`(`mrc_paragraphs`, 기본 null = 지금 출력 — 켜는 것은 사람 결정, 레시피·config 에 연결하지 않음): 켜면 내용이 같은 둘째 이후 data[] 레코드(`TL_span_extraction_how.json` 의 data[13179]·data[24784], 문항 id 4개가 같은 지문·같은 내용 ㉠ 실측)를 문서·문항 없이 장부 `records_excluded.duplicate_record` 로 셈(레코드 지문 = 정렬 JSON 의 sha256, 독립 재검사는 md5 로 다시 판정). 첫 출현이 남고(파일 순서 → 레코드 순서) 기본값에서 151 전체 산출물 바이트는 불변.
+- **겹침 대조**: `scripts/ops/eval_overlap/overlap.py`(README 있음, 자기 시험 `tests/test_v17_overlap_dev.py`) — 표준 라이브러리 + zstandard 만(프로젝트 venv 로 돎, numpy 없음 — 정수 롤링 해시로 같은 64비트 식). numpy 판과 출력 3파일 바이트 같음(구매도서 재현: 2분 26초, 일꾼 90). 실제 산출물 재현 — 구매도서 전체 text(`aihub_books`) × 평가 목록 `id-registry-eval-v0/001fb62dd3b3`(문항 92,602): 최종 보존 후보 적중 138문항(창 126 + 짧은 줄기 12), 최장 공통 39자 < 하한 45 → 분류 138 모두 template, **멈춤 0**(2분 2초, 부모 RSS 0.73 GB).
+- **회귀(낡음 아님)**: 판 12 산출물(`hf_dolly15k` raw·text·qa)·판 16 산출물(`bench_kobbq` raw·text·qa, `aihub_114` raw, `aihub_mrc151` raw·text·qa) 모두 새 코드의 단독 재검사(`postcheck`) 통과. manifest `contract_version`(12·16) ≥ `[compat].compatible_from`(12). 지금 도구로 다시 센 키는 manifest 키와 다름(소스 지문·판 17 — 예상된 것) — 호환 판정이 대신 「끝남(호환)」.
+
+### 22.12 구현 메모(tool-builder, 2026-10-31, spine.md §5.21 ① — 행정규칙 표본의 첨부 색인 범위)
+
+- **바뀐 것**: 표본(`--sample`)이면 첨부 색인(`lawcorpus/admrul/files.jsonl`)에서 **표본으로 고른 규칙 파일이 가리키는 행만**(`rules` 의 `<번호>_<ID>` = 규칙 파일 이름 줄기, ㉠ 21,911 값 전부 일치) raw 에 올립니다 — 지금까지는 204,852행(㉠ `files.jsonl` 행 수) 전체를 올렸습니다.
+  `rawfiles.plan_attachments(…, only_rows)`·`register.attachment_rows_of_sample`·`checks.census_closure`(표본이면 고른 행으로 닫힘을 셈) 세 곳.
+- **안 고른 행의 첨부 파일은 「색인 밖 파일」(`attach_unindexed_files`)이 아닙니다**(다른 행이 가리키므로 — 표본에서 0 이 정상). 어느 행도 안 가리키는 파일만 색인 밖으로 셉니다(시험 AD1 의 stray 파일).
+  `attach_index_rows` 는 표본이면 고른 행 수입니다(전체 실행은 그대로 전체 행).
+- **전체 실행 산출물은 바이트 불변**(`only_rows=None` 이 옛 경로 그대로): fixture admrul 로 HEAD(88d6767) 소스와 지금 소스의 전체 산출물을 같은 레시피로 돌려 raw 의 `index/` 샤드·text `documents/` 샤드·`measures.json` 내용이 같음(㉠ — 다른 것은 `ingest.peak_rss_mb` 와 소스 지문이 들어간 manifest·resolved_config, 곧 content_id).
+  음성 대조: HEAD 소스로 같은 표본을 돌리면 `attach_index_rows` 8(전체), 지금 3. 시험 `tests/test_v18_dev.py`(AD1 셋: 전체·표본·stray).
+- 도구 소스 지문이 바뀌므로 사람이 적은 전체 실행 승인은 다시 받아야 합니다(§22.3 — 표본부터).
+
+---
+
+## 23. 입력·출력 양식(D2-0282 ③ — 계약 판 17 §22.8 틀, 2026-10-31)
+
+> 이 절은 처음 보는 사람이 산출물을 열어 보고 검사하는 길을 한 곳에 모은 것입니다. 예시 줄은 **합성 fixture**(`tools/ingest/tests/fixtures/v16_dev/make_v16.py` 의 민사 파일 — 지어낸 글, 실제 원천·평가 글 아님)를 `register` 로 돌린 산출물의 한 줄이고, 긴 값은 `…` 로 줄였습니다.
+
+### 23.1 산출물 디렉터리 그림
+
+한 번 실행 = 원천 하나 = 산출물 하나~셋(`raw_files` 는 언제나, `text_jsonl`·`qa_jsonl` 은 어댑터가 낼 때). 자리 = `<output>/ingest/<이름>/<id 12자>/` (이름 = 원천 키의 `_` 를 `-` 로 + `-raw`·`-text`·`-qa`).
+
+```
+output/ingest/aihub-civil-raw/<id 12자>/        output/ingest/aihub-civil-text/<id>/       output/ingest/aihub-civil-qa/<id>/
+├── manifest.json        (마지막에 씀)           ├── manifest.json                           ├── manifest.json
+├── measures.json                                ├── measures.json                           ├── measures.json
+├── resolved_config.yaml (정체에 드는 값만)      ├── resolved_config.yaml                    ├── resolved_config.yaml
+├── index/shard_000000.jsonl.zst  (raw 행)       ├── documents/shard_000000.jsonl.zst        ├── records/shard_000000.jsonl.zst
+└── logs/ (content_id 밖)                        └── logs/                                   └── logs/
+    ├── raw_facts.json                               ├── render_stats.json                       ├── qa_stats.json
+    ├── measures_meaning.json                        ├── measures_meaning.json                   ├── measures_meaning.json
+    └── run_context.json                             └── run_context.json                        └── run_context.json
+output/_runs/register/<원천 키>/{status.json, status.sample.json, by_key.jsonl}       ← 실행 기록(판 17: 덧붙이기 전용 by_key.jsonl)
+```
+
+샤드 이름은 `shard_{idx:06d}.jsonl.zst`, 한 줄 = 한 레코드(UTF-8 JSON, 코드포인트 오프셋). 산출물은 불변 — 같은 내용이면 같은 `content_id`.
+
+### 23.2 산출물 종류마다 예시 한 줄
+
+**① `raw_files`(`index/shard_*.jsonl.zst`)** — 원천 파일 하나 = 한 줄(해시·형식·판정):
+
+```json
+{"attached_to": [], "format": "json", "id": "raw:lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_판결문_질의응답_1.json", "magic": "text", "origin": {"dataset": "aihub_civil", "path": "lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_판결문_질의응답_1.json", "split": "none", "subtype": "record"}, "path": "lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_판결문_질의응답_1.json", "rights_ref": "aihub_civil", "sha256": "a60d22f2edebece26fd4b95777e4be18a169a52e68ec22ae48cabd633367d81c", "size": 270, "source": "aihub_civil", "triage": {"canonical": true, "canonical_of": null, "convert": null, "dup_group": null, "exclude_reason": null, "flags": [], "relevance_tier_meta": null, "route": null}}
+```
+
+**② `text_jsonl`(`documents/shard_*.jsonl.zst`)** — 지문 문서 한 벌(`doc_role = qa_context` — CPT 에 쓰지 않음, 방언 `raw`):
+
+```json
+{"id": "aihub_civil:D1", "metadata": {"doc_kind": "civil_context", "doc_role": "qa_context", "nfc": {"changed": false, "class": null}, "origin_method": "llm_permitted", "origin_model": "KoBART-Question-Generation(질문 초안)·T5(요약 초안); 답은 사람 작성", "raw_file_id": "raw:lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_판결문_요약_3.json", "raw_sha256": "4b6809b5…", "render": {"dialect": "raw", "renderer": "ingest.json_qa_records", "version": "1"}, "src": {"doc_class": "1", "doc_id": "D1"}, "triage": {"dup_group": null, "exclude_reason": null, "flags": []}}, "source": "aihub_civil", "text": "다른 글."}
+```
+
+**③ `qa_jsonl`(`records/shard_*.jsonl.zst`)** — QA 기록 하나(원천이 배포한 질문·답을 해석 없이 구조화, 표식은 `triage`):
+
+```json
+{"answer": {"choice_index": null, "grades": [], "label": null, "labels": [], "plausible_spans": [], "polarity": null, "ranking": [], "spans": [], "text": null, "triples": [], "unanswerable": false}, "dialogue": null, "doc_ref": null, "evidence": [], "group_id": "aihub_civil:doc:D5", "id": "qa:aihub_civil:민사법_심결례_질의응답_5", "kind": "free", "metadata": {"offset_method": null, "origin_method": "llm_permitted", "origin_model": "KoBART-Question-Generation(질문 초안)·T5(요약 초안); 답은 사람 작성", "origin_parts": {"answer": null, "context": null, "question": "llm_permitted", "reference": null, "summary": null}, "raw_file_id": "raw:lawcorpus/민사법_LLM_사전학습_및_Instruction_Tuning_데이터/민사법_심결례_질의응답_5.json", "raw_sha256": "b641f1da…", "src": {"doc_class": "3", "doc_id": "D5", "instruction_case": "서술형 case", "taskType": "01(QA)"}, "src_item_id": "민사법_심결례_질의응답_5", "src_split": "none", "subset": "decision_qa", "third_party_excerpt": []}, "prompt": {"context_mode": "none", "instruction": "작성 지시", "options": [], "question": "질문 5?"}, "review": {"by": "expert", "coverage": ["질문 초안 법률전문가 1·2차 검토", "요약 3단계 전문가 검증"], "level": "sampled"}, "source": "aihub_civil", "triage": {"dup_group": null, "exclude_reason": "answer_missing", "flags": ["answer_missing"]}}
+```
+
+### 23.3 검사 명령
+
+```
+uv run --offline python -m pmodel_ingest postcheck --artifact output/ingest/<이름>/<id 12자>     # 산출물 단독 재검사(text 는 --raw <parent raw 디렉터리> 를 줄 수 있음)
+uv run --offline python -m pmodel_ingest toolspec --check                                      # tool.toml ↔ 코드(파라미터·오류·measure 이름)
+pmodel show <산출물>                                                                           # 산출물 요약(spine)
+```
+
+끝 코드: 0 성공, 1 데이터·계약 실패(postcheck), 2 시작 전 검사·입력·설정 실패. 실행 결과는 `output/_runs/register/<원천 키>/status.json`(표본이면 `status.sample.json`)에 `state`·`error_type`·`exit_code`·역할별 산출물 경로·`cached`·`seconds`·`failures` 로 남습니다.
+
+### 23.4 표본 꼴 표
+
+원천마다 권하는 `--sample` 과 명령은 `tools/ingest/README.md` 의 표(「표본으로 먼저 돌리기」·AI Hub·평가 9행·경찰 문서) — 이 문서 §12.4·§14.4·§19.4 가 규칙입니다. 실행은 `pmodel run register`(정본)·`python -m pmodel_ingest register --recipe … --source … --sample …`(shim) 둘 다 같은 params 면 같은 산출물입니다.

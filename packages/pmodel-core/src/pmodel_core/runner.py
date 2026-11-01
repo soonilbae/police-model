@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -239,27 +240,52 @@ def _wait(ex: executor.Executor, h: executor.Handle, attempt: Path, plan: RunPla
     return st
 
 
-def _failure(plan: RunPlan, decl: Any, stt: dict, rec: dict | None, where: Path, log: Path, res: StageResult, line: str, precheck: bool = False) -> None:
+def _stdout_failures(log: Path) -> list[dict]:
+    """도구 표준 출력의 마지막 JSON 객체에서 사전 점검 항목(§5.21 ①) → [{item, error, message, recovery}](있는 칸만). `precheck`·`failures` 는
+    {item, error, message} 목록이거나 {항목: [메시지…]} 표. precheck.json 을 안 남긴 도구용."""
+    try:
+        text = Path(log).read_text(encoding="utf-8", errors="replace")[-1_000_000:]
+    except OSError:
+        return []
+    dec, last = json.JSONDecoder(), {}
+    for m in re.finditer(r"^\{", text, re.M):
+        try:
+            if isinstance(obj := dec.raw_decode(text, m.start())[0], dict):
+                last = obj
+        except ValueError:
+            continue
+    got = last.get("precheck") or last.get("failures") or []
+    if isinstance(got, dict):
+        got = [{"item": k, "message": str(m)} for k, ms in got.items() for m in (ms if isinstance(ms, list) else [ms]) if m]
+    return [f for f in got if isinstance(f, dict) and (f.get("error") or f.get("message"))]
+
+
+def _failure(plan: RunPlan, decl: Any, stt: dict, rec: dict | None, where: Path, log: Path, res: StageResult, line: str, precheck: bool = False, akey: str | None = None) -> list[dict]:
     """도구가 알린 실패(status.json·precheck.json 의 failures) → 문제(§5.18.1). 항목마다 한 줄 — 문제 코드·끝 코드는 첫 항목의 오류 이름이
     tool.toml [errors] 에서 가진 class 가 정함, 고치는 법 = 그 이름의 recovery 전문(문제의 next). 이름이 선언에 없거나 기록이 없으면 도구 결함."""
     rec = rec or ({"error_type": "precheck"} if precheck and stt["rc"] == 2 else {})       # 사전 점검 끝 코드 2 = 입력·설정 문제(§A1)
     fails, et = [f for f in rec.get("failures") or [] if isinstance(f, dict)], rec.get("error_type")
-    first = str(fails[0].get("error") or et) if fails else et
+    fails = fails or (_stdout_failures(log) if precheck else [])      # precheck.json 이 없으면 도구 표준 출력의 JSON 에서
+    first, items = (str(fails[0].get("error") or et) if fails else et), []
     e = decl.errors.get(first) if isinstance(first, str) else None
     if e is not None or first == "precheck":
         cls = (e or {}).get("class") or ("input" if e is None else "bug")
         pre = cls in ("input", "config", "rights")      # 입력·설정·권리 → 시작 전 검사 갈래(전체 실행에서도)
         code = "input_invalid" if pre else "human_input_needed" if cls == "human" else "environment" if precheck and cls in ("environment", "resource") else "run_failed"
-        rows = [(str(f.get("error") or et), str(f.get("message", ""))) for f in fails] or [(first, f"도구가 자세한 내용을 남기지 않음(로그: {log})")]
-        rows = [(f"{plan.run_id}: {n} — {m}", str((decl.errors.get(n) or {}).get("recovery", ""))) for n, m in rows]
-        res.problems += [Problem(code, t, str(log), r, "precheck") if pre else Problem(code, t, str(where), r) for t, r in rows]
-        res.next.append(line)       # 고친 뒤 낼 한 줄 — 문제의 next 는 recovery 글이라 명령은 여기서(낸 명령 그대로)
+        rows = [(str(f.get("error") or et), str(f.get("message", "")), str(f.get("item") or ""), f) for f in fails] or [(first, f"도구가 자세한 내용을 남기지 않음(로그: {log})", "", {})]
+        human = cls == "human" and akey      # 사람이 값을 적을 자리(config.local.yaml 의 설정 키)를 줄 맨 앞에 — 300자 자르기에 안 잘리게(§5.21 ③)
+        rows = [(f"{plan.run_id}: " + (f"승인 값은 config.local.yaml 의 {akey} 에 적습니다 — " if human else "") + f"{n} — {m}",
+                 str((decl.errors.get(n) or {}).get("recovery") or f.get("recovery") or ""), i) for n, m, i, f in rows]
+        res.problems += [Problem(code, t, str(log), r, "precheck") if pre else Problem(code, t, str(where), r) for t, r, _ in rows]
+        items = [{"item": i, "message": t.split(" — ", 1)[-1]} for t, _, i in rows if i]      # 항목 이름은 화면에 안 내고 --json 의 run 행(failures)에만(§5.21 ①)
+        res.next.append(f"pmodel show --approval-lines {plan.stage}" if human else line)      # 고친 뒤 낼 한 줄(낸 명령 그대로) — 승인 대기는 같은 명령을 되풀이하지 않고 승인 줄 초안으로
     elif stt["state"] == "interrupted":
         res.problems.append(Problem("run_failed", f"{plan.run_id}: 도구 끝 코드 없이 멈춤(취소했거나 프로세스가 사라짐 — 끊김)", str(where), "같은 명령"))
     else:
         rc = "없음" if stt["rc"] is None else stt["rc"]
         res.problems.append(Problem("unclassified_failure", f"{plan.run_id}: 분류 안 된 실패(도구 끝 코드 {rc}, 도구가 알린 실패 이름: "
                                     f"{et if isinstance(et, str) and et else '없음'}) — 로그: {log}", str(Path(log).parent.parent), "같은 명령"))
+    return items
 
 
 def _fresh(rd: Path, name: str, since: Path) -> dict | None:
@@ -285,13 +311,19 @@ def pilot_cmd(bundle: RecipeBundle, stage: str, run_id: str) -> str:
     return f"pmodel run {stage} --run {run_id}{_sample_opt(pilot_kw(bundle, stage, run_id))}"
 
 
+def _approval_key(bundle: RecipeBundle, plan: RunPlan) -> str | None:
+    """그 run 의 승인 값 설정 키(config.local.yaml 에 사람이 적는 점 경로) — 도구가 `[run].approval_param` 을 선언한 run 만."""
+    ap = bundle.tools[plan.tool].approval_param
+    return next((r.get("params_from_config") or {} for r in bundle.stage(plan.stage)["runs"] if r["id"] == plan.run_id), {}).get(ap, ap) if ap else None
+
+
 def _gap(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected) -> tuple[Problem, list[str]] | None:
     """전체 실행에 사람 승인이 필요한데(tool.toml [run].approval_param) 그 값이 비었으면 (문제, 다음 명령들) — §5.18.5. 표본 실행·표본 전용 단계·
     레시피가 그 파라미터를 싣지 않은 run(도구 기본값이 정함)은 해당 없음. 값의 옳고 그름은 판정하지 않음(도구 몫)."""
     ap = bundle.tools[plan.tool].approval_param
     if not ap or plan.skipped or plan.params.get(ap, 0) is not None or executor.is_sample_plan(plan.params) or bundle.stage(plan.stage).get("sample_only"):
         return None
-    key = next((r.get("params_from_config") or {} for r in bundle.stage(plan.stage)["runs"] if r["id"] == plan.run_id), {}).get(ap, ap)
+    key = _approval_key(bundle, plan)
     sk = _kin(det, True)
     pil = completed_outputs(bundle, plan.stage, plan.run_id, sample=True) if sk and sk[-1].plan.get("base_key") == plan.base_key else None
     # 표본 명령은 pmodel 이 띄울 수 있는 도구(`[run].protocol`)일 때만 권함 — 아니면 거부될 명령 대신 tool_protocol_missing 과 같은 안내(도구 문서 1절)
@@ -314,6 +346,14 @@ def pilot_alerts(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected | N
                     pilot_cmd(bundle, plan.stage, plan.run_id))]
 
 
+def _opt_for(bundle: RecipeBundle, stage: str, kw: dict) -> str:
+    """그 단계 도구가 받는 표본 옵션만으로 명령 글자를(§5.21 ②) — 낸 옵션을 도구가 안 받으면 그 도구의 기본 표본 수(`pilot_kw`)로, 옵션이 없는 도구면 없음."""
+    ps = bundle.tools[bundle.stage(stage)["tool"]].parameters
+    asked = {k: v for k, v in kw.items() if k in ("sample", "limit") and v is not None}
+    keep = {k: v for k, v in asked.items() if k in ps}
+    return _sample_opt(keep or (pilot_kw(bundle, stage, bundle.stage(stage)["runs"][0]["id"]) if asked and {"sample", "limit"} & set(ps) else {}))
+
+
 def _sample_opt(params: dict) -> str:
     """표본 옵션을 명령 줄 글자로(다음 명령이 표본을 이어 가게 — UX R1 [4])."""
     smp, lim = params.get("sample"), params.get("limit")
@@ -327,13 +367,11 @@ def _sample_text(smp: dict) -> str:
 
 def _sample_report(plan: RunPlan, outs: dict[str, Path], rd: Path) -> dict:
     """끝 화면용 표본·등록만 정보(공용 이름 규약 `<도구>.sample` measure·파라미터 register_only). 없으면 빈 dict."""
-    rep: dict = {}
+    rep: dict = {"register_only": True} if plan.params.get("register_only") is True else {}
     # 언어 거름으로 등록만 된 수 — 공용 이름 규약 `<도구>.records_language_register_only`: qa 산출물의 값, qa 가 없으면 text(raw 는 늘 0 이라 안 봄). null 이면 내지 않음.
     key = f"{plan.tool}.records_language_register_only"
     if (n := next((v for r in ("qa", "text") if r in outs and isinstance(v := _measures(outs[r]).get(key), int) and not isinstance(v, bool)), None)) is not None:
         rep["language_register_only"] = n
-    if plan.params.get("register_only") is True:
-        rep["register_only"] = True
     if executor.is_sample_plan(plan.params) and (smp := plan.params.get("sample")):
         m = next((v for d in outs.values() if isinstance(v := _measures(d).get(f"{plan.tool}.sample"), dict)), None)
         rep.update(shape=_sample_text(smp), status=str(rd / "status.sample.json"), measure=m or {})
@@ -364,6 +402,9 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             _event(last.dir, plan, "rejudged")
             res.runs.append({"run_id": plan.run_id, "state": "reused", "attempt": last.n, "resumed": False, **_smi(plan),
                              "outputs": _row(outs, lambda r: True)})
+            return
+        if not (dev or sample or precheck_only) and (fin := _already_done(bundle, plan, kin)) is not None:      # 「끝남」인데 run_key 가 다른 둘(spine.md §5.20 ②)
+            res.runs.append({"run_id": plan.run_id, "state": "already_done", "note": fin[0], "outputs": _row(fin[1], lambda r: True)})
             return
         gap = None if dev else _gap(bundle, plan, det)
         if gap and not precheck_only:      # 사람 승인 값이 비었음 — 도구를 띄우지 않음(§5.18.5, 사전 점검은 도구가 승인 값까지 봄)
@@ -418,14 +459,16 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         if precheck_only:      # 끝 코드 0 → 0, 그 밖 → 도구의 precheck.json(§A1)이 갈래를 정함
             info["state"] = "precheck_ok" if stt["rc"] == 0 else "precheck_failed"
             if stt["rc"] != 0:
-                _failure(plan, decl, stt, _fresh(rd, "precheck.json", a / "handle.json"), rd, ex.log_path(h), res, line, True)
+                if fl := _failure(plan, decl, stt, _fresh(rd, "precheck.json", a / "handle.json"), rd, ex.log_path(h), res, line, True, _approval_key(bundle, plan)):
+                    info["failures"] = fl
             else:
                 res.next += gap[1] if gap else [f"{again or 'pmodel run ' + plan.stage}{_sample_opt(plan.params)}  # 시작 전 검사 통과 — --precheck-only 없이"]
             return
         fresh = (rd / sname).is_file() and (rd / sname).stat().st_mtime >= (a / "handle.json").stat().st_mtime
         status = _json(rd / sname) if fresh else None      # 앞 attempt 가 쓴 것은 이번 실행의 결과가 아님
         if stt["rc"] != 0 or status is None or status.get("state") != "completed":
-            _failure(plan, decl, stt, status, rd / sname, ex.log_path(h), res, line)
+            if fl := _failure(plan, decl, stt, status, rd / sname, ex.log_path(h), res, line, akey=_approval_key(bundle, plan)):
+                info["failures"] = fl
             return
         outs = _outputs(bundle, status, decl.roles_for(plan.params, command=plan.command))
         msgs = decl.check_produced(plan.params, [r for r in decl.roles() if r in status], command=plan.command)
@@ -473,9 +516,20 @@ def run_tool(bundle: RecipeBundle, tool: str, command: str, params: dict, source
     return res
 
 
+JOBS_POLL_S = 5.0     # --jobs 의 남은 메모리 확인 간격(실행기 고정값 — 설정에 두지 않음)
+
+
+def _mem_available_gb() -> float | None:
+    """`/proc/meminfo` 의 MemAvailable(GB). 읽지 못하면 None(기다리지 않음 — 못 잰 것을 「충분함」으로 치지 않고 화면 알림은 호출자)."""
+    try:
+        return int(next(x for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:")).split()[1]) / 2**20
+    except (OSError, StopIteration, ValueError):
+        return None
+
+
 def run_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None = None, limit: int | None = None,
               run_ids: list[str] | None = None, accept_risk: Any = None, precheck_only: bool = False, yes: bool = True,
-              open_sealed: str | None = None, cancel: bool = False) -> StageResult:
+              open_sealed: str | None = None, cancel: bool = False, jobs: int = 1) -> StageResult:
     """그 단계 하나(하위 단계를 이어 돌리지 않음). 문제는 StageResult.problems — 첫 문제 코드가 끝 코드를 정한다."""
     res = StageResult(stage)
     if cancel:
@@ -494,17 +548,37 @@ def run_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None = None, l
         res.problems += [Problem(p.code, p.message, p.where, f"pmodel decide {item_id('frozen', p.where)}") for p in frozen]
         return res
     ar = decisions.get(bundle.recipe_dir, accept_risk) if accept_risk else None
-    for plan in _plans(bundle, stage, res, sample=sample, limit=limit, run_ids=run_ids, accept_risk=ar):
-        res.alerts += plan.alerts
-        if plan.skipped:
-            res.runs.append({"run_id": plan.run_id, "state": "skipped", "note": plan.skipped})
-            continue
+    plans = _plans(bundle, stage, res, sample=sample, limit=limit, run_ids=run_ids, accept_risk=ar)
+
+    def one(plan: RunPlan) -> None:
         try:
             _execute(bundle, plan, res, precheck_only=precheck_only, open_sealed=open_sealed, ar=ar,
                      again=f"pmodel run {stage}" + "".join(f" --run {i}" for i in run_ids or []))
         except (RunFailedError, *_CAUGHT) as e:
             nxt = f"pmodel decide {item_id('sealed', plan.run_key, plan.sealed_tier or '')}"
             res.problems += [Problem(p.code, p.message, p.where, nxt if p.code == "sealed_decision_missing" else p.next) for p in e.problems]
+
+    if jobs > 1 and (far := [p for p in plans if not p.skipped and p.executor != "local"]):      # 동시 실행은 local 만(spine.md §5.20 ④)
+        res.problems.append(Problem("option_not_supported", f"--jobs {jobs} — 실행 {', '.join(p.run_id for p in far)} 의 실행기가 {far[0].executor}", "명령 줄", f"pmodel run {stage}"))
+        return res
+    pool, futs, floor = ThreadPoolExecutor(jobs) if jobs > 1 else None, [], rp.cfg_get(bundle.config, "compute.jobs_memory_floor_gb", 32)
+    for plan in plans:
+        res.alerts += plan.alerts
+        if plan.skipped:
+            res.runs.append({"run_id": plan.run_id, "state": "skipped", "note": plan.skipped})
+        elif pool is None:
+            one(plan)
+        else:      # 자리(최대 jobs)가 나고 남은 메모리가 하한 이상이면 띄움 — 도는 run 이 없으면 기다려도 늘지 않으니 바로 띄움. 실패하면 새 run 은 띄우지 않음
+            while not res.problems and (n := sum(not f.done() for f in futs)) and (n >= jobs or (_mem_available_gb() or floor) < floor):
+                time.sleep(JOBS_POLL_S)
+            if res.problems:
+                break
+            futs.append(pool.submit(one, plan))
+    if pool is not None:
+        pool.shutdown(wait=True)
+        res.runs.sort(key=lambda r: [p.run_id for p in plans].index(r["run_id"]))      # 끝난 순서가 아니라 계획 순서로
+        for f in futs:
+            f.result()      # 잡지 않은 예외는 숨기지 않고 올림
     res.problems, res.alerts = merge_protocol(res.problems, stage), merge_protocol(res.alerts, stage)
     return res
 
@@ -536,7 +610,8 @@ def _plans(bundle: RecipeBundle, stage: str, res: StageResult, **kw: Any) -> lis
     except resolver.RefError as e:
         for p in e.problems:
             r, ps = _producer(bundle, p)
-            nxt = p.next if ps is None else f"pmodel run {_nearest(bundle, ps, kw) if kw.get('sample') or kw.get('limit') else ps}{_sample_opt(kw)}"
+            tgt = _nearest(bundle, ps, kw) if ps and (kw.get('sample') or kw.get('limit')) else ps
+            nxt = p.next if ps is None else f"pmodel run {tgt}{_opt_for(bundle, tgt, kw)}"
             if r is not None and r.alias == "approved" and ps:    # 먼저 승인 — 그 이름의 승인 항목 id(없으면 만드는 단계)
                 try:      # 앞 단계의 문제는 이 단계에 가두지 않고 조회만 포기(그 문제는 앞 단계 행에 나옴, §5.11.4)
                     ids = [i.id for i in pending_decisions(bundle, stages=[ps]) if i.kind == "approve"
@@ -668,6 +743,32 @@ def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
     return f"끝남(호환 — 계약 판 {ov} 산출물, 지금 판 {nv} 와 같은 출력 규칙)"
 
 
+def _already_done(bundle: RecipeBundle, plan: RunPlan, kin: list) -> tuple[str, dict[str, Path]] | None:
+    """`done` 인데 run_key 가 다른 둘(단독 실행 산출물·호환)은 다시 띄우지 않음(전량 재등록 방지, §5.20 ②) → (이유, 산출물) 또는 None."""
+    last = kin[-1] if kin else None
+    why = "끝남(도구 단독 실행 — spine 실행 기록 없음)" if last is None else _compat_why(bundle.tools[plan.tool], last.plan.get("components") or {}, plan.components) \
+        if executor.attempt_complete(bundle.settings.output_dir, last.dir) and last.plan.get("run_key") != plan.run_key else None
+    return (why, outs) if why and (outs := completed_outputs(bundle, plan.stage, plan.run_id)) else None
+
+
+def approval_lines(bundle: RecipeBundle, stage: str) -> list[dict]:
+    """`show --approval-lines`(§5.20 ③, 쓰기 없음): 승인 대기 run 마다 설정 키·최근 완성 표본의 첫 산출물 id 12자·실질 전체 표본 여부(승인 근거 안 됨)."""
+    waiting = [r["run_id"] for r in stage_status(bundle, stage).runs if r["state"] == "awaiting_approval"]
+    out = []
+    for p in plan_stage(bundle, stage, sample=None, limit=None, run_ids=waiting, accept_risk=None) if waiting else ():
+        if (gap := _gap(bundle, p, executor.Executor.detect(run_dir(bundle, stage, p.run_id)))) is None:
+            continue
+        ent: dict = {"run_id": p.run_id, "key": gap[0].where, "next": gap[1][0]}
+        if gap[1][0].startswith("pmodel show") and (so := completed_outputs(bundle, stage, p.run_id, sample=True)):
+            d = next(iter(so.values()))
+            m = _measures(d).get(f"{p.tool}.sample") or {}
+            ent = {**ent, "sample": d.name, "not_basis": m.get("files_sampled") is not None and m.get("files_sampled") == m.get("files_located") and not m.get("records_unread")}
+        elif p.run_id not in {r["id"] for r in bundle.stage(stage)["runs"] if r.get("sample_from_config")}:
+            ent["next"] = f"pmodel run {stage} --run {p.run_id} --sample <권장 꼴 — tools/{p.tool}/README.md 의 표본 표 참조>"      # 표본 수를 모르면 files:1 로 짐작하지 않음(파일 하나인 원천은 그것이 전체 표본)
+        out.append(ent)
+    return out
+
+
 def _sample_chain(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected, ss: StageResult) -> list[str]:
     """이 run 의 마지막 완료 표본 판(있으면 이유 줄에 「표본 판 있음」)과 표본 사슬의 다음 명령 — 그 산출물을 소비하는 단계에 같은 표본 옵션(UX R1 [5])."""
     if not (so := completed_outputs(bundle, plan.stage, plan.run_id, sample=True)):
@@ -675,7 +776,7 @@ def _sample_chain(bundle: RecipeBundle, plan: RunPlan, det: executor.Detected, s
     opt = _sample_opt(_kin(det, True)[-1].plan)
     ss.reasons.append(f"{plan.run_id}: 표본 판 있음({', '.join('/'.join(d.parts[-3:]) for d in so.values())}{opt})")
     refs = tuple(f"art://{plan.tool}/{n}@" for n in plan.outputs.values())
-    return [f"pmodel run {s}{opt}" for s, st in (bundle.recipe.get("stages") or {}).items() for r in st.get("runs") or []
+    return [f"pmodel run {s}{_opt_for(bundle, s, _kin(det, True)[-1].plan)}" for s, st in (bundle.recipe.get("stages") or {}).items() for r in st.get("runs") or []
             if any(str(v).startswith(refs) for c in (r.get("consumes") or {}).values() for v in (c if isinstance(c, list) else [c]))]
 
 

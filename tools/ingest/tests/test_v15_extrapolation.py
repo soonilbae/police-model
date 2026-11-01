@@ -30,8 +30,14 @@ def ex(sample, wall, **kw):
 
 def jsonl_sample(n: int) -> dict:
     """한 파일(100,000 줄 × 100바이트)에서 앞 n 줄을 읽은 표본 — 줄 단위 흘려 읽기(읽은 바이트 = n × 100)."""
-    return {"byte_ratio": 1.0, "rows_per_file": n, "records_in_sampled_files": BIG, "records_read": n,
-            "row_bytes_in_sampled_files": BIG * REC_BYTES, "row_bytes_read": n * REC_BYTES}
+    return {
+        "byte_ratio": 1.0,
+        "rows_per_file": n,
+        "records_in_sampled_files": BIG,
+        "records_read": n,
+        "row_bytes_in_sampled_files": BIG * REC_BYTES,
+        "row_bytes_read": n * REC_BYTES,
+    }
 
 
 # ═══════════════════ C6 — 고정비는 배율 밖 ═══════════════════
@@ -50,13 +56,17 @@ def test_c6_old_formula_would_overestimate_small_samples_by_a_large_factor():
     old_100 = (FIXED + 100 * PER_REC) * (BIG / 100)
     old_2500 = (FIXED + 2500 * PER_REC) * (BIG / 2500)
     assert old_100 / old_2500 > 5, (old_100, old_2500)
-    new_100 = ex(jsonl_sample(100), FIXED + 1.0, stage="qa", fixed_seconds=FIXED, parse_fraction=0.1)["wall_seconds"]
+    new_100 = ex(
+        jsonl_sample(100), FIXED + 1.0, stage="qa", fixed_seconds=FIXED, parse_fraction=0.1
+    )["wall_seconds"]
     assert old_100 / new_100 > 9
 
 
 def test_c6_fixed_seconds_is_clamped_to_the_stage_time_and_never_negative():
     s = jsonl_sample(100)
-    assert ex(s, 3.0, stage="qa", fixed_seconds=99.0)["wall_seconds"] == 3.0, "고정 몫이 단계 시간을 넘으면 단계 시간으로"
+    assert ex(s, 3.0, stage="qa", fixed_seconds=99.0)["wall_seconds"] == 3.0, (
+        "고정 몫이 단계 시간을 넘으면 단계 시간으로"
+    )
     assert ex(s, 3.0, stage="qa", fixed_seconds=-5.0)["fixed_seconds"] == 0.0
 
 
@@ -75,15 +85,25 @@ def test_c7_text_stage_without_any_chunk_has_fixed_equal_to_the_stage_time():
     m = V.measures(r, "text")
     e = m["ingest.extrapolated_full"]
     assert abs(e["fixed_seconds"] - m["ingest.wall_seconds"]) <= 0.11, (e, m["ingest.wall_seconds"])
-    assert abs(e["wall_seconds"] - e["fixed_seconds"]) <= 0.11 and e.get("parse_seconds", 0) == 0 and e.get("build_seconds", 0) == 0, e
+    assert (
+        abs(e["wall_seconds"] - e["fixed_seconds"]) <= 0.11
+        and e.get("parse_seconds", 0) == 0
+        and e.get("build_seconds", 0) == 0
+    ), e
 
 
 # ═══════════════════ C8 — 읽기 몫을 행 배율로 곱하지 않음 ═══════════════════
 def test_c8_single_row_group_parquet_read_share_is_scaled_by_bytes_not_by_rows():
     """KoBBQ 꼴: 행 그룹 하나에 76,568 행 — rows:100 이어도 행 그룹 전체를 읽는다(읽은 바이트 = 고른 파일 바이트 → 읽기 배율 = 1/byte_ratio).
     단계 10초 = 고정 1 + 읽기 9 + 짓기 0 이면 환산 = 1 + 9 × 1 (읽기 몫은 행 배율 765.68 을 타지 않음)."""
-    s = {"byte_ratio": 1.0, "rows_per_file": 100, "records_in_sampled_files": 76568, "records_read": 100,
-         "row_bytes_in_sampled_files": 5_000_000, "row_bytes_read": 5_000_000}
+    s = {
+        "byte_ratio": 1.0,
+        "rows_per_file": 100,
+        "records_in_sampled_files": 76568,
+        "records_read": 100,
+        "row_bytes_in_sampled_files": 5_000_000,
+        "row_bytes_read": 5_000_000,
+    }
     e = ex(s, 10.0, stage="qa", fixed_seconds=1.0, parse_fraction=1.0)
     assert e["wall_seconds"] == 10.0, e
     # 짓기 몫만 행 배율: 단계 10 = 고정 1 + 짓기 9 → 1 + 9 × 765.68 = 6,892.1
@@ -98,8 +118,14 @@ def test_c8_single_row_group_parquet_read_share_is_scaled_by_bytes_not_by_rows()
 
 def test_c8_read_share_uses_the_bytes_of_the_row_groups_actually_read():
     """행 그룹이 여럿이고 일부만 읽은 표본: 읽기 배율 = (1/byte_ratio) × (고른 파일 바이트 / 읽은 행 그룹 바이트)."""
-    s = {"byte_ratio": 0.5, "rows_per_file": 10, "records_in_sampled_files": 1000, "records_read": 10,
-         "row_bytes_in_sampled_files": 10_000, "row_bytes_read": 500}
+    s = {
+        "byte_ratio": 0.5,
+        "rows_per_file": 10,
+        "records_in_sampled_files": 1000,
+        "records_read": 10,
+        "row_bytes_in_sampled_files": 10_000,
+        "row_bytes_read": 500,
+    }
     e = ex(s, 11.0, stage="text", fixed_seconds=1.0, parse_fraction=1.0)
     assert e["wall_seconds"] == 1 + 10 * 2 * (10_000 / 500) == 401.0, e
 
@@ -108,7 +134,9 @@ def test_c8_read_share_uses_the_bytes_of_the_row_groups_actually_read():
 def test_c10_reliability_thresholds_at_the_boundaries():
     from pmodel_ingest import cli
 
-    assert (cli.RELIABLE_MIN_RECORDS, cli.RELIABLE_MIN_VARIABLE_SECONDS) == (1000, 1.0), "문안의 하한 값"
+    assert (cli.RELIABLE_MIN_RECORDS, cli.RELIABLE_MIN_VARIABLE_SECONDS) == (1000, 1.0), (
+        "문안의 하한 값"
+    )
     rel = cli.estimate_reliable
     assert rel(999, 5.0) is False and rel(1000, 5.0) is True, "읽은 행 999 / 1,000"
     assert rel(5000, 0.99) is False and rel(5000, 1.0) is True, "변동 몫 0.99 / 1.0 초"
@@ -120,13 +148,32 @@ def _run_estimate(tmp_path, read, walls):
     from pmodel_ingest import cli
     from test_v11_extrapolation import _fake_run, _meas
 
-    res = _fake_run(tmp_path, {"raw": _meas(walls[0], 1.0, 2.0, read=read, br=0.5), "text": _meas(walls[1], 1.0, 2.0), "qa": _meas(walls[2], 1.0, 2.0)})
-    post = {"raw_postcheck_seconds": 0.0, "text_postcheck_seconds": 0.0, "qa_postcheck_seconds": 0.0}
+    res = _fake_run(
+        tmp_path,
+        {
+            "raw": _meas(walls[0], 1.0, 2.0, read=read, br=0.5),
+            "text": _meas(walls[1], 1.0, 2.0),
+            "qa": _meas(walls[2], 1.0, 2.0),
+        },
+    )
+    post = {
+        "raw_postcheck_seconds": 0.0,
+        "text_postcheck_seconds": 0.0,
+        "qa_postcheck_seconds": 0.0,
+    }
     return res, cli.run_timings(res, post, sum(walls) + 1.0, True)[1]
 
 
-@pytest.mark.parametrize(("read", "walls", "want"), [(999, (1.0, 1.0, 1.0), False), (1000, (1.0, 1.0, 1.0), True), (5000, (0.3, 0.3, 0.39), False), (5000, (0.3, 0.3, 0.4), True)],
-                         ids=["rows_999", "rows_1000", "var_0.99", "var_1.0"])
+@pytest.mark.parametrize(
+    ("read", "walls", "want"),
+    [
+        (999, (1.0, 1.0, 1.0), False),
+        (1000, (1.0, 1.0, 1.0), True),
+        (5000, (0.3, 0.3, 0.39), False),
+        (5000, (0.3, 0.3, 0.4), True),
+    ],
+    ids=["rows_999", "rows_1000", "var_0.99", "var_1.0"],
+)
 def test_c10_run_estimate_carries_the_reliable_flag_at_the_boundary(tmp_path, read, walls, want):
     _res, est = _run_estimate(tmp_path, read, walls)
     assert est["reliable"] is want, (read, walls, est)
@@ -144,17 +191,35 @@ def test_c10_unreliable_line_is_printed_with_read_and_variable_seconds_from_the_
     assert est["reliable"] is False
     doc = {"run_estimate": est, "timings": {"outside_stage_seconds": 1.0}}
     params = SimpleNamespace(sample={"files": 1}, register_only=False)
-    lines = cli.end_screen_lines(params, res.raw_dir, Path("/x/status.sample.json"), None, text_dir=res.text_dir, qa_dir=res.qa_dir, status_doc=doc)
+    lines = cli.end_screen_lines(
+        params,
+        res.raw_dir,
+        Path("/x/status.sample.json"),
+        None,
+        text_dir=res.text_dir,
+        qa_dir=res.qa_dir,
+        status_doc=doc,
+    )
     tmpl = W.cli_ko()["screen"]["run"]["sample_estimate_unreliable"]
     want = tmpl.format(read=999, var="3.0")
     assert want.strip() in [ln.strip() for ln in lines], (want, lines)
     # 믿을 만하면 그 줄이 없다
     res2, est2 = _run_estimate(tmp_path / "ok", 5000, (1.0, 1.0, 1.0))
     doc2 = {"run_estimate": est2, "timings": {"outside_stage_seconds": 1.0}}
-    lines2 = cli.end_screen_lines(params, res2.raw_dir, Path("/x/status.sample.json"), None, text_dir=res2.text_dir, qa_dir=res2.qa_dir, status_doc=doc2)
+    lines2 = cli.end_screen_lines(
+        params,
+        res2.raw_dir,
+        Path("/x/status.sample.json"),
+        None,
+        text_dir=res2.text_dir,
+        qa_dir=res2.qa_dir,
+        status_doc=doc2,
+    )
     assert not [ln for ln in lines2 if "믿기 어렵" in ln], lines2
     # 예상 줄은 둘 다 그대로 나온다(숨기지 않음)
-    assert any("전체 실행 예상" in ln for ln in lines) and any("전체 실행 예상" in ln for ln in lines2)
+    assert any("전체 실행 예상" in ln for ln in lines) and any(
+        "전체 실행 예상" in ln for ln in lines2
+    )
 
 
 def test_c10_cli_ko_key_and_the_code_that_uses_it_are_a_pair():
@@ -163,10 +228,18 @@ def test_c10_cli_ko_key_and_the_code_that_uses_it_are_a_pair():
     run = W.cli_ko()["screen"]["run"]
     assert "sample_estimate_unreliable" in run and "sample_estimate_unreliable" in cli.SCREEN_RUN
     assert set(re.findall(r"\{(\w+)\}", run["sample_estimate_unreliable"])) == {"read", "var"}
-    assert run["sample_estimate_unreliable"].rstrip("\n") == cli.SCREEN_RUN["sample_estimate_unreliable"], "사본과 cli_ko.toml 이 글자 그대로 같음"
-    assert "믿기 어렵" in run["sample_estimate_unreliable"] and "README" in run["sample_estimate_unreliable"]
+    assert (
+        run["sample_estimate_unreliable"].rstrip("\n")
+        == cli.SCREEN_RUN["sample_estimate_unreliable"]
+    ), "사본과 cli_ko.toml 이 글자 그대로 같음"
+    assert (
+        "믿기 어렵" in run["sample_estimate_unreliable"]
+        and "README" in run["sample_estimate_unreliable"]
+    )
     src = (G.TOOL / "src/pmodel_ingest/cli.py").read_text(encoding="utf-8")
-    assert 'SCREEN_RUN["sample_estimate_unreliable"]' in src, "문구 키가 쓰는 코드와 짝이어야 한다(쓰지 않는 문구 금지)"
+    assert 'SCREEN_RUN["sample_estimate_unreliable"]' in src, (
+        "문구 키가 쓰는 코드와 짝이어야 한다(쓰지 않는 문구 금지)"
+    )
 
 
 def test_c10_small_sample_run_prints_the_line_and_marks_the_status_file():
@@ -177,22 +250,50 @@ def test_c10_small_sample_run_prints_the_line_and_marks_the_status_file():
     line = next((ln for ln in out.splitlines() if "믿기 어렵" in ln), None)
     assert line is not None, out[-600:]
     smp = V.measures(r, "raw")["ingest.sample"]
-    assert f"읽은 행 {smp['records_read']}개" in line and re.search(r"변하는 몫 [0-9.]+초", line), line
+    assert f"읽은 행 {smp['records_read']}개" in line and re.search(r"변하는 몫 [0-9.]+초", line), (
+        line
+    )
     assert "전체 실행 예상" in out, "예상 값은 숨기지 않는다"
 
 
 def test_c10_kobbq_like_rows_100_prints_the_unreliable_line():
     """KoBBQ 꼴(행 그룹 하나·수만 행) rows:100 — 읽은 행 100 < 1,000 이라 「믿기 어려움」 줄이 나온다(예상 숫자의 정확도는 구현자 실측)."""
     c = V.fresh_dir("c10k") / "corpus"
-    rows = [{"inputs": f"질문 {i}", "targets": f"답 {i}", "language": "Korean", "language_code": "kor", "annotation_type": "x", "user_id": f"u{i}"} for i in range(3000)]
-    V.MK.write_parquet(c / "instruct/aya/data/train-00000-of-00001.parquet", rows, row_group_size=3000)
-    V.MK.write_parquet(c / "instruct/aya/data/test-00000-of-00001.parquet", rows[:5], row_group_size=5)
+    rows = [
+        {
+            "inputs": f"질문 {i}",
+            "targets": f"답 {i}",
+            "language": "Korean",
+            "language_code": "kor",
+            "annotation_type": "x",
+            "user_id": f"u{i}",
+        }
+        for i in range(3000)
+    ]
+    V.MK.write_parquet(
+        c / "instruct/aya/data/train-00000-of-00001.parquet", rows, row_group_size=3000
+    )
+    V.MK.write_parquet(
+        c / "instruct/aya/data/test-00000-of-00001.parquet", rows[:5], row_group_size=5
+    )
     import ingest_qa_te_lib as L
 
     out = X.fresh("c10k")
-    proc = L._exec("hf_aya", c, out, params=X.mkparams("hf_aya", sample={"files": 1, "rows_per_file": 100}), extra=(), src=L.src_base(), timeout=300, name="p.json")
+    proc = L._exec(
+        "hf_aya",
+        c,
+        out,
+        params=X.mkparams("hf_aya", sample={"files": 1, "rows_per_file": 100}),
+        extra=(),
+        src=L.src_base(),
+        timeout=300,
+        name="p.json",
+    )
     assert proc.returncode == 0, proc.stdout[-500:]
-    assert "믿기 어렵" in proc.stdout and X.status_of(out, "hf_aya", "status.sample.json")["run_estimate"]["reliable"] is False
+    assert (
+        "믿기 어렵" in proc.stdout
+        and X.status_of(out, "hf_aya", "status.sample.json")["run_estimate"]["reliable"] is False
+    )
 
 
 def test_c10_full_run_has_no_unreliable_line_and_no_estimate():

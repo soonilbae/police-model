@@ -1,0 +1,13 @@
+# police-model 설정 — serve. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+# ───────────────────────────────── 13. 시연 서버(일선 경찰관) ─────────────────
+serve:
+  demo: bench_comparison       # 시연 = 벤치 성능 비교(사람 결정 D2-0207 ①): 우리가 고른 벤치(도메인·일반·안전)에서 기존 모델(출발 모델·공식 Instruct — baseline.*)·우리 모델·
+                               #   프론티어 모델(baseline.frontier — 선택)을 나란히 보임. 아래 시연 서버 키(검색·인용 필수·검색 실패 거절)는 나중 과제. 값: bench_comparison. ★ 지금 읽는 도구 없음(eval 보고)
+  retriever: hybrid_bm25_bge_m3   # 시연 기본 검색기 후보. 근거 D2-0035. ※ 서비스용 검색 기능은 연구와 별개의 운영 기능으로 이 과제 밖(나중 과제, 사람 결정 D2-0204 ④) — 이 과제에서 읽는 도구 없음, 기록으로 남김
+  refuse_below_retrieval_score: 0.35   # 검색 점수가 낮으면 답하지 않음(값은 P11 에서 보정). ※ 위 retriever 와 같이 나중 과제(D2-0204 ④) — 이 과제에서 읽는 도구 없음
+  citation_required: true      # 답에 조문·판례·쪽 인용 필수(게이트 safety.serve_uncited 를 켬). ※ 인용 필수 시연 서버는 나중 과제(D2-0207 ①) — 서버가 생길 때까지 그 게이트는 pending_tool
+  disclaimer: "법률 자문이 아닙니다"
+  pii_output_filter: true      # 출력 개인정보 가림(blocking). 근거 D2-0034
+  model_card_scope: poc_only
+

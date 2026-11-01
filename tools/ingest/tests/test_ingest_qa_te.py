@@ -925,17 +925,33 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
         return out
 
     rec = V3.copy_recipe(
-        tmp_path / "recipe", sources_edit=lambda t: no_exclusions(li_edit(kci_edit(v7m.news_sha_edit(t))))
+        tmp_path / "recipe",
+        sources_edit=lambda t: no_exclusions(li_edit(kci_edit(v7m.news_sha_edit(t)))),
     )
     # 판 11(§16.2): hf_* 13 run 은 표본 전용 잠금 — 같은 출력 루트에 표본(files:1)을 먼저 돌려 raw id 12자를 승인 값으로 config.local.yaml 에 적고 전체를 돈다.
-    hf_keys = [*V9.MK.SOURCES, *V14.SYNTH_KEYS_DOC, *b_world]  # 판 14 의 json_records 4 run·판 16 의 B 열한 run 도 같은 잠금(§19.4) — register_files 둘은 잠그지 않음
+    hf_keys = [
+        *V9.MK.SOURCES,
+        *V14.SYNTH_KEYS_DOC,
+        *b_world,
+    ]  # 판 14 의 json_records 4 run·판 16 의 B 열한 run 도 같은 잠금(§19.4) — register_files 둘은 잠그지 않음
     no_rows = {k for k in hf_keys if k in V9.MK.SOURCES and V9.MK.SOURCES[k]["adapter"] == "oasst2"}
     # 판 12 ⑥: 파일이 하나뿐인 원천의 files:1 은 실질 전체 표본이라 승인이 필요 → 원천마다 부분 표본(파일 하나 + 행 1, 행 상한이 없는 oasst2·register_files 는 파일 하나)
     for k in hf_keys:
         shape = b_world[k][1] if k in b_world else "files:1" if k in no_rows else "files:1,rows:1"
-        args = ["--recipe", str(rec), "--out", str(tmp_path / "out"), "--sample", shape, "--source", k]
+        args = [
+            "--recipe",
+            str(rec),
+            "--out",
+            str(tmp_path / "out"),
+            "--sample",
+            shape,
+            "--source",
+            k,
+        ]
         rs = G.run_register(corpus, tmp_path / "out", tmp_path / "work", recipe=rec, args=args)
-        assert rs.returncode == 0, f"표본 {k} {rs.returncode}\n{rs.stdout[-2500:]}\n{rs.stderr[-1500:]}"
+        assert rs.returncode == 0, (
+            f"표본 {k} {rs.returncode}\n{rs.stdout[-2500:]}\n{rs.stderr[-1500:]}"
+        )
     ids = {k: L.sample_raw_id(tmp_path / "out", k) for k in hf_keys}
     assert all(ids.values()), ids
     (rec / "config.local.yaml").write_text(
@@ -983,7 +999,15 @@ def test_recipe_all_enabled_sources_e2e(tmp_path):
         | {f"{k.replace('_', '-')}-{r}" for k in v13m.SOURCES for r in ("raw", "text", "qa")}
         # 판 14: 문서 모양 4 run 은 raw·text(qa 없음), 등록만 2 run 은 raw 만, 경찰 문서 PDF 3 run 은 raw 만
         | {f"{k.replace('_', '-')}-{r}" for k in V14.SYNTH_KEYS_DOC for r in ("raw", "text")}
-        | {f"{k.replace('_', '-')}-raw" for k in (*V14.SYNTH_KEYS_REG, "police_whitepaper", "police_offense_directive", "police_journal")}
+        | {
+            f"{k.replace('_', '-')}-raw"
+            for k in (
+                *V14.SYNTH_KEYS_REG,
+                "police_whitepaper",
+                "police_offense_directive",
+                "police_journal",
+            )
+        }
         # 판 16: 묶음 B 열한 run — raw·text·qa 셋(지식·공감 대화의 text 는 문서가 없어 빈 산출물)
         | {f"{k.replace('_', '-')}-{r}" for k in b_world for r in ("raw", "text", "qa")}
     )

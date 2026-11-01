@@ -185,6 +185,9 @@ def make_spine_repo(up: mu.Upstream, root: Path, *, hf_python: Path | None = Non
     src = V.REPO / "recipes" / "police"
     for f in ("config.yaml", "outdated.toml"):
         shutil.copy(src / f, root / "recipe" / f)
+    shutil.copytree(
+        src / "config", root / "recipe" / "config"
+    )  # 나눈 설정(config/*.yaml) — 합쳐 읽힘
     shutil.copy(up.sources_toml, root / "recipe" / "sources.toml")
     local = (
         yaml.safe_load((src / "config.local.yaml").read_text(encoding="utf-8"))

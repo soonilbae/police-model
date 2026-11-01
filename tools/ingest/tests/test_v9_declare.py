@@ -45,7 +45,9 @@ def test_code_constant_equals_declared_version():
 
     declared = _tool()["tool"]["contract_version"]
     got = [(Path(p).name, v) for p, _l, v in code_contract_versions(TOOL / "src")]
-    assert got and all(v == declared for _p, v in got), f"구현의 CONTRACT_VERSION {got} ≠ 선언 {declared}"
+    assert got and all(v == declared for _p, v in got), (
+        f"구현의 CONTRACT_VERSION {got} ≠ 선언 {declared}"
+    )
 
 
 def test_six_adapters_implemented_and_not_reserved():

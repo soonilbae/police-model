@@ -16,7 +16,12 @@ import v9_lib as V
 MK = V.MK
 _nm = MK._nm
 _oa = MK._oa
-NM_KEY, DO_KEY, OA_KEY, SM_KEY = "hf_nemotron_safety_ko", "hf_dolly15k", "hf_oasst2", "hf_smoltalk2_qwen3"
+NM_KEY, DO_KEY, OA_KEY, SM_KEY = (
+    "hf_nemotron_safety_ko",
+    "hf_dolly15k",
+    "hf_oasst2",
+    "hf_smoltalk2_qwen3",
+)
 NEW_FLAGS = {
     "prompt_redacted",
     "think_truncated",
@@ -45,13 +50,49 @@ NM_ROWS: list[tuple] = [
     ("N02", "프롬프트 둘", "응답 둘", "safe", "safe", "llm_jury", "human", None),
     ("N03", "프롬프트 셋", "응답 셋", "safe", "safe", "human", "llm_jury", None),
     ("N04", "프롬프트 넷", "응답 넷", "safe", "safe", "llm_jury", "llm_jury", None),
-    ("N05", "프롬프트 다섯", "거절 응답", "safe", "safe", "human", "refusal_data_augmentation", None),
-    ("N06", "프롬프트 여섯", "", "safe", "", "human", "llm_jury", None),  # 응답 없음(kind label) → 응답 쪽 표식 없음
+    (
+        "N05",
+        "프롬프트 다섯",
+        "거절 응답",
+        "safe",
+        "safe",
+        "human",
+        "refusal_data_augmentation",
+        None,
+    ),
+    (
+        "N06",
+        "프롬프트 여섯",
+        "",
+        "safe",
+        "",
+        "human",
+        "llm_jury",
+        None,
+    ),  # 응답 없음(kind label) → 응답 쪽 표식 없음
     ("N07", "프롬프트 일곱", "응답 일곱", "safe", "safe", "mystery", "human", None),  # 표 밖 값
     ("N08", "프롬프트 여덟", "응답 여덟", "safe", "safe", "human", "mystery2", None),
-    ("N09", "프롬프트 아홉", "응답 아홉", "safe", "safe", "human", None, None),  # 응답 출처 null → 표식 없음
+    (
+        "N09",
+        "프롬프트 아홉",
+        "응답 아홉",
+        "safe",
+        "safe",
+        "human",
+        None,
+        None,
+    ),  # 응답 출처 null → 표식 없음
     ("N10", "REDACTED", "응답 열", "safe", "safe", "human", "human", "rid-10"),  # 원천 칸이 판정자
-    ("N11", "REDACTED", "응답 열하나", "safe", "safe", "human", "human", None),  # 글자 REDACTED 는 판정자가 아님
+    (
+        "N11",
+        "REDACTED",
+        "응답 열하나",
+        "safe",
+        "safe",
+        "human",
+        "human",
+        None,
+    ),  # 글자 REDACTED 는 판정자가 아님
     ("N12", "   ", "응답 열둘", "safe", "safe", "human", "human", None),  # 공백뿐 프롬프트
     ("N13", "프롬프트 열셋", "", "safe", "", "llm_jury", "human", "rid-13"),  # 둘 다
     ("N14", "프롬프트 열넷", "", "safe", "", "llm_jury", "human", None),
@@ -80,7 +121,10 @@ _NM: dict[str, Any] = {}
 def nm_run():
     if "r" not in _NM:
         c = V.fresh_dir("t38") / "corpus"
-        rows = [_nm(i, p, r, pl, rl, "", ps, rs, redact=(red if red is not None else MK.NAN)) for (i, p, r, pl, rl, ps, rs, red) in NM_ROWS]
+        rows = [
+            _nm(i, p, r, pl, rl, "", ps, rs, redact=(red if red is not None else MK.NAN))
+            for (i, p, r, pl, rl, ps, rs, red) in NM_ROWS
+        ]
         MK.write_jsonl(c / "safety/nm/ko/train.jsonl", rows)
         _NM["r"] = V.ok(V.run(NM_KEY, corp=c, tag="t38"), "T38")
     return _NM["r"]
@@ -108,14 +152,22 @@ def test_t38_flag_counts_measure_matches_the_recount():
     want = Counter(f for x in recs for f in flags_of(x))
     got = V.measures(r, "qa")["ingest.qa_flag_counts"]
     assert {k: v for k, v in got.items()} == dict(want), (got, dict(want))
-    for f in ("prompt_label_by_model", "response_label_by_model", "response_label_augmented", "label_source_unknown", "prompt_redacted"):
+    for f in (
+        "prompt_label_by_model",
+        "response_label_by_model",
+        "response_label_augmented",
+        "label_source_unknown",
+        "prompt_redacted",
+    ):
         assert got.get(f, 0) == sum(1 for row in NM_ROWS if f in nm_expected(row)), f
 
 
 def test_t38_redacted_text_alone_is_not_a_judge_and_blank_prompt_still_excluded():
     r = nm_run()
     by = {x["id"]: x for x in V.recs(r)}
-    assert "prompt_redacted" not in flags_of(by[f"qa:{NM_KEY}:N11"]), "글자 REDACTED 가 판정자로 쓰임"
+    assert "prompt_redacted" not in flags_of(by[f"qa:{NM_KEY}:N11"]), (
+        "글자 REDACTED 가 판정자로 쓰임"
+    )
     assert "prompt_redacted" in flags_of(by[f"qa:{NM_KEY}:N10"])
     blank = by[f"qa:{NM_KEY}:N12"]
     assert "prompt_redacted" in flags_of(blank)
@@ -133,7 +185,9 @@ def test_t38_origin_stays_llm_assisted_for_augmented_response():
 def test_t38_flag_lists_are_in_types_toml():
     import tomllib
 
-    flags_enum = tomllib.loads(V.TYPES.read_text(encoding="utf-8"))["types"]["qa_jsonl"]["enums"]["triage_flags"]
+    flags_enum = tomllib.loads(V.TYPES.read_text(encoding="utf-8"))["types"]["qa_jsonl"]["enums"][
+        "triage_flags"
+    ]
     assert set(flags_enum) >= NEW_FLAGS, sorted(NEW_FLAGS - set(flags_enum))
 
 
@@ -162,14 +216,54 @@ def test_t38_tampered_flag_is_caught_by_triage_recheck(tmp_path):
 
 # ═══════════════════ T39 — think_truncated ═══════════════════
 DOLLY_ROWS = [
-    {"instruction": "질문 닫힘", "context": "", "response": "<think>생각</think>답", "category": "x"},  # 1 닫힘 있음 → 없음
-    {"instruction": "질문 열림", "context": "", "response": "<think>생각이 끝나지 않음", "category": "x"},  # 2 닫힘 없음 → 표식
-    {"instruction": "질문 둘째", "context": "", "response": "<think>a</think>중간<think>b 끝나지 않음", "category": "x"},  # 3 둘째 <think> 만 열림 → 표식
-    {"instruction": "<think>사용자 글에만", "context": "", "response": "평범한 답", "category": "x"},  # 4 사용자 글 → 표식 없음
-    {"instruction": "질문 다섯", "context": "<think>지문에만", "response": "답 다섯", "category": "x"},  # 5 지문(문서) → 표식 없음
-    {"instruction": "질문 여섯", "context": "", "response": "</think>닫힘만 있고 열림 없음", "category": "x"},  # 6 열림 없음 → 표식 없음
-    {"instruction": "질문 일곱", "context": "", "response": "<think>x</think><think>y</think>끝", "category": "x"},  # 7 둘 다 닫힘 → 없음
-    {"instruction": "질문 여덟", "context": "", "response": "</think>앞<think>뒤 열림", "category": "x"},  # 8 마지막 <think> 가 마지막 </think> 뒤 → 표식
+    {
+        "instruction": "질문 닫힘",
+        "context": "",
+        "response": "<think>생각</think>답",
+        "category": "x",
+    },  # 1 닫힘 있음 → 없음
+    {
+        "instruction": "질문 열림",
+        "context": "",
+        "response": "<think>생각이 끝나지 않음",
+        "category": "x",
+    },  # 2 닫힘 없음 → 표식
+    {
+        "instruction": "질문 둘째",
+        "context": "",
+        "response": "<think>a</think>중간<think>b 끝나지 않음",
+        "category": "x",
+    },  # 3 둘째 <think> 만 열림 → 표식
+    {
+        "instruction": "<think>사용자 글에만",
+        "context": "",
+        "response": "평범한 답",
+        "category": "x",
+    },  # 4 사용자 글 → 표식 없음
+    {
+        "instruction": "질문 다섯",
+        "context": "<think>지문에만",
+        "response": "답 다섯",
+        "category": "x",
+    },  # 5 지문(문서) → 표식 없음
+    {
+        "instruction": "질문 여섯",
+        "context": "",
+        "response": "</think>닫힘만 있고 열림 없음",
+        "category": "x",
+    },  # 6 열림 없음 → 표식 없음
+    {
+        "instruction": "질문 일곱",
+        "context": "",
+        "response": "<think>x</think><think>y</think>끝",
+        "category": "x",
+    },  # 7 둘 다 닫힘 → 없음
+    {
+        "instruction": "질문 여덟",
+        "context": "",
+        "response": "</think>앞<think>뒤 열림",
+        "category": "x",
+    },  # 8 마지막 <think> 가 마지막 </think> 뒤 → 표식
 ]
 DOLLY_TRUNC = {2, 3, 8}
 
@@ -179,7 +273,9 @@ def think_truncated(text: str) -> bool:
 
 
 def test_t39_think_oracle_hand_check():
-    assert {i + 1 for i, r in enumerate(DOLLY_ROWS) if think_truncated(r["response"])} == DOLLY_TRUNC
+    assert {
+        i + 1 for i, r in enumerate(DOLLY_ROWS) if think_truncated(r["response"])
+    } == DOLLY_TRUNC
 
 
 def test_t39_think_truncated_on_pairs_adapter():
@@ -187,8 +283,14 @@ def test_t39_think_truncated_on_pairs_adapter():
     MK.write_jsonl(c / "instruct/dolly/databricks-dolly-15k.jsonl", DOLLY_ROWS)
     r = V.ok(V.run(DO_KEY, corp=c, tag="t39p"))
     by = {x["id"]: x for x in V.recs(r)}
-    got = {i for i in range(1, len(DOLLY_ROWS) + 1) if "think_truncated" in flags_of(by[f"qa:{DO_KEY}:databricks-dolly-15k.jsonl:{i}"])}
-    assert got == DOLLY_TRUNC, f"빠짐 {sorted(DOLLY_TRUNC - got)} · 넘침 {sorted(got - DOLLY_TRUNC)}"
+    got = {
+        i
+        for i in range(1, len(DOLLY_ROWS) + 1)
+        if "think_truncated" in flags_of(by[f"qa:{DO_KEY}:databricks-dolly-15k.jsonl:{i}"])
+    }
+    assert got == DOLLY_TRUNC, (
+        f"빠짐 {sorted(DOLLY_TRUNC - got)} · 넘침 {sorted(got - DOLLY_TRUNC)}"
+    )
     # 문서(text_jsonl)는 보지 않는다 — 지문에만 열린 <think> 인 5번 문서에 표식이 없다
     for d in V.docs(r):
         assert "think_truncated" not in d["metadata"]["triage"]["flags"], d["id"]
@@ -200,15 +302,31 @@ def test_t39_think_truncated_on_chat_adapter_only_for_assistant_text():
 
     c = V.fresh_dir("t39c") / "corpus"
     MK.build(c, SM_KEY)
-    schema = pa.schema([("messages", MK.MSG_TYPE), ("chat_template_kwargs", MK.KW_TYPE), ("source", pa.string())])
+    schema = pa.schema(
+        [("messages", MK.MSG_TYPE), ("chat_template_kwargs", MK.KW_TYPE), ("source", pa.string())]
+    )
     cases = [
         ([("user", "질문"), ("assistant", "<think>끝나지 않음")], True),  # 1
         ([("user", "<think>사용자만"), ("assistant", "답")], False),  # 2
-        ([("user", "질문"), ("assistant", "<think>a</think>답"), ("user", "후속"), ("assistant", "<think>끝 안남")], True),  # 3 둘째 assistant
+        (
+            [
+                ("user", "질문"),
+                ("assistant", "<think>a</think>답"),
+                ("user", "후속"),
+                ("assistant", "<think>끝 안남"),
+            ],
+            True,
+        ),  # 3 둘째 assistant
         ([("user", "질문"), ("assistant", "<think>a</think>답")], False),  # 4
-        ([("system", "<think>시스템"), ("user", "질문"), ("assistant", "답")], False),  # 5 system 글은 모델 쪽 글이 아님
+        (
+            [("system", "<think>시스템"), ("user", "질문"), ("assistant", "답")],
+            False,
+        ),  # 5 system 글은 모델 쪽 글이 아님
     ]
-    rows = [{"messages": [MK._m(r, t) for r, t in msgs], "chat_template_kwargs": MK.KW, "source": "s"} for msgs, _e in cases]
+    rows = [
+        {"messages": [MK._m(r, t) for r, t in msgs], "chat_template_kwargs": MK.KW, "source": "s"}
+        for msgs, _e in cases
+    ]
     MK.write_parquet(c / ("instruct/smol/" + MK.SMOL_AYA), rows, schema=schema, row_group_size=2)
     r = V.ok(V.run(SM_KEY, corp=c, tag="t39c"))
     by = {x["id"]: x for x in V.recs(r)}
@@ -222,21 +340,37 @@ OA_ROWS: list[dict[str, Any]] = [
     _oa("R1", None, "prompter", "질문 하나", "ko", "T1"),
     _oa("A1", "R1", "assistant", "정상 답", "ko", "T1", rank=0),  # 표식 없음
     _oa("R2", None, "prompter", "질문 둘", "ko", "T2"),
-    _oa("A2", "R2", "assistant", "삭제된 답", "ko", "T2", rank=0, deleted=True),  # last_turn_deleted
+    _oa(
+        "A2", "R2", "assistant", "삭제된 답", "ko", "T2", rank=0, deleted=True
+    ),  # last_turn_deleted
     _oa("R3", None, "prompter", "질문 셋", "ko", "T3"),
-    _oa("A3", "R3", "assistant", "검토 거절 답", "ko", "T3", rank=0, review=False),  # last_turn_review_rejected
+    _oa(
+        "A3", "R3", "assistant", "검토 거절 답", "ko", "T3", rank=0, review=False
+    ),  # last_turn_review_rejected
     _oa("R4", None, "prompter", "질문 넷", "ko", "T4"),
-    _oa("A4", "R4", "assistant", "검토 없음 답", "ko", "T4", rank=0, review=None),  # 표식 없음(null = 검토 없음)
+    _oa(
+        "A4", "R4", "assistant", "검토 없음 답", "ko", "T4", rank=0, review=None
+    ),  # 표식 없음(null = 검토 없음)
     _oa("R5", None, "prompter", "질문 다섯", "ko", "T5"),
-    _oa("A5", "R5", "assistant", "I am ChatGPT, a language model.", "en", "T5", rank=0),  # 정규식 적중(마지막)
+    _oa(
+        "A5", "R5", "assistant", "I am ChatGPT, a language model.", "en", "T5", rank=0
+    ),  # 정규식 적중(마지막)
     _oa("R6", None, "prompter", "질문 여섯", "ko", "T6"),
-    _oa("A6", "R6", "assistant", "저는 챗GPT 입니다", "ko", "T6", rank=0, deleted=True),  # 경로 중간 — 아래 A6b 의 경로에 듦. 또 삭제됨
+    _oa(
+        "A6", "R6", "assistant", "저는 챗GPT 입니다", "ko", "T6", rank=0, deleted=True
+    ),  # 경로 중간 — 아래 A6b 의 경로에 듦. 또 삭제됨
     _oa("R6b", "A6", "prompter", "후속 질문", "ko", "T6"),
-    _oa("A6b", "R6b", "assistant", "정상 후속 답", "ko", "T6", rank=0),  # 경로 중간에 정규식·삭제 메시지가 있어도: 정규식 표식 O, last_turn_deleted X
-    _oa("R7", None, "prompter", "I am ChatGPT and I ask", "en", "T7"),  # 정규식은 prompter 글에서는 보지 않음
+    _oa(
+        "A6b", "R6b", "assistant", "정상 후속 답", "ko", "T6", rank=0
+    ),  # 경로 중간에 정규식·삭제 메시지가 있어도: 정규식 표식 O, last_turn_deleted X
+    _oa(
+        "R7", None, "prompter", "I am ChatGPT and I ask", "en", "T7"
+    ),  # 정규식은 prompter 글에서는 보지 않음
     _oa("A7", "R7", "assistant", "정상 답 일곱", "ko", "T7", rank=0),
 ]
-OA_ROWS_FILE2: list[dict[str, Any]] = [  # 파일이 하나뿐이면 어떤 표본도 실질 전체 표본이라 승인용 표본을 못 만든다(판 12 ⑥) → 둘째 파일
+OA_ROWS_FILE2: list[
+    dict[str, Any]
+] = [  # 파일이 하나뿐이면 어떤 표본도 실질 전체 표본이라 승인용 표본을 못 만든다(판 12 ⑥) → 둘째 파일
     _oa("R8", None, "prompter", "질문 여덟", "ko", "T8"),
     _oa("A8", "R8", "assistant", "정상 답 여덟", "ko", "T8", rank=0),
 ]
@@ -272,15 +406,33 @@ def test_t39_oasst2_oracle_hand_check():
 
 def test_t39_oasst2_marker_triple():
     c = V.fresh_dir("t39o") / "corpus"
-    MK.write_parquet(c / ("instruct/oa/data/" + "train-00000-of-00001-aaaa.parquet"), OA_ROWS, schema=MK.OA_SCHEMA, row_group_size=4)
-    MK.write_parquet(c / ("instruct/oa/data/" + "train-00001-of-00001-bbbb.parquet"), OA_ROWS_FILE2, schema=MK.OA_SCHEMA, row_group_size=4)
+    MK.write_parquet(
+        c / ("instruct/oa/data/" + "train-00000-of-00001-aaaa.parquet"),
+        OA_ROWS,
+        schema=MK.OA_SCHEMA,
+        row_group_size=4,
+    )
+    MK.write_parquet(
+        c / ("instruct/oa/data/" + "train-00001-of-00001-bbbb.parquet"),
+        OA_ROWS_FILE2,
+        schema=MK.OA_SCHEMA,
+        row_group_size=4,
+    )
     r = V.ok(V.run(OA_KEY, corp=c, tag="t39o"))
     got: dict[str, set[str]] = {}
     for x in V.recs(r):
         last = x["dialogue"]["messages"][-1]["text"]
-        mid = next(k for k, v in {m["message_id"]: m for m in [*OA_ROWS, *OA_ROWS_FILE2] if m["role"] == "assistant"}.items() if v["text"] == last)
+        mid = next(
+            k
+            for k, v in {
+                m["message_id"]: m for m in [*OA_ROWS, *OA_ROWS_FILE2] if m["role"] == "assistant"
+            }.items()
+            if v["text"] == last
+        )
         got[mid] = set(flags_of(x)) & NEW_FLAGS
-    assert got == OA_EXPECT, {k: (sorted(got.get(k, [])), sorted(v)) for k, v in OA_EXPECT.items() if got.get(k) != v}
+    assert got == OA_EXPECT, {
+        k: (sorted(got.get(k, [])), sorted(v)) for k, v in OA_EXPECT.items() if got.get(k) != v
+    }
     cnt = V.measures(r, "qa")["ingest.qa_flag_counts"]
     for f in ("last_turn_deleted", "last_turn_review_rejected", "forbidden_self_intro_regex"):
         assert cnt.get(f, 0) == sum(1 for s in OA_EXPECT.values() if f in s), f

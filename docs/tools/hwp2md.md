@@ -36,9 +36,9 @@
 
 | 차례 | 하는 일 | 명령·자리 |
 |---|---|---|
-| 1 | 원천 등록(행정규칙)이 끝나 승인됐는지 봄 | `pmodel status` — `register` 의 `admrul` 이 끝남·승인. 아니면 `pmodel run register` 뒤 `pmodel decide` |
-| 2 | **파일럿** — 층대로 고른 표본만 변환 | `pmodel run convert --sample files:<층 몫의 합>` — 합 = config `convert.hwp_pilot` 의 층 `count` 를 모두 더한 수(층을 고치면 합도 바뀜. 다르면 도구가 맞는 합을 알려 주고 멈춤 — `pilot_sample_mismatch`) |
-| 3 | 결과 보기 | 표본 산출물 = `<output>/hwp2md/admrul-hwp-md/<id 12자>/`(표본은 승격되지 않고 다음 단계 입력이 되지 않음), 실행 결과 = `<output>/_runs/convert/admrul/status.sample.json`(전체 실행의 `status.json` 을 덮지 않음), 측정값 = 그 산출물의 `measures.json` 과 뜻 사본 `logs/measures_meaning.json`. 요약은 `pmodel show convert`(단계)·`pmodel show hwp2md/admrul-hwp-md/<id 12자>`(측정값·계보) |
+| 1 | 입력(행정규칙 원천 등록) 확인 | **표본 변환이면 행정규칙 표본 하나면 됨**(표본 잇기 규칙 — [사용자 시나리오](../guides/사용자시나리오.md#표본으로-먼저--표본-잇기-규칙이-절이-정본-2026-10-31-d2-0290) — 앞 단계의 같은 run 의 가장 최근 완성 표본을 입력으로), **전체 변환은 승인된 행정규칙 전체 산출물이 필요**(`pmodel status` 로 `register` 의 `admrul` 이 끝남·승인인지 — 아니면 `pmodel run register --run admrul` 뒤 `pmodel decide`). ※ 행정규칙 **표본**을 입력으로 한 파일럿은 첨부 색인이 작아 대부분 층의 몫이 0 — **배선 점검용**이고, 층대로 고르는 점검은 전체 행정규칙 입력으로 |
+| 2 | **파일럿** — 층대로 고른 표본만 변환 | `pmodel run convert --sample files:<층 몫의 합>`(지금 **135** — 층 18개, ㉠ 2026-10-31 config 셈; config 가 정본) — 합 = config `convert.hwp_pilot` 의 층 `count` 를 모두 더한 수(층을 고치면 합도 바뀜. 다르면 도구가 맞는 합을 알려 주고 멈춤 — `pilot_sample_mismatch`) |
+| 3 | 결과 보기 | 표본 산출물 = `<output>/hwp2md/admrul-hwp-md/<id 12자>/`(표본은 승격되지 않고 다음 단계 입력이 되지 않음), 실행 결과 = `<output>/_runs/convert/admrul/status.sample.json`(전체 실행의 `status.json` 을 덮지 않음), 측정값 = 그 산출물의 `measures.json` 과 뜻 사본 `logs/measures_meaning.json`. 요약은 `pmodel show hwp2md/admrul-hwp-md/<id 12자>`(단계)·`pmodel show hwp2md/admrul-hwp-md/<id 12자>`(측정값·계보) |
 | 4 | 문서 몇 개를 눈으로 | `uv run --offline python -m pmodel_hwp2md show artifact=hwp2md/admrul-hwp-md/<id 12자> doc=<문서 id>` — 본문을 쪽 표식과 함께 화면에 냄. 문서 id 꼴 = `md:` + 원천 상대경로(예 `md:lawcorpus/admrul/files/000/10548000.hwp`). `pmodel tool` 은 아직 개발 명령을 받지 않음(spine 안건) |
 | 5 | **사람에게 보고하고 멈춤** | 보고 항목은 §11.2 끝. 조율자가 결과를 사람에게 올림 |
 | 6 | 사람 승인 → 승인 표시 | 사람이 「전체 변환 진행」을 정하면 장부에 결정 행(D2-NNNN)이 생기고, **이 기계의 승인은 `config.local.yaml`(git 제외 — 승인한 파일럿 표본도 이 기계의 산출물이라 이 기계에서만 뜻이 있음)**의 `convert.hwp_full_run_approval` 에 **`D2-NNNN@<승인한 파일럿 표본 산출물 id 12자>`** 를 적음. 배포 `config.yaml` 의 값은 null 로 둠 — 다른 기계의 운영자는 자기 파일럿을 보고 자기 `config.local.yaml` 에 적음(사람 결정 D2-0209 ③ 의 실제 값도 이 자리). [2026-10-24 정정: 옛 문구 「`config.yaml`(커밋 — 다른 운영자도 같은 승인을 봄)」] **비어 있거나, 그 표본이 지금 실행과 같은 입력·층·도구 판·엔진으로 만든 표본이 아니면 `--sample` 없는 실행을 도구가 거부**(`full_run_not_approved` — 무엇이 다른지와 이 표의 2·6 번 명령) |
@@ -525,3 +525,45 @@ derivation_key = 설계 §6.3 의 성분(params_hash·소스 digest·contract_ve
 - **합성 fixture 와 탐침**: 표(병합·중첩)·각주·머리말·빈 문서·깨진 파일·시간 초과·DRM 흉내·HML·DOCX·XLSX 를 합성으로(원천 문장 없음). HWPX 는 zip+XML 이라 합성 가능. 행동 대조 탐침 파일은 `src/` 안(소스 digest 에 들게).
 - **의존**: 새 파이썬 의존 없음(DOCX·XLSX 는 표준 라이브러리 판독기 — §4.2). zstandard 만.
 - **가짜 엔진으로 시험하는 법**: 엔진 자리는 `<work_dir>/tools/bin/rhwp` 하나(설정·파라미터로 열지 않음 — 기계마다 다른 경로·해시를 공용 설정에 두지 않음). 시험은 `work_dir` 을 임시 디렉터리로 주고 거기에 가짜 엔진을 둠. 가짜 엔진이 판 문자열을 흉내 내도 **행동 대조 탐침**(§4.1 ③)이 막음 — 탐침을 통과하는 가짜(시험용)는 시험이 일부러 만든 것만.
+
+
+---
+
+## 입력·출력 양식(D2-0282 ③ — ingest.md §22.8 틀, 2026-10-31)
+
+> 처음 보는 사람이 산출물을 열어 보고 검사하는 길. 예시 줄은 이 도구의 **합성 fixture**(지어낸 글 — 실제 원천·평가 글 아님)를 돌린 산출물의 한 줄이고, 긴 값은 `…` 로 줄였습니다.
+
+### 산출물 디렉터리 그림
+
+```
+output/hwp2md/<이름>/<id 12자>/
+├── manifest.json        (마지막에 씀)
+├── measures.json
+├── resolved_config.yaml
+├── documents/shard_000000.jsonl.zst   (md_docs — 한 줄 = 한글·워드 문서 하나)
+└── logs/ (content_id 밖)
+    ├── run_context.json · measures_meaning.json
+    └── engine_warnings.tsv · timing.tsv
+<run_dir>/status.json (표본이면 status.sample.json) — 산출물 경로는 출력 루트 기준 상대경로 hwp2md/<이름>/<id 12자>
+```
+
+### 산출물 종류마다 예시 한 줄
+
+**`md_docs`(`documents/shard_*.jsonl.zst`) — 변환한 문서 하나(본문 Markdown·쪽 지도·개요·표·그림 위치)**
+
+```json
+{"extractor": {"engine": "rhwp", "engine_version": "v0.8.7", "tool": "hwp2md"}, "figures": [{"end_char": 282, "n": 1, "page": 1, "start_char": 264}], "id": "md:synthsrc/files/hwpx/basic.hwpx", "md": "<!-- page: 1 -->\n가상 운영 지침 제9901호\n\n제1조(목적) 이 지침은 시험용으로 지어낸 문장…", "outline": [{"end_char": 242, "kind": "조", "level": 5, "marker": "제1조", "start_char": 34}, {"end_char": 284, "kind": "조", "level": 5, "marker": "제2조", "start_char": 242}], "page_basis": "rhwp-layout", "page_map": [{"end_char": 306, "label": null, "page": 1, "start_char": 17}], "page_parts": [{"page": null, "role": "header", "text": "머리말 가상 문구"}, {"page": null, "role": "footer", "text": "꼬리말 가상 문구"}], "pages_excluded": [], "pages_total": 1, "quality": {"body_chars": 106, "control_removed": 0, "empty_paragraphs_dropped": 0, "engine_format": null, "engine_image_count": 1, "engine_loss_count": 14, "engine_path": "doclang", "engine_table_count": 1, "engine_warnings": 0, "field_guides_dropped": null, "figures": 1, "integrity_check": "checked", "multi_page_tables": 0, "nfc_changed": false, "page_parts": 3, "pages_unmapped_reason": null, "paragraphs": 4, "parts_dropped": {}, "pua_chars": 0, "replacement_chars": 0, "source_chars": 130, "source_comment_escaped": 0, "source_table_tag_escaped": 0, "source_tables": 1, "tables": 1, "xml_malformed_parts": []}, "source_id": "raw:synthsrc/files/hwpx/basic.hwpx", "tables": [{"cells": 7, "cols": 3, "end_char": 240, "merged_cells": 2, "n": 1, "nested": 0, "page": 1, "rows": 3, "start_char": 80}], "triage": {"exclude_reason": null, "flags": []}}
+```
+
+> 예시의 `figures`·`outline`·`page_parts`·`tables` 칸은 그 문서에 그 요소가 있을 때만 나타납니다(없으면 키가 없음).
+
+### 검사 명령
+
+```
+uv run --offline python -m pmodel_hwp2md postcheck --artifact output/hwp2md/<이름>/<id 12자>   # 산출물 단독 재검사
+pmodel show <산출물>                                                                           # 산출물 요약(spine)
+```
+
+### 표본 꼴 표
+
+표본 꼴은 `--sample files:<N>`(층 고르기 포함)이고 파일럿 → 승인 순서는 이 문서 0절을 따릅니다.

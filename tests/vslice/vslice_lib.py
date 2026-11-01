@@ -142,7 +142,9 @@ def require(*tools: str) -> None:
     if why:
         pytest.fail("제품 없음 — " + " · ".join(why), pytrace=False)
     if any(t in HF_TOOLS for t in tools) and not PY_HF.is_file():
-        pytest.fail(f"train-hf 인터프리터 없음: {PY_HF}", pytrace=False)
+        pytest.skip(
+            f"train-hf 인터프리터 없음 — {PY_HF} (외부 환경: 학습용 파이썬 환경을 만든 기계에서만 돎)"
+        )  # 제품이 없는 것(위, 실패)과 달리 환경 자원이라 건너뜀
 
 
 def gpu_ok() -> bool:

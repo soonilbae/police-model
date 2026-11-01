@@ -53,27 +53,53 @@ CASES: list[tuple[list[tuple[str, str]], bool, str]] = [
     ([("user", "Pregunta C"), ("assistant", "답 3")], False, "one"),  # 스페인어
     ([("user", "두 언어 질문 D"), ("assistant", "답 4")], False, "multi"),  # kor+fra
     ([("user", "없는 질문 F"), ("assistant", "답 5")], False, "none"),
-    ([("user", NFD("한국어 질문 E")), ("assistant", "답 6")], True, "one"),  # 레코드 NFD ↔ 색인 NFC → 일치
-    ([("user", " 한국어 질문 A "), ("assistant", "답 7")], False, "none"),  # 앞뒤 공백만 다름 → 일치 안 함
-    ([("system", "시스템"), ("user", "English question B"), ("assistant", "답 8")], True, "one"),  # 첫 사용자 발화
+    (
+        [("user", NFD("한국어 질문 E")), ("assistant", "답 6")],
+        True,
+        "one",
+    ),  # 레코드 NFD ↔ 색인 NFC → 일치
+    (
+        [("user", " 한국어 질문 A "), ("assistant", "답 7")],
+        False,
+        "none",
+    ),  # 앞뒤 공백만 다름 → 일치 안 함
+    (
+        [("system", "시스템"), ("user", "English question B"), ("assistant", "답 8")],
+        True,
+        "one",
+    ),  # 첫 사용자 발화
     ([("system", "시스템만"), ("assistant", "답 9")], False, "none"),  # 사용자 발화 없음
     ([("user", "Bilingual G"), ("assistant", "답 10")], True, "multi"),  # kor+eng 둘 다 안
     ([("user", "Null language Z"), ("assistant", "답 11")], False, "one"),  # null 값 하나 → 밖
     (
-        [("user", "한국어 질문 A"), ("assistant", "답 12"), ("user", "English question B"), ("assistant", "답 12b")],
+        [
+            ("user", "한국어 질문 A"),
+            ("assistant", "답 12"),
+            ("user", "English question B"),
+            ("assistant", "답 12b"),
+        ],
         True,
         "one",
     ),  # 첫 사용자 발화만 봄
-    ([("user", "영어 대신 한국어 질문 H"), ("assistant", "답 13")], True, "one"),  # 레코드 NFC ↔ 색인 NFD
+    (
+        [("user", "영어 대신 한국어 질문 H"), ("assistant", "답 13")],
+        True,
+        "one",
+    ),  # 레코드 NFC ↔ 색인 NFD
 ]
-PREF_PROMPTS = ["Pregunta C", "No match H"]  # 대상 밖(선호) — 색인에 있는 스페인어 글이어도 판정하지 않음
+PREF_PROMPTS = [
+    "Pregunta C",
+    "No match H",
+]  # 대상 밖(선호) — 색인에 있는 스페인어 글이어도 판정하지 않음
 
 
 def nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-def oracle(index_rows: list[tuple[str | None, str | None]], allowed: list[str]) -> dict[int, tuple[bool, str]]:
+def oracle(
+    index_rows: list[tuple[str | None, str | None]], allowed: list[str]
+) -> dict[int, tuple[bool, str]]:
     """행 번호 → (냄 여부, 갈래) — §16.4 문안 그대로(제품 함수 없음)."""
     langs: dict[str, set] = {}
     for k, v in index_rows:
@@ -110,12 +136,29 @@ def build(base: Path, *, rows1=None, rows2=None, keycol="inputs") -> tuple[Path,
 
     c = base / "corpus"
     V.MK.build(c, KEY)
-    chat_schema = pa.schema([("messages", V.MK.MSG_TYPE), ("chat_template_kwargs", V.MK.KW_TYPE), ("source", pa.string())])
+    chat_schema = pa.schema(
+        [
+            ("messages", V.MK.MSG_TYPE),
+            ("chat_template_kwargs", V.MK.KW_TYPE),
+            ("source", pa.string()),
+        ]
+    )
     pref_schema = pa.schema(
-        [("chosen", V.MK.MSG_TYPE), ("rejected", V.MK.MSG_TYPE), ("prompt", pa.string()), ("chat_template_kwargs", V.MK.KW_TYPE), ("source", pa.string())]
+        [
+            ("chosen", V.MK.MSG_TYPE),
+            ("rejected", V.MK.MSG_TYPE),
+            ("prompt", pa.string()),
+            ("chat_template_kwargs", V.MK.KW_TYPE),
+            ("source", pa.string()),
+        ]
     )
     rows = [
-        {"messages": [_m(r, t) for r, t in msgs], "chat_template_kwargs": V.MK.KW, "source": f"s{i}"} for i, (msgs, _e, _b) in enumerate(CASES, 1)
+        {
+            "messages": [_m(r, t) for r, t in msgs],
+            "chat_template_kwargs": V.MK.KW,
+            "source": f"s{i}",
+        }
+        for i, (msgs, _e, _b) in enumerate(CASES, 1)
     ]
     V.MK.write_parquet(c / AYA_REL, rows, schema=chat_schema, row_group_size=4)
     prefs = [
@@ -214,7 +257,10 @@ def test_t27_language_index_measure_counts_are_the_recount():
     assert qi["records_judged"] == len(CASES) == 13, "대상 밖 하위(선호·등록만 하위)가 판정에 섞임"
     assert (qi["matched_one"], qi["matched_multi"], qi["unmatched"]) == (n_one, n_multi, n_none)
     assert qi["emitted"] == 7
-    assert qi["records_judged"] - qi["emitted"] == V.measures(r, "qa")["ingest.records_language_register_only"]
+    assert (
+        qi["records_judged"] - qi["emitted"]
+        == V.measures(r, "qa")["ingest.records_language_register_only"]
+    )
 
 
 def test_t27_other_sides_have_null_language_index_and_register_only_counts():
@@ -237,7 +283,11 @@ def test_t27_without_language_index_the_same_corpus_has_null_measure():
 def test_t27_allowed_list_changes_the_outcome_both_languages_must_be_inside():
     """languages_allowed=[kor] 만이면 영어 레코드도 등록만 — 「전부 안」이 단독 언어에서도 맞다."""
     c, idx = build(V.fresh_dir("t27_kor"))
-    r = V.ok(V.run(KEY, corp=c, over={"languages_allowed": ["kor"], "language_index": idx}, tag="t27_kor"))
+    r = V.ok(
+        V.run(
+            KEY, corp=c, over={"languages_allowed": ["kor"], "language_index": idx}, tag="t27_kor"
+        )
+    )
     o = oracle(IDX_ROWS_1 + IDX_ROWS_2, ["kor"])
     want = {i for i, (ok, _b) in o.items() if ok}
     assert want == {1, 6, 12}
@@ -247,11 +297,19 @@ def test_t27_allowed_list_changes_the_outcome_both_languages_must_be_inside():
 def test_t27_index_source_change_makes_a_new_output():
     """색인 파일을 바꾸고 sha256 도 고치면(= 정당한 갱신) 이 원천의 산출물이 새로 — 캐시 키에 색인 sha256 이 든다. 바뀐 색인대로 판정이 바뀐다."""
     c1, idx1 = build(V.fresh_dir("t27_a"))
-    r1 = V.ok(V.run(KEY, corp=c1, over={"languages_allowed": ALLOWED, "language_index": idx1}, tag="t27_a"))
+    r1 = V.ok(
+        V.run(
+            KEY, corp=c1, over={"languages_allowed": ALLOWED, "language_index": idx1}, tag="t27_a"
+        )
+    )
     rows1 = [(k, "kor" if k == "Pregunta C" else v) for k, v in IDX_ROWS_1]  # 스페인어 → 한국어
     c2, idx2 = build(V.fresh_dir("t27_b"), rows1=rows1)
     assert idx1["sha256"] != idx2["sha256"]
-    r2 = V.ok(V.run(KEY, corp=c2, over={"languages_allowed": ALLOWED, "language_index": idx2}, tag="t27_b"))
+    r2 = V.ok(
+        V.run(
+            KEY, corp=c2, over={"languages_allowed": ALLOWED, "language_index": idx2}, tag="t27_b"
+        )
+    )
     assert r1.arts["qa"].name != r2.arts["qa"].name
     assert 3 not in aya_rec_rows(r1) and 3 in aya_rec_rows(r2)
     # 같은 corpus 에서 sha256 값만 틀리게 고친 파라미터는 실행 전에 거부(T28) — 키에 든다는 증거는 위 두 산출물 이름이 다름
@@ -261,7 +319,11 @@ def test_t27_tampering_with_emitted_records_is_caught_by_item_closure(tmp_path):
     """산출물 변조 음성: (a) 낸 기록 하나를 지움 (b) 등록만이어야 할 레코드 기록을 끼워 넣음 → postcheck qa_item_closure."""
     r = base_run()
     sc = V.scratch(r, tmp_path / "a")
-    V.rewrite_shards(sc["qa"], "records", lambda rows: rows.remove(next(x for x in rows if x["id"].endswith(f"{AYA_FILE}:1"))))
+    V.rewrite_shards(
+        sc["qa"],
+        "records",
+        lambda rows: rows.remove(next(x for x in rows if x["id"].endswith(f"{AYA_FILE}:1"))),
+    )
     probs = V.postcheck("qa", sc["qa"], r, sc)
     print("기록 삭제 →", [p[:100] for p in probs][:3])
     assert W.hits(probs, "qa_item_closure"), probs
@@ -284,11 +346,17 @@ def test_t27_tampering_with_language_index_measure_is_caught(tmp_path):
     """measure 의 칸(emitted)을 거짓으로 고치면 postcheck 가 다시 센 값과 달라 잡는다(qa_item_closure ③)."""
     r = base_run()
     sc = V.scratch(r, tmp_path / "m")
-    V.set_measure(sc["qa"], "ingest.qa_language_index", lambda d: {**d, "emitted": d["emitted"] + 1})
+    V.set_measure(
+        sc["qa"], "ingest.qa_language_index", lambda d: {**d, "emitted": d["emitted"] + 1}
+    )
     probs = V.postcheck("qa", sc["qa"], r, sc)
     print("측정값 변조 →", [p[:120] for p in probs][:3])
     assert probs, "qa_language_index.emitted 변조가 통과함"
-    assert W.hits(probs, "qa_item_closure") or W.hits(probs, "ledger_closure") or W.hits(probs, "qa_language"), probs
+    assert (
+        W.hits(probs, "qa_item_closure")
+        or W.hits(probs, "ledger_closure")
+        or W.hits(probs, "qa_language")
+    ), probs
 
 
 # ═══════════════════ T28 — 음성 대조(precheck) ═══════════════════
@@ -319,7 +387,12 @@ def test_t28_file_edited_after_pinning_is_language_index_changed():
     c, idx = build(V.fresh_dir("t28e"))
     _write_idx(c / IDX1, IDX_ROWS_1 + [("추가 행", "kor")])
     out = X.fresh("t28e")
-    r = X.go(KEY, c, out, X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx))
+    r = X.go(
+        KEY,
+        c,
+        out,
+        X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx),
+    )
     assert r.returncode == 2 and "language_index_changed" in X.failure_errors(out, KEY)
 
 
@@ -327,7 +400,12 @@ def test_t28_missing_column_is_input_schema_mismatch():
     c, _ = build(V.fresh_dir("t28c"), keycol="question")
     idx = index_param(c)  # key_column = inputs 인데 파일에는 question 만
     out = X.fresh("t28c")
-    r = X.go(KEY, c, out, X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx))
+    r = X.go(
+        KEY,
+        c,
+        out,
+        X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx),
+    )
     errs = X.failure_errors(out, KEY)
     print("열 없음 →", errs)
     assert r.returncode == 2 and "input_schema_mismatch" in errs
@@ -337,7 +415,12 @@ def test_t28_missing_language_column_is_input_schema_mismatch():
     c, idx = build(V.fresh_dir("t28lc"))
     idx["language_column"] = "language_name"  # 파일에 없는 열
     out = X.fresh("t28lc")
-    r = X.go(KEY, c, out, X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx))
+    r = X.go(
+        KEY,
+        c,
+        out,
+        X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx),
+    )
     assert r.returncode == 2 and "input_schema_mismatch" in X.failure_errors(out, KEY)
 
 
@@ -345,7 +428,12 @@ def test_t28_missing_file_is_input_missing():
     c, idx = build(V.fresh_dir("t28m"))
     (c / IDX2).unlink()
     out = X.fresh("t28m")
-    r = X.go(KEY, c, out, X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx))
+    r = X.go(
+        KEY,
+        c,
+        out,
+        X.mkparams(KEY, sample={"files": 1}, languages_allowed=ALLOWED, language_index=idx),
+    )
     assert r.returncode == 2 and "input_missing" in X.failure_errors(out, KEY)
 
 
@@ -354,7 +442,9 @@ def test_t28_language_index_without_allowed_list_is_param_not_applicable():
         return {"language_index": idx}
 
     r, out = _sample_precheck(over, tag="nolist")
-    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, KEY), r.stdout[-600:]
+    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, KEY), r.stdout[
+        -600:
+    ]
 
 
 def test_t28_allowed_list_alone_on_hf_sft_chat_is_param_not_applicable():
@@ -362,15 +452,25 @@ def test_t28_allowed_list_alone_on_hf_sft_chat_is_param_not_applicable():
         return {"languages_allowed": ALLOWED}
 
     r, out = _sample_precheck(over, tag="noidx")
-    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, KEY), r.stdout[-600:]
+    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, KEY), r.stdout[
+        -600:
+    ]
 
 
 def test_t28_language_index_on_another_adapter_is_param_not_applicable():
     corp, _ = V.corpus("hf_aya")
     out = X.fresh("t28o")
-    idx = {"paths": ["x.parquet"], "sha256": ["0" * 64], "key_column": "inputs", "language_column": "language_code", "subsets": [SUB]}
+    idx = {
+        "paths": ["x.parquet"],
+        "sha256": ["0" * 64],
+        "key_column": "inputs",
+        "language_column": "language_code",
+        "subsets": [SUB],
+    }
     r = X.go("hf_aya", corp, out, X.mkparams("hf_aya", sample={"files": 1}, language_index=idx))
-    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, "hf_aya"), r.stdout[-600:]
+    assert r.returncode == 2 and "param_not_applicable" in X.failure_errors(out, "hf_aya"), (
+        r.stdout[-600:]
+    )
 
 
 def test_t28_unknown_subset_name_is_rejected():

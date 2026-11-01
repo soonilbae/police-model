@@ -276,6 +276,7 @@ RUN_STATES = {
     "precheck_failed",
     "cancelled",
     "skipped",
+    "already_done",  # spine.md §5.20 ② — 「끝남」 run 을 다시 띄우지 않고 셈(§5.11.3 (d) 목록 문안은 아직 이 값을 적지 않음 — 계약 담당 몫)
 }
 
 

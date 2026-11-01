@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: PLC0415, T201, RUF001, E501 — 늦은 import, 음성 대조 출력, 한글 문장
-"""파일럿 보고 스크립트 `scripts/pilot/pdf2md_report.py`(계약 §5.5, 판 1.4) — slow(실행 둘 + 보고).
+"""파일럿 보고 명령 `python -m pmodel_pdf2md report`(`pilot_report.py` — 계약 §5.5, 판 1.4; 옛 scripts/pilot/pdf2md_report.py 를 도구 안으로 옮김) — slow(실행 둘 + 보고).
 
 - 띄어쓰기 실패·재추출·단 순서 의심 쪽 수를 **page_map[].flags** 에서 센다(사용자 점검이 찾은 「언제나 0」 버그의 회귀 시험) —
   보고 값 = 레코드에서 다시 센 값, 그리고 spacing_fail 은 0 이 아님(fixture 에 있음).
@@ -34,8 +34,10 @@ def _setup(tmp_path):
         repo / "scripts/pilot",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    if os.environ.get("PDF2MD_TE_REPORT"):  # 음성 대조: 깨뜨린 보고 스크립트 사본
-        shutil.copy2(os.environ["PDF2MD_TE_REPORT"], repo / "scripts/pilot/pdf2md_report.py")
+    if os.environ.get(
+        "PDF2MD_TE_REPORT"
+    ):  # 음성 대조: 깨뜨린 보고 모듈 사본(도구 소스 사본 안의 pilot_report.py 를 바꿈)
+        shutil.copy2(os.environ["PDF2MD_TE_REPORT"], src / "pmodel_pdf2md/pilot_report.py")
     corpus = tmp_path / "corpus"
     ents = L.RAW.write_corpus(corpus, NAMES)
     sel = L.RAW.selection_tsv(list(ents.values()))
@@ -65,7 +67,10 @@ def _report(repo, arts, out):
         [
             sys.executable,
             "-I",
-            str(repo / "scripts/pilot/pdf2md_report.py"),
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); from pmodel_pdf2md.cli import main; sys.exit(main(sys.argv[2:]))",
+            str(repo / "tools/pdf2md/src"),
+            "report",
             "--repo",
             str(repo),
             "--artifacts",

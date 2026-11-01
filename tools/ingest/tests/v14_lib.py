@@ -55,17 +55,37 @@ def corpus_at(files: dict[str, Any]) -> Path:
 
 def params(key: str, **over: Any) -> dict:
     """원천 행의 실제 location·id_fields·권리로 `register --params` 꾸러미. over 값 None 이면 키 삭제."""
-    p = W.params(key, **{"qa_extract": None, **over})   # 문서 어댑터는 qa_extract 를 받지 않는다
+    p = W.params(key, **{"qa_extract": None, **over})  # 문서 어댑터는 qa_extract 를 받지 않는다
     p["params"].setdefault("id_fields", G.sources_toml()[key].get("id_fields", []))
     return p
 
 
-def run(key: str, files: dict[str, Any], *, over: dict | None = None, sample: dict | None = None, tag: str = "", src: Path | None = None, approve: bool = False) -> V.Run:
+def run(
+    key: str,
+    files: dict[str, Any],
+    *,
+    over: dict | None = None,
+    sample: dict | None = None,
+    tag: str = "",
+    src: Path | None = None,
+    approve: bool = False,
+) -> V.Run:
     """합성 파일로 register 한 번(세션 캐시). approve=True 면 run_qa 의 자동 승인(부분 표본 → 승인 값)을 거쳐 전체 실행."""
     over = dict(over or {})
     if sample is not None:
         over["sample"] = sample
-    ck = (key, json.dumps({k: (list(v) if isinstance(v, tuple) else v) for k, v in files.items()}, ensure_ascii=False, sort_keys=True, default=str), json.dumps(over, sort_keys=True, default=str), tag, approve)
+    ck = (
+        key,
+        json.dumps(
+            {k: (list(v) if isinstance(v, tuple) else v) for k, v in files.items()},
+            ensure_ascii=False,
+            sort_keys=True,
+            default=str,
+        ),
+        json.dumps(over, sort_keys=True, default=str),
+        tag,
+        approve,
+    )
     if ck in _CACHE:
         return _CACHE[ck]
     c = corpus_at(files)
@@ -74,7 +94,9 @@ def run(key: str, files: dict[str, Any], *, over: dict | None = None, sample: di
     if approve:
         proc = L.run_qa(key, c, out, params=pk, src=src or L.src_base())
     else:
-        proc = L._exec(key, c, out, params=pk, extra=(), src=src or L.src_base(), timeout=300, name="p.json")
+        proc = L._exec(
+            key, c, out, params=pk, extra=(), src=src or L.src_base(), timeout=300, name="p.json"
+        )
     r = V.Run(key, proc, out, c, V._arts(out, key, sample) if proc.returncode == 0 else {}, [])
     _CACHE[ck] = r
     return r
@@ -103,8 +125,21 @@ SYNTH_KEYS_REG = ("aihub_114", "aihub_rlhf")
 
 
 def _el(i):
-    return {"data_id": f"d{i}", "data_file": f"f{i}.txt", "data_title": "제목", "data_type": "t", "data_year": 2020, "collected_date": "2020-01-01", "data_institution": "기관",
-            "data_author": "a", "data_source": "s", "data_ccl": "CC BY", "data_count": 3, "data_category": "c", "contents": f"합성 본문 {i} 입니다."}
+    return {
+        "data_id": f"d{i}",
+        "data_file": f"f{i}.txt",
+        "data_title": "제목",
+        "data_type": "t",
+        "data_year": 2020,
+        "collected_date": "2020-01-01",
+        "data_institution": "기관",
+        "data_author": "a",
+        "data_source": "s",
+        "data_ccl": "CC BY",
+        "data_count": 3,
+        "data_category": "c",
+        "contents": f"합성 본문 {i} 입니다.",
+    }
 
 
 def build_synthetic(corpus: Path, key: str) -> list[str]:
@@ -119,14 +154,43 @@ def build_synthetic(corpus: Path, key: str) -> list[str]:
     if key == "aihub_121_corpus":
         for gi, g in enumerate(loc):
             for n in (1, 2):
-                put(fill(g, f"S{n}", f"AB01-00-0{gi}{n}"), {"dataset_info": {"augmentation_type": "None", "augmentation_id": "0"}, "data_info": [_el(gi * 100 + n * 10 + j) for j in (1, 2)]})
+                put(
+                    fill(g, f"S{n}", f"AB01-00-0{gi}{n}"),
+                    {
+                        "dataset_info": {"augmentation_type": "None", "augmentation_id": "0"},
+                        "data_info": [_el(gi * 100 + n * 10 + j) for j in (1, 2)],
+                    },
+                )
     elif key in ("aihub_pes2o", "aihub_gutenberg"):
         for n in (1, 2):
-            put(fill(loc[0], f"s{n}"), [{"text": f"영어 원문 {n}{j}", "nw": 3, "meta": {"id": f"i{n}{j}", "source": "s2"}} for j in (1, 2)])
+            put(
+                fill(loc[0], f"s{n}"),
+                [
+                    {
+                        "text": f"영어 원문 {n}{j}",
+                        "nw": 3,
+                        "meta": {"id": f"i{n}{j}", "source": "s2"},
+                    }
+                    for j in (1, 2)
+                ],
+            )
     elif key == "aihub_books":
         for gi, g in enumerate(loc):
             for n in (1, 2):
-                put(fill(g, f"{gi}{n}", "A", str(n)), {"chunk_number": n, "paragraphs": [{"id": f"p{gi}{n}{j}", "info": {"kdc": "800"}, "sentences": [{"original_text": f"문장 {gi}{n}{j}"}]} for j in (1, 2)]})
+                put(
+                    fill(g, f"{gi}{n}", "A", str(n)),
+                    {
+                        "chunk_number": n,
+                        "paragraphs": [
+                            {
+                                "id": f"p{gi}{n}{j}",
+                                "info": {"kdc": "800"},
+                                "sentences": [{"original_text": f"문장 {gi}{n}{j}"}],
+                            }
+                            for j in (1, 2)
+                        ],
+                    },
+                )
     elif key == "aihub_114":
         for n in (1, 2):
             put(fill(loc[0], f"r{n}"), [{"a": 1}, {"a": 2}])

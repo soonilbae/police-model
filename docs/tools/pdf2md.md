@@ -11,13 +11,15 @@
 > - **D2-NNNN** = 결정 장부([`rebuild-plan.md`](../plan/rebuild-plan.md) §10), **Q2-NNN** = 열린 결정([`open.md`](../decisions/open.md)). ㉠ 직접 잰 값, ㉡ 원문에서 읽은 값, ㉢ 남에게 들은 값(옮기지 않음).
 >
 > 계약의 기계용 정본은 [`tools/pdf2md/tool.toml`](../../tools/pdf2md/tool.toml)(`[parameters]` 는 pydantic 모델에서 다시 생성)과 [`types.toml`](../../packages/pmodel-core/src/pmodel_core/spec/types.toml) `md_docs`(정의의 정본은 hwp2md 계약 §3 — 두 생산자 공용 한 벌, pdf2md 는 그 정의에 맞추고 더 필요한 것은 §7 제안). 두 곳과 이 문서가 어긋나면 tool.toml·types.toml 이 맞고 이 문서를 고칩니다.
-> 값은 [`config.yaml`](../../recipes/police/config.yaml) 의 `convert.*`, 원천 위치·권리는 [`sources.toml`](../../recipes/police/sources.toml), 배선은 [`recipe.yaml`](../../recipes/police/recipe.yaml) 의 `convert_pdf` 단계(지금은 주석 블록 — §1.2; 레시피 문법상 단계 하나에 도구 하나라 hwp2md 의 `convert` 와 따로 — 이름을 묶을지는 조율자)입니다. 이 문서는 수치 값을 옮기지 않고 키를 가리킵니다.
+> 값은 [`config/convert.yaml`](../../recipes/police/config/convert.yaml) 의 `convert.*`(2026-10-31 설정 분리 — 공통은 `config.yaml`), 원천 위치·권리는 [`sources.toml`](../../recipes/police/sources.toml), 배선은 [`recipe.yaml`](../../recipes/police/recipe.yaml) 의 `convert_pdf` 단계(지금은 주석 블록 — §1.2; 레시피 문법상 단계 하나에 도구 하나라 hwp2md 의 `convert` 와 따로 — 이름을 묶을지는 조율자)입니다. 이 문서는 수치 값을 옮기지 않고 키를 가리킵니다.
 
 ## 0. 운영자가 돌리는 법 — 사전 파일럿 → 보고 → 승인 → 전체
 
-**전제(먼저 확인)**: ① 변환 엔진 환경을 **처음 설치할 때만** 네트워크가 필요합니다(그 뒤 변환은 네트워크 없이) ② 엔진은 외부 망과 끊긴 상태로만 돕니다 — 저장소 루트에서 `unshare -rn true` 가 오류 없이 끝나야 하고, 「Operation not permitted」 이면 관리자에게 「사용자 네트워크 이름공간(unprivileged user namespace)을 허용해 달라」고 요청합니다(컨테이너로 돌리는 길은 아직 없음) ③ 표준 등급(standard)은 GPU 가 있어야 하고 카드마다 남은 메모리가 도구 상수(§3 표 `GPU_MIN_FREE_GB`) 이상이어야 합니다 — 가벼운 등급(flash)은 GPU 없이 CPU 로 돕니다(다만 엔진 환경 설치 스크립트는 지금 GPU 가 있는 기계에서만 끝까지 통과) ④ 아래 7·8 의 보고·그림 스크립트는 **전수 조사 결과(census — `work/research/2026-10-23_pdf_census/`)가 있는 기계에서만** 층 가중·그림 대상 고르기가 됩니다(없으면 그 칸을 비우고 알림). ⑤ 저장소 루트의 `pmodel.toml`(경로 설정)은 **기계마다 하나**이고 git 에 올라가지 않습니다 — 여러 사람·세션이 같은 저장소 폴더를 쓰면 **지우거나 바꾸지 않습니다**(2026-10-23 사전 파일럿 도중 다른 세션이 지워 실행이 멈춘 일이 있음). 시험·임시 확인은 임시 저장소나 환경 변수(`PMODEL_CORPUS`·`PMODEL_OUTPUT`·`PMODEL_WORK`)로 합니다. ⑥ 도구는 쪽 판정·병합·렌더·문서 단위 검사를 **문서마다 별도 프로세스로 나눠** 돌립니다(사람 결정 D2-0226 ③ — §3.3.3). 동시에 도는 문서 수는 코어 수만큼(상한 64, 변환 중에는 한 번에 32파일씩 묶어 돌려 32 이하, 끝의 산출물 사후 검사는 최대 64)이고, 줄이려면 환경 변수 `PMODEL_PDF2MD_WORKERS=<수>` 를 줍니다(결과는 같고 시간만 다름). ⑦ **재현성**: 표준 등급(standard)은 GPU 추론이라 같은 표본을 다른 기계에서 돌리면 블록 경계·종류가 달라질 수 있습니다(§6.1) — 저장소를 받은 사람이 같게 얻는 것은 **텍스트층 글자까지**이고, 산출물 id·쪽 수·수락 셈(§10.1)은 이 기록의 수치와 다를 수 있어 그 기계의 결과로 다시 봅니다. 또 엔진 결과 캐시(§3.3.6)는 저장소에 없으므로 받은 사람의 첫 파일럿은 **모든 파일을 GPU 로** 돌립니다(이 기록의 2026-10-26 파일럿은 캐시를 다시 써서 GPU 시간이 0 에 가까웠음 — 그 속도·외삽을 일정으로 쓰지 않음, §5.5 「속도」).
+> 표본으로 먼저 돌리는 규칙(어떤 표본이 다음 단계 입력이 되나 — 표본 잇기)은 [사용자 시나리오의 그 절](../guides/사용자시나리오.md#표본으로-먼저--표본-잇기-규칙이-절이-정본-2026-10-31-d2-0290) 한 곳이 정본입니다.
 
-값은 `recipes/police/config.yaml` 의 `convert.*` 를 읽고, 바꿀 때는 `recipes/police/config.local.yaml`(git 제외 — 처음이면 `config.local.yaml.example` 을 복사)에 적습니다. 운영 명령 `pmodel run` 은 명령 줄 값 덮기를 받지 않습니다.
+**전제(먼저 확인)**: ① 변환 엔진 환경을 **처음 설치할 때만** 네트워크가 필요합니다(그 뒤 변환은 네트워크 없이) ② 엔진은 외부 망과 끊긴 상태로만 돕니다 — 저장소 루트에서 `unshare -rn true` 가 오류 없이 끝나야 하고, 「Operation not permitted」 이면 관리자에게 「사용자 네트워크 이름공간(unprivileged user namespace)을 허용해 달라」고 요청합니다(컨테이너로 돌리는 길은 아직 없음) ③ 표준 등급(standard)은 GPU 가 있어야 하고 카드마다 남은 메모리가 도구 상수(§3 표 `GPU_MIN_FREE_GB`) 이상이어야 합니다 — 가벼운 등급(flash)은 GPU 없이 CPU 로 돕니다(다만 엔진 환경 설치 스크립트는 지금 GPU 가 있는 기계에서만 끝까지 통과) ④ 아래 7·8 의 보고·그림 스크립트는 **전수 조사 결과(census — `work/research/2026-10-23_pdf_census/`)가 있는 기계에서만** 층 가중·그림 대상 고르기가 됩니다(없으면 그 칸을 비우고 알림). ⑤ 저장소 루트의 `pmodel.toml`(경로 설정)은 **기계마다 하나**이고 git 에 올라가지 않습니다 — 여러 사람·세션이 같은 저장소 폴더를 쓰면 **지우거나 바꾸지 않습니다**(2026-10-23 사전 파일럿 도중 다른 세션이 지워 실행이 멈춘 일이 있음). 시험·임시 확인은 임시 저장소나 환경 변수(`PMODEL_CORPUS`·`PMODEL_OUTPUT`·`PMODEL_WORK`)로 합니다. ⑥ 도구는 쪽 판정·병합·렌더·문서 단위 검사를 **문서마다 별도 프로세스로 나눠** 돌립니다(사람 결정 D2-0226 ③ — §3.3.3). 동시에 도는 문서 수는 코어 수만큼(상한 64, 변환 중에는 한 번에 32파일씩 묶어 돌려 32 이하, 끝의 산출물 사후 검사는 최대 64)이고, 줄이려면 환경 변수 `PMODEL_PDF2MD_WORKERS=<수>` 를 줍니다(결과는 같고 시간만 다름). ⑦ **재현성**: 표준 등급(standard)은 GPU 추론이라 같은 표본을 다른 기계에서 돌리면 블록 경계·종류가 달라질 수 있습니다(§6.1) — 저장소를 받은 사람이 같게 얻는 것은 **텍스트층 글자까지**이고, 산출물 id·쪽 수·수락 셈(§10.1)은 이 기록의 수치와 다를 수 있어 그 기계의 결과로 다시 봅니다. 또 엔진 결과 캐시(§3.3.6)는 저장소에 없으므로 받은 사람의 첫 파일럿은 **모든 파일을 GPU 로** 돌립니다(이 기록의 2026-10-26 파일럿은 캐시를 다시 써서 GPU 시간이 0 에 가까웠음 — 그 속도·외삽을 일정으로 쓰지 않음, §5.5 「속도」). ⑧ **메모리 상한**: 주소 공간 제한(`ulimit -v`)은 GPU 엔진과 함께 쓸 수 없습니다(엔진 서버가 GPU 메모리 할당에 실패해 기동하지 못함) — 상한은 cgroup 으로 겁니다: `systemd-run --user --scope -p MemoryMax=<상한> <명령>`(근거 ㉢ 조율자 — 2026-11-01 깨끗한 사본 재현: `ulimit -v 32G` 로는 엔진이 기동하지 못했고, `MemoryMax=48G` 로는 같은 id `2ad802c4c562`·본문 바이트 같음).
+
+값은 `recipes/police/config/convert.yaml` 의 `convert.*`(2026-10-31 설정 분리)를 읽고, 바꿀 때는 `recipes/police/config.local.yaml`(git 제외 — 처음이면 `config.local.yaml.example` 을 복사)에 적습니다. 운영 명령 `pmodel run` 은 명령 줄 값 덮기를 받지 않습니다.
 
 | 차례 | 하는 일 | 명령·자리 | 지금 되나 |
 |---|---|---|---|
@@ -28,11 +30,11 @@
 | 5 | **파일럿(4.0.12) — 표준 등급** | 먼저 가중치 확인 `envs/extract-gpu/bin/python -I scripts/research/2026-10-23_mineru_setup/download_weights.py --verify`(없으면 `--verify` 없이 받음 — 네트워크). 블록의 `pdf_tier` 를 `standard` 로 바꿔 3 의 점검 뒤 같은 네 줄, 산출물 자리를 적어 둠 | 됨(GPU — 카드마다 남은 메모리 조건) |
 | 5b | 보조 표본 — 옛 OCR 표지 10편(kci, 표준 등급) | §5.4.1 의 개발 명령(`PMODEL_OUTPUT=<빈 자리>` + 보조 목록) — 되살린 논문 수가 세어지는지 보는 확인용(본 표본에는 그런 논문이 0편). 산출물 자리를 적어 둠(7 에서 함께 넘김) | 됨(개발 명령 — 보조 목록 `recipes/police/pilots/pdf2md_pilot_legacy_2026-10.tsv`, 2026-10-26 에 돎) |
 | 6 | 결정성 두 번째 실행 | 운영 명령(`pmodel run`)으로는 **아직 없음**(같은 명령을 다시 내면 spine 이 「이미 끝남」으로 재사용). 개발 명령으로는 됨 — §6.1 「같은지 재는 법」의 명령(`PMODEL_OUTPUT=<빈 자리>` + 엔진 캐시 끔 + `+sample_cap=<n>`, 결과는 `<빈 자리>/pdf2md/md/` 아래) | 개발 명령으로 됨 |
-| 7 | 보고 | `uv run --offline --frozen python -I scripts/pilot/pdf2md_report.py --artifacts <8개>` — 4·5 에서 적어 둔 산출물 자리 8개(등급 하나만 돌렸으면 4개)(+ 5b 의 보조 산출물 1개 — 보고 스크립트는 resolved_config 의 `pilot_selection.path` 로 보조 산출물을 가름)(이름 넷 `kci-md`·`police-manual-md`·`police-textbook-md`·`police-investigation-textbook-md` × 등급 둘). 적어 두지 못했으면 `output/pdf2md/<이름>/` 아래 판 디렉터리들(`_versions.jsonl` 에 판 순서)과 각 디렉터리의 `resolved_config.yaml` 의 `tier` 로 가름 — `output/_runs/pilot_pdf/<run>/status.sample.json` 은 같은 run 의 마지막 실행 하나만 가리킴 → `work/pdf2md-pilot/<날짜>/REPORT.md` | 됨 |
-| 8 | 쪽 그림 보기 | `uv run --offline --frozen python -I scripts/pilot/pdf2md_render_pages.py --artifacts <같은 8개>` → `work/pdf2md-pilot/<날짜>/renders/index.tsv`(쪽 그림 경로와 쪽 판정 — 글자 뜻은 §5.6) | 됨 |
+| 7 | 보고 | `uv run --offline --frozen python -m pmodel_pdf2md report --artifacts <8개>`(옛 `scripts/pilot/pdf2md_report.py` 를 옮김 — §14.3) — 4·5 에서 적어 둔 산출물 자리 8개(등급 하나만 돌렸으면 4개)(+ 5b 의 보조 산출물 1개 — 보고 명령은 resolved_config 의 `pilot_selection.path` 로 보조 산출물을 가름)(이름 넷 `kci-md`·`police-manual-md`·`police-textbook-md`·`police-investigation-textbook-md` × 등급 둘). 적어 두지 못했으면 `output/pdf2md/<이름>/` 아래 판 디렉터리들(`_versions.jsonl` 에 판 순서)과 각 디렉터리의 `resolved_config.yaml` 의 `tier` 로 가름 — `output/_runs/pilot_pdf/<run>/status.sample.json` 은 같은 run 의 마지막 실행 하나만 가리킴 → `work/pdf2md-pilot/<날짜>/REPORT.md` | 됨 |
+| 8 | 쪽 그림 보기 | `uv run --offline --frozen python -m pmodel_pdf2md show --artifact <산출물> [--doc <문서 id>] [--png-dir <자리>] [--corpus-dir <원천 뿌리>]`(`--corpus-dir` 이 없으면 pmodel.toml 의 corpus_dir) — 문서 하나의 변환 본문(쪽 표식 포함)과 원본 쪽 그림(옛 `scripts/pilot/pdf2md_render_pages.py` 를 대체 — §14.3, 쪽을 고르던 일은 `--doc` 으로 문서를 골라 봄) | 됨 |
 | 9 | **사람에게 보고하고 멈춤** | 조율자가 결과를 사람에게 올림 — 품질 4건의 수락 셈(§10.1 — 7 의 보고서에는 없고 독립 판정 보고서에 있음, 2026-10-26 판은 `work/research/2026-10-26_pdf2md_v5_judge/REPORT.md`; 두 보고서를 함께 올림)과 보조 표본(5b)의 옛 표지 수를 함께. 4.0.11·계약 판 1 산출물은 비교용으로만(승인에 쓸 수 없음) | — |
-| 10 | 사람 승인 → 승인 표시 | 사람이 등급과 「전체 진행」을 정하면 **조율자가 장부(`docs/plan/rebuild-plan.md` §10)에 결정 행을 올려 번호(`D2-NNNN`)를 줍니다** — 운영자는 보고서·화면에서 받은 그 번호를 적습니다(도구는 꼴 `D2-` + 숫자 네 자리만 보고(tool.toml `full_run_approval` 의 pattern) 장부에 있는지는 보지 않음 — 다른 기관은 자기 결정 기록의 번호를 같은 꼴로 써도 됨). `config.yaml`(커밋)에 `convert.pdf_tier: <등급>` 을, **이 기계의 `config.local.yaml`(git 제외)에** `convert.pdf_full_run_approval` 을 적음(배포 config 의 승인값은 null — 승인한 표본이 이 기계의 산출물이라; hwp2md 와 같은 자리, 사람 결정 D2-0209 ③ 의 한글 문서 승인 선례). 값은 **원천마다 한 항목**을 쉼표로 이은 것 `D2-NNNN@<kci 표본 id 12자>,D2-NNNN@<매뉴얼 표본 id 12자>,…` — 실행마다 그 실행과 맞는 항목이 **하나라도** 있으면 통과(파일럿 산출물이 원천마다 따로라 항목 하나로는 그 원천만 열림, D2-0234 ⑥). 각 표본은 **같은 엔진 판·같은 등급·같은 계약 판·같은 도구 소스**여야 함(4.0.11 사전 파일럿으로는 4.0.12 전체가 열리지 않음). ⚠ **승인 뒤 pdf2md 코드·계약을 한 글자라도 고치면 승인이 무효**입니다(도구 소스 digest 가 달라져 `full_run_not_approved` — §2.4.1 ⑦): 승인을 받기 전에 코드를 동결·커밋하고, 고쳤으면 파일럿을 다시 돌려 다시 승인받습니다. 승인 값이 맞는지는 지금 확인할 명령이 없습니다(11 이 없음) — 11 이 풀릴 때 첫 사전 점검(`--precheck-only`)이 확인합니다. `config.local.yaml` 의 사전 파일럿 블록은 **지움**(남아 있으면 전체 실행이 판 덮기로 거부됨 — D2-0190 ①) | 됨(값 적기) |
-| 11 | 전체 변환 | `pmodel run convert_pdf` | **아직 없음** — 풀리는 조건: ingest 가 PDF 원천의 원본 파일 목록을 경로 배정과 함께 만들 때(§8 ①②). 그때 recipe.yaml 의 `convert_pdf` 주석을 풂 |
+| 10 | 사람 승인 → 승인 표시 | 사람이 등급과 「전체 진행」을 정하면 **조율자가 장부(`docs/plan/rebuild-plan.md` §10)에 결정 행을 올려 번호(`D2-NNNN`)를 줍니다** — 운영자는 보고서·화면에서 받은 그 번호를 적습니다(도구는 꼴 `D2-` + 숫자 네 자리만 보고(tool.toml `full_run_approval` 의 pattern) 장부에 있는지는 보지 않음 — 다른 기관은 자기 결정 기록의 번호를 같은 꼴로 써도 됨). `config.yaml`(커밋)에 `convert.pdf_tier: <등급>` 을, **이 기계의 `config.local.yaml`(git 제외)에** `convert.pdf_full_run_approval` 을 적음(배포 config 의 승인값은 null — 승인한 표본이 이 기계의 산출물이라; hwp2md 와 같은 자리, 사람 결정 D2-0209 ③ 의 한글 문서 승인 선례). 값은 **원천마다 한 항목**을 쉼표로 이은 것 `D2-NNNN@<kci 표본 id 12자>,D2-NNNN@<매뉴얼 표본 id 12자>,…` — 실행마다 그 실행과 맞는 항목이 **하나라도** 있으면 통과(파일럿 산출물이 원천마다 따로라 항목 하나로는 그 원천만 열림, D2-0234 ⑥). 각 표본은 **같은 엔진 판·같은 등급·같은 계약 판·같은 도구 소스**여야 함(4.0.11 사전 파일럿으로는 4.0.12 전체가 열리지 않음). ⚠ **승인 뒤 pdf2md 코드·계약을 한 글자라도 고치면 승인이 무효**입니다(도구 소스 digest 가 달라져 `full_run_not_approved` — §2.4.1 ⑦): 승인을 받기 전에 코드를 동결·커밋하고, 고쳤으면 파일럿을 다시 돌려 다시 승인받습니다. 승인 값이 맞는지는 11 의 사전 점검(`pmodel run convert_pdf --run <원천> --precheck-only` — 실행 없이 봄)으로 확인합니다(옛 「11 이 없음」은 2026-10-27 풀림 뒤 낡은 문구라 2026-11-01 고침). `config.local.yaml` 의 사전 파일럿 블록은 **지움**(남아 있으면 전체 실행이 판 덮기로 거부됨 — D2-0190 ①) | 됨(값 적기) |
+| 11 | 전체 변환 | `pmodel run convert_pdf` | **됨**(ingest 계약 판 8 의 경로 배정 뒤 recipe.yaml 에 `convert_pdf` 가 풀림) — 원천마다 사람 승인(config `convert.pdf_full_run_approval`) 뒤. 옛 칸 「아직 없음」은 2026-10-31 고침 |
 
 파일럿 동안 `config.local.yaml` 에 적을 블록(끝나면 지움). 엔진 판은 적지 않습니다 — 설치된 판이 2026-10-24 에 4.0.12 로 다시 고정되어(사람 결정 D2-0216 ①) config.yaml 의 값과 같습니다:
 
@@ -612,7 +614,7 @@ census 의 `file_verdict` 그대로: `broken`(열기·쪽 0 — §2.2.1 순서) 
   `pmodel tool` 의 값 덮기는 resolved_config 에 있는 키는 `키=값`, 없는 키는 `+키=값`입니다(`sample_cap` 은 산출물 정체 밖이라 resolved_config 에 없음 — 보조 목록 수 10 을 주면 승인 없이 돎). 결과는 `<빈 출력 자리>/pdf2md/md/<id 12자>/`. 이 산출물은 표본이라 하류로 가지 않습니다.
 - 확인: 그 산출물의 measure `pdf2md.prior_ocr_only` 가 `computed = true`·`mode = revive`·`flagged > 0`·`revived > 0`, 해당 레코드에 flag `prior_ocr_only` 가 있고 `exclude_reason` 은 새 규칙의 판정(되살린 것은 null). 보고 스크립트에 `--artifacts` 로 함께 넘김(§5.5).
 
-### 5.5 파일럿 보고 항목 — `scripts/pilot/pdf2md_report.py` → `work/pdf2md-pilot/<YYYY-MM-DD>/REPORT.md`·`report.json`
+### 5.5 파일럿 보고 항목 — `python -m pmodel_pdf2md report`(2026-10-31 옛 `scripts/pilot/pdf2md_report.py` 를 옮김, §14.3) → `work/pdf2md-pilot/<YYYY-MM-DD>/REPORT.md`·`report.json`
 
 전제: census 결과가 있는 기계에서만 층 가중·census 대조 칸이 채워짐(없으면 그 칸을 비우고 알림).
 
@@ -638,7 +640,7 @@ census 의 `file_verdict` 그대로: `broken`(열기·쪽 0 — §2.2.1 순서) 
 | 문서 단위 검사 | `doc_check_failures` 이름별 — 계약 판 2 에서 `no_parts_in_body` 격리 0 이 기대(원문 반복은 통과) |
 | 남은 위험 | 엔진 판이 config 값과 다르거나(예: 4.0.11 사전 파일럿) 계약 판 1 인 산출물이 섞였으면 그 사실을 한 줄(비교용 — 승인에 쓸 수 없음). 수락 셈(§10.1)에서 기준을 못 넘은 행이 있으면 그 행과 사람 안건 번호(지금 Q2-127)를 한 줄. **도구 판이 다른 산출물이 섞인 것은 경고하지 않음**(보고 스크립트가 manifest 의 도구 판을 읽지 않음 — 0.1.0 과 0.2.0 은 `inline_spaces`·격리 문서 셈 범위 등 셈법이 다름 — D2-0234 ③④⑦, §2.6 「measure 의 판」) — 넘기는 산출물이 모두 같은 도구 판인지 사람이 확인(알려진 한계 §14.2 ③) |
 
-### 5.6 쪽 그림 렌더 — 사람이 볼 경로(`scripts/pilot/pdf2md_render_pages.py`)
+### 5.6 쪽 그림 렌더 — 사람이 볼 경로(`python -m pmodel_pdf2md show` — 2026-10-31 옛 `scripts/pilot/pdf2md_render_pages.py` 를 대체, §14.3; 아래 「쪽 판정 글자」는 옛 스크립트의 꼴 — `show` 는 문서 하나를 골라 그 쪽들을 보임)
 
 - 전제: census 결과가 있는 기계에서만 대상(아래 첫 셋)을 고름. 없으면 파일럿 표본의 빠진 쪽만 그림.
 - `index.tsv` 의 `class` 글자: **T** 정상 글자층 · **P** 기호 글꼴만 잃음(쪽 유지) · **G** 글자 깨짐 · **O** 스캔 위 투명 글자층 · **I** 그림만(스캔 쪽 포함) · **V** 선·곡선만(윤곽선 글자·도표) · **B** 빈 쪽 · **E** 추출 오류(§3.2.2).
@@ -748,7 +750,7 @@ tool.toml 의 검사 목록은 공용 이름만 써서 이 채택으로 바뀌�
 |---|---|---|---|
 | **A — PDF·판정·엔진** | `src/pmodel_pdf2md/model.py` · `pdfbytes.py` · `textlayer.py` · `triage.py` · `common_han.py` · `engine/__init__.py` · `engine/fake.py` · `engine/mineru.py`(감독: 이름공간·VLM 서버·워커 풀·시간 상한·재시도·쪽 격리) · `engine/worker.py`(엔진 환경에서 도는 유일한 mineru import) · `engine/cache.py` · `envcheck.py`(엔진 환경·판·가중치·라이선스·오프라인·GPU 점검 함수) · `LICENSES/` · `tests/unit/test_{pdfbytes,textlayer,triage,engine_fake,engine_cache,envcheck}.py` | §3.1·§3.2·§3.3·§6.2·§6.3 | 내보내는 함수: `precheck_bytes(path) → ByteVerdict`, `read_pages(path, pages) → list[PageLayer]`(보이는/보이지 않는 글자·상자·크기·줄 id·객체 지표), `classify(layers, params, script) → TriageResult{page_classes, file_class, excluded{page: reason}}`, `get_engine(name).run(...) → EngineResult`, `check_engine_env(params) → list[Problem]`. 자료형은 `model.py`(JSON 직렬화 가능, 쪽 번호 1부터) |
 | **B — 병합·렌더·검사·산출** | `pyproject.toml` · `README.md` · `src/pmodel_pdf2md/__init__.py` · `__main__.py` · `cli.py` · `params.py` · `toolspec.py` · `errors.py` · `meaning.py` · `merge.py` · `render.py` · `quality.py`(어절 길이·단 전환·낮은 출력 — v1 `pdf2md_postcheck_rules.py` 이식) · `labels.py` · `ledger.py` · `run.py`(행 고르기·표본·청크·partial·조립·manifest) · `checks.py`(precheck·postcheck — 엔진 점검은 A 의 `envcheck` 를 부름) · `_vendor/{manifest,keyindex,partial}.py` · 루트 `pyproject.toml` members·루트 `uv.lock` · `tests/unit/test_{merge,render,labels,quality,ledger,params}.py` | §2·§3.4·§3.5·§3.6·§4·§5 | A 의 자료형만 입력으로 받음(PDF 를 직접 열지 않음 — `pdf2md.text_layer_only` 재확인도 A 의 `read_pages` 를 부름) |
-| **C — 파일럿 스크립트** | `scripts/pilot/pdf2md_select.py`(§5.4 — 선정 목록 생성) · `scripts/pilot/pdf2md_report.py`(§5.5) · `scripts/pilot/pdf2md_render_pages.py`(§5.6) · `recipes/police/pilots/pdf2md_pilot_2026-10.tsv`(생성물, 커밋) | §5.2~§5.6 | 산출물·measures·census 파일만 읽음(제품 코드 import 는 A 의 `textlayer.read_pages`·렌더 하나). B 가 끝나기 전에 select·render 는 먼저 지을 수 있음 |
+| **C — 파일럿 스크립트** | `scripts/pilot/pdf2md_select.py`(§5.4 — 선정 목록 생성) · 보고 = `python -m pmodel_pdf2md report`(§5.5 — 옛 `scripts/pilot/pdf2md_report.py`) · 쪽 그림 = `python -m pmodel_pdf2md show`(§5.6 — 옛 `pdf2md_render_pages.py` 대체, 2026-10-31 §14.3) · `recipes/police/pilots/pdf2md_pilot_2026-10.tsv`(생성물, 커밋) | §5.2~§5.6 | 산출물·measures·census 파일만 읽음(제품 코드 import 는 A 의 `textlayer.read_pages`·렌더 하나). B 가 끝나기 전에 select·render 는 먼저 지을 수 있음 |
 | 시험(test-engineer, 분리) | `tools/pdf2md/tests/fixtures/make_pdfs.py`(순수 파이썬 생성기 — `work/pdf2md-fixture-scout/` 원형을 옮김) · `tests/fixtures/make_raw.py`(합성 raw_files) · `tests/test_*`(§10) · `packages/pmodel-testing` 의 md_docs 오라클 | §10 | 제품 코드를 고치지 않음 |
 
 순서: A 의 `model.py` 를 먼저 확정(반나절) → A·B 동시 → B 의 `run.py` 가 A 를 붙임 → test-engineer 의 종단 시험. 줄 예산(도구 — spine 상한과 별개, 참고): A ≈ 1,600, B ≈ 1,800.
@@ -927,7 +929,7 @@ src 바이트가 바뀌므로 판 1 산출물은 모두 캐시 미적중입니�
 
 ### 14.2 알려진 한계 — 도구 판 0.4.0(동결 v7, D2-0242) · 0.3.0(v6) 이전 0.2.0(동결 v5) 한계 중 표지·제목 줄끝 거짓 실패는 v6 에서 고침. v7 은 줄끝 검사 실패가 드물면 실행을 멈추지 않음
 
-2차 감사 재확인(`docs/reviews/2026-10-27_h2_contract-audit2.md`)에서 나온 것 가운데 **코드를 바꿔야 풀리는 것은 이 판에서 고치지 않고** 사실만 적습니다(고치면 동결 v5 가 깨지고 표본을 다시 돌려야 함). 사람에게 전체 변환 승인을 요청할 때 이 표를 함께 올립니다. 「다음 판」 칸은 다음 도구 판을 열 때의 후보일 뿐 정해진 일이 아닙니다.
+2차 감사 재확인(`docs/reviews/2026-10-27_h2_contract-audit2.md` — 저장소 밖, 이 기계만)에서 나온 것 가운데 **코드를 바꿔야 풀리는 것은 이 판에서 고치지 않고** 사실만 적습니다(고치면 동결 v5 가 깨지고 표본을 다시 돌려야 함). 사람에게 전체 변환 승인을 요청할 때 이 표를 함께 올립니다. 「다음 판」 칸은 다음 도구 판을 열 때의 후보일 뿐 정해진 일이 아닙니다.
 
 | # | 한계(사실) | 영향 | 다음 판 후보 |
 |---|---|---|---|
@@ -937,3 +939,52 @@ src 바이트가 바뀌므로 판 1 산출물은 모두 캐시 미적중입니�
 | ④ | **텍스트층 사본 셈의 제어 글자**(감사 L5) — `no_parts_in_body` 의 텍스트층 사본 셈(`checks.py` `_layer_nonspace_str`)은 공백 글리프·줄끝 하이픈만 따로 다루고, §3.4.2 정규화가 지우는 NUL·그 밖의 제어 글자(C0·C1)는 남김. 계약 §2.4.2 문언(「§3.4.2 정규화·NFKC 뒤」)과 다름 | 부속 글 안에 제어 글자가 낀 쪽에서는 텍스트층 사본 수가 적게 셀 수 있음(격리 쪽으로 기울 여지). 이번 표본의 `no_parts_in_body` 격리 0(3차 독립 판정) | 같은 정규화를 그대로 씀 |
 | ⑤ | **옛 OCR 표지 셈이 파일 실패를 가르지 못함**(감사 L6 「`also_new_rule` 에 변환 실패가 섞임」 — 2026-10-27 코드 확인 결과 실제 동작은 아래와 같음). 파일 실패 레코드(`run.py` `_fail_record` — 엔진 실패·문서 단위 검사 격리 포함)는 쪽 판정 표시를 실패 사유 하나로 바꾸므로, 옛 규칙에 걸린 논문이 변환·문서 검사에서 실패하면 `prior_ocr_only` 표시가 사라져 `prior_ocr_only` 의 `flagged`·`revived`·`also_new_rule` 과 `file_classes.prior_ocr_only` **어디에도 들지 않음**(합 식 `flagged = excluded + revived + also_new_rule` 은 맞지만 `flagged` 가 「옛 규칙에 걸린 수」보다 작아짐) | 이번 보조 표본은 실패 0 이라 영향 없음(flagged 10 / revived 10 / excluded 0 / also_new_rule 0 — 3차 독립 판정) | 실패 레코드에도 옛 표지를 남기고 실패 수를 따로 셈 |
 | ⑥ | **판정 스크립트의 칸 이름**(감사 L8) — `scripts/research/2026-10-26_pdf2md_v5_judge/count4_v2.py` 의 칸 이름에 「Q2-124」(닫힌 안건)가 남음 | 판정 보고서의 칸 이름만(셈·판정은 그대로). 제품 코드가 아님 | §9.1 「판 2 정정」 판정 셈 행 그대로 |
+
+
+### 14.3 구현 메모(tool-builder, 2026-10-31, spine.md §5.21 ⑦·⑨)
+
+- **엔진 모델 잠금 파일 자리**: MinerU 가 가중치 폴더에 `.locks/<묶음>.lock` 을 씁니다 — 자리가 `MINERU_MODEL_BASE_DIR/.locks` 로 엔진 코드에 박혀(㉡ `mineru/model/download.py` `ModelRepo.lock_path`) **`mineru.env` 의 환경 변수만으로는 옮길 수 없습니다**(가중치 폴더 자체를 옮기게 됨).
+  그래서 `engine/mineru.py base_env` 가 `PMODEL_PDF2MD_LOCK_DIR=<work_dir>/pdf2md/locks/mineru`(엔진 작업 영역 아래 — `engine/mineru.py` 의 workdir = `<work_dir>/pdf2md`) 를 주고 `engine/worker.py relocate_locks()` 가 그 한 메서드만 바꿉니다. 가중치·출력 바이트는 그대로. 시험 PD1(읽기 전용 가중치 폴더 흉내 — 고치기 전 `PermissionError`, 고친 뒤 통과·잠금은 작업 영역, 가중치 폴더에 `.locks` 없음).
+- **`[compat] compatible_from = 2`**: 위 변경·개발 명령은 출력 규칙을 안 바꿉니다. 실제 기록(`pmodel status --stage convert_pdf`)에서 넷 모두 「끝남(호환 — 계약 판 2 산출물, 지금 판 2 와 같은 출력 규칙)」, `[compat]` 을 빼면 넷 모두 「낡음: 코드 판 변경」(㉠ 2026-10-31 둘 다 확인).
+- **개발 명령 `show`·`report`**(산출물을 만들지 않음 — 시험 PD2): `python -m pmodel_pdf2md show --artifact <산출물> [--doc <id>] [--png-dir <자리>]` 는 문서 하나의 변환 본문(쪽 표식 포함)과 원본 쪽 그림(빠진 쪽 + 남은 쪽 1쪽, 또는 `--pages`)을 맞대어 보입니다 — 그림 자리가 output 안이면 거부.
+  `python -m pmodel_pdf2md report --artifacts <산출물 …> [--date …]` 는 옛 `scripts/pilot/pdf2md_report.py`(§5.5)를 그대로 옮긴 것(`work/pdf2md-pilot/<날짜>/` 에 REPORT.md·report.json). 옛 `scripts/pilot/pdf2md_render_pages.py`(§5.6)는 `show` 로 대체하고 지웠습니다 —
+  census 로 고르던 대상(매뉴얼 글자 깨짐·「재난과경찰」 그림 쪽)은 `show --doc` 으로 문서를 직접 골라 봅니다. 이 문서의 §5.5·§5.6 과 위 명령 줄은 옛 스크립트 경로를 가리키므로 contract-designer 가 고칠 곳입니다.
+
+---
+
+## 입력·출력 양식(D2-0282 ③ — ingest.md §22.8 틀, 2026-10-31)
+
+> 처음 보는 사람이 산출물을 열어 보고 검사하는 길. 예시 줄은 이 도구의 **합성 fixture**(지어낸 글 — 실제 원천·평가 글 아님)를 돌린 산출물의 한 줄이고, 긴 값은 `…` 로 줄였습니다.
+
+### 산출물 디렉터리 그림
+
+```
+output/pdf2md/<이름>/<id 12자>/
+├── manifest.json        (마지막에 씀)
+├── measures.json
+├── resolved_config.yaml (정체에 드는 값만)
+├── documents/shard_000000.jsonl.zst   (md_docs — 한 줄 = PDF 하나)
+└── logs/ (content_id 밖)
+    ├── run_context.json · engine_run_context.json · measures_meaning.json
+    ├── line_end_reports.json · triage_notes.json
+<run_dir>/status.json (표본이면 status.sample.json) — 산출물 경로는 출력 루트 기준 상대경로 pdf2md/<이름>/<id 12자>
+```
+
+### 산출물 종류마다 예시 한 줄
+
+**`md_docs`(`documents/shard_*.jsonl.zst`) — 변환한 PDF 하나(본문 Markdown·쪽 지도·블록 위치)**
+
+```json
+{"blocks": [{"continues_prev": false, "end_char": 20, "kind": "text", "page": 1, "source_bbox": [0.4202, 0.0404], "start_char": 17}, {"continues_prev": false, "end_char": 70, "kind": "text", "page": 1, "source_bbox": [0.0941, 0.076], "start_char": 22}], "extractor": {"engine": "fake", "engine_version": "fake-1", "tool": "pdf2md"}, "figures": [], "id": "md:synth/pdf/line_spaces.pdf", "line_ends": [38, 54], "md": "<!-- page: 1 -->\n서 론\n\n제1장 총칙 ………………… 3 제1절 목적 …………… 12 제2절 정…", "page_basis": "pdf-physical", "page_map": [{"end_char": 224, "flags": [], "label": null, "page": 1, "start_char": 17}], "page_parts": [], "pages_excluded": [], "pages_total": 1, "quality": {"body_chars": 152, "chars_stripped": 0, "chars_unplaced": 0, "content_sha256": "sha256:1b8582a67cb225d1c5f89c4238b4211f87ef70628bf49e6b7e104…", "encrypted_standard": false, "engine_dropped_blocks": 0, "file_class": "text", "invisible_chars_removed": 0, "pages_respaced": 0, "pua_chars": 0, "script": "ko"}, "source_id": "raw:synth/pdf/line_spaces.pdf", "tables": [], "triage": {"exclude_reason": null, "flags": []}}
+```
+
+### 검사 명령
+
+```
+uv run --offline python -m pmodel_pdf2md postcheck --artifact output/pdf2md/<이름>/<id 12자> --out output [--corpus-dir <corpus_dir>] [--work-dir <work_dir>]   # 산출물 단독 재검사
+pmodel show <산출물>                                                                                                                       # 산출물 요약(spine)
+```
+
+### 표본 꼴 표
+
+표본 꼴과 파일럿 순서는 이 문서 0절 「운영자가 돌리는 법」(사전 파일럿 → 보고 → 승인 → 전체)이 정본입니다(`--sample files:<N>` 꼴).

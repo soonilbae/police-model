@@ -1,13 +1,25 @@
 # pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`)
 
-계약: [docs/tools/pbench.md](../../docs/tools/pbench.md)(판 1), 공통 규약 [docs/design/vertical-slice.md](../../docs/design/vertical-slice.md).
+계약: [docs/tools/pbench.md](../../docs/tools/pbench.md)(지금 계약 판은 [`tool.toml`](tool.toml) 의 `contract_version` 이 정본), 공통 규약 [docs/design/vertical-slice.md](../../docs/design/vertical-slice.md).
 
 ```
 python -m pmodel_pbench ids     --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_pbench holdout --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]   # 기존 산출물 단독 재검사
-python -m pmodel_pbench toolspec [--check|--write|--sync-copies]         # [parameters] 생성·사본 대조
+python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copies 직후 `uv run --offline ruff format tools/pbench/src` 한 번 더(생성 사본 포맷)         # [parameters] 생성·사본 대조
 ```
+
+## 연구용 보존 목록(단계 `holdout_ids` 의 run `study`) — 표본 → 점검 → 승인 줄 → 전체
+
+계약은 `docs/tools/pbench.md` §17, 승인 절차의 정본은 `docs/guides/사용자시나리오.md` 「승인하기」 절입니다. 이 run 은 표본 전용으로 잠겨 있어 승인 값 없이는 전체로 돌지 않습니다.
+
+1. **표본**: `uv run --offline pmodel run holdout_ids --run study --limit <N>` — N 의 권장값은 설정 `holdout.study_sample_limit`. 입력은 승인된 전체 산출물(법령·판례·행정규칙 글, 도메인 문답, 옛 보존 목록·평가용 목록)입니다.
+2. **점검**: 표본 산출을 데이터 점검으로 봅니다(단위 수지·평가용 목록과 겹침 0·원문 대조 등). 보고에는 문항 글을 싣지 않고 건수·번호만 적습니다.
+3. **승인 줄**: `uv run --offline pmodel show --approval-lines holdout_ids` 가 `holdout.study_full_run_approval: D2-NNNN@<id 12자>` 꼴의 줄을 보여 줍니다(파일을 쓰지 않음). 사람이 결정 번호를 채워 그 줄을 이 기계의 `recipes/police/config.local.yaml` 에 붙입니다 — 붙이기가 곧 승인입니다.
+4. **전체**: `uv run --offline pmodel run holdout_ids --run study` → 전체 산출을 점검한 뒤 `pmodel decide` 로 승인합니다.
+
+- **새 표본을 만들면 승인 값을 고쳐 적어야 합니다.** 승인 값은 그 표본(그 표본을 만든 도구 코드 포함)에 묶입니다. 코드가 바뀌어 표본을 다시 돌렸다면 `--approval-lines` 를 다시 보고 새 결정 번호·새 id 로 바꿉니다.
+- **옛 승인 값이 남아 있으면 상태 화면(`pmodel status`)은 이 run 을 「실행 가능」으로 보이고 실행 명령을 권하지만, 도구는 실행을 거부합니다**(오류 `full_run_not_approved` — 전체 실행 미승인). 화면이 아니라 승인 값의 id 12자가 가장 최근 표본 id 와 같은지로 확인하세요(화면 안내 고침은 다음 spine 회차 — D2-0318 ⑥).
 
 ## 구현 메모(구현 A, 2026-10-23)
 

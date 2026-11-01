@@ -177,48 +177,59 @@ def base_entry(path_rel: str, source: str, subtype: str, size: int, sha: str, ma
     }
 
 
-def plan_attachments(index_rows: list[dict[str, Any]], corpus: Path, base: str, scan: str
+def plan_attachments(index_rows: list[dict[str, Any]], corpus: Path, base: str, scan: str, only_rows: set[int] | None = None
                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """첨부 색인 → 등록할 파일 계획(해시 전). 반환: (계획 행들, 디스크에 없는 색인 행, 수지 재료).
 
     계획 행 = {path(rel corpus), subtype, index_row(번호), member?, archive?}. 규칙(§5 archive_member):
     색인 path 가 파일이면 그 파일, 디렉터리면(풀린 압축) 그 안의 파일 전부, 없고 확장자를 뗀 디렉터리가 있으면
     그 디렉터리를 풀린 압축으로 본다. 그 밖은 「디스크에 없는 행」.
+    only_rows(표본 실행 — ingest.md §12.4 「고른 레코드가 가리키는 색인 행만」, 판 17): 주면 그 번호의 색인 행만 계획·수지에 넣는다.
+    나머지 행도 파일을 「짝이 있음」으로 차지해(claimed) 색인 밖(unindexed) 판정에서는 빠진다 — 고르지 않은 행의 첨부가 색인 밖으로 잘못 세이지 않게. None = 전체(지금 동작, 바이트 불변).
     """
     base_dir = corpus / base
     scan_dir = corpus / scan
     plan: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
     claimed: set[str] = set()
+    claimed_sel: set[str] = set()   # 고른 행이 차지한 파일 — 표본이 아니면 claimed 와 같음
     paired_rows = 0
     for i, r in enumerate(index_rows):
+        sel = only_rows is None or i in only_rows
         p = base_dir / r["path"]
         archive_dir = None
         if p.is_file():
             rel = rel_nfc(p, corpus)
-            plan.append({"path": rel, "disk": p.relative_to(corpus).as_posix(), "subtype": r.get("kind") or "attach",
-                         "row": i})
             claimed.add(rel)
-            paired_rows += 1
+            if sel:
+                plan.append({"path": rel, "disk": p.relative_to(corpus).as_posix(), "subtype": r.get("kind") or "attach",
+                             "row": i})
+                claimed_sel.add(rel)
+                paired_rows += 1
             continue
         if p.is_dir():
             archive_dir = p
         elif p.with_suffix("").is_dir():
             archive_dir = p.with_suffix("")
         if archive_dir is None:
-            missing.append({"flSeq": r.get("flSeq"), "path": r.get("path")})
+            if sel:
+                missing.append({"flSeq": r.get("flSeq"), "path": r.get("path")})
             continue
         members = walk_files(archive_dir)
         if not members:
-            missing.append({"flSeq": r.get("flSeq"), "path": r.get("path")})
+            if sel:
+                missing.append({"flSeq": r.get("flSeq"), "path": r.get("path")})
             continue
-        paired_rows += 1
+        if sel:
+            paired_rows += 1
         arch_name = nfc(str(r.get("filename") or r.get("name") or PurePosixPath(r["path"]).name))
         for m in members:
             rel = rel_nfc(m, corpus)
-            plan.append({"path": rel, "disk": m.relative_to(corpus).as_posix(), "subtype": r.get("kind") or "attach",
-                         "row": i, "archive": arch_name, "member": nfc(m.relative_to(archive_dir).as_posix())})
             claimed.add(rel)
+            if sel:
+                plan.append({"path": rel, "disk": m.relative_to(corpus).as_posix(), "subtype": r.get("kind") or "attach",
+                             "row": i, "archive": arch_name, "member": nfc(m.relative_to(archive_dir).as_posix())})
+                claimed_sel.add(rel)
     scan_files = walk_files(scan_dir) if scan_dir.is_dir() else []
     unindexed = [(rel_nfc(f, corpus), f.relative_to(corpus).as_posix()) for f in scan_files]
     unindexed = [(u, d) for u, d in unindexed if u not in claimed]
@@ -226,11 +237,11 @@ def plan_attachments(index_rows: list[dict[str, Any]], corpus: Path, base: str, 
     for u, d in unindexed:
         plan.append({"path": u, "disk": d, "subtype": "unindexed", "row": None})
     closure = {
-        "index_rows": len(index_rows),
+        "index_rows": len(index_rows) if only_rows is None else len(only_rows),
         "paired_rows": paired_rows,
         "missing_rows": len(missing),
-        "scan_files": len(claimed_in(claimed, scan_prefix)) + len(unindexed),
-        "paired_files_in_scan": len(claimed_in(claimed, scan_prefix)),
+        "scan_files": len(claimed_in(claimed_sel, scan_prefix)) + len(unindexed),
+        "paired_files_in_scan": len(claimed_in(claimed_sel, scan_prefix)),
         "unindexed": len(unindexed),
     }
     return plan, missing, closure

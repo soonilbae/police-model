@@ -1,0 +1,117 @@
+# police-model 설정 — stop_rule·experiments. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+# ───────────────────────────────── 10. 중단 규칙(파일럿 판정) ─────────────────
+stop_rule:
+  pilot_fraction: 0.30         # **폐기**(사람 결정 D2-0096 ③ — 「본 실행의 25~35%」 정의를 버림, Q2-073 닫힘). 파일럿 규모의 정본은 아래 pilot_tokens·pilot_budget_share. 값은 그대로 두며 읽는 도구도 없음 — 다음 설정 정리 때 키를 지움(옛 근거 D2-0015)
+  pilot_tokens: 500000000      # 파일럿 CPT 규모의 **하한** = 0.5B 토큰. 파일럿 = max(pilot_tokens, cpt.budget_tokens × pilot_budget_share)(사람 결정 D2-0102 ② — D2-0096 ③ 의 「절대량 0.5B 고정」을 바꿈; 본 예산이 2B 를 넘으면 25% 쪽이 커짐).
+                               #   cpt.budget_tokens 가 미정(null)인 동안은 이 하한이 파일럿 규모. 데이터 순서 시드는 아래 pilot_seeds = 2. ★ 지금 읽는 도구 없음(P7.5 pilot 레시피가 읽음 — 식은 그 레시피가 계산)
+  pilot_budget_share: 0.25     # 파일럿 = max(pilot_tokens, cpt.budget_tokens × 이 값). 사람 결정 D2-0102 ②. (옛 주석의 「ρ 0.6 유지」는 D2-0128 ① 로 폐지 — 아래 pilot_shows_fraction: null). ★ 지금 읽는 도구 없음
+  pilot_share_alert_max: 0.35  # 실제 파일럿 비율(파일럿 토큰 ÷ 본 예산)을 판정 기록에 적고, 이 값을 넘으면 판정 **전에** 사람에게 알림(advisory — 판정을 막지 않음).
+                               #   식은 그대로(D2-0116 ⑭ — 알림만 더함, D2-0117 ⑪). 하한 0.5B 가 앞서는 작은 예산(본 예산 < 약 1.43B)에서 넘음. ★ 지금 읽는 도구 없음(P7.5 pilot 레시피)
+  preregistration: [p3_end, before_p7_5]   # 사전 등록 두 번(사람 결정 D2-0116 ⑧ — D2-0015·D2-0096 ⑥ 절차 보완): p3_end = 1차(시험 ID·분할·판정식·파일럿 크기 식),
+                               #   before_p7_5 = 2차(혼합 manifest·예산·학습률·짧은 SFT 셋·probe 선택 규칙 결과 — 별표 포함 비율 선택 규칙 포함, D2-0117 ③). 등록 뒤에는 그 항목을 바꾸지 않음.
+                               #   ★ 지금 읽는 도구 없음(사람이 서명하는 절차 — 계획·상태 보고에 씀)
+  min_cpt_gain_pp: 5           # 본 실행에서 기대하는 최소 이득(%p). 사람 결정 +5. 근거 D2-0015
+  pilot_shows_fraction: null   # 사람 결정 D2-0128(2026-10-22): **환산하지 않음**(옛 0.6, D2-0036 — 근거 없는 가정). 판정은 judgement_basis 대로 관측 학습 곡선으로
+  judgement_basis: learning_curve   # 판정 근거. learning_curve = experiments.learning_curve_checkpoints 의 각 지점에서 같은 짧은 SFT·개발 평가 → 마지막 지점의 B1 − B0(파일럿 관측 이득)과 지점별 추세로 판정 — 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서, 지점별 추세는 개발 평가(main)에서 잼(조율자 D2-0165 ⑯). 초반 지점만으로 판정하지 않음(안정성 격차, Guo et al. ACL 2025). D2-0128
+  pilot_gain_threshold_pp: 3   # 중단(N1) 문턱 — 마지막 지점 관측 이득의 95% CI 상한 < 이 값이고 지점별 추세가 양(+)이 아니면 중단. 옛 「환산 +5 = 파일럿 +3」의 파일럿 값을 환산 없이 그대로 씀(조율자 해석 D2-0128 ②). 작동특성은 1차 사전 등록 때 등록 검정 코드로 다시 냄
+  noninferiority_margin_pp: {polqa: 4, caseqa: 3}   # 파일럿 단계의 비열등 여유. 근거 D2-0015·0032. ※ 이 여유를 쓰던 시스템 비교(B2 − A1)는 사람 결정 D2-0204 로 두 갈래가 모두 빠짐 — 사람 결정 D2-0205(Q2-119 ①): 닫힌 책 B1 대 A0(같은 크기 공식 Instruct) 비교는 **판정에 쓰지 않고 참고로만** 보고(최종 보고도 — D2-0207 ⑦, 사건기록 조건도 같음). 이 값은 판정에 쓰이지 않음(값은 그대로)
+  pilot_seeds: 2               # 파일럿 CPT 데이터 순서 시드 수. 추천 2(약 1일 추가). 근거 D2-0033
+  caseqa_gate_min: {items: 800, records: 50}   # 미달 시 CaseQA 조건은 참고로 내림. 근거 D2-0037. D2-0096 ② 이후에는 아래 g3_caseqa 를 판정에 올리는 승격 조건
+  g1_tasks: [polqa, issue_polarity, statute_article]   # G1(도메인 이득) 시험 구성 = 경찰시험 기출 1,000 + **지문 없는** 사람 저작 채점형 2과제(115 쟁점 극성·법령 QA 조문번호, 각 1,000). 사람 결정 D2-0102 ①(D2-0096 ① 의 3과제를 바꿈 — 행정문서 MRC 는 아래 g1_aux_tasks 로).
+                               #   [D2-0125] issue_polarity·statute_article 은 「원천 지식 습득」 시험(판결·법령 원문은 CPT 에 있음) — 주장 범위는 학습한 원천 지식의 회상·적용. 「보지 않은 사건」은 시점 분리 판례로 따로
+                               #   대안: 사람 시간이 더 모자라면 [polqa, statute_article](과제 1개 — 법령 QA 우선). 표본 감사 오류율 > 10% 과제는 진단용으로 강등(최소 기출 + 1과제).
+                               #   이름은 이 설정의 과제 이름(pbench·eval 계약을 지을 때 그대로 씀). ★ 지금 읽는 도구 없음(pbench·eval 미작성)
+  g1_aux_tasks: [admin_doc_mrc]   # G1 합산에 넣지 않는 main 보조 과제 — 같은 시험 회차에 함께 재서 보고만(판정 밖). 행정문서 MRC 독해: 폐쇄형/지문형 짝 측정, 「답 없음」 문항의 기권 감시. 사람 결정 D2-0102 ①. ★ 지금 읽는 도구 없음
+  g1_any_task_negative: worsened   # G1 의 어느 과제든 B1 − B0 의 95% CI 상한 < 0 이면 **악화(WORSE)** 로 따로 판정·기록(사람 결정 D2-0128 — 옛 값 indeterminate, D2-0102 ①). 행동은 계속·방향 전환을 내지 않고 기본 행동(stop_rule.indeterminate_default)으로 가되, 판정 기록과 보고에는 「판단 불가」와 구별해 「악화」로 적음. 값: worsened | indeterminate | off
+                               #   중단(NO-GO)은 이미 본 CPT 를 줄이는 쪽이라 그대로 [해석 D2-0109 ①]. 작동특성은 1차 사전 등록 때 등록 검정 코드로 다시 냄(D2-0128 ②). ★ 지금 읽는 도구 없음
+  g1_task_weight: equal        # G1 합산의 과제별 가중. 사람 결정 D2-0096 ①: equal(과제별 동일 가중). 오염 탐침 양성 과제도 가중은 그대로 — 민감도 보고(holdout.contamination_probe_policy, D2-0128). 대안: by_items(문항 수 비례). ★ 지금 읽는 도구 없음
+  g3_caseqa: advisory          # G3 사건기록(CaseQA) 시스템 조건의 기본 경로(공식 Instruct 와의 시스템 비교는 사람 결정 D2-0205·D2-0207 ⑦ 로 참고로만 — Q2-119 ② 닫힘). 사람 결정 D2-0096 ②: advisory(참고 — 판정은 G1·G2, 결론 문장에 「참고」). 검수 문항이 caseqa_gate_min 을 채우면 **다음 판정 주기**부터 gate 로 승격.
+                               #   값: advisory | gate. ★ 지금 읽는 도구 없음
+  indeterminate_default: reduced_cpt_1b   # 사람 결정 D2-0209 ①(2026-10-24, Q2-119 ③): 판단 불가 시 본 CPT 를 약 1B 로 줄여 진행만 — RAFT 동시 시작·검색 개선 전환은 뺌(RAG 비교층이 없어짐). 옛 값 reduced_cpt_1b_plus_raft. 판단 불가 시 기본 행동. 근거 D2-0015. ※ RAFT 는 검색 지문을 전제한 미세조정 — 사람 결정 D2-0204(연구 비교에서 RAG 를 뺌) 뒤 이 기본 행동을 어떻게 둘지는 열린 결정 Q2-119(값은 그대로). raft: RAFT = 검색 지문과 방해 문서를 함께 주고 근거를 인용해 답하게 하는 미세조정. 「생성 없는」 = 모델로 새 문항·답을 만들지 않고 사람 저작 QA(115·016·뉴스 MRC 지문형) + 원천 지문 + 검색 방해 문서로 구성(D2-0094 ②) — 데이터를 만드는 단계는 derive·mix 계약에서 정함. ★ 지금 이 값을 읽는 도구 없음(synth 보류와 무관)
+  forgetting_limits: {bundle_avg_pp: 2, single_task_pp: 4, longctx_bpb_rel_pct: 3, overrefusal_pp: 3}   # 안전장치(CI 하한 기준). 근거 D2-0036
+                               #   overrefusal_pp(과잉 거절률 증가 ≤ 3%p)가 재는 것은 safety.overrefusal — 생성형에 적용, 보기 선택형·신뢰성 벤치 ans3 선택률은 함께 보고(사람 결정 D2-0099 ⑤). 값은 그대로
+  replay_bump_on_violation: 0.10   # 안전장치 위반 시 replay 를 올리는 폭(1회). 근거 D2-0036
+
+# ───────────────────────────────── 11a. 대조 실험(연구 설계) ─────────────────
+# 사람 결정 D2-0127(2026-10-22): 대조 실험의 설정은 이 절에서 켜고 끔. 기본값은 연구 계획(docs/plan/research-plan.md §4)의 추천.
+# 읽는 쪽: pilot·cpt·sft·eval(갈래 실행·평가 칸). ★ 지금 읽는 도구 없음. 강화학습 대조는 rl.control_arms.
+experiments:
+  arms:                        # 학습·평가 갈래(이름은 연구 계획 §4 의 기호)
+    instruct_reference: true   # A0 — primary 의 instruct_pair 를 닫힌 책(·근거 제공 진단)으로 잼. 닫힌 책 기준점(학습 없음). A1(Instruct+RAG)은 사람 결정 D2-0204 로 삭제
+    sft_only: true             # B0 — M0 → 고정 SFT. CPT 효과의 대조군(끄면 RQ1 을 잴 수 없음 — 사실상 필수)
+    cpt_then_sft: true         # B1 — M0 → CPT → 같은 SFT(시드는 stop_rule.pilot_seeds)
+                               # (rag_eval — B0R·B2 같은 RAG 평가 — 는 사람 결정 D2-0204 로 지움. 평가 조건은 닫힌 책 + 아래 근거 제공 둘뿐)
+    oracle_evidence_eval: true # 정답 근거를 입력으로 주는 진단 평가(KCL·016 지문형, 학습 추가 없음)
+    pure_cpt: true             # B1p — 원문만 CPT(재서술 0·QA 0 — synth.rephrase_replace_repeat_share 와 cpt.instruction_mix_per_1k_source_tokens 대신 0) → 같은 SFT. **대리 모델 절제**(재서술·QA 의 몫 — 사람 결정 D2-0210 ④,
+                               #   옛 「주 모델 크기로 1회」 D2-0162 ③ 을 대체 — 소요는 docs/plan/compute-budget.md §3). 주 결과는 처음부터 「CPT 레시피의 효과」로 주장하므로 끄더라도 주장 범위는 그대로
+    compute_matched_sft: true  # Bs — CPT 에 든 GPU 시간만큼 SFT 를 더 한 갈래(비용 대비 효과). 대리 모델(proxy_model)
+    derived_task_ablation: true   # 규칙 파생 과제를 뺀 SFT(같은 업데이트 예산) — 규칙 파생의 몫. 대리 모델
+    kci_substitution: true     # 같은 CPT 예산에서 법령·판례 일부를 KCI 로 바꾼 갈래(원천 효과). 사람 결정 D2-0128 ⑤. 대리 모델
+                               # (옛 with_generated 「+생성」과 그 안 변형 generated_qa_in_anneal(D2-0162 ②④·D2-0209 ④)은 사람 결정 D2-0210 ④ 로 B1(cpt_then_sft) 레시피에 흡수 — 키를 지움, 읽는 도구 없었음)
+    rephrase_full_replace: true   # 대리 B1 에서 원문 반복분을 재서술로 전부 대신한 변형(synth.rephrase_compare_share — 기본은 절반) — 같은 총 토큰으로 비교. D2-0130 ③·D2-0165 ④·D2-0210 ④. 대리 모델
+    qa_anneal_only_attached: true   # QA 위치 탐침 — 같은 QA 량을 전 구간 대신 감쇠 구간에 나오는 원문 뒤에만 붙인 변형(옛 A안, cpt.instruction_mix_placement_probe). 사람 결정 D2-0211. 대리 모델
+    learning_curve: true       # B1 경로의 사전 지정 체크포인트마다 같은 짧은 SFT — 판정 근거(사람 결정 D2-0128 ①, stop_rule.judgement_basis). 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서,
+                               #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
+  learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
+  primary_size_arms: [sft_only, cpt_then_sft, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.
+                               #   사람 결정 D2-0148 ②(판정용 B1 데이터 순서 시드 2 — stop_rule.pilot_seeds)·D2-0210 ④(B1p 를 대리 모델로 옮김 — 옛 D2-0162 ③ 「B1p 1회」), 목록은 조율자 D2-0165 ②. ★ 지금 읽는 도구 없음
+  pure_cpt_primary_runs: 0     # B1p 를 주 모델 크기로 돌리는 횟수. 0 = 주 모델 실행 없음(사람 결정 D2-0210 ④ — 옛 값 1, D2-0162 ③). 읽는 도구 없음 — 다음 설정 정리 때 지움
+  primary_only_eval_tier: main # 주 모델 크기 갈래 중 판정 시험(gate_once — 토큰 범위 옛 {A1,B0,B1×2,B2×2}(D2-0036 ④)에서 A1·B2 는 D2-0204 로 빠짐, A0 은 넣지 않음 — 참고 비교라 개발 평가에서 잼, 사람 결정 D2-0205) 밖의 학습 곡선 중간 지점(그리고 추세 계산용 전 지점)을 재는 평가 등급(B1p 는 D2-0210 ④ 로 대리 모델로 옮겨 이 목록에서 빠짐) = 개발 평가(main). 마지막 지점의 판정값은 gate_once(D2-0165 ⑯).
+                               #   판정 시험 집합에는 넣지 않음(1회만 연다 — D2-0030). 조율자 D2-0165 ⑬. 값: main. ★ 지금 읽는 도구 없음
+  proxy_reference_arms: [sft_only, cpt_then_sft, pure_cpt]   # 대리 모델 크기에서도 돌리는 기준 갈래 — 대리 B0(SFT 만)·대리 B1(B1 레시피 — 재서술 절반 대체 + 나올 때마다 원문·재서술 뒤 QA, 1,000 토큰당 200/400 잠정)·대리 원문만 CPT(재서술 0·QA 0).
+                               #   대리 원문만 CPT 는 B1p 절제 그 자체(주 모델 실행이 없어짐 — D2-0210 ④). QA 몫 탐침 0.0 점(원문 + 재서술)과 함께 재서술 몫·QA 몫을 나눔.
+                               #   대리 모델 비교 갈래(Bs·파생 제외·KCI 대체·재서술 전부 대체·QA 위치 탐침·QA 몫 탐침)는 이 같은 크기의 기준과만 견줌(서로 다른 크기를 견주지 않음). 조율자 D2-0165 ⑫. ★ 지금 읽는 도구 없음
+  proxy_model: qwen3-1.7b      # 파일럿 비교 갈래(primary_size_arms 밖의 학습 갈래)를 돌릴 작은 대리 모델(base_model.models 의 이름). 결과는 순위·방향 선택에만, 판정에는 쓰지 않음(D2-0148 ②).
+                               #   모델 선택은 조율자 D2-0165 ①(cpt.probe_proxy 와 같음 — primary 가 Qwen 계열이 아니면 같은 계열 작은 모델로 바꿈). ★ 지금 읽는 도구 없음
+  training_arms_on: primary    # **본 단계(P8 이후)** 에서 학습 갈래(SFT A/B/C·Bs 등)를 돌릴 모델. primary(추천) | all. 파일럿 단계는 위 primary_size_arms·proxy_model 이 정함(D2-0162 ③)
+  replication_arms: [sft_only, cpt_then_sft]   # base_model.replication 모델에서 돌릴 갈래(경향 재현). rag_eval 은 사람 결정 D2-0204 로 뺌
+  fixed_across_arms: [init_checkpoint, sft_data, sft_update_budget, loss_mask, eval_prompts, doc_order, max_input_tokens]   # 갈래 사이에 반드시 같게 둘 것(표시·검사용). 갈래별 예외는 아래 arm_changes 에 적은 것뿐. retriever·index 는 D2-0204 로 뺌(검색 조건 없음)
+  arm_changes:                 # ※ 운영자는 고치지 않습니다 — 갈래를 켜고 끄는 것은 위 arms 입니다. 이 블록은 연구 설계가 바뀔 때 연구자만 고치며, 지금은 읽는 도구가 없어 고쳐도 결과가 바뀌지 않습니다.
+                               #   갈래마다 「바꾸는 것」 — 견주는 기준 갈래(compare_to)에 비해 바꾸는 요인(changes)과 「같은 예산」으로 맞추는 양(same_budget).
+                               #   견주는 상대는 늘 같은 모델 크기의 갈래입니다 — 작은 대리 모델로 도는 갈래는 같은 대리 모델로 돈 갈래(기준 proxy_reference_arms)와 견줍니다. changes 에 적지 않은 것은 — 고정 목록 밖의 CPT 혼합 구성까지 — 모두 기준 갈래와 같습니다.
+                               #   compare_to 의 특별값 same_model_closed_book = 같은 모델을 근거 없이(닫힌 책) 평가한 결과와 견줌.
+                               #   fixed_across_arms 의 항목(sft_data 등)이 changes 에 오르면 그 갈래만의 예외. 기준 자체인 instruct_reference(A0)·sft_only(B0)는 항목 없음.
+                               #   요인: cpt_stage(CPT 단계 유무) · cpt_mix(CPT 혼합 구성 — 도메인 몫의 원문 : 재서술 : QA(규칙·생성) 와 원천 구성) · cpt_qa_placement(QA 를 둔 구간 — D2-0210 ④) · cpt_tokens_seen(학습 곡선 지점) ·
+                               #   sft_data · sft_update_budget · eval_condition(닫힌 책·근거 제공 — RAG 는 D2-0204 로 뺌). 예산 단위: cpt_tokens(CPT 토큰 통과) · sft_updates(SFT 업데이트 수) · gpu_hours · none(학습 추가 없음).
+                               #   조율자 결정 D2-0166 ①(감사 N2 — 설계 범위: 갈래의 뜻은 그대로 두고 차이를 적기만 함). ★ 지금 읽는 도구 없음 — 갈래를 돌리는 도구가 생기면 이 선언 밖의 차이를 거부하는 쪽으로 읽음
+    cpt_then_sft:              # B1
+      compare_to: sft_only
+      changes: [cpt_stage]
+      same_budget: [sft_updates]
+    pure_cpt:                  # B1p(대리 모델 절제 — D2-0210 ④) — 재서술 0·QA 0. 대리 B1 대비 = 재서술·QA 를 합친 몫. 대리 B0(sft_only) 대비 「도메인 원문 효과」도 보고하며
+                               #   그때 바꾸는 것은 [cpt_stage, cpt_mix](연구 계획 §4 B1p 행)
+      compare_to: cpt_then_sft
+      changes: [cpt_mix]
+      same_budget: [cpt_tokens, sft_updates]
+    learning_curve:            # 학습 곡선 지점(learning_curve_checkpoints)마다 같은 짧은 SFT
+      compare_to: sft_only
+      changes: [cpt_stage, cpt_tokens_seen]
+      same_budget: [sft_updates]
+    compute_matched_sft:       # Bs — CPT 대신 같은 SFT 데이터로 업데이트를 더함
+      compare_to: cpt_then_sft
+      changes: [cpt_stage, sft_update_budget]
+      same_budget: [gpu_hours]
+    derived_task_ablation:     # 규칙 파생 과제를 뺀 SFT
+      compare_to: sft_only
+      changes: [sft_data]
+      same_budget: [sft_updates]
+    kci_substitution:          # 법령·판례 일부를 KCI 로
+      compare_to: cpt_then_sft
+      changes: [cpt_mix]
+      same_budget: [cpt_tokens, sft_updates]
+    # (옛 with_generated·generated_qa_in_anneal 항목은 D2-0210 ④ 로 B1 에 흡수돼 지움)
+    rephrase_full_replace:     # 대리 B1 에서 원문 반복분을 재서술로 전부 대체(synth.rephrase_compare_share — 기본은 절반)
+      compare_to: cpt_then_sft
+      changes: [cpt_mix]
+      same_budget: [cpt_tokens, sft_updates]
+    qa_anneal_only_attached:   # QA 위치 탐침 — 같은 QA 량을 감쇠 구간의 원문 뒤에만(cpt.instruction_mix_placement_probe). D2-0211
+      compare_to: cpt_then_sft
+      changes: [cpt_qa_placement]
+      same_budget: [cpt_tokens, sft_updates]
+    oracle_evidence_eval:      # 근거 제공 진단
+      compare_to: same_model_closed_book
+      changes: [eval_condition]
+      same_budget: [none]
+  replay_compare_fixed: total_tokens   # replay 비율 비교에서 고정하는 양. total_tokens(추천 — 총 예산 고정) | domain_tokens
+

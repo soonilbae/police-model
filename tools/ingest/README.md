@@ -22,14 +22,14 @@ uv run --offline python -m pmodel_ingest postcheck --artifact output/ingest/law-
 uv run --offline python -m pmodel_ingest toolspec --check   # RegisterParams·errors.py·measures 뜻 사본 ↔ tool.toml
 ```
 
-spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시피를 해석해 `{params, source_review}` 를 `--params` 로 넘김).
-지금은 그 명령이 없습니다.
+**정본 운영 명령은 `pmodel run register`**(판 17 — spine 이 레시피를 해석해 `register --params <꾸러미> --out --run-dir` 로 도구를 띄움). 위 도구 단독 명령(`python -m pmodel_ingest register …`)은 개발·검사용이고
+같은 params 면 같은 `content_id`·`derivation_key` 를 냅니다(shim).
 
 ## 표본으로 먼저 돌리기(일반 분야 공개 데이터 13종)
 
 큰 원천은 **전체를 돌리기 전에 언제나 표본으로 같은 명령을 끝까지** 돌려 봅니다(설계 원칙 10). 표본 실행은 원천 파일의 일부(`files:`·`fraction:`)
 또는 파일마다 앞 몇 행(`rows:`)만 읽고, 검사는 전체 실행과 똑같이 합니다. 아래 값으로 원천마다 수 초~수십 초에 끝납니다(2026-10-29 이 기계 실측).
-전체 실행은 표본 결과 보고를 사람이 보고 「진행」한 뒤에만 합니다. **지금 쓰는 정본 명령은 아래 표의 도구 단독 명령**(`python -m pmodel_ingest register …`)입니다 — `pmodel run register` 는 ingest 가 spine 실행 규약을 받은 뒤의 명령(지금은 멈춤). 규칙과 근거는 [`docs/tools/ingest.md`](../../docs/tools/ingest.md) 의 「표본 실행 — 행 단위」 절.
+전체 실행은 표본 결과 보고를 사람이 보고 「진행」한 뒤에만 합니다. **운영 정본은 `pmodel run register --run <원천 키> --sample <꼴>`**, 아래 표는 같은 표본을 도구 단독 명령(shim)으로 돌리는 줄입니다(같은 params 면 같은 결과).
 
 | 원천 키 | 이름 | 권하는 `--sample` | 명령(저장소 루트에서 그대로) |
 |---|---|---|---|
@@ -51,7 +51,7 @@ spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시�
 - 환산 실측 대조(2026-10-30, 이 기계, 권장 표본 → 끝 화면 예상 ÷ 전체 실측; **전체 실측은 13원천을 한꺼번에 돌린 시간이라 부하가 섞임**): oasst2 0.89 · smoltalk2 0.76 · yisang_stem_code 0.88 · KoBBQ(평가) 0.81 — ±30% 안. 
   **이 원천의 예상은 믿기 어려움 — 실측**: FineWeb-2 1.35(환산 19,513초 대 14,481초) · FineMath 1.50(10,353 대 6,908) · FineWeb-Edu 1.51(14,034 대 9,286) — 권장 표본에서 +35~51% 과대; magpie 0.69(47.8초 대 69.1초) · square 0.64(55.2 대 86.5) — 표본을 6배 키워도 환산이 약 50초로 같아 표본 크기가 아니라 부하가 섞인 전체 실측 쪽 문제로 보임(부하 없는 전체 실측 없음). 이 다섯은 끝 화면 예상을 참고로만 보세요(결정 D2-0276: 식을 더 고치지 않고 고정 표시).
 - `--sample` 꼴: `files:<N>`(파일 N 개) · `fraction:<p>`(파일 비율, 0 초과 1 이하) · `rows:<M>`(모든 파일에서 앞 M 행) · `files:<N>,rows:<M>` · `fraction:<p>,rows:<M>`. oasst2 는 대화 나무가 끊기므로 `rows:` 를 받지 않습니다(`files:` 만).
-- **표본 산출물은 다음 단계의 입력이 될 수 없습니다** — 정제(prep) 같은 다음 단계를 전체로 돌리면 「입력이 표본」으로 멈춥니다. 표본과 전체 결과는 내용이 달라 서로 재사용되지 않습니다.
+- **표본 산출물은 다음 단계의 전체 실행의 입력이 될 수 없습니다**(같은 표본 꼴로 돌리는 다음 단계 표본의 입력은 됨 — [표본 잇기 규칙](../../docs/guides/사용자시나리오.md#표본으로-먼저--표본-잇기-규칙이-절이-정본-2026-10-31-d2-0290)) — 정제(prep) 같은 다음 단계를 전체로 돌리면 「입력이 표본」으로 멈춥니다. 표본과 전체 결과는 내용이 달라 서로 재사용되지 않습니다.
 - 표본 실행의 기록은 `<output>/_runs/register/<원천 키>/status.sample.json`(전체 실행의 `status.json` 을 덮지 않음). 산출물은 같은 `<output>/ingest/<이름>/` 아래 따로 생깁니다.
 - 실행 끝에 「표본 실행(꼴): 읽은 N / 전체 M 행 — 다음 단계 입력으로 못 씀」, 등록만 원천은 「등록만 — 문서·기록 0건」이 나옵니다(꼴은 정규형 — `rows:7,files:2` 로 쳐도 `files:2,rows:7`).
 - 전체 실행 시간의 예상은 산출물 `measures.json` 의 `ingest.extrapolated_full`(시간만 — 계약 판 12 에서 메모리 예상을 뺌: 배율 × 단계 시간, 행 길이 보정)입니다.
@@ -133,7 +133,43 @@ spine 이 생기면 운영 명령은 `pmodel run register` 가 됩니다(레시�
 - 요약·레포트: 원천에 지시 글이 없어 `prompt.instruction` 은 비어 있고(하위 summary1~3 이 과제 종류), 지문이 풀린 요약은 질문·지시가 없어도 `prompt_missing` 이 아닙니다.
 - 회의록: `context_summary`·`context_learn` 은 기록으로도 `metadata.src` 로도 옮기지 않고 글자 수만 text 산출물 `ingest.unrendered_source_chars` 에 셉니다.
 - 151: 표 문항(`tableqa`)의 `answer_start` 는 `context` 뒤에 표 HTML 을 이어 붙인 문자열 기준이라(§4.5 ⑥) 지문 문서 본문도 그 문자열을 렌더한 것입니다. 표본에서 `span_relocate_failed` 가 0 건인지 보세요.
-- RAG 전체(점검 로그 `work/ingest-n/de/prof_aihub_rag.json` ㉡ 의 248,032행 → QA 3,276,232건)는 qa 병합이 기록을 메모리에 모읍니다(표본 49,224건에서 qa 단계 최대 RSS 0.85 GB ㉠, 이 기계 503 GB).
+- RAG 전체(점검 로그 `work/ingest-n/de/prof_aihub_rag.json`(저장소 밖 — 이 기계만) ㉡ 의 248,032행 → QA 3,276,232건)는 qa 병합이 기록을 메모리에 모읍니다(표본 49,224건에서 qa 단계 최대 RSS 0.85 GB ㉠, 이 기계 503 GB).
+
+## 법령·판례·AI Hub 라벨형·학술·경찰 문서 열네 원천의 권장 표본과 걸리는 시간(2026-10-31)
+
+위 표에 없던 원천입니다. 전체 실행 전에 이 표본을 먼저 돌려 끝 화면과 산출물을 보세요(원칙 10).
+정본 명령은 `pmodel run register --run <원천 키> --sample <꼴>` 입니다(shim 줄도 같은 결과: `uv run --offline python -m pmodel_ingest register --recipe recipes/police --source <키> --sample <꼴>`).
+
+| 원천 키 | 무엇 | 어댑터 | 권하는 `--sample` | 걸린 시간(초) |
+|---|---|---|---|---|
+| `law` | 국가법령 현행 법령(파일당 1 법령, 5,628파일) | `law` | `files:20` | 5 |
+| `admrul` | 행정규칙 현행+연혁(+첨부 파일 색인) | `admrul` | `files:20` | 138 |
+| `precedent` | 판례(HF parquet) | `precedent` | `files:1` | 85 |
+| `aihub_115` | 판례 분석 상황별(쟁점·질의회신 QA, SbL 원문) | `p115` | `files:200` | 81 |
+| `aihub_criminal` | 형사법 사전학습·지시 | `aihub_criminal` | `files:200` | 80 |
+| `aihub_admin` | 행정법 사전학습·지시 | `aihub_admin` | `files:200` | 78 |
+| `aihub_019` | 법률·규정 텍스트 분석(판결서·약관) | `p019` | `files:200` | 23 |
+| `aihub_trustbench` | 언어모델 신뢰성 벤치마크 | `trustbench` | `files:200` | 88 |
+| `aihub_mrc016` | 행정 문서 기계독해 | `mrc016` | `files:1` | 592 |
+| `aihub_news_mrc` | 뉴스 기사 기계독해 | `news_mrc` | `files:1` | 27 |
+| `kci` | 학술논문 PDF 메타(등록·메타 조인) | `kci_meta` | `files:20` | 90 |
+| `police_manual` | 경찰 업무 매뉴얼 PDF(등록만) | `police_pdf` | `files:20` | 3 |
+| `police_textbook` | 경찰대학 교재 PDF(등록만) | `police_pdf` | `files:3` | 3 |
+| `police_investigation_textbook` | 수사 교재 PDF(등록만) | `police_pdf` | `files:1` | 2 |
+
+- 시간 = `pmodel run register --run <키> --sample <꼴>` 한 번의 **벽시계 전체**(uv 기동·사전 점검·후검사 포함, 네트워크 차단 `unshare -rn`, 이 기계 2026-10-31, 한 번 잼). 출처: law 는 ㉠ 이번에 직접 잼(별도 출력 `work/ad1_law/output`(저장소 밖 — 이 기계만) — 20/5,628파일, 읽은 20행),
+  나머지 13개는 ㉡ 재현 담당이 깨끗한 사본에서 잰 값을 읽은 것 — 직접 확인 `work/repro-p1/compare/batch_results3.txt`(저장소 밖 — 이 기계만). 부하에 따라 달라지므로 대략의 감으로만 쓰세요(같은 기계에서도 ±수십 %).
+- 이 표에서 `aihub_mrc016 files:1` 이 가장 오래 걸립니다(592초, 약 10분). 그 이유는 재 보지 않았습니다.
+- 끝 화면의 「전체 실행 예상」은 읽은 행이 1,000 미만이면 「믿기 어렵습니다」가 붙습니다(법령 20파일 표본은 읽은 20행이라 늘 그렇고, 예상 값 약 545초는 참고만 — 전체 실측 없음).
+- PDF 원천 넷(`kci`·경찰 셋)의 변환은 이 단계가 아니라 `convert_pdf`(pdf2md)입니다 — 여기서는 PDF 를 등록하고 메타를 붙입니다(`police_pdf`·`kci_meta`).
+
+## 실행 규약·승인 기록·설정 파일(계약 판 17, ingest.md §22)
+
+- 정본 명령은 `pmodel run register`(spine 이 `register --params <꾸러미> --out --run-dir` 로 띄움 — `[run].protocol = 1`). `--recipe … --source …` shim 도 남아 있고 같은 params 면 같은 산출물(`content_id`·`derivation_key`)입니다.
+- run 디렉터리(shim 은 `output/_runs/register/<원천>/`)에 `status.json`(표본은 `status.sample.json`)과 덧붙이기 전용 `by_key.jsonl` 이 있습니다. 같은 내용의 표본을 코드가 바뀐 뒤 다시 돌리면 산출물·manifest 는 그대로(옛 캐시 키)이고 `by_key.jsonl` 에 새 키 줄이 붙어, 사람이 적은 승인 값(`D2-NNNN@<표본 raw id 12자>`)이 그대로 통과합니다.
+- 설정은 `config.yaml`(공통) + `config/*.yaml`(단계별, 이름 순) + `config.local.yaml`(덮음)을 합쳐 읽습니다. 같은 키가 두 파일에 있으면 시작하지 않습니다(`config_duplicate_key`).
+- 켜지 않은 채 두는 새 파라미터 셋(기본값 = 지금 동작): `empty_message = drop`(기술 멀티세션의 빈 발화만 건너뜀), `title_case_scope = court_only`(위키문헌 판결 제목 거름에서 헌재 결정 제외), `drop_duplicate_records = true`(151 의 내용이 같은 둘째 이후 레코드를 `duplicate_record` 로 뺌) — 켜는 것은 사람 결정입니다.
+- 평가 문항 ↔ 학습 자료 겹침 대조는 `scripts/ops/eval_overlap/`(하한 = 설정 `holdout.eval_overlap_min_chars`, 프로젝트 venv 로 돎 — numpy 불필요)입니다.
 
 ## 평가 자료 9행(경찰시험 기출 두 행 + 외부 벤치 7) — 어댑터 `bench_items`(계약 판 13)
 

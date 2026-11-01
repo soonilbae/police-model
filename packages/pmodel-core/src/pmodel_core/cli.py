@@ -26,9 +26,9 @@ from .spec import nm, tx
 from .spec import text_node as _node
 
 SCHEMA = "pmodel.cli/1"
-ARGS = {"run": "stage --run+ --sample --limit:int --precheck-only! --accept-risk --open-sealed --cancel!",
+ARGS = {"run": "stage --run+ --sample --limit:int --precheck-only! --accept-risk --open-sealed --cancel! --jobs:int",
         "tool": "tool command? dotlist* -c --params-table! --check! --write! --sample --limit:int --precheck-only!",
-        "next": "--yes!", "status": "--stage", "show": "target --verify!", "index": "--check!",
+        "next": "--yes!", "status": "--stage", "show": "target --verify! --approval-lines!", "index": "--check!",
         "decide": "item? --choose --evidence --by --accept-risk --revoke --reason --preregistration"}
 ARGS["next"] += " --stage"     # 그 단계까지의 사슬(vertical-slice §A11 S7)
 COMMANDS = ("run", "tool", "next", "status", "decide", "show", "index")
@@ -37,7 +37,7 @@ EXIT_CODES: dict[int, tuple[str, ...]] = {
     0: (),
     1: ("decision_pending", "index_differs", "gate_failed", "gate_indeterminate", "promotion_refused", "upstream_revoked", "lineage_unverified",
         "sealed_decision_missing", "gate_frozen_changed", "human_input_needed"),
-    2: tuple("outdated_key config_unknown_key config_invalid settings_missing artifact_invalid input_invalid sealed_sample_refused recipe_invalid "  # noqa: SIM905
+    2: tuple("outdated_key config_unknown_key config_duplicate_key config_invalid option_not_supported settings_missing artifact_invalid input_invalid sealed_sample_refused recipe_invalid "  # noqa: SIM905
              "gate_spec_invalid ref_invalid sealed_stage_mismatch sealed_gates_not_frozen sample_not_supported tool_protocol_missing "
              "rights_purpose_blocked decision_invalid registry_invalid run_record_invalid params_table_mismatch".split()),
     3: ("executor_unavailable", "tool_not_found", "index_failed", "environment"),
@@ -93,33 +93,31 @@ def _problems(e: PmodelError) -> list[Problem]:
     return [Problem(code, head, "", " ".join(x.strip() for x in rest) or "같은 명령")]
 
 
+CLIP = 300
+
+
 def say(*parts: object) -> None:
     sys.stdout.write(" ".join(map(str, parts)) + "\n")
+
+
+def _piece(piece: str) -> tuple[str, int | float] | None:
+    k, _, n = piece.partition(":")
+    try:
+        if k == "fraction":
+            return (k, float(n)) if 0 < float(n) <= 1 else None
+        return ("rows_per_file" if k == "rows" else k, int(n)) if k in ("files", "rows") and int(n) >= 1 and str(int(n)) == n else None
+    except ValueError:
+        return None
 
 
 def _sample(v: str | None, a: argparse.Namespace | None = None) -> dict | None:
     """`--sample` 꼴 다섯(spine.md §5.4) → 도구 파라미터 sample. 도구가 rows_per_file 을 받는지는 도구 precheck 의 일."""
     if v is None:
         return None
-    out: dict = {}
-    for piece in v.split(","):
-        k, _, n = piece.partition(":")
-        key = {"files": "files", "fraction": "fraction", "rows": "rows_per_file"}.get(k)
-        if key is None or key in out or ({"files", "fraction"} <= ({key} | set(out))):
-            break
-        try:
-            if key == "fraction":
-                out[key] = float(n)
-                if not 0 < out[key] <= 1:
-                    break
-            elif int(n) < 1 or str(int(n)) != n:
-                break
-            else:
-                out[key] = int(n)
-        except ValueError:
-            break
-    else:
-        return {k: out[k] for k in ("files", "fraction", "rows_per_file") if k in out}
+    got = [_piece(x) for x in v.split(",")]
+    keys = [g[0] for g in got if g]
+    if None not in got and len(set(keys)) == len(keys) and not {"files", "fraction"} <= set(keys):
+        return {k: dict(got)[k] for k in ("files", "fraction", "rows_per_file") if k in keys}
     raise _bad_input(f"--sample {v} — 받는 꼴: files:<1 이상 정수> · fraction:<0 초과 1 이하> · rows:<1 이상 정수> · 앞의 둘 중 하나와 rows 를 쉼표로(예: files:1,rows:2000)",
                      _line(_set(a.line, "--sample", "files:1")) if a is not None else "pmodel run --help")
 
@@ -169,7 +167,14 @@ def _stage_ok(a: argparse.Namespace, b: recipe.RecipeBundle) -> None:
 def cmd_run(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     _stage_ok(a, b)
     return _result(runner.run_stage(b, a.stage, sample=_sample(a.sample, a), limit=a.limit, run_ids=a.run or None, cancel=a.cancel,
-                                    accept_risk=a.accept_risk, precheck_only=a.precheck_only, open_sealed=a.open_sealed))
+                                    accept_risk=a.accept_risk, precheck_only=a.precheck_only, open_sealed=a.open_sealed,
+                                    jobs=_jobs(a)))
+
+
+def _jobs(a: argparse.Namespace) -> int:
+    if a.jobs is not None and a.jobs < 1:
+        raise _bad_input(f"--jobs {a.jobs} — 1 이상의 정수", _line(_set(a.line, "--jobs", "2")))
+    return a.jobs or 1
 
 
 def _dotlist(params: dict, items: list[str]) -> dict:
@@ -248,7 +253,7 @@ def cmd_next(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     if not a.yes:
         if a.json or not sys.stdin.isatty():     # 터미널이 아니면 계획만(끝 0) — 실행은 --yes(D2-0146 ⑤)
             again = ["pmodel next" + (f" --stage {a.stage}" if a.stage else "") + " --yes",
-                     f"pmodel run {s.stage}{''.join(f' --run {i}' for i in smp.get('run_ids') or [])}{runner._sample_opt(smp)}"]
+                     f"pmodel run {s.stage}{''.join(f' --run {i}' for i in smp.get('run_ids') or [])}{runner._opt_for(b, s.stage, smp)}"]
             return res, [], [replace(x, variant="plan") if x.code == "pilot_missing" else x for x in pre], again
         say("\n".join([*_plan_lines(a, res), *_alert_lines(a, pre)]))
         a.shown = True
@@ -324,6 +329,9 @@ def _decide_args(a: argparse.Namespace, b: recipe.RecipeBundle) -> None:
 
 def cmd_show(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     o, t = b.settings.output_dir, a.target
+    if a.approval_lines:      # 승인 줄 초안 — 쓰기 없음(spine.md §5.20 ③)
+        _stage_ok(argparse.Namespace(stage=t, line=a.line), b)
+        return {"stage": t, "approval_lines": runner.approval_lines(b, t)}, [], [], []
     if t == "config":
         return {"config_local": {k: recipe.cfg_get(b.config, k) for k, v in sorted(b.config_origin.items()) if v == "config_local"}}, [], [], []
     if t == "gates":
@@ -493,7 +501,8 @@ def _run_lines(a: argparse.Namespace, r: dict) -> list[str]:
            tx("screen.run.head", stage=r["stage"], n=len(r.get("runs") or []))]
     for x in r.get("runs") or []:
         st = nm("run_state", x.get("state"))
-        out.append(tx("screen.run.skipped", run_id=x["run_id"], note=x.get("note")) if x.get("state") == "skipped" else tx(
+        out.append(tx("screen.run.skipped", run_id=x["run_id"], note=x.get("note")) if x.get("state") == "skipped" else
+                   tx("screen.run.already_done", run_id=x["run_id"], note=x.get("note")) if x.get("state") == "already_done" else tx(
             "screen.run.row_attempt", run_id=x["run_id"], state=st, attempt=tx("screen.attempt", n=x["attempt"]),
             resumed=tx("screen.run.resumed") if x.get("resumed") else "") if "attempt" in x else tx("screen.run.row", run_id=x["run_id"], state=st))
         out += [tx("screen.run.output_cached" if o.get("cached") else "screen.run.output", role=k, artifact=o["path"])
@@ -565,6 +574,10 @@ def _status_lines(a: argparse.Namespace, r: dict) -> list[str]:
 
 def _show_lines(a: argparse.Namespace, r: dict) -> list[str]:
     t = a.target
+    if "approval_lines" in r:
+        al = r["approval_lines"]
+        return [y for x in al for y in ([tx("screen.show.approval_line", key=x["key"], id=x["sample"]), *([tx("screen.show.approval_not_basis")] if x["not_basis"] else [])]
+                                        if "sample" in x else [tx("screen.show.approval_none", key=x["key"], command=x["next"])])] or [tx("screen.show.approval_empty")]
     if (t, r.get("config_local", r.get("access"))) in (("config", {}), ("access", {})):      # 비면 한 줄({} 를 내지 않음)
         return [tx(f"screen.show.{t}_none")]
     head = tx("screen.show.config") if t == "config" else \
@@ -623,6 +636,7 @@ def _emit(a: argparse.Namespace, result: Any, probs: list[Problem], alerts: list
     out = [*body, *_alert_lines(a, alerts), *_problem_lines(probs, a.line), *([tx("screen.json_hint")] if probs else [])]
     todo = tx("problem.human_input_needed.todo") if probs and probs[0].code == "human_input_needed" else tx(f"exit.{code}.todo")      # §5.18.1 예외 — decide 를 권하지 않음
     out += [tx("screen.result", name=tx(f"exit.{code}.name"), todo=todo, code=code)] if code else []
+    out = [x if len(x) <= CLIP else x[:CLIP] + tx("screen.clipped") for x in "\n".join(out).split("\n")]      # 화면 줄은 가로 300자까지(--json 은 그대로, §5.21 ③)
     cmds = list(dict.fromkeys([*(c for p in probs if (c := _pcmd(p, a))), *((_cmd(n, a.line) or n) for n in nxt)]))
     out += [tx("screen.next_head"), *(tx("screen.next_item", cmd=c) for c in cmds)] if cmds else []
     if out:

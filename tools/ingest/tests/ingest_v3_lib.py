@@ -258,9 +258,21 @@ def origin_of(rc: dict, param: str) -> str | None:
 # ── 레시피 사본 · 소스 사본 ────────────────────────────────────────────────────────
 
 
-def copy_recipe(dst: Path, *, sources_edit=None, config_local: str | None = None) -> Path:
-    """recipes/police 를 dst 로 복사하고 sources.toml 을 sources_edit(text → text)로 고치거나 config.local.yaml 을 둔다."""
+def copy_recipe(
+    dst: Path, *, sources_edit=None, config_local: str | None = None, single_config: bool = False
+) -> Path:
+    """recipes/police 를 dst 로 복사하고 sources.toml 을 sources_edit(text → text)로 고치거나 config.local.yaml 을 둔다.
+    single_config = 설정을 나누기 전 꼴(config/*.yaml 을 합쳐 config.yaml 한 파일로 쓰고 config/ 를 지움) — 판 12 옛 shim 처럼 나눈 설정을 못 읽는 옛 소스를 돌릴 때."""
     shutil.copytree(G.ROOT / "recipes/police", dst)
+    if single_config:
+        import yaml
+        from pmodel_core.recipe import read_base_config
+
+        merged = read_base_config(dst)
+        shutil.rmtree(dst / "config")
+        (dst / "config.yaml").write_text(
+            yaml.safe_dump(merged, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
     if sources_edit is not None:
         p = dst / "sources.toml"
         before = p.read_text(encoding="utf-8")

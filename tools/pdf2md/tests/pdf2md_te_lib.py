@@ -66,11 +66,9 @@ def expect() -> dict[str, dict]:
 
 
 def config_convert() -> dict[str, Any]:
-    import yaml
+    from pmodel_core.recipe import read_base_config
 
-    return yaml.safe_load((ROOT / "recipes/police/config.yaml").read_text(encoding="utf-8"))[
-        "convert"
-    ]
+    return read_base_config(ROOT / "recipes/police")["convert"]
 
 
 def base_params(**over: Any) -> dict[str, Any]:

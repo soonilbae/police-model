@@ -62,6 +62,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다",
     },
+    "full_run_not_approved": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "도메인 문답(qa_domain)이 있는 연구용 보존 목록의 전체 실행은 표본 결과를 사람이 보고 승인한 뒤에만 돕니다. 메시지에 승인 값이 비었는지, 적힌 표본 산출물이 없는지, 그 표본과 지금 실행의 파라미터·입력·도구 판 중 무엇이 다른지가 적힙니다. ① `pmodel run holdout_ids --run study --limit <config holdout.study_sample_limit>` 으로 표본 ② 결과를 사람에게 보고 ③ 사람이 정한 결정 번호와 그 표본 산출물 id(앞 12자)를 config.local.yaml 의 holdout.study_full_run_approval 에 `D2-NNNN@<id 12자>` 로 적고 ④ 같은 명령(--limit 없이)을 다시 돌립니다. 입력·파라미터·도구 코드가 바뀌면 표본부터 다시 돌려 다시 승인받습니다(docs/tools/pbench.md §17.11 ⑥-5)",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

@@ -1,0 +1,67 @@
+# police-model 설정 — cpt. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+
+# ───────────────────────────────── 8. 추가 사전학습(CPT) 레시피 ───────────────
+cpt:
+  budget_tokens: null          # **미정**(사람 결정 2026-10-15, D2-0050). 실제 추출·정제·파생을 끝내고 고유 토큰을 실측한 뒤 결정. 참고 범위는 docs/data/training-volume.md §3(계획값 — 재서술 배수 k = 0 — 2.1~2.6B 토큰 통과(같은 토큰을 epoch 만큼 여러 번 센 양), 상한 2.6~4.0B, D2-0094 ⑥ — [2026-10-24: 문답이 늘어 약 2.5~2.8B 근사(training-volume §3)가 되어 일반 데이터 25% 와 함께 계획값을 다시 정할지는 사람 결정 대기, 계획 점검 2차 E1]; 옛 「1.2~2.4B」는 파일럿 정의의 전제였고 그 정의는 D2-0096 ③ 으로 폐기 — 파일럿은 max(stop_rule.pilot_tokens, 이 값 × stop_rule.pilot_budget_share), D2-0102 ②)
+  budget_decide_after: [convert, clean, derive]   # 이 단계들이 끝나면 pmodel decide 에 「본 CPT 예산」 결정이 올라옴
+  replay_ratio: 0.25           # 일반 데이터 비율(토큰 기준). 추천 0.25. probe 로 0.15·0.30 비교. 근거 D2-0029
+                               #   계획 총량 기준의 **명목** 비율 — 빈 채널(code)을 비우면 실현 비율은 22.58%(replay.empty_channel, D2-0116 ⑨). 둘을 함께 기록
+  epochs_max:                  # 원천별 반복 상한. 블록 매핑으로 씀 — config.local.yaml 이 흐름 매핑 {…} 의 하위 키를 덮지 못하는 결함(게시판 17번) 때문(D2-0166 ④, 값은 그대로)
+    law: 4
+    admrul: 4
+    precedent: 2
+    kci: 1
+    police_docs: 1             # 경찰 매뉴얼·교재·죄명 예규·경찰 학술지의 KCI 와 겹치지 않는 몫(뒤 둘은 2026-10-23 반입. 경찰백서는 학습하지 않음 — 사람 결정 D2-0199 ②·D2-0207 ③) — 사람 결정 D2-0162 ⑤ 로 CPT 에 넣음,
+                               #   값 1 은 조율자 보수 기본값(D2-0165 ⑥ — P2 실측 뒤 probe, 올리는 것은 사람)
+    synthetic: 1               # 재서술(모델 생성) — B1 의 CPT 레시피에 들어감(사람 결정 D2-0210 ① — 옛 「+생성 갈래에서만」 D2-0162 ② 를 대체). 원문 반복분을 대신하므로 통과 예산은 늘지 않음
+  lr_peak_candidates: [1.0e-5, 2.0e-5, 5.0e-5]   # 8B 에서 probe. 추천 2.0e-5 부터
+  decay_floor: probe           # 감쇠 바닥. probe(0·정점의 1%·정점의 10% 시험 뒤 선택) | zero | hundredth | tenth. 근거 D2-0029. 1% 후보는 조율자가 더함(D2-0130 ④ — Nemotron 이어 학습에서 1% 가 0·10% 보다 나음, docs/research/2026-10-22_cpt-qa-mixing.md)
+  # ── CPT QA(사람 결정 D2-0210·D2-0211·D2-0212). ★ 지금 읽는 도구 없음 — 붙이는 일은 mix 계약 안건(docs/tools/mix.md §1), 값은 모두 **잠정**(대리 모델 탐침으로 정함)
+  #    QA = 규칙 파생 유형(시작 세트 = 사람 결정 D2-0213 — 옛 「8유형」 D2-0210 ③ 대체; derive — 지금 판 1 은 2유형, 나머지는 다음 derive 판) + 정답 감사를 통과한 모델 생성 QA(synth — open_slots 의 police_statute_qa·domain_doc_qa). 규칙 : 생성 몫은 생성량을 본 뒤 mix 계약에서(Q2-121)
+  instruction_mix_status: provisional   # 아래 QA 값(instruction_mix_per_1k_source_tokens·instruction_mix_probe)은 잠정 — 대리 탐침 뒤 사람이 확정(D2-0211·D2-0212). 값: provisional | confirmed
+  instruction_mix_placement: every_occurrence   # QA 를 어디에 붙이나. every_occurrence = 학습 전 구간에서 도메인 원문·재서술(문서 또는 조각)이 나올 때마다 그 글의 QA 를 바로 뒤에 붙임(D2-0211·D2-0212 ② —
+                               #   AdaptLLM·Instruction Pre-Training 방식; 「원문 뒤에 붙임」은 D2-0210 ②, 재서술에도 붙임은 아래 instruction_mix_attach_to_rephrase) |
+                               #   anneal_only = 같은 QA 총량을 학습률 감쇠 구간(anneal_share)에 나오는 글 뒤에만 붙임(옛 A안 — 대리 모델 비교 갈래 experiments.arms.qa_anneal_only_attached, D2-0211).
+                               #   일반 분야 replay 에는 붙이지 않음(원문만 — D2-0212 ⑤), 평가 보존 단위에서는 QA·재서술을 만들지 않음
+  instruction_mix_placement_probe: [every_occurrence, anneal_only]   # 같은 QA 총량·같은 총 토큰으로 비교할 배치 — 대리 모델(experiments.arms.qa_anneal_only_attached). D2-0211
+  instruction_mix_per_1k_source_tokens:   # **잠정** — 붙는 글(원문·재서술) 1,000 토큰당 붙이는 QA 토큰. 구간별(사람 결정 D2-0212 ③ — 학습률 감쇠 구간에서 늘림, 기본 예 값). 블록 매핑(D2-0166 ④)
+    main: 200                  # 처음 (1 − anneal_share) = 80% 구간. QA 몫 ≈ 200/1,200 = 17%
+    anneal: 400                # 마지막 anneal_share = 20% 구간(cpt.anneal_share 와 같은 구간). QA 몫 ≈ 400/1,400 = 29%. 평균 약 235/1,000 ㉠(근사 — 감쇠 구간이 총 토큰의 20% 라 붙는 글로는 약 17.6%; 옛 표기 240) — 문서당 3바퀴 예(근사): 원문 54%·재서술 27%·QA 19%(D2-0212)
+                               #   늘어난 QA 토큰은 전체 CPT 예산(budget_tokens) 안에서 맞춤 — 일반 replay·반복 조정(D2-0212 ④, 예산은 실측 뒤 D2-0050). 양의 계산은 docs/data/training-volume.md §3
+  instruction_mix_distinct_per_occurrence: true   # 같은 글이 다시 나오면(cpt.epochs_max·재서술) 그 원문의 QA 풀에서 **다른 문항**을 붙임(D2-0211·D2-0212 ②). 풀이 모자랄 때만 아래 반복 상한 안에서 같은 문항
+  instruction_mix_max_repeats: 3   # CPT QA 의 같은 문항 반복 상한(Nemotron 이어 학습: 2회 최선·4회 상한). 조율자 기본값 — 사람 확인 Q2-121
+  instruction_mix_attach_to_rephrase: true   # 재서술에도 그 원문의 QA 를 붙임(사람 결정 D2-0212 ②). 원문만 CPT(experiments.arms.pure_cpt)는 QA·재서술 모두 0
+  instruction_mix_probe:       # **잠정** — 대리 모델(probe_proxy)에서 같은 총 토큰으로 비교할 QA 양(붙는 글 1,000 토큰당, 구간별). 조율자 기본 격자(D2-0212 ③ 「값은 대리 탐침으로」 — 사람 확인 Q2-121).
+                               #   재서술은 B1 과 같음(synth.rephrase_replace_repeat_share.core). {main 200, anneal 400} 은 대리 크기의 B1(experiments.proxy_reference_arms — D2-0165 ⑫).
+                               #   {0, 0} 은 「원문 + 재서술, QA 없음」 — 원문만 CPT(pure_cpt — 재서술도 없음)와 다른 실행(D2-0210 ④). {200, 200} 은 감쇠 구간에서 늘리지 않은 꼴(D2-0212 ③ 의 몫)
+    - main: 0
+      anneal: 0
+    - main: 100
+      anneal: 200
+    - main: 200
+      anneal: 400
+    - main: 300
+      anneal: 600
+    - main: 200
+      anneal: 200
+  instruction_mix_ratio: null  # (대체 — 읽는 도구 없음) 옛 「감쇠 구간 안 QA 몫 0.25」(D2-0130 ①)·「전체 CPT 토큰 대비 0.05」(D2-0211 반영 중 환산). D2-0212 로 QA 양의 정본은 instruction_mix_per_1k_source_tokens —
+                               #   전체 CPT 토큰 대비 QA 몫은 결과(측정값)로만 보고. 다음 설정 정리 때 지움
+  instruction_mix_denominator: attached_text_tokens   # QA 양의 분모 = 붙는 글(도메인 원문·재서술) 토큰(D2-0212 — 옛 anneal_phase(D2-0130 ①) → total_cpt_tokens(D2-0211)). 값: attached_text_tokens | total_cpt_tokens | anneal_phase
+  anneal_share: 0.20           # 학습률 감쇠 구간 = CPT 토큰의 마지막 몫. 조율자 추천 기본값 — probe 로 바꿀 수 있음. 이 구간에서 붙는 QA 를 늘림(instruction_mix_per_1k_source_tokens.anneal — D2-0212 ③), 감쇠 구간 자체는 그대로(D2-0211)
+  long_doc_ratio: 0.10         # KCI 원문·판례 전문 긴 문서 비율
+  kci_gate: always             # KCI 를 예산에 넣는 조건. pilot50(50건 파일럿 실측 통과 뒤) | always | never. 사람 결정 D2-0122(2026-10-21): always — 도메인 고유 토큰을 v1 보다 줄이지 않는 방향. 옛 값 pilot50(D2-0029). 50건 추출 파일럿은 변환 설정·각주·잔존률 점검으로 하고, 결과가 학습에 못 쓸 수준이면 사람에게 다시 올림
+  probe_proxy: qwen3-1.7b      # 데이터 혼합 순위만 작은 모델로. LR·감쇠는 본 크기에서. 근거 D2-0029. CPT QA 몫 탐침(instruction_mix_probe)·QA 위치 탐침도 이 모델(D2-0165 ②·D2-0211)
+  merge: last_k_average        # 체크포인트 병합. last_k_average | none
+  merge_k: 3
+  tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
+                               #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
+    budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)
+    seq_len: 512
+    micro_batch: 8
+    grad_accum: 1
+    lr_peak: 3.0e-4
+    warmup_steps: 20
+    decay: linear_to_zero      # 감쇠 꼴(판 1 은 linear_to_zero 하나)
+    seed: 0                    # 데이터 순서·드롭아웃 시드(재현성 시험)
+    dtype: bf16
+

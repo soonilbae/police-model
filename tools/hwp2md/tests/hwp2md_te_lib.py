@@ -39,6 +39,24 @@ TYPES_TOML = ROOT / "packages/pmodel-core/src/pmodel_core/spec/types.toml"
 TOOL_TOML = TOOL / "tool.toml"
 CONTRACT_MD = ROOT / "docs/tools/hwp2md.md"
 CONFIG_YAML = ROOT / "recipes/police/config.yaml"
+CONFIG_DIR = (
+    ROOT / "recipes/police/config"
+)  # 설정을 나눈 뒤(ingest.md §22.1) 단계 몫은 config/*.yaml
+
+
+def config_text() -> str:
+    """config.yaml ⊕ config/*.yaml 의 글(주석 포함) — 어느 파일에 있든 주석·키 위치를 글로 볼 때."""
+    return "\n".join(
+        p.read_text(encoding="utf-8") for p in (CONFIG_YAML, *sorted(CONFIG_DIR.glob("*.yaml")))
+    )
+
+
+def config_base() -> dict:
+    from pmodel_core.recipe import read_base_config
+
+    return read_base_config(ROOT / "recipes/police")
+
+
 NETBLOCK = ROOT / "packages/pmodel-testing/src/pmodel_testing/netblock"
 OUTPUT_TOKEN = "<output>/"
 

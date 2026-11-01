@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: PLC0415 — 워커 프로세스에서 늦게 import
 """계약 판 12 자기 시험(unit/test_r4_impl_selfcheck.py)이 워커 프로세스에서 부르는 묶음 함수 — 워커가 이름으로 불러야 해서 시험 모듈 밖에 둔다."""
+
 from __future__ import annotations
 
 import errno

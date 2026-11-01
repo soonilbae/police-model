@@ -441,8 +441,8 @@ def test_negative_control_pilot_select(tmp_path, name, old, new):
 
 def test_negative_control_report_page_flags(tmp_path):
     """보고 스크립트가 쪽 표시를 page_map flags 가 아닌 곳(quality 의 옛 목록)에서 세는 사본 → 「언제나 0」 → 회귀 시험이 잡음."""
-    p = tmp_path / "pdf2md_report.py"
-    s = (L.ROOT / "scripts/pilot/pdf2md_report.py").read_text(encoding="utf-8")
+    p = tmp_path / "pilot_report.py"
+    s = (L.ROOT / "tools/pdf2md/src/pmodel_pdf2md/pilot_report.py").read_text(encoding="utf-8")
     old = 'return Counter(f for it in rec.get("page_map") or [] for f in it.get("flags") or [])'
     assert s.count(old) == 1, "대상 글이 없음 — 보고 스크립트가 바뀌면 대조를 새 줄에 맞출 것"
     p.write_text(

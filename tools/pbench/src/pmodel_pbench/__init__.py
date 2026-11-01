@@ -6,5 +6,5 @@ spine(pmodel-core)을 import 하지 않는다(설계 §2.3 규칙 1) — manifes
 
 TOOL = "pbench"
 TOOL_VERSION = "0.1.0"
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 __version__ = TOOL_VERSION
