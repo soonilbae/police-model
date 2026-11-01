@@ -87,7 +87,7 @@ def snapshot(root: Path) -> dict[str, tuple[int, float]]:
 
 
 # ═══════════════════ CF1 — 나누기 전후 모든 run 의 계획이 바이트 같음 ═══════════════════
-NEW_KEYS_SINCE_HEAD = {
+NEW_KEYS_SINCE_BASE = {
     "compute.jobs_memory_floor_gb",
     "holdout.eval_overlap_min_chars",
     "convert.pdf_pilot.whitepaper",
@@ -103,20 +103,30 @@ NEW_KEYS_SINCE_HEAD = {
     "holdout.study_full_run_approval",
     "qa.trustbench_exception.sources",
 }  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 끝 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪)
+CHANGED_VALUES_SINCE_BASE = {
+    "sources.use.doaj",
+}  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
+BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
     "compute.jobs_memory_floor_gb",
     "holdout.eval_overlap_min_chars",
 }  # 읽는 run 이 없어야 하는 것(나머지 여섯은 새 run 이 읽음 — 옛 단일 파일 사본에도 같은 값으로 더해 비교)
 
 
-def head_config_text() -> str:
+def base_config_text() -> str:
+    ok = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "-e", f"{BASE_COMMIT}^{{commit}}"],
+        capture_output=True,
+    )
+    if ok.returncode != 0:
+        pytest.skip(f"기준 커밋 {BASE_COMMIT} 이 저장소에 없음")
     p = subprocess.run(
-        ["git", "-C", str(ROOT), "show", "HEAD:recipes/police/config.yaml"],
+        ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:recipes/police/config.yaml"],
         capture_output=True,
         text=True,
     )
     if p.returncode != 0:
-        pytest.skip("git HEAD 판 config.yaml 을 꺼내지 못함")
+        pytest.skip(f"{BASE_COMMIT} 판 config.yaml 을 꺼내지 못함")
     return p.stdout
 
 
@@ -153,10 +163,10 @@ def cf1_world(tmp_path_factory, shared_tools):
     base = tmp_path_factory.mktemp("cf1")
     old, new = make_real(base, "old", shared_tools), make_real(base, "new", shared_tools)
     shutil.rmtree(old / "recipes/police/config")
-    # 옛 단일 파일 = HEAD 의 config.yaml + 그 뒤 더해진 키(같은 값). 나누기만의 효과를 보려고 값이 새로 생긴 키는 양쪽에 같게 둔다.
-    head = yaml.safe_load(head_config_text())
+    # 옛 단일 파일 = 기준 커밋의 config.yaml + 그 뒤 더해진 키·바뀐 값(지금 값과 같게). 나누기만의 효과를 보려고 값이 새로 생기거나 바뀐 키는 양쪽에 같게 둔다.
+    head = yaml.safe_load(base_config_text())
     cur = R.read_base_config(new / "recipes/police")
-    for key in NEW_KEYS_SINCE_HEAD:
+    for key in sorted(NEW_KEYS_SINCE_BASE | CHANGED_VALUES_SINCE_BASE):
         src, dst, parts = cur, head, key.split(".")
         for part in parts[:-1]:
             src, dst = src[part], dst.setdefault(part, {})
@@ -168,7 +178,7 @@ def cf1_world(tmp_path_factory, shared_tools):
 
 
 def test_cf1_split_recipe_plans_are_byte_identical_to_the_single_file_recipe(cf1_world):
-    """나누기 전(git HEAD 의 단일 config.yaml)과 지금 나눈 레시피 — 같은 순간의 소스·sources·recipe·gates 로 모든 run 의 params·run_key·base_key·건너뜀·막힘 이유가 같다."""
+    """나누기 전(기준 커밋 88d6767 의 단일 config.yaml)과 지금 나눈 레시피 — 같은 순간의 소스·sources·recipe·gates 로 모든 run 의 params·run_key·base_key·건너뜀·막힘 이유가 같다."""
     po, pn = cf1_world["po"], cf1_world["pn"]
     assert po == pn, [k for k in po if po[k] != pn.get(k)][:5]
     planned = [v for v in po.values() if isinstance(v, tuple) and v[0] is None]
@@ -178,16 +188,19 @@ def test_cf1_split_recipe_plans_are_byte_identical_to_the_single_file_recipe(cf1
 def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and_the_unread_two_are_unread(
     cf1_world,
 ):
-    old = dict(leaves(yaml.safe_load(head_config_text())))
+    old = dict(leaves(yaml.safe_load(base_config_text())))
     new = dict(leaves(R.read_base_config(cf1_world["new"] / "recipes/police")))
     added = {
-        next((k for k in sorted(NEW_KEYS_SINCE_HEAD) if p == k or p.startswith(k + ".")), p)
+        next((k for k in sorted(NEW_KEYS_SINCE_BASE) if p == k or p.startswith(k + ".")), p)
         for p in set(new) - set(old)
     }  # 선언한 키 아래의 잎은 그 키 하나로 접음(qa_reserve 는 표) — 선언 밖 잎은 제 이름 그대로 남아 실패
-    assert added == NEW_KEYS_SINCE_HEAD and not (set(old) - set(new)), (
+    assert added == NEW_KEYS_SINCE_BASE and not (set(old) - set(new)), (
         "나누며 키가 사라지거나 선언 밖 키가 더해짐"
     )
-    assert all(new[k] == old[k] for k in old), [k for k in old if new[k] != old[k]]
+    changed = {k for k in old if new[k] != old[k]}
+    assert changed == CHANGED_VALUES_SINCE_BASE, (
+        f"기준 이후 값이 바뀐 키가 선언과 다름: 선언 밖 {sorted(changed - CHANGED_VALUES_SINCE_BASE)}, 선언했는데 안 바뀜 {sorted(CHANGED_VALUES_SINCE_BASE - changed)}"
+    )
     rec = yaml.safe_load(
         (cf1_world["new"] / "recipes/police/recipe.yaml").read_text(encoding="utf-8")
     )

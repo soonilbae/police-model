@@ -67,7 +67,7 @@ sources:
     aihub_civil: true          # 민사법: 전부 등록(D2-0061 ①). 옛 값 partial(경찰·수사 판결 + 인권위 심결례만)은 CPT 범위 뜻이었는데 ④ 로 QA 지문은 CPT 에서 빠지므로 뜻이 사라짐 — 용도 범위는 prep 이 정함(D2-0063 ⑰).
                                #   값: true | false. run 은 ingest 회차 4 에서 생김(그 전에는 값을 바꿔도 아무 일이 없음)
     kci: true                  # KCI 원문. 예산에 기본 포함(아래 cpt.kci_gate = always, 사람 결정 D2-0122). 50건 추출 파일럿은 변환 품질 점검으로 유지
-    doaj: true                 # 영어 법·범죄학(순수 영어·10점 이상)
+    doaj: false                # 영어 법·범죄학 — 끔(사람 결정 D2-0278 「DOAJ 제외」, 반영 D2-0322 ③). 옛 값 true
     rag_briefing: cpt_subsample     # 정책브리핑·보도자료: 일부만(절반 가정). 옛 값 이름 sample(표본 실행 --sample 과 구분하려 개명 — 사람 결정 D2-0112 ④, 뜻 불변)
     council_minutes: cpt_subsample  # 지방의회 회의록: 품질 필터 후 소량. ※ AI Hub 71748 말뭉치 안의 회의록에는 지금 이 키의 효과가 없음 — 그 몫은 replay.aihub121_council_max_share.
                                #   두 키의 관계는 prep·mix 계약에서 정함
