@@ -1,0 +1,6 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# 영문 합자 — pes2o.
+from	to	meaning	confirmed	basis
+U+E09D	U+0066 U+0074	ligature	true	pes2o 합자 ft(a‹E09D›er 18 ㉠)
+U+E103	U+0066 U+0069	ligature	true	pes2o 영문 합자 fi — 앞뒤 글자로 확정(signi‹E103›cant 31·odi‹E103›cat 22 ㉠ §2.5)
+U+E104	U+0066 U+006C	ligature	true	pes2o 합자 fl(in‹E104›uen 20 ㉠)

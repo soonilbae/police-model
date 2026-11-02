@@ -17,3 +17,4 @@
 - [ingest 판 16 묶음 B 시험](project_ingest_v16_tests.md) — 레시피 사본 멱등·run_full 승인 도우미·열 판정 가운데 파일·발견한 결함 둘
 - [P1 마무리 묶음 시험](project_p1_close_tests.md) — read_base_config 이행·CF1 HEAD 대조·spine 음성 대조 방식·RP2/JB1/AL1 모양
 - [pbench 판 4 시험](project_pbench_v4_tests.md) — test_pbench_v4_te.py 검은 상자·덧붙임 변이, PB-55~66 이음 간선·spine_world·dup_group 쌍둥이 함정
+- [prep 판 2 시험 PR-14~60](project_prep_v2_tests.md) — 점검 함수 레지스트리+변이 사본·독립 오라클 벡터·W2 종단·발견 결함·ru_maxrss 함정

@@ -1,0 +1,20 @@
+# 시험용 고정 대응표 — 원천 표지 → 8종(+ 꼴) 또는 delete / keep
+tag	kind	form	basis
+NAME	NAME		시험용
+PHONE	PHONE	mobile	시험용
+ADDRESS	ADDRESS	region	시험용
+DATE	DATE	date	시험용
+CHARGE	CHARGE		시험용
+PASSWORD	PASSWORD		시험용
+NUMBER	NUMBER	plain	시험용
+UNK	UNK		시험용
+MOBILE_NUMBER	PHONE	mobile	시험용
+PHONE_NUMBER	PHONE	landline	시험용
+FAX_NUMBER	PHONE	landline	시험용
+BIRTH_NUMBER	DATE	birth	시험용
+CARD_NUMBER	NUMBER	card	시험용
+BANK_ACCOUNT	NUMBER	account	시험용
+RESREG_NUMBER	NUMBER	resreg	시험용
+EMAIL_ADDRESS	ADDRESS	email	시험용
+CONNECTION_URL	ADDRESS	url	시험용
+DEL_TAG	delete		시험용

@@ -1,0 +1,15 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# Wingdings·Symbol 글꼴 영역(U+F0xx 글머리) — 국가기록물·매뉴얼·mrc016·교재. 글머리는 특수기호 규칙상 남기지 않으므로 지움.
+from	to	meaning	confirmed	basis
+U+F000		bullet	false	Symbol 글꼴 영역 시작 — 줄머리면 글머리, 줄 중간이면 채움 문자(㉠ §2.5 줄머리 비율이 원천별로 갈림) — 둘 다 지움
+U+F06C		bullet	false	Wingdings l = ● 글머리(㉢ 글꼴표 미확인)
+U+F06D		bullet	false	Wingdings m ❍ 글머리(㉢)
+U+F06E		bullet	false	Wingdings n ■ 글머리(㉢)
+U+F077		bullet	false	Wingdings w ◆ 글머리(㉢)
+U+F09F		bullet	false	글머리(줄머리 + 정해진 말머리)
+U+F0A7		bullet	false	Wingdings § ▪ 글머리(㉢)
+U+F0A8		bullet	false	Wingdings 네모 글머리(㉢)
+U+F0B7		bullet	false	Symbol 글머리 •(pes2o·교재)
+U+F0D8		bullet	false	Wingdings Ø ➢ 글머리(㉢)
+U+F0E0		bullet	false	Wingdings 화살표류(㉢)
+U+F0FC		bullet	false	Wingdings 체크 표시류(㉢)

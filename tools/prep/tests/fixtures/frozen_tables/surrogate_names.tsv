@@ -1,0 +1,13 @@
+# 시험용 고정 가상 이름 목록 — 제품의 recipes/police/clean_tables 와 따로 둠(설정이 바뀌어도 고정 벡터가 흔들리지 않게). 출처: 시험 담당이 직접 지음(실존 통계 아님).
+kind	value	weight	basis
+surname	김	3	시험용
+surname	이	2	시험용
+surname	박	1	시험용
+given	민준	1	시험용
+given	서연	1	시험용
+given	지후	1	시험용
+given	하윤	1	시험용
+given	도현	1	시험용
+given	서아	1	시험용
+given	예린	1	시험용
+given	수빈	1	시험용

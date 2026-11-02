@@ -787,6 +787,70 @@ stages:
           md: police-journal-md
   #     - id: admrul                                  # 같은 꼴 — 행정규칙 첨부 PDF(경로 배정 뒤), raw art://ingest/admrul-raw@approved, md: admrul-pdf-md
 
+  # ── convert_digits: 변환 산출의 쪽 숫자 재현율(pdf2md 명령 digits — docs/tools/prep.md §17.16 (c)·§17.21, pdf2md 계약 판 3) ──
+  #    승인된 변환 산출(md)과 그 원본 파일 목록(raw)을 견주어 쪽마다 숫자 재현율만 잼 — CPU(엔진·GPU 없음), 판정은 하지 않음(정제 prep 이 기준값 적용). 산출 `<원천 키>-digits`(page_digits_jsonl).
+  #    변환 단계(convert_pdf)를 낡게 하지 않음(변환 출력 규칙은 그대로 — 판 3 은 이 명령만 더함). 앞 단계 산출이 승인되기 전에는 입력이 없어 막힘 — 원천 묶음별로 차례로 풂.
+  #    입력 역할 이름 md_in(변환 산출 역할 md 와 이름이 같으면 spec 의 parent 검사가 산출 쪽을 가리킴 — tool.toml 주석). raw 는 그 md 의 raw 부모와 같아야 함(precheck inputs.md_raw_parent).
+  #    표본 먼저: `pmodel run convert_digits --run <원천> --limit <N>` → 사람에게 보고 → 전체. 정제의 table_digit_check 원천(여섯)마다 한 run — 경찰백서는 뺌(학습 금지라 정제 run 이 없어 받는 곳이 없음, D2-0330 ②).
+  convert_digits:
+    tool: pdf2md
+    command: digits
+    runs:
+      - id: kci
+        enabled_by: sources.use.kci
+        consumes:
+          md_in: "art://pdf2md/kci-md@approved"
+          raw: "art://ingest/kci-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: kci-digits
+      - id: police_manual
+        enabled_by: sources.use.police_manual
+        consumes:
+          md_in: "art://pdf2md/police-manual-md@approved"
+          raw: "art://ingest/police-manual-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: police-manual-digits
+      - id: police_textbook
+        enabled_by: sources.use.police_textbook
+        consumes:
+          md_in: "art://pdf2md/police-textbook-md@approved"
+          raw: "art://ingest/police-textbook-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: police-textbook-digits
+      - id: police_investigation_textbook
+        enabled_by: sources.use.police_investigation_textbook
+        consumes:
+          md_in: "art://pdf2md/police-investigation-textbook-md@approved"
+          raw: "art://ingest/police-investigation-textbook-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: police-investigation-textbook-digits
+      - id: police_offense_directive
+        enabled_by: sources.use.police_offense_directive
+        consumes:
+          md_in: "art://pdf2md/police-offense-directive-md@approved"
+          raw: "art://ingest/police-offense-directive-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: police-offense-directive-digits
+      - id: police_journal
+        enabled_by: sources.use.police_journal
+        consumes:
+          md_in: "art://pdf2md/police-journal-md@approved"
+          raw: "art://ingest/police-journal-raw@approved"
+        params_from_config:
+          min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+        outputs:
+          digits: police-journal-digits
+
   # ── pilot_pdf: PDF 변환 파일럿(파일럿 입력 방식 — docs/tools/pdf2md.md §0·§5.3, D2-0176·D2-0185) ──
   # ingest 원본 파일 목록에 PDF 원천이 없던 동안의 입력 방식: run 이 source_entry 로 원천 행(위치·권리)을 받고, config convert.pdf_pilot.selection 의 고정 목록 파일만 엶.
   # 경로 배정(ingest 계약 판 8) 뒤 새 파일럿은 convert_pdf 의 표본 실행으로 — 이 단계는 D2-0235 승인 근거(표본 산출물 넷) 보존용으로 남김(지우면 은퇴 점검이
@@ -949,40 +1013,978 @@ stages:
   clean:
     tool: prep
     command: clean
+    # 정제 판 2(docs/tools/prep.md §17.20): 학습이 허용된 text 26 + 변환 7 = 33 run(같은 꼴 — 원천마다 consumes·source_rule 만 다름).
+    # 원천 묶음별로 열고 닫음(prep.md §17.20 「묶음별로 열고 닫기」): run 마다 enabled_by = clean.open_groups.<묶음>(law·police_docs·aihub·public_web — 설정 config/clean.yaml).
+    #   승인 안 된 입력 하나가 단계 전체를 「막힘」으로 만들므로(spine 계획은 처음 못 푼 입력에서 멈춤) 입력이 모두 승인된 묶음만 켬. 스위치는 실행 열쇠 밖(켜고 꺼도 다시 돌지 않음).
+    #   원천 켜기 sources.use.<원천> 은 ingest 의 스위치 — 원천을 끄면 그 묶음도 끔. 한 원천만 미리 보려면 `--run <원천>`(꺼진 묶음도 경고와 함께 계획).
+    # ★ qa 는 두 명령 모두 [[consumes]].many = true(spine 의 역할 표가 마지막 선언만 읽어 명령마다 many 가 다르면 깨짐 — tool.toml 머리 주석) — clean 은 한 줄짜리 목록.
     runs:
       - id: law
-        enabled_by: sources.use.law
+        enabled_by: clean.open_groups.law   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.law)는 ingest 몫
         consumes:
           text: "art://ingest/law-text@approved"
-          registry: "art://pbench/id-registry-v0@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.law
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
           box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.law   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
         outputs:
           clean: law-clean
       - id: precedent
-        enabled_by: sources.use.precedent
+        enabled_by: clean.open_groups.law   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.precedent)는 ingest 몫
         consumes:
           text: "art://ingest/precedent-text@approved"
-          registry: "art://pbench/id-registry-v0@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.precedent
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
           box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.precedent   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
         outputs:
           clean: precedent-clean
       - id: admrul
-        enabled_by: sources.use.admrul
+        enabled_by: clean.open_groups.law   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.admrul)는 ingest 몫
         consumes:
           text: "art://ingest/admrul-text@approved"
-          registry: "art://pbench/id-registry-v0@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.admrul
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
           box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.admrul   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
         outputs:
           clean: admrul-clean
+      - id: aihub_019
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_019)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-019-text@approved"
+          qa: ["art://ingest/aihub-019-qa@approved"]            # 보존 record 단위 지문 문서 표시
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_019
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_019   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-019-clean
+      - id: aihub_115
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_115)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-115-text@approved"
+          qa: ["art://ingest/aihub-115-qa@approved"]            # 보존 record 단위 지문 문서 표시·해설 문서(commentary_from_qa)
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_115
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_115   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-115-clean
+      - id: aihub_121_corpus
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_121_corpus)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-121-corpus-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_121_corpus
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          ccl_train_allowed: replay.ccl_train_allowed   # doc_license 원천(121 말뭉치)의 run 에만 — 다른 run 에 두면 precheck params.license_param
+          full_run_approval: clean.full_run_approval.aihub_121_corpus   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-121-corpus-clean
+      - id: aihub_admin
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_admin)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-admin-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_admin
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_admin   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-admin-clean
+      - id: aihub_assembly
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_assembly)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-assembly-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_assembly
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_assembly   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-assembly-clean
+      - id: aihub_books
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_books)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-books-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_books
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_books   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-books-clean
+      - id: aihub_civil_complaint
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_civil_complaint)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-civil-complaint-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_civil_complaint
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_civil_complaint   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-civil-complaint-clean
+      - id: aihub_civil
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_civil)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-civil-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_civil
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_civil   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-civil-clean
+      - id: aihub_criminal
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_criminal)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-criminal-text@approved"
+          qa: ["art://ingest/aihub-criminal-qa@approved"]            # 보존 record 단위 지문 문서 표시
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_criminal
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_criminal   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-criminal-clean
+      - id: aihub_gutenberg
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_gutenberg)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-gutenberg-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_gutenberg
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_gutenberg   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-gutenberg-clean
+      - id: aihub_mrc016
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_mrc016)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-mrc016-text@approved"
+          qa: ["art://ingest/aihub-mrc016-qa@approved"]            # 보존 record 단위 지문 문서 표시
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_mrc016
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_mrc016   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-mrc016-clean
+      - id: aihub_mrc151
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_mrc151)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-mrc151-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_mrc151
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_mrc151   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-mrc151-clean
+      - id: aihub_national_archives
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_national_archives)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-national-archives-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_national_archives
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_national_archives   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-national-archives-clean
+      - id: aihub_news_mrc
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_news_mrc)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-news-mrc-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_news_mrc
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_news_mrc   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-news-mrc-clean
+      - id: aihub_pes2o
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_pes2o)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-pes2o-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_pes2o
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_pes2o   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-pes2o-clean
+      - id: aihub_public_complaint
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_public_complaint)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-public-complaint-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_public_complaint
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_public_complaint   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-public-complaint-clean
+      - id: aihub_rag
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.rag_qa)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-rag-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_rag
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_rag   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-rag-clean
+      - id: aihub_summary_report
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_summary_report)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-summary-report-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_summary_report
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_summary_report   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-summary-report-clean
+      - id: aihub_tech_multisession
+        enabled_by: clean.open_groups.aihub   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.aihub_tech_multisession)는 ingest 몫
+        consumes:
+          text: "art://ingest/aihub-tech-multisession-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.aihub_tech_multisession
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.aihub_tech_multisession   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: aihub-tech-multisession-clean
+      - id: hf_dolly15k
+        enabled_by: clean.open_groups.public_web   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_dolly15k)는 ingest 몫
+        consumes:
+          text: "art://ingest/hf-dolly15k-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.hf_dolly15k
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.hf_dolly15k   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: hf-dolly15k-clean
+      - id: hf_finemath_4plus
+        enabled_by: clean.open_groups.public_web   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_finemath_4plus)는 ingest 몫
+        consumes:
+          text: "art://ingest/hf-finemath-4plus-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.hf_finemath_4plus
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.hf_finemath_4plus   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: hf-finemath-4plus-clean
+      - id: hf_fineweb_edu_10bt
+        enabled_by: clean.open_groups.public_web   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_fineweb_edu_10bt)는 ingest 몫
+        consumes:
+          text: "art://ingest/hf-fineweb-edu-10bt-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.hf_fineweb_edu_10bt
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.hf_fineweb_edu_10bt   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: hf-fineweb-edu-10bt-clean
+      - id: hf_fineweb2_kor
+        enabled_by: clean.open_groups.public_web   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_fineweb2_kor)는 ingest 몫
+        consumes:
+          text: "art://ingest/hf-fineweb2-kor-text@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.hf_fineweb2_kor
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.hf_fineweb2_kor   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: hf-fineweb2-kor-clean
+      - id: kci_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.kci)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/kci-md@approved"
+          digits: "art://pdf2md/kci-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.kci
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.kci_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: kci-md-clean
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.police_manual)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/police-manual-md@approved"
+          digits: "art://pdf2md/police-manual-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.police_manual
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.police_manual_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: police-manual-md-clean
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.police_textbook)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/police-textbook-md@approved"
+          digits: "art://pdf2md/police-textbook-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.police_textbook
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.police_textbook_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: police-textbook-md-clean
+      - id: police_investigation_textbook_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.police_investigation_textbook)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/police-investigation-textbook-md@approved"
+          digits: "art://pdf2md/police-investigation-textbook-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.police_investigation_textbook
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.police_investigation_textbook_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: police-investigation-textbook-md-clean
+      - id: police_offense_directive_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.police_offense_directive)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/police-offense-directive-md@approved"
+          digits: "art://pdf2md/police-offense-directive-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.police_offense_directive
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.police_offense_directive_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: police-offense-directive-md-clean
+      - id: police_journal_md
+        enabled_by: clean.open_groups.police_docs   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.police_journal)는 ingest 몫
+        consumes:
+          md: "art://pdf2md/police-journal-md@approved"
+          digits: "art://pdf2md/police-journal-digits@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.police_journal
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.police_journal_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: police-journal-md-clean
+      - id: admrul_hwp_md
+        enabled_by: clean.open_groups.law   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.admrul)는 ingest 몫
+        consumes:
+          md: "art://hwp2md/admrul-hwp-md@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        params_from_config:
+          hygiene: clean.hygiene
+          tables: clean.tables
+          table_rules: clean.table_rules
+          page_roles_mark: clean.page_roles_mark
+          near_empty_page_chars: clean.near_empty_page_chars
+          source_rule: clean.source_rules.admrul
+          pii_mask: clean.pii_mask
+          pii_keep: clean.pii_keep
+          box_tables: clean.box_tables
+          annex_train_keep: clean.annex_train_keep
+          near_empty_docs: clean.near_empty_docs
+          train_exclude_docs: clean.train_exclude_docs
+          ad_marking: clean.ad_marking
+          formula_delimiters: clean.formula_delimiters
+          think_spans: clean.think_spans
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.admrul_hwp_md   # 표본 먼저(prep.md §17.2 4·7) — null 이면 --limit 없는 실행을 도구가 거부
+        outputs:
+          clean: admrul-hwp-md-clean
+
+  clean_cross:
+    tool: prep
+    command: cross
+    runs:
+      - id: all
+        enabled_by: clean.open_groups.cross   # 가로지름은 모든 묶음의 정제 산출·평가 목록이 승인된 뒤에 엶(prep.md §17.20)
+        consumes:
+          cleans:   # 계약 문안의 `clean` — 같은 이름의 산출 역할과 겹쳐 `cleans`(tools/prep/tool.toml 머리)
+            - "art://prep/law-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/aihub-121-corpus-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-assembly-clean@approved"
+            - "art://prep/aihub-books-clean@approved"
+            - "art://prep/aihub-civil-complaint-clean@approved"
+            - "art://prep/aihub-civil-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-gutenberg-clean@approved"
+            - "art://prep/aihub-mrc016-clean@approved"
+            - "art://prep/aihub-mrc151-clean@approved"
+            - "art://prep/aihub-national-archives-clean@approved"
+            - "art://prep/aihub-news-mrc-clean@approved"
+            - "art://prep/aihub-pes2o-clean@approved"
+            - "art://prep/aihub-public-complaint-clean@approved"
+            - "art://prep/aihub-rag-clean@approved"
+            - "art://prep/aihub-summary-report-clean@approved"
+            - "art://prep/aihub-tech-multisession-clean@approved"
+            - "art://prep/hf-dolly15k-clean@approved"
+            - "art://prep/hf-finemath-4plus-clean@approved"
+            - "art://prep/hf-fineweb-edu-10bt-clean@approved"
+            - "art://prep/hf-fineweb2-kor-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+            - "art://prep/admrul-hwp-md-clean@approved"
+          qa:   # 학습 쪽 qa(권리 train ≠ deny — 평가 전용 qa 는 아래 eval_qa)
+            - "art://ingest/aihub-115-qa@approved"
+            - "art://ingest/aihub-mrc016-qa@approved"
+            - "art://ingest/aihub-criminal-qa@approved"
+            - "art://ingest/aihub-admin-qa@approved"
+            - "art://ingest/aihub-019-qa@approved"
+            - "art://ingest/aihub-trustbench-qa@approved"
+            - "art://ingest/aihub-news-mrc-qa@approved"
+            - "art://ingest/aihub-civil-qa@approved"
+            - "art://ingest/aihub-mrc151-qa@approved"
+            - "art://ingest/aihub-rag-qa@approved"
+            - "art://ingest/hf-oasst2-qa@approved"
+            - "art://ingest/hf-dolly15k-qa@approved"
+            - "art://ingest/hf-aya-qa@approved"
+            - "art://ingest/hf-yisang-stem-code-qa@approved"
+            - "art://ingest/hf-magpie-ko-reasoning-qa@approved"
+            - "art://ingest/hf-smoltalk2-qwen3-qa@approved"
+            - "art://ingest/hf-square-qa@approved"
+            - "art://ingest/hf-nemotron-safety-ko-qa@approved"
+            - "art://ingest/aihub-tech-multisession-qa@approved"
+            - "art://ingest/aihub-assembly-qa@approved"
+            - "art://ingest/aihub-civil-complaint-qa@approved"
+            - "art://ingest/aihub-public-complaint-qa@approved"
+            - "art://ingest/aihub-summary-report-qa@approved"
+            - "art://ingest/aihub-knowledge-dialog-qa@approved"
+            - "art://ingest/aihub-empathy-dialog-qa@approved"
+            - "art://ingest/aihub-national-archives-qa@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_eval: "art://pbench/id-registry-eval-v0@approved"
+          eval_qa:   # 평가 목록(id-registry-eval-v0)의 registry.json.inputs 의 qa 산출물 그대로(precheck inputs.eval_qa_matches_list)
+            - "art://ingest/polqa-v1-qa@approved"
+            - "art://ingest/polqa-v1-heldout-qa@approved"
+            - "art://ingest/bench-kbl-qa@approved"
+            - "art://ingest/bench-kcl-qa@approved"
+            - "art://ingest/bench-kobbq-qa@approved"
+            - "art://ingest/bench-kosimpleqa-qa@approved"
+            - "art://ingest/bench-kmmlu-redux-qa@approved"
+            - "art://ingest/bench-kmmlu-pro-qa@approved"
+            - "art://ingest/bench-koifeval-qa@approved"
+        params_from_config:
+          hygiene: clean.hygiene                          # 학습 QA 위생의 같은 게이트(§17.7.1)
+          tables: clean.tables                            # 게이트 표·mask_tag_map(기록 표시 mask_tag)
+          formula_delimiters: clean.formula_delimiters    # 학습 QA 위생의 수식 구간 보호
+          near_dup: clean.near_dup
+          dedup_priority: clean.dedup_priority
+          eval_overlap: clean.eval_overlap
+          min_chars: holdout.eval_overlap_min_chars       # 정본 한 곳(D2-0284 ①)
+          source_rules: clean.source_rules
+          ad_marking: clean.ad_marking
+          shard_docs: clean.shard_docs
+          max_rss_mb: clean.max_rss_mb
+          full_run_approval: clean.full_run_approval.clean_cross   # 표본 먼저(prep.md §17.2 7)
+        outputs:
+          marks: clean-marks
+
 
   derive_bench:
     tool: derive

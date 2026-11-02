@@ -87,30 +87,65 @@ def snapshot(root: Path) -> dict[str, tuple[int, float]]:
 
 
 # ═══════════════════ CF1 — 나누기 전후 모든 run 의 계획이 바이트 같음 ═══════════════════
-NEW_KEYS_SINCE_BASE = {
-    "compute.jobs_memory_floor_gb",
-    "holdout.eval_overlap_min_chars",
-    "convert.pdf_pilot.whitepaper",
-    "convert.pdf_pilot.directive",
-    "convert.pdf_pilot.journal",
-    "convert.pdf_full_run_approval_by_source.police_whitepaper",
-    "convert.pdf_full_run_approval_by_source.police_offense_directive",
-    "convert.pdf_full_run_approval_by_source.police_journal",
-    "holdout.qa_reserve",
-    "holdout.duty_precedent_articles",
-    "holdout.duty_precedent_max",
-    "holdout.study_sample_limit",
-    "holdout.study_full_run_approval",
-    "qa.trustbench_exception.sources",
-}  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 끝 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪)
+# ★ 이 시험이 지키는 것(주석 2026-11-02): 「설정을 한 파일에서 여러 파일로 나눈 일」 자체가 어떤 run 의 계획(params·run_key·base_key·건너뜀·막힘 이유)도 바꾸지 않았다는 것.
+#   비교 틀 = 나누기 직전 커밋(BASE_COMMIT)의 단일 config.yaml 을 옛 쪽으로, 지금 나눈 config/*.yaml 을 새 쪽으로, **같은 순간의 레시피·sources·gates·도구 소스**로 두 번 계획을 세워 견줌.
+#   나누기 뒤에 계약이 더한 키·사람 결정으로 바뀐 값·지운 키는 선언 집합(아래 NEW_KEYS_SINCE_BASE·CHANGED_VALUES_SINCE_BASE·REMOVED_KEYS_SINCE_BASE)으로 고정하고, 옛 쪽에도 새 쪽과 같은 값으로 더해
+#   「나누기만의 효과」를 가림(안 그러면 레시피가 새 키를 읽는 run 이 옛 쪽에서 recipe_invalid(키 없음)로, 새 쪽에서 ref_unresolved(입력 미승인)로 갈려 보임 — 키가 없어서일 뿐 나누기와 무관).
+#   선언 밖 키가 더해지거나·사라지거나·값이 바뀌면 실패하므로, 선언 집합은 「계약이 허락한 변화」의 목록이자 이 시험의 눈금이다. 읽는 run 이 없어야 하는 키(UNREAD_NEW_KEYS)는 따로 감시.
+CLEAN_V2_KEYS = {
+    f"clean.{k}"
+    for k in (
+        "hygiene",
+        "tables",
+        "page_roles_mark",
+        "near_empty_page_chars",
+        "table_rules",
+        "near_dup",
+        "dedup_priority",
+        "eval_overlap",
+        "ad_marking",
+        "formula_delimiters",
+        "think_spans",
+        "shard_docs",
+        "max_rss_mb",
+        "source_rules",
+        "full_run_approval",
+    )
+}  # 정제 계약 판 2 가 clean.yaml 에 더한 키 14개(prep.md §17) + 구현 커밋이 더한 전체 실행 승인 자리 `clean.full_run_approval`(§17.12 끝줄 — 이제 읽는 도구가 있음). 최상위 이름 하나씩 — tables·source_rules·full_run_approval 같은 표는 그 아래 잎 전부가 한 키. 판 2 구현이 들어와 정제 run 이 이 키들을 **읽는다**(UNREAD_NEW_KEYS 에서 뺌). 키 목록을 clean.yaml 에서 읽어 오지 않고 손으로 적는 것은 일부러(읽어 오면 어떤 키가 들어와도 통과하는 시험이 됨)
+NEW_KEYS_SINCE_BASE = (
+    {
+        "compute.jobs_memory_floor_gb",
+        "holdout.eval_overlap_min_chars",
+        "convert.pdf_pilot.whitepaper",
+        "convert.pdf_pilot.directive",
+        "convert.pdf_pilot.journal",
+        "convert.pdf_full_run_approval_by_source.police_whitepaper",
+        "convert.pdf_full_run_approval_by_source.police_offense_directive",
+        "convert.pdf_full_run_approval_by_source.police_journal",
+        "holdout.qa_reserve",
+        "holdout.duty_precedent_articles",
+        "holdout.duty_precedent_max",
+        "holdout.study_sample_limit",
+        "holdout.study_full_run_approval",
+        "qa.trustbench_exception.sources",
+        "clean.open_groups",
+        "convert.pdf_digits.min_digits",
+    }
+    | CLEAN_V2_KEYS
+)  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
 CHANGED_VALUES_SINCE_BASE = {
     "sources.use.doaj",
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
+REMOVED_KEYS_SINCE_BASE = {
+    "clean.page_roles_drop",
+    "clean.keep_law_footnotes",
+    "clean.dedup",
+    "clean.mask_tag_density_max",
+}  # 기준 이후 설정에서 **지워도 되는** 판 1 키 넷(prep.md §17.12 끝줄 — 판 2 는 읽지 않음, 지우는 일은 이 시험 기준선과 같은 커밋). 지금 clean.yaml 에 남아 있어도·지워져도 통과하고, 여기 없는 키가 사라지면 실패. 이 넷을 어느 run 도 읽지 않는지도 같이 봄
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
     "compute.jobs_memory_floor_gb",
-    "holdout.eval_overlap_min_chars",
-}  # 읽는 run 이 없어야 하는 것(나머지 여섯은 새 run 이 읽음 — 옛 단일 파일 사본에도 같은 값으로 더해 비교)
+}  # 읽는 run 이 없어야 하는 것: 이 하나만. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
 
 def base_config_text() -> str:
@@ -185,7 +220,7 @@ def test_cf1_split_recipe_plans_are_byte_identical_to_the_single_file_recipe(cf1
     assert len(planned) >= 56, f"계획이 선 run 이 {len(planned)} — 계약은 56 이상(§22.10 CF1)"
 
 
-def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and_the_unread_two_are_unread(
+def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and_the_unread_one_is_unread(
     cf1_world,
 ):
     old = dict(leaves(yaml.safe_load(base_config_text())))
@@ -194,10 +229,14 @@ def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and
         next((k for k in sorted(NEW_KEYS_SINCE_BASE) if p == k or p.startswith(k + ".")), p)
         for p in set(new) - set(old)
     }  # 선언한 키 아래의 잎은 그 키 하나로 접음(qa_reserve 는 표) — 선언 밖 잎은 제 이름 그대로 남아 실패
-    assert added == NEW_KEYS_SINCE_BASE and not (set(old) - set(new)), (
-        "나누며 키가 사라지거나 선언 밖 키가 더해짐"
+    gone = {
+        next((k for k in sorted(REMOVED_KEYS_SINCE_BASE) if p == k or p.startswith(k + ".")), p)
+        for p in set(old) - set(new)
+    }
+    assert added == NEW_KEYS_SINCE_BASE and gone <= REMOVED_KEYS_SINCE_BASE, (
+        f"나누며 선언 밖 키가 더해지거나 사라짐: 더해짐 {sorted(added ^ NEW_KEYS_SINCE_BASE)}, 선언 밖 사라짐 {sorted(gone - REMOVED_KEYS_SINCE_BASE)}"
     )
-    changed = {k for k in old if new[k] != old[k]}
+    changed = {k for k in old if k in new and new[k] != old[k]}
     assert changed == CHANGED_VALUES_SINCE_BASE, (
         f"기준 이후 값이 바뀐 키가 선언과 다름: 선언 밖 {sorted(changed - CHANGED_VALUES_SINCE_BASE)}, 선언했는데 안 바뀜 {sorted(CHANGED_VALUES_SINCE_BASE - changed)}"
     )
@@ -210,9 +249,20 @@ def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and
         for r in st.get("runs") or []
         for v in (r.get("params_from_config") or {}).values()
     }
-    assert not (used & UNREAD_NEW_KEYS), (
-        "새 키를 run 이 읽으면 나누기 전후 정체가 달라짐(CF1 의 전제가 깨짐)"
-    )
+    read_new = {
+        u
+        for u in used
+        for k in UNREAD_NEW_KEYS
+        if u == k or u.startswith(k + ".") or k.startswith(u + ".")
+    }  # 키 자신·그 아래 잎·그 위 부모 키(clean 통째로 읽기)를 모두 읽음으로 셈
+    assert not read_new, "새 키를 run 이 읽으면 나누기 전후 정체가 달라짐(CF1 의 전제가 깨짐)"
+    read_removed = {
+        u
+        for u in used
+        for k in REMOVED_KEYS_SINCE_BASE
+        if u == k or u.startswith(k + ".") or k.startswith(u + ".")
+    }
+    assert not read_removed, f"판 1 옛 키를 run 이 읽음(지우면 계획이 바뀜): {sorted(read_removed)}"
 
 
 def test_cf1_negative_control_a_changed_value_in_a_split_file_changes_the_plans(

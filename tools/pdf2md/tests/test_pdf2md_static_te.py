@@ -133,12 +133,12 @@ def test_contract_constants_match_doc():
                 bad.append(f"{m}.{k} ≠ {v}")
     assert not bad, bad
     assert re.search(
-        r"^CONTRACT_VERSION\s*=\s*2\b", src.get("params", ""), re.M
-    )  # 계약 판 2(D2-0223)
+        r"^CONTRACT_VERSION\s*=\s*3\b", src.get("params", ""), re.M
+    )  # 계약 판 3(명령 digits 추가)
     import tomllib
 
     doc = tomllib.loads((L.TOOL / "tool.toml").read_text(encoding="utf-8"))
-    assert doc["tool"]["contract_version"] == 2  # 계약 판 2(D2-0223)
+    assert doc["tool"]["contract_version"] == 3  # 계약 판 3(명령 digits 추가)
 
 
 def test_vendored_partial_identical_and_negative(tmp_path):

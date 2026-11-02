@@ -214,3 +214,8 @@ metadata:
 - 실제 `pmodel run` 사슬은 시험 하네스 `tests/vslice/vslice_spine.py`(make_spine_repo·approve)를 **감사 시작 때 사본으로** 떠서(REPO 경로만 /DATA/police-model 로) 감사 디렉터리에 돌린다 — 시험 손이 동시에 고쳐도 흔들리지 않음. `.venv` 에 numpy 없음(array·struct 로 idx 를 읽음), system python3 에 tokenizers 없음.
 - 「정체성 밖」 값(시험 손잡이 env 등)에 표지를 다는 설계는 keyindex.lookup 의 **훑기 갈래**(포인터가 없어도 같은 derivation_key 의 manifest 를 찾아 포인터를 다시 적음)와 곱해 본다 — 「포인터를 안 남김」으로는 진짜 실행의 재사용을 못 막는다.
 - 「추인(구현 변경 없음)」 문안은 동결 코드의 실제 값(measure 키·라벨 문자열)을 grep 해 대조 — D2-0195 ⑥ 이 구현과 다른 것을 추인으로 적었다.
+
+추가(2026-11-02 prep 판 2 구현 감사):
+- 실제 레시피 run 의 precheck 를 쓰기 없이 보는 법: scratchpad 에서 `uv run --project /DATA/police-model --offline python -I` 로 `recipe.load_bundle(config.load_settings(R))` → `plan_stage(b, stage, sample=None, limit=1, run_ids=[id], accept_risk=None)[0].params` → 도구 `checks.precheck(raw, output, command=…, key_of=cli.make_key_of(…))`. 단 `output.dir_writable` 이 output/ 에 탐침 디렉터리를 만들었다 지워 output/ mtime 이 바뀜 — 보고에 밝힘.
+- 「기출 본문이 어디에도 없음」은 heldout qa 산출(records 샤드)의 질문·보기·근거를 norm_win 정규화 뒤 겹치지 않는 20자 창으로 잘라 대상 트리 파일(zst 풀어서)마다 미끄럼 창으로 찾는다(글은 찍지 않음).
+- types enum 을 바꾼 회차는 `grep -rln body_in_attachment tools/*/src` 로 사본 위치를 모두 찾아 집합 대조(D2-0230 ④ 「사본과 types 한 커밋」).

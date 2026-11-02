@@ -4,6 +4,9 @@
 
     python -m pmodel_pdf2md convert --params <attempt>/params.json --out <output_dir> --run-dir <run_dir>
                                     [--corpus-dir <corpus_dir>] [--work-dir <work_dir>] [--precheck-only]
+    python -m pmodel_pdf2md digits  --params <attempt>/params.json --out <output_dir> --run-dir <run_dir>
+                                    --corpus-dir <corpus_dir> [--work-dir <work_dir>] [--precheck-only]
+        (계약 판 3 — 변환 산출 md_docs 와 그 원본(raw)을 견주어 쪽마다 숫자 재현율만 재는 CPU 명령. 산출 page_digits_jsonl, 판정 없음)
 개발 명령(산출물 없음):
     python -m pmodel_pdf2md postcheck --artifact <산출물 디렉터리> --out <output_dir> [--corpus-dir …] [--work-dir …]
     python -m pmodel_pdf2md toolspec [--check | --write | --sync-copies]
@@ -29,11 +32,12 @@ from pydantic import ValidationError
 
 from . import TOOL
 from . import checks as C
+from . import digits as DG
 from . import errors as E
 from . import run as RUN
 from . import toolspec as TS
 from ._vendor import manifest as M
-from .params import ConvertParams
+from .params import ConvertParams, DigitsParams
 
 
 def _write_json(path: Path, doc: dict[str, Any]) -> None:
@@ -68,7 +72,27 @@ def _params(raw: dict[str, Any]) -> ConvertParams:
         ) from e
 
 
+def _digits_params(raw: dict[str, Any]) -> DigitsParams:
+    try:
+        return DigitsParams.model_validate(raw)
+    except ValidationError as e:
+        errs = [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors(include_url=False)]
+        raise RUN.Fail(
+            "param_invalid",
+            "digits 파라미터가 스키마에 맞지 않음 — " + "; ".join(errs[:5]),
+            [C.problem("params.schema", "param_invalid", m) for m in errs],
+        ) from e
+
+
 def cmd_convert(a: argparse.Namespace) -> int:
+    return _run_command(a, convert=True)
+
+
+def cmd_digits(a: argparse.Namespace) -> int:
+    return _run_command(a, convert=False)
+
+
+def _run_command(a: argparse.Namespace, *, convert: bool) -> int:
     t0 = time.monotonic()
     bundle = json.loads(Path(a.params).read_text(encoding="utf-8"))
     raw = bundle.get("params") or {}
@@ -98,13 +122,30 @@ def cmd_convert(a: argparse.Namespace) -> int:
         return doc
 
     try:
-        params = _params(raw)
+        params = _params(raw) if convert else _digits_params(raw)
         ctx = _ctx(a)
         if ctx.corpus_dir is None:
             raise RUN.Fail(
                 "paths_unknown", "corpus_dir 를 모름(--corpus-dir 또는 env PMODEL_CORPUS)"
             )
-        res = RUN.convert(params, ctx, bundle, argv=sys.argv, t0=t0, precheck_only=a.precheck_only)
+        if convert:
+            res = RUN.convert(
+                params,
+                ctx,
+                bundle,
+                argv=sys.argv,
+                t0=t0,
+                precheck_only=a.precheck_only,  # type: ignore[arg-type]
+            )
+        else:
+            res = DG.run(
+                params,
+                ctx,
+                bundle,
+                argv=sys.argv,
+                t0=t0,
+                precheck_only=a.precheck_only,  # type: ignore[arg-type]
+            )
         _write_json(
             status_path,
             {
@@ -149,6 +190,8 @@ def cmd_postcheck(a: argparse.Namespace) -> int:
     d = Path(a.artifact).resolve()
     ctx = _ctx(a)
     body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
+    if (M.read_manifest(d) or {}).get("type") == DG.TYPE:
+        return _postcheck_digits(d, body, ctx)
     params = _params(body["params"])
     inp = C.load_inputs(params, ctx, verify_files=False)
     chosen = C.choose(inp.rows, params.sample, params.limit)[0] if inp.rows else None
@@ -182,6 +225,36 @@ def cmd_postcheck(a: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+def _postcheck_digits(d: Path, body: dict[str, Any], ctx: C.Ctx) -> int:
+    """digits 산출물 재검사 — 입력(md·raw)을 다시 읽어 고른 문서를 다시 셈(고치지 않음, 통과 0 · 실패 1)."""
+    params = _digits_params(body["params"])
+    s = DG.load_inputs(params, ctx)
+    res = DG.postcheck(
+        d,
+        DG.PostInputs(
+            md_dir=s.md_dir,
+            expect_ids=[c["id"] for c in s.chosen] if not s.problems else None,
+            md_content_id=params.md_in.content_id,
+            min_digits=params.min_digits,
+            abs_paths=C.os_paths(ctx),
+        ),
+    )
+    bad = {k: v for k, v in res.items() if v}
+    print(
+        json.dumps(
+            {
+                "artifact": "/".join(d.parts[-3:]),
+                "input_problems": s.problems,
+                "failed": bad,
+                "passed": sorted(k for k, v in res.items() if not v),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 1 if bad or s.problems else 0
+
+
 def cmd_toolspec(a: argparse.Namespace) -> int:
     if a.write:
         TS.write_parameters()
@@ -209,6 +282,11 @@ def types_diff() -> list[str]:
     for k, v in C.MD_ENUMS.items():
         if tuple(md.get(k, ())) != v:
             out.append(f"checks.MD_ENUMS[{k}] ≠ types.toml md_docs.enums.{k}")
+    dg = t.get("page_digits_jsonl")
+    if dg is None:
+        out.append("types.toml 에 page_digits_jsonl 이 없음(판 3 산출 타입)")
+    elif dg.get("record") != DG.RECORD_SHAPE:
+        out.append("digits.RECORD_SHAPE ≠ types.toml page_digits_jsonl.record")
     raw = t["raw_files"]["enums"]
     for k, v in C.RAW_ENUMS.items():
         if tuple(raw.get(k, ())) != v:
@@ -294,6 +372,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="시작 전 검사만 하고 끝냄(status 를 쓰지 않음, 통과 0 · 실패 2)",
     )
+    d = sub.add_parser(
+        "digits",
+        help="쪽 숫자 재현율(변환 산출 md_docs ↔ 원 PDF 글자층, 판정 없음 — 계약 판 3, CPU)",
+    )
+    d.add_argument("--params", required=True, help=params_help)
+    d.add_argument(
+        "--out",
+        required=True,
+        help="출력 루트(output_dir) — 산출물은 <out>/pdf2md/<이름>/<id 12자>/",
+    )
+    d.add_argument(
+        "--run-dir",
+        required=True,
+        help="실행 기록 자리 — status.json(표본 실행이면 status.sample.json)을 씀",
+    )
+    d.add_argument("--corpus-dir", help=corpus_help)
+    d.add_argument("--work-dir", help=work_help)
+    d.add_argument(
+        "--precheck-only",
+        action="store_true",
+        help="시작 전 검사만 하고 끝냄(status 를 쓰지 않음, 통과 0 · 실패 2)",
+    )
     pc = sub.add_parser(
         "postcheck", help="이미 있는 산출물을 다시 검사(고치지 않음, 통과 0 · 실패 1)"
     )
@@ -348,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(raw)
     return {
         "convert": cmd_convert,
+        "digits": cmd_digits,
         "postcheck": cmd_postcheck,
         "toolspec": cmd_toolspec,
         "triage": cmd_triage,

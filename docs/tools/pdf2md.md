@@ -952,6 +952,29 @@ src 바이트가 바뀌므로 판 1 산출물은 모두 캐시 미적중입니�
 
 ---
 
+### 14.4 계약 판 3 — 명령 `digits`(구현 tool-builder 2026-11-02, 계약 문안 = `docs/tools/prep.md` §17.16 (c)·§17.18 3·§17.21)
+
+판 3 은 **명령 하나를 더한 것**이다. `convert` 의 출력 규칙·파라미터·산출 바이트는 판 2 와 같아 `[compat].compatible_from = 2` 를 그대로 둔다(기존 변환 산출은 「끝남(호환)」 — 다시 변환하지 않음). 쪽 크기 불일치 고침(D2-0302 ①)은 출력이 바뀌므로 이 판에 넣지 않았다(다른 판).
+
+| | 내용 |
+|---|---|
+| 하는 일 | 변환 산출 `md_docs` 와 그 원본 파일 목록(`raw_files`)을 받아 md 문서마다 `page_map` 의 쪽을 원 PDF(pdfium)로 다시 열어 **쪽 숫자 재현율**만 잰다 — `재현율 = Σ_숫자 min(글자층 개수, 출력 개수) ÷ 글자층 숫자 수`. CPU 만 쓴다(엔진·GPU 없음 — 전체 실행 승인(`full_run_approval`) 대상이 아님). **판정은 하지 않는다**(기준값은 정제 prep) |
+| 입력 | 역할 `md_in`(md_docs — 레시피 consumes) · `raw`(raw_files — 그 md 의 raw 부모). ★ 역할 이름이 `md` 가 아니라 `md_in` 인 까닭: `convert` 의 산출 역할이 `md` 라 같은 이름이면 spec 의 parent 검사(`from = "md"`)가 산출 쪽을 가리켜 「다른 명령의 역할」로 거부됨(㉠ 2026-11-02 `load_tool`). 이 이름으로 계약 확정(prep.md §17.21 — 2026-11-02, 처음 문안의 `md` 를 고침) |
+| 산출 | `page_digits_jsonl`(types.toml) — `{id, md_content_id, pages[{page, group, layer_digits, out_digits, recall}]}`, 문서 id 순. 쪽 지도가 없는 문서·원 PDF 를 못 연 문서는 `pages = []`(「모름」 — 0 이 아님), 어느 쪽인지는 measure `pdf2md.digits.docs` 와 `logs/digits_isolated.json` 에 갈라 적음 |
+| 파라미터 | `min_digits`(글자층 숫자가 이보다 적은 쪽은 `recall = null` — 값은 설정 `convert.pdf_digits.min_digits` 한 곳(설계 값, 2026-11-02 계약 — 레시피 `convert_digits` 여섯 run 이 `params_from_config` 로 받음; 도구 기본값 15 는 같은 값의 안전망)) · `sample`·`limit`(표본: md 문서를 raw 경로 sha256 순/id 순) · `log_level`. 실행 키에는 `md_in`·`raw`·`min_digits`·`sample`·`limit` 이 든다 |
+| 글자층 정의 | **변환이 쓰는 「보이는 글자·쪽 상자 안」 텍스트층**(`PageLayer.visible_text()`, NFC) — **계약 확정**(prep.md §17.21 「글자층 정의」, 2026-11-02: 재현율은 변환이 잃은 숫자를 세는 값이라 변환이 일부러 걷어 낸 쪽 상자 밖·보이지 않는 글자는 분모에서 뺌). 조사 회차 스크립트는 pdfium `get_text_range()` 원문을 썼다. 출력 쪽 글 = md 쪽 범위에서 렌더가 넣은 구조(쪽 표식·그림 자리·표 태그·표 칸 엔티티·제목 `#`)를 되돌린 글(`render.strip_structure`) + 그 쪽 `page_parts` 글 |
+| 이웃 쪽 묶음 | 쪽 번호가 이어지는 이웃 쪽의 글자층이 글자까지 같고 비어 있지 않으면 한 묶음(`group` 번호 공유) — 출력 글을 이어 한 번만 재고 묶음의 모든 쪽에 같은 값을 적는다(`layer_digits` = 묶음이 같이 쓰는 글자층의 숫자 수 한 번, `out_digits` = 묶음 쪽들의 출력 숫자 수 합). 이식 함수 `digit_recall_pages`(조사 `rules_candidates.py`)와 값이 같음(시험이 같은 입력으로 대조) |
+| 격리 | 원 PDF sha256 이 원본 파일 목록의 값과 다르거나 열리지 않으면 그 문서만 `pages = []` 로 격리하고 센다(파이프라인을 세우지 않음). 쪽 지도가 있는 문서가 있는데 쪽을 하나도 못 쟀으면 실패(`input_missing` — 산출 0 은 조용히 끝나지 않음) |
+| 재개 | md 문서 id 순 32개 청크마다 `_partial` 에 원자적으로 기록(convert 와 같은 규칙, 죽이기 손잡이 `PMODEL_PDF2MD_CRASH_AFTER`) — 죽었다 다시 돌리면 끝난 청크를 건너뛰고 같은 산출 |
+| 검사 | precheck: `inputs.md_manifest`·`inputs.md_raw_parent`(md 의 raw 부모 = 받은 raw)·`inputs.docs_in_raw`·`inputs.docs_selected` + raw 소비자 전수·표본 입력·철회·python 의존·디스크. postcheck: types.toml `page_digits_jsonl` 의 checks ∪ requires 전수 + `pdf2md.digits_docs_closed`·`pdf2md.digits_ledger_closure`(쪽 일치 숫자 = recall × layer_digits 가 정수·묶음 일관) |
+| measure | `pdf2md.digits` 하나(+ 공용 `pdf2md.sample`·`extrapolated_full`·`wall_seconds`·`peak_rss_mb`). `convert` 산출의 measure 이름 집합은 판 2 와 같음(`DIGITS_ONLY_MEASURES` 를 뺀 집합) |
+| 레시피 | 새 단계 `convert_digits`(원천 여섯 run — 경찰백서는 받는 곳이 없어 뺌(D2-0330 ②), 산출 `<원천 키>-digits`, 파라미터 `min_digits` ← `convert.pdf_digits.min_digits`) — 변환 단계를 낡게 하지 않음. 그 산출의 소비자(정제 `police_docs` 묶음)는 이 산출이 승인된 뒤 연다(prep.md §17.20 「묶음별로 열고 닫기」) |
+| 실행 키·승인 | 소스 지문·`contract_version`(2→3)이 바뀌어 `convert` 의 run_key 가 바뀌지만, 판·소스 지문 밖 성분이 같아 완료한 변환 일곱 run 은 「끝남(호환)」. 단 **새 코드로는 기존 전체 실행 승인(D2-0243·D2-0300)이 통과하지 않는다**(승인 표본의 캐시 키를 지금 판·소스로 다시 셈 — 「도구 소스가 다름」, ㉠ 2026-11-02 읽기 전용 대조) — 이후 변환을 다시 돌릴 일이 생기면(다른 판 포함) 새 표본 → 새 승인이 필요 |
+
+**v1 에서 가져온 것 / 버린 것(D2-0054)**: v1(`dsm/`)에는 쪽 숫자 재현율에 해당하는 모듈이 없다(`digit` 가 나오는 곳은 `dsm/agent_plan/proposals/과제1.md` 제안 문서뿐 ㉠ grep). 이 명령의 뿌리는 v2 경찰 변환 점검 스크립트 `work/police-conv/de2/table_checks.py` 의 `digit_recall` 과 조사 회차 `rules_candidates.py` 의 `digit_recall_pages` 이다. 가져온 것 = 숫자 다중집합 재현율 정의·이웃 쪽 묶음. v1 사고에서 옮긴 검사 = 산출 0 은 실패(판례 채널 소실)·manifest 수지·원천 바이트 대조(`source_changed`)·결측과 0 의 구분(`pages = []` ≠ 0)·중간 산출의 디스크 기록과 재개. 버린 것 = 판정(기준값 적용)·쪽 표시를 변환 산출에 넣는 안(꼴 C3 의 옛 채택안 — 변환 산출이 바뀌어 승인된 변환 전부가 새 판이 됨).
+
+**실데이터 읽기 전용 대조(㉠ 2026-11-02, 승인 md + corpus PDF 를 in-process 로 읽음 — output/ 에 쓰지 않음)**: 예규 죄명표 7쪽이 정확히 기준 0.85 미만(양성), 조사 값과 쪽별 차이 0 · 백서 차이 1쪽(발간사 및 목차 5쪽 0.727 vs 0.696 — 보이는 글자 44개 vs 원문 46개) · 교재 `국가보안법 조문별해설` 기준 미만 쪽 175 → 0(이 PDF 의 이웃 쪽 원문이 같은 까닭은 쪽 상자 밖 글자라, 변환 정의의 글자층으로 읽으면 묶음 없이도 거짓 양성이 없음) · `지능범죄수사론` 8 → 1.
+
 ## 입력·출력 양식(D2-0282 ③ — ingest.md §22.8 틀, 2026-10-31)
 
 > 처음 보는 사람이 산출물을 열어 보고 검사하는 길. 예시 줄은 이 도구의 **합성 fixture**(지어낸 글 — 실제 원천·평가 글 아님)를 돌린 산출물의 한 줄이고, 긴 값은 `…` 로 줄였습니다.

@@ -1,30 +1,33 @@
-# tools/prep/tool.toml — 계약 선언(정본: docs/tools/prep.md §10 초안, 계약 판 1 — 세로 한 줄 몫, D2-0177)
+# tools/prep/tool.toml — 계약 판 2(docs/tools/prep.md §17 — 일반 정제, 2026-11-02 구현. 판 1: 세로 한 줄 몫 D2-0177)
 #
 # ★ 정본의 갈래
-#   - [parameters] 는 pydantic 모델 pmodel_prep.params:CleanParams 에서 **생성한 것**(`python -m pmodel_prep toolspec --write`).
+#   - [parameters] 는 pydantic 모델 pmodel_prep.params:PrepParams 에서 **생성한 것**(`python -m pmodel_prep toolspec --write`).
 #     손으로 고치지 않는다. 기본값은 모델에만.
 #   - [errors] 의 사본은 errors.py, [measures] 줄 주석의 사본은 meaning.py(→ logs/measures_meaning.json) —
 #     `python -m pmodel_prep toolspec --check` 와 단위 시험이 같은지 본다(다르면 `toolspec --sync-copies`).
-#   - 그 밖의 절은 계약 문서의 초안 그대로(contract-designer 몫 — 고치려면 계약 질문).
+#   - 그 밖의 절은 계약 문서(§17.19)의 문안 그대로(contract-designer 몫 — 고치려면 계약 질문).
+#   - 같은 역할 이름(`qa`)이 명령마다 many 가 다르면 spine 의 run 계획(recipe.py 의 역할 표)이 마지막 선언을 쓰므로 qa 는 두 명령 모두 many = true
+#     (clean 은 참조 하나만 허용 — precheck params.schema, 레시피는 한 줄짜리 목록).
 
 [tool]
 name = "prep"
 version = "0.1.0"
-contract_version = 1
+contract_version = 2
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
 entry = "pmodel_prep.cli:main"
 precheck = "pmodel_prep.checks:precheck"
-postcheck = "pmodel_prep.checks:postcheck"
-params_model = "pmodel_prep.params:CleanParams"
-commands = ["clean"]
-dev_commands = ["postcheck", "toolspec"]
+postcheck = "pmodel_prep.post:postcheck"
+params_model = "pmodel_prep.params:PrepParams"
+commands = ["clean", "cross"]
+dev_commands = ["postcheck", "toolspec", "pairs", "adsample", "removed"]
 network = false
-cache_ignore = ["log_level", "num_workers"]
+cache_ignore = ["log_level", "num_workers", "max_rss_mb", "full_run_approval"]
 
 [run]
 protocol = 1
+approval_param = "full_run_approval"   # 「표본 먼저」(prep.md §17.2 4·7): 레시피가 이 파라미터를 실은 run 만 spine 이 전체 실행 승인 대기로 봄(값 null → 사람 입력 필요). 도구 쪽 판정은 precheck params.full_run_approved
 
 [source]
 include = ["tools/prep/src"]
@@ -35,76 +38,240 @@ image = "pmodel/data-cpu"
 [[consumes]]
 type = "text_jsonl"
 role = "text"
-required = true
+required = false
 carries_rights = true
 action = "store"
+commands = ["clean"]
+
+[[consumes]]
+type = "md_docs"
+role = "md"
+required = false
+carries_rights = true
+action = "store"
+commands = ["clean"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "qa"
+required = false
+many = true
+carries_rights = true
+action = "store"
+commands = ["clean", "cross"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
 required = true
 carries_rights = false
+commands = ["clean", "cross"]
+
+[[consumes]]
+type = "page_digits_jsonl"
+role = "digits"
+required = false
+carries_rights = false
+commands = ["clean"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "cleans"                       # 계약 문안의 역할 이름은 `clean` — 같은 이름의 산출 역할(clean)과 겹쳐 spine 이 parent 를 못 풀어 `cleans` 로 둠(tools/prep/src 머리 주석·구현 절)
+required = false
+many = true
+carries_rights = false
+commands = ["cross"]
+
+[[consumes]]
+type = "id_registry"
+role = "registry_eval"
+required = false
+carries_rights = false
+action = "evaluate"
+commands = ["cross"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "eval_qa"
+required = false
+many = true
+carries_rights = false
+action = "evaluate"
+commands = ["cross"]
 
 [[produces]]
 type = "clean_text_jsonl"
 role = "clean"
-provenance_class = "human"
-parents = [{ role = "text", from = "text", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false }]
+commands = ["clean"]
+provenance_class = "human"            # 타입 기본값. manifest 값은 문서 metadata.origin_method 에서 유도(provenance_rule — 입력의 출처를 그대로 넘김, prep.md §17.1.3)
+provenance_rule = "record_origin"
+parents = [{ role = "text", from = "text", optional = true, carries_rights = true }, { role = "md", from = "md", optional = true, carries_rights = true },
+           { role = "qa", from = "qa", optional = true, carries_rights = true }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "digits", from = "digits", optional = true, carries_rights = false }]
 postcheck = [
   "layout.documents_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
   "text.nonempty", "metadata.render", "metadata.triage_if_present", "metadata.doc_role_enum", "metadata.origin_if_present",
   "attributes.sidecar_alignment", "attributes.span_in_range", "attributes.name_pattern", "labels.enums", "page_spans.in_range",
   "table.box_normalized", "metadata.source_identity", "dialect.md_v1_syntax", "labels.relevance_tier", "page_spans.present",
   "pii.masking_applied",
-  "prep.docs_preserved", "prep.metadata_unchanged", "prep.box_tables_recheck", "prep.pii_recheck", "prep.labels_rule", "prep.ledger_closure",
-  "prep.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
+  "prep.docs_accounted", "prep.metadata_unchanged", "prep.metadata_rule", "prep.hygiene_gate", "prep.hygiene_idempotent",
+  "prep.surrogate_recheck", "prep.page_roles_rule", "prep.tables_rule", "prep.box_tables_recheck", "prep.table_digit_rule",
+  "prep.source_rules_recheck", "prep.license_values_seen", "prep.reserved_rule", "prep.attributes_rule", "prep.pii_recheck",
+  "prep.labels_rule", "prep.ledger_closure", "prep.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
+]
+
+[[produces]]
+type = "clean_marks"
+role = "marks"
+commands = ["cross"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "cleans", carries_rights = false }, { role = "qa", from = "qa", optional = true, carries_rights = false },
+           { role = "registry", from = "registry", carries_rights = false }, { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "eval_qa", from = "eval_qa", carries_rights = false }]
+postcheck = [
+  "layout.marks_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_id", "marks.header", "marks.hygiene_on_records", "marks.inputs_cover",
+  "prep.marks_reference_inputs", "prep.cluster_rule", "prep.near_dup_verified", "prep.eval_overlap_rule", "prep.qa_hygiene_rule",
+  "prep.no_eval_text", "prep.ledger_closure", "prep.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
 ]
 
 [precheck]
-items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
-         "inputs.registry_covers_source", "inputs.provenance_human", "upstream.revoked", "rights.store_allowed", "output.dir_writable",
-         "output.by_key"]
+items = [
+  "params.outdated", "params.schema", "params.implemented", "params.full_run_approved", "params.license_param",
+  "inputs.manifest", "inputs.not_sample", "inputs.one_body", "inputs.boundary_recheck", "inputs.provenance_passthrough",
+  "inputs.registry_study", "inputs.registry_units_known", "inputs.registry_lineage", "inputs.qa_same_source", "inputs.qa_needed",
+  "inputs.digits_needed", "inputs.digits_match", "inputs.source_rule_declared", "inputs.source_rule_known", "inputs.exclude_docs_present",
+  "inputs.tables_digest", "inputs.tables_format", "inputs.overlap_list_digest",
+  "inputs.clean_contract", "inputs.clean_same_registry", "inputs.qa_train_side", "inputs.eval_list", "inputs.eval_qa_matches_list", "inputs.canonical_present",
+  "upstream.revoked", "rights.store_allowed", "rights.train_allowed", "rights.evaluate_allowed", "output.dir_writable", "output.disk_space", "output.by_key",
+]
 
 [parameters]
-text = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 ingest text_jsonl 산출물(원천 하나) 참조 {ref, content_id, path} — spine 이 recipe consumes.text 를 해석해 넣음" }
-registry = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID 산출물(id_registry) 참조 — 필수 parent(prep.md §3.5 split-aware). 이 원천이 registry.json.sources 에 있어야 함" }
-pii_mask = { type = "array", required = true, items = "string", doc = "가릴 PII 범주(config clean.pii_mask). 가린 자리 = [PII:<범주>](prep.md §3.3)", implemented = ["resident_id", "foreigner_id", "phone", "email", "account", "passport", "driver_license", "vehicle_plate", "street_address"] }
-pii_keep = { type = "array", required = true, items = "string", doc = "가리지 않을 보호 꼴(config clean.pii_keep) — 먼저 보호 구간으로 잡음", implemented = ["case_number", "statute_citation"] }
-box_tables = { type = "string", required = true, enum = ["normalize_to_gfm", "keep"], doc = "괘선 표(config clean.box_tables): normalize_to_gfm = 규칙에 맞는 표만 GFM, keep = 판정만 하고 그대로", implemented = ["normalize_to_gfm", "keep"] }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: registry 표본 단위의 문서 ∪ 단위 열쇠 해시 순 앞 N 단위의 문서(공통 §A3·prep.md §9)" }
+text = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 ingest text_jsonl 산출물(원천 하나) — text·md 가운데 정확히 하나(clean)" }
+md = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 변환 md_docs 산출물(pdf2md·hwp2md) — text·md 가운데 정확히 하나(clean)" }
+qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "clean: 같은 원천의 qa_jsonl(해설·보존 record 단위가 부를 때만 — 참조 하나); cross: 학습 쪽 qa_jsonl 여럿(참조 목록)" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID 산출물(id_registry) — clean: 연구용 판 · cross: 같은 연구용 판" }
+digits = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "변환이 잰 쪽 숫자 재현율(page_digits_jsonl) — 원천 규칙 table_digit_check 가 있을 때만(clean)" }
+cleans = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "cross: 승인된 clean_text_jsonl 정제 산출 여럿(역할 이름이 `clean` 이면 같은 이름의 산출 역할과 겹쳐 spine 이 못 풀어 `cleans`)" }
+registry_eval = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "cross: 평가 목록 id_registry(평가 겹침 대조 쪽)" }
+eval_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "cross: 평가 목록이 만들어진 qa 산출물 여럿(평가 문항 글 — 메모리에만)" }
+pii_mask = { type = "array", required = false, nullable = true, items = "string", doc = "가릴 PII 범주(config clean.pii_mask) — 빈 목록이면 가리지 않고 labels.pii 만", implemented = ["resident_id", "foreigner_id", "phone", "email", "account", "passport", "driver_license", "vehicle_plate", "street_address"] }
+pii_keep = { type = "array", required = false, nullable = true, items = "string", doc = "가리지 않을 보호 꼴(config clean.pii_keep)", implemented = ["case_number", "statute_citation"] }
+box_tables = { type = "string", required = false, nullable = true, doc = "괘선 표(config clean.box_tables): normalize_to_gfm | keep", implemented = ["normalize_to_gfm", "keep"] }
+annex_train_keep = { type = "array", required = false, items = "string", doc = "학습에 넣는 별표구분(config clean.annex_train_keep) — 밖은 annex_form" }
+near_empty_docs = { type = "string", default = "exclude_from_train", doc = "변환의 거의 빈 문서(config clean.near_empty_docs)", implemented = ["exclude_from_train", "keep"] }
+train_exclude_docs = { type = "array", required = false, items = "string", doc = "학습에서 뺄 변환 문서 경로(config clean.train_exclude_docs)" }
+hygiene = { type = "object", required = false, nullable = true, doc = "위생 규칙 값(config clean.hygiene) — clean·cross(학습 QA 위생의 같은 게이트)" }
+tables = { type = "object", required = false, nullable = true, doc = "대응표 파일 {path, sha256}(config clean.tables) — 해시는 표 파일 바이트의 sha256" }
+table_rules = { type = "object", required = false, nullable = true, doc = "표 규칙 값(config clean.table_rules)" }
+page_roles_mark = { type = "array", required = false, nullable = true, items = "string", doc = "표시할 쪽 역할(config clean.page_roles_mark)" }
+near_empty_page_chars = { type = "int", required = false, nullable = true, minimum = 0, doc = "거의 빈 쪽 문턱(config clean.near_empty_page_chars)" }
+source_rule = { type = "object", required = false, nullable = true, doc = "이 run 원천의 규칙(config clean.source_rules.<원천>) — clean" }
+ad_marking = { type = "object", required = false, nullable = true, doc = "광고성 표시 문턱(config clean.ad_marking)" }
+formula_delimiters = { type = "string", required = false, nullable = true, doc = "수식 구분자(config clean.formula_delimiters)", implemented = ["dollar"] }
+think_spans = { type = "string", required = false, nullable = true, doc = "영어 생각 구간 처리(config clean.think_spans)", implemented = ["mark_boundaries"] }
+ccl_train_allowed = { type = "array", required = false, nullable = true, items = "string", doc = "문서 단위 이용허락 허용 목록(config replay.ccl_train_allowed) — 원천 규칙 doc_license 가 있는 run 에만" }
+near_dup = { type = "object", required = false, nullable = true, doc = "근접 중복 값(config clean.near_dup) — cross" }
+dedup_priority = { type = "array", required = false, nullable = true, items = "string", doc = "중복 묶음에서 남길 판의 순서(config clean.dedup_priority) — cross" }
+eval_overlap = { type = "object", required = false, nullable = true, doc = "평가 문항 겹침 값(config clean.eval_overlap) — cross" }
+min_chars = { type = "int", required = false, nullable = true, minimum = 1, doc = "평가 겹침 길이 하한(config holdout.eval_overlap_min_chars — norm_win 정규화 길이)" }
+source_rules = { type = "object", required = false, nullable = true, doc = "모든 원천의 규칙(config clean.source_rules) — cross" }
+shard_docs = { type = "int", required = false, nullable = true, minimum = 1, doc = "출력 샤드당 문서 수(config clean.shard_docs) — 바꾸면 산출 id 가 바뀜" }
+max_rss_mb = { type = "int", required = false, nullable = true, minimum = 1, doc = "메모리 상한(MB, 자원 — cache_ignore): 넘어도 실패하지 않고 경고(config clean.max_rss_mb)" }
+full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-\\d{4}@[0-9a-f]{12}$", doc = "표본 없는 전체 실행 승인 `D2-NNNN@<표본 id 12자>`(cache_ignore·run.approval_param, config clean.full_run_approval.<run>)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: 단위 열쇠 해시 순 앞 N 단위(공통 §A3·prep.md §9)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "진행 줄의 자세함(cache_ignore)" }
-num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore — 판 1 은 한 프로세스로 돎" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore" }
 
-# 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). null = 표본 실행이 아님(sample·extrapolated_full) — 0 과 다름.
+# 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). 이름 끝이 단위(prep.md §17.15). null = 표본 실행이 아님(sample·extrapolated_full) — 0 과 다름.
 [measures]
 names = [
-  "prep.docs",                 # {in, out, excluded{<사유>: n}} — 문서 수(입력 = 출력, 제외는 지우지 않고 labels.exclude_reason 으로 남김)
-  "prep.box_tables",           # {candidates, normalized, kept{<사유>: n}} — ```text 괘선 블록 수, GFM 으로 바꾼 수, 바꾸지 않은 사유별 수(닫힌 목록 — 0 인 사유도 적음)
-  "prep.pii",                  # {<범주>: n, protected{<보호 꼴>: n}} — 범주별 가린 수(가릴 범주 전부, 0 포함), 보호 구간으로 잡아 가리지 않은 수
-  "prep.labels",               # {relevance_tier{…}, quality_bucket{…}} — 라벨 값별 문서 수(판 1 은 U·unjudged 뿐 — 판정 규칙이 없음)
-  "prep.split_aware",          # {registry_units, docs_in_registry, stats_used, dedup_used} — 보존 단위 수, 그 단위의 문서 수, 통계·dedup 을 쓰지 않음(판 1)
-  "prep.chars",                # {in, out} — 본문 글자 수(코드포인트) 입력·출력(표 정규화·마스킹으로 바뀐 만큼 다름)
-  "prep.ledger",               # 단위 = 문서 — {in, out, dropped{}, by_input{text: …}} 손실 장부(in = out + Σ dropped — 판 1 은 지우는 사유 없음, 제외는 labels.exclude_reason 으로 남김)
-  "prep.sample",               # {limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*, 장부 단위)·고르는 단위 수(select_units_* — 법령키·판례·행정규칙 일련번호)·registry 표본 단위로 더한 단위 수. null = 전체 실행
-  "prep.extrapolated_full",    # {basis{by: 문서, ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(표본 시간 × ratio), peak_rss_mb(memory_rule streaming = 표본 peak 그대로 — 선형으로 키우지 않음), memory_rule, base_rss_mb(입력을 읽기 전 메모리)} — 전체 실행 예상(공통 §A3). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)
-  "prep.wall_seconds",         # 실행 시간(초) — 산출물 정체성 밖
-  "prep.peak_rss_mb",          # 최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖
-  "prep.test_knobs",           # {PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부
+  "prep.flow_docs",                 # {in, created_regroup, created_commentary, dropped, out} — 입력·만든(발췌·해설)·빈 본문이라 내보내지 않은(empty_input_body + empty_body_after_clean)·출력 문서(clean)
+  "prep.excluded_docs",             # {<exclude_reason>: n} — 제외 표시한 문서(0 인 사유도 적음, clean)
+  "prep.ledger",                    # 손실 장부 — 단위 = 문서(cross 는 입력 단위 — 문서·기록). clean: {in, created, out, dropped{empty_input_body: n, empty_body_after_clean: n}, by_input} in + created = out + Σ dropped(두 키 모두 언제나 적음 — 0 포함. 빈 본문 문서만 내보내지 않으며 목록은 logs/dropped_docs.jsonl) · cross: {in, out, dropped{}}, in = 표시한 단위 + 안 한 단위
+  "prep.body_chars",                # {in, out} — 본문 글자 수(코드포인트) 입력(md 는 표식 포함 원본)·출력
+  "prep.gate_left_chars",           # {char, symbol, jamo, markup, mask, space, page} — 차단 게이트 남은 글자 수(모두 0 이어야 manifest 를 씀)
+  "prep.gate_left_items",           # {char, symbol, jamo, markup, mask, space, page} — 차단 게이트 남은 낱개 수(모두 0)
+  "prep.control_removed_chars",     # {c0, c1, fffd, nonchar, zero_width, soft_hyphen, nul_to_space} — 지우거나 바꾼 제어·안 보이는 글자 수
+  "prep.symbols_removed_chars",     # {total, by_block{<유니코드 블록>: n}, by_source_top[{code, n}]} — 지운 특수기호(상위 코드 20)
+  "prep.symbols_kept_chars",        # {<남김 범주>: n} — 지울 대상이었으나 남김 목록이라 남긴 글자 수
+  "prep.pua_mapped_chars",          # {<계통>: n} — 사설영역 글자를 표대로 바꾼 수
+  "prep.pua_removed_chars",         # {<계통 | unmapped>: n} — 표의 빈칸이라 지우거나 어느 표에도 없어 지운 수
+  "prep.pua_removed_top_chars",     # [{code, n}] — 지운 사설영역 코드 상위 20
+  "prep.char_map_chars",            # {<class>: n} — 명시 대응표로 바꾼 글자(class = 대응표 class 열)
+  "prep.jamo_restored_chars",       # 되돌린 결합 자모 글자 수
+  "prep.jamo_unrestored_docs",      # 되돌린 뒤에도 결합 자모가 남은 문서(labels.exclude_reason = jamo_unrestored)
+  "prep.tags_removed_items",        # {<요소 이름>: n} — 지운 HTML 태그
+  "prep.entities_unescaped_items",  # 푼 HTML 엔터티 수
+  "prep.entities_kept_items",       # {<엔터티 이름>: n} — 대응표 entity_keep 에 있어 그대로 둔 엔터티 꼴(게이트 밖, clean)
+  "prep.uppercase_angle_items",     # {<낱말>: n} 상위 20 — mask_tags 를 선언하지 않은 원천의 대문자 꺾쇠 낱말(글로 둠)
+  "prep.surrogate_places",          # {NAME, PHONE, ADDRESS, DATE, CHARGE, PASSWORD, NUMBER, deleted, josa_mismatch, hanja_paren_removed, check_digit_broken, skipped_protected} — 가림 표지를 바꾼 자리
+  "prep.surrogate_docs",            # {surrogate, court_masked} — 그 속성이 비지 않은 문서
+  "prep.mask_tag_items",            # {<원천 표지 이름>: n} — 입력에 나온 대응표 표지(대응 전 이름, kind = keep 표지도 여기에만 셈)
+  "prep.surrogate_rule",            # {rule(surr-2), same_value, check} — 가상 값 규칙 판·같은 값 규칙·검증 숫자 규칙 이름
+  "prep.whitespace_fixed_places",   # 공백을 고친 자리 수
+  "prep.sentence_gaps_inserted_places",  # 「다.」 뒤에 공백을 넣은 자리 수
+  "prep.page_roles_pages",          # {toc, blank, references, cover, body} — 쪽 수(md 입력, 표시할 역할 밖은 body)
+  "prep.page_info_removed_lines",   # {page_markers, figure_markers, page_parts_lines, edge_page_number_lines, header_lines, page_number_lines, print_stamp_lines} — 지운 줄
+  "prep.page_info_removed_chars",   # 위와 같은 하위 키의 지운 글자 수
+  "prep.page_parts_unused_chars",   # {<부속 종류>: n} — 학습 글에 넣지 않은 쪽 부속(각주 포함)의 글자 수
+  "prep.page_joins_places",         # {continues_prev, hangul_hangul} — 쪽 경계 이음 자리
+  "prep.tables_by_outcome_tables",  # {html_gfm, single_cell_unwrapped, nested_flattened, nested_excluded, form_table, box_gfm, box_flattened, box_kept} — 표 결과별 표 수
+  "prep.table_digit_pages",         # {judged, table_digit_low, page_digit_low, unknown} — 쪽 숫자 재현율 판정 쪽 수
+  "prep.source_rules_docs",         # {<원천 규칙 이름>: n} — 규칙마다 걸린 문서 수(선언한 규칙은 0 도 적음)
+  "prep.regroup_paragraphs",        # {grouped, singles} — 재묶음에 든 문단 수·낱개 문단 수
+  "prep.regroup_excerpt_docs",      # 만든 발췌 문서 수
+  "prep.overlap_pages",             # 겹침 목록으로 표시한 쪽 수
+  "prep.license_docs",              # {<원천 표기 값>: n} — 문서 단위 이용허락 값별 문서 수(허용 목록 안팎 모두)
+  "prep.ad_marked_docs",            # {ad, ad_strong} — 광고성 표시 문서
+  "prep.ad_marking_status",         # provisional | confirmed — 광고 문턱 상태(설정 ad_marking.status)
+  "prep.think_spans",               # {marked, unclosed} — 생각 구간
+  "prep.letter_spaced_lines",       # {total, docs} — 자간 벌어진 줄(셈만)
+  "prep.spacing_one_syllable_docs", # {docs, hist_0_05{칸: 문서 수}, quartiles} — 한 음절 어절 비율 분포(20어절 이상 문서, 셈만)
+  "prep.reserved_docs",             # {reserved_doc, reserved_item} — 보존 표시한 문서
+  "prep.registry_units",            # {doc, item, record} — 이 원천의 보존 단위
+  "prep.registry_has_source",       # 이 원천이 보존 목록에 있나(참/거짓)
+  "prep.pii",                       # {<범주>: n, protected{<보호 꼴>: n}} — 가린 자리(가릴 범주 전부, 0 포함)·보호 구간으로 잡아 가리지 않은 수
+  "prep.memory_mb",                 # {peak, base, bound, over_bound} — 단위 MB(over_bound 는 참/거짓) — 상한은 경고만(산출물 정체성 밖)
+  "prep.largest_buffer_docs",       # 붙잡은 버퍼의 가장 큰 문서 수(clean: regroup, cross: 조각)
+  "prep.cross_input_docs",          # {<원천>: n} — cross 입력 문서 수
+  "prep.cross_input_records",       # {<원천>: n} — cross 입력 학습 쪽 QA 기록 수
+  "prep.exact_dup_groups",          # 정확 중복 묶음 수
+  "prep.exact_dup_docs",            # {members, non_rep} — 정확 중복 묶음의 문서·대표가 아닌 문서
+  "prep.near_dup_pairs",            # {candidate, verified} — 근접 중복 후보 쌍·정확 Jaccard 로 검증된 쌍
+  "prep.near_dup_groups",           # 근접 중복 묶음 수
+  "prep.near_dup_docs",             # {members, non_rep} — 근접 중복 묶음의 문서·대표가 아닌 문서
+  "prep.dup_of_reserved_docs",      # of_reserved 로 표시한 학습 쪽 문서
+  "prep.eval_overlap_records",      # {item, item_answer, passage, by_eval_source{}, by_train_source{}} — 평가 문항과 겹친 학습 단위(기록) 수
+  "prep.eval_overlap_docs",         # {item, item_answer, passage} — 평가 문항과 겹친 학습 문서 수
+  "prep.eval_overlap_spans",        # {citation_under_80, citation_80_plus, passage} — 겹친 구간 수(원천 인용은 여기서만 셈)
+  "prep.eval_overlap_stem_jaccard", # 줄기 5-그램 Jaccard 분포(사분위·0.1 칸 히스토그램 — 값 확인용)
+  "prep.qa_hygiene_records",        # {char, symbol, jamo, markup, space, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수
+  "prep.labeler_instruction_records",  # 라벨러 작성 지침으로 표시한 QA 기록 수
+  "prep.ad_repeated_lines_docs",    # 원천 안 문서 사이 반복 줄 분포(웹 원천)
+  "prep.sample",                    # {limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행
+  "prep.extrapolated_full",         # {basis{by, ratio, inherited}, wall_seconds, peak_rss_mb, memory_rule, base_rss_mb, fixed_seconds?, fixed_rss_mb?} — 전체 실행 예상(공통 §A3). null = 전체 실행 또는 외삽 불가
+  "prep.wall_seconds",              # 실행 시간(초) — 산출물 정체성 밖
+  "prep.peak_rss_mb",               # 최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖
+  "prep.test_knobs",                # {PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행. null = 꺼짐(제품 실행)
 ]
 
 [errors]
-param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 prep 파라미터 스키마에 맞지 않거나 없어진 키를 씁니다. 메시지의 키 이름대로 config.local.yaml(clean.pii_mask·clean.pii_keep·clean.box_tables) 또는 recipe.yaml 의 clean 단계를 고치고, 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
-param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: tool.toml [parameters] 의 implemented). 그 값이 온 곳(`logs/run_context.json` 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
-input_missing = { class = "input", exit = 2, recovery = "입력 산출물(text 또는 registry)이 없거나 content_id·타입이 다릅니다. 앞 단계(ingest register, pbench ids)를 먼저 돌리거나 승인한 뒤 같은 명령을 다시 실행합니다(registry 는 필수 parent — docs/tools/prep.md §3.5)" }
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 prep 파라미터 스키마에 맞지 않거나 없어진 키를 씁니다(꼴 문자열의 자리 표시가 목록 밖이거나 쓰는 자리 밖인 경우 포함). 메시지의 키 이름대로 recipes/police/config.local.yaml(저장소 값은 recipes/police/config/clean.yaml) 또는 recipes/police/recipe.yaml 의 clean·clean_cross 단계를 고치고, 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: tool.toml [parameters] 의 implemented). 그 값이 온 곳(`logs/run_context.json` 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. 저장소의 추천값을 바꾸지 말고 recipes/police/config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물(text·md·registry·digits·qa)이 없거나 content_id·타입이 다릅니다. 앞 단계(ingest register, pdf2md·hwp2md convert, pbench holdout_ids)를 먼저 돌리거나 승인한 뒤 같은 명령을 다시 실행합니다. 보존 기록 단위가 있는 원천은 recipes/police/recipe.yaml 단계 clean 의 그 run consumes 에 qa 한 줄을 더해야 합니다(docs/tools/prep.md §17.1.4)" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
-input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 타입 경계 검사를 통과하지 못했거나 이 원천과 짝이 맞지 않습니다(registry 가 이 원천·이 판의 text 로 만들어지지 않음 등). status.json 의 failures 에 적힌 검사 이름을 보고, 상류 단계(ingest·pbench ids)를 같은 입력으로 다시 만든 뒤 이 명령을 다시 돌립니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 타입 경계 검사를 통과하지 못했거나 이 원천과 짝이 맞지 않습니다(보존 목록이 연구용 판이 아님·이 입력으로 만들어지지 않음, 평가 목록 대조 어긋남, 쪽 숫자가 다른 판 md 의 것 등). status.json 의 failures 에 적힌 검사 이름을 보고, 상류 단계를 같은 입력으로 다시 만든 뒤 이 명령을 다시 돌립니다" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel show <입력>` 으로 철회 사유를 보고, 철회되지 않은 판을 승인해 다시 돌립니다(위험을 알고 쓰려면 spine 의 accept-risk 결정을 거칩니다)" }
-rights_action_denied = { class = "rights", exit = 2, recovery = "입력 text 의 rights.store 가 deny 입니다. 원천 권리는 사람이 정하는 값입니다 — 레시피 sources.toml 의 그 원천 항목을 확인하고, 바뀌면 ingest 부터 다시 돌립니다" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 rights.store 가 deny 이거나 rights.train 이 deny(학습 금지 원천 — 정제는 학습 경로라 받지 않음)이거나, 평가 qa 의 rights.evaluate 가 deny 입니다. 원천 권리는 사람이 정하는 값입니다 — 레시피 `recipes/police/sources.toml` 의 그 원천 항목을 확인하고, 평가 전용 원천이면 이 run 을 레시피에서 뺍니다" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 실행합니다(끝난 샤드부터 이어 갑니다)" }
 artifact_check_failed = { class = "contract", exit = 2, recovery = "같은 derivation_key 의 이미 있는 산출물(또는 단독 재검사한 산출물)이 manifest·계약 검사와 맞지 않습니다. 산출물은 고치지 않습니다 — 저장소 루트에서 `uv run --offline python -m pmodel_core.retire <그 디렉터리>` 로 점검한 뒤 output/_retired/prep/<이름>/ 로 옮기고 같은 명령을 다시 실행합니다" }
-postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — run 디렉터리의 status.json failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 게이트 실패(정제 뒤 학습 글에 남으면 안 되는 것)이면 run 디렉터리의 gate_left.jsonl(문서 id·칸·글자 코드·좌표)에 남은 자리가 있고 status.json failures 가 칸별 고칠 자리를 말합니다: char·symbol → clean_tables/char_map.tsv(PUA 면 그 원천의 pua_<계통>.tsv)나 symbol_keep.tsv 에 한 줄을 더하고 해시를 고친 뒤 다시 실행, jamo → 설정 clean.source_rules.<원천> 에 restore_jamo, markup → form_field_tags 또는 html_elements.txt(풀지 못한 엔터티 꼴 &이름; 이 원천의 글이면 entity_keep.tsv 에 그 이름과 근거를 더하고 해시를 고친 뒤 다시 실행), mask → mask_tag_map.tsv 에 그 표지를 8종 가운데 하나(또는 delete)로 대응시키는 줄(가림 표지가 아니라 원천의 글이면 keep 줄), space·page → 도구 결함이라 gate_left.jsonl 을 붙여 구현 담당에게 알립니다. 그 밖의 검사 실패는 status.json failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 샤드부터 이어 가지만 같은 자리에서 다시 실패할 수 있습니다" }
+table_file_invalid = { class = "config", exit = 2, recovery = "대응표 `<이름>` 을(를) 쓸 수 없습니다 — <까닭: 파일이 없음 / sha256 이 설정과 다름 / 설정의 sha256 이 비어 있음 / 형식이 틀림(줄 N: …)>. 표를 고쳤다면 `sha256sum <파일>` 값을 `sha256:` 을 붙여 설정 `clean.tables.<이름>.sha256`(PUA 표는 `clean.tables.pua.<계통>.sha256`, 겹침 목록은 `clean.source_rules.<원천>.page_overlap_list.sha256`)에 옮겨 적고(prep.md §17.3.1 순서), 고친 적이 없다면 저장소의 그 파일을 되돌린 뒤 같은 명령을 다시 실행합니다. 표를 바꾸면 그 표를 쓰는 정제 실행이 모두 다시 돕니다" }
+source_rule_invalid = { class = "config", exit = 2, recovery = "원천의 정제 규칙 `clean.source_rules.<원천>` 이 <까닭: 없음 / edition 이 없음 / 모르는 규칙 이름 <이름> / exclude_docs 의 id <id> 가 입력에 없음>. edition 은 `canonical`(정본 — 법령·판례·행정규칙 본문)·`processed`(가공본)·`web`(웹) 가운데 이 원천에 맞는 하나를 적습니다(판끼리의 순서는 사람 결정 D2-0323 ⑧ 의 `dedup_priority`). 규칙 이름은 prep.md §17.4 표에 있는 것만 씁니다. 저장소 규칙이면 `recipes/police/config/clean.yaml`, 내 기계에서만이면 `recipes/police/config.local.yaml` 에 적고 같은 명령을 다시 실행합니다" }
+input_combo_invalid = { class = "input", exit = 2, recovery = "본문 입력이 `text` 와 `md` 에 둘 다 있거나 둘 다 없습니다. 레시피 `recipes/police/recipe.yaml` 단계 `clean` 의 run `<run id>` `consumes` 에 둘 중 하나만 둡니다(ingest 원천은 text, 변환 결과는 md)" }
+full_run_not_approved = { class = "config", exit = 2, recovery = "표본 실행 없이 전체 실행을 하려면 사람 승인이 필요합니다. `pmodel run <단계> --run <run id> --limit <N>` 으로 표본을 먼저 돌려 데이터 점검을 받고, 사람이 승인하면 설정 `clean.full_run_approval.<run id>` 에 `D2-NNNN@<표본 id 12자>` 를 적습니다(prep.md §17.2). 메시지에 적힌 대로 승인 값이 비었는지, 표본 산출물이 없는지, 표본과 지금 실행의 파라미터·입력·도구 판 중 무엇이 다른지 확인합니다" }
 
 [smoke]
 max_seconds = 30

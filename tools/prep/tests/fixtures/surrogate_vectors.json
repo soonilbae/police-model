@@ -1,0 +1,344 @@
+{
+ "cases": [
+  {
+   "doc_id": "d1",
+   "expected": "이하윤 고객님, 상담사 이민준, 그리고 김지후, 다시 이하윤 고객님.",
+   "name": "name_title_key",
+   "source": "synth",
+   "text": "<NAME> 고객님, 상담사 <NAME>, 그리고 <NAME>, 다시 <NAME> 고객님.",
+   "values": [
+    "이하윤",
+    "이민준",
+    "김지후",
+    "이하윤"
+   ]
+  },
+  {
+   "doc_id": "d2",
+   "expected": "김예린 고객님",
+   "name": "name_other_doc",
+   "source": "synth",
+   "text": "<NAME> 고객님"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이서아와 김지후는",
+   "name": "name_ordinal",
+   "source": "synth",
+   "text": "<NAME>와 <NAME>는"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이도현이요 맞습니다",
+   "name": "josa_has",
+   "source": "synth",
+   "text": "<NAME>이요 맞습니다"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이서아요 맞습니다",
+   "name": "josa_none",
+   "source": "synth",
+   "text": "<NAME>요 맞습니다"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이서아님",
+   "name": "hanja_paren",
+   "source": "synth",
+   "text": "<NAME>(李舜臣)님"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "010-5519-1333",
+   "name": "mobile",
+   "source": "synth",
+   "text": "<MOBILE_NUMBER>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "02-450-5612",
+   "name": "landline_fax",
+   "source": "synth",
+   "text": "<FAX_NUMBER>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "032-9376-4251 / 02-450-5612 / 032-9376-4251",
+   "name": "landline_phone_same_doc_differs",
+   "source": "synth",
+   "text": "<PHONE_NUMBER> / <FAX_NUMBER> / <PHONE_NUMBER>"
+  },
+  {
+   "check": "luhn",
+   "doc_id": "d1",
+   "expected": "6631-7440-9342-7181",
+   "name": "card_d1",
+   "source": "synth",
+   "text": "<CARD_NUMBER>"
+  },
+  {
+   "check": "resreg",
+   "doc_id": "d1",
+   "expected": "670531-2441960",
+   "name": "resreg_d1",
+   "source": "synth",
+   "text": "<RESREG_NUMBER>"
+  },
+  {
+   "check": "luhn",
+   "doc_id": "d2",
+   "expected": "6798-9351-6462-8311",
+   "name": "card_d2",
+   "source": "synth",
+   "text": "<CARD_NUMBER>"
+  },
+  {
+   "check": "resreg",
+   "doc_id": "d2",
+   "expected": "990704-1674584",
+   "name": "resreg_d2",
+   "source": "synth",
+   "text": "<RESREG_NUMBER>"
+  },
+  {
+   "check": "luhn",
+   "doc_id": "d3",
+   "expected": "4760-4058-1956-0427",
+   "name": "card_d3",
+   "source": "synth",
+   "text": "<CARD_NUMBER>"
+  },
+  {
+   "check": "resreg",
+   "doc_id": "d3",
+   "expected": "810828-1535510",
+   "name": "resreg_d3",
+   "source": "synth",
+   "text": "<RESREG_NUMBER>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "305-090-169875",
+   "name": "account",
+   "source": "synth",
+   "text": "<BANK_ACCOUNT>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "7805",
+   "name": "plain_number",
+   "source": "synth",
+   "text": "<NUMBER>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "510321",
+   "name": "birth",
+   "source": "synth",
+   "text": "<BIRTH_NUMBER>"
+  },
+  {
+   "dates": [
+    "2017-04-23",
+    "2017-05-19",
+    "2017-05-29"
+   ],
+   "doc_id": "d1",
+   "expected": "4월 23일 접수, 5월 19일 회신, 5월 29일 완료",
+   "name": "dates_three",
+   "source": "synth",
+   "text": "<DATE> 접수, <DATE> 회신, <DATE> 완료"
+  },
+  {
+   "dates": [
+    "2023-12-22",
+    "2023-12-24"
+   ],
+   "doc_id": "d2",
+   "expected": "12월 22일 / 12월 24일",
+   "name": "dates_other_doc",
+   "source": "synth",
+   "text": "<DATE> / <DATE>"
+  },
+  {
+   "doc_id": "c1",
+   "expected": "28만 원",
+   "form": "{man}만 원",
+   "name": "charge_c1",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c2",
+   "expected": "98,100원",
+   "form": "{won}원",
+   "name": "charge_c2",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c3",
+   "expected": "55,700원",
+   "form": "{won}원",
+   "name": "charge_c3",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c4",
+   "expected": "163,500원",
+   "form": "{won}원",
+   "name": "charge_c4",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c5",
+   "expected": "47,600원",
+   "form": "{won}원",
+   "name": "charge_c5",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c6",
+   "expected": "186,900원",
+   "form": "{won}원",
+   "name": "charge_c6",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c7",
+   "expected": "282,400원",
+   "form": "{won}원",
+   "name": "charge_c7",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c8",
+   "expected": "10,400원",
+   "form": "{won}원",
+   "name": "charge_c8",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c9",
+   "expected": "249,000원",
+   "form": "{won}원",
+   "name": "charge_c9",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c10",
+   "expected": "10만 원",
+   "form": "{man}만 원",
+   "name": "charge_c10",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c11",
+   "expected": "20만 원",
+   "form": "{man}만 원",
+   "name": "charge_c11",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "c12",
+   "expected": "30만 원",
+   "form": "{man}만 원",
+   "name": "charge_c12",
+   "source": "synth",
+   "text": "<CHARGE>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "mqyfz@example.com",
+   "name": "email",
+   "source": "synth",
+   "text": "<EMAIL_ADDRESS>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "https://example.com/qmyph",
+   "name": "url",
+   "source": "synth",
+   "text": "<CONNECTION_URL>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "서울특별시 종로구",
+   "name": "region",
+   "source": "synth",
+   "text": "<ADDRESS>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "비밀번호 네 자리 5416",
+   "name": "password_ctx4",
+   "source": "synth",
+   "text": "비밀번호 네 자리 <PASSWORD>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "비밀번호 407063",
+   "name": "password_default",
+   "source": "synth",
+   "text": "비밀번호 <PASSWORD>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "앞 뒤",
+   "name": "delete_tag",
+   "source": "synth",
+   "text": "앞 <DEL_TAG> 뒤"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이○○ 피고",
+   "name": "court_name",
+   "source": "synth",
+   "style": "court",
+   "text": "<NAME> 피고"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "이○○은 피고",
+   "name": "court_josa_unchanged",
+   "source": "synth",
+   "style": "court",
+   "text": "<NAME>은 피고"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "(전화번호 생략) (주소 생략)",
+   "name": "court_phone_address",
+   "source": "synth",
+   "style": "court",
+   "text": "<MOBILE_NUMBER> <ADDRESS>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "○○년생",
+   "name": "court_birth",
+   "source": "synth",
+   "style": "court",
+   "text": "<BIRTH_NUMBER>"
+  },
+  {
+   "doc_id": "d1",
+   "expected": "4월 23일",
+   "name": "court_date_is_synthetic",
+   "source": "synth",
+   "style": "court",
+   "text": "<DATE>"
+  }
+ ],
+ "seed": 0
+}

@@ -35,9 +35,9 @@ import v17_lib as U  # noqa: E402
 # 설정 파일 소유 단계(ingest.md §22.1 표 — 어느 단계가 그 파일의 값을 정하는가). 공통 config.yaml 은 소유 단계 없음(누구나 읽음).
 OWNER_STAGES = {
     "ingest.yaml": ["register"],
-    "convert.yaml": ["convert", "convert_pdf", "pilot_pdf"],
+    "convert.yaml": ["convert", "convert_pdf", "pilot_pdf", "convert_digits"],
     "holdout.yaml": ["holdout_ids", "holdout"],
-    "clean.yaml": ["clean"],
+    "clean.yaml": ["clean", "clean_cross"],
     "mix.yaml": ["tiny_mix"],
     "cpt.yaml": ["tiny_cpt"],
     "eval.yaml": ["tiny_baseline", "tiny_track"],

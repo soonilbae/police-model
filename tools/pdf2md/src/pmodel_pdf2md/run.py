@@ -37,10 +37,10 @@ from . import render as R
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from ._vendor import partial as P
-from .meaning import MEASURES_MEANING
+from .meaning import MEASURES_MEANING, subset
 from .merge import TEXT_KINDS, PageOut, merge_page, reclassify_band_blocks
 from .model import EngineJob, PageLayer, TriageConfig, exclude_reason_for
-from .params import CACHE_IGNORE, CONTRACT_VERSION, ConvertParams
+from .params import CACHE_IGNORE, CONTRACT_VERSION, DIGITS_ONLY_MEASURES, ConvertParams
 
 ROLE = "md"
 TYPE = "md_docs"
@@ -53,7 +53,9 @@ CRASH_EXIT = 75  # 시험 손잡이 PMODEL_PDF2MD_CRASH_AFTER=<k>: 이번 실행
 DETAIL_MAX = 200
 SRC_DIR = Path(__file__).resolve().parents[1]  # <root>/tools/pdf2md/src
 REPO_ROOT = Path(__file__).resolve().parents[4]  # <root>
-MEASURE_NAMES = tuple(MEASURES_MEANING.get("names", {}))
+MEASURE_NAMES = tuple(
+    n for n in MEASURES_MEANING.get("names", {}) if n not in DIGITS_ONLY_MEASURES
+)  # convert 의 measure 이름(digits 전용 이름은 뺌 — 판 2 산출과 같은 집합)
 
 
 class Fail(Exception):  # noqa: N818 — 실행을 멈추는 분류된 실패(status.json error_type)
@@ -1140,7 +1142,8 @@ def _convert(
     logs = w.path / M.LOGS_DIR
     logs.mkdir(exist_ok=True)
     (logs / "measures_meaning.json").write_text(
-        json.dumps(MEASURES_MEANING, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(subset(drop=DIGITS_ONLY_MEASURES), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
     unknown_langs = sorted({s.unknown_lang for s in sides if s.unknown_lang})
     unknown_types = _sum([s.unknown_types for s in sides])

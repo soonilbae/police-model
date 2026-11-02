@@ -399,6 +399,7 @@ def test_ledger_closure(full):
 def test_measures_declared_and_full_run_not_sample(full):
     """artifact.measures_present: tool.toml [measures].names 가 모두 있고 그 밖 이름 없음. 전체 실행은 sample·extrapolated_full = null."""
     names = tomllib.loads((L.TOOL / "tool.toml").read_text(encoding="utf-8"))["measures"]["names"]
+    names = [n for n in names if n != "pdf2md.digits"]  # 판 3: digits 명령의 산출에만 있는 이름(convert 의 measure 집합은 판 2 와 같음)
     m = full["measures"]
     assert set(names) <= set(m), sorted(set(names) - set(m))
     assert not (set(m) - set(names)), f"선언 밖 measure: {sorted(set(m) - set(names))}"
@@ -416,7 +417,7 @@ def test_manifest_lineage_and_identity(full):
         ("raw", full["ref"]["content_id"])
     ]
     assert m["rights"] == L.RAW.RIGHTS_OK
-    assert m["contract_version"] == 2  # 계약 판 2(D2-0223)
+    assert m["contract_version"] == 3  # 계약 판 3(명령 digits 추가 — convert 출력 규칙은 판 2 와 같음)
     ev = m["producer"]["engine_versions"] or {}
     assert m["producer"]["engine"] == "fake" and ev.get("fake") == "fake-1", m["producer"]
 

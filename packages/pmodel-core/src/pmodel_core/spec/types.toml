@@ -231,8 +231,63 @@ requires = [
 [types.clean_text_jsonl.enums]    # labels.enums 가 쓰는 닫힌 목록(정본, 생산자 계약 판 1 — D2-0177). 값을 늘리면 생산자 contract_version 을 올림. D2-0247 은 생산자 사유 값 하나를 더하면서 판을 올리지 않음 — 골든 fixture 의 서식은 이미 empty_body 라 산출 바이트가 같고 PR-11 content_id 를 지키려
 relevance_tier = ["A", "B", "C", "X", "U"]          # U = 미판정(판정 규칙 없음 — 생산자 판 1). A·B·C·X 의 뜻은 설계 §4 prep 행·§5.4
 quality_bucket = ["low", "mid", "high", "unjudged"] # unjudged = 품질 구간을 재지 않음(생산자 판 1)
-exclude_reason = ["empty_body", "body_in_attachment", "annex_form"]   # 상류 text_jsonl 사유 + 생산자(prep)가 더한 사유(D2-0247 — 뜻은 생산자 계약). 문서는 남김
+exclude_reason = ["empty_body", "body_in_attachment", "annex_form", "conversion_error", "conversion_timeout", "encrypted", "ocr_only", "near_empty", "excluded_from_train", "conversion_loss", "jamo_unrestored", "regrouped", "license_not_allowed"]   # 상류 text_jsonl 사유 + 생산자(prep)가 더한 사유(D2-0247, 판 2 — prep.md §17.18 1). 뜻은 생산자 계약 판 2(prep.md §17.4). 문서는 남김. mask_tag_dense 는 사람 결정 D2-0327 ⑤ 로 넣지 않음
 page_role = ["body", "cover", "toc", "references", "english_abstract", "header_footer", "form", "blank"]   # 쪽 없는 원천은 page_spans = [] 라 쓰이지 않음
+
+# ───────────────────────────── 쪽 숫자 재현율(pdf2md digits — 정제 판 2 가 받음) ─────────────────────────────
+
+[types.page_digits_jsonl]
+status = "v1-draft"   # 생산자 pdf2md 명령 digits(계약 판 3 — prep.md §17.21). 정제(prep 판 2)가 `table_digit_check` 원천에서 control 입력으로 받음. 판정은 소비자(정제) 몫 — 이 타입에 판정 없음
+provenance_class = "derived"
+summary = "변환(md_docs)의 쪽마다 원 PDF 글자층과 견준 숫자 재현율 — 판정 없음. 글자층이 같은 이웃 쪽은 한 묶음(group)으로 합쳐 한 번 잰 값"
+files = ["documents/shard_{idx:06d}.jsonl.zst"]
+record = "{id, md_content_id, pages[{page, group, layer_digits, out_digits, recall}]}"
+offset_unit = "codepoint"
+# id = md 문서 id(md_docs 레코드의 id). md_content_id = 이 산출이 견준 md 산출물의 content_id(소비자가 자기 md 입력과 같은지 봄).
+# pages[].group = 글자층이 글자까지 같은 이웃 쪽의 묶음 번호(같으면 같은 값 — 같은 묶음의 쪽은 recall 도 같음), layer_digits·out_digits = 그 쪽 숫자 개수(묶음이면 묶음 합),
+# recall = 묶음 단위 재현율(0~1) | null(글자층 숫자가 생산자 문턱 미만 — 판단 안 함). 쪽 번호는 md_docs.page_map[].page 와 같은 기준.
+checks = [
+  "layout.documents_shards",      # documents/shard_{idx:06d}.jsonl.zst 만, idx 연속(문서 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "record.required_fields",       # id·md_content_id 비지 않은 str, pages 목록의 원소마다 page·group int ≥ 1, layer_digits·out_digits int ≥ 0, recall 0~1 의 수 | null
+  "record.id_unique",
+  "record.order_by_id",           # 문서 순서 = id 코드포인트 오름차순
+  "digits.pages_in_map",          # pages[].page ⊆ 그 md 문서 page_map 의 쪽(md 산출물을 함께 읽는 생산자 검사 — 소비자는 requires 의 md_matches)
+]
+requires = [
+  "digits.md_matches",            # 소비자(prep): md_content_id = 소비자가 받은 md 입력의 content_id(다르면 거부 — 다른 판 md 의 숫자를 붙이지 않게)
+]
+
+# ───────────────────────────── 정제 표시 겹(prep cross — 정제 판 2) ─────────────────────────────
+
+[types.clean_marks]
+status = "v1-draft"   # 생산자 prep 명령 cross(계약 판 2 — prep.md §17.2·§17.13.4). 원천별 정제 산출(clean_text_jsonl)을 다시 쓰지 않고 가로지르는 표시만 냄 — 중복·평가 겹침·학습 QA 위생
+provenance_class = "derived"
+summary = "표시 겹 — 정제 산출 문서와 학습 쪽 QA 기록 단위마다 중복 묶음·평가 문항 겹침·위생 실패 표시. 표시가 없는 단위는 줄이 없음(희소). 글 칸을 싣지 않음"
+files = ["marks.json", "marks/shard_{idx:06d}.jsonl.zst"]
+record = "{id, unit, source, input, dup{kind, cluster, rep_id, jaccard, of_reserved} | null, eval{kind, spans[{field?, start, end}], eval_refs[]} | null, flags[], hygiene{<칸>: n} | null}"
+offset_unit = "codepoint"
+# marks.json = {rules{near_dup{...}, eval_overlap{min_chars, citation_doc_count_over, citation_editions, stem_jaccard_min, norm}, compare_text{surrogate_placeholder}, qa_hygiene{gate_rule}}, inputs[{role, content_id, source}], counts{...}}.
+# unit = doc(정제 산출 문서) | record(학습 쪽 QA 기록). input = 그 단위를 읽은 입력 산출물의 content_id. 표시가 하나도 없는 단위는 줄이 없음 — 소비자는 inputs 에 그 산출물이 있는지로
+# 「검사했으나 표시 없음」과 「검사하지 않음」을 가름. spans 의 start·end 는 학습 쪽 글의 코드포인트 반열린 구간(원래 글 좌표 — 겹친 글자 자체는 싣지 않음).
+checks = [
+  "layout.marks_shards",          # marks.json 과 marks/shard_{idx:06d}.jsonl.zst 만, idx 연속(표시 줄 0 개면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "entry.required_fields",        # record 키가 모두 있고 enums 의 unit·dup.kind·eval.kind·flags·hygiene 칸이 닫힌 목록 안
+  "entry.order_by_id",            # 줄 순서 = id 코드포인트 오름차순, id 중복 없음
+  "marks.header",                 # marks.json 의 키·inputs·counts 가 있고 counts 의 줄 수 합 = 실제 줄 수
+  "marks.hygiene_on_records",     # hygiene 은 unit = record 줄에만, flags 의 hygiene_fail ⇔ hygiene 이 비지 않음
+]
+requires = [
+  "marks.inputs_cover",           # 소비자(mix·derive): 자기가 받은 정제 산출·qa 가 marks.json.inputs 에 있음
+]
+
+[types.clean_marks.enums]
+unit = ["doc", "record"]
+dup_kind = ["exact", "near"]
+eval_kind = ["item", "item_answer", "passage"]
+flags = ["labeler_instruction", "hygiene_fail", "mask_tag"]
+hygiene_class = ["char", "symbol", "jamo", "markup", "space"]
 
 [types.synthetic_text_jsonl]
 status = "placeholder"
@@ -243,7 +298,7 @@ summary = "+ generator{checkpoint, prompt_hash}, fact_check"
 # ───────────────────────────── QA 기록 (원천이 배포한 질문·답·라벨, D2-0060·0061) ─────────────────────────────
 #
 # 원칙: 생산자(ingest)는 QA 를 해석하지 않고 있는 그대로 구조화합니다. 원천 필드는 metadata.src 에 원래 이름으로 두고,
-# 종류·지문 관계·split·생성 출처는 닫힌 목록으로 분류만 합니다. 품질 판단·제외는 prep(clean_qa_jsonl), 과제로 바꾸는 일은
+# 종류·지문 관계·split·생성 출처는 닫힌 목록으로 분류만 합니다. 위생 표시는 prep `cross` 의 clean_marks(판 2 — prep.md §17.7.1), 나머지 품질 판정은 미정, 과제로 바꾸는 일은
 # derive 입니다(문서 쪽과 같은 역할 분담). 지문은 text_jsonl 문서로 한 벌만 두고 QA 기록은 doc_ref 로 가리킵니다 —
 # 그래서 Q·A 문자열은 CPT 본문에 들어가지 않습니다(D2-0052). 원천 고유 어휘(필드 이름·하위 이름·kind 대응)는 여기가 아니라
 # 생산 도구 계약(docs/tools/ingest.md)과 sources.toml 에 둡니다(spine 은 분야 중립).

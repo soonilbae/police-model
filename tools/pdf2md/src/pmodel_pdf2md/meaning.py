@@ -47,6 +47,13 @@ def from_tool_toml(text: str) -> dict[str, Any]:
     return {"값의_뜻": pre, "names": names}
 
 
+def subset(keep: Any = None, drop: Any = ()) -> dict[str, Any]:
+    """MEASURES_MEANING 의 부분 — keep 이 있으면 그 이름만, drop 은 뺌(명령마다 measure 이름 집합이 달라서: convert 는 digits 전용 이름을 뺀 판 2 와 같은 집합)."""
+    names = MEASURES_MEANING["names"]
+    use = [n for n in names if (keep is None or n in keep) and n not in drop]
+    return {"값의_뜻": MEASURES_MEANING["값의_뜻"], "names": {n: names[n] for n in use}}
+
+
 MEASURES_MEANING: dict[str, Any] = {
     "값의_뜻": ["이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6"],
     "names": {
@@ -83,5 +90,6 @@ MEASURES_MEANING: dict[str, Any] = {
         "pdf2md.wall_seconds": "",
         "pdf2md.peak_rss_mb": "최대 상주 메모리(MB) = 본 프로세스 + 잴 때까지 끝나 거둔 하위 프로세스(문서 풀 일꾼 등) 가운데 가장 큰 하나의 ru_maxrss 합. 엔진 프로세스가 살아 있을 때 재므로 엔진(GPU 추론) 메모리는 들지 않음, 동시 일꾼의 합도 아님. 동시 일꾼 수는 logs/run_context.json 의 params_ignored(document_pool_workers·max_concurrent_documents). 메모리 외삽 규칙은 별건(H12)",
         "pdf2md.gpu_seconds": "",
+        "pdf2md.digits": "판 3 — digits 명령의 산출에만 있음(convert 산출의 measure 집합은 판 2 와 같음): {min_digits, docs{in_md, selected, written, ok, no_page_map, layer_unreadable, source_changed}, pages{total, recall_measured, recall_null_below_min_digits, layer_read_errors}, groups{count, merged_groups, merged_pages}, recall_hist{고정 구간 다섯}, meaning{칸 뜻}}. 쪽 지도가 없는 문서·원 PDF 를 못 연 문서는 pages = [] 로 남고 여기서 갈라 셈(「없음」은 0 이 아님). digits 산출의 measure 는 이것과 pdf2md.sample·extrapolated_full·wall_seconds·peak_rss_mb 뿐",
     },
 }  # GENERATED

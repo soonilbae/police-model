@@ -47,6 +47,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다",
     },
+    "input_invalid": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력 산출물끼리 맞지 않습니다(메시지에 어느 것인지 있음). 명령 digits: ① md 산출물의 raw 부모가 받은 raw 와 다름 — 레시피 consumes 의 md 와 raw 를 같은 원천의 것으로 맞춥니다 ② md 문서의 원본 행이 raw 원본 파일 목록에 없음 — md 를 만든 때와 다른 원본 파일 목록입니다 ③ md 가 파일럿 방식 산출물이라 raw 부모가 없음 — 보통 방식(convert_pdf)의 산출물을 씁니다. 산출물은 고치지 않습니다",
+    },
     "upstream_revoked": {
         "class": "input",
         "exit": 2,

@@ -52,6 +52,10 @@ convert:
     police_whitepaper: null
     police_offense_directive: null
     police_journal: null
+  pdf_digits:                  # 쪽 숫자 재현율(pdf2md 명령 digits — 정제 표 숫자 판정의 재료, docs/tools/prep.md §17.5.3·§17.21, pdf2md.md §14.4). 판정 기준값은 정제 쪽 clean.table_rules.digit_recall_min
+    min_digits: 15             # [설계 값] 글자층(변환과 같은 정의 — 보이는 글자·쪽 상자 안) 숫자가 이보다 적은 쪽은 재현율을 재지 않음(recall = null — 정제가 판정하지 않고 셈만).
+                               #   숫자 몇 개뿐인 쪽은 하나만 빠져도 비율이 크게 흔들림[추론]. 15 = 조사 회차가 잰 범위(docs/research/2026-11-01_cleaning-source-forms.md §3.4 「숫자가 15자 이상」 — 최적값을 잰 것은 아님). 낮추면 판정받는 쪽이 늘고, 높이면 숫자 적은 표가 판정 밖으로 빠짐.
+                               #   바꾸면 쪽 숫자 산출(convert_digits)만 다시 돎(CPU — 변환은 다시 돌지 않음). 읽는 쪽: recipe.yaml convert_digits 의 여섯 run(파라미터 min_digits)
   hwp_engine: rhwp             # 한글 문서(HWP·HWPX·HML) 변환 엔진. 이 판은 rhwp 만(다른 값은 도구가 거부). 근거 D2-0017. 읽는 쪽: hwp2md 파라미터 engine
   respace: auto                # 띄어쓰기 소실 쪽만 기하 재추출. auto | always | off. 근거 D2-0024. 읽는 도구: pdf2md
   spacing_word_len:            # ★ 새 키(2026-10-23 pdf2md 계약, D2-0174 ⑬ — 사람 결정 D2-0198 ④: 4.5 유지, 줄 경계 공백 수정 뒤 파일럿으로 재확인): 띄어쓰기 소실 쪽 판정 기준 = 쪽의 한글 어절 평균 길이(단위: 음절 수 — 어절이 충분한 쪽만, 그 수는 도구 상수).

@@ -23,7 +23,56 @@ T = "tools/pdf2md/tests/"
 CONV = T + "test_pdf2md_convert_te.py"
 SLOW = T + "test_pdf2md_slow_te.py"
 
-# (이름, 바꿀 파일, 옛 글, 새 글, 대상 시험 노드 id[, 덧붙일 바꿈 [(파일, 옛 글, 새 글)]])
+#: 덧붙임 변이(2026-11-02 — merge.py 의 줄 글자가 바뀌어 앵커가 사라지던 문제): 제품 파일 끝에 함수를 덧붙여 같은 이름을 다시 정의한다.
+#: 파이썬 모듈 전역은 호출 때 찾으므로 덧붙인 정의가 쓰인다. 앵커는 함수 이름(`_compose`·`merge_page`)뿐 — 본문 줄이 바뀌어도 대조가 살아 있다.
+LINEENDS_APPEND = """
+
+_compose_real = _compose
+
+
+def _compose(out, lines, owners, chars, *, keep_engine_none=False):  # 음성 대조: 줄끝 자리마다 엔진 공백을 끼움
+    r = _compose_real(out, lines, owners, chars, keep_engine_none=keep_engine_none)
+    t = r.text
+    for e in sorted(r.line_ends, reverse=True):
+        if e < len(t) and not t[e].isspace():
+            t = t[:e] + " " + t[e:]
+    r.text = t
+    return r
+"""
+
+SPACE_AFTER_LOST_APPEND = """
+
+_merge_page_real = merge_page
+
+
+def merge_page(*a, **k):  # 음성 대조: 병합이 쓰는 normalize_layer 만 줄끝 공백(space_after)을 잃게 함(사후 검사가 쓰는 원본은 그대로)
+    global normalize_layer
+    real = normalize_layer
+
+    def lossy(layer):
+        v = real(layer)
+        for c in v.chars:
+            c.space_after = False
+        return v
+
+    normalize_layer = lossy
+    try:
+        return _merge_page_real(*a, **k)
+    finally:
+        normalize_layer = real
+"""
+
+
+def apply_edit(src, rel, old, new):
+    """old 가 None 이면 덧붙임 변이(파일 끝에 코드를 붙임), 아니면 한 곳 바꿈(L.mutate)."""
+    if old is None:
+        p = src / "pmodel_pdf2md" / rel
+        p.write_text(p.read_text(encoding="utf-8") + new, encoding="utf-8")
+    else:
+        L.mutate(src, rel, old, new)
+
+
+# (이름, 바꿀 파일, 옛 글(None = 덧붙임), 새 글, 대상 시험 노드 id[, 덧붙일 바꿈 [(파일, 옛 글, 새 글)]])
 CONTROLS = [
     (
         "S-2col: 블록을 (y, x) 로 다시 정렬",
@@ -59,8 +108,8 @@ CONTROLS = [
     (
         "S-lineends: 엔진이 끼운 줄끝 공백을 남김",
         "merge.py",
-        "                if chars[owners[prev_k]].space_after:",
-        "                if True:",
+        None,  # 덧붙임 변이: 줄 글자를 앵커로 삼지 않고 `_compose` 를 감싸 줄끝 자리마다 공백을 끼워 돌려줌(코드가 바뀌어도 앵커가 사라지지 않음)
+        LINEENDS_APPEND,
         [CONV + "::test_line_ends_recorded_and_engine_spaces_removed"],
     ),
     (
@@ -361,7 +410,7 @@ def test_negative_control(tmp_path, ctl):
     name, rel, old, new, targets, *more = ctl
     src = L.copy_src(tmp_path)
     for r_, o_, n_ in [(rel, old, new), *(more[0] if more else [])]:
-        L.mutate(src, r_, o_, n_)
+        apply_edit(src, r_, o_, n_)
     env = {**os.environ, "PDF2MD_TE_SRC": str(src), "PYTHONDONTWRITEBYTECODE": "1"}
     r = subprocess.run(
         [
@@ -511,18 +560,37 @@ def test_negative_control_spine_pilot_stage(tmp_path):
 
 
 def test_negative_control_shared_space_function_check_independent(tmp_path):
-    """판 1.7(D2-0196): 줄끝 공백 검사는 **원시 텍스트층으로 독립 판정**(병합 함수를 쓰지 않음). 병합이 공백을 기록하는 자리(normalize_layer 의
-    space_after)를 깨뜨린 사본으로 줄머리 공백 fixture 를 돌리면, 병합 출력에서 경계 공백이 사라지고 **제품 사후 검사**가 그것을 잡아
-    산출물을 내지 않아야 함(검사가 같은 함수를 쓰면 같이 깨져 통과해 버림 — 그 꼴이면 이 시험이 실패)."""
-    src = L.copy_src(tmp_path)
-    L.mutate(src, "merge.py", "            chars[-1].space_after = True", "            pass")
-    corpus, out, ref, ents = L.make_input(tmp_path, ["line_spaces"])
-    run = L.run_convert(
-        tmp_path, L.base_params(raw=ref, sample={"files": 1}), corpus=corpus, out=out, src=src
+    """판 1.7(D2-0196): 줄끝 공백 검사는 **원시 텍스트층으로 독립 판정**(병합 함수를 쓰지 않음). 병합이 공백을 기록하는 자리(space_after)를 깨뜨린
+    사본으로 줄머리 공백 fixture 를 돌리면 병합 출력에서 경계 공백이 사라지고, 독립 검사가 그것을 찾아야 함(검사가 같은 함수를 쓰면 같이 깨져 못 찾음).
+    ★ 2026-11-02 갱신: D2-0242 이후 한 문서의 줄끝 문제가 문턱 미만이면 실행을 멈추지 않고 `logs/line_end_reports.json` 의 보고로만 남는다 —
+    그래서 「산출물을 내지 않음」이 아니라 「보고(또는 심각 실패)에 독립 검사가 찾은 줄끝 공백 불일치가 있다」를 본다. 대조군(깨지 않은 사본)은 보고 0.
+    변이는 줄 글자 앵커 대신 덧붙임 방식(merge_page 를 감싸 병합 쪽 normalize_layer 만 space_after 를 잃게 함 — 사후 검사가 쓰는 원본은 그대로)."""
+    import json
+
+    def run_with(tag, mutate):
+        base = tmp_path / tag
+        base.mkdir()
+        src = L.copy_src(base)
+        if mutate:
+            apply_edit(src, "merge.py", None, SPACE_AFTER_LOST_APPEND)
+        corpus, out, ref, ents = L.make_input(base, ["line_spaces"])
+        run = L.run_convert(
+            base, L.base_params(raw=ref, sample={"files": 1}), corpus=corpus, out=out, src=src
+        )
+        items = {f.get("item") for f in (run.status or {}).get("failures") or []}
+        reports = 0
+        if run.art is not None:
+            f = run.art / "logs/line_end_reports.json"
+            reports = json.loads(f.read_text(encoding="utf-8"))["reports"] if f.is_file() else 0
+        return run, items, reports
+
+    ok_run, _, ok_reports = run_with("plain", False)
+    assert ok_run.rc == 0 and ok_reports == 0, f"깨지 않은 사본이 줄끝 공백 보고를 냄: {ok_reports}"
+    run, items, reports = run_with("lossy", True)
+    print(
+        f"[음성 대조 공용 함수] 끝 코드 {run.rc} · 실패 항목 {sorted(i for i in items if i)} · 줄끝 보고 {reports}"
     )
-    items = {f.get("item") for f in (run.status or {}).get("failures") or []}
-    print(f"[음성 대조 공용 함수] 끝 코드 {run.rc} · 실패 항목 {sorted(i for i in items if i)}")
-    assert run.rc == 1 and run.art is None, (
-        f"공백을 잃은 병합 출력이 사후 검사를 통과함(검사가 병합 함수에 기댐?):\n{run}"
+    found = reports >= 3 or "pdf2md.line_end_spaces" in items
+    assert found, (
+        f"공백을 잃은 병합 출력을 독립 검사가 못 찾음(검사가 병합 함수에 기댐?) — 보고 {reports}, 항목 {items}:\n{run}"
     )
-    assert items & {"pdf2md.line_end_spaces", "pdf2md.text_layer_only"}, items

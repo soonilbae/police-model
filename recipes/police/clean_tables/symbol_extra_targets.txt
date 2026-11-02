@@ -1,0 +1,3 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# 일반 범주(So·Sk·No)로는 대상이 아니지만 지울 글자 — 첫 판 = ※(문장부호 범주 Po 라 따로 적음, prep.md §17.3.2)
+U+203B  # ※ 참고 표지

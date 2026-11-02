@@ -10,7 +10,7 @@ from pathlib import Path
 import prep_fixture as F
 import pytest
 from pmodel_core import manifest as mf
-from pmodel_prep import checks
+from pmodel_prep import post
 from pmodel_prep.rules import exclude_reason
 from pmodel_prep.shards import read_jsonl_zst, write_jsonl_zst
 
@@ -33,7 +33,11 @@ def test_three_sources_complete_and_postcheck_standalone(world):
         m = mf.read_manifest(d)
         assert m["type"] == "clean_text_jsonl" and m["provenance_class"] == "human"
         assert {p["role"] for p in m["parents"]} == {"text", "registry"}
-        assert checks.postcheck(d) == [], s
+        by_role = {p["role"]: p["content_id"] for p in m["parents"]}
+        assert by_role == {"text": world.texts[s][1], "registry": world.reg_cid}
+        # 권리는 text 입력의 권리 그대로(정제가 권리를 넓히거나 줄이지 않음)
+        assert m["rights"] == mf.read_manifest(world.texts[s][0])["rights"]
+        assert post.postcheck(d) == [], s
 
 
 def test_pr03_docs_ids_order_metadata_and_exclusions(world):
@@ -51,7 +55,10 @@ def test_pr03_docs_ids_order_metadata_and_exclusions(world):
     led = json.loads((_art(world, world.results["law"][1]) / "measures.json").read_text())[
         "prep.ledger"
     ]
-    assert led["in"] == led["out"] and led["dropped"] == {}
+    assert led["in"] == led["out"] and led["dropped"] == {
+        "empty_input_body": 0,
+        "empty_body_after_clean": 0,
+    }  # 두 키는 0 이어도 언제나 적음(§17.15)
 
 
 def test_pr04_labels_unjudged(world):
@@ -69,22 +76,13 @@ def test_fixture_numbers(world):
         s: json.loads((_art(world, world.results[s][1]) / "measures.json").read_text())
         for s in world.results
     }
-    assert m["law"]["prep.box_tables"] == {
-        "candidates": 4,
-        "normalized": 1,
-        "kept": {
-            "irregular_columns": 1,
-            "single_column": 0,
-            "no_row_border": 0,
-            "nested_box": 0,
-            "multiline_cell": 2,
-            "config_keep": 0,
-        },
-    }
-    assert (
-        m["admrul"]["prep.box_tables"]["normalized"] == 3
-        and m["admrul"]["prep.box_tables"]["kept"]["irregular_columns"] == 1
-    )
+    # 판 1 의 수치를 판 2 규칙(PR-26)으로 옮긴 값: 판 1 의 normalized 1 + 여러 줄 칸 2 → 이제 모두 GFM(box_gfm 3),
+    # 칸 수가 들쭉날쭉한 표 1 → 괘선만 지우고 칸 글 줄로(box_flattened 1). 코드 블록으로 남긴 표(box_kept)는 0.
+    law_t = m["law"]["prep.tables_by_outcome_tables"]
+    assert (law_t["box_gfm"], law_t["box_flattened"], law_t["box_kept"]) == (3, 1, 0)
+    assert sum(law_t.values()) == 4  # 판 1 후보 4 = 표 4 개 모두 어느 갈래로든 셈
+    adm_t = m["admrul"]["prep.tables_by_outcome_tables"]
+    assert (adm_t["box_gfm"], adm_t["box_flattened"], adm_t["box_kept"]) == (3, 1, 0)
     pii = m["precedent"]["prep.pii"]
     assert (pii["resident_id"], pii["phone"], pii["email"]) == (1, 1, 1)
     assert (
@@ -113,22 +111,47 @@ def test_pr05_registry_missing_is_input_missing(fresh):
     )
 
 
-def test_registry_of_other_source_or_version_is_input_invalid(fresh):
+def test_registry_without_this_source_passes_with_zero_reserved(fresh):
+    """PR-30: 연구용 목록에 이 원천이 없으면 보존 0 으로 통과(판 1 의 `inputs.registry_covers_source` 거부는 없어짐, prep.md §17.1.4)."""
     w = fresh(sources=("law", "precedent"))
     reg2, _ = F.make_registry(w.out, {"precedent": w.texts["precedent"]}, name="other-registry")
-    p = w.params("law", registry=F.ref(w.out, reg2, "art://pbench/other-registry@v1"))
-    rc, st, _err = F.run_prep(w.out, w.root / "runs/x", p, name="law-clean")
+    rc, st, err = w.run("law", registry=F.ref(w.out, reg2, "art://pbench/other-registry@v1"))
+    assert rc == 0, err
+    meas = json.loads((w.out / st["clean"] / "measures.json").read_text())
+    assert meas["prep.registry_has_source"] is False
+    assert meas["prep.reserved_docs"] == {"reserved_doc": 0, "reserved_item": 0}
+
+
+def test_registry_of_other_lineage_is_input_invalid(fresh):
+    """원천 목록에 law 가 적혀 있는데 그 목록의 입력 산출물이 이 입력(또는 같은 raw 부모)이 아니면 `inputs.registry_lineage` → input_invalid."""
+    w = fresh(sources=("law", "precedent"))
+    reg2, _ = F.make_registry(
+        w.out,
+        {"precedent": w.texts["precedent"]},
+        sources=["law", "precedent"],
+        name="other-lineage",
+    )
+    rc, st, _err = w.run(
+        "law", limit=100000, registry=F.ref(w.out, reg2, "art://pbench/other-lineage@v1")
+    )
     assert rc == 2 and st["error_type"] == "input_invalid"
-    items = {f["item"] for f in st["failures"]}
-    assert items == {"inputs.registry_covers_source"}
+    assert {f["item"] for f in st["failures"]} == {"inputs.registry_lineage"}
 
 
-def test_rights_store_denied(fresh):
+def test_rights_store_and_train_denied(fresh):
+    """PR-30: store 가 deny 이거나 train 이 deny 면 `rights_action_denied`(정제는 학습 경로라 학습 금지 원천을 받지 않음, §17.1.1). 둘 다 allow 면 통과."""
     w = fresh(sources=("synth_denied",), denied_rights={"download": "allow"})
     rc, st, _err = w.run("synth_denied")
     assert rc == 2 and st["error_type"] == "rights_action_denied"
-    w2 = fresh(sources=("synth_denied",))  # 같은 입력에 store = allow → 통과(원인 확인)
-    rc2, st2, err2 = w2.run("synth_denied")
+    w1 = fresh(sources=("synth_denied",), denied_rights={"download": "allow", "store": "allow"})
+    rc1, st1, _ = w1.run("synth_denied")  # store 는 되지만 train 이 적히지 않음 = deny
+    assert rc1 == 2 and st1["error_type"] == "rights_action_denied"
+    assert any(f["item"] == "rights.train_allowed" for f in st1["failures"])
+    w2 = fresh(
+        sources=("synth_denied",),
+        denied_rights={"download": "allow", "store": "allow", "train": "allow"},
+    )
+    rc2, st2, err2 = w2.run("synth_denied")  # 같은 입력에 train = allow → 통과(원인 확인)
     assert rc2 == 0, err2
 
 
@@ -168,13 +191,48 @@ def test_pr07_limit_includes_registry_units_of_sample_registry(fresh):
     assert rc3 == 2 and st3["error_type"] == "input_is_sample"
 
 
+def test_pr07_sample_units_are_first_n_by_unit_key_hash(fresh):
+    """PR-07/§9: 전체 registry 면 단위 열쇠(법령키·판례정보일련번호) 해시 순 앞 N 단위의 문서만 — 해시는 sha256("sample:" + 열쇠)."""
+    import hashlib  # noqa: PLC0415
+
+    w = fresh(sources=("law", "precedent"))
+    key_of = {
+        "law": lambda d: d["metadata"]["src"]["법령키"],
+        "precedent": lambda d: str(d["metadata"]["src"]["판례정보일련번호"]),
+    }
+    for src in ("law", "precedent"):
+        in_docs = [
+            r
+            for p in sorted((w.texts[src][0] / "documents").glob("*.zst"))
+            for r in read_jsonl_zst(p)
+        ]
+        first = sorted(
+            {key_of[src](d) for d in in_docs},
+            key=lambda k: hashlib.sha256(f"sample:{k}".encode()).hexdigest(),
+        )[0]
+        want = {d["id"] for d in in_docs if key_of[src](d) == first}
+        rc, st, err = w.run(src, limit=1, run=f"s-{src}")
+        assert rc == 0, err
+        got = {r["id"] for r in _docs(w.out / st["clean"])}
+        # registry 단위(판 1 표본 registry 가 아닌 전체)는 더하지 않으므로 앞 1 단위만
+        assert got == want, (src, sorted(got ^ want))
+
+
 def test_kill_and_resume(fresh, world):
     w = fresh()
-    rc, st, _err = w.run("law", env={"PMODEL_PREP_BREAK": "crash_after_shards:1"})
+    rcs, sst, errs = w.run("law", limit=100000)  # 표본(전체 실행 승인의 근거)
+    assert rcs == 0, errs
+    appr = {"approve": False, "full_run_approval": f"D2-0001@{(w.out / sst['clean']).name}"}
+    before = set((w.out / "prep").glob("*/*/manifest.json"))
+    rc, st, _err = w.run(
+        "law", run="crash", env={"PMODEL_PREP_BREAK": "crash_after_shards:1"}, **appr
+    )
     assert rc == 75 and st is None
-    assert not (w.out / "prep").exists() or not list((w.out / "prep").glob("*/*/manifest.json"))
+    assert (
+        set((w.out / "prep").glob("*/*/manifest.json")) == before
+    )  # 죽은 실행은 manifest 를 남기지 않음
     assert list((w.out / "_partial").glob("*/clean/shard_000000.receipt.json"))
-    rc2, st2, err2 = w.run("law", run="resume")
+    rc2, st2, err2 = w.run("law", run="resume", **appr)
     assert rc2 == 0, err2
     m = mf.read_manifest(w.out / st2["clean"])
     assert m["resumed_from"] is not None
@@ -214,7 +272,7 @@ def _tampered(world, source: str, edit) -> list[tuple[str, str]]:
     recs = list(read_jsonl_zst(shard))
     recs = edit(recs)
     write_jsonl_zst(shard, recs)
-    return checks.postcheck(dst, out=world.out)
+    return post.postcheck(dst, out=world.out)
 
 
 def _names(probs) -> set[str]:
@@ -223,55 +281,46 @@ def _names(probs) -> set[str]:
 
 def test_negative_deleted_doc(world):
     probs = _tampered(world, "law", lambda rs: rs[1:])
-    assert "prep.docs_preserved" in _names(probs)
+    assert "prep.docs_accounted" in _names(probs)
 
 
 def test_negative_merged_table_converted(world):
+    """칸 수가 들쭉날쭉한 괘선 표(조건 밖)는 칸 글 줄로 평평해져야 한다(PR-26) — GFM 으로 바꿔 낸 산출물을 postcheck 가 잡는다."""
+
     def edit(rs):
+        n = 0
         for r in rs:
             if r["id"] == "law:9900022025020199002:annex:별표:000200E":
-                o, c, _ = __import__("pmodel_prep.textrules", fromlist=["x"]).box_blocks(r["text"])[
-                    0
-                ]
-                lines = r["text"].split("\n")
-                r["text"] = "\n".join(
-                    lines[:o]
-                    + [
-                        "| 구분 | 대상 | 기간 |",
-                        "| --- | --- | --- |",
-                        "| 정기 점검(전 시설) |  | 매년 |",
-                    ]
-                    + lines[c + 1 :]
+                assert "구분 대상 기간" in r["text"]
+                r["text"] = r["text"].replace(
+                    "구분 대상 기간\n정기 점검(전 시설) 매년",
+                    "| 구분 | 대상 | 기간 |\n| --- | --- | --- |\n| 정기 점검(전 시설) |  | 매년 |",
                 )
+                n += 1
+        assert n == 1
         return rs
 
     probs = _tampered(world, "law", edit)
-    assert "prep.box_tables_recheck" in _names(probs)
+    # 다시 정제한 글과 다르면 잡힘 — 어느 이름으로 붙이는지는 구현이 문서의 pii 칸 유무로 가림(source_rules_recheck | pii_recheck)
+    assert _names(probs) & {"prep.source_rules_recheck", "prep.pii_recheck"}
 
 
 def test_negative_pr01b_multiline_joined_with_space(world):
-    """PR-01b 음성 대조: 여러 줄 칸 표를 공백으로 이어 GFM 으로 바꾼 산출물 → prep.box_tables_recheck."""
-    from pmodel_prep import textrules as tr  # noqa: PLC0415
+    """PR-01b(판 2): 여러 줄 칸은 구분 기호 「 / 」로 이어 GFM 한 줄로 — 공백으로 이어 낸 산출물을 postcheck 가 잡는다."""
 
     def edit(rs):
+        n = 0
         for r in rs:
             if r["id"] == "law:9900012025010199001:annex:별표:000100E":
-                o, c, _ = tr.box_blocks(r["text"])[0]
-                lines = r["text"].split("\n")
-                r["text"] = "\n".join(
-                    lines[:o]
-                    + [
-                        "| 위반행위 | 과태료 |",
-                        "| --- | --- |",
-                        "| 신고 지연 | 10만원 |",
-                        "| 기록 누락 (반복) | 20만원 |",
-                    ]
-                    + lines[c + 1 :]
-                )
+                assert "기록 누락 / (반복)" in r["text"]
+                r["text"] = r["text"].replace("기록 누락 / (반복)", "기록 누락 (반복)")
+                n += 1
+        assert n == 1
         return rs
 
     probs = _tampered(world, "law", edit)
-    assert "prep.box_tables_recheck" in _names(probs)
+    # 다시 정제한 글과 다르면 잡힘 — 어느 이름으로 붙이는지는 구현이 문서의 pii 칸 유무로 가림(source_rules_recheck | pii_recheck)
+    assert _names(probs) & {"prep.source_rules_recheck", "prep.pii_recheck"}
 
 
 def test_negative_case_number_masked(world):
@@ -314,5 +363,5 @@ def test_negative_ledger_cell_changed(world, key):
     src = _art(world, world.results["law"][1])
     meas = json.loads((src / "measures.json").read_text())
     meas[key]["out"] -= 1
-    probs = checks.postcheck(src, measures=meas)
+    probs = post.postcheck(src, measures=meas)
     assert "prep.ledger_closure" in _names(probs)

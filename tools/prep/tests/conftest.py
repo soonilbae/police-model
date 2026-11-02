@@ -36,15 +36,22 @@ class World:
         run: str | None = None,
         env=None,
         precheck_only=False,
+        approve: bool = True,
         **over,
     ):
+        """정제 한 번. 판 2 는 전체 실행이 같은 파라미터의 표본 승인(`full_run_approval`)을 요구하므로(prep.md §17.2),
+        limit 없이 부르면 먼저 전부 담는 표본(limit=100000)을 돌려 그 id12 로 승인 값을 채운 뒤 전체를 돌린다
+        (표본은 env 를 받지 않음 — 죽기 손잡이는 전체 실행에만). approve=False 면 승인 없이 곧장(승인 거부 시험용)."""
+        nm = name or f"{source.replace('_', '-')}-clean"
+        rd = self.root / "runs" / (run or source)
+        if over.get("limit") is None and not precheck_only and approve:
+            sp = {**self.params(source, **over), "limit": 100000}
+            rc, st, err = F.run_prep(self.out, rd.with_name(rd.name + "-sample"), sp, name=nm)
+            if rc != 0 or st is None:
+                return rc, st, err
+            over = {**over, "full_run_approval": f"D2-0001@{(self.out / st['clean']).name}"}
         return F.run_prep(
-            self.out,
-            self.root / "runs" / (run or source),
-            self.params(source, **over),
-            name=name or f"{source.replace('_', '-')}-clean",
-            env=env,
-            precheck_only=precheck_only,
+            self.out, rd, self.params(source, **over), name=nm, env=env, precheck_only=precheck_only
         )
 
 

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -101,10 +102,11 @@ def test_pr08_negative_ratio_times_everything_is_caught(world, tmp_path):
 
 # ───────────────────────────── PR-09 세 읽기 모두 고정 ─────────────────────────────
 
+_FIXED_SUM = 'fixed += ctx.r1_seconds + prep.sample_seconds + timing.get("r3_seconds", 0.0)'
 SEGMENTS = (
-    ("R1", "r1", "ctx.r1_seconds + r2_seconds + timing", "r2_seconds + timing"),
-    ("R2", "r2", "ctx.r1_seconds + r2_seconds + timing", "ctx.r1_seconds + timing"),
-    ("R3", "r3", 'timing.get("r3_seconds", 0.0)', "0.0"),
+    ("R1", "r1", _FIXED_SUM, 'fixed += prep.sample_seconds + timing.get("r3_seconds", 0.0)'),
+    ("R2", "r2", _FIXED_SUM, 'fixed += ctx.r1_seconds + timing.get("r3_seconds", 0.0)'),
+    ("R3", "r3", _FIXED_SUM, "fixed += ctx.r1_seconds + prep.sample_seconds"),
 )
 
 
@@ -188,14 +190,7 @@ def test_pr10_negative_reads_in_fixed_even_when_inherited_is_caught(
 ):
     src = V.mutant_src(
         tmp_path,
-        {
-            "cli.py": [
-                (
-                    "inherits = bool(inputs_sample and taken and total / taken == 1.0)",
-                    "inherits = False",
-                )
-            ]
-        },
+        {"cli.py": [("        if not inherits:\n", "        if True:\n")]},
     )
     _d, m = _run(
         world, "pr10-mut", params=_inherit_params(world, sample_reg), src=src, r1=D, r2=D, r3=D
@@ -219,40 +214,51 @@ def test_pr10_negative_always_document_by_is_caught(world, sample_reg, tmp_path)
 # ───────────────────────────── PR-11 정체성 불변 ─────────────────────────────
 
 
-def test_pr11_content_id_equals_version1_golden_and_is_reproducible(world, fresh):
+def test_pr11_content_id_reproducible_and_not_version1_golden(world, fresh):
+    """PR-11(판 2): 판 1 골든과 달라지는 것이 정상(§17.22) — 같은 입력·설정은 다른 임시 루트에서도 같은 content_id, contract_version 2."""
     d_full = world.out / world.results["law"][1]["clean"]
-    assert mf.read_manifest(d_full)["content_id"] == V.GOLDEN_CONTENT_ID_FULL
+    full_cid = mf.read_manifest(d_full)["content_id"]
+    assert full_cid != V.V1_GOLDEN_CONTENT_ID_FULL
     d1, _m = _run(world, "pr11", limit=1)
     m1 = mf.read_manifest(d1)
-    assert m1["content_id"] == V.GOLDEN_CONTENT_ID_LIMIT1 and m1["contract_version"] == 1
+    assert m1["content_id"] != V.V1_GOLDEN_CONTENT_ID_LIMIT1 and m1["contract_version"] == 2
     # 다른 임시 디렉터리에서 한 번 더 — 같은 content_id
     w2 = fresh()
     rc, st, err = w2.run("law", name="law-clean-again", run="again", limit=1)
     assert rc == 0, err
-    assert mf.read_manifest(w2.out / st["clean"])["content_id"] == V.GOLDEN_CONTENT_ID_LIMIT1
+    assert mf.read_manifest(w2.out / st["clean"])["content_id"] == m1["content_id"]
+    rc, st, err = w2.run("law", name="law-clean-again", run="again-full")
+    assert rc == 0, err
+    assert mf.read_manifest(w2.out / st["clean"])["content_id"] == full_cid
     toml = tomllib.loads((V.REPO / "tools/prep/tool.toml").read_text(encoding="utf-8"))
-    assert toml["tool"]["contract_version"] == 1
+    assert toml["tool"]["contract_version"] == 2
 
 
 @pytest.mark.slow
 def test_pr11_negative_measurement_in_artifact_splits_content_id(world, tmp_path):
-    """음성 대조: 시간 값을 산출물 파일로 넣은 사본 → content_id 가 골든과 갈라짐."""
+    """음성 대조: 시간 값을 산출물 파일로 넣은 사본 → content_id 가 달라짐(재현성이 깨짐을 이 시험이 잡는다)."""
+    d0, _ = _run(world, "pr11-base", limit=1)
     src = V.mutant_src(
         tmp_path,
         {
             "cli.py": [
                 (
-                    'meas["prep.peak_rss_mb"] = _peak_rss_mb()\n',
-                    'meas["prep.peak_rss_mb"] = _peak_rss_mb()\n'
-                    '    (w.path / "timing.json").write_text(json.dumps({"w": meas["prep.wall_seconds"]}))\n',
+                    'meas[MS.NS + "peak_rss_mb"] = _peak_rss_mb()\n',
+                    'meas[MS.NS + "peak_rss_mb"] = _peak_rss_mb()\n'
+                    '    (w.path / "timing.json").write_text(json.dumps({"w": meas[MS.NS + "wall_seconds"]}))\n',
                 )
             ]
         },
     )
     d, _m = _run(world, "pr11-mut", limit=1, src=src)
     cid = mf.read_manifest(d)["content_id"]
-    print("음성 대조(시간을 산출물에 넣음): content_id =", cid[:30], "≠ 골든")
-    assert cid != V.GOLDEN_CONTENT_ID_LIMIT1
+    print(
+        "음성 대조(시간을 산출물에 넣음): content_id =",
+        cid[:30],
+        "≠ 기준",
+        mf.read_manifest(d0)["content_id"][:30],
+    )
+    assert cid != mf.read_manifest(d0)["content_id"]
 
 
 # ───────────────────────────── PR-12 재기록 금지 ─────────────────────────────
@@ -287,6 +293,10 @@ def _identity_problems(d: Path) -> list[str]:
             bad = [x for x in paths if x[:1] != ("prep.extrapolated_full",)]
             if bad or len(paths) != 2:
                 probs.append(f"measures.json 의 자리: {paths}")
+        elif rel == "logs/measures_meaning.json":
+            # 판 2 가 더한 「measure 이름 뜻풀이」 — 외삽 칸 모양을 글로 설명할 뿐 값이 아님(정체성 파일이 아님). 값 모양(이름: 숫자)만 막음
+            if re.search(r"fixed_(?:seconds|rss_mb)[\"']?\s*[:=]\s*[0-9]", text):
+                probs.append(f"{rel} 에 고정 몫 값이 있음")
         elif any(k in text for k in NEW_KEYS):
             probs.append(f"{rel} 에 고정 몫 이름이 있음")
     return probs

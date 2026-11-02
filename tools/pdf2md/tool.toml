@@ -4,17 +4,19 @@
 # ★ 정본의 갈래(설계 §6.2·§6.6 — ingest 와 같음)
 #   - [parameters] 의 정본은 pydantic 모델 pmodel_pdf2md.params:ConvertParams(v2, extra="forbid", frozen, 중첩까지 forbid)이고,
 #     이 표는 그 model_json_schema() 에서 **생성한 것**입니다(`python -m pmodel_pdf2md toolspec`) — 손으로 고치지 않고, 계약 문안(docs/tools/pdf2md.md §2.3)이 바뀌면
-#     모델을 고친 뒤 다시 생성합니다.
+#     모델을 고친 뒤 다시 생성합니다. 판 3: 모델 = PdfParams(ConvertParams 의 합집합 + digits 전용 md·min_digits).
 #   - cache_ignore 의 full_run_approval: 실행 전 승인 표시(결정 번호@파일럿 표본 id) — 산출물 정체와 무관, 기록은 logs/run_context.json(hwp2md 와 같음, D2-0185 ②)
 #   - 그 밖의 절은 contract-designer 가 관리하는 선언입니다. [errors].recovery 의 사본(src/.../errors.py)은 대조 시험을 둡니다.
 #   - md_docs 의 정의는 types.toml(정본 hwp2md 계약 §3) + pdf2md 제안 채택분(P-1·P-2·P-3·P-5·P-7 — 조율자 결정 D2-0178, pdf2md.md §7).
 #     P-4(공용 제어문자 검사)는 받지 않아 아래 pdf2md.no_control_chars 로 둠. 검사 목록은 이 채택으로 바뀌지 않았음(그때 contract_version 1)
+# 계약 판 3(2026-11-02, prep.md §17.21): 명령 digits 추가만 — 변환 산출 md_docs 와 그 raw 부모를 견주어 쪽마다 숫자 재현율만 재는 CPU 명령(산출 page_digits_jsonl, 판정 없음).
+#   convert 의 출력 규칙은 판 2 와 같아 호환 선언(compatible_from = 2)을 유지(기존 변환 산출은 「끝남(호환)」). 쪽 크기 불일치 고침(D2-0302 ①)은 출력이 바뀌므로 판 3 에 넣지 않음(다른 판).
 # 설명·근거는 docs/tools/pdf2md.md(운영자가 돌리는 법은 §0). 값은 레시피(recipe.yaml 의 pilot_pdf·convert_pdf 단계 → config.yaml convert.*·sources.toml).
 
 [tool]
 name = "pdf2md"
 version = "0.4.0"                     # 도구 판 = pyproject.toml·__init__.py 의 판과 같음(계약 시험이 대조). 0.4.0 = v7(D2-0242 — 줄끝 검사 심각/보고 분리). 0.3.0 = v6(D2-0240). 0.2.0 = 계약 판 2 정정(D2-0234 ⑦)
-contract_version = 2                  # 구현 상수(params.py CONTRACT_VERSION)와 같아야 함. 출력 모양·규칙·도구 상수(pdf2md.md §3 표)를 바꾸면 올림. 판 2 = D2-0223·D2-0226
+contract_version = 3                  # 구현 상수(params.py CONTRACT_VERSION)와 같아야 함. 출력 모양·규칙·도구 상수(pdf2md.md §3 표)를 바꾸면 올림. 판 2 = D2-0223·D2-0226, 판 3 = 명령 digits 추가(prep.md §17.21 — convert 출력은 판 2 와 같음)
 determinism = "nondeterministic"      # standard 등급(GPU VLM)의 결과가 같다는 근거가 아직 없음. 렌더는 결정적(시험 S-determinism).
                                       #   파일럿에서 등급마다 두 번 돌려 같으면 다음 판에서 deterministic 으로(pdf2md.md §11 ⑨)
 seeded = true                         # 파라미터 seed 를 엔진 워커에 넘김(D2-0031 ① — 비결정 도구는 seed 가 있어야 캐시 허용)
@@ -22,8 +24,8 @@ image = "pmodel/data-cpu"             # 도구 본체(쪽 판정·병합·렌더
 entry = "pmodel_pdf2md.cli:main"
 precheck = "pmodel_pdf2md.checks:precheck"
 postcheck = "pmodel_pdf2md.checks:postcheck"
-params_model = "pmodel_pdf2md.params:ConvertParams"
-commands = ["convert"]
+params_model = "pmodel_pdf2md.params:PdfParams"     # 두 명령(convert·digits)의 합집합 — 실행 검증은 명령별 모델(ConvertParams·DigitsParams). convert 는 ConvertParams 만 써서 판 2 와 같은 resolved_config 를 냄
+commands = ["convert", "digits"]      # digits = 쪽 숫자 재현율(CPU·엔진 없음 — prep.md §17.21). 입력 역할 md·raw, 산출 page_digits_jsonl
 dev_commands = ["postcheck", "toolspec", "triage", "show", "report"]   # triage = 경로 목록의 쪽·파일 판정만 출력(산출물 없음 — census 대조 시험·사람 점검용).
                                       #   show = 문서 하나의 변환 본문·원본 쪽 그림 대조, report = 파일럿 대조표(work/pdf2md-pilot/) — 둘 다 산출물(output/)을 만들지 않음(spine.md §5.21 ⑨)
 network = false                       # 엔진 감독 프로세스는 루프백만 있는 이름공간에서 돎(pdf2md.md §3.3.2)
@@ -33,7 +35,7 @@ cache_ignore = ["log_level", "full_run_approval", "sample_cap"]          # 워�
 protocol = 1                          # spine 실행 규약(spine.md §5.4)
 
 [compat]                              # spine.md §5.21 ⑦(D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. 엔진 잠금 파일 자리(작업 영역으로)·show/report 개발 명령은 출력 바이트를 바꾸지 않음 —
-                                      #   판 2 이상의 기존 md 산출물은 소스 지문이 달라도 spine 낡음 판정이 「끝남(호환)」(증거: tools/pdf2md/tests/test_pdf2md_v18_dev.py)
+                                      #   판 3(명령 digits 추가만 — convert 출력 규칙은 판 2 와 같음, prep.md §17.16 (c))도 같은 값 2 를 유지. 판 2 이상의 기존 md 산출물은 소스 지문이 달라도 spine 낡음 판정이 「끝남(호환)」(증거: tools/pdf2md/tests/test_pdf2md_v18_dev.py)
 compatible_from = 2
 
 [source]
@@ -60,6 +62,17 @@ required = false                      # 보통 방식(convert_pdf)에서는 있�
 carries_rights = true
 action = "store"                      # 변환 결과를 보관함. 목적(deploy)·poc_only 판단은 spine(spine.md §5.8)
 # 고르는 행 = triage.convert = true ∧ triage.route = "pdf2md"(D2-0065). 소비자 precheck = types.toml raw_files 의 checks ∪ requires
+# 판 3 — 명령 digits 의 입력(prep.md §17.21). raw 는 위 항목을 그대로 씀(commands 를 적지 않음 = 두 명령 모두 받음 — digits 에서는 필수: precheck inputs.md_raw_parent).
+#   md_in = 승인된(또는 같은 표본 사슬의) 변환 산출. 그 manifest parents 의 raw 가 위 raw 와 같아야 함(레시피 consumes 에 둘 다 적음 — 숨은 입력 없음, 감사 CL13).
+#   역할 이름이 md 가 아니라 md_in 인 까닭: 위 convert 의 산출 역할 md 와 같은 이름이면 spec 의 parent 검사(`from = "md"`)가 산출 쪽을 가리켜 「다른 명령의 역할」로 거부됨(㉠ 2026-11-02 load_tool).
+#   md 의 권리는 산출 digits 에 그대로 옮겨짐(숫자뿐이라 글을 담지 않지만 보수적으로 같은 상한) — parent 로 carries_rights true.
+[[consumes]]
+type = "md_docs"
+role = "md_in"
+required = true
+carries_rights = true
+action = "store"
+commands = ["digits"]
 
 # ───────────────────────────── 출력 ─────────────────────────────
 [[produces]]
@@ -67,6 +80,7 @@ type = "md_docs"
 role = "md"
 provenance_class = "human"
 parents = [{ role = "raw", from = "raw", carries_rights = true, optional = true }]   # 파일럿 방식에서는 parent 없음(권리 = source_entry 의 rights)
+commands = ["convert"]                # 판 3: 산출이 둘이 되어 명령을 가름(digits 는 아래 page_digits_jsonl 만 냄)
 postcheck = [
   # types.toml md_docs: checks ∪ requires
   "layout.documents_shards",
@@ -89,6 +103,32 @@ postcheck = [
   "pdf2md.label_rule",                # label = §3.5.3 규칙으로 다시 계산한 값
   "pdf2md.engine_identity",           # extractor·manifest engine_versions = 파라미터·precheck 가 잰 판
   "pdf2md.no_absolute_paths",         # documents·resolved_config·measures·logs(logs/run_context.json 은 뺌 — spine 실행 문맥 자리)에 이 기계의 절대경로 없음(D2-0154 ④·D2-0183 ⑫)
+  # 공통
+  "artifact.measures_present",
+  "artifact.resolved_config",
+  "artifact.files_listed",
+]
+
+# 판 3 — 명령 digits 의 산출(prep.md §17.18 3·§17.21): 쪽마다 {page, group, layer_digits, out_digits, recall} — 판정 없음(변환 원칙 C3). 정제(prep 판 2)가 control 입력(carries_rights false)으로 받음.
+[[produces]]
+type = "page_digits_jsonl"
+role = "digits"
+provenance_class = "derived"
+parents = [{ role = "md", from = "md_in", carries_rights = true }, { role = "raw", from = "raw", carries_rights = false }]
+commands = ["digits"]
+postcheck = [
+  # types.toml page_digits_jsonl: checks ∪ requires(생산자도 소비자 검사를 전수 — D2-0048)
+  "layout.documents_shards",
+  "jsonl.parse_utf8",
+  "record.required_fields",
+  "record.id_unique",
+  "record.order_by_id",
+  "digits.pages_in_map",              # 쪽 ⊆ 그 md 문서 page_map 의 쪽 + 묶음·재현율 일관(같은 묶음은 같은 값·쪽 번호가 이어짐, recall×layer_digits 가 정수 ≤ min(layer, out), null ⇔ layer_digits < 문턱)
+  "digits.md_matches",                # 소비자(prep) requires: md_content_id = 이 실행이 받은 md 산출물의 content_id
+  # 도구 고유
+  "pdf2md.digits_docs_closed",               # 레코드 id 집합 = 고른 md 문서(표본·limit 반영)
+  "pdf2md.digits_ledger_closure",            # measure pdf2md.digits 의 쪽·문서 수 = 레코드에서 다시 센 값
+  "pdf2md.no_absolute_paths",
   # 공통
   "artifact.measures_present",
   "artifact.resolved_config",
@@ -124,6 +164,11 @@ items = [
   "output.dir_writable",
   "work.cache_writable",
   "output.by_key",
+  # 판 3 — 명령 digits 의 항목(위 공통 항목 가운데 디스크·쓰기·python_deps·rights 를 같이 씀. 엔진·승인·파일럿 항목은 해당 없음)
+  "inputs.md_manifest",               # (digits) md 산출물 manifest 유효·타입 md_docs·만든 도구 pdf2md·content_id = 참조(artifact_check_failed·input_missing)
+  "inputs.md_raw_parent",             # (digits) md manifest parents 의 raw content_id = 받은 raw(input_invalid) — 같은 PDF 의 글자층과 견주려면 같은 원본
+  "inputs.docs_in_raw",               # (digits) md 문서마다 source_id 가 raw 원본 파일 목록의 행에 있음(input_invalid)
+  "inputs.docs_selected",             # (digits) 고른 문서 ≥ 1(no_rows_selected)
 ]
 not_applicable = [
   "edges",                            # 토크나이저·대화 틀 무관
@@ -163,6 +208,8 @@ seed = { type = "int", minimum = 0, default = 0 }
 sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 고른 행의 NFC 경로 sha256 순 앞 N 개 또는 ceil(p × 전체)", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p ≤ 1" }] }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "고른(표본이면 표본 안의) 행을 id 순 앞 N 개 — 배선 점검용" }
 log_level = { type = "string", enum = ["debug", "info", "warning"], default = "info" }
+md_in = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "digits: 숫자 재현율을 잴 변환 산출물 md_docs 참조(spine 이 recipe consumes.md_in 을 해석해 넣음 — 역할 이름이 md 가 아닌 까닭: convert 의 산출 역할 md 와 같은 이름이면 spec 의 parent 검사가 산출 쪽으로 읽음). 그 manifest 의 raw 부모가 `raw` 와 같아야 함. 명령 digits 에서만 읽음" }
+min_digits = { type = "int", minimum = 1, default = 15, doc = "digits: 쪽의 글자층(보이는 글자) 숫자가 이 값보다 적으면 그 쪽(묶음)의 recall = null(재현율을 판단하지 않음 — 「0」이 아님). 기본 15(조사 §3.4 의 표 쪽 숫자 문턱 — 설계 값). 명령 digits 에서만 읽음" }
 
 # ───────────────────────────── measures ─────────────────────────────
 # 이름 접두 pdf2md.(도구 이름). 도구는 판정하지 않음(C3). 꼴은 pdf2md.md §2.6
@@ -201,6 +248,7 @@ names = [
   "pdf2md.wall_seconds",
   "pdf2md.peak_rss_mb",               # 최대 상주 메모리(MB) = 본 프로세스 + 잴 때까지 끝나 거둔 하위 프로세스(문서 풀 일꾼 등) 가운데 가장 큰 하나의 ru_maxrss 합. 엔진 프로세스가 살아 있을 때 재므로 엔진(GPU 추론) 메모리는 들지 않음, 동시 일꾼의 합도 아님. 동시 일꾼 수는 logs/run_context.json 의 params_ignored(document_pool_workers·max_concurrent_documents). 메모리 외삽 규칙은 별건(H12)
   "pdf2md.gpu_seconds",
+  "pdf2md.digits",                    # 판 3 — digits 명령의 산출에만 있음(convert 산출의 measure 집합은 판 2 와 같음): {min_digits, docs{in_md, selected, written, ok, no_page_map, layer_unreadable, source_changed}, pages{total, recall_measured, recall_null_below_min_digits, layer_read_errors}, groups{count, merged_groups, merged_pages}, recall_hist{고정 구간 다섯}, meaning{칸 뜻}}. 쪽 지도가 없는 문서·원 PDF 를 못 연 문서는 pages = [] 로 남고 여기서 갈라 셈(「없음」은 0 이 아님). digits 산출의 measure 는 이것과 pdf2md.sample·extrapolated_full·wall_seconds·peak_rss_mb 뿐
 ]
 
 # ───────────────────────────── 오류 ─────────────────────────────
@@ -213,6 +261,7 @@ no_rows_selected = { class = "input", exit = 2, recovery = "입력 원본 파일
 input_route_format = { class = "input", exit = 2, recovery = "PDF 변환으로 배정된 행 가운데 PDF·그림이 아닌 형식이 있거나 제외 표시가 붙은 행이 있습니다 — 입력 산출물을 만든 ingest 의 경로 배정 결함입니다. 그 원본 파일 목록의 status.json 과 함께 도구 관리자에게 알립니다(저장소 이슈)" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물 또는 그 원천 파일이 이 기계에 없습니다. 원본 파일 목록이 아직 없으면 먼저 `pmodel run register --run <원천>` 으로 만듭니다(그 원천의 등록 어댑터가 있어야 함 — 없으면 파일럿 방식 `pmodel run pilot_pdf`). 있는데도 못 찾으면 recipe.yaml 의 consumes 참조와 pmodel.toml 의 corpus_dir·output_dir 를, 원천 파일을 다른 기계에서 옮겨 왔다면 같은 상대경로에 두었는지 봅니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--sample`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 원천 단계를 `--sample` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 같은 `--sample` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물끼리 맞지 않습니다(메시지에 어느 것인지 있음). 명령 digits: ① md 산출물의 raw 부모가 받은 raw 와 다름 — 레시피 consumes 의 md 와 raw 를 같은 원천의 것으로 맞춥니다 ② md 문서의 원본 행이 raw 원본 파일 목록에 없음 — md 를 만든 때와 다른 원본 파일 목록입니다 ③ md 가 파일럿 방식 산출물이라 raw 부모가 없음 — 보통 방식(convert_pdf)의 산출물을 씁니다. 산출물은 고치지 않습니다" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력 산출물이 철회되었거나 은퇴했습니다. `pmodel show` 로 그 산출물의 상태를 보고, 새 원본 파일 목록을 만들어 승인한 뒤 다시 돌립니다" }
 rights_store_denied = { class = "rights", exit = 2, recovery = "입력 산출물의 권리에 보관(store)이 허용되지 않았습니다. 레시피(--recipe 로 준 디렉터리)의 sources.toml 에서 그 원천 항목의 store 값을 확인합니다 — 값은 사람이 정하는 권리 결정이고 근거(basis)에 결정 번호를 적습니다" }
 env_missing_dependency = { class = "environment", exit = 2, recovery = "pypdfium2·zstandard·pydantic 을 불러오지 못했거나 pypdfium2 판이 엔진 환경 lock(containers/extract-gpu/uv.lock)과 다릅니다. 저장소 루트에서 `uv sync` 로 data-cpu 환경을 다시 설치합니다(설치를 한 번에 하는 `pmodel setup` 은 아직 없음)" }

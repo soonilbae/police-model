@@ -53,3 +53,8 @@
 - [feedback_config_value_frozen_by_split_test.md](feedback_config_value_frozen_by_split_test.md) — config 값 변경은 열쇠·status 불변이어도 cf1 시험(HEAD 단일 config 값 대조)이 막음 — 먼저 돌릴 것
 - [feedback_closure_edge_and_wiring_traps.md](feedback_closure_edge_and_wiring_traps.md) — 간선 추가·배선: 이음≠단위 열쇠, 사유 새 이름 금지, 재지 않는 칸 null, 승인 잠금은 derivation_key, 미승인 ref 하나=단계 막힘
 - [feedback_dictated_text_vs_ledger_tail.md](feedback_dictated_text_vs_ledger_tail.md) — 지시받은 상태 문구도 장부 끝 행·pmodel status 보다 늦을 수 있음 — 끝 행까지 보고 다르면 보고에 밝힘
+- [feedback_prep_v2_key_safety_and_overlay.md](feedback_prep_v2_key_safety_and_overlay.md) — 판 올림 초안: contract_version 은 run_key 를 바꿈(화면엔 안 보일 수 있음 — plan_stage 로 직접), consumes 변경은 불변; 가로지르는 처리는 표시 겹 명령
+- [feedback_surrogate_and_spine_name_conventions.md](feedback_surrogate_and_spine_name_conventions.md) — 가림 표지 셈 정규식(밑줄 표지 놓침)·원래 값 전제 결정은 확인 대기·`.ledger` 이름 규약·cache_ignore·잎 키로 시험 회피
+- [feedback_normalization_basis_and_key_precedence.md](feedback_normalization_basis_and_key_precedence.md) — 정규화 근거는 함수에서(overlap.py 에 norm_win·norm_short 둘), 같은 값 열쇠 ↔ 조사·날짜 순서 우선순위 한 줄, 검증 숫자 일부러 틀림 식
+- [feedback_config_leaf_move_and_group_switch.md](feedback_config_leaf_move_and_group_switch.md) — 설정 잎은 같은 키 경로로 파일만 옮기면 정체 불변, 단계 막힘은 enabled_by 묶음 스위치, 기본값 명시도 run_key 바뀜
+- [feedback_same_name_alias_is_wiring.md](feedback_same_name_alias_is_wiring.md) — 새 판이 같은 산출 이름을 쓰면 @approved 가 옮겨 가 하류가 저절로 새 판을 읽음 — 「배선 안 함」 문구 전에 확인

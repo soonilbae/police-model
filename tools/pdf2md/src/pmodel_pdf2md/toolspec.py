@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""tool.toml `[parameters]` 생성기 — ConvertParams.model_json_schema() → tool.toml 의 인라인 표 모양.
+"""tool.toml `[parameters]` 생성기 — PdfParams(ConvertParams ∪ digits 전용).model_json_schema() → tool.toml 의 인라인 표 모양.
 
 생성 규칙은 ingest `pmodel_ingest/toolspec.py`·spine `pmodel_core.toolgen.parameters_table` 과 같다(spine.md §5.12 —
 규칙이 두 곳이 되지 않게 같은 규칙을 옮김):
@@ -19,7 +19,7 @@ from typing import Any
 
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING, from_tool_toml
-from .params import CACHE_IGNORE, CONTRACT_VERSION, ConvertParams
+from .params import CACHE_IGNORE, CONTRACT_VERSION, PdfParams
 
 _TYPE = {
     "string": "string",
@@ -49,7 +49,7 @@ def _ftype(p: dict[str, Any]) -> str:
 
 
 def parameters_table() -> dict[str, dict[str, Any]]:
-    schema = ConvertParams.model_json_schema()
+    schema = PdfParams.model_json_schema()
     required = set(schema.get("required", []))
     out: dict[str, dict[str, Any]] = {}
     for name, prop in schema["properties"].items():
@@ -143,7 +143,7 @@ def parameters_lines() -> list[str]:
 
 
 def write_parameters(tool_toml: Path = TOOL_TOML) -> None:
-    """tool.toml 의 `[parameters]` 표 본문(다음 빈 줄까지)을 ConvertParams 에서 다시 쓴다. 다른 절은 건드리지 않는다."""
+    """tool.toml 의 `[parameters]` 표 본문(다음 빈 줄까지)을 ConvertParams 에서 다시 쓴다(PdfParams). 다른 절은 건드리지 않는다."""
     text = tool_toml.read_text(encoding="utf-8")
     lines = text.split("\n")
     a = lines.index("[parameters]") + 1

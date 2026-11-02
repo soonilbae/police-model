@@ -1052,7 +1052,7 @@ test-engineer 가 `tools/ingest/tests/fixtures/` 로 고정: 조문번호 0 본�
        - **증강 필터**(D2-0080 ⑨): `augmentation_type` 가 config `replay.augmentation_types_allowed`(추천 `["None"]`) 밖이면 그 **파일**을 등록만(raw_files 에 남기고 문서를 내지 않음 — `out_of_scope_mode = register_only` 와 같은 처리, exclude_reason 이름은 판 7). 값의 정본이 config 한 곳이 되도록 sources.toml `out_of_scope_subsets` 에는 증강 유형을 적지 않음(두 곳에 적으면 갈라짐). 허용 목록 값이 원천 값(`None`·`typeA`·`typeB`) 밖이면 precheck 에서 거부(오타 한 글자로 원천 전체가 조용히 빠지는 것을 막음 — ux 검토 2026-10-17; prep 의 `replay.ccl_train_allowed` 도 같은 규칙을 prep 계약에 둘 것). 근사 중복 제거(어절 3-gram MinHash ≥ 0.8)로는 typeB 의 0.06%·typeA 의 6.9% 만 걸려 이 표지가 유일한 거름 수단.
        - **`data_ccl`**(D2-0080 ⑩): ingest 는 원천 문자열 그대로 `metadata.src.data_ccl` 에 기록만(실측 표기 `CC BY`·`CC BY-SA`·`CC BY-NC`·`CC BY NC SA` — 하이픈 유무가 섞임, 정규화하지 않음). 학습 제외는 prep 이 config `replay.ccl_train_allowed`(허용 목록)로.
        - **위키문헌 판결 제목 정규식**(D2-0080 ⑪): `data_institution = 위키문헌` 이고 `data_title` 이 사건번호 꼴(예: `<연도 2~4자리><사건부호 한글 1~3자><번호>` — 대법원 판례 사건번호 문법; 정확한 패턴과 시험 표본은 판 7 에서 순수 함수 + 단위 시험으로 고정, 원본 5,521·그중 판례 정본 일치 5,508 이 기준선)인 원본 문서는 **문서로 내지 않고** census 에 사유로 셈(레코드 단위 등록만 — raw_files 는 파일 단위라 그 파일의 다른 문서는 그대로 냄). 판정자는 원천 필드(`data_institution`·`data_title`)이고 본문 휴리스틱은 쓰지 않음. 위키문헌 법령 구판은 문서로 내고 CPT 포함은 prep 의 T2 규칙(형사·경찰·안전만, `docs/data/corpus-review.md` §3).
-       - **마스킹 밀도**(D2-0080 ⑫): ingest 는 태그를 바꾸지 않고(원문 보존) census 에 태그 종류별 개수만 셈. 중립 표기 통일과 1,000어절당 `<NAME>` 밀도 상한(config `clean.mask_tag_density_max`, 추천 30) 초과 문서의 replay 제외는 prep. 밀도의 분모 「어절」 = 공백 분리 어절(원천 `data_count` 와 원본 100% 일치 — 재계산 검사가 대조할 수 있음).
+       - **마스킹 밀도**(D2-0080 ⑫): ingest 는 태그를 바꾸지 않고(원문 보존) census 에 태그 종류별 개수만 셈. 중립 표기 통일과 1,000어절당 `<NAME>` 밀도 상한(config `clean.mask_tag_density_max`, 추천 30) 초과 문서의 replay 제외는 prep. → 2026-11-02 바뀜: 중립 표기 대신 가상 값으로 바꿈(사람 결정 D2-0325 ②), 밀도 상한은 삭제(D2-0327 ⑤) — 정본 `docs/tools/prep.md` §17.3.4. ingest 쪽(원문 보존·census 셈)은 그대로. 밀도의 분모 「어절」 = 공백 분리 어절(원천 `data_count` 와 원본 100% 일치 — 재계산 검사가 대조할 수 있음).
        - 레코드 단위 생성 출처(D2-0079 ⑥ 의 일반 키 확장과 함께 → §12.2·§12.8 ⑨ 확정 — 레코드 값이 앞섬, `machine_noise` 추가): `metadata.origin_method` = 원본 `human` · typeA `llm_assisted` · typeB 새 값 **`machine_noise`**(어절 치환 노이즈 — 모델 생성 재서술이 아니라 기계적 변형; 계약 판 7 에서 origin_method enum 추가를 검토하며 `qa.unknown_origin` 류 제외 규칙이 이 값을 어떻게 다룰지 함께 정함). 증강 필터로 typeA·B 는 지금 문서가 나오지 않으므로 허용 목록을 넓힐 때만 의미가 생김. 원천 단위 sources.toml `origin_method` 와 레코드 단위가 둘 다 있을 때의 우선순위도 판 7.
        - 회의록 몫(D2-0080 ⑬, config `replay.aihub121_council_max_share`)은 mix 몫 — ingest 는 `data_institution`·디렉터리(구어체 `SL*`·문어체 `WL*`)를 `metadata.src` 에 남겨 mix 가 판정할 재료만 줌.
      - `pes2o`(`Other/외부데이터/peS2o/*.json` 300 파일): 파일 = JSON 배열 `[{text, dataset, metadata{added, created, id, source, version}, nw}]`, 원소 하나 = 문서 하나(본문 `text`). 식별 = `metadata.id` + `metadata.source`(s2ag 초록판·s2orc 전문판; 유일성은 판 7 census 로 확인). 언어 영어 → text 방언은 `raw`(types.toml `text_dialects` 의 replay 값)인지 판 7 에서 정함. `nw` 는 원천 어절 수로 census 대조에만.
@@ -2508,7 +2508,7 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 - **spine** — 없음(새 원천 키 없음 — `review`·`qa_id_fields` 는 이미 넘기는 키).
 - **pbench** — `qa_jsonl` 소비자: ① ids 판 3 이 이 기록을 보존 단위로(pbench.md §16) ② holdout 의 외부 갈래(§4.1)는 지금 「지문이 있는 입력 전체 거부」 — 기출·KBL·KoBBQ 는 지문 문서가 있으므로 그 갈래에 넣으려면 holdout 다음 판(문항 Q 꼴 회차, 설계 §6.9.3 ②)에서 기록 단위 처리로 바꿔야 함. `metadata.subset` 은 §4.4 의 「파일 이름 줄기」가 아니라 경로(④)
 - **eval** — 채점 재료 자리: 서술 = `answer.labels` rubrics, 지시 이행 = labels `instruction_id_list` + `metadata.src.kwargs`, 근거 제공 조건 = `evidence`. IFEval 의 `llm_assisted`·검토 없음은 평가 문항 금지 규칙에 걸리므로 eval 계약이 신뢰성 벤치와 같은 「평가 전용 예외」 자리를 둠(사람 결정 D2-0169 ② 가 이미 「평가 전용으로 사용」 — 새 사람 값 아님).
-- **prep(계약 미작성)** — 평가 문항–학습 자료 겹침 검사(Q2-132 ①)의 입력 = pbench 의 평가용 목록 + 그 목록이 가리키는 이 qa 산출물.
+- **prep(계약 미작성)** — [2026-11-02: Q2-132 ① 은 D2-0287 ② 로 닫힘, 겹침 검사 계약 = `docs/tools/prep.md` §17.7] 평가 문항–학습 자료 겹침 검사(Q2-132 ①)의 입력 = pbench 의 평가용 목록 + 그 목록이 가리키는 이 qa 산출물.
 
 ---
 
@@ -2578,7 +2578,7 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 
 ### 19.5 (나) 전체 실행 전 — 평가용 목록과 대조(절차)
 
-**기계 게이트가 아닙니다.** 정식 검사(정제 단계 — open.md Q2-132 ①)가 생기기 전까지의 **사람 판단 재료**이고, spine·도구가 실행을 막지는 않습니다. 멈춤과 풀기는 사람이 합니다.
+**기계 게이트가 아닙니다.** 정식 검사(정제 단계의 평가 문항 겹침 — `docs/tools/prep.md` §17.7, 옛 열린 물음 Q2-132 ① 은 D2-0287 ② 로 닫힘; 정제 판 2 구현 전)가 생기기 전까지의 **사람 판단 재료**이고, spine·도구가 실행을 막지는 않습니다. 멈춤과 풀기는 사람이 합니다.
 
 | | 내용 |
 |---|---|
@@ -2637,7 +2637,7 @@ v1 의 대응 자리(D2-0054)는 기출 정규화 사본(`polqa_raw_normalized.j
 
 ### 19.10 영향받는 도구
 
-- **ingest** — §19.8 묶음 A·B. **spine** — 없음(새 원천 키 없음; 121 의 증강 허용 목록은 config 를 params_from_config 로). **prep(계약 미작성)** — 개인정보를 가리지 않는다는 결정 아래 §11.6 의 「prep PII」 안건은 없어짐, 겹침 검사(Q2-132 ①)가 §19.5 스크립트를 이식. **pbench** — 없음(이 원천들은 평가 전용이 아니라 판 3 의 평가용 목록에 들지 않음). **pdf2md** — 경찰 문서 3행 변환은 (가) 뒤 별도 승인.
+- **ingest** — §19.8 묶음 A·B. **spine** — 없음(새 원천 키 없음; 121 의 증강 허용 목록은 config 를 params_from_config 로). **prep(계약 미작성)** — 개인정보를 가리지 않는다는 결정 아래 §11.6 의 「prep PII」 안건은 없어짐, 겹침 검사(Q2-132 ①)가 §19.5 스크립트를 이식 [2026-11-02: Q2-132 닫힘 — 정본 `docs/tools/prep.md` §17.7]. **pbench** — 없음(이 원천들은 평가 전용이 아니라 판 3 의 평가용 목록에 들지 않음). **pdf2md** — 경찰 문서 3행 변환은 (가) 뒤 별도 승인.
 
 ### 19.11 구현 메모 — 묶음 A(tool-builder, 2026-10-30, 판 14)
 

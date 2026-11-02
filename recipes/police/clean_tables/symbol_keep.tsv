@@ -1,0 +1,22 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# 지울 대상(So·Sk·No 중 U+0080 이상 ∪ symbol_extra_targets) 가운데 남기는 글자 — 대상 밖 글자를 적으면 형식 오류. quote_bracket(「」)·currency(₩ 등)는 대상 밖이라 줄이 없음.
+range	category	basis
+U+00B0	unit	도 기호 °(So)
+U+00B2..U+00B3	math	위첨자 숫자 ²³(No) — 지수(D2-0269 위·아래첨자 보존)
+U+00B9	math	위첨자 ¹(No)
+U+00BC..U+00BE	math	분수 ¼½¾(No)
+U+2070	math	위첨자 숫자 ⁰~⁹(No)
+U+2074..U+2079	math	위첨자 숫자 ⁰~⁹(No)
+U+2080..U+2089	math	아래첨자 숫자 ₀~₉(No)
+U+2103	unit	℃(So)
+U+2109	unit	℉(So)
+U+2150..U+215F	math	분수 ⅐~⅟(No)
+U+2189	math	분수 ↉(No)
+U+2460..U+2473	clause_number	원문자 숫자 ①~⑳(No) — 법령 항 번호(D2-0325 ①)
+U+2474..U+2487	clause_number	괄호 숫자 ⑴~⒇(No)
+U+2488..U+249B	clause_number	점 숫자 ⒈~⒛(No)
+U+249C..U+24B5	clause_number	괄호 영문 ⒜~⒵(So)
+U+25B3	mask_symbol	△ 이름 가림 기호(D2-0266)
+U+25CB	mask_symbol	○ 이름 가림 기호(D2-0266) — 법원식 「김○○」 의 ○
+U+3260..U+327B	clause_number	원문자 한글 ㉠~㉻(So) — 법령 호·목 번호
+U+3380..U+33FF	unit	CJK 호환 단위 블록 ㎞·㎡ 등(So)

@@ -1,7 +1,7 @@
 # police-model 설정 — replay. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
 
 # ───────────────────────────────── 5b. replay 재료 — AI Hub 71748 말뭉치의 학습 포함 기준(결정 D2-0080)과 영어 채널(D2-0082 ②) ──
-# 「(aihub_121_corpus 만)」 이라 적힌 세 키는 **sources.toml 의 원천 aihub_121_corpus 하나에만** 걸립니다(029 도서·공개 코퍼스·peS2o·Gutenberg 에는 걸리지 않음).
+# 「(aihub_121_corpus 만)」 이라 적힌 키(이 파일의 aihub121_council_max_share + clean.yaml 로 옮긴 replay.ccl_train_allowed)는 **sources.toml 의 원천 aihub_121_corpus 하나에만** 걸립니다(029 도서·공개 코퍼스·peS2o·Gutenberg 에는 걸리지 않음).
 # english_channel 은 영어 replay 채널 안의 원천 구성(peS2o·Gutenberg)입니다.
 # 이름이 비슷한 다른 키와 다릅니다: sources.use.replay = 공개 코퍼스를 켜고 끔 · cpt.replay_ratio = CPT 안 일반 데이터 전체 비율(명목) · replay.channel_ratio = 채널 비율(장부 D2-0094 ④, Q2-063 닫힘 — 초기값 확정, 비교 실험은 P6)
 #   · replay.genre_caps = 한국어 replay 안 장르 상한(D2-0116 ⑬). 이 값들을 mix 에 잇는 방식은 열린 결정 Q2-085(mix 계약).
@@ -19,10 +19,8 @@ replay:
   genre_caps: {literature: 0.20, council_minutes: 0.15, public_doc_single_topic: 0.30}   # 한국어 replay 토큰 안 장르 상한 — 문학(029 도서 52% 쏠림) ≤20% · 지방의회 회의록 ≤15% ·
                                #   공공문서 단일 주제 ≤30%. 사람 결정 D2-0116 ⑬(Q2-076 닫힘). 장르 판정은 원천이 적어 둔 필드(029 KDC 분류 등)로 — 이름·판정자는 mix·prep 계약.
                                #   ※ 아래 aihub121_council_max_share(그 원천 안 회의록 몫)와 분모가 다름 — 둘 다 걸리며 관계는 Q2-085. ★ 지금 읽는 도구 없음(읽는 쪽: mix)
-  ccl_train_allowed: ["CC BY", "CC BY-SA"]   # (aihub_121_corpus 만) 학습에 넣을 문서별 이용허락(레코드 data_ccl 값 그대로 — 허용 목록이라 목록 밖 표기는 모두 학습 제외). 원천 표기: "CC BY" · "CC BY-SA" · "CC BY-NC" · "CC BY NC SA".
-                               #   추천 BY·BY-SA: 비영리(NC — 조선왕조실록 전부·위키독스 8건)는 원본 어절의 0.8% 로 작고 경찰 도메인 가치가 낮아 권리 해석 위험을 질 이유가 없음.
-                               #   BY-SA 는 산출물을 배포하지 않으므로(sources.toml distribute = deny) 허용. 대안 NC 포함(+0.8%, 비추천). 근거 D2-0080 ⑩. 법률 자문 아님.
-                               #   빠지는 방식: 문서는 생기고(문서 산출물에 있음) prep 이 학습에서 뺌. 읽는 쪽: prep(아직 없음)
+  # ccl_train_allowed(121 말뭉치의 문서별 이용허락 허용 목록)는 정제가 읽는 값이라 recipes/police/config/clean.yaml 맨 끝으로 옮김(2026-11-02 — 같은 키 이름 replay.ccl_train_allowed, 값 그대로).
+  #   뒷단계(혼합) 파일에 두면 앞단계(정제) 실행이 뒷단계 설정을 읽게 됨(설정 되먹임 — 단계 격리 시험). 혼합은 이 값을 읽지 않음(정제가 단 문서 표시 license_not_allowed 를 읽음).
   aihub121_council_max_share: 0.5   # (aihub_121_corpus 만) 이 원천 원본 replay 안에서 지방의회 회의록이 차지할 최대 몫(토큰). 원본 토큰 12.3억 중 8.8억(약 71%; 장부 D2-0080 ⑬ 의 「72%」 와는 반올림 차)이 회의록이라
                                #   그대로면 한국어 replay 가 「지방의회 구어」로 쏠림(학습 가능분 11.4억 기준으로는 77%).
                                #   추천 0.5(회의록에도 자치경찰·안전 논의가 있어 0 은 아님) → 이 원천에서 반복 없이 쓸 수 있는 양 약 5.2억 tok(docs/data/training-volume.md §6.1 [계산]).

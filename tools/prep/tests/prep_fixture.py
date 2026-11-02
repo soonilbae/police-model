@@ -78,7 +78,7 @@ def make_registry(
     parents = [{"role": "text", "content_id": cid} for _d, cid in texts.values()]
     head = {
         "version": "v0",
-        "purpose": "wiring",
+        "purpose": "study",
         "rules_version": 1,
         "seed": 0,
         "regroup_keys": ["doc_id", "case_key", "context_hash"],
@@ -184,7 +184,13 @@ CONFIG_KEEP = ["case_number", "statute_citation"]
 def clean_params(
     output_dir: Path, text_dir: Path, reg_dir: Path, source: str, **over: Any
 ) -> dict[str, Any]:
+    # 판 2: 설정 값(위생·대응표·표 규칙 …)은 저장소 recipes/police/config/clean.yaml 그대로, 원천 규칙은 그 파일의 것(없으면 가공본)
+    import prep_v2_world as W  # noqa: PLC0415
+
+    rule = (W.CFG.get("source_rules") or {}).get(source) or {"edition": "processed"}
     p = {
+        **{k: W.cfg(k) for k in W.CLEAN_KEYS if k not in ("pii_mask", "pii_keep", "box_tables")},
+        "source_rule": rule,
         "text": ref(output_dir, text_dir, f"art://ingest/{source}-text@v1"),
         "registry": ref(output_dir, reg_dir, "art://pbench/vslice-registry@v1"),
         "pii_mask": CONFIG_PII,

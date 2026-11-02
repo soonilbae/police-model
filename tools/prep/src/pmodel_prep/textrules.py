@@ -166,7 +166,9 @@ def _glyphs(lines: Iterable[str]) -> int:
     return sum(1 for ln in lines for c in ln if not c.isspace() and not is_box(c))
 
 
-def judge_block(inner: list[str]) -> tuple[list[list[str]] | None, str | None]:
+def judge_block(
+    inner: list[str], multiline_sep: str | None = None
+) -> tuple[list[list[str]] | None, str | None]:
     """블록 안 줄들(들여쓰기를 뗀 것) → (행·칸 | None, 바꾸지 않는 사유 | None). 사유는 아래 순서로 처음 걸린 것 하나.
 
     ① nested_box — 왼쪽 위 모서리로 시작하는 줄이 둘 이상이거나, 모서리가 줄 가운데에 있음(블록 안 블록)
@@ -174,7 +176,7 @@ def judge_block(inner: list[str]) -> tuple[list[list[str]] | None, str | None]:
        또는 내용 줄마다 세로 칸막이의 표시 열 위치가 같지 않음(병합 칸 포함)
     ③ single_column — 칸 수 < 2
     ④ no_row_border — 가로 테두리 줄로 나뉜 행이 둘 미만(머리 + 본문 행 하나가 필요)
-    ⑤ multiline_cell — 어느 칸이든 글자가 있는 줄이 두 줄 이상(칸 안 줄바꿈을 잇는 규칙은 판 2 — prep.md §3.2 ⑤,
+    ⑤ multiline_cell — 어느 칸이든 글자가 있는 줄이 두 줄 이상(`multiline_sep` 을 주면 판 2: 구분 기호로 이어 GFM — prep.md §17.5.2; 판 1 은 바꾸지 않음 — §3.2 ⑤,
        D2-0189 ⑫: 공백으로 이으면 낱말 가운데를 끊고, 붙여 이으면 띄어 쓴 자리를 붙임)
     """
     lines = [ln.rstrip() for ln in inner if ln.strip()]
@@ -215,13 +217,23 @@ def judge_block(inner: list[str]) -> tuple[list[list[str]] | None, str | None]:
     groups = [g for g in groups if g]
     if len(groups) < 2:
         return None, "no_row_border"
-    if any(sum(1 for part in g if part[j].strip()) > 1 for g in groups for j in range(ncols)):
+    if multiline_sep is None and any(
+        sum(1 for part in g if part[j].strip()) > 1 for g in groups for j in range(ncols)
+    ):
         return None, "multiline_cell"
+    joiner = (
+        " " if multiline_sep is None else multiline_sep
+    )  # 판 2: 여러 줄 칸은 구분 기호로 이음(prep.md §17.5.2)
     rows = [
-        [" ".join(" ".join(part[j].split()) for part in g if part[j].strip()) for j in range(ncols)]
+        [
+            joiner.join(" ".join(part[j].split()) for part in g if part[j].strip())
+            for j in range(ncols)
+        ]
         for g in groups
     ]
-    if _glyphs(lines) != sum(len(c.replace(" ", "")) for r in rows for c in r):
+    if _glyphs(lines) != sum(
+        len("".join(part[j].split())) for g in groups for part in g for j in range(ncols)
+    ):
         return (
             None,
             "irregular_columns",
@@ -477,13 +489,20 @@ def mask(
     return "".join(out), masked, prot_n
 
 
-def residual(text: str, categories: Iterable[str], keep: Iterable[str]) -> dict[str, int]:
-    """가린 본문에 탐지 함수를 다시 돌린 수(가릴 범주만) — pii.masking_applied 는 모두 0 이어야 함."""
+def residual(
+    text: str,
+    categories: Iterable[str],
+    keep: Iterable[str],
+    ignore: Iterable[tuple[int, int]] = (),
+) -> dict[str, int]:
+    """가린 본문에 탐지 함수를 다시 돌린 수(가릴 범주만) — pii.masking_applied 는 모두 0 이어야 함.
+    ignore = 탐지에서 빼는 구간(판 2: 가상 값으로 바꾼 자리는 PII 보호 구간 — 대체 값을 다시 가리지 않음)."""
     cats = set(categories)
     spans, _ = detect(text, keep)
+    ig = sorted(ignore)
     out: dict[str, int] = {}
-    for _s, _e, c in spans:
-        if c in cats:
+    for s, e, c in spans:
+        if c in cats and not any(s < b and a < e for a, b in ig):
             out[c] = out.get(c, 0) + 1
     return out
 

@@ -1,0 +1,129 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# NFC 뒤 명시 대응(NFKC 를 쓰지 않음 — 법령 구조 기호 ①·ㄱ·㉠·² 는 이 표에 넣지 않음). 열: from · to(빈칸 = 지움) · class · basis
+from	to	class	basis
+U+2219	U+00B7	middle_dot	가운뎃점 변이: 불릿 연산자 → · (U+00B7)
+U+22C5	U+00B7	middle_dot	가운뎃점 변이: 점 연산자 → · (U+00B7)
+U+30FB	U+00B7	middle_dot	가운뎃점 변이: 가타카나 가운뎃점 → · (U+00B7)
+U+3200	U+0028 U+1100 U+0029	compat_symbol	괄호 한글 ㈀ → (ᄀ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3201	U+0028 U+1102 U+0029	compat_symbol	괄호 한글 ㈁ → (ᄂ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3202	U+0028 U+1103 U+0029	compat_symbol	괄호 한글 ㈂ → (ᄃ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3203	U+0028 U+1105 U+0029	compat_symbol	괄호 한글 ㈃ → (ᄅ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3204	U+0028 U+1106 U+0029	compat_symbol	괄호 한글 ㈄ → (ᄆ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3205	U+0028 U+1107 U+0029	compat_symbol	괄호 한글 ㈅ → (ᄇ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3206	U+0028 U+1109 U+0029	compat_symbol	괄호 한글 ㈆ → (ᄉ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3207	U+0028 U+110B U+0029	compat_symbol	괄호 한글 ㈇ → (ᄋ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3208	U+0028 U+110C U+0029	compat_symbol	괄호 한글 ㈈ → (ᄌ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3209	U+0028 U+110E U+0029	compat_symbol	괄호 한글 ㈉ → (ᄎ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320A	U+0028 U+110F U+0029	compat_symbol	괄호 한글 ㈊ → (ᄏ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320B	U+0028 U+1110 U+0029	compat_symbol	괄호 한글 ㈋ → (ᄐ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320C	U+0028 U+1111 U+0029	compat_symbol	괄호 한글 ㈌ → (ᄑ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320D	U+0028 U+1112 U+0029	compat_symbol	괄호 한글 ㈍ → (ᄒ) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320E	U+0028 U+AC00 U+0029	compat_symbol	괄호 한글 ㈎ → (가) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+320F	U+0028 U+B098 U+0029	compat_symbol	괄호 한글 ㈏ → (나) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3210	U+0028 U+B2E4 U+0029	compat_symbol	괄호 한글 ㈐ → (다) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3211	U+0028 U+B77C U+0029	compat_symbol	괄호 한글 ㈑ → (라) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3212	U+0028 U+B9C8 U+0029	compat_symbol	괄호 한글 ㈒ → (마) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3213	U+0028 U+BC14 U+0029	compat_symbol	괄호 한글 ㈓ → (바) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3214	U+0028 U+C0AC U+0029	compat_symbol	괄호 한글 ㈔ → (사) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3215	U+0028 U+C544 U+0029	compat_symbol	괄호 한글 ㈕ → (아) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3216	U+0028 U+C790 U+0029	compat_symbol	괄호 한글 ㈖ → (자) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3217	U+0028 U+CC28 U+0029	compat_symbol	괄호 한글 ㈗ → (차) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3218	U+0028 U+CE74 U+0029	compat_symbol	괄호 한글 ㈘ → (카) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+3219	U+0028 U+D0C0 U+0029	compat_symbol	괄호 한글 ㈙ → (타) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+321A	U+0028 U+D30C U+0029	compat_symbol	괄호 한글 ㈚ → (파) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+321B	U+0028 U+D558 U+0029	compat_symbol	괄호 한글 ㈛ → (하) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+321C	U+0028 U+C8FC U+0029	compat_symbol	괄호 한글 ㈜ → (주) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+321D	U+0028 U+C624 U+C804 U+0029	compat_symbol	괄호 한글 ㈝ → (오전) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+321E	U+0028 U+C624 U+D6C4 U+0029	compat_symbol	괄호 한글 ㈞ → (오후) (NFKC 분해와 같은 값 ㉠ unicodedata)
+U+FF01	U+0021	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF02	U+0022	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF04	U+0024	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF05	U+0025	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF06	U+0026	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF07	U+0027	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF08	U+0028	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF09	U+0029	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF0B	U+002B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF0C	U+002C	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF0D	U+002D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF0E	U+002E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF0F	U+002F	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF10	U+0030	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF11	U+0031	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF12	U+0032	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF13	U+0033	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF14	U+0034	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF15	U+0035	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF16	U+0036	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF17	U+0037	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF18	U+0038	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF19	U+0039	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1A	U+003A	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1B	U+003B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1C	U+003C	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1D	U+003D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1E	U+003E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF1F	U+003F	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF20	U+0040	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF21	U+0041	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF22	U+0042	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF23	U+0043	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF24	U+0044	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF25	U+0045	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF26	U+0046	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF27	U+0047	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF28	U+0048	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF29	U+0049	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2A	U+004A	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2B	U+004B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2C	U+004C	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2D	U+004D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2E	U+004E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF2F	U+004F	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF30	U+0050	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF31	U+0051	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF32	U+0052	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF33	U+0053	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF34	U+0054	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF35	U+0055	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF36	U+0056	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF37	U+0057	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF38	U+0058	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF39	U+0059	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF3A	U+005A	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF3B	U+005B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF3D	U+005D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF3E	U+005E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF40	U+0060	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF41	U+0061	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF42	U+0062	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF43	U+0063	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF44	U+0064	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF45	U+0065	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF46	U+0066	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF47	U+0067	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF48	U+0068	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF49	U+0069	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4A	U+006A	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4B	U+006B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4C	U+006C	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4D	U+006D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4E	U+006E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF4F	U+006F	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF50	U+0070	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF51	U+0071	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF52	U+0072	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF53	U+0073	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF54	U+0074	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF55	U+0075	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF56	U+0076	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF57	U+0077	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF58	U+0078	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF59	U+0079	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF5A	U+007A	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF5B	U+007B	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF5D	U+007D	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF5E	U+007E	fullwidth	U+FF01..FF5E 전각 ASCII → 반각(NFKC 의 같은 값 — 유니코드 호환 분해 ㉠ unicodedata 로 확인). ＃＊＼＿｜ 는 마크다운 구조 글자라 제외
+U+FF62	U+300C	bracket	반각 낫표 ｢ → 「 (D2-0323 ① 꺾쇠 변이, PR-14)
+U+FF63	U+300D	bracket	반각 낫표 ｣ → 」
+U+FF65	U+00B7	middle_dot	가운뎃점 변이: 반각 가타카나 가운뎃점 → · (U+00B7)

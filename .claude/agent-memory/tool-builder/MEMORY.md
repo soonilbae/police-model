@@ -34,3 +34,4 @@
 - [project-v18-blocked-points-round.md](project-v18-blocked-points-round.md) — §5.21 회차: 오프라인 uv lock 은 requires-python 변경 시 재해석 실패·EV1 @v3 vs @approved 불일치·MinerU 잠금 자리 박힘
 - [project-pbench-v4-study-registry.md](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 11분 4GB·옛 params 해시 보존·duty_precedent 어휘 시험 충돌
 - [project-pbench-v4-contract-fix-round.md](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공유라 argv 로 이름 전달·status 차이 원인 가리기·params_hash None 버림·TE 변이 앵커 줄 보존
+- [project-pdf2md-v3-digits.md](project-pdf2md-v3-digits.md) — pdf2md 판 3 digits: 산출·입력 역할 이름 충돌(md_in)·tool.toml 주석의 [compat] 글자·승인-소스지문 결합·글자층 정의

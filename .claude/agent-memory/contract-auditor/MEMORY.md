@@ -13,3 +13,4 @@
 - [spine 정리 회차 감사](project_spine_cleanup_audit.md) — 2026-10-24 D2-0224: SR1~SR17(SR1 pbench 판 2 가 content_id 바꿈·SR2 pbench↔derive 사본), 다음 SR18
 - [replay·평가 자료 수집 감사](project_ingest_replay_audit.md) — ingest 판 9~17 RP1~RP56 · P1 완료 점검 RP57~RP62(RP57 prep 판 1 은 3원천만 수용)
 - [P1 마감 전 감사](project_p1_close_audit.md) — 2026-11-01 pbench 판 4 연구용 보존 목록 RP63~RP80(RP80 승인 대조가 계약 판만·RP63 승인 행 없음), 다음 RP81
+- [정제 판 2 계약 감사](project_prep_v2_audit.md) — CL1~CL57 계약 · 구현 감사 CL58~CL69(CL58 types↔derive·pbench·mix 사본 갈라짐 D2-0230 ④), 다음 CL70

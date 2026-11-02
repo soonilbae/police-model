@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812, N818, T201 — 명령 줄 도구(사람용 진행 줄·오류 줄)
+# ruff: noqa: N812, N818, T201, PLC0415 — 명령 줄 도구(사람용 진행 줄·오류 줄)
 """prep 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
 
     python -m pmodel_prep clean --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
-    python -m pmodel_prep postcheck <산출물 디렉터리>          # 개발용 — 기존 산출물 단독 재검사
+    python -m pmodel_prep cross --params … --out … --run-dir … [--precheck-only]
+    python -m pmodel_prep postcheck <산출물 디렉터리>                 # 개발용 — 기존 산출물 단독 재검사
     python -m pmodel_prep toolspec [--check|--write|--sync-copies]
+    python -m pmodel_prep pairs <clean_cross 산출 경로> --n <수>        # 개발용 — 근접 중복 쌍을 나란히(화면에만)
+    python -m pmodel_prep adsample <clean 산출 경로> --n <수>           # 개발용 — 광고성 적중 구간별 표본 문서(화면에만)
+    python -m pmodel_prep removed <clean 산출 경로> [--class <칸>] [--top <수>]   # 개발용 — 지운 양 모아 보기
 
 끝 코드: 0 성공, 1 실행·postcheck 실패, 2 시작 전 검사·입력·설정 실패(tool.toml [errors]).
 시험용 손잡이(env, 산출물 정체성 밖 — 공통 §A6): PMODEL_PREP_BREAK=crash_after_shards:<n>(새로 쓴 샤드 n 개 뒤 끝 코드 75 로
@@ -14,7 +18,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import resource
@@ -23,27 +26,30 @@ import sys
 import time
 import traceback
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import zstandard
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, rules
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, post
 from . import artifacts as A
+from . import clean as CL
+from . import measures as MS
 from . import partial as P
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
-from .errors import ERRORS, exit_code, recovery
+from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, CleanParams
-from .shards import write_jsonl_zst
+from .params import CACHE_IGNORE, PrepParams
+from .shards import ShardWriter
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(__file__).resolve().parents[3]
-DOCS_PER_SHARD = 10_000  # 샤드 경계 상수(문서 순서 + 이 값만 — 워커 수와 무관, types 공통 규약)
-STAGE = "clean"
 CRASH_EXIT = 75
 BREAK_ENV = "PMODEL_PREP_BREAK"
+ROLE_BY_COMMAND = {"clean": checks.ROLE_CLEAN, "cross": checks.ROLE_MARKS}
+TYPE_BY_COMMAND = {"clean": checks.OUT_CLEAN, "cross": checks.OUT_MARKS}
 
 
 def test_knobs() -> dict[str, str] | None:
@@ -80,27 +86,54 @@ def _peak_rss_mb() -> float:
 
 
 def engine_versions() -> dict[str, str]:
-    """결과를 정하는 라이브러리 판 — 유니코드 표(NFC·east_asian_width·범주)와 zstd."""
+    """결과를 정하는 라이브러리 판 — 유니코드 표(NFC·범주·east_asian_width)와 zstd."""
     return {"unicodedata": unicodedata.unidata_version, "zstandard": zstandard.__version__}
 
 
-def body_and_key(params: CleanParams) -> tuple[dict[str, Any], str]:
-    p = params.model_dump(mode="json")
+# ───────────────────────────── 실행 키 ─────────────────────────────
+
+
+def parents_of(ctx: checks.Ctx) -> list[dict[str, str]]:
+    ps: list[dict[str, str]] = []
+    if ctx.command == "clean":
+        if ctx.body_in is not None:
+            ps.append({"role": ctx.kind, "content_id": ctx.body_in.m["content_id"]})
+        for a in (ctx.qa_in, ctx.reg_in, ctx.digits_in):
+            if a is not None:
+                ps.append({"role": a.role, "content_id": a.m["content_id"]})
+    else:
+        for grp in (
+            ctx.clean_ins,
+            ctx.qa_ins,
+            [ctx.reg_in] if ctx.reg_in else [],
+            [ctx.eval_reg] if ctx.eval_reg else [],
+            ctx.eval_qa_ins,
+        ):
+            for a in grp:
+                ps.append({"role": a.role.split("[")[0], "content_id": a.m["content_id"]})
+    return ps
+
+
+def body_for(params: PrepParams, command: str) -> dict[str, Any]:
+    p = params.model_dump(mode="json", exclude_none=True)
     for k in CACHE_IGNORE:
         p.pop(k, None)
-    body = {
+    return {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
-        "role": checks.ROLE,
-        "command": STAGE,
+        "role": ROLE_BY_COMMAND[command],
+        "command": command,
         "contract_version": CONTRACT_VERSION,
         "params": p,
         "params_hash_excludes": list(CACHE_IGNORE),
         "parents_in_run": {},
     }
-    key = M.derivation_key(
-        parents=parents_of(params),
-        params_hash=M.params_hash(p),
+
+
+def key_fn(body: dict[str, Any], parents: list[dict[str, str]]) -> str:
+    return M.derivation_key(
+        parents=parents,
+        params_hash=M.params_hash(body["params"]),
         resolved_config_sha256=M.resolved_config_sha256(body=body),
         tool=TOOL,
         tool_version=TOOL_VERSION,
@@ -113,62 +146,17 @@ def body_and_key(params: CleanParams) -> tuple[dict[str, Any], str]:
         chat_line=None,
         seed=None,
     )
-    return body, key
 
 
-def parents_of(params: CleanParams) -> list[dict[str, str]]:
-    return [
-        {"role": "text", "content_id": params.text.content_id},
-        {"role": "registry", "content_id": params.registry.content_id},
-    ]
+def make_key_of(command: str, name: str) -> Any:
+    def key_of(ctx: checks.Ctx) -> tuple[str, dict[str, Any]]:
+        assert ctx.params is not None
+        body = body_for(ctx.params, command)
+        return key_fn(body, parents_of(ctx)), body
 
-
-def _sig(key: str, idx: int, ids: list[str]) -> str:
-    return (
-        "sha256:"
-        + hashlib.sha256(f"{key}\n{idx}\n".encode() + "\n".join(ids).encode("utf-8")).hexdigest()
-    )
-
-
-def _measures(
-    tot: dict[str, Any],
-    *,
-    n_out: int,
-    n_units: int,
-    sample: dict[str, Any] | None,
-    wall: float,
-    rss: float,
-    knobs: dict[str, str] | None,
-) -> dict[str, Any]:
-    led = {"in": tot["docs_in"], "out": n_out, "dropped": {}}
-    meas = {
-        "prep.docs": {"in": tot["docs_in"], "out": n_out, "excluded": tot["excluded"]},
-        "prep.box_tables": {
-            "candidates": tot["candidates"],
-            "normalized": tot["normalized"],
-            "kept": tot["kept"],
-        },
-        "prep.pii": {**tot["masked"], "protected": tot["protected"]},
-        "prep.labels": {
-            "relevance_tier": tot["relevance_tier"],
-            "quality_bucket": tot["quality_bucket"],
-        },
-        "prep.split_aware": {
-            "registry_units": n_units,
-            "docs_in_registry": tot["docs_in_registry"],
-            "stats_used": False,
-            "dedup_used": False,
-        },
-        "prep.chars": {"in": tot["chars_in"], "out": tot["chars_out"]},
-        "prep.ledger": {**led, "by_input": {"text": dict(led)}},
-        "prep.sample": sample,
-        "prep.extrapolated_full": None,
-        "prep.wall_seconds": round(wall, 3),
-        "prep.peak_rss_mb": rss,
-        "prep.test_knobs": knobs,
-    }
-    assert set(meas) == set(MEASURES_MEANING["names"])
-    return meas
+    key_of.name = name  # type: ignore[attr-defined]
+    key_of.key_fn = key_fn  # type: ignore[attr-defined]
+    return key_of
 
 
 def _precheck_fail(findings: list[checks.Finding]) -> Fail:
@@ -184,102 +172,163 @@ def _precheck_fail(findings: list[checks.Finding]) -> Fail:
     )
 
 
-def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
-    base_rss = extrap.rss_now_mb()  # 입력을 읽기 전(파이썬·의존 import 몫 — 공통 §A3 base_rss_mb)
+# ───────────────────────────── 공통 마무리 ─────────────────────────────
+
+
+def _finish_measures(
+    meas: dict[str, Any],
+    *,
+    sample: dict[str, Any] | None,
+    wall: float,
+    rss: float,
+    base_rss: float,
+    bound: int | None,
+    knobs: dict[str, str] | None,
+) -> None:
+    meas[MS.NS + "sample"] = sample
+    meas[MS.NS + "extrapolated_full"] = None
+    meas[MS.NS + "wall_seconds"] = round(wall, 3)
+    meas[MS.NS + "peak_rss_mb"] = rss
+    meas[MS.NS + "memory_mb"] = {
+        "peak": rss,
+        "base": base_rss,
+        "bound": bound,
+        "over_bound": bool(bound is not None and rss > bound),
+    }
+    meas[MS.NS + "test_knobs"] = knobs
+
+
+def _rights_of(*ms: dict[str, Any] | None) -> dict[str, str]:
+    return A.rights_min([(m or {}).get("rights") or {} for m in ms if m])
+
+
+def _write_meaning(w_path: Path) -> None:
+    (w_path / M.LOGS_DIR).mkdir(exist_ok=True)
+    (w_path / M.LOGS_DIR / "measures_meaning.json").write_text(
+        json.dumps(MEASURES_MEANING, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _origin_class(tot: Counter[str]) -> str:
+    """문서 metadata.origin_method 에서 유도한 manifest 출처 등급 — 모두 같으면 그 값, 섞이면 mixed, 없으면 human."""
+    vals = {k[len("origin.") :] for k, v in tot.items() if k.startswith("origin.") and v}
+    if not vals:
+        return "human"
+    return vals.pop() if len(vals) == 1 else "mixed"
+
+
+# ───────────────────────────── clean ─────────────────────────────
+
+
+def run_clean(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> dict[str, Any]:
+    base_rss = extrap.rss_now_mb()
     raw = dict(bundle.get("params") or {})
-    name = (bundle.get("outputs") or {}).get(checks.ROLE)
+    name = (bundle.get("outputs") or {}).get(checks.ROLE_CLEAN)
     if not isinstance(name, str) or not name:
         raise Fail(
             "param_invalid",
             "params 꾸러미에 outputs.clean(산출물 이름)이 없다 — spine 이 넘기는 꼴(공통 §A1)",
         )
-
-    def key_of(ctx: checks.Ctx) -> tuple[str, dict[str, Any]]:
-        b, k = body_and_key(ctx.params)  # type: ignore[arg-type]
-        return k, b
-
-    key_of.name = name  # type: ignore[attr-defined]
-    findings, ctx = checks.precheck(raw, out, key_of=key_of)
+    findings, ctx = checks.precheck(raw, out, command="clean", key_of=make_key_of("clean", name))
     if findings:
         raise _precheck_fail(findings)
-    assert (
-        ctx.params is not None
-        and ctx.text_dir is not None
-        and ctx.key is not None
-        and ctx.body is not None
-    )
+    assert ctx.params is not None and ctx.key is not None and ctx.body is not None
     params, key, body = ctx.params, ctx.key, ctx.body
     knobs = test_knobs()
     if ctx.hit is not None and knobs is None:
         K.record(out, key, ctx.hit)
-        return {checks.ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {checks.ROLE: True}}
-    t_r2 = (
-        time.monotonic()
-    )  # R2 — 입력 문서를 전부 읽어 표본 단위를 고름(외삽 고정 몫, prep.md §16)
-    docs, sample = checks.selected_inputs(ctx.text_dir, params, ctx.reg_units, ctx.reg_is_sample)
-    r2_seconds, fixed_rss = (
-        time.monotonic() - t_r2,
-        extrap.rss_now_mb(),
-    )  # 문서 목록이 메모리에 든 직후
-    reg_doc_ids = {u["doc_id"] for u in ctx.reg_units}
-    part = P.Partial(out, key, STAGE)
+        return {
+            checks.ROLE_CLEAN: ctx.hit.relative_to(out).as_posix(),
+            "cached": {checks.ROLE_CLEAN: True},
+        }
+    prep = CL.prepare(ctx)
+    fixed_rss = extrap.rss_now_mb()
+    part = P.Partial(out, key, "clean")
+    st_plan: Counter[str] = Counter()
+    entries = CL.plan_entries(prep.run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan)
     crash_after = _crash_after(knobs)
-    written = 0
-    parts: list[dict[str, Any]] = []
-    shard_names: list[str] = []
-    convert = params.box_tables == "normalize_to_gfm"
-    for idx in range(0, max(1, -(-len(docs) // DOCS_PER_SHARD))):
-        chunk = docs[idx * DOCS_PER_SHARD : (idx + 1) * DOCS_PER_SHARD]
-        if not chunk:
-            break
-        fname = f"shard_{idx:06d}.jsonl.zst"
-        rname = f"shard_{idx:06d}"
-        sig = _sig(key, idx, [d["id"] for d in chunk])
-        r = part.done(rname, sig)
-        if r is not None:
-            parts.append(r["totals"])
-            shard_names.append(fname)
-            continue
-        part.claim(rname, sig)
-        tot = rules.empty_totals()
-        recs = []
-        for d in chunk:
-            rec, st = rules.clean_doc(
-                d, pii_mask=params.pii_mask, pii_keep=params.pii_keep, box_convert=convert
-            )
-            rules.add_stats(tot, st, in_registry=d["id"] in reg_doc_ids)
-            recs.append(rec)
-        write_jsonl_zst(part.dir / fname, recs)
-        part.complete(rname, sig, {"totals": tot, "docs": len(recs)}, [fname])
-        parts.append(tot)
-        shard_names.append(fname)
-        written += 1
-        if crash_after and written >= crash_after:
-            print(
-                f"{TOOL}: 시험용 중단({BREAK_ENV}={knobs})",
-                file=sys.stderr,
-                flush=True,
-            )
-            os._exit(CRASH_EXIT)
-    tot = rules.merge_totals(parts, params.pii_mask)
+
+    def on_crash() -> None:
+        print(f"{TOOL}: 시험용 중단({BREAK_ENV}={knobs})", file=sys.stderr, flush=True)
+        os._exit(CRASH_EXIT)
+
+    try:
+        results = CL.stream_shards(
+            entries,
+            part,
+            key,
+            int(params.shard_docs or 10000),
+            prep.run,
+            workers=_workers(params),
+            crash_after=crash_after,
+            on_crash=on_crash,
+        )
+    except CL.InputFailError as e:
+        raise Fail("input_invalid", str(e)) from e
+    tot = CL.merge_counters([r["tot"] for r in results])
+    info = post.clean_info(ctx, prep.run, st_plan)
+    meas = MS.clean_measures(tot, info)
+    # 차단 게이트 — 남은 수가 0 이 아니면 manifest 를 쓰지 않고 남은 자리 목록을 run 자리에
+    if any(
+        tot[f"gate_chars.{c}"] or tot[f"gate_items.{c}"]
+        for c in ("char", "symbol", "jamo", "markup", "mask", "space", "page")
+    ):
+        _gate_failure(run_dir, results, tot)
+    # 속성 사이드카 — 어느 샤드에서 한 번도 안 나온 이름도 줄 수를 맞춰 채움
+    names = sorted({n for r in results for n in r["attr_names"]})
+    for r in results:
+        fname = f"shard_{r['idx']:06d}.jsonl.zst"
+        for nm in names:
+            f = part.dir / "attributes" / f"pmodel__prep__{nm}" / fname
+            if not f.is_file():
+                w = ShardWriter(f)
+                for did in r["ids"]:
+                    w.write({"id": did, "attributes": {}})
+                w.close()
     w = M.ArtifactWriter(out, tool=TOOL, name=name)
-    if shard_names:
+    if any(r["docs"] for r in results):
         (w.path / "documents").mkdir()
-        for fname in shard_names:
-            shutil.copyfile(part.dir / fname, w.path / "documents" / fname)
+        for r in results:
+            if r["docs"]:
+                fname = f"shard_{r['idx']:06d}.jsonl.zst"
+                shutil.copyfile(part.dir / "documents" / fname, w.path / "documents" / fname)
+                for nm in names:
+                    dst = w.path / "attributes" / f"pmodel__prep__{nm}"
+                    dst.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(
+                        part.dir / "attributes" / f"pmodel__prep__{nm}" / fname, dst / fname
+                    )
     M.write_resolved_config(w.path, body=body)
-    meas = _measures(
-        tot,
-        n_out=len(docs),
-        n_units=len(ctx.reg_units),
+    CL.write_dropped_docs(
+        w.path, results
+    )  # postcheck 가 다시 유도한 목록과 대조(prep.docs_accounted)
+    sample = None
+    if prep.sample is not None:
+        sample = {
+            "limit": prep.sample.limit,
+            "units_in": prep.sample.units_in_docs,
+            "units_taken": st_plan["in_docs"],
+            "select_units_in": prep.sample.select_units_in,
+            "select_units_taken": len(prep.sample.taken),
+            "registry_units_added": prep.sample.registry_units_added,
+        }
+    _finish_measures(
+        meas,
         sample=sample,
         wall=time.monotonic() - t0,
         rss=_peak_rss_mb(),
+        base_rss=base_rss,
+        bound=params.max_rss_mb,
         knobs=knobs,
     )
+    if meas[MS.NS + "memory_mb"]["over_bound"]:
+        print(
+            f"{TOOL}: 경고 — 메모리 peak {meas[MS.NS + 'memory_mb']['peak']} MB 가 상한 {params.max_rss_mb} MB 를 넘음(실패 아님 — 상한은 파일럿 뒤 조정)",
+            file=sys.stderr,
+        )
     timing: dict[str, float] = {}
-    probs = checks.postcheck(
-        w.path, out=out, measures=meas, params_raw=body["params"], timing=timing
+    probs = post.postcheck(
+        w.path, out=out, measures=meas, params_raw=body["params"], timing=timing, body=body
     )
     if probs:
         raise Fail(
@@ -295,26 +344,27 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
                 for n, m in probs
             ],
         )
-    meas["prep.wall_seconds"] = round(time.monotonic() - t0, 3)
-    meas["prep.peak_rss_mb"] = _peak_rss_mb()
+    meas[MS.NS + "wall_seconds"] = round(time.monotonic() - t0, 3)
+    meas[MS.NS + "peak_rss_mb"] = _peak_rss_mb()
     if sample is not None:
-        ins = [(ctx.text_m, ctx.text_dir), (ctx.reg_m, ctx.reg_dir)]
-        inputs_sample = any(A.is_sample(m, d) for m, d in ins)
-        # 고정 몫(prep.md §16): 통제 입력 준비(t0 → R1 시작)는 늘 고정. 입력 읽기 R1·R2·R3 는 입력이 표본이 아닐 때만
-        # 고정(표본이면 읽기도 표본 크기에 비례 — 비율을 이어받는 경우, extrap.extrapolate 의 inherited 와 같은 조건)
-        taken, total = sample.get("units_taken") or 0, sample.get("units_in") or 0
-        inherits = bool(inputs_sample and taken and total / taken == 1.0)
+        up = extrap.upstream_basis(
+            [(a.m, a.dir) for a in (ctx.body_in, ctx.reg_in) if a is not None]
+        )
         fixed = (ctx.r1_started or t0) - t0
+        inherits = bool(
+            ctx.sample_inputs
+            and sample["units_taken"]
+            and sample["units_in"] / sample["units_taken"] == 1.0
+        )
         if not inherits:
-            fixed += ctx.r1_seconds + r2_seconds + timing.get("r3_seconds", 0.0)
-        up = extrap.upstream_basis(ins)
-        meas["prep.extrapolated_full"] = extrap.extrapolate(
+            fixed += ctx.r1_seconds + prep.sample_seconds + timing.get("r3_seconds", 0.0)
+        meas[MS.NS + "extrapolated_full"] = extrap.extrapolate(
             sample,
             by="문서",
-            wall=meas["prep.wall_seconds"],
-            peak=meas["prep.peak_rss_mb"],
+            wall=meas[MS.NS + "wall_seconds"],
+            peak=meas[MS.NS + "peak_rss_mb"],
             base=base_rss,
-            inputs_sample=inputs_sample,
+            inputs_sample=ctx.sample_inputs,
             upstream=up[0] if up else None,
             upstream_by=up[1] if up else None,
             fixed_seconds=fixed,
@@ -323,28 +373,36 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     (w.path / M.MEASURES_NAME).write_text(
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    (w.path / M.LOGS_DIR).mkdir(exist_ok=True)
-    (w.path / M.LOGS_DIR / "measures_meaning.json").write_text(
-        json.dumps(MEASURES_MEANING, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    _write_meaning(w.path)
+    # 문서 단위 흔적(logs — 산출 정체성 밖)
+    rw = ShardWriter(w.path / M.LOGS_DIR / "removed_by_doc.jsonl.zst")
+    for r in results:
+        f = part.dir / f"removed_{r['idx']:06d}.jsonl"
+        if f.is_file():
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rw.write(json.loads(line))
+    rw.close()
     M.write_run_context(
         w.path,
         argv=sys.argv,
         recipe=bundle.get("recipe"),
         origin=bundle.get("origin") or {},
         paths={"output_dir": {"path": str(out.resolve()), "origin": "인자"}},
-        re_run=f"pmodel tool {TOOL} {STAGE} -c {M.RESOLVED_CONFIG_NAME}",
+        re_run=f"pmodel tool {TOOL} clean -c {M.RESOLVED_CONFIG_NAME}",
         params_ignored={k: getattr(params, k) for k in CACHE_IGNORE},
     )
+    bi = ctx.body_in
+    assert bi is not None
     final = w.commit(
         {
             "contract_version": CONTRACT_VERSION,
             "resumed_from": P.resumed_from(part),
             "derivation_key": key,
             "name": name,
-            "type": checks.OUT_TYPE,
-            "provenance_class": "human",
-            "parents": parents_of(params),
+            "type": checks.OUT_CLEAN,
+            "provenance_class": _origin_class(tot),
+            "parents": parents_of(ctx),
             "producer": {
                 "tool": TOOL,
                 "tool_version": TOOL_VERSION,
@@ -357,17 +415,66 @@ def run_clean(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             "resolved_config": M.RESOLVED_CONFIG_NAME,
             "tokenizer_line": None,
             "chat_line": None,
-            "rights": A.rights_min([ctx.text_m.get("rights") or {}]),
+            "rights": _rights_of(bi.m, ctx.qa_in.m if ctx.qa_in else None),
             "measures": M.MEASURES_NAME,
         }
     )
-    if (
-        knobs is None
-    ):  # 시험 손잡이가 켜진 실행은 캐시 포인터를 남기지 않음(진짜 실행이 재사용하지 않게)
+    if knobs is None:
         K.record(out, key, final)
     if not P.cleanup(out, key):
         print(f"{TOOL}: 경고 — 부분 산출물(_partial)을 지우지 못함(산출물은 완성)", file=sys.stderr)
-    return {checks.ROLE: final.relative_to(out).as_posix(), "cached": {checks.ROLE: False}}
+    return {
+        checks.ROLE_CLEAN: final.relative_to(out).as_posix(),
+        "cached": {checks.ROLE_CLEAN: False},
+    }
+
+
+def _workers(params: PrepParams) -> int:
+    """작업자 수(0 = 자동: CPU 의 절반, 최대 8). 결과는 작업자 수와 무관(샤드 경계·문서 줄 같음 — cache_ignore)."""
+    n = params.num_workers
+    return n if n else max(1, min(8, (os.cpu_count() or 2) // 2))
+
+
+def _gate_failure(run_dir: Path, results: list[dict[str, Any]], tot: Counter[str]) -> None:
+    rows: list[list[Any]] = [x for r in results for x in r["gate_left"]]
+    lines = CL.gate_left_lines(rows)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "gate_left.jsonl").write_text(
+        "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in lines),
+        encoding="utf-8",
+    )
+    fails = []
+    for cls in ("char", "symbol", "jamo", "markup", "mask", "space", "page"):
+        n_c, n_i = tot[f"gate_chars.{cls}"], tot[f"gate_items.{cls}"]
+        if not (n_c or n_i):
+            continue
+        ex = next((x for x in lines if x["class"] == cls), None)
+        docs = len({x["id"] for x in lines if x["class"] == cls})
+        fix = {
+            "char": "그 글자를 바꿀 글자가 있으면 `clean_tables/char_map.tsv`(PUA 면 그 원천의 `pua_<계통>.tsv`)에, 남겨야 할 기호면 `symbol_keep.tsv` 에 한 줄을 더하고 해시를 고친 뒤(§17.3.1 순서) 다시 실행합니다",
+            "symbol": "그 글자를 바꿀 글자가 있으면 `clean_tables/char_map.tsv` 에, 남겨야 할 기호면 `symbol_keep.tsv` 에 한 줄을 더하고 해시를 고친 뒤 다시 실행합니다",
+            "jamo": "이 원천이 옛 한글 원천이 아니면 설정 `clean.source_rules.<원천>` 에 `restore_jamo: true` 를 더합니다(옛 한글이면 더하지 않음)",
+            "markup": "태그로 잡힌 것이 원천의 양식 칸이면 `clean.source_rules.<원천>.form_field_tags` 에, 진짜 HTML 이면 `html_elements.txt` 에 요소 이름이 있는지 봅니다. 풀지 못한 엔터티 꼴 `&<이름>;` 이 원천의 글(옛 인쇄 약어 등)이면 `entity_keep.tsv` 에 그 이름과 근거를 더하고 해시를 고친 뒤(§17.3.1 순서) 다시 실행합니다",
+            "mask": "대응표에 없는 가림 표지가 있습니다. `recipes/police/clean_tables/mask_tag_map.tsv` 에 그 표지를 8종 가운데 하나(또는 `delete`)로 대응시키는 줄을 더하고 해시를 고친 뒤(§17.3.1 순서) 다시 실행합니다. 가림 표지가 아니라 원천의 글(약어·이름표 — `<OECD>` 같은 꼴)이면 그 표지를 `keep` 으로 적습니다(그 원천의 표지 대부분이 글이면 `mask_tags` 선언을 다시 봅니다)",
+            "space": "도구 결함입니다(규칙이 고정점에 이르지 못함) — `<run_dir>/gate_left.jsonl` 을 붙여 구현 담당에게 알립니다",
+            "page": "도구 결함입니다(규칙이 고정점에 이르지 못함) — `<run_dir>/gate_left.jsonl` 을 붙여 구현 담당에게 알립니다",
+        }[cls]
+        msg = f"정제 뒤 학습 글에 남으면 안 되는 것이 `{cls}` 에 {n_i} 개 남았습니다(문서 {docs} 개{', 예 ' + ex['id'] + ' 의 ' + str(ex['what']) if ex else ''}). 무엇이 남았는지는 `<run_dir>/gate_left.jsonl` 에 있습니다. {fix}"
+        if cls == "mask":
+            seen = sorted({x["what"] for x in lines if x["class"] == "mask"})
+            msg += f" — 남은 표지 {seen[:10]}"
+        fails.append(
+            {
+                "item": "prep.hygiene_gate",
+                "error": "postcheck_failed",
+                "message": msg,
+                "recovery": recovery("postcheck_failed"),
+            }
+        )
+    raise Fail("postcheck_failed", "; ".join(f["message"][:200] for f in fails), fails)
+
+
+# ───────────────────────────── 명령 ─────────────────────────────
 
 
 def _status(run_dir: Path, sample: bool, doc: dict[str, Any]) -> None:
@@ -376,6 +483,7 @@ def _status(run_dir: Path, sample: bool, doc: dict[str, Any]) -> None:
 
 def cmd_run(a: argparse.Namespace) -> int:
     t0 = time.monotonic()
+    command = a.command
     out = Path(a.out).resolve()
     try:
         bundle = json.loads(Path(a.params).read_text(encoding="utf-8"))
@@ -385,10 +493,9 @@ def cmd_run(a: argparse.Namespace) -> int:
     raw = bundle.get("params") or {}
     sample = raw.get("limit") is not None or raw.get("sample") is not None
     run_dir = Path(a.run_dir)
-    if (
-        a.precheck_only
-    ):  # status.json 을 쓰지 않음(spine.md §5.4) — 실패면 precheck.json(공통 §A1, D2-0194 ⑦)
-        findings, _ctx = checks.precheck(raw, out)
+    role = ROLE_BY_COMMAND[command]
+    if a.precheck_only:  # status.json 을 쓰지 않음(spine.md §5.4) — 실패면 precheck.json(공통 §A1)
+        findings, _ctx = checks.precheck(raw, out, command=command)
         for x in findings:
             print(
                 f"{TOOL}: {x.error}: [{x.item}] {x.message}\n  → {recovery(x.error)}",
@@ -396,7 +503,7 @@ def cmd_run(a: argparse.Namespace) -> int:
             )
         if not findings:
             print(f"{TOOL}: 시작 전 검사 통과 — 같은 명령을 --precheck-only 없이 돌립니다")
-            (run_dir / "precheck.json").unlink(missing_ok=True)  # 앞선 실패의 기록이 남지 않게
+            (run_dir / "precheck.json").unlink(missing_ok=True)
             return 0
         code = exit_code(findings[0].error)
         _write_json(
@@ -418,7 +525,12 @@ def cmd_run(a: argparse.Namespace) -> int:
         return code
     run_dir.mkdir(parents=True, exist_ok=True)
     try:
-        res = run_clean(bundle, out, t0)
+        if command == "clean":
+            res = run_clean(bundle, out, run_dir, t0)
+        else:
+            from . import cross_run
+
+            res = cross_run.run_cross(bundle, out, run_dir, t0)
         _status(
             run_dir,
             sample,
@@ -430,7 +542,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                 "seconds": round(time.monotonic() - t0, 3),
             },
         )
-        print(f"{TOOL}: 끝 — {res[checks.ROLE]}{' (재사용)' if res['cached'][checks.ROLE] else ''}")
+        print(f"{TOOL}: 끝 — {res[role]}{' (재사용)' if res['cached'][role] else ''}")
         return 0
     except Fail as e:
         code = exit_code(e.error_type)
@@ -493,7 +605,7 @@ def cmd_postcheck(a: argparse.Namespace) -> int:
         )
         return exit_code("param_invalid")
     d = Path(target).resolve()
-    probs = checks.postcheck(d, out=Path(a.out).resolve() if a.out else None)
+    probs = post.postcheck(d, out=Path(a.out).resolve() if a.out else None)
     for n, m in probs:
         print(f"[{n}] {m}", file=sys.stderr)
     if probs:
@@ -521,16 +633,28 @@ def cmd_toolspec(a: argparse.Namespace) -> int:
     return 1 if diffs else 0
 
 
+def cmd_dev(a: argparse.Namespace) -> int:
+    from . import devtools  # noqa: PLC0415 — 개발 명령에서만
+
+    return devtools.main(a)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="pmodel_prep", description="정제(clean) — docs/tools/prep.md")
+    ap = argparse.ArgumentParser(
+        prog="pmodel_prep", description="정제(clean·cross) — docs/tools/prep.md"
+    )
     sub = ap.add_subparsers(dest="command", required=True)
-    c = sub.add_parser("clean", help="ingest text_jsonl 한 원천 → clean_text_jsonl")
-    c.add_argument("--params", required=True)
-    c.add_argument("--out", required=True)
-    c.add_argument("--run-dir", required=True)
-    c.add_argument("--corpus-dir")
-    c.add_argument("--precheck-only", action="store_true")
-    c.set_defaults(func=cmd_run)
+    for cmd, helptext in (
+        ("clean", "원천 하나의 text·md → clean_text_jsonl"),
+        ("cross", "정제 산출 여럿 → 표시 겹 clean_marks"),
+    ):
+        c = sub.add_parser(cmd, help=helptext)
+        c.add_argument("--params", required=True)
+        c.add_argument("--out", required=True)
+        c.add_argument("--run-dir", required=True)
+        c.add_argument("--corpus-dir")
+        c.add_argument("--precheck-only", action="store_true")
+        c.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument(
         "artifact_pos",
@@ -541,11 +665,21 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--artifact", help="(ingest 꼴) 산출물 디렉터리")
     pc.add_argument("--out", help="출력 루트(없으면 산출물의 세 단계 위)")
     pc.set_defaults(func=cmd_postcheck)
-    ts = sub.add_parser("toolspec", help="CleanParams → tool.toml [parameters] 생성·대조(개발용)")
+    ts = sub.add_parser("toolspec", help="PrepParams → tool.toml [parameters] 생성·대조(개발용)")
     ts.add_argument("--check", action="store_true")
     ts.add_argument("--write", action="store_true")
     ts.add_argument("--sync-copies", action="store_true")
     ts.set_defaults(func=cmd_toolspec)
+    for dev, helptext in (
+        ("pairs", "근접 중복 쌍을 나란히(화면에만)"),
+        ("adsample", "광고성 적중 구간별 표본(화면에만)"),
+        ("removed", "지운 양을 문서·칸별로 모아 보기"),
+    ):
+        d = sub.add_parser(dev, help=helptext + "(개발용)")
+        d.add_argument("path", help="산출 경로(<out>/prep/<이름>/<id12>)")
+        d.add_argument("--n", type=int, default=10)
+        d.add_argument("--top", type=int, default=10)
+        d.add_argument("--class", dest="cls", default=None)
+        d.set_defaults(func=cmd_dev)
     a = ap.parse_args(argv)
-    assert set(ERRORS) >= {"internal_error", "postcheck_failed"} or not ERRORS
     return int(a.func(a))

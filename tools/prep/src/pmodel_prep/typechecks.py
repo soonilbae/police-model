@@ -19,6 +19,7 @@ import zstandard
 
 from . import textrules as T
 from .artifacts import content_paths
+from .shards import iter_jsonl_lines
 
 Problems = list[tuple[str, str]]
 
@@ -33,7 +34,21 @@ TRIAGE_FLAGS = (
     "out_of_scope",
 )
 EXCLUDE_REASONS = ("empty_body", "body_in_attachment")  # 상류 text_jsonl metadata.triage
-LABEL_EXCLUDE = (*EXCLUDE_REASONS, "annex_form")  # clean_text_jsonl labels — D2-0247
+#: clean_text_jsonl.enums.exclude_reason(types.toml — prep.md §17.18 1)의 사본
+LABEL_EXCLUDE = (
+    *EXCLUDE_REASONS,
+    "annex_form",
+    "conversion_error",
+    "conversion_timeout",
+    "encrypted",
+    "ocr_only",
+    "near_empty",
+    "excluded_from_train",
+    "conversion_loss",
+    "jamo_unrestored",
+    "regrouped",
+    "license_not_allowed",
+)
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
 PAGE_ROLES = (
@@ -59,7 +74,7 @@ UNIT_KINDS = (
     "doc",
     "item",
     "record",
-)  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록
+)  # record = 계약 판 3(pbench.md §16) — 평가 전용 원천의 QA 기록. 판 2 prep 은 세 kind 를 모두 앎(types.toml id_registry.enums 의 사본)
 UNIT_REASONS = (
     "time_split",
     "item_sample",
@@ -126,13 +141,10 @@ def shard_files(d: Path, sub: str) -> list[Path]:
 
 
 def iter_lines(files: list[Path]) -> Iterator[tuple[str, int, bytes]]:
-    """(샤드 이름, 줄 번호, 줄 바이트). zstd 를 풀지 못하면 ValueError."""
+    """(샤드 이름, 줄 번호, 줄 바이트) — 샤드를 통째로 읽지 않고 흘려 읽음(판 2: 전량 적재 없음). zstd 를 풀지 못하면 zstandard.ZstdError."""
     for f in files:
-        with open(f, "rb") as fh:
-            data = zstandard.ZstdDecompressor().stream_reader(fh).read()
-        for i, raw in enumerate(data.split(b"\n"), 1):
-            if raw.strip():
-                yield f.name, i, raw
+        for i, raw in enumerate(iter_jsonl_lines(f), 1):
+            yield f.name, i, raw
 
 
 class Bag:
@@ -210,10 +222,10 @@ def text_family_problems(
     clean_params: Mapping[str, Any] | None = None,
     measures: Mapping[str, Any] | None = None,
 ) -> Problems:
-    """text_jsonl(clean=False) 또는 clean_text_jsonl(clean=True)의 checks ∪ requires 전수.
+    """text_jsonl(clean=False) 또는 clean_text_jsonl(clean=True)의 checks ∪ requires 전수 — 샤드를 흘려 읽음(판 2: 전량 적재 없음).
 
     clean_params = 생산자 resolved_config 의 params(pii_mask·pii_keep — pii.masking_applied 의 자),
-    measures = 생산자 measures(table.box_normalized 의 「남은 블록 수 = Σ kept」)."""
+    measures = 생산자 measures(table.box_normalized 의 「남은 블록 수 = 남긴 수」)."""
     bag = Bag()
     for msg in shard_layout(d, "documents", allow_sidecars=clean):
         bag.add("layout.documents_shards", msg)
@@ -222,156 +234,204 @@ def text_family_problems(
     remaining_boxes = 0
     cats = list((clean_params or {}).get("pii_mask") or [])
     keep = list((clean_params or {}).get("pii_keep") or [])
+    sidecars = (
+        sorted({p.parent.name for p in (Path(d) / "attributes").glob("*/shard_*.jsonl.zst")})
+        if clean
+        else []
+    )
+    for name in sidecars:
+        if not _ATTR_NAME.match(name):
+            bag.add("attributes.name_pattern", name)
     try:
-        lines = list(iter_lines(shard_files(d, "documents")))
+        for sf in shard_files(d, "documents"):
+            shard_ids: list[str] = []
+            protect = _protected_spans(d, sf.name) if (clean and cats) else {}
+            for ln, raw in enumerate(iter_jsonl_lines(sf), 1):
+                where = f"{sf.name}:{ln}"
+                try:
+                    r = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as e:
+                    bag.add("jsonl.parse_utf8", f"{where} {e}")
+                    continue
+                if not (
+                    isinstance(r, dict)
+                    and isinstance(r.get("id"), str)
+                    and r["id"]
+                    and isinstance(r.get("text"), str)
+                    and isinstance(r.get("source"), str)
+                    and r["source"]
+                    and isinstance(r.get("metadata"), dict)
+                ):
+                    bag.add("record.required_fields", where)
+                    continue
+                shard_ids.append(r["id"])
+                remaining_boxes += _doc_problems(
+                    bag,
+                    r,
+                    clean=clean,
+                    id_fields=id_fields,
+                    cats=cats,
+                    keep=keep,
+                    ids=ids,
+                    prev=prev_id,
+                    protect=protect.get(r["id"]),
+                )
+                prev_id = r["id"]
+            for name in sidecars:
+                sp = Path(d) / "attributes" / name / sf.name
+                if not sp.is_file():
+                    bag.add("attributes.sidecar_alignment", f"{name}: 샤드 {sf.name} 가 없음")
+                    continue
+                sc = [json.loads(x)["id"] for x in iter_jsonl_lines(sp)]
+                if sc != shard_ids:
+                    bag.add(
+                        "attributes.sidecar_alignment", f"{name}/{sf.name}: 줄별 id 가 문서와 다름"
+                    )
     except (OSError, zstandard.ZstdError, ValueError) as e:
         bag.add("jsonl.parse_utf8", f"샤드를 풀지 못함: {e}")
-        lines = []
-    n_docs = 0
-    for shard, ln, raw in lines:
-        where = f"{shard}:{ln}"
-        try:
-            r = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as e:
-            bag.add("jsonl.parse_utf8", f"{where} {e}")
-            continue
-        n_docs += 1
-        if not (
-            isinstance(r, dict)
-            and isinstance(r.get("id"), str)
-            and r["id"]
-            and isinstance(r.get("text"), str)
-            and isinstance(r.get("source"), str)
-            and r["source"]
-            and isinstance(r.get("metadata"), dict)
-        ):
-            bag.add("record.required_fields", where)
-            continue
-        rid, text, meta = r["id"], r["text"], r["metadata"]
-        if rid in ids:
-            bag.add("record.id_unique", rid)
-        ids.add(rid)
-        if prev_id is not None and not prev_id < rid:
-            bag.add("record.order_by_id", f"{prev_id} ≥ {rid}")
-        prev_id = rid
-        if not nfc_ok(r):
-            bag.add("text.nfc", rid)
-        if not text:
-            bag.add("text.nonempty", rid)
-        if not _render_ok(meta.get("render")):
-            bag.add("metadata.render", rid)
-        if not _triage_ok(meta.get("triage")):
-            bag.add("metadata.triage_if_present", rid)
-        if "doc_role" in meta and meta["doc_role"] not in DOC_ROLES:
-            bag.add("metadata.doc_role_enum", rid)
-        if not _origin_ok(meta):
-            bag.add("metadata.origin_if_present", rid)
-        if id_fields and (why := _identity_problem(meta, id_fields)):
-            bag.add("metadata.source_identity", f"{rid}: {why}")
-        if (meta.get("render") or {}).get("dialect") == "md-v1" and (
-            dp := T.dialect_problems(text)
-        ):
-            bag.add("dialect.md_v1_syntax", f"{rid}: {dp[0]}")
-        if not clean:
-            continue
-        labels, spans, attrs = r.get("labels"), r.get("page_spans"), r.get("attributes")
-        if not isinstance(attrs, dict):
-            bag.add("attributes.span_in_range", f"{rid}: attributes 가 객체가 아님")
-            attrs = {}
-        for name, vals in attrs.items():
-            if not _ATTR_NAME.match(str(name)):
-                bag.add("attributes.name_pattern", f"{rid}: {name}")
-            for v in vals if isinstance(vals, list) else [None]:
-                if not (
-                    isinstance(v, list)
-                    and len(v) == 3
-                    and isinstance(v[0], int)
-                    and isinstance(v[1], int)
-                    and 0 <= v[0] <= v[1] <= len(text)
-                ):
-                    bag.add("attributes.span_in_range", f"{rid}: {name} {v!r}")
-        if not isinstance(labels, dict):
-            bag.add("labels.enums", f"{rid}: labels 없음")
-            bag.add("labels.relevance_tier", f"{rid}: labels 없음")
-            bag.add("pii.masking_applied", f"{rid}: labels 없음")
-            labels = {}
-        else:
-            if (
-                labels.get("quality_bucket") not in QUALITY_BUCKETS
-                or labels.get("relevance_tier") not in RELEVANCE_TIERS
-                or labels.get("exclude_reason") not in (None, *LABEL_EXCLUDE)
-            ):
-                bag.add("labels.enums", rid)
-            if labels.get("relevance_tier") not in RELEVANCE_TIERS:
-                bag.add("labels.relevance_tier", rid)
-        if not isinstance(spans, list):
-            bag.add("page_spans.present", rid)
-            spans = []
-        last_page = None
-        for sp in spans:
-            ok = (
-                isinstance(sp, dict)
-                and isinstance(sp.get("start"), int)
-                and isinstance(sp.get("end"), int)
-                and 0 <= sp["start"] <= sp["end"] <= len(text)
-                and (
-                    last_page is None
-                    or (isinstance(sp.get("page"), int) and sp["page"] >= last_page)
-                )
-            )
-            if not ok:
-                bag.add("page_spans.in_range", f"{rid}: {sp!r}")
-            elif sp.get("page_role") not in PAGE_ROLES:
-                bag.add("labels.enums", f"{rid}: page_role {sp.get('page_role')!r}")
-            if isinstance(sp, dict):
-                last_page = sp.get("page")
-        remaining_boxes += len(T.box_blocks(text))
-        pii = labels.get("pii")
-        if labels:
-            if not (
-                isinstance(pii, dict)
-                and pii.get("rules") == T.PII_RULES
-                and isinstance(pii.get("masked"), dict)
-            ):
-                bag.add(
-                    "pii.masking_applied",
-                    f"{rid}: labels.pii 가 {{rules: {T.PII_RULES}, masked}} 꼴이 아님",
-                )
-            else:
-                masked = pii["masked"]
-                if not set(masked) <= set(cats):
-                    bag.add(
-                        "pii.masking_applied",
-                        f"{rid}: masked 키 {sorted(set(masked) - set(cats))} 가 마스킹 범주 밖",
-                    )
-                found = T.marker_counts(text)
-                want = {k: v for k, v in masked.items() if v}
-                if found != want:
-                    bag.add("pii.masking_applied", f"{rid}: 본문 표지 {found} ≠ masked {want}")
-                if res := T.residual(text, cats, keep):
-                    bag.add("pii.masking_applied", f"{rid}: 다시 탐지하면 {res}")
     if clean:
-        kept = ((measures or {}).get("prep.box_tables") or {}).get("kept")
-        if not isinstance(kept, Mapping):
-            bag.add("table.box_normalized", "생산자 measure prep.box_tables.kept 가 없음")
-        elif remaining_boxes != sum(int(v) for v in kept.values()):
+        m = measures or {}
+        kept = (m.get("prep.tables_by_outcome_tables") or {}).get("box_kept")
+        if kept is None:
+            kk = (m.get("prep.box_tables") or {}).get("kept")
+            kept = sum(int(v) for v in kk.values()) if isinstance(kk, Mapping) else None
+        if kept is None:
             bag.add(
                 "table.box_normalized",
-                f"남은 괘선 블록 {remaining_boxes} ≠ Σ kept {sum(int(v) for v in kept.values())}",
+                "생산자 measure(prep.tables_by_outcome_tables.box_kept)가 없음",
             )
-        sidecars = sorted(
-            {p.parent.name for p in (Path(d) / "attributes").glob("*/shard_*.jsonl.zst")}
-        )
-        for name in sidecars:
-            if not _ATTR_NAME.match(name):
-                bag.add("attributes.name_pattern", name)
-            sc = [
-                json.loads(x)["id"]
-                for _s, _l, x in iter_lines(shard_files(Path(d) / "attributes", name))
-            ]
-            if sc != [json.loads(raw)["id"] for _s, _l, raw in lines]:
-                bag.add("attributes.sidecar_alignment", f"{name}: 줄별 id 가 문서와 다름")
+        elif remaining_boxes != int(kept):
+            bag.add("table.box_normalized", f"남은 괘선 블록 {remaining_boxes} ≠ 남긴 수 {kept}")
     return bag.problems()
+
+
+def _protected_spans(d: Path, shard: str) -> dict[str, list[list[int]]]:
+    """가상 값으로 바꾼 자리(속성 surrogate·court_masked)의 구간 — 문서 id → 구간. PII 탐지 재실행에서 뺌."""
+    out: dict[str, list[list[int]]] = {}
+    for nm in ("pmodel__prep__surrogate", "pmodel__prep__court_masked"):
+        sp = Path(d) / "attributes" / nm / shard
+        if not sp.is_file():
+            continue
+        for raw in iter_jsonl_lines(sp):
+            r = json.loads(raw.decode("utf-8"))
+            for v in (r.get("attributes") or {}).get(nm) or []:
+                out.setdefault(r["id"], []).append(v)
+    return out
+
+
+def _doc_problems(
+    bag: Bag,
+    r: dict[str, Any],
+    *,
+    clean: bool,
+    id_fields: list[Mapping[str, Any]] | None,
+    cats: list[str],
+    keep: list[str],
+    ids: set[str],
+    prev: str | None,
+    protect: list[list[int]] | None = None,
+) -> int:
+    """문서 한 줄의 검사 — 남은 괘선 블록 수를 돌려줌."""
+    rid, text, meta = r["id"], r["text"], r["metadata"]
+    if rid in ids:
+        bag.add("record.id_unique", rid)
+    ids.add(rid)
+    if prev is not None and not prev < rid:
+        bag.add("record.order_by_id", f"{prev} ≥ {rid}")
+    if not nfc_ok(r):
+        bag.add("text.nfc", rid)
+    if not text:
+        bag.add("text.nonempty", rid)
+    if not _render_ok(meta.get("render")):
+        bag.add("metadata.render", rid)
+    if not _triage_ok(meta.get("triage")):
+        bag.add("metadata.triage_if_present", rid)
+    if "doc_role" in meta and meta["doc_role"] not in DOC_ROLES:
+        bag.add("metadata.doc_role_enum", rid)
+    if not _origin_ok(meta):
+        bag.add("metadata.origin_if_present", rid)
+    if id_fields and (why := _identity_problem(meta, id_fields)):
+        bag.add("metadata.source_identity", f"{rid}: {why}")
+    if (meta.get("render") or {}).get("dialect") == "md-v1" and (dp := T.dialect_problems(text)):
+        bag.add("dialect.md_v1_syntax", f"{rid}: {dp[0]}")
+    if not clean:
+        return 0
+    labels, spans, attrs = r.get("labels"), r.get("page_spans"), r.get("attributes")
+    if not isinstance(attrs, dict):
+        bag.add("attributes.span_in_range", f"{rid}: attributes 가 객체가 아님")
+        attrs = {}
+    for name, vals in attrs.items():
+        if not _ATTR_NAME.match(str(name)):
+            bag.add("attributes.name_pattern", f"{rid}: {name}")
+        for v in vals if isinstance(vals, list) else [None]:
+            if not (
+                isinstance(v, list)
+                and len(v) == 3
+                and isinstance(v[0], int)
+                and isinstance(v[1], int)
+                and 0 <= v[0] <= v[1] <= len(text)
+            ):
+                bag.add("attributes.span_in_range", f"{rid}: {name} {v!r}")
+    if not isinstance(labels, dict):
+        bag.add("labels.enums", f"{rid}: labels 없음")
+        bag.add("labels.relevance_tier", f"{rid}: labels 없음")
+        bag.add("pii.masking_applied", f"{rid}: labels 없음")
+        labels = {}
+    else:
+        if (
+            labels.get("quality_bucket") not in QUALITY_BUCKETS
+            or labels.get("relevance_tier") not in RELEVANCE_TIERS
+            or labels.get("exclude_reason") not in (None, *LABEL_EXCLUDE)
+        ):
+            bag.add("labels.enums", rid)
+        if labels.get("relevance_tier") not in RELEVANCE_TIERS:
+            bag.add("labels.relevance_tier", rid)
+    if not isinstance(spans, list):
+        bag.add("page_spans.present", rid)
+        spans = []
+    last_page = None
+    last_end = 0
+    for sp in spans:
+        ok = (
+            isinstance(sp, dict)
+            and isinstance(sp.get("start"), int)
+            and isinstance(sp.get("end"), int)
+            and last_end <= sp["start"] <= sp["end"] <= len(text)
+            and (last_page is None or (isinstance(sp.get("page"), int) and sp["page"] >= last_page))
+        )
+        if not ok:
+            bag.add("page_spans.in_range", f"{rid}: {sp!r}")
+        elif sp.get("page_role") not in PAGE_ROLES:
+            bag.add("labels.enums", f"{rid}: page_role {sp.get('page_role')!r}")
+        if isinstance(sp, dict):
+            last_page = sp.get("page")
+            if isinstance(sp.get("end"), int):
+                last_end = sp["end"]
+    pii = labels.get("pii")
+    if labels:
+        if not (
+            isinstance(pii, dict)
+            and pii.get("rules") == T.PII_RULES
+            and isinstance(pii.get("masked"), dict)
+        ):
+            bag.add(
+                "pii.masking_applied",
+                f"{rid}: labels.pii 가 {{rules: {T.PII_RULES}, masked}} 꼴이 아님",
+            )
+        else:
+            masked = pii["masked"]
+            if not set(masked) <= set(cats):
+                bag.add(
+                    "pii.masking_applied",
+                    f"{rid}: masked 키 {sorted(set(masked) - set(cats))} 가 마스킹 범주 밖",
+                )
+            found = T.marker_counts(text)
+            want = {k: v for k, v in masked.items() if v}
+            if found != want:
+                bag.add("pii.masking_applied", f"{rid}: 본문 표지 {found} ≠ masked {want}")
+            if res := T.residual(text, cats, keep, [tuple(x[:2]) for x in protect or []]):
+                bag.add("pii.masking_applied", f"{rid}: 다시 탐지하면 {res}")
+    return len(T.box_blocks(text))
 
 
 def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[dict[str, Any]]]:
@@ -389,7 +449,9 @@ def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[di
         bag.add("registry.header", f"registry.json 을 읽지 못함: {e}")
     units: list[dict[str, Any]] = []
     try:
-        lines = list(iter_lines(shard_files(d, "units")))
+        lines = list(
+            iter_lines(shard_files(d, "units"))
+        )  # 보존 목록 단위(크기는 목록에 비례 — 작음)
     except (OSError, zstandard.ZstdError, ValueError) as e:
         bag.add("jsonl.parse_utf8", str(e))
         lines = []
@@ -402,9 +464,9 @@ def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[di
         except (UnicodeDecodeError, ValueError) as e:
             bag.add("jsonl.parse_utf8", f"{shard}:{ln} {e}")
             continue
-        if not (isinstance(u, dict) and all(k in u for k in keys)) or (u.get("kind") == "doc") != (
-            u.get("item_key") is None
-        ):
+        if not (isinstance(u, dict) and all(k in u for k in keys)) or (
+            u.get("kind") in ("doc", "record")
+        ) != (u.get("item_key") is None):
             bag.add("unit.required_fields", f"{shard}:{ln}")
             continue
         units.append(u)
@@ -422,7 +484,11 @@ def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[di
             or (u["kind"] == "item" and u["train_policy"] == "exclude_doc")
         ):
             bag.add("unit.enums", uid)
-        want = f"doc:{u['doc_id']}" if u["kind"] == "doc" else f"item:{u['doc_id']}#{u['item_key']}"
+        want = (
+            f"{u['kind']}:{u['doc_id']}"
+            if u["kind"] in ("doc", "record")
+            else f"item:{u['doc_id']}#{u['item_key']}"
+        )
         if uid != want:
             bag.add("unit.required_fields", f"unit_id {uid} ≠ 파생 {want}")
         if not (

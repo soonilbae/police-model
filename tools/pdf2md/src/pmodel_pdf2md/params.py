@@ -14,7 +14,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 #: tool.toml [tool].contract_version 과 같아야 한다(계약 시험). 출력 모양·규칙·도구 상수를 바꾸면 올린다.
-CONTRACT_VERSION = 2
+#: 판 3 = 명령 digits 추가만(prep.md §17.21) — convert 의 출력 규칙은 판 2 와 같아 tool.toml [compat].compatible_from = 2 를 유지한다.
+CONTRACT_VERSION = 3
 #: 이 판에서 구현된 값(params.implemented — 그 밖은 param_value_not_implemented).
 IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "tier": ("flash", "standard"),
@@ -256,6 +257,69 @@ class ConvertParams(BaseModel):
     @property
     def is_sample(self) -> bool:
         return self.sample is not None or self.limit is not None
+
+
+#: 명령 digits 의 산출만 가진 measure 이름 — convert 의 measure 이름 집합(postcheck artifact.measures_present)에서 뺀다(convert 산출 불변).
+DIGITS_ONLY_MEASURES = ("pdf2md.digits",)
+#: digits 의 숫자 문턱 기본값 — 쪽의 글자층 숫자가 이보다 적으면 recall = null(재현율을 판단하지 않음). 조사 §3.4 의 「표가 있는 쪽 중 숫자 15자 이상」
+#: (work/research/2026-11-01_cleaning/rules_candidates.py `digit_recall_pages` 의 기본값 — 설계 값). 값이 바뀌면 산출이 달라지므로 파라미터(실행 키에 듦)다.
+DIGITS_MIN_DEFAULT = 15
+_MIN_DIGITS_DOC = (
+    "digits: 쪽의 글자층(보이는 글자) 숫자가 이 값보다 적으면 그 쪽(묶음)의 recall = null(재현율을 판단하지 않음 — 「0」이 아님). "
+    "기본 15(조사 §3.4 의 표 쪽 숫자 문턱 — 설계 값). 명령 digits 에서만 읽음"
+)
+_MD_DOC = "digits: 숫자 재현율을 잴 변환 산출물 md_docs 참조(spine 이 recipe consumes.md_in 을 해석해 넣음 — 역할 이름이 md 가 아닌 까닭: convert 의 산출 역할 md 와 같은 이름이면 spec 의 parent 검사가 산출 쪽으로 읽음). 그 manifest 의 raw 부모가 `raw` 와 같아야 함. 명령 digits 에서만 읽음"
+
+
+class DigitsParams(BaseModel):
+    """pdf2md digits 의 파라미터(계약 판 3, prep.md §17.21) — 엔진·등급·쪽 판정 문턱을 받지 않는다(변환을 다시 하지 않음)."""
+
+    model_config = _STRICT
+
+    md_in: ArtRef = Field(json_schema_extra={"doc": _MD_DOC})
+    raw: ArtRef = Field(
+        json_schema_extra={
+            "doc": "digits: md 의 raw 부모(원본 파일 목록 raw_files) 참조 — 원 PDF 를 다시 여는 길. 보통 방식(convert)과 같은 역할 이름"
+        }
+    )
+    min_digits: int = Field(
+        default=DIGITS_MIN_DEFAULT, ge=1, json_schema_extra={"doc": _MIN_DIGITS_DOC}
+    )
+    sample: dict[str, Any] | None = Field(
+        default=None,
+        json_schema_extra={
+            "one_of": [{"files": "int ≥ 1"}, {"fraction": "float, 0 < p ≤ 1"}],
+            "doc": "표본 실행 — 입력 md 문서 중 raw 경로 NFC sha256 순 앞 N 개 또는 ceil(p × 문서 수)",
+        },
+    )
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={"doc": "고른(표본이면 표본 안의) 문서를 id 순 앞 N 개 — 배선 점검용"},
+    )
+    log_level: Literal["debug", "info", "warning"] = "info"  # 결과에 영향 없음(cache_ignore)
+
+    @field_validator("sample")
+    @classmethod
+    def _sample_shape(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is not None and (why := sample_problem(v)):
+            raise ValueError(why)
+        return v
+
+    @property
+    def is_sample(self) -> bool:
+        return self.sample is not None or self.limit is not None
+
+
+class PdfParams(ConvertParams):
+    """두 명령(convert·digits)의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델: convert = ConvertParams, digits = DigitsParams).
+
+    convert 는 이 모델을 쓰지 않는다 — 그래서 convert 산출의 resolved_config·params_hash 바이트가 판 2 와 같다(`[compat]` 의 근거)."""
+
+    md_in: ArtRef | None = Field(default=None, json_schema_extra={"doc": _MD_DOC})
+    min_digits: int = Field(
+        default=DIGITS_MIN_DEFAULT, ge=1, json_schema_extra={"doc": _MIN_DIGITS_DOC}
+    )
 
 
 def implemented_problems(p: ConvertParams) -> list[str]:

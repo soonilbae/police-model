@@ -1,0 +1,13 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# 한컴 글꼴 기호(U+E0xx 수식·통계 기호, U+F08xx 장식 줄) — 행정규칙 첨부 HWP·국가기록물. 확인하지 못한 뜻이라 모두 지움.
+from	to	meaning	confirmed	basis
+U+E034		formula	false	한컴 수식 글꼴 기호
+U+E035		formula	false	한컴 수식 글꼴 기호
+U+E044		formula	false	한컴 수식 글꼴 기호 — 값을 풀 근거 없음(지우고 셈)
+U+E045		formula	false	한컴 수식 글꼴 기호
+U+E047		formula	false	한컴 수식 글꼴 기호
+U+E06D		formula	false	한컴 수식 글꼴 기호
+U+F080F		decoration	false	장식 줄(hwp)
+U+F0827		decoration	false	장식/글머리(hwp)
+U+F0832		decoration	false	장식 줄 글자(hwp 반복 줄)
+U+F0848		bullet	false	글머리(매뉴얼 88% 줄머리, hwp 표 칸)

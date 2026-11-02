@@ -1,0 +1,6 @@
+# 정제 판 2 대응표 첫 판(docs/tools/prep.md §17.3.1) — 파일 내용이 선언입니다. 고친 뒤에는 sha256sum 값을 recipes/police/config/clean.yaml 의 같은 표 줄에 `sha256:` 을 붙여 옮깁니다.
+# 학술지 계통 PUA(KCI·경찰 학술지).
+from	to	meaning	confirmed	basis
+U+F09F		bullet	false	줄머리 글머리(학술지 28%·KCI 46% 줄머리) — 확인 안 된 뜻이라 지움만
+U+F0854	U+300C	quote_open	true	KCI·학술지 본문 「‹F0854›항공안전법‹F0855›에서」 — 짝으로 쓰이는 따옴표(㉠ source-forms §2.5·PR-20). 여는 글자 종류는 글꼴표 미확인(㉢) — 낫표로 둠
+U+F0855	U+300D	quote_close	true	위 짝의 닫는 글자

@@ -513,7 +513,7 @@ def _resolved_body(art: Path) -> dict:
 
 
 def test_contract_version_agrees(legacy):
-    """tool.toml · params.CONTRACT_VERSION · 산출 manifest · resolved_config 가 모두 2, `toolspec --check` 「같음」."""
+    """tool.toml · params.CONTRACT_VERSION · 산출 manifest · resolved_config 가 모두 3, `toolspec --check` 「같음」."""
     tool = tomllib.loads((L.SRC.parent / "tool.toml").read_text(encoding="utf-8"))
     params_src = (L.SRC / "pmodel_pdf2md/params.py").read_text(encoding="utf-8")
     m = re.search(r"^CONTRACT_VERSION\s*=\s*(\d+)", params_src, re.M)
@@ -524,7 +524,7 @@ def test_contract_version_agrees(legacy):
         "manifest": L.manifest(run.art)["contract_version"],
         "resolved_config": _resolved_body(run.art).get("contract_version"),
     }
-    assert set(got.values()) == {2}, got
+    assert set(got.values()) == {3}, got
     r = _toolspec_check(L.SRC)
     assert r.returncode == 0 and "같음" in r.stdout, (
         r.returncode,
@@ -955,7 +955,7 @@ CONTROLS = [
     (
         "계약 판: params.CONTRACT_VERSION 만 1 로 둔 사본",
         "params.py",
-        "CONTRACT_VERSION = 2\n",
+        "CONTRACT_VERSION = 3\n",
         "CONTRACT_VERSION = 1\n",
         [_t("test_contract_version_agrees")],
     ),
@@ -1175,7 +1175,7 @@ def test_negative_control_report_legacy_same_zero(tmp_path, baseline_outcomes):
 def test_negative_control_toolspec_detects_version_skew(tmp_path):
     """계약 판: params.CONTRACT_VERSION 만 1 인 사본 → `toolspec --check` 가 「같음」이 아님(종료 코드 ≠ 0)."""
     src = L.copy_src(tmp_path)
-    L.mutate(src, "params.py", "CONTRACT_VERSION = 2\n", "CONTRACT_VERSION = 1\n")
+    L.mutate(src, "params.py", "CONTRACT_VERSION = 3\n", "CONTRACT_VERSION = 1\n")
     r = _toolspec_check(src)
     assert r.returncode != 0 and "같음" not in r.stdout, (r.returncode, r.stdout[-1500:])
 
