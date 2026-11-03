@@ -1,5 +1,7 @@
 # mix — CPT 학습 데이터 조립(`cpt` → binidx) — 계약 판 1(세로 한 줄 최소 몫)
 
+> **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
+
 > 설계 [`architecture.md`](../design/architecture.md) §4(mix 행)·§6.1(binidx 요구)·§6.4·§8 ②③, 결정 D2-0029(예산 단위 = 토큰)·D2-0052(Q·A 문자열은 평문화로만)·D2-0061 ④(CPT 에는 doc_role corpus 만)·D2-0125(원천 문서는 막지 않음)·D2-0177 ②(세로 한 줄의 여섯째·일곱째 최소 도구 가운데 하나). 공통 규약 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(「공통 §A…」).
 >
 > **왜 지금 있나**: cpt 의 입력 타입이 `binidx`(mix 산출)이고, 차단목록·보존 ID 를 학습 데이터에 적용하는 자리가 mix 입니다(설계 §8). 판 1 은 그 두 일만 합니다.
@@ -200,7 +202,7 @@ network = false
 1. **경계 검사의 받는 kind**: 차단목록 파생 층의 `kind` 는 types.toml `blocklist.enums.derived_kind`(`question`·`question_answer`·`title_answer`) 안이어야 함. mix `typechecks.py` 의 목록은 이 표의 **사본**이고 MX-10 이 같음을 확인. 목록 밖이면 지금처럼 `entry.required_fields`(kind·key 꼴)로 거부(조용히 건너뛰지 않음).
 2. **열쇠 만들기**: `norm.keys(question, answer, title=None)` 가 `title` 이 (공백 제거 뒤) 비지 않은 문자열이면 `title_answer` 열쇠를 **더** 돌려줌 — 키가 없거나 비었으면 열쇠 둘만(MX-12). 규칙은 pbench `norm.py` 의 `key_title_answer` 와 같은 사본(MX-08).
 3. **차단 대조**: `rules.block_hit` 가 세 열쇠 가운데 하나라도 차단목록에 있으면 적중. 재료는 학습 기록의 `meta.qa.{question, answer, title}`(`title` 은 derive.md §14.1).
-4. **셈**: 한 기록은 **가장 먼저 걸린 열쇠 하나**로만 셈 — 순서 `question_answer` → `question` → `title_answer`. 그래서 `mix.blocklist_dropped_by_kind{question_answer, question, title_answer}` 의 합 = `mix.blocklist_dropped`, 그리고 `title_answer` 칸은 「**앞 두 열쇠로는 안 걸리고 제목 열쇠로만 걸려 새로 빠진 수**」 — 이 열쇠가 실제로 얼마나 더 막았는지를 한 숫자로 보는 자리(사람이 보는 것 — 막는 판정 문턱은 없음. **2026-10-26 사람 결정 D2-0232 ①: 법령 학습 기록의 10% 를 넘으면 사람에게 알림** — 알림 구현은 다음 회차, 첫 전체 규모 값 2.1%). 손실 장부의 `dropped.blocklist` 는 합 그대로.
+4. **셈**: 한 기록은 **가장 먼저 걸린 열쇠 하나**로만 셈 — 순서 `question_answer` → `question` → `title_answer`. 그래서 `mix.blocklist_dropped_by_kind{question_answer, question, title_answer}` 의 합 = `mix.blocklist_dropped`, 그리고 `title_answer` 칸은 「**앞 두 열쇠로는 안 걸리고 제목 열쇠로만 걸려 새로 빠진 수**」입니다. **제외 수 ÷ 제목 필수 법령 학습 기록 수가 10%를 넘으면 알림**을 냅니다(D2-0232 ①, 구현 2026-11-03). 분모는 `mix.title_coverage`의 `with_title` 합입니다. 현행 파생 계약에서 법령 조문 번호 과제만 제목이 필수이고 판례 극성 과제는 제목이 없으므로, 판례 기록이 분모를 희석하지 않습니다. 새 과제에 제목을 더할 때는 이 기반도 확장합니다. 원문 문서 수는 포함하지 않습니다. `mix.title_answer_alert_share`가 설정 자리, 도구 매개변수는 `title_answer_alert_share`(기본 0.1, cache_ignore)입니다. 경계와 같은 10%는 알리지 않으며 0건 입력은 건너뜁니다. 새 실행과 캐시 재사용 모두 stderr에 안내하고 실행은 계속합니다. 첫 전체 규모 값은 2.1%였습니다. 손실 장부의 `dropped.blocklist`는 그대로입니다.
 5. **남은 적중**: `mix.blocklist_residual`(산출물의 학습 기록 전부를 같은 세 열쇠로 다시 대조한 수)은 0 이어야 함 — 판 1 과 같은 규칙, 열쇠만 셋(types `binidx.exclusions_applied`).
 6. **조용한 0 방지**(precheck `inputs.title_coverage`): 차단목록 파생 층에 `title_answer` 줄이 1 줄 이상이면 **학습 과제 입력마다** 그 산출물의 measures 에 `derive.titles` 가 있어야 함(derive 판 2 가 싣는 measure — derive.md §14.1). 없으면 `input_invalid`(derive 판 1 이 만든 학습 과제는 제목이 없어 이 열쇠가 영원히 안 걸림 — 거부가 조용한 누출보다 낫습니다). 줄이 0 이면 이 검사는 하지 않음(제목 열쇠가 없는 차단목록은 판 1 과 같음). 읽는 값은 입력 manifest·measures 뿐이라 비용 없음.
 7. **`mix.title_coverage{<학습 과제 데이터셋 이름>: {records, with_title}}`**: 데이터셋마다 들어온 기록 수와 그중 `meta.qa.title` 이 있는 수(차단으로 빠지기 전 입력 기준). 판정은 하지 않고 사람이 본다 — 단 6 의 검사를 통과했는데 `with_title` 이 0 인 데이터셋이 있으면(극성만 든 입력이면 정상) 보고서가 그대로 보여 줌.
@@ -213,7 +215,7 @@ network = false
 - **구간 ①(실행 앞 고정)**: t0(= `main()` 첫 줄 — `mix.wall_seconds` 의 t0) → **첫 입력 문서를 읽기 직전**까지 = precheck(통제 입력 manifest·registry·blocklist 읽기·`tokenizer.probes_match` 탐침)·registry·blocklist 적재·`Tokenizer.from_file`. 통제 입력은 표본 비율과 무관한 전체 크기라 비율을 곱하지 않음.
 - **구간 ②(사후 검사 고정)**: postcheck 의 `mix.retokenize`(데이터셋마다 문서 32 개를 다시 토큰화 — 문서 수가 아니라 데이터셋 수에 비례). 나머지 사후 검사(인덱스 일관·EOS·교차 대조)는 문서 수에 비례하므로 **고정이 아님**.
 - `fixed_seconds` = ① + ②. 입력 문서 읽기·거름·평문화·차단 대조·토큰화·쓰기는 모두 비율을 곱하는 쪽.
-- `fixed_rss_mb` = 구간 ① 끝(토크나이저 적재 직후)의 프로세스 메모리. `memory_rule` 은 판 1 그대로 `streaming`(**기록만** — 표본 실측에서 메모리가 문서 수에 따라 늘었음: 문서 1,766 → 20,804 → 86,726 개에 777 → 3,759 → 6,090 MB, ㉡ `work/research/2026-10-23_vslice_pilot/scale_fit.json` 의 점. 이는 「흘려 읽는다」는 선언과 어긋나므로 **외삽 메모리가 실제보다 작게 나올 수 있음**. 메모리 규칙을 바꾸는 일은 이 회차 밖 — 전체 규모 실행 전 자원 확인이 이 값을 그대로 믿지 말고 표본 실측의 증가 추세를 함께 볼 것).
+- `fixed_rss_mb` = 구간 ① 끝(토크나이저 적재 직후)의 프로세스 메모리. 입력 기록·계보·토큰 배열을 보관하므로 `memory_rule = holds_units`를 사용합니다(2026-11-03). 예상 메모리 = `max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio)`. 과거 실측은 문서 1,766 → 20,804 → 86,726개에 777 → 3,759 → 6,090MB였습니다(`work/research/2026-10-23_vslice_pilot/scale_fit.json`). 환산은 근사이며 다음 전체 실행의 실측으로 다시 확인합니다.
 - **`by`**: 입력이 표본이면 상류 `by`(최대 비율을 낸 입력의 것)·`inherited = true`, 아니면 `"문서"`(`sample.units_taken` 이 센 단위).
 - 표본 시간 = `mix.wall_seconds`(사후 검사까지 포함 — 판 1 과 같은 자리라 기준 변화 없음).
 - 구현: 도구 자체 `extrap.py` 의 `extrapolate` 에 `fixed_seconds`·`fixed_rss_mb`·`upstream_by` 인자, `upstream_ratio` 옆에 `upstream_basis`(비율과 `by` 를 함께 돌려줌). 값은 `cli.run_cpt` 가 구간 ① 끝(`Tokenizer.from_file` 직후)에 한 번 재고, 구간 ② 는 `checks.postcheck` 가 `mix.retokenize` 둘레의 시간을 돌려주는 자리(타이밍 값을 넘기는 인자 하나 — 산출물에 쓰지 않음).
@@ -244,3 +246,18 @@ network = false
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
 - **v0.1 받기**(사람 결정 D2-0294): 시작 때 P3 pbench 의 id_registry v0.1 을 입력으로 받아 v0.1 에서 **더해진** 보존 단위(정제는 v0 만 썼으므로 정제 결과에 남아 있음)를 학습 재료에서 빼고, 중복 제거 대표 고르기에서 그 단위의 묶음을 지킴 — 뺀 수·토큰을 measure 로. 정제(prep)를 다시 돌리지 않음.
+
+### H20 정제 표 수 경계 계약
+
+정제 판 2 측정값 prep.tables_by_outcome_tables가 있으면 box_kept는 0 이상 정수여야 하고 실제 남은 괘선 표 블록 수와 정확히 같아야 합니다. 누락·음수·다른 값은 table.box_normalized로 거부합니다. 판 1의 prep.box_tables.kept도 계속 받습니다. 판 1은 기존 규칙을 유지합니다. pbench는 A1에서 기준 판으로 복구했으므로 이 수용은 H20 D의 판 올림과 함께 적용합니다. derive·mix도 사본만으로 판 2 수용 완료로 보지 않으며 D에서 marks·속성과 함께 정합합니다.
+
+
+### H20 D 계약 판 3 — 표시 겹과 속성 view
+
+`marks: ArtRef | null`은 clean_marks 제어 입력으로 권리를 전달하지 않는다. 기본 null은 resolved params에서 생략하고 parent도 만들지 않는다. prep 계약 판 2 clean에는 marks가 필수이며 marks.inputs가 받은 실제 content_id를 덮어야 한다. 판 1 무표시 경로는 기존 그대로다.
+
+실제 토큰화와 사후 재검사가 함께 쓰는 dataset_items에서 속성 sidecar를 샤드/id로 검증·결합한다. table_digit_low·form_table·table_excluded·overlap_page·spacing_fail_page, clean의 page_roles_mark 역할 쪽, eval passage를 원래 Unicode 문자 좌표의 합집합으로 제거한다. 원본 artifact는 수정하지 않는다. 중복은 marks가 고른 대표만 남기고 of_reserved는 전부 제외한다. reserved_doc는 문서 제외지만 reserved_item만으로 CPT 문서 전체를 빼지 않는다. eval item/item_answer, hygiene_fail, 미대체 mask_tag 기록은 제외한다. labeler_instruction은 prompt.instruction만 제거하는 record helper를 제공한다. 현재 입력은 corpus와 derive training이므로 raw QA ingestion 완료를 뜻하지 않는다.
+
+파생 기록의 원천 clean이 표시로 제외되거나 글 구간이 제거되었고 파생 기록에 원문 구간 좌표가 없으면 해당 파생 기록을 보수적으로 제외한다. 원천이 prep2인 파생 입력에도 marks coverage를 요구한다. 법원 가림·page_digit_low·think는 보존하고 ad/ad_strong도 문턱 검수 전에는 관측한다(D2-0323⑫·⑩·④). 광고 문턱을 새로 발명하지 않는다. `exclude_surrogate=false`가 기본이며 true인 비교 분기만 가상 값 문서 전체를 제외한다.
+
+새 제외는 기존 ledger의 excluded_upstream으로 집계하고 상세 원인은 정체성 밖 logs/prep_view.json에 남긴다. 기존 blocklist·registry coherence·권리 검사는 유지한다. legacy 기본값은 params/parents에 추가하지 않고 실제 원본코드 대비 bin·idx·문서목록·blend 내용 bytes 및 params를 비교한다. 계약/소스에 따른 run_key 변화는 숨기지 않고, 새 출력규칙 전체를 호환이라고 선언하지 않는다.

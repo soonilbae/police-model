@@ -37,3 +37,4 @@
 - [연구용 보존 목록 새 표본 2026-11-01](project_study_registry_sample2.md) — §17.12 표본 전부 일치·group_id 174 이름 바뀜(016 지문)·전체 예측 40기록·status 낡은 승인 문제, de4
 - [연구용 보존 목록 새 전체 판 2026-11-01](project_study_registry_full2.md) — 4bfb6480419d 전수 재구현 일치·변경 3원인(+판례 문서 26)·재실행 바이트 같음, de5
 - [P2 정제 설계 실측 2026-11-01](project_p2_clean_forms.md) — NFKC 자모·태그 판정 오탐·텍스트층 중복 거짓 양성·각주 분리·판 1 거부 분류, scan1.py 전수
+- [Codex H19 재확인 2026-11-03](project_h19_codex_recheck.md) — 시험 전부 통과·승인 불변·표본 수지 일치, 쪽번호 거짓 양성·결정성=캐시·175 재현 조건

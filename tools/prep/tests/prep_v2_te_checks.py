@@ -2568,6 +2568,10 @@ def cross_eval(tmp: Path) -> list[str]:
             probs.append(
                 f"{doc}: 하한보다 한 글자 짧은 일치/질문 틀만 같은 기록에 표시가 붙음: {ev(doc)}"
             )
+    # 직접 stem 과 Jaccard fallback 은 다른 segment 묶음일 수 있다.
+    # QA fallback 이 잘못된 인용 우선 변이를 구제해도 정본 문서는 item 이어야 한다.
+    if (ev("prec:9") or {}).get("kind") != "item":
+        probs.append(f"정본 문서의 줄기 겹침이 item 이 아님: {ev('prec:9')}")
     # 줄기 좌표: 학습 질문의 원래 글에서 잘라 보면 평가 줄기(정규화 같음)
     q2 = info["tqa"]["qa:pqa:2"]["prompt"]["question"]
     for sp in ev("qa:pqa:2")["spans"] if ev("qa:pqa:2") else []:

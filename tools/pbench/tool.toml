@@ -5,7 +5,8 @@
 [tool]
 name = "pbench"
 version = "0.1.0"
-contract_version = 4   # 판 4(pbench.md §17, D2-0301): ids 가 도메인 QA(qa_domain)·직무 판례·옛 판 품음(registry_prior)을 더해 연구용 보존 목록 v0 를 냄 — 새 consumes 셋·새 사유 다섯·measure prior_groups_merged·precheck 둘·postcheck 둘. 판 3(D2-0264): qa 입력(평가 전용 원천)
+contract_version = 5   # H20 D: prep2 13사유/엄격표 경계 수용. ids 내용 규칙 불변.
+# 판 4(pbench.md §17, D2-0301): ids 가 도메인 QA(qa_domain)·직무 판례·옛 판 품음(registry_prior)을 더해 연구용 보존 목록 v0 를 냄 — 새 consumes 셋·새 사유 다섯·measure prior_groups_merged·precheck 둘·postcheck 둘. 판 3(D2-0264): qa 입력(평가 전용 원천)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"

@@ -26,7 +26,7 @@ from .spec import nm, tx
 from .spec import text_node as _node
 
 SCHEMA = "pmodel.cli/1"
-ARGS = {"run": "stage --run+ --sample --limit:int --precheck-only! --accept-risk --open-sealed --cancel! --jobs:int",
+ARGS = {"run": "stage --run+ --sample --limit:int --precheck-only! --accept-risk --open-sealed --cancel! --jobs:int --rebuild-compatible!",
         "tool": "tool command? dotlist* -c --params-table! --check! --write! --sample --limit:int --precheck-only!",
         "next": "--yes!", "status": "--stage", "show": "target --verify! --approval-lines!", "index": "--check!",
         "decide": "item? --choose --evidence --by --accept-risk --revoke --reason --preregistration"}
@@ -168,7 +168,7 @@ def cmd_run(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     _stage_ok(a, b)
     return _result(runner.run_stage(b, a.stage, sample=_sample(a.sample, a), limit=a.limit, run_ids=a.run or None, cancel=a.cancel,
                                     accept_risk=a.accept_risk, precheck_only=a.precheck_only, open_sealed=a.open_sealed,
-                                    jobs=_jobs(a)))
+                                    jobs=_jobs(a), rebuild_compatible=a.rebuild_compatible))
 
 
 def _jobs(a: argparse.Namespace) -> int:
@@ -231,10 +231,14 @@ def cmd_tool(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
 
 def cmd_next(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     if a.stage:
+        if b.flow and a.stage in b.flow.planned:
+            return {"stage": None, "plan": [], "executed": False, "reasons": [tx("screen.next.planned", stage=a.stage)]}, [], [], []
         _stage_ok(a, b)
+        if a.stage not in b.stages():
+            raise _bad_input(f"현재 흐름 밖 단계: {a.stage}", "pmodel next")
     s, opt = runner.stage_target(b, a.stage) if a.stage else (runner.next_stage(b), {})     # --stage = 그 단계까지의 사슬(S7)
     if s is None:
-        return {"stage": None, "plan": [], "executed": False}, [], [], ["모두 끝남"]
+        return {"stage": None, "plan": [], "executed": False, "reasons": [tx("screen.next.planned", stage=b.flow.planned[0])] if b.flow and b.flow.planned else []}, [], [], ["모두 끝남"]
     if s.state == "done":       # --stage 의 단계가 이미 끝남(표본 사슬이면 그 표본 판)
         return {"stage": s.stage, "state": "done", "reasons": s.reasons, "plan": [], "executed": False}, [], [], s.next
     res = {"stage": s.stage, "state": s.state, "reasons": s.reasons, "plan": [], "executed": False}
@@ -613,7 +617,7 @@ def _body(a: argparse.Namespace, r: Any, probs: list[Problem], nxt: list[str]) -
             return [tx("screen.decide.revoked", id=d["id"], artifact=a.revoke)], nxt
         return [tx("screen.decide.decided", id=d["id"], kind=nm("decision_kind", d["kind"])) if d else tx("screen.decide.no_effect")], nxt
     if r["stage"] is None:      # next
-        return [tx("screen.next.all_done")], []
+        return [tx("screen.next.all_done"), *r.get("reasons", [])], []
     if r.get("state") in ("blocked", "decision", "running", "done"):
         return [tx("screen.next.head", stage=r["stage"], state=nm("stage_state", r["state"])),
                 *(tx("screen.status.reason", reason=shown(x)) for x in r.get("reasons") or [] if r["state"] == "done")], nxt
@@ -622,6 +626,9 @@ def _body(a: argparse.Namespace, r: Any, probs: list[Problem], nxt: list[str]) -
 
 
 def _emit(a: argparse.Namespace, result: Any, probs: list[Problem], alerts: list[Problem], nxt: list[str]) -> int:
+    flow = getattr(getattr(a, "b", None), "flow", None)
+    if isinstance(result, dict) and flow and a.cmd in ("next", "status"):
+        result = {**result, "flow": flow.name}
     code, alerts = _EXIT.get(probs[0].code, 2) if probs else 0, list({(x.code, x.message): x for x in alerts}.values())   # 같은 알림 한 번
     if a.json:
         nxt = list(dict.fromkeys([*(p.next for p in probs if p.next), *nxt]))
@@ -633,7 +640,7 @@ def _emit(a: argparse.Namespace, result: Any, probs: list[Problem], alerts: list
     if a.cmd in ("run", "tool", "next") and not getattr(a, "precheck_only", False) and (a.cmd != "next" or (result or {}).get("executed")):
         alerts = [x for x in alerts if x.code != "pilot_missing"]      # 이미 시작한 실행의 화면에는 「표본 먼저」를 내지 않음(§5.11.6 ⑥)
     alerts = [x for x in alerts if x.code not in {p.code for p in probs}]      # 문제 블록이 같은 것을 말하면 알림은 뺌
-    out = [*body, *_alert_lines(a, alerts), *_problem_lines(probs, a.line), *([tx("screen.json_hint")] if probs else [])]
+    out = [*([tx("screen.next.flow", name=flow.name)] if flow and a.cmd in ("next", "status") else []), *body, *_alert_lines(a, alerts), *_problem_lines(probs, a.line), *([tx("screen.json_hint")] if probs else [])]
     todo = tx("problem.human_input_needed.todo") if probs and probs[0].code == "human_input_needed" else tx(f"exit.{code}.todo")      # §5.18.1 예외 — decide 를 권하지 않음
     out += [tx("screen.result", name=tx(f"exit.{code}.name"), todo=todo, code=code)] if code else []
     out = [x if len(x) <= CLIP else x[:CLIP] + tx("screen.clipped") for x in "\n".join(out).split("\n")]      # 화면 줄은 가로 300자까지(--json 은 그대로, §5.21 ③)

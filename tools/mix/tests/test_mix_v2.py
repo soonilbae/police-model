@@ -489,7 +489,7 @@ def _formula_problem(m: dict) -> str | None:
         return f"wall {ef['wall_seconds']} ≠ fixed + (표본 − fixed) × ratio = {want:.3f}"
     if ef["wall_seconds"] < wall or ef["peak_rss_mb"] < m["mix.peak_rss_mb"] - 0.06:
         return "외삽 값이 표본 측정값보다 작음"
-    if ef["memory_rule"] != "streaming" or ef["fixed_rss_mb"] <= 0:
+    if ef["memory_rule"] != "holds_units" or ef["fixed_rss_mb"] <= 0:
         return "memory_rule·fixed_rss_mb"
     return None
 
@@ -624,8 +624,8 @@ def test_mx13_extrapolate_function_math_and_version1_call_unchanged():
     assert v1 == {
         "basis": {"by": "문서", "ratio": 100.0, "inherited": False},
         "wall_seconds": 1000.0,
-        "peak_rss_mb": 500.0,
-        "memory_rule": "streaming",
+        "peak_rss_mb": 40100.0,
+        "memory_rule": "holds_units",
         "base_rss_mb": 100.0,
     }
     # 공통 §A3: holds_units 는 fixed_rss + (표본 peak − fixed_rss) × ratio
@@ -692,6 +692,8 @@ def sample_inputs(world):
 def _sample_params(world, v2, sample_inputs):
     p = _params(world, None, v2.bl_plain, corpus=("law", "precedent"), limit=50)
     p["corpus"] = [X.ref(world.out, sample_inputs[s], "c") for s in ("law", "precedent")]
+    marks = X.PF.make_empty_marks(world.out, [*world.clean.values(), *sample_inputs.values()])
+    p["marks"] = X.ref(world.out, marks, "marks")
     return p
 
 

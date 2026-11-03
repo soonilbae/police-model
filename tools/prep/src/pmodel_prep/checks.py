@@ -371,7 +371,7 @@ def precheck(
     out = Path(out)
     ctx = Ctx(command=command)
     p, f = validate(command, raw_params)
-    if p is None:
+    if p is None or any(x.item == "params.schema" for x in f):
         f.sort(key=lambda x: x.error != "input_missing")
         return f, ctx
     ctx.params = p
@@ -587,7 +587,7 @@ def _precheck_clean(p: PrepParams, out: Path, ctx: Ctx, f: list[Finding], key_of
                 Finding(
                     "inputs.registry_lineage",
                     "input_invalid",
-                    "registry.json.inputs 에 이 입력도, 같은 raw 부모의 qa 산출물도 없음 — 다른 판으로 만든 보존 목록",
+                    "registry.json.inputs 에 이 입력도, 같은 raw 부모의 QA 또는 변환 MD의 text 형제도 없음 — 다른 판으로 만든 보존 목록",
                 )
             )
         n_rec = ctx.marks.units["record"]

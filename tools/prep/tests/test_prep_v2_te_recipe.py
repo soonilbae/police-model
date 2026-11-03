@@ -36,6 +36,11 @@ def make_root(base: Path, name: str, tools: Path, edit=None) -> Path:
         ignore=shutil.ignore_patterns("config.local.yaml"),
     )
     shutil.copytree(tools, root / "tools")
+    # PR-59의 닫힌 묶음은 시험 조건이다. H20 표본용 배포 개방과 분리한다.
+    cp = root / "recipes/police/config/clean.yaml"
+    cfg = yaml.safe_load(cp.read_text(encoding="utf-8"))
+    cfg["clean"]["open_groups"] = {g: g == "law" for g in GROUPS}
+    cp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
     (root / "pmodel.toml").write_text(
         f'recipe = "police"\ncorpus_dir = "corpus"\noutput_dir = "{REPO / "output"}"\nwork_dir = "work"\n',
         encoding="utf-8",

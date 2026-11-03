@@ -15,3 +15,11 @@
 - 시험: 도구별 `tools/<도구>/tests/test_<도구>_te.py`(PB·PR·DV·MX·CK·CP·EV — 시험 이름에 번호), 한 줄 종단 `test_vslice_chain.py`(VL-01~12). 모두 `slow`(하위 프로세스) 또는 `gpu` — 기본 빠른 묶음에서 빠짐. 돌리기: `uv run --offline pytest -q -m "slow or gpu or not slow" tests/vslice tools/{pbench,prep,derive,mix,ckpt,cpt,eval}/tests/test_*_te.py`.
 - spine 실제 경로: `vslice_spine.py`(켜진 레시피 블록 + fixture 출력 루트 + 기계 설정 파일 하나로 `pmodel run <단계> --limit` — 참조는 레시피 그대로 `@approved`, 사람 승인은 `approve()` 가 승격 장부에 적어 흉내) · 시험 `test_vslice_spine_path.py`(VL-10 S1·VL-06 plan_stage·S1b·S6·S7·precheck.json·show 표지 — 파일 이름은 packages/pmodel-core/tests/test_vslice_spine.py 와 겹치지 않게).
 - 음성 대조는 `Chain.fork(dest)` 로 루트를 통째 복사한 별도 출력 루트에서만(`recommit(..., out=ch.out)`), 시험 손잡이(가짜 엔진 등) 산출물도 마찬가지.
+
+### 정제 판 2 이후 registry 역할 분리
+
+`Chain()`의 기본 `fixture_registry=False`는 그대로이며 `ids()`는 실제 pbench ids의 **배선판**을 실행하고 반환한다. pbench 선택·표본 바닥·원장·재현성 검증을 합성 registry로 대체하지 않는다.
+
+정제 판2는 purpose=study인 제어 목록만 받으므로 `consumer_registry()`는 배선판의 선택 단위/입력 coverage를 유지한 **명시적인 합성 study-control fixture**를 별도로 만든다. 이 artifact는 `producer.tool=fixture`와 `params.fixture`로 합성임을 표시한다. 실제 pbench study 생성·승인을 검증했다고 주장하지 않는다. 원래 wiring artifact는 바꾸지 않는다. clean·derive·holdout·mix는 이 제어 fixture를 함께 사용하고, prep2 marks는 별도의 명시적 empty synthetic marks로 배선한다. 표시 정책 자체는 전용 marks 음성시험과 H20 실제 cross→소비자 검증으로 확인한다.
+
+`test_vslice_registry_split.py`는 기본 실제 producer 유지, 단위 bytes 보존, 명시적 fixture 출처, study 제어 입력 양성 및 실제 wiring을 prep2에 직접 주면 거부하는 음성 대조를 함께 검증한다. 실제 보호 문항이나 원본 corpus를 이 fixture에 복사하지 않는다.

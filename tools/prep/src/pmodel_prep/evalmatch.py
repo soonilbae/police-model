@@ -203,6 +203,7 @@ class Match:
     t_start: int  # 학습 쪽 원래 글 좌표
     t_end: int
     length: int  # 정규화 글자 수
+    segment_id: int | None = None  # 같은 문항·종류의 복수 정답/지문 좌표를 구분
 
 
 def find_matches(ix: EvalIndex, norm: str, nmap: NormMap) -> list[Match]:
@@ -241,6 +242,7 @@ def find_matches(ix: EvalIndex, norm: str, nmap: NormMap) -> list[Match]:
                     nmap.orig(c),
                     nmap.orig(d, end=True),
                     d - c,
+                    segment_id=sid,
                 )
             )
     return out

@@ -1,4 +1,4 @@
-# police-model 설정 — replay. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+# police-model 설정 — mix·replay. config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
 
 # ───────────────────────────────── 5b. replay 재료 — AI Hub 71748 말뭉치의 학습 포함 기준(결정 D2-0080)과 영어 채널(D2-0082 ②) ──
 # 「(aihub_121_corpus 만)」 이라 적힌 키(이 파일의 aihub121_council_max_share + clean.yaml 로 옮긴 replay.ccl_train_allowed)는 **sources.toml 의 원천 aihub_121_corpus 하나에만** 걸립니다(029 도서·공개 코퍼스·peS2o·Gutenberg 에는 걸리지 않음).
@@ -6,9 +6,12 @@
 # 이름이 비슷한 다른 키와 다릅니다: sources.use.replay = 공개 코퍼스를 켜고 끔 · cpt.replay_ratio = CPT 안 일반 데이터 전체 비율(명목) · replay.channel_ratio = 채널 비율(장부 D2-0094 ④, Q2-063 닫힘 — 초기값 확정, 비교 실험은 P6)
 #   · replay.genre_caps = 한국어 replay 안 장르 상한(D2-0116 ⑬). 이 값들을 mix 에 잇는 방식은 열린 결정 Q2-085(mix 계약).
 # 값은 결정 D2-0080·D2-0082 의 값이고 바꿀 수 있습니다. 등록(ingest)과 학습 포함은 다릅니다 — 빠지는 방식은 키마다 적었습니다.
-# ★ 지금은 이 절의 값을 읽는 도구가 없습니다(ingest 의 71748 어댑터는 계약 판 7, prep·mix 도구는 아직 없음). 값을 바꿔도 결과가 달라지지 않습니다.
+# replay 아래의 채널·장르 배선은 아직 구현 전입니다. mix.title_answer_alert_share는 현재 혼합 도구가 읽는 알림 기준입니다.
 # ★ 두 목록 값은 원천 파일의 글자 그대로입니다("None" 은 빈 값이 아니라 글자, "CC BY NC SA" 는 하이픈 없음). 허용 목록이라 한 글자만 틀려도
 #   아무것과도 맞지 않아 그 문서가 모두 빠집니다 — 고칠 때는 아래 주석의 원천 표기를 그대로 복사합니다.
+mix:
+  title_answer_alert_share: 0.1  # 제목 열쇠로 제외한 법령 학습 기록이 10% 초과면 알림, 막지 않음
+
 replay:
   channel_ratio: {ko: 50, en: 25, math: 12.5, code: 12.5}   # replay 채널 비율(토큰 기준, 초기값). 사람 결정 D2-0082 ②·0094 ④(Q2-063 닫음). P6 에서 70:15:7.5:7.5 와 비교
                                #   code 12.5 는 지금 원천이 없음 — Stack-Edu 본문 보류(사람 결정 D2-0103 ①: 코드 채널은 비워 두고 빈 몫을 다른 채널로 재배분하지 않음)

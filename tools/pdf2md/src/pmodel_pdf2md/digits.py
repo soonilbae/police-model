@@ -397,8 +397,91 @@ def env_problems(ctx: C.Ctx, s: Inputs) -> list[dict[str, str]]:
     return out
 
 
+def identity(params: DigitsParams, s: Inputs):
+    md_cid = s.md_manifest["content_id"]
+    pd = params.model_dump(mode="json")
+    body_params = {k: v for k, v in pd.items() if k not in CACHE_IGNORE}
+    body: dict[str, Any] = {
+        "tool": TOOL,
+        "tool_version": TOOL_VERSION,
+        "role": ROLE,
+        "command": COMMAND,
+        "contract_version": CONTRACT_VERSION,
+        "params": body_params,
+        "params_hash_excludes": list(CACHE_IGNORE),
+        "parents_in_run": {},
+    }
+    parents = [
+        {"role": "md", "content_id": md_cid},
+        {"role": "raw", "content_id": params.raw.content_id},
+    ]
+    versions = {"pypdfium2": s.pdfium_version or ""}
+    key = M.derivation_key(
+        parents=parents,
+        params_hash=M.params_hash(body_params),
+        resolved_config_sha256=M.resolved_config_sha256(body=body),
+        tool=TOOL,
+        tool_version=TOOL_VERSION,
+        engine=ENGINE_NAME,
+        engine_versions=versions,
+        contract_version=CONTRACT_VERSION,
+        source_digest=M.tree_digest([RUN.SRC_DIR], RUN.REPO_ROOT),
+        image_digest=None,
+        tokenizer_line=None,
+        chat_line=None,
+        seed=None,
+    )
+    return body, parents, versions, key
+
+
+def approval_problems(params: DigitsParams, ctx: C.Ctx, inputs: Inputs):
+    """승인 토큰은 현행 코드로 만든 같은 입력·문턱의 완성 표본만 가리킬 수 있다."""
+    value = params.full_run_approval or ""
+    wanted = {
+        k: v
+        for k, v in params.model_dump(mode="json").items()
+        if k not in (*CACHE_IGNORE, "sample", "limit")
+    }
+    for token in value.split(","):
+        match = re.fullmatch(r"D2-[0-9]{4}@([0-9a-f]{12})", token.strip())
+        if not match:
+            continue
+        for directory in ctx.output_dir.glob(f"pdf2md/*/{match[1]}"):
+            try:
+                manifest = M.read_manifest(directory)
+                if not isinstance(manifest, dict):
+                    continue
+                body = M.read_resolved_config(directory / M.RESOLVED_CONFIG_NAME)["body"]
+                sample = DigitsParams.model_validate(body["params"])
+                got = {
+                    k: v
+                    for k, v in sample.model_dump(mode="json").items()
+                    if k not in (*CACHE_IGNORE, "sample", "limit")
+                }
+                if (
+                    body.get("command") != COMMAND
+                    or manifest.get("type") != TYPE
+                    or not sample.is_sample
+                    or got != wanted
+                ):
+                    continue
+                if manifest["derivation_key"] == identity(sample, inputs)[3] and not M.verify_dir(
+                    directory
+                ):
+                    return []
+            except (OSError, ValueError, KeyError, M.ManifestError):
+                continue
+    return [
+        _problem(
+            "output.full_run_approval",
+            "full_run_not_approved",
+            "쪽 숫자 전체 실행은 같은 코드·입력·숫자 기준으로 만든 표본 승인이 필요합니다. convert.digits_full_run_approval_by_source의 원천별 승인 값을 확인합니다.",
+        )
+    ]
+
+
 def precheck(params: DigitsParams, ctx: C.Ctx) -> tuple[list[dict[str, str]], Inputs]:
-    """시작 전 검사 전수 — (실패 목록, 입력). 승인(full_run_approval)은 보지 않음 — GPU·엔진을 쓰지 않는 CPU 명령이라 승인 대상이 아님."""
+    """시작 전 검사 전수 — (실패 목록, 입력). 전체 실행은 같은 코드·입력·숫자 기준의 표본 승인도 확인한다(H20 A8)."""
     s = load_inputs(params, ctx)
     probs = list(s.problems)
     if ctx.corpus_dir is None or not ctx.corpus_dir.is_dir():
@@ -408,6 +491,8 @@ def precheck(params: DigitsParams, ctx: C.Ctx) -> tuple[list[dict[str, str]], In
             )
         )
     probs += env_problems(ctx, s)
+    if not probs and not params.is_sample:
+        probs += approval_problems(params, ctx, s)
     return probs, s
 
 
@@ -501,37 +586,8 @@ def run(
     out = ctx.output_dir
     md_cid = s.md_manifest["content_id"]
     pd = params.model_dump(mode="json")
-    body_params = {k: v for k, v in pd.items() if k not in CACHE_IGNORE}
-    body: dict[str, Any] = {
-        "tool": TOOL,
-        "tool_version": TOOL_VERSION,
-        "role": ROLE,
-        "command": COMMAND,
-        "contract_version": CONTRACT_VERSION,
-        "params": body_params,
-        "params_hash_excludes": list(CACHE_IGNORE),
-        "parents_in_run": {},
-    }
-    parents = [
-        {"role": "md", "content_id": md_cid},
-        {"role": "raw", "content_id": params.raw.content_id},
-    ]
-    versions = {"pypdfium2": s.pdfium_version or ""}
-    key = M.derivation_key(
-        parents=parents,
-        params_hash=M.params_hash(body_params),
-        resolved_config_sha256=M.resolved_config_sha256(body=body),
-        tool=TOOL,
-        tool_version=TOOL_VERSION,
-        engine=ENGINE_NAME,
-        engine_versions=versions,
-        contract_version=CONTRACT_VERSION,
-        source_digest=M.tree_digest([RUN.SRC_DIR], RUN.REPO_ROOT),
-        image_digest=None,
-        tokenizer_line=None,
-        chat_line=None,
-        seed=None,
-    )
+    body, parents, versions, key = identity(params, s)
+    body_params = body["params"]
     name = (bundle.get("outputs") or {}).get(ROLE)
     if not name:
         raise RUN.Fail("param_invalid", "params 꾸러미에 outputs.digits(산출물 이름)가 없음")

@@ -106,7 +106,7 @@ def add_record_refs(mk: Marks, qa_dirs: list[Path]) -> int:
 
 
 def lineage_ok(out: Path, head: dict[str, Any], own_cid: str, own_manifest: dict[str, Any]) -> bool:
-    """`registry.json.inputs` 가운데 이 입력 자신이거나, 같은 raw 부모를 가진 qa 산출물이 있나(`inputs.registry_lineage`)."""
+    """입력 자신/같은 raw의 QA, 또는 변환 MD와 같은 raw의 text인지 확인한다."""
     ids = [x.get("content_id") for x in head.get("inputs") or []]
     if own_cid in ids:
         return True
@@ -122,7 +122,12 @@ def lineage_ok(out: Path, head: dict[str, Any], own_cid: str, own_manifest: dict
         if d is None:
             continue
         m = M.read_manifest(d) or {}
-        if m.get("type") != "qa_jsonl":
+        converted_md = own_manifest.get("type") == "md_docs" and (
+            own_manifest.get("producer") or {}
+        ).get("tool") in {"hwp2md", "pdf2md"}
+        if m.get("type") != "qa_jsonl" and not (
+            converted_md and m.get("type") == "text_jsonl"
+        ):
             continue
         if raws & {p.get("content_id") for p in m.get("parents") or [] if p.get("role") == "raw"}:
             return True

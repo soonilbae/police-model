@@ -18,9 +18,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-MEMORY_RULE = (
-    "streaming"  # 이 도구는 입력을 흘려 읽음(계약 measures 절 — 판 1 은 pbench 둘만 holds_units)
-)
+MEMORY_RULE = "holds_units"  # 입력 기록·계보와 토큰 배열을 메모리에 보관한다.
 
 
 def rss_now_mb() -> float:

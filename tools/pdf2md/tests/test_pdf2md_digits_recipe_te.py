@@ -70,7 +70,10 @@ def test_convert_digits_stage_uses_role_md_in_and_gets_min_digits_from_config(
     }  # 백서는 받는 곳이 없어 뺌(pdf2md.md §14.4)
     for r in st["runs"]:
         assert set(r["consumes"]) == {"md_in", "raw"}, r["id"]  # 역할 이름은 md 가 아니라 md_in
-        assert r["params_from_config"] == {"min_digits": "convert.pdf_digits.min_digits"}, r["id"]
+        assert r["params_from_config"] == {
+            "min_digits": "convert.pdf_digits.min_digits",
+            "full_run_approval": f"convert.digits_full_run_approval_by_source.{r['id']}",
+        }, r["id"]
     conf = R.read_base_config(root / "recipes/police")["convert"]["pdf_digits"]["min_digits"]
     assert isinstance(conf, int) and conf >= 1
     got = plans(root)
@@ -87,6 +90,14 @@ def test_changing_the_config_value_changes_the_param_and_the_run_key(
     )
     assert {p.params["min_digits"] for p in b.values()} == {23}
     assert all(a[k].run_key != b[k].run_key for k in a), "min_digits 가 실행 키에 들지 않음"
+
+
+def test_approval_value_does_not_change_run_key(tmp_path, tools_copy):
+    a = plans(make_root(tmp_path, 'approval_a', tools_copy))
+    b = plans(make_root(tmp_path, 'approval_b', tools_copy, local='convert:\n  digits_full_run_approval_by_source:\n    kci: D2-0000@0123456789ab\n'))
+    assert a['kci'].params['full_run_approval'] is None
+    assert b['kci'].params['full_run_approval'] == 'D2-0000@0123456789ab'
+    assert {k: p.run_key for k, p in a.items()} == {k: p.run_key for k, p in b.items()}
 
 
 def test_negative_control_recipe_without_the_wiring_would_keep_the_tool_default(

@@ -26,6 +26,7 @@ network = false
 cache_ignore = ["log_level", "num_workers", "full_run_approval"]   # num_workers: 파일 간 병렬 수 — 샤드 경계·문서 순서와 무관(hwp2md.md §12.2). full_run_approval: 실행 전 승인 표시(결정 번호@파일럿 표본 id) — 산출물 정체와 무관, 기록은 logs/run_context.json 의 params_ignored 한 곳(D2-0181 ①·D2-0182 ②③)
 
 [run]
+approval_param = "full_run_approval"
 protocol = 1                          # spine 실행 규약(docs/tools/spine.md §5.4)
 sample_only_params = ["pilot"]        # 표본 없는 실행의 run_key 에서만 뺌(본문에는 그대로 — spine.md §5.18.6 E3). 층 값을 바꿔도 전체 실행이 「낡음」으로 뜨지 않음
 

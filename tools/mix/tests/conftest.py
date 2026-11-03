@@ -40,14 +40,29 @@ class World:
         self.units = [u for u in PF.DEFAULT_UNITS if u["source"] in self.texts]
         self.clean = {}
         for s in srcs:
+            if s == "synth_denied":
+                continue  # 학습 금지 원천을 정제하지 않고 아래에서 혼합 경계용 합성 산출을 만든다.
+            params = PF.clean_params(self.out, self.texts[s][0], self.reg, s)
+            name = f"{s.replace('_', '-')}-clean"
+            # 판 2 정제의 표본 → 승인 값 → 전체 순서를 합성 저장소에서도 지킨다.
+            rc, sample, err = PF.run_prep(
+                self.out,
+                root / "runs" / f"prep-{s}-sample",
+                {**params, "limit": 100000},
+                name=name,
+            )
+            assert rc == 0, err
+            params["full_run_approval"] = f"D2-0001@{Path(sample['clean']).name}"
             rc, st, err = PF.run_prep(
                 self.out,
                 root / "runs" / f"prep-{s}",
-                PF.clean_params(self.out, self.texts[s][0], self.reg, s),
-                name=f"{s.replace('_', '-')}-clean",
+                params,
+                name=name,
             )
             assert rc == 0, err
             self.clean[s] = self.out / st["clean"]
+        if "synth_denied" in self.texts:
+            self.clean["synth_denied"] = X.make_denied_clean(self.out, self.clean["law"])
         self.train = (
             X.make_training(self.out, self.clean["law"], self.reg) if "law" in self.clean else None
         )
@@ -74,6 +89,12 @@ class World:
             "tokenizer": X.ref(self.out, self.tok, "t"),
             "context_to_cpt": False,
         }
+        if any(
+            (X.mf.read_manifest(self.clean[s]) or {}).get("contract_version", 1) >= 2
+            for s in corpus
+        ):
+            marks = PF.make_empty_marks(self.out, list(self.clean.values()))
+            p["marks"] = X.ref(self.out, marks, "marks")
         p.update(over)
         return p
 

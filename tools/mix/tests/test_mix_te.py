@@ -33,7 +33,7 @@ pytestmark = pytest.mark.slow
 
 @pytest.fixture(scope="module")
 def ch(tmp_path_factory) -> V.Chain:
-    return V.Chain(mu.build(tmp_path_factory.mktemp("mx_up")))
+    return V.Chain(mu.build(tmp_path_factory.mktemp("mx_up")), fixture_registry=True)
 
 
 def _docs_list(b: Path) -> list[dict]:
@@ -241,7 +241,14 @@ def test_mx_03_bin_idx_eos_retokenize(ch, tmp_path) -> None:
 
 def test_mx_04_train_denied_corpus(ch) -> None:
     """MX-04(VL-06): rights.train = deny 인 corpus → rights_action_denied, 끝 코드 2, manifest 없음."""
-    p = ch.mix_params(corpus=[V.art(ch.clean("law")), V.art(ch.clean("synth_denied"))])
+    # prep2 correctly refuses to produce train-denied corpus. Construct an
+    # explicitly synthetic denied clean fixture to exercise mix's own boundary.
+    import mix_fixture as X
+
+    law = ch.clean("law")
+    denied = X.make_denied_clean(ch.out, law)
+    marks = X.PF.make_empty_marks(ch.out, [law, ch.clean("precedent"), ch.clean("admrul"), denied])
+    p = ch.mix_params(corpus=[V.art(law), V.art(denied)], marks=V.art(marks))
     r = V.run_tool("mix", "cpt", p, out=ch.out, outputs={"binidx": "cpt-tiny-binidx-deny"})
     assert (
         r.rc == 2
@@ -253,7 +260,7 @@ def test_mx_04_train_denied_corpus(ch) -> None:
 
 def test_mx_05_deterministic(ch, tmp_path) -> None:
     """MX-05: 같은 입력 두 번(다른 출력 루트) → content_id 같음, num_workers 무관."""
-    c2 = V.Chain(mu.build(tmp_path / "twin"))
+    c2 = V.Chain(mu.build(tmp_path / "twin"), fixture_registry=True)
     r = V.run_tool(
         "mix",
         "cpt",
@@ -289,7 +296,7 @@ def test_mx_06_tokenizer_probe_mismatch(ch, tmp_path) -> None:
 
 
 def test_mx_common(ch) -> None:
-    """공통: postcheck 단독 재검사, 장부(문서) 보존식, 절대경로 없음, parents 다섯 역할, rights = carries parent 최솟값."""
+    """공통: postcheck 단독 재검사, 장부(문서) 보존식, 절대경로 없음, parents 여섯 역할(marks 제어 입력 포함), rights = carries parent 최솟값."""
     from pmodel_core import rights
 
     b = ch.mix()
@@ -298,9 +305,10 @@ def test_mx_common(ch) -> None:
     assert V.no_abs_paths(b) == []
     pr = V.parents_by_role(b)
     assert (
-        set(pr) == {"corpus", "derived", "registry", "blocklist", "tokenizer"}
+        set(pr) == {"corpus", "derived", "registry", "blocklist", "tokenizer", "marks"}
         and len(pr["corpus"]) == 3
         and len(pr["derived"]) == 2
+        and len(pr["marks"]) == 1
     )
     carry = [V.manifest(ch.clean(s))["rights"] for s in ("law", "precedent", "admrul")] + [
         V.manifest(ch.train(s))["rights"] for s in ("law", "precedent")

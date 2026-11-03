@@ -1,5 +1,7 @@
 # derive — 규칙 파생: 평가 후보(`bench`)·학습 과제(`train`) — 계약 판 1(세로 한 줄 몫)
 
+> **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
+
 > 설계 [`architecture.md`](../design/architecture.md) §4(derive 행)·§5.1·§8, 계획 P4a, 결정 D2-0031(보존분 제외)·D2-0050·D2-0092(원칙 9 — 규칙 파생은 LLM 생성이 아님)·D2-0125(원천 문서는 막지 않음)·D2-0177(이 회차). 공통 규약 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(「공통 §A…」).
 >
 > **정본의 갈래**: `tools/derive/tool.toml`(구현됨 — 처음 초안은 §9), types.toml `bench_candidates`·`training_jsonl`. 값은 config — 판 1 은 읽는 config 키가 없음(과제 목록·틀 문구는 계약 판 상수).
@@ -222,7 +224,7 @@ network = false
 공통 §A3 판 2(고정 몫 셈·`by`·재기록 금지)를 따릅니다. 이 도구의 값:
 
 - **`fixed_seconds`** = 도구 `main()` 첫 줄(= `derive.wall_seconds` 의 t0)에서 **입력 읽기 직전**까지(인자 검증·precheck·import 몫). 입력이 표본인 경우(레시피의 보통 경우)는 입력 읽기를 고정에 넣지 않습니다 — 입력은 이미 표본이라 비율을 곱해야 전체 크기가 됩니다. 입력이 표본이 아니면 문서를 읽어 `sample_docs` 로 표본을 고르는 일까지가 고정 몫(그 일은 표본 크기와 무관하게 전체를 한 번 읽음 — 비율을 곱하면 안 됨).
-- **`fixed_rss_mb`** = 위 구간 끝의 프로세스 최대 메모리. `memory_rule` 은 판 1 그대로 `streaming`(기록만 — 메모리 셈은 바꾸지 않음. 표본 규모에서 메모리가 단위 수에 따라 늘었다는 측정이 있어 `holds_units` 재검토는 남은 위험, §A14.1 V2-05 쪽과 같이 다음 판).
+- **`fixed_rss_mb`** = 위 구간 끝의 프로세스 최대 메모리. 입력 문서·보존 단위·파생 기록을 목록으로 보관하므로 `memory_rule = holds_units`를 사용합니다(2026-11-03). 예상 메모리 = `max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio)`. 시간의 고정 몫 셈은 그대로이며, 메모리 환산은 측정치를 바탕으로 한 근사입니다.
 - **`by`**: 입력이 표본이면 **상류의 `by`**(`inherited = true` 와 짝 — 비율의 단위를 지금처럼 이 도구가 새로 이름 붙이지 않음), 아니면 ratio 가 세는 **고른 단위**(`"단위"` — 법령키·판례정보일련번호, 공통 §A3 동결 구현 표의 derive 행. 판 1 의 `후보 항목` 은 장부 단위 이름이라 ratio 의 셈과 달랐음). 구현은 공유 `_frame.sample_measures` 에 선택 인자(`by_from_upstream: bool = False`)를 더해 하며, 이 파일은 pbench 와 **바이트가 같은 공유 사본**이라 같은 커밋에서 두 도구 사본을 함께 고칩니다 — 기본값이 꺼짐이라 pbench ids 의 산출 measures 는 그대로이고, pbench holdout 만 호출에서 켭니다(pbench.md §10 `by` 항목, PB-24). 두 도구 모두 산출물 내용·content_id 는 불변(소스 digest 만 바뀜)이고 PB-16~22 는 그대로 통과해야 합니다.
 - **표본 시간**은 `derive.wall_seconds` 그대로(사후 검사 앞까지 — 사후 검사의 다시 짓기는 안 셈. 전체 규모에서 사후 검사가 다시 짓기만큼 더 걸리는 한계는 공통 §A3 판 2 「알려진 한계」).
 - 값을 넘기는 곳: `cli._run` 의 `F.sample_measures(…)` 호출(지금 고정 인자 없음) — 입력 읽기 직전에 `time.monotonic()` 과 최대 메모리를 한 번 재서 넘깁니다. 고르는 쪽(`tasks.sample_docs`)은 바뀌지 않음.
@@ -253,3 +255,20 @@ network = false
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약**(사람 결정 D2-0284 ②): 학습 기록·QA 렌더에 근거 요약을 실을 때 혼합 단계가 분량에서 뺄 수 있게 그 몫을 표시(필드 이름은 이 판 계약에서) — `docs/tools/ingest.md` §22.6, mix.md 대기 안건과 짝.
+
+### H20 정제 표 수 경계 계약
+
+정제 판 2 측정값 prep.tables_by_outcome_tables가 있으면 box_kept는 0 이상 정수여야 하고 실제 남은 괘선 표 블록 수와 정확히 같아야 합니다. 누락·음수·다른 값은 table.box_normalized로 거부합니다. 판 1의 prep.box_tables.kept도 계속 받습니다. 판 1은 기존 규칙을 유지합니다. pbench는 A1에서 기준 판으로 복구했으므로 이 수용은 H20 D의 판 올림과 함께 적용합니다. derive·mix도 사본만으로 판 2 수용 완료로 보지 않으며 D에서 marks·속성과 함께 정합합니다.
+
+
+### H20 D 계약 판 3 — 정제 판 2 표시 겹 수용
+
+입력 역할 `marks`는 `clean_marks` 제어 입력이다(권리 비전달). prep 계약 판 2 clean을 받으면 필수이며, 판 1 입력은 기본 없음으로 기존 params·parents 및 내용 바이트를 보존한다. marks.header의 inputs가 실제 clean content_id를 포함해야 한다. 잘못된 표시·범위·사이드카 정렬은 input_invalid다.
+
+train 입력 view에서 중복 비대표·of_reserved·평가 item/item_answer·reserved_doc를 제외하고, 평가 passage·table_digit_low·form_table·table_excluded·overlap_page·spacing_fail_page 및 생산자 page_roles_mark의 쪽 구간 합집합을 제거한다. bench의 보존 문서는 train 누출차단과 분리한다. 원본 artifact는 바꾸지 않는다. 위 view를 실제 생성기와 독립 postcheck 재파생이 함께 사용한다. 제외 합계는 기존 excluded_upstream에 포함하고 상세는 정체성 밖 `logs/prep_view.json`에 남긴다.
+
+page_digit_low는 기본 보존(D2-0323⑫), ad/ad_strong은 임시 문턱의 사람 확인 전 관측만(D2-0270·0323④), think는 유지(D2-0323⑩), court_masked도 보존한다. surrogate는 기본 보존이다.
+
+현재 derive는 clean 문서의 두 과제만 만들며 raw QA 입력 경로가 없다. record policy helper는 item/item_answer·hygiene_fail·미대체 mask_tag를 제외하고 labeler_instruction의 prompt.instruction만 제거한다. QA passage는 답 구간 좌표를 보존하려고 해당 기록을 제외한다. 이 함수의 시험을 QA ingestion 완료로 간주하지 않는다. 향후 답 구간은 ingest 원문 context로 해석해야 하며 바뀐 clean context에 원좌표를 적용하지 않는다.
+
+새 판/소스는 기존 run_key를 바꾼다. 키 정의를 변경하지 않는다. legacy 내용·params 호환 시험과 키 변화는 별도로 보고한다. 새 출력 규칙 전체에 대한 compatible_from은 선언하지 않는다.

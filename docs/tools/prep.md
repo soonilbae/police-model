@@ -332,7 +332,7 @@ network = false
 - **연구용 판인지 가르는 법**(`inputs.registry_study`, 감사 CL3 — 상류는 바꾸지 않음): 평가 목록도 `purpose = "study"` 라(pbench.md §16.4 — 실산출 `760412bba16d`) `purpose` 만으로는 못 가릅니다. 그래서 **생산자가 이미 적어 둔 사유 셈**(`registry.json.counts{<사유>: n}`, types `id_registry` 의 머리)으로 가릅니다: 평가 사유 = `eval_source`·`final_reserve`(평가 목록만 쓰는 사유 — pbench.md §16·§17.3 표). 연구용 판 = `purpose = study` ∧ `counts` 에 평가 사유가 하나도 없음. 평가 목록 = `purpose = study` ∧ `counts` 의 사유가 모두 평가 사유이고 합 > 0 ∧ `inputs` 의 역할이 모두 `qa`(`cross` 의 `inputs.eval_list`). 둘 다 아니면(배선 판 `wiring`, 또는 두 사유가 섞인 판) `input_invalid`. 배선 판·평가 판은 `clean` 이 받지 않습니다(평가 판은 `cross` 의 `registry_eval` 로만).
 - 단위 kind `doc`·`item`·`record` 를 모두 압니다(`inputs.registry_units_known` — kind·reason·train_policy 는 types.toml `id_registry.enums`, 모르는 값은 거부. 판 1 은 `record` 를 몰랐음 — pbench.md §17.4).
 - **이 원천이 `registry.json.sources` 에 없으면 보존 0** 으로 통과하고 measure `prep.registry_has_source = false` 를 적습니다(판 1 의 「sources 에 있어야 함」 검사를 없앰 — §17.16 (a)).
-- 있으면 이음 검사 `inputs.registry_lineage`: `registry.json.inputs` 가운데 이 원천의 산출물이 **이 입력 자신**이거나, 이 입력과 **같은 raw 부모**를 가진 같은 실행의 qa 산출물이어야 합니다(다른 판으로 만든 목록을 붙이지 않게 — 판 1 의 content_id 대조를 qa 쪽 부모까지 넓힌 것).
+- 있으면 이음 검사 `inputs.registry_lineage`: `registry.json.inputs` 가운데 이 원천의 산출물이 **이 입력 자신**이거나, 이 입력과 **같은 raw 부모**를 가진 같은 실행의 qa 산출물이어야 합니다. `hwp2md`·`pdf2md`가 만든 `md_docs`는 같은 raw 부모의 `text_jsonl` 형제도 인정합니다. 변환 MD의 다른 raw 판이나 임의 생산자를 허용하지 않습니다(다른 판으로 만든 목록을 붙이지 않게 — content_id와 동일 raw 부모로 대조).
 - 표시(속성 — §17.13.3): `doc` 단위 → 그 문서에 `pmodel__prep__reserved_doc`(정책 `exclude_doc`) 또는 `pmodel__prep__reserved_item`(정책 `exclude_item` — 문서는 CPT 에 남고 그 문서에서 파생한 기록만 막음, D2-0125). `item` 단위 → 그 문서에 `pmodel__prep__reserved_item`(항목 위치는 혼합이 `item_key` 로). `record` 단위 → ① 그 기록에서 만든 해설 문서(§17.4 `commentary_from_qa`)에 `pmodel__prep__reserved_doc`(정책 무관 — 해설은 그 기록 자체의 글) ② `qa` 입력에서 그 기록의 `doc_ref.doc_id`·`dialogue.messages[].refs[].doc_id` 가 가리키는 지문 문서에 **그 단위의 정책대로**(감사 CL20): `exclude_doc` → `pmodel__prep__reserved_doc`(지문 문서째 학습 재료에서 뺌 — 시점 분리 판례를 따라간 기록 `follows_doc` 등 — 연구용 목록에 실제로 있음, 건수는 `output/pbench/id-registry-study-v0/4bfb6480419d/units/` 를 직접 확인), `exclude_item` → `pmodel__prep__reserved_item`.
 - 그 원천의 record 단위가 목록에 있는데 `qa` 입력이 없으면 precheck `input_missing` — 문구(문안): 「원천 `<원천>` 의 보존 기록 `<n>` 건을 지문 문서에 옮기려면 같은 원천의 문답 기록이 입력에 있어야 합니다. 레시피 `recipes/police/recipe.yaml` 단계 `clean` 의 run `<run id>` 의 `consumes` 에 `qa: "art://ingest/<원천 키>-qa@approved"` 한 줄을 더한 뒤 같은 명령을 다시 실행합니다」.
 - 보존 문서도 정제해 냅니다(지우지 않음). 보존 문서는 `cross` 의 중복 대표가 되지 않습니다(§17.6).
@@ -612,6 +612,7 @@ D2-0080 ⑫ 「중립 표기 하나로 통일」을 대체합니다(D2-0325 ②)
 - **갈래**(평가 좌표에서 가름 — 순서대로, 처음 맞는 것. 감사 CL1: 처음 문안은 원천 인용을 맨 앞에 두어 질문 줄기 겹침까지 셈만으로 빠졌음 — 채택 추천 prior-art §5.5 는 인용 예외를 지문 갈래에만 둠):
   1. **문항 겹침(그 기록 제외)** — 질문 줄기 갈래, **원천 인용 예외 없음**: `[a, b)` 가 질문 줄기 안 → `eval.kind = item`(인용인 판시 글이 줄기에 그대로 있어도 문항이 학습에 든 것이므로). 둘째 판정(조사만 바꾼 줄기 — prior-art §5.5 (가)): 줄기와 학습 질문 칸을 **위와 같은 정규화로 바꾼 글자 5-그램 Jaccard ≥ `eval_overlap.stem_jaccard_min`**(사람 값 D2-0327 ⑥ — 값은 설정) 이어도 `item`(설정을 null 로 두면 재기만 하고 분포를 `prep.eval_overlap_stem_jaccard` 에). 같은 학습 단위에 그 문항의 정답(정규화 글 — 정규화 뒤 2자 이하인 보기 번호 꼴 답은 쓰지 않음)도 있으면 `item_answer`. QA 기록은 기록 통째 제외 표시, 문서는 그 구간 표시(긴 문서를 통째로 벌하지 않음 — 선행 §5.4, GPT-3 선례).
   2. **원천 인용(셈만)** — 지문·정답 갈래에서만: 1 이 아니고, `[a, b)` 가 `eval_overlap.citation_editions` 원천(정본) 문서의 일치 구간 안에 들거나 학습 쪽 서로 다른 문서(보존 문서 제외) `eval_overlap.citation_doc_count_over` 개 넘게에서 `[a, b)` 를 덮는 일치가 있음 → 표시 없이 `prep.eval_overlap_spans.citation` 에 셈(길이 갈래 「하한 이상 80 미만」·「80 이상」 으로 나눠 — 80 은 꼴 D5 의 「판시 인용 80자 이상」 경계라 규칙 상수, 하한은 설정 한 곳(감사 CL46), D2-0323 ⑨ 이 「셈만」으로 정해 표시는 하지 않음).
+     - (D2-0348 보탬 — 이미 시험 `test_reserved_canonical_keeps_existing_citation_exception`·`test_canonical_requires_containment_not_overlap` 이 고정한 동작을 문장으로) 「정본 문서의 일치 구간 안에 듦」은 **덮음이 아니라 포함**(평가 구간 `[a, b)` 가 정본 일치 구간 안에 완전히 듦)일 때만이고, 정본 대조는 **같은 평가 segment 안에서만**(다른 segment 의 같은 좌표 정본을 공유하지 않음 — D2-0345). **정본 문서가 보존 문서여도 그 정본은 인용 근거로 셈**합니다 — 「보존 문서 제외」는 둘째 조건(서로 다른 문서 수를 세는 빈도 갈래)에만 걸림. 이유: 정본은 원천 자체의 글이라 보존 여부와 무관하게 「원천 지식은 오염이 아님」(D2-0100)에 해당.
   3. **본문 겹침(구간 표시)**: 1·2 가 아니고 지문·정답 구간 → `eval.kind = passage`(처음 문안의 `span` — 사용성 UX12: 칸 이름 spans 와 겹쳐 바꿈), spans = 학습 좌표.
   - 한 단위에 여러 갈래가 나오면 강한 쪽(`item_answer` > `item` > `passage`), spans 는 모두 남김.
 - **★ 기출 본문을 남기지 않는 규칙**:
@@ -768,7 +769,7 @@ output/prep/clean-marks/<id12>/           # cross — 하나
 | `inputs.provenance_passthrough` | ● | | `input_invalid` | 입력 출처 등급이 spine 의 닫힌 목록 밖 |
 | `inputs.registry_study` | ● | ● | `input_invalid` | 연구용 판이 아님(가르는 법 §17.1.4) |
 | `inputs.registry_units_known` | ● | | `input_invalid` | 보존 단위 kind·reason·정책이 types enums 밖 |
-| `inputs.registry_lineage` | ● | | `input_invalid` | 보존 목록이 이 입력(또는 같은 raw 부모의 qa)으로 만들어지지 않음 |
+| `inputs.registry_lineage` | ● | | `input_invalid` | 보존 목록이 이 입력(또는 같은 raw 부모의 qa, 정식 변환 MD와 같은 raw 부모의 text 형제)으로 만들어지지 않음 |
 | `inputs.qa_same_source` | ● | | `input_invalid` | qa 의 원천·raw 부모가 본문 입력과 다름 |
 | `inputs.qa_needed` | ● | | `input_missing` | record 단위·`commentary_from_qa` 가 있는데 qa 없음(문구 §17.1.4) |
 | `inputs.digits_needed` · `inputs.digits_match` | ● | | `input_missing` · `input_invalid` | `table_digit_check` 원천인데 `digits` 없음 · digits 의 md content_id 가 이 run 의 md 와 다름 |
@@ -917,6 +918,8 @@ output/prep/clean-marks/<id12>/           # cross — 하나
 
 ### 17.18 types.toml 문안(구현 커밋 — 사본과 함께)
 
+**2026-11-03 H20 정정(D2-0335 ①)**: 사본 예외는 유지합니다. 세 사본은 각 도구가 정제 판 2 산출을 받는 판 올림 회차에 맞춥니다(D2-0330 ①·D2-0332). pbench 사본과 선언 주석은 37374fe로 복구했고, H20-r1 A2에서 derive도 기준 판 3값으로 복구해 pbench와 공유 사본을 맞췄습니다. 보관한 13값·엄격 표 검사는 H20 D에서 함께 재투입하며 mix의 13값은 임시 유지합니다. 앞선 「사본 미반영 예외 해소」 선언은 무효입니다. 괘선 표 엄격 일치 계약은 각 하류 문서의 H20 보충에 기록하되 pbench 적용은 D 회차입니다. 정제 전체 실행·승인을 허용하는 선언이 아닙니다.
+
 이 회차는 types.toml 을 고치지 않습니다: `clean_text_jsonl.enums` 는 derive·pbench·mix·prep 의 `typechecks.py` 와 `pmodel_testing/static.py` 에 사본이 있어(㉠ `annex_form` grep) 지금 고치면 사본 대조 시험이 깨지고, 사본을 고치면 그 도구들의 소스 지문이 바뀌어 run 이 모두 낡음이 됩니다. 아래는 prep 판 2 구현 커밋(사본 동시 갱신 — D2-0230 의 「같은 구현 커밋」 규칙)에서 넣을 문안입니다.
 
 **사본 예외(2026-11-02 조율자 결정)**: derive·pbench·mix 의 정제 제외 사유 사본은 각 도구가 정제 판 2 산출을 받는 회차에 맞춘다(D2-0230 ④ 의 예외, D2-0330). 그때까지 정제 판 2 산출을 그 셋에 배선하지 않는다. 이유: pbench 사본을 지금 바꾸면 소스 지문이 바뀌어 승인된 연구용 보존 목록이 호환 판정에 기댄다(D2-0292).
@@ -1021,7 +1024,7 @@ output/prep/clean-marks/<id12>/           # cross — 하나
   - 열기 = 그 묶음의 모든 입력이 승인된 뒤 이 기계의 `config.local.yaml` 에 `true`(사람 승인 순서 — 경찰 분야 먼저, D2-0287 ① 의 표본 순서). 저장소 값은 「지금 입력이 모두 승인된 묶음」(2026-11-02: `law` 만)으로 두고 그 밖은 `false`.
   - 실행 열쇠: `enabled_by` 는 파라미터가 아니라 run 을 켜고 끄기만 함 — 값·스위치 이름을 바꿔도 run_key 가 바뀌지 않음(㉠ 2026-11-02 계획 앞뒤 대조: 계획되는 run 의 run_key·base_key·params 모두 같음).
   - 원천 켜기와의 관계: 이 스위치가 원천 켜기(`sources.use.<원천>` — ingest 의 스위치)를 대신합니다. 원천을 끄면 그 원천의 ingest 산출이 승인되지 않아 정제 run 이 막히므로 그 묶음도 끕니다(한 run 에 두 스위치를 「그리고」로 거는 문법은 spine 에 없음 — spine 요구로 남김, §17.26).
-  - `--run <원천>`(직접 지정)은 꺼진 묶음 run 도 경고와 함께 계획합니다(spine `run_enable` 의 forced) — 한 원천만 미리 보는 길은 그대로.
+  - `--run <원천>`(직접 지정)도 꺼진 묶음 run 을 넘지 않습니다(spine.md R6 「직접 지정 실행도 이 값을 넘지 않음」, D2-0335 ①·D2-0336). 한 원천만 미리 보려면 그 묶음을 켜고 표본으로.
 
 ### 17.21 상류 제안 — pdf2md 명령 `digits`(pdf2md 계약 판 3 문안, §17.16 (c))
 

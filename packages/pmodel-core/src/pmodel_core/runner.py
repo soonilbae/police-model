@@ -379,7 +379,7 @@ def _sample_report(plan: RunPlan, outs: dict[str, Path], rd: Path) -> dict:
 
 
 def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_only: bool, open_sealed: str | None,
-             rd: Path | None = None, ar: Any = None, again: str | None = None) -> None:
+             rd: Path | None = None, ar: Any = None, again: str | None = None, rebuild_compatible: bool = False) -> None:
     out, dev, decl = bundle.settings.output_dir, rd is not None, bundle.tools[plan.tool]
     rd = rd or run_dir(bundle, plan.stage, plan.run_id)
     sample = executor.is_sample_plan(plan.params)
@@ -403,7 +403,8 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             res.runs.append({"run_id": plan.run_id, "state": "reused", "attempt": last.n, "resumed": False, **_smi(plan),
                              "outputs": _row(outs, lambda r: True)})
             return
-        if not (dev or sample or precheck_only) and (fin := _already_done(bundle, plan, kin)) is not None:      # 「끝남」인데 run_key 가 다른 둘(spine.md §5.20 ②)
+        # kin 이 있는 _already_done 은 호환 완료뿐. 명시 재생성도 단독 완료·같은 키 재사용은 유지한다.
+        if not (dev or sample or precheck_only) and (fin := _already_done(bundle, plan, kin)) is not None and not (rebuild_compatible and kin):
             res.runs.append({"run_id": plan.run_id, "state": "already_done", "note": fin[0], "outputs": _row(fin[1], lambda r: True)})
             return
         gap = None if dev else _gap(bundle, plan, det)
@@ -423,14 +424,15 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         ex = executor.choose(bundle, plan.stage, decl.image)
         py, a = ex.interpreter(), executor.new_attempt(rd)     # 인터프리터가 없으면 attempt 를 만들기 전에 멈춤(S3)
         executor.write_json_once(a / "plan.json", {
+            "flow": bundle.flow.name if bundle.flow else None,
             "run_key": plan.run_key, "base_key": plan.base_key, "components": plan.components, "stage": plan.stage,
             "run_id": plan.run_id, "tool": plan.tool, "command": plan.command, "executor": ex.kind, "resume": resume,
             "sample": plan.params.get("sample"), "limit": plan.params.get("limit"), "resumed_attempt": last.n if resume else None,
             "precheck_only": precheck_only, "accept_risk": ar.id if ar is not None else None, "sample_inputs": plan.sample_inputs})
-        rp = bundle.recipe_dir / "recipe.yaml"
+        recipe_path = bundle.recipe_dir / "recipe.yaml"
         executor.write_json_once(a / "params.json", {
             "bundle_version": 1, "params": plan.params, **({"source_review": plan.source_review} if plan.source_review else {}),
-            "origin": plan.origin, "recipe": {"path": str(rp), "sha256": hashlib.sha256(rp.read_bytes()).hexdigest()},
+            "origin": plan.origin, "recipe": {"path": str(recipe_path), "sha256": hashlib.sha256(recipe_path.read_bytes()).hexdigest()},
             "outputs": {r: test_variant(n) for r, n in plan.outputs.items()} if knob_env(plan.tool) else plan.outputs,
             "stage": plan.stage, "run_id": plan.run_id})
         _event(a, plan, "plan", run_key=plan.run_key, resume=resume, **({"sample_inputs": plan.sample_inputs} if plan.sample_inputs else {}))
@@ -529,7 +531,7 @@ def _mem_available_gb() -> float | None:
 
 def run_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None = None, limit: int | None = None,
               run_ids: list[str] | None = None, accept_risk: Any = None, precheck_only: bool = False, yes: bool = True,
-              open_sealed: str | None = None, cancel: bool = False, jobs: int = 1) -> StageResult:
+              open_sealed: str | None = None, cancel: bool = False, jobs: int = 1, rebuild_compatible: bool = False) -> StageResult:
     """그 단계 하나(하위 단계를 이어 돌리지 않음). 문제는 StageResult.problems — 첫 문제 코드가 끝 코드를 정한다."""
     res = StageResult(stage)
     if cancel:
@@ -552,8 +554,8 @@ def run_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None = None, l
 
     def one(plan: RunPlan) -> None:
         try:
-            _execute(bundle, plan, res, precheck_only=precheck_only, open_sealed=open_sealed, ar=ar,
-                     again=f"pmodel run {stage}" + "".join(f" --run {i}" for i in run_ids or []))
+            _execute(bundle, plan, res, precheck_only=precheck_only, open_sealed=open_sealed, ar=ar, rebuild_compatible=rebuild_compatible,
+                     again=f"pmodel run {stage}" + (" --rebuild-compatible" if rebuild_compatible else "") + "".join(f" --run {i}" for i in run_ids or []))
         except (RunFailedError, *_CAUGHT) as e:
             nxt = f"pmodel decide {item_id('sealed', plan.run_key, plan.sealed_tier or '')}"
             res.problems += [Problem(p.code, p.message, p.where, nxt if p.code == "sealed_decision_missing" else p.next) for p in e.problems]

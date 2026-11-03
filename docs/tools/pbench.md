@@ -724,3 +724,14 @@ PB-50 셈 조건: 115 의 국민권익위원회·질의회신 문항은 단위�
 - **PB-65 신뢰성 벤치 배선**: 저장소 레시피 run study 의 spine 계획에 `eval_use_sources = ["aihub_trustbench"]`(config `qa.trustbench_exception.sources` 에서)와 `qa_domain` 다섯이 실리고, 합성 실행에서 그 원천 기록 전부가 `eval_use`·exclude_item. `qa_domain` 에서 그 입력을 빼면 `inputs.qa_domain_sources_wired` → `input_missing`.
 - **PB-66 승인 대기 줄**: `[run].approval_param` 선언 뒤 run study(승인 값 null)는 `pmodel status` 에서 「사람 입력 필요」(`holdout.study_full_run_approval`), run v0·eval 의 run_key·상태는 선언 전과 같음. 옛 표본(도구 소스가 다른) 승인 값 → `full_run_not_approved`.
 - 저장소 시험 `test_p1_close_te.py` 의 `NEW_KEYS_SINCE_HEAD` 에 새 config 키 `qa.trustbench_exception.sources`.
+
+### H20 정제 표 수 경계 계약
+
+정제 판 2 측정값 prep.tables_by_outcome_tables가 있으면 box_kept는 0 이상 정수여야 하고 실제 남은 괘선 표 블록 수와 정확히 같아야 합니다. 누락·음수·다른 값은 table.box_normalized로 거부합니다. 판 1의 prep.box_tables.kept도 계속 받습니다. 판 1은 기존 규칙을 유지합니다. pbench는 A1에서 기준 판으로 복구했으므로 이 수용은 H20 D의 판 올림과 함께 적용합니다. derive·mix도 사본만으로 판 2 수용 완료로 보지 않으며 D에서 marks·속성과 함께 정합합니다.
+
+
+### H20 D 계약 판 5 — 정제 판 2 경계 수용
+
+prep2 제외 사유 13값과 엄격한 표 잔존수 경계를 derive와 바이트 동일 typechecks 사본으로 함께 수용한다. mix의 사본 집합도 맞춘다. 현재 ids의 평가/연구 목록은 정제 입력을 받지 않으므로 원천·params·보존 선택·registry/units 생성 규칙은 바꾸지 않는다. holdout의 정제 parent 경계는 새 값과 표 수지를 수용한다. compatible_from=3은 ids 내용 규칙 불변의 기존 근거를 유지한다. 판5/소스 변화로 run_key는 바뀐다.
+
+D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재생성하고 registry.json·units 샤드의 경로 집합과 압축 bytes를 옛 승인 판과 대조한다. resolved_config의 판·measures·실행 metadata 변화는 내용 변화와 분리한다. 새 study 전체 승인값이 필요하면 실행/승인 자리 초안만 기록한다. 실제 승인·철회·config.local 변경은 하지 않는다. 내용이 같을 때만 새 판 승인+옛 판 철회 명령 초안을 준비하며 옛 폴더를 보존한다. 내용 차이가 나면 해당 교체 작업을 중단한다.

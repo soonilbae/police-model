@@ -232,10 +232,10 @@ clean:
   #   원천을 끄면 그 원천의 정제 run 은 이 값과 상관없이 입력이 없어 막히므로 그 묶음도 끕니다.
   open_groups:
     law: true                  # 법령·판례·행정규칙(본문 text 셋 + 첨부 한글 문서 변환 md 하나 — run law·precedent·admrul·admrul_hwp_md). 입력 모두 승인됨(㉠ 2026-11-02 계획 확인)
-    police_docs: false         # 경찰 문서·교재·학술지 PDF 변환 여섯(run kci_md·police_*_md). 변환 산출은 승인됐으나 쪽 숫자 산출(convert_digits)이 아직 없음 — 그 승인 뒤 true
-    aihub: false               # AI Hub 원천 열아홉(run aihub_*). ingest 산출 승인 대기
-    public_web: false          # 공개 영어·한국어 웹·수학 말뭉치 넷(run hf_*). ingest 산출은 승인됨 — 경찰 분야 표본(law·police_docs)을 먼저 보고한 뒤 엶(표본 순서 D2-0287 ①)
-    cross: false               # 가로지름(단계 clean_cross — 중복·평가 겹침·학습 QA 위생). 정제 산출 33개·학습 QA·평가 목록이 모두 승인된 뒤 true
+    police_docs: true          # H20 표본용 개방(사람 결정 D2-0335 ② — 표본용 변경 허용, 전체 실행은 사람 승인 뒤) — 경찰 문서·교재·학술지 PDF 여섯(run kci_md·police_*_md). 현재 코드 쪽 숫자 표본부터 확인하며 전체 실행·승인은 대기
+    aihub: true                # H20 표본용 개방(사람 결정 D2-0335 ② — 표본용 변경 허용, 전체 실행은 사람 승인 뒤) — 경찰 PDF 뒤 AI Hub 원천(run aihub_*). 전체 실행·승인은 대기
+    public_web: true           # H20 표본용 개방(사람 결정 D2-0335 ② — 표본용 변경 허용, 전체 실행은 사람 승인 뒤) — 경찰 PDF·AI Hub 뒤 공개 웹·수학 넷(D2-0287 ①). 전체 실행·승인은 대기
+    cross: true                # H20 F 표본용 개방(사람 결정 D2-0335 ②) — 전체 실행·승인 값은 대기(변경 없음)
 
   # ── 전체 실행 승인(§17.2 4·7 — 사람이 적는 값 · 배포 값은 모두 null) ──
   #   「표본 먼저」: 값이 null 이면 --limit 없는 실행을 도구가 거부(full_run_not_approved)하고 spine 이 사람 입력 필요로 세움. 표본 결과를 사람이 보고 「진행」을 정하면

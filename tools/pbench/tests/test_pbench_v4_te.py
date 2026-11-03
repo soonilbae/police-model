@@ -1516,7 +1516,7 @@ def test_pb47_compat_declaration_and_spine_state(tmp_path):
     t = _tool_toml(REPO / "tools/pbench/tool.toml")
     cf, cv = t["compat"]["compatible_from"], t["tool"]["contract_version"]
     assert t["compat"] == {"compatible_from": 3}, "계약 17.6: compatible_from = 3 하나"
-    assert cv == 4, f"계약 판 4 인데 contract_version={cv}"
+    assert cv == 5, f"H20 D 계약 판 5 인데 contract_version={cv}"
     base = _git_archive(tmp_path / "base", _baseline_rev())
     if base is None:
         pytest.skip("기준 커밋의 pbench 를 꺼내지 못함")
@@ -1527,17 +1527,17 @@ def test_pb47_compat_declaration_and_spine_state(tmp_path):
     decl = spec.load_tool(REPO / "tools/pbench/tool.toml")
     assert decl.compatible_from == 3
     comp = {"params_hash": "sha256:abc", "inputs": ["x"], "rights": {"train": "allow"}}
-    why = runner._compat_why(decl, {**comp, "contract_version": 3}, {**comp, "contract_version": 4})
+    why = runner._compat_why(decl, {**comp, "contract_version": 3}, {**comp, "contract_version": cv})
     assert why and why.startswith("끝남(호환"), why
     assert (
-        runner._compat_why(decl, {**comp, "contract_version": 2}, {**comp, "contract_version": 4})
+        runner._compat_why(decl, {**comp, "contract_version": 2}, {**comp, "contract_version": cv})
         is None
     ), "판 2 산출물이 호환으로 판정됨(증거 없음)"
     assert (
         runner._compat_why(
             decl,
             {**comp, "contract_version": 3},
-            {**comp, "params_hash": "sha256:other", "contract_version": 4},
+            {**comp, "params_hash": "sha256:other", "contract_version": cv},
         )
         is None
     ), "params 가 다른데 호환으로 판정됨"

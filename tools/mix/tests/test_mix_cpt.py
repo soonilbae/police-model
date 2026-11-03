@@ -39,7 +39,16 @@ def test_complete_and_standalone_postcheck(world):
         and m["tokenizer_line"] == mf.read_manifest(world.tok)["tokenizer_line"]
     )
     roles = sorted(p["role"] for p in m["parents"])
-    assert roles == ["blocklist", "corpus", "corpus", "corpus", "derived", "registry", "tokenizer"]
+    assert roles == [
+        "blocklist",
+        "corpus",
+        "corpus",
+        "corpus",
+        "derived",
+        "marks",
+        "registry",
+        "tokenizer",
+    ]
     assert checks.postcheck(d) == []
 
 
@@ -183,7 +192,7 @@ def test_limit_sample_and_kill_resume(fresh, world):
     assert (
         meas["mix.sample"]["limit"] == 3
         and meas["mix.extrapolated_full"]["basis"]["by"] == "문서"
-        and meas["mix.extrapolated_full"]["memory_rule"] == "streaming"
+        and meas["mix.extrapolated_full"]["memory_rule"] == "holds_units"
     )
     assert all(v["in"] <= 3 for v in meas["mix.ledger"]["by_input"].values())
     rc, st, _ = w.run(run="crash", env={"PMODEL_MIX_BREAK": "crash_after_chunks:2"})

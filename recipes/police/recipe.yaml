@@ -803,6 +803,7 @@ stages:
           raw: "art://ingest/kci-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.kci
         outputs:
           digits: kci-digits
       - id: police_manual
@@ -812,6 +813,7 @@ stages:
           raw: "art://ingest/police-manual-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.police_manual
         outputs:
           digits: police-manual-digits
       - id: police_textbook
@@ -821,6 +823,7 @@ stages:
           raw: "art://ingest/police-textbook-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.police_textbook
         outputs:
           digits: police-textbook-digits
       - id: police_investigation_textbook
@@ -830,6 +833,7 @@ stages:
           raw: "art://ingest/police-investigation-textbook-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.police_investigation_textbook
         outputs:
           digits: police-investigation-textbook-digits
       - id: police_offense_directive
@@ -839,6 +843,7 @@ stages:
           raw: "art://ingest/police-offense-directive-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.police_offense_directive
         outputs:
           digits: police-offense-directive-digits
       - id: police_journal
@@ -848,6 +853,7 @@ stages:
           raw: "art://ingest/police-journal-raw@approved"
         params_from_config:
           min_digits: convert.pdf_digits.min_digits   # 설정 한 곳(convert.yaml) — 기본값과 같은 15
+          full_run_approval: convert.digits_full_run_approval_by_source.police_journal
         outputs:
           digits: police-journal-digits
 
@@ -883,7 +889,7 @@ stages:
           pilot_selection: convert.pdf_pilot.selection
           revive_prior_ocr_only: convert.pdf_triage.revive_prior_ocr_only   # kci 만(2026-10-15 선별을 거친 원천 — pdf2md.md §3.2.4)
         outputs:
-          md: kci-md                                # 이름 규칙(원천 키 _→- + -역할) — 표본 산출물이라 같은 이름의 전체 판과 섞이지 않음
+          md: kci-pilot-md                                # 파일럿 이름 예외(-pilot-md) — 전체 변환 생산자와 이름 분리, pdf2md.md H20 기록
       - id: police_manual
         sample_from_config: convert.pdf_pilot.manual   # 「표본 먼저」 안내의 표본 수 = 이 원천의 고른 목록 행 수(안내 글자만, 실행 열쇠 밖)
         enabled_by: sources.use.police_manual
@@ -905,7 +911,7 @@ stages:
           full_run_approval: convert.pdf_full_run_approval
           pilot_selection: convert.pdf_pilot.selection
         outputs:
-          md: police-manual-md
+          md: police-manual-pilot-md
       - id: police_textbook
         enabled_by: sources.use.police_textbook
         source_entry: police_textbook
@@ -926,7 +932,7 @@ stages:
           full_run_approval: convert.pdf_full_run_approval
           pilot_selection: convert.pdf_pilot.selection
         outputs:
-          md: police-textbook-md
+          md: police-textbook-pilot-md
       - id: police_investigation_textbook
         enabled_by: sources.use.police_investigation_textbook
         source_entry: police_investigation_textbook
@@ -947,7 +953,7 @@ stages:
           full_run_approval: convert.pdf_full_run_approval
           pilot_selection: convert.pdf_pilot.selection
         outputs:
-          md: police-investigation-textbook-md
+          md: police-investigation-textbook-pilot-md
 
   # ── 세로 한 줄(게시판 27번, D2-0175·D2-0177·D2-0189 — 정본 docs/design/vertical-slice.md §A0·§A10). 일곱 도구가 생겨 단계를 켬(2026-10-23 계약 되돌림 1회차) ──
   # 흐름: holdout_ids → clean → derive_bench → holdout → tiny_init → tiny_baseline → derive_train → tiny_mix → tiny_cpt → tiny_track. 봉인 단계 없음(opens_sealed 를 두지 않음).
@@ -2091,6 +2097,7 @@ stages:
           tokenizer: "art://ckpt/tiny-tokenizer@approved"
         params_from_config:
           context_to_cpt: qa.context_to_cpt
+          title_answer_alert_share: mix.title_answer_alert_share
         outputs:
           binidx: cpt-tiny-binidx
 

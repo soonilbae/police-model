@@ -7,9 +7,11 @@ uses:
   - register
   - convert
   - convert_pdf
+  - convert_digits
   - pilot_pdf
   - holdout_ids
   - clean
+  - clean_cross
   - derive_bench
   - holdout
   - tiny_init

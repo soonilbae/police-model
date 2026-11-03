@@ -1,3 +1,4 @@
+# H20 D: prep2 clean_marks/sidecar 수용. legacy 기본 marks 없음, 출력규칙 변경은 새 계약.
 # tools/mix/tool.toml — 계약 선언(정본: docs/tools/mix.md §8 초안, 계약 판 1 — 세로 한 줄 최소 몫, D2-0177)
 #
 # ★ 정본의 갈래
@@ -8,7 +9,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 2
+contract_version = 3
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -19,7 +20,7 @@ params_model = "pmodel_mix.params:MixParams"
 commands = ["cpt"]                     # 판 1 은 CPT 용 binidx 하나. sft·rl 용 mixed_* 는 뒤로(다른 명령)
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "num_workers"]
+cache_ignore = ["log_level", "num_workers", "title_answer_alert_share"]
 
 [run]
 protocol = 1
@@ -29,6 +30,12 @@ include = ["tools/mix/src"]
 
 [engines.builtin]
 image = "pmodel/data-cpu"
+
+[[consumes]]
+type = "clean_marks"
+role = "marks"
+required = false
+carries_rights = false
 
 [[consumes]]
 type = "clean_text_jsonl"
@@ -68,7 +75,7 @@ carries_rights = false
 type = "binidx"
 role = "binidx"
 provenance_class = "derived"
-parents = [{ role = "corpus", from = "corpus", carries_rights = true }, { role = "derived", from = "derived", carries_rights = true, optional = true },
+parents = [{ role = "marks", from = "marks", carries_rights = false, optional = true }, { role = "corpus", from = "corpus", carries_rights = true }, { role = "derived", from = "derived", carries_rights = true, optional = true },
            { role = "registry", from = "registry", carries_rights = false }, { role = "blocklist", from = "blocklist", carries_rights = false },
            { role = "tokenizer", from = "tokenizer", carries_rights = false }]
 postcheck = ["binidx.layout", "binidx.index_consistent", "binidx.docs_listed", "binidx.blend_json", "binidx.tokenizer_line",
@@ -82,6 +89,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "output.dir_writable", "output.by_key"]
 
 [parameters]
+exclude_surrogate = { type = "bool", default = false, doc = "가상 값 문서를 제외하는 비교 분기. 기본 포함" }
+marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "prep cross clean_marks 제어 입력. prep 판2 clean이면 필수, 판1 기본 없음" }
+title_answer_alert_share = { type = "float", minimum = 0, default = 0.1, doc = "제목 열쇠 제외 수 / 제목 필수 법령 학습 기록 수가 이 몫을 넘으면 알림. 실행은 계속(cache_ignore)" }
 corpus = { type = "array", required = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "정제 문서(clean_text_jsonl) 참조 목록 — 레시피 순서 = 데이터셋 순서(spine S2 — 한 역할에 참조 여럿)" }
 derived = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "파생 학습 과제(training_jsonl) 참조 목록 — 평문화(plain-1)해 넣음. 없으면 빈 목록" }
 registry = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID(id_registry) — 입력 corpus·derived·blocklist 의 parent registry 와 같은 판이어야 함" }
@@ -107,7 +117,7 @@ names = [
   "mix.exclusions",            # {exclude_doc, registered_unit} — 시점 분리 보존 문서로 뺀 문서 수, 보존 단위에서 나온 과제로 뺀 수(derive 가 이미 막았어야 함 — 0 이 아니면 경고)
   "mix.ledger",                # 단위 = 문서(토큰은 tokens.out 만) — {in, out, dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}, by_input{<역할>[<i>]: …}, tokens{out}} 손실 장부(in = out + Σ dropped)
   "mix.sample",                # {limit, units_in, units_taken, no_extrapolation?} — 표본 실행의 문서 수(표본 전·뒤, 장부 단위). null = 전체 실행
-  "mix.extrapolated_full",     # {basis{by: 문서(이어받으면 상류의 by), ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(max(표본, fixed_seconds + (표본 − fixed_seconds) × ratio)), peak_rss_mb(memory_rule streaming = 표본 peak 그대로 — 선형으로 키우지 않음), memory_rule, base_rss_mb(입력을 읽기 전 메모리), fixed_seconds(고정 몫: t0 → 첫 입력 문서 읽기 직전 + 사후 검사 mix.retokenize), fixed_rss_mb(토크나이저 적재 직후 메모리 — 기록만)} — 전체 실행 예상(공통 §A3 판 2). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)
+  "mix.extrapolated_full",     # {basis{by: 문서(이어받으면 상류의 by), ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(max(표본, fixed_seconds + (표본 − fixed_seconds) × ratio)), peak_rss_mb(memory_rule holds_units = max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio)), memory_rule, base_rss_mb(입력을 읽기 전 메모리), fixed_seconds(고정 몫: t0 → 첫 입력 문서 읽기 직전 + 사후 검사 mix.retokenize), fixed_rss_mb(토크나이저 적재 직후 고정 메모리)} — 전체 실행 예상(공통 §A3 판 2). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)
   "mix.wall_seconds",          # 실행 시간(초) — 산출물 정체성 밖
   "mix.peak_rss_mb",           # 최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖
   "mix.test_knobs",           # {PMODEL_MIX_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부

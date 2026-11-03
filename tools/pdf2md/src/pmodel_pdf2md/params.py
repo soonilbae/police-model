@@ -275,6 +275,12 @@ class DigitsParams(BaseModel):
     """pdf2md digits 의 파라미터(계약 판 3, prep.md §17.21) — 엔진·등급·쪽 판정 문턱을 받지 않는다(변환을 다시 하지 않음)."""
 
     model_config = _STRICT
+    full_run_approval: str | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "쪽 숫자 전체 실행 승인, 같은 입력·기준의 표본 D2-NNNN@id12. cache_ignore"
+        },
+    )
 
     md_in: ArtRef = Field(json_schema_extra={"doc": _MD_DOC})
     raw: ArtRef = Field(

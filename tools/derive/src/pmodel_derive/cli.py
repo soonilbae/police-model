@@ -16,6 +16,7 @@ from typing import Any
 
 from . import _frame as F
 from . import checks as C
+from . import prepview as V
 from . import tasks as D
 from . import toolspec
 from ._vendor import manifest as M
@@ -39,17 +40,20 @@ def _run(
     p = DeriveParams.model_validate(raw)
     clean, reg = C.load(p, out)
     role = ROLE[command]
-    body = F.resolved_body(
-        role=role, command=command, params=p.model_dump(mode="json"), cache_ignore=CACHE_IGNORE
-    )
+    params = p.model_dump(mode="json")
+    if p.marks is None:
+        params.pop("marks")
+    body = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE)
     parents = [
         {"role": "clean", "content_id": clean.content_id},
         {"role": "registry", "content_id": reg.content_id},
     ]
+    if p.marks is not None:
+        parents.append({"role": "marks", "content_id": p.marks.content_id})
     key = F.derivation_key(body, parents)
     # 외삽 고정 몫(D2-0231, derive.md §14.2): 입력 읽기 직전의 시각·최대 메모리
     t_read, rss_read = time.monotonic(), F.peak_rss_mb()
-    docs = D.read_docs(clean.dir)
+    docs = C.input_docs(p, out, clean, command)
     src = sorted({d["source"] for d in docs})
     name = str(
         (bundle.get("outputs") or {}).get(role)
@@ -63,7 +67,7 @@ def _run(
     o = D.derive(docs, units, command, p, input_is_sample=is_sample)
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m.update(D.measures(o, p))
-    # 외삽은 공통 §A3 판 2 꼴 — derive 는 streaming(메모리는 표본 peak 그대로). 고정 몫: 입력이 표본이면 입력을 읽기
+    # 입력 문서·단위·파생 문답을 보관하므로 메모리는 holds_units. 고정 몫: 입력이 표본이면 입력을 읽기
     # 직전까지, 아니면 표본을 고른 직후까지(전체를 한 번 읽는 일은 표본 크기와 무관). by 는 표본이면 상류의 것
     fixed_at = t_read if is_sample or o.selected_at is None else o.selected_at
     fixed_rss = rss_read if is_sample or o.selected_rss_mb is None else o.selected_rss_mb
@@ -73,7 +77,7 @@ def _run(
             sample=o.sample,
             inputs=[clean, reg],
             by="단위",
-            memory_rule="streaming",
+            memory_rule="holds_units",
             t0=t0,
             fixed_seconds=round(fixed_at - t0, 3),
             fixed_rss_mb=fixed_rss,
@@ -95,6 +99,7 @@ def _run(
         write,
         lambda d: C.post(d, out, command, clean, reg, p, units, docs, is_sample),
         key=key,
+        extra_logs={"prep_view.json": V.diagnostics(docs)} if p.marks is not None else {},
     )
     final = F.commit(
         out,

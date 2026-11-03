@@ -224,6 +224,25 @@ def run_digits(
     for x in (work, run_dir):
         x.mkdir(parents=True, exist_ok=True)
     params = {"md_in": md_ref, "raw": raw_ref, **(over or {})}
+    # H20: 종단 계산 시험도 실제 표본→검토 토큰→전체 경로를 따른다(합성 원천만).
+    if (
+        params.get("sample") is None
+        and params.get("limit") is None
+        and "full_run_approval" not in params
+    ):
+        pilot, _status, artifact = run_digits(
+            base,
+            md_ref,
+            raw_ref,
+            corpus,
+            out,
+            tag=tag + "_pilot",
+            over={**(over or {}), "sample": {"fraction": 1.0}},
+            env={k: v for k, v in (env or {}).items() if not k.startswith("PMODEL_")},
+            name=name + "-pilot",
+        )
+        if pilot.returncode == 0 and artifact is not None:
+            params["full_run_approval"] = "D2-0000@" + artifact.name
     pf = run_dir / "params.json"
     pf.write_text(
         json.dumps(

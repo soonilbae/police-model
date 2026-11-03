@@ -34,7 +34,20 @@ TRIAGE_FLAGS = (
     "out_of_scope",
 )
 EXCLUDE_REASONS = ("empty_body", "body_in_attachment")  # 상류 text_jsonl metadata.triage
-LABEL_EXCLUDE = (*EXCLUDE_REASONS, "annex_form")  # clean_text_jsonl labels — D2-0247
+LABEL_EXCLUDE = (
+    *EXCLUDE_REASONS,
+    "annex_form",
+    "conversion_error",
+    "conversion_timeout",
+    "encrypted",
+    "ocr_only",
+    "near_empty",
+    "excluded_from_train",
+    "conversion_loss",
+    "jamo_unrestored",
+    "regrouped",
+    "license_not_allowed",
+)  # clean_text_jsonl.enums.exclude_reason 판 2
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
 PAGE_ROLES = (
@@ -351,13 +364,18 @@ def text_family_problems(
                 if found != want:
                     bag.add("pii.masking_applied", f"{rid}: 본문 표지 {found} ≠ masked {want}")
     if clean:
-        kept = ((measures or {}).get("prep.box_tables") or {}).get("kept")
-        if not isinstance(kept, Mapping):
-            bag.add("table.box_normalized", "생산자 measure prep.box_tables.kept 가 없음")
-        elif remaining_boxes != sum(int(v) for v in kept.values()):
+        outcomes = (measures or {}).get("prep.tables_by_outcome_tables")
+        if isinstance(outcomes, Mapping):
+            kept_count = outcomes.get("box_kept")
+        else:
+            kept = ((measures or {}).get("prep.box_tables") or {}).get("kept")
+            kept_count = sum(int(v) for v in kept.values()) if isinstance(kept, Mapping) else None
+        if type(kept_count) is not int or kept_count < 0:
+            bag.add("table.box_normalized", "생산자 measure의 남긴 괘선 표 수가 없거나 정수가 아님")
+        elif remaining_boxes != kept_count:
             bag.add(
                 "table.box_normalized",
-                f"남은 괘선 블록 {remaining_boxes} ≠ Σ kept {sum(int(v) for v in kept.values())}",
+                f"남은 괘선 블록 {remaining_boxes} ≠ 남긴 수 {kept_count}",
             )
         sidecars = sorted(
             {p.parent.name for p in (Path(d) / "attributes").glob("*/shard_*.jsonl.zst")}
@@ -402,9 +420,9 @@ def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[di
         except (UnicodeDecodeError, ValueError) as e:
             bag.add("jsonl.parse_utf8", f"{shard}:{ln} {e}")
             continue
-        if not (isinstance(u, dict) and all(k in u for k in keys)) or (u.get("kind") == "doc") != (
-            u.get("item_key") is None
-        ):
+        if not (isinstance(u, dict) and all(k in u for k in keys)) or (
+            u.get("kind") in ("doc", "record")
+        ) != (u.get("item_key") is None):
             bag.add("unit.required_fields", f"{shard}:{ln}")
             continue
         units.append(u)
@@ -422,7 +440,11 @@ def registry_problems(d: Path) -> tuple[Problems, dict[str, Any] | None, list[di
             or (u["kind"] == "item" and u["train_policy"] == "exclude_doc")
         ):
             bag.add("unit.enums", uid)
-        want = f"doc:{u['doc_id']}" if u["kind"] == "doc" else f"item:{u['doc_id']}#{u['item_key']}"
+        want = (
+            f"{u['kind']}:{u['doc_id']}"
+            if u["kind"] in ("doc", "record")
+            else f"item:{u['doc_id']}#{u['item_key']}"
+        )
         if uid != want:
             bag.add("unit.required_fields", f"unit_id {uid} ≠ 파생 {want}")
         if not (

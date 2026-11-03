@@ -311,11 +311,20 @@ def _eval_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
 def _qa_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
     """학습 QA 기록 표시를 같은 게이트 함수로 다시 유도해 같은지 — 표시 줄 앞쪽 K 개 + 표시 없는 기록 K 개."""
     marked = {r["id"]: r for r in rows if r["unit"] == "record"}
-    mask_tags = cp.ts.mask_tag_map
+    selected = None
+    if cp.p.limit is not None:
+        from .cross_run import _sample_ids
+
+        selected = _sample_ids(cp, cp.p.limit)[1]
+        if selected is not None and set(marked) - selected:
+            bag.add("prep.qa_hygiene_rule", "표본 선택 밖의 QA 기록에 표시가 있음")
+    mask_tags = cp.ts.mask_marking
     n_un = 0
     n_m = 0
     for a in cp.qas:
         for rec in iter_shards(a.dir / "records"):
+            if selected is not None and rec["id"] not in selected:
+                continue
             is_m = rec["id"] in marked
             if is_m:
                 if n_m >= SAMPLE_K:

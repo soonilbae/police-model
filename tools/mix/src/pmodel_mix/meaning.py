@@ -52,9 +52,9 @@ MEASURES_MEANING: dict[str, Any] = {
         "mix.exclusions": "{exclude_doc, registered_unit} — 시점 분리 보존 문서로 뺀 문서 수, 보존 단위에서 나온 과제로 뺀 수(derive 가 이미 막았어야 함 — 0 이 아니면 경고)",
         "mix.ledger": "단위 = 문서(토큰은 tokens.out 만) — {in, out, dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}, by_input{<역할>[<i>]: …}, tokens{out}} 손실 장부(in = out + Σ dropped)",
         "mix.sample": "{limit, units_in, units_taken, no_extrapolation?} — 표본 실행의 문서 수(표본 전·뒤, 장부 단위). null = 전체 실행",
-        "mix.extrapolated_full": "{basis{by: 문서(이어받으면 상류의 by), ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(max(표본, fixed_seconds + (표본 − fixed_seconds) × ratio)), peak_rss_mb(memory_rule streaming = 표본 peak 그대로 — 선형으로 키우지 않음), memory_rule, base_rss_mb(입력을 읽기 전 메모리), fixed_seconds(고정 몫: t0 → 첫 입력 문서 읽기 직전 + 사후 검사 mix.retokenize), fixed_rss_mb(토크나이저 적재 직후 메모리 — 기록만)} — 전체 실행 예상(공통 §A3 판 2). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)",
+        "mix.extrapolated_full": "{basis{by: 문서(이어받으면 상류의 by), ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(max(표본, fixed_seconds + (표본 − fixed_seconds) × ratio)), peak_rss_mb(memory_rule holds_units = max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio)), memory_rule, base_rss_mb(입력을 읽기 전 메모리), fixed_seconds(고정 몫: t0 → 첫 입력 문서 읽기 직전 + 사후 검사 mix.retokenize), fixed_rss_mb(토크나이저 적재 직후 고정 메모리)} — 전체 실행 예상(공통 §A3 판 2). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)",
         "mix.wall_seconds": "실행 시간(초) — 산출물 정체성 밖",
         "mix.peak_rss_mb": "최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖",
-        "mix.test_knobs": "{PMODEL_MIX_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부",
-    },
+        "mix.test_knobs": "{PMODEL_MIX_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부"
+    }
 }  # GENERATED

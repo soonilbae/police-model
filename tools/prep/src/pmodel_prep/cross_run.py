@@ -30,16 +30,20 @@ def _sample_ids(cp: CX.CrossPrep, limit: int) -> tuple[set[str] | None, set[str]
     """표본(--limit N): 입력이 이미 표본이면 그 입력 전부, 아니면 입력마다 단위 열쇠 해시 순 앞 N 개."""
     from .clean import sample_rank
 
-    if cp.ctx.sample_inputs:
-        return None, None
     docs: set[str] = set()
     for a in cp.cleans:
+        if M.is_sample_artifact(a.m, a.dir):
+            docs.update(r["id"] for r in iter_shards(a.dir / "documents"))
+            continue
         ids = sorted(
             (r["id"] for r in iter_shards(a.dir / "documents")), key=lambda i: (sample_rank(i), i)
         )
         docs.update(ids[:limit])
     recs: set[str] = set()
     for a in cp.qas:
+        if M.is_sample_artifact(a.m, a.dir):
+            recs.update(r["id"] for r in iter_shards(a.dir / "records"))
+            continue
         ids = sorted(
             (r["id"] for r in iter_shards(a.dir / "records")), key=lambda i: (sample_rank(i), i)
         )

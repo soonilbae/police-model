@@ -281,7 +281,7 @@ def phase_docs(
                             matches.write(
                                 m.eval_idx % P_PART,
                                 [m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "doc", src, 1 if canon else 0,
-                                 1 if rec["id"] in cp.doc_units else 0, None, ts_, te_, m.length, 1 if ans else 0, ci],
+                                 1 if rec["id"] in cp.doc_units else 0, None, ts_, te_, m.length, 1 if ans else 0, ci, m.segment_id],
                             )  # fmt: skip
     finally:
         docinfo.close()
@@ -307,7 +307,7 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
     matches = Writers(wd / "Q", "matches")
     rows: list[dict[str, Any]] = []
     runs = 0
-    mask_tags = cp.ts.mask_tag_map
+    mask_tags = cp.ts.mask_marking
 
     def flush() -> None:
         nonlocal rows, runs
@@ -369,7 +369,7 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                             ans = m.kind == "stem" and EM.answers_in(cp.ix, m.eval_idx, unit_norm)
                             matches.write(
                                 m.eval_idx % P_PART,
-                                [m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "record", src, 0, 0, path, m.t_start, m.t_end, m.length, 1 if ans else 0, qi],
+                                [m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "record", src, 0, 0, path, m.t_start, m.t_end, m.length, 1 if ans else 0, qi, m.segment_id],
                             )  # fmt: skip
                     q = (rec.get("prompt") or {}).get("question")
                     if isinstance(q, str) and q.strip():
@@ -380,7 +380,7 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                             ans = EM.answers_in(cp.ix, ei, unit_norm)
                             matches.write(
                                 ei % P_PART,
-                                [ei, "stem", 0, 0, rec["id"], "record", src, 0, 0, "prompt.question", 0, len(q), len(EM.norm_win(q)), 1 if ans else 0, qi],
+                                [ei, "stem", 0, 0, rec["id"], "record", src, 0, 0, "prompt.question", 0, len(q), len(EM.norm_win(q)), 1 if ans else 0, qi, None],
                             )  # fmt: skip
                 if flags:
                     rows.append(
@@ -673,12 +673,14 @@ def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
         if not rows:
             continue
         # 평가 구간별로 학습 문서가 몇 개나 덮나(보존 문서 제외)
-        by_seg: dict[tuple[int, str], list[list[Any]]] = {}
+        by_seg: dict[tuple[int, str, int | None], list[list[Any]]] = {}
         for r in rows:
-            by_seg.setdefault((r[0], r[1]), []).append(r)
+            # 마지막 칸이 없는 예전 내부 행/합성 probe 는 None 으로 호환.
+            by_seg.setdefault((r[0], r[1], r[15] if len(r) > 15 else None), []).append(r)
         per_unit: dict[tuple[str, str], dict[str, Any]] = {}
-        for (ei, kind), rs in by_seg.items():
+        for (ei, kind, _segment_id), rs in by_seg.items():
             docs_rows = [r for r in rs if r[5] == "doc" and not r[8]]
+            canonical_rows = [r for r in rs if r[5] == "doc" and r[7]]
             for r in rs:
                 ea_, eb_ = r[2], r[3]
                 klass: str
@@ -686,6 +688,13 @@ def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
                     klass = "item"
                 else:
                     cited = bool(r[7])
+                    if not cited:
+                        # 자기 정본 행은 위에서 처리. 다른 정본 문서가 같은
+                        # 평가 segment 의 [a,b)를 덮으면 processed/QA 도 인용.
+                        cited = any(
+                            d is not r and d[2] <= ea_ and d[3] >= eb_
+                            for d in canonical_rows
+                        )
                     if not cited:
                         cover = {d[4] for d in docs_rows if d[2] <= ea_ and d[3] >= eb_}
                         cited = len(cover) > over

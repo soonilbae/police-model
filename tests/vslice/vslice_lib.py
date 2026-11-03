@@ -689,27 +689,63 @@ class Chain:
             "ids", "pbench", "ids", self.ids_params(), {"id_registry": NAMES["id_registry"]}
         ).need("id_registry")
 
+    def consumer_registry(self) -> Path:
+        """P2 consumer control fixture; ids() still tests the real wiring producer.
+
+        No actual pbench study execution is claimed. The fixture explicitly has
+        producer=fixture and copies the actual wiring selection unchanged.
+        """
+        wiring = self.ids()
+        if read_json(wiring / "registry.json")["purpose"] == "study":
+            return wiring
+        return make_consumer_study_fixture(wiring, out=self.out)
+
     # 2 clean
     def clean_params(self, src: str, **kw: Any) -> dict[str, Any]:
-        p = {
-            "text": self.text(src),
-            "registry": art(self.ids()),
-            "pii_mask": list(PII_MASK),
-            "pii_keep": list(PII_KEEP),
-            "box_tables": "normalize_to_gfm",
-        }
+        # The shared chain uses the real prep2 producer, including its mandatory
+        # config-backed parameters. Keep this fixture's explicit PII test rules.
+        prep_tests = str(REPO / "tools/prep/tests")
+        if prep_tests not in sys.path:
+            sys.path.insert(0, prep_tests)
+        import prep_fixture as pf  # noqa: PLC0415
+
+        text = self.text(src)
+        p = pf.clean_params(
+            self.out,
+            self.out / text["path"][len(OUTPUT_TOKEN) :],
+            self.consumer_registry(),
+            src,
+            text=text,
+            registry=art(self.consumer_registry()),
+            pii_mask=list(PII_MASK),
+            pii_keep=list(PII_KEEP),
+        )
         p.update(kw)
         return self._lim(p)
 
     def clean(self, src: str) -> Path:
         name = f"{src.replace('_', '-')}-clean"
-        return self._once(
-            f"clean/{src}", "prep", "clean", self.clean_params(src), {"clean": name}
-        ).need("clean")
+        params = self.clean_params(src)
+        if self.limit is None:
+            # Synthetic fixture only: obey prep2's sample -> approval -> full
+            # protocol instead of disabling the producer approval gate.
+            sample = self._once(
+                f"clean_sample/{src}", "prep", "clean", {**params, "limit": 100000}, {"clean": name}
+            ).need("clean")
+            params["full_run_approval"] = f"D2-0001@{sample.name}"
+        return self._once(f"clean/{src}", "prep", "clean", params, {"clean": name}).need("clean")
 
     # 3 derive_bench / 7 derive
     def derive_params(self, src: str, **kw: Any) -> dict[str, Any]:
-        p = {"clean": art(self.clean(src)), "registry": art(self.ids()), "seed": 0}
+        clean = self.clean(src)
+        p = {"clean": art(clean), "registry": art(self.consumer_registry()), "seed": 0}
+        if (mf.read_manifest(clean) or {}).get("contract_version", 1) >= 2:
+            prep_tests = str(REPO / "tools/prep/tests")
+            if prep_tests not in sys.path:
+                sys.path.insert(0, prep_tests)
+            import prep_fixture as pf  # noqa: PLC0415
+
+            p["marks"] = art(pf.make_empty_marks(self.out, [clean]))
         p.update(kw)
         return self._lim(p)
 
@@ -731,7 +767,7 @@ class Chain:
     def holdout_params(self, **kw: Any) -> dict[str, Any]:
         p = {
             "candidates": [art(self.bench(s)) for s in ("law", "precedent")],
-            "registry": art(self.ids()),
+            "registry": art(self.consumer_registry()),
             "position": "balanced_cyclic",
             "seed": 0,
         }
@@ -773,11 +809,19 @@ class Chain:
         p = {
             "corpus": [art(self.clean(s)) for s in ("law", "precedent", "admrul")],
             "derived": [art(self.train(s)) for s in ("law", "precedent")],
-            "registry": art(self.ids()),
+            "registry": art(self.consumer_registry()),
             "blocklist": art(h.need("blocklist")),
             "tokenizer": art(self.tokenizer()),
             "context_to_cpt": False,
         }
+        clean_dirs = [self.clean(s) for s in ("law", "precedent", "admrul")]
+        if any((mf.read_manifest(d) or {}).get("contract_version", 1) >= 2 for d in clean_dirs):
+            prep_tests = str(REPO / "tools/prep/tests")
+            if prep_tests not in sys.path:
+                sys.path.insert(0, prep_tests)
+            import prep_fixture as pf  # noqa: PLC0415
+
+            p["marks"] = art(pf.make_empty_marks(self.out, clean_dirs))
         p.update(kw)
         return self._lim(p)
 
@@ -1082,8 +1126,9 @@ def make_fixture_registry(
     drop: set[str] | None = None,
     keep: set[str] | None = None,
     limit: int | None = None,
+    purpose: str = "study",
 ) -> Path:
-    """expected_registry 를 id_registry 꼴로 spine API 로 써 둠 — prep·derive 를 pbench 와 떼어 시험(그 도구 계약만 보게).
+    """expected_registry 를 명시적 합성 study id_registry 꼴로 spine API 로 써 둠 — prep·derive 를 pbench 와 떼어 시험(그 도구 계약만 보게).
 
     group_id: 판례 문서 = 성분 안 판례정보일련번호 최솟값 `group:<열쇠>`, 항목 = `group:<법령키>#<조>`(자기 하나가 묶음).
     """
@@ -1124,6 +1169,7 @@ def make_fixture_registry(
         counts[r["reason"]] = counts.get(r["reason"], 0) + 1
     params = {
         "fixture": "tests/vslice/vslice_lib.py make_fixture_registry",
+        "purpose": purpose,
         "text": texts,
         "seed": seed,
         "time_split_after": TIME_SPLIT_AFTER,
@@ -1147,7 +1193,7 @@ def make_fixture_registry(
         json.dumps(
             {
                 "version": "v0",
-                "purpose": "wiring",
+                "purpose": purpose,
                 "rules_version": 1,
                 "seed": seed,
                 "regroup_keys": params["regroup_keys"],
@@ -1275,3 +1321,82 @@ def leak_victim(up: mu.Upstream, registry_dir: Path) -> tuple[str, str]:
     cand = sorted(k for k in dis if not any(k in v for kk, v in dis.items() if kk != k))
     assert cand, "fixture 에 오답 조가 아닌 보존 항목이 없음 — 누출 음성 대조를 세울 수 없음"
     return cand[0]
+
+
+def make_consumer_study_fixture(wiring: Path, *, out: Path) -> Path:
+    """Explicit synthetic control for prep2; not a pbench study output.
+
+    Actual pbench wiring units/inputs are retained byte for byte. The new
+    artifact declares producer=fixture and its purpose in params.fixture.
+    """
+    body_old = mf.read_resolved_config(wiring / mf.RESOLVED_CONFIG_NAME)["body"]
+    header = read_json(wiring / "registry.json")
+    assert header["purpose"] == "wiring"
+    header["purpose"] = "study"
+    params = {
+        "wiring": art(wiring),
+        "limit": body_old["params"].get("limit"),
+        "fixture": "synthetic study control from actual wiring; no study producer execution",
+    }
+    body = {
+        "tool": "fixture",
+        "tool_version": "0.1.0",
+        "role": "registry",
+        "command": "study-control",
+        "contract_version": 1,
+        "params": params,
+        "params_hash_excludes": [],
+        "parents_in_run": {},
+    }
+    parents = [{"role": "wiring", "content_id": manifest(wiring)["content_id"]}]
+    name = "consumer-study-" + wiring.name
+    writer = mf.ArtifactWriter(out, tool="fixture", name=name)
+    if (wiring / "units").is_dir():
+        shutil.copytree(wiring / "units", writer.path / "units")
+    (writer.path / "registry.json").write_text(
+        json.dumps(header, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    )
+    mf.write_resolved_config(writer.path, body=body)
+    (writer.path / mf.MEASURES_NAME).write_text(
+        json.dumps({"vslice.fixture": params["fixture"]}) + "\n"
+    )
+    key = mf.derivation_key(
+        parents=parents,
+        params_hash=mf.params_hash(params),
+        resolved_config_sha256=mf.resolved_config_sha256(body=body),
+        tool="fixture",
+        tool_version="0.1.0",
+        engine=None,
+        engine_versions=None,
+        contract_version=1,
+        source_digest=None,
+        image_digest=None,
+        tokenizer_line=None,
+        chat_line=None,
+        seed=None,
+    )
+    return writer.commit(
+        {
+            "contract_version": 1,
+            "resumed_from": None,
+            "derivation_key": key,
+            "name": name,
+            "type": "id_registry",
+            "provenance_class": "derived",
+            "parents": parents,
+            "producer": {
+                "tool": "fixture",
+                "tool_version": "0.1.0",
+                "engine": None,
+                "engine_versions": None,
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": mf.params_hash(params),
+            "resolved_config": mf.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": None,
+            "chat_line": None,
+            "rights": dict.fromkeys(mf.RIGHT_ACTIONS, "allow"),
+            "measures": mf.MEASURES_NAME,
+        }
+    )

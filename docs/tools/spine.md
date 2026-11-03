@@ -861,7 +861,7 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 
 #### 5.19.4 기록(정체성 밖)
 
-- `logs/run_context.json` 에 `flow`(문자열). attempt `plan.json` 에 같은 키. **resolved_config 본문·derivation_key·run_key·manifest 닫힌 필드에 넣지 않음** — 같은 입력·같은 파라미터면 흐름이 달라도 재사용(D2-0047).
+- 흐름 이름은 attempt `plan.json`의 `flow`에만 기록합니다(D2-0335). 산출물의 `logs/run_context.json`은 도구가 한 번 쓴 뒤 spine이 덮어쓰지 않습니다. **resolved_config 본문·derivation_key·run_key·manifest 닫힌 필드에 넣지 않음** — 같은 입력·같은 파라미터면 흐름이 달라도 재사용(D2-0047).
 
 #### 5.19.5 구현 예산·모듈
 
@@ -885,7 +885,7 @@ stdlib argparse 로 얇게(설계 §5.3 의 typer + rich 는 이번 P0 에서 �
 
 ① **설정 로더**(ingest.md §22.1): `config.yaml` ⊕ `config/*.yaml`(이름 순, 깊이 합침, 같은 키 경로가 두 파일이면 새 문제 코드 `config_duplicate_key`) → `config.local.yaml`. `merge_config` 의 origin = `config:<파일>`·`config_local`. 나누기 전후 모든 run 의 params·run_key 가 같음(시험 CF1)이 이 회차의 합격 조건. cli_ko 에 `config_duplicate_key` 세 문장.
 
-② **「끝남」 run 을 다시 띄우지 않음**: `pmodel run <단계>` 는 상태가 `done`(이유 「끝남(도구 단독 실행)」·「끝남(호환)」 포함)인 run 을 띄우지 않고 「이미 끝남」으로 셈 — 다시 하려면 그 산출물을 은퇴시키는 지금 길(`pmodel_core.retire`)만. 까닭: ingest 가 실행 규약을 받은 뒤 attempt 없는 shim 산출물 run 을 띄우면 소스 지문이 바뀐 도구가 키를 못 맞춰 전량 재등록(수 시간). 시험 RP2.
+② **「끝남」 run 을 다시 띄우지 않음**: `pmodel run <단계>` 는 상태가 `done`(이유 「끝남(도구 단독 실행)」·「끝남(호환)」 포함)인 run 을 기본적으로 띄우지 않고 「이미 끝남」으로 셈. 현행 코드의 산출물이 별도로 필요하면 `pmodel run <단계> --run <실행> --rebuild-compatible` 로 **호환 완료만** 다시 실행할 수 있다. 같은 `run_key` 의 완료 재사용과 단독 실행 완료는 이 옵션으로 우회하지 않는다(단독 산출물 재생성은 기존 `pmodel_core.retire` 경로). 옵션은 `run_key` 에 들지 않으며, 승인 값·실행 스위치·권리·봉인·자원·게이트 검사는 그대로 적용한다. 새 산출물도 기존 승인 절차를 따르고 승인 별칭을 자동 변경하지 않는다. 까닭: 기본 동작은 attempt 없는 shim 산출물의 전량 재등록(수 시간)을 막되, 호환 선언 뒤 현행 코드로 만든 산출물의 검토·승인 경로는 명시적으로 열어 둔다. 시험 RP2 및 호환 재생성 회귀 시험.
 
 ③ **`pmodel show --approval-lines <단계>`**(새 선택 — 쓰기 없음): 그 단계에서 「사람 승인 대기」인 run 마다 한 줄 `<설정 키>: D2-____@<가장 최근 완성 표본 raw 산출물 id 앞 12자>`(설정 키 = 그 run 의 `[run].approval_param` 이 가리키는 `params_from_config` 값). 결정 번호 자리는 비워 둠(사람이 장부 번호를 적음 — spine 은 장부 번호를 만들지 않음). 완성 표본이 없으면 `<설정 키>: (표본 없음 — 먼저 <표본 명령>)`. 표본이 「실질 전체 표본」이면 그 줄에 「승인 근거 안 됨」 표시(ingest §17.3 ⑥ 판정을 manifest 의 `ingest.sample` measure 로 — 공용 이름 규약 `<도구>.sample`). 화면 문구 cli_ko `[screen.show].approval_line`·`approval_none`·`approval_not_basis`. 시험 AL1.
 
@@ -984,3 +984,7 @@ attempt_001/                 # 시도마다 하나(자동 재시도 없음)
 **구현 단위**(파일 겹치지 않게): spine-builder = `packages/pmodel-core/src/pmodel_core/{cli.py,runner.py}`·`spec/cli_ko.toml`(1·2·3)·`scripts/measure_loc.py`(11)·루트·packages 의 pyproject(12) · tool-builder = `tools/ingest/**`(5)·`tools/pdf2md/**`·`containers/extract-gpu/mineru.env`(7·9)·`scripts/research/2026-10-31_*`(10)·README 표(4⑤)·tools 의 pyproject(12) · test-engineer = 6 의 시험과 아래 시험 · 문서(4 ①②③④⑥⑦) = contract-designer → ux-manager 검토.
 
 **시험 기준**: UX1 사전 점검 실패 시 화면에 메시지·회복 문구(항목 이름은 `--json` 에만) · UX2 다음 명령이 도구의 표본 옵션만 · UX3 화면 줄 ≤ 300자 + `--json` 은 전체 · AD1 행정규칙 표본 = 고른 레코드가 가리키는 색인 행만, 전체 실행 산출물 바이트가 지금과 같음(회귀) · TS1 깨끗한 사본(자원 없음)에서 실패 0 — 건너뜀마다 이유 글 · PD1 잠금 파일이 가중치 폴더에 생기지 않음(읽기 전용 마운트 흉내) · PD2 `show`·`report` 가 산출물을 만들지 않음, `[compat]` 이 있으면 기존 md 산출물 상태 「끝남(호환)」 · EV1 `pmodel run holdout_ids --run eval` 이 기존과 같은 content_id(실데이터 — 운영 확인) · LOC1 상한 7,000 상수·시험 문자열 일치.
+
+### H20 표본 입력 선택 보충
+
+S1은 소비 역할들을 표본 우선으로 함께 해석합니다. 선택된 파생 입력의 manifest.parents가 다른 입력의 현재 별칭 판을 요구하고 선택 표본은 요구하지 않으면, 철회·권리 검사를 통과한 현재 별칭 판으로 맞춥니다. 임의 과거 부모를 탐색하지 않고 이미 맞는 표본 사슬은 유지합니다. 서로 충돌하는 부모 요구는 도구 경계 검사가 거부합니다. 구현은 recipe._consume_inputs, 회귀는 test_sample_parent_coherence.py입니다. 직접 지정 run도 enabled_by가 꺼져 있으면 실행하지 않습니다(R6, H20 A5).

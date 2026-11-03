@@ -526,7 +526,7 @@ def _extrap_problems(m: dict) -> list[str]:
         out.append(f"wall {ef['wall_seconds']} 이 표본 시간 {w} 보다 작음")
     if not 0 <= f <= w + 0.0015:
         out.append(f"fixed_seconds {f} 가 [0, 표본 시간 {w}] 밖")
-    if ef["memory_rule"] != "streaming" or ef["peak_rss_mb"] < m["derive.peak_rss_mb"] - 0.06:
+    if ef["memory_rule"] != "holds_units" or ef["peak_rss_mb"] < m["derive.peak_rss_mb"] - 0.06:
         out.append(f"메모리 규칙/값 이상: {ef['memory_rule']} {ef['peak_rss_mb']}")
     if ef["fixed_rss_mb"] <= 0:
         out.append("fixed_rss_mb 가 양수가 아님")

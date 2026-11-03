@@ -250,3 +250,80 @@ def run_prep(
     sp = run_dir / ("status.sample.json" if sample else "status.json")
     st = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else None
     return r.returncode, st, r.stderr
+
+
+def make_empty_marks(output_dir: Path, cleans: list[Path]) -> Path:
+    """Synthetic consumer fixture, not a clean_cross result or dedup oracle.
+
+    Header covers the exact immutable fixture cleans. Tests needing actual cross
+    decisions must construct marked rows or run cross instead.
+    """
+    refs = [ref(output_dir, d, "art://prep/fixture@v1") for d in cleans]
+    parents = [{"role": "cleans", "content_id": r["content_id"]} for r in refs]
+    params = {"cleans": refs, "fixture": "empty-consumer-marks"}
+    body = {
+        "tool": "prep",
+        "tool_version": "0.1.0",
+        "role": "marks",
+        "command": "cross",
+        "contract_version": 2,
+        "params": params,
+        "params_hash_excludes": [],
+        "parents_in_run": {},
+    }
+    key = mf.derivation_key(
+        parents=parents,
+        params_hash=mf.params_hash(params),
+        resolved_config_sha256=mf.resolved_config_sha256(body=body),
+        tool="prep",
+        tool_version="0.1.0",
+        engine=None,
+        engine_versions=None,
+        contract_version=2,
+        source_digest=None,
+        image_digest=None,
+        tokenizer_line=None,
+        chat_line=None,
+        seed=None,
+    )
+    w = mf.ArtifactWriter(output_dir, tool="prep", name="fixture-marks-" + key[-12:])
+    (w.path / "marks.json").write_text(
+        json.dumps(
+            {
+                "rules": {},
+                "inputs": parents,
+                "counts": {"marked_docs": 0, "marked_records": 0},
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    mf.write_resolved_config(w.path, body=body)
+    (w.path / mf.MEASURES_NAME).write_text("{}\n", encoding="utf-8")
+    return w.commit(
+        {
+            "contract_version": 2,
+            "resumed_from": None,
+            "derivation_key": key,
+            "name": "fixture-marks-" + key[-12:],
+            "type": "clean_marks",
+            "provenance_class": "derived",
+            "parents": parents,
+            "producer": {
+                "tool": "prep",
+                "tool_version": "0.1.0",
+                "engine": None,
+                "engine_versions": None,
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": mf.params_hash(params),
+            "resolved_config": mf.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": None,
+            "chat_line": None,
+            "rights": dict.fromkeys(mf.RIGHT_ACTIONS, "allow"),
+            "measures": mf.MEASURES_NAME,
+        }
+    )

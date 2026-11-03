@@ -590,7 +590,8 @@ def test_compat_off_stays_stale_when_output_rules_change(repo):
     assert st["state"] == "stale" and st["runs"][0]["reason"].startswith("낡음"), st
 
 
-def test_standalone_done_run_is_not_relaunched(repo):
+@pytest.mark.parametrize("extra", [(), ("--rebuild-compatible",)])
+def test_standalone_done_run_is_not_relaunched(repo, extra):
     """RP2: spine 실행 기록(attempt) 없이 산출물만 있는 run(= 단독 실행으로 만든 것)은 「끝남」 — pmodel run 이 다시 띄우지 않음."""
     import shutil
 
@@ -601,7 +602,7 @@ def test_standalone_done_run_is_not_relaunched(repo):
     assert not list(rd.glob("attempt_*"))
     st = run(repo, "status", "--stage", "make").doc["result"]["stages"][0]
     assert "단독 실행" in next(r["reason"] for r in st["runs"] if r["run_id"] == "easy")
-    r = run(repo, "run", "make", "--run", "easy")
+    r = run(repo, "run", "make", "--run", "easy", *extra)
     row = r.doc["result"]["runs"][0]
     assert (
         r.rc == 0
@@ -610,6 +611,74 @@ def test_standalone_done_run_is_not_relaunched(repo):
         and row["outputs"]
     ), r.doc
     assert not list(rd.glob("attempt_*")), "끝남 run 을 다시 띄웠음"
+
+
+def _compatible_code_change(repo):
+    """계약·파라미터는 유지하고 코드 지문만 바꾸는 호환 수정."""
+    tool = repo / "tools/stub-a/tool.toml"
+    tool.write_text(tool.read_text() + "\n[compat]\ncompatible_from = 1\n")
+    source = repo / "tools/stub-a/src/pmodel_stub_a/params.py"
+    source.write_text(source.read_text() + "\n# 출력 규칙을 유지하는 호환 수정\n")
+
+
+def test_rebuild_compatible_runs_executor_without_changing_default(repo):
+    assert run(repo, "run", "make", "--run", "easy").rc == 0
+    attempts = smoke.attempts(repo, "make", "easy")
+    old_key = smoke.read_json(attempts[-1] / "plan.json")["run_key"]
+    approved = [r for r in smoke.ledger(repo, "promotions") if r["alias"] == "approved"]
+    _compatible_code_change(repo)
+    default = run(repo, "run", "make", "--run", "easy")
+    assert default.rc == 0 and default.doc["result"]["runs"][0]["state"] == "already_done"
+    assert len(smoke.attempts(repo, "make", "easy")) == len(attempts)
+    rebuilt = run(repo, "run", "make", "--run", "easy", "--rebuild-compatible")
+    assert rebuilt.rc == 0 and rebuilt.doc["result"]["runs"][0]["state"] == "completed", rebuilt.doc
+    fresh = smoke.attempts(repo, "make", "easy")
+    assert len(fresh) == len(attempts) + 1 and (fresh[-1] / "handle.json").is_file()
+    assert smoke.read_json(fresh[-1] / "plan.json")["run_key"] != old_key
+    assert [r for r in smoke.ledger(repo, "promotions") if r["alias"] == "approved"] == approved
+
+
+def test_rebuild_compatible_preserves_same_key_completed_reuse(repo):
+    assert run(repo, "run", "make", "--run", "easy").rc == 0
+    assert run(repo, "run", "evaluate").rc == 0
+    before = smoke.attempts(repo, "evaluate", "easy")
+    rebuilt = run(repo, "run", "evaluate", "--rebuild-compatible")
+    assert rebuilt.rc == 0 and rebuilt.doc["result"]["runs"][0]["state"] == "reused"
+    assert smoke.attempts(repo, "evaluate", "easy") == before
+
+
+@pytest.mark.parametrize("extra", [(), ("--rebuild-compatible",)])
+def test_incompatible_code_change_still_executes_normally(repo, extra):
+    assert run(repo, "run", "make", "--run", "easy").rc == 0
+    before = smoke.attempts(repo, "make", "easy")
+    source = repo / "tools/stub-a/src/pmodel_stub_a/params.py"
+    source.write_text(source.read_text() + "\n# 호환 선언 없는 코드 변경\n")
+    result = run(repo, "run", "make", "--run", "easy", *extra)
+    assert result.rc == 0 and result.doc["result"]["runs"][0]["state"] == "completed"
+    assert len(smoke.attempts(repo, "make", "easy")) == len(before) + 1
+
+
+def test_rebuild_compatible_still_checks_approval_gap(repo, monkeypatch):
+    from dataclasses import replace
+
+    from pmodel_core import config, recipe, runner
+
+    assert run(repo, "run", "make", "--run", "easy").rc == 0
+    _compatible_code_change(repo)
+    bundle = recipe.load_bundle(config.load_settings(repo))
+    before = smoke.attempts(repo, "make", "easy")
+    actual_gap, checked = runner._gap, []
+
+    def require_approval(bundle, plan, detected):
+        # cache_ignore 승인 필드가 빈 도구를 흉내 내되 실제 _gap 판정을 거친다.
+        bundle.tools[plan.tool] = replace(bundle.tools[plan.tool], approval_param="approval")
+        checked.append(plan.run_id)
+        return actual_gap(bundle, replace(plan, params={**plan.params, "approval": None}), detected)
+
+    monkeypatch.setattr(runner, "_gap", require_approval)
+    result = runner.run_stage(bundle, "make", run_ids=["easy"], rebuild_compatible=True)
+    assert checked == ["easy"] and [p.code for p in result.problems] == ["human_input_needed"]
+    assert not result.runs and smoke.attempts(repo, "make", "easy") == before
 
 
 def test_jobs_and_approval_lines_flags_parse_end_to_end(repo):

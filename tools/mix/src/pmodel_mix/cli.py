@@ -113,11 +113,17 @@ def parents_of(params: MixParams) -> list[dict[str, str]]:
         {"role": k, "content_id": getattr(params, k).content_id}
         for k in ("registry", "blocklist", "tokenizer")
     ]
+    if params.marks is not None:
+        out.append({"role": "marks", "content_id": params.marks.content_id})
     return out
 
 
 def body_and_key(params: MixParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
     p = params.model_dump(mode="json")
+    if params.marks is None:
+        p.pop("marks")
+    if not params.exclude_surrogate:
+        p.pop("exclude_surrogate")
     for k in CACHE_IGNORE:
         p.pop(k, None)
     body = {
@@ -160,6 +166,15 @@ def _precheck_fail(findings: list[checks.Finding]) -> Fail:
     )
 
 
+def title_alert(measures: dict[str, Any], threshold: float) -> str | None:
+    """현재 파생 계약에서 제목 필수인 법령 기록만 분모로 삼는다. 극성 과제는 제목이 없다."""
+    total = sum(v["with_title"] for v in measures.get("mix.title_coverage", {}).values())
+    dropped = measures.get("mix.blocklist_dropped_by_kind", {}).get("title_answer", 0)
+    if total and dropped / total > threshold:
+        return f"mix: 알림 — 제목 열쇠로 학습 기록 {dropped}/{total}건({dropped / total:.1%}) 제외, 알림 기준 {threshold:.1%} 초과. 제외 사례를 검토합니다(실행은 계속)."
+    return None
+
+
 def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     base_rss = extrap.rss_now_mb()  # 입력을 읽기 전(파이썬·의존 import 몫 — 공통 §A3 base_rss_mb)
     raw = dict(bundle.get("params") or {})
@@ -187,6 +202,10 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     params, key, body = ctx.params, ctx.key, ctx.body
     knobs = test_knobs()
     if ctx.hit is not None and knobs is None:
+        if note := title_alert(
+            json.loads((ctx.hit / M.MEASURES_NAME).read_text()), params.title_answer_alert_share
+        ):
+            print(note, file=sys.stderr)
         K.record(out, key, ctx.hit)
         return {checks.ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {checks.ROLE: True}}
     from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck tokenizer.probes_match 가 있음을 확인)
@@ -205,10 +224,12 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     sample_in = sample_taken = 0
     kinds: Counter[str] = Counter()
     title_cov: dict[str, dict[str, int]] = {}
+    prep_view = {}
     for x in [*ctx.of("corpus"), *ctx.of("derived")]:
         st: dict[str, Any] = {}
         items, n_all = checks.dataset_items(x, ctx, st)
-        if st:
+        prep_view[x.name] = st.get("prep_view", {})
+        if x.role == "derived":
             kinds.update(st["block_kinds"])
             title_cov[x.name] = {"records": st["records"], "with_title": st["with_title"]}
         sample_in += n_all
@@ -364,6 +385,8 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "mix.test_knobs": knobs,
     }
     timing: dict[str, float] = {}
+    if note := title_alert(meas, params.title_answer_alert_share):
+        print(note, file=sys.stderr)
     probs = checks.postcheck(
         w.path, out=out, measures=meas, params_raw=body["params"], timing=timing
     )
@@ -403,6 +426,10 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     (w.path / M.LOGS_DIR).mkdir(exist_ok=True)
+    if params.marks is not None:
+        (w.path / M.LOGS_DIR / "prep_view.json").write_text(
+            json.dumps(prep_view, ensure_ascii=False, sort_keys=True) + "\n"
+        )
     (w.path / M.LOGS_DIR / "measures_meaning.json").write_text(
         json.dumps(MEASURES_MEANING, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

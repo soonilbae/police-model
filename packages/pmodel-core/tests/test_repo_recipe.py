@@ -92,7 +92,7 @@ def test_repo_recipe_outputs_drift_is_caught(run_id, decl, params, outputs, wher
         f"{where['recipe']} stages.{where['stage']} 의 run {where['run_id']}: "
     ), miss
     if params:  # 이름 꼴 안내(원천 키로 이름을 짓는 꼴)는 원천 run(source_entry)에만 — 다른 run 은 `<산출물 이름>` 자리표시
-        assert f"`{first}: {outputs[first]}`" in miss[0], (
+        assert f"`{first}: {C.output_name_hint(params, first)}`" in miss[0], (
             miss,
             "레시피의 실제 이름이 이름 꼴 안내와 다름",
         )

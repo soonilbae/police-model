@@ -1011,3 +1011,9 @@ pmodel show <산출물>                                                         
 ### 표본 꼴 표
 
 표본 꼴과 파일럿 순서는 이 문서 0절 「운영자가 돌리는 법」(사전 파일럿 → 보고 → 승인 → 전체)이 정본입니다(`--sample files:<N>` 꼴).
+
+### H20 인계 정정·쪽 숫자 승인
+
+- pilot_pdf의 네 산출 이름은 일반 원천 이름 규칙의 예외로 `kci-pilot-md`·`police-manual-pilot-md`·`police-textbook-pilot-md`·`police-investigation-textbook-pilot-md`입니다. convert_pdf의 생산자 이름과 분리하기 위한 예외이며 기존 전체 변환 산출은 바꾸지 않습니다.
+- `output/pdf2md/digits/094ff1c8391f`·`5e6750162b3c`는 입력을 명시한 개발 산출입니다. 운영 단계 완료·승인으로 취급하지 않으며 삭제하지 않습니다.
+- digits 전체 실행도 표본 승인 후에만 가능합니다. 매개변수 `full_run_approval`, 원천별 설정 자리 `convert.digits_full_run_approval_by_source.<원천>`, 토큰은 `D2-NNNN@<표본 id12>`입니다. 같은 입력·min_digits·현행 도구 코드의 완성 표본인지 확인합니다. 표본은 승인 없이 실행하며 승인 값은 기존 cache_ignore에 있어 실행 정체에 포함하지 않습니다. 승인 값을 바꾼 키 동일성 시험과 승인 누락·다른 입력·다른 문턱 거부 시험을 둡니다. convert의 기존 출력 규칙은 바꾸지 않습니다.

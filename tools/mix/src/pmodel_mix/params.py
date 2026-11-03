@@ -14,7 +14,7 @@ _STRICT = ConfigDict(extra="forbid", frozen=True)
 IMPLEMENTED = {"tier_filter": ["none"], "blend_rule": ["natural"]}
 #: 없어진·바뀐 키(params.outdated — 판 1 은 비어 있음)
 OUTDATED: dict[str, str] = {}
-CACHE_IGNORE = ("log_level", "num_workers")
+CACHE_IGNORE = ("log_level", "num_workers", "title_answer_alert_share")
 
 
 class ArtRef(BaseModel):
@@ -26,6 +26,23 @@ class ArtRef(BaseModel):
 
 class MixParams(BaseModel):
     model_config = _STRICT
+    exclude_surrogate: bool = Field(
+        default=False, json_schema_extra={"doc": "가상 값 문서를 제외하는 비교 분기. 기본 포함"}
+    )
+    marks: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "prep cross clean_marks 제어 입력. prep 판2 clean이면 필수, 판1 기본 없음"
+        },
+    )
+    title_answer_alert_share: float = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        json_schema_extra={
+            "doc": "제목 열쇠 제외 수 / 제목 필수 법령 학습 기록 수가 이 몫을 넘으면 알림. 실행은 계속(cache_ignore)"
+        },
+    )
     corpus: list[ArtRef] = Field(
         min_length=1,
         json_schema_extra={

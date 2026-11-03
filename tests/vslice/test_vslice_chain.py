@@ -52,7 +52,10 @@ def _lineage(out: Path, d: Path) -> dict[str, list[str]]:
 A0 = {
     "ids": ("id_registry", {"text": ["text_jsonl"] * 4}),
     "clean": ("clean_text_jsonl", {"text": ["text_jsonl"], "registry": ["id_registry"]}),
-    "bench": ("bench_candidates", {"clean": ["clean_text_jsonl"], "registry": ["id_registry"]}),
+    "bench": (
+        "bench_candidates",
+        {"clean": ["clean_text_jsonl"], "registry": ["id_registry"], "marks": ["clean_marks"]},
+    ),
     "suite": ("eval_suite", {"candidates": ["bench_candidates"] * 2, "registry": ["id_registry"]}),
     "blocklist": (
         "blocklist",
@@ -60,7 +63,10 @@ A0 = {
     ),
     "checkpoint": ("checkpoint_hf", {"tokenizer": ["tokenizer_line"]}),
     "tokenizer": ("tokenizer_line", {}),
-    "train": ("training_jsonl", {"clean": ["clean_text_jsonl"], "registry": ["id_registry"]}),
+    "train": (
+        "training_jsonl",
+        {"clean": ["clean_text_jsonl"], "registry": ["id_registry"], "marks": ["clean_marks"]},
+    ),
     "binidx": (
         "binidx",
         {
@@ -69,6 +75,7 @@ A0 = {
             "registry": ["id_registry"],
             "blocklist": ["blocklist"],
             "tokenizer": ["tokenizer_line"],
+            "marks": ["clean_marks"],
         },
     ),
     "final": ("checkpoint_native", {"train": ["binidx"], "init": ["checkpoint_hf"]}),

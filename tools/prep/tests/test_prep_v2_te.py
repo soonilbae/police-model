@@ -94,10 +94,6 @@ def test_hygiene_units(name: str, tmp_path: Path) -> None:
     assert L.CHECKS[name](tmp_path) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="구현 결함 후보: cross.phase_qa 의 가림 표지 집합이 mask_tag_map 전체(kind=keep 포함)라 <OECD> 같은 keep 표지가 든 학습 qa 기록에 mask_tag 표시가 붙음 — PR-56 은 표시 없음. cross.py `mask_tags = cp.ts.mask_tag_map` → `mask_marking`",
-)
 def test_pr56_keep_tag_in_training_qa_has_no_mask_tag_flag(tmp_path: Path) -> None:
     assert L.CHECKS["pr56_cross"](tmp_path) == []
 
@@ -986,13 +982,9 @@ def test_pr23_postcheck_catches_tampered_artifact_independently(tmp_path: Path) 
     )[-600:]
 
 
-# ───────────────────────── 구현 결함 후보(xfail) ─────────────────────────
+# ───────────────────────── 필수 파라미터 오류 회귀 ─────────────────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="구현 결함 후보: 필수 파라미터(hygiene·tables …)가 빠지면 precheck 가 param_invalid 로 모아 보고하지 않고 `_tables` 의 assert 로 죽음(internal_error·Traceback). checks.py `_tables`/`_precheck_clean` 이 p.tables·p.hygiene None 을 가정",
-)
 def test_missing_required_params_are_reported_as_param_invalid_not_a_crash(tmp_path: Path) -> None:
     import prep_v2_te_checks as C2
 

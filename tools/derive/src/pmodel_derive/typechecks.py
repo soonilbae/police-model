@@ -141,7 +141,21 @@ ORIGIN_METHODS = (
 )
 RELEVANCE_TIERS = ("A", "B", "C", "X", "U")
 QUALITY_BUCKETS = ("low", "mid", "high", "unjudged")
-CLEAN_EXCLUDE = ("empty_body", "body_in_attachment", "annex_form")  # D2-0247
+CLEAN_EXCLUDE = (
+    "empty_body",
+    "body_in_attachment",
+    "annex_form",
+    "conversion_error",
+    "conversion_timeout",
+    "encrypted",
+    "ocr_only",
+    "near_empty",
+    "excluded_from_train",
+    "conversion_loss",
+    "jamo_unrestored",
+    "regrouped",
+    "license_not_allowed",
+)  # clean_text_jsonl.enums.exclude_reason 판 2
 PAGE_ROLES = (
     "body",
     "cover",
@@ -683,17 +697,27 @@ def _check_docs(d: Path, type_: str, rep: Report) -> None:
                                 )
     kept = Path(d) / M.MEASURES_NAME
     kept_sum = 0
+    outcomes = None
     if kept.is_file():
-        bt = F.read_json(kept).get("prep.box_tables") or {}
-        kept_sum = (
-            sum(v for v in (bt.get("kept") or {}).values() if isinstance(v, int))
-            if isinstance(bt, dict)
-            else 0
-        )
-    if box_left not in (0, kept_sum):
+        measures = F.read_json(kept)
+        outcomes = measures.get("prep.tables_by_outcome_tables")
+        if isinstance(outcomes, dict):
+            kept_sum = outcomes.get("box_kept")
+            if type(kept_sum) is not int or kept_sum < 0:
+                rep.add("table.box_normalized", "판 2의 남긴 괘선 표 수가 없거나 정수가 아님")
+                kept_sum = 0
+        else:
+            bt = measures.get("prep.box_tables") or {}
+            kept_sum = (
+                sum(v for v in (bt.get("kept") or {}).values() if isinstance(v, int))
+                if isinstance(bt, dict)
+                else 0
+            )
+    boxes_match = box_left == kept_sum if isinstance(outcomes, dict) else box_left in (0, kept_sum)
+    if not boxes_match:
         rep.add(
             "table.box_normalized",
-            f"남은 괘선 표 블록 {box_left} ≠ 0 이고 ≠ prep.box_tables.kept 합 {kept_sum}",
+            f"남은 괘선 표 블록 {box_left} ≠ 남긴 수 {kept_sum}",
         )
 
 

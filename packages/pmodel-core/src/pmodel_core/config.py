@@ -623,7 +623,7 @@ def run_enable(decl: ToolDecl, value: Any, given: Any, *, enabled_by: str, recip
     """run 을 돌리나 — `value` = enabled_by 가 가리키는 config 값, `given` = 레시피가 그 run 에 주는 파라미터 이름들.
 
     true = 실행, "register_only" = 실행하되 도구 파라미터 register_only = true 를 spine 이 넣음(도구 [parameters] 에 없으면
-    레시피 오류), 그 밖 = 건너뜀. `forced`(직접 지정 실행)는 건너뜀을 경고하고 실행으로 바꿀 뿐 등록만을 전량 실행으로 올리지 않는다.
+    레시피 오류), 그 밖 = 건너뜀. `forced`(직접 지정 실행)도 묶음 스위치와 등록만 경계를 넘지 않는다.
     """
     at = f"{recipe} stages.{stage} 의 run {run_id}"
     probs = []
@@ -638,8 +638,6 @@ def run_enable(decl: ToolDecl, value: Any, given: Any, *, enabled_by: str, recip
                          f"{REGISTER_ONLY_PARAM!r} 가 없다 — 이 도구는 등록만 실행을 받지 않음(config 값을 true 나 false 로)")
         return RunEnable(not probs, {REGISTER_ONLY_PARAM: True}, tuple(probs), "등록만(원천 파일만 등록, 문서·기록 없음)")
     shown = "없음" if value is None else repr(value)
-    if forced:
-        return RunEnable(not probs, {}, tuple(probs), f"경고: {enabled_by} = {shown} 이지만 직접 지정해 실행함")
     return RunEnable(False, {}, tuple(probs), f"건너뜀: {enabled_by} = {shown} (실행 값은 true·\"{ENABLED_REGISTER_ONLY}\")")
 
 

@@ -163,7 +163,7 @@ def test_real_police_recipe_splits_into_disjoint_files():
     if not (rd / "config").is_dir():
         pytest.skip("저장소 밖 사본")
     cfg = R.read_base_config(rd)
-    assert len(cfg) == 25 and {"sources", "convert", "compute", "stop_rule", "serve"} <= set(cfg)
+    assert len(cfg) == 26 and {"sources", "convert", "compute", "stop_rule", "serve", "mix"} <= set(cfg)
     assert set(cfg["sources"]) == {"use", "languages_allowed", "full_run_approval", "kci_train"}
     assert cfg["compute"]["jobs_memory_floor_gb"] == 32
 

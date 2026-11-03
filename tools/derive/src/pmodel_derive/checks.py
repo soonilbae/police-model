@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from . import _frame as F
+from . import prepview as V
 from . import tasks as D
 from . import typechecks as T
 from ._vendor import manifest as M
@@ -51,6 +52,23 @@ def load(p: DeriveParams, out: Path) -> tuple[F.Input, F.Input]:
     return clean, reg
 
 
+def input_docs(p: DeriveParams, out: Path, clean: F.Input, command: str) -> list[dict[str, Any]]:
+    marks = None
+    if p.marks is not None:
+        marks_input = F.load_input(
+            out,
+            "marks",
+            p.marks.model_dump(),
+            expect_type="clean_marks",
+            consumer_is_sample=p.limit is not None,
+        )
+        marks = V.Marks.read(marks_input.dir)
+    V.require_marks(clean.manifest, marks, clean.content_id)
+    if marks is None:
+        return D.read_docs(clean.dir)
+    return list(V.documents(clean.dir, clean.content_id, marks, train=command == "train"))
+
+
 def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     p, f = validate(raw)
     if p is None:
@@ -85,6 +103,12 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
             error="input_invalid",
             item="inputs.boundary_recheck",
         )
+    try:
+        input_docs(p, Path(out), clean, command)
+    except F.Fail as e:
+        f.extend(e.findings)
+    except (ValueError, OSError, KeyError, TypeError) as e:
+        f.append(F.Finding("inputs.boundary_recheck", "input_invalid", str(e)))
     pc = {
         x["content_id"] for x in clean.manifest.get("parents") or [] if x.get("role") == "registry"
     }
@@ -96,7 +120,9 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                 f"정제 문서 {clean.ref} 를 만들 때의 보존 ID 판 {sorted(pc)} ≠ 이 실행의 registry {reg.content_id}",
             )
         )
-    for why in F.revoked_problems(Path(out), [clean.content_id, reg.content_id]):
+    for why in F.revoked_problems(
+        Path(out), [clean.content_id, reg.content_id] + ([p.marks.content_id] if p.marks else [])
+    ):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
     why = F.rights_action_problem(clean, ACTION[command])
     if why:
@@ -229,4 +255,6 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     )
     units = list(F.iter_shards(reg.dir / "units"))
     is_sample = M.is_sample_artifact(clean.manifest, clean.dir)
-    return post(d, out, command, clean, reg, p, units, D.read_docs(clean.dir), is_sample)
+    return post(
+        d, out, command, clean, reg, p, units, input_docs(p, out, clean, command), is_sample
+    )

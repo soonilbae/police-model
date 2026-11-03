@@ -20,7 +20,7 @@ baseline:
                                #   옛 키 gemini_reference(optional | off — 모델 이름이 든 키)를 대체. ★ 지금 읽는 도구 없음(eval 계약 안건)
     enabled: false             # 켜는 것은 사람. 값: false | true
     models: []                 # 모델 이름 — 추후 사람이 적음(D2-0207 ①, 지금 정하지 않음)
-    allowed_benches: same_as_ours   # 사람 결정 D2-0214 ⑤(2026-10-24): 프론티어 모델도 우리 모델이 치르는 벤치를 똑같이 수행(옛 값: 공개 벤치 6종 허용 목록). 조건(조율자, 사람 확인 대상): 봉인분은 우리 최종 평가를 마친 뒤 1회, 학습·보존 안 함(무보존) 조건의 API 만, 원천 권리 행에 국외 처리 허용이 적힌 뒤에만
+    allowed_benches: same_as_ours   # 사람 결정 D2-0214 ⑤(2026-10-24): 프론티어 모델도 우리 모델이 치르는 벤치를 똑같이 수행(옛 값: 공개 벤치 6종 허용 목록). 조건(사람 확인됨 D2-0218): 봉인분은 우리 최종 평가를 마친 뒤 1회, 학습·보존 안 함(무보존) 조건의 API 만, 원천 권리 행에 국외 처리 허용이 적힌 뒤에만
     send_sealed: after_our_final_only   # 사람 결정 D2-0214 ⑤: 봉인·보존 평가 문항도 보냄 — 단 우리 모델의 최종 평가(final_heldout 토큰 사용)를 끝낸 뒤에만(누출이 우리 결과에 닿지 않게). 옛 값 false
                                #   권리 쪽: sources.toml 은 지금 모든 원천 cross_border_process = deny(D2-0112 ①) — 켜려면 위 벤치 원천 행의 그 행위 값도 사람이 정해야 함
                                #   입력은 평가 질문 문자열만 — AI Hub·KCI·도서 원문(지문 포함)은 보내지 않음(sources.toml 머리: cross_border_process 는 모든 원천 deny — 적지 않음 = deny, D2-0112 ①).

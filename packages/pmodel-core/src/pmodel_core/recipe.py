@@ -15,7 +15,19 @@ from typing import Any
 
 import yaml
 
-from . import access, config, decisions, executor, gates, outdated, registry, resolver, rights, spec
+from . import (
+    access,
+    config,
+    decisions,
+    executor,
+    flows,
+    gates,
+    outdated,
+    registry,
+    resolver,
+    rights,
+    spec,
+)
 from .errors import ConfigError, PmodelError, Problem, ProblemsMixin
 from .manifest import ManifestError, canonical_json, read_manifest, tree_digest
 
@@ -47,9 +59,11 @@ class RecipeBundle:
     tools: dict[str, spec.ToolDecl]
     settings: config.Settings | None = None   # 출력·원천 루트와 [hosts] — 실행기가 읽음
     outdated_rules: tuple = ()                # 레시피 outdated.toml + spine RULES(`pmodel tool -c` 도 씀)
+    flow: flows.Flow | None = None
+    flow_stages: tuple[str, ...] | None = None
 
     def stages(self) -> list[str]:
-        return list(self.recipe.get("stages") or {})
+        return list(self.flow_stages) if self.flow_stages is not None else list(self.recipe.get("stages") or {})
 
     def stage(self, name: str) -> dict:
         if name not in (st := self.recipe.get("stages") or {}):
@@ -279,7 +293,9 @@ def load_bundle(settings: config.Settings, *, recipe: str | None = None) -> Reci
     except ConfigError as e:
         raise _bad(str(e), str(files["sources"])) from e
     gs = gates.load_gates(files["gates"], config=cfg, recipe=docs["recipe"], tools=tools)                # ⑥
-    return RecipeBundle(root, rdir, cfg, origin, docs["recipe"], src, gs, types, tools, settings, rules)
+    bundle = RecipeBundle(root, rdir, cfg, origin, docs["recipe"], src, gs, types, tools, settings, rules)
+    flows.activate(bundle)
+    return bundle
 
 
 def run_key(components: Mapping) -> str:
@@ -396,10 +412,15 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
         if msgs := consume_problems(decl, st["command"], cons, at):
             raise RecipeError([Problem("recipe_invalid", x, where, NXT) for x in msgs])
         roles = {c.role: c for c in decl.consume_decls}
+        resolved = _consume_inputs(bundle, cons, roles, kw, chain, smi, sample_option(decl))
         for role, refs in cons.items():
             many, vals = roles[role].many, []
             for i, ref in enumerate(refs if roles[role].many else [refs]):
-                res = _input(bundle, ref, k := f"{role}[{i}]" if many else role, kw, chain, smi, sample_option(decl))
+                k = f"{role}[{i}]" if many else role
+                res = resolved[k]
+                actual, expected = res.manifest.get("type"), roles[role].type
+                if actual not in bundle.types.types or not bundle.types.is_a(actual, expected):
+                    raise _bad(f"{at}.{role}: 입력 타입 {actual!r}, 기대 타입 {expected!r}", where, "input_invalid")
                 if res.content_id in (inputs.get(f"{role}[{j}]") for j in range(i)):
                     raise _bad(f"{at}: consumes.{role} 의 두 참조가 같은 산출물 {res.content_id[:19]} — 하나만 둠", where)
                 vals.append(resolver.art_param(res))
@@ -445,6 +466,53 @@ def _ref_only(v: Any) -> Any:
     if isinstance(v, dict):
         return v["ref"] if {"ref", "content_id", "path"} <= set(v) else {k: _ref_only(x) for k, x in v.items()}
     return [_ref_only(x) for x in v] if isinstance(v, list) else v
+
+
+def _consume_inputs(
+    bundle: RecipeBundle,
+    cons: dict,
+    roles: dict,
+    kw: dict,
+    chain: tuple | None,
+    smi: dict,
+    opt: str | None,
+) -> dict[str, resolver.Resolved]:
+    """표본 우선으로 풀되 함께 받는 파생 입력의 부모가 현재 별칭이면 그 판을 함께 받는다.
+
+    임의의 과거 부모를 찾아 붙이지 않는다. 현재 참조로 해석·철회 검사를 통과한 판만 후보이며,
+    서로 맞는 표본 사슬과 전체 실행의 선택 규칙은 그대로 유지한다.
+    """
+    refs = {
+        f"{role}[{i}]" if roles[role].many else role: ref
+        for role, value in cons.items()
+        for i, ref in enumerate(value if roles[role].many else [value])
+    }
+    chosen = {key: _input(bundle, ref, key, kw, chain, smi, opt) for key, ref in refs.items()}
+    if chain is None or not smi:
+        return chosen
+    current = {}
+    for key in smi.keys() & chosen.keys():
+        try:
+            current[key] = resolver.resolve(bundle.settings.output_dir, refs[key], **kw)
+        except resolver.RefError:
+            continue  # 별칭이 없는 표본 사슬도 유효하다. 선택한 입력의 철회 검사는 _input 에서 한다.
+    for _ in range(len(current)):
+        parents = {
+            p["content_id"] for res in chosen.values() for p in res.manifest.get("parents", [])
+        }
+        changed = False
+        for key, res in current.items():
+            if (
+                chosen[key].content_id != res.content_id
+                and res.content_id in parents
+                and chosen[key].content_id not in parents
+            ):
+                chosen[key] = res
+                smi.pop(key, None)
+                changed = True
+        if not changed:
+            break
+    return chosen
 
 
 def _input(bundle: RecipeBundle, ref: str, key: str, kw: dict, chain: tuple | None, smi: dict, opt: str | None) -> resolver.Resolved:

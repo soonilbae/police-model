@@ -683,7 +683,7 @@ def test_r6_other_values_skip(tmp_path, value):
     r = _en(tmp_path, value)
     assert not r.run and r.inject == {} and r.note.startswith("건너뜀: sources.use.x = ")
     r = _en(tmp_path, value, forced=True)
-    assert r.run and r.inject == {} and r.note.startswith("경고: ")
+    assert not r.run and r.inject == {} and r.note.startswith("건너뜀: ")
     assert "None" not in _en(tmp_path, None).note  # 없음은 「없음」으로
 
 

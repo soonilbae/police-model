@@ -32,6 +32,7 @@ network = false                       # 엔진 감독 프로세스는 루프백�
 cache_ignore = ["log_level", "full_run_approval", "sample_cap"]          # 워커 수·스레드는 파라미터가 아님(도구가 정하고 run_context 에 기록 — 결과에 영향 없음)
 
 [run]
+approval_param = "full_run_approval"
 protocol = 1                          # spine 실행 규약(spine.md §5.4)
 
 [compat]                              # spine.md §5.21 ⑦(D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. 엔진 잠금 파일 자리(작업 영역으로)·show/report 개발 명령은 출력 바이트를 바꾸지 않음 —

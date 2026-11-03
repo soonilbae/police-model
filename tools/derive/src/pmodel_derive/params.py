@@ -22,6 +22,12 @@ class ArtRef(BaseModel):
 
 class DeriveParams(BaseModel):
     model_config = _STRICT
+    marks: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "prep cross clean_marks 제어 입력. prep 판2 clean이면 필수, 판1 기본 없음"
+        },
+    )
     clean: ArtRef = Field(
         json_schema_extra={
             "doc": "정제 문서 clean_text_jsonl(원천 하나) 참조 {ref, content_id, path} — spine 이 consumes.clean 을 해석해 넣음"

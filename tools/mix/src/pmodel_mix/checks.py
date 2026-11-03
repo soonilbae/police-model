@@ -27,6 +27,7 @@ from . import TOOL, tokline
 from . import artifacts as A
 from . import binidx as B
 from . import norm as N
+from . import prepview as V
 from . import rules as R
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
@@ -45,6 +46,7 @@ from .typechecks import (
 ROLE = "binidx"
 OUT_TYPE = "binidx"
 TYPES = {
+    "marks": "clean_marks",
     "corpus": "clean_text_jsonl",
     "derived": "training_jsonl",
     "registry": "id_registry",
@@ -97,6 +99,7 @@ class Ctx:
     key: str | None = None
     body: dict[str, Any] | None = None
     hit: Path | None = None
+    marks: V.Marks | None = None
 
     def of(self, role: str) -> list[Input]:
         return [x for x in self.inputs if x.role == role]
@@ -155,21 +158,33 @@ def _parent_dirs(out: Path, m: Mapping[str, Any]) -> list[tuple[str, Path | None
     return rows
 
 
-def lineage_docs(out: Path, m: Mapping[str, Any]) -> dict[str, dict[str, Any]] | None:
+def lineage_docs(
+    out: Path, m: Mapping[str, Any], marks: V.Marks | None = None
+) -> dict[str, dict[str, Any]] | None:
     """training_jsonl 의 text 계열 parent 문서 표 {id: {exclude_reason, doc_role}}(없으면 None)."""
     found = None
     for _role, d, pm in _parent_dirs(out, m):
         if d is None or pm.get("type") not in TEXT_FAMILY:
             continue
         found = found or {}
-        for r in iter_shards(d / "documents"):
+        if pm.get("type") == "clean_text_jsonl":
+            V.require_marks(pm, marks, pm["content_id"])
+        original = {r["id"]: r for r in iter_shards(d / "documents")}
+        views = (
+            V.documents(d, pm["content_id"], marks, train=True)
+            if marks is not None
+            else original.values()
+        )
+        for r in views:
             ex = (
                 (r.get("labels") or {}).get("exclude_reason")
                 if "labels" in r
                 else (r["metadata"].get("triage") or {}).get("exclude_reason")
             )
             found[r["id"]] = {
-                "exclude_reason": ex,
+                "exclude_reason": (original[r["id"]].get("labels") or {}).get("exclude_reason"),
+                "prep_excluded": ex is not None or r["text"] != original[r["id"]]["text"],
+                "prep_events": r.get("_prep_events") or {},
                 "doc_role": r["metadata"].get("doc_role", "corpus"),
             }
     return found
@@ -220,6 +235,17 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding]) -> Ctx:
     for role in ("registry", "blocklist", "tokenizer"):
         if (x := _load(out, role, None, getattr(p, role), f)) is not None:
             ctx.inputs.append(x)
+    if p.marks is not None and (x := _load(out, "marks", None, p.marks, f)) is not None:
+        ctx.inputs.append(x)
+        try:
+            ctx.marks = V.Marks.read(x.dir)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            f.append(Finding("inputs.boundary_recheck", "input_invalid", str(e)))
+    for x in ctx.of("corpus"):
+        try:
+            V.require_marks(x.manifest, ctx.marks, x.manifest["content_id"])
+        except ValueError as e:
+            f.append(Finding("inputs.boundary_recheck", "input_invalid", str(e)))
     return ctx
 
 
@@ -249,7 +275,7 @@ def precheck(
             why = f"표본 여부를 판정하지 못함 — {e}"
         if why:
             f.append(Finding("inputs.not_sample", "input_is_sample", f"{x.key}: {why}"))
-    if len(ctx.inputs) != len(p.corpus) + len(p.derived) + 3:
+    if len(ctx.inputs) != len(p.corpus) + len(p.derived) + 3 + int(p.marks is not None):
         return f, ctx
     names = [x.name for x in ctx.inputs if x.role in ("corpus", "derived")]
     for n in sorted({n for n in names if names.count(n) > 1 or not R.dataset_ok(n)}):
@@ -344,7 +370,11 @@ def precheck(
         ):
             f.append(Finding("inputs.boundary_recheck", "input_invalid", f"{x.key} {n}: {m}"))
     for x in ctx.of("derived"):
-        lin = lineage_docs(out, x.manifest)
+        try:
+            lin = lineage_docs(out, x.manifest, ctx.marks)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            f.append(Finding("inputs.boundary_recheck", "input_invalid", str(e)))
+            lin = None
         ctx.lineage[x.key] = lin or {}
         probs, _recs = training_problems(
             x.dir, reg_units=parent_registry_units(out, x.manifest), lineage_docs=lin
@@ -421,19 +451,39 @@ def dataset_items(
     assert p is not None
     allowed = R.allowed_roles(p.context_to_cpt)
     sub = "documents" if x.role == "corpus" else "records"
-    recs = list(iter_shards(x.dir / sub))
+    # 표시 뷰가 추가한 제외 라벨보다 기존 원천/보존 목록의 사유를 우선한다.
+    original_reasons = (
+        {r["id"]: R.corpus_drop(r, allowed, ctx.exclude_doc) for r in iter_shards(x.dir / sub)}
+        if x.role == "corpus" and (ctx.marks is not None or p.exclude_surrogate)
+        else {}
+    )
+    recs = (
+        list(
+            V.documents(
+                x.dir,
+                x.manifest["content_id"],
+                ctx.marks,
+                train=True,
+                exclude_surrogate=p.exclude_surrogate,
+            )
+        )
+        if x.role == "corpus" and (ctx.marks is not None or p.exclude_surrogate)
+        else list(iter_shards(x.dir / sub))
+    )
     n_all = len(recs)
     if p.limit is not None and not A.is_sample(x.manifest, x.dir):
         keep = R.take_sample([r["id"] for r in recs], p.limit)
         recs = [r for r in recs if r["id"] in keep]
     out = []
+    if stats is not None:
+        stats["prep_view"] = V.diagnostics(recs)
     if x.role == "corpus":
         ex = ctx.exclude_doc
         for r in recs:
             out.append(
                 (
                     r["id"],
-                    R.corpus_drop(r, allowed, ex),
+                    original_reasons.get(r["id"]) or R.corpus_drop(r, allowed, ex),
                     r["text"],
                     r["metadata"].get("doc_role", "corpus"),
                 )
@@ -454,9 +504,16 @@ def dataset_items(
                 src_role=role,
                 allowed=allowed,
             )
+            if (lin.get(r["meta"]["source_doc_id"]) or {}).get("prep_excluded"):
+                why = why or "excluded_upstream"
             if kind is not None:
                 kinds[kind] += 1
-            out.append((r["id"], why, R.plain_render(r), role))
+            mark = ctx.marks.get(x.manifest["content_id"], "record", r["id"]) if ctx.marks else None
+            view = V.record_view(r, mark)
+            if view is None:
+                why = why or "excluded_upstream"
+                view = r
+            out.append((r["id"], why, R.plain_render(view), role))
         if stats is not None:
             stats["block_kinds"] = kinds
             stats["records"], stats["with_title"] = len(recs), with_title
@@ -560,7 +617,10 @@ def postcheck(
     ctx.tok_dir = tk.dir / "tokenizer"
     ctx.audit = json.loads((tk.dir / "tokenizer-audit.json").read_text(encoding="utf-8"))
     for x in ctx.of("derived"):
-        ctx.lineage[x.key] = lineage_docs(out, x.manifest) or {}
+        try:
+            ctx.lineage[x.key] = lineage_docs(out, x.manifest, ctx.marks) or {}
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            return [*probs, ("binidx.exclusions_applied", str(e))]
     eos = ctx.audit.get("doc_sep_id")
     line = tk.manifest.get("tokenizer_line")
     # binidx.blend_json · binidx.tokenizer_line
@@ -711,7 +771,7 @@ def postcheck(
     for x in by_name.values():
         st: dict[str, Any] = {}
         items, _n = dataset_items(x, ctx, st)
-        if st:
+        if x.role == "derived":
             recount[x.name] = st
         included[x.name] = {
             i: (k, t, role)

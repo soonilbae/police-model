@@ -59,6 +59,7 @@ def _commit(
     write: Any,
     tokenizer_line: str | None = None,
     provenance: str = "derived",
+    measures: dict[str, Any] | None = None,
 ) -> Path:
     body = {
         "tool": tool,
@@ -73,7 +74,9 @@ def _commit(
     w = mf.ArtifactWriter(out, tool=tool, name=name)
     write(w.path)
     mf.write_resolved_config(w.path, body=body)
-    (w.path / mf.MEASURES_NAME).write_text("{}\n", encoding="utf-8")
+    (w.path / mf.MEASURES_NAME).write_text(
+        json.dumps(measures or {}, sort_keys=True) + "\n", encoding="utf-8"
+    )
     ph = mf.params_hash(body["params"])
     key = mf.derivation_key(
         parents=parents,
@@ -125,6 +128,28 @@ def ref(out: Path, d: Path, kind: str) -> dict[str, str]:
         "content_id": m["content_id"],
         "path": "<output>/" + d.relative_to(out).as_posix(),
     }
+
+
+def make_denied_clean(out: Path, allowed: Path) -> Path:
+    """같은 본문·형식에 train=deny만 둔 합성 입력 — 정제의 금지 원천 거부를 우회하지 않는다."""
+    manifest = mf.read_manifest(allowed)
+
+    def write(destination: Path) -> None:
+        for name in ("documents", "attributes"):
+            if (allowed / name).is_dir():
+                shutil.copytree(allowed / name, destination / name)
+
+    return _commit(
+        out,
+        tool="prep",
+        name="synthetic-denied-clean",
+        type_="clean_text_jsonl",
+        body_params=mf.read_resolved_config(allowed / mf.RESOLVED_CONFIG_NAME)["body"]["params"],
+        parents=manifest["parents"],
+        rights={**manifest["rights"], "train": "deny"},
+        write=write,
+        measures=json.loads((allowed / mf.MEASURES_NAME).read_text()),
+    )
 
 
 def make_tokenizer_line(

@@ -14,3 +14,4 @@
 - [replay·평가 자료 수집 감사](project_ingest_replay_audit.md) — ingest 판 9~17 RP1~RP56 · P1 완료 점검 RP57~RP62(RP57 prep 판 1 은 3원천만 수용)
 - [P1 마감 전 감사](project_p1_close_audit.md) — 2026-11-01 pbench 판 4 연구용 보존 목록 RP63~RP80(RP80 승인 대조가 계약 판만·RP63 승인 행 없음), 다음 RP81
 - [정제 판 2 계약 감사](project_prep_v2_audit.md) — CL1~CL57 계약 · 구현 감사 CL58~CL69(CL58 types↔derive·pbench·mix 사본 갈라짐 D2-0230 ④), 다음 CL70
+- [H19 Codex 작업 감사](project_h19_codex_audit.md) — 2026-11-03 CX1~CX15(CX1 사본 예외 「해소」 선언으로 D2-0332 승인 문 풀림·CX3 run_context 덮어쓰기), 다음 CX16
