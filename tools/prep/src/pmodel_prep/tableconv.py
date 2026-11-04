@@ -204,6 +204,7 @@ def convert_html_tables(
     min_cells: int,
     empty_share: float,
     st: Counter[str],
+    cpt_by_outcome: dict[str, str] | None = None,
 ) -> list[tuple[str, int, int]]:
     """본문의 HTML 표를 GFM 으로 바꾸고 표 구간 속성 [(속성, 시작, 끝)](바꾼 뒤 좌표)을 돌려줌."""
     edits: list[Edit] = []
@@ -227,21 +228,29 @@ def convert_html_tables(
         if len(g) == 1 and len(g[0]) == 1:
             st["tables_outcome.single_cell_unwrapped"] += 1
             repl = "\n\n" + g[0][0] + "\n\n" if g[0][0] else "\n\n"
+            if cpt_by_outcome and cpt_by_outcome["single_cell_unwrapped"] == "exclude":
+                spans.append(("table_cpt_excluded", a + cum + 2, a + cum + len(repl) - 2))
             edits.append((a, b, repl))
             cum += len(repl) - (b - a)
             continue
         if "table_excluded" in attrs:
+            outcome = "nested_excluded"
             st["tables_outcome.nested_excluded"] += 1
         elif t.has_nested():
+            outcome = "nested_flattened"
             st["tables_outcome.nested_flattened"] += 1
         elif "form_table" in attrs:
+            outcome = "form_table"
             st["tables_outcome.form_table"] += 1
         else:
+            outcome = "html_gfm"
             st["tables_outcome.html_gfm"] += 1
         body = gfm(g)
         repl = "\n\n" + body + "\n\n"
         ns = a + cum + 2
         spans.append(("_table", ns, ns + len(body)))
+        if cpt_by_outcome and cpt_by_outcome[outcome] == "exclude":
+            spans.append(("table_cpt_excluded", ns, ns + len(body)))
         for at in attrs:
             spans.append((at, ns, ns + len(body)))
         edits.append((a, b, repl))
@@ -264,7 +273,14 @@ def _flatten_lines(inner: list[str]) -> list[str]:
     return out
 
 
-def convert_box_tables(buf: Buf, *, convert: bool, sep: str, st: Counter[str]) -> None:
+def convert_box_tables(
+    buf: Buf,
+    *,
+    convert: bool,
+    sep: str,
+    st: Counter[str],
+    cpt_by_outcome: dict[str, str] | None = None,
+) -> None:
     """`text` 울타리 안의 괘선 표(`textrules.box_blocks`)를 판정해 GFM·줄로 펴기·그대로 둠 중 하나로."""
     text = buf.text
     blocks = T.box_blocks(text)
@@ -279,15 +295,21 @@ def convert_box_tables(buf: Buf, *, convert: bool, sep: str, st: Counter[str]) -
         s, e = offs[o], offs[c + 1] - 1  # 여는 줄 시작 ~ 닫는 줄 끝(줄바꿈 제외)
         if not convert:
             st["tables_outcome.box_kept"] += 1
+            if cpt_by_outcome and cpt_by_outcome["box_kept"] == "exclude":
+                buf.add_span("table_cpt_excluded", s, e)
             continue
         inner = T._dedent(lines[o + 1 : c], ind)
         rows, _why = T.judge_block(inner, multiline_sep=sep)
         pad = " " * ind
         if rows is not None:
+            outcome = "box_gfm"
             st["tables_outcome.box_gfm"] += 1
             body = "\n".join(pad + ln for ln in T.gfm_lines(rows))
         else:
+            outcome = "box_flattened"
             st["tables_outcome.box_flattened"] += 1
             body = "\n".join(pad + ln for ln in _flatten_lines(inner))
+        if cpt_by_outcome and cpt_by_outcome[outcome] == "exclude":
+            buf.add_span("table_cpt_excluded", s, e)
         edits.append((s, e, "\n" + body + "\n" if body else "\n"))
     buf.apply(edits)

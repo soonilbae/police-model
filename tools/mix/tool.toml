@@ -89,6 +89,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "output.dir_writable", "output.by_key"]
 
 [parameters]
+excluded_sources = { type = "array", items = "string", default = [], doc = "학습에서 제외할 등록 원천(config mix.excluded_sources)" }
 exclude_surrogate = { type = "bool", default = false, doc = "가상 값 문서를 제외하는 비교 분기. 기본 포함" }
 marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "prep cross clean_marks 제어 입력. prep 판2 clean이면 필수, 판1 기본 없음" }
 title_answer_alert_share = { type = "float", minimum = 0, default = 0.1, doc = "제목 열쇠 제외 수 / 제목 필수 법령 학습 기록 수가 이 몫을 넘으면 알림. 실행은 계속(cache_ignore)" }

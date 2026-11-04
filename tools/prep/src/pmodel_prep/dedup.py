@@ -12,6 +12,7 @@ MinHash 는 한 번 훑기(one-permutation hashing, 칸 수 = 설정 `bands × r
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 import unicodedata
@@ -84,6 +85,48 @@ def shingle_crc(norm: str) -> set[int]:
 
 SIGNATURE_NAME = "oph-rot-1"  # 규칙 판 이름 — 한 번 훑기 + 회전 채우기(prep.md §17.6, marks.json.rules.near_dup.signature)
 SHINGLE_HASH_NAME = "crc32"
+
+_CASE = re.compile(r"\d{2,4}\s*[가-힣]{1,5}\s*\d+(?:\s*[,·]\s*\d+)*")
+
+
+def legal_identity(
+    text: str, metadata: dict[str, Any]
+) -> tuple[tuple[str, ...], str | None, str | None]:
+    """인용 목록이 아닌 원천의 주 사건번호/제목. 알 수 없는 법원·일자는 None."""
+    src = metadata.get("src") or {}
+    value = (
+        src.get("사건번호")
+        or src.get("file_stem")
+        or metadata.get("case_number")
+        or text.split("\n\n", 1)[0]
+    )
+    cases = tuple(sorted({re.sub(r"\s+", "", m.group()) for m in _CASE.finditer(str(value))}))
+    court = src.get("법원명") or metadata.get("court")
+    date = src.get("선고일자") or metadata.get("judgment_date")
+    return cases, str(court) if court else None, str(date) if date else None
+
+
+def unmatched_max(a: str, b: str) -> int:
+    """고정 순서 SequenceMatcher의 한쪽에만 있는 최장 구간. 반복 횟수도 남긴다."""
+    a, b = sorted((a, b))  # 대칭 판정: 호출 방향에 따른 greedy 정렬 차이를 없앰.
+    pa = pb = largest = 0
+    for i, j, n in difflib.SequenceMatcher(None, a, b, autojunk=True).get_matching_blocks():
+        largest = max(largest, i - pa, j - pb)
+        pa, pb = i + n, j + n
+    return largest
+
+
+def guard_pair(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -> bool:
+    if guard is None:
+        return True
+    if min(len(a), len(b)) / max(len(a), len(b), 1) < guard.length_ratio_min:
+        return False
+    if sa in guard.legal_sources or sb in guard.legal_sources:
+        if not ia[0] or ia[0] != ib[0]:
+            return False
+        if any(x and y and x != y for x, y in zip(ia[1:], ib[1:], strict=True)):
+            return False
+    return unmatched_max(a, b) <= guard.max_unmatched_chars
 
 
 def oph_signature(hs: set[int], slots: int) -> list[int] | None:

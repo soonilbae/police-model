@@ -453,7 +453,10 @@ def dataset_items(
     sub = "documents" if x.role == "corpus" else "records"
     # 표시 뷰가 추가한 제외 라벨보다 기존 원천/보존 목록의 사유를 우선한다.
     original_reasons = (
-        {r["id"]: R.corpus_drop(r, allowed, ctx.exclude_doc) for r in iter_shards(x.dir / sub)}
+        {
+            r["id"]: R.corpus_drop(r, allowed, ctx.exclude_doc, excluded_sources=p.excluded_sources)
+            for r in iter_shards(x.dir / sub)
+        }
         if x.role == "corpus" and (ctx.marks is not None or p.exclude_surrogate)
         else {}
     )
@@ -483,7 +486,8 @@ def dataset_items(
             out.append(
                 (
                     r["id"],
-                    original_reasons.get(r["id"]) or R.corpus_drop(r, allowed, ex),
+                    original_reasons.get(r["id"])
+                    or R.corpus_drop(r, allowed, ex, excluded_sources=p.excluded_sources),
                     r["text"],
                     r["metadata"].get("doc_role", "corpus"),
                 )
@@ -503,6 +507,7 @@ def dataset_items(
                 exclude_item=ex_item,
                 src_role=role,
                 allowed=allowed,
+                excluded_sources=p.excluded_sources,
             )
             if (lin.get(r["meta"]["source_doc_id"]) or {}).get("prep_excluded"):
                 why = why or "excluded_upstream"

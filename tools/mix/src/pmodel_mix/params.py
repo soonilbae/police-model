@@ -26,6 +26,10 @@ class ArtRef(BaseModel):
 
 class MixParams(BaseModel):
     model_config = _STRICT
+    excluded_sources: list[str] = Field(
+        default=[],
+        json_schema_extra={"doc": "학습에서 제외할 등록 원천(config mix.excluded_sources)"},
+    )
     exclude_surrogate: bool = Field(
         default=False, json_schema_extra={"doc": "가상 값 문서를 제외하는 비교 분기. 기본 포함"}
     )

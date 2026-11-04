@@ -633,6 +633,12 @@ def cmd_toolspec(a: argparse.Namespace) -> int:
     return 1 if diffs else 0
 
 
+def cmd_join_dictionary(a: argparse.Namespace) -> int:
+    from .joinbuild import main as build
+
+    return build(a)
+
+
 def cmd_dev(a: argparse.Namespace) -> int:
     from . import devtools  # noqa: PLC0415 — 개발 명령에서만
 
@@ -644,6 +650,10 @@ def main(argv: list[str] | None = None) -> int:
         prog="pmodel_prep", description="정제(clean·cross) — docs/tools/prep.md"
     )
     sub = ap.add_subparsers(dest="command", required=True)
+    jd = sub.add_parser("build-join-dictionary", help="승인 학습 입력에서 결정적 쪽 이음 사전 생성")
+    jd.add_argument("--params", required=True)
+    jd.add_argument("--destination", required=True)
+    jd.set_defaults(func=cmd_join_dictionary)
     for cmd, helptext in (
         ("clean", "원천 하나의 text·md → clean_text_jsonl"),
         ("cross", "정제 산출 여럿 → 표시 겹 clean_marks"),

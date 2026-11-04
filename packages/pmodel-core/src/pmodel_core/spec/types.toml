@@ -276,7 +276,7 @@ checks = [
   "entry.required_fields",        # record 키가 모두 있고 enums 의 unit·dup.kind·eval.kind·flags·hygiene 칸이 닫힌 목록 안
   "entry.order_by_id",            # 줄 순서 = id 코드포인트 오름차순, id 중복 없음
   "marks.header",                 # marks.json 의 키·inputs·counts 가 있고 counts 의 줄 수 합 = 실제 줄 수
-  "marks.hygiene_on_records",     # hygiene 은 unit = record 줄에만, flags 의 hygiene_fail ⇔ hygiene 이 비지 않음
+  "marks.hygiene_on_records",     # hygiene 은 unit = record 줄에만, flags 의 hygiene_fail 또는 hygiene_mark ⇔ hygiene 이 비지 않음
 ]
 requires = [
   "marks.inputs_cover",           # 소비자(mix·derive): 자기가 받은 정제 산출·qa 가 marks.json.inputs 에 있음
@@ -286,8 +286,8 @@ requires = [
 unit = ["doc", "record"]
 dup_kind = ["exact", "near"]
 eval_kind = ["item", "item_answer", "passage"]
-flags = ["labeler_instruction", "hygiene_fail", "mask_tag"]
-hygiene_class = ["char", "symbol", "jamo", "markup", "space"]
+flags = ["labeler_instruction", "hygiene_fail", "hygiene_mark", "mask_tag"]
+hygiene_class = ["char", "symbol", "jamo", "markup", "space", "missing_answer", "link_list", "unpaired_title", "code_damage"]
 
 [types.synthetic_text_jsonl]
 status = "placeholder"

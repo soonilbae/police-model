@@ -272,3 +272,7 @@ page_digit_low는 기본 보존(D2-0323⑫), ad/ad_strong은 임시 문턱의 �
 현재 derive는 clean 문서의 두 과제만 만들며 raw QA 입력 경로가 없다. record policy helper는 item/item_answer·hygiene_fail·미대체 mask_tag를 제외하고 labeler_instruction의 prompt.instruction만 제거한다. QA passage는 답 구간 좌표를 보존하려고 해당 기록을 제외한다. 이 함수의 시험을 QA ingestion 완료로 간주하지 않는다. 향후 답 구간은 ingest 원문 context로 해석해야 하며 바뀐 clean context에 원좌표를 적용하지 않는다.
 
 새 판/소스는 기존 run_key를 바꾼다. 키 정의를 변경하지 않는다. legacy 내용·params 호환 시험과 키 변화는 별도로 보고한다. 새 출력 규칙 전체에 대한 compatible_from은 선언하지 않는다.
+
+### H21 정제 표시 수용 (2026-11-04)
+
+정제의 새 `hygiene_mark`는 관측만 하고 `hygiene_fail`은 계속 학습 제외한다. `missing_answer`·`link_list`·`unpaired_title`·`code_damage`가 있는데 fail이 없으면 거부한다. 옛 fail(공백·기호 포함)의 뜻은 그대로 유지한다. 문서의 `pmodel__prep__figure_excluded`는 다른 제외 구간과 합친 학습 뷰에서만 제거하고 원본은 보존한다. derive와 mix의 prepview 사본은 바이트 동일. 근거와 검증 범위는 prep.md §17.29 및 work/prep-v2/h21/REPORT.md.

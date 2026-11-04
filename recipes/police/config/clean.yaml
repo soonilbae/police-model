@@ -10,6 +10,12 @@
 #   ★ 판 2 키는 지금 읽는 도구가 없습니다(prep 계약 판 2 는 문안 — 구현 전). 값을 바꿔도 결과가 달라지지 않습니다.
 
 clean:
+  source_enabled:
+    hf_fineweb2_kor: false  # D2-0355: 등록 유지, 정제 학습 제외. 비교 실험에서 명시적으로 켬
+  page_join:
+    dictionary: {path: recipes/police/clean_tables/page_join_words.tsv, sha256: "sha256:216e8fb3af7b507b385dd65cb124c8f100b591b536b30287c45526b848c70bed"}
+    min_frequency: 5
+    min_log_score: 4.0
   spacing_model: kiwi          # [옛 설계 값 — 판 2 는 읽지 않음] 줄끝 이음·자간 재결합에만 씀. kiwi(기본, Apache) | quickspacer(정확하나 무거움). 띄어쓰기·자간은 판 2 에서 「원천별 측정만」(사람 결정 D2-0287 ② (2)), 보정은 판 3 안건 — 그때까지 둠
   page_roles_drop: [cover, toc, references, english_abstract, header_footer, form, blank]   # [옛 값 — 판 2 는 읽지 않음] 쪽 역할별 제거. 사람 결정 D2-0323 ⑬ 이 대체(정제는 지우지 않고 표시, 표시할 역할은 아래 page_roles_mark). 지우는 일은 시험 기준선과 같은 커밋(prep.md §17.24)
   keep_law_footnotes: true     # [옛 사람 값(Q2-011 기본값) — 판 2 는 읽지 않음. ★ 지금 결정과 반대: 사람 결정 D2-0323 ⑪ 「각주는 학습 글에 넣지 않음」이 대체했고 Q2-011 은 닫힘] 어느 실행도 이 키를 읽지 않음(레시피에 이 키를 받는 run 없음).
@@ -117,6 +123,15 @@ clean:
   page_roles_mark: [toc, blank, references, cover]   # [사람 값 D2-0323 ⑬] 쪽 정보로 분류해 표시할 쪽 역할(page_spans[].page_role). cover 는 원천 규칙 book 을 선언한 원천의 책 첫 파일 쪽 1 에만. 간지는 판정하지 않음. 빼는 일은 혼합(D2-0287 ①)
   near_empty_page_chars: 10    # [설계 값] 「거의 빈 쪽」(page_role blank) = 쪽 표식·그림 표식·표 태그를 뺀 본문 글자(공백 제외) 수가 이보다 적은 쪽(조사 §2.3 의 규칙)
   table_rules:
+    cpt_by_outcome:
+      html_gfm: keep
+      box_gfm: keep
+      form_table: keep
+      single_cell_unwrapped: exclude
+      nested_flattened: exclude
+      nested_excluded: exclude
+      box_flattened: exclude
+      box_kept: exclude
     digit_recall_min: 0.85     # [사람 값 D2-0323 ⑫] 표가 있는 쪽의 숫자 재현율(변환이 잰 값 — §17.5.3)이 이보다 낮으면 그 쪽의 표만 학습 제외 표시. 표가 아닌 쪽은 표시만. 이웃 쪽과 글자층이 같은 쪽은 합쳐 잰 값(변환 쪽 몫)
     form_table_min_cells: 8    # [사람 값 D2-0288 ① — D2-0247 과 같은 기준] 빈 칸 과반 서식표 판정의 최소 칸 수
     form_table_empty_share: 0.5   # [사람 값 D2-0288 ①] 빈 칸 비율이 이 값을 넘으면(과반) 서식표 — 학습 제외 표시
@@ -125,6 +140,16 @@ clean:
     pipe_in_cell: backslash    # [설계 값] 칸 글자의 「|」 는 `\|`(GFM 명세). HTML 엔터티 `&#124;` 는 쓰지 않음(엔터티 0 게이트)
 
   # ── 원천을 가로지르는 중복(§17.6 — 명령 cross) ──
+  # H21: 공백/기호는 표시, 사용 불가 QA만 제외. 문턱은 탐지 구현값이며 품질 보장값이 아님.
+  qa_policy:
+    mode: mark_minor_exclude_unusable
+    link_list_min: 12
+    title_max_chars: 100
+    title_pattern: '(?s)[A-Z0-9\s’''"-]+\bCHAPTER\s+\d+\s*'
+  figure_policy:
+    max_caption_chars: 240
+    caption_pattern: '^(?:[<〈\[]?그림\s*\d+(?:[-.]\d+)*(?:[>〉\].:]|\s)|(?:Fig\.?|Figure|사진)\s*\d+(?:[.:]|\s))'
+
   near_dup:
     shingle: char20_nows       # [설계 값] 조각 = 정규화(NFC·공백 제거·문장부호 제거) 글자 20-그램. 형태소 분석기 판에 묶이지 않음
     bands: 20                  # [설계 값] MinHash LSH 밴드 수
@@ -132,6 +157,11 @@ clean:
     threshold: 0.8             # [사람 값 D2-0323 ⑦] 근접 중복으로 묶는 Jaccard 문턱(위 조각 정의와 짝)
     verify: exact_jaccard      # [사람 값 D2-0323 ⑦] 후보 쌍은 조각 집합의 정확 Jaccard 로 다시 재서 문턱 이상만 묶음
     precision_sample_pairs: 100   # [사람 값 D2-0323 ⑦] 판결 표본 쌍 수 — 전체 실행 전에 이 수의 묶인 쌍을 사람·데이터 점검자가 보고 정밀도를 먼저 잼
+    guard:                    # H21 설계: 사람 다름9쌍 보존, 독립 정밀도/손실은 보고서에 별도
+      length_ratio_min: 0.95
+      max_unmatched_chars: 80
+      legal_sources: [precedent, aihub_019]
+      component_max_docs: 32   # 사슬 오병합을 막는 전체 구성원 검사 상한; 초과 합병은 보류
   dedup_priority: [canonical, processed, web]   # [사람 값 D2-0323 ⑧] 중복 묶음에서 남길 판의 순서(정본 > 가공본 > 웹). 원천마다 어느 쪽인지는 source_rules 의 edition. 같은 순위면 정제 글이 긴 쪽, 그다음 id 순(설계)
 
   # ── 평가 문항 겹침(§17.7 — 명령 cross). 길이 하한은 holdout.eval_overlap_min_chars 한 곳(사람 결정 D2-0284 ①) — 여기 다시 적지 않음 ──

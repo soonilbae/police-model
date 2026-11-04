@@ -383,6 +383,29 @@ def precheck(
 
 
 def _tables(p: PrepParams, ctx: Ctx, f: list[Finding]) -> None:
+    if p.group_enabled is False:
+        f.append(
+            Finding(
+                "params.group_enabled",
+                "input_invalid",
+                "원천 묶음이 꺼져 있습니다. clean.open_groups 설정을 확인하세요.",
+            )
+        )
+    if p.page_join is not None:
+        from .pagejoin import load_dictionary
+
+        try:
+            dictionary = load_dictionary(p.page_join.dictionary, ctx.root)
+            if p.page_join.min_frequency < dictionary.min_frequency:
+                raise ValueError("사전 생성 최소빈도보다 낮은 이음 문턱")
+        except (OSError, ValueError) as e:
+            f.append(
+                Finding(
+                    "inputs.page_join_dictionary",
+                    "input_invalid",
+                    f"쪽 이음 사전을 확인하세요: {e}",
+                )
+            )
     assert p.tables is not None and p.hygiene is not None
     ts, errs = load_all(
         p.tables, ctx.root, symbol_keep_categories=tuple(p.hygiene.symbol_keep_categories)

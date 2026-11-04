@@ -1,0 +1,135 @@
+{
+  "compression_guarantee": "All words meeting cutoff and every existing prefix/suffix retained; counts and original total_tokens unchanged. Decisions identical for policy min_frequency >= cutoff.",
+  "dictionary_sha256": "216e8fb3af7b507b385dd65cb124c8f100b591b536b30287c45526b848c70bed",
+  "dictionary_types": 1233252,
+  "exclude_ids_sha256": "b67c941e365463fa29c9858f0e6f7f1b779ad436a291124d993d38f5674b8a4a",
+  "excluded_ids_count": 10,
+  "input_count": 6,
+  "input_scope": "Explicit approved train=allow inputs only; poc_only inputs excluded; differs from H21 exploratory input scope",
+  "inputs": [
+    {
+      "content_id": "merkle:sha256:6a455922fe90b3857bfa507fb8816095df90ed6cd04db31ed712f3b191c6a56a",
+      "documents": 118443,
+      "excluded_documents": 0,
+      "manifest_sha256": "be2e52390ee5cbff833a15418f38c288744019c8602f86cf6fe5ba6f78a7d6f8",
+      "path": "output/ingest/admrul-text/6a455922fe90",
+      "policy_excluded_documents": 6660,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "allow",
+        "download": "allow",
+        "evaluate": "allow",
+        "rag_index": "allow",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "poc_only",
+        "store": "allow",
+        "train": "allow"
+      }
+    },
+    {
+      "content_id": "merkle:sha256:14aa12204541fdbf9f80fbf3b64e9a57f3c1a648396eba02842111cbb58e19a8",
+      "documents": 51584,
+      "excluded_documents": 0,
+      "manifest_sha256": "9672975aa2d8e633d05347a313790e0ddc520466c2453c1d5ec3ada41d665294",
+      "path": "output/ingest/law-text/14aa12204541",
+      "policy_excluded_documents": 0,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "allow",
+        "download": "allow",
+        "evaluate": "allow",
+        "rag_index": "allow",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "poc_only",
+        "store": "allow",
+        "train": "allow"
+      }
+    },
+    {
+      "content_id": "merkle:sha256:2309819ac5cb75af5accc436939412ce178bddc6dabe69421aecbfeaba865941",
+      "documents": 120735,
+      "excluded_documents": 0,
+      "manifest_sha256": "b60bd46f55c9615c582b1c9dca5e4936cd4fe05b551a9b59dbdca8ced9b73ada",
+      "path": "output/ingest/precedent-text/2309819ac5cb",
+      "policy_excluded_documents": 973,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "allow",
+        "download": "allow",
+        "evaluate": "allow",
+        "rag_index": "allow",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "poc_only",
+        "store": "allow",
+        "train": "allow"
+      }
+    },
+    {
+      "content_id": "merkle:sha256:3a581f4fb9cd91ff471fa3c7999d9479e5cff7c2b47b23418b7157d7111a5796",
+      "documents": 1,
+      "excluded_documents": 1,
+      "manifest_sha256": "c33e8ce89a521e93b15271d8fef3e6f48a9e7a53e3cec8ba2192d7a474300248",
+      "path": "output/pdf2md/police-investigation-textbook-md/3a581f4fb9cd",
+      "policy_excluded_documents": 0,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "deny",
+        "download": "deny",
+        "evaluate": "allow",
+        "rag_index": "poc_only",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "deny",
+        "store": "allow",
+        "train": "allow"
+      }
+    },
+    {
+      "content_id": "merkle:sha256:f78e255eaed23e86067db6ceb75f23b50b54560c8e2df7df508b5b827ac193a9",
+      "documents": 1284,
+      "excluded_documents": 7,
+      "manifest_sha256": "b2b6b685ee473aeff5cdde2e12c39733bc33a807e7a5bf2ba3e416ea711ad49b",
+      "path": "output/pdf2md/police-manual-md/f78e255eaed2",
+      "policy_excluded_documents": 60,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "deny",
+        "download": "deny",
+        "evaluate": "allow",
+        "rag_index": "poc_only",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "deny",
+        "store": "allow",
+        "train": "allow"
+      }
+    },
+    {
+      "content_id": "merkle:sha256:36de8840c23556ced9fb8265e4040e4f32dc28eabb93c96029ab26f8ca6ee12c",
+      "documents": 23,
+      "excluded_documents": 1,
+      "manifest_sha256": "08c9cd7c074b1305689cca560aa2ee4e75672c3b3b8f999351ac5fb198913760",
+      "path": "output/pdf2md/police-textbook-md/36de8840c235",
+      "policy_excluded_documents": 0,
+      "rights": {
+        "cross_border_process": "deny",
+        "distribute": "deny",
+        "download": "deny",
+        "evaluate": "allow",
+        "rag_index": "poc_only",
+        "release_weights": "deny",
+        "serve_output": "allow",
+        "serve_passage": "deny",
+        "store": "allow",
+        "train": "allow"
+      }
+    }
+  ],
+  "min_frequency": 5,
+  "rule_version": "pagejoin-frequency-1",
+  "total_tokens": 178855043,
+  "uncompressed_dictionary_types": 4357410
+}

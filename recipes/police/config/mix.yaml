@@ -10,13 +10,15 @@
 # ★ 두 목록 값은 원천 파일의 글자 그대로입니다("None" 은 빈 값이 아니라 글자, "CC BY NC SA" 는 하이픈 없음). 허용 목록이라 한 글자만 틀려도
 #   아무것과도 맞지 않아 그 문서가 모두 빠집니다 — 고칠 때는 아래 주석의 원천 표기를 그대로 복사합니다.
 mix:
+  excluded_sources: [hf_fineweb2_kor]  # D2-0355: 예전 정제/파생을 넣어도 학습 유입 차단
   title_answer_alert_share: 0.1  # 제목 열쇠로 제외한 법령 학습 기록이 10% 초과면 알림, 막지 않음
 
 replay:
   channel_ratio: {ko: 50, en: 25, math: 12.5, code: 12.5}   # replay 채널 비율(토큰 기준, 초기값). 사람 결정 D2-0082 ②·0094 ④(Q2-063 닫음). P6 에서 70:15:7.5:7.5 와 비교
                                #   code 12.5 는 지금 원천이 없음 — Stack-Edu 본문 보류(사람 결정 D2-0103 ①: 코드 채널은 비워 두고 빈 몫을 다른 채널로 재배분하지 않음)
                                #   빈 몫의 회계는 아래 empty_channel(D2-0116 ⑨): 비율은 계획 총량 기준(명목)이고, 코드를 비우면 CPT 총량 0.96875배·실현 replay 22.58%(docs/data/training-volume.md §3)
-                               #   ko 50 = 웹 35 + 정제 15 하위 채널(D2-0101 채택, probe 점). 하위 키 이름 예약: ko_web·ko_general — 키로 나누는 것은 mix 계약 때(데이터 계획 2판 §8 제안 2, Q2-085). 지금 값은 ko 하나
+                               #   D2-0355 이후 hf_fineweb2_kor는 mix.excluded_sources로 제외. 아래 ko_web 비중 메모는 과거 탐침 계획이며 이 원천을 자동 포함하지 않음.
+                               #   과거 ko 50 = 웹 35 + 정제 15 하위 채널(D2-0101 채택, probe 점). 하위 키 이름 예약: ko_web·ko_general — 키로 나누는 것은 mix 계약 때(데이터 계획 2판 §8 제안 2, Q2-085). 지금 값은 ko 하나
   empty_channel: shrink_total  # 원천이 없는 채널(지금 code)의 몫을 어느 채널에도 주지 않고 CPT 총량을 그만큼 줄임. 계획·실현 비율을 함께 기록하고, 갈래 비교는 같은 실제 학습 토큰에서.
                                #   사람 결정 D2-0116 ⑨(D2-0103 ① 유지). 값: shrink_total(지금 결정) — 다른 채널로 재배분하는 값은 D2-0103 ① 과 어긋나 두지 않음. ★ 지금 읽는 도구 없음(읽는 쪽: mix)
   genre_caps: {literature: 0.20, council_minutes: 0.15, public_doc_single_topic: 0.30}   # 한국어 replay 토큰 안 장르 상한 — 문학(029 도서 52% 쏠림) ≤20% · 지방의회 회의록 ≤15% ·

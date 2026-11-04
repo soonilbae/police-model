@@ -102,7 +102,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.eval_overlap_docs": "{item, item_answer, passage} — 평가 문항과 겹친 학습 문서 수",
         "prep.eval_overlap_spans": "{citation_under_80, citation_80_plus, passage} — 겹친 구간 수(원천 인용은 여기서만 셈)",
         "prep.eval_overlap_stem_jaccard": "줄기 5-그램 Jaccard 분포(사분위·0.1 칸 히스토그램 — 값 확인용)",
-        "prep.qa_hygiene_records": "{char, symbol, jamo, markup, space, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수",
+        "prep.qa_hygiene_records": "{char, symbol, jamo, markup, space, missing_answer, link_list, unpaired_title, code_damage, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수",
         "prep.labeler_instruction_records": "라벨러 작성 지침으로 표시한 QA 기록 수",
         "prep.ad_repeated_lines_docs": "원천 안 문서 사이 반복 줄 분포(웹 원천)",
         "prep.sample": "{limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행",

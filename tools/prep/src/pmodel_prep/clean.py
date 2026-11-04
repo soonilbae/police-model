@@ -237,6 +237,13 @@ def build_run(
     overlap: dict[str, list[tuple[int, int]]],
 ) -> DC.Run:
     rule = params.source_rule
+    dictionary = None
+    if params.page_join is not None:
+        from .pagejoin import load_dictionary
+
+        dictionary = load_dictionary(
+            params.page_join.dictionary, Path(__file__).resolve().parents[4]
+        )
     hy = params.hygiene
     sur = Surrogator(hy.mask_surrogate, ts, source, rule.mask_style)
     cx = H.Ctx(
@@ -270,6 +277,7 @@ def build_run(
         near_empty_exclude=params.near_empty_docs == "exclude_from_train",
         ad_on=bool(rule.ad),
         ad_keywords=ts.ad_keywords,
+        join_dictionary=dictionary,
     )
 
 

@@ -1,0 +1,1504 @@
+{
+  "near": [
+    {
+      "number": 2,
+      "ids": [
+        "prec:380030 | prec:396288"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 5,
+      "ids": [
+        "prec:409606 | prec:416842"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 9,
+      "ids": [
+        "prec:380002 | prec:409448"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 14,
+      "ids": [
+        "prec:392182 | prec:406508"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 17,
+      "ids": [
+        "prec:409410 | prec:409502"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 18,
+      "ids": [
+        "aihub_019:judgment:2015노1910 | prec:193053"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 19,
+      "ids": [
+        "aihub_019:judgment:2010나7401 | prec:166506"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 22,
+      "ids": [
+        "prec:378346 | prec:378752"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 24,
+      "ids": [
+        "aihub_019:judgment:88나19403 | prec:118524"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 28,
+      "ids": [
+        "prec:406352 | prec:412172"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 30,
+      "ids": [
+        "prec:383792 | prec:384152"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 33,
+      "ids": [
+        "aihub_019:judgment:2015구합50522 | prec:180302"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 34,
+      "ids": [
+        "aihub_019:judgment:2007가합24841 | prec:70989"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 37,
+      "ids": [
+        "prec:68194 | prec:68196"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 38,
+      "ids": [
+        "aihub_019:judgment:2019허6273 | prec:211655"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 48,
+      "ids": [
+        "aihub_019:judgment:2017누5585 | prec:230321"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 53,
+      "ids": [
+        "aihub_019:judgment:2011나20142(본소),2011나20159(반소) | prec:176600"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 58,
+      "ids": [
+        "aihub_019:judgment:2018허9237 | prec:213589"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 59,
+      "ids": [
+        "aihub_019:judgment:2005노691 | prec:78496"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 61,
+      "ids": [
+        "aihub_019:judgment:2018고단3340 | prec:205658"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 66,
+      "ids": [
+        "aihub_019:judgment:2019나6372 | prec:216757"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 69,
+      "ids": [
+        "aihub_019:judgment:2012누14356 | prec:178246"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 73,
+      "ids": [
+        "aihub_019:judgment:2006나60696(본소),2006나60702(반소) | prec:125365"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 79,
+      "ids": [
+        "aihub_019:judgment:2013구합53851 | prec:197906"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 92,
+      "ids": [
+        "prec:408398 | prec:411114"
+      ],
+      "label": "다름",
+      "source": "human"
+    },
+    {
+      "number": 93,
+      "ids": [
+        "prec:411412 | prec:411414"
+      ],
+      "label": "중복",
+      "source": "human"
+    },
+    {
+      "number": 99,
+      "ids": [
+        "prec:419432 | prec:419434"
+      ],
+      "label": "다름",
+      "source": "human"
+    }
+  ],
+  "qa": [
+    {
+      "number": 1,
+      "ids": [
+        "qa:hf_magpie_ko_reasoning:train-00000-of-00001.parquet:10252"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 2,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:14335"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 3,
+      "ids": [
+        "qa:aihub_news_mrc:4564198"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 4,
+      "ids": [
+        "qa:hf_oasst2:058976a9-c671-468b-b962-3a471a5c1943"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 5,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10048"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 6,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22002517"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 7,
+      "ids": [
+        "qa:hf_magpie_ko_reasoning:train-00000-of-00001.parquet:101523"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 8,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11003"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 9,
+      "ids": [
+        "qa:aihub_115:2000-02502:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 10,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10482"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 11,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10312"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 12,
+      "ids": [
+        "qa:aihub_115:2000-04165:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 13,
+      "ids": [
+        "qa:hf_oasst2:011c7ee6-2238-4c58-bea1-96b7e3f1b6cb"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 14,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:14319"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 15,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22000365"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 16,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:130"
+      ],
+      "label": "빼야 함",
+      "source": "human_or_H21_instruction"
+    },
+    {
+      "number": 17,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10848"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 18,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11247"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 19,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_제287회_제3차_소위원회_정무위원회-법률안심사소위원회_0001(039343)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 20,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12835"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 21,
+      "ids": [
+        "qa:hf_oasst2:1229b558-3199-4145-9b34-8611ffe36c42"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 22,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_2008_2008년10월17일_국정감사_국토해양위원회_0001(037746)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 23,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12534"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 24,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11974"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 25,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_제279회_제1차_소위원회_보건복지가족위원회-법안심사소위원회_0001(037747)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 26,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10304"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 27,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13339"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 28,
+      "ids": [
+        "qa:aihub_national_archives:C0001274:S0000018:L0001274"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 29,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10900"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 30,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22004335"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 31,
+      "ids": [
+        "qa:hf_dolly15k:databricks-dolly-15k.jsonl:13334"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 32,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13427"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 33,
+      "ids": [
+        "qa:aihub_115:2000-03012:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 34,
+      "ids": [
+        "qa:aihub_assembly:LAB_16대_제243회_제1차_소위원회_법제사법위원회-법안심사제1소위원회_0001(031537)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 35,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13890"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 36,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22001627"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 37,
+      "ids": [
+        "qa:aihub_tech_multisession:TECH-031683-AP303269-WZ000001-03_05_10-S3"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 38,
+      "ids": [
+        "qa:hf_aya:train-00000-of-00001.parquet:191606"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 39,
+      "ids": [
+        "qa:aihub_115:2001-04387:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 40,
+      "ids": [
+        "qa:aihub_summary_report:REPORT-briefing-28129-00003:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 41,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11096"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 42,
+      "ids": [
+        "qa:aihub_115:2001-02099:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 43,
+      "ids": [
+        "qa:aihub_tech_multisession:TECH-069881-AP326885-WZ000004-03_05_10-S2"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 44,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12549"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 45,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:14037"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 46,
+      "ids": [
+        "qa:aihub_tech_multisession:TECH-066997-AP326702-WZ000003-03_08_05-S3"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 47,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11125"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 48,
+      "ids": [
+        "qa:hf_oasst2:05a4ee41-b1c0-498c-9a3a-15028613413d"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 49,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_2009_2009년10월22일_국정감사_외교통상통일위원회_0001(038670)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 50,
+      "ids": [
+        "qa:aihub_assembly:LAB_15대_제198회_제11차_본회의_국회본회의_0001(020541)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 51,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22004018"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 52,
+      "ids": [
+        "qa:hf_dolly15k:databricks-dolly-15k.jsonl:10839"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 53,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13243"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 54,
+      "ids": [
+        "qa:aihub_rag:0021de43-db21-423e-8c54-de4dcf412174:0:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 55,
+      "ids": [
+        "qa:hf_dolly15k:databricks-dolly-15k.jsonl:12484"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 56,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11289"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 57,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12248"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 58,
+      "ids": [
+        "qa:hf_dolly15k:databricks-dolly-15k.jsonl:14051"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 59,
+      "ids": [
+        "qa:hf_oasst2:1c0680d9-c807-46d8-b3c5-c9a61fba3c44"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 60,
+      "ids": [
+        "qa:aihub_summary_report:REPORT-briefing-26053-00002:3"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 61,
+      "ids": [
+        "qa:hf_aya:train-00000-of-00001.parquet:78607"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 62,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10877"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 63,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22001233"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 64,
+      "ids": [
+        "qa:aihub_assembly:LAB_17대_제269회_제1차_소위원회_행정자치위원회-법안심사소위원회_0001(036240)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 65,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12338"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 66,
+      "ids": [
+        "qa:aihub_115:2000-03937:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 67,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12441"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 68,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10892"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 69,
+      "ids": [
+        "qa:aihub_115:2000-07822:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 70,
+      "ids": [
+        "qa:hf_oasst2:03c10f0b-d502-4499-b99d-323cfcad3565"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 71,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:14339"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 72,
+      "ids": [
+        "qa:aihub_mrc016:5230278"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 73,
+      "ids": [
+        "qa:aihub_tech_multisession:TECH-033660-AP304919-WZ000016-01_04_02-S2"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 74,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12017"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 75,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22002198"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 76,
+      "ids": [
+        "qa:hf_aya:train-00000-of-00001.parquet:181388"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 77,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:1351"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 78,
+      "ids": [
+        "qa:aihub_rag:0034bc9c-0b35-4f26-aaf5-c005b7bc8c39:0:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 79,
+      "ids": [
+        "qa:hf_dolly15k:databricks-dolly-15k.jsonl:11264"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 80,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:1008"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 81,
+      "ids": [
+        "qa:hf_aya:train-00000-of-00001.parquet:161170"
+      ],
+      "label": "빼야 함",
+      "source": "human_or_H21_instruction"
+    },
+    {
+      "number": 82,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_제291회_제3차_특별위원회_독도영토수호대책특별위원회_0001(039615)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 83,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:14436"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 84,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22001256"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 85,
+      "ids": [
+        "qa:aihub_assembly:LAB_17대_제262회_제4차_소위원회_문화관광위원회-법안심사소위원회_0001(034949)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 86,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:10504"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 87,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22003004"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 88,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:1368"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 89,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13404"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 90,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12875"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 91,
+      "ids": [
+        "qa:aihub_assembly:LAB_16대_제234회_제8차_소위원회_재정경제위원회-법안및청원심사소위원회_0001(030943)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 92,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12335"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 93,
+      "ids": [
+        "qa:aihub_115:2000-04540:1"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 94,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:13078"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 95,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:12259"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 96,
+      "ids": [
+        "qa:hf_smoltalk2_qwen3:Preference/tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think-00000-of-00010.parquet:13159"
+      ],
+      "label": "빼야 함",
+      "source": "human_or_H21_instruction"
+    },
+    {
+      "number": 97,
+      "ids": [
+        "qa:aihub_assembly:LAB_16대_2001_2001년09월10일_국정감사_행정자치위원회-제2반_0001(029851)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 98,
+      "ids": [
+        "qa:hf_yisang_stem_code:train-00000-of-00025.parquet:11064"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 99,
+      "ids": [
+        "qa:aihub_knowledge_dialog:BK22001230"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 100,
+      "ids": [
+        "qa:aihub_assembly:LAB_18대_제294회_제2차_소위원회_법제사법위원회-예산결산심사소위원회_0001(040149)"
+      ],
+      "label": "남겨도 됨",
+      "source": "agent_accepted_by_H21"
+    }
+  ],
+  "pagejoin": [
+    {
+      "number": 1,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 2,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 3,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 4,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 5,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 6,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual10.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 7,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual10.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 8,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1006.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 9,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1007.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 10,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1015.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 11,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1015.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 12,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1018.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 13,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1046.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 14,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1046.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 15,
+      "ids": [
+        "md:policecorpus/manual/경찰매뉴얼/manual1046.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 16,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 17,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 18,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 19,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 20,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 21,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 22,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 23,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 24,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 25,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 26,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 27,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 28,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 29,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 30,
+      "ids": [
+        "md:policecorpus/textbook/경찰대학교재1/강력범죄수사론.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 31,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 32,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 33,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 34,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 35,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 36,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 37,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 38,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 39,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 40,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 41,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 42,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 43,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 44,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 45,
+      "ids": [
+        "md:policecorpus/textbook/수사교재/수사 사례 사건기록 분석1.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 46,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 47,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 48,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 49,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 50,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 51,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 52,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 53,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 54,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 55,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 56,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 57,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 58,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 59,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "붙임",
+      "source": "agent_accepted_by_H21"
+    },
+    {
+      "number": 60,
+      "ids": [
+        "md:policecorpus/data/pdf/kci/00/oai_kci.go.kr_ARTI_1003991.pdf"
+      ],
+      "label": "띄움",
+      "source": "agent_accepted_by_H21"
+    }
+  ]
+}

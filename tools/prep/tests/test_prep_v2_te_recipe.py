@@ -68,11 +68,20 @@ def test_pr59_every_clean_and_cross_run_belongs_to_one_of_five_groups(
     rec = recipe_of(make_root(tmp_path, "a", tools_copy))
     runs = rec["stages"]["clean"]["runs"]
     assert len(runs) == 33
-    assert {r["enabled_by"] for r in runs} <= {f"clean.open_groups.{g}" for g in GROUPS[:4]}
+    assert {r["enabled_by"] for r in runs} <= {
+        *(f"clean.open_groups.{g}" for g in GROUPS[:4]),
+        "clean.source_enabled.hf_fineweb2_kor",
+    }
+    for r in runs:
+        if r["enabled_by"].startswith("clean.source_enabled."):
+            assert r["params_from_config"]["group_enabled"] == "clean.open_groups.public_web"
     assert all(r.get("enabled_by") for r in runs)
     cross = rec["stages"]["clean_cross"]["runs"]
     assert len(cross) == 1 and cross[0]["enabled_by"] == "clean.open_groups.cross"
-    used = {r["enabled_by"].rsplit(".", 1)[1] for r in runs} | {"cross"}
+    used = {
+        r.get("params_from_config", {}).get("group_enabled", r["enabled_by"]).rsplit(".", 1)[1]
+        for r in runs
+    } | {"cross"}
     assert used == set(GROUPS), f"다섯 묶음이 모두 쓰여야 함: {used}"
 
 
@@ -83,13 +92,19 @@ def test_pr59_closed_group_runs_are_skipped_without_resolving_inputs_and_the_sta
     cfg = R.read_base_config(root / "recipes/police")["clean"]["open_groups"]
     plans = plan_all(root, "clean")  # 입력이 승인 안 된 묶음이 있어도 막히지 않음
     by = {
-        r["id"]: r["enabled_by"].rsplit(".", 1)[1]
+        r["id"]: r.get("params_from_config", {})
+        .get("group_enabled", r["enabled_by"])
+        .rsplit(".", 1)[1]
         for r in recipe_of(root)["stages"]["clean"]["runs"]
     }
     for p in plans:
         grp = by[p.run_id]
         if cfg[grp] is not True:
-            assert p.skipped and f"clean.open_groups.{grp}" in str(p.skipped), (p.run_id, p.skipped)
+            assert p.skipped and (
+                f"clean.open_groups.{grp}" in str(p.skipped)
+                or p.run_id == "hf_fineweb2_kor"
+                and "clean.source_enabled.hf_fineweb2_kor" in str(p.skipped)
+            ), (p.run_id, p.skipped)
     assert any(cfg[g] is not True for g in by.values()), "시험 전제: 닫힌 묶음이 하나 이상"
 
 

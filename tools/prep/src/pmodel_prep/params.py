@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 Obj = WithJsonSchema({"type": "object"})
@@ -271,6 +271,52 @@ class TableRules(BaseModel):
     multiline_cell_separator: str
     merged_cell: str
     pipe_in_cell: str
+    cpt_by_outcome: dict[str, Literal["keep", "exclude"]] | None = None
+
+    @field_validator("cpt_by_outcome")
+    @classmethod
+    def complete_outcomes(cls, value):
+        if value is not None and set(value) != {
+            "html_gfm",
+            "single_cell_unwrapped",
+            "nested_flattened",
+            "nested_excluded",
+            "form_table",
+            "box_gfm",
+            "box_flattened",
+            "box_kept",
+        }:
+            raise ValueError("cpt_by_outcome must cover all eight table outcomes")
+        return value
+
+
+class PageJoin(BaseModel):
+    model_config = _STRICT
+    dictionary: Annotated[TableRef, Obj]
+    min_frequency: int = Field(ge=1)
+    min_log_score: float
+
+
+class FigurePolicy(BaseModel):
+    model_config = _STRICT
+    caption_pattern: str
+    max_caption_chars: int = Field(ge=1)
+
+
+class QaPolicy(BaseModel):
+    model_config = _STRICT
+    mode: Literal["mark_minor_exclude_unusable"]
+    link_list_min: int = Field(ge=1)
+    title_max_chars: int = Field(ge=1)
+    title_pattern: str
+
+
+class NearGuard(BaseModel):
+    model_config = _STRICT
+    length_ratio_min: float = Field(gt=0, le=1)
+    max_unmatched_chars: int = Field(ge=0)
+    legal_sources: list[str]
+    component_max_docs: int = Field(ge=2)
 
 
 class NearDup(BaseModel):
@@ -281,6 +327,7 @@ class NearDup(BaseModel):
     threshold: float = Field(gt=0, le=1)
     verify: str
     precision_sample_pairs: int = Field(ge=0)
+    guard: NearGuard | None = None
 
 
 class EvalOverlap(BaseModel):
@@ -368,6 +415,24 @@ D_ART = "입력 산출물 참조 {ref, content_id, path} — spine 이 recipe co
 
 
 class PrepParams(BaseModel):
+    page_join: Annotated[PageJoin, Obj] | None = Field(
+        default=None, json_schema_extra={"doc": "쪽 경계 빈도 사전/문턱(config clean.page_join)"}
+    )
+    train_enabled: bool | None = Field(
+        default=None,
+        json_schema_extra={"doc": "원천 학습 포함(config clean.source_enabled.<원천>)"},
+    )
+    group_enabled: bool | None = Field(
+        default=None, json_schema_extra={"doc": "원천 묶음 스위치. false이면 도구 직접 실행도 거부"}
+    )
+    figure_policy: Annotated[FigurePolicy, Obj] | None = Field(
+        default=None,
+        json_schema_extra={"doc": "그림과 이름표 제외 표시(config clean.figure_policy)"},
+    )
+    qa_policy: Annotated[QaPolicy, Obj] | None = Field(
+        default=None,
+        json_schema_extra={"doc": "학습 QA 위생 표시/사용 불가 제외(config clean.qa_policy)"},
+    )
     model_config = _STRICT
     # ── 입력(역할 이름 = 파라미터 이름) ──
     text: ArtRef | None = Field(

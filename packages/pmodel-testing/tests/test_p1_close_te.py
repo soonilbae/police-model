@@ -110,8 +110,12 @@ CLEAN_V2_KEYS = {
         "max_rss_mb",
         "source_rules",
         "full_run_approval",
+        "qa_policy",  # H21 계약: 사용 불가 QA만 제외하고 경미 위생은 표시
+        "figure_policy",  # H21 계약: 그림과 이름표의 학습 제외 표시
+        "page_join",  # H22 prep.md §19.2: 검증한 낱말 사전과 쪽 이음 문턱
+        "source_enabled",  # H22 prep.md §19.3: 등록을 유지하는 원천별 정제 스위치
     )
-}  # 정제 계약 판 2 가 clean.yaml 에 더한 키 14개(prep.md §17) + 구현 커밋이 더한 전체 실행 승인 자리 `clean.full_run_approval`(§17.12 끝줄 — 이제 읽는 도구가 있음). 최상위 이름 하나씩 — tables·source_rules·full_run_approval 같은 표는 그 아래 잎 전부가 한 키. 판 2 구현이 들어와 정제 run 이 이 키들을 **읽는다**(UNREAD_NEW_KEYS 에서 뺌). 키 목록을 clean.yaml 에서 읽어 오지 않고 손으로 적는 것은 일부러(읽어 오면 어떤 키가 들어와도 통과하는 시험이 됨)
+}  # 정제 판 2(prep.md §17), H21 정책, H22 사전·원천 스위치(§19)가 허용한 최상위 키. 표 아래 잎은 한 키로 접는다. 선언을 설정에서 자동 수집하지 않아 계약 밖 키 추가를 계속 검출한다.
 NEW_KEYS_SINCE_BASE = (
     {
         "compute.jobs_memory_floor_gb",
@@ -132,6 +136,7 @@ NEW_KEYS_SINCE_BASE = (
         "convert.pdf_digits.min_digits",
         "convert.digits_full_run_approval_by_source",  # H20 A8: 실행 정체 밖의 원천별 승인 자리
         "mix.title_answer_alert_share",  # 제목 열쇠 알림 구현, 산출물 정체 밖
+        "mix.excluded_sources",  # H22 prep.md §19.3: 이전 정제·파생 산출의 한국어 웹 유입 차단
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)

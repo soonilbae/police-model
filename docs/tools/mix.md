@@ -261,3 +261,13 @@ network = false
 파생 기록의 원천 clean이 표시로 제외되거나 글 구간이 제거되었고 파생 기록에 원문 구간 좌표가 없으면 해당 파생 기록을 보수적으로 제외한다. 원천이 prep2인 파생 입력에도 marks coverage를 요구한다. 법원 가림·page_digit_low·think는 보존하고 ad/ad_strong도 문턱 검수 전에는 관측한다(D2-0323⑫·⑩·④). 광고 문턱을 새로 발명하지 않는다. `exclude_surrogate=false`가 기본이며 true인 비교 분기만 가상 값 문서 전체를 제외한다.
 
 새 제외는 기존 ledger의 excluded_upstream으로 집계하고 상세 원인은 정체성 밖 logs/prep_view.json에 남긴다. 기존 blocklist·registry coherence·권리 검사는 유지한다. legacy 기본값은 params/parents에 추가하지 않고 실제 원본코드 대비 bin·idx·문서목록·blend 내용 bytes 및 params를 비교한다. 계약/소스에 따른 run_key 변화는 숨기지 않고, 새 출력규칙 전체를 호환이라고 선언하지 않는다.
+
+### H21 정제 표시 수용 (2026-11-04)
+
+정제의 새 `hygiene_mark`는 관측만 하고 `hygiene_fail`은 계속 학습 제외한다. `missing_answer`·`link_list`·`unpaired_title`·`code_damage`가 있는데 fail이 없으면 거부한다. 옛 fail(공백·기호 포함)의 뜻은 그대로 유지한다. 문서의 `pmodel__prep__figure_excluded`는 다른 제외 구간과 합친 학습 뷰에서만 제거하고 원본은 보존한다. derive와 mix의 prepview 사본은 바이트 동일. 근거와 검증 범위는 prep.md §17.29 및 work/prep-v2/h21/REPORT.md.
+
+### H22 표·원천 학습 제외 (2026-11-04)
+
+`excluded_sources`(config `mix.excluded_sources`)는 정제 문서의 source와 파생 레코드의 source/meta.source를 실제 거름에서 검사한다. 기본 목록이 비면 기존 실행 본문 파라미터에 넣지 않아 legacy 정체성은 유지한다. 한국어 웹 원천이 등록·과거 산출로 남아 있어도 학습 유입을 막는다. 원천 등록/ingest 스위치나 승인 별칭을 바꾸지 않는다.
+
+`table_rules.cpt_by_outcome`이 명시된 새 clean에서 `table_cpt_excluded`는 학습 뷰에만 적용한다. 기존 form_table/table_excluded 관측 속성은 이 새 정책을 덮지 않고 실제 CPT 제외 속성을 따른다. 정책 없는 legacy 산출의 제외 규칙은 그대로다. 평가 뷰는 새 CPT 제외 속성으로 본문을 지우지 않는다. 원본과 속성은 보존한다.

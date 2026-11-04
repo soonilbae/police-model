@@ -20,13 +20,25 @@ import zstandard
 
 from ._vendor import manifest as M
 
-FLAGS = {"labeler_instruction", "hygiene_fail", "mask_tag"}
-HYGIENE = {"char", "symbol", "jamo", "markup", "space"}
+FLAGS = {"labeler_instruction", "hygiene_fail", "hygiene_mark", "mask_tag"}
+HYGIENE = {
+    "char",
+    "symbol",
+    "jamo",
+    "markup",
+    "space",
+    "missing_answer",
+    "link_list",
+    "unpaired_title",
+    "code_damage",
+}
 # Existing prep contract classifies these as training exclusion spans.
 DROP_ATTRS = {
     "table_digit_low",
     "form_table",
     "table_excluded",
+    "table_cpt_excluded",
+    "figure_excluded",
     "overlap_page",
     "spacing_fail_page",
 }
@@ -115,7 +127,15 @@ class Marks:
                 or any(k not in HYGIENE or type(v) is not int or v < 0 for k, v in hygiene.items())
             ):
                 raise ValueError("marks.hygiene_on_records: invalid hygiene")
-            if ("hygiene_fail" in flags) != bool(hygiene):
+            if (
+                any(
+                    (hygiene or {}).get(k)
+                    for k in ("missing_answer", "link_list", "unpaired_title", "code_damage")
+                )
+                and "hygiene_fail" not in flags
+            ):
+                raise ValueError("marks.hygiene_on_records: unusable reason without exclusion")
+            if bool({"hygiene_fail", "hygiene_mark"} & set(flags)) != bool(hygiene):
                 raise ValueError("marks.hygiene_on_records: flag and counts disagree")
             dup = row["dup"]
             if dup is not None and (
@@ -279,7 +299,12 @@ def documents(
                     and values
                 ):
                     events["observed:" + short] += 1
-                if short in DROP_ATTRS:
+                modern_table = (params.get("table_rules") or {}).get("cpt_by_outcome") is not None
+                if (
+                    short in DROP_ATTRS
+                    and (train or short != "table_cpt_excluded")
+                    and not (modern_table and short in {"form_table", "table_excluded"})
+                ):
                     for value in values:
                         if value[0] != value[1]:
                             spans.append(interval(value[0], value[1], len(rec["text"])))

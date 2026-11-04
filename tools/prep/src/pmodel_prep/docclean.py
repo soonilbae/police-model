@@ -34,6 +34,8 @@ ATTR_NAMES = (
     "page_digit_low",
     "form_table",
     "table_excluded",
+    "table_cpt_excluded",
+    "figure_excluded",
     "overlap_page",
     "spacing_fail_page",
     "think",
@@ -75,6 +77,7 @@ class Run:
     near_empty_exclude: bool = True
     ad_on: bool = False
     ad_keywords: tuple[str, ...] = ()
+    join_dictionary: Any = None
 
 
 @dataclass
@@ -104,6 +107,8 @@ def exclude_reason(
     rec: dict[str, Any], run: Run, *, jamo_unrestored: bool, regrouped: bool
 ) -> str | None:
     """제외 사유 하나 — 우선순위: 상류 표시 → excluded_from_train → conversion_loss → license_not_allowed → annex_form → jamo_unrestored → regrouped."""
+    if run.params.train_enabled is False:
+        return "excluded_from_train"
     if run.kind == "md":
         tri = rec.get("triage") or {}
         er = tri.get("exclude_reason")
@@ -185,6 +190,9 @@ def process(
             book=run.book,
             near_empty=int(p.near_empty_page_chars or 0),
             roles_mark=list(p.page_roles_mark or []),
+            figure_policy=p.figure_policy,
+            page_join=p.page_join,
+            dictionary=run.join_dictionary,
         )
         for k, v in md_info.counters.items():
             st[k] += v
@@ -205,7 +213,13 @@ def process(
     tr = p.table_rules
     assert tr is not None
     sep = tr.multiline_cell_separator
-    TC.convert_box_tables(buf, convert=p.box_tables == "normalize_to_gfm", sep=sep, st=st)
+    TC.convert_box_tables(
+        buf,
+        convert=p.box_tables == "normalize_to_gfm",
+        sep=sep,
+        st=st,
+        cpt_by_outcome=tr.cpt_by_outcome,
+    )
     for attr, s, e in TC.convert_html_tables(
         buf,
         H.fence_zones(buf.text),
@@ -213,6 +227,7 @@ def process(
         min_cells=tr.form_table_min_cells,
         empty_share=tr.form_table_empty_share,
         st=st,
+        cpt_by_outcome=tr.cpt_by_outcome,
     ):
         buf.add_span(attr, s, e)
     # 2~6, 6a, 7~12
@@ -253,7 +268,15 @@ def process(
     if md_info is not None and md_info.pages:
         page_spans = PG.page_spans(buf, md_info)
         _page_attrs(rec, run, md_info, page_spans, buf, attrs, st)
-    for kind in ("form_table", "table_excluded", "think", "surrogate", "court_masked"):
+    for kind in (
+        "form_table",
+        "table_excluded",
+        "table_cpt_excluded",
+        "figure_excluded",
+        "think",
+        "surrogate",
+        "court_masked",
+    ):
         for s, e, _ in buf.spans(kind):
             _set_attr(attrs, kind, s, e, n)
     # 보존 표시

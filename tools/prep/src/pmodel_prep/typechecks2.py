@@ -22,8 +22,18 @@ PAGE_BASIS = ("pdf-physical", "rhwp-layout", "xlsx-sheet", "none")
 MARK_UNITS = ("doc", "record")
 DUP_KINDS = ("exact", "near")
 EVAL_KINDS = ("item", "item_answer", "passage")
-MARK_FLAGS = ("labeler_instruction", "hygiene_fail", "mask_tag")
-HYGIENE_CLASSES = ("char", "symbol", "jamo", "markup", "space")
+MARK_FLAGS = ("labeler_instruction", "hygiene_fail", "hygiene_mark", "mask_tag")
+HYGIENE_CLASSES = (
+    "char",
+    "symbol",
+    "jamo",
+    "markup",
+    "space",
+    "missing_answer",
+    "link_list",
+    "unpaired_title",
+    "code_damage",
+)
 
 
 def md_docs_problems(d: Path) -> Problems:
@@ -228,9 +238,17 @@ def marks_problems(d: Path) -> Problems:
                 prev = r["id"]
                 del key
                 fl = r["flags"]
+                if (
+                    any(
+                        (r["hygiene"] or {}).get(k)
+                        for k in ("missing_answer", "link_list", "unpaired_title", "code_damage")
+                    )
+                    and "hygiene_fail" not in fl
+                ):
+                    bag.add("marks.hygiene_on_records", "사용 불가 사유에 hygiene_fail 누락")
                 if (r["hygiene"] is not None) and r["unit"] != "record":
                     bag.add("marks.hygiene_on_records", f"{r['id']}: 문서 줄에 hygiene")
-                if ("hygiene_fail" in fl) != bool(r["hygiene"]):
+                if bool({"hygiene_fail", "hygiene_mark"} & set(fl)) != bool(r["hygiene"]):
                     bag.add(
                         "marks.hygiene_on_records",
                         f"{r['id']}: hygiene_fail ⇔ hygiene 이 비지 않음 이 깨짐",

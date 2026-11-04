@@ -556,7 +556,7 @@ D2-0080 ⑫ 「중립 표기 하나로 통일」을 대체합니다(D2-0325 ②)
 
 #### 17.5.1 쪽 정보 — 분류에만 쓰고 지운다(D2-0323 ⑬, D2-0287 ③, D2-0288 ②)
 
-- **판정자 = 변환이 적은 쪽 정보만**(`page_map` 의 label·flags, `blocks[].kind`·`continues_prev`, `page_parts`, `tables`, `figures`). 본문 휴리스틱은 쓰지 않습니다.
+- **판정자 = 변환이 적은 쪽 정보만**(`page_map` 의 label·flags, `blocks[].kind`·`continues_prev`, `page_parts`, `tables`, `figures`). 역할 분류에 본문 휴리스틱은 쓰지 않습니다. H21 그림 이름표만 변환 그림 좌표를 전제로 명시 이름표 꼴을 보조 탐지합니다(§17.29).
 - **쪽 역할**(표시할 역할 = 설정 `clean.page_roles_mark`, 간지는 판정하지 않음). 한 쪽에 하나 — **위에서부터 처음 맞는 것**(조사 스크립트 `work/research/2026-11-01_cleaning/scan_roles.py` 의 순서 그대로 — 감사 CL5; 조사 수치가 이 순서로 잰 값):
   1. `blank` = 쪽 표식·그림 표식·표 태그를 뺀 본문 글자(공백 제외)가 `clean.near_empty_page_chars` 미만.
   2. `toc` = 그 쪽에 kind `toc` 블록이 하나라도 있음.
@@ -595,6 +595,8 @@ D2-0080 ⑫ 「중립 표기 하나로 통일」을 대체합니다(D2-0325 ②)
 
 ### 17.6 중복 제거(`cross`)
 
+H21 보강: `near_dup.guard`가 있으면 아래 Jaccard 조건에 길이 비·최장 비공유 구간·주 사건번호/알려진 법원·선고일 호환을 모두 더한다. 값과 사슬 보호는 §17.29. 없으면 종전 규칙을 유지한다.
+
 - **비교 글**: 정제 산출 본문에서 가상 값·법원식 자리(속성 `surrogate`·`court_masked`)를 고정 글자 하나로 되돌린 글(§17.3.4 — 같은 원문의 두 사본이 가상 값만 달라 갈리지 않게). 정확·근접 중복과 평가 겹침(§17.7)이 모두 이 글로 잼.
 - **정확 중복**: 비교 글의 정규화(NFC·공백 제거) sha256 이 같은 문서끼리 묶음. 후보 = `labels.exclude_reason` 이 없는 문서(제외 문서가 대표가 되어 다른 판까지 빠지지 않게).
 - **근접 중복**(D2-0323 ⑦): 비교 글의 조각 `near_dup.shingle`, MinHash 칸 `near_dup.bands × near_dup.rows` 개(지금 20 × 8 = 160) → LSH 후보 쌍 → **정확 Jaccard ≥ `near_dup.threshold` 인 쌍만 간선** → 연결 성분 = 묶음. 정확 중복 묶음은 대표 하나만 근접 단계에 넣음. **서명 방식**(설계 범위 — 2026-11-02 구현 결정을 계약으로 올림, 규칙 판 이름 `oph-rot-1`): 조각 해시 함수를 칸 수만큼 돌리는 대신 **한 번 훑기**(one-permutation hashing — 조각 해시 하나를 칸 `해시 mod 칸 수` 에 넣고 칸마다 최솟값, Li·Owen·Zhang 2012) + **빈 칸 채우기**(다음 빈 아닌 칸 값을 칸 거리와 함께 빌림 — 회전 채우기, Shrivastava·Li 2014). 칸 수는 **언제나 `bands × rows`**(코드 상수가 아님 — 설정을 25 × 8 로 바꾸면 200 칸). 한 칸이 같을 확률 ≈ Jaccard 라 밴드 식 `1-(1-J^rows)^bands` 는 독립 해시의 식을 **명목값**으로 쓴 것(칸 사이가 완전히 독립은 아님 — 조각 수가 칸 수보다 적은 짧은 글은 빈 칸 채우기 때문에 어긋남이 커짐). 판정은 언제나 정확 Jaccard 검증이라 정밀도는 서명 방식과 무관하고, 서명 방식은 재현율에만 닿음 — 그래서 `marks.json.rules.near_dup` 에 `signature = "oph-rot-1"`·`slots`·조각 해시 이름(`crc32`)을 명목 확률과 함께 적음(읽는 사람이 명목값임을 알도록). 문턱은 조각 정의와 짝이라 measure 에 조각·밴드·행·「정확히 문턱인 쌍의 후보 확률」을 함께 적음(선행 §4.1 — 이름과 재현율을 갈라 보고).
@@ -628,7 +630,8 @@ D2-0080 ⑫ 「중립 표기 하나로 통일」을 대체합니다(D2-0325 ②)
 - **담당**: 정제(이 도구)의 `cross`. 학습 쪽 qa 를 이미 모두 받는 명령이라 새 입력이 없고, 등록만 하고 text 산출이 없는 QA 원천(대화·지시 원천)도 빠짐없이 덮습니다(`clean` 은 text·md 가 있는 원천만 돎).
 - **판정**: 문서와 **같은 게이트 함수**(§17.3.3 의 칸 `char`·`symbol`·`jamo`·`markup`·`space` — 보호 구간도 같음: 코드 울타리·수식 구간·줄머리 목록 들여쓰기)를 기록의 글 칸(질문·지시·보기·답·근거·대화 글·해설)에 그대로 돌림. `jamo` 칸은 `restore_jamo` 원천에서만, `page` 칸은 QA 에 없음. 가림 표지는 게이트 칸이 아니라 따로 셈(기록은 바꾸지 않으므로 — 아래).
 - **글은 고치지 않음**(정답 위치 보존 — 답 구간 좌표·`doc_ref` 가 원천 글을 가리킴): 기록 표시만. 표시 겹 `marks/` 의 기록 줄(`unit = record`)에 `hygiene{<칸>: n}`(걸린 칸만)과 `flags`:
-  - `hygiene_fail` — 게이트 칸 가운데 하나라도 0 이 아님 → **그 기록은 학습에서 제외**(D2-0325 ③ 「표시·제외만」·D2-0327 ⑦ 「우선 모두 제외 — 공백·기호만 걸린 것이 많으면 표본을 보고 다시 정함」(§17.24 ㉲) — 실제로 빼는 일은 혼합·파생이 이 표시를 읽어서, D2-0287 ② (1)).
+  - H21 사람 검토 반영(D2-0349 ④·H21 §0): `qa_policy.mode = mark_minor_exclude_unusable`이면 `char`·`symbol`·`jamo`·`markup`·`space`는 **`hygiene_mark`로 표시만** 한다. 답 없음(`missing_answer`), 링크 목록(`link_list`), 제목과 본문이 문답 짝이 아닌 꼴(`unpaired_title`), 들여쓰기가 통째로 사라진 코드(`code_damage`)는 `hygiene_fail`로 제외한다. 탐지값·제목 꼴은 `clean.qa_policy`에 둔다. 기존 `qa_policy` 없는 산출의 `hygiene_fail`은 종전 제외 뜻을 유지한다. 표시와 제외를 같은 뜻으로 바꾸어 과거 산출을 재해석하지 않는다. 위생 글/답 좌표는 수정하지 않는다. 구체 탐지 한계와 음성 대조는 §17.29.
+
   - `mask_tag` — 글 칸에 대응표(`tables.mask_tag_map`)의 가림 표지(`kind = keep` 줄 제외 — 원천 글)가 있음(문서처럼 바꾸지 않으므로 표지가 남음). 표시만 — 파생이 학습 글을 만들 때 같은 대체 규칙을 쓸지는 파생 계약에서 정함(D2-0327 「나머지 추천대로」 — §17.24).
 - **상류 표시는 다시 판정하지 않음**: ingest 가 이미 단 기록 표시(가려진 질문·잘린 응답·광고 안내문 질문 등 — Q2-132 ②, D2-0287 로 「뺌 — 표시 뒤 혼합」)는 qa 산출에 그대로 있고 혼합이 읽음.
 - **`clean_qa_jsonl`(types 의 초안 타입)과의 관계**: 이 판은 QA 를 다시 쓰는 산출을 내지 않습니다(위생은 표시 겹으로 충분 — 글을 고치지 않으므로 사본이 필요 없음). 그 타입이 약속한 나머지(관련 등급·용도 목록·PII·품질 표시 — types `clean_qa_jsonl` 의 requires)는 이 판의 범위 밖이라 그 타입은 생산자 없는 초안으로 남고, 소비자(파생·벤치)는 지금처럼 `qa_jsonl` + 표시 겹을 읽음(§17.26 영향 도구 — 계획 §P2 의 산출 목록은 조율자가 고침).
@@ -738,7 +741,7 @@ output/prep/clean-marks/<id12>/           # cross — 하나
 {"id": "md:synth/pdf/a.pdf", "attributes": {"pmodel__prep__table_digit_low": [[1203, 1990, 1.0]]}}
 ```
 
-속성 이름(닫힌 목록 — 모두 `pmodel__prep__` 뒤): `reserved_doc` · `reserved_item` · `table_digit_low` · `page_digit_low` · `form_table` · `table_excluded` · `overlap_page` · `spacing_fail_page` · `think` · `ad` · `ad_strong` · `context_dependent` · `short_paragraph` · `surrogate`(가상 값 넣은 자리 — §17.3.4) · `court_masked`(법원식으로 바꾼 자리). 문서 전체에 걸린 표시는 `[[0, len(text), 1.0]]`(Dolma 꼴 — 문서 단위 속성도 구간). 표시가 없는 문서도 줄은 있고 값은 `{}`(정렬 검사 `attributes.sidecar_alignment`).
+속성 이름(닫힌 목록 — 모두 `pmodel__prep__` 뒤): `reserved_doc` · `reserved_item` · `table_digit_low` · `page_digit_low` · `form_table` · `table_excluded` · `overlap_page` · `spacing_fail_page` · `think` · `ad` · `ad_strong` · `context_dependent` · `short_paragraph` · `surrogate`(가상 값 넣은 자리 — §17.3.4) · `court_masked`(법원식으로 바꾼 자리) · `figure_excluded`(H21 그림과 이름표, 소비 뷰 학습 제외). 문서 전체에 걸린 표시는 `[[0, len(text), 1.0]]`(Dolma 꼴 — 문서 단위 속성도 구간). 표시가 없는 문서도 줄은 있고 값은 `{}`(정렬 검사 `attributes.sidecar_alignment`).
 
 #### 17.13.4 `cross` 표시 한 줄(`marks/`)
 
@@ -750,7 +753,7 @@ output/prep/clean-marks/<id12>/           # cross — 하나
  "dup": null, "eval": {"kind": "item", "spans": [{"field": "prompt.question", "start": 0, "end": 88}], "eval_refs": ["9c1e…"]}, "flags": ["labeler_instruction", "hygiene_fail"], "hygiene": {"char": 1}}
 ```
 
-`marks.json` = `{rules{near_dup{…}, eval_overlap{min_chars, citation_doc_count_over, citation_editions, stem_jaccard_min, norm = "norm_win"(§17.7 — 정본 대조 스크립트와 같은 정규화의 이름)}, compare_text{surrogate_placeholder: "U+FFFC"}, qa_hygiene{gate_rule}}, inputs[{role, content_id, source}], counts{…}}`. 줄 칸: `eval.kind` ∈ {`item`, `item_answer`, `passage`} · `flags` ∈ {`labeler_instruction`, `hygiene_fail`, `mask_tag`} · `hygiene` = 기록의 게이트 칸별 남은 수(걸린 칸만, 문서 줄은 null — §17.7.1). 표시가 하나도 없는 문서·기록은 줄이 없음(희소). 소비자는 `inputs` 에 그 산출물이 있는지로 「검사했으나 표시 없음」과 「검사하지 않음」을 가름.
+`marks.json` = `{rules{near_dup{…}, eval_overlap{min_chars, citation_doc_count_over, citation_editions, stem_jaccard_min, norm = "norm_win"(§17.7 — 정본 대조 스크립트와 같은 정규화의 이름)}, compare_text{surrogate_placeholder: "U+FFFC"}, qa_hygiene{gate_rule}}, inputs[{role, content_id, source}], counts{…}}`. 줄 칸: `eval.kind` ∈ {`item`, `item_answer`, `passage`} · `flags` ∈ {`labeler_instruction`, `hygiene_fail`, `hygiene_mark`, `mask_tag`} · `hygiene` = 기록의 게이트 칸별 남은 수(걸린 칸만, 문서 줄은 null — §17.7.1). 표시가 하나도 없는 문서·기록은 줄이 없음(희소). 소비자는 `inputs` 에 그 산출물이 있는지로 「검사했으나 표시 없음」과 「검사하지 않음」을 가름.
 
 ### 17.14 precheck · postcheck · 오류
 
@@ -1298,6 +1301,24 @@ output/prep/clean-marks/<id12>/           # cross — 하나
 | ⑨ | 학습 QA 만 있는 원천(열)의 `source_rules` 가 비어 `cross` 가 조용히 빈 규칙을 씀 | 열 원천 항목을 설정에 둠(`math: latex` 셋 — ㉠ 실측), `cross` precheck 가 항목 없음을 잡음(`edition` 은 묻지 않음) | §17.12·§17.14·PR-58, clean.yaml |
 | ⑩ | 정제 33 run 이 모두 배선돼 승인 안 된 입력 하나가 단계 전체를 막음 | 원천 묶음 스위치 `clean.open_groups.<묶음>` 을 `enabled_by` 로 — 저장소 값은 `law` 만 true(입력이 모두 승인된 묶음), `police_docs` 는 쪽 숫자 승인 뒤 | §17.20·PR-59, clean.yaml, recipe.yaml |
 
+### 17.29 H21 검토 반영과 다음 계약 초안 (2026-11-04)
+
+이번에 확정된 몫은 문답 위생 표시 전환·그림과 이름표 제외·근접 중복의 오삭제 보강이다. 아래 광고·표·쪽 이음 행은 H21 시점 **초안 기록**이며 H22의 D2-0354·0355와 §19가 현재 규칙이다. 일반 구현이 끝나면 H21 보고 후 멈춘다.
+
+| 축 | 이번 계약/초안 | 설정과 검증 |
+|---|---|---|
+| 문답 위생(확정) | 위생5칸은 관측 `hygiene_mark`, 사용 불가4꼴만 `hygiene_fail`. 구조화 선택/boolean 답과 assistant 대화·선호 응답도 답으로 인정. 옛 fail 해석 유지 | `clean.qa_policy`; 실제 원천100건에서16·81·96만 제외, 글은 불변. 포맷 손실 코드 탐지는 전체 들여쓰기 소실에 한정하고 설명 속 일부 오류는 관측으로 남김 |
+| 그림+이름표(확정) | 변환 `figures`/figure 블록과 같은 쪽의 인접 caption, 명시적 그림 번호 이름표를 `figure_excluded`에 표시. 표 이름표·일반적인 그림 참조 문장은 남김. 원문은 남기고 derive/mix의 학습 뷰에서 같은 구간 제외 | `clean.figure_policy`; 원천 좌표를 위생 편집 닻으로 옮김. blocks 없는 HWP도 그림 좌표와 명시 이름표 사용. 변환이 놓친 그림/이름표·비정형 캡션 회수는 보장하지 않음 |
+| 근접 중복(보강) | 기존 Jaccard와 **길이 비≥설정**, **대칭 정렬 최장 비공유 구간≤설정**. 법률 원천에서는 주 사건번호 집합 동일, 둘 다 알려진 법원/선고일 충돌 없음. 주 사건번호가 없으면 근접 합병 보류. 본문 인용 사건번호 집합을 신원으로 쓰지 않음 | `clean.near_dup.guard`; `length_ratio_min=0.95`, `max_unmatched_chars=80`, `legal_sources`, `component_max_docs=32`. 표본100/사람27을 나누고9음성쌍 전부 보존. 문턱 탐색에 쓴 개발 자료라는 한계 별도 |
+| 근접 사슬(보강) | 합병 전 서로 다른 두 성분의 **모든 구성원 쌍**이 보강 조건을 만족해야 함. 32대표 초과 합병은 보류. 거절 후보를 UnionFind에 미리 넣지 않음 | 사후 검사도 표본 묶음 전체의 보강 조건 재검사. 정확 중복으로 접힌 동일 본문 사본은 기존 처리 유지. 대형 버킷 후보 누락의 기존 한계는 그대로 |
+| 광고(열린 초안) | 기존 신호에 상품·구매 유도·연락처·SEO·덤프·반복 신호와 로컬 소형 분류기를 비교. 소형 분류기+추가 사람 검증을 추천, 실제 제외기로는 아직 미적용 | Q2-143. 모델을 택하면 파일SHA·정규화·학습 라벨/버전·CPU 추론 고정, 개발/검증 분리 |
+| 표(열린 초안) | (가) GFM+영역 표시, (나) CPT에서 표 제외하고 SFT/평가 선택용 표시는 보존, (다) 현재 글자 유지. 불규칙/병합을 임의 격자로 추정하지 않음 | Q2-144, 실제33원천 표본의 표 글자·고정 토큰 손실/변환 실패 원인. 시행 전 결정 필요 |
+| 쪽 이음(열린 초안) | 평가 문서를 제외한 낱말 사전으로 비교. 55/60=91.7%로95% 목표 미달. 기존 공백 한 칸 유지, 고정판 형태소/문맥 비교 및 추가 사람 정답을 추천 | Q2-145. 사전 해시/입력·오류5개 번호 보존. 사람 직접 확인3건과 나머지 지시서 수용 정답57건 구분 |
+
+`flags`의 새 `hygiene_mark`는 관측만이다. `hygiene`는 위생5칸과 사용 불가4칸의 양수 개수이고 `hygiene_fail 또는 hygiene_mark ⇔ hygiene 비지 않음`이다. 사용 불가 칸이 있으면 fail이 필수라 minor 표시로 위조할 수 없다. `qa_policy` 없는 옛 산출은 기존 의미로 검사한다. 새 속성은 `figure_excluded` 하나, 학습 제외 구간에 합집합으로 적용한다. 레시피는 clean에 figure_policy, cross에 qa_policy를 배선하며 null 기본값을 숨은 운영 기준으로 쓰지 않는다.
+
+검토 정답 고정값은 `tools/prep/tests/fixtures/h21_review_labels.json`의 문서ID·번호·판정·출처뿐이다. 실제 기출 본문을 고정값으로 쓰지 않는다. 사람 확인 없는 광고154·표30 등을 사람 정답으로 승격하지 않는다. 역할 분리는 위임 없이 조사/실측 → 계약 → 구현 → 별도 시험/감사 산출로 기록한다.
+
 ## 18. 구현 절(판 2, 2026-11-02 — 구현 A) — 계약 문안은 위 §17 그대로, 이 절은 구현이 정한 것·v1 대조·계약과 어긋난 곳
 
 **코드 지도**(`tools/prep/src/pmodel_prep/`): `params.py`(파라미터 한 모델 `PrepParams` — 두 명령 공용, 명령별 필수 키 `REQUIRED`) · `tables.py`(대응표 읽기·형식·해시) · `buf.py`(닻이 달린 본문 — 글을 바꿔도 쪽 경계·표 구간·가상 값 자리가 따라옴) · `hygiene.py`(위생 2~12 와 게이트) · `surrogate.py`(가상 값 `surr-2`) · `tableconv.py`(HTML·괘선 표 → GFM) · `pages.py`(쪽 정보) · `srules.py`(원천별 줄 규칙·수식·생각 구간·광고 셈) · `regmod.py`(보존 목록) · `docclean.py`(문서 하나) · `clean.py`(스트리밍·샤드·재개·작업자) · `post.py`(clean 종료 검사) · `evalmatch.py`·`dedup.py`·`cross.py`·`cross_run.py`·`post_cross.py`(cross) · `devtools.py`(`pairs`·`adsample`·`removed`) · `typechecks.py`·`typechecks2.py`(경계 검사) · `measures.py`.
@@ -1321,3 +1342,27 @@ output/prep/clean-marks/<id12>/           # cross — 하나
 **계약과 이름·모양이 다른 곳(spine 제약 때문 — 보고 참조, 2026-11-02 계약에 올림 §17.28 ⑤ — 지금은 다르지 않음)**: cross 입력 역할 `clean` → **`cleans`**(산출 역할 `clean` 과 겹치면 spine 이 parent 를 못 풀어 도구 선언이 거부됨) · `qa` 는 두 명령 모두 `many = true`(spine 의 run 계획이 같은 역할 이름의 마지막 선언만 읽음 — clean 은 한 줄짜리 목록).
 
 **검증**: dev 시험 `tools/prep/tests/test_prep_v2_dev.py`(순수 함수 + 합성 종단 44건: 결정성·재개·샤드/작업자 무관·게이트 멈춤·regroup·해설·md 쪽 속성·표 숫자·cross 정확/근접/평가/위생·dev 명령). 실데이터는 읽기만: ingest 텍스트 21 원천 × 앞 샤드와 변환 6 원천의 정제 함수를 돌려 크래시 0·게이트 실패는 모르는 엔터티 꼴(`&c;`·`&agr;`)뿐임을 확인(산출물은 쓰지 않음). → 계약 §17.28 ② 의 `entity_keep.tsv` 로 고칠 자리가 생김.
+
+## 19. H22 계약 — 사람 결정 D2-0354·0355 (2026-11-04)
+
+수정 결정0355가 우선한다. 한국어 웹은 등록 산출·sources.use를 유지하고 정제와 혼합에서 학습 제외한다. 광고 분류기/600건 보강/새 사람 확인 목록은 만들지 않는다. 기존 광고 표시만 남은 웹 원천에 유지한다. 전체 실행/승인/local값/커밋 없음. 근접20쌍은 에이전트 판정만이며 사람 확인 없음.
+
+### 19.1 표의 CPT 정책
+
+`clean.table_rules.cpt_by_outcome`은 기존 결과8종(`html_gfm`, `single_cell_unwrapped`, `nested_flattened`, `nested_excluded`, `form_table`, `box_gfm`, `box_flattened`, `box_kept`)의 완전한 keep/exclude 표다. 기본 keep=html_gfm·box_gfm·form_table(격자 GFM), 나머지는 exclude. 설정 표는 결과 이름만 알고 원천을 하드코딩하지 않는다. 한 칸 풀기도 기본 제외이며 운영값으로 바꿀 수 있다. 제외한 결과의 **변환 뒤 본문** 구간을 `table_cpt_excluded` 속성으로, 기존 위생 편집 뒤에도 닻으로 따라가게 한다. 글 자체는 남겨 SFT/평가용으로 열 수 있게 한다. mix는 train 뷰에서 그 구간을 합집합 제외하고 원문/평가 뷰는 보존한다. legacy policy 없는 산출은 기존 동작/키를 유지한다. H22에서 유효한 GFM 서식표는 기존 form_table 속성만으로 일괄 제외하지 않도록 명시 policy가 있는 소비 뷰에서 처리한다(legacy form_table 제외는 그대로).
+
+### 19.2 쪽 경계 빈도 사전
+
+`page_join` 선택 파라미터는 `{dictionary:{path,sha256}, min_frequency, min_log_score}`이다. 기본 설정 min_frequency=5, min_log_score=4(H21 55/60 후보). 단어 사전은 정규화 NFC 한국어 연속2~24글자의 빈도 TSV(`word\tcount`, 코드포인트 정렬, LF), 헤더 주석 `# total_tokens=N`. 설정의 SHA256을 검증하고 누락·해시불일치·중복/정렬/형식 오류는 실행 전 input_invalid로 거부한다. 원천 승인 manifest·train=allow와 평가 전용 원천/평가60문서 제외를 확인한 결정적 생성 CLI `python -I -m pmodel_prep build-join-dictionary --params ... --destination ...`를 제공한다. params JSON은 `{inputs:[승인 산출 절대경로], exclude_ids:[문서ID]}`이며 변경된 승인 입력·동일 출력 바이트의 재생성은 파일을 다시 쓰지 않는 no-op로 허용하고, 다른 바이트로 기존 파일을 덮는 것은 거부한다. 출력 옆 provenance JSON에는 입력 content_id·manifest SHA·문서수·사전 SHA·규칙판을 남긴다. 2026 평가 원천은 읽지 않는다. 임의 corpus 경로를 승인 입력인 것처럼 받지 않는다.
+
+변환 `continues_prev=true` 경계이며 좌우 모두 한글일 때만 낱말 빈도를 비교한다. 마지막/처음 연속한글을 l/r이라 하면 붙임 조건은 count(l+r)≥min_frequency AND log((count(l+r)+1)*total_tokens/((count(l)+1)*(count(r)+1)))≥min_log_score이다. 그때 공백을 넣지 않고, 그 밖에는 기존 공백 한 칸. 표/그림 블록 경계는 합치지 않는다. 사전은 평가 문서 자체를 빼서 만들고 정답60건의 판정/이유를 넣지 않는다. 일반 문장 내부의 띄어쓰기는 바꾸지 않는다. 기존 page_join 없는 동작·판1 키는 불변이다. 기존 쪽 닻/표/그림 속성 좌표는 계속 맞아야 한다.
+
+### 19.3 한국어 웹 학습 제외
+
+`clean.source_enabled.hf_fineweb2_kor=false`를 clean run enabled_by와 파라미터 train_enabled 양쪽에 배선한다. public_web 묶음 스위치도 함께 지켜야 한다(기존 묶음 스위치를 우회하지 않음). cross 소비 목록에서도 해당 참조를 명시 제거한다(비교 실험에서 clean/mix 설정을 바꿀 때 이 참조도 명시 재추가). 직접 도구 검증은 산출을 보존하고 excluded_from_train 표시를 내며, 정식 pmodel 직접 지정은 꺼진 run을 거부한다. `mix.excluded_sources`를 실제 혼합 파라미터로 배선하고 이전 clean/derive 산출을 넣어도 source명으로 학습 유입을 막는다. 등록 단계와 다른 웹 원천은 그대로. 나중 비교 실험에서는 두 설정을 명시적으로 바꿔 켤 수 있다.
+
+### 19.4 검증 기준
+
+구현자와 별도 시험 담당. 표 GFM 포함·실패 구간만 CPT 제외/평가 보존, 다중 편집 좌표, 사전 해시/결정성/평가 입력 차단, 경계 붙임/띄움과 비연속 경계 음성, 한국어 웹 직접 지정/혼합 차단·등록 상태 불변을 확인한다. 보존60 정답 ≥55/60(목표57/60); 신규 사람 확인 없음. 기존 다름9쌍은 유지하고 후보1867 재확인. 승인별칭88/상류상태/판1 키 불변. 실제 표본과 잘못된 정책 음성 대조·사후 검사를 기록한다.
+
+H22 사전 보충: 입력 권리 train=allow인 승인6원천만 사용하며 KCI의 poc_only는 이 생성기에서 확대 해석하지 않아 제외했다. 기존 평가60에 해당하는10문서ID를 뺀다. 사전 크기를 줄이기 위해 최소빈도5 이상 단어와 그 단어를 나눈 좌우 부분 중 원래 사전에 있던 단어를 모두 보존한다. 보존 단어의 빈도와 원래 total_tokens는 그대로라 min_frequency≥5에서 전체 사전과 같은 판정을 낸다. 생성 최소빈도보다 낮은 정책은 거부한다. 이것은 전체 사전의 임의 상위빈도 절단이 아니다.

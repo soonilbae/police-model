@@ -120,6 +120,8 @@ def parents_of(params: MixParams) -> list[dict[str, str]]:
 
 def body_and_key(params: MixParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
     p = params.model_dump(mode="json")
+    if not params.excluded_sources:
+        p.pop("excluded_sources")
     if params.marks is None:
         p.pop("marks")
     if not params.exclude_surrogate:

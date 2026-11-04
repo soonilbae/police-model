@@ -178,6 +178,7 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
                 "bands": p.near_dup.bands if p.near_dup else None,
                 "rows": p.near_dup.rows if p.near_dup else None,
                 "threshold": p.near_dup.threshold if p.near_dup else None,
+                "guard": p.near_dup.guard.model_dump() if p.near_dup and p.near_dup.guard else None,
                 "exact_threshold_candidate_prob": round(_cand_prob(p), 4),
                 "signature": DD.SIGNATURE_NAME,
                 "slots": (p.near_dup.bands * p.near_dup.rows) if p.near_dup else None,
@@ -195,7 +196,10 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
                 "norm": "norm_win",
             },
             "compare_text": {"surrogate_placeholder": "U+FFFC"},
-            "qa_hygiene": {"gate_rule": "tag-2 + hygiene gate(char·symbol·jamo·markup·space)"},
+            "qa_hygiene": {
+                "gate_rule": "tag-2 + hygiene gate(char·symbol·jamo·markup·space)",
+                "policy": p.qa_policy.model_dump() if p.qa_policy else None,
+            },
         },
         "inputs": inputs,
         "counts": {

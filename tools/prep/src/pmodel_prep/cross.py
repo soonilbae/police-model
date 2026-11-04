@@ -24,6 +24,7 @@ from . import dedup as DD
 from . import evalmatch as EM
 from . import hygiene as H
 from . import outread
+from . import qahygiene as QH
 from . import srules as SR
 from .checks import Ctx, InputArt
 from .params import PrepParams, SourceRule
@@ -32,7 +33,7 @@ from .surrogate import Surrogator
 from .tables import TableSet
 
 P_PART = 32
-GATE_QA = ("char", "symbol", "jamo", "markup", "space")
+GATE_QA = QH.MINOR + QH.UNUSABLE
 _MASK = re.compile(r"<([A-Z][A-Z0-9_]*)>")
 PRIORITY_DEFAULT = 99
 
@@ -330,18 +331,13 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                 cx = cp.gate_ctx(src)
                 rule = cx.rule
                 fields = qa_fields(rec)
-                hy: Counter[str] = Counter()
+                hy = QH.counts(rec, fields, cx, p.qa_policy)
                 mask = False
                 for _path, text in fields:
-                    g = H.gate(text, cx, jamo_unrestored=False)
-                    for cls in GATE_QA:
-                        hy[cls] += g.items.get(cls, 0)
                     if not mask:
                         mask = any(m.group(1) in mask_tags for m in _MASK.finditer(text))
-                flags: list[str] = []
-                fail = sum(hy.values()) > 0
-                if fail:
-                    flags.append("hygiene_fail")
+                flags = QH.flags(hy, p.qa_policy)
+                fail = "hygiene_fail" in flags
                 if mask:
                     flags.append("mask_tag")
                     st["mask_tag"] += 1
@@ -392,7 +388,7 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                             "dup": None,
                             "eval": None,
                             "flags": sorted(flags),
-                            "hygiene": {k: v for k, v in sorted(hy.items()) if v} if fail else None,
+                            "hygiene": {k: v for k, v in sorted(hy.items()) if v} or None,
                         }
                     )
                     if len(rows) >= 50000:
@@ -411,11 +407,11 @@ class DocStore:
 
     def __init__(self, cp: CrossPrep, loc: DocLoc, shards: int = 4) -> None:
         self.cp, self.loc = cp, loc
-        self.cache: OrderedDict[tuple[int, str], list[tuple[str, str]]] = OrderedDict()
+        self.cache: OrderedDict[tuple[int, str], list[tuple[Any, ...]]] = OrderedDict()
         self.max = shards
         self.sets: OrderedDict[int, frozenset[int]] = OrderedDict()
 
-    def _shard(self, ci: int, sn: str) -> list[tuple[str, str]]:
+    def _shard(self, ci: int, sn: str) -> list[tuple[Any, ...]]:
         k = (ci, sn)
         if k in self.cache:
             self.cache.move_to_end(k)
@@ -427,7 +423,14 @@ class DocStore:
                 for kk in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
                 for x in attrs.get(kk, [])
             ]
-            out.append((rec["id"], DD.shingle_text(DD.compare_text(rec["text"], spans))))
+            out.append(
+                (
+                    rec["id"],
+                    DD.shingle_text(DD.compare_text(rec["text"], spans)),
+                    DD.legal_identity(rec["text"], rec.get("metadata") or {}),
+                    rec["source"],
+                )
+            )
         self.cache[k] = out
         while len(self.cache) > self.max:
             self.cache.popitem(last=False)
@@ -436,6 +439,14 @@ class DocStore:
     def norm(self, idx: int) -> str:
         ci, sn, ln = self.loc.locate(idx)
         return self._shard(ci, sn)[ln][1]
+
+    def guarded(self, a: int, b: int) -> bool:
+        rows = []
+        for idx in (a, b):
+            ci, sn, ln = self.loc.locate(idx)
+            rows.append(self._shard(ci, sn)[ln])
+        x, y = rows
+        return DD.guard_pair(x[1], y[1], x[2], y[2], x[3], y[3], self.cp.p.near_dup.guard)
 
     def shingles(self, idx: int) -> frozenset[int]:
         s = self.sets.get(idx)
@@ -524,6 +535,7 @@ def phase_dedup(cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int) -> dict[str, 
     best_j: dict[int, float] = {}
     sample_pairs: list[tuple[str, int, int, float]] = []
     need_info: set[int] = set()
+    components: dict[int, set[int]] = {}
     for k in range(P_PART):
         seen: set[tuple[int, int]] = set()
         for a, b in read_rows(wd / "D" / f"pairs_{k:03d}.jsonl"):
@@ -532,7 +544,23 @@ def phase_dedup(cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int) -> dict[str, 
         for a, b in sorted(seen, key=lambda ab: (loc.locate(ab[0])[:2], loc.locate(ab[1])[:2], ab)):
             jac = DD.jaccard(store.shingles(a), store.shingles(b))
             if jac >= nd.threshold:
+                if nd.guard is not None:
+                    ra = uf.find(a) if a in uf.p else a
+                    rb = uf.find(b) if b in uf.p else b
+                    ga = components.get(ra, {a})
+                    gb = components.get(rb, {b})
+                    if ga != gb and (
+                        len(ga | gb) > nd.guard.component_max_docs
+                        or any(not store.guarded(x, y) for x in ga for y in gb)
+                    ):
+                        st["near_guard_rejected"] += 1
+                        continue
+                    combined = ga | gb
                 uf.union(a, b)
+                if nd.guard is not None:
+                    components.pop(ra, None)
+                    components.pop(rb, None)
+                    components[uf.find(a)] = combined
                 st["near_verified"] += 1
                 for x in (a, b):
                     best_j[x] = max(best_j.get(x, 0.0), jac)
@@ -692,8 +720,7 @@ def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
                         # 자기 정본 행은 위에서 처리. 다른 정본 문서가 같은
                         # 평가 segment 의 [a,b)를 덮으면 processed/QA 도 인용.
                         cited = any(
-                            d is not r and d[2] <= ea_ and d[3] >= eb_
-                            for d in canonical_rows
+                            d is not r and d[2] <= ea_ and d[3] >= eb_ for d in canonical_rows
                         )
                     if not cited:
                         cover = {d[4] for d in docs_rows if d[2] <= ea_ and d[3] >= eb_}

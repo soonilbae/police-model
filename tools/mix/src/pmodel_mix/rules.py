@@ -29,9 +29,15 @@ def plain_render(rec: Mapping[str, Any]) -> str:
 
 
 def corpus_drop(
-    rec: Mapping[str, Any], allowed: Iterable[str], exclude_doc: set[str]
+    rec: Mapping[str, Any],
+    allowed: Iterable[str],
+    exclude_doc: set[str],
+    *,
+    excluded_sources: Iterable[str] = (),
 ) -> str | None:
     """문서 하나의 거름 사유(넣으면 None) — 순서: 제외 라벨 → doc_role → 시점 분리 보존 문서(exclude_doc)."""
+    if rec.get("source") in set(excluded_sources):
+        return "excluded_upstream"
     if (rec.get("labels") or {}).get("exclude_reason") is not None:
         return "excluded_upstream"
     if (rec.get("metadata") or {}).get("doc_role", "corpus") not in set(allowed):
@@ -49,11 +55,14 @@ def derived_drop_kind(
     exclude_item: set[tuple[str, Any]],
     src_role: str,
     allowed: Iterable[str],
+    excluded_sources: Iterable[str] = (),
 ) -> tuple[str | None, str | None]:
     """과제 레코드 하나의 (거름 사유, 차단 적중 종류) — 순서: 원천 문서 doc_role → 보존 단위(registered_unit) → 차단목록(blocklist).
 
     적중 종류는 사유가 `blocklist` 일 때만(`BLOCK_KIND_ORDER` 안), 아니면 None."""
     meta = rec["meta"]
+    if rec.get("source") in set(excluded_sources) or meta.get("source") in set(excluded_sources):
+        return "excluded_upstream", None
     if src_role not in set(allowed):
         return "doc_role", None
     if (
@@ -75,6 +84,7 @@ def derived_drop(
     exclude_item: set[tuple[str, Any]],
     src_role: str,
     allowed: Iterable[str],
+    excluded_sources: Iterable[str] = (),
 ) -> str | None:
     """과제 레코드 하나의 거름 사유(넣으면 None) — 적중 종류가 필요하면 `derived_drop_kind`."""
     return derived_drop_kind(
@@ -84,6 +94,7 @@ def derived_drop(
         exclude_item=exclude_item,
         src_role=src_role,
         allowed=allowed,
+        excluded_sources=excluded_sources,
     )[0]
 
 

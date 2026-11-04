@@ -21,7 +21,7 @@ precheck = "pmodel_prep.checks:precheck"
 postcheck = "pmodel_prep.post:postcheck"
 params_model = "pmodel_prep.params:PrepParams"
 commands = ["clean", "cross"]
-dev_commands = ["postcheck", "toolspec", "pairs", "adsample", "removed"]
+dev_commands = ["postcheck", "toolspec", "pairs", "adsample", "removed", "build-join-dictionary"]
 network = false
 cache_ignore = ["log_level", "num_workers", "max_rss_mb", "full_run_approval"]
 
@@ -146,6 +146,11 @@ items = [
 ]
 
 [parameters]
+page_join = { type = "object", required = false, nullable = true, doc = "쪽 경계 빈도 사전/문턱(config clean.page_join)" }
+train_enabled = { type = "bool", required = false, nullable = true, doc = "원천 학습 포함(config clean.source_enabled.<원천>)" }
+group_enabled = { type = "bool", required = false, nullable = true, doc = "원천 묶음 스위치. false이면 도구 직접 실행도 거부" }
+figure_policy = { type = "object", required = false, nullable = true, doc = "그림과 이름표 제외 표시(config clean.figure_policy)" }
+qa_policy = { type = "object", required = false, nullable = true, doc = "학습 QA 위생 표시/사용 불가 제외(config clean.qa_policy)" }
 text = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 ingest text_jsonl 산출물(원천 하나) — text·md 가운데 정확히 하나(clean)" }
 md = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제할 변환 md_docs 산출물(pdf2md·hwp2md) — text·md 가운데 정확히 하나(clean)" }
 qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "clean: 같은 원천의 qa_jsonl(해설·보존 record 단위가 부를 때만 — 참조 하나); cross: 학습 쪽 qa_jsonl 여럿(참조 목록)" }
@@ -245,7 +250,7 @@ names = [
   "prep.eval_overlap_docs",         # {item, item_answer, passage} — 평가 문항과 겹친 학습 문서 수
   "prep.eval_overlap_spans",        # {citation_under_80, citation_80_plus, passage} — 겹친 구간 수(원천 인용은 여기서만 셈)
   "prep.eval_overlap_stem_jaccard", # 줄기 5-그램 Jaccard 분포(사분위·0.1 칸 히스토그램 — 값 확인용)
-  "prep.qa_hygiene_records",        # {char, symbol, jamo, markup, space, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수
+  "prep.qa_hygiene_records",        # {char, symbol, jamo, markup, space, missing_answer, link_list, unpaired_title, code_damage, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수
   "prep.labeler_instruction_records",  # 라벨러 작성 지침으로 표시한 QA 기록 수
   "prep.ad_repeated_lines_docs",    # 원천 안 문서 사이 반복 줄 분포(웹 원천)
   "prep.sample",                    # {limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행

@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -18,8 +17,8 @@ from . import checks
 from . import cross as CX
 from . import dedup as DD
 from . import evalmatch as EM
-from . import hygiene as H
 from . import measures as MS
+from . import qahygiene as QH
 from ._vendor import manifest as M
 from .shards import iter_shards, read_jsonl_zst, shard_paths
 from .typechecks import Bag, Problems
@@ -209,6 +208,7 @@ def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> No
     for r in pick:
         wanted |= by_cluster.get(r["dup"]["cluster"], set())
     texts: dict[str, frozenset[int]] = {}
+    identities: dict[str, tuple[Any, ...]] = {}
     for a in cp.cleans:
         for rec, attrs in __import__("pmodel_prep.outread", fromlist=["iter_out"]).iter_out(a.dir):
             if rec["id"] in wanted:
@@ -217,9 +217,25 @@ def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> No
                     for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
                     for x in attrs.get(k, [])
                 ]
-                texts[rec["id"]] = DD.shingle_set64(
-                    DD.shingle_text(DD.compare_text(rec["text"], spans))
+                norm = DD.shingle_text(DD.compare_text(rec["text"], spans))
+                texts[rec["id"]] = DD.shingle_set64(norm)
+                identities[rec["id"]] = (
+                    norm,
+                    DD.legal_identity(rec["text"], rec.get("metadata") or {}),
+                    rec["source"],
                 )
+    if nd.guard is not None:
+        clusters = {r["dup"]["cluster"] for r in pick}
+        for cluster in clusters:
+            members = sorted(by_cluster[cluster] & identities.keys())
+            # 정확 중복으로 접힌 구성원은 같은 정규화 본문일 때 별도 서지 추정을 하지 않는다.
+            unique = list({identities[i][0]: identities[i] for i in members}.values())
+            if len(unique) > nd.guard.component_max_docs or any(
+                not DD.guard_pair(a[0], b[0], a[1], b[1], a[2], b[2], nd.guard)
+                for n, a in enumerate(unique)
+                for b in unique[n + 1 :]
+            ):
+                bag.add("prep.near_dup_verified", "근접 묶음의 전체 구성원 보강 조건 불일치")
     for r in pick:
         mine = texts.get(r["id"])
         if mine is None:
@@ -336,24 +352,26 @@ def _qa_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
                 n_un += 1
             src = str(rec.get("source") or "")
             cx = cp.gate_ctx(src)
-            hy: Counter[str] = Counter()
+            hy = QH.counts(rec, CX.qa_fields(rec), cx, getattr(cp.p, "qa_policy", None))
             mask = False
             for _p, text in CX.qa_fields(rec):
-                g = H.gate(text, cx, jamo_unrestored=False)
-                for cls in CX.GATE_QA:
-                    hy[cls] += g.items.get(cls, 0)
                 mask = mask or any(
                     m.group(1) in mask_tags for m in re.finditer(r"<([A-Z][A-Z0-9_]*)>", text)
                 )
-            fail = sum(hy.values()) > 0
+            expected = set(QH.flags(hy, getattr(cp.p, "qa_policy", None)))
+            fail = "hygiene_fail" in expected
             got = marked.get(rec["id"])
             gflags = set((got or {}).get("flags") or [])
-            if ("hygiene_fail" in gflags) != fail or ("mask_tag" in gflags) != mask:
+            if (gflags & {"hygiene_fail", "hygiene_mark"}) != expected or (
+                "mask_tag" in gflags
+            ) != mask:
                 bag.add(
                     "prep.qa_hygiene_rule",
                     f"{rec['id']}: 표시 flags {sorted(gflags)} ≠ 다시 유도(hygiene_fail={fail}, mask_tag={mask})",
                 )
-            elif fail and (got or {}).get("hygiene") != {k: v for k, v in sorted(hy.items()) if v}:
+            elif expected and (got or {}).get("hygiene") != {
+                k: v for k, v in sorted(hy.items()) if v
+            }:
                 bag.add("prep.qa_hygiene_rule", f"{rec['id']}: hygiene 칸별 수가 다시 유도와 다름")
     _ = hashlib
 

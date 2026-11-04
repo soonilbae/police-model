@@ -1031,6 +1031,7 @@ stages:
           text: "art://ingest/law-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1057,6 +1058,7 @@ stages:
           text: "art://ingest/precedent-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1083,6 +1085,7 @@ stages:
           text: "art://ingest/admrul-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1110,6 +1113,7 @@ stages:
           qa: ["art://ingest/aihub-019-qa@approved"]            # 보존 record 단위 지문 문서 표시
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1137,6 +1141,7 @@ stages:
           qa: ["art://ingest/aihub-115-qa@approved"]            # 보존 record 단위 지문 문서 표시·해설 문서(commentary_from_qa)
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1163,6 +1168,7 @@ stages:
           text: "art://ingest/aihub-121-corpus-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1190,6 +1196,7 @@ stages:
           text: "art://ingest/aihub-admin-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1216,6 +1223,7 @@ stages:
           text: "art://ingest/aihub-assembly-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1242,6 +1250,7 @@ stages:
           text: "art://ingest/aihub-books-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1268,6 +1277,7 @@ stages:
           text: "art://ingest/aihub-civil-complaint-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1294,6 +1304,7 @@ stages:
           text: "art://ingest/aihub-civil-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1321,6 +1332,7 @@ stages:
           qa: ["art://ingest/aihub-criminal-qa@approved"]            # 보존 record 단위 지문 문서 표시
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1347,6 +1359,7 @@ stages:
           text: "art://ingest/aihub-gutenberg-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1374,6 +1387,7 @@ stages:
           qa: ["art://ingest/aihub-mrc016-qa@approved"]            # 보존 record 단위 지문 문서 표시
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1400,6 +1414,7 @@ stages:
           text: "art://ingest/aihub-mrc151-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1426,6 +1441,7 @@ stages:
           text: "art://ingest/aihub-national-archives-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1452,6 +1468,7 @@ stages:
           text: "art://ingest/aihub-news-mrc-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1478,6 +1495,7 @@ stages:
           text: "art://ingest/aihub-pes2o-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1504,6 +1522,7 @@ stages:
           text: "art://ingest/aihub-public-complaint-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1530,6 +1549,7 @@ stages:
           text: "art://ingest/aihub-rag-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1556,6 +1576,7 @@ stages:
           text: "art://ingest/aihub-summary-report-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1582,6 +1603,7 @@ stages:
           text: "art://ingest/aihub-tech-multisession-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1608,6 +1630,7 @@ stages:
           text: "art://ingest/hf-dolly15k-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1634,6 +1657,7 @@ stages:
           text: "art://ingest/hf-finemath-4plus-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1660,6 +1684,7 @@ stages:
           text: "art://ingest/hf-fineweb-edu-10bt-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1681,17 +1706,20 @@ stages:
         outputs:
           clean: hf-fineweb-edu-10bt-clean
       - id: hf_fineweb2_kor
-        enabled_by: clean.open_groups.public_web   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_fineweb2_kor)는 ingest 몫
+        enabled_by: clean.source_enabled.hf_fineweb2_kor   # 원천 묶음 스위치(prep.md §17.20) — 원천 켜기(sources.use.hf_fineweb2_kor)는 ingest 몫
         consumes:
           text: "art://ingest/hf-fineweb2-kor-text@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
           page_roles_mark: clean.page_roles_mark
           near_empty_page_chars: clean.near_empty_page_chars
           source_rule: clean.source_rules.hf_fineweb2_kor
+          train_enabled: clean.source_enabled.hf_fineweb2_kor
+          group_enabled: clean.open_groups.public_web
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
           box_tables: clean.box_tables
@@ -1713,6 +1741,8 @@ stages:
           digits: "art://pdf2md/kci-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1740,6 +1770,8 @@ stages:
           digits: "art://pdf2md/police-manual-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1767,6 +1799,8 @@ stages:
           digits: "art://pdf2md/police-textbook-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1794,6 +1828,8 @@ stages:
           digits: "art://pdf2md/police-investigation-textbook-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1821,6 +1857,8 @@ stages:
           digits: "art://pdf2md/police-offense-directive-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1848,6 +1886,8 @@ stages:
           digits: "art://pdf2md/police-journal-digits@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1874,6 +1914,8 @@ stages:
           md: "art://hwp2md/admrul-hwp-md@approved"
           registry: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
+          page_join: clean.page_join
+          figure_policy: clean.figure_policy
           hygiene: clean.hygiene
           tables: clean.tables
           table_rules: clean.table_rules
@@ -1928,7 +1970,6 @@ stages:
             - "art://prep/hf-dolly15k-clean@approved"
             - "art://prep/hf-finemath-4plus-clean@approved"
             - "art://prep/hf-fineweb-edu-10bt-clean@approved"
-            - "art://prep/hf-fineweb2-kor-clean@approved"
             - "art://prep/kci-md-clean@approved"
             - "art://prep/police-manual-md-clean@approved"
             - "art://prep/police-textbook-md-clean@approved"
@@ -1976,6 +2017,7 @@ stages:
             - "art://ingest/bench-kmmlu-pro-qa@approved"
             - "art://ingest/bench-koifeval-qa@approved"
         params_from_config:
+          qa_policy: clean.qa_policy
           hygiene: clean.hygiene                          # 학습 QA 위생의 같은 게이트(§17.7.1)
           tables: clean.tables                            # 게이트 표·mask_tag_map(기록 표시 mask_tag)
           formula_delimiters: clean.formula_delimiters    # 학습 QA 위생의 수식 구간 보호
@@ -2098,6 +2140,7 @@ stages:
         params_from_config:
           context_to_cpt: qa.context_to_cpt
           title_answer_alert_share: mix.title_answer_alert_share
+          excluded_sources: mix.excluded_sources
         outputs:
           binidx: cpt-tiny-binidx
 

@@ -12,10 +12,12 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .buf import Buf
 from .hygiene import PAGE_NUMBER_LINE
+from .pagejoin import load_dictionary
 
 ROLES_RULE = "roles-1"
 COVER_MAX_CHARS = 400
@@ -74,7 +76,14 @@ def classify_pages(rec: dict[str, Any], *, book: bool, near_empty: int) -> list[
 
 
 def build(
-    rec: dict[str, Any], *, book: bool, near_empty: int, roles_mark: list[str]
+    rec: dict[str, Any],
+    *,
+    book: bool,
+    near_empty: int,
+    roles_mark: list[str],
+    figure_policy: Any = None,
+    page_join: Any = None,
+    dictionary: Any = None,
 ) -> tuple[Buf, MdInfo]:
     """md 레코드 → 쪽 표식·부속·쪽 번호 줄을 걷고 이은 본문(`Buf` — 쪽 시작 닻 `page`)과 쪽 정보."""
     md: str = rec["md"]
@@ -88,10 +97,19 @@ def build(
         )
         info.counters[f"page_roles.{final}"] += 1
     buf = Buf(md)
+    if figure_policy is not None:
+        for a, b, kind in figure_spans(rec, figure_policy):
+            buf.add_span("figure_excluded", a, b)
+            info.counters[f"figures_marked.{kind}"] += 1
     for k, pm in enumerate(pm_list):
         buf.marks.append([int(pm["start_char"]), "page", k, 0])
-    for b in rec.get("blocks") or []:
-        if b.get("continues_prev"):
+    blocks = rec.get("blocks") or []
+    for i, b in enumerate(blocks):
+        if (
+            b.get("continues_prev")
+            and b.get("kind") not in ("table", "figure", "caption")
+            and (i == 0 or blocks[i - 1].get("kind") not in ("table", "figure"))
+        ):
             buf.marks.append([int(b["start_char"]), "cont", None, 0])
     # ① 쪽·그림 표식
     edits = []
@@ -163,12 +181,75 @@ def build(
         if text[p : p + 6].lower() == "<table" or text[:g].endswith("</table>"):
             continue
         info.counters["joins.continues_prev"] += 1
+        separator = " "
         if _hangul(text[g - 1]) and _hangul(text[p]):
             info.counters["joins.hangul_hangul"] += 1
-        if text[g:p] != " ":
-            edits.append((g, p, " "))
+            if page_join is not None:
+                if dictionary is None:
+                    dictionary = load_dictionary(
+                        page_join.dictionary, Path(__file__).resolve().parents[4]
+                    )
+                left = re.search(r"[가-힣]+$", text[:g])
+                right = re.match(r"[가-힣]+", text[p:])
+                if (
+                    left
+                    and right
+                    and dictionary.should_join(left.group(), right.group(), page_join)
+                ):
+                    separator = ""
+                    info.counters["joins.dictionary_join"] += 1
+                else:
+                    info.counters["joins.dictionary_space"] += 1
+        if text[g:p] != separator:
+            edits.append((g, p, separator))
     buf.apply(edits)
     return buf, info
+
+
+def figure_spans(rec: dict[str, Any], policy: Any) -> list[tuple[int, int, str]]:
+    """변환 그림/블록과 명시적 이름표만. 표 캡션과 본문의 그림 참조는 남긴다."""
+    text = rec["md"]
+    blocks = rec.get("blocks") or []
+    out = set()
+    figures = [b for b in blocks if b.get("kind") == "figure"] + list(rec.get("figures") or [])
+    for b in figures:
+        a, e = int(b["start_char"]), int(b["end_char"])
+        if 0 <= a < e <= len(text):
+            out.add((a, e, "figure"))
+    if not figures:
+        return sorted(out)
+    pattern = re.compile(policy.caption_pattern)
+    for i, b in enumerate(blocks):
+        if b.get("kind") != "caption":
+            continue
+        a, e = int(b["start_char"]), int(b["end_char"])
+        seg = text[a:e].strip()
+        if re.match(r"^[\s#<〈\[]*표\s*\d", seg):
+            continue
+        neighbours = [blocks[j] for j in (i - 1, i + 1) if 0 <= j < len(blocks)]
+        adjacent = any(
+            n.get("kind") == "figure" and n.get("page") == b.get("page") for n in neighbours
+        )
+        if pattern.match(seg) or adjacent:
+            out.add((a, e, "caption"))
+    # blocks 없는 한글 변환도 figures 좌표와 같은 쪽에 있는 명시적 그림 이름표는 표시한다.
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        a, e = pos, pos + len(line.rstrip("\r\n"))
+        pos += len(line)
+        if not (0 < e - a <= policy.max_caption_chars and pattern.match(line.strip())):
+            continue
+        page = next(
+            (
+                p.get("page")
+                for p in rec.get("page_map") or []
+                if p["start_char"] <= a < p["end_char"]
+            ),
+            None,
+        )
+        if any(f.get("page") == page for f in figures):
+            out.add((a, e, "caption_line"))
+    return sorted(out)
 
 
 def _lines(text: str, a: int, b: int) -> list[tuple[int, int, str]]:
