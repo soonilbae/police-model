@@ -510,7 +510,7 @@ EF_KEYS = {
 V1_EF_KEYS = {"basis", "wall_seconds", "peak_rss_mb", "memory_rule", "base_rss_mb"}
 
 
-def _extrap_problems(m: dict) -> list[str]:
+def _extrap_problems(m: dict, *, expected_rule: str = "holds_units") -> list[str]:
     """공통 §A3 판 2 — 꼴, wall = max(표본, fixed + (표본 − fixed) × ratio), 어느 값도 표본보다 작지 않음, streaming 은 표본 peak."""
     ef, w = m["derive.extrapolated_full"], m["derive.wall_seconds"]
     if ef is None:
@@ -526,8 +526,10 @@ def _extrap_problems(m: dict) -> list[str]:
         out.append(f"wall {ef['wall_seconds']} 이 표본 시간 {w} 보다 작음")
     if not 0 <= f <= w + 0.0015:
         out.append(f"fixed_seconds {f} 가 [0, 표본 시간 {w}] 밖")
-    if ef["memory_rule"] != "holds_units" or ef["peak_rss_mb"] < m["derive.peak_rss_mb"] - 0.06:
+    if ef["memory_rule"] != expected_rule or ef["peak_rss_mb"] < m["derive.peak_rss_mb"] - 0.06:
         out.append(f"메모리 규칙/값 이상: {ef['memory_rule']} {ef['peak_rss_mb']}")
+    if ef["memory_rule"] == "streaming" and abs(ef["peak_rss_mb"] - m["derive.peak_rss_mb"]) > 0.06:
+        out.append("streaming 메모리는 표본 peak와 같아야 함")
     if ef["fixed_rss_mb"] <= 0:
         out.append("fixed_rss_mb 가 양수가 아님")
     return out
@@ -583,10 +585,14 @@ def test_dv_14_formula_unit() -> None:
     naive["derive.wall_seconds"] = 101.0
     naive["derive.peak_rss_mb"] = 501.0
     assert (
-        _extrap_problems(naive)
-        and _extrap_problems({**naive, "derive.extrapolated_full": ef}) == []
+        _extrap_problems(naive, expected_rule="streaming")
+        and _extrap_problems({**naive, "derive.extrapolated_full": ef}, expected_rule="streaming")
+        == []
     )
-    print("음성 대조(판 1 셈 101,000):", _extrap_problems(naive))
+    assert _extrap_problems(
+        {**naive, "derive.extrapolated_full": ef}
+    )  # 기본 derive 계약은 holds_units
+    print("음성 대조(판 1 셈 101,000):", _extrap_problems(naive, expected_rule="streaming"))
 
 
 def test_dv_14_v1_call_unchanged_holds_units() -> None:
@@ -702,10 +708,10 @@ def test_dv_14_negative_big_fixed_share(ch, tmp_path) -> None:
     env = _patched_derive(
         tmp_path,
         {
-            "pmodel_derive/tasks.py": [
+            "pmodel_derive/checks.py": [
                 (
-                    "def read_docs(d: Any) -> list[dict[str, Any]]:\n",
-                    "def read_docs(d: Any) -> list[dict[str, Any]]:\n    import time\n\n    time.sleep(1.5)\n",
+                    "def input_docs(p: DeriveParams, out: Path, clean: F.Input, command: str) -> list[dict[str, Any]]:\n",
+                    "def input_docs(p: DeriveParams, out: Path, clean: F.Input, command: str) -> list[dict[str, Any]]:\n    import time\n\n    time.sleep(1.5)\n",
                 )
             ]
         },

@@ -82,6 +82,7 @@ class Ctx:
     """precheck 가 모은 것 — 실행이 그대로 씀(두 번 읽지 않게)."""
 
     command: str = "clean"
+    read_only_inputs: bool = False
     params: PrepParams | None = None
     root: Path = ROOT
     # clean
@@ -365,11 +366,16 @@ def approval_problems(p: PrepParams, out: Path, name: str, command: str, key_fn:
 
 
 def precheck(
-    raw_params: Mapping[str, Any], out: Path, *, command: str = "clean", key_of: Any = None
+    raw_params: Mapping[str, Any],
+    out: Path,
+    *,
+    command: str = "clean",
+    key_of: Any = None,
+    read_only_inputs: bool = False,
 ) -> tuple[list[Finding], Ctx]:
     """시작 전 전수 조사. key_of(ctx) → (derivation_key, body) 를 주면 output.by_key 까지 본다(cli 가 줌)."""
     out = Path(out)
-    ctx = Ctx(command=command)
+    ctx = Ctx(command=command, read_only_inputs=read_only_inputs)
     p, f = validate(command, raw_params)
     if p is None or any(x.item == "params.schema" for x in f):
         f.sort(key=lambda x: x.error != "input_missing")
@@ -890,15 +896,18 @@ def _precheck_cross(p: PrepParams, out: Path, ctx: Ctx, f: list[Finding], key_of
 
 
 def _tail(p: PrepParams, out: Path, ctx: Ctx, f: list[Finding], key_of: Any, command: str) -> None:
-    try:
-        out.mkdir(parents=True, exist_ok=True)
-        probe = out / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
-        probe.mkdir()
-        probe.rmdir()
-    except OSError as e:
-        f.append(
-            Finding("output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없다: {e}")
-        )
+    if not ctx.read_only_inputs:
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            probe = out / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
+            probe.mkdir()
+            probe.rmdir()
+        except OSError as e:
+            f.append(
+                Finding(
+                    "output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없다: {e}"
+                )
+            )
     if command == "cross":
         try:
             import shutil

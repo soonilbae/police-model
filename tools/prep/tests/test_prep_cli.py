@@ -58,7 +58,8 @@ def test_pr03_docs_ids_order_metadata_and_exclusions(world):
     assert led["in"] == led["out"] and led["dropped"] == {
         "empty_input_body": 0,
         "empty_body_after_clean": 0,
-    }  # 두 키는 0 이어도 언제나 적음(§17.15)
+        "hygiene_gate_failed": 0,
+    }  # 세 키는 0 이어도 언제나 적음(§17.15)
 
 
 def test_pr04_labels_unjudged(world):

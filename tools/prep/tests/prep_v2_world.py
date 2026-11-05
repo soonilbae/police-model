@@ -25,6 +25,9 @@ PREP_SRC = REPO / "tools/prep/src"
 CFG = yaml.safe_load((REPO / "recipes/police/config/clean.yaml").read_text(encoding="utf-8"))[
     "clean"
 ]
+# 게이트 의미 시험은 엄격 모드(문서 하나라도 걸리면 실패)로 본다. 문서 단위로 빼는 모드(D2-0372)는
+# test_normalize_forced_r4.py 가 값을 직접 넣어 따로 시험한다.
+CFG["hygiene"]["gate_fail_drop_max_rate"] = None
 CLEAN_KEYS = (
     "pii_mask", "pii_keep", "box_tables", "annex_train_keep", "near_empty_docs", "train_exclude_docs", "hygiene", "tables",
     "table_rules", "page_roles_mark", "near_empty_page_chars", "ad_marking", "formula_delimiters", "think_spans", "shard_docs",

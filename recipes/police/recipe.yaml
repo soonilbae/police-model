@@ -1037,6 +1037,7 @@ stages:
           table_rules: clean.table_rules
           page_roles_mark: clean.page_roles_mark
           near_empty_page_chars: clean.near_empty_page_chars
+          sample_risk: clean.sample_risk
           source_rule: clean.source_rules.law
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
@@ -1064,6 +1065,7 @@ stages:
           table_rules: clean.table_rules
           page_roles_mark: clean.page_roles_mark
           near_empty_page_chars: clean.near_empty_page_chars
+          sample_risk: clean.sample_risk
           source_rule: clean.source_rules.precedent
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
@@ -1091,6 +1093,7 @@ stages:
           table_rules: clean.table_rules
           page_roles_mark: clean.page_roles_mark
           near_empty_page_chars: clean.near_empty_page_chars
+          sample_risk: clean.sample_risk
           source_rule: clean.source_rules.admrul
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep
@@ -1921,6 +1924,7 @@ stages:
           table_rules: clean.table_rules
           page_roles_mark: clean.page_roles_mark
           near_empty_page_chars: clean.near_empty_page_chars
+          sample_risk: clean.sample_risk
           source_rule: clean.source_rules.admrul
           pii_mask: clean.pii_mask
           pii_keep: clean.pii_keep

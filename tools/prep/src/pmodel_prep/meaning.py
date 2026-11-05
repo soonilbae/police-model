@@ -54,6 +54,9 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.pua_mapped_chars": "{<계통>: n} — 사설영역 글자를 표대로 바꾼 수",
         "prep.pua_removed_chars": "{<계통 | unmapped>: n} — 표의 빈칸이라 지우거나 어느 표에도 없어 지운 수",
         "prep.pua_removed_top_chars": "[{code, n}] — 지운 사설영역 코드 상위 20",
+        "prep.normalize_reverted_lines": "정규화가 새 md 블록 문법을 만들므로 보존한 고유 출력 줄 수",
+        "prep.gate_dropped_chars": "게이트·방언 검사에 걸려 내보내지 않은 문서들의 칸별 남은 수",
+        "prep.normalize_forced_lines": "지워야 하는 안 보이는 글자를 지워 새 md 블록 머리가 생긴 고유 출력 줄 수",
         "prep.char_map_chars": "{<class>: n} — 명시 대응표로 바꾼 글자(class = 대응표 class 열)",
         "prep.jamo_restored_chars": "되돌린 결합 자모 글자 수",
         "prep.jamo_unrestored_docs": "되돌린 뒤에도 결합 자모가 남은 문서(labels.exclude_reason = jamo_unrestored)",
@@ -105,10 +108,10 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.qa_hygiene_records": "{char, symbol, jamo, markup, space, missing_answer, link_list, unpaired_title, code_damage, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수",
         "prep.labeler_instruction_records": "라벨러 작성 지침으로 표시한 QA 기록 수",
         "prep.ad_repeated_lines_docs": "원천 안 문서 사이 반복 줄 분포(웹 원천)",
-        "prep.sample": "{limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행",
+        "prep.sample": "{limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, risk?, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행",
         "prep.extrapolated_full": "{basis{by, ratio, inherited}, wall_seconds, peak_rss_mb, memory_rule, base_rss_mb, fixed_seconds?, fixed_rss_mb?} — 전체 실행 예상(공통 §A3). null = 전체 실행 또는 외삽 불가",
         "prep.wall_seconds": "실행 시간(초) — 산출물 정체성 밖",
         "prep.peak_rss_mb": "최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖",
-        "prep.test_knobs": "{PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행. null = 꺼짐(제품 실행)"
-    }
+        "prep.test_knobs": "{PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행. null = 꺼짐(제품 실행)",
+    },
 }  # GENERATED

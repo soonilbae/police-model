@@ -1159,7 +1159,11 @@ def test_e2e_entity_keep_mask_keep_and_empty_body_ledger(tmp_path: Path) -> None
     assert meas["prep.mask_tag_items"] == {"IMF": 1, "OECD": 1}
     assert all(v == 0 for v in meas["prep.gate_left_items"].values())
     assert meas["prep.surrogate_places"]["NAME"] == 0
-    assert meas["prep.ledger"]["dropped"] == {"empty_input_body": 0, "empty_body_after_clean": 1}
+    assert meas["prep.ledger"]["dropped"] == {
+        "empty_input_body": 0,
+        "empty_body_after_clean": 1,
+        "hygiene_gate_failed": 0,
+    }
     assert (
         meas["prep.ledger"]["in"] == 3
         and meas["prep.ledger"]["out"] == 2
@@ -1521,6 +1525,7 @@ def test_e2e_md_input_attributes_overlap_list_and_exclude_docs(tmp_path: Path) -
         assert meas["prep.flow_docs"]["dropped"] == 1 and meas["prep.ledger"]["dropped"] == {
             "empty_input_body": 1,
             "empty_body_after_clean": 0,
+            "hygiene_gate_failed": 0,
         }  # 입력 md 가 처음부터 빔(conversion_error) — 정제 뒤 빈 것이 아님
         assert [
             json.loads(x)
@@ -1845,7 +1850,7 @@ def test_e2e_cross_exact_near_reserved_and_eval_and_qa(tmp_path: Path) -> None:
 
 
 def test_e2e_cross_eval_boundary_citation_and_stem_jaccard(tmp_path: Path) -> None:
-    """PR-38: 하한 길이 일치는 적중·한 글자 짧으면 아님, 문장부호만 다른 줄기도 적중, 인용 예외는 지문 갈래에만(줄기는 인용이어도 item)."""
+    """PR-38: 하한 길이 일치는 적중·한 글자 짧으면 아님, 문장부호만 다른 줄기도 적중, 비정본/QA 줄기는 정본 인용과 같아도 item(D2-0370 정본 문서 자체는 셈만)."""
     w_min = 12  # cross_raw 의 min_chars
     passage = "대법원은 계약 해석에 관하여 문언의 객관적 의미를 우선한다고 판시하였다 라고 한다"
     stem_a = "가나다라마바사아자차카타파하 일이삼사오륙칠팔구십"
@@ -2331,7 +2336,7 @@ def test_negative_controls_mutants_are_caught(tmp_path: Path) -> None:
         {
             "hygiene.py": [
                 (
-                    '    buf.sub(_ZERO_WIDTH, lambda _m: (st.update({"control.zero_width": 1}), "")[1])\n',
+                    '    _guarded_sub(buf, cx, st, _ZERO_WIDTH, gone("control.zero_width"), forced=True)\n',
                     "    pass\n",
                 )
             ]
@@ -2349,7 +2354,7 @@ def test_negative_controls_mutants_are_caught(tmp_path: Path) -> None:
     # 2) 특수기호 지우기를 끈 대역 → 게이트(기호 칸)
     m2 = W.mutant_src(
         tmp_path,
-        {"hygiene.py": [("    buf.sub(cx.target_rx, rep, zs)\n", "    pass\n")]},
+        {"hygiene.py": [("    _guarded_sub(buf, cx, st, cx.target_rx, rep, zs)\n", "    pass\n")]},
         name="m2",
     )
     rc, st, _ = run_with(m2, "r2")

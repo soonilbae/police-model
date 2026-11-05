@@ -34,6 +34,7 @@ def postcheck(
     params_raw: Mapping[str, Any] | None = None,
     timing: dict[str, float] | None = None,
     body: Mapping[str, Any] | None = None,
+    read_only_inputs: bool = False,
 ) -> Problems:
     """산출물 하나의 종료 검사 전수. commit 전(임시 디렉터리)에는 out·measures·params_raw·body 를 넘기고, 단독 재검사에서는
     산출물의 resolved_config·measures.json·manifest 를 읽는다(out = 산출물의 세 단계 위)."""
@@ -59,7 +60,15 @@ def postcheck(
         return probs + post_cross.postcheck(
             d, out, b, measures=measures, params_raw=params_raw, timing=timing
         )
-    return probs + _post_clean(d, out, b, measures=measures, params_raw=params_raw, timing=timing)
+    return probs + _post_clean(
+        d,
+        out,
+        b,
+        measures=measures,
+        params_raw=params_raw,
+        timing=timing,
+        read_only_inputs=read_only_inputs,
+    )
 
 
 def _expected_names(command: str) -> set[str]:
@@ -75,6 +84,7 @@ def _post_clean(
     measures: Mapping[str, Any] | None,
     params_raw: Mapping[str, Any] | None,
     timing: dict[str, float] | None,
+    read_only_inputs: bool = False,
 ) -> Problems:
     probs: Problems = []
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
@@ -89,7 +99,9 @@ def _post_clean(
         )
     if (d / M.MANIFEST_NAME).is_file():
         probs += [("artifact.files_listed", x) for x in M.verify_dir(d)]
-    findings, ctx = checks.precheck(raw, out, command="clean", key_of=None)
+    findings, ctx = checks.precheck(
+        raw, out, command="clean", key_of=None, read_only_inputs=read_only_inputs
+    )
     if findings or ctx.params is None:
         return [
             *probs,
@@ -217,6 +229,20 @@ def _post_clean(
             probs.append(("prep.ledger_closure", f"in + created ≠ out + Σ dropped: {led}"))
         if led.get("out") != n_out:
             probs.append(("prep.ledger_closure", f"장부 out {led.get('out')} ≠ 출력 문서 {n_out}"))
+    # D2-0372: 게이트로 뺀 문서 비율 상한(입력 문서 대비) — 전체 실행만(표본은 위험 문서를 일부러 넣음)
+    if (
+        p.limit is None
+        and isinstance(led, Mapping)
+        and p.hygiene.gate_fail_drop_max_rate is not None
+    ):
+        n_gate = (led.get("dropped") or {}).get("hygiene_gate_failed", 0)
+        if n_gate > p.hygiene.gate_fail_drop_max_rate * max(led.get("in", 0), 1):
+            probs.append(
+                (
+                    "prep.hygiene_gate",
+                    f"게이트로 뺀 문서 {n_gate} 가 상한 {p.hygiene.gate_fail_drop_max_rate} × 입력 {led.get('in')} 초과",
+                )
+            )
     if (meas.get(MS.NS + "sample") is None) != (p.limit is None):
         probs.append(("prep.ledger_closure", "prep.sample 이 표본 실행 여부와 맞지 않음"))
     # 문서 단위 허용 목록 값이 한 번도 안 나오면(오타 한 글자로 원천 전체가 빠지는 일 막기) — 전체 실행만

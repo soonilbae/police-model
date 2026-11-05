@@ -255,18 +255,31 @@ def test_dv_04_leak_with_mutated_registry(ch, tmp_path) -> None:
         )
 
     ch = ch.fork(tmp_path / "neg")  # 음성 대조는 별도 출력 루트에서만
+    assert not ch.out.resolve().is_relative_to((REPO / "output").resolve())
     reg2 = V.recommit(ch.ids(), drop, name="id-registry-drop1", out=ch.out)
+    clean_params = ch.clean_params("law", registry=V.art(reg2))
+    sample = V.run_tool(
+        "prep",
+        "clean",
+        {**clean_params, "limit": 100000},
+        out=ch.out,
+        outputs={"clean": "law-clean-drop1"},
+    ).need("clean")
     cl = V.run_tool(
         "prep",
         "clean",
-        ch.clean_params("law", registry=V.art(reg2)),
+        {**clean_params, "full_run_approval": f"D2-0001@{sample.name}"},
         out=ch.out,
         outputs={"clean": "law-clean-drop1"},
-    )
+    ).need("clean")
+    params = ch.derive_params("law", clean=V.art(cl), registry=V.art(reg2))
+    import prep_fixture as pf
+
+    params["marks"] = V.art(pf.make_empty_marks(ch.out, [cl]))
     tr = V.run_tool(
         "derive",
         "train",
-        ch.derive_params("law", clean=V.art(cl.need("clean")), registry=V.art(reg2)),
+        params,
         out=ch.out,
         outputs={"training": "law-train-drop1"},
     )
@@ -310,8 +323,34 @@ def test_dv_07_rights_by_command(tmp_path) -> None:
         tmp_path / "deny",
         denied_rights={"download": "allow", "store": "allow", "evaluate": "allow"},
     )
-    c = V.Chain(up)
-    params = c.derive_params("synth_denied")
+    denied = V.Chain(up)
+    assert not denied.out.resolve().is_relative_to((REPO / "output").resolve())
+    # prep2는 train=deny 입력을 먼저 거부한다. 이 상류 경계도 보존한다.
+    blocked = V.run_tool(
+        "prep",
+        "clean",
+        {**denied.clean_params("synth_denied"), "limit": 100000},
+        out=denied.out,
+        outputs={"clean": "denied-clean"},
+    )
+    assert blocked.rc == 2 and "rights.train_allowed" in blocked.failure_items()
+    # derive 경계는 별도 합성 clean 사본의 권리로 독립 검사한다.
+    allowed = mu.build(tmp_path / "allow", denied_rights=dict.fromkeys(V.mf.RIGHT_ACTIONS, "allow"))
+    c = V.Chain(allowed)
+    assert not c.out.resolve().is_relative_to((REPO / "output").resolve())
+    clean = c.clean("synth_denied")
+    rights = {**V.manifest(clean)["rights"], "train": "deny", "evaluate": "allow"}
+    deny_clean = V.recommit(
+        clean,
+        lambda _p: None,
+        out=c.out,
+        name="synth-denied-clean-fixture",
+        fields={"rights": rights},
+    )
+    params = c.derive_params("synth_denied", clean=V.art(deny_clean))
+    import prep_fixture as pf
+
+    params["marks"] = V.art(pf.make_empty_marks(c.out, [deny_clean]))
     tr = V.run_tool(
         "derive", "train", params, out=c.out, outputs={"training": "synth-denied-train"}
     )
@@ -334,7 +373,10 @@ def test_dv_common(ch) -> None:
             assert V.run_postcheck("derive", d, out=ch.out).rc == 0
             assert V.ledger_problems(V.measures(d), "derive") == []
             assert V.no_abs_paths(d) == []
-            assert set(V.parents_by_role(d)) == {"clean", "registry"}
+            expected_parents = {"clean", "registry"}
+            if V.manifest(ch.clean(s)).get("contract_version", 1) >= 2:
+                expected_parents.add("marks")
+            assert set(V.parents_by_role(d)) == expected_parents
             assert V.manifest(d)["rights"] == V.manifest(ch.clean(s))["rights"], kind
         for r in V.rows(ch.train(s), "records"):
             u, a = r["messages"]

@@ -85,6 +85,8 @@ class SamplePlan:
     select_units_in: int = 0
     registry_units_added: int = 0
     qa_taken: set[str] = field(default_factory=set)
+    risk_ids: set[str] = field(default_factory=set)
+    risk_summary: dict[str, Any] = field(default_factory=dict)
 
 
 def plan_sample(
@@ -295,7 +297,7 @@ def plan_entries(
         if sample is None:
             return True
         key = unit_key(rec)[0] if run.kind == "text" else rec["id"]
-        return key in sample.taken
+        return key in sample.taken or rec["id"] in sample.risk_ids
 
     def counted() -> Iterator[dict[str, Any]]:
         for r in iter_docs(docs_dir):
@@ -660,6 +662,17 @@ def prepare(ctx: Any) -> Prepared:
         t0 = time.monotonic()
         reg_ids = {u["doc_id"] for u in ctx.reg_units} if ctx.reg_is_sample else None
         sample = plan_sample(iter_docs(ctx.body_in.dir), p.limit, reg_ids, kind=ctx.kind)
+        if p.sample_risk is not None:
+            from .risk_sample import RiskSampler
+
+            chooser = RiskSampler(p.sample_risk, ctx.source, sample.taken)
+            for rec in iter_docs(ctx.body_in.dir):
+                key = unit_key(rec)[0] if ctx.kind == "text" else rec["id"]
+                chooser.feed(rec, key, ctx.kind)
+            try:
+                sample.risk_ids, sample.risk_summary = chooser.finish(sample.taken)
+            except ValueError as ex:
+                raise InputFailError(str(ex)) from ex
         if run.cx.rule.commentary_from_qa is not None and qa_dirs:
             sample.qa_taken = plan_qa_sample((r["id"] for r in iter_qa(qa_dirs)), p.limit)
         secs = time.monotonic() - t0

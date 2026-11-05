@@ -10,6 +10,24 @@
 #   ★ 판 2 키는 지금 읽는 도구가 없습니다(prep 계약 판 2 는 문안 — 구현 전). 값을 바꿔도 결과가 달라지지 않습니다.
 
 clean:
+  # H23-R2(D2-0369): 기존 무작위 단위 표본에 위험 모양 문서만 최대20 추가.
+  sample_risk:
+    max_extra_docs: 20
+    seed: h23-r2-v1
+    kinds: [fullwidth_run, long_leading_spaces, table, fence, html_like]
+    fullwidth_run: 3
+    long_leading_spaces: 100
+    required_ids_by_source:
+      law:
+        - "law:0036102022122733114:annex:별표:000100E"
+        - "law:0049362026042836282:annex:서식:001100F"
+        - "law:0058402021123103023:annex:서식:001500F"
+        - "law:0058612025103103230:annex:별표:000100E"
+        - "law:0058612025103103230:annex:별표:000400E"
+        - "law:0068332026100201229:annex:서식:000100F"
+        - "law:0083232025123100599:annex:별표:001200E"
+        - "law:0097242026082401616:annex:서식:000200F"
+        - "law:0123282022120100359:annex:별표:000200E"
   source_enabled:
     hf_fineweb2_kor: false  # D2-0355: 등록 유지, 정제 학습 제외. 비교 실험에서 명시적으로 켬
   page_join:
@@ -40,6 +58,10 @@ clean:
 
   # ── 위생(§17.3) — 학습 글에 남으면 안 되는 글자·마크업. 남은 수는 차단(0 이 아니면 postcheck 실패, D2-0260 (나)) ──
   hygiene:
+    gate_fail_drop_max_rate: 0.001  # [사람 값 D2-0372 「그렇게 진행하자」] 게이트·방언 검사에 걸린 문서는 그 문서만 내보내지 않고(장부 dropped.hygiene_gate_failed) 계속 — 입력 문서의 0.1% 넘으면 멈춤(규칙 결함 신호)
+    normalize_block_guard:       # [설계 값 D2-0367] 정규화가 새 블록 문법을 만들면 그 줄 변경 취소(닫힌 목록)
+      enabled: true
+      blocks: [fence, heading, table_separator, blockquote, unordered_list, ordered_list, thematic_break]
     normalization: nfc_map       # [사람 값 D2-0323 ①] NFC + 명시 대응표(tables.char_map). 값 목록 = [nfc_map] 하나 — NFKC 는 값으로 두지 않음(법령 300건 중 294건에서 ①→1 등 구조 기호가 바뀜)
     symbols: keep_listed         # [사람 값 D2-0323 ②] 특수기호는 꼭 필요한 것만 남기고 지운 뒤 셈. 값: keep_listed. 무엇을 남기는지 = 아래 symbol_keep_categories + tables.symbol_keep
     symbol_keep_categories: [math, clause_number, quote_bracket, mask_symbol, unit, currency]   # [사람 값 D2-0323 ②] 남기는 범주 — 수학 기호·법령 항 번호(①②)·인용 낫표(「」)·이름 가림 기호(○△, D2-0266)·단위·통화. 범주마다 글자 목록은 tables.symbol_keep(설계 — 계약이 채움)
@@ -167,7 +189,7 @@ clean:
   # ── 평가 문항 겹침(§17.7 — 명령 cross). 길이 하한은 holdout.eval_overlap_min_chars 한 곳(사람 결정 D2-0284 ①) — 여기 다시 적지 않음 ──
   eval_overlap:
     citation_doc_count_over: 10   # [사람 값 D2-0323 ⑨] 겹친 구간이 학습 쪽 서로 다른 문서(보존 문서 제외) 이 수보다 많이 나오면 원천 인용으로 보고 셈만
-    citation_editions: [canonical]   # [사람 값 D2-0323 ⑨ 「원천 정본에 있으면」] 원천 인용으로 볼 정본 = 이 edition 의 원천(법령·판례·행정규칙 본문). 원천 인용 예외는 지문·정답 갈래에만 — 질문 줄기 겹침은 인용이어도 문항 겹침(prep.md §17.7)
+    citation_editions: [canonical]   # [사람 값 D2-0323 ⑨ 「원천 정본에 있으면」] 원천 인용으로 볼 정본 = 이 edition 의 원천(법령·판례·행정규칙 본문). D2-0370: 이 정본 원천 문서 자체의 일치는 질문 줄기 포함 인용으로 셈만; 비정본 문서·QA의 줄기는 문항 겹침 유지(prep.md §17.7)
     stem_jaccard_min: 0.8      # [사람 값 D2-0327 ⑥] 질문 줄기를 조사만 바꾼 겹침을 잡는 두 번째 판정 — 가장 긴 일치와 같은 정규화(prep.md §17.7) 뒤 글자 5-그램 Jaccard 가 이 값 이상이면 문항 겹침(조사 prior-art §5.5 (가)).
                                #   null 로 두면 재기만 하고 표시하지 않음(분포는 measure). 근거: 조사 prior-art §5.5 (가)의 문항 근접 중복 관행(같은 조각·0.8) — 설정의 다른 값과 짝이 아님
 

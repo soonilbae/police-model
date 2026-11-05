@@ -392,6 +392,7 @@ def test_pb_11_sample_floor(tmp_path) -> None:
 
 def test_pb_12_registry_version_mismatch(ch) -> None:
     """PB-12: 다른 registry 로 만든 후보 → holdout inputs.registry_version 거부."""
+    assert not ch.out.resolve().is_relative_to((REPO / "output").resolve())
     r2 = V.run_tool(
         "pbench",
         "ids",
@@ -399,18 +400,31 @@ def test_pb_12_registry_version_mismatch(ch) -> None:
         out=ch.out,
         outputs={"id_registry": "id-registry-seed7"},
     )
-    reg2 = V.art(r2.need("id_registry"))
+    # 실제 wiring 선택은 보존하고 prep2 소비 경계만 명시적인 study fixture로 잇는다.
+    reg2 = V.art(V.make_consumer_study_fixture(r2.need("id_registry"), out=ch.out))
+    clean_params = ch.clean_params("law", registry=reg2)
+    sample = V.run_tool(
+        "prep",
+        "clean",
+        {**clean_params, "limit": 100000},
+        out=ch.out,
+        outputs={"clean": "law-clean-r7"},
+    ).need("clean")
     cl = V.run_tool(
         "prep",
         "clean",
-        ch.clean_params("law", registry=reg2),
+        {**clean_params, "full_run_approval": f"D2-0001@{sample.name}"},
         out=ch.out,
         outputs={"clean": "law-clean-r7"},
-    )
+    ).need("clean")
+    params = ch.derive_params("law", clean=V.art(cl), registry=reg2)
+    import prep_fixture as pf
+
+    params["marks"] = V.art(pf.make_empty_marks(ch.out, [cl]))
     db = V.run_tool(
         "derive",
         "bench",
-        ch.derive_params("law", clean=V.art(cl.need("clean")), registry=reg2),
+        params,
         out=ch.out,
         outputs={"candidates": "law-bench-candidates-r7"},
     )

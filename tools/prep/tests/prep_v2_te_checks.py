@@ -2382,6 +2382,7 @@ def eval_world(
     s4 = "Quarterly Revenue Growth Analysis Report"
     c5 = " ".join(wd("c5", 7)) + "."
     p6 = " ".join(wd("p6", 8)) + "."
+    p6long = " ".join(wd("p6long", 40)) + "."  # 비정본 고유 긴 지문: 길이만으로 인용 아님
     p7 = " ".join(wd("p7", 10)) + "."  # 정본 인용(짧은 갈래)
     p7b = " ".join(wd("p7b", 40)) + "."  # 정본 인용(80자 이상 갈래)
     over = _cfg_over()
@@ -2397,6 +2398,7 @@ def eval_world(
         eval_item("4", s4),
         eval_item("5", c5),
         eval_item("6", "관련 없는 지문 문항 " + " ".join(wd("q6", 5)), passage=p6),
+        eval_item("6long", "관련 없는 긴 지문 문항 " + " ".join(wd("q6long", 5)), passage=p6long),
         eval_item("7", "관련 없는 인용 문항 " + " ".join(wd("q7", 5)), passage=p7),
         eval_item("7b", "관련 없는 긴 인용 문항 " + " ".join(wd("q7b", 5)), passage=p7b),
         eval_item("8", "관련 없는 열한 문서 문항 " + " ".join(wd("q8", 5)), passage=p8),
@@ -2413,6 +2415,7 @@ def eval_world(
         "s4": s4,
         "c5": c5,
         "p6": p6,
+        "p6long": p6long,
         "p7": p7,
         "p7b": p7b,
         "p8": p8,
@@ -2426,7 +2429,11 @@ def eval_world(
         W.text_doc("prec:8", "판시 사항 " + p7 + " 다음 쪽 " + p7b + " 끝.", S1),
         W.text_doc("prec:9", "인용 문장 " + c5 + " 끝.", S1),
     ]
-    proc = [W.text_doc("judg:p", "앞 설명 문장입니다 " + p6 + " 뒷 설명 문장입니다.", S2)]
+    proc = [
+        W.text_doc("judg:p", "앞 설명 문장입니다 " + p6 + " 뒷 설명 문장입니다.", S2),
+        W.text_doc("judg:stem", "비정본 인용 문장 " + c5 + " 끝.", S2),
+        W.text_doc("judg:long", "비정본 긴 고유 지문 " + p6long + " 끝.", S2),
+    ]
     for i in range(over + 1):
         proc.append(W.text_doc(f"judg:c{i:02d}", f"문서 {i} " + p8 + " 끝", S2))
     for i in range(over):
@@ -2568,10 +2575,12 @@ def cross_eval(tmp: Path) -> list[str]:
             probs.append(
                 f"{doc}: 하한보다 한 글자 짧은 일치/질문 틀만 같은 기록에 표시가 붙음: {ev(doc)}"
             )
-    # 직접 stem 과 Jaccard fallback 은 다른 segment 묶음일 수 있다.
-    # QA fallback 이 잘못된 인용 우선 변이를 구제해도 정본 문서는 item 이어야 한다.
-    if (ev("prec:9") or {}).get("kind") != "item":
-        probs.append(f"정본 문서의 줄기 겹침이 item 이 아님: {ev('prec:9')}")
+    # D2-0370: 정본 문서 자체의 줄기는 인용(표시 없음), 비정본은 item 유지.
+    # 문서에는 QA Jaccard fallback이 없어 인용우선 변이를 확실히 검출한다.
+    if ev("prec:9"):
+        probs.append(f"정본 문서의 줄기 인용에 표시가 붙음: {ev('prec:9')}")
+    if (ev("judg:stem") or {}).get("kind") != "item":
+        probs.append(f"비정본 문서의 줄기 겹침이 item 이 아님: {ev('judg:stem')}")
     # 줄기 좌표: 학습 질문의 원래 글에서 잘라 보면 평가 줄기(정규화 같음)
     q2 = info["tqa"]["qa:pqa:2"]["prompt"]["question"]
     for sp in ev("qa:pqa:2")["spans"] if ev("qa:pqa:2") else []:
@@ -2587,6 +2596,9 @@ def cross_eval(tmp: Path) -> list[str]:
         or _nw(txt[e["spans"][0]["start"] : e["spans"][0]["end"]]) != _nw(T["p6"])
     ):
         probs.append(f"지문만 겹침(passage·학습 좌표): {e}")
+    # 긴 고유 비정본 지문도 길이만으로 citation으로 면제하지 않는다.
+    if (ev("judg:long") or {}).get("kind") != "passage":
+        probs.append(f"비정본 긴 고유 지문이 passage 아님: {ev('judg:long')}")
     # 학습 문서 over+1 개 → citation(표시 없음), over 개 → passage
     n_over = T["over"]
     if any(ev(f"judg:c{i:02d}") for i in range(n_over + 1)):
@@ -2602,7 +2614,7 @@ def cross_eval(tmp: Path) -> list[str]:
     if (
         sp["citation_80_plus"] < 1
         or sp["citation_under_80"] < n_over + 2
-        or sp["passage"] != n_over + 1
+        or sp["passage"] != n_over + 2
     ):
         probs.append(f"eval_overlap_spans {sp}")
     rec = rx.measures()["prep.eval_overlap_records"]
@@ -3073,6 +3085,7 @@ def pr57(tmp: Path) -> list[str]:
     if (led["in"], led["created"], led["out"]) != (3, 0, 1) or led["dropped"] != {
         "empty_input_body": 1,
         "empty_body_after_clean": 1,
+        "hygiene_gate_failed": 0,
     }:
         probs.append(f"장부: {led}")
     if led["in"] + led["created"] != led["out"] + sum(led["dropped"].values()):

@@ -107,6 +107,33 @@ class ArtRef(BaseModel):
     path: str = Field(pattern=r"^<output>/")
 
 
+class SampleRisk(BaseModel):
+    """무작위 표본 밖에 더할 문서 단위 위험 모양 표본(계약 §17)."""
+
+    model_config = _STRICT
+    max_extra_docs: int = Field(ge=1, le=20)
+    seed: str
+    kinds: list[Literal["fullwidth_run", "long_leading_spaces", "table", "fence", "html_like"]]
+    fullwidth_run: int = Field(ge=3)
+    long_leading_spaces: int = Field(ge=1)
+    required_ids_by_source: dict[str, list[str]]
+
+    @field_validator("kinds")
+    @classmethod
+    def unique_kinds(cls, value):
+        if not value or len(value) != len(set(value)):
+            raise ValueError("sample_risk.kinds는 비지 않은 중복 없는 닫힌 목록")
+        return value
+
+    @field_validator("required_ids_by_source")
+    @classmethod
+    def bounded_required(cls, value):
+        for ids in value.values():
+            if len(ids) != len(set(ids)) or len(ids) > 20 or any(not x for x in ids):
+                raise ValueError("sample_risk 필수 id는 원천별 중복 없이 20개 이하")
+        return value
+
+
 class TableRef(BaseModel):
     model_config = _STRICT
     path: str
@@ -248,9 +275,33 @@ class MaskSurrogate(BaseModel):
     court: Annotated[Court, Obj]
 
 
+class NormalizeBlockGuard(BaseModel):
+    model_config = _STRICT
+    enabled: bool
+    blocks: list[
+        Literal[
+            "fence",
+            "heading",
+            "table_separator",
+            "blockquote",
+            "unordered_list",
+            "ordered_list",
+            "thematic_break",
+        ]
+    ]
+
+    @field_validator("blocks")
+    @classmethod
+    def unique_blocks(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("normalize_block_guard.blocks 중복")
+        return value
+
+
 class Hygiene(BaseModel):
     model_config = _STRICT
     normalization: str
+    normalize_block_guard: Annotated[NormalizeBlockGuard, Obj] | None = None
     symbols: str
     symbol_keep_categories: list[str]
     jamo: str
@@ -261,6 +312,9 @@ class Hygiene(BaseModel):
     max_blank_lines: int = Field(ge=0)
     tag_judge: str
     mask_surrogate: Annotated[MaskSurrogate, Obj]
+    # D2-0372: 게이트·방언 검사에 걸린 문서는 내보내지 않고 장부 dropped.hygiene_gate_failed 로 셈.
+    # 입력 문서 대비 이 비율을 넘으면 postcheck 실패. None = 종전(문서 하나라도 걸리면 실패)
+    gate_fail_drop_max_rate: float | None = Field(default=None, ge=0, le=1)
 
 
 class TableRules(BaseModel):
@@ -620,6 +674,12 @@ class PrepParams(BaseModel):
         default=None,
         ge=1,
         json_schema_extra={"doc": "표본 실행: 단위 열쇠 해시 순 앞 N 단위(공통 §A3·prep.md §9)"},
+    )
+    sample_risk: Annotated[SampleRisk, Obj] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "무작위 표본 외 위험 모양 문서 최대20개 추가(config clean.sample_risk); limit 없는 전체에는 선택을 줄이지 않음"
+        },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "진행 줄의 자세함(cache_ignore)"}

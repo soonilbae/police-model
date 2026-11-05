@@ -141,7 +141,17 @@ def test_pr59_negative_control_without_the_switches_the_stage_is_blocked(
 ) -> None:
     """음성 대조: 스위치를 모두 지운 사본은 승인 안 된 입력 하나 때문에 단계 전체가 막힌다."""
 
+    # 실제 승인 목록의 증가와 무관하게 동일한 합성 미해결 입력을 사용한다.
+    # 출력 디렉터리와 실제 승인 별칭에는 쓰지 않는다.
+    def missing_input(doc: dict) -> None:
+        target = next(r for r in doc["stages"]["clean"]["runs"] if r["id"] == "aihub_019")
+        target["consumes"]["text"] = "art://ingest/r1-synthetic-unapproved-text@approved"
+
+    positive = make_root(tmp_path, "d_switch_on", tools_copy, missing_input)
+    assert next(p for p in plan_all(positive, "clean") if p.run_id == "aihub_019").skipped
+
     def edit(doc: dict) -> None:
+        missing_input(doc)
         for r in doc["stages"]["clean"]["runs"]:
             r.pop("enabled_by", None)
 

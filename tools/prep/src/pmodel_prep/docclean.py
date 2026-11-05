@@ -253,7 +253,9 @@ def process(
     for k, v in protected.items():
         st[f"pii_protected.{k}"] += v
     # 최종 NFC(바뀔 일이 없어야 함 — 고정점 보장)
-    H.step_nfc(buf)
+    H.step_nfc(buf, cx, st)
+    st["normalize_reverted_lines"] = H.normalize_reverted_lines(buf)
+    st["normalize_forced_lines"] = H.normalize_reverted_lines(buf, "normalize_forced")
     text = buf.text
     jam_left = bool(cx.restore_jamo and H._RX_CONJ.search(text))
     if jam_left:
@@ -338,6 +340,15 @@ def process(
         page_lines=md_info.part_lines if md_info is not None else None,
         page_spans=[(s["start"], s["end"]) for s in page_spans] if md_info is not None else None,
     )
+    # 방언 검사는 출력 검사(typechecks)와 같은 조건 — render 가 md-v1 인 문서만
+    md_v1 = ((out_meta or {}).get("render") or {}).get("dialect") == "md-v1"
+    dialect = T.dialect_problems(text) if md_v1 else []
+    if p.hygiene.gate_fail_drop_max_rate is not None and (sum(gate.chars.values()) or dialect):
+        # D2-0372: 문서 하나의 드문 모양 때문에 원천 전체를 멈추지 않음 — 이 문서만 내보내지 않음
+        for cls in H.GATE_CLASSES:
+            st[f"gate_dropped_chars.{cls}"] += gate.chars.get(cls, 0)
+        st["gate_dropped_chars.dialect"] += len(dialect)
+        return DocOut({}, {}, st, H.Gate(), {}, {}, dropped="hygiene_gate_failed")
     for cls in H.GATE_CLASSES:
         st[f"gate_chars.{cls}"] += gate.chars.get(cls, 0)
         st[f"gate_items.{cls}"] += gate.items.get(cls, 0)

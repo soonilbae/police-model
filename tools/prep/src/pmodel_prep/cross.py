@@ -712,6 +712,11 @@ def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
             for r in rs:
                 ea_, eb_ = r[2], r[3]
                 klass: str
+                if r[5] == "doc" and r[7]:
+                    # D2-0370: 정본 원천 문서 자체는 줄기 일치도 원천 인용.
+                    # 비정본 문서/QA의 줄기에는 이 예외를 전파하지 않는다.
+                    st["citation_80_plus" if r[12] >= 80 else "citation_under_80"] += 1
+                    continue
                 if kind == "stem":
                     klass = "item"
                 else:

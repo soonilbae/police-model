@@ -107,22 +107,22 @@ def test_pr33_memory_does_not_grow_with_input(tmp_path: Path) -> None:
 # ───────────────────────── 음성 대조: 제품 사본에 변이를 넣어 같은 점검이 실패하는지 ─────────────────────────
 
 #: (id, 점검 이름, {파일: [(옛 글, 새 글)]}) — 계약 §17.22 의 「음성 대조」 열의 대역. 옛 글이 사본에 정확히 한 번 없으면 시험이 먼저 실패해 알린다.
+NFC_STEP = r"""def step_nfc(buf: Buf, cx: Ctx | None = None, st: Counter[str] | None = None) -> None:
+    if unicodedata.is_normalized("NFC", buf.text):
+        return
+    if cx is None or st is None:
+        buf.sub(re.compile(r"\S+"), lambda m: unicodedata.normalize("NFC", m.group()))
+    else:
+        _guarded_sub(
+            buf, cx, st, re.compile(r"\S+"), lambda m: unicodedata.normalize("NFC", m.group())
+        )
+"""
+
 MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
     (
         "pr14-nfkc",
         "pr14",
-        {
-            "hygiene.py": [
-                (
-                    'unicodedata.normalize("NFC", m.group())',
-                    'unicodedata.normalize("NFKC", m.group())',
-                ),
-                (
-                    'unicodedata.is_normalized("NFC", buf.text)',
-                    'unicodedata.is_normalized("NFKC", buf.text)',
-                ),
-            ]
-        },
+        {"hygiene.py": [(NFC_STEP, NFC_STEP.replace('"NFC"', '"NFKC"'))]},
     ),
     (
         "pr15-empty-keep-list",
@@ -245,7 +245,7 @@ MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
         "pr24",
         {"pages.py": [("for s, e, ln in (nz[0], nz[-1]) if nz else ():", "for s, e, ln in nz:")]},
     ),
-    ("pr24-no-join", "pr24", {"pages.py": [('if text[g:p] != " ":', "if False:")]}),
+    ("pr24-no-join", "pr24", {"pages.py": [("if text[g:p] != separator:", "if False:")]}),
     (
         "pr25-pipe-as-entity",
         "pr25",
@@ -729,10 +729,10 @@ MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
         "pr49-different-gate",
         "cross_qa",
         {
-            "cross.py": [
+            "qahygiene.py": [
                 (
-                    "hy[cls] += g.items.get(cls, 0)\n",
-                    'hy[cls] += g.items.get(cls, 0) if cls != "markup" else 0\n',
+                    "out[key] += gate.items.get(key, 0)\n",
+                    'out[key] += gate.items.get(key, 0) if key != "markup" else 0\n',
                 )
             ]
         },
@@ -887,7 +887,7 @@ import sys  # noqa: E402
 import prep_v2_world as W  # noqa: E402
 
 GATE_CHAR_HIT = 'g.hit("char", f"U+{ord(m.group()):04X}", m.start())'
-ZW_REMOVAL = 'buf.sub(_ZERO_WIDTH, lambda _m: (st.update({"control.zero_width": 1}), "")[1])'
+ZW_REMOVAL = '_guarded_sub(buf, cx, st, _ZERO_WIDTH, gone("control.zero_width"), forced=True)'
 
 
 def _pr23_world(tmp: Path, edits=None) -> tuple[L.W2, dict]:

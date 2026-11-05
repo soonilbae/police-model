@@ -366,8 +366,8 @@ def test_pb_20_negative_big_fixed_share_ids(ch, tmp_path) -> None:
         {
             "pmodel_pbench/units.py": [
                 (
-                    "def read_inputs(inputs: list[F.Input]) -> tuple[list[list[Doc]], list[str]]:\n",
-                    "def read_inputs(inputs: list[F.Input]) -> tuple[list[list[Doc]], list[str]]:\n    import time\n\n    time.sleep(1.5)\n",
+                    "    per_input, sources = [], []\n",
+                    "    import time\n\n    time.sleep(1.5)\n    per_input, sources = [], []\n",
                 )
             ]
         },

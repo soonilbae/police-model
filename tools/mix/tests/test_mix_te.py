@@ -162,6 +162,51 @@ def test_mx_02_blocklist_drop(ch, tmp_path) -> None:
     assert leaked
 
 
+def _expected_cpt_source_texts(ch) -> dict[str, str]:
+    """계약의 제외 좌표를 문자별로 합집합 계산한다(제품 train 뷰 호출 안 함)."""
+    texts: dict[str, str] = {}
+    changed = 0
+    for source in ("law", "precedent", "admrul"):
+        clean = ch.clean(source)
+        params = V.mf.read_resolved_config(clean / V.manifest(clean)["resolved_config"])["body"][
+            "params"
+        ]
+        modern_table = (params.get("table_rules") or {}).get("cpt_by_outcome") is not None
+        drop = {
+            "table_digit_low",
+            "table_cpt_excluded",
+            "figure_excluded",
+            "overlap_page",
+            "spacing_fail_page",
+        }
+        if not modern_table:
+            drop |= {"form_table", "table_excluded"}
+        sides: dict[str, dict] = {}
+        for directory in sorted((clean / "attributes").iterdir()):
+            if directory.is_dir():
+                for row in V.rows(clean, "attributes/" + directory.name):
+                    entry = sides.setdefault(row["id"], {})
+                    for key, values in row.get("attributes", {}).items():
+                        entry.setdefault(key, []).extend(values)
+        for rec in V.rows(clean, "documents"):
+            text = rec["text"]
+            removed: set[int] = set()
+            attrs = dict(rec.get("attributes") or {})
+            for key, values in sides.get(rec["id"], {}).items():
+                attrs.setdefault(key, []).extend(values)
+            for key, values in attrs.items():
+                if key.removeprefix("pmodel__prep__") in drop:
+                    for value in values:
+                        start, end = value[:2]
+                        assert 0 <= start <= end <= len(text)
+                        removed.update(range(start, end))
+            expected = "".join(char for index, char in enumerate(text) if index not in removed)
+            changed += expected != text
+            texts[rec["id"]] = expected
+    assert changed > 0, "합성 fixture는 원문과 CPT 제외 뷰 차이를 실제로 검증해야 함"
+    return texts
+
+
 def test_mx_03_bin_idx_eos_retokenize(ch, tmp_path) -> None:
     """MX-03: 모든 문서가 문서 구분 토큰(doc_sep_id)으로 끝남, idx 가 Megatron _IndexWriter 골든 바이트와 같음, idx 머리·포인터·길이 합 = blend tokens, 다시 토큰화한 표본이 bin 과 같음."""
     b = ch.mix()
@@ -178,11 +223,7 @@ def test_mx_03_bin_idx_eos_retokenize(ch, tmp_path) -> None:
         == V.manifest(b)["tokenizer_line"]
     )
     docs = _docs_list(b)
-    texts = {
-        r["id"]: r["text"]
-        for s in ("law", "precedent", "admrul")
-        for r in V.rows(ch.clean(s), "documents")
-    }
+    texts = _expected_cpt_source_texts(ch)
     texts |= {
         r["id"]: V.plain_render(r)
         for s in ("law", "precedent")

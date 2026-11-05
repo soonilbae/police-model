@@ -17,11 +17,11 @@ from .typechecks import LABEL_EXCLUDE
 
 NS = "prep."
 #: 내보내지 않은 빈 본문 문서의 사유(장부 `prep.ledger.dropped` 의 키 — prep.md §17.15)
-DROP_REASONS = ("empty_input_body", "empty_body_after_clean")
+DROP_REASONS = ("empty_input_body", "empty_body_after_clean", "hygiene_gate_failed")
 CLEAN_NAMES = (
-    "flow_docs", "excluded_docs", "ledger", "body_chars", "gate_left_chars", "gate_left_items", "control_removed_chars",
+    "flow_docs", "excluded_docs", "ledger", "body_chars", "gate_left_chars", "gate_left_items", "gate_dropped_chars", "control_removed_chars",
     "symbols_removed_chars", "symbols_kept_chars", "pua_mapped_chars", "pua_removed_chars", "pua_removed_top_chars",
-    "char_map_chars", "jamo_restored_chars", "jamo_unrestored_docs", "tags_removed_items", "entities_unescaped_items",
+    "normalize_reverted_lines", "normalize_forced_lines", "char_map_chars", "jamo_restored_chars", "jamo_unrestored_docs", "tags_removed_items", "entities_unescaped_items",
     "entities_kept_items", "uppercase_angle_items", "surrogate_places", "surrogate_docs", "mask_tag_items", "surrogate_rule",
     "whitespace_fixed_places", "sentence_gaps_inserted_places", "page_roles_pages", "page_info_removed_lines",
     "page_info_removed_chars", "page_parts_unused_chars", "page_joins_places", "tables_by_outcome_tables",
@@ -116,7 +116,7 @@ def clean_measures(tot: Counter[str], info: dict[str, Any]) -> dict[str, Any]:
     ad_status, same_value, regroup(dict), buffer_max}."""
     n_out = tot["docs.out"]
     created = info["created_regroup"] + info["created_commentary"]
-    dropped = {k: tot[f"dropped.{k}"] for k in DROP_REASONS}  # 두 키 모두 언제나 적음(0 포함)
+    dropped = {k: tot[f"dropped.{k}"] for k in DROP_REASONS}  # 키 모두 언제나 적음(0 포함)
     n_dropped = sum(dropped.values())
     m: dict[str, Any] = {}
     m["flow_docs"] = {
@@ -132,6 +132,9 @@ def clean_measures(tot: Counter[str], info: dict[str, Any]) -> dict[str, Any]:
     m["body_chars"] = {"in": tot["body_chars.in"], "out": tot["body_chars.out"]}
     m["gate_left_chars"] = {c: tot[f"gate_chars.{c}"] for c in H.GATE_CLASSES}
     m["gate_left_items"] = {c: tot[f"gate_items.{c}"] for c in H.GATE_CLASSES}
+    m["gate_dropped_chars"] = {
+        c: tot[f"gate_dropped_chars.{c}"] for c in (*H.GATE_CLASSES, "dialect")
+    }
     m["control_removed_chars"] = {k: tot[f"control.{k}"] for k in CONTROL_KEYS}
     m["symbols_removed_chars"] = {
         "total": tot["symbols_removed.total"],
@@ -146,6 +149,8 @@ def clean_measures(tot: Counter[str], info: dict[str, Any]) -> dict[str, Any]:
         "unmapped": tot["pua_removed.unmapped"],
     }
     m["pua_removed_top_chars"] = top(tot, "pua_top")
+    m["normalize_reverted_lines"] = tot["normalize_reverted_lines"]
+    m["normalize_forced_lines"] = tot["normalize_forced_lines"]
     m["char_map_chars"] = {c: tot[f"char_map.{c}"] for c in CHAR_MAP_CLASSES}
     m["jamo_restored_chars"] = tot["jamo_restored"]
     m["jamo_unrestored_docs"] = tot["jamo_unrestored_docs"]

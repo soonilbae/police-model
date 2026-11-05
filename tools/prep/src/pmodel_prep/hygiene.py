@@ -22,6 +22,223 @@ from .params import Hygiene, SourceRule
 from .surrogate import Surrogator
 from .tables import TableSet
 
+
+# 닫힌 문법 목록은 params.NormalizeBlockGuard와 prep.md §17.3.5를 따른다.
+def _block_markers(line: str) -> dict[str, tuple[int, int]]:
+    """문법 토큰의 범위. 선두 공백을 한 번 걷고 각 문자를 상수 번만 본다."""
+    body = line.lstrip(" ")
+    lead = len(line) - len(body)
+    if not body:
+        return {}
+    found: dict[str, tuple[int, int]] = {}
+
+    def mark(kind: str, end: int) -> None:
+        # Leading changed/deleted characters can also expose an existing marker.
+        found[kind] = (0, lead + end)
+
+    def separated(end: int) -> bool:
+        return end == len(body) or body[end] in " \t"
+
+    def separator_end(end: int) -> int:
+        while end < len(body) and body[end] in " \t":
+            end += 1
+        return end
+
+    head = body[0]
+    if head in "`~":
+        end = 1
+        while end < len(body) and body[end] == head:
+            end += 1
+        if end >= 3:
+            mark("fence", end)
+    if head == "#":
+        end = 1
+        while end < len(body) and body[end] == "#":
+            end += 1
+        if end <= 6 and separated(end):
+            mark("heading", separator_end(end))
+    if head == ">":
+        mark("blockquote", 1)
+    if head in "-+*" and separated(1):
+        mark("unordered_list", separator_end(1))
+    end = 0
+    while end < len(body) and "0" <= body[end] <= "9":
+        end += 1
+    if 1 <= end <= 9 and end < len(body) and body[end] in ".)" and separated(end + 1):
+        mark("ordered_list", separator_end(end + 1))
+    if (
+        head in "*-_"
+        and sum(ch == head for ch in body) >= 3
+        and all(ch == head or ch == " " for ch in body)
+    ):
+        mark("thematic_break", len(body))
+    # Split once; every stripped cell must be :?-{3,}:?. No overlapping regex stars.
+    cells = body.split("|")
+    if cells[0].strip(" ") == "":
+        cells = cells[1:]
+    if cells and cells[-1].strip(" ") == "":
+        cells = cells[:-1]
+    table = bool(cells)
+    for cell in cells:
+        token = cell.strip(" ")
+        if token.startswith(":"):
+            token = token[1:]
+        if token.endswith(":"):
+            token = token[:-1]
+        if len(token) < 3 or any(ch != "-" for ch in token):
+            table = False
+            break
+    if table:
+        mark("table_separator", len(body))
+    return found
+
+
+def normalize_block_kinds(line: str) -> frozenset[str]:
+    """들여쓰기 깊이와 기존 구조를 해석하지 않는 선형 시간 블록 머리 분류."""
+    return frozenset(_block_markers(line))
+
+
+def _guarded_sub(buf, cx, st, rx, repl, zones=(), *, counter=None, forced=False):
+    """새 문법 토큰에 기여한 치환만 거부한다. 줄 전체 복구/잠금은 하지 않는다.
+
+    `forced` = 게이트 char 칸의 필수 제거(제어·폭 없는 글자·소프트 하이픈·PUA, D2-0371):
+    거부하지 않고 적용하되 새 블록 머리가 생긴 범위를 `normalize_forced` 로 표시만 한다."""
+    guard = cx.hy.normalize_block_guard
+    if guard is None or not guard.enabled:
+        return buf.sub(rx, repl, zones, counter=counter)
+    text = buf.text
+    zs = merge_zones(list(zones) + [(a, b) for a, b, _ in buf.spans("normalize_preserved")])
+    starts = [a for a, _ in zs]
+    groups = []
+    line_lo = 0
+    line_hi = text.find("\n")
+    if line_hi < 0:
+        line_hi = len(text)
+    for match in rx.finditer(text):
+        a, b = match.span()
+        if overlaps(zs, starts, a, b):
+            continue
+        # Matches are ordered. Walk each line boundary once instead of repeatedly
+        # searching the same long line for every mapped character.
+        while line_hi < a:
+            line_lo = line_hi + 1
+            line_hi = text.find("\n", line_lo)
+            if line_hi < 0:
+                line_hi = len(text)
+        lo = line_lo
+        while line_hi < max(a, b - 1):
+            line_lo = line_hi + 1
+            line_hi = text.find("\n", line_lo)
+            if line_hi < 0:
+                line_hi = len(text)
+        hi = line_hi
+        if groups and lo <= groups[-1][1]:
+            groups[-1][1] = max(hi, groups[-1][1])
+            groups[-1][2].append(match)
+        else:
+            groups.append([lo, hi, [match]])
+    accepted = []
+    rejected = []
+    forced_spans = []
+    configured = set(guard.blocks)
+    for lo, hi, matches in groups:
+        saved = st.copy()
+        edits = []
+        for match in matches:
+            replacement = repl(match) if callable(repl) else match.expand(repl)
+            if replacement is not None and replacement != match.group():
+                edits.append((match, replacement))
+                if counter is not None:
+                    counter(match, replacement)
+        if not edits:
+            continue
+        old_kinds = set().union(*(normalize_block_kinds(x) for x in text[lo:hi].split("\n")))
+        remaining = set(range(len(edits)))
+        # Rejection can expose another grammar token; remove only causal current edits
+        # until the remaining candidate introduces no configured block kind.
+        while remaining:
+            parts = []
+            locations = {}
+            pos = lo
+            length = 0
+            for index, (match, replacement) in enumerate(edits):
+                if index not in remaining:
+                    continue
+                prefix = text[pos : match.start()]
+                parts.extend((prefix, replacement))
+                start = length + len(prefix)
+                locations[index] = (start, start + len(replacement))
+                length = start + len(replacement)
+                pos = match.end()
+            parts.append(text[pos:hi])
+            candidate = "".join(parts)
+            witnesses = []
+            line_start = 0
+            for line in candidate.split("\n"):
+                for kind, (a, b) in _block_markers(line).items():
+                    if kind in configured and kind not in old_kinds:
+                        witnesses.append((line_start + a, line_start + b))
+                line_start += len(line) + 1
+            if not witnesses:
+                break
+            if forced:
+                # Anchor at the pre-edit start of each witnessed line; Buf moves anchors.
+                starts_old = [lo]
+                for line in text[lo:hi].split("\n")[:-1]:
+                    starts_old.append(starts_old[-1] + len(line) + 1)
+                for a, _b in witnesses:
+                    k = min(candidate.count("\n", 0, a), len(starts_old) - 1)
+                    forced_spans.append(starts_old[k])
+                break
+            causal = set()
+            for index, (a, b) in locations.items():
+                for start, end in witnesses:
+                    if (
+                        (a < end and start < b)
+                        or (a == b and start <= a <= end)
+                        or ("\n" in edits[index][1] and b == start)
+                    ):
+                        causal.add(index)
+            if not causal:
+                raise RuntimeError("새 Markdown 문법의 원인 치환을 찾지 못함")
+            remaining -= causal
+        refused = set(range(len(edits))) - remaining
+        if refused:
+            # All replacers used here are pure except Counter updates. Re-evaluate only
+            # accepted/unchanged matches to retain their original accounting exactly.
+            st.clear()
+            st.update(saved)
+            refused_spans = {edits[i][0].span() for i in refused}
+            for match in matches:
+                if match.span() in refused_spans:
+                    continue
+                replacement = repl(match) if callable(repl) else match.expand(repl)
+                if replacement is not None and replacement != match.group() and counter is not None:
+                    counter(match, replacement)
+            rejected.extend(edits[i][0].span() for i in sorted(refused))
+        accepted.extend(
+            (edits[i][0].start(), edits[i][0].end(), edits[i][1]) for i in sorted(remaining)
+        )
+    # Atomic source spans follow accepted edits through Buf's existing coordinates.
+    for a, b in rejected:
+        buf.add_span("normalize_reverted", a, b)
+        buf.add_span("normalize_preserved", a, b)
+    for a in forced_spans:
+        buf.add_span("normalize_forced", a, a)
+    return buf.apply(accepted)
+
+
+def normalize_reverted_lines(buf: Buf, kind: str = "normalize_reverted") -> int:
+    lines = set()
+    cursor = 0
+    line = 0
+    for start, _end, _ in buf.spans(kind):
+        line += buf.text.count("\n", cursor, start)
+        cursor = start
+        lines.add(line)
+    return len(lines)
+
+
 # ───────────────────────────── 글자 모양 ─────────────────────────────
 
 _C0_KEEP = "\n"
@@ -279,6 +496,7 @@ def _tag_replacement(g: str) -> str:
 
 
 def step_tags(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
+    # HTML paragraph/list conversion is intentional structure, not character normalization.
     zs = merge_zones(fence_zones(buf.text))
     zst = [z[0] for z in zs]
     edits = []
@@ -286,7 +504,7 @@ def step_tags(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         if zs and overlaps(zs, zst, a, b):
             continue
         edits.append((a, b, _tag_replacement(g)))
-        st[f"tags_removed.{_NAME.match(g).group(1).lower()}"] += 1  # type: ignore[union-attr]
+        st[f"tags_removed.{_NAME.match(g).group(1).lower()}"] += 1
     buf.apply(edits)
 
 
@@ -296,14 +514,26 @@ def step_tags(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
 def step_entities(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
     for _ in range(cx.hy.entity_max_passes):
         zs = fence_zones(buf.text)
-        n = buf.sub(_ENTITY, _unescape_one, zs, counter=lambda _m, _r: st.update({"entities": 1}))
+        n = _guarded_sub(
+            buf,
+            cx,
+            st,
+            _ENTITY,
+            _unescape_one,
+            zs,
+            counter=lambda _m, _r: st.update({"entities": 1}),
+        )
         if not n:
             break
-    buf.sub(re.compile(r"<!--"), r"<\\!--")
+    _guarded_sub(buf, cx, st, re.compile(r"<!--"), r"<\\!--")
 
 
 def _unescape_one(m: re.Match[str]) -> str | None:
     g = m.group()
+    # html.unescape accepts a known *prefix* of an unknown name (e.g. &notX;).
+    # Only complete declared HTML names are decode candidates; unknowns stay gated.
+    if not g.startswith("&#") and g[1:] not in html.entities.html5:
+        return None
     r = html.unescape(g)
     return None if r == g else r
 
@@ -311,10 +541,15 @@ def _unescape_one(m: re.Match[str]) -> str | None:
 # ───────────────────────────── NFC ─────────────────────────────
 
 
-def step_nfc(buf: Buf) -> None:
+def step_nfc(buf: Buf, cx: Ctx | None = None, st: Counter[str] | None = None) -> None:
     if unicodedata.is_normalized("NFC", buf.text):
         return
-    buf.sub(re.compile(r"\S+"), lambda m: unicodedata.normalize("NFC", m.group()))
+    if cx is None or st is None:
+        buf.sub(re.compile(r"\S+"), lambda m: unicodedata.normalize("NFC", m.group()))
+    else:
+        _guarded_sub(
+            buf, cx, st, re.compile(r"\S+"), lambda m: unicodedata.normalize("NFC", m.group())
+        )
 
 
 # ───────────────────────────── 명시 대응표·자모·PUA ─────────────────────────────
@@ -326,7 +561,10 @@ def step_char_map(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         return
     cm = cx.ts.char_map
     zs = fence_zones(buf.text)
-    buf.sub(
+    _guarded_sub(
+        buf,
+        cx,
+        st,
         rx,
         lambda m: cm[m.group()][0],
         zs,
@@ -367,7 +605,7 @@ def step_jamo(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         st["jamo_restored"] += n
         return new
 
-    buf.sub(_RX_CONJ, rep)
+    _guarded_sub(buf, cx, st, _RX_CONJ, rep)
 
 
 def step_pua(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
@@ -388,7 +626,7 @@ def step_pua(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         st[f"pua_top.U+{ord(ch):04X}"] += 1
         return ""
 
-    buf.sub(_RX_PUA, rep)
+    _guarded_sub(buf, cx, st, _RX_PUA, rep, forced=True)
 
 
 # ───────────────────────────── 제어·안 보이는 글자 ─────────────────────────────
@@ -401,7 +639,7 @@ def step_control(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
             word = _LATEX_ESC[m.group(1)] + m.group(2)
             return "\\" + word if word in cx.ts.latex_commands else None
 
-        buf.sub(_LATEX_BROKEN, fix)
+        _guarded_sub(buf, cx, st, _LATEX_BROKEN, fix)
     fz = fence_zones(buf.text)
 
     def ctl(m: re.Match[str]) -> str:
@@ -422,14 +660,18 @@ def step_control(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         st["control.c1"] += 1
         return ""
 
-    # 탭은 코드 울타리 안에서 둠 — 나머지 C0·C1 은 어디서나
-    buf.sub(re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]"), ctl)
-    buf.sub(re.compile(r"\t"), ctl, fz)
-    buf.sub(re.compile("\ufffd"), lambda _m: (st.update({"control.fffd": 1}), "")[1])
-    buf.sub(_NONCHAR, lambda _m: (st.update({"control.nonchar": 1}), "")[1])
-    buf.sub(_ZERO_WIDTH, lambda _m: (st.update({"control.zero_width": 1}), "")[1])
-    buf.sub(re.compile("\u00ad"), lambda _m: (st.update({"control.soft_hyphen": 1}), "")[1])
-    buf.sub(re.compile("[\u2028\u2029]"), "\n")
+    # 탭은 코드 울타리 안에서 둠 — 나머지 C0·C1 은 어디서나.
+    # 게이트 char 칸 글자는 반드시 지움(forced, D2-0371) — 블록 차단보다 우선
+    def gone(key: str):
+        return lambda _m: (st.update({key: 1}), "")[1]
+
+    _guarded_sub(buf, cx, st, re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]"), ctl, forced=True)
+    _guarded_sub(buf, cx, st, re.compile(r"\t"), ctl, fz, forced=True)
+    _guarded_sub(buf, cx, st, re.compile("\ufffd"), gone("control.fffd"), forced=True)
+    _guarded_sub(buf, cx, st, _NONCHAR, gone("control.nonchar"), forced=True)
+    _guarded_sub(buf, cx, st, _ZERO_WIDTH, gone("control.zero_width"), forced=True)
+    _guarded_sub(buf, cx, st, re.compile("\u00ad"), gone("control.soft_hyphen"), forced=True)
+    _guarded_sub(buf, cx, st, re.compile("[\u2028\u2029]"), "\n", forced=True)
 
 
 # ───────────────────────────── 특수기호 ─────────────────────────────
@@ -449,7 +691,7 @@ def step_symbols(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         st[f"symbols_top.U+{ord(ch):04X}"] += 1
         return ""
 
-    buf.sub(cx.target_rx, rep, zs)
+    _guarded_sub(buf, cx, st, cx.target_rx, rep, zs)
 
 
 # ───────────────────────────── 공백 ─────────────────────────────
@@ -457,26 +699,29 @@ def step_symbols(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
 
 def step_space(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
     hy = cx.hy
+
+    def count(_m, _replacement):
+        st["whitespace"] += 1
+
     zs = zones(buf.text, cx)
-    n = buf.sub(_SPACE_LIKE, " ", zs)
-    st["whitespace"] += n
+    _guarded_sub(buf, cx, st, _SPACE_LIKE, " ", zs, counter=count)
     if hy.collapse_inline_spaces:
         zs = zones(buf.text, cx)
-        st["whitespace"] += buf.sub(_INLINE, " ", zs)
+        _guarded_sub(buf, cx, st, _INLINE, " ", zs, counter=count)
     zs = zones(buf.text, cx)
-    st["whitespace"] += buf.sub(_TRAILING, "", zs)
+    _guarded_sub(buf, cx, st, _TRAILING, "", zs, counter=count)
     zs = zones(buf.text, cx)
     keep = hy.max_blank_lines + 1
-    st["whitespace"] += buf.sub(re.compile(rf"\n{{{keep + 1},}}"), "\n" * keep, zs)
+    _guarded_sub(buf, cx, st, re.compile(rf"\n{{{keep + 1},}}"), "\n" * keep, zs, counter=count)
     zs = zones(buf.text, cx)
-    st["whitespace"] += buf.sub(re.compile(r"\A\s+|\s+\Z"), "", zs)
+    _guarded_sub(buf, cx, st, re.compile(r"\A\s+|\s+\Z"), "", zs, counter=count)
 
 
 def step_gap(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
     if not cx.hy.sentence_gap_after_da:
         return
     zs = zones(buf.text, cx, tbl=True)
-    st["gaps"] += buf.sub(_DA_GAP, ". ", zs)
+    _guarded_sub(buf, cx, st, _DA_GAP, ". ", zs, counter=lambda _m, _r: st.update({"gaps": 1}))
 
 
 # ───────────────────────────── 전체 ─────────────────────────────
@@ -491,7 +736,7 @@ def run_steps(buf: Buf, cx: Ctx, st: Counter[str]) -> None:
         step_tags(buf, cx, st)
         step_entities(buf, cx, st)
         step_tags(buf, cx, st)  # 4 — 3 이 만든 태그(개수는 2 와 같은 칸에 더함)
-        step_nfc(buf)
+        step_nfc(buf, cx, st)
         before = buf.text
         step_char_map(buf, cx, st)
         if buf.text == before:
@@ -554,6 +799,18 @@ def gate(
 ) -> Gate:
     """§17.3.3 — 남은 수(글자 수 `chars`·낱개 수 `items`)를 칸별로 센다. 쪽 정보 칸은 md 입력만(`page_lines`·`page_spans` 를 줄 때)."""
     g = Gate()
+    guard_zones = []
+    if cx.hy.normalize_block_guard is not None and cx.hy.normalize_block_guard.enabled:
+        probe = Buf(text)
+        counts = Counter()
+        run_steps(probe, cx, counts)
+        step_rest(probe, cx, counts)
+        # Only unchanged source lines qualify. Unsafe controls/PUA and HTML remain gated below.
+        guard_zones = (
+            [(a, b) for a, b, _ in probe.spans("normalize_preserved")] if probe.text == text else []
+        )
+    guard_zones = merge_zones(guard_zones)
+    guard_starts = [a for a, _ in guard_zones]
     fz = fence_zones(text)
     zs_all = merge_zones(fz + math_zones(text, cx.math))
     zst = [z[0] for z in zs_all]
@@ -572,7 +829,11 @@ def gate(
     for m in cx.target_rx.finditer(text):
         if m.group() == "\ufffd":
             continue  # 범주 So 이지만 char 칸이 이미 셈
-        if cx.ts.keep_category(m.group()) is None and not overlaps(zs_all, zst, m.start(), m.end()):
+        if (
+            cx.ts.keep_category(m.group()) is None
+            and not overlaps(zs_all, zst, m.start(), m.end())
+            and not overlaps(guard_zones, guard_starts, *m.span())
+        ):
             g.hit("symbol", f"U+{ord(m.group()):04X}", m.start())
     # jamo
     if cx.restore_jamo and not jamo_unrestored:
@@ -586,7 +847,10 @@ def gate(
     for m in _ENTITY.finditer(text):
         if ek and m.group()[1:-1] in ek:
             continue  # 대응표 entity_keep — 그대로 둔 원천 글(셈은 prep.entities_kept_items)
-        if not overlaps(fzm, fst, *m.span()):
+        known = m.group().startswith("&#") or m.group()[1:] in html.entities.html5
+        if not overlaps(fzm, fst, *m.span()) and not (
+            known and overlaps(guard_zones, guard_starts, *m.span())
+        ):
             g.hit("markup", m.group(), m.start())
     for m in re.finditer(r"<!--", text):
         g.hit("markup", "<!--", m.start())

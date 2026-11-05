@@ -312,6 +312,11 @@ def run_clean(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
             "select_units_taken": len(prep.sample.taken),
             "registry_units_added": prep.sample.registry_units_added,
         }
+        if prep.sample.risk_summary:
+            sample["risk"] = prep.sample.risk_summary
+            sample["no_extrapolation"] = (
+                "위험 모양 층화 몫이 포함되어 무작위 표본 비율로 외삽하지 않음"
+            )
     _finish_measures(
         meas,
         sample=sample,
@@ -346,7 +351,7 @@ def run_clean(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
         )
     meas[MS.NS + "wall_seconds"] = round(time.monotonic() - t0, 3)
     meas[MS.NS + "peak_rss_mb"] = _peak_rss_mb()
-    if sample is not None:
+    if sample is not None and "risk" not in sample:
         up = extrap.upstream_basis(
             [(a.m, a.dir) for a in (ctx.body_in, ctx.reg_in) if a is not None]
         )
@@ -494,6 +499,28 @@ def cmd_run(a: argparse.Namespace) -> int:
     sample = raw.get("limit") is not None or raw.get("sample") is not None
     run_dir = Path(a.run_dir)
     role = ROLE_BY_COMMAND[command]
+    if getattr(a, "check_only", False):
+        from . import checkonly
+
+        if not a.report:
+            print(f"{TOOL}: param_invalid: --check-only에는 --report가 필요합니다", file=sys.stderr)
+            return exit_code("param_invalid")
+        destination = Path(a.report).resolve()
+        if destination == out or destination.is_relative_to(out):
+            print(
+                f"{TOOL}: param_invalid: 검사 보고는 실제 output 밖에 저장합니다", file=sys.stderr
+            )
+            return exit_code("param_invalid")
+        result = checkonly.run_check_only(bundle, out, scratch_dir=run_dir)
+        checkonly.write_report(destination, result, out)
+        print(f"{TOOL}: 전체 검사 {'통과' if result['ok'] else '실패'} — 산출 승격 없음")
+        if result["ok"]:
+            return 0
+        failures = result.get("failures") or []
+        return exit_code(failures[0]["error"]) if failures else 1
+    if getattr(a, "report", None):
+        print(f"{TOOL}: param_invalid: --report는 --check-only에서만 씁니다", file=sys.stderr)
+        return exit_code("param_invalid")
     if a.precheck_only:  # status.json 을 쓰지 않음(spine.md §5.4) — 실패면 precheck.json(공통 §A1)
         findings, _ctx = checks.precheck(raw, out, command=command)
         for x in findings:
@@ -663,7 +690,15 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--out", required=True)
         c.add_argument("--run-dir", required=True)
         c.add_argument("--corpus-dir")
-        c.add_argument("--precheck-only", action="store_true")
+        mode = c.add_mutually_exclusive_group()
+        mode.add_argument("--precheck-only", action="store_true")
+        if cmd == "clean":
+            mode.add_argument(
+                "--check-only",
+                action="store_true",
+                help="전체 정제·게이트·postcheck 후 임시 파일 제거; 산출 승격 없음",
+            )
+            c.add_argument("--report", help="check-only 수치 보고 JSON(실제 output 밖)")
         c.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument(
