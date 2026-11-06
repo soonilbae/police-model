@@ -8,6 +8,8 @@ clean: 출력 문서를 **입력에서 다시 정제**해 줄마다 대조한다
 
 from __future__ import annotations
 
+import os
+import shutil
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -120,8 +122,17 @@ def _post_clean(
         timing["r3_seconds"] = time.monotonic() - t_r3 + 0.0
     run = prep.run
     st_plan: Counter[str] = Counter()
+    # 재묶음 원천만 씀 — 매번 처음부터 만들고(남은 것을 믿지 않음) 끝나면 지움
+    spool_dir = out / "_partial" / f"_postcheck-regroup-{os.getpid()}"
+    shutil.rmtree(spool_dir, ignore_errors=True)
     entries = CL.plan_entries(
-        run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan, subset=prep.subset
+        run,
+        prep.body_dir,
+        prep.qa_dirs,
+        prep.sample,
+        st_plan,
+        subset=prep.subset,
+        spool_dir=spool_dir,
     )
     bag = Bag()
     tot: Counter[str] = Counter()
@@ -184,6 +195,8 @@ def _post_clean(
             cur = next(outs, None)
     except CL.InputFailError as ex:
         bag.add("prep.docs_accounted", f"입력을 다시 읽다 멈춤: {ex}")
+    finally:
+        shutil.rmtree(spool_dir, ignore_errors=True)
     f_dropped = d / CL.DROPPED_DOCS_NAME
     want_rows = CL.dropped_rows([{"dropped": dropped}])
     if not f_dropped.is_file():

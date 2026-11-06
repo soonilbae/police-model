@@ -2,7 +2,7 @@
 # ruff: noqa: N812, PLC0415, SIM105 — 모듈 한 글자 별칭·필요한 자리의 늦은 import·사람용 출력
 """`clean` — 원천 하나를 스트리밍으로 정제(docs/tools/prep.md §17.2·§17.11). 입력 샤드를 차례로 읽고 샤드 단위로 흘려 쓴다.
 
-붙잡아 두는 것은 상한이 정해진 것뿐: `regroup` 의 같은 raw 파일 문단 · 보존 목록 크기에 비례하는 id 집합 · 지금 쓰는 샤드의 줄 id.
+붙잡아 두는 것은 상한이 정해진 것뿐: `regroup` 의 원본 파일 하나의 문단(원본 파일별 임시 파일에서 하나씩 — 아래 「재묶음」) · 보존 목록 크기에 비례하는 id 집합 · 지금 쓰는 샤드의 줄 id.
 해설 문서(`cmt:`)는 text 를 다 쓴 뒤 qa 를 흘려 씀(id 순을 지킴). 만든 문서(발췌 `#grp`·해설)도 id 순 자리에 든다.
 재개: 샤드마다 receipt(`_partial/<key>/clean/`) — 끝난 샤드는 건너뛰고(입력 줄만 지나감) 이어서 씀.
 """
@@ -11,20 +11,29 @@ from __future__ import annotations
 
 import bisect
 import copy
+import hashlib
 import heapq
+import io
 import json
 import os
 import re
+import shutil
+import struct
+import tempfile
+import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import zstandard
+
 from . import docclean as DC
 from . import hygiene as H
 from . import partial as P
 from . import regmod as R
+from . import shards as SH
 from . import srules as SR
 from . import textrules as T
 from .shards import ShardWriter, iter_jsonl_lines, iter_shards, shard_paths
@@ -224,6 +233,18 @@ def iter_qa(dirs: list[Path]) -> Iterator[dict[str, Any]]:
 
 
 # ───────────────────────────── 재묶음(regroup) ─────────────────────────────
+#
+# 입력은 문서 id 문자열 순이라 같은 원본 파일(raw_file_id)의 문단이 이어지지 않는다(`…10001:001` 다음에 `…100020:001` 은 다른 파일).
+# 그래서 ① 재묶음 대상 문단을 원본 파일별 임시 파일에 나눠 담고(입력을 한 번 흘림) ② 원본 파일 하나씩 읽어 문단 번호(숫자)순으로 정렬해 묶고
+# (메모리 = 원본 파일 하나) ③ 문단마다 「묶였나·발췌의 자리」 한 줄(`flags.bin`, 고정 길이)과 발췌 본문(`excerpts.bin`)을 남긴 뒤
+# ④ 입력을 한 번 더 id 순으로 흘리며 그 줄을 찾아 붙인다. 출력 순서 = 입력 id 순(+ 발췌는 첫 문단 바로 뒤) — 같은 입력 → 같은 바이트.
+# 끊겼다 재개하면 ①②③ 이 끝났다는 표(`done.json`)가 있을 때 다시 하지 않는다(셈은 표에서 되돌림).
+
+SPOOL_FLUSH_BYTES = 64 * 1024 * 1024  # 임시 파일로 내리기 전에 메모리에 모으는 문단 줄의 합계 상한
+SPOOL_VERSION = 1
+_FLAG = struct.Struct(">BIQI")  # 묶임 표시 · crc32(문단 id) · 발췌 위치 · 발췌 길이
+FLAG_SINGLE, FLAG_GROUPED, FLAG_FIRST = 0, 1, 2  # 낱개 · 묶인 문단 · 묶인 문단이며 발췌의 첫 문단
+SPOOL_DONE = "done.json"
 
 
 def _order_no(v: Any) -> int | None:
@@ -237,70 +258,297 @@ def _order_no(v: Any) -> int | None:
     return None
 
 
-def regroup_stream(
-    docs: Iterator[dict[str, Any]], rule: Any, st: Counter[str]
-) -> Iterator[tuple[str, dict[str, Any], bool]]:
-    """('doc', rec, regrouped) · ('excerpt', rec, False) 를 id 순으로. 같은 raw 파일 문단이 이어지지 않으면 InputFailError."""
-    done_raw: set[Any] = set()
-    cur_raw: Any = None
-    buf: list[dict[str, Any]] = []
-    buf_key: tuple[Any, ...] | None = None
+def regroup_eligible(rec: dict[str, Any], rule: Any) -> tuple[int, tuple[Any, ...]] | None:
+    """재묶음 대상 문단이면 (순서 번호, 묶음 열쇠 값들), 아니면 None(하위셋이 다르거나 번호가 없거나 상류가 제외 표시)."""
+    meta = rec["metadata"]
+    sub = SR.get_path(meta, "src.subset") or meta.get("subset")
+    no = _order_no(SR.get_path(meta, rule.order))
+    tri = (meta.get("triage") or {}).get("exclude_reason")
+    if sub != rule.subset or no is None or tri:
+        return None
+    return no, tuple(SR.get_path(meta, k) for k in rule.key)
+
+
+def bundle_order(nums: list[tuple[int, tuple[Any, ...]]], recs: list[dict[str, Any]]) -> list[int]:
+    """원본 파일 하나의 문단을 묶는 순서 — 순서 번호의 **숫자** 순(문자열 순 아님: `…10001` < `…100020` < `…10003` 이 아니라 10001 < 10003 < 100020), 같으면 id 순."""
+    return sorted(range(len(recs)), key=lambda i: (nums[i][0], recs[i]["id"]))
+
+
+def group_runs(recs: list[dict[str, Any]], rule: Any) -> tuple[list[list[int]], int]:
+    """원본 파일 하나의 문단(`recs` 인덱스)을 번호 순으로 훑어 이어진 묶음(`min_run` 개 이상)을 찾음 → (묶음들(번호 순 인덱스), 낱개 문단 수).
+    이어짐 = 묶음 열쇠가 같고 번호가 직전 +1. 같은 번호가 되풀이되면 거기서 끊김."""
+    nums: list[tuple[int, tuple[Any, ...]]] = []
+    for r in recs:
+        e = regroup_eligible(r, rule)
+        assert e is not None  # 임시 파일에는 대상 문단만 담음
+        nums.append(e)
+    grouped: list[list[int]] = []
+    singles = 0
+    run: list[int] = []
+    run_key: tuple[Any, ...] | None = None
     prev_no = 0
 
-    def flush() -> Iterator[tuple[str, dict[str, Any], bool]]:
-        nonlocal buf, buf_key
-        group, buf, buf_key = buf, [], None
-        st["buffer_max"] = max(st["buffer_max"], len(group))
-        if len(group) >= rule.min_run:
-            ids = [g["id"] for g in group]
-            first = group[0]
-            meta = copy.deepcopy(first["metadata"])
-            meta["grouped_from"] = ids
-            ex = {
-                "id": first["id"] + "#grp",
-                "text": "\n\n".join(g["text"] for g in group),
-                "source": first["source"],
-                "metadata": meta,
-            }
-            st["regroup_excerpt_docs"] += 1
-            st["regroup_paragraphs.grouped"] += len(group)
-            out: list[tuple[str, dict[str, Any], bool]] = [("doc", g, True) for g in group]
-            out.append(("excerpt", ex, False))
-            out.sort(key=lambda t: t[1]["id"])
-            yield from out
+    def close() -> None:
+        nonlocal singles
+        if len(run) >= rule.min_run:
+            grouped.append(run)
         else:
-            st["regroup_paragraphs.singles"] += len(group)
-            for g in group:
-                yield ("doc", g, False)
+            singles += len(run)
 
-    for rec in docs:
-        meta = rec["metadata"]
-        sub = SR.get_path(meta, "src.subset") or meta.get("subset")
-        no = _order_no(SR.get_path(meta, rule.order))
-        tri = (meta.get("triage") or {}).get("exclude_reason")
-        key = None
-        if sub == rule.subset and no is not None and not tri:
-            key = tuple(SR.get_path(meta, k) for k in rule.key)
-        if key is None:
-            yield from flush()
-            yield ("doc", rec, False)
-            continue
-        raw = key[0]
-        if raw != cur_raw:
-            if raw in done_raw:
-                raise InputFailError(
-                    f"같은 raw 파일 {raw!r} 의 문단이 id 순으로 이어지지 않음(다른 raw 파일 문단이 사이에 끼어 있음)"
-                )
-            if cur_raw is not None:
-                done_raw.add(cur_raw)
-            cur_raw = raw
-        if buf and key == buf_key and no == prev_no + 1:
-            buf.append(rec)
+    for i in bundle_order(nums, recs):
+        no, key = nums[i]
+        if run and key == run_key and no == prev_no + 1:
+            run.append(i)
         else:
-            yield from flush()
-            buf, buf_key = [rec], key
+            close()
+            run, run_key = [i], key
         prev_no = no
-    yield from flush()
+    close()
+    return grouped, singles
+
+
+def excerpt_doc(group: list[dict[str, Any]]) -> dict[str, Any]:
+    """묶음(번호 순 문단) → 발췌 문서: id = 첫 문단 id + `#grp`, 본문 = 문단을 빈 줄로 이음, metadata = 첫 문단 metadata + `grouped_from[]`."""
+    first = group[0]
+    meta = copy.deepcopy(first["metadata"])
+    meta["grouped_from"] = [g["id"] for g in group]
+    return {
+        "id": first["id"] + "#grp",
+        "text": "\n\n".join(g["text"] for g in group),
+        "source": first["source"],
+        "metadata": meta,
+    }
+
+
+def _raw_name(raw: Any) -> str:
+    return hashlib.sha256(json.dumps(raw, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+
+
+def _read_frames(path: Path) -> Iterator[bytes]:
+    with open(path, "rb") as f:
+        reader = io.BufferedReader(
+            zstandard.ZstdDecompressor().stream_reader(f, read_across_frames=True)
+        )
+        for line in reader:
+            if line.strip():
+                yield line
+
+
+class RegroupSpool:
+    """재묶음 임시 자리(run 디렉터리 아래) — 위 ①~④. `build` 가 ①②③, `lookup` 이 ④ 의 한 줄 찾기."""
+
+    def __init__(self, root: Path, rule: Any) -> None:
+        self.root = root
+        self.rule = rule
+        self.flags_path = root / "flags.bin"
+        self.exc_path = root / "excerpts.bin"
+        self.bundles: dict[
+            str, list[int]
+        ] = {}  # 원본 파일 이름 → [flags.bin 의 첫 줄 번호, 문단 수, 지금까지 찾은 수]
+        self._fd: int | None = None
+        self._exc_fd: int | None = None
+        self.reused = False
+        self._names: dict[str, str] = {}
+
+    def _name_of(self, raw: Any) -> str:
+        if not isinstance(raw, str):
+            return _raw_name(raw)
+        n = self._names.get(raw)
+        if n is None:
+            n = self._names[raw] = _raw_name(raw)
+        return n
+
+    # ── 만들기(①②③) ──
+    def build(self, docs: Iterator[dict[str, Any]], st: Counter[str]) -> None:
+        """`docs` 는 id 순(어긋나면 InputFailError — 첫 어긋남에서 바로). 끝난 표가 있으면 다시 하지 않고 셈만 되돌림."""
+        if self._reuse(st):
+            return
+        before = dict(st)
+        shutil.rmtree(self.root, ignore_errors=True)
+        (self.root / "spool").mkdir(parents=True)
+        raws = self._spool(docs)
+        self._bundle_all(raws, st)
+        delta = {k: v - before.get(k, 0) for k, v in st.items() if v != before.get(k, 0)}
+        done = {
+            "version": SPOOL_VERSION,
+            "bundles": {k: [b[0], b[1]] for k, b in self.bundles.items()},
+            "st": delta,
+            "buffer_max_after": st["buffer_max"],
+            "flags_size": self.flags_path.stat().st_size,
+            "excerpts_size": self.exc_path.stat().st_size,
+        }
+        tmp = self.root / (SPOOL_DONE + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(done, ensure_ascii=False, sort_keys=True))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.root / SPOOL_DONE)
+
+    def _reuse(self, st: Counter[str]) -> bool:
+        try:
+            done = json.loads((self.root / SPOOL_DONE).read_text(encoding="utf-8"))
+            ok = (
+                done["version"] == SPOOL_VERSION
+                and self.flags_path.stat().st_size == done["flags_size"]
+                and self.exc_path.stat().st_size == done["excerpts_size"]
+            )
+            bundles = {k: [int(v[0]), int(v[1]), 0] for k, v in done["bundles"].items()}
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return False
+        if not ok:
+            return False
+        self.bundles = bundles
+        for k, v in done["st"].items():
+            if k == "buffer_max":
+                st[k] = max(st[k], int(done["buffer_max_after"]))
+            else:
+                st[k] += v
+        self.reused = True
+        return True
+
+    def _spool(self, docs: Iterator[dict[str, Any]]) -> dict[str, Any]:
+        """① 재묶음 대상 문단을 원본 파일별 임시 파일에(압축 틀을 이어 붙임). 반환: 원본 파일 이름 → 원본 파일 값."""
+        raws: dict[str, Any] = {}
+        bufs: dict[str, list[bytes]] = {}
+        size = 0
+        prev: str | None = None
+        zc = zstandard.ZstdCompressor(level=3, write_checksum=True)
+
+        def flush() -> None:
+            nonlocal size
+            for name in sorted(bufs):
+                with open(self.root / "spool" / f"{name}.jsonl.zst", "ab") as f:
+                    f.write(zc.compress(b"".join(bufs[name])))
+            bufs.clear()
+            size = 0
+
+        for rec in docs:
+            rid = rec["id"]
+            if prev is not None and rid <= prev:
+                raise InputFailError(
+                    f"입력 문서가 id 순이 아님(또는 id 가 겹침): {prev!r} 다음에 {rid!r} — "
+                    "출력은 입력 id 순이라 정렬된 입력이어야 함"
+                )
+            prev = rid
+            e = regroup_eligible(rec, self.rule)
+            if e is None:
+                continue
+            raw = e[1][0]
+            name = self._name_of(raw)
+            raws.setdefault(name, raw)
+            line = (SH.dumps(rec) + "\n").encode("utf-8")
+            bufs.setdefault(name, []).append(line)
+            size += len(line)
+            if size >= SPOOL_FLUSH_BYTES:
+                flush()
+        flush()
+        return raws
+
+    def _bundle_all(self, raws: dict[str, Any], st: Counter[str]) -> None:
+        """②③ 원본 파일 이름 순으로 하나씩 — 번호 순으로 정렬해 묶고 flags.bin·excerpts.bin 에 덧붙임."""
+        zc = zstandard.ZstdCompressor(level=3, write_checksum=True)
+        n_flags = 0
+        exc_off = 0
+        with open(self.flags_path, "wb") as ff, open(self.exc_path, "wb") as ef:
+            for name in sorted(raws):
+                path = self.root / "spool" / f"{name}.jsonl.zst"
+                recs = [json.loads(line) for line in _read_frames(path)]
+                n = len(recs)
+                st["buffer_max"] = max(st["buffer_max"], n)
+                runs, singles = group_runs(recs, self.rule)
+                st["regroup_paragraphs.singles"] += singles
+                flag = [FLAG_SINGLE] * n
+                loc: dict[int, tuple[int, int]] = {}
+                for run in runs:
+                    blob = zc.compress(
+                        SH.dumps(excerpt_doc([recs[i] for i in run])).encode("utf-8")
+                    )
+                    ef.write(blob)
+                    loc[run[0]] = (exc_off, len(blob))
+                    exc_off += len(blob)
+                    for i in run:
+                        flag[i] = FLAG_GROUPED
+                    flag[run[0]] = FLAG_FIRST
+                    st["regroup_excerpt_docs"] += 1
+                    st["regroup_paragraphs.grouped"] += len(run)
+                for i in range(n):  # 문단은 입력(id) 순 — 찾을 때 같은 순서로 셈
+                    off, ln = loc.get(i, (0, 0))
+                    ff.write(
+                        _FLAG.pack(flag[i], zlib.crc32(recs[i]["id"].encode("utf-8")), off, ln)
+                    )
+                self.bundles[name] = [n_flags, n, 0]
+                n_flags += n
+                path.unlink()
+            ff.flush()
+            os.fsync(ff.fileno())
+            ef.flush()
+            os.fsync(ef.fileno())
+
+    # ── 찾기(④) ──
+    def open(self) -> None:
+        self._fd = os.open(self.flags_path, os.O_RDONLY)
+        self._exc_fd = os.open(self.exc_path, os.O_RDONLY)
+
+    def close(self) -> None:
+        for fd in (self._fd, self._exc_fd):
+            if fd is not None:
+                os.close(fd)
+        self._fd = self._exc_fd = None
+
+    def lookup(self, rec: dict[str, Any], raw: Any) -> tuple[int, dict[str, Any] | None]:
+        """입력 순서대로 부른다 — (묶임 표시, 이 문단이 발췌의 첫 문단이면 발췌 문서). 순서·수가 어긋나면 InputFailError."""
+        assert self._fd is not None and self._exc_fd is not None
+        b = self.bundles.get(self._name_of(raw))
+        if b is None or b[2] >= b[1]:
+            raise InputFailError(f"재묶음 임시 자리와 입력이 어긋남(문단이 더 있음): {rec['id']!r}")
+        row = os.pread(self._fd, _FLAG.size, (b[0] + b[2]) * _FLAG.size)
+        b[2] += 1
+        flag, crc, off, ln = _FLAG.unpack(row)
+        if crc != zlib.crc32(rec["id"].encode("utf-8")):
+            raise InputFailError(f"재묶음 임시 자리와 입력이 어긋남(문단 순서): {rec['id']!r}")
+        if flag != FLAG_FIRST:
+            return flag, None
+        blob = os.pread(self._exc_fd, ln, off)
+        return flag, json.loads(zstandard.ZstdDecompressor().decompress(blob))
+
+    def check_all_looked_up(self) -> None:
+        short = sorted(k for k, b in self.bundles.items() if b[2] != b[1])
+        if short:
+            raise InputFailError(
+                f"재묶음 임시 자리와 입력이 어긋남(문단이 모자람): 원본 파일 {len(short)} 개"
+            )
+
+
+def regroup_stream(
+    counted: Iterator[dict[str, Any]],
+    again: Callable[[], Iterator[dict[str, Any]]],
+    spool: RegroupSpool,
+    rule: Any,
+    st: Counter[str],
+) -> Iterator[tuple[str, dict[str, Any], bool]]:
+    """('doc', rec, regrouped) · ('excerpt', rec, False) 를 입력 id 순(발췌는 첫 문단 바로 뒤)으로.
+
+    `counted` 는 셈을 쌓는 입력 흘림(① 에서 한 번), `again()` 은 같은 문서를 셈 없이 다시 흘림(④).
+    같은 원본 파일의 문단이 입력에서 이어지지 않아도 된다(원본 파일별로 모아 번호 순으로 묶음)."""
+    spool.build(counted, st)
+    spool.open()
+    last: str | None = None
+    try:
+        for rec in again():
+            e = regroup_eligible(rec, rule)
+            flag, ex = (FLAG_SINGLE, None) if e is None else spool.lookup(rec, e[1][0])
+            for what, out in (("doc", rec), ("excerpt", ex)):
+                if out is None:
+                    continue
+                if last is not None and out["id"] <= last:
+                    raise InputFailError(
+                        f"출력 id 가 순서대로가 아님: {last!r} 다음에 {out['id']!r}"
+                    )
+                last = out["id"]
+                yield (what, out, what == "doc" and flag != FLAG_SINGLE)
+        spool.check_all_looked_up()
+    finally:
+        spool.close()
 
 
 # ───────────────────────────── 만든 문서 계획 ─────────────────────────────
@@ -370,10 +618,12 @@ def plan_entries(
     st: Counter[str],
     *,
     subset: SubsetPlan | None = None,
+    spool_dir: Path | None = None,
 ) -> Iterator[Entry]:
     """출력 문서(id 순)를 하나씩 — 입력 문서 + 만든 문서. 처리는 `produce()` 가 함.
 
-    subset 이 있으면 부분집합 밖 단위의 문서는 처리에 들어가지 않고(장부 `in` 에 안 셈) `subset.*` 셈만 남김."""
+    subset 이 있으면 부분집합 밖 단위의 문서는 처리에 들어가지 않고(장부 `in` 에 안 셈) `subset.*` 셈만 남김.
+    재묶음 원천은 원본 파일별 임시 자리(`spool_dir` — 없으면 임시 디렉터리를 만들었다 지움)를 씀(위 「재묶음」)."""
     rule = run.cx.rule
 
     def taken(rec: dict[str, Any]) -> bool:
@@ -382,39 +632,53 @@ def plan_entries(
         key = unit_key(rec)[0] if run.kind == "text" else rec["id"]
         return key in sample.taken or rec["id"] in sample.risk_ids
 
-    def counted() -> Iterator[dict[str, Any]]:
-        # 묶음 열쇠만(법령·판례·재묶음 책 …) — 일반 원천은 문서가 곧 단위라 비어 있음
+    def selected(count: bool) -> Iterator[dict[str, Any]]:
+        # count=True 면 셈을 쌓음. 묶음 열쇠만(법령·판례·재묶음 책 …) — 일반 원천은 문서가 곧 단위라 비어 있음
         seen_grouped: set[str] = set()
-        if subset is not None:
+        if subset is not None and count:
             st["subset.registry_units_forced"] = subset.forced_extra
         for r in iter_docs(docs_dir):
             if subset is not None:
                 key, from_field = subset.key_of(r)
-                first = True
-                if from_field:
-                    first = key not in seen_grouped
-                    seen_grouped.add(key)
                 kept = subset.keep(key)
-                st["subset.docs_seen"] += 1
-                st["subset.units_seen"] += first
+                if count:
+                    first = True
+                    if from_field:
+                        first = key not in seen_grouped
+                        seen_grouped.add(key)
+                    st["subset.docs_seen"] += 1
+                    st["subset.units_seen"] += first
                 if not kept:
                     continue
-                st["subset.docs_kept"] += 1
-                st["subset.units_kept"] += first
+                if count:
+                    st["subset.docs_kept"] += 1
+                    st["subset.units_kept"] += first
             if taken(r):
-                st["in_docs"] += 1
+                if count:
+                    st["in_docs"] += 1
                 yield r
 
-    docs = counted()
+    def counted() -> Iterator[dict[str, Any]]:
+        return selected(True)
+
     if run.kind == "text" and rule.regroup is not None:
-        for what, rec, flag in regroup_stream(docs, rule.regroup, st):
-            if what == "excerpt":
-                st["created_regroup"] += 1
-                yield Entry(rec["id"], rec, "regroup")
-            else:
-                yield Entry(rec["id"], rec, "doc", regrouped=flag)
+        own_tmp = spool_dir is None
+        root = Path(tempfile.mkdtemp(prefix="prep-regroup-")) if spool_dir is None else spool_dir
+        spool = RegroupSpool(root, rule.regroup)
+        try:
+            for what, rec, flag in regroup_stream(
+                counted(), lambda: selected(False), spool, rule.regroup, st
+            ):
+                if what == "excerpt":
+                    st["created_regroup"] += 1
+                    yield Entry(rec["id"], rec, "regroup")
+                else:
+                    yield Entry(rec["id"], rec, "doc", regrouped=flag)
+        finally:
+            if own_tmp:
+                shutil.rmtree(root, ignore_errors=True)
     else:
-        for rec in docs:
+        for rec in counted():
             yield Entry(rec["id"], rec)
     if rule.commentary_from_qa is not None and qa_dirs:
         fld = rule.commentary_from_qa.field
