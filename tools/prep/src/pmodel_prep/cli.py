@@ -245,8 +245,16 @@ def run_clean(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
     fixed_rss = extrap.rss_now_mb()
     part = P.Partial(out, key, "clean")
     st_plan: Counter[str] = Counter()
+    # 재묶음 원천의 임시 자리 — 끝난 표가 있으면 재개 때 다시 만들지 않음
+    regroup_spool = part.root / "regroup"
     entries = CL.plan_entries(
-        prep.run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan, subset=prep.subset
+        prep.run,
+        prep.body_dir,
+        prep.qa_dirs,
+        prep.sample,
+        st_plan,
+        subset=prep.subset,
+        spool_dir=regroup_spool,
     )
     crash_after = _crash_after(knobs)
 

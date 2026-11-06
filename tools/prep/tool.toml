@@ -32,6 +32,8 @@ approval_param = "full_run_approval"   # 「표본 먼저」(prep.md §17.2 4·7
 [compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0376): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. D2-0376 은 더하기만 —
 #   새 파라미터 gate_fail_drop_min_docs 는 레시피가 싣는 run 에서만 쓰이고(법령 4·kci_md 는 싣지 않음 → params 불변) 문서 출력 바이트는 바꾸지 않음(전체 실행 postcheck 멈춤 문턱만).
 #   D2-0380 의 subset_keep_rate 도 같음 — 싣는 4 run(아직 산출 없음)에서만 쓰이고, 빈 HTML 표 고침은 그 표에서 오류로 멈추던 문서만 바꿈(완료 산출엔 그런 문서 없음).
+#   2026-11-06 재묶음 입력 순서 고침(prep.md §20): regroup 이 있는 원천(aihub_books)이 같은 원본 파일 문단이 입력에서 이어지지 않아 전체 실행이 멈추던 것을 원본 파일별 임시 정렬로 풀음 —
+#   regroup 없는 실행은 바이트·content_id·measures 불변(합성 대조), 옛 판이 완료한 재묶음 산출은 없음 → 출력 규칙 불변으로 compatible_from 유지.
 compatible_from = 2
 
 [source]

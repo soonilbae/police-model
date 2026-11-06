@@ -104,7 +104,13 @@ def run_check_only(
             assert prep.sample is None
             st_plan: Counter[str] = Counter()
             entries = CL.plan_entries(
-                prep.run, prep.body_dir, prep.qa_dirs, None, st_plan, subset=prep.subset
+                prep.run,
+                prep.body_dir,
+                prep.qa_dirs,
+                None,
+                st_plan,
+                subset=prep.subset,
+                spool_dir=tmp_out / "regroup",
             )
             results = CL.stream_shards(
                 entries,
