@@ -35,8 +35,10 @@ def fake_scores(
     curve: list[dict[str, Any]] = []
     bpb: list[dict[str, Any]] = []
     for t in sorted(gate_view):
+        n_item = 0
         for gid in sorted(gate_view[t]):
             for iid in gate_view[t][gid]:
+                n_item += 1
                 for prefix, rows, pts in (("", gate, None), ("dev:", curve, list(checkpoints))):
                     meta = {
                         "item_id": prefix + iid,
@@ -45,6 +47,9 @@ def fake_scores(
                         "subject": None,
                         "stem_polarity": None,
                     }
+                    if not prefix:
+                        # 시점 분리 표시(D2-0398 ① — 모든 판정 몫 문항에 필요): 난수를 쓰지 않고 순서로 번갈아(과제마다 첫 문항은 true)
+                        meta["time_split"] = n_item % 2 == 1
                     rows.append(
                         {
                             **meta,

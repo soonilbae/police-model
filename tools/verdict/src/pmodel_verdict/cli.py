@@ -153,6 +153,8 @@ def _build(command: str, plan: checks.Plan, files: dict[str, str]) -> dict[str, 
         )
     except J.TextInInput as e:
         raise Fail("sealed_text_in_input", str(e), item="input.no_item_text") from e
+    except J.TimeSplitMissing as e:
+        raise Fail("time_split_missing", str(e), item="input.time_split_marked") from e
     except J.ScoreError as e:
         raise Fail("item_scores_incomplete", str(e), item="input.scores_complete") from e
     files["record.json"] = _dumps(doc)

@@ -66,6 +66,7 @@ def make_scores(
     seed: int = 1,
     with_flags: bool = False,
     group_sd: float = 0.0,
+    time_split: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
     """합성 점수: B0 ~ Bernoulli(p0), B1 시드마다 Bernoulli(p0 + effect (+ 묶음 효과)). 곡선 지점마다 effect × 지점 비율."""
     rnd = random.Random(seed)
@@ -85,8 +86,11 @@ def make_scores(
                 if t == "polqa"
                 else None,
             }
-            if with_flags:
+            if (
+                time_split
+            ):  # D2-0398 ① — 시점 분리 표시는 판정 몫 문항마다 필수(끄려면 time_split=False)
                 meta["time_split"] = hash_int(iid) % 5 == 0
+            if with_flags:
                 meta["probe_positive"] = hash_int(iid) % 7 == 0
             y0 = int(rnd.random() < p0)
             gate.append({**meta, "correct": y0, "seed": 0, "model_role": "B0"})

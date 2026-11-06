@@ -408,6 +408,9 @@ def _read_holdout(plan: Plan, p: VerdictParams) -> None:
             "input_invalid",
             f"보존 ID 목록의 판정 몫에 과제 {bad} 의 단위가 없거나 묶음이 둘 미만입니다(과제 = 단위의 source — 잠정 규칙, docs 참조) — 묶음 단위 구간을 낼 수 없습니다",
         )
+        return
+    for why in H.split_count_problems(plan.view, p.g1_tasks, p.polqa_split.gate):  # D2-0398 감사 V1
+        plan.fail("inputs.consistent", "input_invalid", why)
 
 
 def _read_oc(plan: Plan, p: VerdictParams) -> None:
@@ -513,6 +516,17 @@ def _read_judge_inputs(plan: Plan, p: VerdictParams, root: Path) -> None:
         return
     if miss:
         plan.fail("input.scores_complete", "item_scores_incomplete", miss)
+        return
+    # D2-0398 ① — 시점 분리 표시가 모든 판정 몫 문항에 있어야 함(없으면 그 검사를 조용히 건너뛰던 길을 없앰)
+    try:
+        why_ts = J.time_split_problem(J._items(plan.scores["gate"], "correct"))
+    except (J.ScoreError, ValueError, KeyError) as e:
+        # 모양 문제는 위 scores_missing 이 먼저 알렸으므로 여기는 안전망
+        msg = f"점수 기록의 틀이 맞지 않습니다 — {e}"
+        plan.fail("input.scores_complete", "item_scores_incomplete", msg)
+        return
+    if why_ts:
+        plan.fail("input.time_split_marked", "time_split_missing", why_ts)
 
 
 def scores_missing(plan: Plan, p: VerdictParams) -> str | None:

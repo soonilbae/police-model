@@ -552,7 +552,7 @@ def _build_pretrained(
     meta = {
         "format": "hf",
         "arch": ad.name,
-        "model_family": m.family or ad.name,
+        "model_family": m.family,  # 비면 null — 어댑터 이름으로 채우지 않음(후보·주 모델은 선언 필수)
         "params": params_text,
         "dtype": dtype,
         "init": {"mode": "pretrained", "repo": m.repo, "revision": m.revision},
