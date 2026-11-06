@@ -225,8 +225,8 @@ MUTATIONS = [
     (
         "A14 결정 장부 확인 안 함",
         "gates.py",
-        '        if not any(d.id == fd and d.kind == "gate_change"',
-        '        if False and not any(d.id == fd and d.kind == "gate_change"',
+        "        if not any(d.id == fd and covers(d, g.id, fv)",
+        "        if False and not any(d.id == fd and covers(d, g.id, fv)",
         [U],
         "a14_negative_missing",
     ),
@@ -504,8 +504,8 @@ MUTATIONS = [
     (
         "사전 등록 번호를 대조 안 함(decide)",
         "runner.py",
-        'if (preregistration or it.refs["tier"] == "gate_once") and not any(d.id == preregistration and (',
-        "if False and not any(d.id == preregistration and (",
+        "if (preregistration or once) and not (gates.opening_ok(",
+        "if False and not (gates.opening_ok(",
         [T + "test_p0_d2_0145.py"],
         "preregistration_must_be",
     ),
@@ -635,8 +635,8 @@ MUTATIONS = [
     (
         "final_heldout 에도 사전 등록 번호 요구",
         "runner.py",
-        'if (preregistration or it.refs["tier"] == "gate_once") and not any(',
-        "if not any(",
+        "if (preregistration or once) and not (gates.opening_ok(",
+        "if not (gates.opening_ok(",
         [T + "test_p0_d2_0146.py"],
         "final_heldout_open_without",
     ),

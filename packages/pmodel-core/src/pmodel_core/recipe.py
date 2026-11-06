@@ -19,6 +19,7 @@ from . import (
     access,
     config,
     decisions,
+    eachmodel,
     executor,
     flows,
     gates,
@@ -34,7 +35,8 @@ from .manifest import ManifestError, canonical_json, read_manifest, tree_digest
 RUN_RULES_VERSION = 1
 RECIPE_TOP = ("schema_version", "name", "description", "requires", "stages")
 STAGE_KEYS = ("tool", "command", "runs", "kind", "opens_sealed", "variants", "seeds", "extends", "description", "sample_only")
-RUN_KEYS = ("id", "enabled_by", "source_entry", "params_from_config", "consumes", "params_from_art", "outputs", "sample_from_config")
+RUN_KEYS = ("id", "enabled_by", "source_entry", "params_from_config", "consumes", "params_from_art", "outputs", "sample_from_config",
+            eachmodel.MODEL, eachmodel.EMPTY)    # 뒤 둘은 each_model 을 펼칠 때 spine 이 넣는 내부 키(레시피에 직접 쓰면 expand 가 거부)
 STAGE_KINDS = ("report", "serve")
 SAMPLE_KEYS = ("sample", "limit")
 NXT = "같은 명령"
@@ -286,6 +288,9 @@ def load_bundle(settings: config.Settings, *, recipe: str | None = None) -> Reci
                 tools[t] = spec.load_tool(p, types, strict=True)
             except ConfigError as e:
                 raise _bad(str(e), str(p)) from e
+    docs["recipe"], eprobs = eachmodel.expand(docs["recipe"], cfg, str(files["recipe"]))   # ②-b each_model → 정적 run(없으면 그대로)
+    if eprobs:
+        raise RecipeError(eprobs)
     if probs := _recipe_problems(docs["recipe"], str(files["recipe"]), tools, cfg):   # ③
         raise RecipeError(probs)
     try:
@@ -381,6 +386,9 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
                 continue
             params.update(en.inject)
             origin.update(dict.fromkeys(en.inject, "recipe"))
+        if (why := r.get(eachmodel.EMPTY)) is not None:      # each_model 목록이 비었음(미정) — 막지 않고 건너뜀으로
+            out.append(RunPlan(stage, r["id"], decl.name, st["command"], {}, {}, None, dict(r.get("outputs") or {}), {}, "", "", {}, ex, st.get("kind"), None, [], why))
+            continue
         if (key := r.get("source_entry")) is not None:
             if bundle.sources is None:
                 raise _bad(f"{at}: source_entry 를 쓰는데 sources.toml 이 없음", where)
@@ -400,6 +408,13 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
                 raise _bad(f"{at}: params_from_config.{pname} = {dotted} 가 config.yaml 에 없음", where) from None
             under = [v for k, v in bundle.config_origin.items() if k == dotted or k.startswith(dotted + ".")]
             origin[pname] = "config_local" if "config_local" in under else "config"
+        if (mm := r.get(eachmodel.MODEL)) is not None:      # each_model 이 펼친 run — 파라미터 model = 등록부 항목 + name·use(run_key 에 들어 선언 변경을 반영)
+            if "model" not in decl.parameters:
+                raise _bad(f"{at}: 도구 {decl.name} 의 [parameters] 에 model 이 없음 — each_model 은 파라미터 model 에 등록부 항목을 넣음", where)
+            try:
+                params["model"], origin["model"] = eachmodel.model_param(bundle.config, bundle.config_origin, mm)
+            except ValueError as e:
+                raise _bad(f"{at}: {e}", str(bundle.recipe_dir / "config.yaml")) from e
         msgs = config.check_run_outputs(decl, params, r.get("outputs") or {}, recipe=where, stage=stage, run_id=r["id"],
                                        command=st["command"])
         if key is not None:

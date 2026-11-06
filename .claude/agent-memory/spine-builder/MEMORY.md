@@ -11,3 +11,4 @@
 - [feedback_message_tails.md](feedback_message_tails.md) — 반말 꼬리 일괄 정리: 문자열 토큰 변환기·조사 예외·시험 단언 조각 원문 유지·돌연변이 자리 개수 비교
 - [project_vslice_spine_round.md](project_vslice_spine_round.md) — 세로 한 줄 S1~S4: lock 깨짐엔 --no-sync, before 사본 기준선, run_context 표시 불가, consumes 역할 중복 금지
 - [project_p1_close_round.md](project_p1_close_round.md) — P1 마무리: CF1 은 같은 순간 old/new 대조, 줄 상한 5999/6000, config.yaml 직접 읽는 외부 시험 깨짐
+- [project_stage3_spine_round.md](project_stage3_spine_round.md) — 단계 3 1회차: each_model 로드 때 펼침·등록부 이름 `.` 함정·network 이중 조건·verdict_record 예외·실제 output 거울 키 비교

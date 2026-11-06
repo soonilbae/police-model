@@ -327,9 +327,14 @@ class ToolDecl:
     approval_param: str | None = None   # [run].approval_param — 전체 실행 전 사람 승인 값을 받는 파라미터(§5.18.5)
     sample_only_params: tuple[str, ...] = ()  # [run].sample_only_params — 표본 없는 run 의 run_key 에서만 뺌(§5.18.6 E3)
     external_engine: bool = False       # [engines] 에 builtin 이 아닌 엔진 — 지름길 예외(§5.18.6 E2)
+    network_commands: tuple[str, ...] = ()   # `[commands.<명령>] network = true` 로 선언한 명령 — 그 명령만 네트워크 단계에서 오프라인 env 를 벗음(D2-0391 ④)
     measures: tuple[str, ...] = ()
     errors: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     consume_decls: tuple[ConsumeDecl, ...] = ()
+
+    def uses_network(self, command: str | None) -> bool:
+        """그 명령이 네트워크를 쓴다고 선언했나 — 선언 없음 = 오프라인(닫힌 쪽이 기본)."""
+        return command in self.network_commands
 
     def produce(self, role: str) -> ProduceDecl:
         for p in self.produces:
@@ -542,6 +547,7 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
     external = isinstance(eng, dict) and any(k != "builtin" for k in eng)
     cons: list[ConsumeDecl] = []
     tcmds = _strs(t.get("commands"))
+    net = _network_commands(doc.get("commands"), tcmds, problems)
     for i, c in enumerate(doc.get("consumes") or []):
         if not isinstance(c, Mapping) or not c.get("role"):
             continue
@@ -564,10 +570,28 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
             **{k: t.get(k) for k in ("determinism", "seeded", "entry", "params_model", "image")},
             **{k: _strs(t.get(k)) for k in ("commands", "dev_commands", "cache_ignore")},
             "source_include": _strs((doc.get("source") or {}).get("include")), "run_protocol": proto, "approval_param": ap,
-            "sample_only_params": sop_t, "external_engine": external,
+            "sample_only_params": sop_t, "external_engine": external, "network_commands": net,
             "measures": _strs((doc.get("measures") or {}).get("names")),
             "errors": {k: v for k, v in errs.items() if isinstance(v, Mapping)} if isinstance(errs, Mapping) else {},
             "consume_decls": tuple(cons)}
+
+
+def _network_commands(tbl: Any, tcmds: tuple[str, ...], problems: list[str]) -> tuple[str, ...]:
+    """`[commands.<명령>]` 표 — 명령마다 `network = true | false` 하나만(D2-0391 ④). 명령 이름은 [tool].commands 안, 틀린 모양은 문제로(조용히 무시하지 않음)."""
+    if tbl is None:
+        return ()
+    if not isinstance(tbl, Mapping):
+        problems.append(f"[commands] 는 명령마다 표 — [commands.<명령>] network = true | false (값 {tbl!r})")
+        return ()
+    out = []
+    for c, v in tbl.items():
+        if c not in tcmds:
+            problems.append(f"[commands.{c}] 가 [tool].commands({', '.join(tcmds)})에 없음")
+        elif not isinstance(v, Mapping) or set(v) != {"network"} or type(v["network"]) is not bool:
+            problems.append(f"[commands.{c}] 는 network = true | false 하나만 받음 (값 {v!r})")
+        elif v["network"]:
+            out.append(c)
+    return tuple(out)
 
 
 def _compat_from(compat: Any, cv: Any, problems: list[str]) -> int | None:
