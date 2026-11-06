@@ -245,3 +245,28 @@ def test_neg_real_spine_copy_reason_words_elsewhere_caught(tmp_path):
     print("\n".join(hits))  # noqa: T201
     lines = {h.split(": ", 1)[0].rsplit("/", 1)[-1] for h in hits}
     assert lines == {f"types.toml:{n + 2}", f"types.toml:{n + 3}", f"{py.name}:{n_py}"}, hits
+
+
+# ── 통계 판정 기록 타입 이름 예외(단계 3 구현 1회차) — 식별자 하나만, 그 밖의 verdict 는 그대로 잡힌다 ──────────────────
+
+
+def test_statistical_record_type_name_exempt_but_bare_word_still_caught():
+    assert static.domain_terms("[types.verdict_record]") == []
+    assert static.domain_terms('requires = ["x"]  # verdict_record 의 키') == []
+    for line in (
+        "# verdict",
+        "x = 'verdict_records'",
+        "# verdict_record_x",
+        "[types.verdict_outcome]",
+        "# verdict 기록(verdict_record)",
+    ):
+        assert static.domain_terms(line), line
+
+
+def test_neg_statistical_record_exemption_does_not_hide_other_words(tmp_path):
+    """예외 식별자와 같은 줄에 다른 분야 어휘가 있으면 그 말은 잡힌다."""
+    (tmp_path / "m.py").write_text(
+        "x = 'verdict_record'\ny = 'verdict_record 판례'\n", encoding="utf-8"
+    )
+    hits = static.domain_vocab_hits(tmp_path)
+    assert len(hits) == 1 and "m.py:2:" in hits[0] and "'판례'" in hits[0], hits

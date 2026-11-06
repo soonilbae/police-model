@@ -208,9 +208,10 @@ def _judge(bundle: RecipeBundle, plan: RunPlan, outs: dict[str, Path], res: Stag
 
 
 def _env(bundle: RecipeBundle, plan: RunPlan, token: str | None) -> dict[str, str]:
-    """spine 이 더하는 env: 오프라인(compute.offline, 네트워크 단계만 뺌)·PYTHONPATH 앞에 도구 src·찾은 루트·봉인 토큰."""
+    """spine 이 더하는 env: 오프라인(compute.offline — 네트워크 단계 **와** 그 명령의 network 선언이 둘 다 있을 때만 뺌)·PYTHONPATH 앞에 도구 src·찾은 루트·봉인 토큰."""
     comp, s = bundle.config.get("compute") or {}, bundle.settings
-    env = dict(config.OFFLINE_ENV) if comp.get("offline") is True and plan.stage not in (comp.get("network_stages") or []) else {}
+    net = plan.stage in (comp.get("network_stages") or []) and (d := bundle.tools.get(plan.tool)) is not None and d.uses_network(plan.command)
+    env = dict(config.OFFLINE_ENV) if comp.get("offline") is True and not net else {}
     env["PYTHONPATH"] = os.pathsep.join(x for x in (str(bundle.root / "tools" / plan.tool / "src"), os.environ.get("PYTHONPATH")) if x)
     env.update(PMODEL_OUTPUT=str(s.output_dir), PMODEL_CORPUS=str(s.corpus_dir), PMODEL_WORK=str(s.work_dir))
     return {**env, access.TOKEN_ENV: token} if token else env
@@ -953,20 +954,32 @@ def apply_decision(bundle: RecipeBundle, item_id_: str, choice: str, *, evidence
             if choice == "accept_risk" else None
     if it.kind == "sealed":     # 사전 등록 번호 = 그 단계 frozen 게이트의 frozen_decision(gate_once) · 장부에 있는 결정(final_heldout)
         fd = _frozen_decisions(bundle, it.stage)    # final_heldout 은 번호 선택 — 주면 장부에 있어야 함(D2-0146 ④)
-        if (preregistration or it.refs["tier"] == "gate_once") and not any(d.id == preregistration and (
-                it.refs["tier"] != "gate_once" or (d.kind == "gate_change" and d.id in fd)) for d in decisions.load(rd)):
+        ds, once = decisions.load(rd), it.refs["tier"] == "gate_once"      # gate_once 의 같음 조건은 issue 와 같은 함수 하나(gates.opening_ok)
+        if (preregistration or once) and not (gates.opening_ok(preregistration, gates.opening_gates(bundle.gates, it.stage, bundle.config), ds, bundle.config)
+                                              if once else any(d.id == preregistration for d in ds)):
             raise RecipeError(Problem("decision_invalid", f"사전 등록 번호 {preregistration or '없음'} — 이 단계 기준을 고정한 결정이 아님"
                                       f"(그 단계 판정 기준의 frozen_decision: {', '.join(sorted(fd)) or '없음'})", "명령 줄(--preregistration)",
                                       "pmodel decide", "ref"))
         return decisions.record(rd, kind="open_sealed", decision=f"봉인 열기 {it.refs.get('tier')} — {it.stage}",
                                 refs={**it.refs, "preregistration": preregistration}, **kw)
     g = bundle.gates.gates[it.target]
-    return decisions.record(rd, kind="gate_change", decision=f"기준 변경 {g.id}", refs={"gate_id": g.id, "gate_version": (
-        gates.current_version if g.frozen else gates.preregistration_version)(g, bundle.config)}, **kw)
+    grp = _freeze_group(bundle, g)       # 같은 단계 고정 게이트가 여럿이면 결정 하나가 모두를 덮음(봉인 열기의 번호가 하나이므로)
+    ver = {x.id: (gates.current_version if x.frozen else gates.preregistration_version)(x, bundle.config) for x in grp}
+    return decisions.record(rd, kind="gate_change", decision=f"기준 변경 {', '.join(ver)}",
+                            refs={"gate_id": g.id, "gate_version": ver[g.id]} if len(ver) == 1 else {"gates": ver}, **kw)
+
+
+def _freeze_group(bundle: RecipeBundle, g: gates.Gate) -> list[gates.Gate]:
+    """g 와 함께 결정이 필요한 게이트 — g 가 그 단계 고정 막는 게이트면 같은 단계에서 지금 결정이 없는(frozen_problems 가 말하는) 고정 막는 게이트 전부."""
+    fixed = {x.id: x for x in gates.opening_gates(bundle.gates, g.stage, bundle.config)}
+    if g.id not in fixed:
+        return [g]
+    probs = gates.frozen_problems(gates.GateSet(bundle.gates.path, fixed), config=bundle.config, decisions=_decisions(bundle))
+    return [x for x in fixed.values() if x.id == g.id or any(f'"{x.id}"' in p.where for p in probs)]
 
 
 def _frozen_decisions(bundle: RecipeBundle, stage: str) -> set[str]:
-    return {g.spec["frozen_decision"] for g in gates.active_for(bundle.gates, stage) if g.blocking and g.frozen}
+    return {g.spec["frozen_decision"] for g in gates.opening_gates(bundle.gates, stage, bundle.config)}
 
 
 def _carry(bundle: RecipeBundle, it: DecideItem) -> tuple[Path, dict | None]:

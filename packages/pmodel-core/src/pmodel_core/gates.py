@@ -228,14 +228,33 @@ def record(output_dir: Path, artifact_dir: Path, result: GateResult) -> str:
         "reason": result.reason, "blocking": result.blocking, "sample": is_sample_artifact(m, d)})
 
 
+def covers(d: Decision, gate_id: str, version: str) -> bool:
+    """gate_change 결정이 그 게이트의 그 판을 덮나 — refs 는 게이트 하나(gate_id·gate_version) 또는 목록(gates: {게이트: 판})."""
+    r = d.refs
+    return d.kind == "gate_change" and ((r.get("gate_id") == gate_id and r.get("gate_version") == version)
+                                        or (r.get("gates") or {}).get(gate_id) == version)
+
+
+def opening_gates(gates: GateSet, stage: str, config: Mapping) -> list[Gate]:
+    """봉인 열기의 사전 등록 번호가 가리키는 게이트 — 그 단계의 켜진 막는 고정 게이트(decide 와 issue 가 같이 씀)."""
+    return [g for g in active_for(gates, stage, config=config) if g.blocking and g.frozen]
+
+
+def opening_ok(pre: str | None, fixed: list[Gate], decisions: list[Decision] | None, config: Mapping) -> bool:
+    """봉인 열기의 사전 등록 번호 조건 **하나**(decide 가 받을 때·issue 가 열 때 같음): `pre` 가 장부의 gate_change 결정이고,
+    그 단계 고정 게이트(비지 않음) 모두의 frozen_decision 이 그 번호이며, 그 결정이 게이트마다 고정한 판을 덮음."""
+    hit = next((d for d in decisions or () if d.id == pre), None)
+    return bool(fixed) and hit is not None and {g.spec["frozen_decision"] for g in fixed} == {pre} \
+        and all(covers(hit, g.id, g.spec["frozen_version"]) for g in fixed)
+
+
 def frozen_problems(gates: GateSet, *, config: Mapping, decisions: list[Decision] | None) -> list[Problem]:
     """고정 게이트: 지금 판 = frozen_version, frozen_decision = 그 판의 gate_change 결정. 장부를 못 읽으면(None) 없다(v1)."""
     out = []
     for g in (g for g in gates if g.frozen):
         fv, fd, ver = g.spec["frozen_version"], g.spec["frozen_decision"], current_version(g, config)
         why = [f"기준이 바뀜(지금 {ver}, 고정 {fv})"] if ver != fv else []
-        if not any(d.id == fd and d.kind == "gate_change" and d.refs.get("gate_id") == g.id and d.refs.get("gate_version") == fv
-                   for d in decisions or ()):
+        if not any(d.id == fd and covers(d, g.id, fv) for d in decisions or ()):
             why.append("결정 장부를 읽지 못함" if decisions is None else f"결정 {fd} — 이 판정 기준·이 판의 고정 기준 변경(gate_change) 결정이 아님")
         out += [Problem("gate_frozen_changed", f"고정된 판정 기준 {g.id}: {w}", f"{gates.path} [gates.\"{g.id}\"]", "pmodel decide")
                 for w in why]

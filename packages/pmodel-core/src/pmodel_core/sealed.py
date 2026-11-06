@@ -70,8 +70,8 @@ def issue(output_dir: Path, recipe_dir: Path, *, tier: str, suite_content_ids: l
     blocking = [g for g in gt.active_for(gates, stage, config=config) if g.blocking and tier == "gate_once"]
     pre = r.get("preregistration")
     hit = [x for x in ds or () if x.id == pre]
-    fds = {g.spec["frozen_decision"] for g in blocking if g.frozen}      # 고정 전이면 아래 기준 미고정이 잡음
-    if d is not None and (pre or tier == "gate_once") and (not hit or fds and (hit[0].kind != "gate_change" or fds != {pre})):
+    fixed = gt.opening_gates(gates, stage, config) if tier == "gate_once" else []      # 고정 전이면 아래 기준 미고정이 잡음
+    if d is not None and (pre or tier == "gate_once") and (not hit or fixed and not gt.opening_ok(pre, fixed, ds, config)):
         p.append(Problem("decision_invalid", f"{d.id} 의 사전 등록 번호 {pre or '없음'} — 단계 {stage} 의 기준을 고정한 결정(고정된 판정 기준의 "
                          f"frozen_decision, {kn('decision_kind', 'gate_change')})이 아님", "명령 줄(--open-sealed)", "pmodel decide", "ref"))
     if tier == "gate_once":

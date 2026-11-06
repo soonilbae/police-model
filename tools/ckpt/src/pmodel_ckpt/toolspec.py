@@ -16,9 +16,9 @@ from typing import Any
 
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING, from_tool_toml
-from .params import ImportParams
+from .params import CkptParams
 
-PARAMS_MODEL = ImportParams
+PARAMS_MODEL = CkptParams
 TOOL_TOML = Path(__file__).resolve().parents[2] / "tool.toml"
 _TYPE = {
     "string": "string",

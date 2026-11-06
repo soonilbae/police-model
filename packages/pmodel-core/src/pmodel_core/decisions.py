@@ -20,8 +20,10 @@ KINDS = ("approve", "reject", "revoke", "accept_risk", "open_sealed", "gate_chan
 REQUIRED = ("id", "date", "ts", "scope", "kind", "decision", "evidence", "approved_by", "refs")
 KNOWN = (*REQUIRED, "supersedes")
 #: 결정 종류마다 refs 에 있어야 할 키(설계 범위 — 효과를 내는 쪽이 읽는 키).
+#: gate_change 는 게이트 하나(gate_id·gate_version)나 목록(gates: {게이트: 판}) 둘 중 하나 — 같은 단계 고정 게이트가 여럿이어도 결정은 하나.
 REFS = {"approve": ("content_id",), "reject": ("content_id",), "revoke": ("content_id",), "accept_risk": ("content_ids", "actions"),
         "open_sealed": ("tier", "stage", "eval_suites", "preregistration"), "gate_change": ("gate_id", "gate_version")}
+GATE_LIST_REFS = ("gates",)
 #: 철회 차단의 네 경로(spine.md §5.5) — accept_risk 결정의 refs.actions 가 고르는 값.
 GUARD_ACTIONS = ("resolve", "promote", "report", "serve")
 _ID = re.compile(r"^R-[0-9a-f]{8}$")
@@ -71,9 +73,13 @@ def _row_problems(row: Any) -> list[str]:
         (bool(row.get("date")) and not _DATE.match(str(row.get("date"))), f"date 는 YYYY-MM-DD (값 {row.get('date')!r})"),
         (refs is not None and not isinstance(refs, dict), "refs 는 객체")] if bad]
     if isinstance(refs, dict) and row.get("kind") in REFS:
-        out += [f"refs.{k} 없음(kind {row['kind']})" for k in REFS[row["kind"]] if refs.get(k) in (None, "", [])
+        need = GATE_LIST_REFS if row["kind"] == "gate_change" and "gates" in refs else REFS[row["kind"]]
+        out += [f"refs.{k} 없음(kind {row['kind']})" for k in need if refs.get(k) in (None, "", [])
                 and not (k == "preregistration" and refs.get("tier") == "final_heldout")]   # final_heldout 은 번호 선택(D2-0146 ④)
-        out += [f"refs 의 모르는 키 {k!r}(kind {row['kind']} 의 닫힌 목록)" for k in refs if k not in (*REFS[row["kind"]], *(("stage",) if row["kind"] == "accept_risk" else ()))]
+        out += [f"refs 의 모르는 키 {k!r}(kind {row['kind']} 의 닫힌 목록)" for k in refs if k not in (*need, *(("stage",) if row["kind"] == "accept_risk" else ()))]
+        g = refs.get("gates")
+        if "gates" in refs and not (isinstance(g, dict) and g and all(isinstance(k, str) and isinstance(v, str) and v for k, v in g.items())):
+            out.append(f"refs.gates 는 비지 않은 {{게이트 id: 판}} 표 (값 {g!r})")
         if row["kind"] == "accept_risk" and not set(refs.get("actions") or ()) <= set(GUARD_ACTIONS):
             out.append(f"refs.actions 는 {', '.join(GUARD_ACTIONS)} 중에서 (값 {refs.get('actions')!r})")
     return out

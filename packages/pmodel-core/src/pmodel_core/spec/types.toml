@@ -36,6 +36,12 @@
 #   닫힌 목록으로 보지 않아 코드 변경 없음
 # - 2026-10-28(H4, D2-0244): checkpoint_native convert_to → is_a checkpoint_hf(파일 꼴 같음, 기존 cpt 산출물 무효 아님).
 #   chat_line placeholder → v1-draft(ckpt 판 2 Instruct 가 냄). md_docs 는 이 회차 밖.
+# - 2026-11-06(단계 3 구현 1회차, D2-0383 ②·D2-0391 — docs/tools/ckpt.md §13.8·판정 통계 계약 §7·eval.md §14.7 0): 새 타입 model_receipt·model_gate(ckpt 계약 판 3 이 냄)·
+#   oc_table·preregistration·verdict_record(판정 통계 도구가 냄 — 도구 판 1), checkpoint_hf 에 선택 키 declaration·source·text_body·bos·roundtrip 과 닫힌 목록 [enums],
+#   chat_line kwargs 의 닫힌 키를 한 계열의 인자 이름(enable_thinking)에서 등록부 thinking 선언 유래 키로 일반화.
+#   영향: 기존 산출물 무효 아님 — checks·requires 이름은 하나도 바뀌지 않았고(checkpoint_hf·checkpoint_native·tokenizer_line 의 판 3 이전 산출물은 새 키가 없어도 통과),
+#   새 키는 소비자(cpt 선언 이어받기·eval 렌더)가 그 키를 읽는 판에서 요구를 더한다. 이 시점에 chat_line 산출물은 없음(㉠ output/*/*/*/manifest.json 의 chat_line 모두 null).
+#   chat_line 값이 달라지는 것은 ckpt 가 처음 chat_line 을 내는 판(판 3)부터다 — 그 도구가 자기 contract_version 을 올림.
 
 schema_version = 1
 offset_unit = "codepoint"
@@ -711,6 +717,51 @@ status = "placeholder"
 [types.ngram_index]
 status = "placeholder"
 
+[types.oc_table]
+status = "v1-draft"   # 생산자(판정 통계 도구 oc 명령) 계약 판 1(판정 통계 계약 §3, D2-0391 ②·D2-0392 ①) — 구현 전. 문항 글 없음
+summary = "판정식의 작동특성 표 — 오경보율(해석 값·시뮬레이션 값)·감사 강등 확률·판정 확률표·거짓 GO·거짓 중단·몬테카를로 표준오차·빠른 길 일치율과 가정 격자"
+files = ["oc.json"]
+# oc.json = {versions{...}, false_worse{analytic{<K>: rate}, sim{<K>: rate}}, audit_demotion[{true_rate, prob}], scenarios[{name, assumptions, probs{stop, worse, go, indeterminate}}], false_go, false_stop,
+#   reps{null, other}, mcse_max, fastpath_agreement, assumptions_grid, inputs[{role, content_id}]}. 해석 값(1 − 0.975^K·정확 이항 꼬리)은 닫힌 식이 정본이라 다시 셈이 가능.
+checks = [
+  "oc.shape",                     # oc.json 의 키가 모두 있고 확률은 0~1, 반복 수·표준오차가 칸마다 있음
+  "oc.closed_forms_recompute",    # 해석 오경보 값과 감사 강등 표를 닫힌 식으로 처음부터 다시 셈해 같음(실행이 적은 값을 읽지 않음)
+]
+requires = [
+  "oc.consumer_fields",           # 소비자(판정 통계 도구 prereg 명령): false_worse·audit_demotion·scenarios·false_go·false_stop·mcse_max·fastpath_agreement 가 모두 있음
+]
+
+[types.preregistration]
+status = "v1-draft"   # 생산자(판정 통계 도구 prereg 명령) 계약 판 1(판정 통계 계약 §4·§5, D2-0391 ③) — 구현 전. 서명 = 이 산출물의 `pmodel decide` 승인 결정(산출물 안에는 결정 번호를 쓰지 않음)
+summary = "사전 등록 문서 — 판정식·검정·보존 ID 목록·작동특성·가짜 자료로 돌린 판정과 분석 코드 sha256·config 사본(불변, 판정 때 다시 대조)"
+files = ["prereg.md", "prereg.json"]
+# prereg.json = {items[16 항목 — 판정 통계 계약 §4 표], analysis_code_sha256, analysis_modules[], config_snapshot{}, repo_commit, holdout_ids_content_id, oc_table_content_id, dryrun{...}, changes[], versions{...}}.
+# 빈 칸이 하나라도 있으면 산출하지 않음. 문항 글은 어디에도 없음(문항 id 목록과 그 sha256 만).
+checks = [
+  "prereg.shape",                 # prereg.json 의 키가 모두 있고 items 가 16 항목이 모두 채워짐(빈 칸·null 없음), prereg.md 가 있음
+  "prereg.no_item_text",          # 문서·값에 문항 글(prompt·question·보기 글 칸)이 없고 문항은 id·sha256 만
+]
+requires = [
+  "prereg.freeze_fields",         # 소비자(판정 통계 도구 judge 명령): analysis_code_sha256 이 hex 64자, analysis_modules 가 비지 않음, config_snapshot 이 비지 않은 표, dryrun 칸이 있음 — 판정 때 다시 대조하는 재료
+]
+
+[types.verdict_record]
+status = "v1-draft"   # 생산자(판정 통계 도구 judge 명령) 계약 판 1(판정 통계 계약 §6, D2-0391 ②) — 구현 전. 타입 이름은 통계 판정 뜻(spine 분야 어휘 검사가 이 식별자 하나만 예외로 둠)
+summary = "판정 하나(중단·악화·GO·판단 불가)와 걸린 칸 경로·근거 수치·민감도·판정 문장 — 사람 결정(decide)으로 가는 행동 기록"
+files = ["record.json"]
+# record.json = {outcome, path, tasks{<task>: {delta, ci_low, ci_high, groups, items}}, delta, ci_low, ci_high, per_seed, trend, seed_agree, subjects, contamination_columns, main_vs_gate, sentence,
+#   prereg_content_id, versions{...}}. outcome ∈ [enums].outcome. 문항 글 칸 없음.
+checks = [
+  "judged.shape",                 # 키가 모두 있고 outcome 이 닫힌 목록 안, path 가 비지 않음, 과제마다 구간·묶음 수·문항 수가 있음
+  "judged.no_item_text",          # 문항 글 칸이 없음
+]
+requires = [
+  "judged.prereg_lineage",        # 소비자(decide·report): prereg_content_id 가 manifest parents 의 preregistration 과 같음(어느 사전 등록으로 판정했는지)
+]
+
+[types.verdict_record.enums]
+outcome = ["stop", "worse", "go", "indeterminate"]   # 판정 순서의 네 값(판정 통계 계약 §6 — 위에서 처음 걸리는 하나만)
+
 # ───────────────────────────── 모델 ─────────────────────────────
 
 [types.tokenizer_line]
@@ -731,7 +782,11 @@ summary = "대화 틀 줄 — 템플릿 문자열 ∥ kwargs ∥ 렌더 규칙 �
 files = ["chat-template.jinja", "chat-line.json"]
 # chat-line.json = {line, template_sha256, kwargs, render_rules_version}.
 # line = "sha256:" + sha256(템플릿 바이트 ∥ "\n" ∥ canonical_json(kwargs) ∥ "\n" ∥ str(render_rules_version)) — 계산 규칙의 정본은 생산자 계약.
-# kwargs 닫힌 키 = enable_thinking(bool, 기본 false). render_rules_version 정수(판 2 = 1).
+# kwargs 의 닫힌 키 = 등록부 `thinking` 선언(config base_model.models.<이름>.thinking — checkpoint.json declaration 에 실림)에서 온 것만(D2-0383 ② — 한 계열의 틀 인자 이름을 박지 않음):
+#   off_method = template_kwarg → 키 하나 = 선언의 off_value(틀 렌더 인자 이름 — 문자열), 값 false(끔은 거짓으로 고정) ·
+#   off_method = system_prompt → 키 하나 `system_marker`, 값 = 선언의 off_value(시스템 턴에 두는 표지 문자열 — 표지가 다르면 line 도 달라지게 kwargs 에 둠) ·
+#   off_method = none → kwargs = {}. 그 밖의 키·여러 키는 chat.line_recomputes 가 거부(생산자 계약). 닫힌 목록 정본 = [types.checkpoint_hf.enums].declaration_thinking_off_method.
+# render_rules_version 정수(판 2 = 1). 계산 함수 lines.chat_line 은 키를 가리지 않는다(값이 바뀌지 않음) — 가리는 곳은 생산자·검사.
 checks = [
   "chat.files_present",           # chat-template.jinja 와 chat-line.json 이 있고 template_sha256 = 파일 바이트
   "chat.line_recomputes",         # 파일에서 line 을 다시 계산하면 chat-line.json.line = manifest.chat_line
@@ -744,6 +799,10 @@ summary = "safetensors + config + tokenizer_line·chat_line 참조 + model_famil
 files = ["model/config.json", "model/<weights>.safetensors", "tokenizer/<file>", "tokenizer-audit.json", "checkpoint.json"]
 # checkpoint.json = {format: "hf", arch, model_family, params, dtype, init{mode: random|pretrained|continued, seed?, repo?, revision?, from_content_id?}, tokenizer_line, step, tokens_seen}.
 # init.mode: random = 시드로 만든 무작위 가중치, pretrained = 외부 가중치를 들여옴, continued = 다른 체크포인트(from_content_id)에서 이어 학습한 것
+# 선택 키(2026-11-06 — ckpt 계약 판 3, docs/tools/ckpt.md §12.1·§13.3; 없는 옛 산출물도 통과 = 없음 = 적지 않은 판):
+#   declaration{arch, chat_template, thinking{default, off_method, off_value}, released, license} — 등록부 선언을 그대로 실어 하류(cpt·sft·eval)가 config 를 다시 읽지 않게. 닫힌 값 = [enums]
+#   source{repo, revision, receipt}(영수증 content_id) · text_body{adapter, params_total, params_text, params_dropped, dropped_patterns, renamed} · bos{prefix_ids, add_bos_token, conflict}
+#   roundtrip{probes, tol_ref, max_ref_diff, reload_exact, nll_ratio}(반입 왕복 시험 기록). 키가 있으면 모양이 맞아야 하고(checkpoint.meta_shape), 없으면 그 키를 읽는 소비자만 거부한다.
 checks = [
   "checkpoint.files_present",     # files 의 자리가 있고 model/ 의 safetensors 가 config 의 매개변수를 모두 담음(이름·모양 대조)
   "checkpoint.meta_shape",        # checkpoint.json 의 키가 모두 있고 format·init.mode 가 닫힌 값
@@ -751,6 +810,11 @@ checks = [
 requires = [
   "checkpoint.tokenizer_line_matches",   # 소비자(cpt·eval): checkpoint.json.tokenizer_line = manifest.tokenizer_line = 동봉한 tokenizer-audit.json 의 line
 ]
+
+[types.checkpoint_hf.enums]       # checkpoint.json.declaration 의 닫힌 값(정본 = config 등록부 머리 주석의 같은 이름 항목). 값을 늘리면 생산자 contract_version 을 올림
+declaration_chat_template = ["from_tokenizer", "none"]
+declaration_thinking_default = ["on", "off", "none"]
+declaration_thinking_off_method = ["template_kwarg", "system_prompt", "none"]
 
 [types.checkpoint_native]
 status = "v1-draft"   # 생산자(cpt) 계약 판 1(docs/tools/cpt.md §4, D2-0177) — 판 1 엔진 hf 는 checkpoint_hf 와 같은 파일 꼴(format = "hf")로 씀
@@ -767,6 +831,34 @@ requires = [
 [types.checkpoint_lora]
 status = "placeholder"
 convert_to = "checkpoint_hf"
+
+[types.model_receipt]
+status = "v1-draft"   # 생산자(ckpt fetch) 계약 판 3(docs/tools/ckpt.md §13.2, D2-0391 ①) — 구현 전. 권리 내용 없음(rights evaluate·store 만 allow)
+summary = "고정 revision 의 받은 파일 목록·sha256·모델 카드 칸·구조 표지 — 가중치는 HF 캐시에만 두고 산출물에는 사람이 보는 작은 사본만"
+files = ["receipt.json", "card/README.md", "card/LICENSE*", "card/config.json"]
+# receipt.json = {repo, revision, files[{path, size, sha256, lfs_sha256}], card{license, license_name, base_model}, license_files[{path, sha256}], config{model_type, architectures, custom_code, text_config_present}, dtype_bytes_total}.
+# revision = 40 자리 소문자 16진 커밋 해시(이름 main 같은 것이 아님). card 칸은 모델 카드 머리가 적은 것(없으면 null). custom_code = config.json 에 저장소 안 코드로 모델을 짓는 표지가 있음.
+checks = [
+  "receipt.shape",                # receipt.json 의 키가 모두 있고 files 가 비지 않으며 path 중복 없음, size 0 이상 정수, sha256·lfs_sha256(null 허용) 소문자 hex 64자
+  "receipt.revision_pinned",      # revision 이 40 자리 소문자 16진수(브랜치·태그 이름 거부)
+]
+requires = [
+  "receipt.consumer_fields",      # 소비자(ckpt import·gate): files 에 safetensors 가 하나 이상, config.custom_code 가 bool, license_files 가 목록, dtype_bytes_total 이 0 이상 정수
+]
+
+[types.model_gate]
+status = "v1-draft"   # 생산자(ckpt gate) 계약 판 3(docs/tools/ckpt.md §13.4, D2-0391 ①) — 구현 전
+summary = "후보 하나의 반입 관문 기록 — 칸 여섯(선언·반입·순전파·왕복·장비·라이선스)마다 통과·탈락·판단 불가와 이유"
+files = ["gate.json"]
+# gate.json = {name, use, cells[{cell, ok, reason, values}], pass}. cell ∈ [enums].gate_cell 여섯을 이 순서로 하나씩. ok = true | false | null(null = 기준 미정·잴 수 없음 — 실패와 구분).
+# pass = 모든 칸 ok 이면 true, 하나라도 false 면 false, false 없이 null 이 있으면 null(measure ckpt.gate_pass 의 값). 게이트 판정은 spine 이 gates.toml 로 함 — 이 파일은 기록.
+checks = [
+  "gate.shape",                   # 키가 모두 있고 cells 가 gate_cell 여섯 칸을 순서대로 하나씩, ok ∈ {true, false, null}, ok 가 true 가 아니면 reason 이 비지 않은 글
+  "gate.pass_consistent",         # pass 가 cells 의 ok 에서 위 규칙대로 나옴(자기 인증 아님 — 칸 값에서 다시 셈)
+]
+
+[types.model_gate.enums]
+gate_cell = ["declaration", "import", "forward", "roundtrip", "equipment", "license"]   # 칸 ①~⑥ 의 이름(ckpt.md §12.2 표 순서)
 
 [types.train_trace]
 status = "v1-draft"   # 생산자(cpt) 계약 판 1(docs/tools/cpt.md §4, D2-0177)

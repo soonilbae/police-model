@@ -121,6 +121,8 @@ _IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
 #: Apache-2.0 머리 문구(「required by applicable law」)는 분야 어휘가 아니다 — 파일 머리에 붙여도 걸리지 않게 뗀다.
 _BOILERPLATE = re.compile(r"applicable\s+law", re.IGNORECASE)
+#: 통계 판정 기록 타입의 이름 — 법원 판결이 아니라 통계 판정(docs/tools/verdict.md §7)이다. 이 식별자 **하나만** 예외(더 넓히지 않음 — 그 밖의 verdict 는 그대로 잡힘).
+_NEUTRAL_IDENT = re.compile(r"\bverdict_record\b")
 TEXT_SUFFIXES = {".py", ".toml", ".yaml", ".yml", ".json", ".md", ".txt", ".cfg", ".ini"}
 
 
@@ -130,7 +132,7 @@ def _ident_parts(ident: str) -> list[str]:
 
 def domain_terms(line: str) -> list[str]:
     """한 줄에서 분야 어휘를 찾아 돌려준다(한국어 부분 문자열 + 영문 식별자 낱말 + case 짝)."""
-    line = _BOILERPLATE.sub(" ", line)
+    line = _NEUTRAL_IDENT.sub(" ", _BOILERPLATE.sub(" ", line))
     found = [m.group(0) for m in DOMAIN_VOCAB.finditer(line)]
     for m in _IDENT.finditer(line):
         parts = _ident_parts(m.group(0))

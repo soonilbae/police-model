@@ -305,6 +305,8 @@ def cmd_decide(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
     st = d.refs.get("stage")
     nxt = {"accept_risk": f"pmodel run {st} --accept-risk {d.id}", "open_sealed": f"pmodel run {st} --open-sealed {d.id}",
            "gate_change": f"gates.toml 의 frozen_version = \"{d.refs.get('gate_version')}\" · frozen_decision = \"{d.id}\""}
+    if d.kind == "gate_change" and "gates" in d.refs:     # 게이트 여럿을 덮은 결정 — 게이트마다 한 줄
+        return {"decision": d.as_dict()}, [], [], [f"gates.toml [gates.\"{gid}\"] 의 frozen_version = \"{v}\" · frozen_decision = \"{d.id}\"" for gid, v in d.refs["gates"].items()]
     if d.refs.get("actions") == ["promote"]:     # 위험 감수 뒤 승인 한 줄
         return {"decision": d.as_dict()}, [], [], [f"{runner.decide_line(i)} --accept-risk {d.id}" for i in runner.pending_decisions(b, stages=[st], alerts=[])
                                                    if i.kind == "approve"] or ["pmodel decide"]

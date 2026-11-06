@@ -183,9 +183,21 @@ def test_offline_env_injected_unless_network_stage_or_offline_false(tmp_path):
     assert got == dict(C.OFFLINE_ENV), (
         f"compute.offline = true 인데 오프라인 env 가 주입되지 않음: {got}"
     )
+    # D2-0391 ④: 네트워크 단계 **와** 그 명령의 `[commands.<명령>] network = true` 선언이 둘 다 있어야 오프라인 env 를 벗는다
     got = _env_seen(root, {"compute": {"network_stages": ["make"]}})
-    print("network_stages = [make]:", got)
-    assert all(not v for v in got.values()), f"네트워크 단계인데 오프라인 env 가 주입됨: {got}"
+    print("network_stages = [make], 명령 선언 없음:", got)
+    assert got == dict(C.OFFLINE_ENV), (
+        f"명령이 network 를 선언하지 않았는데 네트워크 단계라는 이유로 오프라인이 풀림: {got}"
+    )
+    tool = root / "tools/stub-a/tool.toml"
+    tool.write_text(
+        tool.read_text(encoding="utf-8") + "\n[commands.make]\nnetwork = true\n", encoding="utf-8"
+    )
+    got = _env_seen(root, None)
+    print("network_stages = [make], make 가 network = true:", got)
+    assert all(not v for v in got.values()), (
+        f"네트워크 단계이고 명령이 선언했는데 오프라인 env 가 주입됨: {got}"
+    )
     got = _env_seen(root, {"compute": {"offline": False}})
     print("compute.offline = false:", got)
     assert all(not v for v in got.values()), f"compute.offline = false 인데 주입됨: {got}"

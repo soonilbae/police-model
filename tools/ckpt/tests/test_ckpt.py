@@ -42,9 +42,22 @@ def _raw(**kw):
     return FX.ckpt_bundle(**kw)["params"]
 
 
-def test_precheck_kind_not_implemented(tmp_path):
+def test_precheck_base_without_declaration_lists_missing_items(tmp_path):
+    """판 2·3: kind = base 는 구현됨 — 등록부 선언(repo·revision·chat_template·thinking·released·license)이 비면 빈 항목을 모두 알리고 거부."""
     plan = checks.precheck(_raw(kind="base"), tmp_path / "out")
-    assert ("params.implemented", "param_value_not_implemented") in {
+    assert ("model.declared_for_use", "model_declaration_missing") in {
+        (f.item, f.error) for f in plan.failures
+    }
+    assert ("params.implemented", "param_value_not_implemented") not in {
+        (f.item, f.error) for f in plan.failures
+    }
+
+
+def test_precheck_unknown_arch_is_arch_not_supported(tmp_path):
+    raw = _raw()
+    raw["model"] = {**raw["model"], "arch": "nope"}
+    plan = checks.precheck(raw, tmp_path / "out")
+    assert ("params.implemented", "arch_not_supported") in {
         (f.item, f.error) for f in plan.failures
     }
 
