@@ -40,7 +40,8 @@ class TokenizerRef(BaseModel):
     repo: str | None = None
     revision: str | None = None
     #: 사전학습 문서 끝에 붙이는 문서 구분 토큰(대화 끝 eos 와 따로 — D2-0189 ⑩). 어휘에 없으면 param_invalid.
-    #: 가중치를 들이는 kind 에서 비어 있으면 토크나이저의 eos 토큰을 쓰고 audit `doc_sep_from` 에 그렇게 적음
+    #: 학습에 쓰는 용도(후보·주 모델)·kind = base 에서는 필수(비면 model_declaration_missing — eos 로 대신하지 않음).
+    #: 기준점(공식 지시 모델)만 비어 있으면 토크나이저의 eos 토큰을 쓰고 audit `doc_sep_from` 에 그렇게 적음
     doc_sep_token: str | None = Field(default=None, min_length=1)
 
 

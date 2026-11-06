@@ -43,6 +43,7 @@ def model_entry(
         "thinking": {"default": "none", "off_method": "none", "off_value": None},
         "released": "2026-01-01",
         "license": "Apache-2.0",
+        "tokenizer": {"repo": None, "revision": None, "doc_sep_token": "<|endoftext|>"},
         "name": name,
         "use": "candidate",
     }

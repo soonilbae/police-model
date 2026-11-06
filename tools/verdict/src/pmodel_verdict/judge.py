@@ -62,6 +62,24 @@ class TextInInput(ValueError):
     """점수 기록에 문항 글 칸이 있음 → `sealed_text_in_input`."""
 
 
+class TimeSplitMissing(ValueError):
+    """판정 몫 문항 가운데 「시점 분리」 표시(공개일 뒤 문항인가)가 없는 것이 있음 → `time_split_missing`(D2-0398 ①)."""
+
+
+def time_split_problem(items: Mapping[str, Mapping[str, Any]]) -> str | None:
+    """시점 분리 표시가 **모든** 판정 몫 문항에 있어야 한다(없으면 문구, 있으면 None).
+
+    일부만 있으면 표시 없는 문항을 「아님」으로 치게 되어 검사가 조용히 달라지므로 그것도 거부한다.
+    """
+    unmarked = sorted(i for i, it in items.items() if it["time_split"] is None)
+    if not unmarked:
+        return None
+    return (
+        f"판정 몫 문항 {len(items)}개 가운데 {len(unmarked)}개에 「시점 분리」 표시(모델 공개일 뒤에 나온 문항이면 true, 아니면 false)가 없습니다"
+        f"(앞 3개 {unmarked[:3]}) — 이 표시가 없으면 점수 향상이 시험을 미리 본 효과인지 가려내는 검사를 돌릴 수 없어 판정하지 않습니다"
+    )
+
+
 @dataclass(frozen=True)
 class Spec:
     """판정식 — 사전 등록에 적힌 값(config)에서 읽은 것만."""
@@ -273,7 +291,7 @@ def _subset_column(
         return {
             "available": False,
             "items": len(sub),
-            "reason": "표시 칸이 없거나 일부 과제에 해당 문항이 없음",
+            "reason": "해당 표시가 붙은 문항이 없거나 일부 과제에 없어 이 열을 셀 수 없음(없음 ≠ 0)",
         }
     st = S.build_strata(_gate_rows(sub, seeds), spec.tasks, len(seeds))
     res = S.cb1(st, spec.n_boot, S.make_rng(S.derive_seed(*ctx)), spec.weight_mode)
@@ -303,6 +321,9 @@ def run_judgement(
     got_tasks = sorted({it["task"] for it in items.values()})
     if got_tasks != sorted(spec.tasks):
         raise ScoreError(f"판정 몫 점수의 과제 {got_tasks} ≠ 사전 등록 과제 {sorted(spec.tasks)}")
+    why_ts = time_split_problem(items)
+    if why_ts:
+        raise TimeSplitMissing(why_ts)
     seeds = _seeds_of(items, None)
     if len(seeds) != spec.pilot_seeds:
         raise ScoreError(f"B1 시드 수 {len(seeds)} ≠ 사전 등록 {spec.pilot_seeds}")
@@ -579,6 +600,8 @@ def run_judgement(
             "failed": validity_failed,
             "cluster_vs_item_disagree": cluster_item_disagree,
             "time_split_sign_flip": time_flip,
+            #: 표시 칸은 모든 문항에 있음(없으면 판정 거부 — D2-0398 ①). 그래도 공개일 뒤 문항이 없는 과제가 있으면 이 검사는 돌지 못함 — 그 사실을 기록에 남김
+            "time_split_check": "ran" if ts_col["available"] else "not_run_no_post_release_items",
             "polarity": {"by_stem": pol, "gap": polarity_gap, "rule": "report_only"},
         },
         "bpb": {

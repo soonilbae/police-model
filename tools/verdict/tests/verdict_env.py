@@ -25,6 +25,8 @@ class Env:
         self.reg = FX.registry_artifact(self.out, self.struct)
         self.base: dict[str, Any] = FX.config_values()
         self.base["bootstrap_n"] = n_boot
+        # 기출 판정 몫 개수 대조(D2-0398 V1) — 시험 재료의 기출 과제는 n_per_task 문항이므로 정해진 분할 수를 그에 맞춤(config 값이 아님)
+        self.base["polqa_split"] = {"tune": 0, "gate": n_per_task, "reserve": 2}
         self.n_runs = 0
 
     def run(

@@ -38,3 +38,4 @@
 - [project-verdict-v1-build.md](project-verdict-v1-build.md) — 새 도구 verdict 판 1: load_tool strict 로 역할 충돌 먼저·frozen_sources 골든·numpy 2.3.5 잠금·시험 실행기 py.sh(하네스가 source/cd 막음)
 - [project-ckpt-v2-gate-chain.md](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충돌 4곳(exit 1·2·postcheck 범위·역할 이름·optional 산출)·외우게 학습한 fixture·공유 scratchpad 함정
 - [project-prep-regroup-spool.md](project-prep-regroup-spool.md) — prep regroup 입력 순서 고침: 원본 파일별 임시 정렬·flags.bin pread·정체성 불변 확인법(git archive 옛 사본 대조)·음성 대조엔 자릿수 경계 필요
+- [project-ckpt-verdict-d2-0398-fixes.md](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kind 에 걸림·시험 재료 기본값 갱신·워크트리 시험 실행법

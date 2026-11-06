@@ -293,3 +293,42 @@ def test_unknown_top_level_table_is_still_rejected(registry):
     doc["compatibility"] = {"x": 1}  # 오타 표는 계속 거부(compat 허용이 문을 열어 두지 않는다)
     probs = toolspec.validate_tool_toml(doc, ROOT / "tools/ingest", registry, ROOT)
     assert any("모르는 최상위 표" in x for x in probs), probs
+
+
+# ── `[commands]` 검증기 두 곳이 같은 판정을 내는가(D2-0398 — 같은 규칙의 사본이 둘이라 한쪽만 고치면 갈림) ──
+#   하나는 계약 시험의 `toolspec.validate_tool_toml`, 하나는 spine 로더의 `pmodel_core.spec._network_commands`.
+_COMMANDS_CASES = {
+    "none": None,
+    "ok_mixed": {"fetch": {"network": True}, "import": {"network": False}},
+    "ok_all_false": {"fetch": {"network": False}},
+    "not_a_table": ["fetch"],
+    "unknown_command": {"nope": {"network": True}},
+    "non_bool": {"fetch": {"network": 1}},
+    "string_bool": {"fetch": {"network": "true"}},
+    "extra_key": {"fetch": {"network": True, "x": 1}},
+    "empty_entry": {"fetch": {}},
+    "entry_not_table": {"fetch": True},
+}
+
+
+@pytest.mark.parametrize("case", sorted(_COMMANDS_CASES))
+def test_commands_table_validators_agree(case, registry):
+    from pmodel_core.spec import _network_commands  # noqa: PLC0415 — 비공개 함수라 시험 안에서만
+
+    td = ROOT / "tools/ckpt"
+    doc = repo.load_toml(td / "tool.toml")
+    tcmds = tuple(doc["tool"]["commands"])
+    assert {"fetch", "import", "gate"} <= set(tcmds)
+    tbl = _COMMANDS_CASES[case]
+    if tbl is None:
+        doc.pop("commands", None)
+    else:
+        doc["commands"] = tbl
+    testing = [
+        x for x in toolspec.validate_tool_toml(doc, td, registry, ROOT) if x.startswith("[commands")
+    ]
+    core: list[str] = []
+    net = _network_commands(tbl, tcmds, core)
+    assert bool(testing) == bool(core), (case, testing, core)
+    if not core:  # 둘 다 받아들이면 network = true 인 명령 집합이 선언 그대로
+        assert set(net) == {c for c, v in (tbl or {}).items() if v["network"]}, (case, net)

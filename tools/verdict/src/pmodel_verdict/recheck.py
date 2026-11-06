@@ -519,7 +519,12 @@ def recompute_judgement(
         "trend": trend,
         "trend_positive": tp,
         "bpb": {"per_task": per_b, "combined": comb_b, "improves": improves},
-        "validity": {"failed": validity_failed, "disagree": disagree, "time_flip": time_flip},
+        "validity": {
+            "failed": validity_failed,
+            "disagree": disagree,
+            "time_flip": time_flip,
+            "time_split_all_marked": all("time_split" in it for it in items.values()),
+        },
         "per_seed": per_seed,
         "seed_disagree": sdis,
         "outcome": outcome,
@@ -587,6 +592,12 @@ def compare_record(
         rec["validity"]["time_split_sign_flip"],
         new["validity"]["time_flip"],
     )
+    # D2-0398 ① — 표시 없는 문항이 있는 점수로는 판정이 나올 수 없음(독립 재셈의 안전망)
+    marked_all = new["validity"]["time_split_all_marked"]
+    if not marked_all:
+        d.append(
+            "validity.time_split_missing: 점수 기록에 시점 분리 표시가 없는 문항이 있는데 판정이 나옴"
+        )
     for col, v in new["columns"].items():
         g = rec["contamination_columns"][col]
         eq(f"contamination.{col}.available", g["available"], v["available"])

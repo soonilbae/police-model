@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import shutil
 import tomllib
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 import verdict_fx as FX
 from pmodel_verdict import checks, cli
+from pmodel_verdict import holdout as H
 from pmodel_verdict import oc as O
 from pmodel_verdict import plan as P
 from pmodel_verdict import prereg as PR
@@ -77,13 +79,62 @@ def test_prereg_document_has_sixteen_items_no_item_text_and_unsigned_line(tmp_pa
     md = (ch["prereg"] / "prereg.md").read_text(encoding="utf-8")
     assert (
         "서명 = 이 산출물의 `pmodel decide` 승인 결정" in md
-        and "판정 뒤 사후 검정력을 보고하지 않는다" in md
+        and "판정 뒤에 사후 검정력을 보고하지 않습니다" in md
     )
-    assert "봉인 문항을 외부 API 로 보내지 않는다" in md and "oc_false" not in md
+    assert "봉인 문항을 외부 API 로 보내지 않습니다" in md and "oc_false" not in md
     ids = {i for t in doc["holdout_id_lists"]["gate_once"].values() for i in t}
     assert ids == {iid for items in env.struct.values() for iid, _ in items}
     for forbidden in ("prompt", "question", "options"):
         assert f'"{forbidden}"' not in json.dumps(doc)
+
+
+# 반말 꼬리(~한다·~이다…)와 내부 식별자·결정 번호·「게이트」 — 사전 등록 문서(D2-0398 V9)
+_BANMAL = re.compile(
+    r"(한다|이다|않는다|된다|있다|없다|본다|둔다|낸다|적는다|보낸다|쓴다|계산한다|말한다|셈한다|넣는다)(?=[.\s)」*]|$)"
+)
+_IDENT = re.compile(
+    r"[a-z]+_[a-z0-9_]+"  # 내부 키(gate_once·final_heldout·config 키 …)
+    r"|\b[a-z]+-\d\b"  # 판 이름(cb-1·table-1 …)
+    r"|D2-\d{4}|Q2-\d+|PREREG_|pmodel |`"  # 결정 번호·틀 이름·명령·코드 서식
+    r"|게이트|gate|sha256|content_id"
+)
+
+
+def _summary_section(md: str) -> str:
+    head = md.split("## 서명하는 내용", 1)[1]
+    return head.split("\n---\n", 1)[0]
+
+
+def test_d2_0398_v9_prereg_md_has_plain_korean_signing_summary_first(tmp_path, small_oc):
+    env = Env(tmp_path)
+    ch = env.chain()
+    md = (ch["prereg"] / "prereg.md").read_text(encoding="utf-8")
+    assert md.index("## 서명하는 내용") < md.index("## 부록") and md.count("## 서명하는 내용") == 1
+    summary = _summary_section(md)
+    assert "문턱 없음, 보고만" in summary  # D2-0398 ② — 기출 긍정형·부정형 차
+    for needle in ("판정", "중단", "악화", "GO", "판단 불가", "봉인", "시점"):
+        assert needle in summary, needle
+    # 머리 요약에는 내부 식별자·결정 번호·「게이트」·명령이 없음
+    bad = _IDENT.findall(summary)
+    assert not bad, bad
+    # 문서 전체에 반말 꼬리·「게이트」 없음(부록 포함)
+    assert not _BANMAL.findall(md), _BANMAL.findall(md)
+    assert "게이트" not in md
+    doc = json.loads((ch["prereg"] / "prereg.json").read_text(encoding="utf-8"))
+    assert doc["template"] == "PREREG_TEMPLATE_V2"
+    print(summary)
+
+
+def test_d2_0398_v9_negative_old_banmal_template_would_be_caught():
+    """음성 대조: 반말 꼬리·식별자·「게이트」 검사 자체가 잡는 힘이 있는가(옛 문안 대역에 걸림)."""
+    assert _BANMAL.findall(
+        "판정 전에 차이를 계산하지 않는다\n봉인 문항을 외부 API 로 보내지 않는다"
+    )
+    assert _BANMAL.findall("서명 = … `pmodel show <이 산출물>` 이 보임\n문서는 불변 산출물이다.")
+    assert _IDENT.findall("gate_once·final_heldout 은 봉인되어 spine 이 판정 단계에서만 연다")
+    assert _IDENT.findall("안전장치는 앞 단계의 게이트가 봄") and _IDENT.findall("D2-0384 A5")
+    assert not _BANMAL.findall("판정 전에는 차이를 계산하지 않습니다. 약속합니다")
+    assert not _IDENT.findall("점수 향상폭이 0 보다 큰 경우입니다")
 
 
 def test_vd03_two_independent_roots_give_identical_bytes_and_content_ids(tmp_path, small_oc):
@@ -281,6 +332,37 @@ def test_vd11_text_column_in_scores_is_sealed_text_in_input(tmp_path, small_oc):
     assert not (env.out / "verdict" / "verdict").exists()
 
 
+def test_d2_0398_scores_without_time_split_are_rejected_before_any_judgement(
+    tmp_path, small_oc, monkeypatch
+):
+    """D2-0398 ① — 시점 분리 표시가 없는 점수 기록은 판정하지 않는다(`time_split_missing`, 쉬운 한국어 안내). 아무것도 쓰지 않는다.
+    음성 대조: 이 검사를 끈 대역은(옛 동작) 같은 점수로도 판정이 나와 버린다 — 위 거부가 그 길을 막는다는 증거."""
+    env = Env(tmp_path, n_per_task=100)
+    ch = env.chain(effect=0.2, seed=2)
+    bare = FX.make_scores(env.struct, effect=0.2, seed=2, time_split=False)
+    bad = FX.scores_artifact(env.out, bare, env.reg, name="scores-no-ts")
+    rc, st = env.judge(ch["prereg"], bad)
+    assert rc == 2 and st["error_type"] == "time_split_missing", st
+    assert "시점 분리" in st["message"] and "게이트" not in st["message"]
+    assert not (env.out / "verdict" / "verdict").exists()
+    print("time_split_missing →", st["message"][:160])
+    # 음성 대조 ① precheck·판정 쪽 검사만 끄면 독립 재셈(postcheck)이 따로 막는다 — 두 겹
+    monkeypatch.setattr(checks.J, "time_split_problem", lambda items: None)
+    rc2, st2 = env.judge(ch["prereg"], bad)
+    assert rc2 != 0 and "time_split_missing" in json.dumps(st2, ensure_ascii=False), st2
+    print("검사 한 겹을 끈 대역 → 독립 재셈이 막음:", st2.get("error_type"))
+    # 음성 대조 ② 두 겹을 모두 끈 옛 동작은 같은 점수로 판정이 나온다 — 위 거부가 막는 길이 실제로 있었다는 증거
+    orig_cmp = R.compare_record
+    monkeypatch.setattr(
+        R,
+        "compare_record",
+        lambda *a, **k: [d for d in orig_cmp(*a, **k) if "time_split_missing" not in d],
+    )
+    rc3, st3 = env.judge(ch["prereg"], bad)
+    assert rc3 == 0 and st3["state"] == "completed", st3
+    print("두 겹을 모두 끈 옛 동작 → 시점 분리 표시 없이도 판정이 나옴(rc 0)")
+
+
 def test_vd11_outputs_carry_no_text_columns(tmp_path, small_oc):
     env, ch = _good_chain(tmp_path)
     rc, st = env.judge(ch["prereg"], ch["scores"])
@@ -292,6 +374,48 @@ def test_vd11_outputs_carry_no_text_columns(tmp_path, small_oc):
     )
     for k in ("prompt", "question", "options", "answer_text", "model_output"):
         assert f'"{k}"' not in blob, k
+
+
+# ───────────────────────── D2-0398 V1 판정 몫 개수 대조 ─────────────────────────
+
+
+def test_d2_0398_v1_polqa_gate_count_must_equal_the_configured_split(
+    tmp_path, small_oc, monkeypatch
+):
+    """접두 규칙이 센 기출 판정 몫이 config 의 정해진 분할 수와 다르면 oc·prereg·judge 모두 시작 전에 거부(`input_invalid`).
+    양성 대조: 같은 목록에 분할 수만 맞추면 통과. 음성 대조: 대조를 끈 대역은 어긋난 목록으로도 oc 를 만들어 버린다."""
+    env = Env(tmp_path, n_per_task=100)
+    wrong = {
+        **env.base,
+        "polqa_split": {"tune": 0, "gate": 1000, "reserve": 2},
+    }  # 실제 config 값(기출 1,000)
+    ref = {"holdout_ids": FX.ref_of(env.out, env.reg)}
+    rc, st = env.run("oc", {**wrong, **ref}, precheck_only=True)
+    assert rc == 2 and st["error_type"] == "input_invalid", st
+    msg = st["failures"][0]["message"]
+    assert "polqa_split.gate" in msg and "100개" in msg and "1000개" in msg
+    print("판정 몫 개수 어긋남 →", msg[:200])
+    rc, st = env.run("oc", {**env.base, **ref}, precheck_only=True)  # 양성 대조 — 맞추면 통과
+    assert rc == 0, st
+    monkeypatch.setattr(
+        H, "split_count_problems", lambda *a, **k: []
+    )  # 음성 대조 — 대조를 끈 옛 동작
+    rc, st = env.run("oc", {**wrong, **ref}, precheck_only=True)
+    assert rc == 0, st
+    print("대조를 끈 옛 동작 → 어긋난 목록도 통과(rc 0)")
+
+
+def test_d2_0398_v1_split_count_problems_unit():
+    view = {
+        "gate_once": {"polqa": {"g1": ["a", "b"], "g2": ["c"]}, "issue_polarity": {"g3": ["d"]}}
+    }
+    assert H.split_count_problems(view, ["polqa", "issue_polarity"], 3) == []
+    bad = H.split_count_problems(view, ["polqa", "issue_polarity"], 4)
+    assert len(bad) == 1 and "3개" in bad[0] and "4개" in bad[0]
+    assert (
+        H.split_count_problems(view, ["issue_polarity"], 99) == []
+    )  # 기출이 판정 과제가 아니면 분할 수는 판정에 쓰이지 않음
+    assert H.split_count_problems({"gate_once": {}}, ["polqa"], 5) != []  # 기출 단위가 없으면 0 ≠ 5
 
 
 # ───────────────────────── 입력·오류 ─────────────────────────

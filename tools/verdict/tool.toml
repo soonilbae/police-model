@@ -89,7 +89,7 @@ postcheck = ["judged.shape", "judged.no_item_text", "judged.prereg_lineage", "ve
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.human_values_set", "inputs.manifest", "inputs.not_sample",
-         "upstream.revoked", "inputs.consistent", "input.no_item_text", "input.scores_complete", "prereg.intact", "env.engine_present",
+         "upstream.revoked", "inputs.consistent", "input.no_item_text", "input.scores_complete", "input.time_split_marked", "prereg.intact", "env.engine_present",
          "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -157,6 +157,7 @@ human_value_missing = { class = "human", exit = 2, recovery = "config `stop_rule
 prereg_incomplete = { class = "human", exit = 2, recovery = "사전 등록의 빈 칸 또는 작동특성 반복 수 미달입니다(메시지의 항목). 빈 칸의 값은 config·보존 ID 목록·작동특성 표에서 옵니다 — 앞 단계(`verdict oc` 를 하한 반복 수 이상으로)를 다시 돌린 뒤 같은 명령을 --precheck-only 로 확인합니다" }
 prereg_mismatch = { class = "human", exit = 2, recovery = "사전 등록 뒤 바뀐 것이 있어 판정하지 않습니다(메시지의 목록). 판정 시험을 이미 열었는지는 `pmodel status --stage <판정 시험 단계>`(봉인 사용 기록)로 봅니다. 열기 전이면 `pmodel run prereg`(새 사전 등록 — 변경 기록 칸에 이유) → `pmodel decide`(서명) → 다시. 연 뒤라면 등록된 판으로 되돌려 판정합니다 — 코드는 사전 등록 문서에 적힌 저장소 커밋(prereg.json 의 repo_commit)과 analysis_code_sha256 로, 값은 그 산출물의 config 사본으로 찾습니다. 결과를 본 뒤 기준을 바꾸지 않습니다" }
 item_scores_incomplete = { class = "input", exit = 2, recovery = "판정 몫 문항 점수가 사전 등록 id 보다 모자랍니다(빠진 문항·시드·지점은 메시지). 빠진 점수를 오답으로 채우지 않습니다 — 실행 실패는 같은 설정으로 다시 재는 것이 먼저입니다(eval 의 문항 단위 점수 기록을 다시 냅니다)" }
+time_split_missing = { class = "input", exit = 2, recovery = "점수 기록에 「시점 분리」 표시가 없는 문항이 있어 판정하지 않습니다(없는 문항은 메시지). 이 표시는 문항마다 모델 공개일 뒤에 나온 문항인지(true) 아닌지(false)를 적은 것으로, 점수가 오른 것이 시험 문항을 미리 본 효과가 아닌지 가려내는 검사에 씁니다. 평가 단계에서 문항마다 이 표시를 넣어 점수 기록을 다시 냅니다 — 표시 없는 문항을 빼거나 「아님」으로 치고 판정하지 않습니다" }
 sealed_text_in_input = { class = "human", exit = 2, recovery = "점수 입력에 문항 글 칸(prompt·question·보기 등)이 있습니다. 판정 도구는 봉인 문항 글이 흘러오지 않도록 {item_id, task, group_id, subject, stem_polarity, correct, seed, model_role} 점수 기록만 받습니다 — 글 칸을 뺀 점수 기록을 eval 에서 다시 냅니다" }
 verdict_recheck_mismatch = { class = "bug", exit = 1, recovery = "독립 재셈(recheck.py — 통계·판정 모듈을 import 하지 않는 순수 파이썬)이 산출 값과 달랐습니다(메시지의 항목). 산출물을 쓰지 않았습니다. 같은 입력으로 다시 돌려도 같은 결과이므로 status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다 — 통계 모듈에 결함이 있을 수 있습니다" }
 engine_missing = { class = "environment", exit = 2, recovery = "numpy(또는 보존 ID 샤드를 읽는 zstandard)가 없습니다. workspace 환경(data-cpu)을 `uv sync` 로 맞춥니다(판은 저장소 uv.lock). 다음: 같은 명령을 --precheck-only 로 다시 돌립니다" }
