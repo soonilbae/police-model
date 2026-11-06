@@ -1,0 +1,175 @@
+# tools/verdict/tool.toml — 계약 판 1(2026-11-06 구현: docs/tools/verdict.md 전부 — 작동특성 oc · 사전 등록 prereg · 판정 judge). 사람 결정 D2-0384·D2-0390·D2-0391·D2-0392 ①②.
+# [parameters] 는 pmodel_verdict.params:VerdictParams 에서 생성한 것(`python -m pmodel_verdict toolspec --write`) — 손으로 고치지 않는다.
+# [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
+
+[tool]
+name = "verdict"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"          # 시드는 seed-1 로 유도(사전 등록 content_id·시험 id·비교 이름) — seeded = false
+seeded = false
+image = "pmodel/data-cpu"
+entry = "pmodel_verdict.cli:main"
+precheck = "pmodel_verdict.checks:precheck"
+postcheck = "pmodel_verdict.checks:postcheck"
+params_model = "pmodel_verdict.params:VerdictParams"
+commands = ["oc", "prereg", "judge"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/verdict/src"]
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+[resources]
+gpus = 0
+
+[[consumes]]
+type = "id_registry"
+role = "holdout_ids"                   # 보존 ID 목록 v0.1(문항 글 없음 — 단위의 묶음·원천만). purpose = study·version ≥ v0.1 만
+required = true
+commands = ["oc", "prereg"]
+carries_rights = false
+
+[[consumes]]
+type = "oc_table"
+role = "oc"                            # prereg 가 승인된 작동특성 표를 받음
+required = true
+commands = ["prereg"]
+carries_rights = false
+
+[[consumes]]
+type = "preregistration"
+role = "prereg"                        # judge 는 승인된(서명한) 사전 등록만 읽음 — spine 이 승인 안 된 산출물을 풀지 않음
+required = true
+commands = ["judge"]
+carries_rights = false
+
+[[consumes]]
+type = "eval_results"
+role = "scores"                        # 문항 단위 점수 기록(gate.jsonl·curve.jsonl·bpb.jsonl — 문항 글 칸 없음). 점수 전용 타입이 types.toml 에 없어 eval_results 자리를 씀 — 계약 질문(보고)
+required = true
+commands = ["judge"]
+carries_rights = false
+
+[[produces]]
+type = "oc_table"
+role = "oc_table"
+commands = ["oc"]
+provenance_class = "derived"
+parents = [{ role = "holdout_ids", from = "holdout_ids", carries_rights = false }]
+postcheck = ["oc.shape", "oc.closed_forms_recompute", "oc.consumer_fields", "verdict.oc_inputs_match", "verdict.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "preregistration"
+role = "preregistration"
+commands = ["prereg"]
+provenance_class = "derived"
+parents = [{ role = "holdout_ids", from = "holdout_ids", carries_rights = false },
+           { role = "oc", from = "oc", carries_rights = false }]
+postcheck = ["prereg.shape", "prereg.no_item_text", "prereg.freeze_fields", "verdict.analysis_code_recompute", "verdict.prereg_dryrun_recheck",
+             "verdict.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "verdict_record"
+role = "verdict_record"
+commands = ["judge"]
+provenance_class = "derived"
+parents = [{ role = "prereg", from = "prereg", carries_rights = false },
+           { role = "scores", from = "scores", carries_rights = false }]
+postcheck = ["judged.shape", "judged.no_item_text", "judged.prereg_lineage", "verdict.recheck", "verdict.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.human_values_set", "inputs.manifest", "inputs.not_sample",
+         "upstream.revoked", "inputs.consistent", "input.no_item_text", "input.scores_complete", "prereg.intact", "env.engine_present",
+         "output.dir_writable", "output.by_key"]
+
+[parameters]
+holdout_ids = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "보존 ID 목록 id_registry v0.1 참조 — oc·prereg 의 입력(spine 이 넣음)" }
+oc = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "작동특성 표 oc_table 참조 — prereg 의 입력(승인된 판)" }
+prereg = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "사전 등록 preregistration 참조 — judge 의 입력(승인된 판만 spine 이 풀어 줌)" }
+scores = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 단위 점수 기록 산출물 참조 — judge 의 입력(문항 글 없음)" }
+g1_tasks = { type = "array", required = true, items = "string", doc = "판정 과제(config stop_rule.g1_tasks)" }
+g1_task_weight = { type = "string", required = true, enum = ["equal", "by_items"], doc = "과제 가중(config stop_rule.g1_task_weight)", implemented = ["equal", "by_items"] }
+g1_any_task_negative = { type = "string", required = true, enum = ["worsened", "indeterminate"], doc = "어느 과제든 CI 상한 < 0 일 때의 판정(config stop_rule.g1_any_task_negative)", implemented = ["worsened", "indeterminate"] }
+pilot_gain_threshold_pp = { type = "float", required = true, minimum = 0, doc = "중단 문턱 %p(config stop_rule.pilot_gain_threshold_pp)" }
+trend_rule = { type = "string", required = false, nullable = true, enum = ["ci_slope_positive", "point_slope_positive", "last_step_positive"], doc = "추세가 「양」인 정의(config stop_rule.trend_rule — 사람 결정 D2-0392, null 이면 human_value_missing)", implemented = ["ci_slope_positive", "point_slope_positive", "last_step_positive"] }
+min_cpt_gain_pp = { type = "float", required = true, minimum = 0, doc = "기대 최소 이득 %p(config stop_rule.min_cpt_gain_pp)" }
+indeterminate_default = { type = "string", required = true, min_length = 1, doc = "판단 불가일 때의 기본 행동(config stop_rule.indeterminate_default)" }
+g3_caseqa = { type = "string", required = true, enum = ["advisory", "gate"], doc = "G3 사건기록 경로(config stop_rule.g3_caseqa)" }
+caseqa_gate_min = { type = "object", required = true, fields = { items = "int", records = "int" }, doc = "CaseQA 승격 최소 규모(config stop_rule.caseqa_gate_min)" }
+forgetting_limits = { type = "object", required = true, fields = { bundle_avg_pp = "float", single_task_pp = "float", longctx_bpb_rel_pct = "float", overrefusal_pp = "float" }, doc = "안전장치 한계(config stop_rule.forgetting_limits)" }
+replay_bump_on_violation = { type = "float", required = true, minimum = 0, doc = "안전장치 위반 때 replay 올리는 폭(config stop_rule.replay_bump_on_violation)" }
+pilot_tokens = { type = "int", required = true, minimum = 0, doc = "파일럿 CPT 규모 하한 토큰(config stop_rule.pilot_tokens)" }
+pilot_budget_share = { type = "float", required = true, minimum = 0, doc = "파일럿 = max(pilot_tokens, 본 예산 × 이 값)(config stop_rule.pilot_budget_share)" }
+pilot_share_alert_max = { type = "float", required = true, minimum = 0, doc = "파일럿 비율 알림 상한(config stop_rule.pilot_share_alert_max)" }
+pilot_seeds = { type = "int", required = true, minimum = 1, doc = "B1 데이터 순서 시드 수(config stop_rule.pilot_seeds)" }
+cpt_budget_tokens = { type = "int", required = false, nullable = true, minimum = 0, doc = "본 CPT 예산 토큰(config cpt.budget_tokens — null 이면 본 예산 미정)" }
+regroup_unit = { type = "array", required = true, items = "string", doc = "묶음 연결 성분의 네 키(config holdout.regroup_unit)" }
+polqa_split = { type = "object", required = true, fields = { tune = "int", gate = "int", reserve = "int" }, doc = "기출 분할 수(config holdout.polqa_split)" }
+audit_sample_per_task = { type = "int", required = true, minimum = 1, doc = "과제마다 표본 감사 문항 수(config holdout.audit_sample_per_task)" }
+audit_max_error_rate = { type = "float", required = true, minimum = 0, doc = "감사 강등 오류율 상한(config holdout.audit_max_error_rate)" }
+polqa_subject_subscores = { type = "bool", required = true, doc = "기출 과목별 하위 점수 보고(config holdout.polqa_subject_subscores)" }
+mcq_scoring = { type = "object", required = true, fields = { measure = "array[enum(letter_likelihood|generate_parse)]", judge_same_family = "enum(letter_likelihood|generate_parse)", judge_vs_instruct = "enum(letter_likelihood|generate_parse)", preregister = "bool" }, doc = "MCQ 채점 형식(config bench.mcq_scoring)" }
+mcq_position = { type = "string", required = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 처리(config bench.mcq_position)" }
+thinking_mode = { type = "string", required = true, min_length = 1, doc = "추론 모드 정책(config base_model.thinking_mode)" }
+bootstrap_n = { type = "int", required = true, minimum = 100, doc = "bootstrap 반복 수 B(config eval.bootstrap_n) — ci-1 꼬리 수가 1 이상이려면 39 이상" }
+learning_curve_checkpoints = { type = "array", required = true, items = "float", doc = "학습 곡선 지점(config experiments.learning_curve_checkpoints) — 오름차순, 기울기에는 둘 이상 필요" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+
+[measures]
+names = [
+  "verdict.oc_false_worse_analytic",   # oc: 「악화」 해석 오경보율 {K: 1 − 0.975^K}(닫힌 식 — K = 2·3·4 와 지금 과제 수)
+  "verdict.oc_false_worse_sim",        # oc: 「악화」 오경보율 시뮬레이션 {K: 값}(묶음 상관 0·실행 잡음 0 칸 — 규칙 단독 비율)
+  "verdict.oc_false_go",               # oc: 효과 0 가정 칸 가운데 GO 판정이 나온 확률의 최댓값(iut-1 — 2.5% 이하여야 함)
+  "verdict.oc_false_stop",             # oc: 효과가 중단 문턱 이상인 시나리오(문턱 근처·기대 효과)·가정 칸 가운데 중단 확률의 최댓값(거짓 중단 — 문턱보다 작은 양의 효과의 중단은 oc.json false_stop.max_all_positive 에 따로)
+  "verdict.oc_reps_min",               # oc: 반복 수 {null: 효과 0 칸, other: 그 밖} — 하한 100,000·20,000
+  "verdict.oc_mcse_max",               # oc: 몬테카를로 표준오차의 최댓값(모든 확률 칸)
+  "verdict.oc_fastpath_agreement",     # oc: 빠른 길(묶음 강건 표준오차 구간)과 실제 cb-1 의 판정 일치율(무작위 200 반복)
+  "verdict.prereg_items",              # prereg: 채워진 사전 등록 항목 수(16)
+  "verdict.analysis_code_sha256",      # prereg: 분석 코드 지문 — stats.py·table.py·judge.py 의 경로와 바이트에서 셈한 sha256
+  "verdict.dryrun_verdict",            # prereg: 효과 0 가짜 점수로 judge 와 같은 코드를 끝까지 돌린 판정(stop|worse|go|indeterminate)
+  "verdict.verdict",                   # judge: 판정 하나(stop|worse|go|indeterminate)
+  "verdict.g1_delta",                  # judge: 마지막 지점 합산 B1 − B0(비율, 점 추정)
+  "verdict.g1_ci_low",                 # judge: 합산 Δ 의 cb-1·ci-1 95% 구간 하한
+  "verdict.g1_ci_high",                # judge: 같은 상한
+  "verdict.task_ci_high_min",          # judge: 과제별 구간 상한 가운데 최솟값(< 0 이면 「악화」 조건)
+  "verdict.trend_slope",               # judge: 학습 곡선 기울기 점 추정(지점 비율 대비 차이 — 개발 평가 점수)
+  "verdict.seed_disagree",             # judge: 시드마다 따로 적용한 판정이 서로 다름(true/false)
+  "verdict.midp_disagree",             # judge: 주 검정(cb-1)과 민감도(mn-1 mid-p)의 유의성이 갈린 과제 목록(빈 목록 = 안 갈림)
+  "verdict.cross_task_groups",         # judge: 과제를 가로지르는 묶음 수(기대 0 — 따로 한 층으로 함께 뽑음)
+  "verdict.groups_by_task",            # judge: 과제별 묶음 수 {과제: n}
+  "verdict.items_by_task",             # judge: 과제별 문항 수 {과제: n}
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 stop_rule.*·holdout.*·eval.bootstrap_n·experiments.learning_curve_checkpoints 와 레시피 단계를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: g1_task_weight = equal|by_items, g1_any_task_negative = worsened|indeterminate, trend_rule = ci_slope_positive|point_slope_positive|last_step_positive). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+human_value_missing = { class = "human", exit = 2, recovery = "config `stop_rule.<키>` 가 비어 판정식을 등록할 수 없습니다. config.local.yaml 에 `stop_rule.<키>: <값>` 을 적습니다 — 값 목록과 추천은 config 그 키의 주석에 있습니다" }
+prereg_incomplete = { class = "human", exit = 2, recovery = "사전 등록의 빈 칸 또는 작동특성 반복 수 미달입니다(메시지의 항목). 빈 칸의 값은 config·보존 ID 목록·작동특성 표에서 옵니다 — 앞 단계(`verdict oc` 를 하한 반복 수 이상으로)를 다시 돌린 뒤 같은 명령을 --precheck-only 로 확인합니다" }
+prereg_mismatch = { class = "human", exit = 2, recovery = "사전 등록 뒤 바뀐 것이 있어 판정하지 않습니다(메시지의 목록). 판정 시험을 이미 열었는지는 `pmodel status --stage <판정 시험 단계>`(봉인 사용 기록)로 봅니다. 열기 전이면 `pmodel run prereg`(새 사전 등록 — 변경 기록 칸에 이유) → `pmodel decide`(서명) → 다시. 연 뒤라면 등록된 판으로 되돌려 판정합니다 — 코드는 사전 등록 문서에 적힌 저장소 커밋(prereg.json 의 repo_commit)과 analysis_code_sha256 로, 값은 그 산출물의 config 사본으로 찾습니다. 결과를 본 뒤 기준을 바꾸지 않습니다" }
+item_scores_incomplete = { class = "input", exit = 2, recovery = "판정 몫 문항 점수가 사전 등록 id 보다 모자랍니다(빠진 문항·시드·지점은 메시지). 빠진 점수를 오답으로 채우지 않습니다 — 실행 실패는 같은 설정으로 다시 재는 것이 먼저입니다(eval 의 문항 단위 점수 기록을 다시 냅니다)" }
+sealed_text_in_input = { class = "human", exit = 2, recovery = "점수 입력에 문항 글 칸(prompt·question·보기 등)이 있습니다. 판정 도구는 봉인 문항 글이 흘러오지 않도록 {item_id, task, group_id, subject, stem_polarity, correct, seed, model_role} 점수 기록만 받습니다 — 글 칸을 뺀 점수 기록을 eval 에서 다시 냅니다" }
+verdict_recheck_mismatch = { class = "bug", exit = 1, recovery = "독립 재셈(recheck.py — 통계·판정 모듈을 import 하지 않는 순수 파이썬)이 산출 값과 달랐습니다(메시지의 항목). 산출물을 쓰지 않았습니다. 같은 입력으로 다시 돌려도 같은 결과이므로 status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다 — 통계 모듈에 결함이 있을 수 있습니다" }
+engine_missing = { class = "environment", exit = 2, recovery = "numpy(또는 보존 ID 샤드를 읽는 zstandard)가 없습니다. workspace 환경(data-cpu)을 `uv sync` 로 맞춥니다(판은 저장소 uv.lock). 다음: 같은 명령을 --precheck-only 로 다시 돌립니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물(보존 ID 목록·작동특성 표·사전 등록·점수)이 없거나 content_id 가 다릅니다 — 앞 단계(pbench ids·verdict oc·verdict prereg 와 승인)를 먼저 돌리고 레시피 참조를 확인합니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력이 이 도구가 받는 꼴이 아닙니다(메시지의 사유: 보존 ID 목록이 연구용 v0.1 이상이 아님·과제에 보존 단위가 없음·작동특성 표가 지금 config 나 보존 ID 목록과 다름 등). 메시지를 보고 그 입력을 만든 단계를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회됐습니다. `pmodel show` 로 철회 이유를 보고, 상류를 다시 만들거나 `pmodel decide` 로 위험 감수를 결정합니다" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출물을 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로 옮김) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. 결정적 도구라 그대로 다시 돌리면 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 60
+network = false

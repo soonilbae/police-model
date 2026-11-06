@@ -20,5 +20,7 @@
  "tools/pdf2md/src/pmodel_pdf2md/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/pdf2md/src/pmodel_pdf2md/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/prep/src/pmodel_prep/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
- "tools/prep/src/pmodel_prep/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240"
+ "tools/prep/src/pmodel_prep/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
+ "tools/verdict/src/pmodel_verdict/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
+ "tools/verdict/src/pmodel_verdict/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240"
 }
