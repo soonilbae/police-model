@@ -7,7 +7,7 @@
     python -m pmodel_verdict toolspec [--check|--write]          # 개발용: [parameters] 생성·대조, errors·measures 사본 대조
 
 params.json = spine 꾸러미 `{bundle_version, params, origin, recipe, outputs{역할: 이름}, stage, run_id}`(도구 단독 실행도 같은 꼴).
-산출: oc → oc_table(`oc.json`) · prereg → preregistration(`prereg.md`·`prereg.json`) · judge → verdict_record(`record.json`).
+산출: oc → oc_table(`oc.json`) · prereg → preregistration(`prereg.md`·`prereg.json`) · judge → outcome_record(`record.json`).
 세 명령 모두 결정적(시드는 seed-1 로 유도 — 사전 등록 content_id·시험 id·비교 이름). 네트워크 없음.
 """
 
@@ -342,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     helps = {
         "oc": "작동특성 표 → oc_table",
         "prereg": "사전 등록 → preregistration",
-        "judge": "판정 → verdict_record",
+        "judge": "판정 → outcome_record",
     }
     for c in checks.COMMANDS:
         r = sub.add_parser(c, help=helps[c])

@@ -78,8 +78,8 @@ postcheck = ["prereg.shape", "prereg.no_item_text", "prereg.freeze_fields", "ver
              "verdict.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
-type = "verdict_record"
-role = "verdict_record"
+type = "outcome_record"
+role = "outcome_record"
 commands = ["judge"]
 provenance_class = "derived"
 parents = [{ role = "prereg", from = "prereg", carries_rights = false },

@@ -266,6 +266,28 @@ def test_model_param_adds_name_use_and_origin_even_with_dots_in_name():
         eachmodel.model_param(bad, {}, {"name": "m", "use": "candidate"})
 
 
+def test_model_origin_is_exact_not_prefix_when_names_nest():
+    """감사 S4 — 이름 `m` 과 `m.one` 이 같이 있을 때 `m.one` 만 덮어도 `m` 의 출처는 그대로 config(문자열 접두 비교 금지)."""
+    reg = {"m": {"repo": "a/b"}, "m.one": {"repo": "c/d"}}
+    cfg = {"base_model": {"models": reg}}
+    origin = {"base_model.models.m.repo": "config", "base_model.models.m.one.repo": "config_local"}
+    assert eachmodel.model_param(cfg, origin, {"name": "m", "use": "candidate"})[1] == "config"
+    assert (
+        eachmodel.model_param(cfg, origin, {"name": "m.one", "use": "candidate"})[1]
+        == "config_local"
+    )
+
+
+def test_leaf_values_carry_value_and_path_with_dotted_names():
+    cfg = {"a": {"m.one": {"rev": "x", "n": [1, 2]}, "e": {}}, "b": 1}
+    assert config.leaf_values(cfg, "") == {
+        "a.m.one.rev": "x",
+        "a.m.one.n": [1, 2],
+        "a.e": {},
+        "b": 1,
+    }
+
+
 # ═══════════════════════════ ⑫ 로더 종단(합성 저장소) ═══════════════════════════
 
 smoke = pytest.importorskip("pmodel_testing.smoke")
@@ -443,6 +465,33 @@ def test_config_local_changes_origin_of_model(tmp_path):
         and plans["m-one"].origin["model"] == "config"
     )
     assert plans["m-two"].params["model"]["revision"] == "1" * 40
+
+
+def test_params_from_config_origin_is_exact_leaf_not_prefix(tmp_path):
+    """감사 S4 — `stub.score` 의 출처는 점 든 형제 키 `stub.score.x`(표시 경로가 접두로 겹침)를 local 이 덮어도 config 그대로."""
+    root = _repo(tmp_path)
+    cfg_path = smoke.recipe_dir(root) / "config.yaml"
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    cfg["stub"]["score.x"] = 1
+    cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    plans = _plans(_bundle(root), "fan")
+    assert plans["m-two"].origin["score"] == "config"
+    (smoke.recipe_dir(root) / "config.local.yaml").write_text(
+        "stub:\n  score.x: 2\n", encoding="utf-8"
+    )
+    plans = _plans(_bundle(root), "fan")
+    assert plans["m-two"].origin["score"] == "config"  # 접두 비교였다면 config_local
+
+
+def test_show_config_lists_local_override_of_registry_name_with_dot(tmp_path):
+    """감사 S4 — 등록부 이름에 `.` 가 있어도(m.one) `pmodel show config` 가 config.local 로 덮은 잎을 값과 함께 보여 준다."""
+    root = _repo(tmp_path)
+    (smoke.recipe_dir(root) / "config.local.yaml").write_text(
+        "base_model:\n  models:\n    m.one:\n      revision: '" + "2" * 40 + "'\n", encoding="utf-8"
+    )
+    r = smoke.pmodel(root, "show", "config", "--json")
+    assert r.rc == 0, str(r)
+    assert r.doc["result"]["config_local"] == {"base_model.models.m.one.revision": "2" * 40}
 
 
 # ═══════════════════════════ 명령별 network ═══════════════════════════
@@ -899,7 +948,7 @@ def test_disabled_gate_is_not_counted_by_either_side(tmp_path):
 def test_new_types_loaded_with_checks_and_closed_lists():
     r = spec.default_registry()
     assert r.problems == ()
-    for t in ("model_receipt", "model_gate", "oc_table", "preregistration", "verdict_record"):
+    for t in ("model_receipt", "model_gate", "oc_table", "preregistration", "outcome_record"):
         assert r.has(t) and r.get(t).checks and r.boundary_checks(t), t
     assert r.enum("gate_cell") == (
         "declaration",

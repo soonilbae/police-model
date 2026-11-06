@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from . import config
 from .errors import Problem
 from .resolver import _REF
 
@@ -161,8 +162,9 @@ def expand(doc: Any, cfg: Mapping, where: str) -> tuple[Any, list[Problem]]:
 def model_param(cfg: Mapping, origin: Mapping[str, str], mm: Mapping) -> tuple[dict, str]:
     """펼친 run 의 파라미터 `model` — 등록부 항목 + `name`·`use`. (값, 출처 층). 이름이 사라졌으면 KeyError(펼친 뒤 config 가 바뀐 경우는 없음 — 같은 로드)."""
     key = f"{REGISTRY}.{mm['name']}"      # 이름에 `.` 가 들어 있을 수 있어(qwen3.5 꼴) 점 경로로 찾지 않고 등록부 표에서 이름으로 찾음
-    entry = copy.deepcopy(dict(_dig(cfg, REGISTRY)[mm["name"]]))
+    raw = _dig(cfg, REGISTRY)[mm["name"]]
+    entry = copy.deepcopy(dict(raw))
     if clash := sorted({"name", "use"} & set(entry)):
         raise ValueError(f"config {key} 에 {clash} 키가 있음 — spine 이 name·use 를 넣는 자리와 겹침")
-    under = [v for k, v in origin.items() if k == key or k.startswith(key + ".")]
+    under = {origin.get(p) for p in config.leaf_values(raw, key)}      # 잎 경로 정확 일치 — `m` 과 `m.one` 이 같이 있어도 접두 비교로 섞이지 않음
     return {**entry, "name": mm["name"], "use": mm["use"]}, "config_local" if "config_local" in under else "config"

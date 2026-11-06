@@ -46,7 +46,7 @@ ENGINE_DISTS = ("numpy",)
 ROLES = {
     "oc": ("oc_table", "oc_table"),
     "prereg": ("preregistration", "preregistration"),
-    "judge": ("verdict_record", "verdict_record"),
+    "judge": ("outcome_record", "outcome_record"),
 }
 COMMANDS = tuple(ROLES)
 MEASURES = (
@@ -76,7 +76,7 @@ CACHE_IGNORE = ("log_level",)
 #: 없어진·바뀐 키(spine outdated.toml 규칙의 도구 쪽 사본). 판 1 은 비어 있음 — 모르는 키는 schema(extra=forbid)가 막음.
 OUTDATED: dict[str, str] = {}
 SCORE_FILES = {"gate": "gate.jsonl", "curve": "curve.jsonl", "bpb": "bpb.jsonl"}
-DEFAULT_OUTPUTS = {"oc_table": "oc", "preregistration": "prereg", "verdict_record": "verdict"}
+DEFAULT_OUTPUTS = {"oc_table": "oc", "preregistration": "prereg", "outcome_record": "verdict"}
 OC_CONSUMER_KEYS = (
     "false_worse",
     "audit_demotion",
@@ -606,7 +606,7 @@ def postcheck(
         probs += _oc_problems(art, params, plan)
     elif role == "preregistration":
         probs += _prereg_problems(art, params, plan, fresh)
-    elif role == "verdict_record":
+    elif role == "outcome_record":
         probs += _verdict_problems(art, params, plan)
     else:
         return [f"verdict.role: 모르는 역할 {role!r}"]

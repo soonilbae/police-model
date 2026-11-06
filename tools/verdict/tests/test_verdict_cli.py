@@ -40,8 +40,8 @@ def test_chain_oc_prereg_judge_end_to_end_and_standalone_postcheck(tmp_path, sma
     assert _man(ch["oc"])["type"] == "oc_table" and _man(ch["prereg"])["type"] == "preregistration"
     rc, st = env.judge(ch["prereg"], ch["scores"])
     assert rc == 0 and st["state"] == "completed", st
-    vd = env.art(st, "verdict_record")
-    assert _man(vd)["type"] == "verdict_record"
+    vd = env.art(st, "outcome_record")
+    assert _man(vd)["type"] == "outcome_record"
     rec = json.loads((vd / "record.json").read_text(encoding="utf-8"))
     assert rec["outcome"] == "go" and rec["prereg_content_id"] == _man(ch["prereg"])["content_id"]
     meas = json.loads((vd / "measures.json").read_text(encoding="utf-8"))
@@ -93,12 +93,12 @@ def test_vd03_two_independent_roots_give_identical_bytes_and_content_ids(tmp_pat
         assert _man(ca[k])["content_id"] == _man(cb[k])["content_id"], k
     ra, rb = a.judge(ca["prereg"], ca["scores"]), b.judge(cb["prereg"], cb["scores"])
     assert ra[0] == rb[0] == 0
-    assert (a.art(ra[1], "verdict_record") / "record.json").read_bytes() == (
-        b.art(rb[1], "verdict_record") / "record.json"
+    assert (a.art(ra[1], "outcome_record") / "record.json").read_bytes() == (
+        b.art(rb[1], "outcome_record") / "record.json"
     ).read_bytes()
     assert (
-        _man(a.art(ra[1], "verdict_record"))["content_id"]
-        == _man(b.art(rb[1], "verdict_record"))["content_id"]
+        _man(a.art(ra[1], "outcome_record"))["content_id"]
+        == _man(b.art(rb[1], "outcome_record"))["content_id"]
     )
 
 
@@ -284,7 +284,7 @@ def test_vd11_text_column_in_scores_is_sealed_text_in_input(tmp_path, small_oc):
 def test_vd11_outputs_carry_no_text_columns(tmp_path, small_oc):
     env, ch = _good_chain(tmp_path)
     rc, st = env.judge(ch["prereg"], ch["scores"])
-    vd = env.art(st, "verdict_record")
+    vd = env.art(st, "outcome_record")
     blob = " ".join(
         p.read_text(encoding="utf-8")
         for d in (ch["oc"], ch["prereg"], vd)
@@ -350,7 +350,7 @@ def test_planted_stats_bug_makes_the_run_fail_with_recheck_mismatch_and_writes_n
 def test_tampered_record_is_caught_by_standalone_postcheck(tmp_path, small_oc, capsys):
     env, ch = _good_chain(tmp_path)
     rc, st = env.judge(ch["prereg"], ch["scores"])
-    vd = env.art(st, "verdict_record")
+    vd = env.art(st, "outcome_record")
     f = vd / "record.json"
     rec = json.loads(f.read_text(encoding="utf-8"))
     rec["delta"] = rec["delta"] + 0.01

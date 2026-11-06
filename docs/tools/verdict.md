@@ -12,7 +12,7 @@
 |---|---|---|
 | `verdict oc` | P3 말(사전 등록 전) | 보존 ID 목록 v0.1(판정 몫의 묶음 크기 — 문항 글 없음) + config → `oc`: `oc_table`(작동특성 표) |
 | `verdict prereg` | P3 말 | `oc_table`@approved + 보존 ID 목록 v0.1 + config → `prereg`: `preregistration`(사전 등록 문서 + 기계용 값 + 가짜 자료로 돌린 판정) |
-| `verdict judge` | P7.5(판정 시험 1회 뒤) | `preregistration`@approved + 문항 단위 점수(B0·B1 시드 2 — 판정 몫, 학습 곡선 지점 — 개발 평가 몫) → `verdict`: `verdict_record`(판정 하나 + 근거 수치 + 민감도) |
+| `verdict judge` | P7.5(판정 시험 1회 뒤) | `preregistration`@approved + 문항 단위 점수(B0·B1 시드 2 — 판정 몫, 학습 곡선 지점 — 개발 평가 몫) → `verdict`: `outcome_record`(판정 하나 + 근거 수치 + 민감도) |
 
 - **라이브러리 `pmodel_verdict/stats.py`**(정본): 묶음 bootstrap · 구간 규칙 · McNemar mid-p · Wilson · 층화 최대잔여 배분 · 시드 유도. pbench(표본 감사 표집·감사 카드 Wilson — pbench.md §18.5)와 eval(소표본 구간 — eval.md §14.4)은 이 파일의 **바이트 같은 사본**을 둠(tokline 사본 선례 — ckpt.md §10; 계약 시험이 sha256 대조). 도구끼리 import 하지 않음.
 - 판정 결과는 게이트가 아니라 **pilot 단계의 판정 기록**이고 사람 결정으로 갑니다(gates.toml 머리 · spine.md 「중단 규칙(pilot) 계약 회차」 문단). 판정 자체는 코드가 냅니다(사람이 결과를 보고 판정하지 않음 — spine T8).
@@ -86,7 +86,7 @@
 
 - **입력 요구(eval 다음 판이 내야 할 것 — eval.md §14.9)**: 문항 단위 점수 기록 = `{item_id, task, group_id, subject, stem_polarity, correct, seed, model_role}`(**문항 글·보기·프롬프트 없음** — 봉인 문항이 판정 도구로 흘러오지 않게; 글 칸이 있으면 `sealed_text_in_input` human 2 로 거부) · 학습 곡선 지점별 개발 평가 점수(같은 꼴) · 정답 BPB 점수(방향 확인용). 판정 몫 문항이 사전 등록 id 와 하나라도 다르면 `item_scores_incomplete`(input, 2 — 빠진 점수를 오답으로 채우지 않음; 실행 실패는 같은 설정으로 다시 재는 것이 먼저).
 - **판정 순서 `table-1`**(지금 장부·config 에서 읽히는 순서 — D2-0032·0036·0102 ①·0128 ①②·0204·0205·0209 ①. 1차 사전 등록 문서가 이 판을 고정): ⓪-a 타당도 검사(기출 긍정형·부정형 차·묶음 구간과 문항 구간의 판단 불일치·시점 분리 부호 반전 — 문턱은 사전 등록) 실패 → 판단 불가 · ⓪-b 안전장치는 판정 시험 **전 단계**의 게이트가 봄 — 봉인을 여는 단계가 그 단계의 승인된 산출물을 입력으로 받으므로 통과해야 봉인이 열림(§5 ⓑ — 여기 오면 통과) · ① **중단(NO-GO)** = 마지막 지점 Δ 의 상한 < `pilot_gain_threshold_pp` **그리고** 추세가 양이 아님(`trend_rule`) · ② **악화(WORSE)** = `worse-1`(행동은 기본 행동 — 기록은 판단 불가와 구별) · ③ **GO** = Δ 하한 > 0 그리고 같은 계열 정답 BPB 점추정 부호 일치 · ④ 그 밖 **판단 불가**. 시드 둘에 따로 적용한 판정이 다르면 판단 불가(옛 규칙 문서 §6 「일치 검사」 — 문턱은 사전 등록). 위에서 처음 걸리는 하나만.
-- **산출 `verdict_record`**: 판정 하나 + 걸린 칸 경로 · 과제별·합산 Δ 와 `ci-1` 구간·묶음 수·문항 수 · `mn-1` 시드별 · 추세 · 시드 일치 · 과목별 하위 점수 `wl-1`(+ `jb-1` 보조 열) · 오염 민감도 세 열 · main 대 gate 차이(문턱 없이 보고 — 조사 A §4.2 ①) · 「판정 문장」(시드 표기 포함). 이 기록이 `pmodel decide` 로 사람에게 감(행동 기록).
+- **산출 `outcome_record`**(2026-11-06 개명 — 옛 타입 이름은 spine 분야 중립 검사에 걸리는 낱말이라 판정 칸 이름 `outcome` 에 맞춤, D2-0143 선례·D2-0398; 산출물은 아직 없어 영향 없음): 판정 하나 + 걸린 칸 경로 · 과제별·합산 Δ 와 `ci-1` 구간·묶음 수·문항 수 · `mn-1` 시드별 · 추세 · 시드 일치 · 과목별 하위 점수 `wl-1`(+ `jb-1` 보조 열) · 오염 민감도 세 열 · main 대 gate 차이(문턱 없이 보고 — 조사 A §4.2 ①) · 「판정 문장」(시드 표기 포함). 이 기록이 `pmodel decide` 로 사람에게 감(행동 기록).
 - **postcheck = 독립 재셈**(v1 L10 — 「거르는 조건 = 세는 조건」이던 자기 인증 게이트 금지): 별도 모듈 `recheck.py` 가 **`stats.py`·`table.py` 를 import 하지 않고**(정적 시험) 입력 점수에서 Δ_t·b·c·mid-p(분수 합)·Wilson(닫힌 식)을 처음부터 다시 셈 · bootstrap 구간은 같은 시드·같은 난수 줄을 순수 파이썬 반복으로 다시 돌려 비트 같음 · 판정은 사전 등록 문서의 문장으로 따로 짠 두 번째 판정 함수가 같은 답 — 하나라도 다르면 `verdict_recheck_mismatch`(internal). `oc`·`prereg` 의 postcheck 도 같은 원칙(§3 의 닫힌 식 대조·감사 표 정확 이항 재셈·`analysis_code_sha256` 재셈).
 
 ## 7. 파라미터 · precheck · measures · 오류
@@ -95,7 +95,7 @@
 - **precheck**: `params.outdated`·`params.schema`·`params.implemented` · `params.human_values_set`(`trend_rule` 등 판정식에 드는 사람 값이 null 이면 `human_value_missing` human 2 — 「config `<키>` 가 비어 판정식을 등록할 수 없습니다. config.local.yaml 에 `<키>: <값>` 을 적습니다 — 값 목록과 추천은 config 그 키의 주석에 있습니다」) · `input.no_item_text` · `prereg.intact`(judge) · `env.engine_present`(numpy — 이미지 lock 판) · `output.dir_writable`·`output.by_key`.
 - **measures**: oc — `verdict.oc_false_worse_analytic`·`verdict.oc_false_worse_sim`·`verdict.oc_false_go`·`verdict.oc_false_stop`·`verdict.oc_reps_min`·`verdict.oc_mcse_max`·`verdict.oc_fastpath_agreement` · prereg — `verdict.prereg_items`·`verdict.analysis_code_sha256`·`verdict.dryrun_verdict` · judge — `verdict.verdict`·`verdict.g1_delta`·`verdict.g1_ci_low`·`verdict.g1_ci_high`·`verdict.task_ci_high_min`·`verdict.trend_slope`·`verdict.seed_disagree`·`verdict.midp_disagree`·`verdict.cross_task_groups`·`verdict.groups_by_task`·`verdict.items_by_task`.
 - **오류**: `param_invalid` · `human_value_missing` · `prereg_incomplete`(human 2) · `prereg_mismatch`(human 2) · `item_scores_incomplete`(input 2) · `sealed_text_in_input`(human 2) · `verdict_recheck_mismatch`(internal) · `engine_missing`.
-- **tool.toml 초안 요지**: `determinism = "deterministic"`(시드는 `seed-1` 로 유도 — `seeded = false`) · 이미지 data-cpu · `network = false` · `[resources] gpus = 0` · produces `oc_table`·`preregistration`·`verdict_record`(새 타입 셋 — types.toml 은 구현 회차; `preregistration` 의 requires = `analysis_code_sha256`·`config_snapshot`·`dryrun` 칸 있음, 문항 글 칸 없음).
+- **tool.toml 초안 요지**: `determinism = "deterministic"`(시드는 `seed-1` 로 유도 — `seeded = false`) · 이미지 data-cpu · `network = false` · `[resources] gpus = 0` · produces `oc_table`·`preregistration`·`outcome_record`(새 타입 셋 — types.toml 은 구현 회차; `preregistration` 의 requires = `analysis_code_sha256`·`config_snapshot`·`dryrun` 칸 있음, 문항 글 칸 없음).
 
 ## 8. 수용 시험(VD)
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, N818 — 모듈 한 글자 별칭(S·T·J·O·P)·계약 오류 이름(TextInInput)·판정 표의 원자 이름
-"""판정(docs/tools/verdict.md §6) — 문항 단위 점수 → `verdict_record` 본문. **분석 코드 고정 대상**(stats.py·table.py·judge.py).
+"""판정(docs/tools/verdict.md §6) — 문항 단위 점수 → `outcome_record` 본문. **분석 코드 고정 대상**(stats.py·table.py·judge.py).
 
 `prereg` 의 가짜 자료 판정과 `judge` 의 진짜 판정이 **같은 `run_judgement`** 를 부른다(코드가 결과보다 먼저 완성됐다는 증거 — 옛 규칙 문서 §9).
 입력은 문항 글이 없는 점수 기록뿐이다: `{item_id, task, group_id, subject, stem_polarity, correct, seed, model_role}`
