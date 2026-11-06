@@ -60,3 +60,4 @@
 - [feedback_same_name_alias_is_wiring.md](feedback_same_name_alias_is_wiring.md) — 새 판이 같은 산출 이름을 쓰면 @approved 가 옮겨 가 하류가 저절로 새 판을 읽음 — 「배선 안 함」 문구 전에 확인
 - [feedback_registry_dotted_names_cf1.md](feedback_registry_dotted_names_cf1.md) — 등록부 항목에 키 더하기: 점 든 모델 이름은 cf1 선언 잎 불가, 통째 선언은 tiny-wiring 가림 → 머리 주석 정의 + 새 자리만 명시
 - [feedback_prereg_and_model_fanout_spine_gaps.md](feedback_prereg_and_model_fanout_spine_gaps.md) — 봉인 단계 고정 게이트 둘 이상이면 못 엶(결정 하나=게이트 하나), run 정적이라 config 모델 목록으로 못 펼침
+- [feedback_stage3_wiring_spine_traps.md](feedback_stage3_wiring_spine_traps.md) — 사슬 레시피 연결: 자동 승격=gate_passed, 다중 역할 게이트, decide 는 흐름 단계만, 시험 3곳 동반 실패, run_key 거울

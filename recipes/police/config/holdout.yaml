@@ -11,20 +11,20 @@ holdout:
                                #   [D2-0125] 이 묶음은 **문항** 배정에 씀 — 묶음이 원천 문서(법령·판례 원문)를 보존 쪽으로 끌고 가지 않음(원천 문서는 source_doc_policy 대로 학습 쪽)
                                #   doc_id = 원천 문서 id(sources.toml id_fields·qa_id_fields) · case_key = 사건 키(같은 사건의 원심·상고심) · context_hash = 지문 정규화 해시 · question_near_dup = 질문 근접중복.
                                #   이유: 패러프레이즈 누출(016 쌍 100% 등)이 실측된 경로를 모두 막음. **적용 시점이 키마다 다름**: 앞 셋(doc_id·case_key·context_hash)은 P1 의 보존 ID v0 에 적용(실행마다 받는 키는 docs/tools/pbench.md §16·§17), question_near_dup 의 근접중복(MinHash) 판정은 정제된 글로 판정하는 P3 v0.1 로 미룸(D2-0294 — 평가용 목록은 정확 일치 층까지만(§16.3), 연구용 목록은 measures 의 keys_not_applied 에 이 키를 적음(§17.11 ④)). 정규화·근접중복의 세부 기준은 pbench 계약(설계 범위 안).
-                               #   대안: [doc_id](문서만 — 누출 남음) · [doc_id, case_key, context_hash](질문 근접중복 제외). 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 regroup_keys; 판 1 구현 값은 doc_id·case_key·context_hash, docs/tools/pbench.md §3.3)
+                               #   대안: [doc_id](문서만 — 누출 남음) · [doc_id, case_key, context_hash](질문 근접중복 제외). 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 regroup_keys; 판 1 구현 값은 doc_id·case_key·context_hash, docs/tools/pbench.md §3.3) · verdict(oc·prereg — 연결 성분의 네 키를 사전 등록의 분할 칸에 사본으로 적음)
                                #   근접 중복은 틀 문구를 지운 뒤 잇고 MinHash LSH(밴드·행·임계 등록)·성분 크기 분포 보고(D2-0117 ⑤). 묶음 키 추가(답·근거·보기)는 열린 결정 Q2-092
                                #   [사람 결정 D2-0384 A1(2026-11-06): question_near_dup 문턱은 **길이 적응형** — 짧은 질문은 완전 일치 쪽, 긴 글은 Jaccard 0.8, 사이는 선형. 경찰시험 기출은 **줄기 + 정렬한 보기**를 함께 대조.
                                #   구간 끝값은 pbench 계약 회차가 표본 정밀도로 맞춰 등록(docs/tools/pbench.md §18.1). ★ 지금 이 문턱을 읽는 도구 없음]
   polqa_split: {tune: 300, gate: 1000, reserve: 420}   # reserve 420 = 2026 적격 전부(공채 26-1 100·26-2 120·승진 26 200) — 사람 결정 D2-0208(2026-10-24). 옛 값 300   # 경찰시험 기출. 근거 D2-0015. 반입은 sources.use.polqa_v1(D2-0099 ⑨ — 2026 시행분 평가 전용·2022~2025 few-shot·튜닝).
                                #   연도 배정(사람 결정 D2-0116 ③, Q2-074 닫힘): reserve(final_heldout) 420 = 2026년 적격 문항 전부(2026년 2차(신규) 120 포함 — D2-0208; 옛 값 300) · gate 1,000 = 2022~2025 층화 추출(few-shot·tune 에 쓰지 않음) ·
-                               #   tune 300·few-shot 풀 = 2022~2025 나머지. 반입 직후 전 연도에 같은 적격·중복 기준으로 census 한 뒤 확정(값은 그 뒤에도 사람이 바꿈). ★ 지금 읽는 도구 없음(pbench 미작성)
+                               #   tune 300·few-shot 풀 = 2022~2025 나머지. 반입 직후 전 연도에 같은 적격·중복 기준으로 census 한 뒤 확정(값은 그 뒤에도 사람이 바꿈). 읽는 쪽: verdict prereg(사전 등록의 분할 칸에 사본으로 적음). 분할을 실제로 나누는 pbench holdout(P3)은 미작성
                                #   기출 원천 행과 그 census 가 없으면 gate_once 를 봉인하지 않음 — pbench·spine 계약 안건(docs/tools/ingest.md §12.10.2, Grok 분석 5-4)
   eval_overlap_min_chars: 45   # 평가 문항–학습 자료 겹침 대조에서 겹친 부분의 가장 긴 연속 글자가 이보다 짧으면 질문 틀로 보고 멈추지 않음(보고에는 셈). 사람 결정 D2-0284 ①(2026-10-31, 구매도서 최장 39자 거짓 양성 뒤). 읽는 쪽: scripts/ops/eval_overlap(ingest.md §22.5) — 구현됨 2026-10-31(ingest.md §22.11)
   final_heldout_sources: [polqa_v1_heldout]   # 최종 보존 후보(봉인 평가 전용) 원천 — 보존 ID 의 사유 final_reserve(docs/tools/pbench.md §16). 값 = 사람 결정 D2-0116 ③·D2-0199 ①·D2-0208 의 옮김
                                #   (2026 시행분 420 = 최종 보존 전부 — 새 값 아님, 키는 2026-10-30 D2-0264). 외부 벤치의 final_heldout 일부 후보(설계 §5.2)는 정해지지 않아 넣지 않음.
                                #   이 원천의 문항 글은 데이터 점검 보고서에 싣지 않음(셈·id·해시만 — open.md Q2-133 ② 추천). 읽는 쪽: pbench 판 3(구현됨)
   polqa_subject_subscores: true   # 기출 점수를 과목별(경찰학·형법·형사소송법·헌법 등 — 원천이 적어 둔 과목 필드로, 제목 휴리스틱 금지) 하위 점수로도 보고. 사람 결정 D2-0162 ⑦:
-                               #   교재 지식의 효과는 이 과목별 하위 점수로만 주장 — 1차 사전 등록(stop_rule.preregistration p3_end)에 넣음. 반입 때 과목 필드를 확인(게시판 21번). ★ 지금 읽는 도구 없음
+                               #   교재 지식의 효과는 이 과목별 하위 점수로만 주장 — 1차 사전 등록(stop_rule.preregistration p3_end)에 넣음. 반입 때 과목 필드를 확인(게시판 21번). 읽는 쪽: verdict prereg(하위 점수 보고 여부를 사전 등록에 적음). 과목별로 점수를 재는 eval 쪽은 아직 없음
   statute_qa_sampling:         # 판정용 법령 QA(stop_rule.g1_tasks 의 statute_article) 표집 틀. 사람 결정 D2-0116 ⑥: 법령마다 균등 1문항 + 경찰 소관 법령 층만 최대 5문항.
                                #   경찰 소관 법령 목록·층 이름은 pbench 계약에서(원천이 적어 둔 소관 부처 필드로 — 제목 휴리스틱 금지). 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 item_sampling, docs/tools/pbench.md §3.2)
     per_statute: 1             # 법령당 문항 수(균등)
@@ -65,11 +65,11 @@ holdout:
                                #   데이터 작업에 드는 사람 시간은 이 값과 별도 — people.data_work_person_days(D2-0116 ④). 과잉 거절셋 무해 저작 시간은 Q2-086 과 함께 정함
   audit_sample_per_task: 100   # 판정용 채점형 과제마다 표본 감사 문항 수(기출은 출제 기관 검수라 생략). 사람 결정 D2-0096 ②. 오류율 > 10% 면 진단용 강등(Q2-053 방식).
                                #   합계 = 채점형 2과제 × 100 + 신뢰성 벤치 범죄 하위셋 100 = **300**(D2-0102 ① — 옛 3과제 합 400). 보조 과제(stop_rule.g1_aux_tasks)는 판정 밖이라 감사하지 않음.
-                               #   대안: 50(감사 정밀도가 떨어짐). ★ 지금 읽는 도구 없음(pbench 미작성)
+                               #   대안: 50(감사 정밀도가 떨어짐). 읽는 쪽: verdict prereg(문항 카드 규칙 칸에 사본). 표본을 뽑는 pbench 는 미작성
 
 # ───────────────────────────────── 12a. 벤치 측정 규칙(사람 결정 D2-0099, 2026-10-17) ──
 # 다지선다(MCQ) 배치·few-shot·채점 형식. 판정용 시험(중단 규칙)에서는 이 값들이 사전 등록(P3 말) 문서와 gate_version 에 들어가 등록 뒤에는 바꾸지 않습니다.
-# 읽는 쪽: pbench(문항 배치·few-shot 풀 등록·벤치 카드), eval(채점). 지금 읽는 키: mcq_position(pbench 판 1 — 레시피 holdout 의 정답 위치 배치 · eval 판 1 — 레시피 tiny_baseline·tiny_track 의 보기 순환, 파라미터 position). fewshot·mcq_scoring 은 아직 읽는 도구 없음(eval 판 1 은 0-shot·보기 문자 우도만 — docs/tools/eval.md §4)
+# 읽는 쪽: pbench(문항 배치·few-shot 풀 등록·벤치 카드), eval(채점). 지금 읽는 키: mcq_position(pbench 판 1 — 레시피 holdout 의 정답 위치 배치 · eval 판 1 — 레시피 tiny_baseline·tiny_track 의 보기 순환, 파라미터 position). mcq_position·mcq_scoring 은 verdict prereg 도 사전 등록의 렌더·채점 칸에 사본으로 읽음. fewshot 은 아직 읽는 도구 없음(eval 판 1 은 0-shot·보기 문자 우도만 — docs/tools/eval.md §4)
 bench:
   mcq_position: balanced_cyclic   # 정답 위치 편향 처리. 사람 결정 D2-0099 ③(Q2-049 닫힘): 정답 위치를 균형 배치하고 보기 순환(정답이 모든 자리를 한 번씩) 평균 정확도를 주 지표,
                                #   엄격 순환(모든 순환에서 맞혀야 정답)을 보조로, 「선택지만」(질문 없이 보기만 준) 기준선을 함께 보고. 비용은 MCQ 과제만 보기 수 배.

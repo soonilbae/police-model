@@ -17,3 +17,4 @@
 - [H19 Codex 작업 감사](project_h19_codex_audit.md) — 2026-11-03 CX1~CX15(CX1 사본 예외 「해소」 선언으로 D2-0332 승인 문 풀림·CX3 run_context 덮어쓰기), 다음 CX16
 - [D2-0383·0384 반영 감사](project_d2_0383_0384_audit.md) — 2026-11-06 MD1~MD12(MD1 types chat_line enable_thinking 닫힌 키·MD2 D2-0385 장부 행 없음), 다음 MD13
 - [단계 3 관문·판정 감사](project_p3_gate_verdict_audit.md) — 2026-11-06 ckpt §13·verdict.md: PV1~PV15(PV1 안전장치 게이트 순서·PV2 plan 「eval 순전파」), 다음 PV16
+- [단계 3 레시피 연결 감사](project_stage3_wiring_audit.md) — 2026-11-06 SW1~SW8(SW1 시험 둘 실패·SW2 D2-0395 장부 행 없음·SW3 보존 ID 판 v0), 다음 SW9

@@ -836,6 +836,7 @@
 | `stop_rule.pilot_share_alert_max` | `0.35` |
 | `stop_rule.pilot_shows_fraction` | `null` |
 | `stop_rule.pilot_tokens` | `500000000` |
+| `stop_rule.prereg_enabled` | `false` |
 | `stop_rule.preregistration` | `["p3_end","before_p7_5"]` |
 | `stop_rule.replay_bump_on_violation` | `0.1` |
 | `stop_rule.trend_rule` | `"ci_slope_positive"` |

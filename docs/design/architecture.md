@@ -218,7 +218,7 @@
 | ⑨ | spine 이 입력 산출물의 `manifest.type` 을 consumes 타입과 `is_a` 로 맞대 보지 않음 | 잘못 이은 입력을 도구 precheck 만 잡음 | **H4 계약 D2-0244** — spine.md §5.19 해석 때 타입 대조 |
 | ⑩ | config `base_model.primary` · `sft.arms` · `experiments` | 학습 입력 모델과 갈래가 연구 흐름의 값으로만 있음 | 흐름 파일 `overrides`(모델 역할만). 운영 묶음(§6.6.1)은 게시판 25번 |
 | ⑪ | 문서의 고정 순서 문구(§0 ⑤·§5.1·계획 한 장 요약 ②·사용자 시나리오 §2 표) | 하나뿐인 순서처럼 읽힘 | **이 판에서 정리함** — 「연구 흐름」으로 표시 |
-| ⑫ | `recipe.py` `RUN_KEYS` — run 은 이름을 하나씩 적는 정적 목록 | 모델 후보·기준점을 config 등록부에 더해도 run 이 생기지 않음 — D2-0383 ② 「모델은 config 에서 자유롭게」와 어긋남(반입·관문·기준점 측정 전부) | **spine 회차**(2026-11-06 ckpt.md §13.1 ⓐⓑ): run 키 `each_model`(config 목록의 등록부 이름마다 run 하나, 이름의 `.` → `-` 갈래, 같은 이름 갈래끼리 이음) · 이름 간접 참조(`base_model.primary`) |
+| ⑫ | `recipe.py` `RUN_KEYS` — run 은 이름을 하나씩 적는 정적 목록 | 모델 후보·기준점을 config 등록부에 더해도 run 이 생기지 않음 — D2-0383 ② 「모델은 config 에서 자유롭게」와 어긋남(반입·관문·기준점 측정 전부) | **spine 회차**(2026-11-06 ckpt.md §13.1 ⓐⓑ): run 키 `each_model`(config 목록의 등록부 이름마다 run 하나, 이름의 `.` → `-` 갈래, 같은 이름 갈래끼리 이음) · 이름 간접 참조(`base_model.primary`) — **구현됨 2026-11-06**(`eachmodel.py`), 레시피 단계 `fetch_models`·`model_import`·`model_gate` 에 연결(D2-0395 — 연구 흐름 단계 목록에 넣음: decide·show 가 흐름에 든 단계만 훑음). 새 도구 `verdict` 의 단계 `prereg_oc`·`prereg` 도 같은 회차에 연결(config `stop_rule.prereg_enabled` = false 로 꺼 둠 — 보존 목록 v0.1 뒤 사람이 켬) |
 | ⑬ | `gates.py:237`·`sealed.py:73-74`·`runner.py:955-957` — 고정 결정 하나는 게이트 하나만 가리키고, 봉인 열기는 그 단계 고정 게이트 전부가 한 결정 번호이기를 요구(decide 는 아무 하나로도 받음) | 판정 시험을 여는 단계에 고정 게이트가 둘 이상이면 어떤 사전 등록 번호로도 열 수 없음 · 안전장치 게이트가 여는 단계에 있으면 1회용 시험 뒤에 판정됨(㉠ 2026-11-06 코드 읽기) | **pilot 계약 회차 주안**(verdict.md §5 ⓑ — 안전장치는 앞 단계, 여는 단계는 그 승인 산출물을 입력으로·고정 게이트 하나) + **spine 회차 보강**(ⓐ — 게이트 목록·decide 와 issue 의 같음 조건 하나로) |
 
 ### 5.1 주 흐름 — 연구 흐름(CPT → SFT → RL 전체 사슬)의 그림
