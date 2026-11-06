@@ -663,6 +663,13 @@ class PrepParams(BaseModel):
             "doc": "메모리 상한(MB, 자원 — cache_ignore): 넘어도 실패하지 않고 경고(config clean.max_rss_mb)"
         },
     )
+    gate_fail_drop_min_docs: int | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "게이트로 뺀 문서 상한의 최소 문서 수 — 상한 = max(비율 × 입력, 이 값)(D2-0376, config clean.gate_fail_drop_min_docs; 없으면 비율만)"
+        },
+    )
     full_run_approval: str | None = Field(
         default=None,
         pattern=r"^D2-\d{4}@[0-9a-f]{12}$",
@@ -679,6 +686,14 @@ class PrepParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "무작위 표본 외 위험 모양 문서 최대20개 추가(config clean.sample_risk); limit 없는 전체에는 선택을 줄이지 않음"
+        },
+    )
+    subset_keep_rate: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        json_schema_extra={
+            "doc": "큰 일반 원천 전체 실행의 부분집합 — 단위 열쇠 해시 순위가 이 비율(0 초과 1 이하) 아래인 단위만 정제(결정적·표본과 같은 해시). 없으면 전체(D2-0380, config clean.subset_keep_rate_by_run.<run>) — clean"
         },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(

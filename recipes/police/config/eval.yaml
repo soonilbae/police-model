@@ -2,9 +2,9 @@
 
 # ───────────────────────────────── 12. 평가·보고 ───────────────────────────
 eval:
-  judge_family_exclude: [qwen]   # 심사 모델은 학습 모델과 다른 계열
-  judge_votes: 3
-  generation_seeds: 3          # 생성형 평가 디코딩 시드 수
+  judge_family_exclude: [qwen]   # [쓰지 않음 — 사람 결정 D2-0384(설계 방향 8): 채점은 전부 규칙, LLM 심사 재현 항목 제거. 다음 정리 때 삭제] 옛 뜻: 심사 모델은 학습 모델과 다른 계열. 값이 특정 계열 이름이라 D2-0383 ② 와도 맞지 않음
+  judge_votes: 3                 # [쓰지 않음 — D2-0384(설계 방향 8), 다음 정리 때 삭제] 옛 뜻: 심사 투표 수
+  generation_seeds: 3          # **표집이 필요한 과제만**의 디코딩 시드 수. 그 밖의 생성형은 탐욕 1회(사람 결정 D2-0384 B2). 옛 뜻 「생성형 평가 디코딩 시드 수」(모든 생성형 3시드)를 대체
   bootstrap_n: 10000
   required_report: [brier, risk_coverage, citation_precision_recall, access_ledger, cpt_free_control]   # 근거 D2-0035·0036. citation_precision_recall = 닫힌 책 답의 조문·판례 인용과 근거 제공 조건의 근거 인용(검색 색인 인용은 D2-0204 로 이 과제 밖)
   final_margin: none           # 최종 보고의 시스템 비교는 여유 없이(우월/동등/열세). 근거 D2-0032. 비교 상대(옛 Instruct+RAG)는 D2-0204 로 빠짐. 사람 결정 D2-0207 ⑦(D2-0205 확장): 최종 보고에서도 공식 Instruct(A0)와의 비교는 **참고로만** — 이 값은 그 참고 비교의 표시 형식(판정·결론 문장에 쓰지 않음; 주 결과는 같은 SFT 아래 B1 − B0)
@@ -12,7 +12,9 @@ eval:
 # ───────────────────────────────── 6. 비교 대상(기준점) ───────────────────────
 baseline:
   same_size_instruct: instruct_pair_of_primary    # 닫힌 책 기준점(A0 — 같은 크기 공식 Instruct) = base_model.primary 의 instruct_pair(D2-0127 — 모델 이름을 여기 따로 두지 않음). 옛 뜻 「같은 크기 Instruct + RAG」는 사람 결정 D2-0204 로 RAG 를 뺌. 근거 D2-0015·D2-0204
-  matrix: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct, qwen3.5-text, gemma-4-12b-it, gemma-4-12b, korean-strong-1, qwen3-30b-a3b-instruct]   # qwen3-30b-a3b-instruct = 닫힌 책 큰 기준점(추론만) — 사람 결정 D2-0209 ②(Q2-119 ④).   # 학습 없는 기준점(닫힌 책·few-shot — RAG 조건은 사람 결정 D2-0204 로 뺌). 12B 이상은 여기서만 비교(사람 결정 D2-0162 ⑧)
+  matrix: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct, qwen3.5-text, gemma-4-12b-it, gemma-4-12b, korean-strong-1, qwen3-30b-a3b-instruct]   # qwen3-30b-a3b-instruct = 닫힌 책 큰 기준점(추론만) — 사람 결정 D2-0209 ②(Q2-119 ④).   # 학습 없는 기준점(닫힌 책·few-shot — RAG 조건은 사람 결정 D2-0204 로 뺌). ~~12B 이상은 여기서만 비교(D2-0162 ⑧)~~ → D2-0383 ①
+                               #   행 = base_model.models 등록부의 **이름**(D2-0383 ②) — 지금 이름들은 예시 자리. 행의 실체(repo·revision)·채팅 틀·생각 끄는 법·공개일은 등록부 선언에서 읽음(행 이름이 계열·크기를 뜻하지 않음).
+                               #   주 표는 「생각 끔 + 탐욕」 한 조건(D2-0384 B1·B2). 선언이 빠진 행은 ckpt import(먼저)·eval(안전망)이 실행 전에 그 행만 이유와 함께 거부(docs/tools/ckpt.md §12.1·docs/tools/eval.md §14.1)
   deployment_compare: []       # 「이 기계 최강 시스템」 비교층(옛 근거 D2-0035) — **비움**: 옛 두 항목(instruct+raft+rag · qwen3-30b-a3b-instruct+rag)이 모두 RAG 전제라 사람 결정 D2-0204 ② 로 삭제.
                                #   30B MoE Instruct 는 닫힌 책 기준점으로 matrix 에 더함(사람 결정 D2-0209 ② — Q2-119 ④ 닫힘). ★ 지금 이 값을 읽는 도구 없음
   frontier:                    # 프론티어 모델(외부 API 의 상용 최신 모델) 기준점 — 사람 결정 D2-0207 ①: 시연(벤치 비교, serve.demo)에서 기존 모델·우리 모델과 나란히 보이는 **선택 보고 단계**

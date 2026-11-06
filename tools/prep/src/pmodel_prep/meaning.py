@@ -108,6 +108,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.qa_hygiene_records": "{char, symbol, jamo, markup, space, missing_answer, link_list, unpaired_title, code_damage, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수",
         "prep.labeler_instruction_records": "라벨러 작성 지침으로 표시한 QA 기록 수",
         "prep.ad_repeated_lines_docs": "원천 안 문서 사이 반복 줄 분포(웹 원천)",
+        "prep.subset": "{keep_rate, docs_seen, docs_kept, units_seen, units_kept, registry_units_forced} — 큰 일반 원천 부분집합(subset_keep_rate)의 셈: 입력 문서·단위 수와 남긴 수(남긴 문서 수 = 장부 in, 표본 실행은 그 안에서 고름)·보존 문서 때문에 비율과 무관하게 남긴 단위 수. 이 이름은 부분집합을 켠 clean 에만 있음(끄면 키가 없음 — 0·null 과 다름)",
         "prep.sample": "{limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, risk?, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행",
         "prep.extrapolated_full": "{basis{by, ratio, inherited}, wall_seconds, peak_rss_mb, memory_rule, base_rss_mb, fixed_seconds?, fixed_rss_mb?} — 전체 실행 예상(공통 §A3). null = 전체 실행 또는 외삽 불가",
         "prep.wall_seconds": "실행 시간(초) — 산출물 정체성 밖",

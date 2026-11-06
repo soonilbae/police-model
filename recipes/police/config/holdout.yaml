@@ -5,12 +5,16 @@ holdout:
   min_items_per_task: 1000     # 판정용 벤치 과제의 최소 유효 문항 수(군집 보정 뒤). 사람 결정 D2-0096·0098 ④(Q2-048 닫음). 대안 500(검출력 부족)·2000
   audit_max_error_rate: 0.10   # 표본 감사(과제당 audit_sample_per_task) 추정 오류율이 이 값을 넘으면 진단용 강등. 모델 초안+전문가 검토 문항은 0.05(qa.llm_generated_policy). D2-0096(Q2-053 닫음)
   contamination_probe_policy: sensitivity_report   # 오염 탐침 양성 과제 처리. sensitivity_report = 가중은 그대로 두고 「전체 / 시점 분리 / 탐침 양성 제외」 결과를 함께 보고. 사람 결정 D2-0128(2026-10-22) — 옛 규칙 「가중 0.5」(D2-0096 ⑦)를 바꿈. 값: sensitivity_report
+                               #   [사람 결정 D2-0384 A5(2026-11-06): 회원 추론 탐침(완성 시험·Min-K%)은 **참고 열**로만 — 오염의 증거로 쓰지 않음. 「탐침 양성 제외」 민감도의 「양성」 =
+                               #   **학습 자료 겹침 대조 적중 + 모델 공개일(등록부 base_model.models.<이름>.released) 이전 문항**(관측 가능한 것만). 값 이름은 그대로(내용만 바뀜 — docs/tools/pbench.md §18)]
   regroup_unit: [doc_id, case_key, context_hash, question_near_dup]   # 평가·학습 재분할 묶음 = 네 키로 이은 **연결 성분**(같은 성분은 언제나 같은 쪽). 사람 결정 D2-0099 ②(Q2-050 닫힘).
                                #   [D2-0125] 이 묶음은 **문항** 배정에 씀 — 묶음이 원천 문서(법령·판례 원문)를 보존 쪽으로 끌고 가지 않음(원천 문서는 source_doc_policy 대로 학습 쪽)
                                #   doc_id = 원천 문서 id(sources.toml id_fields·qa_id_fields) · case_key = 사건 키(같은 사건의 원심·상고심) · context_hash = 지문 정규화 해시 · question_near_dup = 질문 근접중복.
                                #   이유: 패러프레이즈 누출(016 쌍 100% 등)이 실측된 경로를 모두 막음. **적용 시점이 키마다 다름**: 앞 셋(doc_id·case_key·context_hash)은 P1 의 보존 ID v0 에 적용(실행마다 받는 키는 docs/tools/pbench.md §16·§17), question_near_dup 의 근접중복(MinHash) 판정은 정제된 글로 판정하는 P3 v0.1 로 미룸(D2-0294 — 평가용 목록은 정확 일치 층까지만(§16.3), 연구용 목록은 measures 의 keys_not_applied 에 이 키를 적음(§17.11 ④)). 정규화·근접중복의 세부 기준은 pbench 계약(설계 범위 안).
                                #   대안: [doc_id](문서만 — 누출 남음) · [doc_id, case_key, context_hash](질문 근접중복 제외). 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 regroup_keys; 판 1 구현 값은 doc_id·case_key·context_hash, docs/tools/pbench.md §3.3)
                                #   근접 중복은 틀 문구를 지운 뒤 잇고 MinHash LSH(밴드·행·임계 등록)·성분 크기 분포 보고(D2-0117 ⑤). 묶음 키 추가(답·근거·보기)는 열린 결정 Q2-092
+                               #   [사람 결정 D2-0384 A1(2026-11-06): question_near_dup 문턱은 **길이 적응형** — 짧은 질문은 완전 일치 쪽, 긴 글은 Jaccard 0.8, 사이는 선형. 경찰시험 기출은 **줄기 + 정렬한 보기**를 함께 대조.
+                               #   구간 끝값은 pbench 계약 회차가 표본 정밀도로 맞춰 등록(docs/tools/pbench.md §18.1). ★ 지금 이 문턱을 읽는 도구 없음]
   polqa_split: {tune: 300, gate: 1000, reserve: 420}   # reserve 420 = 2026 적격 전부(공채 26-1 100·26-2 120·승진 26 200) — 사람 결정 D2-0208(2026-10-24). 옛 값 300   # 경찰시험 기출. 근거 D2-0015. 반입은 sources.use.polqa_v1(D2-0099 ⑨ — 2026 시행분 평가 전용·2022~2025 few-shot·튜닝).
                                #   연도 배정(사람 결정 D2-0116 ③, Q2-074 닫힘): reserve(final_heldout) 420 = 2026년 적격 문항 전부(2026년 2차(신규) 120 포함 — D2-0208; 옛 값 300) · gate 1,000 = 2022~2025 층화 추출(few-shot·tune 에 쓰지 않음) ·
                                #   tune 300·few-shot 풀 = 2022~2025 나머지. 반입 직후 전 연도에 같은 적격·중복 기준으로 census 한 뒤 확정(값은 그 뒤에도 사람이 바꿈). ★ 지금 읽는 도구 없음(pbench 미작성)
@@ -27,7 +31,7 @@ holdout:
     police_statute_max: 5      # 경찰 소관 법령의 법령당 최대 문항 수
     police_ministries: [경찰청]   # 「경찰 소관」 = 원천의 소관 부처 칸(쉼표로 나눈 값)에 이 목록의 이름이 있는 법령. 열린 결정 Q2-114 — 추천 경찰청만(대안: 경찰청 + 해양경찰청).
                                #   정해지기 전에는 이 값으로 시험 배선만 돌림. 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 item_sampling.police_ministries, docs/tools/pbench.md §3.2)
-  recent_precedent_after: 2025-07   # 시점 분리 판례(모델별 공개 컷오프 이후로 행별 재절단). 근거 D2-0040
+  recent_precedent_after: 2025-07   # 시점 분리 판례(모델별 ~~공개 컷오프~~ → **모델 공개일**(사람 결정 D2-0384 A4 — 등록부 base_model.models.<이름>.released) 이후로 행별 재절단). 근거 D2-0040
   kci_holdout_year: 2026       # KCI 2026 년분은 평가 전용
   qa_reserve:                  # 연구용 보존 목록(학습에도 쓰는 도메인 문답에서 평가용으로 떼어 둘 문항 수 — 사건·문서 단위로 통째로). 사람 결정 D2-0306 ①③·조율자 결정 D2-0307 ①(Q2-140 닫힘).
                                #   목록에 없는 원천은 보존 0(학습만). target_items = 셈에 드는 문항이 이 수에 닿을 때까지 단위를 고름(제외 표시된 기록은 세지 않음).
@@ -47,6 +51,7 @@ holdout:
   study_full_run_approval: null   # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 연구용 보존 목록 전체 실행의 승인 = 「결정 번호@승인한 표본 산출물 id 앞 12자」(꼴 D2-NNNN@<id 12자>).
                                #   null 이면 --limit 없는 실행을 도구가 거부(full_run_not_approved — 한글 문서 변환 convert.hwp_full_run_approval 과 같은 꼴). 실행 열쇠·산출물 정체 밖. 읽는 쪽: pbench 판 4(run study — 파라미터 full_run_approval, 구현됨 §17.11 ⑥-5). 표본을 다시 돌리면(도구 코드·입력·파라미터가 바뀌면) 새 표본 id 로 다시 적음(§17.12 ⑨)
   external_benchmarks: [KBL, KCL, KMMLU-Redux, KMMLU-Pro, koifeval, kosimpleqa, KoBBQ]   # KMMLU-Pro 추가(D2-0215·D2-0217 — 전체 점수와 법률·비법률 하위 점수를 함께 보고, 일반 망각 판단에는 비법률 몫만).  PAS 삭제(사람 결정 D2-0169 ④ — 라이선스 없음·데이터 없음). kosimpleqa 는 원판 1,000 으로 판정(D2-0169 ③), koifeval 은 평가 전용(D2-0169 ②)
+                               #   [사람 결정 D2-0384 B6(2026-11-06): KCL 은 **다지선다만** 채점(서술형은 루브릭 LLM 판정이라 규칙 채점 불가 — 보관만). 채점은 전부 규칙(설계 방향 8)]
   external_benchmarks_required: [KMMLU-Redux, koifeval, kosimpleqa, KBL, KCL]   # 파일럿 판정 착수 조건 — 이 5종이 판본·해시 고정되면 착수. 나머지(external_benchmarks 에서 이 5종을 뺀 것)는 보조 분석(PAS 는 D2-0169 ④ 로 삭제). 사람 결정 D2-0128(2026-10-22) — D2-0116 ②·D2-0117 ② 의 「7종 모두」를 바꿈
                                #   등록은 sources.toml 의 **평가 전용 행**(별도 평가 등록부 없음 — D2-0117 ②), 권리 값은 반입 때 확인(열린 결정 Q2-089, 추천 평가 전용). 벤치가 없으면 파일럿 판정을 부르지 않음.
                                #   반입 시점: 단계 1(P1) 안, 사람이 승인한 네트워크 단계에서 1회·판본·해시 고정(사람 결정 D2-0162 ⑥ — 옛 「P3 시작 때」 D2-0116 ② 를 대체, 게시판 22번)

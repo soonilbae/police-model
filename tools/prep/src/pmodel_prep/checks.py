@@ -260,6 +260,14 @@ def validate(command: str, raw: Mapping[str, Any]) -> tuple[PrepParams | None, l
             f.append(
                 Finding("params.schema", "param_invalid", f"{command} 에 필수 파라미터 {k} 가 없음")
             )
+    if command == "cross" and p.subset_keep_rate is not None:
+        f.append(
+            Finding(
+                "params.schema",
+                "param_invalid",
+                "subset_keep_rate: cross 에는 쓰지 않는다(부분집합은 clean 의 큰 일반 원천에만 — 이미 걸러진 clean 산출물을 입력으로 받는다)",
+            )
+        )
     if p.hygiene is not None:
         for msg in template_problems(p.hygiene.mask_surrogate):
             f.append(Finding("params.schema", "param_invalid", msg))

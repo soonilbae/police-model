@@ -4,13 +4,15 @@
 >
 > **정본의 갈래**: `tools/eval/tool.toml`(구현됨 — 처음 초안은 §8), types.toml `eval_results`·`eval_suite`(입력). 값은 config `bench.mcq_position`·`eval.bootstrap_n`. **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/eval/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전 — GPU 단계 환경 준비(vertical-slice §A2.1) 뒤. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
+> **다음 계약 판 안건(2026-11-06, 사람 결정 D2-0383 ② · D2-0384 — 계약 문안만)**: 렌더를 모델 등록부 선언(채팅 틀·생각 끄는 법)에서 읽음 · 탐욕 1회 · 채점은 전부 규칙(LLM 심사 재현 항목 제거, KCL 서술형 제외) · 정답 BPB 연속 지표 · 망각은 우도 형식 · 묶음 bootstrap 주 검정 · 탐침은 참고 열 · 시점 분리 기준 = 모델 공개일 — §14. 사람 지시 D2-0385: 기출 포함·평가 문항 자동 생성은 상당한 주의(사람 저작 문항이 정본) — §14.8.
+
 > **판 2 일부(2026-10-25, H6 앞 정리 회차 — D2-0231, 계약 문안만 — 구현은 다음 회차)**: **외삽 고정 몫**만(§13). 규칙·산출물 바이트는 바뀌지 않으므로 `contract_version` 은 **1 그대로**(measures 만 바뀜). 겹치는 곳은 §13 이 이깁니다.
 
 ## 1. 하는 일 — 판 1 과 뒤로
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|
-| eval_suite(tier easy·main) 하나 × 체크포인트 하나(checkpoint_hf **또는** checkpoint_native 꼴 hf) → 엔진 **hf**(transformers 순전파, GPU 1장)로 **닫힌 책·0-shot** 채점: main = **보기 문자 우도**(letter likelihood) + 보기 **순환**(정답이 모든 자리를 한 번씩 — 순환 평균 주 지표·엄격 순환 보조), easy = **정답 BPB**. 문항별 기록(`results.jsonl` — nel 상위호환)·집계(`bundle.json` — 부트스트랩 95% CI)·trace. 봉인 tier 입력은 spine 토큰 없이는 거부(판 1 레시피는 봉인을 열지 않음) | 생성+파싱 채점(config `bench.mcq_scoring` 의 `generate_parse`)·vLLM 엔진·생성형 3시드, few-shot(고정 풀 `bench.fewshot`)·정답 근거 제공 조건(진단 — 근거 원문을 입력으로, 검색기 없음; RAG 조건·`retrieve` 엔진은 사람 결정 D2-0204 로 이 과제에서 짓지 않음), 「선택지만」 기준선, 짝 검정(McNemar·permutation)·SNR, 문항 단위 재개(`_partial`), 심사·`judge-repro`, 오염 탐침(`contam_canary`), 안전 배터리, 다턴·도구 축, `eval serve`, 외부 API 기준점(입력은 질문 문자열만 — ingest.md §12.10.2), Brier·risk–coverage·인용 정밀도 |
+| eval_suite(tier easy·main) 하나 × 체크포인트 하나(checkpoint_hf **또는** checkpoint_native 꼴 hf) → 엔진 **hf**(transformers 순전파, GPU 1장)로 **닫힌 책·0-shot** 채점: main = **보기 문자 우도**(letter likelihood) + 보기 **순환**(정답이 모든 자리를 한 번씩 — 순환 평균 주 지표·엄격 순환 보조), easy = **정답 BPB**. 문항별 기록(`results.jsonl` — nel 상위호환)·집계(`bundle.json` — 부트스트랩 95% CI)·trace. 봉인 tier 입력은 spine 토큰 없이는 거부(판 1 레시피는 봉인을 열지 않음) | 생성+파싱 채점(config `bench.mcq_scoring` 의 `generate_parse`)·vLLM 엔진·~~생성형 3시드~~ → 탐욕 1회·표집 과제만 시드(D2-0384 B2, §14.2), few-shot(고정 풀 `bench.fewshot`)·정답 근거 제공 조건(진단 — 근거 원문을 입력으로, 검색기 없음; RAG 조건·`retrieve` 엔진은 사람 결정 D2-0204 로 이 과제에서 짓지 않음), 「선택지만」 기준선, 짝 검정(~~McNemar·permutation~~ → 묶음 bootstrap 주·McNemar mid-p 민감도, D2-0384 A6)·SNR(보고만 — B5), 문항 단위 재개(`_partial`), ~~심사·`judge-repro`~~(D2-0384 — 채점은 전부 규칙, §14.3), 오염 탐침(`contam_canary` — 참고 열, A5), 안전 배터리, 다턴·도구 축, `eval serve`, 외부 API 기준점(입력은 질문 문자열만 — ingest.md §12.10.2), Brier·risk–coverage·인용 정밀도 |
 
 **무엇을 재는가(판 1 과제의 성격 — 보고에 그대로 적음)**: 조문 번호 맞히기는 **학습한 원천 지식의 회상**입니다 — 법령 원문은 오염 차단 대상이 아니라 CPT 에 남으므로(D2-0125) 이 점수는 「원문을 보고 배운 것」을 묻고, 문항(질문+정답) 자체와 그 파생 학습 기록만 학습에서 막혀 있습니다. 판시사항 극성은 시점 분리 판례(원문째 학습에서 뺌)에서 나오므로 「보지 않은 사건」 쪽입니다. 판 1 의 easy·main 은 `purpose = wiring`(pbench.md §4.2) — 판정·논문 수치의 근거가 아니고, 무작위 초기화 tiny 모델의 점수는 우연 수준이 정상입니다(`eval.chance` 와 나란히 보고).
 
@@ -206,3 +208,85 @@ network = false
 | `tools/eval/src/pmodel_eval/checks.py` | `precheck` 가 문항 읽기·거름 둘레 시간을 `plan` 에 담아 돌려줌. |
 | `tools/eval/src/pmodel_eval/cli.py` | `run_evaluate`: `S.score` 직전의 시각·메모리를 재서 `extrapolate` 에 넘김. 지금 `wall` 은 196행 근처에서 한 번 잼. |
 | 시험 | `tools/eval/tests/` 에 EV-09~EV-13 과 음성 대조(가짜 엔진 — GPU 없이). |
+
+## 14. 다음 계약 판(contract_version 2) 안건 — 등록부 렌더·지표·채점 원칙·통계 (사람 결정 D2-0383 ② · D2-0384, 계약 문안만 — 구현 없음)
+
+> 근거: `docs/research/2026-11-06_p3-design-direction.md`(종합 §1 설계 방향 1~10 — D2-0384 로 채택)와 두 원 조사(`…_p3-eval-harness-baseline-screen.md` B, `…_p3-holdout-contamination-stats.md` A). 판 1(§1~§12)·§13 행동은 구현 회차 전까지 그대로이고, 겹치는 곳은 이 절이 이깁니다. **판 올림**: 결과 꼴(`chat_line` 채움·`harness_version`·새 measures)이 바뀌므로 `contract_version` 2 — 구현 회차에 tool.toml·types.toml(`eval_results`)·시험을 한 커밋으로.
+
+### 14.1 렌더는 모델 등록부 선언에서 읽음(D2-0383 ② · 설계 방향 7)
+
+- **원칙**: 렌더(채팅 틀을 쓸지·생각 모드를 어떻게 끌지)는 **모델 등록부의 선언**(config `base_model.models.<이름>` 의 `chat_template`·`thinking` — ckpt 가 checkpoint.json 에 실어 넘김, ckpt.md §12.1)에서 읽습니다. eval 코드는 모델 계열(qwen·gemma 등) 이름으로 분기하지 않습니다.
+- **`chat_template` 의 뜻**: 그 체크포인트를 어떤 렌더로 재는지(모델 성격이 아님). base 모델과 cpt 체크포인트는 none, 공식 지시 모델은 from_tokenizer, **sft 가 낸 체크포인트는 sft 가 from_tokenizer 로 바꿔 실음**(ckpt.md §12.1 예외 — 나머지 선언은 이어받음).
+- **`render-1`**(`chat_template = none` — base 모델·학습 중 체크포인트): 판 1 §3 ② 그대로(`질문 … 답:` 뒤 `" " + 문자`).
+- **`render-2`**(`chat_template = from_tokenizer` — 지시 모델·SFT 뒤 모델): 체크포인트의 토크나이저 파일 안 틀로 `사용자 턴(지시 + 질문 + 보기) + 도움말 머리(+ 생각 끔 표지)` 를 프롬프트로 만들고, 이어쓰기 = 보기 문자(**앞 공백 없음**). few-shot 은 여러 턴으로. 같은 모델 안 비교(B1 − B0)는 같은 렌더만 씁니다.
+- **생각 끄기**: 등록부 `thinking.off_method` 대로 — `template_kwarg` 면 틀 렌더 인자 `off_value` 에 거짓을 넣음(끔 값은 거짓으로 고정), `system_prompt` 면 `off_value` 표지를 시스템 턴에 둠, `none` 이면(생각 모드 없는 모델) 아무것도 하지 않음. **기준점은 모두 끔**(D2-0384 B1 · config `base_model.thinking_mode`). `thinking.default = on` 인데 `off_method = none`(끌 수 없음)이면 그 행을 **이유와 함께 거부** — 오류 `thinking_cannot_be_disabled`(human, 2; recovery 재료: 「`<이름>` 은 생각 모드가 기본으로 켜져 있고 끄는 법이 선언되지 않았습니다. 모델 카드에서 끄는 법을 찾아 `thinking.off_method`·`off_value` 를 적거나, 이 행을 `baseline.matrix` 에서 뺍니다」). 생각이 켜진 결과를 꺼진 행과 섞지 않음.
+- **선언이 빠지면**: 먼저 ckpt import 가 거부함(ckpt.md §12.1 `model.declared_for_use` — 학습 전에 걸리게). eval 의 precheck `model.render_declared` 는 **안전망**(옛 체크포인트 등) — 실패하면 같은 오류 `model_declaration_missing`(human, 끝 코드 2). recovery 재료: 「`<이름>` 의 등록부 선언에서 빈 항목: `<항목 목록>`. config `base_model.models.<이름>` 에 적고 ckpt import 부터 다시 — 학습한 체크포인트라면 선언을 실은 init 으로 다시 학습해야 하므로 조율자에게 먼저 알립니다」. 기준점 행렬(config `baseline.matrix`)의 한 행이 이 이유로 거부돼도 다른 행은 돎(행 = 따로 실행).
+- **결과에 남김**(재현 목록 — 조사 B §1.3 ②): results `chat_line` = 틀 문자열 해시와 출처(토크나이저 판) · `bundle.json.render = {id: render-1 | render-2, chat_template_sha256, thinking: {method, value}}` · few-shot 문항 id 와 순서 · 디코딩 · 추출 규칙 판 · 엔진·판.
+
+### 14.2 디코딩(D2-0384 B2)
+
+- 생성형은 **탐욕 1회**. 표집이 꼭 필요한 과제(과제 카드에 `decoding = sampling` 표시 — 표시는 pbench 가 문항 묶음에 실음)만 config `eval.generation_seeds` 개 시드.
+- 생성형 결과의 결정성은 「같은 기계·같은 배치 크기」에서만 주장하고 measures 에 그 조건을 적음(vLLM 배치 비결정성 — 조사 B §1.3 ①).
+
+### 14.3 채점 원칙(설계 방향 8 · D2-0384 B6)
+
+- **채점은 전부 규칙** — LLM 심사·`judge-repro`(심사 재현 일치율) 항목을 계약에서 **뺍니다**. results `scoring_details.judge` 는 늘 null(nel 상위호환 자리만 남김). config `eval.judge_family_exclude`·`judge_votes` 는 「쓰지 않음」 표시(다음 정리 때 삭제 — 지금 읽는 도구 없음).
+- **KCL 은 다지선다만** 채점(서술형은 루브릭 LLM 판정이라 우리가 채점할 수 없음 — 보관만). pbench 외부 갈래가 `kind = choice` 만 받으므로(pbench.md §4.1) 서술형은 문항 묶음에 들어오지 않음.
+- **생성형 답 추출**: 규칙 목록(한국어 답 꼴 — 「정답은 ③」·「3번」·「(다)」·「㉢」·영문자)을 판으로 고정(`extract-1`), 맨 끝 「정답」 문장 우선 → 없으면 첫 단독 보기 표기, 둘 이상이면 오답(추출 실패와 구분해 기록), 생각 구간은 지운 뒤 추출. 과제마다 measures 에 **추출 실패율·기권률·잘림 비율**. 기준점 실행 뒤 모델별 표본을 사람이 확인(표본 크기는 1차 사전 등록에서 — 사람 시간 예산 config `holdout.human_time_budget_person_days` 안).
+
+### 14.4 지표(설계 방향 6·9 · D2-0384 B5)
+
+- **정답 BPB 를 main 과제에도 함께 기록**(연속 지표). 작은 규모 판단 — 대리 모델·학습 초기 체크포인트·후보 선별(screen)·학습 곡선 추세 — 의 **주 지표 = 정답 BPB**. 판정 시험(gate)의 형식은 그대로(바꾸지 않음).
+- **망각은 지식으로**: CPT·학습 곡선 체크포인트의 망각은 **우도 형식**(보기 문자 우도 + 정답 BPB)으로 재고, 생성형 망각은 SFT 뒤 모델에서만. 외부 벤치 점수는 저자 공개 점수와 **비교 불가**라고 보고에 적음(프로토콜이 다름). 제작사 카드 점수는 기준점 표에 옮기지 않음.
+- **문항 신호 대 잡음비**: 「기준점 행렬 간 퍼짐 ÷ 문항 부트스트랩 표준오차」를 외부 벤치·하위 과목·main 과제마다 **보고만**(판정 묶음 구성 변경에 쓰지 않음 — B5). 체크포인트 잡음 신호 대 잡음비는 학습 곡선 지점이 생기는 P7.5 로. 이름을 「문항 SNR」·「체크포인트 SNR」로 나눔(선행 연구의 정의와 다름).
+- **작은 표본 점수**(기출 과목별 하위 점수·감사 100·회차별)는 Wilson·베타 사후 구간(설계 방향 5) — 부트스트랩·정규 근사 구간을 쓰지 않음.
+
+### 14.5 통계(D2-0384 A2·A6)
+
+- **주 검정 = 묶음 bootstrap** — 묶음 = pbench 가 분할에 쓴 **연결 성분**(eval_suite 문항의 `group_id` — 분할과 같은 정의). 문항을 묶음째 재표집. **McNemar mid-p 는 민감도**(문항 독립을 가정하므로). 두 결과가 갈리면 주 검정을 따르고 둘 다 보고.
+- **「악화」 규칙 유지**(어느 과제든 구간 상한 < 0 — config `stop_rule.g1_any_task_negative`) + 효과가 모두 0 일 때의 오경보율을 **1차 사전 등록 문서에 숫자로**(값은 D2-0384 A2 행 — 여기 옮기지 않음). 감사 강등 규칙의 작동특성도 같은 문서에(A3 — pbench.md §18.5).
+- 판정 순서·작동특성 재계산은 등록 검정 코드(계획 P3 「고정 전 측정」의 T-12)가 갖춤 — eval 은 문항 단위 결과와 묶음 id 를 내는 쪽.
+
+### 14.6 오염·시점 열과 후보 관문 지원(D2-0384 A4·A5·B4)
+
+- **오염 탐침**(`contam_canary` — 완성 시험·Min-K%)은 **참고 열**: 결과·보고에 함께 싣되 판정·가중·제외에 쓰지 않음. 「탐침 양성 제외」 민감도의 **「양성」 = 학습 자료 겹침 대조 적중 + 모델 공개일 이전 문항**(겹침 적중은 pbench 의 대조 결과, 공개일은 체크포인트의 `released` 선언).
+- **시점 분리 = 문항 시점 > 공개일**(체크포인트의 `released`). 모델 하나의 결과 열은 그 모델의 공개일로 가르고, **모델끼리 비교하는 표(기준점 행렬·B1 − B0)는 비교하는 행들의 공개일 가운데 가장 늦은 날** 이후 문항으로 공통 집합을 만듦(D2-0040 의 「비교 행의 max」 규칙 그대로 — D2-0384 A4 는 기준점을 컷오프에서 공개일로 바꿨을 뿐). 「전체 / 시점 분리 / 양성 제외」 세 열(가중은 그대로 — D2-0128 ③). 공통 집합은 보고 단계가 비교 행 목록으로 정하고 eval 은 문항별 결과와 문항 시점을 냄.
+- **`released` 가 빈 경우**: 학습 후보·기준점 용도에서는 ckpt import 가 먼저 거부(ckpt.md §12.1 — 등록부 머리 주석의 용도별 필수). eval 의 안전망 precheck 는 렌더 선언(chat_template·thinking)만 거부하고, `released` 가 빈 체크포인트(배선용 tiny 등)는 시점 분리·양성 제외 열을 null(재지 않음)로 두고 measures 에 사유.
+- **후보 관문 뒤 순위 재료**(screen — ckpt.md §12.2): main 우도 정확도(base 는 고정 few-shot) · 정답 BPB · 도메인 원문 BPB(정제 결과의 보존 표본) · 일반 능력 여유(망각 묶음의 기준점 점수). 짧은 CPT 탐침 없음. 순위 안정성(상위 집합에 드는 비율)을 묶음 bootstrap 으로 함께 보고.
+
+### 14.7 구현 항목(구현 회차 — tool-builder · test-engineer 몫, 지금 하지 않음)
+
+0. types.toml `chat_line` 의 kwargs 닫힌 키(지금 한 계열의 인자 이름)를 등록부 `thinking` 선언에서 온 키로 일반화 — ckpt.md §12.3 ② 와 같은 회차.
+1. `render-2`·생각 끄기(등록부 선언 읽기)·`model.render_declared` precheck(안전망)·`model_declaration_missing`·`thinking_cannot_be_disabled` 오류.
+2. 생성 엔진(vLLM)·탐욕 1회/표집 과제 시드·추출 규칙 `extract-1`·추출 실패율·기권률·잘림 measures.
+3. main 에도 정답 BPB 기록 · 문항 SNR · Wilson·베타 구간 · 묶음 bootstrap(`group_id`)·McNemar mid-p 민감도.
+4. 참고 열 `contam_canary` · 시점 분리·양성 제외 열(체크포인트 `released`·pbench 겹침 대조 결과 읽기).
+5. `scoring_details.judge` null 고정 확인(postcheck) · `judge-repro` 를 뒤로 목록에서 지움.
+6. 시험(EV 판 2): 가짜 틀 두 꼴(`template_kwarg`·`system_prompt`)로 같은 문항 렌더가 선언대로 갈림 · 선언 빠짐 → `model_declaration_missing` · 끌 수 없는 생각 모드 → 그 행 거부 · 도구 소스에 계열 이름 분기 없음 · 묶음 bootstrap 음성 대조(묶음을 무시한 재표집 대역 → 구간이 좁아져 잡힘).
+
+### 14.8 과제 목록과 평가 문항 출처(사람 지시 D2-0385 ①②)
+
+- **경찰시험 기출은 평가 시험에 포함**(D2-0385 ① — 지금 설계를 유지·명확히): 판정 과제 목록의 정본은 config `stop_rule.g1_tasks`(기출 `polqa` + 지문 없는 사람 저작 채점형 2과제)와 `g1_aux_tasks`(판정 밖 보조). 기출은 tier gate_once(판정 몫)·final_heldout(최종 보존 몫 — config `holdout.polqa_split`)·main(tune 몫)에 들어가고, **과목별 하위 점수**(config `holdout.polqa_subject_subscores` — 원천이 적어 둔 과목 필드로)를 함께 냄. 과목별 점수는 작은 표본이라 Wilson·베타 구간(§14.4). 기출 렌더는 줄기 + 보기(보기 문자 우도 — 판정 형식 그대로), 2026 시행분 문항 원문은 결과 보고·로그 요약·논문 어디에도 싣지 않음(results 의 prompt 는 봉인 산출물 안에만).
+- **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 치안 분야 벤치마크를 모델로 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못하고 있음. eval 은 **사람 저작 문항(기출 등)을 정본**으로 재고, 모델이 만든 문항(provenance 등급이 human 이 아닌 문항 — pbench.md §18.10)은 판정·주 결과·사전 등록에 넣지 않음 — main 에 보조로 들어와도(모델 초안 + 전문가 검토, D2-0091 ①) 따로 집계하고 보고 표에 「모델 초안 문항 — 판정 밖」 표시. 구현 항목: precheck `suite.no_generated_in_gate`(gate_once·final_heldout 묶음에 생성 문항이 있으면 거부, 오류 `generated_items_in_gate` human 2 — recovery 재료: 「판정용 묶음에 모델이 만든 문항이 섞였습니다. pbench 의 묶음 구성을 확인합니다 — 판정은 사람 저작 문항만」).
+
+### 14.9 참고 — v1 하네스에서 나중에 쓸 것 / 쓰지 않을 것, 판정 통계와의 접점(D2-0389 ① · D2-0390, 2026-11-06)
+
+> 평가 프로그램의 구체화는 별도 과제(치안 분야 벤치 자동 생성) 진행을 보고 뒤로(D2-0389 ①) — 이 절은 **목록만**이고 계약이 아닙니다. 근거 `docs/research/2026-11-06_p3-v1-reuse-audit.md` §5·0.1 #10. v1 은 읽기만(import·실행 금지), 쓸 때는 복사·정리.
+
+**나중에 쓸 것(그 회차가 대조·이식 재료로)**
+
+| v1 위치 | 쓸 만한 점 | 주의 |
+|---|---|---|
+| `dsm/tools/harness/likelihood.py` | 보기 **문자** 우도 argmax(본문 우도는 부정형 발문에서 체계적으로 반대 — 머리말) · 동점은 첫 후보 · 후보 토큰 길이를 프롬프트에 이어 붙인 뒤 잼(:129-141) · 잘림·길이 불균일은 점수가 아니라 위반 · 예측 분포 기록 | v2 `scoring.py` 에 대부분 있음 — 대조용 |
+| `dsm/tools/harness/generation.py:176-215` `extract_answer` | 생성형 답 추출 순서(표식 뒤 → 「정답은 X」 → 단독 보기 → 마지막 줄 → 보기 본문 일치), 생각 구간 지움, 본문 속 숫자 줍지 않음 | §14.3 `extract-1` 의 출발 재료 — 한국어 꼴(③·(다)·㉢)과 「둘 이상이면 오답」을 더함 |
+| `dsm/tools/harness/generative_mcq.py` | 보기 순환 × 프롬프트 변형, 보기 밖 응답은 분모에서 빼고 비율 보고, KoBBQ 지표 | 서빙 끝점 의존 → 오프라인 엔진으로 |
+| `dsm/tools/harness/perplexity.py` | 채널별 BPB 병기 | — |
+| `dsm/tools/harness/selfcheck.py` | 모델 없이 도는 종단 시험(동점·잘림·불균일·알려진 정답률에서 구간) | EV 시험 음성 대조 아이디어 |
+| `dsm/tools/harness/ifeval_ko/` | allganize/IFEval-Ko @54199e3 의 Apache-2.0 이식본(규칙 채점) | koifeval 채점에 쓸 때 원 저작권 머리말 유지 |
+| `dsm/pipeline/stages/s04_evalset/run.py:557-700` `unit_fewshot` | few-shot 을 (시드 × 과목)마다 동결, 같은 발문 묶음의 예시 제외 | base 고정 few-shot(§14.6) 재료 |
+| `dsm/pipeline/stages/s04_evalset/run.py:1454-1522` `body_ratio`·`ppl_exclude_rules` | 보존 PPL 문서를 한글 비율로 거름 | 도메인 BPB 표본 고르기 참고 |
+| `dsm/tools/harness/model.py:170-211` | BOS 접두 = 빈 문자열 인코딩, 접두·첫 토큰 점수 제외 | 이미 ckpt.md §13.3 에 계약으로 — eval 은 같은 규칙(계열 분기 `:160` 은 버림) |
+
+**쓰지 않음**: `rubric_judge.py`(LLM 심사 — §14.3 채점은 전부 규칙) · `agent_episode.py`(에이전트) · `proxy_sft.py`(등록만) · `generation.py` 의 OpenAI 호환·Vertex 클라이언트(네트워크·외부 API, 같은 파일 `_cred_from_bashrc` 는 셸 설정에서 자격 증명을 읽음 — 옮기지 않음) · `s04_evalset/run.py:2550-2710` `unit_frontier`(프론티어 외부 API — v2 는 선택 보고 단계뿐).
+
+**판정 통계와의 접점(`docs/tools/verdict.md`)**: ① eval 다음 판은 판정 몫·학습 곡선 지점의 **문항 단위 점수 기록**(`{item_id, task, group_id, subject, stem_polarity, correct, seed, model_role}` — 문항 글 없음)을 따로 내야 판정 도구가 봉인 문항 글 없이 판정함(verdict.md §6) ② 지금 `scoring.py` `bootstrap_ci` 의 구간 색인(`int(0.025(n−1))`·`int(round(0.975(n−1)))`)은 n = 10,000 에서 양 꼬리 수가 249·250 으로 갈림(㉠ 2026-11-06 코드 읽기) — 다음 판에 판정 통계 라이브러리 사본(`ci-1`·`cb-1`·`wl-1`)으로 바꿈(§14.5·§14.7 ③ 의 구현 자리, 시험 VD-01 과 같은 대칭 시험) ③ §14.5 의 「판정 순서·작동특성 재계산은 등록 검정 코드가 갖춤」의 그 코드가 verdict 입니다(자리는 사람 결정 — verdict.md §10 ①).

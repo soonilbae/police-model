@@ -71,9 +71,10 @@ def postcheck(
     )
 
 
-def _expected_names(command: str) -> set[str]:
+def _expected_names(command: str, *, subset: bool = False) -> set[str]:
     base = MS.CLEAN_NAMES if command == "clean" else MS.CROSS_NAMES
-    return {MS.NS + n for n in (*base, *MS.COMMON_NAMES)}
+    opt = MS.OPTIONAL_CLEAN_NAMES if command == "clean" and subset else ()
+    return {MS.NS + n for n in (*base, *opt, *MS.COMMON_NAMES)}
 
 
 def _post_clean(
@@ -89,7 +90,7 @@ def _post_clean(
     probs: Problems = []
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    want = _expected_names("clean")
+    want = _expected_names("clean", subset=raw.get("subset_keep_rate") is not None)
     if set(meas) != want:
         probs.append(
             (
@@ -119,7 +120,9 @@ def _post_clean(
         timing["r3_seconds"] = time.monotonic() - t_r3 + 0.0
     run = prep.run
     st_plan: Counter[str] = Counter()
-    entries = CL.plan_entries(run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan)
+    entries = CL.plan_entries(
+        run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan, subset=prep.subset
+    )
     bag = Bag()
     tot: Counter[str] = Counter()
     outs = iter_out(d)
@@ -208,7 +211,13 @@ def _post_clean(
         if have.get(k) != wantj.get(k):
             name = (
                 "prep.ledger_closure"
-                if k in (MS.NS + "flow_docs", MS.NS + "excluded_docs", MS.NS + "ledger")
+                if k
+                in (
+                    MS.NS + "flow_docs",
+                    MS.NS + "excluded_docs",
+                    MS.NS + "ledger",
+                    MS.NS + "subset",
+                )
                 else "prep.source_rules_recheck"
             )
             probs.append(
@@ -236,13 +245,21 @@ def _post_clean(
         and p.hygiene.gate_fail_drop_max_rate is not None
     ):
         n_gate = (led.get("dropped") or {}).get("hygiene_gate_failed", 0)
-        if n_gate > p.hygiene.gate_fail_drop_max_rate * max(led.get("in", 0), 1):
+        # D2-0376: 작은 원천은 최소 문서 수까지 허용(상한 = max(비율 × 입력, 최소 수))
+        cap = max(
+            p.hygiene.gate_fail_drop_max_rate * max(led.get("in", 0), 1),
+            p.gate_fail_drop_min_docs or 0,
+        )
+        if n_gate > cap:
             probs.append(
                 (
                     "prep.hygiene_gate",
-                    f"게이트로 뺀 문서 {n_gate} 가 상한 {p.hygiene.gate_fail_drop_max_rate} × 입력 {led.get('in')} 초과",
+                    f"게이트로 뺀 문서 {n_gate} 가 상한 {p.hygiene.gate_fail_drop_max_rate} × 입력 {led.get('in')}"
+                    f"(최소 {p.gate_fail_drop_min_docs or 0} 문서) 초과",
                 )
             )
+    if p.subset_keep_rate is not None:
+        probs += _subset_problems(meas.get(MS.NS + "subset"), p, led)
     if (meas.get(MS.NS + "sample") is None) != (p.limit is None):
         probs.append(("prep.ledger_closure", "prep.sample 이 표본 실행 여부와 맞지 않음"))
     # 문서 단위 허용 목록 값이 한 번도 안 나오면(오타 한 글자로 원천 전체가 빠지는 일 막기) — 전체 실행만
@@ -259,6 +276,48 @@ def _post_clean(
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("prep.no_absolute_paths", x) for x in abs_problems(d, roots)]
     return probs
+
+
+def _subset_problems(sub: Any, p: Any, led: Any) -> Problems:
+    """부분집합 장부 — 켠 실행에는 prep.subset 이 있고, 입력 문서 수(장부 in)와 맞아야 한다."""
+    name = "prep.ledger_closure"
+    if not isinstance(sub, Mapping):
+        return [(name, "subset_keep_rate 를 켰는데 prep.subset 이 없거나 꼴이 틀림")]
+    out: Problems = []
+    keys = (
+        "keep_rate",
+        "docs_seen",
+        "docs_kept",
+        "units_seen",
+        "units_kept",
+        "registry_units_forced",
+    )
+    if set(sub) != set(keys):
+        return [(name, f"prep.subset 키 {sorted(sub)} ≠ {sorted(keys)}")]
+    if sub["keep_rate"] != p.subset_keep_rate:
+        out.append(
+            (name, f"prep.subset.keep_rate {sub['keep_rate']} ≠ 파라미터 {p.subset_keep_rate}")
+        )
+    if not (
+        0 <= sub["docs_kept"] <= sub["docs_seen"] and 0 <= sub["units_kept"] <= sub["units_seen"]
+    ):
+        out.append((name, f"prep.subset 의 남긴 수가 본 수보다 큼: {dict(sub)}"))
+    if sub["units_kept"] > sub["docs_kept"] or sub["units_seen"] > sub["docs_seen"]:
+        out.append((name, f"prep.subset 의 단위 수가 문서 수보다 큼: {dict(sub)}"))
+    if sub["registry_units_forced"] > sub["units_kept"]:
+        out.append((name, f"prep.subset.registry_units_forced 가 남긴 단위 수보다 큼: {dict(sub)}"))
+    if isinstance(led, Mapping):
+        n_in = led.get("in")
+        if p.limit is None and sub["docs_kept"] != n_in:
+            out.append((name, f"prep.subset.docs_kept {sub['docs_kept']} ≠ 장부 in {n_in}"))
+        elif p.limit is not None and not (isinstance(n_in, int) and n_in <= sub["docs_kept"]):
+            out.append(
+                (
+                    name,
+                    f"표본의 장부 in {n_in} 이 prep.subset.docs_kept {sub['docs_kept']} 보다 큼(표본은 부분집합 안에서만 고름)",
+                )
+            )
+    return out
 
 
 def clean_info(ctx: Any, run: DC.Run, st_plan: Counter[str]) -> dict[str, Any]:
@@ -281,6 +340,21 @@ def clean_info(ctx: Any, run: DC.Run, st_plan: Counter[str]) -> dict[str, Any]:
         "same_value": ctx.params.hygiene.mask_surrogate.same_value,
         "regroup": st_plan,
         "buffer_max": st_plan["buffer_max"],
+        "subset": _subset_info(ctx.params.subset_keep_rate, st_plan),
+    }
+
+
+def _subset_info(rate: float | None, st: Counter[str]) -> dict[str, Any] | None:
+    """prep.subset 의 값 — 부분집합을 안 켰으면 None(키를 만들지 않음). 셈은 plan_entries 가 입력을 흘리며 쌓음."""
+    if rate is None:
+        return None
+    return {
+        "keep_rate": rate,
+        "docs_seen": st["subset.docs_seen"],
+        "docs_kept": st["subset.docs_kept"],
+        "units_seen": st["subset.units_seen"],
+        "units_kept": st["subset.units_kept"],
+        "registry_units_forced": st["subset.registry_units_forced"],
     }
 
 

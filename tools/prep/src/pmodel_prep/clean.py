@@ -37,6 +37,9 @@ UNIT_FIELDS = {
     "admrul_main": "행정규칙일련번호", "admrul_addenda": "행정규칙일련번호", "admrul_annex": "행정규칙일련번호",
 }  # fmt: skip
 SAMPLE_PREFIX = "sample:"
+REGROUP_KEY_PREFIX = (
+    "regroup:"  # 부분집합 단위 열쇠 — 묶음 열쇠가 문서 id·사건 번호 열쇠와 겹치지 않게
+)
 GATE_LEFT_MAX = 1000
 
 
@@ -130,6 +133,82 @@ def plan_qa_sample(ids: Iterator[str], limit: int) -> set[str]:
         elif item > heap[0]:
             heapq.heapreplace(heap, item)
     return {k for _r, k in heap}
+
+
+# ───────────────────────────── 부분집합(큰 일반 원천 전체 실행) ─────────────────────────────
+
+
+@dataclass
+class SubsetPlan:
+    """`subset_keep_rate` — 단위 열쇠 해시 순위가 비율 아래인 단위만 정제(표본과 같은 해시·같은 단위 열쇠).
+
+    묶음 단위(법령키·사건 일련번호 …)는 통째로 남기거나 통째로 건너뜀. 보존 목록(registry)이 가리키는 문서가 든 단위는 비율과 무관하게
+    남김(`forced`) — 보존 표시·중복 대표 제외(cross)가 그 문서를 보므로. 순위 비교는 정수·정확한 분수 곱이라 부동소수 오차가 없음."""
+
+    keep_rate: float
+    threshold: int
+    forced: set[str] = field(default_factory=set)
+    forced_extra: int = 0  # 비율로는 빠졌으나 보존 문서가 있어 남긴 단위 수
+    kind: str = "text"  # text | md — md 는 문서 id 가 단위
+    regroup: Any = None  # 원천 규칙의 regroup(RegroupRule) — 있으면 묶음(책) 열쇠가 단위
+
+    def key_of(self, rec: dict[str, Any]) -> tuple[str, bool]:
+        """(부분집합 단위 열쇠, 묶음 열쇠인가). 표본 단위 열쇠(`unit_key`)와 같되, 재묶음 원천의 재묶음 대상 문서는 묶음 열쇠
+        (`regroup.key` 값 묶음을 정규 직렬화) — 한 묶음(책)이 통째로 남거나 건너뜀. 재묶음 부분집합(`regroup.subset`)이 아닌 문서·묶음 칸이
+        모두 빈 문서는 자기 단위 열쇠."""
+        if self.kind != "text":
+            return rec["id"], False
+        rg = self.regroup
+        if rg is not None:
+            meta = rec.get("metadata") or {}
+            if (SR.get_path(meta, "src.subset") or meta.get("subset")) == rg.subset:
+                vals = [SR.get_path(meta, k) for k in rg.key]
+                if any(v is not None for v in vals):
+                    return REGROUP_KEY_PREFIX + json.dumps(
+                        vals, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                    ), True
+        return unit_key(rec)
+
+    def keep(self, key: str) -> bool:
+        return key in self.forced or int(sample_rank(key), 16) < self.threshold
+
+
+def subset_threshold(keep_rate: float) -> int:
+    from fractions import Fraction
+
+    bits = 4 * len(sample_rank(""))
+    return int(Fraction(keep_rate) * (1 << bits))
+
+
+def plan_subset(
+    docs: Iterator[dict[str, Any]],
+    keep_rate: float,
+    marked_doc_ids: set[str],
+    *,
+    kind: str,
+    regroup: Any = None,
+) -> SubsetPlan:
+    """부분집합 계획. 보존 표시 문서가 없거나 비율 1.0 이면 입력을 읽지 않음. 있으면 한 번 흘려 그 문서의 단위 열쇠만 모음(목록 크기에 비례)."""
+    plan = SubsetPlan(keep_rate, subset_threshold(keep_rate), kind=kind, regroup=regroup)
+    if not marked_doc_ids or keep_rate >= 1.0:
+        return plan
+    for rec in docs:
+        if rec["id"] in marked_doc_ids:
+            plan.forced.add(plan.key_of(rec)[0])
+    plan.forced_extra = sum(1 for k in plan.forced if int(sample_rank(k), 16) >= plan.threshold)
+    return plan
+
+
+def subset_filter(
+    docs: Iterator[dict[str, Any]], subset: SubsetPlan | None
+) -> Iterator[dict[str, Any]]:
+    """표본 계획이 부분집합 안에서만 고르도록 입력을 걸러 줌(subset 이 없으면 그대로)."""
+    if subset is None:
+        yield from docs
+        return
+    for rec in docs:
+        if subset.keep(subset.key_of(rec)[0]):
+            yield rec
 
 
 # ───────────────────────────── 입력 흘려 읽기 ─────────────────────────────
@@ -289,8 +368,12 @@ def plan_entries(
     qa_dirs: list[Path],
     sample: SamplePlan | None,
     st: Counter[str],
+    *,
+    subset: SubsetPlan | None = None,
 ) -> Iterator[Entry]:
-    """출력 문서(id 순)를 하나씩 — 입력 문서 + 만든 문서. 처리는 `produce()` 가 함."""
+    """출력 문서(id 순)를 하나씩 — 입력 문서 + 만든 문서. 처리는 `produce()` 가 함.
+
+    subset 이 있으면 부분집합 밖 단위의 문서는 처리에 들어가지 않고(장부 `in` 에 안 셈) `subset.*` 셈만 남김."""
     rule = run.cx.rule
 
     def taken(rec: dict[str, Any]) -> bool:
@@ -300,7 +383,24 @@ def plan_entries(
         return key in sample.taken or rec["id"] in sample.risk_ids
 
     def counted() -> Iterator[dict[str, Any]]:
+        # 묶음 열쇠만(법령·판례·재묶음 책 …) — 일반 원천은 문서가 곧 단위라 비어 있음
+        seen_grouped: set[str] = set()
+        if subset is not None:
+            st["subset.registry_units_forced"] = subset.forced_extra
         for r in iter_docs(docs_dir):
+            if subset is not None:
+                key, from_field = subset.key_of(r)
+                first = True
+                if from_field:
+                    first = key not in seen_grouped
+                    seen_grouped.add(key)
+                kept = subset.keep(key)
+                st["subset.docs_seen"] += 1
+                st["subset.units_seen"] += first
+                if not kept:
+                    continue
+                st["subset.docs_kept"] += 1
+                st["subset.units_kept"] += first
             if taken(r):
                 st["in_docs"] += 1
                 yield r
@@ -628,6 +728,7 @@ class Prepared:
     qa_dirs: list[Path]
     sample: SamplePlan | None
     sample_seconds: float = 0.0
+    subset: SubsetPlan | None = None
 
 
 def load_digits(d: Path) -> dict[str, list[dict[str, Any]]]:
@@ -656,17 +757,32 @@ def prepare(ctx: Any) -> Prepared:
     qa_dirs = [ctx.qa_in.dir] if ctx.qa_in is not None else []
     if ctx.marks is not None and qa_dirs:
         R.add_record_refs(ctx.marks, qa_dirs)
+    subset = None
+    if p.subset_keep_rate is not None:
+        marked = set(ctx.marks.doc) if ctx.marks is not None else set()
+        subset = plan_subset(
+            iter_docs(ctx.body_in.dir),
+            p.subset_keep_rate,
+            marked,
+            kind=ctx.kind,
+            regroup=run.cx.rule.regroup,
+        )
     sample = None
     secs = 0.0
     if p.limit is not None:
         t0 = time.monotonic()
         reg_ids = {u["doc_id"] for u in ctx.reg_units} if ctx.reg_is_sample else None
-        sample = plan_sample(iter_docs(ctx.body_in.dir), p.limit, reg_ids, kind=ctx.kind)
+        sample = plan_sample(
+            subset_filter(iter_docs(ctx.body_in.dir), subset),
+            p.limit,
+            reg_ids,
+            kind=ctx.kind,
+        )
         if p.sample_risk is not None:
             from .risk_sample import RiskSampler
 
             chooser = RiskSampler(p.sample_risk, ctx.source, sample.taken)
-            for rec in iter_docs(ctx.body_in.dir):
+            for rec in subset_filter(iter_docs(ctx.body_in.dir), subset):
                 key = unit_key(rec)[0] if ctx.kind == "text" else rec["id"]
                 chooser.feed(rec, key, ctx.kind)
             try:
@@ -676,4 +792,4 @@ def prepare(ctx: Any) -> Prepared:
         if run.cx.rule.commentary_from_qa is not None and qa_dirs:
             sample.qa_taken = plan_qa_sample((r["id"] for r in iter_qa(qa_dirs)), p.limit)
         secs = time.monotonic() - t0
-    return Prepared(run, ctx.body_in.dir, qa_dirs, sample, secs)
+    return Prepared(run, ctx.body_in.dir, qa_dirs, sample, secs, subset)

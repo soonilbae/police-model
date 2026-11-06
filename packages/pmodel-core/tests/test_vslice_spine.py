@@ -701,3 +701,20 @@ def test_s7_blocked_in_sample_chain_keeps_option(tmp_path):
     assert _run(root, "run", "make", "--run", "easy", "--limit", "1").rc == 0
     r = _run(root, "next", "--stage", "multi")
     assert r.rc == 7 and "pmodel run make --limit 1" in r.doc["next"], r.doc
+
+
+def test_s1_prefer_full_for_approval_gated_sample(monkeypatch):
+    """D2-0382: 전체 실행 승인을 받는 run 의 표본은 승격된 전체 판이 있으면 그것을, 없으면 표본 사슬."""
+    full, smp = (type("A", (), {"path": Path(f"o/t/{n}/0")})() for n in ("full", "smp"))
+    monkeypatch.setattr(R, "sample_upstream", lambda *a: smp)
+    monkeypatch.setattr(V, "resolve", lambda *a, **k: full)
+    b = type("B", (), {"settings": type("S", (), {"output_dir": Path(".")})})()
+    args = (b, "art://t/x@gate_passed", "x", {}, (frozenset(), {}), {}, None)
+    assert R._input(*args, True) is full
+    assert R._input(*args) is smp  # 승인 없는 run 은 표본 사슬 그대로
+
+    def none(*a, **k):
+        raise V.RefError([Problem("ref_unresolved", "승격된 판 없음", "", "")])
+
+    monkeypatch.setattr(V, "resolve", none)
+    assert R._input(*args, True) is smp  # 승격 판이 없으면 표본 사슬로 물러남

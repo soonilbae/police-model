@@ -36,8 +36,14 @@ CROSS_NAMES = (
     "eval_overlap_stem_jaccard", "qa_hygiene_records", "labeler_instruction_records", "ad_repeated_lines_docs",
     "ledger", "memory_mb", "largest_buffer_docs",
 )  # fmt: skip
+#: 파라미터가 있을 때만 나오는 이름 — 없으면 키 자체가 없어 옛 산출물의 measures 가 그대로(D2-0380)
+OPTIONAL_CLEAN_NAMES = ("subset",)
 COMMON_NAMES = ("sample", "extrapolated_full", "wall_seconds", "peak_rss_mb", "test_knobs")
-ALL_NAMES = tuple(dict.fromkeys(NS + n for n in (*CLEAN_NAMES, *CROSS_NAMES, *COMMON_NAMES)))
+ALL_NAMES = tuple(
+    dict.fromkeys(
+        NS + n for n in (*CLEAN_NAMES, *OPTIONAL_CLEAN_NAMES, *CROSS_NAMES, *COMMON_NAMES)
+    )
+)
 #: 시간·메모리·표본 외삽 — 산출물 정체 밖이라 postcheck 가 다시 셈하지 않는 이름
 NONDETERMINISTIC = tuple(NS + n for n in (*COMMON_NAMES, "memory_mb"))
 CONTROL_KEYS = ("c0", "c1", "fffd", "nonchar", "zero_width", "soft_hyphen", "nul_to_space")
@@ -234,4 +240,7 @@ def clean_measures(tot: Counter[str], info: dict[str, Any]) -> dict[str, Any]:
     pii["protected"] = {k: tot[f"pii_protected.{k}"] for k in ("case_number", "statute_citation")}
     m["pii"] = pii
     m["largest_buffer_docs"] = info.get("buffer_max", 0)
+    # 부분집합을 켠 실행에만 키가 생김(끄면 measures 가 옛 모양 그대로)
+    if info.get("subset") is not None:
+        m["subset"] = dict(info["subset"])
     return {NS + k: v for k, v in m.items()}

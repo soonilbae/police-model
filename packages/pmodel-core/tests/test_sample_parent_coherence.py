@@ -25,7 +25,7 @@ def resolve(monkeypatch, tmp_path, selected, current, *, order=None, chain=True)
     if order:
         cons = {key: cons[key] for key in order}
 
-    def pick(bundle, ref, key, kw, chain, marks, opt):
+    def pick(bundle, ref, key, kw, chain, marks, opt, prefer_full=False):
         value = selected[key]
         if value.content_id.startswith("sample"):
             marks[key] = str(value.path)

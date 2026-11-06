@@ -245,7 +245,9 @@ def run_clean(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
     fixed_rss = extrap.rss_now_mb()
     part = P.Partial(out, key, "clean")
     st_plan: Counter[str] = Counter()
-    entries = CL.plan_entries(prep.run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan)
+    entries = CL.plan_entries(
+        prep.run, prep.body_dir, prep.qa_dirs, prep.sample, st_plan, subset=prep.subset
+    )
     crash_after = _crash_after(knobs)
 
     def on_crash() -> None:

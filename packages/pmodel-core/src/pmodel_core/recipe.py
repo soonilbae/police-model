@@ -361,6 +361,7 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
     ex = executor.choose(bundle, stage).kind
     kw = {"consumer_is_sample": sample is not None or limit is not None or chain is not None, "accept_risk": accept_risk, "stage": stage,
           "action": st.get("kind") or "resolve"}   # report·serve 단계는 그 경로로 차단(§5.5 네 경로)
+    top = chain is None      # 사람이 낸 표본 실행 자체(상류 base_key 다시 셈이 아님)
     chain = chain or (frozenset({stage}), {}) if kw["consumer_is_sample"] else None
     out = []
     for r in runs:
@@ -412,7 +413,10 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
         if msgs := consume_problems(decl, st["command"], cons, at):
             raise RecipeError([Problem("recipe_invalid", x, where, NXT) for x in msgs])
         roles = {c.role: c for c in decl.consume_decls}
-        resolved = _consume_inputs(bundle, cons, roles, kw, chain, smi, sample_option(decl))
+        # 전체 실행 승인을 받는 run(도구 [run].approval_param 을 레시피가 실음)의 표본은 승격된 전체 판을 먼저 —
+        # 승인 검사가 표본과 전체 실행의 입력이 같기를 요구하므로(D2-0382). 승격 판이 없으면 표본 사슬 그대로.
+        pf = top and chain is not None and decl.approval_param is not None and decl.approval_param in given
+        resolved = _consume_inputs(bundle, cons, roles, kw, chain, smi, sample_option(decl), pf)
         for role, refs in cons.items():
             many, vals = roles[role].many, []
             for i, ref in enumerate(refs if roles[role].many else [refs]):
@@ -436,7 +440,7 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
             params[role], origin[role] = vals if many else vals[0], "art"
         for pname, expr in (r.get("params_from_art") or {}).items():
             ref, fld = resolver.split_field(expr)
-            res = _input(bundle, ref, f"params_from_art.{pname}", kw, chain, smi, sample_option(decl))
+            res = _input(bundle, ref, f"params_from_art.{pname}", kw, chain, smi, sample_option(decl), pf)
             params[pname], origin[pname] = resolver.field_of(res, fld), "art"
             inputs[f"params_from_art.{pname}"] = res.content_id
         if rprobs:
@@ -476,6 +480,7 @@ def _consume_inputs(
     chain: tuple | None,
     smi: dict,
     opt: str | None,
+    prefer_full: bool = False,
 ) -> dict[str, resolver.Resolved]:
     """표본 우선으로 풀되 함께 받는 파생 입력의 부모가 현재 별칭이면 그 판을 함께 받는다.
 
@@ -487,7 +492,7 @@ def _consume_inputs(
         for role, value in cons.items()
         for i, ref in enumerate(value if roles[role].many else [value])
     }
-    chosen = {key: _input(bundle, ref, key, kw, chain, smi, opt) for key, ref in refs.items()}
+    chosen = {key: _input(bundle, ref, key, kw, chain, smi, opt, prefer_full) for key, ref in refs.items()}
     if chain is None or not smi:
         return chosen
     current = {}
@@ -515,9 +520,16 @@ def _consume_inputs(
     return chosen
 
 
-def _input(bundle: RecipeBundle, ref: str, key: str, kw: dict, chain: tuple | None, smi: dict, opt: str | None) -> resolver.Resolved:
+def _input(bundle: RecipeBundle, ref: str, key: str, kw: dict, chain: tuple | None, smi: dict, opt: str | None,
+           prefer_full: bool = False) -> resolver.Resolved:
     """입력 참조 하나 — 표본 실행이면 표본 사슬(S1 ①)을 먼저, 없으면 지금 규칙(②). 표본 판으로 푼 것은 smi 에 적음(화면·plan.json).
     표본 입력 거부 문구의 옵션 이름은 이 도구가 받는 표본 옵션 `opt`(manifest 공용 문구는 그대로 — §A5, D2-0191 ①)."""
+    if prefer_full:      # 승인 받는 run 의 표본 — 지금 규칙(승격 판)이 풀리면 그것(D2-0382), 아니면 아래 표본 사슬
+        try:
+            return resolver.resolve(bundle.settings.output_dir, ref, **kw)
+        except resolver.RefError as e:
+            if e.code not in ("input_is_sample", "ref_unresolved"):
+                raise
     if chain is not None and SAMPLE_CHAIN and (res := sample_upstream(bundle, ref, chain, kw)) is not None:
         smi[key] = "/".join(res.path.parts[-3:])
         return res

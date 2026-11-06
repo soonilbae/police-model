@@ -225,9 +225,12 @@ def convert_html_tables(
             attrs.append("table_excluded")
         if ncells >= min_cells and ncells and empty / ncells > empty_share:
             attrs.append("form_table")
-        if len(g) == 1 and len(g[0]) == 1:
+        if not g or (
+            len(g) == 1 and len(g[0]) == 1
+        ):  # 행이 없는 표(`<table></table>`)는 빈 한 칸 표와 같이 다룸
             st["tables_outcome.single_cell_unwrapped"] += 1
-            repl = "\n\n" + g[0][0] + "\n\n" if g[0][0] else "\n\n"
+            cell = g[0][0] if g else ""
+            repl = "\n\n" + cell + "\n\n" if cell else "\n\n"
             if cpt_by_outcome and cpt_by_outcome["single_cell_unwrapped"] == "exclude":
                 spans.append(("table_cpt_excluded", a + cum + 2, a + cum + len(repl) - 2))
             edits.append((a, b, repl))

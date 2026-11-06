@@ -22,6 +22,13 @@ stop_rule:
                                #   [D2-0125] issue_polarity·statute_article 은 「원천 지식 습득」 시험(판결·법령 원문은 CPT 에 있음) — 주장 범위는 학습한 원천 지식의 회상·적용. 「보지 않은 사건」은 시점 분리 판례로 따로
                                #   대안: 사람 시간이 더 모자라면 [polqa, statute_article](과제 1개 — 법령 QA 우선). 표본 감사 오류율 > 10% 과제는 진단용으로 강등(최소 기출 + 1과제).
                                #   이름은 이 설정의 과제 이름(pbench·eval 계약을 지을 때 그대로 씀). ★ 지금 읽는 도구 없음(pbench·eval 미작성)
+  trend_rule: ci_slope_positive   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 중단 조건 「지점별 추세가 양(+)이 아님」의 정의
+                               #   (judgement_basis: learning_curve · pilot_gain_threshold_pp 와 함께 쓰는 둘째 조건 — 사람 결정 D2-0128 ②, 정의는 정해진 적 없음).
+                               #   값: ci_slope_positive(추천 — 학습 곡선 지점별 B1 − B0 을 토큰 비율에 회귀한 기울기의 묶음 bootstrap 95% 구간 하한 > 0 일 때만 「양」 — 추세가 확실할 때만 중단을 막음)
+                               #       · point_slope_positive(기울기 점 추정 > 0 이면 「양」 — 잡음에도 중단이 자주 막힘) · last_step_positive(마지막 두 지점 차 > 0).
+                               #       last_step_positive 는 지점 하나의 잡음에 판정이 흔들림.
+                               #   「지점」 = experiments.learning_curve_checkpoints 의 학습 곡선 측정 지점(파일럿 CPT 토큰 대비 비율). 바꿀 때는 config.local.yaml 에 stop_rule.trend_rule: <값>.
+                               #   null 이면 1차 사전 등록(P3 말)을 만들지 않음(판정식이 비어 있음 — docs/tools/verdict.md §4) — 그 전에 정해야 함. ★ 지금 읽는 도구 없음(verdict — 구현 회차)
   g1_aux_tasks: [admin_doc_mrc]   # G1 합산에 넣지 않는 main 보조 과제 — 같은 시험 회차에 함께 재서 보고만(판정 밖). 행정문서 MRC 독해: 폐쇄형/지문형 짝 측정, 「답 없음」 문항의 기권 감시. 사람 결정 D2-0102 ①. ★ 지금 읽는 도구 없음
   g1_any_task_negative: worsened   # G1 의 어느 과제든 B1 − B0 의 95% CI 상한 < 0 이면 **악화(WORSE)** 로 따로 판정·기록(사람 결정 D2-0128 — 옛 값 indeterminate, D2-0102 ①). 행동은 계속·방향 전환을 내지 않고 기본 행동(stop_rule.indeterminate_default)으로 가되, 판정 기록과 보고에는 「판단 불가」와 구별해 「악화」로 적음. 값: worsened | indeterminate | off
                                #   중단(NO-GO)은 이미 본 CPT 를 줄이는 쪽이라 그대로 [해석 D2-0109 ①]. 작동특성은 1차 사전 등록 때 등록 검정 코드로 다시 냄(D2-0128 ②). ★ 지금 읽는 도구 없음

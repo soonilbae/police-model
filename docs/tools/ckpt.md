@@ -21,7 +21,7 @@
 
 1. **토크나이저 파일 찾기**: `huggingface_hub.try_to_load_from_cache(repo, filename, revision=<고정 revision>)`(오프라인 env — spine 이 `HF_HUB_OFFLINE=1` 주입). 필수 `tokenizer.json`·`tokenizer_config.json`, 있으면 함께 `vocab.json`·`merges.txt`·`chat_template.jinja`·`special_tokens_map.json`·`LICENSE`. 캐시 위치(HF_HOME 등)는 env 이고 파라미터·산출물에 들지 않음. 찾은 파일 바이트를 `tokenizer/` 로 복사하고 sha256 을 audit `source.files` 에.
 2. **audit 와 line**(설계 §6.4 — OLMo-core `nn/hf/tokenizer.py` 의 `PROBES`·`_semantics` 이식, 판 `tokline-1`): `semantics_sha256` = tokenizer.json 을 파싱해 키 정렬·공백 없는 JSON 으로 다시 쓴 바이트의 sha256 · `special_token_ids` = added_tokens 가운데 special = true 의 `{content: id}` · `eos_id` = tokenizer_config.json 의 `eos_token` 의 id(대화 끝 — `<|im_end|>`) · `doc_sep_id` = 파라미터 `model.tokenizer.doc_sep_token`(config 등록부 — Qwen 계열 `<|endoftext|>`)의 id, 어휘에 없으면 `param_invalid`(사전학습 문서 구분 — mix·cpt 가 씀, D2-0189 ⑩. 이 토크나이저에서는 pad 와 같은 토큰이지만 판 1 은 패딩을 쓰지 않음) · `probes` = 도구 상수 `PROBES_V1`(한글 문장·한자·전각 구두점·이모지·영문·숫자·혼합 — 원천 발췌 없음) 마다 `tokenizers` 로 인코딩한 id 목록의 sha256 · `line = "sha256:" + sha256(semantics_sha256 ∥ "\n" ∥ canonical_json(special_token_ids) ∥ "\n" ∥ "\n".join(probe ids_sha256))`. 인코딩 규칙은 공통 §A8.
-3. **무작위 초기화**: 등록 구조 표 `ARCHS = {"qwen3": (Qwen3Config, Qwen3ForCausalLM)}`(지연 import — 공통 §A2). config = `vocab_size`(tokenizer.json 의 추가 토큰을 포함한 어휘에서 **가장 큰 id + 1** — 이 기계 Qwen3.5-9B 스냅숏으로 248,070 ㉠ 2026-10-23 `tokenizers` 0.23.2. 조율자 실측의 248,128 은 원 모델 config 의 패딩된 어휘이고 판 1 은 패딩하지 않음 — 매개변수 수·메모리 식은 이 값으로 다시 잼), `hidden_size`·`num_hidden_layers`·`num_attention_heads`·`num_key_value_heads`·`intermediate_size`·`max_position_embeddings` = `dims`, `tie_word_embeddings = true`, `eos_token_id` = eos_id. `torch.manual_seed(init_seed)` 뒤 **CPU 에서** 모델을 만들고 bf16 으로 `save_pretrained(safe_serialization=True)` → `model/`. 같은 시드·같은 판 → 같은 바이트(공통 §A6).
+3. **무작위 초기화**: 등록 구조 표 `ARCHS = {"qwen3": (Qwen3Config, Qwen3ForCausalLM)}`(지연 import — 공통 §A2. 「구조 하나」는 판 1 의 구현 범위이지 설계 가정이 아님 — 등록부가 선언한 구조를 어댑터로 받는 설계는 §12, D2-0383 ②). config = `vocab_size`(tokenizer.json 의 추가 토큰을 포함한 어휘에서 **가장 큰 id + 1** — 이 기계 Qwen3.5-9B 스냅숏으로 248,070 ㉠ 2026-10-23 `tokenizers` 0.23.2. 조율자 실측의 248,128 은 원 모델 config 의 패딩된 어휘이고 판 1 은 패딩하지 않음 — 매개변수 수·메모리 식은 이 값으로 다시 잼), `hidden_size`·`num_hidden_layers`·`num_attention_heads`·`num_key_value_heads`·`intermediate_size`·`max_position_embeddings` = `dims`, `tie_word_embeddings = true`, `eos_token_id` = eos_id. `torch.manual_seed(init_seed)` 뒤 **CPU 에서** 모델을 만들고 bf16 으로 `save_pretrained(safe_serialization=True)` → `model/`. 같은 시드·같은 판 → 같은 바이트(공통 §A6).
 4. **checkpoint.json**: `{format: "hf", arch, model_family: <등록부 family>, params: <매개변수 수>, dtype: "bf16", init: {mode: "random", seed}, tokenizer_line, step: 0, tokens_seen: 0}`. tokenizer/ 와 tokenizer-audit.json 을 checkpoint 안에도 복사(types `checkpoint_hf` files).
 
 ## 4. 파라미터(계약 판 1)
@@ -163,3 +163,172 @@ network = false
 ### 11.3 선행
 
 HF `snapshot_download` 를 실행 경로에 두지 않음(원칙 7 — 조달은 네트워크 단계). 가중치 정체는 revision + 파일 sha256(audit `source.files`).
+
+## 12. 다음 계약 판 안건 — 등록부가 선언한 구조를 어댑터로, 반입 왕복 관문 (사람 결정 D2-0383 ② · D2-0384 설계 방향 10, 계약 문안만 — 구현 없음)
+
+> **2026-11-06 구체화**: 이 절의 안건을 구현 가능한 계약 문안으로 옮긴 것이 **§13**(D2-0389 ①·D2-0390 — v1 재사용 점검 반영). 겹치는 곳은 §13 이 이깁니다 — 특히 ③ 순전파·④ 왕복은 eval 이 아니라 ckpt import 가 하고(eval 은 D2-0389 로 뒤로), 칸 ⑤⑥ 은 새 명령 `ckpt gate` 가 합니다.
+>
+> 판 1(§1~§10)·판 2(§11 — 아직 구현 전) 행동은 그대로입니다. 판 번호는 구현 회차가 정함(§11 과 함께 구현하면 판 2 에 합침, 따로면 판 3). 이 절은 **설계 수정**이고 구현 항목만 적습니다(코드·tool.toml·types.toml 은 구현 회차에 함께 — 지금 바꾸지 않음). 겹치는 곳은 이 절이 이깁니다.
+
+### 12.1 무엇이 바뀌나 — 「qwen3 하나」에서 「등록부가 선언한 구조」로
+
+| 지금(판 1·2) | 바뀐 설계 |
+|---|---|
+| 구조 표 `ARCHS = {"qwen3": …}` 하나(§3 ③). 다른 구조는 받을 길이 없음 | **등록부 `base_model.models.<이름>.arch` 가 구조 이름을 선언**하고, ckpt 는 그 이름으로 **구조 어댑터 표**에서 어댑터를 고름. 어댑터는 도구 안의 등록 항목(코드 참조가 아니라 등록 이름 — 설계 §6.6)이고, 계열(qwen·gemma 등) 이름으로 코드가 분기하지 않음 |
+| 채팅 틀은 캐시 파일에서 찾음(§11.1 `instruct`) | 등록부 `chat_template`(from_tokenizer · none)이 **어디서 읽을지**를 정함. ckpt 는 그 선언대로 틀을 찾아 chat_line 을 내고, 선언은 from_tokenizer 인데 토크나이저 파일에 틀이 없으면 실행 전 거부 — 오류 `chat_template_missing`(human, 2; recovery 재료: 「`<이름>` 은 from_tokenizer 로 선언됐지만 고정한 revision 의 토크나이저 파일에 채팅 틀이 없습니다. 틀 없이 재려면 none 으로 고칩니다(base 모델), 지시 모델이면 revision 을 확인합니다」). `chat_template` 의 뜻은 「이 체크포인트를 어떤 렌더로 재는지」(모델 성격이 아님 — base 는 틀이 있어도 none) |
+| 생각 모드·공개일·라이선스는 ckpt 와 무관 | 등록부 `thinking`·`released`·`license` 선언을 **checkpoint.json 에 그대로 실어 하류(cpt·sft·eval)로 넘김** — eval 의 렌더(eval.md §14.1)와 시점 분리(pbench.md §18.3)가 config 를 다시 읽지 않고 체크포인트에서 읽게. cpt 가 낸 체크포인트는 init 의 선언을 그대로 이어받음. **sft 만 예외** — 지시 학습에 쓴 틀로 재야 하므로 `chat_template` 을 from_tokenizer 로 바꿔 싣고(그 틀의 해시를 chat_line 으로), 나머지(arch·thinking·released·license)는 그대로 |
+
+- **어댑터가 하는 일**(구조마다 하나): ① HF `config.json` 의 구조 표지와 등록부 `arch` 가 맞는지 확인 ② **텍스트 몸통 꺼내기** — 이미지·음성 인코더, 다중 토큰 예측 층 같은 텍스트 학습에 쓰지 않는 부분을 어떻게 다룰지(떼어 낼지·그대로 둘지)를 어댑터가 정하고 떼어 낸 텐서 이름 목록·매개변수 수를 audit 에 남김(조사 B §0 ⑧ — 다중모달 체크포인트가 후보에 있음) ③ 순전파·저장·다시 적재에 쓸 모델 클래스 ④ 매개변수 수 셈(전체·텍스트 몸통 — 메모리 관문 계산용, **상한 판정이 아님**).
+- **선언 빠짐은 가장 이른 도구에서**: ckpt import 의 precheck `model.declared_for_use` 가 용도별 필수 항목(config 등록부 머리 주석의 표 — 학습 후보 다섯 모두 · 기준점 chat_template·thinking·released · 배선용 arch)을 보고, 빈 항목을 **모두 한 번에** 알리고 거부 — 오류 `model_declaration_missing`(human, 2; eval.md §14.1 과 같은 이름 — eval 쪽은 안전망). recovery 재료: 「`<이름>` 의 등록부 선언에서 빈 항목: `<항목 목록>`. config `base_model.models.<이름>` 에 적습니다 — 항목마다 확인할 곳은 그 절 머리 주석에 있습니다」. 학습을 마친 뒤 평가에서 처음 걸리는 일이 없게(CPT·SFT 를 다시 하지 않도록).
+- **지원하지 않는 구조**: 등록부 `arch` 가 null 이거나 어댑터 표에 없는 이름이면 **실행 전 거부** — 새 오류 이름 `arch_not_supported`(human, 끝 코드 2). recovery 문안 재료: 「등록부 `base_model.models.<이름>.arch` 의 값 `<값>` 은 이 도구가 받는 구조가 아닙니다. 받는 구조: `<어댑터 표 이름 목록>`. 다른 후보를 고르거나, 이 구조의 어댑터를 더하는 개발 안건으로 올립니다」. `arch` 가 null 이면 「`arch` 를 적습니다 — 모델 카드·config.json 의 구조 이름을 확인」.
+- **크기 상한 없음**(D2-0383 ①): ckpt 는 매개변수 수로 거부하지 않습니다. 학습할 수 있는지는 학습 도구(cpt·sft)의 메모리 사전 검사가 **그때의 config 장비 값**(`compute.gpus`·`gpu_memory_gb`)으로 판단하고, 후보 선별에서는 아래 왕복 관문의 한 칸으로 미리 계산해 보고합니다.
+
+### 12.2 반입 왕복 시험 — 후보 관문의 첫 칸(D2-0384 B4 · 설계 방향 10)
+
+screen 은 점수보다 **관문**을 먼저 봅니다. 후보(config `base_model.candidates` 의 이름)마다 아래를 차례로 하고, 하나라도 실패하면 그 후보는 **이유와 함께 탈락**(점수를 재지 않음). 결과는 후보마다 한 줄(`{name, step, ok, reason}`)로 screen 보고에 실립니다.
+
+| 칸 | 무엇을 | 실패 이유(예) |
+|---|---|---|
+| ① 선언 | 등록부 선언 항목(`repo`·`revision`·`arch`·`chat_template`·`thinking`·`released`·`license`)이 다 적혔나 | `model_declaration_missing` — 빈 항목을 모두 보이고 적을 곳(config `base_model.models.<이름>`)·확인할 곳(그 절 머리 주석)을 알림 |
+| ② 반입 | `ckpt import`(`kind = base`)가 어댑터로 텍스트 몸통을 꺼내 checkpoint_hf 를 냄 | `arch_not_supported` · `model_files_missing` |
+| ③ 순전파 | ~~eval 이~~ → **ckpt import 가**(§13.3 — eval 은 D2-0389 로 뒤로) 고정 확인 문장 몇 개의 로그 확률을 냄 | 「이 도구 판에서는 이 후보를 쓸 수 없습니다(평가 엔진이 이 체크포인트를 올리지 못함). 다른 후보를 고르거나 개발 안건으로 올립니다(조율자 게시판)」 — 개발자용 원인(어댑터 모델 클래스 불일치)은 로그에 |
+| ④ 왕복 | 저장 → 다시 적재 → ③ 의 로그 확률이 같음(결정 조건) | ③ 과 같은 운영자 문구 — 원인(다시 적재한 값이 다름, 떼어 낸 층이 순전파에 쓰였음 등)은 로그에 |
+| ⑤ 장비 | 전체 파라미터 학습 메모리 식(config `compute.external_gpu` 주석의 식 — 이 칸이 그 식의 읽는 곳)을 **지금 config 장비 값**으로 계산해 들어가나. 세는 매개변수 = **어댑터가 꺼낸 텍스트 몸통**(실제로 학습에 올리는 텐서 — 떼어 낸 시각·음성·다중 토큰 예측 층은 빼고 셈; 설계 범위 결정, 옛 사람 결정 후보 「9B 세는 법」은 D2-0383 ① 로 없어져 상한이 아닌 메모리 계산에만 씀) | 「지금 장비(`compute.gpus` × `gpu_memory_gb`)로는 전체 파라미터 학습이 들어가지 않습니다 — 학습 없이 기준점으로만 쓰려면 이름을 `base_model.candidates` 에서 `baseline.matrix` 로 옮기고, 아니면 장비 값을 바꾼 뒤 다시」 |
+| ⑥ 라이선스 | 등록부 `license` 가 학습 후보로 허용되는 라이선스인가(허용 범위 = config `base_model.training_licenses` — 사람 결정 D2-0388) | 「`<라이선스>` 는 학습 후보로 허용된 라이선스가 아닙니다(허용 범위: config `base_model.training_licenses`). 학습 없이 기준점으로만 쓰려면 이름을 `base_model.candidates` 에서 `baseline.matrix` 로 옮깁니다」 |
+
+- 관문 통과 후보만 eval 로 **우도 정확도·정답 BPB·도메인 BPB·일반 능력 여유**를 재 순위를 냅니다(짧은 CPT 탐침 없음 — D2-0384 B4). 점수 쪽 계약은 eval.md §14.6.
+- 왕복 시험은 **실행 때 도구가 하는 일**입니다(개발 시점 에이전트가 손으로 하는 확인이 아님 — D2-0021). ~~어느 도구·명령이 칸 ①~⑥ 을 묶어 부르는지는 구현 회차가 정함~~ → **§13.1 이 정함**(세 단계 사슬 fetch_models → model_import → model_gate).
+
+### 12.3 구현 항목(구현 회차 — tool-builder · spine-builder · test-engineer 몫, 지금 하지 않음)
+
+1. `tools/ckpt`: 구조 어댑터 표(지금 `qwen3` 를 첫 항목으로 옮김) · 어댑터 접점(구조 표지 확인·텍스트 몸통 꺼내기·모델 클래스·매개변수 셈) · `arch_not_supported` 오류와 recovery · `checkpoint.json` 에 등록부 선언(`arch`·`chat_template`·`thinking`·`released`·`license`)을 싣기 · `[parameters]` 의 `model` 꼴에 선언 항목 더함(`toolspec --write`).
+2. `types.toml` `chat_line`: 「kwargs 닫힌 키 = enable_thinking(bool)」(한 계열의 틀 인자 이름)을 **등록부 `thinking` 선언에서 온 키**로 일반화 — kwargs = {등록부 `off_value`(인자 이름): false}(template_kwarg 일 때) 또는 시스템 표지 문자열을 렌더 규칙 쪽에. 판 올림(chat_line 값이 바뀜). 지금 types.toml 은 손대지 않음 — spine 파일이라 정제 실행 중 캐시 열쇠에 닿을 수 있어 구현 회차에.
+2-1. `types.toml` `checkpoint_hf`: checkpoint.json 키 추가는 **계약 판 올림** — 시험 오라클이 record 문자열을 파싱하므로 fixture 가 함께 바뀜(구현 회차에 한 커밋으로).
+3. `tools/cpt`: init 체크포인트의 선언을 그대로 이어 싣기 — 간선 검사 하나(`checkpoint.declaration_inherited`). (이후) `tools/sft`: `chat_template` 만 from_tokenizer 로 바꿔 싣고 나머지는 이어받음(§12.1 예외). ckpt precheck `model.declared_for_use`·오류 `model_declaration_missing`·`chat_template_missing`.
+4. ~~후보 관문 ①~⑥ 의 실행 자리와 보고 꼴~~ → §13.1·§13.4 가 정함(레시피 단계는 spine `each_model` 뒤 — §13.8).
+5. 시험(CK 판 다음): 가짜 구조 둘(같은 꼴의 작은 fixture — 하나는 어댑터 있음, 하나는 없음)로 ② 통과·`arch_not_supported` 거부 · 텍스트 몸통 꺼내기 뒤 왕복 로그 확률 같음 · 음성 대조 = 어댑터가 떼어 낸 층을 순전파에 넣는 대역 → ④ 가 잡음 · **코드에 계열 이름 분기 없음**(도구 소스에서 `qwen`·`gemma` 같은 계열 문자열을 분기 조건으로 쓰지 않음 — 어댑터 표의 등록 이름만).
+6. tiny-wiring(배선 시험)은 지금 그대로(`arch: qwen3` — 이 등록 이름이 어댑터 표의 첫 항목). 바꾸면 tiny 사슬의 run_key 가 바뀜.
+
+### 12.4 남은 질문(사람 — 구현 전)
+
+- ~~학습 후보로 허용하는 모델 라이선스 범위 — 열린 결정 Q2-147~~ → **닫힘: 사람 결정 D2-0388**(Apache-2.0·MIT·BSD-2/3-Clause). 값은 config `base_model.training_licenses` 한 곳(§13.4 ⑥).
+- **장비 칸의 활성값 여유 몫**(**닫힘 — 사람 결정 D2-0392 ③: 0.10**; 옛: 열린 결정 후보 2026-11-06 보고): config `compute.train_memory_headroom_share`(지금 null → 칸 ⑤ 판단 불가). (가) 0.10(추천: config 주석이 이미 「9B ≈ 144GB 경계」로 본 선과 같고, 조사 B §4.4 의 꺼낸 텍스트 몸통(그 문서 직접 확인)이 그 선 안에 듦) · (나) 0 — 상태만 비교(활성값을 못 봄) · (다) 0.20 — 긴 문맥·큰 어휘에 안전하나 8~9B 후보가 2 × 80GB 장비에서 빠짐.
+
+## 13. 반입 관문 계약 문안 — §12 구체화 (D2-0383 · D2-0384 B4 · D2-0388 · D2-0389 ① · D2-0390, 2026-11-06 — 계약 문안만, 구현 없음)
+
+> 근거: §12(안건) · v1 재사용 점검 `docs/research/2026-11-06_p3-v1-reuse-audit.md` 영역 1·4(판정 「고쳐서」·「참고」·「불가」와 교훈 L1~L6·L13 — 이 절의 v1 출처·줄은 그 문서와 v1 원본을 읽어 확인 ㉠ 2026-11-06) · 조사 B `2026-11-06_p3-eval-harness-baseline-screen.md` §0 ⑧·§4.3·§4.4. 판 1·판 2 행동은 구현 회차 전까지 그대로이고, 겹치는 곳은 이 절이 이깁니다. **판 올림**: `import` 의 소비(영수증)·checkpoint.json 키·새 명령 둘(`fetch`·`gate`)이 바뀌므로 계약 판 3(판 2 와 한 회차에 구현하면 판 2 에 합침 — §12 머리 규칙 그대로). tool.toml·types.toml·코드·시험은 구현 회차에 한 커밋으로. v1 코드는 import 하지 않고 **복사·정리**합니다(D2-0001·0007).
+
+### 13.1 명령 셋과 단계 사슬 — 「명령 하나」가 아니라 「세 단계 사슬」
+
+| 단계(레시피 이름) | 명령 | 하는 일 | 네트워크 | GPU | 산출 |
+|---|---|---|---|---|---|
+| `fetch_models` | `ckpt fetch` | 등록부가 고정한 revision 의 파일을 HF 캐시로 내려받고 파일마다 sha256 을 영수증에 적음 | **이 단계만**(config `compute.network_stages` 에 이미 `fetch_models`) | 없음 | `receipt`: `model_receipt`(새 타입) |
+| `model_import` | `ckpt import` | 칸 ① 선언 · ② 반입(어댑터로 텍스트 몸통 꺼내기) · ③ 순전파 · ④ 왕복을 하고, 통과한 것만 체크포인트로 냄 | 없음(오프라인) | 없음(CPU fp32 — 결정 조건) | `checkpoint`·`tokenizer`(·`chat`) |
+| `model_gate` | `ckpt gate` | 칸 ⑤ 장비 · ⑥ 라이선스를 그때의 config 값으로 계산하고 ①~⑥ 한 줄씩을 관문 기록으로 냄 | 없음 | 없음 | `gate`: `model_gate`(새 타입) |
+
+**사슬로 나눈 이유**(설계 범위 안의 결정): ① 네트워크는 승인한 한 단계에만 둔다(설계 §11 「항상 오프라인, 네트워크 단계만 해제」 — spine 은 단계 이름으로 오프라인 env 를 뺌) ② ⑤⑥ 은 **장비·허용 목록이 바뀌면 다시 계산**해야 하는데, 그것을 `import` 파라미터에 넣으면 장비만 바꿔도 수십 GB 복사가 다시 돎 — `gate` 는 체크포인트를 읽기만 하는 가벼운 명령이라 장비 값이 바뀌면 그 단계만 다시 돎 ③ ③④ 는 **산출물이 옳은지**(조용한 난수 적재 — v1 L1)의 확인이라 `import` 의 실행과 postcheck 에 둠(기준점 모델도 같은 확인을 받음 — 기준점이 난수로 열려도 v1 처럼 아무도 모름) ④ v1 L5 — 칸마다 결과를 남기고 다음 칸·다음 후보로 넘어감: 모델 하나 = run 하나라 한 후보의 실패가 다른 후보를 멈추지 않음.
+
+**사람이 따라 할 명령 순서**(구현 뒤 기준 — 지금은 세 단계가 레시피에 없어 `pmodel run fetch_models` 를 치면 「레시피에 없는 단계」 오류가 납니다, §13.8). 네트워크가 열린 기계를 전제로 합니다 — 폐쇄망에서 다른 기계의 캐시를 옮겨 오는 길은 이 판에 없음(§13.2 의 디스크·큰 파일 대조가 허브 목록을 씀 — 뒤로).
+
+0. **사람 값 먼저**: config `compute.train_memory_headroom_share`(비어 있으면 ⑤ 장비 칸이 「기준 미정」으로 판단 불가 — 값 목록·추천은 그 키 주석, 열린 결정 후보 §12.4)와 `base_model.training_licenses`(D2-0388 값이 들어 있음)를 확인합니다.
+1. **후보 적기 — `config.yaml` 에**: `base_model.models.<이름>` 항목에 `repo`·`revision`·`kind`·`arch`·`chat_template`·`thinking`·`released`·`license` 를 적고 이름을 `base_model.candidates` 에 둡니다. **config.local.yaml 에는 새 이름·새 칸을 적을 수 없음**(그 파일은 config.yaml 에 이미 있는 키만 덮음 — 없는 키는 `config_unknown_key` 로 거부; 지금 등록부에서 선언 칸이 다 있는 자리는 `cross-family-1` 하나). `revision` 은 HF 모델 페이지의 「Files and versions」 → 커밋 기록에서 고른 커밋의 40자리 해시(이름 `main` 이 아님). 값을 어디서 확인하는지는 config 그 절 머리 주석.
+2. config.local.yaml 에 `base_model.fetch_enabled: true`(네트워크 승인 — false 면 spine 이 그 단계를 건너뛰어 사전 점검도 돌지 않음).
+3. `pmodel run fetch_models --precheck-only`(빈 선언·고정 안 된 revision·출력 자리를 **네트워크 없이** 모두 알림) → `pmodel run fetch_models`(받음 — 디스크 여유는 받기 전에 봄) → `pmodel show fetch_models --run <이름>` 으로 **영수증**(받은 파일 목록과 파일마다 sha256 기록 + 사람이 볼 사본 `card/README.md`·`card/LICENSE*`·`card/config.json`)을 봄 → **사람 승인**: `pmodel decide`(라이선스 파일을 보고 승인). 다 받으면 `fetch_enabled` 를 false 로 되돌림(이미 받은 영수증·승인과 4·5 에는 영향 없음 — 다시 받을 때만 다시 켬).
+4. `pmodel run model_import` — **자동**: ③ 순전파·④ 왕복을 통과하면 게이트로 자동 승격(사람 승인 없음). 실패한 후보는 `pmodel status --stage model_import` 가 run(후보 이름)마다 이유를 보임.
+5. `pmodel run model_gate` → `pmodel show model_gate --run <이름>` — 후보마다 칸 ①~⑥(§12.2 표: 선언·반입·순전파·왕복·장비·라이선스)의 통과·탈락 이유. **자동**: 모두 통과하면 승격, 판단 불가(빈 사람 값)면 `pmodel decide` 가 보임 — 값을 적고 5 만 다시. 장비 값을 바꿔도 5 만 다시. **지금은 여기까지** — 통과 후보의 순위 측정(eval)은 D2-0389 로 뒤로 미뤄져 아직 갈 단계가 없음.
+
+**spine 에 필요한 것(spine-builder 회차 — 지금 spine 으로는 위 순서를 「config 만 고쳐서」 할 수 없음)**: 레시피 run 은 이름을 하나씩 적는 정적 목록이라(`recipe.py RUN_KEYS`; 단계 키 `variants`·`seeds` 는 선언만 있고 구현 없음), 후보를 config 에 더해도 run 이 생기지 않음 — D2-0383 ② 「모델은 config 에서 자유롭게」와 맞지 않음. **버린 길**: run 하나가 `base_model.models`·`candidates` 를 통째로 받아 도구 안에서 후보를 도는 꼴 — 한 후보의 실패가 전체를 멈추고(v1 L5), 후보 하나만 더해도 run_key 가 바뀌어 전부 다시 복사하며, 산출 역할이 고정이라 후보마다 체크포인트를 낼 수 없음. 그래서 ⓐ **등록부 이름 펼치기 = 설계 §6.6 `variants` 를 config 목록에서 만드는 장치**(새 개념이 아님 — 갈래 이름 규칙 `<name>.<variant>` 그대로): run 키 `each_model: {list: <config 목록 키>, use: candidate | baseline}` — spine 이 목록의 이름마다 갈래 하나를 만들고(run id·산출물 갈래 이름 = 이름의 `.` 을 `-` 로 바꾼 것, 바꾼 이름이 겹치면 레시피 로드 오류), 파라미터 `model` 에 `base_model.models.<이름>` 항목과 `name`·`use` 를 넣음. 한 단계 안의 여러 목록에 같은 이름이 있으면 run 하나. 펼친 단계가 다른 펼친 단계의 산출을 이름만으로 가리키면 **같은 이름의 갈래**를 읽음. ⓑ **이름 간접 참조**: 주 모델처럼 「config 키에 등록부 이름이 적힌」 자리(`base_model.primary`)에서 그 항목을 파라미터로 넣는 길(`each_model` 의 목록 하나짜리 꼴로 같은 장치). 설계 §5.0.5 ⑫. 그 전까지는 레시피 주석으로만 둠(도구 명령이 없는데 단계를 켜면 레시피 로드가 실패 — 지금 실행 중인 정제를 막지 않게).
+
+### 13.2 `ckpt fetch` — 승인한 네트워크 단계 1회
+
+- **파라미터**: `model`(등록부 항목 + `name`·`use` — spine 이 넣음) · `log_level`(cache_ignore). `enabled_by: base_model.fetch_enabled`(사람 승인 스위치 — 배포 값 false).
+- **규칙**: ① `revision` 은 **40자리 16진 커밋 해시만**(`main` 같은 이름·null → `param_invalid`, recovery 「HF 저장소의 커밋 해시를 적습니다 — 이름은 시간이 지나면 다른 파일을 가리킴」) ② 받는 파일 = 허용 꼴만: `*.safetensors`·`model.safetensors.index.json`·`config.json`·`generation_config.json`·토크나이저 파일(§3 ① 목록)·`chat_template.jinja`·`README.md`·`LICENSE*`·`NOTICE*`. **pickle 가중치(`*.bin`·`*.pt`·`*.pth`·`*.pkl`)와 실행 코드(`*.py`)는 받지 않음** — 저장소에 safetensors 가 없으면 `weights_format_unsupported`(human, 2 — 「이 저장소의 가중치는 열 때 코드가 실행될 수 있는 형식(pickle)뿐이라 받지 않습니다. safetensors 판이 있는 다른 저장소·revision 을 고릅니다」) ③ 받은 뒤 파일마다 sha256 을 다시 세고, 큰 파일(LFS)은 허브가 알려 준 sha256 과 맞대 다르면 `download_corrupt`(environment, 4) ④ `config.json` 에 `auto_map`(저장소 안 코드로 모델을 짓는 꼴)이 있으면 영수증에 `custom_code: true` 를 적음 — import 가 거부(§13.3 — `trust_remote_code` 는 어디서도 켜지 않음) ⑤ 지정 revision 이 이미 캐시에 온전히 있으면 받지 않고 sha256 만 다시 셈(같은 run_key 면 spine 이 재사용 — 「1회」).
+- **산출 `model_receipt`**(새 타입, 권리 내용 없음 — rights evaluate·store 만 allow): `receipt.json` = `{repo, revision, files: [{path, size, sha256, lfs_sha256}], card: {license, license_name, base_model}(README 머리 YAML 의 칸 — 없으면 null), license_files: [{path, sha256}], config: {model_type, architectures, custom_code, text_config_present}, dtype_bytes_total}` + 사람이 보는 사본 `card/README.md`·`card/LICENSE*`·`card/config.json`(작은 파일만). 가중치는 HF 캐시(env `HF_HOME`)에만 — 산출물에 복사하지 않음(import 가 복사).
+- **precheck**: `params.outdated`·`params.schema`·`params.implemented` · `model.declared_for_use`(§12.1 — 빈 선언을 **모두** 알림, `model_declaration_missing`) · `model.revision_pinned` · `env.engine_present`(huggingface_hub) · `output.dir_writable`·`output.by_key` — **precheck 는 네트워크를 쓰지 않음**. 디스크 여유(허브 목록의 크기 합 × 1.1)는 실행 시작 때 내려받기 전에 봄(`insufficient_disk`, environment — 받은 것 없이 멈춤).
+- **postcheck**: types `model_receipt` checks + `receipt.files_recount`(캐시의 그 revision 디렉터리에서 sha256 을 **처음부터 다시** 셈 — 실행이 적은 값을 읽지 않음, v1 L10) · `receipt.no_pickle_no_code` · `receipt.card_copied`.
+- **오류**: 위 셋 + `insufficient_disk`(environment) + `network_unavailable`(environment, 4 — 「네트워크 단계는 fetch_models 뿐입니다. 이 기계에서 허브에 닿는지 확인」).
+- **tool.toml**: 명령별 네트워크 표기 `[commands.fetch].network = true`(다른 명령은 false) — ingest tool.toml 머리 주석이 예고한 꼴. 도구 `__main__` 이 HF_HUB_OFFLINE 을 강제하는 판 1 규칙(§10 ④)은 `fetch` 에서만 풀고, 나머지 명령은 그대로.
+
+### 13.3 `ckpt import`(판 다음) — 텍스트 몸통·③ 순전파·④ 왕복
+
+**소비**: `kind = base | instruct` 는 `receipt: art://ckpt/<영수증>@approved`(승인한 영수증) — precheck `model.receipt_matches` 두 갈래: ⓐ 캐시에 `snapshots/<revision>/` 디렉터리가 **정확히 그 revision 으로** 없으면 `model_files_missing`(§6 — 다른 스냅숏으로 대체하지 않음, v1 L6 `s07_screen/run.py:236-238`·`chat_vector_check.py:22-27` 의 「가장 최근 스냅숏」 대체 결함) ⓑ 디렉터리는 있는데 영수증의 파일이 빠졌거나 sha256 이 다르면 `model_files_changed`(human, 2 — 「승인한 영수증 뒤에 캐시 파일이 바뀌었거나 빠졌습니다. config.local.yaml 의 base_model.fetch_enabled 를 true 로 켜고 fetch_models 를 다시 돌려 새 영수증을 승인합니다」). 영수증 `custom_code: true` → `arch_not_supported`. `random_init`(tiny-wiring)은 지금처럼 소비 없음.
+
+**구조 어댑터 표**(도구 안 등록 이름 → 어댑터, 설계 §6.6 「코드 참조 금지」): 어댑터 하나 = `{name, model_types, text_config_key, text_class, reference_class, rename, drop}` —
+
+| 칸 | 뜻 |
+|---|---|
+| `model_types` | 받는 `config.json` 의 `model_type` 값(구조 표지). 등록부 `arch` 의 어댑터가 받는 값이 아니면 `arch_declaration_mismatch`(human, 2 — 「등록부 arch 는 `<값>` 인데 고정한 revision 의 config.json(`pmodel show fetch_models --run <이름>` 의 card/config.json)의 model_type 은 `<model_type>` 입니다. 그 구조의 어댑터가 있으면(받는 구조: `<어댑터 표 이름 목록>`) arch 를 그 이름으로 고치고, 없으면 이 도구 판에서는 쓸 수 없습니다 — 다른 후보를 고릅니다」) |
+| `text_config_key` | 합성 설정(이미지-텍스트 등)에서 텍스트 설정이 있는 자리(null = 설정 전체가 텍스트) |
+| `text_class` · `reference_class` | 텍스트 몸통을 올릴 클래스 · 원 스냅숏을 통째로 올릴 클래스(③-a 대조용). 엔진 모듈 안 지연 import 이름 |
+| `rename` | 텐서 이름 접두 바꾸기 목록(예 `model.language_model.` → `model.`) — v1 L1 의 「접두 불일치로 키 겹침 0 → 오류 없이 난수」를 막는 자리 |
+| `drop` | 떼어 낼 텐서 이름 꼴(시각·음성 인코더, 다중 토큰 예측 층 등) — 텍스트 학습에 쓰지 않는 것 |
+
+첫 항목 `qwen3`(지금 `ARCHS` 를 옮김: model_types `["qwen3"]`, text = reference = `Qwen3ForCausalLM`, rename·drop 없음). 다른 구조(이미지-텍스트 체크포인트·선형 주의 층이 섞인 구조 — 조사 B §0 ⑧ 의 후보들)는 **어댑터를 더하는 개발 안건**이고, 어댑터가 없으면 `arch_not_supported`(§12.1). 코드는 계열 이름으로 분기하지 않음(v1 `tools/harness/model.py:160` 의 `model_type.startswith("gemma4")` 분기는 가져오지 않음 — 그 자리를 어댑터 표가 대신함).
+
+**텍스트 몸통 꺼내기**(가중치를 쓰기 전, torch 없이): 스냅숏 safetensors **머리만** 읽어(앞 8바이트 = 머리 길이(리틀엔디언 u64), 그다음 JSON 머리 — v1 `tools/chat_vector_check.py:29-45` `shapes_local` 을 고쳐서: 파일 목록은 `model.safetensors.index.json` 의 `weight_map` 이 정본이고 디렉터리 glob 결과와 같아야 함 · 머리 길이 상한 검사 · `__metadata__` 건너뜀 · 모양과 함께 `dtype` 도 읽음) 텐서 이름을 **남김 ⊎ 떼어 냄** 으로 정확히 나눔 — 떼어 낸 이름은 모두 `drop` 꼴에 맞고, 남긴 이름에 `rename` 을 적용한 집합 = `text_class` 를 meta 장치로 지어 얻은 기대 키 집합(남는 키·빠진 키 0). 다르면 쓰기 전에 `model_roundtrip_failed`. 그다음 남긴 텐서만 bf16 그대로 `model/` 에 sharded safetensors 로, 텍스트 설정을 `model/config.json` 으로.
+
+**매개변수 셈**(머리에서 — torch 없이, 상한 판정이 아님): `params_total`(스냅숏 전체) · `params_text`(남긴 텐서의 원소 수 합 — **저장 텐서** 기준: 층별 임베딩 같은 조회표 포함, 묶인 임베딩은 한 번만. 조사 v1 1-7 「메모리는 저장 매개변수를 따름」) · `params_dropped` · 묶음별(임베딩·출력층·몸통) — §13.4 ⑤ 의 입력.
+
+**BOS 규칙(계열 무관)**: 접두 = 토크나이저로 **빈 문자열**을 특수 토큰 포함으로 인코딩한 id 목록(v1 `tools/harness/model.py:170-173` 의 규칙을 고쳐서 — 같은 파일의 계열 분기는 버림). 확인 문장 앞에 **한 번만** 붙이고 점수에서는 접두와 첫 토큰을 뺌(v1 같은 파일 `:203-211`). audit `bos: {prefix_ids, add_bos_token(토크나이저 설정 값), conflict}` — 설정은 BOS 를 붙인다는데 접두가 비었거나 그 반대면 `conflict: true`(알림 — v1 L2: 지시판 토크나이저가 BOS 를 붙이지 않은 사례).
+
+**③ 순전파 · ④ 왕복**(실행과 postcheck 둘 다 — postcheck 는 실행이 적은 값을 읽지 않고 산출물과 원 스냅숏을 **다시 올려** 셈, v1 L10):
+- 확인 문장 = 도구 상수 `FORWARD_PROBES_V1`(한국어 일반 문장 셋 · 영어 둘 · 숫자 섞인 서술 하나 — **원천 발췌·시험 문항 없음**, 문장당 수십 토큰). 결정 조건: CPU · fp32(저장 dtype 에서 올림) · `torch.use_deterministic_algorithms(True)` · 스레드 수 도구 상수 · 문장마다 배치 1 · 채움 없음. 메모리: 모델 fp32 크기 × 2 남짓을 차례로(동시에 올리지 않음) — precheck `env.memory`(부족하면 `insufficient_memory`, environment).
+- **③-a 참조 대조**: 원 스냅숏을 `reference_class` 로 올림(적재 보고 `output_loading_info`: **빠진 키 0**, 남는 키 ⊆ `drop` 꼴) → 토큰별 로그 확률 L_ref. 꺼낸 몸통을 `text_class` 로 올림(적재 보고 **빠진 키·남는 키·모양 불일치 모두 0**) → L_text. `max|L_ref − L_text| ≤ TOL_REF`(도구 상수 — 출발값 1e-3 nats, 구현 회차가 qwen3 fixture·첫 실제 모델로 실측해 고정하고 이 절에 적음; 가중치가 틀리면 차이는 nats 단위라 갈림).
+- **④ 왕복**: `model/` 을 새로 올린 L_reload 가 L_text 와 **비트까지 같음**(같은 클래스·같은 결정 조건).
+- **기준 손실 범위**: 확인 문장의 토큰당 평균 음의 로그 확률(접두·첫 토큰 제외) ÷ ln(어휘 크기 = 임베딩 행 수 — 설정 이름이 아니라 텐서에서, v1 1-4) **< 0.8**(도구 상수). 난수 적재는 균일 분포 근처나 그보다 나쁨(v1 실측 ㉡ 조사 1-6: 난수 14.4·균일 12.48·정상 5.72 — 그 문서 직접 확인). `random_init` 은 이 칸·③-a 를 하지 않고 ④ 만.
+- 실패 → 산출물 없음, 오류 `model_roundtrip_failed`(human, 2) — recovery: 「이 도구 판에서는 이 후보를 쓸 수 없습니다(체크포인트를 올렸을 때 원래 모델과 같은 답을 내지 못함). 다른 후보를 고르거나, 저장소 이슈로 이 구조를 올립니다 — 원인은 `<run 디렉터리>/logs` 에」(§12.2 ③ 의 「조율자 게시판」은 외부 기관에 없어 이 문구로), 개발자용 원인(빠진 키 목록 앞 20개·최대 차이·손실 비율)은 로그와 `precheck.json`/postcheck 보고에.
+
+**checkpoint.json 더함**: `declaration: {arch, chat_template, thinking, released, license}`(§12.1) · `source: {repo, revision, receipt}`(영수증 content_id) · `text_body: {adapter, params_total, params_text, params_dropped, dropped_patterns, renamed}` · `bos` · `roundtrip: {probes: "fwd-1", tol_ref, max_ref_diff, reload_exact, nll_ratio}`. types `checkpoint_hf` record 키 추가 = 계약 판 올림(§12.3 2-1 — 시험 오라클이 record 문자열을 파싱).
+
+**measures 더함**: `ckpt.params_total`·`ckpt.params_text`·`ckpt.params_dropped`·`ckpt.max_ref_diff`·`ckpt.reload_exact`·`ckpt.nll_ratio`·`ckpt.load_missing_keys`·`ckpt.load_unexpected_keys`(둘 다 0 이어야 통과 — 기록은 수로). gates.toml(구현 회차): `model_import.roundtrip`(measure `ckpt.reload_exact`, `==` true, structural, blocking) — 통과하면 자동 승격되어 `model_gate` 가 `@approved` 로 읽음.
+
+### 13.4 `ckpt gate` — 칸 ⑤ 장비 · ⑥ 라이선스와 관문 기록
+
+- **소비**: `checkpoint`(위 import 산출 `@approved`) · `receipt`(같은 이름의 영수증 `@approved` — 모델 카드 라이선스). **파라미터**(params_from_config): `equipment: {gpus ← compute.gpus, gpu_memory_gb ← compute.gpu_memory_gb, headroom_share ← compute.train_memory_headroom_share}` · `optimizer_memory_saving ← compute.optimizer_memory_saving` · `allowed_licenses ← base_model.training_licenses` · `model`·`use`(spine 이 넣음 — `use = candidate` 만 받음, 기준점은 이 단계를 거치지 않음).
+- **칸 기록**(후보마다 `gate.json` 한 벌, 칸마다 `{cell, ok: true | false | null, reason, values}` — null = 「기준 미정·잴 수 없음」이며 실패와 구분, v1 L5): ① 선언 · ② 반입 · ③ 순전파 · ④ 왕복 은 체크포인트의 `declaration`·`text_body`·`roundtrip` 을 옮김(import 가 통과시킨 것만 여기 오므로 ok = true — 실패한 후보는 import run 의 실패 기록이 그 칸의 이유).
+- **⑤ 장비**(**식의 정본은 이 칸** — config `compute.external_gpu` 주석·`train_memory_headroom_share` 주석은 여기를 가리킴; 식이 판정하고 카드 한 장·옵티마이저 없는 실측으로 판정하지 않음, v1 L4 · `s07_screen/run.py:597-726` 은 판정용 불가): 학습 상태 = `params_text × 16 바이트`(16비트 가중치·기울기 2+2 + FP32 마스터 4 + Adam 두 상태 8 — `optimizer_memory_saving = none` 일 때; 다른 값이면 `param_value_not_implemented`) · 용량 = `gpus × gpu_memory_gb × (1 − headroom_share)`(단위는 config 의 GB 를 10⁹ 바이트로 — 실제 카드보다 작게 잡히는 보수 쪽). 상태 ≤ 용량 → ok. `headroom_share` 가 null → ok = null, reason 「기준 미정 — config compute.train_memory_headroom_share」. values = `{state_gb, capacity_gb, margin_gb}`. **실측은 보조**: 실측을 하는 명령(뒤로)이 생겨도 OOM 은 오류로 멈추지 않고 「측정 결과」로 기록하며(v1 L5 — 같은 OOM 을 한 곳은 기록, 다른 곳은 예외로 멈춰 앞서 잰 값을 잃음), 판정은 식이 함.
+- **⑥ 라이선스**: 읽는 곳은 **체크포인트의 `declaration.license`**(반입한 그 선언 — 파라미터 `model` 은 이름·용도만 씀; 두 값이 다르면 `param_invalid` 「등록부 선언이 반입 뒤에 바뀌었습니다 — model_import 부터 다시」). 그 값(SPDX 이름 **하나** — `OR`·`AND`·`WITH` 식이면 ok = false, reason 「라이선스 식은 사람 확인 — 단일 이름으로 적거나 이 후보를 뺌」)를 대소문자 무시로 `allowed_licenses` 와 대조 · 그리고 **모델 카드와 대조**(판정자는 원천이 적어 둔 필드 먼저 — 영수증 `card.license`; 허브 표기 `apache-2.0`·`mit`·`bsd-3-clause` 는 대소문자 무시로 SPDX 와 같고, `other` 는 허용 목록 밖): 다르면 ok = false 「등록부 선언(`<값>`)과 고정한 revision 의 모델 카드(`<값>`)가 다릅니다 — 카드를 확인해 선언을 고칩니다」; 카드가 `other` 이거나 SPDX 밖 표기면 선언을 고쳐도 통과할 수 없으므로 문구를 갈라 「모델 카드의 라이선스가 허용 목록 밖입니다 — 학습 후보로 쓸 수 없습니다. 기준점으로만 쓰려면 이름을 `base_model.candidates` 에서 `baseline.matrix` 로 옮깁니다」, 카드에 칸이 없으면 선언으로 판정하고 reason 에 「카드에 라이선스 칸 없음」(알림).
+- **판정**: measure `ckpt.gate_pass` = 모든 칸 ok 이면 true, 하나라도 false 면 false, false 없이 null 이 있으면 null. gates.toml(구현 회차): `model_gate.pass`(`==` true, structural, blocking) — null 은 spine 의 「미측정」(INDETERMINATE)으로 사람에게. 탈락 후보의 다음 길(운영자 문구 — §12.2 표 그대로): ⑤⑥ 실패면 「학습 없이 기준점으로만 쓰려면 이름을 `base_model.candidates` 에서 `baseline.matrix` 로 옮깁니다」.
+- **measures**: `ckpt.gate_pass`·`ckpt.train_state_gb`·`ckpt.train_capacity_gb`·`ckpt.license_allowed`·`ckpt.license_card_matches`. 오류: `param_invalid`·`param_value_not_implemented`·`input_missing`. postcheck: types `model_gate` checks + `gate.recompute`(gate.json 의 ⑤⑥ 을 체크포인트·영수증·파라미터에서 **다른 함수로 다시** 계산해 같음).
+
+### 13.5 후보 선별(screen) 설계 — v1 영역 4 반영(D2-0390)
+
+- **순서 = 이진 관문 먼저**(v1 s07 설계 §2 「실패하면 그 후보 경로가 통째로 사라진다」 — 참고 4-1): `model_gate` 를 통과한 후보만 순위 측정. 순위 측정(우도 정확도·정답 BPB·도메인 BPB·일반 능력 여유 — eval.md §14.6)은 eval 2판이 D2-0389 로 뒤로 갔으므로 계약은 그때. 지금 정해 두는 **측정 조건 통제**(참고 4-2 — 그 회차의 수용 시험 재료): 후보 사이 같은 최대 길이 · 잘림이 하나라도 있으면 그 과제 점수 무효(점수가 아니라 위반) · base 는 우도 형식, 지시판은 생성 형식 — 섞지 않음 · few-shot 예시 동결 · revision 고정 · 렌더는 등록부 선언대로.
+- **토크나이저가 다른 후보**(참고 4-4 — v1 SP08 §6.1~6.2: 작은 어휘 쪽 id 는 큰 쪽 표에서도 유효해 **조용히** 돌아감): 후보 비교의 도메인 BPB 는 후보마다 **자기 토크나이저**로 재고 분모는 바이트, 표본은 글자 수로 자름(토큰 수로 자르지 않음). 한 후보의 토크나이저로 만든 id 를 다른 후보에 먹이는 경로를 두지 않음(tokenizer_line 간선 검사 — 설계 §6.4).
+- **결과표 꼴**(참고 4-9): 후보마다 한 줄 = 관문 ①~⑥ 의 ok/이유 → 통과 후보의 점수와 묶음 bootstrap 구간 → 순위 안정성(상위 집합에 드는 비율). **사람 선정 기록이 완료 조건**(v1 L13 — 선정이 끝내 기록되지 않음): 상위 2~3 고르기는 `pmodel decide` 로 장부에 남고, `base_model.primary` 를 적는 일까지가 screen 의 끝.
+- **쓰지 않음(불가)**: 짧은 전체 CPT 비교 파일럿(v1 s08 `cpt_pilot.py`·`run_arm` — D2-0384 B4, v1 비용의 대부분이고 결론에 이르지 못함) · 에이전트 대리·서빙 처리량(s07 `b4_agent_proxy`·`b5_serving` — 배포 비교층 없음 D2-0204, 실행 때 에이전트 없음 D2-0021) · chat vector 관문(s07 `b1_chatvector` — 관문 ①~⑥ 밖; 키·모양 대조 생각만 §13.3 머리 읽기로) · 생각 모드 관찰 E1~E5(기준점은 생각 끔 B1) · 카드 한 장·옵티마이저 없는 학습 가능성 실측 판정(§13.4 ⑤) · 환경 변수로 GPU 측정을 켜는 스위치(`DSM_S07_LOAD_MODELS` — v2 는 설정 파일·레시피 run) · 생성 서버에 계열 인자 이름을 박은 클라이언트(`tools/harness/generation.py:66-162` — 네트워크·외부 API, 렌더는 등록부 선언).
+
+### 13.6 수용 시험(CK 판 다음)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| CK-10 | fixture 캐시(가짜 HF 꼴 — 지정 revision 디렉터리 하나)와 그 캐시로 만든 **승인된 영수증 fixture**(네트워크 없음)로 import 가 그 revision 만 읽음 | 지정 revision 은 없고 다른 revision 만 있는 캐시 → `model_files_missing`(가장 최근 스냅숏으로 대체하는 대역이면 통과해 버림 → 시험이 잡음 — v1 L6) · 영수증과 sha256 이 다른 파일 하나 → `model_files_changed` |
+| CK-11 | 작은 가짜 「이미지-텍스트」 구조 fixture(텍스트 텐서가 `model.language_model.*` 접두, 시각 텐서 따로)와 그 어댑터(rename·drop) → 남김 ⊎ 떼어 냄 정확, 적재 보고 0·0·0, ③-a 차이 ≤ TOL_REF, ④ 비트 같음, 손실 비율 < 0.8. **fixture 가중치는 난수가 아니라** 시험 준비에서 `FORWARD_PROBES_V1` 을 CPU 로 고정 시드·고정 걸음만큼 외우게 학습한 작은 모델(정상 적재면 손실이 낮음 — 난수 fixture 로는 정상 경우도 손실 칸에서 실패) | **rename 을 뺀 어댑터 대역** → 적재 보고의 빠진 키 ≠ 0 으로 먼저 `model_roundtrip_failed` · 같은 fixture 의 가중치를 난수로 바꾼 대역(키는 맞음) → 손실 비율 ≥ 0.8 로 잡힘(v1 L1 의 「오류 없이 난수」를 두 길로) |
+| CK-12 | 떼어 낸 층을 순전파에 쓰는 대역 구조 → ③-a 차이가 커서 실패 | — (CK-11 과 짝) |
+| CK-13 | 머리 읽기 매개변수 셈 = torch 로 올린 매개변수 수(fixture 셋 — 묶인 임베딩·안 묶인 출력층·조회표 층) | index.json 에 없는 shard 파일을 둔 대역 → 목록 불일치 오류 |
+| CK-14 | BOS: 빈 문자열이 접두를 내는 토크나이저와 내지 않는 토크나이저 fixture — 접두 한 번, 점수에서 접두·첫 토큰 제외 | 접두를 확인 문장마다 두 번 붙이는 대역 → 기록 id 와 달라 잡힘 |
+| CK-15 | fetch: 허용 꼴만 받음 · sha256 재셈 · pickle 만 있는 저장소 → `weights_format_unsupported` · `auto_map` 있음 → 영수증 표시 후 import `arch_not_supported` · 네트워크는 fetch 명령에서만(다른 명령은 pytest-socket 으로 접근 0) | 받은 파일 하나를 바꾼 캐시 → import precheck `model_files_changed` |
+| CK-16 | gate ⑤: 시험용 장비 값(gpus 2·gpu_memory_gb 80·headroom 0.10 — fixture 값이며 config 값이 아님)에서 params_text 8.0e9 → 통과, 9.5e9 → 탈락, headroom null → ok null(판단 불가) · 장비 값만 바꾸면 gate 만 다시 돌고 import run_key 는 같음 | headroom 을 import 파라미터에 넣은 대역 → import run_key 가 바뀌어 잡힘 |
+| CK-17 | gate ⑥: Apache-2.0 + 카드 apache-2.0 → 통과 · LicenseRef-x → 탈락 · 선언 MIT·카드 apache-2.0 → 탈락 · `Apache-2.0 OR MIT` → 탈락(사람 확인) · 카드 칸 없음 → 선언으로 판정 + 알림 | — |
+| CK-18 | 도구 소스에 계열 이름 분기 없음(§12.3 5 — `qwen`·`gemma`·`llama` 등을 분기 조건 문자열로 쓰지 않음, 어댑터 표의 등록 이름만) | 분기를 하나 넣은 사본 → 정적 시험 실패 |
+| CK-19 | postcheck 독립성: 실행이 기록한 L_text·state_gb 를 일부러 틀리게 쓴 산출물 → postcheck(다시 올려 셈)가 잡음(v1 L10 — 자기 인증 금지) | — |
+
+### 13.7 구현 지시 — v1 에서 가져올 것(읽기만, 복사·정리)
+
+| v1 출처(줄) | 가져올 것 | 고칠 점 |
+|---|---|---|
+| `dsm/tools/chat_vector_check.py:29-45` `shapes_local` | safetensors 머리 읽기(8바이트 길이 + JSON) | 파일 목록 = index.json `weight_map`(glob 와 대조) · dtype 도 읽음 · 머리 길이 상한 · 같은 파일 `local_snapshot`(:22-27)의 최신 스냅숏 대체는 **가져오지 않음** · 원격 `shapes()`·`vocab()` 은 불가 |
+| `dsm/tools/harness/model.py:170-173`·`:203-211` | BOS 접두 = 빈 문자열 인코딩, 접두·첫 토큰 점수 제외 | `:160` 계열 분기 버림 → 어댑터 표 · 후보마다 순전파를 따로 하는 구조는 쓰지 않음(확인 문장만) |
+| `dsm/pipeline/stages/s07_screen/run.py:227-269` `_hf_snapshot`·`_has_weights`·`availability` | 캐시에서 스냅숏·가중치·토크나이저 유무와 「미획득」 사유 | `:236-238` 대체 제거 → 정확 일치만 · `*.bin` 을 가중치로 치지 않음 |
+| `dsm/pipeline/stages/s07_screen/run.py:643-668` `_vocab_size` | 어휘 크기를 실제 임베딩 행 수로(원칙) | 규칙만 — 코드는 머리 읽기 결과에서 |
+| `dsm/research/2026-10-01_gemma4_base_eligibility.md` §2.1·§3.1~3.4·§4.4 | 함정 목록(접두 불일치 → 난수, BOS, 저장 대 활성 매개변수) | 시험 CK-11·CK-14·⑤ 의 셈 기준으로만 — 수치는 옮기지 않음 |
+| `dsm/tools/b0_fertility.py` | fertility(글자/토큰) | §11.1 `fertility = full` 회차에 입력을 `clean_text_jsonl` 표본으로 — 이번 범위 밖 |
+| 쓰지 않음 | `s07_screen/run.py:597-726`(카드 한 장 실측 판정) · `tools/harness/generation.py:66-162`(계열 인자 하드코딩·외부 API) · `contracts/models.yaml` 의 `thinking.control`(한 계열 인자 이름) | — |
+
+### 13.8 영향받는 선언·구현 항목(구현 회차 — 지금 하지 않음)
+
+- `tools/ckpt`: 명령 `fetch`·`gate`, import 의 영수증 소비·어댑터 표·몸통 꺼내기·③④·BOS·measures, `[commands.fetch].network`, `[parameters]`(`toolspec --write`), 오류 `weights_format_unsupported`·`download_corrupt`·`insufficient_disk`·`network_unavailable`·`model_files_changed`·`arch_declaration_mismatch`·`model_roundtrip_failed`·`insufficient_memory`(+ §12 의 `arch_not_supported`·`model_declaration_missing`·`chat_template_missing`).
+- types.toml: 새 타입 `model_receipt`·`model_gate`, `checkpoint_hf` record 키(판 올림 — fixture 함께).
+- recipe.yaml: 단계 `fetch_models`·`model_import`·`model_gate`(spine `each_model` 뒤 — 지금은 주석으로도 넣지 않음: 문법이 아직 없음). gates.toml: `model_import.roundtrip`·`model_gate.pass`(도구 measure 가 생긴 뒤 — 폐포 검사).
+- spine: §13.1 ⓐⓑ(설계 §5.0.5 ⑫) · 명령별 network 표기 읽기.
+- config: `base_model.training_licenses`(D2-0388 값)·`base_model.fetch_enabled`(false)·`compute.train_memory_headroom_share`(null — 사람 값) — 2026-11-06 자리 둠(`test_p1_close_te.py` 선언 집합 포함, 읽는 run 없음).

@@ -29,6 +29,11 @@ cache_ignore = ["log_level", "num_workers", "max_rss_mb", "full_run_approval"]
 protocol = 1
 approval_param = "full_run_approval"   # 「표본 먼저」(prep.md §17.2 4·7): 레시피가 이 파라미터를 실은 run 만 spine 이 전체 실행 승인 대기로 봄(값 null → 사람 입력 필요). 도구 쪽 판정은 precheck params.full_run_approved
 
+[compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0376): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. D2-0376 은 더하기만 —
+#   새 파라미터 gate_fail_drop_min_docs 는 레시피가 싣는 run 에서만 쓰이고(법령 4·kci_md 는 싣지 않음 → params 불변) 문서 출력 바이트는 바꾸지 않음(전체 실행 postcheck 멈춤 문턱만).
+#   D2-0380 의 subset_keep_rate 도 같음 — 싣는 4 run(아직 산출 없음)에서만 쓰이고, 빈 HTML 표 고침은 그 표에서 오류로 멈추던 문서만 바꿈(완료 산출엔 그런 문서 없음).
+compatible_from = 2
+
 [source]
 include = ["tools/prep/src"]
 
@@ -182,9 +187,11 @@ min_chars = { type = "int", required = false, nullable = true, minimum = 1, doc 
 source_rules = { type = "object", required = false, nullable = true, doc = "모든 원천의 규칙(config clean.source_rules) — cross" }
 shard_docs = { type = "int", required = false, nullable = true, minimum = 1, doc = "출력 샤드당 문서 수(config clean.shard_docs) — 바꾸면 산출 id 가 바뀜" }
 max_rss_mb = { type = "int", required = false, nullable = true, minimum = 1, doc = "메모리 상한(MB, 자원 — cache_ignore): 넘어도 실패하지 않고 경고(config clean.max_rss_mb)" }
+gate_fail_drop_min_docs = { type = "int", required = false, nullable = true, minimum = 0, doc = "게이트로 뺀 문서 상한의 최소 문서 수 — 상한 = max(비율 × 입력, 이 값)(D2-0376, config clean.gate_fail_drop_min_docs; 없으면 비율만)" }
 full_run_approval = { type = "string", required = false, nullable = true, pattern = "^D2-\\d{4}@[0-9a-f]{12}$", doc = "표본 없는 전체 실행 승인 `D2-NNNN@<표본 id 12자>`(cache_ignore·run.approval_param, config clean.full_run_approval.<run>)" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: 단위 열쇠 해시 순 앞 N 단위(공통 §A3·prep.md §9)" }
 sample_risk = { type = "object", required = false, nullable = true, doc = "무작위 표본 외 위험 모양 문서 최대20개 추가(config clean.sample_risk); limit 없는 전체에는 선택을 줄이지 않음" }
+subset_keep_rate = { type = "float", required = false, nullable = true, doc = "큰 일반 원천 전체 실행의 부분집합 — 단위 열쇠 해시 순위가 이 비율(0 초과 1 이하) 아래인 단위만 정제(결정적·표본과 같은 해시). 없으면 전체(D2-0380, config clean.subset_keep_rate_by_run.<run>) — clean" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "진행 줄의 자세함(cache_ignore)" }
 num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore" }
 
@@ -257,6 +264,7 @@ names = [
   "prep.qa_hygiene_records",        # {char, symbol, jamo, markup, space, missing_answer, link_list, unpaired_title, code_damage, hygiene_fail, mask_tag, by_source{}} — 학습 QA 기록 위생 표시 수
   "prep.labeler_instruction_records",  # 라벨러 작성 지침으로 표시한 QA 기록 수
   "prep.ad_repeated_lines_docs",    # 원천 안 문서 사이 반복 줄 분포(웹 원천)
+  "prep.subset",                    # {keep_rate, docs_seen, docs_kept, units_seen, units_kept, registry_units_forced} — 큰 일반 원천 부분집합(subset_keep_rate)의 셈: 입력 문서·단위 수와 남긴 수(남긴 문서 수 = 장부 in, 표본 실행은 그 안에서 고름)·보존 문서 때문에 비율과 무관하게 남긴 단위 수. 이 이름은 부분집합을 켠 clean 에만 있음(끄면 키가 없음 — 0·null 과 다름)
   "prep.sample",                    # {limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, risk?, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행
   "prep.extrapolated_full",         # {basis{by, ratio, inherited}, wall_seconds, peak_rss_mb, memory_rule, base_rss_mb, fixed_seconds?, fixed_rss_mb?} — 전체 실행 예상(공통 §A3). null = 전체 실행 또는 외삽 불가
   "prep.wall_seconds",              # 실행 시간(초) — 산출물 정체성 밖
