@@ -34,6 +34,7 @@ DESIGN_TABLES = {
 EXTRA_TABLES = {
     "adapters",  # ingest: 레시피에는 등록된 이름만(§6.6 코드 참조 금지) — 이름 목록의 정본
     "compat",  # 산출물 호환(ingest.md §20, D2-0271): `compatible_from` 하나 — 더하기만인 판에서만 낮게 적고, 증거는 그 도구의 회귀 시험
+    "commands",  # 명령별 network 선언(D2-0391 ④, spine `spec._network_commands`): `[commands.<명령>] network = true | false` 하나만, 명령 이름은 [tool].commands 안
 }
 REQUIRED_TOOL_KEYS = (
     "name",
@@ -83,6 +84,21 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
                 p.append(f"[compat].compatible_from 은 1 이상의 정수(지금 {v!r})")
             elif isinstance(cv, int) and not isinstance(cv, bool) and v > cv:
                 p.append(f"[compat].compatible_from({v}) 이 [tool].contract_version({cv}) 보다 큼")
+    if "commands" in doc:
+        cm = doc["commands"]
+        if not isinstance(cm, dict):
+            p.append(
+                f"[commands] 는 명령마다 표(`[commands.<명령>] network = true | false`): {cm!r}"
+            )
+        else:
+            known = t.get("commands") if isinstance(t.get("commands"), list) else []
+            for name, v in cm.items():
+                if name not in known:
+                    p.append(f"[commands.{name}] 가 [tool].commands({known})에 없음")
+                if not (
+                    isinstance(v, dict) and set(v) == {"network"} and isinstance(v["network"], bool)
+                ):
+                    p.append(f"[commands.{name}] 는 network = true | false 하나만 받음: {v!r}")
     for k in REQUIRED_TOOL_KEYS:
         if k not in t:
             p.append(f"[tool].{k} 없음")

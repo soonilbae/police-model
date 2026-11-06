@@ -157,11 +157,11 @@ def test_ck_02_deterministic_and_seed(first, tmp_path) -> None:
 
 
 def test_ck_03_kind_and_revision(tmp_path) -> None:
-    """CK-03: kind = base → param_value_not_implemented, tokenizer.revision = null → param_invalid(둘 다 끝 코드 2, manifest 없음)."""
+    """CK-03(판 2·3 갱신): kind = base 는 구현됨 — 선언·영수증 없이 열면 model_declaration_missing, tokenizer.revision = null → param_invalid(둘 다 끝 코드 2, manifest 없음)."""
     m = json.loads(json.dumps(V.TINY_MODEL))
     m["kind"] = "base"
     r = _run(tmp_path / "base", m)
-    assert r.rc == 2 and "param_value_not_implemented" in r.failure_errors(), r.brief()
+    assert r.rc == 2 and "model_declaration_missing" in r.failure_errors(), r.brief()
     m = json.loads(json.dumps(V.TINY_MODEL))
     m["tokenizer"]["revision"] = None
     r2 = _run(tmp_path / "norev", m)

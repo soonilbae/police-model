@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+"""구조 어댑터 표 — 등록부 `arch` 이름 → 어댑터(docs/tools/ckpt.md §12.1·§13.3, 설계 §6.6 「코드 참조 금지」).
+
+어댑터 하나 = {name, model_types, text_config_key, text_class, reference_class, rename, drop}.
+도구 코드는 **계열 이름(모델 회사·시리즈)으로 분기하지 않는다** — 구조는 이 표의 등록 이름으로만 고른다. 다른 구조(이미지-텍스트
+체크포인트·선형 주의 층이 섞인 구조)는 어댑터를 더하는 개발 안건이고, 어댑터가 없으면 `arch_not_supported` 로 실행 전에 거부한다.
+이 모듈은 torch·transformers 를 부르지 않는다(클래스는 이름 문자열 — 엔진 모듈이 늦게 찾음).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Adapter:
+    #: 등록 이름(등록부 `arch` 가 이 이름을 적음)
+    name: str
+    #: 받는 `config.json` 의 `model_type` 값(구조 표지)
+    model_types: tuple[str, ...]
+    #: 합성 설정(이미지-텍스트 등)에서 텍스트 설정이 있는 자리(None = 설정 전체가 텍스트)
+    text_config_key: str | None
+    #: 텍스트 몸통을 올릴 클래스 이름(엔진 모듈이 늦게 찾음)
+    text_class: str
+    #: 원 스냅숏을 통째로 올릴 클래스 이름(③-a 참조 대조용)
+    reference_class: str
+    #: 텐서 이름 접두 바꾸기 [(원 접두, 새 접두)] — 첫 번째로 맞는 항목만. 접두 불일치로 키 겹침 0 → 오류 없이 난수 적재를 막는 자리(v1 L1)
+    rename: tuple[tuple[str, str], ...] = ()
+    #: 떼어 낼 텐서 이름 꼴(정규식, 이름 앞에서부터 맞춤) — 텍스트 학습에 쓰지 않는 부분(시각·음성 인코더, 다중 토큰 예측 층 등)
+    drop: tuple[str, ...] = ()
+
+    def is_dropped(self, tensor_name: str) -> bool:
+        return any(re.match(p, tensor_name) for p in self.drop)
+
+    def renamed(self, tensor_name: str) -> str:
+        for old, new in self.rename:
+            if tensor_name.startswith(old):
+                return new + tensor_name[len(old) :]
+        return tensor_name
+
+    def to_record(self) -> dict[str, object]:
+        return {
+            "adapter": self.name,
+            "dropped_patterns": list(self.drop),
+            "renamed": [list(r) for r in self.rename],
+        }
+
+
+#: 첫 항목 qwen3(판 1 의 구조 표를 옮김) — 텍스트 전용 구조라 rename·drop 없음. 다른 구조는 아래 표에 더한다.
+#: 둘째 항목 qwen3_5 — 이미지-텍스트 합성 설정(config `text_config`, 텍스트 설정 model_type = qwen3_5_text)이고 텍스트 텐서가 `model.language_model.*`,
+#:   시각 인코더가 `model.visual.*`, 다중 토큰 예측 층이 `mtp.*`, 출력층 `lm_head.weight` 가 따로(묶이지 않음). 일부 층이 fp32 라 dtype 이 섞임.
+#:   ㉠ 2026-11-06 이 기계 HF 캐시의 Qwen/Qwen3.5-9B 스냅숏(c20223623576)에서 머리·config 를 읽고 import 를 끝까지 돌려 확인 — 텍스트 몸통 8,953,803,264(전체 9,653,104,368 −
+#:   떼어 낸 699,301,104), ③-a 최대 차이 0.0·④ 비트 같음·기준 손실 비율 0.17. 같은 구조의 다른 저장소(예 -Base)도 첫 내려받기 때 같은 관문(③④)을 받는다.
+ADAPTERS: dict[str, Adapter] = {
+    "qwen3": Adapter(
+        name="qwen3",
+        model_types=("qwen3",),
+        text_config_key=None,
+        text_class="Qwen3ForCausalLM",
+        reference_class="Qwen3ForCausalLM",
+    ),
+    "qwen3_5": Adapter(
+        name="qwen3_5",
+        model_types=("qwen3_5",),
+        text_config_key="text_config",
+        text_class="Qwen3_5ForCausalLM",
+        reference_class="Qwen3_5ForConditionalGeneration",
+        rename=(("model.language_model.", "model."),),
+        drop=(r"model\.visual\.", r"mtp\."),
+    ),
+}
+
+
+def names() -> list[str]:
+    return sorted(ADAPTERS)
+
+
+def get(arch: str | None) -> Adapter | None:
+    return ADAPTERS.get(arch) if isinstance(arch, str) else None
