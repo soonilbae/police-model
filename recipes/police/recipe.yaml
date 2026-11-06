@@ -2225,7 +2225,7 @@ stages:
           results: track-tiny-easy
 
   # ══ 단계 3 — 모델 반입 사슬(ckpt fetch → import → gate)과 사전 등록(verdict oc → prereg) — 사람 결정 D2-0383·D2-0384·D2-0390·D2-0391·D2-0392, 연결 D2-0395 ══
-  # 흐름 파일에는 넣지 않았습니다(흐름은 단계 카탈로그에서 필요한 것만 고르는 것 — D2-0221. 어느 흐름에 넣을지는 사람 몫).
+  # 흐름 research 의 단계 목록(flows/research.yaml uses)에 넣었습니다 — pmodel decide·show 가 흐름에 든 단계만 훑으므로 영수증 승인·사전 등록 서명이 뜨게(D2-0395).
   # 모델 목록은 config 에서 옵니다: 후보 = base_model.candidates, 기준점 = baseline.matrix, 항목 = base_model.models.<이름>(등록부).
   # `each_model`(spine 이 로드 때 펼침)이 이름마다 run 하나를 만듭니다 — run 이름·산출물 갈래 = 등록부 이름의 `.` 을 `-` 로 바꾼 것(예: qwen3.5-9b-base → qwen3-5-9b-base).
   #   한 이름이 두 목록에 다 있으면 run 하나(후보로 셈). 펼친 단계가 다른 펼친 단계의 산출을 이름만으로 가리키면 같은 이름의 갈래를 읽음.
@@ -2290,13 +2290,14 @@ stages:
   # ── 1차 사전 등록(verdict — docs/tools/verdict.md): 작동특성 표 → 사전 등록 문서. 값은 모두 config(stop_rule·holdout·bench·eval·experiments·cpt·base_model) 한 곳에서 옵니다 ──
   # 보존 ID 목록: verdict 는 연구용(purpose = study)이면서 판 v0.1 이상만 받는데(precheck 가 input_invalid 로 거부), 지금 승인된 연구용 목록은 모두 판 v0 입니다(id-registry-study-v0·id-registry-eval-v0).
   #   아래 참조(id-registry-study-v0)는 자리표시일 뿐입니다 — 학습 쪽 보존 원천의 목록이라 판정 과제의 원천과 계보도 다릅니다. P3 의 pbench holdout 이 v0.1 을 내면(D2-0294) 두 단계의 참조를 그 산출물 이름으로 바꿉니다.
-  #   그때까지 이 두 단계는 `pmodel status --stage prereg_oc` 에서 「실행 가능」으로 보이지만 실행하면 위 사유로 멈춥니다(기본 status 의 다음 명령에도 오름 — 계약 질문).
+  #   그때까지 이 두 단계는 꺼 둡니다(config stop_rule.prereg_enabled = false — 사람이 v0.1 참조를 바꾼 뒤 켬). 켜도 v0 목록이면 위 사유로 멈춥니다.
   # 판정(judge — 단계 pilot_verdict)은 아직 레시피에 없습니다: 점수 입력(문항 단위 점수 기록)을 내는 평가 판이 없고, 판정 시험을 여는 단계·안전장치 게이트 배치는 pilot 계약 회차 몫(verdict.md §5 ⓑ).
   prereg_oc:
     tool: verdict
     command: oc
     runs:
       - id: v1
+        enabled_by: stop_rule.prereg_enabled   # 꺼짐(배포 값 false) — 보존 목록 v0.1 이 나온 뒤 사람이 켬
         consumes:
           holdout_ids: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
@@ -2334,6 +2335,7 @@ stages:
     command: prereg
     runs:
       - id: v1
+        enabled_by: stop_rule.prereg_enabled
         consumes:
           holdout_ids: "art://pbench/id-registry-study-v0@approved"
           oc: "art://verdict/prereg-oc-v1@approved"

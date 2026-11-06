@@ -130,7 +130,7 @@
 | 쓰지 않음 | 불가(2-5·2-7·2-11) | McNemar 단독 주 검정 · 점 추정 문턱 · (v1 에 사전 등록 틀 없음 — 새로 씀) |
 | v2 `scripts/research/stop_rule_oc_v3.py` | 출발점 | 시나리오 꼴만 — ρ 환산·시스템 비교·정규 근사 단독은 버림 |
 
-- **영향받는 곳(구현 회차)**: 새 도구 `tools/verdict`(자리가 정해진 뒤 — §10 ①) · types.toml 새 타입 셋 · eval 다음 판(문항 단위 점수 기록·`bootstrap_ci` 를 `stats.py` 사본으로) · pbench(표본 감사 표집·Wilson 을 사본으로 — pbench.md §18.11) · spine(§5 빈틈 ⓐ) · gates.toml(pilot 게이트 배치 — §5 ⓑ 와 함께 pilot 계약 회차) · recipe.yaml(단계 `prereg_oc`·`prereg` — **연결됨 2026-11-06, D2-0395**. `pilot_verdict`(judge)는 점수 입력을 내는 평가 판이 없고 판정 시험을 여는 단계 배치가 pilot 계약 회차 몫이라 아직 레시피에 없음. 보존 ID 목록 입력은 지금 승인된 연구용 `id-registry-study-v0`(판 v0)를 가리켜 두었으나 이 도구는 v0.1 이상만 받음 — P3 `pbench holdout` 이 v0.1 을 내면 참조를 그 산출 이름으로 바꿈).
+- **영향받는 곳(구현 회차)**: 새 도구 `tools/verdict`(자리가 정해진 뒤 — §10 ①) · types.toml 새 타입 셋 · eval 다음 판(문항 단위 점수 기록·`bootstrap_ci` 를 `stats.py` 사본으로) · pbench(표본 감사 표집·Wilson 을 사본으로 — pbench.md §18.11) · spine(§5 빈틈 ⓐ) · gates.toml(pilot 게이트 배치 — §5 ⓑ 와 함께 pilot 계약 회차) · recipe.yaml(단계 `prereg_oc`·`prereg` — **연결됨 2026-11-06, D2-0395**. `pilot_verdict`(judge)는 점수 입력을 내는 평가 판이 없고 판정 시험을 여는 단계 배치가 pilot 계약 회차 몫이라 아직 레시피에 없음. 보존 ID 목록 입력은 지금 승인된 연구용 `id-registry-study-v0`(판 v0)를 가리켜 두었으나 이 도구는 v0.1 이상만 받음 — P3 `pbench holdout` 이 v0.1 을 내면 참조를 그 산출 이름으로 바꾼 뒤 사람이 켬: 두 단계는 config `stop_rule.prereg_enabled`(배포 값 false)로 꺼져 있고 연구 흐름 단계 목록에는 들어 있음(서명 승인 경로 — D2-0395)).
 
 ## 10. 사람이 정할 것(열린 결정 후보 — 번호는 조율자가 `docs/decisions/open.md` 에 등록)
 

@@ -20,5 +20,10 @@ uses:
   - tiny_mix
   - tiny_cpt
   - tiny_track
+  - fetch_models
+  - model_import
+  - model_gate
+  - prereg_oc
+  - prereg
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]
 overrides: {}

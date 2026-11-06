@@ -11,6 +11,9 @@ stop_rule:
   preregistration: [p3_end, before_p7_5]   # 사전 등록 두 번(사람 결정 D2-0116 ⑧ — D2-0015·D2-0096 ⑥ 절차 보완): p3_end = 1차(시험 ID·분할·판정식·파일럿 크기 식),
                                #   before_p7_5 = 2차(혼합 manifest·예산·학습률·짧은 SFT 셋·probe 선택 규칙 결과 — 별표 포함 비율 선택 규칙 포함, D2-0117 ③). 등록 뒤에는 그 항목을 바꾸지 않음.
                                #   ★ 지금 읽는 도구 없음(사람이 서명하는 절차 — 계획·상태 보고에 씀)
+  prereg_enabled: false        # 1차 사전 등록 단계(레시피 prereg_oc·prereg — verdict) 켜기 스위치(배포 값 false — fetch_enabled 와 같은 꼴). 사람이 config.local.yaml 에 true 로 적을 때만 그 단계가 돎.
+                               #   켜는 때: 보존 ID 목록 판 v0.1(P3 의 pbench holdout 이 냄)이 나와 레시피 두 단계의 입력 참조를 그 산출물로 바꾼 **뒤**. 지금 승인된 연구용 목록은 모두 판 v0 라 켜도 사전 점검에서 멈춤.
+                               #   읽는 쪽: 레시피 prereg_oc·prereg 의 enabled_by(D2-0395) — 켜기 키일 뿐 판정식 값이 아님. 사전 등록 서명(pmodel decide)은 켠 뒤에 뜸.
   min_cpt_gain_pp: 5           # 본 실행에서 기대하는 최소 이득(%p). 사람 결정 +5. 근거 D2-0015
   pilot_shows_fraction: null   # 사람 결정 D2-0128(2026-10-22): **환산하지 않음**(옛 0.6, D2-0036 — 근거 없는 가정). 판정은 judgement_basis 대로 관측 학습 곡선으로
   judgement_basis: learning_curve   # 판정 근거. learning_curve = experiments.learning_curve_checkpoints 의 각 지점에서 같은 짧은 SFT·개발 평가 → 마지막 지점의 B1 − B0(파일럿 관측 이득)과 지점별 추세로 판정 — 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서, 지점별 추세는 개발 평가(main)에서 잼(조율자 D2-0165 ⑯). 초반 지점만으로 판정하지 않음(안정성 격차, Guo et al. ACL 2025). D2-0128
