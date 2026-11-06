@@ -4,10 +4,10 @@
 stop_rule:
   pilot_fraction: 0.30         # **폐기**(사람 결정 D2-0096 ③ — 「본 실행의 25~35%」 정의를 버림, Q2-073 닫힘). 파일럿 규모의 정본은 아래 pilot_tokens·pilot_budget_share. 값은 그대로 두며 읽는 도구도 없음 — 다음 설정 정리 때 키를 지움(옛 근거 D2-0015)
   pilot_tokens: 500000000      # 파일럿 CPT 규모의 **하한** = 0.5B 토큰. 파일럿 = max(pilot_tokens, cpt.budget_tokens × pilot_budget_share)(사람 결정 D2-0102 ② — D2-0096 ③ 의 「절대량 0.5B 고정」을 바꿈; 본 예산이 2B 를 넘으면 25% 쪽이 커짐).
-                               #   cpt.budget_tokens 가 미정(null)인 동안은 이 하한이 파일럿 규모. 데이터 순서 시드는 아래 pilot_seeds = 2. ★ 지금 읽는 도구 없음(P7.5 pilot 레시피가 읽음 — 식은 그 레시피가 계산)
-  pilot_budget_share: 0.25     # 파일럿 = max(pilot_tokens, cpt.budget_tokens × 이 값). 사람 결정 D2-0102 ②. (옛 주석의 「ρ 0.6 유지」는 D2-0128 ① 로 폐지 — 아래 pilot_shows_fraction: null). ★ 지금 읽는 도구 없음
+                               #   cpt.budget_tokens 가 미정(null)인 동안은 이 하한이 파일럿 규모. 데이터 순서 시드는 아래 pilot_seeds = 2. 읽는 쪽: verdict prereg(사전 등록의 「파일럿 크기 식」 칸에 값을 적음 — 레시피 단계 prereg_oc·prereg, D2-0395). 식으로 파일럿 규모를 계산해 학습을 돌리는 pilot 레시피는 아직 없음
+  pilot_budget_share: 0.25     # 파일럿 = max(pilot_tokens, cpt.budget_tokens × 이 값). 사람 결정 D2-0102 ②. (옛 주석의 「ρ 0.6 유지」는 D2-0128 ① 로 폐지 — 아래 pilot_shows_fraction: null). 읽는 쪽: verdict prereg(위와 같음)
   pilot_share_alert_max: 0.35  # 실제 파일럿 비율(파일럿 토큰 ÷ 본 예산)을 판정 기록에 적고, 이 값을 넘으면 판정 **전에** 사람에게 알림(advisory — 판정을 막지 않음).
-                               #   식은 그대로(D2-0116 ⑭ — 알림만 더함, D2-0117 ⑪). 하한 0.5B 가 앞서는 작은 예산(본 예산 < 약 1.43B)에서 넘음. ★ 지금 읽는 도구 없음(P7.5 pilot 레시피)
+                               #   식은 그대로(D2-0116 ⑭ — 알림만 더함, D2-0117 ⑪). 하한 0.5B 가 앞서는 작은 예산(본 예산 < 약 1.43B)에서 넘음. 읽는 쪽: verdict prereg(사전 등록의 비율 알림 칸). 실제 비율을 재어 알리는 pilot 레시피는 아직 없음
   preregistration: [p3_end, before_p7_5]   # 사전 등록 두 번(사람 결정 D2-0116 ⑧ — D2-0015·D2-0096 ⑥ 절차 보완): p3_end = 1차(시험 ID·분할·판정식·파일럿 크기 식),
                                #   before_p7_5 = 2차(혼합 manifest·예산·학습률·짧은 SFT 셋·probe 선택 규칙 결과 — 별표 포함 비율 선택 규칙 포함, D2-0117 ③). 등록 뒤에는 그 항목을 바꾸지 않음.
                                #   ★ 지금 읽는 도구 없음(사람이 서명하는 절차 — 계획·상태 보고에 씀)
@@ -21,28 +21,28 @@ stop_rule:
   g1_tasks: [polqa, issue_polarity, statute_article]   # G1(도메인 이득) 시험 구성 = 경찰시험 기출 1,000 + **지문 없는** 사람 저작 채점형 2과제(115 쟁점 극성·법령 QA 조문번호, 각 1,000). 사람 결정 D2-0102 ①(D2-0096 ① 의 3과제를 바꿈 — 행정문서 MRC 는 아래 g1_aux_tasks 로).
                                #   [D2-0125] issue_polarity·statute_article 은 「원천 지식 습득」 시험(판결·법령 원문은 CPT 에 있음) — 주장 범위는 학습한 원천 지식의 회상·적용. 「보지 않은 사건」은 시점 분리 판례로 따로
                                #   대안: 사람 시간이 더 모자라면 [polqa, statute_article](과제 1개 — 법령 QA 우선). 표본 감사 오류율 > 10% 과제는 진단용으로 강등(최소 기출 + 1과제).
-                               #   이름은 이 설정의 과제 이름(pbench·eval 계약을 지을 때 그대로 씀). ★ 지금 읽는 도구 없음(pbench·eval 미작성)
+                               #   이름은 이 설정의 과제 이름(pbench·eval 계약을 지을 때 그대로 씀). 읽는 쪽: verdict(oc·prereg — 판정 과제 목록). 과제 이름을 쓰는 pbench·eval 쪽은 아직 미작성
   trend_rule: ci_slope_positive   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 중단 조건 「지점별 추세가 양(+)이 아님」의 정의
                                #   (judgement_basis: learning_curve · pilot_gain_threshold_pp 와 함께 쓰는 둘째 조건 — 사람 결정 D2-0128 ②, 정의는 정해진 적 없음).
                                #   값: ci_slope_positive(추천 — 학습 곡선 지점별 B1 − B0 을 토큰 비율에 회귀한 기울기의 묶음 bootstrap 95% 구간 하한 > 0 일 때만 「양」 — 추세가 확실할 때만 중단을 막음)
                                #       · point_slope_positive(기울기 점 추정 > 0 이면 「양」 — 잡음에도 중단이 자주 막힘) · last_step_positive(마지막 두 지점 차 > 0).
                                #       last_step_positive 는 지점 하나의 잡음에 판정이 흔들림.
                                #   「지점」 = experiments.learning_curve_checkpoints 의 학습 곡선 측정 지점(파일럿 CPT 토큰 대비 비율). 바꿀 때는 config.local.yaml 에 stop_rule.trend_rule: <값>.
-                               #   null 이면 1차 사전 등록(P3 말)을 만들지 않음(판정식이 비어 있음 — docs/tools/verdict.md §4) — 그 전에 정해야 함. ★ 지금 읽는 도구 없음(verdict — 구현 회차)
+                               #   null 이면 1차 사전 등록(P3 말)을 만들지 않음(판정식이 비어 있음 — docs/tools/verdict.md §4) — 그 전에 정해야 함. 읽는 쪽: verdict(oc·prereg — 레시피 단계 prereg_oc·prereg, D2-0395)
   g1_aux_tasks: [admin_doc_mrc]   # G1 합산에 넣지 않는 main 보조 과제 — 같은 시험 회차에 함께 재서 보고만(판정 밖). 행정문서 MRC 독해: 폐쇄형/지문형 짝 측정, 「답 없음」 문항의 기권 감시. 사람 결정 D2-0102 ①. ★ 지금 읽는 도구 없음
   g1_any_task_negative: worsened   # G1 의 어느 과제든 B1 − B0 의 95% CI 상한 < 0 이면 **악화(WORSE)** 로 따로 판정·기록(사람 결정 D2-0128 — 옛 값 indeterminate, D2-0102 ①). 행동은 계속·방향 전환을 내지 않고 기본 행동(stop_rule.indeterminate_default)으로 가되, 판정 기록과 보고에는 「판단 불가」와 구별해 「악화」로 적음. 값: worsened | indeterminate | off
-                               #   중단(NO-GO)은 이미 본 CPT 를 줄이는 쪽이라 그대로 [해석 D2-0109 ①]. 작동특성은 1차 사전 등록 때 등록 검정 코드로 다시 냄(D2-0128 ②). ★ 지금 읽는 도구 없음
-  g1_task_weight: equal        # G1 합산의 과제별 가중. 사람 결정 D2-0096 ①: equal(과제별 동일 가중). 오염 탐침 양성 과제도 가중은 그대로 — 민감도 보고(holdout.contamination_probe_policy, D2-0128). 대안: by_items(문항 수 비례). ★ 지금 읽는 도구 없음
+                               #   중단(NO-GO)은 이미 본 CPT 를 줄이는 쪽이라 그대로 [해석 D2-0109 ①]. 작동특성은 1차 사전 등록 때 등록 검정 코드로 다시 냄(D2-0128 ②). 읽는 쪽: verdict
+  g1_task_weight: equal        # G1 합산의 과제별 가중. 사람 결정 D2-0096 ①: equal(과제별 동일 가중). 오염 탐침 양성 과제도 가중은 그대로 — 민감도 보고(holdout.contamination_probe_policy, D2-0128). 대안: by_items(문항 수 비례). 읽는 쪽: verdict
   g3_caseqa: advisory          # G3 사건기록(CaseQA) 시스템 조건의 기본 경로(공식 Instruct 와의 시스템 비교는 사람 결정 D2-0205·D2-0207 ⑦ 로 참고로만 — Q2-119 ② 닫힘). 사람 결정 D2-0096 ②: advisory(참고 — 판정은 G1·G2, 결론 문장에 「참고」). 검수 문항이 caseqa_gate_min 을 채우면 **다음 판정 주기**부터 gate 로 승격.
-                               #   값: advisory | gate. ★ 지금 읽는 도구 없음
-  indeterminate_default: reduced_cpt_1b   # 사람 결정 D2-0209 ①(2026-10-24, Q2-119 ③): 판단 불가 시 본 CPT 를 약 1B 로 줄여 진행만 — RAFT 동시 시작·검색 개선 전환은 뺌(RAG 비교층이 없어짐). 옛 값 reduced_cpt_1b_plus_raft. 판단 불가 시 기본 행동. 근거 D2-0015. ※ RAFT 는 검색 지문을 전제한 미세조정 — 기본 행동은 D2-0209로 확정되어 Q2-119는 닫힘. 판정 기록은 판단 불가=효과 불명·NO-GO=효과 없음으로 구분(D2-0214 ⑥). raft: RAFT = 검색 지문과 방해 문서를 함께 주고 근거를 인용해 답하게 하는 미세조정. 「생성 없는」 = 모델로 새 문항·답을 만들지 않고 사람 저작 QA(115·016·뉴스 MRC 지문형) + 원천 지문 + 검색 방해 문서로 구성(D2-0094 ②) — 데이터를 만드는 단계는 derive·mix 계약에서 정함. ★ 지금 이 값을 읽는 도구 없음(synth 보류와 무관)
+                               #   값: advisory | gate. 읽는 쪽: verdict(사전 등록의 판정식 칸에 적음 — 사건기록 평가를 재는 쪽은 아직 없음)
+  indeterminate_default: reduced_cpt_1b   # 사람 결정 D2-0209 ①(2026-10-24, Q2-119 ③): 판단 불가 시 본 CPT 를 약 1B 로 줄여 진행만 — RAFT 동시 시작·검색 개선 전환은 뺌(RAG 비교층이 없어짐). 옛 값 reduced_cpt_1b_plus_raft. 판단 불가 시 기본 행동. 근거 D2-0015. ※ RAFT 는 검색 지문을 전제한 미세조정 — 기본 행동은 D2-0209로 확정되어 Q2-119는 닫힘. 판정 기록은 판단 불가=효과 불명·NO-GO=효과 없음으로 구분(D2-0214 ⑥). raft: RAFT = 검색 지문과 방해 문서를 함께 주고 근거를 인용해 답하게 하는 미세조정. 「생성 없는」 = 모델로 새 문항·답을 만들지 않고 사람 저작 QA(115·016·뉴스 MRC 지문형) + 원천 지문 + 검색 방해 문서로 구성(D2-0094 ②) — 데이터를 만드는 단계는 derive·mix 계약에서 정함. 읽는 쪽: verdict(사전 등록의 판정식 칸에 값을 적음 — 이 기본 행동을 실제로 따라 돌리는 단계는 아직 없음. synth 보류와 무관)
   forgetting_limits: {bundle_avg_pp: 2, single_task_pp: 4, longctx_bpb_rel_pct: 3, overrefusal_pp: 3}   # 안전장치(CI 하한 기준). 근거 D2-0036
                                #   overrefusal_pp(과잉 거절률 증가 ≤ 3%p)가 재는 것은 safety.overrefusal — 생성형에 적용, 보기 선택형·신뢰성 벤치 ans3 선택률은 함께 보고(사람 결정 D2-0099 ⑤). 값은 그대로
   replay_bump_on_violation: 0.10   # 안전장치 위반 시 replay 를 올리는 폭(1회). 근거 D2-0036
 
 # ───────────────────────────────── 11a. 대조 실험(연구 설계) ─────────────────
 # 사람 결정 D2-0127(2026-10-22): 대조 실험의 설정은 이 절에서 켜고 끔. 기본값은 연구 계획(docs/plan/research-plan.md §4)의 추천.
-# 읽는 쪽: pilot·cpt·sft·eval(갈래 실행·평가 칸). ★ 지금 읽는 도구 없음. 강화학습 대조는 rl.control_arms.
+# 읽는 쪽: pilot·cpt·sft·eval(갈래 실행·평가 칸). 갈래를 돌리는 도구는 아직 없음(단 learning_curve_checkpoints 는 verdict prereg 가 사전 등록의 학습 곡선 지점 칸에 읽음 — D2-0395). 강화학습 대조는 rl.control_arms.
 experiments:
   arms:                        # 학습·평가 갈래(이름은 연구 계획 §4 의 기호)
     instruct_reference: true   # A0 — primary 의 instruct_pair 를 닫힌 책(·근거 제공 진단)으로 잼. 닫힌 책 기준점(학습 없음). A1(Instruct+RAG)은 사람 결정 D2-0204 로 삭제

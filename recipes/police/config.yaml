@@ -28,7 +28,7 @@ compute:
   train_memory_headroom_share: 0.10   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 전체 파라미터 학습 메모리 식에서 활성값·조각 여유로 남겨 두는 몫(0 이상 1 미만 — 바꿀 때는 config.local.yaml 에 같은 키로).
                                #   후보 관문 ⑤ 장비 칸이 읽음 — 식의 정본은 docs/tools/ckpt.md §13.4 ⑤(학습 상태가 장비 용량에서 이 몫을 뺀 것 안에 들면 통과).
                                #   null 이면 그 칸은 「기준 미정」(판단 불가 — 후보를 통과시키지도 떨어뜨리지도 않음). 대안 0(상태만 비교 — 활성값을 못 봄) · 0.20(긴 문맥·큰 어휘에 안전, 8~9B 가 지금 장비에서 빠짐).
-                               #   ★ 지금 읽는 도구 없음(ckpt gate — 구현 회차)
+                               #   읽는 쪽: ckpt gate(레시피 단계 model_gate — 파라미터 headroom_share, D2-0395)
   gpu_sharing: dedicated   # [사람 결정 D2-0171(2026-10-23): 다른 vLLM 서비스를 내림 — 이 과제 전용] 이 서버 GPU 를 다른 서비스와 나누는 방식. 값: dedicated(지금 — 이 과제 전용, Q2-108 닫힘) | exclusive_window(옛 값 — 사람 결정 D2-0162 ①: 다른 vLLM 서비스가 두 장 각 약 72.5GB 를 쓰던 때,
                                #   학습·생성(GPU 를 쓰는 단계)은 그 서비스를 내린 창에서만 돌렸음)
                                #   (옛 값일 때) GPU 없는 단계(PDF 변환의 GPU 없는 등급 — convert.pdf_tier, 수집·정제·파생)는 창 밖에서도 돔.
@@ -367,10 +367,10 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         doc_sep_token: "<|endoftext|>"   # 사전학습 문서 끝에 붙이는 구분 토큰(대화 끝 토큰 <|im_end|> 이 아님 — 사전학습 문서 구분 관행, D2-0189 ⑩). 읽는 쪽: ckpt(audit doc_sep_id) → mix·cpt
   training_licenses: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause]   # 학습 후보로 받는 모델 라이선스(SPDX 이름 — 대소문자 무시로 대조). 사람 결정 D2-0388(Q2-147 (가) — 허용 라이선스만).
                                #   자체 약관(표기 의무·규모 조건)·연구·교육 한정은 넣지 않음. 기준점(baseline.matrix)은 학습하지 않으므로 이 목록과 무관.
-                               #   읽는 쪽: ckpt gate ⑥ 라이선스 칸(docs/tools/ckpt.md §13.4). ★ 지금 읽는 도구 없음(구현 회차)
+                               #   읽는 쪽: ckpt gate ⑥ 라이선스 칸(docs/tools/ckpt.md §13.4 — 레시피 단계 model_gate 가 파라미터 allowed_licenses 로 넘김, D2-0395)
   fetch_enabled: false         # 모델 내려받기(네트워크 단계 fetch_models — compute.network_stages) 승인 스위치. 사람이 config.local.yaml 에 true 로 적을 때만 그 단계가 돎(배포 값 false).
                                #   내려받는 것 = 등록부에 revision(40자리 커밋 해시)이 고정된 이름만, 가중치는 safetensors 만(실행 코드·pickle 파일 받지 않음). 받은 파일 목록·라이선스는 pmodel decide 로 승인한 뒤에만 반입에 씀.
-                               #   같은 revision 은 한 번만 받음(다시 돌려도 재사용). docs/tools/ckpt.md §13.2. ★ 지금 읽는 도구 없음(ckpt fetch — 구현 회차)
+                               #   같은 revision 은 한 번만 받음(다시 돌려도 재사용). docs/tools/ckpt.md §13.2. 읽는 쪽: 레시피 단계 fetch_models 의 켜기 키(D2-0395) — 켜는 것은 사람 몫
   candidates: [qwen3.5-9b-base, qwen3-8b-base, qwen3-4b-base, korean-strong-1, cross-family-1]   # screen → 상위 2~3 → select(models 의 이름 — 등록부를 가리킴). 재조사는 Q2-007. 지금 이름들은 예시 자리
                                #   ~~학습 후보는 9B 이하만(D2-0147 ③), 12B 이상은 기준점으로만(D2-0162 ⑧)~~ → D2-0383 ①②: 크기·계열 고정 없음. screen 은 **관문 먼저**(D2-0384 B4·설계 방향 10 — 칸 목록·번호의 정본 docs/tools/ckpt.md §12.2 표 + 실행 계약 §13):
                                #   등록부 선언 · 반입 왕복 시험(등록부 arch 의 어댑터로; 지원 안 하는 구조는 이유와 함께 거부) · 설정된 장비(compute.gpus·gpu_memory_gb)로 전체 파라미터 학습 가능
