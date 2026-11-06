@@ -1,13 +1,17 @@
 # pmodel-ckpt
 
-체크포인트 가져오기(`import`) — 판 1 은 **무작위 초기화 tiny 모델**만(가중치를 내려받지 않음). 등록부 항목(config `base_model.models.<이름>`) 하나로
-토크나이저 산출물(`tokenizer_line`)과 체크포인트(`checkpoint_hf`)를 냅니다. 계약·근거: [`docs/tools/ckpt.md`](../../docs/tools/ckpt.md), 공통 규약 [`docs/design/vertical-slice.md`](../../docs/design/vertical-slice.md).
+체크포인트 반입 관문 — 세 단계 사슬 **`fetch` → `import` → `gate`**(계약 [`docs/tools/ckpt.md`](../../docs/tools/ckpt.md) §13, 구현 기록 §14).
 
-- **환경**: train-hf 이미지 인터프리터(`envs/train-hf/bin/python` — 정본 `containers/train-hf`). workspace 환경(torch 없음)에서 돌리면 시작 전에 `engine_missing` 으로 멈춥니다.
-- **토크나이저 파일**은 이 기계 HF 캐시에 이미 있는 스냅숏에서만 읽습니다(오프라인 강제, revision 고정). 없으면 `model_files_missing`.
+- `fetch` — 등록부가 고정한 **40자리 커밋 해시** revision 의 파일(safetensors·config·토크나이저·모델 카드·라이선스)만 HF 캐시로 받고 파일마다 sha256 영수증(`model_receipt`)을 냄. pickle 가중치·실행 코드는 받지 않음. **네트워크를 쓰는 유일한 명령**(`[commands.fetch] network = true`).
+- `import` — 오프라인. 무작위 초기화(`kind = random_init`, 배선 시험) 또는 승인한 영수증의 가중치(`base`·`instruct`)를 등록부 `arch` 의 **구조 어댑터**로 텍스트 몸통만 꺼내(`adapters.py`) ③ 순전파 대조·④ 왕복(저장 → 다시 적재가 비트까지 같음)·기준 손실 범위를 통과한 것만 `tokenizer_line`·`checkpoint_hf` 로 냄(CPU).
+- `gate` — 칸 ⑤ 장비(저장 매개변수 × 16 바이트 ≤ gpus × 한 장 메모리 × (1 − 여유 몫))·⑥ 라이선스(등록부 선언 ↔ 허용 목록 ↔ 모델 카드)를 지금 config 값으로 계산해 `gate.json`(칸마다 true·false·null 과 이유)을 냄. torch 없이 돎.
+
+- **환경**: train-hf 이미지 인터프리터(`envs/train-hf/bin/python` — 정본 `containers/train-hf`). `fetch`·`gate` 는 torch 가 없어도 돌지만 `import` 는 workspace 환경에서 시작 전에 `engine_missing` 으로 멈춥니다.
+- **토크나이저·가중치 파일**은 이 기계 HF 캐시의 **정확히 그 revision** 스냅숏에서만 읽습니다(다른 스냅숏으로 대체하지 않음, 오프라인 강제). 없으면 `model_files_missing`, 영수증과 sha256 이 다르면 `model_files_changed`.
+- 새 구조를 받으려면 `adapters.py` 표에 어댑터를 더합니다(계열 이름으로 분기하는 코드는 시험이 막음).
 
 ```bash
-# spine 이 띄우는 꼴(도구 단독 실행도 같음). params.json = {bundle_version, params, origin, recipe, outputs{tokenizer, checkpoint}}
+# spine 이 띄우는 꼴(도구 단독 실행도 같음). params.json = {bundle_version, params, origin, recipe, outputs{역할: 이름}} — 명령마다 fetch: receipt · import: tokenizer·checkpoint · gate: gate
 PYTHONPATH=tools/ckpt/src envs/train-hf/bin/python -m pmodel_ckpt import --params params.json --out output --run-dir output/_dev_runs/ckpt.import
 PYTHONPATH=tools/ckpt/src envs/train-hf/bin/python -m pmodel_ckpt import ... --precheck-only   # 시작 전 검사만(status.json 안 씀)
 PYTHONPATH=tools/ckpt/src envs/train-hf/bin/python -m pmodel_ckpt postcheck output/ckpt/<이름>/<id12>   # 산출물 단독 재검사

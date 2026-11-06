@@ -35,3 +35,4 @@
 - [project-pbench-v4-study-registry.md](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 11분 4GB·옛 params 해시 보존·duty_precedent 어휘 시험 충돌
 - [project-pbench-v4-contract-fix-round.md](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공유라 argv 로 이름 전달·status 차이 원인 가리기·params_hash None 버림·TE 변이 앵커 줄 보존
 - [project-pdf2md-v3-digits.md](project-pdf2md-v3-digits.md) — pdf2md 판 3 digits: 산출·입력 역할 이름 충돌(md_in)·tool.toml 주석의 [compat] 글자·승인-소스지문 결합·글자층 정의
+- [project-ckpt-v2-gate-chain.md](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충돌 4곳(exit 1·2·postcheck 범위·역할 이름·optional 산출)·외우게 학습한 fixture·공유 scratchpad 함정
