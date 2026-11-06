@@ -40,7 +40,8 @@ OWNER_STAGES = {
     "clean.yaml": ["clean", "clean_cross"],
     "mix.yaml": ["tiny_mix"],
     "cpt.yaml": ["tiny_cpt"],
-    "eval.yaml": ["tiny_baseline", "tiny_track"],
+    # fetch_models·model_import = baseline.matrix(기준점 목록)를 each_model 로 읽어 run 을 펼침(단계 3, D2-0395) — 이 파일의 값이 소유 단계
+    "eval.yaml": ["tiny_baseline", "tiny_track", "fetch_models", "model_import"],
 }
 # 대상 쌍(앞 → 뒤)
 LATER = {
@@ -150,12 +151,34 @@ def graph(repo):
 
 
 @pytest.fixture(scope="module")
+def model_lists(repo):
+    return each_model_lists(
+        yaml.safe_load((repo / "recipes" / "police" / "recipe.yaml").read_text(encoding="utf-8"))
+    )
+
+
+@pytest.fixture(scope="module")
 def baseline(repo):
     return plan_dump(repo)
 
 
-def perturb(v):
-    """값의 꼴을 지키며 바꾼다(문자열 + 표지, 수 +1, 참거짓 뒤집기, 문자열 목록 + 원소, 매핑은 재귀)."""
+def each_model_lists(recipe: dict) -> frozenset[str]:
+    """레시피의 each_model 이 가리키는 config 목록 경로(예: base_model.candidates). 값이 모델 등록부의 이름이라 임의 원소를 붙이면 로드가 거부한다."""
+    return frozenset(
+        r["each_model"]["list"]
+        for sd in recipe["stages"].values()
+        for r in sd.get("runs") or []
+        if isinstance(r.get("each_model"), dict)
+    )
+
+
+def perturb(v, skip: frozenset[str] = frozenset(), _at: str = ""):
+    """값의 꼴을 지키며 바꾼다(문자열 + 표지, 수 +1, 참거짓 뒤집기, 문자열 목록 + 원소, 매핑은 재귀).
+
+    `skip` 의 경로(each_model 목록)는 건드리지 않는다 — 등록부에 없는 이름이 들어가면 시험이 의도한 「소유 단계 밖이 안 변함」이 아니라 로드 거부를 보게 된다.
+    """
+    if _at in skip:
+        return v
     if isinstance(v, bool):
         return not v
     if isinstance(v, int):
@@ -167,7 +190,7 @@ def perturb(v):
     if isinstance(v, list):
         return [*v, "fx"] if v and all(isinstance(x, str) for x in v) else v
     if isinstance(v, dict):
-        return {k: perturb(x) for k, x in v.items()}
+        return {k: perturb(x, skip, f"{_at}.{k}" if _at else k) for k, x in v.items()}
     return v
 
 
@@ -190,17 +213,41 @@ def with_file(path: Path, new_text: str):
     "cfg_file", ["clean.yaml", "mix.yaml", "cpt.yaml", "holdout.yaml", "eval.yaml", "convert.yaml"]
 )
 def test_fx1_changing_a_later_stages_config_file_never_changes_any_run_outside_that_stage_and_its_descendants(
-    repo, graph, baseline, cfg_file
+    repo, graph, baseline, model_lists, cfg_file
 ):
     stage_tool, deps = graph
     p = repo / "recipes" / "police" / "config" / cfg_file
     doc = yaml.safe_load(p.read_text(encoding="utf-8"))
-    with with_file(p, yaml.safe_dump(perturb(doc), allow_unicode=True, sort_keys=False)):
+    with with_file(
+        p, yaml.safe_dump(perturb(doc, model_lists), allow_unicode=True, sort_keys=False)
+    ):
         after = plan_dump(repo)
     free = set(stage_tool) - downstream_closure(OWNER_STAGES[cfg_file], deps)
     moved = changed_stages(baseline, after) & free
     assert not moved, (
         f"{cfg_file} 의 값만 바꿨는데 소유 단계 밖(앞·무관) 단계 {sorted(moved)} 의 run_key/base_key 가 바뀜 — 앞단계가 뒷단계 설정을 읽는 되먹임. 위치는 FX5 가 run 단위로 알림"
+    )
+
+
+def test_fx1_control_eval_yaml_owner_stages_are_exactly_those_that_move_when_the_baseline_list_changes(
+    repo, graph, baseline
+):
+    """음성 대조 ②(단계 3): baseline.matrix 에서 이름 하나를 빼면(등록부에 있는 이름만 남음) 그 목록을 each_model 로 읽는
+    fetch_models·model_import 의 run 이 바뀐다 — OWNER_STAGES["eval.yaml"] 가 그 둘을 소유로 적은 근거. 소유 목록에서 빼면 이 시험이 실패한다."""
+    stage_tool, deps = graph
+    p = repo / "recipes" / "police" / "config" / "eval.yaml"
+    doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+    assert len(doc["baseline"]["matrix"]) >= 2
+    doc["baseline"]["matrix"] = doc["baseline"]["matrix"][:-1]
+    with with_file(p, yaml.safe_dump(doc, allow_unicode=True, sort_keys=False)):
+        after = plan_dump(repo)
+    moved = changed_stages(baseline, after)
+    assert {"fetch_models", "model_import"} <= moved, (
+        f"기준점 목록을 줄였는데 움직인 단계 {sorted(moved)}"
+    )
+    owned = downstream_closure(OWNER_STAGES["eval.yaml"], deps)
+    assert moved <= owned, (
+        f"소유 단계(와 후손) 밖에서 움직임: {sorted(moved - owned)} — OWNER_STAGES['eval.yaml'] 갱신 필요"
     )
 
 

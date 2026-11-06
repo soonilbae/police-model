@@ -145,7 +145,8 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.training_licenses",  # D2-0388: 학습 후보 허용 라이선스(ckpt.md §13.4 ⑥) — 어느 run 도 안 읽음(ckpt gate 구현 회차)
         "base_model.fetch_enabled",  # ckpt.md §13.2: 모델 내려받기 단계 승인 스위치 — 어느 run 도 안 읽음(ckpt fetch 구현 회차)
         "compute.train_memory_headroom_share",  # ckpt.md §13.4 ⑤: 장비 칸의 활성값 여유 몫(사람 값, null) — 어느 run 도 안 읽음
-        "stop_rule.trend_rule",  # verdict.md §4: 「추세가 양이 아님」의 정의(사람 값, null) — 어느 run 도 안 읽음
+        "stop_rule.trend_rule",  # verdict.md §4: 「추세가 양이 아님」의 정의(사람 값, null) — 2026-11-06 레시피 연결로 prereg_oc·prereg run 이 params_from_config 로 읽음(READ_NEW_KEYS)
+        "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -162,12 +163,17 @@ REMOVED_KEYS_SINCE_BASE = {
 }  # 기준 이후 설정에서 **지워도 되는** 판 1 키 넷(prep.md §17.12 끝줄 — 판 2 는 읽지 않음, 지우는 일은 이 시험 기준선과 같은 커밋). 지금 clean.yaml 에 남아 있어도·지워져도 통과하고, 여기 없는 키가 사라지면 실패. 이 넷을 어느 run 도 읽지 않는지도 같이 봄
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
-    "compute.jobs_memory_floor_gb",
-    "base_model.training_licenses",  # ckpt gate 구현 전
-    "base_model.fetch_enabled",  # ckpt fetch 구현 전
-    "compute.train_memory_headroom_share",  # ckpt gate 구현 전
-    "stop_rule.trend_rule",  # verdict 구현 전
-}  # 읽는 run 이 없어야 하는 것: 첫 줄과 2026-11-06 반입 관문·판정 통계 회차의 네 키(도구가 읽게 되는 회차가 여기서 뺌). `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
+    "compute.jobs_memory_floor_gb",  # 읽는 쪽은 spine runner(병렬 수 계산) — 레시피 run 은 안 읽음
+}
+# 2026-11-06 단계 3 레시피 연결로 레시피 run 이 읽게 된 새 키 — (params_from_config 또는 enabled_by) 로 실제 읽힌다는 것을 아래 시험이 같이 확인(읽는 줄이 사라지면 실패)
+READ_NEW_KEYS = {
+    "base_model.training_licenses",  # model_gate run 의 allowed_licenses
+    "compute.train_memory_headroom_share",  # model_gate run 의 headroom_share
+    "stop_rule.trend_rule",  # prereg_oc·prereg run 의 trend_rule
+    "base_model.fetch_enabled",  # fetch_models run 의 enabled_by
+    "stop_rule.prereg_enabled",  # prereg_oc·prereg run 의 enabled_by
+}
+# 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
 
 def base_config_text() -> str:
@@ -269,8 +275,15 @@ def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and
         v
         for st in rec["stages"].values()
         for r in st.get("runs") or []
-        for v in (r.get("params_from_config") or {}).values()
-    }
+        for v in (
+            *(r.get("params_from_config") or {}).values(),
+            *([r["enabled_by"]] if r.get("enabled_by") else []),
+        )
+    }  # run 이 config 를 읽는 두 길: params_from_config(값이 params 로) · enabled_by(켜짐 스위치 — 건너뜀 여부)
+    not_read = sorted(k for k in READ_NEW_KEYS if k not in used)
+    assert not not_read, (
+        f"레시피 run 이 읽는다고 적은 새 키를 아무 run 도 안 읽음(선언이 낡음): {not_read}"
+    )
     read_new = {
         u
         for u in used

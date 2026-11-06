@@ -92,13 +92,31 @@ def test_police_gates_load():
     if not (root / "gates.toml").is_file():
         pytest.skip("저장소 밖으로 복사된 시험(음성 대조 하네스) — 저장소 레시피 없음")
     yaml = pytest.importorskip("yaml")
+    from pmodel_core import spec as S
+
+    doc = yaml.safe_load((root / "recipe.yaml").read_text())
+    # active 게이트의 측정값은 도구 계약(tool.toml [measures])에 있어야 하므로, 레시피가 쓰는 도구 선언을 함께 준다(실제 로더와 같은 방식).
+    tools = {
+        t: S.load_tool(
+            root.parents[1] / "tools" / t / "tool.toml", S.default_registry(), strict=True
+        )
+        for t in {st["tool"] for st in doc["stages"].values()}
+    }
     gs = G.load_gates(
         root / "gates.toml",
         config=__import__("pmodel_core.recipe", fromlist=["x"]).read_base_config(root),
-        recipe=yaml.safe_load((root / "recipe.yaml").read_text()),
-        tools={},
+        recipe=doc,
+        tools=tools,
     )
-    assert gs.gates and all(g.status == "pending_tool" for g in gs)
+    assert gs.gates
+    # 지금 active 는 모델 반입 사슬 셋뿐(D2-0395) — 나머지는 계약이 없어 pending_tool 로 남아야 한다.
+    active = {g.id for g in gs if g.status == "active"}
+    assert active == {
+        "model_import.roundtrip",
+        "model_import.tokenizer_roundtrip",
+        "model_gate.pass",
+    }
+    assert all(g.status == "pending_tool" for g in gs if g.id not in active)
 
 
 @pytest.mark.parametrize(
