@@ -100,11 +100,17 @@ def recompute(
 
 
 def expected_shapes(model_dir: Path, class_name: str) -> dict[str, list[int]]:
-    """model/config.json 으로 텍스트 클래스를 meta 장치에 세워 저장될 텐서 이름·모양(checkpoint.files_present 의 기준)."""
+    """model/config.json 으로 텍스트 클래스를 meta 장치에 세워 저장될 텐서 이름·모양(checkpoint.files_present 의 기준) — 저장되는 버퍼 포함."""
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
     import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
 
     cfg = transformers.AutoConfig.from_pretrained(str(model_dir))
     with torch.device("meta"):
         model = _cls(class_name)._from_config(cfg)
-    return {n: list(p.shape) for n, p in model.named_parameters()}
+    # 저장되는 이름 = 매개변수(묶인 것은 한 번) + 저장되는 버퍼(예: 층별 스칼라 — state_dict 에만 있고 매개변수가 아님). 묶인 출력층 별칭은 저장되지 않음
+    shapes = {n: list(p.shape) for n, p in model.named_parameters()}
+    all_param_names = {n for n, _ in model.named_parameters(remove_duplicate=False)}
+    for n, t in model.state_dict().items():
+        if n not in all_param_names:
+            shapes[n] = list(t.shape)
+    return shapes
