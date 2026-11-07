@@ -188,6 +188,36 @@ def test_d2_0398_no_post_release_items_is_recorded_not_silently_skipped():
     assert rec["contamination_columns"]["time_split"]["available"] is False
 
 
+def test_d2_0407_not_run_time_split_is_loudly_noted_in_record_and_summary_and_recheck_guards_it():
+    """D2-0407 — 공개일 뒤 문항이 없는 과제가 있어 시점 분리 열을 못 세면: 판정은 막지 않고, 기록(notice)·결과 요약 문장에 그 사실이 있다.
+    음성 대조: 문구를 지운 기록(옛 동작)은 독립 재셈이 잡는다. 양성 대조: 열을 셀 수 있으면 문구 없음(null)."""
+    st = FX.structure(100)
+    sc = FX.make_scores(st, effect=0.1, seed=8)
+    for r in sc["gate"]:
+        if (
+            r["task"] == "polqa"
+        ):  # 과제 하나만 공개일 뒤 문항이 없음 — 다른 과제에는 있어도 열 전체를 못 셈
+            r["time_split"] = False
+    rec, spec = _judge(sc)
+    v = rec["validity"]
+    assert v["time_split_check"] == "not_run_no_post_release_items"
+    assert v["time_split_tasks_without_post_release_items"] == ["polqa"]
+    assert "시점 분리 검사를 하지 못함(공개일 뒤 문항 없음)" in v["time_split_notice"]
+    assert v["time_split_notice"] in rec["sentence"] and rec["outcome"] in rec["sentence"]
+    assert _recheck(rec, sc, spec) == []
+    print("시점 분리 못 돎 요약 →", rec["sentence"][-120:])
+    # 음성 대조 — 옛 동작(조용히 기록만)이면 재셈이 잡는다
+    old = {**rec, "validity": {**v, "time_split_notice": None}}
+    assert any("time_split_notice" in d for d in _recheck(old, sc, spec))
+    old2 = {**rec, "sentence": rec["sentence"].replace(v["time_split_notice"], "")}
+    assert any("time_split_notice" in d for d in _recheck(old2, sc, spec))
+    # 양성 대조 — 셀 수 있으면 문구 없음
+    ok, _ = _judge(FX.make_scores(st, effect=0.1, seed=8))
+    assert ok["validity"]["time_split_notice"] is None
+    assert ok["validity"]["time_split_tasks_without_post_release_items"] == []
+    assert "시점 분리" not in ok["sentence"]
+
+
 def test_d2_0398_independent_recheck_flags_scores_without_time_split():
     """독립 재셈의 안전망 — 표시 없는 점수로 만든 기록(옛 코드 대역)을 postcheck 쪽이 따로 잡는다."""
     st = FX.structure(100)

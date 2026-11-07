@@ -112,6 +112,7 @@ def test_d2_0398_v9_prereg_md_has_plain_korean_signing_summary_first(tmp_path, s
     assert md.index("## 서명하는 내용") < md.index("## 부록") and md.count("## 서명하는 내용") == 1
     summary = _summary_section(md)
     assert "문턱 없음, 보고만" in summary  # D2-0398 ② — 기출 긍정형·부정형 차
+    assert "이 과제는 시점 분리 검사를 하지 못함(공개일 뒤 문항 없음)" in summary  # D2-0407
     for needle in ("판정", "중단", "악화", "GO", "판단 불가", "봉인", "시점"):
         assert needle in summary, needle
     # 머리 요약에는 내부 식별자·결정 번호·「게이트」·명령이 없음
@@ -123,6 +124,33 @@ def test_d2_0398_v9_prereg_md_has_plain_korean_signing_summary_first(tmp_path, s
     doc = json.loads((ch["prereg"] / "prereg.json").read_text(encoding="utf-8"))
     assert doc["template"] == "PREREG_TEMPLATE_V2"
     print(summary)
+
+
+def test_d2_0407_not_run_time_split_judgement_goes_through_and_is_shown_in_measures(
+    tmp_path, small_oc, capsys
+):
+    """공개일 뒤 문항이 없는 과제가 있어도 판정은 나오고(막지 않음), 판정 기록·결과 요약 지표(measures)에 그 사실이 눈에 띄게 있다.
+    양성 대조: 공개일 뒤 문항이 있는 기본 재료는 지표가 `ran`."""
+    env = Env(tmp_path, n_per_task=100)
+    ch = env.chain(effect=0.2, seed=2)
+    rc, st = env.judge(ch["prereg"], ch["scores"])
+    assert rc == 0, st
+    m_ok = json.loads((env.art(st, "outcome_record") / "measures.json").read_text("utf-8"))
+    assert m_ok["verdict.time_split_check"] == "ran"
+    sc = FX.make_scores(env.struct, effect=0.2, seed=2)
+    for r in sc["gate"]:
+        r["time_split"] = False
+    sd = FX.scores_artifact(env.out, sc, env.reg, name="scores-no-post")
+    rc, st = env.judge(ch["prereg"], sd)
+    assert rc == 0, st
+    d = env.art(st, "outcome_record")
+    m = json.loads((d / "measures.json").read_text("utf-8"))
+    rec = json.loads((d / "record.json").read_text("utf-8"))
+    assert "시점 분리 검사를 하지 못함(공개일 뒤 문항 없음)" in m["verdict.time_split_check"]
+    assert m["verdict.time_split_check"] == rec["validity"]["time_split_notice"]
+    assert m["verdict.time_split_check"] in rec["sentence"]
+    assert cli.main(["postcheck", str(d)]) == 0
+    print("판정은 나오되 지표에 →", m["verdict.time_split_check"][:80])
 
 
 def test_d2_0398_v9_negative_old_banmal_template_would_be_caught():
@@ -416,6 +444,63 @@ def test_d2_0398_v1_split_count_problems_unit():
         H.split_count_problems(view, ["issue_polarity"], 99) == []
     )  # 기출이 판정 과제가 아니면 분할 수는 판정에 쓰이지 않음
     assert H.split_count_problems({"gate_once": {}}, ["polqa"], 5) != []  # 기출 단위가 없으면 0 ≠ 5
+
+
+def test_d2_0407_polqa_reserve_count_must_equal_the_configured_split(
+    tmp_path, small_oc, monkeypatch
+):
+    """최종 보존 몫(reason = final_reserve) 개수가 config holdout.polqa_split.reserve 와 다르면 oc·prereg 시작 전 거부(`input_invalid`).
+    양성 대조: 개수를 맞추면 통과. 음성 대조: reserve 대조를 끈 대역은 어긋난 목록도 통과시킨다."""
+    env = Env(tmp_path, n_per_task=100)  # 보존 ID 목록의 최종 보존 몫 = 2
+    ref = {"holdout_ids": FX.ref_of(env.out, env.reg)}
+    rc, st = env.oc()
+    assert rc == 0, st
+    oc_dir = env.art(st, "oc_table")
+    wrong = {**env.base, "polqa_split": {"tune": 0, "gate": 100, "reserve": 420}}
+    for cmd, extra in (("oc", {}), ("prereg", {"oc": FX.ref_of(env.out, oc_dir)})):
+        rc, st = env.run(cmd, {**wrong, **ref, **extra}, precheck_only=True)
+        assert rc == 2 and st["error_type"] == "input_invalid", (cmd, st)
+        msg = " ".join(f["message"] for f in st["failures"])
+        assert "polqa_split.reserve" in msg and "2개" in msg and "420개" in msg, msg
+        print(cmd, "최종 보존 개수 어긋남 →", msg[:160])
+    rc, st = env.run("oc", {**env.base, **ref}, precheck_only=True)  # 양성 대조
+    assert rc == 0, st
+    orig = H.split_count_problems
+    monkeypatch.setattr(
+        H, "split_count_problems", lambda v, t, g, r=None: orig(v, t, g)
+    )  # 음성 대조 — reserve 대조를 뺀 옛 동작
+    rc, st = env.run(
+        "oc",
+        {**wrong, "polqa_split": {"tune": 0, "gate": 100, "reserve": 420}, **ref},
+        precheck_only=True,
+    )
+    assert rc == 0, st
+    print("reserve 대조를 끈 옛 동작 → 어긋난 목록도 통과(rc 0)")
+
+
+def test_d2_0407_reserve_count_unit():
+    view = {
+        "gate_once": {"polqa": {"g1": ["a"]}},
+        "final_by_task": {"polqa": 3, "issue_polarity": 9},
+    }
+    assert H.split_count_problems(view, ["polqa"], 1, 3) == []
+    bad = H.split_count_problems(view, ["polqa"], 1, 4)
+    assert len(bad) == 1 and "3개" in bad[0] and "4개" in bad[0]
+    assert len(H.split_count_problems(view, ["polqa"], 2, 4)) == 2  # 판정 몫·최종 보존 둘 다 어긋남
+    assert (
+        H.split_count_problems(view, ["issue_polarity"], 1, 99) == []
+    )  # 기출이 판정 과제가 아니면 대조 없음
+    assert (
+        H.split_count_problems({"gate_once": {"polqa": {"g": ["a"]}}}, ["polqa"], 1, 5) != []
+    )  # 최종 보존 0 ≠ 5
+    # build_view 는 과제(접두) 몫만 센다 — 접두 없는 원천의 최종 보존은 세지 않음
+    units = [
+        {"unit_id": "u1", "group_id": "g", "source": "polqa_v1_heldout", "reason": "final_reserve"},
+        {"unit_id": "u2", "group_id": "g", "source": "other_src", "reason": "final_reserve"},
+        {"unit_id": "u3", "group_id": "g", "source": "polqa_v1", "reason": "eval_use"},
+    ]
+    v = H.build_view(units, ["polqa"])
+    assert v["final_by_task"] == {"polqa": 1} and v["final_heldout"] == ["u1", "u2"]
 
 
 # ───────────────────────── 입력·오류 ─────────────────────────

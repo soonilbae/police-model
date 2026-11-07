@@ -598,6 +598,20 @@ def compare_record(
         d.append(
             "validity.time_split_missing: 점수 기록에 시점 분리 표시가 없는 문항이 있는데 판정이 나옴"
         )
+    # D2-0407 — 시점 분리 열을 못 셌으면 기록·요약에 그 사실이 눈에 띄게 있어야 함(조용히 지나가지 않음)
+    ts_ran = new["columns"]["time_split"]["available"]
+    eq(
+        "validity.time_split_check",
+        rec["validity"].get("time_split_check"),
+        "ran" if ts_ran else "not_run_no_post_release_items",
+    )
+    notice = rec["validity"].get("time_split_notice")
+    if ts_ran and notice is not None:
+        d.append("validity.time_split_notice: 검사가 돌았는데 못 했다는 문구가 있음")
+    if not ts_ran and (not notice or notice not in str(rec.get("sentence", ""))):
+        d.append(
+            "validity.time_split_notice: 시점 분리 검사를 못 했는데 기록 또는 요약 문장에 그 사실이 없음"
+        )
     for col, v in new["columns"].items():
         g = rec["contamination_columns"][col]
         eq(f"contamination.{col}.available", g["available"], v["available"])

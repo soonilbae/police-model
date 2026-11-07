@@ -71,6 +71,7 @@ MEASURES = (
     "verdict.cross_task_groups",
     "verdict.groups_by_task",
     "verdict.items_by_task",
+    "verdict.time_split_check",
 )
 CACHE_IGNORE = ("log_level",)
 #: 없어진·바뀐 키(spine outdated.toml 규칙의 도구 쪽 사본). 판 1 은 비어 있음 — 모르는 키는 schema(extra=forbid)가 막음.
@@ -409,7 +410,9 @@ def _read_holdout(plan: Plan, p: VerdictParams) -> None:
             f"보존 ID 목록의 판정 몫에 과제 {bad} 의 단위가 없거나 묶음이 둘 미만입니다(과제 = 단위의 source — 잠정 규칙, docs 참조) — 묶음 단위 구간을 낼 수 없습니다",
         )
         return
-    for why in H.split_count_problems(plan.view, p.g1_tasks, p.polqa_split.gate):  # D2-0398 감사 V1
+    for why in H.split_count_problems(  # D2-0398 감사 V1 · 최종 보존 개수 D2-0407
+        plan.view, p.g1_tasks, p.polqa_split.gate, p.polqa_split.reserve
+    ):
         plan.fail("inputs.consistent", "input_invalid", why)
 
 

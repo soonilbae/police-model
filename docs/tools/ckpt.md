@@ -410,6 +410,11 @@ screen 은 점수보다 **관문**을 먼저 봅니다. 후보(config `base_mode
 - CK-20(D2-0398): 빈 선언 목록에 `family`·`tokenizer.doc_sep_token` 이 함께 뜨는지(단위 — fetch·import) · 기준점 지시 모델만 eos 로 열리고 후보 용도로 바꾸면 거부되는지(느린 묶음 `test_k7_…`).
 - toolspec 검사기 두 곳(`pmodel_testing.toolspec` 의 `[commands]` 검증 · `pmodel_core.spec._network_commands`)이 같은 입력에서 같은 판정을 내는지 맞대는 시험(`packages/pmodel-testing/tests/test_contract_tools.py`).
 
+### 14.5b 조율자 결정 D2-0407 — 기준점의 문서 구분 토큰·family
+
+- **기준점(`use = baseline`)은 kind 와 상관없이 `tokenizer.doc_sep_token` 을 요구하지 않는다** — kind = base 인 기준점도(코드: `checks.needs_doc_sep` 이 용도만 봄. 비면 토크나이저의 eos 로 대신하고 audit `doc_sep_from = "eos_token"` 에 적음). 학습 후보·주 모델(용도 없음 = 후보)은 kind 와 상관없이 필수 그대로. 위 §12.1·§14.2 7·CK-20 에서 「kind = base 이거나」로 적힌 문장은 이 결정으로 「학습 후보·주 모델일 때」로 읽는다.
+- **기준점의 `family` 는 비워도 된다**(필수는 학습 후보·주 모델뿐 — 이미 그렇게 동작, 비면 checkpoint.json `model_family` = null). 시험: `test_ckpt_gate_unit.py::test_declared_for_use_lists_all_empties_at_once`(단위)·`test_ckpt_chain.py::test_d2_0407_baseline_kind_base_needs_neither_doc_sep_nor_family`(종단 + 후보 용도 음성 대조).
+
 ### 14.6 남은 일
 
 - ~~레시피 단계 `fetch_models`·`model_import`·`model_gate` 와 gates.toml 은 contract-designer 몫~~ → 2026-11-06 연결 끝(D2-0395). 남은 계약 질문: 기준점 import 가 큰 모델(예: 30B)에서 `env.memory`(fp32 × 2)에 걸리는지는 첫 실제 실행의 몫.

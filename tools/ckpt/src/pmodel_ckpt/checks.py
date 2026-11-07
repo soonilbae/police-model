@@ -129,7 +129,7 @@ NEED_BY_USE = {
     "baseline": ("repo", "revision", "chat_template", "thinking", "released"),
 }
 NEED_BY_USE["primary"] = NEED_BY_USE["candidate"]
-#: 사전학습 문서 끝 표지 칸(D2-0189 ⑩) — 학습에 쓰는 용도(후보·주 모델)와 kind = base 에서 필수(아래 `needs_doc_sep`)
+#: 사전학습 문서 끝 표지 칸(D2-0189 ⑩) — 학습에 쓰는 용도(후보·주 모델)에서 필수(기준점은 kind 와 상관없이 아님 — D2-0407)(아래 `needs_doc_sep`)
 DOC_SEP_KEY = "tokenizer.doc_sep_token"
 
 RECOVERY_DECLARATION = (
@@ -281,13 +281,13 @@ def _cache_lookup(repo: str, revision: str, name: str) -> Path | None:
 def needs_doc_sep(m: ModelEntry, use: str | None) -> bool:
     """문서 구분 토큰(사전학습 문서 끝 표지)을 등록부가 반드시 적어야 하는가.
 
-    가중치를 들이는 항목 중 사전학습에 쓰일 수 있는 것 — kind = base 이거나 용도가 학습 후보·주 모델(용도 없음 = 후보로 봄).
-    공식 지시 모델(kind = instruct)의 기준점(baseline)은 학습·사전학습 문서 묶기에 쓰이지 않아 제외하고, eos 로 대신한 사실은
-    audit `doc_sep_from` 에 남김(docs/tools/ckpt.md §3 ② · §14.2 7). 무작위 초기화는 `_precheck_random` 이 따로 필수로 봄.
+    가중치를 들이는 항목 중 사전학습에 쓰일 수 있는 것 — 용도가 학습 후보·주 모델(용도 없음 = 후보로 봄).
+    **기준점(baseline)은 kind 와 상관없이 제외**(조율자 결정 D2-0407 — kind = base 인 기준점도 학습·사전학습 문서 묶기에 쓰이지 않음) —
+    eos 로 대신한 사실은 audit `doc_sep_from` 에 남김(docs/tools/ckpt.md §3 ② · §14.2 7). 무작위 초기화는 `_precheck_random` 이 따로 필수로 봄.
     """
     if m.kind == "random_init":
         return False
-    return m.kind == "base" or (use or "candidate") in ("candidate", "primary")
+    return (use or "candidate") in ("candidate", "primary")
 
 
 def declaration_problems(m: ModelEntry, use: str | None) -> list[str]:

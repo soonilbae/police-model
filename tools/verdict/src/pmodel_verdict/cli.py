@@ -90,6 +90,7 @@ def _measures(command: str, doc: dict[str, Any]) -> dict[str, Any]:
         m["verdict.cross_task_groups"] = doc["sensitivity"]["cross_task_groups"]
         m["verdict.groups_by_task"] = {t: v["groups"] for t, v in doc["tasks"].items()}
         m["verdict.items_by_task"] = {t: v["items"] for t, v in doc["tasks"].items()}
+        m["verdict.time_split_check"] = doc["validity"]["time_split_notice"] or "ran"
     return m
 
 

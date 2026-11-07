@@ -66,6 +66,15 @@ class TimeSplitMissing(ValueError):
     """판정 몫 문항 가운데 「시점 분리」 표시(공개일 뒤 문항인가)가 없는 것이 있음 → `time_split_missing`(D2-0398 ①)."""
 
 
+def time_split_notice(tasks_without: Sequence[str]) -> str:
+    """시점 분리 열을 셀 수 없을 때 판정 기록·결과 요약에 적는 한 줄(D2-0407). 과제가 없으면(표시 칸만 없는 경우는 거부되므로 드묾) 과제 이름 없이."""
+    who = f"과제 {', '.join(tasks_without)} 는 " if tasks_without else "이 과제는 "
+    return (
+        f"{who}시점 분리 검사를 하지 못함(공개일 뒤 문항 없음) — 점수 향상이 시험 문항을 미리 본 효과인지 가리는 이 검사가 이번 판정에서 돌지 못했으니 "
+        "결과를 읽을 때 그 몫을 따로 감안해야 함"
+    )
+
+
 def time_split_problem(items: Mapping[str, Mapping[str, Any]]) -> str | None:
     """시점 분리 표시가 **모든** 판정 몫 문항에 있어야 한다(없으면 문구, 있으면 None).
 
@@ -364,6 +373,13 @@ def run_judgement(
         (prereg_id, test_id, "cb-1/time_split"),
     )
     time_flip = None
+    # 시점 분리 열을 셀 수 없을 때(표시 칸은 모든 문항에 있으나 공개일 뒤 문항이 없는 과제가 있음 — D2-0407) 판정은 막지 않고 그 사실을 기록·요약에 눈에 띄게 적는다
+    ts_none = sorted(
+        t
+        for t in spec.tasks
+        if not any(it["time_split"] is True for it in items.values() if it["task"] == t)
+    )
+    ts_notice = None if ts_col["available"] else time_split_notice(ts_none)
     if ts_col["available"]:
         # 「부호 반전」 = 시점 분리 열의 구간이 전체 점 추정과 **반대편**에서 0 을 배제(점 추정 부호만 갈리는 잡음은 반전으로 세지 않음)
         time_flip = bool(
@@ -562,6 +578,7 @@ def run_judgement(
     sentence = (
         f"판정 {verdict['outcome']}({verdict['path']}) — 마지막 지점 B1 − B0 = {sign}{abs(gate.point_combined) * 100:.2f}%p "
         f"(95% 구간 [{gate.ci_combined[0] * 100:.2f}, {gate.ci_combined[1] * 100:.2f}]%p, 묶음 단위 bootstrap {spec.n_boot}회), B1 데이터 순서 시드 {len(seeds)}개 평균"
+        + (f" ※ {ts_notice}" if ts_notice else "")
     )
     return {
         "outcome": verdict["outcome"],
@@ -602,6 +619,9 @@ def run_judgement(
             "time_split_sign_flip": time_flip,
             #: 표시 칸은 모든 문항에 있음(없으면 판정 거부 — D2-0398 ①). 그래도 공개일 뒤 문항이 없는 과제가 있으면 이 검사는 돌지 못함 — 그 사실을 기록에 남김
             "time_split_check": "ran" if ts_col["available"] else "not_run_no_post_release_items",
+            #: 셀 수 없을 때만 문구(눈에 띄게 — 결과 요약 문장·measures 에도 같은 문구, D2-0407). 셀 수 있으면 null
+            "time_split_notice": ts_notice,
+            "time_split_tasks_without_post_release_items": ts_none if ts_notice else [],
             "polarity": {"by_stem": pol, "gap": polarity_gap, "rule": "report_only"},
         },
         "bpb": {

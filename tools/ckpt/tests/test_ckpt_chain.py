@@ -423,6 +423,22 @@ def test_k7_baseline_instruct_may_fall_back_to_eos_but_candidate_may_not(chain: 
     print("음성 대조[후보 용도에 문서 구분 토큰 없음]:", r.stderr[-300:])
 
 
+def test_d2_0407_baseline_kind_base_needs_neither_doc_sep_nor_family(chain: Chain):
+    """D2-0407 — 기준점은 kind = base 여도 문서 구분 토큰·family 를 요구하지 않는다(eos 로 대신, audit 에 출처, checkpoint.json model_family = null).
+    음성 대조 — 같은 항목을 학습 후보 용도로 바꾸면 둘 다 선언 누락으로 거부."""
+    over = {"kind": "base", "tokenizer": None, "family": None, "chat_template": "none"}
+    r, run = chain.do_import("qwen", "basebase", vl=False, model={**over, "use": "baseline"})
+    assert r.returncode == 0, r.stderr[-1500:]
+    st = FX.status(run)
+    audit = jr(chain.out / st["tokenizer"] / "tokenizer-audit.json")
+    assert audit["doc_sep_from"] == "eos_token" and audit["doc_sep_id"] == audit["eos_id"]
+    assert jr(chain.out / st["checkpoint"] / "checkpoint.json")["model_family"] is None
+    r, pj = _precheck(chain, "qwen", "basebase-cand", model={**over, "use": "candidate"})
+    assert r.returncode == 2 and pj["error_type"] == "model_declaration_missing"
+    assert "tokenizer.doc_sep_token" in r.stderr and "family" in r.stderr
+    print("음성 대조[후보 용도 — 문서 구분 토큰·family 없음]:", r.stderr[-300:])
+
+
 def test_import_vl_extracts_text_body_exactly(chain: Chain, fxm: Path):
     """CK-11: 가짜 이미지-텍스트 — 남김 ⊎ 떼어 냄 정확, 적재 보고 0·0, ③-a ≤ TOL, ④ 비트 같음, 손실 비율 < 0.8, 매개변수 셈 = torch 셈."""
     from pmodel_ckpt import stfile

@@ -319,14 +319,17 @@ def test_declared_for_use_lists_all_empties_at_once():
         "license",
         "tokenizer.doc_sep_token",
     ]
-    # 기준점 = chat_template·thinking·released 만(arch·license·family 는 필수 아님). 단 kind = base 는 문서 구분 토큰도(사전학습 문서를 묶을 수 있음)
+    # 기준점 = chat_template·thinking·released 만(arch·license·family·문서 구분 토큰은 필수 아님 — kind = base 인 기준점도, D2-0407)
     base = checks.declaration_problems(p.model, "baseline")
-    assert [x.split("(")[0] for x in base] == [
-        "chat_template",
-        "thinking",
-        "released",
-        "tokenizer.doc_sep_token",
-    ]
+    assert p.model.kind == "base"
+    assert [x.split("(")[0] for x in base] == ["chat_template", "thinking", "released"]
+    assert not checks.needs_doc_sep(p.model, "baseline")
+    # 양성 대조 — 같은 kind = base 항목이 학습 후보·주 모델·용도 없음이면 문서 구분 토큰이 다시 필수
+    for use in ("candidate", "primary", None):
+        assert checks.needs_doc_sep(p.model, use), use
+        assert "tokenizer.doc_sep_token" in [
+            x.split("(")[0] for x in checks.declaration_problems(p.model, use)
+        ]
     instruct = CkptParams.model_validate({"model": {**p.model.model_dump(), "kind": "instruct"}})
     # 공식 지시 모델 기준점은 문서 구분 토큰을 요구하지 않음(eos 로 대신 — audit doc_sep_from 에 기록)
     instruct_base = checks.declaration_problems(instruct.model, "baseline")
