@@ -814,20 +814,31 @@ def _w_task(k: int) -> dict[str, Any]:
 def _evaluate_guards(
     pool: PAR.Workers, ctl: PAR.Control, qs: list[tuple[int, int]], rnd: int
 ) -> list[bool]:
-    """모르는 guard 판정을 일꾼에게 나눠 계산한다. 판정 하나의 비용은 두 글의 길이에 크게 늘어나므로(차이 계산이 글이 길수록 훨씬 느림) 비용 큰 것부터,
-    조각 하나의 비용 합이 상한을 넘지 않게 묶는다 — 긴 글 쌍이 한 일꾼 뒤에서 꼬리를 늘리지 않게. 결과는 질의 순서대로."""
+    """모르는 guard 판정을 일꾼에게 나눠 계산한다. 판정 하나의 비용은 두 글 길이의 **곱**에 가깝게 늘어나므로(difflib 의 최장 일치 탐색이 글자 위치 쌍을 훑음 —
+    선형으로 어림하면 가장 비싼 쌍들이 한 조각·한 일꾼에 몰려 몇 시간 꼬리가 생김) 곱 비용이 큰 것부터, 조각 하나의 비용 합이 상한을 넘지 않게 묶는다 —
+    매우 긴 글 쌍은 혼자 한 조각이 되어 맨 먼저 나간다. 결과는 질의 순서대로(조각 나누기·보내는 순서는 값에 영향이 없음)."""
     store = _CTX["store"]
     size = getattr(store, "size", None)
-    costs = [(size(x) + size(y)) if size else 1 for x, y in qs]
-    order = sorted(range(len(qs)), key=lambda i: (-costs[i].bit_length(), qs[i]))
-    cap = max(sum(costs) // max(ctl.workers * 8, 1), 1)
+    lens = [(size(x), size(y)) if size else (1, 1) for x, y in qs]
+    costs = [lx * ly for lx, ly in lens]  # 곱 — 가장 비싼 쌍이 자기 조각을 차지
+    order = sorted(range(len(qs)), key=lambda i: (-costs[i], qs[i]))
+    want = max(ctl.workers * 8, 1)
+    cap = max(sum(costs) // want, 1)
+    per = max(
+        1, min(GUARD_CHUNK, -(-len(qs) // want))
+    )  # 한 조각 쌍 수 상한 — 곱 비용 하나가 합을 지배해도 조각이 일꾼 수의 8배 이상 나오게
     chunks: list[list[int]] = []
     cur: list[int] = []
     acc = 0
     for i in order:
+        if (
+            cur and acc + costs[i] > cap
+        ):  # 이 쌍을 더하면 상한을 넘음 — 앞 조각을 닫음(큰 쌍은 혼자 조각)
+            chunks.append(cur)
+            cur, acc = [], 0
         cur.append(i)
         acc += costs[i]
-        if len(cur) >= GUARD_CHUNK or acc >= cap:
+        if len(cur) >= per or acc >= cap:
             chunks.append(cur)
             cur, acc = [], 0
     if cur:
@@ -836,7 +847,7 @@ def _evaluate_guards(
         _guard_task,
         [[list(qs[i]) for i in c] for c in chunks],
         label=f"D3 guard 판정 {rnd}회차",
-        weights=[float(sum(costs[i] for i in c)) for c in chunks],
+        weights=[float(sum(sum(lens[i]) for i in c)) for c in chunks],
         unit="bytes",
     )
     ok = [False] * len(qs)
