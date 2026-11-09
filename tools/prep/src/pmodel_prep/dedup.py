@@ -148,6 +148,18 @@ def unmatched_exceeds(a: str, b: str, limit: int) -> bool:
 
 
 def guard_pair(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -> bool:
+    return guard_decide(a, b, ia, ib, sa, sb, guard)[0]
+
+
+def guard_decide(
+    a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any
+) -> tuple[bool, str]:
+    """(합쳐도 되나, 이유) — 이유 "too_long" 은 설정 `max_compare_chars` 를 넘어 글자 대조 없이 합치지 않은 쌍(셈을 따로 남김)."""
+    ok = _guard_rules(a, b, ia, ib, sa, sb, guard)
+    return (ok, "") if isinstance(ok, bool) else (False, ok)
+
+
+def _guard_rules(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -> bool | str:
     if guard is None:
         return True
     if min(len(a), len(b)) / max(len(a), len(b), 1) < guard.length_ratio_min:
@@ -157,6 +169,9 @@ def guard_pair(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -
             return False
         if any(x and y and x != y for x, y in zip(ia[1:], ib[1:], strict=True)):
             return False
+    cap = getattr(guard, "max_compare_chars", None)
+    if cap is not None and max(len(a), len(b)) > cap:
+        return "too_long"  # 거대 문서 쌍 — 대조가 몇 시간씩 걸려 보수적으로 둘 다 남김(D2-0409)
     return not unmatched_exceeds(a, b, guard.max_unmatched_chars)
 
 

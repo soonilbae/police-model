@@ -40,7 +40,15 @@ def worlds(tmp_path_factory: pytest.TempPathFactory) -> dict[int, dict[str, Any]
 
 
 def _canon(doc: dict[str, Any]) -> dict[str, Any]:
-    return json.loads(json.dumps(doc, ensure_ascii=False, sort_keys=True))
+    out = json.loads(json.dumps(doc, ensure_ascii=False, sort_keys=True))
+    # D2-0409 길이 상한(max_compare_chars)은 golden 을 뜬 뒤 생긴 설정 — 합성 글은 모두 상한보다 훨씬 짧아 판정에 닿지 않으므로 규칙 칸에서만 뺀다
+    guard = ((out.get("marks_json") or {}).get("rules") or {}).get("near_dup", {}).get("guard")
+    if isinstance(guard, dict):
+        guard.pop("max_compare_chars", None)
+    pairs = (out.get("measures") or {}).get("prep.near_dup_pairs")
+    if isinstance(pairs, dict) and pairs.get("guard_too_long") == 0:
+        pairs.pop("guard_too_long")  # 같은 이유 — 상한에 걸린 판정이 0 일 때만
+    return out
 
 
 def _knobs(monkeypatch: pytest.MonkeyPatch, piece: int, jac: int, guard: int, rounds: int) -> None:

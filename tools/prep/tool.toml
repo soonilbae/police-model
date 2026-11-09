@@ -257,7 +257,7 @@ names = [
   "prep.cross_input_records",       # {<원천>: n} — cross 입력 학습 쪽 QA 기록 수
   "prep.exact_dup_groups",          # 정확 중복 묶음 수
   "prep.exact_dup_docs",            # {members, non_rep} — 정확 중복 묶음의 문서·대표가 아닌 문서
-  "prep.near_dup_pairs",            # {candidate, verified} — 근접 중복 후보 쌍·정확 Jaccard 로 검증된 쌍
+  "prep.near_dup_pairs",            # {candidate, verified, guard_too_long} — 근접 중복 후보 쌍·정확 Jaccard 로 검증된 쌍·길이 상한으로 글자 대조 없이 합치지 않은 판정 수(D2-0409)
   "prep.near_dup_groups",           # 근접 중복 묶음 수
   "prep.near_dup_docs",             # {members, non_rep} — 근접 중복 묶음의 문서·대표가 아닌 문서
   "prep.dup_of_reserved_docs",      # of_reserved 로 표시한 학습 쪽 문서

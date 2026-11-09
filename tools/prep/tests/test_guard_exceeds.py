@@ -191,3 +191,16 @@ def test_evaluate_guards_isolates_heaviest_pair_and_keeps_order(monkeypatch) -> 
     assert sorted(flat) == qs  # 빠짐·중복 없음
     assert pool.items[0] == [[400, 401]]  # 가장 비싼 쌍이 혼자 맨 앞 조각
     assert len(pool.items) >= 4 * 8  # 일꾼 수의 8배 이상 조각(한 쌍이 합을 지배해도)
+
+
+def test_max_compare_chars_skips_huge_pairs_without_merging() -> None:
+    """D2-0409: 둘 중 하나라도 상한을 넘으면 글자 대조 없이 합치지 않음(이유 too_long) — 상한이 없거나 넘지 않으면 옛 판정 그대로."""
+    a = "가나다라마바사" * 40
+    b = a[:-1] + "아"
+    g = SimpleNamespace(length_ratio_min=0.95, max_unmatched_chars=80, legal_sources=())
+    assert DD.guard_decide(a, b, None, None, "x", "y", g) == (True, "")
+    g_cap = SimpleNamespace(**vars(g), max_compare_chars=len(a))
+    assert DD.guard_decide(a, b, None, None, "x", "y", g_cap) == (True, "")
+    g_low = SimpleNamespace(**vars(g), max_compare_chars=len(a) - 1)
+    assert DD.guard_decide(a, b, None, None, "x", "y", g_low) == (False, "too_long")
+    assert DD.guard_pair(a, b, None, None, "x", "y", g_low) is False

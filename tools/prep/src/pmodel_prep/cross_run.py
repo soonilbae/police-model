@@ -216,7 +216,7 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
                 "bands": p.near_dup.bands if p.near_dup else None,
                 "rows": p.near_dup.rows if p.near_dup else None,
                 "threshold": p.near_dup.threshold if p.near_dup else None,
-                "guard": p.near_dup.guard.model_dump() if p.near_dup and p.near_dup.guard else None,
+                "guard": p.near_dup.guard.model_dump(exclude_none=True) if p.near_dup and p.near_dup.guard else None,
                 "exact_threshold_candidate_prob": round(_cand_prob(p), 4),
                 "signature": DD.SIGNATURE_NAME,
                 "slots": (p.near_dup.bands * p.near_dup.rows) if p.near_dup else None,
@@ -442,6 +442,7 @@ def cross_measures(
     m["near_dup_pairs"] = {
         "candidate": sd.get("near_candidate", 0),
         "verified": sd.get("near_verified", 0),
+        "guard_too_long": sd.get("near_guard_too_long", 0),
     }
     m["near_dup_groups"] = sd.get("near_groups", 0)
     m["near_dup_docs"] = {

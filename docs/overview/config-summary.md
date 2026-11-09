@@ -278,6 +278,7 @@
 | `clean.near_dup.guard.component_max_docs` | `32` |
 | `clean.near_dup.guard.legal_sources` | `["precedent","aihub_019"]` |
 | `clean.near_dup.guard.length_ratio_min` | `0.95` |
+| `clean.near_dup.guard.max_compare_chars` | `1000000` |
 | `clean.near_dup.guard.max_unmatched_chars` | `80` |
 | `clean.near_dup.precision_sample_pairs` | `100` |
 | `clean.near_dup.rows` | `8` |

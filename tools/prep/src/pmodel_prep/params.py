@@ -371,6 +371,9 @@ class NearGuard(BaseModel):
     max_unmatched_chars: int = Field(ge=0)
     legal_sources: list[str]
     component_max_docs: int = Field(ge=2)
+    max_compare_chars: int | None = Field(
+        default=None, ge=1
+    )  # 두 글 중 하나라도 이 글자 수를 넘으면 글자 대조 없이 「합치지 않음」(거대 문서 쌍의 대조 시간 상한 — 없으면 상한 없음)
 
 
 class NearDup(BaseModel):

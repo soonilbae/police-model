@@ -192,6 +192,7 @@ clean:
       max_unmatched_chars: 80
       legal_sources: [precedent, aihub_019]
       component_max_docs: 32   # 사슬 오병합을 막는 전체 구성원 검사 상한; 초과 합병은 보류
+      max_compare_chars: 1000000   # [사람 값 D2-0409] 두 글 중 하나라도 100만 자를 넘으면 글자 대조 없이 합치지 않음(둘 다 남김) — 1,080만 자 행정규칙 쌍 하나의 대조가 몇 시간을 넘김. 100만 자 초과 문서 약 1,700건(0.02%), 셈은 measure near_guard_too_long
   dedup_priority: [canonical, processed, web]   # [사람 값 D2-0323 ⑧] 중복 묶음에서 남길 판의 순서(정본 > 가공본 > 웹). 원천마다 어느 쪽인지는 source_rules 의 edition. 같은 순위면 정제 글이 긴 쪽, 그다음 id 순(설계)
 
   # ── 평가 문항 겹침(§17.7 — 명령 cross). 길이 하한은 holdout.eval_overlap_min_chars 한 곳(사람 결정 D2-0284 ①) — 여기 다시 적지 않음 ──

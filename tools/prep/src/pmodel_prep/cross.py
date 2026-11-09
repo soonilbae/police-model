@@ -697,9 +697,14 @@ class DocStore:
         src = (ident[3] if ident else None) or self.cp.sources[self.loc.locate(idx)[0]]
         return self.norm(idx), ident[:3] if ident else ((), None, None), src
 
+    too_long = 0  # 길이 상한(max_compare_chars)으로 대조 없이 합치지 않은 판정 수 — 이 프로세스에서
+
     def guarded(self, a: int, b: int) -> bool:
         x, y = self._row(a), self._row(b)
-        return DD.guard_pair(x[0], y[0], x[1], y[1], x[2], y[2], self.cp.p.near_dup.guard)
+        ok, why = DD.guard_decide(x[0], y[0], x[1], y[1], x[2], y[2], self.cp.p.near_dup.guard)
+        if why == "too_long":
+            self.too_long += 1
+        return ok
 
 
 # ───────────────────────────── 중복(단계 D) ─────────────────────────────
@@ -797,7 +802,9 @@ def _jac_task(item: list[int]) -> dict[str, Any]:
 
 def _guard_task(item: list[list[int]]) -> dict[str, Any]:
     store = _CTX["store"]
-    return {"files": [], "ok": [bool(store.guarded(x, y)) for x, y in item]}
+    before = getattr(store, "too_long", 0)
+    ok = [bool(store.guarded(x, y)) for x, y in item]
+    return {"files": [], "ok": ok, "too_long": getattr(store, "too_long", 0) - before}
 
 
 def _w_task(k: int) -> dict[str, Any]:
@@ -851,6 +858,7 @@ def _evaluate_guards(
         unit="bytes",
     )
     ok = [False] * len(qs)
+    _CTX["guard_too_long"] = _CTX.get("guard_too_long", 0) + sum(r.get("too_long", 0) for r in res)
     for c, r in zip(chunks, res, strict=True):
         for i, v in zip(c, r["ok"], strict=True):
             ok[i] = v
@@ -1074,6 +1082,13 @@ def phase_dedup(
     uf, best_j, accepted, need_info, rejected = applied
     if rejected:
         st["near_guard_rejected"] = rejected
+    too_long = _CTX.pop("guard_too_long", 0) + (
+        getattr(store, "too_long", 0) if nd.guard is not None else 0
+    )
+    if too_long:
+        st["near_guard_too_long"] = (
+            too_long  # 그 가운데 길이 상한으로 대조 없이 합치지 않은 판정 수
+        )
     if accepted:
         st["near_verified"] = len(accepted)
     sample_pairs = [
