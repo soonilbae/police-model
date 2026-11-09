@@ -148,12 +148,19 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.fetch_enabled",  # ckpt.md §13.2: 모델 내려받기 단계 승인 스위치 — 어느 run 도 안 읽음(ckpt fetch 구현 회차)
         "compute.train_memory_headroom_share",  # ckpt.md §13.4 ⑤: 장비 칸의 활성값 여유 몫(사람 값, null) — 어느 run 도 안 읽음
         "stop_rule.trend_rule",  # verdict.md §4: 「추세가 양이 아님」의 정의(사람 값, null) — 2026-11-06 레시피 연결로 prereg_oc·prereg run 이 params_from_config 로 읽음(READ_NEW_KEYS)
+        "base_model.models.qwen3-8b-base",  # D2-0408 ②: 1차 실모델 시험 등록부 선언 칸(arch·chat_template·thinking·released·license·tokenizer.doc_sep_token) — 모델 받기·반입 run 이 읽음
+        "base_model.models.qwen3.5-9b-base",  # D2-0408 ②: 위와 같음
+        "base_model.models.gemma-4-12b",  # D2-0408 ②: 기준점 등록부 선언 칸(구분 토큰 없음 — D2-0407)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
 CHANGED_VALUES_SINCE_BASE = {
     "sources.use.doaj",
+    "base_model.models.qwen3-8b-base.revision",  # D2-0408 ②: 1차 실모델 시험 — 받을 판 고정
+    "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
+    "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
+    "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
     "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {
@@ -233,9 +240,14 @@ def cf1_world(tmp_path_factory, shared_tools):
     cur = R.read_base_config(new / "recipes/police")
     for key in sorted(NEW_KEYS_SINCE_BASE | CHANGED_VALUES_SINCE_BASE):
         src, dst, parts = cur, head, key.split(".")
-        for part in parts[:-1]:
+        # 점 든 등록부 이름(qwen3.5-9b-base)은 지금 설정에 있는 가장 긴 앞머리로 붙여 읽음 — 맞는 앞머리가 없으면 남은 전부가 잎 이름
+        while len(parts) > 1 and (
+            n := next((i for i in range(len(parts) - 1, 0, -1) if ".".join(parts[:i]) in src), 0)
+        ):
+            part, parts = ".".join(parts[:n]), parts[n:]
             src, dst = src[part], dst.setdefault(part, {})
-        dst[parts[-1]] = src[parts[-1]]
+        leaf = ".".join(parts)
+        dst[leaf] = src[leaf]
     (old / "recipes/police/config.yaml").write_text(
         yaml.safe_dump(head, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
