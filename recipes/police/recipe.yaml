@@ -2065,7 +2065,8 @@ stages:
           source_rules: clean.source_rules
           ad_marking: clean.ad_marking
           shard_docs: clean.shard_docs
-          max_rss_mb: clean.max_rss_mb
+          max_rss_mb: clean.cross_max_rss_mb               # 일꾼을 합친 메모리 상한(prep.md §21 — 정제 run 의 clean.max_rss_mb 와 따로)
+          num_workers: clean.cross_workers                 # 일꾼 수(자원 값 — 실행 열쇠 밖, 결과는 일꾼 수와 무관)
           full_run_approval: clean.full_run_approval.clean_cross   # 표본 먼저(prep.md §17.2 7)
         outputs:
           marks: clean-marks

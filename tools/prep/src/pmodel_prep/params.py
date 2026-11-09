@@ -703,7 +703,7 @@ class PrepParams(BaseModel):
         default=0,
         ge=0,
         json_schema_extra={
-            "doc": "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore"
+            "doc": "작업자 수(0 = 자동 — clean: CPU 의 절반·최대 8, cross: CPU 수·최대 32). 결정적이고 샤드·작업 조각 경계가 작업자 수와 무관해 cache_ignore(config clean.cross_workers)"
         },
     )
 

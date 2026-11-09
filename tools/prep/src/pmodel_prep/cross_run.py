@@ -15,40 +15,65 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import cross as CX
+from . import cross_par as PAR
 from . import dedup as DD
 from . import measures as MS
 from . import partial as P
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from .errors import recovery
-from .shards import ShardWriter, iter_shards
+from .shards import ShardWriter, iter_shards, read_jsonl_zst
 
 MARKS_STAGE = "cross"
 
 
-def _sample_ids(cp: CX.CrossPrep, limit: int) -> tuple[set[str] | None, set[str] | None]:
-    """표본(--limit N): 입력이 이미 표본이면 그 입력 전부, 아니면 입력마다 단위 열쇠 해시 순 앞 N 개."""
+def _top_ids(arg: tuple[str, int]) -> list[tuple[str, str]]:
+    """샤드 하나의 id 가운데 (단위 열쇠 해시, id) 순 앞 N 개 — 일꾼이 부르는 순수 함수. 전체의 앞 N 개는 샤드별 앞 N 개의 합집합의 앞 N 개와 같다."""
     from .clean import sample_rank
 
-    docs: set[str] = set()
-    for a in cp.cleans:
-        if M.is_sample_artifact(a.m, a.dir):
-            docs.update(r["id"] for r in iter_shards(a.dir / "documents"))
-            continue
-        ids = sorted(
-            (r["id"] for r in iter_shards(a.dir / "documents")), key=lambda i: (sample_rank(i), i)
-        )
-        docs.update(ids[:limit])
-    recs: set[str] = set()
-    for a in cp.qas:
-        if M.is_sample_artifact(a.m, a.dir):
-            recs.update(r["id"] for r in iter_shards(a.dir / "records"))
-            continue
-        ids = sorted(
-            (r["id"] for r in iter_shards(a.dir / "records")), key=lambda i: (sample_rank(i), i)
-        )
-        recs.update(ids[:limit])
-    return docs, recs
+    path, limit = arg
+    rows = sorted((sample_rank(r["id"]), r["id"]) for r in read_jsonl_zst(Path(path)))
+    return rows[:limit]
+
+
+def _sample_ids(
+    cp: CX.CrossPrep, limit: int, ctl: PAR.Control | None = None
+) -> tuple[set[str] | None, set[str] | None]:
+    """표본(--limit N): 입력이 이미 표본이면 그 입력 전부, 아니면 입력마다 단위 열쇠 해시 순 앞 N 개."""
+    ctl = ctl or PAR.Control()
+
+    def pick(arts: list[Any], sub: str, label: str) -> set[str]:
+        out: set[str] = set()
+        todo: list[tuple[str, int]] = []
+        owner: list[int] = []
+        for ai, a in enumerate(arts):
+            if M.is_sample_artifact(a.m, a.dir):
+                out.update(r["id"] for r in iter_shards(a.dir / sub))
+                continue
+            for sp in sorted((a.dir / sub).glob("shard_*.jsonl.zst")):
+                todo.append((str(sp), limit))
+                owner.append(ai)
+        if todo:
+            with PAR.Workers(ctl) as pool:
+                res = pool.map(
+                    _top_ids,
+                    todo,
+                    label=label,
+                    weights=[float(Path(t[0]).stat().st_size) for t in todo],
+                    unit="bytes",
+                )
+            per: dict[int, list[tuple[str, str]]] = {}
+            for ai, r in zip(owner, res, strict=True):
+                per.setdefault(ai, []).extend(r)
+            for rows in per.values():
+                rows.sort()
+                out.update(i for _r, i in rows[:limit])
+        return out
+
+    return (
+        pick(cp.cleans, "documents", "표본 선택 — 문서 id 훑기"),
+        pick(cp.qas, "records", "표본 선택 — QA id 훑기"),
+    )
 
 
 def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> dict[str, Any]:
@@ -77,13 +102,20 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
     cp = CX.prepare(ctx)
     part = P.Partial(out, key, MARKS_STAGE)
     wd = part.dir
+    workers = _workers(p)
+    prog = PAR.Progress(run_dir, stream=sys.stderr)
+    prog.workers = workers
+    ctl = PAR.Control(workers=workers, prog=prog, part=part, key=key)
+    print(
+        f"{TOOL} cross: 일꾼 {workers}개로 실행(결과는 일꾼 수와 무관)", file=sys.stderr, flush=True
+    )
     crash_after = C._crash_after(knobs)
     written = 0
     limit_docs: set[str] | None = None
     limit_recs: set[str] | None = None
     t_s = time.monotonic()
     if p.limit is not None:
-        limit_docs, limit_recs = _sample_ids(cp, p.limit)
+        limit_docs, limit_recs = _sample_ids(cp, p.limit, ctl)
     sample_seconds = time.monotonic() - t_s
 
     def phase(name: str, fn: Any) -> dict[str, Any]:
@@ -109,14 +141,14 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
         return res
 
     def a_fn() -> dict[str, Any]:
-        st, loc, n = CX.phase_docs(cp, wd, limit_docs)
+        st, loc, n = CX.phase_docs(cp, wd, limit_docs, ctl)
         return {"st": st, "starts": loc.starts, "where": loc.where, "n": n}
 
     ra = phase("A", a_fn)
     loc = CX.DocLoc(list(ra["starts"]), [(int(a), str(b)) for a, b in ra["where"]])
-    rq = phase("Q", lambda: CX.phase_qa(cp, wd, limit_recs))
-    rd = phase("D", lambda: CX.phase_dedup(cp, wd, loc, int(ra["n"])))
-    re_ = phase("E", lambda: CX.phase_eval(cp, wd))
+    rq = phase("Q", lambda: CX.phase_qa(cp, wd, limit_recs, ctl))
+    rd = phase("D", lambda: CX.phase_dedup(cp, wd, loc, int(ra["n"]), ctl))
+    re_ = phase("E", lambda: CX.phase_eval(cp, wd, ctl))
     # 합쳐 쓰기
     w = M.ArtifactWriter(out, tool=TOOL, name=name)
     cnt: Counter[str] = Counter()
@@ -127,7 +159,12 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
     sw: ShardWriter | None = None
     idx = 0
     n_in_shard = 0
+    n_rows = 0
+    prog.phase("쓰기 — 표시 줄 합치기·marks 샤드", None, "count")
     for row in CX.merged_rows(wd):
+        n_rows += 1
+        if not n_rows % 20000:
+            prog.update(n_rows)
         if sw is None:
             sw = ShardWriter(w.path / "marks" / f"shard_{idx:06d}.jsonl.zst")
         sw.write(row)
@@ -145,6 +182,7 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
         (w.path / "marks").rmdir()
     n_docs = sum(v for k, v in ra["st"].items() if k.startswith("in_docs."))
     n_recs = sum(v for k, v in rq["st"].items() if k.startswith("in_records."))
+    prog.update(n_rows)
     meas = cross_measures(cp, ra, rq, rd, re_, cnt, kinds, by_train, n_docs, n_recs)
     inputs = [
         {"role": "clean", "content_id": a.m["content_id"], "source": s}
@@ -228,7 +266,7 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
         meas,
         sample=sample,
         wall=time.monotonic() - t0,
-        rss=C._peak_rss_mb(),
+        rss=_peak_mb(ctl),
         base_rss=base_rss,
         bound=p.max_rss_mb,
         knobs=knobs,
@@ -239,6 +277,10 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
     from . import post  # noqa: PLC0415
 
     timing: dict[str, float] = {}
+    from . import post_cross  # noqa: PLC0415
+
+    post_cross.WORKERS = workers  # 종료 검사가 입력을 다시 읽는 일꾼 수·진행 표시도 같은 것
+    post_cross.PROG = prog
     probs = post.postcheck(
         w.path, out=out, measures=meas, params_raw=body["params"], timing=timing, body=body
     )
@@ -257,7 +299,12 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
             ],
         )
     meas[MS.NS + "wall_seconds"] = round(time.monotonic() - t0, 3)
-    meas[MS.NS + "peak_rss_mb"] = C._peak_rss_mb()
+    prog.end()
+    meas[MS.NS + "peak_rss_mb"] = _peak_mb(ctl)
+    meas[MS.NS + "memory_mb"]["peak"] = meas[MS.NS + "peak_rss_mb"]
+    meas[MS.NS + "memory_mb"]["over_bound"] = bool(
+        p.max_rss_mb is not None and meas[MS.NS + "memory_mb"]["peak"] > p.max_rss_mb
+    )
     if sample is not None:
         up = extrap.upstream_basis([(a.m, a.dir) for a in cp.cleans])
         inherits = ctx.sample_inputs
@@ -333,6 +380,24 @@ def run_cross(bundle: dict[str, Any], out: Path, run_dir: Path, t0: float) -> di
         checks.ROLE_MARKS: final.relative_to(out).as_posix(),
         "cached": {checks.ROLE_MARKS: False},
     }
+
+
+#: `num_workers = 0`(자동)일 때 일꾼 수의 상한 — 근거는 docs/tools/prep.md §21.8(합성 대용량 처리량 실측)
+AUTO_WORKERS_MAX = 32
+
+
+def _workers(p: Any) -> int:
+    """일꾼 수(0 = 자동: CPU 수와 AUTO_WORKERS_MAX 중 작은 값). 산출물은 일꾼 수와 무관(cache_ignore)."""
+    n = int(getattr(p, "num_workers", 0) or 0)
+    return n if n > 0 else max(1, min(AUTO_WORKERS_MAX, os.cpu_count() or 1))
+
+
+def _peak_mb(ctl: PAR.Control) -> float:
+    """부모 프로세스의 최대 메모리와 「부모 + 작업자」 프로세스 나무의 PSS 합(표본) 가운데 큰 값(MB)."""
+    from . import cli as C  # noqa: PLC0415
+
+    ctl.mem.sample([], force=True)
+    return max(C._peak_rss_mb(), round(ctl.mem.peak_mb, 1))
 
 
 def _cand_prob(p: Any) -> float:

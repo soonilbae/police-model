@@ -290,12 +290,14 @@ def test_r3_cross_matcher_and_marks_end_to_end(tmp_path: Path) -> None:
 def test_r3_negative_control_restoring_stem_priority_is_detected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = inspect.getsource(CX.phase_eval)
+    source = inspect.getsource(
+        CX._e_task
+    )  # 분할 하나를 판정하는 일꾼 함수(병렬 판 — phase_eval 은 분할을 나눠 줄 뿐)
     start = source.index('                if r[5] == "doc" and r[7]:')
     stop = source.index('                if kind == "stem":', start)
     scope = dict(CX.__dict__)
     exec(compile(source[:start] + source[stop:], "<synthetic-r3-legacy-control>", "exec"), scope)
-    monkeypatch.setattr(CX, "phase_eval", scope["phase_eval"])
+    monkeypatch.setattr(CX, "_e_task", scope["_e_task"])
     marks, stats = classify(tmp_path, [match_row("canonical-law", canonical=True, kind="stem")])
     # A mutant using old stem-first policy violates the count-only/no-mark predicate.
     assert marks["canonical-law"]["kind"] == "item"
