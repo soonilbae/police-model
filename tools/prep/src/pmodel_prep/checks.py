@@ -357,14 +357,18 @@ def approval_problems(p: PrepParams, out: Path, name: str, command: str, key_fn:
         diffs.append("도구 판(tool_version·contract_version)이 다름")
     elif key_fn is not None:
         try:
-            if key_fn(
+            now_key = key_fn(
                 body,
                 [
                     {"role": x["role"], "content_id": x["content_id"]}
                     for x in m.get("parents") or []
                 ],
-            ) != m.get("derivation_key"):
-                diffs.append("도구 소스가 다름(표본을 만든 뒤 도구 코드가 바뀜)")
+            )
+            # 지금 도구 소스로 다시 돌린 표본이 같은 바이트로 정착하면 manifest 는 처음 것 그대로이고 새 키는 색인 포인터로만 남음 — 그 포인터가 이 표본을 가리키면 같은 판
+            if now_key != m.get("derivation_key"):
+                hit, _ = K.lookup(out, now_key, tool=TOOL, name=name)
+                if hit is None or hit.resolve() != d.resolve():
+                    diffs.append("도구 소스가 다름(표본을 만든 뒤 도구 코드가 바뀜)")
         except (KeyError, M.ManifestError) as e:
             diffs.append(f"표본의 캐시 키를 다시 셈하지 못함: {e}")
     return [f"{head}({dec}): 표본 {id12} 과 지금 실행이 다름 — {x}" for x in diffs]
