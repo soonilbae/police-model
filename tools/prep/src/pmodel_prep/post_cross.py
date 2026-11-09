@@ -524,6 +524,27 @@ def _scan_qa_task(arg: tuple[int, str]) -> dict[str, Any]:
     return {"n": n, "seen": seen, "eval": ev_out, "qa": qa_out}
 
 
+MARK_IDENT_FIELDS = ("id", "input", "source", "unit")  # 표시 줄의 식별 칸 — 글이 아니라 문서 이름표
+
+
+def _strip_ident(text: str) -> str:
+    """표시 줄에서 식별 칸을 뺀 나머지만 — 문서 id 에 든 제목(예: 국회 회의록의 법안 이름)이 평가 지문과 20자 겹친다고 평가 글이 샌 것은 아님(D2-0410).
+    그 밖의 칸(dup·eval·flags·hygiene 등)과 디렉터리의 다른 파일은 전부 그대로 대조."""
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            out.append(line)
+            continue
+        if isinstance(o, dict):
+            o = {k: v for k, v in o.items() if k not in MARK_IDENT_FIELDS}
+        out.append(json.dumps(o, ensure_ascii=False, sort_keys=True))
+    return "\n".join(out)
+
+
 def _noeval_task(path_str: str) -> dict[str, Any]:
     """산출 파일 하나(압축이면 풀어서)에 평가 쪽 20자 창이 몇 번 나오는지 — 일꾼이 부르는 순수 함수."""
     import io
@@ -535,7 +556,10 @@ def _noeval_task(path_str: str) -> dict[str, Any]:
     data = pth.read_bytes()
     if pth.name.endswith(".zst"):
         data = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)).read()
-    norm = EM.norm_win(data.decode("utf-8", errors="replace"))
+    text = data.decode("utf-8", errors="replace")
+    if pth.parent.name == "marks" and pth.name.startswith("shard_"):
+        text = _strip_ident(text)
+    norm = EM.norm_win(text)
     hit = sum(
         1 for i in range(len(norm) - NO_EVAL_WINDOW + 1) if norm[i : i + NO_EVAL_WINDOW] in windows
     )
