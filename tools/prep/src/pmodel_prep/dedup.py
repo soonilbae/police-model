@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import heapq
 import re
 import unicodedata
 import zlib
@@ -116,6 +117,36 @@ def unmatched_max(a: str, b: str) -> int:
     return largest
 
 
+def unmatched_exceeds(a: str, b: str, limit: int) -> bool:
+    """정확히 `unmatched_max(a, b) > limit` 와 같은 불리언 — 다만 끝까지 구하지 않고 답이 정해지면 멈춘다.
+
+    왜 같은가: `get_matching_blocks` 는 구간 (alo, ahi, blo, bhi) 에서 `find_longest_match` 로 최장 일치 하나를 찾아 양옆 구간으로 재귀한다
+    (양쪽이 비지 않은 옆 구간만 쌓음). 일치 블록 사이의 빈틈(= `unmatched_max` 가 재는 `i - pa`, `j - pb`; 맞닿은 블록의 병합은 틈 0 이라 무관, 끝 sentinel 포함)은
+    재귀 나무의 「잎」 구간과 일대일이다 — 잎 = 일치가 없는(k == 0) 구간이거나 한쪽이 빈 채 남은 구간이고, 틈의 크기는 그 구간의 max(a쪽 길이, b쪽 길이).
+    그러므로 (1) 구간의 두 길이가 모두 limit 이하이면 그 안의 어떤 틈도 limit 이하라 더 볼 필요가 없고, (2) 한쪽이 빈 구간이나 k == 0 인 구간의 긴 쪽이 limit 초과이면 곧 True.
+    같은 SequenceMatcher(같은 b2j·autojunk)에 같은 `find_longest_match(alo, ahi, blo, bhi)` 만 부르므로 찾는 블록은 difflib 과 같고, 구간은 서로 독립이라 보는 순서는 결과와 무관."""
+    if limit < 0:
+        return True  # unmatched_max 는 0 이상
+    if max(len(a), len(b)) <= limit:
+        return False  # 어떤 틈도 더 긴 글의 길이를 넘을 수 없음
+    a, b = sorted((a, b))
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=True)
+    # 작은 구간부터(비용이 작은 구간에서 먼저 True 를 찾음) — 순서는 결과와 무관
+    heap: list[tuple[int, int, int, int, int]] = [(len(a) * len(b), 0, len(a), 0, len(b))]
+    while heap:
+        _area, alo, ahi, blo, bhi = heapq.heappop(heap)
+        # 힙에는 두 길이 중 하나가 limit 초과인 구간만 들어 있다(뿌리는 위 길이 검사, 나머지는 아래 쌓을 때 거름)
+        if alo == ahi or blo == bhi:
+            return True
+        i, j, k = sm.find_longest_match(alo, ahi, blo, bhi)
+        if k == 0:
+            return True
+        for sub in ((alo, i, blo, j), (i + k, ahi, j + k, bhi)):
+            if max(sub[1] - sub[0], sub[3] - sub[2]) > limit:
+                heapq.heappush(heap, ((sub[1] - sub[0]) * (sub[3] - sub[2]), *sub))
+    return False
+
+
 def guard_pair(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -> bool:
     if guard is None:
         return True
@@ -126,7 +157,7 @@ def guard_pair(a: str, b: str, ia: Any, ib: Any, sa: str, sb: str, guard: Any) -
             return False
         if any(x and y and x != y for x, y in zip(ia[1:], ib[1:], strict=True)):
             return False
-    return unmatched_max(a, b) <= guard.max_unmatched_chars
+    return not unmatched_exceeds(a, b, guard.max_unmatched_chars)
 
 
 def oph_signature(hs: set[int], slots: int) -> list[int] | None:
