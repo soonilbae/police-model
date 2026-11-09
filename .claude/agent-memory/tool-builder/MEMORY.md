@@ -39,3 +39,5 @@
 - [project-ckpt-v2-gate-chain.md](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충돌 4곳(exit 1·2·postcheck 범위·역할 이름·optional 산출)·외우게 학습한 fixture·공유 scratchpad 함정
 - [project-prep-regroup-spool.md](project-prep-regroup-spool.md) — prep regroup 입력 순서 고침: 원본 파일별 임시 정렬·flags.bin pread·정체성 불변 확인법(git archive 옛 사본 대조)·음성 대조엔 자릿수 경계 필요
 - [project-ckpt-verdict-d2-0398-fixes.md](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kind 에 걸림·시험 재료 기본값 갱신·워크트리 시험 실행법
+- [project-ckpt-gemma4-adapter.md](project-ckpt-gemma4-adapter.md) — gemma4_unified 어댑터: 저장 버퍼가 종료 검사를 깸·워크트리 시험 실행법(uv 금지)·5.19 변환표
+- [project-prep-cross-parallel.md](project-prep-cross-parallel.md) — prep cross 병렬화: 풀 크기 첫 map 함정·112 스레드=56 코어 상한·golden 은 master 로 먼저·워크트리 원래 실패 시험·guard 제곱 비용
