@@ -59,5 +59,6 @@ MEASURES_MEANING: dict[str, Any] = {
         "verdict.cross_task_groups": "judge: 과제를 가로지르는 묶음 수(기대 0 — 따로 한 층으로 함께 뽑음)",
         "verdict.groups_by_task": "judge: 과제별 묶음 수 {과제: n}",
         "verdict.items_by_task": "judge: 과제별 문항 수 {과제: n}",
+        "verdict.time_split_check": 'judge: 시점 분리 검사 — 돌았으면 "ran", 공개일 뒤 문항이 없는 과제가 있어 못 돌았으면 그 사실을 적은 문장(D2-0407 — 판정은 막지 않음)',
     }
 }  # GENERATED

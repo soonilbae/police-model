@@ -297,25 +297,73 @@ def _entry(**over):
 
 def test_declared_for_use_lists_all_empties_at_once():
     p = CkptParams.model_validate(
-        {"model": _entry(arch=None, chat_template=None, thinking=None, released=None, license=None)}
+        {
+            "model": _entry(
+                family=None,
+                arch=None,
+                chat_template=None,
+                thinking=None,
+                released=None,
+                license=None,
+                tokenizer=None,
+            )
+        }
     )
     empty = checks.declaration_problems(p.model, "candidate")
     assert [x.split("(")[0] for x in empty] == [
+        "family",
         "arch",
         "chat_template",
         "thinking",
         "released",
         "license",
+        "tokenizer.doc_sep_token",
     ]
-    base = checks.declaration_problems(
-        p.model, "baseline"
-    )  # 기준점 = chat_template·thinking·released 만(arch·license 는 필수 아님)
+    # 기준점 = chat_template·thinking·released 만(arch·license·family·문서 구분 토큰은 필수 아님 — kind = base 인 기준점도, D2-0407)
+    base = checks.declaration_problems(p.model, "baseline")
+    assert p.model.kind == "base"
     assert [x.split("(")[0] for x in base] == ["chat_template", "thinking", "released"]
+    assert not checks.needs_doc_sep(p.model, "baseline")
+    # 양성 대조 — 같은 kind = base 항목이 학습 후보·주 모델·용도 없음이면 문서 구분 토큰이 다시 필수
+    for use in ("candidate", "primary", None):
+        assert checks.needs_doc_sep(p.model, use), use
+        assert "tokenizer.doc_sep_token" in [
+            x.split("(")[0] for x in checks.declaration_problems(p.model, use)
+        ]
+    instruct = CkptParams.model_validate({"model": {**p.model.model_dump(), "kind": "instruct"}})
+    # 공식 지시 모델 기준점은 문서 구분 토큰을 요구하지 않음(eos 로 대신 — audit doc_sep_from 에 기록)
+    instruct_base = checks.declaration_problems(instruct.model, "baseline")
+    assert [x.split("(")[0] for x in instruct_base] == ["chat_template", "thinking", "released"]
+    assert [x.split("(")[0] for x in checks.declaration_problems(instruct.model, "primary")][
+        -1
+    ] == "tokenizer.doc_sep_token"  # 지시 모델이라도 학습 후보·주 모델이면 필수
     plan = checks.precheck(
         {"model": _entry(arch=None, license=None)}, Path("/nonexistent-out"), command="import"
     )
     f = next(x for x in plan.failures if x.error == "model_declaration_missing")
     assert "arch" in f.message and "license" in f.message and "base_model.models" in f.message
+
+
+def test_k6_k7_family_and_doc_sep_are_declaration_not_silent_fallback():
+    """K6·K7 음성 대조 — family·문서 구분 토큰이 비면 어댑터 이름·eos 로 채우지 않고 선언 누락으로 알림(fetch 도 같음)."""
+    for cmd in ("import", "fetch"):
+        for field, over in (
+            ("family", {"family": None}),
+            ("tokenizer.doc_sep_token", {"tokenizer": None}),
+        ):
+            plan = checks.precheck({"model": _entry(**over)}, Path("/nonexistent-out"), command=cmd)
+            f = [x for x in plan.failures if x.error == "model_declaration_missing"]
+            assert f and field in f[0].message, (cmd, field, [x.message for x in plan.failures])
+        plan = checks.precheck(
+            {"model": _entry(tokenizer=None, family=None)},
+            Path("/nonexistent-out"),
+            command=cmd,
+        )
+        msg = next(x for x in plan.failures if x.error == "model_declaration_missing").message
+        assert "family" in msg and "tokenizer.doc_sep_token" in msg  # 한 번에 모두
+    # 양성: 둘 다 적으면 이 검사에서 통과(다른 검사가 못 열어서 걸리는 것은 별개)
+    ok = checks.precheck({"model": _entry()}, Path("/nonexistent-out"), command="fetch")
+    assert not [x for x in ok.failures if x.error == "model_declaration_missing"]
 
 
 def test_thinking_declaration_pairs_and_quoting_hint():

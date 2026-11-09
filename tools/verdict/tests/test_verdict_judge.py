@@ -142,14 +142,90 @@ def test_subjects_columns_and_polarity_are_reported_not_judged():
     )
 
 
-def test_missing_flag_columns_are_marked_unavailable_not_zero():
+def test_missing_probe_column_is_marked_unavailable_not_zero():
     rec, _ = _judge(FX.make_scores(FX.structure(100), effect=0.1, seed=8))
     cols = rec["contamination_columns"]
+    assert cols["time_split"]["available"] is True  # 시점 분리 표시는 필수 — 위 기본 재료가 붙임
     assert (
-        cols["time_split"]["available"] is False
-        and cols["probe_positive_excluded"]["available"] is False
-    )
-    assert rec["validity"]["time_split_sign_flip"] is None  # 없음은 0·거짓이 아니다
+        cols["probe_positive_excluded"]["available"] is False
+    )  # 탐침 양성 표시는 선택 칸 — 없음 ≠ 0
+    assert rec["validity"]["time_split_check"] == "ran"
+
+
+# ───────────────────── D2-0398 ① 시점 분리 표시 없으면 판정 거부 ─────────────────────
+
+
+def test_d2_0398_missing_time_split_column_rejects_the_judgement():
+    """음성 대조 — 표시 칸이 통째로 없는 점수는 옛날처럼 조용히 넘어가지 않고 거부된다(양성 대조: 같은 재료에 칸을 붙이면 판정이 나온다)."""
+    st = FX.structure(100)
+    ok = FX.make_scores(st, effect=0.1, seed=8)
+    rec, _ = _judge(ok)
+    bare = FX.make_scores(st, effect=0.1, seed=8, time_split=False)
+    assert all("time_split" not in r for r in bare["gate"])
+    with pytest.raises(J.TimeSplitMissing, match="시점 분리"):
+        _judge(bare)
+    print("음성 대조[시점 분리 칸 없음] →", J.time_split_problem(J._items(bare["gate"], "correct")))
+
+
+def test_d2_0398_partially_marked_time_split_is_also_rejected():
+    """일부 문항에만 표시가 있으면 나머지를 「아님」으로 치게 되므로 같이 거부(조용한 대체 금지)."""
+    sc = FX.make_scores(FX.structure(60), effect=0.1, seed=8)
+    for r in sc["gate"]:
+        if r["item_id"] == "polqa-00005":
+            del r["time_split"]
+    with pytest.raises(J.TimeSplitMissing, match="polqa-00005"):
+        _judge(sc)
+
+
+def test_d2_0398_no_post_release_items_is_recorded_not_silently_skipped():
+    """표시 칸은 다 있으나 공개일 뒤 문항이 하나도 없으면(모두 false) 거부하지는 않되 기록에 「검사가 돌지 못함」을 남긴다(없음 ≠ 0)."""
+    sc = FX.make_scores(FX.structure(100), effect=0.1, seed=8)
+    for r in sc["gate"]:
+        r["time_split"] = False
+    rec, _ = _judge(sc)
+    assert rec["validity"]["time_split_check"] == "not_run_no_post_release_items"
+    assert rec["validity"]["time_split_sign_flip"] is None
+    assert rec["contamination_columns"]["time_split"]["available"] is False
+
+
+def test_d2_0407_not_run_time_split_is_loudly_noted_in_record_and_summary_and_recheck_guards_it():
+    """D2-0407 — 공개일 뒤 문항이 없는 과제가 있어 시점 분리 열을 못 세면: 판정은 막지 않고, 기록(notice)·결과 요약 문장에 그 사실이 있다.
+    음성 대조: 문구를 지운 기록(옛 동작)은 독립 재셈이 잡는다. 양성 대조: 열을 셀 수 있으면 문구 없음(null)."""
+    st = FX.structure(100)
+    sc = FX.make_scores(st, effect=0.1, seed=8)
+    for r in sc["gate"]:
+        if (
+            r["task"] == "polqa"
+        ):  # 과제 하나만 공개일 뒤 문항이 없음 — 다른 과제에는 있어도 열 전체를 못 셈
+            r["time_split"] = False
+    rec, spec = _judge(sc)
+    v = rec["validity"]
+    assert v["time_split_check"] == "not_run_no_post_release_items"
+    assert v["time_split_tasks_without_post_release_items"] == ["polqa"]
+    assert "시점 분리 검사를 하지 못함(공개일 뒤 문항 없음)" in v["time_split_notice"]
+    assert v["time_split_notice"] in rec["sentence"] and rec["outcome"] in rec["sentence"]
+    assert _recheck(rec, sc, spec) == []
+    print("시점 분리 못 돎 요약 →", rec["sentence"][-120:])
+    # 음성 대조 — 옛 동작(조용히 기록만)이면 재셈이 잡는다
+    old = {**rec, "validity": {**v, "time_split_notice": None}}
+    assert any("time_split_notice" in d for d in _recheck(old, sc, spec))
+    old2 = {**rec, "sentence": rec["sentence"].replace(v["time_split_notice"], "")}
+    assert any("time_split_notice" in d for d in _recheck(old2, sc, spec))
+    # 양성 대조 — 셀 수 있으면 문구 없음
+    ok, _ = _judge(FX.make_scores(st, effect=0.1, seed=8))
+    assert ok["validity"]["time_split_notice"] is None
+    assert ok["validity"]["time_split_tasks_without_post_release_items"] == []
+    assert "시점 분리" not in ok["sentence"]
+
+
+def test_d2_0398_independent_recheck_flags_scores_without_time_split():
+    """독립 재셈의 안전망 — 표시 없는 점수로 만든 기록(옛 코드 대역)을 postcheck 쪽이 따로 잡는다."""
+    st = FX.structure(100)
+    bare = FX.make_scores(st, effect=0.1, seed=8, time_split=False)
+    spec = FX.spec(n_boot=300)
+    ok_rec, _ = _judge(FX.make_scores(st, effect=0.1, seed=8))
+    diff = _recheck(ok_rec, bare, spec)
+    assert any("time_split_missing" in d for d in diff), diff
 
 
 # ───────────────────────── 입력 검사 ─────────────────────────

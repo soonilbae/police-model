@@ -339,7 +339,7 @@ def cmd_show(a: argparse.Namespace, b: recipe.RecipeBundle) -> tuple:
         _stage_ok(argparse.Namespace(stage=t, line=a.line), b)
         return {"stage": t, "approval_lines": runner.approval_lines(b, t)}, [], [], []
     if t == "config":
-        return {"config_local": {k: recipe.cfg_get(b.config, k) for k, v in sorted(b.config_origin.items()) if v == "config_local"}}, [], [], []
+        return {"config_local": dict(sorted((k, v) for k, v in config.leaf_values(b.config).items() if b.config_origin.get(k) == "config_local"))}, [], [], []
     if t == "gates":
         return {"gates": [{"id": g.id, "stage": g.stage, "status": g.status, "blocking": g.blocking, "frozen": g.frozen,
                            "threshold": gates.thresholds(g, b.config)[0], "gate_version": gates.current_version(g, b.config),

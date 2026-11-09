@@ -90,6 +90,14 @@ class Settings:
         return getattr(self, key)
 
 
+def leaf_values(d: Any, at: str = "") -> dict[str, Any]:
+    """설정 값의 잎 → {점 경로: 값}. 점 경로는 키를 `.` 로 이어 붙인 **표시용 글**이다 — 키에 `.` 가 든 이름(등록부 모델 이름 qwen3.5-… 꼴)은 이 글을 다시 쪼개
+    찾을 수 없으므로 값은 항상 여기서 같이 들고 다닌다(감사 S4). 빈 표·목록·스칼라가 잎."""
+    if not isinstance(d, Mapping) or not d:
+        return {at: d}
+    return {k2: v2 for k, v in d.items() for k2, v2 in leaf_values(v, f"{at}.{k}" if at else str(k)).items()}
+
+
 def find_config(start: Path | None = None, env: Mapping[str, str] | None = None) -> Path | None:
     env = os.environ if env is None else env
     explicit = env.get(CONFIG_ENV, "").strip()

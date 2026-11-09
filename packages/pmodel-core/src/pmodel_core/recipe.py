@@ -122,9 +122,7 @@ def cfg_get(cfg: Mapping, dotted: str, *default: Any) -> Any:
 
 
 def _leaves(d: Any, at: str, tag: str) -> dict[str, str]:
-    if not isinstance(d, Mapping) or not d:
-        return {at: tag}
-    return {k2: v2 for k, v in d.items() for k2, v2 in _leaves(v, f"{at}.{k}" if at else str(k), tag).items()}
+    return dict.fromkeys(config.leaf_values(d, at), tag)
 
 
 def combine_config(parts: Sequence[tuple[str, Mapping]]) -> tuple[dict, dict[str, str], list[tuple[str, str, str]]]:
@@ -406,7 +404,7 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
                 params[pname] = cfg_get(bundle.config, dotted)
             except KeyError:
                 raise _bad(f"{at}: params_from_config.{pname} = {dotted} 가 config.yaml 에 없음", where) from None
-            under = [v for k, v in bundle.config_origin.items() if k == dotted or k.startswith(dotted + ".")]
+            under = {bundle.config_origin.get(p) for p in config.leaf_values(params[pname], dotted)}      # 잎 경로 정확 일치 — 접두 비교 아님
             origin[pname] = "config_local" if "config_local" in under else "config"
         if (mm := r.get(eachmodel.MODEL)) is not None:      # each_model 이 펼친 run — 파라미터 model = 등록부 항목 + name·use(run_key 에 들어 선언 변경을 반영)
             if "model" not in decl.parameters:

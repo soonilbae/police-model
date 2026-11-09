@@ -37,7 +37,7 @@
 # - 2026-10-28(H4, D2-0244): checkpoint_native convert_to → is_a checkpoint_hf(파일 꼴 같음, 기존 cpt 산출물 무효 아님).
 #   chat_line placeholder → v1-draft(ckpt 판 2 Instruct 가 냄). md_docs 는 이 회차 밖.
 # - 2026-11-06(단계 3 구현 1회차, D2-0383 ②·D2-0391 — docs/tools/ckpt.md §13.8·판정 통계 계약 §7·eval.md §14.7 0): 새 타입 model_receipt·model_gate(ckpt 계약 판 3 이 냄)·
-#   oc_table·preregistration·verdict_record(판정 통계 도구가 냄 — 도구 판 1), checkpoint_hf 에 선택 키 declaration·source·text_body·bos·roundtrip 과 닫힌 목록 [enums],
+#   oc_table·preregistration·outcome_record(판정 통계 도구가 냄 — 도구 판 1), checkpoint_hf 에 선택 키 declaration·source·text_body·bos·roundtrip 과 닫힌 목록 [enums],
 #   chat_line kwargs 의 닫힌 키를 한 계열의 인자 이름(enable_thinking)에서 등록부 thinking 선언 유래 키로 일반화.
 #   영향: 기존 산출물 무효 아님 — checks·requires 이름은 하나도 바뀌지 않았고(checkpoint_hf·checkpoint_native·tokenizer_line 의 판 3 이전 산출물은 새 키가 없어도 통과),
 #   새 키는 소비자(cpt 선언 이어받기·eval 렌더)가 그 키를 읽는 판에서 요구를 더한다. 이 시점에 chat_line 산출물은 없음(㉠ output/*/*/*/manifest.json 의 chat_line 모두 null).
@@ -745,8 +745,8 @@ requires = [
   "prereg.freeze_fields",         # 소비자(판정 통계 도구 judge 명령): analysis_code_sha256 이 hex 64자, analysis_modules 가 비지 않음, config_snapshot 이 비지 않은 표, dryrun 칸이 있음 — 판정 때 다시 대조하는 재료
 ]
 
-[types.verdict_record]
-status = "v1-draft"   # 생산자(판정 통계 도구 judge 명령) 계약 판 1(판정 통계 계약 §6, D2-0391 ②) — 구현 전. 타입 이름은 통계 판정 뜻(spine 분야 어휘 검사가 이 식별자 하나만 예외로 둠)
+[types.outcome_record]
+status = "v1-draft"   # 생산자(판정 통계 도구 judge 명령) 계약 판 1(판정 통계 계약 §6, D2-0391 ②) — 구현 전. 타입 이름은 판정 칸 이름 outcome 에 맞춤(D2-0143 선례 — 옛 이름은 분야 낱말이라 spine 분야 중립 검사에 걸림, D2-0398)
 summary = "판정 하나(중단·악화·GO·판단 불가)와 걸린 칸 경로·근거 수치·민감도·판정 문장 — 사람 결정(decide)으로 가는 행동 기록"
 files = ["record.json"]
 # record.json = {outcome, path, tasks{<task>: {delta, ci_low, ci_high, groups, items}}, delta, ci_low, ci_high, per_seed, trend, seed_agree, subjects, contamination_columns, main_vs_gate, sentence,
@@ -759,7 +759,7 @@ requires = [
   "judged.prereg_lineage",        # 소비자(decide·report): prereg_content_id 가 manifest parents 의 preregistration 과 같음(어느 사전 등록으로 판정했는지)
 ]
 
-[types.verdict_record.enums]
+[types.outcome_record.enums]
 outcome = ["stop", "worse", "go", "indeterminate"]   # 판정 순서의 네 값(판정 통계 계약 §6 — 위에서 처음 걸리는 하나만)
 
 # ───────────────────────────── 모델 ─────────────────────────────

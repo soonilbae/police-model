@@ -405,7 +405,38 @@ def test_import_text_only_qwen_checkpoint(chain: Chain, fxm: Path):
     )
     assert (tok / "tokenizer" / "LICENSE").is_file() and jr(tok / "tokenizer-audit.json")[
         "doc_sep_from"
-    ] == "eos_token"
+    ] == "param"  # 학습 후보는 등록부가 적은 문서 구분 토큰(K7 — eos 로 대신하지 않음)
+
+
+def test_k7_baseline_instruct_may_fall_back_to_eos_but_candidate_may_not(chain: Chain):
+    """K7: 문서 구분 토큰은 학습 후보·kind=base 에서 필수(위 시험 + declared_for_use). 공식 지시 모델 기준점만 eos 로 대신하고 audit 에 출처를 적는다.
+    음성 대조 — 같은 항목을 후보 용도로 바꾸면 eos 로 조용히 대신하지 않고 선언 누락으로 거부."""
+    over = {"kind": "instruct", "tokenizer": None, "chat_template": "none"}
+    r, run = chain.do_import("qwen", "eosfb", vl=False, model={**over, "use": "baseline"})
+    assert r.returncode == 0, r.stderr[-1500:]
+    tok = chain.out / FX.status(run)["tokenizer"]
+    audit = jr(tok / "tokenizer-audit.json")
+    assert audit["doc_sep_from"] == "eos_token" and audit["doc_sep_id"] == audit["eos_id"]
+    r, pj = _precheck(chain, "qwen", "eosfb-cand", model={**over, "use": "candidate"})
+    assert r.returncode == 2 and pj["error_type"] == "model_declaration_missing"
+    assert "tokenizer.doc_sep_token" in r.stderr
+    print("음성 대조[후보 용도에 문서 구분 토큰 없음]:", r.stderr[-300:])
+
+
+def test_d2_0407_baseline_kind_base_needs_neither_doc_sep_nor_family(chain: Chain):
+    """D2-0407 — 기준점은 kind = base 여도 문서 구분 토큰·family 를 요구하지 않는다(eos 로 대신, audit 에 출처, checkpoint.json model_family = null).
+    음성 대조 — 같은 항목을 학습 후보 용도로 바꾸면 둘 다 선언 누락으로 거부."""
+    over = {"kind": "base", "tokenizer": None, "family": None, "chat_template": "none"}
+    r, run = chain.do_import("qwen", "basebase", vl=False, model={**over, "use": "baseline"})
+    assert r.returncode == 0, r.stderr[-1500:]
+    st = FX.status(run)
+    audit = jr(chain.out / st["tokenizer"] / "tokenizer-audit.json")
+    assert audit["doc_sep_from"] == "eos_token" and audit["doc_sep_id"] == audit["eos_id"]
+    assert jr(chain.out / st["checkpoint"] / "checkpoint.json")["model_family"] is None
+    r, pj = _precheck(chain, "qwen", "basebase-cand", model={**over, "use": "candidate"})
+    assert r.returncode == 2 and pj["error_type"] == "model_declaration_missing"
+    assert "tokenizer.doc_sep_token" in r.stderr and "family" in r.stderr
+    print("음성 대조[후보 용도 — 문서 구분 토큰·family 없음]:", r.stderr[-300:])
 
 
 def test_import_vl_extracts_text_body_exactly(chain: Chain, fxm: Path):

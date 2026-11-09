@@ -52,6 +52,13 @@ class Adapter:
 #:   시각 인코더가 `model.visual.*`, 다중 토큰 예측 층이 `mtp.*`, 출력층 `lm_head.weight` 가 따로(묶이지 않음). 일부 층이 fp32 라 dtype 이 섞임.
 #:   ㉠ 2026-11-06 이 기계 HF 캐시의 Qwen/Qwen3.5-9B 스냅숏(c20223623576)에서 머리·config 를 읽고 import 를 끝까지 돌려 확인 — 텍스트 몸통 8,953,803,264(전체 9,653,104,368 −
 #:   떼어 낸 699,301,104), ③-a 최대 차이 0.0·④ 비트 같음·기준 손실 비율 0.17. 같은 구조의 다른 저장소(예 -Base)도 첫 내려받기 때 같은 관문(③④)을 받는다.
+#: 셋째 항목 gemma4_unified — 시각·음성 **인코더 없이** 입력 임베더만 붙은 합성 설정(config `text_config`, 텍스트 설정 model_type = gemma4_unified_text, final_logit_softcapping 등은
+#:   텍스트 설정이 가짐). 텍스트 텐서 `model.language_model.*`, 떼어 낼 것 = `model.vision_embedder.*`·`model.embed_vision.*`·`model.embed_audio.*`(transformers 의 gemma4_unified 는
+#:   시각·음성 타워가 없음 — 타워 접두는 어댑터에 적지 않음: 있으면 「남는 키」로 ③-a·적재 보고가 잡음). 출력층 `lm_head` 는 묶임(텍스트 설정 `tie_word_embeddings` 기본 true)이라 체크포인트에 없음.
+#:   저장 이름은 transformers 의 변환표(vision_embedder → embed_vision)로 적재 때 모델 이름과 달라지므로 reference_class 로 올릴 때만 그 표가 쓰이고, 몸통 쪽은 rename 만 씀.
+#:   ㉡ 조율자 전달(2026-11-07, D2-0408 ③ — 실제 스냅숏은 이 회차에서 읽지 않음): 텍스트 층 텐서 664개·모두 bf16·lm_head 없음. 실제 12B 첫 반입 때 같은 관문(③④)이 다시 확인함.
+#:   v1 함정 D-0561: `AutoModelForCausalLM` 으로 이 래퍼 체크포인트를 열면 오류 없이 난수 초기화됨 — 도구는 클래스를 어댑터의 이름(text_class·reference_class)으로 찾고,
+#:   ③-a 가 래퍼 참조와 텍스트 몸통의 순전파가 같음을 비트 수준(≤ TOL_REF)으로 대조하므로 난수 적재는 실패함(tests/test_ckpt_gemma4.py 음성 대조).
 ADAPTERS: dict[str, Adapter] = {
     "qwen3": Adapter(
         name="qwen3",
@@ -68,6 +75,15 @@ ADAPTERS: dict[str, Adapter] = {
         reference_class="Qwen3_5ForConditionalGeneration",
         rename=(("model.language_model.", "model."),),
         drop=(r"model\.visual\.", r"mtp\."),
+    ),
+    "gemma4_unified": Adapter(
+        name="gemma4_unified",
+        model_types=("gemma4_unified",),
+        text_config_key="text_config",
+        text_class="Gemma4UnifiedForCausalLM",
+        reference_class="Gemma4UnifiedForConditionalGeneration",
+        rename=(("model.language_model.", "model."),),
+        drop=(r"model\.vision_embedder\.", r"model\.embed_vision\.", r"model\.embed_audio\."),
     ),
 }
 

@@ -43,6 +43,7 @@ def model_entry(
         "thinking": {"default": "none", "off_method": "none", "off_value": None},
         "released": "2026-01-01",
         "license": "Apache-2.0",
+        "tokenizer": {"repo": None, "revision": None, "doc_sep_token": "<|endoftext|>"},
         "name": name,
         "use": "candidate",
     }
@@ -166,12 +167,14 @@ def run_ckpt(
     *,
     outputs: dict[str, str],
     vl: bool = False,
+    pre: str | None = None,
     extra: list[str] | None = None,
     env: dict[str, str] | None = None,
     timeout: int = 900,
     popen: bool = False,
 ) -> Any:
-    """train-hf 인터프리터로 ckpt 명령 하나(HF 캐시 위치를 cache 로, 소켓 연결은 막음). vl = 가짜 이미지-텍스트 어댑터를 꽂고 돔."""
+    """train-hf 인터프리터로 ckpt 명령 하나(HF 캐시 위치를 cache 로, 소켓 연결은 막음). vl = 가짜 이미지-텍스트 어댑터를 꽂고 돔.
+    pre = 도구를 부르기 전에 돌릴 파이썬 한 줄(예 `import fx_gemma; fx_gemma.register()` — 음성 대조 대역을 어댑터 표에 꽂음)."""
     run_dir.mkdir(parents=True, exist_ok=True)
     pfile = run_dir.parent / f"{run_dir.name}.params.json"
     pfile.write_text(
@@ -200,8 +203,9 @@ def run_ckpt(
         }
     )
     e.update(env or {})
-    if vl:
-        code = "import fx_vl; fx_vl.register(); from pmodel_ckpt.cli import main; raise SystemExit(main())"
+    if vl or pre:
+        reg = "import fx_vl; fx_vl.register(); " if vl else ""
+        code = f"{reg}{pre + '; ' if pre else ''}from pmodel_ckpt.cli import main; raise SystemExit(main())"
         head = [str(FX.TRAIN_PY), "-c", code]
     else:
         head = [str(FX.TRAIN_PY), "-m", "pmodel_ckpt"]

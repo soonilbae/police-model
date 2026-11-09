@@ -247,26 +247,24 @@ def test_neg_real_spine_copy_reason_words_elsewhere_caught(tmp_path):
     assert lines == {f"types.toml:{n + 2}", f"types.toml:{n + 3}", f"{py.name}:{n_py}"}, hits
 
 
-# ── 통계 판정 기록 타입 이름 예외(단계 3 구현 1회차) — 식별자 하나만, 그 밖의 verdict 는 그대로 잡힌다 ──────────────────
+# ── 판정 기록 타입 이름: 예외 없이 개명(감사 S2, D2-0398 — D2-0143 선례) ──────────────────────────────────────────
 
 
-def test_statistical_record_type_name_exempt_but_bare_word_still_caught():
-    assert static.domain_terms("[types.verdict_record]") == []
-    assert static.domain_terms('requires = ["x"]  # verdict_record 의 키') == []
-    for line in (
-        "# verdict",
-        "x = 'verdict_records'",
-        "# verdict_record_x",
-        "[types.verdict_outcome]",
-        "# verdict 기록(verdict_record)",
-    ):
+def test_judgement_record_type_is_renamed_no_exemption():
+    """새 이름 outcome_record 는 분야 낱말이 아니고, 옛 이름 verdict_record 는 예외 없이 그대로 잡힌다."""
+    assert static.domain_terms("[types.outcome_record]") == []
+    assert not hasattr(static, "_NEUTRAL_IDENT")
+    for line in ("[types.verdict_record]", "# verdict", "x = 'verdict_records'"):
         assert static.domain_terms(line), line
 
 
-def test_neg_statistical_record_exemption_does_not_hide_other_words(tmp_path):
-    """예외 식별자와 같은 줄에 다른 분야 어휘가 있으면 그 말은 잡힌다."""
-    (tmp_path / "m.py").write_text(
-        "x = 'verdict_record'\ny = 'verdict_record 판례'\n", encoding="utf-8"
-    )
-    hits = static.domain_vocab_hits(tmp_path)
-    assert len(hits) == 1 and "m.py:2:" in hits[0] and "'판례'" in hits[0], hits
+def test_neg_old_record_type_name_in_spine_copy_is_caught(tmp_path):
+    """실제 spine 사본에 옛 이름을 되살리면(types.toml 한 줄) 정확히 그 줄이 잡힌다 — 예외를 다시 넣지 않았다는 증거."""
+    dst = tmp_path / "src"
+    shutil.copytree(SPINE_SRC, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    types = dst / "pmodel_core/spec/types.toml"
+    n = len(types.read_text(encoding="utf-8").splitlines())
+    with types.open("a", encoding="utf-8") as fh:
+        fh.write("[types.verdict_record]\n")
+    hits = static.domain_vocab_hits(dst)
+    assert len(hits) == 1 and f"types.toml:{n + 1}:" in hits[0], hits

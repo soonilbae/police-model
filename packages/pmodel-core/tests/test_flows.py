@@ -122,6 +122,21 @@ def test_override_type_and_producer_uniqueness(tmp_path):
         flows.activate(b)
 
 
+def test_override_on_each_model_run_is_refused(tmp_path):
+    """감사 S5 — each_model 로 펼친 run 은 이름마다 입력이 다르므로 흐름 덮기가 같은 ref 를 덮으면 안 됨(조용한 덮어쓰기 금지)."""
+    for marker in ("_model", "_empty"):
+        b = bundle(tmp_path)
+        b.recipe["stages"]["train"]["runs"][0][marker] = {"name": "m-two", "use": "candidate"}
+        write_flow(tmp_path, overrides={"train": {"init": "art://t/initial@approved"}})
+        with pytest.raises(flows.FlowError, match="each_model") as e:
+            flows.activate(b)
+        assert "train" in str(e.value)
+    b = bundle(tmp_path)  # 펼친 run 이 없으면 그대로 덮음
+    write_flow(tmp_path, overrides={"train": {"init": "art://t/initial@approved"}})
+    flows.activate(b)
+    assert b.recipe["stages"]["train"]["runs"][0]["consumes"]["init"] == "art://t/initial@approved"
+
+
 def test_implicit_chain(tmp_path):
     b = bundle(tmp_path)
     write_flow(tmp_path, ends=["train"])

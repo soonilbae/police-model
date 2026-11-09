@@ -217,9 +217,9 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   kind: base(사전학습만) | instruct · instruct_pair: 같은 계열 공식 Instruct(닫힌 책 기준점 A0 용 — A1 은 D2-0204 로 삭제) · family: RL 교차 갈래(주 모델과 다른 계열)·재현 모델 고르기에 씀
                                #   (옛 쓰임 「심사 모델 계열 제외(eval.judge_family_exclude)」는 LLM 심사를 쓰지 않아 없음 — D2-0384) · params_b: 정보·메모리 계산용(상한 아님 — D2-0383 ①)
                                #   ── 평가·반입 선언 항목(D2-0383 ② · D2-0384) — 값은 사람이 카드·파일을 확인해 적음. 이 파일에 새 모델을 더하고(이름 하나 = 항목 하나) 쓰는 절(candidates·baseline.matrix 등)에 그 이름을 적음 ──
-                               #   용도별 필수(적지 않음 = 미선언 → 그 용도의 도구가 실행 전에 빈 항목을 모두 이유와 함께 알리고 거부): 학습 후보(candidates) = 아래 다섯 모두 · 기준점(baseline.matrix) = chat_template·thinking·released ·
+                               #   용도별 필수(적지 않음 = 미선언 → 그 용도의 도구가 실행 전에 빈 항목을 모두 이유와 함께 알리고 거부): 학습 후보(candidates) = 아래 다섯 모두 + 기본 항목 family + tokenizer.doc_sep_token(사전학습 문서 끝 표지 — 고정한 revision 의 토크나이저로 확인, D2-0399) · 기준점(baseline.matrix) = chat_template·thinking·released ·
                                #   배선용(tiny-wiring) = arch. 거부는 가장 이른 도구(ckpt import)에서 먼저 — eval 은 안전망(docs/tools/ckpt.md §12.1)
-                               #   arch: 구조 이름 — ckpt import 의 구조 어댑터 표에 있는 이름(지금 받는 값은 qwen3 하나 — docs/tools/ckpt.md §3 ③·§12.1). 확인할 곳: 고정한 revision 의 config.json 의 model_type.
+                               #   arch: 구조 이름 — ckpt import 의 구조 어댑터 표에 있는 이름(지금 받는 값은 qwen3·qwen3_5·gemma4_unified — D2-0394·D2-0408 · docs/tools/ckpt.md §3 ③·§12.1). 확인할 곳: 고정한 revision 의 config.json 의 model_type.
                                #     어댑터가 없는 구조는 후보 관문의 반입 왕복 시험에서 이유와 함께 거부
                                #   chat_template: 이 체크포인트를 어떤 렌더로 재는지 — from_tokenizer(고정한 revision 의 토크나이저 파일 안 틀로 렌더 2) | none(틀 없이 렌더 1). 모델 성격이 아니라 「재는 법」:
                                #     base 모델은 토크나이저에 틀이 들어 있어도 none, 공식 지시 모델은 from_tokenizer. SFT 가 낸 체크포인트는 sft 가 from_tokenizer 로 바꿔 실음(cpt 는 그대로 이어받음 — docs/tools/eval.md §14.1)
@@ -231,13 +231,23 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   license: 모델 라이선스 — SPDX 이름 하나(예 Apache-2.0), SPDX 에 없는 자체 라이선스는 LicenseRef-<이름>. 후보 관문의 라이선스 확인(허용 범위 = 아래 training_licenses — 사람 결정 D2-0388).
                                #     관문은 고정한 revision 의 모델 카드(README 머리의 license 칸 — 원천이 적어 둔 값)와도 대조해 다르면 탈락(docs/tools/ckpt.md §13.4 ⑥)
                                #   아래 cross-family-1 자리는 선언 항목 자리를 모두 보인 꼴(값은 비어 있음 — 후보를 정할 때 사람이 적음). 지금 다른 항목은 예시 자리(값을 정하지 않음)
-    qwen3.5-9b-base:
+    qwen3.5-9b-base:   # 1차 실모델 시험(2026-11-07, D2-0408) — revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2026-04-23)
       repo: Qwen/Qwen3.5-9B-Base
-      revision: null
+      revision: 68c46c4b3498877f3ef123c856ecfde50c39f404
       kind: base
       params_b: 9
       family: qwen
       instruct_pair: qwen3.5-9b
+      arch: qwen3_5
+      chat_template: none
+      thinking:
+        default: "none"
+        off_method: none
+        off_value: null
+      released: "2026-02-26"   # 잠정 — 허브 저장소 생성일(createdAt). 공식 발표일 확인 전(보수 규칙: 둘 중 늦은 날)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"
     qwen3.5-9b:
       repo: Qwen/Qwen3.5-9B
       revision: null
@@ -245,13 +255,23 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: 9
       family: qwen
       instruct_pair: null
-    qwen3-8b-base:
+    qwen3-8b-base:   # 1차 실모델 시험(2026-11-07, D2-0408) — revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2025-05-21)
       repo: Qwen/Qwen3-8B-Base
-      revision: null
+      revision: 49e3418fbbbca6ecbdf9608b4d22e5a407081db4
       kind: base
       params_b: 8
       family: qwen
       instruct_pair: null
+      arch: qwen3
+      chat_template: none
+      thinking:
+        default: "none"
+        off_method: none
+        off_value: null
+      released: "2025-04-29"   # Qwen3 공개 발표일(허브 생성일 2025-04-28 보다 늦은 날)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"
     qwen3-4b-base:
       repo: Qwen/Qwen3-4B-Base
       revision: null
@@ -259,13 +279,23 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: 4
       family: qwen
       instruct_pair: null
-    gemma-4-12b:   # repo 확인 전. 기준점(baseline.matrix)에 올라 있음. ~~12B — 이 서버에서 학습 불가 → 기준점으로만(D2-0147 ③·D2-0162 ⑧)~~ → D2-0383 ①: 크기로 미리 빼지 않음 — 학습 후보로 쓸지는 후보 관문(설정된 장비)
-      repo: null
-      revision: null
+    gemma-4-12b:   # 기준점(baseline.matrix). 1차 실모델 시험(2026-11-07, D2-0408). 구조 gemma4_unified(이미지·음성 붙은 합성 구조 — 텍스트 몸통 model.language_model.*).
+                   #   v1 이 같은 저장소(옛 판 023679ed)로 CPT 900M 토큰을 정상 수행(/DATA/artifacts/results/b2/G-full — 래퍼로 열고 시각·음성 타워 동결) → 어댑터 표에 더할 구조(D2-0408 ②).
+                   #   revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2026-10-30). 「공개 14일 미만 판 금지」 규정은 사람 결정으로 삭제(D2-0408 ①)
+      repo: google/gemma-4-12B
+      revision: 1a2c7729392586f5ecddae8807ee2ef741eabb9a
       kind: base
       params_b: 12
       family: gemma
       instruct_pair: null
+      arch: gemma4_unified
+      chat_template: none
+      thinking:
+        default: "none"
+        off_method: none
+        off_value: null
+      released: "2026-05-23"   # 잠정 — 허브 저장소 생성일(createdAt). 공식 발표일 확인 전
+      license: Apache-2.0
     korean-strong-1:   # 자리표시 — 한국어 강한 공개 모델(Q2-007 재조사)
       repo: null
       revision: null
@@ -328,7 +358,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: null
       family: qwen
       instruct_pair: null
-    gemma-4-12b-it:    # baseline.matrix. revision 고정 주의: 토크나이저가 2026-10-30 에 수정돼 공개 14일 미만 리비전 금지 규칙상 2026-11-13 전에는 고정 불가(조사 B §3.2 — 그 문서 직접 확인; gemma-4-12b 도 같음)
+    gemma-4-12b-it:    # baseline.matrix. (옛 주의 「공개 14일 미만 리비전 금지로 2026-11-13 전 고정 불가」는 규정 삭제로 없앰 — 사람 결정 D2-0408 ①)
       repo: null
       revision: null
       kind: instruct

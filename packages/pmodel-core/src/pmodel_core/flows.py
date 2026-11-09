@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from . import resolver
+from . import eachmodel, resolver
 from .errors import ConfigError, Problem, ProblemsMixin
 
 FLOW_TOP = {"schema_version", "name", "description", "ends", "uses", "planned", "overrides"}
@@ -96,6 +96,11 @@ def apply_overrides(bundle, flow: Flow) -> None:
         if stage not in bundle.recipe["stages"]:
             bad(f"덮을 단계가 없음: {stage}", flow.name)
         spec = bundle.recipe["stages"][stage]
+        if values and any(eachmodel.MODEL in r or eachmodel.EMPTY in r for r in spec["runs"]):
+            bad(
+                f"{stage}: each_model 로 펼친 단계라 입력 참조를 덮을 수 없음 — 모델 이름마다 입력이 달라 같은 참조를 모든 run 에 덮으면 안 됨(레시피에서 직접 지정)",
+                flow.name,
+            )
         roles = {
             c.role: c for c in bundle.tools[spec["tool"]].consume_decls if c.takes(spec["command"])
         }

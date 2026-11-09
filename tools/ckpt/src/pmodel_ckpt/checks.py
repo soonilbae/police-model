@@ -116,10 +116,21 @@ THINKING_METHODS = ("template_kwarg", "system_prompt", "none")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: 등록부 항목이 이 용도에서 반드시 적어야 하는 항목(config base_model.models 머리 주석의 표)
 NEED_BY_USE = {
-    "candidate": ("repo", "revision", "arch", "chat_template", "thinking", "released", "license"),
+    "candidate": (
+        "repo",
+        "revision",
+        "family",
+        "arch",
+        "chat_template",
+        "thinking",
+        "released",
+        "license",
+    ),
     "baseline": ("repo", "revision", "chat_template", "thinking", "released"),
 }
 NEED_BY_USE["primary"] = NEED_BY_USE["candidate"]
+#: 사전학습 문서 끝 표지 칸(D2-0189 ⑩) — 학습에 쓰는 용도(후보·주 모델)에서 필수(기준점은 kind 와 상관없이 아님 — D2-0407)(아래 `needs_doc_sep`)
+DOC_SEP_KEY = "tokenizer.doc_sep_token"
 
 RECOVERY_DECLARATION = (
     "config base_model.models.<이름> 에 적습니다 — 항목마다 확인할 곳은 그 절 머리 주석에 있습니다"
@@ -267,6 +278,18 @@ def _cache_lookup(repo: str, revision: str, name: str) -> Path | None:
     return Path(got) if isinstance(got, str) and Path(got).is_file() else None
 
 
+def needs_doc_sep(m: ModelEntry, use: str | None) -> bool:
+    """문서 구분 토큰(사전학습 문서 끝 표지)을 등록부가 반드시 적어야 하는가.
+
+    가중치를 들이는 항목 중 사전학습에 쓰일 수 있는 것 — 용도가 학습 후보·주 모델(용도 없음 = 후보로 봄).
+    **기준점(baseline)은 kind 와 상관없이 제외**(조율자 결정 D2-0407 — kind = base 인 기준점도 학습·사전학습 문서 묶기에 쓰이지 않음) —
+    eos 로 대신한 사실은 audit `doc_sep_from` 에 남김(docs/tools/ckpt.md §3 ② · §14.2 7). 무작위 초기화는 `_precheck_random` 이 따로 필수로 봄.
+    """
+    if m.kind == "random_init":
+        return False
+    return (use or "candidate") in ("candidate", "primary")
+
+
 def declaration_problems(m: ModelEntry, use: str | None) -> list[str]:
     """model.declared_for_use — 이 용도에서 빈 항목들(없으면 빈 목록). 값의 모양(닫힌 값·날짜) 문제는 `declaration_shape_problems`."""
     need: list[str]
@@ -274,6 +297,8 @@ def declaration_problems(m: ModelEntry, use: str | None) -> list[str]:
         need = ["arch"]
     else:
         need = list(NEED_BY_USE.get(use or "candidate", NEED_BY_USE["candidate"]))
+        if needs_doc_sep(m, use):
+            need.append(DOC_SEP_KEY)
     empty: list[str] = []
     th = m.thinking
     for k in need:
@@ -282,6 +307,11 @@ def declaration_problems(m: ModelEntry, use: str | None) -> list[str]:
                 empty.append("thinking(default·off_method — 생각 끄는 법)")
             elif th.off_method in ("template_kwarg", "system_prompt") and not th.off_value:
                 empty.append(f"thinking.off_value(off_method = {th.off_method} 이면 필요)")
+        elif k == DOC_SEP_KEY:
+            if m.tokenizer is None or m.tokenizer.doc_sep_token in (None, ""):
+                empty.append(
+                    f"{DOC_SEP_KEY}(사전학습 문서 끝 표지 — 토크나이저 어휘에 있는 문자열)"
+                )
         elif getattr(m, k) in (None, ""):
             empty.append(k)
     return empty
@@ -663,9 +693,16 @@ def _finish_import_plan(plan: Plan, p: CkptParams, out: Path, names: dict[str, s
         assert m.tokenizer is not None
         repo, rev = m.tokenizer.repo or "", str(m.tokenizer.revision)
     doc_sep = plan.doc_sep_token
-    if (
-        doc_sep is None
-    ):  # 가중치를 들이는 kind 에서 등록부가 문서 구분 토큰을 적지 않음 — 토크나이저의 eos 를 씀(audit 에 그렇게 적음)
+    if doc_sep is None:
+        # precheck 의 선언 검사가 먼저 막지만, 그 길이 빠져도 eos 로 조용히 대신하지 않음
+        if needs_doc_sep(m, m.use):
+            plan.fail(
+                "model.declared_for_use",
+                "model_declaration_missing",
+                f"`{m.name or '(이름 없음)'}` 의 등록부 선언에서 빈 항목: {DOC_SEP_KEY}. {RECOVERY_DECLARATION}",
+            )
+            return
+        # 기준점(공식 지시 모델)은 사전학습 문서를 묶지 않음 — 토크나이저의 eos 를 쓰고 audit 에 그렇게 적음
         doc_sep = VF.eos_token_string(plan.cache_files)
         plan.doc_sep_from = "eos_token"
         plan.doc_sep_token = doc_sep

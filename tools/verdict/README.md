@@ -7,7 +7,7 @@ CPU·numpy 만(GPU 없음, 네트워크 없음). 세 명령이 같은 통계 코
 |---|---|
 | `oc` | 보존 ID 목록 v0.1(`id_registry`, purpose = study) + config → `oc_table`(`oc.json`) |
 | `prereg` | `oc_table` + 보존 ID 목록 + config → `preregistration`(`prereg.md`·`prereg.json` — 16 항목·분석 코드 sha256·config 사본·가짜 자료 판정) |
-| `judge` | 승인된 `preregistration` + 문항 단위 점수(`gate.jsonl`·`curve.jsonl`·`bpb.jsonl` — 문항 글 칸 없음) → `verdict_record`(`record.json`) |
+| `judge` | 승인된 `preregistration` + 문항 단위 점수(`gate.jsonl`·`curve.jsonl`·`bpb.jsonl` — 문항 글 칸 없음) → `outcome_record`(`record.json`) |
 
 ```bash
 # spine 이 띄우는 꼴(도구 단독 실행도 같음). params.json = {bundle_version, params, origin, recipe, outputs{oc|prereg|verdict: 이름}}
