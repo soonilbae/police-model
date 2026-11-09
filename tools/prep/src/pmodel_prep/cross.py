@@ -2,8 +2,10 @@
 # ruff: noqa: N812, PLC0415, SIM115 — 모듈 한 글자 별칭
 """`cross` — 원천을 가로지르는 표시 겹(docs/tools/prep.md §17.6~§17.8·§17.2). 정확·근접 중복, 평가 문항 겹침, 학습 QA 위생을 **표시만** 낸다
 (원천별 정제 산출을 다시 쓰지 않음). 단계: A 문서 훑기(서명·평가 대조) → Q QA 훑기(위생·평가 대조) → D 중복(정확→후보→검증) → E 평가 겹침 판정 → 쓰기.
-메모리: 밴드 열쇠·평가 대조 행은 조각 파일(`_partial/<key>/cross/`)에 쓰고 조각마다 읽음 — 문서 수에 비례해 늘지 않는다(근접 후보로 올라온 문서의
+메모리: 밴드 열쇠·평가 대조 행은 조각 파일(`_partial/<key>/cross/`)에 쓰고 분할마다 읽음 — 문서 수에 비례해 늘지 않는다(근접 후보로 올라온 문서의
 상태만 올림). ★ 평가 쪽 글은 메모리에만 — 어느 파일·measure·로그에도 평가 쪽 글자를 쓰지 않는다(`evalmatch.py`).
+병렬: 입력을 압축 푼 바이트 기준 작업 조각으로 나눠 fork 작업자에게 주고(`cross_par.py`), 조각 결과는 입력 순서대로 이어 읽는다. 일꾼 수가 달라도
+산출은 같다 — 순서가 결과를 바꾸는 근접 합치기(union·guard)는 정확 Jaccard·guard 판정(순수 함수)만 일꾼이 계산하고 적용은 부모가 같은 순서로(`_simulate`).
 """
 
 from __future__ import annotations
@@ -11,15 +13,21 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
+import os
 import re
+import shutil
 import zlib
-from bisect import bisect_right
+from array import array
+from bisect import bisect_left, bisect_right
 from collections import Counter, OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import zstandard
+
+from . import cross_par as PAR
 from . import dedup as DD
 from . import evalmatch as EM
 from . import hygiene as H
@@ -28,11 +36,12 @@ from . import qahygiene as QH
 from . import srules as SR
 from .checks import Ctx, InputArt
 from .params import PrepParams, SourceRule
-from .shards import iter_shards
+from .shards import read_jsonl_zst
 from .surrogate import Surrogator
 from .tables import TableSet
 
 P_PART = 32
+STORE_LEVEL = 3  # 근접 검증용 정규화 글 저장소의 zstd 수준(압축 속도 우선 — 임시 작업 파일)
 GATE_QA = QH.MINOR + QH.UNUSABLE
 _MASK = re.compile(r"<([A-Z][A-Z0-9_]*)>")
 PRIORITY_DEFAULT = 99
@@ -203,6 +212,21 @@ def qa_fields(rec: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+# ───────────────────────────── 병렬 실행의 공유 상태 ─────────────────────────────
+
+#: 일꾼이 읽는 큰 상태(입력 정보·평가 색인·쌍 배열 …). 부모가 작업자 풀을 만들기 **전에** 채우면 fork 가 그대로 물려준다.
+_CTX: dict[str, Any] = {}
+
+AD_LINES_CAP = (
+    3_000_000  # 광고 반복 줄 셈의 서로 다른 줄 상한(원천마다) — 넘으면 그 뒤 문서는 줄을 세지 않음
+)
+GUARD_ROUNDS = 12  # guard 판정을 모아 돌리는 최대 회차(그 뒤는 부모가 필요한 만큼만 직접 계산)
+JAC_CHUNK = 16384  # Jaccard 일꾼 조각 하나가 맡는 쌍 수의 상한(조각마다 receipt 가 남으므로 너무 잘게 하지 않음). 쌍이 적으면 전체의 1/256 로(작은 입력도 일꾼에 고루 — 쌍 수만의 함수라 일꾼 수와 무관)
+JAC_CHUNK_MIN = 256
+GUARD_CHUNK = 256  # guard 일꾼 조각 하나가 맡는 (문서, 문서) 쌍 수
+GUARD_DIRECT_BELOW = 512  # 한 회차에 모르는 판정이 이보다 적으면 일꾼에게 나누지 않고 부모가 필요한 만큼만 직접 계산(꼬리 회차를 줄임)
+
+
 # ───────────────────────────── 서명·행 쓰기(단계 A) ─────────────────────────────
 
 
@@ -216,114 +240,249 @@ class DocLoc:
         return self.where[i][0], self.where[i][1], idx - self.starts[i]
 
 
-def phase_docs(
-    cp: CrossPrep, wd: Path, limit_units: set[str] | None
-) -> tuple[dict[str, int], DocLoc, int]:
-    """모든 정제 산출 문서를 한 번 훑어 정확 해시·밴드 열쇠·평가 대조 행을 조각 파일에 씀. 반환: (셈, 문서 위치표, 문서 수)."""
+def _iter_out_range(
+    d: Path, sn: str, i0: int, i1: int
+) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+    """정제 산출 샤드 `sn` 의 [i0, i1) 번째 문서와 속성 — `outread.iter_out_shard` 와 같은 맞춤(샤드 사이드카를 이름 순으로 덮어 씀)."""
+    side: dict[str, dict[str, Any]] = {}
+    for nm in outread.attr_names(d):
+        sp = d / "attributes" / nm / sn
+        if sp.is_file():
+            side[nm] = {r["id"]: r["attributes"] for r in read_jsonl_zst(sp)}
+    for rec in PAR.iter_range(d / "documents" / sn, i0, i1):
+        attrs: dict[str, Any] = {}
+        for mp in side.values():
+            attrs.update(mp.get(rec["id"]) or {})
+        yield rec, attrs
+
+
+def _a_task(item: dict[str, Any]) -> dict[str, Any]:
+    """문서 훑기 한 조각 — 조각 안 문서마다 정확 해시·밴드 열쇠·평가 대조 행을 조각 파일에 쓰고, 근접 검증용 정규화 글을 압축해 저장한다.
+    순수 함수: 입력(조각 범위)과 읽기 전용 상태(`_CTX`)만으로 결과가 정해진다."""
+    cp: CrossPrep = _CTX["cp"]
+    wd: Path = _CTX["wd"]
+    limit_units: set[str] | None = _CTX["limit_docs"]
+    t: int = item["t"]
     p = cp.p
     nd = p.near_dup
     assert nd is not None
+    adir = wd / "A"
+    docinfo = PAR.LazyWriters(adir, "docinfo", t, P_PART, wd)
+    bands = PAR.LazyWriters(adir, "bands", t, P_PART, wd)
+    matches = PAR.LazyWriters(adir, "matches", t, P_PART, wd)
     st: Counter[str] = Counter()
-    docinfo = Writers(wd / "A", "docinfo")
-    bands = Writers(wd / "A", "bands")
-    matches = Writers(wd / "A", "matches")
-    loc = DocLoc()
-    idx = -1
-    ad_lines: dict[str, Counter[int]] = {}
+    ad_n: array[int] = array("I")  # 광고 원천 문서마다 (원천 번호, 줄 수)
+    ad_crc: array[int] = array("I")
+    ad_srcs: list[str] = []
+    store_idx: array[int] = array("Q")
+    store_off: array[int] = array("Q")
+    store_len: array[int] = array("Q")
+    ident_rows: list[str] = []
+    cctx = zstandard.ZstdCompressor(level=STORE_LEVEL)
+    store_f = None
+    store_pos = 0
+    slots = nd.bands * nd.rows
     try:
-        for ci, a in enumerate(cp.cleans):
+        for ci, sn, i0, i1, start in item["pieces"]:
+            a = cp.cleans[ci]
             src = cp.sources[ci]
             canon = src in cp.canonical
             web = bool(((p.source_rules or {}).get(src) or SourceRule()).ad)
-            shard_names = [
-                sp.name for sp in sorted((a.dir / "documents").glob("shard_*.jsonl.zst"))
-            ]
-            for sn in shard_names:
-                loc.starts.append(idx + 1)
-                loc.where.append((ci, sn))
-                for rec, attrs in outread.iter_out_shard(a.dir, sn):
-                    if limit_units is not None and rec["id"] not in limit_units:
-                        idx += 1  # 위치표는 모든 문서를 셈(표본 실행도 같은 번호 규칙)
-                        continue
-                    idx += 1
-                    st[f"in_docs.{src}"] += 1
-                    spans = [
-                        x
-                        for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
-                        for x in attrs.get(k, [])
-                    ]
-                    cmp = DD.compare_text(rec["text"], spans)
-                    excluded = (rec.get("labels") or {}).get("exclude_reason") is not None
-                    if web:
-                        c = ad_lines.setdefault(src, Counter())
-                        if len(c) < 3_000_000:
-                            for ln in {
-                                x.strip() for x in rec["text"].split("\n") if len(x.strip()) >= 10
-                            }:
-                                c[zlib.crc32(ln.encode("utf-8"))] += 1
-                    ehash = DD.exact_hash(cmp)
-                    docinfo.write(
-                        part_of(ehash),
-                        [idx, ci, rec["id"], src, len(cmp), 1 if excluded else 0, ehash],
-                    )
-                    if not excluded:
-                        sig = DD.oph_signature(
-                            DD.shingle_crc(DD.shingle_text(cmp)), nd.bands * nd.rows
-                        )
-                        if sig is not None:
-                            for k in DD.band_keys(sig, nd.bands, nd.rows):
-                                bands.write(k % P_PART, [k, idx])
-                    if cp.ix is not None:
-                        norm, nmap = EM.norm_with_map(cmp)
-                        for m in EM.find_matches(cp.ix, norm, nmap):
-                            ts_ = DD.to_output_coord(spans, m.t_start)
-                            te_ = DD.to_output_coord(spans, m.t_end)
-                            ans = m.kind == "stem" and EM.answers_in(cp.ix, m.eval_idx, norm)
-                            matches.write(
-                                m.eval_idx % P_PART,
-                                [m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "doc", src, 1 if canon else 0,
-                                 1 if rec["id"] in cp.doc_units else 0, None, ts_, te_, m.length, 1 if ans else 0, ci, m.segment_id],
-                            )  # fmt: skip
+            if web and src not in ad_srcs:
+                ad_srcs.append(src)
+            idx = start + i0 - 1
+            for rec, attrs in _iter_out_range(a.dir, sn, i0, i1):
+                idx += 1  # 위치표는 모든 문서를 셈(표본 실행도 같은 번호 규칙)
+                if limit_units is not None and rec["id"] not in limit_units:
+                    continue
+                st[f"in_docs.{src}"] += 1
+                spans = [
+                    x
+                    for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
+                    for x in attrs.get(k, [])
+                ]
+                cmp = DD.compare_text(rec["text"], spans)
+                excluded = (rec.get("labels") or {}).get("exclude_reason") is not None
+                if web:
+                    ad_n.append(ad_srcs.index(src))
+                    lines = {x.strip() for x in rec["text"].split("\n") if len(x.strip()) >= 10}
+                    ad_n.append(len(lines))
+                    ad_crc.extend(zlib.crc32(ln.encode("utf-8")) for ln in lines)
+                ehash = DD.exact_hash(cmp)
+                docinfo.write(
+                    part_of(ehash),
+                    jl([idx, ci, rec["id"], src, len(cmp), 1 if excluded else 0, ehash]) + "\n",
+                )
+                if not excluded:
+                    norm = DD.shingle_text(cmp)
+                    sig = DD.oph_signature(DD.shingle_crc(norm), slots)
+                    if sig is not None:
+                        for k in DD.band_keys(sig, nd.bands, nd.rows):
+                            bands.write(k % P_PART, f"[{k},{idx}]\n")
+                    # 근접 검증(단계 D)이 다시 읽을 정규화 글·서지 정체성 — 정제 산출을 다시 풀지 않게 여기서 한 번만 만든다
+                    frame = cctx.compress(norm.encode("utf-8"))
+                    if store_f is None:
+                        adir.mkdir(parents=True, exist_ok=True)
+                        store_f = open(adir / f"store_{t:05d}.bin", "wb")
+                    store_f.write(frame)
+                    store_idx.append(idx)
+                    store_off.append(store_pos)
+                    store_len.append(len(frame))
+                    store_pos += len(frame)
+                    if nd.guard is not None:
+                        ident = DD.legal_identity(rec["text"], rec.get("metadata") or {})
+                        rsrc = rec["source"]
+                        if ident != ((), None, None) or rsrc != src:
+                            ident_rows.append(
+                                jl(
+                                    [
+                                        idx,
+                                        list(ident[0]),
+                                        ident[1],
+                                        ident[2],
+                                        rsrc if rsrc != src else None,
+                                    ]
+                                )
+                                + "\n"
+                            )
+                if cp.ix is not None:
+                    norm_e, nmap = EM.norm_with_map(cmp)
+                    for m in EM.find_matches(cp.ix, norm_e, nmap):
+                        ts_ = DD.to_output_coord(spans, m.t_start)
+                        te_ = DD.to_output_coord(spans, m.t_end)
+                        ans = m.kind == "stem" and EM.answers_in(cp.ix, m.eval_idx, norm_e)
+                        matches.write(
+                            m.eval_idx % P_PART,
+                            jl([m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "doc", src, 1 if canon else 0,
+                                1 if rec["id"] in cp.doc_units else 0, None, ts_, te_, m.length, 1 if ans else 0, ci, m.segment_id])
+                            + "\n",
+                        )  # fmt: skip
     finally:
-        docinfo.close()
-        bands.close()
-        matches.close()
+        files = docinfo.close() + bands.close() + matches.close()
+        if store_f is not None:
+            store_f.flush()
+            os.fsync(store_f.fileno())
+            store_f.close()
+    rel = lambda name: (adir / name).relative_to(wd).as_posix()  # noqa: E731
+    if store_f is not None:
+        files.append(rel(f"store_{t:05d}.bin"))
+        hdr = array("Q", [len(store_idx)])
+        with open(adir / f"store_{t:05d}.idx", "wb") as f:
+            for arr in (hdr, store_idx, store_off, store_len):
+                arr.tofile(f)
+            f.flush()
+            os.fsync(f.fileno())
+        files.append(rel(f"store_{t:05d}.idx"))
+    if ident_rows:
+        PAR.write_synced(adir / f"ident_{t:05d}.jsonl", "".join(ident_rows).encode("utf-8"))
+        files.append(rel(f"ident_{t:05d}.jsonl"))
+    if len(ad_n):
+        PAR.write_synced(adir / f"ad_{t:05d}.n", ad_n.tobytes())
+        PAR.write_synced(adir / f"ad_{t:05d}.crc", ad_crc.tobytes())
+        files += [rel(f"ad_{t:05d}.n"), rel(f"ad_{t:05d}.crc")]
+    return {"st": dict(st), "files": sorted(files), "ad_srcs": ad_srcs, "ad": bool(len(ad_n))}
+
+
+def _count_stage(
+    ctl: PAR.Control, pool: PAR.Workers, paths: list[Path], label: str
+) -> list[dict[str, Any]]:
+    sizes = [float(p.stat().st_size) for p in paths]
+    return pool.map(
+        PAR.count_shard, [str(p) for p in paths], label=label, weights=sizes, unit="bytes"
+    )
+
+
+def phase_docs(
+    cp: CrossPrep, wd: Path, limit_units: set[str] | None, ctl: PAR.Control | None = None
+) -> tuple[dict[str, int], DocLoc, int]:
+    """모든 정제 산출 문서를 한 번 훑어 정확 해시·밴드 열쇠·평가 대조 행을 조각 파일에 씀. 반환: (셈, 문서 위치표, 문서 수).
+    입력을 압축 푼 바이트 기준 작업 조각으로 나눠 일꾼에게 주고, 조각 결과는 입력 순서대로 모은다(문서 번호는 줄 수를 먼저 세어 조각마다 미리 정함)."""
+    ctl = ctl or PAR.Control()
+    nd = cp.p.near_dup
+    assert nd is not None
+    shard_list: list[tuple[int, str, Path]] = []
+    for ci, a in enumerate(cp.cleans):
+        for sp in sorted((a.dir / "documents").glob("shard_*.jsonl.zst")):
+            shard_list.append((ci, sp.name, sp))
+    _CTX.update(cp=cp, wd=wd, limit_docs=limit_units)
+    with PAR.Workers(ctl) as pool:
+        counts = _count_stage(ctl, pool, [x[2] for x in shard_list], "A 문서 훑기 — 줄 수 세기")
+        loc = DocLoc()
+        base = 0
+        pieces: list[tuple[Any, ...]] = []
+        for (ci, sn, _p), c in zip(shard_list, counts, strict=True):
+            loc.starts.append(base)
+            loc.where.append((ci, sn))
+            pieces += [(ci, sn, i0, i1, base, nb) for i0, i1, nb in c["pieces"]]
+            base += c["n"]
+        groups = PAR.group_pieces(pieces, lambda pc: pc[5])
+        items = [{"t": t, "pieces": [list(pc[:5]) for pc in g]} for t, g in enumerate(groups)]
+        resume = PAR.Resume(ctl.part, ctl.key, "A", items) if ctl.part is not None else None
+        if ctl.part is not None:
+            # 앞선 중단 실행이 남긴, receipt 없는 조각 파일이 이번 읽기에 섞이지 않게 — 끝난 조각(receipt 로 확인된) 것만 남긴다
+            keep: set[str] = set()
+            for i in range(len(items)):
+                got = resume.load(i) if resume else None
+                if got is not None:
+                    keep.update(got["files"])
+            PAR.sweep_stale(wd / "A", keep, wd)
+        results = pool.map(
+            _a_task,
+            items,
+            label="A 문서 훑기 — 서명·평가 대조",
+            weights=[float(sum(pc[5] for pc in g)) for g in groups],
+            unit="bytes",
+            resume=resume,
+        )
+    st: Counter[str] = Counter()
+    for r in results:
+        st.update(r["st"])
+    # 광고 반복 줄: 원천마다 「처음 AD_LINES_CAP 개 서로 다른 줄까지만」이라 문서 순서에 의존 — 조각이 남긴 문서별 줄 해시를 문서 순서대로 다시 센다
+    ad_lines: dict[str, Counter[int]] = {}
+    for t, r in enumerate(results):
+        if not r["ad"]:
+            continue
+        n_arr: array[int] = array("I")
+        crc: array[int] = array("I")
+        with open(wd / "A" / f"ad_{t:05d}.n", "rb") as f:
+            n_arr.frombytes(f.read())
+        with open(wd / "A" / f"ad_{t:05d}.crc", "rb") as f:
+            crc.frombytes(f.read())
+        pos = 0
+        for i in range(0, len(n_arr), 2):
+            c = ad_lines.setdefault(r["ad_srcs"][n_arr[i]], Counter())
+            k = n_arr[i + 1]
+            if len(c) < AD_LINES_CAP:
+                c.update(crc[pos : pos + k])
+            pos += k
     for src, c in ad_lines.items():
         st[f"ad_lines_seen.{src}"] = len(c)
         st[f"ad_lines_repeated.{src}"] = sum(1 for v in c.values() if v >= 2)
-        st[f"ad_lines_capped.{src}"] = 1 if len(c) >= 3_000_000 else 0
-    return dict(st), loc, idx + 1
+        st[f"ad_lines_capped.{src}"] = 1 if len(c) >= AD_LINES_CAP else 0
+    return dict(st), loc, base
 
 
 # ───────────────────────────── QA 훑기(단계 Q) ─────────────────────────────
 
 
-def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, Any]:
-    """학습 쪽 QA 기록: 위생 표시(문서와 같은 게이트 함수 — 글은 고치지 않음)·가림 표지·라벨러 지시·평가 대조. 표시 행은 정렬된 조각(run)으로."""
+def _q_task(item: dict[str, Any]) -> dict[str, Any]:
+    """QA 훑기 한 조각 — 위생 표시·가림 표지·라벨러 지시·평가 대조. 표시 행은 조각 안에서 정렬한 run 파일 하나로(줄 순서는 합쳐 쓰기가 다시 맞춤)."""
+    cp: CrossPrep = _CTX["cp"]
+    wd: Path = _CTX["wd"]
+    limit_ids: set[str] | None = _CTX["limit_recs"]
+    t: int = item["t"]
     p = cp.p
     ea = p.eval_overlap
     assert ea is not None
     st: Counter[str] = Counter()
     hist: Counter[str] = Counter()
-    matches = Writers(wd / "Q", "matches")
+    matches = PAR.LazyWriters(wd / "Q", "matches", t, P_PART, wd)
     rows: list[dict[str, Any]] = []
-    runs = 0
     mask_tags = cp.ts.mask_marking
-
-    def flush() -> None:
-        nonlocal rows, runs
-        if rows:
-            rows.sort(key=lambda r: (r["id"], r["unit"]))
-            (wd / "Q").mkdir(parents=True, exist_ok=True)
-            (wd / "Q" / f"run_{runs:05d}.jsonl").write_text(
-                "".join(jl(r) + "\n" for r in rows), encoding="utf-8"
-            )
-            runs += 1
-            rows = []
-
     try:
-        for qi, a in enumerate(cp.qas):
-            for rec in iter_shards(a.dir / "records"):
+        for qi, sn, i0, i1 in item["pieces"]:
+            a = cp.qas[qi]
+            for rec in PAR.iter_range(a.dir / "records" / sn, i0, i1):
                 if limit_ids is not None and rec["id"] not in limit_ids:
                     continue
                 src = str(rec.get("source") or "")
@@ -358,14 +517,15 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                     st[f"by_source.{src}.hygiene_fail"] += 1
                 # 평가 대조(학습 쪽 qa 기록)
                 if cp.ix is not None:
-                    unit_norm = EM.norm_win(" ".join(t for _p, t in fields))
+                    unit_norm = EM.norm_win(" ".join(t_ for _p, t_ in fields))
                     for path, text in fields:
                         norm, nmap = EM.norm_with_map(text)
                         for m in EM.find_matches(cp.ix, norm, nmap):
                             ans = m.kind == "stem" and EM.answers_in(cp.ix, m.eval_idx, unit_norm)
                             matches.write(
                                 m.eval_idx % P_PART,
-                                [m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "record", src, 0, 0, path, m.t_start, m.t_end, m.length, 1 if ans else 0, qi, m.segment_id],
+                                jl([m.eval_idx, m.kind, m.e_start, m.e_end, rec["id"], "record", src, 0, 0, path, m.t_start, m.t_end, m.length, 1 if ans else 0, qi, m.segment_id])
+                                + "\n",
                             )  # fmt: skip
                     q = (rec.get("prompt") or {}).get("question")
                     if isinstance(q, str) and q.strip():
@@ -376,7 +536,8 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                             ans = EM.answers_in(cp.ix, ei, unit_norm)
                             matches.write(
                                 ei % P_PART,
-                                [ei, "stem", 0, 0, rec["id"], "record", src, 0, 0, "prompt.question", 0, len(q), len(EM.norm_win(q)), 1 if ans else 0, qi, None],
+                                jl([ei, "stem", 0, 0, rec["id"], "record", src, 0, 0, "prompt.question", 0, len(q), len(EM.norm_win(q)), 1 if ans else 0, qi, None])
+                                + "\n",
                             )  # fmt: skip
                 if flags:
                     rows.append(
@@ -391,77 +552,154 @@ def phase_qa(cp: CrossPrep, wd: Path, limit_ids: set[str] | None) -> dict[str, A
                             "hygiene": {k: v for k, v in sorted(hy.items()) if v} or None,
                         }
                     )
-                    if len(rows) >= 50000:
-                        flush()
     finally:
-        matches.close()
-    flush()
+        files = matches.close()
+    if rows:
+        rows.sort(key=lambda r: (r["id"], r["unit"]))
+        (wd / "Q").mkdir(parents=True, exist_ok=True)
+        run = wd / "Q" / f"run_{t:05d}.jsonl"
+        PAR.write_synced(run, "".join(jl(r) + "\n" for r in rows).encode("utf-8"))
+        files.append(run.relative_to(wd).as_posix())
+    return {"st": dict(st), "hist": dict(hist), "files": sorted(files)}
+
+
+def phase_qa(
+    cp: CrossPrep, wd: Path, limit_ids: set[str] | None, ctl: PAR.Control | None = None
+) -> dict[str, Any]:
+    """학습 쪽 QA 기록: 위생 표시(문서와 같은 게이트 함수 — 글은 고치지 않음)·가림 표지·라벨러 지시·평가 대조. 표시 행은 조각마다 정렬된 run 으로."""
+    ctl = ctl or PAR.Control()
+    shard_list: list[tuple[int, str, Path]] = []
+    for qi, a in enumerate(cp.qas):
+        for sp in sorted((a.dir / "records").glob("shard_*.jsonl.zst")):
+            shard_list.append((qi, sp.name, sp))
+    _CTX.update(cp=cp, wd=wd, limit_recs=limit_ids)
+    with PAR.Workers(ctl) as pool:
+        counts = _count_stage(ctl, pool, [x[2] for x in shard_list], "Q QA 훑기 — 줄 수 세기")
+        pieces: list[tuple[Any, ...]] = []
+        for (qi, sn, _p), c in zip(shard_list, counts, strict=True):
+            pieces += [(qi, sn, i0, i1, nb) for i0, i1, nb in c["pieces"]]
+        groups = PAR.group_pieces(pieces, lambda pc: pc[4])
+        items = [{"t": t, "pieces": [list(pc[:4]) for pc in g]} for t, g in enumerate(groups)]
+        resume = PAR.Resume(ctl.part, ctl.key, "Q", items) if ctl.part is not None else None
+        if ctl.part is not None:
+            keep: set[str] = set()
+            for i in range(len(items)):
+                got = resume.load(i) if resume else None
+                if got is not None:
+                    keep.update(got["files"])
+            PAR.sweep_stale(wd / "Q", keep, wd)
+        results = pool.map(
+            _q_task,
+            items,
+            label="Q QA 훑기 — 위생·평가 대조",
+            weights=[float(sum(pc[4] for pc in g)) for g in groups],
+            unit="bytes",
+            resume=resume,
+        )
+    st: Counter[str] = Counter()
+    hist: Counter[str] = Counter()
+    runs = 0
+    for r in results:
+        st.update(r["st"])
+        hist.update(r["hist"])
+        runs += sum(1 for f in r["files"] if "/run_" in f)
     return {"st": dict(st), "stem_hist": dict(hist), "runs": runs}
 
 
-# ───────────────────────────── 문서 저장소(근접 검증용 — 작은 LRU) ─────────────────────────────
+# ───────────────────────────── 문서 저장소(근접 검증용 — 정규화 글 저장소 + 작은 LRU) ─────────────────────────────
 
 
 class DocStore:
-    """문서 번호 → 조각 집합. 샤드를 통째로 풀어 LRU(샤드 4개)에 둠 — 후보 쌍을 샤드 순으로 정렬해 들어오면 같은 샤드를 다시 풀지 않음."""
+    """문서 번호 → 정규화 글·조각 집합. 단계 A 가 문서마다 압축해 둔 정규화 글(`A/store_<조각>.bin`)을 문서 번호로 바로 읽어(pread) 쓴다 —
+    샤드를 다시 풀거나 조각을 다시 정규화하지 않는다. 일꾼 프로세스마다 자기 LRU(글 글자 수·조각 수 상한)를 가짐."""
 
-    def __init__(self, cp: CrossPrep, loc: DocLoc, shards: int = 4) -> None:
-        self.cp, self.loc = cp, loc
-        self.cache: OrderedDict[tuple[int, str], list[tuple[Any, ...]]] = OrderedDict()
-        self.max = shards
-        self.sets: OrderedDict[int, frozenset[int]] = OrderedDict()
+    TEXT_BUDGET = 4_000_000  # LRU 에 두는 정규화 글의 글자 수 합(일꾼마다)
+    SET_BUDGET = 300_000  # LRU 에 두는 조각 집합의 원소 수 합(원소 = 20글자 조각 글, 일꾼마다 ≈ 40 MB — 쌍은 번호 순이라 직전 문서 몇 개만 다시 쓰임)
+    FD_MAX = 128
 
-    def _shard(self, ci: int, sn: str) -> list[tuple[Any, ...]]:
-        k = (ci, sn)
-        if k in self.cache:
-            self.cache.move_to_end(k)
-            return self.cache[k]
-        out = []
-        for rec, attrs in outread.iter_out_shard(self.cp.cleans[ci].dir, sn):
-            spans = [
-                x
-                for kk in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
-                for x in attrs.get(kk, [])
-            ]
-            out.append(
-                (
-                    rec["id"],
-                    DD.shingle_text(DD.compare_text(rec["text"], spans)),
-                    DD.legal_identity(rec["text"], rec.get("metadata") or {}),
-                    rec["source"],
-                )
-            )
-        self.cache[k] = out
-        while len(self.cache) > self.max:
-            self.cache.popitem(last=False)
-        return out
+    def __init__(self, cp: CrossPrep, loc: DocLoc, wd: Path, need: Any = None) -> None:
+        self.cp, self.loc, self.wd = cp, loc, wd
+        self.tasks: list[int] = []
+        self.bases: list[int] = []
+        self.cols: list[tuple[array[int], array[int], array[int]]] = []
+        for f in sorted((wd / "A").glob("store_*.idx")):
+            raw: array[int] = array("Q")
+            raw.frombytes(f.read_bytes())
+            n = raw[0]
+            if not n:
+                continue
+            self.tasks.append(int(f.stem.split("_")[1]))
+            self.cols.append((raw[1 : 1 + n], raw[1 + n : 1 + 2 * n], raw[1 + 2 * n : 1 + 3 * n]))
+            self.bases.append(raw[1])
+        self.ident: dict[int, tuple[tuple[str, ...], str | None, str | None, str | None]] = {}
+        for f in sorted((wd / "A").glob("ident_*.jsonl")):
+            for line in f.read_text(encoding="utf-8").splitlines():
+                i, cases, court, date, rsrc = json.loads(line)
+                if need is None or need[i]:
+                    self.ident[i] = (tuple(cases), court, date, rsrc)
+        self.dec = zstandard.ZstdDecompressor()
+        self.fds: OrderedDict[int, int] = OrderedDict()
+        self.texts: OrderedDict[int, str] = OrderedDict()
+        self.text_n = 0
+        self.sets: OrderedDict[int, frozenset[str]] = OrderedDict()
+        self.set_n = 0
+
+    def _fd(self, t: int) -> int:
+        fd = self.fds.get(t)
+        if fd is None:
+            fd = os.open(self.wd / "A" / f"store_{t:05d}.bin", os.O_RDONLY)
+            self.fds[t] = fd
+            while len(self.fds) > self.FD_MAX:
+                os.close(self.fds.popitem(last=False)[1])
+        else:
+            self.fds.move_to_end(t)
+        return fd
+
+    def size(self, idx: int) -> int:
+        """저장된 압축 글 크기(바이트) — 글자 수에 비례하는 일의 크기 어림(guard 조각을 비용으로 나누는 데 씀)."""
+        ti = bisect_right(self.bases, idx) - 1
+        idxs, _offs, lens = self.cols[ti]
+        j = bisect_left(idxs, idx)
+        return int(lens[j]) if ti >= 0 and j < len(idxs) and idxs[j] == idx else 1
 
     def norm(self, idx: int) -> str:
-        ci, sn, ln = self.loc.locate(idx)
-        return self._shard(ci, sn)[ln][1]
-
-    def guarded(self, a: int, b: int) -> bool:
-        rows = []
-        for idx in (a, b):
-            ci, sn, ln = self.loc.locate(idx)
-            rows.append(self._shard(ci, sn)[ln])
-        x, y = rows
-        return DD.guard_pair(x[1], y[1], x[2], y[2], x[3], y[3], self.cp.p.near_dup.guard)
-
-    def shingles(self, idx: int) -> frozenset[int]:
-        s = self.sets.get(idx)
-        if s is None:
-            s = DD.shingle_set64(self.norm(idx))
-            self.sets[idx] = s
-            while len(self.sets) > 2000:
-                self.sets.popitem(last=False)
-        else:
-            self.sets.move_to_end(idx)
+        s = self.texts.get(idx)
+        if s is not None:
+            self.texts.move_to_end(idx)
+            return s
+        ti = bisect_right(self.bases, idx) - 1
+        idxs, offs, lens = self.cols[ti]
+        j = bisect_left(idxs, idx)
+        if ti < 0 or j >= len(idxs) or idxs[j] != idx:
+            raise KeyError(f"정규화 글 저장소에 문서 {idx} 가 없음")
+        frame = os.pread(self._fd(self.tasks[ti]), lens[j], offs[j])
+        s = self.dec.decompress(frame).decode("utf-8")
+        self.texts[idx] = s
+        self.text_n += len(s)
+        while self.text_n > self.TEXT_BUDGET and len(self.texts) > 1:
+            self.text_n -= len(self.texts.popitem(last=False)[1])
         return s
 
-    def doc_id(self, idx: int) -> str:
-        ci, sn, ln = self.loc.locate(idx)
-        return self._shard(ci, sn)[ln][0]
+    def shingles(self, idx: int) -> frozenset[str]:
+        s = self.sets.get(idx)
+        if s is not None:
+            self.sets.move_to_end(idx)
+            return s
+        s = DD.shingle_set_text(self.norm(idx))
+        self.sets[idx] = s
+        self.set_n += len(s)
+        while self.set_n > self.SET_BUDGET and len(self.sets) > 1:
+            self.set_n -= len(self.sets.popitem(last=False)[1])
+        return s
+
+    def _row(self, idx: int) -> tuple[str, Any, str]:
+        ident = self.ident.get(idx)
+        src = (ident[3] if ident else None) or self.cp.sources[self.loc.locate(idx)[0]]
+        return self.norm(idx), ident[:3] if ident else ((), None, None), src
+
+    def guarded(self, a: int, b: int) -> bool:
+        x, y = self._row(a), self._row(b)
+        return DD.guard_pair(x[0], y[0], x[1], y[1], x[2], y[2], self.cp.p.near_dup.guard)
 
 
 # ───────────────────────────── 중복(단계 D) ─────────────────────────────
@@ -472,31 +710,300 @@ def _rep_key(info: dict[int, list[Any]], cp: CrossPrep, idx: int) -> tuple[Any, 
     return (cp.rank.get(src, PRIORITY_DEFAULT), -ln, src, did)
 
 
-def phase_dedup(cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int) -> dict[str, Any]:
-    """정확 중복 묶음 → 근접 후보(밴드) → 정확 Jaccard 검증 → 연결 성분 → 대표·표시 행. 반환: 셈과 표본 쌍 목록."""
+def _d1_task(k: int) -> dict[str, Any]:
+    """정확 중복 — 분할 k 의 docinfo 에서 같은 해시 묶음(제외 문서는 후보가 아님)."""
+    wd: Path = _CTX["wd"]
+    by: dict[str, list[list[Any]]] = {}
+    n_rows = 0
+    for r in PAR.read_rows_of(PAR.part_files(wd / "A", "docinfo", k)):
+        n_rows += 1
+        if r[5]:
+            continue
+        by.setdefault(r[6], []).append(r)
+    groups: list[list[int]] = []
+    rows: list[list[Any]] = []
+    for rs in by.values():
+        if len(rs) >= 2:
+            groups.append([r[0] for r in rs])
+            rows += rs
+    return {"files": [], "n": n_rows, "groups": groups, "rows": rows}
+
+
+def _d2_task(k: int) -> dict[str, Any]:
+    """근접 후보 — 밴드 분할 k 에서 같은 열쇠를 가진 문서 묶음의 쌍(정확 중복은 대표로 접음). 쌍은 쌍 열쇠 해시 분할(j)별 조각 파일로."""
+    wd: Path = _CTX["wd"]
+    exact_rep: dict[int, int] = _CTX["exact_rep"]
+    keys: array[int] = array("Q")
+    idxs: array[int] = array("q")
+    for kk, idx in PAR.read_rows_of(PAR.part_files(wd / "A", "bands", k)):
+        keys.append(kk)
+        idxs.append(idx)
+    n_rows = len(keys)
+    order = sorted(range(n_rows), key=keys.__getitem__)
+    pw = PAR.LazyWriters(wd / "D", "pairs", k, P_PART, wd)
+    i = 0
+    while i < n_rows:
+        j = i
+        key = keys[order[i]]
+        while j < n_rows and keys[order[j]] == key:
+            j += 1
+        if j - i >= 2:
+            ids = {exact_rep.get(idxs[o], idxs[o]) for o in order[i:j]}
+            if len(ids) >= 2:
+                s = sorted(ids)
+                if len(s) <= 30:
+                    ps = [(a, b) for ii, a in enumerate(s) for b in s[ii + 1 :]]
+                else:  # 큰 묶음(양식 문서) — 별 모양 + 이웃 사슬(간선은 어차피 정확 Jaccard 로 검증)
+                    ps = [(s[0], b) for b in s[1:]] + list(zip(s[1:], s[2:], strict=False))
+                for a, b in ps:
+                    pw.write(part_of(f"{a}:{b}"), f"[{a},{b}]\n")
+        i = j
+    return {"files": pw.close(), "n": n_rows}
+
+
+def _s_task(j: int) -> dict[str, Any]:
+    """쌍 분할 j — 중복 쌍을 지우고 (샤드 위치, 번호) 순으로 정렬한 쌍 배열. 이 순서가 근접 합치기의 적용 순서."""
+    wd: Path = _CTX["wd"]
+    loc: DocLoc = _CTX["loc"]
+    seen: set[tuple[int, int]] = set()
+    for a, b in PAR.read_rows_of(PAR.part_files(wd / "D", "pairs", j)):
+        seen.add((a, b))
+    order = sorted(seen, key=lambda ab: (loc.locate(ab[0])[:2], loc.locate(ab[1])[:2], ab))
+    aa: array[int] = array("q")
+    bb: array[int] = array("q")
+    for a, b in order:
+        aa.append(a)
+        bb.append(b)
+    return {"files": [], "cand": len(seen), "a": aa.tobytes(), "b": bb.tobytes()}
+
+
+def _jac_task(item: list[int]) -> dict[str, Any]:
+    """쌍 배열 [lo, hi) 의 정확 Jaccard — 문턱 이상인 위치와 값만(순수 함수; 적용 순서는 부모가 정함)."""
+    lo, hi = item
+    pa: array[int] = _CTX["pa_all"]
+    pb: array[int] = _CTX["pb_all"]
+    store = _CTX["store"]
+    th = _CTX["nd"].threshold
+    ver: list[list[Any]] = []
+    for pos in sorted(
+        range(lo, hi), key=lambda q: (pa[q], pb[q])
+    ):  # 같은 문서의 집합을 이어서 쓰려고 번호 순으로
+        jac = DD.jaccard(store.shingles(pa[pos]), store.shingles(pb[pos]))
+        if jac >= th:
+            ver.append([pos, jac])
+    ver.sort()
+    return {"files": [], "ver": ver}
+
+
+def _guard_task(item: list[list[int]]) -> dict[str, Any]:
+    store = _CTX["store"]
+    return {"files": [], "ok": [bool(store.guarded(x, y)) for x, y in item]}
+
+
+def _w_task(k: int) -> dict[str, Any]:
+    wd: Path = _CTX["wd"]
+    want: set[int] = _CTX["want"]
+    return {
+        "files": [],
+        "rows": [
+            r for r in PAR.read_rows_of(PAR.part_files(wd / "A", "docinfo", k)) if r[0] in want
+        ],
+    }
+
+
+def _evaluate_guards(
+    pool: PAR.Workers, ctl: PAR.Control, qs: list[tuple[int, int]], rnd: int
+) -> list[bool]:
+    """모르는 guard 판정을 일꾼에게 나눠 계산한다. 판정 하나의 비용은 두 글의 길이에 크게 늘어나므로(차이 계산이 글이 길수록 훨씬 느림) 비용 큰 것부터,
+    조각 하나의 비용 합이 상한을 넘지 않게 묶는다 — 긴 글 쌍이 한 일꾼 뒤에서 꼬리를 늘리지 않게. 결과는 질의 순서대로."""
+    store = _CTX["store"]
+    size = getattr(store, "size", None)
+    costs = [(size(x) + size(y)) if size else 1 for x, y in qs]
+    order = sorted(range(len(qs)), key=lambda i: (-costs[i].bit_length(), qs[i]))
+    cap = max(sum(costs) // max(ctl.workers * 8, 1), 1)
+    chunks: list[list[int]] = []
+    cur: list[int] = []
+    acc = 0
+    for i in order:
+        cur.append(i)
+        acc += costs[i]
+        if len(cur) >= GUARD_CHUNK or acc >= cap:
+            chunks.append(cur)
+            cur, acc = [], 0
+    if cur:
+        chunks.append(cur)
+    res = pool.map(
+        _guard_task,
+        [[list(qs[i]) for i in c] for c in chunks],
+        label=f"D3 guard 판정 {rnd}회차",
+        weights=[float(sum(costs[i] for i in c)) for c in chunks],
+        unit="bytes",
+    )
+    ok = [False] * len(qs)
+    for c, r in zip(chunks, res, strict=True):
+        for i, v in zip(c, r["ok"], strict=True):
+            ok[i] = v
+    return ok
+
+
+def _simulate(
+    nd: Any,
+    pa: Sequence[int],
+    pb: Sequence[int],
+    ver: Sequence[Sequence[Any]],
+    guarded: Callable[[int, int], bool],
+) -> tuple[DD.UnionFind, dict[int, float], list[tuple[int, int, float]], set[int], int]:
+    """검증을 통과한 쌍(= 적용 순서대로)에 union·guard 를 순차 적용한다 — 병렬 판 이전의 D3 루프와 같은 글(처리 순서가 결과를 바꿈).
+    반환: (union-find, 문서별 최대 Jaccard, 받아들인 쌍 [(a, b, jac)], 정보가 필요한 문서, guard 거부 수)."""
+    uf = DD.UnionFind()
+    best_j: dict[int, float] = {}
+    accepted: list[tuple[int, int, float]] = []
+    need_info: set[int] = set()
+    components: dict[int, set[int]] = {}
+    rejected = 0
+    guard = nd.guard
+    for pos, jac in ver:
+        a, b = pa[pos], pb[pos]
+        if guard is not None:
+            ra = uf.find(a) if a in uf.p else a
+            rb = uf.find(b) if b in uf.p else b
+            ga = components.get(ra, {a})
+            gb = components.get(rb, {b})
+            if ga != gb and (
+                len(ga | gb) > guard.component_max_docs
+                or any(not guarded(x, y) for x in ga for y in gb)
+            ):
+                rejected += 1
+                continue
+            combined = ga | gb
+        uf.union(a, b)
+        if guard is not None:
+            components.pop(ra, None)
+            components.pop(rb, None)
+            components[uf.find(a)] = combined
+        for x in (a, b):
+            best_j[x] = max(best_j.get(x, 0.0), jac)
+            need_info.add(x)
+        accepted.append((a, b, jac))
+    return uf, best_j, accepted, need_info, rejected
+
+
+def _apply_with_guard(
+    nd: Any,
+    pa: Sequence[int],
+    pb: Sequence[int],
+    ver: Sequence[Sequence[Any]],
+    evaluate: Callable[[list[tuple[int, int]], int], list[bool]],
+    direct: Callable[[int, int], bool],
+    rounds: int | None = None,
+    cache: dict[tuple[int, int], bool] | None = None,
+) -> tuple[DD.UnionFind, dict[int, float], list[tuple[int, int, float]], set[int], int]:
+    """guard 판정(순수 함수)을 일꾼이 모아 계산하게 하면서도 적용은 순차 규칙 그대로인 결과를 낸다.
+    아직 모르는 판정은 「통과」로 두고 한 번 적용해 모르는 판정 목록을 모으고(→ `evaluate` 가 한꺼번에 계산) 알게 된 값으로 처음부터 다시 적용한다.
+    한 번 적용할 때 모르는 판정이 하나도 없으면 그 결과는 판정을 하나씩 직접 부른 순차 적용과 같다(적용 중 쓰인 판정이 모두 진짜 값이므로).
+    회차 상한을 넘거나 모르는 판정이 몇 개 안 남으면 남은 판정은 `direct` 로 필요한 것만 하나씩 계산한다(결과는 같고 느릴 뿐).
+    guard 판정은 두 글에 대칭(`guard_pair(x, y) == guard_pair(y, x)` — 시험이 확인)이라 열쇠는 (작은 번호, 큰 번호)."""
+    cache = {} if cache is None else cache
+    for rnd in range(1, (GUARD_ROUNDS if rounds is None else rounds) + 1):
+        misses: set[tuple[int, int]] = set()
+
+        def guarded(x: int, y: int, _m: set[tuple[int, int]] = misses) -> bool:
+            k = (x, y) if x < y else (y, x)
+            v = cache.get(k)
+            if v is None:
+                _m.add(k)  # 아직 모르는 판정 — 낙관적으로 통과로 두고 모아서 한꺼번에 계산
+                return True
+            return v
+
+        got = _simulate(nd, pa, pb, ver, guarded)
+        if not misses:
+            return got
+        if len(misses) < GUARD_DIRECT_BELOW:
+            break
+        qs = sorted(misses)
+        for q, ok in zip(qs, evaluate(qs, rnd), strict=True):
+            cache[q] = ok
+
+    def guarded_lazy(x: int, y: int) -> bool:
+        k = (x, y) if x < y else (y, x)
+        v = cache.get(k)
+        if v is None:
+            v = cache[k] = bool(direct(*k))
+        return v
+
+    return _simulate(nd, pa, pb, ver, guarded_lazy)
+
+
+def _apply_by_component(
+    nd: Any,
+    pa: Sequence[int],
+    pb: Sequence[int],
+    ver: Sequence[Sequence[Any]],
+    evaluate: Callable[[list[tuple[int, int]], int], list[bool]],
+    direct: Callable[[int, int], bool],
+    rounds: int | None = None,
+) -> tuple[DD.UnionFind, dict[int, float], list[tuple[int, int, float]], set[int], int]:
+    """guard 가 있는 근접 합치기의 적용 — 검증된 간선의 **연결 성분(guard 를 무시한 것)은 서로 영향이 없으므로** 성분별로 나눠 적용한다.
+    성분이 `component_max_docs` 이하면 적용 중 물어볼 수 있는 모든 판정이 성분 안의 문서 쌍이라, 쌍 전부를 처음에 한꺼번에 계산해 두고 한 번에 적용한다
+    (회차가 필요 없음 — 순차 적용도 이 성분에서는 거의 모든 쌍을 어차피 물음). 더 큰 성분만 `_apply_with_guard` 의 모아 돌리기 회차를 쓰고, 회차마다 큰 성분의
+    간선만 다시 적용하므로 비용이 작다. 두 갈래의 결과는 성분이 겹치지 않아 그대로 합쳐진다."""
+    from itertools import combinations
+
+    guard = nd.guard
+    uf0 = DD.UnionFind()
+    for pos, _jac in ver:
+        uf0.union(pa[pos], pb[pos])
+    comps = uf0.groups()
+    small_root = {r for r, m in comps.items() if len(m) <= guard.component_max_docs}
+    small = [e for e in ver if uf0.find(pa[e[0]]) in small_root]
+    big = [e for e in ver if uf0.find(pa[e[0]]) not in small_root]
+    cache: dict[tuple[int, int], bool] = {}
+    qs = sorted({q for r in small_root for q in combinations(sorted(comps[r]), 2)})
+    if qs:
+        for q, ok in zip(qs, evaluate(qs, 0), strict=True):
+            cache[q] = ok
+
+    def lookup(x: int, y: int) -> bool:
+        k = (x, y) if x < y else (y, x)
+        v = cache.get(k)
+        if v is None:  # 성분 안 쌍은 모두 계산했으므로 여기 오지 않음 — 오면 직접 계산(결과는 같음)
+            v = cache[k] = bool(direct(*k))
+        return v
+
+    uf1, best1, acc1, need1, rej1 = _simulate(nd, pa, pb, small, lookup)
+    uf2, best2, acc2, need2, rej2 = _apply_with_guard(
+        nd, pa, pb, big, evaluate, direct, rounds, cache
+    )
+    uf1.p.update(uf2.p)
+    best1.update(best2)
+    return uf1, best1, acc1 + acc2, need1 | need2, rej1 + rej2
+
+
+def phase_dedup(
+    cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int, ctl: PAR.Control | None = None
+) -> dict[str, Any]:
+    """정확 중복 묶음 → 근접 후보(밴드) → 정확 Jaccard 검증 → 연결 성분 → 대표·표시 행. 반환: 셈과 표본 쌍 목록.
+    분할(32)·쌍 조각은 일꾼이 나눠 읽고, 순서가 결과를 바꾸는 union·guard 적용만 부모가 순차로 한다."""
+    ctl = ctl or PAR.Control()
     nd = cp.p.near_dup
     assert nd is not None
     st: Counter[str] = Counter()
     info: dict[int, list[Any]] = {}  # 근접·정확 중복에 든 문서만(위로 올림)
     excl_doc = cp.excl_doc_units
     all_doc_units = cp.doc_units
+    shutil.rmtree(wd / "D", ignore_errors=True)  # 앞선 중단 실행의 쌍 조각이 섞이지 않게
+    _CTX.update(cp=cp, wd=wd, loc=loc, nd=nd)
     # D1 정확 중복
     exact_groups: list[list[int]] = []
     biggest = 0
-    for k in range(P_PART):
-        by: dict[str, list[list[Any]]] = {}
-        n_rows = 0
-        for r in read_rows(wd / "A" / f"docinfo_{k:03d}.jsonl"):
-            n_rows += 1
-            if r[5]:  # 제외 문서는 후보가 아님
-                continue
-            by.setdefault(r[6], []).append(r)
-        biggest = max(biggest, n_rows)
-        for rows in by.values():
-            if len(rows) >= 2:
-                exact_groups.append([r[0] for r in rows])
-                for r in rows:
-                    info[r[0]] = r
+    with PAR.Workers(ctl) as pool:
+        res1 = pool.map(_d1_task, list(range(P_PART)), label="D1 정확 중복")
+    for r in res1:
+        biggest = max(biggest, r["n"])
+        exact_groups += r["groups"]
+        for row in r["rows"]:
+            info[row[0]] = row
+    del res1
     st["exact_groups"] = len(exact_groups)
     exact_rep: dict[int, int] = {}
     for g in exact_groups:
@@ -506,74 +1013,76 @@ def phase_dedup(cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int) -> dict[str, 
             exact_rep[i] = rep
         st["exact_docs_members"] += len(g)
         st["exact_docs_non_rep"] += len(g) - 1
-    # D2 근접 후보 — 밴드 조각마다 같은 키를 가진 문서 묶음에서 쌍을 만듦(정확 중복은 대표로 접음)
-    pairs_w = Writers(wd / "D", "pairs")
-    cand = 0
-    try:
-        for k in range(P_PART):
-            groups: dict[int, set[int]] = {}
-            n_rows = 0
-            for key, idx in read_rows(wd / "A" / f"bands_{k:03d}.jsonl"):
-                n_rows += 1
-                groups.setdefault(key, set()).add(exact_rep.get(idx, idx))
-            biggest = max(biggest, n_rows)
-            for ids in groups.values():
-                if len(ids) < 2:
-                    continue
-                s = sorted(ids)
-                if len(s) <= 30:
-                    ps = [(a, b) for i, a in enumerate(s) for b in s[i + 1 :]]
-                else:  # 큰 묶음(양식 문서) — 별 모양 + 이웃 사슬(간선은 어차피 정확 Jaccard 로 검증)
-                    ps = [(s[0], b) for b in s[1:]] + list(zip(s[1:], s[2:], strict=False))
-                for a, b in ps:
-                    pairs_w.write(part_of(f"{a}:{b}"), [a, b])
-    finally:
-        pairs_w.close()
-    # D3 검증
-    store = DocStore(cp, loc)
-    uf = DD.UnionFind()
-    best_j: dict[int, float] = {}
-    sample_pairs: list[tuple[str, int, int, float]] = []
-    need_info: set[int] = set()
-    components: dict[int, set[int]] = {}
-    for k in range(P_PART):
-        seen: set[tuple[int, int]] = set()
-        for a, b in read_rows(wd / "D" / f"pairs_{k:03d}.jsonl"):
-            seen.add((a, b))
-        cand += len(seen)
-        for a, b in sorted(seen, key=lambda ab: (loc.locate(ab[0])[:2], loc.locate(ab[1])[:2], ab)):
-            jac = DD.jaccard(store.shingles(a), store.shingles(b))
-            if jac >= nd.threshold:
-                if nd.guard is not None:
-                    ra = uf.find(a) if a in uf.p else a
-                    rb = uf.find(b) if b in uf.p else b
-                    ga = components.get(ra, {a})
-                    gb = components.get(rb, {b})
-                    if ga != gb and (
-                        len(ga | gb) > nd.guard.component_max_docs
-                        or any(not store.guarded(x, y) for x in ga for y in gb)
-                    ):
-                        st["near_guard_rejected"] += 1
-                        continue
-                    combined = ga | gb
-                uf.union(a, b)
-                if nd.guard is not None:
-                    components.pop(ra, None)
-                    components.pop(rb, None)
-                    components[uf.find(a)] = combined
-                st["near_verified"] += 1
-                for x in (a, b):
-                    best_j[x] = max(best_j.get(x, 0.0), jac)
-                    need_info.add(x)
-                sample_pairs.append((hashlib.sha256(f"{a}:{b}".encode()).hexdigest(), a, b, jac))
+    # D2 근접 후보 — 밴드 분할마다 같은 키를 가진 문서 묶음에서 쌍을 만듦(정확 중복은 대표로 접음)
+    _CTX["exact_rep"] = exact_rep
+    with PAR.Workers(ctl) as pool:
+        res2 = pool.map(_d2_task, list(range(P_PART)), label="D2 근접 후보(밴드)")
+    biggest = max([biggest, *[r["n"] for r in res2]])
+    # D3 검증 — 쌍 배열(적용 순서) → 정확 Jaccard(일꾼) → union·guard(부모, 같은 순서)
+    with PAR.Workers(ctl) as pool:
+        res3 = pool.map(_s_task, list(range(P_PART)), label="D3 후보 쌍 모으기")
+    cand = sum(r["cand"] for r in res3)
+    pa_all: array[int] = array("q")
+    pb_all: array[int] = array("q")
+    for r in res3:
+        pa_all.frombytes(r["a"])
+        pb_all.frombytes(r["b"])
+    del res3
+    n_pairs = len(pa_all)
+    need = bytearray(max(n_docs, 1) + 1)
+    for x in pa_all:
+        need[x] = 1
+    for x in pb_all:
+        need[x] = 1
+    store = DocStore(cp, loc, wd, need)
+    del need
+    _CTX.update(pa_all=pa_all, pb_all=pb_all, store=store)
+    chunk = min(JAC_CHUNK, max(JAC_CHUNK_MIN, -(-n_pairs // 256)))
+    items = [[lo, min(lo + chunk, n_pairs)] for lo in range(0, n_pairs, chunk)]
+    resume = PAR.Resume(ctl.part, ctl.key, "J", items) if ctl.part is not None else None
+    with PAR.Workers(ctl) as pool:
+        resj = pool.map(
+            _jac_task,
+            items,
+            label="D3 정확 Jaccard",
+            weights=[float(b - a) for a, b in items],
+            resume=resume,
+        )
+        ver = [x for r in resj for x in r["ver"]]
+        del resj
+        if nd.guard is None:
+            applied = _simulate(nd, pa_all, pb_all, ver, lambda x, y: True)
+        else:
+
+            def evaluate(qs: list[tuple[int, int]], rnd: int) -> list[bool]:
+                return _evaluate_guards(pool, ctl, qs, rnd)
+
+            applied = _apply_by_component(
+                nd, pa_all, pb_all, ver, evaluate, lambda x, y: bool(_CTX["store"].guarded(x, y))
+            )
+    uf, best_j, accepted, need_info, rejected = applied
+    if rejected:
+        st["near_guard_rejected"] = rejected
+    if accepted:
+        st["near_verified"] = len(accepted)
+    sample_pairs = [
+        (hashlib.sha256(f"{a}:{b}".encode()).hexdigest(), a, b, jac) for a, b, jac in accepted
+    ]
     st["near_candidate"] = cand
+    del ver, pa_all, pb_all, store
+    for key in ("pa_all", "pb_all", "store"):
+        _CTX.pop(key, None)
     # 정보가 필요한 문서(근접 성분에 든 대표)의 행을 다시 읽어 올림
     want = need_info - set(info)
     if want:
-        for k in range(P_PART):
-            for r in read_rows(wd / "A" / f"docinfo_{k:03d}.jsonl"):
-                if r[0] in want:
-                    info[r[0]] = r
+        _CTX["want"] = want
+        with PAR.Workers(ctl) as pool:
+            resw = pool.map(_w_task, list(range(P_PART)), label="D 근접 묶음 문서 정보")
+        for r in resw:
+            for row in r["rows"]:
+                info[row[0]] = row
+        _CTX.pop("want", None)
+    _CTX.pop("exact_rep", None)
     # D4 묶음·대표·표시 행
     clusters: dict[int, set[int]] = {}
     for root, members in uf.groups().items():
@@ -669,37 +1178,21 @@ def phase_dedup(cp: CrossPrep, wd: Path, loc: DocLoc, n_docs: int) -> dict[str, 
 # ───────────────────────────── 평가 겹침 판정(단계 E) ─────────────────────────────
 
 
-def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
-    """대조 행(조각마다)을 읽어 갈래(item·item_answer·passage / 원천 인용은 셈만)를 판정하고 표시 행을 조각으로 냄."""
+def _e_task(k: int) -> dict[str, Any]:
+    """평가 겹침 분할 k — 대조 행(문서 쪽 A 조각 → QA 쪽 Q 조각 순)을 읽어 갈래를 판정하고 표시 행을 run 파일 하나로."""
+    cp: CrossPrep = _CTX["cp"]
+    wd: Path = _CTX["wd"]
     ea = cp.p.eval_overlap
     ix = cp.ix
-    assert ea is not None
+    assert ea is not None and ix is not None
     st: Counter[str] = Counter()
-    if ix is None:
-        return {"st": {}, "runs": 0, "unit_kinds": {}}
-    over = ea.citation_doc_count_over
-    # 단위 → {kind, spans[], refs} — 같은 단위의 행이 여러 조각에 흩어질 수 있어 조각별 부분 결과를 정렬된 run 으로 내고 쓰기에서 합침
-    out_rows: list[dict[str, Any]] = []
-    runs = 0
     by_eval_source: Counter[str] = Counter()
-
-    def flush() -> None:
-        nonlocal out_rows, runs
-        if out_rows:
-            out_rows.sort(key=lambda r: (r["id"], r["unit"]))
-            (wd / "E").mkdir(parents=True, exist_ok=True)
-            (wd / "E" / f"run_{runs:05d}.jsonl").write_text(
-                "".join(jl(r) + "\n" for r in out_rows), encoding="utf-8"
-            )
-            runs += 1
-            out_rows = []
-
-    for k in range(P_PART):
-        rows: list[list[Any]] = []
-        for pth in (wd / "A" / f"matches_{k:03d}.jsonl", wd / "Q" / f"matches_{k:03d}.jsonl"):
-            rows += list(read_rows(pth))
-        if not rows:
-            continue
+    over = ea.citation_doc_count_over
+    rows: list[list[Any]] = []
+    rows += list(PAR.read_rows_of(PAR.part_files(wd / "A", "matches", k)))
+    rows += list(PAR.read_rows_of(PAR.part_files(wd / "Q", "matches", k)))
+    out_rows: list[dict[str, Any]] = []
+    if rows:
         # 평가 구간별로 학습 문서가 몇 개나 덮나(보존 문서 제외)
         by_seg: dict[tuple[int, str, int | None], list[list[Any]]] = {}
         for r in rows:
@@ -779,9 +1272,35 @@ def phase_eval(cp: CrossPrep, wd: Path) -> dict[str, Any]:
                     "hygiene": None,
                 }
             )
-        if len(out_rows) >= 50000:
-            flush()
-    flush()
+    files: list[str] = []
+    if out_rows:
+        out_rows.sort(key=lambda r: (r["id"], r["unit"]))
+        (wd / "E").mkdir(parents=True, exist_ok=True)
+        run = wd / "E" / f"run_{k:05d}.jsonl"
+        run.write_text("".join(jl(r) + "\n" for r in out_rows), encoding="utf-8")
+        files.append(run.relative_to(wd).as_posix())
+    return {"files": files, "st": dict(st), "by_eval_source": dict(by_eval_source)}
+
+
+def phase_eval(cp: CrossPrep, wd: Path, ctl: PAR.Control | None = None) -> dict[str, Any]:
+    """대조 행(분할마다)을 읽어 갈래(item·item_answer·passage / 원천 인용은 셈만)를 판정하고 표시 행을 분할마다 run 으로 냄.
+    같은 단위의 행이 여러 분할에 흩어질 수 있어 분할별 부분 결과를 run 으로 내고 합쳐 쓰기가 분할 번호 순으로 합침(한 일꾼이 분할을 차례로 돈 것과 같은 순서)."""
+    ctl = ctl or PAR.Control()
+    ea = cp.p.eval_overlap
+    assert ea is not None
+    if cp.ix is None:
+        return {"st": {}, "runs": 0, "unit_kinds": {}}
+    shutil.rmtree(wd / "E", ignore_errors=True)
+    _CTX.update(cp=cp, wd=wd)
+    with PAR.Workers(ctl) as pool:
+        res = pool.map(_e_task, list(range(P_PART)), label="E 평가 겹침 판정")
+    st: Counter[str] = Counter()
+    by_eval_source: Counter[str] = Counter()
+    runs = 0
+    for r in res:
+        st.update(r["st"])
+        by_eval_source.update(r["by_eval_source"])
+        runs += len(r["files"])
     return {"st": dict(st), "runs": runs, "by_eval_source": dict(by_eval_source)}
 
 

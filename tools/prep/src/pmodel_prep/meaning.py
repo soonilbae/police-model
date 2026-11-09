@@ -91,7 +91,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.registry_units": "{doc, item, record} — 이 원천의 보존 단위",
         "prep.registry_has_source": "이 원천이 보존 목록에 있나(참/거짓)",
         "prep.pii": "{<범주>: n, protected{<보호 꼴>: n}} — 가린 자리(가릴 범주 전부, 0 포함)·보호 구간으로 잡아 가리지 않은 수",
-        "prep.memory_mb": "{peak, base, bound, over_bound} — 단위 MB(over_bound 는 참/거짓) — 상한은 경고만(산출물 정체성 밖)",
+        "prep.memory_mb": "{peak, base, bound, over_bound} — 단위 MB(over_bound 는 참/거짓, cross 의 peak 는 작업자를 합친 값) — 상한은 경고만(산출물 정체성 밖)",
         "prep.largest_buffer_docs": "붙잡은 버퍼의 가장 큰 문서 수(clean: regroup, cross: 조각)",
         "prep.cross_input_docs": "{<원천>: n} — cross 입력 문서 수",
         "prep.cross_input_records": "{<원천>: n} — cross 입력 학습 쪽 QA 기록 수",
@@ -112,7 +112,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "prep.sample": "{limit, units_in, units_taken, select_units_in, select_units_taken, registry_units_added, risk?, no_extrapolation?} — 표본 실행의 문서 수(units_*)·고르는 단위 수. null = 전체 실행",
         "prep.extrapolated_full": "{basis{by, ratio, inherited}, wall_seconds, peak_rss_mb, memory_rule, base_rss_mb, fixed_seconds?, fixed_rss_mb?} — 전체 실행 예상(공통 §A3). null = 전체 실행 또는 외삽 불가",
         "prep.wall_seconds": "실행 시간(초) — 산출물 정체성 밖",
-        "prep.peak_rss_mb": "최대 메모리(MB, 이 프로세스) — 산출물 정체성 밖",
+        "prep.peak_rss_mb": "최대 메모리(MB) — clean 은 이 프로세스, cross 는 이 프로세스와 작업자 프로세스를 합친 값(공유 쪽을 나눠 센 PSS 의 표본 최댓값) — 산출물 정체성 밖",
         "prep.test_knobs": "{PMODEL_PREP_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행. null = 꺼짐(제품 실행)",
     },
 }  # GENERATED

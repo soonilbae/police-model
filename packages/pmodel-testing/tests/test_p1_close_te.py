@@ -118,6 +118,8 @@ CLEAN_V2_KEYS = {
         "page_join",  # H22 prep.md §19.2: 검증한 낱말 사전과 쪽 이음 문턱
         "source_enabled",  # H22 prep.md §19.3: 등록을 유지하는 원천별 정제 스위치
         "sample_risk",  # H23-R2: 무작위 표본 외 위험 모양 문서 최대20개 추가
+        "cross_workers",  # prep.md §21: cross 일꾼 수(자원 — cache_ignore, clean_cross run 이 num_workers 로 읽음)
+        "cross_max_rss_mb",  # prep.md §21: cross 메모리 상한(부모 + 일꾼 합 — clean_cross run 이 max_rss_mb 로 읽음)
     )
 }  # 정제 판 2(prep.md §17), H21 정책, H22 사전·원천 스위치(§19)가 허용한 최상위 키. 표 아래 잎은 한 키로 접는다. 선언을 설정에서 자동 수집하지 않아 계약 밖 키 추가를 계속 검출한다.
 NEW_KEYS_SINCE_BASE = (

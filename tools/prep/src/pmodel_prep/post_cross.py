@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,17 +16,30 @@ from typing import Any
 from . import artifacts as A
 from . import checks
 from . import cross as CX
+from . import cross_par as PAR
 from . import dedup as DD
 from . import evalmatch as EM
 from . import measures as MS
 from . import qahygiene as QH
 from ._vendor import manifest as M
-from .shards import iter_shards, read_jsonl_zst, shard_paths
+from .shards import read_jsonl_zst, shard_paths
 from .typechecks import Bag, Problems
 from .typechecks2 import marks_problems
 
 SAMPLE_K = 200
 NO_EVAL_WINDOW = 20
+
+#: 입력을 다시 읽는 일꾼 수(0 = 자동). `run_cross` 가 자기 일꾼 수를 넣고, 단독 `postcheck` 는 자동(CPU 수와 32 중 작은 값).
+WORKERS = 0
+#: 진행 표시(`run_cross` 가 넣음 — 단독 실행은 조용히)
+PROG: PAR.Progress | None = None
+#: 일꾼이 fork 로 물려받는 읽기 전용 상태
+_PC: dict[str, Any] = {}
+
+
+def _ctl() -> PAR.Control:
+    n = WORKERS if WORKERS > 0 else max(1, min(32, os.cpu_count() or 1))
+    return PAR.Control(workers=n, prog=PROG or PAR.Progress.quiet())
 
 
 def postcheck(
@@ -72,22 +86,46 @@ def postcheck(
     cp = CX.prepare(ctx)
     bag = Bag()
     rows = _read_marks(d)
-    # 표시 줄이 가리키는 단위가 입력에 있나
+    # 입력은 한 번만(일꾼이 샤드별로 나눠) 훑는다 — 표시 줄이 가리키는 단위가 입력에 있나 · 입력 수 · 근접·평가·QA 위생 표본 다시 유도에 쓸 글
     ids_doc = {r["id"] for r in rows if r["unit"] == "doc"}
     ids_rec = {r["id"] for r in rows if r["unit"] == "record"}
-    seen_d: set[str] = set()
-    n_docs = n_recs = 0
-    for a in cp.cleans:
-        for r in iter_shards(a.dir / "documents"):
-            n_docs += 1
-            if r["id"] in ids_doc:
-                seen_d.add(r["id"])
-    seen_r: set[str] = set()
-    for a in cp.qas:
-        for r in iter_shards(a.dir / "records"):
-            n_recs += 1
-            if r["id"] in ids_rec:
-                seen_r.add(r["id"])
+    near_plan = _near_plan(bag, rows, cp)
+    eval_plan = _eval_plan(bag, rows, cp)
+    qa_plan = _qa_plan(bag, rows, cp)
+    _PC.update(cp=cp, ids_doc=ids_doc, ids_rec=ids_rec, near=near_plan, eval=eval_plan, qa=qa_plan)
+    ctl = _ctl()
+    try:
+        with PAR.Workers(ctl) as pool:
+            doc_shards = [
+                (ci, sp)
+                for ci, a in enumerate(cp.cleans)
+                for sp in sorted((a.dir / "documents").glob("shard_*.jsonl.zst"))
+            ]
+            res_d = pool.map(
+                _scan_docs_task,
+                [(ci, sp.name) for ci, sp in doc_shards],
+                label="종료 검사 — 입력 문서 훑기",
+                weights=[float(sp.stat().st_size) for _ci, sp in doc_shards],
+                unit="bytes",
+            )
+            qa_shards = [
+                (qi, sp)
+                for qi, a in enumerate(cp.qas)
+                for sp in sorted((a.dir / "records").glob("shard_*.jsonl.zst"))
+            ]
+            res_q = pool.map(
+                _scan_qa_task,
+                [(qi, sp.name) for qi, sp in qa_shards],
+                label="종료 검사 — 입력 QA 훑기",
+                weights=[float(sp.stat().st_size) for _qi, sp in qa_shards],
+                unit="bytes",
+            )
+    finally:
+        _PC.clear()
+    n_docs = sum(r["n"] for r in res_d)
+    n_recs = sum(r["n"] for r in res_q)
+    seen_d = {i for r in res_d for i in r["seen"]}
+    seen_r = {i for r in res_q for i in r["seen"]}
     for x in sorted(ids_doc - seen_d)[:5]:
         bag.add("prep.marks_reference_inputs", f"표시 줄의 문서 {x} 가 입력에 없음")
     for x in sorted(ids_rec - seen_r)[:5]:
@@ -109,10 +147,16 @@ def postcheck(
     # 묶음 규칙
     _cluster_rule(bag, rows, cp)
     # 근접 중복 다시 재기(표본)
-    _near_verified(bag, rows, cp)
+    _near_check(bag, near_plan, cp, [x for r in res_d for x in r["near"]])
     # 평가 겹침·학습 QA 위생 표본 다시 유도
-    _eval_rule(bag, rows, cp)
-    _qa_rule(bag, rows, cp)
+    _eval_check(
+        bag,
+        eval_plan,
+        cp,
+        [x for r in res_d for x in r["eval"]],
+        [x for r in res_q for x in r["eval"]],
+    )
+    _qa_check(bag, qa_plan, [x for r in res_q for x in r["qa"]])
     # 장부
     led = meas.get(MS.NS + "ledger") or {}
     marked = len(rows)
@@ -185,7 +229,8 @@ def _cluster_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> Non
     _ = cp
 
 
-def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
+def _near_plan(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> dict[str, Any] | None:
+    """근접 묶음 다시 재기 — 적힌 Jaccard 가 문턱 이상인지 보고, 다시 잴 표본(해시 순 앞 20 줄)과 그 묶음 구성원 id 를 정한다."""
     nd = cp.p.near_dup
     assert nd is not None
     near = [r for r in rows if r.get("dup") and r["dup"]["kind"] == "near"]
@@ -199,7 +244,7 @@ def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> No
         near, key=lambda r: hashlib.sha256((r["id"] + r["dup"]["rep_id"]).encode()).hexdigest()
     )[:20]
     if not pick:
-        return
+        return None
     wanted = {r["id"] for r in pick} | {r["dup"]["rep_id"] for r in pick}
     by_cluster: dict[str, set[str]] = {}
     for r in rows:
@@ -207,23 +252,23 @@ def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> No
             by_cluster.setdefault(r["dup"]["cluster"], set()).add(r["id"])
     for r in pick:
         wanted |= by_cluster.get(r["dup"]["cluster"], set())
-    texts: dict[str, frozenset[int]] = {}
-    identities: dict[str, tuple[Any, ...]] = {}
-    for a in cp.cleans:
-        for rec, attrs in __import__("pmodel_prep.outread", fromlist=["iter_out"]).iter_out(a.dir):
-            if rec["id"] in wanted:
-                spans = [
-                    x
-                    for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
-                    for x in attrs.get(k, [])
-                ]
-                norm = DD.shingle_text(DD.compare_text(rec["text"], spans))
-                texts[rec["id"]] = DD.shingle_set64(norm)
-                identities[rec["id"]] = (
-                    norm,
-                    DD.legal_identity(rec["text"], rec.get("metadata") or {}),
-                    rec["source"],
-                )
+    return {"pick": pick, "wanted": wanted, "by_cluster": by_cluster}
+
+
+def _near_check(
+    bag: Bag,
+    plan: dict[str, Any] | None,
+    cp: CX.CrossPrep,
+    got: list[tuple[str, frozenset[int], tuple[Any, ...]]],
+) -> None:
+    """`got` = 입력을 훑은 일꾼이 모은 (id, 조각 집합, (정규화 글, 서지 정체성, 원천)) — 입력 순서."""
+    if plan is None:
+        return
+    nd = cp.p.near_dup
+    assert nd is not None
+    pick, by_cluster = plan["pick"], plan["by_cluster"]
+    texts: dict[str, frozenset[int]] = {i: t for i, t, _x in got}
+    identities: dict[str, tuple[Any, ...]] = {i: x for i, _t, x in got}
     if nd.guard is not None:
         clusters = {r["dup"]["cluster"] for r in pick}
         for cluster in clusters:
@@ -249,15 +294,14 @@ def _near_verified(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> No
             )
 
 
-def _eval_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
+def _eval_plan(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> dict[str, Any] | None:
     ix = cp.ix
     marked = [r for r in rows if r.get("eval")]
     if ix is None:
         if marked:
             bag.add("prep.eval_overlap_rule", "평가 색인이 없는데 평가 표시가 있음")
-        return
+        return None
     refs = set(ix.refs)
-    w = ix.w
     for r in marked:
         ev = r["eval"]
         if not set(ev["eval_refs"]) <= refs:
@@ -267,113 +311,235 @@ def _eval_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
     pick = sorted(marked, key=lambda r: hashlib.sha256((r["id"] + r["unit"]).encode()).hexdigest())[
         :SAMPLE_K
     ]
-    want_doc = {r["id"] for r in pick if r["unit"] == "doc"}
-    want_rec = {r["id"] for r in pick if r["unit"] == "record"}
-    by_id = {(r["id"], r["unit"]): r for r in pick}
-    if want_doc:
-        from .outread import iter_out
-
-        for a in cp.cleans:
-            for rec, attrs in iter_out(a.dir):
-                if rec["id"] not in want_doc:
-                    continue
-                spans = [
-                    x
-                    for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
-                    for x in attrs.get(k, [])
-                ]
-                norm, nmap = EM.norm_with_map(DD.compare_text(rec["text"], spans))
-                ms = EM.find_matches(ix, norm, nmap)
-                if not ms:
-                    bag.add(
-                        "prep.eval_overlap_rule",
-                        f"{rec['id']}: 표시가 있는데 다시 대조하면 일치가 없음",
-                    )
-                    continue
-                if any(m.length < w for m in ms):
-                    bag.add("prep.eval_overlap_rule", f"{rec['id']}: 하한 {w} 미만 일치")
-                kinds = {m.kind for m in ms}
-                k = by_id[(rec["id"], "doc")]["eval"]["kind"]
-                if k in ("item", "item_answer") and "stem" not in kinds:
-                    bag.add(
-                        "prep.eval_overlap_rule",
-                        f"{rec['id']}: item 표시인데 질문 줄기 일치가 없음",
-                    )
-    if want_rec:
-        for a in cp.qas:
-            for rec in iter_shards(a.dir / "records"):
-                if rec["id"] not in want_rec:
-                    continue
-                any_match = False
-                for _path, text in CX.qa_fields(rec):
-                    norm, nmap = EM.norm_with_map(text)
-                    if EM.find_matches(ix, norm, nmap):
-                        any_match = True
-                        break
-                q = (rec.get("prompt") or {}).get("question")
-                jac_hit = bool(
-                    isinstance(q, str)
-                    and EM.stem_jaccard(
-                        ix, q, cp.p.eval_overlap.stem_jaccard_min if cp.p.eval_overlap else None
-                    )[0]
-                )
-                if not (any_match or jac_hit):
-                    bag.add(
-                        "prep.eval_overlap_rule",
-                        f"{rec['id']}: 표시가 있는데 다시 대조하면 일치가 없음",
-                    )
+    return {
+        "want_doc": {r["id"] for r in pick if r["unit"] == "doc"},
+        "want_rec": {r["id"] for r in pick if r["unit"] == "record"},
+        "by_id": {(r["id"], r["unit"]): r for r in pick},
+    }
 
 
-def _qa_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
+def _eval_check(
+    bag: Bag,
+    plan: dict[str, Any] | None,
+    cp: CX.CrossPrep,
+    docs: list[tuple[str, bool, bool, list[str]]],
+    recs: list[tuple[str, bool]],
+) -> None:
+    """`docs` = (id, 일치 있음, 하한 미만 일치 있음, 일치 종류들) · `recs` = (id, 다시 대조해 일치 있음) — 입력 순서."""
+    if plan is None or cp.ix is None:
+        return
+    w = cp.ix.w
+    for rid, found, short, kinds in docs:
+        if not found:
+            bag.add("prep.eval_overlap_rule", f"{rid}: 표시가 있는데 다시 대조하면 일치가 없음")
+            continue
+        if short:
+            bag.add("prep.eval_overlap_rule", f"{rid}: 하한 {w} 미만 일치")
+        k = plan["by_id"][(rid, "doc")]["eval"]["kind"]
+        if k in ("item", "item_answer") and "stem" not in kinds:
+            bag.add("prep.eval_overlap_rule", f"{rid}: item 표시인데 질문 줄기 일치가 없음")
+    for rid, ok in recs:
+        if not ok:
+            bag.add("prep.eval_overlap_rule", f"{rid}: 표시가 있는데 다시 대조하면 일치가 없음")
+
+
+def _qa_plan(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> dict[str, Any]:
     """학습 QA 기록 표시를 같은 게이트 함수로 다시 유도해 같은지 — 표시 줄 앞쪽 K 개 + 표시 없는 기록 K 개."""
     marked = {r["id"]: r for r in rows if r["unit"] == "record"}
     selected = None
     if cp.p.limit is not None:
         from .cross_run import _sample_ids
 
-        selected = _sample_ids(cp, cp.p.limit)[1]
+        selected = _sample_ids(cp, cp.p.limit, _ctl())[1]
         if selected is not None and set(marked) - selected:
             bag.add("prep.qa_hygiene_rule", "표본 선택 밖의 QA 기록에 표시가 있음")
-    mask_tags = cp.ts.mask_marking
-    n_un = 0
-    n_m = 0
-    for a in cp.qas:
-        for rec in iter_shards(a.dir / "records"):
-            if selected is not None and rec["id"] not in selected:
+    return {"marked": marked, "selected": selected}
+
+
+def _qa_check(bag: Bag, plan: dict[str, Any], cands: list[tuple[Any, ...]]) -> None:
+    """`cands` = 입력 순서의 (id, 표시 줄 있음, 다시 유도한 flags, 가림 표지, 칸별 수) — 각 샤드의 앞쪽 K 개씩; 전체 앞쪽 K 개는 여기서 고른다."""
+    marked = plan["marked"]
+    n_m = n_un = 0
+    for rid, is_m, expected_l, mask, hy_nz in cands:
+        if is_m:
+            if n_m >= SAMPLE_K:
                 continue
-            is_m = rec["id"] in marked
-            if is_m:
-                if n_m >= SAMPLE_K:
-                    continue
-                n_m += 1
-            else:
-                if n_un >= SAMPLE_K:
-                    continue
-                n_un += 1
-            src = str(rec.get("source") or "")
-            cx = cp.gate_ctx(src)
-            hy = QH.counts(rec, CX.qa_fields(rec), cx, getattr(cp.p, "qa_policy", None))
-            mask = False
-            for _p, text in CX.qa_fields(rec):
-                mask = mask or any(
-                    m.group(1) in mask_tags for m in re.finditer(r"<([A-Z][A-Z0-9_]*)>", text)
+            n_m += 1
+        else:
+            if n_un >= SAMPLE_K:
+                continue
+            n_un += 1
+        expected = set(expected_l)
+        fail = "hygiene_fail" in expected
+        got = marked.get(rid)
+        gflags = set((got or {}).get("flags") or [])
+        if (gflags & {"hygiene_fail", "hygiene_mark"}) != expected or (
+            "mask_tag" in gflags
+        ) != mask:
+            bag.add(
+                "prep.qa_hygiene_rule",
+                f"{rid}: 표시 flags {sorted(gflags)} ≠ 다시 유도(hygiene_fail={fail}, mask_tag={mask})",
+            )
+        elif expected and (got or {}).get("hygiene") != hy_nz:
+            bag.add("prep.qa_hygiene_rule", f"{rid}: hygiene 칸별 수가 다시 유도와 다름")
+
+
+def _qa_rule(bag: Bag, rows: list[dict[str, Any]], cp: CX.CrossPrep) -> None:
+    """QA 위생 표본 다시 유도 한 벌(계획 → 샤드 훑기 → 비교) — 한 프로세스에서. `postcheck` 본문은 같은 세 걸음을 일꾼에 나눠 돌린다."""
+    plan = _qa_plan(bag, rows, cp)
+    _PC.update(cp=cp, ids_rec=set(), eval=None, qa=plan)
+    try:
+        cands = [
+            x
+            for qi, a in enumerate(cp.qas)
+            for sp in sorted((a.dir / "records").glob("shard_*.jsonl.zst"))
+            for x in _scan_qa_task((qi, sp.name))["qa"]
+        ]
+    finally:
+        _PC.clear()
+    _qa_check(bag, plan, cands)
+
+
+def _scan_docs_task(arg: tuple[int, str]) -> dict[str, Any]:
+    """입력 문서 샤드 하나 — 줄 수 · 표시 줄이 가리키는 id · (근접·평가 표본으로 뽑힌 문서는) 다시 유도에 필요한 값."""
+    ci, sn = arg
+    cp: CX.CrossPrep = _PC["cp"]
+    ids_doc: set[str] = _PC["ids_doc"]
+    near = _PC["near"]
+    ev = _PC["eval"]
+    want_near: set[str] = near["wanted"] if near else set()
+    want_eval: set[str] = ev["want_doc"] if ev else set()
+    a = cp.cleans[ci]
+    n = 0
+    seen: list[str] = []
+    hit = False
+    for rec in PAR.iter_range(a.dir / "documents" / sn, 0, 1 << 62):
+        n += 1
+        i = rec["id"]
+        if i in ids_doc:
+            seen.append(i)
+        if i in want_near or i in want_eval:
+            hit = True
+    near_out: list[tuple[str, frozenset[int], tuple[Any, ...]]] = []
+    eval_out: list[tuple[str, bool, bool, list[str]]] = []
+    if hit:
+        for rec, attrs in CX._iter_out_range(a.dir, sn, 0, 1 << 62):
+            i = rec["id"]
+            if i not in want_near and i not in want_eval:
+                continue
+            spans = [
+                x
+                for k in ("pmodel__prep__surrogate", "pmodel__prep__court_masked")
+                for x in attrs.get(k, [])
+            ]
+            if i in want_near:
+                norm = DD.shingle_text(DD.compare_text(rec["text"], spans))
+                near_out.append(
+                    (
+                        i,
+                        DD.shingle_set64(norm),
+                        (
+                            norm,
+                            DD.legal_identity(rec["text"], rec.get("metadata") or {}),
+                            rec["source"],
+                        ),
+                    )
                 )
-            expected = set(QH.flags(hy, getattr(cp.p, "qa_policy", None)))
-            fail = "hygiene_fail" in expected
-            got = marked.get(rec["id"])
-            gflags = set((got or {}).get("flags") or [])
-            if (gflags & {"hygiene_fail", "hygiene_mark"}) != expected or (
-                "mask_tag" in gflags
-            ) != mask:
-                bag.add(
-                    "prep.qa_hygiene_rule",
-                    f"{rec['id']}: 표시 flags {sorted(gflags)} ≠ 다시 유도(hygiene_fail={fail}, mask_tag={mask})",
+            if i in want_eval:
+                assert cp.ix is not None
+                norm_e, nmap = EM.norm_with_map(DD.compare_text(rec["text"], spans))
+                ms = EM.find_matches(cp.ix, norm_e, nmap)
+                eval_out.append(
+                    (i, bool(ms), any(m.length < cp.ix.w for m in ms), sorted({m.kind for m in ms}))
                 )
-            elif expected and (got or {}).get("hygiene") != {
-                k: v for k, v in sorted(hy.items()) if v
-            }:
-                bag.add("prep.qa_hygiene_rule", f"{rec['id']}: hygiene 칸별 수가 다시 유도와 다름")
-    _ = hashlib
+    return {"n": n, "seen": seen, "near": near_out, "eval": eval_out}
+
+
+def _scan_qa_task(arg: tuple[int, str]) -> dict[str, Any]:
+    """입력 QA 샤드 하나 — 줄 수 · 표시 줄이 가리키는 id · 평가 표본 기록의 다시 대조 · 위생 표본 후보(샤드 앞쪽 K 개씩)."""
+    qi, sn = arg
+    cp: CX.CrossPrep = _PC["cp"]
+    ids_rec: set[str] = _PC["ids_rec"]
+    ev = _PC["eval"]
+    plan = _PC["qa"]
+    want_rec: set[str] = ev["want_rec"] if ev else set()
+    marked: dict[str, Any] = plan["marked"]
+    selected: set[str] | None = plan["selected"]
+    a = cp.qas[qi]
+    mask_tags = cp.ts.mask_marking
+    policy = getattr(cp.p, "qa_policy", None)
+    n = n_m = n_un = 0
+    seen: list[str] = []
+    ev_out: list[tuple[str, bool]] = []
+    qa_out: list[tuple[Any, ...]] = []
+    for rec in PAR.iter_range(a.dir / "records" / sn, 0, 1 << 62):
+        n += 1
+        rid = rec["id"]
+        if rid in ids_rec:
+            seen.append(rid)
+        if rid in want_rec:
+            assert cp.ix is not None
+            any_match = False
+            for _path, text in CX.qa_fields(rec):
+                norm, nmap = EM.norm_with_map(text)
+                if EM.find_matches(cp.ix, norm, nmap):
+                    any_match = True
+                    break
+            q = (rec.get("prompt") or {}).get("question")
+            jac_hit = bool(
+                isinstance(q, str)
+                and EM.stem_jaccard(
+                    cp.ix, q, cp.p.eval_overlap.stem_jaccard_min if cp.p.eval_overlap else None
+                )[0]
+            )
+            ev_out.append((rid, any_match or jac_hit))
+        if selected is not None and rid not in selected:
+            continue
+        is_m = rid in marked
+        if is_m:
+            if n_m >= SAMPLE_K:
+                continue
+            n_m += 1
+        else:
+            if n_un >= SAMPLE_K:
+                continue
+            n_un += 1
+        src = str(rec.get("source") or "")
+        cx = cp.gate_ctx(src)
+        hy = QH.counts(rec, CX.qa_fields(rec), cx, policy)
+        mask = False
+        for _p, text in CX.qa_fields(rec):
+            mask = mask or any(
+                m.group(1) in mask_tags for m in re.finditer(r"<([A-Z][A-Z0-9_]*)>", text)
+            )
+        qa_out.append(
+            (
+                rid,
+                is_m,
+                sorted(set(QH.flags(hy, policy))),
+                mask,
+                {k: v for k, v in sorted(hy.items()) if v},
+            )
+        )
+    return {"n": n, "seen": seen, "eval": ev_out, "qa": qa_out}
+
+
+def _noeval_task(path_str: str) -> dict[str, Any]:
+    """산출 파일 하나(압축이면 풀어서)에 평가 쪽 20자 창이 몇 번 나오는지 — 일꾼이 부르는 순수 함수."""
+    import io
+
+    import zstandard
+
+    pth = Path(path_str)
+    windows: set[str] = _PC["windows"]
+    data = pth.read_bytes()
+    if pth.name.endswith(".zst"):
+        data = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)).read()
+    norm = EM.norm_win(data.decode("utf-8", errors="replace"))
+    hit = sum(
+        1 for i in range(len(norm) - NO_EVAL_WINDOW + 1) if norm[i : i + NO_EVAL_WINDOW] in windows
+    )
+    return {"hit": hit}
 
 
 def _no_eval_text(d: Path, cp: CX.CrossPrep) -> Problems:
@@ -389,25 +555,24 @@ def _no_eval_text(d: Path, cp: CX.CrossPrep) -> Problems:
     if not windows:
         return []
     bad: dict[str, int] = {}
-    import io
-
-    import zstandard
-
-    for pth in sorted(
+    files = sorted(
         x for x in d.rglob("*") if x.is_file()
-    ):  # logs·measures·resolved_config 포함 — 디렉터리 안 모든 파일
-        rel = pth.relative_to(d).as_posix()
-        data = pth.read_bytes()
-        if rel.endswith(".zst"):
-            data = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)).read()
-        norm = EM.norm_win(data.decode("utf-8", errors="replace"))
-        hit = sum(
-            1
-            for i in range(len(norm) - NO_EVAL_WINDOW + 1)
-            if norm[i : i + NO_EVAL_WINDOW] in windows
-        )
-        if hit:
-            bad[rel] = hit
+    )  # logs·measures·resolved_config 포함 — 디렉터리 안 모든 파일
+    _PC["windows"] = windows
+    try:
+        with PAR.Workers(_ctl()) as pool:
+            res = pool.map(
+                _noeval_task,
+                [str(x) for x in files],
+                label="종료 검사 — 평가 쪽 글 0 대조",
+                weights=[float(x.stat().st_size) for x in files],
+                unit="bytes",
+            )
+    finally:
+        _PC.pop("windows", None)
+    for pth, r in zip(files, res, strict=True):
+        if r["hit"]:
+            bad[pth.relative_to(d).as_posix()] = r["hit"]
     if bad:
         return [
             (

@@ -148,6 +148,8 @@
 | `clean.ad_marking.status` | `"provisional"` |
 | `clean.annex_train_keep` | `["별표"]` |
 | `clean.box_tables` | `"normalize_to_gfm"` |
+| `clean.cross_max_rss_mb` | `65536` |
+| `clean.cross_workers` | `108` |
 | `clean.dedup` | `"minhash"` |
 | `clean.dedup_priority` | `["canonical","processed","web"]` |
 | `clean.eval_overlap.citation_doc_count_over` | `10` |

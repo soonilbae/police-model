@@ -613,7 +613,9 @@ MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
     (
         "pr37-no-jaccard-verification",
         "cross_dup",
-        {"cross.py": [("            if jac >= nd.threshold:\n", "            if True:\n")]},
+        {
+            "cross.py": [("        if jac >= th:\n", "        if True:\n")]
+        },  # 병렬 판: 검증은 `_jac_task`(일꾼)
     ),
     (
         "pr37-reserved-can-be-rep",
@@ -838,8 +840,8 @@ MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
         {
             "cross.py": [
                 (
-                    "DD.shingle_crc(DD.shingle_text(cmp)), nd.bands * nd.rows",
-                    "DD.shingle_crc(DD.shingle_text(cmp)), 160",
+                    "sig = DD.oph_signature(DD.shingle_crc(norm), slots)",
+                    "sig = DD.oph_signature(DD.shingle_crc(norm), 160)",
                 )
             ]
         },

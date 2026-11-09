@@ -179,7 +179,16 @@ def shingle_set64(norm: str) -> frozenset[int]:
     )
 
 
-def jaccard(a: frozenset[int], b: frozenset[int]) -> float:
+def shingle_set_text(norm: str) -> frozenset[str]:
+    """정확 Jaccard 용 조각 집합 — 조각(글자 20-그램) **글 자체**의 집합. `shingle_set64`(조각마다 blake2b 64비트 값)와 Jaccard 가 같다(두 서로 다른 조각이
+    같은 64비트 값이 되는 충돌이 없는 한 — 쌍마다 확률 ≈ 조각 수² / 2⁶⁴ ≈ 1e-13). 값을 만들 때 해시 호출이 없어 10배 남짓 빠르다 — 근접 검증(cross D3)이 씀."""
+    n = SHINGLE_N
+    if len(norm) < n:
+        return frozenset((norm,)) if norm else frozenset()
+    return frozenset({norm[i : i + n] for i in range(len(norm) - n + 1)})
+
+
+def jaccard(a: frozenset[Any], b: frozenset[Any]) -> float:
     if not a and not b:
         return 1.0
     k = len(a & b)

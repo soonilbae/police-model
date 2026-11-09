@@ -21,11 +21,18 @@ from typing import Any
 
 from .shards import iter_shards
 
+try:  # 선택 가속 — 없으면(또는 짧은 글이면) 같은 값을 내는 순수 파이썬 경로. 결과는 어느 쪽이든 바이트까지 같다(시험이 두 경로를 대조).
+    import numpy as np
+except ImportError:  # pragma: no cover — numpy 가 없는 환경
+    np = None
+
 M64 = (1 << 64) - 1
 _B = 0x100000001B3 | 1
 _KEEP = re.compile(r"[^\W_]+")
 STEM_N = 5  # 줄기 Jaccard 의 글자 5-그램(prior-art §5.5 (가))
 ANSWER_MIN = 3  # 정규화 뒤 2자 이하인 보기 번호 꼴 답은 쓰지 않음
+FAST_MIN_CHARS = 128  # 이 길이 이상의 글에만 numpy 경로(짧은 글은 배열을 만드는 값이 더 큼)
+_BITS = 24  # 창 해시 걸러내기 비트맵의 크기(2^24 칸 — 해시 하위 24비트)
 
 
 def nfc(s: str) -> str:
@@ -38,12 +45,18 @@ def norm_win(s: str) -> str:
 
 
 class NormMap:
-    """정규화 글 위치 → 원래 글 위치. 조각(run)마다 (정규화 시작, 원래 시작, 길이)."""
+    """정규화 글 위치 → 원래 글 위치. 조각(run)마다 (정규화 시작, 원래 시작, 길이). 위치를 되돌릴 일이 없는 글(일치가 없는 대부분의 문서)은
+    표를 만들지 않도록 처음 `orig` 를 부를 때 만든다(`low` 가 있으면 소문자 글에서 지연 생성 — 만든 표는 즉시 만든 것과 같다)."""
 
-    __slots__ = ("lens", "norm_starts", "orig_starts", "text")
+    __slots__ = ("_low", "lens", "norm_starts", "orig_starts", "text")
 
     def __init__(
-        self, norm_starts: list[int], orig_starts: list[int], lens: list[int], text: str
+        self,
+        norm_starts: list[int] | None,
+        orig_starts: list[int] | None,
+        lens: list[int] | None,
+        text: str,
+        low: str | None = None,
     ) -> None:
         self.norm_starts, self.orig_starts, self.lens, self.text = (
             norm_starts,
@@ -51,9 +64,24 @@ class NormMap:
             lens,
             text,
         )
+        self._low = low
+
+    def _build(self) -> None:
+        assert self._low is not None
+        ns, os_, ls = [], [], []
+        npos = 0
+        for m in _KEEP.finditer(self._low):
+            ns.append(npos)
+            os_.append(m.start())
+            ls.append(m.end() - m.start())
+            npos += m.end() - m.start()
+        self.norm_starts, self.orig_starts, self.lens, self._low = ns, os_, ls, None
 
     def orig(self, npos: int, *, end: bool = False) -> int:
         """정규화 위치 → 원래 위치(구간의 끝이면 그 글자 바로 뒤)."""
+        if self.norm_starts is None:
+            self._build()
+            assert self.norm_starts is not None and self.orig_starts is not None
         if not self.norm_starts:
             return 0
         q = npos - 1 if end else npos
@@ -82,22 +110,11 @@ def norm_with_map(s: str) -> tuple[str, NormMap]:
                 parts.append(kept[0])
                 npos += 1
         return "".join(parts), NormMap(ns, os_, ls, s)
-    ns, os_, ls, parts = [], [], [], []
-    npos = 0
-    for m in _KEEP.finditer(low):
-        ns.append(npos)
-        os_.append(m.start())
-        ls.append(m.end() - m.start())
-        parts.append(m.group())
-        npos += m.end() - m.start()
-    return "".join(parts), NormMap(ns, os_, ls, s)
+    return "".join(_KEEP.findall(low)), NormMap(None, None, None, s, low)
 
 
-def window_hashes(norm: str, w: int) -> list[int]:
-    """모든 길이 w 창의 64비트 롤링 해시(다항식 mod 2^64) — 글이 w 보다 짧으면 빈 목록."""
+def _window_hashes_py(norm: str, w: int) -> list[int]:
     n = len(norm)
-    if n < w:
-        return []
     pw = pow(_B, w - 1, 1 << 64)
     h = 0
     codes = [ord(c) for c in norm]
@@ -108,6 +125,39 @@ def window_hashes(norm: str, w: int) -> list[int]:
         h = ((h - codes[j - w] * pw) * _B + codes[j]) & M64
         out.append(h)
     return out
+
+
+_B_INV = pow(_B, -1, 1 << 64)
+
+
+def _pows(base: int, n: int) -> Any:
+    """base^0 … base^(n-1) mod 2^64 (uint64 의 되감김 곱)."""
+    a = np.empty(n, dtype=np.uint64)
+    a[0] = 1
+    if n > 1:
+        a[1:] = np.cumprod(np.full(n - 1, base, dtype=np.uint64), dtype=np.uint64)
+    return a
+
+
+def _window_hashes_np(norm: str, w: int) -> Any:
+    """`_window_hashes_py` 와 같은 값의 uint64 배열 — 접두 합으로: W_j = (Q[j+w] − Q[j]) · B^(j+w−1), Q[i] = Σ_{t<i} c_t · B^(−t) (모두 mod 2^64, B 는 홀수라 역원이 있음)."""
+    n = len(norm)
+    codes = np.frombuffer(norm.encode("utf-32-le"), dtype="<u4").astype(np.uint64)
+    q = np.empty(n + 1, dtype=np.uint64)
+    q[0] = 0
+    np.cumsum(codes * _pows(_B_INV, n), dtype=np.uint64, out=q[1:])
+    m = n - w + 1
+    return (q[w : w + m] - q[:m]) * _pows(_B, n)[w - 1 : w - 1 + m]
+
+
+def window_hashes(norm: str, w: int) -> list[int]:
+    """모든 길이 w 창의 64비트 롤링 해시(다항식 mod 2^64) — 글이 w 보다 짧으면 빈 목록."""
+    n = len(norm)
+    if n < w:
+        return []
+    if np is not None and n >= FAST_MIN_CHARS:
+        return _window_hashes_np(norm, w).tolist()  # type: ignore[no-any-return]
+    return _window_hashes_py(norm, w)
 
 
 def ngram_set(norm: str, n: int = STEM_N) -> set[str]:
@@ -142,6 +192,9 @@ class EvalIndex:
         default_factory=dict
     )  # eval_idx → 정규화 정답들(길이 ≥ ANSWER_MIN)
     n_items: int = 0
+    bits: Any = field(
+        default=None, repr=False, compare=False
+    )  # numpy 가 있을 때: 창 해시 걸러내기 비트맵(없는 해시는 확실히 걸러냄)
 
 
 def eval_segments(rec: dict[str, Any]) -> list[tuple[str, str]]:
@@ -191,6 +244,8 @@ def build_index(eval_qa_dirs: list[Path], eval_ids: set[str], w: int) -> EvalInd
                         ix.stem_inv.setdefault(g, []).append(ei)
                 elif kind == "answer" and len(norm) >= ANSWER_MIN:
                     ix.answers.setdefault(ei, []).append(norm)
+    if np is not None and ix.win:
+        _build_bits(ix)  # 일꾼을 띄우기 전에 한 번 — fork 가 공유
     return ix
 
 
@@ -206,6 +261,27 @@ class Match:
     segment_id: int | None = None  # 같은 문항·종류의 복수 정답/지문 좌표를 구분
 
 
+def _build_bits(ix: EvalIndex) -> Any:
+    """창 해시 걸러내기 비트맵 — 색인에 있는 해시의 하위 비트 자리를 켠다(없는 해시는 확실히 꺼져 있음; 켜진 자리는 사전 조회로 확인). 색인이 바뀌면 다시 만든다."""
+    mask = np.uint64((1 << _BITS) - 1)
+    bits = np.zeros(1 << _BITS, dtype=np.bool_)
+    keys = np.fromiter(ix.win, dtype=np.uint64, count=len(ix.win))
+    bits[(keys & mask).astype(np.intp)] = True
+    ix.bits = (len(ix.win), bits)
+    return bits
+
+
+def _candidates(ix: EvalIndex, norm: str, w: int) -> Any:
+    """(위치 j, 창 해시 h) 를 j 오름차순으로 — 평가 색인에 있을 수 있는 자리만(numpy 가 있고 글이 길 때), 아니면 모든 창. 거른 자리는 어차피 사전에 없어 건너뛰는 자리라 결과가 같다."""
+    if np is not None and len(norm) >= FAST_MIN_CHARS:
+        got = ix.bits
+        bits = got[1] if got is not None and got[0] == len(ix.win) else _build_bits(ix)
+        arr = _window_hashes_np(norm, w)
+        cand = np.flatnonzero(bits[(arr & np.uint64((1 << _BITS) - 1)).astype(np.intp)])
+        return zip(cand.tolist(), arr[cand].tolist(), strict=True)
+    return enumerate(window_hashes(norm, w))
+
+
 def find_matches(ix: EvalIndex, norm: str, nmap: NormMap) -> list[Match]:
     """학습 글(정규화 `norm`)에서 평가 구간과 하한 w 이상 연속 일치한 가장 긴 구간 — (평가 구간, 학습 글 안 위치) 쌍마다 하나."""
     w = ix.w
@@ -213,7 +289,7 @@ def find_matches(ix: EvalIndex, norm: str, nmap: NormMap) -> list[Match]:
         return []
     out: list[Match] = []
     covered: dict[int, int] = defaultdict(int)  # seg_id → 이 위치 앞까지는 이미 본 일치의 끝
-    for j, h in enumerate(window_hashes(norm, w)):
+    for j, h in _candidates(ix, norm, w):
         hits = ix.win.get(h)
         if not hits:
             continue
