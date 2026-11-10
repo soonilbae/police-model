@@ -455,3 +455,14 @@ def test_record_exclusions_checked_on_source_entry(tmp_path):
         t7.REVIEW + 'record_exclusions = [{ id = "a:1", reason = "nope", decision = "D2-0274" }]\n',
     )
     assert any("record_exclusions[0].reason" in x for x in probs), probs
+
+
+def test_model_undecided_reads_registry():
+    """D2-0414: each_model run 의 등록부 항목 repo·revision 이 비면 「모델 미정」(status 가 승인 대기와 구분)."""
+    runs = [{"id": "a", "_model": {"name": "m.a"}}, {"id": "b", "_model": {"name": "m-b"}}, {"id": "c"}, {"id": "t", "_model": {"name": "tiny"}}]
+    models = {"m.a": {"repo": "x/y", "revision": "0" * 40}, "m-b": {"repo": None, "revision": None}, "tiny": {"kind": "random_init"}}
+    b = SimpleNamespace(stage=lambda s: {"runs": runs}, config={"base_model": {"models": models}})
+    assert runner._model_undecided(b, "s", "a") is None
+    assert runner._model_undecided(b, "s", "b") == "base_model.models.m-b"
+    assert runner._model_undecided(b, "s", "c") is None  # each_model 이 아닌 run
+    assert runner._model_undecided(b, "s", "t") is None  # 무작위 초기화는 가중치가 없음

@@ -626,6 +626,33 @@ def _plans(bundle: RecipeBundle, stage: str, res: StageResult, **kw: Any) -> lis
     return []
 
 
+def _model_undecided(bundle: RecipeBundle, stage: str, rid: str) -> str | None:
+    """each_model 로 펼친 run 이고 등록부 항목의 repo·revision 이 비었으면 그 설정 경로 글, 아니면 None."""
+    run = next((r for r in bundle.stage(stage)["runs"] if r["id"] == rid), None)
+    name = ((run or {}).get("_model") or {}).get("name")
+    ent = ((bundle.config.get("base_model") or {}).get("models") or {}).get(name) if name else None
+    if not isinstance(ent, dict) or (ent.get("repo") and ent.get("revision")) or ent.get("kind") == "random_init":
+        return None
+    return f"base_model.models.{name}"
+
+
+def _plans_per_run(bundle: RecipeBundle, stage: str, ss: StageResult, ids: list[str]) -> tuple[list[RunPlan], list[tuple[str, list[Problem]]]]:
+    """단계 전체 계획이 처음 못 푼 입력에서 멈췄을 때 run 마다 따로 계획 → (풀린 계획들, [(막힌 run, 문제들)]). ss.problems 는 막힌 run 의 문제만 남김."""
+    plans, stuck, probs = [], [], []
+    for rid in ids:
+        one = StageResult(stage)
+        try:
+            got = _plans(bundle, stage, one, sample=None, limit=None, run_ids=[rid], accept_risk=None)
+        except PmodelError as e:
+            got, one.problems = [], _trap(e)
+        if one.problems:
+            stuck.append((rid, one.problems))
+            probs += [p for p in one.problems if p not in probs]
+        plans += got
+    ss.problems = probs
+    return plans, stuck
+
+
 def _producer(bundle: RecipeBundle, p: Problem) -> tuple[resolver.ArtRef | None, str | None]:
     """풀리지 않은 참조 문제 → (참조, 그 산출물을 만드는 단계). 참조를 읽지 못하면 (None, None)."""
     try:
@@ -653,6 +680,9 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
         plans = _plans(bundle, stage, ss, sample=None, limit=None, run_ids=None, accept_risk=None)
     except PmodelError as e:
         ss.problems, plans = _trap(e), []
+    stuck: list[tuple[str, list[Problem]]] = []
+    if not plans and ss.problems and len(ids := [r["id"] for r in bundle.stage(stage)["runs"]]) > 1:
+        plans, stuck = _plans_per_run(bundle, stage, ss, ids)     # run 이 여럿(each_model 등)이면 run 마다 따로 계획 — 풀리는 run 의 상태를 가리지 않음(D2-0414)
     risked, lifts = _risked(bundle, stage)
     if ss.problems and all(p.code in ("upstream_revoked", "lineage_unverified") and p.where in lifts for p in ss.problems) \
             and set(risked) >= {r["id"] for r in bundle.stage(stage)["runs"]}:      # 위험 감수로 끝난 단계(D2-0145 ⑦)
@@ -719,6 +749,19 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
         ss.runs.append({"run_id": plan.run_id, "state": st, "reason": why})
         ss.reasons += [f"{plan.run_id}: {why}"] if st != "done" else []
         chain += _sample_chain(bundle, plan, det, ss)
+    undecided = [rid for rid, _ in stuck if _model_undecided(bundle, stage, rid)]
+    for rid, ps in stuck:
+        why = f"막힘: 모델 미정({_model_undecided(bundle, stage, rid)})" if rid in undecided else f"막힘: {ps[0].message}"
+        ss.runs.append({"run_id": rid, "state": "blocked", "reason": why})
+    if stuck and (fin := [r["run_id"] for r in ss.runs if r["state"] == "done"]):
+        rest = [r for r, _ in stuck if r not in undecided]
+        ss.reasons.insert(0, f"끝난 실행 {len(fin)}개: {', '.join(fin)}"
+                          + (f" — 모델 미정 {len(undecided)}개: {', '.join(undecided)}(등록부 repo·revision 이 비어 있음 — 정하면 fetch_models 부터)" if undecided else "")
+                          + (f" — 막힌 실행 {len(rest)}개: {', '.join(rest)}(아래 이유)" if rest else ""))
+        und = re.compile(r"\.(?:" + "|".join(map(re.escape, undecided)) + r")(?![a-z0-9-])") if undecided else None
+        if und:     # 미정 자리의 「승인된 판 없음」 줄은 위 한 줄로 갈음
+            ss.reasons = [x for x in ss.reasons if not und.search(x)]
+            ss.problems = [p for p in ss.problems if not und.search(p.message)] or ss.problems[:1]
     ss.state = min(states, key=STATES.index) if states else "off"
     ss.alerts = merge_protocol(ss.alerts, stage)
     if pilots:      # 표본으로만 돌 수 있는 run — `next` 가 이 인자로 표본 실행을 계획(첫 run 하나)

@@ -244,7 +244,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         default: "none"
         off_method: none
         off_value: null
-      released: "2026-02-26"   # 잠정 — 허브 저장소 생성일(createdAt). 공식 발표일 확인 전(보수 규칙: 둘 중 늦은 날)
+      released: "2026-03-02"   # 사람 확인 D2-0415 — 공식 발표 2026-03-02(QwenLM/Qwen3.5 소식) > 가중치 공개 2026-02-27 · 근거 docs/research/2026-11-10_model-release-dates.md
       license: Apache-2.0
       tokenizer:
         doc_sep_token: "<|endoftext|>"
@@ -294,7 +294,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         default: "none"
         off_method: none
         off_value: null
-      released: "2026-05-23"   # 잠정 — 허브 저장소 생성일(createdAt). 공식 발표일 확인 전
+      released: "2026-06-03"   # 사람 확인 D2-0415 — 구글 공식 블로그·개발자 안내 2026-06-03(허브 첫 공개 커밋도 같은 날) · 근거 docs/research/2026-11-10_model-release-dates.md
       license: Apache-2.0
     korean-strong-1:   # 자리표시 — 한국어 강한 공개 모델(Q2-007 재조사)
       repo: null
