@@ -426,7 +426,7 @@ schedule:
 # ───────────────────────────────── 고정 규칙(바꿀 수 없음, 표시용) ─────────────
 fixed:
   ocr_only_pdf: excluded_100pct          # 텍스트층 없는 쪽 ≥90% 또는 전체 깨짐 → 제외. 근거 D2-0022(사람 지시)
-  gate_opens_once: true                  # 판정 평가는 결정 번호로 1회만. 근거 D2-0030
+  gate_opens_once: true                  # 판정 평가는 결정 번호로 1회만. 근거 D2-0030 [D2-0420: 판정 시험이 없어져 지금 열 평가는 final_heldout 하나 — 키·값은 spine 이 읽어 그대로 두고, 「gate_once 로 1회」는 최종 보조 후보 봉인 확정 때 새 tier 이름과 함께 정리]
   sft_rl_inputs: mixed_types_only        # 차단목록을 거친 mixed_* 만 학습 입력. 근거 K3
   no_env_substitution_in_config: true    # 설정에 환경변수 치환 없음. 근거 D2-0042
   tools_do_not_change_other_stages: true # 상태는 산출물 유무에서만. 근거 D2-0048

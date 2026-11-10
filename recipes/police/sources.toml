@@ -924,9 +924,9 @@ qa_id_fields = [
 # ───────────────────────── 경찰시험 기출(PolQA — 2026-10-23 반입, 사람 결정 D2-0162 ⑥, 게시판 21번) ─────────────────────────
 # (옛 「자리만」 블록 — D2-0099 ⑨ — 을 행으로 바꿈.) 원본 = 읽기 전용 원본 보관소의 etc/경찰시험·etc/경찰시험_held-out(D2-0154 ③), 읽기만·sha256 전수 대조, 이름 NFC.
 # 반입 corpus/polqa/(_intake/ — members.tsv·sha256sums.txt·skipped.tsv·intake_summary.json·source_manifest.json·census/), 보고서 docs/data/corpus-intake-2026-10-23_police-docs.md.
-# 두 행으로 나눔: 쓰임과 권리가 다를 수 있어서(D2-0116 ③ — 2026 시행분 = 평가 전용·봉인 후보, 2022~2025 = gate 층화 + tune·few-shot 풀; Q2-093 이 닫히면 앞 행만 바뀔 수 있음).
+# 두 행으로 나눔: 쓰임과 권리가 다를 수 있어서(D2-0116 ③ — 2026 시행분 = 평가 전용·봉인 후보, 2022~2025 = 층화 1,000(옛 gate — D2-0420: 최종 평가 보조 묶음 후보, 봉인 유지·학습·few-shot·튜닝·개발 평가에 쓰지 않음) + tune·few-shot 풀; Q2-093 이 닫히면 앞 행만 바뀔 수 있음).
 # 권리: 확인 전까지 **저장·평가만**(사람 결정 D2-0116 ⑬, D2-0162 ⑥ 「그대로」) — train·serve_output·rag_index·distribute = deny. few-shot(평가 프롬프트)·dev-tune 이
-#   evaluate 범위인지는 열린 결정 Q2-093(추천: 판정 전 개발 평가라 evaluate 범위; 모델 가중치 학습에는 쓰지 않음). 출제 기관 공개 시험이라 공공 저작물 성격[추론] — 법률 자문 아님.
+#   evaluate 범위인지는 열린 결정 Q2-093(추천: 개발 평가라 evaluate 범위 — D2-0420 으로 「판정 전」 구분은 사라짐; 모델 가중치 학습에는 쓰지 않음). 출제 기관 공개 시험이라 공공 저작물 성격[추론] — 법률 자문 아님.
 # 형식: 회차별 JSON 배열(필드 Code·Test·Subject·Number·Answer(1~4)·type1·type2·Question·Context·Option_A~D). ★ 엄밀한 JSON 이 아님 — Context 에 파이썬식 삼중 따옴표
 #   문자열(14파일 모두) → 어댑터는 관용 파서가 필요(원본은 고치지 않음; census 는 scripts/research/2026-10-23_police_docs_intake/polqa_census.py 의 lenient_load).
 # 과목: 원천 필드 `Subject`(config holdout.polqa_subject_subscores 가 씀 — 제목 휴리스틱 없음). 값 8종: 헌법·형사법·경찰학·범죄학(공채), 헌법·형법·형사소송법·경찰행정학·경찰실무종합(승진).
@@ -934,7 +934,7 @@ qa_id_fields = [
 # 어댑터: bench_items(ingest 계약 판 13 문안 — docs/tools/ingest.md §18, D2-0264; 옛 후보 이름 polqa 는 버림) — 구현 대기. tools/ingest/tool.toml [adapters] 에는 구현 커밋이 넣음.
 #   recipe.yaml 의 register run 은 주석 블록(구현 커밋이 풂) — 그 전에는 실행되지 않음. 평가용 목록(보존 ID)은 docs/tools/pbench.md §16.
 
-[polqa_v1]                                         # 경찰시험 기출 2022~2025 시행분 12회차 1,810문항(공채 8회 1,013 · 승진 4회 797) — gate 층화 1,000 + tune 300·few-shot 풀(config holdout.polqa_split)
+[polqa_v1]                                         # 경찰시험 기출 2022~2025 시행분 12회차 1,810문항(공채 8회 1,013 · 승진 4회 797) — 층화 1,000(옛 gate — D2-0420: 최종 보조 후보, 봉인) + tune 300·few-shot 풀(config holdout.polqa_split)
 adapter = "bench_items"                            # ingest 계약 판 13 문안(docs/tools/ingest.md §18 — D2-0264) — 구현 대기. 모양 choice_option_fields(Context → qa_context 문서, 삼중 따옴표는 이 어댑터의 JSON 고쳐 읽기)
 location = ["polqa/경찰시험/*/*.json"]               # 12 파일 · 2,684,902 B(이름 NFC)
 format = "json"                                    # 엄밀한 JSON 아님(위 머리 주석 — 삼중 따옴표 Context)
