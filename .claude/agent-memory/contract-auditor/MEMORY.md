@@ -19,3 +19,4 @@
 - [단계 3 관문·판정 감사](project_p3_gate_verdict_audit.md) — 2026-11-06 ckpt §13·verdict.md: PV1~PV15(PV1 안전장치 게이트 순서·PV2 plan 「eval 순전파」), 다음 PV16
 - [단계 3 레시피 연결 감사](project_stage3_wiring_audit.md) — 2026-11-06 SW1~SW8(SW1 시험 둘 실패·SW2 D2-0395 장부 행 없음·SW3 보존 ID 판 v0), 다음 SW9
 - [단계 3 구현·연결 감사](project_stage3_impl_audit.md) — 2026-11-06 IM1~IM15(IM3 cfg_get 점 경로 KeyError 재현·IM6 타당도 검사 약화 c), 다음 IM16
+- [D2-0420 반영 감사](project_d2_0420_audit.md) — 2026-11-10 DZ1~DZ14(DZ1 분석 계획 마감 문장 셋 불일치·DZ2 시점 위치·DZ3 gate_once 열기 코드 불가), 다음 DZ15
