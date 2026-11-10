@@ -735,13 +735,23 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
 _COMPAT_SKIP = ("contract_version", "tool_version", "source_digest")
 
 
+def _compat_body(decl: Any, comp: dict) -> dict:
+    """호환 비교에 쓰는 성분 — `_COMPAT_SKIP` 을 빼고, 표본 없는 실행이면 params 에서 표본 전용 파라미터(`[run].sample_only_params`)도 뺌.
+    그 규칙(§5.18.6 E3)이 생기기 전에 끝난 전체 실행은 그 파라미터를 키 성분에 담고 있어, 출력 규칙이 같아도 params 가 달라 보이기 때문(D2-0412)."""
+    body = {k: v for k, v in comp.items() if k not in _COMPAT_SKIP}
+    params, sop = body.get("params"), tuple(getattr(decl, "sample_only_params", ()) or ())
+    if sop and isinstance(params, dict) and all(params.get(k) is None for k in rp.SAMPLE_KEYS):
+        body["params"] = {k: v for k, v in params.items() if k not in sop}
+    return body
+
+
 def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
     """옛 완료 attempt 가 「호환」이면 상태 이유 글, 아니면 None. 호환 = 도구가 `[compat].compatible_from` 을 적었고, 옛 attempt 의 계약 판이
     compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음."""
     cf, ov, nv = getattr(decl, "compatible_from", None), old.get("contract_version"), new.get("contract_version")
     if cf is None or type(ov) is not int or type(nv) is not int or not cf <= ov <= nv:
         return None
-    if {k: v for k, v in old.items() if k not in _COMPAT_SKIP} != {k: v for k, v in new.items() if k not in _COMPAT_SKIP}:
+    if _compat_body(decl, old) != _compat_body(decl, new):
         return None
     return f"끝남(호환 — 계약 판 {ov} 산출물, 지금 판 {nv} 와 같은 출력 규칙)"
 

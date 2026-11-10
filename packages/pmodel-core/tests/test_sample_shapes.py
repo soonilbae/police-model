@@ -384,6 +384,25 @@ def test_compat_why():
     assert runner._compat_why(d, _comp(2, params={"a": 1, "rights": {"x": "n"}}), _comp(4)) is None
 
 
+def test_compat_why_ignores_sample_only_params_on_full_runs():
+    """D2-0412: 표본 전용 파라미터 규칙(§5.18.6 E3) 이전의 전체 실행은 그 파라미터를 키 성분에 담고 있음 — 호환 비교에서는 빼고 봄."""
+    d = SimpleNamespace(compatible_from=1, sample_only_params=("pilot",))
+    old = _comp(1, params={"a": 1, "pilot": {"n": 3}, "rights": {"x": "y"}})
+    assert runner._compat_why(d, old, _comp(1)) is not None
+    assert (
+        runner._compat_why(d, old, _comp(1, params={"a": 2, "rights": {"x": "y"}})) is None
+    )  # 다른 params 는 그대로 낡음
+    no_sop = SimpleNamespace(compatible_from=1)
+    assert runner._compat_why(no_sop, old, _comp(1)) is None  # 선언이 없으면 빼지 않음
+    smp = _comp(1, params={"a": 1, "pilot": {"n": 3}, "sample": {"files": 1}, "rights": {"x": "y"}})
+    assert (
+        runner._compat_why(
+            d, smp, _comp(1, params={"a": 1, "sample": {"files": 1}, "rights": {"x": "y"}})
+        )
+        is None
+    )  # 표본 실행은 빼지 않음
+
+
 # ── record_exclusions (ingest.md §21 — 꼴만, 의미는 도구 precheck) ───────────────────
 
 GOOD = [

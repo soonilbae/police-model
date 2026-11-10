@@ -30,6 +30,10 @@ approval_param = "full_run_approval"
 protocol = 1                          # spine 실행 규약(docs/tools/spine.md §5.4)
 sample_only_params = ["pilot"]        # 표본 없는 실행의 run_key 에서만 뺌(본문에는 그대로 — spine.md §5.18.6 E3). 층 값을 바꿔도 전체 실행이 「낡음」으로 뜨지 않음
 
+[compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0412): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. 2026-10-29~11-03 변경(캐시 키에 엔진 정체를 넣음·옛 산출물 키 포인터 다시 적기·시험 손잡이)은
+                                      #   변환 규칙을 건드리지 않음 — 증거: 지금 코드로 CLI 표본(`pmodel run convert --run admrul --sample files:135`)이 옛 표본과 같은 content_id(b824e5d76b09)로 정착했고, 그 135 문서가 승인된 전체 산출물(4ba3a22ecc68)의 같은 문서와 줄 바이트까지 같음(2026-11-10)
+compatible_from = 1
+
 [source]                              # derivation_key 의 소스 digest 범위(D2-0031). 행동 대조 탐침 파일·DOCX/XLSX 판독기가 이 안에 있음
 include = ["tools/hwp2md/src"]
 
