@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -96,16 +95,19 @@ def test_canonical_requires_containment_not_overlap(
 
 
 @pytest.mark.parametrize("answer", [False, True])
-def test_only_canonical_document_stem_uses_citation_exception(tmp_path: Path, answer: bool) -> None:
+def test_document_stem_inside_canonical_is_citation_but_qa_stem_is_item(
+    tmp_path: Path, answer: bool
+) -> None:
+    """D2-0421: 비정본 문서의 줄기도 정본이 통째 포함하면 인용(셈만). QA 기록의 줄기는 인용 예외 없음(item 유지)."""
     rows = [
         match_row("canon", canonical=True, kind="stem", answer=answer),
         match_row("processed", kind="stem", answer=answer),
         match_row("qa", kind="stem", unit="record", answer=answer),
     ]
     marks, stats = classify(tmp_path, rows)
-    assert set(marks) == {"processed", "qa"}
-    assert {row["kind"] for row in marks.values()} == {"item_answer" if answer else "item"}
-    assert stats["citation_80_plus"] == 1
+    assert set(marks) == {"qa"}
+    assert marks["qa"]["kind"] == ("item_answer" if answer else "item")
+    assert stats["citation_80_plus"] == 2
 
 
 def test_reserved_canonical_keeps_existing_citation_exception(tmp_path: Path) -> None:
@@ -238,22 +240,21 @@ def test_r3_canonical_stem_count_only_and_no_mark(
     assert stats.get("item", 0) == stats.get("item_answer", 0) == 0
 
 
-@pytest.mark.parametrize("unit", ["doc", "record"])
 @pytest.mark.parametrize("answer", [False, True])
-def test_r3_noncanonical_stem_never_inherits_source_citation(
-    tmp_path: Path, unit: str, answer: bool
-) -> None:
+def test_r3_qa_stem_never_inherits_source_citation(tmp_path: Path, answer: bool) -> None:
     rows = [
         match_row("source-law", canonical=True, kind="stem"),
-        match_row("noncanonical-copy", unit=unit, kind="stem", answer=answer),
+        match_row("noncanonical-copy", unit="record", kind="stem", answer=answer),
     ]
-    # Even a cohort exceeding the passage-frequency threshold cannot exempt stems.
+    # 정본이 통째 포함하고 학습 문서 여럿에 되풀이돼도 QA 기록의 줄기는 인용으로 면제되지 않는다(D2-0421 은 문서에만).
     rows += [match_row(f"copy-{i}", kind="stem") for i in range(11)]
+    rows += [match_row(f"qa-copy-{i}", unit="record", kind="stem") for i in range(3)]
     marks, stats = classify(tmp_path, rows)
     assert "source-law" not in marks
     assert marks["noncanonical-copy"]["kind"] == ("item_answer" if answer else "item")
-    assert all(f"copy-{i}" in marks for i in range(11))
-    assert stats["citation_80_plus"] == 1
+    assert all(f"qa-copy-{i}" in marks for i in range(3))
+    assert not any(f"copy-{i}" in marks for i in range(11))
+    assert stats["citation_80_plus"] == 12  # 정본 1 + 문서 사본 11(D2-0421: 정본 포함 → 인용)
 
 
 def test_r3_cross_matcher_and_marks_end_to_end(tmp_path: Path) -> None:
@@ -280,25 +281,31 @@ def test_r3_cross_matcher_and_marks_end_to_end(tmp_path: Path) -> None:
     marks = DEV._marks(directory)
     assert not (marks.get("canon:stem") or {}).get("eval")
     assert not (marks.get("proc:negative") or {}).get("eval")
-    for identifier in ("proc:stem", "qa:pqa:1"):
-        assert marks[identifier]["eval"]["kind"] == "item"
+    # D2-0421: 비정본 문서(proc:stem)의 줄기는 정본이 통째 포함해 인용(표시 없음) — QA 기록(qa:pqa:1)만 item
+    assert not (marks.get("proc:stem") or {}).get("eval")
+    assert marks["qa:pqa:1"]["eval"]["kind"] == "item"
     measures = json.loads((directory / "measures.json").read_text())
-    assert measures["prep.eval_overlap_spans"]["citation_under_80"] == 1
-    assert sum(bool(row.get("eval")) for row in marks.values()) == 2
+    assert measures["prep.eval_overlap_spans"]["citation_under_80"] == 2  # 정본 문서 + 비정본 문서
+    assert sum(bool(row.get("eval")) for row in marks.values()) == 1
+    # 「법조문 인용 문항」 셈 — 평가 원천별(번호만, 평가 글자 없음)
+    assert measures["prep.eval_overlap_records"]["citation_stem_by_eval_source"] == {
+        "evalsrc": {"spans": 2, "eval_items": 1, "docs": 2, "docs_noncanonical": 1}
+    }
 
 
-def test_r3_negative_control_restoring_stem_priority_is_detected(
+def test_r3_negative_control_old_stem_policy_is_detected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = inspect.getsource(
-        CX._e_task
-    )  # 분할 하나를 판정하는 일꾼 함수(병렬 판 — phase_eval 은 분할을 나눠 줄 뿐)
-    start = source.index('                if r[5] == "doc" and r[7]:')
-    stop = source.index('                if kind == "stem":', start)
-    scope = dict(CX.__dict__)
-    exec(compile(source[:start] + source[stop:], "<synthetic-r3-legacy-control>", "exec"), scope)
-    monkeypatch.setattr(CX, "_e_task", scope["_e_task"])
-    marks, stats = classify(tmp_path, [match_row("canonical-law", canonical=True, kind="stem")])
-    # A mutant using old stem-first policy violates the count-only/no-mark predicate.
-    assert marks["canonical-law"]["kind"] == "item"
-    assert stats.get("citation_80_plus", 0) == 0
+    """음성 대조: 옛 정책(D2-0370 문안 — 비정본 문서의 줄기는 인용 판정 없이 item)으로 되돌린 사본은 위 기대를 어긴다."""
+    rows = [
+        match_row("canonical-law", canonical=True, kind="stem"),
+        match_row("processed", kind="stem"),
+    ]
+    (tmp_path / "now").mkdir()
+    (tmp_path / "legacy").mkdir()
+    marks, _ = classify(tmp_path / "now", rows)
+    assert not marks
+    monkeypatch.setattr(CX, "stem_doc_class", lambda **_kw: "item")
+    legacy, stats = classify(tmp_path / "legacy", rows)
+    assert legacy["processed"]["kind"] == "item"
+    assert stats["citation_80_plus"] == 1

@@ -1204,6 +1204,86 @@ def phase_dedup(
 # ───────────────────────────── 평가 겹침 판정(단계 E) ─────────────────────────────
 
 
+# D2-0421: 비정본 문서의 질문 줄기 일치에도 원천 인용 판정을 적용할 때, 줄기의 이 비율 이상이 정본 어디에도 없는 구간이면
+# 인용으로 설명되지 않는 것(문항 재게시 의심)이라 `item` 을 유지한다. 사람 결정 「줄기의 절반 이상」 — 값을 바꾸려면 새 결정(꼴 D5 의 80자처럼 규칙 상수).
+STEM_OUTSIDE_SHARE_MAX = 0.5
+
+
+def _merge_intervals(iv: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """겹치거나 맞닿은 반열린 구간 [a, b) 들을 합쳐 정렬한 목록."""
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(iv):
+        if out and a <= out[-1][1]:
+            if b > out[-1][1]:
+                out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+
+
+def stem_outside_share(
+    own: list[tuple[int, int]], canonical: list[tuple[int, int]], seg_len: int
+) -> float:
+    """한 학습 문서가 질문 줄기에서 일치한 구간(own) 가운데 정본 문서의 일치 구간 어디에도 안 덮인 글자 수 / 줄기 길이(원래 글 좌표).
+    줄기 길이를 0 으로 나누지 않음(seg_len < 1 이면 1)."""
+    canon = _merge_intervals(canonical)
+    outside = 0
+    for a, b in _merge_intervals(own):
+        cur = a
+        for ca, cb in canon:
+            if cb <= cur or ca >= b:
+                continue
+            if ca > cur:
+                outside += ca - cur
+            cur = max(cur, cb)
+            if cur >= b:
+                break
+        if cur < b:
+            outside += b - cur
+    return outside / max(seg_len, 1)
+
+
+def stem_doc_class(
+    *,
+    contained_in_canonical: bool,
+    n_distinct_docs_covering: int,
+    citation_doc_count_over: int,
+    outside_share: float,
+    outside_share_max: float = STEM_OUTSIDE_SHARE_MAX,
+) -> str:
+    """비정본 **문서**의 질문 줄기 일치 하나 → `citation`(표시 없이 셈만) | `item`(문서 표시). D2-0421 — 정본 문서 자체(D2-0370)는 이 함수 전에 처리하고,
+    QA 기록의 줄기는 이 함수를 거치지 않고 언제나 `item`.
+    줄기의 절반 이상이 정본 밖이면 인용으로 설명되지 않아 `item`. 아니면 §17.7 갈래 2 와 같은 인용 판정(정본 일치 구간이 평가 구간을 통째 포함하거나,
+    서로 다른 학습 문서가 문턱 개수 넘게 덮음)."""
+    if outside_share >= outside_share_max:
+        return "item"
+    if contained_in_canonical or n_distinct_docs_covering > citation_doc_count_over:
+        return "citation"
+    return "item"
+
+
+def _segment_length(ix: Any, sid: int | None, rows: list[list[Any]]) -> int:
+    """평가 줄기 구간의 길이(원래 글 좌표). 색인이 있으면 그 글 길이, 없으면(내부 행/합성 probe) 그 구간의 가장 먼 일치 끝."""
+    segs = getattr(ix, "segs", None)
+    if sid is not None and segs is not None and 0 <= sid < len(segs):
+        return len(segs[sid].nmap.text)
+    return max((int(x[3]) for x in rows), default=0)
+
+
+def _count_citation_stem(
+    acc: dict[str, dict[str, Any]], src: str, ei: int, unit_id: str, *, noncanon: bool
+) -> None:
+    """질문 줄기 갈래가 원천 인용으로 판정된 일치를 평가 원천별로 모음(「법조문 인용 문항」 셈 — D2-0370·D2-0421). 평가 글자는 쓰지 않음(번호·id 만)."""
+    a = acc.setdefault(
+        src, {"spans": 0, "eval_items": set(), "docs": set(), "docs_noncanonical": set()}
+    )
+    a["spans"] += 1
+    a["eval_items"].add(ei)
+    a["docs"].add(unit_id)
+    if noncanon:
+        a["docs_noncanonical"].add(unit_id)
+
+
 def _e_task(k: int) -> dict[str, Any]:
     """평가 겹침 분할 k — 대조 행(문서 쪽 A 조각 → QA 쪽 Q 조각 순)을 읽어 갈래를 판정하고 표시 행을 run 파일 하나로."""
     cp: CrossPrep = _CTX["cp"]
@@ -1213,6 +1293,7 @@ def _e_task(k: int) -> dict[str, Any]:
     assert ea is not None and ix is not None
     st: Counter[str] = Counter()
     by_eval_source: Counter[str] = Counter()
+    cite_stem: dict[str, dict[str, Any]] = {}  # 평가 원천 → 줄기 인용 셈(D2-0421)
     over = ea.citation_doc_count_over
     rows: list[list[Any]] = []
     rows += list(PAR.read_rows_of(PAR.part_files(wd / "A", "matches", k)))
@@ -1225,19 +1306,47 @@ def _e_task(k: int) -> dict[str, Any]:
             # 마지막 칸이 없는 예전 내부 행/합성 probe 는 None 으로 호환.
             by_seg.setdefault((r[0], r[1], r[15] if len(r) > 15 else None), []).append(r)
         per_unit: dict[tuple[str, str], dict[str, Any]] = {}
-        for (ei, kind, _segment_id), rs in by_seg.items():
+        for (ei, kind, segment_id), rs in by_seg.items():
             docs_rows = [r for r in rs if r[5] == "doc" and not r[8]]
             canonical_rows = [r for r in rs if r[5] == "doc" and r[7]]
+            canon_iv = [(d[2], d[3]) for d in canonical_rows] if kind == "stem" else []
+            seg_len: int | None = None
+            share_of: dict[
+                str, float
+            ] = {}  # 문서 하나가 이 줄기에서 정본 밖으로 일치한 비율(문서마다 한 번)
             for r in rs:
                 ea_, eb_ = r[2], r[3]
                 klass: str
                 if r[5] == "doc" and r[7]:
                     # D2-0370: 정본 원천 문서 자체는 줄기 일치도 원천 인용.
-                    # 비정본 문서/QA의 줄기에는 이 예외를 전파하지 않는다.
                     st["citation_80_plus" if r[12] >= 80 else "citation_under_80"] += 1
+                    if kind == "stem":
+                        _count_citation_stem(cite_stem, ix.sources[ei], ei, r[4], noncanon=False)
                     continue
-                if kind == "stem":
+                if kind == "stem" and r[5] != "doc":
+                    # QA 기록의 줄기는 인용 예외 없음(D2-0370·D2-0421 — 문서에만 적용).
                     klass = "item"
+                elif kind == "stem":
+                    # D2-0421: 비정본 문서의 줄기 일치에도 원천 인용 판정(§17.7 갈래 2)을 적용.
+                    if r[4] not in share_of:
+                        if seg_len is None:
+                            seg_len = _segment_length(ix, segment_id, rs)
+                        own = [(x[2], x[3]) for x in rs if x[5] == "doc" and x[4] == r[4]]
+                        share_of[r[4]] = stem_outside_share(own, canon_iv, seg_len)
+                    cited = any(d[2] <= ea_ and d[3] >= eb_ for d in canonical_rows)
+                    cover = (
+                        set() if cited else {d[4] for d in docs_rows if d[2] <= ea_ and d[3] >= eb_}
+                    )
+                    klass = stem_doc_class(
+                        contained_in_canonical=cited,
+                        n_distinct_docs_covering=len(cover),
+                        citation_doc_count_over=over,
+                        outside_share=share_of[r[4]],
+                    )
+                    if klass == "citation":
+                        st["citation_80_plus" if r[12] >= 80 else "citation_under_80"] += 1
+                        _count_citation_stem(cite_stem, ix.sources[ei], ei, r[4], noncanon=True)
+                        continue
                 else:
                     cited = bool(r[7])
                     if not cited:
@@ -1305,7 +1414,20 @@ def _e_task(k: int) -> dict[str, Any]:
         run = wd / "E" / f"run_{k:05d}.jsonl"
         run.write_text("".join(jl(r) + "\n" for r in out_rows), encoding="utf-8")
         files.append(run.relative_to(wd).as_posix())
-    return {"files": files, "st": dict(st), "by_eval_source": dict(by_eval_source)}
+    return {
+        "files": files,
+        "st": dict(st),
+        "by_eval_source": dict(by_eval_source),
+        "citation_stem": {
+            src: {
+                "spans": a["spans"],
+                "eval_items": sorted(a["eval_items"]),
+                "docs": sorted(a["docs"]),
+                "docs_noncanonical": sorted(a["docs_noncanonical"]),
+            }
+            for src, a in cite_stem.items()
+        },
+    }
 
 
 def phase_eval(cp: CrossPrep, wd: Path, ctl: PAR.Control | None = None) -> dict[str, Any]:
@@ -1322,12 +1444,35 @@ def phase_eval(cp: CrossPrep, wd: Path, ctl: PAR.Control | None = None) -> dict[
         res = pool.map(_e_task, list(range(P_PART)), label="E 평가 겹침 판정")
     st: Counter[str] = Counter()
     by_eval_source: Counter[str] = Counter()
+    cite: dict[str, dict[str, Any]] = {}
     runs = 0
     for r in res:
         st.update(r["st"])
         by_eval_source.update(r["by_eval_source"])
         runs += len(r["files"])
-    return {"st": dict(st), "runs": runs, "by_eval_source": dict(by_eval_source)}
+        for src, a in (r.get("citation_stem") or {}).items():
+            c = cite.setdefault(
+                src, {"spans": 0, "eval_items": set(), "docs": set(), "docs_noncanonical": set()}
+            )
+            c["spans"] += a["spans"]
+            for key in ("eval_items", "docs", "docs_noncanonical"):
+                c[key].update(a[key])
+    # 평가 문항은 분할(eval_idx % P_PART)로 갈려 겹치지 않지만, 문서는 여러 분할에 걸칠 수 있어 합집합으로 센다.
+    citation_stem = {
+        src: {
+            "spans": c["spans"],
+            "eval_items": len(c["eval_items"]),
+            "docs": len(c["docs"]),
+            "docs_noncanonical": len(c["docs_noncanonical"]),
+        }
+        for src, c in sorted(cite.items())
+    }
+    return {
+        "st": dict(st),
+        "runs": runs,
+        "by_eval_source": dict(by_eval_source),
+        "citation_stem_by_eval_source": citation_stem,
+    }
 
 
 # ───────────────────────────── 합쳐 쓰기 ─────────────────────────────

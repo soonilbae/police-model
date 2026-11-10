@@ -455,6 +455,10 @@ def cross_measures(
         **{k: kinds["record"][k] for k in ek},
         "by_eval_source": dict(sorted((re_.get("by_eval_source") or {}).items())),
         "by_train_source": dict(sorted(by_train["record"].items())),
+        # 질문 줄기가 원천 인용으로 판정된 겹침 — 평가 원천별 「법조문 인용 문항」 셈(D2-0370·D2-0421). 표시 겹에는 없음(셈만)
+        "citation_stem_by_eval_source": dict(
+            sorted((re_.get("citation_stem_by_eval_source") or {}).items())
+        ),
     }
     m["eval_overlap_docs"] = {k: kinds["doc"][k] for k in ek}
     m["eval_overlap_spans"] = {

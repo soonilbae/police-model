@@ -639,13 +639,13 @@ MUTANTS: list[tuple[str, str, dict[str, list[tuple[str, str]]]]] = [
         },
     ),
     (
-        "pr38-citation-first-for-stems",
+        "d2-0421-stem-never-cited-for-documents",
         "cross_eval",
         {
             "cross.py": [
                 (
-                    '                if kind == "stem":\n                    klass = "item"\n',
-                    '                if kind == "stem" and any(d[7] for d in rs if d[5] == "doc"):\n                    st["citation_under_80"] += 1\n                    continue\n                if kind == "stem":\n                    klass = "item"\n',
+                    '                if kind == "stem" and r[5] != "doc":\n',
+                    '                if kind == "stem":\n',
                 )
             ]
         },

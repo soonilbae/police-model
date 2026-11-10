@@ -130,6 +130,7 @@
 "by_train_source": {
 "pqa": 18
 },
+"citation_stem_by_eval_source": {},
 "item": 6,
 "item_answer": 10,
 "passage": 2

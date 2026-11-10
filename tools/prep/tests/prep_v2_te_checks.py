@@ -2575,12 +2575,13 @@ def cross_eval(tmp: Path) -> list[str]:
             probs.append(
                 f"{doc}: 하한보다 한 글자 짧은 일치/질문 틀만 같은 기록에 표시가 붙음: {ev(doc)}"
             )
-    # D2-0370: 정본 문서 자체의 줄기는 인용(표시 없음), 비정본은 item 유지.
-    # 문서에는 QA Jaccard fallback이 없어 인용우선 변이를 확실히 검출한다.
+    # D2-0370: 정본 문서 자체의 줄기는 인용(표시 없음). D2-0421: 비정본 문서의 줄기도 정본 문서가 통째 포함한 구간이면 인용(표시 없음) —
+    # 정본 밖 줄기의 item 유지·QA 기록 줄기 item 은 단위 시험(test_cross_stem_citation.py)과 위 qa:pqa:6(QA 는 인용 예외 없음)이 지킨다.
+    # 문서에는 QA Jaccard fallback이 없어 줄기 규칙 변이를 확실히 검출한다.
     if ev("prec:9"):
         probs.append(f"정본 문서의 줄기 인용에 표시가 붙음: {ev('prec:9')}")
-    if (ev("judg:stem") or {}).get("kind") != "item":
-        probs.append(f"비정본 문서의 줄기 겹침이 item 이 아님: {ev('judg:stem')}")
+    if ev("judg:stem"):
+        probs.append(f"정본이 통째 포함한 비정본 문서의 줄기 겹침에 표시가 붙음: {ev('judg:stem')}")
     # 줄기 좌표: 학습 질문의 원래 글에서 잘라 보면 평가 줄기(정규화 같음)
     q2 = info["tqa"]["qa:pqa:2"]["prompt"]["question"]
     for sp in ev("qa:pqa:2")["spans"] if ev("qa:pqa:2") else []:
