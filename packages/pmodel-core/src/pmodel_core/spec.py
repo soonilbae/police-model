@@ -310,6 +310,7 @@ class ToolDecl:
     parameters: tuple[str, ...] = ()
     limit_doc: str | None = None    # [parameters].limit 의 doc — 표본 옵션의 뜻을 화면에(vertical-slice §A3)
     compatible_from: int | None = None   # [compat].compatible_from — 이 판 이상의 옛 산출물은 도구 판·코드 판이 달라도 「끝남(호환)」(runner 낡음 판정)
+    compat_commands: tuple[str, ...] = ()   # [compat].commands — 있으면 호환은 그 명령의 run 에만 적용(없으면 도구 전체, D2-0422)
     sample_rows: bool = False      # [parameters].sample 이 행 단위(rows_per_file)를 받는 선언인가 — 표본 옵션 안내 글자만 정함(받는지 거르는 일은 도구 precheck)
     # ── spine 실행 쪽이 읽는 선언(노출만, 해석은 읽는 모듈) ──
     tool_version: str | None = None
@@ -565,8 +566,8 @@ def _run_fields(doc: Mapping[str, Any], problems: list[str]) -> dict[str, Any]:
                                 c.get("carries_rights") is True, act if act in RIGHT_ACTIONS else None, c.get("many") is True,
                                 _strs(cmds), tuple((k, v) for k, v in acts.items() if v in RIGHT_ACTIONS)))
     errs, cv = doc.get("errors") or {}, t.get("contract_version")
-    cf = _compat_from(doc.get("compat"), cv, problems)
-    return {"compatible_from": cf, "tool_version": t.get("version"), "contract_version": cv if type(cv) is int else None,
+    cf, cf_cmds = _compat_from(doc.get("compat"), cv, tcmds, problems)
+    return {"compatible_from": cf, "compat_commands": cf_cmds, "tool_version": t.get("version"), "contract_version": cv if type(cv) is int else None,
             **{k: t.get(k) for k in ("determinism", "seeded", "entry", "params_model", "image")},
             **{k: _strs(t.get(k)) for k in ("commands", "dev_commands", "cache_ignore")},
             "source_include": _strs((doc.get("source") or {}).get("include")), "run_protocol": proto, "approval_param": ap,
@@ -594,13 +595,23 @@ def _network_commands(tbl: Any, tcmds: tuple[str, ...], problems: list[str]) -> 
     return tuple(out)
 
 
-def _compat_from(compat: Any, cv: Any, problems: list[str]) -> int | None:
-    """tool.toml `[compat] compatible_from = N` — 출력 규칙을 바꾸지 않은 가장 옛 계약 판. 정수 1 이상이고 자기 contract_version 이하여야 한다. 없으면 None(호환 없음)."""
+def _compat_from(compat: Any, cv: Any, tcmds: tuple[str, ...], problems: list[str]) -> tuple[int | None, tuple[str, ...]]:
+    """tool.toml `[compat] compatible_from = N [, commands = ["<명령>", …]]` — 출력 규칙을 바꾸지 않은 가장 옛 계약 판. 정수 1 이상이고 자기 contract_version 이하여야 한다.
+    `commands` 가 있으면 호환은 그 명령의 run 에만 적용(D2-0422) — [tool].commands 안의 이름을 담은 비지 않은 목록. 없으면 도구 전체. 선언이 없으면 (None, ())(호환 없음)."""
     n = compat.get("compatible_from") if isinstance(compat, Mapping) else None
-    if compat is not None and (not isinstance(compat, Mapping) or set(compat) != {"compatible_from"} or type(n) is not int or n < 1 or (type(cv) is int and n > cv)):
-        problems.append(f"[compat] 은 compatible_from = <1 이상 정수, 자기 contract_version({cv!r}) 이하> 하나만 받음 (값 {compat!r})")
-        return None
-    return n
+    if compat is None:
+        return None, ()
+    ok = isinstance(compat, Mapping) and {"compatible_from"} <= set(compat) <= {"compatible_from", "commands"} and type(n) is int and n >= 1 and not (type(cv) is int and n > cv)
+    if not ok:
+        problems.append(f"[compat] 은 compatible_from = <1 이상 정수, 자기 contract_version({cv!r}) 이하> 와 선택 commands 만 받음 (값 {compat!r})")
+        return None, ()
+    cmds = compat.get("commands")
+    if cmds is None:
+        return n, ()
+    if not isinstance(cmds, list) or not cmds or len(_strs(cmds)) != len(cmds) or len(set(cmds)) != len(cmds) or set(cmds) - set(tcmds):
+        problems.append(f"[compat].commands = {cmds!r} — [tool].commands({', '.join(tcmds)})의 이름을 담은 비지 않은 목록")
+        return None, ()
+    return n, tuple(cmds)
 
 
 def _takes_rows(sample_decl: Any) -> bool:

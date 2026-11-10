@@ -359,6 +359,54 @@ def _comp(cv, **kw):
     }
 
 
+def _decl2(tmp_path, compat: str):
+    from pmodel_core import spec
+
+    (p := tmp_path / "tool.toml").write_text(
+        f'[tool]\nname = "t"\ncommands = ["c", "d"]\ncontract_version = 3\n{compat}',
+        encoding="utf-8",
+    )
+    return spec.load_tool(p)
+
+
+def test_compat_commands_declaration(tmp_path):
+    """D2-0422: `[compat].commands` — [tool].commands 안의 비지 않은 목록, 없으면 도구 전체(빈 튜플)."""
+    assert _decl2(tmp_path, "[compat]\ncompatible_from = 2\n").compat_commands == ()
+    d = _decl2(tmp_path, '[compat]\ncompatible_from = 2\ncommands = ["c"]\n')
+    assert d.compatible_from == 2 and d.compat_commands == ("c",) and not d.problems
+    for bad in (
+        "commands = []",
+        'commands = ["zzz"]',
+        'commands = ["c", "c"]',
+        'commands = "c"',
+        "commands = [1]",
+        'commands = ["c", "zzz"]',
+    ):
+        d = _decl2(tmp_path, f"[compat]\ncompatible_from = 2\n{bad}\n")
+        assert d.compat_commands == () and d.compatible_from is None, bad
+        assert any("[compat]" in x for x in d.problems), bad
+    # commands 만 있고 compatible_from 이 없는 선언도 오류
+    d = _decl2(tmp_path, '[compat]\ncommands = ["c"]\n')
+    assert any("[compat]" in x for x in d.problems)
+
+
+def test_compat_why_commands_limits_compat_to_listed_commands():
+    d = SimpleNamespace(compatible_from=2, compat_commands=("c",))
+    assert runner._compat_why(d, _comp(2), _comp(4)) is not None  # 명령 c 는 목록 안
+    other = {"command": "d"}
+    # 목록 밖 명령은 호환 아님
+    assert runner._compat_why(d, _comp(2, **other), _comp(4, **other)) is None
+    # 옛·새 명령이 다르면 어느 쪽이든 아님
+    assert runner._compat_why(d, _comp(2), _comp(4, **other)) is None
+    assert runner._compat_why(d, _comp(2, **other), _comp(4)) is None
+    # 목록 없음(빈 튜플·속성 없음) = 기존 동작(도구 전체)
+    for decl in (
+        SimpleNamespace(compatible_from=2, compat_commands=()),
+        SimpleNamespace(compatible_from=2),
+    ):
+        assert runner._compat_why(decl, _comp(2, **other), _comp(4, **other)) is not None
+
+
 def test_compat_why():
     d = SimpleNamespace(compatible_from=2)
     why = runner._compat_why(d, _comp(2), _comp(4))

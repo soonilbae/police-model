@@ -29,16 +29,18 @@ cache_ignore = ["log_level", "num_workers", "max_rss_mb", "full_run_approval"]
 protocol = 1
 approval_param = "full_run_approval"   # 「표본 먼저」(prep.md §17.2 4·7): 레시피가 이 파라미터를 실은 run 만 spine 이 전체 실행 승인 대기로 봄(값 null → 사람 입력 필요). 도구 쪽 판정은 precheck params.full_run_approved
 
-# [compat] 선언 없음 — 2026-11-10 판 2 안에서 cross 의 평가 겹침 갈래를 바꿈(D2-0421, prep.md §17.7): clean_marks(표시 겹)의 바이트·content_id 가 달라지므로 옛 산출을 호환(「끝남(호환)」)으로 받지 않는다
-#   (D2-0418: compat 때문에 틀린 결과가 재사용된 사고). [compat] 은 도구 하나에 하나뿐이라 clean 명령의 옛 산출도 함께 「낡음」으로 보이지만 clean 의 출력 규칙은 불변 — cross 는 clean 산출을 @approved 별칭으로 받아 clean 을 다시 돌리지 않아도 된다.
-#   contract_version 은 올리지 않음: content_id 가 resolved_config 본문의 contract_version 을 타서, 올리면 정제(clean)를 다시 돌릴 때마다 같은 바이트의 산출 content_id 가 전부 바뀐다(합성 대조로 확인). 이 판 이전에 적던 호환 이력:
-#   (이전) [compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0376): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. D2-0376 은 더하기만 —
-#   (이전) 새 파라미터 gate_fail_drop_min_docs 는 레시피가 싣는 run 에서만 쓰이고(법령 4·kci_md 는 싣지 않음 → params 불변) 문서 출력 바이트는 바꾸지 않음(전체 실행 postcheck 멈춤 문턱만).
-#   (이전) D2-0380 의 subset_keep_rate 도 같음 — 싣는 4 run(아직 산출 없음)에서만 쓰이고, 빈 HTML 표 고침은 그 표에서 오류로 멈추던 문서만 바꿈(완료 산출엔 그런 문서 없음).
-#   (이전) 2026-11-06 재묶음 입력 순서 고침(prep.md §20): regroup 이 있는 원천(aihub_books)이 같은 원본 파일 문단이 입력에서 이어지지 않아 전체 실행이 멈추던 것을 원본 파일별 임시 정렬로 풀음 —
-#   (이전) regroup 없는 실행은 바이트·content_id·measures 불변(합성 대조), 옛 판이 완료한 재묶음 산출은 없음 → 출력 규칙 불변으로 compatible_from 유지.
-#   (이전) 2026-11-09 cross 병렬 실행(prep.md §21): cross 의 산출 바이트·content_id·measures 의 셈 값은 불변(합성 golden 대조 — 일꾼 수·조각 크기를 바꿔도 같음), clean 코드 경로는 건드리지 않음.
-#   (이전) 새 설정(clean.cross_workers·clean.cross_max_rss_mb)은 cache_ignore 파라미터(num_workers·max_rss_mb)로만 읽혀 params 불변 → 출력 규칙 불변으로 compatible_from 유지.
+[compat]
+compatible_from = 2
+commands = ["clean"]
+# spine.md §5.21 ⑦(D2-0271 장치, D2-0376, 명령 제한 D2-0422): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판 — **clean 명령의 run 에만** 적용한다.
+#   cross 는 2026-11-10 판 2 안에서 평가 겹침 갈래를 바꿨다(D2-0421, prep.md §17.7): clean_marks(표시 겹)의 바이트·content_id 가 달라지므로 옛 산출을 호환(「끝남(호환)」)으로
+#   받지 않는다(D2-0418: compat 때문에 틀린 결과가 재사용된 사고) — 그래서 cross 는 목록 밖. clean 의 출력 규칙은 불변이라 완료된 clean 32 run 은 「끝남(호환)」으로 둔다
+#   (cross 는 clean 산출을 @approved 별칭으로 받아 clean 을 다시 돌리지 않아도 된다).
+#   contract_version 은 올리지 않음: content_id 가 resolved_config 본문의 contract_version 을 타서, 올리면 정제(clean)를 다시 돌릴 때마다 같은 바이트의 산출 content_id 가 전부 바뀐다(합성 대조로 확인).
+#   호환 이력(더하기만인 판들): D2-0376 은 새 파라미터 gate_fail_drop_min_docs 를 레시피가 싣는 run 에서만 쓰고(법령 4·kci_md 는 싣지 않음 → params 불변) 문서 출력 바이트는 바꾸지 않음(전체 실행 postcheck 멈춤 문턱만).
+#   D2-0380 의 subset_keep_rate 도 같음 — 싣는 4 run(아직 산출 없음)에서만 쓰이고, 빈 HTML 표 고침은 그 표에서 오류로 멈추던 문서만 바꿈(완료 산출엔 그런 문서 없음).
+#   2026-11-06 재묶음 입력 순서 고침(prep.md §20): regroup 없는 실행은 바이트·content_id·measures 불변(합성 대조), 옛 판이 완료한 재묶음 산출은 없음.
+#   2026-11-09 cross 병렬 실행(prep.md §21): 새 설정(clean.cross_workers·clean.cross_max_rss_mb)은 cache_ignore 파라미터(num_workers·max_rss_mb)로만 읽혀 params 불변, clean 코드 경로는 건드리지 않음.
 
 [source]
 include = ["tools/prep/src"]

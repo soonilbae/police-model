@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import inspect
 import json
-import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pmodel_core import runner, spec
 from pmodel_prep import cross as CX
 from test_cross_citation_coverage import match_row
 
@@ -245,9 +245,23 @@ def test_negative_control_qa_stem_given_the_document_rule_is_caught(
         test_qa_record_stem_rules_unchanged(tmp_path / "m4")
 
 
-def test_tool_declares_no_compat_so_old_clean_marks_are_stale() -> None:
-    """D2-0421·D2-0418: cross 의 표시 겹 바이트가 바뀐 판이라 `[compat]`(옛 산출 「끝남(호환)」)을 선언하지 않는다 — 다시 넣으려면 cross 의 옛 산출이 없다는 근거와 함께."""
-    toml = tomllib.loads(
-        (Path(__file__).resolve().parents[1] / "tool.toml").read_text(encoding="utf-8")
+def test_compat_is_limited_to_clean_so_old_clean_marks_are_stale() -> None:
+    """D2-0421·D2-0418·D2-0422: cross 의 표시 겹 바이트가 바뀐 판이라 cross 의 옛 산출(clean_marks)은 「끝남(호환)」이 아니고 낡음이다.
+    clean 의 출력 규칙은 불변이라 clean 은 호환 — `[compat].commands = ["clean"]`. cross 를 목록에 넣으려면 cross 의 옛 산출이 없다는 근거와 함께."""
+    decl = spec.load_tool(Path(__file__).resolve().parents[1] / "tool.toml")
+    assert not decl.problems and decl.compatible_from == 2 and decl.compat_commands == ("clean",)
+
+    def comp(cv: int, cmd: str) -> dict:
+        return {
+            "contract_version": cv,
+            "tool_version": "0.1.0",
+            "source_digest": f"d{cv}",
+            "command": cmd,
+            "params": {"a": 1},
+        }
+
+    assert runner._compat_why(decl, comp(2, "clean"), comp(2, "clean")), "clean 의 옛 산출은 호환"
+    assert runner._compat_why(decl, comp(2, "cross"), comp(2, "cross")) is None, (
+        "cross 의 옛 산출(옛 clean_marks)은 낡음"
     )
-    assert "compat" not in toml
+    assert runner._compat_why(decl, comp(2, "clean"), comp(2, "cross")) is None

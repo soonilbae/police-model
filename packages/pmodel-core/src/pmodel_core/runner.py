@@ -790,9 +790,12 @@ def _compat_body(decl: Any, comp: dict) -> dict:
 
 def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
     """옛 완료 attempt 가 「호환」이면 상태 이유 글, 아니면 None. 호환 = 도구가 `[compat].compatible_from` 을 적었고, 옛 attempt 의 계약 판이
-    compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음."""
+    compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음.
+    `[compat].commands` 가 있으면 옛·새 성분의 명령이 모두 그 목록 안일 때만(D2-0422 — 한 명령의 출력 규칙만 바뀐 판에서 나머지 명령의 산출을 호환으로 둠)."""
     cf, ov, nv = getattr(decl, "compatible_from", None), old.get("contract_version"), new.get("contract_version")
     if cf is None or type(ov) is not int or type(nv) is not int or not cf <= ov <= nv:
+        return None
+    if (cc := getattr(decl, "compat_commands", None)) and (old.get("command") not in cc or new.get("command") not in cc):
         return None
     if _compat_body(decl, old) != _compat_body(decl, new):
         return None

@@ -74,9 +74,11 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
         return [*p, "[tool] 표가 없다"]
     if "compat" in doc:
         c, cv = doc["compat"], t.get("contract_version")
-        if not isinstance(c, dict) or set(c) != {"compatible_from"}:
+        if not isinstance(c, dict) or not (
+            {"compatible_from"} <= set(c) <= {"compatible_from", "commands"}
+        ):
             p.append(
-                f"[compat] 은 compatible_from 하나만 가진다(지금 {sorted(c) if isinstance(c, dict) else c!r})"
+                f"[compat] 은 compatible_from 과 선택 commands 만 가진다(지금 {sorted(c) if isinstance(c, dict) else c!r})"
             )
         else:
             v = c["compatible_from"]
@@ -84,6 +86,20 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
                 p.append(f"[compat].compatible_from 은 1 이상의 정수(지금 {v!r})")
             elif isinstance(cv, int) and not isinstance(cv, bool) and v > cv:
                 p.append(f"[compat].compatible_from({v}) 이 [tool].contract_version({cv}) 보다 큼")
+            if "commands" in c:
+                cc, known = (
+                    c["commands"],
+                    t.get("commands") if isinstance(t.get("commands"), list) else [],
+                )
+                if (
+                    not isinstance(cc, list)
+                    or not cc
+                    or len(set(map(str, cc))) != len(cc)
+                    or any(x not in known for x in cc)
+                ):
+                    p.append(
+                        f"[compat].commands = {cc!r} — [tool].commands({', '.join(map(str, known))})의 이름을 담은 비지 않은 목록"
+                    )
     if "commands" in doc:
         cm = doc["commands"]
         if not isinstance(cm, dict):

@@ -288,6 +288,21 @@ def test_compat_table_bad_shapes_are_rejected(registry, bad):
     assert any("compat" in x for x in probs), probs
 
 
+def test_compat_commands_must_be_declared_tool_commands(registry):
+    """D2-0422: `[compat].commands` — [tool].commands 안의 비지 않은 목록(spine `spec._compat_from` 과 같은 판정)."""
+    td = ROOT / "tools/ingest"  # `_toml_with_compat` 가 쓰는 도구
+    doc = repo.load_toml(td / "tool.toml")
+    cv, cmds = doc["tool"]["contract_version"], doc["tool"]["commands"]
+    assert not toolspec.validate_tool_toml(
+        _toml_with_compat({"compatible_from": cv, "commands": [cmds[0]]}), td, registry, ROOT
+    )
+    for bad in ([], ["nope"], [cmds[0], cmds[0]], cmds[0], [1]):
+        probs = toolspec.validate_tool_toml(
+            _toml_with_compat({"compatible_from": cv, "commands": bad}), td, registry, ROOT
+        )
+        assert any("compat" in x for x in probs), (bad, probs)
+
+
 def test_unknown_top_level_table_is_still_rejected(registry):
     doc = _toml_with_compat(None)
     doc["compatibility"] = {"x": 1}  # 오타 표는 계속 거부(compat 허용이 문을 열어 두지 않는다)
