@@ -38,3 +38,4 @@
 - [연구용 보존 목록 새 전체 판 2026-11-01](project_study_registry_full2.md) — 4bfb6480419d 전수 재구현 일치·변경 3원인(+판례 문서 26)·재실행 바이트 같음, de5
 - [P2 정제 설계 실측 2026-11-01](project_p2_clean_forms.md) — NFKC 자모·태그 판정 오탐·텍스트층 중복 거짓 양성·각주 분리·판 1 거부 분류, scan1.py 전수
 - [Codex H19 재확인 2026-11-03](project_h19_codex_recheck.md) — 시험 전부 통과·승인 불변·표본 수지 일치, 쪽번호 거짓 양성·결정성=캐시·175 재현 조건
+- [P2 완료 보고 2026-11-10](project_p2_completion_report.md) — 기준별 판정·수지 닫힘·보존 시험은 registry doc 단위로(속성만 쓰면 거짓 위반)

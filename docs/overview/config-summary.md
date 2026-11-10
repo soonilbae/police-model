@@ -27,7 +27,7 @@
 | `base_model.models.gemma-4-12b.kind` | `"base"` |
 | `base_model.models.gemma-4-12b.license` | `"Apache-2.0"` |
 | `base_model.models.gemma-4-12b.params_b` | `12` |
-| `base_model.models.gemma-4-12b.released` | `"2026-05-23"` |
+| `base_model.models.gemma-4-12b.released` | `"2026-06-03"` |
 | `base_model.models.gemma-4-12b.repo` | `"google/gemma-4-12B"` |
 | `base_model.models.gemma-4-12b.revision` | `"1a2c7729392586f5ecddae8807ee2ef741eabb9a"` |
 | `base_model.models.gemma-4-12b.thinking.default` | `"none"` |
@@ -108,7 +108,7 @@
 | `base_model.models.qwen3.5-9b-base.kind` | `"base"` |
 | `base_model.models.qwen3.5-9b-base.license` | `"Apache-2.0"` |
 | `base_model.models.qwen3.5-9b-base.params_b` | `9` |
-| `base_model.models.qwen3.5-9b-base.released` | `"2026-02-26"` |
+| `base_model.models.qwen3.5-9b-base.released` | `"2026-03-02"` |
 | `base_model.models.qwen3.5-9b-base.repo` | `"Qwen/Qwen3.5-9B-Base"` |
 | `base_model.models.qwen3.5-9b-base.revision` | `"68c46c4b3498877f3ef123c856ecfde50c39f404"` |
 | `base_model.models.qwen3.5-9b-base.thinking.default` | `"none"` |
