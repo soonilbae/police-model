@@ -13,6 +13,8 @@ from . import norm as N
 
 PLAIN_RULES = "plain-1"
 DROP_REASONS = ("excluded_upstream", "doc_role", "exclude_doc", "blocklist", "registered_unit")
+#: `count` 명령(판 4, §14)의 문서 거름 사유 — DROP_REASONS 의 앞 셋. 과제 전용 둘(blocklist·registered_unit)은 count 가 과제를 받지 않아 없음
+CORPUS_DROP_REASONS = DROP_REASONS[:3]
 #: 차단 열쇠의 셈 순서 — 한 기록은 가장 먼저 걸린 열쇠 하나로만 셈(mix.md §13.1-4)
 BLOCK_KIND_ORDER = ("question_answer", "question", "title_answer")
 SAMPLE_PREFIX = "sample:"
@@ -45,6 +47,31 @@ def corpus_drop(
     if rec["id"] in exclude_doc:
         return "exclude_doc"
     return None
+
+
+def corpus_reason(
+    rec: Mapping[str, Any],
+    original_reason: str | None,
+    allowed: Iterable[str],
+    exclude_doc: set[str],
+    *,
+    excluded_sources: Iterable[str] = (),
+) -> str | None:
+    """문서 하나의 최종 거름 사유 — 표시 뷰 이전(원본 문서)의 사유가 있으면 그것이 이기고, 없으면 뷰 문서의 `corpus_drop`.
+    cpt(`checks.dataset_items`)와 count(`census`)가 같은 줄을 부름 — 표시 뷰가 추가한 제외 라벨보다 기존 원천·보존 목록의 사유가 먼저."""
+    return original_reason or corpus_drop(
+        rec, allowed, exclude_doc, excluded_sources=excluded_sources
+    )
+
+
+def corpus_drop_cause(rec: Mapping[str, Any], excluded_sources: Iterable[str] = ()) -> str | None:
+    """`corpus_drop` 이 `excluded_upstream` 으로 거른 문서의 원인 이름(count 의 `excluded_upstream_causes` — mix.md §14.3).
+
+    `excluded_source`(config 제외 원천) 먼저, 아니면 `label:<labels.exclude_reason>`. 둘 다 아니면 None(표시 뷰가 더한 제외 — 호출자가 뷰 원인을 붙임)."""
+    if rec.get("source") in set(excluded_sources):
+        return "excluded_source"
+    reason = (rec.get("labels") or {}).get("exclude_reason")
+    return None if reason is None else f"label:{reason}"
 
 
 def derived_drop_kind(

@@ -1,0 +1,16 @@
+{
+  "_note": "census_fixture.World 합성 입력에 판 3 코드(git 커밋 aafa8e1 의 tools/mix/src, count 추가 전)로 `mix cpt`(corpus 만)를 돌려 얻은 산출 파일의 sha256 — 판 4 가 cpt 출력 규칙을 안 바꿨음을 지킴(tool.toml [compat]). 값은 손으로 고치지 않음: 합성 입력·토크나이저를 일부러 바꿀 때만 판 3 코드로 다시 만듦.",
+  "base_commit": "aafa8e1",
+  "files": {
+    "blend.json": "35a51368f80c67f5a0c86788e87d70ac733558a700347f81ff6b33055cb80a05",
+    "data/alpha-clean.bin": "1d410993dcbbcff00c14bb0825a9157ca8eae367877db7f8ddb1a1f573805f95",
+    "data/alpha-clean.idx": "307c4ac25ee6358464e5803835b5a70956ac258604c7d1632c00ccccf3d726c7",
+    "data/beta-clean.bin": "92587d5f991e3e02f5c71d8ecb10d9709e15d982df2dd4941605cfe6f2514402",
+    "data/beta-clean.idx": "dadc4b2fb335c2a4289eb4b2dcc148af6947c78f3d65b8554d975c9a97381655",
+    "data/gamma-clean.bin": "f513ce7f1f0aa24a28810f77c3baae8fc8e7f98488fe676113e8d07b3bcdac7c",
+    "data/gamma-clean.idx": "1ae9afa68ead7a1f72d8c4cba5d12f11815a5ede7fef7e86500d8b792fa8dc1b",
+    "data/web-clean.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "data/web-clean.idx": "821e71b375cadca69be678fb35bf4e4d3c9ff813e5676b14759bbc0cd6cae1c0",
+    "docs.jsonl.zst": "54a8a1d7610b0f771bfc1b33fe1a0db4e7ca4b07dd8f3ed8c5274dc9c80d9635"
+  }
+}

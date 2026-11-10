@@ -85,3 +85,14 @@ def recovery(name: str) -> str:
 
 def error_class(name: str) -> str:
     return str(ERRORS.get(name, ERRORS["internal_error"])["class"])
+
+
+class Fail(Exception):  # noqa: N818 — 계약 예외 이름(cli·census 가 같이 씀)
+    """실행 중 분류된 실패 — status.json 의 error_type(위 ERRORS 이름)·메시지·failures 목록."""
+
+    def __init__(
+        self, error_type: str, message: str, failures: list[dict[str, str]] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.error_type, self.message = error_type, message
+        self.failures = failures or [{"item": error_type, "error": error_type, "message": message}]

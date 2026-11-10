@@ -3,6 +3,7 @@
 """mix 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
 
     python -m pmodel_mix cpt --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_mix count --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 판 4 — 토큰 셈(§14), binidx 를 쓰지 않음
     python -m pmodel_mix postcheck <산출물 디렉터리> [--out <출력 루트>]   # 개발용 — 기존 산출물 단독 재검사
     python -m pmodel_mix toolspec [--check|--write|--sync-copies]
 
@@ -34,7 +35,7 @@ from . import partial as P
 from . import rules as R
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
-from .errors import exit_code, recovery
+from .errors import Fail, exit_code, recovery
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, MixParams
 from .shards import write_jsonl_zst
@@ -69,15 +70,6 @@ def _crash_after(knobs: dict[str, str] | None) -> int:
     return int(v.split(":", 1)[1]) if v.startswith("crash_after_chunks:") else 0
 
 
-class Fail(Exception):
-    def __init__(
-        self, error_type: str, message: str, failures: list[dict[str, str]] | None = None
-    ) -> None:
-        super().__init__(message)
-        self.error_type, self.message = error_type, message
-        self.failures = failures or [{"item": error_type, "error": error_type, "message": message}]
-
-
 def _write_json(path: Path, doc: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -106,20 +98,32 @@ def _one_role(rows: list[dict[str, Any]]) -> str:
     return roles[0] if len(roles) == 1 else ("corpus" if not roles else "mixed")
 
 
-def parents_of(params: MixParams) -> list[dict[str, str]]:
+def parents_of(params: MixParams, command: str = checks.CPT) -> list[dict[str, str]]:
     out = [{"role": "corpus", "content_id": r.content_id} for r in params.corpus]
-    out += [{"role": "derived", "content_id": r.content_id} for r in params.derived]
+    if command == checks.CPT:
+        out += [{"role": "derived", "content_id": r.content_id} for r in params.derived]
     out += [
         {"role": k, "content_id": getattr(params, k).content_id}
-        for k in ("registry", "blocklist", "tokenizer")
+        for k in (
+            ("registry", "blocklist", "tokenizer")
+            if command == checks.CPT
+            else ("registry", "tokenizer")
+        )
     ]
     if params.marks is not None:
         out.append({"role": "marks", "content_id": params.marks.content_id})
     return out
 
 
-def body_and_key(params: MixParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
+def body_and_key(
+    params: MixParams, tokenizer_line: str | None, command: str = checks.CPT
+) -> tuple[dict[str, Any], str]:
     p = params.model_dump(mode="json")
+    if (
+        command == checks.COUNT
+    ):  # count 는 과제·차단목록을 받지 않음 — 빈 값은 본문에 넣지 않음(cpt 본문은 그대로)
+        p.pop("derived")
+        p.pop("blocklist")
     if not params.excluded_sources:
         p.pop("excluded_sources")
     if params.marks is None:
@@ -131,15 +135,15 @@ def body_and_key(params: MixParams, tokenizer_line: str | None) -> tuple[dict[st
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
-        "role": checks.ROLE,
-        "command": STAGE,
+        "role": checks.ROLE if command == checks.CPT else checks.COUNT_ROLE,
+        "command": command,
         "contract_version": CONTRACT_VERSION,
         "params": p,
         "params_hash_excludes": list(CACHE_IGNORE),
         "parents_in_run": {},
     }
     key = M.derivation_key(
-        parents=parents_of(params),
+        parents=parents_of(params, command),
         params_hash=M.params_hash(p),
         resolved_config_sha256=M.resolved_config_sha256(body=body),
         tool=TOOL,
@@ -175,6 +179,13 @@ def title_alert(measures: dict[str, Any], threshold: float) -> str | None:
     if total and dropped / total > threshold:
         return f"mix: 알림 — 제목 열쇠로 학습 기록 {dropped}/{total}건({dropped / total:.1%}) 제외, 알림 기준 {threshold:.1%} 초과. 제외 사례를 검토합니다(실행은 계속)."
     return None
+
+
+def cpt_meaning() -> dict[str, Any]:
+    return {
+        **MEASURES_MEANING,
+        "names": {n: m for n, m in MEASURES_MEANING["names"].items() if n in checks.CPT_MEASURES},
+    }
 
 
 def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
@@ -423,7 +434,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             fixed_seconds=fixed_a + timing.get("retokenize_seconds", 0.0),  # ① + ②(mix.retokenize)
             fixed_rss_mb=fixed_rss,
         )
-    assert set(meas) == set(MEASURES_MEANING["names"])
+    assert set(meas) == checks.CPT_MEASURES
     (w.path / M.MEASURES_NAME).write_text(
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -433,7 +444,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             json.dumps(prep_view, ensure_ascii=False, sort_keys=True) + "\n"
         )
     (w.path / M.LOGS_DIR / "measures_meaning.json").write_text(
-        json.dumps(MEASURES_MEANING, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(cpt_meaning(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     M.write_run_context(
         w.path,
@@ -501,7 +512,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     if (
         a.precheck_only
     ):  # status.json 을 쓰지 않음(spine.md §5.4) — 실패면 precheck.json(공통 §A1, D2-0194 ⑦)
-        findings, _ctx = checks.precheck(raw, out)
+        findings, _ctx = checks.precheck(raw, out, command=a.command)
         for x in findings:
             print(
                 f"{TOOL}: {x.error}: [{x.item}] {x.message}\n  → {_recovery_of(x)}",
@@ -531,7 +542,14 @@ def cmd_run(a: argparse.Namespace) -> int:
         return code
     run_dir.mkdir(parents=True, exist_ok=True)
     try:
-        res = run_cpt(bundle, out, t0)
+        if a.command == checks.COUNT:
+            from . import census  # noqa: PLC0415 — count 에서만(census 가 cli 를 부름 — 순환 방지)
+
+            res = census.run_count(bundle, out, t0)
+            role = checks.COUNT_ROLE
+        else:
+            res = run_cpt(bundle, out, t0)
+            role = checks.ROLE
         _status(
             run_dir,
             sample,
@@ -543,7 +561,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                 "seconds": round(time.monotonic() - t0, 3),
             },
         )
-        print(f"{TOOL}: 끝 — {res[checks.ROLE]}{' (재사용)' if res['cached'][checks.ROLE] else ''}")
+        print(f"{TOOL}: 끝 — {res[role]}{' (재사용)' if res['cached'][role] else ''}")
         return 0
     except Fail as e:
         code = exit_code(e.error_type)
@@ -646,6 +664,15 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--corpus-dir")
     c.add_argument("--precheck-only", action="store_true")
     c.set_defaults(func=cmd_run)
+    n = sub.add_parser(
+        "count", help="정제 문서 → 모델 토크나이저로 센 토큰 census(읽기만, binidx 를 쓰지 않음)"
+    )
+    n.add_argument("--params", required=True)
+    n.add_argument("--out", required=True)
+    n.add_argument("--run-dir", required=True)
+    n.add_argument("--corpus-dir")
+    n.add_argument("--precheck-only", action="store_true")
+    n.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument("artifact_pos", nargs="?", metavar="artifact")
     pc.add_argument("--artifact")

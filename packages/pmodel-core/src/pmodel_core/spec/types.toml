@@ -42,6 +42,7 @@
 #   영향: 기존 산출물 무효 아님 — checks·requires 이름은 하나도 바뀌지 않았고(checkpoint_hf·checkpoint_native·tokenizer_line 의 판 3 이전 산출물은 새 키가 없어도 통과),
 #   새 키는 소비자(cpt 선언 이어받기·eval 렌더)가 그 키를 읽는 판에서 요구를 더한다. 이 시점에 chat_line 산출물은 없음(㉠ output/*/*/*/manifest.json 의 chat_line 모두 null).
 #   chat_line 값이 달라지는 것은 ckpt 가 처음 chat_line 을 내는 판(판 3)부터다 — 그 도구가 자기 contract_version 을 올림.
+# - 2026-11-10(D2-0416 — docs/tools/mix.md §14): 새 타입 token_census(mix 계약 판 4 `count` 가 냄 — 읽기만 하는 토큰 census). 영향: 기존 산출물 무효 아님 — 새 타입만 더함, 기존 타입의 checks·requires 는 하나도 안 바뀜.
 
 schema_version = 1
 offset_unit = "codepoint"
@@ -584,6 +585,25 @@ requires = [
                                   #   doc_role 을 물려받음 — qa_context 지문을 붙인 과제는 기본 허용 목록에서 빠짐. QA 지문은 CPT 에 넣지 않음(D2-0061 ④)
   "binidx.exclusions_applied",    # 소비자(cpt, D2-0177): manifest parents 에 type 이 id_registry·blocklist 인 parent 가 있고, docs.jsonl.zst 의 doc_id 가 exclude_doc 단위가 아니며,
                                   #   산출물에 넣은 문서를 blocklist 파생 층과 다시 대조해 **남은** 적중 수가 0(뺀 수와 따로 셈 — 생산자 measure `<생산자>.blocklist_residual` = 0, `<생산자>.blocklist_dropped` 는 뺀 수). 재대조는 생산자 postcheck 가 하고, 소비자는 그 measure 를 읽음(exclude_doc 대조는 소비자도 docs.jsonl.zst 로 다시 함 — D2-0191 ⑤). 원천 문서 자체는 막지 않음(D2-0125 — 막는 것은 단위·파생 열쇠)
+]
+
+[types.token_census]
+status = "v1-draft"   # 생산자(mix count) 계약 판 4(docs/tools/mix.md §14, D2-0416) — 읽기만 하는 셈. 학습 데이터가 아니라 binidx 와 다른 타입
+summary = "학습에 들어갈 정제 코퍼스의 모델 토크나이저 토큰 census — 입력·원천별 문서·글자·토큰·제외 사유 수와 샤드별 줄"
+files = ["census.json", "shards.jsonl.zst"]
+# census.json = {format: "token-census-1", tokenizer{line, doc_sep_id, vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry, eos_per_doc, encode, sample},
+#   inputs[{name, content_id, shards, sampled}], totals, by_input{<입력 이름>{…, by_source}}, by_source{<원천>}, events{…}}.
+#   칸(totals·by_input·by_source) = {docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept(= tokens_text + docs_kept — 문서마다 EOS 하나, cpt 의 binidx 와 같은 정의),
+#   chars_per_token(토큰 0 이면 null), dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{<원인>: 수}}. docs_in = docs_kept + Σ dropped_by_reason.
+# shards.jsonl.zst = 입력 순서 → 샤드 이름 순 한 줄씩(입력·샤드·셈 정수·dropped·causes·by_source·events, 표본이면 selected) — census 합의 근거.
+checks = [
+  "census.layout",                # files 의 자리만 있음(census.json·shards.jsonl.zst) — 학습 데이터 파일(bin·idx)이 없음
+  "census.shape",                 # census.json 키·format·inputs(이름·content_id·순서 = 입력 corpus), 샤드 줄이 입력 샤드 이름 순·중복 없음(표본 아니면 전부)
+  "census.sums_closed",           # 칸마다 docs_in = docs_kept + Σ dropped, tokens_kept = tokens_text + docs_kept, chars_kept ≤ chars_in, 샤드 줄 → 입력 → 합계 → 원천이 정수로 닫힘, measure 와 같음
+]
+requires = [
+  "census.tokenizer_line",        # census·manifest 의 tokenizer line·doc_sep_id 가 입력 tokenizer 의 값과 같음 — 어느 토크나이저로 센 수인지가 값으로 박혀 있음
+  "manifest.files_sha256",        # manifest files[].sha256 전수
 ]
 
 # ───────────────────────────── 평가·오염 ─────────────────────────────

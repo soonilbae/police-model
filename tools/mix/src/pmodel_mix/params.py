@@ -64,10 +64,11 @@ class MixParams(BaseModel):
             "doc": "보존 ID(id_registry) — 입력 corpus·derived·blocklist 의 parent registry 와 같은 판이어야 함"
         }
     )
-    blocklist: ArtRef = Field(
+    blocklist: ArtRef | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "차단목록(blocklist) — 파생 층 열쇠와 학습 과제를 대조해 빼고, 남은 적중 0 을 확인"
-        }
+            "doc": "차단목록(blocklist) — 파생 층 열쇠와 학습 과제를 대조해 빼고, 남은 적중 0 을 확인. cpt 는 필수(precheck 가 확인), count 는 받지 않음(과제를 안 받음)"
+        },
     )
     tokenizer: ArtRef = Field(
         json_schema_extra={
@@ -107,6 +108,6 @@ class MixParams(BaseModel):
         default=0,
         ge=0,
         json_schema_extra={
-            "doc": "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore — 판 1 은 한 프로세스로 돎"
+            "doc": "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore — cpt 는 한 프로세스로 돌고, count 는 입력 샤드마다 일꾼 프로세스로 나눠 돎"
         },
     )

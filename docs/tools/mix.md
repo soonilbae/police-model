@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx) — 계약 판 1(세로 한 줄 최소 몫)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -9,6 +9,8 @@
 > **정본의 갈래**: `tools/mix/tool.toml`(구현됨 — 처음 초안은 §8), types.toml `binidx`(판 1 이 checks 를 채움). **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/mix/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
 > **판 2(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231, 계약 문안만 — 구현은 다음 회차)**: ① 차단목록 파생 층의 **`title_answer` 줄을 받고**, 학습 기록의 `meta.qa.title` 로 같은 열쇠를 지어 대조함(§13.1 — 평행 법령 차단) ② **외삽 고정 몫**(§13.2). 판 올림 = 1 → **2**(§13.3). 겹치는 곳은 §13 이 이깁니다.
+
+> **판 4(2026-11-10, D2-0416 — 사람 결정 D2-0413 ① 의 구현)**: 새 명령 **`count`** — 학습에 들어갈 정제 코퍼스의 **토큰 수를 반입한 모델의 토크나이저로 셈**(읽기만 — binidx 를 쓰지 않음). 거름은 `cpt` 와 같은 코드 길을 부르고 입력 샤드 단위로 일꾼 프로세스에 나눠 돎. 새 타입 `token_census`. 판 올림 3 → **4**(cpt 출력 규칙은 그대로라 `[compat] compatible_from = 3`). 정본은 §14.
 
 ## 1. 하는 일 — 판 1 과 뒤로
 
@@ -241,6 +243,83 @@ network = false
 | 시험 | `tools/mix/tests/` 에 MX-07~MX-14 와 음성 대조. 합성 fixture 의 차단목록은 pbench `holdout` 이 만든 것(또는 같은 규칙으로 손으로 짠 골든 — `title_answer` 줄 포함)을 씀. |
 
 **순서 제약**: **mix 판 2 가 derive 판 2 보다 먼저이거나 같은 커밋**이어야 합니다(pbench.md §4.3.1 순서 제약 ②). mix 판 2 는 `title_answer` 줄이 없는 차단목록·제목 없는 학습 기록도 판 1 처럼 처리하므로(§13.1-6 은 줄이 0 이면 검사 안 함) 단독으로 먼저 들어가도 안전합니다.
+
+## 14. 판 4 — `count` 명령(토큰 셈, 2026-11-10, D2-0416)
+
+**배경**: 사람 결정 D2-0413 ① — 단계 2(P2 prep)의 완료 조건 「채널별 토큰」은 모델 토크나이저가 정해져야 셀 수 있어 단계 3 으로 옮김(P2 는 글자만: 정제 본문 311.1억 자). 단계 3 에서 세 모델(qwen3-8b-base·qwen3.5-9b-base·gemma-4-12b)의 토크나이저가 반입되어(D2-0411) 이제 셀 수 있음. `count` 는 **`mix cpt` 가 학습에 넣을 문서와 같은 문서**를 같은 거름으로 골라 모델 토크나이저로 센 수를 입력·원천별로 적은 작은 산출물(census)을 냄. 학습 데이터(bin/idx)는 쓰지 않음.
+
+### 14.1 입력과 출력
+
+| 소비(역할: 타입) | 산출(역할: 타입) |
+|---|---|
+| `corpus`: clean_text_jsonl, **여럿**(action `train`, carries) · `marks`: clean_marks(제어, 선택 — prep 계약 판 2 이상의 clean 이면 필수, 판 3 과 같은 규칙) · `registry`: id_registry(제어) · `tokenizer`: tokenizer_line(제어 — ckpt import 의 `model-tokenizer`) | `census`: **token_census**. manifest `tokenizer_line` = tokenizer 의 line. parents = corpus 들·registry·tokenizer·(marks), 제어 입력은 carries_rights = false |
+
+- **받지 않는 것**: `derived`(학습 과제)·`blocklist` — 주면 `param_invalid`(precheck `params.schema`). 이유 ① 단계 2 완료 조건의 대상은 원천(채널)별 **원문 코퍼스** 토큰이고 ② 과제의 거름(차단목록·보존 단위 재검사)은 cpt 입력 쪽 일이라 이 명령에 넣으면 정의가 둘로 갈라짐. **QA 는 셈하지 않음**(raw QA·`qa_jsonl` 은 cpt 도 소비하지 않음 — 판 1 표). 학습 과제 토큰은 mix cpt 의 `mix.datasets` 가 낸다.
+- 토크나이저의 모델 이름·계열은 이 도구가 모름 — 입력 산출물(tokenizer_line)의 `line` 으로만 식별(census 에 값으로 박힘).
+
+### 14.2 거름 — `cpt` 와 같은 코드 길(다르게 다시 짓지 않음)
+
+문서 흐름(순서 그대로, 코드 = `checks.corpus_uses_view`·`prepview.documents`·`rules.corpus_reason`·`rules.take_sample` — cpt 의 `checks.dataset_items` 와 같은 함수를 부름):
+
+1. **읽기**: marks 가 있거나 `exclude_surrogate` 이면 표시 뷰 `prepview.documents(train=True)`(중복 비대표·예약 문서 중복·평가 항목 겹침·hygiene_fail·mask_tag·`reserved_doc` 속성 → 문서 제외, 속성 구간(`table_*`·`figure_excluded`·`overlap_page`·`spacing_fail_page`·H22 `table_cpt_excluded`)·평가 지문 구간은 **글만 줄임**), 아니면 원본 문서 그대로.
+2. **사유**(`rules.corpus_reason` — 원본 문서의 사유가 뷰의 사유보다 먼저): `excluded_upstream`(제외 라벨 `labels.exclude_reason` · config `mix.excluded_sources`(H22) · 뷰가 더한 제외) → `doc_role`(`doc_roles_allowed` 밖 — `qa_context` 는 `context_to_cpt` 가 켤 때만) → `exclude_doc`(registry 시점 분리 보존 문서). **`exclude_item` 단위가 있는 문서는 넣음**(D2-0125). 닫힌 목록 3 개 = cpt `mix.ledger.dropped` 의 앞 셋(`rules.CORPUS_DROP_REASONS`).
+3. **표본**(`limit` 이 있고 입력이 표본이 아닐 때): 입력마다 `sha256("sample:"+문서 id)` 순위 앞 N(cpt 와 같은 `take_sample`). 입력이 이미 표본이면 전부.
+4. **토큰화**: 거르고 남은 글(뷰를 거친 글)마다 `encode(text, add_special_tokens=False)` 의 길이 + 문서 구분 토큰 `doc_sep_id` 1 개. truncation·padding 은 끔(파일에 켜져 있었으면 census `tokenizer.disabled_in_file` 에 적음). 즉 `tokens_kept` 는 cpt 가 같은 입력으로 낼 binidx 의 `mix.tokens_total` 과 **같은 정의·같은 값**(시험 `test_census_equals_cpt_tokens`).
+
+### 14.3 census 의 꼴
+
+`census.json`(types `token_census`): `{format: "token-census-1", tokenizer{line, doc_sep_id, vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry{content_id, exclude_doc_units}, eos_per_doc, encode, sample}, inputs[{name, content_id, shards, sampled}], totals, by_input{<입력 이름>{…, by_source}}, by_source{<원천>}, events}`.
+
+- **한 칸**(totals·입력·원천) = `{docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept, chars_per_token, dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{…}}`. `docs_in = docs_kept + Σ dropped_by_reason`(표본이면 `docs_in` 은 표본 뒤 문서 수), `tokens_kept = tokens_text + docs_kept`(문서마다 EOS 하나), `chars_in` = **원본 정제 글자 수**(거름·뷰 이전 — 단계 2 의 글자 수와 맞대 보는 독립 자), `chars_kept` = 뷰를 거쳐 남은 글 글자 수, `chars_per_token = chars_kept / tokens_text`(**토큰이 0 이면 null — 0 이 아님**).
+- **입력 이름**(`by_input` 키) = 입력 산출물 이름(예 `law-clean`), **원천**(`by_source` 키) = 문서의 `source` 칸(한 입력에 원천이 여럿일 수 있음). 입력·원천별 합이 모두 totals 와 닫힘(`census.sums_closed`).
+- **`excluded_upstream_causes`**: `excluded_source` · `label:<labels.exclude_reason 값>` · `view:<뷰 원인>`. 뷰 원인은 한 문서에 여럿이 겹칠 때 `prepview.documents` 가 처음 정한 사유 하나로 셈: `reserved_duplicate` → `duplicate` → `eval_overlap` → `hygiene_fail` → `mask_tag` → `reserved_doc` → `surrogate_comparison` → `empty_view`(`census.VIEW_CAUSES` — prepview 는 derive 와 바이트 동일 사본이라 이 표를 시험이 지킴: `test_view_cause_order_matches_prepview`). 원인 합 = `dropped_by_reason.excluded_upstream`.
+- **`events`**: 표시 뷰가 센 사건 수(`prepview.diagnostics` 와 같은 뜻 — 고른 문서 전체, 구간만 줄인 `attribute:*`·`eval_passage`·`observed:*` 포함). 한 문서가 사건을 여럿 가질 수 있어 사유 합과 다름.
+- `shards.jsonl.zst`: 입력 순서 → 샤드 이름 순 한 줄씩(입력·샤드·셈 정수·`dropped`·`causes`·`by_source`·`events`, 표본이면 `selected`) — census 합의 근거이자 재셈의 단위.
+
+### 14.4 규모·병렬 — 입력 샤드 하나가 작업 하나
+
+전체 규모는 문서 9.3M·글자 311억(단계 2 완료 보고)이라 cpt 처럼 입력 하나를 메모리에 올릴 수 없음(`checks.dataset_items`·`text_family_problems` 는 입력을 통째로 읽음).
+
+- **일꾼**: 부모가 입력의 샤드(`documents/shard_*.jsonl.zst`)마다 작업을 만들어 일꾼 프로세스(fork — 토크나이저·registry·marks 를 물려받음)에 나눔. 일꾼은 샤드 하나를 읽고(표시 뷰는 그 샤드만 심볼릭 링크한 임시 디렉터리로 `prepview.documents` 를 부름) 거르고 토큰을 셈(`encode_batch_fast` — 배치 100만 자·2,048 문서 상한). 일꾼 수 = `num_workers`(0 = 자동 = min(물리 코어 56, 사용 가능 CPU, 작업 수)), 결과·산출물 바이트·실행 열쇠는 일꾼 수와 무관(`cache_ignore`; 합이 정수라 순서 무관 — 시험 `test_workers_do_not_change_the_bytes`). 부모가 죽으면 일꾼도 죽음(PR_SET_PDEATHSIG — 고아 없음).
+- **샤드 대역과 입력 단위 두 검사**: `prepview.documents` 는 입력 끝에서 「표시가 가리킨 문서가 입력에 다 있나」·「기록 단위 표시가 정제 문서 입력에 없나」를 보는데 샤드 하나만 읽는 일꾼에서는 틀리므로, 일꾼은 `get` 만 진짜 marks 에 위임하는 대역(`_ShardMarks`)을 넘겨 그 둘을 끄고 **부모가 입력 전체로 같은 두 검사를 함**(`_global_marks_checks`). 시험 `test_marks_entry_for_missing_doc_fails_globally`·`test_marks_record_entry_on_clean_input_fails`, 음성 대조 `test_mutant_without_global_marks_check_passes_silently`.
+- **입력 경계 재검사는 가볍게**: cpt precheck 의 `text_family_problems`(샤드를 통째로 메모리에 올려 문서마다 nfc·방언·속성 구간까지 봄)는 하지 않음 — 그 전수는 생산자(prep)의 postcheck 가 이미 함. count 는 manifest·타입·content_id·표본 여부·샤드 번호 빈칸·registry·tokenizer·marks 덮음·같은 보존 판·철회·권리를 시작 전에 보고(precheck), 문서 필수 칸(id·text·source·metadata)·샤드 안 id 순서는 일꾼이 읽으며, 샤드 경계를 넘는 id 순서는 부모가 봄(`input_invalid`).
+- **샤드 단위 디스크 기록·재개**: 작업이 끝날 때마다 `<output>/_partial/<키>/count/<입력>.s<샤드>.receipt.json` 에 그 샤드 줄을 씀. 일부러 죽였다 다시 돌리면 끝난 샤드는 건너뜀(`PMODEL_MIX_BREAK=crash_after_chunks:<n>` — n 개 샤드를 쓴 뒤 끝 코드 75, 시험 `test_crash_then_resume`).
+- **메모리**: 일꾼마다 샤드 하나의 문서와 토큰 객체(배치 100만 자 상한) + 물려받은 읽기 전용 객체. `mix.peak_rss_mb` 는 본 프로세스 + 일꾼의 **PSS 합 최댓값**(1 초 표집 — 일꾼형 단계의 메모리는 프로세스 나무 합으로 잼). 전체 규모의 시간·메모리는 **아직 안 잼** — 첫 표본 실행의 `mix.extrapolated_full`(고정 몫 + 비율 × 표본 시간, 메모리는 일꾼 수에 비례 `per_worker`)과 그 뒤 전체 실행의 실측으로 확인.
+
+### 14.5 표본 실행(`--limit N`)
+
+두 단계: ① 일꾼이 샤드마다 문서 id·표본 순위 앞 N 개를 돌려주면 부모가 입력별 전체 앞 N 을 고름(cpt 의 `take_sample` 과 같은 순위) ② 고른 문서가 든 샤드만 셈. `mix.sample{limit, units_in, units_taken}`, 표본 선택 id 는 샤드 줄의 `selected` 에 남아 사후 재셈이 같은 문서로 다시 셈. 외삽은 공통 §A3 판 2(`extrap.py` 그대로) — 메모리만 `memory_rule = per_worker`(표본이 쓴 일꾼 수 → 전체 실행이 쓸 일꾼 수 비례). `limit` 이 없는 실행은 표본 산출물을 입력으로 받지 않음(`inputs.not_sample`).
+
+### 14.6 measures
+
+공유(이름·뜻은 cpt 와 같음): `mix.tokens_total`(= census `totals.tokens_kept`) · `mix.sample` · `mix.extrapolated_full` · `mix.wall_seconds` · `mix.peak_rss_mb`(count 는 프로세스 나무 PSS 합) · `mix.test_knobs`. count 만: `mix.tokens_by_source{<원천>: 토큰}` · `mix.chars_per_token{total, by_source}`(토큰 0 이면 null) · `mix.count_ledger`(totals 칸 + `by_input`) · `mix.count_workers{workers, tasks}`(산출물 정체성 밖). measure 이름 목록의 정본은 tool.toml, 명령별 부분집합은 `checks.CPT_MEASURES`·`checks.COUNT_MEASURES`(시험 `test_measure_names_declared_in_tool_toml`).
+
+### 14.7 precheck · postcheck
+
+- precheck: 공통 §A5 + `inputs.registry_same`(corpus 의 parent registry = 이 실행의 registry) · `tokenizer.probes_match` · `rights.train_allowed`(corpus 마다) · `params.implemented` · `params.schema`(derived·blocklist 거부) · 가벼운 `inputs.boundary_recheck`(위 §14.4). `inputs.blocklist_norm`·`inputs.title_coverage` 는 cpt 전용.
+- postcheck: types `token_census` checks ∪ requires(`census.layout`·`census.shape`·`census.sums_closed`·`census.tokenizer_line`·`manifest.files_sha256`) + `mix.count_recount` + `mix.count_no_absolute_paths` + 공통 셋. `census.sums_closed` 는 샤드 줄 → 입력 → 합계 → 원천이 정수로 닫히고 칸마다 보존식·EOS 식이 맞고 measure 가 census 와 같음을 봄. **`mix.count_recount`(독립 재셈)**: ① 입력마다 고른 샤드(첫 샤드·해시 순 하나)를 일꾼이 쓴 `encode_batch_fast` 가 아닌 `encode_batch`(느린 경로)로 다시 세어 샤드 줄과 같음 ② 압축 크기 32 MiB 이하 입력은 통째로 cpt 의 입력 단위 길(`checks.dataset_items`)과 `encode_batch` 로 다시 세어 입력 칸(문서·글자·토큰·사유)과 같음 — 샤드 대역·일꾼·배치·집계와 무관한 길. 큰 입력은 ① 만이라 전체 규모의 보증은 합의 닫힘 + 샤드 재셈 + 부모의 입력 전체 검사.
+- 완성본 단독 재검사 `python -m pmodel_mix postcheck <디렉터리>` 와 `checks.postcheck` 는 manifest 의 type 이 `token_census` 이면 위 검사로 갈라짐.
+
+### 14.8 파라미터(판 4)
+
+`MixParams` 그대로(§4)에서 **count 가 쓰는 것**: `corpus`·`marks`·`registry`·`tokenizer`·`context_to_cpt`·`excluded_sources`·`exclude_surrogate`·`limit`·`num_workers`·`log_level`(`tier_filter`·`blend_rule` 은 구현 값만 — 뜻 없음). **쓰지 않는 것**: `derived`(주면 거부)·`blocklist`(주면 거부)·`title_answer_alert_share`. 바뀐 것은 `blocklist` 가 **선택**이 된 것 하나(cpt 는 precheck 가 여전히 필수로 확인 — 없으면 `input_missing`, 파라미터 값이 있으면 `model_dump` 가 그대로라 cpt 실행 열쇠 성분 불변).
+
+### 14.9 판 올림과 tool.toml 갱신(구현됨)
+
+- `contract_version` **3 → 4**, 코드 상수 `CONTRACT_VERSION` 도 같은 커밋. **`[compat] compatible_from = 3`**(D2-0271 장치): 이 판은 cpt 의 출력 규칙을 바꾸지 않음 — 거름·평문화·토큰화·파일 꼴·measures 는 그대로이고, 같은 합성 입력에 판 3 코드(커밋 aafa8e1)로 낸 bin·idx·blend.json·문서 목록의 sha256 이 지금 코드와 같음(골든 `tests/fixtures/census_cpt_golden.json`, 시험 `test_cpt_bytes_unchanged_by_count`). 그래서 이미 있는 tiny_mix 산출물이 코드 판만 달라 낡음으로 보이지 않음(spine 의 호환 판정 — `[compat]` 은 `contract_version`·`tool_version`·`source_digest` 만 빼고 params·입력·명령을 비교).
+- tool.toml: `commands = ["cpt", "count"]`, `derived`·`blocklist` 소비에 `commands = ["cpt"]`, `[[produces]]` binidx 에 `commands = ["cpt"]`, 새 `[[produces]]` token_census(role `census`, `commands = ["count"]`, postcheck 목록 위 §14.7), measures 이름 넷 추가, `[parameters]` 는 `toolspec --write` 로 재생성(`blocklist` 선택·`num_workers` 설명). `[precheck].items`·`[errors]` 는 새 이름 없음(`param_invalid`·`input_invalid` 재사용). types.toml: **`token_census` 신설**(checks 3·requires 2, 기존 타입 불변).
+- 바뀌지 않는 것: `cpt` 명령의 모든 규칙·`body_and_key` 성분(count 는 `command`·`role` 이 다른 본문 — `derived`·`blocklist` 키는 본문에서 뺌)·`_vendor` 사본·`extrap.py`·`prepview.py`(derive 와 바이트 동일).
+
+### 14.10 레시피에서 쓰는 법
+
+단계 `token_census`(`recipes/police/recipe.yaml`, 흐름 research): 모델마다 한 run(`each_model: {list: baseline.smoke_models, use: baseline}` — run 이름 = 등록부 이름의 `.`→`-`), 입력 = 교차 정제(`clean_cross`)와 **같은 정제 32 원천 목록**·`art://prep/clean-marks@approved`·`art://pbench/id-registry-study-v0@approved`·`art://ckpt/model-tokenizer@gate_passed`(그 모델의 갈래), config `qa.context_to_cpt`·`mix.excluded_sources`. 순서: `pmodel run token_census --run <모델> --limit 1000`(표본 — 시간·메모리 외삽 확인) → `pmodel run token_census --run <모델>`(전체). 정제 목록과 marks 의 `inputs` 가 어긋나면 precheck(`marks.inputs_cover`)가 거름. 이 단계의 산출 `token-census.<모델>` 의 `totals.tokens_kept`·`by_source` 가 단계 2 완료 조건 「채널별 토큰」의 값(채널 = 원천의 묶음 — 묶는 표는 config `replay.channel_ratio` 쪽 몫이라 census 는 원천까지만).
+
+### 14.11 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+v1 대응: `dsm/pipeline/dsm_core/tokens.py`(마크업 제외 본문 토큰 `body_tokens`·`body_fertility` — s01·s02 게이트의 자) · `dsm/pipeline/stages/s06_assemble/run.py` 의 `_unit_tokenize`(문서마다 `add_special_tokens=False` + EOS).
+
+- **가져온 것(동작·사고 → 시험)**: ① 「자를 하나로」 — v1 은 s01·s02 가 같은 자(`dsm_core/tokens.py`)를 써야 한다고 적었고, 갈라진 자로 잰 값은 갈라진 줄 모르고 게이트를 통과함. v2 의 count 는 cpt 와 **같은 거름 함수**를 부르고, 같음을 시험(`test_census_equals_cpt_tokens`·`test_census_equals_dataset_items`)과 사후 재셈이 지킴. ② 「재는 양이 조각 크기에 달리면 안 됨」 — v1 `strip_markup` 의 정규식이 조각 경계를 넘어 다음 문서까지 삼켜 조각 500 으로 재면 본문 982,790 자(1.2%)가 사라졌음. v2 는 샤드·일꾼 수가 달라도 같은 값임을 바이트 단위로 시험(`test_workers_do_not_change_the_bytes`)하고 `chars_in` 을 시험이 만든 글자 수 합과 맞대는 독립 자로 둠. ③ 문서 끝 EOS 포함(`tokens_kept` 정의).
+- **버린 것**: ① v1 은 마크업을 걷어낸 **본문 토큰**(표시 제외)을 게이트 값으로 삼았고 마크업 포함 토큰은 기록만 했음 — v2 는 학습이 실제로 보는 글(방언 v1 마크다운 포함)의 토큰을 셈(정의가 다름: 단계 2 의 글자 수 311.1억 자와는 표 정규화·구간 제거로 글자가 달라질 수 있어, `chars_in`(원본 정제 글자)을 그 자리에서 맞대 봄). ② v1 의 글자 × 상수 환산(예산 추정)은 버림 — 실제 토큰화만.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

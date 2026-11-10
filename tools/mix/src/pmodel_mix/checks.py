@@ -38,6 +38,7 @@ from .typechecks import (
     Problems,
     blocklist_problems,
     registry_problems,
+    shard_layout,
     text_family_problems,
     tokenizer_problems,
     training_problems,
@@ -45,6 +46,24 @@ from .typechecks import (
 
 ROLE = "binidx"
 OUT_TYPE = "binidx"
+CPT = "cpt"
+COUNT = "count"
+COUNT_ROLE = "census"
+COUNT_OUT_TYPE = "token_census"
+#: count 만 내는 measure(판 4, mix.md §14.6) — 나머지 이름은 cpt 와 같은 이름·뜻으로 둘 다 냄. 이름 목록의 정본은 tool.toml [measures].names
+COUNT_ONLY_MEASURES = frozenset(
+    {"mix.tokens_by_source", "mix.chars_per_token", "mix.count_ledger", "mix.count_workers"}
+)
+COUNT_SHARED_MEASURES = frozenset(
+    {
+        "mix.tokens_total",
+        "mix.sample",
+        "mix.extrapolated_full",
+        "mix.wall_seconds",
+        "mix.peak_rss_mb",
+        "mix.test_knobs",
+    }
+)
 TYPES = {
     "marks": "clean_marks",
     "corpus": "clean_text_jsonl",
@@ -57,6 +76,8 @@ TEXT_FAMILY = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl")
 BLEND_FORMAT = "megatron-mmidx-1"
 PHASE = "anneal"
 RETOKENIZE_N = 32
+CPT_MEASURES = frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES
+COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
 @dataclass
@@ -197,7 +218,8 @@ def parent_registry_units(out: Path, m: Mapping[str, Any]) -> list[dict[str, Any
     return None
 
 
-def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding]) -> Ctx:
+def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding], *, command: str = CPT) -> Ctx:
+    """`command` = cpt(기본 — derived·blocklist 를 받음) | count(판 4 §14 — corpus·registry·tokenizer·marks 만, derived·blocklist 는 거부)."""
     ctx = Ctx()
     for k in sorted(set(raw) & set(OUTDATED)):
         f.append(Finding("params.outdated", "param_invalid", f"없어진 키 {k!r} — {OUTDATED[k]}"))
@@ -218,7 +240,18 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding]) -> Ctx:
                 )
         f.sort(key=lambda x: x.error != "input_missing")
         return ctx
+    if command == CPT and p.blocklist is None:
+        f.append(Finding("inputs.manifest", "input_missing", "필수 입력 blocklist 이 없다"))
+        return ctx
     ctx.params = p
+    if command == COUNT and (p.derived or p.blocklist is not None):
+        f.append(
+            Finding(
+                "params.schema",
+                "param_invalid",
+                "count 는 derived·blocklist 를 받지 않음(원문 코퍼스의 토큰만 셈 — 과제·차단목록은 cpt 의 입력, mix.md §14.1)",
+            )
+        )
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
             f.append(
@@ -228,11 +261,13 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding]) -> Ctx:
                     f"{k} = {getattr(p, k)!r} 은 이 판에서 구현되지 않았습니다(구현된 값: {allowed})",
                 )
             )
-    for role in ("corpus", "derived"):
+    for role in ("corpus", "derived") if command == CPT else ("corpus",):
         for i, ref in enumerate(getattr(p, role)):
             if (x := _load(out, role, i, ref, f)) is not None:
                 ctx.inputs.append(x)
-    for role in ("registry", "blocklist", "tokenizer"):
+    for role in (
+        ("registry", "blocklist", "tokenizer") if command == CPT else ("registry", "tokenizer")
+    ):
         if (x := _load(out, role, None, getattr(p, role), f)) is not None:
             ctx.inputs.append(x)
     if p.marks is not None and (x := _load(out, "marks", None, p.marks, f)) is not None:
@@ -259,9 +294,79 @@ def _sample_problem(m: Mapping[str, Any], d: Path, *, consumer_is_sample: bool) 
     )
 
 
+def _tokenizer_findings(ctx: Ctx, f: list[Finding]) -> None:
+    """tokenizer 입력의 경계(`tokenizer.*`)·`tokenizer.probes_match`·doc_sep_id — cpt 와 count 가 같은 줄을 부름."""
+    tk = ctx.one("tokenizer")
+    ctx.tok_dir = tk.dir / "tokenizer"
+    ctx.tokenizer_line = tk.manifest.get("tokenizer_line")
+    probs, ctx.audit = tokenizer_problems(tk.dir, ctx.tokenizer_line, tokline)
+    tok_findings = [
+        Finding("inputs.boundary_recheck", "input_invalid", f"tokenizer {n}: {m}") for n, m in probs
+    ]
+    pm: list[str] = []
+    if ctx.audit is not None:
+        try:
+            pm = tokline.probes_match_problems(ctx.tok_dir, ctx.audit)
+        except ImportError as e:
+            pm = [f"tokenizer.probes_match: tokenizers 라이브러리를 불러오지 못함 — {e}"]
+        except (OSError, ValueError, Exception) as e:  # noqa: BLE001 — 파일 꼴이 깨져도 판 대조 실패로 보고
+            pm = [f"tokenizer.probes_match: 토크나이저를 읽지 못함 — {e}"]
+        f += [Finding("tokenizer.probes_match", "edges_tokenizer_mismatch", m) for m in pm]
+    if (
+        pm
+    ):  # probe 인코딩이 다르면 line 재계산도 함께 어긋남 — 원인 하나(라이브러리 판)로 보고(MX-06)
+        tok_findings = [
+            x
+            for x in tok_findings
+            if not (
+                "tokenizer.line_recomputes" in x.message
+                and ("probe" in x.message or "다시 계산한 line" in x.message)
+            )
+        ]
+    f += tok_findings
+    if ctx.audit is not None and not isinstance(ctx.audit.get("doc_sep_id"), int):
+        f.append(
+            Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                "tokenizer audit 의 doc_sep_id(문서 구분 토큰)가 정수가 아님 — ckpt 판이 doc_sep_id 를 적기 전 산출물이면 ckpt import 를 다시 돌립니다",
+            )
+        )
+
+
+def _output_findings(ctx: Ctx, f: list[Finding], out: Path, key_of: Any) -> None:
+    """`output.dir_writable`·`output.by_key`(같은 열쇠의 완성본 재사용) — cpt 와 count 가 같은 줄을 부름."""
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        probe = out / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
+        probe.mkdir()
+        probe.rmdir()
+    except OSError as e:
+        f.append(
+            Finding("output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없다: {e}")
+        )
+    if key_of is not None and not f:
+        ctx.key, ctx.body = key_of(ctx)
+        hit, _how = K.lookup(out, ctx.key, tool=TOOL, name=key_of.name)
+        if hit is not None:
+            vp = M.verify_dir(hit)
+            if vp:
+                f.append(
+                    Finding(
+                        "output.by_key",
+                        "artifact_check_failed",
+                        f"재사용하려던 완성본 {hit.name} 이 manifest 와 다르다: {vp[:3]}",
+                    )
+                )
+            else:
+                ctx.hit = hit
+
+
 def precheck(
-    raw_params: Mapping[str, Any], out: Path, *, key_of: Any = None
+    raw_params: Mapping[str, Any], out: Path, *, key_of: Any = None, command: str = CPT
 ) -> tuple[list[Finding], Ctx]:
+    if command == COUNT:
+        return precheck_count(raw_params, out, key_of=key_of)
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -323,42 +428,7 @@ def precheck(
                         "derive.titles 가 없음 — 제목을 싣지 않는 derive 판(판 1)이 만든 것이라 제목 열쇠가 걸리지 않음",
                     )
                 )
-    tk = ctx.one("tokenizer")
-    ctx.tok_dir = tk.dir / "tokenizer"
-    ctx.tokenizer_line = tk.manifest.get("tokenizer_line")
-    probs, ctx.audit = tokenizer_problems(tk.dir, ctx.tokenizer_line, tokline)
-    tok_findings = [
-        Finding("inputs.boundary_recheck", "input_invalid", f"tokenizer {n}: {m}") for n, m in probs
-    ]
-    pm: list[str] = []
-    if ctx.audit is not None:
-        try:
-            pm = tokline.probes_match_problems(ctx.tok_dir, ctx.audit)
-        except ImportError as e:
-            pm = [f"tokenizer.probes_match: tokenizers 라이브러리를 불러오지 못함 — {e}"]
-        except (OSError, ValueError, Exception) as e:  # noqa: BLE001 — 파일 꼴이 깨져도 판 대조 실패로 보고
-            pm = [f"tokenizer.probes_match: 토크나이저를 읽지 못함 — {e}"]
-        f += [Finding("tokenizer.probes_match", "edges_tokenizer_mismatch", m) for m in pm]
-    if (
-        pm
-    ):  # probe 인코딩이 다르면 line 재계산도 함께 어긋남 — 원인 하나(라이브러리 판)로 보고(MX-06)
-        tok_findings = [
-            x
-            for x in tok_findings
-            if not (
-                "tokenizer.line_recomputes" in x.message
-                and ("probe" in x.message or "다시 계산한 line" in x.message)
-            )
-        ]
-    f += tok_findings
-    if ctx.audit is not None and not isinstance(ctx.audit.get("doc_sep_id"), int):
-        f.append(
-            Finding(
-                "inputs.boundary_recheck",
-                "input_invalid",
-                "tokenizer audit 의 doc_sep_id(문서 구분 토큰)가 정수가 아님 — ckpt 판이 doc_sep_id 를 적기 전 산출물이면 ckpt import 를 다시 돌립니다",
-            )
-        )
+    _tokenizer_findings(ctx, f)
     for x in ctx.of("corpus"):
         cp = A.resolved_params(x.dir)
         tdir = A.art_dir(out, cp["text"]["path"]) if isinstance(cp.get("text"), Mapping) else None
@@ -410,34 +480,94 @@ def precheck(
                     f"{x.key}({x.name}): rights.train = deny",
                 )
             )
-    try:
-        out.mkdir(parents=True, exist_ok=True)
-        probe = out / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
-        probe.mkdir()
-        probe.rmdir()
-    except OSError as e:
+    _output_findings(ctx, f, out, key_of)
+    return f, ctx
+
+
+def precheck_count(
+    raw_params: Mapping[str, Any], out: Path, *, key_of: Any = None
+) -> tuple[list[Finding], Ctx]:
+    """`count`(판 4, mix.md §14.2)의 시작 전 전수 조사 — cpt 의 precheck 에서 과제·차단목록 몫을 뺀 것.
+
+    입력 경계는 **가벼운 재검사**: 입력 manifest·타입·content_id·표본 여부·샤드 번호 빈칸·registry·tokenizer·marks 덮음·같은 보존 판·철회·권리.
+    문서마다 보는 검사(`text_family_problems` — 샤드를 통째로 메모리에 올림)는 전체 규모(9.3M 문서)에서 못 하므로, 문서 필수 칸·id 순서는
+    일꾼이 샤드를 읽으며 확인(`census.shard_row` → 부모가 샤드 경계 순서까지 대조) — 문서 규칙 전수(nfc·방언·속성 구간)는 생산자 postcheck 가 이미 했음."""
+    f: list[Finding] = []
+    out = Path(out)
+    ctx = load_inputs(raw_params, out, f, command=COUNT)
+    p = ctx.params
+    if p is None:
+        return f, ctx
+    for x in ctx.inputs:
+        try:
+            why = _sample_problem(x.manifest, x.dir, consumer_is_sample=p.limit is not None)
+        except (M.ManifestError, OSError, ValueError, KeyError) as e:
+            why = f"표본 여부를 판정하지 못함 — {e}"
+        if why:
+            f.append(Finding("inputs.not_sample", "input_is_sample", f"{x.key}: {why}"))
+    if len(ctx.inputs) != len(p.corpus) + 2 + int(p.marks is not None):
+        return f, ctx
+    names = [x.name for x in ctx.of("corpus")]
+    for n in sorted({n for n in names if names.count(n) > 1 or not R.dataset_ok(n)}):
         f.append(
-            Finding("output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없다: {e}")
+            Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                f"입력 이름 {n!r} 가 겹치거나 [a-z0-9][a-z0-9_-]* 꼴이 아님(입력 산출물 이름 = census 의 입력 이름)",
+            )
         )
-    if key_of is not None and not f:
-        ctx.key, ctx.body = key_of(ctx)
-        hit, _how = K.lookup(out, ctx.key, tool=TOOL, name=key_of.name)
-        if hit is not None:
-            vp = M.verify_dir(hit)
-            if vp:
-                f.append(
-                    Finding(
-                        "output.by_key",
-                        "artifact_check_failed",
-                        f"재사용하려던 완성본 {hit.name} 이 manifest 와 다르다: {vp[:3]}",
-                    )
+    reg = ctx.one("registry")
+    probs, _head, ctx.reg_units = registry_problems(reg.dir)
+    f += [
+        Finding("inputs.boundary_recheck", "input_invalid", f"registry {n}: {m}") for n, m in probs
+    ]
+    _tokenizer_findings(ctx, f)
+    for x in ctx.of("corpus"):
+        for msg in shard_layout(x.dir, "documents", allow_sidecars=True):
+            f.append(
+                Finding(
+                    "inputs.boundary_recheck",
+                    "input_invalid",
+                    f"{x.key} layout.documents_shards: {msg}",
                 )
-            else:
-                ctx.hit = hit
+            )
+    want = reg.manifest["content_id"]
+    for x in ctx.of("corpus"):
+        regs = [
+            pp["content_id"]
+            for pp in x.manifest.get("parents") or []
+            if pp.get("role") == "registry"
+        ]
+        if regs != [want]:
+            f.append(
+                Finding(
+                    "inputs.registry_same",
+                    "input_invalid",
+                    f"{x.key}: parent registry {regs} ≠ 이 실행의 registry {want} — 정제가 같은 보존 판이어야 함",
+                )
+            )
+    for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
+        f.append(Finding("upstream.revoked", "upstream_revoked", msg))
+    for x in ctx.of("corpus"):
+        if (x.manifest.get("rights") or {}).get("train", "deny") == "deny":
+            f.append(
+                Finding(
+                    "rights.train_allowed",
+                    "rights_action_denied",
+                    f"{x.key}({x.name}): rights.train = deny",
+                )
+            )
+    _output_findings(ctx, f, out, key_of)
     return f, ctx
 
 
 # ───────────────────────────── 문서 흐름(실행·postcheck 공용) ─────────────────────────────
+
+
+def corpus_uses_view(ctx: Ctx) -> bool:
+    """정제 문서를 표시 뷰(`prepview.documents`)로 읽나 — marks 가 있거나 가상 값 비교 분기일 때. cpt 와 count 가 같은 판정을 씀."""
+    assert ctx.params is not None
+    return ctx.marks is not None or ctx.params.exclude_surrogate
 
 
 def dataset_items(
@@ -457,7 +587,7 @@ def dataset_items(
             r["id"]: R.corpus_drop(r, allowed, ctx.exclude_doc, excluded_sources=p.excluded_sources)
             for r in iter_shards(x.dir / sub)
         }
-        if x.role == "corpus" and (ctx.marks is not None or p.exclude_surrogate)
+        if x.role == "corpus" and corpus_uses_view(ctx)
         else {}
     )
     recs = (
@@ -470,7 +600,7 @@ def dataset_items(
                 exclude_surrogate=p.exclude_surrogate,
             )
         )
-        if x.role == "corpus" and (ctx.marks is not None or p.exclude_surrogate)
+        if x.role == "corpus" and corpus_uses_view(ctx)
         else list(iter_shards(x.dir / sub))
     )
     n_all = len(recs)
@@ -486,8 +616,13 @@ def dataset_items(
             out.append(
                 (
                     r["id"],
-                    original_reasons.get(r["id"])
-                    or R.corpus_drop(r, allowed, ex, excluded_sources=p.excluded_sources),
+                    R.corpus_reason(
+                        r,
+                        original_reasons.get(r["id"]),
+                        allowed,
+                        ex,
+                        excluded_sources=p.excluded_sources,
+                    ),
                     r["text"],
                     r["metadata"].get("doc_role", "corpus"),
                 )
@@ -576,6 +711,12 @@ def postcheck(
     out = Path(out) if out is not None else d.parents[2]
     probs: Problems = []
     mf = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
+    if (
+        mf is not None and mf.get("type") == COUNT_OUT_TYPE
+    ):  # 완성본 단독 재검사 — count 산출물은 census 의 사후 검사
+        from .census import postcheck as census_postcheck  # noqa: PLC0415 — census 가 이 모듈을 불러옴(순환 방지)
+
+        return census_postcheck(d, out=out, measures=measures, params_raw=params_raw, timing=timing)
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         rc = M.check_resolved_body(body)
@@ -586,11 +727,11 @@ def postcheck(
         return [("artifact.resolved_config", f"resolved_config 를 읽지 못함: {e}")]
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    if set(meas) != set(MEASURES_MEANING["names"]):
+    if set(meas) != CPT_MEASURES:
         probs.append(
             (
                 "artifact.measures_present",
-                f"measures 키 ≠ [measures].names: 빠짐 {sorted(set(MEASURES_MEANING['names']) - set(meas))}, 남음 {sorted(set(meas) - set(MEASURES_MEANING['names']))}",
+                f"measures 키 ≠ cpt 가 내는 [measures].names: 빠짐 {sorted(CPT_MEASURES - set(meas))}, 남음 {sorted(set(meas) - CPT_MEASURES)}",
             )
         )
     if mf is not None:

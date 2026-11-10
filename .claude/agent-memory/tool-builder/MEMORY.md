@@ -41,3 +41,4 @@
 - [project-ckpt-verdict-d2-0398-fixes.md](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kind 에 걸림·시험 재료 기본값 갱신·워크트리 시험 실행법
 - [project-ckpt-gemma4-adapter.md](project-ckpt-gemma4-adapter.md) — gemma4_unified 어댑터: 저장 버퍼가 종료 검사를 깸·워크트리 시험 실행법(uv 금지)·5.19 변환표
 - [project-prep-cross-parallel.md](project-prep-cross-parallel.md) — prep cross 병렬화: 풀 크기 첫 map 함정·112 스레드=56 코어 상한·golden 은 master 로 먼저·워크트리 원래 실패 시험·guard 제곱 비용
+- [project-mix-count-census.md](project-mix-count-census.md) — mix 판 4 count: prepview 샤드 단위 호출(symlink+_ShardMarks)·도구 고유 postcheck 이름 mix. 접두·cpt 불변 골든 해시·편집 사고(집계 머리말 중복)
