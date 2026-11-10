@@ -21,6 +21,10 @@ cache_ignore = ["log_level"]
 [run]
 protocol = 1
 
+[compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0417): 판 1 그대로 — 체크포인트 경계 검사의 기대 이름에 저장 버퍼를 더한 고침뿐(ckpt D2-0408 ③ 고침의 사본 반영).
+                                      #   저장 버퍼가 없는 구조(qwen3·qwen3_5)에서는 기대 집합이 같아 결과가 바뀌지 않음
+compatible_from = 1
+
 [source]
 include = ["tools/eval/src"]
 

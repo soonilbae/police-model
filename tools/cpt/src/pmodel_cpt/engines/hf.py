@@ -198,7 +198,13 @@ def expected_shapes(model_dir: Path) -> dict[str, list[int]]:
     cfg = transformers.AutoConfig.from_pretrained(str(model_dir))
     with torch.device("meta"):
         model = transformers.AutoModelForCausalLM.from_config(cfg)
-    return {n: list(p.shape) for n, p in model.named_parameters()}
+    # 저장되는 이름 = 매개변수(묶인 것은 한 번) + 저장되는 버퍼(예: 층별 스칼라 — state_dict 에만 있음). ckpt verify_hf 와 같은 기준(D2-0417)
+    shapes = {n: list(p.shape) for n, p in model.named_parameters()}
+    all_param_names = {n for n, _ in model.named_parameters(remove_duplicate=False)}
+    for n, t in model.state_dict().items():
+        if n not in all_param_names:
+            shapes[n] = list(t.shape)
+    return shapes
 
 
 def versions() -> dict[str, str]:
