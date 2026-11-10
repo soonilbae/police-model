@@ -219,7 +219,10 @@ def make_binidx(
     name: str = "binidx",
     blend_line: str | None = None,
     break_eos: bool = False,
+    bos_prefix: list[int] | None = None,
+    docs_without_prefix: bool = False,
 ) -> Path:
+    """`bos_prefix`(판 5 — 문서 머리 BOS 접두) 가 주어지면 blend.json 에 칸을 적고 문서마다 앞에 붙임(`docs_without_prefix` = 칸만 적고 문서에는 안 붙임 — 음성 대조)."""
     doc_ids = doc_ids or {
         ds: [f"{ds}:{i:04d}" for i in range(len(docs))] for ds, docs in datasets.items()
     }
@@ -230,6 +233,8 @@ def make_binidx(
         rows, dsl = [], []
         for ds, docs in datasets.items():
             docs = [list(d) for d in docs]
+            if bos_prefix and not docs_without_prefix:
+                docs = [[*bos_prefix, *d] for d in docs]
             if break_eos:
                 docs[0][-1] = 0
             flat = [t for d in docs for t in d]
@@ -264,6 +269,7 @@ def make_binidx(
                     "dtype": "int32",
                     "tokenizer_line": blend_line or tokenizer_line,
                     "doc_sep_id": eos,
+                    **({"bos_prefix_ids": bos_prefix} if bos_prefix is not None else {}),
                     "seq_len_hint": None,
                     "phase": "cpt",
                     "datasets": dsl,
@@ -408,6 +414,7 @@ def make_fake_checkpoint(
     eos: int = 257,
     name: str = "fake-init",
     params: int = 140_000,
+    meta_extra: dict[str, Any] | None = None,
 ) -> Path:
     """엔진 없이 시작 전 검사만 볼 때 쓰는 체크포인트 꼴(가중치는 머리만 있는 빈 safetensors — 엔진 대조는 하지 않음)."""
 
@@ -451,6 +458,7 @@ def make_fake_checkpoint(
                     "tokenizer_line": line,
                     "step": 0,
                     "tokens_seen": 0,
+                    **(meta_extra or {}),
                 }
             )
         )

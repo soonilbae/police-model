@@ -626,6 +626,12 @@ def test_cpt_bytes_unchanged_by_count(cw):
         if p.is_file()
         and (p.suffix in (".bin", ".idx") or p.name in ("blend.json", "docs.jsonl.zst"))
     }
+    # 판 5(D2-0419)가 blend.json 에 더한 `bos_prefix_ids`(빈 접두) 칸만 뺀 같은 직렬화의 해시가 판 3 의 것과 같음(나머지는 test_bos_prefix.py 가 판 4 골든으로 지킴)
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    assert blend.pop("bos_prefix_ids") == []
+    got["blend.json"] = hashlib.sha256(
+        (json.dumps(blend, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+    ).hexdigest()
     assert got == gold["files"]
 
 
@@ -701,7 +707,7 @@ def _mutant(tmp_path: Path, edits: dict[str, list[tuple[str, str]]], name: str) 
             {
                 "census.py": [
                     (
-                        '"tokens_kept": t["tokens_text"] + t["docs_kept"],',
+                        '"tokens_kept": t["tokens_text"] + t["docs_kept"] * per_doc,',
                         '"tokens_kept": t["tokens_text"],',
                     )
                 ]

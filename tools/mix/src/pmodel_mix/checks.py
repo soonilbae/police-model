@@ -114,6 +114,8 @@ class Ctx:
     audit: dict[str, Any] | None = None
     tok_dir: Path | None = None
     tokenizer_line: str | None = None
+    # 문서 머리 BOS 접두(판 5, D2-0419) — tokenizer.json 에서 ckpt 와 같은 규칙으로(bos_prefix_ids)
+    bos_prefix: list[int] | None = None
     lineage: dict[str, dict[str, dict[str, Any]]] = field(
         default_factory=dict
     )  # derived 키 → 원천 문서 표
@@ -294,6 +296,15 @@ def _sample_problem(m: Mapping[str, Any], d: Path, *, consumer_is_sample: bool) 
     )
 
 
+def bos_prefix_ids(tok_dir: Path) -> list[int]:
+    """문서 머리 BOS 접두 — 토크나이저로 빈 문자열을 특수 토큰 포함으로 인코딩한 id 목록(ckpt 「BOS 규칙」과 같은 규칙, docs/tools/ckpt.md §12).
+    파일에서 읽은 그대로의 토크나이저로 잼(ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 같은 값이 나와야 cpt precheck `edges.bos_prefix` 가 통과). 모델 계열 분기 없음."""
+    from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(공통 §A8)
+
+    tok = Tokenizer.from_file(str(Path(tok_dir) / "tokenizer.json"))
+    return [int(i) for i in tok.encode("", add_special_tokens=True).ids]
+
+
 def _tokenizer_findings(ctx: Ctx, f: list[Finding]) -> None:
     """tokenizer 입력의 경계(`tokenizer.*`)·`tokenizer.probes_match`·doc_sep_id — cpt 와 count 가 같은 줄을 부름."""
     tk = ctx.one("tokenizer")
@@ -324,6 +335,17 @@ def _tokenizer_findings(ctx: Ctx, f: list[Finding]) -> None:
             )
         ]
     f += tok_findings
+    if ctx.audit is not None and not pm:
+        try:
+            ctx.bos_prefix = bos_prefix_ids(ctx.tok_dir)
+        except Exception as e:  # noqa: BLE001 — 파일 꼴이 깨져도 입력 결함으로 보고(tokenizers 는 Exception 만 던짐)
+            f.append(
+                Finding(
+                    "inputs.boundary_recheck",
+                    "input_invalid",
+                    f"tokenizer 에서 BOS 접두(빈 문자열의 특수 토큰 포함 인코딩)를 얻지 못함: {e}",
+                )
+            )
     if ctx.audit is not None and not isinstance(ctx.audit.get("doc_sep_id"), int):
         f.append(
             Finding(
@@ -762,6 +784,10 @@ def postcheck(
     tk = ctx.one("tokenizer")
     ctx.tok_dir = tk.dir / "tokenizer"
     ctx.audit = json.loads((tk.dir / "tokenizer-audit.json").read_text(encoding="utf-8"))
+    try:
+        ctx.bos_prefix = bos_prefix_ids(ctx.tok_dir)
+    except Exception as e:  # noqa: BLE001 — tokenizers 는 Exception 만 던짐
+        return [*probs, ("binidx.bos_prefixed", f"tokenizer 에서 BOS 접두를 얻지 못함: {e}")]
     for x in ctx.of("derived"):
         try:
             ctx.lineage[x.key] = lineage_docs(out, x.manifest, ctx.marks) or {}
@@ -801,6 +827,20 @@ def postcheck(
                 f"blend.doc_sep_id {blend.get('doc_sep_id')} ≠ audit.doc_sep_id {eos}",
             )
         )
+    # binidx.bos_prefixed(판 5) — blend 의 접두(칸이 없으면 빈 접두 — 판 4 이전 산출물)가 tokenizer 에서 얻은 접두와 같음
+    prefix = blend.get("bos_prefix_ids", [])
+    if (
+        not isinstance(prefix, list)
+        or any(type(i) is not int for i in prefix)
+        or prefix != ctx.bos_prefix
+    ):
+        probs.append(
+            (
+                "binidx.bos_prefixed",
+                f"blend.bos_prefix_ids {blend.get('bos_prefix_ids', '(칸 없음 = 빈 접두)')!r} ≠ 입력 tokenizer 의 접두 {ctx.bos_prefix}",
+            )
+        )
+        prefix = list(ctx.bos_prefix)
     dsets = blend.get("datasets") or []
     expected_names = [x.name for x in [*ctx.of("corpus"), *ctx.of("derived")]]
     if [ds.get("name") for ds in dsets] != expected_names:
@@ -873,6 +913,19 @@ def postcheck(
                 bad += 1
         if bad:
             probs.append(("binidx.eos_terminated", f"{name}: EOS 로 끝나지 않는 문서 {bad}"))
+        head = B.tokens_bytes(prefix)
+        bad_head = sum(
+            1
+            for i, v in enumerate(ln)
+            if v < len(prefix) + 1 or data[ptr[i] : ptr[i] + len(head)] != head
+        )
+        if bad_head:
+            probs.append(
+                (
+                    "binidx.bos_prefixed",
+                    f"{name}: BOS 접두 {prefix} 로 시작하지 않는 문서 {bad_head}",
+                )
+            )
     tot = sum(int(ds.get("tokens") or 0) for ds in dsets)
     for ds in dsets:
         w = (int(ds.get("tokens") or 0) / tot) if tot else 0.0
@@ -1026,6 +1079,7 @@ def retokenize_problems(
     assert ctx.tok_dir is not None and ctx.audit is not None
     tok = Tokenizer.from_file(str(ctx.tok_dir / "tokenizer.json"))
     eos = int(ctx.audit["doc_sep_id"])
+    prefix = list(ctx.bos_prefix or [])
     probs: Problems = []
     for ds in dsets:
         name = str(ds.get("name"))
@@ -1050,7 +1104,7 @@ def retokenize_problems(
             if i not in texts:  # bin 에 문서가 더 있음 — 멈추지 않고 보고
                 bad.append(i)
                 continue
-            want = tok.encode(texts[i], add_special_tokens=False).ids + [eos]
+            want = B.doc_tokens(prefix, tok.encode(texts[i], add_special_tokens=False).ids, eos)
             got = B.read_tokens(
                 d / f"{ds['path']}.bin", idx["pointers"][i] // B.ITEMSIZE, idx["lengths"][i]
             )

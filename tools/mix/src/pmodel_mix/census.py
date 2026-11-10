@@ -37,6 +37,7 @@ import zstandard
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
+from . import binidx as B
 from . import partial as P
 from . import prepview as V
 from . import rules as R
@@ -109,15 +110,16 @@ def add_tally(dst: dict[str, Any], src: Mapping[str, Any]) -> None:
         dst["causes"][k] = dst["causes"].get(k, 0) + v
 
 
-def finish_tally(t: Mapping[str, Any]) -> dict[str, Any]:
-    """census 에 쓰는 한 칸: 셈 정수 + 파생(tokens_kept = EOS 포함, chars_per_token — 토큰이 0 이면 null)."""
+def finish_tally(t: Mapping[str, Any], per_doc: int = 1) -> dict[str, Any]:
+    """census 에 쓰는 한 칸: 셈 정수 + 파생(tokens_kept = tokens_text + 문서마다 `per_doc`(= BOS 접두 길이 + EOS 하나 — 판 5),
+    chars_per_token — 토큰이 0 이면 null)."""
     return {
         "docs_in": t["docs_in"],
         "docs_kept": t["docs_kept"],
         "chars_in": t["chars_in"],
         "chars_kept": t["chars_kept"],
         "tokens_text": t["tokens_text"],
-        "tokens_kept": t["tokens_text"] + t["docs_kept"],
+        "tokens_kept": t["tokens_text"] + t["docs_kept"] * per_doc,
         "chars_per_token": round(t["chars_kept"] / t["tokens_text"], 4)
         if t["tokens_text"]
         else None,
@@ -526,7 +528,7 @@ class TreeRss:
 
 
 def aggregate(
-    inputs: list[checks.Input], rows: list[dict[str, Any]]
+    inputs: list[checks.Input], rows: list[dict[str, Any]], per_doc: int = 1
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, int]]:
     """샤드 줄 → (by_input, by_source, totals, events). 합은 정수라 줄 순서와 무관."""
     by_input: dict[str, dict[str, Any]] = {}
@@ -544,13 +546,15 @@ def aggregate(
             add_tally(by_src.setdefault(s, new_tally()), t)
     for x in inputs:
         by_input[x.name] = {
-            **finish_tally(tallies[x.name]),
-            "by_source": {s: finish_tally(t) for s, t in sorted(per_in_src[x.name].items())},
+            **finish_tally(tallies[x.name], per_doc),
+            "by_source": {
+                s: finish_tally(t, per_doc) for s, t in sorted(per_in_src[x.name].items())
+            },
         }
     return (
         by_input,
-        {s: finish_tally(t) for s, t in sorted(by_src.items())},
-        finish_tally(total),
+        {s: finish_tally(t, per_doc) for s, t in sorted(by_src.items())},
+        finish_tally(total, per_doc),
         dict(sorted(events.items())),
     )
 
@@ -670,6 +674,9 @@ def run_count(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     tok, tok_was = load_tokenizer(ctx.tok_dir)  # type: ignore[arg-type]
     fixed_a, fixed_rss = round(time.monotonic() - t0, 3), extrap.rss_now_mb()
     eos = int(ctx.audit["doc_sep_id"])
+    prefix = list(
+        ctx.bos_prefix or []
+    )  # 문서 머리 BOS 접두(판 5, D2-0419) — 문서마다 접두 + 본문 + EOS 가 cpt 의 binidx 문서
     inputs = ctx.of("corpus")
     shards = [shard_files(x.dir, "documents") for x in inputs]
     _set_state(ctx, tok, shards)
@@ -771,7 +778,7 @@ def run_count(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             sample_in += n
             sample_taken += n
     peak_tree = tree.stop()
-    by_input, by_source, totals, events = aggregate(inputs, rows)
+    by_input, by_source, totals, events = aggregate(inputs, rows, B.extra_per_doc(prefix))
     row_out = [
         {k: v for k, v in r.items() if k not in ("first_id", "last_id", "marked_seen")}
         for r in sorted(rows, key=lambda r: (_input_pos(inputs, r["input"]), r["shard"]))
@@ -782,6 +789,7 @@ def run_count(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "tokenizer": {
             "line": ctx.tokenizer_line,
             "doc_sep_id": eos,
+            "bos_prefix_ids": prefix,
             "vocab_size": ctx.audit.get("vocab_size"),
             "disabled_in_file": sorted(k for k, v in tok_was.items() if v),
         },
@@ -944,7 +952,7 @@ def count_meaning() -> dict[str, Any]:
 _INT_KEYS = ("docs_in", "docs_kept", "chars_in", "chars_kept", "tokens_text", "tokens_kept")
 
 
-def _entry_problems(where: str, e: Any) -> list[str]:
+def _entry_problems(where: str, e: Any, per_doc: int = 1) -> list[str]:
     """census 한 칸의 꼴·닫힘 — 정수 여섯·dropped_by_reason 닫힌 목록·보존식·파생 값."""
     if not isinstance(e, Mapping):
         return [f"{where}: 객체가 아님"]
@@ -963,8 +971,10 @@ def _entry_problems(where: str, e: Any) -> list[str]:
         probs.append(
             f"{where}: docs_in {e['docs_in']} ≠ docs_kept {e['docs_kept']} + Σ dropped {sum(d.values())}"
         )
-    if e["tokens_kept"] != e["tokens_text"] + e["docs_kept"]:
-        probs.append(f"{where}: tokens_kept ≠ tokens_text + docs_kept(문서마다 EOS 하나)")
+    if e["tokens_kept"] != e["tokens_text"] + e["docs_kept"] * per_doc:
+        probs.append(
+            f"{where}: tokens_kept ≠ tokens_text + docs_kept × {per_doc}(문서마다 BOS 접두 {per_doc - 1}개 + EOS 하나)"
+        )
     if e["chars_kept"] > e["chars_in"]:
         probs.append(f"{where}: chars_kept {e['chars_kept']} > chars_in {e['chars_in']}")
     if sum(e["excluded_upstream_causes"].values()) != d["excluded_upstream"]:
@@ -1003,18 +1013,20 @@ def _same_sums(where: str, e: Mapping[str, Any], want: Mapping[str, Any]) -> lis
     ]
 
 
-def _closure_problems(census: Mapping[str, Any], rows: list[dict[str, Any]]) -> list[str]:
+def _closure_problems(
+    census: Mapping[str, Any], rows: list[dict[str, Any]], per_doc: int = 1
+) -> list[str]:
     """census.sums_closed — 샤드 줄 → 입력 → 합계, 입력의 원천 칸 → 입력, 원천 → 합계가 모두 닫힘(독립 합산)."""
     probs: list[str] = []
     bi, bs, tot = census["by_input"], census["by_source"], census["totals"]
     for n, e in bi.items():
-        probs += _entry_problems(f"by_input.{n}", e)
+        probs += _entry_problems(f"by_input.{n}", e, per_doc)
         srcs = e.get("by_source")
         if not isinstance(srcs, Mapping):
             probs.append(f"by_input.{n}.by_source 가 객체가 아님")
             continue
         for s, v in srcs.items():
-            probs += _entry_problems(f"by_input.{n}.by_source.{s}", v)
+            probs += _entry_problems(f"by_input.{n}.by_source.{s}", v, per_doc)
         if all(isinstance(v, Mapping) and set(v) >= {*_INT_KEYS} for v in srcs.values()):
             probs += _same_sums(f"by_input.{n}", e, _sum_entries(list(srcs.values())))
         mine = [r for r in rows if r.get("input") == n]
@@ -1027,11 +1039,11 @@ def _closure_problems(census: Mapping[str, Any], rows: list[dict[str, Any]]) -> 
                 sorted(_merge_counts(r["causes"] for r in mine).items())
             ),
         }
-        want["tokens_kept"] = want["tokens_text"] + want["docs_kept"]
+        want["tokens_kept"] = want["tokens_text"] + want["docs_kept"] * per_doc
         probs += _same_sums(f"by_input.{n} ↔ shards", e, want)
-    probs += _entry_problems("totals", tot)
+    probs += _entry_problems("totals", tot, per_doc)
     for s, v in bs.items():
-        probs += _entry_problems(f"by_source.{s}", v)
+        probs += _entry_problems(f"by_source.{s}", v, per_doc)
     if all(isinstance(e, Mapping) and set(e) >= {*_INT_KEYS} for e in bi.values()):
         probs += _same_sums("totals ↔ by_input", tot, _sum_entries(list(bi.values())))
     if all(isinstance(e, Mapping) and set(e) >= {*_INT_KEYS} for e in bs.values()):
@@ -1241,7 +1253,13 @@ def postcheck(
         if "dropped" not in r or "by_source" not in r or any(k not in r for k in _TALLY_INTS):
             probs.append(("census.shape", f"샤드 줄에 빠진 키: {r.get('input')} {r.get('shard')}"))
             return probs
-    probs += [("census.sums_closed", x) for x in _closure_problems(census, rows)]
+    ctx.tok_dir = ctx.one("tokenizer").dir / "tokenizer"
+    try:  # 접두는 census 가 적은 값이 아니라 입력 tokenizer 에서 다시 얻음(독립 자 — tokens_kept 의 문서당 몫)
+        ctx.bos_prefix = checks.bos_prefix_ids(ctx.tok_dir)
+    except Exception as e:  # noqa: BLE001 — tokenizers 는 Exception 만 던짐
+        return [*probs, ("census.tokenizer_line", f"tokenizer 에서 BOS 접두를 얻지 못함: {e}")]
+    per_doc = B.extra_per_doc(ctx.bos_prefix)
+    probs += [("census.sums_closed", x) for x in _closure_problems(census, rows, per_doc)]
     # 계보·measure 와 맞음
     line = ctx.one("tokenizer").manifest.get("tokenizer_line")
     audit = json.loads(
@@ -1260,6 +1278,13 @@ def postcheck(
             (
                 "census.tokenizer_line",
                 f"census·manifest 의 tokenizer line·doc_sep_id ≠ 입력 tokenizer 의 {line}·{audit.get('doc_sep_id')}",
+            )
+        )
+    if tk.get("bos_prefix_ids", []) != ctx.bos_prefix:  # 칸이 없으면 빈 접두(판 4 이전 산출물)
+        probs.append(
+            (
+                "census.tokenizer_line",
+                f"census 의 bos_prefix_ids {tk.get('bos_prefix_ids', '(칸 없음 = 빈 접두)')!r} ≠ 입력 tokenizer 의 접두 {ctx.bos_prefix}",
             )
         )
     tot = census["totals"]

@@ -20,7 +20,7 @@ import mix_fixture as X
 from pmodel_core import manifest as mf
 from pmodel_mix import textcheck
 from pmodel_mix.shards import write_sharded
-from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
+from tokenizers import Tokenizer, decoders, models, pre_tokenizers, processors, trainers
 
 REPO = X.REPO
 MIX_SRC = X.MIX_SRC
@@ -69,14 +69,17 @@ def make_doc(
     }
 
 
-def tiny_tokenizer_dir(dest: Path) -> Path:
-    """작은 바이트 수준 BPE 를 학습해 tokenizer.json·tokenizer_config.json 을 씀(문서 구분 토큰 <|endoftext|> 포함)."""
+def tiny_tokenizer_dir(dest: Path, *, bos: bool = False) -> Path:
+    """작은 바이트 수준 BPE 를 학습해 tokenizer.json·tokenizer_config.json 을 씀(문서 구분 토큰 <|endoftext|> 포함).
+
+    `bos=True`(판 5 시험) = BOS 를 후처리기(TemplateProcessing)로 붙이는 토크나이저 — 특수 토큰 포함 인코딩이 `[<|bos|> id]` 를 앞에 붙임
+    (Gemma 꼴, 빈 문자열의 특수 토큰 포함 인코딩 = 접두 `[bos_id]`). 기본(False)은 후처리기 없음(Qwen 꼴 — 접두 `[]`)이고 판 4 와 바이트 같은 파일."""
     tok = Tokenizer(models.BPE())
     tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
     tok.decoder = decoders.ByteLevel()
     trainer = trainers.BpeTrainer(
         vocab_size=420,
-        special_tokens=["<|endoftext|>", "<|pad|>"],
+        special_tokens=["<|endoftext|>", "<|pad|>", *(["<|bos|>"] if bos else [])],
         initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
         show_progress=False,
     )
@@ -86,6 +89,10 @@ def tiny_tokenizer_dir(dest: Path) -> Path:
         "[alpha:0001] [beta:0002] 경찰 순찰 기록",
     ]
     tok.train_from_iterator(corpus, trainer)
+    if bos:
+        tok.post_processor = processors.TemplateProcessing(
+            single="<|bos|> $A", special_tokens=[("<|bos|>", tok.token_to_id("<|bos|>"))]
+        )
     dest.mkdir(parents=True, exist_ok=True)
     tok.save(str(dest / "tokenizer.json"))
     (dest / "tokenizer_config.json").write_text(
@@ -303,11 +310,13 @@ def make_marks(
 class World:
     """합성 입력 한 벌. 속성 문서·표시는 `oracle()` 의 정답표와 짝."""
 
-    def __init__(self, root: Path, *, marks: bool = True, clean_version: int = 1) -> None:
+    def __init__(
+        self, root: Path, *, marks: bool = True, clean_version: int = 1, bos: bool = False
+    ) -> None:
         self.root = root
         self.out = root / "out"
         self.out.mkdir(parents=True)
-        self.snap = tiny_tokenizer_dir(root / "snap")
+        self.snap = tiny_tokenizer_dir(root / "snap", bos=bos)
         self.tok_art = X.make_tokenizer_line(self.out, self.snap, name="census-tokenizer")
         self.tok_art_bad = None
         self.reg = make_registry(self.out, [("alpha", "alpha:0004")])

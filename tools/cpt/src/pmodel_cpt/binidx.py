@@ -100,6 +100,14 @@ def _datasets(d: Path) -> tuple[dict[str, Any], list[str]]:
     return blend, probs
 
 
+def bos_prefix(blend: dict[str, Any]) -> list[int] | None:
+    """blend.json `bos_prefix_ids`(문서 머리 BOS 접두 — mix 판 5, D2-0419). 칸이 없으면 빈 접두(판 4 이전 산출물). 꼴이 틀리면 None."""
+    v = blend.get("bos_prefix_ids", [])
+    if not isinstance(v, list) or any(type(i) is not int or i < 0 for i in v):
+        return None
+    return list(v)
+
+
 def _prefix(ds: dict[str, Any]) -> str:
     """datasets[].path = Megatron 접두(`data/<이름>`) — 확장자를 붙여 적었어도 접두로 읽는다."""
     p = str(ds.get("path", ""))
@@ -137,6 +145,13 @@ def boundary_problems(
         probs.append("binidx.layout: docs.jsonl.zst 없음")
     if probs:
         return probs
+    # binidx.bos_prefixed — 접두 칸의 꼴(시작 체크포인트와의 대조는 precheck edges.bos_prefix)
+    pfx = bos_prefix(blend)
+    if pfx is None:
+        probs.append(
+            f"binidx.bos_prefixed: blend.bos_prefix_ids 가 음이 아닌 정수 목록이 아님: {blend.get('bos_prefix_ids')!r}"
+        )
+        pfx = []
     # binidx.index_consistent · eos_terminated
     eos = blend.get("doc_sep_id")  # 문서 끝 = 문서 구분 토큰(대화 끝 eos 와 따로 — D2-0189 ⑩)
     lens: dict[str, list[int]] = {}
@@ -180,6 +195,16 @@ def boundary_problems(
         if bad:
             probs.append(
                 f"binidx.eos_terminated: {name} 문서 {len(bad)}개가 EOS({eos})로 끝나지 않음(첫째 index {bad[0]})"
+            )
+        k = len(pfx)
+        bad_head = [
+            i
+            for i, (pt, n) in enumerate(zip(ix.pointers, ix.lengths, strict=True))
+            if n < k + 1 or list(toks[pt // item : pt // item + k]) != pfx
+        ]
+        if bad_head:
+            probs.append(
+                f"binidx.bos_prefixed: {name} 문서 {len(bad_head)}개가 BOS 접두 {pfx} 로 시작하지 않음(첫째 index {bad_head[0]})"
             )
     # binidx.docs_listed · doc_role_allowed
     try:

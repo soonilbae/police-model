@@ -273,6 +273,21 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"학습 데이터의 문서 구분 토큰 id {blend.get('doc_sep_id')} ≠ init 토크나이저 audit 의 doc_sep_id "
             f"{init_audit.get('doc_sep_id')}",
         )
+    # edges.bos_prefix — blend.json 의 문서 머리 BOS 접두 = 시작 체크포인트 checkpoint.json `bos.prefix_ids`(D2-0419).
+    #   칸이 없으면 빈 접두(blend 는 판 4 이전, checkpoint 는 ckpt 가 bos 를 적기 전 산출물)
+    try:
+        ck_bos = (_json(plan.init_dir / "checkpoint.json")).get("bos")
+    except (OSError, ValueError):
+        ck_bos = None
+    ck_prefix = ck_bos.get("prefix_ids", []) if isinstance(ck_bos, dict) else []
+    data_prefix = BX.bos_prefix(blend)
+    if data_prefix is None or data_prefix != ck_prefix:
+        plan.fail(
+            "edges.bos_prefix",
+            "edges_tokenizer_mismatch",
+            f"학습 데이터의 문서 머리 BOS 접두 {blend.get('bos_prefix_ids', '(칸 없음 = 빈 접두)')!r} ≠ "
+            f"init 체크포인트 checkpoint.json bos.prefix_ids {ck_prefix!r}",
+        )
     # edges.seq_len
     try:
         cfg = _json(plan.init_dir / "model" / "config.json")
@@ -503,6 +518,30 @@ def trace_matches_problems(final: Path, trace: Path) -> list[str]:
     return []
 
 
+#: init 의 checkpoint.json 에서 cpt 산출 checkpoint.json 으로 값 그대로 이어 싣는 칸(ckpt.md §12.1·D2-0419). source·text_body·roundtrip 은 반입 때의 출처·측정이라 학습한 가중치에는 낡은 주장이 되어 잇지 않음(init.from_content_id 가 계보)
+INHERITED_KEYS = ("declaration", "bos")
+
+
+def inherited_of(init_meta: dict[str, Any]) -> dict[str, Any]:
+    """init checkpoint.json 에서 산출 checkpoint.json 으로 이어 싣는 칸(init 에 없는 칸은 만들지 않음)."""
+    return {k: init_meta[k] for k in INHERITED_KEYS if k in init_meta}
+
+
+def inherited_problems(final: Path, init_dir: Path) -> list[str]:
+    """cpt.declaration_inherited — cpt 산출 checkpoint.json 의 declaration·bos 가 init 의 값과 같음(init 에 없으면 산출에도 없음)."""
+    try:
+        got, want = _json(final / "checkpoint.json"), _json(init_dir / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        return [f"cpt.declaration_inherited: checkpoint.json 을 읽지 못함 — {e}"]
+    probs = []
+    for k in INHERITED_KEYS:
+        if got.get(k, "(없음)") != want.get(k, "(없음)"):
+            probs.append(
+                f"cpt.declaration_inherited: {k} 가 init 과 다름 — 산출 {got.get(k, '(없음)')!r} ≠ init {want.get(k, '(없음)')!r}"
+            )
+    return probs
+
+
 def _sibling_trace(final: Path) -> Path | None:
     """단독 재검사: 같은 parents·같은 params 로 만든 train_trace 산출물(같은 실행의 짝)."""
     out = final.parents[2]
@@ -525,6 +564,7 @@ def postcheck(
     manifest_line: str | None = None,
     trace_dir: Path | None = None,
     train_dir: Path | None = None,
+    init_dir: Path | None = None,
 ) -> list[str]:
     """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
     art = Path(art)
@@ -551,6 +591,13 @@ def postcheck(
                 )
         except (OSError, ValueError):
             pass
+        idir = init_dir or _find_dir(root, params.init.content_id)
+        if idir is None:
+            probs.append(
+                "cpt.declaration_inherited: 입력 init 체크포인트를 출력 루트에서 찾지 못함"
+            )
+        else:
+            probs += inherited_problems(art, idir)
         td = trace_dir or _sibling_trace(art)
         if td is None:
             probs.append("cpt.trace_matches: 짝 train_trace 산출물을 찾지 못함")

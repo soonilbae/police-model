@@ -43,6 +43,8 @@
 #   새 키는 소비자(cpt 선언 이어받기·eval 렌더)가 그 키를 읽는 판에서 요구를 더한다. 이 시점에 chat_line 산출물은 없음(㉠ output/*/*/*/manifest.json 의 chat_line 모두 null).
 #   chat_line 값이 달라지는 것은 ckpt 가 처음 chat_line 을 내는 판(판 3)부터다 — 그 도구가 자기 contract_version 을 올림.
 # - 2026-11-10(D2-0416 — docs/tools/mix.md §14): 새 타입 token_census(mix 계약 판 4 `count` 가 냄 — 읽기만 하는 토큰 census). 영향: 기존 산출물 무효 아님 — 새 타입만 더함, 기존 타입의 checks·requires 는 하나도 안 바뀜.
+# - 2026-11-10(D2-0419 — docs/tools/mix.md 판 5): binidx 에 blend.json `bos_prefix_ids`(문서 머리 BOS 접두) 와 요구 `binidx.bos_prefixed`, token_census 의 census.json `tokenizer.bos_prefix_ids`·tokens_kept 정의(문서마다 접두 길이 + EOS).
+#   영향: mix 계약 판 4 → 5, cpt 계약 판 1 → 2(precheck `edges.bos_prefix`). 칸이 없는 옛 산출물은 빈 접두로 읽어 그 칸의 검사를 통과(접두가 빈 토크나이저의 옛 산출물은 무효 아님 — 접두가 비지 않은 토크나이저의 옛 산출물은 입력 토크나이저의 접두와 달라 `binidx.bos_prefixed` 에서 걸림).
 
 schema_version = 1
 offset_unit = "codepoint"
@@ -568,7 +570,7 @@ status = "v1-draft"   # 생산자(mix) 계약 판 1(docs/tools/mix.md §3, D2-01
 summary = "Megatron bin/idx + blend.json (+ phase)"
 files = ["data/<dataset>.bin", "data/<dataset>.idx", "blend.json", "docs.jsonl.zst"]
 # <dataset> = blend 의 항목 이름([a-z0-9][a-z0-9_-]*). bin/idx = Megatron-Core 색인 데이터(MMIDIDX 판 1, 토큰 dtype 은 blend.json 의 dtype).
-# blend.json = {format: "megatron-mmidx-1", dtype, tokenizer_line, doc_sep_id, seq_len_hint, phase, datasets[{name, path, weight, docs, tokens, parent_role, doc_role}]}.
+# blend.json = {format: "megatron-mmidx-1", dtype, tokenizer_line, doc_sep_id, bos_prefix_ids(판 5 — 문서 머리 BOS 접두, 칸이 없으면 빈 접두), seq_len_hint, phase, datasets[{name, path, weight, docs, tokens, parent_role, doc_role}]}.
 # docs.jsonl.zst = 넣은 문서마다 {dataset, index, doc_id, tokens, doc_role} (줄 순서 = bin 안 순서) — 계보·오염 대조가 문서 id 로 거꾸로 찾는 자리.
 checks = [
   "binidx.layout",                # files 의 자리만 있고 blend.json 의 datasets[].path 마다 .bin·.idx 짝이 있음
@@ -578,6 +580,7 @@ checks = [
 requires = [
   "binidx.blend_json",            # blend.json 존재
   "binidx.tokenizer_line",        # tokenizer_line 값 기록
+  "binidx.bos_prefixed",          # 모든 문서가 blend.json 의 bos_prefix_ids(칸이 없으면 빈 접두)로 시작하고, 그 접두가 입력 tokenizer 에서 ckpt 와 같은 규칙(빈 문자열을 특수 토큰 포함으로 인코딩한 id)으로 얻은 접두와 같음(D2-0419 — 시작 체크포인트와의 대조는 소비자 cpt precheck edges.bos_prefix)
   "binidx.eos_terminated",        # 모든 문서 EOS 종결 — EOS = tokenizer_line audit 의 doc_sep_id(문서 구분 토큰, 대화 끝 토큰 eos_id 와 따로 — D2-0189 ⑩)
   "manifest.files_sha256",        # manifest files[].sha256 전수
   "binidx.doc_role_allowed",      # blend 에 든 text 계열 문서는 모두 metadata.doc_role ∈ mix 의 허용 목록(기본 corpus 만 — 필드 없음 = corpus;
@@ -591,18 +594,18 @@ requires = [
 status = "v1-draft"   # 생산자(mix count) 계약 판 4(docs/tools/mix.md §14, D2-0416) — 읽기만 하는 셈. 학습 데이터가 아니라 binidx 와 다른 타입
 summary = "학습에 들어갈 정제 코퍼스의 모델 토크나이저 토큰 census — 입력·원천별 문서·글자·토큰·제외 사유 수와 샤드별 줄"
 files = ["census.json", "shards.jsonl.zst"]
-# census.json = {format: "token-census-1", tokenizer{line, doc_sep_id, vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry, eos_per_doc, encode, sample},
+# census.json = {format: "token-census-1", tokenizer{line, doc_sep_id, bos_prefix_ids(판 5 — 칸이 없으면 빈 접두), vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry, eos_per_doc, encode, sample},
 #   inputs[{name, content_id, shards, sampled}], totals, by_input{<입력 이름>{…, by_source}}, by_source{<원천>}, events{…}}.
-#   칸(totals·by_input·by_source) = {docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept(= tokens_text + docs_kept — 문서마다 EOS 하나, cpt 의 binidx 와 같은 정의),
+#   칸(totals·by_input·by_source) = {docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept(= tokens_text + docs_kept × (접두 길이 + 1) — 문서마다 BOS 접두 + EOS 하나, cpt 의 binidx 와 같은 정의),
 #   chars_per_token(토큰 0 이면 null), dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{<원인>: 수}}. docs_in = docs_kept + Σ dropped_by_reason.
 # shards.jsonl.zst = 입력 순서 → 샤드 이름 순 한 줄씩(입력·샤드·셈 정수·dropped·causes·by_source·events, 표본이면 selected) — census 합의 근거.
 checks = [
   "census.layout",                # files 의 자리만 있음(census.json·shards.jsonl.zst) — 학습 데이터 파일(bin·idx)이 없음
   "census.shape",                 # census.json 키·format·inputs(이름·content_id·순서 = 입력 corpus), 샤드 줄이 입력 샤드 이름 순·중복 없음(표본 아니면 전부)
-  "census.sums_closed",           # 칸마다 docs_in = docs_kept + Σ dropped, tokens_kept = tokens_text + docs_kept, chars_kept ≤ chars_in, 샤드 줄 → 입력 → 합계 → 원천이 정수로 닫힘, measure 와 같음
+  "census.sums_closed",           # 칸마다 docs_in = docs_kept + Σ dropped, tokens_kept = tokens_text + docs_kept × (접두 길이 + 1), chars_kept ≤ chars_in, 샤드 줄 → 입력 → 합계 → 원천이 정수로 닫힘, measure 와 같음
 ]
 requires = [
-  "census.tokenizer_line",        # census·manifest 의 tokenizer line·doc_sep_id 가 입력 tokenizer 의 값과 같음 — 어느 토크나이저로 센 수인지가 값으로 박혀 있음
+  "census.tokenizer_line",        # census·manifest 의 tokenizer line·doc_sep_id·bos_prefix_ids(칸이 없으면 빈 접두)가 입력 tokenizer 의 값과 같음 — 어느 토크나이저로 센 수인지가 값으로 박혀 있음
   "manifest.files_sha256",        # manifest files[].sha256 전수
 ]
 

@@ -229,6 +229,9 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     eos = int(
         ctx.audit["doc_sep_id"]
     )  # 문서 구분 토큰(공통 §A8, D2-0189 ⑩ — 대화 끝 eos_id 가 아님)
+    prefix = list(
+        ctx.bos_prefix or []
+    )  # 문서 머리 BOS 접두(판 5, D2-0419) — 빈 목록이면 판 4 와 바이트 같음
     part = P.Partial(out, key, STAGE)
     crash_after = _crash_after(knobs)
     written = 0
@@ -280,7 +283,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
                     for enc in tok.encode_batch(
                         [t for _i, t, _r in batch], add_special_tokens=False
                     ):
-                        seq = [*enc.ids, eos]
+                        seq = B.doc_tokens(prefix, enc.ids, eos)
                         ids += seq
                         ln.append(len(seq))
                 part.write_file(fname, B.tokens_bytes(ids))
@@ -343,6 +346,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "dtype": B.DTYPE,
         "tokenizer_line": ctx.tokenizer_line,
         "doc_sep_id": eos,
+        "bos_prefix_ids": prefix,
         "seq_len_hint": None,
         "phase": checks.PHASE,
         "datasets": [
@@ -372,7 +376,9 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "mix.tokens_total": total,
         "mix.tokens_per_char": {
             ds["name"]: (
-                round((ds["tokens"] - ds["docs"]) / ds["_chars"], 4) if ds["_chars"] else None
+                round((ds["tokens"] - ds["docs"] * B.extra_per_doc(prefix)) / ds["_chars"], 4)
+                if ds["_chars"]
+                else None
             )
             for ds in datasets
         },

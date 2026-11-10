@@ -214,6 +214,9 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             "tokenizer_line": plan.init_m.get("tokenizer_line"),
             "step": plan.steps_run,
             "tokens_seen": tokens_seen,
+            # init 의 선언·BOS 접두를 값 그대로 이어 적음(ckpt.md §12.1 「cpt 가 낸 체크포인트는 init 의 선언을 그대로 이어받음」, D2-0419) —
+            # 학습 뒤 체크포인트를 읽는 eval 이 같은 접두를 쓰고 다음 학습의 precheck 가 접두를 대조할 수 있게(init 에 없으면 칸도 없음). 검사 cpt.declaration_inherited
+            **checks.inherited_of(init_meta),
         },
     )
     # ── measures ──
@@ -276,7 +279,12 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         w_trace.path, "trace", params=p, manifest_line=line, train_dir=plan.train_dir
     )
     probs += checks.postcheck(
-        w_final.path, "final", params=p, manifest_line=line, trace_dir=w_trace.path
+        w_final.path,
+        "final",
+        params=p,
+        manifest_line=line,
+        trace_dir=w_trace.path,
+        init_dir=plan.init_dir,
     )
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")

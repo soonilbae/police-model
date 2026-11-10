@@ -9,7 +9,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 4
+contract_version = 5
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -25,10 +25,8 @@ cache_ignore = ["log_level", "num_workers", "title_answer_alert_share", "model"]
 [run]
 protocol = 1
 
-[compat]                               # spine.md §5.21 ⑦(D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판. 판 4(D2-0416 — count 명령 추가)는 더하기만 —
-#   cpt 의 거름·평문화·토큰화·파일 꼴·measures 는 그대로(합성 입력에서 판 3 코드와 bin·idx·문서 목록·blend 바이트 같음 — 시험 test_cpt_bytes_unchanged_by_count),
-#   새 파라미터는 없고(blocklist 가 선택으로 바뀌었으나 cpt 는 여전히 필수로 확인 — 레시피가 싣는 params 불변) count 는 다른 명령이라 cpt run 의 키 성분이 달라지지 않음.
-compatible_from = 3
+# [compat] 없음 — 판 5(D2-0419, 문서 머리 BOS 접두)는 접두가 비지 않은 토크나이저(Gemma)의 산출을 바꿈. 접두가 빈 토크나이저의 bin·idx·문서 목록은 판 4 와 바이트 같지만(시험 test_bos_prefix),
+#   blend.json·census.json 에 `bos_prefix_ids` 칸이 더해져 산출물이 달라지고, 옛 판 산출물이 「접두 없이 만든 비지 않은 접두 토크나이저의 것」이면 규칙상 틀린 결과가 호환으로 재사용될 수 있어(D2-0418 의 eval 사고) 선언하지 않음.
 
 [source]
 include = ["tools/mix/src"]
@@ -87,7 +85,7 @@ parents = [{ role = "marks", from = "marks", carries_rights = false, optional = 
            { role = "registry", from = "registry", carries_rights = false }, { role = "blocklist", from = "blocklist", carries_rights = false },
            { role = "tokenizer", from = "tokenizer", carries_rights = false }]
 postcheck = ["binidx.layout", "binidx.index_consistent", "binidx.docs_listed", "binidx.blend_json", "binidx.tokenizer_line",
-             "binidx.eos_terminated", "manifest.files_sha256", "binidx.doc_role_allowed", "binidx.exclusions_applied",
+             "binidx.eos_terminated", "binidx.bos_prefixed", "manifest.files_sha256", "binidx.doc_role_allowed", "binidx.exclusions_applied",
              "mix.retokenize", "mix.ledger_closure", "mix.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
@@ -128,17 +126,17 @@ num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 =
 # 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). null = 재지 않음(표본 실행이 아님 등) — 0 과 다름.
 [measures]
 names = [
-  "mix.datasets",              # {<데이터셋>: {docs, tokens, chars, weight}} — 넣은 문서 수·토큰 수(EOS 포함)·글자 수(코드포인트)·무게(토큰 몫, blend_rule natural)
-  "mix.tokens_total",          # 넣은 토큰 수 합(EOS 포함) = blend 의 tokens 합. count 는 census 의 totals.tokens_kept(문서마다 EOS 하나 포함 — cpt 가 넣을 binidx 와 같은 정의)
-  "mix.tokens_per_char",       # {<데이터셋>: x} — (토큰 − 문서 수(EOS)) / 글자 수. 넣은 글자가 0 이면 null
+  "mix.datasets",              # {<데이터셋>: {docs, tokens, chars, weight}} — 넣은 문서 수·토큰 수(문서마다 BOS 접두 + 본문 + EOS)·글자 수(코드포인트)·무게(토큰 몫, blend_rule natural)
+  "mix.tokens_total",          # 넣은 토큰 수 합(문서마다 BOS 접두 + 본문 + EOS 포함) = blend 의 tokens 합. count 는 census 의 totals.tokens_kept(문서마다 접두 길이 + EOS 하나 포함 — cpt 가 넣을 binidx 와 같은 정의)
+  "mix.tokens_per_char",       # {<데이터셋>: x} — (토큰 − 문서 수 × (BOS 접두 길이 + 1(EOS))) / 글자 수. 넣은 글자가 0 이면 null
   "mix.blocklist_dropped",     # 차단목록 파생 층과 질문·질문+정답·제목+정답 열쇠가 같아 뺀 학습 과제 수(합)
   "mix.blocklist_dropped_by_kind", # {question_answer, question, title_answer} — 가장 먼저 걸린 열쇠 하나로 센 수(순서 question_answer → question → title_answer). 합 = mix.blocklist_dropped. title_answer 칸 = 앞 두 열쇠로는 안 걸리고 제목 열쇠로만 걸려 새로 빠진 수(판정 문턱 없음 — 사람이 봄)
   "mix.blocklist_residual",    # 넣은 학습 과제를 차단목록과 같은 세 열쇠로 다시 대조한 남은 적중 수 — 0 이어야 함(cpt 가 읽는 값, binidx.exclusions_applied)
   "mix.title_coverage",        # {<학습 과제 데이터셋>: {records, with_title}} — 차단으로 빠지기 전 들어온 기록 수와 그중 meta.qa.title 이 있는 수. 판정 없이 사람이 봄(극성만 든 입력이면 with_title 0 이 정상). 학습 과제 입력이 없으면 빈 객체
   "mix.exclusions",            # {exclude_doc, registered_unit} — 시점 분리 보존 문서로 뺀 문서 수, 보존 단위에서 나온 과제로 뺀 수(derive 가 이미 막았어야 함 — 0 이 아니면 경고)
   "mix.ledger",                # 단위 = 문서(토큰은 tokens.out 만) — {in, out, dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}, by_input{<역할>[<i>]: …}, tokens{out}} 손실 장부(in = out + Σ dropped)
-  "mix.tokens_by_source",      # (count) {<원천>: 토큰 수(EOS 포함)} — census.by_source 의 tokens_kept. 원천 = 정제 문서의 source 칸(입력 산출물이 아님)
-  "mix.chars_per_token",       # (count) {total, by_source{<원천>: x}} — 남긴 글자 수 / 토큰 수(EOS 제외). 토큰이 0 이면 null(0 이 아님)
+  "mix.tokens_by_source",      # (count) {<원천>: 토큰 수(BOS 접두·EOS 포함)} — census.by_source 의 tokens_kept. 원천 = 정제 문서의 source 칸(입력 산출물이 아님)
+  "mix.chars_per_token",       # (count) {total, by_source{<원천>: x}} — 남긴 글자 수 / 토큰 수(BOS 접두·EOS 제외). 토큰이 0 이면 null(0 이 아님)
   "mix.count_ledger",          # (count) 단위 = 문서 — {docs_in, docs_kept, chars_in(원본 정제 글자), chars_kept(표시 뷰를 거친 글자), tokens_text, tokens_kept, dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{…}, by_input{<입력 이름>: 같은 칸}}. docs_in = docs_kept + Σ dropped
   "mix.sample",                # {limit, units_in, units_taken, no_extrapolation?} — 표본 실행의 문서 수(표본 전·뒤, 장부 단위). null = 전체 실행
   "mix.extrapolated_full",     # {basis{by: 문서(이어받으면 상류의 by), ratio: 전체 ÷ 표본 단위 수, inherited: 상류 비율을 이어받았나}, wall_seconds(max(표본, fixed_seconds + (표본 − fixed_seconds) × ratio)), peak_rss_mb(memory_rule holds_units = max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio); count 는 per_worker = max(표본 peak, fixed_rss_mb + (표본 peak − fixed_rss_mb) × 전체 실행 일꾼 수 ÷ 표본 일꾼 수) — 메모리는 입력 크기가 아니라 일꾼 수에 비례), memory_rule, base_rss_mb(입력을 읽기 전 메모리), fixed_seconds(고정 몫: t0 → 첫 입력 문서 읽기 직전 + 사후 검사 mix.retokenize), fixed_rss_mb(토크나이저 적재 직후 고정 메모리)} — 전체 실행 예상(공통 §A3 판 2). null = 전체 실행, 또는 표본인데 외삽할 수 없음(사유 sample.no_extrapolation)

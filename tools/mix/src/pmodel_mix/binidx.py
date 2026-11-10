@@ -47,6 +47,16 @@ def index_bytes(lengths: list[int]) -> bytes:
     )
 
 
+def doc_tokens(prefix: list[int], ids: Iterable[int], eos: int) -> list[int]:
+    """문서 하나의 토큰열 = 문서 머리 BOS 접두 + 본문 토큰 + 문서 구분 토큰(판 5, D2-0419) — 쓰기(cli)·재계산(retokenize)이 같이 쓰는 한 곳."""
+    return [*prefix, *ids, eos]
+
+
+def extra_per_doc(prefix: list[int]) -> int:
+    """본문 토큰 밖에 문서마다 더해지는 토큰 수 = 접두 길이 + EOS 하나(census tokens_kept·mix.tokens_per_char 가 같은 정의를 씀)."""
+    return len(prefix) + 1
+
+
 def tokens_bytes(ids: Iterable[int]) -> bytes:
     return _le(array("i", ids))
 

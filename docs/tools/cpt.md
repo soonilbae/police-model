@@ -16,7 +16,7 @@
 |---|---|
 | `train`: binidx, action `train`, carries · `init`: checkpoint_hf, carries | `final`: checkpoint_native(`checkpoint.json.format = "hf"`, `init = {mode: continued, from_content_id: <init>}`) · `trace`: train_trace. 둘 다 parents = train·init(carries) — rights = 두 입력의 최솟값(예: 법령·판례·행정규칙의 `release_weights = deny` 가 그대로 내려옴). **`init` 는 `checkpoint_hf` 또는 그 `is_a` 하위**(D2-0244 — `checkpoint_native` 가 `is_a checkpoint_hf` 이므로 이전 산출로 이어 학습하는 길이 열림. 코드 판은 그대로, spine 타입 대조가 받음) |
 
-- **간선**: `binidx.blend_json.tokenizer_line` = `init` 의 tokenizer_line(precheck `edges.tokenizer_line` — 설계 §6.4) · `seq_len` ≤ init `dims.max_seq`(`edges.seq_len`).
+- **간선**: `binidx.blend_json.tokenizer_line` = `init` 의 tokenizer_line(precheck `edges.tokenizer_line` — 설계 §6.4) · `seq_len` ≤ init `dims.max_seq`(`edges.seq_len`) · **판 2(D2-0419)**: `binidx.blend_json.bos_prefix_ids`(칸이 없으면 `[]`) = `init` 의 `checkpoint.json bos.prefix_ids`(`bos` 칸이 없으면 `[]`)(precheck `edges.bos_prefix` — 문서 머리 BOS 접두, mix.md §15).
 
 ## 3. 규칙(판 1)
 
@@ -45,7 +45,7 @@
 
 ## 5. precheck · postcheck
 
-- precheck: 공통 §A5(입력 경계 검사는 binidx·checkpoint_hf 의 checks ∪ requires — `binidx.exclusions_applied`·`checkpoint.tokenizer_line_matches` 포함) + `edges.tokenizer_line` · `edges.seq_len` · `tokenizer.probes_match` · `params.implemented`(engine·training_method) · `env.engine_present` · `env.gpu`(torch.cuda 가 보이고 장치 ≥ 1 — `gpu_unavailable`) · `env.memory_estimate`(§3 ⑤) · `rights.train_allowed`.
+- precheck: 공통 §A5(입력 경계 검사는 binidx·checkpoint_hf 의 checks ∪ requires — `binidx.exclusions_applied`·`checkpoint.tokenizer_line_matches` 포함) + `edges.tokenizer_line` · `edges.bos_prefix`(판 2 — blend 의 문서 머리 BOS 접두 ≠ init 체크포인트 `bos.prefix_ids` 이면 `edges_tokenizer_mismatch`; 칸이 없으면 둘 다 `[]` 로 읽음) · `edges.seq_len` · `tokenizer.probes_match` · `params.implemented`(engine·training_method) · `env.engine_present` · `env.gpu`(torch.cuda 가 보이고 장치 ≥ 1 — `gpu_unavailable`) · `env.memory_estimate`(§3 ⑤) · `rights.train_allowed`.
 - postcheck `final`: types `checkpoint_native` checks ∪ requires + `cpt.trace_matches`(checkpoint.json 의 step·tokens_seen = trace 마지막 줄) · `cpt.ledger_closure`(토큰 장부 `in = out + Σ dropped` — §6, D2-0191 ③) · `cpt.finite_weights`(가중치에 NaN·inf 없음) · `cpt.no_absolute_paths` · 공통 셋. `trace`: types `train_trace` checks + `cpt.order_recompute`(binidx 에서 순서를 다시 계산해 `order_sha256`·`first_sha256` 같음) · 공통 셋.
 
 ## 6. measures
@@ -118,7 +118,7 @@ postcheck = ["trace.shape", "trace.data_order", "cpt.order_recompute", "cpt.no_a
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
-         "edges.tokenizer_line", "edges.seq_len", "tokenizer.probes_match", "upstream.revoked", "rights.train_allowed",
+         "edges.tokenizer_line", "edges.bos_prefix", "edges.seq_len", "tokenizer.probes_match", "upstream.revoked", "rights.train_allowed",
          "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
 
 [measures]
@@ -171,3 +171,4 @@ network = false
 - **v1 에서 가져온 것/버린 것**(`dsm/pipeline/stages/s09_pretrain/`, `dsm/tools/train/`): 가져옴 — fp32 마스터 + bf16 autocast, 토큰 회계는 실제 id 수로. 버림 — 외부 GPU·ssh 가정, 계약에서 값을 읽어 오는 고리(값은 spine 파라미터만), stub 엔진.
 - **2회차(2026-10-23, D2-0189 ⑩⑬·D2-0191 ③)**: precheck `edges.doc_sep`(blend.json `doc_sep_id` = init audit `doc_sep_id`, 다르면 `edges_tokenizer_mismatch`), binidx 의 EOS 종결 검사도 `doc_sep_id` 로; postcheck `cpt.ledger_closure`; 시험 손잡이는 `knobs.py` 한 자리에서 읽고 켜지면 `cpt.test_knobs = {env: 값}`(꺼지면 null)·캐시 포인터 안 씀·캐시 재사용 안 함; `input_is_sample` 문구·회복은 `--limit`. `tools/cpt/README.md`.
 - **3회차(2026-10-23, D2-0194 ①③④⑤⑦)**: `scripts/setup/train_hf_env.sh`(파이썬 3.12 → envs/train-hf 오프라인 동기화 → 확인; 캐시에 없는 휠이 있으면 `uv sync --dry-run` 의 「Would download」로 미리 알고 환경을 건드리지 않은 채 목록과 「사람 승인 필요」를 알리고 끝 코드 4 — 이 기계는 zstandard 0.25.0 하나로 4 ㉠). recovery 문안: `engine_missing` = §A2.1 문안 + 확인 의존 목록(zstandard 포함), `gpu_memory_insufficient`·`oom` = 「config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <값>`」, `param_value_not_implemented` = §A5 꼴. 외삽 = `{basis{by: 토큰, ratio = 전체 ÷ 표본 스텝, inherited}, wall_seconds, peak_rss_mb, memory_rule: streaming, base_rss_mb}` — 스스로 고른 비율이면 시간은 고정 몫 + 첫 스텝 + 나머지 ÷ 초당 스텝(3 스텝 표본 → 48.9초 ㉠, 단순 비례면 첫 스텝 예열이 162배로 불어남), 비율 1 이고 입력이 표본이면 상류 비율 이어받음. 장부 `unit` = 「토큰」, 뜻 문구는 「단위 = 토큰」으로 시작. `--precheck-only` 실패 → `<run_dir>/precheck.json`.
+- **판 2(2026-11-10, D2-0419 — 문서 머리 BOS 접두, mix 판 5 의 짝)**: ① precheck `edges.bos_prefix` — blend.json `bos_prefix_ids`(없으면 `[]`) ≠ init `checkpoint.json bos.prefix_ids`(없으면 `[]`)이면 `edges_tokenizer_mismatch`(학습 데이터와 체크포인트가 기대하는 접두가 다른 채 시작하지 못함; `bos` 칸이 없고 blend 접두도 비면 통과 — 기존 tiny 산출물). ② binidx 경계 재검사에 `binidx.bos_prefixed` — blend 접두 칸의 꼴과 모든 문서가 그 접두로 시작함(types.toml requires). ③ **산출 `checkpoint.json` 이 init 의 `declaration`·`bos` 를 값 그대로 이어 적음**(init 에 없으면 칸도 없음 — 감사 F1: 전에는 9개 키만 새로 써서 둘이 탈락했음) — 학습 뒤 체크포인트를 읽는 eval 이 같은 접두를 프롬프트 머리에 붙이고(이어 적지 않으면 CPT 한 Gemma 가 BOS 없이 평가됨 — D2-0418 의 반대편), 산출을 다시 init 으로 쓰는 다음 학습의 precheck `edges.bos_prefix` 가 접두를 읽을 수 있게(ckpt.md §12.1 「cpt 가 낸 체크포인트는 init 의 선언을 그대로 이어받음」). **이어 싣지 않는 칸**: `source`·`text_body`·`roundtrip` — 반입 때의 출처·측정이라 학습한 가중치에는 낡은 주장이 됨(계보는 `init.from_content_id`). ④ 종료 검사 **`cpt.declaration_inherited`**(ckpt.md §12.1·§13 이 `checkpoint.declaration_inherited` 라는 이름으로 적은 간선 검사 — 코드에 없었음. 타입 사전·공통 범위 밖 이름은 도구 접두를 써야 하는 계약 시험 규칙(`test_postcheck_covers_type_boundary_checks`)에 맞춰 `cpt.` 접두로 지음 — ckpt.md 의 이름 정리는 contract-designer 몫) — final 의 `declaration`·`bos` = init 의 값(init 에 없으면 산출에도 없음), 입력 init 을 출력 루트에서 못 찾으면 실패. 학습(토큰 순서·손실·가중치)은 그대로. **미결(측정 뒤 결정 — 파일럿, 이번에 정하지 않음)**: cpt 는 문서를 이어 붙인 뒤 `seq_len` 으로 자르므로 **학습 시퀀스 대부분의 첫 토큰은 BOS 가 아님**(접두는 문서 머리에만). 시퀀스 첫 위치의 BOS 규칙(청크 경계를 문서 시작에 맞춤 / 청크마다 BOS 강제 / 현상 유지)은 base Gemma 에서 「문서 중간부터 시작하는 시퀀스」의 앞 k 토큰 손실을 BOS 유무로 비교한 뒤 정함(원칙 10 — 감사 F2-4, 근거 work/p3-gemma-audit/REPORT.md). 판 올림 1 → 2, `[compat] compatible_from = 1` 유지 — 근거: 접두가 같은 입력의 산출은 판 1 과 바이트 같고, 전제는 「`bos`·`declaration` 이 기록된 init 으로 만든 옛 cpt 산출물이 output/ 에 없음」(있으면 그 산출물은 두 칸이 탈락한 채 호환으로 재사용됨)(조율자 확인 — 지금 cpt 산출물은 tiny-init 뿐, 그 checkpoint.json 에 bos·declaration 없음 ㉠ output/cpt·output/ckpt/tiny-init). **v1 에서**: `train/run.py` 의 BOS 주석(후속으로 미룸)을 이어받아 결정(mix.md §15.6).

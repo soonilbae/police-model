@@ -35,7 +35,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "edges_tokenizer_mismatch": {
         "class": "input",
         "exit": 2,
-        "recovery": "학습 데이터와 시작 체크포인트의 토크나이저(tokenizer_line·문서 구분 토큰)가 다르거나, 이 인터프리터의 tokenizers 가 probe 를 다르게 인코딩합니다. mix 를 그 체크포인트의 토크나이저 산출물로 다시 돌리거나, train-hf 이미지의 tokenizers 판(0.23.2)을 확인합니다",
+        "recovery": "학습 데이터와 시작 체크포인트의 토크나이저(tokenizer_line·문서 구분 토큰·문서 머리 BOS 접두)가 다르거나, 이 인터프리터의 tokenizers 가 probe 를 다르게 인코딩합니다. mix 를 그 체크포인트의 토크나이저 산출물로 다시 돌리거나(문서 머리 BOS 접두는 mix 판 5 부터 넣음 — 그 전 판의 학습 데이터는 접두가 빈 것으로 읽음), train-hf 이미지의 tokenizers 판(0.23.2)을 확인합니다",
     },
     "upstream_revoked": {
         "class": "input",

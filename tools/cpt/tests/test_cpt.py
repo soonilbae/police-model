@@ -322,3 +322,81 @@ def test_ledger_closure_negative(tmp_path):
     assert checks.ledger_closure_problems(d) == []
     (d / "measures.json").write_text(json.dumps({"cpt.ledger": {**led, "out": 61}}))
     assert checks.ledger_closure_problems(d)
+
+
+def _bos(ids: list[int]) -> dict:
+    return {"bos": {"prefix_ids": ids, "add_bos_token": bool(ids), "conflict": False}}
+
+
+def test_precheck_bos_prefix_edges(tmp_path):
+    """edges.bos_prefix(D2-0419) — blend 의 문서 머리 BOS 접두(칸 없음 = [])가 init 체크포인트 bos.prefix_ids(칸 없음 = [])와 다르면 실행 전 거부."""
+    bad = ("edges.bos_prefix", "edges_tokenizer_mismatch")
+
+    def fails(out: Path, b: Path, init: Path) -> set[tuple[str, str]]:
+        return _fails(checks.precheck(FX.cpt_bundle(out, b, init)["params"], out))
+
+    # 접두 [2] 인 학습 데이터 ↔ bos 칸 없는 init(옛 ckpt 산출): 거부
+    out = tmp_path / "a"
+    b, init_none = _world(out, bos_prefix=[2])
+    assert bad in fails(out, b, init_none)
+    # 같은 접두면 통과, 다른 접두면 거부
+    init2 = FX.make_fake_checkpoint(out, line=LINE, name="bos2-init", meta_extra=_bos([2]))
+    init3 = FX.make_fake_checkpoint(out, line=LINE, name="bos3-init", meta_extra=_bos([3]))
+    assert bad not in fails(out, b, init2)
+    assert bad in fails(out, b, init3)
+    # 접두 칸이 없는 학습 데이터(판 4 이전)는 빈 접두 — bos 없는 init 과는 통과(기존 tiny 산출), 비지 않은 접두의 init 과는 거부
+    out2 = tmp_path / "b"
+    b2, init_none2 = _world(out2)
+    assert bad not in fails(out2, b2, init_none2)
+    init_empty = FX.make_fake_checkpoint(out2, line=LINE, name="bos0-init", meta_extra=_bos([]))
+    assert bad not in fails(out2, b2, init_empty)
+    init2b = FX.make_fake_checkpoint(out2, line=LINE, name="bos2-init", meta_extra=_bos([2]))
+    assert bad in fails(out2, b2, init2b)
+
+
+def test_binidx_bos_prefixed_boundary_negative(tmp_path):
+    """binidx.bos_prefixed — 문서가 blend 의 접두로 시작하지 않으면 경계 검사가 잡고(음성 대조), 접두를 붙인 것은 통과."""
+    out = tmp_path / "a"
+    b, _ = _world(out, bos_prefix=[2, 5])
+    assert BX.boundary_problems(b, json.loads((b / "manifest.json").read_text()), out) == []
+    out2 = tmp_path / "b"
+    b2, _ = _world(out2, bos_prefix=[2, 5], docs_without_prefix=True)
+    probs = BX.boundary_problems(b2, json.loads((b2 / "manifest.json").read_text()), out2)
+    assert any(p.startswith("binidx.bos_prefixed") and "시작하지 않음" in p for p in probs), probs
+    # 칸의 꼴이 틀림
+    out3 = tmp_path / "c"
+    b3, _ = _world(out3, bos_prefix=[2])
+    blend = json.loads((b3 / "blend.json").read_text())
+    blend["bos_prefix_ids"] = "2"
+    (b3 / "blend.json").write_text(json.dumps(blend))
+    probs = BX.boundary_problems(b3, json.loads((b3 / "manifest.json").read_text()), out3)
+    assert any(p.startswith("binidx.bos_prefixed") and "목록이 아님" in p for p in probs), probs
+
+
+def test_checkpoint_inherits_declaration_and_bos(tmp_path):
+    """산출 checkpoint.json 이 init 의 declaration·bos 를 값 그대로 이어 적고(없으면 칸도 없음), 이어받지 않은 산출은 종료 검사가 잡음."""
+    decl = {"arch": "qwen3", "chat_template": "none", "released": "2025-01-01", "license": "x"}
+    out = tmp_path / "o"
+    init = FX.make_fake_checkpoint(
+        out, line=LINE, name="decl-init", meta_extra={"declaration": decl, **_bos([2])}
+    )
+    init_meta = json.loads((init / "checkpoint.json").read_text())
+    got = checks.inherited_of(init_meta)
+    assert got == {"declaration": decl, **_bos([2])}  # source·text_body·roundtrip 은 잇지 않음
+    assert checks.inherited_of({"arch": "x"}) == {}
+    final = tmp_path / "final"
+    final.mkdir()
+    (final / "checkpoint.json").write_text(json.dumps({**init_meta, **got}))
+    assert checks.inherited_problems(final, init) == []
+    # 음성 대조: bos 탈락·declaration 변조·init 에 없는 칸이 생김
+    for meta, key in (
+        ({k: v for k, v in init_meta.items() if k != "bos"}, "bos"),
+        ({**init_meta, "declaration": {**decl, "license": "y"}}, "declaration"),
+    ):
+        (final / "checkpoint.json").write_text(json.dumps(meta))
+        probs = checks.inherited_problems(final, init)
+        assert probs and all(p.startswith("cpt.declaration_inherited") for p in probs)
+        assert any(key in p for p in probs)
+    bare = FX.make_fake_checkpoint(out, line=LINE, name="bare-init")
+    (final / "checkpoint.json").write_text(json.dumps({**init_meta}))
+    assert checks.inherited_problems(final, bare)  # init 에 없는 bos·declaration 이 산출에 있음

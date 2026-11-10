@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -11,6 +11,8 @@
 > **판 2(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231, 계약 문안만 — 구현은 다음 회차)**: ① 차단목록 파생 층의 **`title_answer` 줄을 받고**, 학습 기록의 `meta.qa.title` 로 같은 열쇠를 지어 대조함(§13.1 — 평행 법령 차단) ② **외삽 고정 몫**(§13.2). 판 올림 = 1 → **2**(§13.3). 겹치는 곳은 §13 이 이깁니다.
 
 > **판 4(2026-11-10, D2-0416 — 사람 결정 D2-0413 ① 의 구현)**: 새 명령 **`count`** — 학습에 들어갈 정제 코퍼스의 **토큰 수를 반입한 모델의 토크나이저로 셈**(읽기만 — binidx 를 쓰지 않음). 거름은 `cpt` 와 같은 코드 길을 부르고 입력 샤드 단위로 일꾼 프로세스에 나눠 돎. 새 타입 `token_census`. 판 올림 3 → **4**(cpt 출력 규칙은 그대로라 `[compat] compatible_from = 3`). 정본은 §14.
+
+> **판 5(2026-11-10, D2-0419 — 사람 결정)**: **문서 머리마다 BOS 접두를 넣는다** — 문서 = `접두 + encode(text, add_special_tokens=False) + [doc_sep_id]`. 접두 = 입력 tokenizer 로 **빈 문자열을 특수 토큰 포함으로 인코딩한 id 목록**(ckpt 「BOS 규칙」과 같은 규칙 — 모델 계열 분기 없음: gemma-4-12b `[2]`, qwen3-8b·qwen3.5 `[]` 라 Qwen 은 토큰이 바뀌지 않음). blend.json·census.json 에 `bos_prefix_ids` 를 적고, 검사 `binidx.bos_prefixed` 를 더하며, cpt 가 blend 접두 = 시작 체크포인트 `bos.prefix_ids` 를 precheck 에서 대조함. 판 올림 4 → **5**, `[compat]` 선언 없음. 정본은 §15.
 
 ## 1. 하는 일 — 판 1 과 뒤로
 
@@ -35,7 +37,7 @@
 1. **문서 거름**(corpus): `labels.exclude_reason ≠ null` → `dropped.excluded_upstream` · `metadata.doc_role`(없으면 corpus) ∉ `doc_roles_allowed` → `dropped.doc_role` · 문서 id 가 registry 의 `exclude_doc` 단위 → `dropped.exclude_doc`. **항목 단위(`exclude_item`)의 문서는 넣음**(D2-0125 keep_in_cpt).
 2. **과제 평문화**(derived): `messages` 의 content 를 차례로 `\n` 으로 이은 글(역할 표지·특수 토큰 없음 — 설계 §6.4 `plain_render`, 렌더 판 `plain-1`). doc_role 은 corpus(판 1 과제는 corpus 문서에서만 나옴 — 다르면 `binidx.doc_role_allowed` 규칙대로 물려받음).
 3. **차단목록 대조**(derived): 레코드 `meta.qa` 의 질문·정답으로 `norm-1`(pbench.md §4.3 사본) 열쇠 `question`·`question_answer`(**판 2: 제목이 있으면 `title_answer` 도 — §13.1**)를 만들어 blocklist 파생 층과 대조 — 적중하면 넣지 않고 `dropped.blocklist` 와 `mix.blocklist_dropped` 에 셈(조용히 넣지 않음). 다 넣은 뒤 산출물의 학습 레코드 전부를 다시 대조한 **남은** 적중 수 `mix.blocklist_residual` 은 0 이어야 함(types `binidx.exclusions_applied` — cpt 가 읽는 값은 이것). 레코드의 (source_doc_id, unit_key) 가 registry 단위면 `dropped.registered_unit`(derive 가 이미 막았어야 함 — 0 이 아니면 경고 measure, VL-03).
-4. **토큰화**: 공통 §A8 — 문서마다 `encode(text, add_special_tokens=False) + [doc_sep_id]`(tokenizer audit 의 문서 구분 토큰 — 공통 §A8, D2-0189 ⑩). dtype = int32(어휘가 65,535 를 넘음 — 블렌드에 적음).
+4. **토큰화**: 공통 §A8 — 문서마다 `bos_prefix_ids + encode(text, add_special_tokens=False) + [doc_sep_id]`(tokenizer audit 의 문서 구분 토큰 — 공통 §A8, D2-0189 ⑩. **판 5**: `bos_prefix_ids` = 문서 머리 BOS 접두 — 빈 문자열을 특수 토큰 포함으로 인코딩한 id 목록, 접두가 빈 토크나이저는 판 4 와 같음 — §15). dtype = int32(어휘가 65,535 를 넘음 — 블렌드에 적음).
 5. **데이터셋**: 입력 하나 = 데이터셋 하나(이름 = 입력 산출물 이름, 예 `law-clean`·`law-train`), 순서 = 레시피 입력 순서(corpus 들 → derived 들), 데이터셋 안 문서 순서 = 문서 id 순. 무게 = 그 데이터셋 토큰 / 전체 토큰(판 1 은 자연 몫 — `blend_rule = natural`). 섞는 순서는 cpt 가 시드로 정함(cpt.md §3).
 6. **파일**: types `binidx`(`data/<dataset>.bin|.idx` — MMIDIDX 판 1: 머리 `MMIDIDX\x00\x00` + `<Q` 판 1 + `<B` dtype 코드 + `<Q` 문서 수 + `<Q` 문서 색인 수, 그 뒤 int32 길이들·int64 바이트 포인터들·int64 문서 색인; golden 은 Megatron-Core `_IndexWriter` 의 바이트 꼴을 손으로 짠 작은 bin/idx(v1 에는 bin/idx 쓰기가 없음 — 구현 B 확인, D2-0189 ⑯)), `blend.json`, `docs.jsonl.zst`.
 
@@ -57,7 +59,7 @@
 ## 5. precheck · postcheck
 
 - precheck: 공통 §A5 + `inputs.registry_same` · `inputs.blocklist_norm`(blocklist `norm_version` 이 아는 판 — types `blocklist.norm_declared`) · `tokenizer.probes_match`(공통 §A8) · `rights.train_allowed`(corpus·derived 마다) · `params.implemented`.
-- postcheck: types `binidx` checks ∪ requires(`binidx.layout`·`binidx.index_consistent`·`binidx.docs_listed`·`binidx.blend_json`·`binidx.tokenizer_line`·`binidx.eos_terminated`·`manifest.files_sha256`·`binidx.doc_role_allowed`·`binidx.exclusions_applied`) + `mix.retokenize`(데이터셋마다 첫·끝·해시 순 표본 문서 32 개를 다시 토큰화해 bin 과 같음) · `mix.ledger_closure` · `mix.no_absolute_paths` · 공통 셋.
+- postcheck: types `binidx` checks ∪ requires(`binidx.layout`·`binidx.index_consistent`·`binidx.docs_listed`·`binidx.blend_json`·`binidx.tokenizer_line`·`binidx.eos_terminated`·`binidx.bos_prefixed`(판 5 — §15.3)·`manifest.files_sha256`·`binidx.doc_role_allowed`·`binidx.exclusions_applied`) + `mix.retokenize`(데이터셋마다 첫·끝·해시 순 표본 문서 32 개를 다시 토큰화해 bin 과 같음 — 판 5: 접두 포함) · `mix.ledger_closure` · `mix.no_absolute_paths` · 공통 셋.
 
 ## 6. measures 와 손실 장부
 
@@ -264,13 +266,13 @@ network = false
 1. **읽기**: marks 가 있거나 `exclude_surrogate` 이면 표시 뷰 `prepview.documents(train=True)`(중복 비대표·예약 문서 중복·평가 항목 겹침·hygiene_fail·mask_tag·`reserved_doc` 속성 → 문서 제외, 속성 구간(`table_*`·`figure_excluded`·`overlap_page`·`spacing_fail_page`·H22 `table_cpt_excluded`)·평가 지문 구간은 **글만 줄임**), 아니면 원본 문서 그대로.
 2. **사유**(`rules.corpus_reason` — 원본 문서의 사유가 뷰의 사유보다 먼저): `excluded_upstream`(제외 라벨 `labels.exclude_reason` · config `mix.excluded_sources`(H22) · 뷰가 더한 제외) → `doc_role`(`doc_roles_allowed` 밖 — `qa_context` 는 `context_to_cpt` 가 켤 때만) → `exclude_doc`(registry 시점 분리 보존 문서). **`exclude_item` 단위가 있는 문서는 넣음**(D2-0125). 닫힌 목록 3 개 = cpt `mix.ledger.dropped` 의 앞 셋(`rules.CORPUS_DROP_REASONS`).
 3. **표본**(`limit` 이 있고 입력이 표본이 아닐 때): 입력마다 `sha256("sample:"+문서 id)` 순위 앞 N(cpt 와 같은 `take_sample`). 입력이 이미 표본이면 전부.
-4. **토큰화**: 거르고 남은 글(뷰를 거친 글)마다 `encode(text, add_special_tokens=False)` 의 길이 + 문서 구분 토큰 `doc_sep_id` 1 개. truncation·padding 은 끔(파일에 켜져 있었으면 census `tokenizer.disabled_in_file` 에 적음). 즉 `tokens_kept` 는 cpt 가 같은 입력으로 낼 binidx 의 `mix.tokens_total` 과 **같은 정의·같은 값**(시험 `test_census_equals_cpt_tokens`).
+4. **토큰화**: 거르고 남은 글(뷰를 거친 글)마다 `encode(text, add_special_tokens=False)` 의 길이 + **BOS 접두 길이(판 5, §15)** + 문서 구분 토큰 `doc_sep_id` 1 개. truncation·padding 은 끔(파일에 켜져 있었으면 census `tokenizer.disabled_in_file` 에 적음). 즉 `tokens_kept` 는 cpt 가 같은 입력으로 낼 binidx 의 `mix.tokens_total` 과 **같은 정의·같은 값**(시험 `test_census_equals_cpt_tokens`).
 
 ### 14.3 census 의 꼴
 
-`census.json`(types `token_census`): `{format: "token-census-1", tokenizer{line, doc_sep_id, vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry{content_id, exclude_doc_units}, eos_per_doc, encode, sample}, inputs[{name, content_id, shards, sampled}], totals, by_input{<입력 이름>{…, by_source}}, by_source{<원천>}, events}`.
+`census.json`(types `token_census`): `{format: "token-census-1", tokenizer{line, doc_sep_id, bos_prefix_ids(판 5), vocab_size, disabled_in_file}, rules{doc_roles_allowed, excluded_sources, exclude_surrogate, marks, registry{content_id, exclude_doc_units}, eos_per_doc, encode, sample}, inputs[{name, content_id, shards, sampled}], totals, by_input{<입력 이름>{…, by_source}}, by_source{<원천>}, events}`.
 
-- **한 칸**(totals·입력·원천) = `{docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept, chars_per_token, dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{…}}`. `docs_in = docs_kept + Σ dropped_by_reason`(표본이면 `docs_in` 은 표본 뒤 문서 수), `tokens_kept = tokens_text + docs_kept`(문서마다 EOS 하나), `chars_in` = **원본 정제 글자 수**(거름·뷰 이전 — 단계 2 의 글자 수와 맞대 보는 독립 자), `chars_kept` = 뷰를 거쳐 남은 글 글자 수, `chars_per_token = chars_kept / tokens_text`(**토큰이 0 이면 null — 0 이 아님**).
+- **한 칸**(totals·입력·원천) = `{docs_in, docs_kept, chars_in, chars_kept, tokens_text, tokens_kept, chars_per_token, dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{…}}`. `docs_in = docs_kept + Σ dropped_by_reason`(표본이면 `docs_in` 은 표본 뒤 문서 수), `tokens_kept = tokens_text + docs_kept × (접두 길이 + 1)`(문서마다 BOS 접두 + EOS 하나 — 판 4 까지는 접두 없이 `docs_kept`; 칸이 없는 판 4 census 는 빈 접두로 읽음), `chars_in` = **원본 정제 글자 수**(거름·뷰 이전 — 단계 2 의 글자 수와 맞대 보는 독립 자), `chars_kept` = 뷰를 거쳐 남은 글 글자 수, `chars_per_token = chars_kept / tokens_text`(**토큰이 0 이면 null — 0 이 아님**).
 - **입력 이름**(`by_input` 키) = 입력 산출물 이름(예 `law-clean`), **원천**(`by_source` 키) = 문서의 `source` 칸(한 입력에 원천이 여럿일 수 있음). 입력·원천별 합이 모두 totals 와 닫힘(`census.sums_closed`).
 - **`excluded_upstream_causes`**: `excluded_source` · `label:<labels.exclude_reason 값>` · `view:<뷰 원인>`. 뷰 원인은 한 문서에 여럿이 겹칠 때 `prepview.documents` 가 처음 정한 사유 하나로 셈: `reserved_duplicate` → `duplicate` → `eval_overlap` → `hygiene_fail` → `mask_tag` → `reserved_doc` → `surrogate_comparison` → `empty_view`(`census.VIEW_CAUSES` — prepview 는 derive 와 바이트 동일 사본이라 이 표를 시험이 지킴: `test_view_cause_order_matches_prepview`). 원인 합 = `dropped_by_reason.excluded_upstream`.
 - **`events`**: 표시 뷰가 센 사건 수(`prepview.diagnostics` 와 같은 뜻 — 고른 문서 전체, 구간만 줄인 `attribute:*`·`eval_passage`·`observed:*` 포함). 한 문서가 사건을 여럿 가질 수 있어 사유 합과 다름.
@@ -320,6 +322,44 @@ v1 대응: `dsm/pipeline/dsm_core/tokens.py`(마크업 제외 본문 토큰 `bod
 
 - **가져온 것(동작·사고 → 시험)**: ① 「자를 하나로」 — v1 은 s01·s02 가 같은 자(`dsm_core/tokens.py`)를 써야 한다고 적었고, 갈라진 자로 잰 값은 갈라진 줄 모르고 게이트를 통과함. v2 의 count 는 cpt 와 **같은 거름 함수**를 부르고, 같음을 시험(`test_census_equals_cpt_tokens`·`test_census_equals_dataset_items`)과 사후 재셈이 지킴. ② 「재는 양이 조각 크기에 달리면 안 됨」 — v1 `strip_markup` 의 정규식이 조각 경계를 넘어 다음 문서까지 삼켜 조각 500 으로 재면 본문 982,790 자(1.2%)가 사라졌음. v2 는 샤드·일꾼 수가 달라도 같은 값임을 바이트 단위로 시험(`test_workers_do_not_change_the_bytes`)하고 `chars_in` 을 시험이 만든 글자 수 합과 맞대는 독립 자로 둠. ③ 문서 끝 EOS 포함(`tokens_kept` 정의).
 - **버린 것**: ① v1 은 마크업을 걷어낸 **본문 토큰**(표시 제외)을 게이트 값으로 삼았고 마크업 포함 토큰은 기록만 했음 — v2 는 학습이 실제로 보는 글(방언 v1 마크다운 포함)의 토큰을 셈(정의가 다름: 단계 2 의 글자 수 311.1억 자와는 표 정규화·구간 제거로 글자가 달라질 수 있어, `chars_in`(원본 정제 글자)을 그 자리에서 맞대 봄). ② v1 의 글자 × 상수 환산(예산 추정)은 버림 — 실제 토큰화만.
+
+## 15. 판 5 — 문서 머리 BOS 접두(2026-11-10, D2-0419)
+
+**배경**: Gemma base 토크나이저는 문서 머리 BOS 를 기대함(ckpt.md §12 「BOS」 — 빈 문자열의 특수 토큰 포함 인코딩 = `[2]`). 판 4 까지 mix 는 `encode(text, add_special_tokens=False) + [doc_sep_id]` 라 **BOS 없는 문서로 학습**하게 됨 — 평가(eval D2-0418)는 같은 접두를 프롬프트 머리에 붙이도록 고쳤으므로 학습도 맞춰야 함. v1 은 이 결정을 미뤘음(`dsm/tools/train/run.py` `load_base_model` 독스트링 「패킹된 시퀀스에 BOS 가 없으면 s06 패킹 규약에서 정한다(후속)」 — 읽기만). 사람 결정(2026-11-10): 문서 머리마다 BOS 접두를 넣는다 — 접두는 토크나이저에서 기계적으로 얻고 **모델 계열 분기는 코드에 두지 않는다**. 「단위(시퀀스) 머리에 한 번만 넣는 안」은 버림(Gemma 원 학습 형태와 다르고, 문서 경계마다 모델이 기대하는 머리가 사라짐).
+
+### 15.1 접두를 얻는 법(ckpt 와 같은 규칙)
+
+`prefix = Tokenizer.from_file(<tokenizer 입력>/tokenizer/tokenizer.json).encode("", add_special_tokens=True).ids` — ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 **같은 코드 규칙**(ckpt.md §12 「BOS 규칙(계열 무관)」, `tools/ckpt/.../engines/hf.py encode`). mix 의 입력은 체크포인트가 아니라 `tokenizer_line` 산출물(ckpt `model-tokenizer.*` — audit 에는 bos 칸이 없음)이라 **mix 가 tokenizer.json 에서 직접 얻음**(ckpt 판을 올려 tokenizer 산출물을 다시 만들지 않음). 후처리기(post-processor)가 BOS 를 붙이는 토크나이저는 접두가 비지 않고, 안 붙이는 토크나이저는 `[]`. 같은 토크나이저 파일에서 나온 값이므로 `tokenizer_line` 이 같으면 접두도 같음(line 의 `semantics_sha256` 이 tokenizer.json 전체 해시). 실측(㉠ 이 저장소 output/ckpt 의 토크나이저로 잼): gemma-4-12b `[2]` · qwen3-8b·qwen3.5-9b·tiny `[]`.
+
+### 15.2 문서의 모양
+
+문서마다 토큰열 = `prefix + encode(text, add_special_tokens=False) + [doc_sep_id]`. 접두는 **문서마다 정확히 한 번**(본문 인코딩은 `add_special_tokens=False` 라 접두가 이중으로 붙지 않음). `cpt`(binidx)와 `count`(census)가 같은 정의: `tokens_kept = tokens_text + docs_kept × (len(prefix) + 1)` — cpt 의 `mix.tokens_total` 과 count 의 `totals.tokens_kept` 는 같은 입력에서 같은 값(시험 `test_census_equals_cpt_tokens_with_bos`). `mix.tokens_per_char` 는 `(토큰 − 문서 수 × (접두 길이 + 1)) / 글자 수`(본문 토큰만). 접두가 `[]` 이면 판 4 와 bin·idx·문서 목록 바이트 같음(시험 `test_empty_prefix_bytes_unchanged`).
+
+### 15.3 기록과 검사
+
+- `blend.json` 에 `bos_prefix_ids`(정수 목록 — 비어도 `[]` 로 적음, 칸이 없으면 판 4 이전 산출물이라 빈 접두로 읽음), `census.json` 의 `tokenizer.bos_prefix_ids` 도 같음.
+- types `binidx` requires 에 **`binidx.bos_prefixed`**(types.toml): ① blend 의 `bos_prefix_ids` 가 입력 tokenizer 에서 위 규칙으로 **다시 얻은** 접두와 같음(생산자 postcheck — blend 가 적은 값이 아니라 파일에서 다시 잼) ② 모든 문서가 그 접두로 시작(길이 ≥ 접두 + 1). 소비자 cpt 의 경계 재검사는 ②(와 칸의 꼴)를 blend 만으로 다시 봄. `mix.retokenize` 는 표본 문서를 `접두 + 본문 + EOS` 로 다시 만들어 bin 과 대조. 접두를 뺀 사본은 ②로 잡힘(시험 `test_binidx_bos_check_negative_control`).
+- `census.tokenizer_line`(types) 에 `bos_prefix_ids` 대조를 더함 — census 의 값이 입력 tokenizer 의 접두와 같고, `census.sums_closed` 의 `tokens_kept` 식은 census 가 적은 값이 아니라 **다시 얻은 접두**의 길이로 닫음.
+- 옛(판 4 이하) 산출물은 칸이 없어 빈 접두로 읽음 — 접두가 빈 토크나이저의 것은 그대로 통과, 접두가 비지 않은 토크나이저(Gemma)의 판 4 binidx 는 `binidx.bos_prefixed` ① 에서 걸림(접두가 `[2]` 인데 blend 는 빈 접두).
+
+### 15.4 cpt 와의 연결(cpt.md precheck `edges.bos_prefix`)
+
+cpt precheck 가 blend 의 `bos_prefix_ids`(없으면 `[]`) ≠ 시작 체크포인트 `checkpoint.json bos.prefix_ids`(`bos` 칸이 없으면 `[]` — ckpt 가 bos 를 적기 전 산출물)이면 `edges_tokenizer_mismatch` 로 막음. 학습 데이터의 접두와 체크포인트가 기대하는 접두가 다른 채로 학습되는 것을 시작 전에 막는 짝 검사. cpt 의 산출 `checkpoint.json` 은 init 의 `declaration`·`bos` 를 이어 적고 종료 검사 `cpt.declaration_inherited` 가 확인함(학습 뒤 체크포인트를 읽는 eval 이 같은 접두를 쓰고, 산출을 다시 init 으로 쓰는 학습의 대조가 가능하도록).
+
+### 15.5 판 올림과 `[compat]`
+
+- `contract_version` **4 → 5**(코드 상수 같은 커밋). **`[compat]` 선언 없음**(D2-0418 의 eval 사고 — 거절된(규칙상 틀린) Gemma 결과가 호환으로 「끝남」 재사용 — 를 반복하지 않음). 이유: ① 접두가 비지 않은 토크나이저의 산출은 규칙이 바뀌었음(옛 판 산출물은 접두 없이 만든 것) ② 접두가 빈 토크나이저의 bin·idx·문서 목록은 판 4 와 바이트 같지만(시험), blend.json·census.json 에 `bos_prefix_ids` 칸이 더해져 산출물 파일이 달라짐 — 호환으로 이어 쓰면 「v5 산출물은 이 칸이 있음」이라는 계약이 깨짐. 비용: 기존 qwen census 와 tiny binidx 를 다시 돌려야 함(내용은 같음 — 전체 census 한 번이 약 81분, ㉠ output/mix/token-census.qwen3-8b-base 의 `mix.wall_seconds` 4856.9).
+- types.toml: binidx `blend.json` 꼴·requires `binidx.bos_prefixed`·token_census 의 `tokens_kept` 정의·`census.tokenizer_line`·`census.sums_closed` 문안(판 이력 한 줄).
+- 바뀌지 않는 것: 거름·평문화·차단목록·샤드 배정·`prepview.py`·`_vendor`·`tokline.py`(ckpt·cpt·eval 과 바이트 동일 사본 — 접두 함수는 `checks.bos_prefix_ids`).
+
+### 15.6 미결 — 시퀀스 청크 첫 위치의 BOS(측정 뒤 결정, 이번에 정하지 않음)
+
+문서 머리 접두는 **문서마다**(binidx 안) 들어가지만, cpt 가 문서를 이어 붙인 뒤 `seq_len` 으로 자르면(cpt.md §3 ①) **대부분의 학습 시퀀스는 문서 중간에서 시작**해 첫 토큰이 BOS 가 아님. v1 이 증상(손실 5.7 → 16)을 본 조건은 「시퀀스 첫 위치에 BOS 없음」이라 이 판의 규칙(문서 경계마다 모델이 기대하는 머리)이 그 조건까지 덮는지는 측정 없이 모름. 후보: 청크 경계를 문서 시작에 맞춤 / 청크마다 BOS 강제 / 현상 유지. **파일럿 먼저**(원칙 10) — base Gemma 에서 문서 중간부터 시작하는 시퀀스의 앞 k 토큰 손실을 BOS 유무로 비교(소규모·GPU 1장). 결정 전까지 mix·cpt 는 이 판대로(문서 머리만). 감사 F2-4(work/p3-gemma-audit/REPORT.md).
+
+### 15.7 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **가져온 것(사고 → 검사)**: v1 `train/run.py` 주석의 「base 토크나이저는 문서 머리에 BOS 를 기대한다」 — 결정을 미룬 채 학습하면 BOS 없는 문서로 학습한다는 사고 가능성 → 접두를 blend 에 적고 cpt precheck 가 체크포인트와 대조(조용히 어긋난 채 학습하지 못함).
+- **버린 것**: v1 의 모델 계열별 분기(`harness/model.py` 의 계열 분기 — ckpt.md 가 이미 버림)와 「패킹 규약에서 후속으로 정한다」는 미룸. 접두는 계열 이름이 아니라 토크나이저 파일이 정함.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
