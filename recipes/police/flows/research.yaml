@@ -23,6 +23,8 @@ uses:
   - fetch_models
   - model_import
   - model_gate
+  - model_smoke_main
+  - model_smoke_easy
   - prereg_oc
   - prereg
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]

@@ -151,6 +151,7 @@
 | `baseline.frontier.send_sealed` | `"after_our_final_only"` |
 | `baseline.matrix` | `["qwen3-4b-instruct","qwen3-8b-instruct","qwen3-14b-instruct","qwen3.5-text","gemma-4-12b-it","gemma-4-12b","korean-strong-1","qwen3-30b-a3b-instruct"]` |
 | `baseline.same_size_instruct` | `"instruct_pair_of_primary"` |
+| `baseline.smoke_models` | `["qwen3-8b-base","qwen3.5-9b-base","gemma-4-12b"]` |
 | `bench.fewshot.exclude_same_doc_or_question` | `true` |
 | `bench.fewshot.instruct_zero_shot_too` | `true` |
 | `bench.fewshot.mcq` | `5` |

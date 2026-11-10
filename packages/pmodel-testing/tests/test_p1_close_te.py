@@ -151,6 +151,7 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.models.qwen3-8b-base",  # D2-0408 ②: 1차 실모델 시험 등록부 선언 칸(arch·chat_template·thinking·released·license·tokenizer.doc_sep_token) — 모델 받기·반입 run 이 읽음
         "base_model.models.qwen3.5-9b-base",  # D2-0408 ②: 위와 같음
         "base_model.models.gemma-4-12b",  # D2-0408 ②: 기준점 등록부 선언 칸(구분 토큰 없음 — D2-0407)
+        "baseline.smoke_models",  # D2-0416: 실모델 평가 연결 확인 모델 목록(레시피 model_smoke_*)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
