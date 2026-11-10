@@ -302,7 +302,7 @@ network = false
 
 ### 14.8 파라미터(판 4)
 
-`MixParams` 그대로(§4)에서 **count 가 쓰는 것**: `corpus`·`marks`·`registry`·`tokenizer`·`context_to_cpt`·`excluded_sources`·`exclude_surrogate`·`limit`·`num_workers`·`log_level`(`tier_filter`·`blend_rule` 은 구현 값만 — 뜻 없음). **쓰지 않는 것**: `derived`(주면 거부)·`blocklist`(주면 거부)·`title_answer_alert_share`. 바뀐 것은 `blocklist` 가 **선택**이 된 것 하나(cpt 는 precheck 가 여전히 필수로 확인 — 없으면 `input_missing`, 파라미터 값이 있으면 `model_dump` 가 그대로라 cpt 실행 열쇠 성분 불변).
+`MixParams` 그대로(§4)에서 **count 가 쓰는 것**: `corpus`·`marks`·`registry`·`tokenizer`·`context_to_cpt`·`excluded_sources`·`exclude_surrogate`·`limit`·`num_workers`·`log_level`(`tier_filter`·`blend_rule` 은 구현 값만 — 뜻 없음). **쓰지 않는 것**: `derived`(주면 거부)·`blocklist`(주면 거부)·`title_answer_alert_share`. 바뀐 것은 `blocklist` 가 **선택**이 된 것 하나(cpt 는 precheck 가 여전히 필수로 확인 — 없으면 `input_missing`, 파라미터 값이 있으면 `model_dump` 가 그대로라 cpt 실행 열쇠 성분 불변). 더한 것: `model`(선택, cache_ignore — each_model 레시피에서 spine 이 등록부 항목을 넣는 자리. 셈에 쓰지 않음, 모델 구분은 `tokenizer` 입력의 content_id. 첫 CLI 상태 확인에서 「[parameters] 에 model 이 없음」으로 막혀 더함 — D2-0417).
 
 ### 14.9 판 올림과 tool.toml 갱신(구현됨)
 

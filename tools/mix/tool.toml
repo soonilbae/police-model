@@ -20,7 +20,7 @@ params_model = "pmodel_mix.params:MixParams"
 commands = ["cpt", "count"]            # cpt = CPT 용 binidx(판 1). count = 토큰 셈(판 4 — binidx 를 쓰지 않음, mix.md §14). sft·rl 용 mixed_* 는 뒤로(다른 명령)
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "num_workers", "title_answer_alert_share"]
+cache_ignore = ["log_level", "num_workers", "title_answer_alert_share", "model"]
 
 [run]
 protocol = 1
@@ -122,6 +122,7 @@ tier_filter = { type = "string", enum = ["none", "by_source_config"], default = 
 blend_rule = { type = "string", enum = ["natural", "phase_budget"], default = "natural", doc = "데이터셋 무게 규칙(판 1 은 natural — 실제 토큰 몫)", implemented = ["natural"] }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: 입력이 표본이면 전부, 전체면 입력마다 문서 해시 순 앞 N(공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "진행 줄의 자세함(cache_ignore)" }
+model = { type = "object", required = false, nullable = true, doc = "each_model 등록부 항목(spine 이 넣음 — 레시피 token_census). 셈에 쓰지 않고 cache_ignore — 어느 모델인지는 tokenizer 입력의 content_id 가 정함(D2-0417)" }
 num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(0 = 자동). 결정적이고 샤드 경계가 워커 수와 무관해 cache_ignore — cpt 는 한 프로세스로 돌고, count 는 입력 샤드마다 일꾼 프로세스로 나눠 돎" }
 
 # 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). null = 재지 않음(표본 실행이 아님 등) — 0 과 다름.

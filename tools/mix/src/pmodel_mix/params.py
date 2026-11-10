@@ -14,7 +14,7 @@ _STRICT = ConfigDict(extra="forbid", frozen=True)
 IMPLEMENTED = {"tier_filter": ["none"], "blend_rule": ["natural"]}
 #: 없어진·바뀐 키(params.outdated — 판 1 은 비어 있음)
 OUTDATED: dict[str, str] = {}
-CACHE_IGNORE = ("log_level", "num_workers", "title_answer_alert_share")
+CACHE_IGNORE = ("log_level", "num_workers", "title_answer_alert_share", "model")
 
 
 class ArtRef(BaseModel):
@@ -103,6 +103,12 @@ class MixParams(BaseModel):
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "진행 줄의 자세함(cache_ignore)"}
+    )
+    model: dict | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "each_model 등록부 항목(spine 이 넣음 — 레시피 token_census). 셈에 쓰지 않고 cache_ignore — 어느 모델인지는 tokenizer 입력의 content_id 가 정함(D2-0417)"
+        },
     )
     num_workers: int = Field(
         default=0,
