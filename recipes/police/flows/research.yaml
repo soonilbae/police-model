@@ -26,7 +26,7 @@ uses:
   - model_smoke_main
   - model_smoke_easy
   - token_census
-  - prereg_oc
-  - prereg
+  - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
+  - prereg      # 위와 같음
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]
 overrides: {}

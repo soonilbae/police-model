@@ -1,7 +1,7 @@
 # police-model — 사람이 관리하는 설정값 전체 (추천값)
 #
 # 설정은 이 파일(공통)과 같은 폴더의 config/*.yaml(단계별)로 나뉘어 있고, 읽을 때 합칩니다 — 같은 키는 한 파일에만 둡니다(겹치면 config_duplicate_key 로 거부).
-# 단계별 파일: config/ingest.yaml(수집·QA) · convert · holdout(평가) · clean · mix · cpt · synth · sft · rl · eval · decision(중단 규칙·실험) · serve.
+# 단계별 파일: config/ingest.yaml(수집·QA) · convert · holdout(평가) · clean · mix · cpt · synth · sft · rl · eval · decision(중단 규칙 — D2-0420 으로 뺌·실험) · serve.
 # 이 파일에 적힌 값이 기본값입니다. 바꾸고 싶은 키만 config.local.yaml(같은 폴더, git 제외)에 적으면
 # 그 값이 이 파일을 덮습니다. 여기 없는 키는 쓸 수 없고(오타 거부), 세부 구현값은 각 도구가 스스로 정합니다.
 # 표기: 「추천」 = 기본값의 이유, 「대안」 = 바꿀 때 고려할 값, 「근거」 = 결정 번호(docs/plan/rebuild-plan.md §10).
@@ -139,13 +139,13 @@ sources:
     aihub_national_archives: true   # 119 국가기록물: 말뭉치(공공 문서 정본, CPT replay 한국어) + QA(조건부 지시 따르기 SFT) + 유해질의(답 없음 — 거절 평가, 그리고 경찰 과잉 거절셋의 위험 대조 보충 재료 — 사람 결정 D2-0099 ⑧, 아래 safety.police_overrefusal_set).
                                     #   유해질의 원천 초안 txt 는 등록만(sources.toml out_of_scope_subsets, qa.out_of_scope). 추천 true. 근거 D2-0088 ①③
     # ── v1 경찰시험 기출(corpus 밖 원천 — 사람 결정 D2-0099 ⑨, Q2-058 닫힘). 값 true = 반입해 ingest 가 등록, 대안 false = 반입하지 않음
-    #    (false 면 중단 규칙 G1 의 기출 축이 사라져 stop_rule.g1_tasks·holdout.polqa_split 과 어긋남).
-    polqa_v1: true             # 경찰시험 기출(PolQA). 용도: **2026 시행분 = 평가 전용**(학습·few-shot·튜닝에 쓰지 않음), **2022~2025 시행분 = gate 층화 1,000(few-shot·튜닝에 쓰지 않음) + 나머지 few-shot 풀·튜닝(dev-tune)**(D2-0116 ③). 분할 문항 수는 holdout.polqa_split.
+    #    (false 면 기출 축이 사라져 holdout.polqa_split·stop_rule.g1_tasks 와 어긋남 — D2-0420 으로 중단 규칙은 빠졌어도 최종 보존 420·최종 보조 후보 1,000 이 기출이라 같음).
+    polqa_v1: true             # 경찰시험 기출(PolQA). 용도: **2026 시행분 = 평가 전용**(학습·few-shot·튜닝에 쓰지 않음), **2022~2025 시행분 = 층화 1,000(옛 gate — D2-0420 으로 「최종 평가 보조 묶음 후보」, 확정 전까지 봉인·학습·few-shot·튜닝·개발 평가에 쓰지 않음) + 나머지 few-shot 풀·튜닝(dev-tune)**(D2-0116 ③). 분할 문항 수는 holdout.polqa_split.
                                #   ★ 원본은 이 기계의 읽기 전용 원본 보관소(D2-0154 ③)의 etc/경찰시험·etc/경찰시험_held-out 에 있음 — 지금 반입(읽기만·sha256, 사람 결정 D2-0162 ⑥, 게시판 21번;
                                #   옛 서술 「이 기계에서 읽을 수 없음 → 사람이 복사」는 정정). 반입 전에는 원천 행(sources.toml 의 polqa_v1 은 주석 자리)도
                                #   어댑터도 없어 값을 바꿔도 아무 일이 없습니다. 권리는 sources.toml — v1 수집 조건의 최종 확인은 대기, 그때까지 저장·평가만(D2-0116 ⑬, 행위 범위 Q2-093). 어댑터는 ingest 회차 4c·4d 몫(docs/tools/ingest.md §12.10).
                                #   ※ 연도와 holdout.polqa_split 의 대응은 사람 결정 D2-0116 ③(Q2-074 닫힘) — 2026 적격 문항(2026년 2차(신규) 기출을 추가로 확보해 포함) = reserve,
-                               #   2022~2025 층화 = gate, 나머지 = tune·few-shot 풀(값과 배정은 holdout.polqa_split 주석). 반입 직후 전 연도 census 뒤 확정(4d 완료 조건 — D2-0117 ⑬).
+                               #   2022~2025 층화 = gate(D2-0420: 최종 보조 후보), 나머지 = tune·few-shot 풀(값과 배정은 holdout.polqa_split 주석). 반입 직후 전 연도 census 뒤 확정(4d 완료 조건 — D2-0117 ⑬).
                                #   권리: 최종 확인은 대기, 그때까지 **저장·평가만**(D2-0116 ⑬ — 학습 금지는 위 용도와 같음; few-shot 풀·dev-tune 도 「평가」 범위 — 사람 결정 D2-0199 ①, Q2-093 닫힘). 근거 D2-0099 ⑨·D2-0015·D2-0096 ①·D2-0116 ③⑬
                                #   ★ 2026-10-23 반입(게시판 21번, docs/data/corpus-intake-2026-10-23_police-docs.md): corpus/polqa/, sources.toml 행 polqa_v1(2022~2025 12회차 1,810문항)·
                                #   polqa_v1_heldout(2026 시행분 420문항 — 26-2 회차 120 을 2026-10-24 더함, D2-0202·D2-0208 — 아래 키). 과목 필드 = 원천 `Subject`(8종) — holdout.polqa_subject_subscores 가 씀. 어댑터 bench_items = ingest 계약 판 13(구현됨, D2-0264)

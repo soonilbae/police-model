@@ -30,7 +30,7 @@
 | P1 반입·변환 | **완료**(장부 D2-0321). 반입·변환·평가용/연구용 보존 목록 승인과 완료 점검을 마쳤습니다. 상세 산출은 §1 표. 옛 4c·4d 미구현 표시는 계약 판 9~16과 P1 마감으로 대체되었습니다. |
 | 세로 한 줄(게시판 27번) | 사람 결정 D2-0175. 도구 일곱(pbench·prep·derive·mix·ckpt·cpt·eval)의 **판 1(배선 몫) 계약·구현·시험 끝**, 레시피 단계 켜짐. 계약 되돌림 세 회차와 마지막 문안 정리(장부 D2-0177·0188·0189·0191·0194·0195 — 2026-10-23 끝, 구현 최종 동결 `work/team/vslice/freeze_r3_final.files`; 결정 한눈 표는 `docs/design/vertical-slice.md` §A12.1·§A12.2). 판 1 은 닫고 판 2 안건은 같은 문서 §A14.1(장부 D2-0197). ~~데이터 다섯 단계는 사본에서 표본으로 돌았고, GPU 다섯 단계는 학습용 환경 준비 뒤~~ → **2026-10-24 실제 원천 표본으로 열 단계가 정식 경로로 끝까지 돎**(작은 모델 결과물 승인 — 사람 결정 D2-0209 ⑤; 배선 확인용, 품질 주장 없음 — 기록 `work/team/HANDOFF.md` 세션 기록). 전체 실행은 사람 승인 뒤 — 순서·사람 손일은 `docs/design/vertical-slice.md` §A13 |
 | P2 prep | **완료(2026-11-10, D2-0413)** — 32원천 정제(9,329,189 문서)·교차 정제(16,573,050 in = out, 36분, D2-0409·0410) 승인, 행정규칙 변환 호환 확인(D2-0412), 완료 조건 문구 고침(토큰은 P3·PII 는 D2-0203·QA 품질은 소비 단계). 보고 `work/prep-v2/p2-completion/REPORT.md`. 옛 기록: **판 2 구현·시험·법령 묶음 표본 점검 완료**(2026-11-03). 정제 181·PDF 572·후속 공통 1,730 시험 통과(시험 집합 간 중복 있음). 법령·판례·행정규칙 3,005문서의 수지·위생·기출 연속 일치 점검 통과, 재실행 id와 파일 바이트 동일. 사람 검토 다섯 묶음 준비 완료, 판정·전체 정제·가로지름 실행과 승인은 남음. … |
-| P3 평가 준비·기준점·screen | pbench(보존 ID·평가 묶음 easy·main·차단목록)·eval(닫힌 책 우도 채점) 판 1(배선) 구현됨. pbench 는 P1 안에서 판 3(평가용 목록)·판 4(연구용 보존 목록)까지 — `docs/tools/pbench.md` §16·§17. 판정용 시험(봉인)·기준점 비교표·screen 은 착수 전 |
+| P3 평가 준비·기준점·screen | pbench(보존 ID·평가 묶음 easy·main·차단목록)·eval(닫힌 책 우도 채점) 판 1(배선) 구현됨. pbench 는 P1 안에서 판 3(평가용 목록)·판 4(연구용 보존 목록)까지 — `docs/tools/pbench.md` §16·§17. 기준점 비교표·screen 은 착수 전. **판정용 시험(중단 규칙·gate_once)은 사람 결정 D2-0420(2026-11-10)으로 이 과제에서 뺌** — 사전학습 효과는 판정이 아니라 결과 보고(최종 보존·main 의 효과 크기·신뢰구간)·분석 계획은 학습 전 문서로 고정, 2022~2025 기출 1,000(옛 gate 분)은 「최종 평가 보조 묶음 후보」로 봉인 유지(확정 아님) |
 | P4a derive | 판 1(조문 번호 맞히기·판시사항 극성 두 과제) 구현됨(`docs/tools/derive.md`). 나머지 과제·사람 저작 QA 변환은 착수 전 |
 | P4b synth | 생성은 보류, 연 자리 셋(경찰 법령 문항·재서술·매뉴얼/교재/KCI 문항)의 설계 문서만 있음. **재서술과 정답 감사를 통과한 생성 문항은 우리 사전학습 레시피에 들어가므로 생성이 본 사전학습 파일럿보다 먼저**(사람 결정 D2-0210 — 옛 「+생성 한 갈래에서만」을 대체) |
 | P5~P12 | 착수 전 |
@@ -206,7 +206,7 @@ R2-1 허용 · R2-2 현 규칙 유지 + 장부 보충 · R2-3 v2·v3 산출 12�
 | ingest 회차 2 보고·동결 지문·재현성 B 루트 | `work/team/{ingest_r2_report.md, freeze_r2_v5.sha, r2_recheck_coordinator.log}`, `work/ingest/repro_B/`, 검증 스크립트 `scripts/research/2026-10-15_ingest_r2/` |
 | 띄어쓰기 실험 | `work/research/2026-10-15_spacing/`, 스크립트 `scripts/research/2026-10-15_spacing/` |
 | 토크나이저 fertility | `work/research/2026-10-15_fertility/{fertility.json, volume_table.json}` |
-| 중단 규칙 작동특성 | `scripts/research/stop_rule_oc_v3.py`(지금 쓰는 판 — D2-0109, 잠정; 판정 규칙이 D2-0128 로 바뀌어 1차 사전 등록 때 등록 검정 코드로 다시 냄) · 옛 판 `stop_rule_oc_v2.py`·`stop_rule_oc.py` |
+| 중단 규칙 작동특성 **[D2-0420 으로 중단 규칙이 빠져 쓰지 않음 — 역사 기록]** | `scripts/research/stop_rule_oc_v3.py`(옛 판 — D2-0109, 잠정; 판정 규칙이 D2-0128 로 바뀌어 1차 사전 등록 때 등록 검정 코드로 다시 냄) · 옛 판 `stop_rule_oc_v2.py`·`stop_rule_oc.py` |
 | NeMo·OLMo 저장소 복제(851 MB, 분석용, 지워도 됨) | `work/research/2026-10-15_sw_design/repos/` |
 | rhwp 빌드 | `scripts/tools/build_rhwp.sh` → `work/tools/bin/rhwp` |
 | venv | `work/venvs/{scan,collect,spacing,spacing_tf}` (scan 에 `tokenizers` 설치됨) |

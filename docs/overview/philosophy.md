@@ -80,17 +80,17 @@
 | T-09 | 관련성 표본 라벨(개발 240 + 홀드아웃 86, **에이전트가 붙인 초안**) | `pmodel label` 로 사람 검수 → prep 의 관련성 평가셋 | 사람 검수 완료, 평가셋으로 등록 | 미착수 |
 | T-10 | **띄어쓰기 소실 재추출**(글자 간격 > 0.15×글자 크기 → 공백, 쪽 단위, `docs/research/2026-10-15_spacing.md`) | pdf2md(기하 재추출, 기본 auto, **pypdfium2 로 구현** D2-0024·D2-0174 ⑤ — pdfminer.six 는 쓰지 않음) + 공용 위치 대응표 | 정답 평가셋 F1 ≥ 0.99, 공백 아닌 글자열 보존 ≥ 99.5%, 소실 표본 어절 길이 ≤ 4.0 ≥ 99%, 쪽 탐지기 오탐 ≤ 5%·탐지 ≥ 98%, 위치 대응 100% | 분석 완료 · 이식 대기 |
 | T-11 | **행정규칙 선별**(소관부처 등급, 첨부 유형, HWP·PDF 정본, 중복) | ingest triage + prep(쪽 역할) | `admrul_rules.py` 수락 시험 수치와 정확히 일치(`docs/data/document-screening.md` §5), 사람 검수 표본 정밀도 | 분석 완료 · 이식 대기 |
-| T-12 | 중단 규칙 판정 (`scripts/research/stop_rule_oc.py` 는 단순 모형) | spine(gate: **등록 검정 코드** — Tango CI·McNemar mid-p·BPB 방향·망각 상한·회차 클러스터·학습 곡선 판정과 악화(WORSE) 따로 판정, D2-0025·0026·D2-0128 — 옛 투영 문턱 ρ 는 D2-0128 로 폐지, 옛 SWITCH(비교 대상에 질 때 전환)는 D2-0204·D2-0209 ① 로 쓰지 않음) + report | 가짜 예측으로 먼저 돌려 코드 해시를 gate_version 에 넣음. **이 코드로 작동특성을 다시 계산**(P3 고정 전) | 미착수 |
+| T-12 **[D2-0420: 중단 규칙을 빼 판정 몫 없음 — 등록 검정 코드는 「분석 계획 고정·결과 보고 통계(효과 크기·신뢰구간)」 용도로 다시 정의할지 계약 회차에서 정함; 아래 서술은 옛 결정]** | 중단 규칙 판정 (`scripts/research/stop_rule_oc.py` 는 단순 모형) | spine(gate: **등록 검정 코드** — Tango CI·McNemar mid-p·BPB 방향·망각 상한·회차 클러스터·학습 곡선 판정과 악화(WORSE) 따로 판정, D2-0025·0026·D2-0128 — 옛 투영 문턱 ρ 는 D2-0128 로 폐지, 옛 SWITCH(비교 대상에 질 때 전환)는 D2-0204·D2-0209 ① 로 쓰지 않음) + report | 가짜 예측으로 먼저 돌려 코드 해시를 gate_version 에 넣음. **이 코드로 작동특성을 다시 계산**(P3 고정 전) | 미착수 |
 | T-13 | 엔진 검토(rhwp 표본 실측) | hwp2md 회귀 시험(`tests/`) | 판을 올릴 때 표본 출력 비교 자동화 | 미착수 |
 | T-14 | 띄어쓰기 모델 단계(D2-0024 확정)(자간 줄 재결합, 줄끝 이음 판정, 좌표 없는 원천) | prep(kiwi 기본, QuickSpacer 선택, 보호사전·중재기) | 자간 F1 ≥ 0.91, 줄끝 이음 정확도 ≥ 0.90, 정상 쪽 미적용 시험 | 분석 완료 · 이식 대기 |
 | T-15 | AI Hub split 복원용 zip 멤버 목록·CRC 매니페스트를 corpus 안에 고정(Grok B12) | ingest(AI Hub 어댑터) | `/DATA/raw-data` 없이 split 복원, 분석 매핑과 100% 일치 | 미착수 |
 | T-16 | 1-hop 역링크 크기 측정(보존분 집합별 건수·빠지는 토큰, Grok B11) | pbench holdout | 차단목록 frozen 전에 표 산출 | 미착수 |
 | T-17 | 보존 ID 선고정과 split-aware 정제(D2-0031) | pbench `holdout --ids-only`(P1 말) + prep | 보존 문서가 prep 통계·대표 선택에서 빠지고 dedup 으로 지워지지 않음을 시험 | 미착수 |
 | T-18 | 판정 순서 단위 시험(⓪ 타당도 → ⓪ 안전 → 중단(N1) → GO → 불가, D2-0036 — 옛 N2 「시스템 비교에 짐」은 비교 상대가 빠져 쓰지 않음, D2-0204·D2-0205; 어느 과제든 95% CI 상한 < 0 이면 「악화」 따로 기록, D2-0128)과 2시드 결합 | spine gate(T-12 등록 코드) | 어떤 measures 에서도 판정이 하나(격자 전수 + 무작위) · 시드 간 불일치 → 판단 불가 시험 · ~~ρ=0.6 상수와 민감도 3값 병기~~(D2-0128 로 환산 폐지 — 학습 곡선 마지막 지점의 관측 이득과 추세로 판정) · 1.7B 30/100 비는 probe 보고용 | 미착수 |
-| T-19 | 행위별 권리 레지스트리·철회 차단·봉인 평가 토큰(D2-0030·0031·0034) | spine | 미기재 행위 차단 · 철회 상류로 serve/report 실패 · spine 우회 `gate_once` 호출 실패 | 미착수 |
+| T-19 | 행위별 권리 레지스트리·철회 차단·봉인 평가 토큰(D2-0030·0031·0034; D2-0420: gate_once 는 판정 시험이 아니라 최종 보조 후보 봉인으로 바뀜) | spine | 미기재 행위 차단 · 철회 상류로 serve/report 실패 · spine 우회 `gate_once` 호출 실패 | 미착수 |
 | T-20 | 오프라인 번들(D2-0034) | 설치 절차(setup) | P0: data-cpu wheelhouse 로 빈 캐시·무sudo·DNS 차단 호스트에서 설치 + smoke · P11: 전체 번들 | 미착수 |
 | T-21 | 관련성 TF-IDF + 선형 분류기(Gemini 제안, D2-0035) | prep(관련성 앙상블) | 사람 검수 라벨로만 학습 · 규칙 단독 대비 정밀도·재현율 표 | 미착수 |
-| T-22 | gate 용 CaseQA 문항 검수(derived·검수 ≥ 800문항·기록 ≥ 50, D2-0037) | `pmodel label`(CaseQA 큐) + pbench release | 검수 라벨 없는 문항은 gate 에 들어가지 않음을 시험 · 미달 시 G3 advisory 대체 규칙 발동 시험 · **검수 인력이 부족하면 기본 경로 = 참고(advisory)**(사람 결정 D2-0096 ② — config `stop_rule.g3_caseqa`, 검수 ≥ 800 이 가능해지면 다음 판정 주기부터 승격) | 미착수 |
+| T-22 **[D2-0420: gate_once 판정 시험이 없어져 「gate 용」 구분이 사라짐 — 검수 기준 자체는 CaseQA 의 용도 결정 때 다시 봄]** | gate 용 CaseQA 문항 검수(derived·검수 ≥ 800문항·기록 ≥ 50, D2-0037) | `pmodel label`(CaseQA 큐) + pbench release | 검수 라벨 없는 문항은 gate 에 들어가지 않음을 시험 · 미달 시 G3 advisory 대체 규칙 발동 시험 · **검수 인력이 부족하면 기본 경로 = 참고(advisory)**(사람 결정 D2-0096 ② — config `stop_rule.g3_caseqa`, 검수 ≥ 800 이 가능해지면 다음 판정 주기부터 승격) | 미착수 |
 | T-23 | 재현성 시험(smoke 두 번 → seeded 도구의 산출물 해시·manifest 동일, D2-0046) | tests/e2e + spine | 15개 저장소에 선례 없음 — 우리가 만듦 | 미착수 |
 | T-24 | 소켓 차단 smoke·오프라인 env 항상 주입(D2-0043) | spine 실행기 + pytest-socket | DNS 차단 호스트에서 smoke 통과 | 미착수 |
 | T-25 | tokenizer_line·chat_line 지문(OLMo-core 이식 + 한글 probe, `{% generation %}` 검사, D2-0045) | ckpt import · sft | 사슬 전체 일치 검사, Qwen3 템플릿 거부 시험 | 미착수 |

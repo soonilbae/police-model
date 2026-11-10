@@ -2375,6 +2375,9 @@ stages:
         outputs:
           census: token-census
 
+  # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
+  #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(사람 확인 2026-11-10).
+  #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.
   # ── 1차 사전 등록(verdict — docs/tools/verdict.md): 작동특성 표 → 사전 등록 문서. 값은 모두 config(stop_rule·holdout·bench·eval·experiments·cpt·base_model) 한 곳에서 옵니다 ──
   # 보존 ID 목록: verdict 는 연구용(purpose = study)이면서 판 v0.1 이상만 받는데(precheck 가 input_invalid 로 거부), 지금 승인된 연구용 목록은 모두 판 v0 입니다(id-registry-study-v0·id-registry-eval-v0).
   #   아래 참조(id-registry-study-v0)는 자리표시일 뿐입니다 — 학습 쪽 보존 원천의 목록이라 판정 과제의 원천과 계보도 다릅니다. P3 의 pbench holdout 이 v0.1 을 내면(D2-0294) 두 단계의 참조를 그 산출물 이름으로 바꿉니다.
@@ -2385,7 +2388,7 @@ stages:
     command: oc
     runs:
       - id: v1
-        enabled_by: stop_rule.prereg_enabled   # 꺼짐(배포 값 false) — 보존 목록 v0.1 이 나온 뒤 사람이 켬
+        enabled_by: stop_rule.prereg_enabled   # 꺼짐(배포 값 false) — 보존 목록 v0.1 이 나온 뒤 사람이 켬 [D2-0420: 켜지 않음 — verdict 재정의 계약 회차 전까지]
         consumes:
           holdout_ids: "art://pbench/id-registry-study-v0@approved"
         params_from_config:
