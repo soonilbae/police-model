@@ -162,7 +162,9 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     fixed_seconds = (
         (pre_score - t0) - plan.filter_seconds - (plan.read_seconds if suite_is_sample else 0.0)
     )
-    rows = S.score(plan.kept, tier, scorer, enc, ci_seed=p.ci_seed)
+    rows = S.score(
+        plan.kept, tier, scorer, enc, ci_seed=p.ci_seed, prefix=hf.bos_prefix(plan.model_dir)
+    )
     agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
     peak = scorer.peak_gpu_mb()
     det = scorer.determinism

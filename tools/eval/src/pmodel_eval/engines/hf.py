@@ -7,6 +7,7 @@ torch·transformers·tokenizers 는 **함수 안에서만** import 한다(공통
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -48,6 +49,17 @@ def determinism_setup(deterministic: bool) -> dict[str, Any]:
     }
     flags["ok"] = all(v for k, v in flags.items() if k != "batch")
     return flags
+
+
+def bos_prefix(art: Path) -> list[int]:
+    """checkpoint.json `bos.prefix_ids` — ckpt 가 반입 때 잰 BOS 접두(빈 문자열을 특수 토큰 포함으로 인코딩한 id, ckpt.md §12 「BOS 규칙」).
+    프롬프트 머리에 한 번 붙임(Gemma = [BOS], Qwen = []). 기록이 없으면 빈 접두(D2-0418)."""
+    try:
+        b = json.loads((Path(art) / "checkpoint.json").read_text(encoding="utf-8")).get("bos")
+    except (OSError, ValueError):
+        return []
+    ids = b.get("prefix_ids") if isinstance(b, dict) else None
+    return [int(i) for i in ids] if isinstance(ids, list) else []
 
 
 def encoder(tokenizer_json: Path):

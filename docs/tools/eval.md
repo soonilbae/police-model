@@ -27,7 +27,7 @@
 ## 3. 규칙(판 1)
 
 1. **채점자 고르기**: `access.json.tier` = `main` → 보기 문자 우도, `easy` → 정답 BPB. 그 밖(gate_once·final_heldout)은 아래 ⑥ 의 봉인 확인을 지난 경우에만 main 과 같은 채점(판 1 레시피에서는 생기지 않음).
-2. **렌더**(`render-1`, 닫힌 책·0-shot): `질문: {question}\n{A. 보기1\nB. 보기2 …}\n답:`(보기 문자 = A, B, C, …). prompt 문자열은 results 에 그대로 저장하고 `prompt_hash = sha256(prompt)`.
+2. **렌더**(`render-1`, 닫힌 책·0-shot): `질문: {question}\n{A. 보기1\nB. 보기2 …}\n답:`(보기 문자 = A, B, C, …). prompt 문자열은 results 에 그대로 저장하고 `prompt_hash = sha256(prompt)`. **BOS 접두**(2026-11-10, D2-0418 — 판 1 의 고침): 모델 입력 `checkpoint.json` 의 `bos.prefix_ids`(ckpt 가 반입 때 잰 접두, ckpt.md 「BOS 규칙」)를 토큰화한 프롬프트 머리에 **한 번** 붙임(이어쓰기에는 안 붙임). Qwen3·Qwen3.5 = `[]`(변화 없음), Gemma 4 = `[BOS]`. 길이 초과 판정(⑧)도 접두 길이를 셈. 이전에는 붙이지 않아 Gemma 본 평가가 보기 A 쏠림·우연 이하로 나왔음(smoke-main 38e33a04c57b — 거절).
 3. **보기 문자 우도**: 보기마다 이어쓰기 `" " + 문자` 의 로그 확률 합(프롬프트 토큰 id + 이어쓰기 토큰 id 를 따로 인코딩해 이음 — 공통 §A8, OLMES 꼴). 가장 큰 것이 고른 답(같으면 앞 자리). **순환**(config `bench.mcq_position = balanced_cyclic` 의 채점 몫): 보기 수 k 만큼 보기를 한 칸씩 돌린 k 번(r = 0…k−1, r = 0 은 suite 의 배치 그대로)을 모두 채점 — 문항 점수 = 맞힌 순환 비율(주 지표 `accuracy`), 모든 순환에서 맞힘 = `accuracy_strict`. results 한 줄 = (문항, 순환), `repeat = r`.
 4. **정답 BPB**: 이어쓰기 `" " + 정답 문자열` 의 음의 로그 확률 합 ÷ (ln 2 × 이어쓰기 UTF-8 바이트 수). 문항마다 한 줄(`repeat = 0`, `reward` = BPB, `metadata.metric = "bpb"`).
 5. **집계**: 과제별·**노출 표지별**(eval_suite `exposure.source_text` — `in_training` = 원천 지식 습득, `held_out` = 보지 않은 사건, `external` — D2-0125 ⑤, pbench.md §4.2)·전체 평균, 부트스트랩 95% CI(문항 단위 재표집, 반복 `bootstrap_n` = config `eval.bootstrap_n`, 시드 `ci_seed` — 결과에 기록). 우연 수준 `eval.chance` = 문항마다 1/k 의 평균.

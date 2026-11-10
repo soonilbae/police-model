@@ -416,7 +416,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 _json(plan.model_dir / "model" / "config.json")["max_position_embeddings"]
             )
             t_long = time.monotonic()
-            long_ids = S.too_long_ids(plan.items, plan.tier or "main", enc, max_len)
+            long_ids = S.too_long_ids(
+                plan.items, plan.tier or "main", enc, max_len, hf.bos_prefix(plan.model_dir)
+            )
             plan.filter_seconds += time.monotonic() - t_long
             plan.kept = [it for it in plan.items if it["id"] not in long_ids]
             plan.dropped = [{"item_id": i, "reason": "prompt_too_long"} for i in sorted(long_ids)]

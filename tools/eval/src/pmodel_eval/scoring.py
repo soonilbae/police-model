@@ -89,6 +89,7 @@ def score(
     encode: Callable[[str], list[int]],
     *,
     ci_seed: int,
+    prefix: Sequence[int] = (),
 ) -> list[dict[str, Any]]:
     """문항(id 순) → results 줄((problem_idx, repeat) 순). tier easy = BPB, 그 밖 = 보기 문자 우도 + 순환."""
     reqs: list[tuple[list[int], list[int]]] = []
@@ -109,7 +110,8 @@ def score(
                 conts = [" " + LETTERS[j] for j in range(k)]
                 plan.append((idx, r, prompt, conts, LETTERS[(c + r) % k]))
         for _i, _r, prompt, conts, _e in plan[-(1 if tier == "easy" else k) :]:
-            p_ids = encode(prompt)
+            # BOS 접두(checkpoint.json bos.prefix_ids — 프롬프트 머리에 한 번, D2-0418)
+            p_ids = [*prefix, *encode(prompt)]
             reqs += [(p_ids, encode(cont)) for cont in conts]
     res = scorer.logprobs(reqs)
     rows, pos = [], 0
@@ -145,7 +147,11 @@ def score(
 
 
 def too_long_ids(
-    items: Sequence[dict[str, Any]], tier: str, encode: Callable[[str], list[int]], max_len: int
+    items: Sequence[dict[str, Any]],
+    tier: str,
+    encode: Callable[[str], list[int]],
+    max_len: int,
+    prefix: Sequence[int] = (),
 ) -> set[str]:
     """렌더한 프롬프트 + 이어쓰기 토큰 수가 max_len 을 넘는 순환이 하나라도 있는 문항 id(자르지 않고 뺌 — eval.md §3 ⑧)."""
     out: set[str] = set()
@@ -162,7 +168,9 @@ def too_long_ids(
                 )
                 for r in range(k)
             ]
-        if any(len(encode(p)) + len(encode(c)) > max_len for p, cs in pairs for c in cs):
+        if any(
+            len(prefix) + len(encode(p)) + len(encode(c)) > max_len for p, cs in pairs for c in cs
+        ):
             out.add(it["id"])
     return out
 
