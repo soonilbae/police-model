@@ -67,3 +67,28 @@ synth:
     calibration_max_false_alarm: 0.15  # 정상 문항을 버리는 비율 상한(v1 과 같은 상한 — v1 은 20% 로 미달)
     freeze_during_run: true            # 대량 생성 중에는 코드·기준을 바꾸지 않음 — 바꾸면 처음부터 다시
 
+
+  # ══ 제안(2026-11-11, 생성 도구 계약 판 1 — docs/design/generation-common.md) ══ ★ 주석만 — 읽는 도구 없음(chunk·rephrase·qagen 미구현).
+  #   실키로 옮기는 것은 구현·배선 회차(그때 packages/pmodel-testing/tests/test_p1_close_te.py 의 선언 집합도 함께 — test-engineer). 사람 값은 열린 결정 번호를 붙임.
+  # generation:
+  #   max_attempts: 2          # 생성 실패·거절·빈 양식만 다음 시드로 다시 요청하는 최대 시도 수(검사 탈락은 다시 안 함 — §G3). 추천 2: 엔진 일시 오류·우연한 거절을 한 번 건짐, 3 이상은 비용만. 설계 범위(사람 값 아님)
+  #   alert_max_pct:            # 대량 생성의 실패 몫 알림 상한(%) — 넘으면 알림만(막지 않음, D2-0437 ⑦). 열린 결정 Q2-153(값 미정 — 추천 아래)
+  #     gen_failed: null        #   추천 2 — 엔진 결함 몫이라 낮아야
+  #     refused_empty: null     #   추천 3 — v1 거절·빈 양식 97% 사고 대비
+  #     check_failed: null      #   추천: 다르게쓰기 = fact_check_fail_max_pct 와 같은 값(따로 두지 않음), 문답 = 첫 판 기록만(역검색·왕복으로 탈락이 큼 — PAQ 통과 18~24%)
+  # answer_audit:              # (위 기존 절에 더할 키 넷 — 사람 결정 D2-0437 ② 의 값, 2% 기준 유지)
+  #   stage1_pass_max_errors: 0    # 1단계 200 건 중 오류 이 값 이하면 통과
+  #   stage1_fail_min_errors: 5    # 1단계에서 오류 이 값 이상이면 불통과
+  #   stage2_extra_items: 300      # 1~4 건이면 더 보는 수(누적 500)
+  #   stage2_pass_max_errors: 4    # 누적 500 건 중 오류 이 값 이하면 통과
+  #   frame: precheck_uniform_until_accepted   # 표본 틀 — 검사 전 생성분에서 차례로 뽑아 검사 통과분이 sample_items 가 될 때까지(헛경보·실제 오류를 치우침 없이). 열린 결정 Q2-154
+  # run_guards:                # (위 기존 절에 더할 키 하나)
+  #   calibration_real_errors_min: null   # 실제 오류 묶음 감도를 판정에 넣는 최소 오류 수 — 미만이면 보고만. 열린 결정 Q2-154 ②(추천 10)
+  # output_contamination:      # 출력 쪽 오염 대조(사람 결정 D2-0437 ④·D2-0438 ①)
+  #   match: drop               # 평가 기출(줄기 + 정렬 보기)과 같음 → 버림(결정 값)
+  #   similar: flag             # 애매하게 닮음 → 표지만 달고 평가 보고를 나눔(결정 값)
+  #   similar_min_jaccard: null # 「닮음」 문턱 — 글자 5-그램 Jaccard. 열린 결정 Q2-157(추천 0.5, 「같음」은 pbench 길이 적응형 근접 중복 기준)
+  # qa_share_unit: null        # 유형 몫 상한(D2-0213)의 셈 단위 — items(건수) | tokens. 열린 결정 Q2-158(추천 items). 읽는 곳 = mix 다음 판
+# chunk:                       # 조각 도구(docs/design/generation-common.md §G2 — 사람 결정 D2-0438 ② 「크기는 도구 설정」)
+#   max_chars: 2000            # 조각 상한(글자). 시작 값 — 원격 파일럿이 생성 모델 토크나이저로 잰 토큰 분포를 보고 아래 목표를 넘는 조각이 거의 없게 다시 정함(설계 범위). 하한은 synth.rephrase.min_chars(500 — D2-0132 ②) 를 그대로 읽음(같은 값 두 곳에 두지 않음)
+#   max_tokens_target: null    # 조각 상한 토큰 목표(D2-0438 ② 「상한 토큰은 파일럿」) — 파일럿 뒤 조율자가 값을 제안. 조각 도구는 이 값을 읽지 않고 파일럿 measure 의 기준으로만

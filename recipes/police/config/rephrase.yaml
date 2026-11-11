@@ -1,0 +1,22 @@
+# police-model 설정 — rephrase(다르게쓰기). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만). 바꿀 값은 config.local.yaml 에.
+#
+# ★ 2026-11-11 제안만 — 이 파일의 키는 모두 주석입니다(읽는 도구 없음 — rephrase 미구현, 계약 docs/tools/rephrase.md 판 1 문안).
+#   실키로 옮기는 것은 구현·배선 회차(packages/pmodel-testing/tests/test_p1_close_te.py 선언 집합 갱신과 함께 — test-engineer).
+#   공통 기준(사실 보존 검사 목록·경계어·500자 하한·감사·보정·출력 쪽 오염)은 config/synth.yaml 의 기존·제안 키를 그대로 읽습니다(두 곳에 두지 않음).
+#
+# rephrase:
+#   generators: [qwen3-30b-a3b-instruct]   # 대량 생성 모델(base_model.models 이름). 지금 값 = synth.generator_model 과 같음(기본). 파일럿 뒤 사람이 고름 — 하나/둘은 열린 결정 Q2-155(추천 하나)
+#   pilot_generators: [qwen3-30b-a3b-instruct, null]   # 파일럿 비교 두 계열(사람 결정 D2-0437 ①·D2-0438 ① — 9B 급 포함 두 계열). 두 번째 이름은 등록부에 항목을 더한 뒤 사람이 적음(지금 null)
+#   judge_model: null          # 다른 계열 판정 모델(양방향 함의 표본) — 생성 계열과 달라야 함(precheck judge.family_differs). 등록부 이름을 사람이 적음
+#   judge_share: null          # 결정적 검사를 통과한 변종 가운데 판정 모델이 보는 몫. 열린 결정 Q2-159(추천: 파일럿 1.0 · 대량 0.10)
+#   variants_per_chunk: 1      # 조각마다 변종 수(나올 때마다 다른 변종 — D2-0268 ②). 몇 번 나오는지는 mix 배치(열린 결정 Q2-156) — 그 결정 뒤 다시 정함
+#   styles: [explanatory, plain_language, structured_summary]   # 문체(D2-0268 ① 물음 이끔 제거 — synth.rephrase.styles 에는 아직 question_led 가 남아 있어 실키로 옮길 때 그 키를 정리)
+#   audiences: [officer, examinee, citizen]   # 독자 축(현장 경찰관·수험생·시민) — 조사 추천, 목록은 파일럿 뒤(설계 범위)
+#   law_variant_kinds: [name_expand, frame, quoted_explain]   # 법령·행정규칙 문언 고정 변종(D2-0268 ③)
+#   law_rule_variant_share: null   # 법령 변종 중 규칙 변종 몫 — 파일럿 A·B 뒤(D2-0268 끝 문장, 설계 범위 값)
+#   sampling: {temperature: null, top_p: null, max_tokens: null}   # 원천 갈래별 온도 — 파일럿이 정함(조사 미결)
+#   pilot:
+#     chunks_per_source: 1000  # 파일럿 크기(원천마다 조각 수). 시작 값 — 감사 2단계(검사 통과 500)를 채울 만큼(통과율 0.8 가정 시 원천 묶음 합으로 충분, 파일럿 실측 뒤 조정). 설계 범위
+#   source_scope:              # 원천별 대량 생성 범위
+#     kci: null                # 학술논문(약 3.15억 토큰) — 원격 파일럿의 처리량·통과율을 본 뒤 all | {fraction: p}(사람 결정 D2-0438 ③, 열린 결정 Q2-160). null 이면 KCI 대량 실행은 시작 전 거부
+#   seed: 0                    # 배정·표본 시드(배선 값 — 사람 값 아님)

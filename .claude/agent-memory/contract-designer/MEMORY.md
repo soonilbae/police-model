@@ -64,3 +64,4 @@
 - [feedback_tier_rename_and_infra_config_traps.md](feedback_tier_rename_and_infra_config_traps.md) — tier 이름 바꿈·장비 config 화: cli_ko 이름 표 잠금, preregistration 칸 재사용, params_from_config 간접 참조 없음, 작업트리 시험 venv 복사법
 - [feedback_recipe_literal_params_each_model_split.md](feedback_recipe_literal_params_each_model_split.md) — 레시피엔 리터럴 파라미터 자리 없음(조건은 입력 존재로)·each_model 은 단계당 모델당 배선 하나라 조건마다 단계 분리·미구현 파라미터는 주석 초안
 - [feedback_worktree_status_diff_and_venv.md](feedback_worktree_status_diff_and_venv.md) — 작업트리 검증: venv 복사+.pth 재작성, git archive HEAD 와 status --json 단계별 전후 대조, 샌드박스 거부 명령 꼴
+- [feedback_no_delegation_and_comment_only_config.md](feedback_no_delegation_and_comment_only_config.md) — D2-0347 위임 없음이 auditor 호출 규칙을 이김 · config 제안은 주석만 yaml(cf1·status 안전)
