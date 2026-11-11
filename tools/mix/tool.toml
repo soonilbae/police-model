@@ -28,6 +28,12 @@ protocol = 1
 # [compat] 없음 — 판 5(D2-0419, 문서 머리 BOS 접두)는 접두가 비지 않은 토크나이저(Gemma)의 산출을 바꿈. 접두가 빈 토크나이저의 bin·idx·문서 목록은 판 4 와 바이트 같지만(시험 test_bos_prefix),
 #   blend.json·census.json 에 `bos_prefix_ids` 칸이 더해져 산출물이 달라지고, 옛 판 산출물이 「접두 없이 만든 비지 않은 접두 토크나이저의 것」이면 규칙상 틀린 결과가 호환으로 재사용될 수 있어(D2-0418 의 eval 사고) 선언하지 않음.
 
+[compat]
+compatible_from = 5
+# spine.md §5.21 ⑦(D2-0271 장치): 판 5 안의 2026-11-11 문서 표집(doc_sample_share·doc_sample_seed, D2-0425·D2-0426, mix.md §16)은 기본값(1.0)에서 출력 규칙 불변 —
+#   표집 전 코드(bb4c16f)와 bin·idx·docs·blend·measures(시간 칸 제외)·resolved_config·params_hash 바이트 같음(골든 시험 tests/test_doc_sample.py), count 는 표집을 받지 않음(share<1 거부).
+#   그래서 판 5 의 완료 산출(token_census 3 모델 등)은 「끝남(호환)」. 출력 규칙을 바꾸는 판에서는 이 절을 지우거나 commands 로 좁힌다(D2-0418·D2-0422 교훈).
+
 [source]
 include = ["tools/mix/src"]
 
