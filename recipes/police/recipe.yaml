@@ -2502,107 +2502,107 @@ stages:
           suite_pool: suite-general-pool-v0
           blocklist: blocklist-general-v0                    # 쓰지 않음
 
-  # baseline_tune_zero:                         # (a) 기출 개발용 묶음(tune) 0샷 — 과제 = 원천 과목 필드마다(예: external:polqa_v1:<과목> — pbench.md §19.2), 문항 수·분할은 config holdout.polqa_split
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #       outputs:
-  #         results: baseline-tune-zero
-  #
-  # baseline_tune_fs:                           # (a) 5샷 — 시험 묶음 = tune, 예시 묶음 = 같은 기출의 「예시 풀」(tune·봉인 묶음과 문항·묶음·질문이 겹치지 않음 — pbench.md §19.4)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         shots: "art://pbench/suite-tune-pool-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #         fewshot_k: bench.fewshot.mcq              # 예시 수(5)
-  #         fewshot_seed: bench.fewshot.seed          # ★ 새 키(제안값 0) — 이 키를 config 에 더하는 것이 이 단계를 푸는 전제
-  #       outputs:
-  #         results: baseline-tune-fs
-  #
-  # baseline_general_zero:                      # (b) 일반 능력 — KMMLU-Redux(ingest 산출 bench-kmmlu-redux-qa) 0샷. 과제 = 원천 분야 필드마다. 망각 감시용(점수는 저자 공개 점수와 비교 불가 — eval.md §14.4)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-general-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #       outputs:
-  #         results: baseline-general-zero
-  #
-  # baseline_general_fs:                        # (b) 5샷 — 예시 묶음은 시험 묶음에서 분야마다 떼어 둔 것(pbench.md §19.3)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-general-v0@approved"
-  #         shots: "art://pbench/suite-general-pool-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #         fewshot_k: bench.fewshot.mcq
-  #         fewshot_seed: bench.fewshot.seed
-  #       outputs:
-  #         results: baseline-general-fs
-  #
-  # baseline_main_fs:                           # (c) 기존 main 5샷 — 예시 묶음 = 같은 holdout 이 만든 easy 묶음(묶음 단위로 tier 를 나눴으므로 문항·묶음이 겹치지 않음 — pbench.md §4.2)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-main-v0@approved"
-  #         shots: "art://pbench/suite-easy-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #         fewshot_k: bench.fewshot.mcq
-  #         fewshot_seed: bench.fewshot.seed
-  #       outputs:
-  #         results: baseline-main-fs
-  #
-  # baseline_easy_fs:                           # (c) 기존 easy 5샷(정답 BPB — 예시도 「질문 + 답」 꼴, render-2) — 예시 묶음 = main 묶음
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: baseline
-  #       each_model: {list: baseline.smoke_models, use: baseline}
-  #       consumes:
-  #         suite: "art://pbench/suite-easy-v0@approved"
-  #         shots: "art://pbench/suite-main-v0@approved"
-  #         model: "art://ckpt/model-ckpt@gate_passed"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         bootstrap_n: eval.bootstrap_n
-  #         fewshot_k: bench.fewshot.mcq
-  #         fewshot_seed: bench.fewshot.seed
-  #       outputs:
-  #         results: baseline-easy-fs
+  baseline_tune_zero:                         # (a) 기출 개발용 묶음(tune) 0샷 — 과제 = 원천 과목 필드마다(예: external:polqa_v1:<과목> — pbench.md §19.2), 문항 수·분할은 config holdout.polqa_split
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: baseline-tune-zero
+
+  baseline_tune_fs:                           # (a) 5샷 — 시험 묶음 = tune, 예시 묶음 = 같은 기출의 「예시 풀」(tune·봉인 묶음과 문항·묶음·질문이 겹치지 않음 — pbench.md §19.4)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          shots: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq              # 예시 수(5)
+          fewshot_seed: bench.fewshot.seed          # ★ 새 키(제안값 0) — 이 키를 config 에 더하는 것이 이 단계를 푸는 전제
+        outputs:
+          results: baseline-tune-fs
+
+  baseline_general_zero:                      # (b) 일반 능력 — KMMLU-Redux(ingest 산출 bench-kmmlu-redux-qa) 0샷. 과제 = 원천 분야 필드마다. 망각 감시용(점수는 저자 공개 점수와 비교 불가 — eval.md §14.4)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-general-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: baseline-general-zero
+
+  baseline_general_fs:                        # (b) 5샷 — 예시 묶음은 시험 묶음에서 분야마다 떼어 둔 것(pbench.md §19.3)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-general-v0@approved"
+          shots: "art://pbench/suite-general-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq
+          fewshot_seed: bench.fewshot.seed
+        outputs:
+          results: baseline-general-fs
+
+  baseline_main_fs:                           # (c) 기존 main 5샷 — 예시 묶음 = 같은 holdout 이 만든 easy 묶음(묶음 단위로 tier 를 나눴으므로 문항·묶음이 겹치지 않음 — pbench.md §4.2)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-main-v0@approved"
+          shots: "art://pbench/suite-easy-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq
+          fewshot_seed: bench.fewshot.seed
+        outputs:
+          results: baseline-main-fs
+
+  baseline_easy_fs:                           # (c) 기존 easy 5샷(정답 BPB — 예시도 「질문 + 답」 꼴, render-2) — 예시 묶음 = main 묶음
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-easy-v0@approved"
+          shots: "art://pbench/suite-main-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq
+          fewshot_seed: bench.fewshot.seed
+        outputs:
+          results: baseline-easy-fs
 
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).

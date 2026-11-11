@@ -88,6 +88,7 @@ bench:
     mcq: 5                     # 다지선다 예시 수(정답 위치 균형)
     mrc: 3                     # 독해(MRC) 예시 수
     polarity: 5                # 극성(예/아니오·적극/소극) 예시 수(긍정·부정 균형)
+    seed: 0                    # 예시 고르기·순서 시드(eval few-shot 규칙 fs-1 — eval.md §16). 사람 결정 D2-0434 ①: 과제별 고정 한 벌(이 값 하나), 기출 개발용만 시드 3개로 민감도 1회. 읽는 쪽: 레시피 baseline_*_fs 의 fewshot_seed
     register_ids: true         # 예시 id 를 등록(사전 등록·eval_results 에 남김 — 재현성)
     exclude_same_doc_or_question: true   # 평가 문항과 같은 문서(holdout.regroup_unit 의 같은 묶음)·같은 질문은 예시에서 제외. 경찰시험 기출 예시는 2022~2025 시행분에서만(sources.use.polqa_v1)
     instruct_zero_shot_too: true   # 지시(Instruct) 모델은 0-shot 도 함께 보고

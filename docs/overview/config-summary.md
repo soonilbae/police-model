@@ -159,6 +159,7 @@
 | `bench.fewshot.mrc` | `3` |
 | `bench.fewshot.polarity` | `5` |
 | `bench.fewshot.register_ids` | `true` |
+| `bench.fewshot.seed` | `0` |
 | `bench.mcq_position` | `"balanced_cyclic"` |
 | `bench.mcq_scoring.judge_same_family` | `"letter_likelihood"` |
 | `bench.mcq_scoring.judge_vs_instruct` | `"generate_parse"` |
