@@ -2481,6 +2481,7 @@ stages:
         consumes:
           external: ["art://ingest/polqa-v1-qa@approved"]
           registry: "art://pbench/id-registry-eval-v0@approved"
+          context: ["art://ingest/polqa-v1-text@approved"]   # 지문(qa_context) — context_mode ≠ none 문항의 question 앞에 접음(pbench.md §19.10, D2-0435)
         params_from_config:
           position: bench.mcq_position
           external_dev: holdout.dev_suites.polqa_v1          # ★ 새 키: {task_by: Subject}
