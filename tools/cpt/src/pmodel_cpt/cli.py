@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 import traceback
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +160,8 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     asm = BX.assemble(plan.train_dir, s.seed, s.seq_len)
     w_final = M.ArtifactWriter(out, tool=TOOL, name=names["final"])
     w_trace = M.ArtifactWriter(out, tool=TOOL, name=names["trace"])
+    # 분할 학습의 임시 자리(토큰 파일·순위 결과) — 출력 루트 안 `_tmp-` 접두(ArtifactWriter 임시와 같은 규약, 목록·색인에서 빠짐). 끝나면 지움
+    scratch = out / f"{M.TMP_DIR_PREFIX}fsdp-{uuid.uuid4().hex}"
     try:
         res = hf.train(
             init_model_dir=plan.init_dir / "model",
@@ -173,9 +177,14 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             dtype=s.dtype,
             deterministic=deterministic,
             out_model_dir=w_final.path / "model",
+            num_gpus=p.num_gpus,
+            activation_checkpointing=p.activation_checkpointing,
+            scratch_dir=scratch,
         )
     except hf.EngineFailure as e:
         raise Fail(e.kind, e.message, item="train") from e
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     trace = res["trace"]
     per_step = s.micro_batch * s.grad_accum
     used_seq = plan.steps_run * per_step

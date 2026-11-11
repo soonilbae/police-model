@@ -24,6 +24,8 @@ protocol = 1
 [compat]                              # spine.md §5.21 ⑦(D2-0271 장치, D2-0417·D2-0419): 판 1 그대로 — 체크포인트 경계 검사의 기대 이름에 저장 버퍼를 더한 고침(D2-0417, 저장 버퍼가 없는 구조에서는 결과가 같음)과
                                       #   판 2(D2-0419)의 변화 둘 — 모두 학습 자체(토큰 순서·손실·가중치)를 바꾸지 않음: ① precheck `edges.bos_prefix` 가 blend 의 BOS 접두와 init 의 bos.prefix_ids 가 다르면 거부(두 접두가 같은 입력의 산출은 판 1 과 바이트 같음)
                                       #   ② init checkpoint.json 에 bos 가 있으면 산출 checkpoint.json 에 이어 적음(없으면 칸도 없음 — 판 1 산출과 같음). 전제(조율자 확인): output/ 에 bos 기록이 있는(ckpt 가 접두를 적은) init 으로 만든 옛 cpt 산출물이 없음 — 있으면 이 선언을 빼야 함
+#   계약 판은 올리지 않은 변화(D2-0425·D2-0426, docs/tools/cpt.md §13) — 분할 학습(num_gpus)·활성값 체크포인팅(activation_checkpointing) 파라미터를 더함. **더하기만**: 둘 다 기본값(1·false)이면 ① params 해시·resolved_config 에서 빠져(checks.params_for_identity)
+#   옛 run 과 정체가 같고 ② 학습 경로(engines/hf.py 의 단일 프로세스 경로)·산출 바이트가 같다(measures 칸도 그대로). 기본값 밖(num_gpus ≥ 2 등)이면 params 해시가 달라져 키가 갈리므로 옛 산출을 재사용하지 않음. compatible_from = 1 유지
 compatible_from = 1
 
 [source]
@@ -75,8 +77,10 @@ init = { type = "object", required = true, fields = { ref = "string", content_id
 engine = { type = "string", enum = ["hf", "automodel", "megatron"], default = "hf", doc = "학습 엔진", implemented = ["hf"] }
 schedule = { type = "object", required = true, fields = { budget_tokens = "int", seq_len = "int", micro_batch = "int", grad_accum = "int", lr_peak = "float", warmup_steps = "int", decay = "enum(linear_to_zero)", seed = "int", dtype = "enum(bf16|fp32)" }, doc = "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값)" }
 training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(config base_model.training_method)", implemented = ["full"] }
-gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 메모리 검사 상한으로만 읽음(판 1 은 1장)" }
+gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)" }
 gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB)" }
+num_gpus = { type = "int", minimum = 1, default = 1, doc = "학습에 쓰는 GPU 장 수(레시피에서 config compute.gpus 로 실을 수 있음). 1 = 한 장·단일 프로세스(지금 경로 그대로), 2 이상 = FSDP2 분할 학습(docs/tools/cpt.md §13) — 한 걸음의 전체 시퀀스 수(micro_batch × grad_accum)가 이 값으로 나뉘어야 함. 기본값(1)이면 params 해시에서 빠짐" }
+activation_checkpointing = { type = "bool", default = false, doc = "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "최대 옵티마이저 스텝(표본 실행, 공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
@@ -88,8 +92,8 @@ names = [
   "cpt.loss_final",                    # 마지막 스텝 손실 — 배선 확인일 뿐 품질 주장 아님
   "cpt.data_exhausted",                # true = binidx 조각이 budget_tokens 를 다 채우지 못함(반복 epoch 없음)
   "cpt.tail_tokens_dropped",           # 이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수
-  "cpt.memory_estimate_gb",            # 판 1 식의 필요 메모리 추정(GB = 10^9 바이트) — docs/tools/cpt.md §3 ⑤
-  "cpt.peak_gpu_mb",                   # torch.cuda.max_memory_allocated(MiB)
+  "cpt.memory_estimate_gb",            # GPU 한 장의 필요 메모리 추정(GB = 10^9 바이트) — num_gpus 1·체크포인팅 끔이면 판 1 식, 아니면 분할 학습 식 — docs/tools/cpt.md §3 ⑤·§13.3
+  "cpt.peak_gpu_mb",                   # torch.cuda.max_memory_allocated(MiB) — 분할 학습이면 장 가운데 최댓값
   "cpt.determinism",                   # 결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, ok}
   "cpt.ledger",                        # 단위 = 토큰 — 장부 {unit, in = binidx 토큰, out = 학습한 토큰, dropped{beyond_budget(예산·limit 밖), tail}} — in = out + Σ dropped
   "cpt.sample",                        # 표본 실행 {limit, units_in = 전체 스텝, units_taken = 돈 스텝, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null
@@ -110,7 +114,7 @@ upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조
 rights_action_denied = { class = "rights", exit = 2, recovery = "학습 데이터의 rights.train 이 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 원천을 학습 데이터에서 뺍니다" }
 engine_missing = { class = "environment", exit = 2, recovery = "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)" }
 gpu_unavailable = { class = "environment", exit = 2, recovery = "torch 가 GPU 를 보지 못합니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)를 확인하고, 다른 프로세스가 GPU 를 쓰고 있지 않은지 봅니다" }
-gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — config.yaml 의 추천값은 바꾸지 않습니다" }
+gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "장당 필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. config.yaml 의 추천값은 바꾸지 않습니다" }
 oom = { class = "resource", exit = 1, recovery = "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>` 을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다" }
 nan_loss = { class = "data", exit = 1, recovery = "손실이 NaN — 같은 명령을 `--limit 1` 로 돌려 첫 조각을 봅니다(trace 의 first_sha256)" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N818 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail)
-"""엔진 hf — transformers + torch, GPU 1장, 단일 프로세스의 짧은 학습(docs/tools/cpt.md §3 ②③).
+"""엔진 hf — transformers + torch. 기본은 GPU 1장·단일 프로세스(docs/tools/cpt.md §3 ②③), `num_gpus ≥ 2` 는 FSDP2 분할 학습(`engines/fsdp.py`, §13).
 
 torch·transformers·safetensors 는 **함수 안에서만** import 한다(공통 §A2). 결정 조건 ①(CUBLAS_WORKSPACE_CONFIG)은
 `__main__` 이 torch import 전에 넣고, ②~⑤ 는 `determinism_setup` 이 켠다(끄는 손잡이 없음 — 시험용 env 만).
@@ -80,9 +80,40 @@ def train(
     dtype: str,
     deterministic: bool,
     out_model_dir: Path,
+    num_gpus: int = 1,
+    activation_checkpointing: bool = False,
+    scratch_dir: Path | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
-    """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도."""
+    """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
+
+    num_gpus ≥ 2 면 순위 프로세스를 띄워 FSDP2 로 학습(scratch_dir = 토큰 임시 파일·순위 결과 자리, 끝나면 호출자가 지움).
+    num_gpus = 1 이면 아래 단일 프로세스 경로 — activation_checkpointing 이 꺼져 있으면 이 파일의 이전 판과 같은 동작.
+    """
+    if num_gpus > 1:
+        if scratch_dir is None:
+            raise ValueError("num_gpus ≥ 2 는 scratch_dir 이 필요함")
+        from . import fsdp  # noqa: PLC0415 — 분할 학습에서만(순위 프로세스를 띄움)
+
+        return fsdp.train_sharded(
+            init_model_dir=init_model_dir,
+            stream=stream,
+            seq_len=seq_len,
+            micro_batch=micro_batch,
+            grad_accum=grad_accum,
+            steps_total=steps_total,
+            steps_run=steps_run,
+            lr_peak=lr_peak,
+            warmup_steps=warmup_steps,
+            seed=seed,
+            dtype=dtype,
+            deterministic=deterministic,
+            out_model_dir=out_model_dir,
+            num_gpus=num_gpus,
+            activation_checkpointing=activation_checkpointing,
+            scratch_dir=scratch_dir,
+            log=log,
+        )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
     import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
 
@@ -94,6 +125,8 @@ def train(
         str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
     ).to(dev)
     model.train()
+    if activation_checkpointing:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     opt = torch.optim.AdamW(
         model.parameters(),
         lr=lr_peak,

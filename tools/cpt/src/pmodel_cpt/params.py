@@ -2,15 +2,20 @@
 """cpt train 파라미터(계약 판 1 — docs/tools/cpt.md §4). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. `num_workers` 는 비결정 도구라 두지 않는다(설계 §6.2).
+
+`num_gpus`·`activation_checkpointing` 은 판 2 이후에 더한 파라미터(분할 학습, docs/tools/cpt.md §13)다 — 기본값이면 params 해시에서
+빠져(`ADDED_PARAMS_OMIT_IF_DEFAULT`, checks.params_for_identity) 옛 run 과 정체(params_hash·resolved_config)가 같다.
 """
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+#: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(tool.toml [compat] 근거, docs/tools/cpt.md §13.6)
+ADDED_PARAMS_OMIT_IF_DEFAULT = ("num_gpus", "activation_checkpointing")
 
 
 class ArtRef(BaseModel):
@@ -55,10 +60,25 @@ class TrainParams(BaseModel):
     )
     gpus: int = Field(
         ge=1,
-        json_schema_extra={"doc": "config compute.gpus — 메모리 검사 상한으로만 읽음(판 1 은 1장)"},
+        json_schema_extra={
+            "doc": "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)"
+        },
     )
     gpu_memory_gb: int = Field(
         ge=1, json_schema_extra={"doc": "config compute.gpu_memory_gb — 한 장 메모리(GB)"}
+    )
+    num_gpus: int = Field(
+        default=1,
+        ge=1,
+        json_schema_extra={
+            "doc": "학습에 쓰는 GPU 장 수(레시피에서 config compute.gpus 로 실을 수 있음). 1 = 한 장·단일 프로세스(지금 경로 그대로), 2 이상 = FSDP2 분할 학습(docs/tools/cpt.md §13) — 한 걸음의 전체 시퀀스 수(micro_batch × grad_accum)가 이 값으로 나뉘어야 함. 기본값(1)이면 params 해시에서 빠짐"
+        },
+    )
+    activation_checkpointing: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐"
+        },
     )
     limit: int | None = Field(
         default=None, ge=1, json_schema_extra={"doc": "최대 옵티마이저 스텝(표본 실행, 공통 §A3)"}
@@ -66,3 +86,15 @@ class TrainParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
     )
+
+    @model_validator(mode="after")
+    def _num_gpus_fits(self) -> TrainParams:
+        """num_gpus 는 장비 선언(gpus) 안이고, 한 걸음의 시퀀스를 장마다 똑같이 나눌 수 있어야 함(docs/tools/cpt.md §13.2)."""
+        if self.num_gpus > self.gpus:
+            raise ValueError(f"num_gpus {self.num_gpus} 가 gpus {self.gpus}(장비 선언)보다 큼")
+        per_step = self.schedule.micro_batch * self.schedule.grad_accum
+        if per_step % self.num_gpus:
+            raise ValueError(
+                f"한 걸음의 시퀀스 수 micro_batch × grad_accum = {per_step} 가 num_gpus {self.num_gpus} 로 나누어떨어지지 않음"
+            )
+        return self

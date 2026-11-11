@@ -22,7 +22,7 @@ from . import tokline as TL
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
-from .params import TrainParams
+from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, TrainParams
 from .runtime import (
     Fail,
     Finding,
@@ -72,7 +72,7 @@ MEASURES = (
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 ORDER_KEYS = ("seed", "order_rule", "sequences", "first_sha256", "order_sha256")
-MEMORY_SHARE = 0.9  # 필요 추정이 gpu_memory_gb 의 이 몫을 넘으면 거부(cpt.md §3 ⑤)
+MEMORY_SHARE = 0.9  # 장당 필요 추정이 gpu_memory_gb 의 이 몫을 넘으면 거부(cpt.md §3 ⑤ — config compute.train_memory_headroom_share 기본 0.10 의 1 − 값과 같은 수, §13.3)
 
 
 @dataclass
@@ -103,6 +103,11 @@ def params_for_identity(p: TrainParams) -> dict[str, Any]:
     d = p.model_dump(mode="json")
     for k in CACHE_IGNORE:
         d.pop(k, None)
+    for k in (
+        ADDED_PARAMS_OMIT_IF_DEFAULT
+    ):  # 더하기만인 파라미터 — 기본값이면 옛 run 과 같은 params(docs/tools/cpt.md §13.6)
+        if d.get(k) == TrainParams.model_fields[k].default:
+            d.pop(k, None)
     return d
 
 
@@ -148,14 +153,47 @@ def derivation_key(
 
 
 def memory_estimate_bytes(
-    *, params: int, vocab: int, hidden: int, layers: int, seq_len: int, micro_batch: int
+    *,
+    params: int,
+    vocab: int,
+    hidden: int,
+    layers: int,
+    seq_len: int,
+    micro_batch: int,
+    num_gpus: int = 1,
+    activation_checkpointing: bool = False,
+    tie_embeddings: bool = True,
+    bf16: bool = True,
 ) -> int:
-    """cpt.md §3 ⑤ 판 1 식: 매개변수 × 16 + seq × 배치 × 어휘 × 4 × 3 + seq × 배치 × hidden × 층 × 34(바이트)."""
-    return (
-        params * 16
-        + seq_len * micro_batch * vocab * 4 * 3
-        + seq_len * micro_batch * hidden * layers * 34
-    )
+    """GPU **한 장**이 필요한 바이트(cpt.md §3 ⑤ · §13.3).
+
+    num_gpus = 1 · 체크포인팅 끔 — 판 1 식 그대로: 매개변수 × 16 + seq × 배치 × 어휘 × 4 × 3 + seq × 배치 × hidden × 층 × 34.
+    그 밖(분할 학습, FSDP2):
+      ① 분할 상태 = 매개변수 × 16 ÷ num_gpus (fp32 가중치 4 + fp32 기울기 4 + Adam 두 상태 8 을 장마다 몫으로)
+      ② 모은 매개변수 순간 몫 = (뿌리 묶음 + 층 2개) × (모은 가중치 2|4 + 모은 기울기 4) — 뿌리 묶음 = 임베딩(+ 안 묶였으면 lm_head)·마지막 노름,
+         층 2개 = 지금 층 + 미리 모으는 다음 층. 층 하나 = (매개변수 − 뿌리 묶음) ÷ 층 수. num_gpus = 1 이면 모을 일이 없어 0
+      ③ 로짓 몫 = seq × 배치 × 어휘 × 4 × 3 (판 1 과 같음)
+      ④ 활성값 몫 = seq × 배치 × hidden × 층 × 34 — 체크포인팅 켜면 층 경계 입력 seq × 배치 × hidden × 층 × 2 + 한 층의 34 배
+    micro_batch 는 이 장이 한 번에 돌리는 시퀀스 수(호출하는 쪽이 min(micro_batch, 한 걸음 시퀀스 ÷ num_gpus) 로 줌).
+    """
+    tokens = seq_len * micro_batch
+    logits = tokens * vocab * 4 * 3
+    if activation_checkpointing:
+        acts = tokens * hidden * layers * 2 + tokens * hidden * 34
+    else:
+        acts = tokens * hidden * layers * 34
+    if num_gpus <= 1:
+        return params * 16 + logits + acts
+    root = vocab * hidden * (1 if tie_embeddings else 2)
+    layer = max(0, params - root) // max(1, layers)
+    gather = (root + 2 * layer) * ((2 if bf16 else 4) + 4)
+    return params * 16 // num_gpus + gather + logits + acts
+
+
+def text_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    """config.json 의 언어 모델 설정 — 다중모달 래퍼(gemma4·qwen3_5 등)는 text_config 안에 있고, 평평한 설정은 그대로."""
+    inner = cfg.get("text_config")
+    return inner if isinstance(inner, dict) and inner else cfg
 
 
 def plan_steps(
@@ -299,6 +337,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"init 의 config.json·checkpoint.json 을 읽지 못함 — {e}",
         )
         return plan
+    cfg = text_config(cfg)
     if p.schedule.seq_len > int(cfg.get("max_position_embeddings", 0)):
         plan.fail(
             "edges.seq_len",
@@ -375,22 +414,35 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
                 "torch.cuda 가 GPU 를 보지 못합니다(CUDA_VISIBLE_DEVICES·드라이버 확인)",
             )
         else:
-            plan.notes.append(f"GPU: {name} (보이는 장치 {n}, 판 1 은 첫 장만 씀)")
+            if n < p.num_gpus:
+                plan.fail(
+                    "env.gpu",
+                    "gpu_unavailable",
+                    f"num_gpus = {p.num_gpus} 인데 torch.cuda 가 보는 GPU 는 {n}장입니다(CUDA_VISIBLE_DEVICES 확인)",
+                )
+            else:
+                use = f"앞 {p.num_gpus}장(FSDP2 분할 학습)" if p.num_gpus > 1 else "첫 장만 씀"
+                plan.notes.append(f"GPU: {name} (보이는 장치 {n}, {use})")
     # env.memory_estimate
+    per_step = p.schedule.micro_batch * p.schedule.grad_accum
     est = memory_estimate_bytes(
         params=int(meta.get("params") or 0),
         vocab=int(cfg.get("vocab_size", 0)),
         hidden=int(cfg.get("hidden_size", 0)),
         layers=int(cfg.get("num_hidden_layers", 0)),
         seq_len=p.schedule.seq_len,
-        micro_batch=p.schedule.micro_batch,
+        micro_batch=min(p.schedule.micro_batch, per_step // p.num_gpus),
+        num_gpus=p.num_gpus,
+        activation_checkpointing=p.activation_checkpointing,
+        tie_embeddings=bool(cfg.get("tie_word_embeddings", True)),
+        bf16=p.schedule.dtype == "bf16",
     )
     plan.memory_estimate_gb = round(est / 1e9, 3)
     if est > MEMORY_SHARE * p.gpu_memory_gb * 1e9:
         plan.fail(
             "env.memory_estimate",
             "gpu_memory_insufficient",
-            f"필요 메모리 추정 {plan.memory_estimate_gb} GB > gpu_memory_gb {p.gpu_memory_gb} 의 {int(MEMORY_SHARE * 100)}%",
+            f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {int(MEMORY_SHARE * 100)}%",
         )
     # output.dir_writable
     try:

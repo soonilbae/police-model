@@ -60,7 +60,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "gpu_memory_insufficient": {
         "class": "resource",
         "exit": 2,
-        "recovery": "필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — config.yaml 의 추천값은 바꾸지 않습니다",
+        "recovery": "장당 필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. config.yaml 의 추천값은 바꾸지 않습니다",
     },
     "oom": {
         "class": "resource",
