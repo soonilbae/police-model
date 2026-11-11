@@ -1,66 +1,80 @@
-# 생성 도구 공통 규약 — 조각(`chunk`)·다르게쓰기(`rephrase`)·CPT 문답 생성(`qagen`) 계약 판 1 의 공통 절 §G
+# 생성 도구 공통 규약 — 조각(`chunk`)·다르게쓰기(`rephrase`)·CPT 문답 생성(`qagen`) 계약 판 2 의 공통 절 §G
 
-> **상태(2026-11-11)**: 계약 문안만 — 코드·`tool.toml` 실파일·레시피 단계·types.toml·gates.toml 은 **아직 바꾸지 않음**(아래 초안을 구현·배선 회차가 옮김). 세 도구 계약: [`docs/tools/rephrase.md`](../tools/rephrase.md) · [`docs/tools/qagen.md`](../tools/qagen.md) · 조각 도구는 이 문서 §G2(작은 도구라 따로 문서를 두지 않음).
+> **상태(2026-11-12)**: 계약 **판 2** 문안 — 코드·`tool.toml` 실파일·레시피 단계·types.toml·gates.toml·config 실키는 **아직 바꾸지 않음**(아래 초안을 구현·배선 회차가 옮김). 판 1(2026-11-11)과 달라진 곳은 절마다 「판 2」로 표시. 세 도구 계약: [`docs/tools/rephrase.md`](../tools/rephrase.md) · [`docs/tools/qagen.md`](../tools/qagen.md) · 조각 도구는 이 문서 §G2.
 >
-> **근거 결정**: D2-0436(두 생성 도구는 서로 독립 · CPT 용 QA 는 SFT·벤치 QA 와 목표가 다름 · 생성 실행은 원격 서버) · D2-0437 ①~⑧ · D2-0438(①~④ 를 다르게쓰기에도 · **잇는 단위 = 조각** · KCI 범위는 파일럿 뒤) · D2-0266(독립 도구·모델 역할 둘·바이트 동일 재생성은 목표 아님) · D2-0268(문언 고정·나올 때마다 다른 변종) · D2-0214 ①②(생성 ∩ 보존 = 0 게이트·학습 QA 의 평가 근접 중복은 학습 쪽에서 버림) · D2-0132(생성 품질 규칙) · D2-0092(원칙 9) · D2-0094 ①(평가 문항을 만들지 않음).
-> 조사: `docs/research/2026-11-11_rephrase-tool-deep-review.md` · `docs/research/2026-11-11_cpt-qa-generation-deep-review.md` · `docs/research/2026-10-24_cpt-qa-type-design.md` · `docs/research/2026-10-30_rephrase-diversity.md`.
-> 표기: 「공통 §A…」 = [`vertical-slice.md`](vertical-slice.md) 의 공통 규약(표본 실행·손실 장부·공통 precheck·결정성). 이 문서의 절은 「생성 공통 §G…」로 부릅니다.
+> **근거 결정**: D2-0436(두 생성 도구는 서로 독립 · CPT 용 QA 는 SFT·벤치 QA 와 목표가 다름) · D2-0437 ①~⑧ · D2-0438 · D2-0439(판 1 설계 범위) · **D2-0441**(생성 = 원격 OpenAI 호환 HTTP 끝점 두 곳 · ssh 원격 실행 대체 · deepagents 기반 · skill·도구를 파일럿으로 최적화 · 바깥 흐름은 코드 고정: 생성 → 1차 결정적 검증 → 1차 탈락분만 재시도 1회 → 2차 LLM 판정이 탈락 결정) · **D2-0442**(한 실행 = 한 모델 — 생성·재시도·2차 판정·왕복 검사 모두 같은 모델, 모델 섞지 않음 · 파일럿은 모델별 갈래 전체 비교 · 자기 판정 위험 보완) · D2-0266 · D2-0268 · D2-0214 ①② · D2-0132 · D2-0092 · D2-0094 ① · D2-0388(허용 라이선스).
+> 조사: **`docs/research/2026-11-12_deepagents-generation-harness.md`**(판 2 의 하네스·결정성·생각 끄기·라이선스 — 「하네스 조사 §…」로 부름) · `2026-11-11_rephrase-tool-deep-review.md` · `2026-11-11_cpt-qa-generation-deep-review.md` · `2026-10-24_cpt-qa-type-design.md` · `2026-10-30_rephrase-diversity.md`.
+> 표기: 「공통 §A…」 = [`vertical-slice.md`](vertical-slice.md) 의 공통 규약. 이 문서의 절은 「생성 공통 §G…」.
 
 ## G0. 무엇이 공통이고 무엇이 따로인가
 
 | | 조각 `chunk` | 다르게쓰기 `rephrase` | CPT 문답 `qagen` |
 |---|---|---|---|
-| 하는 일 | 정제 문서의 학습 쪽 글을 **조각**으로 나눠 조각 id 를 매김(결정적, CPU) | 조각마다 뜻을 지킨 다른 글(변종)을 생성 | 조각마다 **질문 문장만** 모델이 쓰고 정답·오답은 코드가 원문에서 고정한 문답을 생성 |
-| GPU | 없음 | 있음(원격) | 있음(원격) |
+| 하는 일 | 정제 문서의 학습 쪽 글을 **조각**으로 나눠 id 를 매김(`split`) · 파일럿 층화 표본(`sample`) — 결정적, CPU | 조각마다 뜻을 지킨 다른 글(변종) | 조각마다 **질문 문장만** 모델이 쓰고 정답·오답은 코드가 원문에서 고정 |
+| 모델 | 없음 | 원격 끝점 하나(run 마다 한 모델) | 원격 끝점 하나(run 마다 한 모델) |
+| 네트워크 | 없음 | `generate` 만(끝점 하나 — §G5.4) | `generate` 만 |
 | 판 올림·파라미터·검사 | 따로 | 따로 | 따로(D2-0436 ①) |
 | 공통으로 지키는 것 | 조각 id 의 정본(§G2) | §G3~§G9 | §G3~§G9 |
 
-두 생성 도구는 **서로의 산출을 읽지 않습니다**(QA 는 원문 조각에서 지음 — 다르게쓰기 글에서 문답을 짓지 않음). 셋을 잇는 것은 mix 이고, 잇는 열쇠는 조각 id 하나입니다(D2-0437 ⑦·D2-0438 ②).
+두 생성 도구는 **서로의 산출을 읽지 않습니다**. 셋을 잇는 것은 mix(다음 판)이고, 잇는 열쇠는 조각 id 하나입니다(D2-0437 ⑦·D2-0438 ②).
+
+**판 2 에서 바뀐 큰 줄기**(판 1 대비 — 장부 기록 후보 §G16):
+1. 엔진 = 원격 **OpenAI 호환 HTTP**(`openai_http`) + 시험용 `fake`. 로컬 vLLM·ssh 원격 실행·모델 영수증 입력을 뺌(D2-0441 ②).
+2. 단위 흐름 = **코드가 고정한 상태 기계**(§G3): 생성(에이전트) → 1차(결정적) → 1차 탈락분만 재시도 1회 → 2차(같은 모델의 **판정 에이전트** — 생성과 분리된 새 에이전트, 탈락 결정; 사람 지시 2026-11-12). 판 1 의 「검사 탈락은 다시 요청하지 않음」(D2-0439 ②)을 대체.
+3. **한 run = 한 모델**(D2-0442): 판정·왕복 모델 입력(`judge`·`crosscheck`)과 「다른 계열」 precheck 를 지움.
+4. 캐시·시드·기록의 단위 = **모델 호출 한 번**(에이전트는 단위당 호출 수가 가변이라 단위 열쇠 하나로는 재현 못 함 — 하네스 조사 §0 ④).
+5. 파일럿 비교의 **주 지표 = 결정적 검사 통과율 + 같은 기준의 사람 감사 정확도**. 자기 판정(2차) 통과율은 보조 열(하네스 조사 §0 1-2). 두 모델 갈래는 **같은 표본·같은 skill 판·같은 검사로 동시에(병렬)** 돌고, 비교표는 **한 명령**(`compare`)이 냄(사람 지시 2026-11-12 — §G15).
+6. 허용 목록 밖 라이선스 모델(Solar-Open-100B — Upstage Solar License §4(e))의 갈래도 **파일럿은 막지 않음** — 비교표에 「최종 선택 때 고려 사항」으로 적고, 산출이 대량 생성·mix 로 넘어가는 길만 막음(§G6.3, 사람 결정 대기 Q2-161).
 
 ## G1. derive 와의 경계, 공용 코드의 자리
 
-1. **질문 문장을 누가 쓰나로 가름**(D2-0437 ⑧): 틀(템플릿)이 쓰면 derive, 모델이 쓰면 qagen. 답·오답·거짓 진술은 두 도구 모두 **코드**가 만듦. 원문 문장을 그대로 두고 한 낱말을 지운 빈칸은 틀이 쓴 것이라 derive 몫(매뉴얼·교재·KCI 원천을 derive 에 더하는 일은 다음 derive 판 안건).
+1. **질문 문장을 누가 쓰나로 가름**(D2-0437 ⑧): 틀이 쓰면 derive, 모델이 쓰면 qagen. 답·오답·거짓 진술은 두 도구 모두 **코드**가 만듦. 빈칸은 derive 몫.
 2. derive 가 규칙으로 못 가른 것을 qagen 으로 넘기지 않음(D2-0092 ①).
-3. **공용 코드 = 바이트 같은 사본**(이 저장소의 기존 방식 — `articles.py`·`typechecks.py`·`prepview.py` 선례: 도구끼리 import 하지 않고, 각 도구 단위 시험 `test_shared_modules_identical` 이 바이트 대조). 새 공용 모듈 셋:
+3. **공용 코드 = 바이트 같은 사본**(`test_shared_modules_identical` 이 대조 — `articles.py`·`typechecks.py`·`prepview.py` 선례):
 
-| 모듈(파일 이름) | 내용 | 정본 자리 | 사본 |
+| 모듈 | 내용 | 정본 자리 | 사본 |
 |---|---|---|---|
-| `qakit.py` | 원문 구간 찾기·잘라 내기(코드포인트), 같은 문서·같은 꼴 값으로 오답 고르기(`sha256` 순위 — derive 의 오답 규칙과 같은 꼴), 참거짓의 값 바꾸기 + 「바꾼 값이 근거에 있으면 버림」, 숫자 표기 원문 맞춤, 문항 검증기 `verify_item` | `tools/qagen/src/pmodel_qagen/qakit.py` | derive(다음 판 — 규칙 QA 유형 확장 H5 와 같은 회차에 받음) |
-| `factcheck.py` | 사실 보존 결정적 검사(숫자·날짜·기간, 「수치 + 경계어」 짝, 의무·가능 양태, 긍정·부정, 「다만」 단서, 원문에 없는 수·조문·사람 이름) | `tools/rephrase/src/pmodel_rephrase/factcheck.py` | qagen(질문 문장 검사) |
-| `gencore.py` | 생성 엔진 감싸개 경계(§G5), 요청 열쇠(§G4), 단위 상태 장부 쓰기(§G3), 출력 쪽 오염 대조(§G7), 감사 시트·판정식(§G8), 거절·빈 양식 탐지 | `tools/rephrase/src/pmodel_rephrase/gencore.py` | qagen |
-| `prepview.py`(기존) | 정제 판 2 의 학습 쪽 보기(표시 겹 적용) | 기존 정본 그대로(derive·mix 사본과 바이트 같음 — H21) | chunk |
+| `qakit.py` | 원문 구간·문장 경계, 오답 고르기(`sha256` 순위), 참거짓 값 바꾸기 + 「바꾼 값이 근거에 있으면 버림」, 숫자 표기 원문 맞춤, `verify_item` | `tools/qagen/src/pmodel_qagen/qakit.py` | derive(다음 판) |
+| `factcheck.py` | 사실 보존 결정적 검사(숫자·날짜·기간 — 판 2 `numnorm-1` §G7.2, 「수치 + 경계어」 짝, 양태, 극성, 단서, 원문에 없는 수·조문·사람 이름) | `tools/rephrase/src/pmodel_rephrase/factcheck.py` | qagen |
+| `gencore.py` | **판 2**: 엔진(`openai_http`·`fake`, §G5) · 호출 장부 미들웨어(열쇠·시드·캐시·기록, §G4) · 단위 상태 기계(§G3) · 생성 하네스 조립(§G6) · 정리 규칙 `clean-gen-1`(§G7.1) · 출력 쪽 오염 대조 · 판정 망침 표본 · 감사 시트 · 거절·빈 양식·생각 샘 탐지 | `tools/rephrase/src/pmodel_rephrase/gencore.py` | qagen |
+| `prepview.py`(기존) | 정제 판 2 의 학습 쪽 보기 | 기존 정본 | chunk |
 
-- **패키지로 두지 않는 이유**: 도구의 `[source].include` 는 자기 디렉터리만 담고(원천 지문 = 실행 열쇠), 공유 패키지를 넣으면 그 패키지를 고칠 때 그것을 담은 모든 도구의 실행 열쇠가 한꺼번에 바뀜 — 사본이면 각 도구가 받는 시점을 자기 판 올림으로 고름(derive 가 지금 `qakit` 을 받으면 derive 의 승인 산출물이 모두 다시 돌아야 하므로 다음 derive 판까지 받지 않음).
-4. **유형 몫 상한은 두 도구 합**(D2-0437 ⑧·D2-0213 — 한 유형 ≤25%·판정 과제와 같은 꼴 ≤15%·구조 2-hop 합 ≤15%·모델 생성 ≤30%). **셈의 자리 = mix**(붙일 문답을 원천 갈래별 풀에서 고를 때) — 두 도구의 산출이 처음 한곳에 모이는 자리이기 때문. qagen 은 입력으로 받은 derive 학습 산출과 자기 산출을 합쳐 **미리 셈한 몫을 measure 로 알림만**(막지 않음). 셈 단위(건수/토큰)는 Q2-158.
-5. 같은 (원천 문서, 답 구간)이 두 도구에서 나오지 않게 qagen 은 derive 가 덮은 구간을 답 후보에서 먼저 뺌(qagen.md §4). mix 는 붙이기 전에 같은 열쇠로 한 번 더 셈(교차 중복 — 걸리면 qagen 쪽을 버림).
+   - 패키지로 두지 않는 이유(판 1 그대로): 공유 패키지를 고치면 담은 모든 도구의 실행 열쇠가 한꺼번에 바뀜.
+4. **유형 몫 상한은 두 도구 합, 셈의 자리 = mix**(판 1 그대로 — 셈 단위 Q2-158).
+5. 같은 (원천 문서, 답 구간)이 두 도구에서 나오지 않게 qagen 은 derive 가 덮은 구간을 뒤로 미룸(qagen.md §4).
 6. qagen·rephrase 는 `bench` 를 내지 않음(D2-0094 ①).
 
 ## G2. 조각 — 정본 자리 = 별도 산출물 `source_chunks`(조각 도구 `chunk`)
 
-**왜 별도 산출물인가**(D2-0438 ② 「조각 나누기의 정본 자리를 정할 것」): 조각을 쓰는 곳이 셋(rephrase·qagen·mix)이고 조각 크기는 도구 설정(config)입니다. 공용 코드 사본으로 하면 세 도구가 **같은 설정 값**을 따로 받아야 하고, 그 사이 설정이 바뀌면 같은 조각 번호가 다른 글을 가리킵니다(순번 id 의 함정). 산출물 하나로 두면 ① 조각 경계가 한 번만 정해지고 ② 설정이 바뀌면 새 content_id 가 생겨 세 소비자가 모두 새 입력을 받으며(조용한 어긋남 대신 「낡음」) ③ 사람이 `pmodel show` 로 조각을 직접 봄. 대안(사본 + mix 가 다시 셈해 대조)은 시끄러운 실패는 되지만 정본이 셋이 됨 — 채택 안 함.
+왜 별도 산출물인가·왜 새 도구인가는 판 1 그대로(조각을 쓰는 곳이 셋 · 기존 도구에 넣으면 승인 산출이 다시 돎).
 
-**자리(제안 — 장부 기록 후보)**: 새 작은 도구 `chunk`(data-cpu, 결정적, GPU 없음). 기존 도구(prep·derive·mix)의 명령으로 넣지 않는 이유: 그 도구의 원천 지문이 바뀌어 **승인된 정제·파생·혼합 산출이 모두 다시 돌게 됨**(앞 단계를 낡게 하지 않는다 — 설계 원칙). rephrase 의 명령으로 두는 안은 qagen·mix 가 다르게쓰기 도구에 기대게 되어 버림.
-
-### G2.1 입력과 출력
+### G2.1 명령과 입출력
 
 | 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
 |---|---|---|
-| `chunk split` | `clean`: clean_text_jsonl(원천 하나, 권리 전달, action `train`) · `marks`: clean_marks(제어 — 정제 판 2 이면 필수, derive 와 같은 규칙) | `chunks`: `source_chunks`(is_a text_jsonl — 아래 §G9.1) |
+| `chunk split` | `clean`: clean_text_jsonl(원천 하나, 권리 전달, action `train`) · `marks`: clean_marks(제어 — 정제 판 2 이면 필수) | `chunks`: `source_chunks` |
+| `chunk sample` **(판 2 새 명령 — 파일럿 층화 표본)** | `chunks`: source_chunks(**여럿 — `many = true`**, 원천마다 하나, 권리 전달) | `chunks`: `source_chunks`(표본 — 레코드는 입력 조각을 바이트 그대로 옮기고 `metadata.chunk.pilot{stratum, split}` 를 더함) |
 
-- **글 = 학습 쪽 보기**(`prepview` 사본 — derive·mix 와 같은 함수): 중복 비대표·보존 문서·평가 겹침 구간·표 제외 등이 이미 빠진 글. 생성은 학습에 들어갈 글에서만 함.
-- 제외 라벨(`labels.exclude_reason ≠ null`) 문서·`hygiene_fail` 은 조각이 없음(손실 장부 `dropped.excluded_upstream`).
+- 글 = 학습 쪽 보기(`prepview` 사본). 제외 라벨·`hygiene_fail` 문서는 조각이 없음.
+- **표본을 산출물로 두는 이유**: 두 도구 × 두 모델 = 네 갈래가 **같은 조각**을 보아야 짝 비교가 됨(하네스 조사 §2.4 ③). 표본이 산출물이면 `pmodel show` 로 보이고, 네 갈래의 입력 content_id 가 같음을 manifest 로 증명.
+- 권리: `sample` 은 입력 여럿의 권리를 최솟값으로 전달(spine 규칙 그대로). 표본은 파일럿 전용이라 학습 산출로 이어지지 않으므로 최솟값 전파의 비용이 없음.
 
-### G2.2 조각 규칙 `chunk-1`
+### G2.2 조각 규칙 `chunk-1`(판 1 그대로)
 
-1. **경계**: 법령·행정규칙 = 조 헤딩(`## 제N조…` — derive §3.1 의 헤딩 정규식과 같은 것, 공용 사본 `articles.py`) — 한 조 = 한 조각, 조가 상한을 넘으면 항(①②…·줄 머리 번호) 경계, 그래도 넘으면 줄 경계. 판례·교재·매뉴얼·KCI = 헤딩(`#`)과 빈 줄로 가른 **문단**을 앞에서부터 차례로 묶음(D2-0438 ②). 표·코드 울타리 블록은 쪼개지 않음(한 블록이 상한을 넘으면 그 블록 하나가 조각 — `boundary = oversize_block`).
-2. **크기**(도구 설정 — config, D2-0438 ②): 하한 = `synth.rephrase.min_chars`(500자, D2-0132 ② — 이웃 문단과 합쳐도 못 채우면 그 조각은 짧은 채로 두고 표시 `short`; 다르게쓰기는 이 조각을 건너뛰고 qagen 은 씀), 상한 = `chunk.max_chars`(글자 — 아래). **상한 토큰은 파일럿에서**(D2-0438 ②): 조각 도구는 토크나이저에 기대지 않고 글자(코드포인트)로만 자르고(같은 입력 → 같은 조각, 생성 모델 계열이 둘이어도 조각은 하나), 원격 파일럿이 생성 모델 토크나이저로 잰 조각 토큰 분포를 보고 목표 토큰 `chunk.max_tokens_target` 을 넘는 조각이 거의 없게 `chunk.max_chars` 를 다시 정함(설계 범위 — 사람 값 아님. 바꾸면 새 조각 산출물 → 하류가 새 입력을 받음).
-3. **조각 id = 문서 id + 조각 번호**(D2-0437 ⑦): `<doc_id>#k<규칙 지문 8자>-<n:05d>`. `n` 은 문서 안 1 부터, `규칙 지문` = `sha256("chunk-1" + 정렬한 크기 설정 JSON)` 의 앞 8자(16진). 지문을 id 에 넣는 이유: 크기 설정이 바뀌면 **같은 번호가 다른 글**이 되는데, 그때 id 자체가 달라져 옛 생성 조각이 새 조각에 잘못 붙지 못함(식별자 설계 — 순번만으로 신원을 삼지 않음).
-4. 조각은 문서 글을 빈틈·겹침 없이 덮음(`chunk.cover` — 조각들을 이으면 학습 쪽 보기 글과 같음). 그래서 mix 는 생성 조각이 하나도 없는 문서도 조각 순서대로 원문을 이어 원래 문서와 같은 글을 얻음.
+경계(법령·행정규칙 = 조 헤딩 → 항 → 줄 / 판례·교재·매뉴얼·KCI = 문단 묶기, 표·코드 블록은 쪼개지 않음) · 크기(하한 `synth.rephrase.min_chars` 500 — 못 채우면 `short` 표시, 상한 `chunk.max_chars` 글자) · id `<doc_id>#k<규칙 지문 8자>-<n:05d>` · 빈틈·겹침 없이 덮음(`chunk.cover`). 상한 토큰은 파일럿이 끝점 응답의 `usage.prompt_tokens` 로 잰 분포를 보고 조율자가 `chunk.max_chars` 를 다시 정함(D2-0438 ② — 판 2: 토크나이저를 이 기계에 받지 않으므로 끝점이 돌려준 토큰 수가 자, measure `<도구>.chunk_tokens{p50, p90, max}`).
 
-### G2.3 measures·검사·tool.toml 초안
+### G2.3 파일럿 표본 규칙 `chunk-sample-1`(판 2 새)
 
-- measures: `chunk.counts{docs, chunks, short, oversize_block, by_boundary{article, clause, line, paragraph}}` · `chunk.chars{p50, p90, max}` · `chunk.ledger`(단위 = 문서, `in = out + Σ dropped{excluded_upstream, empty_view}`) · 공통 §A3 넷.
-- postcheck: types `source_chunks` checks ∪ requires + `chunk.recompute`(입력에서 다시 잘라 같은 조각·같은 id) · `chunk.cover` · `chunk.ledger_closure` · `chunk.no_absolute_paths` · 공통 셋.
+1. **층(stratum) = 원천 갈래**: config `synth.generation.pilot.strata`(§G15.2 — 갈래 이름 → 원천 run 이름 목록). 입력 산출물의 `metadata.source` 로 갈래를 정함 — 목록에 없는 원천의 조각은 표본에 넣지 않음(measure `chunk.sample.unmapped`).
+2. **자격**: `short` 가 아닌 조각만(다르게쓰기·문답 둘 다 쓸 수 있는 것). 법령·행정규칙 갈래는 원천이 적어 둔 소관 필드(`metadata.src.소관부처명`) 값이 config `synth.generation.pilot.police_ministries` 안인 문서만(D2-0129 「경찰 소관」 — 제목으로 고르지 않음).
+3. **뽑기**: 층마다 자격 조각을 `sha256("pilot:<seed>:<chunk id>")` 오름차순으로 늘어놓고 앞 `synth.generation.pilot.chunks_per_stratum` 개. 한 문서에서 `max_chunks_per_doc`(설계 상수 2) 넘게 뽑지 않음(긴 문서 한두 개가 층을 채우지 않게).
+4. **나눔**(하네스 조사 §2.4 ②): 뽑힌 조각마다 `split = opt | confirm` — `sha256("split:<seed>:<chunk id>")` 의 첫 바이트 < 256 × `confirm_share` 이면 confirm. skill 을 고치는 회차는 `opt` 만 보고, 채택 판정은 `confirm` 으로 한 번(Q2-163). 1회차(이번 구현)는 둘 다 돌리고 표지만 남김.
+5. 층의 자격 조각이 모자라면 있는 만큼 — measure `chunk.sample.short_strata{<층>: 뽑힌 수}`(막지 않음).
+
+### G2.4 measures·검사·tool.toml 초안(판 2 — `sample` 명령 추가)
+
+- measures(`split`): `chunk.counts{docs, chunks, short, oversize_block, by_boundary{…}}` · `chunk.chars{p50, p90, max}` · `chunk.ledger` · 공통 §A3 넷. (`sample`): `chunk.sample{per_stratum{<층>: {eligible, picked, opt, confirm}}, unmapped, short_strata}`.
+- postcheck: types `source_chunks` checks ∪ requires + `chunk.recompute` · `chunk.cover`(split 만) · `chunk.ledger_closure` · `chunk.no_absolute_paths` · `chunk.sample_recompute`(sample 만 — 입력에서 다시 뽑아 같은 id 집합·같은 split) · 공통 셋.
 
 ```toml
 [tool]
@@ -68,13 +82,13 @@ name = "chunk"
 version = "0.1.0"
 contract_version = 1
 determinism = "deterministic"
-seeded = false
+seeded = true                     # sample 의 해시 순서 시드(split 은 시드를 읽지 않음)
 image = "pmodel/data-cpu"
 entry = "pmodel_chunk.cli:main"
 precheck = "pmodel_chunk.checks:precheck"
 postcheck = "pmodel_chunk.checks:postcheck"
 params_model = "pmodel_chunk.params:ChunkParams"
-commands = ["split"]
+commands = ["split", "sample"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers"]
@@ -88,6 +102,7 @@ include = ["tools/chunk/src"]
 [[consumes]]
 type = "clean_text_jsonl"
 role = "clean"
+commands = ["split"]
 required = true
 carries_rights = true
 action = { split = "train" }
@@ -95,203 +110,644 @@ action = { split = "train" }
 [[consumes]]
 type = "clean_marks"
 role = "marks"
+commands = ["split"]
 required = false          # 정제 판 2 의 clean 이면 precheck inputs.marks_required 가 요구(derive 판 3 과 같은 규칙)
 carries_rights = false
 
-[[produces]]
+[[consumes]]
 type = "source_chunks"
 role = "chunks"
-commands = ["split"]
+commands = ["sample"]
+required = true
+many = true               # 원천마다 split 산출 하나씩(spine spec.ConsumeDecl.many — prep cross 의 cleans 선례)
+carries_rights = true
+action = { sample = "train" }
+
+[[produces]]
+type = "source_chunks"
+role = "out"              # 소비 역할 chunks 와 이름이 겹치면 spine 이 parent 를 못 풂(prep cross 선례) — 산출 역할은 out
+commands = ["split", "sample"]
 provenance_class = "derived"
-parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "marks", from = "marks", carries_rights = false }]
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "marks", from = "marks", carries_rights = false },
+           { role = "chunks", from = "chunks", carries_rights = true }]
 postcheck = ["layout.documents_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id",
              "text.nfc", "text.nonempty", "metadata.render", "metadata.triage_if_present", "metadata.doc_role_enum", "metadata.origin_if_present",
-             "metadata.source_identity", "dialect.md_v1_syntax",          # is_a text_jsonl 에서 상속한 checks ∪ requires
+             "metadata.source_identity", "dialect.md_v1_syntax",          # is_a text_jsonl 상속
              "chunk.fields", "chunk.lineage",
-             "chunk.recompute", "chunk.cover", "chunk.ledger_closure", "chunk.no_absolute_paths",
+             "chunk.recompute", "chunk.cover", "chunk.sample_recompute", "chunk.ledger_closure", "chunk.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
-         "inputs.marks_required", "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
+         "inputs.marks_required", "inputs.same_rule_digest", "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
 
 [measures]
 names = ["chunk.counts", "chunk.chars", "chunk.ledger", "chunk.sample", "chunk.extrapolated_full", "chunk.wall_seconds", "chunk.peak_rss_mb"]
+# 주의: 표본 실행 measure 이름 관례 `chunk.sample`(공통 §A3)과 sample 명령 measure 가 겹침 → 구현 때 명령 measure 를 `chunk.pilot_sample` 로(구현자 확정, 이 문서의 이름은 뜻만)
 ```
 
-파라미터(`pmodel_chunk.params:ChunkParams`): `clean`·`marks`(spine) · `min_chars`(config `synth.rephrase.min_chars`) · `max_chars`(config `chunk.max_chars`) · `limit`(공통 §A3) · `log_level`·`num_workers`(cache_ignore). 오류: 공통 §A5 + `input_invalid`(marks 가 clean 을 덮지 않음 — recovery 「정제 가로지름(`pmodel run clean_cross`)을 이 정제 산출로 다시 돌린 뒤 이 단계를 다시 돌립니다」). 수용 시험 CK-01(조 헤딩 넷 꼴·항 경계·줄 경계) · CK-02(문단 묶기 하한·상한, 표 블록 안 쪼갬) · CK-03(`chunk.cover` — 조각을 이으면 보기 글과 같음; 음성 대조: 조각 하나를 한 글자 줄인 산출 → 실패) · CK-04(크기 설정을 바꾸면 모든 조각 id 의 지문이 바뀜; 음성 대조: 지문을 빼고 번호만 쓴 대역 → 옛 생성 조각이 새 조각 id 와 맞아떨어져 시험이 잡음) · CK-05(같은 입력 두 번 → 같은 content_id).
+파라미터: `clean`·`marks`·`chunks`(spine) · `min_chars`(config `synth.rephrase.min_chars`) · `max_chars`(config `chunk.max_chars`) · `strata`·`police_ministries`·`chunks_per_stratum`·`confirm_share`·`seed`(config `synth.generation.pilot.*` — sample 만) · `limit` · `log_level`·`num_workers`(cache_ignore). [parameters] 표는 `pmodel toolspec` 생성물(구현 때). precheck `inputs.same_rule_digest`(sample — 입력 조각 산출들의 규칙 지문이 모두 같음; 다르면 `input_invalid`). 수용 시험 CK-01~05(판 1) + **CK-06**(sample: 같은 입력 두 번 → 같은 id 집합·split; 음성 대조: 시드를 무시하는 대역 → `chunk.sample_recompute` 가 시드 바꾼 재계산과 맞지 않아 잡음) · **CK-07**(소관 필드 밖 법령 문서는 표본 0; 음성 대조: 제목에 「경찰」이 든 다른 부처 법령을 넣은 fixture → 표본에 없음).
 
-## G3. 단위 상태 기록 — 생략할 수 있게(D2-0437 ⑦·D2-0438 ②)
+## G3. 단위 흐름 — 코드가 고정한 상태 기계(판 2 — D2-0441 ④·D2-0442)
 
-두 생성 도구는 **조각마다(qagen 은 조각 안 문항 자리마다도) 상태를 산출에 적습니다.** 일부 단위가 실패해도 실행은 실패하지 않습니다 — 실패 몫은 measures·손실 장부로 세고, 몫이 상한을 넘으면 **알림**(advisory 게이트, 막지 않음 — 상한 값 Q2-153).
-
-- 산출은 둘로 나눔: ① **조각 산출**(rephrase `pieces` — synthetic_text_jsonl / qagen `items` — synthetic_jsonl): **채택된 것만** ② **단위 장부** `units`(새 타입 `generation_units`): 입력 조각 **전부**의 상태·이유·요청 열쇠·모델 응답(감사·재사용 재료). **소비자(mix)는 조각 산출만 읽습니다** — 장부는 감사(`sheet`)·재사용(`reuse`)·사람이 읽음. 「없는 조각」은 조각 산출에 줄이 없는 것으로 나타나고, 그 이유는 장부에 있음.
-- **상태 닫힌 목록**(`status`): `generated`(생성되어 검사 통과 — 조각 산출에 있음) · `check_failed`(검사 탈락 — `reasons` = 걸린 검사 id) · `gen_failed`(생성 실패 — 엔진 오류·시간 초과·길이 잘림 `finish_reason = length`·출력 꼴 해석 실패) · `refused`(거절) · `empty_form`(빈 양식·질문 되풀이 빈 답) · `skipped`(생성 전 제외 — `reasons` ∈ `held_out`(보존 단위) · `short`(하한 미만) · `generated_input`(입력이 생성물 — 재서술의 재서술 금지) · `covered`(qagen — 답 후보가 모두 derive 가 덮은 구간) · `no_slot`(qagen — 답 후보 없음) · `out_of_scope`(이 실행이 맡지 않은 원천·범위, KCI 표본 범위 등 — D2-0438 ③)).
-- **결함과 정책 폐기를 다른 통으로**: `gen_failed`·`refused`·`empty_form` 은 다음 시드로 다시 요청(최대 `synth.generation.max_attempts` — config 제안 기본 2, 시도마다 시드 = §G4 식의 `attempt` 칸). **`check_failed` 는 다시 요청하지 않음** — 검사를 통과할 때까지 다시 뽑으면 검사기가 못 잡는 오류가 남는 쪽으로 쏠리기 때문(설계 범위 안의 결정 — 장부 기록 후보). `skipped` 는 요청을 보내지 않음.
-- **손실 장부**(공통 §A4 꼴): `<도구>.ledger = {in: 조각 수, out: generated 수, dropped{check_failed, gen_failed, refused, empty_form, skipped_<이유>}}`, 보존식 `in = out + Σ dropped`. qagen 은 단위 = 문항 자리(조각 장부와 문항 장부 둘, §qagen.md §8).
-- 조각 하나가 실패해도 **같은 문서의 다른 조각은 그대로 씀**(D2-0438 ② — 「조각 하나 실패 시 문서 전체 폐기」 안은 채택하지 않음).
-
-## G4. 요청 열쇠 · 재사용 · 재개 · 결정성
-
-- **요청 열쇠** `request_key = "sha256:" + sha256(canonical JSON({model: {repo, revision, receipt_content_id}, engine: {name, version}, prompt: {id, sha256}, sampling: {temperature, top_p, max_tokens, ...}, seed, input: {unit_id, chunk_sha256}, assignment: <도구별 배정 — 변종 번호·문체·독자 / 답 구간·꼴>, attempt}))`. **검사기 코드·검사 기준은 넣지 않음** — 검사만 바뀌면 생성을 다시 하지 않고 재사용(v1 교훈: 검증 파일이 생성 지문에 들어가 고칠 때마다 캐시가 깨짐 — `dsm/pipeline/stages/s03_augment/_s03lib/qarecheck.py` 머리말 ㉠ 읽음).
-- **시드**: `seed = int(sha256("gen:<도구>:<base seed>:<unit_id>:<배정>:<attempt>")[:8], 16)` — 요청마다 따로(vLLM 의 요청별 시드).
-- **재사용(실행 사이)**: 선택 입력 `reuse`(generation_units — 앞선 같은 도구 실행의 장부)를 주면 같은 `request_key` 의 응답을 장부에서 읽고 엔진에 보내지 않음. 파일럿 → 대량 생성, 검사기만 바꾼 재실행이 이 길. measure `<도구>.requests{generated, reused}` — manifest 에 「재사용 / 새 실행」이 갈려 보임(조사 §3.9 DataDreamer 착상). 재사용은 **명시 입력**이라 계보(parents)에 남음 — 작업 영역(`work/`)에 숨은 캐시를 두지 않음.
-- **재개(실행 안)**: spine 의 부분 산출 규약(spine.md §5.4 「쓰기 규약」 `_partial/<derivation_key>/`) — 샤드(조각 묶음) 단위 receipt, 같은 명령 다시 → 끝난 샤드를 건너뜀.
-- **결정성 선언**: `determinism = "nondeterministic"`, `seeded = true`. 바이트 같은 재생성은 목표가 아님(D2-0266 ② — 생성 산출은 불변 보관·기록으로 재현성을 보장). 다만 **같은 `reuse` 입력이 모든 요청을 덮으면 같은 content_id**(엔진을 부르지 않으므로) — 수용 시험 GN-04.
-
-## G5. 생성 엔진 감싸개 경계
-
-- 도구 코드는 엔진을 `gencore.Engine` 하나로만 부름: `open(model_dir, decl, opts) → Engine` · `generate(requests: list[Request]) → list[Response]` · `close()`. `Request = {request_key, messages[{role, content}], sampling, seed}`, `Response = {request_key, text, finish_reason ∈ {stop, length, error}, tokens_in, tokens_out, error?}`. 엔진 고유 객체(vLLM `LLM`·`SamplingParams`)는 감싸개 밖으로 나오지 않음.
-- 엔진 표(`[engines.*]`): `vllm`(이미지 `pmodel/vllm` — 설계 §11, 오프라인 env, 접두 캐시 켬, 텐서 병렬 = 그 기계 GPU 수 — 장비 값을 선언으로 읽지 않고 실행 때 장치에서 읽음, eval 과 같은 방침) · `fake`(CPU 가짜 — 응답 = 요청 열쇠의 sha256 에서 결정적으로 지은 글·시험 손잡이 `PMODEL_<도구>_ENGINE=fake`, eval 선례). 엔진 이름·판은 레코드와 manifest 에 기록.
-- **틀**: 생성 모델은 지시 모델이라 그 토크나이저의 채팅 틀로 프롬프트를 렌더(생성 쪽 일 — CPT 산출 글에는 채팅 틀이 없음). 생각 모드는 등록부 선언 `thinking`(off_method·off_value)대로 **끔**(기준점 선례 D2-0384 B1).
-- 배치 불변 모드는 쓰지 않음(D2-0266 ② — 실측 안 함).
-
-## G6. 생성 모델 — 등록부 이름만, 레코드마다 계열·판
-
-- 모델은 config 등록부 `base_model.models` 의 **이름**으로만 부름(D2-0383 ②). 쓰는 절: `synth.generator_model`(공통 기본 — 지금 값 그대로), 도구별 덮어쓰기와 파일럿 비교 목록은 config 제안(rephrase.yaml·qagen.yaml).
-- **입력 = `model_receipt`**(ckpt fetch 산출 — 고정 revision·파일 sha256). 추론 전용이라 ckpt import(반입·구조 어댑터)를 거치지 않음 — 30B MoE 처럼 학습 어댑터가 없는 구조도 생성에는 씀. precheck `generator.receipt_matches`(영수증 repo·revision = 등록부 항목) · `generator.files_present`(실행하는 기계의 HF 캐시에 영수증 파일이 sha256 까지 같음 — 원격이면 원격 캐시) · `generator.license_allowed`(영수증 카드 license ∈ `base_model.training_licenses` — 생성물이 학습 자료가 되므로 학습 후보와 같은 허용 목록, D2-0388 을 생성 모델에 넓혀 읽음 — **장부 기록 후보**, 조율자 확인).
-- **판정 모델(rephrase)·왕복 검사 모델(qagen)은 생성 모델과 다른 계열**(`family` 비교 — D2-0035 를 판정에도 넓힘, 조사 §④). precheck `judge.family_differs`.
-- **두 계열 파일럿 비교**(D2-0437 ①·D2-0438 ①): 파일럿 범위(`scope = pilot`) 생성을 등록부 이름 목록의 모델마다 한 run 씩(spine `each_model` — config 목록에서 run 을 펼침) 돌려 **사실 보존 통과율**(검사기 통과 몫)·채택 토큰당 GPU 시간·다양성을 비교. 고르는 일은 사람(config 값을 고침). 대량 생성에 하나만 쓸지 둘을 나눠 쓸지는 Q2-155.
-- 레코드마다 `generator{name, family, repo, revision}`·`engine{name, version}`·`prompt{id, sha256}`·`sampling`·`seed`·`request_key` 를 적음 — 계열별로 나눠 분석할 수 있게(D2-0437 ①).
-
-## G7. 출력 쪽 오염 대조 · 「생성 산출 ∩ 평가 보존 단위 = 0」
-
-- **입력 쪽**(이미 있음): 학습 쪽 보기(§G2.1)가 보존 문서·평가 겹침 구간을 뺌. 생성 도구는 `registry`(id_registry)를 다시 대조해 보존 단위 조각은 `skipped(held_out)`(이중 안전장치).
-- **출력 쪽**(D2-0437 ④·D2-0438 ①): 생성 글(재서술 글·질문·정답·진술)을 평가 문항(봉인·개발 기출 — 줄기 + 정렬 보기)과 대조.
-  - **같음** → 버림(`check_failed`, 이유 `eval_match`): 차단목록 `blocklist` 파생 층(정규화 `norm-1` 해시 — question·question_answer·title_answer)과 같은 규칙으로 지은 열쇠가 일치. 차단목록은 봉인 문항의 글을 담지 않으므로 봉인 1회 규칙에 닿지 않음.
-  - **애매하게 닮음** → 채택하되 표지 `flags: ["eval_similar"]` + 닮은 평가 문항 id(`eval_refs`)를 레코드에 남김 → 평가 보고를 「닮은 학습 조각 있음/없음」으로 나눔(eval·보고 쪽 일). 재료 = **평가 대조 색인**(타입 `ngram_index` — 지금 자리표시. 평가 문항의 글자 5-그램 MinHash 서명·짧은 글 전체 일치 해시만 담고 글은 담지 않음, 생산자 pbench — **types·pbench 안건**). 색인이 아직 없으면 이 대조는 돌지 않고 measure 를 `null`(「재지 않음」 — 0 이 아님)로 둠. 문턱은 Q2-157.
-  - 학습 QA 와 평가 문항의 **질문 근접 중복은 학습 쪽에서 버림**(D2-0214 ②)은 「같음」 층이 맡고, pbench 의 길이 적응형 근접 중복 기준(pbench.md §18.1)과 같은 함수를 씀(색인이 생길 때).
-- **게이트 「생성 산출 ∩ 평가 보존 단위 = 0」**(D2-0214 ①·D2-0437 ④): 각 생성 도구 measure `<도구>.held_out_overlap{registry_units, blocklist_ids, eval_match_kept}` — 조각 산출 레코드 가운데 ① 원천 조각이 registry 단위(문서·항목)에 속하는 수 ② 차단목록 id 층에 걸리는 수 ③ 「같음」인데 남은 수, 합이 **0**. postcheck `gen.no_held_out`(같은 것을 산출물에서 처음부터 다시 셈 — 자기 인증 금지, PB-69 교훈)으로 막고, gates.toml 에 구조 게이트(threshold 0, structural, blocking, frozen)로도 둠(초안 §G10). mix 는 붙이기 전에 v0.1·v1 차단목록으로 다시 걸러 생성 단계를 낡게 하지 않음(D2-0436 끝 문장·mix.md 다음 판 안건).
-
-## G8. 검사기 보정과 감사 — 어느 명령·어느 사람 자리에서 도나
-
-흐름(두 도구 같음 — 감사 대상의 뜻만 다름: rephrase = 뜻 보존, qagen = 정답 정확성):
+단위 = 조각(rephrase 는 조각 × 변종, qagen 은 문항 자리). 모든 단위는 아래 상태 기계 하나를 지나며, **모델을 부르는 칸은 모두 그 run 의 한 모델**입니다.
 
 ```
-generate --scope pilot (모델마다 한 run)          … 기계 측정: 통과율·처리량 → 사람이 생성 모델을 고름(config)
-   │ pieces/items + units
-   ▼
-sheet --stage 1   → audit_sheet (사람용 시트: 표본 + 코드로 망친 표본, 가림)
-   │                     ▲ 사람이 읽고 판정을 적음 → audit_judgments (반입 길 = spine 안건 S-G2)
-   ▼                     │
-audit --stage 1   → gen_audit (감사·보정 판정 measures) → 게이트(blocking) ── PASS → 승격
-   │  판정 「더 봄」(1~4건)                                               FAIL → 대량 생성 금지(사람에게)
-   ▼
-sheet --stage 2 (300건 더) → 사람 → audit --stage 2 → gen_audit(누적 500)
-   ▼ PASS 로 승격된 gen_audit 만
-generate --scope all (대량)  … precheck audit.passed · audit.same_setup(동결 — 생성 모델·프롬프트 판·검사기 판·파라미터가 감사한 파일럿과 같음)
+S0 접수 ──(생성 전 제외)──▶ skipped{held_out | short | generated_input | out_of_scope | covered | no_slot}
+ │
+ ▼
+S1 생성 attempt 0 ── 생성 칸(에이전트 §G6.1, 모델 호출 ≤ agent_max_model_calls)
+ │   전송 오류(연결·시간 초과·429·5xx) → 같은 호출을 그대로 재요청(≤ http_retries, 대기 2^k 초) — attempt 아님
+ │   전송 오류 소진·4xx(401/403 제외) → gen_failed{transport | http_4xx} ── 끝(다음 실행의 `_retry` 가 reuse 로 이음)
+ ▼
+정리 clean-gen-1(§G7.1) → C1 1차 검증(결정적, 코드 — 꼴 해석·거절·빈 양식·생각 샘·길이 잘림·사실 보존·도구별 검사·출력 쪽 「같음」)
+ │ 통과 ───────────────────────────────────────────────┐
+ │ 탈락                                                 │
+ ▼                                                      │
+S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id + 걸린 구간」 피드백 │
+ │   → 정리 → C1 ── 탈락 → check_failed{stage: c1, reasons}  ── 끝            │
+ │               └─ 통과 ───────────────────────────────┤
+ ▼                                                      ▼
+                                S3 2차 검증 ── 같은 모델의 판정 에이전트(§G6.2, 모델 호출 ≤ judge_max_model_calls)
+                                   (qagen 은 그 앞에 왕복 답 단일 호출) — 재시도분도 반드시 거침
+                                   판정 pass ∧ 코드 인용 재대조 통과 → generated(조각 산출에 실림)
+                                   판정 fail · 인용 불일치 · 판정 미완(호출 상한) → check_failed{stage: c2, reasons} ── 끝(2차 탈락은 재시도 없음)
 ```
 
-- **표본 틀**(제안 — 사람 값은 Q2-154): 파일럿 장부의 **검사 전 생성분**(`generated` + `check_failed` — 검사기가 버린 것도)에서 `sha256("audit:<seed>:<unit_id>…")` 순서로 차례로 뽑아 **검사 통과분이 200 건이 될 때까지** 뽑음(1단계). 그래서 ① 감사 오류율 = 검사 통과분 200 가운데 사람이 「틀림」으로 본 수(학습에 들어갈 것의 오류율) ② 헛경보 = 뽑힌 것 가운데 사람이 「맞음」으로 본 것을 검사기가 버린 몫(치우침 없는 추정 — 같은 순서로 뽑았으므로) ③ **실제 오류 묶음** = 뽑힌 것 가운데 사람이 「틀림」으로 본 것 전부(검사기가 잡은 것·놓친 것) ④ **합성 오류 묶음** = 검사 통과분에서 코드로 망친 40(재서술: 수치 바꿈·경계어 바꿈·극성 뒤집음·조건 한 구절 빼기 / 문항: 정답 조문 바꿈·수치 바꿈·극성 뒤집음 — config `synth.run_guards.calibration_corrupted_items`). 합성 오류도 사람 시트에 **가려 섞음** — 사람이 그것을 놓친 몫이 감사 자체의 질(사람 놓침률)로 남음.
-- **감도는 두 묶음 따로 보고하고 둘 다 기준**(D2-0437 ③): `calibration_sensitivity_synthetic` ≥ `synth.run_guards.calibration_min_sensitivity` 그리고 `calibration_sensitivity_real` ≥ 같은 값 — 실제 오류 수가 최소 수(Q2-154 ②) 미만이면 실제 묶음 감도는 보고만 하고 판정에서 뺌(measure 값은 두되 판정용 칸 `null`). 헛경보 ≤ `calibration_max_false_alarm`.
-- **2단계 판정식**(D2-0437 ② — 값의 자리 config `synth.answer_audit` 제안 키 넷): 1단계 200 건 중 오류 0 → 통과 · 5 이상 → 불통과 · 1~4 → 300 건 더 봐서 500 건 중 4 이하 통과. 도구가 measure `<도구>.audit_pass` 를 `1`(통과)·`0`(불통과)·`null`(더 봄 — 게이트가 「판단 불가」로 사람을 부름)로 냄 → 게이트는 spine 의 3값 판정 그대로(새 판정 규칙 불필요). 판정식은 `gencore.audit_verdict` 한 곳(정본 식) + postcheck 재계산.
-- **사람 자리**: ① 시트를 읽고 판정을 적음(사람 시간 — 데이터 계획 2판 §4.14 표, `people.data_work_person_days` 안. 1단계 사람 읽기 = 200 ÷ 검사 통과율 + 40 건) ② 「더 봄」이면 2단계 시트 ③ 파일럿 비교 뒤 생성 모델을 고름(config 값) ④ 게이트 불통과 시 다음 행동(프롬프트·모델을 바꿔 파일럿을 다시 — 자동 재실행 없음). 승인 명령(`pmodel decide`)은 판정 「판단 불가」·불통과일 때만 올라옴(PASS 는 blocking 게이트 통과로 자동 승격).
+- **재시도 1회의 뜻**(D2-0441 ④): 바깥 재시도는 C1 탈락분에 **한 번**(attempt 1)뿐. 거절·빈 양식·길이 잘림(`finish_reason = length`)·꼴 해석 실패·생각 샘도 C1 탈락이라 같은 한 번을 받음(판 1 의 `max_attempts`·「결함은 다음 시드로」 규칙을 이 한 줄로 대체). **생성 칸 안의 자기 점검**(에이전트가 검사기 도구를 부르는 것, §G6.1)은 재시도로 세지 않고 생성 칸의 모델 호출 상한으로만 묶음 — 둘의 관계와 상한 값은 사람 결정 대기 **Q2-162**(하네스 조사 [2]: (가) 루프 안 검사기 없음 (나) 루프 안 점검이 곧 재시도 — 바깥 재시도 없음 (다) 루프 안 점검 + 바깥 1회). 판 2 기본 꼴은 (다)(D2-0441 ④ 글자 그대로 + 조율자 지시 「상한 3」) — Q2-162 이 (가)·(나)를 고르면 설정 둘(`self_check_tool`, 바깥 재시도 유무 상수)만 바뀜.
+- **결함과 정책 폐기를 다른 통으로**(판 1 원칙 유지): `gen_failed`(전송 결함)는 단위 상태로 남기고 run 은 실패하지 않음 — 이어 하기는 `<도구>_retry` 단계(입력 `reuse`)가 그 단위만 다시 보냄. `check_failed` 는 어떤 단계로도 다시 보내지 않음.
+- **run 전체를 멈추는 경우**(단위 상태가 아니라 오류): 401/403 → `endpoint_auth_failed` · 연속 전송 실패 `synth.generation.abort_after_consecutive_failures` 회 → `endpoint_unavailable`(끝 코드 3 — 같은 명령으로 재개, §G4.4).
+- **상태 닫힌 목록**(`status`): `generated` · `check_failed` · `gen_failed` · `skipped`. 판 1 의 `refused`·`empty_form` 은 상태가 아니라 C1 이유(`c1.refusal`·`c1.empty_form`)로 내림 — 재시도 규칙이 같아졌기 때문(measure 는 이유별로 그대로 셈).
+- **산출은 둘**(판 1 그대로): 조각 산출(채택분만 — mix 가 읽음) · 단위 장부 `generation_units`(전부 + 모든 모델 호출 기록 §G4.3). 「없는 조각」은 조각 산출에 줄이 없는 것.
+- **손실 장부**: `<도구>.ledger = {in, out: generated, dropped{c1_<첫 이유>, c2, gen_failed, skipped_<이유>}}`, 보존식 `in = out + Σ dropped`. 조각 하나가 실패해도 같은 문서의 다른 조각은 그대로(D2-0438 ②).
 
-## G9. 타입 추가안(types.toml — 이 회차에 쓰지 않음, 구현 회차가 옮김)
+## G4. 열쇠 · 시드 · 캐시 · 기록 — 모델 호출 한 번이 단위(판 2)
+
+### G4.1 두 열쇠
+
+| 열쇠 | 무엇을 가리킴 | 식(`sha256` of canonical JSON) |
+|---|---|---|
+| `unit_key` | 단위의 한 시도(attempt) — 레코드·장부의 이름표 | `{tool, model: {name, repo, revision, served_model}, harness: {kind, version}, skills: [{name, version, sha256}], tools: [{name, schema_sha256}], judge_skills: [{name, version, sha256}], judge_tools: [{name, schema_sha256}], prompt: {id, sha256}, sampling, base_seed, input: {unit_id, chunk_sha256}, assignment, attempt, feedback_sha256?}` |
+| `call_key` | **모델 호출 한 번** — 캐시·기록의 열쇠 | `{served_model, model_name, request_body_normalized}` — 요청 본문(messages·tools·response_format·sampling·seed·`chat_template_kwargs` 등 `extra_body`)에서 **무작위 값(메시지 id·실행 id·tool_call id 의 난수 부분)을 지우고** 키 순서를 정렬한 것. 인증 머리·끝점 주소는 넣지 않음 |
+
+- **검사기 코드·기준은 두 열쇠 어디에도 넣지 않음**(판 1 원칙 — 검사만 바꾼 재실행은 생성을 다시 하지 않음). 예외: attempt 1 의 피드백 글은 C1 결과에서 나오므로 `feedback_sha256` 이 열쇠에 들어감 — 검사기가 바뀌어 피드백이 달라지면 재시도 호출만 새로 감(올바른 동작).
+- 끝점 주소·동시성·시간 초과는 열쇠·run_key 밖(기계 값 — `pmodel.toml`). 서빙 모델 id(`served_model`)는 열쇠 안(다른 모델이 같은 이름 자리에 오면 캐시가 맞지 않게).
+
+### G4.2 시드
+
+`seed(call) = int(sha256("gen:<도구>:<base_seed>:<unit_id>:<assignment>:<attempt>:<cell>:<turn>")[:8], 16)` — cell ∈ {gen, judge, roundtrip, probe}, turn = 그 칸 안 모델 호출 차례(0부터). 호출 장부 미들웨어(§G4.3)가 요청에 넣음(vLLM 요청별 `seed`). **원격 vLLM 은 같은 시드여도 같은 출력을 보장하지 않음**(배치 구성·서버 판 — 하네스 조사 §1 ⑨) → 재현성은 시드가 아니라 **기록·캐시 재생**으로(D2-0266 ② 그대로).
+
+### G4.3 호출 장부 미들웨어 — 한 자리에서 열쇠·시드·캐시·기록
+
+`gencore.CallLedger` = LangChain `wrap_model_call` 미들웨어 하나(에이전트 생성 칸) + 같은 함수를 단일 호출 칸(판정·왕복·망침 표본)도 지남. 차례마다:
+1. 요청 본문을 정규화해 `call_key` 를 셈 → 시드를 넣음.
+2. **캐시 조회**: ① 이 run 의 부분 산출(`_partial/<derivation_key>/calls/`) ② 명시 입력 `reuse`(앞선 같은 도구·같은 모델 run 의 단위 장부)의 호출 기록. 있으면 끝점에 보내지 않고 기록된 원응답을 돌려줌(`cached: true`).
+3. 없으면 끝점 호출(§G5) → **원응답 그대로** 기록(`reasoning_content`·`usage`·`finish_reason`·`system_fingerprint` 포함 — `ChatOpenAI` 는 `reasoning_content` 를 버리므로 httpx 응답 훅에서 원문 JSON 을 잡음, 하네스 조사 §1 ④).
+- 도구(§G6.1)가 결정적이므로 **캐시가 모든 차례를 덮으면 같은 궤적·같은 산출**(수용 시험 GN-04 — 판 1 의 「reuse 가 덮으면 같은 content_id」를 호출 단위로 확장).
+- 작업 영역(`work/`)에 숨은 캐시를 두지 않음(판 1 원칙 — 재사용은 계보에 남는 명시 입력 `reuse` 로만).
+
+**호출 기록 줄**(단위 장부 `calls/shard_*.jsonl.zst`, 한 줄 = 호출 한 번): `{call_key, unit_key, unit_id, attempt, cell, turn, request{model, messages, tools?, response_format?, sampling, seed, extra_body}, response{raw}, http{status, tries, latency_ms[]}, t_start, cached}`. **인증 값·끝점 주소는 적지 않음**(postcheck `gen.no_secrets` — 산출 전체에서 인증 머리 꼴·키 환경 변수 값의 앞 6자 해시 대조, 주소 문자열 없음). LangSmith 추적은 끔: 도구가 시작할 때 `LANGSMITH_TRACING`·`LANGCHAIN_TRACING_V2`·`LANGSMITH_API_KEY` 를 env 에서 지우고 precheck `env.no_tracing` 이 확인(하네스 조사 §1 ⑧).
+
+### G4.4 재개 · 재사용
+
+- **재개(실행 안)**: spine 부분 산출 규약 — 샤드 단위 receipt + 호출 기록. 같은 명령 다시 → 끝난 샤드 건너뜀, 반쯤 한 샤드는 호출 캐시로 재생.
+- **재사용(실행 사이)**: 선택 입력 `reuse`(generation_units) — precheck `reuse.same_tool`·`reuse.same_model`(D2-0442 — 다른 모델의 기록은 받지 않음). measure `<도구>.calls{sent, cached_partial, cached_reuse}`.
+- **결정성 선언**: `determinism = "nondeterministic"`, `seeded = true`.
+
+## G5. 엔진 — `gencore.Engine`(판 2)
+
+### G5.1 경계
+
+도구 코드는 엔진을 `gencore.Engine` 하나로만 부름: `open(endpoint, model, opts) → Engine` · `chat(request) → RawResponse`(비동기, 단일 호출) · `chat_model() → BaseChatModel`(에이전트 하네스에 줄 LangChain 모델 — 같은 전송·같은 CallLedger 를 지남) · `probe() → EndpointFacts` · `close()`. 엔진 고유 객체는 감싸개 밖으로 나오지 않음.
+
+| 엔진 | 쓰임 | 이미지 |
+|---|---|---|
+| `openai_http` | 원격 OpenAI 호환 끝점(`/v1/chat/completions`) — `langchain_openai.ChatOpenAI(base_url=…, use_responses_api=False, extra_body=…)` + 단일 호출은 같은 httpx 클라이언트로 직접 | `pmodel/gen-agent` |
+| `fake` | 시험 — 응답 = `call_key` 의 sha256 에서 결정적으로 지은 글(도구 호출·구조 출력·거절·길이 잘림·전송 오류를 손잡이로 흉내). 시험 손잡이 `PMODEL_<도구>_ENGINE=fake`(eval 선례) | `pmodel/gen-agent` |
+
+판 1 의 `vllm`(로컬)은 뺌 — 생성은 끝점에서만(D2-0441 ②). 엔진 이름·판은 레코드·manifest 에 기록.
+
+### G5.2 끝점 — `pmodel.toml` 의 끝점 표(기계 값)
+
+끝점은 **등록부 이름과 같은 이름**의 `pmodel.toml [endpoints."<등록부 이름>"]` 표가 가리킴(등록부에 새 키를 더하지 않음 — 같은 이름이 열쇠). 키:
+
+| 키 | 뜻 | 필수 |
+|---|---|---|
+| `url` | OpenAI 호환 기본 주소(`…/v1`) | 예 |
+| `key_env` | 인증 키가 든 **환경 변수 이름**(값이 아님) | 예 |
+| `model` | 끝점이 서빙하는 모델 id(요청의 `model` 칸) — precheck 가 `/v1/models` 와 대조 | 예 |
+| `max_len` | 서버 최대 길이 — precheck 가 `/v1/models` 의 `max_model_len` 과 대조, 도구가 `max_tokens` 를 정할 때 씀 | 예 |
+| `max_concurrency` | 이 기계가 그 끝점에 동시에 보내는 요청 상한(기본 8) | 아니오 |
+| `timeout_s` | 요청 하나의 시간 초과(기본 300) | 아니오 |
+
+그리고 최상위 `env_file`(선택): **저장소 밖** 인증 파일 경로(예 `~/.config/pmodel/keys.env`). spine 은 그 파일에서 끝점 표가 이름 댄 `key_env` 변수만 읽어 도구 env 에 넣음(다른 줄은 읽지 않음, 값은 어디에도 쓰지 않음). 파일이 저장소 안이면 거부.
+
+`pmodel.toml.example` 에 더할 예시(문안 — 이 회차에 파일을 고치지 않음, 배선 회차가 넣음):
+
+```toml
+# 생성 전용 이미지(다르게쓰기·문답 생성 — docs/design/generation-common.md §G5)
+# [images."pmodel/gen-agent"]
+# python = "envs/gen-agent/bin/python"
+
+# 생성 끝점(선택) — 이름 = config 등록부(base_model.models)의 이름. 인증 키 값은 여기에 쓰지 않고 변수 이름만.
+# env_file = "/home/<사용자>/.config/pmodel/keys.env"   # 저장소 밖. 이 파일의 key_env 변수만 도구에 넘김
+# [endpoints."qwen3-5-122b-a10b"]
+# url = "http://<주소>:8000/v1"
+# key_env = "PMODEL_KEY_QWEN"
+# model = "<서빙 모델 id — /v1/models 에 보이는 이름>"
+# max_len = 262144
+# max_concurrency = 8
+# timeout_s = 300
+# [endpoints."solar-open-100b"]
+# url = "http://<주소>:8000/v1"
+# key_env = "PMODEL_KEY_SOLAR"
+# model = "upstage/Solar-Open-100B"
+# max_len = 131072
+```
+
+실제 주소·서빙 id 는 장부 D2-0441 행과 조율자 확인값을 사람이 이 기계의 `pmodel.toml` 에 적음(이 회차는 쓰지 않음).
+
+### G5.3 요청 꼴 · 생각 끄기 · 샘플링
+
+- **생각 끄기**: 등록부 항목의 `chat_template_kwargs`(판 2 새 키 — 아래 config 제안)를 모든 요청의 `extra_body.chat_template_kwargs` 로 그대로 보냄. 값(하네스 조사 §2.8): Qwen3.5-122B-A10B = `{enable_thinking: false}` · Solar-Open-100B = `{enable_thinking: false, reasoning_effort: minimal, default_system_prompt: false}`(끝점에서 `enable_thinking` 이 동작함은 조율자 확인 ㉢, HF 틀은 `reasoning_effort` 만 읽음 — 둘 다 넣는 것이 안전, 모르는 틀 변수는 무시됨. `default_system_prompt: false` 는 Solar HF 틀이 시스템 프롬프트에 **오늘 날짜**를 넣는 것을 막음 — 넣으면 같은 요청이 날마다 다른 입력이 되어 캐시 열쇠와 실제 입력이 어긋남).
+- **생각 샘 탐지**(C1 `c1.think_leak`): 원응답의 `reasoning_content`(또는 `reasoning`) 칸이 비어 있지 않음 · 응답 글에 `<think>`·`<|think|>` 꼴 · `usage.completion_tokens` 가 글 길이에 비해 지나치게 큼(계약 상수 — 완성 토큰 > 1.5 × 글 코드포인트 수 + 64, 파일럿 분포로 다음 판 조정). 하나라도 걸리면 탈락(재시도 대상).
+- **샘플링**: 생성 칸 = config `synth.generation.sampling.<등록부 이름>`(temperature·top_p·top_k·presence_penalty·max_tokens_ratio — 시작 값은 모델 카드 권장, 파일럿이 고침: 설계 범위). 판정·왕복·망침 표본 칸 = 계약 상수 `temperature 0, top_p 1, max_tokens 1024`. `max_tokens` = min(`max_tokens_ratio` × 입력 조각 토큰 어림 + 256, `max_len` − 프롬프트 토큰 어림).
+- **구조 출력**: 판정·왕복과 생성 칸의 최종 답은 `response_format = {type: json_schema, …}`(vLLM 구조 출력). 끝점이 JSON 스키마 강제를 못 하면(파일럿 0번 검사 §G15.4) 꼴 해석 실패가 C1 탈락으로 셈 — 강제 여부는 manifest `endpoint.json_schema` 에 기록.
+
+### G5.4 전송 · 동시성 · 시간 초과 · 네트워크
+
+- 비동기 클라이언트 하나, 끝점마다 세마포어 `max_concurrency`. 시간 초과 `timeout_s`. 재요청(같은 호출 그대로): 연결 오류·시간 초과·429·500~504 → 최대 `synth.generation.http_retries`(제안 3), 대기 2·4·8 초. 400·404·422 → 재요청 없이 그 단위 `gen_failed{http_4xx}`(예: 문맥 길이 초과). 401·403 → run 중단(`endpoint_auth_failed`).
+- **네트워크 단계**: 생성 단계 이름을 config `compute.network_stages` 에 더하고(§G15.5 제안), tool.toml 에 `[commands.generate] network = true`(spine 규칙 — 둘 다 있을 때만 오프라인 env 를 벗음, spine.md §5.22 ③). 생성 도구가 닿는 곳은 **끝점 하나**: precheck `network.endpoint_only` — `HTTP(S)_PROXY` 없음 확인, LangSmith 끔(§G4.3), 도구 코드가 끝점 밖 주소로 요청하지 않음(시험 GN-07: `fake` 엔진 + 소켓 감시로 끝점 밖 연결 0 — 하네스 조사 §5 ⑤ 「끝점 외 송신 없음」의 기계 확인).
+
+## G6. 하네스 — 어느 칸에 에이전트를 두나(판 2 — D2-0441 ③, 하네스 조사 §2.5)
+
+「런타임에 에이전트 없음」은 운영(사람 대신 판단하는 바깥 에이전트) 금지입니다. 아래 에이전트는 **`pmodel run` 이 부르는 도구 안의 부품**이고, 바깥 흐름(§G3)은 코드가 고정하며, skill·도구·모델·프롬프트 판과 모든 호출이 기록·캐시됩니다.
+
+| 칸 | 꼴 | 이유 |
+|---|---|---|
+| 생성(S1·S2) | **deepagents 최소 꼴**(§G6.1) — `config synth.generation.harness = agent`. 대조 꼴 `single_call`(같은 skill 본문을 프롬프트로, 도구 없음)도 같은 코드 길에 둠 | D2-0441 ③. 에이전트의 이점(도구로 원문 앞뒤 조회·자기 점검)이 실제로 있는 유일한 칸 |
+| 1차 검증(C1) | **코드**(결정적 검사기) | 결정적·무료·재실행 같음 |
+| 1차 재시도 | **코드가 정함** — C1 탈락분에 한 번, 생성 칸을 attempt 1 로 다시 부름 | D2-0441 ④ |
+| 2차 판정(C2) | **같은 모델의 판정 에이전트**(deepagents 최소 꼴 — 생성 대화와 분리된 새 에이전트, 작성자 가림, 판정 skill·판정 도구, 구조 출력 → 코드가 인용 재대조 — §G6.2) | **사람 지시 2026-11-12** — 하네스 조사 §2.5 의 「판정은 단일 호출」 추천(ⓐ 기각안)을 대체. 그 조사가 든 위험(판정 비용·분산 증가, 루프가 「통과할 때까지」로 변질)은 ① 판정 에이전트에 생성·수정 도구가 없고(판정만 함) ② 호출 상한 ③ 판정 호출을 measure 로 따로 셈 ④ 최종 판정을 코드가 다시 대조하는 것으로 막음 |
+| 왕복 답(qagen C2 앞) | **같은 모델 단일 호출**(구조 출력, temperature 0) — 에이전트 아님 | 답하는 쪽이 코드 정답·C1 결과를 보면 왕복이 무의미 — 조각 글 + 질문만 주는 「눈 가린 답」이라 도구가 필요 없음 |
+
+### G6.1 생성 칸 — deepagents 최소 꼴
+
+- `create_deep_agent(model=engine.chat_model(), tools=[…아래 도구…], system_prompt=<코드가 조립>, response_format=<도구별 출력 스키마>, backend=StateBackend(), middleware=[CallLedger, ModelCallLimitMiddleware(run_limit = agent_max_model_calls)])` + 하네스 판(`HarnessProfile`)으로 **기본 도구를 모두 뺌**(`ls`·`read_file`·`write_file`·`edit_file`·`glob`·`grep`·`execute`·`write_todos`) · general-purpose 하위 에이전트와 `task` 끔 · 요약 미들웨어 뺌 · `skills=` 를 주지 않음(점진 공개 안 씀). 판 고정 목록 §G6.4. 정확한 API 꼴은 하네스 조사 §2.1(0.7.35 휠 소스 ㉠)을 따르고, 고정 판(0.7.32)에서 다르면 구현자가 고정 판 소스를 보고 맞춤.
+- **skill 본문은 코드가 넣음**(하네스 조사 §1 ⑥): 단위의 (원천 갈래, 문체·꼴)로 skill 을 결정적으로 고르고(아래 자리 규칙), 정해진 순서(base → source → style/form)로 이어 시스템 프롬프트에 넣음. 모델이 skill 을 고르지 않음.
+- **에이전트에 주는 도구**(모두 결정적·읽기 전용·이 단위 범위 안 — 판 2 목록, 추가는 계약 판 올림):
+
+| 도구 | 하는 일 | rephrase | qagen |
+|---|---|---|---|
+| `read_neighbor(which: prev\|next)` | 같은 문서의 바로 앞·뒤 조각 글(학습 쪽 보기)을 돌려줌 — 지시어·생략 주어를 풀 때. 단위당 각 1회 | ○ | ○ |
+| `check_draft(text)` | C1 결정적 검사를 그 글에 돌려 `{passed, failed[{check, detail}]}` — C1 과 **같은 함수**(`factcheck`·도구별 검사), 출력 쪽 오염 대조는 빼고 | ○ | — |
+| `check_question(question)` | qagen C1 질문 검사(혼자 섬·문맥 귀속·서지·정답 노출·사실 보존) | — | ○ |
+| `law_full_name(abbr)` | 법령 약칭 → 정식 이름(정제 산출의 법령 이름 표에서 — 사전에 없으면 null) | ○(법령·행정규칙) | ○ |
+
+  `check_draft`·`check_question` 의 허용 여부는 Q2-162(설정 `synth.generation.self_check_tool`) — 끄면 표에서 빠짐(`tools` 지문이 바뀌어 열쇠가 갈림).
+- **모델 호출 상한** `synth.generation.agent_max_model_calls`(Q2-162 — 조율자 제안 3): 생성 칸 attempt 하나 안의 모델 호출 수. 넘으면 그 attempt 는 `c1.call_limit` 로 C1 탈락(→ 재시도 1회 규칙을 그대로 받음). deepagents 기본 `recursion_limit` 9,999 를 믿지 않음(하네스 조사 §0 ⑤).
+- 생성 칸의 최종 답 = 구조 출력(rephrase `{text}` / qagen `{question}` 또는 참거짓 `{statement}`). 도구 호출 없이 바로 답해도 됨.
+
+### G6.2 2차 검증 — 같은 모델의 판정 에이전트(사람 지시 2026-11-12 · 자기 판정 위험 보완 D2-0442 ③ · 하네스 조사 §2.9)
+
+1. **새 에이전트·작성자 가림**: 생성 칸과 같은 모델(D2-0442)이지만 **따로 지은 에이전트**(`create_deep_agent` 다시 — 생성 대화·생성 skill·생성 도구 기록을 넣지 않음). 「네가 쓴 글」이라고 밝히지 않고 「글 A(원문)·글 B(후보)」(qagen: 「원문·질문·정답 구절」)로 부름. 하네스 최소 꼴은 §G6.1 과 같음(기본 도구·하위 에이전트·요약 끔, StateBackend, CallLedger, `ModelCallLimitMiddleware`).
+2. **판정 skill**(코드가 골라 시스템 프롬프트에 넣음 — §G6.5): rephrase `rj-base` + `rj-src-<원천 갈래>`(+ 법령 `rj-law-verbatim`) / qagen `qj-base` + `qj-src-<원천 갈래>` + `qj-form-<꼴>`. 판(`metadata.version`·sha256)이 `unit_key.judge_skills[]` 와 판정 호출의 `call_key` 에 듦.
+3. **판정 도구**(결정적·읽기 전용·이 단위 범위 안):
+
+| 도구 | 하는 일 | rephrase | qagen |
+|---|---|---|---|
+| `read_source(start?, end?)` | 원문 조각 글(또는 그 구간)을 돌려줌 — 프롬프트에 이미 있는 원문을 구간으로 다시 볼 때 | ○ | ○ |
+| `read_neighbor(which: prev\|next)` | 같은 문서 앞·뒤 조각(지시어·생략 주어 확인) — 각 1회 | ○ | ○ |
+| `verify_quote(quote)` | 인용 글이 원문(NFC·공백 정규화)에 있는지와 위치 `{found, start, end}` — 최종 판정의 인용 재대조와 **같은 함수** | ○ | ○ |
+| `get_c1_results()` | 이 후보의 C1 결정적 검사 결과(검사 id 별 pass/skip·잡은 값 쌍 — 예: 숫자 다중집합) — 기계가 이미 본 것을 다시 보지 않고 뜻 보존에 집중하게 | ○ | ○ |
+| `answer_span()` | 코드 정답 구간과 그 원문 문장 | — | ○ |
+
+4. **최종 판정 = 구조 출력**: rephrase `{verdict: pass|fail, reasons: [<이유 코드>], quotes: [{claim, quote}]}` · qagen `{verdict, reasons, quotes}`(qagen 의 quote = 질문 조건·정답의 원문 근거). 이유 코드 닫힌 목록 — rephrase `RJ_REASONS_V1 = {meaning_changed, fact_added, fact_dropped, condition_changed, scope_changed, law_text_altered, unsupported_claim, other}` · qagen `QJ_REASONS_V1 = {not_answerable, multiple_answers, condition_changed, context_dependent, answer_leak, wrong_answer, other}`. `verdict = pass` 면 `reasons = []`, `fail` 이면 하나 이상.
+5. **코드가 인용을 다시 대조**: 최종 판정의 `quotes` 를 `verify_quote` 와 같은 함수로 다시 확인 — 못 찾은 인용이 하나라도 있으면 판정이 pass 여도 `c2.quote_missing` 로 탈락(판정의 「통과」를 그대로 믿지 않음). `verdict = pass` 인데 `quotes` 가 비면 `c2.no_quote` 탈락(후보의 주장마다 근거를 대게 하는 규칙).
+6. **판정 호출 상한** `synth.generation.judge_max_model_calls`(사람 결정 대기 Q2-162 ② — 제안 4: 원문 다시 보기·인용 확인 두 번·최종 답). 넘으면 `c2.judge_incomplete` 로 탈락(보수 쪽 — 판정 못 한 것을 통과시키지 않음). 판정 에이전트에는 글을 고치거나 다시 쓰는 도구가 없음 — 판정만 함(루프가 「통과할 때까지 고치기」로 변질하지 않게).
+7. **qagen 왕복 답**: 판정 에이전트 앞에 같은 모델 단일 호출(조각 글 + 질문만, 객관식은 보기도 — 프롬프트 판 `qx-2`) → 코드가 정규화해 코드 정답과 대조(구절 꼴은 포함 관계 허용 — 계약 상수). 불일치면 `c2.roundtrip_mismatch` 로 탈락하고 판정 에이전트를 부르지 않음(비용 절약).
+8. **판정 망침 표본**(판정 감도 — 갈래마다 따로): C2 를 통과한 후보 가운데 `sha256("probe:<seed>:<unit_id>")` 순 앞 `synth.generation.judge_probes`(제안 64) 개를 코드로 사실 하나 바꿔(숫자·경계어·극성·주체 — 보정 표본과 같은 망침 함수) **같은 판정 에이전트(새 대화)로 한 번 더** 판정 → 잡은 몫 = measure `<도구>.judge_probe{n, caught, sensitivity}`. 망침 표본은 산출에 들어가지 않음(호출 기록 `cell = probe`).
+9. **2차 결과는 탈락 결정에만**. 파일럿 갈래 비교에서 2차 통과율은 **보조 열**(자기 판정은 관대한 모델이 이김 — 하네스 조사 §0 1-2). 주 지표 = C1 통과율 + 사람 감사 정확도(§G8).
+10. **판정 비용은 따로 셈**: measure `<도구>.calls{gen, judge, roundtrip, probe}`·`tokens_by_cell{gen, judge, roundtrip, probe}{in, out}`·`judge_calls_per_unit{p50, p90, max}` — 판정 에이전트가 늘린 호출 수를 파일럿 비교표에 따로 보임.
+11. 측정용 교차 판정(상대 모델로 표본을 판정)은 **두지 않음**(D2-0442 「섞지 말고」 — 조율자 2026-11-12).
+
+### G6.3 단일 모델 규칙 · 라이선스 · 파일럿 전용 갈래
+
+- **한 run = 한 모델**(D2-0442): 파라미터 `model`(each_model 이 넣는 등록부 항목) 하나. 모든 호출 기록의 `request.model` = 그 끝점의 `model`, postcheck `gen.single_model`(산출·장부·호출 기록 전체에서 모델이 하나). 판 1 의 입력 `judge`·`crosscheck` 와 precheck `judge.family_differs`·`crosscheck.family_differs` 는 지움.
+- **모델 영수증 입력을 뺌**(D2-0439 ④ 대체): 가중치를 이 기계에 받지 않으므로 `model_receipt` 를 소비하지 않음. 대신 ① 등록부 항목(repo·revision·family·license·`chat_template_kwargs`)이 파라미터로 run_key 에 듦 ② precheck `endpoint.*`(§G15.4)가 `/v1/models`·`/version` 을 읽어 서빙 모델 id·최대 길이를 대조하고 manifest `endpoint{served_model, max_model_len, server_version, models_sha256}` 에 기록. 끝점이 실제로 어떤 revision 을 서빙하는지는 검증할 수 없음 — 등록부 `revision` 은 「사람이 확인한 서빙 판」(모르면 null, 레코드에 `revision_verified: false`).
+- **라이선스**: precheck `generator.license_allowed` = 등록부 `license` ∈ `base_model.training_licenses`(D2-0388 — 생성물이 학습 자료가 되므로 학습 후보와 같은 목록). **판 2: 이 검사는 `scope = all`(대량)에서만 막고, 파일럿에서는 결과를 기록만**. 파일럿 산출은 모두 레코드 `gen.use = pilot_only` 로 나가고, 대량 생성(`scope = all`)만 `train` 을 씀 — mix(다음 판)는 `pilot_only` 를 받지 않음(mix 다음 판 precheck 안건), 대량 생성은 허용 목록 밖 모델이면 시작 전 거부. 그래서 Solar-Open-100B(「Upstage Solar License」 §4(e) — 그 생성물로 학습한 모델 배포 시 이름·표기 의무 해석이 갈림, 하네스 조사 §2.6)의 갈래도 **파일럿은 막지 않고**(사람 지시 2026-11-12 — 두 갈래 동시 파일럿) 비교표의 「최종 선택 때 고려 사항」 칸에 라이선스·허용 목록 안/밖을 적음(§G15.7). 산출은 학습 데이터로 넘어가지 않음(`pilot_only` + 대량 precheck). 대량 생성에 Solar 를 쓸지는 사람 결정 **Q2-161**.
+- 레코드마다 `generator{name, family, repo, revision, revision_verified, served_model}`·`engine{name, version}`·`harness{kind, version}`·`skills[]`·`tools[]`·`prompt{id, sha256}`·`sampling`·`unit_key` 를 적음(D2-0437 ① — 모델별로 나눠 분석).
+
+### G6.4 생성 전용 환경 — 이미지 `pmodel/gen-agent`
+
+- 이미지 이름 `pmodel/gen-agent`, 인터프리터 = `pmodel.toml [images."pmodel/gen-agent"] python = "envs/gen-agent/bin/python"`(§G5.2 예시 — `pmodel/train-hf` 와 같은 꼴, spine 이 그 인터프리터로 도구를 띄움). 도구는 이 환경에서 import 가능한 것만 씀(pydantic·zstandard·httpx 포함 — 판 고정 목록에 명시).
+- **판 고정 목록 자리**: `containers/gen-agent/{pyproject.toml, requirements.lock.txt, uv.lock}`(`containers/train-hf` 와 같은 꼴 — `[tool.uv] exclude-newer` 로 2주 규칙). 고정 판(조율자 전달 2026-11-12, 하네스 조사 §0 ⑥ ㉠): **deepagents 0.7.32 · langchain 1.4.7 · langchain-core 1.7.1 · langgraph 1.2.18 · langchain-openai 1.7.3**(langsmith 등 간접 의존은 잠금 파일이 정함 — 이 문서에 판을 복제하지 않음). 지금 `envs/gen-agent` 에 깔린 판(deepagents 0.7.35 등)은 조율자가 이 판으로 다시 설치함 — 구현은 잠금 파일의 판을 기준으로.
+- 필수 의존에 쓰지 않는 SDK(anthropic·google-genai 등)가 딸려 옴 — 도구 코드는 import 하지 않음, 라이선스 일괄 대조는 반입 회차(하네스 조사 §5 ⑦).
+
+### G6.5 skill 파일 자리와 판
+
+- 자리: `tools/<도구>/skills/<이름>/SKILL.md`(Agent Skills 꼴 — YAML 머리 `name`·`description`·`metadata.version`, 본문 = 지시). 도구 `[source].include` 에 `tools/<도구>/skills` 를 넣음 → skill 을 고치면 그 도구의 run_key 가 바뀜(새 산출 — 옛 산출은 낡지 않고 그대로).
+- 이름 규칙: `<도구 약어>-<층>-<값>` — 생성: rephrase `rp-base` · `rp-src-{law, admrule, precedent, manual, textbook, kci}` · `rp-style-{explanatory, plain-language, structured-summary}` · `rp-law-quoted-explain`; qagen `qg-base` · `qg-src-{…같은 여섯}` · `qg-form-{span-question, truefalse, mcq4, value-question, list-question}`. **판정**(§G6.2): rephrase `rj-base` · `rj-src-{…여섯}` · `rj-law-verbatim`; qagen `qj-base` · `qj-src-{…여섯}` · `qj-form-{…다섯}`. 고르는 규칙은 도구 계약(rephrase.md §3.1·§3.4, qagen.md §4.2·§5).
+- 판: 머리 `metadata.version`(정수, 고칠 때 올림) + 파일 바이트 sha256 — 둘 다 `unit_key.skills[]` 에 듦. `version` 을 안 올리고 본문만 고치면 postcheck 가 아니라 **precheck `skills.version_bumped`**(직전 승인 산출의 같은 이름 skill 과 sha256 이 다른데 version 이 같으면 거부 — 판 번호로 되돌릴 수 있게).
+- **고치는 절차**(하네스 조사 §2.4 — 「우리가 처음 정하는 절차」): `opt` 조각만 보고 실패 사례를 보고 항목을 더하거나 고침(통째로 다시 쓰지 않음) → 같은 조각·같은 시드·같은 모델로 판 A·B 짝 비교 → 채택 판정은 `confirm` 으로 한 번. 지표 = C1 통과율·2차 통과율·채택 1건당 토큰·호출 수·다양성·거절률 + 사람 감사 정밀도(①②만 오르고 감사 정밀도가 떨어지면 기각). 회차 상한·채택 기준은 사람 결정 **Q2-163**. 모델이 스스로 skill 을 다시 쓰는 자동 최적화는 쓰지 않음(1회차).
+
+## G7. 정리 · 숫자 표기 · 출력 쪽 오염
+
+### G7.1 정리 규칙 `clean-gen-1`(판 2 — C1 앞, 결정적)
+
+1. **머리·꼬리 상투어**: 응답 첫 줄이 `BOILERPLATE_HEADS_V1`(「다음은 … 다시 쓴 글입니다」 류) · 끝 줄이 `BOILERPLATE_TAILS_V1`(「이상입니다」「위와 같이 … 작성하였습니다」 류)에 맞으면 걷음. 응답 전체를 감싼 따옴표·코드 울타리·굵게 표지 걷음.
+2. **덧붙인 설명(생성기 주석) 제거**: 줄 머리(공백 뒤)가 `ANNOTATION_MARKS_V1` — `※` · `참고:` · `[참고]` · `(참고` · `주:` · `주)` · `* 참고` · `Note:` · `(설명:` · `(편집자` · `(생성` · `(원문에` — 인 줄, 그리고 글 안 괄호 묶음 `(※ …)`·`[※ …]` 를 걷되, **그 줄·묶음의 정규화 글이 원문 조각에 있으면 남김**(원문의 ※ 각주·「주:」 표를 지우지 않게). 판 1 의 「정리 규칙」(rephrase.md §3.2)을 넓힌 것.
+3. 걷은 것은 단위 장부 `cleanup[{kind ∈ head|tail|annotation|wrapper, sha256, chars}]`(글은 호출 기록의 원응답에 있음), measure `<도구>.cleanup{head, tail, annotation, wrapper}` — 모델별로 주석을 얼마나 붙이는지 비교 재료.
+4. 걷은 뒤 비면 `c1.empty_form`. 정리 규칙 판은 C1 검사기 판에 듦(열쇠 밖).
+
+### G7.2 숫자 표기 정규화 `numnorm-1`(판 2 — `factcheck.py`)
+
+**비교용**(C1 `numbers`·`boundary_pairs`·`proviso`·`no_new_entities` 가 씀 — 원문·출력 모두 같은 함수로 값 다중집합을 만듦): ① NFKC 로 전각 숫자·`％`·`～` 를 반각으로 ② 천 단위 쉼표 제거(`1,000` → 1000) ③ 숫자 + 한글 단위 묶음(`1만 2천` → 12000, `3억원` → 300000000원, `1천만원` → 10000000원) ④ 한글·한자 수사는 **닫힌 단위어 앞에서만** 값으로(`삼십일`·`三十日` + {년·개월·월·일·시간·분·명·회·원·조·항·호·세}) — 그 밖의 한글 수사는 숫자로 보지 않음(「일반」「이상」 오인 방지) ⑤ `N분의 M` ↔ `M/N` · `퍼센트`·`프로` ↔ `%` ⑥ 날짜 `2024. 3. 1.` · `2024년 3월 1일` · `2024-03-01` → 같은 날짜 값 ⑦ 구간 `3~5년`·`3년 내지 5년` → {3년, 5년} + 경계어 짝 규칙은 판 1 그대로.
+**출력 글 고침**은 ①(전각 → 반각)만 — 표기 차이(1,000 대 1천)는 값이 같으면 통과로 두고 글을 바꾸지 않음(다양성 보존). qagen 의 보기·거짓 진술 값은 판 1 대로 원문 표기에 맞춤(`qakit.normalize_number_format`). 수용 시험 GN-08(일곱 꼴 쌍이 같은 값, 「일반적으로」「이상」 은 숫자 아님; 음성 대조: ④ 를 단위어 없이 적용한 대역 → 「일반」에서 1 이 생겨 원문 대조가 깨져 잡음).
+
+### G7.3 출력 쪽 오염 대조 · 「생성 산출 ∩ 평가 보존 단위 = 0」(판 1 그대로)
+
+입력 쪽(학습 쪽 보기 + registry 재대조 → `skipped(held_out)`) · 출력 쪽 「같음」 → C1 탈락 `c1.eval_match`(차단목록 파생 층 열쇠) · 「닮음」 → 표지 `eval_similar`(평가 대조 색인 `ngram_index` — pbench 안건, 없으면 measure `null`, 문턱 Q2-157) · 게이트 `<도구>.held_out_overlap_total = 0`(structural, blocking, frozen — 파일럿에도). postcheck `gen.no_held_out` 이 산출물에서 처음부터 다시 셈.
+
+## G8. 감사와 검사기 보정 — 파일럿 갈래 비교의 주 지표(판 2 보완)
+
+판 1 의 흐름(시트 → 사람 판정 → 감사 판정식 2단계 → PASS 면 대량)·표본 틀(Q2-154)·감도 두 묶음·2단계 판정식(D2-0437 ②)은 그대로. 판 2 에서 바뀌는 것:
+
+- **감사는 모델 갈래마다 한 벌**(D2-0442 ③ⓑ — 2차 판정기가 갈래마다 다르므로 판정기의 감도·헛경보도 갈래마다 잼). 시트 명령은 each_model 로 갈래마다 run.
+- **표본 틀의 「검사 전 생성분」 = 단위 장부의 모든 최종 시도**(`generated` + `check_failed{c1, c2}`) — 사람 판정으로 ① 감사 오류율(학습에 들어갈 것 = `generated` 의 오류) ② C1 헛경보 ③ **C2 정밀도·재현율**(2차가 통과시킨 것 중 맞는 몫, 사람이 「틀림」으로 본 것 중 2차가 버린 몫) ④ 실제 오류 묶음을 함께 셈.
+- **파일럿 비교표의 열**(하네스 조사 §0 1-2·D2-0442 ③ⓒ): 주 = `c1_pass_first`(첫 시도 C1 통과율)·`accept_rate` 와 **사람 감사 정확도**(같은 기준) / 보조 = `c2_pass`(자기 판정 통과율)·`judge_probe.sensitivity` · 비용 = 토큰/초·채택 1건당 토큰·지연. 「2차 통과율」과 「사람 감사 오류율」을 나란히 둠.
+- **이번 구현 회차(파일럿 세로 한 줄)는 시트를 파일로 내보내기까지만**(§G15) — 들여오기(`pmodel label import`, S-G2)·`audit` 명령·판정식 게이트는 다음 회차.
+
+## G9. 타입 추가안(types.toml — 확정 문안, 이 회차에 쓰지 않음)
 
 ### G9.1 `source_chunks`(새)
 
 ```toml
 [types.source_chunks]
-status = "v1-draft"   # 생산자 chunk split 계약 판 1(docs/design/generation-common.md §G2)
+status = "v1-draft"   # 생산자 chunk split·sample 계약 판 1(docs/design/generation-common.md §G2)
 is_a = "text_jsonl"
 provenance_class = "derived"
-summary = "정제 문서의 학습 쪽 보기를 조각으로 — 레코드 하나 = 조각 하나(id = 조각 id). 다르게쓰기·문답 생성·혼합이 잇는 열쇠"
+summary = "정제 문서의 학습 쪽 보기를 조각으로 — 레코드 하나 = 조각 하나(id = 조각 id). 다르게쓰기·문답 생성·혼합이 잇는 열쇠. sample 산출은 파일럿 층화 표본"
 files = ["documents/shard_{idx:06d}.jsonl.zst", "chunks.json"]
-record = "text_jsonl + metadata{chunk{rule, rule_digest, doc_id, n, start, end, sha256, chars, boundary, short}, source_doc_id}"
+record = "text_jsonl + metadata{chunk{rule, rule_digest, doc_id, n, start, end, sha256, chars, boundary, short, pilot?{stratum, split}}, source_doc_id}"
 # id = "<doc_id>#k<rule_digest>-<n:05d>". start·end = 그 문서 학습 쪽 보기 글의 코드포인트 반열린 구간. sha256 = 조각 글(NFC) 해시.
-# chunks.json = {rule, rule_digest, settings{min_chars, max_chars}, view{prepview_rules, marks_content_id}, inputs[{role, content_id}], counts{docs, chunks}}
-checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값(article·clause·line·paragraph·oversize_block)·id 가 doc_id·rule_digest·n 과 맞음
-requires = ["chunk.lineage"]       # 소비자(rephrase·qagen·mix): metadata.source_doc_id 가 parent clean 의 문서이고 exclude_reason 이 null, 문서마다 n 이 1 부터 빈칸 없음
+# pilot = sample 산출에만(split ∈ opt|confirm). chunks.json = {command, rule, rule_digest, settings{…}, view{prepview_rules, marks_content_id}, inputs[{role, content_id}], counts{…}, sample?{strata, seed, per_stratum}}
+checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값·id 가 doc_id·rule_digest·n 과 맞음·pilot 은 chunks.json.command = sample 일 때만
+requires = ["chunk.lineage"]       # 소비자(rephrase·qagen·mix): source_doc_id 가 조상 clean 의 문서이고 exclude_reason null, (split 산출) 문서마다 n 이 1 부터 빈칸 없음
 ```
 
 ### G9.2 `synthetic_text_jsonl`(자리표시 → 채움 — rephrase 의 조각 산출)
 
 ```toml
 [types.synthetic_text_jsonl]
-status = "v1-draft"   # 생산자 rephrase generate 계약 판 1
+status = "v1-draft"   # 생산자 rephrase generate 계약 판 2
 is_a = "text_jsonl"
 provenance_class = "synthetic"
-summary = "다르게쓰기 글 — 레코드 하나 = 조각 하나의 변종 하나(채택분만). 모든 레코드에 원천 조각 id"
+summary = "다르게쓰기 글 — 레코드 하나 = 조각 하나의 변종 하나(채택분만). 모든 레코드에 원천 조각 id·생성 모델·쓰임(pilot_only|train)"
 files = ["documents/shard_{idx:06d}.jsonl.zst"]
-record = "text_jsonl + metadata{origin_method = llm_permitted, origin_model, doc_role = corpus, gen{unit_id, source_doc_id, chunk_sha256, variant, style, audience, generator{name, family, repo, revision}, engine{name, version}, prompt{id, sha256}, sampling, seed, request_key, checks{<검사 id>: pass|skip}, judge?, flags[], eval_refs[]}}"
-# id = "<unit_id>~r<variant:02d>". 문서 순서 = id 오름차순(조각 id 순 → 변종 순).
-checks = ["gen.fields"]            # metadata.gen 의 키가 모두 있고 checks 값 ∈ {pass, skip}(fail 인 레코드는 이 산출에 없음), flags ⊆ {eval_similar}
-requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 parent source_chunks 의 레코드이고 chunk_sha256 이 같음
-            "gen.no_held_out"]     # 소비자(mix): §G7 게이트와 같은 셈이 0
+record = "text_jsonl + metadata{origin_method = llm_permitted, origin_model, doc_role = corpus, gen{unit_id, unit_key, source_doc_id, chunk_sha256, variant, style, audience, use, attempt, generator{name, family, repo, revision, revision_verified, served_model}, engine{name, version}, harness{kind, version}, skills[{name, version, sha256}], tools[{name, schema_sha256}], prompt{id, sha256}, sampling, checks{<검사 id>: pass|skip}, judge{verdict, reasons[], quotes_ok, calls}, cleanup[], flags[], eval_refs[]}}"
+# id = "<unit_id>~r<variant:02d>". use = pilot_only(scope pilot 산출 전부) | train(scope all). attempt ∈ {0, 1}.
+checks = ["gen.fields"]            # metadata.gen 의 키가 모두 있고 checks 값 ∈ {pass, skip}, use 닫힌 값, flags ⊆ {eval_similar, diversity_high}
+requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 source_chunks 의 레코드이고 chunk_sha256 이 같음
+            "gen.no_held_out",     # 소비자(mix): §G7.3 게이트와 같은 셈이 0
+            "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
 ```
 
 ### G9.3 `synthetic_jsonl`(자리표시 → 채움 — qagen 의 문항 산출, is_a training_jsonl 그대로)
 
-`training_jsonl` 의 꼴(messages·meta.qa)을 그대로 이어받고(mix 의 차단목록 파생 층 대조가 `meta.qa` 로 같은 코드 길을 씀), meta 에 `gen{…}`(위와 같은 칸 + `form`·`answer{span, start, end, sentence, sentence_start, sentence_end}`·`options?`·`truth?`)를 더함 — 정의는 qagen.md §3. **messages 는 구조 칸일 뿐 CPT 글의 채팅 틀이 아님** — mix 가 평문 틀로 렌더(D2-0052·`training_jsonl.plain`). requires 에 `gen.unit_lineage`·`gen.no_held_out` 를 더하고 상속 requires(`split.no_registered_units`·`record.lineage`)는 그대로.
+`training_jsonl` 의 꼴(messages·meta.qa)을 이어받고 meta 에 `gen{…}`(위와 같은 칸 − variant·style·audience + `form`·`slot_rule`·`answer{span, start, end, sentence, sentence_start, sentence_end}`·`options?`·`truth?`·`roundtrip{answer, match}`·`bm25{rank, k}`)를 더함 — 정의는 qagen.md §3. requires 에 `gen.unit_lineage`·`gen.no_held_out`·`gen.single_model` 을 더하고 상속 requires(`split.no_registered_units`·`record.lineage`)는 그대로.
 
-### G9.4 `generation_units`(새 — 단위 장부)
+### G9.4 `generation_units`(새 — 단위 장부 + 호출 기록)
 
 ```toml
 [types.generation_units]
-status = "v1-draft"   # 생산자 rephrase·qagen generate 계약 판 1
+status = "v1-draft"   # 생산자 rephrase·qagen generate 계약 판 2
 provenance_class = "synthetic"
-summary = "생성 단위 장부 — 입력 조각(qagen 은 문항 자리도) 전부의 상태·이유·요청·응답. 조각 산출의 소비자는 읽지 않음"
-files = ["units.json", "units/shard_{idx:06d}.jsonl.zst"]
-record = "{id, kind, unit_id, status, reasons[], attempts, requests[{request_key, seed, attempt, finish_reason, tokens_in, tokens_out, response_sha256, response?}], piece_ids[], checks{<검사 id>: pass|fail|skip}}"
-# kind = unit(조각) | slot(qagen 문항 자리). status = §G3 닫힌 목록. response = 모델 응답 글(재사용·감사 재료 — generated·check_failed·refused·empty_form 에만).
-# units.json = {tool, contract_version, scope, generator{name, family, revision}, prompt{id, sha256}, checker_version, inputs[{role, content_id}], counts{<status>: n}}
-checks = ["units.fields", "units.header", "units.order_by_id"]
-requires = ["units.covers_input"]  # 소비자(sheet·reuse): 입력 source_chunks 의 조각마다 kind = unit 줄이 정확히 하나
+summary = "생성 단위 장부 — 입력 조각(qagen 은 문항 자리도) 전부의 상태·이유·시도, 그리고 모든 모델 호출의 요청·원응답(캐시·재사용·감사 재료). 조각 산출의 소비자는 읽지 않음"
+files = ["units.json", "units/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "units: {id, kind, unit_id, status, stage?, reasons[], attempts[{attempt, unit_key, call_keys[], c1{<검사 id>: pass|fail|skip}, cleanup[]}], c2?{verdict, reasons[], quotes[{claim, quote, found}], quotes_ok, call_keys[], judge_skills[]}, piece_ids[], split?} · calls: §G4.3 호출 기록 줄"
+# kind = unit(조각) | slot(qagen 문항 자리). status = generated | check_failed | gen_failed | skipped. stage = c1 | c2(check_failed 일 때).
+# units.json = {tool, contract_version, scope, use, model{name, family, served_model, license, license_allowed}, endpoint{served_model, max_model_len, server_version, models_sha256, json_schema, tool_calls}, harness, skills[], prompt_ids[], checker_version, inputs[{role, content_id}], counts{<status>: n}}
+checks = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve"]   # calls.keys_resolve: units 의 call_keys 가 모두 calls 에 있음
+requires = ["units.covers_input",  # 소비자(sheet·reuse): 입력 source_chunks 의 조각마다 kind = unit 줄이 정확히 하나
+            "gen.no_secrets"]      # 소비자(누구든): 인증 값·끝점 주소가 없음
 ```
 
-### G9.5 `audit_sheet` · `audit_judgments` · `gen_audit`(새 — 감사)
+### G9.5 `audit_sheet` · `audit_judgments` · `gen_audit`(판 1 그대로 — `audit_sheet` 만 이번 회차에 씀)
 
-- `audit_sheet`: `sheet.json{stage, seed, frame, counts{accepted, rejected, corrupted}}` + `rows/`(줄 = `{row_id, unit_id?, shown{원문 조각, 생성 글 또는 문항}, ...}` — 사람에게 보이는 칸만, 망침 여부·검사기 결과는 `key/` 에 따로 — 시트 화면에 내지 않음). 원문이 평가 보존 단위가 아니므로(§G7) 봉인 글이 들어가지 않음.
-- `audit_judgments`: `{row_id, verdict ∈ {correct, wrong, unsure}, error_kind?, reviewer}` — **생산자 = 사람**(반입 길 = spine 안건 S-G2). `unsure` 는 「틀림」으로 셈(보수 쪽 — 설계 범위).
-- `gen_audit`: `audit.json{stage, n_accepted, errors, verdict, sensitivity{synthetic, real, real_n}, false_alarm, reviewer_miss, setup{generator, prompt, checker_version, params_sha256, pilot_units_content_id}}` — 대량 생성 precheck `audit.same_setup` 이 `setup` 을 읽음.
+- `audit_sheet`: `sheet.json{stage, seed, frame, model, counts{accepted, rejected_c1, rejected_c2, corrupted}}` + `rows/`(사람에게 보이는 칸만 — 원문 조각, 생성 글 또는 문항) + `key/`(망침 여부·C1·C2 결과 — 시트 화면에 내지 않음) + **`form/judgments.tsv`**(줄마다 `row_id` · 빈 `verdict`·`error_kind`·`reviewer` 칸 — 사람이 채울 양식). 원문이 평가 보존 단위가 아니므로 봉인 글이 들어가지 않음.
+- `audit_judgments`·`gen_audit`: 판 1 문안 그대로(다음 회차 — S-G2).
 
-## G10. gates.toml 초안(배선 회차가 옮김 — 지금 파일의 `synth.*` 게이트 넷은 stage `synth` 이름이라 그때 두 도구로 갈라 옮기고 지움)
+## G10. gates.toml 초안(배선 회차가 옮김 — 옛 `synth.*` 넷은 그때 지움)
 
-| 게이트(초안 이름) | stage · role | measure | 판정 | 성격 |
+| 게이트(초안 이름) | stage · role | measure | 판정 | 성격 | 이번 회차 |
+|---|---|---|---|---|---|
+| `<도구>.held_out_overlap` | `<도구>_pilot`·`<도구>` · pieces/items | `<도구>.held_out_overlap_total` | = 0(structural, frozen, basis D2-0214 ①·D2-0437 ④) | blocking | **넣음**(파일럿 산출이 이 게이트 통과로 자동 승격 → 시트가 `@gate_passed` 로 읽음) |
+| `<도구>.single_model` | 같음 | `<도구>.models_used` | = 1(structural, basis D2-0442) | blocking | **넣음** |
+| `<도구>.calibration_sensitivity`·`.calibration_false_alarm`·`.audit_pass` | `<도구>_audit` · audit | 판 1 그대로 | 판 1 그대로 | blocking | 다음 회차 |
+| `<도구>.loss_alert` | `<도구>` 대량 | `<도구>.status_pct{…}` | ≤ Q2-153 | advisory | 다음 회차 |
+
+판 1 의 `rephrase.fact_check`(파일럿 blocking)는 **뺌** — 파일럿은 측정이 목적이고(통과율이 낮아도 시트·비교가 필요), 「사실 보존 실패율 2% 초과 시 대량 생성 금지」(`synth.fact_check_fail_max_pct`)는 대량 생성 precheck `pilot.fact_check_within`(고른 모델의 파일럿 measure 를 읽음)로 옮김.
+
+## G11. 실행 장소와 spine 안건(판 2)
+
+- 도구는 **이 기계**에서 돌고 생성만 끝점에 요청(D2-0441 ②). `compute.external_gpu` 는 쓰지 않음(enabled false 그대로) — 판 1 의 「원격 ssh」 문안 폐기.
+- spine 안건(적기만 — 이 회차에 spine 계약을 고치지 않음):
+  - ~~S-G1 공유 마운트 없는 원격 보내기·받기~~ — **닫힘**(D2-0441 ② 로 ssh 원격 실행이 필요 없어짐).
+  - **S-G2** 사람 판정 파일 반입 `pmodel label import` — 그대로(다음 회차의 전제, 이번 파일럿은 내보내기까지).
+  - **S-G3** 실행 중 몫 알림 — 그대로(대량 생성 전).
+  - **S-G4** 도구가 주는 「다음 할 일」 — 그대로.
+  - ~~S-G5 같은 타입 입력 여럿을 한 역할로~~ — **닫힘**: 이미 있음(`spec.ConsumeDecl.many`, prep cross 의 `cleans` 선례). 시트는 `many = true` 역할로 받음.
+  - **S-G6(새) 끝점 표와 인증 파일**: `pmodel.toml` 이 최상위 `endpoints`(표 — 키 §G5.2)와 `env_file` 을 받게(지금 `config.OTHER_KEYS = {recipe, hosts, images}` 라 모르는 키로 거부됨). 펼친 run 의 모델 이름과 같은 끝점 표를 env `PMODEL_ENDPOINT`(JSON — url·key_env·model·max_len·max_concurrency·timeout_s, **키 값 없음**)로 넘기고 `env_file` 에서 그 `key_env` 변수 하나만 넣음. env 는 run_key·params 밖(spine.md 규칙 그대로) — 기계를 옮겨도 열쇠 불변. 끝점 표가 없으면 도구 precheck `endpoint.declared` 가 거부(spine 은 모름 — 분야 중립).
+  - **S-G7(새) each_model 의 쓰임 `generator`**: `eachmodel.USES` 에 `generator` 를 더함(지금 candidate·baseline·primary). 생성 run 의 `model.use = generator` — 다른 쓰임과 같은 이름이 한 단계에 겹치지 않음(생성 단계는 생성 목록만 펼침).
+- 이 두 새 안건(S-G6·S-G7)이 **파일럿 세로 한 줄의 spine 전제**입니다(§G15.6).
+
+## G12. 운영자 명령 순서표 — 판 2(전체 줄. 이번 회차 범위는 §G15)
+
+| # | 명령 | 하는 일 | 사람 몫 | 이번 회차 |
 |---|---|---|---|---|
-| `<도구>.calibration_sensitivity` | `<도구>_audit` · audit | `<도구>.calibration_sensitivity_min`(두 묶음 중 판정 칸의 작은 값) | ≥ `synth.run_guards.calibration_min_sensitivity` | blocking(D2-0132 ⑤) |
-| `<도구>.calibration_false_alarm` | 같음 | `<도구>.calibration_false_alarm` | ≤ `synth.run_guards.calibration_max_false_alarm` | blocking |
-| `<도구>.audit_pass` | 같음 | `<도구>.audit_pass`(1/0/null) | ≥ 1(structural — 판정식은 도구가 config 값으로 셈, basis D2-0437 ②) | blocking |
-| `<도구>.fact_check`(rephrase 만) | `<도구>_pilot` · pieces | `rephrase.check_failed_pct` | ≤ `synth.fact_check_fail_max_pct` | blocking — **파일럿에만**(대량 생성에서는 알림 게이트로) |
-| `<도구>.held_out_overlap` | `<도구>`(파일럿·대량 모두) | `<도구>.held_out_overlap_total` | = 0(structural, frozen, basis D2-0214 ①·D2-0437 ④) | blocking |
-| `<도구>.loss_alert` | `<도구>` 대량 | `<도구>.status_pct{gen_failed, refused_empty, check_failed}` | ≤ Q2-153 의 값 | **advisory**(알림만 — D2-0437 ⑦) |
+| 0 | (사람) 기계 값·설정 값 | `pmodel.toml` 끝점 표·`env_file`·이미지 / config.local `synth.generation.gen_models`·Q2-161·162 값 | 값 적기 | ○ |
+| 1 | `pmodel run chunk` | 원천마다 조각(`split`) | 승인(`pmodel decide`) | ○ |
+| 2 | `pmodel run chunk_pilot` | 층화 표본(`sample`) | 승인 | ○ |
+| 3 | `pmodel run rephrase_pilot` · `pmodel run qagen_pilot` | 모델 갈래마다 run(each_model) — 상태 기계 전부(생성·C1·재시도·C2·망침 표본·오염 대조) | — | ○ |
+| 4 | `pmodel run rephrase_pilot_sheet` · `qagen_pilot_sheet` | 갈래마다 감사 시트 + 양식 파일 내보내기 | 시트 읽기·양식 채우기 | ○(내보내기까지) |
+| 4′ | `pmodel run gen_pilot_compare` | 두 도구 × 두 모델 갈래의 **파일럿 비교표 한 벌**(§G15.7) | 표 읽기 | ○(사람 감사 칸은 비움) |
+| 5 | `pmodel label import …` → `pmodel run <도구>_audit` | 판정 반입·감사 판정식 | — | 다음 회차 |
+| 6 | (사람) 대량 생성 모델 고르기 | config `synth.generation.bulk_model`(Q2-155·161) | 값 | 다음 회차 |
+| 7 | `pmodel run <도구>` · `<도구>_retry` | 대량 생성(`scope = all`, `use = train`) · 전송 실패분 이어 하기 | — | 다음 회차 |
+| 8 | `pmodel run mix …`(다음 판) | 조각마다 원문 → 다르게쓰기 → QA | — | 다음 회차 |
 
-## G11. 원격 실행 전제와 spine 안건
-
-- 두 생성 도구의 실행(생성)은 원격 서버(D2-0436 ③): 주소가 오면 `pmodel.toml [hosts.<이름>]`·config `compute.external_gpu`(enabled·host·stages = 생성 단계 이름들)에 적음 — 그 전까지 enabled = false 그대로(지금은 이 기계에서 `fake`·작은 모델로만 배선 시험). 조각 도구·감사 명령(`sheet`·`audit`)은 GPU 가 없어 이 기계에서 돎(단계를 나눠 `external_gpu.stages` 에 생성 단계만).
-- 지금 ssh 실행기는 원격이 **같은 출력 디스크**를 본다고 전제(spine.md §5.4 — 탐침 실패면 `executor_unavailable`). 원격 HF 캐시에도 생성·판정 모델 파일이 영수증과 같아야 함(§G6 precheck).
-
-**spine 안건(적기만 — 이 회차에 spine 계약을 고치지 않음)**:
-- **S-G1 공유 마운트가 안 될 때의 보내기·받기**: 원격이 출력 디스크를 못 보면 ① 입력 산출물(조각·차단목록·registry·영수증 — content_id 로 지정)을 원격에 보내고 해시 검증 ② 원격 run 디렉터리의 status·stdout·산출을 받아 와 manifest 재해시 검증 뒤 이 기계 출력 루트에 넣기(ArtifactWriter 의 「manifest 마지막」 규칙 유지) ③ 원격 모델 파일 위치(HF 캐시)는 `[hosts.*]` 의 선택 키. 옛 미룸(Q2-102 → D2-0147 로 닫힘)을 다시 엶 — 주소를 받을 때 확인.
-- **S-G2 사람 판정 파일을 산출물로 들이는 길**(감사 `audit_judgments`): 가칭 `pmodel label import <시트 산출물> <파일>` — 시트 산출물 id·`row_id` 집합이 맞는지 보고 불변 산출물(manifest, 생산자 = human)로 기록. 이 길이 없으면 감사 명령이 돌 수 없어 **대량 생성이 막힘**(계획 P5 의 `pmodel label` 과 같은 길로 묶을 수 있음).
-- **S-G3 실행 중 몫 알림**: 대량 생성은 길어서(채택 1억 토큰당 약 90~180 GPU-h 어림 — D2-0437 ⑧, 파일럿 실측으로 바꿈) 끝난 뒤 알림 게이트만으로는 늦음(v1 교훈: 다 만든 뒤 판정하면 통째로 버림 — `dsm/pipeline/stages/s03_augment/_s03lib/shards.py` 머리말 ㉠). 도구가 샤드마다 `logs/progress.json`(상태별 누적 몫)을 쓰고, spine 이 `extrapolation_exceeded` 처럼 기다리는 동안 그 몫이 알림 상한을 넘으면 알림 한 번(막지 않음 — 운영자가 `--cancel`). 그 전까지는 stdout 진행 줄로만.
-
-- **S-G5 같은 타입 입력 여럿을 한 역할로**: 감사 시트는 원천마다 하나인 파일럿 산출 여럿을 한꺼번에 받아 층화해 뽑아야 하는데, 지금 레시피는 역할당 참조 하나. 판 1 은 원천 갈래 이름의 고정 선택 역할(`law`·`admrule`·`precedent`·`manual`·`textbook`·`kci`)로 받음(도구 쪽 이름 — spine 은 분야 중립 그대로). 목록 역할이 생기면 그것으로 바꿈.
-- **S-G4 도구가 주는 「다음 할 일」**: 감사 1단계가 「더 봄」(measure `audit_pass = null`)이면 게이트가 「판단 불가」로 결정 대기에 올라가는데, 이때 할 일은 승인이 아니라 2단계 시트입니다. spine 이 산출 measure `<도구>.next{stage, reason}`(도구가 적는 다음 단계 이름 — 레시피에 있는 단계만)를 읽어 `pmodel next`·`pmodel decide` 화면에 그 단계를 먼저 보이게(지금은 결정 항목 문구로만 안내). 도구가 다른 단계의 상태를 바꾸지 않는 원칙은 그대로 — 안내만.
-
-## G12. 운영자 명령 순서표 — 에이전트 없이 `pmodel` 명령만으로(사람 지시 — 상시 원칙 재확인, 2026-11-11)
-
-모든 일은 레시피 단계 하나 = 도구 명령 하나로 돌고, 사람 몫은 **명령이 내보낸 양식 파일에 적고 명령으로 들여오는** 꼴입니다. LLM 판정·왕복 검사는 에이전트가 아니라 **도구 안의 엔진 단계**(모델 이름·판·프롬프트 판·시드를 레코드에 기록)입니다. 아래 단계 이름은 배선 회차가 recipe.yaml 에 넣을 초안이고(지금 레시피에는 없음), `<도구>` = `rephrase` 또는 `qagen`.
-
-| # | 명령 | 하는 일(도구 명령) | 사람 몫 | 다음을 정하는 것 |
-|---|---|---|---|---|
-| 0 | (사람) config.local.yaml 에 원격 주소·생성 모델 이름 | `compute.external_gpu`·`pmodel.toml [hosts.*]`·`<도구>.pilot_generators` | 값 적기 | `pmodel show config` |
-| 1 | `pmodel run model_fetch`(기존 ckpt fetch 단계에 생성·판정 모델 이름을 더함) | 영수증 `model_receipt` | — | 승인(`pmodel decide` — 기존 반입 사슬 규칙) |
-| 2 | `pmodel run chunk` | `chunk split` — 원천마다 조각 산출 | — | 게이트 없음 → `pmodel decide` 승인 |
-| 3 | `pmodel run <도구>_pilot` (원격 ssh) | `<도구> generate --scope pilot`, 모델마다 run(each_model) — 결정적 검사·다른 계열 판정/왕복 검사·출력 쪽 오염 대조 전부 이 안 | — | measure 비교표(`pmodel show <도구>_pilot`) |
-| 4 | (사람) 생성 모델 고르기 | — | config.local.yaml `<도구>.bulk_generators` 에 이름(Q2-155) | — |
-| 5 | `pmodel run <도구>_sheet` | `<도구> sheet` — 고른 모델의 파일럿에서 1단계 표본 뽑기 + 코드로 망친 표본 섞기 → 시트 산출물 안에 **양식 파일**(`form/judgments.tsv` — 줄마다 row_id·빈 판정 칸) | — | 화면에 양식 경로와 다음 명령 |
-| 6 | (사람) 양식 채우기 → `pmodel label import <시트 산출물> <채운 파일>` | 판정 반입(`audit_judgments` — spine 안건 S-G2) | 시트 읽고 판정 적기 | — |
-| 7 | `pmodel run <도구>_audit` | `<도구> audit` — 감사 오류·감도(두 묶음)·헛경보·2단계 판정 | — | PASS → 자동 승격, FAIL → 결정 대기(프롬프트·모델 바꿔 3 부터), 「더 봄」 → 화면이 8 을 안내(S-G4) |
-| 8 | `pmodel run <도구>_sheet2` → 6 과 같은 반입 → `pmodel run <도구>_audit2` | 2단계(300 건 더) 시트·판정(누적 500) — 1단계가 「더 봄」이 아니면 precheck 가 거부(입력 감사 산출의 판정으로 조건을 가름) | 시트 읽기 | PASS 면 같은 출력 이름의 감사 산출이 승격 |
-| 9 | `pmodel run <도구>` (원격 ssh) | `<도구> generate --scope all` — precheck `audit.passed`·`audit.same_setup`, 파일럿 응답 재사용 | — | 알림 게이트(실패 몫)만 — 막지 않음 |
-| 10 | `pmodel run <도구>_retry` | 같은 명령 + 입력 `reuse` = 9 의 장부: 성공 요청은 재사용, `gen_failed`·`refused`·`empty_form` 만 다음 시도 번호로 다시(검사 탈락은 다시 안 함 — §G3). 같은 출력 이름이라 승인하면 하류가 새 판을 읽음 | — | `pmodel next` |
-| 11 | `pmodel run mix …`(mix 다음 판) | 조각마다 원문 → 다르게쓰기 → QA, 없는 조각 건너뜀 | — | — |
-
-- 실행 중 끊기면 **같은 명령을 다시**(spine 재개 — 끝난 샤드 건너뜀, §G4). 실행 안의 재시도(`max_attempts`)는 도구가 스스로 함 — 에이전트·수작업 스크립트 없음.
-- `pmodel status/next` 가 다음 명령을 안내할 재료: 단계마다 산출 measure(`<도구>.audit_pass`·`<도구>.next`)와 게이트 판정 — 단계 그래프가 types 로 이어져(조각 → 생성 → 시트 → 판정 → 감사 → 대량) 승인 전 입력이면 「막힘(앞 단계가 먼저)」으로 보임.
+끊기면 같은 명령을 다시(§G4.4). 실행 안의 재요청·재시도는 도구가 스스로 함 — 에이전트·수작업 스크립트 없음.
 
 ## G13. 영향받는 선언·도구(구현·배선 회차에 통지)
 
-types.toml(§G9 다섯) · gates.toml(§G10, 옛 `synth.*` 넷 대체) · config(제안 블록 — `recipes/police/config/rephrase.yaml`·`qagen.yaml`·`synth.yaml` 끝, 지금은 주석만이라 읽는 도구 없음; 실키로 옮길 때 `packages/pmodel-testing/tests/test_p1_close_te.py` 의 선언 집합 갱신 — test-engineer) · recipe.yaml(새 단계: chunk·rephrase 파일럿/감사/대량·qagen 같음 — 지금 추가 안 함) · mix(다음 판 — mix.md 대기 안건) · derive(다음 판에 `qakit` 사본) · pbench(평가 대조 색인 `ngram_index`) · spine(S-G1~S-G3) · `scripts/ci/check_structure.py`(새 도구 디렉터리 셋 — 구현 때).
+types.toml(§G9·§G15.7 — `source_chunks`·`generation_units`·`audit_sheet`·`gen_compare` 새, `synthetic_text_jsonl`·`synthetic_jsonl` 채움; `audit_judgments`·`gen_audit` 은 다음 회차) · gates.toml(§G10 이번 둘) · config(§G15.5 제안 — 실키로 옮길 때 `test_p1_close_te.py` 선언 집합 갱신, cf1 시험 — test-engineer) · recipe.yaml(§G15.3) · `pmodel.toml.example`(§G5.2) · `containers/gen-agent/`(잠금 파일 — 조율자) · spine(S-G6·S-G7) · mix(다음 판 — `gen.use = pilot_only` 거부) · derive(다음 판 `qakit`) · pbench(`ngram_index`) · `scripts/ci/check_structure.py`(새 도구 디렉터리 셋).
+
+## G14. 수용 시험 공통(GN — 두 도구 같은 꼴, 판 2)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| GN-01 | 열쇠에 검사기 판이 들지 않음 — 검사 기준만 바꾼 재실행에서 attempt 0 호출 `sent = 0`(재시도 피드백이 바뀐 단위만 새로) | 검사기 판을 `call_key` 에 넣은 대역 → sent > 0 으로 잡힘 |
+| GN-02 | 재개 — 샤드 중간에 죽인 뒤 같은 명령 → 끝난 샤드·끝난 호출 재요청 0 | — |
+| GN-03 | 레코드마다 생성 모델·하네스·skill 판·프롬프트 판·`unit_key` | — |
+| GN-04 | `reuse` 가 모든 호출을 덮으면(fake 엔진을 끈 채) 같은 content_id — 에이전트 궤적이 캐시 재생으로 같음 | 메시지 id 난수를 `call_key` 에 남긴 대역 → 캐시 적중 0 으로 잡힘 |
+| GN-05 | `ngram_index` 없음 → `eval.index = null`(0 아님) | — |
+| GN-06 | 상태 기계: C1 탈락 → 재시도 정확히 1회 → 다시 탈락이면 `check_failed{c1}`; C2 탈락은 재시도 없음; 재시도 통과분도 C2 를 거침; 전송 오류는 같은 `call_key` 로 재요청되고 attempt 가 늘지 않음 | C2 탈락에도 재시도하는 대역 · 재시도분이 C2 를 건너뛰는 대역 → 호출 기록의 cell 차례로 잡힘 |
+| GN-07 | 끝점 밖 연결 0(소켓 감시) · LangSmith env 없음 · 산출 전체에 인증 값·주소 없음(`gen.no_secrets`) | 키를 호출 기록 머리에 남긴 대역 → postcheck 실패 |
+| GN-08 | `numnorm-1` 일곱 꼴(§G7.2) | §G7.2 |
+| GN-09 | 정리 `clean-gen-1`: 원문에 없는 `※` 줄은 걷고 원문에 있는 `※` 줄은 남김 | 원문 대조 없이 모두 걷는 대역 → 원문 ※ 각주가 사라져 사실 보존 검사에서 잡힘 |
+| GN-10 | 단일 모델: 한 run 의 호출 기록 모델이 하나, 다른 모델의 `reuse` 는 precheck 거부 | 판정만 다른 모델로 보내는 대역 → `gen.single_model` 실패 |
+| GN-11 | 생각 샘: `reasoning_content` 가 찬 fake 응답 → `c1.think_leak` → 재시도 | — |
+| GN-12 | 판정 근거 인용: 원문에 없는 인용 → `c2.quote_missing` 탈락 / 망침 표본은 산출에 없음 | 인용 대조를 끈 대역 → 망친 인용이 통과해 잡힘 |
+| GN-13 | `use`: scope pilot 산출은 모두 `pilot_only`(허용 목록 밖 라이선스 모델도 파일럿은 돎), 허용 목록 밖 라이선스 모델로 scope all → `generator_license_denied` | 파일럿에서도 라이선스로 막는 대역 → Solar 갈래 fixture 가 돌지 못해 잡힘 |
+| GN-14 | 판정 에이전트: 판정 호출의 메시지에 생성 대화·생성 skill·생성 도구 기록이 없음(작성자 가림) · 판정 도구에 글을 고치는 도구 없음 · 판정 호출 상한 초과 → `c2.judge_incomplete` 탈락 · pass 판정이어도 인용 하나가 원문에 없으면 `c2.quote_missing` | 생성 대화를 이어 판정하는 대역 → 판정 요청에 생성 시스템 프롬프트 sha 가 보여 잡힘 |
+| GN-15 | `compare`: 갈래끼리 skill 판이 다르면 `compare_setup_mismatch` · 표의 수치를 장부에서 다시 셈(`compare.recompute`) · 사람 감사 칸은 입력 없으면 null | 장부 measure 를 그대로 옮기는 대역 → 장부 한 줄을 바꾼 fixture 에서 재계산과 갈려 잡힘 |
+
+## G15. 파일럿 세로 한 줄 — 구현 1회차의 범위(판 2 새)
+
+**목표**: 두 생성 도구가 두 모델 갈래에서 끝까지(조각 → 표본 → 상태 기계 → 산출·장부·호출 기록 → 비교 measure → 감사 시트 내보내기) 돌고, 사람이 비교표와 시트를 받는 것. 대량 생성의 문은 열지 않음.
+
+### G15.1 범위
+
+| 넣음 | 빼는 것(다음 회차 이후) |
+|---|---|
+| `chunk split`·`chunk sample` · `rephrase generate --scope pilot` · `qagen generate --scope pilot`(두 모델 갈래 **병렬**) · `rephrase sheet`·`qagen sheet`(1단계, 내보내기) · **`compare`(파일럿 비교표 — §G15.7)** · 게이트 둘(§G10) · 하네스(생성 에이전트 + 판정 에이전트 + 왕복 단일 호출 + 망침 표본) · 호출 장부·캐시·기록 · `fake` 엔진 시험 전부 | **대량 생성**(`scope = all`)·`_retry` 단계 · **`pmodel label import`**(S-G2)·`audit`·`sheet2`·`audit2`·감사 게이트·`pilot.fact_check_within` · **mix 잇기**(다음 판) · **pbench `ngram_index`**(「닮음」 대조는 `null`) · derive `qakit` 사본 · skill 최적화 2회차 이후·대조 꼴 `single_call` 갈래(코드 길은 두되 레시피 run 은 다음 회차 — 추천 2회차) · KCI 대량 범위(Q2-160) · 실행 중 몫 알림(S-G3) · 판정 결과의 자동 다음 단계 안내(S-G4) |
+
+### G15.2 표본 크기와 근거(설계 범위 — config 제안 값)
+
+- **층 = 원천 갈래 여섯**: `law`(law) · `admrule`(admrul, admrul_hwp_md) · `precedent`(precedent) · `manual`(police_manual_md) · `textbook`(police_textbook_md, police_investigation_textbook_md) · `kci`(kci_md). 법령·행정규칙은 소관 필드가 `[경찰청, 해양경찰청]` 인 문서만(§G2.3 ②).
+- **층마다 64 조각 → 384 조각**(opt/confirm 반반 — `confirm_share 0.5`). 두 도구 × 두 모델이 **같은 384 조각**을 봄.
+- 근거(㉠ 내가 셈 — 이항 근사 95% 구간, p = 0.5 최악): ① 갈래 전체 통과율 구간 ±5.0%p(n = 384) — 두 모델 갈래 차이 10%p 를 가를 수 있는 크기 ② 층별 ±12%p(n = 64) — 한 원천에서 크게 무너지는지 보기에 충분 ③ 1단계 감사 200 건(D2-0437 ②)이 한 갈래에서 나오려면 채택률 ≥ 52% 필요(rephrase 변종 1 기준) — 모자라면 시트가 있는 만큼 내고 `short_of_frame` 을 measure 로 알림, qagen 은 조각당 자리 ≤ 3 이라 문항 자리 ≤ 1,152 로 충분 ④ 비용 어림(가정을 밝힌 어림 — 실측은 파일럿): 조각 ≈ 2,000자, 생성 칸 호출 ≤ 3 × (입력 ≈ 3~5천 토큰) + 판정 1 + 재시도 몫 → 단위당 입력 ≈ 1~2만 토큰, 384 × 2 도구 × 2 모델 ≈ 1.5~3천만 입력 토큰. 판 1 의 `chunks_per_source: 1000`(원천마다, 6천 조각)은 2주 안 한 회차로 무겁고 짝 비교에 필요 이상 — 대체.
+- 늘릴 때: 사람 감사 정확도 비교가 구간이 넓어 결론이 안 나면(감사는 갈래당 200) 다음 회차에 층마다 128 로(설계 범위 — 조율자).
+
+### G15.3 레시피 단계 초안(recipe.yaml 에 넣을 텍스트 — 조율자가 넣음)
+
+```yaml
+  # ══ 단계 4 — 생성 도구 파일럿 세로 한 줄(생성 공통 §G15, 사람 결정 D2-0441·D2-0442) ══
+  # 조각(원천마다) → 층화 표본 하나 → 모델 갈래마다 다르게쓰기·문답 파일럿(끝점 — compute.network_stages) → 갈래마다 감사 시트 내보내기.
+  # 파일럿 산출은 모두 gen.use = pilot_only — 학습·mix 로 넘어가지 않음(허용 목록 밖 라이선스 모델 갈래 포함, Q2-161).
+  chunk:
+    tool: chunk
+    command: split
+    runs:                                   # 원천마다 하나 — 여덟(id = 정제 run 이름)
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: law-chunks
+      # precedent · admrul · admrul_hwp_md · police_manual_md · police_textbook_md · police_investigation_textbook_md · kci_md — 같은 꼴
+      #   (enabled_by = 그 원천의 sources.use 키, clean = art://prep/<정제 산출 이름>@approved, out = <원천>-chunks)
+
+  chunk_pilot:
+    tool: chunk
+    command: sample
+    runs:
+      - id: pilot
+        consumes:
+          chunks:
+            - "art://chunk/law-chunks@approved"
+            - "art://chunk/precedent-chunks@approved"
+            - "art://chunk/admrul-chunks@approved"
+            - "art://chunk/admrul-hwp-md-chunks@approved"
+            - "art://chunk/police-manual-md-chunks@approved"
+            - "art://chunk/police-textbook-md-chunks@approved"
+            - "art://chunk/police-investigation-textbook-md-chunks@approved"
+            - "art://chunk/kci-md-chunks@approved"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          chunks_per_stratum: synth.generation.pilot.chunks_per_stratum
+          confirm_share: synth.generation.pilot.confirm_share
+          seed: synth.generation.seed
+        outputs:
+          out: pilot-chunks
+
+  rephrase_pilot:                           # 네트워크 단계(compute.network_stages) — 끝점만
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: synth.generation.gen_models, use: generator}   # spine 안건 S-G7(use generator)
+        consumes:
+          chunks: "art://chunk/pilot-chunks@approved"
+          registry: "art://pbench/id-registry-v0@approved"
+          blocklist: "art://pbench/blocklist-v0@approved"            # 이름은 배선 회차가 현행 차단목록 산출 이름으로 확인
+        params_from_config:
+          scope: synth.generation.pilot.scope_value                   # 리터럴 자리가 없어 config 배선 키(값 pilot) — 레시피 관례
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          sampling: synth.generation.sampling
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-pilot
+          units: rephrase-pilot-units
+
+  qagen_pilot:                              # 네트워크 단계 — 끝점만
+    tool: qagen
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/pilot-chunks@approved"
+          registry: "art://pbench/id-registry-v0@approved"
+          blocklist: "art://pbench/blocklist-v0@approved"
+          covered:                                                      # 선택(many) — 덮음 표지. derive_train 이 낡음이면 승인 판 그대로 읽음
+            - "art://derive/law-train@approved"
+            - "art://derive/precedent-train@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          sampling: synth.generation.sampling
+          forms: qagen.forms
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          bm25_k: qagen.bm25_k
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-pilot
+          units: qagen-pilot-units
+
+  rephrase_pilot_sheet:                     # 이 기계(네트워크 없음) — 갈래마다 감사 시트·양식 파일 내보내기
+    tool: rephrase
+    command: sheet
+    runs:
+      - id: pilot
+        each_model: {list: synth.generation.gen_models, use: generator}   # 펼친 상류 산출을 이름만으로 가리키면 같은 갈래를 읽음(spine each_model)
+        consumes:
+          arms: "art://rephrase/rephrase-pilot-units@gate_passed"     # 소비 역할 arms(산출 역할 units 와 겹치지 않게 — rephrase.md §9)
+          pieces: "art://rephrase/rephrase-pilot@gate_passed"
+        params_from_config:
+          stage1_items: synth.answer_audit.sample_items
+          corrupted_items: synth.run_guards.calibration_corrupted_items
+          frame: synth.answer_audit.frame                              # Q2-154 — null 이면 precheck 거부
+          seed: synth.generation.seed
+        outputs:
+          sheet: rephrase-pilot-sheet
+
+  qagen_pilot_sheet:                        # 같은 꼴(tool qagen, arms·items = qagen-pilot-units·qagen-pilot @gate_passed, sheet = qagen-pilot-sheet)
+
+  gen_pilot_compare:                        # 이 기계 — 두 도구 × 두 모델 갈래의 파일럿 비교표 한 벌(§G15.7). 펼치지 않음(갈래를 모두 읽음)
+    tool: rephrase                          # compare 는 공용 gencore 코드 — 단위 장부 타입(generation_units)만 읽으므로 qagen 장부도 받음(도구 코드를 서로 import 하지 않음)
+    command: compare
+    runs:
+      - id: pilot
+        consumes:
+          arms:                             # many — 갈래 이름은 등록부 이름(config synth.generation.gen_models 와 같게 — 목록을 바꾸면 이 줄도)
+            - "art://rephrase/rephrase-pilot-units.solar-open-100b@gate_passed"
+            - "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@gate_passed"
+            - "art://qagen/qagen-pilot-units.solar-open-100b@gate_passed"
+            - "art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@gate_passed"
+        params_from_config:
+          training_licenses: base_model.training_licenses           # 라이선스 칸(「최종 선택 때 고려 사항」) — 모델 라이선스는 각 장부 units.json.model.license 에서 읽음
+        outputs:
+          report: gen-pilot-compare
+```
+
+- 게이트(§G10): `rephrase_pilot`·`qagen_pilot` 의 held_out_overlap·single_model — 통과하면 `@gate_passed` 자동 승격. `chunk`·`chunk_pilot` 은 게이트가 없어 `pmodel decide` 승인.
+- 흐름 파일: `flows/research.yaml` 의 uses 에 여섯 단계를 더함(조율자 — decide·show 가 흐름에 든 단계만 훑음, D2-0395 선례).
+- 펼친 run 이름 = 등록부 이름(`solar-open-100b`·`qwen3-5-122b-a10b`), 산출 이름 = `rephrase-pilot.<갈래>` 등(spine 이 붙임). 한 모델만: `pmodel run rephrase_pilot --run qwen3-5-122b-a10b`.
+
+### G15.4 명령 순서와 파일럿 0번 검사
+
+1. (사람) `pmodel.toml` 끝점 표·`env_file`·`[images."pmodel/gen-agent"]` · config.local `synth.generation.gen_models` · Q2-161·162(·154 — 시트 전) 값. `pmodel show config` 로 확인.
+2. `pmodel run chunk` → `pmodel decide`(원천 여덟).
+3. `pmodel run chunk_pilot` → `pmodel decide`.
+4. `pmodel run rephrase_pilot --limit 4 --jobs 2`(표본 실행 — 공통 §A3, 두 갈래 동시) → 화면의 0번 검사 결과 확인 → **`pmodel run rephrase_pilot --jobs 2`**(두 모델 갈래 병렬 — 끝점이 서로 달라 겹치지 않음, 동시성 상한은 끝점 표마다 따로 `max_concurrency`). 이어서 `pmodel run qagen_pilot --jobs 2`. 두 도구를 한꺼번에 돌려도 되지만 그러면 끝점 하나에 두 run 의 동시 요청이 겹침(상한이 run 마다라 합이 2배) — 기본 순서는 「도구는 차례로, 모델은 병렬」(설계 범위).
+5. `pmodel run rephrase_pilot_sheet --jobs 2` · `pmodel run qagen_pilot_sheet --jobs 2` → 화면에 양식 파일 경로(`form/judgments.tsv`). 채운 양식을 들이는 명령은 다음 회차.
+6. **`pmodel run gen_pilot_compare`** → 비교표 한 벌(§G15.7) — `pmodel show gen_pilot_compare` 또는 산출물 안 `compare.md`·`compare.tsv`.
+
+**파일럿 0번 검사**(generate precheck `endpoint.*` — 실패하면 생성 전 멈춤, 결과는 manifest `endpoint` 블록): `endpoint.declared`(끝점 표 있음) · `endpoint.key_present`(키 변수가 비어 있지 않음 — 변수 이름만 출력) · `endpoint.reachable`(`/v1/models`·`/version` 200) · `endpoint.model_matches`(서빙 id = 끝점 표 `model`, `max_model_len` = `max_len`) · `endpoint.think_off`(고정 짧은 요청 1회 — `reasoning_content` 빔·완성 토큰이 글 길이와 맞음) · `endpoint.tool_calls`(도구 하나를 주고 부르게 하는 고정 요청 1회 — 도구 호출이 오는지; `harness = agent` 인데 안 되면 `endpoint_no_tool_calls` 로 거부) · `endpoint.json_schema`(구조 출력 강제 여부 — 기록만) · `endpoint.fixed_prompt_tokens`(같은 고정 요청의 `usage.prompt_tokens` 를 기록 — 실행 사이에 달라지면 틀이 날짜 등을 넣는 것: Solar 날짜 줄 확인 항목, 하네스 조사 §0 ③, measure 로 알림). 이 고정 요청들도 호출 기록에 `cell = probe`·`unit_id = null` 로 남음.
+
+### G15.5 measures(파일럿 — 갈래 비교 재료, 두 도구 같은 이름 꼴 `<도구>.…`)
+
+| measure | 뜻 |
+|---|---|
+| `c1_pass_first` | 첫 시도 C1 통과율(**주**) |
+| `retry_recovery` | C1 탈락 가운데 재시도로 C1 을 통과한 몫 |
+| `c2_pass` | C2 에 들어간 것 가운데 통과 몫(**보조** — 자기 판정) |
+| `accept_rate` | 단위 가운데 `generated` 몫 |
+| `reasons{c1{<검사 id>: n}, c2{verdict_no, quote_missing, parse}, gen_failed{transport, http_4xx}}` | 탈락 이유 분포 |
+| `refusal_empty_rate` · `think_leak_rate` · `call_limit_rate` | 거절·빈 양식 / 생각 샘 / 호출 상한 몫 |
+| `throughput{out_tokens_per_s, in_tokens_per_s}` | 실행 벽시계 기준(동시성 `max_concurrency` 를 함께 기록) |
+| `latency_ms{p50, p90, p99}` · `calls_per_unit{p50, p90, max}` · `self_check_calls{p50, max}` | 요청당 지연(전송 재요청 포함 한 호출) · 단위당 호출 수 |
+| `tokens{in, out, per_accepted}` · `tokens_by_cell{gen, judge, roundtrip, probe}` · `calls{gen, judge, roundtrip, probe}` · `judge_calls_per_unit{p50, p90, max}` | 끝점 `usage` 합 — 판정 에이전트 비용을 칸별로 따로(§G6.2 ⑩) |
+| `diversity` | rephrase: 원문에 없는 글자 2-그램 몫(p50·p90, 문체별) · qagen: 질문 distinct-2·같은 틀 비율 |
+| `judge_probe{n, caught, sensitivity}` | 판정 망침 표본 감도 |
+| `chunk_tokens{p50, p90, max}` | 조각 토큰(끝점 `prompt_tokens` − 고정 틀 토큰) — `chunk.max_chars` 다시 정하기 |
+| `cleanup{…}` · `calls{sent, cached_partial, cached_reuse}` · `models_used` · `held_out_overlap_total` · `ledger` · `endpoint{…}` | §G7.1·§G4·§G6.3·§G7.3·§G3·§G15.4 |
+
+사람 감사 정확도 열은 다음 회차(반입 뒤 `audit`)에 채워짐 — 이번 비교표는 그 자리를 비워 둠(「재지 않음」).
+
+### G15.7 파일럿 비교표 — `compare` 명령 하나(사람 지시 2026-11-12)
+
+- 명령 `<도구> compare`(공용 `gencore.compare` — rephrase·qagen 모두 같은 코드 사본, 레시피는 rephrase 의 것을 씀): 입력 `arms`(generation_units, **many**) · 선택 `audits`(gen_audit, many — 다음 회차에 사람 감사 칸을 채움) → 산출 `report`: 새 타입 `gen_compare`(`compare.json` + 사람용 `compare.md`·`compare.tsv`). 엔진·네트워크 없음.
+- **같은 조건 확인**(precheck `compare.same_setup`): 같은 도구의 갈래끼리 ① 입력 조각 content_id ② skill·판정 skill 이름·판·sha256 ③ 도구 지문(tools·judge_tools) ④ 프롬프트 판 ⑤ C1 검사기 판 ⑥ 하네스 판·호출 상한·재시도 규칙 ⑦ 파라미터(모델·샘플링 제외)가 모두 같음 — 다르면 `compare_setup_mismatch`(무엇이 다른지 칸 이름으로). 샘플링은 모델마다 카드 권장에서 시작하므로 다를 수 있음 — 표의 「조건」 줄에 그대로 적음. 각 장부가 `scope = pilot` 이 아니면 거부.
+- **표의 줄 = 도구 × 모델 갈래**, 열(두 도구 같은 순서):
+
+| 묶음 | 열 |
+|---|---|
+| 주 지표 | 결정적 검사 첫 시도 통과율(`c1_pass_first`, 95% 구간) · 채택률(`accept_rate`) · **사람 감사 정확도**(이번 회차 빈칸 「재지 않음」) |
+| 흐름 | 재시도 회복률(`retry_recovery`) · 2차 판정 통과율(**보조** — 자기 판정, 열 머리에 표시) · 판정 망침 표본 감도 · 탈락 이유 상위 5(C1·C2 따로) |
+| 결함 | 거절·빈 양식률 · **생각 샘 탐지율**(`think_leak_rate`) · 호출 상한 도달률(생성·판정 따로) · 전송 실패율 |
+| 비용·속도 | 요청당 지연 p50·p90 · 처리량(출력 토큰/초) · 채택 1건당 토큰 · 단위당 호출 수(생성·판정 따로) · 판정 에이전트 토큰 몫 |
+| 글 | 다양성 · 덧붙인 설명(주석) 제거 수 · 조각 토큰 p90 |
+| 최종 선택 때 고려 사항 | 모델 라이선스 · 학습 허용 목록(`base_model.training_licenses`) 안/밖 · 밖이면 「파일럿 측정용 — 대량·mix 로 넘기지 않음(Q2-161 결정 대기)」 · 등록부 `revision_verified` · 끝점 0번 검사(도구 호출·구조 출력 강제·고정 요청 토큰의 실행 간 변화) |
+
+- 두 갈래 차이 열: 주 지표마다 「Qwen − Solar」 차이와 짝 부트스트랩 95% 구간(같은 단위끼리 짝 — 같은 표본이라 가능, 반복 `compare.bootstrap_n` 계약 상수 2,000, 시드 고정). **고르는 일은 사람** — 표는 추천을 내지 않음(설계 원칙: 도구는 판정하지 않고 재료를 냄).
+- measures: `compare.rows`·`compare.setup`·`compare.diff{<지표>: {est, lo, hi}}`. postcheck `compare.recompute`(장부에서 다시 셈 — 자기 인증 금지) · 공통 셋. 타입 추가안:
+
+```toml
+[types.gen_compare]
+status = "v1-draft"   # 생산자 rephrase/qagen compare 계약 판 2(docs/design/generation-common.md §G15.7)
+provenance_class = "derived"
+summary = "생성 파일럿 비교표 — 도구 × 모델 갈래마다 주 지표·흐름·결함·비용·고려 사항. 사람이 모델을 고르는 재료(추천 없음)"
+files = ["compare.json", "compare.md", "compare.tsv"]
+record = "compare.json = {rows[{tool, model, license, license_allowed, metrics{…§G15.7 열}, audit_accuracy|null}], diff[{tool, metric, est, lo, hi}], setup{…같은 조건 칸}, inputs[{role, content_id}]}"
+checks = ["compare.fields"]
+requires = []
+```
+
+### G15.6 이번 회차의 전제(구현 전에 있어야 할 것)
+
+① spine S-G6(끝점 표·`env_file`)·S-G7(`use: generator`) — 두 갈래 병렬은 기존 `pmodel run --jobs N`(spine.md §5.20 ④)으로 됨, 새 spine 일 없음 ② `containers/gen-agent` 잠금 파일과 그 판으로 다시 깐 `envs/gen-agent`(조율자) ③ config 실키(§G15.5 아래 제안)·등록부 두 항목 ④ types·gates 문안 옮기기 ⑤ 사람 값 Q2-162(생성·판정 호출 상한·자기 점검) — 없으면 파일럿 precheck 가 거부(`params.decided`), Q2-154(표본 틀) — 없으면 시트만 거부. Q2-161(Solar 대량 사용)은 파일럿을 막지 않음.
+
+config 제안(문안 — `recipes/police/config/synth.yaml` 끝 주석 블록에 적어 둠, 실키 이동은 배선 회차): `synth.generation{gen_models, bulk_model, seed, harness, agent_max_model_calls, judge_max_model_calls, self_check_tool, http_retries, abort_after_consecutive_failures, judge_probes, sampling.<모델>, pilot{strata, police_ministries, chunks_per_stratum, confirm_share, scope_value}, skill_rounds_max}` · 등록부 두 항목(`recipes/police/config.yaml` base_model.models 끝 주석) · `compute.network_stages` 추가(같은 파일 compute 절 주석).
+
+## G16. 장부 기록 후보(판 2 설계 범위 — 조율자가 장부에 올림)
+
+1. 엔진 = `openai_http`(+ `fake`), 로컬 vLLM·ssh·`model_receipt` 입력 뺌 — 생성 모델 신원 = 등록부 항목 + 끝점 0번 검사 기록(D2-0439 ④ 의 영수증 부분 대체).
+2. 끝점 표 이름 = 등록부 이름(새 등록부 키 없음), 끝점 값·인증 파일은 `pmodel.toml`(기계 값 — run_key 밖). spine 안건 S-G6·S-G7, S-G1·S-G5 닫힘.
+3. 상태 기계(§G3) — 거절·빈 양식·길이 잘림·생각 샘을 C1 이유로 내려 재시도 1회 규칙 하나로 묶음, 상태 닫힌 목록을 넷으로.
+4. 열쇠 둘(`unit_key`·`call_key`), 캐시·시드·기록은 호출 단위 한 미들웨어, 재사용은 명시 입력 `reuse` 만.
+5. 하네스 배치(생성 칸 = 에이전트 최소 꼴, skill 본문 코드 주입, 도구 넷 · **2차 판정 = 같은 모델의 새 판정 에이전트**(사람 지시 2026-11-12 — 판정 skill·판정 도구 다섯·구조 출력 + 코드 인용 재대조·호출 상한) · qagen 왕복 = 단일 호출) · 판정 망침 표본 64 · 판정 비용 칸별 measure · 측정용 교차 판정 없음.
+6. 파일럿 산출 `gen.use = pilot_only`, 라이선스 검사는 대량에서만 막음(Solar 갈래도 파일럿은 돎 — 비교표 「최종 선택 때 고려 사항」, 대량은 Q2-161).
+6-2. 두 모델 갈래 병렬 파일럿(`--jobs 2`, 끝점별 동시성 상한 따로) · 비교표 한 명령 `compare`(새 타입 `gen_compare`, 같은 조건 precheck, 짝 부트스트랩 차이, 추천 없음).
+7. 정리 `clean-gen-1`(원문 대조 주석 제거)·숫자 `numnorm-1`.
+8. 파일럿 표본 = `chunk sample` 산출(여섯 층 × 64, opt/confirm 반반), 판 1 의 원천당 1000 대체. 파일럿 blocking 게이트는 held_out·single_model 둘, 판 1 의 파일럿 fact_check 게이트는 대량 precheck 로 옮김.
+9. 이미지 `pmodel/gen-agent`·잠금 파일 자리 `containers/gen-agent/`.

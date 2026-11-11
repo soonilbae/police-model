@@ -1,160 +1,184 @@
-# rephrase — 다르게쓰기(조각마다 뜻을 지킨 다른 글) — 계약 판 1(문안만, 구현 전)
+# rephrase — 다르게쓰기(조각마다 뜻을 지킨 다른 글) — 계약 판 2(문안만, 구현 전)
 
-> **상태(2026-11-11)**: 계약 판 1 **문안만** — 코드·`tools/rephrase/tool.toml`·레시피 단계·types.toml·gates.toml 은 아직 없음(아래 초안을 구현·배선 회차가 옮김). 공통 규약은 [`docs/design/generation-common.md`](../design/generation-common.md)(「생성 공통 §G…」) — 조각·단위 상태·요청 열쇠·엔진·모델·오염 대조·감사·타입·게이트·원격·운영자 명령 순서표가 거기 한 벌로 있고 이 문서는 다르게쓰기 고유의 것만 적습니다.
+> **상태(2026-11-12)**: 계약 **판 2** 문안 — 코드·`tools/rephrase/tool.toml`·레시피 단계·types.toml·gates.toml 은 아직 없음(아래 초안을 구현·배선 회차가 옮김). 공통 규약은 [`docs/design/generation-common.md`](../design/generation-common.md)(「생성 공통 §G…」) — 조각·상태 기계·열쇠·캐시·엔진·끝점·하네스(생성·판정 에이전트)·단일 모델·정리·숫자 표기·오염 대조·감사·타입·게이트·파일럿 세로 한 줄(§G15)이 거기 한 벌로 있고, 이 문서는 다르게쓰기 고유의 것만 적습니다. 판 1(2026-11-11)과 달라진 곳은 「판 2」로 표시.
 >
-> **근거**: D2-0436 ①③(QA 생성과 독립된 도구·원격 생성) · D2-0437 ①~④·⑦ · **D2-0438**(①~④ 를 다르게쓰기에도 · 잇는 단위 = 조각 · 조각 하나 실패해도 문서 전체를 버리지 않음 · KCI 범위는 원격 파일럿 뒤) · D2-0268(문체에서 물음 이끔 제거 · 나올 때마다 다른 변종 · 법령·행정규칙 문언 고정 · 매뉴얼·교재·KCI 포함) · D2-0266 ③(다르게쓰기에 문답 꼴 없음) · D2-0132 ①②⑤(법률 경계어 · 500자 하한 · 보정) · D2-0130 ③·D2-0210 ④·D2-0212 ①(반복분 대체 — 배치는 mix) · D2-0092 ②(사실 보존 검사 통과분만). 조사 `docs/research/2026-11-11_rephrase-tool-deep-review.md`·`docs/research/2026-10-30_rephrase-diversity.md`.
+> **근거**: D2-0436 ①③ · D2-0437 ①~④·⑦ · D2-0438 · D2-0439 · **D2-0441**(원격 HTTP 끝점 · deepagents · 흐름 고정) · **D2-0442**(한 run = 한 모델) · 사람 지시 2026-11-12(두 갈래 병렬 파일럿·비교표 한 명령 · 판정에도 deep agents) · D2-0268 · D2-0266 ③ · D2-0132 ①②⑤ · D2-0130 ③·D2-0210 ④·D2-0212 ① · D2-0092 ②. 조사 `docs/research/2026-11-12_deepagents-generation-harness.md` · `2026-11-11_rephrase-tool-deep-review.md` · `2026-10-30_rephrase-diversity.md`.
 >
-> **이름**: `rephrase` — 하는 일을 이름으로(기존 관례 `derive`·`ingest` 처럼 동사형 한 낱말). 옛 `synth` 의 한 몫이 독립 도구가 됨(D2-0436 ①).
+> **이름**: `rephrase`(판 1 그대로).
 
 ## 1. 하는 일 · 하지 않는 일
 
 | 함 | 하지 않음(누가 하나) |
 |---|---|
-| `source_chunks` 의 조각마다 **변종**(문체 × 독자)을 생성하고, 결정적 사실 보존 검사 + 다른 계열 LLM 표본 판정 + 출력 쪽 오염 대조를 통과한 것만 냄. 모든 조각의 상태를 장부에 적음(§G3) | 원문을 얼마나·어느 바퀴에 대신할지, 원문 → 다르게쓰기 → QA 잇기(mix) · 문답(qagen — 다르게쓰기 글에는 문답 꼴을 넣지 않음, D2-0266 ③) · 평가 문항(만들지 않음) |
+| `source_chunks` 의 조각마다 **변종**(문체 × 독자)을 그 run 의 **한 모델**로 생성하고, 생성 공통 §G3 상태 기계(생성 에이전트 → 1차 결정적 검사 → 1차 탈락분 재시도 1회 → 같은 모델 판정 에이전트)를 통과한 것만 냄. 모든 단위의 상태·모든 모델 호출을 장부에 적음 | 원문을 얼마나·어느 바퀴에 대신할지, 원문 → 다르게쓰기 → QA 잇기(mix) · 문답(qagen) · 평가 문항(만들지 않음) |
 | 법령·행정규칙은 **문언 고정 변종만**(§3.3) | 법률 낱말 바꾸기·쉬운 말·항호 순서 섞기(D2-0268 ③ 금지) |
-| 감사 시트·감사 판정(`sheet`·`audit`) | 사람 판정 자체(사람 — 반입 명령, §G8·§G11 S-G2) |
+| 감사 시트 내보내기(`sheet`) · 파일럿 비교표(`compare`) · (다음 회차) 감사 판정(`audit`) | 사람 판정 자체 · 모델 고르기(사람) |
 
-- **재서술의 재서술 금지**: 입력 조각의 원천 문서가 생성물(`metadata.origin_method ≠ human`, 없음 = human)이면 `skipped(generated_input)`.
-- **조각 하나가 실패해도 그 문서의 다른 조각 변종은 그대로 씀**(D2-0438 ② — 조사의 「문서 전체 폐기」 안은 채택하지 않음). mix 는 변종이 없는 조각을 원문 → QA(또는 원문만)로 이음.
+- **재서술의 재서술 금지**: 입력 조각의 원천 문서가 생성물이면 `skipped(generated_input)`.
+- 조각 하나가 실패해도 그 문서의 다른 조각 변종은 그대로 씀(D2-0438 ②).
 
-## 2. 입력과 출력
+## 2. 입력과 출력(판 2)
 
 | 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
 |---|---|---|
-| `generate` | `chunks`: source_chunks(원천 하나, 권리 전달, action `train`) · `registry`: id_registry(제어) · `blocklist`: blocklist(제어 — 출력 쪽 「같음」 대조와 id 층) · `eval_index`: ngram_index(제어, **선택** — 「닮음」 대조, 생산자 pbench 안건; 없으면 그 대조 `null`) · `generator`: model_receipt(제어) · `judge`: model_receipt(제어 — 다른 계열) · `reuse`: generation_units(제어, 선택 — §G4) · `audit`: gen_audit(제어 — `scope = all` 에서 필수, `pilot` 에서 금지) | `pieces`: synthetic_text_jsonl(채택분만) · `units`: generation_units(전부) |
-| `sheet` | `units`·`pieces`(파일럿 산출 — 원천마다 고정 역할 `law`·`admrule`·`precedent`·`manual`·`textbook`·`kci` 의 선택 입력, §9 spine 안건 S-G5) · `prior`: gen_audit(선택 — 있으면 2단계) | `sheet`: audit_sheet(양식 파일 포함) |
-| `audit` | `sheet`: audit_sheet · `judgments`: audit_judgments(사람 — 반입 S-G2) · `prior`: gen_audit(선택 — 2단계 누적) | `audit`: gen_audit |
+| `generate` | `chunks`: source_chunks(권리 전달, action `train`) · `registry`: id_registry · `blocklist`: blocklist · `eval_index`: ngram_index(선택) · `reuse`: generation_units(선택 — 같은 도구·**같은 모델**) · `audit`: gen_audit(`scope = all` 에서 필수, `pilot` 에서 금지) | `pieces`: synthetic_text_jsonl(채택분만) · `units`: generation_units(전부 + 호출 기록) |
+| `sheet` | `arms`: generation_units·`pieces`(한 갈래의 파일럿 산출) · `prior`: gen_audit(선택 — 2단계, 다음 회차) | `sheet`: audit_sheet(양식 파일 포함) |
+| `compare` | `arms`: generation_units(**many** — 갈래 여럿, qagen 장부도 받음) · `audits`: gen_audit(many, 선택) | `report`: gen_compare(생성 공통 §G15.7) |
+| `audit`(다음 회차) | `sheet` · `judgments`: audit_judgments · `prior` | `audit`: gen_audit |
 
-- 권리: 조각 산출은 `chunks` 의 권리를 이어받음(carries_rights). `registry`·`blocklist`·`eval_index`·모델 영수증·감사는 권리를 전달하지 않음. 생성 모델 라이선스는 precheck `generator.license_allowed`(§G6).
-- 원천 하나 = run 하나(derive 와 같은 꼴). KCI 의 대량 생성 범위는 config `rephrase.source_scope.kci`(값 미정 — D2-0438 ③, Q2-160): `null` 이면 KCI 의 `scope = all` 실행은 precheck `scope.decided` 가 거부(파일럿은 됨).
+- 판 1 의 `generator`·`judge`(model_receipt) 입력은 **지움** — 모델은 each_model 이 넣는 파라미터 `model`(등록부 항목) 하나, 끝점은 `pmodel.toml` 끝점 표(생성 공통 §G5.2·§G6.3).
+- 원천: 판 1 의 「원천 하나 = run 하나」는 대량 생성(`scope = all`)에 그대로. 파일럿은 층화 표본 산출 하나(`chunk sample`)를 모델 갈래마다 한 run 으로 읽음. KCI 대량 범위 = config `rephrase.source_scope.kci`(Q2-160).
 
 ## 3. 규칙
 
-### 3.1 변종 배정 — 나올 때마다 다른 변종(D2-0268 ②)
+### 3.1 변종 배정 · skill 고르기
 
-- 조각마다 변종 수 `variants`(config `rephrase.variants_per_chunk`, 제안 기본 1 — 몇 번 나와야 하는지는 mix 의 배치 규칙이 정함, Q2-156). 변종 j 의 (문체, 독자) = 허용 조합을 `sha256("assign:<seed>:<unit_id>:<조합>")` 오름차순으로 늘어놓은 j 번째 — 한 조각 안에서 같은 조합이 되풀이되지 않음.
-- 문체 = `explanatory`(설명형)·`plain_language`(쉬운 말)·`structured_summary`(구조 요약) — **물음 이끔 `question_led` 는 구현 값에 없음**(D2-0268 ①. config `synth.rephrase.styles` 에 아직 남아 있어 배선 회차에 그 값을 지워야 함 — 지금 값을 넘기면 `param_value_not_implemented`). 독자 = `officer`(현장 경찰관)·`examinee`(수험생)·`citizen`(시민)(조사 §①10 — 목록은 파일럿 뒤 확정, 설계 범위).
-- 지시문은 「뜻·용어 보존 엄격」 꼴(느슨한 지시는 붕괴 — MGA). 프롬프트 판 `rp-1`(문체·독자·원천 갈래별 틀 — 정본 파일 `tools/rephrase/src/pmodel_rephrase/prompts/rp-1/*.txt`, 해시가 요청 열쇠에 듦).
+- 조각마다 변종 수 `variants`(config `rephrase.variants_per_chunk`, 제안 1 — Q2-156 뒤 다시). 변종 j 의 (문체, 독자) = 허용 조합을 `sha256("assign:<seed>:<unit_id>:<조합>")` 순으로 늘어놓은 j 번째(판 1 그대로).
+- 문체 = `explanatory`·`plain_language`·`structured_summary`(물음 이끔 없음 — D2-0268 ①; config `synth.rephrase.styles` 의 `question_led` 는 배선 회차에 지움). 독자 = `officer`·`examinee`·`citizen`.
+- **생성 skill(판 2)**: `rp-base` + `rp-src-<원천 갈래>` + `rp-style-<문체>`(법령 `quoted_explain` 이면 `rp-law-quoted-explain`) — 이 순서로 코드가 이어 시스템 프롬프트에 넣음. 독자는 skill 이 아니라 사용자 메시지의 변수. 원천 갈래 = 조각의 원천을 config `synth.generation.pilot.strata` 표로 갈래 이름에 맞춘 것(대량에서도 같은 표). 자리 `tools/rephrase/skills/<이름>/SKILL.md`(생성 공통 §G6.5). 판 1 의 프롬프트 판 `rp-1/*.txt` 를 대체 — 사용자 메시지 틀은 `prompts/rp-2/user.txt`(조각 글·독자·변종 지시 자리), 해시가 `unit_key.prompt` 에 듦.
+- **생성 칸 도구**: `read_neighbor` · `check_draft`(Q2-162 로 끄면 빠짐) · `law_full_name`(법령·행정규칙 조각만) — 생성 공통 §G6.1. 최종 답 = 구조 출력 `{text}`.
 
-### 3.2 출력 정리(검사 전)
+### 3.2 정리(검사 전)
 
-모델 응답에서 상투 머리말(「다음은 … 다시 쓴 글입니다:」 류 — 사전 `BOILERPLATE_HEADS_V1` 계약 상수), 응답 전체를 감싼 따옴표·강조 표지를 걷음(Nemotron-CC 후처리의 한국어판). 걷은 뒤 비면 `empty_form`. 정리 규칙 판은 검사기 판에 듦(요청 열쇠에는 안 듦).
+생성 공통 §G7.1 `clean-gen-1`(머리·꼬리 상투어, 원문에 없는 `※`·「참고:」 류 덧붙인 설명 제거, 감싼 따옴표·울타리). 판 1 §3.2 의 규칙을 넓힌 것.
 
-### 3.3 법령·행정규칙 — 문언 고정(D2-0268 ③)
+### 3.3 법령·행정규칙 — 문언 고정(판 1 그대로)
 
-- 변종 종류(`law_variant_kinds`): `name_expand`(규칙 — 법령 약칭·「같은 법」을 정식 이름으로 풀어씀, GPU 없음) · `frame`(규칙 — 조문 글은 그대로 두고 앞뒤 틀만 바꿈 「… 은 ○○법 제N조 제M항이 정한 내용이다」) · `quoted_explain`(모델 — 조문 글을 따옴표로 그대로 인용하고 그 앞뒤에 설명을 씀). 규칙 : 모델 비율은 파일럿 뒤(D2-0268 끝 문장 — 설계 범위 값으로 config 제안).
-- 검사 `rp.law_verbatim`: 원문 조각의 조문 문장마다(헤딩 제외) NFC·공백 정규화 뒤 **바이트 그대로** 출력에 있음. 인용 밖 글에서 원문에 없는 수·경계어 짝·조문 번호가 나오면 실패. 규칙 변종도 같은 검사를 거침(규칙 코드의 결함을 잡음).
-- 쉬운 말 문체는 법령 조각에 배정하지 않음.
+변종 종류 `name_expand`(규칙)·`frame`(규칙)·`quoted_explain`(모델) · 검사 `rp.law_verbatim` · 쉬운 말 문체는 법령에 배정하지 않음. 규칙 변종(GPU·끝점 없음)도 C1 을 거치고, **C2 판정 에이전트도 거침**(한 run 의 같은 모델 — 규칙 코드 결함을 판정이 보는 몫은 measure `rephrase.rule_variant_c2_fail` 로 따로).
 
-### 3.4 검사 — 결정적 1차(전수) + 다른 계열 LLM 2차(표본)
+### 3.4 검사 — C1 결정적(전수) + C2 같은 모델 판정 에이전트(전수)
 
-| 검사 id | 뜻(정본 = 공용 `factcheck.py` 사본 — §G1) | config |
-|---|---|---|
-| `rp.numbers` | 원문 조각과 출력의 숫자·날짜·기간 표현 다중집합(표기 정규화 뒤)이 같음 — 빠짐·더함·바뀜 모두 실패 | `synth.fact_checks` 의 numbers |
-| `rp.boundary_pairs` | 원문의 「수치 + 경계어」 짝마다 출력에서 같은 수치에 같은 경계어(위치·어순 안 봄, 「및·또는」은 기록만) | `synth.legal_boundary_terms` |
-| `rp.modality` | 의무(「하여야」)·가능(「할 수 있다」)·금지 표현의 문장별 대응이 같음 | modality |
-| `rp.polarity` | 긍정·부정(「아니한다」「없다」) 대응이 같음 | polarity |
-| `rp.proviso` | 「다만」·「단서」 구절의 수가 같고 단서 안 수치·경계어가 보존 | proviso |
-| `rp.no_new_entities` | 원문에 없는 수·조문 번호·법령 이름·사람 이름 꼴이 출력에 없음(가공 인명은 판결문 꼴만 — D2-0266 ⑥) | — |
-| `rp.law_verbatim` | §3.3 | 법령·행정규칙만 |
-| `rp.length_ratio` | 출력 글자 수 ÷ 원문 글자 수가 계약 상수 구간 안(판 1 시작 값 0.5~2.0 — 파일럿 분포로 다음 판에서 조정, 설계 범위) | — |
-| `rp.refusal` · `rp.empty_form` | 거절문·빈 양식 탐지(사전 + 꼴 규칙 — 공용 `gencore`) | `synth.refusal_detector` |
-| `rp.eval_match` · `rp.eval_similar` | 출력 쪽 오염(§G7 — 같음 버림 · 닮음 표지) | Q2-157 |
-| `rp.judge_entail` | **다른 계열 판정 모델**이 원문 ⇒ 출력, 출력 ⇒ 원문 양방향 함의를 각각 「예/아니오」로 답(프롬프트 판 `rj-1`, 시드·모델 기록). 하나라도 「아니오」면 실패. 대상 = 결정적 검사를 통과한 변종 가운데 `sha256("judge:<seed>:<piece id>")` 순 앞쪽 `judge_share` 몫(Q2-159) | `rephrase.judge_share` |
+C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회):
 
-- **다양성은 검사가 아니라 measure**: `rephrase.diversity{<문체>: {novel_bigram_p50, p90}}`(원문에 없는 글자 2-gram 몫, config `synth.rephrase.diversity_metric`). 하한 `synth.rephrase.diversity_min_median` 은 사람 값(지금 null — 기록만). 0.80 을 넘는 변종은 표지 `diversity_high`(내용 창작 의심 — 조사 10-30, 버리지 않음).
-- `fact_checks` 목록과 원칙 9 ② 의 여섯 항목(인명·숫자·날짜·조문·법령명·극성)을 맞추는 일(ingest.md §12.10.2 안건)은 이 표가 닫음: 인명·조문·법령명은 `rp.no_new_entities`·`rp.law_verbatim`, 숫자·날짜는 `rp.numbers`, 극성은 `rp.polarity`, 양태·단서는 더함(장부 기록 후보).
+| 검사 id | 뜻(정본 = `factcheck.py`·`gencore.py`) |
+|---|---|
+| `c1.form_parse` | 구조 출력 `{text}` 해석 |
+| `c1.refusal` · `c1.empty_form` | 거절문·빈 양식(정리 뒤 빔 포함) |
+| `c1.think_leak` | 생각 샘(생성 공통 §G5.3) |
+| `c1.truncated` | `finish_reason = length` |
+| `c1.call_limit` | 생성 칸 모델 호출 상한 도달 |
+| `rp.numbers` | 숫자·날짜·기간 값 다중집합이 같음(`numnorm-1` — 생성 공통 §G7.2) |
+| `rp.boundary_pairs` | 「수치 + 경계어」 짝 보존(`synth.legal_boundary_terms`) |
+| `rp.modality` · `rp.polarity` · `rp.proviso` | 양태·극성·단서 대응 |
+| `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
+| `rp.law_verbatim` | §3.3(법령·행정규칙만) |
+| `rp.length_ratio` | 출력 ÷ 원문 글자 수 0.5~2.0(계약 상수 — 파일럿 분포로 다음 판 조정) |
+| `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
+
+C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재시도 없음):
+
+| 검사 id | 뜻 |
+|---|---|
+| `rp.judge` | **같은 모델의 판정 에이전트**(새 에이전트·작성자 가림): 판정 skill `rj-base` + `rj-src-<원천 갈래>`(+ 법령 `rj-law-verbatim`), 판정 도구 `read_source`·`read_neighbor`·`verify_quote`·`get_c1_results`. 최종 구조 출력 `{verdict, reasons ⊆ RJ_REASONS_V1, quotes[{claim, quote}]}` — 판정 지시는 「원문 ⇒ 후보, 후보 ⇒ 원문 양방향으로 빠짐·더함·조건 바뀜이 없는가, 후보의 주장마다 원문 근거 인용」. 판정 호출 상한 `synth.generation.judge_max_model_calls`(Q2-162). 사용자 메시지 틀 `prompts/rj-2/user.txt` |
+| `c2.quote_missing` · `c2.no_quote` | 코드가 인용을 다시 대조(생성 공통 §G6.2 ⑤) |
+| `c2.judge_incomplete` | 판정 호출 상한 도달 — 탈락 |
+
+- 판 1 의 `judge_share`(표본 판정)는 **지움** — D2-0441 ④ 「재시도분도 2차 검증을 반드시 거침」이 전수를 뜻함(Q2-159 의 다르게쓰기 몫이 이것으로 닫힘 — 조율자 확인 항목).
+- `rp.eval_similar` 는 C2 가 아니라 표지(생성 공통 §G7.3, 색인 없으면 null).
+- **다양성은 measure**: `rephrase.diversity{<문체>: {novel_bigram_p50, p90}}`(판 1 그대로) · 0.80 초과 변종 표지 `diversity_high`.
+- 원칙 9 ② 여섯 항목 대응(판 1 그대로).
 
 ### 3.5 결정성·순서
 
-입력 조각 id 순 → 변종 순으로 요청을 만들고, 산출 줄 = id 오름차순. 시드·배정은 §G4 의 sha256 규칙만. `determinism = "nondeterministic"`(§G4).
+입력 조각 id 순 → 변종 순으로 단위를 만들고(요청은 동시성 상한 안에서 병렬), 산출 줄 = id 오름차순. 시드·배정은 생성 공통 §G4.2 규칙만. `determinism = "nondeterministic"`.
 
-## 4. 파라미터(계약 판 1, `pmodel_rephrase.params:RephraseParams`)
+## 4. 파라미터(계약 판 2, `pmodel_rephrase.params:RephraseParams`)
 
 | 이름 | 꼴 | 출처 | 뜻 |
 |---|---|---|---|
-| 입력 역할들 | `{ref, content_id, path}` | spine | §2 |
-| `scope` | enum `pilot`·`all` | 레시피(단계마다 다른 config 배선 키 — 리터럴 자리가 없어서, memory 관례) | 파일럿 = 조각 산출에서 `sha256("pilot:<seed>:<unit_id>")` 순 앞 `pilot_chunks` 개만 |
-| `pilot_chunks` | int ≥ 1 | config `rephrase.pilot.chunks_per_source` | 파일럿 크기 |
-| `generator` · `judge` | `{name, family, repo, revision}` | config 등록부(`rephrase.generators`·`rephrase.judge_model`) | §G6 |
-| `variants` | int ≥ 1 | config `rephrase.variants_per_chunk` | §3.1 |
-| `styles` · `audiences` · `law_variant_kinds` | enum 목록 | config | §3.1·§3.3 |
-| `law_rule_share` | 0~1 | config `rephrase.law_rule_variant_share` | 법령 변종 중 규칙 몫(파일럿 뒤) |
-| `judge_share` | 0~1 | config `rephrase.judge_share` | §3.4 |
-| `fact_checks` · `boundary_terms` · `min_chars` | | config `synth.*`(기존 키) | §3.4 |
-| `sampling` | `{temperature, top_p, max_tokens}` | config `rephrase.sampling` | 원천 갈래별 온도는 파일럿(조사 — 미결) |
-| `max_attempts` | int 1~5 | config `synth.generation.max_attempts` | §G3 |
-| `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI 범위(D2-0438 ③) |
-| `seed` | int ≥ 0 | config `rephrase.seed` | §3.1·§G4 |
-| `engine` | enum `vllm`·`fake` | 도구 기본 `vllm` | §G5 |
+| 입력 역할들 | `{ref, content_id, path}`(many 역할은 목록) | spine | §2 |
+| `model` | 등록부 항목 + `name`·`use = generator` | spine(each_model — S-G7) | 생성 공통 §G6.3. 등록부 항목의 `chat_template_kwargs`·`license`·`family`·`revision` 을 읽음 |
+| `scope` | enum `pilot`·`all` | config 배선 키(`synth.generation.pilot.scope_value` 등 — 리터럴 자리가 없어서) | 파일럿 = 입력 표본 조각 전부, 대량 = 원천 조각 전부 |
+| `harness` | enum `agent`·`single_call` | config `synth.generation.harness` | 생성 칸 꼴(판정 칸은 언제나 에이전트) |
+| `agent_max_model_calls` · `judge_max_model_calls` | int 1~10 \| null | config `synth.generation.*` | Q2-162 — null 이면 precheck `params.decided` 거부 |
+| `self_check_tool` | bool \| null | config `synth.generation.self_check_tool` | Q2-162 |
+| `http_retries` · `abort_after_consecutive_failures` | int | config `synth.generation.*` | 생성 공통 §G5.4 |
+| `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
+| `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
+| `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
+| `fact_checks` · `boundary_terms` · `min_chars` | | config `synth.*`(기존) | §3.4 |
+| `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
+| `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
+| `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
+| `engine` | enum `openai_http`·`fake` | 도구 기본 `openai_http` | 생성 공통 §G5.1 |
 | `limit` | int \| null | spine | 공통 §A3 |
-| `log_level` · `num_workers` · `engine_batch` | | — | cache_ignore |
+| `log_level` · `num_workers` | | — | cache_ignore |
 
-`sheet`·`audit` 의 파라미터: `seed`(config `rephrase.seed`) · `stage1_items`·`stage2_items`·판정 문턱(config `synth.answer_audit.*` 제안 키) · `corrupted_items`(config `synth.run_guards.calibration_corrupted_items`) · 기준(`synth.run_guards.*`).
+`sheet`: `seed` · `stage1_items`(`synth.answer_audit.sample_items`) · `corrupted_items`(`synth.run_guards.calibration_corrupted_items`) · `frame`(`synth.answer_audit.frame` — Q2-154). `compare`: `training_licenses`. 판 1 의 `pilot_chunks`·`generator`·`judge`·`judge_share`·`max_attempts` 는 지움. `[parameters]` 표는 `pmodel toolspec` 생성물(구현 때).
 
 ## 5. precheck · postcheck
 
-- precheck(`generate`): 공통 §A5 + `inputs.chunks_lineage`(조각 산출의 parent clean 의 registry 판 = 이 실행의 `registry` 판 — derive 의 `inputs.registry_same` 과 같은 뜻) · `generator.receipt_matches` · `generator.files_present` · `generator.license_allowed` · `judge.family_differs` · `params.style_allowed`(물음 이끔 거부) · `scope.decided`(KCI) · `audit.passed`·`audit.same_setup`(scope all) · `audit.forbidden_in_pilot` · `reuse.same_tool`(reuse 장부의 도구 = rephrase) · `engine.available`(vLLM 이미지·GPU — 원격이면 원격에서) · `rights.train_allowed`.
-- postcheck `pieces`: types `synthetic_text_jsonl` checks ∪ requires(`gen.unit_lineage`·`gen.no_held_out` 포함) + `rp.recheck`(산출 변종마다 결정적 검사를 처음부터 다시 돌려 모두 통과 — 검사 코드를 생성 모듈과 따로 import, PB-69 교훈) · `rp.units_agree`(조각 산출 id 집합 = 장부의 `generated` 의 piece_ids) · `rephrase.ledger_closure` · `rephrase.no_absolute_paths` · 공통 셋.
-- postcheck `units`: types `generation_units` checks ∪ requires + `rephrase.ledger_closure`.
-- postcheck `sheet`/`audit`: types 검사 + `audit.verdict_recompute`(판정식을 measure 에서 다시 셈) · `audit.frame_recompute`(표본 순서를 다시 지어 같음).
+- precheck(`generate`): 공통 §A5 + `inputs.chunks_lineage` · `params.decided`(Q2-162 값·샘플링 항목) · `params.style_allowed` · `model.served`(등록부 항목에 `chat_template_kwargs` 있음) · **끝점 0번 검사** `endpoint.declared`·`endpoint.key_present`·`endpoint.reachable`·`endpoint.model_matches`·`endpoint.think_off`·`endpoint.tool_calls`·`endpoint.json_schema`·`endpoint.fixed_prompt_tokens`(생성 공통 §G15.4) · `network.endpoint_only`·`env.no_tracing` · `skills.present`(고른 skill 파일이 모두 있고 머리 꼴이 맞음)·`skills.version_bumped` · `generator.license_allowed`(**scope all 에서만 막음**, pilot 은 기록) · `scope.decided`(KCI) · `audit.passed`·`audit.same_setup`·`pilot.fact_check_within`(scope all — 다음 회차) · `audit.forbidden_in_pilot` · `reuse.same_tool`·`reuse.same_model` · `rights.train_allowed`.
+- precheck(`compare`): `compare.same_setup` · `compare.pilot_only`(모든 장부 scope pilot).
+- postcheck `pieces`: types `synthetic_text_jsonl` checks ∪ requires(`gen.unit_lineage`·`gen.no_held_out`·`gen.single_model`) + `rp.recheck`(C1 결정적 검사를 산출에서 처음부터 다시 — 생성 모듈과 따로 import) · `rp.quotes_recheck`(C2 인용을 장부에서 다시 대조) · `rp.units_agree` · `gen.use_matches_scope` · `rephrase.ledger_closure` · `rephrase.no_absolute_paths` · 공통 셋.
+- postcheck `units`: types `generation_units` checks ∪ requires(`units.covers_input`·`gen.no_secrets`) + `rephrase.ledger_closure` · `calls.single_model`.
+- postcheck `sheet`: types 검사 + `audit.frame_recompute`. `report`: `compare.recompute`.
 
-## 6. measures 와 손실 장부
+## 6. measures 와 손실 장부(판 2)
 
-`rephrase.status{generated, check_failed, gen_failed, refused, empty_form, skipped{held_out, short, generated_input, out_of_scope}}` · `rephrase.status_pct{gen_failed, refused_empty, check_failed}`(알림 게이트용) · `rephrase.checks{<검사 id>: {run, failed}}`(선언한 검사마다 run > 0 — `synth.run_guards.declared_checks_must_run`) · `rephrase.check_failed_pct` · `rephrase.judge{sampled, failed}` · `rephrase.diversity` · `rephrase.eval{match_dropped, similar_flagged, index: present|null}` · `rephrase.held_out_overlap{registry_units, blocklist_ids, eval_match_kept}`·`rephrase.held_out_overlap_total`(게이트 — §G7) · `rephrase.requests{generated, reused}` · `rephrase.tokens{in, out, accepted_out}`(생성 모델 토크나이저) · `rephrase.gpu_seconds_per_accepted_mtok`(파일럿 비교 — 예산표 교체 재료) · `rephrase.by_family`(파일럿 비교 줄) · `rephrase.ledger`(§G3 꼴) · 공통 §A3 넷. 감사: `rephrase.audit_items`·`rephrase.audit_errors`·`rephrase.audit_pass`·`rephrase.calibration_sensitivity_{synthetic,real,min}`·`rephrase.calibration_false_alarm`·`rephrase.reviewer_miss`·`rephrase.next`.
+`rephrase.status{generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{held_out, short, generated_input, out_of_scope}}` · 생성 공통 §G15.5 의 파일럿 measure 전부(접두 `rephrase.` — `c1_pass_first`·`retry_recovery`·`c2_pass`·`accept_rate`·`reasons`·`refusal_empty_rate`·`think_leak_rate`·`call_limit_rate`·`throughput`·`latency_ms`·`calls_per_unit`·`self_check_calls`·`tokens`·`tokens_by_cell`·`calls`·`judge_calls_per_unit`·`judge_probe`·`diversity`·`chunk_tokens`·`cleanup`·`models_used`·`endpoint`) · `rephrase.rule_variant_c2_fail` · `rephrase.checks{<검사 id>: {run, failed}}`(선언한 검사마다 run > 0 — `synth.run_guards.declared_checks_must_run`) · `rephrase.eval{match_dropped, similar_flagged, index}` · `rephrase.held_out_overlap{…}`·`rephrase.held_out_overlap_total` · `rephrase.ledger` · 공통 §A3 넷. 판 1 의 `rephrase.judge{sampled, failed}`·`gpu_seconds_per_accepted_mtok`·`by_family` 는 지움(전수 판정·끝점이라 GPU 초를 모름 — 대신 `tokens.per_accepted`·`throughput`, 갈래 비교는 `compare`). 감사 measure 는 판 1 그대로(다음 회차).
 
 ## 7. 오류(recovery 재료)
 
-공통 §A5 + 다음. 문구 꼴 = 무엇이/왜/어떻게(공통 §A5 규약).
+공통 §A5 + 다음. 문구 꼴 = 무엇이/왜/어떻게.
 
 | 이름 | class | recovery |
 |---|---|---|
-| `generator_receipt_mismatch` | config | 「등록부의 repo·revision 과 영수증이 다릅니다 — `pmodel run model_fetch` 를 그 이름으로 다시 돌린 뒤 이 단계를 다시 돌립니다」 |
-| `model_files_missing` | environment | 「이 기계(원격이면 원격)의 HF 캐시에 영수증 파일이 없거나 해시가 다릅니다 — 그 기계에서 같은 revision 을 내려받은 뒤 같은 명령」 |
-| `generator_license_denied` | rights | 「생성 모델 라이선스가 학습 허용 목록 밖입니다 — config.local.yaml 에서 다른 생성 모델 이름을 고릅니다」 |
-| `judge_same_family` | config | 「판정 모델이 생성 모델과 같은 계열입니다 — config.local.yaml `rephrase.judge_model` 에 다른 계열 이름」 |
-| `audit_not_passed` | human | 「대량 생성은 감사를 통과한 뒤에만 돕니다 — `pmodel next` 가 가리키는 감사 단계를 먼저」 |
-| `audit_setup_changed` | human | 「감사한 파일럿과 생성 모델·프롬프트 판·검사기 판·파라미터가 다릅니다(동결 — `synth.run_guards.freeze_during_run`). 바꾼 설정으로 파일럿부터 다시 돌립니다」 |
-| `scope_undecided` | human | 「KCI 대량 범위가 정해지지 않았습니다(열린 결정 Q2-160) — 정해지면 config.local.yaml `rephrase.source_scope.kci`」 |
-| `engine_unavailable` | environment | 「vLLM 엔진을 띄우지 못했습니다(이미지·GPU) — 실행 기계의 vllm 환경을 확인(설치 절차는 구현 회차 문서) 뒤 같은 명령」 |
-| `sheet_stage_mismatch` | human | 「1단계 감사가 『더 봄』이 아닙니다 — 2단계 시트를 만들 까닭이 없습니다(`pmodel show <도구>_audit`)」 |
-| `judgments_incomplete` | human | 「판정 양식의 빈 칸이 N 개 남았습니다 — 양식을 채워 `pmodel label import` 를 다시」 |
+| `endpoint_not_declared` | config | 「이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints."<등록부 이름>"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령」 |
+| `endpoint_key_missing` | environment | 「인증 키 변수 <변수 이름> 이 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다」 |
+| `endpoint_unavailable` | environment | 「끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다 — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)」 |
+| `endpoint_auth_failed` | environment | 「끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령」 |
+| `endpoint_model_mismatch` | config | 「끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인」 |
+| `endpoint_no_tool_calls` | environment | 「끝점이 도구 호출을 돌려주지 않습니다(서버가 도구 호출 파서 없이 뜸) — 서버 기동 인자를 확인하거나, 대조 꼴로 돌리려면 config.local.yaml `synth.generation.harness: single_call`」 |
+| `thinking_not_off` | config | 「생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다 — 등록부 항목의 chat_template_kwargs 를 모델 카드·서버 틀에 맞게 고친 뒤 같은 명령」 |
+| `params_undecided` | human | 「사람이 정할 값이 비어 있습니다(<키> — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령」 |
+| `skill_version_not_bumped` | config | 「skill <이름> 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령」 |
+| `generator_license_denied` | rights | 「이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)」 |
+| `compare_setup_mismatch` | input | 「비교할 갈래끼리 <칸> 이 다릅니다 — 같은 표본·skill 판·검사기로 갈래를 다시 돌린 뒤 비교」 |
+| `audit_not_passed` · `audit_setup_changed` · `scope_undecided` · `sheet_stage_mismatch` · `judgments_incomplete` | | 판 1 문구 그대로(다음 회차 명령) |
 
-단위 하나의 엔진 오류·거절·검사 탈락은 **오류가 아니라 단위 상태**(§G3)입니다 — 실행은 실패하지 않음.
+판 1 의 `generator_receipt_mismatch`·`model_files_missing`·`judge_same_family`·`engine_unavailable` 은 지움. 단위 하나의 전송 오류·거절·검사 탈락은 **오류가 아니라 단위 상태**.
 
 ## 8. 표본 실행
 
-공통 §A3 — `--limit N` 은 조각 산출의 앞 N 조각(id 순). 표본 산출은 승격하지 않으므로 감사·대량의 입력이 되지 않음 — 그래서 **파일럿은 표본 실행이 아니라 `scope = pilot` 의 정식 실행**(감사의 입력이 되어야 하므로). 외삽 `rephrase.extrapolated_full` 은 고정 몫(엔진 적재 시간)을 뺀 비율 식(공통 §A3 판 2).
+공통 §A3 — `--limit N` 은 입력 조각의 앞 N(id 순). 표본 산출은 승격하지 않음 — 그래서 파일럿은 `scope = pilot` 의 정식 실행. 파일럿 0번 검사를 보려고 `--limit 4` 를 먼저(생성 공통 §G15.4). 외삽 `rephrase.extrapolated_full` 은 고정 몫(0번 검사·하네스 조립)을 뺀 비율 식.
 
-## 9. tool.toml 초안
+## 9. tool.toml 초안(판 2)
 
 ```toml
 [tool]
 name = "rephrase"
 version = "0.1.0"
-contract_version = 1
-determinism = "nondeterministic"     # 생성 엔진 — 바이트 같은 재생성은 목표 아님(D2-0266 ②). reuse 가 모든 요청을 덮으면 같은 content_id(GN-04)
+contract_version = 1                 # 첫 구현 판(문서 판 2 는 계약 문안의 판 — 구현 전이라 tool.toml 은 1 에서 시작)
+determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(GN-04)
 seeded = true
-image = "pmodel/vllm"
+image = "pmodel/gen-agent"
 entry = "pmodel_rephrase.cli:main"
 precheck = "pmodel_rephrase.checks:precheck"
 postcheck = "pmodel_rephrase.checks:postcheck"
 params_model = "pmodel_rephrase.params:RephraseParams"
-commands = ["generate", "sheet", "audit"]
+commands = ["generate", "sheet", "compare"]          # audit 는 다음 회차(S-G2 뒤) — 미리 넣지 않음
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "num_workers", "engine_batch"]
+cache_ignore = ["log_level", "num_workers"]
+
+[commands.generate]
+network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
+[commands.sheet]
+network = false
+[commands.compare]
+network = false
 
 [run]
 protocol = 1
 
 [source]
-include = ["tools/rephrase/src"]
+include = ["tools/rephrase/src", "tools/rephrase/skills"]   # skill 을 고치면 run_key 가 바뀜(생성 공통 §G6.5)
 
-[engines.vllm]
-image = "pmodel/vllm"
+[engines.openai_http]
+image = "pmodel/gen-agent"
 [engines.fake]
-image = "pmodel/data-cpu"
+image = "pmodel/gen-agent"
 
 [[consumes]]
 type = "source_chunks"
@@ -186,38 +210,41 @@ required = false          # 생산자(pbench) 안건 — 없으면 「닮음」 
 carries_rights = false
 
 [[consumes]]
-type = "model_receipt"
-role = "generator"
-commands = ["generate"]
-required = true
-carries_rights = false
-
-[[consumes]]
-type = "model_receipt"
-role = "judge"
-commands = ["generate"]
-required = true
-carries_rights = false
-
-[[consumes]]
 type = "generation_units"
 role = "reuse"
 commands = ["generate"]
-required = false
+required = false          # 같은 도구·같은 모델(precheck reuse.same_model)
 carries_rights = false
 
 [[consumes]]
 type = "gen_audit"
 role = "audit"
 commands = ["generate"]
-required = false          # scope = all 에서 precheck audit.passed 가 요구, pilot 에서 금지
+required = false          # scope = all 에서 precheck audit.passed 가 요구, pilot 에서 금지(다음 회차)
 carries_rights = false
 
-# sheet: 원천마다 고정 역할(선택) — 같은 타입 여럿을 한 역할로 받는 길은 spine 안건 S-G5
-# [[consumes]] type = "generation_units" role = "law" | "admrule" | "precedent" | "manual" | "textbook" | "kci"  (commands = ["sheet"], required = false)
-# [[consumes]] type = "synthetic_text_jsonl" role = "law_pieces" … (같은 여섯)
-# [[consumes]] type = "gen_audit" role = "prior" (commands = ["sheet", "audit"], required = false)
-# [[consumes]] type = "audit_sheet" role = "sheet" (commands = ["audit"]) · type = "audit_judgments" role = "judgments" (commands = ["audit"])
+[[consumes]]
+type = "generation_units"
+role = "arms"             # 산출 역할 units 와 이름이 겹치면 spine 이 parent 를 못 풂(prep cross 선례) — 소비 쪽을 arms 로
+commands = ["sheet", "compare"]
+required = true
+many = true               # sheet 는 한 갈래 하나(precheck sheet.one_arm), compare 는 갈래 여럿
+carries_rights = false
+
+[[consumes]]
+type = "synthetic_text_jsonl"
+role = "pieces"
+commands = ["sheet"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "gen_audit"
+role = "audits"
+commands = ["compare"]
+required = false
+many = true               # 다음 회차 — 사람 감사 정확도 칸
+carries_rights = false
 
 [[produces]]
 type = "synthetic_text_jsonl"
@@ -225,13 +252,12 @@ role = "pieces"
 commands = ["generate"]
 provenance_class = "synthetic"
 parents = [{ role = "chunks", from = "chunks", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false },
-           { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "generator", from = "generator", carries_rights = false },
-           { role = "judge", from = "judge", carries_rights = false }]
+           { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "reuse", from = "reuse", carries_rights = false }]
 postcheck = ["layout.documents_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id",
              "text.nfc", "text.nonempty", "metadata.render", "metadata.triage_if_present", "metadata.origin_if_present", "metadata.doc_role_enum",
              "metadata.source_identity", "dialect.md_v1_syntax",          # is_a text_jsonl 상속
-             "gen.fields", "gen.unit_lineage", "gen.no_held_out",
-             "rp.recheck", "rp.units_agree", "rephrase.ledger_closure", "rephrase.no_absolute_paths",
+             "gen.fields", "gen.unit_lineage", "gen.no_held_out", "gen.single_model", "gen.use_matches_scope",
+             "rp.recheck", "rp.quotes_recheck", "rp.units_agree", "rephrase.ledger_closure", "rephrase.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -240,8 +266,8 @@ role = "units"
 commands = ["generate"]
 provenance_class = "synthetic"
 parents = [{ role = "chunks", from = "chunks", carries_rights = true }]
-postcheck = ["units.fields", "units.header", "units.order_by_id", "units.covers_input", "rephrase.ledger_closure",
-             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve", "units.covers_input", "gen.no_secrets",
+             "calls.single_model", "rephrase.ledger_closure", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "audit_sheet"
@@ -251,68 +277,74 @@ provenance_class = "derived"
 postcheck = ["sheet.fields", "audit.frame_recompute", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
-type = "gen_audit"
-role = "audit"
-commands = ["audit"]
+type = "gen_compare"
+role = "report"
+commands = ["compare"]
 provenance_class = "derived"
-postcheck = ["audit.fields", "audit.verdict_recompute", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+postcheck = ["compare.fields", "compare.recompute", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
-items = ["params.outdated", "params.schema", "params.implemented", "params.style_allowed", "inputs.manifest", "inputs.not_sample",
-         "inputs.boundary_recheck", "inputs.chunks_lineage", "upstream.revoked", "rights.train_allowed",
-         "generator.receipt_matches", "generator.files_present", "generator.license_allowed", "judge.family_differs",
-         "scope.decided", "audit.passed", "audit.same_setup", "audit.forbidden_in_pilot", "reuse.same_tool", "engine.available",
-         "sheet.stage_matches", "judgments.complete", "output.dir_writable", "output.by_key"]
+items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.style_allowed", "inputs.manifest", "inputs.not_sample",
+         "inputs.boundary_recheck", "inputs.chunks_lineage", "upstream.revoked", "rights.train_allowed", "model.served",
+         "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches", "endpoint.think_off", "endpoint.tool_calls",
+         "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only", "env.no_tracing", "skills.present", "skills.version_bumped",
+         "generator.license_allowed", "scope.decided", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model",
+         "sheet.one_arm", "sheet.frame_decided", "compare.same_setup", "compare.pilot_only", "output.dir_writable", "output.by_key"]
+# audit.passed·audit.same_setup·pilot.fact_check_within·judgments.complete·sheet.stage_matches 는 scope all·audit 명령과 함께 다음 회차에 더함(미리 넣지 않음)
 
 [measures]
-names = ["rephrase.status", "rephrase.status_pct", "rephrase.checks", "rephrase.check_failed_pct", "rephrase.judge", "rephrase.diversity",
-         "rephrase.eval", "rephrase.held_out_overlap", "rephrase.held_out_overlap_total", "rephrase.requests", "rephrase.tokens",
-         "rephrase.gpu_seconds_per_accepted_mtok", "rephrase.by_family", "rephrase.ledger", "rephrase.audit_items", "rephrase.audit_errors",
-         "rephrase.audit_pass", "rephrase.calibration_sensitivity_synthetic", "rephrase.calibration_sensitivity_real",
-         "rephrase.calibration_sensitivity_min", "rephrase.calibration_false_alarm", "rephrase.reviewer_miss", "rephrase.next",
+names = ["rephrase.status", "rephrase.c1_pass_first", "rephrase.retry_recovery", "rephrase.c2_pass", "rephrase.accept_rate", "rephrase.reasons",
+         "rephrase.refusal_empty_rate", "rephrase.think_leak_rate", "rephrase.call_limit_rate", "rephrase.throughput", "rephrase.latency_ms",
+         "rephrase.calls_per_unit", "rephrase.self_check_calls", "rephrase.tokens", "rephrase.tokens_by_cell", "rephrase.calls",
+         "rephrase.judge_calls_per_unit", "rephrase.judge_probe", "rephrase.diversity", "rephrase.chunk_tokens", "rephrase.cleanup",
+         "rephrase.models_used", "rephrase.endpoint", "rephrase.rule_variant_c2_fail", "rephrase.checks", "rephrase.eval",
+         "rephrase.held_out_overlap", "rephrase.held_out_overlap_total", "rephrase.ledger",
+         "compare.rows", "compare.setup", "compare.diff",
          "rephrase.sample", "rephrase.extrapolated_full", "rephrase.wall_seconds", "rephrase.peak_rss_mb"]
 
-[errors]   # 공통 §A5 + §7 표
+[errors]   # 공통 §A5 + §7 표(다음 회차 몫 제외)
 
 [smoke]
 max_seconds = 60
 network = false            # engine = fake
 ```
 
-`[compat]`: 없음 — 판 1(앞 판이 없음). 옛 `synth` 산출물은 만든 적이 없음(㉠ `output/synth` 없음 — 2026-11-11 ls 로 확인할 것: 구현 회차).
+`[compat]`: 없음 — 첫 구현 판.
 
-## 10. 레시피 배선(초안 — recipe.yaml 에 이 회차에 넣지 않음)
+## 10. 레시피 배선(초안)
 
-단계 이름 `rephrase_pilot`(each_model: `rephrase.pilot_generators`) · `rephrase_sheet`·`rephrase_audit`·`rephrase_sheet2`·`rephrase_audit2` · `rephrase`(대량, 원천마다 run) · `rephrase_retry` — 운영자 순서는 생성 공통 §G12. `compute.external_gpu.stages` 에는 `rephrase_pilot`·`rephrase`·`rephrase_retry` 만(시트·감사는 이 기계). 게이트 초안은 §G10.
+파일럿 세로 한 줄 단계 `rephrase_pilot`(each_model `synth.generation.gen_models`, use generator — 두 갈래 병렬 `--jobs 2`) · `rephrase_pilot_sheet`(each_model) · `gen_pilot_compare`(이 도구의 `compare`, 두 도구 장부) — 텍스트는 생성 공통 §G15.3. `compute.network_stages` 에 `rephrase_pilot` 를 더함(대량 단계는 다음 회차). 판 1 의 `compute.external_gpu.stages` 문안은 폐기.
 
 ## 11. 수용 시험(RP — 번호는 구현 회차가 확정)
 
 | # | 시험 | 음성 대조 |
 |---|---|---|
-| RP-01 | 결정적 검사 다섯(숫자·경계어 짝·양태·극성·단서)이 fixture 원문·변종 쌍에서 기대대로 통과·실패 | 각 검사를 끈 대역 → 그 꼴의 망친 변종이 산출에 남아 `rp.recheck` 가 잡음 |
-| RP-02 | 법령 조각: `quoted_explain` 이 조문 문장을 하나 바꾸면 `rp.law_verbatim` 실패, 쉬운 말 문체는 법령에 배정되지 않음 | 공백만 다른 인용은 통과(정규화) |
-| RP-03 | **생략**: 조각 셋 중 하나가 엔진 오류(fake 엔진 손잡이) → 실행은 completed, 그 조각은 `gen_failed`, 나머지 둘의 변종은 산출에 있음, 장부 보존식 성립 | 실패 조각 하나로 실행 전체를 실패시키는 대역 → 시험이 잡음 |
-| RP-04 | `check_failed` 는 다시 요청하지 않고 `refused` 는 `max_attempts` 까지 다음 시드로 다시 요청 | 탈락을 다시 뽑는 대역 → 요청 수가 늘어 잡힘 |
-| RP-05 | 보존 단위 조각 → `skipped(held_out)`, `held_out_overlap_total = 0`; 차단목록 열쇠와 같은 변종 → `eval_match` 로 버림 | 보존 단위 대조를 끈 대역 → `gen.no_held_out` postcheck 실패 |
+| RP-01 | 결정적 검사 다섯(숫자·경계어 짝·양태·극성·단서)이 fixture 쌍에서 기대대로 | 각 검사를 끈 대역 → 망친 변종이 남아 `rp.recheck` 가 잡음 |
+| RP-02 | 법령: `quoted_explain` 이 조문 문장을 바꾸면 `rp.law_verbatim` 실패, 쉬운 말은 법령에 배정 안 됨 | 공백만 다른 인용은 통과 |
+| RP-03 | **생략**: 조각 셋 중 하나가 전송 실패(fake 손잡이) → 실행 completed, 그 조각 `gen_failed{transport}`, 나머지 변종은 산출에 있음, 장부 보존식 | 실패 조각 하나로 실행 전체를 실패시키는 대역 |
+| RP-04 | 상태 기계(생성 공통 GN-06)를 rephrase 단위로 — 거절 → 재시도 1회 → 통과 → C2; C2 탈락 → 재시도 없음 | 판 1 처럼 「검사 탈락은 재시도 없음」 대역 → 재시도 0 이라 잡힘 |
+| RP-05 | 보존 단위 → `skipped(held_out)`, `held_out_overlap_total = 0`; 차단목록 열쇠와 같은 변종 → `rp.eval_match` | 보존 단위 대조를 끈 대역 → `gen.no_held_out` 실패 |
 | RP-06 | 물음 이끔 문체 → `param_value_not_implemented` | — |
-| RP-07 | 판정 모델 계열 = 생성 계열 → `judge_same_family` | — |
-| RP-08 | 2단계 판정식: 오류 0/200 → 1, 5/200 → 0, 2/200 → null, 2단계 누적 4/500 → 1, 5/500 → 0 | 점추정(≤4/200 통과) 대역 → 2/200 에서 1 을 내 잡힘 |
-| RP-09 | 대량 실행이 감사의 생성 모델·프롬프트·검사기 판과 다르면 `audit_setup_changed` | — |
-| RP-10 | 공용 사본(`factcheck.py`·`gencore.py`) 바이트 같음(qagen 사본과) | 한 줄 바꾼 사본 → 실패 |
+| RP-07 | 판정 에이전트 구조 출력이 pass 여도 인용이 원문에 없으면 탈락 · 이유 코드가 닫힌 목록 밖이면 `c2.parse` | 인용 재대조를 끈 대역 |
+| RP-08 | skill 고르기: (법령, quoted_explain) → `rp-base`+`rp-src-law`+`rp-law-quoted-explain` 순서, 판정 skill 은 `rj-base`+`rj-src-law`+`rj-law-verbatim` · skill 본문만 바꾸고 version 그대로 → `skill_version_not_bumped` | — |
+| RP-09 | `compare`: 두 갈래 fixture 장부 → 표 열이 §G15.7 대로, Solar 갈래 라이선스 칸 「허용 목록 밖 — 파일럿 측정용」 | skill 판이 다른 장부 → `compare_setup_mismatch` |
+| RP-10 | 공용 사본(`factcheck.py`·`gencore.py`) 바이트 같음 | 한 줄 바꾼 사본 → 실패 |
 
-공통 시험(GN — 두 도구 같은 꼴, 생성 공통 §G): GN-01 요청 열쇠에 검사기 판이 들지 않음(검사 기준만 바꾼 재실행이 `requests.generated = 0`) · GN-02 재개(샤드 중간에 죽인 뒤 같은 명령 → 끝난 샤드 재요청 0) · GN-03 레코드마다 생성 모델 계열·판·프롬프트 판·시드 · GN-04 `reuse` 가 모든 요청을 덮으면 같은 content_id · GN-05 `ngram_index` 없음 → `eval.index = null`, 「닮음」 measure null(0 아님).
+공통 시험 GN-01~15(생성 공통 §G14).
 
 ## 12. 선행 연구 비교
 
-가장 가까운 것: WRAP(문체 지정 재서술 + 원문 혼합)·Nemotron-CC(완전한 줄 단위 조각·후처리·「검증하지 않았다」고 명시)·MGA(장르 × 독자 다양화, LLM 심사 3점 이상 통과)·Active Reading(재서술 단독은 빨리 정체). 같은 점: 조각 단위 생성·문체 × 독자 배정·원문과 섞음. 다른 점: **결정적 사실 보존 검사(숫자·법률 경계어·양태·극성·단서) + 다른 계열 양방향 함의 표본 + 실제 오류를 넣은 검사기 보정 + 2단계 감사 판정식 + 출력 쪽 오염 대조 + 법령 문언 고정** — 선행 대규모 재서술은 사실 보존을 거의 검사하지 않음(조사 발견 셋 ②). 문턱 값은 「선행 연구 없음 — 우리가 처음 정하는 값」.
+판 1 그대로(WRAP·Nemotron-CC·MGA·Active Reading — 선행 대규모 재서술은 사실 보존을 거의 검사하지 않음). 판 2 에서 더한 다른 점: 생성·판정 모두 **같은 모델의 에이전트**이되 판정은 새 대화·작성자 가림·근거 인용을 코드가 재대조·망침 표본으로 판정 감도를 갈래마다 잼(자기 판정 보완 — 하네스 조사 §2.9). 같은 모델 판정의 치우침 크기를 우리 과제에서 잰 선행 연구는 없음 — 사람 감사가 처음 재는 값.
 
-## 13. 구현 지시(tool-builder — 다음 회차)
+## 13. 구현 지시(tool-builder — 파일럿 세로 한 줄 회차)
 
-- 자리 `tools/rephrase/`, 이미지 vllm(검사·감사 명령은 엔진 없이 돎). 공용 사본 정본 `factcheck.py`·`gencore.py` 를 여기 둠(§G1).
-- **v1 선독(D2-0054)**: `dsm/pipeline/stages/s03_augment/_s03lib/serving.py`(엔진 추상화 — 셋을 한 인터페이스로: 가져올 생각), `promptbuild.py`(PT 프롬프트 뼈대 — 문체 지정 없던 것은 버림), `metrics.py`(자를 손 계산과 대조하는 자기 시험 — 가져옴), `shards.py`(카나리아 — 실행 중 알림, S-G3 와 맞대), `qarecheck.py`(검사를 생성 지문에서 떼어 둔 교훈 — §G4). 코드는 import 하지 않고 고쳐서 복사.
+- 자리 `tools/rephrase/`, 이미지 `pmodel/gen-agent`(`containers/gen-agent` 잠금 판 — 생성 공통 §G6.4). 공용 사본 정본 `factcheck.py`·`gencore.py` 를 여기 둠. skill 첫 판(`version: 1`)은 판 1 의 지시문 원칙(「뜻·용어 보존 엄격」 — MGA)과 문체·독자 정의로 지음.
+- **v1 선독(D2-0054)**: `dsm/pipeline/stages/s03_augment/_s03lib/serving.py`(원격 엔진 — 모든 모델에 `enable_thinking: False` 만 넣었음 → 판 2 는 등록부 kwargs 로), `promptbuild.py`, `metrics.py`, `shards.py`, `qarecheck.py`. 코드는 import 하지 않고 고쳐서 복사.
+- deepagents API 는 고정 판(0.7.32) 소스로 확인 — 하네스 조사 §2.1 은 0.7.35 기준.
 
-## 대기 안건(다음 판 — 계약 미작성)
+## 대기 안건(다음 판)
 
-- 조각 상한 토큰(D2-0438 ②)·법령 규칙 : 모델 비율·원천 갈래별 온도·독자 목록 — 원격 파일럿 뒤(설계 범위, config 제안 값 갱신).
-- 다양성 하한(`synth.rephrase.diversity_min_median`) — 파일럿 분포 뒤 사람.
-- `synth.rephrase.styles` 의 `question_led` 지움(D2-0268 ①) — 배선 회차(config 값 + 시험 기준선).
+- 조각 상한 토큰·법령 규칙 : 모델 비율·샘플링·독자 목록·`rp.length_ratio` 구간·생각 샘 상수 — 파일럿 뒤(설계 범위).
+- 다양성 하한 — 파일럿 분포 뒤 사람.
+- `synth.rephrase.styles` 의 `question_led` 지움 — 배선 회차.
+- 대량 생성·`_retry`·`audit`·감사 게이트·`pilot.fact_check_within` — 다음 회차.

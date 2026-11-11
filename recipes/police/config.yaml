@@ -63,6 +63,8 @@ compute:
                                #   장비(gpus·gpu_memory_gb)는 과제에 따라 바뀌므로, 학습 가능 여부는 후보 관문(screen)이 그때의 이 값으로 이 식을 계산해 판단)
   offline: true                # 실행 중 네트워크 차단(수집·모델 내려받기 단계만 예외). 추천 true. 근거 D2-0034·0043
   network_stages: [collect, fetch_models]   # 네트워크를 허용하는 단계
+                               #   【제안 2026-11-12, 주석만 — 생성 도구 계약 판 2(docs/design/generation-common.md §G5.4·§G15.3), 사람 결정 D2-0441 ②】 생성 파일럿 단계를 더함:
+                               #   [collect, fetch_models, rephrase_pilot, qagen_pilot] — 닿는 곳은 끝점 하나(도구 precheck network.endpoint_only). 대량 단계(rephrase·qagen·*_retry)는 다음 회차. 배선 회차가 단계와 함께 실값으로
   extrapolation_alert_factor: 2.0   # 파일럿(표본 실행)에서 외삽한 소요 시간·최대 메모리보다 전체 실행이 이 배수를 넘으면 알림(막지 않음 — 멈출지는 운영자).
                                #   추천 2.0: 설계 원칙 10 의 「예상의 2배를 넘으면 멈추고 원인을 본다」(사람 지시 D2-0093). 대안 1.5(더 일찍 알림 — 작은 변동에도 울림) · 3.0(덜 울림 — 큰 이탈만).
                                #   읽는 곳: spine 실행기(docs/tools/spine.md §5.4 「표본 실행」) — 이 키를 읽음
@@ -385,6 +387,28 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: 30
       family: qwen
       instruct_pair: null
+    # ── 제안(2026-11-12, 주석만 — 생성 도구 계약 판 2 docs/design/generation-common.md §G5·§G6.3, 사람 결정 D2-0441·D2-0442). 원격 끝점으로 부르는 생성 모델 둘.
+    #    끝점 = pmodel.toml [endpoints."<이 이름>"](기계 값 — url·key_env·model·max_len). 가중치를 받지 않으므로 ckpt 반입 사슬·후보 목록에 넣지 않음(ckpt 의 등록부 항목 검사는 chat_template_kwargs 를 모름).
+    #    chat_template_kwargs = 모든 요청의 extra_body.chat_template_kwargs 로 그대로 보냄(생각 끄기 — 근거 docs/research/2026-11-12_deepagents-generation-harness.md §2.8).
+    #    revision = 사람이 확인한 서빙 판(끝점으로는 검증 못 함 — 모르면 null, 레코드에 revision_verified false). 실키 이동은 배선 회차(cf1 시험·test_p1_close_te.py 갱신과 함께)
+    # qwen3-5-122b-a10b:
+    #   repo: Qwen/Qwen3.5-122B-A10B
+    #   revision: null             # 하네스 조사 §2.7 의 HF rev 를 사람이 서버 판과 대조해 적음
+    #   kind: instruct
+    #   params_b: 122
+    #   family: qwen
+    #   license: Apache-2.0        # 학습 허용 목록 안(D2-0388) — 하네스 조사 §2.7(LICENSE 원문, 출력 조건 없음)
+    #   thinking: {default: "on", off_method: template_kwarg, off_value: enable_thinking}
+    #   chat_template_kwargs: {enable_thinking: false}
+    # solar-open-100b:
+    #   repo: upstage/Solar-Open-100B
+    #   revision: null
+    #   kind: instruct
+    #   params_b: 102.6            # 카드 값(전체, MoE 활성 12B) — 정보용
+    #   family: solar
+    #   license: LicenseRef-upstage-solar-license   # 「Upstage Solar License」 — 학습 허용 목록 밖(§4(e) 이름·표기 의무). 파일럿은 막지 않고 대량·mix 로 넘기지 않음(열린 결정 Q2-161)
+    #   thinking: {default: "on", off_method: template_kwarg, off_value: enable_thinking}
+    #   chat_template_kwargs: {enable_thinking: false, reasoning_effort: minimal, default_system_prompt: false}   # HF 틀은 reasoning_effort 만 읽고 날짜를 시스템 프롬프트에 넣음 — 셋 다 보냄
     # ── 배선 시험용(세로 한 줄 — 게시판 27번, D2-0177). [배선용 tiny 값 — 사람 결정 값 아님] 학습 후보·비교 대상이 아니고 품질 주장도 없음 ──
     tiny-wiring:       # 무작위 초기화 작은 모델 — 타입·계보·권리·재현성 배선만 확인(docs/tools/ckpt.md §3). 가중치를 내려받지 않음
       repo: null       # 가중치 없음(무작위 초기화)

@@ -160,6 +160,8 @@
 | `bench.fewshot.polarity` | `5` |
 | `bench.fewshot.register_ids` | `true` |
 | `bench.fewshot.seed` | `0` |
+| `bench.fewshot.sensitivity_seeds.seed_a` | `1` |
+| `bench.fewshot.sensitivity_seeds.seed_b` | `2` |
 | `bench.mcq_position` | `"balanced_cyclic"` |
 | `bench.mcq_scoring.judge_same_family` | `"letter_likelihood"` |
 | `bench.mcq_scoring.judge_vs_instruct` | `"generate_parse"` |

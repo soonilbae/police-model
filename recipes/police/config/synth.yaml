@@ -70,12 +70,38 @@ synth:
 
   # ══ 제안(2026-11-11, 생성 도구 계약 판 1 — docs/design/generation-common.md) ══ ★ 주석만 — 읽는 도구 없음(chunk·rephrase·qagen 미구현).
   #   실키로 옮기는 것은 구현·배선 회차(그때 packages/pmodel-testing/tests/test_p1_close_te.py 의 선언 집합도 함께 — test-engineer). 사람 값은 열린 결정 번호를 붙임.
+  # ── 판 2 제안(2026-11-12 — docs/design/generation-common.md 판 2, 사람 결정 D2-0441·D2-0442·사람 지시 2026-11-12). 판 1 의 max_attempts 는 지움(C1 탈락분 재시도 1회가 사람 결정 — 상수) ──
   # generation:
-  #   max_attempts: 2          # 생성 실패·거절·빈 양식만 다음 시드로 다시 요청하는 최대 시도 수(검사 탈락은 다시 안 함 — §G3). 추천 2: 엔진 일시 오류·우연한 거절을 한 번 건짐, 3 이상은 비용만. 설계 범위(사람 값 아님)
+  #   gen_models: [solar-open-100b, qwen3-5-122b-a10b]   # 파일럿 모델 갈래(each_model 목록 — 등록부 base_model.models 이름, 끝점 = pmodel.toml [endpoints."<이름>"]). 두 갈래를 같은 표본·같은 skill 판·같은 검사로 병렬(사람 지시 2026-11-12, D2-0441 ①·D2-0442 ②)
+  #   bulk_model: null           # 대량 생성 모델(이름 하나) — 파일럿 비교표를 본 뒤 사람이 고름. 열린 결정 Q2-155(하나/둘)·Q2-161(허용 목록 밖 라이선스 모델 사용 여부)
+  #   seed: 0                    # 배정·표본·호출 시드의 바탕(배선 값 — 사람 값 아님)
+  #   harness: agent             # 생성 칸 꼴: agent(deepagents 최소 꼴 — D2-0441 ③) | single_call(대조 꼴 — 다음 회차 비교 갈래). 판정 칸은 언제나 에이전트(사람 지시 2026-11-12)
+  #   agent_max_model_calls: null   # 생성 칸 attempt 하나의 모델 호출 상한. 열린 결정 Q2-162 ①(조율자 제안 3). null 이면 파일럿 precheck 거부
+  #   judge_max_model_calls: null   # 2차 판정 에이전트의 모델 호출 상한. 열린 결정 Q2-162 ②(제안 4 — 원문 다시 보기·인용 확인 두 번·최종 답). 넘으면 판정 미완 = 탈락
+  #   self_check_tool: null      # 생성 에이전트에 결정적 검사기 도구(check_draft·check_question)를 줄지 — true | false. 열린 결정 Q2-162 ③(추천 true — 바깥 재시도 1회는 그대로)
+  #   http_retries: 3            # 전송 오류(연결·시간 초과·429·5xx)에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초). 재시도(attempt)로 세지 않음. 설계 범위
+  #   abort_after_consecutive_failures: 20   # 연속 전송 실패가 이만큼이면 run 을 멈춤(끝점이 내려감 — 같은 명령으로 이어 함). 설계 범위
+  #   judge_probes: 64           # 갈래마다 2차 판정 감도를 재는 망친 표본 수(사실 하나 바꾼 후보를 같은 판정 에이전트로 — 감도 0.9 근처에서 ±약 7%p). 설계 범위
+  #   sampling:                  # 생성 칸 샘플링(모델마다 — 시작 값은 모델 카드 권장, 파일럿이 고침: 설계 범위. 판정·왕복은 계약 상수 temperature 0). 근거 docs/research/2026-11-12_deepagents-generation-harness.md §2.8
+  #     qwen3-5-122b-a10b: {temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 0.0, max_tokens_ratio: 2.0}   # 카드 권장 presence_penalty 1.5 는 언어 섞임 경고가 있어 0 에서 시작
+  #     solar-open-100b: {temperature: 0.8, top_p: 0.95, top_k: 50, presence_penalty: 0.0, max_tokens_ratio: 2.0}
+  #   pilot:                     # 파일럿 층화 표본(chunk sample — generation-common §G2.3·§G15.2). 판 1 의 rephrase/qagen.pilot.chunks_per_source(1000)를 대체
+  #     strata:                  # 원천 갈래 → 정제 run 이름(조각의 metadata.source 로 맞춤)
+  #       law: [law]
+  #       admrule: [admrul, admrul_hwp_md]
+  #       precedent: [precedent]
+  #       manual: [police_manual_md]
+  #       textbook: [police_textbook_md, police_investigation_textbook_md]
+  #       kci: [kci_md]
+  #     police_ministries: [경찰청, 해양경찰청]   # 법령·행정규칙 층은 원천 필드 소관부처명이 이 안인 문서만(D2-0129 「경찰 소관」 — 원천 문자열 그대로. convert.yaml 표본 축과 같은 값이지만 쓰임이 달라 따로 — 해양경찰청 포함은 조율자 확인 항목)
+  #     chunks_per_stratum: 64   # 층마다 조각 수(6층 × 64 = 384 — 갈래 통과율 ±5%p, 층별 ±12%p, 감사 1단계 200 을 채율 ≥ 52% 에서 채움). 설계 범위
+  #     confirm_share: 0.5       # skill 확인 셋 몫(나머지 = 최적화 셋 — 하네스 조사 §2.4). 설계 범위
+  #     scope_value: pilot       # 레시피에 리터럴 자리가 없어 scope 파라미터를 이 키로 배선(값 고정)
+  #   skill_rounds_max: null     # skill·도구를 파일럿에서 고치는 회차 상한. 열린 결정 Q2-163(추천 2 — 채택 = 확인 셋 짝 비교에서 2차 통과율이 오르고 사람 감사 정밀도가 떨어지지 않음)
   #   alert_max_pct:            # 대량 생성의 실패 몫 알림 상한(%) — 넘으면 알림만(막지 않음, D2-0437 ⑦). 열린 결정 Q2-153(값 미정 — 추천 아래)
   #     gen_failed: null        #   추천 2 — 엔진 결함 몫이라 낮아야
   #     refused_empty: null     #   추천 3 — v1 거절·빈 양식 97% 사고 대비
-  #     check_failed: null      #   추천: 다르게쓰기 = fact_check_fail_max_pct 와 같은 값(따로 두지 않음), 문답 = 첫 판 기록만(역검색·왕복으로 탈락이 큼 — PAQ 통과 18~24%)
+  #     check_failed: null      #   추천: 다르게쓰기 = fact_check_fail_max_pct 와 같은 값(따로 두지 않음), 문답 = 첫 판 기록만(역검색·왕복으로 탈락이 큼 — PAQ 통과 18~24%). 판 2: 거절·빈 양식은 C1 탈락 이유로 내려갔지만 알림 선은 이유별로 그대로 셈
   # answer_audit:              # (위 기존 절에 더할 키 넷 — 사람 결정 D2-0437 ② 의 값, 2% 기준 유지)
   #   stage1_pass_max_errors: 0    # 1단계 200 건 중 오류 이 값 이하면 통과
   #   stage1_fail_min_errors: 5    # 1단계에서 오류 이 값 이상이면 불통과
