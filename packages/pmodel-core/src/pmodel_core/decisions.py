@@ -117,6 +117,11 @@ def load(recipe_dir: Path) -> list[Decision]:
     return [Decision(**r) for _, r in rows]
 
 
+def superseded(ds: list[Decision] | None) -> set[str]:
+    """다른 결정의 supersedes 로 대체된 결정 번호 — 현행 결정 = 이 집합에 없는 것(봉인 열기의 「함께 열기」 번호 대조가 씀)."""
+    return {s for d in ds or () for s in ([d.supersedes] if isinstance(d.supersedes, str) else d.supersedes or [])}
+
+
 def get(recipe_dir: Path, decision_id: str) -> Decision:
     if hit := [d for d in load(recipe_dir) if d.id == decision_id]:
         return hit[0]

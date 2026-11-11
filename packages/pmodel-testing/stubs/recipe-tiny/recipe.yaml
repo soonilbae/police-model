@@ -43,7 +43,8 @@ stages:
   pilot:
     tool: stub-b
     command: evaluate
-    opens_sealed: gate_once
+    kind: report
+    opens_sealed: final_aux
     runs:
       - id: gate
         enabled_by: stub.enabled

@@ -115,7 +115,8 @@ def test_same_run_key_completed_is_one_path(made):
     )
     assert _access(made, "token_used") == []
     st = _stage(made, "pilot")
-    assert st["ko"].startswith("끝남"), st  # 끝난 것은 끝남 — 다시 돌리려 할 때만 한 길
+    # 끝난 것은 끝남(막는 게이트가 없는 report 단계라 산출물은 사람 승인 대기 = 결정 대기) — 다시 돌리려 할 때만 한 길
+    assert st["ko"].startswith(("끝남", "결정 대기")), st
     from pmodel_core import retire
 
     d = smoke.only_artifact(made, "stub-b", "results-gate")
@@ -139,7 +140,7 @@ def _write_grant(root: Path, *, run_key: str, suite: str, decision_id: str) -> P
     p.write_text(
         json.dumps(
             {
-                "tier": "gate_once",
+                "tier": "final_aux",
                 "suite_content_ids": [suite],
                 "decision_id": decision_id,
                 "stage": "pilot",
@@ -426,23 +427,27 @@ def test_revoke_bad_target_is_input_invalid(tmp_path):
 def test_tty_bracket_default_accepted_by_enter(made):
     from test_p0_d2_0145 import _decisions, tty_run
 
+    held = open_decision(
+        made, "report"
+    )  # final_aux 는 함께 여는 final_heldout 열기 결정이 먼저(D2-0428)
     r = smoke.pmodel(made, "run", "pilot", "--json")
     assert r.rc == 1 and "sealed_decision_missing" in r.codes, str(r)
     items = smoke.pmodel(made, "decide", "--json").doc["result"]["items"]
     num = next(
         k for k, i in enumerate(items, 1) if i["kind"] == "sealed" and i.get("stage") == "pilot"
     )  # 화면 번호 = 목록 순서
-    frozen = smoke.frozen_decision(made)
     rc, out = tty_run(
         made, ["decide"], [f"{num}\n".encode(), b"open\n", b"\n", "근거\n".encode(), b"tester\n"]
     )
     print("TTY decide(기본값 Enter):", rc, out.strip().splitlines()[-3:])
-    assert f"[{frozen}]" in out, (
-        "사전 등록 번호 질문에 기본값(그 단계 frozen_decision)이 대괄호로 보이지 않음"
+    assert f"[{held}]" in out, (
+        "앞선 번호 질문에 기본값(함께 여는 final_heldout 열기 결정 번호)이 대괄호로 보이지 않음"
     )
     assert rc == 0, out[-1500:]
-    opened = [d for d in _decisions(made) if d["kind"] == "open_sealed"]
-    assert len(opened) == 1 and opened[0]["refs"]["preregistration"] == frozen, opened
+    opened = [
+        d for d in _decisions(made) if d["kind"] == "open_sealed" and d["refs"]["stage"] == "pilot"
+    ]
+    assert len(opened) == 1 and opened[0]["refs"]["preregistration"] == held, opened
 
 
 # ── 3회차 ① 깨진 봉인 토큰 파일 = run_record_invalid(끝 2·그 파일, traceback 없음) ──────────

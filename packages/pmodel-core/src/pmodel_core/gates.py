@@ -235,19 +235,6 @@ def covers(d: Decision, gate_id: str, version: str) -> bool:
                                         or (r.get("gates") or {}).get(gate_id) == version)
 
 
-def opening_gates(gates: GateSet, stage: str, config: Mapping) -> list[Gate]:
-    """봉인 열기의 사전 등록 번호가 가리키는 게이트 — 그 단계의 켜진 막는 고정 게이트(decide 와 issue 가 같이 씀)."""
-    return [g for g in active_for(gates, stage, config=config) if g.blocking and g.frozen]
-
-
-def opening_ok(pre: str | None, fixed: list[Gate], decisions: list[Decision] | None, config: Mapping) -> bool:
-    """봉인 열기의 사전 등록 번호 조건 **하나**(decide 가 받을 때·issue 가 열 때 같음): `pre` 가 장부의 gate_change 결정이고,
-    그 단계 고정 게이트(비지 않음) 모두의 frozen_decision 이 그 번호이며, 그 결정이 게이트마다 고정한 판을 덮음."""
-    hit = next((d for d in decisions or () if d.id == pre), None)
-    return bool(fixed) and hit is not None and {g.spec["frozen_decision"] for g in fixed} == {pre} \
-        and all(covers(hit, g.id, g.spec["frozen_version"]) for g in fixed)
-
-
 def frozen_problems(gates: GateSet, *, config: Mapping, decisions: list[Decision] | None) -> list[Problem]:
     """고정 게이트: 지금 판 = frozen_version, frozen_decision = 그 판의 gate_change 결정. 장부를 못 읽으면(None) 없다(v1)."""
     out = []

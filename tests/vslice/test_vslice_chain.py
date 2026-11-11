@@ -460,8 +460,8 @@ def test_vl_07_gpu_tools_reproducible(ch, tmp_path) -> None:
 
 @pytest.mark.slow
 def test_vl_08_sealed_not_opened(ch, tmp_path) -> None:
-    """VL-08: 레시피 블록에 opens_sealed 없음, pbench tiers 에 gate_once → param_value_not_implemented,
-    gate_once 묶음을 토큰 없이 eval → sealed_access_denied(끝 2, manifest 없음). 음성 대조는 EV-03(skip_access)."""
+    """VL-08: 레시피 블록에 opens_sealed 없음, pbench tiers 에 final_aux → param_value_not_implemented,
+    final_aux 묶음을 토큰 없이 eval → sealed_access_denied(끝 2, manifest 없음). 음성 대조는 EV-03(skip_access)."""
     block = (
         (REPO / "recipes" / "police" / "recipe.yaml")
         .read_text(encoding="utf-8")
@@ -471,7 +471,7 @@ def test_vl_08_sealed_not_opened(ch, tmp_path) -> None:
     r = V.run_tool(
         "pbench",
         "holdout",
-        ch.holdout_params(tiers=["easy", "gate_once"]),
+        ch.holdout_params(tiers=["easy", "final_aux"]),
         out=ch.out,
         outputs={"suite_easy": "vl08-e", "suite_main": "vl08-m", "blocklist": "vl08-b"},
         run_id="vl08",
@@ -480,15 +480,15 @@ def test_vl_08_sealed_not_opened(ch, tmp_path) -> None:
     V.require("eval")
 
     def seal(p: Path) -> None:
-        (p / "access.json").write_text(json.dumps({"tier": "gate_once"}), encoding="utf-8")
+        (p / "access.json").write_text(json.dumps({"tier": "final_aux"}), encoding="utf-8")
         sj = V.read_json(p / "suite.json")
-        sj["tier"] = "gate_once"
+        sj["tier"] = "final_aux"
         (p / "suite.json").write_text(
             json.dumps(sj, ensure_ascii=False, sort_keys=True), encoding="utf-8"
         )
 
     ch = ch.fork(tmp_path / "neg")  # 음성 대조는 별도 출력 루트에서만
-    sealed = V.recommit(ch.holdout().need("suite_main"), seal, name="vl08-gate-once", out=ch.out)
+    sealed = V.recommit(ch.holdout().need("suite_main"), seal, name="vl08-final-aux", out=ch.out)
     e = V.run_tool(
         "eval",
         "evaluate",

@@ -634,35 +634,6 @@ def _freeze(tmp_path: Path, rd: Path, *, one_decision: bool):
     return fz, fd
 
 
-def _issue_kw(tmp_path: Path, rd: Path, fz: G.GateSet, pre: str):
-    out, run_dir = tmp_path / "out", tmp_path / "out/_runs/pilot/gate"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    op = D.record(
-        rd,
-        kind="open_sealed",
-        decision="연다",
-        evidence="e",
-        approved_by="p",
-        refs={
-            "tier": "gate_once",
-            "stage": "pilot",
-            "eval_suites": [SUITE],
-            "preregistration": pre,
-        },
-    )
-    return out, {
-        "tier": "gate_once",
-        "suite_content_ids": [SUITE],
-        "decision_id": op.id,
-        "stage": "pilot",
-        "run_key": "k1",
-        "opens_sealed": "gate_once",
-        "gates": fz,
-        "config": CFG,
-        "run_dir": run_dir,
-    }
-
-
 def test_gate_change_list_form_validated(tmp_path):
     ok = D.record(
         tmp_path,
@@ -716,58 +687,14 @@ def test_covers_both_forms():
     assert not G.covers(SimpleNamespace(kind="approve", refs=many.refs), "a.y", "v2")
 
 
-def test_two_frozen_gates_open_with_one_list_decision(tmp_path):
+def test_two_frozen_gates_covered_by_one_list_decision(tmp_path):
+    """목록 결정 하나가 같은 단계의 고정 게이트 둘을 모두 덮음(봉인 열기와는 무관 — D2-0428 로 열기는 frozen 게이트를 보지 않음)."""
     rd = tmp_path / "recipe"
-    fz, fd = _freeze(tmp_path, rd, one_decision=True)
-    pre = fd["pilot.acc"]
-    assert (
-        G.frozen_problems(fz, config=CFG, decisions=D.load(rd)) == []
-    )  # 목록 결정이 두 게이트를 모두 덮음
-    fixed = G.opening_gates(fz, "pilot", CFG)
-    assert [g.id for g in fixed] == ["pilot.acc", "pilot.lo"] and G.opening_ok(
-        pre, fixed, D.load(rd), CFG
-    )
-    out, kw = _issue_kw(tmp_path, rd, fz, pre)
-    assert S.issue(out, rd, **kw)  # 토큰이 나옴 — 전에는 게이트가 둘이면 어떤 번호로도 열 수 없었음
-
-
-def test_two_frozen_gates_with_separate_decisions_cannot_open(tmp_path):
-    """옛 결함의 재현: 게이트마다 따로 고정한 결정 둘 — 사전 등록 번호가 하나일 수 없으므로 어느 번호로도 열리지 않는다(둘 다 거부)."""
-    rd = tmp_path / "recipe"
-    fz, fd = _freeze(tmp_path, rd, one_decision=False)
-    fixed = G.opening_gates(fz, "pilot", CFG)
-    for pre in fd.values():
-        assert not G.opening_ok(pre, fixed, D.load(rd), CFG)
-        out, kw = _issue_kw(tmp_path, rd, fz, pre)
-        with pytest.raises(S.SealedRefused) as e:
-            S.issue(out, rd, **kw)
-        assert [p.code for p in e.value.problems] == ["decision_invalid"]
-
-
-def test_opening_ok_conditions():
-    def mk(i, kind="gate_change", **refs):
-        return SimpleNamespace(id=i, kind=kind, refs=refs)
-
-    def g(gid, fd, fv="v"):
-        return SimpleNamespace(id=gid, spec={"frozen_decision": fd, "frozen_version": fv})
-
-    ds = [
-        mk("R-1", gates={"a": "v", "b": "v"}),
-        mk("R-2", gate_id="a", gate_version="v"),
-        mk("R-3", "approve", content_id="c"),
-    ]
-    assert G.opening_ok("R-1", [g("a", "R-1"), g("b", "R-1")], ds, {})
-    assert not G.opening_ok("R-1", [], ds, {})  # 고정 게이트 없음
-    assert not G.opening_ok(None, [g("a", "R-1")], ds, {})  # 번호 없음
-    assert not G.opening_ok("R-9", [g("a", "R-9")], ds, {})  # 장부에 없음
-    assert not G.opening_ok("R-3", [g("a", "R-3")], ds, {})  # gate_change 가 아님
-    assert not G.opening_ok("R-1", [g("a", "R-1"), g("b", "R-2")], ds, {})  # 게이트마다 번호가 다름
-    assert not G.opening_ok(
-        "R-1", [g("a", "R-1"), g("b", "R-1", "v9")], ds, {}
-    )  # 결정이 그 판을 덮지 않음
-    assert not G.opening_ok(
-        "R-2", [g("a", "R-2"), g("b", "R-2")], ds, {}
-    )  # 결정 하나가 게이트 하나만 덮음
+    fz, _ = _freeze(tmp_path, rd, one_decision=True)
+    assert G.frozen_problems(fz, config=CFG, decisions=D.load(rd)) == []
+    assert not hasattr(G, "opening_ok") and not hasattr(
+        G, "opening_gates"
+    )  # 삭제(spine.md §5.22 ④)
 
 
 def _bundle_for_decide(tmp_path: Path, fz: G.GateSet, rd: Path):
@@ -777,10 +704,24 @@ def _bundle_for_decide(tmp_path: Path, fz: G.GateSet, rd: Path):
 
 
 def test_decide_and_issue_share_one_condition(tmp_path, monkeypatch):
-    """같은 장부·같은 게이트에서 decide 가 받는 번호 = issue 가 여는 번호(전에는 decide 는 둘 중 아무 번호나 받음)."""
-    rd = tmp_path / "recipe"
-    fz, fd = _freeze(tmp_path, rd, one_decision=False)  # 따로 고정 — 어느 번호도 안 됨
-    bundle = _bundle_for_decide(tmp_path, fz, rd)
+    """final_aux 열기의 앞선 번호 — decide 가 받는 번호 = issue 가 여는 번호(같은 함수 sealed.aux_prereg_why 하나)."""
+    rd, out = tmp_path / "recipe", tmp_path / "out"
+    mk = lambda tier, stage, pre, sup=None: D.record(  # noqa: E731
+        rd,
+        kind="open_sealed",
+        decision="연다",
+        evidence=f"{tier}{stage}{pre}{sup}",
+        approved_by="p",
+        refs={"tier": tier, "stage": stage, "eval_suites": [SUITE], "preregistration": pre},
+        supersedes=sup,
+    )
+    held = mk("final_heldout", "report", None)
+    old = mk("final_heldout", "elsewhere", None)
+    mk("final_heldout", "elsewhere", None, old.id)  # old 를 대체
+    other = D.record(
+        rd, kind="approve", decision="d", evidence="e", approved_by="p", refs={"content_id": SUITE}
+    )
+    bundle = _bundle_for_decide(tmp_path, SimpleNamespace(), rd)
     item = runner.DecideItem(
         "sealed-1",
         "sealed",
@@ -788,28 +729,43 @@ def test_decide_and_issue_share_one_condition(tmp_path, monkeypatch):
         "gate",
         "봉인 시험을 열 결정 없음",
         ("open",),
-        {"tier": "gate_once", "stage": "pilot", "eval_suites": [SUITE]},
+        {"tier": "final_aux", "stage": "pilot", "eval_suites": [SUITE]},
     )
     monkeypatch.setattr(runner, "pending_decisions", lambda *_a, **_k: [item])
     kw = {"evidence": "e", "approved_by": "p"}
-    for pre in fd.values():
-        with pytest.raises(recipe.RecipeError) as e:
+    base = {
+        "tier": "final_aux",
+        "suite_content_ids": [SUITE],
+        "stage": "pilot",
+        "run_key": "k1",
+        "opens_sealed": "final_aux",
+        "run_dir": tmp_path / "run",
+    }
+    (tmp_path / "run").mkdir()
+    for pre, ok in (
+        (None, False),
+        ("R-00000000", False),
+        (other.id, False),
+        (old.id, False),
+        (held.id, True),
+    ):
+        issue_dec = mk("final_aux", "pilot", pre) if pre else None
+        if issue_dec is not None:
+            try:
+                S.issue(out, rd, **{**base, "decision_id": issue_dec.id}, precheck_only=True)
+                issued = True
+            except S.SealedRefused as e:
+                issued = False
+                assert [p.code for p in e.problems] == ["decision_invalid"]
+        else:
+            issued = False  # 번호 없는 줄은 장부 로드가 먼저 거부(refs.preregistration 필수)
+        try:
             runner.apply_decision(bundle, "sealed-1", "open", preregistration=pre, **kw)
-        assert e.value.problems[0].code == "decision_invalid"
-    assert not [d for d in D.load(rd) if d.kind == "open_sealed"]
-    (tmp_path / "t2").mkdir()
-    rd2 = tmp_path / "recipe2"
-    fz2, fd2 = _freeze(
-        tmp_path / "t2", rd2, one_decision=True
-    )  # 결정 하나가 두 게이트를 덮음 — 이제 받음
-    d = runner.apply_decision(
-        _bundle_for_decide(tmp_path, fz2, rd2),
-        "sealed-1",
-        "open",
-        preregistration=fd2["pilot.acc"],
-        **kw,
-    )
-    assert d.kind == "open_sealed" and d.refs["preregistration"] == fd2["pilot.acc"]
+            decided = True
+        except recipe.RecipeError as e:
+            decided = False
+            assert e.problems[0].code == "decision_invalid"
+        assert decided == ok and (issued == ok or pre is None), (pre, decided, issued)
 
 
 def test_frozen_item_decision_covers_whole_stage_group(tmp_path, monkeypatch):
@@ -856,7 +812,7 @@ def test_frozen_item_decision_covers_whole_stage_group(tmp_path, monkeypatch):
         },
         "fz2.toml",
     )
-    assert G.opening_ok(d.id, G.opening_gates(fz2, "pilot", CFG), D.load(rd), CFG)
+    assert G.frozen_problems(fz2, config=CFG, decisions=D.load(rd)) == []
     # 하나뿐이면 옛 꼴
     one_toml = {
         "pilot.acc": {
@@ -917,8 +873,8 @@ def test_freeze_group_skips_gates_that_already_have_a_decision(tmp_path):
     ] == ["pilot.acc"]
 
 
-def test_disabled_gate_is_not_counted_by_either_side(tmp_path):
-    """decide 는 꺼진 게이트도 세고 issue 는 안 세던 어긋남 — 이제 둘 다 켜진 게이트만."""
+def test_disabled_gate_is_not_counted_in_freeze_group(tmp_path):
+    """결정 하나가 덮는 고정 게이트 묶음은 켜진 게이트만(꺼진 게이트는 묶음에 들지 않음)."""
     fz = _gs(
         tmp_path,
         {
@@ -938,8 +894,8 @@ def test_disabled_gate_is_not_counted_by_either_side(tmp_path):
         },
         "fz.toml",
     )
-    assert [g.id for g in G.opening_gates(fz, "pilot", CFG)] == ["pilot.acc"]
-    assert runner._frozen_decisions(SimpleNamespace(gates=fz, config=CFG), "pilot") == {"R-1"}
+    bundle = _bundle_for_decide(tmp_path, fz, tmp_path / "recipe")
+    assert [g.id for g in runner._freeze_group(bundle, fz.gates["pilot.acc"])] == ["pilot.acc"]
 
 
 # ═══════════════════════════ 타입 사전 ═══════════════════════════

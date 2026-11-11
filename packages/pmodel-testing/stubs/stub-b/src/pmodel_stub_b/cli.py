@@ -4,7 +4,7 @@
 
     python -m pmodel_stub_b {evaluate|serve} --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [...]
 
-evaluate: 입력 문항(`suite`)의 access.json tier 가 봉인(gate_once·final_heldout)이면 시작 전에 `access.verify` — 실패하면
+evaluate: 입력 문항(`suite`)의 access.json tier 가 봉인(final_aux·final_heldout)이면 시작 전에 `access.verify` — 실패하면
 오류 sealed_access_denied(끝 코드 2, manifest 없음). 그래서 spine 을 거치지 않은 직접 호출은 실패한다(A11 ②).
 손잡이(env): PMODEL_STUB_BREAK=skip_access(봉인 확인 건너뜀 — 음성 대조)·rights_escalate·nondeterministic,
 PMODEL_STUB_SLEEP·PMODEL_STUB_TRACE 는 stub-a 와 같음. 봉인 재발급 시험(A28)용: PMODEL_STUB_CRASH=before_access|after_access

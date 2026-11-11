@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 Level = Literal["deny", "poc_only", "allow"]
-TIERS = ("easy", "main", "gate_once", "final_heldout")
+TIERS = ("easy", "main", "final_aux", "final_heldout")
 
 
 class Rights(BaseModel):
@@ -74,7 +74,7 @@ class MakeParams(BaseModel):
         max_length=2,
         json_schema_extra={"doc": "[low, high] → measures stub-a.score_ci_low·high"},
     )
-    access_tier: Literal["easy", "main", "gate_once", "final_heldout"] | None = Field(
+    access_tier: Literal["easy", "main", "final_aux", "final_heldout"] | None = Field(
         default=None,
         json_schema_extra={"doc": "있으면 산출물에 access.json {tier} 를 씀(정체성에 듦)"},
     )

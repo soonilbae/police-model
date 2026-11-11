@@ -24,9 +24,8 @@ stub:
   enabled: true
   score: 0.8
   score_ci: [0.7, 0.9]
-  tiers: {easy: easy, main: main, gate: gate_once, final: final_heldout}
+  tiers: {easy: easy, main: main, gate: final_aux, final: final_heldout}
 
 gates_tiny:
   items_min: 3                 # make.items_min(blocking)
   accuracy_advisory: 0.5       # evaluate.accuracy(advisory)
-  accuracy_min: 0.1            # pilot.accuracy_min(blocking, frozen)

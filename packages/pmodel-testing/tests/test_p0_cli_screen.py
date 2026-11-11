@@ -47,6 +47,7 @@ EXPECT_RC = {
     "A:단계 이름 오타": 2,
     "A:표본 거부(봉인 단계)": 2,
     "A:봉인 결정 없음": 1,
+    "A:decide 목록(함께 열기 번호 미리 채움)": 0,
     "A:봉인 열고 도구 중단": 6,
     "A:봉인 이미 엶 run": 8,
     "A:봉인 이미 엶 next": 8,
@@ -70,14 +71,14 @@ EXPECT_RC = {
     "D:끊긴 시도 next": 0,
     "E:pmodel.toml 없음 status": 2,
     "E:pmodel.toml 없음 run": 2,
-    # 되돌림 2회차(§5.11.6 ⑨ — 갈래·틀린 결정 번호·항목 없는 --choose, 누출 시나리오 승격 거부 R4·기준 미고정 R5)
+    # 되돌림 2회차(§5.11.6 ⑨ — 갈래·틀린 결정 번호·항목 없는 --choose, 누출 시나리오 승격 거부 R4·함께 열기 번호 틀림 R5)
     "E:PMODEL_CONFIG 없는 파일": 2,
     "F:사전 점검(실행 직전 알림)": 0,
     "F:승격 거부": 1,
     "F:틀린 위험 감수 번호": 2,
     "F:틀린 봉인 열기 번호": 1,
     "F:항목 없는 --choose": 2,
-    "F:기준 미고정": 2,
+    "F:함께 열기 번호 틀림": 2,
 }
 # §5.11.6 ④ 「고친 한 줄」 — 사용자 입력 문제 shot(다음 명령이 비지 않고 낸 줄과 다름, (n))
 INPUT_SHOTS = (
@@ -191,10 +192,10 @@ _CMD = re.compile(r"pmodel(?:\s+[^\s가-힣()「」]+)*")
 _PATH = re.compile(r"\S*/\S*|[\w.\-]+\.(?:yaml|yml|toml|jsonl|json|py|md|txt|db|log)\b")
 
 
-#: 「한국어(키)」 꼴로만 내는 키(§5.11.3 (h) 되돌림 1회차 — tier 의 gate_once·final_heldout, decision_kind 의 open_sealed·gate_change,
+#: 「한국어(키)」 꼴로만 내는 키(§5.11.3 (h) 되돌림 1회차 — tier 의 final_aux·final_heldout, decision_kind 의 open_sealed·gate_change,
 #: alias 의 gate_passed). 일반 낱말과 겹치는 easy·main·approved 는 넣지 않음. 괄호 안 「(키)」 는 허용.
 PAREN_ONLY = (
-    ("tier", ("gate_once", "final_heldout")),
+    ("tier", ("final_aux", "final_heldout")),
     ("decision_kind", ("open_sealed", "gate_change")),
     ("alias", ("gate_passed",)),
 )
@@ -285,10 +286,13 @@ def test_h_leak_detector_catches_planted_code(text):
     assert not leaks(shot("  고칠 곳: recipes/tiny/ledger/decisions.jsonl:3"), text)
     assert not leaks(shot("sources.toml 의 pending_human_decision 을 false 로"), text)
     assert not leaks(shot("  content: 1\n  state: done", "show"), text)  # show 본문은 뺌
-    assert leaks(shot("pilot 의 gate_once 문항을 열 open_sealed 결정이 없다"), text)
+    assert leaks(shot("pilot 의 final_aux 문항을 열 open_sealed 결정이 없다"), text)
     assert leaks(shot("stub-a/items-easy 의 gate_passed 판"), text)
     assert not leaks(
-        shot("판정용 봉인 시험(한 번만)(gate_once) · 봉인 시험 열기(open_sealed) 결정"), text
+        shot(
+            "최종 보조 봉인 시험(최종 평가 때 한 번만)(final_aux) · 봉인 시험 열기(open_sealed) 결정"
+        ),
+        text,
     )
     assert not leaks(
         shot("  pmodel run pilot --open-sealed R-1a2b3c4d · art://stub-a/items-gate@gate_passed"),

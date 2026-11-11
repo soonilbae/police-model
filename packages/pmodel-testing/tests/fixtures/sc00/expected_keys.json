@@ -1,6 +1,6 @@
 {
  "evaluate/easy": {
-  "base_key": "sha256:f4d1c2b0755ce5c988a3757592bc071a26e1872c83083948a8e897969b97393b",
+  "base_key": "sha256:10c919ddf940c7d1f143a49d7847cf2b83fddaa15f102e1542ea6e128c49548e",
   "components": {
    "command": "evaluate",
    "contract_version": 1,
@@ -16,15 +16,15 @@
    },
    "rules": 1,
    "run_id": "easy",
-   "source_digest": "sha256:2bbee178543f4ed0a4a11020c75bdabb173fec7b0d49c3dca27c5a2234dadeb8",
+   "source_digest": "sha256:428c6ebd0bd9be7f5201af261f5c13da7cf01c4cc9673cd26f027583ff802fb1",
    "stage": "evaluate",
    "tool": "stub-b",
    "tool_version": "0.1.0"
   },
-  "run_key": "sha256:a4f6e23f010615c4ec361ccc3ac7735d9126e8b71e467b5b92cbf4e5418f1b4e"
+  "run_key": "sha256:3cfc3d007832e18bffc4de7894739893b950d68a8160ec74dd918e1697015ad4"
  },
  "make/easy": {
-  "base_key": "sha256:e08acd36faef0e3db1da5759e1f7b0c37521a5656c83bab4348f611c61cdb2ba",
+  "base_key": "sha256:6d353445704b1e180f2a8f92960024ef5be53acc71e25f88a52823674bf5e378",
   "components": {
    "command": "make",
    "contract_version": 1,
@@ -52,15 +52,15 @@
    },
    "rules": 1,
    "run_id": "easy",
-   "source_digest": "sha256:9b09ac814c64999da939f204c766b9539139f20dcd49c3e0bb52477de7528cb4",
+   "source_digest": "sha256:5901ca68e02403633123e5f33c5d609f2be452eb7562bced5de30b4c75a74704",
    "stage": "make",
    "tool": "stub-a",
    "tool_version": "0.1.0"
   },
-  "run_key": "sha256:bd8e2307376f25990dac35157e92d00096d2f5bb1715747e157427ed038c5940"
+  "run_key": "sha256:bbbd6915e85b53f6525d9b7968653fafe436861a70427a07d0ef0e2c2ce79ba2"
  },
  "make/final": {
-  "base_key": "sha256:d0e2c08619e55a1ab1d46e5be8d661723352691dd82460f491cd1e75b897c75d",
+  "base_key": "sha256:88e7774d3c203794cf4319aeb3187caad6982c5ec4ac0458f3840ca783e0c37d",
   "components": {
    "command": "make",
    "contract_version": 1,
@@ -88,21 +88,21 @@
    },
    "rules": 1,
    "run_id": "final",
-   "source_digest": "sha256:9b09ac814c64999da939f204c766b9539139f20dcd49c3e0bb52477de7528cb4",
+   "source_digest": "sha256:5901ca68e02403633123e5f33c5d609f2be452eb7562bced5de30b4c75a74704",
    "stage": "make",
    "tool": "stub-a",
    "tool_version": "0.1.0"
   },
-  "run_key": "sha256:75c8c347207d51cf94ab2790364a93d602a7d7b0a80586a9465a4adca1df6506"
+  "run_key": "sha256:72f2db7b3b252018ba5f5eaa56f2da54c4e3518e889c3bb919bd7c74efd9fd24"
  },
  "make/gate": {
-  "base_key": "sha256:f513ed5d04aa926d2567ed1382ea1c64d8ee518954a23879da4d5f191b924235",
+  "base_key": "sha256:465703ce12b7be7a625a344febab87d0ddd331bde1dfde8cfdbaaae2e31be5b9",
   "components": {
    "command": "make",
    "contract_version": 1,
    "inputs": {},
    "params": {
-    "access_tier": "gate_once",
+    "access_tier": "final_aux",
     "adapter": "tiny",
     "id_fields": [],
     "inputs": [
@@ -124,15 +124,15 @@
    },
    "rules": 1,
    "run_id": "gate",
-   "source_digest": "sha256:9b09ac814c64999da939f204c766b9539139f20dcd49c3e0bb52477de7528cb4",
+   "source_digest": "sha256:5901ca68e02403633123e5f33c5d609f2be452eb7562bced5de30b4c75a74704",
    "stage": "make",
    "tool": "stub-a",
    "tool_version": "0.1.0"
   },
-  "run_key": "sha256:c273be25260e75e285662e718e6d26c02a2d13aa088d2244119b101e268dec34"
+  "run_key": "sha256:698dc0b2019410d1801e52f65c1e45ed474e9b1a982dde31849f706d8b37d3ef"
  },
  "make/main": {
-  "base_key": "sha256:760e9175505e8ea063b36190bb1d5a60bc18e66603210f0affed6a2e80958fec",
+  "base_key": "sha256:f4279cb333377d8a2a852e11dbc9e47e6f9b968fa1eb329262eb125d22496563",
   "components": {
    "command": "make",
    "contract_version": 1,
@@ -160,31 +160,31 @@
    },
    "rules": 1,
    "run_id": "main",
-   "source_digest": "sha256:9b09ac814c64999da939f204c766b9539139f20dcd49c3e0bb52477de7528cb4",
+   "source_digest": "sha256:5901ca68e02403633123e5f33c5d609f2be452eb7562bced5de30b4c75a74704",
    "stage": "make",
    "tool": "stub-a",
    "tool_version": "0.1.0"
   },
-  "run_key": "sha256:e1c799451c248dc61e3cb36bb8abf52e75a98d8273e649bed4138597360f35c6"
+  "run_key": "sha256:dc4206fd14083bf28fd313edaabffeaa8f57c73007effc594fc852cb80649528"
  },
  "stub-a/items-easy": {
   "content_id": "merkle:sha256:8e74f2d65d121ec0fe003ad519d28d947422d3a8c20b690cbff4e960fb60689d",
-  "derivation_key": "sha256:1f81936956b34d798ac12a2e28c5a2deed148e58fae4c6f07e6ff6ed9088e473"
+  "derivation_key": "sha256:72f47c9a33e10a87fae6082d92939db96516b3670b17a5cd9281bcee49207d19"
  },
  "stub-a/items-final": {
   "content_id": "merkle:sha256:9bb7a69a0386034547ceeac0fc7f328af811df752f97900bf0fd18c9378aa2eb",
-  "derivation_key": "sha256:2dfe68a4de0593f655ebbcd5cc62a78c532bf9d5fd10dbfd46f2074bffef3bcd"
+  "derivation_key": "sha256:e2d2d34b5447a7c86e085d41274840713a245192b258b4b696a41f2d02e70f48"
  },
  "stub-a/items-gate": {
-  "content_id": "merkle:sha256:8f12437d8fc2c7ce1aca9f20de6d27e9bab0cd4f2fde712e44c49c0872455322",
-  "derivation_key": "sha256:2fc8565b8105b9d3f5173e778084ec6364ebd9df73ceff2f822f40ad2de6433e"
+  "content_id": "merkle:sha256:7870a95ae0d3e3a2ac7acbb70457a0cbe2a0097e99558278c9037a472457d182",
+  "derivation_key": "sha256:e20d24e02de73f11a5edb42a3f15bc78d6589efa38f8beba09085de87e473050"
  },
  "stub-a/items-main": {
   "content_id": "merkle:sha256:c4e8b1e8a5261a06b409f7a1e3b6b1077af1e9e0942965cfe07ef13c7686f74c",
-  "derivation_key": "sha256:f6d412a39fe4d60e358aca9544f62f51bf8e4a9865867fbf163b318e12ea221c"
+  "derivation_key": "sha256:734948efa8ada2419fcd922eedf0c1ec9f5925cc9d307bb43e22d47a193fbc62"
  },
  "stub-b/results-easy": {
   "content_id": "merkle:sha256:97b7cb864411d3a8b2cd97344ad53893ddf0d23bf60681c2a21cf6a05bd03f60",
-  "derivation_key": "sha256:20144d9d0923233b66179a0e628d7cbd2d2390966894e649f09bd19b01868339"
+  "derivation_key": "sha256:744f6c8c5f17101382e8584fad34e3dd2142d04d657eeacb850382287c8838bb"
  }
 }

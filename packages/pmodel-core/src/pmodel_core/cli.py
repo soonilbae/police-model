@@ -38,7 +38,7 @@ EXIT_CODES: dict[int, tuple[str, ...]] = {
     1: ("decision_pending", "index_differs", "gate_failed", "gate_indeterminate", "promotion_refused", "upstream_revoked", "lineage_unverified",
         "sealed_decision_missing", "gate_frozen_changed", "human_input_needed"),
     2: tuple("outdated_key config_unknown_key config_duplicate_key config_invalid option_not_supported settings_missing artifact_invalid input_invalid sealed_sample_refused recipe_invalid "  # noqa: SIM905
-             "gate_spec_invalid ref_invalid sealed_stage_mismatch sealed_gates_not_frozen sample_not_supported tool_protocol_missing "
+             "gate_spec_invalid ref_invalid sealed_stage_mismatch sample_not_supported tool_protocol_missing "
              "rights_purpose_blocked decision_invalid registry_invalid run_record_invalid params_table_mismatch".split()),
     3: ("executor_unavailable", "tool_not_found", "index_failed", "environment"),
     4: ("already_running",), 5: ("cancelled_by_user",), 6: ("run_failed", "unclassified_failure"), 7: ("ref_unresolved", "input_is_sample", "input_is_test_artifact"),

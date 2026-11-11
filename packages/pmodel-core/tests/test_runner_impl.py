@@ -161,9 +161,10 @@ def test_sealed_open_and_once(repo):
     assert r.codes == ["sealed_decision_missing"] and r.next[0].startswith("pmodel decide sealed-")
     sid = r.next[0].split()[-1]
     item = next(i for i in run(repo, "decide").doc["result"]["items"] if i["id"] == sid)
-    pre = item["refs"][
-        "preregistration"
-    ]  # 그 단계 frozen 게이트의 frozen_decision 을 미리 채워 보임
+    assert "preregistration" not in item["refs"]  # 함께 여는 final_heldout 열기 결정이 아직 없음
+    assert run(repo, "decide", sid, "--choose", "open", "--evidence", "e", "--by", "t").codes == [
+        "decision_invalid"
+    ]  # final_aux 는 앞선 번호 필수(D2-0428)
     assert run(
         repo,
         "decide",
@@ -177,6 +178,10 @@ def test_sealed_open_and_once(repo):
         "--preregistration",
         "P-1",
     ).codes == ["decision_invalid"]
+    held = _open(repo, "report")  # 함께 여는 final_heldout 열기 결정
+    item = next(i for i in run(repo, "decide").doc["result"]["items"] if i["id"] == sid)
+    pre = item["refs"]["preregistration"]  # 그 번호를 미리 채워 보임
+    assert pre == held
     rid = run(
         repo,
         "decide",
@@ -274,21 +279,7 @@ def test_precheck_only_is_not_completion(repo):
     assert r.rc == 0 and not any(x["resumed"] for x in r.doc["result"]["runs"])
     r = run(repo, "run", "pilot", "--precheck-only")
     assert r.codes == ["sealed_decision_missing"]  # 시작 전 검사도 봉인 조건을 본다
-    sid = r.next[0].split()[-1]
-    item = next(i for i in run(repo, "decide").doc["result"]["items"] if i["id"] == sid)
-    rid = run(
-        repo,
-        "decide",
-        sid,
-        "--choose",
-        "open",
-        "--evidence",
-        "e",
-        "--by",
-        "t",
-        "--preregistration",
-        item["refs"]["preregistration"],
-    ).doc["result"]["decision"]["id"]
+    rid = _open(repo)
     assert run(repo, "run", "pilot", "--open-sealed", rid, "--precheck-only").rc in (0, 2, 6)
     assert not [
         e for e in smoke.ledger(repo, "access") if e["event"].startswith("token")
@@ -389,21 +380,7 @@ def test_accept_risk_explicit_and_risked_status(repo):
 
 def test_sealed_spent_blocks_with_8(repo):
     run(repo, "run", "make")
-    sid = run(repo, "run", "pilot").next[0].split()[-1]
-    item = next(i for i in run(repo, "decide").doc["result"]["items"] if i["id"] == sid)
-    rid = run(
-        repo,
-        "decide",
-        sid,
-        "--choose",
-        "open",
-        "--evidence",
-        "e",
-        "--by",
-        "t",
-        "--preregistration",
-        item["refs"]["preregistration"],
-    ).doc["result"]["decision"]["id"]
+    rid = _open(repo)
     assert run(repo, "run", "pilot", "--open-sealed", rid).rc == 0
     t = repo / "tools/stub-b/src/pmodel_stub_b/params.py"
     t.write_text(t.read_text() + "# 코드 한 줄 — run_key 가 바뀜\n")
@@ -459,13 +436,12 @@ def test_broken_token_file_is_run_record_invalid(repo):
 
 
 def _open(repo, stage="pilot"):
+    """그 단계의 봉인 열기 결정 번호. pilot(final_aux)은 함께 여는 final_heldout(report)의 열기 결정이 먼저(D2-0428)."""
+    held = _open(repo, "report") if stage == "pilot" else None
     sid = run(repo, "run", stage).next[0].split()[-1]
     item = next(i for i in run(repo, "decide").doc["result"]["items"] if i["id"] == sid)
-    args = (
-        ["--preregistration", item["refs"]["preregistration"]]
-        if item["refs"].get("preregistration")
-        else []
-    )
+    pre = held or item["refs"].get("preregistration")
+    args = ["--preregistration", pre] if pre else []
     return run(repo, "decide", sid, "--choose", "open", "--evidence", "e", "--by", "t", *args).doc[
         "result"
     ]["decision"]["id"]

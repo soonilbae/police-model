@@ -21,7 +21,7 @@ from . import recipe as rp
 from .errors import PmodelError, Problem, ProblemsMixin
 from .manifest import MEASURES_NAME, ManifestError, read_manifest, validate_manifest
 from .recipe import RecipeBundle, RecipeError, RunPlan, plan_stage, run_key
-from .spec import TOOL_DEFECT, tx
+from .spec import TOOL_DEFECT, nm, tx
 
 RUNS, DEV_RUNS = "_runs", "_dev_runs"
 STATES = ("running", "failed", "blocked", "decision", "awaiting_approval", "stale", "ready", "done", "off")   # 나쁜 쪽이 앞
@@ -420,8 +420,7 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         if plan.sealed_tier is not None:    # 시작 전 검사는 검사만(토큰 없음 — D2-0145 ②). 이미 연 봉인은 issue 가 먼저 한 길(끝 8)
             st = (bundle.recipe.get("stages") or {}).get(plan.stage) or {}
             token = sealed.issue(out, bundle.recipe_dir, tier=plan.sealed_tier, decision_id=open_sealed, stage=plan.stage, precheck_only=precheck_only,
-                                 suite_content_ids=_suites(plan), run_key=plan.run_key, opens_sealed=st.get("opens_sealed"),
-                                 gates=bundle.gates, config=bundle.config, run_dir=rd)
+                                 suite_content_ids=_suites(plan), run_key=plan.run_key, opens_sealed=st.get("opens_sealed"), run_dir=rd)
         ex = executor.choose(bundle, plan.stage, decl.image)
         py, a = ex.interpreter(), executor.new_attempt(rd)     # 인터프리터가 없으면 attempt 를 만들기 전에 멈춤(S3)
         executor.write_json_once(a / "plan.json", {
@@ -965,10 +964,12 @@ def _stage_items(bundle: RecipeBundle, stage: str, out: list[DecideItem], ds: li
     for plan in _plans(bundle, stage, probe, sample=None, limit=None, run_ids=None, accept_risk=None):
         if plan.sealed_tier and not _spent(bundle, plan) and not any(d.kind == "open_sealed" and (d.refs.get("stage"),
                                                                      d.refs.get("tier")) == (stage, plan.sealed_tier) for d in ds):
-            pre = sorted(_frozen_decisions(bundle, stage)) if plan.sealed_tier == "gate_once" else [
+            pre = _heldout_openings(ds)[-1:] if plan.sealed_tier == "final_aux" else [     # final_aux: 함께 여는 final_heldout 의 현행 열기 결정(가장 나중)
                 d.id for d in ds if d.refs.get("stage") == stage and d.kind != "open_sealed"][-1:]
+            multi = plan.sealed_tier == "final_aux" and len(_heldout_openings(ds)) > 1
             out.append(DecideItem(item_id("sealed", plan.run_key, plan.sealed_tier), "sealed", stage, plan.run_id,
-                                  "봉인 시험을 열 결정 없음", ("open",), {"tier": plan.sealed_tier, "stage": stage,
+                                  "봉인 시험을 열 결정 없음" + (f" — {nm('tier', 'final_heldout')} 열기 결정이 여럿이라 가장 나중 번호를 채움" if multi else ""),
+                                  ("open",), {"tier": plan.sealed_tier, "stage": stage,
                                   "eval_suites": _suites(plan), **({"preregistration": pre[0]} if pre else {})}))
     out += [DecideItem(item_id("revoked", p.where, stage), "revoked", stage, p.where, p.message, ("accept_risk", "keep_blocked"),
                        {"content_ids": [p.where], "actions": [st.get("kind") or "resolve"], "stage": stage})
@@ -1008,13 +1009,13 @@ def apply_decision(bundle: RecipeBundle, item_id_: str, choice: str, *, evidence
     if it.kind == "revoked":
         return decisions.record(rd, kind="accept_risk", decision=f"철회 상류 무시 — {it.stage}", refs=it.refs, **kw) \
             if choice == "accept_risk" else None
-    if it.kind == "sealed":     # 사전 등록 번호 = 그 단계 frozen 게이트의 frozen_decision(gate_once) · 장부에 있는 결정(final_heldout)
-        fd = _frozen_decisions(bundle, it.stage)    # final_heldout 은 번호 선택 — 주면 장부에 있어야 함(D2-0146 ④)
-        ds, once = decisions.load(rd), it.refs["tier"] == "gate_once"      # gate_once 의 같음 조건은 issue 와 같은 함수 하나(gates.opening_ok)
-        if (preregistration or once) and not (gates.opening_ok(preregistration, gates.opening_gates(bundle.gates, it.stage, bundle.config), ds, bundle.config)
-                                              if once else any(d.id == preregistration for d in ds)):
-            raise RecipeError(Problem("decision_invalid", f"사전 등록 번호 {preregistration or '없음'} — 이 단계 기준을 고정한 결정이 아님"
-                                      f"(그 단계 판정 기준의 frozen_decision: {', '.join(sorted(fd)) or '없음'})", "명령 줄(--preregistration)",
+    if it.kind == "sealed":     # 앞선 결정 번호 = 장부에 있는 결정(final_heldout, 선택) · 함께 여는 final_heldout 의 현행 열기 결정(final_aux, 필수)
+        ds = decisions.load(rd)      # final_aux 의 같음 조건은 issue 와 같은 함수 하나(sealed.aux_prereg_why)
+        if it.refs["tier"] == "final_aux" and (why := sealed.aux_prereg_why(ds, preregistration)):
+            raise RecipeError(Problem("decision_invalid", sealed.aux_prereg_text(it.stage, preregistration, why), "명령 줄(--preregistration)",
+                                      "pmodel decide", "ref"))
+        if it.refs["tier"] != "final_aux" and preregistration and not any(d.id == preregistration for d in ds):
+            raise RecipeError(Problem("decision_invalid", f"앞선 결정 번호 {preregistration} — 장부에 없음", "명령 줄(--preregistration)",
                                       "pmodel decide", "ref"))
         return decisions.record(rd, kind="open_sealed", decision=f"봉인 열기 {it.refs.get('tier')} — {it.stage}",
                                 refs={**it.refs, "preregistration": preregistration}, **kw)
@@ -1027,15 +1028,17 @@ def apply_decision(bundle: RecipeBundle, item_id_: str, choice: str, *, evidence
 
 def _freeze_group(bundle: RecipeBundle, g: gates.Gate) -> list[gates.Gate]:
     """g 와 함께 결정이 필요한 게이트 — g 가 그 단계 고정 막는 게이트면 같은 단계에서 지금 결정이 없는(frozen_problems 가 말하는) 고정 막는 게이트 전부."""
-    fixed = {x.id: x for x in gates.opening_gates(bundle.gates, g.stage, bundle.config)}
+    fixed = {x.id: x for x in gates.active_for(bundle.gates, g.stage, config=bundle.config) if x.blocking and x.frozen}
     if g.id not in fixed:
         return [g]
     probs = gates.frozen_problems(gates.GateSet(bundle.gates.path, fixed), config=bundle.config, decisions=_decisions(bundle))
     return [x for x in fixed.values() if x.id == g.id or any(f'"{x.id}"' in p.where for p in probs)]
 
 
-def _frozen_decisions(bundle: RecipeBundle, stage: str) -> set[str]:
-    return {g.spec["frozen_decision"] for g in gates.opening_gates(bundle.gates, stage, bundle.config)}
+def _heldout_openings(ds: list) -> list[str]:
+    """장부의 현행(대체되지 않은) final_heldout 열기 결정 번호(파일 순서) — final_aux 열기 항목이 미리 채우는 값."""
+    gone = decisions.superseded(ds)
+    return [d.id for d in ds if d.kind == "open_sealed" and d.refs.get("tier") == "final_heldout" and d.id not in gone]
 
 
 def _carry(bundle: RecipeBundle, it: DecideItem) -> tuple[Path, dict | None]:

@@ -162,12 +162,14 @@ def test_sealed_stage_has_no_pilot_missing_alert(made):
 # ── 사전 등록 번호 대조 ───────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("prereg", ["PR-아무거나", "R-00000000", "approve"])
-def test_preregistration_must_be_the_frozen_decision(made, prereg):
+@pytest.mark.parametrize("prereg", ["none", "PR-아무거나", "R-00000000", "approve"])
+def test_final_aux_preregistration_must_be_the_final_heldout_opening(made, prereg):
+    """D2-0428: final_aux 의 앞선 번호 = 같은 장부의 현행 final_heldout 열기 결정 번호(옛: 그 단계 frozen 게이트의 결정)."""
+    held = open_decision(made, "report")  # 함께 여는 최종 보고용 열기 결정이 먼저
     r = smoke.pmodel(made, "run", "pilot", "--json")
     assert r.rc == 1 and "sealed_decision_missing" in r.codes, str(r)
-    it = item(made, "sealed")
-    if prereg == "approve":  # 장부에 있지만 gate_change 가 아닌 결정
+    it = item(made, "sealed", '"stage": "pilot"')
+    if prereg == "approve":  # 장부에 있지만 봉인 열기가 아닌 결정
         from pmodel_core import decisions as D
 
         prereg = D.record(
@@ -178,16 +180,24 @@ def test_preregistration_must_be_the_frozen_decision(made, prereg):
             approved_by="t",
             refs={"content_id": cid_of(made, "stub-a", "items-easy")},
         ).id
-    bad = choose(made, it["id"], "open", "--preregistration", prereg)
-    print(f"사전 등록 {prereg}:", bad.rc, bad.codes)
+    bad = choose(
+        made, it["id"], "open", *(() if prereg == "none" else ("--preregistration", prereg))
+    )
+    print(f"앞선 번호 {prereg}:", bad.rc, bad.codes)
     assert bad.rc == 2 and "decision_invalid" in bad.codes, str(bad)
-    assert not any(d for d in _decisions(made) if d["kind"] == "open_sealed")
-    good = _ok(choose(made, it["id"], "open", "--preregistration", smoke.frozen_decision(made)))
+    assert not any(
+        d for d in _decisions(made) if d["kind"] == "open_sealed" and d["refs"]["stage"] == "pilot"
+    )
+    good = _ok(choose(made, it["id"], "open", "--preregistration", held))
     assert any("--open-sealed" in n for n in good.next)
 
 
 def _decisions(root: Path) -> list[dict]:
     p = smoke.recipe_dir(root) / "ledger/decisions.jsonl"
+    if (
+        not p.is_file()
+    ):  # 장부는 첫 결정을 쓸 때 생김(D2-0428 뒤 make_repo 는 사전 등록 결정을 미리 쓰지 않음)
+        return []
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
@@ -270,9 +280,20 @@ def test_decide_approve_needs_explicit_accept_risk(made):
     )
 
 
+def _add_pilot_blocking_gate(root: Path) -> None:
+    """tiny 의 pilot 은 게이트가 없다(D2-0428) — 자동 승격(gate_passed)을 시험하는 이 둘은 막는 게이트(고정 아님)를 시험 안에서 더한다."""
+    with open(smoke.recipe_dir(root) / "gates.toml", "a", encoding="utf-8") as f:
+        f.write(
+            '\n[gates."pilot.auto"]\nstage = "pilot"\nrole = "results"\nmeasure = "stub-b.accuracy"\nop = ">="\n'
+            'threshold_ref = "gates_tiny.accuracy_advisory"\nblocking = true\nfrozen = false\nstatus = "active"\n'
+            'basis = "시험"\nsummary = "자동 승격 시험용 막는 게이트"\n'
+        )
+
+
 def test_run_accept_risk_with_promote_covers_auto_promotion(made):
     from pmodel_core import decisions as D
 
+    _add_pilot_blocking_gate(made)
     gate = cid_of(made, "stub-a", "items-gate")
     rid = open_decision(made)  # 봉인 열기 결정은 철회 전에(철회 뒤면 해석이 먼저 막힘)
     revoke(made, "stub-a", "items-gate")
@@ -282,7 +303,7 @@ def test_run_accept_risk_with_promote_covers_auto_promotion(made):
         decision="철회 상류 무시(pilot)",
         evidence="e",
         approved_by="t",
-        refs={"content_ids": [gate], "actions": ["resolve", "promote"], "stage": "pilot"},
+        refs={"content_ids": [gate], "actions": ["resolve", "report", "promote"], "stage": "pilot"},
     )
     r = smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--accept-risk", risk.id, "--json")
     print("pilot 위험 감수 + 자동 승격:", r.rc, r.codes)
@@ -295,12 +316,15 @@ def test_run_accept_risk_with_promote_covers_auto_promotion(made):
         for e in smoke.ledger(made, "promotions")
         if e.get("event") == "accept_risk_used"
     }
-    assert {"resolve", "promote"} <= used, used
+    assert {"report", "promote"} <= used, (
+        used
+    )  # pilot 이 report 단계라 해석 경로 대신 report 경로(D2-0428)
 
 
 def test_run_accept_risk_without_promote_does_not_auto_promote(made):
     from pmodel_core import decisions as D
 
+    _add_pilot_blocking_gate(made)
     gate = cid_of(made, "stub-a", "items-gate")
     rid = open_decision(made)  # 봉인 열기 결정은 철회 전에(철회 뒤면 해석이 먼저 막힘)
     revoke(made, "stub-a", "items-gate")
@@ -310,7 +334,7 @@ def test_run_accept_risk_without_promote_does_not_auto_promote(made):
         decision="해석만",
         evidence="e",
         approved_by="t",
-        refs={"content_ids": [gate], "actions": ["resolve"], "stage": "pilot"},
+        refs={"content_ids": [gate], "actions": ["resolve", "report"], "stage": "pilot"},
     )
     r = smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--accept-risk", risk.id, "--json")
     print("pilot 위험 감수(해석만):", r.rc, r.codes)

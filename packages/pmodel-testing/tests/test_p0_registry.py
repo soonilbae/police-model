@@ -138,7 +138,7 @@ def test_a15_pending_tool_blocking_gate_not_counted(tmp_path):
     with open(gp, "a", encoding="utf-8") as f:
         f.write(
             '\n[gates."evaluate.future"]\nstage = "evaluate"\nrole = "results"\nmeasure = "stub-b.accuracy"\nop = ">="\n'
-            'threshold_ref = "gates_tiny.accuracy_min"\nblocking = true\nfrozen = false\nstatus = "pending_tool"\n'
+            'threshold_ref = "gates_tiny.accuracy_advisory"\nblocking = true\nfrozen = false\nstatus = "pending_tool"\n'
             'basis = "시험"\nsummary = "아직 도구 계약 없음"\n'
         )
     _ok(smoke.pmodel(root, "run", "make", "--run", "easy", "--json"))

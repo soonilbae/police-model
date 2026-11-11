@@ -1,19 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""봉인 평가 접근 장부 — spine 쪽(spine.md §5.7; 도구 쪽은 `access.verify`). 토큰은 opens_sealed 선언·open_sealed 결정·판정 기준 고정
-(gate_once)·1회(재개는 같은 run_key 이고 소비·완료가 없을 때만)를 모두 채울 때만 내고, env 로만 넘긴다(파일에는 해시만)."""
+"""봉인 평가 접근 장부 — spine 쪽(spine.md §5.7; 도구 쪽은 `access.verify`). 토큰은 opens_sealed 선언·open_sealed 결정(final_aux 는 함께 여는
+final_heldout 열기 결정 번호 포함)·1회(재개는 같은 run_key 이고 소비·완료가 없을 때만)를 모두 채울 때만 내고, env 로만 넘긴다(파일에는 해시만)."""
 from __future__ import annotations
 
 import contextlib
 import json
 import os
 import secrets
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 from . import access, executor, registry
 from . import decisions as dec
-from . import gates as gt
 from .errors import Problem, ProblemsMixin, UserError
 from .spec import kn
 
@@ -46,9 +44,24 @@ def spent(output_dir: Path, *, tier: str, suite_content_ids: list[str], run_key:
     return None
 
 
+def aux_prereg_why(ds: list[dec.Decision] | None, pre: str | None) -> str | None:
+    """final_aux 열기의 앞선 결정 번호 조건 **하나**(§5.7 ② — decide 가 받을 때·issue 가 열 때 같은 함수): 번호가 장부에 있는 현행(대체되지 않은)
+    open_sealed 결정이고 그 refs.tier 가 final_heldout 이어야 한다. 어긋난 이유(문장) 또는 None. 두 열기가 같은 모델인지·열렸는지는 보지 않음."""
+    hit = next((d for d in ds or () if d.id == pre), None)
+    return ("번호가 없음" if not pre else "장부에 없음" if hit is None else "봉인 열기 결정이 아님" if hit.kind != "open_sealed"
+            else f"{kn('tier', 'final_heldout')} 의 열기 결정이 아님" if hit.refs.get("tier") != "final_heldout"
+            else "다른 결정으로 대체된 옛 결정" if pre in dec.superseded(ds) else None)
+
+
+def aux_prereg_text(stage: str, pre: str | None, why: str) -> str:
+    """decision_invalid 문구 재료(무엇이·왜·다음에 무엇을 — 화면 한 줄 300자 안) — decide·issue 가 같이 씀."""
+    got = f"받은 번호 {pre}: {why}" if pre else "번호를 주지 않음"
+    return (f"단계 {stage} — {kn('tier', 'final_aux')} 는 {kn('tier', 'final_heldout')} 를 여는 결정이 먼저 있어야 열 수 있음({got}). "
+            "다음: 최종 보고용 단계를 pmodel decide 로 먼저 열기 결정하고, 그 결정 번호를 --preregistration 에 넣어 이 단계를 결정")
+
+
 def issue(output_dir: Path, recipe_dir: Path, *, tier: str, suite_content_ids: list[str], decision_id: str | None,
-          stage: str, run_key: str, opens_sealed: str | None, gates: gt.GateSet, config: Mapping, run_dir: Path,
-          precheck_only: bool = False) -> str:
+          stage: str, run_key: str, opens_sealed: str | None, run_dir: Path, precheck_only: bool = False) -> str:
     """1회용 토큰(비밀 — env 로만). 어기면 SealedRefused(문제 모두). precheck_only = 검사만 하고 토큰을 내지 않음("" — §5.4)."""
     if tier not in access.SEALED:
         raise ValueError(f"봉인 tier 가 아님: {tier!r}")
@@ -57,7 +70,7 @@ def issue(output_dir: Path, recipe_dir: Path, *, tier: str, suite_content_ids: l
         raise SealedRefused(Problem("sealed_already_opened", f"단계 {stage} · {kn('tier', tier)}: {why}", where, "pmodel show access"))
     if opens_sealed != tier:
         p.append(Problem("sealed_stage_mismatch", f"단계 {stage} — 열 수 없는 봉인 시험: {kn('tier', tier)}(opens_sealed = {opens_sealed or '없음'})",
-                         "recipe.yaml 의 opens_sealed·입력", "같은 명령"))
+                         "recipe.yaml 의 opens_sealed·입력", "pmodel decide", "sealed"))   # 갈래 sealed = 「레시피를 고치지 말 것」(§5.7 ⑤)
     ds = None                                    # 장부를 읽지 못하면 결정이 없는 것으로(있다고 하지 않음)
     with contextlib.suppress(dec.DecisionError):
         ds = dec.load(recipe_dir)
@@ -67,19 +80,11 @@ def issue(output_dir: Path, recipe_dir: Path, *, tier: str, suite_content_ids: l
             or not set(suites) <= set(r.get("eval_suites") or ()):
         p.append(Problem("sealed_decision_missing", f"단계 {stage} · {kn('tier', tier)} — {kn('decision_kind', 'open_sealed')} 결정 없음"
                          + (f"(받은 결정 번호: {decision_id})" if decision_id else ""), "명령 줄(--open-sealed)" if decision_id else stage, "pmodel decide"))
-    blocking = [g for g in gt.active_for(gates, stage, config=config) if g.blocking and tier == "gate_once"]
     pre = r.get("preregistration")
-    hit = [x for x in ds or () if x.id == pre]
-    fixed = gt.opening_gates(gates, stage, config) if tier == "gate_once" else []      # 고정 전이면 아래 기준 미고정이 잡음
-    if d is not None and (pre or tier == "gate_once") and (not hit or fixed and not gt.opening_ok(pre, fixed, ds, config)):
-        p.append(Problem("decision_invalid", f"{d.id} 의 사전 등록 번호 {pre or '없음'} — 단계 {stage} 의 기준을 고정한 결정(고정된 판정 기준의 "
-                         f"frozen_decision, {kn('decision_kind', 'gate_change')})이 아님", "명령 줄(--open-sealed)", "pmodel decide", "ref"))
-    if tier == "gate_once":
-        why = ([] if blocking else [f"단계 {stage} — 막는 판정 기준 없음(판정 없는 1회 시험은 뜻이 없음)"])
-        why += [f"판정 기준 {g.id} 가 고정되지 않음(frozen)" for g in blocking if not g.frozen]
-        why += [x.message for x in gt.frozen_problems(gt.GateSet(gates.path, {g.id: g for g in blocking if g.frozen}),
-                                                     config=config, decisions=ds)]
-        p += [Problem("sealed_gates_not_frozen", w, f"{gates.path}", "pmodel show gates") for w in why]
+    if d is not None and tier == "final_aux" and (why := aux_prereg_why(ds, pre)):   # 함께 여는 final_heldout 열기 결정 — decide 와 같은 함수
+        p.append(Problem("decision_invalid", aux_prereg_text(stage, pre, why), "명령 줄(--open-sealed)", "pmodel decide", "ref"))
+    elif d is not None and pre and not any(x.id == pre for x in ds or ()):      # final_heldout 의 선택 번호 — 주었으면 장부에 있어야 함(D2-0146 ④)
+        p.append(Problem("decision_invalid", f"{d.id} 의 앞선 결정 번호 {pre} — 장부에 없음", "명령 줄(--open-sealed)", "pmodel decide", "ref"))
     toks = _tokens(output_dir)
     reissue = any(g.get("tier") == tier and set(suites) & set(g.get("suite_content_ids") or ()) for _, g, _ in toks) or any(
         e["event"] in TOKEN_EVENTS and e.get("tier") == tier and set(suites) & set(e["suite_content_ids"]) for e in registry.read(output_dir, "access"))

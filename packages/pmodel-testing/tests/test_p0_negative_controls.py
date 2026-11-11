@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "packages/pmodel-core/src"
 T = "packages/pmodel-testing/tests/"
 U = "packages/pmodel-core/tests/test_p0_acceptance_units.py"
+C = "packages/pmodel-core/tests/"
 
 
 class Structural:
@@ -40,39 +41,6 @@ class Structural:
 
     def __repr__(self) -> str:
         return f"<구조 돌연변이: {self.desc}>"
-
-
-def _drop_comp_if_not(attr: str, func: str) -> Structural:
-    """함수 func 안의 목록 내포 가운데 조건이 `not <x>.<attr>` 인 것 하나를 찾아 그 조건을 False 로(그 검사가 아무것도 내지 않음)."""
-
-    def fn(src: str) -> str | None:
-        tree = ast.parse(src)
-        fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == func]
-        hits = [
-            c
-            for f in fns
-            for n in ast.walk(f)
-            if isinstance(n, ast.ListComp)
-            for g in n.generators
-            for c in g.ifs
-            if isinstance(c, ast.UnaryOp)
-            and isinstance(c.op, ast.Not)
-            and isinstance(c.operand, ast.Attribute)
-            and c.operand.attr == attr
-        ]
-        if len(hits) != 1:
-            return None
-        c, lines = hits[0], src.splitlines(keepends=True)
-        assert c.lineno == c.end_lineno
-        ln = lines[c.lineno - 1].encode(
-            "utf-8"
-        )  # ast 의 열 번호는 UTF-8 바이트(한글 줄에서 글자 번호와 다름)
-        lines[c.lineno - 1] = (ln[: c.col_offset] + b"False" + ln[c.end_col_offset :]).decode(
-            "utf-8"
-        )
-        return "".join(lines)
-
-    return Structural(f"{func} 의 `if not ….{attr}` 내포 조건 → False", fn)
 
 
 def _skip_in_except(exc: str, func: str) -> Structural:
@@ -230,14 +198,70 @@ MUTATIONS = [
         [U],
         "a14_negative_missing",
     ),
-    # 되돌림 1회차: 대상이 문구(「게이트 X 가 frozen 이 아니다」)라 구현이 문구를 고치면 대조가 죽음 → 구조로(옛: 그 줄 글자를 지움)
+    # A28 ① 「판정용 frozen 게이트 요구」는 D2-0428 로 삭제(그 음성 대조도 함께). 대신 final_aux 의 「함께 열기」 번호 대조(A11 ⑥):
     (
-        "A28 ① frozen 검사 뺌",
+        "A11 ⑥ final_aux 앞선 번호 대조 안 함(issue)",
         "sealed.py",
-        None,
-        _drop_comp_if_not("frozen", "issue"),
+        '    if d is not None and tier == "final_aux" and (why := aux_prereg_why(ds, pre)):',
+        '    if d is not None and tier == "final_aux" and False and (why := aux_prereg_why(ds, pre)):',
+        [T + "test_p0_sealed.py", C + "test_sealed_impl.py"],
+        "superseded or issue_checks or opening_needs",
+    ),
+    (
+        "A11 ⑥ final_aux 앞선 번호 대조 안 함(decide)",
+        "runner.py",
+        'if it.refs["tier"] == "final_aux" and (why := sealed.aux_prereg_why(ds, preregistration)):',
+        "if False and (why := sealed.aux_prereg_why(ds, preregistration)):",
+        [T + "test_p0_sealed.py", T + "test_p0_d2_0145.py"],
+        "decide_needs or final_aux_preregistration_must or superseded",
+    ),
+    (
+        "A11 ⑥ 대체된 final_heldout 열기 결정을 현행으로 침",
+        "sealed.py",
+        "if pre in dec.superseded(ds) else None)",
+        "if False else None)",
+        [T + "test_p0_sealed.py", C + "test_sealed_impl.py"],
+        "superseded",
+    ),
+    (
+        "A11 ⑥ final_heldout 이 아닌 열기 결정도 받음",
+        "sealed.py",
+        'if hit.refs.get("tier") != "final_heldout"',
+        "if False",
+        [T + "test_p0_sealed.py", C + "test_sealed_impl.py"],
+        "issue_checks or decide_needs or opening_needs",
+    ),
+    (
+        "A11 ⑥ final_aux 열기 항목에 final_heldout 열기 결정 번호를 안 채움",
+        "runner.py",
+        'pre = _heldout_openings(ds)[-1:] if plan.sealed_tier == "final_aux" else [',
+        'pre = [] if plan.sealed_tier == "final_aux" else [',
+        [T + "test_p0_sealed.py", T + "test_p0_d2_0146.py"],
+        "prefilled or bracket_default",
+    ),
+    (
+        "A11 ⑦ final_aux·final_heldout 의 report 단계 전용 규칙을 뺌",
+        "recipe.py",
+        'if st.get("kind") != "report" else "")',
+        'if False else "")',
+        [T + "test_p0_sealed.py", C + "test_recipe_impl.py"],
+        "only_in_report or recipe_shape",
+    ),
+    (
+        "§5.7 ⑤ 봉인 tier 입력의 sealed_stage_mismatch 안내가 레시피를 고치라고 함(recipe.py)",
+        "recipe.py",
+        'where, "pmodel decide", "sealed"))',
+        'where, "pmodel decide"))',
         [T + "test_p0_sealed.py"],
-        "a28_unfrozen",
+        "guidance",
+    ),
+    (
+        "§5.7 ⑤ 봉인 tier 입력의 sealed_stage_mismatch 안내가 레시피를 고치라고 함(sealed.py)",
+        "sealed.py",
+        '"recipe.yaml 의 opens_sealed·입력", "pmodel decide", "sealed"))',
+        '"recipe.yaml 의 opens_sealed·입력", "pmodel decide"))',
+        [C + "test_sealed_impl.py"],
+        "refusals",
     ),
     (
         "A28 ② 재발급 조건에서 「완료 attempt 없음」 뺌",
@@ -502,12 +526,12 @@ MUTATIONS = [
     # 「promote 없는 accept-risk 로 자동 승격」은 runner 가 넘겨도 guard 가 경로(action)로 다시 거름 — 그 거름의 돌연변이는
     # 「A10 accept-risk 가 경로를 안 가림」(registry 단위 시험이 잡음)
     (
-        "사전 등록 번호를 대조 안 함(decide)",
+        "final_heldout 의 선택 번호를 장부 대조 안 함(decide)",
         "runner.py",
-        "if (preregistration or once) and not (gates.opening_ok(",
-        "if False and not (gates.opening_ok(",
-        [T + "test_p0_d2_0145.py"],
-        "preregistration_must_be",
+        'if it.refs["tier"] != "final_aux" and preregistration and not any(',
+        "if False and not any(",
+        [T + "test_p0_d2_0146.py"],
+        "final_heldout_open_without",
     ),
     (
         "대화형 EOF 를 취소로 안 침",
@@ -633,10 +657,10 @@ MUTATIONS = [
         "bracket_default",
     ),
     (
-        "final_heldout 에도 사전 등록 번호 요구",
+        "final_heldout 에도 앞선 번호 요구",
         "runner.py",
-        "if (preregistration or once) and not (gates.opening_ok(",
-        "if not (gates.opening_ok(",
+        'if it.refs["tier"] == "final_aux" and (why := sealed.aux_prereg_why(ds, preregistration)):',
+        "if (why := sealed.aux_prereg_why(ds, preregistration)):",
         [T + "test_p0_d2_0146.py"],
         "final_heldout_open_without",
     ),

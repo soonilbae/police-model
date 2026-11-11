@@ -202,7 +202,7 @@ def _recipe_problems(doc: Any, where: str, tools: Mapping, cfg: Mapping | None =
         out += [bad(f"{at}.kind = {st.get('kind')!r} ∉ {{{', '.join(STAGE_KINDS)}}}")] if st.get("kind") not in (None, *STAGE_KINDS) else []
         if (t := st.get("opens_sealed")) is not None:
             why = (f"∉ {{{', '.join(access.SEALED)}}}" if t not in access.SEALED else f"이 tier 를 여는 단계는 하나뿐({opened[t]} 이 이미 엶)"
-                   if t in opened else "final_heldout 은 kind: report 단계만 엶" if t == "final_heldout" and st.get("kind") != "report" else "")
+                   if t in opened else f"{t} 는 kind: report 단계만 엶" if st.get("kind") != "report" else "")   # 봉인 tier 둘 모두(D2-0428)
             out += [bad(f"{at}.opens_sealed = {t!r}: {why}")] if why else []
             opened.setdefault(t, sname)
         out += [bad(f"{at}.sample_only = {st['sample_only']!r} — true 또는 false")] if "sample_only" in st and type(st["sample_only"]) is not bool else []
@@ -460,8 +460,8 @@ def plan_stage(bundle: RecipeBundle, stage: str, *, sample: dict | None, limit: 
             raise RecipeError(rprobs)
         sealed = next((t for t in tiers.values() if t in access.SEALED), None)
         if sealed is not None and st.get("opens_sealed") != sealed:
-            raise _bad(f"{at}: 입력이 봉인 tier {sealed} 인데 이 단계는 그 tier 를 열 수 없음(opens_sealed = {st.get('opens_sealed')})",
-                       where, "sealed_stage_mismatch")
+            raise RecipeError(Problem("sealed_stage_mismatch", f"{at}: 입력이 봉인 tier {sealed} 인데 이 단계는 그 tier 를 열 수 없음"
+                                      f"(opens_sealed = {st.get('opens_sealed')})", where, "pmodel decide", "sealed"))   # 안내: 레시피를 고치지 말 것(§5.7 ⑤)
         params.update(smp)
         origin.update(dict.fromkeys(smp, "dotlist"))
         if decl.run_protocol is None:      # 알림은 where 가 화면에 없으므로 문서 자리를 message 에(§5.11.6 ③)

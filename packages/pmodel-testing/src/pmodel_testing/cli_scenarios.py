@@ -8,12 +8,12 @@
 
 저장소 여섯(서로 독립 — 스레드로 나란히):
 - A: 실패(도구 중단) → 이어서 실행 → 재사용 → 결정 대기 → decide 목록·결정 → 색인 → 명령 줄 오류·모르는 명령·단계 이름 오타 →
-  봉인 결정 없음 → 봉인 이미 엶(run·next·status)
+  봉인 결정 없음 → 최종 보고용 열기 결정 → 함께 열기 번호가 채워진 decide 목록 → 봉인 이미 엶(run·next·status)
 - B: 처음 저장소 — 앞 단계가 먼저(막힘) · next 계획(터미널 아님) · status
 - C: 배포 목적 + 시험용 권리 — status(막힘(권리)) · run · next · decide 목록 · show <단계>
 - D: 끊긴 시도(rc 파일 없는 attempt) — status · show <단계> · next  (되돌림 1회차)
 - E: pmodel.toml 없는 폴더 — status · run  (되돌림 1회차) · PMODEL_CONFIG 가 없는 파일(되돌림 2회차)
-- F: 사전 점검 알림 · 승격 거부 · 틀린 결정 번호(위험 감수·봉인 열기) · 항목 없는 --choose · 기준 미고정  (되돌림 2회차)
+- F: 사전 점검 알림 · 승격 거부 · 틀린 결정 번호(위험 감수·봉인 열기) · 항목 없는 --choose · 함께 열기 번호 틀림  (되돌림 2회차)
 
 stdin 은 늘 DEVNULL(터미널 아님 — D2-0146 ⑤의 「목록만·계획만」 갈래). 아이디(결정 항목·결정 번호)는 `--json` 보조 호출로 얻고
 기록하지 않는다.
@@ -98,6 +98,30 @@ def _items(root: Path) -> list[dict[str, Any]]:
     return list(((aux(root, "decide").get("result") or {}).get("items")) or [])
 
 
+def _open_sealed(root: Path, stage: str, *extra: str) -> str:
+    """그 단계의 봉인 열기 항목을 open 으로 결정하고 결정 번호를 돌려준다(`--json` 보조 호출 — 기록하지 않음)."""
+    sid = next(
+        i
+        for i in _items(root)
+        if str(i.get("id", "")).startswith("sealed-") and i.get("stage") == stage
+    )
+    d = aux(
+        root,
+        "decide",
+        sid["id"],
+        "--choose",
+        "open",
+        "--evidence",
+        "시험 근거",
+        "--by",
+        "tester",
+        *extra,
+    )
+    rid = ((d.get("result") or {}).get("decision") or {}).get("id")
+    assert rid, f"봉인 열기 결정을 남기지 못함: {d}"
+    return rid
+
+
 def _repo_a(tmp: Path, as_json: bool) -> list[Shot]:
     root = smoke.make_repo(tmp, name="a")
     rec = _Rec("A", root, as_json)
@@ -141,26 +165,13 @@ def _repo_a(tmp: Path, as_json: bool) -> list[Shot]:
     rec("단계 이름 오타", "run", "mkae")
     rec("표본 거부(봉인 단계)", "run", "pilot", "--limit", "1")
     rec("봉인 결정 없음", "run", "pilot")
-    sid = next(
-        i
-        for i in _items(root)
-        if str(i.get("id", "")).startswith("sealed-") and i.get("stage") == "pilot"
-    )
-    d = aux(
-        root,
-        "decide",
-        sid["id"],
-        "--choose",
-        "open",
-        "--evidence",
-        "시험 근거",
-        "--by",
-        "tester",
-        "--preregistration",
-        smoke.frozen_decision(root),
-    )
-    rid = ((d.get("result") or {}).get("decision") or {}).get("id")
-    assert rid, f"봉인 열기 결정을 남기지 못함: {d}"
+    held = _open_sealed(
+        root, "report"
+    )  # final_aux 는 함께 여는 final_heldout 열기 결정이 먼저(D2-0428)
+    rec(
+        "decide 목록(함께 열기 번호 미리 채움)", "decide"
+    )  # 항목 refs.preregistration 이 채워진 화면
+    rid = _open_sealed(root, "pilot", "--preregistration", held)
     rec(
         "봉인 열고 도구 중단",
         "run",
@@ -227,7 +238,7 @@ def _repo_e(tmp: Path, as_json: bool) -> list[Shot]:
 
 
 def _repo_f(tmp: Path, as_json: bool) -> list[Shot]:
-    """되돌림 2회차 — 승격 거부(R4)·명령 줄의 틀린 결정 번호(R1·R2)·항목 없는 --choose·기준 미고정(R5)·사전 점검 알림."""
+    """되돌림 2회차 — 승격 거부(R4)·명령 줄의 틀린 결정 번호(R1·R2)·항목 없는 --choose·함께 열기 번호 틀림(R5)·사전 점검 알림."""
     root = smoke.make_repo(tmp, name="f")
     rec = _Rec("F", root, as_json)
     rec("사전 점검(실행 직전 알림)", "run", "make", "--run", "easy", "--precheck-only")
@@ -267,8 +278,8 @@ def _repo_f(tmp: Path, as_json: bool) -> list[Shot]:
         for i in _items(root)
         if str(i.get("id", "")).startswith("sealed-") and i.get("stage") == "pilot"
     )
-    d = aux(
-        root,
+    rec(  # final_aux 열기에 final_heldout 열기 결정이 아닌 번호(또는 없는 번호) — decision_invalid(D2-0428)
+        "함께 열기 번호 틀림",
         "decide",
         sid["id"],
         "--choose",
@@ -278,12 +289,8 @@ def _repo_f(tmp: Path, as_json: bool) -> list[Shot]:
         "--by",
         "tester",
         "--preregistration",
-        smoke.frozen_decision(root),
+        "R-00000000",
     )
-    rid = ((d.get("result") or {}).get("decision") or {}).get("id")
-    assert rid, f"봉인 열기 결정을 남기지 못함: {d}"
-    smoke.unfreeze_gate(root)
-    rec("기준 미고정", "run", "pilot", "--open-sealed", rid)
     return rec.shots
 
 

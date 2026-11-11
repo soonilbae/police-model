@@ -54,7 +54,7 @@ id_fields = { type = "array", required = false, items = "object", doc = "원천 
 rights = { type = "object", required = false, keys = ["download", "store", "train", "evaluate", "rag_index", "serve_output", "distribute", "serve_passage", "cross_border_process", "release_weights"], values = ["deny", "poc_only", "allow"], missing = "deny", doc = "원천 권리 — 빠진 행위 deny" }
 score = { type = "float", required = true, doc = "measures stub-a.score 로 그대로(게이트 시험용)" }
 score_ci = { type = "array", required = false, nullable = true, items = "float", min_items = 2, doc = "[low, high] → measures stub-a.score_ci_low·high" }
-access_tier = { type = "string", required = false, nullable = true, enum = ["easy", "main", "gate_once", "final_heldout"], doc = "있으면 산출물에 access.json {tier} 를 씀(정체성에 듦)" }
+access_tier = { type = "string", required = false, nullable = true, enum = ["easy", "main", "final_aux", "final_heldout"], doc = "있으면 산출물에 access.json {tier} 를 씀(정체성에 듦)" }
 sample = { type = "object", required = false, nullable = true, doc = "표본 실행 — 정렬한 원천 파일 앞 N 개, fraction 이면 ceil(p × 전체) 개", one_of = [{ files = "int ≥ 1" }, { fraction = "float, 0 < p < 1" }] }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 수 상한(표본 실행)" }
 

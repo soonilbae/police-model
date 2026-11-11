@@ -37,18 +37,20 @@ def _access(root: Path, event: str) -> list[dict]:
 
 def open_decision(root: Path, stage: str = "pilot", preregistration: str | None = None) -> str:
     """봉인 단계를 결정 없이 한 번 → sealed_decision_missing → decide 「sealed」 항목 open → 결정 번호.
-    사전 등록 번호 = 그 단계 frozen 게이트의 frozen_decision(§5.7 ② — 아무 문자열은 거부)."""
+    final_aux(pilot)는 앞선 번호 = 함께 여는 final_heldout(report)의 열기 결정 번호가 필수(§5.7 ② — 아무 문자열은 거부):
+    주지 않으면 report 를 먼저 열기 결정한다(번호 없이 — final_heldout 은 선택). final_heldout(report)은 번호 없이."""
+    if stage == "pilot" and preregistration is None:
+        preregistration = open_decision(root, "report")
     r = smoke.pmodel(root, "run", stage, "--json")
     assert r.rc == 1 and "sealed_decision_missing" in r.codes, str(r)
     assert any(n.startswith("pmodel decide sealed-") for n in r.next), r.next
-    it = item(root, "sealed")
+    it = item(root, "sealed", f'"stage": "{stage}"')
     d = _ok(
         choose(
             root,
             it["id"],
             "open",
-            "--preregistration",
-            preregistration or smoke.frozen_decision(root),
+            *(("--preregistration", preregistration) if preregistration else ()),
         )
     )
     nxt = [n for n in d.next if "--open-sealed" in n]
@@ -64,7 +66,7 @@ def made(tmp_path) -> Path:
 
 
 def _direct_stub_b(root: Path, *, token: str | None = None, brk: str = "") -> tuple[int, dict]:
-    """spine 을 거치지 않은 stub-b 단독 명령(gate_once 문항)."""
+    """spine 을 거치지 않은 stub-b 단독 명령(final_aux 문항)."""
     d = smoke.only_artifact(root, "stub-a", "items-gate")
     cid = smoke.manifest(d)["content_id"]
     b = {
@@ -200,25 +202,175 @@ def test_a11_stage_mismatch_and_recipe_invalid(made):
     assert r.rc == 2 and "sealed_stage_mismatch" in r.codes, str(r)
     rp.write_text(
         orig.replace(
-            "    command: evaluate\n    opens_sealed: gate_once",
-            "    command: evaluate\n    opens_sealed: final_heldout",
+            "    command: evaluate\n    kind: report\n    opens_sealed: final_aux",
+            "    command: evaluate\n    kind: report\n    opens_sealed: final_heldout",
         ),
         encoding="utf-8",
     )
-    r2 = smoke.pmodel(made, "status", "--json")
+    r2 = smoke.pmodel(made, "status", "--json")  # 한 레시피에서 tier 하나를 여는 단계는 하나뿐
     assert r2.rc == 2 and "recipe_invalid" in r2.codes, str(r2)
 
 
-# ── A28 재발급 조건·기준 고정 ─────────────────────────────────────────────────
+def test_a11_both_sealed_tiers_open_only_in_report_stage(made):
+    """⑦ `final_aux`·`final_heldout` 모두 kind: report 단계만 엶 — report 아닌 단계에 선언하면 묶음 로드에서 recipe_invalid(D2-0428)."""
+    rp = smoke.recipe_dir(made) / "recipe.yaml"
+    orig = rp.read_text(encoding="utf-8")
+    for tier, old in (
+        ("final_aux", "    command: evaluate\n    kind: report\n    opens_sealed: final_aux"),
+        (
+            "final_heldout",
+            "    command: evaluate\n    kind: report\n    opens_sealed: final_heldout",
+        ),
+    ):
+        assert old in orig
+        rp.write_text(
+            orig.replace(old, f"    command: evaluate\n    opens_sealed: {tier}"), encoding="utf-8"
+        )
+        r = smoke.pmodel(made, "status", "--json")
+        print(f"A11 ⑦ {tier} 를 report 아닌 단계에:", r.rc, r.codes)
+        assert r.rc == 2 and "recipe_invalid" in r.codes, str(r)
+        assert "kind: report" in json.dumps(r.doc, ensure_ascii=False), str(r)
 
 
-def test_a28_unfrozen_gate_refuses_token(made):
-    rid = open_decision(made)
-    smoke.unfreeze_gate(made)
-    r = smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--json")
-    print("A28 ① frozen 아님:", r.rc, r.codes)
-    assert r.rc == 2 and "sealed_gates_not_frozen" in r.codes, str(r)
+def test_a11_sealed_stage_mismatch_guidance_never_says_edit_the_recipe(made):
+    """§5.7 ⑤: 봉인 tier 입력인데 단계가 못 여는 경우의 안내는 「레시피를 고치지 말 것」 — 고치라고 하면 영구 봉인이 풀리는 길."""
+    rp = smoke.recipe_dir(made) / "recipe.yaml"
+    orig = rp.read_text(encoding="utf-8")
+    rp.write_text(
+        orig.replace(
+            '"art://stub-a/items-easy@gate_passed"}\n        outputs: {results: results-easy}',
+            '"art://stub-a/items-final@gate_passed"}\n        outputs: {results: results-easy}',
+        ),
+        encoding="utf-8",
+    )
+    r = smoke.pmodel(made, "run", "evaluate")  # 사람용 화면
+    text = r.stdout + r.stderr
+    print("A11 ⑤ 안내:", [ln for ln in text.splitlines() if "레시피" in ln or "opens_sealed" in ln])
+    assert r.rc == 2 and "레시피를 고치지 마세요" in text, text
+    assert "opens_sealed 또는 입력을 고친 뒤" not in text, text
+
+
+# ── A11 ⑥ final_aux 는 함께 여는 final_heldout 열기 결정 번호가 필수(D2-0428) ─────────
+
+
+def _decide_pilot(root: Path, pre: str | None) -> smoke.Result:
+    it = item(root, "sealed", '"stage": "pilot"')
+    return choose(root, it["id"], "open", *(("--preregistration", pre) if pre else ()))
+
+
+def _ledger_open(root: Path, tier: str, stage: str, *, pre: str | None, supersedes=None) -> str:
+    """장부에 open_sealed 결정을 직접 씀(decide 를 거치지 않은 줄 — issue 쪽 대조 시험용). 결정 번호를 돌려준다."""
+    from pmodel_core import decisions
+
+    cid = smoke.manifest(
+        smoke.only_artifact(root, "stub-a", f"items-{'gate' if tier == 'final_aux' else 'final'}")
+    )["content_id"]
+    return decisions.record(
+        smoke.recipe_dir(root),
+        kind="open_sealed",
+        decision="시험 fixture",
+        evidence="시험 근거",
+        approved_by="tester",
+        refs={"tier": tier, "stage": stage, "eval_suites": [cid], "preregistration": pre},
+        supersedes=supersedes,
+    ).id
+
+
+def _no_open_for(root: Path, stage: str) -> bool:
+    from pmodel_core import decisions
+
+    return not [
+        d
+        for d in decisions.load(smoke.recipe_dir(root))
+        if d.kind == "open_sealed" and d.refs.get("stage") == stage
+    ]
+
+
+def test_a11_final_aux_decide_needs_final_heldout_opening_number(made):
+    """⑥ decide: 번호 없음·장부에 없음·열기 결정이 아님·final_heldout 열기가 아님 → decision_invalid, 장부에 아무것도 안 남음."""
+    from pmodel_core import decisions
+
+    other = decisions.record(  # 봉인 열기가 아닌 결정(승인 결정)
+        smoke.recipe_dir(made),
+        kind="approve",
+        decision="시험 fixture",
+        evidence="시험 근거",
+        approved_by="tester",
+        refs={"content_id": "merkle:sha256:" + "a" * 64},
+    ).id
+    for label, pre in (
+        ("번호 없음", None),
+        ("장부에 없음", "R-00000000"),
+        ("열기 결정이 아님", other),
+    ):
+        r = _decide_pilot(made, pre)
+        print(f"A11 ⑥ decide — {label}:", r.rc, r.codes)
+        assert r.rc == 2 and "decision_invalid" in r.codes, str(r)
+        assert _no_open_for(made, "pilot"), f"{label}: 거부했는데 장부에 열기 결정이 남음"
+    # final_aux 자신의 열기 결정(final_heldout 아님)도 거부 — 장부에 직접 둔 final_aux 열기 결정 번호를 앞선 번호로
+    aux_id = _ledger_open(made, "final_aux", "elsewhere", pre=open_decision(made, "report"))
+    r = _decide_pilot(made, aux_id)
+    assert r.rc == 2 and "decision_invalid" in r.codes, str(r)
+
+
+def test_a11_final_aux_decide_accepts_final_heldout_opening_number(made):
+    held = open_decision(made, "report")
+    _ok(_decide_pilot(made, held))
+    assert not _no_open_for(made, "pilot")
+
+
+def test_a11_final_aux_issue_checks_the_same_condition(made):
+    """⑥ issue(열 때): 장부에 직접 쓴 줄의 번호가 없는 번호·final_heldout 열기가 아닌 번호여도 토큰을 내지 않는다(decide 와 같은 함수).
+    번호가 아예 빈 줄은 장부 로드가 먼저 거부한다(refs.preregistration 필수 — decisions.REFS)."""
+    from pmodel_core import decisions
+
+    held = open_decision(made, "report")
+    with pytest.raises(decisions.DecisionError):
+        _ledger_open(made, "final_aux", "pilot", pre=None)
+    other_open = _ledger_open(
+        made, "final_aux", "elsewhere", pre=held
+    )  # 장부에 있는 봉인 열기지만 final_heldout 이 아님
+    for label, pre in (("장부에 없음", "R-00000000"), ("final_heldout 이 아님", other_open)):
+        rid = _ledger_open(made, "final_aux", "pilot", pre=pre)
+        r = smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--json")
+        print(f"A11 ⑥ issue — {label}:", r.rc, r.codes)
+        assert r.rc == 2 and "decision_invalid" in r.codes, str(r)
+        assert _access(made, "token_issued") == []
+        assert "최종 보고용" in json.dumps(r.doc, ensure_ascii=False), str(r)
+    # 같은 모양의 줄 — final_heldout 열기 결정 번호면 열림(양성 짝)
+    rid = _ledger_open(made, "final_aux", "pilot", pre=held)
+    _ok(smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--json"))
+    assert len(_access(made, "token_issued")) == 1
+
+
+def test_a11_final_aux_superseded_final_heldout_opening_is_refused_both_sides(made):
+    """⑥ 대체된 번호 — 현행 결정이 아니므로 decide 도 issue 도 decision_invalid(대체한 새 결정은 통과)."""
+    old = open_decision(made, "report")
+    new = _ledger_open(made, "final_heldout", "report", pre=None, supersedes=old)
+    r = _decide_pilot(made, old)
+    print("A11 ⑥ superseded decide:", r.rc, r.codes)
+    assert r.rc == 2 and "decision_invalid" in r.codes, str(r)
+    rid = _ledger_open(made, "final_aux", "pilot", pre=old)
+    r2 = smoke.pmodel(made, "run", "pilot", "--open-sealed", rid, "--json")
+    print("A11 ⑥ superseded issue:", r2.rc, r2.codes)
+    assert r2.rc == 2 and "decision_invalid" in r2.codes, str(r2)
     assert _access(made, "token_issued") == []
+    # 대체한 새 결정 번호는 통과(같은 모양의 줄)
+    rid2 = _ledger_open(made, "final_aux", "pilot", pre=new)
+    _ok(smoke.pmodel(made, "run", "pilot", "--open-sealed", rid2, "--json"))
+
+
+def test_a11_final_aux_item_prefilled_with_latest_final_heldout_opening(made):
+    """decide 화면: 장부에 final_heldout 열기 결정이 있으면 그 번호를 미리 채움(여럿이면 가장 나중 현행, 알림)."""
+    assert "preregistration" not in item(made, "sealed", '"stage": "pilot"')["refs"]
+    first = open_decision(made, "report")
+    assert item(made, "sealed", '"stage": "pilot"')["refs"]["preregistration"] == first
+    second = _ledger_open(made, "final_heldout", "report", pre=None)
+    it = item(made, "sealed", '"stage": "pilot"')
+    assert it["refs"]["preregistration"] == second and "여럿" in it["reason"], it
+
+
+# ── A28 재발급 조건(① 판정용 frozen 게이트 요구는 D2-0428 로 삭제) ─────────────────────────────────────────────────
 
 
 def test_a28_finished_then_retired_cannot_reopen(made):

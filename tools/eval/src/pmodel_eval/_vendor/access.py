@@ -1,9 +1,9 @@
 # vendored from: packages/pmodel-core/src/pmodel_core/access.py
-# sha256: bb3e1802d85d0e4237569bdc23da313a1f7cbf31383790ef80c268c9e4980907
+# sha256: 8acd61402df114ff9380e377c057ad9f517e0b06b6614adb9f6710390b85c6d8
 # SPDX-License-Identifier: Apache-2.0
 """봉인 평가 접근 — 도구 쪽 확인(spine.md §5.7). **사본 가능**: stdlib 만 import 한다(도구가 `_vendor/` 에 바이트 사본으로 둠).
 
-평가 문항 산출물은 최상위 `access.json` = `{"tier": …}` 로 tier 를 가진다. 봉인 tier(gate_once·final_heldout) 입력을 받은 도구는
+평가 문항 산출물은 최상위 `access.json` = `{"tier": …}` 로 tier 를 가진다. 봉인 tier(final_aux·final_heldout) 입력을 받은 도구는
 시작 전에 `verify` 를 부른다: spine 이 env 로 준 1회용 토큰의 파일이 있고 tier·문항이 맞고, `<hash>.<문항 id 12자>.used` 를 O_EXCL 로
 만들 수 있어야(문항 산출물마다 한 번) 통과 — spine 밖 직접 호출·재사용 모두 실패. 절차적 봉인이지 암호학적 봉인이 아니다(D2-0030).
 """
@@ -17,8 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ACCESS_FILE = "access.json"
-TIERS = ("easy", "main", "gate_once", "final_heldout")
-SEALED = ("gate_once", "final_heldout")
+TIERS = ("easy", "main", "final_aux", "final_heldout")
+SEALED = ("final_aux", "final_heldout")
 TOKEN_ENV = "PMODEL_SEALED_TOKEN"
 TOKENS_DIR = "_registry/access/tokens"
 _TOKEN = re.compile(r"^[0-9a-f]{64}$")

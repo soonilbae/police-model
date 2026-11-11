@@ -193,7 +193,7 @@ def test_a07_rules_catch_removed_and_renamed_value():
 def test_a08_spine_generator_equals_declarations(tmp_path):
     from pmodel_core import toolgen
 
-    root = smoke.make_repo(tmp_path, freeze=False)
+    root = smoke.make_repo(tmp_path)
     for td, base in (
         (ROOT / "tools" / "ingest", ROOT),
         (root / "tools" / "stub-a", root),
@@ -231,7 +231,7 @@ def _set_limit_default(src: str, value: str) -> str:
 def test_a08_negative_changed_default_is_reported(tmp_path):
     from pmodel_core import toolgen
 
-    root = smoke.make_repo(tmp_path, freeze=False)
+    root = smoke.make_repo(tmp_path)
     p = root / "tools/stub-b/src/pmodel_stub_b/params.py"
     p.write_text(_set_limit_default(p.read_text(encoding="utf-8"), "7"), encoding="utf-8")
     d = toolgen.diff(root / "tools/stub-b", root)
@@ -240,7 +240,7 @@ def test_a08_negative_changed_default_is_reported(tmp_path):
 
 
 def test_a08_cli_params_table_check(tmp_path):
-    root = smoke.make_repo(tmp_path, freeze=False)
+    root = smoke.make_repo(tmp_path)
     ok = smoke.pmodel(root, "tool", "stub-a", "--params-table", "--check", "--json")
     assert ok.rc == 0, ok
     p = root / "tools/stub-a/src/pmodel_stub_a/params.py"
@@ -285,7 +285,7 @@ def test_a29_smoke_types_only_in_stubs():
 
 
 def test_a29_stub_tool_tomls_pass_shape_checks(tmp_path, registry):
-    root = smoke.make_repo(tmp_path, freeze=False)
+    root = smoke.make_repo(tmp_path)
     for t in ("stub-a", "stub-b"):
         td = root / "tools" / t
         doc = tomllib.loads((td / "tool.toml").read_text(encoding="utf-8"))

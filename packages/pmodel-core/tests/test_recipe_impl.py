@@ -33,13 +33,28 @@ def test_recipe_shape_rules():
     doc = {
         "stages": {
             "a": {**st, "opens_sealed": "final_heldout"},
-            "b": {**st, "kind": "report", "opens_sealed": "gate_once"},
-            "c": {**st, "opens_sealed": "gate_once", "bogus": 1},
+            "b": {**st, "kind": "report", "opens_sealed": "final_aux"},
+            "c": {**st, "opens_sealed": "final_aux", "bogus": 1},
+            "d": {
+                **st,
+                "kind": "report",
+                "opens_sealed": "gate_once",
+            },  # 옛 이름 — 모르는 tier(별칭 없음, D2-0428 ③)
         }
     }
     msgs = [p.message for p in R._recipe_problems(doc, "w", {})]
-    assert any("final_heldout 은 kind: report" in m for m in msgs)
+    assert any(
+        "final_heldout 는 kind: report" in m for m in msgs
+    )  # 봉인 tier 둘 모두 report 단계만(D2-0428)
+    assert any("final_aux 는 kind: report" in m for m in msgs) or any("하나뿐" in m for m in msgs)
     assert any("하나뿐" in m for m in msgs) and any("bogus" in m for m in msgs)
+    assert any("'gate_once'" in m and "∉" in m for m in msgs)
+    only_aux = {
+        "stages": {"c": {**st, "opens_sealed": "final_aux"}}
+    }  # 중복 없이 report 아닌 final_aux
+    assert any(
+        "final_aux 는 kind: report" in p.message for p in R._recipe_problems(only_aux, "w", {})
+    )
 
 
 def test_nonstring_keys():

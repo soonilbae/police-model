@@ -662,25 +662,25 @@ def test_a11_access_verify_consumes_once_per_suite(tmp_path):
     d.mkdir(parents=True)
     c1, c2 = "merkle:sha256:" + "c" * 64, "merkle:sha256:" + "d" * 64
     (d / f"{h}.json").write_text(
-        json.dumps({"tier": "gate_once", "suite_content_ids": [c1, c2]}), encoding="utf-8"
+        json.dumps({"tier": "final_aux", "suite_content_ids": [c1, c2]}), encoding="utf-8"
     )
-    A.verify(tmp_path, token, tier="gate_once", suite_content_id=c1)
-    A.verify(tmp_path, token, tier="gate_once", suite_content_id=c2)  # 같은 토큰, 다른 문항 = 허용
+    A.verify(tmp_path, token, tier="final_aux", suite_content_id=c1)
+    A.verify(tmp_path, token, tier="final_aux", suite_content_id=c2)  # 같은 토큰, 다른 문항 = 허용
     assert _used_files(d, h) == {f"{h}.{'c' * 12}.used", f"{h}.{'d' * 12}.used"}
     for c in (c1, c2):
         with pytest.raises(A.AccessDenied):
             A.verify(
-                tmp_path, token, tier="gate_once", suite_content_id=c
+                tmp_path, token, tier="final_aux", suite_content_id=c
             )  # 문항마다 두 번째 = 거부
     with pytest.raises(A.AccessDenied):
         A.verify(
-            tmp_path, token, tier="gate_once", suite_content_id="merkle:sha256:" + "e" * 64
+            tmp_path, token, tier="final_aux", suite_content_id="merkle:sha256:" + "e" * 64
         )  # 토큰이 열지 않는 문항
     with pytest.raises(A.AccessDenied):
-        A.verify(tmp_path, None, tier="gate_once", suite_content_id=c1)  # 토큰 없음
+        A.verify(tmp_path, None, tier="final_aux", suite_content_id=c1)  # 토큰 없음
     with pytest.raises(A.AccessDenied):
         A.verify(
-            tmp_path, "cd" * 32, tier="gate_once", suite_content_id=c1
+            tmp_path, "cd" * 32, tier="final_aux", suite_content_id=c1
         )  # spine 이 내지 않은 토큰
 
 
