@@ -21,14 +21,27 @@ project:
 
 # ───────────────────────────────── 1. 하드웨어·실행 환경 ───────────────────────
 compute:
-  gpus: 2                      # 이 기계 A100 80GB ×2
+  # ═══ 학습 장비를 바꿀 때(예: 다른 기계의 H200 2장) — 먼저 이것만 읽으세요 ═══
+  #   1) config.local.yaml 에 같은 이름·같은 들여쓰기로 적습니다(이 파일 config.yaml 은 추천값이라 고치지 않음). 예(자리표시 — 값은 새 장비에 맞게):
+  #        compute:
+  #          gpus: <GPU 장 수>
+  #          gpu_memory_gb: <한 장의 메모리(GB). 제조사 표기의 GB 숫자(예: 80GB 카드면 80)>
+  #          train_memory_headroom_share: <여유 몫 0 이상 1 미만 — 사람이 정하는 값이라 바꾸기 전에 결정을 받음>
+  #   2) 확인: `pmodel show config` 로 값이 합쳐졌는지 봅니다. 적은 뒤 다시 계산되는 것은 학습 후보 관문(model_gate — `pmodel run model_gate`)과, 학습 단계의 시작 전 메모리 점검입니다(이미 끝난 학습 결과는 그대로 — 장비 값은 결과 자체를 바꾸지 않음).
+  #   3) 학습을 다른 기계에서 돌린다면(Q2-110) external_gpu 의 enabled·host·stages 도 채우고 호스트 주소는 pmodel.toml 의 [hosts.<이름>] 에 적습니다 — 단 external_gpu.gpus·gpu_memory_gb 는 읽는 곳이 없으니 장비 값은 위 compute 쪽에 적습니다.
+  #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
+  # ───────────────────────────────────────────────────────────
+  # ★ 사람 지시 D2-0429(2026-11-11): 장비 값은 **이 절 한 곳에서만** 정합니다 — 코드 상수·레시피 숫자에서 정하지 않음. H200 2장(D2-0426)은 검토 중인 후보일 뿐 **확정이 아님**(Q2-110 열림) — 아래 값은 지금 이 서버(A100 80GB ×2) 기준이고, 후보 장비의 값은 확정된 뒤에 같은 키에 적습니다.
+  #   평가(eval)·자료 처리는 장비 값을 선언으로 읽지 않고 실행 때 장치에서 직접 읽음(docs/tools/eval.md §5) — 「이 서버 평가 장비」를 따로 적는 키는 없음. 지금은 학습도 이 서버라 같은 값이고 학습 기계가 정해지면 위 키를 그 기계 기준으로 바꿉니다.
+  #   기술 메모: 읽는 도구 cpt(docs/tools/cpt.md §14 — 장비 프로필 목록 대신 평평한 키를 고른 근거 포함)·ckpt gate(docs/tools/ckpt.md §13.4). 장비 값은 산출물의 정체(캐시 키)에 들지 않게 한다는 것이 목표입니다(cpt §14.2 — 구현 전).
+  gpus: 2                      # 학습 장비의 GPU 장 수 — 지금 이 서버 A100 80GB ×2(후보 H200 2장은 확정 아님 — 위)
   this_server_scope: all_stages   # 모든 단계(수집~본 학습·평가)를 이 서버에서. 사람 결정 2026-10-22(D2-0147 ① — 외부 GPU 를 쓰지 않음; D2-0050 ② 「본 학습 전까지」를 대체)
   main_training_site: undecided   # [사람 결정 D2-0172: 본 학습 인프라 미정 — 이 서버가 아닐 수 있음, Q2-110] 옛 값 this_server  # 본 CPT·SFT·RL 도 이 기계. D2-0147 ①(옛 external_tbd, Q2-001 닫힘)
-  gpu_memory_gb: 80            # 이 기계 GPU 한 장의 메모리(GB). 학습 도구의 메모리 사전 검사가 씀
+  gpu_memory_gb: 80            # 학습 장비 GPU 한 장의 메모리(GB, 10⁹ 바이트로 셈) — 지금 이 서버 A100 80GB. 읽는 쪽: cpt 의 메모리 사전 검사·ckpt gate ⑤(위 머리 주석)
   train_memory_headroom_share: 0.10   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 전체 파라미터 학습 메모리 식에서 활성값·조각 여유로 남겨 두는 몫(0 이상 1 미만 — 바꿀 때는 config.local.yaml 에 같은 키로).
                                #   후보 관문 ⑤ 장비 칸이 읽음 — 식의 정본은 docs/tools/ckpt.md §13.4 ⑤(학습 상태가 장비 용량에서 이 몫을 뺀 것 안에 들면 통과).
                                #   null 이면 그 칸은 「기준 미정」(판단 불가 — 후보를 통과시키지도 떨어뜨리지도 않음). 대안 0(상태만 비교 — 활성값을 못 봄) · 0.20(긴 문맥·큰 어휘에 안전, 8~9B 가 지금 장비에서 빠짐).
-                               #   읽는 쪽: ckpt gate(레시피 단계 model_gate — 파라미터 headroom_share, D2-0395)
+                               #   읽는 쪽: ckpt gate(레시피 단계 model_gate — 파라미터 headroom_share, D2-0395) · cpt(메모리 사전 검사의 옛 상수 0.9 = 1 − 0.10 이 이 키의 파라미터 headroom_share 가 됨 — D2-0429, docs/tools/cpt.md §14 — 구현 뒤 레시피가 실음; 값 0.10 이면 옛 산출 불변)
   gpu_sharing: dedicated   # [사람 결정 D2-0171(2026-10-23): 다른 vLLM 서비스를 내림 — 이 과제 전용] 이 서버 GPU 를 다른 서비스와 나누는 방식. 값: dedicated(지금 — 이 과제 전용, Q2-108 닫힘) | exclusive_window(옛 값 — 사람 결정 D2-0162 ①: 다른 vLLM 서비스가 두 장 각 약 72.5GB 를 쓰던 때,
                                #   학습·생성(GPU 를 쓰는 단계)은 그 서비스를 내린 창에서만 돌렸음)
                                #   (옛 값일 때) GPU 없는 단계(PDF 변환의 GPU 없는 등급 — convert.pdf_tier, 수집·정제·파생)는 창 밖에서도 돔.
@@ -426,7 +439,7 @@ schedule:
 # ───────────────────────────────── 고정 규칙(바꿀 수 없음, 표시용) ─────────────
 fixed:
   ocr_only_pdf: excluded_100pct          # 텍스트층 없는 쪽 ≥90% 또는 전체 깨짐 → 제외. 근거 D2-0022(사람 지시)
-  gate_opens_once: true                  # 판정 평가는 결정 번호로 1회만. 근거 D2-0030 [D2-0420: 판정 시험이 없어져 지금 열 평가는 final_heldout 하나 — 키·값은 spine 이 읽어 그대로 두고, 「gate_once 로 1회」는 최종 보조 후보 봉인 확정 때 새 tier 이름과 함께 정리]
+  gate_opens_once: true                  # 봉인 평가(final_heldout·final_aux)는 결정 번호로 1회만. 근거 D2-0030 [D2-0420: 판정 시험이 없어짐 → D2-0428: 옛 gate_once 는 final_aux(최종 보조 — 최종 평가 때 final_heldout 과 함께 한 번만)가 이어받음. 키 이름의 gate 는 옛 판정 평가의 이름이고 값·키는 그대로 — 표시용(읽는 코드 없음 ㉠ 2026-11-11 grep), 이름 정리는 Q2-149 ④ 와 함께]
   sft_rl_inputs: mixed_types_only        # 차단목록을 거친 mixed_* 만 학습 입력. 근거 K3
   no_env_substitution_in_config: true    # 설정에 환경변수 치환 없음. 근거 D2-0042
   tools_do_not_change_other_stages: true # 상태는 산출물 유무에서만. 근거 D2-0048

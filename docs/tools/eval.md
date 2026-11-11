@@ -6,7 +6,7 @@
 
 > **다음 계약 판 안건(2026-11-06, 사람 결정 D2-0383 ② · D2-0384 — 계약 문안만)**: 렌더를 모델 등록부 선언(채팅 틀·생각 끄는 법)에서 읽음 · 탐욕 1회 · 채점은 전부 규칙(LLM 심사 재현 항목 제거, KCL 서술형 제외) · 정답 BPB 연속 지표 · 망각은 우도 형식 · 묶음 bootstrap 주 검정 · 탐침은 참고 열 · 시점 분리 기준 = 모델 공개일 — §14. 사람 지시 D2-0385: 기출 포함·평가 문항 자동 생성은 상당한 주의(사람 저작 문항이 정본) — §14.8.
 
-> **D2-0420(사람 결정 2026-11-10)**: 중단 규칙(판정 시험 `gate_once`·판정식·작동특성·오경보율)이 이 과제에서 빠졌습니다. eval 의 일(문항 단위 결과·묶음 id·구간·봉인 확인)은 그대로이고, §14 의 「판정·악화·1차 사전 등록·판정 몫 gate_once」 서술은 **결과 보고(효과 크기·신뢰구간)와 분석 계획 고정(시점: 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전))** 으로 읽습니다. `gate_once` tier 는 **쓰지 않음 — 최종 보조 후보 봉인으로 재해석 추천**(`access.verify`·§1 ⑥ 봉인 확인은 `final_heldout` 에 그대로 쓰임 — 바뀌지 않음)(이름 정리는 pbench.md §18.12, 코드 변경 없음). 채점형 2과제의 용도는 사람 결정 대기.
+> **D2-0420(사람 결정 2026-11-10)**: 중단 규칙(판정 시험 `gate_once`·판정식·작동특성·오경보율)이 이 과제에서 빠졌습니다. eval 의 일(문항 단위 결과·묶음 id·구간·봉인 확인)은 그대로이고, §14 의 「판정·악화·1차 사전 등록·판정 몫 gate_once」 서술은 **결과 보고(효과 크기·신뢰구간)와 분석 계획 고정(시점: 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전))** 으로 읽습니다. `gate_once` tier 는 **D2-0428 로 `final_aux`(최종 보조 봉인 묶음 — 학습을 모두 마친 뒤 최종 평가 때 `final_heldout` 과 함께 한 번만)로 이름과 뜻이 바뀜**(`access.verify`·§1 ⑥ 봉인 확인은 두 봉인 tier 에 같은 규칙 — 정본 spine.md §5.7, 묶음·보고 규칙 pbench.md §18.13). 채점형 2과제는 봉인 유지(D2-0427). **같은 날 easy 의 렌더도 바뀜(D2-0428 ② — §3 ②·§15)**: 보기 목록 없는 `render-2`.
 
 
 > **판 2 일부(2026-10-25, H6 앞 정리 회차 — D2-0231, 계약 문안만 — 구현은 다음 회차)**: **외삽 고정 몫**만(§13). 규칙·산출물 바이트는 바뀌지 않으므로 `contract_version` 은 **1 그대로**(measures 만 바뀜). 겹치는 곳은 §13 이 이깁니다.
@@ -29,15 +29,15 @@
 
 ## 3. 규칙(판 1)
 
-1. **채점자 고르기**: `access.json.tier` = `main` → 보기 문자 우도, `easy` → 정답 BPB. 그 밖(gate_once·final_heldout)은 아래 ⑥ 의 봉인 확인을 지난 경우에만 main 과 같은 채점(판 1 레시피에서는 생기지 않음).
-2. **렌더**(`render-1`, 닫힌 책·0-shot): `질문: {question}\n{A. 보기1\nB. 보기2 …}\n답:`(보기 문자 = A, B, C, …). prompt 문자열은 results 에 그대로 저장하고 `prompt_hash = sha256(prompt)`. **BOS 접두**(2026-11-10, D2-0418 — 판 1 의 고침): 모델 입력 `checkpoint.json` 의 `bos.prefix_ids`(ckpt 가 반입 때 잰 접두, ckpt.md 「BOS 규칙」)를 토큰화한 프롬프트 머리에 **한 번** 붙임(이어쓰기에는 안 붙임). Qwen3·Qwen3.5 = `[]`(변화 없음), Gemma 4 = `[BOS]`. 길이 초과 판정(⑧)도 접두 길이를 셈. 이전에는 붙이지 않아 Gemma 본 평가가 보기 A 쏠림·우연 이하로 나왔음(smoke-main 38e33a04c57b — 거절).
+1. **채점자 고르기**: `access.json.tier` = `main` → 보기 문자 우도, `easy` → 정답 BPB. 그 밖(final_aux·final_heldout)은 아래 ⑥ 의 봉인 확인을 지난 경우에만 main 과 같은 채점(판 1 레시피에서는 생기지 않음).
+2. **렌더**(닫힌 책·0-shot — **tier 마다 하나, 이름 둘**): **`render-1`**(main — 보기 문자 우도): `질문: {question}\n{A. 보기1\nB. 보기2 …}\n답:`(보기 문자 = A, B, C, …). **`render-2`**(easy — 정답 BPB, **D2-0428 ② 로 새로 정함**): `질문: {question}\n답:` — **보기 목록 없음**(이어쓰기 = `" " + 정답 문자열`, ④). 옛 easy 는 render-1(보기 포함)을 썼고 그 산출은 낡음(§15). 번호는 **프롬프트 모양이 바뀔 때마다 올리고** 한 번호의 뜻은 바꾸지 않습니다(§14.1 의 채팅 틀 렌더는 구현 전이라 옛 문안의 이름 `render-2` 를 **`render-3`** 으로 옮김). easy 에는 보기 문자가 프롬프트에 없으므로 순환이 없습니다(문항당 한 줄 — ④ 그대로). prompt 문자열은 results 에 그대로 저장하고 `prompt_hash = sha256(prompt)`. **BOS 접두**(2026-11-10, D2-0418 — 판 1 의 고침): 모델 입력 `checkpoint.json` 의 `bos.prefix_ids`(ckpt 가 반입 때 잰 접두, ckpt.md 「BOS 규칙」)를 토큰화한 프롬프트 머리에 **한 번** 붙임(이어쓰기에는 안 붙임). Qwen3·Qwen3.5 = `[]`(변화 없음), Gemma 4 = `[BOS]`. 길이 초과 판정(⑧)도 접두 길이를 셈. 이전에는 붙이지 않아 Gemma 본 평가가 보기 A 쏠림·우연 이하로 나왔음(smoke-main 38e33a04c57b — 거절).
 3. **보기 문자 우도**: 보기마다 이어쓰기 `" " + 문자` 의 로그 확률 합(프롬프트 토큰 id + 이어쓰기 토큰 id 를 따로 인코딩해 이음 — 공통 §A8, OLMES 꼴). 가장 큰 것이 고른 답(같으면 앞 자리). **순환**(config `bench.mcq_position = balanced_cyclic` 의 채점 몫): 보기 수 k 만큼 보기를 한 칸씩 돌린 k 번(r = 0…k−1, r = 0 은 suite 의 배치 그대로)을 모두 채점 — 문항 점수 = 맞힌 순환 비율(주 지표 `accuracy`), 모든 순환에서 맞힘 = `accuracy_strict`. results 한 줄 = (문항, 순환), `repeat = r`.
 4. **정답 BPB**: 이어쓰기 `" " + 정답 문자열` 의 음의 로그 확률 합 ÷ (ln 2 × 이어쓰기 UTF-8 바이트 수). 문항마다 한 줄(`repeat = 0`, `reward` = BPB, `metadata.metric = "bpb"`).
 5. **집계**: 과제별·**노출 표지별**(eval_suite `exposure.source_text` — `in_training` = 원천 지식 습득, `held_out` = 보지 않은 사건, `external` — D2-0125 ⑤, pbench.md §4.2)·전체 평균, 부트스트랩 95% CI(문항 단위 재표집, 반복 `bootstrap_n` = config `eval.bootstrap_n`, 시드 `ci_seed` — 결과에 기록). 우연 수준 `eval.chance` = 문항마다 1/k 의 평균.
-6. **봉인**: suite tier ∈ {gate_once, final_heldout} 이면 실행 전 `access.verify(output_dir, env PMODEL_SEALED_TOKEN, tier, suite_content_id)`(`_vendor/access.py` 사본 — spine.md §5.7) — 실패하면 `sealed_access_denied`(human, 끝 코드 2, manifest 없음). `--precheck-only` 에서는 verify 를 부르지 않고 「봉인 확인은 실제 실행 때」 알림. easy·main 의 조회 횟수는 spine 이 장부에 셈(도구 몫 아님).
+6. **봉인**: suite tier ∈ {final_aux, final_heldout}(옛 이름 gate_once — D2-0428) 이면 실행 전 `access.verify(output_dir, env PMODEL_SEALED_TOKEN, tier, suite_content_id)`(`_vendor/access.py` 사본 — spine.md §5.7) — 실패하면 `sealed_access_denied`(human, 끝 코드 2, manifest 없음). `--precheck-only` 에서는 verify 를 부르지 않고 「봉인 확인은 실제 실행 때」 알림. easy·main 의 조회 횟수는 spine 이 장부에 셈(도구 몫 아님).
 7. **결정 조건**(공통 §A6) — 순전파만이라도 같은 조건을 켬(배치 크기 고정 — 도구 상수 `BATCH_V1` 와 순서 = 문항 id 순).
 8. **길이 초과**: 렌더한 프롬프트 + 이어쓰기의 토큰 수가 모델 config 의 `max_position_embeddings` 를 넘는 문항은 **자르지 않고 채점하지 않음** — `bundle.json.dropped_items[{item_id, reason: "prompt_too_long"}]`·`eval.ledger.dropped.prompt_too_long` 에 셈(types `results.items_match_suite` 는 그만큼 뺀 집합과 대조, D2-0189 ⑲). 과제의 몇 % 가 빠지는지가 보고에 그대로 보임.
-9. **결과 꼴**(types `eval_results`): `{problem_idx, repeat, reward, item_id, native_id(= 원천 문항 id 가 있으면 그것, 없으면 item_id), task, prompt, prompt_hash, chat_line: null, gen_config: {temperature: null, top_p: null, max_tokens: 0, seed: ci_seed}, condition: {mode: "closed"}, model_output: [{continuation, sum_logits, num_tokens, is_greedy}], expected_answer, extracted_answer, scoring_details: {judge: null, rotation: r}, metadata: {category: task, metric}}`. `bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version: "eval-1", seeds: [ci_seed], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance}`. `eval_trace.jsonl` = `{_type: "meta", derivation_key}` 다음 문항마다 `{item_id, done: true}`(판 1 은 재개에 쓰지 않음 — 뒤로).
+9. **결과 꼴**(types `eval_results`): `{problem_idx, repeat, reward, item_id, native_id(= 원천 문항 id 가 있으면 그것, 없으면 item_id), task, prompt, prompt_hash, chat_line: null, gen_config: {temperature: null, top_p: null, max_tokens: 0, seed: ci_seed}, condition: {mode: "closed"}, model_output: [{continuation, sum_logits, num_tokens, is_greedy}], expected_answer, extracted_answer, scoring_details: {judge: null, rotation: r}, metadata: {category: task, metric}}`. `bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version: "eval-2"(D2-0428 — 옛 `eval-1`), render: {id: "render-1"|"render-2"}(이 묶음의 렌더 — main = render-1, easy = render-2; §14.1 이 같은 칸에 채팅 틀 정보를 더함), seeds: [ci_seed], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance}`. `eval_trace.jsonl` = `{_type: "meta", derivation_key}` 다음 문항마다 `{item_id, done: true}`(판 1 은 재개에 쓰지 않음 — 뒤로).
 
 ## 4. 파라미터(계약 판 1)
 
@@ -58,7 +58,7 @@
 
 ## 5. precheck · postcheck
 
-- precheck: 공통 §A5(입력 경계 검사 — eval_suite 의 `access.tier_present` 포함, 체크포인트의 `checkpoint.tokenizer_line_matches`) + `inputs.one_model` · `access.sealed_token`(§3 ⑥) · `tokenizer.probes_match` · `params.implemented` · `env.engine_present` · `env.gpu` · `env.memory_estimate`(추론: 매개변수 × 2바이트 + `max_prompt_tokens × batch × vocab × 4` 를 **장치의 실제 메모리**(`torch.cuda.get_device_properties`)와 견줌 — eval 은 config `compute.gpu_memory_gb` 를 파라미터로 받지 않음, D2-0189 ⑱) · `rights.evaluate_allowed`.
+- precheck: 공통 §A5(입력 경계 검사 — eval_suite 의 `access.tier_present` 포함, 체크포인트의 `checkpoint.tokenizer_line_matches`) + `inputs.one_model` · `access.sealed_token`(§3 ⑥) · `tokenizer.probes_match` · `params.implemented` · `env.engine_present` · `env.gpu` · `env.memory_estimate`(추론: 매개변수 × 2바이트 + `max_prompt_tokens × batch × vocab × 4` 를 **장치의 실제 메모리**(`torch.cuda.get_device_properties`)와 견줌 — eval 은 config `compute.gpu_memory_gb` 를 파라미터로 받지 않음, D2-0189 ⑱ — D2-0429 도 같은 이유로 「이 서버 평가 장비」를 config 에 따로 선언하지 않음: 학습 장비 값만 `compute` 에 있고 인프라를 바꾸면 그 키를 고침, `docs/tools/cpt.md` §14.1) · `rights.evaluate_allowed`.
 - postcheck: types `eval_results` checks(`results.items_match_suite` 는 parent suite 를 읽음 — limit 이면 앞 N) + `eval.ledger_closure`(문항 장부 — `dropped{beyond_limit, prompt_too_long}` 가 생겨 뜻이 있음, D2-0191 ③) · `eval.rescore`(results 의 sum_logits 로 고른 답·reward·집계를 다시 계산해 bundle 과 같음) · `eval.rotations_complete`(main 문항마다 순환 k 줄) · `eval.no_absolute_paths` · 공통 셋.
 
 ## 6. measures
@@ -155,7 +155,7 @@ network = false
 |---|---|---|
 | EV-01 | (gpu) fixture suite(main 4지 6문항·easy 4문항) × tiny init → results 줄 수 = 6×4 + 4, bundle 의 accuracy = results 에서 다시 센 값 | bundle 의 accuracy 를 바꾼 산출물 → `eval.rescore` 실패 |
 | EV-02 | CPU 에서 도는 가짜 엔진(시험용 env `PMODEL_EVAL_ENGINE=fake` — 등록 엔진 표의 `fake`, 공통 §A6 「시험 손잡이」·D2-0189 ⑬; 그 산출물은 `eval.test_knobs` 가 있어 승격·하류 해석 거부)으로 순환·엄격 순환·BPB 식을 손계산과 대조(정답이 늘 A 인 편향 모델은 순환 평균이 1/k) | 순환을 끈 채점 → 편향 모델이 정확도 1 을 받아 시험이 잡음 |
-| EV-03 | **봉인**: fixture 로 만든 gate_once suite → 토큰 없이 `sealed_access_denied`(manifest 없음), 쓴 토큰 재사용도 거부(VL-08) | `PMODEL_EVAL_BREAK=skip_access` → 결과가 생겨 시험이 잡음 |
+| EV-03 | **봉인**: fixture 로 만든 final_aux suite(옛 gate_once) → 토큰 없이 `sealed_access_denied`(manifest 없음), 쓴 토큰 재사용도 거부(VL-08) | `PMODEL_EVAL_BREAK=skip_access` → 결과가 생겨 시험이 잡음 |
 | EV-04 | `model`·`model_native` 둘 다 / 둘 다 없음 → `inputs.one_model` 거부 | — |
 | EV-05 | (gpu) 같은 기계에서 두 번 → content_id 같음(VL-07) | `PMODEL_EVAL_BREAK=nondeterministic` → 다름을 잡음 |
 | EV-06 | evaluate = deny 인 suite → `rights_action_denied` | — |
@@ -164,7 +164,7 @@ network = false
 | EV-09 | **고정 몫 외삽(§13)**: 표본 실행의 `eval.extrapolated_full` 에 `fixed_seconds`·`fixed_rss_mb`, `wall_seconds = fixed + (표본 − fixed) × ratio`, 표본 시간보다 작지 않음. 가짜 엔진(EV-02)의 적재에 지연을 두면 `fixed_seconds` ≥ 그 지연 | 고정 몫을 비율에 곱하는 판 1 셈 대역 → 지연이 비율만큼 곱해져 기대보다 훨씬 크게 나와 잡힘 |
 | EV-10 | **고정 끝 표지**: 고정 구간은 `S.score` 호출 **직전**에서 끝남 — 채점 쪽에 지연을 두면(가짜 엔진의 `score` 대역) `fixed_seconds` 에 안 들어가고 비율을 곱함 | 고정 끝을 `S.score` 뒤(집계 뒤)로 잡은 구현 → 채점 지연이 고정에 들어가 잡힘 |
 | EV-11 | **문항 읽기는 고정이 아님(입력이 표본일 때)**: suite 가 표본 산출물이면 문항 읽기·거름 시간이 `fixed_seconds` 에서 빠지고 `inherited = true`, `basis.by` = 상류 `by`. suite 가 표본이 아니면(스스로 `limit`) 문항 읽기는 고정에 듦 | 문항 읽기를 늘 고정으로 넣은 구현 → 읽기에 둔 지연이 `fixed_seconds` 에 들어가 잡힘 |
-| EV-12 | **정체성 불변**: 측정(시간·메모리)만 다르면 `content_id` 가 같음(소스가 달라 `derivation_key` 가 바뀌면 본문에 실린 키 때문에 달라짐 — §13 판 올림 문단), `contract_version = 1` | 산출물에 측정 값을 넣은 구현 → content_id 가 갈라져 잡힘 |
+| EV-12 | **정체성 불변**: 측정(시간·메모리)만 다르면 `content_id` 가 같음(소스가 달라 `derivation_key` 가 바뀌면 본문에 실린 키 때문에 달라짐 — §13 판 올림 문단), `contract_version = 1`(D2-0428 뒤에도 그대로 — §15 ③) | 산출물에 측정 값을 넣은 구현 → content_id 가 갈라져 잡힘 |
 | EV-13 | **재기록 금지**: `fixed_seconds`·`fixed_rss_mb` 는 `extrapolated_full` 안에만 있고 params·resolved_config 에 없음 | 정체성 쪽에 넣은 구현 → `artifact.resolved_config` 검사가 잡음 |
 
 ## 10. 선행 연구 비교
@@ -182,8 +182,8 @@ network = false
 > 계약 본문은 바꾸지 않았습니다. 아래는 설계 범위 안의 구현 결정과 실측입니다.
 
 - **자리**: `tools/eval/` — `scoring`(렌더·순환·우도·BPB·집계, 순수 파이썬 — 가짜 엔진 주입)·`suitecheck`(eval_suite 경계 검사)·`engines/hf`(HFScorer)·`ckcheck`·`checks`·`cli`·`_vendor/access.py`(봉인 확인 사본).
-- **설계 범위 안의 결정**: ① 순환 r 의 j 번째 자리 = 원래 보기 (j − r) mod k(정답 c → (c + r) mod k) ② easy(BPB)도 같은 render-1 프롬프트(보기 포함) 뒤 `" " + 정답 문자열` ③ 과제 BPB = 문항 BPB 평균 ④ 부트스트랩 = `random.Random(f"{ci_seed}:{과제}")`·`choices` 재표집·백분위(⌊0.025·(B−1)⌋, round(0.975·(B−1))) — 전체 `:__all__`, 노출 표지별 `:<과제>:<표지>` ⑤ 노출 표지별 점수는 `eval.by_task.<과제>.by_exposure`(bundle.scores 는 과제만 — `results.bundle` 수지가 과제 키로 셈) ⑥ 모델은 fp32 로 적재, 배치 BATCH_V1 = 8 오른쪽 채움 ⑦ `env.memory_estimate` 의 상한은 장치 실제 용량(eval 파라미터에 gpu_memory_gb 가 없음 — 계약 질문으로 올림) ⑧ `PMODEL_EVAL_BREAK=nondeterministic` 은 결정 조건을 끄고 산출물에 시각 파일을 넣음(순전파는 결정 조건 없이도 같은 값이 나와 그것만으로는 음성 대조가 서지 않음 — stub 선례) ⑩ `PMODEL_EVAL_BREAK` 실행(봉인 건너뜀·결정 조건 끔)은 캐시 포인터를 쓰지 않고 캐시를 재사용하지도 않음 ⑨ 프롬프트가 모델 max_position 을 넘어도 자르지 않음(판 1 문항은 짧음 — 계약 질문).
-- **실측 ㉠(2026-10-23, A100 한 장, 합성 4지 6문항·easy 4문항)**: 무작위 초기화 init 과 cpt final 모두 main 정확도 0.25 = 우연 수준 0.25(엄격 순환 0) — 편향 모델이 한 문항 안에서 같은 자리를 고르면 순환 평균은 정확히 1/k, easy BPB 5.27, 결과 줄 24·4, 최대 GPU 1,668 MiB, 약 8초. 다른 출력 루트 두 번 → content_id 같음, 봉인 gate_once 를 토큰 없이 → `sealed_access_denied`(끝 코드 2, 산출물 없음), `skip_access` → 결과가 생김(음성 대조). **주의**: train-hf 에 zstandard 가 없어 `.jsonl.zst` 읽기만 미리 푼 사본으로 바꾼 시험 대역(scratch)으로 돌림.
+- **설계 범위 안의 결정**: ① 순환 r 의 j 번째 자리 = 원래 보기 (j − r) mod k(정답 c → (c + r) mod k) ② ~~easy(BPB)도 같은 render-1 프롬프트(보기 포함) 뒤 `" " + 정답 문자열`~~ → **개정(D2-0428 ②, 사람 결정 — Q2-150 닫힘): easy 는 보기 목록 없는 `render-2`(`질문: {question}\n답:`) 뒤 `" " + 정답 문자열`**(이유·compat §15; 옛 결정은 보기 형식을 따르는 정도가 BPB 에 섞여 형식을 잘 따르는 모델일수록 정답 문장 확률이 깎이는 것이 관찰되어 — open.md Q2-150, D2-0423) ③ 과제 BPB = 문항 BPB 평균 ④ 부트스트랩 = `random.Random(f"{ci_seed}:{과제}")`·`choices` 재표집·백분위(⌊0.025·(B−1)⌋, round(0.975·(B−1))) — 전체 `:__all__`, 노출 표지별 `:<과제>:<표지>` ⑤ 노출 표지별 점수는 `eval.by_task.<과제>.by_exposure`(bundle.scores 는 과제만 — `results.bundle` 수지가 과제 키로 셈) ⑥ 모델은 fp32 로 적재, 배치 BATCH_V1 = 8 오른쪽 채움 ⑦ `env.memory_estimate` 의 상한은 장치 실제 용량(eval 파라미터에 gpu_memory_gb 가 없음 — 계약 질문으로 올림) ⑧ `PMODEL_EVAL_BREAK=nondeterministic` 은 결정 조건을 끄고 산출물에 시각 파일을 넣음(순전파는 결정 조건 없이도 같은 값이 나와 그것만으로는 음성 대조가 서지 않음 — stub 선례) ⑩ `PMODEL_EVAL_BREAK` 실행(봉인 건너뜀·결정 조건 끔)은 캐시 포인터를 쓰지 않고 캐시를 재사용하지도 않음 ⑨ 프롬프트가 모델 max_position 을 넘어도 자르지 않음(판 1 문항은 짧음 — 계약 질문).
+- **실측 ㉠(2026-10-23, A100 한 장, 합성 4지 6문항·easy 4문항)**: 무작위 초기화 init 과 cpt final 모두 main 정확도 0.25 = 우연 수준 0.25(엄격 순환 0) — 편향 모델이 한 문항 안에서 같은 자리를 고르면 순환 평균은 정확히 1/k, easy BPB 5.27, 결과 줄 24·4, 최대 GPU 1,668 MiB, 약 8초. 다른 출력 루트 두 번 → content_id 같음, 봉인 gate_once(옛 이름 — 지금 final_aux)를 토큰 없이 → `sealed_access_denied`(끝 코드 2, 산출물 없음), `skip_access` → 결과가 생김(음성 대조). **주의**: train-hf 에 zstandard 가 없어 `.jsonl.zst` 읽기만 미리 푼 사본으로 바꾼 시험 대역(scratch)으로 돌림.
 - **v1 에서 가져온 것/버린 것**(`dsm/tools/harness/likelihood.py`·`perplexity.py`): 가져옴 — 동점이면 첫 후보, 보기 본문이 아니라 표기(문자) 우도, 문항별 기록(로그 확률까지), 부트스트랩 CI, BPB 분모 = UTF-8 바이트. 버림 — 후보 토큰 길이 불균일·절단을 「위반」으로 빼는 규칙(판 1 계약은 이어쓰기를 따로 인코딩하고 자르지 않음), 데이터에서 유도한 CI 시드(계약은 `ci_seed` 파라미터), 프롬프트 최적화·모델별 다른 틀.
 - **2회차(2026-10-23, D2-0189 ⑬⑱⑲·D2-0191 ③)**: 시험 손잡이 `PMODEL_EVAL_ENGINE=fake`(`engines/fake.py` — 이어쓰기 토큰 로그 확률 = −1 − 9·u, u = sha256(canonical(앞 id 전부 + [토큰])) 앞 8바이트 ÷ 2⁶⁴, torch 없이 workspace 환경에서 cli 전 경로가 돎 — 가중치 이름·모양 대조와 GPU·메모리 검사만 건너뜀)·`PMODEL_EVAL_BREAK`, 둘 다 `knobs.py` 한 자리에서 읽고 켜지면 `eval.test_knobs`·캐시 포인터 안 씀; 길이 초과 = 순환·이어쓰기 가운데 하나라도 (프롬프트 + 이어쓰기 토큰) > `max_position_embeddings` 면 문항째 뺌 → `bundle.dropped_items[{item_id, reason: prompt_too_long}]`·`eval.ledger.dropped.prompt_too_long`(ledger out = 채점한 문항), `results.items_match_suite` = 묶음 − dropped; postcheck `eval.ledger_closure`(보존식 + dropped.prompt_too_long = dropped_items 수); `input_is_sample` 은 `--limit`. `tools/eval/README.md`.
 - **3회차(2026-10-23, D2-0194 ③④⑤⑦)**: recovery 문안 — `sealed_access_denied` = §A5 문안, `engine_missing` = §A2.1 문안, `param_value_not_implemented` = §A5 꼴. 외삽 = `{basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항, inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak), memory_rule: streaming, base_rss_mb}`, 비율 1 이고 입력이 표본이면 상류 비율 이어받음(없으면 null + `eval.sample.no_extrapolation`). 장부 `unit` = 「문항」. `--precheck-only` 실패 → `<run_dir>/precheck.json`.
@@ -220,11 +220,11 @@ network = false
 
 - **원칙**: 렌더(채팅 틀을 쓸지·생각 모드를 어떻게 끌지)는 **모델 등록부의 선언**(config `base_model.models.<이름>` 의 `chat_template`·`thinking` — ckpt 가 checkpoint.json 에 실어 넘김, ckpt.md §12.1)에서 읽습니다. eval 코드는 모델 계열(qwen·gemma 등) 이름으로 분기하지 않습니다.
 - **`chat_template` 의 뜻**: 그 체크포인트를 어떤 렌더로 재는지(모델 성격이 아님). base 모델과 cpt 체크포인트는 none, 공식 지시 모델은 from_tokenizer, **sft 가 낸 체크포인트는 sft 가 from_tokenizer 로 바꿔 실음**(ckpt.md §12.1 예외 — 나머지 선언은 이어받음).
-- **`render-1`**(`chat_template = none` — base 모델·학습 중 체크포인트): 판 1 §3 ② 그대로(`질문 … 답:` 뒤 `" " + 문자`).
-- **`render-2`**(`chat_template = from_tokenizer` — 지시 모델·SFT 뒤 모델): 체크포인트의 토크나이저 파일 안 틀로 `사용자 턴(지시 + 질문 + 보기) + 도움말 머리(+ 생각 끔 표지)` 를 프롬프트로 만들고, 이어쓰기 = 보기 문자(**앞 공백 없음**). few-shot 은 여러 턴으로. 같은 모델 안 비교(B1 − B0)는 같은 렌더만 씁니다.
+- **`render-1`**(main, `chat_template = none` — base 모델·학습 중 체크포인트): 판 1 §3 ② 그대로(`질문 … 답:` 뒤 `" " + 문자`). **`render-2`**(easy, `chat_template = none`): D2-0428 ② — `질문: … 답:` 뒤 `" " + 정답 문자열`(보기 목록 없음, §3 ②). 렌더 번호는 프롬프트 모양마다 하나라 아래 채팅 틀 렌더의 이름은 `render-3`(옛 문안의 `render-2`).
+- **easy 의 채팅 틀 렌더는 정하지 않음**(지시 모델·SFT 뒤 모델에 easy 가 필요해질 때 `render-4` 로 — 지금 easy 는 `chat_template = none` 의 `render-2` 만). **`render-3`**(main 의 `chat_template = from_tokenizer` — 지시 모델·SFT 뒤 모델): 체크포인트의 토크나이저 파일 안 틀로 `사용자 턴(지시 + 질문 + 보기) + 도움말 머리(+ 생각 끔 표지)` 를 프롬프트로 만들고, 이어쓰기 = 보기 문자(**앞 공백 없음**). few-shot 은 여러 턴으로. 같은 모델 안 비교(B1 − B0)는 같은 렌더만 씁니다.
 - **생각 끄기**: 등록부 `thinking.off_method` 대로 — `template_kwarg` 면 틀 렌더 인자 `off_value` 에 거짓을 넣음(끔 값은 거짓으로 고정), `system_prompt` 면 `off_value` 표지를 시스템 턴에 둠, `none` 이면(생각 모드 없는 모델) 아무것도 하지 않음. **기준점은 모두 끔**(D2-0384 B1 · config `base_model.thinking_mode`). `thinking.default = on` 인데 `off_method = none`(끌 수 없음)이면 그 행을 **이유와 함께 거부** — 오류 `thinking_cannot_be_disabled`(human, 2; recovery 재료: 「`<이름>` 은 생각 모드가 기본으로 켜져 있고 끄는 법이 선언되지 않았습니다. 모델 카드에서 끄는 법을 찾아 `thinking.off_method`·`off_value` 를 적거나, 이 행을 `baseline.matrix` 에서 뺍니다」). 생각이 켜진 결과를 꺼진 행과 섞지 않음.
 - **선언이 빠지면**: 먼저 ckpt import 가 거부함(ckpt.md §12.1 `model.declared_for_use` — 학습 전에 걸리게). eval 의 precheck `model.render_declared` 는 **안전망**(옛 체크포인트 등) — 실패하면 같은 오류 `model_declaration_missing`(human, 끝 코드 2). recovery 재료: 「`<이름>` 의 등록부 선언에서 빈 항목: `<항목 목록>`. config `base_model.models.<이름>` 에 적고 ckpt import 부터 다시 — 학습한 체크포인트라면 선언을 실은 init 으로 다시 학습해야 하므로 조율자에게 먼저 알립니다」. 기준점 행렬(config `baseline.matrix`)의 한 행이 이 이유로 거부돼도 다른 행은 돎(행 = 따로 실행).
-- **결과에 남김**(재현 목록 — 조사 B §1.3 ②): results `chat_line` = 틀 문자열 해시와 출처(토크나이저 판) · `bundle.json.render = {id: render-1 | render-2, chat_template_sha256, thinking: {method, value}}` · few-shot 문항 id 와 순서 · 디코딩 · 추출 규칙 판 · 엔진·판.
+- **결과에 남김**(재현 목록 — 조사 B §1.3 ②): results `chat_line` = 틀 문자열 해시와 출처(토크나이저 판) · `bundle.json.render = {id: render-1 | render-2 | render-3, chat_template_sha256, thinking: {method, value}}` · few-shot 문항 id 와 순서 · 디코딩 · 추출 규칙 판 · 엔진·판.
 
 ### 14.2 디코딩(D2-0384 B2)
 
@@ -260,7 +260,7 @@ network = false
 ### 14.7 구현 항목(구현 회차 — tool-builder · test-engineer 몫, 지금 하지 않음)
 
 0. types.toml `chat_line` 의 kwargs 닫힌 키(지금 한 계열의 인자 이름)를 등록부 `thinking` 선언에서 온 키로 일반화 — ckpt.md §12.3 ② 와 같은 회차.
-1. `render-2`·생각 끄기(등록부 선언 읽기)·`model.render_declared` precheck(안전망)·`model_declaration_missing`·`thinking_cannot_be_disabled` 오류.
+1. `render-3`(옛 문안 이름 render-2)·생각 끄기(등록부 선언 읽기)·`model.render_declared` precheck(안전망)·`model_declaration_missing`·`thinking_cannot_be_disabled` 오류.
 2. 생성 엔진(vLLM)·탐욕 1회/표집 과제 시드·추출 규칙 `extract-1`·추출 실패율·기권률·잘림 measures.
 3. main 에도 정답 BPB 기록 · 문항 SNR · Wilson·베타 구간 · 묶음 bootstrap(`group_id`)·McNemar mid-p 민감도.
 4. 참고 열 `contam_canary` · 시점 분리·양성 제외 열(체크포인트 `released`·pbench 겹침 대조 결과 읽기).
@@ -269,8 +269,8 @@ network = false
 
 ### 14.8 과제 목록과 평가 문항 출처(사람 지시 D2-0385 ①②)
 
-- **경찰시험 기출은 평가 시험에 포함**(D2-0385 ① — 지금 설계를 유지·명확히): **[D2-0420: 판정 과제가 아니라 「채점형 과제 목록」으로 읽음 — 기출 gate 분은 최종 보조 후보, 채점형 2과제의 용도는 사람 결정 대기]** 판정 과제 목록의 정본은 config `stop_rule.g1_tasks`(기출 `polqa` + 지문 없는 사람 저작 채점형 2과제)와 `g1_aux_tasks`(판정 밖 보조). 기출은 tier gate_once(~~판정 몫~~ D2-0420: 최종 보조 후보 봉인)·final_heldout(최종 보존 몫 — config `holdout.polqa_split`)·main(tune 몫)에 들어가고, **과목별 하위 점수**(config `holdout.polqa_subject_subscores` — 원천이 적어 둔 과목 필드로)를 함께 냄. 과목별 점수는 작은 표본이라 Wilson·베타 구간(§14.4). 기출 렌더는 줄기 + 보기(보기 문자 우도 — 판정 형식 그대로), 2026 시행분 문항 원문은 결과 보고·로그 요약·논문 어디에도 싣지 않음(results 의 prompt 는 봉인 산출물 안에만).
-- **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 치안 분야 벤치마크를 모델로 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못하고 있음. eval 은 **사람 저작 문항(기출 등)을 정본**으로 재고, 모델이 만든 문항(provenance 등급이 human 이 아닌 문항 — pbench.md §18.10)은 판정·주 결과·사전 등록에 넣지 않음 — main 에 보조로 들어와도(모델 초안 + 전문가 검토, D2-0091 ①) 따로 집계하고 보고 표에 「모델 초안 문항 — 판정 밖」 표시. 구현 항목: precheck `suite.no_generated_in_gate`(gate_once·final_heldout 묶음에 생성 문항이 있으면 거부, 오류 `generated_items_in_gate` human 2 — recovery 재료: 「판정용 묶음에 모델이 만든 문항이 섞였습니다. pbench 의 묶음 구성을 확인합니다 — 판정은 사람 저작 문항만」).
+- **경찰시험 기출은 평가 시험에 포함**(D2-0385 ① — 지금 설계를 유지·명확히): **[D2-0420: 판정 과제가 아니라 「채점형 과제 목록」으로 읽음 — 기출 gate 분은 최종 보조 후보, 채점형 2과제는 D2-0427 로 최종 보조 후보 봉인 유지]** 판정 과제 목록의 정본은 config `stop_rule.g1_tasks`(기출 `polqa` + 지문 없는 사람 저작 채점형 2과제)와 `g1_aux_tasks`(판정 밖 보조). 기출은 tier final_aux(옛 gate_once — ~~판정 몫~~ D2-0420·D2-0428: 최종 보조 묶음, 묶음·보고 규칙 pbench.md §18.13)·final_heldout(최종 보존 몫 — config `holdout.polqa_split`)·main(tune 몫)에 들어가고, **과목별 하위 점수**(config `holdout.polqa_subject_subscores` — 원천이 적어 둔 과목 필드로)를 함께 냄. 과목별 점수는 작은 표본이라 Wilson·베타 구간(§14.4). 기출 렌더는 줄기 + 보기(보기 문자 우도 — 판정 형식 그대로), 2026 시행분 문항 원문은 결과 보고·로그 요약·논문 어디에도 싣지 않음(results 의 prompt 는 봉인 산출물 안에만).
+- **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 치안 분야 벤치마크를 모델로 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못하고 있음. eval 은 **사람 저작 문항(기출 등)을 정본**으로 재고, 모델이 만든 문항(provenance 등급이 human 이 아닌 문항 — pbench.md §18.10)은 판정·주 결과·사전 등록에 넣지 않음 — main 에 보조로 들어와도(모델 초안 + 전문가 검토, D2-0091 ①) 따로 집계하고 보고 표에 「모델 초안 문항 — 판정 밖」 표시. 구현 항목: precheck `suite.no_generated_in_gate`(final_aux·final_heldout 묶음에 생성 문항이 있으면 거부, 오류 `generated_items_in_gate` human 2 — recovery 재료: 「판정용 묶음에 모델이 만든 문항이 섞였습니다. pbench 의 묶음 구성을 확인합니다 — 판정은 사람 저작 문항만」).
 
 ### 14.9 참고 — v1 하네스에서 나중에 쓸 것 / 쓰지 않을 것, 판정 통계와의 접점(D2-0389 ① · D2-0390, 2026-11-06)
 
@@ -293,3 +293,30 @@ network = false
 **쓰지 않음**: `rubric_judge.py`(LLM 심사 — §14.3 채점은 전부 규칙) · `agent_episode.py`(에이전트) · `proxy_sft.py`(등록만) · `generation.py` 의 OpenAI 호환·Vertex 클라이언트(네트워크·외부 API, 같은 파일 `_cred_from_bashrc` 는 셸 설정에서 자격 증명을 읽음 — 옮기지 않음) · `s04_evalset/run.py:2550-2710` `unit_frontier`(프론티어 외부 API — v2 는 선택 보고 단계뿐).
 
 **판정 통계와의 접점(`docs/tools/verdict.md`)**: ① eval 다음 판은 판정 몫·학습 곡선 지점의 **문항 단위 점수 기록**(`{item_id, task, group_id, subject, stem_polarity, correct, seed, model_role}` — 문항 글 없음)을 따로 내야 판정 도구가 봉인 문항 글 없이 판정함(verdict.md §6) ② 지금 `scoring.py` `bootstrap_ci` 의 구간 색인(`int(0.025(n−1))`·`int(round(0.975(n−1)))`)은 n = 10,000 에서 양 꼬리 수가 249·250 으로 갈림(㉠ 2026-11-06 코드 읽기) — 다음 판에 판정 통계 라이브러리 사본(`ci-1`·`cb-1`·`wl-1`)으로 바꿈(§14.5·§14.7 ③ 의 구현 자리, 시험 VD-01 과 같은 대칭 시험) ③ §14.5 의 「판정 순서·작동특성 재계산은 등록 검정 코드가 갖춤」의 그 코드가 verdict 입니다(자리는 사람 결정 — verdict.md §10 ①).
+
+## 15. D2-0428 ② — easy(정답 BPB)의 렌더를 보기 목록 없는 `render-2` 로(사람 결정 2026-11-11, 계약 문안만 — 구현은 다음 회차)
+
+> 근거: 열린 결정 Q2-150(닫힘 — 수치·관찰은 `docs/decisions/open.md` 의 그 항목을 직접 확인; 여기 옮기지 않음) · 사람 결정 D2-0428 ②(「추천한 대로 진행해」). 구현 순서: 계약 문안(이 절) → spine 봉인 열기·eval render(구현) → P3 pbench holdout v0.1.
+
+**① 바뀌는 것** — easy 의 프롬프트가 `질문: {question}\n답:`(보기 목록 없음, `render-2`)이고 이어쓰기는 그대로 `" " + 정답 문자열`, BPB 식(§3 ④)·부트스트랩·BOS 접두·길이 초과 판정은 그대로입니다. **main 은 그대로**(`render-1`·보기 문자 우도·순환 — 점수가 바이트까지 같아야 함, 아래 ④ 시험).
+
+**② 왜** — 옛 easy 는 보기 글자가 있는 프롬프트 뒤에서 정답 문장 확률을 쟀기 때문에 「보기 형식을 따라 글자를 내려는 정도」가 정답 문장 확률에 섞였고, 형식을 잘 따르는 모델일수록 BPB 가 나빠질 수 있었습니다(D2-0423 관찰 — 지식 회상만의 척도가 아님). 보기 목록을 빼면 easy 는 「질문만 주고 정답 문장을 얼마나 높게 쳐 주나」(지식 회상)만 잽니다.
+
+**③ 계약 판·정체성·compat** — `contract_version` 은 **1 그대로**: 입력·출력 타입·파라미터·오류·measures 이름이 안 바뀌고, 선례(D2-0418 BOS 접두 — 같은 판 1 안의 고침)와 같은 종류입니다(§14 의 판 올림은 그대로 따로). 바뀌는 칸은 둘: `bundle.json.harness_version` `eval-1` → **`eval-2`**, `bundle.json.render = {id}` 신설(§3 ⑨ — main `render-1`·easy `render-2`; §14.1 이 같은 칸을 넓힘). 그래서:
+- **구현 커밋이 소스 지문(`tools/eval/src`)을 바꿔 eval 의 모든 run 이 「낡음」으로 보입니다**(spine 의 일반 규칙 — 계약 판을 안 올려도 같음). main 산출은 다시 돌리면 점수·결과 줄이 같게 재현되어야 하고(derivation_key 가 본문에 실려 content_id 만 새로 정해짐 — §13 판 올림 문단), **언제 다시 돌릴지는 사람이 정합니다**(GPU 시간). 옛 main 산출을 비교에 그대로 쓰는 것을 막지 않지만 낡음 표시는 남습니다.
+- **옛 easy 산출은 낡음이 맞고 비교 대상이 아닙니다**: ㉠ 2026-11-11 `output/eval/` 의 easy 계열 이름 다섯 — `smoke-easy.{gemma-4-12b, qwen3-5-9b-base, qwen3-8b-base}` 셋(D2-0428 이 다시 돌리기로 한 것)과 배선용 `baseline-tiny-easy`·`track-tiny-easy` 둘(같은 이유로 낡음 — 다시 돌릴지는 사람, 값싼 배선 실행). **지우거나 철회하지 않고**(불변) 새 판을 같은 이름으로 만들어 별칭을 옮깁니다. 옛 점수(`eval-1`)와 새 점수(`eval-2`)를 한 표·한 비교에 섞지 않습니다 — 보고 쪽 규칙: 같은 `harness_version`·같은 `render.id` 인 행끼리만 한 표(report 계약 몫, 구현 목록).
+- **되돌릴 수 있음**: 선언만 바꾸는 변경이 아니라 렌더 모양이라 되돌려도 새 번호(`render-N`)가 되고 옛 번호의 뜻은 안 바뀜 — 같은 번호 재사용 금지.
+
+**④ 구현 항목(다음 회차 — tool-builder eval · test-engineer 몫, 지금 하지 않음)**
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/eval/src/pmodel_eval/scoring.py` | easy 렌더 함수(`질문: {question}\n답:` — `RENDER` 상수를 tier 별 둘로: main `render-1`·easy `render-2`)·`HARNESS_VERSION = "eval-2"`·문서 머리 설명 |
+| `tools/eval/src/pmodel_eval/cli.py`·`checks.py` | bundle 에 `render: {id}` 를 쓰고 `results.bundle` 요구 키에 더함 |
+| `tools/eval/src/pmodel_eval/checks.py` | 새 postcheck `eval.render_matches_tier`(easy 묶음의 모든 `prompt` 가 문항의 질문에서 다시 렌더한 `render-2` 와 같고 보기 줄을 담지 않음, main 은 `render-1` — 문항 글과 대조) + `tool.toml` 의 `[[produces]] postcheck` 목록에 이름 추가 |
+| `tools/eval/tests/`·`tests/vslice/`·`EV-01` | easy fixture 의 프롬프트 기대값·`harness_version` 기대값 갱신, **main 불변 시험**(변경 전 코드 사본과 변경 후 코드로 같은 fixture 를 돌려 main 의 results 줄·점수가 같음 — cpt §13.6 의 증거 방식), easy 에 보기 줄이 없음을 보는 음성 대조 |
+| `docs/tools/eval.md` §3 ②·§12 | 이미 이 문서가 정본(구현 뒤 §12 구현 기록에 실측만 더함) |
+| 보고(report 계약) | 같은 `harness_version`·`render.id` 끼리만 한 표 — report 구현 회차 |
+| 재실행(구현 뒤, 사람 승인) | 위 easy 다섯 — 도구 실행은 `pmodel run <단계>` 로만 |
+
+**⑤ 해석 주의의 해제** — D2-0423 이 붙인 「easy BPB 는 모델 사이·BOS 전후 비교에 쓰지 않음」은 **옛 render-1 easy 산출에만** 해당합니다. `render-2` 산출은 그 비교에 쓸 수 있습니다(단 판 1 easy·main 은 `purpose = wiring` — 판정·논문 수치의 근거가 아니라는 §1 의 표시는 그대로).

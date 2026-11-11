@@ -2196,6 +2196,10 @@ stages:
           training_method: base_model.training_method
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
+          # ★ D2-0429(장비 값은 config 한 곳 — docs/tools/cpt.md §14): 아래 한 줄은 **cpt 에 파라미터 headroom_share 가 생긴 뒤** 푼다(구현 회차 — 지금 싣으면 도구의 파라미터 검사가 이 run 을 거부).
+          #   headroom_share: compute.train_memory_headroom_share      # 옛 상수 0.9 = 1 − 0.10. cache_ignore 파라미터라 싣어도 run_key·정체가 안 바뀜(§14.2) — 전후 plan_stage 의 run_key 같음을 대조
+          # num_gpus 는 싣지 않음(= 1 장): 배선용 tiny 모델이라 분할 학습 경로를 건드릴 이유가 없고, 싣으면 run_key 가 바뀜. 본 CPT 단계(P7.5·P8)가 풀릴 때 gpus·gpu_memory_gb·headroom_share·num_gpus 를
+          #   compute.* 에서 받는 배선은 docs/tools/cpt.md §14.4.
         outputs:
           final: cpt-tiny
           trace: cpt-tiny-trace
@@ -2271,6 +2275,7 @@ stages:
           checkpoint: model-ckpt
 
   model_gate:                         # 학습 후보 관문 ⑤ 장비 ⑥ 라이선스 — 후보만(기준점은 이 단계를 거치지 않음, ckpt.md §13.4). 장비·허용 목록이 바뀌면 이 단계만 다시 돎
+                                      # 장비 값(gpus·gpu_memory_gb·headroom_share·optimizer_memory_saving)은 config compute 의 **학습 장비 값** — 인프라를 바꾸면 그 키만 고침(D2-0429, config.yaml compute 머리 주석)
     tool: ckpt
     command: gate
     runs:

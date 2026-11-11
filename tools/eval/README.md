@@ -4,7 +4,7 @@
 (정답이 모든 자리를 한 번씩 — 순환 평균이 주 지표), easy 문항은 정답 BPB. 계약·근거: [`docs/tools/eval.md`](../../docs/tools/eval.md), 공통 규약 [`docs/design/vertical-slice.md`](../../docs/design/vertical-slice.md).
 
 - **환경**: train-hf 이미지 인터프리터(`envs/train-hf/bin/python`).
-- **봉인 문항**(gate_once·final_heldout)은 spine 이 낸 일회용 토큰(env `PMODEL_SEALED_TOKEN`)으로만 엽니다 — 직접 실행은 `sealed_access_denied`. 시작 전 검사는 토큰을 쓰지 않습니다.
+- **봉인 문항**(final_aux·final_heldout — D2-0428 이름, 지금 코드는 옛 gate_once, 구현 회차에 바꿈)은 spine 이 낸 일회용 토큰(env `PMODEL_SEALED_TOKEN`)으로만 엽니다 — 직접 실행은 `sealed_access_denied`. 시작 전 검사는 토큰을 쓰지 않습니다.
 - 모델 최대 길이를 넘는 문항은 자르지 않고 빼며 `bundle.json.dropped_items`·장부 `dropped.prompt_too_long` 에 셉니다.
 - 무작위 초기화 모델의 점수는 우연 수준(`eval.chance`)이 정상입니다 — 판 1 점수는 배선 확인일 뿐 판정·논문 수치가 아닙니다.
 

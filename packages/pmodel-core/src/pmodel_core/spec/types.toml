@@ -618,7 +618,7 @@ status = "v1-draft"   # 생산자 derive 계약 판 1(docs/tools/derive.md §4, 
 #   등급은 qa_jsonl 주석의 「provenance 유도 규칙」(원천 origin_method 에서). 예외: 벤치 자체가 LLM 후보로 구성된 평가 문항은
 #   레시피가 원천별로 정한 평가 전용 예외로만 허용하고 벤치 카드에 별도 등급으로 명시 — 어느 원천인지는 레시피 층(spine 에 원천 이름을 적지 않음).
 #   정정(사람 결정 D2-0089, 2026-10-17): 금지 목록은 「synthetic·machine_noise·전문가 전수 검토가 아닌 LLM 생성(검토 없음·크라우드 검토 포함 — 학습은 별개)·금지 모델 출력·unknown(D2-0086 ②)」으로 다시 짓는다 —
-#   llm_permitted·llm_assisted 라도 qa_jsonl 의 review 가 full·expert 면 tier main 후보만(final_heldout·gate_once 제외 — 인스턴스 결정이 D2-0089 ② 의
+#   llm_permitted·llm_assisted 라도 qa_jsonl 의 review 가 full·expert 면 tier main 후보만(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 — 인스턴스 결정이 D2-0089 ② 의
 #   「main·final_heldout」을 위 final_heldout 생성 문항 금지(D2-0035)와 함께 지키는 해석으로 좁힘, D2-0091 ①; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
 #   main 안에서 human 등급 문항과 따로 묶어 보고 — D2-0094 ①, 표본 감사 오류율 상한 초과 시 강등). 위 「평가 전용 예외」는 이 일반 규칙으로 흡수하지 않음(장부 효과 문장이 정본 — 판 7 은 키 자리만 정리, 평가 대상 불변; 값은 레시피 층 설정).
 summary = "derive·synth 의 평가 쪽 명령(설계의 --split bench — derive 판 1 은 명령 bench)만 생산, pbench 만 소비. item_origin·record_source"
@@ -671,12 +671,14 @@ train_policy = ["exclude_doc", "exclude_item"]
 
 [types.eval_suite]
 status = "v1-draft"   # 생산자(pbench holdout) 계약 판 1(docs/tools/pbench.md §4, D2-0177) — 판 1 은 tier easy·main 만 냄(봉인 tier 는 판 2 이후)
-summary = "문항 + 분할 + tier{easy, main, gate_once, final_heldout} + 채점 규칙 + access"
+summary = "문항 + 분할 + tier{easy, main, final_aux, final_heldout} + 채점 규칙 + access"
 files = ["access.json", "suite.json", "items/shard_{idx:06d}.jsonl.zst"]
 record = "{id, task, item_origin, record_source, reviewed_by, source, source_doc_id, unit_key, group_id, title?, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring, exposure{question, source_text}}"
 # exposure(D2-0125 ⑤ — 문항마다 노출 표지): question = 질문·정답이 학습 데이터에서 막혔나(blocked | unknown), source_text = 근거 원문이 학습 데이터에 있나
 #   (in_training — 원천 지식 습득 문항 | held_out — 원문째 뺀 보지 않은 사건 | external — 외부 벤치). 값의 정본은 생산자 계약
-# access.json = {tier} (spine §5.7 — 정체성에 듦). suite.json = {tier, suite_rules_version, seed, tasks{<task>: {n, scoring, position_counts[]}}, inputs[{role, content_id}]}.
+# access.json = {tier} (spine §5.7 — 정체성에 듦). tier 어휘 = easy·main(열려 있음) · final_aux·final_heldout(봉인 — 최종 평가 때만, spine §5.7).
+#   final_aux = 최종 보조 묶음(2022~2025 기출 후보·채점형 2과제 — pbench.md §18.13). 옛 이름 gate_once(「판정용 1회」, D2-0030·D2-0420 으로 판정 몫이 빠짐)는 D2-0428 로 이 이름이 이어받음 —
+#   옛 이름을 단 산출물은 만든 적이 없음(㉠ output/ 전수 grep 0건 — 개발 연습 산출물 work/vslice 는 제외)이라 별칭·읽기 호환은 두지 않고, 만나면 모르는 tier 로 거부(spine §5.7 「이름 바꿈」). suite.json = {tier, suite_rules_version, seed, tasks{<task>: {n, scoring, position_counts[]}}, inputs[{role, content_id}]}.
 # 문항 하나 = 산출물 하나의 tier 하나(tier 를 섞지 않음). position_counts = 정답 자리별 문항 수(정답 위치 균형 배치 — config bench.mcq_position).
 checks = [
   "layout.item_shards",
@@ -691,7 +693,7 @@ checks = [
   "suite.header",                 # suite.json 의 키가 모두 있고 tasks 의 n 합 = 문항 수, tier = access.json 의 tier
 ]
 requires = [
-  "access.tier_present",          # 소비자(spine·eval): access.json 이 있고 tier ∈ {easy, main, gate_once, final_heldout} (spine access.read_tier 가 읽음)
+  "access.tier_present",          # 소비자(spine·eval): access.json 이 있고 tier ∈ {easy, main, final_aux, final_heldout} (spine access.read_tier 가 읽음)
 ]
 
 [types.blocklist]
@@ -724,7 +726,8 @@ status = "v1-draft"   # 생산자(eval) 계약 판 1(docs/tools/eval.md §4, D2-
 summary = "§6.5 + eval_trace.jsonl"
 files = ["results.jsonl", "bundle.json", "eval_trace.jsonl"]
 record = "{problem_idx, repeat, reward, item_id, native_id, task, prompt, prompt_hash, chat_line, gen_config, condition, model_output, expected_answer, extracted_answer, scoring_details, metadata}"
-# 설계 §6.5 의 nel results.jsonl 상위호환. bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version, seeds[], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance, dropped_items[{item_id, reason}]}.
+# 설계 §6.5 의 nel results.jsonl 상위호환. bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version, render{id}, seeds[], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance, dropped_items[{item_id, reason}]}.
+#   harness_version·render{id} 는 D2-0428 ②(docs/tools/eval.md §15): easy 묶음은 보기 목록 없는 render-2, main 은 render-1 — 한 비교·한 표는 같은 harness_version·render.id 끼리(구현 전: 지금 코드는 render 칸 없음·eval-1).
 # eval_trace.jsonl = 첫 줄 {_type: "meta", derivation_key}, 그 뒤 문항마다 한 줄(재개용 — 정체성 밖이 아니라 정체성 안: 끝난 산출물의 마지막 상태).
 checks = [
   "jsonl.parse_utf8",

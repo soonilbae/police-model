@@ -61,3 +61,4 @@
 - [feedback_registry_dotted_names_cf1.md](feedback_registry_dotted_names_cf1.md) — 등록부 항목에 키 더하기: 점 든 모델 이름은 cf1 선언 잎 불가, 통째 선언은 tiny-wiring 가림 → 머리 주석 정의 + 새 자리만 명시
 - [feedback_prereg_and_model_fanout_spine_gaps.md](feedback_prereg_and_model_fanout_spine_gaps.md) — 봉인 단계 고정 게이트 둘 이상이면 못 엶(결정 하나=게이트 하나), run 정적이라 config 모델 목록으로 못 펼침
 - [feedback_stage3_wiring_spine_traps.md](feedback_stage3_wiring_spine_traps.md) — 사슬 레시피 연결: 자동 승격=gate_passed, 다중 역할 게이트, decide 는 흐름 단계만, 시험 3곳 동반 실패, run_key 거울
+- [feedback_tier_rename_and_infra_config_traps.md](feedback_tier_rename_and_infra_config_traps.md) — tier 이름 바꿈·장비 config 화: cli_ko 이름 표 잠금, preregistration 칸 재사용, params_from_config 간접 참조 없음, 작업트리 시험 venv 복사법

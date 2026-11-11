@@ -79,7 +79,7 @@ Claude Code 에는 에이전트 사이의 자동 이벤트가 없으므로, **�
 |---|---|---|
 | 1 | v1 `dsm_core/{gates,artifacts,decisions,retry,verify,preflight}.py` 정독 → 가져올 것/버릴 것 메모 | spine-builder |
 | 2 | `types.toml` v1(13개 타입, checks·requires) + `tool.toml` 스키마 + 계약 테스트 골격 선언 | contract-designer → contract-auditor |
-| 3 | spine 세로 한 줄 필수분(타입·manifest·승격·gate_once 토큰·철회 차단·실행기 local) | spine-builder + test-engineer(계약 테스트·smoke·재현성) |
+| 3 | spine 세로 한 줄 필수분(타입·manifest·승격·봉인(final_aux·final_heldout) 토큰·철회 차단·실행기 local) | spine-builder + test-engineer(계약 테스트·smoke·재현성) |
 | 4 | ingest(법령·판례·행정규칙 JSON 어댑터, Markdown 방언 v1) → `pbench holdout --ids-only` | tool-builder ×2 + test-engineer (병렬) → data-engineer |
 | 5 | 사용자 시나리오 0~2단계를 운영자 눈으로 | ux-manager |
 

@@ -76,15 +76,15 @@ qa:
                                #   읽는 쪽: mix(CPT blend 의 doc_role 허용 목록 — false 면 corpus 만, types.toml binidx.doc_role_allowed). ingest 의 doc_role 배정은 값과 무관
                                #   Q2-047(뉴스 MRC 017 지문·국회 회의록 023 context·RAG 청크를 corpus 로 쓰는 예외)은 사람 결정 D2-0099 ① 로 닫힘 — **예외 없음**: 값 변경 없음, doc_role 규칙(QA 레코드 안 지문 = qa_context) 그대로
   bench_use: main_and_final    # 현재 규칙 요약(정본 = 아래 정정 단락·qa.llm_generated_policy, tier 정의 = docs/design/architecture.md §10): 사람 저작 QA = main·final_heldout(이 값) / 전문가 전수 검토 LLM 초안 = main 만 / 신뢰성 벤치 = qa.trustbench_exception(main) / 그 밖의 LLM 생성·합성·unknown = 평가 금지.
-                               # 사람 저작 QA 를 평가 문항 후보로(tier main·final_heldout). ※ [D2-0420: 중단 규칙(판정 시험 gate_once)이 빠져 이 예외의 「gate_once 에도 들어감」은 현행이 아님 — 채점형 2과제의 1,000씩이 main 인지 최종 보조 후보인지는 사람 결정 대기, 아래 값은 그대로] 예외(사람 결정 D2-0096 ①): 중단 규칙 G1 의 채점형 과제(D2-0102 ① 로 2과제 — 115 쟁점 극성·법령 QA 조문번호; 행정문서 MRC 는 보조로 빠짐 — 사람 저작 QA 를 derive 가 규칙으로 바꾼 것)는 gate_once 에도 들어감 —
-                               #   그 지정은 stop_rule.g1_tasks 가 갖고 이 값은 그 밖의 사람 저작 QA 의 tier 입니다(값 어휘에 「gate 일부」 자리를 둘지는 pbench 계약에서 — 값은 그대로). D2-0089 로 「전문가 전수 검토를 거친 LLM 초안」도 후보가 되나 그 문항은 **tier main 만**(final_heldout·gate_once 제외 — D2-0091 ①, 아래 정정). gate_once 는 D2-0037(derived·검수) 유지. 대안 none | all_tiers. 근거 D2-0061 ③.
+                               # 사람 저작 QA 를 평가 문항 후보로(tier main·final_heldout). ※ [D2-0420: 중단 규칙(판정 시험 gate_once)이 빠져 이 예외의 「gate_once 에도 들어감」은 현행이 아님 — 채점형 2과제의 1,000씩은 D2-0427 로 최종 보조 후보 봉인 유지(final_aux), 아래 값은 그대로] 예외(사람 결정 D2-0096 ①): 중단 규칙 G1 의 채점형 과제(D2-0102 ① 로 2과제 — 115 쟁점 극성·법령 QA 조문번호; 행정문서 MRC 는 보조로 빠짐 — 사람 저작 QA 를 derive 가 규칙으로 바꾼 것)는 gate_once 에도 들어감 —
+                               #   그 지정은 stop_rule.g1_tasks 가 갖고 이 값은 그 밖의 사람 저작 QA 의 tier 입니다(값 어휘에 「gate 일부」 자리를 둘지는 pbench 계약에서 — 값은 그대로). D2-0089 로 「전문가 전수 검토를 거친 LLM 초안」도 후보가 되나 그 문항은 **tier main 만**(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 · D2-0091 ①, 아래 정정). final_aux(옛 gate_once)는 D2-0037(derived·검수) 유지. 대안 none | all_tiers. 근거 D2-0061 ③.
                                #   읽는 쪽: pbench release(사람 저작 QA 문항의 tier 허용), derive --split bench(후보를 낼지)
                                #   (옛 규칙 — D2-0084 → D2-0089·0091 로 완화; 현재 규칙은 아래 정정 두 단락) 「사람 저작」의 뜻(사람 결정 D2-0084, Q2-065 — 2026-10-17): 원천 origin_method = human 인 QA 만 평가 후보. llm_permitted(예: 민사법 — 질문 KoBART 초안)·
                                #   llm_assisted 원천의 QA 는 평가 문항 금지(학습·few-shot 에만, llm_assisted 는 그마저 qa.unknown_origin 으로 등록만). QA 산출물의 provenance 등급을
                                #   원천 origin_method 에서 유도하고 pbench 의 평가 원천 금지 목록이 synthetic + llm_permitted + llm_assisted(K8 확장, 계약 판 7 — types.toml bench_candidates 주석).
                                #   예외: 벤치 자체가 LLM 후보로 구성된 신뢰성 벤치는 아래 qa.trustbench_exception(평가 전용, 벤치 카드에 별도 등급으로 명시 — D2-0083 ⑤).
                                #   정정(2026-10-17, 사람 결정 D2-0089): 「사람 저작」만이 아니라 **출처 × 사람 검토 수준**으로 정합니다 — 허용 모델 생성(llm_permitted)이나 모델 미상(llm_assisted)이라도
-                               #   전문가 전수 검토(review.level = full, review.by = expert)를 거친 문항은 **tier main 후보만**(final_heldout·gate_once 제외 — 조율자 결정 D2-0091 ①: D2-0035 「final_heldout 에 생성 문항 금지」와 함께 지키는 해석; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
+                               #   전문가 전수 검토(review.level = full, review.by = expert)를 거친 문항은 **tier main 후보만**(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 · 조율자 결정 D2-0091 ①: D2-0035 「final_heldout 에 생성 문항 금지」와 함께 지키는 해석; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
                                #   표본 감사 오류율이 qa.llm_generated_policy.eval_audit_max_error_rate 를 넘으면 강등). 평가 금지는 synthetic(합성)·machine_noise(어절 치환 노이즈 레코드 — sources.toml aihub_121_corpus 머리 주석)·전문가 전수 검토가 아닌 LLM 생성(검토 없음·크라우드 검토 포함 — 학습은 별개)·금지 모델 출력·
                                #   unknown(설명서에 작성 주체가 없는 원천 — D2-0086 ② 로 평가 제외 확정, Q2-071 닫힘).
                                #   정정(2026-10-17, D2-0094 ①): 원칙 9 의 「평가는 사람 저작 문항만」 = 「우리 파이프라인이 생성하지 않은 문항」 — 위 모델 초안 + 전문가 전수 검토 문항은 main 안에서 따로 묶어 보고하고,
@@ -121,7 +121,7 @@ qa:
     drop_english_insertion: true   # 챗봇 역 발화에 영어가 끼어든 발화(LLM 생성 흔적, sources.toml basis_note)를 지우고 씀. 추천 true. 대안 false = 조건을 못 채운 것으로 보고 예외를 쓰지 않음(등록만)
     audit_sample: 100              # 표본 감사 대화 수(Q2-053 의 표본 감사 방식). 추천 100. 근거 D2-0082 ④
     max_error_rate: 0.10           # 표본 감사 오류율 상한 — 넘으면 예외를 쓰지 않음(등록만). 추천 0.10. 근거 D2-0082 ④. 무엇을 오류로 셀지는 prep 계약에서
-  trustbench_exception:        # 신뢰성 벤치(aihub_trustbench, origin_method llm_assisted — 후보 답이 미상 LLM 20개 중 작업자 선택)를 평가에 쓰는 예외. 평가 전용·학습 금지는 사람 결정 D2-0095 로 확정(처음 키는 조율자 결정 D2-0083 ⑤). 평가 tier = main(gate_once 제외, D2-0086 ③).
+  trustbench_exception:        # 신뢰성 벤치(aihub_trustbench, origin_method llm_assisted — 후보 답이 미상 LLM 20개 중 작업자 선택)를 평가에 쓰는 예외. 평가 전용·학습 금지는 사람 결정 D2-0095 로 확정(처음 키는 조율자 결정 D2-0083 ⑤). 평가 tier = main(final_aux — 옛 gate_once — 제외, D2-0086 ③).
                                #   ※ 일반 정책(qa.llm_generated_policy — 평가는 전문가 전수 검토만 허용)은 이 벤치(작업자·크라우드 검수)를 덮지 않으므로 이 키가 이 벤치의 유일한 평가 근거입니다.
                                #     계약 판 7 에서 두 키를 정리할 때까지 allowed_uses 를 비우면 이 원천은 등록만이 됩니다. 값은 그대로.
                                #   사람 결정 D2-0095(2026-10-17, Q2-009 닫힘)로 확정: 신뢰성 벤치는 **평가 전용, 학습 금지**(CPT·SFT·선호·RL 모두) — 정직성 학습셋 5만도 평가셋에서 파생된 것이라 학습 금지.
@@ -152,7 +152,7 @@ qa:
                                #     009 멀티세션의 SFT 조건·신뢰성 벤치의 평가 사용은 위 두 예외 키가 갖습니다. 이 정책과 예외 키가 어긋날 때의 규칙(예: 이 값을 deny 로 바꿀 때 예외 키가 남는지)은 계약 판 7.
                                #   ★ 지금은 이 값을 읽는 도구가 없습니다(review 필드는 계약 판 7, prep·pbench 도구 없음). 읽는 쪽: prep(허용 용도), pbench(평가 원천 금지 규칙) — 파라미터 이름은 계약을 지을 때 확정
     reviewed_llm_train: allow        # 사람 검토가 있는(review.level ≠ none) 허용 모델·미상 모델 생성 QA 를 학습(SFT 등)에 씀. 추천 allow. 대안 deny(사람 저작만 학습). 근거 D2-0089 ③
-    expert_full_reviewed_eval: allow # 전문가 전수 검토(full·expert) 문항을 일반 평가 **tier main** 후보로 — final_heldout(최종 보고용 보존 평가)·gate_once(중단 규칙 1회 판정용 PolQA·CaseQA)에는 넣지 않음 【D2-0420: gate_once 는 판정 시험이 아니라 최종 보조 후보 봉인으로 바뀜 — 이 문항을 넣지 않는 규칙은 그대로】(D2-0091 ①; tier 정의는 docs/design/architecture.md §10), 벤치 카드에 「모델 초안 + 사람 검토」 표시.
+    expert_full_reviewed_eval: allow # 전문가 전수 검토(full·expert) 문항을 일반 평가 **tier main** 후보로 — final_heldout(최종 보고용 보존 평가)·final_aux(옛 gate_once — 중단 규칙 1회 판정용 PolQA·CaseQA)에는 넣지 않음 【D2-0420: 판정 시험이 아니라 최종 보조 후보 봉인으로 바뀜 → D2-0428: tier 이름 final_aux — 이 문항을 넣지 않는 규칙은 그대로】(D2-0091 ①; tier 정의는 docs/design/architecture.md §10), 벤치 카드에 「모델 초안 + 사람 검토」 표시.
                                      #   추천 allow. 대안 deny(평가는 사람 저작만, D2-0084 원안). 근거 D2-0089 ②·D2-0091 ①
                                      #   tier 범위: main 만 — D2-0089 ② 의 「main·final_heldout」과 D2-0035(final_heldout 에 생성 문항 금지·생성 모델 계열 분리)를 함께 지키는 해석(조율자 결정 D2-0091 ①, 사람에게 보고).
                                      #   main 안에서는 human 원천 문항과 따로 묶어 보고(D2-0094 ①). 지금 읽는 도구 없음(pbench 도구 없음)

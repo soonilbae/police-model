@@ -19,7 +19,7 @@
 | | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|---|
 | `ids` | ingest 법령·판례 문서의 메타데이터·헤딩 구조로 보존 단위를 고르고(시점 분리 판례 · 법령마다 조문 항목 표집), 묶음 키(법원+사건번호·원심 연결·같은 본문 해시)로 이은 연결 성분을 닫아 **id_registry v0** | QA 입력(`qa_jsonl` 의 원천 문항 id·doc_ref·질문 근접중복·지문 해시 — D2-0061 ②·D2-0099 ②), 기출 회차·참조조문 ID 보존분, 직무 판례(참조조문 ID 로) 층, 1-hop 역링크(시점 분리분만 — D2-0125) |
-| `holdout` | derive 의 평가 후보를 받아 tier **easy·main** 두 평가 묶음으로 나누고 정답 위치를 균형 배치, **차단목록 v0**(id 층 + 파생 층 = 정규화 문자열 해시) | 본문 의존 보존분(**id_registry v0.1**, v0.1 ⊇ v0 단조 검사), tier **gate_once·final_heldout**(기출 원천 행·census 없으면 봉인 거부 — ingest.md §12.10.2; **D2-0420: gate_once 는 판정 시험이 아니라 최종 보조 후보 봉인으로 재해석 — §18.12**), 경찰시험 기출·사람 저작 QA·외부 벤치 7종의 묶음, few-shot 고정 풀(config `bench.fewshot`), 「선택지만」 기준선, 표본 감사(config `holdout.audit_*`)·문항 카드·Wilson 구간, 파생 층 n-gram·근접 대조(decon), 긴맥락 BPB 셋, `release`(bench_candidates → CaseQA·id_registry v1·차단목록 최종), 거대 성분 경보(Q2-097), `contam_report` |
+| `holdout` | derive 의 평가 후보를 받아 tier **easy·main** 두 평가 묶음으로 나누고 정답 위치를 균형 배치, **차단목록 v0**(id 층 + 파생 층 = 정규화 문자열 해시) | 본문 의존 보존분(**id_registry v0.1**, v0.1 ⊇ v0 단조 검사), tier **final_aux·final_heldout**(기출 원천 행·census 없으면 봉인 거부 — ingest.md §12.10.2; **D2-0428: 옛 이름 gate_once → final_aux(최종 보조 묶음) — §18.13**), 경찰시험 기출·사람 저작 QA·외부 벤치 7종의 묶음, few-shot 고정 풀(config `bench.fewshot`), 「선택지만」 기준선, 표본 감사(config `holdout.audit_*`)·문항 카드·Wilson 구간, 파생 층 n-gram·근접 대조(decon), 긴맥락 BPB 셋, `release`(bench_candidates → CaseQA·id_registry v1·차단목록 최종), 거대 성분 경보(Q2-097), `contam_report` |
 
 ## 2. 입력과 출력
 
@@ -74,11 +74,11 @@ types.toml `id_registry`. `registry.json.version = "v0"`, `purpose = "wiring"`(�
 
 ### 4.2 tier 나누기와 정답 위치
 
-- **판 1 tier 는 easy·main 둘뿐**(파라미터 `tiers` 의 구현 값). gate_once·final_heldout 을 주면 `param_value_not_implemented`(공통 §A12 VL-08) — 판정용 시험의 구성은 사람 결정(D2-0096·0102)이고 기출 원천 행·census 가 먼저.
+- **판 1 tier 는 easy·main 둘뿐**(파라미터 `tiers` 의 구현 값). final_aux(옛 gate_once, D2-0428)·final_heldout 을 주면 `param_value_not_implemented`(공통 §A12 VL-08) — 봉인 묶음의 구성은 §18.13 이고 기출 원천 행·census 가 먼저.
 - 묶음(group_id)마다 `sha256("tier:<seed>:<group_id>")` 의 첫 바이트 < 256 × `easy_share` 이면 easy, 아니면 main(같은 묶음은 같은 tier). `easy_share` = 도구 기본값 0.5(세부 구현값 — 판 1 의 easy 는 「정답 BPB」 채점이라 main 의 정확도와 문항을 나눠 씀).
 - **정답 위치 균형**(config `bench.mcq_position = balanced_cyclic` 의 배치 몫, D2-0099 ③): tier·과제마다 문항을 id 순으로 놓고 i 번째 문항의 정답 자리를 `i mod k`(k = 보기 수)로 옮김 — 정답 보기만 그 자리로 옮기고 나머지 보기는 상대 순서를 지킴(`key` = 섞기 전 자리 표지는 보존). 「순환」 채점은 eval 몫.
 - **노출 표지**(D2-0125 ⑤ — 문항마다 질문 노출·근거 원문 노출): `exposure = {question: "blocked", source_text: …}` — 조문 번호 맞히기 = `in_training`(법령 원문은 CPT 에 있음 → 「원천 지식 습득」), 판시사항 극성 = `held_out`(시점 분리 묶음 문서라 원문째 학습 밖 → 「보지 않은 사건」), 외부 문항 = `external`(question = `unknown` — 외부 공개 문항이라 베이스 모델 노출은 모름). 규칙: 단위 train_policy 가 exclude_doc 이면 held_out, exclude_item 이면 in_training. eval 이 이 표지별로 나눠 집계함(eval.md §3 ⑤).
-- 문항 `reviewed_by` = null(판 1 — 규칙 파생, 사람 검수 전). 「사람이 검수하기 전의 라벨은 평가셋으로 쓰지 않음」(설계 §5.3 `pmodel label`)은 **판정용**(gate_once) 이야기이고, 판 1 의 easy·main 은 배선 시험용 개발 평가입니다 — suite.json 에 `purpose = "wiring"` 을 적어 보고서가 판정 근거로 쓰지 못하게 함.
+- 문항 `reviewed_by` = null(판 1 — 규칙 파생, 사람 검수 전). 「사람이 검수하기 전의 라벨은 평가셋으로 쓰지 않음」(설계 §5.3 `pmodel label`)은 **봉인 평가**(final_aux·final_heldout — 옛 판정용 gate_once 포함) 이야기이고, 판 1 의 easy·main 은 배선 시험용 개발 평가입니다 — suite.json 에 `purpose = "wiring"` 을 적어 보고서가 판정 근거로 쓰지 못하게 함.
 
 ### 4.3 차단목록 v0
 
@@ -132,7 +132,7 @@ pydantic `pmodel_pbench.params:IdsParams`·`HoldoutParams`(명령마다 모델 �
 | `candidates` | holdout | `[{ref, content_id, path}]` ≥ 1 | 필수 | spine | §2 |
 | `registry` | holdout | `{ref, content_id, path}` | 필수 | spine | |
 | `external` | holdout | `[{ref, content_id, path}]` | `[]` | spine | §4.4 |
-| `tiers` | holdout | `[enum easy·main·gate_once·final_heldout]` | `["easy", "main"]` | 도구 기본값 | 구현 값 easy·main |
+| `tiers` | holdout | `[enum easy·main·final_aux·final_heldout]`(D2-0428 — 옛 값 gate_once. 이 표의 정본은 pydantic 에서 생성하는 tool.toml 이라 구현 회차가 모델 `Literal` 을 고쳐 재생성) | `["easy", "main"]` | 도구 기본값 | 구현 값 easy·main |
 | `easy_share` | holdout | 0 ≤ float ≤ 1 | 0.5 | 도구 기본값 | §4.2 |
 | `position` | holdout | enum `balanced_cyclic`·`random_once`·`pride` | 필수 | config `bench.mcq_position` | 구현 값 `balanced_cyclic`(배치 몫) |
 | `limit` | 둘 다 | int ≥ 1 \| null | null | spine(`--limit`) | 공통 §A3 |
@@ -331,7 +331,7 @@ network = false
 | PB-04 | 같은 입력 두 번 → registry·suite·blocklist content_id 같음, seed 를 바꾸면 항목 표집이 달라짐 | — |
 | PB-05 | tier 분할: 같은 group_id 의 문항은 같은 tier, easy ∩ main = ∅ | 묶음 하나를 두 tier 에 걸치게 고친 suite → `pbench.tier_split_recheck` 실패 |
 | PB-06 | 정답 위치 균형: tier·과제마다 자리별 수 차 ≤ 1, `key` 보존 | 위치를 모두 A 로 둔 suite → `pbench.position_balance` 실패 |
-| PB-07 | `tiers = [gate_once]` → `param_value_not_implemented`(끝 코드 2, manifest 없음) | — |
+| PB-07 | `tiers = [final_aux]`(옛 gate_once) → `param_value_not_implemented`(끝 코드 2, manifest 없음) | — |
 | PB-08 | evaluate = deny 인 후보 → `rights_action_denied`, spine plan 도 실행 전 거부 | allow 로 되돌리면 통과 |
 | PB-09 | 적격 조문 판정 `article_eligible` 의 pbench 구현과 derive 구현이 fixture 전 조문에서 같은 답 | 한쪽만 범용 제목 목록을 바꾼 사본 → 시험이 차이를 잡음 |
 | PB-10 | `norm-1` 정규화의 pbench 사본과 mix 사본이 fixture 문자열(공백·전각 문장부호·NFD 입력 포함)에서 같은 열쇠 | 한쪽만 casefold 를 뺀 사본 → 차이를 잡음 |
@@ -796,9 +796,9 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 
 ### 18.10 평가 문항 출처 — 기출 포함, 자동 생성은 상당한 주의(사람 지시 D2-0385 ①②)
 
-- **경찰시험 기출은 평가 시험에 포함**(D2-0385 ①): 지금 설계 그대로 — 기출은 ~~판정 몫~~(D2-0420: 판정 시험이 빠져 **최종 평가 보조 후보 몫 — §18.12**)(gate_once, config `holdout.polqa_split` 의 gate)·최종 보존 몫(reserve → final_heldout)·tune 으로 나뉘어 묶음에 들어가고(18.1 줄기 + 보기 대조로 묶음), 과목 필드(원천이 적어 둔 값)를 문항에 실어 eval 이 과목별 하위 점수를 냄(eval.md §14.8). 기출 원천 행·census 가 없으면 gate_once 를 봉인하지 않음(계획 P3 완료 조건 그대로).
-- **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 모델로 치안 분야 벤치를 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못해 시험을 되풀이하고 있음. 그래서 pbench 는 ① gate_once·final_heldout 묶음에 **사람 저작 문항만** 넣음(지금 규칙 그대로 — types.toml `bench_candidates` 주석: provenance 등급 human 만, 모델 초안 + 전문가 검토 문항은 main 안 따로 묶은 보조로만, D2-0089·0091 ①·0094 ①; 우리 파이프라인이 생성한 문항은 판정·최종 보존에 들어가지 않음) ② 이미 정해진 생성 평가 자리(경찰백서·매뉴얼·교재 평가 문항 생성 계획 — Q2-120·D2-0232, CaseSynth 평가용 골격 — D2-0118 ③)도 판정 밖 보조 묶음으로만 받고, 받기 전에 품질 근거(사람 확인 표본의 정답·근거 오류율 — 표본 감사와 같은 꼴)를 문항 카드에 실음 ③ 목표 품질에 못 미치면 그 보조 묶음을 비워 두는 것이 기본(대체 생성으로 채우지 않음).
-- 구현 항목: postcheck `suite.gate_human_authored_only`(gate_once·final_heldout 문항이 모두 provenance 등급 human — 지금 거름을 산출 쪽에서 한 번 더 확인) — 음성 대조 = 모델 초안 문항 하나를 섞은 fixture.
+- **경찰시험 기출은 평가 시험에 포함**(D2-0385 ①): 지금 설계 그대로 — 기출은 ~~판정 몫~~(D2-0420: 판정 시험이 빠져 **최종 평가 보조 후보 몫 — §18.12**)(final_aux — 옛 gate_once, config `holdout.polqa_split` 의 gate)·최종 보존 몫(reserve → final_heldout)·tune 으로 나뉘어 묶음에 들어가고(18.1 줄기 + 보기 대조로 묶음), 과목 필드(원천이 적어 둔 값)를 문항에 실어 eval 이 과목별 하위 점수를 냄(eval.md §14.8). 기출 원천 행·census 가 없으면 final_aux 를 봉인하지 않음(계획 P3 완료 조건 그대로).
+- **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 모델로 치안 분야 벤치를 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못해 시험을 되풀이하고 있음. 그래서 pbench 는 ① final_aux·final_heldout 묶음에 **사람 저작 문항만** 넣음(지금 규칙 그대로 — types.toml `bench_candidates` 주석: provenance 등급 human 만, 모델 초안 + 전문가 검토 문항은 main 안 따로 묶은 보조로만, D2-0089·0091 ①·0094 ①; 우리 파이프라인이 생성한 문항은 판정·최종 보존에 들어가지 않음) ② 이미 정해진 생성 평가 자리(경찰백서·매뉴얼·교재 평가 문항 생성 계획 — Q2-120·D2-0232, CaseSynth 평가용 골격 — D2-0118 ③)도 판정 밖 보조 묶음으로만 받고, 받기 전에 품질 근거(사람 확인 표본의 정답·근거 오류율 — 표본 감사와 같은 꼴)를 문항 카드에 실음 ③ 목표 품질에 못 미치면 그 보조 묶음을 비워 두는 것이 기본(대체 생성으로 채우지 않음).
+- 구현 항목: postcheck `suite.gate_human_authored_only`(final_aux·final_heldout 문항이 모두 provenance 등급 human — 지금 거름을 산출 쪽에서 한 번 더 확인) — 음성 대조 = 모델 초안 문항 하나를 섞은 fixture.
 
 ### 18.11 v1 재사용 반영 — 보존·차단목록·오염 대조(영역 3, D2-0390 · D2-0389 ②, 계약 문안만 — 구현 없음, 2026-11-06)
 
@@ -836,6 +836,8 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 
 ### 18.12 D2-0420 — 판정 시험 제외, gate_once 의 지위, 최종 평가 보조 묶음 후보(2026-11-10, 계약 문안만 — 코드 변경 없음)
 
+> **D2-0428 갱신(2026-11-11)**: 아래 ②(`gate_once` 지위 — 「확정 뒤 새 이름」 추천)·④ 의 (2)(3)(4)(7)·⑤(키 이름)는 **§18.13 이 확정했습니다** — 이름 `final_aux`, 열기·보고 규칙, 영구 봉인. ③(채점형 2과제)은 D2-0427 로 봉인 유지가 정해짐. 나머지(18.12 ① 표·④ 의 (1)(5)(6)(8))는 그대로이고 겹치는 곳은 §18.13 이 이깁니다.
+
 > 근거: 사람 결정 D2-0420(장부 `docs/plan/rebuild-plan.md` §10 정본) · 사람 확인 2026-11-10(시점). 이 절은 18.1~18.11 의 판정 관련 서술 중 어긋나는 것을 **역사 기록으로 내리고** 현행을 적습니다. 2026 시험 문항·기출 본문은 이 문서 어디에도 싣지 않음(수·id·해시만).
 
 **① 현행** — 판정 시험(`gate_once` 1회 열기·판정식·작동특성)은 이 과제에서 빠졌습니다. pbench 가 나누는 평가 묶음의 역할:
@@ -858,3 +860,38 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 **④ 2022~2025 1,000 을 최종 보조로 확정할 때 필요한 결정 항목**: (1) 확정 여부 자체(포함/미포함 — 시점은 분석 계획 고정 때, 학습 단계 시작 직전, 늦어도 P7.5 pilot 시작 전; 어느 쪽이든 학습에서 빠져 학습 자료는 안 낡음) (2) tier 이름·`gate_once` 정리(②) (3) 열 시점·횟수(P12 에서 `final_heldout` 과 함께 1회인지 별도 결정 번호인지) (4) 시점 분리 보고 기준(모델 공개일 `base_model.models.<이름>.released` 이전/이후)과 「주 결과(2026) vs 보조(2022~2025)」 문장 규칙, 보조를 주 가설 검정에 합산하지 않음 (5) 오염 탐침 민감도 세 갈래(전체/시점 분리/탐침 양성 제외)를 보조에도 적용할지 (6) 연도 분할 값(gate 1,000·tune 300)을 반입 census 뒤 확정하는 기존 절차 유지 여부 (7) 미확정·미포함으로 가면 이 1,000 의 용도(영구 봉인 폐기 / tune·few-shot 풀 편입 — 편입하면 봉인이 풀려 되돌릴 수 없음) (8) 권리: 기출은 저장·평가만(D2-0116 ⑬), 보고서에 문항 본문을 싣지 않음.
 
 **⑤ 키 이름 정리 영향(제안만)** — config `holdout.polqa_split.gate` → 가칭 `final_aux_candidate`: 읽는 쪽 = verdict(`params.py` PolqaSplit·`tool.toml` `polqa_split` 필드·`checks.py` 분할 대조·`recheck.py`)와 시험(`tools/verdict/tests`·`test_p1_close_te.py` 선언 집합). verdict 재정의 회차와 함께 한 번에(이번 회차는 주석만).
+
+### 18.13 D2-0428 — 최종 보조 묶음 `final_aux` 의 이름·열기·보고 규칙(사람 결정 2026-11-11, 계약 문안만 — 코드는 다음 구현 회차)
+
+> 근거: 사람 결정 D2-0428 ①(「추천한 대로 진행해」) · D2-0427(채점형 2과제 봉인 유지) · D2-0420. 열기 규칙의 **정본은 `docs/tools/spine.md` §5.7**(여기 옮기지 않음 — 이 절은 요점과 pbench 몫만). 2026 시험 문항 본문은 어디에도 싣지 않음(수·id·해시만).
+
+**① 이름과 뜻** — tier **`final_aux`**(최종 보조; 옛 이름 `gate_once` — 「판정에서 한 번」이라는 옛 뜻이 이름에 박혀 있어 판정이 남은 줄로 읽혔음). 봉인 묶음이며, 들어가는 것: ㉮ 2022~2025 기출 층화 1,000(config `holdout.polqa_split.gate`) ㉯ 채점형 2과제(115 쟁점 극성·법령 QA 조문번호) 1,000씩(D2-0427). 다른 tier 와 같이 **문항 산출물 하나 = tier 하나**이고 `access.json` = `{"tier": "final_aux"}` 입니다. pbench 는 이 tier 의 묶음에도 **사람 저작 문항만** 넣습니다(§18.10 — 규칙 그대로).
+
+**② 열기(요점 — 정본 spine.md §5.7)** — 학습을 **모두 마친 뒤 최종 평가 때** `final_heldout`(2026 기출 420)과 **함께 한 번만**. 같은 최종 평가 `report` 단계 계열에서, `final_heldout` 의 열기 결정이 먼저 있어야 `final_aux` 열기 결정을 받습니다(개발 중·학습 중에는 열 길이가 없음). **「판정용 frozen blocking 게이트」 요구는 삭제**(판정이 없으므로 — 구현: `sealed.py:70-79`). 한 번 열면 모델·설정이 바뀌어도 다시 열 수 없음(spine §5.7 ③ 그대로).
+
+**③ 보고 규칙** — 보고 단계(report 계약)와 eval 의 점수 기록이 지킬 것:
+- **주 결과에 합치지 않음**: 주 결과 = `final_heldout`(2026 기출 420 — 보지 않은 시험). `final_aux` 결과는 **보조**로 따로 표·문장을 두고, 주 가설 검정·효과 크기 표·종합 점수·순위에 합산(가중 평균·메타 합산 포함)하지 않습니다. 보조가 주와 다른 방향이면 둘 다 그대로 보고(주가 이김 — 결과를 보고 합산 방식을 고르지 않음).
+- **시점 분리(연도별) 보고**: 문항에 **시점 칸이 있는 묶음**은 연도별 행으로 가름 — 기출 ㉮ 는 시행 회차의 연도(원천이 적어 둔 회차 이름 `경찰공채-YY-N`·`경찰승진-YY` 의 연도 — 제목·내용 휴리스틱 금지; 2022·2023·2024·2025 네 행), 시점 칸이 없는 묶음(법령 QA)은 과제 전체 한 행(칸을 새로 짓지 않음). 연도별 행마다 **그 모델의 공개일**(체크포인트 `released`, eval.md §14.6)보다 앞선 시행인지 뒤인지 표시 — 공개일 이전 시행 문항은 모델이 보았을 수 있어 「지식 회상」 해석, 이후 시행은 시점 분리(보지 않은 시험) 해석. 연도별 행은 작은 표본이라 Wilson·베타 구간(eval.md §14.4).
+- 오염 탐침 민감도(전체 / 시점 분리 / 탐침 양성 제외)를 보조에도 적용할지는 **분석 계획 고정 때**(Q2-148 ② 와 같은 시점 — 이번에 정하지 않음).
+
+**④ 포함 여부와 영구 봉인** — 보조 묶음을 최종 평가에 넣을지는 분석 계획 고정 때(학습 단계 시작 직전, 늦어도 P7.5 pilot 시작 전 — Q2-148 ②, 어느 쪽이든 학습에서 빠져 학습 자료는 안 낡음). **넣지 않기로 하면 영구 봉인** — 이 tier 를 여는 단계를 레시피에 두지 않고, tune·few-shot·main 등 개발용으로 풀지 않습니다(옛 18.12 ④ (7) 의 「편입」 갈래는 닫힘). 개발 추적용 소표본은 따로 떼어 main 에 두는 안으로만(규모는 사람 값 — 여기서 정하지 않음).
+
+**⑤ 키 이름** — config `holdout.polqa_split.gate` 의 이름은 **지금 바꾸지 않습니다**: 읽는 쪽이 verdict(`params.py`·`tool.toml`·`checks.py`·`recheck.py`)와 그 시험이고, verdict 의 재정의·`stop_rule.*` 정리(Q2-149 ①④)가 열려 있어 한 번에 정리하는 편이 낫습니다(키 이름 변경은 기준 커밋 잎 경로 대조 시험 `test_p1_close_te.py` 도 함께 고침). 값·분할 수는 그대로. 가칭 `final_aux_candidate` 제안은 Q2-149 ④ 가 이어받음.
+
+**⑥ 호환(이름 바꿈)** — 옛 이름 `gate_once` 를 단 산출물이 없으므로(㉠ 2026-11-11 `output/` 전수 grep 0건) 별칭·읽기 호환을 두지 않습니다 — 새 tier 로만 만들고, 옛 이름을 만나면 모르는 tier 로 거부(spine §5.7 ③). `suite-easy-v0`·`suite-main-v0`·보존 ID 산출물은 tier 가 easy·main 이라 영향 없음.
+
+**⑦ 구현 항목(구현 회차 — 이 절이 영향 목록의 정본)**
+
+| 담당 | 자리 | 바꿀 곳 |
+|---|---|---|
+| spine-builder | `access.py`(`TIERS`·`SEALED`)·`tools/*/src/_vendor/access.py` 사본 | `gate_once` → `final_aux` |
+| spine-builder | `sealed.py:70-79`·`runner.py`(봉인 열기 항목 `pre` 계산·`opening_ok` 호출) | frozen 게이트 요구·`sealed_gates_not_frozen` 삭제, `final_aux` 는 `preregistration` 필수 = 같은 장부의 현행(대체되지 않은) `final_heldout` 열기 결정(decide·issue 가 같은 함수 하나로 대조 — `gates.opening_ok` 자리를 이어받음, 번호 미리 채움·메시지 재료는 spine §5.7 ②); `decisions.py:78` 은 지금 코드가 이미 「`final_heldout` 이 아닌 tier 는 번호 필수」라 필수 여부는 고칠 것 없고 값 대조만 새로 |
+| spine-builder | `recipe.py:203-206` · `gates.py` 의 `opening_gates`·`opening_ok`(삭제 — spine.md §5.22 ④ 표시) | `final_aux` 도 `kind: report` 단계만 엶 · frozen 열기 함수 삭제 |
+| spine-builder | `cli_ko.toml` `[name.tier]`(키 `final_aux`·이름 「최종 보조 봉인 시험(최종 평가 때 한 번만)」)·`sealed_gates_not_frozen` 문안 삭제·`cli.py:41` 끝 코드 표의 같은 이름 삭제·decide 의 번호 입력 문구(`cli_ko.toml` 598행 근처 「판정 기준을 고정한 결정 번호」)와 `--preregistration`·`--open-sealed` 도움말(627·671행 근처 「판정 시험」)을 새 뜻(「함께 여는 최종 보고용 열기 결정 번호」)으로·`decision_invalid` 의 final_aux 갈래 문안(spine §5.7 ②)·`sealed_stage_mismatch` 안내를 봉인 tier 입력일 때 「레시피를 고치지 말 것」으로 가름(spine §5.7 ⑤) | 코드 닫힌 목록과 같은 커밋(시험 `test_d_name_table_keys_equal_code_closed_list`) |
+| spine-builder + test-engineer | stub(`stub-a`·`stub-b`·`stub-c` 의 tier 이름·`recipe-tiny` 의 `pilot` 단계 → `kind: report` + frozen 게이트 제거)·시험 A11·A28·`test_p0_cli_screen`·`test_p0_sealed`·`test_p0_d2_0146`·`test_sealed_impl`·`test_stage3_spine`·`test_p0_acceptance_units`·`test_recipe_impl`·`sc00/expected_keys.json`·`packages/pmodel-testing/stubs/recipe-tiny/config.yaml`·`tests/vslice/test_vslice_chain.py`(VL-08)·`tools/eval/tests/`(`test_eval.py`·`test_eval_te.py`)·`tools/pbench/tests/`(`test_pbench_unit.py`·`test_pbench_te.py` PB-07) | 이름·열기 조건에 맞춤(A28 ① 삭제, 「함께 열기」 시험 추가) |
+| tool-builder pbench | `params.py`(`TIERS`·`tiers` Literal 둘)·`typechecks.py`·`errors.py` 의 recovery 사본·`tool.toml`(생성 `[parameters]` 와 `param_value_not_implemented` recovery) | `gate_once` → `final_aux`(recovery 사본과 tool.toml 은 한 커밋 — 시험 `test_toolspec_parameters_and_copies`(`tools/pbench/tests/test_pbench_unit.py`)) |
+| tool-builder derive | `typechecks.py` `TIERS` | 같음 |
+| tool-builder eval | `_vendor/access.py`·`cli.py` 머리 주석·`tools/eval/README.md` | 같음 + eval.md §15 |
+| tool-builder verdict | `holdout.py`·`prereg.py`·`checks.py`·`recheck.py`·`cli.py` 의 `gate_once` 키·`TEST_ID` | **이번에 바꾸지 않음** — verdict 재정의(Q2-149 ①) 회차. 판정 몫 개념이라 tier 이름 변경의 대상이 아님(`holdout_id_lists` 의 `gate_once` 키는 옛 판정 시험 몫의 이름) |
+
+시험 구성 메모: `final_aux` 문항 생성은 P3 pbench holdout v0.1 의 몫이고(D2-0428 구현 순서: 계약 문안 → spine 봉인 열기·eval render → pbench holdout v0.1·차단목록), 그 전에는 `tiers = [final_aux]` 가 `param_value_not_implemented`(PB-07)입니다.
