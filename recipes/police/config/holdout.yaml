@@ -75,7 +75,7 @@ holdout:
 # ───────────────────────────────── 12a. 벤치 측정 규칙(사람 결정 D2-0099, 2026-10-17) ──
 # [D2-0420: 판정용 시험(중단 규칙)은 이 과제에서 빠짐 — 아래 「판정용」·「사전 등록」은 「최종 보존·main 의 결과 보고」·「분석 계획 고정」으로 읽음.]
 # 다지선다(MCQ) 배치·few-shot·채점 형식. 판정용 시험(중단 규칙)에서는 이 값들이 사전 등록(P3 말) 문서와 gate_version 에 들어가 등록 뒤에는 바꾸지 않습니다.
-# 읽는 쪽: pbench(문항 배치·few-shot 풀 등록·벤치 카드), eval(채점). 지금 읽는 키: mcq_position(pbench 판 1 — 레시피 holdout 의 정답 위치 배치 · eval 판 1 — 레시피 tiny_baseline·tiny_track 의 보기 순환, 파라미터 position). mcq_position·mcq_scoring 은 verdict prereg 도 사전 등록의 렌더·채점 칸에 사본으로 읽음. fewshot 은 아직 읽는 도구 없음(eval 판 1 은 0-shot·보기 문자 우도만 — docs/tools/eval.md §4)
+# 읽는 쪽: pbench(문항 배치·few-shot 풀 등록·벤치 카드), eval(채점). 지금 읽는 키: mcq_position(pbench 판 1 — 레시피 holdout 의 정답 위치 배치 · eval 판 1 — 레시피 tiny_baseline·tiny_track 의 보기 순환, 파라미터 position). mcq_position·mcq_scoring 은 verdict prereg 도 사전 등록의 렌더·채점 칸에 사본으로 읽음. fewshot 은 아직 읽는 도구 없음(eval 판 1 은 0-shot·보기 문자 우도만 — docs/tools/eval.md §4). **D2-0432 ⑤: eval 다음 판이 읽는다(계약 문안 eval.md §16 — `mcq` = 예시 수 k, `exclude_same_doc_or_question` 은 읽는 파라미터가 아니라 eval 이 **언제나 하는 검사**(문항·묶음 겹침 거부, 같은 질문은 예시 후보에서 제외 — §16.4), `mode: fixed_curated` 는 해시 고정 선택 규칙 `fs-1`(§16.3), `mrc`·`polarity` 는 이 판에서 쓰지 않음(예시 수는 `mcq` 하나를 모든 과제에), 예시 시드는 새 키 `bench.fewshot.seed`(제안값 0)를 구현 회차가 읽는 도구와 함께 더함 — 지금 읽는 도구 없는 키를 먼저 두지 않음)**
 bench:
   mcq_position: balanced_cyclic   # 정답 위치 편향 처리. 사람 결정 D2-0099 ③(Q2-049 닫힘): 정답 위치를 균형 배치하고 보기 순환(정답이 모든 자리를 한 번씩) 평균 정확도를 주 지표,
                                #   엄격 순환(모든 순환에서 맞혀야 정답)을 보조로, 「선택지만」(질문 없이 보기만 준) 기준선을 함께 보고. 비용은 MCQ 과제만 보기 수 배.

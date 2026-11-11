@@ -2380,6 +2380,230 @@ stages:
         outputs:
           census: token-census
 
+  # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  # ★ 후보 모델 비교 학습 자료 묶기 — 임시 우회 길(사람 결정 D2-0432 ①②, 조율자 계획의 단계 이름 A0 — 설정 baseline.same_size_instruct 의 「A0(공식 Instruct 기준점)」와 다른 뜻 — 정본 docs/tools/mix.md §17). 아래 세 단계(derive_bench_study → holdout_study → compare_mix)는 한 사슬입니다.
+  #   무엇: 연구용 보존 목록(id-registry-study-v0)에 **매단 임시 차단목록**으로, 경찰·법률 분야 원천의 정제 문서만 문서 표집해 비교 학습 자료(binidx)를 모델마다 묶음.
+  #   조건(D2-0432 ① — 어기면 이 길은 닫음): ㉠ **문서만** 묶음 — 파생 학습 과제(derive train)·QA 는 넣지 않음(그래서 compare_mix 에 derived 입력이 없음) ㉡ 이 자료로 만든 결과는 **후보 선별에만** 씀(최종 보고·논문 표 밖)
+  #   ㉢ **본 학습 자료는 v0.1·최종 차단목록으로 새로 만듦**(이 사슬의 산출은 본 학습에 쓰지 않음) ㉣ v0.1 보존 목록이 나오면 비교 자료와 v0.1 추가 제외 단위의 **교집합을 data-engineer 가 다시 셈** — 0 이 아니면 해당 문항을 비교 평가에서 뺌(문서 단위로 비교 자료를 다시 묶지 않음).
+  #   왜 우회인가: 정제·표시(clean-marks)의 부모 보존 판이 id-registry-study-v0 인데 기존 derive_bench·holdout 의 부모는 배선 판 id-registry-v0 라 mix 의 「같은 보존 판」 검사(inputs.registry_same)를 못 넘음.
+  #   **새 출력 이름을 쓰는 까닭**: 기존 이름(law-bench-candidates·suite-*-v0·blocklist-v0 …)으로 새 판을 내 승인하면 `@approved` 별칭이 옮겨 가 tiny 사슬(tiny_baseline·tiny_mix 등)이 저절로 새 판을 읽어 깨짐(같은 이름 = 사실상 배선).
+  #   새 단계로 둔 까닭: 기존 derive_bench·holdout 단계에 run 을 더하면 아직 승인 안 된 입력 하나 때문에 그 단계 전체가 「막힘」으로 보여 기존 run 의 상태 줄이 가려짐 — 별도 단계는 `pmodel status` 의 기존 줄을 건드리지 않음.
+  #   suite-*-study-v0 두 개는 차단목록을 만들며 따라 나오는 부산물 — **평가에 쓰지 않음**(평가 묶음은 suite-*-v0·기준점 묶음). 코드 변경 없이 돎(지금 코드가 이 조합을 받음 — mix.md §17.4). 실행 순서·승인: derive_bench_study 두 run → 승인 → holdout_study → 승인 → compare_mix(모델마다) → 승인. **holdout_study 산출 셋 중 suite-*-study-v0 둘(평가에 쓰지 않는 부산물)은 승인하지 않고 `pmodel decide` 의 거부(reject)로 닫는다** — 승인하면 `@approved` 가 붙어 평가에 잘못 이어지기 쉽고, 열어 두면 「승인 대기 0」 완료 조건에 걸림. 차단목록 blocklist-study-v0 만 승인.
+  #   표본 먼저(원칙: pilot first): `pmodel run derive_bench_study --limit <N>`(derive·pbench·mix 는 레코드·문서 단위 `--limit`) 처럼 표본을 먼저 돌려 확인한 뒤 전체.
+  derive_bench_study:
+    tool: derive
+    command: bench
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"                      # 정제 판 2 의 clean 은 표시가 필수(derive 도구가 V.require_marks 로 확인) — 교차 정제의 표시 산출
+          registry: "art://pbench/id-registry-study-v0@approved"        # 정제 문서의 부모 판과 같음(inputs.registry_same)
+        outputs:
+          candidates: law-bench-candidates-study
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+        outputs:
+          candidates: precedent-bench-candidates-study
+
+  holdout_study:
+    tool: pbench
+    command: holdout
+    runs:
+      - id: study
+        consumes:
+          candidates: ["art://derive/law-bench-candidates-study@approved", "art://derive/precedent-bench-candidates-study@approved"]
+          registry: "art://pbench/id-registry-study-v0@approved"        # holdout 은 registry 의 purpose 를 보지 않음(version = v0 만 — pbench checks.py inputs.registry_version) — 연구용(study) 판을 그대로 받음
+        params_from_config:
+          position: bench.mcq_position
+        outputs:
+          suite_easy: suite-easy-study-v0                               # 평가에 쓰지 않음(부산물)
+          suite_main: suite-main-study-v0                               # 평가에 쓰지 않음(부산물)
+          blocklist: blocklist-study-v0                                 # 비교 학습 자료(compare_mix)의 차단목록 — 이 사슬 밖에서 쓰지 않음(본 학습은 v0.1·최종 차단목록)
+
+  # 비교 학습 자료: 모델마다 하나(each_model — token_census 와 같은 목록 baseline.smoke_models, 토크나이저는 모델별 반입 산출). 문서 집합은 모델이 달라도 같음(문서 id·seed 해시 — mix.md §16.1),
+  #   토큰 수만 모델마다 다름(config mix.compare_doc_sample_share 주석의 census 근거). 입력 14개 = 경찰·법률 분야 원천: 법령·판례·행정규칙 둘(법제처 본문·hwp 변환본)·AI Hub 019·115·형사·행정·KCI·경찰 문서 5종.
+  #   token_census 의 corpus 32개 가운데 이 14개만 — 같은 이름·같은 승인판이라 census 의 `tokens_kept` 로 몫을 잡은 근거가 그대로 맞음. 표시(marks)는 교차 정제 산출(32개 입력을 덮음) 그대로.
+  #   derived(학습 과제)는 **입력 없음**(조건 ㉠). kci-md 의 학습 권리는 poc_only — 지금 project.purpose 에서 막히지 않지만 배포용(deploy)으로 바뀌면 spine 이 이 run 을 막음(config.yaml sources.use 머리 주석).
+  compare_mix:
+    tool: mix
+    command: cpt
+    runs:
+      - id: compare
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          corpus:
+            - "art://prep/law-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/admrul-hwp-md-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+          tokenizer: "art://ckpt/model-tokenizer@gate_passed"
+        params_from_config:
+          context_to_cpt: qa.context_to_cpt
+          excluded_sources: mix.excluded_sources
+          doc_sample_share: mix.compare_doc_sample_share
+          doc_sample_seed: mix.compare_doc_sample_seed
+        outputs:
+          binidx: compare-binidx
+
+  # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  # ★ [초안 — 지금은 주석] 기준점 측정 단계(사람 결정 D2-0432 ⑤ — 3 기반 모델 × 닫힌 책 × 0샷·5샷, 학습 전후를 같은 방식으로). 정본 docs/tools/eval.md §16(few-shot 조건·묶음)·docs/tools/pbench.md §19(기준점용 개발 묶음).
+  #   주석으로 두는 까닭(구현 전에 풀면 안 됨): ㉠ eval 에 파라미터 fewshot_k·fewshot_seed 와 입력 shots 가 아직 없음 — 입력 이름 shots 는 spine 이 레시피를 읽을 때 바로 거부(consume_problems)하고, 파라미터는 status 로는 안 보이다 실행에서 도구의 파라미터 검사가 거부(spine 은 레시피 파라미터를 도구 [parameters] 와 대조하지 않음)
+  #   ㉡ 기출 개발용(tune)·일반 능력(KMMLU-Redux)·예시 묶음을 만드는 pbench 의 개발 묶음 run 이 아직 없음 — 아래 consumes 의 suite-tune-v0·suite-general-v0·예시 묶음 이름은 그 run 의 출력 이름 제안(pbench.md §19.6)이고, 이 이름을 내는 단계가 없는 채로 풀면 레시피 로드가 입력 이름을 못 찾음
+  #   ㉢ config 새 키 bench.fewshot.seed(few-shot 예시 시드 — 제안값 0, eval.md §16.8)가 아직 config 에 없음.
+  #   구현 뒤 푸는 순서: pbench 개발 묶음 run(§19 — 아래 holdout_dev) → 승인 → eval 다음 판 → config 새 키(bench.fewshot.seed·holdout.dev_suites.*) → 아래 baseline 단계 6개. 모델 목록 = config baseline.smoke_models(token_census·compare_mix 와 같음), 모델은 반입 산출(model_import)을 gate_passed 로 읽음(model_smoke_* 와 같음).
+  #   **0샷 기준점**: 기존 묶음(suite-main-v0·suite-easy-v0)의 0샷은 이미 model_smoke_main·model_smoke_easy 가 같은 파라미터로 잼(단계 이름만 smoke — 학습 전후 짝은 같은 params·같은 묶음 content_id 로 학습 뒤 체크포인트를 같은 단계 모양에 넣어 다시 잼).
+  #   **학습 뒤 단계**(compare_eval_* — 이 초안의 각 단계에서 `model` 입력만 비교 학습 체크포인트로 바꾼 같은 모양)는 비교 학습 단계(cpt 연결) 회차에 함께 정함 — 여기서는 만들지 않음. 짝 조건의 정본은 eval.md §16.7(여기에 목록을 따로 적지 않음).
+  #
+  # holdout_dev:                                # (a)(b) 의 시험 묶음·예시 풀을 함께 내는 pbench 개발 묶음(pbench.md §19). 출력 역할 suite_pool·파라미터 external_dev·exam_split 이 tool.toml 에 생긴 뒤에 풂.
+  #   tool: pbench                              #   두 run 의 blocklist 출력은 **쓰지 않음**(차단목록 정본 = v0.1·최종 차단목록 — mix 에 잇지 않음). 봉인 문항(2026 기출 — 입력에 넣지 않음, 2022~2025 층화 gate)은 어느 산출에도 싣지 않고 셈만(§19.4).
+  #   command: holdout
+  #   runs:
+  #     - id: tune
+  #       consumes:
+  #         external: ["art://ingest/polqa-v1-qa@approved"]
+  #         registry: "art://pbench/id-registry-eval-v0@approved"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         external_dev: holdout.dev_suites.polqa_v1          # ★ 새 키: {task_by: Subject}
+  #         exam_split: holdout.polqa_split                    # 값 그대로 — 도구는 gate·tune 만 읽고 reserve 는 무시(배정 시드 = holdout 명령의 기존 파라미터 seed, 도구 기본값 0)
+  #         final_heldout_sources: holdout.final_heldout_sources   # 최종 보존 원천이 이 run 입력에 있으면 거부(inputs.dev_no_final_sources)하는 목록 — 기존 파라미터 이름 재사용
+  #       outputs:
+  #         suite_main: suite-tune-v0
+  #         suite_pool: suite-tune-pool-v0
+  #         blocklist: blocklist-tune-v0                       # 쓰지 않음
+  #     - id: general
+  #       consumes:
+  #         external: ["art://ingest/bench-kmmlu-redux-qa@approved"]
+  #         registry: "art://pbench/id-registry-eval-v0@approved"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         external_dev: holdout.dev_suites.bench_kmmlu_redux # ★ 새 키: {task_by: category, pool_per_task: <사람 값 — Q2-152 ②, 추천 10>}
+  #       outputs:
+  #         suite_main: suite-general-v0
+  #         suite_pool: suite-general-pool-v0
+  #         blocklist: blocklist-general-v0                    # 쓰지 않음
+  #
+  # baseline_tune_zero:                         # (a) 기출 개발용 묶음(tune) 0샷 — 과제 = 원천 과목 필드마다(예: external:polqa_v1:<과목> — pbench.md §19.2), 문항 수·분할은 config holdout.polqa_split
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #       outputs:
+  #         results: baseline-tune-zero
+  #
+  # baseline_tune_fs:                           # (a) 5샷 — 시험 묶음 = tune, 예시 묶음 = 같은 기출의 「예시 풀」(tune·봉인 묶음과 문항·묶음·질문이 겹치지 않음 — pbench.md §19.4)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         shots: "art://pbench/suite-tune-pool-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #         fewshot_k: bench.fewshot.mcq              # 예시 수(5)
+  #         fewshot_seed: bench.fewshot.seed          # ★ 새 키(제안값 0) — 이 키를 config 에 더하는 것이 이 단계를 푸는 전제
+  #       outputs:
+  #         results: baseline-tune-fs
+  #
+  # baseline_general_zero:                      # (b) 일반 능력 — KMMLU-Redux(ingest 산출 bench-kmmlu-redux-qa) 0샷. 과제 = 원천 분야 필드마다. 망각 감시용(점수는 저자 공개 점수와 비교 불가 — eval.md §14.4)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-general-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #       outputs:
+  #         results: baseline-general-zero
+  #
+  # baseline_general_fs:                        # (b) 5샷 — 예시 묶음은 시험 묶음에서 분야마다 떼어 둔 것(pbench.md §19.3)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-general-v0@approved"
+  #         shots: "art://pbench/suite-general-pool-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #         fewshot_k: bench.fewshot.mcq
+  #         fewshot_seed: bench.fewshot.seed
+  #       outputs:
+  #         results: baseline-general-fs
+  #
+  # baseline_main_fs:                           # (c) 기존 main 5샷 — 예시 묶음 = 같은 holdout 이 만든 easy 묶음(묶음 단위로 tier 를 나눴으므로 문항·묶음이 겹치지 않음 — pbench.md §4.2)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-main-v0@approved"
+  #         shots: "art://pbench/suite-easy-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #         fewshot_k: bench.fewshot.mcq
+  #         fewshot_seed: bench.fewshot.seed
+  #       outputs:
+  #         results: baseline-main-fs
+  #
+  # baseline_easy_fs:                           # (c) 기존 easy 5샷(정답 BPB — 예시도 「질문 + 답」 꼴, render-2) — 예시 묶음 = main 묶음
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: baseline
+  #       each_model: {list: baseline.smoke_models, use: baseline}
+  #       consumes:
+  #         suite: "art://pbench/suite-easy-v0@approved"
+  #         shots: "art://pbench/suite-main-v0@approved"
+  #         model: "art://ckpt/model-ckpt@gate_passed"
+  #       params_from_config:
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #         fewshot_k: bench.fewshot.mcq
+  #         fewshot_seed: bench.fewshot.seed
+  #       outputs:
+  #         results: baseline-easy-fs
+
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).
   #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.

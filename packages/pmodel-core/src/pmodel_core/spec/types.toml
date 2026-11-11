@@ -727,7 +727,9 @@ summary = "§6.5 + eval_trace.jsonl"
 files = ["results.jsonl", "bundle.json", "eval_trace.jsonl"]
 record = "{problem_idx, repeat, reward, item_id, native_id, task, prompt, prompt_hash, chat_line, gen_config, condition, model_output, expected_answer, extracted_answer, scoring_details, metadata}"
 # 설계 §6.5 의 nel results.jsonl 상위호환. bundle.json = {derivation_key, eval_suite_content_id, model_content_id, harness_version, render{id}, seeds[], scores{<task>: {n, accuracy, accuracy_strict, ci_low, ci_high} | {n, bpb, ci_low, ci_high}}, chance, dropped_items[{item_id, reason}]}.
-#   harness_version·render{id} 는 D2-0428 ②(docs/tools/eval.md §15): easy 묶음은 보기 목록 없는 render-2, main 은 render-1 — 한 비교·한 표는 같은 harness_version·render.id 끼리(구현 전: 지금 코드는 render 칸 없음·eval-1).
+#   harness_version·render{id} 는 D2-0428 ②(docs/tools/eval.md §15): easy 묶음은 보기 목록 없는 render-2, main 은 render-1 — 한 비교·한 표는 같은 harness_version·render.id 끼리(구현됨 — D2-0431 의 구현 회차).
+#   조건 fewshot(D2-0432 ⑤ — docs/tools/eval.md §16, 구현 전): 닫힌 책은 bundle 에 새 칸 없음(바이트 불변), few-shot 이면 bundle.json 에 condition{mode, k, seed, form(fs-1), shots_content_id, examples{<task>: [{item_id, group_id, rotation}]}} 가 더해지고
+#   results 줄의 condition = {mode: "fewshot", k, seed, form} 이며 prompt 는 예시 덩어리 + 시험 렌더. harness_version·render.id 는 그대로 — 한 표의 짝 조건 목록 정본은 eval.md §16.7.
 # eval_trace.jsonl = 첫 줄 {_type: "meta", derivation_key}, 그 뒤 문항마다 한 줄(재개용 — 정체성 밖이 아니라 정체성 안: 끝난 산출물의 마지막 상태).
 checks = [
   "jsonl.parse_utf8",

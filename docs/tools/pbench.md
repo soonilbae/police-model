@@ -321,6 +321,8 @@ network = false
 
 `recipes/police/recipe.yaml` 블록 「세로 한 줄」의 `holdout_ids`·`holdout`(공통 §A10).
 
+**후보 비교 학습 자료 묶기의 임시 우회(D2-0432 ① — 코드 변경 없음)**: 단계 `holdout_study` 가 `holdout` 판 1 을 **연구용 보존 목록 `id-registry-study-v0`** 에 대해 새 출력 이름(`suite-easy-study-v0`·`suite-main-study-v0`·`blocklist-study-v0`)으로 돎. `holdout` 은 registry 의 `purpose` 를 보지 않고 `registry.json.version = v0` 만 요구하므로(㉠ `tools/pbench/src/pmodel_pbench/checks.py` `inputs.registry_version`) 연구용(study) 판을 그대로 받음 — 산출 suite 의 `purpose` 는 여전히 `wiring` 이고 평가에 쓰지 않는 부산물(차단목록만 mix 로 감). 정본 `docs/tools/mix.md` §17. **기준점용 개발 묶음(기출 tune·일반 능력·예시 풀)은 §19.**
+
 ## 13. 수용 시험(PB)
 
 | # | 시험 | 음성 대조 |
@@ -895,3 +897,78 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 | tool-builder verdict | `holdout.py`·`prereg.py`·`checks.py`·`recheck.py`·`cli.py` 의 `gate_once` 키·`TEST_ID` | **이번에 바꾸지 않음** — verdict 재정의(Q2-149 ①) 회차. 판정 몫 개념이라 tier 이름 변경의 대상이 아님(`holdout_id_lists` 의 `gate_once` 키는 옛 판정 시험 몫의 이름) |
 
 시험 구성 메모: `final_aux` 문항 생성은 P3 pbench holdout v0.1 의 몫이고(D2-0428 구현 순서: 계약 문안 → spine 봉인 열기·eval render → pbench holdout v0.1·차단목록), 그 전에는 `tiers = [final_aux]` 가 `param_value_not_implemented`(PB-07)입니다.
+
+## 19. 기준점용 개발 묶음 — 최소 생산 길(사람 결정 D2-0432 ⑤, 2026-11-11, 제안·계약 문안 — 구현은 다음 회차)
+
+> 근거: 사람 결정 D2-0432 ⑤(기준점 = 3 기반 모델 × 닫힌 책 × 0샷·5샷, **기출 개발용(tune)·일반 능력(KMMLU 류)을 학습 전후 같은 방식으로**)와 eval.md §16(few-shot 조건·`shots` 입력·겹침 금지). **왜 pbench 인가**: eval 이 시험 묶음과 예시 묶음을 **서로 다른 산출물로** 받아 문항·묶음·질문 겹침을 실행 전에 막으므로(eval.md §16.4), 둘을 같은 규칙으로 나눠 내는 곳은 평가 묶음을 만드는 pbench 하나다. 2026 시험 문항·기출 문항 본문은 이 문서 어디에도 싣지 않는다(수·id·해시만). 봉인 묶음(`final_heldout`·`final_aux`)은 이 절의 어느 산출물에도 들어가지 않는다.
+
+### 19.1 지금 없는 것과 가장 짧은 길
+
+- 지금 pbench `holdout` 의 `external` 갈래는 ① `candidates` 가 있어야 돌고(`min_length = 1`) ② 외부 문항의 `task` 를 **파일(하위셋) 이름** 으로만 붙이며(`external:<subset>` — 기출은 회차 파일마다, KMMLU-Redux 는 하나) ③ 예시 풀을 내지 않고 ④ 기출을 gate·tune·풀로 나누는 규칙이 없다(§18 「계약만」). 그래서 기출 개발용(tune)·일반 능력 묶음을 지금 코드로는 만들 수 없다 — 외부 입력에 기출 qa 를 그대로 주면 **봉인 후보 1,000 이 main 으로 새고**, 일반 능력은 분야 구분이 사라진다.
+- **가장 짧은 길 = 새 도구·새 명령 없이 `holdout` 의 `external` 갈래 하나를 확장**한다(이름: 「개발 묶음 run」). 변경 넷: ㉠ `candidates` 를 선택으로(외부만 입력으로 돌 수 있음) ㉡ 외부 문항 `task` 를 **원천이 적어 둔 필드 값**으로 세분(§19.2) ㉢ 예시 풀을 낸다(§19.3 — 새 출력 역할 `suite_pool`, 타입은 같은 `eval_suite`) ㉣ 기출 분할 규칙(§19.4). 새 입력 역할은 없다(`external` 그대로) — 새 타입도 없다(types.toml 변경 없음).
+- 한 run 이 한 묶음을 만든다: run `tune`(입력 = 기출 qa `polqa-v1-qa`)·run `general`(입력 = `bench-kmmlu-redux-qa`). 보존 ID 입력 `registry` 는 평가용 목록 `id-registry-eval-v0`(단위 = 평가 문항 전부 — §16)로, 새 precheck `inputs.external_registered`(입력 기록 id 마다 그 목록에 `record` 단위가 있음 — 목록에 고정되지 않은 문항은 개발 묶음이 되지 않음).
+
+### 19.2 `task` 가 과목·분야를 담는다 — 예시 일치 단위
+
+- 새 파라미터 `external_dev`(`{task_by: <기록의 원천 필드 이름>, pool_per_task: int ≥ 0 | null}` — run 하나가 원천 하나를 받으므로 객체 하나, config `holdout.dev_suites.<원천 키>` 를 `params_from_config` 로) 의 `task_by` — 문항 `task` = `external:<원천 키>:<그 필드 값>`(원천 키 = 기록의 `source`, 하위셋 이름은 쓰지 않음). 값은 원천이 적어 둔 필드(기출 `Subject`, KMMLU-Redux `category` — ㉠ 2026-11-11 ingest 산출 `records` 의 `metadata.src` 키 직접 확인; **제목·본문 휴리스틱 금지**)이고 필드가 비면 거부(`input_invalid`, 조용히 `기타` 로 묶지 않음). 이 `task` 가 eval 의 「같은 과제 예시」 일치 단위가 된다(eval.md §16.3).
+- config 새 키 제안 `holdout.dev_suites.<원천 키>.task_by`(값은 필드 이름 — 사람이 정하는 값이 아니라 원천 구조라 추천 그대로): `polqa_v1: Subject`, `bench_kmmlu_redux: category`. 키 이름 충돌 없음(㉠ `holdout`·`bench` 절 grep — `dev_suites` 없음). 레시피 `params_from_config` 로만 읽는다.
+- 과제 이름이 바뀌어도 문항 `id`·`group_id`·정답은 그대로(eval 의 문항 단위 결과 짝에 영향 없음 — 같은 묶음 content_id 안에서만 짝).
+
+### 19.3 예시 풀 — 일반 능력
+
+- `external_dev.pool_per_task`(config `holdout.dev_suites.<원천 키>.pool_per_task`, **사람 값 Q2-152 ②**): 과제마다 **묶음 n 개**를 시험에서 떼어 예시 풀 묶음(`suite_pool`, tier main)에 둔다. 고르는 법: 과제 안의 묶음을 `sha256("pool:<seed>:<task>:<group_id>")` 16진 오름차순으로 놓고 앞 n 개 — 묶음 단위(같은 묶음의 문항은 모두 풀 쪽)이고 결정적이다. 시험 묶음에는 풀 문항이 없다(문항 id 가 시험·풀 어느 한쪽). 묶음 = 입력 기록의 `group_id` ∪ 같은 원천 안에서 줄기 + 정렬한 보기 열쇠(§16.3 r2)가 같은 문항 — 풀과 시험에 **같은 질문이 갈라지지 않게**(§19.4 ② 와 같은 묶음 정의를 일반 능력 묶음에도 씀).
+- 풀 상한: 과제의 묶음 수의 **절반**을 넘지 않는다(`min(n, ⌊묶음 수 ÷ 2⌋)` — 문항이 적은 분야가 풀에 거의 다 빨려 시험이 비는 것을 막음. 분야가 매우 작아 상한이 k 미만이면 그 과제는 eval 의 `fewshot_pool_too_small` 로 걸리므로 measure 로 미리 보고). 추천 n = **분야마다 10**(config 값은 사람): 예시 수 k = `bench.fewshot.mcq`(5) 가 풀 크기와 같으면 시드가 순서·보기 자리에만 작용하고(공식 dev 5 행을 쓰는 v1 과 같음), 10 이면 시드가 **어떤 5 개를 쓰는가**도 바꿔 민감도 점검(eval.md §16.8)이 의미를 갖는다. 비용 = 시험 문항의 약 5%(분야 수 × 10 — 문항 수는 sources.toml `bench_kmmlu_redux` 행·ingest 산출 measures 를 직접 확인).
+- 이 길은 KMMLU-Pro(법률·비법률 하위 점수 — D2-0217) 등 다른 외부 벤치에도 같은 파라미터로 더할 수 있다(이번 묶음은 KMMLU-Redux 하나 — 일반 분야 망각 감시 용도, sources.toml 행의 쓰임).
+
+### 19.4 기출 개발용(tune)·예시 풀 — 분할이 봉인 묶음을 건드리지 않게
+
+원칙: **봉인 후보(`final_aux` — 수는 config `holdout.polqa_split.gate`)의 배정을 먼저 정하고, tune·풀은 그 밖에서만 나온다**. 개발 묶음 run 은 gate 문항을 **어느 산출물에도 싣지 않고 셈만** 한다(봉인 문항이 개발 묶음 run 의 입력 안에 있어도 나가지 않음). 같은 배정 함수를 나중의 `final_aux` 생산(§18.13 — v0.1)이 그대로 쓰므로 둘이 어긋날 수 없다.
+
+1. **입력 제한**: `holdout.final_heldout_sources` 의 원천(2026 시행분)이 이 run 의 입력에 있으면 `input_invalid`(`inputs.dev_no_final_sources`) — 최종 보존 원천은 개발 묶음 run 에 들어오지 못한다. 입력은 2022~2025 기출 qa(`polqa-v1-qa`)뿐.
+2. **묶음**(같은 쪽에 가야 하는 문항): ingest 가 지은 같은 원천 안 `group_id`(질문 + 지문 + 보기 정확 일치) ∪ 같은 원천 안에서 **줄기 + 정렬한 보기** 열쇠(§16.3 r2 — 이 run 에서는 같은 원천 안에도 씀)가 같은 문항의 연결 성분. 발문이 같은 문항이 연도를 건너 되풀이되는 것(v1 에서 시험 문항의 4분의 1 이 과거 기출과 발문이 같았다고 적음 — `work/v1-results-analysis/REPORT.md` §5(c) 를 직접 확인)을 gate 와 tune 사이에 걸치지 않게 하는 최소 규칙이다. 근접 중복(§18.1 — 줄기가 거의 같고 보기가 다른 문항)은 v0.1 몫이라 이 run 의 묶음은 v0.1 묶음의 **부분 분할**이다.
+3. **연도**: 원천이 적어 둔 회차 이름(`metadata.subset` 의 `경찰공채-YY-N`·`경찰승진-YY`)의 YY(§18.13 ③ 과 같은 필드 — 제목·본문 휴리스틱 금지). 한 묶음이 여러 연도에 걸치면 가장 이른 연도.
+4. **gate 배정**(문항 글은 어느 산출에도 싣지 않고, **배정 결과 = 문항 id 목록과 그 sha256 을 measure `pbench.dev.exam_split.gate_ids` 로 고정**한다 — v0.1·`final_aux` 생산은 이 목록을 **그대로 받아** 묶음 합침으로 줄이기만 하고 새로 계산해 바꾸지 않음. 묶음 정의가 v0.1 에서 바뀌어도 gate 가 흔들리지 않게): 연도별 몫 = 총수 `holdout.polqa_split.gate` 를 연도별 문항 수에 비례(최대 잔여법으로 정수화). 연도 안 묶음을 `sha256("exam-split:<seed>:<group_id>")` 오름차순으로 놓고 담은 문항 수가 몫에 **닿을 때까지** 담는다(마지막 묶음이 몫을 넘어도 담음 — 합계는 몫 이상, 초과분은 measure).
+5. **tune 배정**: gate 에 들지 않은 묶음을 한 줄로 같은 해시 순에 놓고 `holdout.polqa_split.tune` 에 닿을 때까지(층화 없음 — D2-0116 ③ 은 gate 만 연도 층화).
+6. **풀**: 나머지 전부(`task` 가 풀 크기를 정하는 것이 아님 — 과제마다 k 묶음 미만이면 eval 이 `fewshot_pool_too_small`).
+7. **단조 보호**: v0.1 이 근접 중복으로 묶음을 더 합쳐 **gate 와 한 성분이 되는 tune·풀 문항은 비교·보고에서 뺀다** — 산출물은 불변이라 개발 묶음을 새로 만들지 않고 data-engineer 가 낸 **제외 문항 id 목록**을 보고 단계가 적용(D2-0432 ① ㉣ 와 같은 절차: v0.1 이 나올 때 교집합 재셈). gate 의 구성은 ④ 의 고정 목록이라 안 바뀜 — 이미 잰 기준점에 그 문항이 들어 있었다는 사실은 그 보고에 적힘(개발에서 본 문항이 봉인 묶음에 섞이는 것 자체는 막지 못하고 줄일 뿐이라는 잔여 위험).
+- **택일(Q2-152 ③, 사람 값)**: (나) 위 규칙으로 **지금** 개발 묶음을 만든다(추천 — 기준점은 비교 학습 전에 필요하고 v0.1 근접 중복 구현·사람 감사를 기다리지 않음, 단조 보호 ⑦ 로 위험을 한정) 대 (가) v0.1 의 근접 중복 묶음을 기다려 처음부터 만든다(위험 없음 — 그러나 pbench S1·S2·표본 감사 뒤에야 기준점이 가능해 비교 학습이 그만큼 늦어짐).
+
+### 19.5 입력·출력·파라미터·검사 — 표
+
+| 자리 | 변경 |
+|---|---|
+| consumes | `candidates` 선택(외부 입력이 있으면 0 개 허용) · `registry` 는 개발 묶음 run 에서 `id-registry-eval-v0`(precheck `inputs.external_registered`) · `external` 그대로 |
+| produces | 새 역할 `suite_pool`(eval_suite — `access.json` tier = main, 예시 전용 문항. 외부만 입력이면 `suite_easy` 는 내지 않음) — types 변경 없음 |
+| 파라미터 | 새 `external_dev`·`exam_split`(= config `holdout.polqa_split` — 도구는 gate·tune 만 읽음; 해시 시드 = 기존 `seed` 파라미터, 도구 기본값 0)·`final_heldout_sources`(holdout 명령에도 허용 — config `holdout.final_heldout_sources`)가 모두 **없으면 지금과 같음**(기본에서 본문에서 빠짐 — mix `doc_sample_*` 선례) |
+| precheck | `inputs.external_registered` · `inputs.dev_no_final_sources`(§19.4 ①) · `params.dev_fields`(task_by 필드가 모든 기록에 있음) |
+| postcheck | `pbench.pool_disjoint`(풀·시험 묶음의 문항 id·`group_id` 가 서로 겹치지 않음 — eval 의 precheck 와 같은 정의의 생산자 쪽 확인. 정규화 질문만 같은 경우는 거부하지 않음 — eval 이 예시 후보에서 뺌, eval.md §16.3 ①. 이 run 의 묶음 정의 자체가 질문 열쇠를 이으므로 개발 묶음 안에서는 같은 질문이 갈라지지 않음) · `pbench.exam_split_recheck`(입력에서 배정을 처음부터 다시 셈해 gate 합계·tune·풀이 같음, gate 문항이 어느 산출에도 없음) · 기존 `pbench.position_balance` 는 외부 문항에 적용 안 함(보기 원천 순서 — eval 의 보기 순환이 다룸) |
+| measures | 새 칸 `pbench.dev` = `{tasks{<task>: {suite, pool}}, exam_split{gate_by_year, gate_total, gate_overshoot, tune, pool, dev_dropped_by_merge}}`(개발 묶음 run 이 아니면 null) |
+| 오류 | 기존 `input_invalid`·`param_invalid`·`rights_action_denied` 로 충분(새 오류 이름 없음) |
+| 레시피 | §19.6 |
+
+- **판 올림 없음(제안)**: 새 입력 역할·타입·기본값 변화가 없고 새 파라미터·출력 역할·measure 는 개발 묶음 run 에서만 나타나므로 `contract_version` 5 와 `[compat] compatible_from = 3` 은 그대로 — 기존 run(ids·holdout v0 등)의 산출 바이트·params·키가 변하지 않음을 시험으로 증명(mix.md §16.4 와 같은 방식, 변경 전 코드 사본 대조). 증명이 안 되면 그 때 판을 올리고 `commands = ["holdout"]` 로 compat 을 좁힌다.
+- **blocklist 는 쓰지 않는다**: 개발 묶음 run 도 출력 역할 `blocklist` 를 내지만(도구의 산출 목록) 학습 차단의 정본은 v0.1·최종 차단목록이다 — 이 run 의 차단목록을 mix 에 연결하지 않음(레시피 주석에 명시).
+
+### 19.6 레시피 — 단계 `holdout_dev`(초안, 구현 뒤 풂)
+
+레시피 `recipe.yaml` 의 기준점 주석 블록 머리에 두 run 의 초안이 있다(주석 — 출력 역할 `suite_pool`·파라미터가 tool.toml 에 생기기 전에 풀면 레시피 로드가 거부됨): run `tune`(출력 `suite-tune-v0`·`suite-tune-pool-v0`)·run `general`(출력 `suite-general-v0`·`suite-general-pool-v0`). 이름이 `-study` 도 `-v0.1` 도 아닌 까닭: 개발 묶음은 평가용 목록(`id-registry-eval-v0`)의 판에 매달려 v0 그대로이고, v0.1 의 묶음·차단목록이 나와도 이 개발 묶음은 **다시 만들지 않고** §19.4 ⑦ 의 제외 목록으로 비교에서 빼기만 한다(이름이 같은 새 판을 내면 `@approved` 가 옮겨 기준점 짝이 깨짐 — 새 이름이 필요하면 `-v1` 로 따로).
+
+### 19.7 구현 항목(구현 회차 — tool-builder pbench · test-engineer 몫, 지금 하지 않음)
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `params.py`·`tool.toml` | `candidates` 선택·새 파라미터 셋·`suite_pool` 역할(`[[produces]]`)·precheck 셋·postcheck 둘·measure 칸(생성물 `[parameters]` 재생성, `errors.py` 사본 해당 없음) |
+| `holdout.py`·`cli.py` | `external_item` 의 task 세분(원천 필드)·풀 떼기(§19.3)·기출 분할(§19.4 — 배정 함수를 `final_aux` 생산이 재사용하도록 함수 하나로)·gate 문항을 어느 산출에도 싣지 않음 |
+| `checks.py`·`typechecks.py` | 새 precheck·postcheck(위 표). `post_suite` 의 `tier_split_recheck` 는 외부 문항을 main 으로 보는 기존 규칙 그대로 |
+| 시험 | 기본 입력에서 기존 run 바이트·키 불변 · gate 문항이 산출에 없음(음성 대조: gate 가 새게 만든 변형 → 잡힘) · 풀·시험 묶음 서로소(음성 대조) · 같은 입력 → 같은 배정(시드·순서·일꾼 무관) · 최종 보존 원천이 입력에 있으면 거부 · 연도별 gate 몫 합이 총수 이상·초과 measure · 필드가 빈 기록 거부 |
+| 실데이터(실행 단계) | 표본 먼저(`--limit`) → 전체. 연도별 문항 수·과목별 tune·풀 크기를 data-engineer 가 확인(과제마다 풀 묶음 ≥ k) |
+
+### 19.8 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **읽은 곳**: `dsm/pipeline/stages/s04_evalset/run.py`(`unit_fewshot` — 풀 = 2022~2025 정규화본에서 2026 줄기와 겹치는 예시 id 를 뺌(`fewshot_excluded_ids`), 과목별 풀) · `dsm/contracts/benchmarks.yaml`(`polqa_pilot.fewshot.source`, `kmmlu.fewshot.source: official_dev` — 과목당 5 행) · 위 `REPORT.md` §5(c). 읽기만.
+- **가져온 것**: 예시 풀을 **평가 문항과 줄기가 겹치지 않게** 따로 두는 것(v1 의 banned id) — v2 는 묶음 단위로 구조화 · 과목마다 풀 크기를 센다(v1 「8 과목 모두 4+1 을 채운다」 실측 → 풀 ≥ k 확인) · 공식 dev 가 있는 벤치는 그것을 풀로 — KMMLU-Redux 에는 공식 dev 가 없어(ingest 산출은 test 한 파일) **시험 묶음에서 떼어 냄**.
+- **버린 것**: 정규화본 사본(`polqa_raw_normalized.jsonl` — 반입하지 않음, sources.toml basis_note) · 풀을 코드 안 상수 `fewshot_excluded_ids.json` 파일로 두는 것(v2 는 풀이 산출물이고 id 목록이 bundle 에 남음) · 과목 일치 풀 완화(`RELAX_TO_ANY` — eval.md §16.13).
+
+### 19.9 사람이 정할 값(open.md Q2-152)
+
+① 예시 시드 수(eval.md §16.8) ② 예시 풀 크기 n(일반 능력 — 추천 분야마다 10) ③ 기출 분할을 지금 만들지(나 — 추천) v0.1 을 기다릴지(가). 번호는 open.md Q2-152 와 같다. 값은 여기서 고르지 않는다. config 새 키(`holdout.dev_suites.*`·`bench.fewshot.seed`)는 구현 회차가 읽는 도구와 함께 config 에 더한다(지금 읽는 도구가 없는 키를 먼저 두지 않음 — config 머리 규칙).

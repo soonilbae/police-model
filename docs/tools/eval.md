@@ -8,6 +8,8 @@
 
 > **D2-0420(사람 결정 2026-11-10)**: 중단 규칙(판정 시험 `gate_once`·판정식·작동특성·오경보율)이 이 과제에서 빠졌습니다. eval 의 일(문항 단위 결과·묶음 id·구간·봉인 확인)은 그대로이고, §14 의 「판정·악화·1차 사전 등록·판정 몫 gate_once」 서술은 **결과 보고(효과 크기·신뢰구간)와 분석 계획 고정(시점: 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전))** 으로 읽습니다. `gate_once` tier 는 **D2-0428 로 `final_aux`(최종 보조 봉인 묶음 — 학습을 모두 마친 뒤 최종 평가 때 `final_heldout` 과 함께 한 번만)로 이름과 뜻이 바뀜**(`access.verify`·§1 ⑥ 봉인 확인은 두 봉인 tier 에 같은 규칙 — 정본 spine.md §5.7, 묶음·보고 규칙 pbench.md §18.13). 채점형 2과제는 봉인 유지(D2-0427). **같은 날 easy 의 렌더도 바뀜(D2-0428 ② — §3 ②·§15)**: 보기 목록 없는 `render-2`.
 
+> **D2-0432 ⑤(2026-11-11, 계약 문안만 — 구현은 다음 회차)**: **few-shot(5샷) 조건과 기준점 측정 묶음**이 §16 에 정해졌습니다(예시 묶음 입력 `shots`·고르기 규칙 `fs-1`·겹침 금지 검사·학습 전후 짝). 닫힌 책 실행의 바이트·키는 안 바뀌고 `contract_version`·`harness_version` 도 그대로입니다.
+
 
 > **판 2 일부(2026-10-25, H6 앞 정리 회차 — D2-0231, 계약 문안만 — 구현은 다음 회차)**: **외삽 고정 몫**만(§13). 규칙·산출물 바이트는 바뀌지 않으므로 `contract_version` 은 **1 그대로**(measures 만 바뀜). 겹치는 곳은 §13 이 이깁니다.
 
@@ -15,7 +17,7 @@
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|
-| eval_suite(tier easy·main) 하나 × 체크포인트 하나(checkpoint_hf **또는** checkpoint_native 꼴 hf) → 엔진 **hf**(transformers 순전파, GPU 1장)로 **닫힌 책·0-shot** 채점: main = **보기 문자 우도**(letter likelihood) + 보기 **순환**(정답이 모든 자리를 한 번씩 — 순환 평균 주 지표·엄격 순환 보조), easy = **정답 BPB**. 문항별 기록(`results.jsonl` — nel 상위호환)·집계(`bundle.json` — 부트스트랩 95% CI)·trace. 봉인 tier 입력은 spine 토큰 없이는 거부(판 1 레시피는 봉인을 열지 않음) | 생성+파싱 채점(config `bench.mcq_scoring` 의 `generate_parse`)·vLLM 엔진·~~생성형 3시드~~ → 탐욕 1회·표집 과제만 시드(D2-0384 B2, §14.2), few-shot(고정 풀 `bench.fewshot`)·정답 근거 제공 조건(진단 — 근거 원문을 입력으로, 검색기 없음; RAG 조건·`retrieve` 엔진은 사람 결정 D2-0204 로 이 과제에서 짓지 않음), 「선택지만」 기준선, 짝 검정(~~McNemar·permutation~~ → 묶음 bootstrap 주·McNemar mid-p 민감도, D2-0384 A6)·SNR(보고만 — B5), 문항 단위 재개(`_partial`), ~~심사·`judge-repro`~~(D2-0384 — 채점은 전부 규칙, §14.3), 오염 탐침(`contam_canary` — 참고 열, A5), 안전 배터리, 다턴·도구 축, `eval serve`, 외부 API 기준점(입력은 질문 문자열만 — ingest.md §12.10.2), Brier·risk–coverage·인용 정밀도 |
+| eval_suite(tier easy·main) 하나 × 체크포인트 하나(checkpoint_hf **또는** checkpoint_native 꼴 hf) → 엔진 **hf**(transformers 순전파, GPU 1장)로 **닫힌 책·0-shot** 채점: main = **보기 문자 우도**(letter likelihood) + 보기 **순환**(정답이 모든 자리를 한 번씩 — 순환 평균 주 지표·엄격 순환 보조), easy = **정답 BPB**. 문항별 기록(`results.jsonl` — nel 상위호환)·집계(`bundle.json` — 부트스트랩 95% CI)·trace. 봉인 tier 입력은 spine 토큰 없이는 거부(판 1 레시피는 봉인을 열지 않음) | 생성+파싱 채점(config `bench.mcq_scoring` 의 `generate_parse`)·vLLM 엔진·~~생성형 3시드~~ → 탐욕 1회·표집 과제만 시드(D2-0384 B2, §14.2), few-shot(고정 풀 `bench.fewshot` → **§16 에 계약 문안**, D2-0432 ⑤)·정답 근거 제공 조건(진단 — 근거 원문을 입력으로, 검색기 없음; RAG 조건·`retrieve` 엔진은 사람 결정 D2-0204 로 이 과제에서 짓지 않음), 「선택지만」 기준선, 짝 검정(~~McNemar·permutation~~ → 묶음 bootstrap 주·McNemar mid-p 민감도, D2-0384 A6)·SNR(보고만 — B5), 문항 단위 재개(`_partial`), ~~심사·`judge-repro`~~(D2-0384 — 채점은 전부 규칙, §14.3), 오염 탐침(`contam_canary` — 참고 열, A5), 안전 배터리, 다턴·도구 축, `eval serve`, 외부 API 기준점(입력은 질문 문자열만 — ingest.md §12.10.2), Brier·risk–coverage·인용 정밀도 |
 
 **무엇을 재는가(판 1 과제의 성격 — 보고에 그대로 적음)**: 조문 번호 맞히기는 **학습한 원천 지식의 회상**입니다 — 법령 원문은 오염 차단 대상이 아니라 CPT 에 남으므로(D2-0125) 이 점수는 「원문을 보고 배운 것」을 묻고, 문항(질문+정답) 자체와 그 파생 학습 기록만 학습에서 막혀 있습니다. 판시사항 극성은 시점 분리 판례(원문째 학습에서 뺌)에서 나오므로 「보지 않은 사건」 쪽입니다. 판 1 의 easy·main 은 `purpose = wiring`(pbench.md §4.2) — 판정·논문 수치의 근거가 아니고, 무작위 초기화 tiny 모델의 점수는 우연 수준이 정상입니다(`eval.chance` 와 나란히 보고).
 
@@ -50,7 +52,7 @@
 | `engine` | enum `hf`·`vllm` | `hf` | 도구 기본값 | 구현 값 `hf` |
 | `scoring` | `[enum letter_likelihood·generate_parse]` | `["letter_likelihood"]` | 도구 기본값 | 구현 값 `letter_likelihood`. config `bench.mcq_scoring.measure`(둘 다)는 `generate_parse` 가 구현되는 판에서 레시피가 잇음 — 그 전에는 결과·보고에 「채점 형식 하나만(사전 등록 형식 중 우도)」을 적음 |
 | `position` | enum `balanced_cyclic`·`random_once`·`pride` | 필수 | config `bench.mcq_position` | 구현 값 `balanced_cyclic`(채점 몫 = 순환) |
-| `condition` | enum `closed`·`fewshot`·`rag` | `closed` | 도구 기본값 | 구현 값 `closed`. `rag` 는 사람 결정 D2-0204 로 이 과제에서 쓰지 않음 — 다음 계약 판에서 정답 근거 제공 값을 더할 때 enum 에서 뺌(지금 판은 그대로) |
+| `condition` | enum `closed`·`fewshot`·`rag` | `closed` | 도구 기본값 | 구현 값 `closed`(**다음 판: 레시피가 값을 줄 수 없으므로 `fewshot_k`·`shots` 가 정함 — §16.2**). `rag` 는 사람 결정 D2-0204 로 이 과제에서 쓰지 않음 — 다음 계약 판에서 정답 근거 제공 값을 더할 때 enum 에서 뺌(지금 판은 그대로) |
 | `bootstrap_n` | int ≥ 100 | 필수 | config `eval.bootstrap_n` | §3 ⑤ |
 | `ci_seed` | int ≥ 0 | 0 | 도구 기본값 | |
 | `limit` | int ≥ 1 \| null | null | spine | 문항 id 순 앞 N(공통 §A3) |
@@ -320,3 +322,122 @@ network = false
 | 재실행(구현 뒤, 사람 승인) | 위 easy 다섯 — 도구 실행은 `pmodel run <단계>` 로만 |
 
 **⑤ 해석 주의의 해제** — D2-0423 이 붙인 「easy BPB 는 모델 사이·BOS 전후 비교에 쓰지 않음」은 **옛 render-1 easy 산출에만** 해당합니다. `render-2` 산출은 그 비교에 쓸 수 있습니다(단 판 1 easy·main 은 `purpose = wiring` — 판정·논문 수치의 근거가 아니라는 §1 의 표시는 그대로).
+
+## 16. few-shot 조건과 기준점 묶음 — eval 다음 판(사람 결정 D2-0432 ⑤, 2026-11-11, 계약 문안만 — 구현은 다음 회차)
+
+> 근거: 사람 결정 D2-0432 ⑤(「기준점 = 3 base 모델 × 닫힌 책, few-shot(5샷) 포함」 — v1 은 5샷 우도로 2026 기출에서 모델 차이가 뚜렷했으나 v2 0샷은 찍기 근처라 학습 효과를 못 가림. 수치는 장부 D2-0432 와 `work/v1-results-analysis/REPORT.md` §2.1 을 직접 확인 — 여기 옮기지 않음). v1 5샷 방식의 읽은 곳은 §16.13. 설정값 한 곳 = config `bench.fewshot`(D2-0099 ④ 고정 큐레이션)·`eval.bootstrap_n`. 이 절은 §14·§15 와 겹치지 않는 몫(조건 `fewshot`)이고, 겹치는 곳은 이 절이 이긴다.
+
+### 16.1 한 줄 요약
+
+조건 `fewshot` = 시험 문항 프롬프트 앞에 **같은 과제의 풀이된 예시 k 개**(기본 5, config `bench.fewshot.mcq`)를 붙여 같은 채점(보기 문자 우도 / 정답 BPB)을 한다. 예시는 **별도 예시 묶음**(eval_suite 하나, 입력 역할 `shots`)에서만 오고, 예시 묶음은 시험 묶음과 문항·묶음·질문이 **겹치지 않으며 봉인 tier 가 아니어야** 한다(실행 전에 도구가 확인). 고르기·순서·보기 자리는 시드(`fewshot_seed`)와 해시로 정해져 **같은 입력이면 같은 프롬프트**다.
+
+### 16.2 입력·파라미터 — 「`shots` 가 있으면 few-shot」
+
+| 자리 | 꼴 | 기본 | 출처 | 뜻 |
+|---|---|---|---|---|
+| 소비 `shots` | eval_suite, 선택, action `evaluate`, `carries_rights = true`(예시 글이 results 의 prompt 에 들어감) | 없음 | spine(레시피 consumes) | 예시 묶음. 시험 묶음(`suite`)과 다른 산출물 |
+| `fewshot_k` | int ≥ 1 \| null | null | config `bench.fewshot.mcq`(레시피 `params_from_config`) | 예시 수. null = 닫힌 책 |
+| `fewshot_seed` | int ≥ 0 | 0 | config `bench.fewshot.seed`(**새 키 — 제안값 0**, 사람이 바꿈. §16.8) | 예시 고르기·순서·보기 자리의 시드 |
+| `condition` | enum | 도구가 정함 | — | 레시피는 파라미터 값을 직접 줄 수 없고(`params_from_config` 만 — 값은 config 한 곳, D2-0049) 조건은 `fewshot_k`·`shots` 가 정한다: 둘 다 있으면 `fewshot`, 둘 다 없으면 `closed`, 한쪽만 있으면 `param_invalid`. 결과 줄의 `condition.mode` 와 bundle 에 도구가 적는다. 값 `rag` 는 D2-0204 로 계속 쓰지 않음 |
+
+- **닫힌 책 실행의 바이트·키는 안 바뀐다**: `fewshot_k` 가 null 이면 세 칸(`fewshot_k`·`fewshot_seed`·`shots`)이 resolved params 본문·parents 에서 **빠진다**(mix `doc_sample_*` 선례 — mix.md §16.4). 닫힌 책 results 줄·bundle.json·점수는 이 판 전과 같다(구현 시험 「main 불변」 — §15 ④ 와 같은 증거 방식).
+- `engine`·`scoring`·`position` 등 다른 파라미터는 그대로. `position = balanced_cyclic` 의 **시험 문항 보기 순환**은 예시와 무관하게 그대로다(순환 r 마다 같은 예시 덩어리 + 순환한 시험 보기).
+
+### 16.3 예시 고르기 — 규칙 `fs-1`(과제마다 고정 덩어리 하나)
+
+예시 덩어리(prefix)는 **과제(task)마다 하나**이고 그 과제의 모든 시험 문항·모든 순환이 같은 prefix 를 본다(v1 의 「시드 × 과목마다 prefix 하나」와 같음 — 같은 과제의 문항끼리 조건이 같고, 예시 글은 bundle 에 id 로 한 번만 적어 재현). 과목별 일치는 **`task` 가 과목을 담도록** pbench 가 묶음을 만드는 것으로 푼다 — eval_suite 문항에는 과목 칸이 없고(types `eval_suite.record` 를 늘리지 않음) 예시는 「같은 `task`」에서만 온다(pbench.md §19.2).
+
+1. **후보**: 예시 묶음에서 시험 과제와 **같은 `task`** 인 문항 가운데 **정규화 질문(NFC → 유니코드 공백 전부 지움 — pbench.md §16.3 r2 의 N)이 시험 묶음의 같은 `task` 의 어느 질문과도 같지 않은 것**만 남기고(같은 질문이 예시로 먼저 보이면 그 시험 문항의 정답이 맥락에 새므로 후보에서 뺌 — 빼는 수는 measure 로 보고, 조용히 넘기지 않음), 묶음(`group_id`)마다 대표 하나(문항 id 가 가장 작은 것)로 줄인다 — 같은 묶음의 문항이 예시 둘이 되지 않음.
+2. **고르기**: 묶음을 `sha256("fewshot-1:<seed>:<task>:<group_id>")` 16진 오름차순으로 놓고 앞 k 개. 묶음 수 < k 이면 `fewshot_pool_too_small`(조용히 줄이거나 다른 과제에서 채우지 않음 — v1 의 「모자라면 전체 풀로 완화」는 버림, §16.13). 정렬 기준이 묶음별 독립 해시라 풀에 문항이 더해져도 이미 뽑힌 묶음의 상대 순위가 바뀌지 않는다(v1 의 `random.sample` 은 풀 구성에 따라 전체가 흔들림).
+3. **순서**: 고른 k 개를 `sha256("fewshot-1-order:<seed>:<task>:<item_id>")` 오름차순(난수 상태 없음 — 같은 입력이면 같은 순서).
+4. **예시 보기 자리**(main·보기 문자 우도 — 정답 글자 쏠림 방지): j 번째(0부터) 예시의 정답 자리를 `(j + seed) mod K`(K = 그 예시의 보기 수)로 옮긴다 — 보기 순환 함수(§3 ③ `rotate`, 정답 자리 c → (c + r) mod K)에 r = (목표 − c) mod K 를 넣음. 예시 문장·보기 글은 안 바뀌고 순서만 돈다(key 보존). 예시 정답 글자 열이 한 글자로 쏠리지 않는다(K = 4, k = 5, 시드 0 이면 A·B·C·D·A).
+5. **블록 꼴**: main = `render-1`(질문 + 보기 목록 + `답:`) 뒤에 ` ` + 정답 글자, easy = `render-2`(`질문: … 답:`) 뒤에 ` ` + 정답 문장 — 시험 문항 렌더와 **같은 함수**. 블록 사이는 `\n\n`, 마지막 예시 뒤에도 `\n\n` 한 번 뒤 시험 문항 프롬프트. 지시문 머리·구분선 없음(v1 의 머리 문장은 v2 `render-1` 에 없음). 이 덩어리 꼴의 판 이름 = **`fs-1`**(bundle `condition.form`).
+6. **BOS 접두**(§3 ②): 전체 프롬프트의 맨 앞에 `bos.prefix_ids` 를 **한 번**(예시 사이마다 붙이지 않음), 이어쓰기에는 안 붙임. 길이 초과 판정(§3 ⑧)은 예시 덩어리를 포함한 전체 길이 — 넘으면 그 과제의 문항이 `prompt_too_long` 으로 빠지므로 `fewshot_k` 를 줄이는 것이 처방(예시를 자르지 않음).
+7. **채팅 틀 렌더(`render-3`)와의 조합은 이 판 밖**: §14.1 이 「few-shot 은 여러 턴으로」라고 한 형태는 `fs-2` 로 예약(구현 때). `chat_template ≠ none` 체크포인트에 `shots` 를 주면 `param_value_not_implemented`.
+
+### 16.4 겹침 금지와 정직성 검사 — 시험·예시가 같은 문항이 되지 않게
+
+precheck(새 항목 — 전수 조사해 한 번에 보고):
+
+| 항목 | 거부하는 경우 | 오류(끝 코드 2) |
+|---|---|---|
+| `fewshot.params_consistent` | `fewshot_k`·`shots` 한쪽만 있음 · `fewshot_seed` 가 있는데 닫힌 책 | `param_invalid` |
+| `fewshot.pool_tier` | 예시 묶음 `access.json` 의 tier 가 `easy`·`main` 이 아님(봉인 tier `final_aux`·`final_heldout` 의 문항은 **예시로도 쓰지 않음** — 열기 토큰 규칙과 별개로 닫음) | `fewshot_pool_sealed` |
+| `fewshot.pool_disjoint` | 예시 묶음과 시험 묶음에서 **문항 id 또는 `group_id`** 가 하나라도 겹침(수만 보고하고 글은 싣지 않음 — pbench 가 서로소로 만들었어야 하는 것이 깨짐). 정규화 질문만 같은 경우는 거부하지 않고 §16.3 ① 이 후보에서 뺌 | `fewshot_overlap` |
+| `fewshot.pool_covers_tasks` | 시험 묶음의 과제 가운데 예시 묶음에 같은 `task` 의 서로 다른 묶음이 k 개 미만인 것이 있음 | `fewshot_pool_too_small` |
+| `env.memory_estimate`(기존) | 추정에 **가장 긴 예시 덩어리 + 가장 긴 시험 문항**을 씀(§5) | `gpu_memory_insufficient` |
+
+- 시험 묶음이 봉인 tier(최종 평가)여도 예시 묶음은 따로 개발용(easy·main)이어야 하고, 같은 content_id 를 시험·예시에 동시에 주는 것은 `fewshot_overlap` 으로 걸린다(자기 자신과 겹침).
+- 질문 정규화 비교는 pbench 가 묶음을 가를 때의 묶음 정의(근접 중복 포함 — pbench.md §18.1)에 기대지 않는 **독립 확인**이다(v1 의 `shot_leakage` 게이트와 같은 정신 — 예시 줄기 ∩ 시험 줄기 = 0). 같은 줄기가 다른 보기로 다시 나오는 근접 중복은 pbench 몫(§18.1) — eval 은 정확 일치만 본다. 질문 일치를 거부가 아니라 후보 제외로 두는 까닭: 배선용 묶음처럼 서로 다른 사건·법령에서 같은 쟁점 문장이 되풀이되는 묶음에서도 기준점을 돌릴 수 있어야 하고, 제외 수가 measure 로 남아 숨지 않기 때문.
+
+postcheck(새·확장 — 문항 글을 다시 읽어 **독립 재계산**):
+
+- `eval.fewshot_recompute`: bundle `condition.examples` 를 예시 묶음·시험 묶음·시드·k 로 처음부터 다시 골라(§16.3 ①~④, 질문 일치 제외 포함) 같음 + 모든 results 줄의 `prompt` = prefix(과제) + 시험 렌더(`eval.render_matches_tier` 를 이 조건으로 확장 — 예시 덩어리 뒤 꼴이 render-1/2 와 같음) + **예시 문항 id 가 시험으로 채점된 줄이 없음**(예시 id ∩ results item_id = ∅).
+- `eval.rescore`·`eval.rotations_complete`·`eval.ledger_closure` 는 그대로(예시는 시험 문항이 아니라 장부에 들지 않음 — 예시 묶음은 별도 입력).
+
+### 16.5 결과 꼴 — 바뀌는 칸
+
+- results 줄: `prompt` = 전체 프롬프트(예시 덩어리 + 시험 렌더), `prompt_hash` = 그 해시, `condition = {mode: "fewshot", k, seed, form: "fs-1"}`(닫힌 책은 지금처럼 `{mode: "closed"}`). 예시 id 는 줄마다 반복하지 않고 bundle 에 한 번.
+- bundle.json: 닫힌 책은 **새 칸 없음**(바이트 불변). few-shot 이면 `condition = {mode: "fewshot", k, seed, form: "fs-1", shots_content_id, examples{<task>: [{item_id, group_id, rotation}]}}` 를 더한다. results manifest 의 parents = suite·model·**shots**, 모두 carries — 예시 글이 prompt 에 있으므로 예시 묶음의 권리가 결과로 내려간다(외부 벤치의 `distribute = deny` 포함). `harness_version`·`render.id` 는 그대로(렌더 번호는 질문 하나의 블록 모양이라 예시를 붙여도 안 올림 — 한 번호 한 뜻).
+- measures: 새 `eval.fewshot` = `{k, seed, form, shots_content_id, tasks{<task>: {examples, example_tokens}}, overlap{items: 0, groups: 0, questions_excluded: n}}`(닫힌 책이면 null — 0 과 구분). 기존 `eval.ledger.dropped.prompt_too_long` 은 예시 길이를 포함한 판정으로 센다.
+
+### 16.6 `contract_version`·`harness_version`·`[compat]`
+
+- `contract_version` **1 그대로(설계 범위 안의 결정 — 조율자 확인 대상)**: 닫힌 책 출력 규칙이 안 바뀌고(§16.2 바이트 불변), 새 입력(`shots`)·파라미터·오류·measure·bundle 칸은 few-shot 에서만 나타나는 **추가**다. D2-0428 ② 의 선례(§15 ③ — 입력·타입·파라미터·오류·measures 이름이 안 바뀐 고침)보다 이 회차가 넓다는 점을 숨기지 않는다 — §14 머리의 「결과 꼴이 바뀌면 판 2」 와도 긴장. 그래도 1 을 유지하는 까닭: ① 판 2 는 §14 의 큰 판(등록부 렌더·`chat_line`·묶음 bootstrap 등)이 구현될 때 한 번에 올리도록 이미 예약돼 있고 ② 판을 올려도 소스 변경으로 모든 eval 산출이 이미 낡음이라 비용 차이가 없으며 ③ 닫힌 책 바이트 불변을 시험이 증명. **반대 안**: 지금 2 로 올리고 §14 항목을 3 으로 미룸 — 조율자가 원하면 이 문단만 바꿈. types.toml `eval_results` 의 record·checks·requires 는 이 회차에 바꾸지 않는다(bundle 칸 설명 주석만 — 구현 커밋이 checks 이름을 더할 때 types·tool.toml 을 한 커밋에).
+- `harness_version` **`eval-2` 그대로**: 닫힌 책 규칙이 안 바뀌었으므로 옛 닫힌 책 산출과 같은 표에 둘 수 있다(올리면 규칙이 같은 main 0샷 산출까지 표에서 갈림). 대신 비교·표의 짝 열쇠에 **조건 요약**을 더한다 — 짝 열쇠의 정본은 §16.7(report 계약 몫, §16.11).
+- `[compat]` **선언하지 않음**: ① D2-0431 이 낡음으로 남긴 옛 easy(`eval-1`)가 호환으로 둔갑하면 안 됨(compat 은 `commands` 로만 좁힐 수 있고 eval 은 명령이 하나) ② 소스 지문(`tools/eval/src`)이 바뀌어 **eval 의 모든 완료 run 이 「낡음」으로 보인다**(§15 ③ 과 같음 — 점수·줄은 다시 돌려도 같게 재현돼야 하고, 언제 다시 돌릴지는 사람이 정함. 닫힌 책 산출을 그대로 비교에 쓰는 것은 막지 않지만 낡음 표시는 남음). 영향: `model_smoke_main`·`model_smoke_easy`·`tiny_baseline`·`tiny_track` 의 완료 산출.
+
+### 16.7 학습 전후 짝 — 「같은 방식으로」
+
+D2-0432: 학습 전 기준점과 학습 후를 **같은 방식**으로 잰다. 짝의 정의 = 시험 묶음 content_id · 예시 묶음 content_id · `fewshot_k` · `fewshot_seed` · `form` · `harness_version` · `render.id` · `position` · `bootstrap_n` 이 모두 같음(모델 입력만 다름). 학습 전 기준점 단계(recipe.yaml 의 초안 블록)와 학습 뒤 단계는 **같은 `params_from_config` 를 읽으므로** config 한 곳(`bench.fewshot.*`·`bench.mcq_position`·`eval.bootstrap_n`)을 바꾸면 한쪽만 바뀌지 않고 둘 다 낡음이 된다 — 전후 짝이 조용히 갈릴 수 없다. 짝이 어긋난 행을 표에서 거부하는 일은 report 계약 몫(§16.11).
+
+### 16.8 시드 — 한 run = 시드 하나
+
+- 시드는 **예시 선택·순서·보기 자리**에만 쓰이고(순전파 자체는 결정적), 시험 보기 순환의 시드가 아니다. 한 run 이 시드 하나를 받으므로 results 줄·점수·`bundle.condition` 이 단순하다(`repeat` 는 보기 순환 그대로).
+- **시드 여럿 평균 여부는 사람 값(Q2-152)**: v1 은 기출 5샷에 3 시드(예시 세트가 다름)를 평균해 보고했고 시드 간 퍼짐이 모델 하나의 95% 구간 폭보다 훨씬 작았다고 적었다(`work/v1-results-analysis/REPORT.md` §2.1 의 시드별 값 — 조율자 요약이라 원본 `dsm` 결과 파일을 직접 확인). 학습 전후는 **같은 시드·같은 예시**로 짝지으므로 예시 선택의 영향이 차에서 상쇄된다. 추천: **기본 1 시드(config `bench.fewshot.seed`)로 시작**하고, 기출 개발용 묶음의 5샷만 시드 3 개로 한 번 민감도를 재어 퍼짐이 효과 검출 한계의 1/3 이하면 1 시드를 유지. 시드를 더하는 법 = 같은 단계를 다른 시드 값으로 따로 돌림(단계 복제 방식은 구현 회차가 정함).
+- 시드 평균·시드별 병기는 **보고 단계 몫**(같은 짝 열쇠에서 시드만 다른 run 을 묶음). eval 은 시드 평균을 내지 않는다.
+
+### 16.9 기준점 측정 대상 묶음 — 세 묶음
+
+세 묶음 모두 **3 기반 모델 × 0샷·5샷** 이고 닫힌 책·보기 문자 우도(main) 또는 정답 BPB(easy)다. 문항 수·분할 값은 config(`holdout.polqa_split`)와 ingest 산출물 measures 를 직접 확인 — 여기 옮기지 않는다.
+
+| 묶음 | 시험 묶음(eval_suite) | 예시 묶음(`shots`) | 생산자 | 지금 | 쓰임 |
+|---|---|---|---|---|---|
+| (a) **기출 개발용(tune)** | 2022~2025 기출 중 tune 몫(config `holdout.polqa_split.tune`) — tier main, 과제 = 원천 과목 필드마다 | 같은 기출의 「예시 풀」(나머지 몫 — tune·봉인 묶음과 문항·묶음이 겹치지 않음, 같은 질문은 eval 이 후보에서 뺌) | **pbench 개발 묶음 run(새 — pbench.md §19)** | **생산자 없음**: 기출 분할을 tier 로 나누는 일이 pbench 에 계약도 코드도 없음(pbench.md §18 「계약만」) | 도메인 시험 정확도의 학습 전후. 2026 기출(최종 보존)·2022~2025 층화 1,000(최종 보조 후보)은 봉인이라 이 단계에서 열지 않음 |
+| (b) **일반 능력(망각 감시)** | KMMLU-Redux(ingest `bench-kmmlu-redux-qa`) — tier main, 과제 = 원천 분야 필드마다 | 시험 묶음에서 과제마다 떼어 낸 예시 풀(pbench.md §19.3) | **pbench 개발 묶음 run(위와 같은 run)** | 입력 산출물은 있음(approved) — 묶음 생산 길이 없음: 외부 갈래는 과제를 파일 단위로만 이름 붙이고 예시 풀을 안 만듦 | 일반 능력 전후 변화(후보 선택 기준의 한 축 — D2-0432). KMMLU-Pro 는 같은 길로 나중에 더할 수 있음(사람 선택) |
+| (c) **기존 main·easy** | `suite-main-v0` · `suite-easy-v0`(배선용 purpose — 연결·방식 확인과 법령·판례 원천 지식의 전후 비교) | main 의 예시 = easy 묶음, easy 의 예시 = main 묶음(묶음 단위 tier 분할이라 문항·묶음은 서로소 — pbench.md §4.2. **같은 질문 글은 서로 다른 묶음에 있을 수 있음**: ㉠ 2026-11-11 승인판 두 개를 정규화 비교한 결과 판례 극성 과제에 소수 있었음(수는 직접 확인) — 거부하지 않고 §16.3 ① 이 예시 후보에서 뺌) | 있음(pbench holdout v0) | 있음 | 0샷은 `model_smoke_main`·`model_smoke_easy` 가 이미 같은 묶음을 잼 |
+
+- (a)·(b) 의 묶음·예시 풀은 **pbench 한 run 이 함께 낸다**(같은 `external` 갈래 확장 — 최소 변경, pbench.md §19). 그 run 이 승인되기 전에는 (a)(b) 의 기준점 단계를 풀 수 없다.
+- 후보 선택 기준(D2-0432): 학습 전후 **시험 정확도(기출 개발용)** + **일반 능력 전후 변화**를 같이 본다. BPB·단일 시드만으로 고르지 않음 — 기준점 단계가 두 묶음의 정확도를 같은 방식으로 내므로 가능.
+- 기준점 레시피 단계 6개의 선언 초안은 `recipes/police/recipe.yaml` 의 주석 블록(`baseline_tune_zero` … `baseline_easy_fs`) — 지금 풀면 안 되는 까닭(㉠㉡㉢)이 그 머리에 적혀 있다.
+
+### 16.10 구현 항목(다음 구현 회차 — tool-builder eval · test-engineer 몫, 지금 하지 않음)
+
+| 자리 | 바꿀 곳 |
+|---|---|
+| `tools/eval/src/pmodel_eval/params.py`·`tool.toml` | `fewshot_k`·`fewshot_seed`·`shots`(제어 입력 role, `[[consumes]]` eval_suite 선택 `carries_rights = true` action evaluate) · `condition` 은 도구가 정함(레시피가 값을 못 줌) · 닫힌 책에서 세 칸 본문 생략(기본값을 dump 에서 뺌) · `[parameters]` 생성물 재생성 |
+| `scoring.py`(새 `fewshot.py` 도 가능) | `fs-1` 고르기·순서·보기 자리·덩어리 꼴(`render`·`render_easy`·`rotate` 재사용 — 새 렌더 함수를 짓지 않음) |
+| `checks.py`·`tool.toml` `[precheck]`·`[[produces]]` postcheck | precheck 4(§16.4), postcheck `eval.fewshot_recompute`, `eval.render_matches_tier` 확장, 오류 3(`fewshot_pool_sealed`·`fewshot_overlap`·`fewshot_pool_too_small` — `errors.py` 사본과 tool.toml `[errors]` 한 커밋) |
+| `cli.py` | 예시 묶음 읽기·prefix 를 과제마다 한 번 만들고 문항마다 붙임(길이 판정에 포함), bundle `condition`·measures `eval.fewshot` |
+| 시험 | 닫힌 책 main·easy **바이트 불변**(변경 전 코드 사본 대조 — §15 ④ 방식) · 같은 입력 → 같은 prompt · 시드가 다르면 예시 집합·순서·글자 열이 갈림 · 예시 id ∩ 시험 id = ∅ 음성 대조(겹치게 만든 예시 묶음 → `fewshot_overlap`) · 봉인 tier 예시 → `fewshot_pool_sealed` · 묶음 수 모자람 → `fewshot_pool_too_small` · 예시 정답 글자 열 균형 · BOS 접두가 맨 앞 한 번 · 풀에 문항을 더해도 이미 뽑힌 묶음의 상대 순위가 안 바뀜 |
+| `[compat]` | 선언하지 않음(§16.6) |
+| spine·types | 변경 없음(타입 `eval_suite`·`eval_results` 재사용, `condition` 꼴은 도구 몫) |
+
+### 16.11 영향받는 계약(구현 목록 — 이 회차는 문안만)
+
+| 담당 | 항목 |
+|---|---|
+| report(계약 회차) | 표의 짝 열쇠(§16.6)·학습 전후 짝 불일치 행 거부(§16.7)·시드별 병기·평균 |
+| pbench | §19(개발 묶음 run) — 기준점 (a)(b) 의 전제 |
+| ckpt | 영향 없음(기준점 모델은 반입 산출을 그대로 읽음) |
+| recipe | 기준점 단계 6개 주석 → 구현 뒤 풂(순서: pbench 개발 묶음 run → eval 다음 판 → config `bench.fewshot.seed` → 단계) |
+
+### 16.12 사람이 정할 값(open.md Q2-152)
+
+① 예시 시드 수(§16.8 — 추천 1 + 기출 5샷만 민감도 3) ② 예시 풀 크기(과제마다 시험에서 떼어 둘 묶음 수 — pbench.md §19.3) ③ 기출 개발용 분할을 봉인 묶음과 어떻게 맞출지(pbench.md §19.4 의 (가) 대 (나)). 값은 여기서 고르지 않는다.
+
+### 16.13 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **읽은 곳**: `dsm/pipeline/stages/s04_evalset/run.py` `unit_fewshot`·`_block`·`_draw`·유출 점검(:557-700), `dsm/contracts/benchmarks.yaml` `polqa_pilot.fewshot`·`kmmlu.fewshot`·`mmlu_pro.fewshot`, `dsm/tools/harness/profiles.py` 의 시드 목록 읽기(모두 읽기만 — 실행·산출물 재사용 없음).
+- **가져온 것**: ① 같은 과제(v1 은 과목)의 예시만 쓰고 **prefix 를 (시드 × 과제)마다 하나로 동결**(순서도 동결 대상) ② **예시 줄기가 시험 줄기와 겹치지 않음 — 0 이어야 한다**는 유출 점검(v1 `shot_leakage`)을 도구 precheck·postcheck 로 ③ 예시 수가 계약과 같은지 대조(v1 `fewshot_count`) — `eval.fewshot_recompute` ④ 「계약에 요구가 있어도 구현이 증발시킨다」(과목 일치 증발 — v1 D-0084·D-0093)를 막는 **조용한 완화 금지** ⑤ 공식 dev 예시를 쓰는 외부 벤치는 시드 무의미(official_fixed) — 이 판은 예시 풀을 pbench 가 떼어 주므로 풀이 k 와 같으면 시드는 순서·보기 자리에만 작용.
+- **버린 것**: ① `composition`(SB_NEG 4 + SB_POS 1 — 원천 필드 `type1` 이 eval_suite 문항에 없어 v2 판에서는 쓰지 않음. 필요하면 pbench 가 그 필드를 suite 에 싣는 판에서 재검토) ② `on_subject_shortage: RELAX_TO_ANY`(모자라면 전체 풀로 완화) → 거부 ③ 후보 표기 ` 1`…` 4`(v1)·머리 지시문 → v2 는 `render-1` 의 보기 문자·머리 없음 ④ `random.Random(seed|과목).sample` — 풀 구성에 따라 전체가 바뀜 → 묶음마다 독립 해시 순위 ⑤ 시드 3 벌을 한 하네스가 평균 — v2 는 run 하나 = 시드 하나, 평균은 보고 몫.

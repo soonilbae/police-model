@@ -12,6 +12,12 @@
 mix:
   excluded_sources: [hf_fineweb2_kor]  # D2-0355: 예전 정제/파생을 넣어도 학습 유입 차단
   title_answer_alert_share: 0.1  # 제목 열쇠로 제외한 법령 학습 기록이 10% 초과면 알림, 막지 않음
+  # ── 후보 모델 비교 학습 자료의 문서 표집(사람 결정 D2-0425·D2-0426·D2-0432 ②, 정본 docs/tools/mix.md §16·§17). 읽는 쪽: 레시피 compare_mix(파라미터 doc_sample_share·doc_sample_seed) 하나뿐 — 본 학습 자료(`tiny_mix` 등)는 읽지 않음 ──
+  compare_doc_sample_share: 0.27   # (사람이 정하는 값 — 바꾸면 남는 문서 집합과 토큰 수가 달라지는 새 산출물이 생기고, 이미 학습한 비교와 섞어 쓰지 않음. 같은 seed 에서 몫을 키우면 작은 몫의 문서를 포함하는 집합이 됨 — mix.md §16.1) 비교 학습 자료 = 경찰·법률 분야 원천 14개의 정제 문서 가운데 문서 id 해시로 남기는 몫(사람 결정 D2-0432 ②: 약 0.27 → 모델당 약 5억 토큰, 같은 문서 집합).
+                               #   근거(㉠ 계약 회차에서 직접 센 값 — 2026-11-11 output/mix/token-census.<모델> 승인판 3개의 census.json by_input 중 compare_mix 의 14개 입력 `tokens_kept` 합, 문서 수는 세 모델 모두 504,701 로 같음):
+                               #   Qwen3-8B 약 20.8억 · Qwen3.5-9B 약 17.3억 · Gemma-4-12B 약 18.8억(문서마다 접두·EOS 포함, 표집 전) → × 0.27 = 약 5.6억 · 4.7억 · 5.1억(기대값 — 실제 값은 compare_mix 가 내는 mix.tokens_total).
+                               #   census 가 바뀌면(정제·표시 새 판) 사람이 이 값을 다시 정함(조율자가 census 에서 거꾸로 계산한 제안을 올림) — 목표는 「모델당 약 5억 토큰」이고 몫은 거기서 거꾸로 정함(mix.md §16.5). 문서 단위 표집이라 토큰 수는 모델마다 다르고 문서 집합은 같음.
+  compare_doc_sample_seed: "compare-1"   # 문서 표집 seed(문자열 — 같은 seed·같은 입력이면 모델이 달라도 같은 문서 집합, mix.md §16.1). 바꾸면 다른 문서 집합이 되어 이미 낸 비교 학습 자료와 비교할 수 없음
 
 replay:
   channel_ratio: {ko: 50, en: 25, math: 12.5, code: 12.5}   # replay 채널 비율(토큰 기준, 초기값). 사람 결정 D2-0082 ②·0094 ④(Q2-063 닫음). P6 에서 70:15:7.5:7.5 와 비교

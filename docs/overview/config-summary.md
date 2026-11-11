@@ -641,6 +641,8 @@
 | `holdout.statute_qa_sampling.police_statute_max` | `5` |
 | `holdout.study_full_run_approval` | `null` |
 | `holdout.study_sample_limit` | `300` |
+| `mix.compare_doc_sample_seed` | `"compare-1"` |
+| `mix.compare_doc_sample_share` | `0.27` |
 | `mix.excluded_sources` | `["hf_fineweb2_kor"]` |
 | `mix.title_answer_alert_share` | `0.1` |
 | `people.advisory_panel` | `"pending"` |

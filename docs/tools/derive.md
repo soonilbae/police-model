@@ -169,6 +169,8 @@ network = false
 
 블록 「세로 한 줄」의 `derive_bench`(run law·precedent)·`derive_train`(run law·precedent — 처음 이름 `derive`, D2-0194 ②). 행정규칙은 판 1 과제가 없어 run 없음.
 
+**후보 비교 학습 자료 묶기의 임시 우회(D2-0432 ① — 코드 변경 없음)**: 단계 `derive_bench_study`(run `law`·`precedent`)가 `bench` 를 **연구용 보존 목록 `id-registry-study-v0` + 표시 `clean-marks`** 로, 새 출력 이름(`law-bench-candidates-study`·`precedent-bench-candidates-study`)으로 돎. 이 도구는 registry 의 purpose 를 보지 않고 정제 문서의 부모 판과 같은지(`inputs.registry_same`)만 보며, `marks` 는 선택 입력이라(정제 판 2 의 clean 에는 도구가 필수로 요구) 코드 변경이 없다. 새 이름을 쓰는 까닭·조건·닫는 절차는 `docs/tools/mix.md` §17.
+
 ## 11. 수용 시험(DV)
 
 | # | 시험 | 음성 대조 |

@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -393,7 +393,7 @@ cpt precheck 가 blend 의 `bos_prefix_ids`(없으면 `[]`) ≠ 시작 체크포
 
 ### 16.5 레시피에서 쓰는 법
 
-비교 학습 단계의 mix 를 세 모델(each_model)에 같은 `doc_sample_share`·`doc_sample_seed` 로 준다 — 문서 집합은 같고 토큰 수만 모델마다 다르다(`mix.tokens_total`). share 는 모델별 전체 census 의 `tokens_kept` 에서 목표 토큰 수로 거꾸로 잡는다. 세 모델의 `blend.json.doc_sample` 과 `docs.jsonl.zst` 의 `(dataset, doc_id)` 목록이 같음을 사람이 확인하는 한 줄 검사가 쓸모 있다(필요하면 별도 게이트).
+비교 학습 단계의 mix 를 세 모델(each_model)에 같은 `doc_sample_share`·`doc_sample_seed` 로 준다 — 문서 집합은 같고 토큰 수만 모델마다 다르다(`mix.tokens_total`). share 는 모델별 전체 census 의 `tokens_kept` 에서 목표 토큰 수로 거꾸로 잡는다. 세 모델의 `blend.json.doc_sample` 과 `docs.jsonl.zst` 의 `(dataset, doc_id)` 목록이 같음을 사람이 확인하는 한 줄 검사가 쓸모 있다(필요하면 별도 게이트). **지금 레시피에서 쓰는 사슬과 조건은 §17**(단계 `compare_mix`, config `mix.compare_doc_sample_share`·`mix.compare_doc_sample_seed`).
 
 ### 16.6 v1 에서 가져온 것 · 버린 것(D2-0054)
 
@@ -401,10 +401,58 @@ cpt precheck 가 blend 의 `bos_prefix_ids`(없으면 `[]`) ≠ 시작 체크포
 - **가져온 것**: 「seed 를 문자열로 받아 해시로 결정」「id 정렬 기준이라 실행 순서와 무관」이라는 결정성의 틀.
 - **버린 것**: ① 토큰 예산으로 문서를 자르는 방식(토크나이저마다 다른 집합이 남아 비교가 불공정) ② `_stable_sample` 의 「전체 id 목록에서 n 개 뽑기」 — 뽑히는 문서가 **같이 있는 다른 문서 집합**에 따라 바뀐다(상류 제외가 조금만 달라도 전 집합이 흔들림). 여기서는 문서마다 독립 해시라 한 문서의 운명이 자기 id·seed 로만 정해지고, 개수는 n 이 아니라 비율(`share`)이 정한다.
 
+## 17. 후보 비교 학습 자료 묶기 — 임시 우회 길(사람 결정 D2-0432 ①②, 2026-11-11, 조율자 계획의 단계 이름 A0 — `baseline.same_size_instruct` 의 A0 와 다른 뜻 — 코드 변경 없이 돎)
+
+> 근거: 사람 결정 D2-0432 ①(비교 학습 자료 임시 우회 허용 — 조건: 문서만·후보 선별용) ②(자료 = 경찰·법률 분야 원천의 문서 표집, 모델당 약 5억 토큰, 같은 문서 집합)와 D2-0425·D2-0426(비교 학습은 H200 에서, 자료는 이 서버에서 준비). 표집 규칙은 §16, 이 절은 그 자료를 **어떤 단계 사슬로 지금 묶는가**와 **조건·닫는 절차**. 수치(몫·토큰·시드)는 config `mix.compare_doc_sample_*` 주석(census 근거)이 정본이라 여기 옮기지 않는다.
+
+### 17.1 왜 우회인가 — 막힌 곳 하나
+
+mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 과제·차단목록이 **이 실행의 registry 와 같은 보존 판**을 부모로 가져야 한다고 본다(§2). 지금 승인된 정제 문서·표시(clean-marks)의 부모 보존 판은 연구용 `id-registry-study-v0` 인데, 승인된 `blocklist-v0`·derive 산출(`*-bench-candidates`·`*-train`)·`suite-*-v0` 의 부모는 배선 판 `id-registry-v0` 라 어느 쪽 registry 를 줘도 하나가 어긋난다(㉠ 코드 `tools/mix/src/pmodel_mix/checks.py` 의 같은 보존 판 대조). 정식 해결(v0.1 보존 목록·최종 차단목록 — D2-0432 ③)은 pbench 계약 판 6 이 나와야 하므로, 그 전에 후보 비교 학습 자료를 **study-v0 에 매단 임시 차단목록**으로 먼저 묶는다.
+
+### 17.2 조건 — 어기면 이 길은 닫는다(D2-0432 ①)
+
+1. **문서만 묶는다**: 파생 학습 과제(derive train)·QA 는 넣지 않는다(비교 학습 단계의 mix 에 `derived` 입력이 없음). 그래서 이 길의 차단목록은 형식 요건(mix 가 필수로 요구)일 뿐 학습 과제를 거르는 일이 없다.
+2. **결과는 후보 선별에만 쓴다**: 최종 보고·논문 표에 넣지 않는다.
+3. **본 학습 자료는 새로 만든다**: v0.1·최종 차단목록으로(이 사슬의 산출은 본 학습에 재사용하지 않음).
+4. **v0.1 이 나오면 교집합을 다시 센다**(data-engineer): 비교 자료의 문서 목록(각 모델 산출물 `docs.jsonl.zst` 의 `(dataset, doc_id)` — 문서 집합은 모델이 달라도 같음)과 **v0.1 이 v0 보다 더한 제외 단위**의 교집합. **0 이 아니면 해당 문항을 비교 평가에서 뺀다**(비교 자료를 다시 묶지 않음). 이 재셈은 v0.1 산출 뒤 data-engineer 일회성 검사이고 도구 변경이 없다.
+
+### 17.3 사슬 — 새 단계 셋, 새 출력 이름(`recipes/police/recipe.yaml`)
+
+| 단계 | 도구·명령 | 입력 | 출력(새 이름) |
+|---|---|---|---|
+| `derive_bench_study` (run `law`·`precedent`) | derive bench | 정제 문서(`law-clean`·`precedent-clean`) + 표시 `clean-marks` + 보존 목록 **`id-registry-study-v0`** | `law-bench-candidates-study`·`precedent-bench-candidates-study` |
+| `holdout_study` (run `study`) | pbench holdout | 위 후보 둘 + `id-registry-study-v0` | `suite-easy-study-v0`·`suite-main-study-v0`(**부산물 — 평가에 쓰지 않음**)·**`blocklist-study-v0`** |
+| `compare_mix` (run `compare` — `each_model`) | mix cpt | 정제 문서 14개 + `clean-marks` + `id-registry-study-v0` + `blocklist-study-v0` + 모델별 토크나이저(`model-tokenizer` — `gate_passed`) · config `mix.compare_doc_sample_share`·`mix.compare_doc_sample_seed` | `compare-binidx.<모델>` |
+
+- **새 출력 이름이어야 하는 까닭**: 기존 이름으로 낸 새 판을 승인하면 `@approved` 별칭이 옮겨 가 tiny 사슬(`tiny_baseline`·`tiny_mix` 등)이 저절로 새 판을 읽는다(같은 이름 = 사실상 배선). **새 단계로 둔 까닭**: 기존 `derive_bench`·`holdout` 단계에 run 을 더하면 아직 승인 안 된 입력 하나로 그 단계 전체가 「막힘」으로 보여 기존 run 의 상태 줄이 가려진다(실측: 새 단계 셋은 `pmodel status` 의 기존 단계 줄을 바꾸지 않음 — 2026-11-11 작업트리에서 전후 대조).
+- 모델 목록 = config `baseline.smoke_models`(`token_census` 와 같은 목록 — D2-0416), 모델마다 토크나이저·BOS 접두(§15)가 달라 토큰 수는 모델마다 다르고 문서 집합은 같다.
+- **입력 14개** = 경찰·법률 분야 원천: 법령·판례·행정규칙 둘(`admrul-clean`·`admrul-hwp-md-clean`)·AI Hub 019·115·형사(`aihub-criminal`)·행정(`aihub-admin`)·KCI(`kci-md`)·경찰 문서 5종(`police-manual-md`·`police-textbook-md`·`police-investigation-textbook-md`·`police-offense-directive-md`·`police-journal-md`). `token_census` 의 corpus 32개 중 같은 이름·같은 승인판 14개라 census 의 `tokens_kept` 로 몫을 잡은 근거가 그대로 맞다(config 주석). 교차 정제 표시 `clean-marks` 는 32개 입력을 모두 덮으므로 14개 부분집합도 덮인다.
+- 실행 순서·승인: `derive_bench_study`(두 run) → `pmodel decide` 승인 → `holdout_study` → 승인 → `compare_mix`(모델마다 — 표본 `--limit` 먼저) → 승인. 승인 전 단계는 `pmodel status` 에 「막힘(앞 단계가 먼저)」으로 보이는 것이 정상이다. `holdout_study` 의 산출 셋 중 부산물 `suite-*-study-v0` 둘은 **승인하지 않고 `pmodel decide` 의 거부(reject)로 닫는다**(평가에 잘못 이어지지 않게, 「승인 대기 0」 완료 조건 유지) — 차단목록만 승인. 이 사슬을 따라가려면 `pmodel next --stage compare_mix`(상류 사슬을 걸음).
+
+### 17.4 지금 코드가 이 조합을 받는가 — 읽은 곳(㉠ 2026-11-11 코드 읽기, 실행하지 않음)
+
+| 질문 | 답 | 읽은 곳 |
+|---|---|---|
+| derive 가 연구용 registry·marks 를 받나 | **받음** — `registry` 는 타입(`id_registry`)과 정제 문서의 부모 판 일치만 보고 purpose 를 안 봄, `marks` 는 선택 입력(정제 판 2 는 필수 — 도구가 `require_marks`) | `tools/derive/src/pmodel_derive/checks.py` `load`·`precheck`(`inputs.registry_same`)·`input_docs`, `tool.toml [[consumes]]` marks |
+| derive bench 가 연구용 registry 에서 문항을 내나 | 냄 — 연구용 목록은 배선 판을 품고(`pbench.contains_prior`) 법령 `item` 단위·판례 `doc` 단위가 있음(㉠ 승인판 `id-registry-study-v0` 단위 집계: 법령 item 단위 있음, 판례 doc 단위 있음 — 수는 산출물 measures 를 직접 확인) | `docs/tools/derive.md` §3 · 승인판 `units/` |
+| pbench holdout 판 1 이 purpose = study registry 를 받나 | **받음** — `registry.json` 의 `version = "v0"` 만 요구하고 purpose 는 헤더 검사의 닫힌 목록 안이면 됨, 후보의 부모 registry 가 이 registry 와 같으면 통과. 산출 suite.json 의 `purpose` 는 상수 `wiring`(그대로 — 부산물) | `tools/pbench/src/pmodel_pbench/checks.py` `inputs.registry_version`, `holdout.py` `PURPOSE` |
+| mix 가 marks·연구용 registry·새 차단목록·토크나이저 each_model 을 받나 | **받음** — `registry_same` 은 입력 정제 문서·차단목록의 부모 registry == 이 registry, 차단목록은 `norm_version` 만 확인, derived 가 없으면 `title_coverage` 도 안 걸림, 표집은 `cpt` 만, `token_census` 가 이미 같은 each_model·marks·study registry 로 돎 | `checks.py` precheck `registry_same`·`blocklist_norm`, §16, 레시피 `token_census` |
+| 새 단계가 기존 status 를 깨나 | 안 깸 — 작업트리에서 `pmodel status` 전후 대조(기존 단계 줄 동일, 새 단계 `derive_bench_study` 실행 가능·나머지 둘 막힘) | `pmodel status`(복사한 출력 사본) |
+
+**결론: 코드 변경 없음.** 실행 전 확인(사람·data-engineer): ① 표본 실행에서 derive·pbench·mix 의 사전 점검이 새 조합을 통과하는지(위는 코드 읽기와 계획 해석까지 — 실제 입력으로 precheck 를 돌리지는 않았음) ② KCI(`kci-md`)의 학습 권리가 `poc_only` 라 `project.purpose = deploy` 로 바뀌면 spine 이 `compare_mix` 를 막음(config.yaml `sources.use` 머리 주석) — 지금은 막히지 않음.
+
+### 17.5 닫는 방법 — 이 사슬을 지울 때
+
+본 학습 자료가 v0.1·최종 차단목록으로 만들어지면 이 사슬의 산출(`*-study`·`compare-binidx.*`)을 본 학습에 쓰지 않았음을 확인하고, 비교 결과가 후보 선별 외에 쓰이지 않았음을 보고에 적는다. 산출물은 불변이라 지우지 않는다(사용 중단 — 필요하면 `pmodel revoke`/retire 는 사람 결정).
+
+### 17.6 영향받는 선언·구현
+
+없음(코드·도구 선언·types.toml 변경 없음). 레시피·config(새 키 둘 `mix.compare_doc_sample_*`)·flows(`research` 의 `uses` 에 세 단계)만. 시험: config 새 키는 설정 나누기 시험(`test_p1_close_te.py` 의 선언 집합)에 더해야 통과 — test-engineer 몫(보고에 처방).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
-- **v0.1 받기**(사람 결정 D2-0294): 시작 때 P3 pbench 의 id_registry v0.1 을 입력으로 받아 v0.1 에서 **더해진** 보존 단위(정제는 v0 만 썼으므로 정제 결과에 남아 있음)를 학습 재료에서 빼고, 중복 제거 대표 고르기에서 그 단위의 묶음을 지킴 — 뺀 수·토큰을 measure 로. 정제(prep)를 다시 돌리지 않음.
+- **v0.1 받기**(사람 결정 D2-0294 · **D2-0432 ③ 으로 방식이 정해짐: (가) 차단목록을 v0.1 에 매달고 mix 에 v0.1 선택 역할을 두며 v0.1 ⊇ v0 를 확인** — 계약 문안은 pbench 계약 판 6 과 같은 회차, 아직 미작성. 그 전의 임시 우회는 §17): 시작 때 P3 pbench 의 id_registry v0.1 을 입력으로 받아 v0.1 에서 **더해진** 보존 단위(정제는 v0 만 썼으므로 정제 결과에 남아 있음)를 학습 재료에서 빼고, 중복 제거 대표 고르기에서 그 단위의 묶음을 지킴 — 뺀 수·토큰을 measure 로. 정제(prep)를 다시 돌리지 않음.
 
 ### H20 정제 표 수 경계 계약
 
