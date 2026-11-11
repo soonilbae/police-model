@@ -32,6 +32,8 @@ uses:
   - holdout_dev   # D2-0434 기준점용 개발 묶음(기출 tune·KMMLU-Redux) — pbench.md §19
   - baseline_tune_zero   # D2-0432 ⑤·D2-0434 기준점(3 base 모델 × 0샷/5샷) — eval.md §16
   - baseline_tune_fs
+  - baseline_tune_fs_s1
+  - baseline_tune_fs_s2
   - baseline_general_zero
   - baseline_general_fs
   - baseline_main_fs

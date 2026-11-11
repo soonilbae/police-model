@@ -2536,6 +2536,42 @@ stages:
         outputs:
           results: baseline-tune-fs
 
+  baseline_tune_fs_s1:                        # (a′) 기출 개발용 5샷 시드 민감도(D2-0434 ①) — baseline_tune_fs 와 같고 예시 시드만 bench.fewshot.sensitivity_seeds.seed_a
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          shots: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq
+          fewshot_seed: bench.fewshot.sensitivity_seeds.seed_a
+        outputs:
+          results: baseline-tune-fs-s1
+
+  baseline_tune_fs_s2:                        # (a′) 기출 개발용 5샷 시드 민감도(D2-0434 ①) — baseline_tune_fs 와 같고 예시 시드만 bench.fewshot.sensitivity_seeds.seed_b
+    tool: eval
+    command: evaluate
+    runs:
+      - id: baseline
+        each_model: {list: baseline.smoke_models, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          shots: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+          fewshot_k: bench.fewshot.mcq
+          fewshot_seed: bench.fewshot.sensitivity_seeds.seed_b
+        outputs:
+          results: baseline-tune-fs-s2
+
   baseline_general_zero:                      # (b) 일반 능력 — KMMLU-Redux(ingest 산출 bench-kmmlu-redux-qa) 0샷. 과제 = 원천 분야 필드마다. 망각 감시용(점수는 저자 공개 점수와 비교 불가 — eval.md §14.4)
     tool: eval
     command: evaluate
