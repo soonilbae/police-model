@@ -19,7 +19,7 @@ REGROUP_IMPLEMENTED = (
     "context_hash",
     "question_near_dup",
 )  # 넷째는 QA 입력이 없을 때 해당 없음으로 통과
-TIERS = ("easy", "main", "gate_once", "final_heldout")
+TIERS = ("easy", "main", "final_aux", "final_heldout")
 TIERS_IMPLEMENTED = ("easy", "main")
 POLICIES = ("keep_in_cpt", "remove_held_out")
 POLICIES_IMPLEMENTED = ("keep_in_cpt",)
@@ -197,7 +197,7 @@ class HoldoutParams(BaseModel):
     candidates: list[ArtRef] = Field(min_length=1, json_schema_extra=D_CAND)
     registry: ArtRef = Field(json_schema_extra=D_REG)
     external: list[ArtRef] = Field(default=[], json_schema_extra=D_EXT)
-    tiers: list[Literal["easy", "main", "gate_once", "final_heldout"]] = Field(
+    tiers: list[Literal["easy", "main", "final_aux", "final_heldout"]] = Field(
         default=["easy", "main"], min_length=1, json_schema_extra=D_TIERS
     )
     easy_share: float = Field(default=0.5, ge=0.0, le=1.0, json_schema_extra=D_EASY)
@@ -239,7 +239,7 @@ class PbenchParams(BaseModel):
     candidates: list[ArtRef] | None = Field(default=None, json_schema_extra=D_CAND)
     registry: ArtRef | None = Field(default=None, json_schema_extra=D_REG)
     external: list[ArtRef] = Field(default=[], json_schema_extra=D_EXT)
-    tiers: list[Literal["easy", "main", "gate_once", "final_heldout"]] = Field(
+    tiers: list[Literal["easy", "main", "final_aux", "final_heldout"]] = Field(
         default=["easy", "main"], json_schema_extra=D_TIERS
     )
     easy_share: float = Field(default=0.5, ge=0.0, le=1.0, json_schema_extra=D_EASY)

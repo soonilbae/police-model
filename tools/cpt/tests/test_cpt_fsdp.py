@@ -68,10 +68,15 @@ def test_added_params_default_keeps_identity(tmp_path):
     assert p.num_gpus == 1 and p.activation_checkpointing is False
     ident = checks.params_for_identity(p)
     assert not set(ADDED_PARAMS_OMIT_IF_DEFAULT) & set(ident)
-    old = {k: v for k, v in p.model_dump(mode="json").items() if k != "log_level"}
+    # headroom_share(D2-0429)는 cache_ignore — 옛 모양에 없던 칸이지만 정체에 들지 않으므로 log_level 처럼 빠짐
+    old = {
+        k: v
+        for k, v in p.model_dump(mode="json").items()
+        if k not in ("log_level", "headroom_share")
+    }
     for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
         old.pop(k)
-    assert ident == old  # 판 변경 전의 모양(로그 수준만 빠진 모든 칸)
+    assert ident == old  # 판 변경 전의 모양(로그 수준·여유 몫만 빠진 모든 칸)
     assert checks.resolved_body(p, "final")["params"] == old
     # 기본값을 명시해도 같은 정체
     q = TrainParams.model_validate({**raw, "num_gpus": 1, "activation_checkpointing": False})

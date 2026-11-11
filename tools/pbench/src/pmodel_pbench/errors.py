@@ -15,7 +15,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다. 봉인 tier(gate_once·final_heldout)는 판정용 시험 구성이 사람 결정으로 정해진 뒤의 판에서 엽니다",
+        "recovery": "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다. 봉인 tier(final_aux·final_heldout)는 봉인 묶음 구성(기출 원천 행·census)이 정해진 뒤의 판에서 엽니다",
     },
     "input_missing": {
         "class": "input",

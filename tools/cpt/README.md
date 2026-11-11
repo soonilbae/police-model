@@ -4,7 +4,7 @@
 최종 체크포인트(`checkpoint_native`, 꼴 hf) + 학습 기록(`train_trace`). 계약·근거: [`docs/tools/cpt.md`](../../docs/tools/cpt.md), 공통 규약 [`docs/design/vertical-slice.md`](../../docs/design/vertical-slice.md).
 
 - **환경**: train-hf 이미지 인터프리터(`envs/train-hf/bin/python`). 결정 조건(cuBLAS 작업 공간·결정 알고리즘·cuDNN·시드·단일 장치)은 도구가 언제나 켭니다 — 같은 기계·이미지에서 두 번 → 같은 content_id.
-- **실행 전에 막는 것**: 토크나이저·문서 구분 토큰이 다른 입력, 차단 계보가 없는 학습 데이터, 학습 권리 deny, 메모리 추정 초과(장당, GPU 한 장 메모리에서 여유 몫을 뺀 값 — 지금 코드는 90% 고정, D2-0429 로 config `compute.train_memory_headroom_share` 를 받게 바꿀 예정 — docs/tools/cpt.md §14).
+- **실행 전에 막는 것**: 토크나이저·문서 구분 토큰이 다른 입력, 차단 계보가 없는 학습 데이터, 학습 권리 deny, 메모리 추정 초과(장당, GPU 한 장 메모리에서 여유 몫을 뺀 값 — 파라미터 `headroom_share`(config `compute.train_memory_headroom_share`, 기본 0.10 = 옛 90% 와 같은 판정). 사전 검사에만 쓰여 `cache_ignore` — 값을 바꿔도 산출 정체·run_key 는 그대로 — docs/tools/cpt.md §14).
 
 ```bash
 PYTHONPATH=tools/cpt/src envs/train-hf/bin/python -m pmodel_cpt train --params params.json --out output --run-dir output/_dev_runs/cpt.train

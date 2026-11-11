@@ -118,10 +118,16 @@ def _check_bundle(res: Path, suite: Path, tier: str) -> None:
             assert abs(b["scores"][task][k] - v) < 1e-9, (task, k, b["scores"][task][k], v)
     assert (
         b["eval_suite_content_id"] == V.manifest(suite)["content_id"]
-        and b["harness_version"] == "eval-1"
+        and b["harness_version"] == "eval-2"  # D2-0428 ② — easy 렌더 판 올림(옛 eval-1)
     )
+    assert b["render"]["id"] == ("render-2" if tier == "easy" else "render-1")
     for x in rows:
         assert x["prompt"].startswith("질문: ") and x["prompt"].endswith("\n답:")
+        q = items[x["item_id"]]["prompt"]["question"]
+        if tier == "easy":  # render-2: 보기 목록 없음 — 질문 한 줄 + 답:
+            assert x["prompt"] == f"질문: {q}\n답:", (x["item_id"], x["prompt"])
+        else:  # render-1: 보기 줄(A. …)이 있음
+            assert x["prompt"].startswith(f"질문: {q}\nA. "), (x["item_id"], x["prompt"])
         import hashlib
 
         assert x["prompt_hash"] == hashlib.sha256(x["prompt"].encode("utf-8")).hexdigest() or x[

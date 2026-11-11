@@ -48,9 +48,14 @@ def test_prefix_goes_once_on_prompt_only() -> None:
 
 
 def test_too_long_counts_prefix() -> None:
-    p_len = len(_enc(S.render("질문", ["가", "나"]))) + len(_enc(" 가"))
+    # easy = render-2(보기 목록 없음)의 길이로 — 옛 render-1 길이로는 이제 넘지 않음(D2-0428 ②)
+    p_len = len(_enc(S.render_easy("질문"))) + len(_enc(" 가"))
     assert S.too_long_ids(_items(), "easy", _enc, p_len) == set()
     assert S.too_long_ids(_items(), "easy", _enc, p_len, [2]) == {"x1"}
+    # main = render-1 길이(바이트 불변)
+    m_len = len(_enc(S.render("질문", ["가", "나"]))) + len(_enc(" 가"))
+    assert S.too_long_ids(_items(), "main", _enc, m_len) == set()
+    assert S.too_long_ids(_items(), "main", _enc, m_len, [2]) == {"x1"}
 
 
 def test_bos_prefix_reads_checkpoint(tmp_path) -> None:

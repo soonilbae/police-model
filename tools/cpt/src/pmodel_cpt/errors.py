@@ -60,7 +60,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "gpu_memory_insufficient": {
         "class": "resource",
         "exit": 2,
-        "recovery": "장당 필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. config.yaml 의 추천값은 바꾸지 않습니다",
+        "recovery": "장당 필요 메모리 추정이 GPU 한 장 메모리에서 여유 몫을 뺀 값(지금 gpu_memory_gb 의 {N}%)을 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. 여유 몫(`compute.train_memory_headroom_share`)은 사람이 정한 값이라 이 오류를 피하려고 낮추지 말고, 바꾸려면 먼저 결정을 받습니다. config.yaml 의 추천값은 바꾸지 않습니다",
     },
     "oom": {
         "class": "resource",

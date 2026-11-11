@@ -204,7 +204,7 @@ names = [
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
 [errors]
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(ids 와 holdout 은 받는 키가 다름 — docs/tools/pbench.md §5). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
-param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다. 봉인 tier(gate_once·final_heldout)는 판정용 시험 구성이 사람 결정으로 정해진 뒤의 판에서 엽니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다. 봉인 tier(final_aux·final_heldout)는 봉인 묶음 구성(기출 원천 행·census)이 정해진 뒤의 판에서 엽니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(ids 는 ingest register, holdout 은 derive bench 와 pbench ids)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
 input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했습니다(메시지에 검사 이름). 상류 도구 결함이면 그 산출물을 만든 단계를 고친 판으로 다시 돌립니다. 평가 후보가 다른 보존 ID 판으로 만들어졌으면 평가 후보를 지금 보존 ID 판(id-registry-v0)으로 다시 만듭니다 — `pmodel run derive_bench`" }

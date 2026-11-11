@@ -50,7 +50,10 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {"engine": ["hf"], "training_method": ["full"]}
-CACHE_IGNORE = ("log_level",)
+CACHE_IGNORE = (
+    "log_level",
+    "headroom_share",
+)  # headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2)
 OUTDATED: dict[str, str] = {}
 ROLES = {"final": "checkpoint_native", "trace": "train_trace"}
 MEASURES = (
@@ -72,7 +75,6 @@ MEASURES = (
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 ORDER_KEYS = ("seed", "order_rule", "sequences", "first_sha256", "order_sha256")
-MEMORY_SHARE = 0.9  # 장당 필요 추정이 gpu_memory_gb 의 이 몫을 넘으면 거부(cpt.md §3 ⑤ — config compute.train_memory_headroom_share 기본 0.10 의 1 − 값과 같은 수, §13.3)
 
 
 @dataclass
@@ -150,6 +152,12 @@ def derivation_key(
         chat_line=None,
         seed=p.schedule.seed,
     )
+
+
+def memory_threshold_bytes(p: TrainParams) -> float:
+    """장당 메모리 사전 검사 임계 = (1 − headroom_share) × gpu_memory_gb × 10⁹(cpt.md §14.2). 기본 0.10 에서는
+    옛 `0.9 × gpu_memory_gb × 10⁹` 와 같은 부동소수 값(곱셈 순서도 같음 — 시험이 여러 장비 값으로 대조)."""
+    return (1 - p.headroom_share) * p.gpu_memory_gb * 1e9
 
 
 def memory_estimate_bytes(
@@ -438,11 +446,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
         bf16=p.schedule.dtype == "bf16",
     )
     plan.memory_estimate_gb = round(est / 1e9, 3)
-    if est > MEMORY_SHARE * p.gpu_memory_gb * 1e9:
+    if est > memory_threshold_bytes(p):
         plan.fail(
             "env.memory_estimate",
             "gpu_memory_insufficient",
-            f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {int(MEMORY_SHARE * 100)}%",
+            f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {round((1 - p.headroom_share) * 100)}%",
         )
     # output.dir_writable
     try:

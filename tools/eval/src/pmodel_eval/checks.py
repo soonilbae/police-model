@@ -3,11 +3,12 @@
 """eval 시작 전·종료 검사(docs/tools/eval.md §5, 공통 §A5, D2-0048).
 
 - `precheck(raw_params, out, names)` — 시작 전 전수 조사. 봉인 토큰은 여기서 **소비하지 않는다**(실행 때 cli 가 verify).
-- `postcheck(art, …)` — eval_results 의 종료 검사(types checks + eval.rescore·rotations_complete·no_absolute_paths + 공통 셋).
+- `postcheck(art, …)` — eval_results 의 종료 검사(types checks + eval.render_matches_tier·rescore·rotations_complete·no_absolute_paths + 공통 셋).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import uuid
@@ -103,6 +104,7 @@ BUNDLE_KEYS = (
     "eval_suite_content_id",
     "model_content_id",
     "harness_version",
+    "render",
     "seeds",
     "scores",
     "chance",
@@ -371,7 +373,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 (
                     len(
                         enc(
-                            S.render(
+                            S.render_easy(it["prompt"]["question"])
+                            if plan.tier == "easy"
+                            else S.render(
                                 it["prompt"]["question"],
                                 [o["text"] for o in it["prompt"]["options"]],
                             )
@@ -465,6 +469,53 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
 # ══════════════════════════ 종료 검사 ══════════════════════════
 
 
+def render_problems(
+    rows: list[dict[str, Any]],
+    bundle: dict[str, Any],
+    suite_items: list[dict[str, Any]] | None,
+    tier: str | None,
+) -> list[str]:
+    """eval.render_matches_tier(D2-0428 ②, eval.md §15) — 줄마다 prompt 가 문항 글에서 다시 렌더한 것과 같음.
+
+    easy = render-2(`질문: …\\n답:` — 보기 줄 없음), 그 밖(main·봉인 tier) = render-1(순환 r 로 돌린 보기 목록).
+    bundle.json render.id 도 tier 의 렌더 이름과 같아야 함. 문항 글과 대조 — suite 를 못 읽었으면(suite_items None) 줄 대조는 건너뜀.
+    """
+    probs: list[str] = []
+    want_id = S.render_id(tier)
+    got = bundle.get("render")
+    got_id = got.get("id") if isinstance(got, dict) else None
+    if got_id != want_id:
+        probs.append(
+            f"eval.render_matches_tier: bundle.json render.id {got_id!r} ≠ tier {tier or 'main'} 의 {want_id!r}"
+        )
+    if suite_items is None:
+        return probs
+    by_id = {it["id"]: it for it in suite_items}
+    easy = tier == "easy"
+    for r in rows:
+        it = by_id.get(r["item_id"])
+        if it is None:  # 집합 불일치는 results.items_match_suite 몫
+            continue
+        q = it["prompt"]["question"]
+        if easy:
+            want = S.render_easy(q)
+        else:
+            opts = [o["text"] for o in it["prompt"]["options"]]
+            want = S.render(q, S.rotate(opts, int(r["repeat"])))
+        if r["prompt"] != want:
+            probs.append(
+                f"eval.render_matches_tier: {r['item_id']} 순환 {r['repeat']} 의 prompt 가 {want_id} 로 다시 렌더한 것과 다름"
+                + (" (easy 는 보기 줄이 없어야 함)" if easy else "")
+            )
+            break
+        if r["prompt_hash"] != hashlib.sha256(r["prompt"].encode("utf-8")).hexdigest():
+            probs.append(
+                f"eval.render_matches_tier: {r['item_id']} 의 prompt_hash 가 prompt 와 다름"
+            )
+            break
+    return probs
+
+
 def results_problems(
     art: Path,
     suite_items: list[dict[str, Any]] | None,
@@ -530,6 +581,7 @@ def results_problems(
         if sorted(rr) != want:
             probs.append(f"eval.rotations_complete: 문항 {idx} 의 순환 {sorted(rr)} ≠ {want}")
             break
+    probs += render_problems(rows, bundle, suite_items, tier)
     # eval.rescore
     probs += S.rescore_rows(rows)
     pseudo: dict[int, dict[str, Any]] = {}

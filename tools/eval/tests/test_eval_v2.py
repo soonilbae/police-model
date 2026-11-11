@@ -157,7 +157,11 @@ def test_ev10_scoring_delay_is_outside_fixed_and_multiplied(ch, py, base):
 @pytest.mark.slow
 def test_ev10_negative_fixed_end_after_score_is_caught(ch, py, base, tmp_path):
     """음성 대조: 고정 끝을 `S.score` 뒤로 잡은 사본 → 채점 지연이 고정에 들어가 잡힘."""
-    old = "    rows = S.score(plan.kept, tier, scorer, enc, ci_seed=p.ci_seed)\n"
+    old = (  # D2-0418 로 prefix 인자가 붙어 호출이 여러 줄이 됨 — 현재 cli.py 의 모양 그대로
+        "    rows = S.score(\n"
+        "        plan.kept, tier, scorer, enc, ci_seed=p.ci_seed, prefix=hf.bos_prefix(plan.model_dir)\n"
+        "    )\n"
+    )
     new = (
         old
         + "    pre_score = time.monotonic()\n"

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """채점 규칙(docs/tools/eval.md §3 ②~⑤·⑧) — 순수 파이썬. 엔진은 `Scorer`(이어쓰기 로그 확률)만 주입받는다.
 
-- 렌더 `render-1`: `질문: {question}\\n` + 보기마다 `{문자}. {보기}\\n` + `답:` (닫힌 책·0-shot)
+- 렌더(tier 마다 하나 — eval.md §3 ②·§15): main(보기 문자 우도)은 `render-1` = `질문: {question}\\n` + 보기마다
+  `{문자}. {보기}\\n` + `답:`, easy(정답 BPB)는 `render-2` = `질문: {question}\\n답:` (보기 목록 없음 — D2-0428 ②).
+  닫힌 책·0-shot. 봉인 tier(final_aux·final_heldout)는 main 과 같은 채점이라 `render-1`.
 - 보기 문자 우도(main): 보기마다 이어쓰기 `" " + 문자` 의 로그 확률 합(프롬프트 id + 이어쓰기 id 를 따로 인코딩해 이음).
   가장 큰 것(같으면 앞 자리)이 고른 답. 보기 순환: r = 0…k−1, 순환 r 의 j 번째 자리 = 원래 보기 (j − r) mod k
   (정답 자리 c → (c + r) mod k). results 한 줄 = (문항, 순환).
@@ -18,8 +20,9 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
-RENDER = "render-1"
-HARNESS_VERSION = "eval-1"
+RENDER_MAIN = "render-1"  # 보기 문자 우도(main·봉인 tier) — 바이트 불변(D2-0428 ② main 불변 시험)
+RENDER_EASY = "render-2"  # 정답 BPB(easy) — 보기 목록 없음. 번호는 프롬프트 모양마다 하나, 한 번호의 뜻은 안 바꿈
+HARNESS_VERSION = "eval-2"  # eval-1 → eval-2: easy 렌더 판 올림(D2-0428 ②)
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 LN2 = math.log(2.0)
 
@@ -32,9 +35,20 @@ class Scorer(Protocol):
         ...
 
 
+def render_id(tier: str | None) -> str:
+    """tier → 렌더 이름(easy = render-2, 그 밖 = render-1). bundle.json render.id·eval.render_matches_tier 가 같이 씀."""
+    return RENDER_EASY if tier == "easy" else RENDER_MAIN
+
+
 def render(question: str, options: Sequence[str]) -> str:
+    """render-1(main) — 보기 목록 포함. 바이트 불변."""
     lines = [f"질문: {question}"] + [f"{LETTERS[i]}. {o}" for i, o in enumerate(options)]
     return "\n".join(lines) + "\n답:"
+
+
+def render_easy(question: str) -> str:
+    """render-2(easy) — 보기 목록 없음. 이어쓰기는 `" " + 정답 문자열`."""
+    return f"질문: {question}\n답:"
 
 
 def rotate(options: Sequence[Any], r: int) -> list[Any]:
@@ -101,7 +115,7 @@ def score(
         k = len(opts)
         c = int(it["answer"]["choice_index"])
         if tier == "easy":
-            prompt = render(it["prompt"]["question"], opts)
+            prompt = render_easy(it["prompt"]["question"])
             conts = [" " + it["answer"]["text"]]
             plan.append((idx, 0, prompt, conts, it["answer"]["text"]))
         else:
@@ -159,7 +173,7 @@ def too_long_ids(
         opts = [o["text"] for o in it["prompt"]["options"]]
         k = len(opts)
         if tier == "easy":
-            pairs = [(render(it["prompt"]["question"], opts), [" " + it["answer"]["text"]])]
+            pairs = [(render_easy(it["prompt"]["question"]), [" " + it["answer"]["text"]])]
         else:
             pairs = [
                 (

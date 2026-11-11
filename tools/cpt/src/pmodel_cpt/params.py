@@ -5,6 +5,7 @@
 
 `num_gpus`·`activation_checkpointing` 은 판 2 이후에 더한 파라미터(분할 학습, docs/tools/cpt.md §13)다 — 기본값이면 params 해시에서
 빠져(`ADDED_PARAMS_OMIT_IF_DEFAULT`, checks.params_for_identity) 옛 run 과 정체(params_hash·resolved_config)가 같다.
+`headroom_share`(D2-0429, §14)는 그 목록이 아니라 `cache_ignore` — 사전 검사에만 쓰여 산출을 바꾸지 않으므로 값이 달라도 정체에 들지 않는다.
 """
 
 from __future__ import annotations
@@ -66,6 +67,14 @@ class TrainParams(BaseModel):
     )
     gpu_memory_gb: int = Field(
         ge=1, json_schema_extra={"doc": "config compute.gpu_memory_gb — 한 장 메모리(GB)"}
+    )
+    headroom_share: float = Field(
+        default=0.10,
+        ge=0,
+        lt=1,
+        json_schema_extra={
+            "doc": "config compute.train_memory_headroom_share — 활성값·조각 여유 몫(0 이상 1 미만). 장당 필요 추정이 (1 − 이 값) × gpu_memory_gb 를 넘으면 gpu_memory_insufficient. 기본 0.10 은 옛 상수 0.9 와 같은 판정을 하는 호환용(레시피 run 은 config 값을 실음). 사전 검사에만 쓰여 산출 바이트를 바꾸지 않으므로 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.2)"
+        },
     )
     num_gpus: int = Field(
         default=1,

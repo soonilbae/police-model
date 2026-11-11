@@ -57,7 +57,7 @@ parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "model", from = "model", carries_rights = true, optional = true },
            { role = "model_native", from = "model_native", carries_rights = true, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
-             "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.no_absolute_paths",
+             "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]

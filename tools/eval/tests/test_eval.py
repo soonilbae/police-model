@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -94,6 +95,7 @@ def test_results_rescore_negative(tmp_path):
         "eval_suite_content_id": "x",
         "model_content_id": "y",
         "harness_version": S.HARNESS_VERSION,
+        "render": {"id": S.render_id("main")},
         "seeds": [0],
         "scores": agg["scores"],
         "chance": agg["chance"],
@@ -114,6 +116,155 @@ def test_results_rescore_negative(tmp_path):
     )
     p = checks.results_problems(d, items, tier="main", bootstrap_n=200, ci_seed=0)
     assert any("eval.rotations_complete" in x for x in p) and any("results.bundle" in x for x in p)
+
+
+# ── D2-0428 ② render-2(easy) · main 바이트 불변 ───────────────────────────────
+
+
+def _mk(i, q, opts, c):
+    return {
+        "id": f"g{i}",
+        "task": f"k{len(opts)}",
+        "prompt": {"question": q, "options": [{"text": o} for o in opts]},
+        "answer": {"choice_index": c, "text": opts[c]},
+        "exposure": {"source_text": "in_training"},
+    }
+
+
+GOLD_ITEMS = [
+    _mk(0, "가상법 제1조의 목적은?", ["가", "나", "다", "라"], 2),
+    _mk(1, "여러 줄\n질문입니다", ["제2조", "제3조", "제4조"], 0),
+    _mk(2, "세 번째 질문", ["예", "아니오"], 1),
+]
+# 아래 해시는 변경 전 코드(HEAD d5c85e7 의 scoring.py — render-1·eval-1)로 같은 입력을 돌려 잰 것(㉠ 2026-11-11)
+GOLD_MAIN_ROWS = "6eabaa5f53c3535a95e44946e8b90677822159511195dfdf788d28875d5835d2"
+GOLD_MAIN_AGG = "2fc524187799545e57c680a322100ed577b2fe8eed9f5919f4bc5380791a597b"
+OLD_EASY_ROWS = (
+    "f84d7ed77d00ca5a38787d864e6a73e16fa4196e48bb2bc16ce79e0dd993398e"  # 옛 easy(render-1)
+)
+
+
+def _sha(obj) -> str:
+    return hashlib.sha256(
+        (
+            "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in obj)
+            if isinstance(obj, list)
+            else json.dumps(obj, ensure_ascii=False, sort_keys=True)
+        ).encode()
+    ).hexdigest()
+
+
+def test_main_unchanged_render1_golden():
+    """main 불변(eval.md §15 ④): 변경 전 코드로 잰 results 줄·집계 해시와 같음 — render-1 문자열은 한 글자도 안 바뀜."""
+    rows = S.score(GOLD_ITEMS, "main", BiasedA(), enc, ci_seed=0, prefix=[2])
+    assert _sha(rows) == GOLD_MAIN_ROWS
+    assert _sha(S.aggregate(rows, GOLD_ITEMS, "main", bootstrap_n=200, ci_seed=0)) == GOLD_MAIN_AGG
+    assert rows[0]["prompt"] == "질문: 가상법 제1조의 목적은?\nA. 가\nB. 나\nC. 다\nD. 라\n답:"
+    assert (
+        S.render_id("main")
+        == S.render_id("final_aux")
+        == S.render_id("final_heldout")
+        == "render-1"
+    )
+    assert S.HARNESS_VERSION == "eval-2"
+
+
+def test_easy_render2_no_option_lines():
+    rows = S.score(GOLD_ITEMS, "easy", BiasedA(), enc, ci_seed=0, prefix=[2])
+    assert S.render_id("easy") == "render-2" and len(rows) == 3
+    for r, it in zip(rows, GOLD_ITEMS, strict=True):
+        q = it["prompt"]["question"]
+        assert r["prompt"] == f"질문: {q}\n답:"
+        assert (
+            r["model_output"][0]["continuation"] == " " + it["answer"]["text"]
+        )  # 이어쓰기는 그대로
+        assert not any(f"\n{L}. " in r["prompt"] for L in "ABCD")  # 음성: 보기 줄이 없음
+    # 옛 easy(보기 포함 render-1)와는 다른 산출 — 옛 점수와 새 점수를 섞지 않는 근거
+    assert _sha(rows) != OLD_EASY_ROWS
+    # 요청 바이트: 프롬프트 id = BOS 접두 + render-2 인코딩, 이어쓰기 id 는 " " + 정답 문자열
+    rec = _Rec()
+    S.score(GOLD_ITEMS, "easy", rec, enc, ci_seed=0, prefix=[2])
+    assert rec.reqs[0] == ([2, *enc("질문: 가상법 제1조의 목적은?\n답:")], enc(" 다"))
+
+
+class _Rec:
+    def __init__(self):
+        self.reqs = []
+
+    def logprobs(self, reqs):
+        self.reqs += [(list(p), list(c)) for p, c in reqs]
+        return [(-1.0, len(c), False) for _p, c in reqs]
+
+
+def _write_results(d: Path, items, tier: str, rows, *, render_id: str | None = None):
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "results.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    )
+    agg = S.aggregate(rows, items, tier, bootstrap_n=200, ci_seed=0)
+    (d / "bundle.json").write_text(
+        json.dumps(
+            {
+                "derivation_key": "sha256:" + "0" * 64,
+                "eval_suite_content_id": "x",
+                "model_content_id": "y",
+                "harness_version": S.HARNESS_VERSION,
+                "render": {"id": render_id or S.render_id(tier)},
+                "seeds": [0],
+                "scores": agg["scores"],
+                "chance": agg["chance"],
+                "dropped_items": [],
+            }
+        )
+    )
+
+
+def test_render_matches_tier_postcheck(tmp_path):
+    kw = {"bootstrap_n": 200, "ci_seed": 0}
+    main_rows = S.score(GOLD_ITEMS, "main", BiasedA(), enc, ci_seed=0)
+    easy_rows = S.score(GOLD_ITEMS, "easy", BiasedA(), enc, ci_seed=0)
+    _write_results(tmp_path / "m", GOLD_ITEMS, "main", main_rows)
+    _write_results(tmp_path / "e", GOLD_ITEMS, "easy", easy_rows)
+    assert checks.results_problems(tmp_path / "m", GOLD_ITEMS, tier="main", **kw) == []
+    assert checks.results_problems(tmp_path / "e", GOLD_ITEMS, tier="easy", **kw) == []
+    for tier in ("final_aux", "final_heldout"):  # 봉인 tier 는 main 과 같은 렌더
+        assert checks.results_problems(tmp_path / "m", GOLD_ITEMS, tier=tier, **kw) == []
+
+    def only(probs):
+        return [p for p in probs if "eval.render_matches_tier" in p]
+
+    # 음성 1: easy 묶음에 옛 render-1 프롬프트(보기 포함)가 남음 — 새 render-2 로 다시 렌더한 것과 다름
+    old_rows = json.loads(json.dumps(easy_rows))
+    for r, it in zip(old_rows, GOLD_ITEMS, strict=True):
+        r["prompt"] = S.render(
+            it["prompt"]["question"], [o["text"] for o in it["prompt"]["options"]]
+        )
+    _write_results(tmp_path / "e_old", GOLD_ITEMS, "easy", old_rows)
+    got = only(checks.results_problems(tmp_path / "e_old", GOLD_ITEMS, tier="easy", **kw))
+    assert got and "보기 줄" in got[0]
+    # 음성 2: main 묶음에 보기 없는 render-2 프롬프트
+    bad_main = json.loads(json.dumps(main_rows))
+    for r in bad_main:
+        r["prompt"] = S.render_easy(GOLD_ITEMS[r["problem_idx"]]["prompt"]["question"])
+    _write_results(tmp_path / "m_bad", GOLD_ITEMS, "main", bad_main)
+    assert only(checks.results_problems(tmp_path / "m_bad", GOLD_ITEMS, tier="main", **kw))
+    # 음성 3: 순환 r 을 안 돌린 main 프롬프트(r=1 줄에 r=0 보기 순서)
+    rot = json.loads(json.dumps(main_rows))
+    for r in rot:
+        if r["repeat"] == 1:
+            r["prompt"] = main_rows[[x["repeat"] for x in main_rows].index(0)]["prompt"]
+    _write_results(tmp_path / "m_rot", GOLD_ITEMS, "main", rot)
+    assert only(checks.results_problems(tmp_path / "m_rot", GOLD_ITEMS, tier="main", **kw))
+    # 음성 4: bundle.render.id 가 tier 와 안 맞음(easy 에 render-1) · render 칸 없음
+    _write_results(tmp_path / "e_id", GOLD_ITEMS, "easy", easy_rows, render_id="render-1")
+    assert only(checks.results_problems(tmp_path / "e_id", GOLD_ITEMS, tier="easy", **kw))
+    b = json.loads((tmp_path / "e" / "bundle.json").read_text())
+    del b["render"]
+    (tmp_path / "e" / "bundle.json").write_text(json.dumps(b))
+    assert any(
+        "render" in p
+        for p in checks.results_problems(tmp_path / "e", GOLD_ITEMS, tier="easy", **kw)
+    )
 
 
 def test_suite_boundary_negative(tmp_path):

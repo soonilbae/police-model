@@ -16,7 +16,7 @@ params_model = "pmodel_cpt.params:TrainParams"
 commands = ["train"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level"]
+cache_ignore = ["log_level", "headroom_share"]
 
 [run]
 protocol = 1
@@ -26,6 +26,7 @@ protocol = 1
                                       #   ② init checkpoint.json 에 bos 가 있으면 산출 checkpoint.json 에 이어 적음(없으면 칸도 없음 — 판 1 산출과 같음). 전제(조율자 확인): output/ 에 bos 기록이 있는(ckpt 가 접두를 적은) init 으로 만든 옛 cpt 산출물이 없음 — 있으면 이 선언을 빼야 함
 #   계약 판은 올리지 않은 변화(D2-0425·D2-0426, docs/tools/cpt.md §13) — 분할 학습(num_gpus)·활성값 체크포인팅(activation_checkpointing) 파라미터를 더함. **더하기만**: 둘 다 기본값(1·false)이면 ① params 해시·resolved_config 에서 빠져(checks.params_for_identity)
 #   옛 run 과 정체가 같고 ② 학습 경로(engines/hf.py 의 단일 프로세스 경로)·산출 바이트가 같다(measures 칸도 그대로). 기본값 밖(num_gpus ≥ 2 등)이면 params 해시가 달라져 키가 갈리므로 옛 산출을 재사용하지 않음. compatible_from = 1 유지
+#   장비 값 `headroom_share`(D2-0429, §14.2)는 위 「더하기만」 목록이 아니라 cache_ignore — 사전 검사(메모리 임계)에만 쓰이고 산출 바이트를 바꾸지 않아 값이 달라도 params 해시·derivation_key 에 들지 않음(기본 0.10 = 옛 상수 0.9 와 같은 판정)
 compatible_from = 1
 
 [source]
@@ -79,6 +80,7 @@ schedule = { type = "object", required = true, fields = { budget_tokens = "int",
 training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(config base_model.training_method)", implemented = ["full"] }
 gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)" }
 gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB)" }
+headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "config compute.train_memory_headroom_share — 활성값·조각 여유 몫(0 이상 1 미만). 장당 필요 추정이 (1 − 이 값) × gpu_memory_gb 를 넘으면 gpu_memory_insufficient. 기본 0.10 은 옛 상수 0.9 와 같은 판정을 하는 호환용(레시피 run 은 config 값을 실음). 사전 검사에만 쓰여 산출 바이트를 바꾸지 않으므로 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.2)" }
 num_gpus = { type = "int", minimum = 1, default = 1, doc = "학습에 쓰는 GPU 장 수(레시피에서 config compute.gpus 로 실을 수 있음). 1 = 한 장·단일 프로세스(지금 경로 그대로), 2 이상 = FSDP2 분할 학습(docs/tools/cpt.md §13) — 한 걸음의 전체 시퀀스 수(micro_batch × grad_accum)가 이 값으로 나뉘어야 함. 기본값(1)이면 params 해시에서 빠짐" }
 activation_checkpointing = { type = "bool", default = false, doc = "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "최대 옵티마이저 스텝(표본 실행, 공통 §A3)" }
@@ -114,7 +116,7 @@ upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조
 rights_action_denied = { class = "rights", exit = 2, recovery = "학습 데이터의 rights.train 이 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 원천을 학습 데이터에서 뺍니다" }
 engine_missing = { class = "environment", exit = 2, recovery = "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)" }
 gpu_unavailable = { class = "environment", exit = 2, recovery = "torch 가 GPU 를 보지 못합니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)를 확인하고, 다른 프로세스가 GPU 를 쓰고 있지 않은지 봅니다" }
-gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "장당 필요 메모리 추정이 GPU 한 장의 90% 를 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. config.yaml 의 추천값은 바꾸지 않습니다" }
+gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "장당 필요 메모리 추정이 GPU 한 장 메모리에서 여유 몫을 뺀 값(지금 gpu_memory_gb 의 {N}%)을 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. 여유 몫(`compute.train_memory_headroom_share`)은 사람이 정한 값이라 이 오류를 피하려고 낮추지 말고, 바꾸려면 먼저 결정을 받습니다. config.yaml 의 추천값은 바꾸지 않습니다" }
 oom = { class = "resource", exit = 1, recovery = "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>` 을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다" }
 nan_loss = { class = "data", exit = 1, recovery = "손실이 NaN — 같은 명령을 `--limit 1` 로 돌려 첫 조각을 봅니다(trace 의 first_sha256)" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }

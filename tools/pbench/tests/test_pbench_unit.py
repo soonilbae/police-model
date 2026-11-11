@@ -235,7 +235,7 @@ def test_holdout_rejects_sealed_tier(fresh, tmp_path):
         "candidates": cands,
         "registry": ref(fresh, "pbench", "id-registry-v0"),
         "position": "balanced_cyclic",
-        "tiers": ["gate_once"],
+        "tiers": ["final_aux"],
     }
     rc, st, _ = run("pbench", "holdout", p, fresh, tmp_path / "r")
     assert rc == 2 and st["error_type"] == "param_value_not_implemented"

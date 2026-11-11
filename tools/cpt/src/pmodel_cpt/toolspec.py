@@ -3,7 +3,7 @@
 
 [parameters] 의 정본은 pydantic 모델(params.py)이고 tool.toml 의 표는 이 생성물이다(설계 §6.6, 공통 §A1). 생성 규칙:
 type(string|int|float|bool|array|object) · required(기본값이 없으면 true, 기본값이 null 이면 false) · nullable · enum ·
-default(null 이 아닐 때) · minimum·exclusive_minimum·pattern·min_length · fields(중첩 모델 — 필드형 문자열 또는 중첩 표) ·
+default(null 이 아닐 때) · minimum·exclusive_minimum·maximum·exclusive_maximum·pattern·min_length · fields(중첩 모델 — 필드형 문자열 또는 중첩 표) ·
 items(배열 원소형) · json_schema_extra 의 doc·implemented 는 그대로. torch 없이 import 된다(계약 시험이 workspace 환경에서 부름).
 """
 
@@ -80,6 +80,8 @@ def parameters_table() -> dict[str, dict[str, Any]]:
         for src, dst in (
             ("minimum", "minimum"),
             ("exclusiveMinimum", "exclusive_minimum"),
+            ("maximum", "maximum"),
+            ("exclusiveMaximum", "exclusive_maximum"),
             ("pattern", "pattern"),
             ("minLength", "min_length"),
         ):

@@ -6,7 +6,7 @@
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
-봉인 tier(gate_once·final_heldout) 입력은 시작 전 검사가 모두 통과한 뒤 `access.verify`(env PMODEL_SEALED_TOKEN) — 실패하면
+봉인 tier(final_aux·final_heldout — 옛 이름 gate_once, D2-0428) 입력은 시작 전 검사가 모두 통과한 뒤 `access.verify`(env PMODEL_SEALED_TOKEN) — 실패하면
 sealed_access_denied(끝 코드 2, manifest 없음). `--precheck-only` 는 토큰을 쓰지 않는다.
 시험용 env `PMODEL_EVAL_BREAK=skip_access`(봉인 확인 건너뜀)·`nondeterministic`(결정 조건 끔 + 산출물에 시각 파일) — 음성 대조 전용.
 """
@@ -183,6 +183,7 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
             "eval_suite_content_id": p.suite.content_id,
             "model_content_id": plan.model_ref.content_id,
             "harness_version": S.HARNESS_VERSION,
+            "render": {"id": S.render_id(tier)},  # D2-0428 ② — main = render-1, easy = render-2
             "seeds": [p.ci_seed],
             "scores": agg["scores"],
             "chance": agg["chance"],

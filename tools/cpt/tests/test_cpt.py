@@ -26,6 +26,7 @@ import cpt_fx as FX  # noqa: E402
 from pmodel_cpt import binidx as BX  # noqa: E402
 from pmodel_cpt import checks, toolspec  # noqa: E402
 from pmodel_cpt.engines.hf import lr_at  # noqa: E402
+from pmodel_cpt.params import TrainParams  # noqa: E402
 from pmodel_cpt.runtime import ENGINE_PINS  # noqa: E402
 
 LINE = "sha256:" + "ab" * 32
@@ -56,6 +57,14 @@ def _world(out: Path, *, exclude: list[str] = (), **kw) -> tuple[Path, Path]:
 def test_toolspec_and_copies_match_declaration():
     assert toolspec.compare() == []
     assert toolspec.copies_diff() == []
+    # D2-0429: headroom_share 는 cache_ignore — 선언(tool.toml)과 코드(checks.CACHE_IGNORE)가 같은 목록, 범위·기본값도 선언에 있음
+    t = tomllib.loads((Path(toolspec.TOOL_TOML)).read_text(encoding="utf-8"))
+    assert t["tool"]["cache_ignore"] == list(checks.CACHE_IGNORE) == ["log_level", "headroom_share"]
+    h = t["parameters"]["headroom_share"]
+    assert h["type"] == "float" and h["default"] == 0.1 and h["minimum"] == 0
+    assert h["exclusive_maximum"] == 1 and "required" not in h
+    assert not hasattr(checks, "MEMORY_SHARE")  # 옛 상수는 없어짐 — 임계는 headroom_share 에서만
+    assert "여유 몫" in t["errors"]["gpu_memory_insufficient"]["recovery"]
 
 
 def test_engine_pins_match_image_lock():
@@ -171,6 +180,76 @@ def test_precheck_edges_rights_memory_without_gpu(tmp_path):
     big = FX.make_fake_checkpoint(out, line=LINE, name="big-init", params=3_000_000_000)
     plan = checks.precheck(FX.cpt_bundle(out, b, big, gpu_memory_gb=8)["params"], out)
     assert ("env.memory_estimate", "gpu_memory_insufficient") in _fails(plan)
+
+
+def _real_params(tmp_path: Path) -> dict:
+    out = tmp_path / "o"
+    b, init = _world(out)
+    return FX.cpt_bundle(out, b, init)["params"]
+
+
+def test_headroom_threshold_same_as_old_constant(tmp_path):
+    """기본 0.10 에서 임계가 옛 `0.9 × gpu_memory_gb × 10⁹` 와 같은 부동소수 값(곱셈 순서까지 — cpt.md §14.2 ①)."""
+    base = _real_params(tmp_path)
+    for gb in (1, 8, 16, 24, 40, 48, 80, 96, 141, 180, 192, 288):
+        p = TrainParams.model_validate({**base, "gpu_memory_gb": gb})
+        assert p.headroom_share == 0.10
+        assert checks.memory_threshold_bytes(p) == 0.9 * gb * 1e9, gb
+        q = TrainParams.model_validate({**base, "gpu_memory_gb": gb, "headroom_share": 0.20})
+        assert checks.memory_threshold_bytes(q) == (1 - 0.20) * gb * 1e9 < 0.9 * gb * 1e9
+
+
+def test_headroom_share_decides_and_message(tmp_path):
+    out = tmp_path / "o"
+    b, _ = _world(out)
+    big = FX.make_fake_checkpoint(out, line=LINE, name="big-init", params=3_000_000_000)
+
+    def run(gb: int, **extra):
+        raw = FX.cpt_bundle(out, b, big, gpu_memory_gb=gb)["params"]
+        plan = checks.precheck({**raw, **extra}, out)
+        msg = [f.message for f in plan.failures if f.error == "gpu_memory_insufficient"]
+        return plan, msg
+
+    plan, _ = run(80)
+    est = plan.memory_estimate_gb  # 장당 필요 추정(GB)
+    gb = int(est / 0.9) + 1  # 기본(0.10)에서는 통과하고 여유 몫 0.20 에서는 거부되는 한 장 메모리
+    assert est <= 0.9 * gb < gb * 1.0 and est > 0.8 * gb, (est, gb)
+    plan, msg = run(gb)
+    assert not msg  # 옛 상수 0.9 와 같은 판정(통과)
+    plan, msg = run(gb, headroom_share=0.20)
+    assert len(msg) == 1 and f"gpu_memory_gb {gb} 의 80%" in msg[0]  # 같은 추정이 거부로 갈림
+    assert run(gb, headroom_share=0.0)[1] == []  # 여유 없음 — 통과
+    # 메시지의 「N%」: 기본값에서 옛 「90%」 와 같은 글자
+    plan, msg = run(1)
+    assert len(msg) == 1 and "gpu_memory_gb 1 의 90%" in msg[0]
+    assert "의 50%" in run(1, headroom_share=0.5)[1][0]
+
+
+def test_headroom_share_is_cache_ignore_identity_unchanged(tmp_path):
+    base = _real_params(tmp_path)
+    a = TrainParams.model_validate(base)
+    b = TrainParams.model_validate({**base, "headroom_share": 0.25})
+    assert "headroom_share" not in checks.params_for_identity(b)
+    assert checks.params_for_identity(a) == checks.params_for_identity(b)
+    for role in checks.ROLES:
+        assert checks.resolved_body(a, role) == checks.resolved_body(b, role)
+        assert "headroom_share" in checks.resolved_body(b, role)["params_hash_excludes"]
+        ka = checks.derivation_key(a, role, line=LINE, engine_versions={})
+        kb = checks.derivation_key(b, role, line=LINE, engine_versions={})
+        assert ka == kb  # 값을 바꿔도 derivation_key(= 산출 정체) 불변
+    # 음성 대조: 정체에 드는 파라미터(gpu_memory_gb)는 키를 가름 — 위 같음이 우연이 아님
+    c = TrainParams.model_validate({**base, "gpu_memory_gb": 40})
+    assert checks.derivation_key(
+        a, "final", line=LINE, engine_versions={}
+    ) != checks.derivation_key(c, "final", line=LINE, engine_versions={})
+
+
+@pytest.mark.parametrize("bad", [-0.1, 1.0, 1.5])
+def test_headroom_share_range(tmp_path, bad):
+    raw = _real_params(tmp_path)
+    plan = checks.precheck({**raw, "headroom_share": bad}, tmp_path / "o")
+    assert [(f.item, f.error) for f in plan.failures] == [("params.schema", "param_invalid")]
+    assert "headroom_share" in plan.failures[0].message
 
 
 def test_precheck_input_type_and_sample(tmp_path):

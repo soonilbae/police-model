@@ -266,8 +266,8 @@ def _no_new_artifact(out: Path, before: set) -> list:
 
 
 def test_pb_07_sealed_tiers_not_implemented(ch) -> None:
-    """PB-07: tiers = [gate_once] → param_value_not_implemented, 끝 코드 2, manifest 없음."""
-    p = ch.holdout_params(tiers=["gate_once"])
+    """PB-07: tiers = [final_aux] → param_value_not_implemented, 끝 코드 2, manifest 없음."""
+    p = ch.holdout_params(tiers=["final_aux"])
     before = set((ch.out / "pbench").rglob("manifest.json"))
     names = {"suite_easy": "suite-easy-g", "suite_main": "suite-main-g", "blocklist": "blocklist-g"}
     r = V.run_tool("pbench", "holdout", p, out=ch.out, outputs=names, run_id="pb07")
