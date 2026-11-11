@@ -390,6 +390,16 @@ def dev_build(
         )
         for i, r in enumerate(p.external)
     ]
+    ctxs = [
+        F.load_input(
+            out,
+            f"context[{i}]",
+            r.model_dump(),
+            expect_type=C.TEXT_TYPE,
+            consumer_is_sample=consumer_is_sample,
+        )
+        for i, r in enumerate(p.context)
+    ]
     t_before, rss_before = H.stamp()
     erow = [(e.role, list(F.iter_shards(e.dir / "records"))) for e in exts]
     pool: dict[str, str] = {}
@@ -399,17 +409,25 @@ def dev_build(
             if it is not None:
                 pool[it["id"]] = it["answer"]["text"]
     reg_units = list(F.iter_shards(reg.dir / "units"))
+    docs: dict[str, str] | None = None
+    if ctxs:  # 지문 문서는 필요한 것만 읽음(external 기록이 doc_ref 로 가리키는 문서)
+        need = {
+            d for _, rows in erow for r in rows if D.wants_context(r) and (d := D.ref_doc_id(r))
+        }
+        docs, _clash = D.read_context_docs(ctxs, need)
     t_after, rss_after = H.stamp()
     is_sample = any(M.is_sample_artifact(e.manifest, e.dir) for e in exts)
-    meta = [{"role": "registry", "content_id": reg.content_id}] + [
-        {"role": "external", "content_id": e.content_id} for e in exts
-    ]
-    built = D.build(erow, reg_units, p, inputs_are_sample=is_sample, inputs_meta=meta)
+    meta = (
+        [{"role": "registry", "content_id": reg.content_id}]
+        + [{"role": "external", "content_id": e.content_id} for e in exts]
+        + [{"role": "context", "content_id": c.content_id} for c in ctxs]
+    )
+    built = D.build(erow, reg_units, p, inputs_are_sample=is_sample, inputs_meta=meta, docs=docs)
     if is_sample:
         built.fixed_at, built.fixed_rss_mb = t_before, rss_before
     else:
         built.fixed_at, built.fixed_rss_mb = t_after, rss_after
-    return built, pool, {"registry": [reg], "external": exts}
+    return built, pool, {"registry": [reg], "external": exts, "context": ctxs}
 
 
 def run_holdout_dev(
@@ -417,11 +435,13 @@ def run_holdout_dev(
 ) -> dict[str, Any]:
     p = HoldoutDevParams.model_validate(raw)
     built, pool, ins = dev_build(p, out, consumer_is_sample=p.limit is not None)
-    parents = [{"role": "external", "content_id": e.content_id} for e in ins["external"]] + [
-        {"role": "registry", "content_id": ins["registry"][0].content_id}
-    ]
-    rights = F.rights_min([x.manifest for x in ins["external"]])
-    params = p.model_dump(mode="json")
+    parents = (
+        [{"role": "external", "content_id": e.content_id} for e in ins["external"]]
+        + [{"role": "registry", "content_id": ins["registry"][0].content_id}]
+        + [{"role": "context", "content_id": c.content_id} for c in ins["context"]]
+    )
+    rights = F.rights_min([x.manifest for x in ins["external"] + ins["context"]])
+    params = dump(p)
     n_items = sum(len(v) for v in built.suites.values())
     n_title = C.n_titled(built.suites)
     measures = _measures(

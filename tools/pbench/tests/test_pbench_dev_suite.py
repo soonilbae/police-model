@@ -394,14 +394,20 @@ def test_pb80_assignment_ignores_input_order():
 
 
 def test_pb80_load_items_counts_context_records():
-    """지문이 있는 문항(context_mode ≠ none)은 렌더가 지문을 붙이지 않으므로 셈해 보고한다(measure context_items)."""
+    """지문이 필요한 문항(context_mode ≠ none)은 지문을 접어 싣고(§19.10) 셈해 보고한다 — 지문을 얻지 못하면 조용히 싣지 않고 거부(PB-92 가 종단으로 증명)."""
+    from pmodel_pbench import _frame as F
     from pmodel_pbench import devsuite as D
 
     rows = exam_rows("polqa_v1", {"22": 3}, SUBJECTS)
     rows[1]["prompt"]["context_mode"] = "ref"
+    rows[1]["doc_ref"] = {"doc_id": "doc:x", "resolved": True, "src_key": "k", "src_value": "x"}
     p = SimpleNamespace(external_dev=SimpleNamespace(task_by="Subject"), exam_split=None)
-    items, _d, _n = D.load_items([("external[0]", rows)], p)
+    items, _d, _n = D.load_items([("external[0]", rows)], p, {"doc:x": "가상지문"})
     assert [it["_ctx"] for it in items] == [False, True, False]
+    assert items[1]["prompt"]["question"] == "가상지문\n\n" + rows[1]["prompt"]["question"]
+    with pytest.raises(F.Fail) as e:  # context 입력이 없으면 input_invalid
+        D.load_items([("external[0]", rows)], p)
+    assert e.value.error == "input_invalid"
 
 
 # ═════════════════════════ PB-81 시험 묶음·풀·봉인 후보 ═════════════════════════

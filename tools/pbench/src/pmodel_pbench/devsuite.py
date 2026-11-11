@@ -8,12 +8,16 @@ suite_easy 를 안 내고 suite_pool 을 내는 run 은 명령으로만 가를 �
 
 묶음(같은 쪽에 가야 하는 문항) = 같은 원천 안 같은 `group_id`(ingest 가 지음) ∪ 같은 원천 안 줄기 + 정렬한 보기 열쇠(§16.3 r2)의 연결 성분.
 성분 id = `group:<성분 안 문항 id 의 최솟값>`(§3.3 규칙). 해시 순서는 모두 이 성분 id 로 정한다 — 순서·일꾼 수와 무관하게 같은 입력이면 같은 배정.
+
+지문(§19.10 「지문 접기」): context_mode ≠ none 인 문항은 `context` 입력(text 산출물)의 doc_ref 문서를 question 앞에 `{지문}\n\n{질문}` 으로 접는다.
+줄기+보기 열쇠·묶음·배정은 접기 전 기록에서 구하므로 지문과 무관 — 접기는 `load_items` 가 문항에 question 만 바꾸고, 정답 글이 지문에 든 문항만 배정 뒤에 `build` 가 싣지 않고 센다.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -32,7 +36,9 @@ LEDGER_DROPS = (
     "external_excluded",
     "duplicate_id",
     "gate_withheld",
+    "context_answer_in_prompt",
 )
+CONTEXT_SEP = "\n\n"
 
 
 def sha(s: str) -> str:
@@ -70,10 +76,72 @@ def record_problems(rec: dict[str, Any], p: Any) -> list[str]:
     return out
 
 
+def wants_context(rec: dict[str, Any]) -> bool:
+    """지문이 있어야 시험이 성립하는 기록 — prompt.context_mode 가 none 이 아님(§19.10 「지문 접기」)."""
+    return (rec.get("prompt") or {}).get("context_mode") not in (None, "none")
+
+
+def ref_doc_id(rec: dict[str, Any]) -> str | None:
+    """doc_ref 가 풀린(resolved = true) 지문 문서 id. 풀리지 않았거나 doc_ref 가 없으면 None."""
+    dr = rec.get("doc_ref")
+    did = dr.get("doc_id") if isinstance(dr, dict) and dr.get("resolved") is True else None
+    return did if isinstance(did, str) and did else None
+
+
+def fold_context(context: str, question: str) -> str:
+    """지문을 질문 앞에 접는다 — `{지문}` + 빈 줄 하나(`\\n\\n`) + `{질문}`(§19.10 정본). 지문 = 문서 text 를 NFC 로 하고 앞뒤 공백(유니코드 공백 전부)을 뗀 것,
+    문서 안쪽(줄바꿈·표·문단)은 그대로. 질문은 한 글자도 바꾸지 않는다(그래서 줄기+보기 열쇠 `_qkey` 도 접기 전 기록에서 구하고 접은 글에는 닿지 않음).
+    질문이 빈 문자열이면 지문만(구분 줄 없음)."""
+    c = unicodedata.normalize("NFC", context).strip()
+    return f"{c}{CONTEXT_SEP}{question}" if question else c
+
+
+def context_problem(rec: dict[str, Any], docs: dict[str, str] | None) -> str | None:
+    """지문이 필요한 기록(wants_context)이 지문을 못 얻는 까닭 — 얻으면 None. 지문 글은 담지 않는다(기록 id·문서 id 만)."""
+    if docs is None:
+        return f"{rec.get('id')}: 지문이 필요한(context_mode {(rec.get('prompt') or {}).get('context_mode')!r}) 기록인데 context 입력이 없음"
+    did = ref_doc_id(rec)
+    if did is None:
+        return f"{rec.get('id')}: 지문이 필요한 기록인데 doc_ref 가 풀리지 않았음(doc_ref.resolved ≠ true 이거나 doc_id 가 없음)"
+    if did not in docs:
+        return f"{rec.get('id')}: doc_ref 문서 {did!r} 가 context 입력에 없음"
+    if not docs[did].strip():
+        return f"{rec.get('id')}: doc_ref 문서 {did!r} 의 글이 비었음"
+    return None
+
+
+def read_context_docs(inputs: list[F.Input], need: set[str]) -> tuple[dict[str, str], list[str]]:
+    """context 입력(text 산출물 여럿 가능)에서 필요한 문서(id → text)만 읽는다. 반환의 둘째 = 두 입력에 **다른 글로** 있는 문서 id(모호 — 거부 사유)."""
+    docs: dict[str, str] = {}
+    clash: set[str] = set()
+    if not need:
+        return docs, []
+    for inp in inputs:
+        for d in F.iter_shards(inp.dir / "documents"):
+            did = d.get("id")
+            if did not in need:
+                continue
+            t = d.get("text") or ""
+            if did in docs and docs[did] != t:
+                clash.add(str(did))
+            docs.setdefault(did, t)
+    return docs, sorted(clash)
+
+
+def context_leak(it: dict[str, Any]) -> bool:
+    """접은 지문 때문에 정답 글이 prompt.question 안에 들어간 문항(타입 검사 item.answer_not_in_prompt 와 같은 공백 무시 부분 문자열 규칙)."""
+    a = "".join(str(it["answer"]["text"]).split())
+    return bool(it.get("_ctx")) and bool(a) and a in "".join(str(it["prompt"]["question"]).split())
+
+
 def load_items(
-    externals: list[tuple[str, list[dict[str, Any]]]], p: Any
+    externals: list[tuple[str, list[dict[str, Any]]]],
+    p: Any,
+    docs: dict[str, str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Counter[str]], dict[str, int]]:
-    """외부 기록 → 개발 문항(과제 = external:<원천>:<필드 값>, 비공개 메타 `_qkey`·`_year`·`_ctx` 를 더함) + 입력별 제외 셈 + 입력별 기록 수."""
+    """외부 기록 → 개발 문항(과제 = external:<원천>:<필드 값>, 비공개 메타 `_qkey`·`_year`·`_ctx` 를 더함) + 입력별 제외 셈 + 입력별 기록 수.
+    docs = context 입력의 지문 문서(id → text, 없으면 None). 지문이 필요한(wants_context) 적격 문항의 question 앞에 지문을 접는다 —
+    지문을 못 얻으면 input_invalid(조용히 지문 없이 싣지 않음). `_qkey`·묶음·분할은 접기 전 기록에서 구하므로 지문과 무관하다."""
     items: list[dict[str, Any]] = []
     drops: dict[str, Counter[str]] = {}
     n_in: dict[str, int] = {}
@@ -92,7 +160,16 @@ def load_items(
             it["task"] = f"{H.EXTERNAL_TASK_PREFIX}{r.get('source')}:{val}"
             it["_qkey"] = Q.question_key(r)
             it["_year"] = exam_year(r)
-            it["_ctx"] = (r.get("prompt") or {}).get("context_mode") not in (None, "none")
+            it["_ctx"] = wants_context(r)
+            if it["_ctx"]:
+                why = context_problem(r, docs)
+                if why is not None:
+                    raise F.Fail("input_invalid", why, "inputs.context_docs")
+                it["prompt"]["question"] = fold_context(
+                    docs[ref_doc_id(r)],  # type: ignore[index] — context_problem 이 있음을 확인함
+                    it["prompt"]["question"],
+                )
+                it["_ctx_folded"] = True
             it["_role"] = role
             items.append(it)
     return items, drops, n_in
@@ -236,8 +313,9 @@ def build(
     *,
     inputs_are_sample: bool,
     inputs_meta: list[dict[str, str]],
+    docs: dict[str, str] | None = None,
 ) -> H.Built:
-    items, drops, n_in = load_items(externals, params)
+    items, drops, n_in = load_items(externals, params, docs)
     by_input: dict[str, dict[str, Any]] = {
         role: {"in": n_in[role], "out": 0, "dropped": dict(drops[role])} for role, _ in externals
     }
@@ -273,6 +351,14 @@ def build(
             by_input[it["_role"]]["dropped"]["gate_withheld"] = (
                 by_input[it["_role"]]["dropped"].get("gate_withheld", 0) + 1
             )
+    # 접은 지문 안에 정답 글이 들어간 문항 — 타입 검사(item.answer_not_in_prompt)가 거부하는 모양이라 **배정이 끝난 뒤** 싣지 않고 센다(배정·gate 에는 닿지 않음)
+    leaked = {it["id"] for it in kept if context_leak(it)}
+    if leaked:
+        for it in kept:
+            if it["id"] in leaked:
+                d_ = by_input[it["_role"]]["dropped"]
+                d_["context_answer_in_prompt"] = d_.get("context_answer_in_prompt", 0) + 1
+        kept = [it for it in kept if it["id"] not in leaked]
     suites: dict[str, list[dict[str, Any]]] = {"main": [], "pool": []}
     for it in sorted(kept, key=lambda x: x["id"]):
         suites["pool" if side(it) == "pool" else "main"].append(it)
@@ -375,6 +461,10 @@ def build(
             }
         ),
         "context_items": sum(1 for it in items if it["_ctx"]),
+        "context_attached": sum(1 for it in items if it.get("_ctx_folded")),
+        "context_missing": sum(1 for it in items if it["_ctx"] and not it.get("_ctx_folded")),
+        "context_docs": None if docs is None else len(docs),
+        "context_dropped_answer_in_prompt": len(leaked),
         "gate_withheld": withheld,
     }
     measures = {

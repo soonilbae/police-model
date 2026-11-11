@@ -28,6 +28,9 @@ python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copi
 - 파라미터 `external_dev{task_by, pool_per_task}`(문항 task = `external:<원천>:<metadata.src.<task_by> 값>`, 필드가 비면 거부) 와 `exam_split{tune, gate, reserve}`(= config `holdout.polqa_split` 그대로 — `reserve` 는 읽지 않음).
   둘째는 기출용: **gate(봉인 후보)를 먼저 정해 어느 산출에도 싣지 않고** id 목록·sha256 을 `measures.json` 의 `pbench.dev.exam_split.gate_ids`·`gate_ids_sha256` 에만 남김 → tune = `suite_main`, 나머지 = `suite_pool`.
   첫째의 `pool_per_task`(일반 능력용)는 과제마다 묶음 n 개를 풀로 뗌(상한 ⌊묶음 수 ÷ 2⌋). 둘은 함께 줄 수 없음.
+- **지문(2026-11-11 — pbench.md §19.10 「지문 접기」)**: 기출 문항 가운데 `prompt.context_mode ≠ none` 인 문항은 지문이 qa 가 아니라 같은 반입의 text 산출물(`qa_context` 문서)에 있다. 선택 입력 `context`(`text_jsonl`, 여럿 가능 — 레시피 `consumes.context`)로 받아 `doc_ref.doc_id` 문서를 시험 묶음·예시 풀 문항의 `question` 앞에 `{지문}` + 빈 줄 + `{질문}` 꼴로 접는다(지문 = NFC·앞뒤 공백만 뗌, 안쪽·질문은 그대로).
+  지문이 필요한 문항이 있는데 `context` 입력이 없거나 문서를 못 찾으면 `input_invalid`(`inputs.context_docs` — 조용히 지문 없이 싣지 않음). 줄기+보기 열쇠·묶음·분할(gate·tune·풀)은 지문과 무관 — gate id 목록·sha256 이 지문 유무와 상관없이 같다(시험 PB-93·PB-96). 지문이 없는 입력의 산출은 바이트 불변.
+  접은 지문 안에 정답 글이 든 문항은 타입 검사에 걸리므로 배정 뒤에 싣지 않고 센다(`context_dropped_answer_in_prompt`). 새 measure `pbench.dev.context_attached`·`context_missing`(0)·`context_docs`, postcheck `pbench.context_attached_recheck`.
 - 최종 보존 원천(`final_heldout_sources`)이 입력에 있으면 거부. 묶음 = 같은 원천 안 같은 `group_id` ∪ 같은 원천 안 줄기+보기 열쇠가 같은 문항의 연결 성분 — 같은 질문이 gate·tune·풀 사이에 갈라지지 않음.
 - **명령을 `holdout` 과 가른 까닭**: spine 은 레시피 run 의 `outputs` 키 집합 = 그 run 의 생산 역할 집합을 요구(R1)하는데 `[[produces]].when` 은 어댑터 이름만 받음. `suite_easy` 를 안 내고 `suite_pool` 을 내는 run 은 명령으로만 가를 수 있음.
   기존 `ids`·`holdout` 은 이 모듈을 거치지 않아 params·산출 바이트가 그대로(판 올림·`[compat]` 변경 없음 — 시험 PB-91).
@@ -39,7 +42,7 @@ python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copi
   `articles.py`(조문 헤딩·적격 판정 — derive 와 바이트 같은 사본), `typechecks.py`(types 경계 검사 — derive 와 같은 사본),
   `_frame.py`(protocol 1·공통 precheck·샤드·commit — derive 와 같은 사본), `checks.py`(precheck·postcheck), `cli.py`.
 - 설계 범위 안의 결정: ① 묶음 이름 `group:<성분 안 단위 열쇠 최솟값>`(판례 = 판례정보일련번호, 항목 = `<법령키>#<조>`) ② 원심 줄의 법원 = 첫 숫자 앞 글자(공백 제거·「고법→고등법원」「지법→지방법원」)와 **같음**으로 대조 ③ `case_links.court_mismatch` 는 번호만 같고 법원이 다른 판례 쌍의 수 ④ 여러 입력 parent 는 같은 역할 이름(`text`·`candidates`)을 되풀이 ⑤ 표본 바닥의 「경찰 소관」 갈래 = 경찰 소관이고 항목이 하나 이상 뽑히는 법령 ⑥ holdout 의 세 산출물은 같은 measures 를 가짐 ⑦ 외부 문항 task 이름 = `external:<subset>` ⑧ 재개(_partial)는 두지 않음 — 전체 원천 기준 수 분 안의 CPU 일이라 중단 시 처음부터(쓰기는 원자적이라 반쪽 산출물이 보이지 않음, `_tmp-*` 만 남음).
-- 한계(typechecks.py 머리말): `pii.masking_applied` 의 재탐지 0 건은 돌리지 않음, 외부 QA 는 지문 없는 문항만.
+- 한계(typechecks.py 머리말): `pii.masking_applied` 의 재탐지 0 건은 돌리지 않음, 외부 QA 는 지문 없는 문항만(단 `holdout_dev` 는 `context` 입력으로 지문 문항을 받음 — 위).
 
 ## v1 에서 가져온 것 / 버린 것(D2-0054 — 읽은 것: dsm/pipeline/stages/s04_evalset/run.py, dsm/pipeline/dsm_core/blocklist.py)
 

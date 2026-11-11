@@ -61,6 +61,7 @@ HOLDOUT_KEYS = (
 DEV_KEYS = (
     "registry",
     "external",
+    "context",
     "external_dev",
     "exam_split",
     "final_heldout_sources",
@@ -192,6 +193,9 @@ D_EASY = _doc("holdout: 묶음을 easy 로 보낼 몫(sha256 첫 바이트 < 256
 D_EXTDEV = _doc(
     "holdout_dev: {task_by, pool_per_task} — config holdout.dev_suites.<원천 키>(pbench.md §19.2·§19.3). task_by = 기록 metadata.src 의 필드 이름(문항 task = external:<원천>:<그 필드 값>, 필드가 비면 거부 — 조용히 묶지 않음), pool_per_task = 과제마다 예시 풀로 뗄 묶음 수(null = 풀을 이 방식으로 만들지 않음; exam_split 과 함께 줄 수 없음). holdout_dev 명령 필수"
 )
+D_CONTEXT = _doc(
+    "holdout_dev: 지문 text_jsonl 참조 목록(선택, 여럿 가능 — external 의 parent 문서 산출물, 기출은 doc_role = qa_context 문서). 외부 문항 가운데 prompt.context_mode ≠ none 인 문항의 지문을 doc_ref.doc_id 로 찾아 prompt.question 앞에 `{지문}` + 빈 줄 하나 + `{질문}` 꼴로 접음(pbench.md §19.10). 지문이 필요한 문항이 있는데 이 입력이 없거나 문서를 못 찾으면 input_invalid(조용히 지문 없이 싣지 않음). 묶음·분할(gate·tune·풀)·줄기+보기 열쇠는 지문에 닿지 않음. 기본 [](params 해시에서 빠짐)"
+)
 D_EXAM = _doc(
     "holdout_dev: 기출 분할 수 {tune, gate, reserve?} — config holdout.polqa_split 그대로(reserve 는 읽지 않음). 있으면 gate(봉인 후보)를 먼저 정해 산출에 싣지 않고 id 목록·sha256 만 measure 로 고정, tune 은 suite_main·나머지는 suite_pool(pbench.md §19.4). 해시 시드 = seed. 없으면 이 분할을 하지 않음"
 )
@@ -255,6 +259,7 @@ class HoldoutDevParams(BaseModel):
 
     model_config = _STRICT
     external: list[ArtRef] = Field(min_length=1, json_schema_extra=D_EXT)
+    context: list[ArtRef] = Field(default=[], json_schema_extra=D_CONTEXT)
     registry: ArtRef = Field(json_schema_extra=D_REG)
     external_dev: ExternalDev = Field(json_schema_extra=D_EXTDEV)
     exam_split: ExamSplit | None = Field(default=None, json_schema_extra=D_EXAM)
@@ -305,6 +310,7 @@ class PbenchParams(BaseModel):
     candidates: list[ArtRef] | None = Field(default=None, json_schema_extra=D_CAND)
     registry: ArtRef | None = Field(default=None, json_schema_extra=D_REG)
     external: list[ArtRef] = Field(default=[], json_schema_extra=D_EXT)
+    context: list[ArtRef] = Field(default=[], json_schema_extra=D_CONTEXT)
     external_dev: ExternalDev | None = Field(default=None, json_schema_extra=D_EXTDEV)
     exam_split: ExamSplit | None = Field(default=None, json_schema_extra=D_EXAM)
     tiers: list[Literal["easy", "main", "final_aux", "final_heldout"]] = Field(
@@ -331,6 +337,7 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "duty_precedent_max",
     "eval_use_sources",
     "full_run_approval",
+    "context",  # holdout_dev 의 지문 입력(§19.10) — 없으면 이 키가 생기기 전 holdout_dev 의 params 와 같다
 )
 
 

@@ -97,6 +97,15 @@ many = true
 carries_rights = true
 action = "evaluate"
 
+[[consumes]]
+type = "text_jsonl"
+role = "context"                       # holdout_dev 만(pbench.md §19.10): external 문항의 지문 문서(기출은 doc_role = qa_context). context_mode ≠ none 인 문항의 question 앞에 접음 — 문항 글이 산출에 실리므로 권리를 싣고 evaluate 로 씀
+required = false                       # 지문이 필요한 문항이 있으면 사실상 필수(precheck inputs.context_docs 가 input_invalid) — 없어도 되는 입력(지문 없는 원천)은 선택
+commands = ["holdout_dev"]
+many = true
+carries_rights = true
+action = "evaluate"
+
 [[produces]]
 type = "id_registry"
 role = "id_registry"
@@ -131,11 +140,12 @@ commands = ["holdout", "holdout_dev"]
 provenance_class = "derived"
 parents = [{ role = "candidates", from = "candidates", carries_rights = true, optional = true },   # holdout_dev 는 후보가 없음(candidates 역할은 holdout 만 받음)
            { role = "external", from = "external", carries_rights = true, optional = true },
-           { role = "registry", from = "registry", carries_rights = false }]
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "context", from = "context", carries_rights = true, optional = true }]   # holdout_dev 만(§19.10)
 postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
              "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
              "pbench.tier_split_recheck", "pbench.position_balance", "pbench.items_from_candidates", "pbench.ledger_closure",
-             "pbench.pool_disjoint", "pbench.exam_split_recheck",   # 뒤 둘은 holdout_dev 에서만 돎(pbench.md §19.5)
+             "pbench.pool_disjoint", "pbench.exam_split_recheck", "pbench.context_attached_recheck",   # 뒤 셋은 holdout_dev 에서만 돎(pbench.md §19.5·§19.10)
              "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -144,11 +154,12 @@ role = "suite_pool"                   # holdout_dev 만 — few-shot 예시 풀(
 commands = ["holdout_dev"]
 provenance_class = "derived"
 parents = [{ role = "external", from = "external", carries_rights = true },
-           { role = "registry", from = "registry", carries_rights = false }]
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "context", from = "context", carries_rights = true, optional = true }]
 postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
              "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
              "pbench.tier_split_recheck", "pbench.items_from_candidates", "pbench.ledger_closure",
-             "pbench.pool_disjoint", "pbench.exam_split_recheck",
+             "pbench.pool_disjoint", "pbench.exam_split_recheck", "pbench.context_attached_recheck",
              "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -158,7 +169,8 @@ commands = ["holdout", "holdout_dev"]   # holdout_dev 의 차단목록은 학습
 provenance_class = "derived"
 parents = [{ role = "candidates", from = "candidates", carries_rights = true, optional = true },
            { role = "external", from = "external", carries_rights = true, optional = true },
-           { role = "registry", from = "registry", carries_rights = false }]
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "context", from = "context", carries_rights = true, optional = true }]
 postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_key", "blocklist.header",
              "blocklist.norm_declared", "pbench.blocklist_covers", "pbench.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
@@ -167,6 +179,7 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
 items = ["params.outdated", "params.schema", "params.implemented", "params.tiers_implemented", "inputs.manifest", "inputs.not_sample",
          "inputs.boundary_recheck", "inputs.one_source_each", "inputs.unit_fields", "inputs.unit_keys_disjoint", "params.unit_rules_match_sources", "inputs.registry_version", "inputs.external_kind", "inputs.qa_eval_only", "inputs.final_sources_wired", "inputs.qa_domain_not_eval_only", "inputs.qa_domain_sources_wired", "inputs.count_values_match",
          "inputs.external_registered", "inputs.dev_no_final_sources", "params.dev_fields", "params.exam_split_feasible",   # holdout_dev(pbench.md §19.5)
+         "inputs.context_docs",   # holdout_dev(§19.10): 지문이 필요한 문항의 doc_ref 문서가 context 입력에 있음(없으면 input_invalid)
          "params.full_run_approved",
          "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
 
@@ -189,6 +202,7 @@ regroup_keys = { type = "array", required = false, nullable = true, items = "str
 candidates = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수" }
 registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 보존 ID id_registry 참조(제어 parent). holdout·holdout_dev 명령 필수. holdout_dev 는 평가용 목록(id-registry-eval-v0)을 받아 입력 기록마다 record 단위가 있는지 봄(precheck inputs.external_registered)" }
 external = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부)" }
+context = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout_dev: 지문 text_jsonl 참조 목록(선택, 여럿 가능 — external 의 parent 문서 산출물, 기출은 doc_role = qa_context 문서). 외부 문항 가운데 prompt.context_mode ≠ none 인 문항의 지문을 doc_ref.doc_id 로 찾아 prompt.question 앞에 `{지문}` + 빈 줄 하나 + `{질문}` 꼴로 접음(pbench.md §19.10). 지문이 필요한 문항이 있는데 이 입력이 없거나 문서를 못 찾으면 input_invalid(조용히 지문 없이 싣지 않음). 묶음·분할(gate·tune·풀)·줄기+보기 열쇠는 지문에 닿지 않음. 기본 [](params 해시에서 빠짐)" }
 external_dev = { type = "object", required = false, nullable = true, fields = { task_by = "string", pool_per_task = "int?" }, doc = "holdout_dev: {task_by, pool_per_task} — config holdout.dev_suites.<원천 키>(pbench.md §19.2·§19.3). task_by = 기록 metadata.src 의 필드 이름(문항 task = external:<원천>:<그 필드 값>, 필드가 비면 거부 — 조용히 묶지 않음), pool_per_task = 과제마다 예시 풀로 뗄 묶음 수(null = 풀을 이 방식으로 만들지 않음; exam_split 과 함께 줄 수 없음). holdout_dev 명령 필수" }
 exam_split = { type = "object", required = false, nullable = true, fields = { tune = "int", gate = "int", reserve = "int?" }, doc = "holdout_dev: 기출 분할 수 {tune, gate, reserve?} — config holdout.polqa_split 그대로(reserve 는 읽지 않음). 있으면 gate(봉인 후보)를 먼저 정해 산출에 싣지 않고 id 목록·sha256 만 measure 로 고정, tune 은 suite_main·나머지는 suite_pool(pbench.md §19.4). 해시 시드 = seed. 없으면 이 분할을 하지 않음" }
 tiers = { type = "array", items = "string", default = ["easy", "main"], doc = "holdout: 만들 tier — 판 1 구현은 easy·main", implemented = ["easy", "main"] }
@@ -212,8 +226,8 @@ names = [
   "pbench.groups",              # ids: 보존 단위 묶음 {components 묶음 수, multi_unit 단위 둘 이상인 묶음, size_hist{1, 2, 3–5, 6–10, >10}, context_hash_edges 같은 본문 해시로 이은 간선 수(법령 포함 전체 그래프)}
   "pbench.suite",               # holdout: tier → 과제 → {n 문항 수, position_counts 정답 자리별 문항 수}
   "pbench.blocklist",           # holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수, by_kind{question, question_answer, title_answer}, without_title = 제목이 없어 title_answer 열쇠를 만들지 않은 문항 수(과제별)}
-  "pbench.dev",                 # holdout_dev 에서만(pbench.md §19.5 — 그 밖 명령의 measures.json 에는 이 칸이 없음: 기존 산출이 한 바이트도 안 바뀜): {task_by, tasks{<과제>: {suite 시험 묶음 문항 수, pool 풀 문항 수}}, exam_split{rules_version, seed, gate_requested 요구한 봉인 후보 수, gate_total 실제로 정한 수, gate_overshoot 몫을 넘은 만큼(마지막 묶음이 넘어도 담음), gate_by_year{<연도>: {items 그 연도 문항, quota 몫, gate 정한 수, overshoot}}, gate_by_task{<과제>: n}, gate_ids 봉인 후보 문항 id 목록(문항 글은 어느 산출에도 없음 — v0.1·final_aux 생산이 이 목록을 그대로 받음), gate_ids_sha256 정렬한 id 를 개행으로 이은 글의 sha256, tune_requested·tune 시험 묶음 문항 수·pool 풀 문항 수(기출 분할의 나머지), components 묶음 수, dev_dropped_by_merge = v0.1 이 묶음을 합쳐 비교에서 빼야 할 문항 수 — 이 산출을 만들 때는 모름(null, data-engineer 가 v0.1 이 나올 때 교집합을 셈)}(exam_split 파라미터가 없으면 null), pool_per_task{n, by_task{<과제>: {groups 묶음 수, pool_groups 풀로 뗀 묶음 수 = min(n, ⌊groups ÷ 2⌋)}}}(pool_per_task 가 없으면 null), context_items 지문이 있는 외부 문항 수(렌더가 지문을 붙이지 않음 — 0 이어야 정상), gate_withheld 산출에 싣지 않고 센 봉인 후보 문항 수}
-  "pbench.ledger",              # 단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}; holdout_dev 는 dropped 에 gate_withheld(산출에 싣지 않고 센 봉인 후보)가 더해짐). in = out + Σdropped(공통 §A4)
+  "pbench.dev",                 # holdout_dev 에서만(pbench.md §19.5 — 그 밖 명령의 measures.json 에는 이 칸이 없음: 기존 산출이 한 바이트도 안 바뀜): {task_by, tasks{<과제>: {suite 시험 묶음 문항 수, pool 풀 문항 수}}, exam_split{rules_version, seed, gate_requested 요구한 봉인 후보 수, gate_total 실제로 정한 수, gate_overshoot 몫을 넘은 만큼(마지막 묶음이 넘어도 담음), gate_by_year{<연도>: {items 그 연도 문항, quota 몫, gate 정한 수, overshoot}}, gate_by_task{<과제>: n}, gate_ids 봉인 후보 문항 id 목록(문항 글은 어느 산출에도 없음 — v0.1·final_aux 생산이 이 목록을 그대로 받음), gate_ids_sha256 정렬한 id 를 개행으로 이은 글의 sha256, tune_requested·tune 시험 묶음 문항 수·pool 풀 문항 수(기출 분할의 나머지 — 둘 다 배정한 수라 context_dropped_answer_in_prompt 를 빼기 전), components 묶음 수, dev_dropped_by_merge = v0.1 이 묶음을 합쳐 비교에서 빼야 할 문항 수 — 이 산출을 만들 때는 모름(null, data-engineer 가 v0.1 이 나올 때 교집합을 셈)}(exam_split 파라미터가 없으면 null), pool_per_task{n, by_task{<과제>: {groups 묶음 수, pool_groups 풀로 뗀 묶음 수 = min(n, ⌊groups ÷ 2⌋)}}}(pool_per_task 가 없으면 null), context_items 지문이 필요한(context_mode ≠ none) 적격 외부 문항 수(봉인 후보 포함), context_attached 그 가운데 지문을 question 앞에 접은 수(§19.10 — 접지 못하면 input_invalid 라 context_items 와 같음), context_missing 지문을 못 접은 수(0 이어야 함 — 0 이 아니면 거부했을 것), context_docs 읽은 지문 문서 수(context 입력이 없으면 null), context_dropped_answer_in_prompt 접은 지문 안에 정답 글이 들어가 타입 검사(item.answer_not_in_prompt)가 거부할 모양이라 배정 뒤에 싣지 않고 센 문항 수(장부 dropped 와 같은 수), gate_withheld 산출에 싣지 않고 센 봉인 후보 문항 수}
+  "pbench.ledger",              # 단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}; holdout_dev 는 dropped 에 gate_withheld(산출에 싣지 않고 센 봉인 후보)·context_answer_in_prompt(접은 지문 안에 정답 글이 들어 싣지 않고 센 문항)가 더해짐). in = out + Σdropped(공통 §A4)
   "pbench.sample",              # 표본 실행 {limit, units_in, units_taken, floor_added(ids), no_extrapolation?(외삽을 못 낸 사유)} — 표본이 아니면 null
   "pbench.extrapolated_full",   # 표본 실행의 전체 외삽(판 2) {basis{by = 단위 또는 후보 묶음, ratio = 그 단위의 전체 ÷ 표본, inherited}, wall_seconds = fixed_seconds + (표본 시간 − fixed_seconds) × ratio, peak_rss_mb = fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio, fixed_seconds = 표본을 고른 직후까지(이어받으면 입력을 읽기 전), fixed_rss_mb, memory_rule = holds_units, base_rss_mb = 입력을 읽기 전 메모리(기록)} — 표본이 아니면 null
   "pbench.wall_seconds",        # 이 실행의 벽시계 초

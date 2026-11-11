@@ -207,6 +207,7 @@ def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, li
         "candidates": [],
         "registry": [],
         "external": [],
+        "context": [],
     }
     refs: list[tuple[str, str, Any, str]] = []
     if command == "ids":
@@ -220,6 +221,7 @@ def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, li
     elif command == "holdout_dev":
         refs = [("registry", "registry", p.registry, "id_registry")]
         refs += [("external", f"external[{i}]", r, "qa_jsonl") for i, r in enumerate(p.external)]
+        refs += [("context", f"context[{i}]", r, TEXT_TYPE) for i, r in enumerate(p.context)]
     else:
         refs = [
             ("candidates", f"candidates[{i}]", r, "bench_candidates")
@@ -241,7 +243,7 @@ def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, li
 
 def dev_prechecks(p: HoldoutDevParams, ins: dict[str, list[F.Input]]) -> list[F.Finding]:
     """holdout_dev(pbench.md §19.5) — inputs.registry_version · inputs.external_kind · rights.evaluate_allowed · inputs.external_registered ·
-    inputs.dev_no_final_sources · params.dev_fields · params.exam_split_feasible."""
+    inputs.dev_no_final_sources · params.dev_fields · params.exam_split_feasible · inputs.context_docs(§19.10 — 지문이 필요한 문항의 지문 문서가 context 입력에 있음)."""
     f: list[F.Finding] = []
     reg = ins["registry"][0]
     try:
@@ -261,6 +263,11 @@ def dev_prechecks(p: HoldoutDevParams, ins: dict[str, list[F.Input]]) -> list[F.
     }
     final = set(p.final_heldout_sources)
     n_eligible, any_sample = 0, False
+    need_ctx: list[dict[str, Any]] = []  # 지문이 필요한 적격 문항의 기록
+    for c in ins["context"]:
+        why = F.rights_action_problem(c, "evaluate")
+        if why:
+            f.append(F.Finding("rights.evaluate_allowed", "rights_action_denied", why))
     for e in ins["external"]:
         why = F.rights_action_problem(e, "evaluate")
         if why:
@@ -301,6 +308,30 @@ def dev_prechecks(p: HoldoutDevParams, ins: dict[str, list[F.Input]]) -> list[F.
                 )
             )
         n_eligible += sum(1 for r in recs if H.external_item(r)[0] is not None)
+        need_ctx += [r for r in recs if D.wants_context(r) and H.external_item(r)[0] is not None]
+    if need_ctx:
+        docs, clash = (
+            D.read_context_docs(ins["context"], {d for r in need_ctx if (d := D.ref_doc_id(r))})
+            if ins["context"]
+            else (None, [])
+        )
+        why_not = [m for r in need_ctx if (m := D.context_problem(r, docs)) is not None]
+        if why_not:
+            f.append(
+                F.Finding(
+                    "inputs.context_docs",
+                    "input_invalid",
+                    f"지문이 필요한(context_mode ≠ none) 문항 {len(need_ctx)} 개 가운데 {len(why_not)} 개가 지문을 얻지 못합니다(예 {'; '.join(why_not[:2])}) — 레시피 run 의 consumes.context 에 그 qa 의 parent text 산출물을 더합니다. 조용히 지문 없이 싣지 않습니다(pbench.md §19.10)",
+                )
+            )
+        if clash:
+            f.append(
+                F.Finding(
+                    "inputs.context_docs",
+                    "input_invalid",
+                    f"같은 문서 id 가 context 입력 둘 이상에 서로 다른 글로 있습니다(예 {clash[:3]}) — 어느 글을 접을지 정할 수 없어 받지 않습니다",
+                )
+            )
     if p.exam_split is not None and p.limit is None and not any_sample:
         need = p.exam_split.gate + p.exam_split.tune
         if n_eligible < need:
@@ -878,12 +909,76 @@ def _dev_items(p: HoldoutDevParams, out: Path) -> list[dict[str, Any]]:
         for i, r in enumerate(p.external)
     ]
     erow = [(e.role, list(F.iter_shards(e.dir / "records"))) for e in exts]
-    items, _drops, _n = D.load_items(erow, p)
+    docs = None
+    if p.context:
+        ctxs = [
+            F.load_input(
+                out, f"context[{i}]", r.model_dump(), expect_type=TEXT_TYPE, consumer_is_sample=True
+            )
+            for i, r in enumerate(p.context)
+        ]
+        docs, _clash = D.read_context_docs(
+            ctxs,
+            {d for _, rows in erow for r in rows if D.wants_context(r) and (d := D.ref_doc_id(r))},
+        )
+    items, _drops, _n = D.load_items(erow, p, docs)
     if p.limit is not None:
         items, _s = D.take_sample(
             items, p.limit, any(M.is_sample_artifact(e.manifest, e.dir) for e in exts)
         )
     return items
+
+
+def indep_context(p: HoldoutDevParams, out: Path, only: set[str] | None = None) -> dict[str, Any]:
+    """지문 접기를 계약 문안(§19.10)에서 **따로** 다시 셈 — devsuite 의 fold_context·context_problem 을 부르지 않는다.
+    only = 셈할 문항 id(표본 실행이면 표본에 든 문항 — 없으면 적격 문항 전부).
+    반환 = {"question": {문항 id: 접은 뒤 있어야 할 question}, "n_ctx": 지문이 필요한 적격 문항 수, "missing": 지문을 못 얻은 문항 id}."""
+    import unicodedata  # noqa: PLC0415
+
+    exts = [
+        F.load_input(
+            out, f"external[{i}]", r.model_dump(), expect_type=QA_TYPE, consumer_is_sample=True
+        )
+        for i, r in enumerate(p.external)
+    ]
+    recs = [
+        r
+        for e in exts
+        for r in F.iter_shards(e.dir / "records")
+        if H.external_item(r)[0] is not None and (only is None or r["id"] in only)
+    ]
+    ctx = [
+        (
+            r,
+            (
+                (r.get("doc_ref") or {}).get("doc_id")
+                if (r.get("doc_ref") or {}).get("resolved") is True
+                else None
+            ),
+        )
+        for r in recs
+        if (r.get("prompt") or {}).get("context_mode") not in (None, "none")
+    ]
+    need = {d for _, d in ctx if d}
+    text: dict[str, str] = {}
+    for i, c in enumerate(p.context):
+        inp = F.load_input(
+            out, f"context[{i}]", c.model_dump(), expect_type=TEXT_TYPE, consumer_is_sample=True
+        )
+        for d in F.iter_shards(inp.dir / "documents"):
+            if d.get("id") in need:
+                text.setdefault(d["id"], d.get("text") or "")
+    want = {r["id"]: (r["prompt"].get("question") or "") for r in recs}
+    missing = []
+    for r, did in ctx:
+        doc = text.get(did) if did else None
+        if doc is None or not doc.strip():
+            missing.append(r["id"])
+            continue
+        body = unicodedata.normalize("NFC", doc).strip()
+        q = r["prompt"].get("question") or ""
+        want[r["id"]] = body + "\n\n" + q if q else body
+    return {"question": want, "n_ctx": len(ctx), "missing": missing}
 
 
 def indep_split(items: list[dict[str, Any]], p: HoldoutDevParams) -> dict[str, set[str]]:
@@ -1021,7 +1116,51 @@ def post_dev_suite(
             )
         )
         dev = {}
-    want = indep_split(_dev_items(p, out), p)
+    dev_items = _dev_items(p, out)
+    want = indep_split(dev_items, p)
+    everything = want["gate"] | want["main"] | want["pool"]
+    # 접은 지문 안에 정답 글이 든 문항은 배정 뒤에 싣지 않고 센다(devsuite.build) — 같은 규칙으로 따로 셈
+    leaked = {
+        it["id"]
+        for it in dev_items
+        if it.get("_ctx")
+        and "".join(str(it["answer"]["text"]).split())
+        and "".join(str(it["answer"]["text"]).split())
+        in "".join(str(it["prompt"]["question"]).split())
+    }
+    want["main"] -= leaked
+    want["pool"] -= leaked
+    ictx = indep_context(p, out, {it["id"] for it in dev_items})
+    bad_q = [r["id"] for r in rows if r["prompt"]["question"] != ictx["question"].get(r["id"])]
+    if bad_q:
+        f.append(
+            F.Finding(
+                "pbench.context_attached_recheck",
+                "postcheck_failed",
+                f"문항 {len(bad_q)} 개의 question 이 입력에서 다시 만든 것(지문 {{지문}}\\n\\n{{질문}})과 다릅니다(예 {bad_q[:3]})",
+            )
+        )
+    # 지문 칸이 생기기 전 판의 산출(칸 없음 + 지문 문항 없음)은 칸 대조만 건너뜀 — 지문 문항이 있는데 칸이 없으면 실패
+    legacy = "context_attached" not in dev and ictx["n_ctx"] == 0
+    if not legacy and (ictx["missing"] or dev.get("context_missing") != 0):
+        f.append(
+            F.Finding(
+                "pbench.context_attached_recheck",
+                "postcheck_failed",
+                f"지문을 못 얻은 문항이 있거나 measure context_missing({dev.get('context_missing')!r}) 이 0 이 아닙니다(입력 기준 {len(ictx['missing'])} 개)",
+            )
+        )
+    if not legacy and (
+        dev.get("context_attached") != ictx["n_ctx"] - len(ictx["missing"])
+        or dev.get("context_items") != ictx["n_ctx"]
+    ):
+        f.append(
+            F.Finding(
+                "pbench.context_attached_recheck",
+                "postcheck_failed",
+                f"measure context_items({dev.get('context_items')!r})·context_attached({dev.get('context_attached')!r}) 이 입력에서 다시 센 값({ictx['n_ctx']}·{ictx['n_ctx'] - len(ictx['missing'])})과 다릅니다",
+            )
+        )
     if mine != want[key]:
         f.append(
             F.Finding(
@@ -1060,9 +1199,7 @@ def post_dev_suite(
                     f"봉인 후보(gate) 문항 {len(want['gate'] & mine)} 개가 이 산출에 실렸습니다",
                 )
             )
-        if isinstance(gids, list) and len(gids) < min(
-            p.exam_split.gate, len(want["gate"] | want["main"] | want["pool"])
-        ):
+        if isinstance(gids, list) and len(gids) < min(p.exam_split.gate, len(everything)):
             f.append(
                 F.Finding(
                     "pbench.exam_split_recheck",
