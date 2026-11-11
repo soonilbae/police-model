@@ -50,7 +50,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "mix.blocklist_residual": "넣은 학습 과제를 차단목록과 같은 세 열쇠로 다시 대조한 남은 적중 수 — 0 이어야 함(cpt 가 읽는 값, binidx.exclusions_applied)",
         "mix.title_coverage": "{<학습 과제 데이터셋>: {records, with_title}} — 차단으로 빠지기 전 들어온 기록 수와 그중 meta.qa.title 이 있는 수. 판정 없이 사람이 봄(극성만 든 입력이면 with_title 0 이 정상). 학습 과제 입력이 없으면 빈 객체",
         "mix.exclusions": "{exclude_doc, registered_unit} — 시점 분리 보존 문서로 뺀 문서 수, 보존 단위에서 나온 과제로 뺀 수(derive 가 이미 막았어야 함 — 0 이 아니면 경고)",
-        "mix.ledger": "단위 = 문서(토큰은 tokens.out 만) — {in, out, dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}, by_input{<역할>[<i>]: …}, tokens{out}} 손실 장부(in = out + Σ dropped)",
+        "mix.ledger": "단위 = 문서(토큰은 tokens.out 만) — {in, out, dropped{excluded_upstream, doc_role, exclude_doc, blocklist, registered_unit}, by_input{<역할>[<i>]: …}, tokens{out}} 손실 장부(in = out + Σ dropped). 문서 표집(doc_sample_share < 1)을 켠 실행만 dropped 에 doc_sample(표집으로 뺀 정제 문서 수 — 제외 규칙 뒤)과 장부에 doc_sample{share, seed} 칸이 더해짐(꺼진 실행은 두 칸 없음)",
         "mix.tokens_by_source": "(count) {<원천>: 토큰 수(BOS 접두·EOS 포함)} — census.by_source 의 tokens_kept. 원천 = 정제 문서의 source 칸(입력 산출물이 아님)",
         "mix.chars_per_token": "(count) {total, by_source{<원천>: x}} — 남긴 글자 수 / 토큰 수(BOS 접두·EOS 제외). 토큰이 0 이면 null(0 이 아님)",
         "mix.count_ledger": "(count) 단위 = 문서 — {docs_in, docs_kept, chars_in(원본 정제 글자), chars_kept(표시 뷰를 거친 글자), tokens_text, tokens_kept, dropped_by_reason{excluded_upstream, doc_role, exclude_doc}, excluded_upstream_causes{…}, by_input{<입력 이름>: 같은 칸}}. docs_in = docs_kept + Σ dropped",

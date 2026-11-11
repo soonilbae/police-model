@@ -254,6 +254,14 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[Finding], *, command:
                 "count 는 derived·blocklist 를 받지 않음(원문 코퍼스의 토큰만 셈 — 과제·차단목록은 cpt 의 입력, mix.md §14.1)",
             )
         )
+    if command == COUNT and p.doc_sample_share < 1.0:
+        f.append(
+            Finding(
+                "params.schema",
+                "param_invalid",
+                "count 는 doc_sample_share 를 받지 않음(1.0 만 — 토큰 census 는 표집 전 전체 코퍼스의 셈이고, 표집한 집합의 토큰 수는 같은 값을 준 cpt 의 mix.tokens_total 이 냄, mix.md §16)",
+            )
+        )
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
             f.append(
@@ -635,16 +643,20 @@ def dataset_items(
     if x.role == "corpus":
         ex = ctx.exclude_doc
         for r in recs:
+            why = R.corpus_reason(
+                r,
+                original_reasons.get(r["id"]),
+                allowed,
+                ex,
+                excluded_sources=p.excluded_sources,
+            )
+            # 문서 표집(D2-0425) — 제외 규칙을 모두 통과한 문서에만 적용(제외가 먼저). 학습 과제(derived)는 표집하지 않음
+            if why is None and R.doc_sampled_out(p.doc_sample_share, p.doc_sample_seed, r["id"]):
+                why = R.DOC_SAMPLE
             out.append(
                 (
                     r["id"],
-                    R.corpus_reason(
-                        r,
-                        original_reasons.get(r["id"]),
-                        allowed,
-                        ex,
-                        excluded_sources=p.excluded_sources,
-                    ),
+                    why,
                     r["text"],
                     r["metadata"].get("doc_role", "corpus"),
                 )
@@ -701,14 +713,25 @@ def _abs_problems(d: Path, roots: list[str]) -> list[str]:
     return probs
 
 
-def _ledger_problems(led: Any) -> list[str]:
+def _ledger_problems(led: Any, p_: MixParams | None = None) -> list[str]:
+    """`p_` = 이 산출물의 파라미터 — 문서 표집이 켜졌으면(`doc_sample_share` < 1) 닫힌 사유 목록에 `doc_sample` 이 더해지고
+    장부의 `doc_sample` 칸{share, seed}이 파라미터와 같아야 하며, 꺼졌으면 두 칸 모두 없어야 함(기본 산출물 바이트 불변)."""
     if not isinstance(led, Mapping) or not all(
         k in led for k in ("in", "out", "dropped", "by_input", "tokens")
     ):
         return [f"mix.ledger 꼴이 아님: {led!r}"]
     p = []
-    if set(led["dropped"]) != set(R.DROP_REASONS):
-        p.append(f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(R.DROP_REASONS)}")
+    sampling = p_ is not None and p_.doc_sample_share < 1.0
+    reasons = R.drop_reasons(sampling)
+    if set(led["dropped"]) != set(reasons):
+        p.append(f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(reasons)}")
+    for k, v in led["by_input"].items():
+        if set(v.get("dropped") or {}) != set(reasons):
+            p.append(f"by_input.{k}: dropped 사유 ≠ 닫힌 목록 {list(reasons)}")
+    if p_ is not None:
+        want = {"share": p_.doc_sample_share, "seed": p_.doc_sample_seed} if sampling else None
+        if led.get("doc_sample") != want:
+            p.append(f"장부 doc_sample {led.get('doc_sample')!r} ≠ 이 산출물의 표집 설정 {want!r}")
     if led["in"] != led["out"] + sum(led["dropped"].values()):
         p.append(f"in {led['in']} ≠ out {led['out']} + Σ dropped {sum(led['dropped'].values())}")
     for k, v in led["by_input"].items():
@@ -841,6 +864,15 @@ def postcheck(
             )
         )
         prefix = list(ctx.bos_prefix)
+    sampling = p.doc_sample_share < 1.0
+    want_ds = {"share": p.doc_sample_share, "seed": p.doc_sample_seed} if sampling else None
+    if blend.get("doc_sample") != want_ds:
+        probs.append(
+            (
+                "binidx.blend_json",
+                f"blend.doc_sample {blend.get('doc_sample')!r} ≠ 이 산출물의 표집 설정 {want_ds!r}",
+            )
+        )
     dsets = blend.get("datasets") or []
     expected_names = [x.name for x in [*ctx.of("corpus"), *ctx.of("derived")]]
     if [ds.get("name") for ds in dsets] != expected_names:
@@ -967,9 +999,11 @@ def postcheck(
     by_name = {x.name: x for x in [*ctx.of("corpus"), *ctx.of("derived")]}
     included: dict[str, dict[str, tuple[int, str, str]]] = {}
     recount: dict[str, dict[str, Any]] = {}
+    sampled_out: dict[str, list[str]] = {}
     for x in by_name.values():
         st: dict[str, Any] = {}
         items, _n = dataset_items(x, ctx, st)
+        sampled_out[x.name] = [i for i, why, _t, _r in items if why == R.DOC_SAMPLE]
         if x.role == "derived":
             recount[x.name] = st
         included[x.name] = {
@@ -1013,12 +1047,35 @@ def postcheck(
             probs.append(
                 ("binidx.docs_listed", f"{name}: 넣은 문서 목록이 입력 규칙 재적용과 다름")
             )
+    if sampling:  # 독립 대조 — rules 함수를 거치지 않고 해시를 직접 계산해, 넣은 정제 문서가 모두 표집 값 < share 인지·표집으로 뺀 문서가 모두 ≥ share 인지
+        for x in ctx.of("corpus"):
+
+            def _val(i: str) -> float:
+                return int.from_bytes(
+                    hashlib.sha256(f"{p.doc_sample_seed}:{i}".encode()).digest()[:8], "big"
+                ) / float(2**64)
+
+            kept = [r["doc_id"] for r in rows if r.get("dataset") == x.name]
+            if wrong := [i for i in kept if not _val(i) < p.doc_sample_share]:
+                probs.append(
+                    (
+                        "mix.ledger_closure",
+                        f"{x.name}: 표집 값 ≥ share 인데 들어간 문서 {len(wrong)} — {wrong[:3]}",
+                    )
+                )
+            if wrong := [i for i in sampled_out[x.name] if _val(i) < p.doc_sample_share]:
+                probs.append(
+                    (
+                        "mix.ledger_closure",
+                        f"{x.name}: 표집 값 < share 인데 표집으로 뺀 문서 {len(wrong)} — {wrong[:3]}",
+                    )
+                )
     t_rt = time.monotonic()
     probs += retokenize_problems(d, dsets, rows, included, ctx)
     if timing is not None:
         timing["retokenize_seconds"] = round(time.monotonic() - t_rt, 3)
     led = meas.get("mix.ledger")
-    probs += [("mix.ledger_closure", x) for x in _ledger_problems(led)]
+    probs += [("mix.ledger_closure", x) for x in _ledger_problems(led, p)]
     if isinstance(led, Mapping) and (
         led.get("out") != len(rows)
         or (led.get("tokens") or {}).get("out") != tot

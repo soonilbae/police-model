@@ -1,0 +1,19 @@
+{
+  "_note": "census_fixture.World() 합성 입력에 문서 표집 도입 전 코드(git 커밋 bb4c16f 의 tools/mix/src)로 `mix cpt`(corpus 만)를 돌려 얻은 산출의 파일별 sha256 (logs/run_context.json(실행 경로·인자)·logs/measures_meaning.json(뜻 문안이 이 판에서 바뀜)은 뺌. measures.json 은 wall·peak·extrapolated 를 뺀 JSON 의 해시, manifest 는 params_hash). 기본값(doc_sample_share = 1.0)에서 산출이 바이트 같음을 지킴. 값은 손으로 고치지 않음: 합성 입력·토크나이저·산출 규칙을 일부러 바꿀 때만 옛 코드로 다시 만듦.",
+  "files": {
+    "blend.json": "012ceb2196b5b1bf54b754311d0877b90e6061c38cb51c5057f93839e4f7bdb2",
+    "data/alpha-clean.bin": "1d410993dcbbcff00c14bb0825a9157ca8eae367877db7f8ddb1a1f573805f95",
+    "data/alpha-clean.idx": "307c4ac25ee6358464e5803835b5a70956ac258604c7d1632c00ccccf3d726c7",
+    "data/beta-clean.bin": "92587d5f991e3e02f5c71d8ecb10d9709e15d982df2dd4941605cfe6f2514402",
+    "data/beta-clean.idx": "dadc4b2fb335c2a4289eb4b2dcc148af6947c78f3d65b8554d975c9a97381655",
+    "data/gamma-clean.bin": "f513ce7f1f0aa24a28810f77c3baae8fc8e7f98488fe676113e8d07b3bcdac7c",
+    "data/gamma-clean.idx": "1ae9afa68ead7a1f72d8c4cba5d12f11815a5ede7fef7e86500d8b792fa8dc1b",
+    "data/web-clean.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "data/web-clean.idx": "821e71b375cadca69be678fb35bf4e4d3c9ff813e5676b14759bbc0cd6cae1c0",
+    "docs.jsonl.zst": "54a8a1d7610b0f771bfc1b33fe1a0db4e7ca4b07dd8f3ed8c5274dc9c80d9635",
+    "logs/prep_view.json": "59c4c6261b96a1cde69d4b5d364685079aed56faa166d2405b62faf7f5ba7efe",
+    "manifest.params_hash": "sha256:4533bf5d84986cb5c3ff160c6e7f25374036b98f8ee73608f31332c1304161f0",
+    "measures.json(timing 제외)": "5801a1554cba5210f89d5ff7ced0fcb7eb4d25328832d82d5f8ed263d697123a",
+    "resolved_config.yaml": "0c6ca30ba1fdde59276bc0a0fc68341cb5a6c7080269f0ca2ae2906a594dc16f"
+  }
+}

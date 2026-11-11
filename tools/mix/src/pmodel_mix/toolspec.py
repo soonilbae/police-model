@@ -75,6 +75,8 @@ def parameters_table() -> dict[str, dict[str, Any]]:
                 e["min_items"] = node["minItems"]
         if "minimum" in node:
             e["minimum"] = node["minimum"]
+        if "exclusiveMinimum" in node:
+            e["exclusive_minimum"] = node["exclusiveMinimum"]
         if node.get("type") == "object" and "properties" in node:
             props = node["properties"]
             enums = {tuple(p.get("enum", [])) for p in props.values()}

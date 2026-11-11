@@ -94,6 +94,21 @@ class MixParams(BaseModel):
             "doc": "데이터셋 무게 규칙(판 1 은 natural — 실제 토큰 몫)",
         },
     )
+    doc_sample_share: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        json_schema_extra={
+            "doc": '문서 표집 몫(cpt 만 — count 는 1.0 만 받음). 정제 문서마다 sha256("<doc_sample_seed>:<문서 id>") 앞 8바이트 ÷ 2^64 가 이 값 미만이면 남김. 토크나이저·순서·일꾼 수와 무관해 같은 seed 면 모델이 달라도 같은 문서 집합. 제외 규칙을 먼저 적용한 뒤 표집. 학습 과제(derived)는 표집하지 않음. 기본 1.0 = 표집 없음(산출물 바이트 그대로)'
+        },
+    )
+    doc_sample_seed: str = Field(
+        default="mix-sample-1",
+        min_length=1,
+        json_schema_extra={
+            "doc": "문서 표집 seed(doc_sample_share 가 1 미만일 때만 뜻이 있음 — 1.0 이면 산출물에 남지 않음)"
+        },
+    )
     limit: int | None = Field(
         default=None,
         ge=1,

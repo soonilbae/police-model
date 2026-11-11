@@ -130,6 +130,10 @@ def body_and_key(
         p.pop("marks")
     if not params.exclude_surrogate:
         p.pop("exclude_surrogate")
+    if params.doc_sample_share >= 1.0 or command == checks.COUNT:
+        # 표집이 꺼졌으면 두 키 모두 본문에서 뺌 — 기본 실행의 params_hash·resolved_config 가 표집 도입 전과 같음(seed 는 표집이 켜졌을 때만 뜻이 있음)
+        p.pop("doc_sample_share")
+        p.pop("doc_sample_seed")
     for k in CACHE_IGNORE:
         p.pop(k, None)
     body = {
@@ -237,6 +241,8 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     written = 0
     datasets: list[dict[str, Any]] = []
     led_by: dict[str, dict[str, Any]] = {}
+    sampling = params.doc_sample_share < 1.0
+    reasons = R.drop_reasons(sampling)
     sample_in = sample_taken = 0
     kinds: Counter[str] = Counter()
     title_cov: dict[str, dict[str, int]] = {}
@@ -250,7 +256,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             title_cov[x.name] = {"records": st["records"], "with_title": st["with_title"]}
         sample_in += n_all
         sample_taken += len(items)
-        drops = dict.fromkeys(R.DROP_REASONS, 0)
+        drops = dict.fromkeys(reasons, 0)
         for _i, why, _t, _r in items:
             if why:
                 drops[why] += 1
@@ -341,6 +347,9 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
         (w.path / f"{ds['path']}.idx").write_bytes(B.index_bytes(ds["_lengths"]))
         all_rows += ds["_rows"]
     write_jsonl_zst(w.path / "docs.jsonl.zst", all_rows)
+    doc_sample = (
+        {"share": params.doc_sample_share, "seed": params.doc_sample_seed} if sampling else None
+    )
     blend = {
         "format": checks.BLEND_FORMAT,
         "dtype": B.DTYPE,
@@ -355,11 +364,13 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             for ds in datasets
         ],
     }
+    if doc_sample is not None:  # 표집이 꺼진 실행은 칸 자체가 없음(판 5 산출물과 바이트 같음)
+        blend["doc_sample"] = doc_sample
     (w.path / "blend.json").write_text(
         json.dumps(blend, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     M.write_resolved_config(w.path, body=body)
-    dropped = {k: sum(v["dropped"][k] for v in led_by.values()) for k in R.DROP_REASONS}
+    dropped = {k: sum(v["dropped"][k] for v in led_by.values()) for k in reasons}
     sample = None
     if params.limit is not None:
         sample = {"limit": params.limit, "units_in": sample_in, "units_taken": sample_taken}
@@ -396,6 +407,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
             "dropped": dropped,
             "by_input": led_by,
             "tokens": {"out": total},
+            **({"doc_sample": doc_sample} if doc_sample is not None else {}),
         },
         "mix.sample": sample,
         "mix.extrapolated_full": None,

@@ -17,8 +17,27 @@ DROP_REASONS = ("excluded_upstream", "doc_role", "exclude_doc", "blocklist", "re
 CORPUS_DROP_REASONS = DROP_REASONS[:3]
 #: 차단 열쇠의 셈 순서 — 한 기록은 가장 먼저 걸린 열쇠 하나로만 셈(mix.md §13.1-4)
 BLOCK_KIND_ORDER = ("question_answer", "question", "title_answer")
+#: 문서 표집(`doc_sample_share` < 1)으로 뺀 문서의 사유 이름 — 표집이 꺼져 있으면 장부의 닫힌 목록에 없음(기본 산출물 바이트 불변)
+DOC_SAMPLE = "doc_sample"
+DOC_SAMPLE_SEED = "mix-sample-1"
 SAMPLE_PREFIX = "sample:"
 _DATASET = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def drop_reasons(sampling: bool) -> tuple[str, ...]:
+    """cpt 장부 `dropped` 의 닫힌 사유 목록 — 문서 표집이 켜졌을 때만 `doc_sample` 이 더해짐."""
+    return (*DROP_REASONS, DOC_SAMPLE) if sampling else DROP_REASONS
+
+
+def doc_sample_value(seed: str, doc_id: str) -> float:
+    """문서 표집 값 — sha256(f"{seed}:{문서 id}") 앞 8바이트(빅엔디언 정수) ÷ 2^64, [0, 1). 토크나이저·순서·일꾼 수와 무관."""
+    h = hashlib.sha256(f"{seed}:{doc_id}".encode()).digest()
+    return int.from_bytes(h[:8], "big") / 2**64
+
+
+def doc_sampled_out(share: float, seed: str, doc_id: str) -> bool:
+    """표집으로 빼는 문서인가 — 값 < share 면 남김. share ≥ 1 은 표집 없음(값이 1.0 으로 반올림되는 경계도 안전)."""
+    return share < 1.0 and not doc_sample_value(seed, doc_id) < share
 
 
 def allowed_roles(context_to_cpt: bool) -> list[str]:

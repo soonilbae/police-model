@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -53,6 +53,7 @@
 | `context_to_cpt` | bool | 필수 | config `qa.context_to_cpt` | false → `doc_roles_allowed = [corpus]`, true → `[corpus, qa_context]` |
 | `tier_filter` | enum `none`·`by_source_config` | `none` | 도구 기본값 | 구현 값 `none`(§1 뒤로) |
 | `blend_rule` | enum `natural`·`phase_budget` | `natural` | 도구 기본값 | 구현 값 `natural` |
+| `doc_sample_share` · `doc_sample_seed` | float (0, 1] · 문자열 | `1.0` · `"mix-sample-1"` | 도구 기본값(레시피) | 문서 표집(§16) — `cpt` 만, 기본은 표집 없음 |
 | `limit` | int ≥ 1 \| null | null | spine | 공통 §A3 |
 | `log_level` · `num_workers` | | | — | cache_ignore |
 
@@ -360,6 +361,45 @@ cpt precheck 가 blend 의 `bos_prefix_ids`(없으면 `[]`) ≠ 시작 체크포
 
 - **가져온 것(사고 → 검사)**: v1 `train/run.py` 주석의 「base 토크나이저는 문서 머리에 BOS 를 기대한다」 — 결정을 미룬 채 학습하면 BOS 없는 문서로 학습한다는 사고 가능성 → 접두를 blend 에 적고 cpt precheck 가 체크포인트와 대조(조용히 어긋난 채 학습하지 못함).
 - **버린 것**: v1 의 모델 계열별 분기(`harness/model.py` 의 계열 분기 — ckpt.md 가 이미 버림)와 「패킹 규약에서 후속으로 정한다」는 미룸. 접두는 계열 이름이 아니라 토크나이저 파일이 정함.
+
+## 16. 문서 표집 — 후보 모델 비교 학습용(2026-11-11, D2-0425·D2-0426)
+
+**배경**: 사람 결정 — 기반 모델 후보 셋(Gemma 4 12B·Qwen3.5 9B·Qwen3 8B)을 **같은 자료**로 짧게(수억 토큰) 추가 학습해 비교한다. 자료는 경찰·법률 원천의 일부이고, 셋이 **같은 문서 집합**을 봐야 비교가 공정하다. 토큰 수로 줄이면 토크나이저마다 다른 문서가 남으므로 **문서 단위의 결정적 표집**으로 줄인다.
+
+### 16.1 규칙
+
+- 파라미터 `doc_sample_share`(0 초과 1 이하 실수, 기본 1.0 = 표집 없음)·`doc_sample_seed`(비지 않은 문자열, 기본 `"mix-sample-1"`). 둘 다 `cpt` 명령용.
+- 정제 문서(corpus 입력) 하나마다 `v = int.from_bytes(sha256(f"{seed}:{문서 id}")[:8], "big") / 2^64` (빅엔디언, [0, 1)). **`v < share` 면 남기고 아니면 뺀다**(경계값 `v == share` 는 뺌). 문서 id 외 아무것에도 기대지 않음 — 토크나이저·문서 순서·입력 순서·일꾼 수·다른 문서와 무관하므로 **같은 seed·같은 입력이면 모델이 달라도 같은 문서 집합**이고, share 를 키우면 남는 집합이 작은 표집을 포함함(`v` 가 같으므로).
+- **적용 순서**: 표시(marks)·제외 규칙(config 제외 원천·제외 라벨·doc_role·시점 분리 보존 문서)을 **먼저** 적용하고, 그것을 모두 통과한 문서에만 표집을 적용한다. 따라서 제외 사유별 셈은 표집과 무관하게 같고, `doc_sample` 은 「제외 규칙을 통과했으나 표집으로 빠진 문서」만 센다.
+- **학습 과제(derived) 입력은 표집하지 않는다**(문서가 아니라 기록 단위이고, 비교 학습 자료는 정제 문서). 과제를 같이 넣으면 과제는 전부 들어간다 — 비교 학습 단계에는 derived 를 넣지 않는 것을 권한다.
+- `share = 1.0`(기본)은 **표집이 없는 것**: 문서 해시를 계산하지 않고, 산출물·params 본문·derivation key 가 표집 도입 전과 바이트 같다(16.4).
+
+### 16.2 수지(손실 장부) 기록
+
+표집이 켜진 실행(`share < 1`)만 다음이 더해진다. 꺼진 실행은 두 칸 모두 없다(「없음」과 0 을 구분 — 기본 산출물의 모양을 바꾸지 않기 위함).
+
+- `measures.json` `mix.ledger.dropped.doc_sample` = 표집으로 뺀 정제 문서 수(`by_input.<입력>.dropped.doc_sample` 에도 입력별로, 학습 과제 입력은 0). 항등식 `in = out + Σ dropped`(`doc_sample` 포함)가 전체·입력별로 닫힌다.
+- `mix.ledger.doc_sample` = `{share, seed}`(쓴 값), `blend.json` 의 `doc_sample` = 같은 `{share, seed}`.
+- 닫힌 사유 목록: 꺼짐 = `excluded_upstream · doc_role · exclude_doc · blocklist · registered_unit`, 켜짐 = 거기에 `doc_sample` 이 더해짐. postcheck `mix.ledger_closure` 가 이 목록·장부 칸이 파라미터와 같은지 대조하고, 표집 값을 `rules` 를 거치지 않고 해시로 **독립 재계산**해 넣은 문서가 모두 `v < share`·표집으로 뺀 문서가 모두 `v ≥ share` 인지 본다. `binidx.blend_json` 은 blend 의 표집 칸이 파라미터와 같은지 본다.
+- `doc_sample_share`·`doc_sample_seed` 는 cache_ignore 가 **아니다** — 값이 다르면 다른 산출물(키가 갈림). 표집이 꺼지면 두 키는 params 본문에서 빠진다(그래서 share 1.0 이면 seed 를 바꿔도 같은 산출물).
+
+### 16.3 `count` 는 받지 않는다
+
+`count`(토큰 census)에 `doc_sample_share < 1` 을 주면 `param_invalid`(끝 코드 2)로 막는다. 이유: ① census 는 표집 **전** 전체 코퍼스의 토큰 몫을 주는 도구이고, 표집한 집합의 토큰 수는 같은 값을 준 `cpt` 의 `mix.tokens_total`·`blend.json` 이 이미 냄 ② census 의 일꾼·샤드 합산 경로(`census.py`)에 표집을 넣으면 거름 길이 둘로 갈라질 위험(§14.2 「다르게 다시 짓지 않음」)이 있고 census 산출 모양이 바뀜 ③ 몫 정하기는 전체 census 의 `tokens_kept × share` 로 충분(문서 길이가 id 와 무관하게 섞이므로 기대값은 선형, 실제 값은 `cpt` 장부가 준다). 조용히 무시하지 않고 거부하는 것은 레시피가 같은 파라미터를 두 명령에 흘려 보냈을 때 「표집한 줄 알았는데 전체를 센」 오독을 막기 위함이다.
+
+### 16.4 판 올림 없음(근거)
+
+`contract_version` 은 **5 그대로**: 기본값(share 1.0)에서 산출물의 모든 내용 파일(bin·idx·docs·blend·measures·resolved_config)과 params_hash 가 표집 도입 전(커밋 `bb4c16f`)과 바이트 같음을 골든 시험(`tests/test_doc_sample.py::test_default_output_bytes_equal_pre_sampling_golden`, 골든 `tests/fixtures/doc_sample_golden.json`)이 지킨다. 새 파라미터 둘은 기본값에서 본문에 나타나지 않고, 새 장부 칸은 표집이 켜진 실행에만 있다 — BOS 접두(§15.5)처럼 기본 산출물의 모양이 바뀌지 않으므로 「호환으로 이어 쓰면 규칙상 틀린 결과가 재사용」되는 일이 없다. 바뀌는 것은 `logs/measures_meaning.json` 의 `mix.ledger` 뜻 문안뿐(logs 는 산출물 정체성 밖). tool.toml 은 `[parameters]` 두 줄(`exclusive_minimum` 은 pydantic `gt=0` 의 표기 — ckpt 와 같은 키 이름)과 `mix.ledger` 줄 주석만 바뀜.
+
+### 16.5 레시피에서 쓰는 법
+
+비교 학습 단계의 mix 를 세 모델(each_model)에 같은 `doc_sample_share`·`doc_sample_seed` 로 준다 — 문서 집합은 같고 토큰 수만 모델마다 다르다(`mix.tokens_total`). share 는 모델별 전체 census 의 `tokens_kept` 에서 목표 토큰 수로 거꾸로 잡는다. 세 모델의 `blend.json.doc_sample` 과 `docs.jsonl.zst` 의 `(dataset, doc_id)` 목록이 같음을 사람이 확인하는 한 줄 검사가 쓸모 있다(필요하면 별도 게이트).
+
+### 16.6 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **읽은 곳**: `dsm/pipeline/stages/s06_assemble/run.py`(조립 — 문서 단위 표집 없음, 토큰 예산 기준)·`s13_battery/run.py` `_stable_sample`(㉠ 직접 읽음: seed 해시로 `random.Random` 을 만들어 정렬한 id 목록에서 `sample(n)`).
+- **가져온 것**: 「seed 를 문자열로 받아 해시로 결정」「id 정렬 기준이라 실행 순서와 무관」이라는 결정성의 틀.
+- **버린 것**: ① 토큰 예산으로 문서를 자르는 방식(토크나이저마다 다른 집합이 남아 비교가 불공정) ② `_stable_sample` 의 「전체 id 목록에서 n 개 뽑기」 — 뽑히는 문서가 **같이 있는 다른 문서 집합**에 따라 바뀐다(상류 제외가 조금만 달라도 전 집합이 흔들림). 여기서는 문서마다 독립 해시라 한 문서의 운명이 자기 id·seed 로만 정해지고, 개수는 n 이 아니라 비율(`share`)이 정한다.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
