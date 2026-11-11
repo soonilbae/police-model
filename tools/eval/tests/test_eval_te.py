@@ -196,7 +196,7 @@ def test_ev_02_rotation_scoring_by_hand() -> None:
     assert abs(rescore(e, "easy")["e"]["bpb"] - 7.0 / (math.log(2) * 7)) < 1e-12
 
 
-def _sealed_copy(ch, tier: str = "gate_once") -> Path:
+def _sealed_copy(ch, tier: str = "final_aux") -> Path:
     def seal(p: Path) -> None:
         (p / "access.json").write_text(json.dumps({"tier": tier}), encoding="utf-8")
         sj = V.read_json(p / "suite.json")
@@ -210,7 +210,7 @@ def _sealed_copy(ch, tier: str = "gate_once") -> Path:
 
 @pytest.mark.slow
 def test_ev_03_sealed_denied(ch, tmp_path) -> None:
-    """EV-03(VL-08): fixture 로 만든 gate_once suite → 토큰 없이·지어낸 토큰으로 sealed_access_denied(끝 코드 2, manifest 없음)."""
+    """EV-03(VL-08): fixture 로 만든 final_aux suite → 토큰 없이·지어낸 토큰으로 sealed_access_denied(끝 코드 2, manifest 없음)."""
     V.require("eval", "ckpt")
     ch = ch.fork(tmp_path / "neg")  # 음성 대조는 별도 출력 루트에서만
     s = _sealed_copy(ch)
@@ -443,7 +443,7 @@ def test_ev_01_fake_results_bundle_rescore(ch, tmp_path) -> None:
 
 @pytest.mark.slow
 def test_ev_03_fake_sealed(ch, tmp_path) -> None:
-    """EV-03(가짜 엔진판): gate_once suite → 토큰 없이·지어낸 토큰으로 sealed_access_denied(끝 2, manifest 없음).
+    """EV-03(가짜 엔진판): final_aux suite → 토큰 없이·지어낸 토큰으로 sealed_access_denied(끝 2, manifest 없음).
     음성 대조: PMODEL_EVAL_BREAK=skip_access → 결과가 생겨 시험이 잡음."""
     ch = ch.fork(tmp_path / "neg")
     s = _sealed_copy(ch)

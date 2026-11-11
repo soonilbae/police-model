@@ -312,7 +312,7 @@ def test_precheck_without_engine_is_engine_missing(tmp_path):
     if importlib.util.find_spec("torch") is not None:
         pytest.skip("torch 가 있는 환경")
     out = tmp_path / "o"
-    suite = FX.make_suite(out, tier="gate_once")
+    suite = FX.make_suite(out, tier="final_aux")
     init = FX.make_fake_checkpoint(out, line=LINE)
     plan = checks.precheck(_bundle(out, suite, model=init), out)
     assert {f.error for f in plan.failures} == {"engine_missing"}
@@ -374,7 +374,7 @@ def test_evaluate_twice_same_and_sealed_denied(tmp_path):
         st = KF.status(tmp_path / tag / "runs" / "eval")
         cids.append(json.loads((out / st["results"] / "manifest.json").read_text())["content_id"])
         if tag == "a":
-            gate = FX.make_suite(out, tier="gate_once", name="suite-gate")
+            gate = FX.make_suite(out, tier="final_aux", name="suite-gate")
             g = {**b, "outputs": {"results": "res-gate"}, "params": _bundle(out, gate, model=init)}
             r = KF.run_tool("eval", "evaluate", g, out, tmp_path / "a" / "runs" / "gate")
             assert (
