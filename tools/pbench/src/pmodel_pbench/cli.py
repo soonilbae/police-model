@@ -3,7 +3,7 @@
 # ruff: noqa: T201 — 명령 줄 도구: 사람용 줄을 표준 출력에
 """pbench 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-    python -m pmodel_pbench {ids|holdout} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_pbench {ids|holdout|holdout_dev} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]      # 개발: 기존 산출물 단독 재검사
     python -m pmodel_pbench toolspec [--check|--write|--sync-copies]             # 개발: [parameters] 생성·사본 대조
 
@@ -18,6 +18,7 @@ from typing import Any
 
 from . import _frame as F
 from . import checks as C
+from . import devsuite as D
 from . import holdout as H
 from . import norm as N
 from . import study as S
@@ -26,13 +27,21 @@ from . import units as U
 from ._vendor import manifest as M
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, HOLDOUT_CACHE_IGNORE, HoldoutParams, IdsParams, dump
+from .params import (
+    CACHE_IGNORE,
+    HOLDOUT_CACHE_IGNORE,
+    HoldoutDevParams,
+    HoldoutParams,
+    IdsParams,
+    dump,
+)
 
 DEFAULT_NAMES = {
     "id_registry": "id-registry-v0",
     "suite_easy": "suite-easy-v0",
     "suite_main": "suite-main-v0",
     "blocklist": "blocklist-v0",
+    "suite_pool": "suite-pool-v0",
 }
 
 
@@ -52,7 +61,7 @@ def _measures(
     by_from_upstream: bool = False,
 ) -> dict[str, Any]:
     """measures 전부 — 해당 없는 것은 null. 외삽은 고정 몫을 뺀 뒤 비율을 곱한다(판 2)."""
-    m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
+    m: dict[str, Any] = dict.fromkeys(n for n in C.MEASURE_NAMES if n not in C.MEASURE_DEV_ONLY)
     m.update(extra)
     fixed_s = None if fixed_at is None else round(fixed_at - t0, 3)
     m.update(
@@ -360,6 +369,148 @@ def run_holdout(
     return res
 
 
+def dev_build(
+    p: HoldoutDevParams, out: Path, *, consumer_is_sample: bool = True
+) -> tuple[H.Built, dict[str, str], dict[str, list[F.Input]]]:
+    """holdout_dev — 외부 문항만(candidates 없음). 반환은 holdout_build 와 같은 꼴."""
+    reg = F.load_input(
+        out,
+        "registry",
+        p.registry.model_dump(),
+        expect_type="id_registry",
+        consumer_is_sample=consumer_is_sample,
+    )
+    exts = [
+        F.load_input(
+            out,
+            f"external[{i}]",
+            r.model_dump(),
+            expect_type="qa_jsonl",
+            consumer_is_sample=consumer_is_sample,
+        )
+        for i, r in enumerate(p.external)
+    ]
+    t_before, rss_before = H.stamp()
+    erow = [(e.role, list(F.iter_shards(e.dir / "records"))) for e in exts]
+    pool: dict[str, str] = {}
+    for _, rows in erow:
+        for r in rows:
+            it, _why = H.external_item(r)
+            if it is not None:
+                pool[it["id"]] = it["answer"]["text"]
+    reg_units = list(F.iter_shards(reg.dir / "units"))
+    t_after, rss_after = H.stamp()
+    is_sample = any(M.is_sample_artifact(e.manifest, e.dir) for e in exts)
+    meta = [{"role": "registry", "content_id": reg.content_id}] + [
+        {"role": "external", "content_id": e.content_id} for e in exts
+    ]
+    built = D.build(erow, reg_units, p, inputs_are_sample=is_sample, inputs_meta=meta)
+    if is_sample:
+        built.fixed_at, built.fixed_rss_mb = t_before, rss_before
+    else:
+        built.fixed_at, built.fixed_rss_mb = t_after, rss_after
+    return built, pool, {"registry": [reg], "external": exts}
+
+
+def run_holdout_dev(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    p = HoldoutDevParams.model_validate(raw)
+    built, pool, ins = dev_build(p, out, consumer_is_sample=p.limit is not None)
+    parents = [{"role": "external", "content_id": e.content_id} for e in ins["external"]] + [
+        {"role": "registry", "content_id": ins["registry"][0].content_id}
+    ]
+    rights = F.rights_min([x.manifest for x in ins["external"]])
+    params = p.model_dump(mode="json")
+    n_items = sum(len(v) for v in built.suites.values())
+    n_title = C.n_titled(built.suites)
+    measures = _measures(
+        t0,
+        {**built.measures, "pbench.ledger": built.ledger},
+        built.sample,
+        ins["registry"] + ins["external"],
+        "후보 묶음",
+        fixed_at=built.fixed_at,
+        fixed_rss_mb=built.fixed_rss_mb,
+        by_from_upstream=True,
+    )
+    outcomes = []
+    for role, key in (("suite_main", "main"), ("suite_pool", "pool")):
+
+        def write(d: Path, key: str = key) -> None:
+            F.write_sharded(d / "items", built.suites[key])
+            F.write_json(d / "access.json", {"tier": "main"})
+            F.write_json(d / "suite.json", built.suite_json[key])
+
+        def post(d: Path, role: str = role) -> list[F.Finding]:
+            return C.post_dev_suite(d, out, role, built, p, pool)
+
+        body = F.resolved_body(
+            role=role, command="holdout_dev", params=params, cache_ignore=HOLDOUT_CACHE_IGNORE
+        )
+        outcomes.append(
+            F.Outcome(role, "eval_suite", _name(bundle, role), body, parents, rights, write, post)
+        )
+
+    def write_bl(d: Path) -> None:
+        F.write_sharded(d / "ids", built.ids)
+        F.write_sharded(d / "derived", built.derived)
+        F.write_json(
+            d / "blocklist.json",
+            {
+                "norm_version": N.NORM_VERSION,
+                "key_rule": N.KEY_RULE
+                + (
+                    N.TITLE_KEY_RULE
+                    if any(r["kind"] == "title_answer" for r in built.derived)
+                    else ""
+                ),
+                "layers": {"ids": len(built.ids), "derived": len(built.derived)},
+                "inputs": built.suite_json["main"]["inputs"],
+            },
+        )
+
+    body = F.resolved_body(
+        role="blocklist", command="holdout_dev", params=params, cache_ignore=HOLDOUT_CACHE_IGNORE
+    )
+    outcomes.append(
+        F.Outcome(
+            "blocklist",
+            "blocklist",
+            _name(bundle, "blocklist"),
+            body,
+            parents,
+            rights,
+            write_bl,
+            lambda d: C.post_blocklist(d, out, n_items, len(built.ids), n_title),
+        )
+    )
+    hits = {}
+    for oc in outcomes:
+        oc.key = F.derivation_key(oc.body, parents)
+        hits[oc.role] = F.cached(out, oc.key, oc.name)
+    if all(h is not None for h in hits.values()):
+        return {
+            **{r: h.relative_to(out).as_posix() for r, h in hits.items() if h is not None},
+            "cached": dict.fromkeys(hits, True),
+        }
+    res: dict[str, Any] = {"cached": {}}
+    for oc in outcomes:
+        final = F.commit(
+            out,
+            oc,
+            measures=measures,
+            meaning=MEASURES_MEANING,
+            argv=argv,
+            bundle=bundle,
+            command="holdout_dev",
+            ignored=_ignored(raw),
+        )
+        res[oc.role] = final.relative_to(out).as_posix()
+        res["cached"][oc.role] = False
+    return res
+
+
 def _dev_postcheck(args: list[str]) -> int:
     import argparse  # noqa: PLC0415
 
@@ -402,7 +553,7 @@ def _precheck_with_name(argv: list[str] | None) -> Any:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"ids": run_ids, "holdout": run_holdout},
+        commands={"ids": run_ids, "holdout": run_holdout, "holdout_dev": run_holdout_dev},
         precheck=_precheck_with_name(argv),
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},

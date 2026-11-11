@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 REGROUP_KEYS = ("doc_id", "case_key", "context_hash", "question_near_dup")
@@ -57,6 +57,20 @@ HOLDOUT_KEYS = (
     "limit",
     "log_level",
 )
+#: holdout_dev(기준점용 개발 묶음 — pbench.md §19): 외부 문항만 받고 tier 는 main 하나, 예시 풀을 따로 낸다
+DEV_KEYS = (
+    "registry",
+    "external",
+    "external_dev",
+    "exam_split",
+    "final_heldout_sources",
+    "position",
+    "seed",
+    "limit",
+    "log_level",
+)
+#: 명령 → 받는 키(명령 사이 키 혼동을 param_invalid 로 막는 데 씀)
+COMMAND_KEYS = {"ids": IDS_KEYS, "holdout": HOLDOUT_KEYS, "holdout_dev": DEV_KEYS}
 
 
 def _doc(text: str, **extra: object) -> dict[str, object]:
@@ -95,6 +109,23 @@ class ItemSampling(BaseModel):
     police_ministries: list[str]
 
 
+class ExternalDev(BaseModel):
+    """holdout_dev: 외부 문항 task 의 세분 기준(원천이 적어 둔 필드 이름)과 예시 풀 크기(pbench.md §19.2·§19.3)."""
+
+    model_config = _STRICT
+    task_by: str = Field(min_length=1)
+    pool_per_task: int | None = Field(default=None, ge=0)
+
+
+class ExamSplit(BaseModel):
+    """holdout_dev: 기출 분할 수(config holdout.polqa_split 그대로 — 도구는 gate·tune 만 읽고 reserve 는 읽지 않는다, §19.4)."""
+
+    model_config = _STRICT
+    tune: int = Field(ge=0)
+    gate: int = Field(ge=0)
+    reserve: int | None = Field(default=None, ge=0)
+
+
 D_TEXT = _doc(
     "ids: 입력 text_jsonl 참조 목록 [{ref, content_id, path}] — spine 이 레시피 consumes.text(목록, S2)를 해석해 넣음. 판 3: text·qa 가운데 하나 이상(precheck)"
 )
@@ -126,7 +157,7 @@ D_EVAL_USE = _doc(
     "ids: 쓰임이 평가 전용인 학습 허용 원천 이름 목록 — config qa.trustbench_exception.sources(ingest 설정 — 사람 결정 D2-0095 의 정본 한 곳). qa_domain 원천이 여기 들면 기록 전부 사유 eval_use. 목록의 원천은 qa_domain 입력에 있어야 함. 기본 [](params 해시에서 빠짐)"
 )
 D_FINAL = _doc(
-    "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3"
+    "ids: 최종 보존 후보 원천 이름 목록 — qa 입력 원천이 여기 들면 단위 사유 final_reserve, 아니면 eval_source. config holdout.final_heldout_sources. 목록의 원천은 qa 입력에 있어야 함(precheck inputs.final_sources_wired). 계약 판 3. holdout_dev: 이 원천(또는 보존 ID 목록이 final_reserve 로 적은 기록)이 external 입력에 있으면 거부(precheck inputs.dev_no_final_sources, pbench.md §19.4 ①)"
 )
 D_SPLIT = _doc(
     "ids: 시점 분리 기준 달 YYYY-MM(그 달 1일 이후 선고 판례를 문서째 보존) — config holdout.recent_precedent_after. text 입력이 있으면 필수(판 3)"
@@ -142,20 +173,30 @@ D_REGROUP = _doc(
     "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 qa 입력이 있을 때 뜻이 있음(판 3 — 같은 원천 안 같은 group_id + 원천 사이 정규화 질문·보기 일치; case_key·context_hash 는 기록에 해당 없어 pbench.qa_units.keys_not_applied). ids 명령 필수",
     implemented=list(REGROUP_IMPLEMENTED),
 )
-D_SEED = _doc("항목 표집·tier 나누기 시드(도구 기본값 0 — 보존 집합을 바꾸는 손잡이)")
+D_SEED = _doc(
+    "항목 표집·tier 나누기 시드(도구 기본값 0 — 보존 집합을 바꾸는 손잡이). holdout_dev: 예시 풀·기출 분할의 해시 시드"
+)
 D_LIMIT = _doc(
-    "표본 실행 — ids: 입력마다 단위 해시 순 앞 N 단위 + 보존 바닥, holdout: 입력이 표본이면 전부(공통 §A3)"
+    "표본 실행 — ids: 입력마다 단위 해시 순 앞 N 단위 + 보존 바닥, holdout·holdout_dev: 입력이 표본이면 전부(공통 §A3)"
 )
 D_LOG = _doc("로그 수준(cache_ignore)")
 D_CAND = _doc("holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수")
-D_REG = _doc("holdout: 보존 ID id_registry 참조(제어 parent). holdout 명령 필수")
+D_REG = _doc(
+    "holdout: 보존 ID id_registry 참조(제어 parent). holdout·holdout_dev 명령 필수. holdout_dev 는 평가용 목록(id-registry-eval-v0)을 받아 입력 기록마다 record 단위가 있는지 봄(precheck inputs.external_registered)"
+)
 D_EXT = _doc(
-    "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래)"
+    "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부)"
 )
 D_TIERS = _doc("holdout: 만들 tier — 판 1 구현은 easy·main", implemented=list(TIERS_IMPLEMENTED))
 D_EASY = _doc("holdout: 묶음을 easy 로 보낼 몫(sha256 첫 바이트 < 256 × 값)")
+D_EXTDEV = _doc(
+    "holdout_dev: {task_by, pool_per_task} — config holdout.dev_suites.<원천 키>(pbench.md §19.2·§19.3). task_by = 기록 metadata.src 의 필드 이름(문항 task = external:<원천>:<그 필드 값>, 필드가 비면 거부 — 조용히 묶지 않음), pool_per_task = 과제마다 예시 풀로 뗄 묶음 수(null = 풀을 이 방식으로 만들지 않음; exam_split 과 함께 줄 수 없음). holdout_dev 명령 필수"
+)
+D_EXAM = _doc(
+    "holdout_dev: 기출 분할 수 {tune, gate, reserve?} — config holdout.polqa_split 그대로(reserve 는 읽지 않음). 있으면 gate(봉인 후보)를 먼저 정해 산출에 싣지 않고 id 목록·sha256 만 measure 로 고정, tune 은 suite_main·나머지는 suite_pool(pbench.md §19.4). 해시 시드 = seed. 없으면 이 분할을 하지 않음"
+)
 D_POS = _doc(
-    "holdout: 정답 위치 처리 — config bench.mcq_position. holdout 명령 필수",
+    "holdout: 정답 위치 처리 — config bench.mcq_position. holdout·holdout_dev 명령 필수",
     implemented=list(POSITIONS_IMPLEMENTED),
 )
 
@@ -209,8 +250,33 @@ class HoldoutParams(BaseModel):
     )
 
 
+class HoldoutDevParams(BaseModel):
+    """holdout_dev — 기준점용 개발 묶음(pbench.md §19). 외부 문항만 받는다(candidates 없음 — holdout 은 그대로 후보 ≥ 1)."""
+
+    model_config = _STRICT
+    external: list[ArtRef] = Field(min_length=1, json_schema_extra=D_EXT)
+    registry: ArtRef = Field(json_schema_extra=D_REG)
+    external_dev: ExternalDev = Field(json_schema_extra=D_EXTDEV)
+    exam_split: ExamSplit | None = Field(default=None, json_schema_extra=D_EXAM)
+    final_heldout_sources: list[str] = Field(default=[], json_schema_extra=D_FINAL)
+    position: Literal["balanced_cyclic", "random_once", "pride"] = Field(json_schema_extra=D_POS)
+    seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=D_LOG
+    )
+
+    @model_validator(mode="after")
+    def _one_pool_rule(self) -> HoldoutDevParams:
+        if self.exam_split is not None and self.external_dev.pool_per_task is not None:
+            raise ValueError(
+                "exam_split 과 external_dev.pool_per_task 는 함께 줄 수 없습니다 — 예시 풀은 기출 분할의 나머지(exam_split)이거나 과제마다 뗀 묶음(pool_per_task) 둘 중 하나입니다(pbench.md §19.3·§19.4)"
+            )
+        return self
+
+
 class PbenchParams(BaseModel):
-    """두 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
+    """세 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
 
     model_config = _STRICT
     text: list[ArtRef] | None = Field(default=None, json_schema_extra=D_TEXT)
@@ -239,6 +305,8 @@ class PbenchParams(BaseModel):
     candidates: list[ArtRef] | None = Field(default=None, json_schema_extra=D_CAND)
     registry: ArtRef | None = Field(default=None, json_schema_extra=D_REG)
     external: list[ArtRef] = Field(default=[], json_schema_extra=D_EXT)
+    external_dev: ExternalDev | None = Field(default=None, json_schema_extra=D_EXTDEV)
+    exam_split: ExamSplit | None = Field(default=None, json_schema_extra=D_EXAM)
     tiers: list[Literal["easy", "main", "final_aux", "final_heldout"]] = Field(
         default=["easy", "main"], json_schema_extra=D_TIERS
     )
@@ -281,7 +349,11 @@ def dump(p: BaseModel) -> dict[str, object]:
     return d
 
 
-MODELS: dict[str, type[BaseModel]] = {"ids": IdsParams, "holdout": HoldoutParams}
+MODELS: dict[str, type[BaseModel]] = {
+    "ids": IdsParams,
+    "holdout": HoldoutParams,
+    "holdout_dev": HoldoutDevParams,
+}
 #: 없어진·바뀐 키(spine outdated 규칙과 같은 꼴 — 키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}
 CACHE_IGNORE = (

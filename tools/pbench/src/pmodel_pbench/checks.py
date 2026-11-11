@@ -7,6 +7,7 @@ precheck 항목 이름 = tool.toml [precheck].items, postcheck 이름 = [[produc
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import _frame as F
+from . import devsuite as D
 from . import holdout as H
 from . import study as S
 from . import typechecks as T
@@ -23,13 +25,13 @@ from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
 from .params import (
     CACHE_IGNORE,
-    HOLDOUT_KEYS,
-    IDS_KEYS,
+    COMMAND_KEYS,
     MODELS,
     OUTDATED,
     POLICIES_IMPLEMENTED,
     POSITIONS_IMPLEMENTED,
     TIERS_IMPLEMENTED,
+    HoldoutDevParams,
     HoldoutParams,
     IdsParams,
     dump,
@@ -40,9 +42,22 @@ MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 MEASURE_SINCE = {"pbench.prior_groups_merged": 4}
 
 
+#: holdout_dev 에서만 값이 있는 measure — 다른 명령의 옛 산출물(이 이름이 생기기 전 같은 계약 판)은 이 이름이 없어도 통과해야 한다
+MEASURE_DEV_ONLY = ("pbench.dev",)
+
+
 def measure_names_for(contract_version: int | None) -> list[str]:
     cv = CONTRACT_VERSION if contract_version is None else contract_version
-    return [n for n in MEASURE_NAMES if MEASURE_SINCE.get(n, 0) <= cv]
+    return [n for n in MEASURE_NAMES if MEASURE_SINCE.get(n, 0) <= cv and n not in MEASURE_DEV_ONLY]
+
+
+def holdout_measure_names(d: Path) -> list[str]:
+    """holdout·holdout_dev 산출의 필수 measure 이름 — pbench.dev 는 holdout_dev 의 산출만 요구(resolved_config 의 command 로 가름)."""
+    try:
+        cmd = M.read_resolved_config(Path(d) / M.RESOLVED_CONFIG_NAME)["body"].get("command")
+    except (OSError, M.ManifestError):
+        cmd = None
+    return [n for n in MEASURE_NAMES if cmd == "holdout_dev" or n not in MEASURE_DEV_ONLY]
 
 
 TEXT_TYPE = "text_jsonl"
@@ -120,16 +135,16 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
     f: list[F.Finding] = []
     for k in sorted(set(raw) & set(OUTDATED)):
         f.append(F.Finding("params.outdated", "param_invalid", f"없어진 키 {k!r}: {OUTDATED[k]}"))
-    other = set(HOLDOUT_KEYS if command == "ids" else IDS_KEYS) - set(
-        IDS_KEYS if command == "ids" else HOLDOUT_KEYS
-    )
-    wrong = sorted(k for k in raw if k in other)
+    mine = set(COMMAND_KEYS[command])
+    others = {c: set(ks) for c, ks in COMMAND_KEYS.items() if c != command}
+    wrong = sorted(k for k in raw if k not in mine and any(k in ks for ks in others.values()))
     if wrong:
+        owners = sorted({c for k in wrong for c, ks in others.items() if k in ks})
         f.append(
             F.Finding(
                 "params.schema",
                 "param_invalid",
-                f"{command} 명령은 {wrong} 를 받지 않습니다(그 키는 {'holdout' if command == 'ids' else 'ids'} 명령의 것)",
+                f"{command} 명령은 {wrong} 를 받지 않습니다(그 키는 {'·'.join(owners)} 명령의 것)",
             )
         )
         return None, f
@@ -169,7 +184,7 @@ def implemented(command: str, p: Any) -> list[F.Finding]:
                     f"position = {p.position} 은 이 판에서 구현되지 않았습니다(구현된 값: {', '.join(POSITIONS_IMPLEMENTED)})",
                 )
             )
-        bad = [t for t in p.tiers if t not in TIERS_IMPLEMENTED]
+        bad = [t for t in getattr(p, "tiers", []) if t not in TIERS_IMPLEMENTED]
         if bad:
             f.append(
                 F.Finding(
@@ -202,6 +217,9 @@ def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, li
             refs += [("registry_prior", "registry_prior", p.registry_prior, "id_registry")]
         if p.registry_eval is not None:
             refs += [("registry_eval", "registry_eval", p.registry_eval, "id_registry")]
+    elif command == "holdout_dev":
+        refs = [("registry", "registry", p.registry, "id_registry")]
+        refs += [("external", f"external[{i}]", r, "qa_jsonl") for i, r in enumerate(p.external)]
     else:
         refs = [
             ("candidates", f"candidates[{i}]", r, "bench_candidates")
@@ -219,6 +237,81 @@ def _inputs(command: str, p: Any, out: Path, f: list[F.Finding]) -> dict[str, li
         except F.Fail as e:
             f.extend(e.findings)
     return res
+
+
+def dev_prechecks(p: HoldoutDevParams, ins: dict[str, list[F.Input]]) -> list[F.Finding]:
+    """holdout_dev(pbench.md §19.5) — inputs.registry_version · inputs.external_kind · rights.evaluate_allowed · inputs.external_registered ·
+    inputs.dev_no_final_sources · params.dev_fields · params.exam_split_feasible."""
+    f: list[F.Finding] = []
+    reg = ins["registry"][0]
+    try:
+        hdr = F.read_json(reg.dir / "registry.json")
+    except (OSError, ValueError):
+        hdr = {}
+    if hdr.get("version") != U.REGISTRY_VERSION:
+        f.append(
+            F.Finding(
+                "inputs.registry_version",
+                "input_invalid",
+                f"registry 판이 {hdr.get('version')!r} 입니다 — 이 판은 {U.REGISTRY_VERSION} 만 받습니다",
+            )
+        )
+    rec_units: dict[str, dict[str, Any]] = {
+        u["doc_id"]: u for u in F.iter_shards(reg.dir / "units") if u.get("kind") == "record"
+    }
+    final = set(p.final_heldout_sources)
+    n_eligible, any_sample = 0, False
+    for e in ins["external"]:
+        why = F.rights_action_problem(e, "evaluate")
+        if why:
+            f.append(F.Finding("inputs.external_kind", "rights_action_denied", why))
+            f.append(F.Finding("rights.evaluate_allowed", "rights_action_denied", why))
+        any_sample = any_sample or M.is_sample_artifact(e.manifest, e.dir)
+        recs = list(F.iter_shards(e.dir / "records"))
+        lost = [r.get("id") for r in recs if r.get("id") not in rec_units]
+        if lost:
+            f.append(
+                F.Finding(
+                    "inputs.external_registered",
+                    "input_invalid",
+                    f"{e.role}({e.ref}) 의 기록 {len(lost)} 개가 보존 ID 목록 {reg.ref} 에 record 단위로 없습니다(예 {lost[:3]}) — 목록에 고정되지 않은 문항은 개발 묶음이 되지 않습니다. 평가용 목록(id-registry-eval-v0)을 이 입력으로 다시 만들어 받습니다",
+                )
+            )
+        sealed_src = sorted({str(r.get("source")) for r in recs if r.get("source") in final})
+        sealed_unit = [
+            r.get("id")
+            for r in recs
+            if (rec_units.get(r.get("id")) or {}).get("reason") == "final_reserve"
+        ]
+        if sealed_src or sealed_unit:
+            f.append(
+                F.Finding(
+                    "inputs.dev_no_final_sources",
+                    "input_invalid",
+                    f"{e.role}({e.ref}) 에 최종 보존 후보가 들어 있습니다(원천 {sealed_src}, 보존 ID 목록이 final_reserve 로 적은 기록 {len(sealed_unit)} 개) — 최종 보존 원천은 개발 묶음의 입력이 되지 못합니다(pbench.md §19.4 ①)",
+                )
+            )
+        bad = [m for r in recs for m in D.record_problems(r, p)]
+        if bad:
+            f.append(
+                F.Finding(
+                    "params.dev_fields",
+                    "input_invalid",
+                    f"{e.role}({e.ref}): {len(bad)} 건 — {'; '.join(bad[:3])}",
+                )
+            )
+        n_eligible += sum(1 for r in recs if H.external_item(r)[0] is not None)
+    if p.exam_split is not None and p.limit is None and not any_sample:
+        need = p.exam_split.gate + p.exam_split.tune
+        if n_eligible < need:
+            f.append(
+                F.Finding(
+                    "params.exam_split_feasible",
+                    "input_invalid",
+                    f"적격 문항 {n_eligible} 개가 gate {p.exam_split.gate} + tune {p.exam_split.tune} 보다 적어 분할 수에 닿지 못합니다(config holdout.polqa_split 또는 입력을 확인)",
+                )
+            )
+    return f
 
 
 def precheck(
@@ -485,7 +578,7 @@ def precheck(
                     f"원천 사이 단위 열쇠 값이 겹칩니다 {sorted(clash)[:5]} — 묶음 이름(group:<열쇠>)이 섞이므로 받지 않습니다(§3.3)",
                 )
             )
-    else:
+    elif command == "holdout":
         reg = ins["registry"][0]
         try:
             hdr = F.read_json(reg.dir / "registry.json")
@@ -533,6 +626,8 @@ def precheck(
             why = F.rights_action_problem(c, "evaluate")
             if why:
                 f.append(F.Finding("rights.evaluate_allowed", "rights_action_denied", why))
+    else:
+        f += dev_prechecks(p, ins)
     for why in F.revoked_problems(Path(out), [x.content_id for x in allin]):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
     why = F.output_writable_problem(Path(out))
@@ -740,7 +835,7 @@ def post_suite(
         f.append(F.Finding("pbench.ledger_closure", "postcheck_failed", x))
     for x in F.no_absolute_paths_problems(d, out):
         f.append(F.Finding("pbench.no_absolute_paths", "postcheck_failed", x))
-    return f + F.common_postcheck(d, MEASURE_NAMES)
+    return f + F.common_postcheck(d, holdout_measure_names(d))
 
 
 def n_titled(suites: dict[str, list[dict[str, Any]]]) -> int:
@@ -771,7 +866,223 @@ def post_blocklist(
         )
     for x in F.no_absolute_paths_problems(d, out):
         f.append(F.Finding("pbench.no_absolute_paths", "postcheck_failed", x))
-    return f + F.common_postcheck(d, MEASURE_NAMES)
+    return f + F.common_postcheck(d, holdout_measure_names(d))
+
+
+def _dev_items(p: HoldoutDevParams, out: Path) -> list[dict[str, Any]]:
+    """입력에서 개발 문항을 처음부터 다시 읽는다(표본 규칙까지 — 쓰기 전 postcheck 와 단독 재검사가 같은 값을 봄)."""
+    exts = [
+        F.load_input(
+            out, f"external[{i}]", r.model_dump(), expect_type=QA_TYPE, consumer_is_sample=True
+        )
+        for i, r in enumerate(p.external)
+    ]
+    erow = [(e.role, list(F.iter_shards(e.dir / "records"))) for e in exts]
+    items, _drops, _n = D.load_items(erow, p)
+    if p.limit is not None:
+        items, _s = D.take_sample(
+            items, p.limit, any(M.is_sample_artifact(e.manifest, e.dir) for e in exts)
+        )
+    return items
+
+
+def indep_split(items: list[dict[str, Any]], p: HoldoutDevParams) -> dict[str, set[str]]:
+    """배정을 계약 문안(§19.3·§19.4)에서 **따로** 다시 셈 — devsuite 의 묶음(UF)·몫 나눔·고르기 함수를 부르지 않는다(같은 결함이 두 번 나지 않게).
+    반환 = {"gate"|"main"|"pool": 문항 id 집합}."""
+    from fractions import Fraction  # noqa: PLC0415
+
+    keyed: dict[tuple[str, str, str], list[str]] = {}
+    for it in items:
+        keyed.setdefault(("g", str(it["source"]), it["group_id"]), []).append(it["id"])
+        if it["_qkey"] is not None:
+            keyed.setdefault(("q", str(it["source"]), it["_qkey"]), []).append(it["id"])
+    adj: dict[str, set[str]] = {it["id"]: set() for it in items}
+    for ids in keyed.values():
+        for a in ids:
+            adj[a].update(ids)
+    comps: dict[str, set[str]] = {}
+    done: set[str] = set()
+    for start in sorted(adj):
+        if start in done:
+            continue
+        seen, stack = {start}, [start]
+        while stack:
+            x = stack.pop()
+            for y in adj[x] - seen:
+                seen.add(y)
+                stack.append(y)
+        done |= seen
+        comps["group:" + min(seen)] = seen
+    task = {it["id"]: it["task"] for it in items}
+    out: dict[str, set[str]] = {"gate": set(), "main": set(), "pool": set()}
+    if p.exam_split is not None:
+        year = {it["id"]: it["_year"] for it in items}
+        cyear = {c: min(year[i] for i in ids) for c, ids in comps.items()}
+        n_year: Counter[int] = Counter()
+        for c, ids in comps.items():
+            n_year[cyear[c]] += len(ids)
+        total = sum(n_year.values())
+        want = min(p.exam_split.gate, total)
+        exact = {y: Fraction(want * n, total) for y, n in n_year.items()}
+        quota = {y: e.numerator // e.denominator for y, e in exact.items()}
+        order = sorted(exact, key=lambda y: (-(exact[y] - quota[y]), y))
+        for y in order[: want - sum(quota.values())]:
+            quota[y] += 1
+
+        def ranked(cs: list[str]) -> list[str]:
+            return sorted(
+                cs,
+                key=lambda c: (hashlib.sha256(f"exam-split:{p.seed}:{c}".encode()).hexdigest(), c),
+            )
+
+        gate_c: set[str] = set()
+        for y in sorted(n_year):
+            got = 0
+            for c in ranked([c for c in comps if cyear[c] == y]):
+                if got >= quota[y]:
+                    break
+                gate_c.add(c)
+                got += len(comps[c])
+        got = 0
+        tune_c: set[str] = set()
+        for c in ranked([c for c in comps if c not in gate_c]):
+            if got >= p.exam_split.tune:
+                break
+            tune_c.add(c)
+            got += len(comps[c])
+        for c, ids in comps.items():
+            out["gate" if c in gate_c else "main" if c in tune_c else "pool"] |= ids
+        return out
+    pool_c: set[str] = set()
+    n = p.external_dev.pool_per_task
+    if n is not None:
+        tasks: dict[str, set[str]] = {}
+        for c, ids in comps.items():
+            for i in ids:
+                tasks.setdefault(task[i], set()).add(c)
+        for t, cs in tasks.items():
+            rk = sorted(
+                cs, key=lambda c: (hashlib.sha256(f"pool:{p.seed}:{t}:{c}".encode()).hexdigest(), c)
+            )
+            pool_c |= set(rk[: min(n, len(cs) // 2)])
+    for c, ids in comps.items():
+        out["pool" if c in pool_c else "main"] |= ids
+    return out
+
+
+def post_dev_suite(
+    d: Path, out: Path, role: str, built: H.Built, p: HoldoutDevParams, pool_ids: dict[str, str]
+) -> list[F.Finding]:
+    """holdout_dev 의 시험·풀 묶음(suite_main·suite_pool) — types eval_suite checks + 아래 이 도구의 검사."""
+    f = _named(T.check("eval_suite", d, out=out))
+    rows = list(F.iter_shards(Path(d) / "items"))
+    mine = {r["id"] for r in rows}
+    key = "main" if role == "suite_main" else "pool"
+    tier = (
+        F.read_json(Path(d) / "access.json") if (Path(d) / "access.json").is_file() else {}
+    ).get("tier")
+    if tier != "main" or any(
+        not str(r.get("task")).startswith(H.EXTERNAL_TASK_PREFIX) for r in rows
+    ):
+        f.append(
+            F.Finding(
+                "pbench.tier_split_recheck",
+                "postcheck_failed",
+                f"개발 묶음은 외부 문항만이고 tier 는 main 이어야 합니다(access tier {tier!r})",
+            )
+        )
+    for r in rows:
+        if pool_ids.get(r["id"]) != (r.get("answer") or {}).get("text"):
+            f.append(
+                F.Finding(
+                    "pbench.items_from_candidates",
+                    "postcheck_failed",
+                    f"{r['id']}: 외부 문항에 없거나 정답이 다름",
+                )
+            )
+            break
+    other = built.suites["pool" if key == "main" else "main"]
+    o_ids, o_groups = {x["id"] for x in other}, {x["group_id"] for x in other}
+    clash = [r["id"] for r in rows if r["id"] in o_ids or r.get("group_id") in o_groups]
+    if clash:
+        f.append(
+            F.Finding(
+                "pbench.pool_disjoint",
+                "postcheck_failed",
+                f"시험 묶음과 풀 묶음이 문항 id 또는 group_id 로 겹칩니다 {len(clash)} 개(예 {clash[:3]})",
+            )
+        )
+    meas = F.read_json(Path(d) / M.MEASURES_NAME)
+    dev = meas.get("pbench.dev")
+    if not isinstance(dev, dict):
+        f.append(
+            F.Finding(
+                "artifact.measures_present", "postcheck_failed", "pbench.dev 가 객체가 아닙니다"
+            )
+        )
+        dev = {}
+    want = indep_split(_dev_items(p, out), p)
+    if mine != want[key]:
+        f.append(
+            F.Finding(
+                "pbench.exam_split_recheck",
+                "postcheck_failed",
+                f"입력에서 다시 셈한 {key} 문항 {len(want[key])} 개와 산출 {len(mine)} 개가 다릅니다(산출만 {sorted(mine - want[key])[:3]}, 셈만 {sorted(want[key] - mine)[:3]})",
+            )
+        )
+    if p.exam_split is not None:
+        ex = dev.get("exam_split") or {}
+        gids = ex.get("gate_ids")
+        if not isinstance(gids, list) or set(gids) != want["gate"] or len(gids) != len(set(gids)):
+            f.append(
+                F.Finding(
+                    "pbench.exam_split_recheck",
+                    "postcheck_failed",
+                    f"measure 의 gate 문항 id 목록이 다시 셈한 gate({len(want['gate'])} 개)와 다릅니다",
+                )
+            )
+        elif ex.get("gate_ids_sha256") != D.ids_sha256(gids) or (
+            (F.read_json(Path(d) / "suite.json").get("dev") or {}).get("gate_ids_sha256")
+            != D.ids_sha256(gids)
+        ):
+            f.append(
+                F.Finding(
+                    "pbench.exam_split_recheck",
+                    "postcheck_failed",
+                    "gate id 목록의 sha256 이 목록과 맞지 않습니다",
+                )
+            )
+        if want["gate"] & mine:
+            f.append(
+                F.Finding(
+                    "pbench.exam_split_recheck",
+                    "postcheck_failed",
+                    f"봉인 후보(gate) 문항 {len(want['gate'] & mine)} 개가 이 산출에 실렸습니다",
+                )
+            )
+        if isinstance(gids, list) and len(gids) < min(
+            p.exam_split.gate, len(want["gate"] | want["main"] | want["pool"])
+        ):
+            f.append(
+                F.Finding(
+                    "pbench.exam_split_recheck",
+                    "postcheck_failed",
+                    f"gate 합계 {len(gids)} 가 요구 몫보다 작습니다",
+                )
+            )
+    elif dev.get("exam_split") is not None:
+        f.append(
+            F.Finding(
+                "pbench.exam_split_recheck",
+                "postcheck_failed",
+                "exam_split 파라미터가 없는데 measure 에 분할이 있습니다",
+            )
+        )
+    for x in F.ledger_closure_problems(meas.get("pbench.ledger")):
+        f.append(F.Finding("pbench.ledger_closure", "postcheck_failed", x))
+    for x in F.no_absolute_paths_problems(d, out):
+        f.append(F.Finding("pbench.no_absolute_paths", "postcheck_failed", x))
+    return f + F.common_postcheck(d, holdout_measure_names(d))
 
 
 def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]:
@@ -800,6 +1111,25 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
             + ([li("registry_eval", p.registry_eval, "id_registry")] if p.registry_eval else [])
         )
         return post_ids(d, out, ins, p, contract_version=m.get("contract_version"))
+    if body.get("command") == "holdout_dev":
+        from .cli import dev_build  # noqa: PLC0415 — 순환 import 를 피함
+
+        dp = HoldoutDevParams.model_validate(body["params"])
+        dbuilt, dpool, _dins = dev_build(dp, out)
+        if m["type"] == "eval_suite":
+            role = (
+                "suite_pool"
+                if F.read_json(d / "suite.json").get("dev", {}).get("role") == "pool"
+                else "suite_main"
+            )
+            return post_dev_suite(d, out, role, dbuilt, dp, dpool)
+        return post_blocklist(
+            d,
+            out,
+            sum(len(v) for v in dbuilt.suites.values()),
+            len(dbuilt.ids),
+            n_titled(dbuilt.suites),
+        )
     p = HoldoutParams.model_validate(body["params"])
     from .cli import holdout_build  # noqa: PLC0415 — 순환 import 를 피함
 

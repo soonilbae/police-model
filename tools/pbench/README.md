@@ -1,10 +1,11 @@
-# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`)
+# pbench — 보존 ID 선고정(`ids`)·평가 묶음과 차단목록(`holdout`)·기준점용 개발 묶음(`holdout_dev`)
 
 계약: [docs/tools/pbench.md](../../docs/tools/pbench.md)(지금 계약 판은 [`tool.toml`](tool.toml) 의 `contract_version` 이 정본), 공통 규약 [docs/design/vertical-slice.md](../../docs/design/vertical-slice.md).
 
 ```
 python -m pmodel_pbench ids     --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_pbench holdout --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_pbench holdout_dev --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 외부 문항만 — 시험 묶음 suite_main + 예시 풀 suite_pool + 차단목록(쓰지 않음), pbench.md §19
 python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]   # 기존 산출물 단독 재검사
 python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copies 직후 `uv run --offline ruff format tools/pbench/src` 한 번 더(생성 사본 포맷)         # [parameters] 생성·사본 대조
 ```
@@ -20,6 +21,17 @@ python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copi
 
 - **새 표본을 만들면 승인 값을 고쳐 적어야 합니다.** 승인 값은 그 표본(그 표본을 만든 도구 코드 포함)에 묶입니다. 코드가 바뀌어 표본을 다시 돌렸다면 `--approval-lines` 를 다시 보고 새 결정 번호·새 id 로 바꿉니다.
 - **옛 승인 값이 남아 있으면 상태 화면(`pmodel status`)은 이 run 을 「실행 가능」으로 보이고 실행 명령을 권하지만, 도구는 실행을 거부합니다**(오류 `full_run_not_approved` — 전체 실행 미승인). 화면이 아니라 승인 값의 id 12자가 가장 최근 표본 id 와 같은지로 확인하세요(화면 안내 고침은 다음 spine 회차 — D2-0318 ⑥).
+
+## 기준점용 개발 묶음(`holdout_dev` — pbench.md §19, 2026-11-11)
+
+- 입력 `external`(기출 qa 또는 KMMLU-Redux qa — 평가용 목록 `id-registry-eval-v0` 에 record 단위로 고정된 것만)·`registry`. 모듈 `devsuite.py`.
+- 파라미터 `external_dev{task_by, pool_per_task}`(문항 task = `external:<원천>:<metadata.src.<task_by> 값>`, 필드가 비면 거부) 와 `exam_split{tune, gate, reserve}`(= config `holdout.polqa_split` 그대로 — `reserve` 는 읽지 않음).
+  둘째는 기출용: **gate(봉인 후보)를 먼저 정해 어느 산출에도 싣지 않고** id 목록·sha256 을 `measures.json` 의 `pbench.dev.exam_split.gate_ids`·`gate_ids_sha256` 에만 남김 → tune = `suite_main`, 나머지 = `suite_pool`.
+  첫째의 `pool_per_task`(일반 능력용)는 과제마다 묶음 n 개를 풀로 뗌(상한 ⌊묶음 수 ÷ 2⌋). 둘은 함께 줄 수 없음.
+- 최종 보존 원천(`final_heldout_sources`)이 입력에 있으면 거부. 묶음 = 같은 원천 안 같은 `group_id` ∪ 같은 원천 안 줄기+보기 열쇠가 같은 문항의 연결 성분 — 같은 질문이 gate·tune·풀 사이에 갈라지지 않음.
+- **명령을 `holdout` 과 가른 까닭**: spine 은 레시피 run 의 `outputs` 키 집합 = 그 run 의 생산 역할 집합을 요구(R1)하는데 `[[produces]].when` 은 어댑터 이름만 받음. `suite_easy` 를 안 내고 `suite_pool` 을 내는 run 은 명령으로만 가를 수 있음.
+  기존 `ids`·`holdout` 은 이 모듈을 거치지 않아 params·산출 바이트가 그대로(판 올림·`[compat]` 변경 없음 — 시험 PB-91).
+- 표본(`--limit`) 실행: 분할 수에 닿지 못하면(`gate_total < gate_requested`) 그대로 측정으로 보고하고 거부하지 않음. 전체 실행은 적격 문항 ≥ gate + tune 이어야 함(`params.exam_split_feasible`).
 
 ## 구현 메모(구현 A, 2026-10-23)
 
