@@ -29,6 +29,7 @@ uses:
   - derive_bench_study   # D2-0432 ① 비교 학습 자료 임시 우회 길(문서만·후보 선별용) — mix.md §17
   - holdout_study
   - compare_mix
+  - holdout_dev   # D2-0434 기준점용 개발 묶음(기출 tune·KMMLU-Redux) — pbench.md §19
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]

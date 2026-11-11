@@ -2473,35 +2473,35 @@ stages:
   #   **0샷 기준점**: 기존 묶음(suite-main-v0·suite-easy-v0)의 0샷은 이미 model_smoke_main·model_smoke_easy 가 같은 파라미터로 잼(단계 이름만 smoke — 학습 전후 짝은 같은 params·같은 묶음 content_id 로 학습 뒤 체크포인트를 같은 단계 모양에 넣어 다시 잼).
   #   **학습 뒤 단계**(compare_eval_* — 이 초안의 각 단계에서 `model` 입력만 비교 학습 체크포인트로 바꾼 같은 모양)는 비교 학습 단계(cpt 연결) 회차에 함께 정함 — 여기서는 만들지 않음. 짝 조건의 정본은 eval.md §16.7(여기에 목록을 따로 적지 않음).
   #
-  # holdout_dev:                                # (a)(b) 의 시험 묶음·예시 풀을 함께 내는 pbench 개발 묶음(pbench.md §19). 출력 역할 suite_pool·파라미터 external_dev·exam_split 이 tool.toml 에 생긴 뒤에 풂.
-  #   tool: pbench                              #   두 run 의 blocklist 출력은 **쓰지 않음**(차단목록 정본 = v0.1·최종 차단목록 — mix 에 잇지 않음). 봉인 문항(2026 기출 — 입력에 넣지 않음, 2022~2025 층화 gate)은 어느 산출에도 싣지 않고 셈만(§19.4).
-  #   command: holdout
-  #   runs:
-  #     - id: tune
-  #       consumes:
-  #         external: ["art://ingest/polqa-v1-qa@approved"]
-  #         registry: "art://pbench/id-registry-eval-v0@approved"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         external_dev: holdout.dev_suites.polqa_v1          # ★ 새 키: {task_by: Subject}
-  #         exam_split: holdout.polqa_split                    # 값 그대로 — 도구는 gate·tune 만 읽고 reserve 는 무시(배정 시드 = holdout 명령의 기존 파라미터 seed, 도구 기본값 0)
-  #         final_heldout_sources: holdout.final_heldout_sources   # 최종 보존 원천이 이 run 입력에 있으면 거부(inputs.dev_no_final_sources)하는 목록 — 기존 파라미터 이름 재사용
-  #       outputs:
-  #         suite_main: suite-tune-v0
-  #         suite_pool: suite-tune-pool-v0
-  #         blocklist: blocklist-tune-v0                       # 쓰지 않음
-  #     - id: general
-  #       consumes:
-  #         external: ["art://ingest/bench-kmmlu-redux-qa@approved"]
-  #         registry: "art://pbench/id-registry-eval-v0@approved"
-  #       params_from_config:
-  #         position: bench.mcq_position
-  #         external_dev: holdout.dev_suites.bench_kmmlu_redux # ★ 새 키: {task_by: category, pool_per_task: <사람 값 — Q2-152 ②, 추천 10>}
-  #       outputs:
-  #         suite_main: suite-general-v0
-  #         suite_pool: suite-general-pool-v0
-  #         blocklist: blocklist-general-v0                    # 쓰지 않음
-  #
+  holdout_dev:                                # (a)(b) 의 시험 묶음·예시 풀을 함께 내는 pbench 개발 묶음(pbench.md §19). D2-0434 로 풂(2026-11-11, pbench 8ec2976).
+    tool: pbench                              #   두 run 의 blocklist 출력은 **쓰지 않음**(차단목록 정본 = v0.1·최종 차단목록 — mix 에 잇지 않음). 봉인 문항(2026 기출 — 입력에 넣지 않음, 2022~2025 층화 gate)은 어느 산출에도 싣지 않고 셈만(§19.4).
+    command: holdout_dev                      # 새 명령(pbench.md §19.10 — spine 의 outputs = 생산 역할 규칙 때문에 holdout 과 가름)
+    runs:
+      - id: tune
+        consumes:
+          external: ["art://ingest/polqa-v1-qa@approved"]
+          registry: "art://pbench/id-registry-eval-v0@approved"
+        params_from_config:
+          position: bench.mcq_position
+          external_dev: holdout.dev_suites.polqa_v1          # ★ 새 키: {task_by: Subject}
+          exam_split: holdout.polqa_split                    # 값 그대로 — 도구는 gate·tune 만 읽고 reserve 는 무시(배정 시드 = holdout 명령의 기존 파라미터 seed, 도구 기본값 0)
+          final_heldout_sources: holdout.final_heldout_sources   # 최종 보존 원천이 이 run 입력에 있으면 거부(inputs.dev_no_final_sources)하는 목록 — 기존 파라미터 이름 재사용
+        outputs:
+          suite_main: suite-tune-v0
+          suite_pool: suite-tune-pool-v0
+          blocklist: blocklist-tune-v0                       # 쓰지 않음
+      - id: general
+        consumes:
+          external: ["art://ingest/bench-kmmlu-redux-qa@approved"]
+          registry: "art://pbench/id-registry-eval-v0@approved"
+        params_from_config:
+          position: bench.mcq_position
+          external_dev: holdout.dev_suites.bench_kmmlu_redux # ★ 새 키: {task_by: category, pool_per_task: 5 — D2-0434 ②}
+        outputs:
+          suite_main: suite-general-v0
+          suite_pool: suite-general-pool-v0
+          blocklist: blocklist-general-v0                    # 쓰지 않음
+
   # baseline_tune_zero:                         # (a) 기출 개발용 묶음(tune) 0샷 — 과제 = 원천 과목 필드마다(예: external:polqa_v1:<과목> — pbench.md §19.2), 문항 수·분할은 config holdout.polqa_split
   #   tool: eval
   #   command: evaluate

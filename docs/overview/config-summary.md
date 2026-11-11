@@ -613,6 +613,9 @@
 | `holdout.backlink_loss_alert_pct` | `15` |
 | `holdout.blocklist_backlink_hops` | `1` |
 | `holdout.contamination_probe_policy` | `"sensitivity_report"` |
+| `holdout.dev_suites.bench_kmmlu_redux.pool_per_task` | `5` |
+| `holdout.dev_suites.bench_kmmlu_redux.task_by` | `"category"` |
+| `holdout.dev_suites.polqa_v1.task_by` | `"Subject"` |
 | `holdout.duty_precedent_articles` | `["형사소송법 제200조의3","형사소송법 제211조","도로교통법 제44조","도로교통법 제41조","경찰관 직무집행법"]` |
 | `holdout.duty_precedent_max` | `500` |
 | `holdout.eval_overlap_min_chars` | `45` |

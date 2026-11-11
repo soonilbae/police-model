@@ -24,6 +24,9 @@ holdout:
                                #   주 결과 = reserve 420(2026 기출, 최종 보존 그대로) · 보조 후보 = 이 1,000(공개일 이전 시행이라 모델이 보았을 수 있음 → **시점 분리** 보고). **확정 전까지 봉인 유지** — 학습·few-shot·튜닝·개발 평가에 쓰지 않음(값 1,000·분할은 그대로). 확정(포함 여부)은 P3 가 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전) 분석 계획 고정 때 — 어느 쪽이든 학습에서 빠져 학습 자료는 안 낡음.
                                #   ★ 사람 결정 D2-0428(2026-11-11): tier 이름 gate_once → **final_aux**(최종 보조) — **학습을 모두 마친 뒤 최종 평가 때 final_heldout(reserve 420)과 함께 한 번만** 열고(포함 여부는 위 분석 계획 고정 때), 결과는 시행 연도별(시점 분리)로 따로 보고하며 주 결과에 합치지 않음. 포함하지 않기로 하면 영구 봉인(개발용으로 풀지 않음). 정본 docs/tools/pbench.md §18.13·spine.md §5.7(값 불변).
                                #   키 이름 gate 는 verdict(params·tool.toml·checks.py)와 시험이 읽고 Q2-149(verdict 재정의·키 정리)가 열려 있어 이번에도 바꾸지 않음(D2-0428 은 tier 이름만). 이름 정리 제안: gate → final_aux_candidate(시기는 Q2-149 ④ — pbench.md §18.13 ⑤).
+  dev_suites:                  # 기준점용 개발 묶음(pbench holdout_dev — pbench.md §19, D2-0433·D2-0434). 읽는 쪽: 레시피 holdout_dev 의 run tune·general(파라미터 external_dev)
+    polqa_v1: {task_by: Subject}               # 기출 개발용 — 과제 = 과목(Subject) 필드마다. 분할(tune·gate) 은 위 polqa_split, 풀 = gate·tune 밖 나머지
+    bench_kmmlu_redux: {task_by: category, pool_per_task: 5}   # 일반 능력 — 과제 = 분야(category), 예시 풀 분야마다 5(= 5샷 k, 고정 — 사람 결정 D2-0434 ②, MMLU·KMMLU 관례)
   eval_overlap_min_chars: 45   # 평가 문항–학습 자료 겹침 대조에서 겹친 부분의 가장 긴 연속 글자가 이보다 짧으면 질문 틀로 보고 멈추지 않음(보고에는 셈). 사람 결정 D2-0284 ①(2026-10-31, 구매도서 최장 39자 거짓 양성 뒤). 읽는 쪽: scripts/ops/eval_overlap(ingest.md §22.5) — 구현됨 2026-10-31(ingest.md §22.11)
   final_heldout_sources: [polqa_v1_heldout]   # 최종 보존 후보(봉인 평가 전용) 원천 — 보존 ID 의 사유 final_reserve(docs/tools/pbench.md §16). 값 = 사람 결정 D2-0116 ③·D2-0199 ①·D2-0208 의 옮김
                                #   (2026 시행분 420 = 최종 보존 전부 — 새 값 아님, 키는 2026-10-30 D2-0264). 외부 벤치의 final_heldout 일부 후보(설계 §5.2)는 정해지지 않아 넣지 않음.

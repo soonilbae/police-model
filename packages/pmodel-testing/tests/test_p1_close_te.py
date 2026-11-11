@@ -153,6 +153,8 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.models.gemma-4-12b",  # D2-0408 ②: 기준점 등록부 선언 칸(구분 토큰 없음 — D2-0407)
         "mix.compare_doc_sample_share",  # D2-0432 ②: 후보 비교 학습 자료 문서 표집 몫 — compare_mix run 이 doc_sample_share 로 읽음(READ_NEW_KEYS)
         "mix.compare_doc_sample_seed",  # D2-0432 ②: 같은 표집 seed — compare_mix run 이 doc_sample_seed 로 읽음(READ_NEW_KEYS)
+        "holdout.dev_suites.polqa_v1",  # D2-0434: 기출 개발용 묶음 — holdout_dev run tune 이 external_dev 로 읽음(READ_NEW_KEYS)
+        "holdout.dev_suites.bench_kmmlu_redux",  # D2-0434: 일반 능력 개발 묶음 — holdout_dev run general 이 external_dev 로 읽음(READ_NEW_KEYS)
         "baseline.smoke_models",  # D2-0416: 실모델 평가 연결 확인 모델 목록(레시피 model_smoke_*)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
@@ -186,6 +188,8 @@ READ_NEW_KEYS = {
     "stop_rule.prereg_enabled",  # prereg_oc·prereg run 의 enabled_by
     "mix.compare_doc_sample_share",  # compare_mix run 의 doc_sample_share
     "mix.compare_doc_sample_seed",  # compare_mix run 의 doc_sample_seed
+    "holdout.dev_suites.polqa_v1",  # holdout_dev run tune 의 external_dev
+    "holdout.dev_suites.bench_kmmlu_redux",  # holdout_dev run general 의 external_dev
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
