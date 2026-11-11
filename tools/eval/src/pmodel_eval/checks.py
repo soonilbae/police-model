@@ -3,7 +3,10 @@
 """eval 시작 전·종료 검사(docs/tools/eval.md §5, 공통 §A5, D2-0048).
 
 - `precheck(raw_params, out, names)` — 시작 전 전수 조사. 봉인 토큰은 여기서 **소비하지 않는다**(실행 때 cli 가 verify).
-- `postcheck(art, …)` — eval_results 의 종료 검사(types checks + eval.render_matches_tier·rescore·rotations_complete·no_absolute_paths + 공통 셋).
+- `postcheck(art, …)` — eval_results 의 종료 검사(types checks + eval.render_matches_tier·rescore·rotations_complete·no_absolute_paths
+  + few-shot 이면 eval.fewshot_recompute + 공통 셋).
+- few-shot(eval.md §16): `shots` 입력과 `fewshot_k` 가 조건을 정함(둘 다 있으면 fewshot, 둘 다 없으면 closed). 닫힌 책은 세 칸이
+  resolved params 본문·parents·bundle 에서 빠져 바이트가 이 판 전과 같다.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, knobs
+from . import fewshot as FS
 from . import scoring as S
 from . import suitecheck as SC
 from . import tokline as TL
@@ -56,9 +60,15 @@ IMPLEMENTED = {
     "engine": ["hf"],
     "scoring": ["letter_likelihood"],
     "position": ["balanced_cyclic"],
-    "condition": ["closed"],
+    "condition": ["closed", "fewshot"],
 }
 CACHE_IGNORE = ("log_level",)
+FEWSHOT_KEYS = (
+    "shots",
+    "fewshot_k",
+    "fewshot_seed",
+)  # 닫힌 책이면 resolved params 본문에서 빠지는 세 칸(eval.md §16.2)
+FEWSHOT_TIERS = ("easy", "main")  # 예시 묶음으로 받는 tier — 봉인 tier 는 예시로도 쓰지 않음(§16.4)
 OUTDATED: dict[str, str] = {}
 MEASURES = (
     "eval.n",
@@ -74,6 +84,7 @@ MEASURES = (
     "eval.determinism",
     "eval.peak_gpu_mb",
     "eval.ledger",
+    "eval.fewshot",
     "eval.sample",
     "eval.extrapolated_full",
     "eval.test_knobs",
@@ -126,6 +137,17 @@ class Plan:
     tier: str | None = None
     items_all: list[dict[str, Any]] = field(default_factory=list)
     items: list[dict[str, Any]] = field(default_factory=list)
+    # few-shot(eval.md §16) — fewshot_on = fewshot_k·shots 가 둘 다 있음(닫힌 책이면 아래 칸은 모두 비어 있음)
+    fewshot_on: bool = False
+    shots_dir: Path | None = None
+    shots_m: dict[str, Any] = field(default_factory=dict)
+    shots_items: list[dict[str, Any]] = field(default_factory=list)
+    shots_tier: str | None = None
+    fewshot: FS.Selection | None = None
+    suite_ok: bool = (
+        False  # 시험 묶음 경계 검사 통과(예시 고르기의 전제 — 엔진 같은 다른 실패에는 안 막힘)
+    )
+    shots_ok: bool = False
     engine_versions: dict[str, str] = field(default_factory=dict)
     key: str | None = None
     hit: Path | None = None
@@ -150,6 +172,13 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     d = p.model_dump(mode="json")
     for k in CACHE_IGNORE:
         d.pop(k, None)
+    if (
+        p.fewshot_k is None
+    ):  # 닫힌 책 — 세 칸이 본문에 없음(기본값을 dump 에서 뺌): 이 판 전과 같은 바이트
+        for k in FEWSHOT_KEYS:
+            d.pop(k, None)
+    else:  # condition 은 도구가 정함(§16.2)
+        d["condition"] = "fewshot"
     return d
 
 
@@ -169,10 +198,15 @@ def resolved_body(p: EvalParams) -> dict[str, Any]:
 def parents_of(p: EvalParams) -> list[dict[str, str]]:
     m_role, ref = ("model", p.model) if p.model is not None else ("model_native", p.model_native)
     assert ref is not None
-    return [
+    out = [
         {"role": "suite", "content_id": p.suite.content_id},
         {"role": m_role, "content_id": ref.content_id},
     ]
+    if (
+        p.fewshot_k is not None and p.shots is not None
+    ):  # 예시 글이 prompt 에 들어가므로 권리가 내려감(carries)
+        out.append({"role": "shots", "content_id": p.shots.content_id})
+    return out
 
 
 def derivation_key(p: EvalParams, *, line: str | None, engine_versions: dict[str, str]) -> str:
@@ -196,6 +230,62 @@ def derivation_key(p: EvalParams, *, line: str | None, engine_versions: dict[str
 
 def _json(p: Path) -> Any:
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _fewshot_precheck(plan: Plan, p: EvalParams) -> None:
+    """fewshot.pool_tier·pool_disjoint·pool_covers_tasks(eval.md §16.4) — 실패를 모두 모아 알리고, 통과하면 예시를 고름(`plan.fewshot`)."""
+    if not plan.fewshot_on or plan.shots_dir is None or p.shots is None or p.fewshot_k is None:
+        return
+    try:
+        plan.shots_tier = A.read_tier(plan.shots_dir)
+        tier_read = True
+    except A.AccessDenied:  # 경계 검사(access.tier_present)가 같은 사유를 이미 알림
+        tier_read = False
+    if tier_read and plan.shots_tier not in FEWSHOT_TIERS:
+        why = "봉인 tier" if plan.shots_tier in A.SEALED else "tier 없음"
+        plan.fail(
+            "fewshot.pool_tier",
+            "fewshot_pool_sealed",
+            f"예시 묶음 `{plan.shots_m.get('name')}` 의 tier 가 {plan.shots_tier!r}({why}) — 예시로 받는 tier 는 {'·'.join(FEWSHOT_TIERS)} 뿐입니다(봉인 tier 의 문항은 예시로도 쓰지 않습니다)",
+        )
+    disjoint = True
+    if p.shots.content_id == p.suite.content_id:
+        disjoint = False
+        plan.fail(
+            "fewshot.pool_disjoint",
+            "fewshot_overlap",
+            "시험 묶음(suite)과 예시 묶음(shots)이 같은 산출물입니다 — 자기 자신과 겹칩니다",
+        )
+    elif plan.items_all and plan.shots_items:
+        n_id, n_grp = FS.overlap_counts(plan.items_all, plan.shots_items)
+        if n_id or n_grp:
+            disjoint = False
+            plan.fail(
+                "fewshot.pool_disjoint",
+                "fewshot_overlap",
+                f"시험 묶음과 예시 묶음이 겹칩니다 — 문항 id {n_id}개·묶음(group_id) {n_grp}개(수만 알림)",
+            )
+    if not (plan.suite_ok and plan.shots_ok and disjoint and plan.items_all):
+        return
+    short = FS.shortfalls(
+        plan.shots_items, plan.items_all, {it["task"] for it in plan.items_all}, p.fewshot_k
+    )
+    if short:
+        plan.fail(
+            "fewshot.pool_covers_tasks",
+            "fewshot_pool_too_small",
+            str(FS.PoolTooSmall(short, p.fewshot_k)),
+        )
+        return
+    plan.fewshot = FS.select(
+        plan.shots_items,
+        plan.items_all,
+        {it["task"] for it in plan.items},
+        k=p.fewshot_k,
+        seed=p.fewshot_seed,
+        tier=plan.tier or "main",
+        shots_content_id=p.shots.content_id,
+    )
 
 
 def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) -> Plan:
@@ -223,6 +313,28 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "param_value_not_implemented",
                 f"{k} = {bad} 는 이 판에서 구현되지 않았습니다(구현: {', '.join(allowed)})",
             )
+    # fewshot.params_consistent(eval.md §16.4) — 조건은 fewshot_k·shots 가 정함(condition 은 도구가 정함)
+    k_on, shots_on = p.fewshot_k is not None, p.shots is not None
+    if k_on != shots_on:
+        have, miss = ("fewshot_k", "shots") if k_on else ("shots", "fewshot_k")
+        plan.fail(
+            "fewshot.params_consistent",
+            "param_invalid",
+            f"{have} 만 있고 {miss} 가 없습니다 — few-shot 은 둘 다 주고 닫힌 책은 둘 다 주지 않습니다",
+        )
+    elif not k_on and p.condition == "fewshot":
+        plan.fail(
+            "fewshot.params_consistent",
+            "param_invalid",
+            "condition = fewshot 인데 fewshot_k·shots 가 없습니다 — 조건은 두 칸이 정하므로 둘 다 줍니다",
+        )
+    if not k_on and raw_params.get("fewshot_seed") is not None:
+        plan.fail(
+            "fewshot.params_consistent",
+            "param_invalid",
+            "fewshot_seed 가 있는데 닫힌 책(fewshot_k·shots 없음)입니다 — 닫힌 책에는 시드를 주지 않습니다",
+        )
+    plan.fewshot_on = k_on and shots_on
     # inputs.one_model (입력을 읽기 전에 — 어느 쪽을 읽을지 정함)
     if (p.model is None) == (p.model_native is None):
         plan.fail(
@@ -241,10 +353,19 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
     except Fail as e:
         plan.fail("inputs.manifest", e.error_type, e.message)
         return plan
-    for role, d, m in (
+    if plan.fewshot_on:
+        assert p.shots is not None
+        try:
+            plan.shots_dir, plan.shots_m = read_input(root, "shots", p.shots, ("eval_suite",))
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
+    roles = [
         ("suite", plan.suite_dir, plan.suite_m),
         (plan.model_role, plan.model_dir, plan.model_m),
-    ):
+    ]
+    if plan.shots_dir is not None:
+        roles.append(("shots", plan.shots_dir, plan.shots_m))
+    for role, d, m in roles:
         try:
             why = sample_problem(m, d, consumer_is_sample=is_sample)
         except M.ManifestError as e:
@@ -261,12 +382,30 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "inputs.boundary_recheck", e.error_type, f"suite(eval_suite) 경계 검사: {e.message}"
         )
         sp = None
+    plan.suite_ok = sp is not None and not sp
     if sp:
         plan.fail(
             "inputs.boundary_recheck",
             "input_invalid",
             "suite(eval_suite) 경계 검사 실패: " + "; ".join(sp[:5]),
         )
+    if plan.shots_dir is not None:
+        try:
+            plan.shots_items, shp = SC.boundary_problems(plan.shots_dir)
+        except Fail as e:
+            plan.fail(
+                "inputs.boundary_recheck",
+                e.error_type,
+                f"shots(eval_suite) 경계 검사: {e.message}",
+            )
+            shp = None
+        plan.shots_ok = shp is not None and not shp
+        if shp:
+            plan.fail(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                "shots(eval_suite) 경계 검사 실패: " + "; ".join(shp[:5]),
+            )
     cprobs = checkpoint_problems(plan.model_dir, manifest_line=plan.model_m.get("tokenizer_line"))
     eng = [c for c in cprobs if "엔진이 없어" in c]
     if eng and knobs.fake_engine():  # 가짜 엔진 시험: 가중치 이름·모양 대조(엔진 필요)만 건너뜀
@@ -293,6 +432,20 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             )
     except (OSError, ValueError):
         pass
+    if (
+        plan.fewshot_on
+    ):  # few-shot 은 여러 턴(fs-2)이 예약된 채팅 틀과는 이 판에서 조합하지 않음(§16.3 7)
+        try:
+            decl = _json(plan.model_dir / "checkpoint.json").get("declaration") or {}
+            chat = decl.get("chat_template")
+        except (OSError, ValueError, AttributeError):
+            chat = None
+        if chat not in (None, "none"):
+            plan.fail(
+                "params.implemented",
+                "param_value_not_implemented",
+                f"shots = few-shot 은 채팅 틀이 없는 체크포인트(chat_template = none)에만 구현됐습니다(이 체크포인트: {chat}) — 채팅 틀 렌더와의 조합 fs-2 는 이 판 밖",
+            )
     plan.items = plan.items_all[: p.limit] if p.limit is not None else list(plan.items_all)
     # access.sealed_token
     try:
@@ -303,6 +456,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         plan.notes.append(
             f"봉인 문항({plan.tier}) 확인은 실제 실행 때 합니다(시작 전 검사는 토큰을 쓰지 않음)"
         )
+    _fewshot_precheck(plan, p)
     # tokenizer.probes_match
     try:
         tp = TL.probes_match_problems(
@@ -323,7 +477,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"모델의 tokenizer-audit.json 을 읽지 못함 — {e}",
         )
     # upstream.revoked
-    rv = revoked_problems(root, [p.suite.content_id, plan.model_ref.content_id])
+    rv = revoked_problems(
+        root,
+        [p.suite.content_id, plan.model_ref.content_id]
+        + ([p.shots.content_id] if plan.fewshot_on and p.shots is not None else []),
+    )
     if rv:
         plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
     # rights.evaluate_allowed
@@ -332,6 +490,12 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "rights.evaluate_allowed",
             "rights_action_denied",
             f"평가 묶음 `{plan.suite_m.get('name')}` 의 rights.evaluate = deny",
+        )
+    if plan.shots_m and rights_of(plan.shots_m)["evaluate"] == "deny":
+        plan.fail(
+            "rights.evaluate_allowed",
+            "rights_action_denied",
+            f"예시 묶음 `{plan.shots_m.get('name')}` 의 rights.evaluate = deny",
         )
     # env.*
     if knobs.fake_engine():
@@ -373,11 +537,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 (
                     len(
                         enc(
-                            S.render_easy(it["prompt"]["question"])
-                            if plan.tier == "easy"
-                            else S.render(
-                                it["prompt"]["question"],
-                                [o["text"] for o in it["prompt"]["options"]],
+                            (plan.fewshot.prefixes[it["task"]] if plan.fewshot else "")
+                            + (
+                                S.render_easy(it["prompt"]["question"])
+                                if plan.tier == "easy"
+                                else S.render(
+                                    it["prompt"]["question"],
+                                    [o["text"] for o in it["prompt"]["options"]],
+                                )
                             )
                         )
                     )
@@ -421,7 +588,12 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             )
             t_long = time.monotonic()
             long_ids = S.too_long_ids(
-                plan.items, plan.tier or "main", enc, max_len, hf.bos_prefix(plan.model_dir)
+                plan.items,
+                plan.tier or "main",
+                enc,
+                max_len,
+                hf.bos_prefix(plan.model_dir),
+                plan.fewshot.prefixes if plan.fewshot else None,
             )
             plan.filter_seconds += time.monotonic() - t_long
             plan.kept = [it for it in plan.items if it["id"] not in long_ids]
@@ -474,8 +646,10 @@ def render_problems(
     bundle: dict[str, Any],
     suite_items: list[dict[str, Any]] | None,
     tier: str | None,
+    prefixes: dict[str, str] | None = None,
 ) -> list[str]:
     """eval.render_matches_tier(D2-0428 ②, eval.md §15) — 줄마다 prompt 가 문항 글에서 다시 렌더한 것과 같음.
+    few-shot 이면(`prefixes` = 다시 고른 과제별 예시 덩어리) 줄 = 예시 덩어리 + 시험 렌더(eval.md §16.4).
 
     easy = render-2(`질문: …\\n답:` — 보기 줄 없음), 그 밖(main·봉인 tier) = render-1(순환 r 로 돌린 보기 목록).
     bundle.json render.id 도 tier 의 렌더 이름과 같아야 함. 문항 글과 대조 — suite 를 못 읽었으면(suite_items None) 줄 대조는 건너뜀.
@@ -497,14 +671,17 @@ def render_problems(
         if it is None:  # 집합 불일치는 results.items_match_suite 몫
             continue
         q = it["prompt"]["question"]
+        lead = "" if prefixes is None else prefixes.get(it["task"], "")
         if easy:
-            want = S.render_easy(q)
+            want = lead + S.render_easy(q)
         else:
             opts = [o["text"] for o in it["prompt"]["options"]]
-            want = S.render(q, S.rotate(opts, int(r["repeat"])))
+            want = lead + S.render(q, S.rotate(opts, int(r["repeat"])))
         if r["prompt"] != want:
             probs.append(
-                f"eval.render_matches_tier: {r['item_id']} 순환 {r['repeat']} 의 prompt 가 {want_id} 로 다시 렌더한 것과 다름"
+                f"eval.render_matches_tier: {r['item_id']} 순환 {r['repeat']} 의 prompt 가 "
+                + ("예시 덩어리 + " if prefixes is not None else "")
+                + f"{want_id} 로 다시 렌더한 것과 다름"
                 + (" (easy 는 보기 줄이 없어야 함)" if easy else "")
             )
             break
@@ -523,7 +700,9 @@ def results_problems(
     tier: str | None,
     bootstrap_n: int,
     ci_seed: int,
+    fewshot: FS.Selection | None = None,
 ) -> list[str]:
+    """`fewshot` = 다시 고른 예시(few-shot 실행) — 없으면 닫힌 책(bundle 에 condition 칸이 없고 줄 condition = closed)."""
     probs: list[str] = []
     try:
         rows = [
@@ -581,7 +760,10 @@ def results_problems(
         if sorted(rr) != want:
             probs.append(f"eval.rotations_complete: 문항 {idx} 의 순환 {sorted(rr)} ≠ {want}")
             break
-    probs += render_problems(rows, bundle, suite_items, tier)
+    probs += render_problems(
+        rows, bundle, suite_items, tier, None if fewshot is None else fewshot.prefixes
+    )
+    probs += fewshot_problems(rows, bundle, fewshot)
     # eval.rescore
     probs += S.rescore_rows(rows)
     pseudo: dict[int, dict[str, Any]] = {}
@@ -600,6 +782,118 @@ def results_problems(
     if agg["scores"] != bundle["scores"] or agg["chance"] != bundle["chance"]:
         probs.append("eval.rescore: results 에서 다시 센 점수·CI·우연 수준이 bundle.json 과 다름")
     return probs
+
+
+def fewshot_problems(
+    rows: list[dict[str, Any]], bundle: dict[str, Any], sel: FS.Selection | None
+) -> list[str]:
+    """eval.fewshot_recompute 의 results·bundle 몫(eval.md §16.4) — `sel` = 입력에서 처음부터 다시 고른 예시.
+
+    닫힌 책(`sel` 없음)은 새 칸이 없어야 함. few-shot 은 bundle.condition 이 다시 고른 것과 같고, 줄 condition 이 같고,
+    예시 문항 id 가 시험으로 채점된 줄에 없음(프롬프트 = 예시 덩어리 + 시험 렌더 대조는 render_matches_tier 가 같은 prefix 로 함).
+    """
+    tag = "eval.fewshot_recompute"
+    if sel is None:
+        probs = []
+        if "condition" in bundle:
+            probs.append(f"{tag}: 닫힌 책인데 bundle.json 에 condition 칸이 있음")
+        if any(r.get("condition") != {"mode": "closed"} for r in rows):
+            probs.append(f"{tag}: 닫힌 책인데 results 줄의 condition 이 {{mode: closed}} 가 아님")
+        return probs
+    probs = []
+    want, got = FS.condition_doc(sel), bundle.get("condition")
+    if got != want:
+        if not isinstance(got, dict):
+            probs.append(f"{tag}: bundle.json 에 condition 칸이 없음(few-shot 실행)")
+        else:
+            diff = sorted(k for k in set(want) | set(got) if want.get(k) != got.get(k))
+            probs.append(
+                f"{tag}: bundle.condition 이 입력에서 다시 고른 것과 다름 — 다른 칸 {diff}"
+                + (
+                    " (예시 문항·순서·보기 자리가 다시 고른 것과 다름)"
+                    if "examples" in diff
+                    else ""
+                )
+            )
+    row_cond = FS.row_condition(sel.k, sel.seed)
+    if any(r.get("condition") != row_cond for r in rows):
+        probs.append(f"{tag}: results 줄의 condition 이 {row_cond} 와 다름")
+    clash = sorted(sel.example_ids() & {r["item_id"] for r in rows})
+    if clash:
+        probs.append(f"{tag}: 예시 문항 {len(clash)}개가 시험으로 채점됨(예: {clash[0]})")
+    return probs
+
+
+def fewshot_measure_problems(art: Path, sel: FS.Selection | None) -> list[str]:
+    """eval.fewshot_recompute 의 measure 몫 — 닫힌 책은 eval.fewshot = null, few-shot 은 k·시드·꼴·묶음·과제·겹침 수가 다시 고른 것과 같음."""
+    tag = "eval.fewshot_recompute"
+    try:
+        m = _json(art / M.MEASURES_NAME).get("eval.fewshot", "(없음)")
+    except (OSError, ValueError):
+        return []  # artifact.measures_present 가 알림
+    if m == "(없음)":
+        return []  # artifact.measures_present 가 알림
+    if sel is None:
+        return [] if m is None else [f"{tag}: 닫힌 책인데 measure eval.fewshot 이 null 이 아님"]
+    if not isinstance(m, dict):
+        return [f"{tag}: measure eval.fewshot 이 few-shot 실행인데 null"]
+    probs = []
+    for k, v in (
+        ("k", sel.k),
+        ("seed", sel.seed),
+        ("form", FS.FORM),
+        ("shots_content_id", sel.shots_content_id),
+    ):
+        if m.get(k) != v:
+            probs.append(f"{tag}: eval.fewshot.{k} {m.get(k)!r} ≠ 다시 고른 {v!r}")
+    tasks = m.get("tasks")
+    if not isinstance(tasks, dict) or set(tasks) != set(sel.examples):
+        probs.append(f"{tag}: eval.fewshot.tasks 의 과제가 다시 고른 예시의 과제와 다름")
+    else:
+        for t, d in tasks.items():
+            tok = d.get("example_tokens") if isinstance(d, dict) else None
+            if (
+                not isinstance(d, dict)
+                or d.get("examples") != sel.k
+                or not isinstance(tok, int)
+                or tok < 1
+            ):
+                probs.append(f"{tag}: eval.fewshot.tasks[{t}] 의 examples·example_tokens 꼴이 틀림")
+                break
+    ov = {"items": 0, "groups": 0, "questions_excluded": sel.excluded}
+    if m.get("overlap") != ov:
+        probs.append(f"{tag}: eval.fewshot.overlap {m.get('overlap')!r} ≠ 다시 센 {ov!r}")
+    return probs
+
+
+def fewshot_expect(
+    params: EvalParams,
+    root: Path,
+    tier: str | None,
+    suite_items: list[dict[str, Any]],
+) -> tuple[FS.Selection | None, list[str]]:
+    """예시를 입력 산출물에서 **처음부터 다시 읽어** 다시 고름(독립 재계산) → (선택, 문제). 시험 묶음 전체로 질문 일치를 거름."""
+    tag = "eval.fewshot_recompute"
+    assert params.shots is not None and params.fewshot_k is not None
+    sd = _find_dir(root, params.suite.content_id)
+    pd = _find_dir(root, params.shots.content_id)
+    if sd is None or pd is None:
+        return None, [
+            f"{tag}: 시험 묶음·예시 묶음 산출물을 출력 루트에서 찾지 못해 다시 고르지 못함"
+        ]
+    try:
+        sel = FS.select(
+            SC.load_items(pd),
+            SC.load_items(sd),
+            {it["task"] for it in suite_items},
+            k=params.fewshot_k,
+            seed=params.fewshot_seed,
+            tier=tier or "main",
+            shots_content_id=params.shots.content_id,
+        )
+    except FS.PoolTooSmall as e:
+        return None, [f"{tag}: 다시 고르지 못함 — {e}"]
+    return sel, []
 
 
 LEDGER_REASONS = ("beyond_limit", "prompt_too_long")
@@ -632,6 +926,7 @@ def postcheck(
     params: EvalParams | None = None,
     suite_items: list[dict[str, Any]] | None = None,
     tier: str | None = None,
+    root: Path | None = None,
 ) -> list[str]:
     art = Path(art)
     if params is None:
@@ -642,15 +937,30 @@ def postcheck(
             M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]["params"]
         )
     if suite_items is None or tier is None:
-        sd = _find_dir(input_root(art.parents[2]), params.suite.content_id)
+        sd = _find_dir(
+            root if root is not None else input_root(art.parents[2]), params.suite.content_id
+        )
         if sd is None:
             return ["results.items_match_suite: parent 평가 묶음을 출력 루트에서 찾지 못함"]
         allx = SC.load_items(sd)
         suite_items = allx[: params.limit] if params.limit is not None else allx
         tier = A.read_tier(sd)
+    sel = None
+    if params.fewshot_k is not None and params.shots is not None:  # eval.fewshot_recompute
+        sel, fprobs = fewshot_expect(
+            params, root if root is not None else input_root(art.parents[2]), tier, suite_items
+        )
+        if fprobs:
+            return fprobs
     probs = results_problems(
-        art, suite_items, tier=tier, bootstrap_n=params.bootstrap_n, ci_seed=params.ci_seed
+        art,
+        suite_items,
+        tier=tier,
+        bootstrap_n=params.bootstrap_n,
+        ci_seed=params.ci_seed,
+        fewshot=sel,
     )
+    probs += fewshot_measure_problems(art, sel)
     probs += ledger_closure_problems(art)
     probs += absolute_path_problems(art, machine_roots(), check="eval.no_absolute_paths")
     probs += common_artifact_problems(art, MEASURES)

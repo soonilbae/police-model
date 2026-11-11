@@ -4,6 +4,8 @@
 - 렌더(tier 마다 하나 — eval.md §3 ②·§15): main(보기 문자 우도)은 `render-1` = `질문: {question}\\n` + 보기마다
   `{문자}. {보기}\\n` + `답:`, easy(정답 BPB)는 `render-2` = `질문: {question}\\n답:` (보기 목록 없음 — D2-0428 ②).
   닫힌 책·0-shot. 봉인 tier(final_aux·final_heldout)는 main 과 같은 채점이라 `render-1`.
+- few-shot(eval.md §16, `fewshot.py`): 과제마다 예시 덩어리 글(`fewshot_prefix[task]`)이 시험 렌더 앞에 그대로 붙음 — 시험 렌더 함수는 그대로,
+  BOS 접두는 전체 맨 앞 한 번. 닫힌 책(`fewshot_prefix = None`)은 바이트가 이 판 전과 같음.
 - 보기 문자 우도(main): 보기마다 이어쓰기 `" " + 문자` 의 로그 확률 합(프롬프트 id + 이어쓰기 id 를 따로 인코딩해 이음).
   가장 큰 것(같으면 앞 자리)이 고른 답. 보기 순환: r = 0…k−1, 순환 r 의 j 번째 자리 = 원래 보기 (j − r) mod k
   (정답 자리 c → (c + r) mod k). results 한 줄 = (문항, 순환).
@@ -17,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 RENDER_MAIN = "render-1"  # 보기 문자 우도(main·봉인 tier) — 바이트 불변(D2-0428 ② main 불변 시험)
@@ -75,6 +77,7 @@ def _row(
     reward: float,
     metric: str,
     ci_seed: int,
+    condition: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "problem_idx": idx,
@@ -87,7 +90,7 @@ def _row(
         "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         "chat_line": None,
         "gen_config": {"temperature": None, "top_p": None, "max_tokens": 0, "seed": ci_seed},
-        "condition": {"mode": "closed"},
+        "condition": dict(condition) if condition is not None else {"mode": "closed"},
         "model_output": outs,
         "expected_answer": expected,
         "extracted_answer": extracted,
@@ -104,8 +107,13 @@ def score(
     *,
     ci_seed: int,
     prefix: Sequence[int] = (),
+    fewshot_prefix: Mapping[str, str] | None = None,
+    condition: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """문항(id 순) → results 줄((problem_idx, repeat) 순). tier easy = BPB, 그 밖 = 보기 문자 우도 + 순환."""
+    """문항(id 순) → results 줄((problem_idx, repeat) 순). tier easy = BPB, 그 밖 = 보기 문자 우도 + 순환.
+
+    `fewshot_prefix` = 과제 → 예시 덩어리 글(few-shot 일 때만 — 없으면 닫힌 책), `condition` = results 줄의 condition 칸.
+    """
     reqs: list[tuple[list[int], list[int]]] = []
     plan: list[
         tuple[int, int, str, list[str], str]
@@ -114,13 +122,14 @@ def score(
         opts = [o["text"] for o in it["prompt"]["options"]]
         k = len(opts)
         c = int(it["answer"]["choice_index"])
+        lead = "" if fewshot_prefix is None else fewshot_prefix[it["task"]]
         if tier == "easy":
-            prompt = render_easy(it["prompt"]["question"])
+            prompt = lead + render_easy(it["prompt"]["question"])
             conts = [" " + it["answer"]["text"]]
             plan.append((idx, 0, prompt, conts, it["answer"]["text"]))
         else:
             for r in range(k):
-                prompt = render(it["prompt"]["question"], rotate(opts, r))
+                prompt = lead + render(it["prompt"]["question"], rotate(opts, r))
                 conts = [" " + LETTERS[j] for j in range(k)]
                 plan.append((idx, r, prompt, conts, LETTERS[(c + r) % k]))
         for _i, _r, prompt, conts, _e in plan[-(1 if tier == "easy" else k) :]:
@@ -139,7 +148,19 @@ def score(
         if tier == "easy":
             reward = bpb(outs[0]["sum_logits"], outs[0]["continuation"])
             rows.append(
-                _row(items[idx], idx, r, prompt, outs, expected, None, reward, "bpb", ci_seed)
+                _row(
+                    items[idx],
+                    idx,
+                    r,
+                    prompt,
+                    outs,
+                    expected,
+                    None,
+                    reward,
+                    "bpb",
+                    ci_seed,
+                    condition,
+                )
             )
         else:
             pick = LETTERS[argmax_first([o["sum_logits"] for o in outs])]
@@ -155,6 +176,7 @@ def score(
                     1.0 if pick == expected else 0.0,
                     "accuracy",
                     ci_seed,
+                    condition,
                 )
             )
     return rows
@@ -166,18 +188,21 @@ def too_long_ids(
     encode: Callable[[str], list[int]],
     max_len: int,
     prefix: Sequence[int] = (),
+    fewshot_prefix: Mapping[str, str] | None = None,
 ) -> set[str]:
-    """렌더한 프롬프트 + 이어쓰기 토큰 수가 max_len 을 넘는 순환이 하나라도 있는 문항 id(자르지 않고 뺌 — eval.md §3 ⑧)."""
+    """렌더한 프롬프트(few-shot 이면 예시 덩어리 포함) + 이어쓰기 토큰 수가 max_len 을 넘는 순환이 하나라도 있는 문항 id
+    (자르지 않고 뺌 — eval.md §3 ⑧·§16.3 6)."""
     out: set[str] = set()
     for it in items:
+        lead = "" if fewshot_prefix is None else fewshot_prefix[it["task"]]
         opts = [o["text"] for o in it["prompt"]["options"]]
         k = len(opts)
         if tier == "easy":
-            pairs = [(render_easy(it["prompt"]["question"]), [" " + it["answer"]["text"]])]
+            pairs = [(lead + render_easy(it["prompt"]["question"]), [" " + it["answer"]["text"]])]
         else:
             pairs = [
                 (
-                    render(it["prompt"]["question"], rotate(opts, r)),
+                    lead + render(it["prompt"]["question"], rotate(opts, r)),
                     [" " + LETTERS[j] for j in range(k)],
                 )
                 for r in range(k)

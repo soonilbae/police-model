@@ -58,7 +58,30 @@ class EvalParams(BaseModel):
     )
     condition: Literal["closed", "fewshot", "rag"] = Field(
         default="closed",
-        json_schema_extra={"doc": "평가 조건(닫힌 책·0-shot)", "implemented": ["closed"]},
+        json_schema_extra={
+            "doc": "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)",
+            "implemented": ["closed", "fewshot"],
+        },
+    )
+    shots: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "few-shot 예시 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음(선택, fewshot_k 와 함께). 시험 묶음과 다른 산출물·tier easy·main 만. 닫힌 책이면 resolved params 본문에서 빠짐"
+        },
+    )
+    fewshot_k: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "few-shot 예시 수(config bench.fewshot.mcq) — null = 닫힌 책. shots 와 함께 줄 때만 뜻이 있음. 닫힌 책이면 resolved params 본문에서 빠짐"
+        },
+    )
+    fewshot_seed: int = Field(
+        default=0,
+        ge=0,
+        json_schema_extra={
+            "doc": "few-shot 예시 고르기·순서·보기 자리의 시드(config bench.fewshot.seed) — 한 실행 = 시드 하나. 닫힌 책에 주면 param_invalid, 닫힌 책이면 resolved params 본문에서 빠짐"
+        },
     )
     bootstrap_n: int = Field(
         ge=100, json_schema_extra={"doc": "부트스트랩 반복 수(config eval.bootstrap_n)"}

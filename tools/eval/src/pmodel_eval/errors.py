@@ -10,12 +10,12 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_invalid": {
         "class": "config",
         "exit": 2,
-        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n 과 레시피 단계를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot 과 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
     },
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
+        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
     },
     "input_missing": {
         "class": "input",
@@ -61,6 +61,21 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "resource",
         "exit": 2,
         "recovery": "추론 메모리 추정이 GPU 한 장의 90% 를 넘습니다. 문항이 너무 긴 과제는 limit 로 먼저 확인하거나 더 작은 모델로 확인합니다",
+    },
+    "fewshot_pool_sealed": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "예시 묶음(shots)의 tier 가 easy·main 이 아닙니다 — 봉인 tier(final_aux·final_heldout)의 문항은 예시로도 쓰지 않습니다. 개발용(easy·main) 예시 묶음을 레시피의 shots 에 잇습니다(예시 묶음 만드는 단계는 pbench 개발 묶음 run)",
+    },
+    "fewshot_overlap": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "시험 묶음과 예시 묶음에서 문항 id 또는 묶음(group_id)이 겹치거나 같은 산출물을 둘 다에 줬습니다(메시지의 수 — 글은 싣지 않음). 시험 묶음과 서로소인 예시 묶음을 레시피의 shots 에 잇습니다 — 겹침은 그 묶음을 만든 pbench 단계가 서로소로 만들었어야 하는 것입니다",
+    },
+    "fewshot_pool_too_small": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "예시 묶음에서 어떤 과제의 (시험과 질문이 같은 문항을 뺀) 서로 다른 묶음이 fewshot_k 보다 적습니다(메시지의 과제·수). 예시 수 config bench.fewshot.mcq 를 줄이거나 예시 풀이 더 큰 묶음을 잇습니다 — 도구는 예시를 조용히 줄이거나 다른 과제에서 채우지 않습니다",
     },
     "oom": {
         "class": "resource",

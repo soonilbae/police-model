@@ -51,6 +51,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "eval.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok}",
         "eval.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB)",
         "eval.ledger": "단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long}} — in = out + Σ dropped",
+        "eval.fewshot": "few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)",
         "eval.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
         "eval.sample": "표본 실행 {limit, units_in, units_taken, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null",
         "eval.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null",

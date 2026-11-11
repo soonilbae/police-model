@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, knobs
+from . import fewshot as FS
 from . import scoring as S
 from . import toolspec as TS
 from ._vendor import access as A
@@ -75,6 +76,7 @@ def _measures(
     n_in: int,
     n_taken: int,
     n_too_long: int,
+    fewshot: dict[str, Any] | None,
     limit: int | None,
     test_knobs: dict[str, str] | None,
     wall: float,
@@ -101,6 +103,7 @@ def _measures(
             "out": n_taken - n_too_long,
             "dropped": {"beyond_limit": n_in - n_taken, "prompt_too_long": n_too_long},
         },
+        "eval.fewshot": fewshot,  # 닫힌 책이면 null(0 과 구분 — eval.md §16.5)
         "eval.test_knobs": test_knobs,
         "eval.sample": {"limit": limit, "units_in": n_in, "units_taken": n_taken}
         if limit is not None
@@ -162,8 +165,16 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     fixed_seconds = (
         (pre_score - t0) - plan.filter_seconds - (plan.read_seconds if suite_is_sample else 0.0)
     )
+    sel = plan.fewshot  # few-shot 이면 과제마다 예시 덩어리 하나를 모든 시험 문항·순환 앞에 붙임(BOS 는 전체 맨 앞 한 번)
     rows = S.score(
-        plan.kept, tier, scorer, enc, ci_seed=p.ci_seed, prefix=hf.bos_prefix(plan.model_dir)
+        plan.kept,
+        tier,
+        scorer,
+        enc,
+        ci_seed=p.ci_seed,
+        prefix=hf.bos_prefix(plan.model_dir),
+        fewshot_prefix=sel.prefixes if sel else None,
+        condition=FS.row_condition(sel.k, sel.seed) if sel else None,
     )
     agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
     peak = scorer.peak_gpu_mb()
@@ -176,20 +187,22 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         ),
         encoding="utf-8",
     )
-    write_json(
-        w.path / "bundle.json",
-        {
-            "derivation_key": plan.key,
-            "eval_suite_content_id": p.suite.content_id,
-            "model_content_id": plan.model_ref.content_id,
-            "harness_version": S.HARNESS_VERSION,
-            "render": {"id": S.render_id(tier)},  # D2-0428 ② — main = render-1, easy = render-2
-            "seeds": [p.ci_seed],
-            "scores": agg["scores"],
-            "chance": agg["chance"],
-            "dropped_items": plan.dropped,
-        },
-    )
+    bundle_doc: dict[str, Any] = {
+        "derivation_key": plan.key,
+        "eval_suite_content_id": p.suite.content_id,
+        "model_content_id": plan.model_ref.content_id,
+        "harness_version": S.HARNESS_VERSION,
+        "render": {"id": S.render_id(tier)},  # D2-0428 ② — main = render-1, easy = render-2
+        "seeds": [p.ci_seed],
+        "scores": agg["scores"],
+        "chance": agg["chance"],
+        "dropped_items": plan.dropped,
+    }
+    if (
+        sel is not None
+    ):  # 닫힌 책은 새 칸 없음(바이트 불변) — few-shot 만 condition 칸이 생김(eval.md §16.5)
+        bundle_doc["condition"] = FS.condition_doc(sel)
+    write_json(w.path / "bundle.json", bundle_doc)
     (w.path / "eval_trace.jsonl").write_text(
         json.dumps({"_type": "meta", "derivation_key": plan.key}, sort_keys=True)
         + "\n"
@@ -213,6 +226,19 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         n_in=len(plan.items_all),
         n_taken=len(plan.items),
         n_too_long=len(plan.dropped),
+        fewshot=None
+        if sel is None
+        else {
+            "k": sel.k,
+            "seed": sel.seed,
+            "form": FS.FORM,
+            "shots_content_id": sel.shots_content_id,
+            "tasks": {
+                t: {"examples": len(sel.examples[t]), "example_tokens": len(enc(sel.prefixes[t]))}
+                for t in sorted(sel.examples)
+            },
+            "overlap": {"items": 0, "groups": 0, "questions_excluded": sel.excluded},
+        },
         limit=p.limit,
         test_knobs=test_knobs,
         wall=wall,
@@ -220,6 +246,8 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     )
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
+        if plan.shots_dir is not None:
+            ins.append((plan.shots_m, plan.shots_dir))
         up = extrap.upstream_basis(ins)
         measures["eval.extrapolated_full"] = extrap.extrapolate(
             measures["eval.sample"],
@@ -246,7 +274,9 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         params_ignored={k: getattr(p, k) for k in checks.CACHE_IGNORE},
     )
     write_json(w.path / M.LOGS_DIR / "measures_meaning.json", MEASURES_MEANING)
-    probs = checks.postcheck(w.path, params=p, suite_items=plan.items, tier=tier)
+    probs = checks.postcheck(
+        w.path, params=p, suite_items=plan.items, tier=tier, root=checks.input_root(out)
+    )
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
     final = w.commit(
@@ -270,7 +300,11 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
             "resolved_config": M.RESOLVED_CONFIG_NAME,
             "tokenizer_line": plan.model_m.get("tokenizer_line"),
             "chat_line": None,
-            "rights": rights_min(rights_of(plan.suite_m), rights_of(plan.model_m)),
+            "rights": rights_min(
+                rights_of(plan.suite_m),
+                rights_of(plan.model_m),
+                *([rights_of(plan.shots_m)] if sel is not None else []),
+            ),
             "measures": M.MEASURES_NAME,
         }
     )
