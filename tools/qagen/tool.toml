@@ -1,0 +1,220 @@
+# tools/qagen/tool.toml — 계약 판 2(첫 구현: generate(scope = pilot). docs/tools/qagen.md §9 초안 중 sheet·compare·audit·scope all 은 다음 회차 — compare 는 rephrase 의 compare 가 이 도구의 단위 장부도 읽음).
+# [parameters] 는 pmodel_qagen.params:QagenParams 에서 생성(`python -m pmodel_qagen toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 주의: 이 tool.toml 이 가리키는 타입 source_chunks·synthetic_jsonl(채움)·generation_units 는 types.toml 에 있으나 일부가 v1-draft·자리표시다(배선 회차 — docs/design/generation-common.md §G9).
+# 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, deepagents 0.7.32 …) — pmodel.toml [images."pmodel/gen-agent"] python 을 가리켜야 spine 이 이 인터프리터로 띄움.
+
+[tool]
+name = "qagen"
+version = "0.1.0"
+contract_version = 1
+determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(GN-04)
+seeded = true
+image = "pmodel/gen-agent"
+entry = "pmodel_qagen.cli:main"
+precheck = "pmodel_qagen.checks:precheck"
+postcheck = "pmodel_qagen.checks:postcheck"
+params_model = "pmodel_qagen.params:QagenParams"
+commands = ["generate"]              # sheet·compare 는 다음 회차 — 미리 넣지 않음(비교표는 rephrase 의 compare 가 두 도구 장부를 읽음)
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level", "num_workers"]
+
+[commands.generate]
+network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/qagen/src", "tools/qagen/skills"]   # skill 을 고치면 run_key 가 바뀜(생성 공통 §G6.5)
+
+[engines.openai_http]
+image = "pmodel/gen-agent"
+[engines.fake]
+image = "pmodel/gen-agent"
+
+[[consumes]]
+type = "source_chunks"
+role = "chunks"
+commands = ["generate"]
+required = true
+carries_rights = true
+action = { generate = "train" }
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "ngram_index"
+role = "eval_index"
+commands = ["generate"]
+required = false          # 생산자(pbench) 안건 — 없으면 「닮음」 대조 null
+carries_rights = false
+
+[[consumes]]
+type = "training_jsonl"
+role = "covered"
+commands = ["generate"]
+required = false          # derive 학습 산출 — 없으면 measure qagen.coverage.derive_input = null
+many = true               # 파일럿 표본은 원천이 섞임 — 원천마다 하나
+carries_rights = false    # 덮음 표지(meta.qa.answer)만 읽음 — 문항 글을 산출에 옮기지 않음
+
+[[consumes]]
+type = "generation_units"
+role = "reuse"
+commands = ["generate"]
+required = false          # 같은 도구·같은 모델(precheck reuse.same_model)
+carries_rights = false
+
+[[produces]]
+type = "synthetic_jsonl"
+role = "items"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "chunks", from = "chunks", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "covered", from = "covered", carries_rights = false, optional = true },
+           { role = "reuse", from = "reuse", carries_rights = false, optional = true }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "split.no_registered_units", "record.lineage", "gen.fields", "gen.unit_lineage", "gen.no_held_out",
+             "gen.single_model", "gen.use_matches_scope", "qg.recheck", "qg.quotes_recheck", "qg.span_recompute", "qg.no_cross_duplicate",
+             "qagen.ledger_closure", "qagen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "generation_units"
+role = "units"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "chunks", from = "chunks", carries_rights = true }]
+postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve", "units.covers_input", "gen.no_secrets",
+             "calls.single_model", "qagen.ledger_closure", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.forms_allowed", "inputs.manifest", "inputs.not_sample",
+         "inputs.boundary_recheck", "inputs.chunks_lineage", "inputs.covered_same_source", "upstream.revoked", "rights.train_allowed",
+         "scope.open_slot", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches",
+         "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
+         "env.no_tracing", "skills.present", "skills.version_bumped", "generator.license_allowed", "audit.forbidden_in_pilot",
+         "reuse.same_tool", "reuse.same_model", "output.dir_writable", "output.by_key"]
+
+[parameters]
+chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 보존 ID id_registry 참조(제어) — 보존 문서의 조각은 생성 전에 뺌" }
+blocklist = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 차단목록 blocklist 참조(제어) — 출력 쪽 「같음」 대조" }
+eval_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 평가 대조 색인 ngram_index(생산자 pbench 안건). 없으면 「닮음」 표지는 null" }
+covered = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택(many) — derive 학습 산출(training_jsonl) 원천마다 하나. 같은 원천 문서의 조각 글에서 meta.qa.answer 가 나오는 구간을 덮음으로 표시. 없으면 덮음 입력 null" }
+reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 같은 도구·같은 모델의 앞선 단위 장부(generation_units). 그 호출 기록을 캐시로 읽음" }
+model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
+purpose = { type = "string", default = "cpt", doc = "용도 — 닫힌 목록(cpt·sft·rl·bench). 지금 열린 값은 cpt 뿐, 나머지는 「아직 열지 않음」 오류", implemented = ["cpt"] }
+scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
+harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(deepagents 최소 꼴) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
+agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
+judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
+self_check_tool = { type = "bool", required = false, nullable = true, doc = "생성 에이전트에 결정적 검사기 도구 check_question 을 줄지(Q2-162 — null 이면 거부)" }
+http_retries = { type = "int", minimum = 0, default = 3, doc = "전송 오류에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초 — attempt 로 세지 않음)" }
+abort_after_consecutive_failures = { type = "int", minimum = 1, default = 20, doc = "연속 전송 실패가 이만큼이면 run 을 멈춤(endpoint_unavailable)" }
+judge_probes = { type = "int", minimum = 0, default = 64, doc = "판정 감도를 재는 망친 표본 수(0 이면 안 잼 — measure judge_probe 는 null)" }
+sampling = { type = "object", required = false, nullable = true, doc = "생성 칸 샘플링 — 등록부 이름 → {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}. model.name 항목이 없으면 거부" }
+strata = { type = "object", required = false, nullable = true, doc = "원천 갈래 표(config synth.generation.pilot.strata) — 조각에 pilot 층 표지가 없을 때 source 로 갈래를 정함" }
+forms = { type = "object", required = false, doc = "원천 갈래별 허용 꼴(config qagen.forms — 사람 결정 D2-0213 의 모델 생성 꼴). null 이거나 빠진 갈래의 조각은 skipped(out_of_scope)" }
+open_slots = { type = "array", items = "string", default = ["police_statute_qa", "domain_rephrase", "domain_doc_qa"], doc = "생성을 연 자리(config synth.open_slots) — 꼴이 있는 갈래의 자리가 여기 없으면 시작 전 거부(forms_not_open)" }
+max_items_per_chunk = { type = "int", minimum = 1, default = 3, doc = "조각마다 문항 자리 상한(config synth.domain_doc_qa.max_items_per_chunk)" }
+bm25_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "역검색 답 가능성 문턱(config qagen.bm25_k) — null 이면 순위만 기록하고 버리지 않음(0 이 아님)" }
+qa_rules = { type = "object", required = false, fields = { forbid_metadata_questions = "bool", self_contained_question = "bool", distractors_by_code = "bool", reject_swap_value_in_evidence = "bool", normalize_number_format = "bool" }, doc = "문항 규칙 켜고 끄기(config synth.qa_generation_rules)" }
+fact_checks = { type = "array", items = "string", default = ["numbers", "polarity", "modality", "proviso"], doc = "켤 사실 보존 검사(config synth.fact_checks). 빠진 검사는 skip 으로 기록" }
+boundary_terms = { type = "array", items = "string", default = ["이상", "이하", "초과", "미만", "이내", "내지"], doc = "「수치 + 경계어」 짝 검사의 경계어(config synth.legal_boundary_terms). 빈 목록이면 검사 skip" }
+min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config synth.rephrase.min_chars)" }
+training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
+seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
+engine = { type = "string", enum = ["openai_http", "fake"], default = "openai_http", doc = "엔진 — 시험은 fake(env PMODEL_QAGEN_ENGINE=fake 도 같음)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 입력 조각의 앞 N(id 순, 공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)" }
+
+# 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 문항 자리(조각 층 장부는 chunk_ledger·status). 비율의 분모가 0 이면 rate 는 null.
+[measures]
+names = [
+  "qagen.status",                      # 조각 층 상태 개수 {generated, check_failed{c1, c2}, gen_failed, skipped{<이유>: n}} — 단위 = 입력 조각(자리 하나라도 채택되면 generated)
+  "qagen.slot_status",                 # 문항 자리 층 상태 개수 {generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{}} — 단위 = 문항 자리(근접 중복 탈락 전의 셈이 아니라 생성 직후 셈)
+  "qagen.c1_pass_first",               # 첫 시도 1차(결정적) 검사 통과율(주 지표) {n = 생성이 돈 자리, pass, rate}. n = 0 이면 rate 는 null(재지 않음)
+  "qagen.retry_recovery",              # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n = 첫 시도 탈락 자리, recovered, rate}
+  "qagen.c2_pass",                     # 2차(왕복 답 + 같은 모델 판정 에이전트)에 들어간 자리 가운데 통과 몫(보조 — 자기 판정) {n, pass, rate}
+  "qagen.accept_rate",                 # 생성이 돈 자리 가운데 generated 몫 {n, generated, rate}
+  "qagen.reasons",                     # 탈락 이유 분포 {c1{<검사 id>: 시도 수, qg.dedup: 자리 수}, c2{verdict_no, quote_missing(인용 없음 포함), parse, judge_incomplete, roundtrip_mismatch}, gen_failed{transport, http_4xx}}
+  "qagen.refusal_empty_rate",          # 거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null
+  "qagen.think_leak_rate",             # 생각 샘 시도 몫(전체 시도 대비)
+  "qagen.call_limit_rate",             # 호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 단위 대비}
+  "qagen.throughput",                  # 실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계(캐시 재생분 포함이라 재개 실행에서는 낮게 나옴)
+  "qagen.latency_ms",                  # 요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초
+  "qagen.calls_per_unit",              # 자리당 생성 칸 모델 호출 수 {p50, p90, max}
+  "qagen.self_check_calls",            # 자리당 생성 에이전트의 check_question 호출 수 {p50, max}
+  "qagen.tokens",                      # 끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수}
+  "qagen.tokens_by_cell",              # 칸별 토큰 {gen, judge, roundtrip, probe}{in, out} — 판정 에이전트·왕복 비용을 따로 보임
+  "qagen.calls",                       # 칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial = 이어 하기 캐시, cached_reuse = reuse 장부 캐시}
+  "qagen.judge_calls_per_unit",        # 판정 칸을 부른 자리당 판정 칸 모델 호출 수 {p50, p90, max}(왕복 불일치로 판정에 안 간 자리는 안 셈)
+  "qagen.judge_probe",                 # 판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 바꿀 자리가 없어 못 만든 수, by_kind} — judge_probes = 0 이면 null(재지 않음)
+  "qagen.diversity",                   # 채택 질문 다양성 {distinct_2 = 글자 2-그램 고유 몫, same_template_max_share = 꼴별 질문 틀 최다 몫의 최댓값, n}
+  "qagen.chunk_tokens",                # 각 자리 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)
+  "qagen.cleanup",                     # 정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}
+  "qagen.models_used",                 # 호출 기록에 나온 모델 수(한 run = 한 모델이므로 1)
+  "qagen.endpoint",                    # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}
+  "qagen.checks",                      # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
+  "qagen.eval",                        # 출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}
+  "qagen.held_out_overlap",            # 산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}
+  "qagen.held_out_overlap_total",      # 위 둘의 합(게이트 = 0, 파일럿에도)
+  "qagen.ledger",                      # 손실 장부(공통 §A4) 문항 자리 층 in = out + Σdropped {in = 자리 수, out = generated, dropped{c1_<첫 이유>, c2, gen_failed}}
+  "qagen.chunk_ledger",                # 손실 장부 조각 층 in = out + Σdropped {in = 입력 조각 수, out = 자리 하나라도 채택된 조각, dropped{skipped_<이유>, check_failed_<stage>, gen_failed}}
+  "qagen.by_form",                     # 꼴별 {<꼴>: {slots = 배정한 자리, accepted = 채택}}
+  "qagen.coverage",                    # derive 덮음 {candidates = 후보 수, covered_by_derive = 덮인 후보, dropped_identical = 같은 구간이라 뺀 후보, deferred_overlap = 겹쳐 뒤로 미룬 후보, uncovered_used, covered_used, derive_input = null(입력 없음) 또는 {inputs, records_read, records_matched}}
+  "qagen.bm25",                        # 역검색 순위 {n, k, rank_p50, rank_p90, rank_max, no_rank = 색인에 없어 순위를 못 낸 수, over_k = k 가 null 이면 null}
+  "qagen.roundtrip",                   # 왕복 답 {run = 왕복 호출이 돈 자리, match = 코드 정답과 일치}
+  "qagen.question_evidence_overlap",   # 채택 질문의 글자 2-그램 가운데 근거 문장에 있는 몫 분포 {p50, p90, n} — 기록만(버리지 않음)
+  "qagen.truth_balance",               # 채택 참거짓 문항의 참·거짓 수 {true, false}
+  "qagen.share_projection",            # 유형 몫 미리 셈(advisory — 강제는 mix) {basis, model_generated_share, qagen_accepted, derive_records, by_form}. derive 입력이 없으면 model_generated_share 는 null
+  "qagen.sample",                      # 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null
+  "qagen.extrapolated_full",           # 표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함
+  "qagen.wall_seconds",                # 이 실행의 벽시계 초
+  "qagen.peak_rss_mb",                 # 이 프로세스의 최대 상주 메모리(MB)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/qagen.md §4). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(chunks = chunk split/sample, registry = pbench ids, blocklist = pbench holdout)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했거나 reuse 가 같은 도구·같은 모델의 장부가 아닙니다(메시지에 검사 이름). 앞 단계를 고친 판으로 다시 돌립니다 — reuse 는 같은 모델로 돌린 앞선 qagen 장부만 받습니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+endpoint_not_declared = { class = "config", exit = 2, recovery = "이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints.\"<등록부 이름>\"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령" }
+endpoint_key_missing = { class = "environment", exit = 2, recovery = "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다" }
+endpoint_unavailable = { class = "environment", exit = 3, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
+endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
+endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
+endpoint_no_tool_calls = { class = "environment", exit = 2, recovery = "끝점이 도구 호출을 돌려주지 않습니다(서버가 도구 호출 파서 없이 뜸) — 서버 기동 인자를 확인하거나, 대조 꼴로 돌리려면 config.local.yaml `synth.generation.harness: single_call`" }
+thinking_not_off = { class = "config", exit = 2, recovery = "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다 — 등록부 항목의 chat_template_kwargs 를 모델 카드·서버 틀에 맞게 고친 뒤 같은 명령" }
+params_undecided = { class = "human", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 키 — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령" }
+skill_version_not_bumped = { class = "config", exit = 2, recovery = "skill 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령" }
+generator_license_denied = { class = "rights", exit = 2, recovery = "이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)" }
+purpose_not_open = { class = "config", exit = 2, recovery = "이 용도는 아직 열지 않았습니다(지금 열린 용도는 cpt 뿐 — sft·rl·bench 는 이름만 예약) — config 의 용도 값을 cpt 로 되돌리거나, 용도를 여는 계약 판 올림을 기다립니다" }
+forms_not_open = { class = "config", exit = 2, recovery = "이 원천은 생성 연 자리가 아닙니다(synth.open_slots) — 열려면 사람 결정을 먼저(config.local.yaml 의 open_slots 에 그 자리를 넣는 것은 사람 결정입니다) 또는 qagen.forms 에서 그 갈래를 뺍니다" }
+covered_mismatch = { class = "input", exit = 2, recovery = "derive 학습 산출의 원천·보존 ID 판이 조각과 다릅니다 — `pmodel run derive_train` 을 같은 정제 산출로 다시 돌린 뒤 같은 명령" }
+
+[smoke]
+max_seconds = 60
+network = false            # engine = fake

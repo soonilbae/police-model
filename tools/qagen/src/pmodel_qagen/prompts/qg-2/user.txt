@@ -1,0 +1,10 @@
+조각 id: {unit_id}
+꼴: {form}
+{source_line}질문 틀: {template}
+{feedback}<원문>
+{source}
+</원문>
+<정답 구절>{span}</정답 구절>
+<정답 문장>{sentence}</정답 문장>
+{note}
+위 정답 구절을 정답으로 갖는 {out_kind}을(를) 시스템 지시에 따라 구조 출력 도구로 `{out_key}` 에만 담아 답하십시오.

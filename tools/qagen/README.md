@@ -1,0 +1,54 @@
+# qagen — CPT 재료용 문답 생성(모델은 질문 문장만, 정답·오답은 코드) · 파일럿
+
+계약: [docs/tools/qagen.md](../../docs/tools/qagen.md)(판 2) · [docs/design/generation-common.md](../../docs/design/generation-common.md). 구현 메모는 qagen.md 「구현 회차 메모」. 구조는 `tools/rephrase/` 를 그대로 따름([rephrase README](../rephrase/README.md)).
+
+```
+python -m pmodel_qagen generate --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_qagen postcheck <산출물 디렉터리> [--out <output_dir>]
+python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
+```
+
+- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, deepagents 0.7.32 · langchain 1.4.7 …). spine 이 `PYTHONPATH=tools/qagen/src` 로 이 인터프리터에서 도구를 띄움. 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
+- `generate`(scope = pilot): 코드가 조각마다 **문항 자리**(정답 구절·그 구절이 든 원문 문장·꼴)를 정하고 → 생성 에이전트가 질문(참거짓은 참 진술) 한 문장만 씀 → 1차 결정적 검사(C1) → 탈락분 재시도 1회 → **같은 모델 왕복 답**(코드 정답과 대조) → **같은 모델 판정 에이전트**(인용을 코드가 재대조) → 근접 중복 묶음 단계 → 망침 표본 · 산출 둘(문항 `synthetic_jsonl` · 단위 장부+호출 기록 `generation_units`).
+- 산출 문항 = `records/shard_{idx:06d}.jsonl.zst`(training_jsonl 꼴 — `id`·`task_name`·`messages[user, assistant]`·`meta{…, qa{question, answer}, gen{…}}`). 대화 틀이 아니라 질문·정답 칸이고, CPT 글 렌더는 mix 몫.
+- 단위 장부 두 층: 조각 줄(`kind = unit`, 조각마다 정확히 하나 — 상태는 자리들의 상태에서 정해짐) + 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`, 상태 기계·시도·판정이 여기). measure `qagen.ledger`(자리 층)·`qagen.chunk_ledger`(조각 층) 둘 다 보존식 `in = out + Σ dropped`.
+- 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(`units.py` 맨 끝 `register_purpose`). **열린 용도 = `cpt` 뿐.**
+- skill: `skills/<이름>/SKILL.md`(24개, version 1 — 생성 `qg-base`·`qg-src-{law,admrule,precedent,manual,textbook,kci}`·`qg-form-{span-question,truefalse,mcq4,value-question,list-question}` + 판정 `qj-*` 같은 꼴). 프롬프트 틀: `src/pmodel_qagen/prompts/{qg-2,qx-2,qj-2}/`(생성·왕복·판정). 기출 본문은 어디에도 없음.
+- 공용 코드: `gencore.py`·`factcheck.py`·`_frame.py`·`_vendor/*` 는 **바이트 같은 사본**(정본 = `tools/rephrase/src/pmodel_rephrase/`, `_frame.py` 는 chunk·derive 와도 같음 — 시험 `test_shared_modules_identical`). `qakit.py`(구간·문장·후보·거짓 값·보기·BM25·왕복 대조)는 이 도구가 정본, derive 사본은 다음 판. `compare` 코드(`rephrase/compare.py`)는 사본을 두지 않음 — 레시피는 rephrase 의 `compare` 를 쓰고, 그것이 단위 장부(generation_units)만 읽으므로 qagen 장부도 받음(조각 층 줄을 이중으로 세지 않도록 맨 아래 층(자리) 줄만 비교 — compare.py 보완).
+
+## 시험(두 환경으로 나뉨)
+
+- 메인 `.venv`(3.14): `python -m pytest tools/qagen/tests/test_pure.py` — 후보 추출·슬롯 배정·거짓 값·보기·BM25·왕복 규칙·C1 검사·근접 중복·파라미터·tool.toml 생성물·skill·용도 등록표·공용 사본 바이트 같음(langchain 불필요).
+- `envs/gen-agent`(3.12, fake 엔진 — 네트워크·소켓 없음): gen-agent 에는 pytest 가 없으므로 pytest 순수 파이썬 사본 디렉터리를 `PYTHONPATH` 로만 빌려 돌림(설치 아님, rephrase 와 같은 방법):
+  `PYTHONPATH=<pytest 사본 디렉터리> envs/gen-agent/bin/python -m pytest tools/qagen/tests` — 종단·상태 기계·재개·재사용·왕복·판정 에이전트·덮음·rephrase compare 연결(전체 ≈ 100초).
+- 음성 대조(일부러 망가뜨려 잡히는지): 모델이 정한 정답(레코드 정답 변조) · 문맥 귀속 표현 · 서지 질문 · 중국어 간체 · 새 개체 · 정답 노출 · 규칙 끈 설정 · 가짜 인용(재대조 끈 대역) · 왕복을 다른 모델로 · 보기 중복 · 조각 줄 상태 변조 · 키를 호출 기록에 남김 · 덮음을 끈 대역.
+
+## v1 에서 가져온 것 / 버린 것(D2-0054 — dsm/pipeline/stages/s03_augment/_s03lib 의 qaval.py·qarecheck.py·derive.py 를 읽음)
+
+| | 무엇 | 이유 |
+|---|---|---|
+| 가져옴 | 근접 중복 = 8-그램 자카드 0.8, 같은 조각 안은 질문만·다른 조각끼리는 질문 + 정답으로 봄(`qg.dedup`) | v1 `near_duplicates` 사고 — 정형 발문이 정답이 달라도 전부 중복으로 잡힌 것(D-0476·0588) |
+| 가져옴 | 언어 순도: 간체자(`제几条`)·U+FFFD 가 섞이면 탈락, 「한글(漢字)」 병기는 정상(`qg.language_purity`) | v1 채택분 0.6% 가 간체자 — 계약 §5 목록에는 없는 검사(아래 「계약과 다르게 한 곳」) |
+| 가져옴 | 참거짓: 진술이 질문 꼴이면 안 됨 · 바꾼 값이 근거에 있으면 버림(진술이 근거와 같으면 「거짓」이 아님 — 6건 1.6% 사고) · 바꾼 값은 코드가 만든 풀에서 | v1 `_check_truefalse`. 「못 잡는 것」(대용어를 지시대상으로 바꾼 진술)은 판정 에이전트·사람 감사 몫 |
+| 가져옴 | 숫자 표기를 원문 표기로 맞춤(`1.35e+06원`·`1980년년대` 사고) | `qakit.normalize_number_format` |
+| 버림 | 모델이 정답·보기·라벨을 내고 검증기가 사후 확인하던 구조 | 이 판은 정답·오답을 코드가 정함(D2-0437 ⑥) — 검증이 아니라 구성 |
+| 버림 | 판 1 의 다른 계열 왕복·`crosscheck_share` 표본 | 한 run = 한 모델(D2-0442), 왕복은 같은 모델 전수 |
+
+## 계약과 다르게 한 곳(이유) — 조율자가 판단할 것
+
+1. **레코드는 `meta.gen`(types.toml `training_jsonl` 의 `meta`)** — 지시문에는 `metadata.gen.purpose` 라 적혀 있으나 문항 타입은 `meta{…, gen{…}}` 이므로(조각 산출 `synthetic_text_jsonl` 은 `metadata.gen`) 그대로 `meta.gen.purpose = cpt`.
+2. **참거짓의 assistant 칸 = 「참」/「거짓」**, 정답 구절(`gen.answer.span`)은 진술 안의 바꾼 값 자리. 객관식 assistant = 정답 구절 글(번호 아님), 보기는 `gen.options[{text, key=①~④}]`. 목록 꼴의 답은 ≤ 30자 상한 대신 `LIST_ANSWER_MAX_CHARS`(240, 목록 전부 — 계약 문안의 30자와 「원문 호 목록 전부」가 충돌).
+3. **`meta.unit_key` = 문항 자리 id**(문서 안 항목 열쇠 — training_jsonl 주석의 뜻), 시도 열쇠(sha256)는 `gen.unit_key`. `gen.unit_id` = 조각 id(조상 조각과의 계보 열쇠 — `gen.unit_lineage`), 자리 id 는 `gen.slot_id`. 계약 §3 의 키에 더한 것: `gen.slot_id`·`gen.template`(질문 틀 번호) · `flags ⊆ {eval_similar, covered_overlap}`.
+4. **`qg.language_purity` 를 C1 에 더함**(계약 표에 없음 — v1 사고). **덮음**: derive 답과 *같은 구간* 후보는 내지 않고(`skipped(covered)` 의 근거), *겹치는* 후보는 뒤로 미룸 — 계약 문안(「뒤로 미룸·버리지 않음」과 「같은 (원천 문서, 답 구간)은 내지 않음」)을 둘 다 지키는 읽기. 규칙 이름은 `qagen.coverage{dropped_identical, deferred_overlap}`.
+5. **열린 자리 매핑**: 원천 갈래 → `synth.open_slots` 이름은 law·admrule·precedent → `police_statute_qa`, manual·textbook·kci → `domain_doc_qa`(판례의 자리가 config 에 따로 없음 — 조율자 확인). 파라미터 `open_slots` 기본값 = 지금 config 값.
+6. 생성 샘플링의 `max_tokens` 는 조각 길이 비례를 600자로 자름(질문 한 문장이라 조각이 길수록 한도가 커지면 폭주 위험). **왕복 일치 규칙**(계약 상수): 정규화 뒤 같음, 한쪽이 다른 쪽에 들어 있되 정답 + 덧붙임 20자 이내 / 짧은 쪽이 긴 쪽의 60% 이상. **BM25 색인** = 입력 조각 전체의 문장(글자 2-그램), 목록 꼴은 도입 줄이 색인 문장.
+7. 이 회차 범위: `sheet`·`audit`·`compare`·`scope all` 은 없음(compare 는 rephrase 의 것이 qagen 장부도 읽음). 판정 감도 표본은 질문(진술)의 숫자·경계어·극성을 `break_fact` 로 바꾸고, 바꿀 자리가 없으면 정답을 오답 보기로.
+8. 판정·왕복 호출에서 전송 오류가 나면(rephrase 는 run 오류로 올림) `c2.judge_incomplete` 로 내려 그 자리만 탈락시킴(「판정 못 한 것을 통과시키지 않음」 — 계약은 이 갈래를 정하지 않음).
+
+## 용도 확장 메모 — bench 를 열 때 필요한 것(D2-0446; 이 판은 구현하지 않음)
+
+`PurposeSpec` 은 `exact_answer`·`dialogue`·`human_audit` 칸이 이미 있어 sft·rl·bench 는 `register_purpose` 한 번으로 꽂을 수 있음(`gencore.PURPOSES_RESERVED` 에서 열린 목록으로 옮기는 것은 계약 판 올림). bench 용도는 추가로:
+1. **`item_origin = generated` 표지**를 문항 레코드(`meta`)에 — 사람이 쓴 평가 문항과 섞이지 않게(보존 ID·차단목록이 생성 문항을 사람 문항으로 오인하지 않게).
+2. **사람 전수 검수 표지**(`review{status, reviewer}`) — 생성 문항은 모델 판정(C2)만으로 벤치에 들어가지 않고 사람이 전수 확인(CPT 용 감사 200 표본과 다름).
+3. **문항 단위 차단목록 연결** — bench 문항은 학습 쪽 어디에도 같은 질문이 없도록 질문의 파생 층 열쇠를 차단목록(`blocklist.derived`)에 올리는 길(지금은 학습 쪽 출력 대조만 함 — `qg.eval_match`).
+4. 대화 틀(`dialogue = True`) 여부·정답 꼴(`exact_answer`)은 용도 등록 때 정함. SFT·RL 은 모델 추론형 꼴(Q2-122)과 검증 가능 보상이 별도 계약.

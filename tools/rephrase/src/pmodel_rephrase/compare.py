@@ -65,7 +65,10 @@ class Arm:
     def __init__(self, inp: F.Input) -> None:
         self.inp = inp
         self.units_doc = F.read_json(inp.dir / "units.json")
-        self.lines = list(F.iter_shards(inp.dir / "units"))
+        raw = list(F.iter_shards(inp.dir / "units"))
+        # 장부 두 층(qagen: 조각 줄 kind = unit + 문항 자리 줄 kind = slot)이면 비교 단위는 맨 아래 층(자리) — 조각 줄을 같이 세면 이중으로 셈
+        leaf = "slot" if any(ln.get("kind") == "slot" for ln in raw) else "unit"
+        self.lines = [ln for ln in raw if ln.get("kind", "unit") == leaf]
         self.calls = list(F.iter_shards(inp.dir / "calls"))
         self.measures = inp.measures()
 
@@ -156,7 +159,9 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
         ln for ln in c1_fail0 if len(ln["attempts"]) > 1 and not ln["attempts"][1].get("c1_failed")
     ]
     at_c2 = [ln for ln in lines if ln.get("c2")]
-    c2_ok = [ln for ln in at_c2 if ln["status"] == "generated"]
+    c2_ok = [
+        ln for ln in at_c2 if ln["c2"].get("outcome") == "pass"
+    ]  # 묶음 단계(근접 중복)가 C2 통과 뒤에 내린 것은 C2 탈락이 아님
     gen = [ln for ln in lines if ln["status"] == "generated"]
     c1r: Counter[str] = Counter()
     c2r: Counter[str] = Counter()
@@ -184,7 +189,9 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
     jt = sum(toks(by_cell["judge"]))
     lat = [float(sum(r["http"]["latency_ms"])) for r in a.calls]
     gcalls = [sum(len(x.get("call_keys", [])) for x in ln["attempts"]) for ln in lines]
-    jcalls = [len((ln.get("c2") or {}).get("call_keys", [])) for ln in at_c2]
+    jcalls = [
+        len(ln["c2"]["call_keys"]) for ln in at_c2 if ln["c2"].get("call_keys")
+    ]  # 왕복 불일치로 판정에 안 간 자리는 안 셈
     first_prompt = [
         G.usage_of(r)[0]
         for r in by_cell["gen"]

@@ -1,0 +1,1328 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(F·FC·G·K)
+"""문답 생성 고유 로직 — 문항 자리 배정·skill 고르기·생성(질문 문장만)·왕복 답·판정 칸·도구·C1 검사·망침 표본(docs/tools/qagen.md §4~§5, 생성 공통 §G3·§G6).
+
+정답은 코드가 원문에서 고른 구간(`qakit.assign_slots`)이고, 모델은 질문(또는 참 진술) 한 문장만 쓴다. 거짓 진술·오답 보기는 코드가 만든다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.metadata
+import math
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import factcheck as FC
+from . import gencore as G
+from . import qakit as K
+from .params import QagenParams
+
+TOOL = "qagen"
+RULE_VERSION = "qagen-1"
+FINAL_Q = "QuestionOut"
+FINAL_S = "StatementOut"
+FINAL_JUDGE = "JudgeOut"
+FINAL_RT = "RoundtripOut"
+PKG = Path(__file__).resolve().parent
+SKILLS_DIR = PKG.parents[1] / "skills"
+PROMPT_DIR = PKG / "prompts"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-2", "qx-2", "qj-2"
+LEGAL_STRATA = ("law", "admrule")
+STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
+Q_SCHEMA = {
+    "type": "object",
+    "properties": {"question": {"type": "string"}},
+    "required": ["question"],
+    "additionalProperties": False,
+}
+S_SCHEMA = {
+    "type": "object",
+    "properties": {"statement": {"type": "string"}},
+    "required": ["statement"],
+    "additionalProperties": False,
+}
+RT_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["pass", "fail"]},
+        "reasons": {"type": "array", "items": {"type": "string", "enum": list(G.QJ_REASONS_V1)}},
+        "quotes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"claim": {"type": "string"}, "quote": {"type": "string"}},
+                "required": ["claim", "quote"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["verdict", "reasons", "quotes"],
+    "additionalProperties": False,
+}
+QG_IDS = (
+    "qg.span_in_source",
+    "qg.answer_not_in_question",
+    "qg.self_contained",
+    "qg.no_context_attribution",
+    "qg.no_metadata_question",
+    "qg.fact_preserve",
+    "qg.no_new_entities",
+    "qg.language_purity",
+    "qg.bm25_retrieve",
+    "qg.eval_match",
+    "qg.dedup",
+)
+BASE_C1 = (
+    "c1.form_parse",
+    "c1.refusal",
+    "c1.empty_form",
+    "c1.think_leak",
+    "c1.truncated",
+    "c1.call_limit",
+)
+C1_IDS = (*BASE_C1, *QG_IDS)
+#: 자기 점검 도구(check_question)가 돌려주는 검사 — 평가·BM25·중복은 뺌(생성 공통 §G6.1)
+SELF_CHECK_IDS = (
+    "c1.form_parse",
+    "qg.answer_not_in_question",
+    "qg.self_contained",
+    "qg.no_context_attribution",
+    "qg.no_metadata_question",
+    "qg.fact_preserve",
+    "qg.no_new_entities",
+    "qg.language_purity",
+)
+C2_OUTCOMES = ("c2.roundtrip_mismatch",)
+
+
+def prompt_template(pid: str, name: str = "user.txt") -> str:
+    return (PROMPT_DIR / pid / name).read_text(encoding="utf-8")
+
+
+def prompts_sha256() -> str:
+    return G.sha_hex(
+        "\x1e".join(
+            [
+                prompt_template(PROMPT_GEN_ID),
+                prompt_template(PROMPT_RT_ID),
+                prompt_template(PROMPT_RT_ID, "system.txt"),
+                prompt_template(PROMPT_JUDGE_ID),
+            ]
+        )
+    )
+
+
+def harness_version(kind: str) -> str:
+    if kind != "agent":
+        return "single_call-1"
+    try:
+        return "deepagents-" + importlib.metadata.version("deepagents")
+    except importlib.metadata.PackageNotFoundError:
+        return "deepagents-?"
+
+
+def gen_skill_names(stratum: str, form: str) -> list[str]:
+    return ["qg-base", f"qg-src-{stratum}", f"qg-form-{form.replace('_', '-')}"]
+
+
+def judge_skill_names(stratum: str, form: str | None = None) -> list[str]:
+    names = ["qj-base", f"qj-src-{stratum}"]
+    if form is not None:
+        names.append(f"qj-form-{form.replace('_', '-')}")
+    return names
+
+
+# ───────────────────────────── 조각·문항 자리 ─────────────────────────────
+
+
+@dataclass
+class Chunk:
+    id: str
+    text: str
+    source: str
+    stratum: str | None
+    doc_id: str
+    n: int
+    sha256: str
+    split: str | None
+    short: bool
+    row: Mapping[str, Any]
+    title: str | None = None
+    abbrs: tuple[str, ...] = ()
+
+    @property
+    def legal(self) -> bool:
+        return self.stratum in LEGAL_STRATA
+
+
+def stratum_of(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | None) -> str | None:
+    pilot = row["metadata"]["chunk"].get("pilot")
+    if pilot:
+        return str(pilot["stratum"])
+    for name, sources in (strata or {}).items():
+        if row["source"] in sources:
+            return name
+    return None
+
+
+def law_title(row: Mapping[str, Any]) -> tuple[str | None, tuple[str, ...]]:
+    """법령 이름과 약칭 — 원천이 적어 둔 필드(metadata.src)를 먼저, 없으면 조각 글의 첫 `# ` 제목(제목 휴리스틱은 마지막 수단)."""
+    src = row["metadata"].get("src")
+    full = abbr = None
+    if isinstance(src, Mapping):
+        full = src.get("법령명한글") or src.get("행정규칙명")
+        abbr = src.get("법령약칭명")
+    if not (isinstance(full, str) and full.strip()):
+        m = re.search(r"^#\s+(.+?)\s*$", row["text"], re.M)
+        full = m.group(1) if m else None
+    abbrs = (
+        (unicodedata.normalize("NFC", abbr.strip()),)
+        if isinstance(abbr, str) and abbr.strip()
+        else ()
+    )
+    return (
+        unicodedata.normalize("NFC", full.strip()) if isinstance(full, str) and full else None
+    ), abbrs
+
+
+def make_chunk(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | None) -> Chunk:
+    c = row["metadata"]["chunk"]
+    st = stratum_of(row, strata)
+    title, abbrs = law_title(row) if st in LEGAL_STRATA else (None, ())
+    return Chunk(
+        row["id"],
+        row["text"],
+        row["source"],
+        st,
+        c["doc_id"],
+        c["n"],
+        c["sha256"],
+        (c.get("pilot") or {}).get("split"),
+        bool(c["short"]),
+        row,
+        title,
+        abbrs,
+    )
+
+
+@dataclass
+class SlotUnit:
+    slot: K.Slot
+    chunk: Chunk
+
+    @property
+    def id(self) -> str:
+        return self.slot.id
+
+    @property
+    def form(self) -> str:
+        return self.slot.form
+
+    @property
+    def stratum(self) -> str:
+        assert self.chunk.stratum is not None
+        return self.chunk.stratum
+
+    @property
+    def legal(self) -> bool:
+        return self.chunk.legal
+
+    @property
+    def span(self) -> str:
+        return self.chunk.text[self.slot.start : self.slot.end]
+
+    @property
+    def sentence(self) -> str:
+        return self.chunk.text[self.slot.sent_start : self.slot.sent_end]
+
+    @property
+    def assignment(self) -> str:
+        return f"{self.slot.form}/{self.slot.kind}/t{self.slot.template}"
+
+    @property
+    def expected_answer(self) -> str:
+        """코드 정답(왕복 답 대조의 기준) — 참거짓은 라벨, 나머지는 원문 구절."""
+        if self.slot.form == "truefalse":
+            return "참" if self.slot.truth else "거짓"
+        return self.span
+
+
+@dataclass
+class ChunkPlan:
+    chunk: Chunk
+    skip: str | None = None
+    slots: list[SlotUnit] = field(default_factory=list)
+    stats: dict[str, int] = field(default_factory=dict)
+
+
+def forms_of(p: QagenParams, stratum: str | None) -> list[str]:
+    if stratum is None:
+        return []
+    return list(p.forms.get(stratum) or [])
+
+
+def plan_slots(
+    p: QagenParams,
+    chunks: Sequence[Chunk],
+    held_docs: set[str],
+    covered: Mapping[str, Sequence[str]],
+    pool: K.DocPool,
+) -> dict[str, ChunkPlan]:
+    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈)."""
+    plans: dict[str, ChunkPlan] = {}
+    for c in chunks:
+        pl = ChunkPlan(c)
+        plans[c.id] = pl
+        om = c.row["metadata"].get("origin_method")
+        forms = forms_of(p, c.stratum)
+        if om not in (None, "human"):
+            pl.skip = "generated_input"
+        elif c.short or len(c.text.strip()) < p.min_chars:
+            pl.skip = "short"
+        elif c.doc_id in held_docs:
+            pl.skip = "held_out"
+        elif c.stratum is None or not forms:
+            pl.skip = "out_of_scope"
+        if pl.skip:
+            continue
+        cov: list[tuple[int, int]] = []
+        for ans in covered.get(c.doc_id, ()):
+            cov += K.find_norm(c.text, ans)
+        slots, st = K.assign_slots(
+            c.id,
+            c.doc_id,
+            c.text,
+            stratum=c.stratum or "",
+            forms=forms,
+            seed=p.seed,
+            max_items=p.max_items_per_chunk,
+            pool=pool,
+            covered=sorted(set(cov)),
+            boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+            reject_in_evidence=p.qa_rules.reject_swap_value_in_evidence,
+            normalize=p.qa_rules.normalize_number_format,
+        )
+        pl.stats = st
+        pl.slots = [SlotUnit(s, c) for s in slots]
+        if not slots:
+            pl.skip = (
+                "covered"
+                if st["candidates"] and st["identical_covered"] >= st["candidates"]
+                else "no_slot"
+            )
+    all_slots = [su.slot for pl in plans.values() for su in pl.slots]
+    K.balance_truth(all_slots, p.seed)
+    return plans
+
+
+def chunk_status(slots: Sequence[tuple[str, str | None]]) -> tuple[str, str | None]:
+    """조각 줄의 상태 = 그 조각 문항 자리들의 상태에서 정해짐(장부 두 층 — qagen.md §11 QG-07): 하나라도 generated 면 generated, 아니면 gen_failed 가 있으면 gen_failed,
+    아니면 check_failed(stage = 자리 중 c2 탈락이 있으면 c2, 아니면 c1). 입력은 [(자리 status, stage)]."""
+    sts = [s for s, _ in slots]
+    if "generated" in sts:
+        return "generated", None
+    if "gen_failed" in sts:
+        return "gen_failed", None
+    return "check_failed", ("c2" if any(st == "c2" for _s, st in slots) else "c1")
+
+
+def neighbor_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, int], str]:
+    return {
+        (r["metadata"]["chunk"]["doc_id"], r["metadata"]["chunk"]["n"]): r["text"] for r in rows
+    }
+
+
+def law_name_table(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """약칭 → 정식 이름 — 입력 조각 metadata.src 의 법령약칭명·법령명한글(없으면 빈 표). 사전에 없으면 도구가 null 을 돌려줌."""
+    out: dict[str, str] = {}
+    for r in rows:
+        src = r["metadata"].get("src")
+        if isinstance(src, Mapping):
+            full = src.get("법령명한글") or src.get("행정규칙명")
+            abbr = src.get("법령약칭명")
+            if isinstance(full, str) and isinstance(abbr, str) and abbr.strip():
+                out[unicodedata.normalize("NFC", abbr.strip())] = unicodedata.normalize("NFC", full)
+    return out
+
+
+# ───────────────────────────── 실행 환경 ─────────────────────────────
+
+
+@dataclass
+class CheckCtx:
+    """순수 검사에 필요한 값 — 생성 중 C1 과 postcheck 의 처음부터 다시 셈이 같은 함수를 부르도록."""
+
+    boundary_terms: tuple[str, ...]
+    fact_checks: frozenset[str]
+    rules: Any  # QaRules
+    bm25_k: int | None
+    bm25: K.Bm25 | None
+    eval_keys: set[str]
+    known_names: tuple[str, ...]
+
+    def fact_enabled(self) -> set[str]:
+        on = set(self.fact_checks) & {"numbers", "polarity", "modality", "proviso"}
+        if self.boundary_terms:
+            on.add("boundary_pairs")
+        return on
+
+
+def check_ctx(
+    p: QagenParams, bm25: K.Bm25 | None, eval_keys: set[str], law_names: Mapping[str, str]
+) -> CheckCtx:
+    return CheckCtx(
+        tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),
+        frozenset(p.fact_checks),
+        p.qa_rules,
+        p.bm25_k,
+        bm25,
+        eval_keys,
+        tuple(sorted(set(law_names.values()) | set(law_names))),
+    )
+
+
+@dataclass
+class RunEnv:
+    p: QagenParams
+    ledger: G.CallLedger
+    neighbors: dict[tuple[str, int], str]
+    law_names: dict[str, str]
+    ctx: CheckCtx
+    max_len: int
+    skills_dir: Path = SKILLS_DIR
+    _skills: dict[str, G.Skill] = field(default_factory=dict)
+
+    def skill(self, name: str) -> G.Skill:
+        if name not in self._skills:
+            self._skills[name] = G.load_skill(self.skills_dir, name)
+        return self._skills[name]
+
+    @property
+    def model_name(self) -> str:
+        assert self.p.model is not None
+        return self.p.model.name
+
+    @property
+    def extra_body(self) -> dict[str, Any]:
+        assert self.p.model is not None
+        return {"chat_template_kwargs": dict(self.p.model.chat_template_kwargs)}
+
+    def gen_sampling(self, prompt_chars: int, chunk_chars: int) -> dict[str, Any]:
+        assert self.p.sampling is not None
+        s = self.p.sampling[self.model_name]
+        est_prompt = math.ceil(prompt_chars)  # 한 글자 ≈ 한 토큰으로 어림(보수적)
+        mt = int(
+            min(
+                s.max_tokens_ratio * min(chunk_chars, 600) + 256, max(64, self.max_len - est_prompt)
+            )
+        )
+        return {
+            "temperature": s.temperature,
+            "top_p": s.top_p,
+            "top_k": s.top_k,
+            "presence_penalty": s.presence_penalty,
+            "max_tokens": max(64, mt),
+        }
+
+
+# ───────────────────────────── 도구 ─────────────────────────────
+
+
+def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+def neighbor_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
+    used: set[str] = set()
+
+    def fn(a: Mapping[str, Any]) -> Any:
+        which = a.get("which")
+        if which not in ("prev", "next") or which in used:
+            return {
+                "found": False,
+                "error": "which 는 prev|next 각 1회"
+                if which in ("prev", "next")
+                else "which 는 prev|next",
+            }
+        used.add(which)
+        c = su.chunk
+        t = env.neighbors.get((c.doc_id, c.n + (-1 if which == "prev" else 1)))
+        return {"found": t is not None, "text": t}
+
+    return G.ToolSpec(
+        "read_neighbor",
+        "같은 문서의 바로 앞(prev)·뒤(next) 조각 글을 돌려줍니다. 지시어·생략 주어를 풀 때 쓰며 방향마다 한 번만 부를 수 있습니다. 조각이 없으면 found=false.",
+        _obj({"which": {"type": "string", "enum": ["prev", "next"]}}, ["which"]),
+        fn,
+    )
+
+
+def check_question_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
+    def fn(a: Mapping[str, Any]) -> Any:
+        text = unicodedata.normalize("NFC", FC.fix_fullwidth(str(a.get("question") or "")))
+        checks, failed, _info = text_checks(env.ctx, su, text)
+        bad = [f for f in failed if f["check"] in SELF_CHECK_IDS]
+        return {"passed": not bad, "failed": bad}
+
+    return G.ToolSpec(
+        "check_question",
+        "쓴 질문(참거짓 꼴은 진술)에 결정적 검사(꼴·정답 노출·혼자 섬·문맥 귀속·서지 질문·사실 보존·새 개체·언어)를 돌려 통과 여부와 걸린 검사를 돌려줍니다. 최종 검사와 같은 함수입니다.",
+        _obj({"question": {"type": "string"}}, ["question"]),
+        fn,
+    )
+
+
+def law_name_tool(env: RunEnv) -> G.ToolSpec:
+    def fn(a: Mapping[str, Any]) -> Any:
+        return {
+            "name": env.law_names.get(
+                unicodedata.normalize("NFC", str(a.get("abbr") or "").strip())
+            )
+        }
+
+    return G.ToolSpec(
+        "law_full_name",
+        "법령 약칭(abbr)의 정식 이름을 돌려줍니다. 사전에 없으면 name=null 이며 그때는 정식 이름을 지어내지 않습니다.",
+        _obj({"abbr": {"type": "string"}}, ["abbr"]),
+        fn,
+    )
+
+
+def gen_tools(env: RunEnv, su: SlotUnit) -> list[G.ToolSpec]:
+    tools = [neighbor_tool(env, su)]
+    if env.p.self_check_tool:
+        tools.append(check_question_tool(env, su))
+    if su.legal:
+        tools.append(law_name_tool(env))
+    return tools
+
+
+def answer_info(su: SlotUnit) -> dict[str, Any]:
+    s = su.slot
+    d: dict[str, Any] = {
+        "form": s.form,
+        "span": su.span,
+        "start": s.start,
+        "end": s.end,
+        "sentence": su.sentence,
+        "sentence_start": s.sent_start,
+        "sentence_end": s.sent_end,
+    }
+    if s.form == "truefalse":
+        d["label"] = "참" if s.truth else "거짓"
+    return d
+
+
+def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.ToolSpec]:
+    text = su.chunk.text
+
+    def read_source(a: Mapping[str, Any]) -> Any:
+        s, e = a.get("start"), a.get("end")
+        s = s if isinstance(s, int) and s >= 0 else 0
+        e = e if isinstance(e, int) and e > s else len(text)
+        return {"text": text[s:e], "start": s, "end": min(e, len(text)), "length": len(text)}
+
+    def get_c1(a: Mapping[str, Any]) -> Any:
+        if c1 is None:
+            return {"status": "not_available"}
+        return {"checks": c1.checks, "failed": c1.failed}
+
+    def vq(a: Mapping[str, Any]) -> Any:
+        return G.verify_quote(str(a.get("quote") or ""), text)
+
+    def answer_span(a: Mapping[str, Any]) -> Any:
+        return answer_info(su)
+
+    return [
+        G.ToolSpec(
+            "read_source",
+            "원문 조각 글(또는 start~end 코드포인트 구간)을 돌려줍니다.",
+            _obj({"start": {"type": "integer"}, "end": {"type": "integer"}}),
+            read_source,
+        ),
+        neighbor_tool(env, su),
+        G.ToolSpec(
+            "verify_quote",
+            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수입니다.",
+            _obj({"quote": {"type": "string"}}, ["quote"]),
+            vq,
+        ),
+        G.ToolSpec(
+            "get_c1_results",
+            "이 후보의 결정적 1차 검사 결과(검사 id 별 pass/skip/fail)를 돌려줍니다 — 기계가 이미 본 것을 다시 보지 않고 뜻에 집중하게.",
+            _obj({}),
+            get_c1,
+        ),
+        G.ToolSpec(
+            "answer_span",
+            "코드가 원문에서 정한 정답 구절과 그 구절이 든 원문 문장(좌표 포함)을 돌려줍니다. 참거짓 꼴은 정답 라벨도.",
+            _obj({}),
+            answer_span,
+        ),
+    ]
+
+
+# ───────────────────────────── 질문·정답 만들기 ─────────────────────────────
+
+
+def final_text(su: SlotUnit, text: str) -> str:
+    """모델이 쓴 글(질문 또는 참 진술) → 사용자에게 보일 글. 거짓 참거짓은 코드가 정답 구절의 값을 바꾼 진술."""
+    s = su.slot
+    if s.form == "truefalse" and s.truth is False and s.swap_to:
+        return K.swap_in_statement(text, su.span, s.swap_to) or text
+    return text
+
+
+def user_content(su: SlotUnit, final: str) -> str:
+    if su.slot.form == "mcq4":
+        return final + "\n" + "\n".join(f"{o['key']} {o['text']}" for o in su.slot.options)
+    return final
+
+
+def assistant_content(su: SlotUnit) -> str:
+    return su.expected_answer
+
+
+def candidate_text(su: SlotUnit, final: str) -> str:
+    """판정 에이전트에게 보일 후보 — 작성자 정보 없이 질문(또는 진술)과 코드 정답만."""
+    s = su.slot
+    if s.form == "truefalse":
+        lines = [f"진술: {final}", f"정답: {'참' if s.truth else '거짓'}"]
+        if s.truth is False and s.swap_to:
+            lines.append(f"바꾼 값: {su.span} → {s.swap_to}")
+        return "\n".join(lines)
+    lines = [f"질문: {final}"]
+    if s.options:
+        lines.append("보기: " + " ".join(f"{o['key']} {o['text']}" for o in s.options))
+    lines.append(f"정답 구절: {su.span}")
+    return "\n".join(lines)
+
+
+# ───────────────────────────── C1 ─────────────────────────────
+
+
+def _without_titles(su: SlotUnit, text: str) -> str:
+    """법령 이름(질문에 꼭 넣어야 하는 것)을 걷은 글 — 이름에 든 낱말(「경찰관 직무집행법」 속 「경찰관」)이 정답 노출로 잡히지 않게."""
+    out = text
+    for n in sorted(_titled(su, None), key=len, reverse=True):  # type: ignore[arg-type]
+        out = out.replace(n, " ")
+    return out
+
+
+def _titled(su: SlotUnit, ctx: CheckCtx) -> tuple[str, ...]:
+    c = su.chunk
+    return tuple(n for n in (c.title, *c.abbrs) if n)
+
+
+def text_checks(
+    ctx: CheckCtx, su: SlotUnit, text: str, final: str | None = None
+) -> tuple[dict[str, str], list[dict[str, Any]], dict[str, Any]]:
+    """모델 글(질문 또는 참 진술) 하나에 qagen C1 결정적 검사 전부(qagen.md §5) — 반환 (검사 id → pass|fail|skip, 실패 [{check, detail}], 측정 {bm25, overlap}).
+    생성 중 C1·자기 점검 도구·postcheck `qg.recheck` 가 같은 함수를 부른다."""
+    ch = dict.fromkeys((*BASE_C1[:1], *QG_IDS), "skip")
+    failed: list[dict[str, Any]] = []
+    info: dict[str, Any] = {}
+
+    def fail(cid: str, detail: str) -> None:
+        ch[cid] = "fail"
+        failed.append({"check": cid, "detail": detail})
+
+    s, chunk = su.slot, su.chunk
+    span, sent = su.span, su.sentence
+    final = final if final is not None else final_text(su, text)
+    # 꼴
+    ch["c1.form_parse"] = "pass"
+    if s.form == "truefalse":
+        if text.count(span) != 1:
+            fail("c1.form_parse", "참거짓 진술에 정답 구절이 정확히 한 번 있어야 함")
+        elif re.search(r"[?？]|입니까|무엇인가|고르시오|고르십시오|쓰시오", text):
+            fail("c1.form_parse", "진술이 아니라 질문 꼴(의문·발문 어휘)")
+    # 코드 몫 — 정답 구간이 조각 글 좌표에 그대로
+    probs = K.verify_item(
+        chunk.text,
+        start=s.start,
+        end=s.end,
+        span=span,
+        sent_start=s.sent_start,
+        sent_end=s.sent_end,
+        sentence=sent,
+        form=s.form,
+        kind=s.kind,
+        options=s.options,
+        truth=s.truth,
+        swap={"from": span, "to": s.swap_to} if s.swap_to else None,
+        statement=text if s.form == "truefalse" else None,
+        reject_in_evidence=ctx.rules.reject_swap_value_in_evidence,
+    )
+    ch["qg.span_in_source"] = "pass"
+    if probs:
+        fail("qg.span_in_source", "; ".join(probs))
+    # 정답 노출 — 참거짓 진술은 정답 구절이 진술에 들어 있는 것이 정상이라 해당 없음
+    if s.form != "truefalse":
+        ch["qg.answer_not_in_question"] = "pass"
+        if s.kind == "list":
+            items = [re.sub(_LISTHEAD, "", ln) for ln in span.split("\n") if ln.strip()]
+            leaked = [i for i in items if K.answer_in_question(i, text, min_len=4)]
+            if leaked:
+                fail("qg.answer_not_in_question", f"목록 항목이 질문에 있음 {leaked[0][:20]!r}")
+        elif K.answer_in_question(span, _without_titles(su, text)):
+            fail("qg.answer_not_in_question", f"정답 구절 {span!r} 이 질문에 있음")
+    # 혼자 섬 / 문맥 귀속 / 서지
+    if ctx.rules.self_contained_question:
+        phrase = K.has_context_phrase(text)
+        ch["qg.no_context_attribution"] = "pass"
+        if phrase:
+            fail("qg.no_context_attribution", f"문맥 귀속 표현 {phrase!r}")
+        ch["qg.self_contained"] = "pass"
+        if len(K.norm1(text)) < 8:
+            fail("qg.self_contained", "질문이 너무 짧아 혼자 서지 못함")
+        elif su.legal:
+            names = _titled(su, ctx)
+            if not names:
+                ch["qg.self_contained"] = "skip"
+            elif not any(K.norm1(n) in K.norm1(text) for n in names):
+                fail("qg.self_contained", f"법령 이름({names[0]!r})이 질문에 없음")
+    if ctx.rules.forbid_metadata_questions:
+        ch["qg.no_metadata_question"] = "pass"
+        m = K.metadata_question(text)
+        if m:
+            fail("qg.no_metadata_question", f"서지 질문 표현 {m!r}")
+    # 사실 보존 · 새 개체 · 언어
+    en = ctx.fact_enabled()
+    probs2 = (
+        K.statement_fact_problems(text, sent, boundary_terms=ctx.boundary_terms, enabled=en)
+        if s.form == "truefalse"
+        else K.question_fact_problems(text, sent, boundary_terms=ctx.boundary_terms, enabled=en)
+    )
+    ch["qg.fact_preserve"] = "pass" if en else "skip"
+    if probs2:
+        fail("qg.fact_preserve", "; ".join(f"{a}: {b}" for a, b in probs2))
+    r = FC.check_no_new_entities(chunk.text, text, known_names=ctx.known_names)
+    ch["qg.no_new_entities"] = r.status
+    if r.failed:
+        fail("qg.no_new_entities", r.detail)
+    why = K.language_purity(text)
+    ch["qg.language_purity"] = "pass"
+    if why:
+        fail("qg.language_purity", why)
+    # 역검색 답 가능성 — 문턱이 null 이면 순위만 기록(0 이 아님)
+    rank = (
+        ctx.bm25.rank_of(final, (chunk.id, s.sent_start, bm25_sentence_end(su)))
+        if ctx.bm25 is not None
+        else None
+    )
+    info["bm25"] = {"rank": rank, "k": ctx.bm25_k}
+    if ctx.bm25_k is not None and rank is not None:
+        ch["qg.bm25_retrieve"] = "pass"
+        if rank > ctx.bm25_k:
+            fail("qg.bm25_retrieve", f"역검색 순위 {rank} > k {ctx.bm25_k}")
+    info["overlap"] = K.overlap_with_evidence(final, sent)
+    # 출력 쪽 「같음」
+    if ctx.eval_keys:
+        ch["qg.eval_match"] = "pass"
+        hit = K.eval_hit(text, ctx.eval_keys) or K.eval_hit(final, ctx.eval_keys)
+        if hit:
+            fail("qg.eval_match", f"차단목록 열쇠 {hit[:20]}…")
+    return ch, failed, info
+
+
+def bm25_sentence_end(su: SlotUnit) -> int:
+    """BM25 색인의 문장 키 끝 — 호 목록 꼴의 정답 문장은 도입 줄 + 항목들이라, 색인에는 도입 줄(첫 줄)만 문장으로 있음."""
+    s = su.slot
+    if s.kind != "list":
+        return s.sent_end
+    t = su.chunk.text
+    e = t.find("\n", s.sent_start)
+    return len(t[: e if e != -1 else s.sent_end].rstrip())
+
+
+_LISTHEAD = r"^\s*(?:[-*+]|\d{1,3}[.)]|[①-⑳㉑-㉟]|[가-하][.)]|\(\d{1,2}\))\s*"
+
+
+def c1_of(env: RunEnv, su: SlotUnit, g: G.GenAttempt, text: str) -> G.C1Result:
+    checks = dict.fromkeys(C1_IDS, "skip")
+    failed: list[dict[str, Any]] = []
+
+    def fail(cid: str, detail: str) -> None:
+        checks[cid] = "fail"
+        failed.append({"check": cid, "detail": detail})
+
+    for cid in BASE_C1:
+        checks[cid] = "pass"
+    if g.form_error:
+        fail(
+            g.form_error,
+            "구조 출력 해석 실패"
+            if g.form_error == "c1.form_parse"
+            else "생성 칸 모델 호출 상한 도달",
+        )
+    if g.truncated:
+        fail("c1.truncated", "finish_reason = length")
+    if g.think:
+        fail("c1.think_leak", g.think)
+    if g.text is not None:
+        if G.is_refusal(text):
+            fail("c1.refusal", text[:40])
+        elif G.is_empty_form(text):
+            fail("c1.empty_form", "정리 뒤 비었거나 빈 양식")
+    hard = {f["check"] for f in failed}
+    info: dict[str, Any] = {}
+    if text and not hard & {
+        "c1.form_parse",
+        "c1.refusal",
+        "c1.empty_form",
+        "c1.call_limit",
+        "c1.truncated",
+    }:
+        ch, fl, info = text_checks(env.ctx, su, text)
+        for k, v in ch.items():
+            if k == "c1.form_parse" and v == "pass":
+                continue
+            checks[k] = v
+        failed += fl
+        if checks["qg.dedup"] == "skip":
+            checks["qg.dedup"] = (
+                "pass"  # 실행 안 근접 중복은 뒤 묶음 단계가 가림(탈락이면 fail 로 바꿈)
+            )
+    res = G.C1Result(checks, failed)
+    res.info = info  # type: ignore[attr-defined]
+    return res
+
+
+def feedback_of(res: G.C1Result, g: G.GenAttempt) -> str:
+    del g
+    lines = [
+        "[재시도 피드백]",
+        "지난 시도는 다음 검사에서 탈락했습니다. 같은 실수를 하지 말고 다시 쓰십시오:",
+    ]
+    lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
+    return "\n".join(lines) + "\n"
+
+
+# ───────────────────────────── 칸 실행 ─────────────────────────────
+
+
+def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
+    names = gen_skill_names(su.stratum, su.form)
+    jnames = judge_skill_names(su.stratum, su.form)
+    gt = [t.descriptor() for t in gen_tools(env, su)] if env.p.harness == "agent" else []
+    jt = [t.descriptor() for t in judge_tools(env, su, None)]
+    base = {
+        "tool": TOOL,
+        "model": {
+            "name": env.model_name,
+            "repo": env.p.model.repo if env.p.model else None,
+            "revision": env.p.model.revision if env.p.model else None,
+            "served_model": env.ledger.served_model,
+        },
+        "harness": {"kind": env.p.harness, "version": harness_version(env.p.harness)},
+        "skills": [env.skill(n).descriptor() for n in names],
+        "tools": gt,
+        "judge_skills": [env.skill(n).descriptor() for n in jnames],
+        "judge_tools": jt,
+        "prompt": {"id": PROMPT_GEN_ID, "sha256": prompts_sha256()},
+        "sampling": env.p.sampling[env.model_name].model_dump() if env.p.sampling else None,
+        "base_seed": env.p.seed,
+        "input": {"unit_id": su.id, "chunk_sha256": su.chunk.sha256},
+        "assignment": su.assignment,
+    }
+
+    def key(attempt: int, fb_sha: str | None) -> str:
+        d = {**base, "attempt": attempt}
+        if fb_sha:
+            d["feedback_sha256"] = fb_sha
+        return "sha256:" + G.sha_hex(G.canonical(d))
+
+    return key
+
+
+_NOTES = {
+    "mcq4": "보기는 코드가 같은 문서의 같은 종류 값에서 따로 붙입니다 — 질문 문장만 쓰십시오.",
+    "list_question": "정답은 원문의 목록 전부입니다 — 도입 문장을 목록 전체를 묻는 질문으로 바꾸십시오.",
+    "truefalse": "정답 구절은 진술에 글자 그대로 한 번 들어가야 합니다(거짓 진술은 코드가 그 값을 바꿔 만듭니다).",
+}
+
+
+def user_prompt(su: SlotUnit, feedback: str | None) -> str:
+    s = su.slot
+    tf = s.form == "truefalse"
+    return prompt_template(PROMPT_GEN_ID).format(
+        unit_id=su.id,
+        form=s.form,
+        source_line=f"출처: {su.chunk.title}\n" if su.chunk.title else "",
+        template=K.TEMPLATES_V1[s.form][s.template],
+        feedback=(feedback + "\n") if feedback else "",
+        source=su.chunk.text,
+        span=su.span,
+        sentence=su.sentence,
+        note=_NOTES.get(s.form, ""),
+        out_kind="참인 진술 한 문장" if tf else "질문 한 문장",
+        out_key="statement" if tf else "question",
+    )
+
+
+async def gen_attempt(
+    env: RunEnv, su: SlotUnit, attempt: int, fb: str | None, ukey: Any
+) -> G.GenAttempt:
+    skills = [env.skill(n) for n in gen_skill_names(su.stratum, su.form)]
+    system = G.compose_system_prompt(skills)
+    user = user_prompt(su, fb)
+    sampling = env.gen_sampling(len(system) + len(user), len(su.chunk.text))
+    ctx = G.CallCtx(
+        su.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", su.assignment
+    )
+    tf = su.form == "truefalse"
+    schema, final_name, key = (
+        (S_SCHEMA, FINAL_S, "statement") if tf else (Q_SCHEMA, FINAL_Q, "question")
+    )
+    try:
+        if env.p.harness == "agent":
+            run = await G.run_agent(
+                env.ledger,
+                ctx,
+                system_prompt=system,
+                user_prompt=user,
+                tools=gen_tools(env, su),
+                final_schema=schema,
+                final_name=final_name,
+                call_limit=int(env.p.agent_max_model_calls or 3),
+                sampling=sampling,
+                extra_body=env.extra_body,
+            )
+            structured, status = run.structured, run.status
+            keys, raws, n, sc, finish = (
+                run.call_keys,
+                run.raws,
+                run.n_calls,
+                run.tool_uses.get("check_question", 0),
+                run.finish_reasons,
+            )
+        else:
+            structured, res = await G.run_single(
+                env.ledger,
+                ctx,
+                system_prompt=system,
+                user_prompt=user,
+                schema=schema,
+                schema_name=final_name,
+                sampling=sampling,
+                extra_body=env.extra_body,
+            )
+            status = "ok" if structured is not None else "no_structured"
+            keys, raws, n, sc = [res.record["call_key"]], [res.raw], 1, 0
+            finish = [str(res.raw["choices"][0].get("finish_reason"))]
+    except G.AuthFailure as e:
+        raise G.GenError(
+            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
+        ) from e
+    text = (
+        structured.get(key)
+        if isinstance(structured, dict) and isinstance(structured.get(key), str)
+        else None
+    )
+    if text is not None:
+        text = unicodedata.normalize("NFC", FC.fix_fullwidth(text))
+    form_error = None
+    if status == "call_limit":
+        form_error = "c1.call_limit"
+    elif text is None:
+        form_error = "c1.form_parse"
+    return G.GenAttempt(
+        text=text,
+        form_error=form_error,
+        truncated="length" in finish,
+        think=G.think_leak(raws, text or ""),
+        call_keys=keys,
+        n_calls=n,
+        self_check_calls=sc,
+        raws=raws,
+    )
+
+
+@dataclass
+class RoundtripResult:
+    answer: str | None
+    match: bool
+    call_keys: list[str]
+    think: str | None = None
+
+
+async def roundtrip(
+    env: RunEnv, su: SlotUnit, final: str, attempt: int, ukey: Any
+) -> RoundtripResult:
+    """왕복 답 — 같은 모델 단일 호출(조각 글 + 질문, 객관식은 보기도 / 구조 출력 {answer} / temperature 0)로 답하게 하고 코드 정답과 대조(qagen.md §5 `qg.roundtrip`)."""
+    s = su.slot
+    opts = ""
+    if s.options:
+        opts = "<보기>\n" + "\n".join(f"{o['key']} {o['text']}" for o in s.options) + "\n</보기>\n"
+    ask = {
+        "truefalse": "위 진술이 참인지 거짓인지 답하십시오.",
+        "list_question": "원문의 항목을 모두 답하십시오.",
+    }.get(s.form, "질문에 답하십시오.")
+    user = prompt_template(PROMPT_RT_ID).format(
+        unit_id=su.id, source=su.chunk.text, question=final, options=opts, ask=ask
+    )
+    ctx = G.CallCtx(su.id, ukey(attempt, None), attempt, "roundtrip", su.assignment)
+    try:
+        structured, res = await G.run_single(
+            env.ledger,
+            ctx,
+            system_prompt=prompt_template(PROMPT_RT_ID, "system.txt"),
+            user_prompt=user,
+            schema=RT_SCHEMA,
+            schema_name=FINAL_RT,
+            sampling=G.JUDGE_SAMPLING,
+            extra_body=env.extra_body,
+        )
+    except G.AuthFailure as e:
+        raise G.GenError(
+            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
+        ) from e
+    ans = (
+        structured.get("answer")
+        if isinstance(structured, dict) and isinstance(structured.get("answer"), str)
+        else None
+    )
+    think = G.think_leak([res.raw], ans or "")
+    ok = (
+        ans is not None
+        and not think
+        and K.roundtrip_match(s.form, ans, su.expected_answer, options=s.options)
+    )
+    return RoundtripResult(ans, bool(ok), [res.record["call_key"]], think)
+
+
+async def judge_candidate(
+    env: RunEnv,
+    su: SlotUnit,
+    candidate: str,
+    c1: G.C1Result | None,
+    attempt: int,
+    ukey: Any,
+    *,
+    cell: str = "judge",
+) -> G.JudgeOutcome:
+    jn = judge_skill_names(su.stratum, su.form)
+    skills = [env.skill(n) for n in jn]
+    system = G.compose_system_prompt(skills)
+    user = prompt_template(PROMPT_JUDGE_ID).format(
+        unit_id=su.id, source=su.chunk.text, candidate=candidate
+    )
+    ctx = G.CallCtx(su.id, ukey(attempt, None), attempt, cell, su.assignment)
+    try:
+        run = await G.run_agent(
+            env.ledger,
+            ctx,
+            system_prompt=system,
+            user_prompt=user,
+            tools=judge_tools(env, su, c1),
+            final_schema=JUDGE_SCHEMA,
+            final_name=FINAL_JUDGE,
+            call_limit=int(env.p.judge_max_model_calls or 4),
+            sampling=G.JUDGE_SAMPLING,
+            extra_body=env.extra_body,
+        )
+    except G.AuthFailure as e:
+        raise G.GenError(
+            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
+        ) from e
+    except G.TransportFailure:
+        return G.JudgeOutcome(
+            G.JudgeResult(None, [], [], False, "c2.judge_incomplete"), [], 0, [], "transport"
+        )
+    res = G.check_judge(run.structured, su.chunk.text, G.QJ_REASONS_V1, status=run.status)
+    return G.JudgeOutcome(
+        res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
+    )
+
+
+async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
+    ukey = unit_key_fn(env, su)
+
+    async def gen(attempt: int, fb: str | None) -> G.GenAttempt:
+        return await gen_attempt(env, su, attempt, fb, ukey)
+
+    state: dict[str, Any] = {}
+
+    def c1(g: G.GenAttempt, text: str) -> G.C1Result:
+        r = c1_of(env, su, g, text)
+        state["attempt"] = state.get("attempt", -1) + 1
+        state["info"] = getattr(r, "info", {})
+        return r
+
+    async def judge(text: str, c1res: G.C1Result) -> G.JudgeOutcome:
+        final = final_text(su, text)
+        att = state["attempt"]
+        try:
+            rt = await roundtrip(env, su, final, att, ukey)
+        except G.TransportFailure:
+            state["roundtrip"] = {
+                "answer": None,
+                "match": False,
+                "call_keys": [],
+                "transport": True,
+            }
+            return G.JudgeOutcome(
+                G.JudgeResult(None, [], [], False, "c2.judge_incomplete"), [], 0, [], "transport"
+            )
+        state["roundtrip"] = {"answer": rt.answer, "match": rt.match, "call_keys": rt.call_keys}
+        if not rt.match:  # 불일치면 판정 에이전트를 부르지 않음(비용 절약 — 생성 공통 §G6.2 ⑦)
+            return G.JudgeOutcome(
+                G.JudgeResult(None, [], [], False, "c2.roundtrip_mismatch"), [], 0, [], "ok"
+            )
+        return await judge_candidate(env, su, candidate_text(su, final), c1res, att, ukey)
+
+    out = await G.run_state_machine(
+        su.id,
+        source=su.chunk.text,
+        gen=gen,
+        c1=c1,
+        judge=judge,
+        unit_key=ukey,
+        feedback=feedback_of,
+    )
+    if out.c2 is not None:
+        out.c2["roundtrip"] = state.get("roundtrip")
+    out.extra = {
+        "split": su.chunk.split,
+        "stratum": su.stratum,
+        "form": su.form,
+        "template": su.slot.template,
+        "ukey": out.attempts[-1]["unit_key"] if out.attempts else None,
+        "final_attempt": state.get("attempt", 0),
+        "bm25": (state.get("info") or {}).get("bm25"),
+        "overlap": (state.get("info") or {}).get("overlap"),
+    }
+    return out
+
+
+# ───────────────────────────── 묶음 단계(근접 중복) · 망침 표본 ─────────────────────────────
+
+
+def dedup_pass(
+    outcomes: Sequence[G.UnitOutcome], units: Mapping[str, SlotUnit]
+) -> dict[str, dict[str, Any]]:
+    """같은 실행 안 질문 근접 중복(qagen.md §5 `qg.dedup`) — 8-그램 자카드 ≥ 0.8. 같은 조각 안은 질문만, 다른 조각끼리는 질문 + 정답. 슬롯 id 순으로 먼저 온 쪽을 남기고
+    나중 쪽을 `check_failed{c1, qg.dedup}` 로 내림(재시도하지 않음 — 다시 써도 같은 자리). 반환 = {탈락 슬롯 id: {of, jaccard}}."""
+    kept: list[tuple[str, str, set[str], set[str]]] = []
+    dropped: dict[str, dict[str, Any]] = {}
+    for o in sorted(outcomes, key=lambda x: x.unit_id):
+        if o.status != "generated" or not o.text:
+            continue
+        su = units[o.unit_id]
+        q = final_text(su, o.text)
+        sq = K.shingles(q)
+        sqa = K.shingles(q + " ⟂ " + su.expected_answer)
+        hit = None
+        for kid, kchunk, kq, kqa in kept:
+            a, b = (sq, kq) if kchunk == su.chunk.id else (sqa, kqa)
+            j = K.jaccard(a, b)
+            if j >= K.DEDUP_JACCARD:
+                hit = (kid, round(j, 3))
+                break
+        if hit:
+            dropped[o.unit_id] = {"of": hit[0], "jaccard": hit[1]}
+            o.status, o.stage, o.reasons = "check_failed", "c1", ["qg.dedup"]
+            o.text = None
+            if o.attempts:
+                o.attempts[-1]["c1"]["qg.dedup"] = "fail"
+            o.extra["dedup"] = dropped[o.unit_id]
+        else:
+            kept.append((o.unit_id, su.chunk.id, sq, sqa))
+    return dropped
+
+
+def probe_order(seed: int, ids: Iterable[str]) -> list[str]:
+    return sorted(ids, key=lambda i: (G.sha_hex(f"probe:{seed}:{i}"), i))
+
+
+def break_candidate(su: SlotUnit, final: str, terms: Iterable[str]) -> tuple[str, str] | None:
+    """판정 망침 표본 — 질문(진술)의 사실 하나를 코드로 바꿈(숫자·경계어·극성: `FC.break_fact`), 바꿀 자리가 없으면 정답을 오답 보기로 바꿈. 바꿀 수 없으면 None."""
+    br = FC.break_fact(final, terms)
+    if br is not None:
+        return candidate_text(su, br[0]), br[1]
+    s = su.slot
+    wrong = next((o["text"] for o in s.options if o["text"] != su.span), None)
+    if wrong:
+        return candidate_text(su, final).replace(
+            f"정답 구절: {su.span}", f"정답 구절: {wrong}"
+        ), "answer"
+    return None
+
+
+async def run_probes(
+    env: RunEnv, units: Mapping[str, SlotUnit], outcomes: Sequence[G.UnitOutcome]
+) -> dict[str, Any] | None:
+    """판정 감도 — C2 를 통과한 문항 가운데 sha256 순 앞 judge_probes 개를 사실 하나 바꿔 같은 판정 에이전트(새 대화)로 다시 판정. 망친 글은 산출에 들어가지 않음."""
+    k = env.p.judge_probes
+    if k <= 0:
+        return None
+    ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
+    unbreakable = 0
+    items: list[tuple[SlotUnit, str, str, G.UnitOutcome]] = []
+    for uid in probe_order(env.p.seed, ok):
+        if len(items) >= k:
+            break
+        o = ok[uid]
+        su = units[uid]
+        br = break_candidate(su, final_text(su, o.text or ""), env.ctx.boundary_terms)
+        if br is None:
+            unbreakable += 1
+            continue
+        items.append((su, br[0], br[1], o))
+
+    async def one(it: tuple[SlotUnit, str, str, G.UnitOutcome]) -> bool:
+        su, bad, _kind, o = it
+        ukey = unit_key_fn(env, su)
+        jo = await judge_candidate(
+            env, su, bad, None, int(o.extra.get("final_attempt", 0)), ukey, cell="probe"
+        )
+        return jo.result.outcome != "pass"
+
+    got = await asyncio.gather(*[one(i) for i in items]) if items else []
+    n, caught = len(got), sum(1 for g in got if g)
+    kinds = Counter(i[2] for i in items)
+    return {
+        "n": n,
+        "caught": caught,
+        "sensitivity": G.pct(caught, n),
+        "unbreakable": unbreakable,
+        "by_kind": dict(sorted(kinds.items())),
+        "items": [
+            {"unit_id": i[0].id, "kind": i[2], "caught": g} for i, g in zip(items, got, strict=True)
+        ],
+    }
+
+
+# ───────────────────────────── 용도 cpt — 등록표에 꽂는 한 자리 ─────────────────────────────
+# 지금 열린 용도는 cpt 하나다(공용 gencore 의 PURPOSES_OPEN). sft·rl·bench 는 확장 자리만 — README 「용도 확장 메모」 참고
+# (bench 를 열려면 item_origin = generated 표지·사람 전수 검수 표지·문항 단위 차단목록 연결이 필요, D2-0446).
+
+
+def spec_of(env: RunEnv) -> G.PurposeSpec:
+    return G.purpose_spec(env.p.purpose)
+
+
+def build_cpt_record(
+    env: RunEnv,
+    su: SlotUnit,
+    o: G.UnitOutcome,
+    *,
+    served_model: str,
+    engine: G.Engine,
+    flags: list[str],
+    tool_version: str,
+) -> dict[str, Any]:
+    """채택된 문항 자리 하나 → 문항 레코드(synthetic_jsonl, is_a training_jsonl — qagen.md §3). 대화 틀(채팅 템플릿)이 아니라 질문·정답 구조 칸이고, CPT 글 렌더는 mix 몫."""
+    p = env.p
+    assert p.model is not None and o.text is not None
+    att = o.attempts[-1]
+    spec = spec_of(env)
+    s = su.slot
+    final = final_text(su, o.text)
+    sampling = p.sampling[p.model.name].model_dump() if p.sampling else None
+    rt = (o.c2 or {}).get("roundtrip") or {}
+    gen: dict[str, Any] = {
+        "purpose": p.purpose,
+        "unit_id": su.chunk.id,
+        "slot_id": su.id,
+        "unit_key": att["unit_key"],
+        "source_doc_id": su.chunk.doc_id,
+        "chunk_sha256": su.chunk.sha256,
+        "form": s.form,
+        "slot_rule": s.kind,
+        "template": s.template,
+        "use": "pilot_only" if p.scope == "pilot" else "train",
+        "attempt": att["attempt"],
+        "answer": {
+            "span": su.span,
+            "start": s.start,
+            "end": s.end,
+            "sentence": su.sentence,
+            "sentence_start": s.sent_start,
+            "sentence_end": s.sent_end,
+        },
+        "generator": {
+            "name": p.model.name,
+            "family": p.model.family,
+            "repo": p.model.repo,
+            "revision": p.model.revision,
+            "revision_verified": False,
+            "served_model": served_model,
+        },
+        "engine": {"name": engine.name, "version": engine.version},
+        "harness": {"kind": p.harness, "version": harness_version(p.harness)},
+        "skills": [env.skill(n).descriptor() for n in spec.gen_skills(su.stratum, s.form)],
+        "tools": [t.descriptor() for t in gen_tools(env, su)] if p.harness == "agent" else [],
+        "prompt": {"id": PROMPT_GEN_ID, "sha256": G.sha_hex(prompt_template(PROMPT_GEN_ID))},
+        "sampling": sampling,
+        "checks": {k: v for k, v in att["c1"].items() if v in ("pass", "skip")},
+        "roundtrip": {"answer": rt.get("answer"), "match": rt.get("match")},
+        "judge": {
+            "verdict": (o.c2 or {}).get("verdict"),
+            "reasons": (o.c2 or {}).get("reasons", []),
+            "quotes_ok": (o.c2 or {}).get("quotes_ok"),
+            "calls": o.judge_calls,
+        },
+        "bm25": o.extra.get("bm25") or {"rank": None, "k": p.bm25_k},
+        "cleanup": att["cleanup"],
+        "flags": flags,
+        "eval_refs": [],
+    }
+    if s.options:
+        gen["options"] = [dict(x) for x in s.options]
+    if s.form == "truefalse":
+        gen["truth"] = bool(s.truth)
+        if s.truth is False:
+            gen["swap"] = {"from": su.span, "to": s.swap_to}
+    return {
+        "id": f"{s.form}:{su.chunk.doc_id}:{su.chunk.id}@{s.start}-{s.end}",
+        "task_name": f"qagen.{s.form}",
+        "messages": [
+            {"role": "user", "content": user_content(su, final)},
+            {"role": "assistant", "content": assistant_content(su)},
+        ],
+        "meta": {
+            "source": su.chunk.source,
+            "source_doc_id": su.chunk.doc_id,
+            "unit_key": su.id,
+            "group_id": f"doc:{su.chunk.doc_id}",
+            "split": "train",
+            "rule_version": RULE_VERSION,
+            "qa": {"question": final, "answer": assistant_content(su)},
+            "gen": gen,
+        },
+    }
+
+
+G.register_purpose(
+    G.PurposeSpec(
+        name="cpt",
+        gen_skills=gen_skill_names,
+        judge_skills=judge_skill_names,
+        c1_checks=C1_IDS,
+        judge_rubric="qj-base",
+        record_builder=build_cpt_record,
+        output_type="synthetic_jsonl",
+        exact_answer=True,
+        dialogue=False,
+        human_audit=True,
+    )
+)
