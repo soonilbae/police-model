@@ -429,6 +429,16 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       license: LicenseRef-upstage-solar-license   # 학습 허용 목록 밖 — 파일럿만(Q2-161)
       thinking: {default: "on", off_method: template_kwarg, off_value: enable_thinking}
       chat_template_kwargs: {enable_thinking: false, reasoning_effort: minimal, default_system_prompt: false}
+    gpt-oss-120b:      # 2026-11-12 사람 알림 — 218번 서버가 Solar 대신 서빙(D2-0453). 생각을 끌 수 없고 생각은 응답의 따로 칸(reasoning) — 그 칸은 샘이 아님(생성 공통 판 2.5)
+      repo: openai/gpt-oss-120b
+      revision: null
+      kind: instruct
+      params_b: 117
+      family: gpt-oss
+      license: Apache-2.0
+      thinking: {default: "on", off_method: none, reasoning_channel: separate}
+      chat_template_kwargs: {}
+      request_fields: {reasoning_effort: low}   # 생각 정도는 요청 최상위 칸으로만 조절됨(접속 시험: 틀 인자로는 안 바뀜 — low 36자·high 3,560자)
     tiny-wiring:       # 무작위 초기화 작은 모델 — 타입·계보·권리·재현성 배선만 확인(docs/tools/ckpt.md §3). 가중치를 내려받지 않음
       repo: null       # 가중치 없음(무작위 초기화)
       revision: null

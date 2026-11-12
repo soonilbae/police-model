@@ -170,6 +170,7 @@ NEW_KEYS_SINCE_BASE = (
         "qagen",  # CPT 용 QA 생성(qagen_pilot 이 읽음)
         "base_model.models.qwen3-5-122b-a10b",  # D2-0441: 생성 모델 등록부(each_model use generator)
         "base_model.models.solar-open-100b",  # D2-0441: 위와 같음
+        "base_model.models.gpt-oss-120b",  # D2-0453: 218번 서버가 Solar 대신 서빙 — 생성·교차 판정 모델
         "baseline.smoke_models",  # D2-0416: 실모델 평가 연결 확인 모델 목록(레시피 model_smoke_*)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }

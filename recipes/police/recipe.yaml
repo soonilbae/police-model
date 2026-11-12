@@ -2653,6 +2653,8 @@ stages:
           http_retries: synth.generation.http_retries
           abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
           judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
           sampling: synth.generation.sampling
           variants: rephrase.variants_per_chunk
           styles: rephrase.styles
@@ -2688,6 +2690,8 @@ stages:
           http_retries: synth.generation.http_retries
           abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
           judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
           sampling: synth.generation.sampling
           strata: synth.generation.pilot.strata
           forms: qagen.forms
