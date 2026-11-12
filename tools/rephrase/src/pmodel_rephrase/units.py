@@ -26,7 +26,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-2"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-3"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -113,6 +113,11 @@ def assign(
         combos = [(s, a) for s in styles if s in STYLES_IMPLEMENTED for a in audiences]
     order = sorted(combos, key=lambda c: (G.sha_hex(f"assign:{seed}:{unit_id}:{c[0]}/{c[1]}"), c))
     return order[j % len(order)]
+
+
+def styles_for(p: RephraseParams, stratum: str) -> Sequence[str]:
+    """갈래의 허용 문체 — styles_by_stratum 에 갈래가 있으면 그 목록, 아니면 styles(판 2.4. 표가 null 이면 이전과 같음)."""
+    return (p.styles_by_stratum or {}).get(stratum) or p.styles
 
 
 def gen_skill_names(stratum: str, style: str) -> list[str]:
@@ -355,7 +360,9 @@ def gen_tools(env: RunEnv, unit: Unit) -> list[G.ToolSpec]:
     return tools
 
 
-def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None) -> list[G.ToolSpec]:
+def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None = None) -> list[G.ToolSpec]:
+    """판정 도구 — read_source·read_neighbor·verify_quote(quotes 목록). c1 은 더는 도구로 주지 않음(사용자 메시지 요약 — judge_text)."""
+
     def read_source(a: Mapping[str, Any]) -> Any:
         s, e = a.get("start"), a.get("end")
         s = s if isinstance(s, int) and s >= 0 else 0
@@ -367,14 +374,6 @@ def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None) -> list[G.ToolSp
             "length": len(unit.text),
         }
 
-    def get_c1(a: Mapping[str, Any]) -> Any:
-        if c1 is None:
-            return {"status": "not_available"}
-        return {"checks": c1.checks, "failed": c1.failed}
-
-    def vq(a: Mapping[str, Any]) -> Any:
-        return G.verify_quote(str(a.get("quote") or ""), unit.text)
-
     return [
         G.ToolSpec(
             "read_source",
@@ -383,18 +382,8 @@ def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None) -> list[G.ToolSp
             read_source,
         ),
         neighbor_tool(env, unit),
-        G.ToolSpec(
-            "verify_quote",
-            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수입니다.",
-            _obj({"quote": {"type": "string"}}, ["quote"]),
-            vq,
-        ),
-        G.ToolSpec(
-            "get_c1_results",
-            "이 후보의 결정적 1차 검사 결과(검사 id 별 pass/skip/fail)를 돌려줍니다 — 기계가 이미 본 것을 다시 보지 않고 뜻 보존에 집중하게.",
-            _obj({}),
-            get_c1,
-        ),
+        # 판 2.4: 인용 여럿을 한 번에 대조(quotes 목록). 기계 1차 검사 결과는 도구가 아니라 사용자 메시지 요약(c1_summary)으로 줌
+        G.verify_quotes_tool(unit.text),
     ]
 
 
@@ -417,7 +406,7 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
         style=unit.style,
     )
     on = env.enabled_checks()
-    # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 get_c1_results 로 봄, 2026-11-12 극성)
+    # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 사용자 메시지의 기계 검사 요약에서 봄, 2026-11-12 극성)
     return [
         r
         if r.check in on
@@ -431,6 +420,7 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
 def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
     checks = dict.fromkeys(spec_of(env).c1_checks, "skip")
     failed: list[dict[str, Any]] = []
+    notes: list[str] = []
 
     def fail(cid: str, detail: str) -> None:
         checks[cid] = "fail"
@@ -473,11 +463,15 @@ def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
             checks[r.check] = r.status
             if r.failed:
                 failed.append({"check": r.check, "detail": r.detail})
+            elif r.detail.startswith(
+                "기록만"
+            ):  # 꺼 둔 검사의 지적 — 재시도는 안 하되 판정 요약에 알림
+                notes.append(f"{FC.CHECK_LABEL.get(r.check, r.check)} — {r.detail[:120]}")
         hit = eval_hit(text, env.eval_keys)
         checks["rp.eval_match"] = "fail" if hit else ("pass" if env.eval_keys else "skip")
         if hit:
             failed.append({"check": "rp.eval_match", "detail": f"차단목록 열쇠 {hit[:20]}…"})
-    return G.C1Result(checks, failed)
+    return G.C1Result(checks, failed, notes)
 
 
 def is_refusal_text(text: str) -> bool:
@@ -700,7 +694,10 @@ async def judge_text(
     skills = [env.skill(n) for n in jn]
     system = G.compose_system_prompt(skills)
     user = prompt_template(PROMPT_JUDGE_ID).format(
-        unit_id=unit.id, source=unit.text, candidate=text
+        unit_id=unit.id,
+        source=unit.text,
+        candidate=text,
+        c1_summary=G.c1_summary_text(c1, FC.CHECK_LABEL),
     )
     ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
     try:
@@ -775,25 +772,35 @@ def probe_order(seed: int, ids: Iterable[str]) -> list[str]:
     return sorted(ids, key=lambda i: (G.sha_hex(f"probe:{seed}:{i}"), i))
 
 
+def pick_break_kind(text: str, terms: Iterable[str], per_kind: Mapping[str, int]) -> str | None:
+    """이 후보에 쓸 망침 갈래 — 바꿀 자리가 있는 갈래 가운데 지금까지 가장 적게 쓴 것(같으면 FC.BREAK_KINDS 순서). 없으면 None.
+    희귀 갈래(단서 삭제·양태 뒤집기)가 후보에 있으면 숫자 바꾸기에 묻히지 않고 먼저 뽑힘(판 2.4, 결정적)."""
+    ok = FC.break_kinds_applicable(text, terms)
+    return min(ok, key=lambda x: (per_kind.get(x, 0), FC.BREAK_KINDS.index(x))) if ok else None
+
+
 async def run_probes(
     env: RunEnv, units: Mapping[str, Unit], outcomes: Sequence[G.UnitOutcome]
 ) -> dict[str, Any] | None:
-    """판정 감도 — C2 를 통과한 후보 가운데 sha256 순 앞 judge_probes 개를 사실 하나 바꿔 같은 판정 에이전트(새 대화)로 다시 판정. 망친 글은 산출에 들어가지 않음."""
+    """판정 감도 — C2 를 통과한 후보 가운데 sha256 순 앞 judge_probes 개를 사실 하나(숫자·경계어·양태·부정·단서 — 갈래 고르기 pick_break_kind) 바꿔 같은 판정 에이전트(새 대화)로 다시 판정. 망친 글은 산출에 들어가지 않음."""
     k = env.p.judge_probes
     if k <= 0:
         return None
     ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
     unbreakable = 0
     items: list[tuple[Unit, str, str, G.UnitOutcome]] = []
+    terms = env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS
+    per_kind: Counter = Counter()
     for uid in probe_order(env.p.seed, ok):
         if len(items) >= k:
             break
         o = ok[uid]
-        br = FC.break_fact(o.text or "", env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
-        if br is None:
+        kind = pick_break_kind(o.text or "", terms, per_kind)
+        if kind is None:
             unbreakable += 1
             continue
-        items.append((units[uid], br[0], br[1], o))
+        per_kind[kind] += 1
+        items.append((units[uid], FC.break_fact_kind(o.text or "", kind, terms) or "", kind, o))
 
     async def one(it: tuple[Unit, str, str, G.UnitOutcome]) -> bool:
         unit, bad, _kind, o = it
@@ -812,6 +819,9 @@ async def run_probes(
         "sensitivity": G.pct(caught, n),
         "unbreakable": unbreakable,
         "by_kind": dict(sorted(kinds.items())),
+        "caught_by_kind": dict(
+            sorted(Counter(i[2] for i, g in zip(items, got, strict=True) if g).items())
+        ),
         "items": [
             {"unit_id": i[0].id, "kind": i[2], "caught": g} for i, g in zip(items, got, strict=True)
         ],

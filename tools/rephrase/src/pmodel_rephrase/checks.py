@@ -193,6 +193,17 @@ def validate(raw: dict[str, Any], command: str) -> tuple[RephraseParams | None, 
                     f"styles = {', '.join(bad)} 은 구현되지 않았습니다(구현된 값: {', '.join(STYLES_IMPLEMENTED)} — 물음 이끔 문체는 D2-0268 ① 로 뺌)",
                 )
             )
+        bads = sorted(
+            {s for v in (p.styles_by_stratum or {}).values() for s in v} - set(STYLES_IMPLEMENTED)
+        )
+        if bads:
+            f.append(
+                F.Finding(
+                    "params.style_allowed",
+                    "param_value_not_implemented",
+                    f"styles_by_stratum = {', '.join(bads)} 은 구현되지 않았습니다(구현된 값: {', '.join(STYLES_IMPLEMENTED)})",
+                )
+            )
         badk = [k for k in p.law_variant_kinds if k not in LAW_KINDS_IMPLEMENTED]
         if badk:
             f.append(

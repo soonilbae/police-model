@@ -122,9 +122,16 @@ def test_harness_bound_tools_are_exactly_declared_and_judge_is_isolated(tmp_path
             "read_source",
             "read_neighbor",
             "verify_quote",
-            "get_c1_results",
             "JudgeOut",
-        }
+        }, "판 2.4: get_c1_results 도구는 없음 — 기계 검사는 사용자 메시지 요약으로"
+        vq = next(t for t in c["request"]["tools"] if t["function"]["name"] == "verify_quote")
+        assert vq["function"]["parameters"]["properties"]["quotes"]["type"] == "array"
+        umsg = c["request"]["messages"][1]["content"]
+        assert "<기계 검사>" in umsg and "</기계 검사>" in umsg
+        if c["cell"] == "judge":  # 망침 표본은 1차 검사 결과가 없음
+            assert "통과:" in umsg and "숫자" in umsg
+        else:
+            assert "결과가 없습니다" in umsg
         sysmsg = c["request"]["messages"][0]["content"]
         assert (
             "# 판정 공통 지시" in sysmsg

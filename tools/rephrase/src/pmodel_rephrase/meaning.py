@@ -59,7 +59,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "rephrase.tokens_by_cell": "칸별 토큰 {gen, judge, roundtrip, probe}{in, out} — 판정 에이전트 비용을 따로 보임",
         "rephrase.calls": "칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial = 이어 하기 캐시, cached_reuse = reuse 장부 캐시}",
         "rephrase.judge_calls_per_unit": "2차 판정에 들어간 단위당 판정 칸 모델 호출 수 {p50, p90, max}",
-        "rephrase.judge_probe": "판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 바꿀 자리가 없어 못 만든 수, by_kind} — judge_probes = 0 이면 null(재지 않음)",
+        "rephrase.judge_probe": "판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 바꿀 자리가 없어 못 만든 수, by_kind = 갈래(number 숫자·boundary 경계어·modality 의무↔허용·금지 제거·negation 부정·proviso 단서 삭제)별 만든 수, caught_by_kind = 갈래별 잡은 수} — judge_probes = 0 이면 null(재지 않음)",
         "rephrase.diversity": "문체별 원문에 없는 글자 2-그램 몫 {<문체>: {novel_bigram_p50, p90, n}}",
         "rephrase.chunk_tokens": "각 단위 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)",
         "rephrase.cleanup": "정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}",

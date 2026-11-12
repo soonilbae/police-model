@@ -193,6 +193,19 @@ class RephraseParams(BaseModel):
             },
         )
     )
+    styles_by_stratum: (
+        dict[
+            str,
+            list[Literal["explanatory", "plain_language", "structured_summary", "question_led"]],
+        ]
+        | None
+    ) = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "원천 갈래별 허용 문체(판 2.4) — 갈래 → 문체 목록. 적힌 갈래는 `styles` 대신 이 목록으로만 배정(법령·행정규칙은 quoted_explain 고정이라 키로 못 씀). 없으면(null) 모든 갈래가 `styles`. 예: 매뉴얼·논문은 구조 요약을 빼고 explanatory·plain_language 만",
+            "implemented": list(STYLES_IMPLEMENTED),
+        },
+    )
     audiences: list[Literal["officer", "examinee", "citizen"]] = Field(
         default=["officer", "examinee", "citizen"],
         min_length=1,
@@ -259,6 +272,23 @@ class RephraseParams(BaseModel):
         ge=0,
         json_schema_extra={"doc": "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)"},
     )
+
+    @field_validator("styles_by_stratum")
+    @classmethod
+    def _styles_by_stratum_closed(
+        cls, v: dict[str, list[str]] | None
+    ) -> dict[str, list[str]] | None:
+        """키는 비법령 갈래만(법령은 quoted_explain 고정), 값은 구현된 문체를 하나 이상 — 오타·빈 목록이 조용히 무시되지 않게."""
+        for k, styles in (v or {}).items():
+            if k not in STRATA or k in ("law", "admrule"):
+                raise ValueError(
+                    f"styles_by_stratum 의 {k!r} — 비법령 갈래만 {[x for x in STRATA if x not in ('law', 'admrule')]}"
+                )
+            if not any(x in STYLES_IMPLEMENTED for x in styles):
+                raise ValueError(
+                    f"styles_by_stratum[{k!r}] 에 구현된 문체가 없음 — {STYLES_IMPLEMENTED}"
+                )
+        return v
 
     @field_validator("speech_levels")
     @classmethod

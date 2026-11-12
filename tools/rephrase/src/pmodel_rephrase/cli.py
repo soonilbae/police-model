@@ -51,6 +51,7 @@ USED = {
         "strata",
         "variants",
         "styles",
+        "styles_by_stratum",
         "audiences",
         "law_variant_kinds",
         "fact_checks",
@@ -149,7 +150,11 @@ def _units_from(
             continue
         assert stratum is not None
         style, aud = U.assign(
-            r["id"], p.seed, legal=stratum in U.LEGAL_STRATA, styles=p.styles, audiences=p.audiences
+            r["id"],
+            p.seed,
+            legal=stratum in U.LEGAL_STRATA,
+            styles=U.styles_for(p, stratum),
+            audiences=p.audiences,
         )
         units.append(
             U.Unit(

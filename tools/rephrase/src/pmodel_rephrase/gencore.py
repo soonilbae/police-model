@@ -296,6 +296,17 @@ def _tool_names(body: Mapping[str, Any]) -> list[str]:
     return [t["function"]["name"] for t in body.get("tools") or []]
 
 
+def _vq_args(body: Mapping[str, Any], q: str) -> dict[str, Any]:
+    """verify_quote 도구 인자 — 스키마가 `quotes`(목록, 판 2.4)면 목록으로, 아니면 옛 `quote`."""
+    for t in body.get("tools") or []:
+        f = t["function"]
+        if f["name"] == "verify_quote" and "quotes" in (f.get("parameters") or {}).get(
+            "properties", {}
+        ):
+            return {"quotes": [q]}
+    return {"quote": q}
+
+
 def _user_text(body: Mapping[str, Any]) -> str:
     for m in reversed(body["messages"]):
         if m["role"] == "user":
@@ -431,7 +442,7 @@ class FakeEngine(Engine):
                     and mode in ("pass", "bad_quote", "no_quote", "fail")
                 ):
                     return (
-                        self._call("verify_quote", {"quote": q}, n_tool_msgs, tools),
+                        self._call("verify_quote", _vq_args(body, q), n_tool_msgs, tools),
                         "tool_calls",
                         "",
                     )
@@ -455,7 +466,7 @@ class FakeEngine(Engine):
             ):
                 q = norm_cmp(src)[:20]
                 return (
-                    self._call("verify_quote", {"quote": q}, n_tool_msgs, tools),
+                    self._call("verify_quote", _vq_args(body, q), n_tool_msgs, tools),
                     "tool_calls",
                     "",
                 )
@@ -657,7 +668,10 @@ class FakeEngine(Engine):
     @staticmethod
     def _close(a: str, b: str) -> bool:
         res = FC.run_checks(
-            a, b, legal_quoted=False, only=("rp.numbers", "rp.boundary_pairs", "rp.polarity")
+            a,
+            b,
+            legal_quoted=False,
+            only=("rp.numbers", "rp.boundary_pairs", "rp.polarity", "rp.modality", "rp.proviso"),
         )
         return not any(r.failed for r in res)
 
@@ -1557,6 +1571,72 @@ def verify_quote(quote: str, source: str) -> dict[str, Any]:
     return {"found": i >= 0, "start": i if i >= 0 else None, "end": i + len(q) if i >= 0 else None}
 
 
+#: 한 번의 verify_quote 호출에 담을 수 있는 인용 수(넘는 몫은 대조하지 않고 ignored 로 셈 — 판정이 인용 1~3개를 내므로 넉넉히)
+VERIFY_QUOTES_MAX = 8
+
+
+def verify_quotes(quotes: Sequence[Any], source: str) -> dict[str, Any]:
+    """인용 여럿을 한 번에 대조 — {results: [{quote, found, start, end}], ignored} (판 2.4: 인용마다 호출하던 것을 한 호출로).
+    각 항목은 `verify_quote` 와 같은 함수·같은 기준이다."""
+    qs = [q if isinstance(q, str) else str(q or "") for q in quotes]
+    res = [
+        {"quote": q[:60] + ("…" if len(q) > 60 else ""), **verify_quote(q, source)}
+        for q in qs[:VERIFY_QUOTES_MAX]
+    ]
+    return {"results": res, "ignored": max(0, len(qs) - VERIFY_QUOTES_MAX)}
+
+
+def verify_quotes_tool(source: str) -> ToolSpec:
+    """판정 도구 verify_quote — `quotes: [..]` 를 받아 인용마다 found·위치를 한 번에 돌려줌(생성 공통 §G6.2, 판 2.4).
+    `quote`(문자열 하나)로 불러도 풀어 준다. 최종 판정의 인용 재대조(check_judge)는 그대로 같은 verify_quote 함수."""
+
+    def fn(a: Mapping[str, Any]) -> Any:
+        qs = a.get("quotes")
+        if isinstance(qs, str):
+            qs = [qs]
+        if not isinstance(qs, list):
+            qs = [a["quote"]] if isinstance(a.get("quote"), str) else []
+        return verify_quotes(qs, source)
+
+    return ToolSpec(
+        "verify_quote",
+        "인용 글 여럿(quotes, 한 번에 8개까지)이 원문(NFC·공백 정규화)에 있는지와 위치를 인용마다 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수이니, 낼 인용을 모아 한 번만 부르십시오.",
+        {
+            "type": "object",
+            "properties": {"quotes": {"type": "array", "items": {"type": "string"}, "maxItems": 8}},
+            "required": ["quotes"],
+        },
+        fn,
+    )
+
+
+#: 기계 검사 요약 한 덩어리의 글자 상한(판정 사용자 메시지에 넣음 — 판 2.4)
+C1_SUMMARY_MAX = 700
+
+
+def c1_summary_text(
+    c1: C1Result | None, labels: Mapping[str, str], *, limit: int = C1_SUMMARY_MAX
+) -> str:
+    """기계(결정적) 1차 검사 결과를 판정 사용자 메시지에 넣을 쉬운 한국어 몇 줄로(판 2.4 — get_c1_results 도구 호출을 없앰).
+    labels = 검사 id → 쉬운 이름(없는 id 는 건너뜀: 형식 검사 c1.* 는 통과한 글만 판정에 오므로 나열하지 않음). c1 이 None 이면 「결과 없음」."""
+    if c1 is None:
+        return "기계 1차 검사 결과가 없습니다 — 뜻 보존과 한국어 자연스러움을 모두 직접 보십시오."
+    ok = [labels[k] for k, v in c1.checks.items() if v == "pass" and k in labels]
+    skip = [labels[k] for k, v in c1.checks.items() if v == "skip" and k in labels]
+    bad = [labels.get(f["check"], f["check"]) for f in c1.failed]
+    lines = []
+    if ok:
+        lines.append("통과: " + "·".join(ok))
+    if skip:
+        lines.append("해당 없음(원문에 대상이 없거나 꺼 둠): " + "·".join(skip))
+    if bad:
+        lines.append("탈락: " + "·".join(bad))
+    lines.extend(f"참고(기록만): {n}" for n in c1.notes)
+    head = "기계 1차 검사(결정적, 이미 본 것 — 다시 세지 말고 뜻 보존에 집중)"
+    text = head + "\n" + "\n".join(f"- {ln}" for ln in lines) if lines else head
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 @dataclass
 class JudgeResult:
     verdict: str | None
@@ -1638,6 +1718,9 @@ class GenAttempt:
 class C1Result:
     checks: dict[str, str]  # 검사 id → pass | fail | skip
     failed: list[dict[str, Any]]  # [{check, detail}]
+    notes: list[str] = field(
+        default_factory=list
+    )  # 꺼 둔 검사가 남긴 「기록만」 지적(재시도 안 일으킴) — 판정 요약에만 쓰임
 
 
 @dataclass

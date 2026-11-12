@@ -1285,3 +1285,81 @@ def break_fact(text: str, terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS) -> tupl
     if i >= 0:
         return text[:i] + "하지 아니한다" + text[i + 2 :], "polarity"
     return None
+
+
+#: 판정 감도 갈래(판 2.4) — 후보에서 사실 하나를 결정적으로 바꾸는 종류. 순서가 같은 횟수일 때의 우선순위
+BREAK_KINDS = ("number", "boundary", "modality", "negation", "proviso")
+_BREAK_BOUNDARY = {"이상": "초과", "초과": "이상", "이하": "미만", "미만": "이하"}
+_BREAK_PAIR = re.compile(r"(\d[\d,.]*(?:\s?[가-힣%℃]{1,4}){0,2}\s?)(이상|이하|초과|미만)")
+_BREAK_PROHIB = re.compile(r"(?<=[가-힣])서는\s*(?:아니|안)\s*(된다|됩니다)")
+_BREAK_OBLIG = re.compile(r"(하여야|해야)\s*(한다|합니다)")
+_BREAK_PERM = re.compile(r"할\s*수\s*있(다|습니다)")
+_BREAK_NEG_OFF = re.compile(r"하지\s*(아니한다|않는다|않습니다|아니합니다|아니하였다|않았다)")
+_BREAK_NEG_MAP = {
+    "아니한다": "한다",
+    "않는다": "한다",
+    "않습니다": "합니다",
+    "아니합니다": "합니다",
+    "아니하였다": "하였다",
+    "않았다": "했다",
+}
+_BREAK_PROVISO = re.compile(r"(?:^|(?<=[\s.,;。]))다만[,，\s]")
+_BREAK_PROVISO_END = re.compile(r"[.。](?=\s|$)|\n|$")
+
+
+def break_fact_kind(
+    text: str, kind: str, terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS
+) -> str | None:
+    """후보 글에서 `kind` 의 사실 하나를 결정적으로 바꾼 글 — 바꿀 자리가 없으면 None(그 갈래는 건너뜀).
+
+    number: 처음 숫자 한 자리 +1 · boundary: 수치 뒤 경계어 이상↔초과·이하↔미만(terms 에 있는 것만)
+    modality: 금지 제거(~해서는 안 된다→~해도 된다) → 의무→허용(해야 한다→할 수 있다) → 허용→의무
+    negation: 부정 제거(하지 아니한다→한다), 없으면 「한다」→「하지 아니한다」 삽입
+    proviso: 「다만 …」 한 문장 삭제(남는 글이 짧거나 같으면 None)."""
+    if kind == "number":
+        m = re.search(r"\d", text)
+        if not m:
+            return None
+        return text[: m.start()] + str((int(text[m.start()]) + 1) % 10) + text[m.start() + 1 :]
+    if kind == "boundary":
+        allowed = set(terms)
+        for m in _BREAK_PAIR.finditer(text):
+            if m.group(2) in allowed:
+                return text[: m.start(2)] + _BREAK_BOUNDARY[m.group(2)] + text[m.end(2) :]
+        return None
+    if kind == "modality":
+        m = _BREAK_PROHIB.search(text)
+        if m:
+            return text[: m.start()] + "도 " + m.group(1) + text[m.end() :]
+        m = _BREAK_OBLIG.search(text)
+        if m:
+            new = "할 수 있다" if m.group(2) == "한다" else "할 수 있습니다"
+            return text[: m.start()] + new + text[m.end() :]
+        m = _BREAK_PERM.search(text)
+        if m:
+            new = "하여야 한다" if m.group(1) == "다" else "하여야 합니다"
+            return text[: m.start()] + new + text[m.end() :]
+        return None
+    if kind == "negation":
+        m = _BREAK_NEG_OFF.search(text)
+        if m:
+            return text[: m.start()] + _BREAK_NEG_MAP[m.group(1)] + text[m.end() :]
+        i = text.find("한다")
+        if i >= 0:
+            return text[:i] + "하지 아니한다" + text[i + 2 :]
+        return None
+    if kind == "proviso":
+        m = _BREAK_PROVISO.search(text)
+        if not m:
+            return None
+        end = _BREAK_PROVISO_END.search(text, m.end())
+        j = end.end() if end else len(text)
+        out = (text[: m.start()].rstrip(" \t") + " " + text[j:].lstrip(" \t")).strip()
+        return out if len(out) >= 10 and out != text.strip() else None
+    raise ValueError(f"알 수 없는 망침 갈래 {kind!r} — {BREAK_KINDS}")
+
+
+def break_kinds_applicable(text: str, terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS) -> list[str]:
+    """이 글에서 바꿀 자리가 있는 망침 갈래(BREAK_KINDS 순서)."""
+    ts = tuple(terms)
+    return [k for k in BREAK_KINDS if break_fact_kind(text, k, ts) is not None]
