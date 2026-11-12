@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import factcheck as FC
+from . import feedback as FB
 from . import gencore as G
 from . import qakit as K
 from .params import QagenParams
@@ -32,24 +33,39 @@ FINAL_RT = "RoundtripOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-2", "qx-2", "qj-2"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-3", "qx-3", "qj-2"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 Q_SCHEMA = {
     "type": "object",
-    "properties": {"question": {"type": "string"}},
+    "properties": {
+        "question": {
+            "type": "string",
+            "description": "질문 한 문장(정답·보기·해설·서두 없이, 비어 있으면 안 됨). 정답 구절은 쓰지 말고 그 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는다.",
+        }
+    },
     "required": ["question"],
     "additionalProperties": False,
 }
 S_SCHEMA = {
     "type": "object",
-    "properties": {"statement": {"type": "string"}},
+    "properties": {
+        "statement": {
+            "type": "string",
+            "description": "참인 진술 평서문 한 문장(질문 꼴·빈 문자열 금지). 정답 구절을 원문 표기 그대로(날짜·숫자 표기 포함) 정확히 한 번 넣는다.",
+        }
+    },
     "required": ["statement"],
     "additionalProperties": False,
 }
 RT_SCHEMA = {
     "type": "object",
-    "properties": {"answer": {"type": "string"}},
+    "properties": {
+        "answer": {
+            "type": "string",
+            "description": "원문에서 찾은 가장 짧은 답 구절(보통 30자 이내, 원문 그대로). 문장 전체를 옮기지 않는다. 참거짓이면 「참」 또는 「거짓」 한 단어, 보기가 있으면 정답 보기의 글.",
+        }
+    },
     "required": ["answer"],
     "additionalProperties": False,
 }
@@ -496,11 +512,18 @@ def check_question_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
         text = unicodedata.normalize("NFC", FC.fix_fullwidth(str(a.get("question") or "")))
         checks, failed, _info = text_checks(env.ctx, su, text)
         bad = [f for f in failed if f["check"] in SELF_CHECK_IDS]
-        return {"passed": not bad, "failed": bad}
+        return FB.tool_report(
+            bad,
+            text=text,
+            span=su.span,
+            out_key="statement" if su.form == "truefalse" else "question",
+            titles=_titled(su, env.ctx),
+            form=su.form,
+        )
 
     return G.ToolSpec(
         "check_question",
-        "쓴 질문(참거짓 꼴은 진술)에 결정적 검사(꼴·정답 노출·혼자 섬·문맥 귀속·서지 질문·사실 보존·새 개체·언어)를 돌려 통과 여부와 걸린 검사를 돌려줍니다. 최종 검사와 같은 함수입니다.",
+        "쓴 질문(참거짓 꼴은 진술)에 결정적 검사(꼴·정답 노출·혼자 섬·문맥 귀속·서지 질문·사실 보존·새 개체·언어)를 돌려 통과 여부를 돌려줍니다. 통과하지 못하면 어느 부분이 왜 문제인지와 고치는 법을 쉬운 말로 알려 주며, 최종 검사와 같은 함수입니다. 같은 글을 반복해 확인하지 말고 고친 글로 확인하십시오.",
         _obj({"question": {"type": "string"}}, ["question"]),
         fn,
     )
@@ -547,6 +570,44 @@ def answer_info(su: SlotUnit) -> dict[str, Any]:
     return d
 
 
+QUOTE_SNAP_MIN = (
+    6  # 정규화한 글자 수가 이보다 짧은 인용은 우연 일치가 많아 그대로 둠(= 맞추지 않음)
+)
+
+
+def snap_quote(quote: str, source: str) -> str | None:
+    """인용이 원문과 **공백·문장부호·따옴표 종류만** 달라 정확 일치(`G.verify_quote`)에 실패한 경우, 원문의 실제 구간 글을 돌려줌(없으면 None).
+    판 2.3 — 파일럿 quote_missing 탈락의 대부분(Qwen 33/34 · Solar 16/24 인용)이 이 꼴이었다: 원문이 PDF 줄바꿈으로 「생각하여문제를」처럼 붙거나 「과수  사센터」처럼 갈라져 있고
+    모델이 「‘」「’」·「“」·「"」를 섞어 옮김. 글자(낱말)가 다른 인용(말바꿈·요약·숫자 바꿈)은 `norm1` 일치가 안 되므로 그대로 탈락한다 — 지어낸 인용은 못 통과함.
+    기준 = `K.norm1`(NFC·소문자·공백·문장부호 제거) 뒤 부분 문자열 일치 · 최소 `QUOTE_SNAP_MIN` 자 · 일치가 여러 곳이면 첫째."""
+    if G.verify_quote(quote, source)["found"]:
+        return None
+    hits = K.find_norm(source, quote, min_len=QUOTE_SNAP_MIN)
+    if not hits:
+        return None
+    a, b = hits[0]
+    real = source[a:b]
+    return real if G.verify_quote(real, source)["found"] else None
+
+
+def snap_judge_quotes(
+    structured: Mapping[str, Any] | None, source: str
+) -> tuple[Mapping[str, Any] | None, list[dict[str, str]]]:
+    """판정 최종 답의 인용을 `snap_quote` 로 원문 실제 글에 맞춰 새 구조를 돌려줌 — (구조, [{from, to}]). 모양이 어긋난 구조는 그대로(공용 검사가 `c2.parse` 로 잡음)."""
+    if not isinstance(structured, dict) or not isinstance(structured.get("quotes"), list):
+        return structured, []
+    out: list[Any] = []
+    log: list[dict[str, str]] = []
+    for q in structured["quotes"]:
+        if isinstance(q, dict) and isinstance(q.get("quote"), str):
+            real = snap_quote(q["quote"], source)
+            if real is not None:
+                log.append({"from": q["quote"], "to": real})
+                q = {**q, "quote": real}
+        out.append(q)
+    return {**structured, "quotes": out}, log
+
+
 def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.ToolSpec]:
     text = su.chunk.text
 
@@ -562,7 +623,23 @@ def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.Tool
         return {"checks": c1.checks, "failed": c1.failed}
 
     def vq(a: Mapping[str, Any]) -> Any:
-        return G.verify_quote(str(a.get("quote") or ""), text)
+        quote = str(a.get("quote") or "")
+        r = G.verify_quote(quote, text)
+        if r["found"]:
+            return r
+        real = snap_quote(quote, text)
+        if real is not None:
+            return {
+                **r,
+                "close_match": {
+                    "quote_to_use": real,
+                    "note": "공백·따옴표·부호만 달라 정확히 일치하지는 않습니다 — quote_to_use 를 그대로 복사해 인용하십시오",
+                },
+            }
+        return {
+            **r,
+            "hint": "원문에 없는 글입니다 — read_source 로 원문을 보고 한 문장을 글자 그대로 복사해 다시 인용하십시오(요약·말바꿈·숫자 바꿈 금지)",
+        }
 
     def answer_span(a: Mapping[str, Any]) -> Any:
         return answer_info(su)
@@ -577,7 +654,7 @@ def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.Tool
         neighbor_tool(env, su),
         G.ToolSpec(
             "verify_quote",
-            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수입니다.",
+            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 정확히 일치하지 않지만 공백·따옴표·부호만 다르면 원문의 실제 글(close_match.quote_to_use)을 알려 주니 그대로 복사해 인용하십시오. 최종 판정의 인용 재대조(정확 일치)와 같은 함수입니다.",
             _obj({"quote": {"type": "string"}}, ["quote"]),
             vq,
         ),
@@ -624,6 +701,13 @@ def candidate_text(su: SlotUnit, final: str) -> str:
         lines = [f"진술: {final}", f"정답: {'참' if s.truth else '거짓'}"]
         if s.truth is False and s.swap_to:
             lines.append(f"바꾼 값: {su.span} → {s.swap_to}")
+            # 판 2.3 — 파일럿에서 Solar 판정이 거짓 라벨 진술 79 건 중 28 건을 「진술이 원문과 다름」으로 탈락시킴(Qwen 0/94). 의도된 차이임을 후보에 못박음
+            lines.append(
+                f"※ 이 진술은 정답이 「거짓」인 문항입니다. 코드가 원문의 값 「{su.span}」을 「{s.swap_to}」로 일부러 바꿨으므로 "
+                "진술이 원문과 이 값에서 다른 것은 결함이 아닙니다. 값 외의 곳이 원문과 다르거나 바꾼 값이 원문에서도 사실이면 fail 입니다."
+            )
+        else:
+            lines.append("※ 이 진술은 정답이 「참」인 문항입니다 — 원문에서 도출되어야 합니다.")
         return "\n".join(lines)
     lines = [f"질문: {final}"]
     if s.options:
@@ -648,6 +732,31 @@ def _titled(su: SlotUnit, ctx: CheckCtx) -> tuple[str, ...]:
     return tuple(n for n in (c.title, *c.abbrs) if n)
 
 
+#: 질문에 남은 빈칸·정답 자리표시(모델이 「[정답]」 같은 표지를 그대로 낸 사례 — 파일럿 Qwen 판례 정의 질문)
+_PLACEHOLDER = re.compile(
+    r"〔\s*\?\s*〕|\[\s*정답\s*\]|\(\s*정답\s*\)|_{3,}|\(\s{2,}\)|\[\s*\?\s*\]|\[\s{2,}\]"
+)
+
+
+def think_leak_tool_aware(raws: Sequence[Mapping[str, Any]], final_text: str) -> str | None:
+    """생각 샘 탐지(G.think_leak)에 도구 호출을 한 턴에 여럿 낸 경우의 보정(판 2.3). 공용 규칙은 마지막 턴의 완성 토큰이 「최종 글 길이」보다 크게 많으면 샘으로 보는데,
+    Solar 가 한 턴에 check_question 을 여러 번 병렬 호출하면 그 인수 토큰이 샘으로 잘못 셈됨(파일럿: Solar 의 think_leak 20 건 중 대부분이 그 턴 — 응답에 reasoning 필드·think 표지는 없음).
+    reasoning 필드·think 표지는 그대로 잡고, 토큰 비 규칙만 「눈에 보이는 도구 인수·본문 글자 수」를 분모에 넣어 다시 잰다(숨은 토큰이 많으면 여전히 샘)."""
+    why = G.think_leak(raws, final_text)
+    if not why or not why.startswith("완성 토큰") or not raws:
+        return why
+    last = raws[-1]
+    m = last["choices"][0]["message"]
+    emitted = len(str(m.get("content") or "")) + sum(
+        len(str((tc.get("function") or {}).get("name") or ""))
+        + len(str((tc.get("function") or {}).get("arguments") or ""))
+        + 12
+        for tc in (m.get("tool_calls") or [])
+    )
+    ct = int((last.get("usage") or {}).get("completion_tokens") or 0)
+    return None if ct <= 1.5 * max(emitted, len(final_text)) + 64 else why
+
+
 def text_checks(
     ctx: CheckCtx, su: SlotUnit, text: str, final: str | None = None
 ) -> tuple[dict[str, str], list[dict[str, Any]], dict[str, Any]]:
@@ -666,6 +775,9 @@ def text_checks(
     final = final if final is not None else final_text(su, text)
     # 꼴
     ch["c1.form_parse"] = "pass"
+    ph = _PLACEHOLDER.search(text)
+    if ph:
+        fail("c1.form_parse", f"빈칸 표시 {ph.group(0)!r} 가 글에 남음")
     if s.form == "truefalse":
         if text.count(span) != 1:
             fail("c1.form_parse", "참거짓 진술에 정답 구절이 정확히 한 번 있어야 함")
@@ -824,14 +936,25 @@ def c1_of(env: RunEnv, su: SlotUnit, g: G.GenAttempt, text: str) -> G.C1Result:
     return res
 
 
-def feedback_of(res: G.C1Result, g: G.GenAttempt) -> str:
-    del g
-    lines = [
-        "[재시도 피드백]",
-        "지난 시도는 다음 검사에서 탈락했습니다. 같은 실수를 하지 말고 다시 쓰십시오:",
-    ]
-    lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
-    return "\n".join(lines) + "\n"
+def feedback_of(
+    res: G.C1Result, g: G.GenAttempt, su: SlotUnit | None = None, ctx: CheckCtx | None = None
+) -> str:
+    """재시도 피드백(판 2.3) — 지난 시도의 글 + 걸린 검사마다 위치·이유·고치는 법을 쉬운 한국어로(검사 id 만 던지지 않음). su 가 없으면(옛 호출) 검사 id 줄로 내려감."""
+    if su is None:
+        lines = [
+            "[재시도 피드백]",
+            "지난 시도는 다음 검사에서 탈락했습니다. 같은 실수를 하지 말고 다시 쓰십시오:",
+        ]
+        lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
+        return "\n".join(lines) + "\n"
+    return FB.build_feedback(
+        res.failed,
+        text=g.text,
+        span=su.span,
+        out_key="statement" if su.form == "truefalse" else "question",
+        titles=_titled(su, ctx),  # type: ignore[arg-type]
+        form=su.form,
+    )
 
 
 # ───────────────────────────── 칸 실행 ─────────────────────────────
@@ -874,13 +997,37 @@ def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
 _NOTES = {
     "mcq4": "보기는 코드가 같은 문서의 같은 종류 값에서 따로 붙입니다 — 질문 문장만 쓰십시오.",
     "list_question": "정답은 원문의 목록 전부입니다 — 도입 문장을 목록 전체를 묻는 질문으로 바꾸십시오.",
-    "truefalse": "정답 구절은 진술에 글자 그대로 한 번 들어가야 합니다(거짓 진술은 코드가 그 값을 바꿔 만듭니다).",
+    "truefalse": "정답 구절 「{span}」 을(를) 글자 하나 바꾸지 말고(날짜·숫자 표기, 띄어쓰기, 마침표까지 원문 그대로) 진술에 정확히 한 번 넣으십시오. 거짓 진술은 코드가 그 값을 바꿔 만듭니다. 원문에 없는 숫자·번호·날짜를 더하지 마십시오.",
 }
+#: 빈칸 표지 — 정답 자리를 비운 문장에 쓰는 기호(질문에 남으면 C1 탈락)
+BLANK_MARK = "〔?〕"
+_BLANK_NOTE = (
+    "`<빈칸 문장>` 은 정답 문장에서 정답 구절 자리를 "
+    + BLANK_MARK
+    + " 로 비운 것입니다. 이 문장의 나머지(조건·수식어)를 살려 "
+    + BLANK_MARK
+    + " 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는 질문으로 쓰십시오. 정답 구절 「{span}」 은 질문에 쓰지 말고, "
+    + BLANK_MARK
+    + " 기호도 질문에 남기지 마십시오.\n"
+)
+
+
+def blank_sentence(su: SlotUnit) -> str | None:
+    """정답 문장에서 정답 구절 자리를 빈칸 표지로 비운 글 — 목록 꼴·참거짓에는 없음. 모델이 「정답을 빼고 나머지로 묻는」 일을 틀리지 않게(파일럿: Solar 구절 질문 61/158 이 정답을 질문에 씀)."""
+    s = su.slot
+    if s.form in ("truefalse", "list_question") or s.kind == "list":
+        return None
+    t = su.chunk.text
+    if not (s.sent_start <= s.start < s.end <= s.sent_end):
+        return None
+    return t[s.sent_start : s.start] + BLANK_MARK + t[s.end : s.sent_end]
 
 
 def user_prompt(su: SlotUnit, feedback: str | None) -> str:
     s = su.slot
     tf = s.form == "truefalse"
+    bl = blank_sentence(su)
+    note = _NOTES.get(s.form, "").format(span=su.span)
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=su.id,
         form=s.form,
@@ -890,7 +1037,8 @@ def user_prompt(su: SlotUnit, feedback: str | None) -> str:
         source=su.chunk.text,
         span=su.span,
         sentence=su.sentence,
-        note=_NOTES.get(s.form, ""),
+        blank=(f"<빈칸 문장>{bl}</빈칸 문장>\n" if bl else ""),
+        note=(_BLANK_NOTE.format(span=su.span) if bl else "") + note,
         out_kind="참인 진술 한 문장" if tf else "질문 한 문장",
         out_key="statement" if tf else "question",
     )
@@ -966,7 +1114,7 @@ async def gen_attempt(
         text=text,
         form_error=form_error,
         truncated="length" in finish,
-        think=G.think_leak(raws, text or ""),
+        think=think_leak_tool_aware(raws, text or ""),
         call_keys=keys,
         n_calls=n,
         self_check_calls=sc,
@@ -1065,7 +1213,13 @@ async def judge_candidate(
         return G.JudgeOutcome(
             G.JudgeResult(None, [], [], False, "c2.judge_incomplete"), [], 0, [], "transport"
         )
-    res = G.check_judge(run.structured, su.chunk.text, G.QJ_REASONS_V1, status=run.status)
+    structured, snapped = snap_judge_quotes(run.structured, su.chunk.text)
+    res = G.check_judge(structured, su.chunk.text, G.QJ_REASONS_V1, status=run.status)
+    if snapped:  # 장부에 어떤 인용을 원문 실제 글로 맞췄는지 남김(정직하게 — 원 글과 맞춘 글)
+        for q in res.quotes:
+            for sn in snapped:
+                if q.get("quote") == sn["to"] and "snapped_from" not in q:
+                    q["snapped_from"] = sn["from"]
     return G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
     )
@@ -1114,7 +1268,7 @@ async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
         c1=c1,
         judge=judge,
         unit_key=ukey,
-        feedback=feedback_of,
+        feedback=lambda res, g: feedback_of(res, g, su, env.ctx),
     )
     if out.c2 is not None:
         out.c2["roundtrip"] = state.get("roundtrip")
