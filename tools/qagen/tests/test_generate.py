@@ -26,6 +26,18 @@ from pmodel_qagen import units as U
 from pmodel_qagen._vendor import manifest as M
 
 OUTPUTS = {"items": "qagen-pilot", "units": "qagen-pilot-units"}
+#: 판을 올린 skill(판 2.3) — 나머지는 1. 본문을 바꾸면 여기와 SKILL.md 의 version 을 함께 올림(precheck skills.version_bumped 가 같은 규칙)
+SKILL_VERSIONS = {
+    "qg-base": 2,
+    "qg-form-span-question": 2,
+    "qg-form-truefalse": 2,
+    "qg-form-value-question": 2,
+    "qg-form-mcq4": 2,
+    "qg-src-law": 2,
+    "qg-src-precedent": 2,
+    "qj-base": 4,
+    "qj-form-truefalse": 2,
+}
 ONE_FORM = {
     "precedent": ["truefalse"],
     "law": ["value_question"],
@@ -135,9 +147,9 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
             and g["generator"]["name"] == "fake-a"
         )
         assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "deepagents-0.7.32"
-        assert g["prompt"]["id"] == "qg-2" and g["unit_key"].startswith("sha256:")
+        assert g["prompt"]["id"] == "qg-3" and g["unit_key"].startswith("sha256:")
         assert [s["name"] for s in g["skills"]][0] == "qg-base" and all(
-            s["version"] == 1 for s in g["skills"]
+            s["version"] == SKILL_VERSIONS.get(s["name"], 1) for s in g["skills"]
         )
         assert (
             g["roundtrip"]["match"] is True
@@ -916,7 +928,7 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path, monkeypatch):
     found = ck.skills_findings(out)
     assert "skills.version_bumped" in {x.item for x in found}
     f.write_text(
-        f.read_text(encoding="utf-8").replace("version: 1", "version: 2", 1), encoding="utf-8"
+        f.read_text(encoding="utf-8").replace("version: 2", "version: 3", 1), encoding="utf-8"
     )
     assert "skills.version_bumped" not in {x.item for x in ck.skills_findings(out)}
 
@@ -1039,6 +1051,40 @@ def test_self_check_tool_runs_inside_the_generation_cell(tmp_path):
         for t in c["request"]["tools"]
     }
     assert "check_question" not in names, "Q2-162 로 끄면 도구가 빠짐"
+
+
+def test_retry_feedback_and_check_tool_speak_plain_korean_and_prompt_has_blank_sentence(tmp_path):
+    """판 2.3 — 재시도 2번째 호출의 사용자 메시지에 지난 글 + 쉬운 말 문제(검사 id 없음)가 들어가고, 첫 호출에는 빈칸 문장이 있음. 자기 점검 도구의 응답도 쉬운 말."""
+    out, rc, _, log, _ = go(
+        tmp_path, forms={"manual": ["value_question"]}, knobs={"gen": ["context", "faithful"]}
+    )
+    assert rc == 0, log
+    _, _, _, calls = units_of(out)
+    ln = next(s for s in slots_of(out) if s["form"] == "value_question")
+    mine = [c for c in calls if c["cell"] == "gen" and c["unit_id"] == ln["id"]]
+    first = next(c for c in mine if c["attempt"] == 0)["request"]["messages"][1]["content"]
+    assert "<빈칸 문장>" in first and "〔?〕" in first and "[재시도 피드백]" not in first
+    second = next(c for c in mine if c["attempt"] == 1)["request"]["messages"][1]["content"]
+    assert "[재시도 피드백]" in second and "지난 시도의 질문" in second
+    assert "주어진 글을 가리키는 말" in second, "문맥 귀속 문제를 쉬운 말로"
+    assert "qg.no_context_attribution" not in second and "탈락했습니다" in second
+    # 음성 대조 — 도구 응답에는 옛 꼴(검사 id 목록)이 더 이상 없음
+    out2, rc, _, log, _ = go(
+        tmp_path / "tool", forms={"manual": ["value_question"]}, knobs={"gen": "tool_use"}
+    )
+    assert rc == 0, log
+    tool_msgs = [
+        m["content"]
+        for c in units_of(out2)[3]
+        if c["cell"] == "gen"
+        for m in c["request"]["messages"]
+        if m.get("role") == "tool" and '"passed"' in str(m.get("content"))
+    ]
+    assert tool_msgs, "자기 점검 도구 응답이 호출 기록에 있음"
+    for m in tool_msgs:
+        body = json.loads(m)
+        assert set(body) >= {"passed", "problems", "next"} and "failed" not in body
+        assert "qg." not in m
 
 
 def test_postcheck_reruns_c1_from_scratch_on_a_forged_question(tmp_path):

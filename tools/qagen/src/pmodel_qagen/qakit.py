@@ -22,7 +22,9 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-1"
+QAKIT_VERSION = (
+    "qk-2"  # qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -162,9 +164,75 @@ _ADVERBIAL_END = (
     "인",
 )
 _DEICTIC_HEAD = re.compile(r"^(?:이|그|저|해당|위|아래|다음|본|동)\s")
-_DEFINITION = re.compile(
-    r"(?:[“\"「'‘](?P<t1>[^”\"」’'\n]{2,20})[”\"」’']|(?P<t2>[가-힣A-Za-z·]{2,16}))\s*(?:이란|이라 함은|라 함은|란)\s+(?P<d>.{4,}?)(?:말한다|뜻한다|의미한다|이르는 말이다)"
+#: 판 2.3 — 주체 구의 첫 낱말이 접속·지시 부사면 주체가 아님(「한편 이러한 규정들」「또한 차량 뒷유리」「이것」「우리」). 한 글자 첫 낱말은 목록 부호가 샌 것(「가 경찰관」)
+_SUBJ_BAD_FIRST_WORDS = (
+    "또한 또 그러나 그러므로 그런데 그렇다면 그렇지만 그리고 그래서 그러한 그러면 따라서 한편 먼저 오히려 다만 이에 이를 이는 이와 이것 그것 저것 "
+    "이들 그들 이러한 이런 이렇듯 이렇게 위에 위와 위의 최근 우리 여기서 각 대부분 일단 특히 즉 만약 만일 아울러 나아가 예컨대 반면 물론 결국 비록 "
+    "그 이 본 동 해당 전항의"
 )
+_SUBJ_BAD_FIRST = frozenset(_SUBJ_BAD_FIRST_WORDS.split())
+#: 주체 구의 끝 낱말이 서술어·부사어 꼴이면 조각난 구(「회피하려」「정당하지 않」「넘어서」「관해서」). 명사 끝(「…센터」「…서」)은 건드리지 않음
+_SUBJ_VERBISH_END = re.compile(
+    r"(?:하|되|있|없|않|많|같|려|넘어서|해서|하여|이라고|라고|께서|으로서|로서|으로써|로써|이므로|므로|이어서|여서)$"
+)
+#: 구 안에 목적어·부사어 조사나 관형절이 들어 있으면 절(clause)이지 명사구가 아님 — 정답 구절로 부적합(관형 꼴은 끝 낱말 앞의 낱말만 — 「북한」 같은 명사 끝을 살리려고)
+_SUBJ_CLAUSE_ANY = re.compile(r"(?:[을를]|에서|으로|에게|는|은)$")
+_SUBJ_CLAUSE_PRE = re.compile(r"(?:한|된|할|될|하는|되는|있는|없는|않은|인|한다는|하다는)$")
+
+
+def subject_phrase_ok(subj: str) -> str | None:
+    """주체 구(「…은/는」 앞부분)가 정답 구절로 쓸 만한 명사구인가 — 아니면 이유(거절 사유), 맞으면 None.
+    v1 기준 수집분(파일럿 492 자리)에서 주체 구의 절반 이상이 조각난 글(「회피하려」「이는 최근 많」「또한 차량 뒷유리」)이었고 두 모델 모두에서
+    정답이 질문에 새거나(answer_not_in_question) 왕복 불일치의 큰 몫을 차지했다."""
+    words = subj.split()
+    if not words:
+        return "empty"
+    if words[0] in _SUBJ_BAD_FIRST or len(words[0]) == 1 and len(words) > 1:
+        return "connective_or_deictic_head"
+    if words[-1] in ("또", "및", "내지", "혹은", "또는"):
+        return "dangling_conjunction"
+    if _SUBJ_VERBISH_END.search(words[-1]):
+        return "verbish_end"
+    if any(_SUBJ_CLAUSE_ANY.search(w) for w in words) or any(
+        _SUBJ_CLAUSE_PRE.search(w) for w in words[:-1]
+    ):
+        return "clause_inside"
+    if len(words) == 1 and words[0] in ("것", "점", "바", "때", "경우", "등", "수", "자", "분"):
+        return "empty_noun"
+    return None
+
+
+#: 정의 용어 — 따옴표로 싼 용어(t1) 또는 문장 맨 앞의 한두 낱말(t2, 「…이란/…라 함은」 바로 앞). 판 2.3: t2 가 탐욕적이라 「이」가 용어에 딸려 오던(「불심검문이」) 것을 최소 일치로 고침.
+_DEFINITION = re.compile(
+    r"(?:[“\"「'‘](?P<t1>[^”\"」’'\n]{2,20})[”\"」’']|(?P<t2>[가-힣A-Za-z·]{2,16}?))\s*(?:이란|이라 함은|라 함은|란)\s+(?P<d>.{4,}?)(?:말한다|뜻한다|의미한다|이르는 말이다)"
+)
+_DEF_VAGUE = frozenset(
+    ("경우", "것", "때", "바", "점", "등", "자", "곳", "사항", "내용", "방법", "기준", "요건")
+)
+
+
+def definition_term_span(sent_text: str) -> tuple[int, int] | None:
+    """정의 문장에서 정의되는 용어의 (시작, 끝) — 문장 안 위치. 따옴표 용어는 그대로, 따옴표가 없으면 **문장 맨 앞**의 한두 낱말만(그 앞에 절이 있으면
+    용어가 아니라 말의 일부라 거절 — 「여기서 말하는 정부란」「…있는 경우라 함은」). 「…이란」 앞이 막연한 낱말(경우·것·사항)이면 거절."""
+    d = _DEFINITION.search(sent_text)
+    if not d:
+        return None
+    if d.group("t1"):
+        return d.start("t1"), d.end("t1")
+    s, e = d.start("t2"), d.end("t2")
+    if sent_text[s:e] in _DEF_VAGUE:
+        return None
+    head = sent_text[:s]
+    if not head.strip():
+        return s, e
+    m = re.fullmatch(
+        r"([가-힣·]{2,12})\s", head
+    )  # 낱말 하나가 앞에 더 있는 두 낱말 용어(「참여적 개발이란」)
+    if m and m.group(1) not in _SUBJ_BAD_FIRST and not _SUBJ_VERBISH_END.search(m.group(1)):
+        return 0, e
+    return None
+
+
 _CONCLUSION = re.compile(
     r"상고를 기각한다|상고[를을] 기각|원심판결을 파기하고[^.]{0,20}환송한다|원심판결을 파기한다|이유 없다|이유가 없다|정당하다|위법하다|타당하다|인정되지 아니한다|인정할 수 없다|무죄를 선고한다"
 )
@@ -316,6 +384,64 @@ def _merge_values(vals: list[FC.Value], t: str, raw: str) -> list[FC.Value]:
     return out
 
 
+# ───────────────────────────── 숫자 거르기(판 2.3) ─────────────────────────────
+
+#: 사건번호(「2008도763」「78나103」「2016구합10508」) — 숫자 3~4 덩어리가 아니라 서지
+_CASE_NO = re.compile(
+    r"(?<![\d가-힣])\d{2,4}\s?(?:구합|구단|가합|가단|가소|고단|고합|고정|고약|재나|재다|재누|재두|헌바|헌가|헌마|[가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고노도로모보소오조초코토포호구누두루무부수우주추쿠투푸후그느드르므브스으즈츠크트프흐])\s?\d{1,6}(?:\s?,\s?\d{1,6})*"
+)
+#: 판례 인용 한 덩어리(법원 이름 + 날짜 + 선고/자 + 사건번호 + 판결) — 안의 숫자는 지식이 아니라 서지
+_CITE_BLOCK = re.compile(
+    r"(?:대법원|대판|헌법재판소|헌재|[가-힣]{2,8}(?:지방법원|고등법원|지법|고법|법원|지원))\s*\d{4}\s*[.\-]\s*\d{1,2}\s*[.\-]\s*\d{1,2}\.?"
+    r"(?:\s*(?:자|선고))?(?:\s*\d{2,4}\s?[가-힣]{1,3}\s?\d{1,6}(?:\s?,\s?\d{1,6})*)?(?:\s*(?:판결|결정|전원합의체))?(?:\s*\([^)\n]{0,40}\))?"
+)
+
+
+def _citation_spans(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _CASE_NO.finditer(text)] + [
+        (m.start(), m.end()) for m in _CITE_BLOCK.finditer(text)
+    ]
+
+
+def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = ()) -> str | None:
+    """숫자 후보가 값(지식)이 아니라 잡음이면 이유, 아니면 None. 잡음 = 서지·각주·인용 연도·전화번호·부호 번호.
+    v1 파일럿 수치 자리의 상당수가 이런 숫자였고 참거짓 진술에 「그대로 한 번」 넣을 수도 없어 form_parse·fact_preserve 탈락을 만들었다."""
+    span = text[s:e].strip(" ,")
+    pre, post = text[max(0, s - 28) : s], text[e : e + 20]
+    if any(cs < e and s < ce for cs, ce in cites):
+        return "citation"
+    if (
+        re.fullmatch(r"\d{1,4}", span)
+        and post.startswith(")")
+        and pre
+        and not pre[-1].isspace()
+        and not pre.endswith(("[", "<", "제"))
+    ):
+        return (
+            "footnote_or_code"  # 「…다.137)」「”139)」 각주 표지, 「버스전용차선(504)」 부호 번호
+        )
+    if pre.endswith("<") and post.startswith(">"):
+        return "amendment_marker"  # 「<112>부터 <382>까지 생략」
+    if re.search(r"\d-$", pre) or re.match(r"-\d", post):
+        return "phone_or_id"  # 「02-3150-1505」
+    core = span.replace(" ", "")
+    if core.isdigit() and len(core) > 1 and core.startswith("0"):
+        return "zero_padded"
+    if re.search(r"\d,\s\d", span) or re.search(r",\d{1,2}(?!\d)", span):
+        return "number_list"
+    if (
+        re.fullmatch(r"(?:19|20)\d{2}[a-z]?", span)
+        and re.search(r"(?:[A-Za-z가-힣.&)]\s*,\s*|\(\s*|&\s*)$", pre)
+        and re.match(r"[a-z]?\s*[;:),]", post)
+    ):
+        return "citation_year"  # 「(홍길동, 2010)」「…, 2016; …」「2006a: 355」
+    if re.fullmatch(r"(?:19|20)\d{2}", span) and re.match(r"[상하]\s?,", post):
+        return "law_report_cite"  # 「판결(공1994상, 2912)」
+    if re.search(r"공\s?$", pre) and span.isdigit():
+        return "law_report_cite"
+    return None
+
+
 def extract_candidates(
     text: str, *, boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS, stratum: str = ""
 ) -> list[Cand]:
@@ -343,23 +469,31 @@ def extract_candidates(
             return
         out.append(Cand(kind, s, e, sent[0], sent[1]))
 
-    # ① 수치 — numnorm-1 값(FC.values)과 같은 자리
+    # ① 수치 — numnorm-1 값(FC.values)과 같은 자리. 판 2.3: 끝의 공백·쉼표 걷기 + 값이 아닌 숫자(각주·인용 연도·사건번호·전화번호·부호 번호) 거르기
     if ok_len:
         t = FC.prep(text)
+        cites = _citation_spans(text)
         for v in _merge_values(FC.values(text), t, text):
-            sent = sentence_of(spans, v.start, v.end)
+            vs, ve = v.start, v.end
+            while ve > vs and text[ve - 1] in " ,\t":
+                ve -= 1
+            if ve <= vs:
+                continue
+            sent = sentence_of(spans, vs, ve)
             if sent is None or sent in skip_sent:
                 continue
-            span = text[v.start : v.end]
-            if (v.start > 0 and text[v.start - 1] == "제") or re.search(r"[항호조]$", span):
+            span = text[vs:ve]
+            if (vs > 0 and text[vs - 1] == "제") or re.search(r"[항호조]$", span):
                 continue  # 「제3항」·「3호」 는 값이 아니라 조문 번호
             if re.fullmatch(r"\d{1,2}[.)]?", span.strip()):
                 continue
-            m = _BOUNDARY_AFTER.match(t[v.end : v.end + 4]) if terms else None
+            if number_noise(text, vs, ve, cites):
+                continue
+            m = _BOUNDARY_AFTER.match(t[ve : ve + 4]) if terms else None
             if m and m.group(1) in terms:
-                add("boundary_pair", v.start, v.end + m.end(), sent)
+                add("boundary_pair", vs, ve + m.end(), sent)
             else:
-                add("number", v.start, v.end, sent)
+                add("number", vs, ve, sent)
     for s, e in spans:
         if (s, e) in skip_sent:
             continue
@@ -374,13 +508,13 @@ def extract_candidates(
             and not re.search(r"\d", m.group("subj"))
             and m.group("subj").count(" ") <= 2
             and not m.group("subj").rstrip().endswith(_ADVERBIAL_END)
+            and subject_phrase_ok(m.group("subj").rstrip()) is None
         ):
             add("subject", s, s + len(m.group("subj").rstrip()), (s, e))
-        # ③ 정의 용어
-        d = _DEFINITION.search(sent_text)
-        if d:
-            g = "t1" if d.group("t1") else "t2"
-            add("definition", s + d.start(g), s + d.end(g), (s, e))
+        # ③ 정의 용어 — 따옴표 용어 또는 문장 맨 앞 용어(판 2.3: 앞에 절이 붙은 것·막연한 낱말 거절)
+        dt = definition_term_span(sent_text)
+        if dt:
+            add("definition", s + dt[0], s + dt[1], (s, e))
         # ⑤ 판례 결론
         if stratum == "precedent":
             c = _CONCLUSION.search(sent_text)

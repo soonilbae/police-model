@@ -217,3 +217,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - 추가한 검사 `qg.language_purity`(v1 간체자 사고), 덮음의 「같은 구간 = 내지 않음 / 겹침 = 뒤로 미룸」 읽기, 참거짓 assistant 칸 = 「참」/「거짓」, 목록 꼴 답 상한 240자 — 선언 문안과 다른 곳은 README 「계약과 다르게 한 곳」에 이유와 함께.
 - 열린 안건(구현 중 발견): ① `read_neighbor` 는 파일럿 표본이 조각 일부라 이웃이 대부분 없음(rephrase 와 같음) ② 판정·왕복 칸의 전송 결함은 `c2.judge_incomplete` 로 그 자리만 탈락(rephrase 는 run 오류로 올림 — 두 도구의 처리를 맞출지) ③ 판례가 열린 자리(`synth.open_slots`)의 어느 이름에 속하는지 config 에 없음 ④ 이 문서 머리의 「코드·tool.toml 은 아직 없음」은 낡음(계약 문서 소관).
 
+
+## 구현 회차 메모(2026-11-12, 판 2.3 문답 생성 성공률 최적화 — tool-builder)
+
+설계·진단·되감기 수치는 [`generation-common.md` 「판 2.3 문답 생성 성공률 최적화」](../design/generation-common.md). 계약 문안과 달라진 곳(조율자 확인): ① 프롬프트 판 `qg-2`→`qg-3`(빈칸 문장·표기 보존·빈 값 금지)·`qx-2`→`qx-3`(가장 짧은 구절) — 본문 위 「프롬프트 판」 언급은 옛 판 ② 답 후보 거름 `qakit` `qk-2`(조각난 주체 구·이상한 정의 용어·값이 아닌 숫자는 후보가 아님 — 조각 14%(표본)가 자리 없음이 됨) ③ C1 `c1.form_parse` 가 질문에 남은 빈칸 표지(〔?〕·`[정답]`)도 잡음 ④ C2 판정 인용은 공백·따옴표·부호만 다르면 원문 실제 글로 맞춘 뒤 재대조(`snapped_from` 기록) — 낱말·숫자가 다르면 탈락 그대로 ⑤ `check_question` 응답 꼴 `{passed, problems[쉬운 말], next}`(옛 `failed[{check, detail}]` 대체) ⑥ 생각 샘 검사는 한 턴의 도구 인수 글자도 「눈에 보이는 출력」으로 셈. 레코드·장부·measure 키는 그대로(장부 인용 칸에 선택 키 `snapped_from` 만 추가).

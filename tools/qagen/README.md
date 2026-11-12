@@ -13,8 +13,14 @@ python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 - 산출 문항 = `records/shard_{idx:06d}.jsonl.zst`(training_jsonl 꼴 — `id`·`task_name`·`messages[user, assistant]`·`meta{…, qa{question, answer}, gen{…}}`). 대화 틀이 아니라 질문·정답 칸이고, CPT 글 렌더는 mix 몫.
 - 단위 장부 두 층: 조각 줄(`kind = unit`, 조각마다 정확히 하나 — 상태는 자리들의 상태에서 정해짐) + 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`, 상태 기계·시도·판정이 여기). measure `qagen.ledger`(자리 층)·`qagen.chunk_ledger`(조각 층) 둘 다 보존식 `in = out + Σ dropped`.
 - 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(`units.py` 맨 끝 `register_purpose`). **열린 용도 = `cpt` 뿐.**
-- skill: `skills/<이름>/SKILL.md`(24개, version 1 — 생성 `qg-base`·`qg-src-{law,admrule,precedent,manual,textbook,kci}`·`qg-form-{span-question,truefalse,mcq4,value-question,list-question}` + 판정 `qj-*` 같은 꼴). 프롬프트 틀: `src/pmodel_qagen/prompts/{qg-2,qx-2,qj-2}/`(생성·왕복·판정). 기출 본문은 어디에도 없음.
+- skill: `skills/<이름>/SKILL.md`(24개, 판 2.3 에서 `qg-base`·`qg-form-{span-question,truefalse,value-question,mcq4}`·`qg-src-{law,precedent}` 2 · `qj-base` 4 · `qj-form-truefalse` 2, 나머지 1 — 생성 `qg-base`·`qg-src-{law,admrule,precedent,manual,textbook,kci}`·`qg-form-{span-question,truefalse,mcq4,value-question,list-question}` + 판정 `qj-*` 같은 꼴). 프롬프트 틀: `src/pmodel_qagen/prompts/{qg-3,qx-3,qj-2}/`(생성·왕복·판정 — 판 2.3 에서 qg-2→qg-3·qx-2→qx-3). 기출 본문은 어디에도 없음.
 - 공용 코드: `gencore.py`·`factcheck.py`·`_frame.py`·`_vendor/*` 는 **바이트 같은 사본**(정본 = `tools/rephrase/src/pmodel_rephrase/`, `_frame.py` 는 chunk·derive 와도 같음 — 시험 `test_shared_modules_identical`). `qakit.py`(구간·문장·후보·거짓 값·보기·BM25·왕복 대조)는 이 도구가 정본, derive 사본은 다음 판. `compare` 코드(`rephrase/compare.py`)는 사본을 두지 않음 — 레시피는 rephrase 의 `compare` 를 쓰고, 그것이 단위 장부(generation_units)만 읽으므로 qagen 장부도 받음(조각 층 줄을 이중으로 세지 않도록 맨 아래 층(자리) 줄만 비교 — compare.py 보완).
+
+## 판 2.3 문답 생성 성공률 최적화(2026-11-12 — 설계 `generation-common.md` 「판 2.3」)
+
+- `qakit.py`(`qk-2`): 답 후보 거름 — `subject_phrase_ok`(조각난 주체 구 거절)·`definition_term_span`(정의 용어는 따옴표 용어/문장 맨 앞만)·`number_noise`(서지·각주·사건번호·인용 연도·전화번호 숫자 거절).
+- `feedback.py`(`fb-1`): 재시도 피드백·`check_question` 출력을 쉬운 한국어(위치·이유·고치는 법·지난 글)로. `units.py`: 빈칸 문장(`<빈칸 문장>`·`BLANK_MARK`)·판정 인용 맞춤(`snap_quote` — 공백·따옴표·부호만 다른 인용을 원문 실제 글로, 낱말·숫자가 다르면 그대로 탈락)·생각 샘 도구 인수 보정(`think_leak_tool_aware`)·거짓 라벨 후보 문안.
+- 시험 `tests/test_tuning.py`(순수 20여 건 — 규칙마다 음성 대조) + `test_generate.py` 종단 1건(재시도 피드백이 2번째 호출에 쉬운 말로 들어감).
 
 ## 시험(두 환경으로 나뉨)
 
