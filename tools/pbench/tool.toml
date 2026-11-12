@@ -146,13 +146,12 @@ required = false
 commands = ["final_gen"]
 carries_rights = false
 
-# 배선 때 풀 것(types.toml 에 overlap_index 가 생긴 뒤 — pbench.md §20.13 ②; 지금 풀면 load_tool 이 타입 사전에 없다고 거부):
-# [[consumes]]
-# type = "overlap_index"
-# role = "near_index"                  # final_gen(제어 parent): final 의 봉인 문항 근접 색인(해시만)
-# required = false
-# commands = ["final_gen"]
-# carries_rights = false
+[[consumes]]
+type = "overlap_index"
+role = "near_index"                    # final_gen(제어 parent): final 의 봉인 문항 근접 색인(해시만) — types overlap_index(D2-0452 배선)
+required = false
+commands = ["final_gen"]
+carries_rights = false
 
 [[produces]]
 type = "id_registry"
@@ -275,7 +274,7 @@ postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "
 
 [[produces]]
 type = "contam_report"
-role = "contam"                       # final 만: 평가 문항별 학습 쪽 적중·성분 겹침 보고(문항 글 없음, eval_ref 해시만). types.toml 의 contam_report 는 자리표시 — 구현 회차가 v1-draft 로(§20.13 ③)
+role = "contam"                       # final 만: 평가 문항별 학습 쪽 적중·성분 겹침 보고(문항 글 없음, eval_ref 해시만). types contam_report(v1-draft — §20.13 ③, D2-0452 배선)
 commands = ["final"]
 provenance_class = "derived"
 parents = [{ role = "external", from = "external", carries_rights = true },
@@ -305,15 +304,21 @@ postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "
              "pbench.items_from_candidates", "pbench.ledger_closure",
              "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
-# 배선 때 풀 것(types.toml 에 overlap_index 가 생긴 뒤 — §20.13 ②): final 의 봉인 문항 근접 색인.
-# [[produces]]
-# type = "overlap_index"
-# role = "near_index"                 # final 만 — 글·보기·정답 없음(eval_ref·정규화 글 해시 열쇠만)
-# commands = ["final"]
-# provenance_class = "derived"
-# parents = (위 final 묶음과 같은 목록)
-# postcheck = ["layout.index_shards", "jsonl.parse_utf8", "index.fields", "entry.order_by_key", "pbench.contam_recheck", "pbench.no_eval_text",
-#              "pbench.ledger_closure", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+[[produces]]
+type = "overlap_index"
+role = "near_index"                   # final 만 — 글·보기·정답 없음(eval_ref·정규화 글 해시 열쇠만). types overlap_index(D2-0452 배선)
+commands = ["final"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = true },
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
+postcheck = ["layout.index_shards", "jsonl.parse_utf8", "index.fields", "entry.order_by_key", "pbench.contam_recheck", "pbench.no_eval_text",
+             "pbench.ledger_closure", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "blocklist"

@@ -30,6 +30,8 @@ uses:
   - holdout_study
   - compare_mix
   - holdout_dev   # D2-0434 기준점용 개발 묶음(기출 tune·KMMLU-Redux) — pbench.md §19
+  - holdout_v01   # D2-0452 봉인 시험 묶음 0.1판 사람 저작 갈래(final) — pbench.md §20. 봉인 승인은 S2(근접 중복) 뒤
+  - holdout_v01_gen   # D2-0452 생성 갈래 봉인(final_gen) — 입력(생성 도구 벤치 용도 검수 통과 산출)이 생기면 풂
   - baseline_tune_zero   # D2-0432 ⑤·D2-0434 기준점(3 base 모델 × 0샷/5샷) — eval.md §16
   - chunk
   - chunk_pilot

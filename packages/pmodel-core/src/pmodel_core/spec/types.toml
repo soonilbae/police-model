@@ -676,15 +676,19 @@ status = "v1-draft"   # 생산자 derive 계약 판 1(docs/tools/derive.md §4, 
 #   llm_permitted·llm_assisted 라도 qa_jsonl 의 review 가 full·expert 면 tier main 후보만(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 — 인스턴스 결정이 D2-0089 ② 의
 #   「main·final_heldout」을 위 final_heldout 생성 문항 금지(D2-0035)와 함께 지키는 해석으로 좁힘, D2-0091 ①; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
 #   main 안에서 human 등급 문항과 따로 묶어 보고 — D2-0094 ①, 표본 감사 오류율 상한 초과 시 강등). 위 「평가 전용 예외」는 이 일반 규칙으로 흡수하지 않음(장부 효과 문장이 정본 — 판 7 은 키 자리만 정리, 평가 대상 불변; 값은 레시피 층 설정).
-# 갱신 예고(사람 결정 D2-0445·D2-0446, 2026-11-12 — 구현 회차가 이 타입을 고침, docs/tools/pbench.md §20.13 ④⑤): 사람 전수 검수를 통과한 생성 문항(item_origin = generated)은 최종 평가의 생성 갈래(별도 봉인 묶음)로 들어감 —
-#   위 「final_heldout·final_aux 제외」는 사람 저작 묶음에만 남고, 선택 키 gen{…}(생성 모델·skill 판·검수 결과)와 requires item.units_registered 를 item_origin ≠ generated 로 좁히는 일이 그 회차 몫(지금 record·checks 무변경).
+# 갱신(사람 결정 D2-0445·D2-0446, 2026-11-12 — 배선 회차 D2-0452, docs/tools/pbench.md §20.13 ④⑤): 사람 전수 검수를 통과한 생성 문항(item_origin = generated)은 최종 평가의 생성 갈래(별도 봉인 묶음)로 들어감 —
+#   위 「final_heldout·final_aux 제외」(D2-0089·0091 ①·0035)는 **D2-0446 으로 대체**: 사람 저작 묶음(final·최종 보조·채점형)에만 남고, 생성 문항은 pbench final_gen 의 별도 봉인 묶음으로 감. 선택 키 gen{…}(생성 모델·skill 판·검수 결과)를 더하고
+#   requires item.units_registered 를 item_origin ≠ generated 로 좁힘(생성 문항은 원문 제한 없음 — D2-0446 ②).
 summary = "derive·synth 의 평가 쪽 명령(설계의 --split bench — derive 판 1 은 명령 bench)만 생산, pbench 만 소비. item_origin·record_source"
 files = ["items/shard_{idx:06d}.jsonl.zst"]
-record = "{id, task, item_origin, record_source, source, source_doc_id, unit_key, group_id, title?, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring}"
+record = "{id, task, item_origin, record_source, source, source_doc_id, unit_key, group_id, title?, gen?{model, family, revision, served_model, skills[{name, version, sha256}], prompt_sha256, purpose, review{status, reviewers, sheet_content_id}, area?}, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring}"
 # id = "<task>:<source_doc_id>:<unit_key>"(파생 — 순번 없음). options 순서 = 생산자의 결정적 섞기 결과, key = 섞기 전 자리 표지(보존).
 # title(선택, 판 2 — 계약 문안 D2-0230, docs/tools/derive.md §14.1): 생산자가 문항을 지을 때 쓴 항목 제목 글을 **따로 적은 필드** — 출처 문서 이름이 들지 않는 NFC 문자열.
 #   값이 있는 과제만 키를 둠(제목이 정답의 단서인 과제 = 값 · 그 밖의 과제 = 키 없음 — null·빈 글을 쓰지 않음, 과제별 표는 생산자 계약). 소비자(pbench)가 이 글과 정답으로 차단 열쇠 kind title_answer 를 지음(blocklist 주석).
 #   질문 문자열에서 도로 떼어내 채우지 않음(틀이 바뀌면 조용히 0 이 됨 — v1 교훈).
+# gen(선택, 판 6 — 계약 문안 D2-0446, docs/tools/pbench.md §20.4·§20.13 ④): 모델이 지은 문항(item_origin = generated)에만 두는 생성 기록 — 「item_origin = generated ⇔ gen 이 있음」(새 검사 이름 없이 item.required_fields 가 보는 조건).
+#   사람 저작 문항(human·derived)에는 키를 두지 않음(옛 산출 바이트 불변). 칸 이름은 생성 공통 규약 metadata.gen 과 같게(docs/design/generation-common.md §G9 — 그쪽이 정본, 다르면 그쪽을 따름).
+#   purpose = bench · review.status = passed(사람 전수 검수 통과)인 문항만 pbench final_gen 이 받음. area = 영역 표지(생성 도구가 적고 pbench 가 셈만 — Q2-166).
 checks = [
   "layout.item_shards",           # items/shard_{idx:06d}.jsonl.zst 만, idx 연속(문항 0 개면 샤드 0 개)
   "jsonl.parse_utf8",
@@ -697,7 +701,7 @@ checks = [
   "item.answer_not_in_prompt",    # 정답 문자열(공백 정규화 뒤)이 question 안에 없음(정답이 질문에 새는 문항 금지 — v1 교훈 L6)
 ]
 requires = [
-  "item.units_registered",        # 소비자(pbench): 모든 문항의 (source_doc_id, unit_key) 또는 source_doc_id 가 parent id_registry 의 단위이고 group_id 가 그 단위의 묶음
+  "item.units_registered",        # 소비자(pbench): item_origin ≠ generated 인 문항의 (source_doc_id, unit_key) 또는 source_doc_id 가 parent id_registry 의 단위이고 group_id 가 그 단위의 묶음(D2-0446 ② — 생성 문항은 원문 제한 없음이라 적용하지 않음)
 ]
 
 [types.id_registry]
@@ -730,13 +734,16 @@ train_policy = ["exclude_doc", "exclude_item"]
 status = "v1-draft"   # 생산자(pbench holdout) 계약 판 1(docs/tools/pbench.md §4, D2-0177) — 판 1 은 tier easy·main 만 냄(봉인 tier 는 판 2 이후)
 summary = "문항 + 분할 + tier{easy, main, final_aux, final_heldout} + 채점 규칙 + access"
 files = ["access.json", "suite.json", "items/shard_{idx:06d}.jsonl.zst"]
-record = "{id, task, item_origin, record_source, reviewed_by, source, source_doc_id, unit_key, group_id, title?, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring, exposure{question, source_text}}"
+record = "{id, task, item_origin, record_source, reviewed_by, source, source_doc_id, unit_key, group_id, title?, gen?{model, family, revision, served_model, skills[{name, version, sha256}], prompt_sha256, purpose, review{status, reviewers, sheet_content_id}, area?}, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring, exposure{question, source_text}}"
 # exposure(D2-0125 ⑤ — 문항마다 노출 표지): question = 질문·정답이 학습 데이터에서 막혔나(blocked | unknown), source_text = 근거 원문이 학습 데이터에 있나
 #   (in_training — 원천 지식 습득 문항 | held_out — 원문째 뺀 보지 않은 사건 | external — 외부 벤치). 값의 정본은 생산자 계약
 # access.json = {tier} (spine §5.7 — 정체성에 듦). tier 어휘 = easy·main(열려 있음) · final_aux·final_heldout(봉인 — 최종 평가 때만, spine §5.7).
 #   final_aux = 최종 보조 묶음(2022~2025 기출 후보·채점형 2과제 — pbench.md §18.13). 옛 이름 gate_once(「판정용 1회」, D2-0030·D2-0420 으로 판정 몫이 빠짐)는 D2-0428 로 이 이름이 이어받음 —
 #   옛 이름을 단 산출물은 만든 적이 없음(㉠ output/ 전수 grep 0건 — 개발 연습 산출물 work/vslice 는 제외)이라 별칭·읽기 호환은 두지 않고, 만나면 모르는 tier 로 거부(spine §5.7 「이름 바꿈」). suite.json = {tier, suite_rules_version, seed, tasks{<task>: {n, scoring, position_counts[]}}, inputs[{role, content_id}]}.
 # 문항 하나 = 산출물 하나의 tier 하나(tier 를 섞지 않음). position_counts = 정답 자리별 문항 수(정답 위치 균형 배치 — config bench.mcq_position).
+# gen(선택, 판 6 — pbench.md §20.4·§20.13 ④): bench_candidates 의 gen 과 같은 칸(생성 문항에만, item_origin = generated ⇔ gen 이 있음). 사람 저작 묶음의 문항에는 키가 없음.
+# suite.json 의 origins(판 6 — §20.4·§20.13 ⑥): {human: n, generated: n, generated_by_model{<모델 판>: n}} — 묶음마다(사람 저작 묶음은 generated: 0, human 은 human ∪ derived 의 합). 선택 키(옛 산출물에는 없음 — suite.header 의 필수 키 목록에 넣지 않음, 새 검사 이름 없음).
+#   생성 갈래 묶음은 tier final_heldout 으로 봉인(새 tier 이름 없음 — 출처 구분은 문항 item_origin·suite.json.origins, pbench.md §20.3 ⑩).
 checks = [
   "layout.item_shards",
   "jsonl.parse_utf8",
@@ -797,7 +804,40 @@ checks = [
 ]
 
 [types.contam_report]
-status = "placeholder"
+status = "v1-draft"   # 생산자(pbench final) 계약 판 6(docs/tools/pbench.md §20.3 ⑧·§20.13 ③, D2-0446·D2-0448) — 자리표시에서 올림. 문항 글·보기·정답 없음(eval_ref 해시·id 만)
+summary = "봉인·채점형 문항마다 학습 자료 겹침 보고 + 개발 묶음 충돌 목록 + KMMLU↔기출 적중(재료는 prep 표시 겹을 모은 것 — 재지 않음)"
+files = ["contam.json", "items/shard_{idx:06d}.jsonl.zst"]
+record = "{eval_ref, suite, origin, train_hits{item, item_answer, passage, citation} | null, kmmlu_hit, cross_tier}"
+# eval_ref = sha256(문항 id) 앞 12자(prep §17.7 과 같은 꼴 — 글 없음). suite = 이 run 의 봉인·채점형 묶음 이름. origin = 문항의 item_origin. train_hits = 학습 쪽 표시 겹(marks 의 eval.eval_refs)에서 모은 적중 수 —
+#   채점형 후보 문항은 평가 목록 밖이라 null. citation 은 뜻·재료가 계약에 없어 null(재지 않음 — 0 을 박지 않음). kmmlu_hit = null(S2 의 overlap 이 켬 — 재지 않음, 0 아님). cross_tier = 다른 tier 문항과 한 성분인가.
+# contam.json = {rules{…}, dev_conflicts[{item_id, dev_suite}], kmmlu_hits[…], inputs[{role, content_id}]}. dev_conflicts 의 item_id 는 개발 묶음 산출의 문항 id 그대로(개발 문항 id 는 봉인 글이 아님).
+#   계약 문안(§20.13 ③)은 rules 를 적지 않았으나 구현(finalchecks.check_contam)이 요구해 그대로 적음 — 규칙 판 열쇠 자리.
+# 소비자: 사람(봉인 승인 근거 — §20.7)·보고 단계(dev_conflicts 로 개발 묶음 결과에서 그 문항을 뺀 열 — §20.18). 도구 소비자 없음 → requires 없음.
+checks = [
+  "layout.contam_shards",         # contam.json 과 items/shard_{idx:06d}.jsonl.zst 만, idx 연속
+  "jsonl.parse_utf8",
+  "entry.required_fields",        # record 의 키가 모두 있고 eval_ref = 12자리 16진, suite ∈ 봉인·채점형 묶음 이름, origin ∈ {human, derived, generated}, cross_tier = 불리언, train_hits = null 또는 네 칸
+  "entry.order_by_key",           # (eval_ref, suite) 코드포인트 오름차순, 중복 없음
+  "contam.header",                # contam.json 의 키가 모두 있고 dev_conflicts 줄의 키 = {item_id, dev_suite}
+]
+
+[types.overlap_index]
+status = "v1-draft"   # 생산자(pbench final) 계약 판 6(docs/tools/pbench.md §20.3 ⑨·§20.13 ②, D2-0448) — 근접 색인. 글·보기·정답 없음(차단목록과 같은 층의 해시 정보)
+summary = "봉인·채점형 문항마다 정규화 글의 길이·완전 일치 열쇠·MinHash 밴드 열쇠(근접 중복 대조용 색인 — 글 없음)"
+files = ["index.json", "items/shard_{idx:06d}.jsonl.zst"]
+record = "{eval_ref, suite, len_norm, exact_key, bands[]}"
+# eval_ref = sha256(문항 id) 앞 12자. len_norm = 틀 문구 제거·정규화 뒤 글자 수. exact_key = "sha256:<hex 64>"(정규화 글의 해시). bands = MinHash 밴드 열쇠 목록.
+# index.json = {rules{tmpl, norm, shingle, bands, rows}, inputs[{role, content_id}]} — 규칙 판(tmpl-1·norm-1·밴드 매개변수)이 열쇠에 들므로 소비자는 같은 판으로 다시 돌려 대조.
+# 소비자: pbench final_gen(생성 ↔ 사람 저작 근접 — 제어 parent), 생성 도구(학습용 생성물 ↔ 봉인 문항 근접 — pbench.md §20.18 ④), mix(선택, 다음 판). 소비자가 요구하는 꼴은 checks 의 index.fields 와 같아 별도 requires 를 두지 않음(같은 이름을 checks·requires 에 겹쳐 둘 수 없음).
+checks = [
+  "layout.index_shards",          # index.json 과 items/shard_{idx:06d}.jsonl.zst 만, idx 연속
+  "jsonl.parse_utf8",
+  "index.fields",                 # record 의 키가 정확히 이 다섯(글 칸이 있으면 거부), eval_ref 12자리 16진, exact_key = "sha256:" + 64자리, len_norm 정수, bands 목록. index.json 에 rules{tmpl, norm, shingle, bands, rows}·inputs 가 있음
+  "entry.order_by_key",           # (eval_ref, suite) 코드포인트 오름차순, 중복 없음
+]
+
+# overlap_profile(생산 pbench overlap — §20.13 ①): S2 에서 더함(S1 에는 overlap 명령이 없어 생산자가 없음 — 생산자 없는 타입을 먼저 두지 않음).
+#   설계 메모: files = ["profile.json"], record = {rules{tmpl, norm, shingle, grid}, inputs[{role, content_id}], pairs{…}, grid{…}, template_affixes{…}, skipped{…}}, checks profile.fields·profile.no_text.
 
 [types.ngram_index]
 status = "placeholder"

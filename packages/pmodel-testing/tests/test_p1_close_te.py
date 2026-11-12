@@ -158,6 +158,12 @@ NEW_KEYS_SINCE_BASE = (
         "bench.fewshot.sensitivity_seeds.seed_a",  # D2-0434 ①: 시드 민감도 — baseline_tune_fs_s1
         "bench.fewshot.sensitivity_seeds.seed_b",  # baseline_tune_fs_s2
         "bench.fewshot.seed",  # D2-0434 ①: 예시 고르기 시드 — baseline_*_fs run 이 fewshot_seed 로 읽음(READ_NEW_KEYS)
+        "holdout.near_dup",  # D2-0448·0452: 질문 근접 중복 경계(사람 값 Q2-164, 배포 값 null — S1 은 null 만 받음) — holdout_v01·holdout_v01_gen run 이 near_dup 으로 읽음(READ_NEW_KEYS)
+        "holdout.giant_component_max_share",  # D2-0448·0452: 거대 성분 경보 몫(사람 값 Q2-097, 배포 값 null) — holdout_v01 run 이 giant_component_max_share 로 읽음(READ_NEW_KEYS)
+        "holdout.scored_tasks_tier",  # D2-0449 ②·0452: 채점형 2과제 묶음의 tier(main) — holdout_v01 run 이 scored_tier 로 읽음(READ_NEW_KEYS)
+        "holdout.final_aux_gate_ids_sha256",  # D2-0440 ①·0452: 보류 gate 목록 sha256 고정 기록 — holdout_v01 run 이 gate_ids_sha256 으로 읽음(READ_NEW_KEYS)
+        "holdout.final_full_run_approval",  # D2-0452: 봉인 묶음 0.1판 전체 실행 승인(배포 값 null, 승인 자리 — 실행 열쇠 밖) — holdout_v01 run 이 full_run_approval 로 읽음(READ_NEW_KEYS)
+        "holdout.final_gen_full_run_approval",  # D2-0452: 생성 갈래 전체 실행 승인(배포 값 null) — holdout_v01_gen run 이 full_run_approval 로 읽음(READ_NEW_KEYS)
         "synth.generation",  # D2-0441~0443: 생성 도구 공통(chunk_pilot·rephrase_pilot 이 읽음 — 잎 전부 한 키)
         "chunk",  # D2-0438 ②: 조각 상한(chunk run 의 max_chars)
         "rephrase",  # 다르게쓰기 파일럿(rephrase_pilot 의 variants·styles·audiences·law_variant_kinds)
@@ -201,6 +207,12 @@ READ_NEW_KEYS = {
     "holdout.dev_suites.polqa_v1",  # holdout_dev run tune 의 external_dev
     "holdout.dev_suites.bench_kmmlu_redux",  # holdout_dev run general 의 external_dev
     "bench.fewshot.seed",  # baseline_*_fs run 의 fewshot_seed
+    "holdout.near_dup",  # holdout_v01·holdout_v01_gen run 의 near_dup
+    "holdout.giant_component_max_share",  # holdout_v01 run 의 giant_component_max_share
+    "holdout.scored_tasks_tier",  # holdout_v01 run 의 scored_tier
+    "holdout.final_aux_gate_ids_sha256",  # holdout_v01 run 의 gate_ids_sha256
+    "holdout.final_full_run_approval",  # holdout_v01 run 의 full_run_approval
+    "holdout.final_gen_full_run_approval",  # holdout_v01_gen run 의 full_run_approval
     "bench.fewshot.sensitivity_seeds.seed_a",
     "bench.fewshot.sensitivity_seeds.seed_b",
     "synth.generation.seed",  # chunk_pilot·rephrase_pilot 의 seed(synth.generation 의 대표 잎)

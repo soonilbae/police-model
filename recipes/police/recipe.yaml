@@ -2427,13 +2427,13 @@ stages:
           blocklist: blocklist-study-v0                                 # 비교 학습 자료(compare_mix)의 차단목록 — 이 사슬 밖에서 쓰지 않음(본 학습은 v0.1·최종 차단목록)
 
   # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
-  # ★ [초안 — 지금은 주석] 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20, D2-0294·0420·0427·0428·0432 ③④·0434 ③·0435 ②·0445·0446·0447).
-  #   주석으로 두는 까닭(구현 전에 풀면 안 됨): ㉠ pbench 에 명령 overlap·final·final_gen 이 없음(spine 이 레시피를 읽을 때 모르는 명령·역할로 거부)
-  #   ㉡ config 새 키(holdout.near_dup·giant_component_max_share·scored_tasks_tier·final_aux_gate_ids_sha256·final_full_run_approval·final_gen_full_run_approval)가 주석뿐
-  #   ㉢ 115 쟁점 극성 후보(derive_bench_issue — derive 다음 판, 열린 결정 Q2-165)와 생성 도구의 벤치 용도 산출이 아직 없음. 출력 이름은 모두 새 이름(승인 별칭을 옮기지 않음).
-  #   푸는 순서: pbench S1·S2 구현 → holdout_overlap(표본 → 전체) → 사람 값(Q2-164·Q2-097) → holdout_v01(표본 → 승인 값 → 전체 → 사람 decide 로 봉인 승인) → (생성 도구 뒤) holdout_v01_gen. 명령 순서표 = pbench.md §20.17.
+  # 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20, D2-0294·0420·0427·0428·0432 ③④·0434 ③·0435 ②·0445·0446·0447·0448·0449). 배선 D2-0452(2026-11-12) — S1(final·final_gen)만 풀었음.
+  #   푼 것: holdout_v01(final) · holdout_v01_gen(final_gen). 출력 이름은 모두 새 이름(기존 승인 별칭을 옮기지 않음 — 하류가 저절로 새 판을 읽지 않게).
+  #   아직 주석(S2·다른 도구 몫): ㉠ derive_bench_issue(115 쟁점 극성 후보 — derive 다음 판, Q2-165 ② 닫힘으로 derive 새 과제) ㉡ holdout_overlap(pbench 에 overlap 명령이 없음 — S2).
+  #   순서: holdout_overlap(S2, 표본 → 전체) → 사람 값(Q2-164 near_dup·Q2-097 giant_component_max_share) → holdout_v01(표본 → 승인 값 → 전체 → 사람 decide 로 봉인 승인) → (생성 도구 뒤) holdout_v01_gen. 명령 순서표 = pbench.md §20.17.
+  #   ★ S1 만으로는 holdout_v01 이 near_dup 없이 돌아 v0.1 에 근접 중복 추가분이 없음 → 봉인 승인은 S2 뒤(pbench.md §20.17). config holdout.near_dup 에 값이 있으면 도구가 param_value_not_implemented 로 멈춤.
   #
-  # derive_bench_issue:                 # 115 쟁점 극성 평가 후보(derive 다음 판 — derive.md 대기 안건). Q2-165 에서 이 과제를 두지 않기로 하면 지움
+  # derive_bench_issue:                 # 115 쟁점 극성 평가 후보(derive 다음 판 — derive.md 대기 안건). Q2-165 ② 닫힘(D2-0449) — 채점형 두 과제는 main 개발용, 115 극성 생산자는 derive 새 과제
   #   tool: derive
   #   command: bench
   #   runs:
@@ -2462,60 +2462,61 @@ stages:
   #       outputs:
   #         profile: overlap-profile-v01
   #
-  # holdout_v01:                        # 사람 저작 갈래 봉인 — final_heldout(2026 기출) · final_aux(2022~2025 gate) · 채점형(tier = holdout.scored_tasks_tier) + 보존 목록 v0.1 + 차단목록 v0.1
-  #   tool: pbench
-  #   command: final
-  #   runs:
-  #     - id: final
-  #       sample_from_config: holdout.study_sample_limit
-  #       consumes:
-  #         registry: "art://pbench/id-registry-study-v0@approved"
-  #         registry_eval: "art://pbench/id-registry-eval-v0@approved"
-  #         external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
-  #         context: ["art://ingest/polqa-v1-text@approved"]
-  #         candidates: ["art://derive/law-bench-candidates-study@approved", "art://derive/aihub-115-bench-candidates-study@approved"]
-  #         qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
-  #                     "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
-  #         marks: "art://prep/clean-marks@approved"
-  #         blocklist_other: ["art://pbench/blocklist-study-v0@approved", "art://pbench/blocklist-tune-v0@approved", "art://pbench/blocklist-general-v0@approved"]
-  #       params_from_config:
-  #         regroup_keys: holdout.regroup_unit
-  #         near_dup: holdout.near_dup
-  #         giant_component_max_share: holdout.giant_component_max_share
-  #         exam_split: holdout.polqa_split
-  #         final_heldout_sources: holdout.final_heldout_sources
-  #         gate_ids_sha256: holdout.final_aux_gate_ids_sha256
-  #         scored_tier: holdout.scored_tasks_tier
-  #         scored_min_items: holdout.min_items_per_task
-  #         position: bench.mcq_position
-  #         full_run_approval: holdout.final_full_run_approval
-  #       outputs:
-  #         id_registry: id-registry-v01
-  #         suite_final_heldout: suite-final-heldout-v01
-  #         suite_final_aux: suite-final-aux-v01
-  #         suite_scored: suite-scored-v01
-  #         blocklist: blocklist-v01
-  #         contam: contam-v01
-  #         near_index: near-index-v01
-  #
-  # holdout_v01_gen:                    # 생성 갈래 봉인(D2-0446) — 사람 전수 검수 통과 생성 문항만. 사람 저작 갈래와 따로 봉인, 본 학습 mix 전까지
-  #   tool: pbench
-  #   command: final_gen
-  #   runs:
-  #     - id: gen
-  #       consumes:
-  #         gen_items: ["art://<생성 도구>/<벤치 용도 검수 통과 산출>@approved"]   # 생성 도구 쪽 안건(pbench.md §20.18) — 이름은 그 계약이 정함
-  #         registry: "art://pbench/id-registry-v01@approved"
-  #         near_index: "art://pbench/near-index-v01@approved"
-  #         blocklist_human: "art://pbench/blocklist-v01@approved"
-  #         # gen_prior: "art://pbench/blocklist-gen-v01@v<N>"   # 갈래를 더할 때만 — 직전 승인 판 번호(불변). @approved 로 걸지 않음(자기 고리, pbench.md §20.11)
-  #       params_from_config:
-  #         near_dup: holdout.near_dup
-  #         position: bench.mcq_position
-  #         full_run_approval: holdout.final_gen_full_run_approval
-  #       outputs:
-  #         suite_final_gen: suite-final-gen-v01
-  #         blocklist: blocklist-gen-v01
+
+  holdout_v01:                        # 사람 저작 갈래 봉인 — final_heldout(2026 기출) · final_aux(2022~2025 gate) · 채점형(tier = holdout.scored_tasks_tier) + 보존 목록 v0.1 + 차단목록 v0.1 + 겹침 보고 + 근접 색인
+    tool: pbench
+    command: final
+    runs:
+      - id: final
+        sample_from_config: holdout.study_sample_limit   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖)
+        consumes:
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_eval: "art://pbench/id-registry-eval-v0@approved"
+          external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
+          context: ["art://ingest/polqa-v1-text@approved"]
+          candidates: ["art://derive/law-bench-candidates-study@approved"]   # 법령 조문 번호 과제. 115 쟁점 극성 후보(art://derive/aihub-115-bench-candidates-study@approved)는 derive_bench_issue 가 풀린 뒤 이 목록에 더함(Q2-165 ②)
+          qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
+                      "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
+          marks: "art://prep/clean-marks@approved"
+          blocklist_other: ["art://pbench/blocklist-study-v0@approved", "art://pbench/blocklist-tune-v0@approved", "art://pbench/blocklist-general-v0@approved"]
+        params_from_config:
+          regroup_keys: holdout.regroup_unit
+          near_dup: holdout.near_dup                          # S1 은 null 만 받음(값이 있으면 param_value_not_implemented) — 사람 값 Q2-164, S2 에서 켬
+          giant_component_max_share: holdout.giant_component_max_share   # null 이면 전체 실행 거부(표본은 셈만) — 사람 값 Q2-097
+          exam_split: holdout.polqa_split
+          final_heldout_sources: holdout.final_heldout_sources
+          gate_ids_sha256: holdout.final_aux_gate_ids_sha256  # 고정 기록(D2-0440 ①) — 다시 구한 gate 목록과 다르면 시작 전 거부
+          scored_tier: holdout.scored_tasks_tier
+          scored_min_items: holdout.min_items_per_task
+          position: bench.mcq_position
+          full_run_approval: holdout.final_full_run_approval  # 전체 실행 승인(D2-NNNN@<표본 id 12자> — null 이면 --limit 없는 실행을 도구가 거부)
+        outputs:
+          id_registry: id-registry-v01
+          suite_final_heldout: suite-final-heldout-v01
+          suite_final_aux: suite-final-aux-v01
+          suite_scored: suite-scored-v01
+          blocklist: blocklist-v01
+          contam: contam-v01
+          near_index: near-index-v01
+
+  holdout_v01_gen:                    # 생성 갈래 봉인(D2-0446) — 사람 전수 검수 통과 생성 문항만. 사람 저작 갈래와 따로 봉인, 본 학습 mix 전까지. 입력(gen_items)을 내는 생성 도구 단계가 아직 없어 막힘이 정상
+    tool: pbench
+    command: final_gen
+    runs:
+      - id: gen
+        consumes:
+          gen_items: ["art://qagen/bench-gen-reviewed@approved"]   # ★ 자리표시 — 생성 도구 쪽 안건(pbench.md §20.18)의 벤치 용도 검수 통과 산출 이름. 그 계약이 정하면 이 이름을 맞춤(지금 이 산출은 없어 단계는 「막힘」)
+          registry: "art://pbench/id-registry-v01@approved"
+          near_index: "art://pbench/near-index-v01@approved"
+          blocklist_human: "art://pbench/blocklist-v01@approved"
+          # gen_prior: "art://pbench/blocklist-gen-v01@v<N>"   # 갈래를 더할 때만 — 직전 승인 판 번호(불변). @approved 로 걸지 않음(자기 고리, pbench.md §20.11)
+        params_from_config:
+          near_dup: holdout.near_dup
+          position: bench.mcq_position
+          full_run_approval: holdout.final_gen_full_run_approval
+        outputs:
+          suite_final_gen: suite-final-gen-v01
+          blocklist: blocklist-gen-v01
 
   # 비교 학습 자료: 모델마다 하나(each_model — token_census 와 같은 목록 baseline.smoke_models, 토크나이저는 모델별 반입 산출). 문서 집합은 모델이 달라도 같음(문서 id·seed 해시 — mix.md §16.1),
   #   토큰 수만 모델마다 다름(config mix.compare_doc_sample_share 주석의 census 근거). 입력 14개 = 경찰·법률 분야 원천: 법령·판례·행정규칙 둘(법제처 본문·hwp 변환본)·AI Hub 019·115·형사·행정·KCI·경찰 문서 5종.

@@ -950,12 +950,13 @@ def test_pb98_declaration_compat_and_old_commands_stay_compatible():
             )
             is None
         ), "새 명령은 옛 산출이 없어 호환 목록에 없음"
-    assert decl.roles_for({}, command="final") == [
+    assert decl.roles_for({}, command="final") == [  # near_index(overlap_index) = D2-0452 배선으로 풂
         "id_registry",
         *SUITES,
         "contam",
+        "near_index",
         "blocklist",
-    ] or "near_index" not in decl.roles_for({}, command="final")
+    ]
 
 
 def _content(d: Path) -> dict[str, bytes]:
