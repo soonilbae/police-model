@@ -1,0 +1,116 @@
+# tools/chunk/tool.toml — 계약 판 1(docs/design/generation-common.md §G2.4 초안 + 구현 회차 확정). [parameters] 는 pmodel_chunk.params:ChunkParams 에서 생성(`python -m pmodel_chunk toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 주의: 이 tool.toml 이 가리키는 타입 source_chunks 는 types.toml 에 아직 없다(types 추가는 배선 회차 — docs/design/generation-common.md §G9.1 문안).
+
+[tool]
+name = "chunk"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = true                     # sample 의 해시 순서 시드(split 은 시드를 읽지 않음)
+image = "pmodel/data-cpu"
+entry = "pmodel_chunk.cli:main"
+precheck = "pmodel_chunk.checks:precheck"
+postcheck = "pmodel_chunk.checks:postcheck"
+params_model = "pmodel_chunk.params:ChunkParams"
+commands = ["split", "sample"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level", "num_workers"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/chunk/src"]
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "clean"
+commands = ["split"]
+required = true
+carries_rights = true
+action = { split = "train" }
+
+[[consumes]]
+type = "clean_marks"
+role = "marks"
+commands = ["split"]
+required = false          # 정제 판 2 의 clean 이면 precheck inputs.marks_required 가 요구(derive 판 3 과 같은 규칙)
+carries_rights = false
+
+[[consumes]]
+type = "source_chunks"
+role = "chunks"
+commands = ["sample"]
+required = true
+many = true               # 원천마다 split 산출 하나씩(spine spec.ConsumeDecl.many — prep cross 의 cleans 선례)
+carries_rights = true
+action = { sample = "train" }
+
+[[produces]]
+type = "source_chunks"
+role = "out"              # 소비 역할 chunks 와 이름이 겹치면 spine 이 parent 를 못 풂(prep cross 선례) — 산출 역할은 out
+commands = ["split", "sample"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "marks", from = "marks", carries_rights = false, optional = true },
+           { role = "chunks", from = "chunks", carries_rights = true }]
+postcheck = ["layout.documents_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id",
+             "text.nfc", "text.nonempty", "metadata.render", "metadata.triage_if_present", "metadata.doc_role_enum", "metadata.origin_if_present",
+             "metadata.source_identity", "dialect.md_v1_syntax",
+             "chunk.fields", "chunk.lineage", "chunk.recompute", "chunk.cover", "chunk.sample_recompute", "chunk.ledger_closure", "chunk.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
+         "inputs.marks_required", "inputs.same_rule_digest", "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
+
+[parameters]
+clean = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "split 의 입력 — 정제 문서 clean_text_jsonl(원천 하나) 참조 {ref, content_id, path}" }
+marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "split 의 제어 입력 clean_marks. 정제 판 2 의 clean 이면 필수(정제 판 1 은 없음)" }
+chunks = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "sample 의 입력 — 원천마다 split 이 낸 source_chunks 참조들(many 역할)" }
+min_chars = { type = "int", minimum = 1, default = 500, doc = "조각 하한(글자) — 못 채운 조각은 short 표시(config synth.rephrase.min_chars)" }
+max_chars = { type = "int", minimum = 1, default = 2000, doc = "조각 상한(글자, config chunk.max_chars)" }
+strata = { type = "object", required = false, nullable = true, doc = "sample — 층(원천 갈래) 이름 → 그 층에 드는 원천 이름 목록(레코드 source 와 맞춤, config synth.generation.pilot.strata)" }
+police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "sample — 법령·행정규칙 층은 metadata.src.소관부처명 이 이 안인 문서만(config synth.generation.pilot.police_ministries)" }
+chunks_per_stratum = { type = "int", required = false, nullable = true, minimum = 1, doc = "sample — 층마다 뽑을 조각 수(config synth.generation.pilot.chunks_per_stratum)" }
+confirm_share = { type = "float", required = false, nullable = true, minimum = 0, doc = "sample — 확인(confirm) 몫, 나머지는 최적화(opt)(config synth.generation.pilot.confirm_share)" }
+seed = { type = "int", minimum = 0, default = 0, doc = "sample — 해시 순서·opt/confirm 나눔의 시드(config synth.generation.seed). split 은 읽지 않음" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — split 은 입력 문서 앞 N(id 순), sample 은 입력 조각 앞 N(공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 이 판은 한 프로세스, 결과는 워커 수와 무관)" }
+
+# 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 조각(split 은 입력 문서도 셈).
+[measures]
+names = [
+  "chunk.counts",               # {docs = 조각이 있는 문서 수, chunks = 조각 수, short = 하한을 못 채운 조각 수, oversize_block = 상한을 넘는 한 덩어리(표·코드·구분점 없는 줄) 수(sample 은 null — 자르지 않음), by_boundary = 끝 수준별 조각 수 {doc, article, item, paragraph, line, sentence}, dialect_flagged = 글이 md-v1 방언 구조 위반인 조각 수(입력 보기가 이미 위반인 것을 물려받은 몫 — 새로 만든 위반은 postcheck 가 실패로 침)}
+  "chunk.chars",                # 조각 글자 수 {p50, p90, max} — 조각이 없으면 null 들
+  "chunk.ledger",               # 손실 장부(공통 §A4) in = out + Σdropped. split: 단위 = 문서 {in = 입력 문서, out = 조각이 있는 문서, dropped{excluded_<제외 라벨>, qa_context, empty_view}} · sample: 단위 = 입력 조각 {in, out = 뽑힘, dropped{unmapped = 층에 없는 원천, short, ministry = 소관부처 밖 법령, not_picked = 자격은 있으나 층 몫·문서당 상한으로 안 뽑힘}}
+  "chunk.pilot_sample",         # sample 만: {per_stratum{<층>: {eligible, picked, opt, confirm}}, unmapped = 층에 없는 원천의 조각 수, short_strata{<층>: 뽑힌 수}(층 몫을 못 채운 층만)} — split 이면 null. (공통 §A3 의 표본 실행 measure `chunk.sample` 과 이름이 겹치지 않게 pilot_sample)
+  "chunk.sample",               # 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null
+  "chunk.extrapolated_full",    # 표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation
+  "chunk.wall_seconds",         # 이 실행의 벽시계 초
+  "chunk.peak_rss_mb",          # 이 프로세스의 최대 상주 메모리(MB)
+]
+
+# 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/design/generation-common.md §G2). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(clean = prep clean, chunks = chunk split)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했거나 sample 입력 조각들의 규칙 지문이 서로 다릅니다(메시지에 검사 이름). 규칙 지문이 다르면 원천마다 같은 min_chars·max_chars 로 `pmodel run chunk` 를 다시 돌린 뒤 이 단계를 다시 돌립니다. 상류 도구 결함이면 그 단계를 고친 판으로 다시 돌립니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 30
+network = false

@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [
+        "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 입력 조각(변종 1). 비율의 분모가 0 이면 rate 는 null."
+    ],
+    "names": {
+        "rephrase.status": "단위 상태 개수 {generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{<이유>: n}} — 단위 = 입력 조각(변종 1)",
+        "rephrase.c1_pass_first": "첫 시도 1차(결정적) 검사 통과율(주 지표) {n = 생성이 돈 단위, pass, rate}. n = 0 이면 rate 는 null(재지 않음)",
+        "rephrase.retry_recovery": "1차 탈락 가운데 재시도로 1차를 통과한 몫 {n = 첫 시도 탈락 단위, recovered, rate}",
+        "rephrase.c2_pass": "2차 판정(같은 모델 판정 에이전트)에 들어간 단위 가운데 통과 몫(보조 — 자기 판정) {n, pass, rate}",
+        "rephrase.accept_rate": "생성이 돈 단위 가운데 generated 몫 {n, generated, rate}",
+        "rephrase.reasons": "탈락 이유 분포 {c1{<검사 id>: 시도 수}, c2{verdict_no, quote_missing(인용 없음 포함), parse, judge_incomplete}, gen_failed{transport, http_4xx}}",
+        "rephrase.refusal_empty_rate": "거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null",
+        "rephrase.think_leak_rate": "생각 샘 시도 몫(전체 시도 대비)",
+        "rephrase.call_limit_rate": "호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 단위 대비}",
+        "rephrase.throughput": "실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계(캐시 재생분 포함이라 재개 실행에서는 낮게 나옴)",
+        "rephrase.latency_ms": "요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초",
+        "rephrase.calls_per_unit": "단위당 생성 칸 모델 호출 수 {p50, p90, max}",
+        "rephrase.self_check_calls": "단위당 생성 에이전트의 check_draft 호출 수 {p50, max}",
+        "rephrase.tokens": "끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수}",
+        "rephrase.tokens_by_cell": "칸별 토큰 {gen, judge, roundtrip, probe}{in, out} — 판정 에이전트 비용을 따로 보임",
+        "rephrase.calls": "칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial = 이어 하기 캐시, cached_reuse = reuse 장부 캐시}",
+        "rephrase.judge_calls_per_unit": "2차 판정에 들어간 단위당 판정 칸 모델 호출 수 {p50, p90, max}",
+        "rephrase.judge_probe": "판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 바꿀 자리가 없어 못 만든 수, by_kind} — judge_probes = 0 이면 null(재지 않음)",
+        "rephrase.diversity": "문체별 원문에 없는 글자 2-그램 몫 {<문체>: {novel_bigram_p50, p90, n}}",
+        "rephrase.chunk_tokens": "각 단위 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)",
+        "rephrase.cleanup": "정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}",
+        "rephrase.models_used": "호출 기록에 나온 모델 수(한 run = 한 모델이므로 1)",
+        "rephrase.endpoint": "끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}",
+        "rephrase.rule_variant_c2_fail": "규칙 변종의 2차 탈락 몫 — 이 판은 규칙 변종이 없어 null(재지 않음)",
+        "rephrase.checks": "검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)",
+        "rephrase.eval": "출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}",
+        "rephrase.held_out_overlap": "산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}",
+        "rephrase.held_out_overlap_total": "위 둘의 합(게이트 = 0, 파일럿에도)",
+        "rephrase.ledger": "손실 장부(공통 §A4) in = out + Σdropped — 단위 = 입력 조각 {in, out = generated, dropped{c1_<첫 이유>, c2, gen_failed, skipped_<이유>}}",
+        "compare.rows": "compare: 표의 줄 수(도구 × 모델 갈래)",
+        "compare.setup": "compare: 갈래마다 같은 조건 확인에 쓴 지문 {<도구/모델>: {setup_params_sha256, checker_version}}",
+        "compare.diff": "compare: 두 갈래 차이 {<도구.지표>: {est, lo, hi}} — 짝 부트스트랩 95% 구간(갈래가 둘인 도구만)",
+        "rephrase.sample": "표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null",
+        "rephrase.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함",
+        "rephrase.wall_seconds": "이 실행의 벽시계 초",
+        "rephrase.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
+    },
+}  # GENERATED

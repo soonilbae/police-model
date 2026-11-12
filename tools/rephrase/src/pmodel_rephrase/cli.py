@@ -1,0 +1,779 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·M·C·G·U·CK), 명령 줄 도구의 사람용 줄
+"""rephrase 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
+
+python -m pmodel_rephrase {generate|compare} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_rephrase postcheck <산출물 디렉터리> [--out <output_dir>]
+python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
+from . import _frame as F
+from . import checks as CK
+from . import factcheck as FC
+from . import gencore as G
+from . import units as U
+from ._vendor import manifest as M
+from .errors import ERRORS
+from .meaning import MEASURES_MEANING
+from .params import CACHE_IGNORE, RephraseParams
+
+#: 명령마다 쓰는 파라미터 키(안 쓰는 키는 정체성에서 뺌)
+USED = {
+    "generate": (
+        "chunks",
+        "registry",
+        "blocklist",
+        "eval_index",
+        "reuse",
+        "model",
+        "purpose",
+        "scope",
+        "harness",
+        "agent_max_model_calls",
+        "judge_max_model_calls",
+        "self_check_tool",
+        "http_retries",
+        "abort_after_consecutive_failures",
+        "judge_probes",
+        "sampling",
+        "strata",
+        "variants",
+        "styles",
+        "audiences",
+        "law_variant_kinds",
+        "fact_checks",
+        "boundary_terms",
+        "min_chars",
+        "training_licenses",
+        "seed",
+        "limit",
+        "log_level",
+        "num_workers",
+    ),
+    "compare": ("arms", "audits", "training_licenses", "log_level", "num_workers"),
+}
+
+
+def params_for(p: RephraseParams, command: str, engine: str) -> dict[str, Any]:
+    full = p.model_dump(mode="json")
+    d = {k: full[k] for k in USED[command] if full.get(k) is not None}
+    if command == "generate":
+        d["engine"] = engine
+    return d
+
+
+def engine_name(p: RephraseParams) -> str:
+    return os.environ.get("PMODEL_REPHRASE_ENGINE") or p.engine
+
+
+def engine_versions(engine: str, harness: str) -> dict[str, str]:
+    import importlib.metadata as md  # noqa: PLC0415
+
+    out = {
+        "zstandard": F.zstandard.__version__,
+        "gencore": G.GENCORE_VERSION,
+        "factcheck": FC.CHECKER_VERSION,
+    }
+    pk = ["httpx"] if engine == "openai_http" else []
+    if harness == "agent":
+        pk += ["deepagents", "langchain", "langchain-core", "langgraph"]
+    for name in pk:
+        try:
+            out[name] = md.version(name)
+        except md.PackageNotFoundError:
+            out[name] = "?"
+    return out
+
+
+# ───────────────────────────── generate ─────────────────────────────
+
+
+def _units_from(
+    p: RephraseParams, rows: list[dict[str, Any]], held_docs: set[str]
+) -> tuple[list[U.Unit], list[G.UnitOutcome]]:
+    rows = sorted(rows, key=lambda r: r["id"])
+    if p.limit is not None:
+        rows = rows[: p.limit]
+    units: list[U.Unit] = []
+    skipped: list[G.UnitOutcome] = []
+    for r in rows:
+        c = r["metadata"]["chunk"]
+        why = None
+        om = r["metadata"].get("origin_method")
+        if om not in (None, "human"):
+            why = "generated_input"
+        elif c["short"] or len(r["text"].strip()) < p.min_chars:
+            why = "short"
+        elif c["doc_id"] in held_docs:
+            why = "held_out"
+        stratum = U.stratum_of(r, p.strata)
+        if why is None and stratum is None:
+            why = "out_of_scope"
+        if why:
+            o = G.UnitOutcome(r["id"], "skipped", reasons=[why])
+            o.extra = {"split": (c.get("pilot") or {}).get("split")}
+            skipped.append(o)
+            continue
+        assert stratum is not None
+        style, aud = U.assign(
+            r["id"], p.seed, legal=stratum in U.LEGAL_STRATA, styles=p.styles, audiences=p.audiences
+        )
+        units.append(
+            U.Unit(
+                r["id"],
+                r["text"],
+                r["source"],
+                stratum,
+                c["doc_id"],
+                c["n"],
+                c["sha256"],
+                (c.get("pilot") or {}).get("split"),
+                style,
+                aud,
+                r,
+            )
+        )
+    return units, skipped
+
+
+def _novel_bigram_share(src: str, out: str) -> float:
+    a = {src[i : i + 2] for i in range(len(src) - 1)}
+    b = [out[i : i + 2] for i in range(len(out) - 1)]
+    return 0.0 if not b else sum(1 for x in b if x not in a) / len(b)
+
+
+async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dict[str, Any]:
+    """생성 공통 §G15.4 의 호출형 0번 검사 — 고정 요청 셋(생각 끄기·도구 호출·구조 출력). 같은 호출 장부를 지나 기록·캐시된다(cell = probe, unit_id = null)."""
+    ctx = G.CallCtx(None, None, 0, "probe", "")
+    ex = env.extra_body
+    base = {
+        "model": env.ledger.served_model,
+        "tool_choice": None,
+        "response_format": None,
+        "sampling": dict(G.JUDGE_SAMPLING, max_tokens=64),
+        "extra_body": ex,
+    }
+    msgs = [
+        {"role": "system", "content": "짧게 답하십시오."},
+        {"role": "user", "content": "1 더하기 1 은 얼마입니까? 숫자만 답하십시오."},
+    ]
+    r0 = await env.ledger.call({**base, "messages": msgs, "tools": None}, ctx, 0)
+    m0 = r0.raw["choices"][0]["message"]
+    u0 = r0.raw.get("usage") or {}
+    think_off = (
+        not (m0.get("reasoning_content") or m0.get("reasoning"))
+        and int(u0.get("completion_tokens") or 0) <= 64
+    )
+    ping = {
+        "type": "function",
+        "function": {
+            "name": "ping",
+            "description": "연결 확인",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    }
+    r1 = await env.ledger.call(
+        {
+            **base,
+            "messages": [{"role": "user", "content": "ping 도구를 부르십시오."}],
+            "tools": [ping],
+            "tool_choice": "required",
+        },
+        ctx,
+        1,
+    )
+    tool_calls = bool(r1.raw["choices"][0]["message"].get("tool_calls"))
+    rf = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "Answer",
+            "schema": {
+                "type": "object",
+                "properties": {"answer": {"type": "string"}},
+                "required": ["answer"],
+                "additionalProperties": False,
+            },
+            "strict": True,
+        },
+    }
+    r2 = await env.ledger.call(
+        {
+            **base,
+            "messages": [
+                {"role": "user", "content": "answer 칸에 ok 를 담아 JSON 으로 답하십시오."}
+            ],
+            "tools": None,
+            "response_format": rf,
+        },
+        ctx,
+        2,
+    )
+    import json as _json  # noqa: PLC0415
+
+    try:
+        _json.loads(r2.raw["choices"][0]["message"].get("content") or "")
+        schema_ok = True
+    except ValueError:
+        schema_ok = False
+    models = await engine.get_json("models")
+    ids = models.get("data") or [{}]
+    facts = {
+        "served_model": ids[0].get("id"),
+        "max_model_len": ids[0].get("max_model_len"),
+        "models_sha256": G.sha_hex(G.canonical(models)),
+        "json_schema": schema_ok,
+        "tool_calls": tool_calls,
+        "think_off": think_off,
+        "fixed_prompt_tokens": int(u0.get("prompt_tokens") or 0),
+    }
+    if not think_off:
+        raise G.GenError(
+            "thinking_not_off",
+            "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다",
+            "endpoint.think_off",
+        )
+    if harness == "agent" and not tool_calls:
+        raise G.GenError(
+            "endpoint_no_tool_calls", "끝점이 도구 호출을 돌려주지 않습니다", "endpoint.tool_calls"
+        )
+    return facts
+
+
+def _units_json(
+    p: RephraseParams,
+    env: U.RunEnv,
+    endpoint_facts: dict[str, Any],
+    inputs: list[dict[str, str]],
+    counts: dict[str, Any],
+    probes: list[dict[str, Any]],
+    sample_unit: U.Unit | None,
+    skills_used: dict[str, G.Skill],
+    jskills_used: dict[str, G.Skill],
+) -> dict[str, Any]:
+    assert p.model is not None
+    allowed = p.model.license in p.training_licenses
+    setup_params = {
+        k: v
+        for k, v in params_for(p, "generate", "x").items()
+        if k
+        not in (
+            "model",
+            "sampling",
+            "engine",
+            "limit",
+            "log_level",
+            "num_workers",
+            "chunks",
+            "registry",
+            "blocklist",
+            "eval_index",
+            "reuse",
+        )
+    }
+    tool_descs: dict[str, str] = {}
+    if sample_unit is not None:
+        for t in U.gen_tools(env, sample_unit):
+            tool_descs[t.name] = t.schema_sha256()
+    jt = (
+        {t.name: t.schema_sha256() for t in U.judge_tools(env, sample_unit, None)}
+        if sample_unit is not None
+        else {}
+    )
+    return {
+        "tool": TOOL,
+        "contract_version": CONTRACT_VERSION,
+        "scope": p.scope,
+        "use": "pilot_only" if p.scope == "pilot" else "train",
+        "purpose": p.purpose,
+        "model": {
+            "name": p.model.name,
+            "family": p.model.family,
+            "repo": p.model.repo,
+            "revision": p.model.revision,
+            "served_model": env.ledger.served_model,
+            "license": p.model.license,
+            "license_allowed": allowed,
+        },
+        "endpoint": endpoint_facts,
+        "harness": {
+            "kind": p.harness,
+            "version": U.harness_version(p.harness),
+            "agent_max_model_calls": p.agent_max_model_calls,
+            "judge_max_model_calls": p.judge_max_model_calls,
+            "self_check_tool": p.self_check_tool,
+            "retry": "c1_once",
+        },
+        "skills": [s.descriptor() for _n, s in sorted(skills_used.items())],
+        "judge_skills": [s.descriptor() for _n, s in sorted(jskills_used.items())],
+        "tools": [{"name": n, "schema_sha256": h} for n, h in sorted(tool_descs.items())],
+        "judge_tools": [{"name": n, "schema_sha256": h} for n, h in sorted(jt.items())],
+        "prompt_ids": [
+            {"id": U.PROMPT_GEN_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_GEN_ID))},
+            {"id": U.PROMPT_JUDGE_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_JUDGE_ID))},
+        ],
+        "sampling": p.sampling[p.model.name].model_dump() if p.sampling else None,
+        "checker_version": FC.checks_digest(),
+        "cleanup_rule": G.CLEAN_RULE,
+        "numnorm": FC.NUMNORM,
+        "inputs": inputs,
+        "setup_params_sha256": G.sha_hex(G.canonical(setup_params)),
+        "counts": counts,
+        "probes": probes,
+    }
+
+
+def _run_generate(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    p = RephraseParams.model_validate(raw)
+    assert p.model is not None and p.chunks is not None
+    eng = engine_name(p)
+    params = params_for(p, "generate", eng)
+    s = p.limit is not None
+    chunks = F.load_input(
+        out, "chunks", p.chunks.model_dump(), expect_type="source_chunks", consumer_is_sample=s
+    )
+    reg = (
+        F.load_input(
+            out,
+            "registry",
+            p.registry.model_dump(),
+            expect_type="id_registry",
+            consumer_is_sample=s,
+        )
+        if p.registry
+        else None
+    )
+    blk = (
+        F.load_input(
+            out,
+            "blocklist",
+            p.blocklist.model_dump(),
+            expect_type="blocklist",
+            consumer_is_sample=s,
+        )
+        if p.blocklist
+        else None
+    )
+    reuse = (
+        F.load_input(
+            out,
+            "reuse",
+            p.reuse.model_dump(),
+            expect_type="generation_units",
+            consumer_is_sample=True,
+        )
+        if p.reuse
+        else None
+    )
+    parents_p = [("chunks", chunks)] + [
+        (r, i)
+        for r, i in (("registry", reg), ("blocklist", blk), ("reuse", reuse))
+        if i is not None
+    ]
+    parents_p = [{"role": r, "content_id": i.content_id} for r, i in parents_p]
+    parents_u = [{"role": "chunks", "content_id": chunks.content_id}]
+    body_p = F.resolved_body(
+        role="pieces", command="generate", params=params, cache_ignore=CACHE_IGNORE
+    )
+    body_u = F.resolved_body(
+        role="units", command="generate", params=params, cache_ignore=CACHE_IGNORE
+    )
+    versions = engine_versions(eng, p.harness)
+    common = {
+        "engine": eng,
+        "engine_versions": versions,
+        "contract_version": CONTRACT_VERSION,
+        "source_digest": M.tree_digest([F.SRC_DIR, U.SKILLS_DIR], F.ROOT),
+        "seed": p.seed,
+    }
+
+    def key_of(body: dict[str, Any], parents: list[dict[str, str]]) -> str:
+        return M.derivation_key(
+            parents=parents,
+            params_hash=M.params_hash(body["params"]),
+            resolved_config_sha256=M.resolved_config_sha256(body=body),
+            tool=TOOL,
+            tool_version=TOOL_VERSION,
+            image_digest=None,
+            tokenizer_line=None,
+            chat_line=None,
+            **common,
+        )
+
+    key_p, key_u = key_of(body_p, parents_p), key_of(body_u, parents_u)
+    name_p = str((bundle.get("outputs") or {}).get("pieces") or "rephrase-pilot")
+    name_u = str((bundle.get("outputs") or {}).get("units") or "rephrase-pilot-units")
+    hit_p = F.cached(out, key_p, name_p)
+    hit_u = F.cached(out, key_u, name_u)
+    if hit_p is not None and hit_u is not None:
+        return {
+            "pieces": hit_p.relative_to(out).as_posix(),
+            "units": hit_u.relative_to(out).as_posix(),
+            "cached": {"pieces": True, "units": True},
+        }
+    t_read, rss_read = time.monotonic(), F.peak_rss_mb()
+    rows = list(F.iter_shards(chunks.dir / "documents"))
+    held = {u["doc_id"] for u in F.iter_shards(reg.dir / "units")} if reg is not None else set()
+    keys: set[str] = set()
+    if blk is not None:
+        keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
+    units, skipped = _units_from(p, rows, held)
+    n_all = len(rows)
+    sample = (
+        {"limit": p.limit, "units_in": n_all, "units_taken": len(units) + len(skipped)}
+        if p.limit is not None
+        else None
+    )
+    reuse_calls = CK.read_calls(reuse.dir) if reuse is not None else {}
+    endpoint = (
+        G.endpoint_from_env()
+        if eng == "openai_http"
+        else G.EndpointInfo("fake://", "FAKE_KEY", "fake-model", 32768, 4)
+    )
+    engine = (
+        G.FakeEngine(G.FakeKnobs.from_env(), served_model=endpoint.model)
+        if eng == "fake"
+        else G.HttpEngine(endpoint, http_retries=p.http_retries)
+    )
+    partial = out / "_partial" / key_u.split(":", 1)[-1] / "calls"
+    ledger = G.CallLedger(
+        engine,
+        tool=TOOL,
+        base_seed=p.seed,
+        served_model=endpoint.model,
+        model_name=p.model.name,
+        partial_dir=partial,
+        reuse_calls=reuse_calls,
+        abort_after=p.abort_after_consecutive_failures,
+    )
+    env = U.RunEnv(
+        p, ledger, U.neighbor_index(rows), U.law_name_table(rows), keys, endpoint.max_len
+    )
+    unit_by_id = {u.id: u for u in units}
+
+    async def main() -> tuple[list[G.UnitOutcome], dict[str, Any] | None, dict[str, Any]]:
+        try:
+            try:
+                facts = await _endpoint_probes(env, engine, p.harness)
+            except G.TransportFailure as e:
+                raise G.GenError(
+                    "endpoint_unavailable",
+                    f"끝점 0번 검사 호출이 실패했습니다({e.kind}) — 서버가 떠 있는지 확인한 뒤 같은 명령",
+                    "endpoint.reachable",
+                ) from e
+            facts["max_model_len"] = (
+                facts.get("max_model_len")
+                if facts.get("max_model_len") is not None
+                else endpoint.max_len
+            )
+            if eng == "openai_http" and (
+                facts["served_model"] != endpoint.model
+                or facts["max_model_len"] != endpoint.max_len
+            ):
+                raise G.GenError(
+                    "endpoint_model_mismatch",
+                    f"끝점이 서빙하는 모델 {facts['served_model']!r}·{facts['max_model_len']} 이 끝점 표 {endpoint.model!r}·{endpoint.max_len} 와 다릅니다",
+                    "endpoint.model_matches",
+                )
+            res = await G.run_units(
+                units, lambda u: U.process_unit(env, u), concurrency=endpoint.max_concurrency
+            )
+            probe = await U.run_probes(env, unit_by_id, res)
+        finally:
+            await engine.close()
+        return res, probe, facts
+
+    t_run = time.monotonic()
+    try:
+        done, probe, facts = asyncio.run(main())
+    except G.AuthFailure as e:
+        raise F.Fail(
+            "endpoint_auth_failed", f"끝점이 인증을 거부했습니다: {e}", "endpoint.key_present"
+        ) from e
+    except G.GenError as e:
+        raise F.Fail(e.error, e.message, e.item) from e
+    wall = time.monotonic() - t_run
+    outcomes = sorted([*done, *skipped], key=lambda o: o.unit_id)
+
+    # ── 조각 산출(채택분)
+    pieces: list[dict[str, Any]] = []
+    div: dict[str, list[float]] = {}
+    for o in outcomes:
+        if o.status != "generated":
+            continue
+        u = unit_by_id[o.unit_id]
+        share = _novel_bigram_share(u.text, o.text or "")
+        div.setdefault(u.style, []).append(share)
+        pid = f"{u.id}~r00"
+        o.piece_ids = [pid]
+        flags = ["diversity_high"] if share > 0.80 else []
+        pieces.append(
+            U.spec_of(env).record_builder(
+                env,
+                u,
+                o,
+                served_model=endpoint.model,
+                engine=engine,
+                flags=flags,
+                tool_version=TOOL_VERSION,
+            )
+        )
+    pieces.sort(key=lambda r: r["id"])
+
+    # ── 단위 장부
+    unit_lines = []
+    for o in outcomes:
+        line = {
+            "id": o.unit_id,
+            "kind": "unit",
+            "unit_id": o.unit_id,
+            "status": o.status,
+            "stage": o.stage,
+            "reasons": o.reasons,
+            "attempts": o.attempts,
+            "piece_ids": o.piece_ids,
+        }
+        if o.c2 is not None:
+            line["c2"] = o.c2
+        sp = o.extra.get("split")
+        if sp:
+            line["split"] = sp
+        unit_lines.append(line)
+    calls = sorted(
+        ledger.records,
+        key=lambda r: (
+            str(r["unit_id"] or ""),
+            r["attempt"],
+            G.CELLS.index(r["cell"]),
+            r["turn"],
+            r["call_key"],
+        ),
+    )
+
+    # ── measures
+    m: dict[str, Any] = dict.fromkeys(CK.MEASURE_NAMES)
+    m.update(
+        G.gen_measures(
+            "rephrase",
+            outcomes,
+            calls,
+            wall=wall,
+            ledger_counts=ledger.counts,
+            concurrency=endpoint.max_concurrency,
+        )
+    )
+    m["rephrase.judge_probe"] = (
+        None if probe is None else {k: v for k, v in probe.items() if k != "items"}
+    )
+    m["rephrase.diversity"] = {
+        k: {"novel_bigram_p50": G.quantiles(v)["p50"], "p90": G.quantiles(v)["p90"], "n": len(v)}
+        for k, v in sorted(div.items())
+    }
+    first_prompt = [
+        int((r["response"]["raw"].get("usage") or {}).get("prompt_tokens") or 0)
+        for r in calls
+        if r["cell"] == "gen" and r["turn"] == 0 and r["attempt"] == 0
+    ]
+    m["rephrase.chunk_tokens"] = {
+        **G.quantiles(first_prompt),
+        "max": max(first_prompt) if first_prompt else None,
+        "basis": "각 단위 첫 생성 호출의 prompt_tokens(틀 토큰을 빼지 않음)",
+    }
+    m["rephrase.models_used"] = len({r["request"]["model"] for r in calls})
+    m["rephrase.endpoint"] = facts
+    m["rephrase.rule_variant_c2_fail"] = (
+        None  # 규칙 변종 없음(이 판은 quoted_explain 만) — 재지 않음
+    )
+    chk: dict[str, dict[str, int]] = {}
+    for o in outcomes:
+        for a in o.attempts:
+            for cid, st in a.get("c1", {}).items():
+                if st != "skip":
+                    c = chk.setdefault(cid, {"run": 0, "failed": 0})
+                    c["run"] += 1
+                    c["failed"] += st == "fail"
+    m["rephrase.checks"] = dict(sorted(chk.items()))
+    ev_fail = sum(
+        1
+        for o in outcomes
+        for a in o.attempts
+        for f in a.get("c1_failed", [])
+        if f["check"] == "rp.eval_match"
+    )
+    m["rephrase.eval"] = {
+        "match_dropped": ev_fail,
+        "similar_flagged": None,
+        "index": None if blk is None or p.eval_index is None else "present",
+    }
+    over_docs = sum(1 for r in pieces if r["metadata"]["gen"]["source_doc_id"] in held)
+    over_eval = sum(1 for r in pieces if U.eval_hit(r["text"], keys))
+    m["rephrase.held_out_overlap"] = {"doc": over_docs, "eval_match": over_eval}
+    m["rephrase.held_out_overlap_total"] = over_docs + over_eval
+    drop: Counter[str] = Counter()
+    for o in outcomes:
+        if o.status == "check_failed" and o.stage == "c1":
+            drop["c1_" + o.reasons[0].replace(".", "_")] += 1
+        elif o.status == "check_failed":
+            drop["c2"] += 1
+        elif o.status == "gen_failed":
+            drop["gen_failed"] += 1
+        elif o.status == "skipped":
+            drop["skipped_" + o.reasons[0]] += 1
+    m["rephrase.ledger"] = {
+        "in": len(outcomes),
+        "out": sum(1 for o in outcomes if o.status == "generated"),
+        "dropped": dict(sorted(drop.items())),
+    }
+    m.update(
+        F.sample_measures(
+            prefix="rephrase",
+            sample=sample,
+            inputs=[chunks],
+            by="조각",
+            memory_rule="holds_units",
+            t0=t0,
+            fixed_seconds=round(t_read - t0, 3),
+            fixed_rss_mb=rss_read,
+            by_from_upstream=True,
+        )
+    )
+    m["rephrase.calls"] = {**m["rephrase.calls"], "sent": ledger.counts.get("sent", 0)}
+
+    counts = {
+        st: sum(1 for o in outcomes if o.status == st)
+        for st in ("generated", "check_failed", "gen_failed", "skipped")
+    }
+    skills_used = {
+        n: env.skill(n) for u in units for n in U.spec_of(env).gen_skills(u.stratum, u.style)
+    }
+    jskills_used = {n: env.skill(n) for u in units for n in U.spec_of(env).judge_skills(u.stratum)}
+    units_doc = _units_json(
+        p,
+        env,
+        facts,
+        [{"role": "chunks", "content_id": chunks.content_id}]
+        + [
+            {"role": r, "content_id": i.content_id}
+            for r, i in (("registry", reg), ("blocklist", blk), ("reuse", reuse))
+            if i is not None
+        ],
+        counts,
+        (probe or {}).get("items", []),
+        units[0] if units else None,
+        skills_used,
+        jskills_used,
+    )
+
+    def write_pieces(d: Path) -> None:
+        F.write_sharded(d / "documents", pieces)
+
+    def write_units(d: Path) -> None:
+        F.write_json(d / "units.json", units_doc)
+        F.write_sharded(d / "units", unit_lines, 5000)
+        F.write_sharded(d / "calls", calls, 400)
+
+    rights_p = F.rights_min([chunks.manifest])
+    specs = [
+        {
+            "role": "pieces",
+            "type": U.spec_of(env).output_type,
+            "name": name_p,
+            "body": body_p,
+            "parents": parents_p,
+            "rights": rights_p,
+            "write": write_pieces,
+            "key": key_p,
+            "measures": m,
+            "postcheck": lambda d, sib: CK.post_pieces(d, out, p, sib),
+        },
+        {
+            "role": "units",
+            "type": "generation_units",
+            "name": name_u,
+            "body": body_u,
+            "parents": parents_u,
+            "rights": rights_p,
+            "write": write_units,
+            "key": key_u,
+            "measures": m,
+            "postcheck": lambda d, sib: CK.post_units(d, out, p, sib),
+        },
+    ]
+    done_paths = G.commit_outcomes(
+        out,
+        specs,
+        ledger_tool=TOOL,
+        tool_version=TOOL_VERSION,
+        contract_version=CONTRACT_VERSION,
+        engine={"name": engine.name, "versions": versions},
+        argv=argv,
+        bundle=bundle,
+        command="generate",
+        ignored={k: raw[k] for k in CACHE_IGNORE if k in raw},
+        meaning=MEASURES_MEANING,
+    )
+    for k in (key_u.split(":", 1)[-1],):
+        shutil.rmtree(out / "_partial" / k, ignore_errors=True)
+    return {
+        "pieces": done_paths["pieces"].relative_to(out).as_posix(),
+        "units": done_paths["units"].relative_to(out).as_posix(),
+        "cached": {"pieces": False, "units": False},
+    }
+
+
+def run_generate(**kw: Any) -> dict[str, Any]:
+    return _run_generate(**kw)
+
+
+def run_compare(**kw: Any) -> dict[str, Any]:
+    from . import compare as CP  # noqa: PLC0415
+
+    return CP.run_compare(**kw)
+
+
+def _dev_postcheck(args: list[str]) -> int:
+    import argparse  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(prog="pmodel_rephrase postcheck")
+    ap.add_argument("artifact")
+    ap.add_argument("--out")
+    a = ap.parse_args(args)
+    found = CK.postcheck(Path(a.artifact), out=Path(a.out) if a.out else None)
+    for x in found:
+        print(f"FAIL {x.item}: {x.message}")
+    print("postcheck 통과" if not found else f"postcheck 실패 {len(found)}건")
+    return 0 if not found else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    for k in (
+        "LANGSMITH_TRACING",
+        "LANGCHAIN_TRACING_V2",
+        "LANGSMITH_API_KEY",
+        "LANGCHAIN_API_KEY",
+    ):
+        os.environ.pop(k, None)  # 추적 끔 — 끝점 밖으로 아무것도 보내지 않음(생성 공통 §G4.3)
+    return F.run_protocol(
+        argv,
+        commands={"generate": run_generate, "compare": run_compare},
+        precheck=CK.precheck,
+        errors=ERRORS,
+        dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())
