@@ -12,11 +12,13 @@ import copy
 import difflib
 import json
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 from pmodel_core.errors import ConfigError, Problem, ProblemsMixin
 from pmodel_core.manifest import (
@@ -39,11 +41,33 @@ CONFIG_ENV = "PMODEL_CONFIG"
 #: 경로 키 → 덮어쓰는 env, pmodel.toml 에 키가 없을 때의 기본 이름(pmodel.toml 옆)
 PATH_KEYS: dict[str, tuple[str, str]] = {"corpus_dir": ("PMODEL_CORPUS", "corpus"), "output_dir": ("PMODEL_OUTPUT", "output"),
                                          "work_dir": ("PMODEL_WORK", "work")}
-OTHER_KEYS = frozenset({"recipe", "hosts", "images"})
+OTHER_KEYS = frozenset({"recipe", "hosts", "images", "endpoints", "env_file"})
 KNOWN_KEYS = frozenset(PATH_KEYS) | OTHER_KEYS
 #: `[hosts.<이름>]` 의 닫힌 키(spine.md §5.4 ssh 실행기) — 주소·계정·원격 경로는 기계별 값이라 pmodel.toml 에만 둔다.
 HOST_REQUIRED = ("ssh", "root", "python", "output_dir")
 HOST_KEYS = (*HOST_REQUIRED, "corpus_dir", "work_dir", "images")
+#: `[endpoints."<등록부 이름>"]` 의 닫힌 키(generation-common.md §G5.2) — 원격 모델 끝점. 주소·인증 변수 **이름**은 기계별 값(run_key 밖).
+ENDPOINT_REQUIRED = ("url", "key_env", "model", "max_len")
+ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, "max_concurrency", "timeout_s")
+ENDPOINT_DEFAULTS: Mapping[str, int] = {"max_concurrency": 8, "timeout_s": 300}
+ENDPOINT_ENV = "PMODEL_ENDPOINT"     # 도구가 끝점 정보를 받는 env(JSON — 키 **값** 없음)
+ENV_FILE_DEFAULT = ".env"            # pmodel.toml 의 env_file 이 없을 때 pmodel.toml 옆에서 찾는 인증 파일(없어도 오류 아님)
+_KEY_ENV = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+@dataclass(frozen=True)
+class EndpointEntry:
+    name: str           # = config 모델 등록부(base_model.models)의 이름
+    url: str
+    key_env: str        # 인증 키가 든 환경 변수의 **이름**(값이 아님)
+    model: str
+    max_len: int
+    max_concurrency: int = 8
+    timeout_s: float = 300
+
+    def public(self) -> dict[str, Any]:
+        """도구에 넘기는 꼴(PMODEL_ENDPOINT 의 JSON) — 키 값은 이 객체에 없다."""
+        return {k: getattr(self, k) for k in ENDPOINT_KEYS}
 
 
 @dataclass(frozen=True)
@@ -73,6 +97,11 @@ class Settings:
     hosts: Mapping[str, HostEntry] = field(default_factory=dict)
     #: 도구 [tool].image → 이 기계의 인터프리터(pmodel.toml `[images."<image>"] python`, 상대경로는 pmodel.toml 기준 — S3)
     images: Mapping[str, Path] = field(default_factory=dict)
+    #: 등록부 이름 → 원격 끝점(pmodel.toml `[endpoints."<이름>"]`). 인증 파일: `env_file`(절대화됨, 없으면 pmodel.toml 옆 .env — 없어도 오류 아님),
+    #: `env_file_explicit` 은 pmodel.toml 이 직접 적었는지(적었는데 없으면 끝점을 쓸 때 멈춤).
+    endpoints: Mapping[str, EndpointEntry] = field(default_factory=dict)
+    env_file: Path | None = None
+    env_file_explicit: bool = False
     #: 키 → 값의 출처("env PMODEL_OUTPUT" / "pmodel.toml (<경로>)" / "기본값(pmodel.toml 옆 …)"). 세 키 모두 필수 —
     #: run_context 의 paths origin 꼴(manifest.check_path_origin)을 만족해야 한다(빈 출처가 화면·기록에 새지 않게).
     origins: Mapping[str, str] = field(default_factory=dict)
@@ -138,7 +167,68 @@ def _read_toml(p: Path) -> dict:
                                           or not v["python"].strip() for v in im.values()):
         raise ConfigError(f"{p}: images 는 [images.\"<이미지>\"] 표마다 python = \"<인터프리터 경로>\" 하나 (값 {im!r})")
     doc["images"] = {k: (p.parent / Path(v["python"]).expanduser()).absolute() for k, v in im.items()}
+    doc["endpoints"] = _endpoints(p, doc.get("endpoints", {}))
+    if "env_file" in doc and (not isinstance(doc["env_file"], str) or not doc["env_file"].strip()):
+        raise ConfigError(f"{p}: env_file 은 비어 있지 않은 경로 문자열이어야 함 (값 {doc['env_file']!r}) — 이 파일 옆 기준 상대경로나 절대경로")
     return doc
+
+
+def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
+    if not isinstance(raw, Mapping):
+        raise ConfigError(f"{p}: endpoints 는 [endpoints.\"<등록부 이름>\"] 표여야 함")
+    out = {}
+    for name, e in raw.items():
+        at = f"{p}: [endpoints.\"{name}\"]"
+        if not isinstance(e, Mapping):
+            raise ConfigError(f"{at}: 표여야 함 — 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(ENDPOINT_REQUIRED)})")
+        bad, miss = sorted(set(e) - set(ENDPOINT_KEYS)), [k for k in ENDPOINT_REQUIRED if k not in e]
+        if bad or miss:
+            raise ConfigError(f"{at}: 모르는 키 {bad} · 빠진 키 {miss} — 아는 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(ENDPOINT_REQUIRED)})")
+        url = e["url"]
+        u = urlsplit(url) if isinstance(url, str) else None
+        if u is None or u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or any(c.isspace() for c in url):
+            shown = "" if u is not None and (u.username or u.password) else f" = {url!r}"      # 키가 든 주소는 되풀이하지 않음
+            raise ConfigError(f"{at}: url{shown} — http(s)://<주소>[:포트]/v1 꼴(공백·`user:pass@` 없이 — 인증 키는 url 에 쓰지 않음)")
+        if not isinstance(e["key_env"], str) or not _KEY_ENV.match(e["key_env"]):
+            raise ConfigError(f"{at}: key_env 는 인증 키가 든 **환경 변수의 이름**(대문자·숫자·`_`, 예 PMODEL_KEY_QWEN) — 키 값을 적지 않음")
+        if not isinstance(e["model"], str) or not e["model"].strip():
+            raise ConfigError(f"{at}: model = {e['model']!r} — 끝점이 서빙하는 모델 id 문자열")
+        for k in (k for k in ("max_len", "max_concurrency", "timeout_s") if k in e):
+            v = e[k]
+            if isinstance(v, bool) or not (isinstance(v, int) or (k == "timeout_s" and isinstance(v, float))) or v <= 0:
+                raise ConfigError(f"{at}: {k} = {v!r} — {'양수(초)' if k == 'timeout_s' else '양의 정수'}")
+        out[name] = EndpointEntry(name=name, **{**ENDPOINT_DEFAULTS, **e})
+    return out
+
+
+def endpoint_env(s: Settings, name: str, *, with_secret: bool = True) -> dict[str, str]:
+    """등록부 이름 `name` 의 끝점이 있으면 도구 프로세스에 더할 env — `PMODEL_ENDPOINT`(JSON, 키 값 없음)와, `with_secret` 이면 인증 파일에서 읽은
+    `key_env` **변수 하나**(다른 줄은 쓰지 않음; 파일에 없으면 바깥 env 가 그대로 이김). 끝점이 없으면 {}(그 판단은 도구 precheck 몫 — spine 은 분야를 모름).
+    키 값은 이 함수의 반환 env 에만 있고 어떤 기록·메시지에도 쓰지 않는다."""
+    e = s.endpoints.get(name)
+    if e is None:
+        return {}
+    out = {ENDPOINT_ENV: json.dumps(e.public(), sort_keys=True, ensure_ascii=False)}
+    if with_secret and (v := _env_file_value(s, e.key_env)) is not None:
+        out[e.key_env] = v
+    return out
+
+
+def _env_file_value(s: Settings, key: str) -> str | None:
+    f = s.env_file
+    if f is None:
+        return None
+    if not f.is_file():
+        if s.env_file_explicit:
+            raise ConfigError(f"pmodel.toml env_file {f} 가 없음 — 인증 변수 {key} 를 넣은 파일을 만들거나 env_file 줄을 지움(키 값은 이 파일이나 환경 변수에만 둠)")
+        return None
+    val = None
+    for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+        k, eq, v = line.strip().removeprefix("export ").partition("=")
+        if eq and k.strip() == key:      # 같은 변수가 여럿이면 마지막 줄(셸 `source` 와 같음)
+            v = v.strip()
+            val = v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"" else re.split(r"\s+#", v, maxsplit=1)[0].strip()
+    return val
 
 
 def _hosts(p: Path, raw: Any) -> dict[str, HostEntry]:
@@ -199,6 +289,9 @@ def load_settings(start: Path | None = None, env: Mapping[str, str] | None = Non
         recipe=doc.get("recipe"),
         hosts=doc.get("hosts", {}),
         images=doc.get("images", {}),
+        endpoints=doc.get("endpoints", {}),
+        env_file=(base / Path(doc.get("env_file", ENV_FILE_DEFAULT)).expanduser()).absolute() if base is not None else None,
+        env_file_explicit="env_file" in doc,
         origins=origins,
     )
 

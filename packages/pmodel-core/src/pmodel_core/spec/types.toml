@@ -45,6 +45,8 @@
 # - 2026-11-10(D2-0416 — docs/tools/mix.md §14): 새 타입 token_census(mix 계약 판 4 `count` 가 냄 — 읽기만 하는 토큰 census). 영향: 기존 산출물 무효 아님 — 새 타입만 더함, 기존 타입의 checks·requires 는 하나도 안 바뀜.
 # - 2026-11-10(D2-0419 — docs/tools/mix.md 판 5): binidx 에 blend.json `bos_prefix_ids`(문서 머리 BOS 접두) 와 요구 `binidx.bos_prefixed`, token_census 의 census.json `tokenizer.bos_prefix_ids`·tokens_kept 정의(문서마다 접두 길이 + EOS).
 #   영향: mix 계약 판 4 → 5, cpt 계약 판 1 → 2(precheck `edges.bos_prefix`). 칸이 없는 옛 산출물은 빈 접두로 읽어 그 칸의 검사를 통과(접두가 빈 토크나이저의 옛 산출물은 무효 아님 — 접두가 비지 않은 토크나이저의 옛 산출물은 입력 토크나이저의 접두와 달라 `binidx.bos_prefixed` 에서 걸림).
+# - 2026-11-12(D2-0441~0443 — docs/design/generation-common.md §G9): 새 타입 source_chunks(chunk 가 냄)·generation_units·audit_sheet·gen_compare(다르게쓰기·문답 생성 도구가 냄), 자리표시이던 synthetic_text_jsonl·synthetic_jsonl 을 v1-draft 로 채움.
+#   record 글의 `<판정 칸>` 은 §G9.2·§G9.4 가 적은 판정 값 키(spine 어휘 시험이 그 낱말을 막아 이 파일엔 자리표시로 적음). #   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 두 자리표시는 생산자가 없던 타입. 기존 타입의 checks·requires 는 하나도 안 바뀜.
 
 schema_version = 1
 offset_unit = "codepoint"
@@ -299,10 +301,59 @@ flags = ["labeler_instruction", "hygiene_fail", "hygiene_mark", "mask_tag"]
 hygiene_class = ["char", "symbol", "jamo", "markup", "space", "missing_answer", "link_list", "unpaired_title", "code_damage"]
 
 [types.synthetic_text_jsonl]
-status = "placeholder"
+status = "v1-draft"   # 생산자 rephrase generate 계약 판 2
 is_a = "text_jsonl"
 provenance_class = "synthetic"
-summary = "+ generator{checkpoint, prompt_hash}, fact_check"
+summary = "다르게쓰기 글 — 레코드 하나 = 조각 하나의 변종 하나(채택분만). 모든 레코드에 원천 조각 id·생성 모델·쓰임(pilot_only|train)"
+files = ["documents/shard_{idx:06d}.jsonl.zst"]
+record = "text_jsonl + metadata{origin_method = llm_permitted, origin_model, doc_role = corpus, gen{unit_id, unit_key, source_doc_id, chunk_sha256, variant, style, audience, use, attempt, generator{name, family, repo, revision, revision_verified, served_model}, engine{name, version}, harness{kind, version}, skills[{name, version, sha256}], tools[{name, schema_sha256}], prompt{id, sha256}, sampling, checks{<검사 id>: pass|skip}, judge{<판정 칸>, reasons[], quotes_ok, calls}, cleanup[], flags[], eval_refs[]}}"
+# id = "<unit_id>~r<variant:02d>". use = pilot_only(scope pilot 산출 전부) | train(scope all). attempt ∈ {0, 1}.
+checks = ["gen.fields"]            # metadata.gen 의 키가 모두 있고 checks 값 ∈ {pass, skip}, use 닫힌 값, flags ⊆ {eval_similar, diversity_high}
+requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 source_chunks 의 레코드이고 chunk_sha256 이 같음
+            "gen.no_held_out",     # 소비자(mix): §G7.3 게이트와 같은 셈이 0
+            "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
+
+[types.source_chunks]
+status = "v1-draft"   # 생산자 chunk split·sample 계약 판 1(docs/design/generation-common.md §G2)
+is_a = "text_jsonl"
+provenance_class = "derived"
+summary = "정제 문서의 학습 쪽 보기를 조각으로 — 레코드 하나 = 조각 하나(id = 조각 id). 다르게쓰기·문답 생성·혼합이 잇는 열쇠. sample 산출은 파일럿 층화 표본"
+files = ["documents/shard_{idx:06d}.jsonl.zst", "chunks.json"]
+record = "text_jsonl + metadata{chunk{rule, rule_digest, doc_id, n, start, end, sha256, chars, boundary, short, pilot?{stratum, split}}, source_doc_id}"
+# id = "<doc_id>#k<rule_digest>-<n:05d>". start·end = 그 문서 학습 쪽 보기 글의 코드포인트 반열린 구간. sha256 = 조각 글(NFC) 해시.
+# pilot = sample 산출에만(split ∈ opt|confirm). chunks.json = {command, rule, rule_digest, settings{…}, view{prepview_rules, marks_content_id}, inputs[{role, content_id}], counts{…}, sample?{strata, seed, per_stratum}}
+checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값·id 가 doc_id·rule_digest·n 과 맞음·pilot 은 chunks.json.command = sample 일 때만
+requires = ["chunk.lineage"]       # 소비자(rephrase·qagen·mix): source_doc_id 가 조상 clean 의 문서이고 exclude_reason null, (split 산출) 문서마다 n 이 1 부터 빈칸 없음
+
+[types.generation_units]
+status = "v1-draft"   # 생산자 rephrase·qagen generate 계약 판 2
+provenance_class = "synthetic"
+summary = "생성 단위 장부 — 입력 조각(qagen 은 문항 자리도) 전부의 상태·이유·시도, 그리고 모든 모델 호출의 요청·원응답(캐시·재사용·감사 재료). 조각 산출의 소비자는 읽지 않음"
+files = ["units.json", "units/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "units: {id, kind, unit_id, status, stage?, reasons[], attempts[{attempt, unit_key, call_keys[], c1{<검사 id>: pass|fail|skip}, cleanup[]}], c2?{<판정 칸>, reasons[], quotes[{claim, quote, found}], quotes_ok, call_keys[], judge_skills[]}, piece_ids[], split?} · calls: §G4.3 호출 기록 줄"
+# kind = unit(조각) | slot(qagen 문항 자리). status = generated | check_failed | gen_failed | skipped. stage = c1 | c2(check_failed 일 때).
+# units.json = {tool, contract_version, scope, use, model{name, family, served_model, license, license_allowed}, endpoint{served_model, max_model_len, server_version, models_sha256, json_schema, tool_calls}, harness, skills[], prompt_ids[], checker_version, inputs[{role, content_id}], counts{<status>: n}}
+checks = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve"]   # calls.keys_resolve: units 의 call_keys 가 모두 calls 에 있음
+requires = ["units.covers_input",  # 소비자(sheet·reuse): 입력 source_chunks 의 조각마다 kind = unit 줄이 정확히 하나
+            "gen.no_secrets"]      # 소비자(누구든): 인증 값·끝점 주소가 없음
+
+[types.audit_sheet]
+status = "v1-draft"   # 생산자 rephrase·qagen sheet 계약 판 2(docs/design/generation-common.md §G9.5 — 판 1 문안 그대로)
+provenance_class = "derived"
+summary = "사람 감사 시트 — 사람에게 보이는 칸(rows)과 정답 열쇠(key)를 갈라 두고, 판정을 채울 양식을 함께 냄. 원문이 평가 보존 단위가 아니므로 봉인 글이 들어가지 않음"
+files = ["sheet.json", "rows/shard_{idx:06d}.jsonl.zst", "key/shard_{idx:06d}.jsonl.zst", "form/judgments.tsv"]
+record = "sheet.json = {stage, seed, frame, model, counts{accepted, rejected_c1, rejected_c2, corrupted}} · rows = 사람에게 보이는 칸만(원문 조각, 생성 글 또는 문항) · key = 망침 여부·C1·C2 결과(시트 화면에 내지 않음) · form/judgments.tsv = 줄마다 row_id · 빈 판정·error_kind·reviewer 칸(사람이 채울 양식)"
+checks = ["sheet.fields"]          # sheet.json 의 키·counts 합이 행 수와 맞음·rows 와 key 가 같은 row_id 집합·양식의 row_id 가 rows 와 같음
+requires = []
+
+[types.gen_compare]
+status = "v1-draft"   # 생산자 rephrase/qagen compare 계약 판 2(docs/design/generation-common.md §G15.7)
+provenance_class = "derived"
+summary = "생성 파일럿 비교표 — 도구 × 모델 갈래마다 주 지표·흐름·결함·비용·고려 사항. 사람이 모델을 고르는 재료(추천 없음)"
+files = ["compare.json", "compare.md", "compare.tsv"]
+record = "compare.json = {rows[{tool, model, license, license_allowed, metrics{…§G15.7 열}, audit_accuracy|null}], diff[{tool, metric, est, lo, hi}], setup{…같은 조건 칸}, inputs[{role, content_id}]}"
+checks = ["compare.fields"]
+requires = []
 
 # ───────────────────────────── QA 기록 (원천이 배포한 질문·답·라벨, D2-0060·0061) ─────────────────────────────
 #
@@ -523,9 +574,13 @@ convert_to = "text_jsonl"
 summary = "plain_render: 특수 토큰 없는 렌더(T4)"
 
 [types.synthetic_jsonl]
-status = "placeholder"
+status = "v1-draft"   # 생산자 qagen generate 계약 판 2(docs/design/generation-common.md §G9.3)
 is_a = "training_jsonl"
 provenance_class = "synthetic"
+summary = "생성 문항 — training_jsonl 의 꼴(messages·meta.qa)에 meta.gen{unit_id, unit_key, source_doc_id, chunk_sha256, use, attempt, generator{…}, engine, harness, skills, tools, prompt, sampling, checks, judge, cleanup, flags, eval_refs, form, slot_rule, answer{span, start, end, sentence, sentence_start, sentence_end}, options?, truth?, roundtrip{answer, match}, bm25{rank, k}}(정의는 docs/tools/qagen.md §3). 채택분만"
+requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 source_chunks 의 레코드이고 chunk_sha256 이 같음
+            "gen.no_held_out",     # 소비자(mix): 평가 보존 단위와의 겹침 셈이 0
+            "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
 
 [types.preference_jsonl]
 status = "placeholder"

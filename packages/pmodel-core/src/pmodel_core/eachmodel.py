@@ -19,7 +19,7 @@ EACH = "each_model"
 MODEL = "_model"        # 펼친 run 의 표지 {name, use, list} — plan_stage 가 파라미터 `model` 로 바꿈(레시피에 직접 쓰지 못함)
 EMPTY = "_empty"        # 목록이 비어 아무 run 도 안 생긴 단계의 자리표시 run — 건너뜀 이유 글(미정은 막지 않는 알려진 공백)
 REGISTRY = "base_model.models"
-USES = ("candidate", "baseline", "primary")
+USES = ("candidate", "baseline", "primary", "generator")      # generator = 원격 끝점으로 글을 만드는 모델(생성 단계 — generation-common.md §G11 S-G7)
 _VARIANT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _MISS = object()
 _ART = re.compile(r"art://\S+?@\S+?(?=[,}]|$)")

@@ -1,0 +1,321 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: PLC0415 — 시험 안에서 늦게 import
+"""생성 도구 파일럿 선행 spine 몫(generation-common.md §G5.2·§G11 S-G6) — pmodel.toml 의 `[endpoints."<이름>"]`·`env_file`,
+도구가 끝점 정보를 받는 길(env PMODEL_ENDPOINT + 인증 변수 하나), each_model `use = generator`(S-G7). 합성 입력만 — 끝점에 요청하지 않음."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from pmodel_core import config, eachmodel, errors, runner
+from test_stage3_spine import CFG_M, _bundle, _doc, _fetch, _plans, _repo
+
+smoke = pytest.importorskip("pmodel_testing.smoke")
+
+SECRET = "sk-TEST-0123456789abcdef-never-in-records"  # pmodel: allow-secret — 시험용 가짜 값
+EP = {
+    "url": "http://host.invalid:8000/v1",
+    "key_env": "PMODEL_KEY_ONE",
+    "model": "vendor/model-one",
+    "max_len": 131072,
+}
+FULL = {**EP, "max_concurrency": 8, "timeout_s": 300}
+
+
+def _toml(root: Path, body: str) -> Path:
+    p = root / "pmodel.toml"
+    p.write_text(f'recipe = "tiny"\n{body}', encoding="utf-8")
+    return p
+
+
+def _ep_toml(**over) -> str:
+    lines = "\n".join(f"{k} = {json.dumps(v)}" for k, v in {**EP, **over}.items())
+    return f'[endpoints."m.one"]\n{lines}\n'
+
+
+def _load(root: Path, p: Path):
+    return config.load_settings(root, {"PMODEL_CONFIG": str(p)})
+
+
+# ═══════════════════════════ pmodel.toml — 받는 것과 거부하는 것 ═══════════════════════════
+
+
+def test_endpoints_and_env_file_accepted_with_defaults(tmp_path):
+    s = _load(tmp_path, _toml(tmp_path, 'env_file = "keys/auth.env"\n' + _ep_toml()))
+    e = s.endpoints["m.one"]  # 점 든 이름도 그대로(등록부 이름)
+    assert (e.url, e.key_env, e.model, e.max_len) == (
+        EP["url"],
+        "PMODEL_KEY_ONE",
+        EP["model"],
+        131072,
+    )
+    assert (e.max_concurrency, e.timeout_s) == (8, 300)  # 문서 §G5.2 기본값
+    assert e.public() == FULL
+    assert (
+        s.env_file == (tmp_path / "keys/auth.env").absolute() and s.env_file_explicit
+    )  # pmodel.toml 기준
+
+
+def test_env_file_defaults_to_dot_env_next_to_pmodel_toml_and_is_not_required(tmp_path):
+    s = _load(tmp_path, _toml(tmp_path, ""))
+    assert (
+        s.env_file == (tmp_path / ".env").absolute()
+        and not s.env_file_explicit
+        and s.endpoints == {}
+    )
+    assert (
+        config.endpoint_env(s, "m.one") == {}
+    )  # 끝점 없음 = 아무것도 안 넣음(그 판단은 도구 precheck)
+
+
+@pytest.mark.parametrize(
+    ("body", "needle"),
+    [
+        (_ep_toml(timeout_s=0), "timeout_s"),
+        (_ep_toml(timeout_s="300"), "timeout_s"),
+        (_ep_toml(max_len=0), "max_len"),
+        (_ep_toml(max_len=True), "max_len"),
+        (_ep_toml(max_len="131072"), "max_len"),
+        (_ep_toml(max_concurrency=0), "max_concurrency"),
+        (_ep_toml(max_concurrency=2.5), "max_concurrency"),
+        (_ep_toml(url="host.invalid:8000/v1"), "url"),
+        (_ep_toml(url="ftp://host.invalid/v1"), "url"),
+        (_ep_toml(url="http://user:" + SECRET + "@host.invalid/v1"), "url"),
+        (_ep_toml(key_env="sk-abc123"), "key_env"),  # 변수 이름 자리에 키 값을 적은 경우
+        (_ep_toml(key_env="lower_case"), "key_env"),
+        (_ep_toml(key_env=""), "key_env"),
+        (_ep_toml(model=""), "model"),
+        (_ep_toml(token="x"), "모르는 키"),  # 닫힌 키 집합
+        (
+            '[endpoints."m.one"]\nurl = "http://h/v1"\nkey_env = "A"\nmodel = "m"\n',
+            "max_len",
+        ),  # 필수 빠짐
+        ('endpoints = "x"\n', "endpoints"),
+        ('[endpoints]\n"m.one" = "http://h/v1"\n', "표여야"),
+        ('env_file = ""\n', "env_file"),
+        ("env_file = 3\n", "env_file"),
+        ("endpoint = 1\n", "모르는 키"),  # 오타는 조용히 지나가지 않음(OTHER_KEYS 규칙 유지)
+    ],
+)
+def test_endpoint_and_env_file_shape_rejected_at_load(tmp_path, body, needle):
+    p = _toml(tmp_path, body)
+    with pytest.raises(errors.ConfigError) as ei:
+        _load(tmp_path, p)
+    assert needle in str(ei.value)
+    assert SECRET not in str(ei.value)  # 주소에 키가 든 입력도 오류 글에 되풀이하지 않음
+
+
+# ═══════════════════════════ 인증 변수 읽기 — 한 변수만, 값은 반환 env 에만 ═══════════════════════════
+
+
+def _settings(root: Path, env_lines: str | None, *, explicit=True):
+    p = _toml(root, ('env_file = "auth.env"\n' if explicit else "") + _ep_toml())
+    if env_lines is not None:
+        (root / ("auth.env" if explicit else ".env")).write_text(env_lines, encoding="utf-8")
+    return _load(root, p)
+
+
+def test_endpoint_env_passes_public_json_and_only_the_named_variable(tmp_path):
+    s = _settings(
+        tmp_path,
+        f"# 주석\nOTHER_KEY=other-value\nPMODEL_KEY_ONE='{SECRET}'\nPMODEL_KEY_TWO=second\n",
+    )
+    env = config.endpoint_env(s, "m.one")
+    assert set(env) == {
+        "PMODEL_ENDPOINT",
+        "PMODEL_KEY_ONE",
+    }  # 다른 줄(OTHER_KEY·KEY_TWO)은 넘기지 않음
+    assert env["PMODEL_KEY_ONE"] == SECRET
+    assert (
+        json.loads(env["PMODEL_ENDPOINT"]) == FULL and SECRET not in env["PMODEL_ENDPOINT"]
+    )  # 키 값 없음, 변수 이름만
+    assert config.endpoint_env(s, "m-two") == {}  # 다른 이름은 받지 않음
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"PMODEL_KEY_ONE={SECRET}",
+        f'export PMODEL_KEY_ONE="{SECRET}"',
+        f"PMODEL_KEY_ONE = {SECRET}  # 설명",
+        f"PMODEL_KEY_ONE=old\nPMODEL_KEY_ONE={SECRET}",
+    ],
+)
+def test_env_file_line_forms(tmp_path, text):
+    assert (
+        config.endpoint_env(_settings(tmp_path, text + "\n"), "m.one")["PMODEL_KEY_ONE"] == SECRET
+    )
+
+
+def test_with_secret_false_gives_only_the_public_json(tmp_path):
+    env = config.endpoint_env(
+        _settings(tmp_path, f"PMODEL_KEY_ONE={SECRET}\n"), "m.one", with_secret=False
+    )
+    assert set(env) == {"PMODEL_ENDPOINT"}
+
+
+def test_variable_absent_from_file_leaves_outer_env_alone(tmp_path):
+    env = config.endpoint_env(_settings(tmp_path, "OTHER=1\n"), "m.one")
+    assert set(env) == {
+        "PMODEL_ENDPOINT"
+    }  # 도구 precheck(endpoint.key_present)가 바깥 env 까지 보고 판정
+
+
+def test_explicit_env_file_missing_stops_but_default_missing_does_not(tmp_path):
+    with pytest.raises(errors.ConfigError, match="auth.env"):  # env_file 을 적었는데 파일이 없음
+        config.endpoint_env(_settings(tmp_path, None), "m.one")
+    (tmp_path / "d").mkdir()
+    s = _settings(tmp_path / "d", None, explicit=False)
+    assert set(config.endpoint_env(s, "m.one")) == {
+        "PMODEL_ENDPOINT"
+    }  # 기본 .env 가 없음 = 오류 아님
+
+
+# ═══════════════════════════ each_model 쓰임 generator (S-G7) ═══════════════════════════
+
+
+def test_generator_use_is_allowed_and_carried_into_the_model_marker():
+    assert "generator" in eachmodel.USES
+    run = {
+        "id": "g",
+        "each_model": {"list": "base_model.candidates", "use": "generator"},
+        "outputs": {"u": "units"},
+    }
+    out, probs = eachmodel.expand(
+        _doc(("gen", {"tool": "t", "command": "generate", "runs": [run]})), CFG_M, "w"
+    )
+    assert probs == [] and {r["_model"]["use"] for r in out["stages"]["gen"]["runs"]} == {
+        "generator"
+    }
+
+
+def test_unknown_use_still_rejected_and_message_lists_generator():
+    bad = _fetch(each_model={"list": "base_model.candidates", "use": "generater"})
+    msgs = [p.message for p in eachmodel.expand(_doc(bad), CFG_M, "w")[1]]
+    assert len(msgs) == 1 and "generator" in msgs[0]
+
+
+# ═══════════════════════════ 실행 — 도구가 끝점 정보를 받는 길 ═══════════════════════════
+
+
+def _gen_repo(tmp_path: Path, extra_toml: str, env_file: str | None = None) -> Path:
+    root = _repo(tmp_path)
+    r = smoke.recipe_dir(root) / "recipe.yaml"
+    r.write_text(
+        r.read_text(encoding="utf-8").replace("use: candidate", "use: generator"), encoding="utf-8"
+    )
+    pp = (
+        root / "tools/stub-a/src/pmodel_stub_a/params.py"
+    )  # 이 tmp 사본의 stub 만: 실제 실행이 model 파라미터를 받게(선언은 _repo 가 함)
+    pp.write_text(
+        pp.read_text(encoding="utf-8").replace(
+            "class MakeParams(BaseModel):\n    model_config = _STRICT\n",
+            "class MakeParams(BaseModel):\n    model_config = _STRICT\n    model: dict[str, Any] | None = None\n",
+        ),
+        encoding="utf-8",
+    )
+    t = root / "pmodel.toml"
+    t.write_text(t.read_text(encoding="utf-8") + extra_toml, encoding="utf-8")
+    if env_file is not None:
+        (root / ".env").write_text(env_file, encoding="utf-8")
+    return root
+
+
+def _leaks(root: Path, secret: str) -> list[str]:
+    return [
+        str(p.relative_to(root))
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and secret.encode() in p.read_bytes()
+    ]
+
+
+def _run_fan(root: Path, tmp_path: Path, run_id: str):
+    dump = tmp_path / f"env-{run_id}.json"
+    keys = "PMODEL_ENDPOINT,PMODEL_KEY_ONE,OTHER_KEY"
+    res = smoke.pmodel(
+        root,
+        "run",
+        "fan",
+        "--run",
+        run_id,
+        "--sample",
+        "files:1",
+        "--json",
+        extra_env={"PMODEL_STUB_DUMP_ENV": str(dump), "PMODEL_STUB_DUMP_ENV_KEYS": keys},
+    )
+    return res, (json.loads(dump.read_text(encoding="utf-8")) if dump.is_file() else None)
+
+
+def test_tool_gets_endpoint_json_and_one_variable_and_nothing_is_recorded(tmp_path):
+    root = _gen_repo(tmp_path, _ep_toml(), f"PMODEL_KEY_ONE={SECRET}\nOTHER_KEY=other-secret\n")
+    res, got = _run_fan(root, tmp_path, "m-one")
+    assert res.rc == 0, res
+    assert (
+        got["PMODEL_KEY_ONE"] == SECRET and got["OTHER_KEY"] is None
+    )  # 인증 파일의 다른 줄은 도구에 안 감
+    assert json.loads(got["PMODEL_ENDPOINT"]) == FULL
+    # 실행 기록(plan·params·events·status·로그)·manifest·장부 어디에도 키 값이 없음 — 값이 아니라 변수 이름만
+    assert [x for x in _leaks(root, SECRET) if x != ".env"] == []  # .env 는 사람이 둔 원천 파일
+    assert _leaks(root, "other-secret") == [".env"]
+    assert SECRET not in res.stdout + res.stderr
+
+
+def test_model_without_endpoint_gets_no_endpoint_env(tmp_path):
+    root = _gen_repo(tmp_path, _ep_toml(), f"PMODEL_KEY_ONE={SECRET}\n")
+    res, got = _run_fan(root, tmp_path, "m-two")  # 등록부 이름 m-two 는 끝점 표가 없음
+    assert res.rc == 0, res
+    assert got["PMODEL_ENDPOINT"] is None and got["PMODEL_KEY_ONE"] is None
+
+
+def test_leak_scan_catches_a_planted_secret(tmp_path):
+    """음성 대조 — 위 시험의 「키 값 없음」 검사가 실제로 잡는 장치임을 보인다(실행 기록 한 곳에 일부러 심으면 잡힘)."""
+    root = _gen_repo(tmp_path, _ep_toml(), f"PMODEL_KEY_ONE={SECRET}\n")
+    res, _ = _run_fan(root, tmp_path, "m-one")
+    assert res.rc == 0, res
+    assert [x for x in _leaks(root, SECRET) if x != ".env"] == []
+    (smoke.attempts(root, "fan", "m-one")[0] / "stdout.log").write_text(
+        f"oops {SECRET}\n", encoding="utf-8"
+    )
+    assert any(x.endswith("stdout.log") for x in _leaks(root, SECRET))
+
+
+def test_endpoint_values_are_outside_run_key(tmp_path):
+    root = _gen_repo(tmp_path, _ep_toml())
+
+    def keys():
+        return {i: (p.run_key, p.base_key) for i, p in _plans(_bundle(root), "fan").items()}
+
+    k1 = keys()
+    t = root / "pmodel.toml"
+    t.write_text(
+        t.read_text(encoding="utf-8")
+        .replace("host.invalid:8000", "other.invalid:9000")
+        .replace("model-one", "model-9"),
+        encoding="utf-8",
+    )
+    assert keys() == k1
+    t.write_text(
+        t.read_text(encoding="utf-8").split("[endpoints")[0], encoding="utf-8"
+    )  # 끝점 표를 지워도 같은 열쇠
+    assert keys() == k1
+
+
+def test_plan_marks_generator_use_and_ssh_never_carries_the_value(tmp_path):
+    root = _gen_repo(tmp_path, _ep_toml(), f"PMODEL_KEY_ONE={SECRET}\n")
+    b = _bundle(root)
+    p = _plans(b, "fan")["m-one"]
+    assert p.params["model"]["use"] == "generator" and p.params["model"]["name"] == "m.one"
+    assert runner._endpoint_env(b, p, "local")["PMODEL_KEY_ONE"] == SECRET
+    assert set(runner._endpoint_env(b, p, "ssh")) == {
+        "PMODEL_ENDPOINT"
+    }  # ssh 실행기는 env 를 원격 명령줄에 싣는다 — 값은 싣지 않음
+    assert runner._endpoint_env(b, _plans(b, "fan")["m-two"], "local") == {}
+
+
+def test_missing_explicit_env_file_stops_before_any_attempt(tmp_path):
+    root = _gen_repo(tmp_path, 'env_file = "nope.env"\n' + _ep_toml())
+    res, got = _run_fan(root, tmp_path, "m-one")
+    assert res.rc != 0 and got is None and "nope.env" in res.stdout + res.stderr
+    assert smoke.attempts(root, "fan", "m-one") == []  # attempt 디렉터리를 만들기 전에 멈춤
