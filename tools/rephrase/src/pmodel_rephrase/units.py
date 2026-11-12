@@ -1,0 +1,785 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(F·FC·G)
+"""다르게쓰기 고유 로직 — 변종 배정·skill 고르기·생성/판정 칸·도구·C1 검사·망침 표본(docs/tools/rephrase.md §3, 생성 공통 §G3·§G6)."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import importlib.metadata
+import math
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import factcheck as FC
+from . import gencore as G
+from .params import STYLES_IMPLEMENTED, RephraseParams
+
+TOOL = "rephrase"
+FINAL_GEN = "RephraseOut"
+FINAL_JUDGE = "JudgeOut"
+PKG = Path(__file__).resolve().parent
+SKILLS_DIR = PKG.parents[1] / "skills"
+PROMPT_DIR = PKG / "prompts"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-2", "rj-2"
+LEGAL_STRATA = ("law", "admrule")
+STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
+GEN_SCHEMA = {
+    "type": "object",
+    "properties": {"text": {"type": "string"}},
+    "required": ["text"],
+    "additionalProperties": False,
+}
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["pass", "fail"]},
+        "reasons": {"type": "array", "items": {"type": "string", "enum": list(G.RJ_REASONS_V1)}},
+        "quotes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"claim": {"type": "string"}, "quote": {"type": "string"}},
+                "required": ["claim", "quote"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["verdict", "reasons", "quotes"],
+    "additionalProperties": False,
+}
+C1_IDS = (
+    "c1.form_parse",
+    "c1.refusal",
+    "c1.empty_form",
+    "c1.think_leak",
+    "c1.truncated",
+    "c1.call_limit",
+    *FC.CHECK_IDS,
+    "rp.eval_match",
+)
+CHECK_SHORT = {
+    "numbers": "rp.numbers",
+    "polarity": "rp.polarity",
+    "modality": "rp.modality",
+    "proviso": "rp.proviso",
+}
+ALWAYS_ON = ("rp.no_new_entities", "rp.length_ratio", "rp.law_verbatim")
+
+
+def prompt_template(pid: str) -> str:
+    return (PROMPT_DIR / pid / ("user.txt")).read_text(encoding="utf-8")
+
+
+def prompts_sha256() -> str:
+    return G.sha_hex(prompt_template(PROMPT_GEN_ID) + "\x1e" + prompt_template(PROMPT_JUDGE_ID))
+
+
+def harness_version(kind: str) -> str:
+    if kind != "agent":
+        return "single_call-1"
+    try:
+        return "deepagents-" + importlib.metadata.version("deepagents")
+    except importlib.metadata.PackageNotFoundError:
+        return "deepagents-?"
+
+
+# ───────────────────────────── 배정·skill ─────────────────────────────
+
+
+def assign(
+    unit_id: str,
+    seed: int,
+    *,
+    legal: bool,
+    styles: Sequence[str],
+    audiences: Sequence[str],
+    j: int = 0,
+) -> tuple[str, str]:
+    """변종 j 의 (문체, 독자) — 허용 조합을 sha256("assign:<seed>:<unit_id>:<조합>") 순으로 늘어놓은 j 번째(rephrase.md §3.1)."""
+    if legal:
+        combos = [("quoted_explain", a) for a in audiences]
+    else:
+        combos = [(s, a) for s in styles if s in STYLES_IMPLEMENTED for a in audiences]
+    order = sorted(combos, key=lambda c: (G.sha_hex(f"assign:{seed}:{unit_id}:{c[0]}/{c[1]}"), c))
+    return order[j % len(order)]
+
+
+def gen_skill_names(stratum: str, style: str) -> list[str]:
+    return [
+        "rp-base",
+        f"rp-src-{stratum}",
+        "rp-law-quoted-explain"
+        if style == "quoted_explain"
+        else "rp-style-" + style.replace("_", "-"),
+    ]
+
+
+def judge_skill_names(stratum: str) -> list[str]:
+    return [
+        "rj-base",
+        f"rj-src-{stratum}",
+        *(["rj-law-verbatim"] if stratum in LEGAL_STRATA else []),
+    ]
+
+
+# ───────────────────────────── 단위 ─────────────────────────────
+
+
+@dataclass
+class Unit:
+    id: str
+    text: str
+    source: str
+    stratum: str
+    doc_id: str
+    n: int
+    sha256: str
+    split: str | None
+    style: str
+    audience: str
+    row: Mapping[str, Any]
+
+    @property
+    def legal(self) -> bool:
+        return self.stratum in LEGAL_STRATA
+
+    @property
+    def assignment(self) -> str:
+        return f"{self.style}/{self.audience}"
+
+
+def stratum_of(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | None) -> str | None:
+    pilot = row["metadata"]["chunk"].get("pilot")
+    if pilot:
+        return str(pilot["stratum"])
+    for name, sources in (strata or {}).items():
+        if row["source"] in sources:
+            return name
+    return None
+
+
+def neighbor_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, int], str]:
+    return {
+        (r["metadata"]["chunk"]["doc_id"], r["metadata"]["chunk"]["n"]): r["text"] for r in rows
+    }
+
+
+def law_name_table(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """약칭 → 정식 이름 — 입력 조각 metadata.src 의 법령약칭명·법령명한글(없으면 빈 표). 사전에 없으면 도구가 null 을 돌려줌."""
+    out: dict[str, str] = {}
+    for r in rows:
+        src = r["metadata"].get("src")
+        if isinstance(src, Mapping):
+            full = src.get("법령명한글") or src.get("행정규칙명")
+            abbr = src.get("법령약칭명")
+            if isinstance(full, str) and isinstance(abbr, str) and abbr.strip():
+                out[unicodedata.normalize("NFC", abbr.strip())] = unicodedata.normalize("NFC", full)
+    return out
+
+
+def eval_hit(text: str, keys: set[str], *, min_len: int = 12) -> str | None:
+    """출력 쪽 「같음」(생성 공통 §G7.3) — 출력의 줄·문장 하나가 차단목록 파생 층 열쇠(norm-1)와 같으면 그 열쇠. pbench·mix 의 norm-1 사본 규칙."""
+    if not keys:
+        return None
+    pieces = [text, *text.split("\n")]
+    for ln in list(pieces):
+        pieces += [s for s in re.split(r"(?<=[.!?。])\s+", ln) if s]
+    for s in pieces:
+        n = norm1(s)
+        if len(n) >= min_len and "sha256:" + hashlib.sha256(n.encode()).hexdigest() in keys:
+            return "sha256:" + hashlib.sha256(n.encode()).hexdigest()
+    return None
+
+
+def norm1(s: str) -> str:
+    s = unicodedata.normalize("NFC", s).casefold()
+    return "".join(c for c in s if not c.isspace() and not unicodedata.category(c).startswith("P"))
+
+
+# ───────────────────────────── 실행 환경 ─────────────────────────────
+
+
+@dataclass
+class RunEnv:
+    p: RephraseParams
+    ledger: G.CallLedger
+    neighbors: dict[tuple[str, int], str]
+    law_names: dict[str, str]
+    eval_keys: set[str]
+    max_len: int
+    skills_dir: Path = SKILLS_DIR
+    _skills: dict[str, G.Skill] = field(default_factory=dict)
+
+    def skill(self, name: str) -> G.Skill:
+        if name not in self._skills:
+            self._skills[name] = G.load_skill(self.skills_dir, name)
+        return self._skills[name]
+
+    @property
+    def model_name(self) -> str:
+        assert self.p.model is not None
+        return self.p.model.name
+
+    @property
+    def extra_body(self) -> dict[str, Any]:
+        assert self.p.model is not None
+        return {"chat_template_kwargs": dict(self.p.model.chat_template_kwargs)}
+
+    def gen_sampling(self, prompt_chars: int, chunk_chars: int) -> dict[str, Any]:
+        assert self.p.sampling is not None
+        s = self.p.sampling[self.model_name]
+        est_prompt = math.ceil(prompt_chars)  # 한 글자 ≈ 한 토큰으로 어림(보수적)
+        mt = int(min(s.max_tokens_ratio * chunk_chars + 256, max(64, self.max_len - est_prompt)))
+        return {
+            "temperature": s.temperature,
+            "top_p": s.top_p,
+            "top_k": s.top_k,
+            "presence_penalty": s.presence_penalty,
+            "max_tokens": max(64, mt),
+        }
+
+    def enabled_checks(self) -> set[str]:
+        on = {CHECK_SHORT[k] for k in self.p.fact_checks}
+        if self.p.boundary_terms:
+            on.add("rp.boundary_pairs")
+        return on | set(ALWAYS_ON)
+
+
+# ───────────────────────────── 도구 ─────────────────────────────
+
+
+def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+def neighbor_tool(env: RunEnv, unit: Unit) -> G.ToolSpec:
+    used: set[str] = set()
+
+    def fn(a: Mapping[str, Any]) -> Any:
+        which = a.get("which")
+        if which not in ("prev", "next") or which in used:
+            return {
+                "found": False,
+                "error": "which 는 prev|next 각 1회"
+                if which in ("prev", "next")
+                else "which 는 prev|next",
+            }
+        used.add(which)
+        t = env.neighbors.get((unit.doc_id, unit.n + (-1 if which == "prev" else 1)))
+        return {"found": t is not None, "text": t}
+
+    return G.ToolSpec(
+        "read_neighbor",
+        "같은 문서의 바로 앞(prev)·뒤(next) 조각 글을 돌려줍니다. 지시어·생략 주어를 풀 때 쓰며 방향마다 한 번만 부를 수 있습니다. 조각이 없으면 found=false.",
+        _obj({"which": {"type": "string", "enum": ["prev", "next"]}}, ["which"]),
+        fn,
+    )
+
+
+def check_draft_tool(env: RunEnv, unit: Unit) -> G.ToolSpec:
+    def fn(a: Mapping[str, Any]) -> Any:
+        text = str(a.get("text") or "")
+        res = run_fact_checks(env, unit, text)
+        bad = G.FC.failures(res)
+        return {"passed": not bad, "failed": bad}
+
+    return G.ToolSpec(
+        "check_draft",
+        "쓴 글(text)에 결정적 사실 보존 검사(숫자·경계어·양태·극성·단서·새 개체·길이)를 돌려 통과 여부와 걸린 검사·구간을 돌려줍니다. 최종 검사와 같은 함수입니다.",
+        _obj({"text": {"type": "string"}}, ["text"]),
+        fn,
+    )
+
+
+def law_name_tool(env: RunEnv) -> G.ToolSpec:
+    def fn(a: Mapping[str, Any]) -> Any:
+        return {
+            "name": env.law_names.get(
+                unicodedata.normalize("NFC", str(a.get("abbr") or "").strip())
+            )
+        }
+
+    return G.ToolSpec(
+        "law_full_name",
+        "법령 약칭(abbr)의 정식 이름을 돌려줍니다. 사전에 없으면 name=null 이며 그때는 정식 이름을 지어내지 않습니다.",
+        _obj({"abbr": {"type": "string"}}, ["abbr"]),
+        fn,
+    )
+
+
+def gen_tools(env: RunEnv, unit: Unit) -> list[G.ToolSpec]:
+    tools = [neighbor_tool(env, unit)]
+    if env.p.self_check_tool:
+        tools.append(check_draft_tool(env, unit))
+    if unit.legal:
+        tools.append(law_name_tool(env))
+    return tools
+
+
+def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None) -> list[G.ToolSpec]:
+    def read_source(a: Mapping[str, Any]) -> Any:
+        s, e = a.get("start"), a.get("end")
+        s = s if isinstance(s, int) and s >= 0 else 0
+        e = e if isinstance(e, int) and e > s else len(unit.text)
+        return {
+            "text": unit.text[s:e],
+            "start": s,
+            "end": min(e, len(unit.text)),
+            "length": len(unit.text),
+        }
+
+    def get_c1(a: Mapping[str, Any]) -> Any:
+        if c1 is None:
+            return {"status": "not_available"}
+        return {"checks": c1.checks, "failed": c1.failed}
+
+    def vq(a: Mapping[str, Any]) -> Any:
+        return G.verify_quote(str(a.get("quote") or ""), unit.text)
+
+    return [
+        G.ToolSpec(
+            "read_source",
+            "원문 조각 글(또는 start~end 코드포인트 구간)을 돌려줍니다.",
+            _obj({"start": {"type": "integer"}, "end": {"type": "integer"}}),
+            read_source,
+        ),
+        neighbor_tool(env, unit),
+        G.ToolSpec(
+            "verify_quote",
+            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수입니다.",
+            _obj({"quote": {"type": "string"}}, ["quote"]),
+            vq,
+        ),
+        G.ToolSpec(
+            "get_c1_results",
+            "이 후보의 결정적 1차 검사 결과(검사 id 별 pass/skip/fail)를 돌려줍니다 — 기계가 이미 본 것을 다시 보지 않고 뜻 보존에 집중하게.",
+            _obj({}),
+            get_c1,
+        ),
+    ]
+
+
+# ───────────────────────────── C1 ─────────────────────────────
+
+
+def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
+    res = FC.run_checks(
+        unit.text,
+        text,
+        legal_quoted=unit.legal,
+        boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+        known_names=env.law_names.values(),
+    )
+    on = env.enabled_checks()
+    return [r if r.check in on else FC.CheckResult(r.check, "skip", "config 에서 끔") for r in res]
+
+
+def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
+    checks = dict.fromkeys(spec_of(env).c1_checks, "skip")
+    failed: list[dict[str, Any]] = []
+
+    def fail(cid: str, detail: str) -> None:
+        checks[cid] = "fail"
+        failed.append({"check": cid, "detail": detail})
+
+    for cid in (
+        "c1.form_parse",
+        "c1.refusal",
+        "c1.empty_form",
+        "c1.think_leak",
+        "c1.truncated",
+        "c1.call_limit",
+    ):
+        checks[cid] = "pass"
+    if g.form_error:
+        fail(
+            g.form_error,
+            "구조 출력 해석 실패"
+            if g.form_error == "c1.form_parse"
+            else "생성 칸 모델 호출 상한 도달",
+        )
+    if g.truncated:
+        fail("c1.truncated", "finish_reason = length")
+    if g.think:
+        fail("c1.think_leak", g.think)
+    if g.text is not None:
+        if is_refusal_text(text):
+            fail("c1.refusal", text[:40])
+        elif G.is_empty_form(text):
+            fail("c1.empty_form", "정리 뒤 비었거나 빈 양식")
+    hard = {f["check"] for f in failed}
+    if text and not hard & {
+        "c1.form_parse",
+        "c1.refusal",
+        "c1.empty_form",
+        "c1.call_limit",
+        "c1.truncated",
+    }:
+        for r in run_fact_checks(env, unit, text):
+            checks[r.check] = r.status
+            if r.failed:
+                failed.append({"check": r.check, "detail": r.detail})
+        hit = eval_hit(text, env.eval_keys)
+        checks["rp.eval_match"] = "fail" if hit else ("pass" if env.eval_keys else "skip")
+        if hit:
+            failed.append({"check": "rp.eval_match", "detail": f"차단목록 열쇠 {hit[:20]}…"})
+    return G.C1Result(checks, failed)
+
+
+def is_refusal_text(text: str) -> bool:
+    return G.is_refusal(text)
+
+
+def feedback_of(res: G.C1Result, g: G.GenAttempt) -> str:
+    del g
+    lines = [
+        "[재시도 피드백]",
+        "지난 시도는 다음 검사에서 탈락했습니다. 같은 실수를 하지 말고 다시 쓰십시오:",
+    ]
+    lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
+    return "\n".join(lines) + "\n"
+
+
+# ───────────────────────────── 칸 실행 ─────────────────────────────
+
+
+def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
+    names = spec_of(env).gen_skills(unit.stratum, unit.style)
+    jnames = spec_of(env).judge_skills(unit.stratum)
+    gt = [t.descriptor() for t in gen_tools(env, unit)] if env.p.harness == "agent" else []
+    jt = [t.descriptor() for t in judge_tools(env, unit, None)]
+    base = {
+        "tool": TOOL,
+        "model": {
+            "name": env.model_name,
+            "repo": env.p.model.repo if env.p.model else None,
+            "revision": env.p.model.revision if env.p.model else None,
+            "served_model": env.ledger.served_model,
+        },
+        "harness": {"kind": env.p.harness, "version": harness_version(env.p.harness)},
+        "skills": [env.skill(n).descriptor() for n in names],
+        "tools": gt,
+        "judge_skills": [env.skill(n).descriptor() for n in jnames],
+        "judge_tools": jt,
+        "prompt": {"id": PROMPT_GEN_ID, "sha256": prompts_sha256()},
+        "sampling": env.p.sampling[env.model_name].model_dump() if env.p.sampling else None,
+        "base_seed": env.p.seed,
+        "input": {"unit_id": unit.id, "chunk_sha256": unit.sha256},
+        "assignment": unit.assignment,
+    }
+
+    def key(attempt: int, fb_sha: str | None) -> str:
+        d = {**base, "attempt": attempt}
+        if fb_sha:
+            d["feedback_sha256"] = fb_sha
+        return "sha256:" + G.sha_hex(G.canonical(d))
+
+    return key
+
+
+def user_prompt(unit: Unit, feedback: str | None) -> str:
+    return prompt_template(PROMPT_GEN_ID).format(
+        unit_id=unit.id,
+        audience=unit.audience,
+        style=unit.style,
+        feedback=(feedback + "\n") if feedback else "",
+        source=unit.text,
+    )
+
+
+async def gen_attempt(
+    env: RunEnv, unit: Unit, attempt: int, fb: str | None, ukey: Any
+) -> G.GenAttempt:
+    skills = [env.skill(n) for n in spec_of(env).gen_skills(unit.stratum, unit.style)]
+    system = G.compose_system_prompt(skills)
+    user = user_prompt(unit, fb)
+    sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
+    ctx = G.CallCtx(
+        unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", unit.assignment
+    )
+    try:
+        if env.p.harness == "agent":
+            run = await G.run_agent(
+                env.ledger,
+                ctx,
+                system_prompt=system,
+                user_prompt=user,
+                tools=gen_tools(env, unit),
+                final_schema=GEN_SCHEMA,
+                final_name=FINAL_GEN,
+                call_limit=int(env.p.agent_max_model_calls or 3),
+                sampling=sampling,
+                extra_body=env.extra_body,
+            )
+            structured, status = run.structured, run.status
+            keys, raws, n, sc, finish = (
+                run.call_keys,
+                run.raws,
+                run.n_calls,
+                run.tool_uses.get("check_draft", 0),
+                run.finish_reasons,
+            )
+        else:
+            structured, res = await G.run_single(
+                env.ledger,
+                ctx,
+                system_prompt=system,
+                user_prompt=user,
+                schema=GEN_SCHEMA,
+                schema_name=FINAL_GEN,
+                sampling=sampling,
+                extra_body=env.extra_body,
+            )
+            status = "ok" if structured is not None else "no_structured"
+            keys, raws, n, sc = [res.record["call_key"]], [res.raw], 1, 0
+            finish = [str(res.raw["choices"][0].get("finish_reason"))]
+    except G.AuthFailure as e:
+        raise G.GenError(
+            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
+        ) from e
+    text = (
+        structured.get("text")
+        if isinstance(structured, dict) and isinstance(structured.get("text"), str)
+        else None
+    )
+    if text is not None:
+        text = unicodedata.normalize("NFC", FC.fix_fullwidth(text))
+    form_error = None
+    if status == "call_limit":
+        form_error = "c1.call_limit"
+    elif text is None:
+        form_error = "c1.form_parse"
+    return G.GenAttempt(
+        text=text,
+        form_error=form_error,
+        truncated="length" in finish,
+        think=G.think_leak(raws, text or ""),
+        call_keys=keys,
+        n_calls=n,
+        self_check_calls=sc,
+        raws=raws,
+    )
+
+
+async def judge_text(
+    env: RunEnv,
+    unit: Unit,
+    text: str,
+    c1: G.C1Result | None,
+    attempt: int,
+    ukey: Any,
+    *,
+    cell: str = "judge",
+) -> G.JudgeOutcome:
+    jn = spec_of(env).judge_skills(unit.stratum)
+    skills = [env.skill(n) for n in jn]
+    system = G.compose_system_prompt(skills)
+    user = prompt_template(PROMPT_JUDGE_ID).format(
+        unit_id=unit.id, source=unit.text, candidate=text
+    )
+    ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
+    try:
+        run = await G.run_agent(
+            env.ledger,
+            ctx,
+            system_prompt=system,
+            user_prompt=user,
+            tools=judge_tools(env, unit, c1),
+            final_schema=JUDGE_SCHEMA,
+            final_name=FINAL_JUDGE,
+            call_limit=int(env.p.judge_max_model_calls or 4),
+            sampling=G.JUDGE_SAMPLING,
+            extra_body=env.extra_body,
+        )
+    except G.AuthFailure as e:
+        raise G.GenError(
+            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
+        ) from e
+    res = G.check_judge(run.structured, unit.text, G.RJ_REASONS_V1, status=run.status)
+    return G.JudgeOutcome(
+        res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
+    )
+
+
+async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
+    ukey = unit_key_fn(env, unit)
+
+    async def gen(attempt: int, fb: str | None) -> G.GenAttempt:
+        return await gen_attempt(env, unit, attempt, fb, ukey)
+
+    state: dict[str, Any] = {}
+
+    def c1(g: G.GenAttempt, text: str) -> G.C1Result:
+        r = c1_of(env, unit, g, text)
+        state["attempt"] = state.get("attempt", -1) + 1
+        return r
+
+    async def judge(text: str, c1res: G.C1Result) -> G.JudgeOutcome:
+        return await judge_text(env, unit, text, c1res, state["attempt"], ukey)
+
+    out = await G.run_state_machine(
+        unit.id, source=unit.text, gen=gen, c1=c1, judge=judge, unit_key=ukey, feedback=feedback_of
+    )
+    out.extra = {
+        "split": (unit.row["metadata"]["chunk"].get("pilot") or {}).get("split"),
+        "stratum": unit.stratum,
+        "style": unit.style,
+        "audience": unit.audience,
+        "ukey": out.attempts[-1]["unit_key"] if out.attempts else None,
+        "final_attempt": state.get("attempt", 0),
+    }
+    return out
+
+
+# ───────────────────────────── 망침 표본 ─────────────────────────────
+
+
+def probe_order(seed: int, ids: Iterable[str]) -> list[str]:
+    return sorted(ids, key=lambda i: (G.sha_hex(f"probe:{seed}:{i}"), i))
+
+
+async def run_probes(
+    env: RunEnv, units: Mapping[str, Unit], outcomes: Sequence[G.UnitOutcome]
+) -> dict[str, Any] | None:
+    """판정 감도 — C2 를 통과한 후보 가운데 sha256 순 앞 judge_probes 개를 사실 하나 바꿔 같은 판정 에이전트(새 대화)로 다시 판정. 망친 글은 산출에 들어가지 않음."""
+    k = env.p.judge_probes
+    if k <= 0:
+        return None
+    ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
+    unbreakable = 0
+    items: list[tuple[Unit, str, str, G.UnitOutcome]] = []
+    for uid in probe_order(env.p.seed, ok):
+        if len(items) >= k:
+            break
+        o = ok[uid]
+        br = FC.break_fact(o.text or "", env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
+        if br is None:
+            unbreakable += 1
+            continue
+        items.append((units[uid], br[0], br[1], o))
+
+    async def one(it: tuple[Unit, str, str, G.UnitOutcome]) -> bool:
+        unit, bad, _kind, o = it
+        ukey = unit_key_fn(env, unit)
+        jo = await judge_text(
+            env, unit, bad, None, int(o.extra.get("final_attempt", 0)), ukey, cell="probe"
+        )
+        return jo.result.outcome != "pass"
+
+    got = await asyncio.gather(*[one(i) for i in items]) if items else []
+    n, caught = len(got), sum(1 for g in got if g)
+    kinds = Counter(i[2] for i in items)
+    return {
+        "n": n,
+        "caught": caught,
+        "sensitivity": G.pct(caught, n),
+        "unbreakable": unbreakable,
+        "by_kind": dict(sorted(kinds.items())),
+        "items": [
+            {"unit_id": i[0].id, "kind": i[2], "caught": g} for i, g in zip(items, got, strict=True)
+        ],
+    }
+
+
+# ───────────────────────────── 용도 cpt — 등록표에 꽂는 한 자리 ─────────────────────────────
+
+
+def spec_of(env: RunEnv) -> G.PurposeSpec:
+    return G.purpose_spec(env.p.purpose)
+
+
+def build_cpt_piece(
+    env: RunEnv,
+    u: Unit,
+    o: G.UnitOutcome,
+    *,
+    served_model: str,
+    engine: G.Engine,
+    flags: list[str],
+    tool_version: str,
+) -> dict[str, Any]:
+    """채택된 단위 하나 → 조각 산출 레코드(synthetic_text_jsonl, 생성 공통 §G9.2)."""
+    p = env.p
+    assert p.model is not None
+    att = o.attempts[-1]
+    spec = spec_of(env)
+    sampling = p.sampling[p.model.name].model_dump() if p.sampling else None
+    return {
+        "id": f"{u.id}~r00",
+        "text": o.text,
+        "source": u.source,
+        "metadata": {
+            "render": {"dialect": "raw", "renderer": TOOL, "version": tool_version},
+            "doc_role": "corpus",
+            "origin_method": "llm_permitted",
+            "origin_model": p.model.name,
+            "gen": {
+                "purpose": p.purpose,
+                "unit_id": u.id,
+                "unit_key": att["unit_key"],
+                "source_doc_id": u.doc_id,
+                "chunk_sha256": u.sha256,
+                "variant": 0,
+                "style": u.style,
+                "audience": u.audience,
+                "use": "pilot_only" if p.scope == "pilot" else "train",
+                "attempt": att["attempt"],
+                "generator": {
+                    "name": p.model.name,
+                    "family": p.model.family,
+                    "repo": p.model.repo,
+                    "revision": p.model.revision,
+                    "revision_verified": False,
+                    "served_model": served_model,
+                },
+                "engine": {"name": engine.name, "version": engine.version},
+                "harness": {"kind": p.harness, "version": harness_version(p.harness)},
+                "skills": [env.skill(n).descriptor() for n in spec.gen_skills(u.stratum, u.style)],
+                "tools": [t.descriptor() for t in gen_tools(env, u)]
+                if p.harness == "agent"
+                else [],
+                "prompt": {
+                    "id": PROMPT_GEN_ID,
+                    "sha256": G.sha_hex(prompt_template(PROMPT_GEN_ID)),
+                },
+                "sampling": sampling,
+                "checks": {k: v for k, v in att["c1"].items() if v in ("pass", "skip")},
+                "judge": {
+                    "verdict": (o.c2 or {}).get("verdict"),
+                    "reasons": (o.c2 or {}).get("reasons", []),
+                    "quotes_ok": (o.c2 or {}).get("quotes_ok"),
+                    "calls": o.judge_calls,
+                },
+                "cleanup": att["cleanup"],
+                "flags": flags,
+                "eval_refs": [],
+            },
+        },
+    }
+
+
+G.register_purpose(
+    G.PurposeSpec(
+        name="cpt",
+        gen_skills=gen_skill_names,
+        judge_skills=judge_skill_names,
+        c1_checks=C1_IDS,
+        judge_rubric="rj-base",
+        record_builder=build_cpt_piece,
+        output_type="synthetic_text_jsonl",
+        exact_answer=False,
+        dialogue=False,
+        human_audit=True,
+    )
+)

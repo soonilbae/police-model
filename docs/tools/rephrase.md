@@ -348,3 +348,10 @@ network = false            # engine = fake
 - 다양성 하한 — 파일럿 분포 뒤 사람.
 - `synth.rephrase.styles` 의 `question_led` 지움 — 배선 회차.
 - 대량 생성·`_retry`·`audit`·감사 게이트·`pilot.fact_check_within` — 다음 회차.
+
+## 구현 회차 메모(2026-11-12, 파일럿 세로 한 줄 1회차 — tool-builder)
+
+구현: `tools/rephrase/`(generate scope=pilot·compare) + 공용 `gencore.py`·`factcheck.py`(qagen 이 바이트 같은 사본을 둘 정본) + skill 19 + 프롬프트 `rp-2`·`rj-2`. 계약과 다르게 한 곳·v1 에서 가져온 것/버린 것·시험 나눔은 `tools/rephrase/README.md`.
+
+- **용도(purpose) 등록표**(조율자 지시): 상태 기계·엔진·호출 장부·캐시·기록·판정 에이전트 틀은 용도 무관. 용도마다 바뀌는 것(skill 묶음·1차 검사 목록·판정 기준·레코드 builder·산출 타입·정답 엄밀성·대화 틀·사람 감사 요구)은 `gencore.PurposeSpec` 하나로 `register_purpose` 에 꽂음. 이름은 닫힌 목록(`cpt` 열림, `sft`·`rl`·`bench` 는 예약 — `purpose_not_open`). 레코드·`units.json` 에 `purpose` 를 적음(rephrase = `cpt`). 새 용도를 열려면 ① gencore `PURPOSES_OPEN` 에 이름 ② 도구가 `PurposeSpec` 등록 ③ 계약 판 올림.
+- 열린 안건(구현 중 발견): `read_neighbor` 는 파일럿 표본이 조각 일부뿐이라 대부분 `found=false` — 표본에 이웃 조각을 싣거나 도구가 split 산출을 읽게 할지 계약 결정 필요.

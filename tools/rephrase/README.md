@@ -1,0 +1,41 @@
+# rephrase — 다르게쓰기(조각마다 뜻을 지킨 다른 글) · 파일럿 비교표
+
+계약: [docs/tools/rephrase.md](../../docs/tools/rephrase.md)(판 2) · [docs/design/generation-common.md](../../docs/design/generation-common.md). 구현 메모는 rephrase.md 「구현 회차 메모」.
+
+```
+python -m pmodel_rephrase {generate|compare} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_rephrase postcheck <산출물 디렉터리> [--out <output_dir>]
+python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
+```
+
+- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, deepagents 0.7.32 · langchain 1.4.7 · langchain-core 1.7.1 · langgraph 1.2.18). spine 이 `PYTHONPATH=tools/rephrase/src` 로 이 인터프리터에서 도구를 띄움(train-hf 이미지 도구와 같은 방식). 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
+- `generate`(scope = pilot): 생성(deepagents 에이전트) → 1차 결정적 검사 → 탈락분 재시도 1회 → 같은 모델 판정 에이전트(인용을 코드가 재대조) · 망침 표본 · 산출 둘(조각·단위 장부+호출 기록). `compare`: 갈래 장부 여럿 → `compare.json/md/tsv`(추천 없음, 장부에서 다시 셈).
+- 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(지금 열린 용도 = `cpt`).
+- skill: `skills/<이름>/SKILL.md`(19개, version 1). 프롬프트 틀: `src/pmodel_rephrase/prompts/`.
+
+## 시험(두 환경으로 나뉨)
+
+- 메인 `.venv`(3.14): `python -m pytest tools/rephrase/tests/test_pure.py` — 사실 보존 검사·정리·인용·열쇠·시드·용도 등록표(langchain 불필요).
+- `envs/gen-agent`(3.12, fake 엔진·MockTransport — 네트워크 없음): gen-agent 에는 pytest 가 없으므로 pytest 순수 파이썬 사본 디렉터리를 `PYTHONPATH` 로만 빌려 돌림(설치 아님):
+  `PYTHONPATH=<pytest 사본 디렉터리> envs/gen-agent/bin/python -m pytest tools/rephrase/tests` (전체 78건 ≈ 80초). 종단·상태 기계·재개·재사용·판정 에이전트·compare 는 이쪽 전용.
+- `_frame.py`·`_vendor/*` 는 chunk·derive 와 바이트 같음. `gencore.py`·`factcheck.py` 의 qagen 사본은 qagen 구현 회차에 만듦.
+
+## v1 에서 가져온 것 / 버린 것(D2-0054 — dsm/pipeline/stages/s03_augment/_s03lib 의 metrics.py·serving.py 를 읽음)
+
+| | 무엇 | 이유 |
+|---|---|---|
+| 가져옴 | 슬롯마다 검증기를 붙여 유령 슬롯(`, 원`을 금액으로 집음 — v1 표본 33%)을 막는 구조, 다중집합 비교(Counter), 「원문에 슬롯이 없으면 보존율은 정의되지 않음(1.0 이 아님)」 | numnorm-1·`rp.numbers` 가 같은 원칙(skip 으로 기록) |
+| 가져옴 | 「년」을 사건부호로 보지 않는 식의 단위 오인 방지 | 한 글자 수사 + 회·조(「사회」「일조」) 오인 방지 |
+| 가져옴 | 거절·빈 양식 탐지(v1 97% 사고) | `c1.refusal`·`c1.empty_form`(재시도 대상) |
+| 버림 | 모든 모델에 `enable_thinking: False` 만 넣던 serving | 등록부 `chat_template_kwargs`(Solar 는 reasoning_effort·default_system_prompt 도) 를 그대로 전달 |
+| 버림 | 보존율 점수·사건번호·시각 슬롯 | 이 판은 통과/탈락 판정과 값 다중집합 하나 |
+
+## 계약과 다르게 한 곳(이유)
+
+1. **`ChatOpenAI` 대신 `GenChatModel`**(호출 장부를 지나는 얇은 LangChain 모델) — ChatOpenAI 는 `reasoning_content` 를 버려 원응답 기록·생각 샘 탐지가 안 되고, 캐시·시드·기록을 한 자리에 두려면 전송을 직접 쥐어야 함.
+2. **`compare` 는 gencore 안이 아니라 `compare.py`** — qagen 이 같은 사본을 둘지는 다음 회차(레시피는 rephrase 의 compare 가 두 도구 장부를 읽음).
+3. **호출 기록 줄의 `cached`/`t_start`는 원래 호출의 값** — 캐시 재생 때 바뀌면 재생 산출의 바이트가 달라져(GN-04) 재생 여부는 measure `calls{sent, cached_*}` 로만 셈. `reuse` 는 resolved_config 에 들어 content_id 가 달라지므로 GN-04 는 「calls·units·documents 샤드 바이트 같음 + 보낸 호출 0」으로 시험.
+4. **끝점 0번 검사 중 호출형(생각 끄기·도구 호출·구조 출력)은 precheck 가 아니라 실행 시작에서** 호출 장부를 지남(기록·캐시되게). 호출 없는 몫(declared·key·reachable·model_matches)은 precheck.
+5. 이 회차 범위: `sheet`·`audit`·`scope all`·`variants > 1`·법령 규칙 변종(name_expand·frame)은 `param_value_not_implemented`. 판정 감도 표본은 `units.json.probes` 에 항목별로 둠(compare 가 장부에서 셈). 법령 약칭 표(`law_full_name`)는 입력 조각 `metadata.src.법령약칭명` 에서만 — 없으면 null.
+6. `rp.polarity` 는 부정 표지 수가 같아야 통과(허용 차 0, 계약 상수), `rp.numbers` 는 줄머리 목록 번호를 값에서 뺌.
+7. `chunk_tokens` 는 틀 토큰을 빼지 않은 첫 생성 호출 prompt_tokens(basis 칸에 밝힘).

@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [
+        "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 조각(split 은 입력 문서도 셈)."
+    ],
+    "names": {
+        "chunk.counts": "{docs = 조각이 있는 문서 수, chunks = 조각 수, short = 하한을 못 채운 조각 수, oversize_block = 상한을 넘는 한 덩어리(표·코드·구분점 없는 줄) 수(sample 은 null — 자르지 않음), by_boundary = 끝 수준별 조각 수 {doc, article, item, paragraph, line, sentence}, dialect_flagged = 글이 md-v1 방언 구조 위반인 조각 수(입력 보기가 이미 위반인 것을 물려받은 몫 — 새로 만든 위반은 postcheck 가 실패로 침)}",
+        "chunk.chars": "조각 글자 수 {p50, p90, max} — 조각이 없으면 null 들",
+        "chunk.ledger": "손실 장부(공통 §A4) in = out + Σdropped. split: 단위 = 문서 {in = 입력 문서, out = 조각이 있는 문서, dropped{excluded_<제외 라벨>, qa_context, empty_view}} · sample: 단위 = 입력 조각 {in, out = 뽑힘, dropped{unmapped = 층에 없는 원천, short, ministry = 소관부처 밖 법령, not_picked = 자격은 있으나 층 몫·문서당 상한으로 안 뽑힘}}",
+        "chunk.pilot_sample": "sample 만: {per_stratum{<층>: {eligible, picked, opt, confirm}}, unmapped = 층에 없는 원천의 조각 수, short_strata{<층>: 뽑힌 수}(층 몫을 못 채운 층만)} — split 이면 null. (공통 §A3 의 표본 실행 measure `chunk.sample` 과 이름이 겹치지 않게 pilot_sample)",
+        "chunk.sample": "표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null",
+        "chunk.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation",
+        "chunk.wall_seconds": "이 실행의 벽시계 초",
+        "chunk.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
+    },
+}  # GENERATED
