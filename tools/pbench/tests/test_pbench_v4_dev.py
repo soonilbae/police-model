@@ -24,6 +24,7 @@ from pmodel_pbench import units as U
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/ingest/tests"))
 from test_pbench_v3_te import World, lrow  # noqa: E402
+from test_pbench_v4_te import V6_NEW_MEASURES  # noqa: E402
 
 ALL_KEYS = ["doc_id", "case_key", "context_hash", "question_near_dup"]
 ALL_ALLOW = dict.fromkeys(
@@ -875,6 +876,9 @@ def _stable_measures(d):
     # 판 4 앞 회차(§17.4)가 더한 null 칸 — HEAD 에는 없음(이번 §17.12 와 무관). 값이 있으면 그대로 비교
     if m.get("pbench.prior_groups_merged", 0) is None:
         m.pop("pbench.prior_groups_merged")
+    for k in V6_NEW_MEASURES:  # 판 6 이 더한 null 칸 — 옛 명령의 옛 값은 그대로
+        if m.get(k, 0) is None:
+            m.pop(k)
     return m
 
 

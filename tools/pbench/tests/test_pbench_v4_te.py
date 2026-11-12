@@ -51,6 +51,17 @@ RIGHTS = dict.fromkeys(
 EVAL_ONLY = {**RIGHTS, "train": "deny"}  # 학습 거부 · 평가 허용 = 평가 전용 원천
 RAW_PATH = "lawcorpus/hf_joonhok/data/train-00000-of-00001.json"
 APPEND = "\x00append"  # mutated_src 편집의 「옛 글」 자리에 쓰면 새 글을 파일 끝에 덧붙임
+V6_NEW_MEASURES = {  # 판 6 이 더한 measure 칸(해당 없는 명령에서는 null) — 옛 명령의 옛 값은 그대로이고 이 이름만 늘 수 있음
+    "pbench.final.suites",
+    "pbench.final.gate_ids_sha256",
+    "pbench.final.context_answer_in_prompt",
+    "pbench.final.cross_tier_components",
+    "pbench.final.origins",
+    "pbench.v01_added",
+    "pbench.giant_component",
+    "pbench.contam",
+    "pbench.gen",
+}
 NEW_REASONS = {"duty_precedent", "case_reserve", "doc_reserve", "eval_use", "follows_doc"}
 
 
@@ -1515,8 +1526,11 @@ def test_pb47_compat_declaration_and_spine_state(tmp_path):
 
     t = _tool_toml(REPO / "tools/pbench/tool.toml")
     cf, cv = t["compat"]["compatible_from"], t["tool"]["contract_version"]
-    assert t["compat"] == {"compatible_from": 3}, "계약 17.6: compatible_from = 3 하나"
-    assert cv == 5, f"H20 D 계약 판 5 인데 contract_version={cv}"
+    assert t["compat"] == {
+        "compatible_from": 3,
+        "commands": ["ids", "holdout", "holdout_dev"],
+    }, "계약 17.6·20.12: compatible_from = 3, 판 6 부터 기존 세 명령만 호환 목록(D2-0422)"
+    assert cv == 6, f"계약 판 6 인데 contract_version={cv}"
     base = _git_archive(tmp_path / "base", _baseline_rev())
     if base is None:
         pytest.skip("기준 커밋의 pbench 를 꺼내지 못함")
@@ -1526,8 +1540,15 @@ def test_pb47_compat_declaration_and_spine_state(tmp_path):
     )
     decl = spec.load_tool(REPO / "tools/pbench/tool.toml")
     assert decl.compatible_from == 3
-    comp = {"params_hash": "sha256:abc", "inputs": ["x"], "rights": {"train": "allow"}}
-    why = runner._compat_why(decl, {**comp, "contract_version": 3}, {**comp, "contract_version": cv})
+    comp = {
+        "params_hash": "sha256:abc",
+        "inputs": ["x"],
+        "rights": {"train": "allow"},
+        "command": "ids",
+    }
+    why = runner._compat_why(
+        decl, {**comp, "contract_version": 3}, {**comp, "contract_version": cv}
+    )
     assert why and why.startswith("끝남(호환"), why
     assert (
         runner._compat_why(decl, {**comp, "contract_version": 2}, {**comp, "contract_version": cv})
@@ -1604,7 +1625,7 @@ def check_compat_bytes(tmp: Path, fresh: Path, *, src: Path | None = None) -> di
                 continue
             assert n[3].get(k) == v, f"{kind}: 예전 measure {k} 값이 바뀜: {v!r} -> {n[3].get(k)!r}"
         added = set(n[3]) - set(b[3])
-        assert added <= {"pbench.prior_groups_merged"}, (
+        assert added <= {"pbench.prior_groups_merged"} | V6_NEW_MEASURES, (
             f"{kind}: 계약 밖 새 measure: {sorted(added)}"
         )
     return outs

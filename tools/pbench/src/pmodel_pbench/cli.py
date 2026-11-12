@@ -3,7 +3,7 @@
 # ruff: noqa: T201 — 명령 줄 도구: 사람용 줄을 표준 출력에
 """pbench 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-    python -m pmodel_pbench {ids|holdout|holdout_dev} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_pbench {ids|holdout|holdout_dev|final|final_gen} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]      # 개발: 기존 산출물 단독 재검사
     python -m pmodel_pbench toolspec [--check|--write|--sync-copies]             # 개발: [parameters] 생성·사본 대조
 
@@ -19,8 +19,13 @@ from typing import Any
 from . import _frame as F
 from . import checks as C
 from . import devsuite as D
+from . import final as FN
+from . import finalchecks as FC
+from . import finalpost as FP
+from . import gen as G
 from . import holdout as H
 from . import norm as N
+from . import qaunits as Q
 from . import study as S
 from . import toolspec
 from . import units as U
@@ -30,6 +35,8 @@ from .meaning import MEASURES_MEANING
 from .params import (
     CACHE_IGNORE,
     HOLDOUT_CACHE_IGNORE,
+    FinalGenParams,
+    FinalParams,
     HoldoutDevParams,
     HoldoutParams,
     IdsParams,
@@ -531,6 +538,317 @@ def run_holdout_dev(
     return res
 
 
+# ═════════════════════════ final · final_gen (pbench.md §20) ═════════════════════════
+FINAL_NAMES = {
+    "id_registry": "id-registry-v01",
+    "suite_final_heldout": "suite-final-heldout-v01",
+    "suite_final_aux": "suite-final-aux-v01",
+    "suite_scored": "suite-scored-v01",
+    "blocklist": "blocklist-v01",
+    "contam": "contam-v01",
+    "near_index": "near-index-v01",
+}
+GEN_NAMES = {"suite_final_gen": "suite-final-gen-v01", "blocklist": "blocklist-gen-v01"}
+
+
+def _fname(bundle: dict[str, Any], role: str, table: dict[str, str]) -> str:
+    return str((bundle.get("outputs") or {}).get(role) or table[role])
+
+
+def _meta(ins: dict[str, list[F.Input]], order: tuple[str, ...]) -> list[dict[str, str]]:
+    return [{"role": k, "content_id": x.content_id} for k in order for x in ins[k]]
+
+
+def final_build(
+    p: FinalParams, out: Path, *, consumer_is_sample: bool = True
+) -> tuple[FN.FinalBuilt, dict[str, Any], dict[str, list[F.Input]]]:
+    f: list[F.Finding] = []
+    ins = FC.load_inputs("final", p, out, f, sample=consumer_is_sample)
+    if f:
+        raise F.Fail(f[0].error, f[0].message, f[0].item, findings=f)
+    t_before, rss_before = H.stamp()
+    ext = [(e.role, FC.read_rows(e, "records")) for e in ins["external"]]
+    cands = [(c.role, FC.read_rows(c, "items")) for c in ins["candidates"]]
+    v0_units = FC.read_rows(ins["registry"][0], "units")
+    v0_hdr = FC._read_hdr(ins["registry"][0])  # noqa: SLF001
+    eval_units = FC.read_rows(ins["registry_eval"][0], "units")
+    flat = [r for _, rows in ext for r in rows]
+    keys = {k for r in flat if (k := Q.question_key(r)) is not None}
+    dom_hits, dom_sources, _n = FN.read_domain(ins["qa_domain"], keys)
+    marks, _mh = FN.read_marks(ins["marks"][0])
+    other, _ids = FN.read_other_blocklists(ins["blocklist_other"])
+    plan = FN.plan_external(ext, p)
+    sealed = set(plan.gate_ids)
+    need = {
+        it["_ref_doc"]
+        for it in plan.items
+        if it["_ctx"] and it["_ref_doc"] and (it["_branch"] == "final" or it["id"] in sealed)
+    }
+    docs = D.read_context_docs(ins["context"], need)[0] if ins["context"] else None
+    t_after, rss_after = H.stamp()
+    is_sample = any(
+        M.is_sample_artifact(x.manifest, x.dir)
+        for k in ("external", "candidates", "registry", "registry_eval", "marks")
+        for x in ins[k]
+    )
+    built = FN.build(
+        ext=ext,
+        cands=cands,
+        v0_units=v0_units,
+        v0_header=v0_hdr,
+        eval_units=eval_units,
+        dom_hits=dom_hits,
+        dom_sources=dom_sources,
+        marks=marks,
+        other_derived=other,
+        docs=docs,
+        p=p,
+        inputs_meta=_meta(ins, FC._REF_FINAL),  # noqa: SLF001
+        inputs_are_sample=is_sample,
+    )
+    if is_sample:
+        built.fixed_at, built.fixed_rss_mb = t_before, rss_before
+    else:
+        built.fixed_at, built.fixed_rss_mb = t_after, rss_after
+    ctx = {
+        "ext_rows": flat,
+        "ext_ids": {r["id"] for r in flat},
+        "v0_units": v0_units,
+        "eval_units": eval_units,
+        "dom": [(rid, s, k) for k, lst in dom_hits.items() for rid, s in lst],
+        "orig_q": {r["id"]: (r.get("prompt") or {}).get("question") or "" for r in flat},
+        "cands": {r["id"]: r for _, rows in cands for r in rows},
+        "other_derived": other,
+        "marks": marks,
+        "inputs_are_sample": is_sample,
+    }
+    return built, ctx, ins
+
+
+def _commit_all(
+    outcomes: list[F.Outcome],
+    parents: list[dict[str, str]],
+    *,
+    out: Path,
+    measures: dict[str, Any],
+    argv: list[str],
+    bundle: dict[str, Any],
+    command: str,
+    raw: dict[str, Any],
+) -> dict[str, Any]:
+    hits = {}
+    for oc in outcomes:
+        oc.key = F.derivation_key(oc.body, parents)
+        hits[oc.role] = F.cached(out, oc.key, oc.name)
+    if all(h is not None for h in hits.values()):
+        return {
+            **{r: h.relative_to(out).as_posix() for r, h in hits.items() if h is not None},
+            "cached": dict.fromkeys(hits, True),
+        }
+    res: dict[str, Any] = {"cached": {}}
+    for oc in outcomes:
+        final = F.commit(
+            out,
+            oc,
+            measures=measures,
+            meaning=MEASURES_MEANING,
+            argv=argv,
+            bundle=bundle,
+            command=command,
+            ignored=_ignored(raw),
+        )
+        res[oc.role] = final.relative_to(out).as_posix()
+        res["cached"][oc.role] = False
+    return res
+
+
+def run_final(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    p = FinalParams.model_validate(raw)
+    built, ctx, ins = final_build(p, out, consumer_is_sample=p.limit is not None)
+    parents = [
+        {"role": k, "content_id": x.content_id}
+        for k in FC._REF_FINAL  # noqa: SLF001
+        for x in ins[k]
+    ]
+    rights = F.rights_min(
+        [x.manifest for k in ("external", "context", "candidates") for x in ins[k]]
+    )
+    params = dump(p)
+    measures = _measures(
+        t0,
+        {**built.measures, "pbench.ledger": built.ledger},
+        built.sample,
+        ins["candidates"] + ins["registry"] + ins["external"],
+        "묶음",
+        fixed_at=built.fixed_at,
+        fixed_rss_mb=built.fixed_rss_mb,
+        by_from_upstream=True,
+    )
+    outcomes: list[F.Outcome] = []
+
+    def mk(role: str, type_: str, write: Any, rights_: dict[str, str]) -> None:
+        body = F.resolved_body(role=role, command="final", params=params, cache_ignore=CACHE_IGNORE)
+        outcomes.append(
+            F.Outcome(
+                role,
+                type_,
+                _fname(bundle, role, FINAL_NAMES),
+                body,
+                parents,
+                rights_,
+                write,
+                lambda d, role=role: FP.post_final(d, out, role, built, p, ctx),
+            )
+        )
+
+    def w_reg(d: Path) -> None:
+        F.write_sharded(d / "units", built.units)
+        F.write_json(d / "registry.json", built.reg_header)
+
+    mk("id_registry", "id_registry", w_reg, F.rights_min([]))
+    for role, name in (
+        ("suite_final_heldout", "final_heldout"),
+        ("suite_final_aux", "final_aux"),
+        ("suite_scored", "scored"),
+    ):
+
+        def w_suite(d: Path, name: str = name) -> None:
+            F.write_sharded(d / "items", built.suites[name])
+            F.write_json(d / "access.json", {"tier": built.suite_json[name]["tier"]})
+            F.write_json(d / "suite.json", built.suite_json[name])
+
+        mk(role, "eval_suite", w_suite, rights)
+
+    def w_bl(d: Path) -> None:
+        F.write_sharded(d / "ids", built.ids)
+        F.write_sharded(d / "derived", built.derived)
+        F.write_json(d / "blocklist.json", built.blocklist_json)
+
+    mk("blocklist", "blocklist", w_bl, rights)
+
+    def w_contam(d: Path) -> None:
+        F.write_sharded(d / "items", built.contam_rows)
+        F.write_json(d / "contam.json", built.contam_json)
+
+    mk("contam", "contam_report", w_contam, F.rights_min([]))
+
+    def w_near(d: Path) -> None:
+        F.write_sharded(d / "items", built.near_rows)
+        F.write_json(d / "index.json", built.near_json)
+
+    mk("near_index", "overlap_index", w_near, F.rights_min([]))
+    return _commit_all(
+        outcomes,
+        parents,
+        out=out,
+        measures=measures,
+        argv=argv,
+        bundle=bundle,
+        command="final",
+        raw=raw,
+    )
+
+
+def gen_build(
+    p: FinalGenParams, out: Path, *, consumer_is_sample: bool = True
+) -> tuple[G.GenBuilt, dict[str, Any], dict[str, list[F.Input]]]:
+    f: list[F.Finding] = []
+    ins = FC.load_inputs("final_gen", p, out, f, sample=consumer_is_sample)
+    if f:
+        raise F.Fail(f[0].error, f[0].message, f[0].item, findings=f)
+    t_before, rss_before = H.stamp()
+    gen = [(g.role, FC.read_rows(g, "items")) for g in ins["gen_items"]]
+    units = FC.read_rows(ins["registry"][0], "units")
+    near_keys = {r["exact_key"] for r in FC.read_rows(ins["near_index"][0], "items")}
+    human_keys = {r["key"] for r in FC.read_rows(ins["blocklist_human"][0], "derived")}
+    t_after, rss_after = H.stamp()
+    is_sample = any(M.is_sample_artifact(g.manifest, g.dir) for g in ins["gen_items"])
+    built = G.build(
+        gen=gen,
+        units=units,
+        near_keys=near_keys,
+        human_keys=human_keys,
+        p=p,
+        inputs_meta=_meta(ins, FC._REF_GEN),  # noqa: SLF001
+        inputs_are_sample=is_sample,
+    )
+    built.fixed_at, built.fixed_rss_mb = (
+        (t_before, rss_before) if is_sample else (t_after, rss_after)
+    )
+    ctx = {
+        "near_keys": near_keys,
+        "human_keys": human_keys,
+        "gen_ids": {r["id"] for _, rows in gen for r in rows},
+    }
+    return built, ctx, ins
+
+
+def run_final_gen(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    p = FinalGenParams.model_validate(raw)
+    built, ctx, ins = gen_build(p, out, consumer_is_sample=p.limit is not None)
+    parents = [
+        {"role": k, "content_id": x.content_id}
+        for k in FC._REF_GEN  # noqa: SLF001
+        for x in ins[k]
+    ]
+    rights = F.rights_min([x.manifest for x in ins["gen_items"]])
+    params = dump(p)
+    measures = _measures(
+        t0,
+        {**built.measures, "pbench.ledger": built.ledger},
+        built.sample,
+        ins["gen_items"] + ins["registry"],
+        "묶음",
+        fixed_at=built.fixed_at,
+        fixed_rss_mb=built.fixed_rss_mb,
+        by_from_upstream=True,
+    )
+    outcomes: list[F.Outcome] = []
+
+    def w_suite(d: Path) -> None:
+        F.write_sharded(d / "items", built.rows)
+        F.write_json(d / "access.json", {"tier": "final_heldout"})
+        F.write_json(d / "suite.json", built.suite_json)
+
+    def w_bl(d: Path) -> None:
+        F.write_sharded(d / "derived", built.derived)
+        F.write_json(d / "blocklist.json", built.blocklist_json)
+
+    for role, type_, write in (
+        ("suite_final_gen", "eval_suite", w_suite),
+        ("blocklist", "blocklist", w_bl),
+    ):
+        body = F.resolved_body(
+            role=role, command="final_gen", params=params, cache_ignore=CACHE_IGNORE
+        )
+        outcomes.append(
+            F.Outcome(
+                role,
+                type_,
+                _fname(bundle, role, GEN_NAMES),
+                body,
+                parents,
+                rights,
+                write,
+                lambda d, role=role: FP.post_gen(d, out, role, built, p, ctx),
+            )
+        )
+    return _commit_all(
+        outcomes,
+        parents,
+        out=out,
+        measures=measures,
+        argv=argv,
+        bundle=bundle,
+        command="final_gen",
+        raw=raw,
+    )
+
+
 def _dev_postcheck(args: list[str]) -> int:
     import argparse  # noqa: PLC0415
 
@@ -562,7 +880,13 @@ def _precheck_with_name(argv: list[str] | None) -> Any:
         name = None
         if path is not None:
             try:
-                name = _name(F.read_json(Path(path)), "id_registry")
+                bundle = F.read_json(Path(path))
+                if command == "final":
+                    name = _fname(bundle, "id_registry", FINAL_NAMES)
+                elif command == "final_gen":
+                    name = _fname(bundle, "suite_final_gen", GEN_NAMES)
+                else:
+                    name = _name(bundle, "id_registry")
             except (OSError, ValueError):
                 name = None
         return C.precheck(command, raw, out, name)
@@ -573,7 +897,13 @@ def _precheck_with_name(argv: list[str] | None) -> Any:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"ids": run_ids, "holdout": run_holdout, "holdout_dev": run_holdout_dev},
+        commands={
+            "ids": run_ids,
+            "holdout": run_holdout,
+            "holdout_dev": run_holdout_dev,
+            "final": run_final,
+            "final_gen": run_final_gen,
+        },
         precheck=_precheck_with_name(argv),
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},
