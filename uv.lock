@@ -16,6 +16,7 @@ members = [
     "pmodel-pbench",
     "pmodel-pdf2md",
     "pmodel-prep",
+    "pmodel-qagen",
     "pmodel-rephrase",
     "pmodel-testing",
     "pmodel-verdict",
@@ -461,6 +462,23 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-qagen"
+version = "0.1.0"
+source = { editable = "tools/qagen" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
 

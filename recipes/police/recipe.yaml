@@ -2666,7 +2666,42 @@ stages:
           pieces: rephrase-pilot
           units: rephrase-pilot-units
 
-  gen_pilot_compare:                        # 두 모델 갈래의 파일럿 비교표(§G15.7). qagen 갈래는 qagen 배선 때 arms 에 더함
+  qagen_pilot:                              # 네트워크 단계 — 원격 끝점만. derive 덮음 입력(covered)은 study-v0 위 derive 학습 산출이 생기면 더함(지금 없음 — measure coverage.derive_input = null)
+    tool: qagen
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/pilot-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-pilot
+          units: qagen-pilot-units
+
+  gen_pilot_compare:                        # 두 도구 × 두 모델 갈래의 파일럿 비교표(§G15.7)
     tool: rephrase
     command: compare
     runs:
@@ -2675,6 +2710,8 @@ stages:
           arms:
             - "art://rephrase/rephrase-pilot-units.solar-open-100b@gate_passed"
             - "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@gate_passed"
+            - "art://qagen/qagen-pilot-units.solar-open-100b@gate_passed"
+            - "art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@gate_passed"
         params_from_config:
           training_licenses: base_model.training_licenses
         outputs:

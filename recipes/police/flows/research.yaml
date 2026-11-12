@@ -34,6 +34,7 @@ uses:
   - chunk
   - chunk_pilot
   - rephrase_pilot
+  - qagen_pilot
   - gen_pilot_compare
   - baseline_tune_fs
   - baseline_tune_fs_s1

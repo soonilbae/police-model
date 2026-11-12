@@ -8,14 +8,9 @@ license = "Apache-2.0"
 dependencies = [
     "pydantic>=2.6,<3",
     "zstandard>=0.22",
-    # 이미지 pmodel/gen-agent(envs/gen-agent) 고정 판 — containers/gen-agent 잠금이 정본
-    "httpx>=0.28",
     "pyyaml>=6",
-    "deepagents==0.7.32",
-    "langchain==1.4.7",
-    "langchain-core==1.7.1",
-    "langgraph==1.2.18",
 ]
+# 생성 엔진 의존은 이미지 pmodel/gen-agent(envs/gen-agent)에만 — 정본 containers/gen-agent/requirements.lock(rephrase·cpt 선례)
 
 [build-system]
 requires = ["hatchling>=1.25"]

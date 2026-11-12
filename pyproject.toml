@@ -1,7 +1,7 @@
 # 저장소 루트 — 패키지가 아니다. uv workspace 와 개발 도구 설정만 둔다.
 # 실행 환경 lock 은 이미지 단위(containers/<image>/uv.lock)이고, 여기 uv.lock 은 workspace(spine + data-cpu 도구) 것이다.
 [tool.uv.workspace]
-members = ["packages/*", "tools/ingest", "tools/pdf2md", "tools/hwp2md", "tools/pbench", "tools/prep", "tools/derive", "tools/mix", "tools/ckpt", "tools/cpt", "tools/eval", "tools/verdict", "tools/chunk", "tools/rephrase"]
+members = ["packages/*", "tools/ingest", "tools/pdf2md", "tools/hwp2md", "tools/pbench", "tools/prep", "tools/derive", "tools/mix", "tools/ckpt", "tools/cpt", "tools/eval", "tools/verdict", "tools/chunk", "tools/rephrase", "tools/qagen"]
 
 [tool.uv]
 # 이 작업 공간(데이터 처리 도구·pmodel)의 파이썬 = 3.14 고정(사람 결정 D2-0289 ① — 이 서버 3.14.6; 옛 문구 「설계는 3.12」를 대체). PDF 엔진·GPU 학습 환경은 별도 3.12(README 표). 재사용 열쇠(derivation_key)에 파이썬 앞 두 자리·zstandard·pyarrow 판이
