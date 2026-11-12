@@ -222,7 +222,13 @@ def _endpoint_env(bundle: RecipeBundle, plan: RunPlan, kind: str) -> dict[str, s
     """펼친 모델 run(each_model — 파라미터 model.name)의 이름과 같은 `pmodel.toml [endpoints."<이름>"]` 이 있으면 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)와
     인증 파일의 그 `key_env` 변수 하나(S-G6). 기계 값이라 run_key·params·기록 어디에도 들지 않음. ssh 실행기는 env 를 원격 명령줄에 싣는다 — 키 값은 싣지 않음."""
     m = plan.params.get("model")
-    return config.endpoint_env(bundle.settings, m["name"], with_secret=kind == "local") if isinstance(m, Mapping) and isinstance(m.get("name"), str) else {}
+    if not (isinstance(m, Mapping) and isinstance(m.get("name"), str)):
+        return {}
+    env = config.endpoint_env(bundle.settings, m["name"], with_secret=kind == "local")
+    pair = plan.params.get("paired_models")     # {모델 이름: 짝 모델 이름}(예: 교차 판정 — 사람 결정 2026-11-12) → 짝의 끝점도 PMODEL_PAIRED_ENDPOINT 로
+    if isinstance(pair, Mapping) and isinstance(other := pair.get(m["name"]), str):
+        env |= config.endpoint_env(bundle.settings, other, with_secret=kind == "local", env_name=config.PAIRED_ENDPOINT_ENV)
+    return env
 
 
 _MEASURE_KO = {"wall_seconds": "걸린 시간", "peak_rss_mb": "최대 메모리"}

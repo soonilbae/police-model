@@ -319,3 +319,21 @@ def test_missing_explicit_env_file_stops_before_any_attempt(tmp_path):
     res, got = _run_fan(root, tmp_path, "m-one")
     assert res.rc != 0 and got is None and "nope.env" in res.stdout + res.stderr
     assert smoke.attempts(root, "fan", "m-one") == []  # attempt 디렉터리를 만들기 전에 멈춤
+
+
+def test_paired_model_endpoint_is_passed_as_second_env(tmp_path):
+    """파라미터 paired_models 가 이 모델의 짝을 가리키면 짝의 끝점도 PMODEL_PAIRED_ENDPOINT 로(교차 판정 — 2026-11-12). 짝이 없으면 그대로."""
+    from types import SimpleNamespace
+
+    two = _ep_toml() + '[endpoints."m-two"]\nurl = "http://host2.invalid:8000/v1"\nkey_env = "PMODEL_KEY_TWO"\nmodel = "vendor/model-two"\nmax_len = 8192\n'
+    (tmp_path / ".env").write_text(f"PMODEL_KEY_ONE={SECRET}\nPMODEL_KEY_TWO={SECRET}2\n", encoding="utf-8")
+    s = _load(tmp_path, _toml(tmp_path, two))
+    b = SimpleNamespace(settings=s)
+    plan = SimpleNamespace(params={"model": {"name": "m.one"}, "paired_models": {"m.one": "m-two", "m-two": "m.one"}})
+    env = runner._endpoint_env(b, plan, "local")
+    assert json.loads(env["PMODEL_ENDPOINT"])["model"] == "vendor/model-one"
+    assert json.loads(env["PMODEL_PAIRED_ENDPOINT"])["model"] == "vendor/model-two"
+    assert env["PMODEL_KEY_TWO"] == SECRET + "2" and env["PMODEL_KEY_ONE"] == SECRET
+    assert set(runner._endpoint_env(b, plan, "ssh")) == {"PMODEL_ENDPOINT", "PMODEL_PAIRED_ENDPOINT"}  # 원격엔 값 없음
+    solo = SimpleNamespace(params={"model": {"name": "m.one"}})
+    assert "PMODEL_PAIRED_ENDPOINT" not in runner._endpoint_env(b, solo, "local")  # 음성 대조: 짝 파라미터 없으면 하나만

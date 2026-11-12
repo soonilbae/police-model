@@ -51,6 +51,7 @@ ENDPOINT_REQUIRED = ("url", "key_env", "model", "max_len")
 ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, "max_concurrency", "timeout_s")
 ENDPOINT_DEFAULTS: Mapping[str, int] = {"max_concurrency": 8, "timeout_s": 300}
 ENDPOINT_ENV = "PMODEL_ENDPOINT"     # 도구가 끝점 정보를 받는 env(JSON — 키 **값** 없음)
+PAIRED_ENDPOINT_ENV = "PMODEL_PAIRED_ENDPOINT"   # 짝 모델(파라미터 paired_models 가 가리킴 — 예: 교차 판정 모델)의 끝점 env(같은 꼴)
 ENV_FILE_DEFAULT = ".env"            # pmodel.toml 의 env_file 이 없을 때 pmodel.toml 옆에서 찾는 인증 파일(없어도 오류 아님)
 _KEY_ENV = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
@@ -201,14 +202,14 @@ def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
     return out
 
 
-def endpoint_env(s: Settings, name: str, *, with_secret: bool = True) -> dict[str, str]:
+def endpoint_env(s: Settings, name: str, *, with_secret: bool = True, env_name: str = ENDPOINT_ENV) -> dict[str, str]:
     """등록부 이름 `name` 의 끝점이 있으면 도구 프로세스에 더할 env — `PMODEL_ENDPOINT`(JSON, 키 값 없음)와, `with_secret` 이면 인증 파일에서 읽은
     `key_env` **변수 하나**(다른 줄은 쓰지 않음; 파일에 없으면 바깥 env 가 그대로 이김). 끝점이 없으면 {}(그 판단은 도구 precheck 몫 — spine 은 분야를 모름).
     키 값은 이 함수의 반환 env 에만 있고 어떤 기록·메시지에도 쓰지 않는다."""
     e = s.endpoints.get(name)
     if e is None:
         return {}
-    out = {ENDPOINT_ENV: json.dumps(e.public(), sort_keys=True, ensure_ascii=False)}
+    out = {env_name: json.dumps(e.public(), sort_keys=True, ensure_ascii=False)}
     if with_secret and (v := _env_file_value(s, e.key_env)) is not None:
         out[e.key_env] = v
     return out
