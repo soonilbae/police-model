@@ -2426,10 +2426,260 @@ stages:
           suite_main: suite-main-study-v0                               # 평가에 쓰지 않음(부산물)
           blocklist: blocklist-study-v0                                 # 비교 학습 자료(compare_mix)의 차단목록 — 이 사슬 밖에서 쓰지 않음(본 학습은 v0.1·최종 차단목록)
 
+  # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  # ★ [초안 — 지금은 주석] 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20, D2-0294·0420·0427·0428·0432 ③④·0434 ③·0435 ②·0445·0446·0447).
+  #   주석으로 두는 까닭(구현 전에 풀면 안 됨): ㉠ pbench 에 명령 overlap·final·final_gen 이 없음(spine 이 레시피를 읽을 때 모르는 명령·역할로 거부)
+  #   ㉡ config 새 키(holdout.near_dup·giant_component_max_share·scored_tasks_tier·final_aux_gate_ids_sha256·final_full_run_approval·final_gen_full_run_approval)가 주석뿐
+  #   ㉢ 115 쟁점 극성 후보(derive_bench_issue — derive 다음 판, 열린 결정 Q2-165)와 생성 도구의 벤치 용도 산출이 아직 없음. 출력 이름은 모두 새 이름(승인 별칭을 옮기지 않음).
+  #   푸는 순서: pbench S1·S2 구현 → holdout_overlap(표본 → 전체) → 사람 값(Q2-164·Q2-097) → holdout_v01(표본 → 승인 값 → 전체 → 사람 decide 로 봉인 승인) → (생성 도구 뒤) holdout_v01_gen. 명령 순서표 = pbench.md §20.17.
+  #
+  # derive_bench_issue:                 # 115 쟁점 극성 평가 후보(derive 다음 판 — derive.md 대기 안건). Q2-165 에서 이 과제를 두지 않기로 하면 지움
+  #   tool: derive
+  #   command: bench
+  #   runs:
+  #     - id: issue
+  #       enabled_by: sources.use.aihub_115
+  #       consumes:
+  #         qa: ["art://ingest/aihub-115-qa@approved"]
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #       outputs:
+  #         candidates: aihub-115-bench-candidates-study
+  #
+  # holdout_overlap:                    # 근접 중복 실측 표(글 없음) — 사람 값 Q2-164·Q2-097 의 재료. 승인 잠금 없음(표만)
+  #   tool: pbench
+  #   command: overlap
+  #   runs:
+  #     - id: v01
+  #       consumes:
+  #         external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
+  #         qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
+  #                     "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
+  #         candidates: ["art://derive/law-bench-candidates-study@approved", "art://derive/aihub-115-bench-candidates-study@approved"]
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #         registry_eval: "art://pbench/id-registry-eval-v0@approved"
+  #       params_from_config:
+  #         regroup_keys: holdout.regroup_unit
+  #       outputs:
+  #         profile: overlap-profile-v01
+  #
+  # holdout_v01:                        # 사람 저작 갈래 봉인 — final_heldout(2026 기출) · final_aux(2022~2025 gate) · 채점형(tier = holdout.scored_tasks_tier) + 보존 목록 v0.1 + 차단목록 v0.1
+  #   tool: pbench
+  #   command: final
+  #   runs:
+  #     - id: final
+  #       sample_from_config: holdout.study_sample_limit
+  #       consumes:
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #         registry_eval: "art://pbench/id-registry-eval-v0@approved"
+  #         external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
+  #         context: ["art://ingest/polqa-v1-text@approved"]
+  #         candidates: ["art://derive/law-bench-candidates-study@approved", "art://derive/aihub-115-bench-candidates-study@approved"]
+  #         qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
+  #                     "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
+  #         marks: "art://prep/clean-marks@approved"
+  #         blocklist_other: ["art://pbench/blocklist-study-v0@approved", "art://pbench/blocklist-tune-v0@approved", "art://pbench/blocklist-general-v0@approved"]
+  #       params_from_config:
+  #         regroup_keys: holdout.regroup_unit
+  #         near_dup: holdout.near_dup
+  #         giant_component_max_share: holdout.giant_component_max_share
+  #         exam_split: holdout.polqa_split
+  #         final_heldout_sources: holdout.final_heldout_sources
+  #         gate_ids_sha256: holdout.final_aux_gate_ids_sha256
+  #         scored_tier: holdout.scored_tasks_tier
+  #         scored_min_items: holdout.min_items_per_task
+  #         position: bench.mcq_position
+  #         full_run_approval: holdout.final_full_run_approval
+  #       outputs:
+  #         id_registry: id-registry-v01
+  #         suite_final_heldout: suite-final-heldout-v01
+  #         suite_final_aux: suite-final-aux-v01
+  #         suite_scored: suite-scored-v01
+  #         blocklist: blocklist-v01
+  #         contam: contam-v01
+  #         near_index: near-index-v01
+  #
+  # holdout_v01_gen:                    # 생성 갈래 봉인(D2-0446) — 사람 전수 검수 통과 생성 문항만. 사람 저작 갈래와 따로 봉인, 본 학습 mix 전까지
+  #   tool: pbench
+  #   command: final_gen
+  #   runs:
+  #     - id: gen
+  #       consumes:
+  #         gen_items: ["art://<생성 도구>/<벤치 용도 검수 통과 산출>@approved"]   # 생성 도구 쪽 안건(pbench.md §20.18) — 이름은 그 계약이 정함
+  #         registry: "art://pbench/id-registry-v01@approved"
+  #         near_index: "art://pbench/near-index-v01@approved"
+  #         blocklist_human: "art://pbench/blocklist-v01@approved"
+  #         # gen_prior: "art://pbench/blocklist-gen-v01@v<N>"   # 갈래를 더할 때만 — 직전 승인 판 번호(불변). @approved 로 걸지 않음(자기 고리, pbench.md §20.11)
+  #       params_from_config:
+  #         near_dup: holdout.near_dup
+  #         position: bench.mcq_position
+  #         full_run_approval: holdout.final_gen_full_run_approval
+  #       outputs:
+  #         suite_final_gen: suite-final-gen-v01
+  #         blocklist: blocklist-gen-v01
+
   # 비교 학습 자료: 모델마다 하나(each_model — token_census 와 같은 목록 baseline.smoke_models, 토크나이저는 모델별 반입 산출). 문서 집합은 모델이 달라도 같음(문서 id·seed 해시 — mix.md §16.1),
   #   토큰 수만 모델마다 다름(config mix.compare_doc_sample_share 주석의 census 근거). 입력 14개 = 경찰·법률 분야 원천: 법령·판례·행정규칙 둘(법제처 본문·hwp 변환본)·AI Hub 019·115·형사·행정·KCI·경찰 문서 5종.
   #   token_census 의 corpus 32개 가운데 이 14개만 — 같은 이름·같은 승인판이라 census 의 `tokens_kept` 로 몫을 잡은 근거가 그대로 맞음. 표시(marks)는 교차 정제 산출(32개 입력을 덮음) 그대로.
   #   derived(학습 과제)는 **입력 없음**(조건 ㉠). kci-md 의 학습 권리는 poc_only — 지금 project.purpose 에서 막히지 않지만 배포용(deploy)으로 바뀌면 spine 이 이 run 을 막음(config.yaml sources.use 머리 주석).
+  # ══ 단계 4 — 생성 도구 파일럿 세로 한 줄(docs/design/generation-common.md §G15, D2-0441~0443) ══
+  # 조각(원천마다) → 층화 표본 → 모델 갈래마다 다르게쓰기 파일럿(원격 끝점 — compute.network_stages) → 비교표.
+  # 파일럿 산출은 모두 gen.use = pilot_only — 학습·mix 로 넘어가지 않음. 보존 판은 정제와 같은 study-v0(inputs.registry_same).
+  chunk:
+    tool: chunk
+    command: split
+    runs:
+      - id: law
+        enabled_by: clean.open_groups.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: law-chunks
+      - id: precedent
+        enabled_by: clean.open_groups.law
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: precedent-chunks
+      - id: admrul
+        enabled_by: clean.open_groups.law
+        consumes:
+          clean: "art://prep/admrul-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: admrul-chunks
+      - id: admrul_hwp_md
+        enabled_by: clean.open_groups.law
+        consumes:
+          clean: "art://prep/admrul-hwp-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: admrul-hwp-md-chunks
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-manual-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: police-manual-md-chunks
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-textbook-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: police-textbook-md-chunks
+      - id: police_investigation_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-investigation-textbook-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: police-investigation-textbook-md-chunks
+      - id: kci_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/kci-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: kci-md-chunks
+
+  chunk_pilot:
+    tool: chunk
+    command: sample
+    runs:
+      - id: pilot
+        consumes:
+          chunks:
+            - "art://chunk/law-chunks@approved"
+            - "art://chunk/precedent-chunks@approved"
+            - "art://chunk/admrul-chunks@approved"
+            - "art://chunk/admrul-hwp-md-chunks@approved"
+            - "art://chunk/police-manual-md-chunks@approved"
+            - "art://chunk/police-textbook-md-chunks@approved"
+            - "art://chunk/police-investigation-textbook-md-chunks@approved"
+            - "art://chunk/kci-md-chunks@approved"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          chunks_per_stratum: synth.generation.pilot.chunks_per_stratum
+          confirm_share: synth.generation.pilot.confirm_share
+          seed: synth.generation.seed
+        outputs:
+          out: pilot-chunks
+
+  rephrase_pilot:                           # 네트워크 단계(compute.network_stages) — 원격 끝점만. 한 모델만: --run <등록부 이름>
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/pilot-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          sampling: synth.generation.sampling
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-pilot
+          units: rephrase-pilot-units
+
+  gen_pilot_compare:                        # 두 모델 갈래의 파일럿 비교표(§G15.7). qagen 갈래는 qagen 배선 때 arms 에 더함
+    tool: rephrase
+    command: compare
+    runs:
+      - id: pilot
+        consumes:
+          arms:
+            - "art://rephrase/rephrase-pilot-units.solar-open-100b@gate_passed"
+            - "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@gate_passed"
+        params_from_config:
+          training_licenses: base_model.training_licenses
+        outputs:
+          report: gen-pilot-compare
+
   compare_mix:
     tool: mix
     command: cpt

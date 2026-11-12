@@ -256,6 +256,9 @@ network = false
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
+- **115 쟁점 극성 평가 후보 `issue_polarity`(pbench 판 6 의 채점형 묶음 재료 — `docs/tools/pbench.md` §20.3 ①·§20.17 회차 D, 열린 결정 Q2-165)**: 지금 이 과제의 생산자가 없음(채점형 2과제 중 조문 번호만 `bench` 가 냄). 자리 추천 = derive `bench` 의 새 과제 — 입력에 qa_jsonl 역할 `qa`(`aihub-115-qa`, 하위 `issue_qa`)를 더하고, **연구용 보존 목록(`id-registry-study-v0`)이 `case_reserve` 로 떼어 둔 기록만** 평가 후보로(학습 쪽 기록은 `train` 의 115 통합 과제 몫). 정답 = 원천이 적어 둔 긍정·부정 필드(질문·답 글에서 극성을 추정하지 않음 — v1 교훈, 판정자는 원천 필드), 꼴 = 2지 choice(보기 순서는 결정적 섞기 — §3.4), 근거 발췌는 질문에 싣지 않음(`answer_key_not_in_prompt`). 문항 수: 1차 몫 `holdout.qa_reserve.aihub_115.target_items`(1,500) 가운데 적격분이 `holdout.min_items_per_task`(1,000)에 닿는지는 표본 실행이 셈(빠듯하면 Q2-165 로 되돌림). 레시피는 새 단계 `derive_bench_issue`(기존 `derive_bench_study` 에 run 을 더하지 않음). 판: derive 판 4(새 입력 역할·새 과제 — 기존 두 과제 산출 바이트 불변이면 `[compat]` 으로 기존 run 「끝남(호환)」). Q2-165 에서 「채점형 115 과제를 두지 않음」이 고르면 이 안건은 닫힘.
+- **연구용 보존 목록 + 표시를 받는 학습 과제 run**(본 학습 mix 의 전제 — mix.md §18.4): `derive_train` 의 지금 run 은 배선 판 v0 를 받음 → 연구용 v0 + `clean-marks` 를 받는 새 단계(`derive_bench_study` 와 같은 꼴, 출력 새 이름). 회차 D.
+
 - **판례 분석 원천(115) 쟁점 근거 요약**(사람 결정 D2-0284 ②): 학습 기록·QA 렌더에 근거 요약을 실을 때 혼합 단계가 분량에서 뺄 수 있게 그 몫을 표시(필드 이름은 이 판 계약에서) — `docs/tools/ingest.md` §22.6, mix.md 대기 안건과 짝.
 
 ### H20 정제 표 수 경계 계약

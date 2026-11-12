@@ -10,6 +10,8 @@
 >
 > **판 2 마감(2026-10-25, H6 앞 정리 회차 — D2-0230·D2-0231)**: pbench 쪽 구현은 끝났고(tool.toml 판 2), 이 회차는 **소비자 쪽 문안**을 확정합니다 — derive 가 싣는 `title`(derive.md §14.1)·mix 가 받는 `title_answer` 줄(mix.md §13.1)·types.toml `blocklist.enums.derived_kind` 와 `bench_candidates` 의 `title?` 선언(이 회차에 올림). pbench 문안의 바뀐 곳은 §4.3.1 마지막 두 항목·§10 의 `by` 항목과 마지막 항목·PB-23 입니다. pbench **산출물의 내용은 바뀌지 않고**(content_id 불변), 코드는 공유 `_frame.py` 의 선택 인자 하나와 holdout 호출 한 곳만 바뀝니다(§10 `by` 항목).
 >
+> **계약 판 6 문안(2026-11-12 — 구현 대기, §20)**: 봉인 시험 묶음 0.1판 — 명령 `overlap`(근접 중복 실측 표)·`final`(사람 저작 봉인 묶음 셋 + id_registry v0.1 + 차단목록 v0.1 + 겹침 보고)·`final_gen`(생성 갈래 봉인 묶음 + 문항 단위 차단목록, 사람 저작 봉인과 시점 분리), 사람 표본 감사 없음(D2-0447), 생성 문항 혼합(D2-0445·D2-0446). 지금 tool.toml 은 판 5 그대로.
+>
 > **P3 계약 안건(2026-11-06, 사람 결정 D2-0384)**: 길이 적응 근접 중복·기출 줄기 + 보기·시점 기준 = 모델 공개일·탐침은 참고 열·작동특성 등록·누출 통제 무작위 배정·새 오염 경로 둘 — §18(문안만, 구현 대기). 사람 지시 D2-0385: 기출 포함·평가 문항 자동 생성은 상당한 주의 — §18.10.
 >
 > **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/pbench/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
@@ -769,6 +771,8 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 
 ### 18.5 판정 규칙의 작동특성 사전 등록(D2-0384 A2·A3 · 설계 방향 5)
 
+> **D2-0447(2026-11-12)**: 사람 표본 감사 단계가 빠짐 — 아래 「감사 강등 규칙의 작동특성·오류 유형·감사 100 의 Wilson 구간」은 P3 에서 쓰지 않음(역사 기록). 봉인 승인은 기계 검사와 수치로(§20.7).
+
 > **D2-0420(2026-11-10)**: 중단 규칙이 빠져 「악화 규칙의 오경보율 등록」은 필요 없음(역사 기록). **감사 강등 규칙의 작동특성·오류 유형 구분·Wilson 구간**은 문항 카드의 품질 보고에 그대로 쓰이므로 유지하되 「사전 등록」은 분석 계획 고정 문서(학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전))에 적는 것으로 읽음.
 
 - 「악화」 규칙(config `stop_rule.g1_any_task_negative`)은 그대로 두고 오경보율을 1차 사전 등록 문서에 숫자로(값은 D2-0384 A2 행).
@@ -799,6 +803,8 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 ### 18.10 평가 문항 출처 — 기출 포함, 자동 생성은 상당한 주의(사람 지시 D2-0385 ①②)
 
 - **경찰시험 기출은 평가 시험에 포함**(D2-0385 ①): 지금 설계 그대로 — 기출은 ~~판정 몫~~(D2-0420: 판정 시험이 빠져 **최종 평가 보조 후보 몫 — §18.12**)(final_aux — 옛 gate_once, config `holdout.polqa_split` 의 gate)·최종 보존 몫(reserve → final_heldout)·tune 으로 나뉘어 묶음에 들어가고(18.1 줄기 + 보기 대조로 묶음), 과목 필드(원천이 적어 둔 값)를 문항에 실어 eval 이 과목별 하위 점수를 냄(eval.md §14.8). 기출 원천 행·census 가 없으면 final_aux 를 봉인하지 않음(계획 P3 완료 조건 그대로).
+> **D2-0445·D2-0446(2026-11-12) 갱신**: 아래 ①(「final_aux·final_heldout 에 사람 저작 문항만 · 생성 문항은 판정 밖 보조 묶음으로만」)은 **사람 저작 묶음 셋에 한해** 그대로이고, 최종 평가에는 사람 전수 검수를 통과한 생성 문항이 **별도 봉인 묶음(생성 갈래, tier `final_heldout`)** 으로 더해집니다 — 출처 표지·출처별 보고·문항 단위 학습 차단. 정본 §20.3 ⑩·§20.4. ②③ 의 「품질 근거를 문항 카드에 · 목표 품질 미달이면 비워 둠」은 사람 전수 검수(D2-0446 ③)로 대체.
+
 - **평가 문항 자동 생성은 상당한 주의 대상**(D2-0385 ②): 모델로 치안 분야 벤치를 자동 생성하는 일은 별도 과제에서 몇 달째 목표 품질에 이르지 못해 시험을 되풀이하고 있음. 그래서 pbench 는 ① final_aux·final_heldout 묶음에 **사람 저작 문항만** 넣음(지금 규칙 그대로 — types.toml `bench_candidates` 주석: provenance 등급 human 만, 모델 초안 + 전문가 검토 문항은 main 안 따로 묶은 보조로만, D2-0089·0091 ①·0094 ①; 우리 파이프라인이 생성한 문항은 판정·최종 보존에 들어가지 않음) ② 이미 정해진 생성 평가 자리(경찰백서·매뉴얼·교재 평가 문항 생성 계획 — Q2-120·D2-0232, CaseSynth 평가용 골격 — D2-0118 ③)도 판정 밖 보조 묶음으로만 받고, 받기 전에 품질 근거(사람 확인 표본의 정답·근거 오류율 — 표본 감사와 같은 꼴)를 문항 카드에 실음 ③ 목표 품질에 못 미치면 그 보조 묶음을 비워 두는 것이 기본(대체 생성으로 채우지 않음).
 - 구현 항목: postcheck `suite.gate_human_authored_only`(final_aux·final_heldout 문항이 모두 provenance 등급 human — 지금 거름을 산출 쪽에서 한 번 더 확인) — 음성 대조 = 모델 초안 문항 하나를 섞은 fixture.
 
@@ -833,7 +839,7 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 | PB-72 | 근접 중복 함수 사본: pbench 사본 함수의 소스 = prep 정본 · 같은 입력에서 같은 연결 성분 | 사본 한 줄을 바꾼 대역 → 대조 실패 |
 | PB-73 | KMMLU ↔ 기출(18.7 ①)이 18.1 과 **같은 규칙·같은 코드 경로**로 대조됨(fixture: KMMLU 꼴 문항이 기출 줄기 + 정렬 보기와 같음 → 적중) | 다른 정규화를 쓰는 대역 → 적중 수가 달라 잡힘 |
 
-- 표본 감사 표집·감사 카드 Wilson 구간은 판정 통계 라이브러리의 사본으로(`docs/tools/verdict.md` §1 — `lr-1`·`wl-1`, v1 `s04_evalset/run.py:858-909`·`s03_augment/_s03lib/shards.py:917-932` 에서 고쳐서).
+- ~~표본 감사 표집·감사 카드 Wilson 구간은 판정 통계 라이브러리의 사본으로(`docs/tools/verdict.md` §1 — `lr-1`·`wl-1`, v1 `s04_evalset/run.py:858-909`·`s03_augment/_s03lib/shards.py:917-932` 에서 고쳐서).~~ — D2-0447: 사람 표본 감사를 P3 에서 뺌(§20).
 - config 새 키(짧은 글 최소 어절·답 토큰 어휘·겹침 단위와 n)는 18.1 구간 끝값과 같은 계약 회차에 함께 등록(`test_p1_close_te.py` 선언 집합 포함) — 지금 두지 않음.
 
 ### 18.12 D2-0420 — 판정 시험 제외, gate_once 의 지위, 최종 평가 보조 묶음 후보(2026-11-10, 계약 문안만 — 코드 변경 없음)
@@ -1003,3 +1009,272 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 - **판 올림·`[compat]`(D2-0422) 판단**: 판 올림 없음(`contract_version` 5 유지), `[compat]` 는 그대로(`compatible_from = 3`, `commands` 제한 없음). 근거: 기존 두 명령의 파라미터 모델·산출은 이 구현이 건드리지 않는다 — 시험 PB-91 이 기준 커밋(`51740c1`)의 소스로 만든 사슬(ids → derive → holdout v0)과 지금 소스의 사슬을 비교해 **registry·suite 둘·blocklist 의 content_id·params 해시·산출 파일 바이트가 같고**, 옛 소스 산출물을 지금 코드의 단독 재검사가 통과시키며(필수 measure 이름에서 `pbench.dev` 를 holdout_dev 밖은 뺌), spine `_compat_why` 가 소스 지문만 다른 옛·새 성분을 「끝남(호환)」으로 본다. 소스 지문은 `run_key` 성분이라 소스를 고치면 바뀌는 것이 정상이고 호환 판정이 그 성분을 건너뛴다. 판을 올렸다면 기존 `ids`·`holdout` 의 완료 산출(승인판 포함)이 「낡음」으로 보이지 않도록 `[compat] commands = ["ids", "holdout"]` 가 필요했을 것이다(D2-0422 — 호환은 도구 하나에 하나). 올리지 않으므로 필요 없고, 새 명령 `holdout_dev` 의 run 은 처음부터 새 run 이다. 변경한 명령의 출력 규칙이 달라지면(예 holdout 의 외부 문항 task 를 세분하도록 바꾸는 경우) 그때 올리고 `commands = ["ids"]` 로 좁힌다(prep 의 D2-0422 선례).
 - **재개·샤드**: 개발 묶음은 입력 기록 수천 건·메모리 안의 일이라 중간 산출 샤드·재개를 두지 않는다(`holdout` 과 같음 — 쓰기는 원자적이고 실패하면 `_tmp-*` 만 남음, manifest 는 postcheck 통과 뒤에만).
 - 시험: `tools/pbench/tests/test_pbench_dev_suite.py`(PB-80~91), 지문 접기 `tools/pbench/tests/test_pbench_dev_context.py`(PB-92~97).
+
+## 20. 계약 판 6 — 봉인 시험 묶음 0.1판(holdout v0.1)·최종 차단목록·생성 갈래 (계약 문안 2026-11-12 — 구현 대기)
+
+> 근거: 사람 결정 D2-0294(본문 의존 보존은 P3 가 정제된 글로 — v0.1 은 pbench 자기 산출)·D2-0420(최종 보존 = 2026 기출 420, 2022~2025 기출 1,000 = 최종 보조 후보·봉인 유지)·D2-0427(채점형 2과제 봉인 유지 — 재검토 Q2-165)·D2-0428(`final_aux` 이름·열기)·D2-0432 ③④(mix 의 v0.1 받기 = (가), 봉인 승인 전 필수 검사)·D2-0434 ③(gate 목록 먼저 고정)·D2-0435 ②(지문 접기를 봉인 묶음에도)·D2-0445·D2-0446(최종 평가에 생성 문항 혼합 — 원문 제한 없음, 문항 자체의 학습만 막음, 생성 문항도 봉인, 출처 표지·출처별 보고, 사람 전수 검수 통과분만)·D2-0447(사람 표본 감사 단계를 뺌 — 봉인 승인은 기계 검사와 수치로)와 2026-11-12 사람 지시(조율자 전달: 최종 평가는 기출 외에 **생성 문항을 추가로 넣는 것을 전제** — 생성 갈래는 정식 갈래, 갈래별 봉인 시점 분리). 계획 요약 `work/p3-holdout-plan/REPORT.md`(A1 단계). 이 절은 §18(규칙 안건)·§18.13(`final_aux`)·§19(개발 묶음)을 **계약으로 묶는 판**이고, 겹치는 곳은 이 절이 이깁니다. 2026 기출·2022~2025 기출 문항의 본문은 이 문서·measure·로그·보고 어디에도 싣지 않습니다(수·id·해시만).
+
+### 20.0 이 판이 하는 일과 하지 않는 일
+
+| 한다 | 하지 않는다(어디로) |
+|---|---|
+| ① **사람 저작 봉인 묶음 셋**: `final_heldout`(2026 기출 420) · `final_aux`(2022~2025 기출 gate 1,000 — D2-0440 ① 고정 목록) · 채점형 2과제 묶음(tier = 사람 값, 지금 `final_aux` — D2-0427) | 사람 표본 감사·감사 표집·Wilson 구간(D2-0447 ① — P3 밖) |
+| ② **id_registry v0.1** = 연구용 v0(`id-registry-study-v0`) + 본문 의존 추가분(근접 중복·같은 지문으로 봉인·평가 문항과 한 성분이 된 학습 쪽 기록), v0.1 ⊇ v0 단조 검사 | 정제(prep) 다시 돌리기(D2-0294 — 정제는 v0 만 씀) |
+| ③ **차단목록 v0.1**(이 run 의 모든 묶음 + 개발 묶음 차단목록의 파생 층을 합친 학습 차단의 정본) | 누출 통제 실험(§18.6 — 본 학습 전, P3 밖 D2-0432 ④) |
+| ④ **겹침 보고 `contam_report`**(학습 자료 겹침 적중 — prep `cross` 표시 겹에서 문항별로 모음 · KMMLU-Redux ↔ 기출 · 개발 묶음 ↔ 봉인 성분 충돌 목록) | 회원 추론 탐침(eval `contam_canary` 참고 열) |
+| ⑤ **근접 중복 실측 표**(새 명령 `overlap`) — 사람 값 H-a·H-b 의 재료 | 경계값 고르기(사람 — Q2-164·Q2-097) |
+| ⑥ **생성 갈래**(새 명령 `final_gen`) — 사람 전수 검수 통과 표지가 있는 생성 문항을 받아 봉인 묶음 하나와 **문항 단위 차단목록**을 따로 냄(사람 저작 묶음 봉인과 시점 분리) | 생성 자체·검수 시트·검수 결과 기록(생성 도구 — §20.18 「생성 도구 쪽 안건」) |
+| ⑦ 출처 표지 `item_origin` 의 보고용 갈래(사람 저작 / 생성)와 출처별 집계 measure | 출처별 점수 표(eval·report — §20.18 「eval 쪽 안건」) |
+| — | 본문 tier 셋(전원합의체 층·조문 지식 겹침·법령 시점 — 계획 P3)·1-hop 역링크 표·`release`·긴맥락 BPB 셋 — 다음 판 안건으로 남김(지금 봉인·차단목록에 닿지 않음) |
+
+### 20.1 명령 — 셋을 더하고 기존 셋은 그대로
+
+| 명령 | 하는 일 | 왜 따로인가 |
+|---|---|---|
+| `overlap`(새) | 근접 중복 **실측 표**만 냄 — 길이 구간 × 유사도 띠별 쌍 수, 후보 경계값마다 합쳐지는 문항·성분 크기·거대 성분 몫, 원천 쌍별(기출↔기출·기출↔KMMLU-Redux·평가↔학습 QA) 표. 문항 글 없음 | 사람 값(H-a·H-b)이 없어도 돌아야 함 — 값이 필요한 `final` 과 가름. 레시피 run 의 outputs = 생산 역할(spine R1) |
+| `final`(새) | 사람 저작 봉인 묶음 셋 + v0.1 + 차단목록 v0.1 + 겹침 보고 + 봉인 문항 근접 색인 | 산출 역할 집합이 `holdout` 과 다름 |
+| `final_gen`(새) | 생성 갈래 봉인 묶음 + 문항 단위 차단목록 | 생성 문항이 **늦게** 들어와도 사람 저작 묶음의 content_id·승인이 흔들리지 않게(사람 지시 ③) |
+| `ids`·`holdout`·`holdout_dev` | 그대로(출력 규칙 불변 — §20.12 `[compat]`) | |
+
+### 20.2 입력과 출력
+
+| 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
+|---|---|---|
+| `overlap` | `external`: qa_jsonl, 여럿(기출 두 산출 + `bench-kmmlu-redux-qa`), evaluate, carries · `qa_domain`: qa_jsonl, 여럿, 선택(학습 쪽 도메인 QA — `holdout_ids --run study` 와 같은 다섯), carries = false(글은 메모리에서만, 산출에 싣지 않음) · `candidates`: bench_candidates, 여럿, 선택, evaluate, carries · `registry`: id_registry(연구용 v0, 제어) · `registry_eval`: id_registry(평가 목록, 제어) | `profile`: **overlap_profile**(새 타입 — §20.13) |
+| `final` | `registry`: id_registry(연구용 v0 = `id-registry-study-v0`, 제어 — v0.1 이 품을 판) · `registry_eval`: id_registry(`id-registry-eval-v0`, 제어) · `external`: qa_jsonl, 여럿(`polqa-v1-qa`·`polqa-v1-heldout-qa` — 기출 / `bench-kmmlu-redux-qa` — 대조만), evaluate, carries · `context`: text_jsonl, 여럿, 선택(`polqa-v1-text` — 지문 접기, D2-0435 ②), evaluate, carries · `candidates`: bench_candidates, 여럿(채점형 2과제 — `law-bench-candidates-study` 의 조문 번호 + 115 쟁점 극성 후보, Q2-165), evaluate, carries · `qa_domain`: qa_jsonl, 여럿(학습 쪽 도메인 QA — 근접 중복 간선의 상대), carries = false · `marks`: clean_marks(제어 — prep `cross` 의 평가 겹침 표시) · `blocklist_other`: blocklist, 여럿, 선택(제어 — 개발 묶음 차단목록: `blocklist-study-v0`·`blocklist-tune-v0`·`blocklist-general-v0`) | `id_registry`: id_registry(v0.1) · `suite_final_heldout`: eval_suite(tier `final_heldout`) · `suite_final_aux`: eval_suite(tier `final_aux`) · `suite_scored`: eval_suite(tier = 파라미터 `scored_tier`) · `blocklist`: blocklist(v0.1) · `contam`: contam_report · `near_index`: **overlap_index**(새 타입 — 봉인 문항의 근접 색인, 글 없음) |
+| `final_gen` | `gen_items`: bench_candidates, 여럿(생성 도구의 벤치 용도 산출 — `item_origin = generated` + 검수 통과 표지), evaluate, carries · `registry`: id_registry(**v0.1** — `final` 의 산출, 제어) · `near_index`: overlap_index(`final` 의 산출, 제어 — 사람 저작 봉인 문항과의 근접 대조를 **봉인 묶음을 열지 않고** 하는 길) · `blocklist_human`: blocklist(v0.1, 제어 — 열쇠 겹침 대조) · `gen_prior`: blocklist, 선택(제어 — 직전 생성 차단목록의 불변 판 `@v<N>`, 누적 검사 — §20.11 주의) | `suite_final_gen`: eval_suite(tier `final_heldout`, 문항 전부 `item_origin = generated`) · `blocklist`: blocklist(파생 층만 — id 층 0줄) |
+
+- **봉인 묶음을 입력으로 받는 명령은 없습니다** — 입력에 봉인 tier 의 eval_suite 가 있으면 spine 이 열기 결정을 요구하므로(spine §5.7) `final_gen`·mix·생성 도구는 봉인 문항 대신 `near_index`(MinHash 밴드 열쇠·정규화 열쇠 해시만)와 차단목록(해시만)을 받습니다. 개발 묶음(easy·main)도 `final` 이 읽지 않고 그 run 들이 낸 **차단목록**(`blocklist_other`)을 받음 — main 묶음을 읽으면 spine 이 조회 사건을 남기기 때문(§5.7 「easy·main 조회 횟수」 — 차단목록 짓기는 조회가 아님).
+- **원천 문서(정제 corpus)를 다시 훑지 않습니다**: 학습 자료 ↔ 평가 문항 겹침은 prep `cross` 가 이미 같은 평가 목록으로 재 표시 겹(`clean_marks` 의 `eval.eval_refs`)에 남겼으므로(prep.md §17.7), `final` 은 그 표시를 문항별로 모아 겹침 보고를 지을 뿐입니다. 생성 갈래 문항은 원문에서 만든 것이라 원문과 겹치는 것이 정상이고(D2-0446 ② — 원천 지식은 오염이 아님) 막는 것은 문항 자체의 학습뿐 — 문항 단위 차단목록이 그 일을 함.
+- **권리**: 봉인 묶음의 parents = external·context·candidates(carries) + 제어 입력. `qa_domain` 은 글을 산출에 싣지 않으므로 carries = false(§17.2 와 같은 근거). 기출은 저장·평가만(D2-0116 ⑬).
+
+### 20.3 규칙
+
+**① 문항 모으기 — 갈래별**
+
+| 갈래 | 출처 | 묶음(산출) | 수의 정본 |
+|---|---|---|---|
+| 최종 보존 | `holdout.final_heldout_sources`(2026 기출) 원천의 적격 문항 전부 | `suite_final_heldout` | config `holdout.polqa_split.reserve` |
+| 최종 보조(기출) | 2022~2025 기출 중 §19.4 ①~④ **같은 함수**로 다시 구한 gate 문항 — 다시 구한 목록의 sha256 이 고정 기록 config `holdout.final_aux_gate_ids_sha256`(D2-0440 ① 값)과 다르면 시작 전 거부 | `suite_final_aux` | `holdout.polqa_split.gate` |
+| 채점형 2과제 | `candidates` 의 조문 번호 맞히기 + 115 쟁점 극성(Q2-165 ① — 생산자는 derive 다음 판) 각 과제에서 묶음 해시 순으로 과제당 `holdout.min_items_per_task` 에 닿을 때까지(§19.4 ④ 의 「닿을 때까지 담음」 규칙) | `suite_scored`(tier = `scored_tier`) | `holdout.min_items_per_task` |
+| 생성 | `final_gen` 의 입력 전부(검수 통과분) | `suite_final_gen` | 생성 도구 쪽(Q2-166) |
+
+- 적격(기출): §4.1 의 외부 문항 조건(kind = choice · 사람 저작 · 제외 표시 없음) 그대로. **기출 문항은 tier 를 둘 이상 가지지 않음**(2026 은 `final_heldout` 만, gate 는 `final_aux` 만, tune·풀은 이 명령이 싣지 않음).
+- **보기 순서**: 기출·외부는 원천 그대로(`position_rule = source` — §4.1), 채점형·생성 문항은 §4.2 정답 위치 균형 배치(`bench.mcq_position`).
+- 노출 표지(§4.2): 기출 = `{question: blocked, source_text: external}`, 조문 번호 = `in_training`, 115 쟁점 극성 = 그 문서 단위의 train_policy 로(§4.2 규칙), 생성 = `{question: blocked, source_text: in_training}`(원문 제한 없음 — D2-0446 ②, 원문 문서가 v0.1 의 `exclude_doc` 단위면 `held_out`).
+
+**② 지문 접기(D2-0435 ② 를 봉인 묶음에도)** — §19.10 의 규칙 그대로(`question = {지문}\n\n{질문}`, 못 얻으면 거부, 묶음·배정은 접기 **전** 기록으로). 접은 질문에 정답 글이 들어가 `item.answer_not_in_prompt` 에 걸리는 문항은 **싣지 않고 셈**(`pbench.final.context_answer_in_prompt{<묶음>: n}`) — 봉인 묶음의 수가 config 값보다 줄면 그 수를 그대로 보고하고 대체 문항을 채우지 않음(봉인 문항 집합을 결과를 보고 바꾸지 않음). 표본 실행에서 이 수가 0 이 아니면 전체 실행 전에 조율자에게 올림(D2-0435 ② 「많으면 계약 질문」).
+
+**③ 질문 근접 중복(§18.1 확정)** — 대조 글과 판정:
+- **대조 글**: 기출 = 줄기 + 정렬한 보기(§16.3 r2 의 열쇠 재료와 같은 필드 — 원천이 적어 둔 줄기·보기; 제목·본문 휴리스틱 금지), 그 밖 = 질문(지시) 글. 정규화 = `norm-1`(§4.3). **틀 문구 제거**(`tmpl-1`, 규칙 상수): 입력 산출물(원천)마다 정규화한 질문의 머리·꼬리 조각 가운데 그 원천 문항의 1% 이상·20문항 이상에 되풀이되는 가장 긴 조각을 떼고 잼 — 뗀 조각의 수·길이는 measure(`pbench.overlap.template_affixes{<원천>: {n, chars_max}}`)로만(조각 글은 싣지 않음). 판단: 원천이 적어 둔 필드가 아니라 빈도로 고르는 규칙이라 `overlap` 표가 「뗀 경우 / 안 뗀 경우」 두 열을 나란히 내고, 사람이 H-a 를 고를 때 함께 봄(뗀 쪽이 성분을 더 키우면 보수 쪽).
+- **판정**: 길이 L(틀 제거·정규화 뒤 글자 수) ≤ `near_dup.exact_max_chars` → 정규화 글 완전 일치만 · L ≥ `near_dup.jaccard_from_chars` → 글자 5-그램 Jaccard ≥ `near_dup.jaccard`(0.8 — D2-0384 A1) · 사이 → 문턱을 1.0 에서 0.8 로 선형(두 글 중 짧은 쪽 길이 기준). 후보 쌍은 MinHash·LSH(§18.11 의 prep `dedup.py` 사본 — `oph_signature`·`band_keys`·`jaccard`·`UnionFind`), 판정은 **정확 Jaccard** 로 다시 셈(밴드 적중만으로 잇지 않음). 짧은 글 규칙(§18.11 3-2): `near_dup.short_min_words` 어절 미만이거나 `near_dup.answer_token_vocab` 만으로 된 글은 근접 간선을 만들지 않고 사유별로 셈(`pbench.overlap_skipped_by_reason`) — 어휘 대조는 정규화 **전**.
+- **값의 자리**: `exact_max_chars`·`jaccard_from_chars`·`short_min_words`·`answer_token_vocab` 는 사람 값(Q2-164 — `overlap` 실측 표 뒤). 값이 하나라도 null 이면 `final` 은 표본·전체 모두 시작 전 거부(`param_value_missing` — 값 없이 봉인 묶음을 만들지 않음). 출발점(조사 A §0 ② 의 decon 선례 — 「합친 길이 20 토큰 이하 완전 일치, 50 토큰 이상 0.8」 ㉡)은 Q2-164 의 추천 재료.
+
+**④ 묶음 = 연결 성분과 쪽 배정** — 간선 = 연구용 v0 의 묶음(§3.3·§17) ∪ 평가 목록의 묶음(§16.3) ∪ ③ 의 근접 간선(평가 문항끼리 · 평가 문항 ↔ 학습 쪽 도메인 QA 기록) ∪ 같은 지문 간선(§17.12 ③ 규칙 그대로). 한 성분에 여러 쪽이 걸리면 **강한 쪽이 이김**: 봉인(`final_heldout` > `final_aux` > 채점형) > 개발(tune·풀·main·easy) > 학습. 결과:
+  - 학습 쪽 기록이 평가·봉인 문항과 한 성분 → v0.1 에 단위로 더함(사유 `group_closure` 그대로 — 새 사유 이름 없음, 정책 `exclude_item`; 그 기록이 가리키는 지문 문서는 문서 단위로 번지지 않음 — §3.3 「항목은 문서 묶음으로 번지지 않음」과 같은 이유, D2-0125).
+  - 개발 묶음 문항이 봉인 문항과 한 성분 → 봉인 쪽은 그대로, 그 개발 문항 id 를 `contam` 의 `dev_conflicts` 에 적음(§19.4 ⑦ 의 「제외 문항 id 목록」을 사람·에이전트가 아니라 이 명령이 냄). 개발 묶음 산출은 불변이고, 보고 단계와 다음 개발 묶음 run 이 이 목록을 받음(§20.18).
+  - 봉인 문항끼리 다른 tier 가 한 성분 → 그대로 두고 셈(`pbench.final.cross_tier_components`) — 둘 다 학습에서 빠지므로 누출이 아니고, 출처별·tier 별 보고의 독립성 참고 값.
+  - **gate 목록은 바뀌지 않음**(§19.4 ④ — 묶음이 합쳐져도 고정 목록으로 줄이기만): gate 문항이 2026 문항과 한 성분이면 gate 에서 빼지 않고 셈만.
+
+**⑤ id_registry v0.1** — `registry.json.version = "v0.1"`, `purpose = "study"`, `rules_version` 새 값, `regroup_keys` = 네 키(근접 중복 포함), `sources` = v0 의 원천 ∪ `qa_domain` 의 원천. 단위 = v0 단위 전부(같은 id·사유·정책 — 묶음 id 는 합쳐지면 바뀜) + ④ 의 추가 기록. 단조: postcheck `pbench.contains_prior`(§17.4 와 **같은 검사 이름·같은 판정**, 대조 대상만 `registry` 입력). 추가분 보고(D2-0294 「추가분 수·비중」): `pbench.v01_added{units, by_source{…}, by_reason{…}, records_with_derived}`.
+
+**⑥ 기출 대조와 KMMLU-Redux ↔ 기출(§18.7 ①)** — ③ 과 **같은 함수·같은 코드 길**(PB-73)로 KMMLU-Redux 문항과 기출 전부(2022~2026)를 대조해 적중을 `contam.kmmlu_hits` 에(양쪽 문항 id 의 해시 꼴 `eval_ref` — prep §17.7 과 같은 sha256(unit_id) 앞 12자, 글 없음). 어느 쪽에서 뺄지는 사람 값(Q2-167 ①) — 이 명령은 봉인 기출을 빼지 않음(봉인 집합을 결과로 바꾸지 않음).
+
+**⑦ 차단목록 v0.1(학습 차단의 정본)** — id 층 = v0.1 단위 전부. 파생 층 = 이 run 의 세 묶음 문항의 `question`·`question_answer`·`title_answer`(§4.3·§4.3.1 그대로 — **접기 전 원문 질문**으로, §19.10 끝 항목) ∪ `blocklist_other` 의 파생 층 줄(같은 열쇠는 한 줄 — 가장 작은 item_id). `blocklist_other` 의 id 층은 복사하지 않고 v0.1 ∪ 평가 목록 단위 안에 있는지만 봄(precheck `inputs.other_blocklists_covered`). kind 목록·`norm-1` 은 그대로라 **types `blocklist` enums·세 사본 무변경**.
+
+**⑧ 겹침 보고 `contam`** — 문항(봉인·채점형)마다 `{eval_ref, suite, origin, train_hits{item, item_answer, passage, citation}, kmmlu_hit, cross_tier}` + `dev_conflicts[{eval_ref, dev_suite}]`(개발 쪽 id 는 그 개발 묶음 산출의 문항 id 그대로 — 개발 문항 id 는 봉인 글이 아님). `train_hits` 는 `marks` 의 `eval.eval_refs` 를 모은 것(재지 않음 — marks 를 만든 평가 목록이 `registry_eval` 과 같은 content_id 인지 precheck `inputs.marks_eval_list_same`). **학습 쪽 적중 문서·기록의 처리**: 표시 겹의 `item`·`item_answer` 는 mix 가 이미 그 표시대로 다룸(prep·mix 계약) — 이 명령은 셈해 보고만. 적중이 남은 봉인 문항(학습 쪽에 문항+정답이 그대로 있는데 표시가 원천 인용으로 넘어간 경우 등)의 처리는 Q2-167 ②.
+
+**⑨ 근접 색인 `near_index`** — 봉인·채점형 문항마다 `{eval_ref, suite, len_norm, exact_key, bands[]}`(정규화 글 해시와 MinHash 밴드 열쇠 — `tmpl-1`·`norm-1`·밴드 매개변수 판을 `index.json` 에). 글·보기·정답 없음 — 차단목록과 같은 층의 정보(해시)만. 소비자: `final_gen`(생성 ↔ 사람 저작 근접), 생성 도구(학습용 생성물 ↔ 봉인 문항 근접 — §20.18), mix(선택, 다음 판).
+
+**⑩ 생성 갈래(`final_gen`)** — 사람 지시 ①~③·D2-0446:
+- **받는 문항**: `item_origin = generated` 이고 `gen.purpose = bench` · `gen.review.status = passed`(사람 전수 검수 통과 — D2-0446 ③)인 문항만. 하나라도 아니면 입력째 거부(`input_invalid` — 「검수 통과 표지가 없는 생성 문항」, 조용히 거르지 않음: 전수 검수가 규칙이라 빠진 것은 생성 도구 쪽 사고). 검수 시트·판정 기록 자체는 받지 않음(생성 도구의 감사 시트·검수 결과 산출이 정본 — `gen.review.sheet_content_id` 로 가리킴).
+- **원문 제한 없음**(D2-0446 ②): 문항의 `source_doc_id` 는 학습 문서여도 됨 → 이 갈래에는 types `item.units_registered`(문항의 단위가 registry 에 있어야 함)를 적용하지 않음(§20.13 — requires 를 `item_origin ≠ generated` 로 좁힘).
+- **근접 대조**: ③ 규칙으로 생성 문항끼리 묶고(묶음 = 연결 성분 — 묶음 bootstrap 의 단위), `near_index` 와 대조해 사람 저작 봉인 문항과 한 성분이 되는 생성 문항은 **싣지 않고 셈**(`pbench.gen.dropped.near_human_sealed`) — 출처별 점수(생성만 vs 사람만)가 같은 문항을 두 번 세지 않게. `blocklist_human` 열쇠와 완전 일치도 같은 사유.
+- **봉인과 tier**: 산출 묶음 하나, tier `final_heldout`(최종 평가 때 사람 저작 `final_heldout` 과 같은 열기 결정의 `eval_suites` 목록에 함께 들어감 — spine §5.7 그대로, tier 닫힌 목록 무변경). 새 tier(가칭 `final_gen`)를 두지 않은 까닭: 열기 규칙이 같고, 닫힌 목록을 바꾸면 spine·types·eval·cli 문구 사본이 함께 바뀜(§18.13 ⑦ 의 규모) — 출처 구분은 tier 가 아니라 문항 `item_origin`·`suite.json.origins` 로.
+- **문항 단위 차단목록**: 파생 층 = 생성 문항마다 `question`·`question_answer`(그리고 `title` 이 있으면 `title_answer`) — kind 무변경. id 층 0줄(원문 단위를 막지 않음 — D2-0446 ②). 이 차단목록이 학습용 생성물(qagen·rephrase)과 mix 의 학습 기록을 문항 단위로 거름(§20.18).
+- **시점 분리(사람 지시 ③)**: 사람 저작 묶음(`final`)은 생성 갈래를 기다리지 않고 봉인 승인. 생성 갈래는 **본 학습 자료(mix 의 본 학습 run) 확정 전**까지 승인돼 그 차단목록이 mix 에 들어가면 됨. 여러 번 들어오면 `gen_items` 를 누적해 다시 돌림(같은 출력 이름 — 새 판이 승인되면 별칭이 옮겨 감) — 새 판은 옛 판 문항을 **모두 품어야** 함(precheck `inputs.gen_prior_contained` — 레시피의 `gen_prior` 입력이 있을 때; 봉인 문항을 빼는 것은 결과를 보고 고르는 일이 될 수 있어 금지). 본 학습 mix 뒤에 생성 문항이 더해지면 그 mix 는 입력이 바뀌어 「낡음」(정상 — 학습 자료가 그 문항을 거르지 않았으므로).
+
+### 20.4 출처 표지 — `item_origin` 과 보고 갈래
+
+- 문항의 `item_origin`(types 닫힌 목록 `human`·`derived`·`generated` — 이미 있음)을 보고 갈래 둘로 읽음: **사람 저작 = `human` ∪ `derived`**(모델이 만들지 않음 — 원천 사람 저작 문항 또는 원천 구조에서 코드가 결정적으로 지은 문항), **생성 = `generated`**(모델 생성 + 사람 전수 검수). D2-0446 ① 의 「human | generated」를 이 두 갈래로 놓는 것은 설계 범위의 해석(장부 기록 후보) — 규칙 파생(`derived`)을 생성으로 세면 「모델이 만든 문항의 효과」를 가르려는 결정 취지가 흐려짐.
+- **생성 모델·skill 판**(D2-0446 ①): 생성 문항에 선택 키 `gen{model, family, revision, served_model, skills[{name, version, sha256}], prompt_sha256, purpose, review{status, reviewers, sheet_content_id}}`(types `bench_candidates`·`eval_suite` record 의 선택 키 — §20.13, 사람 저작 문항에는 키 없음 → 옛 산출 바이트 불변). 칸 이름은 생성 공통 규약의 `metadata.gen` 과 같게(generation-common.md §G9 — 그쪽이 정본, 다르면 그쪽을 따름).
+- **`suite.json.origins`**: `{human: n, generated: n, generated_by_model{<모델 판>: n}}` — 묶음마다(사람 저작 묶음은 `generated: 0`).
+- measure `pbench.final.origins{<묶음>: {human, derived, generated}}`·`pbench.gen.origins{by_model{…}, by_area{<gen.area>: n}}`(영역 칸은 생성 도구가 적은 값 — Q2-166).
+
+### 20.5 파라미터(판 6 — 새 명령 셋)
+
+pydantic `OverlapParams`·`FinalParams`·`FinalGenParams`(기존 판별 합집합 `PbenchParams` 에 더함 — 키 집합으로 가름, §5 규칙).
+
+| 이름 | 명령 | 꼴 | 필수·기본 | 출처 | 뜻 |
+|---|---|---|---|---|---|
+| 역할 이름과 같은 입력 파라미터(`external`·`qa_domain`·`candidates`·`registry`·`registry_eval`·`context`·`marks`·`blocklist_other`·`gen_items`·`near_index`·`blocklist_human`·`gen_prior`) | 해당 명령 | `{ref, content_id, path}` 또는 그 목록 | §20.2 | spine | 역할 이름 = 파라미터 이름(spine) |
+| `regroup_keys` | overlap·final | 네 키 | 필수 | config `holdout.regroup_unit` | 네 키 모두 구현 값(판 6 부터 `question_near_dup` 구현) |
+| `near_dup` | final·final_gen | `{exact_max_chars: int ≥ 0, jaccard_from_chars: int > exact_max_chars, jaccard: 0 < float ≤ 1, short_min_words: int ≥ 1, answer_token_vocab: [str]}` | 필수(값 null 이면 `param_value_missing`) | config `holdout.near_dup`(새 키 — Q2-164) | ③ |
+| `giant_component_max_share` | final | 0 < float ≤ 1 \| null | 필수(null 이면 전체 실행 거부, 표본은 셈만) | config `holdout.giant_component_max_share`(새 키 — Q2-097) | 한 성분이 한 과제 문항의 이 몫을 넘으면 postcheck 실패(사람 decide 로 — §20.7) |
+| `exam_split` | final | config 꼴 그대로 | 필수 | config `holdout.polqa_split` | gate·reserve 수(tune 은 읽지 않음) |
+| `final_heldout_sources` | final | `[str]` | 필수 | config `holdout.final_heldout_sources` | 최종 보존 원천 |
+| `gate_ids_sha256` | final | 64자리 16진 | 필수 | config `holdout.final_aux_gate_ids_sha256`(새 키 — 사람 값이 아닌 **고정 기록**, D2-0440 ①) | ① 의 대조 |
+| `scored_tier` | final | enum `final_aux`·`main` | 필수 | config `holdout.scored_tasks_tier`(새 키 — 지금 값 `final_aux` = D2-0427, 재검토 Q2-165) | 채점형 묶음의 tier |
+| `scored_min_items` | final | int ≥ 1 | 필수 | config `holdout.min_items_per_task` | 과제당 문항 수 |
+| `position` | final·final_gen | §5 그대로 | 필수 | config `bench.mcq_position` | |
+| `grid` | overlap | 도구 상수(파라미터 아님) | — | — | 후보 경계값 격자(완전 일치 끝 0~60자·0.8 시작 30~120자, 10자 간격) — 규칙 판 `ovl-grid-1` 에 고정 |
+| `full_run_approval` | final·final_gen | `D2-NNNN@<표본 id 12자>` \| null | spine(`[run].approval_param`) | config `holdout.final_full_run_approval`·`holdout.final_gen_full_run_approval`(새 키 — 사람이 적는 승인 값, 배포 값 null) | 표본 먼저(§17.12 ⑩ 장치 그대로) |
+| `seed`·`limit`·`log_level` | 셋 다 | §5 | | | `seed` 는 기존 기본 0 — gate 재계산이 §19 와 같은 시드여야 함 |
+
+### 20.6 시작 전 검사(precheck)
+
+공통 §A5 + `inputs.boundary_recheck`(받는 타입마다 checks ∪ requires) + 아래.
+
+| 항목 | 명령 | 내용 | 오류 |
+|---|---|---|---|
+| `inputs.registry_version_v0` | overlap·final | `registry` 의 `version = v0`·`purpose = study` | `input_invalid` |
+| `inputs.registry_v01` | final_gen | `registry` 의 `version = v0.1`, `near_index`·`blocklist_human` 의 parents 에 같은 registry | `input_invalid` |
+| `inputs.candidates_registry_same` | final | candidates 의 parents 에 같은 `registry`(연구용 v0) content_id | `input_invalid`(recovery: 「채점형 후보를 연구용 보존 목록으로 다시 만듭니다 — `pmodel run derive_bench_study`」) |
+| `inputs.final_sources_present` | final | `final_heldout_sources` 의 원천이 `external` 에 있음(없으면 최종 보존 묶음이 빔) | `input_invalid` |
+| `inputs.gate_ids_fixed` | final | §19.4 ①~④ 로 다시 구한 gate 목록 sha256 = `gate_ids_sha256` | `input_invalid`(「gate 목록이 기준점 때 고정한 것과 다릅니다 — 입력 기출 산출물·시드·분할 값이 바뀌었는지 `pmodel show holdout_dev` 와 대조」) |
+| `inputs.marks_eval_list_same` | final | `marks` 의 `marks.json.inputs` 에 든 평가 목록 content_id = `registry_eval` | `input_invalid` |
+| `inputs.other_blocklists_covered` | final | `blocklist_other` 의 id 층 단위 ⊆ v0.1 단위 ∪ `registry_eval` 단위, `norm_version` 이 아는 판 | `input_invalid` |
+| `inputs.gen_reviewed` | final_gen | 모든 문항이 `item_origin = generated`·`gen.purpose = bench`·`gen.review.status = passed` | `input_invalid` |
+| `inputs.gen_prior_contained` | final_gen | `gen_prior` 입력이 있으면 그 차단목록 파생 줄의 `item_id` 집합 ⊆ 이번 입력 문항 id | `input_invalid` |
+| `params.near_dup_set` | final·final_gen | `near_dup` 의 값이 모두 있음 | `param_value_missing` |
+| `params.full_run_approved` | final·final_gen | §17.12 ⑩ 그대로 | `human_input_needed` |
+| `inputs.external_kind`·`edges.none` | 해당 | §6 그대로 | |
+
+### 20.7 사후 검사(postcheck) — 봉인 승인의 기계 검사(D2-0447)
+
+| 산출 | 검사 |
+|---|---|
+| `id_registry`(v0.1) | types `id_registry` 전부 + `pbench.contains_prior`(v0 단조) · `pbench.groups_recheck`(근접 간선 포함 — **독립 재셈**, PB-69) · `pbench.ledger_closure` · 공통 셋 |
+| 봉인·채점형 묶음 | types `eval_suite` 전부 + `suite.group_matches_registry`(§18.2) · `pbench.position_balance`(채점형·생성만) · `pbench.final_split_recheck`(갈래 배정·gate 목록·접기를 **산출 함수를 부르지 않는 코드**로 다시 셈 — §19 의 `indep_split`·`indep_context` 사본 규칙) · `suite.gate_human_authored_only`(§18.10 — **사람 저작 묶음 셋**에서 `item_origin ∈ {human, derived}`) · `pbench.no_cross_tier_items`(한 문항 id 가 두 묶음에 없음) · `pbench.giant_component`(값이 있을 때 — 넘으면 실패, measure 는 늘 냄) |
+| `suite_final_gen` | types 전부 + `suite.gen_only_reviewed`(문항 전부 생성·검수 통과) · `pbench.gen_not_near_human`(near_index·blocklist_human 대조 독립 재셈 = 0) |
+| `blocklist`(v0.1·생성) | types `blocklist` 전부 + `pbench.blocklist_covers`(파생 층 = 이 run 묶음 문항 × 열쇠 + `blocklist_other` 파생 줄 − 겹침 — §7 식의 확장) |
+| `contam`·`near_index`·`profile` | 새 타입 checks(§20.13) + `pbench.no_eval_text`(prep `no_eval_text` 와 같은 꼴 — 봉인·기출 정규화 글의 20자 창이 산출 어느 파일에도 없음) |
+
+- **봉인 승인 조건**(D2-0447 ① — 사람 표본 감사 없음, 승인 명령은 사람이 `pmodel decide` 로): 위 postcheck 통과(통과하지 못하면 산출물이 생기지 않음) + measure 확인 다섯 — ⓐ v0.1 ⊇ v0(`contains_prior`) ⓑ 학습 자료 겹침 적중 중 처리 안 된 봉인 문항 0 또는 Q2-167 ② 처리대로 ⓒ KMMLU-Redux ↔ 기출 적중 수(Q2-167 ①) ⓓ 거대 성분 경보 통과(Q2-097) ⓔ 기출 원천 행·반입 직후 census 있음(계획 P3 완료 행 — 원천 행 `polqa_v1`·`polqa_v1_heldout` 과 ingest census). 사람이 정한 값이 필요한 ⓑⓒⓓ 는 gates.toml 초안(advisory, `pending_tool` — 주석)으로 화면에 보임.
+
+### 20.8 measures
+
+`pbench.overlap.pairs{<원천 쌍>: {<길이 구간>: {<유사도 띠>: n}}}`·`pbench.overlap.grid{<exact_max>/<jaccard_from>: {merged_items, components, max_component_share, by_pair{…}}}`·`pbench.overlap.template_affixes`·`pbench.overlap_skipped_by_reason`(overlap) · `pbench.final.suites{<묶음>: {n, by_task, by_year?, position_counts}}`·`pbench.final.gate_ids_sha256`·`pbench.final.context_answer_in_prompt`·`pbench.final.cross_tier_components`·`pbench.final.origins`·`pbench.v01_added`·`pbench.groups`(§8 에 길이 구간 열 — §18.1)·`pbench.giant_component{max_share, task, n}`·`pbench.contam{train_hit_items{<묶음>: n}, kmmlu_hits, dev_conflicts}`·`pbench.blocklist`(§8 + `from_other`)(final) · `pbench.gen{items, dropped{near_human_sealed, key_collision}, origins}`(final_gen) · 공통 `pbench.ledger`·`sample`·`extrapolated_full`·`wall_seconds`·`peak_rss_mb`. **재지 않는 칸은 null**(§17.12 ⑥ 규칙 — 0 을 박지 않음). 문항 글·보기 글은 어느 measure 에도 없음.
+
+### 20.9 오류와 recovery 재료
+
+공통 §A5 + 아래(이름은 기존 이름만 — 새 오류 이름 없음; `param_value_missing`·`human_input_needed` 는 이미 있는 이름).
+
+| 상황 | 오류 | recovery 문안(구현 회차가 errors.py 사본과 한 커밋) |
+|---|---|---|
+| 근접 중복 경계값 없음 | `param_value_missing` | 「근접 중복 경계값(config holdout.near_dup)이 비었습니다 — `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다」 |
+| gate 목록 불일치 | `input_invalid` | §20.6 |
+| 검수 통과 표지 없는 생성 문항 | `input_invalid` | 「사람 전수 검수를 통과한 생성 문항만 받습니다 — 생성 도구의 검수 결과 반영 단계를 먼저 실행합니다」 |
+| 거대 성분 초과 | 사후 검사 실패 | 「한 묶음이 과제 문항의 기준 몫을 넘습니다 — 실측 표를 보고 경계값(holdout.near_dup) 또는 경보 값(holdout.giant_component_max_share)을 사람이 다시 정합니다」 |
+
+### 20.10 표본 실행
+
+공통 §A3. `overlap` = 원천마다 묶음 해시 순 앞 N(봉인 원천도 표본에 듦 — 산출에 글이 없으므로). `final` 표본 = `holdout.study_sample_limit` 꼴의 앞 N 묶음 + **봉인 갈래마다 바닥 1 묶음**(2026·gate·채점형 각 과제) — 단 gate 목록 대조(`inputs.gate_ids_fixed`)는 표본에서도 전체 목록으로(목록은 기출 전체에서 구해야 뜻이 있음 — 표본은 싣는 문항만 줄임). 표본 산출은 승격 불가(spine). 승인 잠금: 전체 실행은 `full_run_approval` = 승인한 표본 id(§17.12 ⑩ — derivation_key 대조, 코드를 바꾸면 표본부터 다시). 외삽 = §10 판 2 셈.
+
+### 20.11 tool.toml 초안(구현 회차가 옮김 — 지금 `tools/pbench/tool.toml` 은 고치지 않음)
+
+```toml
+[tool]
+contract_version = 6   # 판 6(pbench.md §20): 명령 overlap·final·final_gen, id_registry v0.1, 봉인 묶음 셋, 차단목록 v0.1, contam_report·overlap_index·overlap_profile
+commands = ["ids", "holdout", "holdout_dev", "overlap", "final", "final_gen"]
+
+[compat]
+compatible_from = 3
+commands = ["ids", "holdout", "holdout_dev"]   # 판 6 은 기존 세 명령의 params·산출 바이트를 바꾸지 않음(증거 = 회귀 시험 PB-98). 새 명령 셋은 옛 산출이 없음 — 목록에 넣지 않아 다음 판에서 호환이 잘못 번지지 않게
+
+# [[consumes]] — 새 역할(기존 역할은 commands 만 넓힘)
+#   registry(id_registry): commands += ["overlap", "final", "final_gen"]
+#   external(qa_jsonl): commands += ["overlap", "final"] · context(text_jsonl): commands += ["final"]
+#   candidates(bench_candidates): commands += ["overlap", "final"] · qa_domain(qa_jsonl, carries=false): commands += ["overlap", "final"]
+#   registry_eval(id_registry): commands += ["overlap", "final"]
+#   새: marks(clean_marks, 제어, final) · blocklist_other(blocklist, many, 선택, 제어, final) · gen_items(bench_candidates, many, evaluate, carries, final_gen)
+#        near_index(overlap_index, 제어, final_gen) · blocklist_human(blocklist, 제어, final_gen) · gen_prior(blocklist, 선택, 제어, final_gen — 아래 주의)
+# [[produces]] — 새 역할
+#   id_registry: commands += ["final"] · blocklist: commands += ["final", "final_gen"]
+#   suite_final_heldout·suite_final_aux·suite_scored(eval_suite, final) · contam(contam_report, final) · near_index(overlap_index, final)
+#   suite_final_gen(eval_suite, final_gen) · profile(overlap_profile, overlap)
+# [run] approval_param = "full_run_approval" 그대로(final·final_gen 의 run 만 레시피가 실음)
+# [measures].names += §20.8 의 새 이름 · [errors] 새 이름 없음(recovery 문안만 — errors.py 사본과 한 커밋)
+```
+
+- **주의 — `gen_prior`**: 옛 생성 묶음은 봉인 tier(`final_heldout`)라 eval_suite 로 받으면 spine 이 열기를 요구함 → `gen_prior` 는 **옛 생성 차단목록(blocklist)** 으로 받고 「옛 판 문항 id ⊆ 이번 문항 id」 를 차단목록 파생 줄의 `item_id` 로 봄. 참조는 **불변 판 번호 `art://pbench/blocklist-gen-v01@v<N>`**(spine 참조 문법 — `@approved` 로 걸면 새 판이 승인되는 순간 입력이 자기 자신으로 바뀌어 그 run 이 늘 「낡음」이 되는 고리가 생김). 첫 갈래에는 이 입력을 두지 않고, 갈래를 더할 때 레시피의 `<N>` 을 직전 승인 판 번호로 적음(`pmodel show pbench/blocklist-gen-v01` 의 판 목록).
+- 역할 이름 `id_registry`(산출)와 소비 `registry` 는 다름(§2 규칙 — spine `load_tool` 의 parent 풀이).
+
+### 20.12 `[compat]` — 판 변경이 보존 ID·정제·census 를 낡게 보이지 않게
+
+- `contract_version` 5 → 6 은 pbench 모든 run 의 run_key 를 바꿈(spine — tool.toml 의 판이 키에 듦). `compatible_from = 3` + **`commands = ["ids", "holdout", "holdout_dev"]`**(D2-0422 장치)로 기존 run(`holdout_ids` v0·eval·study, `holdout` v0, `holdout_study`, `holdout_dev` tune·general)은 「끝남(호환)」 — 다시 돌지 않고 content_id 그대로라 하류(정제 `clean`·`clean_cross`·derive·mix `count`(census)·eval 기준점)가 낡지 않음(하류의 정체는 상류 run_key 가 아니라 입력 content_id 에 듦).
+- **증거 요구(구현 회차)**: 회귀 시험 PB-98 — 판 5 fixture 의 세 명령 산출 파일 바이트(measures 의 새 null 칸 제외)가 판 6 코드와 같음. 그리고 실제 저장소에서 `pmodel status --json` 의 pbench·하류 단계 줄이 구현 커밋 전후로 같음(무관한 앞단계를 낡게 하지 않음 — AGENTS.md). 바뀌면 그 줄을 되돌리고 계약으로 다시 올림.
+- 기존 명령의 공유 모듈(`_frame.py`·`typechecks.py`·`norm.py`)을 고치면 derive 사본도 같이 바뀌어 derive 단계 소스 지문이 바뀜 — derive 도 `[compat]`(그쪽 판 그대로면 compatible_from 만으로 「끝남(호환)」)이 있는지 구현 회차가 확인(지금 derive tool.toml 에 `[compat]` 없음 → **공유 사본을 고치지 않는 쪽으로 구현**하거나 derive 판 올림과 함께 `[compat]` 을 둠 — §20.17).
+
+### 20.13 types.toml 묶음(구현 회차 — 지금 types.toml 은 주석 한 줄만)
+
+record 문자열은 시험 오라클이 파싱하므로(키 추가 = 생산자 판 올림 + fixture 갱신) 구현 회차가 test-engineer 와 한 커밋으로:
+1. **새 타입 `overlap_profile`**(생산 pbench overlap): `files = ["profile.json"]`, record = `{rules{tmpl, norm, shingle, grid}, inputs[{role, content_id}], pairs{…}, grid{…}, template_affixes{…}, skipped{…}}`, checks `profile.fields`·`profile.no_text`.
+2. **새 타입 `overlap_index`**(생산 pbench final): `files = ["index.json", "items/shard_{idx:06d}.jsonl.zst"]`, record = `{eval_ref, suite, len_norm, exact_key, bands[]}`, index.json = `{rules{tmpl, norm, shingle, bands, rows}, inputs[…]}`, checks `index.fields`·`entry.order_by_key`.
+3. **`contam_report` 자리표시 → v1-draft**(생산 pbench final): `files = ["contam.json", "items/shard_{idx:06d}.jsonl.zst"]`, record = `{eval_ref, suite, origin, train_hits{item, item_answer, passage, citation}, kmmlu_hit, cross_tier}` + contam.json `{dev_conflicts[{item_id, dev_suite}], kmmlu_hits[…], inputs[…]}`.
+4. **`bench_candidates`·`eval_suite` record 에 선택 키 `gen?{…}`**(§20.4) — `item.required_fields` 주석에 「item_origin = generated ⇔ gen 이 있음」(새 검사 이름 없이).
+5. **`bench_candidates` requires `item.units_registered` 를 `item_origin ≠ generated` 로 좁힘**(D2-0446 ② — 생성 문항은 원문 제한 없음) + 머리 주석의 「final_heldout·final_aux 에서 생성 문항 제외(D2-0089·0091 ①·0035)」를 D2-0446 으로 대체 표시.
+6. `eval_suite` `suite.header` 주석에 `origins`(§20.4) — suite.json 키 추가.
+7. 영향: pbench 판 6, derive(record 선택 키만 — 판 영향 없음, 생성 키를 만들지 않음), 생성 도구(벤치 용도 산출의 타입 = bench_candidates — 생성 도구 쪽 안건), eval(`gen` 칸을 읽어 출처별 보고 — eval 쪽 안건). 옛 산출물 무효 아님(선택 키·새 타입·좁힌 requires).
+
+### 20.14 레시피 배선 초안
+
+`recipes/police/recipe.yaml` 의 주석 블록 `holdout_overlap`·`holdout_v01`·`holdout_v01_gen`(구현 뒤 풂 — 지금 풀면 없는 명령·없는 config 키·없는 산출 이름 때문에 레시피 로드가 깨짐). 출력 이름: `overlap-profile-v01` · `id-registry-v01` · `suite-final-heldout-v01` · `suite-final-aux-v01` · `suite-scored-v01` · `blocklist-v01` · `contam-v01` · `near-index-v01` · `suite-final-gen-v01` · `blocklist-gen-v01` — 모두 **새 이름**(기존 승인 별칭을 옮기지 않음 — @approved 별칭 이동으로 하류가 저절로 새 판을 읽는 일 방지).
+
+### 20.15 gates.toml 초안(주석)
+
+`recipes/police/gates.toml` 끝의 주석 블록 — `holdout_v01.giant_component`(advisory, `threshold_ref = holdout.giant_component_max_share`)·`holdout_v01.unhandled_train_hits`(structural 0 — Q2-167 ② 결정 뒤 기준이 정해짐)·`holdout_v01.kmmlu_hits`(advisory, 기준 없음 — 보고). 모두 `pending_tool`(도구 measure 가 생기는 구현 회차가 active 로). 봉인 승인을 자동 승격(게이트 통과)으로 하지 않음 — **사람의 `pmodel decide` 승인**으로(봉인은 되돌릴 수 없는 행위라 사람 명령; 근거 수치는 기계).
+
+### 20.16 수용 시험(PB-98~)
+
+| # | 시험 | 음성 대조 |
+|---|---|---|
+| PB-98 | [compat] 회귀: 판 5 fixture 의 `ids`·`holdout`·`holdout_dev` 산출 바이트 = 판 6 | 기존 명령 규칙 하나를 바꾼 대역 → 바이트가 달라 잡힘 |
+| PB-99 | 길이 적응 판정: 짧은 질문 한 글자 차이 = 다른 묶음, 긴 글 Jaccard 0.8 이상 = 같은 묶음, 사이 선형 | 고정 0.8 대역 → 짧은 쪽에서 틀려 잡힘 |
+| PB-100 | gate 목록 고정: §19 와 같은 입력에서 sha256 같음 · 근접 간선이 gate↔tune 을 이어도 gate 불변, tune 문항이 `dev_conflicts` 에 | gate 를 다시 배정하는 대역 → sha 달라 잡힘 |
+| PB-101 | v0.1 단조: v0 단위 전부 같은 id·사유·정책, 추가분은 `group_closure`·`exclude_item` | v0 단위 하나를 뺀 산출 → `contains_prior` 실패 |
+| PB-102 | 봉인 묶음 사람 저작만: 생성 문항 하나를 `candidates` 에 섞은 fixture → `suite.gate_human_authored_only` 실패 | — |
+| PB-103 | 생성 갈래: 검수 표지 없는 문항 하나 → 입력째 거부 · 사람 저작 봉인 문항의 근접 변형 → 싣지 않고 셈 · 차단목록 id 층 0 · 원문이 학습 문서여도 받음 | `units_registered` 를 생성에도 거는 대역 → 받아야 할 문항을 거부해 잡힘 |
+| PB-104 | 봉인 글 비노출: 산출 디렉터리 전부에서 봉인 문항 20자 창 0(`no_eval_text`) | measure 에 질문 머리 글을 적는 대역 → 잡힘 |
+| PB-105 | 개발 묶음 차단목록 합치기: `blocklist_other` 의 파생 줄이 모두 v0.1 차단목록에 · id 층은 복사 안 됨 | 파생 줄 하나를 빠뜨린 대역 → `blocklist_covers` 실패 |
+| PB-106 | 지문 접기: 봉인 묶음의 접은 질문 = §19.10 꼴, 정답 든 문항은 싣지 않고 셈 | — |
+| PB-107 | `overlap` 표: 격자 칸마다 합쳐지는 문항 수 = 같은 경계값으로 `final` 을 돌린 성분과 같음(같은 함수) | 다른 정규화 대역 → 수가 달라 잡힘 |
+| PB-67~73(§18.11 ④) | 이 판에서 실제 시험으로 | |
+
+### 20.17 구현 회차 범위·순서(에이전트 없이 돌 수 있게 — 모두 `pmodel` 명령으로 실행)
+
+| 회차 | 담당 | 범위 | 어림(실작업일) |
+|---|---|---|---|
+| S1 | tool-builder pbench + test-engineer | `final`(근접 중복 제외 — 간선은 v0 묶음·평가 목록 묶음·r2 만, `near_dup` 값 요구는 S2 에서 켬)·v0.1·봉인 묶음 셋·차단목록 v0.1·`contam`(marks 모음·dev_conflicts)·`final_gen`·types 묶음 1~7·`[compat]`·PB-98·100~106 | 3 |
+| S2 | tool-builder pbench + test-engineer | `overlap` 명령·길이 적응 근접 중복·틀 제거·짧은 글 규칙·`near_index`·KMMLU↔기출·거대 성분·PB-67~73·99·107 | 2 |
+| D | tool-builder derive + test-engineer | 115 쟁점 극성 과제(Q2-165 ① 결정 뒤 — 입력 `qa`: aihub-115-qa, 연구용 v0 의 `case_reserve` 단위만 평가 후보) · derive_train 의 연구용 v0 + marks run(본 학습 과제 — mix 본 학습의 전제) · 공유 사본 처리(§20.12 끝) | 1.5 |
+| M | tool-builder mix + test-engineer | mix 판 6(`docs/tools/mix.md` §18) | 1 |
+| spine | spine-builder | §18.13 ⑦ 의 `final_aux` 이름·열기(이미 계약 — 구현 대기 상태면 같은 시기) | (§18.13) |
+
+순서: S1 → S2 → (D 는 S1 과 병행 가능) → M. S1 만으로는 `final` 이 `near_dup` 없이 돌아 v0.1 에 근접 추가분이 없음 → **봉인 승인은 S2 뒤**. 합계 약 7.5 실작업일 + 실행(아래).
+
+**실행 순서표(구현 뒤 — 승인·사람 값 자리는 사람)**
+
+| # | 명령 | 다음으로 가는 조건 |
+|---|---|---|
+| 1 | `pmodel status --json`(앞뒤 대조용 저장) | — |
+| 2 | `pmodel run derive_bench_issue --limit N` → `pmodel run derive_bench_issue` → `pmodel decide`(승인) — 새 단계(기존 `derive_bench_study` 에 run 을 더하지 않음: 별칭 이동·단계 막힘 방지, D2-0433 ① 선례) | Q2-165 결정 · 115 후보 수 ≥ `holdout.min_items_per_task` |
+| 3 | `pmodel run holdout_overlap --limit N`(표본) → `pmodel run holdout_overlap`(전체 — 글 없는 표만이라 승인 잠금 없음) → `pmodel show holdout_overlap` | 실측 표 |
+| 4 | 사람: config `holdout.near_dup`(Q2-164)·`holdout.giant_component_max_share`(Q2-097) 값 | 값 있음 |
+| 5 | `pmodel run holdout_v01 --run final --limit <holdout.study_sample_limit>`(표본) → `pmodel show holdout_v01` | 표본 postcheck 통과·`context_answer_in_prompt` 확인 |
+| 6 | 사람: 표본 승인 값을 `config.local.yaml` 의 `holdout.final_full_run_approval` 에 → `pmodel run holdout_v01 --run final`(전체) | 전체 postcheck 통과 |
+| 7 | `pmodel show holdout_v01`(§20.7 ⓐ~ⓔ 수치) → 사람: `pmodel decide <산출 id> --choose approve --by <이름> --evidence <측정 근거>`(v0.1·차단목록·봉인 묶음 셋·contam·near_index 각각) = **사람 저작 갈래 봉인 승인** | 승인 대기 0(`pmodel decide` 목록) |
+| 8 | `pmodel status --json` 을 1 과 대조(무관한 단계 줄 불변) | |
+| 9 | (생성 갈래 — 생성 도구가 검수 통과 산출을 낸 뒤) `pmodel run holdout_v01_gen --run gen --limit N` → 승인 값 → `pmodel run holdout_v01_gen --run gen` → `pmodel decide … approve` | **본 학습 mix 전** |
+| 10 | mix 본 학습 run(mix 판 6 — `registry_v01`·`blocklist`(v0.1)·`blocklist_add`(생성)) | P5·P6 |
+
+### 20.18 다른 도구 쪽 안건(이 회차는 그 문서를 고치지 않음)
+
+- **생성 도구 쪽 안건**(generation-common.md·qagen.md 담당 회차): ① 벤치 용도(`purpose = bench`)를 열 때 출력 타입 = `bench_candidates`(§20.13 ④ 의 `gen` 칸 — `metadata.gen` 칸 이름과 맞춤), 문항 꼴 = choice(보기·정답 — eval 채점 형식) ② 사람 전수 검수의 결과를 문항에 `gen.review{status, reviewers, sheet_content_id}` 로 반영하는 단계(감사 시트 `audit_sheet` → 판정 양식 → 통과분만 내는 명령) — 검수 통과분만 pbench `final_gen` 이 받음 ③ 학습용 생성과 벤치용 생성의 기록·산출 분리(D2-0446 ④ — 출력 이름·단계를 따로) ④ **학습용 생성물(qagen·rephrase) ↔ 벤치 문항 대조**: 생성 산출 postcheck 가 `blocklist-v01`·`blocklist-gen-v01`(열쇠 완전 일치 → 거부·셈)과 `near-index-v01`(근접 → `eval_similar` 표지 — Q2-157 과 같은 자리)로 거름(PB-70 꼴 「차단은 생산 도구마다」) ⑤ 영역 표지 `gen.area`(Q2-166 의 영역 이름 — 생성 도구가 적고 pbench 가 셈만).
+- **eval 쪽 안건**(eval 다음 판·report): ① 출처별 점수 — 한 비교의 표마다 **사람 저작만 · 생성만 · 혼합** 세 행을 늘 함께(D2-0446 ①), 문항 `item_origin` 의 보고 갈래(§20.4)로 가름 ② 생성만 행은 생성 모델(판)별 하위 행도 ③ 혼합 = 같은 최종 평가 열기 결정에서 연 사람 저작 `final_heldout` + 생성 묶음의 문항 합(가중 없음 — 문항 수 비례), 「주 결과」 지정과 합산 규칙은 분석 계획 고정 때(§18.13 ③ 의 「보조를 주에 합치지 않음」은 `final_aux` 에만) ④ 묶음 bootstrap 의 묶음 = 문항 `group_id`(생성 문항은 생성 묶음 안 성분) ⑤ 보고 단계가 `contam.dev_conflicts` 를 받아 개발 묶음 결과에서 그 문항을 뺀 열을 함께 보임(§19.4 ⑦).
+- **derive 쪽 안건**: `docs/tools/derive.md` 대기 안건(115 쟁점 극성 — Q2-165).
+- **mix 쪽**: `docs/tools/mix.md` §18(이 회차 문안).
+
+### 20.19 사람이 정할 값(open.md — 추천은 그쪽)
+
+H-a 근접 중복 경계값 → **Q2-164**(실측 표 뒤) · H-b 거대 성분 경보 → **Q2-097**(그대로, 실측 명령이 생김) · 채점형 2과제의 자리와 115 생산자 → **Q2-165** · 생성 갈래 영역·규모·배분 → **Q2-166** · 겹침 적중의 처리(KMMLU↔기출·처리 안 된 학습 쪽 적중) → **Q2-167**. 사람 표본 감사 관련 값(config `holdout.audit_*`·사람 시간 예산의 감사 몫)은 D2-0447 로 P3 에서 쓰지 않음(값 그대로·주석 표시).

@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -449,10 +449,47 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 없음(코드·도구 선언·types.toml 변경 없음). 레시피·config(새 키 둘 `mix.compare_doc_sample_*`)·flows(`research` 의 `uses` 에 세 단계)만. 시험: config 새 키는 설정 나누기 시험(`test_p1_close_te.py` 의 선언 집합)에 더해야 통과 — test-engineer 몫(보고에 처방).
 
+## 18. 판 6 — 보존 목록 v0.1·최종 차단목록 받기(사람 결정 D2-0294 · D2-0432 ③ (가) · D2-0446, 계약 문안 2026-11-12 — 구현 대기)
+
+> 생산자 계약은 `docs/tools/pbench.md` §20(판 6 — `final`·`final_gen`). 이 절은 mix 쪽 받기만. 지금 `tools/mix/tool.toml` 은 판 5 그대로(구현 회차가 올림 — 판을 올리는 순간 mix 의 모든 run 이 run_key 가 바뀌므로 아래 `[compat]` 과 같은 커밋).
+
+### 18.1 입력 — 선택 역할 둘(기존 역할은 그대로)
+
+| 역할 | 타입 | 뜻 |
+|---|---|---|
+| `registry_v01` | id_registry, 선택, 제어 | pbench `final` 의 보존 목록 v0.1(`id-registry-v01`). 주면 v0.1 이 `registry`(정제·marks·학습 과제의 부모 판 — 연구용 v0)보다 **더한** 단위를 학습 재료에서 뺌 |
+| `blocklist_add` | blocklist, **여럿**, 선택, 제어 | 덧붙는 차단목록 — 지금은 생성 갈래의 문항 단위 차단목록(`blocklist-gen-v01`, D2-0446 ②). **파생 층만**(id 층이 0줄이 아니면 거부) |
+
+- `registry` 는 그대로 정제 문서·학습 과제의 부모 판(연구용 v0)이어야 함(`inputs.registry_same` 그대로 — 정제를 다시 돌리지 않으므로 v0.1 을 `registry` 자리에 줄 수 없음, D2-0294).
+- `blocklist` 의 부모 보존 판: `registry_v01` 이 있으면 **그 판**(차단목록 v0.1 은 v0.1 에 매달림 — H-f (가)), 없으면 지금처럼 `registry`.
+
+### 18.2 규칙
+
+1. **v0.1 ⊇ v0 확인**(precheck `inputs.registry_v01_contains`): `registry_v01` 의 `registry.json.version = v0.1` 이고 `inputs` 에 이 실행의 `registry` content_id 가 있음 — pbench 가 postcheck `pbench.contains_prior` 로 이미 본 사실을 입력 경계에서 다시 확인(단위 집합 ⊇ 는 소비자도 셈 — 산출 measure 를 믿지 않음).
+2. **더해진 단위 빼기**: 추가분 = v0.1 단위 − `registry` 단위. 정책 `exclude_doc` 인 추가 단위의 문서 → `dropped.exclude_doc_v01`, 그 문서와 같은 중복 묶음(marks `dup.cluster`)의 학습 문서 전부 → `dropped.v01_dup_cluster`(D2-0031 split-aware 「보존 클러스터의 학습 문서 전부 제거」와 같은 규칙 — 정제가 v0 로만 묶음을 지켰으므로 여기서 메움). 정책 `exclude_item`(기록·항목) 인 추가 단위 → 그 단위에서 나온 학습 과제 레코드(`(source_doc_id, unit_key)` 또는 기록 id 가 그 단위)를 `dropped.registered_unit_v01`. pbench 판 6 의 추가분은 기록 단위(`exclude_item`)뿐이라 문서 몫은 0 이 정상 — 규칙은 일반형으로 둠.
+3. **차단목록 합치기**: 대조 열쇠 집합 = `blocklist` 파생 층 ∪ `blocklist_add` 파생 층들(규칙 3 의 `question`·`question_answer`·`title_answer` 그대로, `norm-1`). 적중은 지금처럼 `dropped.blocklist`, 출처별 수는 measure. `mix.blocklist_residual`(산출 전체 재대조)도 합친 집합으로 — 0 이어야 함(types `binidx.exclusions_applied` 그대로).
+4. **생성 학습물**: 다르게쓰기·문답 생성 레코드를 받는 판(대기 안건 「생성 조각 잇기」)에서도 같은 합친 열쇠 집합으로 거름(D2-0446 ② — 벤치 문항 자체를 학습하지 않음). 이 판에는 생성 입력이 없음.
+
+### 18.3 measures · 검사 · 오류
+
+- measure: `mix.v01{added_units, by_policy{exclude_doc, exclude_item}, dropped_docs, dropped_dup_cluster, dropped_records}`(v0.1 을 받지 않으면 null) · `mix.blocklist_dropped_by_source{blocklist, add}`.
+- 손실 장부 사유 셋 더함: `exclude_doc_v01`·`v01_dup_cluster`·`registered_unit_v01`.
+- precheck 더함: `inputs.registry_v01_contains` · `inputs.blocklist_parent`(위 18.1 끝 규칙) · `inputs.blocklist_add_derived_only`. 오류 이름은 기존 `input_invalid`(recovery: 「보존 목록 v0.1 과 차단목록 v0.1 을 같은 pbench final 실행의 승인 산출로 맞춥니다 — `pmodel show holdout_v01`」).
+- postcheck: 기존 + `mix.v01_applied`(산출 문서·레코드에 추가 단위가 0 — **독립 재셈**).
+
+### 18.4 판·호환
+
+- `contract_version` 5 → 6. `[compat] compatible_from = 5` 유지(commands 제한 없음): 새 역할을 주지 않는 run(`token_census`·`compare_mix`·`tiny_mix`)은 params·입력·산출 바이트가 판 5 와 같음 — 증거 = 회귀 시험(새 역할 없는 fixture 산출 바이트 동일 — 시험 번호는 구현 회차). 그래서 census·비교 학습 자료가 낡지 않음.
+- 레시피: 본 학습 mix run(P5·P6 — 아직 없음)이 `registry_v01: "art://pbench/id-registry-v01@approved"`·`blocklist: "art://pbench/blocklist-v01@approved"`·`blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]` 로 받음. 기존 run 에는 더하지 않음(별칭 이동·「낡음」 방지). 학습 과제(`derived`)는 연구용 v0 를 부모로 한 derive train 산출(derive 다음 판 — pbench.md §20.17 회차 D)이어야 `inputs.registry_same` 을 통과.
+
+### 18.5 구현 회차가 할 일(tool-builder mix + test-engineer — 이 회차는 코드 없음)
+
+① pydantic `MixParams` 에 `registry_v01`·`blocklist_add` 와 `toolspec` 재생성 ② checks 셋·postcheck 하나·measure 둘·손실 장부 사유 셋(`meaning.py`·`errors.py` 사본 동기화) ③ `tool.toml` 판 6 + `[compat]` 주석의 증거 갱신 ④ 시험: 추가 단위 문서·기록이 빠짐, 중복 묶음 동반 제거, `blocklist_add` id 층 있는 입력 거부(음성 대조), 차단목록 부모가 v0 인데 v0.1 을 준 조합 거부, 새 역할 없는 회귀 바이트 ⑤ 어림 1 실작업일.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
-- **v0.1 받기**(사람 결정 D2-0294 · **D2-0432 ③ 으로 방식이 정해짐: (가) 차단목록을 v0.1 에 매달고 mix 에 v0.1 선택 역할을 두며 v0.1 ⊇ v0 를 확인** — 계약 문안은 pbench 계약 판 6 과 같은 회차, 아직 미작성. 그 전의 임시 우회는 §17): 시작 때 P3 pbench 의 id_registry v0.1 을 입력으로 받아 v0.1 에서 **더해진** 보존 단위(정제는 v0 만 썼으므로 정제 결과에 남아 있음)를 학습 재료에서 빼고, 중복 제거 대표 고르기에서 그 단위의 묶음을 지킴 — 뺀 수·토큰을 measure 로. 정제(prep)를 다시 돌리지 않음.
+- ~~**v0.1 받기**(…) — 계약 문안은 pbench 계약 판 6 과 같은 회차, 아직 미작성~~ → **계약 문안 §18(판 6, 2026-11-12 — 구현 대기)**. 옛 안건 글: **v0.1 받기**(사람 결정 D2-0294 · **D2-0432 ③ 으로 방식이 정해짐: (가) 차단목록을 v0.1 에 매달고 mix 에 v0.1 선택 역할을 두며 v0.1 ⊇ v0 를 확인**. 그 전의 임시 우회는 §17): 시작 때 P3 pbench 의 id_registry v0.1 을 입력으로 받아 v0.1 에서 **더해진** 보존 단위(정제는 v0 만 썼으므로 정제 결과에 남아 있음)를 학습 재료에서 빼고, 중복 제거 대표 고르기에서 그 단위의 묶음을 지킴 — 뺀 수·토큰을 measure 로. 정제(prep)를 다시 돌리지 않음.
 
 ### D2-0436·D2-0437·D2-0438 — 생성 조각 잇기(다음 판 안건, 2026-11-11 — mix 계약 판은 올리지 않음)
 

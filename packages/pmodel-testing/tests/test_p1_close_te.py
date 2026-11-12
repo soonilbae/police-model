@@ -158,6 +158,12 @@ NEW_KEYS_SINCE_BASE = (
         "bench.fewshot.sensitivity_seeds.seed_a",  # D2-0434 ①: 시드 민감도 — baseline_tune_fs_s1
         "bench.fewshot.sensitivity_seeds.seed_b",  # baseline_tune_fs_s2
         "bench.fewshot.seed",  # D2-0434 ①: 예시 고르기 시드 — baseline_*_fs run 이 fewshot_seed 로 읽음(READ_NEW_KEYS)
+        "synth.generation",  # D2-0441~0443: 생성 도구 공통(chunk_pilot·rephrase_pilot 이 읽음 — 잎 전부 한 키)
+        "chunk",  # D2-0438 ②: 조각 상한(chunk run 의 max_chars)
+        "rephrase",  # 다르게쓰기 파일럿(rephrase_pilot 의 variants·styles·audiences·law_variant_kinds)
+        "qagen",  # CPT 용 QA 생성(qagen_pilot 배선 예정 — 아직 읽는 run 없음)
+        "base_model.models.qwen3-5-122b-a10b",  # D2-0441: 생성 모델 등록부(each_model use generator)
+        "base_model.models.solar-open-100b",  # D2-0441: 위와 같음
         "baseline.smoke_models",  # D2-0416: 실모델 평가 연결 확인 모델 목록(레시피 model_smoke_*)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
@@ -169,6 +175,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
+    "compute.network_stages",  # D2-0441 ②: 생성 파일럿 둘(rephrase_pilot·qagen_pilot) — 원격 끝점만
     "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {
@@ -181,6 +188,7 @@ REMOVED_KEYS_SINCE_BASE = {
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
     "compute.jobs_memory_floor_gb",  # 읽는 쪽은 spine runner(병렬 수 계산) — 레시피 run 은 안 읽음
+    "qagen",  # qagen_pilot 배선 때 READ_NEW_KEYS 로 옮김
 }
 # 2026-11-06 단계 3 레시피 연결로 레시피 run 이 읽게 된 새 키 — (params_from_config 또는 enabled_by) 로 실제 읽힌다는 것을 아래 시험이 같이 확인(읽는 줄이 사라지면 실패)
 READ_NEW_KEYS = {
@@ -196,6 +204,9 @@ READ_NEW_KEYS = {
     "bench.fewshot.seed",  # baseline_*_fs run 의 fewshot_seed
     "bench.fewshot.sensitivity_seeds.seed_a",
     "bench.fewshot.sensitivity_seeds.seed_b",
+    "synth.generation.seed",  # chunk_pilot·rephrase_pilot 의 seed(synth.generation 의 대표 잎)
+    "chunk.max_chars",  # chunk run 의 max_chars
+    "rephrase.styles",  # rephrase_pilot 의 styles(rephrase 의 대표 잎)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

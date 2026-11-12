@@ -68,6 +68,34 @@ synth:
     freeze_during_run: true            # 대량 생성 중에는 코드·기준을 바꾸지 않음 — 바꾸면 처음부터 다시
 
 
+  generation:                  # 생성 도구(chunk·rephrase·qagen) 공통 — 실키(배선 2026-11-12, 계약 docs/design/generation-common.md 판 2, D2-0441~0446). 아래 주석 제안 블록의 설명이 정본
+    gen_models: [solar-open-100b, qwen3-5-122b-a10b]   # 파일럿 모델 갈래(each_model, use generator) — 두 갈래 병렬(사람 지시 2026-11-12)
+    bulk_model: null           # 대량 생성 모델 — 파일럿 비교표 뒤 사람이 고름(Q2-155·Q2-161)
+    seed: 0
+    harness: agent             # 생성 칸 = deepagents 최소 꼴(D2-0441 ③), 판정 칸은 언제나 에이전트(D2-0443 ⓑ)
+    agent_max_model_calls: 3   # 파일럿 잠정값(D2-0443 — Q2-162 ① 사람 확인 대상)
+    judge_max_model_calls: 4   # 파일럿 잠정값(D2-0443 — Q2-162 ②)
+    self_check_tool: true      # 파일럿 잠정값(D2-0443 — Q2-162 ③, 바깥 재시도 1회는 그대로)
+    http_retries: 3
+    abort_after_consecutive_failures: 20
+    judge_probes: 64
+    sampling:
+      qwen3-5-122b-a10b: {temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 0.0, max_tokens_ratio: 2.0}
+      solar-open-100b: {temperature: 0.8, top_p: 0.95, top_k: 50, presence_penalty: 0.0, max_tokens_ratio: 2.0}
+    pilot:
+      strata:
+        law: [law]
+        admrule: [admrul, admrul_hwp_md]
+        precedent: [precedent]
+        manual: [police_manual_md]
+        textbook: [police_textbook_md, police_investigation_textbook_md]
+        kci: [kci_md]
+      police_ministries: [경찰청]   # D2-0443: 해양경찰청 제외(과제 범위 = 경찰청)
+      chunks_per_stratum: 64
+      confirm_share: 0.5
+      scope_value: pilot
+    skill_rounds_max: 2        # 파일럿 잠정값(D2-0443 — Q2-163)
+
   # ══ 제안(2026-11-11, 생성 도구 계약 판 1 — docs/design/generation-common.md) ══ ★ 주석만 — 읽는 도구 없음(chunk·rephrase·qagen 미구현).
   #   실키로 옮기는 것은 구현·배선 회차(그때 packages/pmodel-testing/tests/test_p1_close_te.py 의 선언 집합도 함께 — test-engineer). 사람 값은 열린 결정 번호를 붙임.
   # ── 판 2 제안(2026-11-12 — docs/design/generation-common.md 판 2, 사람 결정 D2-0441·D2-0442·사람 지시 2026-11-12). 판 1 의 max_attempts 는 지움(C1 탈락분 재시도 1회가 사람 결정 — 상수) ──
@@ -118,3 +146,6 @@ synth:
 # chunk:                       # 조각 도구(docs/design/generation-common.md §G2 — 사람 결정 D2-0438 ② 「크기는 도구 설정」)
 #   max_chars: 2000            # 조각 상한(글자). 시작 값 — 원격 파일럿이 생성 모델 토크나이저로 잰 토큰 분포를 보고 아래 목표를 넘는 조각이 거의 없게 다시 정함(설계 범위). 하한은 synth.rephrase.min_chars(500 — D2-0132 ②) 를 그대로 읽음(같은 값 두 곳에 두지 않음)
 #   max_tokens_target: null    # 조각 상한 토큰 목표(D2-0438 ② 「상한 토큰은 파일럿」) — 파일럿 뒤 조율자가 값을 제안. 조각 도구는 이 값을 읽지 않고 파일럿 measure 의 기준으로만
+
+chunk:                         # 조각 도구(generation-common §G2, D2-0438 ②) — 실키(배선 2026-11-12)
+  max_chars: 2000              # 조각 상한(글자) 시작 값 — 파일럿 토큰 분포 뒤 다시 정함(설계 범위)

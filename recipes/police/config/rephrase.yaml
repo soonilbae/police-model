@@ -15,3 +15,9 @@
 #   law_rule_variant_share: null   # 법령 변종 중 규칙 변종 몫 — 파일럿 뒤(D2-0268 끝 문장, 설계 범위 값)
 #   source_scope:              # 원천별 대량 생성 범위(대량 생성 — 다음 회차)
 #     kci: null                # 학술논문(약 3.15억 토큰) — 파일럿의 처리량·통과율을 본 뒤 all | {fraction: p}(사람 결정 D2-0438 ③, 열린 결정 Q2-160). null 이면 KCI 대량 실행은 시작 전 거부
+
+rephrase:                      # 실키(배선 2026-11-12 — 위 주석 제안이 설명 정본)
+  variants_per_chunk: 1
+  styles: [explanatory, plain_language, structured_summary]   # D2-0268 ① 물음 이끔 없음
+  audiences: [officer, examinee, citizen]
+  law_variant_kinds: [quoted_explain]   # 파일럿 — 규칙 변종(name_expand·frame)은 미구현(구현 회차 1 보고)

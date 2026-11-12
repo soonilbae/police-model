@@ -74,6 +74,19 @@ holdout:
   audit_sample_per_task: 100   # 판정용 채점형 과제마다 표본 감사 문항 수(기출은 출제 기관 검수라 생략). 사람 결정 D2-0096 ②. 오류율 > 10% 면 진단용 강등(Q2-053 방식). 【D2-0420: 「판정용」 과제가 아니어도 채점형 과제의 문항 오류 감사는 유지할지 계약 회차에서(채점형 과제를 최종 보조 후보로 쓰면 유지, main 이면 축소 가능) — 값 그대로】
                                #   합계 = 채점형 2과제 × 100 + 신뢰성 벤치 범죄 하위셋 100 = **300**(D2-0102 ① — 옛 3과제 합 400). 보조 과제(stop_rule.g1_aux_tasks)는 판정 밖이라 감사하지 않음.
                                #   대안: 50(감사 정밀도가 떨어짐). 읽는 쪽: verdict prereg(문항 카드 규칙 칸에 사본). 표본을 뽑는 pbench 는 미작성
+                               #   【D2-0447(사람 결정 2026-11-12): P3 봉인(holdout v0.1)에서 사람 표본 감사 단계를 뺌 — 이 키와 audit_max_error_rate·human_time_budget_person_days 의 감사 몫은 P3 에서 쓰지 않음(값 그대로 · 읽는 도구 없음). 봉인 승인은 기계 검사와 수치로(docs/tools/pbench.md §20.7)】
+  # ── 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20) 새 키 제안 — ★ 주석만: 읽는 도구 없음(구현 회차가 실키로 옮기고 시험의 선언 집합 test_p1_close_te.py 도 함께) ──
+  # near_dup:                     # 질문 근접 중복 경계(§20.3 ③). 【사람 값 — 열린 결정 Q2-164, 실측 표(pmodel run holdout_overlap) 뒤】 값이 비면 봉인 묶음 만들기(final·final_gen)가 시작 전에 멈춤
+  #   exact_max_chars: null       #   틀 문구·정규화 뒤 이 글자 수 이하 = 완전 일치만
+  #   jaccard_from_chars: null    #   이 글자 수 이상 = 글자 5-그램 Jaccard ≥ jaccard, 사이는 1.0 → jaccard 선형
+  #   jaccard: 0.8                #   사람 결정 D2-0384 A1(긴 글 쪽 문턱) — 값의 정본은 장부, 실키로 옮길 때 그대로
+  #   short_min_words: null       #   이 어절 수 미만의 글은 근접 간선을 만들지 않고 셈(v1 교훈 — pbench.md §18.11 3-2)
+  #   answer_token_vocab: null    #   내용 없는 답 글 목록(O/X·갑을 꼴) — 정규화 전에 대조
+  # giant_component_max_share: null   # 한 묶음이 한 과제 문항의 이 몫을 넘으면 사후 검사 실패. 【사람 값 — Q2-097, 실측 표 뒤】 비면 전체 실행 거부(표본은 셈만)
+  # scored_tasks_tier: final_aux  # 채점형 2과제(법령 조문 번호·115 쟁점 극성) 묶음의 tier — final_aux(지금 값 = 사람 결정 D2-0427) | main. 【재검토 열린 결정 Q2-165 — 추천 main】
+  # final_aux_gate_ids_sha256: "9008c0a7140e7c5fcb25dd0be43205403eb92d0cd117355eacda4d84f5ded8b9"   # 사람 값이 아닌 고정 기록(D2-0440 ① — 기출 개발 묶음이 고정한 보류 gate 1,000 의 id 목록 sha256). final 이 다시 구한 목록과 대조
+  # final_full_run_approval: null       # 【사람이 적는 값 — 이 기계의 config.local.yaml, 배포 값 null】 봉인 묶음 0.1판 전체 실행 승인 = 「결정 번호@승인한 표본 산출물 id 앞 12자」(study_full_run_approval 과 같은 꼴)
+  # final_gen_full_run_approval: null   # 【같음】 생성 갈래(final_gen) 전체 실행 승인
 
 # ───────────────────────────────── 12a. 벤치 측정 규칙(사람 결정 D2-0099, 2026-10-17) ──
 # [D2-0420: 판정용 시험(중단 규칙)은 이 과제에서 빠짐 — 아래 「판정용」·「사전 등록」은 「최종 보존·main 의 결과 보고」·「분석 계획 고정」으로 읽음.]

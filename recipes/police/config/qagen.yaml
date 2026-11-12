@@ -15,3 +15,13 @@
 #     manual: [span_question, truefalse, mcq4, value_question, list_question]
 #     textbook: [span_question, truefalse, mcq4, list_question]
 #     kci: [span_question, truefalse]
+
+qagen:                         # 실키(배선 2026-11-12 — 위 주석 제안이 설명 정본)
+  bm25_k: null                 # 파일럿은 순위만 기록
+  forms:
+    law: [truefalse, value_question, list_question]
+    admrule: null
+    precedent: [span_question, truefalse]
+    manual: [span_question, truefalse, mcq4, value_question, list_question]
+    textbook: [span_question, truefalse, mcq4, list_question]
+    kci: [span_question, truefalse]

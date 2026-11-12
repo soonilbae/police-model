@@ -4,6 +4,7 @@ requires-python = ">=3.12"
 
 [manifest]
 members = [
+    "pmodel-chunk",
     "pmodel-ckpt",
     "pmodel-core",
     "pmodel-cpt",
@@ -15,6 +16,7 @@ members = [
     "pmodel-pbench",
     "pmodel-pdf2md",
     "pmodel-prep",
+    "pmodel-rephrase",
     "pmodel-testing",
     "pmodel-verdict",
 ]
@@ -282,6 +284,21 @@ wheels = [
 ]
 
 [[package]]
+name = "pmodel-chunk"
+version = "0.1.0"
+source = { editable = "tools/chunk" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
 name = "pmodel-ckpt"
 version = "0.2.0"
 source = { editable = "tools/ckpt" }
@@ -444,6 +461,23 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-rephrase"
+version = "0.1.0"
+source = { editable = "tools/rephrase" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
 

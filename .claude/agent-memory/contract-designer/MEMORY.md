@@ -66,3 +66,4 @@
 - [feedback_worktree_status_diff_and_venv.md](feedback_worktree_status_diff_and_venv.md) — 작업트리 검증: venv 복사+.pth 재작성, git archive HEAD 와 status --json 단계별 전후 대조, 샌드박스 거부 명령 꼴
 - [feedback_no_delegation_and_comment_only_config.md](feedback_no_delegation_and_comment_only_config.md) — D2-0347 위임 없음이 auditor 호출 규칙을 이김 · config 제안은 주석만 yaml(cf1·status 안전)
 - [feedback_remote_endpoint_gen_contract.md](feedback_remote_endpoint_gen_contract.md) — 원격 끝점 생성 계약: many 역할 이미 있음·소비/산출 역할 이름 충돌·pmodel.toml 모르는 키 거부·each_model use 닫힘·--jobs 병렬
+- [feedback_sealed_inputs_and_self_ref_loops.md](feedback_sealed_inputs_and_self_ref_loops.md) — 봉인 eval_suite 입력=열기 요구(해시 산출로 대체), 같은 이름 @approved 자기 입력=영구 낡음(@v<N>), 겹침은 prep cross marks

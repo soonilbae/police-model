@@ -273,3 +273,33 @@ frozen = false
 status = "active"
 basis = "D2-0391, ckpt.md §13.4"
 summary = "학습 후보 관문 ①~⑥ 모두 통과(기준 미정은 판단 불가)"
+
+# ── 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20.15) — ★ 초안, 주석만 ──────────────────────
+#   단계 holdout_v01 이 레시피에서 주석이라(구현 대기) 실제 표로 두지 않음. 구현 회차가 measure 이름을 확정하고 주석을 풀어 pending_tool → active.
+#   봉인 승인은 이 게이트의 자동 승격이 아니라 사람의 pmodel decide 승인(D2-0447 — 근거 수치는 기계 검사). 그래서 아래 셋은 모두 advisory(blocking = false).
+# [gates."holdout_v01.giant_component"]
+# stage = "holdout_v01"
+# role = "id_registry"
+# measure = "pbench.giant_component"           # max_share 칸
+# op = "<="
+# threshold_ref = "holdout.giant_component_max_share"   # 사람 값 Q2-097(실측 표 뒤)
+# blocking = false
+# frozen = false
+# status = "pending_tool"
+# basis = "D2-0101, D2-0447, Q2-097"
+# summary = "한 묶음이 한 과제 문항의 기준 몫을 넘지 않음(넘으면 사후 검사도 실패)"
+#
+# [gates."holdout_v01.unhandled_train_hits"]
+# stage = "holdout_v01"
+# role = "contam"
+# measure = "pbench.contam"                    # 처리 안 된 학습 쪽 적중 봉인 문항 수 — 칸 이름은 구현 회차
+# op = "<="
+# threshold = 0                                # 구조 규칙(0 건) — Q2-167 ② 결정 뒤 확정
+# structural = true
+# blocking = false
+# frozen = false
+# status = "pending_tool"
+# basis = "D2-0446 ②, Q2-167"
+# summary = "봉인 문항의 문제·정답이 학습 자료에 그대로 남지 않음"
+#
+# [gates."holdout_v01.kmmlu_hits"]                # 기준 없음 — 수를 화면에 보이기만(Q2-167 ①). 구현 회차가 「기준 없는 보고 게이트」 모양이 spine §5.6 에 맞는지 확인, 안 맞으면 measure 로만
