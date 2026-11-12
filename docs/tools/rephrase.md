@@ -54,7 +54,7 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 |---|---|
 | `c1.form_parse` | 구조 출력 `{text}` 해석 |
 | `c1.refusal` · `c1.empty_form` | 거절문·빈 양식(정리 뒤 빔 포함) |
-| `c1.think_leak` | 생각 샘(생성 공통 §G5.3) |
+| `c1.think_leak` | 생각 샘(생성 공통 §G5.3 — 판 2.5: 추론을 따로 칸에 내는 모델은 그 칸을 샘으로 세지 않고 추론 토큰을 빼 재며, 도구 호출의 이름·인수를 보인 글자로 셈) |
 | `c1.truncated` | `finish_reason = length` |
 | `c1.call_limit` | 생성 칸 모델 호출 상한 도달 |
 | `rp.numbers` | 숫자·날짜·기간 값 다중집합이 같음(`numnorm-1` — 생성 공통 §G7.2) |
@@ -87,7 +87,9 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | 이름 | 꼴 | 출처 | 뜻 |
 |---|---|---|---|
 | 입력 역할들 | `{ref, content_id, path}`(many 역할은 목록) | spine | §2 |
-| `model` | 등록부 항목 + `name`·`use = generator` | spine(each_model — S-G7) | 생성 공통 §G6.3. 등록부 항목의 `chat_template_kwargs`·`license`·`family`·`revision` 을 읽음 |
+| `model` | 등록부 항목 + `name`·`use = generator` | spine(each_model — S-G7) | 생성 공통 §G6.3. 등록부 항목의 `chat_template_kwargs`·`license`·`family`·`revision` 을 읽음. **판 2.5 새 선택 칸**: `request_fields`(요청 몸통 최상위 칸으로 그대로 — 예 gpt-oss `{reasoning_effort: low}`, 예약 칸(`model`·`messages`·`seed`·`tools`·`tool_choice`·`response_format`·샘플링·`max_tokens`·`chat_template_kwargs`)은 못 덮음)·`reasoning_channel`(`separate` = 추론을 따로 칸에 내는 모델 — `thinking.reasoning_channel: separate` 와 같은 뜻, `thinking.off_method: none`)·없으면 옛 동작 |
+| `paired_models` | `{생성 모델 이름: 판정 모델 이름}` \| null | 레시피 params(기본 null) | **판 2.5 교차 판정** — 이 run 의 모델이 열쇠이면 2차 판정·망침 표본 칸 전부를 판정 모델 끝점(env `PMODEL_PAIRED_ENDPOINT`, spine 이 `PMODEL_ENDPOINT` 와 같은 JSON 꼴로 넘김)으로. 없으면 같은 모델이 판정(옛 동작). 생성 공통 §G15 판 2.5 |
+| `paired_model_specs` | `{판정 모델 이름: 등록부 항목}` \| null | 레시피 params | `paired_models` 가 가리키는 판정 모델의 등록부 항목(`model` 과 같은 꼴, `name`·`use` 는 생략 가능, 틀 변수 `chat_template_kwargs` 도 생략 가능). `paired_models` 의 모든 값이 여기 있어야 함(모델 검증) |
 | `scope` | enum `pilot`·`all` | config 배선 키(`synth.generation.pilot.scope_value` 등 — 리터럴 자리가 없어서) | 파일럿 = 입력 표본 조각 전부, 대량 = 원천 조각 전부 |
 | `harness` | enum `agent`·`single_call` | config `synth.generation.harness` | 생성 칸 꼴(판정 칸은 언제나 에이전트) |
 | `agent_max_model_calls` · `judge_max_model_calls` | int 1~10 \| null | config `synth.generation.*` | Q2-162 — null 이면 precheck `params.decided` 거부 |
@@ -96,7 +98,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
 | `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
 | `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
-| `fact_checks` · `boundary_terms` · `min_chars` | | config `synth.*`(기존) | §3.4 |
+| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬 |
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
@@ -355,3 +357,7 @@ network = false            # engine = fake
 
 - **용도(purpose) 등록표**(조율자 지시): 상태 기계·엔진·호출 장부·캐시·기록·판정 에이전트 틀은 용도 무관. 용도마다 바뀌는 것(skill 묶음·1차 검사 목록·판정 기준·레코드 builder·산출 타입·정답 엄밀성·대화 틀·사람 감사 요구)은 `gencore.PurposeSpec` 하나로 `register_purpose` 에 꽂음. 이름은 닫힌 목록(`cpt` 열림, `sft`·`rl`·`bench` 는 예약 — `purpose_not_open`). 레코드·`units.json` 에 `purpose` 를 적음(rephrase = `cpt`). 새 용도를 열려면 ① gencore `PURPOSES_OPEN` 에 이름 ② 도구가 `PurposeSpec` 등록 ③ 계약 판 올림.
 - 열린 안건(구현 중 발견): `read_neighbor` 는 파일럿 표본이 조각 일부뿐이라 대부분 `found=false` — 표본에 이웃 조각을 싣거나 도구가 split 산출을 읽게 할지 계약 결정 필요.
+
+## 판 2.5 회차 메모(2026-11-12 — 교차 판정·판정 점검 목록·새 C1 검사, tool-builder)
+
+변경: 공용 `gencore.py`(gc-2)·`factcheck.py`(fc-6) 사본 갱신 · 파라미터 `paired_models`·`paired_model_specs` · 모델 항목 `request_fields`·`reasoning_channel` · 판정 프롬프트 `rj-4`·skill `rj-base` 5(고정 점검 목록 열 항목, 구조 출력 `checklist` 가 verdict 앞) · 인용 맞춤 공용화 · C1 `rp.conditions`·`rp.table_rows`(fact_checks 로 켬)·`rp.format_artifacts`(항상 켬) · measure `rephrase.judge_model`. 설계 정본은 생성 공통 §G15 「판 2.5」 문단, 실측(리플레이 TP/FP)은 `tools/rephrase/README.md` 2.5 절. **하지 않은 것**: 활성 config·레시피·pmodel.toml(조율자 배선), 실제 끝점 호출.

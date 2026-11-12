@@ -19,6 +19,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -30,7 +31,7 @@ from . import _frame as F
 from . import factcheck as FC
 from ._vendor import manifest as M
 
-GENCORE_VERSION = "gc-1"
+GENCORE_VERSION = "gc-2"
 CLEAN_RULE = "clean-gen-1"
 CELLS = ("gen", "judge", "roundtrip", "probe")
 
@@ -137,6 +138,28 @@ QJ_REASONS_V1 = (
     "unnatural_korean",
     "other",
 )
+#: 판 2.5 판정 점검 목록(고정) — 판정이 항목마다 원문에 대 보고 {item, ok} 를 낸다(구조 출력 `checklist`, verdict 앞). 한 항목이라도 ok=false 면 fail(코드가 지킴 — check_judge).
+RJ_CHECKLIST_V1 = (
+    "facts_kept",  # 원문의 모든 문장·사실·항목이 후보에 있음(빠진 문장·항목 없음)
+    "conditions",  # 조건·요건 구절(필요한 때·~하기 위하여·~한 경우·~에 한하여·인근 등)이 하나도 빠지거나 바뀌지 않음
+    "list_items",  # 목록·표의 항목·줄 수가 같음
+    "modality",  # 의무·허용·금지·간주의 세기(하여야/할 수 있다/아니 된다/본다)가 같음
+    "negation",  # 부정·긍정이 같음
+    "proviso",  # 다만·단서·예외가 그대로
+    "numbers",  # 숫자·날짜·기간·경계어(이상·이하·초과·미만·이내)가 그대로
+    "nothing_added",  # 원문에 없는 결론·제목·머리말·사실·평가가 더해지지 않음
+    "natural_korean",  # 한국어가 자연스러움(비문·번역투·어체 혼용·반복 없음)
+    "no_format_artifacts",  # 글자 그대로의 \n·<태그>·[라벨] 같은 형식 찌꺼기 없음
+)
+QJ_CHECKLIST_V1 = (
+    "self_contained",  # 지시어(동법·이러한·위·해당·이 사건·제N항에 따라 …)가 풀리지 않은 채 남지 않고 원문 없이도 뜻이 섬
+    "single_answer",  # 원문에서 도출되는 정답이 하나
+    "answer_correct",  # 코드 정답이 원문에 비추어 맞음(참거짓은 라벨)
+    "answer_whole",  # 정답이 조각난 구절이 아니라 온전한 값·구절
+    "worth_learning",  # 배울 만한 내용(사건 절차 날짜·쪽/각주/사건 번호·익명화된 개인 정보가 아님)
+    "natural_form",  # 질문·진술이 자연스러운 한국어 문장이고 형식이 깨지지 않음
+    "conditions_kept",  # 질문 속 조건·수치·경계어·의무/허용/금지·부정·단서가 원문과 같음
+)
 BOILERPLATE_HEADS_V1 = (
     r"^\s*(?:다음은|아래는|아래와 같이)[^\n]{0,60}(?:다시\s?(?:쓴|작성한|서술한)|다르게\s?(?:쓴|작성한)|재서술한|바꾼|변환한)[^\n]{0,30}(?:글|문장|내용|결과)?(?:입니다|이다|이에요|[.:])?\s*:?\s*$",
     r"^\s*(?:네[,.]?\s*)?(?:알겠습니다|물론입니다|좋습니다)[^\n]{0,40}$",
@@ -236,15 +259,30 @@ class EndpointInfo:
         return os.environ.get(self.key_env) or None
 
 
-def endpoint_from_env(env: Mapping[str, str] | None = None) -> EndpointInfo:
-    """spine 이 넘기는 끝점 표 `PMODEL_ENDPOINT`(JSON — url·key_env·model·max_len·max_concurrency·timeout_s, 키 값 없음). 없으면 endpoint_not_declared."""
+ENDPOINT_ENV = "PMODEL_ENDPOINT"
+#: 교차 판정(paired_models) — 이 run 의 모델이 paired_models 의 열쇠일 때 spine 이 판정 모델의 끝점 표를 같은 꼴로 넘기는 env(키 값 없음, 그 끝점의 key_env 변수만 따로)
+PAIRED_ENDPOINT_ENV = "PMODEL_PAIRED_ENDPOINT"
+
+
+def endpoint_from_env(
+    env: Mapping[str, str] | None = None, var: str = ENDPOINT_ENV
+) -> EndpointInfo:
+    """spine 이 넘기는 끝점 표 `PMODEL_ENDPOINT`(JSON — url·key_env·model·max_len·max_concurrency·timeout_s, 키 값 없음). 없으면 endpoint_not_declared.
+    `var = PMODEL_PAIRED_ENDPOINT` 면 교차 판정 모델의 끝점 표(같은 꼴·같은 오류 이름, 항목 이름만 `endpoint.paired_declared`)."""
     env = os.environ if env is None else env
-    raw = env.get("PMODEL_ENDPOINT")
+    raw = env.get(var)
+    paired = var == PAIRED_ENDPOINT_ENV
+    item = "endpoint.paired_declared" if paired else "endpoint.declared"
     if not raw:
         raise GenError(
             "endpoint_not_declared",
-            '이 모델의 끝점 표가 이 기계 설정에 없습니다 — env PMODEL_ENDPOINT(spine 이 pmodel.toml [endpoints."<등록부 이름>"] 에서 넘김)가 비었습니다',
-            "endpoint.declared",
+            (
+                f'교차 판정 모델의 끝점 표가 이 기계 설정에 없습니다 — env {var}(spine 이 paired_models 가 가리키는 판정 모델의 pmodel.toml [endpoints."<등록부 이름>"] 에서 넘김)가 비었습니다. '
+                "pmodel.toml 에 그 판정 모델의 끝점 표를 적거나 paired_models 에서 이 모델을 빼십시오"
+                if paired
+                else f'이 모델의 끝점 표가 이 기계 설정에 없습니다 — env {var}(spine 이 pmodel.toml [endpoints."<등록부 이름>"] 에서 넘김)가 비었습니다'
+            ),
+            item,
         )
     try:
         d = json.loads(raw)
@@ -259,12 +297,78 @@ def endpoint_from_env(env: Mapping[str, str] | None = None) -> EndpointInfo:
     except (ValueError, KeyError, TypeError) as e:
         raise GenError(
             "endpoint_not_declared",
-            f"PMODEL_ENDPOINT 를 읽지 못합니다({type(e).__name__}) — url·key_env·model·max_len 필요",
-            "endpoint.declared",
+            f"{var} 를 읽지 못합니다({type(e).__name__}) — url·key_env·model·max_len 필요",
+            item,
         ) from e
     if info.max_concurrency < 1:
-        raise GenError("endpoint_not_declared", "max_concurrency 는 1 이상", "endpoint.declared")
+        raise GenError("endpoint_not_declared", "max_concurrency 는 1 이상", item)
     return info
+
+
+# ───────────────────────────── 모델 항목 → 요청 몸통 · 교차 판정 고르기 ─────────────────────────────
+
+#: 등록부 항목의 `request_fields` 가 덮으면 안 되는 최상위 칸(호출 장부·샘플링·구조 출력이 정함)
+RESERVED_REQUEST_FIELDS = frozenset(
+    {
+        "model",
+        "messages",
+        "seed",
+        "tools",
+        "tool_choice",
+        "response_format",
+        "temperature",
+        "top_p",
+        "top_k",
+        "presence_penalty",
+        "max_tokens",
+        "max_completion_tokens",
+        "stream",
+        "n",
+        "stop",
+        "chat_template_kwargs",
+    }
+)
+
+
+def extra_body_of(
+    chat_template_kwargs: Mapping[str, Any] | None, request_fields: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """모델 항목 → 요청의 `extra_body`(호출 장부가 최상위 칸으로 풀어 보냄). 기본 = `{chat_template_kwargs: {...}}`(옛 동작 그대로).
+    `request_fields`(예 gpt-oss 의 `{reasoning_effort: low}` — 틀 변수 길이 안 통하고 최상위 칸만 통함)는 같은 몸통의 최상위 칸으로 더한다.
+    `request_fields` 가 있고 틀 변수가 비면 빈 `chat_template_kwargs` 칸은 보내지 않는다."""
+    ctk = dict(chat_template_kwargs or {})
+    rf = dict(request_fields or {})
+    bad = sorted(set(rf) & RESERVED_REQUEST_FIELDS)
+    if bad:
+        raise GenError(
+            "param_invalid",
+            f"request_fields 가 예약된 칸을 덮을 수 없습니다: {bad}",
+            "params.model",
+        )
+    body: dict[str, Any] = {}
+    if ctk or not rf:
+        body["chat_template_kwargs"] = ctk
+    body.update(rf)
+    return body
+
+
+def paired_choice(
+    model_name: str | None,
+    paired_models: Mapping[str, str] | None,
+    paired_model_specs: Mapping[str, Any] | None,
+) -> tuple[str, Any] | None:
+    """교차 판정 — 이 run 의 생성 모델 이름이 paired_models 의 열쇠면 (판정 모델 이름, 그 등록부 항목), 아니면 None(같은 모델이 판정 — 옛 동작)."""
+    if not paired_models or model_name is None or model_name not in paired_models:
+        return None
+    jn = paired_models[model_name]
+    spec = (paired_model_specs or {}).get(jn)
+    if spec is None:
+        raise GenError(
+            "param_invalid",
+            f"paired_models[{model_name!r}] = {jn!r} 의 등록부 항목이 paired_model_specs 에 없습니다",
+            "params.paired_models",
+        )
+    return jn, spec
 
 
 # ───────────────────────────── 엔진 ─────────────────────────────
@@ -327,7 +431,7 @@ class FakeKnobs:
     """fake 엔진 손잡이 — cell → 방식(문자열 또는 attempt 별 목록) · 단위 이름 일부가 들면 그 단위만 · 전송 오류·끝점 중단 흉내.
 
     gen 방식: faithful(기본)·drop_number·swap_boundary·flip_polarity·annotate·head_tail·refuse·empty·length·think·no_final·bad_json·new_entity·tool_use·long_reasoning
-    judge 방식: judge-follows(기본)·pass·fail·bad_quote·no_quote·incomplete·bad_reason
+    judge 방식: judge-follows(기본)·pass·fail·bad_quote·no_quote·incomplete·bad_reason·snap_quote(부호만 다른 인용)·checklist_conflict(pass 인데 점검 목록에 어긋난 항목)
     문답 생성(qagen) gen 방식: faithful·leak·context·metadata·no_span·answer_in_question·chinese·new_entity·refuse·empty·length·think·bad_json·no_final·tool_use · roundtrip 방식: echo(기본)·wrong·blank
     transport[unit 일부] = transport | http_4xx | auth (그 단위의 모든 호출) | transport_after_gen (생성 칸 뒤 왕복·판정 칸만) · die_after_sent = 보낸 호출 수가 이만큼이면 프로세스를 죽임(재개 시험)."""
 
@@ -716,6 +820,23 @@ class FakeEngine(Engine):
                 "reasons": [],
                 "quotes": [{"claim": "원문 그대로", "quote": q}],
             }
+        if (
+            mode == "checklist_conflict"
+        ):  # 시험용 — 판정은 pass 인데 점검 목록에 어긋난 항목(코드가 fail 로 내려야 함)
+            return {
+                "verdict": "pass",
+                "reasons": [],
+                "quotes": [{"claim": "원문 그대로", "quote": q}],
+                "_checklist": "conflict",
+            }
+        if (
+            mode == "snap_quote"
+        ):  # 시험용 — 인용이 원문과 부호만 다름(「.」→「·」): 코드가 원문 실제 글로 맞춰야 통과
+            return {
+                "verdict": "pass",
+                "reasons": [],
+                "quotes": [{"claim": "원문 그대로", "quote": q.replace(".", "·")}],
+            }
         if mode == "bad_quote":
             return {
                 "verdict": "pass",
@@ -754,6 +875,27 @@ class FakeEngine(Engine):
 
     @staticmethod
     def _finish(final: str | None, out: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        out = dict(out)
+        conflict = out.pop("_checklist", None) == "conflict"
+        if final == "JudgeOut" and "checklist" not in out:
+            # 판정 도구의 스키마가 점검 목록(checklist.items.item.enum)을 요구하면 그 모양대로 채움(시험 대역)
+            tool = next(
+                (t for t in body.get("tools") or [] if t["function"]["name"] == final), None
+            )
+            props = ((tool or {}).get("function", {}).get("parameters") or {}).get(
+                "properties"
+            ) or {}
+            enum = (
+                ((props.get("checklist") or {}).get("items") or {})
+                .get("properties", {})
+                .get("item", {})
+            ).get("enum")
+            if enum:
+                good = out.get("verdict") == "pass" and not conflict
+                out = {
+                    "checklist": [{"item": it, "ok": good or i > 0} for i, it in enumerate(enum)],
+                    **out,
+                }
         if final:
             return {
                 "role": "assistant",
@@ -1543,22 +1685,46 @@ def is_empty_form(text: str) -> bool:
     return not t or bool(_EMPTY_FORM.match(t))
 
 
-def think_leak(raw_responses: Iterable[Mapping[str, Any]], final_text: str) -> str | None:
-    """생각 샘 탐지(생성 공통 §G5.3) — 이유 글을 돌려주고 없으면 None."""
-    for raw in raw_responses:
+def _emitted_chars(msg: Mapping[str, Any]) -> int:
+    """한 응답에서 눈에 보이게 낸 글자 수 — 본문 + 도구 호출의 이름·인수(호출마다 12 = 구조 부호 어림)."""
+    return len(str(msg.get("content") or "")) + sum(
+        len(str((tc.get("function") or {}).get("name") or ""))
+        + len(str((tc.get("function") or {}).get("arguments") or ""))
+        + 12
+        for tc in (msg.get("tool_calls") or [])
+    )
+
+
+def think_leak(
+    raw_responses: Iterable[Mapping[str, Any]], final_text: str, *, separate_channel: bool = False
+) -> str | None:
+    """생각 샘 탐지(생성 공통 §G5.3) — 이유 글을 돌려주고 없으면 None.
+    ① `reasoning_content`/`reasoning` 칸이 비지 않음 ② 응답 본문·최종 글에 `<think>` 꼴 ③ 마지막 응답의 완성 토큰이 눈에 보인 글에 비해 지나치게 큼
+    (> 1.5 × max(보인 글자 수, 최종 글 길이) + 64 — 보인 글자 = 본문 + 도구 호출의 이름·인수, 판 2.5: 한 턴에 도구를 여럿 부르면 인수 토큰이 샘으로 잘못 셈되던 것을 공용으로).
+    `separate_channel` = 등록부 항목이 「추론을 따로 칸에 내는 모델」(gpt-oss: `reasoning_channel: separate`)이라고 밝힌 경우 — 그 칸이 차 있는 것은 샘이 아니다(②는 그대로 샘 —
+    본문·최종 글에 생각이 섞이면 탈락). ③ 은 완성 토큰에서 `usage.completion_tokens_details.reasoning_tokens` 를 빼고 재며, 그 값을 안 주면 ③ 을 재지 않는다."""
+    raws = list(raw_responses)
+    for raw in raws:
         m = raw["choices"][0]["message"]
-        if m.get("reasoning_content") or m.get("reasoning"):
+        if not separate_channel and (m.get("reasoning_content") or m.get("reasoning")):
             return "reasoning_content 가 비어 있지 않음"
         if _THINK_TAG.search(str(m.get("content") or "")):
             return "응답에 <think> 꼴 표지"
     if _THINK_TAG.search(final_text):
         return "글에 <think> 꼴 표지"
     # 답 없음(호출 상한·해석 실패)은 그 검사가 잡음 — 빈 글로 토큰 비를 재면 샘으로 잘못 셈
-    if raw_responses and final_text:
-        last = list(raw_responses)[-1]
-        ct = int((last.get("usage") or {}).get("completion_tokens") or 0)
-        if ct > 1.5 * len(final_text) + 64:
-            return f"완성 토큰 {ct} > 1.5 × 글 {len(final_text)} + 64"
+    if raws and final_text:
+        last = raws[-1]
+        usage = last.get("usage") or {}
+        ct = int(usage.get("completion_tokens") or 0)
+        if separate_channel:
+            rt = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+            if rt is None:
+                return None  # 추론 토큰을 안 알려 주는 끝점 — 토큰 비로는 샘을 가를 수 없음
+            ct = max(0, ct - int(rt))
+        emitted = max(_emitted_chars(last["choices"][0]["message"]), len(final_text))
+        if ct > 1.5 * emitted + 64:
+            return f"완성 토큰 {ct} > 1.5 × 글 {emitted} + 64"
     return None
 
 
@@ -1571,6 +1737,72 @@ def verify_quote(quote: str, source: str) -> dict[str, Any]:
     return {"found": i >= 0, "start": i if i >= 0 else None, "end": i + len(q) if i >= 0 else None}
 
 
+def norm1(s: str) -> str:
+    """비교용 — NFC·소문자·공백·문장부호 제거(pbench·mix 의 norm-1 과 같은 규칙)."""
+    s = unicodedata.normalize("NFC", s).casefold()
+    return "".join(c for c in s if not c.isspace() and not unicodedata.category(c).startswith("P"))
+
+
+def find_norm(text: str, needle: str, min_len: int = 2) -> list[tuple[int, int]]:
+    """`norm1` 일치로 needle 이 text 안에 나오는 모든 자리를 원문 코드포인트 반열린 구간으로."""
+    n = norm1(needle)
+    if len(n) < min_len:
+        return []
+    kept: list[str] = []
+    idx: list[int] = []
+    for i, c in enumerate(unicodedata.normalize("NFC", text)):
+        c2 = c.casefold()
+        if c.isspace() or unicodedata.category(c).startswith("P"):
+            continue
+        for ch in c2:
+            kept.append(ch)
+            idx.append(i)
+    flat = "".join(kept)
+    out: list[tuple[int, int]] = []
+    i = flat.find(n)
+    while i >= 0:
+        out.append((idx[i], idx[i + len(n) - 1] + 1))
+        i = flat.find(n, i + 1)
+    return out
+
+
+#: 정규화한 글자 수가 이보다 짧은 인용은 우연 일치가 많아 그대로 둠(= 맞추지 않음)
+QUOTE_SNAP_MIN = 6
+
+
+def snap_quote(quote: str, source: str) -> str | None:
+    """인용이 원문과 **공백·문장부호·따옴표 종류만** 달라 정확 일치(`verify_quote`)에 실패한 경우, 원문의 실제 구간 글을 돌려줌(없으면 None).
+    판 2.3(qagen)에서 옮김 — 파일럿 quote_missing 탈락의 대부분이 이 꼴(원문이 PDF 줄바꿈으로 「생각하여문제를」처럼 붙거나 「과수  사센터」처럼 갈라지고 모델이
+    「‘」「’」·「“」·「"」를 섞어 옮김)이었고, 다르게쓰기도 판정이 같은 꼴로 탈락했음(판 2.5). 글자(낱말·숫자)가 다른 인용(말바꿈·요약·숫자 바꿈)은 `norm1` 일치가
+    안 되므로 그대로 탈락 — 지어낸 인용은 못 통과함. 기준 = `norm1` 뒤 부분 문자열 일치 · 최소 `QUOTE_SNAP_MIN` 자 · 일치가 여러 곳이면 첫째."""
+    if verify_quote(quote, source)["found"]:
+        return None
+    hits = find_norm(source, quote, min_len=QUOTE_SNAP_MIN)
+    if not hits:
+        return None
+    a, b = hits[0]
+    real = source[a:b]
+    return real if verify_quote(real, source)["found"] else None
+
+
+def snap_judge_quotes(
+    structured: Mapping[str, Any] | None, source: str
+) -> tuple[Mapping[str, Any] | None, list[dict[str, str]]]:
+    """판정 최종 답의 인용을 `snap_quote` 로 원문 실제 글에 맞춰 새 구조를 돌려줌 — (구조, [{from, to}]). 모양이 어긋난 구조는 그대로(`check_judge` 가 `c2.parse` 로 잡음)."""
+    if not isinstance(structured, dict) or not isinstance(structured.get("quotes"), list):
+        return structured, []
+    out: list[Any] = []
+    log: list[dict[str, str]] = []
+    for q in structured["quotes"]:
+        if isinstance(q, dict) and isinstance(q.get("quote"), str):
+            real = snap_quote(q["quote"], source)
+            if real is not None:
+                log.append({"from": q["quote"], "to": real})
+                q = {**q, "quote": real}
+        out.append(q)
+    return {**structured, "quotes": out}, log
+
+
 #: 한 번의 verify_quote 호출에 담을 수 있는 인용 수(넘는 몫은 대조하지 않고 ignored 로 셈 — 판정이 인용 1~3개를 내므로 넉넉히)
 VERIFY_QUOTES_MAX = 8
 
@@ -1579,10 +1811,19 @@ def verify_quotes(quotes: Sequence[Any], source: str) -> dict[str, Any]:
     """인용 여럿을 한 번에 대조 — {results: [{quote, found, start, end}], ignored} (판 2.4: 인용마다 호출하던 것을 한 호출로).
     각 항목은 `verify_quote` 와 같은 함수·같은 기준이다."""
     qs = [q if isinstance(q, str) else str(q or "") for q in quotes]
-    res = [
-        {"quote": q[:60] + ("…" if len(q) > 60 else ""), **verify_quote(q, source)}
-        for q in qs[:VERIFY_QUOTES_MAX]
-    ]
+    res = []
+    for q in qs[:VERIFY_QUOTES_MAX]:
+        r = {"quote": q[:60] + ("…" if len(q) > 60 else ""), **verify_quote(q, source)}
+        if not r["found"]:
+            real = snap_quote(
+                q, source
+            )  # 판 2.5: 공백·따옴표·부호만 다른 인용은 원문 실제 글을 알려 줌
+            if real is not None:
+                r["close_match"] = {
+                    "quote_to_use": real,
+                    "note": "공백·따옴표·부호만 달라 정확히 일치하지는 않습니다 — quote_to_use 를 그대로 복사해 인용하십시오",
+                }
+        res.append(r)
     return {"results": res, "ignored": max(0, len(qs) - VERIFY_QUOTES_MAX)}
 
 
@@ -1644,6 +1885,9 @@ class JudgeResult:
     quotes: list[dict[str, Any]]
     quotes_ok: bool
     outcome: str  # pass | fail | c2.parse | c2.quote_missing | c2.no_quote | c2.judge_incomplete
+    #: 판 2.5 점검 목록 — 판정이 낸 [{item, ok}](없으면 None). ok=false 가 하나라도 있는데 verdict=pass 면 코드가 fail(이유 other)로 내리고 `checklist_override` 를 켬
+    checklist: list[dict[str, Any]] | None = None
+    checklist_override: bool = False
 
 
 def check_judge(
@@ -1652,8 +1896,11 @@ def check_judge(
     reasons_enum: Iterable[str],
     *,
     status: str = "ok",
+    checklist_items: Iterable[str] | None = None,
 ) -> JudgeResult:
-    """최종 판정을 코드가 다시 대조(생성 공통 §G6.2 ⑤) — pass 여도 인용이 원문에 없거나 비면 탈락."""
+    """최종 판정을 코드가 다시 대조(생성 공통 §G6.2 ⑤) — pass 여도 인용이 원문에 없거나 비면 탈락.
+    판 2.5: 판정이 `checklist: [{item, ok}]`(고정 점검 목록)를 냈으면 꼴을 검사하고(`checklist_items` 가 주어지면 항목 이름이 목록 안이고 하나도 빠지지 않았는지도), ok=false 가 하나라도 있는데 verdict=pass 이면
+    pass 로 두지 않고 fail(이유 `other`)로 내린다 — 「한 항목이라도 어긋나면 fail」을 판정의 말이 아니라 코드가 지킴. 없으면(옛 기록·점검 목록 없는 판정) 이전 동작 그대로."""
     if status in ("call_limit", "no_structured") or structured is None:
         return JudgeResult(
             None, [], [], False, "c2.judge_incomplete" if status == "call_limit" else "c2.parse"
@@ -1664,7 +1911,22 @@ def check_judge(
         structured.get("reasons"),
         structured.get("quotes"),
     )
-    ok_shape = (
+    cl = structured.get("checklist")
+    items_ok = set(checklist_items) if checklist_items is not None else None
+    cl_ok = cl is None or (
+        isinstance(cl, list)
+        and all(
+            isinstance(c, dict)
+            and isinstance(c.get("item"), str)
+            and isinstance(c.get("ok"), bool)
+            and (items_ok is None or c["item"] in items_ok)
+            for c in cl
+        )
+        # 점검 목록이 있으면 고정 항목을 하나도 빼지 않아야 함(어려운 항목만 건너뛴 목록으로 통과하지 못하게 — 빠지면 c2.parse)
+        and (items_ok is None or items_ok <= {c["item"] for c in cl})
+    )
+    cl_list = [{"item": c["item"], "ok": c["ok"]} for c in cl] if cl_ok and cl else None
+    ok_shape = cl_ok and (
         verdict in ("pass", "fail")
         and isinstance(reasons, list)
         and all(isinstance(r, str) and r in allowed for r in reasons)
@@ -1689,12 +1951,35 @@ def check_judge(
     ]
     ok = all(q["found"] for q in qs)
     if verdict == "fail":
-        return JudgeResult("fail", list(reasons), qs, ok, "fail")
+        return JudgeResult("fail", list(reasons), qs, ok, "fail", cl_list)
+    if cl_list is not None and any(not c["ok"] for c in cl_list):
+        return JudgeResult("fail", ["other"], qs, ok, "fail", cl_list, True)
     if not qs:
-        return JudgeResult("pass", [], qs, False, "c2.no_quote")
+        return JudgeResult("pass", [], qs, False, "c2.no_quote", cl_list)
     if not ok:
-        return JudgeResult("pass", [], qs, False, "c2.quote_missing")
-    return JudgeResult("pass", [], qs, True, "pass")
+        return JudgeResult("pass", [], qs, False, "c2.quote_missing", cl_list)
+    return JudgeResult("pass", [], qs, True, "pass", cl_list)
+
+
+def check_judge_snapped(
+    structured: Mapping[str, Any] | None,
+    source: str,
+    reasons_enum: Iterable[str],
+    *,
+    status: str = "ok",
+    checklist_items: Iterable[str] | None = None,
+) -> JudgeResult:
+    """`check_judge` 앞에 인용 맞춤(`snap_judge_quotes`, 판 2.5 — 다르게쓰기·문답 공용)을 끼움: 공백·따옴표·부호만 다른 인용은 원문 실제 글로 바꾸고 장부에
+    `snapped_from`(원 글)을 남긴다. 낱말·숫자가 다른 인용은 그대로 못 찾아 탈락."""
+    snapped_struct, snapped = snap_judge_quotes(structured, source)
+    res = check_judge(
+        snapped_struct, source, reasons_enum, status=status, checklist_items=checklist_items
+    )
+    for q in res.quotes:
+        for sn in snapped:
+            if q.get("quote") == sn["to"] and "snapped_from" not in q:
+                q["snapped_from"] = sn["from"]
+    return res
 
 
 # ───────────────────────────── 상태 기계 ─────────────────────────────
@@ -1823,6 +2108,10 @@ async def run_state_machine(
         "judge_skills": jo.judge_skills,
         "outcome": r.outcome,
     }
+    if r.checklist is not None:  # 판 2.5 — 점검 목록이 있는 판정만(옛 줄은 이 칸이 없음)
+        out.c2["checklist"] = r.checklist
+        if r.checklist_override:
+            out.c2["checklist_override"] = True
     if r.outcome == "pass":
         out.status, out.text = "generated", text
         return out

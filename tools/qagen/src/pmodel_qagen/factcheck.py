@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-5"
+CHECKER_VERSION = "fc-6"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -787,6 +787,130 @@ def check_fluency(src: str, out: str, *, speech_level: str | None = None) -> Che
     return CheckResult("rp.fluency", "pass")
 
 
+# ───────────────────────────── 조건·표·형식 찌꺼기 (fc-6, 2026-11-12 — 독립 감사가 찾은 결함 갈래) ─────────────────────────────
+# 독립 감사(blind, 통과분의 33~47% 가 결함)에서 숫자·경계어·양태·부정·단서 검사가 못 잡은 갈래: 조건·요건 구절이 빠지거나 바뀜 · 표 줄이 줄거나 늘어남 ·
+# 글자 그대로의 「\n」·`<rewritten>` 같은 형식 찌꺼기. 조건·표는 config `fact_checks` 의 짧은 이름(`conditions`·`table_rows`)으로 켜고, 형식 찌꺼기는 항상 켬.
+
+#: 조건·요건 구절 갈래 — (id, 패턴, 방향, 허용 감소 나눔수). 원문에 있는 구절이 같은 갈래로 출력에 남아야 한다.
+#: 방향 "drop" = 출력이 원문보다 적을 때만 탈락(문장을 풀어 쓰면 늘 수 있음) · "both" = 늘어도 탈락(제한·예외·전제는 새로 생기면 뜻이 바뀜).
+#: 허용 감소 = 원문 수 // 나눔수(0 이면 한 개도 못 잃음) — 경우·때 는 문장을 합치며 한두 개 줄 수 있어 긴 글에서만 느슨히.
+#: 갈래 안의 표현은 서로 바꿔 써도 같음(「필요한 때」 ↔ 「필요하다고 인정하는 때」, 「경우」 ↔ 「때」 ↔ 「~다면」) — 한 낱말의 개수가 아니라 갈래의 수를 비교.
+COND_NEED = r"필요(?:한|할)\s*(?:때|경우)|필요하(?:다고\s*(?:인정|판단)(?:하는|되는|할)\s*(?:때|경우)|면|다면)"
+COND_PURPOSE = r"기\s*위(?:하여|해서?)(?![가-힣])"  # 동사 목적(「~하기 위하여」)만 — 「~를 위한/위해」 는 명사구라 풀어 쓰며 흔히 오감
+COND_WHEN = (
+    r"(?:한|인|는|할|된|될|던|있는|없는)\s*경우(?:에(?:는|도)?)?"
+    r"|(?:하는|한|할|될|되는|인|있는)\s*때(?:에는|에|는)?(?![가-힣])"
+    r"|(?:다|라)면(?![가-힣])"
+)
+COND_ONLY = r"에\s*한(?:하여|해)(?:서는|는)?|한정(?:하여|한다|된|하는)"
+COND_EXCL = r"제외"
+COND_NEAR = r"인근|부근|근처|인접"
+COND_UNLESS = r"없는\s*한|(?:이유|사유|사정)\s*없이|(?:아니하|않)는\s*한"
+CONDITION_FAMILIES: tuple[tuple[str, str, str, int], ...] = (
+    ("need", COND_NEED, "both", 0),
+    ("purpose", COND_PURPOSE, "drop", 0),
+    ("when", COND_WHEN, "drop", 5),
+    ("only", COND_ONLY, "both", 0),
+    ("exclusion", COND_EXCL, "both", 0),
+    ("near", COND_NEAR, "drop", 0),
+    ("unless", COND_UNLESS, "both", 0),
+)
+_COND_RX = {k: re.compile(p) for k, p, _m, _t in CONDITION_FAMILIES}
+CONDITION_LABEL = {
+    "need": "「필요한 때·필요하다고 인정하는 때」",
+    "purpose": "「~하기 위하여」(목적)",
+    "when": "「~한 경우·~할 때·~라면」(조건)",
+    "only": "「~에 한하여」(한정)",
+    "exclusion": "「제외」(예외)",
+    "near": "「인근·부근」(장소 한정)",
+    "unless": "「~없는 한·사유 없이」(전제)",
+}
+
+
+def condition_counts(text: str) -> dict[str, int]:
+    t = norm_ws(text)
+    return {k: len(rx.findall(t)) for k, rx in _COND_RX.items()}
+
+
+def condition_diffs(src: str, out: str) -> dict[str, tuple[int, int]]:
+    """갈래 → (원문 수, 출력 수) — 탈락 판정에 걸린 갈래만."""
+    a, b = condition_counts(src), condition_counts(out)
+    bad: dict[str, tuple[int, int]] = {}
+    for k, _p, mode, tol in CONDITION_FAMILIES:
+        allowed = a[k] // tol if tol else 0
+        if b[k] < a[k] - allowed or (mode == "both" and b[k] > a[k]):
+            bad[k] = (a[k], b[k])
+    return bad
+
+
+def check_conditions(src: str, out: str) -> CheckResult:
+    """rp.conditions — 조건·요건 구절(필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한)의 갈래별 수가 보존되는지. 원문·출력 어디에도 없으면 skip."""
+    a, b = condition_counts(src), condition_counts(out)
+    if not any(a.values()) and not any(b.values()):
+        return CheckResult("rp.conditions", "skip", "조건 구절 없음")
+    bad = condition_diffs(src, out)
+    if bad:
+        return CheckResult(
+            "rp.conditions",
+            "fail",
+            " · ".join(f"{CONDITION_LABEL[k]} 원문 {x}→출력 {y}" for k, (x, y) in bad.items()),
+        )
+    return CheckResult("rp.conditions", "pass")
+
+
+def table_rows(text: str) -> int:
+    """마크다운 표의 내용 줄 수 — `|` 로 시작하고 구분줄(`---`)·빈 칸 줄(`| | |`)이 아닌 줄(PDF 에서 온 빈 표 칸 줄은 지워도 뜻이 같음)."""
+    n = 0
+    for ln in text.split("\n"):
+        s = ln.strip()
+        if s.startswith("|") and re.sub(r"[|\-:\s]", "", s):
+            n += 1
+    return n
+
+
+def check_table_rows(src: str, out: str) -> CheckResult:
+    """rp.table_rows — 표 내용 줄 수가 원문과 같은지(표는 글자 그대로 옮기도록 지시했음). 원문에 표 줄이 없으면 skip(출력의 새 표는 보지 않음)."""
+    a, b = table_rows(src), table_rows(out)
+    if a == 0:
+        return CheckResult("rp.table_rows", "skip", "원문에 표 줄 없음")
+    if a != b:
+        return CheckResult("rp.table_rows", "fail", f"표 내용 줄 수 원문 {a} ≠ 출력 {b}")
+    return CheckResult("rp.table_rows", "pass")
+
+
+#: 형식 찌꺼기 — 원문에 같은 표지가 없는데 출력에만 생기면 탈락. (이름, 패턴)
+_ARTIFACTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("글자 그대로의 \\n·\\t", re.compile(r"\\[nrt]")),
+    (
+        "출력 꼬리표 <rewritten> 꼴",
+        re.compile(
+            r"</?(?:rewritten|rewrite|rewritten_text|text|output|answer|result|response|draft|original|summary|assistant|json)\s*/?>",
+            re.I,
+        ),
+    ),
+    ("프롬프트 꼬리표 <원문> 꼴", re.compile(r"</?(?:원문|후보|보존 목록|지난초안|기계 검사)>")),
+    ("라벨 [정답] 꼴", re.compile(r"\[(?:정답|질문|답변|원문|출력|후보)\]")),
+    ("JSON 껍데기", re.compile(r'^\s*\{\s*"(?:text|question|statement|answer)"\s*:', re.M)),
+)
+
+
+def artifact_hits(text: str) -> dict[str, list[str]]:
+    return {name: [m.group(0) for m in rx.finditer(text)] for name, rx in _ARTIFACTS}
+
+
+def check_format_artifacts(src: str, out: str) -> CheckResult:
+    """rp.format_artifacts — 글자 그대로의 「\\n」·`<rewritten>`·`<원문>`·`[정답]`·JSON 껍데기가 출력에만 있음(원문에 같은 표지가 있으면 그 수만큼은 허용)."""
+    a, b = artifact_hits(src), artifact_hits(out)
+    bad = [
+        f"{name} {len(b[name])}개(예 {b[name][0]!r})"
+        for name, _rx in _ARTIFACTS
+        if len(b[name]) > len(a[name])
+    ]
+    if bad:
+        return CheckResult("rp.format_artifacts", "fail", " · ".join(bad))
+    return CheckResult("rp.format_artifacts", "pass")
+
+
 CHECK_IDS = (
     "rp.numbers",
     "rp.boundary_pairs",
@@ -797,6 +921,9 @@ CHECK_IDS = (
     "rp.law_verbatim",
     "rp.length_ratio",
     "rp.fluency",
+    "rp.conditions",
+    "rp.table_rows",
+    "rp.format_artifacts",
 )
 
 
@@ -824,6 +951,9 @@ def run_checks(
         else CheckResult("rp.law_verbatim", "skip", "법령 quoted_explain 아님"),
         check_length_ratio(src, out, style),
         check_fluency(src, out, speech_level=speech_level),
+        check_conditions(src, out),
+        check_table_rows(src, out),
+        check_format_artifacts(src, out),
     ]
     if only is not None:
         keep = set(only)
@@ -843,6 +973,9 @@ CHECK_LABEL = {
     "rp.law_verbatim": "조문 인용",
     "rp.length_ratio": "길이",
     "rp.fluency": "한국어 자연스러움",
+    "rp.conditions": "조건·요건 구절",
+    "rp.table_rows": "표 줄 수",
+    "rp.format_artifacts": "형식 찌꺼기",
     "rp.eval_match": "평가 보존 문장",
 }
 MODALITY_LABEL = {
@@ -1093,6 +1226,35 @@ def explain_failure(
             c = sum(1 for y in _sentences(out, strip_quotes=False) if norm_ws(y) == x)
             res.append(f"같은 문장 '{_cut(x, 40)}'이(가) {c}번 되풀이됩니다 — 한 번만 쓰십시오")
         return res
+    if check == "rp.conditions":
+        ns, no = norm_ws(src), norm_ws(out)
+        res = []
+        for k, (x, y) in condition_diffs(src, out).items():
+            label = CONDITION_LABEL[k]
+            if y < x:
+                m = _COND_RX[k].search(ns)
+                sn = f"'{_ctx(ns, m.start(), m.end())}'의 " if m else ""
+                res.append(
+                    f"원문의 {sn}{label} 조건 표현이 {x}곳인데 초안에는 {y}곳입니다 — 빠뜨린 조건·요건을 같은 뜻의 표현으로 그대로 두십시오"
+                )
+            else:
+                m = _COND_RX[k].search(no)
+                sn = f"'{_ctx(no, m.start(), m.end())}'에 " if m else ""
+                res.append(
+                    f"초안의 {sn}원문에 없는 {label} 표현이 생겼습니다(원문 {x}곳·초안 {y}곳) — 조건·제한을 새로 만들지 마십시오"
+                )
+        return res
+    if check == "rp.table_rows":
+        return [
+            f"표(| 줄)의 내용 줄이 원문 {table_rows(src)}줄인데 초안은 {table_rows(out)}줄입니다 — 표는 한 줄도 빼거나 더하지 말고 글자 그대로 옮기십시오"
+        ]
+    if check == "rp.format_artifacts":
+        a, b = artifact_hits(src), artifact_hits(out)
+        return [
+            f"초안에 {name} {len(b[name])}개(예 {b[name][0]!r})가 있습니다 — 글 안에 그런 표지·꼬리표를 남기지 말고 본문만 내십시오(줄바꿈은 실제 줄바꿈으로)"
+            for name, _rx in _ARTIFACTS
+            if len(b[name]) > len(a[name])
+        ]
     if check == "rp.eval_match":
         return [
             "초안에 평가용으로 보존한 문장과 같은 줄이 있습니다 — 그 문장을 다른 표현으로 바꾸십시오"
@@ -1238,6 +1400,8 @@ def checks_digest() -> str:
             str(LENGTH_RATIO),
             str(sorted(LENGTH_RATIO_BY_STYLE.items())),
             str(POLARITY_TOLERANCE),
+            str(CONDITION_FAMILIES),
+            str([n for n, _rx in _ARTIFACTS]),
             str(
                 (
                     MIX_MIN_COUNT,

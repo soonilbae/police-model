@@ -26,7 +26,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-3"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-4"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -38,6 +38,19 @@ GEN_SCHEMA = {
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
+        # 판 2.5 — 고정 점검 목록을 verdict 앞에서 항목마다 채우게 함(생각을 끈 모델도 판정 전에 원문에 대 보는 칸이 생김). 한 항목이라도 ok=false 면 fail(check_judge)
+        "checklist": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "enum": list(G.RJ_CHECKLIST_V1)},
+                    "ok": {"type": "boolean"},
+                },
+                "required": ["item", "ok"],
+                "additionalProperties": False,
+            },
+        },
         "verdict": {"type": "string", "enum": ["pass", "fail"]},
         "reasons": {"type": "array", "items": {"type": "string", "enum": list(G.RJ_REASONS_V1)}},
         "quotes": {
@@ -50,7 +63,7 @@ JUDGE_SCHEMA = {
             },
         },
     },
-    "required": ["verdict", "reasons", "quotes"],
+    "required": ["checklist", "verdict", "reasons", "quotes"],
     "additionalProperties": False,
 }
 C1_IDS = (
@@ -69,10 +82,17 @@ CHECK_SHORT = {
     "modality": "rp.modality",
     "proviso": "rp.proviso",
     "fluency": "rp.fluency",
+    "conditions": "rp.conditions",
+    "table_rows": "rp.table_rows",
 }
 #: 어체 → 프롬프트 한 줄(config rephrase.speech_levels 가 있을 때만 사용자 메시지에 들어감)
 SPEECH_LINE = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
-ALWAYS_ON = ("rp.no_new_entities", "rp.length_ratio", "rp.law_verbatim")
+ALWAYS_ON = (
+    "rp.no_new_entities",
+    "rp.length_ratio",
+    "rp.law_verbatim",
+    "rp.format_artifacts",
+)
 #: 마크다운 표 줄이 글자의 이 몫을 넘는 조각은 생성 전에 `skipped(table_heavy)` — 표는 글자 그대로여야 해서 다르게 쓸 거리가 없음(학습은 원문을 되풀이)
 TABLE_HEAVY_SHARE = 0.5
 
@@ -242,6 +262,10 @@ class RunEnv:
     max_len: int
     skills_dir: Path = SKILLS_DIR
     _skills: dict[str, G.Skill] = field(default_factory=dict)
+    #: 교차 판정(판 2.5) — paired_models 가 이 run 의 모델을 가리키면 2차 판정 칸의 호출 장부(판정 모델 끝점)·그 모델의 등록부 항목·이름. 없으면(None) 같은 모델이 판정(옛 동작)
+    judge_ledger: G.CallLedger | None = None
+    judge_spec: Any = None
+    judge_name: str | None = None
 
     def skill(self, name: str) -> G.Skill:
         if name not in self._skills:
@@ -256,7 +280,42 @@ class RunEnv:
     @property
     def extra_body(self) -> dict[str, Any]:
         assert self.p.model is not None
-        return {"chat_template_kwargs": dict(self.p.model.chat_template_kwargs)}
+        return self.p.model.extra_body()
+
+    @property
+    def separate_channel(self) -> bool:
+        assert self.p.model is not None
+        return self.p.model.separate_channel
+
+    # ── 교차 판정 — 판정 칸(판정·망침 표본)은 이 셋을 씀. 교차가 아니면 생성 모델 것과 같음
+    @property
+    def paired(self) -> bool:
+        return self.judge_ledger is not None
+
+    @property
+    def jledger(self) -> G.CallLedger:
+        return self.judge_ledger or self.ledger
+
+    @property
+    def judge_extra_body(self) -> dict[str, Any]:
+        return self.judge_spec.extra_body() if self.paired else self.extra_body
+
+    @property
+    def judge_separate_channel(self) -> bool:
+        return self.judge_spec.separate_channel if self.paired else self.separate_channel
+
+    def judge_identity(self) -> dict[str, Any] | None:
+        """교차 판정일 때만 판정 모델의 이름·서빙 id(단위 줄 c2·단위 장부 머리·열쇠에 적음). 아니면 None — 옛 기록과 같은 바이트."""
+        if not self.paired:
+            return None
+        sp = self.judge_spec
+        return {
+            "name": self.judge_name,
+            "repo": sp.repo,
+            "revision": sp.revision,
+            "served_model": self.jledger.served_model,
+            "request_fields": dict(sp.request_fields or {}) or None,
+        }
 
     def gen_sampling(self, prompt_chars: int, chunk_chars: int) -> dict[str, Any]:
         assert self.p.sampling is not None
@@ -563,6 +622,9 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         "input": {"unit_id": unit.id, "chunk_sha256": unit.sha256},
         "assignment": unit.assignment,
     }
+    ji = env.judge_identity()
+    if ji is not None:  # 교차 판정 — 같은 모델 판정과 열쇠를 나눔(없으면 옛 열쇠 그대로)
+        base["judge_model"] = ji
     if (
         env.p.boundary_terms
     ):  # 보존 목록(사용자 메시지)에 경계어가 들어가므로 열쇠에 — 없으면 기본 경계어
@@ -672,7 +734,7 @@ async def gen_attempt(
         text=text,
         form_error=form_error,
         truncated="length" in finish,
-        think=G.think_leak(raws, text or ""),
+        think=G.think_leak(raws, text or "", separate_channel=env.separate_channel),
         call_keys=keys,
         n_calls=n,
         self_check_calls=sc,
@@ -702,7 +764,7 @@ async def judge_text(
     ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
     try:
         run = await G.run_agent(
-            env.ledger,
+            env.jledger,
             ctx,
             system_prompt=system,
             user_prompt=user,
@@ -711,13 +773,19 @@ async def judge_text(
             final_name=FINAL_JUDGE,
             call_limit=int(env.p.judge_max_model_calls or 4),
             sampling=G.JUDGE_SAMPLING,
-            extra_body=env.extra_body,
+            extra_body=env.judge_extra_body,
         )
     except G.AuthFailure as e:
         raise G.GenError(
             "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
         ) from e
-    res = G.check_judge(run.structured, unit.text, G.RJ_REASONS_V1, status=run.status)
+    res = G.check_judge_snapped(
+        run.structured,
+        unit.text,
+        G.RJ_REASONS_V1,
+        status=run.status,
+        checklist_items=G.RJ_CHECKLIST_V1,
+    )
     return G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
     )
@@ -753,6 +821,10 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     out = await G.run_state_machine(
         unit.id, source=unit.text, gen=gen, c1=c1, judge=judge, unit_key=ukey, feedback=feedback
     )
+    if (
+        out.c2 is not None and env.paired
+    ):  # 교차 판정 — 어느 모델이 판정했는지 단위 줄에 남김(같은 모델 판정이면 이 칸이 없음 = 옛 줄과 같음)
+        out.c2["judge_model"] = env.judge_identity()
     out.extra = {
         "split": (unit.row["metadata"]["chunk"].get("pilot") or {}).get("split"),
         "stratum": unit.stratum,

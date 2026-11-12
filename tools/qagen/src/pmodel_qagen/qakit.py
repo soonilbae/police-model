@@ -22,9 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = (
-    "qk-2"  # qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
-)
+QAKIT_VERSION = "qk-3"  # qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -442,6 +440,77 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
     return None
 
 
+# ───────────────────────────── 배울 가치 낮은 정답 거르기(판 2.5) ─────────────────────────────
+# 독립 감사(qagen 통과분의 47~87% 가 결함) 가운데 「배울 가치가 낮음」 열한 건: 변론종결일·판독일·심사일자 같은 사건 절차 날짜, 익명 인물(○○○·甲)의 근무·가입·진료
+# 시점, 정답이 「피의자」「전문가들」「본법」 같은 역할·지시어, 「2015. 7.경까지」 의 「2015」·「112타격대」 의 「112」 처럼 잘린 숫자. 후보를 뽑는 자리에서 막는다(모델이 쓴 뒤에는 늦음).
+
+#: 날짜 값 — 「2018. 4. 19」「2014. 07. 24」「2002년 3월」(연도 + 월)
+_DATE_SPAN = re.compile(r"(?<!\d)(?:19|20)\d{2}\s*(?:[.\-]\s*\d{1,2}|년\s*\d{1,2}\s*월)")
+_YEAR_ONLY = re.compile(r"(?:19|20)\d{2}\s*년?")
+#: 사건·서류 절차의 날짜 문장 — 판례 밖 갈래(논문·매뉴얼·교재)에서 날짜 정답을 막는 문장 표지
+_PROCEDURAL_DATE = re.compile(
+    r"변론\s?종결|심리\s?종결|판독|심사\s?일|심사일자|선고\s?일|결정\s?일|접수\s?일|제출\s?일|청구\s?일|신청\s?일|송달|확정\s?일|발급\s?일|공판\s?기일|소장|취득(?:하였|했|일)|가입(?:한|하였|했)|근무(?:를\s?)?시작"
+)
+#: 익명 처리 표지 — 이름·번호가 지워진 사례(○○○·甲·乙·「가명」·「생략」)의 값은 지식이 아님
+_ANON = re.compile(r"[○◯●]{2,}|(?<![가-힣])[甲乙丙丁](?![가-힣])|\(가명\)|\(\s?[^)]{0,8}생략\s?\)")
+#: 날짜·시점 값(연도·월·일·「2018. 4. 19」) — 익명 사례에서는 이런 값이 지식이 아니라 사건 사실
+_TIMEISH = re.compile(r"(?:19|20)\d{2}|\d{1,2}\s*[월일]|\d{4}\s*[.\-]\s*\d{1,2}")
+#: 정답으로 삼지 않을 역할·지시어 주체(조사를 뗀 낱말)
+_ROLE_ANSWERS = frozenset(
+    {
+        "피의자",
+        "피고인",
+        "원고",
+        "피고",
+        "피해자",
+        "신청인",
+        "청구인",
+        "고소인",
+        "피고소인",
+        "증인",
+        "전문가들",
+        "학자들",
+        "연구자들",
+        "사람들",
+        "누구",
+        "본법",
+        "동법",
+        "본규칙",
+        "본령",
+        "우리",
+        "필자",
+        "저자",
+    }
+)
+
+
+def low_value_reason(
+    kind: str, span: str, sentence: str, stratum: str = "", after: str = ""
+) -> str | None:
+    """후보(정답 구절)가 배울 가치가 낮거나 조각난 값이면 이유, 아니면 None. `after` = 구절 바로 뒤 글(잘린 숫자 판별).
+    ① 익명 표지가 문장에 있는 날짜·시점 · ② 판례의 날짜·연도(사건 사실·절차) · ③ 판례 밖 갈래의 절차 날짜 문장의 날짜 · ④ 역할·지시어 주체 ·
+    ⑤ 날짜의 일부(연도만 — 뒤에 `. 7.` 이 이어짐). (「112타격대」 의 「112」 처럼 숫자만인 값에 한글이 붙은 조각은 거르지 않음 — 「110점」·「128비트」·「100여 명」 같은 진짜 값과 가를 수 없어 시험에서 오탐이 컸다.)"""
+    sp = span.strip()
+    is_value = kind in ("number", "boundary_pair")
+    if is_value and _ANON.search(sentence) and _TIMEISH.search(sp):
+        return "anonymized_case_value"  # 익명 사례의 날짜·시점(수·개수 같은 값은 익명 문장에서도 지식일 수 있어 거르지 않음)
+    if kind == "subject" and _ANON.search(sp):
+        return "anonymized_subject"
+    if is_value:
+        if _DATE_SPAN.search(sp) or (stratum == "precedent" and _YEAR_ONLY.fullmatch(sp)):
+            if stratum == "precedent":
+                return "case_date"
+            if _PROCEDURAL_DATE.search(sentence):
+                return "procedural_date"
+        if re.fullmatch(r"(?:19|20)\d{2}", sp) and re.match(r"\s*\.\s*\d{1,2}\s*\.", after):
+            return "partial_date"
+    if kind == "subject":
+        core = re.sub(r"\s+", "", sp)
+        if core in _ROLE_ANSWERS:
+            return "role_or_deictic_answer"
+    return None
+
+
 def extract_candidates(
     text: str, *, boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS, stratum: str = ""
 ) -> list[Cand]:
@@ -467,6 +536,8 @@ def extract_candidates(
             or (kind != "list" and e - s > ANSWER_MAX_CHARS)
         ):
             return
+        if low_value_reason(kind, text[s:e], text[sent[0] : sent[1]], stratum, text[e : e + 8]):
+            return  # 판 2.5 — 배울 가치 낮은 정답(절차 날짜·익명 값·역할어·잘린 숫자)은 후보로 안 뽑음
         out.append(Cand(kind, s, e, sent[0], sent[1]))
 
     # ① 수치 — numnorm-1 값(FC.values)과 같은 자리. 판 2.3: 끝의 공백·쉼표 걷기 + 값이 아닌 숫자(각주·인용 연도·사건번호·전화번호·부호 번호) 거르기
@@ -849,6 +920,80 @@ def balance_truth(slots: list[Slot], seed: int) -> None:
 def has_context_phrase(q: str, phrases: Iterable[str] = CONTEXT_PHRASES_V1) -> str | None:
     qn = unicodedata.normalize("NFC", q)
     return next((p for p in phrases if p in qn), None)
+
+
+#: 풀리지 않은 지시어(판 2.5) — 질문·진술 안에 가리키는 대상이 적혀 있지 않으면 원문 없이 뜻이 서지 않음. (이름, 패턴)
+_DEIXIS_HEAD = 20  # 「이러한 …」「이와 같은 …」「이와 관련하여」 는 글머리(앞 20자)에 있을 때만 — 글 안에 대상이 적힌 뒤의 되풀이(「누드사진…이러한 사진」)는 풀린 것
+_DEIXIS_V2 = (
+    ("동법", re.compile(r"(?<![가-힣])동\s?(?:법|령|규칙|조례|시행령|시행규칙)(?![가-힣]{2})")),
+    ("이러한", re.compile(r"(?<![가-힣])이러한\s")),
+    ("이와 같은", re.compile(r"(?<![가-힣])이와\s?같은")),
+    ("이와 관련하여", re.compile(r"(?<![가-힣])이와\s?관련")),
+    ("다음과 같은", re.compile(r"다음과\s?같은")),
+    ("위 ~", re.compile(r"(?<![가-힣\d])위\s+(?:[①-⑳]|[가-힣]+)")),
+    (
+        "해당 사건·판결·논문",
+        re.compile(r"(?<![가-힣])해당\s?(?:사건|판결|논문|조항|법령|규칙|문서)"),
+    ),
+    ("이 사건", re.compile(r"(?<![가-힣])(?:이|본|당해)\s?사건")),
+    ("본 발명·논문·연구", re.compile(r"(?<![가-힣])본\s?(?:발명|논문|연구|판결|조항)")),
+    ("이 논문·연구·판결", re.compile(r"(?<![가-힣])이\s(?:논문|연구|판결|조항)")),
+    ("본법", re.compile(r"(?<![가-힣])본\s?(?:법|규칙|령)(?![가-힣])")),
+    ("이점을 이용", re.compile(r"이점을\s?이용")),
+    ("문두 해당", re.compile(r"^\s*해당\s")),
+)
+#: 법령 이름 꼴 낱말 — 조항으로 시작하는 질문에 이것이 하나도 없으면 어느 법령의 조항인지 알 수 없음
+_LAW_WORD = re.compile(
+    r"[가-힣]{2,}(?:법|령|규칙|규정|훈령|예규|고시|지침|조례)(?![가-힣]{3})"
+)  # 뒤에 조사(1~2자)는 허용 — 「국가보안법은」「직무집행법에서」
+_ARTICLE_HEAD = re.compile(r"^\s*제\s?\d+\s?(?:조|항|호)")
+
+
+def unresolved_deixis(text: str) -> str | None:
+    """질문·진술에 가리키는 대상이 풀리지 않은 지시어(동법·이러한·위 ~·이 사건·본 발명·다음과 같은 …)가 있으면 그 표현, 아니면 None. 법령 이름 없이 조항(제3항에 따라…)으로
+    시작하는 글도 같음. 판 2.5 — 독립 감사에서 문답 결함의 가장 큰 갈래(「동법」「이러한 의무」「위 페이스북 계정」「제3항에 따라」)."""
+    t = unicodedata.normalize("NFC", text)
+    for name, rx in _DEIXIS_V2:
+        for m in rx.finditer(t):
+            if name in ("이러한", "이와 같은", "이와 관련하여") and m.start() > _DEIXIS_HEAD:
+                continue
+            before = t[: m.start()]
+            if name == "동법" and _LAW_WORD.search(before):
+                continue  # 글 안에 법령 이름이 앞서 적힘 — 풀린 지시어
+            if name == "위 ~":
+                noun = m.group(0).split()[-1]
+                if noun[:1] not in "①②③④⑤⑥⑦⑧⑨⑩" and noun[:2] in before:
+                    continue  # 「주 사법대학 … 위 대학」 처럼 가리키는 말이 글 안에 앞서 있음
+            return f"{name}({m.group(0).strip()!r})"
+    if _ARTICLE_HEAD.match(t) and not _LAW_WORD.search(t):
+        return "법령 이름 없이 조항으로 시작(" + _ARTICLE_HEAD.match(t).group(0).strip() + ")"  # type: ignore[union-attr]
+    return None
+
+
+#: 원문의 각주 번호가 글에 샌 꼴(「…다.17)」「피의자13)」) · 원문 동그라미 번호 · 빈칸 표시 「2016. ?」
+_FOOTNOTE_LEAK = re.compile(r"(?:(?<=[가-힣」’”])|(?<=[가-힣」’”]\.))\d{1,3}\)(?=\s|$|[가-힣])")
+_BLANK_LEAK = re.compile(r"\d\.\s?\?(?=\s*(?:까지|부터|에|경|[가-힣]))")
+_DANGLING_END = re.compile(r"(?:[,，·]|(?:고|며|으며|면서|지만|는데|으나|이나|하고)\s*[,，]?)\s*$")
+_BARE_WH_TOPIC = re.compile(r"^\s*(?:무엇|누구|어느\s?것|어떤\s?것|어디|언제)(?:은|는)\s")
+
+
+def format_problem(text: str, *, truefalse: bool = False) -> str | None:
+    """글(질문·진술) 형식이 깨졌으면 이유, 아니면 None — 원문 각주 번호 누출 · 빈칸 표시 · 글자 그대로의 \\n · 꼬리표 · (진술) 연결 어미·쉼표로 끝난 잘린 문장 ·
+    (질문) 「무엇은 …」 처럼 의문사가 주제어인 비문. 판 2.5(독립 감사 `format_broken` 열 건)."""
+    t = unicodedata.normalize("NFC", text)
+    if _FOOTNOTE_LEAK.search(t):
+        return f"원문 각주 번호가 글에 남음({_FOOTNOTE_LEAK.search(t).group(0)!r})"  # type: ignore[union-attr]
+    if _BLANK_LEAK.search(t):
+        return "원문의 빈칸 표시(?)가 글에 남음"
+    art = FC.check_format_artifacts("", t)
+    if art.failed:
+        return art.detail
+    if truefalse:
+        if _DANGLING_END.search(t):
+            return "진술이 끝맺지 못함(연결 어미·쉼표로 끝남)"
+    elif _BARE_WH_TOPIC.match(t):
+        return "의문사가 주제어인 비문(「무엇은 …」)"
+    return None
 
 
 def metadata_question(q: str) -> str | None:
