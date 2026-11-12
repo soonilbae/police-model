@@ -47,3 +47,4 @@
 - [project-eval-fewshot-fs1.md](project-eval-fewshot-fs1.md) — eval few-shot(fs-1) 회차: 워크트리 시험엔 PYTHONPATH·envs 링크 필수·EV-10 사본 편집 기준이 cli 호출 글자·닫힌 책 golden 먼저 재기
 - [project-qagen-v2-build.md](project-qagen-v2-build.md) — qagen 판 2: 장부 두 층·compare 보완·gencore 사본 순서·인덱스 편집 사고·답 노출 낱말 경계
 - [project-fluency-fc3.md](project-fluency-fc3.md) — rp.fluency 회차: 워크트리 기준≠주 트리 미커밋 변경(기준 사본 커밋)·채택 산출로 오탐 재기·harness 명령 거부 회피
+- [project-qagen-v23-tuning.md](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(조각난 정답)·인용 따옴표·Solar 병렬 도구/거짓 라벨 판정; 하네스 명령 제약
