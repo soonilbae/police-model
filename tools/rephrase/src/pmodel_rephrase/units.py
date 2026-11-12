@@ -26,7 +26,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-2", "rj-2"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-2"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -73,6 +73,8 @@ CHECK_SHORT = {
 #: 어체 → 프롬프트 한 줄(config rephrase.speech_levels 가 있을 때만 사용자 메시지에 들어감)
 SPEECH_LINE = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
 ALWAYS_ON = ("rp.no_new_entities", "rp.length_ratio", "rp.law_verbatim")
+#: 마크다운 표 줄이 글자의 이 몫을 넘는 조각은 생성 전에 `skipped(table_heavy)` — 표는 글자 그대로여야 해서 다르게 쓸 거리가 없음(학습은 원문을 되풀이)
+TABLE_HEAVY_SHARE = 0.5
 
 
 def prompt_template(pid: str) -> str:
@@ -312,11 +314,17 @@ def check_draft_tool(env: RunEnv, unit: Unit) -> G.ToolSpec:
         text = str(a.get("text") or "")
         res = run_fact_checks(env, unit, text)
         bad = G.FC.failures(res)
-        return {"passed": not bad, "failed": bad}
+        if not bad:
+            return {"passed": True, "problems": []}
+        return {
+            "passed": False,
+            "problems": explain_failures(env, unit, bad, text),
+            "안내": "지적된 곳만 고쳐 다시 확인하십시오(나머지는 그대로).",
+        }
 
     return G.ToolSpec(
         "check_draft",
-        "쓴 글(text)에 결정적 검사(숫자·경계어·양태·극성·단서·새 개체·길이·한국어 자연스러움)를 돌려 통과 여부와 걸린 검사·구간을 돌려줍니다. 최종 검사와 같은 함수입니다.",
+        "쓴 글(text)에 결정적 검사(숫자·경계어·양태·극성·단서·새 개체·길이·한국어 자연스러움)를 돌려 통과 여부와 걸린 곳(원문·초안의 앞뒤 글과 무엇을 고칠지)을 쉬운 말로 돌려줍니다. 최종 검사와 같은 함수입니다.",
         _obj({"text": {"type": "string"}}, ["text"]),
         fn,
     )
@@ -406,6 +414,7 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
         boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
         known_names=env.law_names.values(),
         speech_level=speech_level_of(env.p, unit.audience),
+        style=unit.style,
     )
     on = env.enabled_checks()
     # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 get_c1_results 로 봄, 2026-11-12 극성)
@@ -475,13 +484,61 @@ def is_refusal_text(text: str) -> bool:
     return G.is_refusal(text)
 
 
-def feedback_of(res: G.C1Result, g: G.GenAttempt) -> str:
+#: 글 없이 코드가 내는 형식 탈락의 쉬운 말(글 두 개로 풀 수 없는 것)
+HARD_WHY = {
+    "c1.form_parse": "구조 출력(text 하나)을 읽지 못했습니다 — 구조 출력 도구로 text 만 내십시오",
+    "c1.refusal": "거절·사과 투의 글이 나왔습니다 — 원문을 다르게 쓴 글만 내십시오",
+    "c1.empty_form": "내용이 비었거나 빈 양식입니다 — 원문 전체를 다르게 쓴 글을 내십시오",
+    "c1.think_leak": "생각 과정이 글에 섞였습니다 — 결과 글만 내십시오",
+    "c1.truncated": "글이 중간에 잘렸습니다 — 더 간결하게 써서 끝까지 내십시오",
+    "c1.call_limit": "도구 호출 횟수를 넘겼습니다 — 도구는 꼭 필요할 때만 쓰고 바로 답하십시오",
+}
+
+
+def explain_failures(
+    env: RunEnv, unit: Unit, failed: Sequence[Mapping[str, Any]], text: str
+) -> list[str]:
+    """탈락 검사들을 위치·고칠 방향이 있는 쉬운 한국어 줄 목록으로(≤ 8줄·≤ 1,500자 — FC.format_failures)."""
+    return FC.format_failures(
+        failed,
+        unit.text,
+        text,
+        style=unit.style,
+        boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+        known_names=env.law_names.values(),
+        speech_level=speech_level_of(env.p, unit.audience),
+    )
+
+
+def feedback_of(
+    res: G.C1Result,
+    g: G.GenAttempt,
+    *,
+    env: RunEnv | None = None,
+    unit: Unit | None = None,
+    text: str | None = None,
+) -> str:
+    """재시도 피드백 — 탈락마다 위치·고칠 방향을 쉬운 말로, 지난 초안을 함께 주고 「지적된 곳만 고쳐」 다시 내게 함.
+    env·unit·text 가 없으면(옛 호출) 검사 id 별 한 줄 detail 만."""
     del g
-    lines = [
-        "[재시도 피드백]",
-        "지난 시도는 다음 검사에서 탈락했습니다. 같은 실수를 하지 말고 다시 쓰십시오:",
-    ]
-    lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
+    hard = [f for f in res.failed if f["check"] in HARD_WHY]
+    soft = [f for f in res.failed if f["check"] not in HARD_WHY]
+    lines = ["[재시도 피드백]", "지난 시도의 초안이 다음 이유로 탈락했습니다."]
+    if env is None or unit is None or text is None:
+        lines += [f"- {f['check']}: {f['detail']}" for f in res.failed]
+        return "\n".join(lines) + "\n"
+    lines += [f"- {HARD_WHY[f['check']]}" for f in hard]
+    if soft:
+        lines += [f"- {x}" for x in explain_failures(env, unit, soft, text)]
+    if text and not {f["check"] for f in hard} - {"c1.think_leak"}:
+        lines += [
+            "아래 지난 초안에서 지적된 곳만 고쳐 다시 내십시오(나머지는 그대로).",
+            "<지난초안>",
+            text,
+            "</지난초안>",
+        ]
+    else:
+        lines.append("처음부터 다시 쓰되 위 문제를 피하십시오.")
     return "\n".join(lines) + "\n"
 
 
@@ -512,6 +569,10 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         "input": {"unit_id": unit.id, "chunk_sha256": unit.sha256},
         "assignment": unit.assignment,
     }
+    if (
+        env.p.boundary_terms
+    ):  # 보존 목록(사용자 메시지)에 경계어가 들어가므로 열쇠에 — 없으면 기본 경계어
+        base["boundary_terms"] = sorted(env.p.boundary_terms)
     lv = speech_level_of(env.p, unit.audience)
     if lv:  # 프롬프트에 어체 줄이 들어가므로 열쇠에 — 없으면 옛 열쇠 그대로
         base["speech_level"] = lv
@@ -525,7 +586,21 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
     return key
 
 
-def user_prompt(unit: Unit, feedback: str | None, speech_level: str | None = None) -> str:
+def checklist_block(text: str, boundary_terms: Sequence[str] | None = None) -> str:
+    """사용자 메시지의 「보존 목록」 — 원문에서 결정적으로 뽑은 값·경계어·조문·양태·단서·부정·표(비면 빈 글). 같은 원문 → 같은 글."""
+    lines = FC.preservation_checklist(text, boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
+    if not lines:
+        return ""
+    head = "다르게 쓰더라도 아래는 원문과 같게 남아야 합니다(숫자 표기를 바꾸는 것은 허용, 값은 그대로):"
+    return "\n<보존 목록>\n" + head + "\n" + "\n".join(lines) + "\n</보존 목록>\n"
+
+
+def user_prompt(
+    unit: Unit,
+    feedback: str | None,
+    speech_level: str | None = None,
+    boundary_terms: Sequence[str] | None = None,
+) -> str:
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=unit.id,
         audience=unit.audience,
@@ -533,6 +608,7 @@ def user_prompt(unit: Unit, feedback: str | None, speech_level: str | None = Non
         speech_line=f"어체: {SPEECH_LINE[speech_level]}\n" if speech_level else "",
         feedback=(feedback + "\n") if feedback else "",
         source=unit.text,
+        checklist=checklist_block(unit.text, boundary_terms),
     )
 
 
@@ -541,7 +617,7 @@ async def gen_attempt(
 ) -> G.GenAttempt:
     skills = [env.skill(n) for n in spec_of(env).gen_skills(unit.stratum, unit.style)]
     system = G.compose_system_prompt(skills)
-    user = user_prompt(unit, fb, speech_level_of(env.p, unit.audience))
+    user = user_prompt(unit, fb, speech_level_of(env.p, unit.audience), env.p.boundary_terms)
     sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
     ctx = G.CallCtx(
         unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", unit.assignment
@@ -660,6 +736,7 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
 
     def c1(g: G.GenAttempt, text: str) -> G.C1Result:
         r = c1_of(env, unit, g, text)
+        state["text"] = text  # 되돌림 피드백이 지난 초안(정리한 글)을 되돌려 줌
         state["attempt"] = state.get("attempt", -1) + 1
         # 자연스러움 신호는 마지막 시도 것만 남김(measure rephrase.fluency — 검사를 껐어도 잼). 글이 없으면 재지 않음(None)
         lv = speech_level_of(env.p, unit.audience)
@@ -673,8 +750,11 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     async def judge(text: str, c1res: G.C1Result) -> G.JudgeOutcome:
         return await judge_text(env, unit, text, c1res, state["attempt"], ukey)
 
+    def feedback(res: G.C1Result, g: G.GenAttempt) -> str:
+        return feedback_of(res, g, env=env, unit=unit, text=state.get("text"))
+
     out = await G.run_state_machine(
-        unit.id, source=unit.text, gen=gen, c1=c1, judge=judge, unit_key=ukey, feedback=feedback_of
+        unit.id, source=unit.text, gen=gen, c1=c1, judge=judge, unit_key=ukey, feedback=feedback
     )
     out.extra = {
         "split": (unit.row["metadata"]["chunk"].get("pilot") or {}).get("split"),

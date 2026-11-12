@@ -140,6 +140,8 @@ def _units_from(
         stratum = U.stratum_of(r, p.strata)
         if why is None and stratum is None:
             why = "out_of_scope"
+        if why is None and FC.table_share(r["text"]) > U.TABLE_HEAVY_SHARE:
+            why = "table_heavy"
         if why:
             o = G.UnitOutcome(r["id"], "skipped", reasons=[why])
             o.extra = {"split": (c.get("pilot") or {}).get("split")}

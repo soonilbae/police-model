@@ -4,5 +4,5 @@
 {speech_line}{feedback}<원문>
 {source}
 </원문>
-
+{checklist}
 위 원문을 시스템 지시에 따라 다르게 쓴 글을 구조 출력 도구로 `text` 에만 담아 답하십시오.

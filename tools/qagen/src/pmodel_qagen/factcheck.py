@@ -20,11 +20,13 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-4"
+CHECKER_VERSION = "fc-5"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
 LENGTH_RATIO = (0.5, 2.0)
+#: 문체별 구간 — 적힌 문체만 이 값, 나머지는 LENGTH_RATIO(fc-5: 구조 요약은 항목으로 줄이므로 하한 0.35. 파일럿 구조 요약 탈락 분포)
+LENGTH_RATIO_BY_STYLE = {"structured_summary": (0.35, 2.0)}
 #: 극성(부정 표지 수) 허용 차이(계약 상수 — 0 = 같아야 함)
 POLARITY_TOLERANCE = 0
 
@@ -416,13 +418,16 @@ def check_boundary_pairs(src: str, out: str, terms: Iterable[str]) -> CheckResul
 
 _MODALITY = {
     "obligation": re.compile(r"(?:하여야|해야)(?!\s*(?:할|하는)\s*지)"),
+    # 「하여서는/해서는」 는 뒤에 부정이 이어질 때만 금지(fc-5) — 「~에 대해서는」「~에 한해서는」 은 주제 표지라 아님
     "prohibition": re.compile(
-        r"아니\s*된다|아니\s*되|안\s*된다|안\s*됩|하여서는|해서는|할\s*수\s*없|하지\s*못|금지"
+        r"아니\s*된다|아니\s*되|안\s*된다|안\s*됩|(?:하여서는|해서는)\s*(?:아니|안|못|결코|절대)|할\s*수\s*없|하지\s*못|금지"
     ),
     "permission": re.compile(
         r"할\s*수\s*있|수\s*있(?:다|으며|는|습니다)|하여도\s*된다|해도\s*된다|허용"
     ),
-    "deeming": re.compile(r"것으로\s*본다|간주|추정"),
+    # 간주 — 「~로 본다/봄」 과 「간주한다/간주하여」 는 한 갈래(fc-5: 서로 바꿔 써도 변화가 아님). 「것으로 보아」 는 「~로 미루어 보아」 인 근거 표지가
+    # 대부분이라(파일럿 출력에서 확인) 넣지 않음, 「~로 봄이 상당하다」 같은 판단 문형도 뒤에 한글이 이어지면 뺌
+    "deeming": re.compile(r"(?:것으로|으로|로)\s*(?:본다|봄(?![가-힣]))|간주|추정"),
 }
 
 
@@ -498,13 +503,49 @@ _NOT_LAW = (
     "원칙법",
 )
 _QUOTED_NAME = re.compile(r"「([^」]{2,40})」")
-_PERSON = re.compile(
-    r"([가-힣]{2,4})\s?(?:씨|경위|경사|경장|순경|경감|경정|총경|변호사|검사|판사)|(?:피고인|원고|피해자|피의자|고소인)\s?([가-힣]{2,4})(?![가-힣])"
+# 사람 이름 꼴(fc-5 — 정밀하게): 흔한 성으로 시작하는 한글 2~4 음절 낱말이 ⓐ 직함(씨·경위·…·검사·판사·변호사) 바로 앞이거나
+# ⓑ 피고인·원고·피해자·피의자·고소인 + 공백 바로 뒤일 때만. 조사·어미로 끝나는 낱말과 일반어는 뺌(fc-4 는 「퇴직하는」「공무원은」「본인이」 를 이름으로 셈).
+_SURNAMES_COMPOUND = ("황보", "남궁", "제갈", "선우", "독고", "사공", "서문", "동방")
+_SURNAMES = "김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예경봉사부"
+#: 이름 자리(성 뒤)에 흔히 쓰는 글자 — 이름 뒤 글자가 모두 여기 있어야 이름 꼴로 봄(「제출 검사」「신체 검사」「오간 경위」 같은 일반어를 거름. 지어낸 이름은 흔한 글자를 쓰므로 그대로 잡힘)
+_GIVEN = frozenset(
+    "가강건경계관광교구국규균근기길나남녀다단담대도동두라래량령로록룡리린림마만미민범병보봉빈산상새서석선설성세소솔수숙순슬승시식아애양언여연영예옥완용우욱운원유윤율은응이익인일임장재정조종주준지진찬창채천철춘충태택하한해혁현형혜호홍화환활황회효훈휘희흥"
 )
-#: 사람 이름 후보에서 뺄 일반어(「피고인 본인」 류)
+_TITLES = "변호사|총경|경감|경정|경위|경사|경장|순경|검사|판사|씨"
+_SURNAME_ALT = "|".join((*_SURNAMES_COMPOUND, *_SURNAMES))
+_PERSON_A = re.compile(
+    rf"(?<![가-힣])((?:{_SURNAME_ALT})[가-힣]{{1,3}})\s?({_TITLES})(?![가-힣]{{0,2}}(?:하|한|함|할|되|된|받|앗|름))"
+)
+_PERSON_B = re.compile(
+    r"(?:피고인|원고|피해자|피의자|고소인)\s+"
+    rf"((?:{_SURNAME_ALT})[가-힣]{{1,3}}?)(?:은|는|이|가|을|를|의|에게|에|도|와|과|께서|으로|로|에서|만)?(?![가-힣])"
+)
+#: 조사·용언 어미로 끝나는 낱말은 이름이 아님
+_PERSON_BAD_END = (
+    "은", "는", "이", "가", "을", "를", "의", "에", "로", "도", "와", "과", "만", "에서", "에게",
+    "하는", "한", "할", "한다", "된", "되는", "하여", "해", "하고", "하며", "인", "서", "고", "며", "면", "라", "나",
+)  # fmt: skip
+#: 직함 앞에 붙어도 이름이 아닌 일반어(성 글자로 시작하는 흔한 낱말)
 _PERSON_STOP = frozenset(
-    {"본인", "측은", "에게", "에서", "이다", "이며", "등이", "또는", "및의", "에대", "의대"}
-)
+    {
+        "본인", "측은", "에게", "에서", "이다", "이며", "등이", "또는", "및의", "에대", "의대",
+        "공무원", "국가", "경찰", "경찰관", "사법경찰관", "수사", "수사관", "사법", "부장", "차장", "수석", "선임",
+        "담당", "주임", "소속", "신고", "사건", "해당", "일부", "기소", "고소", "원심", "소송", "전담", "특별",
+        "현직", "퇴직", "주심", "재판", "조사", "감사", "감찰", "지검", "고검", "지청", "공판", "공소", "정당",
+        "관할", "당직", "경무", "지방", "고등", "대법", "상급", "하급", "전임", "후임", "임시", "한국", "국선",
+        "사선", "공동", "주무", "소관", "기관", "관계", "구속", "인사", "경우", "기간", "주로", "나중", "도중", "장소", "우선", "서면", "신청", "원칙", "방법", "문제", "경위", "성명", "고용", "민사", "형사",
+    }
+)  # fmt: skip
+
+
+def _person_ok(n: str) -> bool:
+    given = n[2:] if n.startswith(_SURNAMES_COMPOUND) else n[1:]
+    return (
+        2 <= len(n) <= 4
+        and n not in _PERSON_STOP
+        and not n.endswith(_PERSON_BAD_END)
+        and all(c in _GIVEN for c in given)
+    )
 
 
 def article_tokens(text: str) -> set[str]:
@@ -523,11 +564,17 @@ def law_names(text: str) -> set[str]:
 
 
 def person_names(text: str) -> set[str]:
+    """사람 이름 꼴(fc-5) — 직함 바로 앞 낱말 · 피고인/원고/… + 공백 뒤 낱말(3 음절, 복성이면 4)."""
     t = unicodedata.normalize("NFC", text)
-    out = set()
-    for m in _PERSON.finditer(t):
-        n = m.group(1) or m.group(2)
-        if n and n not in _PERSON_STOP:
+    # 외자 이름(2 음절)은 「씨」 앞에서만 — 「경우 검사」 「소유 판사」 류 일반어를 막음
+    out = {
+        m.group(1)
+        for m in _PERSON_A.finditer(t)
+        if _person_ok(m.group(1)) and (len(m.group(1)) >= 3 or m.group(2) == "씨")
+    }
+    for m in _PERSON_B.finditer(t):
+        n = m.group(1)
+        if _person_ok(n) and (len(n) == 3 or (len(n) == 4 and n.startswith(_SURNAMES_COMPOUND))):
             out.add(n)
     return out
 
@@ -579,10 +626,15 @@ def check_law_verbatim(src: str, out: str) -> CheckResult:
     return CheckResult("rp.law_verbatim", "pass")
 
 
-def check_length_ratio(src: str, out: str) -> CheckResult:
+def length_range(style: str | None = None) -> tuple[float, float]:
+    """문체별 출력÷원문 글자 수 허용 구간 — 표에 없으면 LENGTH_RATIO."""
+    return LENGTH_RATIO_BY_STYLE.get(style or "", LENGTH_RATIO)
+
+
+def check_length_ratio(src: str, out: str, style: str | None = None) -> CheckResult:
     n = max(1, len(src))
     r = len(out) / n
-    lo, hi = LENGTH_RATIO
+    lo, hi = length_range(style)
     if not lo <= r <= hi:
         return CheckResult("rp.length_ratio", "fail", f"출력/원문 글자 수 {r:.2f} ∉ [{lo}, {hi}]")
     return CheckResult("rp.length_ratio", "pass")
@@ -757,8 +809,9 @@ def run_checks(
     known_names: Iterable[str] = (),
     only: Iterable[str] | None = None,
     speech_level: str | None = None,
+    style: str | None = None,
 ) -> list[CheckResult]:
-    """C1 결정적 사실 보존 검사 전체. 반환 순서 = CHECK_IDS. 법령 문언 고정은 `legal_quoted` 일 때만(아니면 skip)."""
+    """C1 결정적 사실 보존 검사 전체. 반환 순서 = CHECK_IDS. 법령 문언 고정은 `legal_quoted` 일 때만(아니면 skip). `style` = 길이 구간 선택(fc-5)."""
     res = [
         check_numbers(src, out),
         check_boundary_pairs(src, out, tuple(boundary_terms)),
@@ -769,13 +822,411 @@ def run_checks(
         check_law_verbatim(src, out)
         if legal_quoted
         else CheckResult("rp.law_verbatim", "skip", "법령 quoted_explain 아님"),
-        check_length_ratio(src, out),
+        check_length_ratio(src, out, style),
         check_fluency(src, out, speech_level=speech_level),
     ]
     if only is not None:
         keep = set(only)
         res = [r for r in res if r.check in keep]
     return res
+
+
+# ───────────────────────────── 쉬운 말 설명(fc-5 — 되돌림 피드백·check_draft·보존 목록) ─────────────────────────────
+
+CHECK_LABEL = {
+    "rp.numbers": "숫자",
+    "rp.boundary_pairs": "수치+경계어",
+    "rp.modality": "의무·허용·금지·간주",
+    "rp.polarity": "부정",
+    "rp.proviso": "단서",
+    "rp.no_new_entities": "새 조문·법령·이름",
+    "rp.law_verbatim": "조문 인용",
+    "rp.length_ratio": "길이",
+    "rp.fluency": "한국어 자연스러움",
+    "rp.eval_match": "평가 보존 문장",
+}
+MODALITY_LABEL = {
+    "obligation": "의무(하여야 한다·해야 한다)",
+    "prohibition": "금지(하여서는 아니 된다·해서는 안 된다)",
+    "permission": "허용(할 수 있다)",
+    "deeming": "간주(~로 본다·간주한다)",
+}
+#: 설명 한 줄의 앞뒤 글자 수 · 한 줄 최대 길이 · 인용 조각 최대 길이
+CTX = 12
+LINE_MAX = 300
+QUOTE_MAX = 60
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _ctx(t: str, a: int, b: int, n: int = CTX) -> str:
+    """t[a:b] 앞뒤 n 글자를 붙인 「…앞 값 뒤…」 꼴(줄바꿈은 공백)."""
+    pre = "…" if a - n > 0 else ""
+    post = "…" if b + n < len(t) else ""
+    mid = _flat(t[max(0, a - n) : b + n])
+    return f"{pre}{mid}{post}"
+
+
+def _batchim(w: str) -> bool:
+    c = w.strip()[-1:]
+    if "가" <= c <= "힣":
+        return (ord(c) - 0xAC00) % 28 != 0
+    return c in "0136780lmnLMN"
+
+
+def _josa(w: str, with_b: str, without_b: str) -> str:
+    return w + (with_b if _batchim(w) else without_b)
+
+
+def _cut(s: str, n: int = QUOTE_MAX) -> str:
+    s = _flat(s)
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _value_items(src: str, out: str) -> tuple[list[str], list[str]]:
+    """check_numbers 와 같은 차이를 위치가 있는 문장으로 — (빠진 값 문장들, 새로 생긴 값 문장들)."""
+    a, b = value_counter(src), value_counter(out)
+    missing, added = counter_diff(a, b), counter_diff(b, a)
+    _pair_unitless(missing, added)
+    ts, to = prep(src), prep(out)
+    sv, ov = values(src), values(out)
+    lost: list[str] = []
+    for tok, n in missing.items():
+        v = next((x for x in sv if x.token == tok), None)
+        if v is None:
+            lost.append(f"원문의 값 {_josa(tok, '이', '가')} 초안에 없습니다")
+            continue
+        w = ts[v.start : v.end].strip()
+        who = f"{w} 등 {n}곳이" if n > 1 else _josa(w, "이", "가")
+        lost.append(f"원문의 '{_ctx(ts, v.start, v.end)}'에 있는 값 {who} 초안에 없습니다")
+    gain: list[str] = []
+    for tok, n in added.items():
+        v = next((x for x in ov if x.token == tok), None)
+        if v is None:
+            continue
+        w = to[v.start : v.end].strip()
+        who = f"{w} 등 {n}곳이" if n > 1 else _josa(w, "이", "가")
+        gain.append(f"초안의 '{_ctx(to, v.start, v.end)}'에 원문에 없는 값 {who} 있습니다")
+    return lost, gain
+
+
+def _new_entities(
+    src: str, out: str, known_names: Iterable[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """(새 조문, 새 법령 이름, 새 사람 이름) — check_no_new_entities 와 같은 계산."""
+    s = norm_ws(src)
+    ok = set(known_names)
+    art = sorted(article_tokens(out) - article_tokens(src))
+    law = sorted(n for n in law_names(out) - law_names(src) if n not in ok and norm_ws(n) not in s)
+    per = sorted(n for n in person_names(out) - person_names(src) if n not in s)
+    return art, law, per
+
+
+def _closest_sentence(src: str, quote: str) -> str:
+    """원문 문장 중 인용과 글자 2-그램이 가장 닮은 것."""
+    cands = [x for x in re.split(r"(?<=[.!?다])\s+|\n+", src) if len(norm_ws(x)) >= 8]
+    return max(cands, key=lambda c: _bigram_sim(quote, c)) if cands else ""
+
+
+def _find_in(t: str, needle: str) -> str:
+    i = t.find(needle)
+    return f"'{_ctx(t, i, i + len(needle))}'에 " if i >= 0 else ""
+
+
+def explain_failure(
+    check: str,
+    src: str,
+    out: str,
+    *,
+    style: str | None = None,
+    boundary_terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS,
+    known_names: Iterable[str] = (),
+    speech_level: str | None = None,
+) -> list[str]:
+    """탈락한 검사 하나를 **어디가 어떻게 다른지** 쉬운 한국어 문장 목록으로(검사 id 만 내보내지 않음). 글 두 개로만 계산 — 결정적."""
+    t_s, t_o = prep(src), prep(out)
+    if check == "rp.numbers":
+        lost, gain = _value_items(src, out)
+        new_struct = sorted(struct_numbers(out) - struct_numbers(src))
+        res = lost[:4] + gain[:3]
+        rest = len(lost) + len(gain) - len(res)
+        if new_struct:
+            res.append(
+                f"초안에 원문에 없는 항·호·목록 번호 {new_struct} 이(가) 있습니다 — 번호를 새로 매기지 마십시오"
+            )
+        if rest > 0:
+            res.append(f"같은 문제가 {rest}곳 더 있습니다")
+        if len(lost) + len(gain) >= 6 and "|" in src:
+            res.append(
+                "표(| 줄)를 문장으로 풀거나 줄이면 값이 빠집니다 — 표는 글자 그대로 옮기십시오"
+            )
+        return res
+    if check == "rp.boundary_pairs":
+        terms = tuple(boundary_terms)
+        a, b = boundary_pairs(src, terms), boundary_pairs(out, terms)
+        alt = "|".join(sorted({re.escape(x) for x in terms}, key=len, reverse=True))
+        rx = re.compile(rf"^\s?(?:{alt})")
+        res = []
+        for (tok, term), n in a.items():
+            if n <= b.get((tok, term), 0):
+                continue
+            for v in values(src):
+                m = rx.match(t_s[v.end : v.end + 4])
+                if v.token == tok and m and m.group(0).strip() == term:
+                    res.append(
+                        f"원문의 '{_ctx(t_s, v.start, v.end + len(m.group(0)))}'의 「{t_s[v.start : v.end].strip()} {term}」 짝이 초안에 없습니다 — 수치와 경계어를 붙여 그대로 두십시오"
+                    )
+                    break
+        return res[:4]
+    if check == "rp.modality":
+        a, b = modality_classes(src), modality_classes(out)
+        ns, no = norm_ws(src), norm_ws(out)
+        res = []
+        for k in sorted(a - b):
+            m = _MODALITY[k].search(ns)
+            sn = _ctx(ns, m.start(), m.end()) if m else ""
+            res.append(
+                f"원문의 '{sn}'에 있는 {MODALITY_LABEL[k]} 표현이 초안에서 사라졌습니다 — 같은 뜻의 표현을 두십시오"
+            )
+        for k in sorted(b - a):
+            m = _MODALITY[k].search(no)
+            sn = _ctx(no, m.start(), m.end()) if m else ""
+            res.append(
+                f"초안의 '{sn}'에 원문에 없는 {MODALITY_LABEL[k]} 표현이 생겼습니다 — 원문에 없는 의무·허용·금지·간주 표현을 쓰지 마십시오"
+            )
+        return res
+    if check == "rp.polarity":
+        ns, no = negation_count(src), negation_count(out)
+        t = norm_ws(src if ns > no else out)
+        who = "원문" if ns > no else "초안"
+        snips = " · ".join(repr(_ctx(t, m.start(), m.end())) for m in list(_NEG.finditer(t))[:3])
+        how = (
+            "초안에도 같은 수로 두십시오"
+            if ns > no
+            else "초안에서 없애 원문과 같은 수로 맞추십시오"
+        )
+        return [
+            f"부정 표현이 원문 {ns}개·초안 {no}개로 다릅니다. {who}의 {snips} 같은 부정을 {how}"
+        ]
+    if check == "rp.proviso":
+        s, o = norm_ws(src), norm_ws(out)
+        m = _PROVISO_SRC.search(s)
+        if m:
+            return [
+                f"원문의 '{_ctx(s, m.start(), m.end())}' 단서(예외·조건)가 초안에 없습니다 — 「다만」으로 그대로 옮기십시오"
+            ]
+        m = _PROVISO_OUT_STRICT.search(o)
+        sn = _ctx(o, m.start(), m.end()) if m else ""
+        return [f"초안의 '{sn}'에 원문에 없는 단서(다만…)가 생겼습니다 — 지우십시오"]
+    if check == "rp.no_new_entities":
+        art, law, per = _new_entities(src, out, known_names)
+        no = norm_ws(out)
+        res = [
+            f"초안의 {_find_in(t_o, x)}원문에 없는 조문 번호 {x} 이(가) 있습니다 — 원문의 조문 번호만 쓰십시오"
+            for x in art[:3]
+        ]
+        res += [
+            f"초안의 {_find_in(no, x)}원문에 없는 법령 이름 「{_cut(x, 30)}」 이(가) 있습니다 — 원문에 나온 이름만 쓰십시오"
+            for x in law[:3]
+        ]
+        res += [
+            f"초안의 {_find_in(no, x)}원문에 없는 사람 이름 {x} 이(가) 있습니다 — 지우십시오"
+            for x in per[:2]
+        ]
+        more = len(art) + len(law) + len(per) - len(res)
+        return res + ([f"같은 문제가 {more}건 더 있습니다"] if more > 0 else [])
+    if check == "rp.law_verbatim":
+        segs = quoted_segments(out)
+        if not segs:
+            return [
+                "초안에 「 」로 묶은 조문 인용(8자 이상)이 하나도 없습니다 — 조문마다 핵심 문장을 「 」 안에 원문 그대로 옮기십시오"
+            ]
+        s = norm_ws(src)
+        res = []
+        for x in segs:
+            if norm_ws(x) in s:
+                continue
+            near = _closest_sentence(src, x)
+            tail = (
+                f" — 가장 가까운 원문 문장 '{_cut(near, 150)}' 을(를) 글자 그대로 옮기십시오"
+                if near
+                else ""
+            )
+            res.append(f"초안의 인용 '{_cut(x)}'은(는) 원문과 글자가 다릅니다{tail}")
+        return res[:3]
+    if check == "rp.length_ratio":
+        lo, hi = length_range(style)
+        n = max(1, len(src))
+        r = len(out) / n
+        how = "사실을 빠뜨리지 말고 더 풀어 쓰십시오" if r < lo else "군더더기를 덜어 내십시오"
+        return [
+            f"초안 {len(out)}자는 원문 {len(src)}자의 {r:.2f}배입니다. 허용 범위는 {lo}~{hi}배(약 {int(lo * n)}~{int(hi * n)}자)입니다 — {how}"
+        ]
+    if check == "rp.fluency":
+        res = []
+        fs = foreign_script(src, out)
+        if fs:
+            res.append(f"{fs} — 원문에 없는 한자·일본어를 쓰지 마십시오")
+        lv = speech_level_counts(out)
+        kinds = [(x, _ending_kind(x)) for x in _sentences(out, strip_quotes=True)]
+        n = lv["handa"] + lv["hamnida"]
+        names = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
+        mixed = (
+            n > 0 and min(lv.values()) >= MIX_MIN_COUNT and min(lv.values()) / n >= MIX_MIN_SHARE
+        )
+        if mixed:
+            minor = "handa" if lv["handa"] < lv["hamnida"] else "hamnida"
+            major = "hamnida" if minor == "handa" else "handa"
+            ex = " · ".join([repr(_cut(x, 36)) for x, k in kinds if k == minor][:2])
+            res.append(
+                f"한 글에 한다체 {lv['handa']}문장·합니다체 {lv['hamnida']}문장이 섞였습니다. {names[minor]} 문장(예: {ex})을 {names[major]}로 고쳐 통일하십시오"
+            )
+        other = {"handa": "hamnida", "hamnida": "handa"}.get(speech_level or "")
+        if other and n >= LEVEL_MIN_SENTENCES and lv[other] > lv[str(speech_level)] and not mixed:
+            ex = " · ".join([repr(_cut(x, 36)) for x, k in kinds if k == other][:2])
+            res.append(
+                f"기대 어체는 {names[str(speech_level)]}인데 다수 문장({lv[other]}개)이 {names[other]}입니다(예: {ex}) — 처음부터 끝까지 {names[str(speech_level)]}로 쓰십시오"
+            )
+        for x in repeated_sentences(src, out)[:2]:
+            c = sum(1 for y in _sentences(out, strip_quotes=False) if norm_ws(y) == x)
+            res.append(f"같은 문장 '{_cut(x, 40)}'이(가) {c}번 되풀이됩니다 — 한 번만 쓰십시오")
+        return res
+    if check == "rp.eval_match":
+        return [
+            "초안에 평가용으로 보존한 문장과 같은 줄이 있습니다 — 그 문장을 다른 표현으로 바꾸십시오"
+        ]
+    return []
+
+
+def format_failures(
+    failed: Iterable[Mapping[str, Any]],
+    src: str,
+    out: str,
+    *,
+    max_items: int = 8,
+    max_chars: int = 1500,
+    **kw: Any,
+) -> list[str]:
+    """탈락 검사들(`{check, detail}`)을 줄 목록으로 — 검사마다 번갈아 가며 최대 max_items 줄·합계 max_chars 글자(넘으면 「그 밖 N건」 한 줄).
+    설명이 비는 검사(글 두 개로 풀 수 없는 것)는 원래 detail 을 씀."""
+    per: list[list[str]] = []
+    for f in failed:
+        cid = str(f["check"])
+        lines = explain_failure(cid, src, out, **kw) or [str(f.get("detail") or "")]
+        per.append([f"[{CHECK_LABEL.get(cid, cid)}] {_cut(x, LINE_MAX)}" for x in lines if x])
+    total = sum(len(x) for x in per)
+    picked: list[str] = []
+    i = 0
+    while len(picked) < max_items and any(i < len(x) for x in per):
+        for lines in per:
+            if i < len(lines) and len(picked) < max_items:
+                picked.append(lines[i])
+        i += 1
+    shown: list[str] = []
+    used = 0
+    for ln in picked:
+        if used + len(ln) > max_chars and shown:
+            break
+        shown.append(ln)
+        used += len(ln) + 1
+    if total > len(shown):
+        shown.append(f"(그 밖에 같은 종류의 문제가 {total - len(shown)}건 더 있습니다)")
+    return shown
+
+
+# ───────────────────────────── 보존 목록(생성 전에 원문에서 결정적으로) ─────────────────────────────
+
+CHECKLIST_MAX_ITEMS = 30
+
+
+def _table_line_spans(t: str) -> list[tuple[int, int]]:
+    spans = []
+    pos = 0
+    for ln in t.split("\n"):
+        if ln.lstrip().startswith("|"):
+            spans.append((pos, pos + len(ln)))
+        pos += len(ln) + 1
+    return spans
+
+
+def table_share(text: str) -> float:
+    """마크다운 표 줄(`|` 로 시작, 줄바꿈 포함)이 차지한 글자 몫 — 글 전체 글자 수 대비."""
+    if not text:
+        return 0.0
+    return sum(min(b + 1, len(text)) - a for a, b in _table_line_spans(text)) / len(
+        text
+    )  # 줄바꿈 글자도 표 줄 몫
+
+
+def preservation_checklist(
+    src: str,
+    terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS,
+    *,
+    max_items: int = CHECKLIST_MAX_ITEMS,
+) -> list[str]:
+    """원문에서 **다르게 써도 남아야 하는 것**을 결정적으로 뽑아 줄 목록으로(생성 프롬프트의 「보존 목록」) — 수치+경계어 짝 · 값 · 조문 번호
+    (합쳐 최대 max_items 개, 중복 없음, 표 안의 값은 「표는 글자 그대로」 한 줄로 갈음) · 양태 갈래 · 단서 · 부정. 비면 빈 목록."""
+    t = prep(src)
+    tbl = _table_line_spans(t)
+
+    def in_table(p: int) -> bool:
+        return any(a <= p < b for a, b in tbl)
+
+    alt = "|".join(sorted({re.escape(x) for x in terms}, key=len, reverse=True))
+    rx = re.compile(rf"^\s?(?:{alt})") if alt else None
+    pairs: dict[tuple[str, str], str] = {}
+    plain: dict[str, str] = {}
+    for v in values(src):
+        if in_table(v.start):
+            continue
+        m = rx.match(t[v.end : v.end + 4]) if rx else None
+        if m:
+            term = m.group(0).strip()
+            pairs.setdefault((v.token, term), f"{t[v.start : v.end].strip()} {term}")
+        else:
+            # 단위 없는 맨 수는 바로 앞 낱말을 붙여 어디의 수인지 보이게(「100」 → 「벌점 100」)
+            lead = ""
+            if re.fullmatch(r"\d+(?:\.\d+)?", v.token):
+                before = t[: v.start]
+                if before[-1:].isspace() and before.split():
+                    lead = before.split()[-1][-8:] + " "
+            plain.setdefault(v.token, _flat(lead + t[v.start : v.end]))
+    covered = {k[0] for k in pairs}
+    items = [("수치와 경계어", x) for x in pairs.values()]
+    items += [("값", x) for k, x in plain.items() if k not in covered]
+    items += [("조문 번호", x) for x in sorted(article_tokens(src))]
+    shown = items[:max_items]
+    lines: list[str] = []
+    for head in ("수치와 경계어", "값", "조문 번호"):
+        xs = [x for h, x in shown if h == head]
+        if xs:
+            lines.append(f"- {head}: " + " · ".join(xs))
+    if len(items) > len(shown):
+        lines.append(
+            f"- 그 밖의 값 {len(items) - len(shown)}개도 원문 그대로 남겨야 합니다(원문에서 직접 확인)"
+        )
+    mod = modality_classes(src)
+    if mod:
+        lines.append(
+            "- 양태(바꾸지 않음): "
+            + " · ".join(MODALITY_LABEL[k] for k in MODALITY_LABEL if k in mod)
+        )
+    if _PROVISO_SRC.search(norm_ws(src)):
+        lines.append(
+            "- 단서: 「다만」 같은 예외·조건 단서가 있습니다 — 빠뜨리지 않고, 새 단서도 만들지 않습니다"
+        )
+    nneg = negation_count(src)
+    if nneg:
+        lines.append(
+            f"- 부정: 원문에 부정 표현이 {nneg}개 있습니다 — 긍정으로 바꾸지 않고 같은 수로 둡니다"
+        )
+    if tbl:
+        lines.append(
+            f"- 표: 표 줄(| 로 시작) {len(tbl)}줄은 글자 그대로 옮깁니다(표 안의 값은 위 목록에 넣지 않음)"
+        )
+    return lines
 
 
 def checks_digest() -> str:
@@ -785,6 +1236,7 @@ def checks_digest() -> str:
             CHECKER_VERSION,
             NUMNORM,
             str(LENGTH_RATIO),
+            str(sorted(LENGTH_RATIO_BY_STYLE.items())),
             str(POLARITY_TOLERANCE),
             str(
                 (

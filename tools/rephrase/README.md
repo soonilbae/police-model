@@ -39,3 +39,4 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 5. 이 회차 범위: `sheet`·`audit`·`scope all`·`variants > 1`·법령 규칙 변종(name_expand·frame)은 `param_value_not_implemented`. 판정 감도 표본은 `units.json.probes` 에 항목별로 둠(compare 가 장부에서 셈). 법령 약칭 표(`law_full_name`)는 입력 조각 `metadata.src.법령약칭명` 에서만 — 없으면 null.
 6. `rp.polarity` 는 부정 표지 수가 같아야 통과(허용 차 0, 계약 상수), `rp.numbers` 는 줄머리 목록 번호를 값에서 뺌.
 7. `chunk_tokens` 는 틀 토큰을 빼지 않은 첫 생성 호출 prompt_tokens(basis 칸에 밝힘).
+8. **판 2.3 성공률 최적화(2026-11-12, 검사기 `fc-5`·프롬프트 `rp-3`)** — 사실 보존 기준은 그대로, 오탐·지시·피드백만 고침(생성 공통 §G7 판 2.3): 금지·간주·사람 이름 꼴 정밀화 · 구조 요약 길이 하한 0.35(`LENGTH_RATIO_BY_STYLE`) · 표 몫 > 50% 조각 `skipped(table_heavy)`(상수 `units.TABLE_HEAVY_SHARE`, config 키 없음) · 되돌림 피드백·`check_draft` 를 위치 있는 쉬운 말로(+ 지난 초안) · 사용자 메시지의 `<보존 목록>` · skill 판 올림. 시험 `tests/test_success_pure.py`·`test_success_gen.py`.
