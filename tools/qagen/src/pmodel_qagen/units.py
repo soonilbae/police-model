@@ -13,7 +13,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -175,6 +175,23 @@ def stratum_of(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | Non
         if row["source"] in sources:
             return name
     return None
+
+
+def take_spread[T_](
+    items: Sequence[T_], limit: int, stratum: Callable[[T_], str | None]
+) -> list[T_]:
+    """표본 실행 --limit: 층(이름순)마다 돌아가며 하나씩 뽑아 앞 N개가 한 층에 몰리지 않게 — 입력 순서(id 순)를 그대로 유지해 돌려줌."""
+    by: dict[str, list[int]] = {}
+    for i, it in enumerate(items):
+        by.setdefault(stratum(it) or "", []).append(i)
+    picked: list[int] = []
+    rank = 0
+    while len(picked) < limit and any(rank < len(v) for v in by.values()):
+        for k in sorted(by):
+            if rank < len(by[k]) and len(picked) < limit:
+                picked.append(by[k][rank])
+        rank += 1
+    return [items[i] for i in sorted(picked)]
 
 
 def law_title(row: Mapping[str, Any]) -> tuple[str | None, tuple[str, ...]]:
@@ -718,7 +735,8 @@ def text_checks(
     ch["qg.no_new_entities"] = r.status
     if r.failed:
         fail("qg.no_new_entities", r.detail)
-    why = K.language_purity(text)
+    # 간체자·깨진 글자 + (fc-3) 원문보다 많은 한자·원문에 없는 가나 — 어체·반복은 문항 한 줄에는 재지 않음
+    why = K.language_purity(text) or FC.foreign_script(chunk.text, text)
     ch["qg.language_purity"] = "pass"
     if why:
         fail("qg.language_purity", why)

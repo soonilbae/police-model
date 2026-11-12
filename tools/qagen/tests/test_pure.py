@@ -533,7 +533,7 @@ def test_skills_present_version_one_and_no_exam_text():
     assert len(names) == 24
     for n in names:
         s = G.load_skill(U.SKILLS_DIR, n)
-        assert s.version == 1 and s.body
+        assert s.version >= 1 and s.body  # 판을 올린 skill 은 2 이상(qj-base — 인용 길이)
     assert all(n.startswith(("qg-", "qj-")) for n in names)
 
 
@@ -599,3 +599,56 @@ def test_validate_precheck_params_forms_not_open_and_undecided():
 
 def test_fake_helpers_are_consistent_with_numnorm():
     assert FC.value_counter("6시간 100만 원")
+
+
+def test_take_spread_round_robins_strata():
+    from pmodel_qagen import units as U
+
+    items = [("a", 1), ("a", 2), ("a", 3), ("b", 4), ("c", 5), ("c", 6)]
+    got = U.take_spread(items, 4, lambda x: x[0])
+    assert got == [
+        ("a", 1),
+        ("a", 2),
+        ("b", 4),
+        ("c", 5),
+    ]  # 층마다 하나씩 돈 뒤 둘째 바퀴, 입력 순서 유지
+    assert U.take_spread(items, 99, lambda x: x[0]) == items
+
+
+def test_language_purity_flags_new_hanja_and_kana_but_not_source_hanja():
+    """fc-3 신호 a — 원문보다 한자가 많거나 원문에 없는 가나가 있으면 qg.language_purity 탈락(어체·반복은 문항에 재지 않음)."""
+    p = qp(forms={"law": ["value_question"]}, max_items_per_chunk=3)
+    su, _ = _slot_of(p, law_row())
+    ctx = U.check_ctx(p, None, set(), {})
+    ok = f"경찰관 직무집행법에서 '{su.sentence.replace(su.span, '무엇', 1)}' 의 무엇은?"
+
+    def purity_failed(q, s=su):
+        _, f, _ = U.text_checks(ctx, s, q)
+        return [x["detail"] for x in f if x["check"] == "qg.language_purity"]
+
+    assert not purity_failed(ok)
+    assert any("한자" in d for d in purity_failed(ok + " 申告")), "원문에 없는 한자"
+    assert any("가나" in d for d in purity_failed(ok + " これ")), "원문에 없는 가나"
+    # 음성 대조: 원문에 같은 한자가 있으면(한글(漢字) 병기 복사) 통과
+    row2 = T.chunk_row(
+        "law-2",
+        1,
+        T.LAW_TEXT + "\n경찰관(警察官)은 이 법을 집행한다.\n",
+        source="law",
+        stratum="law",
+        kind="law",
+        src={"법령명한글": "경찰관 직무집행법", "법령약칭명": "경직법"},
+    )
+    su2, _ = _slot_of(p, row2)
+    ok2 = f"경찰관 직무집행법에서 '{su2.sentence.replace(su2.span, '무엇', 1)}' 의 무엇은?"
+    assert not purity_failed(ok2 + " 警察官", su2)
+    assert purity_failed(ok2 + " 警察官 申告", su2)
+
+
+def test_foreign_script_helper_and_judge_reason_in_qagen():
+    assert FC.foreign_script("신고한다.", "신고한다.") is None
+    assert FC.foreign_script("신고한다.", "申告한다.") is not None
+    assert "unnatural_korean" in G.QJ_REASONS_V1 and "unnatural_korean" in G.RJ_REASONS_V1
+    assert "unnatural_korean" in U.JUDGE_SCHEMA["properties"]["reasons"]["items"]["enum"]
+    body = G.load_skill(U.SKILLS_DIR, "qj-base").body
+    assert "unnatural_korean" in body and "어체 혼용" in body

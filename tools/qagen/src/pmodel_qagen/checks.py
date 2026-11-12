@@ -574,7 +574,11 @@ class Inputs:
             [(c.doc_id, c.text, c.stratum or "") for c in self.all_chunks if c.stratum],
             boundary_terms=tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),
         )
-        taken = self.all_chunks[: p.limit] if p.limit is not None else self.all_chunks
+        taken = (
+            U.take_spread(self.all_chunks, p.limit, lambda c: c.stratum)
+            if p.limit is not None
+            else self.all_chunks
+        )
         cov_inputs = [
             F.load_input(
                 out,

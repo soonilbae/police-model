@@ -46,7 +46,7 @@ def test_numnorm_negative_control_unit_less_hangul_numerals(monkeypatch):
     """④ 를 단위어 없이 적용한 대역 → 「일반」에서 1 이 생겨 원문 대조가 깨짐(잡힘)."""
     real = FC.values
     assert "1" not in "".join(toks("일반"))
-    loose = re.compile(r"(?P<n>[영공일이삼사오육칠팔구십백천만]+)(?P<u>)")
+    loose = re.compile(r"(?P<n>[영공일이삼사오육칠팔구십백천만]+)(?P<sp>)(?P<u>)")
     monkeypatch.setattr(FC, "_HAN_NUM", loose)
     assert any(v.startswith("1") for v in toks("일반"))
     assert FC.check_numbers("일반적으로 처벌한다", "일반적으로 처벌한다").status in ("pass", "skip")
@@ -384,3 +384,181 @@ def test_purpose_closed_list_and_registry():
         G.register_purpose(spec)  # 열린 목록 밖의 이름은 등록도 못 함
     with pytest.raises(G.GenError):
         G.purpose_spec("sft")
+
+
+def test_take_spread_round_robins_strata():
+    from pmodel_rephrase import units as U
+
+    items = [("a", 1), ("a", 2), ("a", 3), ("b", 4), ("c", 5), ("c", 6)]
+    got = U.take_spread(items, 4, lambda x: x[0])
+    assert got == [
+        ("a", 1),
+        ("a", 2),
+        ("b", 4),
+        ("c", 5),
+    ]  # 층마다 하나씩 돈 뒤 둘째 바퀴, 입력 순서 유지
+    assert U.take_spread(items, 99, lambda x: x[0]) == items
+    assert items[:4] != got  # 옛 「앞 N개」와 다름 — 한 층 몰림 방지
+
+
+def test_numnorm2_structure_numbers_and_native_numerals():
+    """numnorm-2: 동그라미·항·호·글 안 목록 번호는 값이 아님(새 번호만 실패), 고유어 수사·단위 없는 수 짝짓기."""
+    ok = FC.check_numbers
+    assert not ok(
+        "① 2이상의 과는 다음과 같다.1. 큰 부서2. 많은 부서",
+        "제1항: 두 개 이상의 과 — 큰 부서, 많은 부서",
+    ).failed
+    assert not ok("23. 기타 사항", "제23호 기타 사항").failed
+    assert not ok("세 명이 참여", "3명이 참여").failed
+    assert not ok("벌금 100만 원", "벌금 백만 원").failed
+    # 음성 대조: 새 구조 번호·바뀐 값은 잡힘
+    assert ok("① 경찰은 할 수 있다.", "제4항에 따라 경찰은 할 수 있다.").failed
+    assert ok("세 명이 참여", "4명이 참여").failed
+    assert ok("금리 3.5%", "금리 3.6%").failed
+    assert ok("5일 이내 3회", "5일 이내 2회").failed
+
+
+def test_numnorm2_heading_and_table_row_numbers():
+    """제목 번호·표 첫 칸 행 번호는 구조 번호, 다른 칸의 수는 값(바뀌면 잡힘)."""
+    src = "### 5. KICS 사용\n\n| 1 | 내사중지 | 25 |\n| 2 | 내사종결 | 30 |\n"
+    assert not FC.check_numbers(src, "5. KICS 사용: 1) 내사중지 25건, 2) 내사종결 30건").failed
+    assert FC.check_numbers(src, src.replace("25", "26")).failed
+    assert FC.check_numbers(src, src.replace("### 5.", "### 9.")).failed
+
+
+# ───────────────────────────── fc-3 자연스러움(rp.fluency) ─────────────────────────────
+
+FSRC = "제1조에 따라 신고를 하여야 한다. 신고는 서면으로 한다. 기한은 30일이다."
+
+
+def _fl(out, src=FSRC, **kw):
+    return FC.check_fluency(src, out, **kw)
+
+
+def test_fluency_ids_and_version():
+    assert FC.CHECKER_VERSION == "fc-4" and FC.CHECK_IDS[-1] == "rp.fluency"
+    assert [r.check for r in FC.run_checks(FSRC, FSRC, legal_quoted=False)] == list(FC.CHECK_IDS)
+
+
+def test_fluency_a_foreign_script_hanja_and_kana():
+    assert _fl("신고를 하여야 한다. 申告는 서면으로 한다.").failed  # 새 한자
+    assert _fl("신고를 하여야 한다. これは 서면으로 한다.").failed  # 새 가나
+    # 음성 대조: 원문과 한자 수가 같으면 통과, 더 많으면 탈락, 원문에 가나가 있으면 가나도 허용
+    src = "신고(申告)를 하여야 한다. 서면(書面)으로 한다. 기한은 30일이다."
+    assert not _fl("신고(申告)를 해야 한다. 서면(書面)으로 한다. 기한은 30일이다.", src).failed
+    assert _fl("신고(申告)를 해야 한다. 서면(書面)으로 한다. 기한(期限)은 30일이다.", src).failed
+    assert not _fl("ほん 신고를 해야 한다. 서면으로 한다.", "ほん 신고를 하여야 한다.").failed
+
+
+def test_fluency_b_mixed_speech_level_and_quote_table_exemptions():
+    mixed = "신고를 하여야 한다. 서면으로 한다. 기한은 30일입니다. 이를 따릅니다."
+    r = _fl(mixed)
+    assert r.failed and "b 어체 혼용" in r.detail
+    # 음성 대조: 소수 1문장(<2)이면 통과 · 한 어체뿐이면 통과
+    assert not _fl("신고를 하여야 한다. 서면으로 한다. 기한은 30일이다. 이를 따릅니다.").failed
+    assert not _fl("신고를 하여야 합니다. 서면으로 합니다. 기한은 30일입니다.").failed
+    # 「」 안 인용·표 줄·코드는 세지 않음
+    quoted = "법은 「신고를 하여야 합니다. 이를 어기면 처벌합니다.」라고 정한다. 서면으로 한다. 기한은 30일이다."
+    assert not _fl(quoted).failed
+    table = "| 구분 | 내용입니다. |\n| 가 | 나입니다. |\n```\n실행합니다.\n```\n신고를 해야 한다. 서면으로 한다."
+    assert not _fl(table).failed
+    # 닫는 따옴표를 건너 문장 끝을 읽음 · 물음 합니다체
+    assert FC.speech_level_counts('그는 "신고한다." 라고 했다. 기한은 언제입니까?') == {
+        "handa": 1,
+        "hamnida": 1,
+    }
+
+
+def test_fluency_c_expected_level():
+    hamnida = "신고를 하여야 합니다. 서면으로 합니다. 기한은 30일입니다."
+    assert not _fl(hamnida).failed  # 어체를 안 정하면 통과
+    r = _fl(hamnida, speech_level="handa")
+    assert r.failed and "c 기대 어체(한다체)" in r.detail
+    assert not _fl(hamnida, speech_level="hamnida").failed
+    assert _fl(FSRC, speech_level="hamnida").failed
+    assert not _fl(FSRC, speech_level="handa").failed
+    # 분류된 문장 3 개 미만이면 다수결을 믿지 않음
+    assert not _fl("신고를 하여야 합니다. 서면으로 합니다.", speech_level="handa").failed
+
+
+def test_fluency_d_repeated_sentence_and_source_repeat_exempt():
+    rep = "신고는 반드시 서면으로 해야 하는 절차이다. 신고는 반드시 서면으로 해야 하는 절차이다. 기한은 30일이다."
+    r = _fl(rep)
+    assert r.failed and "d 반복 문장" in r.detail
+    # 음성 대조: 원문이 그 문장을 두 번 가졌으면(부칙 반복) 통과 · 20자 미만 짧은 문장은 무시
+    src2 = "이 법은 공포한 날부터 시행한다. 이 법은 공포한 날부터 시행한다. 기한은 30일이다."
+    assert not _fl(src2, src2).failed
+    assert not _fl("기한은 30일이다. 기한은 30일이다. 서면으로 한다.").failed
+    # 파일럿 실측: 원문 부칙의 반복 문장을 표현만 조금 바꿔 되풀이한 것은 옮긴 반복(자카드 ≥ 0.5)이라 통과
+    addenda = "이 규칙은 발령한 날부터 시행한다. " * 3 + "기한은 30일이다."
+    moved = (
+        "이 규칙은 발령한 날로부터 시행된다. 이 규칙은 발령한 날로부터 시행된다. 기한은 30일이다."
+    )
+    assert not _fl(moved, addenda).failed
+    # 음성 대조: 원문에 반복이 없으면 같은 출력이 탈락 · 원문 반복과 닮지 않은 문장은 탈락
+    assert "d 반복 문장" in _fl(moved, "이 규칙은 발령한 날부터 시행한다. 기한은 30일이다.").detail
+    assert "d 반복 문장" in _fl(rep, addenda).detail
+    # 공백 개수 차이는 같은 문장으로 셈
+    assert _fl(
+        "신고는 반드시  서면으로 해야 하는 절차이다. 신고는 반드시 서면으로 해야 하는 절차이다."
+    ).failed
+
+
+def test_fluency_skip_when_too_short_and_latin_is_report_only():
+    assert _fl("신고를 해야 한다.").status == "skip"
+    assert _fl("申告").failed, "너무 짧아도 a 신호가 있으면 탈락"
+    out = "The MCP server 신고는 한다. 서면으로 한다."
+    assert FC.fluency_signals(FSRC, out)["new_latin_words"] == 3
+    assert not _fl(out).failed, "새 영문 낱말은 기록만(탈락 아님)"
+    assert FC.fluency_signals(FSRC, FSRC) == {
+        "foreign_script": 0,
+        "mixed_level": 0,
+        "wrong_level": 0,
+        "repeated": 0,
+        "new_latin_words": 0,
+        "classified": 3,
+        "handa": 3,
+        "hamnida": 0,
+    }
+
+
+def test_fluency_negative_control_without_hamnida_detector(monkeypatch):
+    """합니다체 판별을 끈 대역 → 합니다체 문장이 분류되지 않아 혼용을 놓침(기준 판은 잡음)."""
+    two = "신고를 하여야 한다. 서면으로 한다. 기한은 30일입니다. 이를 따릅니다. 끝납니다."
+    assert _fl(two).failed
+    monkeypatch.setattr(FC, "_END_HAMNIDA", re.compile(r"(?!)"))
+    assert not _fl(two).failed, "합니다체 판별을 끈 대역은 혼용을 놓침"
+
+
+def test_judge_reason_unnatural_korean_allowed_and_in_skill():
+    from pmodel_rephrase import units as U
+
+    assert "unnatural_korean" in G.RJ_REASONS_V1 and "unnatural_korean" in G.QJ_REASONS_V1
+    src = "원문 글이 여기에 있습니다 여러 문장으로"
+    j = {
+        "verdict": "fail",
+        "reasons": ["unnatural_korean"],
+        "quotes": [{"claim": "주장", "quote": "원문 글이 여기에 있습니다"}],
+    }
+    assert G.check_judge(j, src, G.RJ_REASONS_V1).outcome == "fail"
+    assert G.check_judge({**j, "reasons": ["made_up"]}, src, G.RJ_REASONS_V1).outcome == "c2.parse"
+    assert U.JUDGE_SCHEMA["properties"]["reasons"]["items"]["enum"][-2:] == [
+        "unnatural_korean",
+        "other",
+    ]
+    body = G.load_skill(U.SKILLS_DIR, "rj-base").body
+    assert "unnatural_korean" in body and "어체 혼용" in body
+
+
+def test_numnorm2_section_chapter_step_footnote_are_structure():
+    """370조각 파일럿: 절 번호·장·단계·각주 표지·따옴표 앞 목록 번호는 구조 번호(새 번호만 실패)."""
+    ok = FC.check_numbers
+    assert not ok("연속체2.3.1. 비례의 원칙", "비례의 원칙").failed
+    assert not ok('다음과 같다1. "경찰교육기관"이란', "경찰교육기관이란").failed
+    assert not ok("가. (1단계 : 평가) 나. (2단계 : 판단)", "평가 단계와 판단 단계").failed
+    assert not ok("제3장 개별 물리력", "개별 물리력").failed
+    assert not ok("이후의 판례38)들은 의문을", "이후 판례들은 의문을").failed
+    # 음성 대조: 새 절·단계 번호와 값 변경은 잡힘
+    assert ok("2.3.1. 비례", "9.9.9. 비례").failed
+    assert ok("3단계 이상", "5단계 이상").failed
+    assert ok("금리 3.5%", "금리 3.6%").failed

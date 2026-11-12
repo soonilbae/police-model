@@ -111,7 +111,11 @@ DEFAULT_AGENT_TOOLS = (
 )
 PROFILE_KEY = "pmodel-gen"
 #: 판정 칸·왕복·망침 표본 칸 샘플링(계약 상수 — 생성 공통 §G5.3)
-JUDGE_SAMPLING = {"temperature": 0, "top_p": 1, "max_tokens": 1024}
+JUDGE_SAMPLING = {
+    "temperature": 0,
+    "top_p": 1,
+    "max_tokens": 2048,
+}  # 2026-11-12 1024 → 2048: 판정 답이 인용 여럿으로 잘림(파일럿)
 RJ_REASONS_V1 = (
     "meaning_changed",
     "fact_added",
@@ -120,6 +124,7 @@ RJ_REASONS_V1 = (
     "scope_changed",
     "law_text_altered",
     "unsupported_claim",
+    "unnatural_korean",
     "other",
 )
 QJ_REASONS_V1 = (
@@ -129,6 +134,7 @@ QJ_REASONS_V1 = (
     "context_dependent",
     "answer_leak",
     "wrong_answer",
+    "unnatural_korean",
     "other",
 )
 BOILERPLATE_HEADS_V1 = (
@@ -1137,6 +1143,8 @@ class ModelTrace:
     bound: list[list[str]] = field(default_factory=list)
     system_sha: str = ""
     turn: int = 0
+    forced_final: int = 0  # 마지막 호출·글 답 뒤에 최종 답 도구를 강제한 횟수
+    hit_last: bool = False  # 상한의 마지막 호출에 이름(그 뒤에도 최종 답이 없으면 call_limit)
 
 
 def make_chat_model(
@@ -1147,8 +1155,12 @@ def make_chat_model(
     extra_body: Mapping[str, Any],
     allowed_tools: Sequence[str],
     trace: ModelTrace,
+    final_name: str | None = None,
+    call_limit: int | None = None,
 ) -> Any:
-    """호출 장부를 지나는 LangChain 채팅 모델. bind_tools 가 받은 도구 이름이 허용 목록 밖이면 즉시 중단(기본 도구 누수 방지)."""
+    """호출 장부를 지나는 LangChain 채팅 모델. bind_tools 가 받은 도구 이름이 허용 목록 밖이면 즉시 중단(기본 도구 누수 방지).
+    `final_name`·`call_limit` 을 주면 ① 상한의 마지막 호출은 최종 답 도구만 붙이고 그 도구를 지정 ② 도구 없이 글로 답하면 남은 호출 하나를 써서
+    최종 답 도구를 지정해 다시 부름(2026-11-12 파일럿 — 자기 검사만 되풀이하다 상한, 판정을 글로 답해 해석 실패)."""
     from langchain_core.language_models.chat_models import BaseChatModel  # noqa: PLC0415
     from langchain_core.outputs import ChatGeneration, ChatResult  # noqa: PLC0415
     from langchain_core.utils.function_calling import convert_to_openai_tool  # noqa: PLC0415
@@ -1206,19 +1218,41 @@ def make_chat_model(
             msgs = lc_to_openai(messages)
             if msgs and msgs[0]["role"] == "system" and not trace.system_sha:
                 trace.system_sha = sha_hex(msgs[0]["content"])
-            req = {
-                "model": ledger.served_model,
-                "messages": msgs,
-                "tools": self.bound_tools or None,
-                "tool_choice": self.tool_choice if self.bound_tools else None,
-                "response_format": None,
-                "sampling": dict(sampling),
-                "extra_body": dict(extra_body),
-            }
-            turn = trace.turn
-            trace.turn += 1
-            res = await ledger.call(req, ctx, turn)
-            _note(trace, res)
+            final = [t for t in self.bound_tools if t["function"]["name"] == final_name]
+
+            async def send(force: bool) -> Any:
+                tools = final if force else self.bound_tools
+                req = {
+                    "model": ledger.served_model,
+                    "messages": msgs,
+                    "tools": tools or None,
+                    "tool_choice": (
+                        {"type": "function", "function": {"name": final_name}}
+                        if force
+                        else (self.tool_choice if tools else None)
+                    ),
+                    "response_format": None,
+                    "sampling": dict(sampling),
+                    "extra_body": dict(extra_body),
+                }
+                turn = trace.turn
+                trace.turn += 1
+                trace.forced_final += int(force)
+                res = await ledger.call(req, ctx, turn)
+                _note(trace, res)
+                return res
+
+            last = call_limit is not None and trace.turn >= call_limit - 1
+            trace.hit_last = trace.hit_last or last
+            res = await send(bool(final) and last)
+            msg = res.raw["choices"][0]["message"]
+            if (
+                final
+                and not msg.get("tool_calls")
+                and call_limit is not None
+                and trace.turn < call_limit
+            ):
+                res = await send(True)  # 글로만 답함 — 최종 답 도구로 다시
             return ChatResult(generations=[ChatGeneration(message=raw_to_ai(res.raw))])
 
     return GenChatModel()
@@ -1300,6 +1334,8 @@ async def run_agent(
         extra_body=extra_body,
         allowed_tools=[t.name for t in tools] + [final_name],
         trace=trace,
+        final_name=final_name,
+        call_limit=call_limit,
     )
     schema = {
         "title": final_name,
@@ -1320,7 +1356,7 @@ async def run_agent(
     status = (
         "ok"
         if isinstance(sr, dict)
-        else ("call_limit" if trace.turn >= call_limit else "no_structured")
+        else ("call_limit" if trace.turn >= call_limit or trace.hit_last else "no_structured")
     )
     return AgentRun(
         structured=sr if isinstance(sr, dict) else None,
@@ -1503,7 +1539,8 @@ def think_leak(raw_responses: Iterable[Mapping[str, Any]], final_text: str) -> s
             return "응답에 <think> 꼴 표지"
     if _THINK_TAG.search(final_text):
         return "글에 <think> 꼴 표지"
-    if raw_responses:
+    # 답 없음(호출 상한·해석 실패)은 그 검사가 잡음 — 빈 글로 토큰 비를 재면 샘으로 잘못 셈
+    if raw_responses and final_text:
         last = list(raw_responses)[-1]
         ct = int((last.get("usage") or {}).get("completion_tokens") or 0)
         if ct > 1.5 * len(final_text) + 64:

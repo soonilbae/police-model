@@ -545,7 +545,7 @@ def test_c2_judge_failures_and_probe_do_not_enter_outputs(tmp_path):
         ("bad_quote", "c2.quote_missing"),
         ("no_quote", "c2.no_quote"),
         ("bad_reason", "c2.parse"),
-        ("incomplete", "c2.judge_incomplete"),
+        ("incomplete", "c2.parse"),  # 마지막 호출 최종 답 강제(판 2.1)
     ):
         out, rc, _, log, _ = go(
             tmp_path / judge, forms=ONE_FORM, knobs={"judge": judge}, judge_max_model_calls=2

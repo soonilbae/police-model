@@ -79,8 +79,9 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
         and g["unit_key"].startswith("sha256:")
         and g["prompt"]["id"] == "rp-2"
     )
+    # rp-base 는 판 2(자연스러움 문장 추가), 나머지는 판 1
     assert [s["name"] for s in g["skills"]][:2] == ["rp-base", "rp-src-precedent"] and all(
-        s["version"] == 1 for s in g["skills"]
+        s["version"] == (3 if s["name"] == "rp-base" else 1) for s in g["skills"]
     )
     assert {t["name"] for t in g["tools"]} == {"read_neighbor", "check_draft"}
     assert (
@@ -133,7 +134,7 @@ def test_harness_bound_tools_are_exactly_declared_and_judge_is_isolated(tmp_path
         assert all(
             "RephraseOut" not in json.dumps(m, ensure_ascii=False) for m in c["request"]["messages"]
         )
-        assert c["request"]["sampling"] == {"temperature": 0, "top_p": 1, "max_tokens": 1024}
+        assert c["request"]["sampling"] == {"temperature": 0, "top_p": 1, "max_tokens": 2048}
     assert not any(
         t
         in {
@@ -289,7 +290,8 @@ def test_think_leak_truncated_and_call_limit_are_c1_failures_with_one_retry(tmp_
     ln = units_of(out)[2][0]
     assert (
         ln["status"] == "check_failed"
-        and "c1.call_limit" in ln["reasons"]
+        # 마지막 호출은 최종 답 도구 강제(판 2.1) — 도구만 부르던 대역은 형식이 깨진 답을 냄
+        and "c1.form_parse" in ln["reasons"]
         and len(ln["attempts"]) == 2
     )
     assert len(ln["attempts"][0]["call_keys"]) == 3, "agent_max_model_calls = 3 에서 끊김"
@@ -351,7 +353,8 @@ def test_cleanup_negative_control_strip_everything_is_caught_by_numbers(tmp_path
         ("bad_quote", "c2.quote_missing"),
         ("no_quote", "c2.no_quote"),
         ("bad_reason", "c2.parse"),
-        ("incomplete", "c2.judge_incomplete"),
+        # 마지막 호출 최종 답 강제(판 2.1) — 도구만 부르던 판정은 형식이 깨진 답
+        ("incomplete", "c2.parse"),
         ("fail", "c2.verdict_fail"),
     ],
 )
@@ -676,8 +679,8 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path):
         found = CK.skills_findings(P.RephraseParams.model_validate(T.params(c, r, b)), out)
         assert [f.error for f in found] == ["skill_version_not_bumped"]
         p.write_text(
-            p.read_text(encoding="utf-8").replace("version: 1", "version: 2"), encoding="utf-8"
-        )
+            p.read_text(encoding="utf-8").replace("version: 3", "version: 4"), encoding="utf-8"
+        )  # rp-base 는 지금 판 3(표는 그대로) — 한 판 더 올림
         assert CK.skills_findings(P.RephraseParams.model_validate(T.params(c, r, b)), out) == []
     del mp
 
@@ -710,11 +713,126 @@ def test_pieces_postcheck_rechecks_deterministic_checks_from_scratch(tmp_path, m
 def test_purpose_recorded_and_unopened_purpose_rejected(tmp_path):
     out, rc, _, log, (c, r, b) = go(tmp_path, n=1)
     assert rc == 0, log
-    assert T.rows(T.art_dir(out, "rephrase", "rephrase-pilot"), "documents")[0]["metadata"]["gen"]["purpose"] == "cpt"
+    assert (
+        T.rows(T.art_dir(out, "rephrase", "rephrase-pilot"), "documents")[0]["metadata"]["gen"][
+            "purpose"
+        ]
+        == "cpt"
+    )
     assert units_of(out)[1]["purpose"] == "cpt"
     from pmodel_rephrase import units as UU
 
-    assert UU.G.purpose_spec("cpt").output_type == "synthetic_text_jsonl" and UU.G.purpose_spec("cpt").record_builder is UU.build_cpt_piece
-    for name, err in (("sft", "purpose_not_open"), ("rl", "purpose_not_open"), ("bench", "purpose_not_open"), ("zzz", "param_invalid")):
-        rc, st, log = T.run("generate", T.params(c, r, b, purpose=name), out, tmp_path / f"rp-{name}", outputs=OUTPUTS)
+    assert (
+        UU.G.purpose_spec("cpt").output_type == "synthetic_text_jsonl"
+        and UU.G.purpose_spec("cpt").record_builder is UU.build_cpt_piece
+    )
+    for name, err in (
+        ("sft", "purpose_not_open"),
+        ("rl", "purpose_not_open"),
+        ("bench", "purpose_not_open"),
+        ("zzz", "param_invalid"),
+    ):
+        rc, st, log = T.run(
+            "generate",
+            T.params(c, r, b, purpose=name),
+            out,
+            tmp_path / f"rp-{name}",
+            outputs=OUTPUTS,
+        )
         assert rc == 2 and st["error_type"] == err, log
+
+
+# ───────────────────────────── 자연스러움(rp.fluency · speech_levels) ─────────────────────────────
+
+ALL_HANDA = {"officer": "handa", "examinee": "handa", "citizen": "handa"}
+FLUENT_CHECKS = ["numbers", "polarity", "modality", "proviso", "fluency"]
+
+
+def test_speech_levels_reach_prompt_and_fluency_check_runs(tmp_path):
+    out, rc, _, log, _ = go(tmp_path, fact_checks=FLUENT_CHECKS, speech_levels=ALL_HANDA)
+    assert rc == 0, log
+    assert postcheck_all(out) == ([], [])
+    _, _, lines, calls = units_of(out)
+    gen = [c for c in calls if c["cell"] == "gen"]
+    users = [m["content"] for c in gen for m in c["request"]["messages"] if m["role"] == "user"]
+    assert users and all("어체: 한다체(…다.)\n" in u for u in users)
+    assert "어체" in G.load_skill(U.SKILLS_DIR, "rp-base").body
+    for ln in lines:
+        assert ln["status"] == "generated"
+        assert ln["attempts"][-1]["c1"]["rp.fluency"] == "pass"
+    fl = measures(out)["rephrase.fluency"]
+    assert fl == {
+        "n": 3,
+        "n_level": 3,
+        "foreign_script": 0,
+        "mixed_level": 0,
+        "wrong_level": 0,
+        "repeated": 0,
+        "new_latin_words": 0,
+    }
+    assert measures(out)["rephrase.checks"]["rp.fluency"] == {"run": 3, "failed": 0}
+
+
+def test_fluency_off_by_default_records_skip_and_prompt_has_no_speech_line(tmp_path):
+    out, rc, _, log, _ = go(tmp_path)
+    assert rc == 0, log
+    _, _, lines, calls = units_of(out)
+    assert all(ln["attempts"][-1]["c1"]["rp.fluency"] == "skip" for ln in lines)
+    users = [
+        m["content"]
+        for c in calls
+        if c["cell"] == "gen"
+        for m in c["request"]["messages"]
+        if m["role"] == "user"
+    ]
+    assert users and not any("어체:" in u for u in users)
+    fl = measures(out)["rephrase.fluency"]
+    assert fl["n"] == 3 and fl["n_level"] == 0 and fl["wrong_level"] is None, (
+        "기대 어체가 없으면 wrong_level 은 재지 않음(null) — 0 이 아님"
+    )
+    assert measures(out)["rephrase.checks"].get("rp.fluency") is None
+
+
+def test_wrong_speech_level_fails_c1_negative_control(tmp_path):
+    """원문이 한다체인데 합니다체를 요구하면 원문을 그대로 베낀 후보는 기대 어체 위반(c)으로 탈락."""
+    out, rc, _, log, _ = go(
+        tmp_path,
+        n=1,
+        fact_checks=FLUENT_CHECKS,
+        speech_levels={a: "hamnida" for a in ALL_HANDA},
+    )
+    assert rc == 0, log
+    _, _, lines, calls = units_of(out)
+    assert lines[0]["status"] == "check_failed" and lines[0]["stage"] == "c1"
+    det = [f for a in lines[0]["attempts"] for f in a["c1_failed"] if f["check"] == "rp.fluency"]
+    assert det and "c 기대 어체(합니다체)" in det[0]["detail"]
+    users = [
+        m["content"]
+        for c in calls
+        if c["cell"] == "gen"
+        for m in c["request"]["messages"]
+        if m["role"] == "user"
+    ]
+    assert all("어체: 합니다체(…니다.)" in u for u in users)
+    assert measures(out)["rephrase.fluency"]["wrong_level"] == 1
+
+
+def test_speech_level_changes_unit_key_so_cache_is_not_reused(tmp_path):
+    """프롬프트에 어체 줄이 들어가므로 열쇠가 달라야 옛 캐시 응답이 새 프롬프트에 재생되지 않음."""
+    keys = []
+    for i, over in enumerate(({}, {"speech_levels": ALL_HANDA})):
+        out, rc, _, log, _ = go(tmp_path / f"k{i}", n=1, **over)
+        assert rc == 0, log
+        keys.append(units_of(out)[2][0]["attempts"][0]["unit_key"])
+    assert keys[0] != keys[1]
+
+
+def test_speech_levels_params_validated():
+    from pmodel_rephrase.params import RephraseParams
+
+    with pytest.raises(ValueError):
+        RephraseParams(speech_levels={"officer": "banmal"})
+    with pytest.raises(ValueError):
+        RephraseParams(speech_levels={"alien": "handa"})
+    assert RephraseParams().speech_levels is None
+    assert RephraseParams(fact_checks=["fluency"]).fact_checks == ["fluency"]

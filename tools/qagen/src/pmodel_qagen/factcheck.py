@@ -19,8 +19,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-NUMNORM = "numnorm-1"
-CHECKER_VERSION = "fc-1"
+NUMNORM = "numnorm-2"
+CHECKER_VERSION = "fc-4"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -84,9 +84,42 @@ _ARTICLE = re.compile(
     r"제\s?(\d+)\s?조(?:\s?의\s?(\d+))?(?:\s?제\s?(\d+)\s?항)?(?:\s?제\s?(\d+)\s?호)?"
 )
 _HAN_NUM = re.compile(
-    r"(?<![\d가-힣])(?P<n>[영공일이삼사오육칠팔구십백천만]+)(?P<u>개월|시간|년|월|일|분|명|회|원|조|항|호|세)(?![가-힣])"
+    r"(?<![\d가-힣])(?P<n>[영공일이삼사오육칠팔구십백천만]+)(?P<sp>\s?)(?P<u>개월|시간|년|월|일|분|명|회|원|조|항|호|세)(?![가-힣])"
 )
 _LIST_HEAD = re.compile(r"^[ \t]*(?:\d{1,3}[.)]|[①-⑳㉑-㉟]|[가-하][.)])\s+", re.M)
+# numnorm-2: 구조 번호(항·호·목, 동그라미 수, 글 안에 붙은 목록 번호)는 값이 아님 — 출력에 원문에 없는 번호가 새로 생길 때만 실패(check_numbers)
+_CIRCLED = re.compile(r"[①-⑳㉑-㉟]")
+_STRUCT_REF = re.compile(r"(?<![\d.])(?:제\s?)?(\d{1,3})\s?(?:항|호|목)(?!선|목)")
+_INLINE_ENUM = re.compile(r"(?<![\d,])(?<!\d\.)(\d{1,2})[.)](?=\s?[가-힣\"“‘'(「])")
+# 370조각 파일럿(2026-11-12)에서 값으로 잘못 센 구조 번호: 절 번호 「2.3.1.」, 「제3장」·「(1단계」, 각주 표지 「판례38)」
+_SECTION_NUM = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,2}(?:\.\d{1,2}){1,3})\.(?!\d)")
+# 별표·별지 번호, 괄호 목록 번호 「(5)」, 개정 이력 주석 「<2010. 5. 4. 개정>」(주석 전체가 값 비교 밖)
+_ANNEX = re.compile(r"(?:별표|별지|서식)\s?(?:제\s?)?(\d{1,3})")
+_PAREN_ENUM = re.compile(r"\((\d{1,2})\)")
+_REVISION = re.compile(
+    r"<[^<>\n]{0,40}(?:개정|신설|삭제|삭 제|본조신설|전문개정|제목개정)[^<>\n]{0,20}>"
+)
+_UNIT_STRUCT = re.compile(
+    r"(?<![\d.])(?:제\s?)?(\d{1,3})\s?(?:장|절|편|관|단계)(?![가-힣]*[원명년월일])"
+)
+_FOOTNOTE = re.compile(r"(?<=[가-힣」’”.,])(\d{1,3})\)")
+# 줄머리 구조 번호: 제목 「### 5.」, 표 첫 칸 행 번호 「| 1 |」(다른 칸의 수는 값으로 둠)
+_HEAD_NUM = re.compile(r"^[ \t]*(?:#+[ \t]*(\d{1,3})[.)]|\|[ \t]*(\d{1,3})[ \t]*(?=\|))", re.M)
+_NATIVE = {
+    "한": 1,
+    "두": 2,
+    "세": 3,
+    "네": 4,
+    "다섯": 5,
+    "여섯": 6,
+    "일곱": 7,
+    "여덟": 8,
+    "아홉": 9,
+    "열": 10,
+}
+_NATIVE_NUM = re.compile(
+    r"(?<![가-힣])(?P<n>다섯|여섯|일곱|여덟|아홉|한|두|세|네|열)\s?(?P<u>개|명|건|가지|번|곳|군데|차례|사람)(?!째)"
+)
 
 
 def nfkc(s: str) -> str:
@@ -183,10 +216,17 @@ def values(text: str) -> list[Value]:
     for m in _ARTICLE.finditer(t):  # 조문 번호는 값이 아님(no_new_entities 가 따로 봄)
         for i in range(m.start(), m.end()):
             taken[i] = True
+    for m in _REVISION.finditer(t):  # 개정 이력 주석 — 안의 날짜도 값이 아님(날짜보다 먼저)
+        for i in range(m.start(), m.end()):
+            taken[i] = True
     for m in _DATE.finditer(t):
         claim(m, f"D:{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}")
     for m in _YEARMONTH.finditer(t):
         claim(m, f"D:{int(m.group(1)):04d}-{int(m.group(2)):02d}")
+    for i in _struct_spans(
+        text, t
+    ):  # 구조 번호 자리는 값이 아님(날짜 뒤 — 「2024. 3. 1.」을 먼저 잡음)
+        taken[i] = True
     for m in _RANGE.finditer(t):  # 3~5년 → {3년, 5년}
         if any(taken[m.start() : m.end()]):
             continue
@@ -216,11 +256,20 @@ def values(text: str) -> list[Value]:
         claim(m, f"F:{int(m.group(1))}/{int(m.group(2))}")
     for m in _HAN_NUM.finditer(t):
         n, u = m.group("n"), m.group("u")
+        if (
+            m.group("sp") and len(n) == 1
+        ):  # 「이 일」(this work)·「삼 년」 구분 불가 — 띄운 한 글자 수사는 보지 않음
+            continue
         if len(n) == 1 and n in _HAN_DIGIT:
-            if u in (
-                "회",
-                "조",
-            ):  # 「사회」·「일조」 오인 방지 — 한 글자 수사 + 회·조 는 수로 보지 않음
+            if (
+                u
+                in (
+                    "회",
+                    "조",
+                    "항",
+                    "호",
+                )
+            ):  # 「사회」·「일조」·「사항」·「이호」 오인 방지 — 한 글자 수사 + 회·조·항·호 는 수로 보지 않음
                 continue
         elif not any(c in n for c in "십백천만") and len(n) > 1:
             continue
@@ -228,6 +277,9 @@ def values(text: str) -> list[Value]:
         if v is None:
             continue
         claim(m, f"{v}{_UNIT_NORM.get(u, u)}")
+    for m in _NATIVE_NUM.finditer(t):  # 고유어 수사 「두 개」 → 2개
+        u = m.group("u")
+        claim(m, f"{_NATIVE[m.group('n')]}{u if u in _UNIT_WORDS else ''}")
     for m in _AMOUNT.finditer(t):
         v = _parse_amount(m.group("grp"))
         if v is None or any(taken[m.start() : m.end()]):
@@ -238,6 +290,67 @@ def values(text: str) -> list[Value]:
         out.append(Value(f"{_fmt(v)}{_UNIT_NORM.get(unit, unit)}", m.start(), m.end()))
     out.sort(key=lambda v: (v.start, v.end))
     return out
+
+
+def _struct_spans(text: str, t: str) -> list[int]:
+    """구조 번호가 차지한 글자 위치 — prep 뒤 글(t) 기준. 동그라미 수는 NFKC 가 맨 숫자로 바꾸므로 원문에서 찾음(글자 수가 같을 때만)."""
+    idx: list[int] = []
+    if len(text) == len(t):
+        idx += [m.start() for m in _CIRCLED.finditer(text)]
+    for rx in (
+        _STRUCT_REF,
+        _INLINE_ENUM,
+        _SECTION_NUM,
+        _UNIT_STRUCT,
+        _FOOTNOTE,
+        _ANNEX,
+        _PAREN_ENUM,
+    ):
+        for m in rx.finditer(t):
+            idx += range(m.start(), m.end())
+    for m in _HEAD_NUM.finditer(t):
+        g = 1 if m.group(1) is not None else 2
+        idx += range(m.start(g), m.end(g))
+    return idx
+
+
+def struct_numbers(text: str) -> set[int]:
+    """구조 번호(항·호·목·동그라미 수·목록 번호)의 수 집합 — 새 번호 검사용."""
+    t = prep(text)
+    out: set[int] = set()
+    if len(text) == len(t):
+        out |= {int(nfkc(m.group(0))) for m in _CIRCLED.finditer(text)}
+    for rx in (_STRUCT_REF, _INLINE_ENUM, _UNIT_STRUCT, _FOOTNOTE, _ANNEX, _PAREN_ENUM):
+        out |= {int(m.group(1)) for m in rx.finditer(t)}
+    out |= {int(x) for m in _SECTION_NUM.finditer(t) for x in m.group(1).split(".")}
+    out |= {int(x) for x in re.findall(r"^[ \t]*(\d{1,3})[.)]", t, re.M)}
+    out |= {int(m.group(1) or m.group(2)) for m in _HEAD_NUM.finditer(t)}
+    return out
+
+
+def _split_unit(tok: str) -> tuple[str, str] | None:
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(\D*)", tok)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def _pair_unitless(missing: dict[str, int], added: dict[str, int]) -> None:
+    """단위 없는 값과 같은 수의 단위 붙은 값을 짝지어 지움(「2이상」 ↔ 「2개 이상」·「두 개 이상」) — 제자리 수정."""
+    for a, b in ((missing, added), (added, missing)):
+        for k in list(a):
+            su = _split_unit(k)
+            if su is None or su[1]:
+                continue
+            for k2 in sorted(b):
+                su2 = _split_unit(k2)
+                if su2 is not None and su2[0] == su[0] and su2[1]:
+                    n = min(a[k], b[k2])
+                    a[k] -= n
+                    b[k2] -= n
+                    for d, kk in ((a, k), (b, k2)):
+                        if d[kk] <= 0:
+                            del d[kk]
+                    if k not in a:
+                        break
 
 
 def value_counter(text: str) -> Counter[str]:
@@ -266,10 +379,16 @@ class CheckResult:
 def check_numbers(src: str, out: str) -> CheckResult:
     a, b = value_counter(src), value_counter(out)
     missing, added = counter_diff(a, b), counter_diff(b, a)
-    if not a and not b:
+    _pair_unitless(missing, added)
+    new_struct = sorted(struct_numbers(out) - struct_numbers(src))
+    if not a and not b and not new_struct:
         return CheckResult("rp.numbers", "skip", "원문에 값 없음(1.0 이 아님)")
-    if missing or added:
-        return CheckResult("rp.numbers", "fail", f"원문에만 {missing} · 출력에만 {added}")
+    if missing or added or new_struct:
+        return CheckResult(
+            "rp.numbers",
+            "fail",
+            f"원문에만 {missing} · 출력에만 {added} · 새 구조 번호 {new_struct}",
+        )
     return CheckResult("rp.numbers", "pass")
 
 
@@ -469,6 +588,153 @@ def check_length_ratio(src: str, out: str) -> CheckResult:
     return CheckResult("rp.length_ratio", "pass")
 
 
+# ───────────────────────────── 자연스러움(fc-3 — 생성 공통 §G7 판 2.2) ─────────────────────────────
+
+#: 어체 혼용 — 소수 어체의 최소 문장 수·최소 몫(파일럿 분포로 다음 판 조정)
+MIX_MIN_COUNT = 2
+MIX_MIN_SHARE = 0.2
+#: 기대 어체 위반 — 분류된 문장이 이만큼은 있어야 다수결을 믿음
+LEVEL_MIN_SENTENCES = 3
+#: 반복 문장 — 공백 정규화 뒤 최소 글자 수 · 출력 최소 횟수(원문은 이 횟수 미만이어야 함)
+REPEAT_MIN_CHARS = 20
+REPEAT_MIN_COUNT = 2
+#: 원문의 되풀이 문장과 닮았으면(자카드 ≥ 이 값) 옮긴 반복으로 봄 — 기준이 되는 원문 문장의 최소 글자 수
+REPEAT_SRC_SIM = 0.5
+REPEAT_SRC_DUP_MIN_CHARS = 10
+SPEECH_LEVELS = ("handa", "hamnida")
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+_QUOTE_JP = re.compile("「[^」]*」")
+_FENCE = re.compile(r"```.*?```", re.S)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_END_HAMNIDA = re.compile(r"(?:니다|니까|세요|요)[.!?]$")
+_END_HANDA = re.compile(r"다[.!?]$")
+_END_PUNCT = re.compile(r"[.!?]$")
+_CLOSERS = " \t)]}'\"”’』"
+_LATIN = re.compile(r"[A-Za-z]{3,}")
+
+
+def _sentences(text: str, *, strip_quotes: bool) -> list[str]:
+    """문장 조각 — 코드 블록·인라인 코드·마크다운 표 줄은 뺌, strip_quotes 면 「…」 인용도 뺌. 마침표류 뒤 공백·줄바꿈에서 자름."""
+    t = _INLINE_CODE.sub(" ", _FENCE.sub("\n", unicodedata.normalize("NFC", text)))
+    t = "\n".join(ln for ln in t.split("\n") if not ln.lstrip().startswith("|"))
+    if strip_quotes:
+        t = _QUOTE_JP.sub(" ", t)
+    return [x for x in (s.strip() for s in _SENT_SPLIT.split(t)) if x]
+
+
+def _ending_kind(sent: str) -> str | None:
+    """합니다체 = 니다·니까·세요·요 + 문장부호 · 한다체 = 다 + 문장부호(니다 제외). 그 밖은 None."""
+    s = sent.rstrip(_CLOSERS)
+    if _END_HAMNIDA.search(s):
+        return "hamnida"
+    if _END_HANDA.search(s):
+        return "handa"
+    return None
+
+
+def speech_level_counts(text: str) -> dict[str, int]:
+    """어체별 문장 수 {handa, hamnida} — 「…」 인용·표·코드를 뺀 글에서."""
+    c = Counter(_ending_kind(x) for x in _sentences(text, strip_quotes=True))
+    return {"handa": c["handa"], "hamnida": c["hamnida"]}
+
+
+def _bigrams(s: str) -> set[str]:
+    t = "".join(s.split())
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+def _bigram_sim(a: str, b: str) -> float:
+    x, y = _bigrams(a), _bigrams(b)
+    return len(x & y) / max(1, len(x | y))
+
+
+def repeated_sentences(src: str, out: str) -> list[str]:
+    """출력에 20자 이상 문장이 2번 이상 나오는데 원문에서는 2번 미만인 것(문장 = 마침표류로 끝나는 조각).
+    예외: 원문에 되풀이되는 문장(10자 이상, 2번 이상)과 글자 2-그램 자카드 ≥ 0.5 로 닮은 문장은 원문의 반복을 옮긴 것(부칙
+    「이 규칙은 발령한 날부터 시행한다.」 가 여러 번 — 파일럿 채택분에서 표현만 조금 바뀐 같은 문장이 오탐으로 나옴)."""
+
+    def count(t: str, min_chars: int) -> Counter[str]:
+        return Counter(
+            n
+            for x in _sentences(t, strip_quotes=False)
+            if _END_PUNCT.search(x.rstrip(_CLOSERS)) and len(n := norm_ws(x)) >= min_chars
+        )
+
+    a, b = count(src, REPEAT_MIN_CHARS), count(out, REPEAT_MIN_CHARS)
+    src_dups = [k for k, n in count(src, REPEAT_SRC_DUP_MIN_CHARS).items() if n >= REPEAT_MIN_COUNT]
+    return sorted(
+        k
+        for k, n in b.items()
+        if n >= REPEAT_MIN_COUNT
+        and a.get(k, 0) < REPEAT_MIN_COUNT
+        and not any(_bigram_sim(k, d) >= REPEAT_SRC_SIM for d in src_dups)
+    )
+
+
+def foreign_script(src: str, out: str) -> str | None:
+    """원문보다 한자(U+4E00–9FFF)가 많거나 원문에 없는 가나(U+3040–30FF)가 있으면 이유 글, 아니면 None."""
+    why = []
+    ho, hs = len(_CJK.findall(out)), len(_CJK.findall(src))
+    if ho > hs:
+        why.append(f"원문에 없는 한자 {ho - hs}자(출력 {ho} > 원문 {hs})")
+    ka = len(_KANA.findall(out))
+    if ka and not _KANA.search(src):
+        why.append(f"원문에 없는 가나 {ka}자")
+    return "; ".join(why) or None
+
+
+def fluency_signals(src: str, out: str, *, speech_level: str | None = None) -> dict[str, Any]:
+    """자연스러움 신호 수 — foreign_script·mixed_level·wrong_level 은 0/1, repeated 는 반복 문장 수,
+    new_latin_words 는 원문에 없는 영문 낱말(3자 이상) 수로 **기록 전용**(탈락 아님 — 정당한 용어가 많음)."""
+    lv = speech_level_counts(out)
+    n = lv["handa"] + lv["hamnida"]
+    mino = min(lv.values())
+    mixed = int(n > 0 and mino >= MIX_MIN_COUNT and mino / n >= MIX_MIN_SHARE)
+    other = {"handa": "hamnida", "hamnida": "handa"}.get(speech_level or "")
+    wrong = int(
+        other is not None and n >= LEVEL_MIN_SENTENCES and lv[other] > lv[str(speech_level)]
+    )
+    sw = {w.casefold() for w in _LATIN.findall(src)}
+    return {
+        "foreign_script": int(foreign_script(src, out) is not None),
+        "mixed_level": mixed,
+        "wrong_level": wrong,
+        "repeated": len(repeated_sentences(src, out)),
+        "new_latin_words": len({w.casefold() for w in _LATIN.findall(out)} - sw),
+        "classified": n,
+        "handa": lv["handa"],
+        "hamnida": lv["hamnida"],
+    }
+
+
+def check_fluency(src: str, out: str, *, speech_level: str | None = None) -> CheckResult:
+    """rp.fluency — ⓐ 새 외국 문자 ⓑ 어체 혼용(소수 ≥ 2 문장·≥ 20%) ⓒ 기대 어체와 다수가 다름(분류 ≥ 3 문장) ⓓ 원문에 없는 문장 반복.
+    분류된 문장이 2 개 미만이고 ⓐ·ⓓ 도 없으면 skip(판단하기엔 짧음)."""
+    sig = fluency_signals(src, out, speech_level=speech_level)
+    why: list[str] = []
+    fs = foreign_script(src, out)
+    if fs:
+        why.append(f"a 외국 문자: {fs}")
+    if sig["mixed_level"]:
+        why.append(f"b 어체 혼용: 한다체 {sig['handa']} · 합니다체 {sig['hamnida']}")
+    if sig["wrong_level"]:
+        want = "한다체" if speech_level == "handa" else "합니다체"
+        why.append(
+            f"c 기대 어체({want})와 다수가 다름: 한다체 {sig['handa']} · 합니다체 {sig['hamnida']}"
+        )
+    rep = repeated_sentences(src, out)
+    if rep:
+        why.append(f"d 반복 문장 {len(rep)}개: {rep[0][:30]!r}")
+    if why:
+        return CheckResult("rp.fluency", "fail", " · ".join(why))
+    if sig["classified"] < 2:
+        return CheckResult("rp.fluency", "skip", "분류된 문장이 2 개 미만 — 판단하기엔 짧음")
+    return CheckResult("rp.fluency", "pass")
+
+
 CHECK_IDS = (
     "rp.numbers",
     "rp.boundary_pairs",
@@ -478,6 +744,7 @@ CHECK_IDS = (
     "rp.no_new_entities",
     "rp.law_verbatim",
     "rp.length_ratio",
+    "rp.fluency",
 )
 
 
@@ -489,6 +756,7 @@ def run_checks(
     boundary_terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS,
     known_names: Iterable[str] = (),
     only: Iterable[str] | None = None,
+    speech_level: str | None = None,
 ) -> list[CheckResult]:
     """C1 결정적 사실 보존 검사 전체. 반환 순서 = CHECK_IDS. 법령 문언 고정은 `legal_quoted` 일 때만(아니면 skip)."""
     res = [
@@ -502,6 +770,7 @@ def run_checks(
         if legal_quoted
         else CheckResult("rp.law_verbatim", "skip", "법령 quoted_explain 아님"),
         check_length_ratio(src, out),
+        check_fluency(src, out, speech_level=speech_level),
     ]
     if only is not None:
         keep = set(only)
@@ -512,7 +781,22 @@ def run_checks(
 def checks_digest() -> str:
     """검사기 판 지문 — 단위 장부 헤더에만 적음(열쇠 밖, 생성 공통 §G4.1)."""
     raw = "|".join(
-        [CHECKER_VERSION, NUMNORM, str(LENGTH_RATIO), str(POLARITY_TOLERANCE), *CHECK_IDS]
+        [
+            CHECKER_VERSION,
+            NUMNORM,
+            str(LENGTH_RATIO),
+            str(POLARITY_TOLERANCE),
+            str(
+                (
+                    MIX_MIN_COUNT,
+                    MIX_MIN_SHARE,
+                    LEVEL_MIN_SENTENCES,
+                    REPEAT_MIN_CHARS,
+                    REPEAT_SRC_SIM,
+                )
+            ),
+            *CHECK_IDS,
+        ]
     )
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 

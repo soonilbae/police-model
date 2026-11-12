@@ -559,6 +559,7 @@ def post_pieces(
             boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
             known_names=U.law_name_table(src.values()).values(),
             only=on,
+            speech_level=U.speech_level_of(p, g["audience"]),
         )
         bad = [x for x in res if x.failed]
         if bad:
@@ -712,9 +713,10 @@ def post_units(
     chunks = F.load_input(
         out, "chunks", p.chunks.model_dump(), expect_type="source_chunks", consumer_is_sample=True
     )
-    cids = sorted(r["id"] for r in F.iter_shards(chunks.dir / "documents"))
+    crow = sorted(F.iter_shards(chunks.dir / "documents"), key=lambda r: r["id"])
     if p.limit is not None:
-        cids = cids[: p.limit]
+        crow = U.take_spread(crow, p.limit, lambda r: U.stratum_of(r, p.strata))
+    cids = [r["id"] for r in crow]
     if sorted(ids) != cids:
         f.append(
             _f(

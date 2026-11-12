@@ -11,7 +11,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -68,7 +68,10 @@ CHECK_SHORT = {
     "polarity": "rp.polarity",
     "modality": "rp.modality",
     "proviso": "rp.proviso",
+    "fluency": "rp.fluency",
 }
+#: 어체 → 프롬프트 한 줄(config rephrase.speech_levels 가 있을 때만 사용자 메시지에 들어감)
+SPEECH_LINE = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
 ALWAYS_ON = ("rp.no_new_entities", "rp.length_ratio", "rp.law_verbatim")
 
 
@@ -162,6 +165,23 @@ def stratum_of(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | Non
         if row["source"] in sources:
             return name
     return None
+
+
+def take_spread[T_](
+    items: Sequence[T_], limit: int, stratum: Callable[[T_], str | None]
+) -> list[T_]:
+    """표본 실행 --limit: 층(이름순)마다 돌아가며 하나씩 뽑아 앞 N개가 한 층에 몰리지 않게 — 입력 순서(id 순)를 그대로 유지해 돌려줌."""
+    by: dict[str, list[int]] = {}
+    for i, it in enumerate(items):
+        by.setdefault(stratum(it) or "", []).append(i)
+    picked: list[int] = []
+    rank = 0
+    while len(picked) < limit and any(rank < len(v) for v in by.values()):
+        for k in sorted(by):
+            if rank < len(by[k]) and len(picked) < limit:
+                picked.append(by[k][rank])
+        rank += 1
+    return [items[i] for i in sorted(picked)]
 
 
 def neighbor_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, int], str]:
@@ -296,7 +316,7 @@ def check_draft_tool(env: RunEnv, unit: Unit) -> G.ToolSpec:
 
     return G.ToolSpec(
         "check_draft",
-        "쓴 글(text)에 결정적 사실 보존 검사(숫자·경계어·양태·극성·단서·새 개체·길이)를 돌려 통과 여부와 걸린 검사·구간을 돌려줍니다. 최종 검사와 같은 함수입니다.",
+        "쓴 글(text)에 결정적 검사(숫자·경계어·양태·극성·단서·새 개체·길이·한국어 자연스러움)를 돌려 통과 여부와 걸린 검사·구간을 돌려줍니다. 최종 검사와 같은 함수입니다.",
         _obj({"text": {"type": "string"}}, ["text"]),
         fn,
     )
@@ -373,6 +393,11 @@ def judge_tools(env: RunEnv, unit: Unit, c1: G.C1Result | None) -> list[G.ToolSp
 # ───────────────────────────── C1 ─────────────────────────────
 
 
+def speech_level_of(p: RephraseParams, audience: str) -> str | None:
+    """독자의 기대 어체(handa|hamnida) — config rephrase.speech_levels 에 없으면 None(어체 혼용만 봄)."""
+    return (p.speech_levels or {}).get(audience)
+
+
 def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
     res = FC.run_checks(
         unit.text,
@@ -380,9 +405,18 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
         legal_quoted=unit.legal,
         boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
         known_names=env.law_names.values(),
+        speech_level=speech_level_of(env.p, unit.audience),
     )
     on = env.enabled_checks()
-    return [r if r.check in on else FC.CheckResult(r.check, "skip", "config 에서 끔") for r in res]
+    # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 get_c1_results 로 봄, 2026-11-12 극성)
+    return [
+        r
+        if r.check in on
+        else FC.CheckResult(
+            r.check, "skip", f"기록만(config 에서 끔): {r.detail}" if r.failed else "config 에서 끔"
+        )
+        for r in res
+    ]
 
 
 def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
@@ -478,6 +512,9 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         "input": {"unit_id": unit.id, "chunk_sha256": unit.sha256},
         "assignment": unit.assignment,
     }
+    lv = speech_level_of(env.p, unit.audience)
+    if lv:  # 프롬프트에 어체 줄이 들어가므로 열쇠에 — 없으면 옛 열쇠 그대로
+        base["speech_level"] = lv
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -488,11 +525,12 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
     return key
 
 
-def user_prompt(unit: Unit, feedback: str | None) -> str:
+def user_prompt(unit: Unit, feedback: str | None, speech_level: str | None = None) -> str:
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=unit.id,
         audience=unit.audience,
         style=unit.style,
+        speech_line=f"어체: {SPEECH_LINE[speech_level]}\n" if speech_level else "",
         feedback=(feedback + "\n") if feedback else "",
         source=unit.text,
     )
@@ -503,7 +541,7 @@ async def gen_attempt(
 ) -> G.GenAttempt:
     skills = [env.skill(n) for n in spec_of(env).gen_skills(unit.stratum, unit.style)]
     system = G.compose_system_prompt(skills)
-    user = user_prompt(unit, fb)
+    user = user_prompt(unit, fb, speech_level_of(env.p, unit.audience))
     sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
     ctx = G.CallCtx(
         unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", unit.assignment
@@ -623,6 +661,13 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     def c1(g: G.GenAttempt, text: str) -> G.C1Result:
         r = c1_of(env, unit, g, text)
         state["attempt"] = state.get("attempt", -1) + 1
+        # 자연스러움 신호는 마지막 시도 것만 남김(measure rephrase.fluency — 검사를 껐어도 잼). 글이 없으면 재지 않음(None)
+        lv = speech_level_of(env.p, unit.audience)
+        state["fluency"] = (
+            {**FC.fluency_signals(unit.text, text, speech_level=lv), "level_known": lv is not None}
+            if text
+            else None
+        )
         return r
 
     async def judge(text: str, c1res: G.C1Result) -> G.JudgeOutcome:
@@ -638,6 +683,7 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
         "audience": unit.audience,
         "ukey": out.attempts[-1]["unit_key"] if out.attempts else None,
         "final_attempt": state.get("attempt", 0),
+        "fluency": state.get("fluency"),
     }
     return out
 

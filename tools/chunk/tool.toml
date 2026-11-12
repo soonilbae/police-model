@@ -24,6 +24,11 @@ protocol = 1
 [source]
 include = ["tools/chunk/src"]
 
+[compat]
+# 2026-11-12 고침: sample 이 법령 원천의 소관부처 키(「소관부처」)도 읽음. split 의 출력 규칙·바이트는 같아 옛 split 산출을 그대로 씀
+compatible_from = 1
+commands = ["split"]
+
 [engines.builtin]
 image = "pmodel/data-cpu"
 

@@ -1,7 +1,7 @@
 조각 id: {unit_id}
 독자: {audience}
 문체: {style}
-{feedback}<원문>
+{speech_line}{feedback}<원문>
 {source}
 </원문>
 

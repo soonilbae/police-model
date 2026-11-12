@@ -401,7 +401,11 @@ def _run_generate(
     if blk is not None:
         keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
     all_chunks = [U.make_chunk(r, p.strata) for r in rows]
-    taken = all_chunks[: p.limit] if p.limit is not None else all_chunks
+    taken = (
+        U.take_spread(all_chunks, p.limit, lambda c: c.stratum)
+        if p.limit is not None
+        else all_chunks
+    )
     terms = tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
     pool = K.build_doc_pool(
         [(c.doc_id, c.text, c.stratum) for c in all_chunks if c.stratum], boundary_terms=terms

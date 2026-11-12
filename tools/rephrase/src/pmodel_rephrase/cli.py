@@ -54,6 +54,7 @@ USED = {
         "audiences",
         "law_variant_kinds",
         "fact_checks",
+        "speech_levels",
         "boundary_terms",
         "min_chars",
         "training_licenses",
@@ -97,6 +98,24 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
     return out
 
 
+def _fluency_measure(outcomes: list[G.UnitOutcome]) -> dict[str, Any] | None:
+    """rephrase.fluency — 마지막 시도 글이 있는 단위의 신호별 단위 수. 글이 하나도 없으면 None(재지 않음 — 0 이 아님).
+    wrong_level 은 기대 어체가 정해진 단위(n_level)에서만 잼 — 하나도 없으면 null."""
+    sigs = [s for o in outcomes if (s := o.extra.get("fluency"))]
+    if not sigs:
+        return None
+    known = [s for s in sigs if s["level_known"]]
+    return {
+        "n": len(sigs),
+        "n_level": len(known),
+        "foreign_script": sum(s["foreign_script"] > 0 for s in sigs),
+        "mixed_level": sum(s["mixed_level"] > 0 for s in sigs),
+        "wrong_level": sum(s["wrong_level"] > 0 for s in known) if known else None,
+        "repeated": sum(s["repeated"] > 0 for s in sigs),
+        "new_latin_words": sum(s["new_latin_words"] > 0 for s in sigs),
+    }
+
+
 # ───────────────────────────── generate ─────────────────────────────
 
 
@@ -105,7 +124,7 @@ def _units_from(
 ) -> tuple[list[U.Unit], list[G.UnitOutcome]]:
     rows = sorted(rows, key=lambda r: r["id"])
     if p.limit is not None:
-        rows = rows[: p.limit]
+        rows = U.take_spread(rows, p.limit, lambda r: U.stratum_of(r, p.strata))
     units: list[U.Unit] = []
     skipped: list[G.UnitOutcome] = []
     for r in rows:
@@ -606,6 +625,7 @@ def _run_generate(
                     c["run"] += 1
                     c["failed"] += st == "fail"
     m["rephrase.checks"] = dict(sorted(chk.items()))
+    m["rephrase.fluency"] = _fluency_measure(outcomes)
     ev_fail = sum(
         1
         for o in outcomes

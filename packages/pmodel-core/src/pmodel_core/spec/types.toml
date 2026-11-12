@@ -676,6 +676,8 @@ status = "v1-draft"   # 생산자 derive 계약 판 1(docs/tools/derive.md §4, 
 #   llm_permitted·llm_assisted 라도 qa_jsonl 의 review 가 full·expert 면 tier main 후보만(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 — 인스턴스 결정이 D2-0089 ② 의
 #   「main·final_heldout」을 위 final_heldout 생성 문항 금지(D2-0035)와 함께 지키는 해석으로 좁힘, D2-0091 ①; 벤치 카드에 「모델 초안 + 사람 검토」 표시,
 #   main 안에서 human 등급 문항과 따로 묶어 보고 — D2-0094 ①, 표본 감사 오류율 상한 초과 시 강등). 위 「평가 전용 예외」는 이 일반 규칙으로 흡수하지 않음(장부 효과 문장이 정본 — 판 7 은 키 자리만 정리, 평가 대상 불변; 값은 레시피 층 설정).
+# 갱신 예고(사람 결정 D2-0445·D2-0446, 2026-11-12 — 구현 회차가 이 타입을 고침, docs/tools/pbench.md §20.13 ④⑤): 사람 전수 검수를 통과한 생성 문항(item_origin = generated)은 최종 평가의 생성 갈래(별도 봉인 묶음)로 들어감 —
+#   위 「final_heldout·final_aux 제외」는 사람 저작 묶음에만 남고, 선택 키 gen{…}(생성 모델·skill 판·검수 결과)와 requires item.units_registered 를 item_origin ≠ generated 로 좁히는 일이 그 회차 몫(지금 record·checks 무변경).
 summary = "derive·synth 의 평가 쪽 명령(설계의 --split bench — derive 판 1 은 명령 bench)만 생산, pbench 만 소비. item_origin·record_source"
 files = ["items/shard_{idx:06d}.jsonl.zst"]
 record = "{id, task, item_origin, record_source, source, source_doc_id, unit_key, group_id, title?, prompt{question, options[{text, key}]}, answer{choice_index, text}, scoring}"

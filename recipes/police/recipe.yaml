@@ -2657,7 +2657,8 @@ stages:
           styles: rephrase.styles
           audiences: rephrase.audiences
           law_variant_kinds: rephrase.law_variant_kinds
-          fact_checks: synth.fact_checks
+          fact_checks: rephrase.fact_checks
+          speech_levels: rephrase.speech_levels
           boundary_terms: synth.legal_boundary_terms
           min_chars: synth.rephrase.min_chars
           training_licenses: base_model.training_licenses

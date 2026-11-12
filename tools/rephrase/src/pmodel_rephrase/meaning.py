@@ -67,6 +67,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "rephrase.endpoint": "끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}",
         "rephrase.rule_variant_c2_fail": "규칙 변종의 2차 탈락 몫 — 이 판은 규칙 변종이 없어 null(재지 않음)",
         "rephrase.checks": "검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)",
+        "rephrase.fluency": "한국어 자연스러움 신호 — 마지막 시도 글이 있는 단위 가운데 걸린 단위 수 {n, n_level = 기대 어체가 정해진 단위, foreign_script, mixed_level, wrong_level(n_level = 0 이면 null), repeated, new_latin_words(기록 전용)} — 글이 하나도 없으면 null(재지 않음), rp.fluency 를 꺼도 잼",
         "rephrase.eval": "출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}",
         "rephrase.held_out_overlap": "산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}",
         "rephrase.held_out_overlap_total": "위 둘의 합(게이트 = 0, 파일럿에도)",

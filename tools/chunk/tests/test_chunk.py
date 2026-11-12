@@ -209,7 +209,7 @@ def _law_doc(i, ministry):
         + "\n\n".join(f"## 제{k}조\n\n" + "조문 내용을 쓴다. " * 60 for k in range(1, 4)),
         source="law",
         kind="law_main",
-        src={"소관부처명": ministry},
+        src={"소관부처": ministry},  # 법령 원천의 키(행정규칙은 「소관부처명」)
     )
 
 
@@ -221,7 +221,7 @@ def _pilot_inputs(root, tmp_path):
             "# 경찰 관련 타부처 법\n\n" + "조문 내용을 쓴다. " * 200,
             source="law",
             kind="law_main",
-            src={"소관부처명": "해양수산부"},
+            src={"소관부처": "해양수산부"},
         )
     )
     prec = [
@@ -307,7 +307,7 @@ def test_sample_ck07_ministry_field_not_title(root, tmp_path):
     assert rc == 0, log
     rows = T.rows_of(root, T.latest(root, "chunk", "pilot-chunks"))
     law = [r for r in rows if r["metadata"]["chunk"]["pilot"]["stratum"] == "law"]
-    assert law and all(r["metadata"]["src"]["소관부처명"] == "경찰청" for r in law)
+    assert law and all(r["metadata"]["src"]["소관부처"] == "경찰청" for r in law)
     assert not any(r["metadata"]["chunk"]["doc_id"] == "law-zzz" for r in rows), (
         "제목에 「경찰」이 든 다른 부처 법령은 표본에 없음"
     )

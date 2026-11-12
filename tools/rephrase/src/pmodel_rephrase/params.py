@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 STYLES = ("explanatory", "plain_language", "structured_summary", "question_led")
@@ -13,7 +13,8 @@ STYLES_IMPLEMENTED = ("explanatory", "plain_language", "structured_summary")
 AUDIENCES = ("officer", "examinee", "citizen")
 LAW_KINDS = ("name_expand", "frame", "quoted_explain")
 LAW_KINDS_IMPLEMENTED = ("quoted_explain",)
-FACT_CHECKS = ("numbers", "polarity", "modality", "proviso")
+FACT_CHECKS = ("numbers", "polarity", "modality", "proviso", "fluency")
+SPEECH_LEVELS = ("handa", "hamnida")
 VARIANTS_IMPLEMENTED = (1,)
 STRATA = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 
@@ -205,10 +206,16 @@ class RephraseParams(BaseModel):
             "implemented": list(LAW_KINDS_IMPLEMENTED),
         },
     )
-    fact_checks: list[Literal["numbers", "polarity", "modality", "proviso"]] = Field(
+    fact_checks: list[Literal["numbers", "polarity", "modality", "proviso", "fluency"]] = Field(
         default=["numbers", "polarity", "modality", "proviso"],
         json_schema_extra={
-            "doc": "켤 사실 보존 검사(config synth.fact_checks). 빠진 검사는 skip 으로 기록"
+            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장)"
+        },
+    )
+    speech_levels: dict[str, str] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "독자별 어체(config rephrase.speech_levels) — 독자 → handa(한다체) | hamnida(합니다체). 있으면 프롬프트에 어체를 밝히고 rp.fluency 가 다수 어체를 대조. 없으면 어체 혼용만 봄"
         },
     )
     boundary_terms: list[str] = Field(
@@ -252,6 +259,17 @@ class RephraseParams(BaseModel):
         ge=0,
         json_schema_extra={"doc": "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)"},
     )
+
+    @field_validator("speech_levels")
+    @classmethod
+    def _speech_levels_closed(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        """독자 이름은 닫힌 목록, 값은 handa|hamnida — 오타가 조용히 어체 없음이 되지 않게."""
+        for a, lv in (v or {}).items():
+            if a not in AUDIENCES or lv not in SPEECH_LEVELS:
+                raise ValueError(
+                    f"speech_levels 의 {a!r}: {lv!r} — 독자 {AUDIENCES}, 값 {SPEECH_LEVELS}"
+                )
+        return v
 
 
 PARAMS_MODEL = RephraseParams

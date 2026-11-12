@@ -74,7 +74,7 @@ synth:
     seed: 0
     harness: agent             # 생성 칸 = deepagents 최소 꼴(D2-0441 ③), 판정 칸은 언제나 에이전트(D2-0443 ⓑ)
     agent_max_model_calls: 3   # 파일럿 잠정값(D2-0443 — Q2-162 ① 사람 확인 대상)
-    judge_max_model_calls: 4   # 파일럿 잠정값(D2-0443 — Q2-162 ②)
+    judge_max_model_calls: 5   # 파일럿 잠정값(D2-0443 — Q2-162 ②). 2026-11-12 4 → 5(사람 결정 「추천대로」 — Qwen 이 도구를 하나씩 불러 4번에 판정 미완) — 마지막 호출은 최종 답만(생성 공통 §G6.2 판 2.1)
     self_check_tool: true      # 파일럿 잠정값(D2-0443 — Q2-162 ③, 바깥 재시도 1회는 그대로)
     http_retries: 3
     abort_after_consecutive_failures: 20
@@ -85,11 +85,11 @@ synth:
     pilot:
       strata:
         law: [law]
-        admrule: [admrul, admrul_hwp_md]
+        admrule: [admrul]       # 레코드 source 이름(run 이름 아님) — hwp 행정규칙도 source = admrul 이나 소관부처 정보가 없어 표본에서 빠짐
         precedent: [precedent]
-        manual: [police_manual_md]
-        textbook: [police_textbook_md, police_investigation_textbook_md]
-        kci: [kci_md]
+        manual: [police_manual]
+        textbook: [police_textbook, police_investigation_textbook]
+        kci: [kci]
       police_ministries: [경찰청]   # D2-0443: 해양경찰청 제외(과제 범위 = 경찰청)
       chunks_per_stratum: 64
       confirm_share: 0.5

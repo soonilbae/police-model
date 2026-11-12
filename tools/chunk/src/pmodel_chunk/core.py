@@ -129,8 +129,11 @@ def split_of(seed: int, cid: str, confirm_share: float) -> str:
 
 
 def ministry_of(rec: Mapping[str, Any]) -> str | None:
+    # 행정규칙 원천은 「소관부처명」, 법령 원천은 「소관부처」에 담는다
     src = (rec.get("metadata") or {}).get("src")
-    v = src.get("소관부처명") if isinstance(src, Mapping) else None
+    if not isinstance(src, Mapping):
+        return None
+    v = src.get("소관부처명", src.get("소관부처"))
     return v if isinstance(v, str) else None
 
 
