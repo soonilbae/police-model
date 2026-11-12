@@ -2655,6 +2655,7 @@ stages:
           sampling: synth.generation.sampling
           variants: rephrase.variants_per_chunk
           styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
           audiences: rephrase.audiences
           law_variant_kinds: rephrase.law_variant_kinds
           fact_checks: rephrase.fact_checks

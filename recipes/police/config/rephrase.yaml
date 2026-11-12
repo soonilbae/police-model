@@ -19,6 +19,7 @@
 rephrase:                      # 실키(배선 2026-11-12 — 위 주석 제안이 설명 정본)
   variants_per_chunk: 1
   styles: [explanatory, plain_language, structured_summary]   # D2-0268 ① 물음 이끔 없음
+  styles_by_stratum: {manual: [explanatory, plain_language], kci: [explanatory, plain_language]}   # 2026-11-12 사람 결정 「추천대로」: 통과율 최저 갈래(매뉴얼 25%·논문 28%)는 구조 요약 빼고 설명형·쉬운 말만. 법령·행정규칙은 quoted_explain 고정이라 키로 못 씀
   audiences: [officer, examinee, citizen]
   law_variant_kinds: [quoted_explain]   # 파일럿 — 규칙 변종(name_expand·frame)은 미구현(구현 회차 1 보고)
   fact_checks: [numbers, modality, proviso, fluency]   # 2026-11-12 사람 결정 「추천대로」: 극성(부정 표지 수)은 다르게쓰기 C1 에서 빼고 기록만 — 쉬운 말 풀이에서 개수가 달라져 5조각 중 4조각이 탈락. 뜻 뒤집힘은 2차 판정이 봄. 문답 생성은 synth.fact_checks 그대로
