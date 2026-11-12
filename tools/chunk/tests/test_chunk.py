@@ -368,3 +368,15 @@ def test_mdsyntax_copy_matches_derive_typechecks():
 def test_no_absolute_paths_in_package():
     for p in Path(REPO / "tools/chunk/src").rglob("*.py"):
         assert "/DATA/" not in p.read_text(encoding="utf-8"), p
+
+
+def test_blank_piece_between_oversize_blocks_is_absorbed() -> None:
+    """상한을 넘는 표 둘 사이의 빈 줄이 따로 조각이 되면 text.nonempty 위반 — 앞 조각에 붙는다(실데이터 교재 표본에서 발견)."""
+    from pmodel_chunk.chunking import chunk_text
+
+    row = "| " + " | ".join(["가"] * 10) + " |\n"
+    t = "머리말 문단입니다.\n\n" + row * 300 + "\n" + row * 300
+    ps = chunk_text(t, legal=False, min_chars=5, max_chars=2000)
+    assert all(t[p.start : p.end].strip() for p in ps)
+    assert ps[0].start == 0 and ps[-1].end == len(t)
+    assert all(a.end == b.start for a, b in zip(ps, ps[1:]))

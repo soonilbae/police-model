@@ -162,7 +162,26 @@ def chunk_text(text: str, *, legal: bool, min_chars: int, max_chars: int) -> lis
         cur_e, cur_level = e, lv
         cur_over = cur_over or over
     pieces.append(_piece(text, cur_s, cur_e, "doc", cur_over, min_chars))
-    return pieces
+    return _absorb_blank(text, pieces, min_chars)
+
+
+def _absorb_blank(text: str, pieces: list[Piece], min_chars: int) -> list[Piece]:
+    """공백만인 조각(상한을 넘는 덩어리 둘 사이의 빈 줄 등)은 앞 조각에 붙인다 — 맨 앞이면 뒤 조각에. 덮음·순서는 그대로."""
+    out: list[Piece] = []
+    carry: int | None = None  # 맨 앞 공백 조각의 시작
+    for p in pieces:
+        if not text[p.start : p.end].strip() and len(pieces) > 1:
+            if out:
+                q = out[-1]
+                out[-1] = _piece(text, q.start, p.end, p.boundary, q.oversize, min_chars)
+            elif carry is None:
+                carry = p.start
+            continue
+        if carry is not None:
+            p = _piece(text, carry, p.end, p.boundary, p.oversize, min_chars)
+            carry = None
+        out.append(p)
+    return out
 
 
 def _piece(text: str, s: int, e: int, level: str, over: bool, min_chars: int) -> Piece:
