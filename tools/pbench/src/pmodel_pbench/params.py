@@ -70,8 +70,53 @@ DEV_KEYS = (
     "limit",
     "log_level",
 )
+#: final(봉인 시험 묶음 0.1판 S1 — pbench.md §20.5): 사람 저작 봉인 묶음 셋·v0.1·차단목록 v0.1·겹침 보고·근접 색인
+FINAL_KEYS = (
+    "external",
+    "context",
+    "candidates",
+    "qa_domain",
+    "registry",
+    "registry_eval",
+    "marks",
+    "blocklist_other",
+    "regroup_keys",
+    "near_dup",
+    "giant_component_max_share",
+    "exam_split",
+    "final_heldout_sources",
+    "gate_ids_sha256",
+    "scored_tier",
+    "scored_min_items",
+    "task_by",
+    "position",
+    "full_run_approval",
+    "seed",
+    "limit",
+    "log_level",
+)
+#: final_gen(생성 갈래 — §20.3 ⑩)
+GEN_KEYS = (
+    "gen_items",
+    "registry",
+    "near_index",
+    "blocklist_human",
+    "gen_prior",
+    "near_dup",
+    "position",
+    "full_run_approval",
+    "seed",
+    "limit",
+    "log_level",
+)
 #: 명령 → 받는 키(명령 사이 키 혼동을 param_invalid 로 막는 데 씀)
-COMMAND_KEYS = {"ids": IDS_KEYS, "holdout": HOLDOUT_KEYS, "holdout_dev": DEV_KEYS}
+COMMAND_KEYS = {
+    "ids": IDS_KEYS,
+    "holdout": HOLDOUT_KEYS,
+    "holdout_dev": DEV_KEYS,
+    "final": FINAL_KEYS,
+    "final_gen": GEN_KEYS,
+}
 
 
 def _doc(text: str, **extra: object) -> dict[str, object]:
@@ -125,6 +170,23 @@ class ExamSplit(BaseModel):
     tune: int = Field(ge=0)
     gate: int = Field(ge=0)
     reserve: int | None = Field(default=None, ge=0)
+
+
+class NearDup(BaseModel):
+    """질문 근접 중복 경계값(config holdout.near_dup — 사람 값 Q2-164, §20.3 ③). S1 은 값을 쓰지 않음(값이 있으면 param_value_not_implemented)."""
+
+    model_config = _STRICT
+    exact_max_chars: int = Field(ge=0)
+    jaccard_from_chars: int = Field(ge=1)
+    jaccard: float = Field(gt=0.0, le=1.0)
+    short_min_words: int = Field(ge=1)
+    answer_token_vocab: list[str]
+
+    @model_validator(mode="after")
+    def _ordered(self) -> NearDup:
+        if self.jaccard_from_chars <= self.exact_max_chars:
+            raise ValueError("jaccard_from_chars 는 exact_max_chars 보다 커야 합니다")
+        return self
 
 
 D_TEXT = _doc(
@@ -204,6 +266,62 @@ D_POS = _doc(
     implemented=list(POSITIONS_IMPLEMENTED),
 )
 
+D_F_EXT = _doc(
+    "final: 외부 문항 qa_jsonl 참조 목록(≥ 1) — 2026 기출(final_heldout_sources 원천)·2022~2025 기출(시행 연도를 읽을 수 있는 원천 — gate 고정 목록의 재료)·대조만 하는 원천(KMMLU-Redux 등, S2). 원천마다 산출물 하나. final 명령 필수(pbench.md §20.2)"
+)
+D_F_CAND = _doc(
+    "final: 채점형 후보 bench_candidates 참조 목록(≥ 1 — 조문 번호 맞히기·115 쟁점 극성). 후보의 parent registry 는 registry(연구용 v0) 와 같아야 함. 각 과제에서 묶음 해시 순으로 scored_min_items 에 닿을 때까지 담음"
+)
+D_F_REG = _doc(
+    "final·final_gen: 보존 목록 id_registry(제어 parent). final = 연구용 v0(version = v0, purpose = study — id-registry-study-v0, v0.1 이 이 판을 품음), final_gen = final 이 낸 v0.1"
+)
+D_F_REGEV = _doc(
+    "final: 평가 목록 id_registry(id-registry-eval-v0, 제어 parent) — 평가 기록마다 record 단위·묶음. final 명령 필수. marks 의 평가 목록과 같은 산출물이어야 함(precheck inputs.marks_eval_list_same)"
+)
+D_F_MARKS = _doc(
+    "final: prep cross 의 표시 겹 clean_marks(제어 parent) — 평가 문항별 학습 쪽 적중(eval.eval_refs)을 contam 에 모음(재지 않음)"
+)
+D_F_OTHER = _doc(
+    "final: 개발 묶음 차단목록 blocklist 참조 목록(선택, 제어 parent — blocklist-study-v0 등) — 파생 층 줄을 v0.1 차단목록에 합침, id 층은 복사하지 않고 v0.1 ∪ 평가 목록 단위 안에 있는지만 봄. 기본 []"
+)
+D_F_NEAR = _doc(
+    "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164). S1 은 근접 중복 간선을 만들지 않아 값이 있으면 param_value_not_implemented(null 이면 정확 일치 열쇠만). 기본 null"
+)
+D_F_GIANT = _doc(
+    "final: 거대 성분 경보 몫 0 < x ≤ 1 — config holdout.giant_component_max_share(사람 값 Q2-097). 한 성분이 한 과제 문항의 이 몫을 넘으면 postcheck 실패. null 이면 전체 실행은 param_value_missing, 표본은 셈만"
+)
+D_F_GATE = _doc(
+    "final: 2022~2025 기출 gate 목록(§19.4 ①~④ 로 다시 구함)의 고정 기록 sha256 — config holdout.final_aux_gate_ids_sha256(D2-0440 ①). 다르면 시작 전 input_invalid. 입력 기출이 표본 산출물이면 대조하지 않음(전체 목록이 아님)"
+)
+D_F_TIER = _doc(
+    "final: 채점형 묶음의 tier — config holdout.scored_tasks_tier(지금 final_aux, D2-0427)"
+)
+D_F_MINITEMS = _doc("final: 채점형 과제당 문항 수 — config holdout.min_items_per_task")
+D_F_TASKBY = _doc(
+    "final: 기출 문항 task 의 세분 필드 이름(metadata.src.<필드>, 예 Subject — config holdout.dev_suites.<원천>.task_by). null 이면 task = external:<원천>. 필드가 비면 input_invalid. 계약 §20.5 에 없는 선택 키(구현 쪽 결정)"
+)
+D_F_CTXQ = _doc(
+    "final: 지문 text_jsonl 참조 목록(선택, 여럿) — 봉인 문항 가운데 context_mode ≠ none 문항의 지문을 {지문} + 빈 줄 + {질문} 으로 접음(§20.3 ②). 기본 []"
+)
+D_F_QAD = _doc(
+    "final: 학습 쪽 도메인 QA qa_jsonl 참조 목록(선택, carries = false) — 평가 문항과 줄기+정렬 보기 열쇠가 같은 기록을 같은 성분으로(S1 = 정확 일치). 글은 메모리에서만 쓰고 산출에 싣지 않음. 기본 []"
+)
+D_G_ITEMS = _doc(
+    "final_gen: 생성 도구의 벤치 용도 산출 bench_candidates 참조 목록(≥ 1) — item_origin = generated · gen.purpose = bench · gen.review.status = passed 인 문항만(아니면 입력째 거부)"
+)
+D_G_NEAR = _doc(
+    "final_gen: final 의 near_index(overlap_index, 제어 parent) — 봉인 문항 근접 색인(해시만). 사람 저작 봉인 문항과 가까운 생성 문항을 봉인 묶음을 열지 않고 가려냄"
+)
+D_G_HUMAN = _doc(
+    "final_gen: final 의 차단목록 v0.1(제어 parent) — 열쇠 완전 일치 대조(near_human_sealed 로 셈)"
+)
+D_G_PRIOR = _doc(
+    "final_gen: 직전 생성 차단목록의 불변 판(@v<N>, 선택, 제어 parent) — 그 파생 줄의 item_id 가 이번 입력 문항 id 에 모두 들어야 함(누적, precheck inputs.gen_prior_contained). 기본 null"
+)
+D_F_FULL = _doc(
+    "final·final_gen: 전체 실행 승인 = 결정 번호@승인한 표본 산출물 id 12자(사람이 적음 — config holdout.final_full_run_approval·final_gen_full_run_approval). --limit 없는 실행이 null 이거나 표본이 다르면 precheck 거부(full_run_not_approved). cache_ignore"
+)
+
 
 class IdsParams(BaseModel):
     model_config = _STRICT
@@ -280,6 +398,63 @@ class HoldoutDevParams(BaseModel):
         return self
 
 
+class FinalParams(BaseModel):
+    """final — 사람 저작 봉인 묶음 셋·v0.1·차단목록 v0.1·겹침 보고·근접 색인(pbench.md §20, S1)."""
+
+    model_config = _STRICT
+    external: list[ArtRef] = Field(min_length=1, json_schema_extra=D_F_EXT)
+    context: list[ArtRef] = Field(default=[], json_schema_extra=D_F_CTXQ)
+    candidates: list[ArtRef] = Field(min_length=1, json_schema_extra=D_F_CAND)
+    qa_domain: list[ArtRef] = Field(default=[], json_schema_extra=D_F_QAD)
+    registry: ArtRef = Field(json_schema_extra=D_F_REG)
+    registry_eval: ArtRef = Field(json_schema_extra=D_F_REGEV)
+    marks: ArtRef = Field(json_schema_extra=D_F_MARKS)
+    blocklist_other: list[ArtRef] = Field(default=[], json_schema_extra=D_F_OTHER)
+    regroup_keys: list[Literal["doc_id", "case_key", "context_hash", "question_near_dup"]] = Field(
+        min_length=1, json_schema_extra=D_REGROUP
+    )
+    near_dup: NearDup | None = Field(default=None, json_schema_extra=D_F_NEAR)
+    giant_component_max_share: float | None = Field(
+        default=None, gt=0.0, le=1.0, json_schema_extra=D_F_GIANT
+    )
+    exam_split: ExamSplit = Field(json_schema_extra=D_EXAM)
+    final_heldout_sources: list[str] = Field(min_length=1, json_schema_extra=D_FINAL)
+    gate_ids_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", json_schema_extra=D_F_GATE)
+    scored_tier: Literal["final_aux", "main"] = Field(json_schema_extra=D_F_TIER)
+    scored_min_items: int = Field(ge=1, json_schema_extra=D_F_MINITEMS)
+    task_by: str | None = Field(default=None, min_length=1, json_schema_extra=D_F_TASKBY)
+    position: Literal["balanced_cyclic", "random_once", "pride"] = Field(json_schema_extra=D_POS)
+    full_run_approval: str | None = Field(
+        default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$", json_schema_extra=D_F_FULL
+    )
+    seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=D_LOG
+    )
+
+
+class FinalGenParams(BaseModel):
+    """final_gen — 생성 갈래 봉인 묶음과 문항 단위 차단목록(pbench.md §20.3 ⑩)."""
+
+    model_config = _STRICT
+    gen_items: list[ArtRef] = Field(min_length=1, json_schema_extra=D_G_ITEMS)
+    registry: ArtRef = Field(json_schema_extra=D_F_REG)
+    near_index: ArtRef = Field(json_schema_extra=D_G_NEAR)
+    blocklist_human: ArtRef = Field(json_schema_extra=D_G_HUMAN)
+    gen_prior: ArtRef | None = Field(default=None, json_schema_extra=D_G_PRIOR)
+    near_dup: NearDup | None = Field(default=None, json_schema_extra=D_F_NEAR)
+    position: Literal["balanced_cyclic", "random_once", "pride"] = Field(json_schema_extra=D_POS)
+    full_run_approval: str | None = Field(
+        default=None, pattern=r"^D2-[0-9]{4}@[0-9a-f]{12}$", json_schema_extra=D_F_FULL
+    )
+    seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=D_LOG
+    )
+
+
 class PbenchParams(BaseModel):
     """세 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
 
@@ -320,6 +495,24 @@ class PbenchParams(BaseModel):
     position: Literal["balanced_cyclic", "random_once", "pride"] | None = Field(
         default=None, json_schema_extra=D_POS
     )
+    marks: ArtRef | None = Field(default=None, json_schema_extra=D_F_MARKS)
+    blocklist_other: list[ArtRef] = Field(default=[], json_schema_extra=D_F_OTHER)
+    near_dup: NearDup | None = Field(default=None, json_schema_extra=D_F_NEAR)
+    giant_component_max_share: float | None = Field(
+        default=None, gt=0.0, le=1.0, json_schema_extra=D_F_GIANT
+    )
+    gate_ids_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", json_schema_extra=D_F_GATE
+    )
+    scored_tier: Literal["final_aux", "main"] | None = Field(
+        default=None, json_schema_extra=D_F_TIER
+    )
+    scored_min_items: int | None = Field(default=None, ge=1, json_schema_extra=D_F_MINITEMS)
+    task_by: str | None = Field(default=None, min_length=1, json_schema_extra=D_F_TASKBY)
+    gen_items: list[ArtRef] = Field(default=[], json_schema_extra=D_G_ITEMS)
+    near_index: ArtRef | None = Field(default=None, json_schema_extra=D_G_NEAR)
+    blocklist_human: ArtRef | None = Field(default=None, json_schema_extra=D_G_HUMAN)
+    gen_prior: ArtRef | None = Field(default=None, json_schema_extra=D_G_PRIOR)
     seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
     limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
     log_level: Literal["debug", "info", "warning", "error"] = Field(
@@ -329,6 +522,18 @@ class PbenchParams(BaseModel):
 
 #: 판 4 가 더한 키 — 기본값이면 params 해시·resolved_config 에서 뺀다(판 3 이하 실행의 params·산출 바이트 불변, [compat] 의 근거)
 ADDED_PARAMS_OMIT_IF_DEFAULT = (
+    "marks",  # 판 6(final 만 받음) — 기존 명령의 params 에는 없음
+    "blocklist_other",
+    "near_dup",
+    "giant_component_max_share",
+    "gate_ids_sha256",
+    "scored_tier",
+    "scored_min_items",
+    "task_by",
+    "gen_items",
+    "near_index",
+    "blocklist_human",
+    "gen_prior",
     "qa_domain",
     "registry_prior",
     "registry_eval",
@@ -360,6 +565,8 @@ MODELS: dict[str, type[BaseModel]] = {
     "ids": IdsParams,
     "holdout": HoldoutParams,
     "holdout_dev": HoldoutDevParams,
+    "final": FinalParams,
+    "final_gen": FinalGenParams,
 }
 #: 없어진·바뀐 키(spine outdated 규칙과 같은 꼴 — 키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}

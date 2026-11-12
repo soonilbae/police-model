@@ -5,7 +5,7 @@
 [tool]
 name = "pbench"
 version = "0.1.0"
-contract_version = 5   # H20 D: prep2 13사유/엄격표 경계 수용. ids 내용 규칙 불변.
+contract_version = 6   # 판 6(pbench.md §20, S1): 명령 final·final_gen 을 더함 — 봉인 시험 묶음 0.1판(사람 저작 갈래)·생성 갈래. 기존 세 명령의 출력 규칙은 불변([compat] commands). 판 5 = H20 D: prep2 13사유/엄격표 경계 수용.
 # 판 4(pbench.md §17, D2-0301): ids 가 도메인 QA(qa_domain)·직무 판례·옛 판 품음(registry_prior)을 더해 연구용 보존 목록 v0 를 냄 — 새 consumes 셋·새 사유 다섯·measure prior_groups_merged·precheck 둘·postcheck 둘. 판 3(D2-0264): qa 입력(평가 전용 원천)
 determinism = "deterministic"
 seeded = false
@@ -14,7 +14,7 @@ entry = "pmodel_pbench.cli:main"
 precheck = "pmodel_pbench.checks:precheck"
 postcheck = "pmodel_pbench.checks:postcheck"
 params_model = "pmodel_pbench.params:PbenchParams"
-commands = ["ids", "holdout", "holdout_dev"]   # ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③. holdout_dev = 기준점용 개발 묶음(외부 문항만, 시험 묶음 suite_main + 예시 풀 suite_pool — pbench.md §19, D2-0433).
+commands = ["ids", "holdout", "holdout_dev", "final", "final_gen"]   # final·final_gen = 판 6(pbench.md §20 — S1: 근접 중복 간선·overlap 명령·KMMLU 대조는 S2). ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③. holdout_dev = 기준점용 개발 묶음(외부 문항만, 시험 묶음 suite_main + 예시 풀 suite_pool — pbench.md §19, D2-0433).
                                        #   명령을 가른 까닭: 레시피 run 의 outputs 키 집합 = 그 run 에서 생기는 역할 집합(spine R1)이라 suite_easy 를 안 내고 suite_pool 을 내는 run 은 명령으로만 갈린다. 기존 두 명령의 params·산출 바이트는 불변 — 판 올림·[compat] 변경 없음
 dev_commands = ["postcheck", "toolspec"]
 network = false
@@ -27,6 +27,7 @@ approval_param = "full_run_approval"   # pbench.md §17.12 ⑩: 레시피가 이
 [compat]                              # 판 4(pbench.md §17.6, D2-0271 장치): 이 판이 출력 규칙을 바꾸지 않은 가장 옛 판 — 판 4 는 더하기만(새 역할·새 파라미터는 기본 없음이라 판 3 이상 두 run 의 params·산출 단위·registry.json 바이트 불변,
                                       #   measures.json 에만 새 이름 하나가 null 로 늘고 단독 재검사는 그 이름을 판 4 부터 요구함). 증거 = 회귀 시험(tools/pbench/tests/test_pbench_v4_dev.py PB-47 배선 판·평가 판 fixture 산출 파일 바이트 같음)
 compatible_from = 3
+commands = ["ids", "holdout", "holdout_dev"]   # 판 6(pbench.md §20.12, D2-0422 장치): 판 6 은 기존 세 명령의 params·산출 바이트를 바꾸지 않음(회귀 시험 PB-98). 새 명령(final·final_gen)은 옛 산출이 없어 목록에 넣지 않음
 
 [source]
 include = ["tools/pbench/src"]
@@ -52,9 +53,9 @@ carries_rights = false
 
 [[consumes]]
 type = "qa_jsonl"
-role = "qa_domain"                    # 판 4(pbench.md §17.2): 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny)의 기록 — 산출에 문항 글이 없어 권리를 싣지 않음. parent text(지문 문서)는 경계 검사·묶음에서만 읽음
+role = "qa_domain"                    # 판 6: final 도 받음(평가 문항과 줄기+정렬 보기 열쇠가 같은 학습 쪽 기록을 같은 성분으로 — S1). 판 4(pbench.md §17.2): 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny)의 기록 — 산출에 문항 글이 없어 권리를 싣지 않음. parent text(지문 문서)는 경계 검사·묶음에서만 읽음
 required = false
-commands = ["ids"]
+commands = ["ids", "final"]
 many = true
 carries_rights = false
 
@@ -69,14 +70,14 @@ carries_rights = false
 type = "id_registry"
 role = "registry_eval"                # 판 4(§17.2): 평가 목록(파라미터 이름도 `registry_eval`) — 제어 parent, 원천이 겹치지 않는지 postcheck 가 봄
 required = false
-commands = ["ids"]
+commands = ["ids", "final"]
 carries_rights = false
 
 [[consumes]]
 type = "bench_candidates"
 role = "candidates"
 required = true
-commands = ["holdout"]
+commands = ["holdout", "final"]
 many = true
 carries_rights = true
 action = "evaluate"
@@ -85,14 +86,14 @@ action = "evaluate"
 type = "id_registry"
 role = "registry"
 required = true
-commands = ["holdout", "holdout_dev"]      # holdout_dev 는 평가용 목록(id-registry-eval-v0) — 입력 기록마다 record 단위가 있는지 precheck inputs.external_registered 가 봄
+commands = ["holdout", "holdout_dev", "final", "final_gen"]      # final = 연구용 v0, final_gen = final 이 낸 v0.1(판 6). holdout_dev 는 평가용 목록(id-registry-eval-v0) — 입력 기록마다 record 단위가 있는지 precheck inputs.external_registered 가 봄
 carries_rights = false
 
 [[consumes]]
 type = "qa_jsonl"
 role = "external"
 required = false                       # holdout 은 선택, holdout_dev 는 ≥ 1(파라미터 스키마 min_length = 1 — params.schema)
-commands = ["holdout", "holdout_dev"]
+commands = ["holdout", "holdout_dev", "final"]
 many = true
 carries_rights = true
 action = "evaluate"
@@ -101,21 +102,74 @@ action = "evaluate"
 type = "text_jsonl"
 role = "context"                       # holdout_dev 만(pbench.md §19.10): external 문항의 지문 문서(기출은 doc_role = qa_context). context_mode ≠ none 인 문항의 question 앞에 접음 — 문항 글이 산출에 실리므로 권리를 싣고 evaluate 로 씀
 required = false                       # 지문이 필요한 문항이 있으면 사실상 필수(precheck inputs.context_docs 가 input_invalid) — 없어도 되는 입력(지문 없는 원천)은 선택
-commands = ["holdout_dev"]
+commands = ["holdout_dev", "final"]
 many = true
 carries_rights = true
 action = "evaluate"
 
+# ── 판 6 새 입력 역할(pbench.md §20.2)
+[[consumes]]
+type = "clean_marks"
+role = "marks"                         # final(제어 parent): prep cross 의 표시 겹 — 평가 문항별 학습 쪽 적중(eval.eval_refs)을 contam 에 모음(재지 않음)
+required = false                       # final 에서는 필수(파라미터 스키마 — params.schema)
+commands = ["final"]
+carries_rights = false
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist_other"               # final(제어 parent): 개발 묶음 차단목록 — 파생 층 줄을 v0.1 차단목록에 합침(id 층은 복사하지 않음)
+required = false
+commands = ["final"]
+many = true
+carries_rights = false
+
+[[consumes]]
+type = "bench_candidates"
+role = "gen_items"                     # final_gen: 생성 도구의 벤치 용도 산출(item_origin = generated · 검수 통과 표지) — 문항 글이 산출에 실리므로 권리를 싣고 evaluate 로 씀
+required = false                       # final_gen 에서는 필수(min_length = 1)
+commands = ["final_gen"]
+many = true
+carries_rights = true
+action = "evaluate"
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist_human"               # final_gen(제어 parent): final 의 차단목록 v0.1 — 열쇠 완전 일치 대조
+required = false
+commands = ["final_gen"]
+carries_rights = false
+
+[[consumes]]
+type = "blocklist"
+role = "gen_prior"                     # final_gen(제어 parent, 선택): 직전 생성 차단목록의 불변 판(@v<N>) — 누적 검사
+required = false
+commands = ["final_gen"]
+carries_rights = false
+
+# 배선 때 풀 것(types.toml 에 overlap_index 가 생긴 뒤 — pbench.md §20.13 ②; 지금 풀면 load_tool 이 타입 사전에 없다고 거부):
+# [[consumes]]
+# type = "overlap_index"
+# role = "near_index"                  # final_gen(제어 parent): final 의 봉인 문항 근접 색인(해시만)
+# required = false
+# commands = ["final_gen"]
+# carries_rights = false
+
 [[produces]]
 type = "id_registry"
 role = "id_registry"
-commands = ["ids"]
+commands = ["ids", "final"]
 provenance_class = "derived"
-parents = [{ role = "text", from = "text", carries_rights = false },
+parents = [{ role = "text", from = "text", carries_rights = false, optional = true },   # 판 6: final 은 text 가 없음(optional)
            { role = "qa", from = "qa", carries_rights = false, optional = true },
            { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
            { role = "registry_prior", from = "registry_prior", carries_rights = false, optional = true },
-           { role = "registry_eval", from = "registry_eval", carries_rights = false, optional = true }]
+           { role = "registry_eval", from = "registry_eval", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false, optional = true },   # 판 6(final): 연구용 v0
+           { role = "external", from = "external", carries_rights = false, optional = true },
+           { role = "context", from = "context", carries_rights = false, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = false, optional = true },
+           { role = "marks", from = "marks", carries_rights = false, optional = true },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
 postcheck = ["layout.unit_shards", "jsonl.parse_utf8", "unit.required_fields", "unit.id_unique", "unit.order_by_id", "unit.enums",
              "registry.header", "group.closed", "pbench.selection_recheck", "pbench.groups_recheck", "pbench.record_links_one_side", "pbench.records_cover_inputs", "pbench.ledger_closure",
              "pbench.contains_prior", "pbench.sources_disjoint_from", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
@@ -163,16 +217,122 @@ postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "
              "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
+type = "eval_suite"
+role = "suite_final_heldout"               # final 만(pbench.md §20.2): 최종 보존 묶음 — 2026 기출 전부(tier final_heldout, 봉인)
+commands = ["final"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = true },
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "suite.group_matches_registry", "suite.gate_human_authored_only", "pbench.position_balance", "pbench.final_split_recheck",
+             "pbench.no_cross_tier_items", "pbench.giant_component", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "eval_suite"
+role = "suite_final_aux"               # final 만(pbench.md §20.2): 최종 보조 묶음 — 2022~2025 기출 gate 고정 목록(tier final_aux, 봉인)
+commands = ["final"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = true },
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "suite.group_matches_registry", "suite.gate_human_authored_only", "pbench.position_balance", "pbench.final_split_recheck",
+             "pbench.no_cross_tier_items", "pbench.giant_component", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "eval_suite"
+role = "suite_scored"               # final 만(pbench.md §20.2): 채점형 2과제 묶음(tier = 파라미터 scored_tier — 지금 final_aux)
+commands = ["final"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = true },
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "suite.group_matches_registry", "suite.gate_human_authored_only", "pbench.position_balance", "pbench.final_split_recheck",
+             "pbench.no_cross_tier_items", "pbench.giant_component", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "contam_report"
+role = "contam"                       # final 만: 평가 문항별 학습 쪽 적중·성분 겹침 보고(문항 글 없음, eval_ref 해시만). types.toml 의 contam_report 는 자리표시 — 구현 회차가 v1-draft 로(§20.13 ③)
+commands = ["final"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = true },
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
+postcheck = ["layout.contam_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_key", "contam.header",
+             "pbench.contam_recheck", "pbench.no_eval_text", "pbench.ledger_closure", "pbench.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "eval_suite"
+role = "suite_final_gen"              # final_gen 만(§20.3 ⑩): 생성 갈래 봉인 묶음(tier final_heldout, 문항 전부 item_origin = generated)
+commands = ["final_gen"]
+provenance_class = "derived"
+parents = [{ role = "gen_items", from = "gen_items", carries_rights = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist_human", from = "blocklist_human", carries_rights = false },
+           { role = "gen_prior", from = "gen_prior", carries_rights = false, optional = true }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc",
+             "item.enums", "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "suite.gen_only_reviewed", "pbench.gen_not_near_human", "pbench.position_balance", "pbench.final_split_recheck",
+             "pbench.items_from_candidates", "pbench.ledger_closure",
+             "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+# 배선 때 풀 것(types.toml 에 overlap_index 가 생긴 뒤 — §20.13 ②): final 의 봉인 문항 근접 색인.
+# [[produces]]
+# type = "overlap_index"
+# role = "near_index"                 # final 만 — 글·보기·정답 없음(eval_ref·정규화 글 해시 열쇠만)
+# commands = ["final"]
+# provenance_class = "derived"
+# parents = (위 final 묶음과 같은 목록)
+# postcheck = ["layout.index_shards", "jsonl.parse_utf8", "index.fields", "entry.order_by_key", "pbench.contam_recheck", "pbench.no_eval_text",
+#              "pbench.ledger_closure", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
 type = "blocklist"
 role = "blocklist"
-commands = ["holdout", "holdout_dev"]   # holdout_dev 의 차단목록은 학습 차단의 정본이 아님 — mix 에 잇지 않음(pbench.md §19.5)
+commands = ["holdout", "holdout_dev", "final", "final_gen"]   # holdout_dev 의 차단목록은 학습 차단의 정본이 아님 — mix 에 잇지 않음(pbench.md §19.5)
 provenance_class = "derived"
 parents = [{ role = "candidates", from = "candidates", carries_rights = true, optional = true },
            { role = "external", from = "external", carries_rights = true, optional = true },
            { role = "registry", from = "registry", carries_rights = false },
-           { role = "context", from = "context", carries_rights = true, optional = true }]
+           { role = "context", from = "context", carries_rights = true, optional = true },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },   # 판 6(final)
+           { role = "registry_eval", from = "registry_eval", carries_rights = false, optional = true },
+           { role = "marks", from = "marks", carries_rights = false, optional = true },
+           { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true },
+           { role = "gen_items", from = "gen_items", carries_rights = true, optional = true },   # 판 6(final_gen)
+           { role = "blocklist_human", from = "blocklist_human", carries_rights = false, optional = true },
+           { role = "gen_prior", from = "gen_prior", carries_rights = false, optional = true }]
 postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_key", "blocklist.header",
-             "blocklist.norm_declared", "pbench.blocklist_covers", "pbench.no_absolute_paths",
+             "blocklist.norm_declared", "pbench.blocklist_covers", "pbench.no_eval_text", "pbench.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
@@ -181,6 +341,10 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.tiers
          "inputs.external_registered", "inputs.dev_no_final_sources", "params.dev_fields", "params.exam_split_feasible",   # holdout_dev(pbench.md §19.5)
          "inputs.context_docs",   # holdout_dev(§19.10): 지문이 필요한 문항의 doc_ref 문서가 context 입력에 있음(없으면 input_invalid)
          "params.full_run_approved",
+         # 판 6(pbench.md §20.6): final·final_gen
+         "inputs.registry_version_v0", "inputs.registry_v01", "inputs.candidates_registry_same", "inputs.final_sources_present", "inputs.external_roles",
+         "inputs.gate_ids_fixed", "inputs.marks_eval_list_same", "inputs.other_blocklists_covered", "inputs.gen_reviewed", "inputs.gen_prior_contained",
+         "params.giant_share_set",   # near_dup_set 은 S2 에서 켬(S1 은 near_dup 값이 있으면 params.implemented 가 거부)
          "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -208,6 +372,18 @@ exam_split = { type = "object", required = false, nullable = true, fields = { tu
 tiers = { type = "array", items = "string", default = ["easy", "main"], doc = "holdout: 만들 tier — 판 1 구현은 easy·main", implemented = ["easy", "main"] }
 easy_share = { type = "float", minimum = 0.0, default = 0.5, doc = "holdout: 묶음을 easy 로 보낼 몫(sha256 첫 바이트 < 256 × 값)" }
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "holdout: 정답 위치 처리 — config bench.mcq_position. holdout·holdout_dev 명령 필수", implemented = ["balanced_cyclic"] }
+marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "final: prep cross 의 표시 겹 clean_marks(제어 parent) — 평가 문항별 학습 쪽 적중(eval.eval_refs)을 contam 에 모음(재지 않음)" }
+blocklist_other = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "final: 개발 묶음 차단목록 blocklist 참조 목록(선택, 제어 parent — blocklist-study-v0 등) — 파생 층 줄을 v0.1 차단목록에 합침, id 층은 복사하지 않고 v0.1 ∪ 평가 목록 단위 안에 있는지만 봄. 기본 []" }
+near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int", jaccard_from_chars = "int", jaccard = "float", short_min_words = "int", answer_token_vocab = "array[string]" }, doc = "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164). S1 은 근접 중복 간선을 만들지 않아 값이 있으면 param_value_not_implemented(null 이면 정확 일치 열쇠만). 기본 null" }
+giant_component_max_share = { type = "float", required = false, nullable = true, doc = "final: 거대 성분 경보 몫 0 < x ≤ 1 — config holdout.giant_component_max_share(사람 값 Q2-097). 한 성분이 한 과제 문항의 이 몫을 넘으면 postcheck 실패. null 이면 전체 실행은 param_value_missing, 표본은 셈만" }
+gate_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^[0-9a-f]{64}$", doc = "final: 2022~2025 기출 gate 목록(§19.4 ①~④ 로 다시 구함)의 고정 기록 sha256 — config holdout.final_aux_gate_ids_sha256(D2-0440 ①). 다르면 시작 전 input_invalid. 입력 기출이 표본 산출물이면 대조하지 않음(전체 목록이 아님)" }
+scored_tier = { type = "string", required = false, nullable = true, enum = ["final_aux", "main"], doc = "final: 채점형 묶음의 tier — config holdout.scored_tasks_tier(지금 final_aux, D2-0427)" }
+scored_min_items = { type = "int", required = false, nullable = true, minimum = 1, doc = "final: 채점형 과제당 문항 수 — config holdout.min_items_per_task" }
+task_by = { type = "string", required = false, nullable = true, doc = "final: 기출 문항 task 의 세분 필드 이름(metadata.src.<필드>, 예 Subject — config holdout.dev_suites.<원천>.task_by). null 이면 task = external:<원천>. 필드가 비면 input_invalid. 계약 §20.5 에 없는 선택 키(구현 쪽 결정)" }
+gen_items = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "final_gen: 생성 도구의 벤치 용도 산출 bench_candidates 참조 목록(≥ 1) — item_origin = generated · gen.purpose = bench · gen.review.status = passed 인 문항만(아니면 입력째 거부)" }
+near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "final_gen: final 의 near_index(overlap_index, 제어 parent) — 봉인 문항 근접 색인(해시만). 사람 저작 봉인 문항과 가까운 생성 문항을 봉인 묶음을 열지 않고 가려냄" }
+blocklist_human = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "final_gen: final 의 차단목록 v0.1(제어 parent) — 열쇠 완전 일치 대조(near_human_sealed 로 셈)" }
+gen_prior = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "final_gen: 직전 생성 차단목록의 불변 판(@v<N>, 선택, 제어 parent) — 그 파생 줄의 item_id 가 이번 입력 문항 id 에 모두 들어야 함(누적, precheck inputs.gen_prior_contained). 기본 null" }
 seed = { type = "int", minimum = 0, default = 0, doc = "항목 표집·tier 나누기 시드(도구 기본값 0 — 보존 집합을 바꾸는 손잡이). holdout_dev: 예시 풀·기출 분할의 해시 시드" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — ids: 입력마다 단위 해시 순 앞 N 단위 + 보존 바닥, holdout·holdout_dev: 입력이 표본이면 전부(공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
@@ -227,6 +403,15 @@ names = [
   "pbench.suite",               # holdout: tier → 과제 → {n 문항 수, position_counts 정답 자리별 문항 수}
   "pbench.blocklist",           # holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수, by_kind{question, question_answer, title_answer}, without_title = 제목이 없어 title_answer 열쇠를 만들지 않은 문항 수(과제별)}
   "pbench.dev",                 # holdout_dev 에서만(pbench.md §19.5 — 그 밖 명령의 measures.json 에는 이 칸이 없음: 기존 산출이 한 바이트도 안 바뀜): {task_by, tasks{<과제>: {suite 시험 묶음 문항 수, pool 풀 문항 수}}, exam_split{rules_version, seed, gate_requested 요구한 봉인 후보 수, gate_total 실제로 정한 수, gate_overshoot 몫을 넘은 만큼(마지막 묶음이 넘어도 담음), gate_by_year{<연도>: {items 그 연도 문항, quota 몫, gate 정한 수, overshoot}}, gate_by_task{<과제>: n}, gate_ids 봉인 후보 문항 id 목록(문항 글은 어느 산출에도 없음 — v0.1·final_aux 생산이 이 목록을 그대로 받음), gate_ids_sha256 정렬한 id 를 개행으로 이은 글의 sha256, tune_requested·tune 시험 묶음 문항 수·pool 풀 문항 수(기출 분할의 나머지 — 둘 다 배정한 수라 context_dropped_answer_in_prompt 를 빼기 전), components 묶음 수, dev_dropped_by_merge = v0.1 이 묶음을 합쳐 비교에서 빼야 할 문항 수 — 이 산출을 만들 때는 모름(null, data-engineer 가 v0.1 이 나올 때 교집합을 셈)}(exam_split 파라미터가 없으면 null), pool_per_task{n, by_task{<과제>: {groups 묶음 수, pool_groups 풀로 뗀 묶음 수 = min(n, ⌊groups ÷ 2⌋)}}}(pool_per_task 가 없으면 null), context_items 지문이 필요한(context_mode ≠ none) 적격 외부 문항 수(봉인 후보 포함), context_attached 그 가운데 지문을 question 앞에 접은 수(§19.10 — 접지 못하면 input_invalid 라 context_items 와 같음), context_missing 지문을 못 접은 수(0 이어야 함 — 0 이 아니면 거부했을 것), context_docs 읽은 지문 문서 수(context 입력이 없으면 null), context_dropped_answer_in_prompt 접은 지문 안에 정답 글이 들어가 타입 검사(item.answer_not_in_prompt)가 거부할 모양이라 배정 뒤에 싣지 않고 센 문항 수(장부 dropped 와 같은 수), gate_withheld 산출에 싣지 않고 센 봉인 후보 문항 수}
+  "pbench.final.suites",        # final(판 6, pbench.md §20.8): 묶음 → {n 문항 수, by_task{<과제>: n}, by_year{<연도>: n}(채점형은 null), position_counts{<과제>: [자리별 수]}} — 문항 글 없음
+  "pbench.final.gate_ids_sha256", # final: 다시 구한 gate 문항 id 목록(§19.4 ①~④)의 sha256 — 고정 기록(config holdout.final_aux_gate_ids_sha256)과 같아야 함. 기출 원천이 없으면 null
+  "pbench.final.context_answer_in_prompt", # final: 지문을 접자 정답 글이 질문에 든 문항을 싣지 않고 센 수 {final_heldout, final_aux, scored} — 0 이 아니면 전체 실행 전에 조율자에게(§20.3 ②)
+  "pbench.final.cross_tier_components", # final: 서로 다른 봉인 묶음의 문항이 한 성분에 든 성분 수(둘 다 학습에서 빠지므로 누출은 아님 — 보고용)
+  "pbench.final.origins",       # final: 묶음 → {human, derived, generated} 문항 수(사람 저작 묶음 셋은 generated = 0이어야 함)
+  "pbench.v01_added",           # final: v0.1 이 v0 에 더한 것 {units 추가 단위 수, by_source, by_reason, records_with_derived(계약에 뜻이 없어 null), near_dup_applied(S1 = false), policy_conflicts(한 성분에 정책이 갈린 수 — 0 이어야 함), groups_changed(묶음 id 가 바뀐 v0 단위 수)}
+  "pbench.giant_component",     # final: 한 과제에서 가장 큰 성분의 몫 {max_share, task, n}. 값(config holdout.giant_component_max_share)이 있고 넘으면 postcheck 실패
+  "pbench.contam",              # final: {train_hit_items{<묶음>: 학습 쪽 표시가 하나라도 있는 평가 문항 수}, kmmlu_hits(S2 — 재지 않음 null), dev_conflicts 개발 묶음 문항이 봉인 문항과 한 성분인 수}
+  "pbench.gen",                 # final_gen: {items 싣은 문항 수, dropped{near_human_sealed 사람 저작 봉인 문항과 가까워 싣지 않고 센 수, key_collision 두 생성 문항이 같은 열쇠라 차단목록에서 한 줄로 합친 수}, origins{by_model, by_area}}
   "pbench.ledger",              # 단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}; holdout_dev 는 dropped 에 gate_withheld(산출에 싣지 않고 센 봉인 후보)·context_answer_in_prompt(접은 지문 안에 정답 글이 들어 싣지 않고 센 문항)가 더해짐). in = out + Σdropped(공통 §A4)
   "pbench.sample",              # 표본 실행 {limit, units_in, units_taken, floor_added(ids), no_extrapolation?(외삽을 못 낸 사유)} — 표본이 아니면 null
   "pbench.extrapolated_full",   # 표본 실행의 전체 외삽(판 2) {basis{by = 단위 또는 후보 묶음, ratio = 그 단위의 전체 ÷ 표본, inherited}, wall_seconds = fixed_seconds + (표본 시간 − fixed_seconds) × ratio, peak_rss_mb = fixed_rss_mb + (표본 peak − fixed_rss_mb) × ratio, fixed_seconds = 표본을 고른 직후까지(이어받으면 입력을 읽기 전), fixed_rss_mb, memory_rule = holds_units, base_rss_mb = 입력을 읽기 전 메모리(기록)} — 표본이 아니면 null
@@ -241,6 +426,7 @@ param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값�
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(ids 는 ingest register, holdout 은 derive bench 와 pbench ids)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
 input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했습니다(메시지에 검사 이름). 상류 도구 결함이면 그 산출물을 만든 단계를 고친 판으로 다시 돌립니다. 평가 후보가 다른 보존 ID 판으로 만들어졌으면 평가 후보를 지금 보존 ID 판(id-registry-v0)으로 다시 만듭니다 — `pmodel run derive_bench`" }
+param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 표본 실행은 값 없이도 돕니다(셈만)" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
 rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 이 단계의 행위(holdout = evaluate)가 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }

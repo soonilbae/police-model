@@ -32,6 +32,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "입력 산출물이 계약 경계 검사를 통과하지 못했습니다(메시지에 검사 이름). 상류 도구 결함이면 그 산출물을 만든 단계를 고친 판으로 다시 돌립니다. 평가 후보가 다른 보존 ID 판으로 만들어졌으면 평가 후보를 지금 보존 ID 판(id-registry-v0)으로 다시 만듭니다 — `pmodel run derive_bench`",
     },
+    "param_value_missing": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 표본 실행은 값 없이도 돕니다(셈만)",
+    },
     "upstream_revoked": {
         "class": "input",
         "exit": 2,

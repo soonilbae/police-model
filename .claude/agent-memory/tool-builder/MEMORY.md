@@ -45,3 +45,4 @@
 - [project-mix-bos-prefix.md](project-mix-bos-prefix.md) — mix 판 5·cpt 판 2 BOS 접두: tokenizer.json 에서 직접·cpt 산출이 bos·declaration 탈락(F1)·compat 판단·골든 만드는 법
 - [project-pbench-holdout-dev.md](project-pbench-holdout-dev.md) — pbench holdout_dev: spine R1 로 새 명령 필요·새 measure 칸은 그 명령에만(옛 시험 4건)·기존 바이트 불변을 기준 커밋 소스 사슬 대조로 증명
 - [project-eval-fewshot-fs1.md](project-eval-fewshot-fs1.md) — eval few-shot(fs-1) 회차: 워크트리 시험엔 PYTHONPATH·envs 링크 필수·EV-10 사본 편집 기준이 cli 호출 글자·닫힌 책 golden 먼저 재기
+- [project-pbench-final-s1.md](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 content_id 를 바꿔 옛 시험 8곳 깨짐·공유 사본 못 고침·types 없는 타입은 tool.toml 주석·워크트리 시험 py.sh

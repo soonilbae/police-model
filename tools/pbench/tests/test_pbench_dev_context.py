@@ -553,7 +553,7 @@ def _old_src(tmp: Path) -> Path | None:
 
 
 def _files(d: Path) -> dict[str, bytes]:
-    skip = ("manifest.json", "measures.json")
+    skip = ("manifest.json", "measures.json", "resolved_config.yaml")
     return {
         str(f.relative_to(d)): f.read_bytes()
         for f in sorted(d.rglob("*"))
@@ -578,8 +578,11 @@ def check_context_free_identity(tmp_path: Path, *, new_src: Path | None = None) 
     for role in ("suite_main", "suite_pool", "blocklist"):
         o, n = ro.dir(role), rn.dir(role)
         mo, mn = (json.loads((x / "manifest.json").read_text(encoding="utf-8")) for x in (o, n))
-        assert mo["content_id"] == mn["content_id"], f"{role}: content_id 가 달라짐"
+        # 판 6: contract_version(5 → 6)이 resolved_config 에 적혀 content_id 는 바뀜 — 내용 파일·params 해시가 같고 resolved_config 는 그 한 줄만 다름
         assert mo["params_hash"] == mn["params_hash"], f"{role}: params 해시가 달라짐"
+        rc_o = (o / "resolved_config.yaml").read_text(encoding="utf-8")
+        rc_n = (n / "resolved_config.yaml").read_text(encoding="utf-8")
+        assert rc_o.replace('"contract_version": 5', '"contract_version": 6') == rc_n
         assert _files(o) == _files(n), f"{role}: 산출 파일 바이트가 달라짐"
         assert [p["role"] for p in mo["parents"]] == [p["role"] for p in mn["parents"]]
     xo, xn = ro.measures()["pbench.dev"], rn.measures()["pbench.dev"]
@@ -647,7 +650,11 @@ def test_pb97_declarations_name_the_context_role_postcheck_and_precheck():
 
     t = tomllib.loads((REPO / "tools/pbench/tool.toml").read_text(encoding="utf-8"))
     c = next(x for x in t["consumes"] if x["role"] == "context")
-    assert c["type"] == "text_jsonl" and c["commands"] == ["holdout_dev"] and c["many"] is True
+    assert (
+        c["type"] == "text_jsonl"
+        and c["commands"] == ["holdout_dev", "final"]
+        and c["many"] is True
+    )
     assert "inputs.context_docs" in t["precheck"]["items"]
     for pr in t["produces"]:
         if pr["role"] in ("suite_main", "suite_pool"):

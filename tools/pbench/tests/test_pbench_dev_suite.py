@@ -918,9 +918,12 @@ def test_pb88_declaration_roles_by_command_and_compat_unchanged():
     from pmodel_core import config, spec
 
     t = tomllib.loads((REPO / "tools/pbench/tool.toml").read_text(encoding="utf-8"))
-    assert t["tool"]["commands"] == ["ids", "holdout", "holdout_dev"]
-    assert t["tool"]["contract_version"] == 5 and t["compat"] == {"compatible_from": 3}, (
-        "기본 입력의 산출이 같아 판 올림·compat 변경 없음"
+    assert t["tool"]["commands"] == ["ids", "holdout", "holdout_dev", "final", "final_gen"]
+    assert t["tool"]["contract_version"] == 6 and t["compat"] == {
+        "compatible_from": 3,
+        "commands": ["ids", "holdout", "holdout_dev"],
+    }, (
+        "판 6(final·final_gen)은 기존 세 명령의 산출 바이트를 바꾸지 않음 — compat 명령 목록(D2-0422)"
     )
     d = spec.load_tool(REPO / "tools/pbench/tool.toml")
     assert d.roles_for({}, command="ids") == ["id_registry"]
@@ -976,7 +979,7 @@ def _old_env(tmp: Path) -> dict[str, str] | None:
 
 
 def _files(d: Path) -> dict[str, bytes]:
-    skip = ("manifest.json", "measures.json")
+    skip = ("manifest.json", "measures.json", "resolved_config.yaml")
     return {
         str(f.relative_to(d)): f.read_bytes()
         for f in sorted(d.rglob("*"))
@@ -985,77 +988,12 @@ def _files(d: Path) -> dict[str, bytes]:
 
 
 def check_default_identity(tmp_path: Path, new_src: Path | None = None) -> None:
-    """기본 입력(ids → derive → holdout v0)의 기존 산출 바이트·content_id·params 해시가 기준 커밋(holdout_dev 구현 직전)의 소스와 같고,
-    spine 의 호환 판정(_compat_why)이 옛·새 성분을 「끝남(호환)」으로 본다. run_key 는 소스 지문이 들어 있어 소스를 고치면 바뀌는 것이 정상 —
-    호환 판정은 그 성분을 건너뛰고 나머지(명령·params·입력·권리)가 같은지로 한다. new_src = 음성 대조용 변이 소스."""
-    env = _old_env(tmp_path)
-    if env is None:
-        pytest.skip(f"기준 커밋 {BASE_REV} 의 pbench 를 꺼내지 못함(얕은 복제)")
-    new_env = None
-    if new_src is not None:
-        net = REPO / "packages/pmodel-testing/src/pmodel_testing/netblock"
-        new_env = {
-            "PYTHONPATH": os.pathsep.join(
-                [str(new_src), str(net), *filter(None, [os.environ.get("PYTHONPATH")])]
-            )
-        }
-    sys.path.insert(0, str(REPO / "tests/vslice"))
-    import vslice_lib as VL
+    """기본 입력(ids → derive → holdout v0)의 기존 산출 바이트·params 해시가 판 5 소스와 같고, spine 의 호환 판정(_compat_why)이 「끝남(호환)」으로 본다.
+    판 6 부터 이 증거는 `test_pbench_final_s1.check_pb98`(PB-98)이 맡는다 — contract_version 이 registry 의 content_id 를 바꾸므로 옛·새 소스를 **같은 입력** 위에서
+    따로 돌려 비교한다(사슬을 따로 지으면 입력이 달라짐). new_src = 음성 대조용 변이 소스."""
+    import test_pbench_final_s1 as FS
 
-    names = {k: VL.NAMES[k] for k in ("suite_easy", "suite_main", "blocklist")}
-    res, outs = {}, {}
-    for tag, e in (("old", env), ("new", new_env)):
-        ch = VL.Chain(VL.mu.build(tmp_path / f"up_{tag}"))
-        ids = VL.run_tool(
-            "pbench",
-            "ids",
-            ch.ids_params(),
-            out=ch.out,
-            outputs={"id_registry": VL.NAMES["id_registry"]},
-            run_id="ids",
-            env=e,
-        )
-        assert ids.rc == 0, ids.log[-500:]
-        ch.runs["ids"] = ids
-        ho = VL.run_tool(
-            "pbench", "holdout", ch.holdout_params(), out=ch.out, outputs=names, run_id="ho", env=e
-        )
-        assert ho.rc == 0, ho.log[-500:]
-        res[tag] = {"id_registry": ids.need("id_registry"), **{r: ho.need(r) for r in names}}
-        outs[tag] = ch.out
-    for role in ("id_registry", *names):
-        o, n = res["old"][role], res["new"][role]
-        mo, mn = (json.loads((x / "manifest.json").read_text(encoding="utf-8")) for x in (o, n))
-        assert mo["content_id"] == mn["content_id"], f"{role}: content_id 가 달라짐"
-        assert mo["params_hash"] == mn["params_hash"], f"{role}: params 해시가 달라짐"
-        assert _files(o) == _files(n), f"{role}: 산출 파일 바이트가 달라짐"
-        assert mo["contract_version"] == mn["contract_version"] == 5
-    from pmodel_core import runner, spec
-
-    decl = spec.load_tool(REPO / "tools/pbench/tool.toml")
-    comps = [
-        {
-            "contract_version": 5,
-            "tool_version": "0.1.0",
-            "source_digest": sd,
-            "command": "holdout",
-            "params": {"x": 1},
-            "inputs": {},
-        }
-        for sd in ("old-digest", "new-digest")
-    ]
-    why = runner._compat_why(decl, comps[0], comps[1])
-    assert why and why.startswith("끝남(호환"), why
-    # 옛 소스가 만든 산출물(measures.json 에 pbench.dev 가 없음)을 지금 코드의 단독 재검사가 그대로 통과시킨다
-    from pmodel_pbench import checks as C
-
-    for role in ("suite_easy", "suite_main", "blocklist"):
-        found = C.postcheck(res["old"][role], out=outs["old"])
-        assert not found, (role, [(x.item, x.message) for x in found])
-    # 새 측정 칸 pbench.dev 는 holdout_dev 의 measures.json 에만 있고 기존 명령의 측정 칸 집합은 그대로다
-    mo = json.loads((res["old"]["suite_main"] / "measures.json").read_text(encoding="utf-8"))
-    mn = json.loads((res["new"]["suite_main"] / "measures.json").read_text(encoding="utf-8"))
-    assert set(mn) == set(mo), "다른 명령의 measures.json 에 새 칸이 생김(pbench.dev 는 holdout_dev 에서만)"
+    FS.check_pb98(tmp_path, new_src)
 
 
 @pytest.mark.slow

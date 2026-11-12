@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import _frame as F
 from . import devsuite as D
+from . import finalchecks as FC
 from . import holdout as H
 from . import study as S
 from . import typechecks as T
@@ -31,6 +32,8 @@ from .params import (
     POLICIES_IMPLEMENTED,
     POSITIONS_IMPLEMENTED,
     TIERS_IMPLEMENTED,
+    FinalGenParams,
+    FinalParams,
     HoldoutDevParams,
     HoldoutParams,
     IdsParams,
@@ -39,7 +42,19 @@ from .params import (
 
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 #: measure 이름이 처음 생긴 계약 판 — 그 판 이전 산출물의 단독 재검사는 이 이름을 요구하지 않는다(ingest 의 measure since 와 같은 장치)
-MEASURE_SINCE = {"pbench.prior_groups_merged": 4}
+MEASURE_SINCE = {
+    "pbench.prior_groups_merged": 4,
+    # 판 6(pbench.md §20.8): final·final_gen 의 칸 — 판 5 이하 산출물의 단독 재검사는 이 이름을 요구하지 않는다([compat])
+    "pbench.final.suites": 6,
+    "pbench.final.gate_ids_sha256": 6,
+    "pbench.final.context_answer_in_prompt": 6,
+    "pbench.final.cross_tier_components": 6,
+    "pbench.final.origins": 6,
+    "pbench.v01_added": 6,
+    "pbench.giant_component": 6,
+    "pbench.contam": 6,
+    "pbench.gen": 6,
+}
 
 
 #: holdout_dev 에서만 값이 있는 measure — 다른 명령의 옛 산출물(이 이름이 생기기 전 같은 계약 판)은 이 이름이 없어도 통과해야 한다
@@ -57,7 +72,16 @@ def holdout_measure_names(d: Path) -> list[str]:
         cmd = M.read_resolved_config(Path(d) / M.RESOLVED_CONFIG_NAME)["body"].get("command")
     except (OSError, M.ManifestError):
         cmd = None
-    return [n for n in MEASURE_NAMES if cmd == "holdout_dev" or n not in MEASURE_DEV_ONLY]
+    cv = CONTRACT_VERSION
+    try:
+        cv = int((M.read_manifest(Path(d)) or {}).get("contract_version") or CONTRACT_VERSION)
+    except (OSError, M.ManifestError, ValueError):
+        cv = CONTRACT_VERSION
+    return [
+        n
+        for n in MEASURE_NAMES
+        if (cmd == "holdout_dev" or n not in MEASURE_DEV_ONLY) and MEASURE_SINCE.get(n, 0) <= cv
+    ]
 
 
 TEXT_TYPE = "text_jsonl"
@@ -352,6 +376,15 @@ def precheck(
     p, f = validate(command, raw)
     if p is None:
         return f
+    if command in (
+        "final",
+        "final_gen",
+    ):  # 판 6 — 이 두 명령의 검사는 finalchecks 가 전수(pbench.md §20.6)
+        return (
+            FC.precheck_final(p, Path(out), name, f)
+            if command == "final"
+            else FC.precheck_gen(p, Path(out), name, f)
+        )
     f += implemented(command, p)
     if (
         command == "ids"
@@ -1234,7 +1267,7 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         ]
     out = Path(out) if out is not None else d.parents[2]
     body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
-    if m["type"] == "id_registry":
+    if m["type"] == "id_registry" and body.get("command") not in ("final", "final_gen"):
         p = IdsParams.model_validate(body["params"])
 
         def li(role: str, r: Any, typ: str) -> F.Input:
@@ -1248,6 +1281,18 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
             + ([li("registry_eval", p.registry_eval, "id_registry")] if p.registry_eval else [])
         )
         return post_ids(d, out, ins, p, contract_version=m.get("contract_version"))
+    if body.get("command") in ("final", "final_gen"):
+        from . import finalpost as FP  # noqa: PLC0415
+        from .cli import final_build, gen_build  # noqa: PLC0415 — 순환 import 를 피함
+
+        role = body.get("role")
+        if body["command"] == "final":
+            fp = FinalParams.model_validate(body["params"])
+            fbuilt, fctx, _fins = final_build(fp, out)
+            return FP.post_final(d, out, str(role), fbuilt, fp, fctx)
+        gp = FinalGenParams.model_validate(body["params"])
+        gbuilt, gctx, _gins = gen_build(gp, out)
+        return FP.post_gen(d, out, str(role), gbuilt, gp, gctx)
     if body.get("command") == "holdout_dev":
         from .cli import dev_build  # noqa: PLC0415 — 순환 import 를 피함
 
