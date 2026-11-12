@@ -206,3 +206,14 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - `bm25_k`·질문–근거 겹침 문턱·왕복 일치 규칙의 포함 관계 — 파일럿 분포 뒤(설계 범위).
 - 빈칸·매뉴얼/교재/KCI 규칙 문항을 derive 로(derive 다음 판).
 - 대량 생성·`_retry`·`audit`·감사 게이트 — 다음 회차.
+
+## 구현 회차 메모(2026-11-12, 파일럿 세로 한 줄 2회차 — tool-builder)
+
+구현: `tools/qagen/`(generate scope=pilot) — 구조·시험 방법·계약과 다르게 한 곳 전부는 [`tools/qagen/README.md`](../../tools/qagen/README.md). 공용 `gencore.py`·`factcheck.py`·`_frame.py`·`_vendor/*` 는 rephrase 정본의 바이트 같은 사본(시험 QG-10), `qakit.py` 는 이 도구가 정본.
+
+- **장부 두 층**: `units/` 에 조각 줄(`kind = unit`, 조각마다 하나 — 상태는 자리들에서 정해짐)과 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`)이 함께 있음. 상태 기계·시도·판정은 자리 줄. measure `qagen.ledger`(자리)·`qagen.chunk_ledger`(조각) 둘 다 보존식. rephrase 의 `compare` 는 맨 아래 층(slot 이 있으면 slot 줄)만 비교 단위로 읽도록 보완함.
+- **정답·오답은 코드**: `qakit.assign_slots`(후보 추출 → 덮음 빼기 → 꼴 순환 → 거짓 값·보기)가 모델 호출 전에 문항 자리를 정하고, postcheck 가 같은 함수로 입력에서 다시 배정해 레코드와 대조(`qg.span_recompute`). 모델이 쓴 정답은 어디에도 쓰이지 않음.
+- **왕복 답**은 판정 앞의 같은 모델 단일 호출(`qx-2`), 불일치면 `c2.roundtrip_mismatch` 로 탈락하고 판정 에이전트 호출 0. 근접 중복(`qg.dedup`)은 모든 자리가 끝난 뒤 묶음 단계(슬롯 id 순으로 먼저 온 쪽을 남김).
+- 추가한 검사 `qg.language_purity`(v1 간체자 사고), 덮음의 「같은 구간 = 내지 않음 / 겹침 = 뒤로 미룸」 읽기, 참거짓 assistant 칸 = 「참」/「거짓」, 목록 꼴 답 상한 240자 — 선언 문안과 다른 곳은 README 「계약과 다르게 한 곳」에 이유와 함께.
+- 열린 안건(구현 중 발견): ① `read_neighbor` 는 파일럿 표본이 조각 일부라 이웃이 대부분 없음(rephrase 와 같음) ② 판정·왕복 칸의 전송 결함은 `c2.judge_incomplete` 로 그 자리만 탈락(rephrase 는 run 오류로 올림 — 두 도구의 처리를 맞출지) ③ 판례가 열린 자리(`synth.open_slots`)의 어느 이름에 속하는지 config 에 없음 ④ 이 문서 머리의 「코드·tool.toml 은 아직 없음」은 낡음(계약 문서 소관).
+

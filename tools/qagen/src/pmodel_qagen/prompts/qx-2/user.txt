@@ -1,0 +1,8 @@
+조각 id: {unit_id}
+<원문>
+{source}
+</원문>
+<질문>
+{question}
+</질문>
+{options}{ask}

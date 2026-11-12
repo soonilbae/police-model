@@ -18,7 +18,7 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 - 메인 `.venv`(3.14): `python -m pytest tools/rephrase/tests/test_pure.py` — 사실 보존 검사·정리·인용·열쇠·시드·용도 등록표(langchain 불필요).
 - `envs/gen-agent`(3.12, fake 엔진·MockTransport — 네트워크 없음): gen-agent 에는 pytest 가 없으므로 pytest 순수 파이썬 사본 디렉터리를 `PYTHONPATH` 로만 빌려 돌림(설치 아님):
   `PYTHONPATH=<pytest 사본 디렉터리> envs/gen-agent/bin/python -m pytest tools/rephrase/tests` (전체 78건 ≈ 80초). 종단·상태 기계·재개·재사용·판정 에이전트·compare 는 이쪽 전용.
-- `_frame.py`·`_vendor/*` 는 chunk·derive 와 바이트 같음. `gencore.py`·`factcheck.py` 의 qagen 사본은 qagen 구현 회차에 만듦.
+- `_frame.py`·`_vendor/*` 는 chunk·derive 와 바이트 같음. `gencore.py`·`factcheck.py` 는 이 도구가 정본이고 `tools/qagen/src/pmodel_qagen/` 에 바이트 같은 사본이 있음(qagen 시험 `test_shared_modules_identical`) — gencore 를 고치면 여기를 고치고 사본을 맞춘 뒤 두 도구 시험을 다시 돌림(`FakeEngine` 의 문답 대역·`transport_after_gen` 손잡이는 qagen 시험용 추가분).
 
 ## v1 에서 가져온 것 / 버린 것(D2-0054 — dsm/pipeline/stages/s03_augment/_s03lib 의 metrics.py·serving.py 를 읽음)
 
@@ -33,7 +33,7 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 ## 계약과 다르게 한 곳(이유)
 
 1. **`ChatOpenAI` 대신 `GenChatModel`**(호출 장부를 지나는 얇은 LangChain 모델) — ChatOpenAI 는 `reasoning_content` 를 버려 원응답 기록·생각 샘 탐지가 안 되고, 캐시·시드·기록을 한 자리에 두려면 전송을 직접 쥐어야 함.
-2. **`compare` 는 gencore 안이 아니라 `compare.py`** — qagen 이 같은 사본을 둘지는 다음 회차(레시피는 rephrase 의 compare 가 두 도구 장부를 읽음).
+2. **`compare` 는 gencore 안이 아니라 `compare.py`** — qagen 은 사본을 두지 않음(레시피는 rephrase 의 compare 가 두 도구 장부를 읽음). 단위 장부가 두 층(qagen: 조각 줄 `kind = unit` + 문항 자리 줄 `kind = slot`)이면 맨 아래 층 줄만 비교 단위로 셈하고, 2차 통과는 `c2.outcome == pass` 로, 판정 호출 수는 판정 칸을 부른 자리만 셈.
 3. **호출 기록 줄의 `cached`/`t_start`는 원래 호출의 값** — 캐시 재생 때 바뀌면 재생 산출의 바이트가 달라져(GN-04) 재생 여부는 measure `calls{sent, cached_*}` 로만 셈. `reuse` 는 resolved_config 에 들어 content_id 가 달라지므로 GN-04 는 「calls·units·documents 샤드 바이트 같음 + 보낸 호출 0」으로 시험.
 4. **끝점 0번 검사 중 호출형(생각 끄기·도구 호출·구조 출력)은 precheck 가 아니라 실행 시작에서** 호출 장부를 지남(기록·캐시되게). 호출 없는 몫(declared·key·reachable·model_matches)은 precheck.
 5. 이 회차 범위: `sheet`·`audit`·`scope all`·`variants > 1`·법령 규칙 변종(name_expand·frame)은 `param_value_not_implemented`. 판정 감도 표본은 `units.json.probes` 에 항목별로 둠(compare 가 장부에서 셈). 법령 약칭 표(`law_full_name`)는 입력 조각 `metadata.src.법령약칭명` 에서만 — 없으면 null.

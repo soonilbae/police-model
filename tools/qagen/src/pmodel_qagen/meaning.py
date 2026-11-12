@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [
+        "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 문항 자리(조각 층 장부는 chunk_ledger·status). 비율의 분모가 0 이면 rate 는 null."
+    ],
+    "names": {
+        "qagen.status": "조각 층 상태 개수 {generated, check_failed{c1, c2}, gen_failed, skipped{<이유>: n}} — 단위 = 입력 조각(자리 하나라도 채택되면 generated)",
+        "qagen.slot_status": "문항 자리 층 상태 개수 {generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{}} — 단위 = 문항 자리(근접 중복 탈락 전의 셈이 아니라 생성 직후 셈)",
+        "qagen.c1_pass_first": "첫 시도 1차(결정적) 검사 통과율(주 지표) {n = 생성이 돈 자리, pass, rate}. n = 0 이면 rate 는 null(재지 않음)",
+        "qagen.retry_recovery": "1차 탈락 가운데 재시도로 1차를 통과한 몫 {n = 첫 시도 탈락 자리, recovered, rate}",
+        "qagen.c2_pass": "2차(왕복 답 + 같은 모델 판정 에이전트)에 들어간 자리 가운데 통과 몫(보조 — 자기 판정) {n, pass, rate}",
+        "qagen.accept_rate": "생성이 돈 자리 가운데 generated 몫 {n, generated, rate}",
+        "qagen.reasons": "탈락 이유 분포 {c1{<검사 id>: 시도 수, qg.dedup: 자리 수}, c2{verdict_no, quote_missing(인용 없음 포함), parse, judge_incomplete, roundtrip_mismatch}, gen_failed{transport, http_4xx}}",
+        "qagen.refusal_empty_rate": "거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null",
+        "qagen.think_leak_rate": "생각 샘 시도 몫(전체 시도 대비)",
+        "qagen.call_limit_rate": "호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 단위 대비}",
+        "qagen.throughput": "실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계(캐시 재생분 포함이라 재개 실행에서는 낮게 나옴)",
+        "qagen.latency_ms": "요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초",
+        "qagen.calls_per_unit": "자리당 생성 칸 모델 호출 수 {p50, p90, max}",
+        "qagen.self_check_calls": "자리당 생성 에이전트의 check_question 호출 수 {p50, max}",
+        "qagen.tokens": "끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수}",
+        "qagen.tokens_by_cell": "칸별 토큰 {gen, judge, roundtrip, probe}{in, out} — 판정 에이전트·왕복 비용을 따로 보임",
+        "qagen.calls": "칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial = 이어 하기 캐시, cached_reuse = reuse 장부 캐시}",
+        "qagen.judge_calls_per_unit": "판정 칸을 부른 자리당 판정 칸 모델 호출 수 {p50, p90, max}(왕복 불일치로 판정에 안 간 자리는 안 셈)",
+        "qagen.judge_probe": "판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 바꿀 자리가 없어 못 만든 수, by_kind} — judge_probes = 0 이면 null(재지 않음)",
+        "qagen.diversity": "채택 질문 다양성 {distinct_2 = 글자 2-그램 고유 몫, same_template_max_share = 꼴별 질문 틀 최다 몫의 최댓값, n}",
+        "qagen.chunk_tokens": "각 자리 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)",
+        "qagen.cleanup": "정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}",
+        "qagen.models_used": "호출 기록에 나온 모델 수(한 run = 한 모델이므로 1)",
+        "qagen.endpoint": "끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}",
+        "qagen.checks": "검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)",
+        "qagen.eval": "출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}",
+        "qagen.held_out_overlap": "산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}",
+        "qagen.held_out_overlap_total": "위 둘의 합(게이트 = 0, 파일럿에도)",
+        "qagen.ledger": "손실 장부(공통 §A4) 문항 자리 층 in = out + Σdropped {in = 자리 수, out = generated, dropped{c1_<첫 이유>, c2, gen_failed}}",
+        "qagen.chunk_ledger": "손실 장부 조각 층 in = out + Σdropped {in = 입력 조각 수, out = 자리 하나라도 채택된 조각, dropped{skipped_<이유>, check_failed_<stage>, gen_failed}}",
+        "qagen.by_form": "꼴별 {<꼴>: {slots = 배정한 자리, accepted = 채택}}",
+        "qagen.coverage": "derive 덮음 {candidates = 후보 수, covered_by_derive = 덮인 후보, dropped_identical = 같은 구간이라 뺀 후보, deferred_overlap = 겹쳐 뒤로 미룬 후보, uncovered_used, covered_used, derive_input = null(입력 없음) 또는 {inputs, records_read, records_matched}}",
+        "qagen.bm25": "역검색 순위 {n, k, rank_p50, rank_p90, rank_max, no_rank = 색인에 없어 순위를 못 낸 수, over_k = k 가 null 이면 null}",
+        "qagen.roundtrip": "왕복 답 {run = 왕복 호출이 돈 자리, match = 코드 정답과 일치}",
+        "qagen.question_evidence_overlap": "채택 질문의 글자 2-그램 가운데 근거 문장에 있는 몫 분포 {p50, p90, n} — 기록만(버리지 않음)",
+        "qagen.truth_balance": "채택 참거짓 문항의 참·거짓 수 {true, false}",
+        "qagen.share_projection": "유형 몫 미리 셈(advisory — 강제는 mix) {basis, model_generated_share, qagen_accepted, derive_records, by_form}. derive 입력이 없으면 model_generated_share 는 null",
+        "qagen.sample": "표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null",
+        "qagen.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함",
+        "qagen.wall_seconds": "이 실행의 벽시계 초",
+        "qagen.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
+    },
+}  # GENERATED

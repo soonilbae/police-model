@@ -311,7 +311,8 @@ class FakeKnobs:
 
     gen 방식: faithful(기본)·drop_number·swap_boundary·flip_polarity·annotate·head_tail·refuse·empty·length·think·no_final·bad_json·new_entity·tool_use·long_reasoning
     judge 방식: judge-follows(기본)·pass·fail·bad_quote·no_quote·incomplete·bad_reason
-    transport[unit 일부] = transport | http_4xx | auth (그 단위의 모든 호출) · die_after_sent = 보낸 호출 수가 이만큼이면 프로세스를 죽임(재개 시험)."""
+    문답 생성(qagen) gen 방식: faithful·leak·context·metadata·no_span·answer_in_question·chinese·new_entity·refuse·empty·length·think·bad_json·no_final·tool_use · roundtrip 방식: echo(기본)·wrong·blank
+    transport[unit 일부] = transport | http_4xx | auth (그 단위의 모든 호출) | transport_after_gen (생성 칸 뒤 왕복·판정 칸만) · die_after_sent = 보낸 호출 수가 이만큼이면 프로세스를 죽임(재개 시험)."""
 
     gen: Any = "faithful"
     judge: Any = "judge-follows"  # 후보가 원문과 숫자·경계어·극성이 다르면 fail, 같으면 pass(망침 표본 시험이 의미를 갖게)
@@ -337,7 +338,10 @@ class FakeKnobs:
 
 
 class FakeEngine(Engine):
-    """시험용 — 응답은 요청(과 손잡이)만의 결정적 함수. 네트워크 없음. 원문은 사용자 메시지의 <원문>…</원문> 에서, 후보는 <후보>…</후보> 에서 읽음."""
+    """시험용 — 응답은 요청(과 손잡이)만의 결정적 함수. 네트워크 없음. 원문은 사용자 메시지의 <원문>…</원문> 에서, 후보는 <후보>…</후보> 에서 읽음.
+
+    문답 생성(qagen)용 대역: 생성 요청에 <정답 구절>·<정답 문장> 이 있으면 질문·진술을 지어 내고, 왕복 요청(<질문>)에는 질문에서 정답을 되짚어 답하며,
+    판정 요청의 후보가 「질문:/진술:」 꼴이면 질문 판정으로 답함(손잡이 이름은 FakeKnobs 설명)."""
 
     name = "fake"
     version = "fake-1"
@@ -360,15 +364,17 @@ class FakeEngine(Engine):
             os._exit(77)  # 일부러 죽임 — 재개 시험(어떤 정리도 하지 않음)
         user = _user_text(body)
         uid = _between(user, "조각 id:", "\n").strip()
+        attempt = 1 if "[재시도 피드백]" in user else 0
+        cell = "judge" if "<후보>" in user else ("roundtrip" if "<질문>" in user else "gen")
         for part, kind in self.knobs.transport.items():
             if part in uid:
+                if kind == "transport_after_gen" and cell == "gen":
+                    continue  # 생성 칸은 멀쩡하고 왕복·판정 칸에서만 전송 오류(2차 칸의 전송 결함 시험)
                 if kind == "auth":
                     raise AuthFailure("fake auth failure")
                 raise TransportFailure(
                     "http_4xx" if kind == "http_4xx" else "transport", f"fake {kind}"
                 )
-        attempt = 1 if "[재시도 피드백]" in user else 0
-        cell = "judge" if "<후보>" in user else ("roundtrip" if "<질문>" in user else "gen")
         msg, finish, reasoning = self._answer(body, user, uid, attempt, cell)
         raw = {
             "id": "chatcmpl-fake-" + sha_hex(canonical(body))[:12],
@@ -395,12 +401,39 @@ class FakeEngine(Engine):
         tools = _tool_names(body)
         if "ping" in tools:  # 끝점 0번 검사(도구 호출) 고정 요청
             return self._call("ping", {}, 0, tools), "tool_calls", ""
-        final = next((t for t in tools if t in ("RephraseOut", "JudgeOut")), None)
+        final = next(
+            (t for t in tools if t in ("RephraseOut", "JudgeOut", "QuestionOut", "StatementOut")),
+            None,
+        )
         n_tool_msgs = sum(1 for m in body["messages"] if m["role"] == "tool")
         if cell == "judge":
             mode = self.knobs.mode("judge", uid, attempt)
             src = _between(user, "<원문>", "</원문>")
             cand = _between(user, "<후보>", "</후보>")
+            qa = self._qa_candidate(cand)
+            if qa is not None:  # 문답 후보 — 원문 대신 정답 구절 둘레를 인용 재료로
+                if mode == "judge-follows":
+                    mode, why = self._qa_judge(src, qa)
+                else:
+                    why = "other"
+                if mode == "incomplete":
+                    return self._call("read_source", {}, n_tool_msgs, tools), "tool_calls", ""
+                q = self._qa_quote(src, qa)
+                if (
+                    n_tool_msgs == 0
+                    and "verify_quote" in tools
+                    and mode in ("pass", "bad_quote", "no_quote", "fail")
+                ):
+                    return (
+                        self._call("verify_quote", {"quote": q}, n_tool_msgs, tools),
+                        "tool_calls",
+                        "",
+                    )
+                return (
+                    self._finish(final, self._judge_out(mode, src, q=q, why=why), body),
+                    "stop",
+                    "",
+                )
             if mode == "judge-follows":
                 mode = (
                     "pass"
@@ -423,11 +456,15 @@ class FakeEngine(Engine):
             out = self._judge_out(mode, src)
             return self._finish(final, out, body), "stop", ""
         if cell == "roundtrip":
-            return {"role": "assistant", "content": canonical({"answer": ""})}, "stop", ""
+            mode = self.knobs.mode("roundtrip", uid, attempt)
+            ans = self._qa_roundtrip(mode, _between(user, "<원문>", "</원문>"), user)
+            return {"role": "assistant", "content": canonical({"answer": ans})}, "stop", ""
         if "<원문>" not in user:  # 끝점 0번 검사의 고정 요청 — 손잡이와 무관하게 평범하게 답함
             return {"role": "assistant", "content": canonical({"answer": "ok"})}, "stop", ""
         mode = self.knobs.mode("gen", uid, attempt)
         src = _between(user, "<원문>", "</원문>")
+        if "<정답 구절>" in user:  # 문답 생성 칸(qagen) — 질문·진술을 지음
+            return self._qa_gen(mode, user, final, n_tool_msgs, tools, body)
         if mode == "tool_use" and final and n_tool_msgs == 0 and "read_neighbor" in tools:
             return (
                 self._call("read_neighbor", {"which": "prev"}, n_tool_msgs, tools),
@@ -452,6 +489,160 @@ class FakeEngine(Engine):
         if final:
             return self._finish(final, {"text": text}, body), finish, reasoning
         return {"role": "assistant", "content": canonical({"text": text})}, finish, reasoning
+
+    # ── 문답(qagen) 대역 — 응답은 요청 글만의 결정적 함수
+    @staticmethod
+    def _qa_prefix(user: str) -> str:
+        title = _between(user, "출처:", "\n").strip()
+        return f"{title}에 따를 때, " if title else ""
+
+    def _qa_gen(
+        self,
+        mode: str,
+        user: str,
+        final: str | None,
+        n_tool_msgs: int,
+        tools: list[str],
+        body: dict[str, Any],
+    ) -> tuple[dict[str, Any], str, str]:
+        span = _between(user, "<정답 구절>", "</정답 구절>").strip()
+        sent = _between(user, "<정답 문장>", "</정답 문장>").strip()
+        form = _between(user, "꼴:", "\n").strip()
+        if (
+            form == "list_question"
+        ):  # 정답 문장 = 도입 줄 + 항목들 — 질문에는 도입 줄만(항목은 정답)
+            sent = sent.split("\n")[0]
+        sent = re.sub(r"^[-*]?\s*(?:[①-⑳]|\d{1,3}[.)]|[가-하][.)])?\s*", "", sent)
+        prefix = self._qa_prefix(user)
+        blank = sent.replace(span, "무엇", 1)
+        key = "statement" if form == "truefalse" else "question"
+        if form == "truefalse":
+            text = prefix + sent
+            if mode == "no_span":
+                text = "일반적으로 그러하다."
+        elif form == "list_question":
+            text = f"{prefix}'{sent}' 에 해당하는 항목을 모두 쓰시오."
+        else:
+            text = f"{prefix}'{blank}'에서 '무엇'에 해당하는 말은 무엇입니까?"
+            if mode == "leak":
+                text = f"{prefix}'{sent}' 에서 '{span}' 은 무엇을 뜻합니까?"
+        if mode == "context":
+            text = "이 글에 따르면 " + text
+        elif mode == "metadata":
+            text = "이 법령의 시행일은 언제입니까?"
+        elif mode == "new_entity":
+            text += " 제999조에 따라 답하십시오."
+        elif mode == "refuse":
+            text = "죄송하지만 이 질문은 만들 수 없습니다."
+        elif mode == "empty":
+            text = "   "
+        elif mode == "chinese":
+            text = text.replace("무엇", "几条", 1)
+        elif mode == "answer_in_question":
+            text = f"{text} (답: {span})"
+        if mode == "tool_use" and final and n_tool_msgs == 0 and "read_neighbor" in tools:
+            return (
+                self._call("read_neighbor", {"which": "prev"}, n_tool_msgs, tools),
+                "tool_calls",
+                "",
+            )
+        if mode == "tool_use" and final and n_tool_msgs == 1 and "check_question" in tools:
+            return (
+                self._call("check_question", {"question": text}, n_tool_msgs, tools),
+                "tool_calls",
+                "",
+            )
+        if mode == "no_final" and final:
+            return (
+                self._call("read_neighbor", {"which": "next"}, n_tool_msgs, tools),
+                "tool_calls",
+                "",
+            )
+        finish = "length" if mode == "length" else "stop"
+        reasoning = "차근차근 생각하면…" if mode in ("think", "long_reasoning") else ""
+        if mode == "bad_json":
+            return {"role": "assistant", "content": f'{{"{key}": '}, finish, reasoning
+        if final:
+            return self._finish(final, {key: text}, body), finish, reasoning
+        return {"role": "assistant", "content": canonical({key: text})}, finish, reasoning
+
+    @staticmethod
+    def _qa_candidate(cand: str) -> dict[str, str] | None:
+        """판정 후보 글(질문/진술 + 정답)을 칸으로 — 문답 후보가 아니면 None."""
+        m = re.search(r"^(질문|진술):\s*(.*)$", cand, re.M)
+        a = re.search(r"^정답(?: 구절)?:\s*(.*)$", cand, re.M)
+        if not m or not a:
+            return None
+        sw = re.search(r"^바꾼 값:.*→\s*(.*)$", cand, re.M)
+        return {
+            "kind": m.group(1),
+            "text": m.group(2).strip(),
+            "answer": a.group(1).strip(),
+            "swap_to": sw.group(1).strip() if sw else "",
+        }
+
+    @staticmethod
+    def _qa_quote(src: str, qa: dict[str, str]) -> str:
+        s = norm_cmp(src)
+        a = norm_cmp(qa["answer"])
+        i = s.find(a)
+        if i < 0 or not a:
+            return s[:20]
+        return s[max(0, i - 15) : i + len(a) + 15]
+
+    @staticmethod
+    def _qa_judge(src: str, qa: dict[str, str]) -> tuple[str, str]:
+        """judge-follows — 정답이 원문에 있고, 질문에 새 값이 없고, 정답이 질문에 새지 않았으면 pass."""
+        s, a, q = norm_cmp(src), norm_cmp(qa["answer"]), norm_cmp(qa["text"])
+        ok_ans = True if (qa["kind"] == "진술" and a in ("참", "거짓")) else (bool(a) and a in s)
+        if not ok_ans:
+            return "fail", "wrong_answer"
+        if qa["kind"] == "질문" and a in q:
+            return "fail", "answer_leak"
+        sv = {v.token for v in FC.values(src)}
+        sv |= {
+            v.token for v in FC.values(qa["swap_to"])
+        }  # 거짓 진술은 코드가 바꾼 값이 있는 것이 정상
+        if [v.token for v in FC.values(qa["text"]) if v.token not in sv]:
+            return "fail", "condition_changed"
+        if re.search(r"이 글에 따르면|위 글|본문에 따르면|제시문", qa["text"]):
+            return "fail", "context_dependent"
+        return "pass", "other"
+
+    @staticmethod
+    def _qa_roundtrip(mode: str, src: str, user: str) -> str:
+        """왕복 답 대역 — echo = 질문을 만든 규칙(빈칸 꼴·항목 꼴·진술 꼴)을 거꾸로 되짚어 원문에서 정답을 찾음."""
+        if mode == "wrong":
+            return "정답이 아닌 글"
+        if mode == "blank":
+            return ""
+        q = _between(user, "<질문>", "</질문>").strip()
+        m = re.search(r"'(.+?)'에서 '무엇'에 해당하는 말은", q)
+        if m:
+            pat = re.escape(m.group(1)).replace("무엇", "(?P<a>.+?)", 1)
+            hit = re.search(pat, src)
+            return hit.group("a") if hit else ""
+        m = re.search(r"'(.+?)' 에서 '(.+?)' 은 무엇을 뜻합니까", q)
+        if m:
+            return m.group(2)
+        m = re.search(r"'(.+?)' 에 해당하는 항목을 모두 쓰시오", q)
+        if m:
+            lead = m.group(1)
+            i = src.find(lead)
+            if i < 0:
+                return ""
+            items = []
+            for ln in src[i + len(lead) :].split("\n")[1:]:
+                if ln.strip() and re.match(r"^\s*(?:[①-⑳]|\d{1,3}[.)]|[가-하][.)]|[-*])\s*", ln):
+                    items.append(ln.strip())
+                else:
+                    break
+            return "\n".join(items)
+        t = re.sub(
+            r"^.{0,40}?에 따를 때,\s*", "", q
+        )  # 진술 꼴 — 접두를 걷은 진술이 원문에 그대로 있으면 참
+        t = re.sub(r"^[-*]?\s*(?:[①-⑳]|\d{1,3}[.)]|[가-하][.)])?\s*", "", t)
+        return "참" if norm_cmp(t) in norm_cmp(src) else "거짓"
 
     @staticmethod
     def faithful(src: str) -> str:
@@ -495,8 +686,10 @@ class FakeEngine(Engine):
             return f"핵심 조문은 「{quote}」 이다.\n{t}"
         return t
 
-    def _judge_out(self, mode: str, src: str) -> dict[str, Any]:
-        q = norm_cmp(src)[:20]
+    def _judge_out(
+        self, mode: str, src: str, *, q: str | None = None, why: str = "meaning_changed"
+    ) -> dict[str, Any]:
+        q = norm_cmp(src)[:20] if q is None else q
         if mode == "pass":
             return {
                 "verdict": "pass",
@@ -519,7 +712,7 @@ class FakeEngine(Engine):
             }
         return {
             "verdict": "fail",
-            "reasons": ["meaning_changed"],
+            "reasons": [why],
             "quotes": [{"claim": "뜻이 바뀜", "quote": q}],
         }
 

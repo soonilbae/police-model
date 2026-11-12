@@ -1,0 +1,1090 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(FC)
+"""qakit — 문답 생성 공용 코드의 정본(생성 공통 §G1 ③): 원문 구간·문장 경계, 답 후보 추출, 오답·거짓 값 만들기, 숫자 표기 맞춤, BM25 역검색, 덮음 대조.
+
+**모델이 아니라 코드가 정답을 고른다**(D2-0437 ⑥): 답 구간은 언제나 조각 글의 코드포인트 구간이고, 오답 보기·거짓 진술의 바꾼 값도 코드가 만든다.
+이 모듈은 순수 함수만(langchain·네트워크 없음) — 메인 환경에서도 돈다. 정본 자리 = tools/qagen/src/pmodel_qagen/qakit.py, derive 의 사본은 다음 판.
+
+한계(숨기지 않음): 후보 추출은 정규식이라 한국어 문장 구조를 완전히 알지 못한다(주체 구는 「…은/는 … 한다」 꼴의 맨 앞 구, 정의 용어는 「…이란 … 말한다」 꼴만).
+틀린 후보의 일부는 판정 에이전트와 사람 감사가 잡는 몫이고, 이 모듈은 「구간이 원문 그대로」와 「오답 값이 근거에 없음」만 보증한다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+import unicodedata
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import factcheck as FC
+
+QAKIT_VERSION = "qk-1"
+#: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
+ANSWER_MAX_CHARS = 30
+LIST_ANSWER_MAX_CHARS = 240
+LIST_MAX_ITEMS = 8
+SENT_MIN, SENT_MAX = 12, 320
+CIRCLED = "①②③④"
+
+FORMS = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
+CAND_KINDS = ("number", "boundary_pair", "subject", "definition", "list", "conclusion")
+#: 꼴 → 그 꼴이 받는 후보 종류(qagen.md §4.1 — 수치·기간·주체는 value_question, 구절이 답이면 span_question)
+FORM_KINDS: dict[str, tuple[str, ...]] = {
+    "span_question": ("definition", "conclusion", "subject"),
+    "value_question": ("number", "boundary_pair", "subject"),
+    "truefalse": ("number", "boundary_pair"),
+    "mcq4": ("number", "boundary_pair", "subject", "definition"),
+    "list_question": ("list",),
+}
+#: 질문 틀 — 꼴마다 3~5 개, sha256("tmpl:<seed>:<slot id>") 로 결정적 순환(qagen.md §4.2). 모델에게 「이 틀로」가 아니라 「이런 틀 하나」로 줌.
+TEMPLATES_V1: dict[str, tuple[str, ...]] = {
+    "span_question": (
+        "…은(는) 무엇입니까?",
+        "…에 해당하는 것은 무엇입니까?",
+        "…을(를) 무엇이라고 합니까?",
+        "…에서 규정한 것은 무엇입니까?",
+    ),
+    "truefalse": (
+        "진술 한 문장(참)",
+        "~한다 꼴의 평서문 한 문장(참)",
+        "~할 수 있다·~하여야 한다 꼴을 살린 평서문 한 문장(참)",
+    ),
+    "mcq4": (
+        "다음 중 …은(는) 무엇입니까?",
+        "…에 해당하는 것은 어느 것입니까?",
+        "…으로 옳은 것은 무엇입니까?",
+        "…을(를) 고르십시오.",
+    ),
+    "value_question": (
+        "…은(는) 얼마입니까?",
+        "…의 기간은 어떻게 됩니까?",
+        "…은(는) 몇 …입니까?",
+        "…을(를) 하는 주체는 누구입니까?",
+        "…의 한도는 어떻게 됩니까?",
+    ),
+    "list_question": (
+        "…에 해당하는 것을 모두 쓰십시오.",
+        "…의 요건을 빠짐없이 나열하십시오.",
+        "…에 해당하는 항목은 무엇입니까?",
+    ),
+}
+#: 문맥 귀속 표현 금지 목록(계약 상수 — qagen.md §5 `qg.no_context_attribution`, 판 1 그대로). 질문·진술이 「주어진 글」을 가리키면 혼자 서지 못한다.
+CONTEXT_PHRASES_V1 = (
+    "이 글에 따르면",
+    "이 글에서",
+    "이 글의",
+    "위 글",
+    "윗글",
+    "위의 글",
+    "아래 글",
+    "다음 글",
+    "주어진 글",
+    "제시된 글",
+    "제시문",
+    "본문에 따르면",
+    "본문에서",
+    "본문의",
+    "위 문서",
+    "이 문서",
+    "해당 문서",
+    "위 조문",
+    "아래 조문",
+    "이 조문에",
+    "해당 조문에 따르면",
+    "위 판결",
+    "이 판결문",
+    "본 판결",
+    "위 판시",
+    "이 사건에서",
+    "본 사건에서",
+    "해당 사건에서",
+    "이 자료",
+    "위 자료",
+    "주어진 자료",
+    "위 내용",
+    "위 문장",
+    "주어진 문장",
+    "아래 내용",
+    "다음 내용에 따르면",
+    "자료에 따르면",
+    "문서에 따르면",
+    "지문",
+)
+#: 메타데이터(서지) 질문 금지(계약 상수 — qagen.md §5 `qg.no_metadata_question`, config qa_rules.forbid_metadata_questions)
+METADATA_PATTERNS_V1 = (
+    r"시행일|시행\s?날짜|공포일|공포\s?날짜|공포\s?번호|개정일|개정\s?날짜|제정일|신설\s?(?:일|날짜)",
+    r"사건\s?번호|사건\s?명|선고\s?일|선고\s?날짜|판결\s?일|결정\s?일|판결\s?번호",
+    r"법령\s?번호|법령\s?ID|법령\s?이름이|법령명이|몇\s?번째\s?조|제?\s?몇\s?조",
+    r"소관\s?부처|담당\s?(?:부서|재판부)|재판부|담당\s?판사|법원\s?이름",
+    r"저자|집필|출판|발행|논문\s?제목|논문명|학술지|DOI|초록|참고문헌",
+    r"죄명이\s?무엇|어떤\s?죄명",
+)
+#: 후보로 삼지 않는 문장(서지·부칙·개정 이력)
+_META_SENT = re.compile(
+    r"부칙|이 법은 .{0,30}시행한다|공포한 날|<개정|<신설|<삭제|\[본조신설|\[전문개정|시행일|시행 \d{4}"
+)
+_LIST_HEAD = re.compile(
+    r"^[ \t]*(?:[-*+]\s+|\d{1,3}[.)]\s+|[①-⑳㉑-㉟]\s*|[가-하][.)]\s+|\(\d{1,2}\)\s+)"
+)
+_ITEM_HEAD = re.compile(r"^[ \t]*(?:[-*+]\s+|\d{1,3}[.)]\s+|[가-하][.)]\s+|\(\d{1,2}\)\s+)")
+_TERM = re.compile(r"(?<=[가-힣\)\]」』”’\"'])[.!?](?=\s|$)")
+_BOUNDARY_AFTER = re.compile(r"^\s?(이상|이하|초과|미만|이내)")
+_NUM_PARTS = re.compile(r"^(?P<pre>\D*?)(?P<num>\d[\d,]*(?:\.\d+)?)(?P<rest>.*)$", re.S)
+_SUBJECT = re.compile(r"^(?P<subj>[가-힣·][가-힣·\s]{1,19}?)(?P<p>은|는)\s")
+_SUBJ_PRED = re.compile(
+    r"(?:할 수 있다|하여야 한다|하여야 하며|하여서는 아니 된다|해야 한다|아니 된다|수 없다|한다|된다|있다|없다)\s*[.]?\s*$"
+)
+#: 주체가 아닌 부사어·관형 꼴의 끝(「…때에는」「…경우에는」「…로는」「…이란」) — 「은/는」 앞이 조사로 끝나면 주체가 아님
+_ADVERBIAL_END = (
+    "이란",
+    "란",
+    "에",
+    "에서",
+    "로",
+    "으로",
+    "에게",
+    "와",
+    "과",
+    "도",
+    "만",
+    "까지",
+    "부터",
+    "보다",
+    "때",
+    "경우",
+    "한",
+    "하는",
+    "된",
+    "인",
+)
+_DEICTIC_HEAD = re.compile(r"^(?:이|그|저|해당|위|아래|다음|본|동)\s")
+_DEFINITION = re.compile(
+    r"(?:[“\"「'‘](?P<t1>[^”\"」’'\n]{2,20})[”\"」’']|(?P<t2>[가-힣A-Za-z·]{2,16}))\s*(?:이란|이라 함은|라 함은|란)\s+(?P<d>.{4,}?)(?:말한다|뜻한다|의미한다|이르는 말이다)"
+)
+_CONCLUSION = re.compile(
+    r"상고를 기각한다|상고[를을] 기각|원심판결을 파기하고[^.]{0,20}환송한다|원심판결을 파기한다|이유 없다|이유가 없다|정당하다|위법하다|타당하다|인정되지 아니한다|인정할 수 없다|무죄를 선고한다"
+)
+_LEAD = re.compile(r"(?:다음|아래|각 호|와 같(?:다|은)|경우)[^\n]{0,40}[:：]?\s*$|[:：]\s*$")
+
+
+# ───────────────────────────── 기본 ─────────────────────────────
+
+
+def sha_hex(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def norm1(s: str) -> str:
+    """비교용 — NFC·소문자·공백·문장부호 제거(pbench·mix 의 norm-1 과 같은 규칙)."""
+    s = unicodedata.normalize("NFC", s).casefold()
+    return "".join(c for c in s if not c.isspace() and not unicodedata.category(c).startswith("P"))
+
+
+def find_norm(text: str, needle: str, min_len: int = 2) -> list[tuple[int, int]]:
+    """`norm1` 일치로 needle 이 text 안에 나오는 모든 자리를 원문 코드포인트 반열린 구간으로(덮음 대조 — qagen.md §4.1 ②)."""
+    n = norm1(needle)
+    if len(n) < min_len:
+        return []
+    kept: list[str] = []
+    idx: list[int] = []
+    for i, c in enumerate(unicodedata.normalize("NFC", text)):
+        c2 = c.casefold()
+        if c.isspace() or unicodedata.category(c).startswith("P"):
+            continue
+        for ch in c2:
+            kept.append(ch)
+            idx.append(i)
+    flat = "".join(kept)
+    out: list[tuple[int, int]] = []
+    i = flat.find(n)
+    while i >= 0:
+        out.append((idx[i], idx[i + len(n) - 1] + 1))
+        i = flat.find(n, i + 1)
+    return out
+
+
+def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+# ───────────────────────────── 문장 경계 ─────────────────────────────
+
+
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """문장 구간(코드포인트 반열린 구간). 제목(`#`)·표(`|`)·코드 울타리·인용(`>`) 줄은 문장이 아님. 줄머리 목록 번호는 문장 밖.
+    「다만,」·「단,」으로 시작하는 문장은 앞 문장에 붙임(단서는 조건의 일부 — 길이 상한 안에서)."""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    in_fence = False
+    for line in text.split("\n"):
+        ls, le = pos, pos + len(line)
+        pos = le + 1
+        st = line.strip()
+        if st.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not st or st.startswith(("#", "|", ">")):
+            continue
+        m = _LIST_HEAD.match(line)
+        cur = ls + (m.end() if m else len(line) - len(line.lstrip()))
+        end_line = ls + len(line.rstrip())
+        for t in _TERM.finditer(line):
+            e = ls + t.end()
+            if e <= cur:
+                continue
+            spans.append((cur, e))
+            cur = e
+            while cur < end_line and text[cur].isspace():
+                cur += 1
+        if cur < end_line:
+            spans.append((cur, end_line))
+    merged: list[tuple[int, int]] = []
+    for s, e in spans:
+        if (
+            merged
+            and re.match(r"^(?:다만|단,|단\s)", text[s:e])
+            and e - merged[-1][0] <= SENT_MAX
+            and text[merged[-1][1] : s].count("\n") == 0
+        ):
+            merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def sentence_of(spans: Sequence[tuple[int, int]], start: int, end: int) -> tuple[int, int] | None:
+    for s, e in spans:
+        if s <= start and end <= e:
+            return s, e
+    return None
+
+
+# ───────────────────────────── 후보 ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class Cand:
+    kind: str  # CAND_KINDS
+    start: int
+    end: int
+    sent_start: int
+    sent_end: int
+
+    def span(self, text: str) -> str:
+        return text[self.start : self.end]
+
+    def sentence(self, text: str) -> str:
+        return text[self.sent_start : self.sent_end]
+
+
+def _shape(span: str) -> str:
+    """같은 꼴 값끼리 묶는 모양 — 숫자를 뗀 나머지(「6시간」→「시간」, 「3년 이상」→「년 이상」)."""
+    m = _NUM_PARTS.match(span)
+    return (m.group("pre") + "#" + m.group("rest")).strip() if m else span.strip()
+
+
+def _unit_shape(span: str) -> str:
+    """경계어까지 뗀 단위 모양(「3년 이상」→「년」) — 객관식 보기 풀의 같은 꼴 판정."""
+    s = _shape(span)
+    return re.sub(r"\s?(?:이상|이하|초과|미만|이내)$", "", s)
+
+
+_CIRCLED_RE = re.compile("[①-⑳㉑-㉟]")
+
+
+def _merge_values(vals: list[FC.Value], t: str, raw: str) -> list[FC.Value]:
+    """띄어 이어진 기간·금액(「1년 6개월」)은 한 값으로 — 둘로 쪼개면 「1년」이 정답이 되어 뜻이 부정확해짐. 날짜·분수는 합치지 않음.
+    원문의 동그라미 숫자(「③」 — 항 번호)가 numnorm-1 에서 값 「3」이 되므로 후보에서 뺌."""
+    out: list[FC.Value] = []
+    for v in vals:
+        if _CIRCLED_RE.search(raw[v.start : v.end]):
+            continue
+        if (
+            out
+            and not v.token.startswith(("D:", "F:"))
+            and not out[-1].token.startswith(("D:", "F:"))
+            and re.fullmatch(r"\s?", t[out[-1].end : v.start])
+            and v.end - out[-1].start <= ANSWER_MAX_CHARS
+        ):
+            out[-1] = FC.Value(out[-1].token + "+" + v.token, out[-1].start, v.end)
+        else:
+            out.append(v)
+    return out
+
+
+def extract_candidates(
+    text: str, *, boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS, stratum: str = ""
+) -> list[Cand]:
+    """한 조각 글에서 답 후보를 결정적으로(문서 안 위치 순) 뽑음. 답 ≤ ANSWER_MAX_CHARS(목록만 LIST_ANSWER_MAX_CHARS).
+
+    ① 수치·기간·금액(+단위), 뒤에 경계어가 붙으면 「수치 + 경계어」 짝 하나로만(경계어를 떼면 답이 부정확) ② 주체(「…은/는 … 한다」의 맨 앞 구)
+    ③ 정의 용어(「…이란 … 말한다」) ④ 호 목록(조각 안에서 닫힐 때만) ⑤ 판례 결론 구절(판례 갈래만)."""
+    spans = sentence_spans(text)
+    out: list[Cand] = []
+    terms = {t for t in boundary_terms if t != "내지"}
+    ok_len = len(FC.prep(text)) == len(text)
+    skip_sent = {
+        (s, e)
+        for s, e in spans
+        if _META_SENT.search(text[s:e]) or not SENT_MIN <= e - s <= SENT_MAX
+    }
+
+    def add(kind: str, s: int, e: int, sent: tuple[int, int]) -> None:
+        if (
+            e - s < 1
+            or "\n" in text[s:e]
+            and kind != "list"
+            or (kind != "list" and e - s > ANSWER_MAX_CHARS)
+        ):
+            return
+        out.append(Cand(kind, s, e, sent[0], sent[1]))
+
+    # ① 수치 — numnorm-1 값(FC.values)과 같은 자리
+    if ok_len:
+        t = FC.prep(text)
+        for v in _merge_values(FC.values(text), t, text):
+            sent = sentence_of(spans, v.start, v.end)
+            if sent is None or sent in skip_sent:
+                continue
+            span = text[v.start : v.end]
+            if (v.start > 0 and text[v.start - 1] == "제") or re.search(r"[항호조]$", span):
+                continue  # 「제3항」·「3호」 는 값이 아니라 조문 번호
+            if re.fullmatch(r"\d{1,2}[.)]?", span.strip()):
+                continue
+            m = _BOUNDARY_AFTER.match(t[v.end : v.end + 4]) if terms else None
+            if m and m.group(1) in terms:
+                add("boundary_pair", v.start, v.end + m.end(), sent)
+            else:
+                add("number", v.start, v.end, sent)
+    for s, e in spans:
+        if (s, e) in skip_sent:
+            continue
+        sent_text = text[s:e]
+        # ② 주체
+        m = _SUBJECT.match(sent_text)
+        if (
+            m
+            and len(sent_text) >= 20
+            and _SUBJ_PRED.search(sent_text)
+            and not _DEICTIC_HEAD.match(m.group("subj") + " ")
+            and not re.search(r"\d", m.group("subj"))
+            and m.group("subj").count(" ") <= 2
+            and not m.group("subj").rstrip().endswith(_ADVERBIAL_END)
+        ):
+            add("subject", s, s + len(m.group("subj").rstrip()), (s, e))
+        # ③ 정의 용어
+        d = _DEFINITION.search(sent_text)
+        if d:
+            g = "t1" if d.group("t1") else "t2"
+            add("definition", s + d.start(g), s + d.end(g), (s, e))
+        # ⑤ 판례 결론
+        if stratum == "precedent":
+            c = _CONCLUSION.search(sent_text)
+            if c and len(sent_text) >= 20:
+                add("conclusion", s + c.start(), s + c.end(), (s, e))
+    # ④ 호 목록 — 줄 단위. 도입 줄은 항 번호(①)로 시작해도 되고, 항목은 「1.」「가.」「-」 꼴(동그라미 번호는 항이라 항목이 아님)
+    lines: list[tuple[int, int, str]] = []
+    pos = 0
+    for ln in text.split("\n"):
+        lines.append((pos, pos + len(ln), ln))
+        pos += len(ln) + 1
+    i = 0
+    while i < len(lines):
+        ls, le, ln = lines[i]
+        if (
+            ln.strip()
+            and not _ITEM_HEAD.match(ln)
+            and not ln.lstrip().startswith(("#", "|", ">"))
+            and _LEAD.search(ln.strip())
+        ):
+            j = i + 1
+            while j < len(lines) and lines[j][2].strip() and _ITEM_HEAD.match(lines[j][2]):
+                j += 1
+            n_items = j - (i + 1)
+            closed = j < len(
+                lines
+            )  # 목록 다음 줄(빈 줄이든 다른 글이든)이 조각 안에 있어야 닫힌 것
+            if 2 <= n_items <= LIST_MAX_ITEMS and closed:
+                bs, be = lines[i + 1][0], lines[j - 1][1]
+                hm = _LIST_HEAD.match(ln)
+                lead_s = ls + (hm.end() if hm else len(ln) - len(ln.lstrip()))
+                lead_e = ls + len(ln.rstrip())
+                # 정답 문장 = 도입 줄부터 마지막 항목 끝까지(구절을 품어야 함 — QG-08)
+                if be - bs <= LIST_ANSWER_MAX_CHARS and SENT_MIN <= lead_e - lead_s <= SENT_MAX:
+                    out.append(Cand("list", bs, be, lead_s, be))
+            i = max(j, i + 1)
+        else:
+            i += 1
+    out.sort(key=lambda c: (c.start, c.end, c.kind))
+    return out
+
+
+# ───────────────────────────── 값 바꾸기 ─────────────────────────────
+
+_BOUND_SWAP = {
+    "이상": ("초과", "미만", "이하"),
+    "이하": ("미만", "초과", "이상"),
+    "초과": ("이상", "이하", "미만"),
+    "미만": ("이하", "이상", "초과"),
+    "이내": ("초과", "이상", "미만"),
+}
+
+
+def normalize_number_format(original: str, candidate: str) -> str:
+    """숫자 표기를 원문 표기로 맞춤(config qa_rules.normalize_number_format — v1 「1.35e+06원」「1980년년대」 사고): 원문이 천 단위 쉼표를 쓰면 쓰고 아니면 걷음."""
+    m0 = _NUM_PARTS.match(original)
+    m1 = _NUM_PARTS.match(candidate)
+    if not m0 or not m1:
+        return candidate
+    digits = m1.group("num").replace(",", "")
+    if "." in digits:
+        return candidate
+    num = f"{int(digits):,}" if "," in m0.group("num") else digits
+    return m1.group("pre") + num + m1.group("rest")
+
+
+def alt_numbers(span: str, *, normalize: bool = True) -> list[str]:
+    """숫자 하나를 바꾼 대체 값(결정적 순서) — 바꿀 수 있는 정수가 없으면 빈 목록. 표기는 원문 표기(쉼표·단위·띄어쓰기)를 그대로."""
+    m = _NUM_PARTS.match(span)
+    if not m or "." in m.group("num"):
+        return []
+    n = int(m.group("num").replace(",", ""))
+    if 1900 <= n <= 2100 and len(m.group("num")) == 4:  # 연도 — 배로 늘리지 않고 이웃 해로
+        cands: list[int | None] = [n + 1, n - 1, n + 2, n - 2]
+    else:
+        cands = [n * 2, n + 1, n - 1, n + 10, n // 2 if n % 2 == 0 and n >= 2 else None, n * 3]
+    out: list[str] = []
+    for x in cands:
+        if x is None or x < 0 or x == n:
+            continue
+        alt = f"{m.group('pre')}{x}{m.group('rest')}"
+        if normalize:
+            alt = normalize_number_format(span, alt)
+        elif "," in m.group("num"):
+            alt = f"{m.group('pre')}{x:,}{m.group('rest')}"
+        if alt != span and alt not in out:
+            out.append(alt)
+    return out
+
+
+def alt_values(span: str, kind: str, *, normalize: bool = True) -> list[str]:
+    """거짓 진술·오답에 쓸 대체 값 — 수치는 숫자 바꿈, 「수치 + 경계어」는 경계어 바꿈(뜻이 달라지는 짝)을 앞세움."""
+    out: list[str] = []
+    if kind == "boundary_pair":
+        m = re.search(r"(이상|이하|초과|미만|이내)$", span)
+        if m:
+            out += [span[: m.start()] + b for b in _BOUND_SWAP[m.group(1)]]
+    out += alt_numbers(span, normalize=normalize)
+    return [a for i, a in enumerate(out) if a != span and a not in out[:i]]
+
+
+def pick_alt(
+    span: str,
+    kind: str,
+    key: str,
+    *,
+    chunk_text: str,
+    reject_in_evidence: bool = True,
+    normalize: bool = True,
+) -> str | None:
+    """대체 값 하나를 `sha256(key:값)` 순으로 고름 — 근거(조각 글)에 이미 있는 값은 버림(config qa_rules.reject_swap_value_in_evidence, v1 개정일 사고)."""
+    cands = alt_values(span, kind, normalize=normalize)
+    cn = norm1(chunk_text)
+    ok = [a for a in cands if not (reject_in_evidence and norm1(a) in cn)]
+    if not ok:
+        return None
+    return sorted(ok, key=lambda a: (sha_hex(f"{key}:{a}"), a))[0]
+
+
+def swap_in_statement(statement: str, span: str, alt: str) -> str | None:
+    """진술 안의 정답 구절을 대체 값으로 바꿈 — 진술에 구절이 정확히 한 번 있어야 함(두 번이면 한쪽만 바뀌어 모순)."""
+    if statement.count(span) != 1:
+        return None
+    return statement.replace(span, alt, 1)
+
+
+# ───────────────────────────── 슬롯(문항 자리) ─────────────────────────────
+
+
+@dataclass
+class Slot:
+    chunk_id: str
+    doc_id: str
+    form: str
+    kind: str
+    start: int
+    end: int
+    sent_start: int
+    sent_end: int
+    template: int
+    covered_overlap: bool = False
+    truth: bool | None = None  # truefalse
+    swap_to: str | None = None  # truefalse 거짓
+    options: list[dict[str, str]] = field(
+        default_factory=list
+    )  # mcq4: [{text, key}] — 보기 순서대로
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def id(self) -> str:
+        return f"{self.chunk_id}@{self.start}-{self.end}"
+
+
+@dataclass
+class DocPool:
+    """같은 문서 안 같은 꼴 값(객관식 보기 풀) — 문서 id → 종류 → 모양 → {값: 등장 조각들}."""
+
+    by_doc: dict[str, dict[str, dict[str, set[str]]]] = field(default_factory=dict)
+
+    def add(self, doc_id: str, kind: str, shape: str, value: str) -> None:
+        self.by_doc.setdefault(doc_id, {}).setdefault(kind, {}).setdefault(shape, set()).add(value)
+
+    def values(self, doc_id: str, kind: str, shape: str) -> list[str]:
+        return sorted(self.by_doc.get(doc_id, {}).get(kind, {}).get(shape, set()))
+
+
+def pool_shape(kind: str, span: str) -> str:
+    return _unit_shape(span) if kind in ("number", "boundary_pair") else kind
+
+
+def build_doc_pool(
+    rows: Iterable[tuple[str, str, str, str]],
+    *,
+    boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
+) -> DocPool:
+    """rows = (doc_id, text, stratum, ...) — 문서마다 후보를 뽑아 풀에 모음."""
+    pool = DocPool()
+    for r in rows:
+        doc_id, text, stratum = r[0], r[1], r[2]
+        for c in extract_candidates(text, boundary_terms=boundary_terms, stratum=stratum):
+            if c.kind == "list":
+                continue
+            v = c.span(text)
+            kind = "number" if c.kind in ("number", "boundary_pair") else c.kind
+            pool.add(doc_id, kind, pool_shape(c.kind, v), v)
+    return pool
+
+
+def distractors(
+    cand: Cand, text: str, doc_id: str, pool: DocPool, *, key: str, n: int = 3
+) -> list[str] | None:
+    """객관식 오답 n 개 — 같은 문서·같은 꼴 값에서 `sha256` 순(코드). 풀이 모자라거나, 값이 정답 문장에 이미 있으면 그 값은 빼고, n 개를 못 채우면 None."""
+    kind = "number" if cand.kind in ("number", "boundary_pair") else cand.kind
+    ans = cand.span(text)
+    sent_n = norm1(cand.sentence(text))
+    ans_n = norm1(ans)
+    ok = [
+        v
+        for v in pool.values(doc_id, kind, pool_shape(cand.kind, ans))
+        if norm1(v) != ans_n and norm1(v) not in sent_n and ans_n not in norm1(v)
+    ]
+    ok = sorted(ok, key=lambda v: (sha_hex(f"{key}:{v}"), v))
+    return ok[:n] if len(ok) >= n else None
+
+
+def assign_slots(
+    chunk_id: str,
+    doc_id: str,
+    text: str,
+    *,
+    stratum: str,
+    forms: Sequence[str],
+    seed: int,
+    max_items: int,
+    pool: DocPool,
+    covered: Sequence[tuple[int, int]] = (),
+    boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
+    reject_in_evidence: bool = True,
+    normalize: bool = True,
+) -> tuple[list[Slot], dict[str, int]]:
+    """조각 하나의 문항 자리(qagen.md §4.1 ②③) — 모델과 무관한 결정적 배정.
+
+    덮음 빼기: `covered`(derive 가 이미 낸 답이 이 글에서 나오는 구간)와 **같은 구간**인 후보는 내지 않고(교차 중복), **겹치는** 후보는 뒤로 미룸(자리가 남을 때만).
+    꼴 순환: 꼴을 sha256("slot:<seed>:<chunk id>:<꼴>") 순으로 늘어놓고 한 바퀴씩 돌며 후보를 하나씩 채움(서로 다른 문장에서).
+    반환 (자리 목록, 센 것{candidates, identical_covered, overlap_covered, eligible})."""
+    cands = extract_candidates(text, boundary_terms=boundary_terms, stratum=stratum)
+    stats = {"candidates": len(cands), "identical_covered": 0, "overlap_covered": 0, "eligible": 0}
+    live: list[tuple[Cand, bool]] = []
+    for c in cands:
+        iv = (c.start, c.end)
+        if any(iv == cv for cv in covered):
+            stats["identical_covered"] += 1
+            continue
+        ov = any(overlaps(iv, cv) for cv in covered)
+        stats["overlap_covered"] += ov
+        live.append((c, ov))
+    order = sorted(forms, key=lambda f: (sha_hex(f"slot:{seed}:{chunk_id}:{f}"), f))  # 꼴 순환 순서
+    chosen: list[Slot] = []
+    used_sent: set[tuple[int, int]] = set()
+    elig_total: set[tuple[int, int, str]] = set()
+
+    def eligible(c: Cand, form: str, sid: str) -> dict[str, Any] | None:
+        if c.kind not in FORM_KINDS[form]:
+            return None
+        span = c.span(text)
+        if form == "truefalse":
+            alt = pick_alt(
+                span,
+                c.kind,
+                f"alt:{seed}:{sid}",
+                chunk_text=text,
+                reject_in_evidence=reject_in_evidence,
+                normalize=normalize,
+            )
+            return None if alt is None else {"alt": alt}
+        if form == "mcq4":
+            d = distractors(c, text, doc_id, pool, key=f"opt:{seed}:{sid}")
+            return None if d is None else {"distractors": d}
+        return {}
+
+    ranked = sorted(
+        live,
+        key=lambda x: (
+            x[1],
+            sha_hex(f"cand:{seed}:{chunk_id}:{x[0].start}-{x[0].end}"),
+            x[0].start,
+        ),
+    )
+    for _round in range(max_items):
+        progressed = False
+        for form in order:
+            if len(chosen) >= max_items:
+                break
+            for c, ov in ranked:
+                sid = f"{chunk_id}@{c.start}-{c.end}"
+                if (c.sent_start, c.sent_end) in used_sent or any(
+                    overlaps((c.start, c.end), (s.start, s.end)) for s in chosen
+                ):
+                    continue
+                info = eligible(c, form, sid)
+                if info is None:
+                    continue
+                tpl = int(sha_hex(f"tmpl:{seed}:{sid}")[:8], 16) % len(TEMPLATES_V1[form])
+                slot = Slot(
+                    chunk_id,
+                    doc_id,
+                    form,
+                    c.kind,
+                    c.start,
+                    c.end,
+                    c.sent_start,
+                    c.sent_end,
+                    tpl,
+                    covered_overlap=ov,
+                )
+                if form == "truefalse":
+                    slot.swap_to = info["alt"]
+                if form == "mcq4":
+                    opts = [c.span(text), *info["distractors"]]
+                    opts.sort(key=lambda v: (sha_hex(f"ord:{seed}:{sid}:{v}"), v))
+                    slot.options = [{"text": v, "key": CIRCLED[i]} for i, v in enumerate(opts)]
+                chosen.append(slot)
+                used_sent.add((c.sent_start, c.sent_end))
+                progressed = True
+                break
+        if not progressed or len(chosen) >= max_items:
+            break
+    for c, _ov in live:
+        for form in forms:
+            if eligible(c, form, f"{chunk_id}@{c.start}-{c.end}") is not None:
+                elig_total.add((c.start, c.end, form))
+    stats["eligible"] = len(elig_total)
+    chosen.sort(key=lambda s: (s.start, s.end))
+    return chosen, stats
+
+
+def balance_truth(slots: list[Slot], seed: int) -> None:
+    """참거짓 균형(QG-04): 한 실행의 참거짓 자리를 sha256("truth:<seed>:<id>") 순으로 늘어놓고 참·거짓을 번갈아 정함(차이 ≤ 1). 거짓의 대체 값이 없으면 참으로."""
+    tf = sorted(
+        [s for s in slots if s.form == "truefalse"],
+        key=lambda s: (sha_hex(f"truth:{seed}:{s.id}"), s.id),
+    )
+    for i, s in enumerate(tf):
+        s.truth = i % 2 == 0
+        if s.truth:
+            s.swap_to = None
+
+
+# ───────────────────────────── 질문·정답 검사(순수) ─────────────────────────────
+
+
+def has_context_phrase(q: str, phrases: Iterable[str] = CONTEXT_PHRASES_V1) -> str | None:
+    qn = unicodedata.normalize("NFC", q)
+    return next((p for p in phrases if p in qn), None)
+
+
+def metadata_question(q: str) -> str | None:
+    for p in METADATA_PATTERNS_V1:
+        m = re.search(p, q)
+        if m:
+            return m.group(0)
+    return None
+
+
+#: 조사 — 정답 구절 바로 뒤에 이것이 붙으면 같은 낱말(「경찰관은」), 다른 글자가 붙으면 더 긴 낱말(「경찰관서」)로 본다
+_PARTICLES = (
+    "에서",
+    "에게",
+    "으로",
+    "이라고",
+    "이라",
+    "이란",
+    "이며",
+    "이다",
+    "입니다",
+    "까지",
+    "부터",
+    "보다",
+    "라고",
+    "이나",
+    "은",
+    "는",
+    "이",
+    "가",
+    "을",
+    "를",
+    "의",
+    "에",
+    "로",
+    "와",
+    "과",
+    "도",
+    "만",
+    "란",
+    "라",
+    "며",
+    "나",
+    "인",
+)
+_WORDCH = re.compile(r"[가-힣A-Za-z0-9]")
+_PARTICLE_RE = re.compile("^(?:" + "|".join(_PARTICLES) + ")(?![가-힣])")
+
+
+def answer_in_question(span: str, q: str, *, min_len: int = 2) -> bool:
+    """정답 구절이 질문에 드러나 있나(`qg.answer_not_in_question`) — 공백·부호를 무시하고 찾되, 더 긴 낱말의 일부(「경찰관서」 속 「경찰관」, 「16시간」 속 「6시간」)는 드러난 것으로 보지 않음.
+    뒤에 조사가 붙은 것(「경찰관은」)은 드러난 것. 한 글자 정답은 우연 일치가 많아 보지 않음."""
+    a = norm1(span)
+    if len(a) < min_len:
+        return False
+    qn = unicodedata.normalize("NFC", q)
+    kept: list[str] = []
+    idx: list[int] = []
+    for i, c in enumerate(qn):
+        if c.isspace() or unicodedata.category(c).startswith("P"):
+            continue
+        for ch in c.casefold():
+            kept.append(ch)
+            idx.append(i)
+    flat = "".join(kept)
+    i = flat.find(a)
+    while i >= 0:
+        s0, e0 = idx[i], idx[i + len(a) - 1] + 1
+        prev_ok = s0 == 0 or not _WORDCH.match(qn[s0 - 1]) or qn[s0 - 1].isspace()
+        nxt = qn[e0:]
+        next_ok = not nxt or not _WORDCH.match(nxt[0]) or bool(_PARTICLE_RE.match(nxt))
+        if prev_ok and next_ok:
+            return True
+        i = flat.find(a, i + 1)
+    return False
+
+
+def _bigrams(s: str) -> set[str]:
+    n = norm1(s)
+    return {n[i : i + 2] for i in range(len(n) - 1)} or ({n} if n else set())
+
+
+def overlap_with_evidence(question: str, sentence: str) -> float | None:
+    """질문의 글자 2-그램 가운데 근거 문장에 있는 몫(measure — 판 1 그대로, 버리지 않음). 질문이 비면 None."""
+    qb = _bigrams(question)
+    if not qb:
+        return None
+    return round(len(qb & _bigrams(sentence)) / len(qb), 4)
+
+
+def question_fact_problems(
+    question: str,
+    sentence: str,
+    *,
+    boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
+    enabled: Iterable[str] = ("numbers", "polarity", "boundary_pairs"),
+) -> list[tuple[str, str]]:
+    """질문이 근거 문장의 조건을 바꾸지 않음(`qg.fact_preserve` — numnorm-1 값 다중집합 사용). 질문은 정답 자리를 비우므로 「같음」이 아니라 「더하지 않음」을 본다:
+    ① 질문의 수치가 근거 문장에 모두 있음 ② 질문의 「수치 + 경계어」 짝이 근거 문장에 있음 ③ 부정 표지 수가 근거 문장보다 늘지 않음.
+    반환 = [(검사 이름, 이유)]."""
+    on = set(enabled)
+    out: list[tuple[str, str]] = []
+    if "numbers" in on:
+        qa, sa = FC.value_counter(question), FC.value_counter(sentence)
+        extra = FC.counter_diff(qa, sa)
+        if extra:
+            out.append(("numbers", f"질문에만 있는 값 {extra}"))
+    if "boundary_pairs" in on:
+        qb = FC.boundary_pairs(question, boundary_terms)
+        sb = FC.boundary_pairs(sentence, boundary_terms)
+        extra_b = {f"{k[0]}+{k[1]}": n - sb.get(k, 0) for k, n in qb.items() if n > sb.get(k, 0)}
+        if extra_b:
+            out.append(("boundary_pairs", f"질문에만 있는 짝 {extra_b}"))
+    if "polarity" in on and FC.negation_count(question) > FC.negation_count(sentence):
+        out.append(("polarity", "질문에 근거 문장에 없는 부정이 더해짐"))
+    return out
+
+
+def statement_fact_problems(
+    statement: str,
+    sentence: str,
+    *,
+    boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
+    enabled: Iterable[str] = ("numbers", "polarity", "boundary_pairs", "modality", "proviso"),
+) -> list[tuple[str, str]]:
+    """참 진술은 근거 문장의 뜻을 옮긴 글 — 질문 검사에 더해 ① 양태(의무·허용·금지)가 근거 문장에 있는 것뿐 ② 근거 문장에 없는 단서(「다만」)를 만들지 않음.
+    근거 문장의 일부만 옮겨도 되므로(정답 구절만 한 번 들어가면 됨) 「같음」이 아니라 「더하지 않음」을 본다. 뜻의 완전 일치는 판정 에이전트와 사람 감사의 몫."""
+    out = question_fact_problems(
+        statement, sentence, boundary_terms=boundary_terms, enabled=enabled
+    )
+    on = set(enabled)
+    if "modality" in on and not FC.modality_classes(statement) <= FC.modality_classes(sentence):
+        out.append(("modality", "진술에 근거 문장에 없는 양태(의무·허용·금지)가 있음"))
+    if (
+        "proviso" in on
+        and re.search(r"다만|단서", statement)
+        and not re.search(r"다만|단서", sentence)
+    ):
+        out.append(("proviso", "근거 문장에 없는 단서가 생김"))
+    return out
+
+
+_SIMPLIFIED = "几条对会个们这么没还说给让从过来样儿门国学实发权证关应长时间问题当于无见东车马鸟鱼龙书画爱经济导师"
+_SIMP = re.compile("[" + _SIMPLIFIED + "]")
+_BYEONGGI = re.compile(r"[가-힣]\s*\(\s*[一-鿿]+\s*\)")
+
+
+def language_purity(text: str) -> str | None:
+    """v1 사고(간체자 0.6% — 「제几条」): 간체자나 U+FFFD 가 섞였으면 이유 글. 한글(漢字) 병기는 정상이라 뺌(qaval.language_purity 와 같은 규칙)."""
+    if "�" in text:
+        return "글자가 깨짐(U+FFFD)"
+    m = _SIMP.search(_BYEONGGI.sub("", text))
+    return f"간체자 '{m.group(0)}' 가 섞임" if m else None
+
+
+def eval_hit(text: str, keys: set[str], *, min_len: int = 12) -> str | None:
+    """출력 쪽 「같음」(생성 공통 §G7.3) — 글·줄·문장 하나가 차단목록 파생 층 열쇠(norm-1)와 같으면 그 열쇠. pbench·mix 의 norm-1 사본 규칙."""
+    if not keys:
+        return None
+    pieces = [text, *text.split("\n")]
+    for ln in list(pieces):
+        pieces += [x for x in re.split(r"(?<=[.!?。])\s+", ln) if x]
+    for x in pieces:
+        n = norm1(x)
+        if len(n) >= min_len:
+            h = "sha256:" + hashlib.sha256(n.encode()).hexdigest()
+            if h in keys:
+                return h
+    return None
+
+
+def shingles(s: str, n: int = 8) -> set[str]:
+    f = norm1(s)
+    return {f[i : i + n] for i in range(max(0, len(f) - n + 1))} or ({f} if f else set())
+
+
+def jaccard(a: set[str], b: set[str]) -> float:
+    u = len(a | b)
+    return 0.0 if u == 0 else len(a & b) / u
+
+
+#: 근접 중복 문턱(v1 qaval.near_duplicates 와 같은 8-그램 자카드 0.8 — 계약 상수)
+DEDUP_JACCARD = 0.8
+#: 왕복 답이 코드 정답을 품을 때 허용하는 덧붙임 글자 수(계약 상수 — 파일럿 분포로 다음 판 조정)
+ROUNDTRIP_EXTRA_CHARS = 20
+
+
+# ───────────────────────────── 왕복 답 대조 ─────────────────────────────
+
+
+def _answer_norm(s: str) -> str:
+    return norm1(re.sub(r"^\s*(?:[①-⑳]|\(?\d{1,2}[.)]|[가-하][.)])\s*", "", s.strip()))
+
+
+def roundtrip_match(
+    form: str, got: str, expected: str, *, options: Sequence[Mapping[str, str]] = ()
+) -> bool:
+    """왕복 답이 코드 정답과 맞는지(계약 상수 — 정규화 `norm1` 뒤 같음, 구절 꼴은 포함 관계 허용).
+
+    span·value·mcq 꼴: 같거나, 한쪽이 다른 쪽에 들어 있고 짧은 쪽이 긴 쪽의 60% 이상(「6시간」 ↔ 「6시간으로 한다」). 참거짓: 「참」·「거짓」 일치.
+    객관식: 정답 보기의 글 또는 번호표(①~④). 목록: 항목 수가 같고 항목마다 정규화 글이 서로 들어 있음."""
+    g, e = _answer_norm(got), _answer_norm(expected)
+    if form == "truefalse":
+        return g.rstrip("다.") == e.rstrip("다.") and bool(g)
+    if form == "mcq4":
+        key = next((o["key"] for o in options if norm1(o["text"]) == e), None)
+        if key and norm1(got).startswith(norm1(key)) and len(norm1(got)) <= len(norm1(key)) + 2:
+            return True
+    if form == "list_question":
+        gi = [_answer_norm(x) for x in re.split(r"\n+", got.strip()) if x.strip()]
+        ei = [_answer_norm(x) for x in re.split(r"\n+", expected.strip()) if x.strip()]
+        return len(gi) == len(ei) and all(
+            a and b and (a in b or b in a) for a, b in zip(gi, ei, strict=True)
+        )
+    if not g or not e:
+        return False
+    if g == e:
+        return True
+    if (
+        e in g
+    ):  # 모델이 정답에 말을 덧붙임(「6시간으로 한다」) — 덧붙임이 20자 안일 때만(길게 늘어놓은 답에 우연히 든 경우는 불일치)
+        return len(g) - len(e) <= ROUNDTRIP_EXTRA_CHARS
+    return g in e and len(g) >= 2 and len(g) >= 0.6 * len(e)
+
+
+# ───────────────────────────── BM25 역검색 ─────────────────────────────
+
+
+def _tokens(s: str) -> list[str]:
+    n = norm1(s)
+    toks = [n[i : i + 2] for i in range(len(n) - 1)]
+    return toks or ([n] if n else [])
+
+
+class Bm25:
+    """문장 단위 Okapi BM25(k1 = 1.5, b = 0.75, 글자 2-그램 — 한국어 형태소 없이). 순위 = 점수 내림차순·색인 번호 오름차순의 1 부터."""
+
+    def __init__(self, docs: Sequence[tuple[Any, str]], k1: float = 1.5, b: float = 0.75) -> None:
+        self.keys = [k for k, _ in docs]
+        self._pos = {k: i for i, k in enumerate(self.keys)}
+        self.k1, self.b = k1, b
+        self.tf: list[Counter[str]] = [Counter(_tokens(t)) for _, t in docs]
+        self.len = [sum(c.values()) for c in self.tf]
+        self.avg = (sum(self.len) / len(self.len)) if self.len else 0.0
+        self.inv: dict[str, list[int]] = defaultdict(list)
+        for i, c in enumerate(self.tf):
+            for t in c:
+                self.inv[t].append(i)
+        self.n = len(docs)
+
+    def scores(self, query: str) -> dict[int, float]:
+        out: dict[int, float] = defaultdict(float)
+        for t in set(_tokens(query)):
+            plist = self.inv.get(t)
+            if not plist:
+                continue
+            idf = math.log(1 + (self.n - len(plist) + 0.5) / (len(plist) + 0.5))
+            for i in plist:
+                f = self.tf[i][t]
+                den = f + self.k1 * (1 - self.b + self.b * self.len[i] / (self.avg or 1.0))
+                out[i] += idf * f * (self.k1 + 1) / den
+        return out
+
+    def rank_of(self, query: str, key: Any) -> int | None:
+        """key 문장의 순위(1 부터). 색인에 없으면 None. 점수 0(질문과 겹침 없음)이면 점수 있는 문장 수 + 1."""
+        idx = self._pos.get(key)
+        if idx is None:
+            return None
+        sc = self.scores(query)
+        mine = sc.get(idx, 0.0)
+        if mine <= 0:
+            return len(sc) + 1
+        ahead = sum(1 for i, v in sc.items() if v > mine or (v == mine and i < idx))
+        return ahead + 1
+
+
+def build_bm25(chunks: Iterable[tuple[str, str]]) -> Bm25:
+    """chunks = (조각 id, 글) — 모든 조각의 문장을 한 색인에(키 = (조각 id, 문장 시작, 문장 끝))."""
+    docs: list[tuple[Any, str]] = []
+    for cid, text in chunks:
+        for s, e in sentence_spans(text):
+            if e - s >= 8:
+                docs.append(((cid, s, e), text[s:e]))
+    docs.sort(key=lambda x: x[0])
+    return Bm25(docs)
+
+
+# ───────────────────────────── 정답·문항 검증 ─────────────────────────────
+
+
+def verify_answer(
+    text: str,
+    start: int,
+    end: int,
+    span: str,
+    sent_start: int,
+    sent_end: int,
+    sentence: str,
+    *,
+    kind: str | None = None,
+) -> list[str]:
+    """`qg.span_recompute` 의 알맹이 — 정답 구절·문장이 조각 글 좌표에 그대로이고 문장이 구절을 품음. 문제 글 목록."""
+    probs: list[str] = []
+    if not (0 <= start < end <= len(text)) or text[start:end] != span:
+        probs.append("정답 구절이 조각 글의 그 좌표에 그대로 있지 않음")
+    if not (0 <= sent_start < sent_end <= len(text)) or text[sent_start:sent_end] != sentence:
+        probs.append("정답 문장이 조각 글의 그 좌표에 그대로 있지 않음")
+    if not (sent_start <= start and end <= sent_end):
+        probs.append("정답 문장이 정답 구절을 품지 않음")
+    lim = LIST_ANSWER_MAX_CHARS if kind == "list" else ANSWER_MAX_CHARS
+    if len(span) > lim:
+        probs.append(f"정답 구절이 {lim} 자를 넘음({len(span)})")
+    return probs
+
+
+def verify_options(
+    options: Sequence[Mapping[str, str]], span: str, chunk_text: str, sentence: str
+) -> list[str]:
+    """객관식 보기 — 4 개·서로 다름·정답 하나·오답이 정답 문장에 없음·번호표 ①~④ 순서."""
+    probs: list[str] = []
+    if len(options) != 4:
+        return [f"보기가 {len(options)} 개(4 개여야 함)"]
+    texts = [norm1(o["text"]) for o in options]
+    if len(set(texts)) != 4:
+        probs.append("보기에 같은 글이 있음")
+    if [o["key"] for o in options] != list(CIRCLED):
+        probs.append("번호표가 ①②③④ 순서가 아님")
+    if sum(1 for t in texts if t == norm1(span)) != 1:
+        probs.append("정답 보기가 정확히 하나가 아님")
+    sn = norm1(sentence)
+    for o in options:
+        if norm1(o["text"]) != norm1(span) and norm1(o["text"]) in sn:
+            probs.append(f"오답 보기 {o['text']!r} 가 정답 문장에 있음")
+    return probs
+
+
+def verify_item(
+    text: str,
+    *,
+    start: int,
+    end: int,
+    span: str,
+    sent_start: int,
+    sent_end: int,
+    sentence: str,
+    form: str,
+    kind: str | None = None,
+    options: Sequence[Mapping[str, str]] = (),
+    truth: bool | None = None,
+    swap: Mapping[str, str] | None = None,
+    statement: str | None = None,
+    reject_in_evidence: bool = True,
+) -> list[str]:
+    """한 문항의 코드 몫 전부를 처음부터 다시 검증(`qg.span_recompute` — 생성 공통 §G1 `verify_item`)."""
+    probs = verify_answer(text, start, end, span, sent_start, sent_end, sentence, kind=kind)
+    if form == "mcq4":
+        probs += verify_options(options, span, text, sentence)
+    if form == "truefalse":
+        if truth is None:
+            probs.append("참거짓 문항에 truth 가 없음")
+        elif truth and swap:
+            probs.append("참 진술에 값 바꿈 기록이 있음")
+        elif truth is False:
+            if not swap or swap.get("from") != span or not swap.get("to"):
+                probs.append("거짓 진술의 swap.from 이 정답 구절이 아니거나 swap.to 가 없음")
+            else:
+                if swap["to"] == span:
+                    probs.append("바꾼 값이 원래 값과 같음")
+                if reject_in_evidence and norm1(swap["to"]) in norm1(text):
+                    probs.append("바꾼 값이 근거(조각 글)에 이미 있음")
+                if statement is not None and span not in statement:
+                    probs.append("참 진술에 정답 구절이 없음")
+    return probs
