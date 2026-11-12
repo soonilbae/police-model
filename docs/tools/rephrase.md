@@ -93,6 +93,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `scope` | enum `pilot`·`all` | config 배선 키(`synth.generation.pilot.scope_value` 등 — 리터럴 자리가 없어서) | 파일럿 = 입력 표본 조각 전부, 대량 = 원천 조각 전부 |
 | `harness` | enum `agent`·`single_call` | config `synth.generation.harness` | 생성 칸 꼴(판정 칸은 언제나 에이전트) |
 | `agent_max_model_calls` · `judge_max_model_calls` | int 1~10 \| null | config `synth.generation.*` | Q2-162 — null 이면 precheck `params.decided` 거부 |
+| `judge_max_tokens` | int 256~32768 \| null | (배선 없음 — 사람이 필요할 때만 config 에 연결) | 2차 판정·망침 표본 칸(C2)의 요청 `max_tokens` — null 이면 계약 상수 2048(정체성·열쇠 옛 바이트 그대로), 값을 주면 요청·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사 그대로) |
 | `self_check_tool` | bool \| null | config `synth.generation.self_check_tool` | Q2-162 |
 | `http_retries` · `abort_after_consecutive_failures` | int | config `synth.generation.*` | 생성 공통 §G5.4 |
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
