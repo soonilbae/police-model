@@ -725,6 +725,8 @@
 | `rephrase.speech_levels.examinee` | `"handa"` |
 | `rephrase.speech_levels.officer` | `"handa"` |
 | `rephrase.styles` | `["explanatory","plain_language","structured_summary"]` |
+| `rephrase.styles_by_stratum.kci` | `["explanatory","plain_language"]` |
+| `rephrase.styles_by_stratum.manual` | `["explanatory","plain_language"]` |
 | `rephrase.variants_per_chunk` | `1` |
 | `replay.aihub121_council_max_share` | `0.5` |
 | `replay.augmentation_types_allowed` | `["None"]` |
