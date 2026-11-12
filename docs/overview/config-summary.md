@@ -647,10 +647,15 @@
 | `holdout.eval_overlap_min_chars` | `45` |
 | `holdout.external_benchmarks` | `["KBL","KCL","KMMLU-Redux","KMMLU-Pro","koifeval","kosimpleqa","KoBBQ"]` |
 | `holdout.external_benchmarks_required` | `["KMMLU-Redux","koifeval","kosimpleqa","KBL","KCL"]` |
+| `holdout.final_aux_gate_ids_sha256` | `"9008c0a7140e7c5fcb25dd0be43205403eb92d0cd117355eacda4d84f5ded8b9"` |
+| `holdout.final_full_run_approval` | `null` |
+| `holdout.final_gen_full_run_approval` | `null` |
 | `holdout.final_heldout_sources` | `["polqa_v1_heldout"]` |
+| `holdout.giant_component_max_share` | `null` |
 | `holdout.human_time_budget_person_days` | `3` |
 | `holdout.kci_holdout_year` | `2026` |
 | `holdout.min_items_per_task` | `1000` |
+| `holdout.near_dup` | `null` |
 | `holdout.polqa_split.gate` | `1000` |
 | `holdout.polqa_split.reserve` | `420` |
 | `holdout.polqa_split.tune` | `300` |
@@ -664,6 +669,7 @@
 | `holdout.qa_reserve.aihub_mrc016.target_items` | `1200` |
 | `holdout.recent_precedent_after` | `"2025-07"` |
 | `holdout.regroup_unit` | `["doc_id","case_key","context_hash","question_near_dup"]` |
+| `holdout.scored_tasks_tier` | `"main"` |
 | `holdout.source_doc_policy` | `"keep_in_cpt"` |
 | `holdout.statute_qa_sampling.per_statute` | `1` |
 | `holdout.statute_qa_sampling.police_ministries` | `["경찰청"]` |

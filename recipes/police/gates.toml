@@ -274,32 +274,34 @@ status = "active"
 basis = "D2-0391, ckpt.md §13.4"
 summary = "학습 후보 관문 ①~⑥ 모두 통과(기준 미정은 판단 불가)"
 
-# ── 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20.15) — ★ 초안, 주석만 ──────────────────────
-#   단계 holdout_v01 이 레시피에서 주석이라(구현 대기) 실제 표로 두지 않음. 구현 회차가 measure 이름을 확정하고 주석을 풀어 pending_tool → active.
-#   봉인 승인은 이 게이트의 자동 승격이 아니라 사람의 pmodel decide 승인(D2-0447 — 근거 수치는 기계 검사). 그래서 아래 셋은 모두 advisory(blocking = false).
-# [gates."holdout_v01.giant_component"]
-# stage = "holdout_v01"
-# role = "id_registry"
-# measure = "pbench.giant_component"           # max_share 칸
-# op = "<="
-# threshold_ref = "holdout.giant_component_max_share"   # 사람 값 Q2-097(실측 표 뒤)
-# blocking = false
-# frozen = false
-# status = "pending_tool"
-# basis = "D2-0101, D2-0447, Q2-097"
-# summary = "한 묶음이 한 과제 문항의 기준 몫을 넘지 않음(넘으면 사후 검사도 실패)"
-#
-# [gates."holdout_v01.unhandled_train_hits"]
-# stage = "holdout_v01"
-# role = "contam"
-# measure = "pbench.contam"                    # 처리 안 된 학습 쪽 적중 봉인 문항 수 — 칸 이름은 구현 회차
-# op = "<="
-# threshold = 0                                # 구조 규칙(0 건) — Q2-167 ② 결정 뒤 확정
-# structural = true
-# blocking = false
-# frozen = false
-# status = "pending_tool"
-# basis = "D2-0446 ②, Q2-167"
-# summary = "봉인 문항의 문제·정답이 학습 자료에 그대로 남지 않음"
-#
+# ── 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20.15, 배선 D2-0452) ─────────────────────────
+#   단계 holdout_v01 이 레시피에 있고 measure 이름 둘이 도구 [measures] 에 있어(폐포 ① 통과) 표로 둠 — 그러나 **pending_tool 로 둠**: gate_eval 은 measures 의 그 이름 값이 **수**이기를 요구하는데
+#   S1 이 내는 두 값은 표(pbench.giant_component = {max_share, task, n} · pbench.contam = {train_hit_items{묶음: n}, kmmlu_hits, dev_conflicts})라 지금 active 로 올리면 「모양 오류(도구 결함)」로 판정됨.
+#   active 로 올리는 조건(도구 회차 안건 — 이 회차는 도구를 고치지 않음): pbench 가 수 하나짜리 measure 이름을 더함(예: giant_component 의 max_share 만 · 처리 안 된 학습 쪽 적중 봉인 문항 수) — 그때 measure 칸만 바꿔 active.
+#   봉인 승인은 이 게이트의 자동 승격이 아니라 사람의 pmodel decide 승인(D2-0447 — 근거 수치는 기계 검사). 그래서 아래 둘은 advisory(blocking = false).
+[gates."holdout_v01.giant_component"]
+stage = "holdout_v01"
+role = "id_registry"
+measure = "pbench.giant_component"           # {max_share, task, n} — max_share 칸을 수 하나짜리 이름으로 내는 도구 회차 뒤 그 이름으로 바꿔 active
+op = "<="
+threshold_ref = "holdout.giant_component_max_share"   # 사람 값 Q2-097(실측 표 뒤 — 지금 null)
+blocking = false
+frozen = false
+status = "pending_tool"
+basis = "D2-0101, D2-0447, Q2-097"
+summary = "한 묶음이 한 과제 문항의 기준 몫을 넘지 않음(넘으면 사후 검사도 실패)"
+
+[gates."holdout_v01.unhandled_train_hits"]
+stage = "holdout_v01"
+role = "contam"
+measure = "pbench.contam"                    # {train_hit_items{묶음: n}, kmmlu_hits, dev_conflicts} — 처리 안 된 학습 쪽 적중 봉인 문항 수를 수 하나로 내는 이름은 도구 회차가 정함
+op = "<="
+threshold = 0                                # 구조 규칙(0 건) — 사람 결정 D2-0449 ④(Q2-167 ② 닫힘): 문제와 정답이 그대로 든 학습 문서는 학습에서 뺌
+structural = true
+blocking = false
+frozen = false
+status = "pending_tool"
+basis = "D2-0446 ②, D2-0449 ④"
+summary = "봉인 문항의 문제·정답이 학습 자료에 그대로 남지 않음"
+
 # [gates."holdout_v01.kmmlu_hits"]                # 기준 없음 — 수를 화면에 보이기만(Q2-167 ①). 구현 회차가 「기준 없는 보고 게이트」 모양이 spine §5.6 에 맞는지 확인, 안 맞으면 measure 로만
