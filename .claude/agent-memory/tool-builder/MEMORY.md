@@ -49,3 +49,4 @@
 - [project-fluency-fc3.md](project-fluency-fc3.md) — rp.fluency 회차: 워크트리 기준≠주 트리 미커밋 변경(기준 사본 커밋)·채택 산출로 오탐 재기·harness 명령 거부 회피
 - [project-qagen-v23-tuning.md](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(조각난 정답)·인용 따옴표·Solar 병렬 도구/거짓 라벨 판정; 하네스 명령 제약
 - [project-pbench-final-s1.md](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 content_id 를 바꿔 옛 시험 8곳 깨짐·공유 사본 못 고침·types 없는 타입은 tool.toml 주석·워크트리 시험 py.sh
+- [project-gen-v25-cross-judge.md](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새 C1 리플레이 수치/방법·하네스 명령 제약·ruff _vendor 재사고

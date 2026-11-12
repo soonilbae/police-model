@@ -350,9 +350,8 @@ def test_think_leak_does_not_count_parallel_tool_call_arguments_but_still_catche
     args = ["서남지구전투경찰대설치법은 언제 폐지되었습니까?"] * 4
     text = "서남지구전투경찰대설치법은 언제 폐지되었습니까?"
     raws = [_raw(args, 170)]
-    assert G.think_leak(raws, text) is not None, (
-        "공용 규칙은 병렬 도구 호출 턴을 샘으로 셈(파일럿 Solar 결함)"
-    )
+    # 판 2.5 — qagen 에 있던 도구 호출 인지 비율이 공용 규칙으로 올라감: 공용 규칙도 병렬 도구 호출 턴을 샘으로 세지 않는다(옛 이름은 같은 함수를 부름)
+    assert G.think_leak(raws, text) is None
     assert U.think_leak_tool_aware(raws, text) is None
     # 음성 대조 — 숨은 생각 토큰(도구 인수·본문으로 설명 안 됨)은 여전히 샘
     assert U.think_leak_tool_aware([_raw(args[:1], 900)], text)
@@ -428,8 +427,8 @@ def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
         ("qg-base", 2),
         ("qg-form-span-question", 2),
         ("qg-form-truefalse", 2),
-        ("qj-base", 4),
-        ("qj-form-truefalse", 2),
+        ("qj-base", 5),
+        ("qj-form-truefalse", 3),
     ],
 )
 def test_skill_versions_bumped_and_consistent_with_checks(name, version):

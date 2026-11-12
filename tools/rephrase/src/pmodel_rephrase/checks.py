@@ -217,20 +217,39 @@ def validate(raw: dict[str, Any], command: str) -> tuple[RephraseParams | None, 
 
 
 def endpoint_findings(p: RephraseParams) -> list[F.Finding]:
-    """0번 검사 중 호출 없는 몫(생성 공통 §G15.4) — declared·key_present·reachable·model_matches. fake 엔진은 해당 없음."""
+    """0번 검사 중 호출 없는 몫(생성 공통 §G15.4) — declared·key_present·reachable·model_matches. fake 엔진은 해당 없음.
+    교차 판정(판 2.5)이면 판정 모델의 끝점(env PMODEL_PAIRED_ENDPOINT)에도 같은 검사를 하고 항목 이름만 `endpoint.paired_*` 로 가른다 — 끝점 표가 없거나
+    서빙 모델이 표와 다르면 시작 전에 막는다(2차 판정 칸이 한참 뒤에 죽지 않게)."""
     if engine_kind(p) != "openai_http":
         return []
+    f = _endpoint_one()
+    pc = None
+    try:
+        pc = G.paired_choice(
+            p.model.name if p.model else None, p.paired_models, p.paired_model_specs
+        )
+    except G.GenError as e:
+        f.append(F.Finding(e.item, e.error, e.message))
+    if pc is not None:
+        f += _endpoint_one(G.PAIRED_ENDPOINT_ENV, judge=pc[0])
+    return f
+
+
+def _endpoint_one(var: str = G.ENDPOINT_ENV, *, judge: str | None = None) -> list[F.Finding]:
+    """끝점 하나의 호출 없는 몫 + /v1/models 대조. judge 가 있으면 교차 판정 모델(이름)의 끝점."""
+    who = f"교차 판정 모델({judge}) " if judge else ""
+    pre = "paired_" if judge else ""
     f: list[F.Finding] = []
     try:
-        info = G.endpoint_from_env()
+        info = G.endpoint_from_env(var=var)
     except G.GenError as e:
         return [F.Finding(e.item, e.error, e.message)]
     if not info.key:
         f.append(
             F.Finding(
-                "endpoint.key_present",
+                f"endpoint.{pre}key_present",
                 "endpoint_key_missing",
-                f"인증 키 변수 {info.key_env} 이 비어 있습니다 — 저장소 밖 인증 파일(pmodel.toml 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다",
+                f"{who}인증 키 변수 {info.key_env} 이 비어 있습니다 — 저장소 밖 인증 파일(pmodel.toml 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다",
             )
         )
         return f
@@ -240,17 +259,17 @@ def endpoint_findings(p: RephraseParams) -> list[F.Finding]:
     except G.AuthFailure:
         return [
             F.Finding(
-                "endpoint.reachable",
+                f"endpoint.{pre}reachable",
                 "endpoint_auth_failed",
-                "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령",
+                f"{who}끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령",
             )
         ]
     except Exception as e:  # noqa: BLE001 — 연결 실패 종류가 많음
         return [
             F.Finding(
-                "endpoint.reachable",
+                f"endpoint.{pre}reachable",
                 "endpoint_unavailable",
-                f"끝점에 닿지 못했습니다({type(e).__name__}) — 서버가 떠 있는지 확인한 뒤 같은 명령",
+                f"{who}끝점에 닿지 못했습니다({type(e).__name__}) — 서버가 떠 있는지 확인한 뒤 같은 명령",
             )
         ]
     row = (models.get("data") or [{}])[0]
@@ -259,9 +278,9 @@ def endpoint_findings(p: RephraseParams) -> list[F.Finding]:
     ):
         f.append(
             F.Finding(
-                "endpoint.model_matches",
+                f"endpoint.{pre}model_matches",
                 "endpoint_model_mismatch",
-                f"끝점이 서빙하는 모델({row.get('id')!r}, max_model_len {row.get('max_model_len')})이 끝점 표의 model·max_len({info.model!r}, {info.max_len})과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인",
+                f"{who}끝점이 서빙하는 모델({row.get('id')!r}, max_model_len {row.get('max_model_len')})이 끝점 표의 model·max_len({info.model!r}, {info.max_len})과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인",
             )
         )
     return f
@@ -693,13 +712,21 @@ def post_units(
                 )
                 break
     served, name = uj["model"]["served_model"], uj["model"]["name"]
+    # 교차 판정(판 2.5): 단위 장부 머리에 judge_model 이 있으면 호출 기록에 두 모델이 나옴 — 열쇠는 호출의 모델로 다시 셈하고, 칸별 경로(생성 칸 = 생성 모델, 판정·왕복·
+    # 판정 망침 표본 칸 = 판정 모델)를 확인한다. 없으면 옛 규칙 그대로(한 run = 한 모델).
+    jm = uj.get("judge_model")
+    models = {served: name}
+    if jm:
+        models[jm["served_model"]] = jm["name"]
     order = {c: i for i, c in enumerate(G.CELLS)}
     prev = None
     for c in calls:
         if not set(c) >= CALL_KEYS or c["cell"] not in order:
             f.append(_f("calls.fields", f"호출 기록 키·cell 어긋남: {sorted(CALL_KEYS - set(c))}"))
             break
-        if G.call_key(served, name, c["request"]) != c["call_key"]:
+        rm = c["request"]["model"]
+        sv = rm if rm in models else served
+        if G.call_key(sv, models.get(sv, name), c["request"]) != c["call_key"]:
             f.append(
                 _f(
                     "calls.fields",
@@ -707,14 +734,25 @@ def post_units(
                 )
             )
             break
-        if c["request"]["model"] != served:
+        if rm not in models:
             f.append(
                 _f(
                     "calls.single_model",
-                    f"호출의 모델 {c['request']['model']!r} ≠ 서빙 모델 {served!r}",
+                    f"호출의 모델 {rm!r} ≠ 서빙 모델 {served!r}"
+                    + (f"·판정 모델 {jm['served_model']!r}" if jm else ""),
                 )
             )
             break
+        if jm and (c["cell"] != "probe" or c["unit_id"] is not None):
+            judged = c["cell"] in ("judge", "roundtrip", "probe")
+            if rm != (jm["served_model"] if judged else served):
+                f.append(
+                    _f(
+                        "calls.paired_routing",
+                        f"{c['cell']} 칸 호출이 {'판정' if judged else '생성'} 모델이 아닌 {rm!r} 로 갔습니다(교차 판정은 판정 칸 전부가 판정 모델)",
+                    )
+                )
+                break
         cur = (str(c["unit_id"] or ""), c["attempt"], order[c["cell"]], c["turn"], c["call_key"])
         if prev is not None and cur < prev:
             f.append(_f("calls.fields", "호출 기록이 (unit_id, attempt, cell, turn) 순이 아닙니다"))

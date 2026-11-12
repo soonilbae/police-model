@@ -33,7 +33,7 @@ FINAL_RT = "RoundtripOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-3", "qx-3", "qj-2"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-3", "qx-3", "qj-3"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 Q_SCHEMA = {
@@ -72,6 +72,19 @@ RT_SCHEMA = {
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
+        # 판 2.5 — 고정 점검 목록을 verdict 앞에서 항목마다 채우게 함(생각을 끈 모델도 판정 전에 원문에 대 보는 칸이 생김). 한 항목이라도 ok=false 면 fail(check_judge)
+        "checklist": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "enum": list(G.QJ_CHECKLIST_V1)},
+                    "ok": {"type": "boolean"},
+                },
+                "required": ["item", "ok"],
+                "additionalProperties": False,
+            },
+        },
         "verdict": {"type": "string", "enum": ["pass", "fail"]},
         "reasons": {"type": "array", "items": {"type": "string", "enum": list(G.QJ_REASONS_V1)}},
         "quotes": {
@@ -84,7 +97,7 @@ JUDGE_SCHEMA = {
             },
         },
     },
-    "required": ["verdict", "reasons", "quotes"],
+    "required": ["checklist", "verdict", "reasons", "quotes"],
     "additionalProperties": False,
 }
 QG_IDS = (
@@ -436,6 +449,10 @@ class RunEnv:
     max_len: int
     skills_dir: Path = SKILLS_DIR
     _skills: dict[str, G.Skill] = field(default_factory=dict)
+    #: 교차 판정(판 2.5) — paired_models 가 이 run 의 모델을 가리키면 2차 판정·왕복·망침 표본 칸의 호출 장부(판정 모델 끝점)·그 모델의 등록부 항목·이름. 없으면(None) 같은 모델이 판정(옛 동작)
+    judge_ledger: G.CallLedger | None = None
+    judge_spec: Any = None
+    judge_name: str | None = None
 
     def skill(self, name: str) -> G.Skill:
         if name not in self._skills:
@@ -450,7 +467,42 @@ class RunEnv:
     @property
     def extra_body(self) -> dict[str, Any]:
         assert self.p.model is not None
-        return {"chat_template_kwargs": dict(self.p.model.chat_template_kwargs)}
+        return self.p.model.extra_body()
+
+    @property
+    def separate_channel(self) -> bool:
+        assert self.p.model is not None
+        return self.p.model.separate_channel
+
+    # ── 교차 판정 — 판정 칸(판정·왕복·망침 표본)은 이 셋을 씀. 교차가 아니면 생성 모델 것과 같음
+    @property
+    def paired(self) -> bool:
+        return self.judge_ledger is not None
+
+    @property
+    def jledger(self) -> G.CallLedger:
+        return self.judge_ledger or self.ledger
+
+    @property
+    def judge_extra_body(self) -> dict[str, Any]:
+        return self.judge_spec.extra_body() if self.paired else self.extra_body
+
+    @property
+    def judge_separate_channel(self) -> bool:
+        return self.judge_spec.separate_channel if self.paired else self.separate_channel
+
+    def judge_identity(self) -> dict[str, Any] | None:
+        """교차 판정일 때만 판정 모델의 이름·서빙 id(단위 줄 c2·단위 장부 머리·열쇠에 적음). 아니면 None — 옛 기록과 같은 바이트."""
+        if not self.paired:
+            return None
+        sp = self.judge_spec
+        return {
+            "name": self.judge_name,
+            "repo": sp.repo,
+            "revision": sp.revision,
+            "served_model": self.jledger.served_model,
+            "request_fields": dict(sp.request_fields or {}) or None,
+        }
 
     def gen_sampling(self, prompt_chars: int, chunk_chars: int) -> dict[str, Any]:
         assert self.p.sampling is not None
@@ -571,41 +623,20 @@ def answer_info(su: SlotUnit) -> dict[str, Any]:
 
 
 QUOTE_SNAP_MIN = (
-    6  # 정규화한 글자 수가 이보다 짧은 인용은 우연 일치가 많아 그대로 둠(= 맞추지 않음)
-)
+    G.QUOTE_SNAP_MIN
+)  # 판 2.5: 인용 맞춤은 공용 gencore 로 옮김(다르게쓰기도 같은 규칙) — 옛 이름은 그대로 둠
 
 
 def snap_quote(quote: str, source: str) -> str | None:
-    """인용이 원문과 **공백·문장부호·따옴표 종류만** 달라 정확 일치(`G.verify_quote`)에 실패한 경우, 원문의 실제 구간 글을 돌려줌(없으면 None).
-    판 2.3 — 파일럿 quote_missing 탈락의 대부분(Qwen 33/34 · Solar 16/24 인용)이 이 꼴이었다: 원문이 PDF 줄바꿈으로 「생각하여문제를」처럼 붙거나 「과수  사센터」처럼 갈라져 있고
-    모델이 「‘」「’」·「“」·「"」를 섞어 옮김. 글자(낱말)가 다른 인용(말바꿈·요약·숫자 바꿈)은 `norm1` 일치가 안 되므로 그대로 탈락한다 — 지어낸 인용은 못 통과함.
-    기준 = `K.norm1`(NFC·소문자·공백·문장부호 제거) 뒤 부분 문자열 일치 · 최소 `QUOTE_SNAP_MIN` 자 · 일치가 여러 곳이면 첫째."""
-    if G.verify_quote(quote, source)["found"]:
-        return None
-    hits = K.find_norm(source, quote, min_len=QUOTE_SNAP_MIN)
-    if not hits:
-        return None
-    a, b = hits[0]
-    real = source[a:b]
-    return real if G.verify_quote(real, source)["found"] else None
+    """`G.snap_quote` 그대로(판 2.3 의 규칙 — 공백·문장부호·따옴표 종류만 다른 인용을 원문 실제 글로)."""
+    return G.snap_quote(quote, source)
 
 
 def snap_judge_quotes(
     structured: Mapping[str, Any] | None, source: str
 ) -> tuple[Mapping[str, Any] | None, list[dict[str, str]]]:
-    """판정 최종 답의 인용을 `snap_quote` 로 원문 실제 글에 맞춰 새 구조를 돌려줌 — (구조, [{from, to}]). 모양이 어긋난 구조는 그대로(공용 검사가 `c2.parse` 로 잡음)."""
-    if not isinstance(structured, dict) or not isinstance(structured.get("quotes"), list):
-        return structured, []
-    out: list[Any] = []
-    log: list[dict[str, str]] = []
-    for q in structured["quotes"]:
-        if isinstance(q, dict) and isinstance(q.get("quote"), str):
-            real = snap_quote(q["quote"], source)
-            if real is not None:
-                log.append({"from": q["quote"], "to": real})
-                q = {**q, "quote": real}
-        out.append(q)
-    return {**structured, "quotes": out}, log
+    """`G.snap_judge_quotes` 그대로."""
+    return G.snap_judge_quotes(structured, source)
 
 
 def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.ToolSpec]:
@@ -738,23 +769,11 @@ _PLACEHOLDER = re.compile(
 )
 
 
-def think_leak_tool_aware(raws: Sequence[Mapping[str, Any]], final_text: str) -> str | None:
-    """생각 샘 탐지(G.think_leak)에 도구 호출을 한 턴에 여럿 낸 경우의 보정(판 2.3). 공용 규칙은 마지막 턴의 완성 토큰이 「최종 글 길이」보다 크게 많으면 샘으로 보는데,
-    Solar 가 한 턴에 check_question 을 여러 번 병렬 호출하면 그 인수 토큰이 샘으로 잘못 셈됨(파일럿: Solar 의 think_leak 20 건 중 대부분이 그 턴 — 응답에 reasoning 필드·think 표지는 없음).
-    reasoning 필드·think 표지는 그대로 잡고, 토큰 비 규칙만 「눈에 보이는 도구 인수·본문 글자 수」를 분모에 넣어 다시 잰다(숨은 토큰이 많으면 여전히 샘)."""
-    why = G.think_leak(raws, final_text)
-    if not why or not why.startswith("완성 토큰") or not raws:
-        return why
-    last = raws[-1]
-    m = last["choices"][0]["message"]
-    emitted = len(str(m.get("content") or "")) + sum(
-        len(str((tc.get("function") or {}).get("name") or ""))
-        + len(str((tc.get("function") or {}).get("arguments") or ""))
-        + 12
-        for tc in (m.get("tool_calls") or [])
-    )
-    ct = int((last.get("usage") or {}).get("completion_tokens") or 0)
-    return None if ct <= 1.5 * max(emitted, len(final_text)) + 64 else why
+def think_leak_tool_aware(
+    raws: Sequence[Mapping[str, Any]], final_text: str, *, separate_channel: bool = False
+) -> str | None:
+    """판 2.5 부터 공용 `G.think_leak` 이 도구 호출의 이름·인수를 보인 글자 수에 셈(판 2.3 에 qagen 만 있던 보정을 공용으로 올림) — 옛 이름을 위한 얇은 위임."""
+    return G.think_leak(raws, final_text, separate_channel=separate_channel)
 
 
 def text_checks(
@@ -828,6 +847,12 @@ def text_checks(
                 ch["qg.self_contained"] = "skip"
             elif not any(K.norm1(n) in K.norm1(text) for n in names):
                 fail("qg.self_contained", f"법령 이름({names[0]!r})이 질문에 없음")
+        if ch["qg.self_contained"] != "fail":
+            dx = K.unresolved_deixis(
+                text
+            )  # 판 2.5 — 동법·이러한·위 ~·이 사건·제3항에 따라(법령 이름 없이) …
+            if dx:
+                fail("qg.self_contained", f"풀리지 않은 지시어 {dx}")
     if ctx.rules.forbid_metadata_questions:
         ch["qg.no_metadata_question"] = "pass"
         m = K.metadata_question(text)
@@ -848,7 +873,13 @@ def text_checks(
     if r.failed:
         fail("qg.no_new_entities", r.detail)
     # 간체자·깨진 글자 + (fc-3) 원문보다 많은 한자·원문에 없는 가나 — 어체·반복은 문항 한 줄에는 재지 않음
-    why = K.language_purity(text) or FC.foreign_script(chunk.text, text)
+    why = (
+        K.language_purity(text)
+        or FC.foreign_script(chunk.text, text)
+        or K.format_problem(
+            text, truefalse=s.form == "truefalse"
+        )  # 판 2.5 — 각주 번호 누출·빈칸 표시·글자 그대로의 \n·잘린 진술·「무엇은 …」 비문
+    )
     ch["qg.language_purity"] = "pass"
     if why:
         fail("qg.language_purity", why)
@@ -965,6 +996,7 @@ def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
     jnames = judge_skill_names(su.stratum, su.form)
     gt = [t.descriptor() for t in gen_tools(env, su)] if env.p.harness == "agent" else []
     jt = [t.descriptor() for t in judge_tools(env, su, None)]
+    ji = env.judge_identity()
     base = {
         "tool": TOOL,
         "model": {
@@ -984,6 +1016,8 @@ def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
         "input": {"unit_id": su.id, "chunk_sha256": su.chunk.sha256},
         "assignment": su.assignment,
     }
+    if ji is not None:  # 교차 판정 — 같은 모델 판정과 열쇠를 나눔(없으면 옛 열쇠 그대로)
+        base["judge_model"] = ji
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -1114,7 +1148,7 @@ async def gen_attempt(
         text=text,
         form_error=form_error,
         truncated="length" in finish,
-        think=think_leak_tool_aware(raws, text or ""),
+        think=G.think_leak(raws, text or "", separate_channel=env.separate_channel),
         call_keys=keys,
         n_calls=n,
         self_check_calls=sc,
@@ -1148,14 +1182,14 @@ async def roundtrip(
     ctx = G.CallCtx(su.id, ukey(attempt, None), attempt, "roundtrip", su.assignment)
     try:
         structured, res = await G.run_single(
-            env.ledger,
+            env.jledger,
             ctx,
             system_prompt=prompt_template(PROMPT_RT_ID, "system.txt"),
             user_prompt=user,
             schema=RT_SCHEMA,
             schema_name=FINAL_RT,
             sampling=G.JUDGE_SAMPLING,
-            extra_body=env.extra_body,
+            extra_body=env.judge_extra_body,
         )
     except G.AuthFailure as e:
         raise G.GenError(
@@ -1166,7 +1200,7 @@ async def roundtrip(
         if isinstance(structured, dict) and isinstance(structured.get("answer"), str)
         else None
     )
-    think = G.think_leak([res.raw], ans or "")
+    think = G.think_leak([res.raw], ans or "", separate_channel=env.judge_separate_channel)
     ok = (
         ans is not None
         and not think
@@ -1194,7 +1228,7 @@ async def judge_candidate(
     ctx = G.CallCtx(su.id, ukey(attempt, None), attempt, cell, su.assignment)
     try:
         run = await G.run_agent(
-            env.ledger,
+            env.jledger,
             ctx,
             system_prompt=system,
             user_prompt=user,
@@ -1203,7 +1237,7 @@ async def judge_candidate(
             final_name=FINAL_JUDGE,
             call_limit=int(env.p.judge_max_model_calls or 4),
             sampling=G.JUDGE_SAMPLING,
-            extra_body=env.extra_body,
+            extra_body=env.judge_extra_body,
         )
     except G.AuthFailure as e:
         raise G.GenError(
@@ -1213,13 +1247,14 @@ async def judge_candidate(
         return G.JudgeOutcome(
             G.JudgeResult(None, [], [], False, "c2.judge_incomplete"), [], 0, [], "transport"
         )
-    structured, snapped = snap_judge_quotes(run.structured, su.chunk.text)
-    res = G.check_judge(structured, su.chunk.text, G.QJ_REASONS_V1, status=run.status)
-    if snapped:  # 장부에 어떤 인용을 원문 실제 글로 맞췄는지 남김(정직하게 — 원 글과 맞춘 글)
-        for q in res.quotes:
-            for sn in snapped:
-                if q.get("quote") == sn["to"] and "snapped_from" not in q:
-                    q["snapped_from"] = sn["from"]
+    # 인용 맞춤(판 2.3 → 판 2.5 공용): 어떤 인용을 원문 실제 글로 맞췄는지 장부에 snapped_from 으로 남김(정직하게 — 원 글과 맞춘 글)
+    res = G.check_judge_snapped(
+        run.structured,
+        su.chunk.text,
+        G.QJ_REASONS_V1,
+        status=run.status,
+        checklist_items=G.QJ_CHECKLIST_V1,
+    )
     return G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
     )
@@ -1272,6 +1307,10 @@ async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
     )
     if out.c2 is not None:
         out.c2["roundtrip"] = state.get("roundtrip")
+        if (
+            env.paired
+        ):  # 교차 판정 — 왕복·판정을 맡은 모델(같은 모델 판정이면 이 칸이 없음 = 옛 줄과 같음)
+            out.c2["judge_model"] = env.judge_identity()
     out.extra = {
         "split": su.chunk.split,
         "stratum": su.stratum,

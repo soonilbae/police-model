@@ -5,9 +5,30 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+#: 등록부 항목의 `request_fields` 가 덮으면 안 되는 최상위 칸(gencore.RESERVED_REQUEST_FIELDS 와 같은 목록 — 시험이 같은지 봄)
+_RESERVED_REQUEST_FIELDS = frozenset(
+    {
+        "model",
+        "messages",
+        "seed",
+        "tools",
+        "tool_choice",
+        "response_format",
+        "temperature",
+        "top_p",
+        "top_k",
+        "presence_penalty",
+        "max_tokens",
+        "max_completion_tokens",
+        "stream",
+        "n",
+        "stop",
+        "chat_template_kwargs",
+    }
+)
 STRATA = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 FORMS = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
 FACT_CHECKS = ("numbers", "polarity", "modality", "proviso")
@@ -54,6 +75,45 @@ class GenModel(BaseModel):
     thinking: dict[str, str] | None = None
     chat_template_kwargs: dict[str, Any]
     instruct_pair: str | None = None
+    #: 판 2.5 — 요청 몸통의 최상위 칸으로 그대로 더하는 값(예 gpt-oss: {reasoning_effort: low} — 틀 변수 길로는 안 통함). 없으면 옛 동작
+    request_fields: dict[str, Any] | None = None
+    #: 판 2.5 — 추론을 응답의 따로 칸(reasoning/reasoning_content)에 내는 모델이면 "separate"(= `thinking.reasoning_channel: separate` 와 같은 뜻, 둘 중 하나만 적어도 됨).
+    #: 이 모델은 생각을 끌 수 없으므로(`thinking.off_method: none`) 그 칸이 차 있는 것은 생각 샘이 아님 — 본문·최종 글에 섞이면 그대로 샘
+    reasoning_channel: Literal["separate"] | None = None
+
+    @field_validator("request_fields")
+    @classmethod
+    def _request_fields_not_reserved(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        """호출 장부·샘플링·구조 출력이 정하는 칸을 덮지 못하게(오타가 조용히 요청을 바꾸지 않게)."""
+        bad = sorted(set(v or {}) & _RESERVED_REQUEST_FIELDS)
+        if bad:
+            raise ValueError(f"request_fields 가 예약된 칸을 덮을 수 없음: {bad}")
+        return v
+
+    @property
+    def separate_channel(self) -> bool:
+        """추론을 따로 칸에 내는 모델인가(think_leak 가 그 칸을 샘으로 세지 않음)."""
+        return "separate" in (
+            self.reasoning_channel,
+            (self.thinking or {}).get("reasoning_channel"),
+        )
+
+    def extra_body(self) -> dict[str, Any]:
+        """요청의 `extra_body` — 틀 변수(`chat_template_kwargs`) + 최상위 칸(`request_fields`). 호출 장부가 최상위 칸으로 풀어 보냄."""
+        body: dict[str, Any] = {}
+        if self.chat_template_kwargs or not self.request_fields:
+            body["chat_template_kwargs"] = dict(self.chat_template_kwargs)
+        body.update(self.request_fields or {})
+        return body
+
+
+class PairedSpec(GenModel):
+    """교차 판정 모델의 등록부 항목(`paired_model_specs` 의 값) — 생성 모델 항목과 같은 꼴이되, 등록부 원본 항목에는 없는 name·use·chat_template_kwargs 는 생략 가능
+    (이름은 `paired_model_specs` 의 열쇠, 틀 변수는 빈 값)."""
+
+    name: str | None = None  # type: ignore[assignment]
+    use: Literal["generator", "judge"] | None = None  # type: ignore[assignment]
+    chat_template_kwargs: dict[str, Any] = Field(default_factory=dict)
 
 
 class Sampling(BaseModel):
@@ -118,6 +178,18 @@ class QagenParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)"
+        },
+    )
+    paired_models: dict[str, str] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정"
+        },
+    )
+    paired_model_specs: dict[str, PairedSpec] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함"
         },
     )
     purpose: str = Field(
@@ -269,6 +341,19 @@ class QagenParams(BaseModel):
         ge=0,
         json_schema_extra={"doc": "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)"},
     )
+
+    @model_validator(mode="after")
+    def _paired_closed(self) -> QagenParams:
+        """paired_models 의 판정 모델은 모두 paired_model_specs 에 있어야 하고(이름 오타가 조용히 옛 동작이 되지 않게), specs 만 있고 paired_models 가 없으면 거부."""
+        pm, specs = self.paired_models or {}, self.paired_model_specs or {}
+        missing = sorted({v for v in pm.values() if v not in specs})
+        if missing:
+            raise ValueError(
+                f"paired_models 의 판정 모델 {missing} 의 항목이 paired_model_specs 에 없음"
+            )
+        if specs and not pm:
+            raise ValueError("paired_model_specs 만 있고 paired_models 가 없음")
+        return self
 
 
 PARAMS_MODEL = QagenParams

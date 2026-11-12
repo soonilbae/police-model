@@ -35,8 +35,8 @@ SKILL_VERSIONS = {
     "qg-form-mcq4": 2,
     "qg-src-law": 2,
     "qg-src-precedent": 2,
-    "qj-base": 4,
-    "qj-form-truefalse": 2,
+    "qj-base": 5,
+    "qj-form-truefalse": 3,
 }
 ONE_FORM = {
     "precedent": ["truefalse"],

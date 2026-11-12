@@ -115,7 +115,9 @@ blocklist = { type = "object", required = false, nullable = true, fields = { ref
 eval_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 평가 대조 색인 ngram_index(생산자 pbench 안건). 없으면 「닮음」 표지는 null" }
 covered = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택(many) — derive 학습 산출(training_jsonl) 원천마다 하나. 같은 원천 문서의 조각 글에서 meta.qa.answer 가 나오는 구간을 덮음으로 표시. 없으면 덮음 입력 null" }
 reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 같은 도구·같은 모델의 앞선 단위 장부(generation_units). 그 호출 기록을 캐시로 읽음" }
-model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
+model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?", request_fields = "object?", reasoning_channel = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
+paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
+paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
 purpose = { type = "string", default = "cpt", doc = "용도 — 닫힌 목록(cpt·sft·rl·bench). 지금 열린 값은 cpt 뿐, 나머지는 「아직 열지 않음」 오류", implemented = ["cpt"] }
 scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
 harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(deepagents 최소 꼴) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
@@ -167,8 +169,9 @@ names = [
   "qagen.diversity",                   # 채택 질문 다양성 {distinct_2 = 글자 2-그램 고유 몫, same_template_max_share = 꼴별 질문 틀 최다 몫의 최댓값, n}
   "qagen.chunk_tokens",                # 각 자리 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)
   "qagen.cleanup",                     # 정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}
-  "qagen.models_used",                 # 호출 기록에 나온 모델 수(한 run = 한 모델이므로 1)
-  "qagen.endpoint",                    # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}
+  "qagen.models_used",                # 호출 기록에 나온 모델 수(같은 모델이 판정하면 1, 교차 판정(paired_models)이면 판정 모델이 더해져 2)
+  "qagen.judge_model",                # 2차 판정(왕복·망침 표본 칸 포함)을 맡은 모델 {paired = 교차 판정 여부, name = 판정 모델 등록부 이름, served_model = 판정 끝점의 서빙 모델 id} — 같은 모델이 판정하면 paired = false 이고 생성 모델과 같음
+  "qagen.endpoint",                    # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off(추론을 따로 칸에 내는 모델이면 null = 끌 수 없음·해당 없음), reasoning_channel?, fixed_prompt_tokens}
   "qagen.checks",                      # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
   "qagen.eval",                        # 출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}
   "qagen.held_out_overlap",            # 산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}

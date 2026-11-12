@@ -40,3 +40,23 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 6. `rp.polarity` 는 부정 표지 수가 같아야 통과(허용 차 0, 계약 상수), `rp.numbers` 는 줄머리 목록 번호를 값에서 뺌.
 7. `chunk_tokens` 는 틀 토큰을 빼지 않은 첫 생성 호출 prompt_tokens(basis 칸에 밝힘).
 8. **판 2.3 성공률 최적화(2026-11-12, 검사기 `fc-5`·프롬프트 `rp-3`)** — 사실 보존 기준은 그대로, 오탐·지시·피드백만 고침(생성 공통 §G7 판 2.3): 금지·간주·사람 이름 꼴 정밀화 · 구조 요약 길이 하한 0.35(`LENGTH_RATIO_BY_STYLE`) · 표 몫 > 50% 조각 `skipped(table_heavy)`(상수 `units.TABLE_HEAVY_SHARE`, config 키 없음) · 되돌림 피드백·`check_draft` 를 위치 있는 쉬운 말로(+ 지난 초안) · 사용자 메시지의 `<보존 목록>` · skill 판 올림. 시험 `tests/test_success_pure.py`·`test_success_gen.py`.
+
+## 판 2.5 교차 판정·점검 목록 판정·새 C1 검사(2026-11-12 — 설계 `generation-common.md` 「판 2.5」)
+
+- **교차 판정**: 파라미터 `paired_models`·`paired_model_specs`(둘 다 선택, 없으면 옛 동작). 이 run 의 모델이 열쇠이면 2차 판정 에이전트·망침 표본 칸이 판정 모델 끝점(env `PMODEL_PAIRED_ENDPOINT` — 도구는 키 값을 안 받고 그 끝점의 `key_env` 변수만 읽음)으로 감. 판정 쪽은 자기 호출 장부·동시성(`RunEnv.judge_ledger`)이고 호출 열쇠·`unit_key` 에 판정 모델이 들어 같은 모델 판정과 캐시를 나눔. 기록: 단위 줄 `c2.judge_model`, units.json `judge_model`, measure `rephrase.judge_model`(항상, 같은 모델이면 `paired=false`). 시작 전 `endpoint.paired_*` 검사, 끝점 0번 검사도 판정 모델에 같이 돎.
+- **모델 항목의 새 칸**: `request_fields`(요청 몸통 최상위로)·`reasoning_channel`(`separate` — gpt-oss). 따로 칸 모델은 `c1.think_leak` 가 추론 칸을 샘으로 세지 않고 추론 토큰을 빼 잼. 비 규칙은 도구 호출 인지(공용).
+- **판정**: `rj-base` 5(열 항목 점검 목록, `checklist` 가 verdict 앞) · 프롬프트 `rj-4` · `check_judge` 가 점검 목록 빠짐(`c2.parse`)·`ok=false` + pass(→ fail, `c2.checklist_override`)를 강제 · 인용 맞춤 공용(`G.check_judge_snapped`).
+- **C1(`fc-6`)**: `rp.conditions`·`rp.table_rows`(config `fact_checks` 에 `conditions`·`table_rows` 를 넣어야 탈락 판정, 끄면 판정 요약의 「기록만」)·`rp.format_artifacts`(항상 켬).
+
+**실측(㉠ 내가 잰 것 — 독립 blind 감사 라벨 `work/p3-baseline/audit2` 와 저장된 파일럿 산출 리플레이, 원격 호출 없음)**
+
+| 대상 | 새 검사가 잡은 것(TP) | 새로 버린 좋은 것(FP) |
+|---|---|---|
+| 감사 라벨 다르게쓰기 60건 중 **판정이 통과시킨 30건**(감사 결함 12 · 정상 18) — `rp.conditions` | 4 / 12 (T007·T009·T031·T038 — 조건·전제·제외 구절이 빠짐) | 0 / 18 |
+| 같은 30건 — `rp.format_artifacts` | 1 / 12 (T043 글자 그대로의 `\n`) | 0 / 18 |
+| 같은 30건 — `rp.table_rows` | 0 / 12(라벨 표본에 표 있는 건이 없음) | 0 / 18 |
+| 세 검사 합계(판정 통과 30건) | **5 / 12** | **0 / 18** |
+| 60건 전체(판정이 탈락시킨 것 포함) | 9 / 26 | 2 / 34 (T026·T048 — 둘 다 판정이 이미 탈락) |
+
+두 감사 라벨 파일(`labels_auditor1_full`·`labels`)의 결과는 같음. 표본이 작아 규칙을 이 표본에 맞췄을 위험이 있으니(조건 갈래·허용 감소 `원문 수 // 5` 를 이 표본으로 정함) 채택 산출 전수에서도 쟀다: 저장된 채택 산출(판정 통과)에 `rp.conditions` 를 돌리면 Qwen 첫 전체 42/122(34%)·중간 35/136(26%)·최적화 35/175(20%), Solar 9/32·17/80 가 걸림 — 눈으로 본 걸린 사례는 문장·항목이 통째로 빠진 곳(원문 「경우」 13 → 7, 10 → 6, 9 → 3)이 대부분이라 결함 쪽이 많지만 정밀도는 감사 표본(4/4)보다 낮을 수 있음. `rp.format_artifacts`: 채택분에서 Solar 1/32·3/80(글자 그대로의 `\n` 16~78개), Qwen 0. `rp.table_rows`: 채택분 1~3건(표가 통째로 사라지거나 한 줄 차이). **그래서 `conditions`·`table_rows` 는 기본 목록에 넣지 않았고(`fact_checks` 기본값 그대로), 켤지는 조율자·사람이 위 수치를 보고 정함.** 같은 저장 산출의 `c2.quote_missing` 탈락 중 인용 맞춤으로 풀리는 몫: Qwen 22/23(첫 전체)·26/29(최적화), Solar 13/48(나머지는 지어낸 인용) — 이 풀린 항목에는 감사 결함도 섞여 있어(T021·T023) 점검 목록 판정과 새 C1 이 함께 일해야 함.
+- 새 판정(점검 목록·교차)의 통과율·감도는 **오프라인으로 못 잼**(원격 호출 없음) — 파일럿 회차에서 `rephrase.judge_probe`·`c2.checklist_override` 수·감사 재표본으로 확인.

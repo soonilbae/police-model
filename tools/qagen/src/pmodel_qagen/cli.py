@@ -65,6 +65,8 @@ USED = {
         "limit",
         "log_level",
         "num_workers",
+        "paired_models",
+        "paired_model_specs",
     ),
 }
 
@@ -72,6 +74,15 @@ USED = {
 def params_for(p: QagenParams, command: str, engine: str) -> dict[str, Any]:
     full = p.model_dump(mode="json")
     d = {k: full[k] for k in USED[command] if full.get(k) is not None}
+    # 판 2.5 의 새 모델 항목 칸(request_fields·reasoning_channel)은 값이 없으면 지워 옛 params_hash(= 파생 열쇠)를 그대로 둠
+    for ent in [d.get("model"), *(d.get("paired_model_specs") or {}).values()]:
+        for k in ("request_fields", "reasoning_channel"):
+            if isinstance(ent, dict) and ent.get(k) is None:
+                ent.pop(k, None)
+    for ent in (d.get("paired_model_specs") or {}).values():
+        for k in ("name", "use"):
+            if ent.get(k) is None:
+                ent.pop(k, None)
     if command == "generate":
         d["engine"] = engine
     return d
@@ -104,27 +115,38 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
 # ───────────────────────────── generate ─────────────────────────────
 
 
-async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dict[str, Any]:
-    """생성 공통 §G15.4 의 호출형 0번 검사 — 고정 요청 셋(생각 끄기·도구 호출·구조 출력). 같은 호출 장부를 지나 기록·캐시된다(cell = probe, unit_id = null)."""
+async def _endpoint_probes(
+    env: U.RunEnv, engine: G.Engine, harness: str, *, role: str = "gen"
+) -> dict[str, Any]:
+    """생성 공통 §G15.4 의 호출형 0번 검사 — 고정 요청 셋(생각 끄기·도구 호출·구조 출력). 같은 호출 장부를 지나 기록·캐시된다(cell = probe, unit_id = null).
+    role = judge 면 교차 판정 모델(판 2.5)의 끝점·장부·요청 몸통으로 같은 검사를 함. 추론을 따로 칸에 내는 모델(gpt-oss)은 생각을 끌 수 없어 `think_off` 가 null(해당 없음)이고
+    그 칸이 차 있어도 거절하지 않는다(본문에 생각이 섞였는지는 C1 think_leak 이 봄) — 추론 몫 때문에 답 토큰 상한을 넉넉히 잡는다."""
+    ledger = env.ledger if role == "gen" else env.jledger
+    ex = env.extra_body if role == "gen" else env.judge_extra_body
+    sep = env.separate_channel if role == "gen" else env.judge_separate_channel
     ctx = G.CallCtx(None, None, 0, "probe", "")
     base = {
-        "model": env.ledger.served_model,
+        "model": ledger.served_model,
         "tool_choice": None,
         "response_format": None,
-        "sampling": dict(G.JUDGE_SAMPLING, max_tokens=64),
-        "extra_body": env.extra_body,
+        "sampling": dict(G.JUDGE_SAMPLING, max_tokens=1024 if sep else 64),
+        "extra_body": ex,
     }
     msgs = [
         {"role": "system", "content": "짧게 답하십시오."},
         {"role": "user", "content": "1 더하기 1 은 얼마입니까? 숫자만 답하십시오."},
     ]
-    r0 = await env.ledger.call({**base, "messages": msgs, "tools": None}, ctx, 0)
+    r0 = await ledger.call({**base, "messages": msgs, "tools": None}, ctx, 0)
     m0 = r0.raw["choices"][0]["message"]
     u0 = r0.raw.get("usage") or {}
-    think_off = (
-        not (m0.get("reasoning_content") or m0.get("reasoning"))
-        and int(u0.get("completion_tokens") or 0) <= 64
-    )
+    think_off: bool | None
+    if sep:
+        think_off = None if not G.think_leak([r0.raw], "", separate_channel=True) else False
+    else:
+        think_off = (
+            not (m0.get("reasoning_content") or m0.get("reasoning"))
+            and int(u0.get("completion_tokens") or 0) <= 64
+        )
     ping = {
         "type": "function",
         "function": {
@@ -133,7 +155,7 @@ async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dic
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     }
-    r1 = await env.ledger.call(
+    r1 = await ledger.call(
         {
             **base,
             "messages": [{"role": "user", "content": "ping 도구를 부르십시오."}],
@@ -157,7 +179,7 @@ async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dic
             "strict": True,
         },
     }
-    r2 = await env.ledger.call(
+    r2 = await ledger.call(
         {
             **base,
             "messages": [
@@ -176,7 +198,7 @@ async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dic
         schema_ok = False
     models = await engine.get_json("models")
     ids = models.get("data") or [{}]
-    facts = {
+    facts: dict[str, Any] = {
         "served_model": ids[0].get("id"),
         "max_model_len": ids[0].get("max_model_len"),
         "models_sha256": G.sha_hex(G.canonical(models)),
@@ -185,10 +207,16 @@ async def _endpoint_probes(env: U.RunEnv, engine: G.Engine, harness: str) -> dic
         "think_off": think_off,
         "fixed_prompt_tokens": int(u0.get("prompt_tokens") or 0),
     }
-    if not think_off:
+    if sep:
+        facts["reasoning_channel"] = "separate"
+    if think_off is False:
         raise G.GenError(
             "thinking_not_off",
-            "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다",
+            (
+                "추론을 따로 칸에 내는 모델로 선언됐는데 본문에 <think> 꼴 표지가 섞여 나옵니다"
+                if sep
+                else "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다"
+            ),
             "endpoint.think_off",
         )
     if harness == "agent" and not tool_calls:
@@ -208,6 +236,7 @@ def _units_json(
     sample_unit: U.SlotUnit | None,
     skills_used: dict[str, G.Skill],
     jskills_used: dict[str, G.Skill],
+    judge_facts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     assert p.model is not None
     allowed = p.model.license in p.training_licenses
@@ -252,6 +281,9 @@ def _units_json(
             "license_allowed": allowed,
         },
         "endpoint": endpoint_facts,
+        **(
+            {"judge_model": {**env.judge_identity(), "endpoint": judge_facts}} if env.paired else {}
+        ),
         "harness": {
             "kind": p.harness,
             "version": U.harness_version(p.harness),
@@ -286,6 +318,17 @@ def _units_json(
         "setup_params_sha256": G.sha_hex(G.canonical(setup_params)),
         "counts": counts,
         "probes": probes,
+    }
+
+
+def _judge_model_measure(env: U.RunEnv, p: QagenParams) -> dict[str, Any]:
+    """qagen.judge_model — 2차 판정(왕복·망침 표본 포함) 칸을 어느 모델이 맡았나. 같은 모델이 판정하면 paired = false 이고 이름·서빙 id 가 생성 모델과 같다(교차 판정 = true)."""
+    assert p.model is not None
+    ji = env.judge_identity()
+    return {
+        "paired": ji is not None,
+        "name": ji["name"] if ji else p.model.name,
+        "served_model": ji["served_model"] if ji else env.ledger.served_model,
     }
 
 
@@ -444,31 +487,63 @@ def _run_generate(
     law_names = U.law_name_table(rows)
     ctx = U.check_ctx(p, K.build_bm25((c.id, c.text) for c in all_chunks), keys, law_names)
     env = U.RunEnv(p, ledger, U.neighbor_index(rows), law_names, ctx, endpoint.max_len)
+    # 교차 판정(판 2.5) — 이 run 의 모델이 paired_models 의 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점으로(자기 호출 장부·동시성). 생성·1차 재시도는 그대로
+    pc = G.paired_choice(p.model.name, p.paired_models, p.paired_model_specs)
+    jengine: G.Engine | None = None
+    if pc is not None:
+        jname, jspec = pc
+        jendpoint = (
+            G.endpoint_from_env(var=G.PAIRED_ENDPOINT_ENV)
+            if eng == "openai_http"
+            else G.EndpointInfo("fake://", "FAKE_KEY", f"fake-judge-{jname}", 32768, 4)
+        )
+        jengine = (
+            G.FakeEngine(G.FakeKnobs.from_env(), served_model=jendpoint.model)
+            if eng == "fake"
+            else G.HttpEngine(jendpoint, http_retries=p.http_retries)
+        )
+        env.judge_ledger = G.CallLedger(
+            jengine,
+            tool=TOOL,
+            base_seed=p.seed,
+            served_model=jendpoint.model,
+            model_name=jname,
+            partial_dir=partial,
+            reuse_calls=reuse_calls,
+            abort_after=p.abort_after_consecutive_failures,
+        )
+        env.judge_spec, env.judge_name = jspec, jname
+    judge_facts_box: dict[str, Any] = {}
     unit_by_id = {u.id: u for u in units}
+
+    async def probe_one(role: str, eng_: G.Engine, ep: G.EndpointInfo, item: str) -> dict[str, Any]:
+        try:
+            facts = await _endpoint_probes(env, eng_, p.harness, role=role)
+        except G.TransportFailure as e:
+            raise G.GenError(
+                "endpoint_unavailable",
+                f"끝점 0번 검사 호출이 실패했습니다({e.kind}) — 서버가 떠 있는지 확인한 뒤 같은 명령",
+                "endpoint.reachable",
+            ) from e
+        facts["max_model_len"] = (
+            facts.get("max_model_len") if facts.get("max_model_len") is not None else ep.max_len
+        )
+        if eng == "openai_http" and (
+            facts["served_model"] != ep.model or facts["max_model_len"] != ep.max_len
+        ):
+            raise G.GenError(
+                "endpoint_model_mismatch",
+                f"{'판정 모델 ' if role == 'judge' else ''}끝점이 서빙하는 모델 {facts['served_model']!r}·{facts['max_model_len']} 이 끝점 표 {ep.model!r}·{ep.max_len} 와 다릅니다",
+                item,
+            )
+        return facts
 
     async def main() -> tuple[list[G.UnitOutcome], dict[str, Any] | None, dict[str, Any]]:
         try:
-            try:
-                facts = await _endpoint_probes(env, engine, p.harness)
-            except G.TransportFailure as e:
-                raise G.GenError(
-                    "endpoint_unavailable",
-                    f"끝점 0번 검사 호출이 실패했습니다({e.kind}) — 서버가 떠 있는지 확인한 뒤 같은 명령",
-                    "endpoint.reachable",
-                ) from e
-            facts["max_model_len"] = (
-                facts.get("max_model_len")
-                if facts.get("max_model_len") is not None
-                else endpoint.max_len
-            )
-            if eng == "openai_http" and (
-                facts["served_model"] != endpoint.model
-                or facts["max_model_len"] != endpoint.max_len
-            ):
-                raise G.GenError(
-                    "endpoint_model_mismatch",
-                    f"끝점이 서빙하는 모델 {facts['served_model']!r}·{facts['max_model_len']} 이 끝점 표 {endpoint.model!r}·{endpoint.max_len} 와 다릅니다",
-                    "endpoint.model_matches",
+            facts = await probe_one("gen", engine, endpoint, "endpoint.model_matches")
+            if jengine is not None:
+                judge_facts_box.update(
+                    await probe_one("judge", jengine, jendpoint, "endpoint.paired_model_matches")
                 )
             res = await G.run_units(
                 units, lambda u: U.process_slot(env, u), concurrency=endpoint.max_concurrency
@@ -477,6 +552,8 @@ def _run_generate(
             probe = await U.run_probes(env, unit_by_id, res)
         finally:
             await engine.close()
+            if jengine is not None:
+                await jengine.close()
         return res, probe, facts
 
     t_run = time.monotonic()
@@ -566,8 +643,12 @@ def _run_generate(
             ln["split"] = c.split
         chunk_lines.append(ln)
     unit_lines = sorted([*chunk_lines, *slot_lines], key=lambda x: x["id"])
+    all_records = [*ledger.records, *(env.judge_ledger.records if env.paired else [])]
+    all_counts = Counter(ledger.counts)
+    if env.paired:
+        all_counts.update(env.judge_ledger.counts)
     calls = sorted(
-        ledger.records,
+        all_records,
         key=lambda r: (
             str(r["unit_id"] or ""),
             r["attempt"],
@@ -585,10 +666,11 @@ def _run_generate(
             outcomes,
             calls,
             wall=wall,
-            ledger_counts=ledger.counts,
+            ledger_counts=all_counts,
             concurrency=endpoint.max_concurrency,
         )
     )
+    m["qagen.judge_model"] = _judge_model_measure(env, p)
     m["qagen.slot_status"] = m["qagen.status"]
     # 묶음 단계(근접 중복)가 C2 통과 뒤에 탈락시킨 것은 C2 탈락이 아님 — C2 통과율·이유 분포를 장부(c2.outcome)에서 다시
     at_c2 = [o for o in outcomes if o.c2 is not None]
@@ -757,7 +839,7 @@ def _run_generate(
             by_from_upstream=True,
         )
     )
-    m["qagen.calls"] = {**m["qagen.calls"], "sent": ledger.counts.get("sent", 0)}
+    m["qagen.calls"] = {**m["qagen.calls"], "sent": all_counts.get("sent", 0)}
 
     counts = {
         st: sum(1 for ln in chunk_lines if ln["status"] == st)
@@ -783,6 +865,7 @@ def _run_generate(
         units[0] if units else None,
         skills_used,
         jskills_used,
+        judge_facts_box or None,
     )
 
     def write_items(d: Path) -> None:

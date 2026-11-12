@@ -100,7 +100,7 @@ C2(재시도분도 반드시 거침, 탈락이면 재시도 없음):
 
 ## 7. 파라미터(계약 판 2, `pmodel_qagen.params:QagenParams`)
 
-rephrase.md §4 와 같은 칸(`model`·`scope`·`harness`·`agent_max_model_calls`·`judge_max_model_calls`·`self_check_tool`·`http_retries`·`abort_after_consecutive_failures`·`judge_probes`·`sampling`·`training_licenses`·`seed`·`engine`·`limit`·cache_ignore) + `forms`(config `qagen.forms.<원천 갈래>`) · `max_items_per_chunk`(config `synth.domain_doc_qa.max_items_per_chunk`) · `bm25_k`(config `qagen.bm25_k`, null) · `qa_rules`(config `synth.qa_generation_rules`) · `fact_checks`·`boundary_terms`(config `synth.*`). 판 1 의 `crosscheck`·`crosscheck_share`·`generator`·`pilot_chunks`·`max_attempts` 는 지움.
+rephrase.md §4 와 같은 칸(`model`(판 2.5 새 선택 칸 `request_fields`·`reasoning_channel` 포함)·`scope`·`harness`·`agent_max_model_calls`·`judge_max_model_calls`·`self_check_tool`·`http_retries`·`abort_after_consecutive_failures`·`judge_probes`·`sampling`·`training_licenses`·`seed`·`engine`·`limit`·cache_ignore) + **판 2.5 교차 판정 `paired_models`(`{생성 모델 이름: 판정 모델 이름}` \| null)·`paired_model_specs`(`{판정 모델 이름: 등록부 항목}` \| null)** — 이 run 의 모델이 열쇠이면 왕복 답·2차 판정·망침 표본 칸 전부가 판정 모델 끝점(env `PMODEL_PAIRED_ENDPOINT`)으로 가고 생성·C1 재시도는 생성 모델에 남음(없으면 옛 동작 — 같은 모델이 판정) + `forms`(config `qagen.forms.<원천 갈래>`) · `max_items_per_chunk`(config `synth.domain_doc_qa.max_items_per_chunk`) · `bm25_k`(config `qagen.bm25_k`, null) · `qa_rules`(config `synth.qa_generation_rules`) · `fact_checks`·`boundary_terms`(config `synth.*`). 판 1 의 `crosscheck`·`crosscheck_share`·`generator`·`pilot_chunks`·`max_attempts` 는 지움.
 
 ## 8. precheck · postcheck · measures · 오류(판 2)
 
@@ -221,3 +221,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 ## 구현 회차 메모(2026-11-12, 판 2.3 문답 생성 성공률 최적화 — tool-builder)
 
 설계·진단·되감기 수치는 [`generation-common.md` 「판 2.3 문답 생성 성공률 최적화」](../design/generation-common.md). 계약 문안과 달라진 곳(조율자 확인): ① 프롬프트 판 `qg-2`→`qg-3`(빈칸 문장·표기 보존·빈 값 금지)·`qx-2`→`qx-3`(가장 짧은 구절) — 본문 위 「프롬프트 판」 언급은 옛 판 ② 답 후보 거름 `qakit` `qk-2`(조각난 주체 구·이상한 정의 용어·값이 아닌 숫자는 후보가 아님 — 조각 14%(표본)가 자리 없음이 됨) ③ C1 `c1.form_parse` 가 질문에 남은 빈칸 표지(〔?〕·`[정답]`)도 잡음 ④ C2 판정 인용은 공백·따옴표·부호만 다르면 원문 실제 글로 맞춘 뒤 재대조(`snapped_from` 기록) — 낱말·숫자가 다르면 탈락 그대로 ⑤ `check_question` 응답 꼴 `{passed, problems[쉬운 말], next}`(옛 `failed[{check, detail}]` 대체) ⑥ 생각 샘 검사는 한 턴의 도구 인수 글자도 「눈에 보이는 출력」으로 셈. 레코드·장부·measure 키는 그대로(장부 인용 칸에 선택 키 `snapped_from` 만 추가).
+
+## 판 2.5 회차 메모(2026-11-12 — 교차 판정·판정 점검 목록·문답 새 C1, tool-builder)
+
+변경: 공용 `gencore.py`(gc-2)·`factcheck.py`(fc-6) 사본 갱신(인용 맞춤·도구 호출 인지 생각 샘 비는 공용으로 올라가 qagen 쪽은 얇은 위임) · `paired_models`·`paired_model_specs` · 모델 항목 `request_fields`·`reasoning_channel` · 판정 프롬프트 `qj-3`·skill `qj-base` 5(고정 점검 목록 일곱 항목 — 혼자 서는가·정답 하나·정답 맞음·정답 온전·배울 가치·자연스러운 꼴·조건 보존)·`qj-src-*`·`qj-form-*` 판 올림 · 새 C1: `qg.self_contained` 의 풀리지 않은 지시어(동법·이러한·위 ~·이 사건·법령 이름 없는 제N항에 따라 …), `qg.language_purity` 의 형식 검사(각주 번호 누출·빈칸 표시·잘린 진술·「무엇은 …」 비문), 후보 거르기 `qk-3`(판례의 날짜·절차 날짜·익명 사례 날짜·역할어 정답·날짜 일부 거르기 — 판례 후보가 약 38% 줄어듦, 다른 갈래는 0~7%) · measure `qagen.judge_model`. 설계 정본은 생성 공통 §G15 「판 2.5」 문단, 실측은 `tools/qagen/README.md` 2.5 절.
