@@ -700,3 +700,22 @@ def test_new_checks_have_plain_korean_feedback_lines():
         and FC.CHECK_LABEL["rp.table_rows"]
         and FC.CHECK_LABEL["rp.format_artifacts"]
     )
+
+
+def test_separate_channel_zero_reported_reasoning_tokens_is_not_a_leak():
+    """vLLM gpt-oss 는 추론 칸이 차도 reasoning_tokens = 0 을 알림 — 짧은 답(「거짓」)을 토큰 비로 샘 판정하면 안 됨(2026-11-13 실험)."""
+    from pmodel_rephrase import gencore as G
+
+    raw = {
+        "choices": [{"message": {"content": '{"answer": "거짓"}', "reasoning": "생각 " * 200}}],
+        "usage": {
+            "completion_tokens": 300,
+            "completion_tokens_details": {"reasoning_tokens": 0},
+        },  # 실측: 완성 206·추론 375자
+    }
+    assert G.think_leak([raw], "거짓", separate_channel=True) is None
+    # 음성 대조: 따로 칸이 아닌 모델이면 추론 칸 자체가 샘
+    assert G.think_leak([raw], "거짓", separate_channel=False) is not None
+    # 음성 대조: 따로 칸이어도 본문에 생각 표지가 섞이면 샘
+    bad = {**raw, "choices": [{"message": {"content": "<think>음</think>거짓", "reasoning": "x"}}]}
+    assert G.think_leak([bad], "거짓", separate_channel=True) is not None

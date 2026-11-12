@@ -1721,6 +1721,12 @@ def think_leak(
             rt = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
             if rt is None:
                 return None  # 추론 토큰을 안 알려 주는 끝점 — 토큰 비로는 샘을 가를 수 없음
+            msg = last["choices"][0]["message"]
+            rtext = str(msg.get("reasoning") or msg.get("reasoning_content") or "")
+            if not rt and rtext:
+                # 추론 칸이 찼는데 0 이라고 알리는 끝점(vLLM gpt-oss — 2026-11-13 실험: 짧은 왕복 답이 전부 샘으로 오판)
+                # → 추론 글 길이로 어림(글자 2 개 ≈ 토큰 1 — 넉넉히 빼는 쪽)
+                rt = len(rtext) // 2
             ct = max(0, ct - int(rt))
         emitted = max(_emitted_chars(last["choices"][0]["message"]), len(final_text))
         if ct > 1.5 * emitted + 64:
