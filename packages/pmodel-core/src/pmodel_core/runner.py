@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -217,6 +218,13 @@ def _env(bundle: RecipeBundle, plan: RunPlan, token: str | None) -> dict[str, st
     return {**env, access.TOKEN_ENV: token} if token else env
 
 
+def _endpoint_env(bundle: RecipeBundle, plan: RunPlan, kind: str) -> dict[str, str]:
+    """펼친 모델 run(each_model — 파라미터 model.name)의 이름과 같은 `pmodel.toml [endpoints."<이름>"]` 이 있으면 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)와
+    인증 파일의 그 `key_env` 변수 하나(S-G6). 기계 값이라 run_key·params·기록 어디에도 들지 않음. ssh 실행기는 env 를 원격 명령줄에 싣는다 — 키 값은 싣지 않음."""
+    m = plan.params.get("model")
+    return config.endpoint_env(bundle.settings, m["name"], with_secret=kind == "local") if isinstance(m, Mapping) and isinstance(m.get("name"), str) else {}
+
+
 _MEASURE_KO = {"wall_seconds": "걸린 시간", "peak_rss_mb": "최대 메모리"}
 _UNIT = {"wall_seconds": "초", "peak_rss_mb": "MB"}
 _ALERT = re.compile(r"^알림: 전체 실행의 (\S+) = (\S+) 가 표본 외삽값 (\S+) 의 (\S+)배")
@@ -422,6 +430,7 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             token = sealed.issue(out, bundle.recipe_dir, tier=plan.sealed_tier, decision_id=open_sealed, stage=plan.stage, precheck_only=precheck_only,
                                  suite_content_ids=_suites(plan), run_key=plan.run_key, opens_sealed=st.get("opens_sealed"), run_dir=rd)
         ex = executor.choose(bundle, plan.stage, decl.image)
+        env = {**_env(bundle, plan, token), **_endpoint_env(bundle, plan, ex.kind)}     # 인증 파일이 없으면 attempt 를 만들기 전에 멈춤
         py, a = ex.interpreter(), executor.new_attempt(rd)     # 인터프리터가 없으면 attempt 를 만들기 전에 멈춤(S3)
         executor.write_json_once(a / "plan.json", {
             "flow": bundle.flow.name if bundle.flow else None,
@@ -441,7 +450,7 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
         res.alerts += [] if sample or dev else [x for x in pilot_alerts(bundle, plan, det) if x not in res.alerts]   # 사전 점검도 실행 전 화면(§5.11.6 ⑥)
         argv = [py, "-m", (decl.entry or "").split(":")[0].split(".")[0], plan.command, "--params", str(a / "params.json"),
                 "--out", str(out), "--run-dir", str(rd), "--corpus-dir", str(bundle.settings.corpus_dir)]
-        h = ex.submit(executor.Job(argv + ["--precheck-only"] * precheck_only, _env(bundle, plan, token), bundle.root, rd, a))
+        h = ex.submit(executor.Job(argv + ["--precheck-only"] * precheck_only, env, bundle.root, rd, a))
         _event(a, plan, "submit", executor=ex.kind)
         factor = (bundle.config.get("compute") or {}).get("extrapolation_alert_factor")
         so = None if sample or not (sk := _kin(det, True)) or not executor.attempt_complete(out, sk[-1].dir) else _outputs(
