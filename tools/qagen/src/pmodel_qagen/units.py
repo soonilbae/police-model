@@ -491,6 +491,13 @@ class RunEnv:
     def judge_separate_channel(self) -> bool:
         return self.judge_spec.separate_channel if self.paired else self.separate_channel
 
+    @property
+    def judge_sampling(self) -> dict[str, Any]:
+        """판정 칸(2차 판정·왕복·망침 표본) 샘플링 — `judge_max_tokens` 가 null 이면 계약 상수 그대로(옛 요청과 같은 바이트)."""
+        if self.p.judge_max_tokens is None:
+            return dict(G.JUDGE_SAMPLING)
+        return dict(G.JUDGE_SAMPLING, max_tokens=int(self.p.judge_max_tokens))
+
     def judge_identity(self) -> dict[str, Any] | None:
         """교차 판정일 때만 판정 모델의 이름·서빙 id(단위 줄 c2·단위 장부 머리·열쇠에 적음). 아니면 None — 옛 기록과 같은 바이트."""
         if not self.paired:
@@ -1018,6 +1025,10 @@ def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
     }
     if ji is not None:  # 교차 판정 — 같은 모델 판정과 열쇠를 나눔(없으면 옛 열쇠 그대로)
         base["judge_model"] = ji
+    if (
+        env.p.judge_max_tokens is not None
+    ):  # 판정 요청의 max_tokens 가 달라지므로 열쇠에 — 없으면 옛 열쇠 그대로
+        base["judge_max_tokens"] = env.p.judge_max_tokens
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -1188,7 +1199,7 @@ async def roundtrip(
             user_prompt=user,
             schema=RT_SCHEMA,
             schema_name=FINAL_RT,
-            sampling=G.JUDGE_SAMPLING,
+            sampling=env.judge_sampling,
             extra_body=env.judge_extra_body,
         )
     except G.AuthFailure as e:
@@ -1236,7 +1247,7 @@ async def judge_candidate(
             final_schema=JUDGE_SCHEMA,
             final_name=FINAL_JUDGE,
             call_limit=int(env.p.judge_max_model_calls or 4),
-            sampling=G.JUDGE_SAMPLING,
+            sampling=env.judge_sampling,
             extra_body=env.judge_extra_body,
         )
     except G.AuthFailure as e:

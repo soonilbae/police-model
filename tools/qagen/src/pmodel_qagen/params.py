@@ -226,6 +226,14 @@ class QagenParams(BaseModel):
         le=10,
         json_schema_extra={"doc": "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)"},
     )
+    judge_max_tokens: int | None = Field(
+        default=None,
+        ge=256,
+        le=32768,
+        json_schema_extra={
+            "doc": "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용"
+        },
+    )
     self_check_tool: bool | None = Field(
         default=None,
         json_schema_extra={
