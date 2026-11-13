@@ -63,13 +63,17 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
 | `rp.law_verbatim` | §3.3(법령·행정규칙만) |
 | `rp.length_ratio` | 출력 ÷ 원문 글자 수 0.5~2.0(계약 상수 — 파일럿 분포로 다음 판 조정) |
+| `rp.hedges` | **판 2.7** 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」)의 갈래별 수가 줄거나, 원문에 없던 「~것으로 보인다」·「가능성이 있다」 가 생기면 탈락(`fact_checks` 의 `hedges` 로 켬 — 끄면 기록만) |
+| `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬) |
+| `rp.structure_added` | **판 2.7** 원문에 없는 제목(`#`·제목형 짧은 줄)·글머리표(`-`·`•`)·영문자 목록(a. b.)·「1)」 목록이 생기거나 가. 나. 가 a. b. 로 바뀌면 탈락(항상 켬 — 구조 요약 문체는 건너뜀) |
+| `rp.broken_chars` | **판 2.7** 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만 — 「싞」 류)·대체 문자·제어 문자·낱자모가 출력에 생기면 탈락(항상 켬) |
 | `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
 
 C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재시도 없음):
 
 | 검사 id | 뜻 |
 |---|---|
-| `rp.judge` | **같은 모델의 판정 에이전트**(새 에이전트·작성자 가림): 판정 skill `rj-base` + `rj-src-<원천 갈래>`(+ 법령 `rj-law-verbatim`), 판정 도구 `read_source`·`read_neighbor`·`verify_quote`·`get_c1_results`. 최종 구조 출력 `{verdict, reasons ⊆ RJ_REASONS_V1, quotes[{claim, quote}]}` — 판정 지시는 「원문 ⇒ 후보, 후보 ⇒ 원문 양방향으로 빠짐·더함·조건 바뀜이 없는가, 후보의 주장마다 원문 근거 인용」. 판정 호출 상한 `synth.generation.judge_max_model_calls`(Q2-162). 사용자 메시지 틀 `prompts/rj-2/user.txt` |
+| `rp.judge` | **같은 모델의 판정 에이전트**(새 에이전트·작성자 가림): 판정 skill `rj-base` + `rj-src-<원천 갈래>`(+ 법령 `rj-law-verbatim`), 판정 도구 `read_source`·`read_neighbor`·`verify_quote`·`get_c1_results`. 최종 구조 출력 `{verdict, reasons ⊆ RJ_REASONS_V1, quotes[{claim, quote}]}` — 판정 지시는 「원문 ⇒ 후보, 후보 ⇒ 원문 양방향으로 빠짐·더함·조건 바뀜이 없는가, 후보의 주장마다 원문 근거 인용」. 판정 호출 상한 `synth.generation.judge_max_model_calls`(Q2-162). 사용자 메시지 틀 `prompts/rj-2/user.txt`(판 2.5 이후 `rj-4`, **판 2.7 `rj-5`**). **판 2.7: skill `rj-base` 6 — 구조 출력 `checklist` 가 verdict 앞에 열세 항목(`RJ_CHECKLIST_V2`: 열 항목 + `hedges_kept`·`legal_terms_kept`·`no_added_structure`)을 모두 채우고, 코드가 항목 빠짐(`c2.parse`)·false 인데 pass(→ fail)를 막음** |
 | `c2.quote_missing` · `c2.no_quote` | 코드가 인용을 다시 대조(생성 공통 §G6.2 ⑤) |
 | `c2.judge_incomplete` | 판정 호출 상한 도달 — 탈락 |
 
@@ -99,7 +103,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
 | `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
 | `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
-| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬 |
+| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars` 는 항상 켬 |
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
@@ -362,3 +366,7 @@ network = false            # engine = fake
 ## 판 2.5 회차 메모(2026-11-12 — 교차 판정·판정 점검 목록·새 C1 검사, tool-builder)
 
 변경: 공용 `gencore.py`(gc-2)·`factcheck.py`(fc-6) 사본 갱신 · 파라미터 `paired_models`·`paired_model_specs` · 모델 항목 `request_fields`·`reasoning_channel` · 판정 프롬프트 `rj-4`·skill `rj-base` 5(고정 점검 목록 열 항목, 구조 출력 `checklist` 가 verdict 앞) · 인용 맞춤 공용화 · C1 `rp.conditions`·`rp.table_rows`(fact_checks 로 켬)·`rp.format_artifacts`(항상 켬) · measure `rephrase.judge_model`. 설계 정본은 생성 공통 §G15 「판 2.5」 문단, 실측(리플레이 TP/FP)은 `tools/rephrase/README.md` 2.5 절. **하지 않은 것**: 활성 config·레시피·pmodel.toml(조율자 배선), 실제 끝점 호출.
+
+## 판 2.7 회차 메모(2026-11-13 — 판정 보강: 얼버무림·법령 용어·구조 덧붙임·깨진 글자, tool-builder)
+
+변경: 공용 `factcheck.py`(`fc-6` → `fc-7`)·`gencore.py`(`RJ_CHECKLIST_V2` 추가, 버전 상수 그대로) 사본 갱신 · C1 `rp.hedges`·`rp.legal_terms`(fact_checks 로 켬)·`rp.structure_added`·`rp.broken_chars`(항상 켬 — 구조 요약 문체는 structure_added 건너뜀) · 파라미터 `fact_checks` 에 `hedges`·`legal_terms` · 판정 프롬프트 `rj-5`·skill `rj-base` 6(점검 목록 열세 항목) · 되돌림 피드백(`explain_failure`)에 네 검사의 쉬운 말 설명. 설계 정본·문턱·실측은 생성 공통 §G16 「판 2.7」 문단과 `tools/rephrase/README.md` 2.7 절. **필요한 배선(조율자)**: config `rephrase.fact_checks` 에 `hedges`·`legal_terms` 추가(리플레이에서 감사 일치 통과분 오탐 0 — 감사3·4). **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, 생성 프롬프트(`rp-3`)·보존 목록 변경(되돌림 피드백으로만 안내 — 필요하면 다음 판 후보).

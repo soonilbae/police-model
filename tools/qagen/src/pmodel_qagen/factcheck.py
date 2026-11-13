@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-6"
+CHECKER_VERSION = "fc-7"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -911,6 +911,380 @@ def check_format_artifacts(src: str, out: str) -> CheckResult:
     return CheckResult("rp.format_artifacts", "pass")
 
 
+# ───────────────────────────── 얼버무림·법령 용어·구조 덧붙임·깨진 글자 (fc-7, 2026-11-13 — 독립 감사 2인 일치 53/60 에서 판정이 놓친 결함 갈래) ─────────────────────────────
+# 독립 감사(blind 2인)가 교차 판정 통과분에서 찾은 결함: ⓐ 정도어·완곡 표현(다소·아주·전혀·일부·대체로, 「~것으로 알려진다/보인다」「~경우가 많다」「~할 수 있다」)이
+# 빠져 조심스러운 주장이 단정으로 바뀜 ⓑ 개정·시행 문언(「…로 한다」→「변경한다」, 「시행한다」→「효력을 발휘한다」, 「폐지한다」→「대체한다」)과 법률 용어(지급제시→제시, 손괴→손상)·
+# 정의된 용어(「언어적 통제」→「말로」)가 바뀜 ⓒ 원문에 없는 소제목·목록 기호 ⓓ 깨진 글자·오타(「싞은」). 오프라인 재현으로 감사 일치 통과분의 오탐이 0 인 문턱만 켰다(docs/tools/rephrase.md §3.4).
+# hedges·legal_terms 는 config `fact_checks` 의 짧은 이름으로 켜고, structure_added·broken_chars 는 항상 켬.
+
+
+def _key(t: str) -> str:
+    """비교용 — 한글·영숫자만(공백·구두점·따옴표·마크다운 기호 차이를 지움)."""
+    return re.sub(r"[^가-힣A-Za-z0-9]", "", nfkc(t))
+
+
+_HL = r"(?<![가-힣])"  # 낱말 시작(「송달일부터」 속 「일부」 같은 합성어 오탐 방지)
+#: 얼버무림 갈래 — (id, 패턴, 쉬운 말 이름, 새로 생기면 탈락). 갈래 안 표현은 서로 바꿔 써도 같음(다소≈약간≈어느 정도, 대체로≈대개≈대부분, 매우≈아주≈극히).
+#: 원문 갈래 수보다 출력이 적으면 탈락(문장을 합쳐 줄었어도 얼버무림은 남겨야 함 — 감사 통과분의 낱말 오탐 0).
+HEDGE_CLASSES: tuple[tuple[str, str, str, bool], ...] = (
+    ("slight", _HL + r"(?:다소간?|약간|조금|어느\s*정도)", "「다소·약간·어느 정도」", False),
+    ("intens", _HL + r"(?:매우|아주|극히|몹시|대단히|굉장히|무척|퍽)", "「매우·아주·극히」", False),
+    ("great", _HL + r"상당히", "「상당히」", False),
+    ("none", _HL + r"(?:전혀|결코|절대로?)", "「전혀·결코·절대」", False),
+    ("almost", _HL + r"거의", "「거의」", False),
+    ("general", _HL + r"(?:대체로|대개는?|대부분)", "「대체로·대개·대부분」", False),
+    ("main", _HL + r"주로", "「주로」", False),
+    ("part", _HL + r"일부(?!\s*(?:를\s*)?(?:다음과|개정))", "「일부」", False),
+    ("rel", _HL + r"(?:비교적|상대적(?:으로|인))", "「비교적·상대적으로」", False),
+    ("some", _HL + r"(?:때로는?|때때로|가끔|간혹|이따금)", "「때로·가끔·간혹」", False),
+    ("maybe", _HL + r"(?:아마|어쩌면|다분히)", "「아마·어쩌면」", False),
+    ("often", _HL + r"(?:흔히|종종|자주|빈번(?:히|하게))", "「흔히·종종·자주」", False),
+    ("freq", r"경우(?:가|도|는)\s*(?:많|적|드물)|경향", "「~경우가 많다·~경향이 있다」", False),
+    (
+        "epi",
+        r"(?:으로|로)\s*알려|알려(?:진다|졌다|져\s*있)|(?:것으로|듯|로|으로)\s*보(?:인|이|여)|(?:추정|추측|추론|예상|전망)(?:되|된)|(?:생각|여겨|판단)(?:되|된|진)",
+        "「~것으로 알려진다·보인다·추정된다」",
+        True,
+    ),
+    (
+        "poss",
+        r"가능성(?:이|은|도)\s*(?:있|높|크|낮|인정|없)|여지|우려(?:가|도|는)\s*(?:있|높|크)",
+        "「~가능성이 있다·~할 여지」",
+        True,
+    ),
+)
+_HEDGE_RX = {k: re.compile(p) for k, p, _l, _a in HEDGE_CLASSES}
+_HEDGE_LABEL = {k: lab for k, _p, lab, _a in HEDGE_CLASSES} | {"canmod": "「~할 수 있다」"}
+_CANMOD = re.compile(r"([가-힣])\s*수\s*(?:도\s*)?있")
+
+
+def hedge_counts(text: str) -> dict[str, int]:
+    """갈래 → 수. canmod = 「~ㄹ 수 있다」(받침 ㄹ + 수 있) — 허용 양태는 rp.modality 가 갈래 유무만 보므로 여기서 수를 본다."""
+    t = norm_ws(text)
+    c = {k: len(rx.findall(t)) for k, rx in _HEDGE_RX.items()}
+    c["canmod"] = sum(1 for m in _CANMOD.finditer(t) if (ord(m.group(1)) - 0xAC00) % 28 == 8)
+    return c
+
+
+def hedge_diffs(src: str, out: str) -> dict[str, tuple[int, int, str]]:
+    """갈래 → (원문 수, 출력 수, 종류) — 종류 lost(출력이 적음) · half(「할 수 있다」 가 절반 미만) · added(원문에 없던 완곡 표현이 생김)."""
+    a, b = hedge_counts(src), hedge_counts(out)
+    bad: dict[str, tuple[int, int, str]] = {}
+    for k, _p, _l, add in HEDGE_CLASSES:
+        if b[k] < a[k]:
+            bad[k] = (a[k], b[k], "lost")
+        elif add and a[k] == 0 and b[k] > 0:
+            bad[k] = (a[k], b[k], "added")
+    if b["canmod"] * 2 < a["canmod"]:
+        bad["canmod"] = (a["canmod"], b["canmod"], "half")
+    return bad
+
+
+def check_hedges(src: str, out: str) -> CheckResult:
+    """rp.hedges — 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」)의 갈래별 수가 보존되는지.
+    줄면 탈락, 「~것으로 보인다」·「~가능성이 있다」 류가 원문에 없는데 생겨도 탈락(단정↔완곡 바꿈). 원문·출력 어디에도 없으면 skip."""
+    a, b = hedge_counts(src), hedge_counts(out)
+    if not any(a.values()) and not any(b.values()):
+        return CheckResult("rp.hedges", "skip", "얼버무림 표현 없음")
+    bad = hedge_diffs(src, out)
+    if bad:
+        return CheckResult(
+            "rp.hedges",
+            "fail",
+            " · ".join(
+                f"{_HEDGE_LABEL[k]} 원문 {x}→출력 {y}" + ("(새로 생김)" if kind == "added" else "")
+                for k, (x, y, kind) in bad.items()
+            ),
+        )
+    return CheckResult("rp.hedges", "pass")
+
+
+#: 개정·시행 문언 어간 — 「시행한다·시행된다·시행하는」 처럼 어간 뒤에 하/한/함/되/된/됨 이 붙은 것을 센다(능동↔피동은 같음, 다른 낱말로 바꾸면 탈락)
+AMEND_STEMS = ("개정", "폐지", "신설", "삭제", "시행", "준용")
+_AMEND_RX = {s: re.compile(s + r"(?:하|한|함|되|된|됨)") for s in AMEND_STEMS}
+#: 「"A"를 "B"로 한다」 · 「제7조를 다음과 같이 한다」 형 개정 문언 — 법령·행정규칙 층에서만
+_AMEND_REPLACE = re.compile(
+    r"[」”\"'’]\s*(?:으)?로\s*(?:한다|하고|하며|하되)|다음과\s*같이\s*(?:한다|하고|하며|하되)"
+)
+#: 법령 아닌 층에서는 조문·법령 이름이 든 문장(「법령 문장」)의 개정 어간만 셈
+_STATUTE_SENT = re.compile(r"제\s?\d+\s?조|「[^」]{2,40}」|(?:법|령|규칙|규정)\s*\(")
+#: 다르게 말하면 안 되는 법률 용어 — (패턴, 이름). 공백을 지운 글에서 원문 수보다 출력이 적으면 탈락. 일반어(고의·처분·피해자·수사 …)는 감사 통과분에서도 바뀌어 넣지 않음
+LEGAL_TERMS: tuple[tuple[str, str], ...] = (
+    (r"지급제시", "지급제시"),
+    (r"손괴", "손괴"),
+    (r"대위변제", "대위변제"),
+    (r"물상대위", "물상대위"),
+    (r"방해배제청구권", "방해배제청구권"),
+    (r"수인\(受忍\)|受忍|수인(?:한도|할수)", "수인(受忍)"),
+    (r"정당행위|정당방위|긴급피난", "위법성조각 사유(정당행위·정당방위·긴급피난)"),
+    (r"종범|방조범|교사범|공동정범|공범", "공범 종류(종범·방조범·교사범·공동정범)"),
+    (r"업무상과실치[사상]{1,2}|과실치[사상]{1,2}", "업무상과실치사상"),
+    (r"구성요건|위법성조각|책임조각", "범죄성립 요건(구성요건·위법성조각·책임조각)"),
+    (r"공소시효|공소제기|기소유예|선고유예|집행유예|약식명령|즉결심판", "공소·재판 용어"),
+    (r"현행범|긴급체포|임의동행|불심검문|압수수색|구속적부심|영장실질심사", "강제·임의수사 용어"),
+    (r"파기환송|파기자판|즉시항고|준항고|재항고", "불복 절차 용어"),
+    (r"몰수|추징|누범|경합범|상습범|미수범", "형벌·죄수 용어"),
+    (r"석명", "석명"),
+    (r"사회안전상", "사회안전상"),
+)
+_LEGAL_TERM_RX = tuple((re.compile(p), name) for p, name in LEGAL_TERMS)
+_QUO = "「“\"‘'『"
+_QUC = "」”\"’'』"
+#: 정의 문형 — 「"X"란 …」 · 「"X"라 한다/함/칭한다」 · 「이하 "X"」. X 가 출력에 남아야 함
+_DEFINED = (
+    re.compile(
+        rf"[{_QUO}]([^{_QUC}\n]{{2,20}})[{_QUC}]\s*(?:이?란|(?:이?라|이?라고)\s*(?:한다|함|칭한다|칭함|부른다))"
+    ),
+    re.compile(rf"이하\s*[{_QUO}]([^{_QUC}\n]{{2,20}})[{_QUC}]"),
+)
+
+
+def _nows(t: str) -> str:
+    return re.sub(r"\s+", "", nfkc(t))
+
+
+def defined_terms(text: str) -> list[str]:
+    seen: dict[str, None] = {}
+    for rx in _DEFINED:
+        for m in rx.finditer(nfkc(text)):
+            seen.setdefault(m.group(1).strip(), None)
+    return list(seen)
+
+
+def _amend_counts(src: str, out: str, legal: bool) -> list[tuple[str, int, int]]:
+    """(이름, 원문 수, 출력 수) 중 출력이 적은 것. 법령 층은 글 전체, 그 밖은 원문의 법령 문장에 든 것만 원문 수로 셈."""
+    s, o = nfkc(src), nfkc(out)
+    if not legal:
+        s = "\n".join(x for x in re.split(r"(?<=[.。])\s+|\n+", s) if _STATUTE_SENT.search(x))
+    res = [
+        (f"「{k}한다」 류", len(rx.findall(s)), len(rx.findall(o))) for k, rx in _AMEND_RX.items()
+    ]
+    if legal:
+        res.append(
+            (
+                "「…로 한다」(개정 문언)",
+                len(_AMEND_REPLACE.findall(s)),
+                len(_AMEND_REPLACE.findall(o)),
+            )
+        )
+    return [(n, x, y) for n, x, y in res if y < x]
+
+
+def _term_counts(src: str, out: str) -> list[tuple[str, int, int]]:
+    s, o = _nows(src), _nows(out)
+    res = [(name, len(rx.findall(s)), len(rx.findall(o))) for rx, name in _LEGAL_TERM_RX]
+    return [(n, x, y) for n, x, y in res if y < x]
+
+
+def legal_term_problems(src: str, out: str, *, legal: bool) -> dict[str, list[Any]]:
+    """{amend: [(이름, 원문 수, 출력 수)], terms: [...], defined: [사라진 정의어]} — 비면 통과."""
+    o = _nows(out)
+    return {
+        "amend": _amend_counts(src, out, legal),
+        "terms": _term_counts(src, out),
+        "defined": [t for t in defined_terms(src) if _nows(t) not in o],
+    }
+
+
+def check_legal_terms(src: str, out: str, *, legal: bool) -> CheckResult:
+    """rp.legal_terms — 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)·
+    원문이 정의한 용어(「…」란 / 「…」라 한다 / 이하 「…」)가 출력에 그대로 남는지. `legal` = 법령·행정규칙 층(그 밖은 법령 문장의 어간만 봄)."""
+    prob = legal_term_problems(src, out, legal=legal)
+    if prob["amend"] or prob["terms"] or prob["defined"]:
+        parts = [f"{n} 원문 {x}→출력 {y}" for n, x, y in prob["amend"] + prob["terms"]]
+        if prob["defined"]:
+            parts.append(f"정의한 용어가 출력에 없음 {prob['defined'][:3]}")
+        return CheckResult("rp.legal_terms", "fail", " · ".join(parts))
+    s = nfkc(src)
+    has = (
+        any(rx.search(s) for rx in _AMEND_RX.values())
+        or bool(defined_terms(src))
+        or any(rx.search(_nows(src)) for rx, _n in _LEGAL_TERM_RX)
+    )
+    if not has:
+        return CheckResult("rp.legal_terms", "skip", "개정 문언·법률 용어·정의어 없음")
+    return CheckResult("rp.legal_terms", "pass")
+
+
+# ── 구조 덧붙임 — 원문에 없는 제목·목록 기호 ──
+_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*(.+?)\s*#*\s*$")
+_BULLET = re.compile(r"^\s*(?:[-*]\s+\S|[•·‧∙●○▪■□◦ㆍ]\s*\S)")
+_LATIN_ENUM = re.compile(r"^\s*\(?[A-Za-z][.)]\s+\S")
+_DIGIT_PAREN = re.compile(r"^\s*\d{1,3}\)\s+\S")
+_HANGUL_ENUM = re.compile(r"^\s*\(?[가-하][.)]\s*\S")
+#: 번호·가나다·로마 숫자로 시작하는 줄은 제목이 아니라 목록 항목(원문의 한 줄 안 열거를 줄바꿈으로 푼 것 포함) — 제목 줄 검사에서 뺌
+_ENUM_LEAD = re.compile(r"^\(?(?:\d{1,3}|[가-하]|[A-Za-z]|[ⅰ-ⅹⅠ-Ⅹ]+|[①-⑳])[.)]")
+_SENT_END = re.compile(r"[다요음함임.!?。:;,)\]」』”\"'…]$")
+#: 이름만 있는(마침표 없는) 짧은 줄을 제목으로 보는 최대 글자 수 · 원문 글자 2-그램에 이만큼 이상 들어 있으면 원문에 있던 줄
+TITLE_MAX_CHARS = 30
+TITLE_IN_SRC = 0.75
+#: 출력 제목이 원문의 어느 줄과 이만큼(글자 2-그램 일치 몫) 닮으면 「고쳐 쓴 같은 제목」
+HEAD_SIM = 0.5
+#: 이 글자 수 이상인 제목이 원문 글에 통째로 들어 있으면 새 제목이 아님(원문에서 줄이 다른 곳에 끊겨 있던 것)
+HEAD_LONG = 12
+
+
+#: 제목·글머리표를 새로 만드는 것이 문체의 본질인 문체 — structure_added 를 건너뜀
+STRUCTURE_EXEMPT_STYLES = ("structured_summary",)
+
+
+def _line_marker_kinds(ln: str) -> list[str]:
+    t = re.sub(r"^\s{0,3}#{1,6}\s*", "", ln)  # 「### 1) 제목」 같은 제목 속 번호도 같은 표지
+    kinds = []
+    if _BULLET.match(t):
+        kinds.append("bullet")
+    if _LATIN_ENUM.match(t):
+        kinds.append("latin")
+    if _DIGIT_PAREN.match(t):
+        kinds.append("digparen")
+    if _HANGUL_ENUM.match(t):
+        kinds.append("hangul")
+    return kinds
+
+
+def _bg(k: str) -> set[str]:
+    return {k[i : i + 2] for i in range(len(k) - 1)}
+
+
+def structure_findings(src: str, out: str) -> list[str]:
+    """원문에 없는데 출력에 생긴 제목·목록 기호 — 사람이 읽을 이유 목록(비면 통과). 표 줄(`|`)·구분줄은 보지 않음."""
+    s_lines = [ln.strip() for ln in nfkc(src).split("\n") if ln.strip()]
+    o_lines = [ln.strip() for ln in nfkc(out).split("\n") if ln.strip()]
+    ks = _key(src)
+    src_bg = _bg(ks)
+    hash_text = re.sub(
+        r"[^가-힣A-Za-z0-9#]", "", nfkc(src)
+    )  # 「#」 만 남긴 원문 — 줄 중간의 제목 표지 찾기
+    src_line_bgs = [(len(k), _bg(k)) for ln in s_lines if (k := _key(ln))]
+    why: list[str] = []
+    for ln in o_lines:
+        if ln.startswith("|") or not (set(ln) - set("-=_*# ")):
+            continue
+        m = _HEAD.match(ln)
+        if m:
+            core = _key(m.group(1))
+            # 원문에 같은 제목이 있음: ① 앞 줄에 붙어 「…살펴보자.### 1. 입건 전 조사」 처럼 줄 중간에 # 표지가 있던 것 ② 긴 제목이 원문 글에 통째로 있음(줄을 다시 끊은 것)
+            if len(core) < 3 or "#" + core in hash_text or (len(core) >= HEAD_LONG and core in ks):
+                continue
+            cb = _bg(core)
+            # 원문의 한 줄과 닮았으면 「고쳐 쓴 같은 제목」 — 제목 길이의 2배+16 자 이내인 줄만 견줌(긴 문단 속 낱말 하나가 새 제목을 가리지 않게)
+            if any(
+                n <= 2 * len(core) + 16 and len(cb & b) / max(len(cb), len(b)) >= HEAD_SIM
+                for n, b in src_line_bgs
+            ):
+                continue
+            why.append(f"새 제목 「{_cut(ln, 30)}」")
+            continue
+        if (
+            len(ln) <= TITLE_MAX_CHARS
+            and not _SENT_END.search(ln)
+            and not _line_marker_kinds(ln)
+            and not _ENUM_LEAD.match(ln)
+        ):
+            core = _key(ln)
+            cb = _bg(core)
+            if core and core not in ks and cb and len(cb & src_bg) / len(cb) < TITLE_IN_SRC:
+                why.append(f"새 제목 줄 「{_cut(ln, 30)}」")
+    n_s = {
+        k: sum(k in _line_marker_kinds(ln) for ln in s_lines)
+        for k in ("bullet", "latin", "digparen", "hangul")
+    }
+    n_o = {k: sum(k in _line_marker_kinds(ln) for ln in o_lines) for k in n_s}
+    if n_s["bullet"] == 0 and n_o["bullet"] > 0:
+        why.append(f"원문에 없는 글머리표(-·•) 줄 {n_o['bullet']}개")
+    if n_o["latin"] > n_s["latin"]:
+        why.append(f"원문에 없는 영문자 목록(a. b.) 줄 {n_o['latin'] - n_s['latin']}개")
+    if n_o["digparen"] > n_s["digparen"]:
+        why.append(f"원문에 없는 「1)」 목록 줄 {n_o['digparen'] - n_s['digparen']}개")
+    if n_s["hangul"] > n_o["hangul"] and n_o["latin"] > n_s["latin"]:
+        why.append(f"한글 목록(가. 나.) {n_s['hangul']}→{n_o['hangul']}줄 — 영문자로 바뀜")
+    return why
+
+
+def check_structure_added(src: str, out: str) -> CheckResult:
+    """rp.structure_added — 원문에 없는 제목(#·제목형 짧은 줄)·글머리표(-·•)·영문자 목록(a. b.)·「1)」 목록이 출력에 생기거나, 가. 나. 가 a. b. 로 바뀜."""
+    why = structure_findings(src, out)
+    if why:
+        return CheckResult("rp.structure_added", "fail", " · ".join(why[:4]))
+    return CheckResult("rp.structure_added", "pass")
+
+
+# ── 깨진 글자 — 원문에 없는데 출력에만 생긴 희귀 음절·이상한 문자 ──
+#: 승인된 chunk 산출 9종(1,260,967 조각·약 22.4억 자, 2026-11-13)에서 **그 글자가 든 조각 수 ≥ BROKEN_MIN_DOCF** 인 한글 음절 — 이보다 드문 음절(「싞」 은 1조각 4번)은
+#: 원문에 없는데 출력에만 있으면 OCR·오타 꼴로 본다. 점검: 감사 통과분 쌍 출력(원문에 없는 음절)에서 문턱 20·100 모두 걸린 것은 「싞」 하나뿐(감사 결함).
+#: 다시 만들 때는 chunk 산출의 documents 를 조각마다 글자 집합으로 세어 문턱 이상만 정렬해 적는다(음절 하나가 든 조각 수 = 문서 빈도).
+BROKEN_MIN_DOCF = 20
+_COMMON_SYLLABLES = (
+    "가각간갇갈갉감갑값갓갔강갖갗같갚갛개객갠갤갬갭갯갱갸갹걀걍걔거걱건걷걸검겁것겅겉겊겋게겐겔겜겟겠겡겨격겪견결겸겹겻겼경곁"
+    "계곗고곡곤곧골곪곰곱곳공곶과곽관괄괌괏광괘괜괭괴괸굄굉교굣구국군굳굴굵굶굼굽굿궁궂궈권궐궜궤귀귄귈귐귓규균귤그극근글긁금"
+    "급긋긍긔기긱긴길김깁깃깅깊까깍깎깐깔깜깝깡깥깨깬깰깸깻깼깽꺄꺼꺽꺾껄껌껍껏껐껑께껭껴꼈꼐꼬꼭꼰꼴꼼꼽꼿꽁꽂꽃꽈꽉꽝꽤꽹꾀"
+    "꾸꾹꾼꿀꿇꿈꿉꿋꿍꿔꿨꿩꿰뀌뀐뀔뀜끄끈끊끌끓끔끗끙끝끼끽낀낄낌낍나낙낚난낟날낡남납낫났낭낮낯낱낳내낵낸낼냄냅냇냈냉냐냑냥"
+    "너넉넋넌널넒넓넘넙넛넜넝넣네넥넨넬넴넵넷넸녀녁년념녔녕녘녜노녹논놀놈놉놋농높놓놔놨뇌뇨뇽누눅눈눌눔눕눗눙눠눴뉘뉜뉠뉨뉴뉼"
+    "늄늉느늑는늘늙늠능늦늪늬니닉닌닐님닙닛닝다닥닦단닫달닭닮닳담답닷당닻닿대댁댄댈댐댑댓댔댕댜더덕던덜덟덤덥덧덩덫덮데덱덴델"
+    "뎀뎁뎃뎅뎌뎠도독돈돋돌돔돕돗동돛돤돼됐되된될됨됩됴두둑둔둘둠둡둣둥둬뒀뒈뒤뒷뒹듀듈듐드득든듣들듦듬듭듯등듸디딕딘딛딜딤딥"
+    "딧딨딩딪따딱딴딸땀땄땅때땐땔땜땠땡떄떠떡떤떨떫떳떴떻떼뗀뗄뗏뗐또똑똘똥뚜뚝뚤뚫뚱뛰뛴뛸뜀뜨뜩뜬뜯뜰뜸뜻띄띈띌띔띠띤띨띰띵"
+    "라락란랄람랍랏랐랑랗래랙랜랠램랩랫랬랭랴략량러럭런럴럼럽럿렀렁렇레렉렌렐렘렙렛렝려력련렬렴렵렷렸령례롄로록론롤롬롭롯롱뢰"
+    "뢴료룔룡루룩룬룰룸룹룻룽뤄뤘뤼류륙륜률륨륭르륵른를름릅릇릉릎리릭린릴림립릿링마막만많맏말맑맘맙맛망맞맟맡맣매맥맨맬맴맵맷"
+    "맹맺먀머먹먼멀멈멋멍멎메멕멘멜멤멥멧멩며멱면멸몄명몇모목몫몬몰몸몹못몽뫼묘무묵묶문묻물묽묾뭄뭇뭉뭍뭐뭔뭘뭣뮈뮌뮐뮤뮨뮬뮴"
+    "므믄믈믐미믹민믿밀밈밉밋밌밍및밑바박밖반받발밝밟밤밥밧방밭배백밴밸뱀뱃뱅뱉뱌뱡버벅번벋벌범법벗벙벚베벡벤벧벨벰벳벵벼벽변"
+    "별볍볏병볕보복볶본볼봄봅봇봉봐봤뵈뵙부북분붇불붉붐붓붕붙뷔뷰뷴뷸븀브븐블비빅빈빌빔빕빗빙빚빛빠빡빤빨빰빲빳빴빵빻빼빽뺀뺄"
+    "뺌뺏뺐뺑뺨뺷뺸뻐뻑뻔뻗뻘뻣뻤뻥뻬뼈뼛뽀뽄뽐뽑뽕뾰뿌뿍뿐뿔뿜쁘쁜쁠쁨삐삑삔삠삥사삭삯산살삶삼삽삿샀상샅새색샌샐샘샛생샤샨샬"
+    "샴샵샷샹샾섀서석섞선섣설섦섬섭섯섰성섶세섹센셀셈셉셋셌셍셑셔션셜셧셨셩셰셴셸소속솎손솔솜솝솟송솥쇄쇠쇳쇼쇽숀숄숍숏수숙순"
+    "숟술숨숫숭숯숱숲숴쉐쉑쉘쉥쉬쉰쉴쉼쉽슁슈슌슐슘슛슝스슥슨슬슭슴습슷승시식신싣실싫심십싯싱싶싸싹싼쌀쌈쌌쌍쌓쌔쌕쌤쌩써썩썬"
+    "썰썸썹썼썽쎄쎈쏘쏙쏜쏟쏠쏨쏭쏴쐈쐐쐬쑤쑥쓰쓱쓴쓸씀씁씌씨씩씬씰씸씹씻씽아악안앉않알앎앓암압앗았앙앞애액앤앨앰앱앳앴앵야약"
+    "얀얄얇얌얏양얕얗얘어억언얹얻얼얽엄업없엇었엉엊엌엎에엑엔엘엠엡엣엥여역엮연열엷염엽엾엿였영옅옆옇예옌옐옛오옥온올옭옮옳옴"
+    "옵옷옹옻와왁완왈왑왓왔왕왜왠외왼요욕욘욜욤용우욱운울움웁웃웅워웍원월웜웠웨웩웬웰웹위윅윈윌윔윕윗윙유육윤율윰윳융윷으윽은"
+    "을읊음읍응의읜이익인일읽잃임입잇있잉잊잎자작잔잖잘잠잡잣잤장잦재잭잰잴잼잽잿쟁쟈쟝쟤저적전절젊점접젓정젖제젝젠젤젬젯져젹"
+    "젼졌졍졔조족존졸좀좁종좆좇좋좌죄죈죔죗죠죤주죽준줄줌줍줏중줘줬쥐쥔쥘쥬쥴즈즉즌즐즘즙증지직진질짊짐집짓징짖짙짚짜짝짠짢짤"
+    "짧짬짭짰짱째쨌쨰쩌쩍쩐쩔쩜쩡쩨쪄쪘쪼쪽쫄쫌쫑쫒쫓쫙쬐쭈쭉쭐쭤쯔쯤찌찍찐찔찜찝찡찢찧차착찬찮찰참찹찻찼창찾채책챈챌챔챕챗챘"
+    "챙챠챤처척천철첨첩첫청체첵첸첼쳄쳇쳐쳤쳬초촉촌촐촘촛총촤촨촬최쵤쵸춉추축춘출춤춥춧충춰췄췌취츄츈츌츠측츨츰층치칙친칠칡침"
+    "칩칫칭카칵칸칼캄캅캇캉캐캔캘캠캡캣캥캬커컥컨컫컬컴컵컷컸컹케켁켄켈켐켑켓켕켜켠켤켰코콕콘콜콤콥콧콩콰콴콸쾃쾅쾌쾨쾰쿄쿠쿡"
+    "쿤쿨쿰쿵쿼퀀퀄퀘퀜퀴퀵퀸퀼큅큐큘크큰클큼큽키킥킨킬킴킵킷킹타탁탄탈탉탐탑탓탔탕태택탠탤탬탭탯탰탱탸터턱턴털텀텁텃텅테텍텐"
+    "텔템텝텟텨텼톈토톡톤톨톰톱톳통퇘퇴툇투툭툰툴툼퉁퉈튀튄튈튐튕튜튠튤튬트특튼튿틀틈틋틔티틱틴틸팀팁팃팅파팍팎판팔팜팝팟팠팡"
+    "팥패팩팬팰팸팹팻팽퍼퍽펀펄펌펐펑페펙펜펠펨펩펫펭펴편펼폄폈평폐포폭폰폴폼폿퐁표푯푸푹푼풀풂품풋풍퓌퓨퓰퓸프픈플픔피픽핀필"
+    "핌핍핏핑하학한할핥함합핫항해핵핸핼햄햅햇했행햐향허헌헐험헙헛헝헤헥헨헬헴헵헷헹혀혁현혈혐협혓혔형혜호혹혼홀홈홉홋홍홑화확"
+    "환활홧황홰횃회획횐횟횡효횻후훅훈훌훑훔훗훙훠훤훨훼휀휘휜휠휨휩휴휼흄흉흐흑흔흘흙흠흡흥흩희흰히힉힌힐힘힙힝"
+)
+_COMMON_SET = frozenset(_COMMON_SYLLABLES)
+#: 원문에 없는데 출력에 더 많으면 탈락하는 이상 문자 — 대체 문자(U+FFFD)·사용자 정의 영역·제어 문자(줄바꿈·탭 제외)·폭 없는 문자·낱자모(옛 자모·호환 자모 — 가운뎃점으로 쓰는 아래아 U+318D 는 뺌)
+_ODD_CHARS = re.compile(
+    "[\ufffd\ue000-\uf8ff\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2060\ufeff"
+    "\u1100-\u11ff\u3131-\u318c\uffa0-\uffdc]"
+)
+
+
+def broken_chars(src: str, out: str) -> dict[str, Any]:
+    """{rare: {음절: 출력 횟수}, odd: {문자: 출력에서 늘어난 횟수}} — 원문에 없는 희귀 음절, 원문보다 늘어난 이상 문자."""
+    s, o = unicodedata.normalize("NFC", src), unicodedata.normalize("NFC", out)
+    s_set = set(s)
+    rare = {
+        c: n
+        for c, n in sorted(Counter(o).items())
+        if 0xAC00 <= ord(c) <= 0xD7A3 and c not in s_set and c not in _COMMON_SET
+    }
+    a, b = Counter(_ODD_CHARS.findall(s)), Counter(_ODD_CHARS.findall(o))
+    odd = {c: n - a.get(c, 0) for c, n in sorted(b.items()) if n > a.get(c, 0)}
+    return {"rare": rare, "odd": odd}
+
+
+def check_broken_chars(src: str, out: str) -> CheckResult:
+    """rp.broken_chars — 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만에서만 나오는 「싞」 류 오타·OCR 꼴)이나 대체 문자·제어 문자·낱자모가 출력에 생김."""
+    r = broken_chars(src, out)
+    if r["rare"] or r["odd"]:
+        parts = []
+        if r["rare"]:
+            parts.append(
+                "희귀 음절 " + " ".join(f"「{c}」{n}번" for c, n in list(r["rare"].items())[:5])
+            )
+        if r["odd"]:
+            parts.append(
+                "이상 문자 "
+                + " ".join(f"U+{ord(c):04X}×{n}" for c, n in list(r["odd"].items())[:5])
+            )
+        return CheckResult("rp.broken_chars", "fail", " · ".join(parts))
+    return CheckResult("rp.broken_chars", "pass")
+
+
 CHECK_IDS = (
     "rp.numbers",
     "rp.boundary_pairs",
@@ -924,6 +1298,10 @@ CHECK_IDS = (
     "rp.conditions",
     "rp.table_rows",
     "rp.format_artifacts",
+    "rp.hedges",
+    "rp.legal_terms",
+    "rp.structure_added",
+    "rp.broken_chars",
 )
 
 
@@ -954,6 +1332,12 @@ def run_checks(
         check_conditions(src, out),
         check_table_rows(src, out),
         check_format_artifacts(src, out),
+        check_hedges(src, out),
+        check_legal_terms(src, out, legal=legal_quoted),
+        CheckResult("rp.structure_added", "skip", "구조 요약 문체는 제목·글머리표를 새로 만듦")
+        if style in STRUCTURE_EXEMPT_STYLES
+        else check_structure_added(src, out),
+        check_broken_chars(src, out),
     ]
     if only is not None:
         keep = set(only)
@@ -976,6 +1360,10 @@ CHECK_LABEL = {
     "rp.conditions": "조건·요건 구절",
     "rp.table_rows": "표 줄 수",
     "rp.format_artifacts": "형식 찌꺼기",
+    "rp.hedges": "정도어·완곡 표현",
+    "rp.legal_terms": "개정 문언·법률 용어·정의어",
+    "rp.structure_added": "덧붙은 제목·목록 기호",
+    "rp.broken_chars": "깨진 글자",
     "rp.eval_match": "평가 보존 문장",
 }
 MODALITY_LABEL = {
@@ -1255,6 +1643,61 @@ def explain_failure(
             for name, _rx in _ARTIFACTS
             if len(b[name]) > len(a[name])
         ]
+    if check == "rp.hedges":
+        ns, no = norm_ws(src), norm_ws(out)
+        res = []
+        for k, (x, y, kind) in hedge_diffs(src, out).items():
+            rx = _CANMOD if k == "canmod" else _HEDGE_RX[k]
+            label = _HEDGE_LABEL[k]
+            if kind == "added":
+                m = rx.search(no)
+                sn = f"'{_ctx(no, m.start(), m.end())}'에 " if m else ""
+                res.append(
+                    f"초안의 {sn}원문에 없는 {label} 표현이 생겼습니다 — 단정한 문장을 조심스러운 표현으로 바꾸지 마십시오"
+                )
+                continue
+            m = rx.search(ns)
+            sn = f"'{_ctx(ns, m.start(), m.end())}'의 " if m else ""
+            res.append(
+                f"원문의 {sn}{label} 표현이 {x}곳인데 초안에는 {y}곳입니다 — 정도를 나타내는 낱말·조심스러운 표현을 빼서 단정하지 말고 같은 뜻으로 남기십시오"
+            )
+        return res
+    if check == "rp.legal_terms":
+        prob = legal_term_problems(
+            src, out, legal=style == "quoted_explain"
+        )  # 법령·행정규칙 층 = quoted_explain 문체
+        res = [
+            f"원문의 {n} 표현이 {x}곳인데 초안에는 {y}곳입니다 — 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다)은 다른 낱말(변경한다·효력을 발휘한다·대체한다)로 바꾸지 말고 그대로 두십시오"
+            for n, x, y in prob["amend"]
+        ]
+        res += [
+            f"원문의 법률 용어 {n} 이(가) {x}곳인데 초안에는 {y}곳입니다 — 다른 말로 풀지 말고 용어 그대로 쓰십시오"
+            for n, x, y in prob["terms"]
+        ]
+        res += [
+            f"원문이 정의한 용어 「{_cut(x, 30)}」 이(가) 초안에 없습니다 — 정의된 용어는 풀어 쓰지 말고 그대로 쓰십시오"
+            for x in prob["defined"][:3]
+        ]
+        return res
+    if check == "rp.structure_added":
+        return [
+            f"초안에 {w} — 원문에 없는 제목·글머리표·목록 기호를 만들지 말고 원문의 구조(제목·목록 표기)를 그대로 쓰십시오"
+            for w in structure_findings(src, out)[:4]
+        ]
+    if check == "rp.broken_chars":
+        r = broken_chars(src, out)
+        res = []
+        for c in list(r["rare"])[:3]:
+            m = re.search(re.escape(c), norm_ws(out))
+            sn = f"'{_ctx(norm_ws(out), m.start(), m.end())}'의 " if m else ""
+            res.append(
+                f"초안의 {sn}「{c}」 은(는) 깨진 글자·오타로 보입니다 — 원문의 낱말을 정확한 한글로 쓰십시오"
+            )
+        for c, n in list(r["odd"].items())[:2]:
+            res.append(
+                f"초안에 읽을 수 없는 문자 U+{ord(c):04X} 이(가) {n}개 있습니다 — 지우십시오"
+            )
+        return res
     if check == "rp.eval_match":
         return [
             "초안에 평가용으로 보존한 문장과 같은 줄이 있습니다 — 그 문장을 다른 표현으로 바꾸십시오"
@@ -1402,6 +1845,20 @@ def checks_digest() -> str:
             str(POLARITY_TOLERANCE),
             str(CONDITION_FAMILIES),
             str([n for n, _rx in _ARTIFACTS]),
+            str(HEDGE_CLASSES),
+            str((AMEND_STEMS, LEGAL_TERMS, _AMEND_REPLACE.pattern, _STATUTE_SENT.pattern)),
+            str(
+                (
+                    TITLE_MAX_CHARS,
+                    TITLE_IN_SRC,
+                    HEAD_SIM,
+                    HEAD_LONG,
+                    STRUCTURE_EXEMPT_STYLES,
+                    BROKEN_MIN_DOCF,
+                    hashlib.sha256(_COMMON_SYLLABLES.encode()).hexdigest()[:8],
+                    _ODD_CHARS.pattern,
+                )
+            ),
             str(
                 (
                     MIX_MIN_COUNT,

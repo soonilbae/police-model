@@ -26,7 +26,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-4"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-5"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -44,7 +44,7 @@ JUDGE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "item": {"type": "string", "enum": list(G.RJ_CHECKLIST_V1)},
+                    "item": {"type": "string", "enum": list(G.RJ_CHECKLIST_V2)},
                     "ok": {"type": "boolean"},
                 },
                 "required": ["item", "ok"],
@@ -84,6 +84,8 @@ CHECK_SHORT = {
     "fluency": "rp.fluency",
     "conditions": "rp.conditions",
     "table_rows": "rp.table_rows",
+    "hedges": "rp.hedges",
+    "legal_terms": "rp.legal_terms",
 }
 #: 어체 → 프롬프트 한 줄(config rephrase.speech_levels 가 있을 때만 사용자 메시지에 들어감)
 SPEECH_LINE = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
@@ -92,6 +94,8 @@ ALWAYS_ON = (
     "rp.length_ratio",
     "rp.law_verbatim",
     "rp.format_artifacts",
+    "rp.structure_added",
+    "rp.broken_chars",
 )
 #: 마크다운 표 줄이 글자의 이 몫을 넘는 조각은 생성 전에 `skipped(table_heavy)` — 표는 글자 그대로여야 해서 다르게 쓸 거리가 없음(학습은 원문을 되풀이)
 TABLE_HEAVY_SHARE = 0.5
@@ -795,7 +799,7 @@ async def judge_text(
         unit.text,
         G.RJ_REASONS_V1,
         status=run.status,
-        checklist_items=G.RJ_CHECKLIST_V1,
+        checklist_items=G.RJ_CHECKLIST_V2,
     )
     return G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status

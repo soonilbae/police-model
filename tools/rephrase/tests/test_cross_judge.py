@@ -448,14 +448,14 @@ def _judged(
 
 
 def _full(ok=True, bad=None):
-    return [{"item": i, "ok": (i != bad) and ok} for i in G.RJ_CHECKLIST_V1]
+    return [{"item": i, "ok": (i != bad) and ok} for i in G.RJ_CHECKLIST_V2]
 
 
 def test_check_judge_checklist_forces_fail_on_any_false_item_even_if_verdict_is_pass():
-    r = G.check_judge(_judged(_full()), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V1)
+    r = G.check_judge(_judged(_full()), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V2)
     assert r.outcome == "pass" and r.checklist and not r.checklist_override
     r = G.check_judge(
-        _judged(_full(bad="conditions")), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V1
+        _judged(_full(bad="conditions")), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V2
     )
     assert (
         r.outcome == "fail"
@@ -467,13 +467,13 @@ def test_check_judge_checklist_forces_fail_on_any_false_item_even_if_verdict_is_
         _judged(_full(bad="numbers"), verdict="fail", reasons=["condition_changed"]),
         SRC,
         G.RJ_REASONS_V1,
-        checklist_items=G.RJ_CHECKLIST_V1,
+        checklist_items=G.RJ_CHECKLIST_V2,
     )
     assert r.outcome == "fail" and r.reasons == ["condition_changed"] and not r.checklist_override
 
 
 def test_check_judge_checklist_shape_is_enforced_but_absence_is_tolerated():
-    kw = {"checklist_items": G.RJ_CHECKLIST_V1}
+    kw = {"checklist_items": G.RJ_CHECKLIST_V2}
     assert G.check_judge(_judged(None), SRC, G.RJ_REASONS_V1, **kw).outcome == "pass", (
         "옛 판정(점검 목록 없음)은 그대로"
     )
@@ -501,10 +501,12 @@ def test_check_judge_checklist_shape_is_enforced_but_absence_is_tolerated():
 def test_judge_schema_and_skill_carry_the_same_checklist_items():
     props = U.JUDGE_SCHEMA["properties"]
     assert list(props)[0] == "checklist", "점검 목록이 verdict 앞 — 판정 전에 항목마다 대 보게"
-    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(G.RJ_CHECKLIST_V1)
+    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(G.RJ_CHECKLIST_V2)
     assert U.JUDGE_SCHEMA["required"] == ["checklist", "verdict", "reasons", "quotes"]
     body = G.load_skill(U.SKILLS_DIR, "rj-base").body
-    assert all(f"`{i}`" in body for i in G.RJ_CHECKLIST_V1), "skill 이 열 항목을 모두 이름으로 요구"
+    assert all(f"`{i}`" in body for i in G.RJ_CHECKLIST_V2), (
+        "skill 이 열세 항목을 모두 이름으로 요구"
+    )
     for phrase in ("필요한 때", "~하기 위하여", "~에 한하여", "하여야 한다", "아니 된다", "인근"):
         assert phrase in body, f"점검 목록이 {phrase!r} 류의 조건·양태 문구를 짚음"
 
@@ -515,7 +517,7 @@ def test_fake_judge_fills_checklist_and_conflict_mode_is_forced_to_fail(tmp_path
     _, _, lines, _ = units_of(out)
     ok = [ln for ln in lines if ln["status"] == "generated"]
     assert ok and all(
-        [c["item"] for c in ln["c2"]["checklist"]] == list(G.RJ_CHECKLIST_V1)
+        [c["item"] for c in ln["c2"]["checklist"]] == list(G.RJ_CHECKLIST_V2)
         and all(c["ok"] for c in ln["c2"]["checklist"])
         for ln in ok
     )
