@@ -50,3 +50,4 @@
 - [project-qagen-v23-tuning.md](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(조각난 정답)·인용 따옴표·Solar 병렬 도구/거짓 라벨 판정; 하네스 명령 제약
 - [project-pbench-final-s1.md](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 content_id 를 바꿔 옛 시험 8곳 깨짐·공유 사본 못 고침·types 없는 타입은 tool.toml 주석·워크트리 시험 py.sh
 - [project-gen-v25-cross-judge.md](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새 C1 리플레이 수치/방법·하네스 명령 제약·ruff _vendor 재사고
+- [project-qagen-v26-target-selection.md](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_TEXT fixture 를 깸·감사 재생(옛/새 qakit 사본 비교)·하네스 heredoc 제약
