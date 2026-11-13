@@ -2475,7 +2475,7 @@ stages:
           registry: "art://pbench/id-registry-study-v0@approved"
           registry_eval: "art://pbench/id-registry-eval-v0@approved"
           external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
-          context: ["art://ingest/polqa-v1-text@approved"]
+          context: ["art://ingest/polqa-v1-text@approved", "art://ingest/polqa-v1-heldout-text@approved"]   # 2026-11-13 고침: 2026 봉인 문항의 지문(doc_ref)이 이 산출에 있음 — 빠져 지문 문항 82/259 가 지문을 못 얻음
           candidates: ["art://derive/law-bench-candidates-study@approved"]   # 법령 조문 번호 과제. 115 쟁점 극성 후보(art://derive/aihub-115-bench-candidates-study@approved)는 derive_bench_issue 가 풀린 뒤 이 목록에 더함(Q2-165 ②)
           qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
                       "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
