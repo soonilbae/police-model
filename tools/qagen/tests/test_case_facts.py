@@ -574,7 +574,7 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     from pmodel_qagen import gencore as G
     from pmodel_qagen import units as U
 
-    assert K.QAKIT_VERSION == "qk-6"
+    assert K.QAKIT_VERSION == "qk-7"
     judge = G.load_skill(U.SKILLS_DIR, "qj-base")
     assert judge.version >= 8
     for k in (

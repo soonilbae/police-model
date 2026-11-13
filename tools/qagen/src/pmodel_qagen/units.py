@@ -749,7 +749,10 @@ def final_text(su: SlotUnit, text: str) -> str:
     """모델이 쓴 글(질문 또는 참 진술) → 사용자에게 보일 글. 거짓 참거짓은 코드가 정답 구절의 값을 바꾼 진술."""
     s = su.slot
     if s.form == "truefalse" and s.truth is False and s.swap_to:
-        return K.swap_in_statement(text, su.span, s.swap_to) or text
+        return (
+            K.swap_in_statement(text, su.span, s.swap_to, fix_josa=s.kind in K.TRUEFALSE_POOL_KINDS)
+            or text
+        )
     return text
 
 
@@ -954,7 +957,11 @@ def text_checks(
     ch["qg.fact_preserve"] = "pass" if en else "skip"
     if probs2:
         fail("qg.fact_preserve", "; ".join(f"{a}: {b}" for a, b in probs2))
-    r = FC.check_no_new_entities(chunk.text, text, known_names=ctx.known_names)
+    r = FC.check_no_new_entities(
+        chunk.text,
+        text,
+        known_names=(*ctx.known_names, *K.own_title_names(chunk.title, chunk.abbrs)),
+    )  # 판 3.1 — 조각 자신의 법령·규칙 이름(조각 글에는 이름 줄이 없고 `출처:` 로만 줌)과 그 약칭·접미 꼴은 새 이름이 아님
     ch["qg.no_new_entities"] = r.status
     if r.failed:
         fail("qg.no_new_entities", r.detail)
@@ -1142,6 +1149,19 @@ _BLANK_NOTE = (
 )
 
 
+#: 응용 꼴의 빈칸 안내(판 3.1) — 일반 꼴의 「나머지를 살려 질문으로」 안내를 응용에 그대로 주면 모델이 규칙 문장을 한 문장 질문으로 바꿔 버림(저장 파일럿 첫 시도 98 중 93 이 「문장이 하나뿐」으로 탈락)
+_BLANK_NOTE_APPLICATION = (
+    "`<빈칸 문장>` 은 정답 문장(규칙)에서 정답 구절 자리를 "
+    + BLANK_MARK
+    + " 로 비운 것입니다. **이 문장을 그대로 질문으로 바꾸지 마십시오.** 이 규칙의 조건을 충족하는 일반 인물의 짧은 상황을 두세 문장으로 먼저 쓰고, "
+    "마지막 한 문장으로 "
+    + BLANK_MARK
+    + " 자리를 묻습니다. 정답 구절 「{span}」 은 쓰지 말고, "
+    + BLANK_MARK
+    + " 기호도 남기지 마십시오.\n"
+)
+
+
 def blank_sentence(su: SlotUnit) -> str | None:
     """정답 문장에서 정답 구절 자리를 빈칸 표지로 비운 글 — 목록 꼴·참거짓에는 없음. 모델이 「정답을 빼고 나머지로 묻는」 일을 틀리지 않게(파일럿: Solar 구절 질문 61/158 이 정답을 질문에 씀)."""
     s = su.slot
@@ -1245,7 +1265,17 @@ def user_prompt(su: SlotUnit, feedback: str | None) -> str:
         span=su.span,
         sentence=su.sentence,
         blank=(f"<빈칸 문장>{bl}</빈칸 문장>\n" if bl else ""),
-        note=(_BLANK_NOTE.format(span=su.span) if bl else "") + note + art,
+        note=(
+            (
+                (_BLANK_NOTE_APPLICATION if s.form == "application" else _BLANK_NOTE).format(
+                    span=su.span
+                )
+            )
+            if bl
+            else ""
+        )
+        + note
+        + art,
         out_kind="참인 진술 한 문장" if tf else "질문 한 문장",
         out_key="statement" if tf else "question",
     )

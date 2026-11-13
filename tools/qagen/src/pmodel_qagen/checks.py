@@ -746,7 +746,12 @@ def post_items(
         if su is not None:
             text = final
             if g["form"] == "truefalse" and g.get("truth") is False and g.get("swap"):
-                sw = K.swap_in_statement(final, g["swap"]["to"], g["swap"]["from"])
+                sw = K.swap_in_statement(
+                    final,
+                    g["swap"]["to"],
+                    g["swap"]["from"],
+                    fix_josa=su.slot.kind in K.TRUEFALSE_POOL_KINDS,
+                )
                 text = sw if sw else final
             checks, failed, _info = U.text_checks(inp.ctx, su, text, final)
             bad = [x for x in failed if x["check"] != "qg.dedup"]
