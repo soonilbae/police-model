@@ -54,6 +54,14 @@ MEASURE_SINCE = {
     "pbench.giant_component": 6,
     "pbench.contam": 6,
     "pbench.gen": 6,
+    # 판 6 S2(§20.8): 근접 중복 — final 의 단일 수 measure(게이트용)·근접 단계 칸·overlap 의 표
+    "pbench.final.giant_max_share": 6,
+    "pbench.final.unhandled_train_hit_items": 6,
+    "pbench.final.near_dup": 6,
+    "pbench.overlap.pairs": 6,
+    "pbench.overlap.grid": 6,
+    "pbench.overlap.template_affixes": 6,
+    "pbench.overlap_skipped_by_reason": 6,
 }
 
 
@@ -376,6 +384,10 @@ def precheck(
     p, f = validate(command, raw)
     if p is None:
         return f
+    if command == "overlap":  # 판 6 S2 — 근접 중복 실측 표(pbench.md §20.1)
+        from . import overlap as OV  # noqa: PLC0415 — 순환 import 를 피함
+
+        return OV.precheck_overlap(p, Path(out), f)
     if command in (
         "final",
         "final_gen",
@@ -1281,6 +1293,14 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
             + ([li("registry_eval", p.registry_eval, "id_registry")] if p.registry_eval else [])
         )
         return post_ids(d, out, ins, p, contract_version=m.get("contract_version"))
+    if body.get("command") == "overlap":
+        from . import overlap as OV  # noqa: PLC0415
+        from .cli import overlap_build  # noqa: PLC0415 — 순환 import 를 피함
+        from .params import OverlapParams  # noqa: PLC0415
+
+        op = OverlapParams.model_validate(body["params"])
+        obuilt, octx, _oins = overlap_build(op, out)
+        return OV.post_overlap(d, out, obuilt, octx)
     if body.get("command") in ("final", "final_gen"):
         from . import finalpost as FP  # noqa: PLC0415
         from .cli import final_build, gen_build  # noqa: PLC0415 — 순환 import 를 피함

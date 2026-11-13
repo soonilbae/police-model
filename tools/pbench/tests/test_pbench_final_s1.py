@@ -30,6 +30,14 @@ from pmodel_core import manifest as mf
 REPO = Path(__file__).resolve().parents[3]
 SUITES = ("suite_final_heldout", "suite_final_aux", "suite_scored")
 ROLES = ("id_registry", *SUITES, "blocklist", "contam", "near_index")
+#: 판 6 S2 — near_dup 값이 필수. 이 시험 세계(지어낸 짧은 문항)는 완전 일치 쪽만 쓰도록 두 끝값을 크게(S1 의 줄기+보기 열쇠 일치와 같은 간선) — 근접 중복 자체는 test_pbench_final_s2.py
+NEAR_EXACT_ONLY = {
+    "exact_max_chars": 400,
+    "jaccard_from_chars": 500,
+    "jaccard": 0.8,
+    "short_min_words": 1,
+    "answer_token_vocab": [],
+}
 
 
 # ═════════════════════════ 합성 입력 ═════════════════════════
@@ -344,6 +352,7 @@ class FW:
             "scored_tier": "final_aux",
             "scored_min_items": 5,
             "giant_component_max_share": 0.5,
+            "near_dup": NEAR_EXACT_ONLY,
             "position": "balanced_cyclic",
         }
         p.update(over)
@@ -458,7 +467,9 @@ def test_pb100_merge_does_not_change_gate_and_dev_items_are_reported(fw):
         "이 세계에서는 gate 문항과 2026 문항이 한 성분이 아님(아래 cross 시험이 한 성분인 경우)"
     )
     assert mj(r.dir("suite_final_aux"))["pbench.final.cross_tier_components"] == 0
-    assert cj["kmmlu_hits"] is None, "S2 몫 — 재지 않은 칸은 null(0 아님)"
+    assert cj["kmmlu_hits"] is None, (
+        "대조만 하는 원천(KMMLU-Redux 등)이 입력에 없음 — 재지 않은 칸은 null(0 아님)"
+    )
     m = mj(r.dir("contam"))["pbench.contam"]
     assert m["dev_conflicts"] == len(cj["dev_conflicts"]) and m["kmmlu_hits"] is None
 
@@ -489,7 +500,7 @@ def test_pb101_v01_contains_v0_and_adds_group_closure_only(fw):
     assert (
         m["units"] == 1
         and m["by_reason"] == {"group_closure": 1}
-        and m["near_dup_applied"] is False
+        and m["near_dup_applied"] is True
         and m["policy_conflicts"] == 0
     )
 
@@ -540,7 +551,9 @@ def test_pb104_no_sealed_text_in_registry_blocklist_contam_near_index(fw):
 
 
 def test_neg_pb104_text_in_near_index_is_caught(fw, tmp_path):
-    src = V.mutated_src(tmp_path, [("final.py", '"bands": [],', '"bands": [q0[:30]],')])
+    src = V.mutated_src(
+        tmp_path, [("final.py", '"bands": list(n.bands or []),', '"bands": [it["_orig_q"][:30]],')]
+    )
     run = fw.w.run(src=src, params={**fw.w.params(), "limit": 2})
     assert run.rc != 0 and "pbench.no_eval_text" in run.items_failed(), run.log[-400:]
     print(f"\n[음성 대조 잡힘] no_eval_text: {run.st['failures'][0]['message'][:160]}")
@@ -612,25 +625,21 @@ def test_precheck_gate_list_must_match_the_fixed_record(fw):
     assert run.rc == 2 and "inputs.gate_ids_fixed" in run.items_failed(), run.log[-500:]
 
 
-def test_precheck_full_run_needs_approval_and_value_and_near_dup_is_s2(fw):
+def test_precheck_full_run_needs_approval_and_values(fw):
     fx = fw.w
     run = fx.run(fx.params())
     assert run.rc == 2 and "full_run_not_approved" in run.err(), run.log[-400:]
-    run = fx.run({**fx.params(giant_component_max_share=None), "limit": 2, "near_dup": None})
+    run = fx.run({**fx.params(giant_component_max_share=None), "limit": 2})
     assert run.rc == 0, "표본은 거대 성분 값 없이도 돔(셈만)"
     run = fx.run(
         {**fx.params(giant_component_max_share=None), "full_run_approval": "D2-9999@" + "0" * 12}
     )
     assert run.rc == 2 and "param_value_missing" in run.err(), run.log[-400:]
-    nd = {
-        "exact_max_chars": 10,
-        "jaccard_from_chars": 40,
-        "jaccard": 0.8,
-        "short_min_words": 3,
-        "answer_token_vocab": [],
-    }
-    run = fx.run({**fx.params(), "limit": 2, "near_dup": nd})
-    assert run.rc == 2 and "param_value_not_implemented" in run.err(), run.log[-400:]
+    # S2: near_dup 값은 표본·전체 모두 필요 — 통째로 null 이거나 한 칸이라도 null 이면 시작 전 거부
+    for nd in (None, {**NEAR_EXACT_ONLY, "short_min_words": None}):
+        run = fx.run({**fx.params(), "limit": 2, "near_dup": nd})
+        assert run.rc == 2 and "param_value_missing" in run.err(), run.log[-400:]
+        assert "params.near_dup_set" in run.items_failed()
 
 
 def test_precheck_marks_must_come_from_the_same_eval_list(fw):
@@ -697,11 +706,15 @@ def test_two_independent_worlds_give_identical_content_ids(tmp_path):
     """결정적 도구 — 같은 입력을 따로 지은 두 출력 루트에서 일곱 산출물의 content_id 가 같다."""
     ids = []
     for tag in ("a", "b"):
-        rows = DS.exam_rows("polqa_v1", DS.PLAN, DS.SUBJECTS, same_group=((3, 4, 5),), same_stem=((10, 60),))
+        rows = DS.exam_rows(
+            "polqa_v1", DS.PLAN, DS.SUBJECTS, same_group=((3, 4, 5),), same_stem=((10, 60),)
+        )
         world = FW(DS.World(tmp_path / tag, rows))
         run = world.run({**world.params(), "limit": 3})
         assert run.rc == 0, run.log[-500:]
-        ids.append({r: json.loads((run.dir(r) / "manifest.json").read_text())["content_id"] for r in ROLES})
+        ids.append(
+            {r: json.loads((run.dir(r) / "manifest.json").read_text())["content_id"] for r in ROLES}
+        )
     assert ids[0] == ids[1]
 
 
@@ -830,6 +843,7 @@ def gen_params(fw_, gen: dict, **over) -> dict:
         "registry": V.ref_of(fw_.w.w.root, r.dir("id_registry")),
         "near_index": V.ref_of(fw_.w.w.root, r.dir("near_index")),
         "blocklist_human": V.ref_of(fw_.w.w.root, r.dir("blocklist")),
+        "near_dup": NEAR_EXACT_ONLY,
         "position": "balanced_cyclic",
     }
     p.update(over)
@@ -931,7 +945,14 @@ def test_pb98_declaration_compat_and_old_commands_stay_compatible():
     t = tomllib.loads((REPO / "tools/pbench/tool.toml").read_text(encoding="utf-8"))
     assert t["tool"]["contract_version"] == 6
     assert t["compat"] == {"compatible_from": 3, "commands": ["ids", "holdout", "holdout_dev"]}
-    assert t["tool"]["commands"] == ["ids", "holdout", "holdout_dev", "final", "final_gen"]
+    assert t["tool"]["commands"] == [
+        "ids",
+        "holdout",
+        "holdout_dev",
+        "final",
+        "final_gen",
+        "overlap",
+    ]
     decl = spec.load_tool(REPO / "tools/pbench/tool.toml", strict=True)
     comp = {"params": {"x": 1}, "inputs": {}, "rights": {"train": "allow"}, "tool_version": "0.1.0"}
     for cmd in ("ids", "holdout", "holdout_dev"):
@@ -941,7 +962,7 @@ def test_pb98_declaration_compat_and_old_commands_stay_compatible():
             {**comp, "contract_version": 6, "command": cmd},
         )
         assert why and why.startswith("끝남(호환"), (cmd, why)
-    for cmd in ("final", "final_gen"):
+    for cmd in ("final", "final_gen", "overlap"):
         assert (
             runner._compat_why(
                 decl,
@@ -950,7 +971,9 @@ def test_pb98_declaration_compat_and_old_commands_stay_compatible():
             )
             is None
         ), "새 명령은 옛 산출이 없어 호환 목록에 없음"
-    assert decl.roles_for({}, command="final") == [  # near_index(overlap_index) = D2-0452 배선으로 풂
+    assert decl.roles_for(
+        {}, command="final"
+    ) == [  # near_index(overlap_index) = D2-0452 배선으로 풂
         "id_registry",
         *SUITES,
         "contam",
@@ -1083,7 +1106,9 @@ def test_old_artifacts_standalone_postcheck_does_not_demand_the_new_measure_name
     from pmodel_pbench import checks as C
 
     new = {n for n, v in C.MEASURE_SINCE.items() if v == 6}
-    assert len(new) == 9 and new <= set(C.MEASURE_NAMES)
+    assert len(new) == 16 and new <= set(
+        C.MEASURE_NAMES
+    )  # S1 9 + S2 7(near_dup·단일 수 둘·overlap 넷)
     assert not new & set(C.measure_names_for(5)), (
         "판 5 산출물의 단독 재검사는 판 6 칸을 요구하지 않음"
     )

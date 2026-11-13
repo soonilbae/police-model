@@ -809,8 +809,9 @@ summary = "봉인·채점형 문항마다 학습 자료 겹침 보고 + 개발 �
 files = ["contam.json", "items/shard_{idx:06d}.jsonl.zst"]
 record = "{eval_ref, suite, origin, train_hits{item, item_answer, passage, citation} | null, kmmlu_hit, cross_tier}"
 # eval_ref = sha256(문항 id) 앞 12자(prep §17.7 과 같은 꼴 — 글 없음). suite = 이 run 의 봉인·채점형 묶음 이름. origin = 문항의 item_origin. train_hits = 학습 쪽 표시 겹(marks 의 eval.eval_refs)에서 모은 적중 수 —
-#   채점형 후보 문항은 평가 목록 밖이라 null. citation 은 뜻·재료가 계약에 없어 null(재지 않음 — 0 을 박지 않음). kmmlu_hit = null(S2 의 overlap 이 켬 — 재지 않음, 0 아님). cross_tier = 다른 tier 문항과 한 성분인가.
-# contam.json = {rules{…}, dev_conflicts[{item_id, dev_suite}], kmmlu_hits[…], inputs[{role, content_id}]}. dev_conflicts 의 item_id 는 개발 묶음 산출의 문항 id 그대로(개발 문항 id 는 봉인 글이 아님).
+#   채점형 후보 문항은 평가 목록 밖이라 null. citation 은 뜻·재료가 계약에 없어 null(재지 않음 — 0 을 박지 않음). kmmlu_hit = 기출(외부 문항) 줄만 불리언(KMMLU-Redux 등 대조 원천이 입력에 있을 때 — S2 근접 중복 규칙으로 대조), 대조 원천이 없거나 후보 문항 줄이면 null(재지 않음, 0 아님). cross_tier = 다른 tier 문항과 한 성분인가.
+# contam.json = {rules{…}, dev_conflicts[{item_id, dev_suite}], kmmlu_hits[{kmmlu, exam, exam_suite, match}] | null, inputs[{role, content_id}]}. dev_conflicts 의 item_id 는 개발 묶음 산출의 문항 id 그대로(개발 문항 id 는 봉인 글이 아님).
+#   kmmlu_hits 줄 = KMMLU-Redux ↔ 기출 적중 한 쌍(S2 — 양쪽 eval_ref 12자 해시, exam_suite ∈ 봉인 묶음 이름 | not_sealed, match ∈ exact | near). 대조 원천이 입력에 없으면 null(재지 않음).
 #   계약 문안(§20.13 ③)은 rules 를 적지 않았으나 구현(finalchecks.check_contam)이 요구해 그대로 적음 — 규칙 판 열쇠 자리.
 # 소비자: 사람(봉인 승인 근거 — §20.7)·보고 단계(dev_conflicts 로 개발 묶음 결과에서 그 문항을 뺀 열 — §20.18). 도구 소비자 없음 → requires 없음.
 checks = [
@@ -836,8 +837,21 @@ checks = [
   "entry.order_by_key",           # (eval_ref, suite) 코드포인트 오름차순, 중복 없음
 ]
 
-# overlap_profile(생산 pbench overlap — §20.13 ①): S2 에서 더함(S1 에는 overlap 명령이 없어 생산자가 없음 — 생산자 없는 타입을 먼저 두지 않음).
-#   설계 메모: files = ["profile.json"], record = {rules{tmpl, norm, shingle, grid}, inputs[{role, content_id}], pairs{…}, grid{…}, template_affixes{…}, skipped{…}}, checks profile.fields·profile.no_text.
+[types.overlap_profile]
+status = "v1-draft"   # 생산자(pbench overlap) 계약 판 6 S2(docs/tools/pbench.md §20.1·§20.13 ①·§20.8, D2-0452) — 근접 중복 실측 표. 문항 글·보기·정답 없음(원천 이름·길이 구간·유사도 띠·수만)
+summary = "근접 중복 실측 표 — 원천 쌍 × 길이 구간 × 유사도 띠별 쌍 수(틀 문구를 뗀 경우·안 뗀 경우 나란히), 경계값 격자 칸마다 합쳐지는 문항 수·성분 수·한 과제 최대 성분 몫, 뗀 틀 조각의 수·길이, 짧은 글 재료(어절 수 분포). 사람 값(근접 중복 경계값·거대 성분 경보)의 재료"
+files = ["profile.json"]
+record = "{rules{tmpl, norm, shingle, grid}, inputs[{role, content_id}], pairs{<원천 쌍>: {<길이 구간>: {<유사도 띠>: {tmpl, no_tmpl}}}}, grid{<완전 일치 끝>/<0.8 시작>: {tmpl{merged_items, components, max_component_share, …, by_pair}, no_tmpl{…}}}, template_affixes{<원천>: {n, chars_max, …}}, skipped{no_text, fewer_than_words, answer_token_only}}"
+# profile.json = {rules{version, tmpl{rule, min_share, min_count}, norm, shingle{unit, n}, lsh{bands, rows, slots, hit_floor}, grid{id, exact_max[], jaccard_from[], jaccard}, variants, length_bins, sim_bands}, inputs[], pairs, grid, template_affixes, skipped, counts}.
+#   pairs 의 원천 쌍 이름 = 「<원천>↔<원천>」(학습 쪽은 `dom:<원천>`, 채점형 후보는 `cand:<과제>`), 쌍 수 = 정확 Jaccard 가 하한(0.5)을 넘은 후보 쌍(LSH 후보 — 낮은 띠는 일부만 잡힘, rules.lsh).
+#   skipped.answer_token_only = null(사람 값 answer_token_vocab 이 있어야 셈 — 재지 않음, 0 아님).
+# 소비자: 사람(근접 중복 경계값 H-a·거대 성분 경보 H-b 를 고르는 근거 — `pmodel show holdout_overlap`). 도구 소비자 없음 → requires 없음.
+checks = [
+  "layout.profile_files",         # profile.json 하나만(공통 파일 제외)
+  "jsonl.parse_utf8",             # profile.json 이 UTF-8 JSON
+  "profile.fields",               # profile.json 에 rules·inputs·pairs·grid·template_affixes·skipped·counts 가 있고 rules 에 tmpl·norm·shingle·grid, grid 칸마다 tmpl·no_tmpl 두 경우
+  "profile.no_text",              # 문자열 값은 이름·판 식별자 꼴(길이 ≤ 40·공백 없음, inputs 제외) — 문항 글이 실릴 자리가 없음
+]
 
 [types.ngram_index]
 status = "placeholder"

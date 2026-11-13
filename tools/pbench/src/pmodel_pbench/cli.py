@@ -3,7 +3,7 @@
 # ruff: noqa: T201 — 명령 줄 도구: 사람용 줄을 표준 출력에
 """pbench 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-    python -m pmodel_pbench {ids|holdout|holdout_dev|final|final_gen} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_pbench {ids|holdout|holdout_dev|final|final_gen|overlap} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]      # 개발: 기존 산출물 단독 재검사
     python -m pmodel_pbench toolspec [--check|--write|--sync-copies]             # 개발: [parameters] 생성·사본 대조
 
@@ -25,6 +25,7 @@ from . import finalpost as FP
 from . import gen as G
 from . import holdout as H
 from . import norm as N
+from . import overlap as OV
 from . import qaunits as Q
 from . import study as S
 from . import toolspec
@@ -40,6 +41,7 @@ from .params import (
     HoldoutDevParams,
     HoldoutParams,
     IdsParams,
+    OverlapParams,
     dump,
 )
 
@@ -585,6 +587,11 @@ def final_build(
         if it["_ctx"] and it["_ref_doc"] and (it["_branch"] == "final" or it["id"] in sealed)
     }
     docs = D.read_context_docs(ins["context"], need)[0] if ins["context"] else None
+    nd_ok = (
+        p.near_dup is not None and not p.near_dup.missing()
+    )  # 값이 빈 옛 산출(S1)의 단독 재검사는 근접 단계 없이
+    near = FN.near_stage(ext, cands, eval_units, ins["qa_domain"], p, plan) if nd_ok else None
+    passage = FN.passage_groups(ins["external"], out) if "context_hash" in p.regroup_keys else None
     t_after, rss_after = H.stamp()
     is_sample = any(
         M.is_sample_artifact(x.manifest, x.dir)
@@ -605,6 +612,8 @@ def final_build(
         p=p,
         inputs_meta=_meta(ins, FC._REF_FINAL),  # noqa: SLF001
         inputs_are_sample=is_sample,
+        near=near,
+        passage=passage,
     )
     if is_sample:
         built.fixed_at, built.fixed_rss_mb = t_before, rss_before
@@ -621,6 +630,11 @@ def final_build(
         "other_derived": other,
         "marks": marks,
         "inputs_are_sample": is_sample,
+        "near_dup": p.near_dup,
+        "dom_inputs": ins["qa_domain"],
+        "ext_inputs": ins["external"],
+        "passage": passage,
+        "out": out,
     }
     return built, ctx, ins
 
@@ -751,6 +765,96 @@ def run_final(
     )
 
 
+OVERLAP_NAMES = {"profile": "overlap-profile-v01"}
+
+
+def overlap_build(
+    p: OverlapParams, out: Path, *, consumer_is_sample: bool = True
+) -> tuple[OV.OverlapBuilt, dict[str, Any], dict[str, list[F.Input]]]:
+    f: list[F.Finding] = []
+    ins = OV.load_inputs(p, out, f, sample=consumer_is_sample)
+    if f:
+        raise F.Fail(f[0].error, f[0].message, f[0].item, findings=f)
+    t_before, rss_before = H.stamp()
+    ext = [(e.role, FC.read_rows(e, "records")) for e in ins["external"]]
+    cands = [(c.role, FC.read_rows(c, "items")) for c in ins["candidates"]]
+    v0_units = FC.read_rows(ins["registry"][0], "units")
+    eval_units = FC.read_rows(ins["registry_eval"][0], "units")
+    passage = FN.passage_groups(ins["external"], out) if "context_hash" in p.regroup_keys else None
+    is_sample = any(
+        M.is_sample_artifact(x.manifest, x.dir)
+        for k in ("external", "candidates", "qa_domain", "registry", "registry_eval")
+        for x in ins[k]
+    )
+    built = OV.build(
+        ext=ext,
+        cands=cands,
+        v0_units=v0_units,
+        eval_units=eval_units,
+        dom_inputs=ins["qa_domain"],
+        passage=passage,
+        p=p,
+        inputs_meta=_meta(ins, OV.ROLES),
+        inputs_are_sample=is_sample,
+    )
+    t_after, rss_after = H.stamp()
+    built.fixed_at, built.fixed_rss_mb = (
+        (t_before, rss_before) if is_sample else (t_after, rss_after)
+    )
+    flat = [r for _role, rows in ext for r in rows]
+    ctx = {
+        "ext_items": flat,
+        "orig_q": {r["id"]: (r.get("prompt") or {}).get("question") or "" for r in flat},
+    }
+    return built, ctx, ins
+
+
+def run_overlap(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    p = OverlapParams.model_validate(raw)
+    built, ctx, ins = overlap_build(p, out, consumer_is_sample=p.limit is not None)
+    parents = [{"role": k, "content_id": x.content_id} for k in OV.ROLES for x in ins[k]]
+    params = dump(p)
+    measures = _measures(
+        t0,
+        {**built.measures, "pbench.ledger": built.ledger},
+        built.sample,
+        ins["candidates"] + ins["registry"] + ins["external"],
+        "묶음",
+        fixed_at=built.fixed_at,
+        fixed_rss_mb=built.fixed_rss_mb,
+        by_from_upstream=True,
+    )
+
+    def write(d: Path) -> None:
+        F.write_json(d / "profile.json", built.profile)
+
+    body = F.resolved_body(
+        role="profile", command="overlap", params=params, cache_ignore=HOLDOUT_CACHE_IGNORE
+    )
+    oc = F.Outcome(
+        "profile",
+        "overlap_profile",
+        _fname(bundle, "profile", OVERLAP_NAMES),
+        body,
+        parents,
+        F.rights_min([]),
+        write,
+        lambda d: OV.post_overlap(d, out, built, ctx),
+    )
+    return _commit_all(
+        [oc],
+        parents,
+        out=out,
+        measures=measures,
+        argv=argv,
+        bundle=bundle,
+        command="overlap",
+        raw=raw,
+    )
+
+
 def gen_build(
     p: FinalGenParams, out: Path, *, consumer_is_sample: bool = True
 ) -> tuple[G.GenBuilt, dict[str, Any], dict[str, list[F.Input]]]:
@@ -761,14 +865,18 @@ def gen_build(
     t_before, rss_before = H.stamp()
     gen = [(g.role, FC.read_rows(g, "items")) for g in ins["gen_items"]]
     units = FC.read_rows(ins["registry"][0], "units")
-    near_keys = {r["exact_key"] for r in FC.read_rows(ins["near_index"][0], "items")}
+    try:
+        idx_rules = F.read_json(ins["near_index"][0].dir / "index.json").get("rules")
+    except (OSError, ValueError):
+        idx_rules = None
+    near_idx = G.NearIdx(FC.read_rows(ins["near_index"][0], "items"), idx_rules)
     human_keys = {r["key"] for r in FC.read_rows(ins["blocklist_human"][0], "derived")}
     t_after, rss_after = H.stamp()
     is_sample = any(M.is_sample_artifact(g.manifest, g.dir) for g in ins["gen_items"])
     built = G.build(
         gen=gen,
         units=units,
-        near_keys=near_keys,
+        near_idx=near_idx,
         human_keys=human_keys,
         p=p,
         inputs_meta=_meta(ins, FC._REF_GEN),  # noqa: SLF001
@@ -778,7 +886,7 @@ def gen_build(
         (t_before, rss_before) if is_sample else (t_after, rss_after)
     )
     ctx = {
-        "near_keys": near_keys,
+        "near_idx": near_idx,
         "human_keys": human_keys,
         "gen_ids": {r["id"] for _, rows in gen for r in rows},
     }
@@ -885,6 +993,8 @@ def _precheck_with_name(argv: list[str] | None) -> Any:
                     name = _fname(bundle, "id_registry", FINAL_NAMES)
                 elif command == "final_gen":
                     name = _fname(bundle, "suite_final_gen", GEN_NAMES)
+                elif command == "overlap":
+                    name = _fname(bundle, "profile", OVERLAP_NAMES)
                 else:
                     name = _name(bundle, "id_registry")
             except (OSError, ValueError):
@@ -903,6 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
             "holdout_dev": run_holdout_dev,
             "final": run_final,
             "final_gen": run_final_gen,
+            "overlap": run_overlap,
         },
         precheck=_precheck_with_name(argv),
         errors=ERRORS,

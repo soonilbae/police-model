@@ -770,7 +770,7 @@ def test_pb85_dev_keys_are_refused_by_holdout_and_ids_and_the_message_names_the_
         {"registry": w.reg, "external": [w.a], "candidates": [w.a], "position": "balanced_cyclic"},
         command="holdout_dev",
     )
-    assert r.rc == 2 and "candidates" in r.log and "holdout 명령의 것" in r.log
+    assert r.rc == 2 and "candidates" in r.log and "holdout" in r.log and "명령의 것" in r.log
 
 
 # ═════════════════════════ PB-86 사후 검사·단독 재검사 ═════════════════════════
@@ -918,7 +918,7 @@ def test_pb88_declaration_roles_by_command_and_compat_unchanged():
     from pmodel_core import config, spec
 
     t = tomllib.loads((REPO / "tools/pbench/tool.toml").read_text(encoding="utf-8"))
-    assert t["tool"]["commands"] == ["ids", "holdout", "holdout_dev", "final", "final_gen"]
+    assert t["tool"]["commands"] == ["ids", "holdout", "holdout_dev", "final", "final_gen", "overlap"]
     assert t["tool"]["contract_version"] == 6 and t["compat"] == {
         "compatible_from": 3,
         "commands": ["ids", "holdout", "holdout_dev"],

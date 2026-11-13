@@ -5,7 +5,7 @@
 [tool]
 name = "pbench"
 version = "0.1.0"
-contract_version = 6   # 판 6(pbench.md §20, S1): 명령 final·final_gen 을 더함 — 봉인 시험 묶음 0.1판(사람 저작 갈래)·생성 갈래. 기존 세 명령의 출력 규칙은 불변([compat] commands). 판 5 = H20 D: prep2 13사유/엄격표 경계 수용.
+contract_version = 6   # 판 6(pbench.md §20, S1·S2): 명령 final·final_gen·overlap 을 더함 — 봉인 시험 묶음 0.1판(사람 저작 갈래)·생성 갈래. 기존 세 명령의 출력 규칙은 불변([compat] commands). 판 5 = H20 D: prep2 13사유/엄격표 경계 수용.
 # 판 4(pbench.md §17, D2-0301): ids 가 도메인 QA(qa_domain)·직무 판례·옛 판 품음(registry_prior)을 더해 연구용 보존 목록 v0 를 냄 — 새 consumes 셋·새 사유 다섯·measure prior_groups_merged·precheck 둘·postcheck 둘. 판 3(D2-0264): qa 입력(평가 전용 원천)
 determinism = "deterministic"
 seeded = false
@@ -14,7 +14,7 @@ entry = "pmodel_pbench.cli:main"
 precheck = "pmodel_pbench.checks:precheck"
 postcheck = "pmodel_pbench.checks:postcheck"
 params_model = "pmodel_pbench.params:PbenchParams"
-commands = ["ids", "holdout", "holdout_dev", "final", "final_gen"]   # final·final_gen = 판 6(pbench.md §20 — S1: 근접 중복 간선·overlap 명령·KMMLU 대조는 S2). ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③. holdout_dev = 기준점용 개발 묶음(외부 문항만, 시험 묶음 suite_main + 예시 풀 suite_pool — pbench.md §19, D2-0433).
+commands = ["ids", "holdout", "holdout_dev", "final", "final_gen", "overlap"]   # final·final_gen·overlap = 판 6(pbench.md §20 — S1: final·final_gen, S2: overlap 명령·근접 중복 간선·KMMLU 대조). ids = 설계의 `holdout --ids-only`, holdout = 본 holdout(판 1 은 tier easy·main) — D2-0177 ③. holdout_dev = 기준점용 개발 묶음(외부 문항만, 시험 묶음 suite_main + 예시 풀 suite_pool — pbench.md §19, D2-0433).
                                        #   명령을 가른 까닭: 레시피 run 의 outputs 키 집합 = 그 run 에서 생기는 역할 집합(spine R1)이라 suite_easy 를 안 내고 suite_pool 을 내는 run 은 명령으로만 갈린다. 기존 두 명령의 params·산출 바이트는 불변 — 판 올림·[compat] 변경 없음
 dev_commands = ["postcheck", "toolspec"]
 network = false
@@ -55,7 +55,7 @@ carries_rights = false
 type = "qa_jsonl"
 role = "qa_domain"                    # 판 6: final 도 받음(평가 문항과 줄기+정렬 보기 열쇠가 같은 학습 쪽 기록을 같은 성분으로 — S1). 판 4(pbench.md §17.2): 학습에도 쓰는 도메인 QA 원천(권리 train ≠ deny)의 기록 — 산출에 문항 글이 없어 권리를 싣지 않음. parent text(지문 문서)는 경계 검사·묶음에서만 읽음
 required = false
-commands = ["ids", "final"]
+commands = ["ids", "final", "overlap"]
 many = true
 carries_rights = false
 
@@ -70,14 +70,14 @@ carries_rights = false
 type = "id_registry"
 role = "registry_eval"                # 판 4(§17.2): 평가 목록(파라미터 이름도 `registry_eval`) — 제어 parent, 원천이 겹치지 않는지 postcheck 가 봄
 required = false
-commands = ["ids", "final"]
+commands = ["ids", "final", "overlap"]
 carries_rights = false
 
 [[consumes]]
 type = "bench_candidates"
 role = "candidates"
 required = true
-commands = ["holdout", "final"]
+commands = ["holdout", "final", "overlap"]
 many = true
 carries_rights = true
 action = "evaluate"
@@ -86,14 +86,14 @@ action = "evaluate"
 type = "id_registry"
 role = "registry"
 required = true
-commands = ["holdout", "holdout_dev", "final", "final_gen"]      # final = 연구용 v0, final_gen = final 이 낸 v0.1(판 6). holdout_dev 는 평가용 목록(id-registry-eval-v0) — 입력 기록마다 record 단위가 있는지 precheck inputs.external_registered 가 봄
+commands = ["holdout", "holdout_dev", "final", "final_gen", "overlap"]      # final = 연구용 v0, final_gen = final 이 낸 v0.1(판 6). holdout_dev 는 평가용 목록(id-registry-eval-v0) — 입력 기록마다 record 단위가 있는지 precheck inputs.external_registered 가 봄
 carries_rights = false
 
 [[consumes]]
 type = "qa_jsonl"
 role = "external"
 required = false                       # holdout 은 선택, holdout_dev 는 ≥ 1(파라미터 스키마 min_length = 1 — params.schema)
-commands = ["holdout", "holdout_dev", "final"]
+commands = ["holdout", "holdout_dev", "final", "overlap"]
 many = true
 carries_rights = true
 action = "evaluate"
@@ -277,9 +277,9 @@ type = "contam_report"
 role = "contam"                       # final 만: 평가 문항별 학습 쪽 적중·성분 겹침 보고(문항 글 없음, eval_ref 해시만). types contam_report(v1-draft — §20.13 ③, D2-0452 배선)
 commands = ["final"]
 provenance_class = "derived"
-parents = [{ role = "external", from = "external", carries_rights = true },
-           { role = "context", from = "context", carries_rights = true, optional = true },
-           { role = "candidates", from = "candidates", carries_rights = true },
+parents = [{ role = "external", from = "external", carries_rights = false },   # S2: 산출에 글이 없어(해시·id 만) 권리를 싣지 않음 — 싣는 것으로 두면 산출 권리(모두 allow)가 parent 권리 상한을 넘어 승인(promote)이 거부됨
+           { role = "context", from = "context", carries_rights = false, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = false },
            { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
            { role = "registry", from = "registry", carries_rights = false },
            { role = "registry_eval", from = "registry_eval", carries_rights = false },
@@ -309,15 +309,28 @@ type = "overlap_index"
 role = "near_index"                   # final 만 — 글·보기·정답 없음(eval_ref·정규화 글 해시 열쇠만). types overlap_index(D2-0452 배선)
 commands = ["final"]
 provenance_class = "derived"
-parents = [{ role = "external", from = "external", carries_rights = true },
-           { role = "context", from = "context", carries_rights = true, optional = true },
-           { role = "candidates", from = "candidates", carries_rights = true },
+parents = [{ role = "external", from = "external", carries_rights = false },   # S2: 해시만(contam 과 같은 까닭),
+           { role = "context", from = "context", carries_rights = false, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = false },
            { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
            { role = "registry", from = "registry", carries_rights = false },
            { role = "registry_eval", from = "registry_eval", carries_rights = false },
            { role = "marks", from = "marks", carries_rights = false },
            { role = "blocklist_other", from = "blocklist_other", carries_rights = false, optional = true }]
 postcheck = ["layout.index_shards", "jsonl.parse_utf8", "index.fields", "entry.order_by_key", "pbench.contam_recheck", "pbench.no_eval_text",
+             "pbench.ledger_closure", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "overlap_profile"
+role = "profile"                      # overlap 만(판 6 S2, §20.1): 근접 중복 실측 표 — 문항 글 없음(원천 이름·길이 구간·유사도 띠·수만). types overlap_profile(v1-draft)
+commands = ["overlap"]
+provenance_class = "derived"
+parents = [{ role = "external", from = "external", carries_rights = false },
+           { role = "qa_domain", from = "qa_domain", carries_rights = false, optional = true },
+           { role = "candidates", from = "candidates", carries_rights = false, optional = true },
+           { role = "registry", from = "registry", carries_rights = false },
+           { role = "registry_eval", from = "registry_eval", carries_rights = false }]
+postcheck = ["layout.profile_files", "jsonl.parse_utf8", "profile.fields", "profile.no_text", "pbench.no_eval_text",
              "pbench.ledger_closure", "pbench.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -349,7 +362,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.tiers
          # 판 6(pbench.md §20.6): final·final_gen
          "inputs.registry_version_v0", "inputs.registry_v01", "inputs.candidates_registry_same", "inputs.final_sources_present", "inputs.external_roles",
          "inputs.gate_ids_fixed", "inputs.marks_eval_list_same", "inputs.other_blocklists_covered", "inputs.gen_reviewed", "inputs.gen_prior_contained",
-         "params.giant_share_set",   # near_dup_set 은 S2 에서 켬(S1 은 near_dup 값이 있으면 params.implemented 가 거부)
+         "params.giant_share_set", "params.near_dup_set",   # 판 6 S2: near_dup 값이 하나라도 null 이면 final·final_gen 은 표본·전체 모두 거부(param_value_missing)
          "upstream.revoked", "rights.evaluate_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -368,9 +381,9 @@ time_split_after = { type = "string", required = false, nullable = true, pattern
 item_sampling = { type = "object", required = false, nullable = true, fields = { per_statute = "int", police_statute_max = "int", police_ministries = "array[string]" }, doc = "ids: 법령 조문 항목 표집 {per_statute, police_statute_max, police_ministries} — config holdout.statute_qa_sampling. text 입력이 있으면 필수(판 3)" }
 source_doc_policy = { type = "string", required = false, nullable = true, enum = ["keep_in_cpt", "remove_held_out"], doc = "ids: 원천 문서 정책 — config holdout.source_doc_policy. text 입력이 있으면 필수(판 3)", implemented = ["keep_in_cpt"] }
 regroup_keys = { type = "array", required = false, nullable = true, items = "string", doc = "ids: 묶음 키 — config holdout.regroup_unit. question_near_dup 는 qa 입력이 있을 때 뜻이 있음(판 3 — 같은 원천 안 같은 group_id + 원천 사이 정규화 질문·보기 일치; case_key·context_hash 는 기록에 해당 없어 pbench.qa_units.keys_not_applied). ids 명령 필수", implemented = ["doc_id", "case_key", "context_hash", "question_near_dup"] }
-candidates = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수" }
+candidates = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수. final: ≥ 1, overlap: 선택(판 6)" }
 registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "holdout: 보존 ID id_registry 참조(제어 parent). holdout·holdout_dev 명령 필수. holdout_dev 는 평가용 목록(id-registry-eval-v0)을 받아 입력 기록마다 record 단위가 있는지 봄(precheck inputs.external_registered)" }
-external = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부)" }
+external = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부). final·overlap(판 6): 기출 두 산출 + 대조만 하는 원천(KMMLU-Redux) — overlap 은 ≥ 1" }
 context = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "holdout_dev: 지문 text_jsonl 참조 목록(선택, 여럿 가능 — external 의 parent 문서 산출물, 기출은 doc_role = qa_context 문서). 외부 문항 가운데 prompt.context_mode ≠ none 인 문항의 지문을 doc_ref.doc_id 로 찾아 prompt.question 앞에 `{지문}` + 빈 줄 하나 + `{질문}` 꼴로 접음(pbench.md §19.10). 지문이 필요한 문항이 있는데 이 입력이 없거나 문서를 못 찾으면 input_invalid(조용히 지문 없이 싣지 않음). 묶음·분할(gate·tune·풀)·줄기+보기 열쇠는 지문에 닿지 않음. 기본 [](params 해시에서 빠짐)" }
 external_dev = { type = "object", required = false, nullable = true, fields = { task_by = "string", pool_per_task = "int?" }, doc = "holdout_dev: {task_by, pool_per_task} — config holdout.dev_suites.<원천 키>(pbench.md §19.2·§19.3). task_by = 기록 metadata.src 의 필드 이름(문항 task = external:<원천>:<그 필드 값>, 필드가 비면 거부 — 조용히 묶지 않음), pool_per_task = 과제마다 예시 풀로 뗄 묶음 수(null = 풀을 이 방식으로 만들지 않음; exam_split 과 함께 줄 수 없음). holdout_dev 명령 필수" }
 exam_split = { type = "object", required = false, nullable = true, fields = { tune = "int", gate = "int", reserve = "int?" }, doc = "holdout_dev: 기출 분할 수 {tune, gate, reserve?} — config holdout.polqa_split 그대로(reserve 는 읽지 않음). 있으면 gate(봉인 후보)를 먼저 정해 산출에 싣지 않고 id 목록·sha256 만 measure 로 고정, tune 은 suite_main·나머지는 suite_pool(pbench.md §19.4). 해시 시드 = seed. 없으면 이 분할을 하지 않음" }
@@ -379,7 +392,7 @@ easy_share = { type = "float", minimum = 0.0, default = 0.5, doc = "holdout: 묶
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "holdout: 정답 위치 처리 — config bench.mcq_position. holdout·holdout_dev 명령 필수", implemented = ["balanced_cyclic"] }
 marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "final: prep cross 의 표시 겹 clean_marks(제어 parent) — 평가 문항별 학습 쪽 적중(eval.eval_refs)을 contam 에 모음(재지 않음)" }
 blocklist_other = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "final: 개발 묶음 차단목록 blocklist 참조 목록(선택, 제어 parent — blocklist-study-v0 등) — 파생 층 줄을 v0.1 차단목록에 합침, id 층은 복사하지 않고 v0.1 ∪ 평가 목록 단위 안에 있는지만 봄. 기본 []" }
-near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int", jaccard_from_chars = "int", jaccard = "float", short_min_words = "int", answer_token_vocab = "array[string]" }, doc = "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164). S1 은 근접 중복 간선을 만들지 않아 값이 있으면 param_value_not_implemented(null 이면 정확 일치 열쇠만). 기본 null" }
+near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int?", jaccard_from_chars = "int?", jaccard = "float?", short_min_words = "int?", answer_token_vocab = "array[string]?" }, doc = "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164, `pmodel run holdout_overlap` 실측 표 뒤). 값이 하나라도 null 이면 표본·전체 모두 시작 전 param_value_missing. 길이 L(틀 제거·정규화 뒤) ≤ exact_max_chars 는 정규화 글 완전 일치만, ≥ jaccard_from_chars 는 글자 5-그램 Jaccard ≥ jaccard, 사이는 문턱이 1.0 에서 jaccard 로 선형. short_min_words 어절 미만이거나 answer_token_vocab 만으로 된 글(정규화 전 어절)은 근접 간선을 만들지 않고 사유별로 셈. 기본 null" }
 giant_component_max_share = { type = "float", required = false, nullable = true, doc = "final: 거대 성분 경보 몫 0 < x ≤ 1 — config holdout.giant_component_max_share(사람 값 Q2-097). 한 성분이 한 과제 문항의 이 몫을 넘으면 postcheck 실패. null 이면 전체 실행은 param_value_missing, 표본은 셈만" }
 gate_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^[0-9a-f]{64}$", doc = "final: 2022~2025 기출 gate 목록(§19.4 ①~④ 로 다시 구함)의 고정 기록 sha256 — config holdout.final_aux_gate_ids_sha256(D2-0440 ①). 다르면 시작 전 input_invalid. 입력 기출이 표본 산출물이면 대조하지 않음(전체 목록이 아님)" }
 scored_tier = { type = "string", required = false, nullable = true, enum = ["final_aux", "main"], doc = "final: 채점형 묶음의 tier — config holdout.scored_tasks_tier(지금 final_aux, D2-0427)" }
@@ -404,18 +417,25 @@ names = [
   "pbench.date_out_of_range",   # ids: 서기로 바꾼 뒤에도 연도가 1900 미만·2100 이상이라 고르지 않은 판례 수
   "pbench.police_stratum",      # ids: {statutes = 경찰 소관 묶음 법령 본문 수, items = 그 법령들에서 고른 항목 수}
   "pbench.case_links",          # ids: 원심판결·연관판결 참조 하나마다 {linked 법원까지 같은 판례와 이음, court_mismatch 번호만 같고 법원이 다른 판례 쌍(이으면 안 되는 것 — 그 수만큼), not_in_corpus 번호가 코퍼스에 없음, unparsed 구간은 있으나 법원·사건번호를 읽지 못함 + 이름이 원심판결이 아닌 원심 구간(원판결 등 — 잇지 않음)}
-  "pbench.groups",              # ids: 보존 단위 묶음 {components 묶음 수, multi_unit 단위 둘 이상인 묶음, size_hist{1, 2, 3–5, 6–10, >10}, context_hash_edges 같은 본문 해시로 이은 간선 수(법령 포함 전체 그래프)}
+  "pbench.groups",               # ids: 보존 단위 묶음 {components 묶음 수, multi_unit 단위 둘 이상인 묶음, size_hist{1, 2, 3–5, 6–10, >10}, context_hash_edges 같은 본문 해시(지문)로 이은 간선 수(ids 는 법령 포함 전체 그래프, final 은 평가 문항의 parent 지문 문서 dup_group 으로 성분이 합쳐진 횟수 — context_hash 키가 없으면 null)}. final 은 edges{v0_groups, eval_groups, r2_key_classes_merging, near_dup_merges(근접 중복 간선으로 합쳐진 횟수), passage_classes_merging, passage_merges}(§18.1 길이 구간 열은 pbench.final.near_dup.accepted_by_length)
   "pbench.suite",               # holdout: tier → 과제 → {n 문항 수, position_counts 정답 자리별 문항 수}
-  "pbench.blocklist",           # holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수, by_kind{question, question_answer, title_answer}, without_title = 제목이 없어 title_answer 열쇠를 만들지 않은 문항 수(과제별)}
+  "pbench.blocklist",           # holdout: {ids = id 층 줄 수, derived = 파생 층 줄 수, key_collisions = 두 문항이 같은 열쇠라 한 줄로 합친 수, by_kind{question, question_answer, title_answer}, without_title = 제목이 없어 title_answer 열쇠를 만들지 않은 문항 수(과제별), from_other = 개발 묶음 차단목록에서 더한 파생 줄 수(blocklist-study-v0 등), from_external_not_in_suite = 봉인·채점형 묶음에 싣지 않은 적격 외부 문항(개발 쪽 tune·풀·KMMLU-Redux 등 대조 원천·지문 때문에 못 실은 봉인 문항)에서 더한 파생 줄 수 — final 만(개발 묶음 차단목록을 쓰지 않고 이 명령이 직접 막음)}
   "pbench.dev",                 # holdout_dev 에서만(pbench.md §19.5 — 그 밖 명령의 measures.json 에는 이 칸이 없음: 기존 산출이 한 바이트도 안 바뀜): {task_by, tasks{<과제>: {suite 시험 묶음 문항 수, pool 풀 문항 수}}, exam_split{rules_version, seed, gate_requested 요구한 봉인 후보 수, gate_total 실제로 정한 수, gate_overshoot 몫을 넘은 만큼(마지막 묶음이 넘어도 담음), gate_by_year{<연도>: {items 그 연도 문항, quota 몫, gate 정한 수, overshoot}}, gate_by_task{<과제>: n}, gate_ids 봉인 후보 문항 id 목록(문항 글은 어느 산출에도 없음 — v0.1·final_aux 생산이 이 목록을 그대로 받음), gate_ids_sha256 정렬한 id 를 개행으로 이은 글의 sha256, tune_requested·tune 시험 묶음 문항 수·pool 풀 문항 수(기출 분할의 나머지 — 둘 다 배정한 수라 context_dropped_answer_in_prompt 를 빼기 전), components 묶음 수, dev_dropped_by_merge = v0.1 이 묶음을 합쳐 비교에서 빼야 할 문항 수 — 이 산출을 만들 때는 모름(null, data-engineer 가 v0.1 이 나올 때 교집합을 셈)}(exam_split 파라미터가 없으면 null), pool_per_task{n, by_task{<과제>: {groups 묶음 수, pool_groups 풀로 뗀 묶음 수 = min(n, ⌊groups ÷ 2⌋)}}}(pool_per_task 가 없으면 null), context_items 지문이 필요한(context_mode ≠ none) 적격 외부 문항 수(봉인 후보 포함), context_attached 그 가운데 지문을 question 앞에 접은 수(§19.10 — 접지 못하면 input_invalid 라 context_items 와 같음), context_missing 지문을 못 접은 수(0 이어야 함 — 0 이 아니면 거부했을 것), context_docs 읽은 지문 문서 수(context 입력이 없으면 null), context_dropped_answer_in_prompt 접은 지문 안에 정답 글이 들어가 타입 검사(item.answer_not_in_prompt)가 거부할 모양이라 배정 뒤에 싣지 않고 센 문항 수(장부 dropped 와 같은 수), gate_withheld 산출에 싣지 않고 센 봉인 후보 문항 수}
   "pbench.final.suites",        # final(판 6, pbench.md §20.8): 묶음 → {n 문항 수, by_task{<과제>: n}, by_year{<연도>: n}(채점형은 null), position_counts{<과제>: [자리별 수]}} — 문항 글 없음
   "pbench.final.gate_ids_sha256", # final: 다시 구한 gate 문항 id 목록(§19.4 ①~④)의 sha256 — 고정 기록(config holdout.final_aux_gate_ids_sha256)과 같아야 함. 기출 원천이 없으면 null
   "pbench.final.context_answer_in_prompt", # final: 지문을 접자 정답 글이 질문에 든 문항을 싣지 않고 센 수 {final_heldout, final_aux, scored} — 0 이 아니면 전체 실행 전에 조율자에게(§20.3 ②)
   "pbench.final.cross_tier_components", # final: 서로 다른 봉인 묶음의 문항이 한 성분에 든 성분 수(둘 다 학습에서 빠지므로 누출은 아님 — 보고용)
   "pbench.final.origins",       # final: 묶음 → {human, derived, generated} 문항 수(사람 저작 묶음 셋은 generated = 0이어야 함)
-  "pbench.v01_added",           # final: v0.1 이 v0 에 더한 것 {units 추가 단위 수, by_source, by_reason, records_with_derived(계약에 뜻이 없어 null), near_dup_applied(S1 = false), policy_conflicts(한 성분에 정책이 갈린 수 — 0 이어야 함), groups_changed(묶음 id 가 바뀐 v0 단위 수)}
+  "pbench.v01_added",            # final: v0.1 이 v0 에 더한 것 {units 추가 단위 수, by_source, by_reason, records_with_derived(계약에 뜻이 없어 null), near_dup_applied(근접 중복 간선을 썼나 — S2 true), policy_conflicts(한 성분에 정책이 갈린 수 — 0 이어야 함), groups_changed(묶음 id 가 바뀐 v0 단위 수)}
   "pbench.giant_component",     # final: 한 과제에서 가장 큰 성분의 몫 {max_share, task, n}. 값(config holdout.giant_component_max_share)이 있고 넘으면 postcheck 실패
-  "pbench.contam",              # final: {train_hit_items{<묶음>: 학습 쪽 표시가 하나라도 있는 평가 문항 수}, kmmlu_hits(S2 — 재지 않음 null), dev_conflicts 개발 묶음 문항이 봉인 문항과 한 성분인 수}
+  "pbench.final.giant_max_share", # final(판 6 S2): giant_component.max_share 만 수 하나로(게이트 holdout_v01.giant_component 가 읽음 — gate_eval 은 수 하나만 받음). 표본 실행·성분이 없으면 null
+  "pbench.final.unhandled_train_hit_items", # final(판 6 S2): 봉인 묶음(final_heldout·final_aux)의 외부 문항 가운데 prep cross 표시 겹에 문제(item)·문제+정답(item_answer)이 학습 쪽에 있다고 표시된 문항 수(passage·원천 인용은 세지 않음 — D2-0446 ②) — 게이트 holdout_v01.unhandled_train_hits(구조 규칙 0, D2-0449 ④)가 읽음. mix 가 그 표시대로 학습에서 빼는지는 mix 쪽 검사 몫 — 이 수는 표시가 있었던 문항의 수
+  "pbench.final.near_dup",       # final(판 6 S2): 근접 중복 단계 {rules{stage, overlap_rules, tmpl, shingle_n, bands, rows}, params{경계값}, accepted_edges{eval_eval, eval_domain}, accepted_by_length{<길이 구간>: 받아들인 쌍 수}, merged_items(근접 간선으로 성분이 합쳐진 평가 문항 수), components, max_component_share·task·n, domain_records(근접해서 v0.1 에 더해진 학습 쪽 기록 수), by_pair{<원천 쌍>: 간선 수}, template_affixes{<원천>: {n, chars_max, …}}(글은 없음), skipped_by_reason{<원천>: {no_text, too_few_words, answer_token_only}}, domain_records_read}. overlap 의 grid 칸과 같은 함수로 잼(PB-107)
+  "pbench.overlap.pairs",        # overlap(판 6 S2): 원천 쌍 → 길이 구간(짧은 쪽 L) → 유사도 띠 → {tmpl: 틀 문구를 뗀 경우 쌍 수, no_tmpl: 안 뗀 경우 쌍 수} — 정확 Jaccard 하한 0.5 를 넘은 후보 쌍(LSH — 낮은 띠는 일부만 잡힘). 글 없음
+  "pbench.overlap.grid",         # overlap: 경계값 격자(완전 일치 끝 0~60자 × 0.8 시작 30~120자, 10자 간격 — 규칙 판 ovl-grid-1) 칸마다 {tmpl, no_tmpl} 각각 {merged_items 합쳐지는 평가 문항 수, components 평가 문항이 든 성분 수, max_component_share·task·n 한 과제의 가장 큰 성분 몫(적격 외부 문항 전부 기준 — final 의 거대 성분 경보는 봉인 묶음 기준), domain_records 근접해서 끌려오는 학습 쪽 기록 수, by_pair 원천 쌍별 받아들인 간선 수}
+  "pbench.overlap.template_affixes", # overlap: 틀 문구 제거(tmpl-1)로 떼는 머리·꼬리 조각의 수·길이 {<원천>: {n 조각 수(0~2), chars_max, head_chars, tail_chars, items, items_stripped, items_emptied_kept(다 지워져서 떼지 않은 문항), min_count}} — 조각 글은 싣지 않음
+  "pbench.overlap_skipped_by_reason", # overlap: 짧은 글 규칙 재료 {no_text{<원천>: 글이 없어 대조 못 한 기록 수}, fewer_than_words{<어절 수 k>: {<원천>: k 어절 미만인 기록 수}}(short_min_words 를 고르는 재료), answer_token_only(null — 어휘가 사람 값이라 재지 않음)}
+  "pbench.contam",               # final: {train_hit_items{<묶음>: 학습 쪽 표시가 하나라도 있는 평가 문항 수}, kmmlu_hits(KMMLU-Redux ↔ 기출 적중 쌍 수 — 대조 원천이 입력에 없으면 null: 재지 않음), dev_conflicts 개발 묶음 문항이 봉인 문항과 한 성분인 수}
   "pbench.gen",                 # final_gen: {items 싣은 문항 수, dropped{near_human_sealed 사람 저작 봉인 문항과 가까워 싣지 않고 센 수, key_collision 두 생성 문항이 같은 열쇠라 차단목록에서 한 줄로 합친 수}, origins{by_model, by_area}}
   "pbench.ledger",              # 단위 = 문서(ids — 입력 문서가 보존 단위에 들었나: dropped{not_a_unit_kind, not_selected}; 보존 단위 수는 pbench.units 에 따로)·문항(holdout — dropped{external_not_choice, external_not_human, external_excluded, duplicate_id}; holdout_dev 는 dropped 에 gate_withheld(산출에 싣지 않고 센 봉인 후보)·context_answer_in_prompt(접은 지문 안에 정답 글이 들어 싣지 않고 센 문항)가 더해짐). in = out + Σdropped(공통 §A4)
   "pbench.sample",              # 표본 실행 {limit, units_in, units_taken, floor_added(ids), no_extrapolation?(외삽을 못 낸 사유)} — 표본이 아니면 null
@@ -431,7 +451,7 @@ param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값�
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(ids 는 ingest register, holdout 은 derive bench 와 pbench ids)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
 input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했습니다(메시지에 검사 이름). 상류 도구 결함이면 그 산출물을 만든 단계를 고친 판으로 다시 돌립니다. 평가 후보가 다른 보존 ID 판으로 만들어졌으면 평가 후보를 지금 보존 ID 판(id-registry-v0)으로 다시 만듭니다 — `pmodel run derive_bench`" }
-param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 표본 실행은 값 없이도 돕니다(셈만)" }
+param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 거대 성분 경보 값이 비어도 표본 실행은 돕니다(셈만) — 근접 중복 경계값은 표본·전체 모두 필요합니다" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
 rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 이 단계의 행위(holdout = evaluate)가 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
