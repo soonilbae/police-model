@@ -35,7 +35,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_missing": {
         "class": "config",
         "exit": 2,
-        "recovery": "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 표본 실행은 값 없이도 돕니다(셈만)",
+        "recovery": "사람이 정할 값이 비어 있습니다 — 거대 성분 경보 몫(config holdout.giant_component_max_share)은 근접 중복 경계값(holdout.near_dup)과 함께 `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다. 거대 성분 경보 값이 비어도 표본 실행은 돕니다(셈만) — 근접 중복 경계값은 표본·전체 모두 필요합니다",
     },
     "upstream_revoked": {
         "class": "input",

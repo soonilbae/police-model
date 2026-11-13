@@ -61,6 +61,14 @@ V6_NEW_MEASURES = {  # 판 6 이 더한 measure 칸(해당 없는 명령에서�
     "pbench.giant_component",
     "pbench.contam",
     "pbench.gen",
+    # 판 6 S2 — 같은 판 안에서 더한 칸(옛 명령에서는 null)
+    "pbench.final.giant_max_share",
+    "pbench.final.unhandled_train_hit_items",
+    "pbench.final.near_dup",
+    "pbench.overlap.pairs",
+    "pbench.overlap.grid",
+    "pbench.overlap.template_affixes",
+    "pbench.overlap_skipped_by_reason",
 }
 NEW_REASONS = {"duty_precedent", "case_reserve", "doc_reserve", "eval_use", "follows_doc"}
 

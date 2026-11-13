@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812 — 모듈 한 글자 별칭(F·H·D·N·Q·S·T·M)
+# ruff: noqa: N812, N806 — 모듈 한 글자 별칭(F·H·D·N·Q·S·T·M) · 길이 L
 """`final`·`final_gen` 의 사후 검사(postcheck) — 산출물 하나씩(pbench.md §20.7, 봉인 승인의 기계 검사).
 
 재셈(묶음·gate 배정·지문 접기·차단목록 열쇠·겹침 적중)은 산출 쪽 함수(final.build·gen.build)를 부르지 않고 입력에서 따로 구현한다(PB-69 — 자기 인증 금지).
@@ -42,6 +42,46 @@ def _unit_of(it: dict[str, Any], ctx: dict[str, Any]) -> str:
     return f"record:{it['id']}" if it["id"] in ctx["ext_ids"] else it["id"]
 
 
+def _source_kinds(ctx: dict[str, Any], p: FinalParams) -> tuple[set[str], set[str]]:
+    """(대조만 하는 원천, 기출 계열 원천) — 시행 연도를 읽는 기록으로 다시 가름(final.classify_sources 를 부르지 않음)."""
+    finals = set(p.final_heldout_sources)
+    seen: dict[str, list[bool]] = defaultdict(list)
+    for r in ctx["ext_rows"]:
+        m = D._YEAR.search(str((r.get("metadata") or {}).get("subset") or ""))  # noqa: SLF001
+        seen[str(r.get("source"))].append(m is not None)
+    contrast = {s for s, fl in seen.items() if s not in finals and not any(fl)}
+    exam = {s for s in seen if s in finals or s not in contrast}
+    return contrast, exam
+
+
+def _indep(ctx: dict[str, Any], p: FinalParams) -> tuple[Any, Any, Any, Any]:
+    """묶음·근접 간선·같은 지문을 입력에서 다시 셈(한 postcheck 실행 안에서 한 번만)."""
+    if "_indep" not in ctx:
+        near = passage = None
+        contrast, exam = _source_kinds(ctx, p)
+        if (
+            "question_near_dup" in p.regroup_keys
+            and p.near_dup is not None
+            and not p.near_dup.missing()
+        ):
+            near = FC.indep_near(
+                ctx["ext_rows"],
+                list(ctx["cands"].values()),
+                ctx["eval_units"],
+                ctx["dom_inputs"],
+                p.near_dup,
+                contrast,
+                exam,
+            )
+        if "context_hash" in p.regroup_keys:
+            passage = FC.indep_passage(ctx["ext_inputs"], ctx["out"])
+        comp, dom = FC.indep_groups(
+            ctx["v0_units"], ctx["eval_units"], ctx["ext_rows"], ctx["dom"], near, passage
+        )
+        ctx["_indep"] = (comp, dom, near, passage)
+    return ctx["_indep"]  # type: ignore[no-any-return]
+
+
 def post_final(
     d: Path, out: Path, role: str, built: FN.FinalBuilt, p: FinalParams, ctx: dict[str, Any]
 ) -> list[F.Finding]:
@@ -63,7 +103,7 @@ def post_final(
                     f"v0 의 단위 {len(bad)} 개가 v0.1 에서 빠졌거나 사유·정책이 달라졌습니다 — {bad[:3]}",
                 )
             )
-        comp, dom = FC.indep_groups(ctx["v0_units"], ctx["eval_units"], ctx["ext_rows"], ctx["dom"])
+        comp, dom, _near, _pass = _indep(ctx, p)
         want = {u["unit_id"]: comp[f"v0|{u['group_id']}"] for u in ctx["v0_units"]}
         want |= {f"record:{rid}": c for rid, c in dom.items()}
         have = {u["unit_id"]: u["group_id"] for u in got}
@@ -106,8 +146,18 @@ def post_final(
         f += _post_suite(d, out, name, rows, built, p, ctx)
     elif role == "blocklist":
         f += _named(T.check("blocklist", d, out=out))
+        suite_ids = {it["id"] for it in all_items}
+        extras = [
+            it
+            for r in ctx["ext_rows"]
+            if (it := H.external_item(r)[0]) is not None and it["id"] not in suite_ids
+        ]
         f += FC.blocklist_covers(
-            d, all_items, orig_q, ctx["other_derived"], [u["unit_id"] for u in built.units]
+            d,
+            all_items + extras,
+            orig_q,
+            ctx["other_derived"],
+            [u["unit_id"] for u in built.units],
         )
         f += [
             F.Finding("pbench.no_eval_text", "postcheck_failed", m)
@@ -132,9 +182,9 @@ def post_final(
                 )
             )
         if role == "contam":
-            f += _contam_recheck(d, rows, built, ctx)
+            f += _contam_recheck(d, rows, built, ctx, p)
         else:
-            f += _near_recheck(rows, built, ctx)
+            f += _near_recheck(rows, built, ctx, p)
     for x in F.ledger_closure_problems(meas.get("pbench.ledger")):
         f.append(F.Finding("pbench.ledger_closure", "postcheck_failed", x))
     for x in F.no_absolute_paths_problems(d, out):
@@ -143,44 +193,77 @@ def post_final(
 
 
 def _near_recheck(
-    rows: list[dict[str, Any]], built: FN.FinalBuilt, ctx: dict[str, Any]
+    rows: list[dict[str, Any]], built: FN.FinalBuilt, ctx: dict[str, Any], p: FinalParams
 ) -> list[F.Finding]:
-    """near_index 의 열쇠를 입력 글에서 다시 구해 대조(S1 = norm-1 정규화 해시)."""
+    """near_index 의 길이·완전 일치 열쇠·밴드 열쇠를 입력 글에서 따로 다시 구해 대조(틀 문구를 뗀 대조 글 — indep_near)."""
+    import hashlib  # noqa: PLC0415
+
     from . import norm as N  # noqa: PLC0415
 
-    want: dict[tuple[str, str], str] = {}
+    near = _indep(ctx, p)[2]
+    want: dict[tuple[str, str], tuple[int, str, list[int]]] = {}
     for n, its in built.suites.items():
         for it in its:
-            q = ctx["orig_q"].get(it["id"], it["prompt"]["question"])
-            opts = sorted(N.norm(o["text"]) for o in it["prompt"]["options"])
-            if it["id"] in ctx["ext_ids"]:
-                text = N.norm(q) + "\x1e" + "\x1f".join(opts)
+            side = "ext" if it["id"] in ctx["ext_ids"] else "cand"
+            ref = FN.eval_ref(_unit_of(it, ctx))
+            got_meta = near["meta"].get((side, it["id"])) if near is not None else None
+            if got_meta is not None:
+                text, L, bands = got_meta
             else:
-                text = N.norm(q)
-            import hashlib  # noqa: PLC0415
-
-            want[(FN.eval_ref(_unit_of(it, ctx)), n)] = (
-                "sha256:" + hashlib.sha256(text.encode()).hexdigest()
-            )
-    got = {(r["eval_ref"], r["suite"]): r["exact_key"] for r in rows}
+                q = ctx["orig_q"].get(it["id"], it["prompt"]["question"])
+                opts = sorted(N.norm(o["text"]) for o in it["prompt"]["options"])
+                text = N.norm(q) + "\x1e" + "\x1f".join(opts) if side == "ext" else N.norm(q)
+                L, bands = len(N.norm(q)), []
+            want[(ref, n)] = (L, "sha256:" + hashlib.sha256(text.encode()).hexdigest(), bands)
+    got = {(r["eval_ref"], r["suite"]): (r["len_norm"], r["exact_key"], r["bands"]) for r in rows}
+    f: list[F.Finding] = []
     if got != want:
-        return [
+        bad = sum(1 for k in set(got) & set(want) if got[k] != want[k])
+        f.append(
             F.Finding(
                 "pbench.contam_recheck",
                 "postcheck_failed",
-                "near_index 의 exact_key 가 입력 글에서 다시 구한 열쇠와 다릅니다",
+                f"near_index 의 len_norm·exact_key·bands 가 입력 글에서 다시 구한 값과 다릅니다(다른 줄 {bad} 개)",
             )
-        ]
-    return []
+        )
+    return f
 
 
 def _contam_recheck(
-    d: Path, rows: list[dict[str, Any]], built: FN.FinalBuilt, ctx: dict[str, Any]
+    d: Path, rows: list[dict[str, Any]], built: FN.FinalBuilt, ctx: dict[str, Any], p: FinalParams
 ) -> list[F.Finding]:
     f: list[F.Finding] = []
     by_ref = {(r["eval_ref"], r["suite"]): r for r in rows}
+    near = _indep(ctx, p)[2]
+    contrast, _exam = _source_kinds(ctx, p)
+    cj = F.read_json(d / "contam.json")
+    if contrast and near is not None:
+        want_pairs = {
+            (FN.eval_ref(f"record:{k}"), FN.eval_ref(f"record:{e}")) for k, e in near["kmmlu"]
+        }
+        got_pairs = {(x["kmmlu"], x["exam"]) for x in cj.get("kmmlu_hits") or []}
+        if cj.get("kmmlu_hits") is None or got_pairs != want_pairs:
+            f.append(
+                F.Finding(
+                    "pbench.contam_recheck",
+                    "postcheck_failed",
+                    f"contam.json 의 kmmlu_hits({None if cj.get('kmmlu_hits') is None else len(got_pairs)})가 입력에서 다시 셈한 KMMLU ↔ 기출 적중 {len(want_pairs)} 쌍과 다릅니다",
+                )
+            )
+        hit_exam = {FN.eval_ref(f"record:{e}") for _k, e in near["kmmlu"]}
+    else:
+        hit_exam = None
+        if cj.get("kmmlu_hits") is not None:
+            f.append(
+                F.Finding(
+                    "pbench.contam_recheck",
+                    "postcheck_failed",
+                    "대조만 하는 원천이 없는데 kmmlu_hits 가 값입니다(재지 않은 칸은 null)",
+                )
+            )
     marks: dict[str, Counter[str]] = ctx["marks"]
     n_hit: Counter[str] = Counter()
+    n_unhandled = 0
     for name, its in built.suites.items():
         for it in its:
             ref = FN.eval_ref(_unit_of(it, ctx))
@@ -188,6 +271,16 @@ def _contam_recheck(
             if r is None:
                 continue
             if it["id"] in ctx["ext_ids"]:
+                wk = None if hit_exam is None else (ref in hit_exam)
+                if r.get("kmmlu_hit") != wk:
+                    f.append(
+                        F.Finding(
+                            "pbench.contam_recheck",
+                            "postcheck_failed",
+                            f"{ref}: kmmlu_hit {r.get('kmmlu_hit')!r} ≠ 다시 셈한 {wk!r}",
+                        )
+                    )
+                    break
                 c = marks.get(ref, Counter())
                 want = {k: int(c.get(k, 0)) for k in ("item", "item_answer", "passage")}
                 got = {k: (r["train_hits"] or {}).get(k) for k in want}
@@ -201,6 +294,8 @@ def _contam_recheck(
                     )
                     break
                 n_hit[name] += int(any(want.values()))
+                if name != "scored" and (want["item"] or want["item_answer"]):
+                    n_unhandled += 1
             elif r["train_hits"] is not None:
                 f.append(
                     F.Finding(
@@ -210,7 +305,25 @@ def _contam_recheck(
                     )
                 )
                 break
-    meas = F.read_json(d / M.MEASURES_NAME).get("pbench.contam") or {}
+    allm = F.read_json(d / M.MEASURES_NAME)
+    if allm.get("pbench.final.unhandled_train_hit_items") != n_unhandled:
+        f.append(
+            F.Finding(
+                "pbench.contam_recheck",
+                "postcheck_failed",
+                f"measure final.unhandled_train_hit_items({allm.get('pbench.final.unhandled_train_hit_items')!r}) ≠ 다시 센 값 {n_unhandled}",
+            )
+        )
+    meas = allm.get("pbench.contam") or {}
+    want_k = None if cj.get("kmmlu_hits") is None else len(cj["kmmlu_hits"])
+    if meas.get("kmmlu_hits") != want_k:
+        f.append(
+            F.Finding(
+                "pbench.contam_recheck",
+                "postcheck_failed",
+                f"measure contam.kmmlu_hits({meas.get('kmmlu_hits')!r}) ≠ contam.json 의 {want_k!r}",
+            )
+        )
     if (meas.get("train_hit_items") or {}) != {n: int(n_hit.get(n, 0)) for n in FN.SUITE_NAMES}:
         f.append(
             F.Finding(
@@ -288,7 +401,7 @@ def _post_suite(
                 f"문항 {len(clash)} 개가 둘 이상의 봉인·채점형 묶음에 있습니다(예 {sorted(clash)[:3]})",
             )
         )
-    comp, _dom = FC.indep_groups(ctx["v0_units"], ctx["eval_units"], ctx["ext_rows"], ctx["dom"])
+    comp, _dom, _near, _pass = _indep(ctx, p)
     evg = {u["doc_id"]: u["group_id"] for u in ctx["eval_units"] if u["kind"] == "record"}
     bad_g = []
     for r in rows:
@@ -336,7 +449,16 @@ def _post_suite(
     else:
         f += _split_recheck(d, out, name, rows, p, ctx, sample)
     gi = giant(dict(built.suites))
-    gm = F.read_json(d / M.MEASURES_NAME).get("pbench.giant_component") or {}
+    allm = F.read_json(d / M.MEASURES_NAME)
+    gm = allm.get("pbench.giant_component") or {}
+    if allm.get("pbench.final.giant_max_share") != gi["max_share"]:
+        f.append(
+            F.Finding(
+                "pbench.giant_component",
+                "postcheck_failed",
+                f"measure final.giant_max_share({allm.get('pbench.final.giant_max_share')!r}) ≠ 다시 센 {gi['max_share']!r}",
+            )
+        )
     if gm != {k: gi[k] for k in ("max_share", "task", "n")}:
         f.append(
             F.Finding(
@@ -487,7 +609,9 @@ def post_gen(
                     f"검수 통과한 생성 문항이 아닌 문항 {len(bad)} 개(예 {bad[:2]})",
                 )
             )
-        near_hit = [r["id"] for r in rows if G.near_human(r, ctx["near_keys"], ctx["human_keys"])]
+        near_hit = [
+            r["id"] for r in rows if G.near_human(r, ctx["near_idx"], ctx["human_keys"], p.near_dup)
+        ]
         if near_hit:
             f.append(
                 F.Finding(

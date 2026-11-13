@@ -6,6 +6,9 @@
 python -m pmodel_pbench ids     --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_pbench holdout --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_pbench holdout_dev --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 외부 문항만 — 시험 묶음 suite_main + 예시 풀 suite_pool + 차단목록(쓰지 않음), pbench.md §19
+python -m pmodel_pbench overlap --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 근접 중복 실측 표 overlap_profile(글 없음 — 사람 값 near_dup·giant_component_max_share 의 재료, pbench.md §20.1·§20.21)
+python -m pmodel_pbench final   --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 봉인 시험 묶음 0.1판(사람 저작 갈래) — 근접 중복 값(holdout.near_dup)이 있어야 돎
+python -m pmodel_pbench final_gen --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 생성 갈래 봉인
 python -m pmodel_pbench postcheck <산출물 디렉터리> [--out <output_dir>]   # 기존 산출물 단독 재검사
 python -m pmodel_pbench toolspec [--check|--write|--sync-copies]   # --sync-copies 직후 `uv run --offline ruff format tools/pbench/src` 한 번 더(생성 사본 포맷)         # [parameters] 생성·사본 대조
 ```

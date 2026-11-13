@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812 — 모듈 한 글자 별칭(F·H·N·T)
+# ruff: noqa: N812, N806 — 모듈 한 글자 별칭(F·H·N·T) · 길이 L
 """`final_gen` — 생성 갈래 봉인 묶음과 문항 단위 차단목록(docs/tools/pbench.md §20.3 ⑩, D2-0446).
 
 받는 것 = `item_origin = generated` · `gen.purpose = bench` · `gen.review.status = passed`(사람 전수 검수 통과) 문항만 — 하나라도 아니면 입력째 거부.
-사람 저작 봉인 문항과 가까운 문항은 싣지 않고 센다(S1 = 정규화 글 완전 일치만 — 봉인 묶음을 열지 않고 `near_index` 의 열쇠와 `blocklist_human` 의 열쇠로 대조).
+사람 저작 봉인 문항과 가까운 문항은 싣지 않고 센다(봉인 묶음을 열지 않고 `near_index` 의 열쇠와 `blocklist_human` 의 열쇠로 대조 —
+S1 = 정규화 글 완전 일치, S2 = 색인의 틀 조각 해시로 같은 틀을 뗀 글의 완전 일치 + 밴드 열쇠 `GEN_MIN_BAND_HITS` 개 이상 겹침).
+생성 문항끼리의 묶음은 입력 group_id ∪ 줄기+정렬 보기 열쇠 ∪ 근접 중복 간선(near.scan, 틀 제거 없이 — 생성 문항은 원천이 없음).
 차단목록은 파생 층만(문항마다 question·question_answer·title_answer) — id 층 0줄(원문 단위를 막지 않음).
 """
 
@@ -15,6 +17,7 @@ from typing import Any
 
 from . import final as FN
 from . import holdout as H
+from . import near as NR
 from . import norm as N
 from . import typechecks as T
 
@@ -49,16 +52,95 @@ def derived_keys(it: dict[str, Any]) -> list[str]:
     return keys
 
 
-def near_human(it: dict[str, Any], exact_keys: set[str], human_keys: set[str]) -> bool:
-    """사람 저작 봉인 문항과 한 성분이 되는가(S1 = 정확 일치 — 줄기+정렬 보기·질문 글 정규화 해시가 near_index 에 있음, 또는 열쇠가 blocklist_human 에 있음)."""
-    opts = [o["text"] for o in it["prompt"]["options"]]
+class NearIdx:
+    """final 의 near_index(글 없음) — 완전 일치 열쇠 집합·밴드 열쇠 → 항목·틀 조각 해시. final_gen 이 봉인 묶음을 열지 않고 근접을 가름."""
+
+    def __init__(self, rows: list[dict[str, Any]], rules: dict[str, Any] | None) -> None:
+        self.exact = {r["exact_key"] for r in rows}
+        self.by_band: dict[int, list[int]] = {}
+        self.entries = rows
+        for i, r in enumerate(rows):
+            for b in r.get("bands") or []:
+                self.by_band.setdefault(int(b), []).append(i)
+        tm = (rules or {}).get("tmpl") if isinstance(rules, dict) else None
+        self.affixes: list[tuple[dict[str, Any] | None, dict[str, Any] | None]] = []
+        seen: set[str] = set()
+        if isinstance(tm, dict):
+            for a in (tm.get("affixes") or {}).values():
+                key = f"{a.get('head')}|{a.get('tail')}"
+                if key not in seen and (a.get("head") or a.get("tail")):
+                    seen.add(key)
+                    self.affixes.append((a.get("head"), a.get("tail")))
+        self.has_bands = bool(self.by_band)
+
+
+def _strip_by_hash(
+    stem: str, aff: tuple[dict[str, Any] | None, dict[str, Any] | None]
+) -> str | None:
+    """색인에 적힌 틀 조각 해시(글자 수 + sha256)와 맞는 머리·꼬리를 떼서 돌려줌 — 맞는 것이 없거나 다 지워지면 None."""
+    head, tail = aff
+    s = stem
+    cut = False
+    if head and len(s) >= head["chars"] and NR.sha(s[: head["chars"]]) == head["sha256"]:
+        s = s[head["chars"] :]
+        cut = True
+    if tail and len(s) >= tail["chars"] and NR.sha(s[len(s) - tail["chars"] :]) == tail["sha256"]:
+        s = s[: len(s) - tail["chars"]]
+        cut = True
+    return s if cut and s else None
+
+
+def gen_variants(it: dict[str, Any], idx: NearIdx) -> list[tuple[str, int, list[int] | None]]:
+    """생성 문항의 대조 글 후보들 — 틀을 안 뗀 글과 색인의 틀 조각마다 뗀 글, 각각 보기 포함(mc)·질문만(q). (글, L, 밴드 열쇠)."""
     q = it["prompt"]["question"]
+    opts = [N.norm(o["text"]) for o in it["prompt"]["options"]]
+    stem0 = N.norm(q)
+    stems = [stem0]
+    for aff in idx.affixes:
+        s2 = _strip_by_hash(stem0, aff)
+        if s2 is not None and s2 not in stems:
+            stems.append(s2)
+    out: list[tuple[str, int, list[int] | None]] = []
+    for st in stems:
+        for o in (opts, []):
+            text, L, _kind = NR.compose(st, o)
+            out.append((text, L, NR.bands_of(text)))
+    return out
+
+
+def near_human(
+    it: dict[str, Any], idx: NearIdx, human_keys: set[str], nd: Any | None = None
+) -> bool:
+    """사람 저작 봉인 문항과 한 성분이 되는가 — 대조 글 열쇠가 near_index 에 있음(S1: 틀을 안 뗀 글, S2: 같은 틀을 뗀 글도) · 밴드 열쇠가 GEN_MIN_BAND_HITS 개 이상 겹치고 길이 비가 GEN_LEN_RATIO 이상(짧은 글 규칙에 걸린 문항은 제외) ·
+    열쇠가 blocklist_human 에 있음."""
+    opts_raw = [o["text"] for o in it["prompt"]["options"]]
+    q_raw = it["prompt"]["question"]
     if (
-        FN.compare_key(q, opts, exam=True) in exact_keys
-        or FN.compare_key(q, opts, exam=False) in exact_keys
+        FN.compare_key(q_raw, opts_raw, exam=True) in idx.exact
+        or FN.compare_key(q_raw, opts_raw, exam=False) in idx.exact
     ):
         return True
-    return any(k in human_keys for k in derived_keys(it))
+    if any(k in human_keys for k in derived_keys(it)):
+        return True
+    if (
+        nd is None
+        or nd.missing()
+        or not idx.has_bands
+        or NR.skip_reason(q_raw, opts_raw, nd) is not None
+    ):
+        return False
+    for text, L, bands in gen_variants(it, idx):
+        if NR.exact_key(text) in idx.exact:
+            return True
+        hits: dict[int, int] = {}
+        for b in bands or ():
+            for e in idx.by_band.get(b, ()):
+                hits[e] = hits.get(e, 0) + 1
+        for e, n in hits.items():
+            le = idx.entries[e]["len_norm"]
+            if n >= NR.GEN_MIN_BAND_HITS and min(L, le) >= NR.GEN_LEN_RATIO * max(L, le, 1):
+                return True
+    return False
 
 
 @dataclass
@@ -78,7 +160,7 @@ def build(
     *,
     gen: list[tuple[str, list[dict[str, Any]]]],
     units: list[dict[str, Any]],
-    near_keys: set[str],
+    near_idx: NearIdx,
     human_keys: set[str],
     p: Any,
     inputs_meta: list[dict[str, str]],
@@ -91,7 +173,7 @@ def build(
     for role, rows in gen:
         by_input[role] = {"in": len(rows), "out": 0, "dropped": Counter()}
         for r in rows:
-            if near_human(r, near_keys, human_keys):
+            if near_human(r, near_idx, human_keys, p.near_dup):
                 by_input[role]["dropped"]["near_human_sealed"] += 1
                 continue
             row = {k: r[k] for k in T.CAND_KEYS}
@@ -102,7 +184,7 @@ def build(
             row["exposure"] = H.exposure_for(r, items_reg, docs_reg)
             row["_role"] = role
             pool.append(row)
-    # 생성 문항끼리의 묶음 = 입력 group_id ∪ 같은 줄기+정렬 보기 열쇠의 연결 성분(묶음 bootstrap 의 단위)
+    # 생성 문항끼리의 묶음 = 입력 group_id ∪ 같은 줄기+정렬 보기 열쇠 ∪ 근접 중복 간선의 연결 성분(묶음 bootstrap 의 단위)
     uf = FN._UF()
     first: dict[tuple[str, str], str] = {}
     for it in sorted(pool, key=lambda x: x["id"]):
@@ -116,6 +198,31 @@ def build(
                 uf.union(first[k], it["id"])
             else:
                 first[k] = it["id"]
+    nd = p.near_dup if p.near_dup is not None and not p.near_dup.missing() else None
+    spool = sorted(pool, key=lambda x: x["id"])
+    sc = NR.scan(
+        [
+            NR.Rec(
+                "ext",
+                it["id"],
+                "gen",
+                "gen",
+                it["prompt"]["question"],
+                [o["text"] for o in it["prompt"]["options"]],
+            )
+            for it in spool
+        ],
+        None,
+        tmpl=False,
+        nd=nd,
+    )
+    near_ee = (
+        NR.accepted(sc, nd.exact_max_chars, nd.jaccard_from_chars, nd.jaccard)[0]
+        if nd is not None
+        else []
+    )
+    for a, b in near_ee:
+        uf.union(spool[a]["id"], spool[b]["id"])
     comps: dict[str, list[str]] = defaultdict(list)
     for it in pool:
         comps[uf.find(it["id"])].append(it["id"])
@@ -152,7 +259,7 @@ def build(
         clean,
         p,
         inputs_meta,
-        note={"branch": "generated", "gate_ids_sha256": None, "near_dup_applied": False},
+        note={"branch": "generated", "gate_ids_sha256": None, "near_dup_applied": True},
     )
     total: Counter[str] = Counter()
     for v in by_input.values():

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812 — 모듈 한 글자 별칭(F·H·D·N·Q·T)
-"""`final` — 봉인 시험 묶음 0.1판 S1(docs/tools/pbench.md §20, 사람 저작 갈래).
+# ruff: noqa: N812, N806 — 모듈 한 글자 별칭(F·H·D·N·Q·T) · 길이 L
+"""`final` — 봉인 시험 묶음 0.1판(docs/tools/pbench.md §20, 사람 저작 갈래 — S1·S2).
 
 2026 기출(`final_heldout`)·2022~2025 기출 gate 고정 목록(`final_aux`)·채점형 과제(`scored`) 묶음 셋, id_registry v0.1, 차단목록 v0.1,
-겹침 보고(contam), 봉인 문항 근접 색인(near_index — S1 은 정규화 글 해시 열쇠만, MinHash 밴드는 S2).
+겹침 보고(contam), 봉인 문항 근접 색인(near_index — S2: 틀 문구를 뗀 글의 완전 일치 열쇠 + MinHash 밴드 열쇠).
 
-S1 의 간선 = 연구용 v0 의 묶음 ∪ 평가 목록의 묶음 ∪ 줄기+정렬 보기 열쇠(§16.3 r2, 평가 문항끼리·평가 문항 ↔ 학습 쪽 도메인 QA).
-근접 중복(길이 적응 Jaccard)·같은 지문 간선·KMMLU ↔ 기출은 S2(`near_dup` 값이 있으면 `param_value_not_implemented`).
+간선 = 연구용 v0 의 묶음 ∪ 평가 목록의 묶음 ∪ 줄기+정렬 보기 열쇠(§16.3 r2) ∪ 근접 중복(S2 — 길이 적응 Jaccard, near.py, 평가 문항끼리·평가 문항 ↔ 학습 쪽 도메인 QA)
+∪ 같은 지문(S2 — 평가 문항의 parent 지문 문서 dup_group, §17.12 ③). KMMLU-Redux ↔ 기출 적중도 같은 함수로 대조(`contam.kmmlu_hits`).
 
 gate 목록은 §19.4 ①~④ 와 **같은 함수**(devsuite.components·assign_exam)로 다시 구해 고정 기록 sha256 과 대조한다 — 묶음이 v0.1 에서 합쳐져도 gate 는 바뀌지 않는다.
 문항 글은 어느 산출에도 싣지 않는 파일(contam·near_index·blocklist)에는 해시·id 만 쓴다.
@@ -22,6 +22,7 @@ from typing import Any
 from . import _frame as F
 from . import devsuite as D
 from . import holdout as H
+from . import near as NR
 from . import norm as N
 from . import qaunits as Q
 from . import typechecks as T
@@ -39,15 +40,7 @@ LEDGER_DROPS = (
     "scored_not_taken",
     "sample_not_taken",
 )
-NEAR_STAGE = "s1-exact-key-only"
-INDEX_RULES = {
-    "tmpl": None,
-    "norm": N.NORM_VERSION,
-    "shingle": None,
-    "bands": None,
-    "rows": None,
-    "stage": NEAR_STAGE,
-}
+NEAR_STAGE = "s2-length-adaptive"
 
 
 def sha(s: str) -> str:
@@ -257,12 +250,136 @@ def plan_external(ext: list[tuple[str, list[dict[str, Any]]]], p: Any) -> Plan:
     )
 
 
+# ═════════════════════════ 근접 중복 단계(S2) ═════════════════════════
+def passage_groups(ext_inputs: list[F.Input], out: Any) -> dict[str, list[str]]:
+    """같은 지문 간선 재료(§17.12 ③ 규칙 그대로) — 평가 문항 기록의 parent 지문 문서(resolved doc_ref, 제외 표시 없음)의 `metadata.triage.dup_group` → 기록 id 목록.
+    지문 본문이 같아도 값이 비어 있는 경우(ingest 는 한 산출물 안에서 묶음 크기 ≥ 2 일 때만 값을 닮 — 알려진 한계 D2-0313)는 간선이 없다. 학습 쪽 도메인 QA 의 지문은 v0(study 가 이미 적용)에 들어 있어 다시 읽지 않는다."""
+    by_dup: dict[str, list[str]] = defaultdict(list)
+    for inp in ext_inputs:
+        doc_of: dict[str, str] = {}
+        for r in F.iter_shards(inp.dir / "records"):
+            did = D.ref_doc_id(r)
+            if did is not None:
+                doc_of[str(r["id"])] = did
+        if not doc_of:
+            continue
+        need = set(doc_of.values())
+        dup_of: dict[str, str] = {}
+        for par in inp.manifest.get("parents") or []:
+            if par.get("role") != "text":
+                continue
+            d = F.find_artifact(out, par["content_id"])
+            if d is None:
+                continue
+            for doc in F.iter_shards(d / "documents"):
+                if doc["id"] in need:
+                    tri = (doc.get("metadata") or {}).get("triage") or {}
+                    g = tri.get("dup_group")
+                    if g and not tri.get("exclude_reason"):
+                        dup_of[doc["id"]] = g
+        for rid, did in doc_of.items():
+            if did in dup_of:
+                by_dup[dup_of[did]].append(rid)
+    return {k: sorted(v) for k, v in sorted(by_dup.items()) if len(v) > 1}
+
+
+@dataclass
+class NearStage:
+    """근접 중복 단계의 결과 — 훑기·받아들인 간선·KMMLU 대조·그래프 이름 풀이."""
+
+    scan: NR.Scan
+    ee: list[tuple[int, int]]
+    ed: list[tuple[int, str, str]]
+    node_of: dict[tuple[str, str], int]  # (side, 기록 id) → 노드 번호
+    ext_node: dict[str, str]  # 평가 외부 기록 id → 그래프 노드 `ev|<평가 목록 묶음>`
+    cand_node: dict[str, str]  # 채점형 후보 id → `v0|<묶음>`
+    kmmlu: (
+        list[tuple[str, str, bool]] | None
+    )  # (KMMLU 기록 id, 기출 기록 id, 완전 일치) — 대조 원천이 없으면 None
+
+    def node_name(self, n: NR.Node) -> str:
+        return self.ext_node[n.rid] if n.side == "ext" else self.cand_node[n.rid]
+
+
+def near_recs(
+    ext: list[tuple[str, list[dict[str, Any]]]],
+    cands: list[tuple[str, list[dict[str, Any]]]],
+    eval_units: list[dict[str, Any]],
+) -> tuple[list[NR.Rec], dict[str, str], dict[str, str]]:
+    """근접 중복 대조의 평가 쪽 기록 — 외부 문항 전부(적격이 아닌 기록도 r2 간선처럼 포함 — 글이 있으면)와 채점형 후보 전부.
+    외부는 줄기 + 정렬 보기(kind mc, 보기가 없으면 질문), 후보는 질문만. 반환 = (기록, 외부 노드 이름, 후보 노드 이름)."""
+    ev_group = {u["doc_id"]: u["group_id"] for u in eval_units if u["kind"] == "record"}
+    recs: list[NR.Rec] = []
+    ext_node: dict[str, str] = {}
+    cand_node: dict[str, str] = {}
+    for _role, rows in ext:
+        for r in rows:
+            rid = str(r["id"])
+            m = NR.material(r)
+            if m is None or rid not in ev_group:
+                continue
+            src = str(r.get("source"))
+            recs.append(NR.Rec("ext", rid, src, src, m[0], m[1]))
+            ext_node[rid] = f"ev|{ev_group[rid]}"
+    for _role, rows in cands:
+        for r in rows:
+            m = NR.material(r, with_options=False)
+            if m is None:
+                continue
+            rid = str(r["id"])
+            recs.append(NR.Rec("cand", rid, str(r.get("source")), f"cand:{r['task']}", m[0], []))
+            cand_node[rid] = f"v0|{r['group_id']}"
+    return recs, ext_node, cand_node
+
+
+def near_stage(
+    ext: list[tuple[str, list[dict[str, Any]]]],
+    cands: list[tuple[str, list[dict[str, Any]]]],
+    eval_units: list[dict[str, Any]],
+    dom_inputs: list[F.Input],
+    p: Any,
+    plan: Plan,
+) -> NearStage:
+    recs, ext_node, cand_node = near_recs(ext, cands, eval_units)
+
+    def dom() -> Any:
+        for inp in dom_inputs:
+            yield from F.iter_shards(inp.dir / "records")
+
+    sc = NR.scan(recs, dom if dom_inputs else None, tmpl=True, nd=p.near_dup)
+    nd = p.near_dup
+    ee, ed = NR.accepted(sc, nd.exact_max_chars, nd.jaccard_from_chars, nd.jaccard)
+    node_of = {(n.side, n.rid): n.idx for n in sc.nodes}
+    kmmlu: list[tuple[str, str, bool]] | None = None
+    contrast = {s for s, k in plan.kinds.items() if k == "contrast"}
+    if contrast:
+        kmmlu = []
+        for a, b, L, jac, eq in sc.ee:
+            if not NR.accepts(L, jac, eq, nd.exact_max_chars, nd.jaccard_from_chars, nd.jaccard):
+                continue
+            na, nb = sc.nodes[a], sc.nodes[b]
+            if na.side != "ext" or nb.side != "ext":
+                continue
+            ka, kb = plan.kinds.get(na.source), plan.kinds.get(nb.source)
+            if ka == "contrast" and kb in ("exam", "final"):
+                kmmlu.append((na.rid, nb.rid, eq))
+            elif kb == "contrast" and ka in ("exam", "final"):
+                kmmlu.append((nb.rid, na.rid, eq))
+        kmmlu.sort()
+    return NearStage(sc, ee, ed, node_of, ext_node, cand_node, kmmlu)
+
+
 # ═════════════════════════ 묶음 그래프 · v0.1 ═════════════════════════
 @dataclass
 class Graph:
     comp_of: dict[str, str]  # 노드(`v0|<묶음>`·`ev|<묶음>`·`dom|<기록 id>`) → 성분 id
-    edges: dict[str, int]
+    edges: dict[str, Any]
     members: dict[str, list[str]] = field(default_factory=dict)  # 성분 id → 노드들
+
+
+def dom_node(rid: str, v0_rec: dict[str, str]) -> str:
+    """학습 쪽 도메인 QA 기록의 그래프 노드 — 연구용 v0 의 단위면 그 묶음, 아니면 `dom|<기록 id>`."""
+    return f"v0|{v0_rec[rid]}" if rid in v0_rec else f"dom|{rid}"
 
 
 def build_graph(
@@ -270,8 +387,13 @@ def build_graph(
     eval_units: list[dict[str, Any]],
     graph_recs: list[tuple[str, str, str | None]],
     dom_hits: dict[str, list[tuple[str, str]]],
+    *,
+    near_ee: list[tuple[str, str]] | None = None,
+    near_ed: list[tuple[str, str]] | None = None,
+    passage: dict[str, list[str]] | None = None,
 ) -> tuple[Graph, dict[str, str]]:
-    """간선 = v0 묶음(노드) ∪ 평가 목록 묶음(노드) ∪ 줄기+정렬 보기 열쇠(평가 문항끼리·평가 ↔ 학습 쪽 도메인 QA). 성분 id = 구성 묶음 id 의 사전순 최소.
+    """간선 = v0 묶음(노드) ∪ 평가 목록 묶음(노드) ∪ 줄기+정렬 보기 열쇠(평가 문항끼리·평가 ↔ 학습 쪽 도메인 QA) ∪ 근접 중복(near_ee: 노드 이름 쌍,
+    near_ed: (평가 노드 이름, 학습 쪽 기록 id)) ∪ 같은 지문(passage: dup_group → 평가 기록 id 목록). 성분 id = 구성 묶음 id 의 사전순 최소.
     반환의 둘째 = 평가 기록 id → 평가 목록 묶음 id."""
     uf = _UF()
     v0_rec = {u["doc_id"]: u["group_id"] for u in v0_units if u["kind"] == "record"}
@@ -287,11 +409,23 @@ def build_graph(
     n_keys = 0
     for k, nodes in by_key.items():
         for rid, _src in dom_hits.get(k, []):
-            nodes.append(f"v0|{v0_rec[rid]}" if rid in v0_rec else f"dom|{rid}")
+            nodes.append(dom_node(rid, v0_rec))
         if len(set(nodes)) > 1:
             n_keys += 1
         for n in nodes[1:]:
             uf.union(nodes[0], n)
+    n_near = n_pass = 0
+    for a, b in near_ee or []:
+        n_near += uf.union(a, b)
+    for a, rid in near_ed or []:
+        n_near += uf.union(a, dom_node(rid, v0_rec))
+    n_groups = 0
+    for _dup, rids in (passage or {}).items():
+        nodes = [f"ev|{ev_group[r]}" for r in rids if r in ev_group]
+        if len(set(nodes)) > 1:
+            n_groups += 1
+        for n in nodes[1:]:
+            n_pass += uf.union(nodes[0], n)
     members: dict[str, list[str]] = defaultdict(list)
     for n in sorted(uf.p):
         members[uf.find(n)].append(n)
@@ -310,6 +444,9 @@ def build_graph(
         "v0_groups": len({u["group_id"] for u in v0_units}),
         "eval_groups": len({u["group_id"] for u in eval_units}),
         "r2_key_classes_merging": n_keys,
+        "near_dup_merges": n_near if (near_ee is not None or near_ed is not None) else None,
+        "passage_classes_merging": n_groups if passage is not None else None,
+        "passage_merges": n_pass if passage is not None else None,
     }
     return Graph(comp_of, edges, out_members), ev_group
 
@@ -317,7 +454,9 @@ def build_graph(
 def build_v01(
     v0_units: list[dict[str, Any]],
     graph: Graph,
-    dom_hits: dict[str, list[tuple[str, str]]],
+    dom_src: dict[str, str],
+    *,
+    near_applied: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """v0 단위 전부(같은 id·사유·정책, 묶음 id 는 합쳐지면 바뀜) + 평가·봉인 문항과 한 성분이 된 학습 쪽 기록(사유 group_closure·정책 exclude_item)."""
     comp_of = graph.comp_of
@@ -330,10 +469,7 @@ def build_v01(
         pol_by_comp[cid].add(u["train_policy"])
         if u["kind"] == "doc" and u["train_policy"] == "exclude_doc":
             docs_by_comp.add(cid)
-    src_of: dict[str, str] = {}
-    for rows in dom_hits.values():
-        for rid, s in rows:
-            src_of[rid] = s
+    src_of = dom_src
     added: list[dict[str, Any]] = []
     for n, cid in sorted(comp_of.items()):
         if not n.startswith("dom|"):
@@ -364,7 +500,7 @@ def build_v01(
         "by_source": dict(sorted(Counter(u["source"] for u in added).items())),
         "by_reason": {"group_closure": len(added)} if added else {},
         "records_with_derived": None,  # 계약에 뜻이 적혀 있지 않아 재지 않음(보고에 계약 질문으로)
-        "near_dup_applied": False,
+        "near_dup_applied": near_applied,
         "policy_conflicts": conflicts,
         "groups_changed": sum(
             1
@@ -394,7 +530,7 @@ def registry_header(
     }
 
 
-def group_stats(units: list[dict[str, Any]]) -> dict[str, Any]:
+def group_stats(units: list[dict[str, Any]], passage_edges: int | None) -> dict[str, Any]:
     sizes = Counter(u["group_id"] for u in units)
     hist = {"1": 0, "2": 0, "3–5": 0, "6–10": 0, ">10": 0}
     for n in sizes.values():
@@ -405,7 +541,61 @@ def group_stats(units: list[dict[str, Any]]) -> dict[str, Any]:
         "components": len(sizes),
         "multi_unit": sum(1 for n in sizes.values() if n > 1),
         "size_hist": hist,
-        "context_hash_edges": None,  # S1 은 같은 지문 간선을 더하지 않음(재지 않음)
+        "context_hash_edges": passage_edges,  # 같은 지문 간선으로 성분을 합친 횟수(context_hash 키가 없으면 null — 재지 않음)
+    }
+
+
+# ═════════════════════════ near_index 줄 · 규칙 ═════════════════════════
+def _near_row(it: dict[str, Any], ref: str, name: str, near: NearStage | None) -> dict[str, Any]:
+    """near_index 한 줄 — S2: 틀 문구를 뗀 대조 글의 길이·완전 일치 열쇠·MinHash 밴드 열쇠. 짧은 글 규칙에 걸린 문항은 bands 가 빈 목록(근접 대조 밖)."""
+    ext_item = it.get("_role_kind") == "external"
+    if near is not None:
+        i = near.node_of.get(("ext" if ext_item else "cand", str(it["id"])))
+        if i is not None:
+            n = near.scan.nodes[i]
+            return {
+                "eval_ref": ref,
+                "suite": name,
+                "len_norm": n.L,
+                "exact_key": NR.exact_key(n.text),
+                "bands": list(n.bands or []),
+            }
+    opts = [o["text"] for o in it["prompt"]["options"]]
+    q0 = it["_orig_q"]
+    return {
+        "eval_ref": ref,
+        "suite": name,
+        "len_norm": len(N.norm(q0)),
+        "exact_key": compare_key(q0, opts, exam=ext_item),
+        "bands": [],
+    }
+
+
+def index_rules(near: NearStage | None) -> dict[str, Any]:
+    """index.json 의 rules — 규칙 판이 열쇠에 들므로 소비자는 같은 판으로 다시 돌려 대조. 틀 조각은 글이 아니라 (글자 수, sha256) 만."""
+    if near is None:
+        return {
+            "tmpl": None,
+            "norm": N.NORM_VERSION,
+            "shingle": None,
+            "bands": None,
+            "rows": None,
+            "stage": "s1-no-near-dup",
+        }
+    groups = {n.group for n in near.scan.nodes}
+    aff = {g: a for g, a in near.scan.affixes.items() if g in groups}
+    return {
+        "tmpl": {
+            "rule": NR.TMPL_RULE,
+            "min_share": NR.TMPL_MIN_SHARE,
+            "min_count": NR.TMPL_MIN_COUNT,
+            "affixes": NR.affix_hashes(aff),
+        },
+        "norm": N.NORM_VERSION,
+        "shingle": {"unit": "char", "n": NR.SHINGLE_N},
+        "bands": NR.BANDS,
+        "rows": NR.ROWS,
+        "stage": NEAR_STAGE,
     }
 
 
@@ -511,9 +701,38 @@ def build(
     p: Any,
     inputs_meta: list[dict[str, str]],
     inputs_are_sample: bool,
+    near: NearStage | None = None,
+    passage: dict[str, list[str]] | None = None,
 ) -> FinalBuilt:
     plan = plan_external(ext, p)
-    graph, ev_group = build_graph(v0_units, eval_units, plan.graph_recs, dom_hits)
+    use_near = near is not None and "question_near_dup" in p.regroup_keys
+    use_pass = passage is not None and "context_hash" in p.regroup_keys
+    v0_rec = {u["doc_id"]: u["group_id"] for u in v0_units if u["kind"] == "record"}
+    graph0, ev_group = build_graph(
+        v0_units, eval_units, plan.graph_recs, dom_hits, passage=passage if use_pass else None
+    )
+    if use_near:
+        assert near is not None
+        nodes_ = near.scan.nodes
+        graph, _eg = build_graph(
+            v0_units,
+            eval_units,
+            plan.graph_recs,
+            dom_hits,
+            near_ee=[(near.node_name(nodes_[a]), near.node_name(nodes_[b])) for a, b in near.ee],
+            near_ed=[(near.node_name(nodes_[a]), rid) for a, rid, _s in near.ed],
+            passage=passage if use_pass else None,
+        )
+    else:
+        graph = graph0
+    dom_src: dict[str, str] = {}
+    for rows_ in dom_hits.values():
+        for rid, src_ in rows_:
+            dom_src[rid] = src_
+    if use_near:
+        assert near is not None
+        for _a, rid, src_ in near.ed:
+            dom_src[rid] = src_
     comp_of = graph.comp_of
     v0_items = {(u["doc_id"], u["item_key"]): u for u in v0_units if u["kind"] == "item"}
     v0_docs = {u["doc_id"]: u for u in v0_units if u["kind"] == "doc"}
@@ -651,13 +870,21 @@ def build(
             by_input[it["_role"]]["out"] += 1
 
     # ── 차단목록 v0.1(원문 질문으로)
-    units, v01 = build_v01(v0_units, graph, dom_hits)
+    units, v01 = build_v01(v0_units, graph, dom_src, near_applied=use_near)
+    # 파생 층 = 이 run 의 봉인·채점형 묶음 문항 ∪ **적격 외부 문항 전부**(2022~2025 기출의 개발 쪽 tune·풀 · 대조만 하는 원천(KMMLU-Redux) · 지문 때문에 싣지 못한 봉인 문항 — 개발 묶음
+    # holdout_dev 의 차단목록(거부됨 — 정본은 이 v0.1)이 하던 일을 이 명령이 직접). 접기 전 원문 질문으로.
+    suite_ids = {it["id"] for rows in suites.values() for it in rows}
     orig_items = [
         {**it, "prompt": {**it["prompt"], "question": it["_orig_q"]}}
         for rows in suites.values()
         for it in rows
+    ] + [
+        {**it, "prompt": {**it["prompt"], "question": it["_orig_q"]}}
+        for it in plan.items
+        if it["id"] not in suite_ids
     ]
     mine, collisions, without_title = H.derived_layer(orig_items)
+    from_external_not_suite = sum(1 for r in mine if r["item_id"] not in suite_ids)
     merged = {r["key"]: dict(r) for r in mine}
     from_other = 0
     other_collisions = 0
@@ -691,6 +918,10 @@ def build(
     contam_rows: list[dict[str, Any]] = []
     near_rows: list[dict[str, Any]] = []
     train_hit_items = {n: 0 for n in SUITE_NAMES}
+    unhandled_hit_items = 0
+    kmmlu_pairs = near.kmmlu if (use_near and near is not None) else None
+    kmmlu_exam_ids = {e for _k, e, _eq in kmmlu_pairs} if kmmlu_pairs is not None else set()
+    suite_of_item = {it["id"]: n for n, rows in suites.items() for it in rows}
     for name, rows in suites.items():
         for it in rows:
             ref = eval_ref(item_unit_id(it))
@@ -706,28 +937,24 @@ def build(
                 }
                 if any(v for k, v in hits.items() if k != "citation"):
                     train_hit_items[name] += 1
+                if name != "scored" and (hits["item"] or hits["item_answer"]):
+                    unhandled_hit_items += 1
             contam_rows.append(
                 {
                     "eval_ref": ref,
                     "suite": name,
                     "origin": it["item_origin"],
                     "train_hits": hits,
-                    "kmmlu_hit": None,
+                    # 기출(외부 문항) 줄만 — 대조 원천(KMMLU-Redux 등)이 없으면 재지 않음(null), 후보 문항은 KMMLU ↔ 기출 대조 밖(null)
+                    "kmmlu_hit": (
+                        (it["id"] in kmmlu_exam_ids)
+                        if (ext_item and kmmlu_pairs is not None)
+                        else None
+                    ),
                     "cross_tier": it["group_id"] in cross_tier,
                 }
             )
-            opts = [o["text"] for o in it["prompt"]["options"]]
-            exam_like = ext_item
-            q0 = it["_orig_q"]
-            near_rows.append(
-                {
-                    "eval_ref": ref,
-                    "suite": name,
-                    "len_norm": len(N.norm(q0)),
-                    "exact_key": compare_key(q0, opts, exam=exam_like),
-                    "bands": [],
-                }
-            )
+            near_rows.append(_near_row(it, ref, name, near if use_near else None))
     contam_rows.sort(key=lambda r: (r["eval_ref"], r["suite"]))
     near_rows.sort(key=lambda r: (r["eval_ref"], r["suite"]))
     sealed_comps = set(suites_of_comp)
@@ -739,13 +966,35 @@ def build(
         ),
         key=lambda x: x["item_id"],
     )
+    kmmlu_json: list[dict[str, Any]] | None = None
+    if kmmlu_pairs is not None:
+        kmmlu_json = sorted(
+            (
+                {
+                    "kmmlu": eval_ref(f"record:{k}"),
+                    "exam": eval_ref(f"record:{e}"),
+                    "exam_suite": suite_of_item.get(e, "not_sealed"),
+                    "match": "exact" if eq else "near",
+                }
+                for k, e, eq in kmmlu_pairs
+            ),
+            key=lambda x: (x["kmmlu"], x["exam"]),
+        )
     contam_json = {
-        "rules": {"eval_ref": "sha256(unit_id)[:12]", "stage": NEAR_STAGE, "citation": None},
+        "rules": {
+            "eval_ref": "sha256(unit_id)[:12]",
+            "stage": NEAR_STAGE if use_near else "s1-no-near-dup",
+            "citation": None,
+        },
         "dev_conflicts": dev_conf,
-        "kmmlu_hits": None,  # S2(KMMLU-Redux ↔ 기출) — 재지 않음(0 아님)
+        "kmmlu_hits": kmmlu_json,  # 대조 원천이 없으면 null(재지 않음 — 0 아님)
         "inputs": inputs_meta,
     }
-    near_json = {"rules": INDEX_RULES, "inputs": inputs_meta, "counts": {"items": len(near_rows)}}
+    near_json = {
+        "rules": index_rules(near if use_near else None),
+        "inputs": inputs_meta,
+        "counts": {"items": len(near_rows)},
+    }
 
     # ── 거대 성분 · measures · ledger
     giant = {"max_share": None, "task": None, "n": None, "component": None}
@@ -773,7 +1022,7 @@ def build(
             note={
                 "branch": name,
                 "gate_ids_sha256": plan.gate_sha if name == "final_aux" else None,
-                "near_dup_applied": False,
+                "near_dup_applied": use_near,
             },
         )
     total_drop: Counter[str] = Counter()
@@ -797,7 +1046,65 @@ def build(
         }
         for n, rows in suites.items()
     }
-    gstats = group_stats(units) | {"edges": graph.edges}
+    gstats = group_stats(units, graph.edges.get("passage_merges") if use_pass else None) | {
+        "edges": graph.edges
+    }
+    near_meas: dict[str, Any] | None = None
+    if use_near:
+        assert near is not None
+        task_of: dict[int, str] = {}
+        for it in plan.items:
+            i_ = near.node_of.get(("ext", it["id"]))
+            if i_ is not None:
+                task_of[i_] = it["task"]
+        for _role, rows_ in cands:
+            for r_ in rows_:
+                i_ = near.node_of.get(("cand", str(r_["id"])))
+                if i_ is not None:
+                    task_of[i_] = str(r_["task"])
+        cm = NR.cell_metrics(
+            near.scan,
+            near.ee,
+            near.ed,
+            node_name=near.node_name,
+            dom_name=lambda rid: dom_node(rid, v0_rec),
+            base_comp=lambda n: graph0.comp_of.get(n, n),
+            task_of=task_of,
+        )
+        by_len: Counter[str] = Counter()
+        sc_ = near.scan
+        ee_set, ed_set = set(near.ee), {(a, rid) for a, rid, _s in near.ed}
+        nd_ = p.near_dup
+        for a, b, L, jac, eq in sc_.ee:
+            if (a, b) in ee_set and NR.accepts(
+                L, jac, eq, nd_.exact_max_chars, nd_.jaccard_from_chars, nd_.jaccard
+            ):
+                by_len[NR.len_bin(L)] += 1
+        for a, rid, _src, L, jac, eq in sc_.ed:
+            if (a, rid) in ed_set and NR.accepts(
+                L, jac, eq, nd_.exact_max_chars, nd_.jaccard_from_chars, nd_.jaccard
+            ):
+                by_len[NR.len_bin(L)] += 1
+        near_meas = {
+            "rules": {
+                "stage": NEAR_STAGE,
+                "overlap_rules": NR.OVERLAP_RULES_VERSION,
+                "tmpl": NR.TMPL_RULE,
+                "shingle_n": NR.SHINGLE_N,
+                "bands": NR.BANDS,
+                "rows": NR.ROWS,
+            },
+            "params": p.near_dup.model_dump(),
+            "accepted_edges": {"eval_eval": len(near.ee), "eval_domain": len(near.ed)},
+            "accepted_by_length": {k: by_len.get(k, 0) for _lo, _hi, k in NR.LEN_BINS},
+            **cm,
+            "template_affixes": NR.affix_report(sc_.affixes, sc_.affix_stats, sc_.group_counts),
+            "skipped_by_reason": {
+                g: {r: int(c.get(r, 0)) for r in NR.SKIP_REASONS}
+                for g, c in sorted(sc_.skipped.items())
+            },
+            "domain_records_read": sc_.n_dom,
+        }
     measures = {
         "pbench.final.suites": {
             n: {
@@ -827,9 +1134,12 @@ def build(
         "pbench.v01_added": v01,
         "pbench.groups": gstats,
         "pbench.giant_component": giant_out,
+        "pbench.final.giant_max_share": giant_out["max_share"],
+        "pbench.final.unhandled_train_hit_items": unhandled_hit_items,
+        "pbench.final.near_dup": near_meas,
         "pbench.contam": {
             "train_hit_items": train_hit_items,
-            "kmmlu_hits": None,
+            "kmmlu_hits": None if kmmlu_json is None else len(kmmlu_json),
             "dev_conflicts": len(dev_conf),
         },
         "pbench.blocklist": {
@@ -843,6 +1153,7 @@ def build(
             "without_title": without_title,
             "from_other": from_other,
             "other_collisions": other_collisions,
+            "from_external_not_in_suite": from_external_not_suite,
         },
     }
     return FinalBuilt(

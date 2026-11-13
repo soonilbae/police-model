@@ -109,12 +109,15 @@ def test_police_gates_load():
         tools=tools,
     )
     assert gs.gates
-    # 지금 active 는 모델 반입 사슬 셋뿐(D2-0395) — 나머지는 계약이 없어 pending_tool 로 남아야 한다.
+    # 지금 active 는 모델 반입 사슬 셋(D2-0395)과 봉인 시험 묶음 0.1판의 수 하나짜리 advisory 둘(pbench 판 6 S2 — pbench.final.giant_max_share·unhandled_train_hit_items)뿐 —
+    # 나머지는 계약이 없어 pending_tool 로 남아야 한다.
     active = {g.id for g in gs if g.status == "active"}
     assert active == {
         "model_import.roundtrip",
         "model_import.tokenizer_roundtrip",
         "model_gate.pass",
+        "holdout_v01.giant_component",
+        "holdout_v01.unhandled_train_hits",
     }
     assert all(g.status == "pending_tool" for g in gs if g.id not in active)
 

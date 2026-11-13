@@ -95,6 +95,18 @@ FINAL_KEYS = (
     "limit",
     "log_level",
 )
+#: overlap(근접 중복 실측 표 — §20.1, 판 6 S2): 사람 값이 없어도 돈다(near_dup·giant_component_max_share 를 받지 않음)
+OVERLAP_KEYS = (
+    "external",
+    "qa_domain",
+    "candidates",
+    "registry",
+    "registry_eval",
+    "regroup_keys",
+    "seed",
+    "limit",
+    "log_level",
+)
 #: final_gen(생성 갈래 — §20.3 ⑩)
 GEN_KEYS = (
     "gen_items",
@@ -116,6 +128,7 @@ COMMAND_KEYS = {
     "holdout_dev": DEV_KEYS,
     "final": FINAL_KEYS,
     "final_gen": GEN_KEYS,
+    "overlap": OVERLAP_KEYS,
 }
 
 
@@ -173,20 +186,28 @@ class ExamSplit(BaseModel):
 
 
 class NearDup(BaseModel):
-    """질문 근접 중복 경계값(config holdout.near_dup — 사람 값 Q2-164, §20.3 ③). S1 은 값을 쓰지 않음(값이 있으면 param_value_not_implemented)."""
+    """질문 근접 중복 경계값(config holdout.near_dup — 사람 값 Q2-164, §20.3 ③). 값이 하나라도 null 이면 final·final_gen 은 시작 전 param_value_missing(S2)."""
 
     model_config = _STRICT
-    exact_max_chars: int = Field(ge=0)
-    jaccard_from_chars: int = Field(ge=1)
-    jaccard: float = Field(gt=0.0, le=1.0)
-    short_min_words: int = Field(ge=1)
-    answer_token_vocab: list[str]
+    exact_max_chars: int | None = Field(default=None, ge=0)
+    jaccard_from_chars: int | None = Field(default=None, ge=1)
+    jaccard: float | None = Field(default=None, gt=0.0, le=1.0)
+    short_min_words: int | None = Field(default=None, ge=1)
+    answer_token_vocab: list[str] | None = None
 
     @model_validator(mode="after")
     def _ordered(self) -> NearDup:
-        if self.jaccard_from_chars <= self.exact_max_chars:
+        if (
+            self.jaccard_from_chars is not None
+            and self.exact_max_chars is not None
+            and self.jaccard_from_chars <= self.exact_max_chars
+        ):
             raise ValueError("jaccard_from_chars 는 exact_max_chars 보다 커야 합니다")
         return self
+
+    def missing(self) -> list[str]:
+        """값이 빈(null) 칸 이름들 — 비어 있지 않아야 final·final_gen 이 돈다."""
+        return [k for k, v in self.model_dump().items() if v is None]
 
 
 D_TEXT = _doc(
@@ -243,12 +264,14 @@ D_LIMIT = _doc(
     "표본 실행 — ids: 입력마다 단위 해시 순 앞 N 단위 + 보존 바닥, holdout·holdout_dev: 입력이 표본이면 전부(공통 §A3)"
 )
 D_LOG = _doc("로그 수준(cache_ignore)")
-D_CAND = _doc("holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수")
+D_CAND = _doc(
+    "holdout: 평가 후보 bench_candidates 참조 목록 ≥ 1(S2). holdout 명령 필수. final: ≥ 1, overlap: 선택(판 6)"
+)
 D_REG = _doc(
     "holdout: 보존 ID id_registry 참조(제어 parent). holdout·holdout_dev 명령 필수. holdout_dev 는 평가용 목록(id-registry-eval-v0)을 받아 입력 기록마다 record 단위가 있는지 봄(precheck inputs.external_registered)"
 )
 D_EXT = _doc(
-    "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부)"
+    "holdout: 외부 다지선다 qa_jsonl 참조 목록(선택 — ingest 어댑터가 생긴 뒤의 조건부 갈래). holdout_dev: 개발 묶음의 입력(필수 ≥ 1, 원천이 적어 둔 필드로 task 를 세분 — 최종 보존 원천은 거부). final·overlap(판 6): 기출 두 산출 + 대조만 하는 원천(KMMLU-Redux) — overlap 은 ≥ 1"
 )
 D_TIERS = _doc("holdout: 만들 tier — 판 1 구현은 easy·main", implemented=list(TIERS_IMPLEMENTED))
 D_EASY = _doc("holdout: 묶음을 easy 로 보낼 몫(sha256 첫 바이트 < 256 × 값)")
@@ -285,7 +308,7 @@ D_F_OTHER = _doc(
     "final: 개발 묶음 차단목록 blocklist 참조 목록(선택, 제어 parent — blocklist-study-v0 등) — 파생 층 줄을 v0.1 차단목록에 합침, id 층은 복사하지 않고 v0.1 ∪ 평가 목록 단위 안에 있는지만 봄. 기본 []"
 )
 D_F_NEAR = _doc(
-    "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164). S1 은 근접 중복 간선을 만들지 않아 값이 있으면 param_value_not_implemented(null 이면 정확 일치 열쇠만). 기본 null"
+    "final·final_gen: 근접 중복 경계값 {exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab} — config holdout.near_dup(사람 값 Q2-164, `pmodel run holdout_overlap` 실측 표 뒤). 값이 하나라도 null 이면 표본·전체 모두 시작 전 param_value_missing. 길이 L(틀 제거·정규화 뒤) ≤ exact_max_chars 는 정규화 글 완전 일치만, ≥ jaccard_from_chars 는 글자 5-그램 Jaccard ≥ jaccard, 사이는 문턱이 1.0 에서 jaccard 로 선형. short_min_words 어절 미만이거나 answer_token_vocab 만으로 된 글(정규화 전 어절)은 근접 간선을 만들지 않고 사유별로 셈. 기본 null"
 )
 D_F_GIANT = _doc(
     "final: 거대 성분 경보 몫 0 < x ≤ 1 — config holdout.giant_component_max_share(사람 값 Q2-097). 한 성분이 한 과제 문항의 이 몫을 넘으면 postcheck 실패. null 이면 전체 실행은 param_value_missing, 표본은 셈만"
@@ -434,6 +457,36 @@ class FinalParams(BaseModel):
     )
 
 
+D_O_EXT = _doc(
+    "overlap: 외부 문항 qa_jsonl 참조 목록(≥ 1) — 기출 두 산출 + KMMLU-Redux(대조만). 봉인 원천(2026 기출)도 표본에 듦 — 산출에 문항 글이 없으므로. overlap 명령 필수(pbench.md §20.2)"
+)
+D_O_CAND = _doc(
+    "overlap: 채점형 후보 bench_candidates 참조 목록(선택) — 조문 번호 맞히기·115 쟁점 극성. 후보의 parent registry 는 registry(연구용 v0)와 같아야 함. 질문만 대조(틀 문구 제거는 과제별). 기본 []"
+)
+D_O_QAD = _doc(
+    "overlap: 학습 쪽 도메인 QA qa_jsonl 참조 목록(선택, carries = false) — 평가 ↔ 학습 QA 쌍 표의 상대. 글은 메모리에서만 쓰고 산출에 싣지 않음. 기본 []"
+)
+
+
+class OverlapParams(BaseModel):
+    """overlap — 근접 중복 실측 표(pbench.md §20.1·§20.8). 글 없는 표만 낸다."""
+
+    model_config = _STRICT
+    external: list[ArtRef] = Field(min_length=1, json_schema_extra=D_O_EXT)
+    qa_domain: list[ArtRef] = Field(default=[], json_schema_extra=D_O_QAD)
+    candidates: list[ArtRef] = Field(default=[], json_schema_extra=D_O_CAND)
+    registry: ArtRef = Field(json_schema_extra=D_F_REG)
+    registry_eval: ArtRef = Field(json_schema_extra=D_F_REGEV)
+    regroup_keys: list[Literal["doc_id", "case_key", "context_hash", "question_near_dup"]] = Field(
+        min_length=1, json_schema_extra=D_REGROUP
+    )
+    seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=D_LOG
+    )
+
+
 class FinalGenParams(BaseModel):
     """final_gen — 생성 갈래 봉인 묶음과 문항 단위 차단목록(pbench.md §20.3 ⑩)."""
 
@@ -567,6 +620,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "holdout_dev": HoldoutDevParams,
     "final": FinalParams,
     "final_gen": FinalGenParams,
+    "overlap": OverlapParams,
 }
 #: 없어진·바뀐 키(spine outdated 규칙과 같은 꼴 — 키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}

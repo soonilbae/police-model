@@ -2427,11 +2427,12 @@ stages:
           blocklist: blocklist-study-v0                                 # 비교 학습 자료(compare_mix)의 차단목록 — 이 사슬 밖에서 쓰지 않음(본 학습은 v0.1·최종 차단목록)
 
   # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
-  # 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20, D2-0294·0420·0427·0428·0432 ③④·0434 ③·0435 ②·0445·0446·0447·0448·0449). 배선 D2-0452(2026-11-12) — S1(final·final_gen)만 풀었음.
-  #   푼 것: holdout_v01(final) · holdout_v01_gen(final_gen). 출력 이름은 모두 새 이름(기존 승인 별칭을 옮기지 않음 — 하류가 저절로 새 판을 읽지 않게).
-  #   아직 주석(S2·다른 도구 몫): ㉠ derive_bench_issue(115 쟁점 극성 후보 — derive 다음 판, Q2-165 ② 닫힘으로 derive 새 과제) ㉡ holdout_overlap(pbench 에 overlap 명령이 없음 — S2).
-  #   순서: holdout_overlap(S2, 표본 → 전체) → 사람 값(Q2-164 near_dup·Q2-097 giant_component_max_share) → holdout_v01(표본 → 승인 값 → 전체 → 사람 decide 로 봉인 승인) → (생성 도구 뒤) holdout_v01_gen. 명령 순서표 = pbench.md §20.17.
-  #   ★ S1 만으로는 holdout_v01 이 near_dup 없이 돌아 v0.1 에 근접 중복 추가분이 없음 → 봉인 승인은 S2 뒤(pbench.md §20.17). config holdout.near_dup 에 값이 있으면 도구가 param_value_not_implemented 로 멈춤.
+  # 봉인 시험 묶음 0.1판(pbench 계약 판 6 — docs/tools/pbench.md §20, D2-0294·0420·0427·0428·0432 ③④·0434 ③·0435 ②·0445·0446·0447·0448·0449). 배선 D2-0452(2026-11-12) — S1(final·final_gen)·S2(overlap — 근접 중복 실측 표, 길이 적응 근접 중복·KMMLU ↔ 기출)를 풀었음.
+  #   푼 것: holdout_overlap(overlap) · holdout_v01(final) · holdout_v01_gen(final_gen). 출력 이름은 모두 새 이름(기존 승인 별칭을 옮기지 않음 — 하류가 저절로 새 판을 읽지 않게).
+  #   아직 주석(다른 도구 몫): derive_bench_issue(115 쟁점 극성 후보 — derive 다음 판, Q2-165 ② 닫힘으로 derive 새 과제).
+  #   순서: holdout_overlap(표본 → 전체 — 승인 잠금 없음) → 사람 값(Q2-164 near_dup·Q2-097 giant_component_max_share) → holdout_v01(표본 → 승인 값 → 전체 → 사람 decide 로 봉인 승인) → (생성 도구 뒤) holdout_v01_gen. 명령 순서표 = pbench.md §20.17.
+  #   ★ config holdout.near_dup 이 null(또는 한 칸이라도 null)이면 holdout_v01·holdout_v01_gen 은 표본·전체 모두 시작 전 param_value_missing — 봉인 승인은 사람 값 뒤.
+  #   ★ 개발 묶음 차단목록(blocklist-tune-v0·blocklist-general-v0)은 받지 않음(2026-11-11 거부 — 차단목록 정본은 v0.1): final 이 적격 외부 문항 전부(개발 쪽 tune·풀·KMMLU-Redux 포함)의 파생 줄을 직접 더함(pbench.md §20.21).
   #
   # derive_bench_issue:                 # 115 쟁점 극성 평가 후보(derive 다음 판 — derive.md 대기 안건). Q2-165 ② 닫힘(D2-0449) — 채점형 두 과제는 main 개발용, 115 극성 생산자는 derive 새 과제
   #   tool: derive
@@ -2445,23 +2446,24 @@ stages:
   #       outputs:
   #         candidates: aihub-115-bench-candidates-study
   #
-  # holdout_overlap:                    # 근접 중복 실측 표(글 없음) — 사람 값 Q2-164·Q2-097 의 재료. 승인 잠금 없음(표만)
-  #   tool: pbench
-  #   command: overlap
-  #   runs:
-  #     - id: v01
-  #       consumes:
-  #         external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
-  #         qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
-  #                     "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
-  #         candidates: ["art://derive/law-bench-candidates-study@approved", "art://derive/aihub-115-bench-candidates-study@approved"]
-  #         registry: "art://pbench/id-registry-study-v0@approved"
-  #         registry_eval: "art://pbench/id-registry-eval-v0@approved"
-  #       params_from_config:
-  #         regroup_keys: holdout.regroup_unit
-  #       outputs:
-  #         profile: overlap-profile-v01
-  #
+  holdout_overlap:                    # 근접 중복 실측 표(글 없음) — 사람 값 Q2-164·Q2-097 의 재료. 승인 잠금 없음(표만). 표 = `pmodel show holdout_overlap`(pairs·grid·template_affixes·skipped)
+    tool: pbench
+    command: overlap
+    runs:
+      - id: v01
+        sample_from_config: holdout.study_sample_limit   # 「표본 먼저」 안내의 표본 수(안내 글자만, 실행 열쇠 밖) — 표본은 원천마다 묶음 해시 순 앞 N(봉인 원천도 듦: 산출에 글이 없음)
+        consumes:
+          external: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved", "art://ingest/bench-kmmlu-redux-qa@approved"]
+          qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
+                      "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
+          candidates: ["art://derive/law-bench-candidates-study@approved"]   # 115 쟁점 극성 후보(art://derive/aihub-115-bench-candidates-study@approved)는 derive_bench_issue 가 풀린 뒤 이 목록에 더함(holdout_v01 과 같은 목록)
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_eval: "art://pbench/id-registry-eval-v0@approved"
+        params_from_config:
+          regroup_keys: holdout.regroup_unit
+        outputs:
+          profile: overlap-profile-v01
+
 
   holdout_v01:                        # 사람 저작 갈래 봉인 — final_heldout(2026 기출) · final_aux(2022~2025 gate) · 채점형(tier = holdout.scored_tasks_tier) + 보존 목록 v0.1 + 차단목록 v0.1 + 겹침 보고 + 근접 색인
     tool: pbench
@@ -2478,10 +2480,10 @@ stages:
           qa_domain: ["art://ingest/aihub-115-qa@approved", "art://ingest/aihub-mrc016-qa@approved", "art://ingest/aihub-019-qa@approved",
                       "art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-trustbench-qa@approved"]
           marks: "art://prep/clean-marks@approved"
-          blocklist_other: ["art://pbench/blocklist-study-v0@approved", "art://pbench/blocklist-tune-v0@approved", "art://pbench/blocklist-general-v0@approved"]
+          blocklist_other: ["art://pbench/blocklist-study-v0@approved"]   # 연구용 비교 학습의 차단목록만. blocklist-tune-v0·blocklist-general-v0 는 2026-11-11 거부됨(차단목록 정본 = v0.1) — 그 줄(개발 쪽 기출 tune·풀 · KMMLU-Redux)은 final 이 외부 문항 입력에서 직접 더함
         params_from_config:
           regroup_keys: holdout.regroup_unit
-          near_dup: holdout.near_dup                          # S1 은 null 만 받음(값이 있으면 param_value_not_implemented) — 사람 값 Q2-164, S2 에서 켬
+          near_dup: holdout.near_dup                          # 사람 값 Q2-164 — 값이 하나라도 null 이면 표본·전체 모두 시작 전 param_value_missing(holdout_overlap 실측 표 뒤에 사람이 적음)
           giant_component_max_share: holdout.giant_component_max_share   # null 이면 전체 실행 거부(표본은 셈만) — 사람 값 Q2-097
           exam_split: holdout.polqa_split
           final_heldout_sources: holdout.final_heldout_sources

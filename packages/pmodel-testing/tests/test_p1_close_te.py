@@ -158,7 +158,7 @@ NEW_KEYS_SINCE_BASE = (
         "bench.fewshot.sensitivity_seeds.seed_a",  # D2-0434 ①: 시드 민감도 — baseline_tune_fs_s1
         "bench.fewshot.sensitivity_seeds.seed_b",  # baseline_tune_fs_s2
         "bench.fewshot.seed",  # D2-0434 ①: 예시 고르기 시드 — baseline_*_fs run 이 fewshot_seed 로 읽음(READ_NEW_KEYS)
-        "holdout.near_dup",  # D2-0448·0452: 질문 근접 중복 경계(사람 값 Q2-164, 배포 값 null — S1 은 null 만 받음) — holdout_v01·holdout_v01_gen run 이 near_dup 으로 읽음(READ_NEW_KEYS)
+        "holdout.near_dup",  # D2-0448·0452: 질문 근접 중복 경계(사람 값 Q2-164, 배포 값 null — 값이 하나라도 null 이면 두 run 모두 시작 전 거부(param_value_missing)) — holdout_v01·holdout_v01_gen run 이 near_dup 으로 읽음(READ_NEW_KEYS)
         "holdout.giant_component_max_share",  # D2-0448·0452: 거대 성분 경보 몫(사람 값 Q2-097, 배포 값 null) — holdout_v01 run 이 giant_component_max_share 로 읽음(READ_NEW_KEYS)
         "holdout.scored_tasks_tier",  # D2-0449 ②·0452: 채점형 2과제 묶음의 tier(main) — holdout_v01 run 이 scored_tier 로 읽음(READ_NEW_KEYS)
         "holdout.final_aux_gate_ids_sha256",  # D2-0440 ①·0452: 보류 gate 목록 sha256 고정 기록 — holdout_v01 run 이 gate_ids_sha256 으로 읽음(READ_NEW_KEYS)

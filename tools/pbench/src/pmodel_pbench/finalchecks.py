@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812 — 모듈 한 글자 별칭(F·H·D·N·Q·S·T·M)
+# ruff: noqa: N812, N806 — 모듈 한 글자 별칭(F·H·D·N·Q·S·T·M) · 길이 L
 """`final`·`final_gen` 의 시작 전 검사(precheck)와 사후 검사(postcheck — 봉인 승인의 기계 검사, pbench.md §20.6·§20.7).
 
 postcheck 의 재셈(`pbench.final_split_recheck`·`pbench.groups_recheck`·`pbench.blocklist_covers`·`pbench.gen_not_near_human`)은 산출 쪽 함수(final.build·gen.build)를
@@ -17,6 +17,10 @@ from . import _frame as F
 from . import devsuite as D
 from . import final as FN
 from . import gen as G
+from . import mhash as MH
+from . import (
+    near as NRC,  # 상수(조각 크기·밴드·틀 규칙 수치)만 — 판정 함수는 부르지 않는다(indep_near 가 따로 구현)
+)
 from . import norm as N
 from . import qaunits as Q
 from . import typechecks as T
@@ -112,6 +116,13 @@ def check_contam(d: Path) -> dict[str, list[str]]:
             for x in h["dev_conflicts"] or []:
                 if set(x) != {"item_id", "dev_suite"}:
                     out["contam.header"].append(f"dev_conflicts 줄의 키: {sorted(x)}")
+                    break
+            for x in h["kmmlu_hits"] or []:
+                if set(x) != {"kmmlu", "exam", "exam_suite", "match"} or x["match"] not in (
+                    "exact",
+                    "near",
+                ):
+                    out["contam.header"].append(f"kmmlu_hits 줄의 키·값: {sorted(x)}")
                     break
     return {k: v for k, v in out.items() if v}
 
@@ -283,12 +294,23 @@ def _common_param_findings(command: str, p: Any) -> list[F.Finding]:
                 f"position = {p.position} 은 이 판에서 구현되지 않았습니다(구현된 값: balanced_cyclic)",
             )
         )
-    if p.near_dup is not None:
+    miss = (
+        [
+            "exact_max_chars",
+            "jaccard_from_chars",
+            "jaccard",
+            "short_min_words",
+            "answer_token_vocab",
+        ]
+        if p.near_dup is None
+        else p.near_dup.missing()
+    )
+    if miss:
         f.append(
             F.Finding(
-                "params.implemented",
-                "param_value_not_implemented",
-                "near_dup 값은 이 판(S1)에서 쓰지 않습니다 — 근접 중복 간선(길이 적응 Jaccard)은 S2 에서 구현됩니다. config holdout.near_dup 을 비워 둡니다(null 이면 정확 일치 열쇠만)",
+                "params.near_dup_set",
+                "param_value_missing",
+                f"근접 중복 경계값(config holdout.near_dup)이 비었습니다(빈 칸 {miss}) — `pmodel run holdout_overlap` 의 실측 표(`pmodel show holdout_overlap`)를 보고 사람이 값을 적은 뒤 다시 실행합니다",
             )
         )
     return f
@@ -618,8 +640,11 @@ def indep_groups(
     eval_units: list[dict[str, Any]],
     ext_rows: list[dict[str, Any]],
     dom_rows: list[tuple[str, str, str]],
+    near: dict[str, Any] | None = None,
+    passage: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """v0.1 묶음을 계약 문안(§20.3 ④)에서 **따로** 다시 셈(BFS) — final.build_graph·_UF 를 부르지 않는다.
+    near = indep_near 의 결과(근접 간선 — 노드 이름 쌍), passage = 같은 지문 dup_group → 평가 기록 id 목록(다시 읽은 것).
     반환 = ({노드: 성분 id}, {학습 쪽 기록 id: 성분 id(평가 문항과 한 성분인 것만)})."""
     adj: dict[str, set[str]] = defaultdict(set)
 
@@ -649,6 +674,21 @@ def indep_groups(
         for n in nodes:
             adj[n]
             link(nodes[0], n)
+    if near is not None:
+        for a, b in near["ee"]:
+            adj[a]
+            adj[b]
+            link(a, b)
+        for a, rid in near["ed"]:
+            b = f"v0|{v0rec[rid]}" if rid in v0rec else f"dom|{rid}"
+            adj[a]
+            adj[b]
+            link(a, b)
+    for rids in (passage or {}).values():
+        ns = [f"ev|{evg[r]}" for r in rids if r in evg]
+        for n in ns:
+            adj[n]
+            link(ns[0], n)
     comp: dict[str, str] = {}
     seen: set[str] = set()
     for start in sorted(adj):
@@ -765,3 +805,246 @@ def sealed_windows(items: list[dict[str, Any]], orig_q: dict[str, str]) -> set[s
         texts.append(orig_q.get(it["id"], it["prompt"]["question"]))
         texts += [o["text"] for o in it["prompt"]["options"]]
     return _all_windows(texts)
+
+
+# ═════════════════════════ 근접 중복 독립 재셈(PB-69) ═════════════════════════
+_DIGITS_I = __import__("re").compile(r"\d")
+
+
+def _i_question(rec: dict[str, Any]) -> str | None:
+    p = rec.get("prompt") or {}
+    q = p.get("question")
+    if not (isinstance(q, str) and q.strip()):
+        q = p.get("instruction")
+    return q if isinstance(q, str) and q.strip() else None
+
+
+def _i_options(rec: dict[str, Any]) -> list[str]:
+    return [
+        str(o.get("text") or "")
+        for o in (rec.get("prompt") or {}).get("options") or []
+        if isinstance(o, dict)
+    ]
+
+
+def _i_prefix(strings: list[str]) -> str:
+    """strings 의 ⌈1%⌉(최소 20)개 이상이 공유하는 가장 긴 머리 — 정렬한 창 방식을 따로 구현."""
+    pool = sorted(x for x in strings if x)
+    need = max(NRC.TMPL_MIN_COUNT, -(-len(pool) // 100))
+    if len(pool) < need:
+        return ""
+    best, at = 0, 0
+    for i in range(len(pool) - need + 1):
+        a, b = pool[i], pool[i + need - 1]
+        k = 0
+        for x, y in zip(a, b, strict=False):
+            if x != y:
+                break
+            k += 1
+        if k > best:
+            best, at = k, i
+    return pool[at][:best]
+
+
+def _i_cut(stem: str, head: str, tail: str) -> str:
+    s = stem
+    if head and s.startswith(head):
+        s = s[len(head) :]
+    if tail and s.endswith(tail):
+        s = s[: len(s) - len(tail)]
+    return s or stem
+
+
+def _i_text(stem: str, opts: list[str]) -> tuple[str, int, str]:
+    if opts:
+        o = sorted(opts)
+        return stem + Q.Q_SEP + Q.OPT_SEP.join(o), len(stem) + sum(len(x) for x in o), "mc"
+    return stem, len(stem), "q"
+
+
+def _i_skip(q: str, opts: list[str], nd: Any) -> str | None:
+    words = " ".join([q, *opts]).split()
+    if not words:
+        return "no_text"
+    if len(words) < nd.short_min_words:
+        return "too_few_words"
+    vocab = set(nd.answer_token_vocab)
+    if vocab and all(_DIGITS_I.sub("", w) in vocab for w in words):
+        return "answer_token_only"
+    return None
+
+
+def _i_grams(text: str) -> frozenset[str]:
+    n = NRC.SHINGLE_N
+    if len(text) < n:
+        return frozenset((text,)) if text else frozenset()
+    return frozenset(text[i : i + n] for i in range(len(text) - n + 1))
+
+
+def _i_bands(grams: frozenset[str]) -> list[int] | None:
+    hs = {
+        __import__("zlib").crc32(g.encode("utf-8")) for g in grams
+    }  # 5자 미만 글도 글 전체 하나(= 위 grams 한 개)
+    sig = MH.oph_signature(hs, NRC.BANDS * NRC.ROWS)
+    return None if sig is None else MH.band_keys(sig, NRC.BANDS, NRC.ROWS)
+
+
+def _i_accept(short_len: int, jac: float, same: bool, nd: Any) -> bool:
+    e, f, j = nd.exact_max_chars, nd.jaccard_from_chars, nd.jaccard
+    if short_len <= e:
+        return same
+    t = j if short_len >= f else 1.0 - (1.0 - j) * (short_len - e) / (f - e)
+    return jac >= t - 1e-12
+
+
+def indep_near(
+    ext_rows: list[dict[str, Any]],
+    cand_rows: list[dict[str, Any]],
+    eval_units: list[dict[str, Any]],
+    dom_inputs: list[F.Input],
+    nd: Any,
+    contrast: set[str],
+    exam_like: set[str],
+) -> dict[str, Any]:
+    """근접 중복 간선을 입력 글에서 **다시** 셈 — near.py 의 scan·accepts·Index 를 부르지 않고 따로 구현(MinHash 원시 함수와 상수만 공유).
+    반환 = {ee: [(노드 이름, 노드 이름)], ed: [(평가 노드 이름, 학습 쪽 기록 id)], kmmlu: [(대조 기록 id, 기출 기록 id)], meta: {(side, 기록 id): (대조 글, L, 밴드 키)}}."""
+    evg = {u["doc_id"]: u["group_id"] for u in eval_units if u["kind"] == "record"}
+    items: list[dict[str, Any]] = []
+    for r in ext_rows:
+        q = _i_question(r)
+        if q is None or r["id"] not in evg:
+            continue
+        s = str(r.get("source"))
+        items.append(
+            {
+                "id": str(r["id"]),
+                "side": "ext",
+                "grp": s,
+                "src": s,
+                "node": f"ev|{evg[r['id']]}",
+                "q": q,
+                "o": _i_options(r),
+            }
+        )
+    for r in cand_rows:
+        q = _i_question(r)
+        if q is None:
+            continue
+        items.append(
+            {
+                "id": str(r["id"]),
+                "side": "cand",
+                "grp": f"cand:{r['task']}",
+                "src": str(r.get("source")),
+                "node": f"v0|{r['group_id']}",
+                "q": q,
+                "o": [],
+            }
+        )
+    stems: dict[str, list[str]] = defaultdict(list)
+    for it in items:
+        stems[it["grp"]].append(N.norm(it["q"]))
+    for d in _iter_dom(dom_inputs):
+        q = _i_question(d)
+        if q is not None:
+            stems[str(d.get("source"))].append(N.norm(q))
+    aff = {g: (_i_prefix(v), _i_prefix([x[::-1] for x in v])[::-1]) for g, v in stems.items()}
+    del stems
+
+    def prep(q: str, opts: list[str], grp: str) -> tuple[str, int, str]:
+        h, t = aff.get(grp, ("", ""))
+        return _i_text(_i_cut(N.norm(q), h, t), [N.norm(o) for o in opts])
+
+    nodes: list[dict[str, Any]] = []
+    meta: dict[tuple[str, str], tuple[str, int, list[int]]] = {}
+    exact: dict[str, list[int]] = defaultdict(list)
+    band: dict[int, list[int]] = defaultdict(list)
+    for it in items:
+        text, L, kind = prep(it["q"], it["o"], it["grp"])
+        g = _i_grams(text)
+        skipped = _i_skip(it["q"], it["o"], nd) is not None
+        meta[(it["side"], it["id"])] = (text, L, [] if skipped else (_i_bands(g) or []))
+        if skipped or not text:
+            continue
+        it |= {"text": text, "L": L, "kind": kind, "g": g, "i": len(nodes)}
+        for b in _i_bands(g) or ():
+            band[b].append(len(nodes))
+        exact[text].append(len(nodes))
+        nodes.append(it)
+    floor = min(0.5, nd.jaccard)
+    ee: set[tuple[str, str]] = set()
+    kmmlu: set[tuple[str, str]] = set()
+    for a in nodes:
+        cand = set(exact[a["text"]])
+        for b in _i_bands(a["g"]) or ():
+            cand.update(band[b])
+        for j in cand:
+            if j <= a["i"]:
+                continue
+            b = nodes[j]
+            if b["kind"] != a["kind"]:
+                continue
+            same = a["text"] == b["text"]
+            jac = 1.0 if same else MH.jaccard(a["g"], b["g"])
+            if not (same or jac >= floor - 1e-12):
+                continue
+            if _i_accept(min(a["L"], b["L"]), jac, same, nd):
+                ee.add((a["node"], b["node"]))
+                if a["side"] == b["side"] == "ext":
+                    for x, y in ((a, b), (b, a)):
+                        if x["src"] in contrast and y["src"] in exam_like:
+                            kmmlu.add((x["id"], y["id"]))
+    ed: set[tuple[str, str]] = set()
+    for d in _iter_dom(dom_inputs):
+        q = _i_question(d)
+        if q is None or _i_skip(q, _i_options(d), nd) is not None:
+            continue
+        text, L, kind = prep(q, _i_options(d), str(d.get("source")))
+        if not text:
+            continue
+        g = _i_grams(text)
+        cand = set(exact.get(text, ()))
+        for b in _i_bands(g) or ():
+            cand.update(band.get(b, ()))
+        for j in cand:
+            b = nodes[j]
+            if b["kind"] != kind:
+                continue
+            same = text == b["text"]
+            jac = 1.0 if same else MH.jaccard(g, b["g"])
+            if (same or jac >= floor - 1e-12) and _i_accept(min(L, b["L"]), jac, same, nd):
+                ed.add((b["node"], str(d["id"])))
+    return {"ee": sorted(ee), "ed": sorted(ed), "kmmlu": sorted(kmmlu), "meta": meta}
+
+
+def _iter_dom(inputs: list[F.Input]) -> Any:
+    for inp in inputs:
+        yield from F.iter_shards(inp.dir / "records")
+
+
+def indep_passage(ext_inputs: list[F.Input], out: Path) -> dict[str, list[str]]:
+    """같은 지문 — 평가 기록의 parent 지문 문서 dup_group 을 다시 읽어 묶음(§17.12 ③ 규칙). final.passage_groups 를 부르지 않는다."""
+    by: dict[str, list[str]] = defaultdict(list)
+    for inp in ext_inputs:
+        want: dict[str, str] = {}
+        for r in F.iter_shards(inp.dir / "records"):
+            dr = r.get("doc_ref")
+            if isinstance(dr, dict) and dr.get("resolved") is True and dr.get("doc_id"):
+                want[str(r["id"])] = str(dr["doc_id"])
+        docs = set(want.values())
+        got: dict[str, str] = {}
+        for par in inp.manifest.get("parents") or []:
+            if par.get("role") != "text":
+                continue
+            d = F.find_artifact(out, par["content_id"])
+            if d is None:
+                continue
+            for doc in F.iter_shards(d / "documents"):
+                if doc["id"] in docs:
+                    t = (doc.get("metadata") or {}).get("triage") or {}
+                    if t.get("dup_group") and not t.get("exclude_reason"):
+                        got[doc["id"]] = t["dup_group"]
+        for rid, did in want.items():
+            if did in got:
+                by[got[did]].append(rid)
+    return {k: sorted(v) for k, v in by.items() if len(v) > 1}
