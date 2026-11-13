@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
+
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 등록부 항목의 `request_fields` 가 덮으면 안 되는 최상위 칸(gencore.RESERVED_REQUEST_FIELDS 와 같은 목록 — 시험이 같은지 봄)
 _RESERVED_REQUEST_FIELDS = frozenset(
@@ -44,6 +46,7 @@ FACT_CHECKS = (
     "table_rows",
     "hedges",
     "legal_terms",
+    "diversity",
 )
 SPEECH_LEVELS = ("handa", "hamnida")
 VARIANTS_IMPLEMENTED = (1,)
@@ -326,11 +329,34 @@ class RephraseParams(BaseModel):
             "table_rows",
             "hedges",
             "legal_terms",
+            "diversity",
         ]
     ] = Field(
         default=["numbers", "polarity", "modality", "proviso"],
         json_schema_extra={
-            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)는 항상 켬"
+            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 판 2.10: hedges 에 「많은 경우에」·「급작스럽게·점차」·「아무런」 갈래가, legal_terms 에 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)·풀이의 기간 단위 바꿈·인용 밖으로 나간 단서·사라진 개정 이력 표지와 항 번호(법령 인용 + 풀이)·따옴표 용어와 전문 용어 수가 더해졌다. 판 2.11: diversity = 다양성 하한(rp.diversity — 자유 글(「」 인용·표·제목·값 어절 제외)의 새 2-그램 몫이 문체별 diversity_floor 이상이고 원문과의 어절 5-그램 자카드가 jaccard_max 이하이며 원문과 글자가 같지 않을 것. 자유 글이 80자 미만이면 재지 못함 = skip). 끄면(기본) 다양성은 기록·measure 만 하고 탈락시키지 않음. 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)·구조 요약 문체의 문장·소제목·이력 표지 보존(rp.structured_keep — 구조 요약 문체만 판정)은 항상 켬"
+        },
+    )
+    n_candidates: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        json_schema_extra={
+            "doc": "판 2.11 n-best — 단위의 첫 생성 칸에서 독립 시드로 이만큼 후보를 만들어 C1 을 전부 돌리고, 모든 검사를 통과한 것 가운데 다양성(자유 글 새 2-그램 몫, 같으면 자카드가 낮은 것)이 가장 높은 하나만 2차 판정(C2)에 보냄. 1(기본)이면 옛 동작 = 정체성·열쇠·장부가 옛 바이트 그대로. 후보 묶음은 생성 한 바퀴로 셈(재시도 논리 그대로 — 단위당 생성 바퀴 2회 이하). 권장 3(비용 약 생성 토큰 3배)"
+        },
+    )
+    diversity_floor: dict[str, float] = Field(
+        default_factory=lambda: dict(DEFAULT_FLOOR),
+        json_schema_extra={
+            "doc": "판 2.11 다양성 하한(config rephrase.diversity_floor) — 문체 → 자유 글 새 2-그램 몫(자 B, 공백 제거 2-그램 다중집합 차) 하한. 기본 설명형·쉬운 말 0.10 · 구조 요약 0.08 · 인용 풀이(인용 밖 풀이 글) 0.15. 적히지 않은 문체는 기본값. fact_checks 에 diversity 가 있을 때 탈락 기준이고, 없으면 measure·장부의 「하한 통과」 기준(유효 채택률)으로만 씀"
+        },
+    )
+    jaccard_max: float = Field(
+        default=DEFAULT_JACCARD_MAX,
+        gt=0,
+        le=1,
+        json_schema_extra={
+            "doc": "판 2.11 — 자유 글의 어절 5-그램과 원문 어절 5-그램의 자카드 상한(config rephrase.jaccard_max). 이보다 크면 원문과 같은 구절이 너무 많아 반복으로 봄(기본 0.5)"
         },
     )
     speech_levels: dict[str, str] | None = Field(
@@ -409,6 +435,16 @@ class RephraseParams(BaseModel):
                 raise ValueError(
                     f"styles_by_stratum[{k!r}] 에 구현된 문체가 없음 — {STYLES_IMPLEMENTED}"
                 )
+        return v
+
+    @field_validator("diversity_floor")
+    @classmethod
+    def _diversity_floor_closed(cls, v: dict[str, float]) -> dict[str, float]:
+        """키는 문체(구현된 셋 + 인용 풀이), 값은 0~1 — 오타가 조용히 기본 하한이 되지 않게."""
+        ok = (*STYLES_IMPLEMENTED, "quoted_explain")
+        for k, x in v.items():
+            if k not in ok or not 0 <= x <= 1:
+                raise ValueError(f"diversity_floor 의 {k!r}: {x!r} — 문체 {ok}, 값 0~1")
         return v
 
     @field_validator("speech_levels")

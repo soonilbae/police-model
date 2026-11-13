@@ -263,15 +263,16 @@ def test_broken_chars_common_syllable_table_is_sane():
 
 def test_run_checks_wires_the_four_new_checks_in_order_and_labels():
     ids = [r.check for r in FC.run_checks(HSRC, HSRC, legal_quoted=False)]
-    assert ids == list(FC.CHECK_IDS) and ids[-4:] == [
+    assert ids == list(FC.CHECK_IDS) and ids[-5:] == [
         "rp.hedges",
         "rp.legal_terms",
         "rp.structure_added",
         "rp.broken_chars",
+        "rp.structured_keep",
     ]
-    assert all(FC.CHECK_LABEL[i] for i in ids[-4:])
-    assert set(ids[-4:]) <= set(U.C1_IDS)
-    assert {"rp.structure_added", "rp.broken_chars"} <= set(U.ALWAYS_ON)
+    assert all(FC.CHECK_LABEL[i] for i in ids[-5:])
+    assert set(ids[-5:]) <= set(U.C1_IDS)
+    assert {"rp.structure_added", "rp.broken_chars", "rp.structured_keep"} <= set(U.ALWAYS_ON)
     assert "rp.hedges" not in U.ALWAYS_ON and U.CHECK_SHORT["hedges"] == "rp.hedges"
     assert U.CHECK_SHORT["legal_terms"] == "rp.legal_terms"
     p_def = P.RephraseParams.model_construct(fact_checks=["numbers"], boundary_terms=["이상"])
@@ -316,7 +317,7 @@ def test_judge_checklist_v2_adds_three_items_and_keeps_v1():
 
 def test_judge_skill_v6_names_all_thirteen_items_with_invented_examples():
     sk = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert sk.version == 7 and "열세 항목" in sk.body
+    assert sk.version == 8 and "열세 항목" in sk.body
     for i in G.RJ_CHECKLIST_V2:
         assert f"`{i}`" in sk.body, i
     for phrase in (

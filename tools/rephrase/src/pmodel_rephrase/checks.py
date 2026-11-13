@@ -16,6 +16,7 @@ import zstandard
 from pydantic import ValidationError
 
 from . import _frame as F
+from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
 from . import textcheck as TC
@@ -590,9 +591,24 @@ def post_pieces(
             known_names=U.law_name_table(src.values()).values(),
             only=on,
             speech_level=U.speech_level_of(p, g["audience"]),
-            style=g["style"],  # 생성 때 C1(run_fact_checks)과 같은 입력 — 구조 요약 문체의 제목·글머리표 면제·길이 구간
+            style=g[
+                "style"
+            ],  # 생성 때 C1(run_fact_checks)과 같은 입력 — 구조 요약 문체의 제목·글머리표 면제·길이 구간
         )
         bad = [x for x in res if x.failed]
+        if D.CHECK_ID in on:  # 판 2.11 — 켠 run 은 채택분의 다양성도 처음부터 다시 잼
+            dv = D.check(
+                D.measure(
+                    sr["text"],
+                    r["text"],
+                    g["style"],
+                    floors=p.diversity_floor,
+                    jaccard_max=p.jaccard_max,
+                    boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+                )
+            )
+            if dv.failed:
+                bad.append(dv)
         if bad:
             f.append(
                 _f(
@@ -703,6 +719,7 @@ def post_units(
             f.append(_f("units.fields", f"{ln.get('id')}: 키·status 가 어긋남"))
             continue
         f += _state_machine_problems(ln)
+        f += _diversity_problems(ln, p)
         cks = (
             [k for a in ln["attempts"] for k in a.get("call_keys", [])]
             + [k for a in ln["attempts"] for k in (a.get("c2") or {}).get("call_keys", [])]
@@ -782,7 +799,69 @@ def post_units(
         f.append(_f("rephrase.ledger_closure", x))
     if ms.get("rephrase.ledger", {}).get("in") != len(lines):
         f.append(_f("rephrase.ledger_closure", "장부 in 이 단위 줄 수와 다릅니다"))
+    ea = ms.get("rephrase.effective_accept_rate")
+    if isinstance(ea, dict):  # 판 2.11 — 유효 채택 수를 장부 줄에서 다시 셈
+        want = sum(
+            1
+            for ln in lines
+            if ln["status"] == "generated" and (ln.get("diversity") or {}).get("status") == "ok"
+        )
+        if ea.get("floor_met") != want:
+            f.append(
+                _f(
+                    "rephrase.ledger_closure",
+                    f"measure effective_accept_rate.floor_met {ea.get('floor_met')} ≠ 장부에서 다시 센 값 {want}",
+                )
+            )
     return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def _diversity_problems(ln: dict[str, Any], p: RephraseParams) -> list[F.Finding]:
+    """판 2.11 — 단위 줄의 `diversity`·`below_floor`·`nbest` 가 서로·상태와 맞음(없으면 옛 줄 — 건드리지 않음)."""
+    f: list[F.Finding] = []
+    uid = ln.get("id")
+    dv = ln.get("diversity")
+    if ln.get("below_floor"):
+        if (
+            ln["status"] != "check_failed"
+            or ln.get("stage") != "c1"
+            or ln.get("reasons") != [D.CHECK_ID]
+        ):
+            f.append(
+                _f(
+                    "units.fields",
+                    f"{uid}: below_floor 인데 상태가 check_failed{{c1}}·이유 [rp.diversity] 가 아님",
+                )
+            )
+    elif (
+        D.CHECK_ID in _enabled(p)
+        and ln["status"] == "generated"
+        and (dv is None or dv.get("status") not in ("ok", "not_applicable"))
+    ):
+        f.append(
+            _f(
+                "units.fields",
+                f"{uid}: 다양성 검사를 켰는데 generated 단위의 다양성이 하한 통과·재지 못함이 아님({(dv or {}).get('status')})",
+            )
+        )
+    nb = ln.get("nbest")
+    if nb is not None:
+        att0 = ln["attempts"][0] if ln.get("attempts") else {}
+        cands = nb.get("candidates") or []
+        cand_keys = {k for c in cands for k in c.get("call_keys", [])}
+        if (
+            not cands
+            or nb.get("picked") not in [c.get("cand") for c in cands]
+            or len(cands) + int(nb.get("transport_failed", 0)) != nb.get("n")
+            or not cand_keys <= set(att0.get("call_keys", []))
+        ):
+            f.append(
+                _f(
+                    "units.fields",
+                    f"{uid}: nbest 후보 기록이 어긋남(고른 후보·후보 수·첫 시도의 호출 열쇠)",
+                )
+            )
+    return f
 
 
 def _state_machine_problems(ln: dict[str, Any]) -> list[F.Finding]:

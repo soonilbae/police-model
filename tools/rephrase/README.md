@@ -89,3 +89,18 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 - **`fc-8`**: 법령 인용+풀이의 값·조건 되풀이 허용(새 값·빠진 값은 탈락) · 날짜(`9.8%`·`?` 공백)·개정 이력 주석·동그라미 수(⑩ 이상)·목록/대괄호 번호 탐지기 오탐 고침.
 - 시험: `tests/test_pass_rate_pure.py`(검사·피드백·상태 기계, 음성 대조 포함) · `tests/test_pass_rate_gen.py`(fake 엔진 종단·postcheck 변조 음성 대조). 오프라인 재생 수치는 설계 문단.
 
+
+## 판 2.10 다르게쓰기 품질 보정(2026-11-13 — 설계 `generation-common.md` 「판 2.10」)
+
+- **`fc-9`**: 새 C1 `rp.structured_keep`(항상 켬 — 구조 요약 문체만: 원문 글자 4-gram 94% 보존·소제목 낱말은 원문 것·단계 표지 안 깨짐·개정 이력 표지/항 번호 안 지움) · `rp.hedges` 에 「많은 경우에」·「급작스럽게/점차」·「아무런」 · `rp.legal_terms` 에 낱말 갈래(위촉≠임명·발령≠공포·경찰청장≠시·도경찰청장≠청장·지체 없이≠즉시)·풀이의 기간 단위·단서 인용 안·이력 표지·항 번호·따옴표/전문 용어.
+- skill: `rj-base` 8 · `rj-law-verbatim` 3 · `rp-style-structured-summary` 4 · `rp-law-quoted-explain` 5. 프롬프트 `rp-4`·`rj-6` 그대로. config 변경 없음(새 검사는 항상 켬).
+- 시험: `tests/test_fc9.py`(합성 fixture 탈락 + 고친 글 통과 음성 대조). 오프라인 재생 수치(감사 40건·저장 파일럿 185건)는 설계 문단.
+
+## 판 2.11 다르게쓰기 다양성(2026-11-13 — 설계 `generation-common.md` 「판 2.11」, 사람 결정 D2-0466)
+
+- C1 `rp.diversity`(`diversity.py`, `fact_checks` 에 `diversity` 로 켬): 자유 글(「」 인용·표·제목·값 어절 제외)의 새 2-그램 몫 ≥ 문체별 `diversity_floor`(0.10·0.10·0.08·인용 풀이 0.15)·어절 5-그램 자카드 ≤ `jaccard_max`(0.5)·완전 복사 탈락·자유 글 80자 미만은 `not_applicable`. 재시도 되먹임이 20자 이상 복사 구간을 보임.
+- 프롬프트 `rp-5`(독자 = 목적 문장 `units.AUDIENCE_PURPOSE`)·skill `rp-base` 6 등(문체를 하는 일로 정의, 예시가 하한 통과 — 시험이 고정).
+- n-best `n_candidates`(기본 1 = 옛 동작): 첫 생성 바퀴에서 독립 시드 n 개 후보 → C1 전부 → 통과한 것 중 다양성 최고 하나만 C2. 장부 `nbest`·`diversity`·`below_floor`, measure `rephrase.effective_accept_rate`·`rephrase.nbest`.
+- 검사기 `fc-10`(검사 오탐 보정 — 감사 `audit8`): `rp.numbers`·`rp.fluency`·`rp.structure_added`·`rp.hedges`. `factcheck.py`·`gencore.py` 는 qagen 에 바이트 같은 사본.
+- 시험: `tests/test_diversity.py`(지표·하한·skill 예시·종단 n-best·재시도 되먹임) · `tests/test_fc10.py`(오탐 갈래 합성 fixture + 진짜 결함 음성 대조).
+

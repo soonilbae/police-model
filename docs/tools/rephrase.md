@@ -63,8 +63,10 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
 | `rp.law_verbatim` | §3.3(법령·행정규칙만) |
 | `rp.length_ratio` | 출력 ÷ 원문 글자 수 0.5~2.0(계약 상수 — 파일럿 분포로 다음 판 조정) |
-| `rp.hedges` | **판 2.7** 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」)의 갈래별 수가 줄거나, 원문에 없던 「~것으로 보인다」·「가능성이 있다」 가 생기면 탈락(`fact_checks` 의 `hedges` 로 켬 — 끄면 기록만) |
-| `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬) |
+| `rp.hedges` | **판 2.7** 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」 — **판 2.10**: 「많은 경우에」·「급작스럽게·급격히·점차·서서히」·「아무런」 갈래 더함)의 갈래별 수가 줄거나, 원문에 없던 「~것으로 보인다」·「가능성이 있다」 가 생기면 탈락(`fact_checks` 의 `hedges` 로 켬 — 끄면 기록만) |
+| `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬). **판 2.10**: ① 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)가 글 전체 수나 인용+풀이 짝의 풀이에서 바뀜 ② 풀이의 기간 단위 바뀜(30일 이내 → 한 달 안에) ③ (법령 인용+풀이) 인용이 「다만」 단서 앞에서 끝남·개정 이력 표지·항 번호 줄어듦 ④ 원문이 ‘ ’·「 」 로 묶은 짧은 명사구가 사라지거나 전문 용어 목록(가시성 …)의 수가 줆 |
+| `rp.structured_keep` | **판 2.10** 구조 요약 문체만: 원문 글자 4-gram 94% 이상이 출력에 남음(문장을 다시 쓰면 탈락) · 소제목 낱말이 원문에 있음 · 글머리표 뒤 제목 표지(「- ### 04」)·단계 표지 수 줄어듦 · 개정 이력 표지(`<개정>`·`<신설>`·`[전문개정]`·`[제목개정]`)·항 번호(①~) 수 줄어듦 탈락(항상 켬 — 그 밖의 문체는 skip) |
+| `rp.diversity` | **판 2.11**(D2-0466 — `fact_checks` 의 `diversity` 로 켬, 끄면 c1 표에 안 나오고 측정·장부 기록만) 다르게 쓴 글로 인정할 **최소 다양성**. 자유 글 = 출력에서 「」 인용·마크다운 표 줄·제목 줄·값 어절(숫자·번호·개정 이력 표지·경계어)을 뺀 글. 탈락: 완전 복사(공백 무시) · 자유 글 **새 2-그램 몫**(공백 제거 2-그램 다중집합 차 — v1 자) < 문체별 `diversity_floor`(설명형·쉬운 말 0.10 · 구조 요약 0.08 · 인용 풀이는 인용 밖 풀이 글 0.15) · 원문과의 **어절 5-그램 자카드** > `jaccard_max`(0.5). 자유 글이 80자(공백 제외) 미만이면 재지 못함(`not_applicable` — skip, 탈락도 유효 채택도 아님). 재시도 되먹임은 원문과 20자 이상 똑같은 구간(상위 3개)을 보이고 「문장 구조부터 새로 쓰라」고 안내 |
 | `rp.structure_added` | **판 2.7** 원문에 없는 제목(`#`·제목형 짧은 줄)·글머리표(`-`·`•`)·영문자 목록(a. b.)·「1)」 목록이 생기거나 가. 나. 가 a. b. 로 바뀌면 탈락(항상 켬 — 구조 요약 문체는 건너뜀) |
 | `rp.broken_chars` | **판 2.7** 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만 — 「싞」 류)·대체 문자·제어 문자·낱자모가 출력에 생기면 탈락(항상 켬) |
 | `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
@@ -79,7 +81,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 
 - 판 1 의 `judge_share`(표본 판정)는 **지움** — D2-0441 ④ 「재시도분도 2차 검증을 반드시 거침」이 전수를 뜻함(Q2-159 의 다르게쓰기 몫이 이것으로 닫힘 — 조율자 확인 항목).
 - `rp.eval_similar` 는 C2 가 아니라 표지(생성 공통 §G7.3, 색인 없으면 null).
-- **다양성은 measure**: `rephrase.diversity{<문체>: {novel_bigram_p50, p90}}`(판 1 그대로) · 0.80 초과 변종 표지 `diversity_high`.
+- **다양성은 measure**(판 2.11 확장): `rephrase.diversity{<문체>: {novel_bigram_p50, p90, n}(판 1 자 그대로) + free{n, novel_bigram{p10,p50,p90}, jaccard5{…}, exact_copy, floor_met, below_floor, not_applicable}}` · 판 비교의 주 지표 `rephrase.effective_accept_rate`(채택이면서 다양성 하한 통과 ÷ 생성이 돈 단위) · 0.80 초과 변종 표지 `diversity_high`(조각 레코드 `flags` 는 types.toml 의 닫힌 목록이라 그대로 — 하한 미달 표지는 단위 장부 줄의 `diversity`·`below_floor`).
 - 원칙 9 ② 여섯 항목 대응(판 1 그대로).
 
 ### 3.5 결정성·순서
@@ -99,12 +101,14 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `agent_max_model_calls` · `judge_max_model_calls` | int 1~10 \| null | config `synth.generation.*` | Q2-162 — null 이면 precheck `params.decided` 거부 |
 | `judge_max_tokens` | int 256~32768 \| null | (배선 없음 — 사람이 필요할 때만 config 에 연결) | 2차 판정·망침 표본 칸(C2)의 요청 `max_tokens` — null 이면 계약 상수 2048(정체성·열쇠 옛 바이트 그대로), 값을 주면 요청·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사 그대로) |
 | `c2_retry` | bool(기본 false) | config `synth.generation.c2_retry`(**판 2.9 — 배선은 조율자**) | 2차 판정 탈락(`fail`, 해석 실패·인용 없음 제외)을 점검 항목·이유·근거 인용의 쉬운 말 피드백으로 단위당 한 번 다시 생성(C1 재시도를 이미 썼으면 안 함, 재시도 글은 C1 과 새 판정을 거침). false 면 정체성·열쇠·장부가 옛 바이트 그대로. 둘째 시도 줄 `retry_trigger`(c1\|c2), 첫 시도 줄 `c2`, measure `rephrase.c2_retry` |
+| `n_candidates` | int 1~8(기본 1, 권장 3) | config `rephrase.n_candidates`(**판 2.11 — 배선은 조율자**) | n-best — 단위의 **첫 생성 바퀴**에서 독립 시드로 이만큼 후보를 만들어 C1 을 전부 돌리고, 모든 검사를 통과한 것 가운데 다양성이 가장 높은 것(같으면 자카드가 낮은 것) **하나만** C2 에 보냄. 통과한 후보가 없으면 탈락 검사가 가장 적은 후보가 재시도 피드백의 지난 초안. 재시도는 단일 생성(단위당 생성 바퀴 ≤ 2). 1 이면 정체성·열쇠·장부가 옛 바이트 그대로 |
+| `diversity_floor` · `jaccard_max` | `{문체: 0~1}`(기본 `{explanatory 0.10, plain_language 0.10, structured_summary 0.08, quoted_explain 0.15}`) · float (0,1](기본 0.5) | config `rephrase.diversity_floor`·`rephrase.jaccard_max`(**판 2.11 — 배선은 조율자**) | `rp.diversity` 의 문체별 새 2-그램 몫 하한과 5-그램 자카드 상한. `diversity` 검사를 안 켜도 measure·장부의 「하한 통과」 기준으로 씀(기본값이고 검사를 안 켰으면 정체성에서 빠짐) |
 | `self_check_tool` | bool \| null | config `synth.generation.self_check_tool` | Q2-162 |
 | `http_retries` · `abort_after_consecutive_failures` | int | config `synth.generation.*` | 생성 공통 §G5.4 |
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
 | `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
 | `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
-| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars` 는 항상 켬 |
+| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7), **diversity**(판 2.11)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars`·`rp.structured_keep`(판 2.10) 은 항상 켬 |
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
@@ -304,7 +308,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 names = ["rephrase.status", "rephrase.c1_pass_first", "rephrase.retry_recovery", "rephrase.c2_pass", "rephrase.accept_rate", "rephrase.reasons",
          "rephrase.refusal_empty_rate", "rephrase.think_leak_rate", "rephrase.call_limit_rate", "rephrase.throughput", "rephrase.latency_ms",
          "rephrase.calls_per_unit", "rephrase.self_check_calls", "rephrase.tokens", "rephrase.tokens_by_cell", "rephrase.calls",
-         "rephrase.judge_calls_per_unit", "rephrase.judge_probe", "rephrase.diversity", "rephrase.chunk_tokens", "rephrase.cleanup",
+         "rephrase.judge_calls_per_unit", "rephrase.judge_probe", "rephrase.diversity", "rephrase.effective_accept_rate", "rephrase.nbest", "rephrase.chunk_tokens", "rephrase.cleanup",
          "rephrase.models_used", "rephrase.endpoint", "rephrase.rule_variant_c2_fail", "rephrase.checks", "rephrase.eval",
          "rephrase.held_out_overlap", "rephrase.held_out_overlap_total", "rephrase.ledger",
          "compare.rows", "compare.setup", "compare.diff",
@@ -376,3 +380,20 @@ network = false            # engine = fake
 
 변경: 공용 `factcheck.py`(`fc-7` → `fc-8`)·`gencore.py`(`run_state_machine(c2_feedback=…)`·`c2_dict`·`FakeEngine` 의 판정 attempt 대역) 사본 갱신(qagen 시험 통과) · 파라미터 `c2_retry`(기본 false) · 프롬프트 `rp-4`·`rj-6`(판정에 `문체:` 줄) · skill `rj-base` 7(문체별 허용)·`rj-law-verbatim` 2(인용 뒤 풀이의 허용 범위)·`rp-law-quoted-explain` 4(기계 틀을 버리고 인용 뒤에 이어 쓴 풀이)·`rp-base` 5(보존 목록 값 빠짐없이·개수 세지 않기)·`rp-style-structured-summary` 3 · 보존 목록 더하기(`preservation_extras`) · 판정 탈락 피드백(`units.c2_feedback_of`) · measure `rephrase.c2_retry` · postcheck 가 C2 재시도 줄(첫 시도 줄 `c2`, `retry_trigger`)과 그 호출 열쇠를 읽음. 설계 정본·실측(숫자 탈락 분류, 오프라인 재생)·효과 추정은 생성 공통 「판 2.9」 문단. **필요한 배선(조율자)**: config `synth.generation.c2_retry: true`(→ recipe rephrase 단계 params `c2_retry`) — 새 파일럿 뒤 독립 blind 감사로 판정 통과분 결함률(8%)이 오르지 않았는지 확인. **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, `TABLE_HEAVY_SHARE` 조정(숫자 탈락 중 표 위주는 4% 뿐이라 근거 없음).
 
+## 판 2.10 회차 메모(2026-11-13 — 다르게쓰기 품질 보정, tool-builder)
+
+변경: 공용 `factcheck.py`(`fc-8` → `fc-9`) 사본 갱신(qagen 시험 통과, `gencore.py` 는 그대로) · C1 `rp.structured_keep` 새로(항상 켬 — config 변경 없음) · `rp.hedges`(많은 경우에·급작스럽게/점차·아무런)·`rp.legal_terms`(낱말 갈래·기간 단위·단서 인용 안·이력 표지·항 번호·따옴표/전문 용어) 확장 · 보존 목록에 표지된 용어·전문 용어·(법령 인용+풀이·구조 요약) 항 번호·이력 표지 줄 · skill `rj-base` 8·`rj-law-verbatim` 3·`rp-style-structured-summary` 4·`rp-law-quoted-explain` 5 · 프롬프트 `rp-4`·`rj-6` 그대로. 근거·측정은 [생성 공통 판 2.10](../design/generation-common.md).
+
+v1 에서 가져온 것/버린 것(D2-0054): v1 `s03_augment` 의 슬롯 검증기 구조(탐지기마다 원문 대조) 그대로 — 새 검사도 「원문에 있으면 출력에 남아야」 한 방향만 본다. 버린 것: v1 의 점수화(통과/탈락만).
+
+감사에서 찾았으나 결정적 검사로 못 막은 것(판정에 맡김, 다음 판 후보): 한정어 「위 부품을 사용하여 작업하는」 탈락 · 접속 표현(「이와 같이」·「이와 달리 보아」) 탈락 · 풀이가 인용 조건 나열(「하였거나」)을 줄임 · 구조 요약 소제목에서 원문에 없는 중립 낱말(「쟁점」) — 후자는 규칙대로 탈락시킴.
+
+대기 안건: **구조 요약 문체를 유지할지**(이제 소제목 단 원문 복사에 가깝고 파일럿 채택의 57% 가 새로 탈락) — 추천: 이번 회차 실측 통과율을 보고 정함, 급하지 않으면 유지(허용 문장 그대로라 학습에 해롭진 않음).
+
+## 판 2.11 회차 메모(2026-11-13 — 다르게쓰기 다양성, tool-builder, D2-0466)
+
+변경: 새 모듈 `diversity.py`(자유 글 지표·`rp.diversity`·복사 구간 되먹임 — 다르게쓰기 전용이라 공용 `factcheck.py` 에 넣지 않음) · 파라미터 `n_candidates`·`diversity_floor`·`jaccard_max`·`fact_checks` 에 `diversity` · n-best(`units.gen_nbest`) · 프롬프트 `rp-5`(독자를 이름이 아니라 **목적 문장**으로 — `units.AUDIENCE_PURPOSE`)·skill `rp-base` 6(「확신이 없는 문장은 원문 가까이」 삭제, 문장마다 구조를 바꾸라·20자 이상 이어진 복사 금지, 사실 규칙 재시도는 그곳만·다양성 재시도는 새로 씀)·`rp-style-explanatory`·`rp-style-plain-language` 3 · `rp-style-structured-summary` 5 · `rp-law-quoted-explain` 6(풀이 1~3문장·자기 말) · few-shot 예시를 하한을 넘고 모든 C1 을 통과하게 새로 씀(시험이 고정) · measure `rephrase.diversity`(자유 글 분포·완전 복사 수)·`rephrase.effective_accept_rate`·`rephrase.nbest` · 단위 장부 줄 `diversity`(마지막 시도 글)·`below_floor`·`nbest`(후보별 호출 열쇠·C1 탈락·다양성) · 공용 `gencore.py`(`FakeEngine` 의 `diverse`·`diverse_seed` 대역)·`factcheck.py`(`fc-9` → `fc-10`, 아래) 사본 갱신(qagen 시험 통과). 설계·실측은 [생성 공통 판 2.11](../design/generation-common.md).
+
+**검사 오탐 보정(`fc-10`, 같은 회차 — 독립 blind 감사 `work/p3-baseline/audit8`: C1 이 탈락시킨 40건 중 18건이 괜찮은 재서술)**: `rp.numbers` — ① 한 글자 한자 수사 + 「분」 을 값으로 읽지 않음(「구분」 = 9분 오인) ② 구조 요약은 소제목이 항목의 값을 되풀이하므로 원문에 있는 값의 초과분은 새 값이 아님(법령 인용+풀이와 같은 허용) ③ 원문에서 3번 이상 되풀이된 값이 출력에 1번 이상 남고 잃은 수가 절반 이하면 손실이 아님(두 번만 나온 값의 손실·완전히 사라진 값은 그대로 탈락) ④ PDF 표를 펴며 이어 붙은 긴 숫자열이 칸마다 나뉜 값들과 같으면 같은 값. `rp.fluency` — ① 원문이 두 어체를 섞은 글이면 출력의 어체 혼용은 결함이 아님 ② 되풀이 문장: 원문에 거의 같은 문장이 있으면 원문에서 나온 횟수만큼만 허용, 풀이 문장은 원문의 되풀이 문장(공백 차이 무시)을 포함·재서술한 것이고 그 횟수 이상이면 허용(부칙마다 같은 시행일 조항). `rp.structure_added` — 원문이 앞 문장에 줄바꿈 없이 이어 붙인 「### 1) …」 를 출력이 줄로 나눈 것은 새 번호 목록이 아님. `rp.hedges` — 원문이 「판단,」 처럼 능동·명사형으로 결론을 말한 수만큼은 피동 「판단되어」 가 새 완곡 표현이 아님. 합성 시험 `tests/test_fc10.py`(고친 갈래마다 진짜 결함이 여전히 탈락하는 음성 대조). 결과는 생성 공통 판 2.11.
+
+**필요한 배선(조율자)**: config `rephrase.fact_checks` 에 `diversity` 더하기 · `rephrase.n_candidates`(권장 3) · `rephrase.diversity_floor`·`rephrase.jaccard_max`(기본값이 D2-0466 값 — 바꿀 때만) → recipe 의 rephrase 단계 params. **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, 구조 요약 문장 보존 94% 문턱 조정(생성 공통 판 2.11 의 절충 항목), mix 의 「틀만 다른 원문 반복」 채움 배선(장부에 기록만 — 단위 줄 `below_floor`·`diversity.status`).

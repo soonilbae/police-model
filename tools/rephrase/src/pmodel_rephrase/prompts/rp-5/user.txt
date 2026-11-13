@@ -1,5 +1,5 @@
 조각 id: {unit_id}
-독자: {audience}
+독자의 목적: {audience}
 문체: {style}
 {speech_line}{feedback}<원문>
 {source}

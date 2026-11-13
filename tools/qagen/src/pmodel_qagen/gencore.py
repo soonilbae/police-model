@@ -447,7 +447,7 @@ def _between(s: str, a: str, b: str) -> str:
 class FakeKnobs:
     """fake 엔진 손잡이 — cell → 방식(문자열 또는 attempt 별 목록) · 단위 이름 일부가 들면 그 단위만 · 전송 오류·끝점 중단 흉내.
 
-    gen 방식: faithful(기본)·drop_number·swap_boundary·flip_polarity·annotate·head_tail·refuse·empty·length·think·no_final·bad_json·new_entity·tool_use·long_reasoning
+    gen 방식: faithful(기본)·diverse·diverse_seed(판 2.11 — 문장마다 새 이음말을 앞에 붙여 다양성을 만듦. diverse_seed 는 요청 시드에 따라 이음말 길이가 달라 n-best 시험용)·drop_number·swap_boundary·flip_polarity·annotate·head_tail·refuse·empty·length·think·no_final·bad_json·new_entity·tool_use·long_reasoning
     judge 방식: judge-follows(기본)·pass·fail·bad_quote·no_quote·incomplete·bad_reason·snap_quote(부호만 다른 인용)·checklist_conflict(pass 인데 점검 목록에 어긋난 항목)
     문답 생성(qagen) gen 방식: faithful·leak·context·metadata·no_span·answer_in_question·chinese·new_entity·refuse·empty·length·think·bad_json·no_final·tool_use · roundtrip 방식: echo(기본)·wrong·blank
     transport[unit 일부] = transport | http_4xx | auth (그 단위의 모든 호출) | transport_after_gen (생성 칸 뒤 왕복·판정 칸만) · die_after_sent = 보낸 호출 수가 이만큼이면 프로세스를 죽임(재개 시험)."""
@@ -626,7 +626,7 @@ class FakeEngine(Engine):
                 "tool_calls",
                 "",
             )
-        text = self.gen_text(mode, src)
+        text = self.gen_text(mode, src, seed=body.get("seed"))
         finish = "length" if mode == "length" else "stop"
         reasoning = "차근차근 생각하면…" if mode in ("think", "long_reasoning") else ""
         if mode == "refuse":
@@ -805,10 +805,26 @@ class FakeEngine(Engine):
         )
         return not any(r.failed for r in res)
 
-    def gen_text(self, mode: str, src: str) -> str:
+    #: 판 2.11 시험용 이음말 — 숫자·경계어·부정·양태 표지가 없어 사실 검사를 건드리지 않음(길이가 다른 셋: 시드로 고름)
+    _CONNECTIVES = ("한편, ", "그런데 앞서 살핀 사항과 이어서 보면, ", "이와 함께 위 내용에 이어, ")
+
+    def gen_text(self, mode: str, src: str, seed: int | None = None) -> str:
         t = self.faithful(src)
         if mode == "empty":
             return "   "
+        if mode in ("diverse", "diverse_seed"):
+            lead = (
+                "요컨대 앞서 살핀 사항에 이어, "
+                if mode == "diverse"
+                else self._CONNECTIVES[int(seed or 0) % len(self._CONNECTIVES)]
+            )
+            out = []
+            for ln in t.split("\n"):
+                if ln.lstrip().startswith(("#", "|")) or len(ln) < 20:
+                    out.append(ln)
+                else:
+                    out.append(lead + re.sub(r"(?<=다\.)\s+", " " + lead, ln))
+            return "\n".join(out)
         if mode == "drop_number":
             return re.sub(r"\d+", "", t, count=1)
         if mode == "swap_boundary":

@@ -197,6 +197,9 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
         for r in by_cell["gen"]
         if r["turn"] == 0 and r["attempt"] == 0 and r["unit_id"]
     ]
+    # 판 2.11 — 유효 채택률(채택이면서 다양성 하한 통과 ÷ 단위): 단위 줄에 `diversity` 가 있는 갈래(rephrase 판 2.11 이후)만 — 없으면 재지 않음(null)
+    has_div = any("diversity" in ln for ln in lines)
+    floor_met = sum(1 for ln in gen if (ln.get("diversity") or {}).get("status") == "ok")
     probes = a.units_doc.get("probes")
     lo, hi = wilson(len(first_ok), n)
     doc = a.units_doc
@@ -217,6 +220,14 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
                 "ci95": [lo, hi],
             },
             "accept_rate": {"n": n, "generated": len(gen), "rate": _pct(len(gen), n)},
+            "effective_accept_rate": None
+            if not has_div
+            else {
+                "n": n,
+                "floor_met": floor_met,
+                "rate": _pct(floor_met, n),
+                "note": "주 지표 — 채택이면서 다양성 하한 통과(채택률은 보조)",
+            },
             "retry_recovery": {
                 "n": len(c1_fail0),
                 "recovered": len(recov),
@@ -365,6 +376,7 @@ def render_md(report: dict[str, Any]) -> str:
         "단위",
         "첫 시도 C1 통과(95% 구간)",
         "채택률",
+        "유효 채택률(다양성 하한 통과)",
         "사람 감사 정확도",
         "재시도 회복",
         "2차 통과(보조·자기 판정)",
@@ -400,6 +412,7 @@ def render_md(report: dict[str, Any]) -> str:
                     str(r["n_units"]),
                     f"{_fmt(c['rate'])} ({_fmt(c['ci95'][0])}~{_fmt(c['ci95'][1])})",
                     _rate(m["accept_rate"]),
+                    _rate(m["effective_accept_rate"]),
                     _fmt(r["audit_accuracy"]),
                     _rate(m["retry_recovery"]),
                     _rate(m["c2_pass_aux"]),
@@ -457,6 +470,7 @@ def render_tsv(report: dict[str, Any]) -> str:
         "c1_pass_first_lo",
         "c1_pass_first_hi",
         "accept_rate",
+        "effective_accept_rate",
         "audit_accuracy",
         "retry_recovery",
         "c2_pass_aux",
@@ -479,6 +493,7 @@ def render_tsv(report: dict[str, Any]) -> str:
             m["c1_pass_first"]["ci95"][0],
             m["c1_pass_first"]["ci95"][1],
             m["accept_rate"]["rate"],
+            (m["effective_accept_rate"] or {}).get("rate"),
             r["audit_accuracy"],
             m["retry_recovery"]["rate"],
             m["c2_pass_aux"]["rate"],
@@ -647,6 +662,16 @@ def post_report(d: Path, out: Path, p: RephraseParams) -> list[F.Finding]:
             "accept_rate": (m["accept_rate"]["generated"], gen),
             "c2_pass_aux": (m["c2_pass_aux"]["n"], len(c2)),
         }
+        if m.get("effective_accept_rate") is not None:
+            checks["effective_accept_rate"] = (
+                m["effective_accept_rate"]["floor_met"],
+                sum(
+                    1
+                    for ln in lines
+                    if ln["status"] == "generated"
+                    and (ln.get("diversity") or {}).get("status") == "ok"
+                ),
+            )
         for k, (g, w) in checks.items():
             if g != w:
                 f.append(
