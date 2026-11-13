@@ -28,9 +28,9 @@ from pmodel_qagen._vendor import manifest as M
 OUTPUTS = {"items": "qagen-pilot", "units": "qagen-pilot-units"}
 #: 판을 올린 skill(판 2.3·2.6) — 나머지는 1. 본문을 바꾸면 여기와 SKILL.md 의 version 을 함께 올림(precheck skills.version_bumped 가 같은 규칙)
 SKILL_VERSIONS = {
-    "qg-base": 5,
+    "qg-base": 6,
     "qg-form-span-question": 3,
-    "qg-form-truefalse": 4,
+    "qg-form-truefalse": 5,
     "qg-form-value-question": 4,
     "qg-form-mcq4": 2,
     "qg-src-admrule": 2,
@@ -39,11 +39,11 @@ SKILL_VERSIONS = {
     "qg-src-manual": 3,
     "qg-src-precedent": 5,
     "qg-src-textbook": 2,
-    "qj-base": 8,
+    "qj-base": 9,
     "qj-form-list-question": 3,
     "qj-form-mcq4": 3,
     "qj-form-span-question": 4,
-    "qj-form-truefalse": 6,
+    "qj-form-truefalse": 7,
     "qj-form-value-question": 5,
     "qj-src-admrule": 3,
     "qj-src-kci": 5,
@@ -161,7 +161,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
             and g["generator"]["name"] == "fake-a"
         )
         assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "deepagents-0.7.32"
-        assert g["prompt"]["id"] == "qg-4" and g["unit_key"].startswith("sha256:")
+        assert g["prompt"]["id"] == "qg-5" and g["unit_key"].startswith("sha256:")
         assert [s["name"] for s in g["skills"]][0] == "qg-base" and all(
             s["version"] == SKILL_VERSIONS.get(s["name"], 1) for s in g["skills"]
         )
@@ -942,7 +942,7 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path, monkeypatch):
     found = ck.skills_findings(out)
     assert "skills.version_bumped" in {x.item for x in found}
     f.write_text(
-        f.read_text(encoding="utf-8").replace("version: 5", "version: 6", 1), encoding="utf-8"
+        f.read_text(encoding="utf-8").replace("version: 6", "version: 7", 1), encoding="utf-8"
     )
     assert "skills.version_bumped" not in {x.item for x in ck.skills_findings(out)}
 

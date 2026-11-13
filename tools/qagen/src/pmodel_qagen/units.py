@@ -33,7 +33,7 @@ FINAL_RT = "RoundtripOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-4", "qx-4", "qj-4"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-5", "qx-5", "qj-5"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 Q_SCHEMA = {
@@ -41,7 +41,7 @@ Q_SCHEMA = {
     "properties": {
         "question": {
             "type": "string",
-            "description": "질문 한 문장(정답·보기·해설·서두 없이, 비어 있으면 안 됨). 정답 구절은 쓰지 말고 그 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는다.",
+            "description": "한국어 질문 한 문장(정답·보기·해설·서두 없이, 비어 있으면 안 됨). 정답 구절은 쓰지 말고 그 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는다. 응용 꼴은 짧은 상황 + 기준 충족 여부 질문.",
         }
     },
     "required": ["question"],
@@ -63,7 +63,7 @@ RT_SCHEMA = {
     "properties": {
         "answer": {
             "type": "string",
-            "description": "원문에서 찾은 가장 짧은 답 구절(보통 30자 이내, 원문 그대로). 문장 전체를 옮기지 않는다. 참거짓이면 「참」 또는 「거짓」 한 단어, 보기가 있으면 정답 보기의 글.",
+            "description": "원문에서 찾은 가장 짧은 답 구절(보통 30자 이내, 원문 그대로). 문장 전체를 옮기지 않는다. 참거짓이면 「참」 또는 「거짓」 한 단어, 응용(기준 충족 판단)이면 「예」 또는 「아니오」 한 단어, 보기가 있으면 정답 보기의 글.",
         }
     },
     "required": ["answer"],
@@ -81,6 +81,9 @@ QJ_CHECKLIST_V3 = (
     "natural_form",
     "conditions_kept",
 )
+#: 판정 점검 목록 V4(판 3.2) = V3 + `application_judgment`(응용 문항에 **적용 판단**이 있는가 — 상황의 값이 규칙의 기준을 충족하는지 판단하게 하나, 상황 문장을 빼도 성립하는 규칙 회상이 아닌가).
+#: 응용이 아닌 문항은 해당 없음(ok=true).
+QJ_CHECKLIST_V4 = (*QJ_CHECKLIST_V3, "application_judgment")
 #: 판정 이유 코드 V3 — 공용 목록에서 `multiple_answers`(정답이 둘 이상)를 뺌: 모호함은 더 이상 탈락 사유가 아니다(D2-0464 ①)
 QJ_REASONS_V3 = tuple(r for r in G.QJ_REASONS_V1 if r != "multiple_answers")
 JUDGE_SCHEMA = {
@@ -92,7 +95,7 @@ JUDGE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "item": {"type": "string", "enum": list(QJ_CHECKLIST_V3)},
+                    "item": {"type": "string", "enum": list(QJ_CHECKLIST_V4)},
                     "ok": {"type": "boolean"},
                 },
                 "required": ["item", "ok"],
@@ -328,10 +331,18 @@ class SlotUnit:
         return self.chunk.text[a["start"] : a["end"]] if a else None
 
     @property
+    def app(self) -> dict[str, Any] | None:
+        """응용 문항의 적용 판단 재료(판 3.2) — 규칙의 기준(n·단위·경계어)과 코드가 정한 상황 값·정답 라벨. 응용이 아니거나 없으면 None."""
+        a = self.slot.extra.get("app")
+        return a if self.slot.form == "application" and a else None
+
+    @property
     def expected_answer(self) -> str:
-        """코드 정답(왕복 답 대조의 기준) — 참거짓은 라벨, 나머지는 원문 구절."""
+        """코드 정답(왕복 답 대조의 기준) — 참거짓은 라벨, 응용은 「예」·「아니오」(상황 값과 규칙 값의 비교), 나머지는 원문 구절."""
         if self.slot.form == "truefalse":
             return "참" if self.slot.truth else "거짓"
+        if self.app:
+            return str(self.app["label"])
         return self.span
 
 
@@ -657,6 +668,9 @@ def answer_info(su: SlotUnit) -> dict[str, Any]:
     }
     if s.form == "truefalse":
         d["label"] = "참" if s.truth else "거짓"
+    if su.app:
+        d["label"] = su.expected_answer
+        d["application"] = {k: su.app[k] for k in ("rule", "x_text", "fits", "op") if k in su.app}
     return d
 
 
@@ -763,6 +777,9 @@ def user_content(su: SlotUnit, final: str) -> str:
 
 
 def assistant_content(su: SlotUnit) -> str:
+    """레코드의 정답 글 — 응용은 라벨 뒤에 코드가 쓴 한 줄 근거(규칙의 기준·상황 값)를 붙임, 나머지는 코드 정답 그대로."""
+    if su.app:
+        return K.application_explanation(su.app)
     return su.expected_answer
 
 
@@ -784,12 +801,20 @@ def candidate_text(su: SlotUnit, final: str) -> str:
     lines = [f"질문: {final}"]
     if s.options:
         lines.append("보기: " + " ".join(f"{o['key']} {o['text']}" for o in s.options))
-    lines.append(f"정답 구절: {su.span}")
+    if su.app:
+        a = su.app
+        lines.append(f"정답: {a['label']} (코드가 규칙의 값과 상황의 값을 비교해 정함)")
+        lines.append(f"규칙의 기준(정답 구절): {su.span} → 「{a['rule']}」")
+        lines.append(f"상황의 값(코드가 정해 질문에 쓰게 함): {a['x_text']}")
+    else:
+        lines.append(f"정답 구절: {su.span}")
     if s.form == "application":
         lines.append(f"근거 규칙 문장: {su.sentence}")
         lines.append(
-            "※ 응용 문항입니다 — 질문의 상황이 근거 규칙 문장의 조건을 그대로 따르고(규칙을 뒤집거나 규칙에 없는 사실·수치를 더하지 않음), "
-            "정답이 상황이 아니라 규칙에서 나오는지 확인하십시오."
+            "※ 응용(적용 판단) 문항입니다 — ① 질문이 **상황의 값이 규칙의 기준을 충족하는지** 판단하게 하는가(값·주체·용어를 그대로 묻는 규칙 회상이면 "
+            "`application_judgment` false) ② 상황의 값이 규칙의 기준과 **같은 기준점·같은 방향**으로 쓰였는가(예: 「N일 이내」면 지난 일수, 「N일 전까지」면 며칠 전인지) "
+            "③ 코드 정답(예/아니오)이 규칙 문장에 비추어 맞는가 ④ 상황이 규칙에 없는 사실·수치·예외를 더하거나 규칙을 뒤집지 않았는가를 확인하십시오. "
+            "정답은 상황을 지어낸 글이 아니라 규칙 문장의 값과 상황의 값의 비교에서 나와야 합니다."
         )
     elif s.form == "reverse_question":
         lines.append(f"핵심어(묻는 대상): {su.anchor}")
@@ -949,10 +974,12 @@ def text_checks(
             fail("qg.no_metadata_question", f"서지 질문 표현 {m!r}")
     # 사실 보존 · 새 개체 · 언어
     en = ctx.fact_enabled()
+    # 판 3.2 — 응용 문항의 상황 값(코드가 정한 x)은 규칙 문장에 없는 값이라 「질문에만 있는 값」으로 잡히지 않게 근거에 보탬
+    ev = f"{sent} {su.app['x_text']} {su.app['x_text']}" if su.app else sent
     probs2 = (
-        K.statement_fact_problems(text, sent, boundary_terms=ctx.boundary_terms, enabled=en)
+        K.statement_fact_problems(text, ev, boundary_terms=ctx.boundary_terms, enabled=en)
         if s.form == "truefalse"
-        else K.question_fact_problems(text, sent, boundary_terms=ctx.boundary_terms, enabled=en)
+        else K.question_fact_problems(text, ev, boundary_terms=ctx.boundary_terms, enabled=en)
     )
     ch["qg.fact_preserve"] = "pass" if en else "skip"
     if probs2:
@@ -968,6 +995,7 @@ def text_checks(
     # 간체자·깨진 글자 + (fc-3) 원문보다 많은 한자·원문에 없는 가나 — 어체·반복은 문항 한 줄에는 재지 않음
     why = (
         K.language_purity(text)
+        or K.korean_problem(text, span=span if s.form == "truefalse" else None)
         or FC.foreign_script(chunk.text, text)
         or K.format_problem(
             text, truefalse=s.form == "truefalse", multi_sentence=s.form == "application"
@@ -979,7 +1007,8 @@ def text_checks(
     # 응용 — 짧은 상황 + 질문 꼴, 상황에 사건 고유 날짜·금액·이름이 없음(D2-0464 ③)
     if s.form == "application":
         ch["qg.application_ok"] = "pass"
-        ap = K.application_problem(text, sent)
+        # 판 3.2 — 상황 값은 규칙 문장에 없는 값이라 상황 검사의 「사건 고유 금액·날짜」에 걸리지 않게 근거에 보탬 · 적용 판단(상황 값과 규칙 값의 비교)이 있어야 함
+        ap = K.application_problem(text, ev) or K.application_judgment_problem(text, su.app)
         if ap:
             fail("qg.application_ok", ap)
     # 역검색 답 가능성 — 문턱이 null 이면 순위만 기록(0 이 아님)
@@ -1208,9 +1237,41 @@ _REVERSE_NOTE = {
     ),
 }
 _APPLICATION_NOTE = (
-    "\n**응용 문항**: 정답 구절 「{span}」 은 `<정답 문장>` 의 규칙이 정한 내용입니다. 질문은 ① 짧은 상황 두세 문장(일반 인물 — 「경찰관 A」「운전자」「신고인」 등. "
-    "날짜·금액·고유 이름·사건 번호 없이)과 ② 그 상황에서 정답 구절을 묻는 질문 한 문장으로 씁니다. 상황은 규칙의 조건을 그대로 반영하되 규칙을 뒤집거나 "
-    "규칙에 없는 사실·수치를 더하지 않고, 정답 구절은 상황·질문에 쓰지 않습니다. 정답은 원문 규칙에서만 나와야 합니다.{anchor_line}\n"
+    "\n**응용 문항(적용 판단)** — 정답은 「예」 또는 「아니오」 이고 **코드가 이미 정했습니다**(정답: {label}). `<정답 문장>` 의 규칙은 「{rule}」(정답 구절 「{span}」)이라는 기준을 "
+    "정합니다. 코드는 이 기준과 맞대 볼 **상황의 값 「{x}」** 를 정했습니다. 이렇게 쓰십시오.\n"
+    "1. 일반 인물(「경찰관 A」「운전자 B」 — 이름·갑/을·○○ 금지)이 규칙이 적용되는 일을 하는 짧은 상황을 한두 문장으로 쓰고, 그 안에 값 「{x}」 를 **그대로 한 번** 넣습니다"
+    "({direction}). 날짜·금액·고유 이름은 쓰지 않습니다.\n"
+    "2. 마지막 한 문장은 그 상황이 **규칙의 기준을 충족하는지** 묻는 판단 질문입니다(「…한 것은 규칙의 기준을 충족합니까?」「…을(를) 지킨 것에 해당합니까?」). "
+    "「위반입니까」·「~하지 않은 것입니까」처럼 반대 방향으로 묻지 않습니다.\n"
+    "3. **규칙의 값 「{n}」 과 정답 구절 「{span}」 은 질문에 쓰지 않습니다**(그 값을 알아야 판단이 서야 합니다). 「얼마입니까」·「언제입니까」처럼 값을 묻지도 않습니다.\n"
+    "4. 상황에 규칙에 없는 사실·예외를 더하지 않고, 상황의 값이 규칙의 기준과 같은 기준점·같은 방향을 가리키게 씁니다.\n"
+)
+#: 경계어(op)별로 상황 값을 쓰는 방향 안내 — 모델이 「N일 이내」에 「x일 전」을 쓰는 식의 방향 혼동을 막음
+_APP_DIRECTION = {
+    "elapsed": "규칙의 기준점(접수·발생·통보 받은 때 등)으로부터 {x}이 지난 시점의 일로 씁니다 — 예: 「…한 지 {x} 만에 …했다」",
+    "quantity": "기준이 되는 수량·기간 자체가 {x}인 상황으로 씁니다 — 예: 「…이(가) {x}였다」",
+    "before": "기준일의 {x} 전에 한 일로 씁니다 — 예: 「기준일 {x} 전에 …했다」(「{x} 후」로 쓰지 않음)",
+}
+#: 기한(마감) 뜻의 경계어 + 시간 단위면 「지난 시점」, 그 밖의 수량·기간은 「그 값 자체」로 상황 값을 쓰게 안내
+_APP_TIME_UNITS = ("일", "시간", "분", "초", "주", "개월", "년")
+_APP_DEADLINE_WORDS = ("이내", "안에", "내에", "까지")
+
+
+def application_direction(a: Mapping[str, Any]) -> str:
+    """상황 값을 규칙의 기준과 같은 방향으로 쓰게 하는 안내 한 줄(`_APP_DIRECTION` 중 하나, 상황 값 채움)."""
+    if a["op"] == "ge_before":
+        key = "before"
+    elif a["op"] == "le" and a["word"] in _APP_DEADLINE_WORDS and a["unit"] in _APP_TIME_UNITS:
+        key = "elapsed"
+    else:
+        key = "quantity"
+    return _APP_DIRECTION[key].format(x=a["x_text"])
+
+
+#: 정답 문장이 외국어일 때(감사 판 9 Q022 — 독일어 원문 조각의 질문이 통째로 독일어) 질문·진술을 한국어로 쓰게 하는 안내
+_LANG_NOTE = (
+    "\n※ 정답 문장이 한국어가 아닙니다(한글이 아닌 글자가 대부분). 질문(진술)은 **반드시 한국어**로 쓰십시오 — 외국어는 정답 구절·고유명사만 원문 그대로 남기고 "
+    "나머지는 한국어로 풀어 씁니다. 질문이 한국어가 아니면 탈락합니다.\n"
 )
 
 
@@ -1236,15 +1297,15 @@ def _form_note(su: SlotUnit) -> str:
     s = su.slot
     if s.form == "reverse_question":
         return _REVERSE_NOTE[s.kind].format(anchor=su.anchor or "")
-    if s.form == "application":
-        a = su.anchor
+    if s.form == "application" and su.app:
+        a = su.app
         return _APPLICATION_NOTE.format(
+            label=a["label"],
+            rule=a["rule"],
             span=su.span,
-            anchor_line=(
-                f" 정답 구절은 「{a}」 가 해야 하는 일이므로 상황에서 「{a}」 를 그대로 밝히고 그가 할 일을 물으십시오."
-                if a
-                else ""
-            ),
+            x=a["x_text"],
+            n=f"{a['n_text']}{a['unit']}",
+            direction=application_direction(a),
         )
     return _NOTES.get(s.form, "").format(span=su.span)
 
@@ -1252,8 +1313,12 @@ def _form_note(su: SlotUnit) -> str:
 def user_prompt(su: SlotUnit, feedback: str | None) -> str:
     s = su.slot
     tf = s.form == "truefalse"
-    bl = blank_sentence(su)
-    note = _form_note(su) + _key_note(su)
+    bl = (
+        None if su.app else blank_sentence(su)
+    )  # 응용(적용 판단)은 정답이 「예/아니오」라 빈칸 문장 없음
+    r, n_letters = K.hangul_ratio(su.sentence)
+    lang = _LANG_NOTE if r is not None and n_letters >= 6 and r < K.KOREAN_MIN_RATIO else ""
+    note = _form_note(su) + _key_note(su) + lang
     art = _article_note(su)
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=su.id,
@@ -1378,7 +1443,7 @@ async def roundtrip(
     ask = {
         "truefalse": "위 진술이 참인지 거짓인지 답하십시오.",
         "list_question": "원문의 항목을 모두 답하십시오.",
-        "application": "상황에 적용되는 원문 규칙에서 질문이 묻는 구절을 원문 그대로 답하십시오.",
+        "application": "상황이 원문 규칙의 기준을 충족하는지 「예」 또는 「아니오」 한 단어로 답하십시오.",
         "reverse_question": "원문에서 질문이 묻는 구절(뜻 또는 할 일)을 원문 그대로 답하십시오.",
     }.get(s.form, "질문에 답하십시오.")
     user = prompt_template(PROMPT_RT_ID).format(
@@ -1458,7 +1523,7 @@ async def judge_candidate(
         su.chunk.text,
         QJ_REASONS_V3,
         status=run.status,
-        checklist_items=QJ_CHECKLIST_V3,
+        checklist_items=QJ_CHECKLIST_V4,
     )
     jo = G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
@@ -1721,7 +1786,11 @@ def build_cpt_record(
             True  # 같은 문장에 같은 꼴의 값이 나란히 있음(D2-0464 — 거르지 않고 기록만)
         )
     if s.extra.get("anchor"):
-        gen["anchor"] = dict(s.extra["anchor"])  # 역방향·응용(할 일) — 정방향 정답 구간(핵심어)
+        gen["anchor"] = dict(s.extra["anchor"])  # 역방향(할 일) — 정방향 정답 구간(핵심어)
+    if su.app:
+        gen["application"] = dict(
+            su.app
+        )  # 응용(판 3.2) — 규칙의 기준·코드가 정한 상황 값·예/아니오 라벨
     if s.form == "truefalse":
         gen["truth"] = bool(s.truth)
         if s.truth is False:

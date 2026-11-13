@@ -73,15 +73,30 @@ def test_other_application_rules_still_apply_to_one_sentence_situations():
 
 
 def test_application_skill_examples_pass_the_application_check():
-    body = G.load_skill(U.SKILLS_DIR, "qg-form-application").body
-    assert G.load_skill(U.SKILLS_DIR, "qg-form-application").version >= 2
-    ex = re.findall(r"\*\*예 [12]\*\* — 정답 문장 「(.+?)」, 정답 구절 「(.+?)」:\n「(.+?)」", body)
-    assert len(ex) == 2
-    for sent, span, q in ex:
+    """판 3.2 — 응용 skill 의 예시 셋이 코드 검사(상황 + 적용 판단)를 모두 통과하고, 정답 라벨이 규칙 값과 상황 값의 비교와 같음."""
+    sk = G.load_skill(U.SKILLS_DIR, "qg-form-application")
+    assert sk.version >= 3
+    ex = re.findall(
+        r"\*\*예 \d\((예|아니오)\)\*\* — 규칙 「…(.+?)」\(정답 구절 「(.+?)」\), 상황의 값 「(.+?)」, 정답 (?:예|아니오):\n「(.+?)」",
+        sk.body,
+    )
+    assert len(ex) == 3
+    for label, rule, span, xt, q in ex:
+        sent = "경찰서장은 " + rule + "."
+        s0 = sent.index(span)
+        spec = K.compare_spec(sent, s0, s0 + len(span))
+        assert spec is not None, rule
+        m = re.match(r"(\d+)", xt)
+        x = int(m.group(1))
+        fits = K.compare_holds(spec["op"], x, spec["n"])
+        assert label == ("예" if fits else "아니오"), (rule, xt)
+        app = {**spec, "x": x, "x_text": xt, "fits": fits, "label": label}
+        assert K.application_judgment_problem(q, app) is None, q
+        assert K.application_problem(q, f"{sent} {xt}") is None, q
         assert span not in q, "정답 구절이 예시 질문에 드러남"
-        parts = [x for x in K._SENT_SPLIT.split(q) if x.strip()]
-        assert len(parts) == 3, "상황 두 문장 + 질문 한 문장이어야 함"
-        assert K.application_problem(q, sent) is None, q
+        # 음성 대조 — 같은 예시에서 상황 값을 빼거나 규칙 값을 쓰면 걸림
+        assert K.application_judgment_problem(q.replace(xt, "며칠"), app)
+        assert K.application_judgment_problem(q + f" ({spec['n_text']}{spec['unit']})", app)
 
 
 def test_application_blank_note_asks_for_a_situation_not_a_question_rewrite():
@@ -103,8 +118,10 @@ def test_application_blank_note_asks_for_a_situation_not_a_question_rewrite():
     app = next(su for su in slots if su.form == "application")
     val = next(su for su in slots if su.form == "value_question")
     pa, pv = U.user_prompt(app, None), U.user_prompt(val, None)
-    if "<빈칸 문장>" in pa:
-        assert "그대로 질문으로 바꾸지 마십시오" in pa and "질문으로 쓰십시오" not in pa
+    # 판 3.2 — 응용(적용 판단)은 정답이 「예/아니오」라 빈칸 문장이 없고, 상황의 값·정답 라벨을 안내
+    assert (
+        "<빈칸 문장>" not in pa and "상황의 값 「" in pa and "정답: " in pa and "규칙의 값 「" in pa
+    )
     # 음성 대조 — 다른 꼴의 빈칸 안내는 그대로(옛 문구)
     if "<빈칸 문장>" in pv:
         assert "질문으로 쓰십시오" in pv and "그대로 질문으로 바꾸지 마십시오" not in pv

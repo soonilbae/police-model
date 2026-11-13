@@ -415,7 +415,7 @@ def test_placeholder_left_in_question_is_a_form_parse_failure():
 def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
     sysmsg = U.prompt_template(U.PROMPT_RT_ID, "system.txt")
     assert "가장 짧은 구절" in sysmsg and "문장 전체" in sysmsg
-    assert U.PROMPT_GEN_ID == "qg-4" and U.PROMPT_RT_ID == "qx-4"
+    assert U.PROMPT_GEN_ID == "qg-5" and U.PROMPT_RT_ID == "qx-5"
     assert U.RT_SCHEMA["properties"]["answer"]["description"]
     assert U.Q_SCHEMA["properties"]["question"]["description"]
     assert U.S_SCHEMA["properties"]["statement"]["description"]
@@ -424,11 +424,11 @@ def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
 @pytest.mark.parametrize(
     "name,version",
     [
-        ("qg-base", 5),
+        ("qg-base", 6),
         ("qg-form-span-question", 3),
-        ("qg-form-truefalse", 4),
-        ("qj-base", 8),
-        ("qj-form-truefalse", 6),
+        ("qg-form-truefalse", 5),
+        ("qj-base", 9),
+        ("qj-form-truefalse", 7),
     ],
 )
 def test_skill_versions_bumped_and_consistent_with_checks(name, version):

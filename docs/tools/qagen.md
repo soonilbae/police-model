@@ -43,7 +43,7 @@
  meta: {source, source_doc_id, unit_key, group_id: "doc:<doc_id>", split: "train", rule_version: "qagen-1",
         qa: {question, answer},                                   # mix 의 차단목록 대조 재료(derive 와 같은 칸)
         gen: {unit_id, chunk_sha256, form, slot_rule, fact_id, bundle{index, size}, use, attempt, answer: {span, start, end, sentence, sentence_start, sentence_end},
-              options?: [{text, key}], truth?: bool, swap?: {from, to}, anchor?: {start, end, kind}, ambiguous_value?: true,
+              options?: [{text, key}], truth?: bool, swap?: {from, to}, anchor?: {start, end, kind}, ambiguous_value?: true, application?: {n, n_text, unit, op, word, rule, x, x_text, fits, label}  # 판 3.2 — 응용
               generator{name, family, repo, revision, revision_verified, served_model}, engine{…}, harness{…}, skills[], tools[],
               prompt{id, sha256}, sampling, checks{<검사 id>: pass|skip},
               roundtrip{answer, match}, judge{verdict, reasons[], quotes_ok, calls, ambiguous}, bm25{rank, k}, cleanup[], flags[], eval_refs[]}}}
@@ -254,3 +254,14 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 ② **`qg.no_new_entities` 법령 이름 오탐(86건 중 85)**: 조각 글에는 법령·규칙 이름 줄이 없고(`출처:` 로만 줌) 아는 이름 표가 약칭 표뿐이라, 질문에 꼭 넣으라는 정식 이름과 그 끝 낱말(「운영규칙」「처리규칙」「관리규칙」)이 새 이름으로 잡힘. 고침: `qakit.own_title_names` — 조각 자신의 이름·약칭의 연속 낱말 부분열(띄어쓴·붙인 꼴)만 알려진 이름으로(공용 `factcheck.py` 는 손대지 않음). 접미를 바꾼 꼴·다른 낱말이 붙은 이름은 계속 잡힘.
 ③ **참거짓 조사**: 주체·용어를 갈아 끼운 거짓 진술에서 조사가 안 맞음(「방법론는」「집행위원회은」) — `qakit.swap_in_statement(fix_josa=True)` 가 주체·정의 용어 바꿈에서만 뒤따르는 조사(은/는·이/가·을/를·과/와·으로/로)를 새 낱말 받침에 맞춤(값 바꿈은 옛 글자 그대로, postcheck 되돌림은 같은 인자로 왕복). 참거짓 C2 탈락(66)의 대부분은 판정의 `general_knowledge`·`key_named` 라 결정적 규칙으로 못 고침 — 근거 수치는 보고서 참고.
 
+
+## 판 3.2 회차 메모(2026-11-13 — 응용을 적용 판단으로·질문 한국어·거짓 이름 같은 조각, tool-builder)
+
+설계 배경은 독립 감사 판 9(`work/p3-baseline/audit9`, 두 감사자) — 응용 12 중 10 이 일치 「상황만 씌운 조문 회상」, 엄격 결함 Q022(독일어 질문)·Q024(이웃 조각 이름으로 바꾼 거짓)·Q008·Q030. 변경(qagen 전용 — 공용 `gencore.py`·`factcheck.py` 는 손대지 않음; 두 도구 사본 바이트 같음 유지): `qakit` `qk-8` · 문항 레코드 `gen.application{n, n_text, unit, op, word, rule, x, x_text, fits, label}`(응용만 — 위 §3 `gen` 칸에 이미 반영, postcheck 가 다시 배정한 값·`compare_holds` 와 대조) · 프롬프트 `qg-5`·`qx-5`·`qj-5` · skill 판 올림(`qg-base` 6·`qg-form-application` 3·`qg-form-truefalse` 5 / `qj-base` 9·`qj-form-application` 2·`qj-form-truefalse` 7) · 판정 점검 목록 V4(`units.QJ_CHECKLIST_V4` — `application_judgment` 추가, 여덟 항목).
+
+- **응용(`application`)의 뜻이 바뀜**: 정답 = 「예」/「아니오」(상황 값이 규칙의 기준을 충족하나), 코드가 규칙 문장의 값·경계어와 코드가 정한 상황 값을 비교해 정함. 규칙 문장에 정수 값 + 단위 + 경계어(이내·이하·이상·미만·초과·까지·전까지)가 있는 규범 문장에서만 서고 주체·정의 용어·결론·값 묶음 응용은 없음(**§4.1 ④ 의 응용 문안 「답 = 규칙 문장에서 코드가 자른 구간, 주체 사실은 주체가 해야 하는 일」은 이 판에서 위 문장으로 바뀜 — 계약 쪽이 문안을 맞출 것**). 레코드 정답 글 = 라벨 + 코드가 쓴 한 줄 근거. 왕복 답·판정은 「예」/「아니오」를 대조.
+- **C1**: `qg.application_ok` 에 적용 판단 점검(상황 값이 질문에 있음 · 규칙의 값은 질문에 없음 · 값을 묻지 않는 충족 여부 질문 · 반대 방향 낱말 없음) 추가, `qg.language_purity` 에 질문(진술)이 한국어인지(한글 글자 몫 50% 미만이면 탈락), `qg.span_in_source`(`verify_item`)에 거짓 진술의 바꾼 주체·정의 용어가 이 조각 안 낱말인지. **§5 표 문안 갱신은 계약 쪽 몫**(오류 글: 「적용 판단이 없는 응용 …」「질문(진술)이 한국어가 아님 …」「바꾼 이름 … 이 이 조각에 없음 …」). 검사 id 는 늘리지 않음(`tool.toml` 바꿈 없음).
+- **후보 문장 거름 둘**: `amends_other_law`(다른 법령을 고치는 개정 조문의 문안 — Q008)·`sibling_item_reference`(형제 호를 가리키는 목록 항목 — Q030). 센 값은 measure `qagen.candidate_drops` 의 `sentence:amends_other_law`·`sentence:sibling_item_reference`.
+- **거짓 이름은 같은 조각 안**: 주체·정의 용어 참거짓의 바꿔 넣는 이름을 같은 문서 다른 조각에서 이 조각으로(다른 문장이 같은 내용을 말하면 쓰지 않음). 같은 조각 이름이 더 흔해 이 꼴의 자리가 늘어남(파일럿 조각 기준 10 → 약 45) — 작은 감사 권고.
+- **같은 입력·시드라도 문항 자리가 달라짐**(`qakit` 판이 열쇠에 있음): 파일럿 조각 370(500자 이상)·시드 0·조각당 3·사실당 2꼴 기준 응용 123 → 31, 전체 747 → 723. **응용 문항 수가 크게 줄어드는 것은 설계의 결과** — 값 규칙 문장이 드물고 판례·매뉴얼·교재의 값 문장은 규범이 아닌 서술이 많음. 응용 목표 수가 필요하면 다음 판에서 「누가·무엇이 적용되나」(식별형) 응용을 코드가 검증할 수 있는 설계로 따로 짓거나(추천: 먼저 이 판의 새 파일럿 감사로 효과를 본 뒤) 상한을 정할 것. 판례 「법리 → 사실 적용」 응용은 이 판에서 만들 수 없음(D2-0464 ② 의 일부 미구현 — 사람 결정 필요).
+- 설정 배선 필요 없음(config 키 추가 없음). `forms_per_span`·`forms` 값은 그대로.
