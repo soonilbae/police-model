@@ -675,15 +675,22 @@ def indep_groups(
             adj[n]
             link(nodes[0], n)
     if near is not None:
+        # 항목 단위만으로 된 v0 묶음(§3.3 「항목은 자기 하나가 묶음」)은 근접 간선이 닿아도 잇지 않는다 — final.item_only_nodes 와 따로 셈
+        kinds_by_group: dict[str, set[str]] = defaultdict(set)
+        for u in v0_units:
+            kinds_by_group[u["group_id"]].add(u["kind"])
+        item_only = {f"v0|{g}" for g, ks in kinds_by_group.items() if ks == {"item"}}
         for a, b in near["ee"]:
             adj[a]
             adj[b]
-            link(a, b)
+            if a not in item_only and b not in item_only:
+                link(a, b)
         for a, rid in near["ed"]:
             b = f"v0|{v0rec[rid]}" if rid in v0rec else f"dom|{rid}"
             adj[a]
             adj[b]
-            link(a, b)
+            if a not in item_only and b not in item_only:
+                link(a, b)
     for rids in (passage or {}).values():
         ns = [f"ev|{evg[r]}" for r in rids if r in evg]
         for n in ns:

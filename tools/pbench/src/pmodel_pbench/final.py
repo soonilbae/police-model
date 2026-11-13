@@ -382,6 +382,15 @@ def dom_node(rid: str, v0_rec: dict[str, str]) -> str:
     return f"v0|{v0_rec[rid]}" if rid in v0_rec else f"dom|{rid}"
 
 
+def item_only_nodes(v0_units: list[dict[str, Any]]) -> set[str]:
+    """연구용 v0 묶음 가운데 **항목 단위만으로 된** 묶음의 그래프 노드(`v0|<묶음>`). 항목 단위는 자기 하나가 묶음이고 다른 묶음으로 번지지 않는다
+    (§3.3·§20.3 ④·types `group.closed`) — 근접 간선이 닿아도 이 노드는 합치지 않는다."""
+    kinds: dict[str, set[str]] = defaultdict(set)
+    for u in v0_units:
+        kinds[u["group_id"]].add(u["kind"])
+    return {f"v0|{g}" for g, ks in kinds.items() if ks == {"item"}}
+
+
 def build_graph(
     v0_units: list[dict[str, Any]],
     eval_units: list[dict[str, Any]],
@@ -414,11 +423,19 @@ def build_graph(
             n_keys += 1
         for n in nodes[1:]:
             uf.union(nodes[0], n)
-    n_near = n_pass = 0
+    n_near = n_pass = n_item_skipped = 0
+    no_merge = item_only_nodes(v0_units)
     for a, b in near_ee or []:
+        if a in no_merge or b in no_merge:
+            n_item_skipped += 1
+            continue
         n_near += uf.union(a, b)
     for a, rid in near_ed or []:
-        n_near += uf.union(a, dom_node(rid, v0_rec))
+        b = dom_node(rid, v0_rec)
+        if a in no_merge or b in no_merge:
+            n_item_skipped += 1
+            continue
+        n_near += uf.union(a, b)
     n_groups = 0
     for _dup, rids in (passage or {}).items():
         nodes = [f"ev|{ev_group[r]}" for r in rids if r in ev_group]
@@ -445,6 +462,9 @@ def build_graph(
         "eval_groups": len({u["group_id"] for u in eval_units}),
         "r2_key_classes_merging": n_keys,
         "near_dup_merges": n_near if (near_ee is not None or near_ed is not None) else None,
+        "near_dup_item_edges_not_merged": n_item_skipped
+        if (near_ee is not None or near_ed is not None)
+        else None,
         "passage_classes_merging": n_groups if passage is not None else None,
         "passage_merges": n_pass if passage is not None else None,
     }
@@ -1070,6 +1090,7 @@ def build(
             dom_name=lambda rid: dom_node(rid, v0_rec),
             base_comp=lambda n: graph0.comp_of.get(n, n),
             task_of=task_of,
+            no_merge=item_only_nodes(v0_units),
         )
         by_len: Counter[str] = Counter()
         sc_ = near.scan
@@ -1095,7 +1116,11 @@ def build(
                 "rows": NR.ROWS,
             },
             "params": p.near_dup.model_dump(),
-            "accepted_edges": {"eval_eval": len(near.ee), "eval_domain": len(near.ed)},
+            "accepted_edges": {
+                "eval_eval": len(near.ee),
+                "eval_domain": len(near.ed),
+                "item_edges_not_merged": graph.edges["near_dup_item_edges_not_merged"],
+            },
             "accepted_by_length": {k: by_len.get(k, 0) for _lo, _hi, k in NR.LEN_BINS},
             **cm,
             "template_affixes": NR.affix_report(sc_.affixes, sc_.affix_stats, sc_.group_counts),

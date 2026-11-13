@@ -229,6 +229,7 @@ def build(
         v0_units, eval_units, graph_recs, dict(r2), passage=passage if use_pass else None
     )
     v0_rec = {u["doc_id"]: u["group_id"] for u in v0_units if u["kind"] == "record"}
+    item_nodes = FN.item_only_nodes(v0_units)
     task_by_ext: dict[str, str] = {}
     for _role, rows in ext:
         for r in rows:
@@ -265,6 +266,7 @@ def build(
                 dom_name=lambda rid: FN.dom_node(rid, v0_rec),
                 base_comp=lambda n: graph0.comp_of.get(n, n),
                 task_of=task_of,
+                no_merge=item_nodes,
             )
             grid.setdefault(NR.cell_key(e, f_), {})[v] = cell
     # ── 짧은 글 규칙 재료 — 값(short_min_words·answer_token_vocab)이 사람 몫이라 어절 수 분포만(답 토큰 어휘 대조는 값이 있어야 해서 null)
