@@ -311,7 +311,7 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
         "자연스러운 한국어",
     ):
         assert phrase in body, phrase
-    assert U.PROMPT_JUDGE_ID == "qj-5" and "checklist" in U.prompt_template("qj-5")
+    assert U.PROMPT_JUDGE_ID == "qj-6" and "checklist" in U.prompt_template("qj-6")
     src = "경찰관은 필요한 때에는 동행을 요구할 수 있다. 이 경우 6시간을 초과할 수 없다."
     full = [{"item": i, "ok": True} for i in U.QJ_CHECKLIST_V4]
     ok = {

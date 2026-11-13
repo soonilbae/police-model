@@ -27,6 +27,10 @@ class QagenFakeEngine(G.FakeEngine):
         title = G._between(user, "출처:", "\n").strip()
         m = re.search(r"조문 번호 「(제[^」]+)」", user)
         key = f"{title} {m.group(1)}" if title and m else title
+        if not key:
+            # 판 3.3 — 교재·논문·매뉴얼은 프롬프트의 「주제 이름 「…」」 가운데 첫 이름을 밝힘(1차 검사 `qg.key_named` 의 주제 이름 점검)
+            t = re.search(r"주제 이름 「([^」]+)」", user)
+            key = t.group(1) if t else ""
         return f"{key}에 따를 때, " if key else ""
 
     def _qa_gen(
@@ -38,6 +42,25 @@ class QagenFakeEngine(G.FakeEngine):
         tools: list[str],
         body: dict[str, Any],
     ) -> tuple[dict[str, Any], str, str]:
+        if "응용 문항(식별형" in user and mode == "faithful":
+            # 판 3.3 — 식별형 응용: 규칙의 조건절을 그대로 푼 짧은 상황 + 「이 상황에서 …」 식별 질문(정답 주체·조치는 쓰지 않음)
+            ms = re.search(r"규칙은 「([^」]+)」 일 때 「([^」]+)」 라고 합니다", user)
+            md = re.search(
+                r"규칙은 「([^」]+)」 일 때 이 조치를 하라고 합니다\(주체: ([^)]*)\)", user
+            )
+            if ms:
+                text = (
+                    f"{self._qa_prefix(user)}담당자 A 는 {ms.group(1)} 처리하고 있다. "
+                    f"이 상황에서 {ms.group(2)} 사람은 누구입니까?"
+                )
+            else:
+                subj = md.group(2) if md and not md.group(2).startswith("(") else "담당자"
+                cond = md.group(1) if md else ""
+                text = (
+                    f"{self._qa_prefix(user)}{subj} A 는 {cond} 처리하고 있다. "
+                    "이 상황에 적용되는 조치는 무엇입니까?"
+                )
+            return self._finish(final, {"question": text}, body), "stop", ""
         if "꼴: application" in user and mode == "faithful":
             m = re.search(r"상황의 값 「([^」]+)」", user)
             x = m.group(1) if m else "10일"
@@ -60,6 +83,20 @@ class QagenFakeEngine(G.FakeEngine):
     @staticmethod
     def _qa_roundtrip(mode: str, src: str, user: str) -> str:
         q = G._between(user, "<질문>", "</질문>").strip()
+        if (
+            mode not in ("wrong", "blank")
+            and "이 상황" in q
+            and q.endswith(("누구입니까?", "무엇입니까?"))
+        ):
+            # 판 3.3 — 식별형 응용: 질문 속 조건절을 가진 원문 규칙 문장에서 주체 또는 조치를 되짚음
+            for s0, e0 in K.sentence_spans(src):
+                sent = src[s0:e0]
+                spec = K.ident_spec(sent)
+                if spec and sent[spec["cond"][0] : spec["cond"][1]] in q:
+                    if q.endswith("누구입니까?") and spec["subject"]:
+                        return sent[spec["subject"][0] : spec["subject"][1]]
+                    return sent[spec["duty"][0] : spec["duty"][1]]
+            return ""
         if mode not in ("wrong", "blank") and "충족합니까" in q:
             vals = [(m.group(1), m.group(2)) for m in _VAL.finditer(q)]
             if not vals:
