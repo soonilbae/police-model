@@ -298,9 +298,9 @@ def test_precheck_checks_the_paired_endpoint_like_the_main_one(tmp_path, monkeyp
 def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
     props = U.JUDGE_SCHEMA["properties"]
     assert list(props)[0] == "checklist" and U.JUDGE_SCHEMA["required"][0] == "checklist"
-    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.QJ_CHECKLIST_V3)
+    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.QJ_CHECKLIST_V4)
     body = G.load_skill(U.SKILLS_DIR, "qj-base").body
-    assert all(f"`{i}`" in body for i in U.QJ_CHECKLIST_V3)
+    assert all(f"`{i}`" in body for i in U.QJ_CHECKLIST_V4)
     for phrase in (
         "동법",
         "이러한",
@@ -311,9 +311,9 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
         "자연스러운 한국어",
     ):
         assert phrase in body, phrase
-    assert U.PROMPT_JUDGE_ID == "qj-4" and "checklist" in U.prompt_template("qj-4")
+    assert U.PROMPT_JUDGE_ID == "qj-5" and "checklist" in U.prompt_template("qj-5")
     src = "경찰관은 필요한 때에는 동행을 요구할 수 있다. 이 경우 6시간을 초과할 수 없다."
-    full = [{"item": i, "ok": True} for i in U.QJ_CHECKLIST_V3]
+    full = [{"item": i, "ok": True} for i in U.QJ_CHECKLIST_V4]
     ok = {
         "checklist": full,
         "verdict": "pass",
@@ -321,10 +321,10 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
         "quotes": [{"claim": "c", "quote": "동행을 요구할 수 있다"}],
     }
     assert (
-        G.check_judge(ok, src, U.QJ_REASONS_V3, checklist_items=U.QJ_CHECKLIST_V3).outcome == "pass"
+        G.check_judge(ok, src, U.QJ_REASONS_V3, checklist_items=U.QJ_CHECKLIST_V4).outcome == "pass"
     )
     bad = {**ok, "checklist": [{**c, "ok": c["item"] != "key_named"} for c in full]}
-    r = G.check_judge(bad, src, U.QJ_REASONS_V3, checklist_items=U.QJ_CHECKLIST_V3)
+    r = G.check_judge(bad, src, U.QJ_REASONS_V3, checklist_items=U.QJ_CHECKLIST_V4)
     assert r.outcome == "fail" and r.checklist_override, (
         "pass 라고 해도 점검 항목 하나가 false 면 fail(음성 대조)"
     )
@@ -333,7 +333,7 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
             {**ok, "checklist": [{"item": "facts_kept", "ok": True}]},
             src,
             U.QJ_REASONS_V3,
-            checklist_items=U.QJ_CHECKLIST_V3,
+            checklist_items=U.QJ_CHECKLIST_V4,
         ).outcome
         == "c2.parse"
     )
@@ -344,7 +344,7 @@ def test_fake_judge_fills_the_qa_checklist_and_conflict_is_forced_to_fail(tmp_pa
     assert rc == 0, log
     good = [s for s in slots_of(out) if s["status"] == "generated"]
     assert good and all(
-        [c["item"] for c in s["c2"]["checklist"]] == list(U.QJ_CHECKLIST_V3) for s in good
+        [c["item"] for c in s["c2"]["checklist"]] == list(U.QJ_CHECKLIST_V4) for s in good
     )
     out2, rc, _, log, _ = go(tmp_path / "b", knobs={"judge": "checklist_conflict"})
     assert rc == 0, log

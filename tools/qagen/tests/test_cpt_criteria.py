@@ -138,15 +138,21 @@ def test_reverse_slot_has_anchor_and_reverse_kind_limit_is_enforced():
     assert K.verify_answer(t, 2, 2 + 45, long_span, 0, len(t), t, kind="number")
 
 
-def test_application_uses_rule_span_and_subject_application_asks_the_duty():
+def test_application_is_a_comparison_judgment_on_value_rules_only():
+    """판 3.2 — 응용은 값(+경계어)이 있는 규칙 문장만, 상황 값·예/아니오 정답은 코드가 정함(주체·정의 응용은 규칙 회상이라 폐지)."""
     a, _ = _assign(T.MANUAL_TEXT, "manual", fps=3, forms=["value_question", "application"])
     app = [s for s in a if s.form == "application"]
     assert app
     for s in app:
         assert K.rule_sentence_ok(T.MANUAL_TEXT[s.sent_start : s.sent_end])
-    duty = [s for s in app if s.kind == "duty"]
-    for s in duty:
-        assert s.extra["anchor"], "주체 사실의 응용은 정답 = 할 일, 핵심어 = 주체"
+        assert s.kind in ("number", "boundary_pair") and "anchor" not in s.extra
+        ap = s.extra["app"]
+        assert ap["label"] == ("예" if K.compare_holds(ap["op"], ap["x"], ap["n"]) else "아니오")
+        assert ap["x"] != ap["n"] and ap["x_text"] not in T.MANUAL_TEXT[s.sent_start : s.sent_end]
+    # 주체·정의 용어를 정답으로 하는 응용은 더 만들지 않음(옛 코드: 주체 → 할 일 응용) — 음성 대조
+    assert K.FORM_KINDS["application"] == ("number", "boundary_pair")
+    b, _ = _assign(T.LAW_TEXT, "law", fps=3, forms=["span_question", "application"])
+    assert not [s for s in b if s.form == "application" and s.kind in ("subject", "definition")]
     # 규칙 문장이 아닌 것(질문·잘린 글)은 응용 근거가 못 됨 — 음성 대조
     assert not K.rule_sentence_ok("경찰관은 어떤 경우에 동행을 요구할 수 있습니까?")
     assert not K.rule_sentence_ok(
@@ -155,30 +161,59 @@ def test_application_uses_rule_span_and_subject_application_asks_the_duty():
     assert not K.rule_sentence_ok("짧은 글이다.")
 
 
-def test_truefalse_companion_for_subject_and_definition_uses_same_doc_pool_values():
+def test_truefalse_companion_for_subject_and_definition_swaps_only_names_from_the_same_chunk():
+    """판 3.2(감사 판 9 Q024) — 거짓 진술의 바꾼 주체·용어는 **이 조각 안**의 낱말만. 이웃 조각의 이름을 끌어오면 이 맥락에서 성립 불가 진술이 됨."""
     t = "경찰서장은 유치장에 입감하는 피의자의 소지품을 보관하여야 한다.\n"
     other = (
         "d",
         "지방경찰청장은 구속영장을 청구하는 때에는 소명자료를 제출하여야 한다.\n",
         "manual",
     )
+    # 음성 대조(옛 동작) — 같은 문서의 **다른 조각**에만 있는 이름이면 이제 쓰지 않음(옛 코드는 「지방경찰청장」으로 바꿈 → Q024 꼴)
     a, _ = _assign(
         t, "manual", fps=2, forms=["span_question", "truefalse"], max_items=2, extra_rows=[other]
     )
-    tfs = [s for s in a if s.form == "truefalse" and s.kind == "subject"]
-    assert tfs, a
-    for s in tfs:
-        assert s.swap_to == "지방경찰청장" and s.swap_to not in t, (
-            "다른 조각의 같은 문서 주체로 바꿈"
-        )
-        assert s.bundle == 1 and s.fact_id == f"c@{s.start}-{s.end}"
-    # 같은 조각 안의 값이면 근거에 이미 있는 값이라 쓰지 않음(그 주체도 다른 문장에서 뭔가 한다 — 거짓이 아닐 수 있음)
+    assert not [s for s in a if s.form == "truefalse"], "이웃 조각의 이름은 바꿔 넣지 않음"
+    # 같은 조각 안의 같은 종류 이름이면 씀(그 이름이 같은 일을 한다고 하는 문장이 없을 때)
     both = t + other[1]
     b, _ = _assign(both, "manual", fps=2, forms=["span_question", "truefalse"], max_items=2)
-    assert not [s for s in b if s.form == "truefalse"]
-    # 풀에 다른 값이 없으면(문서에 주체가 하나) 만들지 못함 — 음성 대조
-    c, _ = _assign(t, "manual", fps=2, forms=["span_question", "truefalse"], max_items=2)
-    assert not [s for s in c if s.form == "truefalse"]
+    tfs = [s for s in b if s.form == "truefalse" and s.kind == "subject"]
+    assert tfs, b
+    for s in tfs:
+        assert s.swap_to in both and s.swap_to not in both[s.sent_start : s.sent_end]
+        assert s.swap_to in ("경찰서장", "지방경찰청장") and s.bundle == 1
+        assert s.fact_id == f"c@{s.start}-{s.end}"
+    # 바꿀 이름이 같은 일을 한다고 다른 문장이 말하면(지지됨) 거짓이 아니므로 쓰지 않음 — 음성 대조
+    echo = t + "지방경찰청장은 유치장에 입감하는 피의자의 소지품을 보관하여야 한다.\n"
+    c, _ = _assign(echo, "manual", fps=2, forms=["span_question", "truefalse"], max_items=2)
+    assert not [s for s in c if s.form == "truefalse" and s.start == 0]
+    # 풀에 다른 값이 없으면(조각에 주체가 하나) 만들지 못함
+    d, _ = _assign(t, "manual", fps=2, forms=["span_question", "truefalse"], max_items=2)
+    assert not [s for s in d if s.form == "truefalse"]
+
+
+def test_verify_item_rejects_a_swapped_name_that_is_not_in_this_chunk():
+    t = "경찰서장은 유치장에 입감하는 피의자의 소지품을 보관하여야 한다. 법원은 보석을 허가할 수 있다.\n"
+    span, sent = "경찰서장", t.split("\n")[0]
+
+    def probs(to):
+        return K.verify_item(
+            t,
+            start=0,
+            end=4,
+            span=span,
+            sent_start=0,
+            sent_end=len(sent),
+            sentence=sent,
+            form="truefalse",
+            kind="subject",
+            truth=False,
+            swap={"from": span, "to": to},
+        )
+
+    assert not any("이 조각에 없음" in p for p in probs("법원"))
+    bad = probs("파산수뢰죄")
+    assert any("이 조각에 없음" in p for p in bad), bad
 
 
 def test_primary_forms_are_only_the_old_five_and_application_only_fallback():
@@ -320,9 +355,17 @@ def test_application_c1_runs_in_text_checks_and_is_skipped_for_other_forms():
     one_sentence = f"'{blank}' 의 값은 얼마입니까?"
     ch, f, _ = U.text_checks(ctx, app, one_sentence)
     assert ch["qg.application_ok"] == "fail" and [x for x in f if x["check"] == "qg.application_ok"]
-    good = f"경찰관 A 는 현장에 출동했다. '{blank}' 의 값은 얼마입니까?"
+    # 판 3.2 — 옛 꼴(상황 + 규칙 값 묻기)은 상황 문장이 있어도 적용 판단이 없어 탈락(음성 대조: 판 3.1 에서는 통과했음)
+    recall = f"경찰관 A 는 현장에 출동했다. '{blank}' 의 값은 얼마입니까?"
+    chr_, fr, _ = U.text_checks(ctx, app, recall)
+    assert chr_["qg.application_ok"] == "fail"
+    assert any("상황 값" in x["detail"] for x in fr if x["check"] == "qg.application_ok")
+    good = f"경찰관 A 는 기준일로부터 {app.app['x_text']} 만에 처리했다. 이는 규칙이 정한 기준을 충족합니까?"
     ch2, _f, _i = U.text_checks(ctx, app, good)
-    assert ch2["qg.application_ok"] == "pass"
+    assert ch2["qg.application_ok"] == "pass", _f
+    assert ch2["qg.fact_preserve"] == "pass", (
+        "상황 값은 규칙 문장에 없는 값이지만 코드가 정한 값이라 허용"
+    )
     other = next(s for s in slots if s.form == "value_question")
     ch3, _f3, _i3 = U.text_checks(ctx, other, f"'{other.sentence}'")
     assert ch3["qg.application_ok"] == "skip"
@@ -393,7 +436,7 @@ def test_new_form_skills_and_prompts_exist_and_describe_the_form():
     ):
         assert k in base, k
     assert "single_answer" not in base and "worth_learning" not in base
-    assert "상황에 적용되는 원문 규칙" in U.prompt_template(U.PROMPT_RT_ID, "system.txt")
+    assert "상황에 적용되는 원문 규칙의 기준" in U.prompt_template(U.PROMPT_RT_ID, "system.txt")
 
 
 def test_user_prompt_carries_key_note_and_form_notes():
@@ -430,7 +473,11 @@ def test_judge_candidate_text_for_application_and_reverse_shows_rule_sentence_an
     )
     app = next(s for s in slots if s.form == "application")
     c = U.candidate_text(app, "질문 글")
-    assert "근거 규칙 문장:" in c and "응용 문항" in c and "정답 구절:" in c
+    assert "근거 규칙 문장:" in c and "응용(적용 판단) 문항" in c and "application_judgment" in c
+    assert (
+        f"정답: {app.app['label']}" in c
+        and f"상황의 값(코드가 정해 질문에 쓰게 함): {app.app['x_text']}" in c
+    )
     rv = next((s for s in slots if s.form == "reverse_question"), None)
     if rv is not None:
         c2 = U.candidate_text(rv, "질문 글")
@@ -710,6 +757,14 @@ def test_e2e_bundles_measures_postcheck_and_records(tmp_path):
             q = r["meta"]["qa"]["question"]
             assert len([x for x in q.replace("?", ". ").split(". ") if x.strip()]) >= 2, q
             assert g["checks"]["qg.application_ok"] == "pass"
+            # 판 3.2 — 정답은 규칙 값과 상황 값의 비교로 코드가 정한 「예/아니오」(+ 한 줄 근거), 레코드가 상황 값·라벨을 담음
+            ap = g["application"]
+            assert ap["label"] == (
+                "예" if K.compare_holds(ap["op"], ap["x"], ap["n"]) else "아니오"
+            )
+            assert r["meta"]["qa"]["answer"].startswith(ap["label"] + ". 규칙이 정한 기준은 「")
+            assert ap["x_text"] in q and f"{ap['n_text']}{ap['unit']}" not in q
+            assert g["roundtrip"]["match"] is True
         if g["form"] == "reverse_question":
             assert g["anchor"] and g["slot_rule"] in K.REVERSE_KINDS
     assert any(len(v) >= 2 for v in by_fact.values()), (

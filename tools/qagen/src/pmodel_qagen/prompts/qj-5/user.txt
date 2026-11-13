@@ -1,0 +1,9 @@
+조각 id: {unit_id}
+<원문>
+{source}
+</원문>
+<후보>
+{candidate}
+</후보>
+
+원문과 후보(질문 또는 진술과 정답)를 시스템 지시의 점검 목록 여덟 항목마다 대 보고 판정하고, 구조 출력 도구로 checklist(여덟 항목 모두)·ambiguous·verdict·reasons·quotes 를 답하십시오. 한 항목이라도 ok 가 false 이면 verdict 는 fail 입니다. ambiguous 는 기록용이라 verdict 에 영향이 없습니다.

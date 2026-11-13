@@ -101,7 +101,7 @@ GEN_KEYS_REQUIRED = {
     "flags",
     "eval_refs",
 }
-GEN_KEYS_OPTIONAL = {"options", "truth", "swap", "ambiguous_value", "anchor"}
+GEN_KEYS_OPTIONAL = {"options", "truth", "swap", "ambiguous_value", "anchor", "application"}
 #: 시험이 끝점 없이 끝점 검사를 돌리게 하는 자리 — 엔진을 만드는 함수 (EndpointInfo) -> Engine
 ENGINE_FACTORY: Callable[[G.EndpointInfo], G.Engine] | None = None
 
@@ -725,6 +725,15 @@ def post_items(
                 or (s.truth is False and s.swap_to != (g.get("swap") or {}).get("to"))
             ):
                 probs.append("다시 배정한 참거짓 라벨·바꾼 값이 레코드와 다름")
+            if g["form"] == "application":
+                # 판 3.2 — 응용의 상황 값·정답 라벨은 코드가 정함: 레코드와 다시 배정한 것이 같고, 라벨이 규칙 값과 상황 값의 비교(`compare_holds`)와 맞아야 함
+                app = g.get("application")
+                if not app or app != s.extra.get("app"):
+                    probs.append("다시 배정한 응용 상황 값·정답 라벨이 레코드와 다름")
+                elif app["label"] != (
+                    "예" if K.compare_holds(app["op"], app["x"], app["n"]) else "아니오"
+                ):
+                    probs.append("응용 정답 라벨이 규칙 값과 상황 값의 비교와 다름")
             msgs = r["messages"]
             if (
                 msgs[0]["content"] != U.user_content(su, final)

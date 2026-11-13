@@ -22,7 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-7"  # qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+QAKIT_VERSION = "qk-8"  # qk-8: 응용 = 상황 값과 규칙 값의 비교 판단(코드가 상황 값·예/아니오 정답을 정함 — 규칙 회상 응용 폐지)·질문 한국어 검사·거짓 이름은 같은 조각에서만·다른 법령 개정 조문·형제 호 참조 문장 거름(판 3.2). qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -65,7 +65,9 @@ FORM_KINDS: dict[str, tuple[str, ...]] = {
     "list_question": ("list",),
     # D2-0464 — 묶음 동반 꼴: 역방향은 정의↔용어·주체↔할 일, 응용은 규칙·정의·요건 문장의 정답 구간을 짧은 상황에 적용
     "reverse_question": ("definition", "subject"),
-    "application": ("subject", "number", "boundary_pair", "value_set", "definition", "conclusion"),
+    # 판 3.2 — 응용은 「상황 값이 규칙의 기준을 충족하나」 판단이라 값(기한·횟수·나이·수량)과 경계어가 있는 규칙 문장만. 주체·정의·결론·값 묶음을 상황 속에서 그대로 묻는
+    # 응용은 규칙 회상(감사 판 9: 응용 12 중 10 이 두 감사자 일치 「상황만 씌운 조문 회상」)이라 더 만들지 않음
+    "application": ("number", "boundary_pair"),
 }
 #: 묶음 동반으로만 허용되는 참거짓의 후보 종류 확장(주체·정의 용어는 같은 문서 같은 종류 값으로 거짓 진술을 만듦 — 오답 보기와 같은 재료)
 TRUEFALSE_POOL_KINDS = ("subject", "definition")
@@ -106,9 +108,9 @@ TEMPLATES_V1: dict[str, tuple[str, ...]] = {
         "…은(는) 어떤 일을 하여야(할 수) 합니까?",
     ),
     "application": (
-        "짧은 상황 두세 문장 + 「이때 …은(는) 무엇입니까?」",
-        "짧은 상황 두세 문장 + 「이 경우 적용되는 기준(기한·주체)은 무엇입니까?」",
-        "짧은 상황 두세 문장 + 「이때 해야 하는 조치는 무엇입니까?」",
+        "짧은 상황 두세 문장(코드가 준 상황 값 포함) + 「이 경우 …의 기준을 충족합니까?」",
+        "짧은 상황 두세 문장(코드가 준 상황 값 포함) + 「이때 …을(를) 지킨 것에 해당합니까?」",
+        "짧은 상황 두세 문장(코드가 준 상황 값 포함) + 「이 경우 규칙이 정한 …에 해당합니까?」",
     ),
 }
 #: 문맥 귀속 표현 금지 목록(계약 상수 — qagen.md §5 `qg.no_context_attribution`, 판 1 그대로). 질문·진술이 「주어진 글」을 가리키면 혼자 서지 못한다.
@@ -1135,6 +1137,223 @@ def application_problem(question: str, sentence: str) -> str | None:
     return None
 
 
+# ───────────────────────────── 응용 판단(판 3.2) ─────────────────────────────
+#
+# 감사 판 9(독립 감사 둘)에서 응용 12 중 10 이 두 감사자 일치 「상황만 씌운 조문 회상」이었다 — 규칙의 값을 상황 속에서 그대로 묻기만 했고, 상황 문장을 빼도 질문이 성립했다.
+# 진짜 응용은 **상황의 사실이 규칙의 조건·기한·요건에 맞는지 판단**하는 것이다. 정답을 코드가 원문 규칙 문장에서 확인할 수 있게, 판단을 값의 비교로 좁힌다:
+# 규칙 문장에 값 N(+단위)과 경계어(이내·이상·이하·미만·초과·까지·전까지)가 있으면 코드가 **상황 값 x** 를 정하고(규칙 문장에 없는 값), 정답은 코드가
+# x 와 N 을 비교해 정한 「예」(기준 충족)/「아니오」다. 모델은 x 가 든 짧은 상황과 충족 여부를 묻는 질문만 쓰고, 규칙의 값 N 은 질문에 쓰지 않는다(그 지식을 꺼내야 판단이 선다).
+# 상황 값을 빼면 질문이 답을 잃으므로 회상으로 성립할 수 없다.
+
+#: 비교할 수 있는 값의 단위 — 숫자 바로 뒤. 긴 것부터(개월 ≻ 개)
+_CMP_NUM = re.compile(
+    r"^(?P<n>\d{1,3}(?:,\d{3})+|\d+)\s*"
+    r"(?P<u>개월|시간|퍼센트|킬로미터|미터|주|일|분|초|년|세|명|회|건|개|배|%|원|km|kg|cm|m)"
+)
+_CMP_WORD = re.compile(r"^\s*(?:의\s*)?(이내|이하|이상|미만|초과|전까지|전에|까지|안에|내에)")
+_CMP_ANY = re.compile(
+    r"\d[\d,]*\s*(?:개월|시간|퍼센트|킬로미터|미터|주|일|분|초|년|세|명|회|건|개|배|%|원|km|kg|cm|m)"
+    r"\s*(?:의\s*)?(?:이내|이하|이상|미만|초과|전까지|전에|까지|안에|내에)"
+)
+#: 경계어 → 비교 방식. le: 상황 값 ≤ N 이 충족, lt: < N, ge: ≥ N, gt: > N, ge_before: 「N일 전까지」 — 기준 시점 x 일 전이 N 일 전 이상(x ≥ N)이면 충족
+_CMP_OPS = {
+    "이내": "le",
+    "이하": "le",
+    "안에": "le",
+    "내에": "le",
+    "까지": "le",
+    "이상": "ge",
+    "미만": "lt",
+    "초과": "gt",
+    "전까지": "ge_before",
+    "전에": "ge_before",
+}
+
+
+#: 규범 문장의 징표(의무·허용·금지·「…로 한다」) — 「3분 이내에 사라지기도 한다」 같은 현상 서술은 충족 여부를 따질 규칙이 아님
+_NORMATIVE = re.compile(
+    r"야\s?(?:한다|하|함)|할 수 (?:있|없)|[하해]여서는|[하해]서는|아니\s?(?:된다|한다|하)|하도록|(?:으|)로 한다|의무|금지|허용|되어서는|지 못한다"
+)
+
+
+def compare_holds(op: str, x: int, n: int) -> bool:
+    """상황 값 `x` 가 규칙의 기준(`op`, 값 `n`)을 충족하나 — 정답 「예/아니오」 를 정하는 유일한 함수(postcheck·시험이 같은 함수)."""
+    return {
+        "le": x <= n,
+        "lt": x < n,
+        "ge": x >= n,
+        "gt": x > n,
+        "ge_before": x >= n,
+    }[op]
+
+
+def compare_spec(sentence: str, s: int, e: int, *, legal: bool = False) -> dict[str, Any] | None:
+    """규칙 문장 `sentence` 의 정답 구간 `[s, e)`(문장 안 좌표)가 비교 가능한 기준(정수 + 단위 + 경계어)이면 {n, n_text, unit, op, word, rule}, 아니면 None.
+    버리는 경우(방향·값이 모호해 정답을 코드가 못 정함): 날짜(「3월 5일」·네 자리 연도) · 경계어 없는 값(「임기는 2년」) · 「전 N일 이내」 · 같은 문장에 경계 값이 둘 이상 ·
+    단서(「다만」)가 있는 문장 · 규범 문장이 아닌 것(`legal` 은 법령·행정규칙 문장이라 모두 규범으로 봄)."""
+    span = sentence[s:e]
+    m = _CMP_NUM.match(span)
+    if not m or not (legal or _NORMATIVE.search(sentence)):
+        return None
+    n_txt, unit = m.group("n"), m.group("u")
+    n = int(n_txt.replace(",", ""))
+    pre = sentence[max(0, s - 8) : s]
+    if (
+        not 1 <= n <= 100000
+        or (unit == "년" and n >= 100)
+        or (unit == "일" and re.search(r"월\s*$", pre))
+        or re.search(r"[\d.,]$", pre)
+        or "다만" in sentence
+        or len(_CMP_ANY.findall(sentence)) > 1
+    ):
+        return None
+    w = _CMP_WORD.match(span[m.end() :] + sentence[e : e + 8])
+    if not w:
+        return None
+    word = w.group(1)
+    before_ref = bool(re.search(r"전\s*$", pre))  # 「예정일 전 15일까지」
+    if before_ref and word == "까지":
+        word = "전까지"
+    elif before_ref:
+        return None
+    return {
+        "n": n,
+        "n_text": n_txt,
+        "unit": unit,
+        "op": _CMP_OPS[word],
+        "word": word,
+        "rule": f"{n_txt}{unit} {word}",
+    }
+
+
+def _uniq_ints(vals: Iterable[int]) -> list[int]:
+    seen: list[int] = []
+    for v in vals:
+        if v not in seen:
+            seen.append(v)
+    return seen
+
+
+def pick_situation(spec: Mapping[str, Any], sentence: str, key: str) -> dict[str, Any] | None:
+    """규칙 기준 `spec` 에 맞서는 **상황 값 x** 를 코드가 정함(결정적: `sha256(key)`) — 충족(예)과 위반(아니오)을 절반씩, N 과 같은 값·규칙 문장에 이미 있는 수는 쓰지 않음.
+    반환 = `spec` + {x, x_text, fits, label(예|아니오)}. 고를 값이 없으면 None."""
+    n, op = int(spec["n"]), str(spec["op"])
+    below = _uniq_ints(v for v in (n - 1, n - 2, n // 2, n - 3, n // 3) if 1 <= v < n)
+    above = _uniq_ints(v for v in (n + 1, n + 2, n * 2, n + max(1, n // 2), n + 3) if v > n)
+    taken = {
+        int(t.replace(",", ""))
+        for t in re.findall(r"\d[\d,]*", sentence)
+        if t.replace(",", "").isdigit()
+    }
+    sat, vio = (below, above) if op in ("le", "lt") else (above, below)
+    sat = [v for v in sat if v not in taken]
+    vio = [v for v in vio if v not in taken]
+    want_yes = int(sha_hex(f"{key}:yn")[:8], 16) % 2 == 0
+    pool = (sat or vio) if want_yes else (vio or sat)
+    if not pool:
+        return None
+    x = pool[int(sha_hex(f"{key}:x")[:8], 16) % len(pool)]
+    fits = compare_holds(op, x, n)
+    x_text = (f"{x:,}" if "," in str(spec["n_text"]) else str(x)) + str(spec["unit"])
+    return {**spec, "x": x, "x_text": x_text, "fits": fits, "label": "예" if fits else "아니오"}
+
+
+def application_explanation(app: Mapping[str, Any]) -> str:
+    """응용 문항의 정답 글 — 라벨 + 코드가 쓴 한 줄 근거(규칙의 기준과 상황 값). CPT 글에서 규칙의 값을 꺼내 쓰는 연습이 되도록 라벨만 두지 않음."""
+    verb = "충족합니다" if app["fits"] else "충족하지 못합니다"
+    return f"{app['label']}. 규칙이 정한 기준은 「{app['rule']}」인데 상황의 값은 {app['x_text']}이므로 이 기준을 {verb}."
+
+
+_APP_WH = re.compile(r"얼마|몇|무엇|무슨|언제|누구|어느|어떤|어디|어떻게|어떠한")
+_APP_YN_END = re.compile(r"(?:니까|가요|나요)\s*[?？]?\s*$")
+#: 규칙 충족 여부를 묻는 낱말 / 방향을 뒤집는 낱말 — 코드 정답 「예」는 「기준 충족」이라 질문이 위반 여부를 물으면 정답이 거꾸로 됨
+_APP_POS = re.compile(r"지킨|지켰|지키|충족|해당|부합|맞는|맞게|준수|적합|만족")
+_APP_NEG = re.compile(
+    r"위반|위배|어긋|벗어|못한|못했|미달|넘[었은]|지\s?않|지\s?못|아닌|않습니까|부적합|불충족|안\s?됩"
+)
+
+
+def application_judgment_problem(question: str, app: Mapping[str, Any] | None) -> str | None:
+    """응용 문항의 **적용 판단** 점검(`qg.application_ok`) — 이유 글 또는 None. 상황 문장을 빼도 성립하는 규칙 회상 응용을 결정적으로 거른다:
+    ① 판단이 없는 응용(`app` 없음 — 규칙의 값·주체·용어를 상황 속에서 그대로 묻는 옛 꼴) ② 코드가 정한 상황 값 x 가 질문에 없음 ③ 규칙의 값 N 이 질문에 있음(꺼내 쓸 지식이 노출)
+    ④ 값·무엇·누구를 묻는 질문(정답이 「예/아니오」 인 판단 질문이 아님) ⑤ 규칙 충족 여부를 묻는 낱말이 없거나 방향이 뒤집힘."""
+    if not app:
+        return (
+            "적용 판단이 없는 응용 — 규칙의 값·주체·용어를 상황 속에서 그대로 묻는 것은 상황 문장을 빼도 성립하는 규칙 회상입니다. "
+            "상황의 값이 규칙의 기준을 충족하는지 판단하게 하는 질문이어야 합니다"
+        )
+    q = unicodedata.normalize("NFC", question).strip()
+    q2 = re.sub(r"(?<=\d),(?=\d{3})", "", q)
+    ux = re.escape(str(app["unit"]))
+    if not re.search(rf"(?<![\d.]){int(app['x'])}\s*{ux}", q2):
+        return f"상황에 코드가 정한 상황 값 「{app['x_text']}」 이 없음 — 이 값이 규칙의 기준과 비교되는 상황이어야 함"
+    if re.search(rf"(?<![\d.]){int(app['n'])}\s*{ux}", q2):
+        return f"질문에 규칙의 값 「{app['n_text']}{app['unit']}」 이 있음 — 규칙의 값은 꺼내 써야 할 지식이라 질문에 쓰지 않음"
+    parts = [x for x in _SENT_SPLIT.split(q) if x.strip()]
+    ask = parts[-1] if parts else q
+    if len(parts) == 1 and re.search(r"[,，]", ask):
+        ask = re.split(r"[,，]", ask)[-1]
+    if _APP_WH.search(ask) or not _APP_YN_END.search(q):
+        return "예/아니오로 답하는 판단 질문이 아님(값·무엇·누구·언제를 묻거나 의문형으로 끝나지 않음) — 「…의 기준을 충족합니까?」 꼴이어야 함"
+    if _APP_NEG.search(ask) or not _APP_POS.search(ask):
+        return (
+            "질문이 규칙의 기준을 충족하는지 묻는 꼴이 아님 — 「충족합니까·지킨 것에 해당합니까·부합합니까」 처럼 충족 여부를 묻고 "
+            "위반·미달·「~하지 않은」 같은 반대 방향의 말로 묻지 않음(정답 「예」 = 기준 충족)"
+        )
+    return None
+
+
+def hangul_ratio(text: str) -> tuple[float | None, int]:
+    """글자(문자) 중 한글의 몫과 글자 수 — 숫자·부호·공백은 세지 않음. 글자가 없으면 (None, 0)."""
+    letters = [c for c in unicodedata.normalize("NFC", text) if c.isalpha()]
+    if not letters:
+        return None, 0
+    return sum("가" <= c <= "힣" for c in letters) / len(letters), len(letters)
+
+
+#: 질문·진술이 한국어라고 보는 한글 글자 몫의 하한 — 한국어 문장 속 영문 약어·외국어 고유명사(DNA·Habermas)는 이보다 훨씬 적다
+KOREAN_MIN_RATIO = 0.5
+
+
+def korean_problem(text: str, *, span: str | None = None, min_letters: int = 6) -> str | None:
+    """질문·진술이 한국어가 아니면 이유 글(감사 판 9 Q022 — 독일어 원문 조각에서 질문 전체가 독일어). 참거짓 진술은 정답 구절(원문 글 그대로)을 뺀 나머지로 본다.
+    글자 수가 적으면(숫자·약어뿐) 판단하지 않음."""
+    t = text.replace(span, " ") if span else text
+    r, n = hangul_ratio(t)
+    if r is None or n < min_letters or r >= KOREAN_MIN_RATIO:
+        return None
+    return f"질문(진술)이 한국어가 아님(글자 {n} 개 중 한글 {r:.0%}) — 원문이 외국어여도 질문·진술은 한국어로 씀"
+
+
+# ───────────────────────────── 거를 문장(판 3.2) ─────────────────────────────
+
+#: 「제2조(다른 규칙의 개정)」 — 이 조문의 본문은 **다른 법령의 글**을 고치는 말이라 이 법령의 규칙이 아님(감사 판 9 Q008: 체력관리 규칙 부칙이 고친 직장훈련 시행규칙 별표의 내용을 체력관리 규칙의 규정으로 제시)
+_AMEND_HEAD = re.compile(r"제\s?\d+\s?조(?:의\s?\d+)?\s*[\(（]([^()（）\n]{1,40})[\)）]")
+_AMEND_OTHER = re.compile(r"다른[^()（）\n]{0,20}(?:개정|폐지)|타\s?법령")
+#: 「2. 제1호에 따른 시험을 제외한 시험: …」 — 형제 호(같은 목록의 다른 항목)를 가리키는 항목은 그 항목을 같이 읽어야 뜻이 서서, 질문에서 한정이 빠지기 쉬움(감사 판 9 Q030)
+_SIBLING_ITEM_REF = re.compile(
+    r"(?<![조항목\d·ㆍ,、])(?<!호와 )(?<!호 및 )(?<!호 또는 )제\s?\d+\s?호(?:의\s?\d+)?\s?(?:에\s?따른|에\s?해당|의|와|과|및|또는|외의)"
+)
+
+
+def amends_other_law(text: str, pos: int) -> bool:
+    """`pos` 앞에서 가장 가까운 조문 제목이 「다른 … 개정」이면 True — 그 아래 글은 다른 법령의 개정 문안."""
+    last = None
+    for m in _AMEND_HEAD.finditer(text):
+        if m.start() > pos:
+            break
+        last = m
+    return bool(last and _AMEND_OTHER.search(last.group(1)))
+
+
+def sibling_item_reference(text: str, pos: int) -> bool:
+    """`pos` 가 든 줄이 목록 항목이고 같은 목록의 다른 호(「제1호에 따른 …」)를 가리키면 True."""
+    ls = text.rfind("\n", 0, pos) + 1
+    le = text.find("\n", pos)
+    line = text[ls : le if le != -1 else len(text)]
+    return bool(_ITEM_HEAD.match(line) and _SIBLING_ITEM_REF.search(line))
+
+
 def extract_candidates(
     text: str,
     *,
@@ -1179,6 +1398,14 @@ def extract_candidates(
         if why:  # 판 2.8 — 개별 사건·사례·연구 참여자 사실 문장은 통째로(판례는 법리 구간·법리 문장만 남음)
             skip_sent.add((s, e))
             drop(f"sentence:case_fact:{why}")
+            continue
+        # 판 3.2 — 다른 법령을 고치는 개정 조문의 문안(이 법령의 규칙이 아님)·형제 호를 가리키는 목록 항목(한정이 빠지기 쉬움)
+        if stratum in _LEGAL_STRATA and amends_other_law(text, s):
+            skip_sent.add((s, e))
+            drop("sentence:amends_other_law")
+        elif sibling_item_reference(text, s):
+            skip_sent.add((s, e))
+            drop("sentence:sibling_item_reference")
 
     def add(kind: str, s: int, e: int, sent: tuple[int, int]) -> None:
         if (
@@ -1827,9 +2054,17 @@ def _digits_len(v: str) -> int | None:
 
 
 def distractors(
-    cand: Cand, text: str, doc_id: str, pool: DocPool, *, key: str, n: int = 3
+    cand: Cand,
+    text: str,
+    doc_id: str,
+    pool: DocPool,
+    *,
+    key: str,
+    n: int = 3,
+    within: str | None = None,
 ) -> list[str] | None:
-    """객관식 오답 n 개 — 같은 문서·같은 꼴 값에서 `sha256` 순(코드). 풀이 모자라거나, 값이 정답 문장에 이미 있으면 그 값은 빼고, n 개를 못 채우면 None."""
+    """객관식 오답 n 개 — 같은 문서·같은 꼴 값에서 `sha256` 순(코드). 풀이 모자라거나, 값이 정답 문장에 이미 있으면 그 값은 빼고, n 개를 못 채우면 None.
+    `within` 을 주면(판 3.2 — 거짓 진술의 바꾼 이름) 그 글(이 조각)에 낱말로 있는 값만 씀: 이웃 조각의 이름을 끌어오면 이 조각 맥락에서 성립 불가인 진술이 된다(감사 판 9 Q024)."""
     kind = "number" if cand.kind in ("number", "boundary_pair") else cand.kind
     ans = cand.span(text)
     sent_n = norm1(cand.sentence(text))
@@ -1845,8 +2080,28 @@ def distractors(
         and ans_n not in norm1(v)
         and (ndig is None or _digits_len(v) == ndig)
     ]
+    if within is not None:
+        ok = [v for v in ok if answer_in_question(v, within)]
     ok = sorted(ok, key=lambda v: (sha_hex(f"{key}:{v}"), v))
+    if n <= 0:  # 0 = 해시 순으로 전부(없으면 None)
+        return ok or None
     return ok[:n] if len(ok) >= n else None
+
+
+def name_swap_supported(text: str, cand: Cand, alt: str) -> bool:
+    """같은 조각의 다른 문장이 바꿔 넣을 이름 `alt` 에 **같은 내용**을 말하면 True(그러면 바꾼 진술이 거짓이 아님). 정답 문장에서 정답 구절을 뺀 나머지와 글자 2-그램이 절반 이상
+    겹치는 다른 문장에 `alt` 가 낱말로 있으면 지지되는 것으로 봄."""
+    sent = cand.sentence(text)
+    rest = _bigrams(sent.replace(cand.span(text), " "))
+    if not rest:
+        return False
+    for s, e in sentence_spans(text):
+        if (s, e) == (cand.sent_start, cand.sent_end) or not answer_in_question(alt, text[s:e]):
+            continue
+        ob = _bigrams(text[s:e])
+        if len(rest & ob) / len(rest) >= 0.5:
+            return True
+    return False
 
 
 def cand_penalty(text: str, c: Cand, stratum: str = "") -> int:
@@ -1968,7 +2223,6 @@ def assign_slots(
     chosen: list[Slot] = []
     used_sent: set[tuple[int, int]] = set()
     elig_total: set[tuple[int, int, str]] = set()
-    chunk_norm = norm1(text)
 
     # qk-6 — 답이 둘로 갈리는 값은 더 이상 거르지 않고 기록만(D2-0464: 모호함은 정답이 맞고 근거가 있으면 결함이 아님). 왕복 답·판정이 정답 정확성을 지킴
     amb = ambiguous_values(text, cands)
@@ -1987,11 +2241,13 @@ def assign_slots(
             ):  # 개조식 조각·잘린 문장은 진술의 근거가 못 됨(D2-0464 추가)
                 return None
             if c.kind in TRUEFALSE_POOL_KINDS:
-                # 주체·정의 용어 — 같은 문서 같은 종류의 다른 값으로 거짓 진술(근거 글에 이미 있는 값은 안 씀)
-                d = distractors(c, text, doc_id, pool, key=f"alt:{seed}:{sid}", n=1)
-                if d is None or (reject_in_evidence and norm1(d[0]) in chunk_norm):
-                    return None
-                return {"alt": d[0]}
+                # 주체·정의 용어 — 판 3.2: 바꿔 넣는 이름은 **이 조각 안**의 같은 종류 낱말만(이웃 조각의 이름은 이 맥락에서 성립 불가 — 감사 판 9 Q024).
+                # 다른 문장이 같은 내용을 그 이름에 대해 말하면(지지되면) 거짓이 아니므로 다음 후보로
+                ds = distractors(c, text, doc_id, pool, key=f"alt:{seed}:{sid}", n=0, within=text)
+                for v in ds or ():
+                    if not name_swap_supported(text, c, v):
+                        return {"alt": v}
+                return None
             alt = pick_alt(
                 span,
                 c.kind,
@@ -2013,11 +2269,12 @@ def assign_slots(
         if form == "application":
             if not rule_sentence_ok(sent):
                 return None
-            if c.kind == "subject":
-                # 주체 사실의 응용은 「주체가 해야 하는 일」이 정답(상황에서 주체를 밝히고 할 일을 물음) — 동반으로만, 구간은 역방향과 같은 코드 자르기
-                r = reverse_target(text, c) if companion else None
-                return None if r is None else {"reverse": r}
-            return {}
+            # 판 3.2 — 응용은 상황 값과 규칙 값의 비교 판단뿐(주체의 할 일·정의 용어 응용은 규칙 회상이라 폐지). 상황 값·예/아니오 정답은 코드가 정함
+            spec = compare_spec(
+                sent, c.start - c.sent_start, c.end - c.sent_start, legal=stratum in _LEGAL_STRATA
+            )
+            app = pick_situation(spec, sent, f"app:{seed}:{sid}") if spec else None
+            return None if app is None else {"app": app}
         return {}
 
     ranked = sorted(
@@ -2059,6 +2316,8 @@ def assign_slots(
                 )
                 if form == "truefalse":
                     slot.swap_to = info["alt"]
+                if "app" in info:
+                    slot.extra["app"] = info["app"]
                 if form == "mcq4":
                     opts = [c.span(text), *info["distractors"]]
                     opts.sort(key=lambda v: (sha_hex(f"ord:{seed}:{sid}:{v}"), v))
@@ -2092,7 +2351,10 @@ def assign_slots(
                     or (f in ("span_question", "value_question") and p.form == "truefalse")
                 )
             ]
-            pool_forms.sort(key=lambda f: (sha_hex(f"comp:{seed}:{p.fact}:{f}"), f))
+            # 판 3.2 — 적용 판단 응용은 값 규칙 문장에서만 서는 드문 꼴이라, 설 수 있으면 동반 꼴 가운데 먼저 고름(나머지는 해시 순 그대로)
+            pool_forms.sort(
+                key=lambda f: (f != "application", sha_hex(f"comp:{seed}:{p.fact}:{f}"), f)
+            )
             made: list[Slot] = []
             for f in pool_forms:
                 if len(made) >= forms_per_span - 1:
@@ -2108,6 +2370,8 @@ def assign_slots(
                     if any((start, end) == cv for cv in covered):
                         continue
                     extra["anchor"] = {"start": c.start, "end": c.end, "kind": c.kind}
+                if "app" in info:
+                    extra["app"] = info["app"]
                 tpl = int(sha_hex(f"tmpl:{seed}:{sid}")[:8], 16) % len(TEMPLATES_V1[f])
                 slot = Slot(
                     chunk_id,
@@ -2658,6 +2922,30 @@ def roundtrip_match(
     g, e = _answer_norm(got), _answer_norm(expected)
     if form == "truefalse":
         return g.rstrip("다.") == e.rstrip("다.") and bool(g)
+    if form == "application" and e in ("예", "아니오"):
+        # 판 3.2 — 응용은 기준 충족 여부 판단(코드 정답 「예」·「아니오」). 첫 낱말만 보고 「아니요」·「네」·「충족합니다」도 같은 뜻으로 받음
+        first = re.split(r"[\s.,。:;—\-]+", got.strip())[0] if got.strip() else ""
+        yes = first in (
+            "예",
+            "네",
+            "그렇다",
+            "그렇습니다",
+            "충족",
+            "충족합니다",
+            "해당",
+            "해당합니다",
+        )
+        no = first in (
+            "아니오",
+            "아니요",
+            "아니다",
+            "아닙니다",
+            "불충족",
+            "충족하지",
+            "해당하지",
+            "아님",
+        )
+        return (yes and e == "예") or (no and e == "아니오")
     if form == "mcq4":
         key = next((o["key"] for o in options if norm1(o["text"]) == e), None)
         if key and norm1(got).startswith(norm1(key)) and len(norm1(got)) <= len(norm1(key)) + 2:
@@ -2828,7 +3116,13 @@ def verify_item(
             else:
                 if swap["to"] == span:
                     probs.append("바꾼 값이 원래 값과 같음")
-                if reject_in_evidence and norm1(swap["to"]) in norm1(text):
+                if kind in TRUEFALSE_POOL_KINDS:
+                    # 판 3.2 — 주체·정의 용어를 바꾼 거짓 진술의 이름은 **이 조각 안**의 낱말이어야 함(이웃 조각의 이름이면 이 맥락에서 성립 불가 — 감사 판 9 Q024)
+                    if not answer_in_question(swap["to"], text):
+                        probs.append(
+                            f"바꾼 이름 {swap['to']!r} 이 이 조각에 없음(거짓 진술의 바꾼 이름은 같은 조각 안에서만)"
+                        )
+                elif reject_in_evidence and norm1(swap["to"]) in norm1(text):
                     probs.append("바꾼 값이 근거(조각 글)에 이미 있음")
                 if statement is not None and span not in statement:
                     probs.append("참 진술에 정답 구절이 없음")
