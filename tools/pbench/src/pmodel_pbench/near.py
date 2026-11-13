@@ -479,10 +479,13 @@ def cell_metrics(
     dom_name: Callable[[str], str],
     base_comp: Callable[[str], str],
     task_of: dict[int, str],
+    no_merge: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """한 경계값 칸 — 합쳐지는 평가 문항 수·평가 문항이 든 성분 수·한 과제에서 가장 큰 성분의 몫·원천 쌍별 받아들인 간선 수.
     기반 그래프의 성분(base_comp — v0 묶음·평가 목록 묶음·r2·같은 지문)을 한 점으로 줄인 뒤 받아들인 근접 간선을 이어서 잰다(`final` 의 그래프와 같은 연결 성분).
-    task_of = 문항으로 칠 평가 노드 → 과제(적격 아닌 노드는 빠짐)."""
+    task_of = 문항으로 칠 평가 노드 → 과제(적격 아닌 노드는 빠짐).
+    no_merge = 그래프 노드 이름(`node_name`·`dom_name` 의 반환) 가운데 합치지 않는 것 — 항목 단위만으로 된 v0 묶음(`final.item_only_nodes`):
+    항목 단위는 자기 하나가 묶음이라 근접 간선이 닿아도 잇지 않는다(간선은 `by_pair` 에는 셈 — 받아들인 간선이므로)."""
     p: dict[str, str] = {}
 
     def find(x: str) -> str:
@@ -502,14 +505,18 @@ def cell_metrics(
     by_pair: Counter[str] = Counter()
     doms: set[str] = set()
     for a, b in ee:
-        union(base_comp(node_name(nodes[a])), base_comp(node_name(nodes[b])))
+        na, nb = node_name(nodes[a]), node_name(nodes[b])
+        if na not in no_merge and nb not in no_merge:
+            union(base_comp(na), base_comp(nb))
         x, y = sorted((node_label(nodes[a]), node_label(nodes[b])))
         by_pair[f"{x}↔{y}"] += 1
     for a, rid, src in ed:
-        union(base_comp(node_name(nodes[a])), base_comp(dom_name(rid)))
+        na, nd_ = node_name(nodes[a]), dom_name(rid)
+        if na not in no_merge and nd_ not in no_merge:
+            union(base_comp(na), base_comp(nd_))
+            doms.add(rid)
         x, y = sorted((node_label(nodes[a]), f"dom:{src}"))
         by_pair[f"{x}↔{y}"] += 1
-        doms.add(rid)
     root_members: dict[str, set[str]] = defaultdict(set)
     for x in list(p):
         root_members[find(x)].add(x)
