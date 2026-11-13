@@ -736,7 +736,7 @@
 | `qagen.forms.precedent` | `["span_question","truefalse"]` |
 | `qagen.forms.textbook` | `["span_question","truefalse","mcq4","list_question"]` |
 | `rephrase.audiences` | `["officer","examinee","citizen"]` |
-| `rephrase.fact_checks` | `["numbers","modality","proviso","fluency","conditions","table_rows"]` |
+| `rephrase.fact_checks` | `["numbers","modality","proviso","fluency","conditions","table_rows","hedges","legal_terms"]` |
 | `rephrase.gen_models` | `["qwen3-5-122b-a10b"]` |
 | `rephrase.law_variant_kinds` | `["quoted_explain"]` |
 | `rephrase.speech_levels.citizen` | `"handa"` |
