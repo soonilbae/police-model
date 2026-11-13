@@ -641,8 +641,8 @@ def test_language_purity_flags_new_hanja_and_kana_but_not_source_hanja():
     )
     su2, _ = _slot_of(p, row2)
     ok2 = f"경찰관 직무집행법에서 '{su2.sentence.replace(su2.span, '무엇', 1)}' 의 무엇은?"
-    assert not purity_failed(ok2 + " 警察官", su2)
-    assert purity_failed(ok2 + " 警察官 申告", su2)
+    assert not purity_failed(ok2 + " 警察官?", su2)
+    assert purity_failed(ok2 + " 警察官 申告?", su2)
 
 
 def test_foreign_script_helper_and_judge_reason_in_qagen():

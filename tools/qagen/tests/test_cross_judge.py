@@ -456,7 +456,7 @@ def test_low_value_reason_blocks_procedural_dates_anonymized_values_role_words_a
         r("number", "2018. 8. 23", "경찰청은 2018. 8. 23. 추진단을 설치하였다.", "textbook") is None
     ), "교재의 역사 날짜는 막지 않음"
     assert r("subject", "경찰관", "경찰관은 신고하여야 한다.", "law") is None
-    assert K.QAKIT_VERSION.startswith("qk-3")
+    assert K.QAKIT_VERSION.startswith("qk-4")
 
 
 def test_extract_candidates_drops_low_value_targets_in_precedent_but_keeps_them_elsewhere(
@@ -464,7 +464,7 @@ def test_extract_candidates_drops_low_value_targets_in_precedent_but_keeps_them_
 ):
     text = (
         "피고인은 2024. 3. 1. 서울 마포구에서 피해자에게 상해를 입혔다고 기소되었다. "
-        "원심은 피고인에게 징역 1년 6개월에 집행유예 2년을 선고하였다. 대법원은 상고를 기각한다."
+        "법원은 형의 집행을 1년 6개월 동안 유예할 수 있다고 정한 규정이 적용된다."
     )
     prec = {c.span(text) for c in K.extract_candidates(text, stratum="precedent")}
     assert not any("2024" in s for s in prec), "판례의 날짜는 사건 사실이라 후보가 아님"
