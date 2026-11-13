@@ -590,6 +590,7 @@ def post_pieces(
             known_names=U.law_name_table(src.values()).values(),
             only=on,
             speech_level=U.speech_level_of(p, g["audience"]),
+            style=g["style"],  # 생성 때 C1(run_fact_checks)과 같은 입력 — 구조 요약 문체의 제목·글머리표 면제·길이 구간
         )
         bad = [x for x in res if x.failed]
         if bad:
