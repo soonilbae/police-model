@@ -475,7 +475,7 @@ def test_format_problem_keeps_well_formed_text(text, tf):
 
 
 def test_qakit_version_and_skill_pins_for_target_selection():
-    assert K.QAKIT_VERSION == "qk-8"
+    assert K.QAKIT_VERSION == "qk-9"
     base = G.load_skill(U.SKILLS_DIR, "qg-base")
     assert base.version >= 3
     for k in (

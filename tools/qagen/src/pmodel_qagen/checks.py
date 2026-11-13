@@ -588,6 +588,7 @@ class Inputs:
         }  # 보존 문서 전체(어느 정책이든 등록된 문서) — 입력 쪽 제외와 같은 셈
         self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
         self.all_chunks = [U.make_chunk(r, p.strata) for r in self.rows]
+        U.attach_topics(self.all_chunks)  # 판 3.3 — 생성 때와 같은 주제 이름 재료
         self.chunk_by_id = {c.id: c for c in self.all_chunks}
         self.law_names = U.law_name_table(self.rows)
         self.bm25 = K.build_bm25((c.id, c.text) for c in self.all_chunks)
@@ -705,6 +706,7 @@ def post_items(
             truth=g.get("truth"),
             swap=g.get("swap"),
             reject_in_evidence=p.qa_rules.reject_swap_value_in_evidence,
+            stratum=getattr(chunk, "stratum", None) or "",
         )
         su = inp.slot_by_id.get(g["slot_id"])
         if su is None:
@@ -728,7 +730,15 @@ def post_items(
             if g["form"] == "application":
                 # 판 3.2 — 응용의 상황 값·정답 라벨은 코드가 정함: 레코드와 다시 배정한 것이 같고, 라벨이 규칙 값과 상황 값의 비교(`compare_holds`)와 맞아야 함
                 app = g.get("application")
-                if not app or app != s.extra.get("app"):
+                if app and app.get("mode") == "ident":
+                    # 판 3.3 — 식별형 응용: 묻는 것(주체|조치)·조건절·조치가 다시 배정한 것과 같아야 하고, 정답 구간이 규칙 문장에서 코드가 자른 주체·조치와 같아야 함
+                    if app != s.extra.get("ident"):
+                        probs.append("다시 배정한 식별형 응용 정보가 레코드와 다름")
+                    elif ans["span"] != (
+                        app["subject"] if app["ask"] == "subject" else app["duty"]
+                    ):
+                        probs.append("식별형 응용 정답 구간이 규칙 문장에서 자른 주체·조치와 다름")
+                elif not app or app != s.extra.get("app"):
                     probs.append("다시 배정한 응용 상황 값·정답 라벨이 레코드와 다름")
                 elif app["label"] != (
                     "예" if K.compare_holds(app["op"], app["x"], app["n"]) else "아니오"

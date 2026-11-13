@@ -574,7 +574,7 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     from pmodel_qagen import gencore as G
     from pmodel_qagen import units as U
 
-    assert K.QAKIT_VERSION == "qk-8"
+    assert K.QAKIT_VERSION == "qk-9"
     judge = G.load_skill(U.SKILLS_DIR, "qj-base")
     assert judge.version >= 8
     for k in (
@@ -587,15 +587,15 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     ):
         assert k in judge.body, k
     for name, v in (
-        ("qj-src-precedent", 5),
-        ("qj-src-kci", 5),
-        ("qj-src-manual", 5),
-        ("qj-src-textbook", 4),
-        ("qj-form-truefalse", 7),
+        ("qj-src-precedent", 6),
+        ("qj-src-kci", 6),
+        ("qj-src-manual", 6),
+        ("qj-src-textbook", 5),
+        ("qj-form-truefalse", 8),
         ("qj-form-value-question", 5),
         ("qj-form-span-question", 4),
-        ("qg-src-precedent", 5),
-        ("qg-base", 6),
+        ("qg-src-precedent", 6),
+        ("qg-base", 7),
     ):
         assert G.load_skill(U.SKILLS_DIR, name).version == v, name
     prec = G.load_skill(U.SKILLS_DIR, "qj-src-precedent").body

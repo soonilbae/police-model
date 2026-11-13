@@ -150,9 +150,17 @@ def test_application_is_a_comparison_judgment_on_value_rules_only():
         assert ap["label"] == ("예" if K.compare_holds(ap["op"], ap["x"], ap["n"]) else "아니오")
         assert ap["x"] != ap["n"] and ap["x_text"] not in T.MANUAL_TEXT[s.sent_start : s.sent_end]
     # 주체·정의 용어를 정답으로 하는 응용은 더 만들지 않음(옛 코드: 주체 → 할 일 응용) — 음성 대조
-    assert K.FORM_KINDS["application"] == ("number", "boundary_pair")
+    assert K.FORM_KINDS["application"] == (
+        "number",
+        "boundary_pair",
+        "subject",
+    )  # 판 3.3 — 주체는 식별형 응용
     b, _ = _assign(T.LAW_TEXT, "law", fps=3, forms=["span_question", "application"])
-    assert not [s for s in b if s.form == "application" and s.kind in ("subject", "definition")]
+    # 판 3.3 — 주체·조치가 정답인 응용은 식별형(`extra.ident`: 조건절이 있는 규범 문장에서 코드가 자른 구간)일 때만 서고, 정의 용어는 여전히 없음
+    assert not [s for s in b if s.form == "application" and s.kind == "definition"]
+    assert all(
+        "ident" in s.extra for s in b if s.form == "application" and s.kind in ("subject", "duty")
+    )
     # 규칙 문장이 아닌 것(질문·잘린 글)은 응용 근거가 못 됨 — 음성 대조
     assert not K.rule_sentence_ok("경찰관은 어떤 경우에 동행을 요구할 수 있습니까?")
     assert not K.rule_sentence_ok(
@@ -759,11 +767,22 @@ def test_e2e_bundles_measures_postcheck_and_records(tmp_path):
             assert g["checks"]["qg.application_ok"] == "pass"
             # 판 3.2 — 정답은 규칙 값과 상황 값의 비교로 코드가 정한 「예/아니오」(+ 한 줄 근거), 레코드가 상황 값·라벨을 담음
             ap = g["application"]
-            assert ap["label"] == (
-                "예" if K.compare_holds(ap["op"], ap["x"], ap["n"]) else "아니오"
-            )
-            assert r["meta"]["qa"]["answer"].startswith(ap["label"] + ". 규칙이 정한 기준은 「")
-            assert ap["x_text"] in q and f"{ap['n_text']}{ap['unit']}" not in q
+            if (
+                ap.get("mode") == "ident"
+            ):  # 판 3.3 — 식별형: 정답 = 코드가 규칙 문장에서 자른 주체·조치
+                assert a["span"] == (ap["subject"] if ap["ask"] == "subject" else ap["duty"])
+                assert r["meta"]["qa"]["answer"].startswith(a["span"] + ". 규칙: 「")
+                assert a["span"] not in q and "이 상황" in q
+            else:
+                assert ap["label"] == (
+                    "예" if K.compare_holds(ap["op"], ap["x"], ap["n"]) else "아니오"
+                )
+                assert r["meta"]["qa"]["answer"].startswith(
+                    ap["label"] + ". 규칙이 정한 기준은 「"
+                ) or r["meta"]["qa"]["answer"].startswith(
+                    ap["label"] + ". 규칙이 정한 기준의 한 갈래"
+                )
+                assert ap["x_text"] in q and f"{ap['n_text']}{ap['unit']}" not in q
             assert g["roundtrip"]["match"] is True
         if g["form"] == "reverse_question":
             assert g["anchor"] and g["slot_rule"] in K.REVERSE_KINDS

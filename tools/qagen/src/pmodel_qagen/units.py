@@ -33,7 +33,7 @@ FINAL_RT = "RoundtripOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-5", "qx-5", "qj-5"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-6", "qx-6", "qj-6"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 Q_SCHEMA = {
@@ -213,6 +213,13 @@ class Chunk:
     row: Mapping[str, Any]
     title: str | None = None
     abbrs: tuple[str, ...] = ()
+    #: 판 3.3 — 별표 조각이면 (별표 표지「별표 28」, 별표 제목) — 별표 질문이 법령 이름과 이 별표를 이름으로 불러야 함
+    annex: tuple[str | None, str] | None = None
+    #: 판 3.3 — 주제 이름 재료(`attach_topics` 가 문서 단위로 채움): 이 조각 안 머리글 (위치, 정리한 글) · 앞 조각의 마지막 머리글 · 문서 제목(첫 머리글) · 파일 이름의 한글 제목
+    heads: tuple[tuple[int, str], ...] = ()
+    lead_head: str | None = None
+    doc_title: str | None = None
+    doc_stem: str | None = None
 
     @property
     def legal(self) -> bool:
@@ -251,8 +258,9 @@ def law_title(row: Mapping[str, Any]) -> tuple[str | None, tuple[str, ...]]:
     src = row["metadata"].get("src")
     full = abbr = None
     if isinstance(src, Mapping):
-        full = src.get("법령명한글") or src.get("행정규칙명")
-        abbr = src.get("법령약칭명")
+        # 판 3.3 — 실제 원천의 키는 밑줄이 있는 「법령명_한글」·「법령명약칭」(옛 키 「법령명한글」·「법령약칭명」 도 받음). 옛 판은 밑줄 키를 못 읽어 법령 조각의 60% 가 이름 없이(key_named skip) 돌았음
+        full = src.get("법령명_한글") or src.get("법령명한글") or src.get("행정규칙명")
+        abbr = src.get("법령명약칭") or src.get("법령약칭명")
     if not (isinstance(full, str) and full.strip()):
         m = re.search(r"^#\s+(.+?)\s*$", row["text"], re.M)
         full = m.group(1) if m else None
@@ -264,6 +272,27 @@ def law_title(row: Mapping[str, Any]) -> tuple[str | None, tuple[str, ...]]:
     return (
         unicodedata.normalize("NFC", full.strip()) if isinstance(full, str) and full else None
     ), abbrs
+
+
+_ANNEX_PAREN = re.compile(r"\s*[(（][^()（）]{0,40}관련[)）]\s*$")
+
+
+def annex_of(row: Mapping[str, Any]) -> tuple[str | None, str] | None:
+    """별표 조각의 (별표 표지, 별표 제목) — 원천 필드 `별표제목`(+ 법령은 `별표구분`·`별표번호`·`별표가지번호`). 별표가 아니면 None. 제목 끝의 「(제91조제1항관련)」은 걷음."""
+    src = row["metadata"].get("src")
+    if not isinstance(src, Mapping):
+        return None
+    title = src.get("별표제목")
+    if not (isinstance(title, str) and title.strip()):
+        return None
+    title = _ANNEX_PAREN.sub("", unicodedata.normalize("NFC", title.strip())).strip()
+    label = None
+    num = str(src.get("별표번호") or "").strip().lstrip("0")
+    if num:
+        kind = str(src.get("별표구분") or "별표").strip() or "별표"
+        br = str(src.get("별표가지번호") or "").strip().lstrip("0")
+        label = f"{kind} {num}" + (f"의{br}" if br else "")
+    return label, title
 
 
 def make_chunk(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | None) -> Chunk:
@@ -283,7 +312,59 @@ def make_chunk(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | Non
         row,
         title,
         abbrs,
+        annex_of(row) if st in LEGAL_STRATA else None,
     )
+
+
+_STEM_OK = re.compile(r"[가-힣 ]{2,}")
+
+
+def attach_topics(chunks: Sequence[Chunk]) -> None:
+    """주제 이름 재료를 조각에 채움(판 3.3) — 문서 단위로 조각을 번호 순으로 훑어 조각 안 머리글, 앞 조각의 마지막 머리글, 문서 제목(문서의 첫 머리글), 파일 이름의 한글
+    제목(교재 「강력범죄수사론.pdf」 — 숫자·영문이 섞인 이름은 안 씀)을 정함. 입력 조각 전체로 부르므로 `--limit` 표본이어도 같은 값."""
+    by_doc: dict[str, list[Chunk]] = {}
+    for c in chunks:
+        by_doc.setdefault(c.doc_id, []).append(c)
+    for doc_id, cs in by_doc.items():
+        cs.sort(key=lambda c: c.n)
+        stem = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", doc_id.rsplit("/", 1)[-1])
+        stem = unicodedata.normalize("NFC", re.sub(r"\d+$", "", stem).strip())
+        stem_ok = stem if _STEM_OK.fullmatch(stem) else None
+        title: str | None = None
+        last: str | None = None
+        for c in cs:
+            heads = tuple(
+                (pos, t) for pos, raw in K.heading_lines(c.text) if (t := K.clean_heading(raw))
+            )
+            c.heads = heads
+            c.lead_head = last
+            if title is None and heads:
+                title = heads[0][1]
+            c.doc_title = title
+            c.doc_stem = stem_ok
+            if heads:
+                last = heads[-1][1]
+
+
+#: 주제 이름을 질문에 밝히게 하는 갈래(법령·행정규칙은 법령 이름 + 조문, 판례는 법리를 사건 이름 없이 묻는 것이 정상이라 제외)
+TOPIC_STRATA = ("manual", "textbook", "kci")
+
+
+#: 이보다 긴 머리글은 이름이 아니라 설명 문장(「소송이나 집행 절차가 진행되는 도중 … 경우의 처리」)이라 주제 이름으로 쓰지 않음
+TOPIC_NAME_MAX = 30
+
+
+def topic_names(c: Chunk, pos: int) -> list[str]:
+    """`pos`(조각 안 위치 — 정답 문장 시작) 앞에서 가장 가까운 머리글(없으면 앞 조각의 마지막 머리글) + 문서 제목 + 파일 이름 제목. 중복·빈 글·`TOPIC_NAME_MAX` 자 넘는 글은 뺌."""
+    sec = None
+    for p0, t in c.heads:
+        if p0 < pos:
+            sec = t
+    names: list[str] = []
+    for n in (sec or c.lead_head, c.doc_title, c.doc_stem):
+        if n and len(n) <= TOPIC_NAME_MAX and n not in names:
+            names.append(n)
+    return names
 
 
 @dataclass
@@ -325,6 +406,12 @@ class SlotUnit:
         return self.slot.fact_id
 
     @property
+    def ident(self) -> Mapping[str, Any] | None:
+        """식별형 응용(판 3.3)의 정보 {mode, ask, subject, cond, duty} — 없으면 None."""
+        a = self.slot.extra.get("ident")
+        return a if self.slot.form == "application" and a else None
+
+    @property
     def anchor(self) -> str | None:
         """역방향·응용(할 일) 문항이 질문에 밝혀야 하는 핵심어 — 정방향 정답 구간(정의 용어·주체)의 원문 글. 없으면 None."""
         a = self.slot.extra.get("anchor")
@@ -343,7 +430,7 @@ class SlotUnit:
             return "참" if self.slot.truth else "거짓"
         if self.app:
             return str(self.app["label"])
-        return self.span
+        return self.span  # 식별형 응용도 정답 = 코드가 규칙 문장에서 자른 구간(주체 또는 조치)
 
 
 @dataclass
@@ -438,8 +525,8 @@ def law_name_table(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     for r in rows:
         src = r["metadata"].get("src")
         if isinstance(src, Mapping):
-            full = src.get("법령명한글") or src.get("행정규칙명")
-            abbr = src.get("법령약칭명")
+            full = src.get("법령명_한글") or src.get("법령명한글") or src.get("행정규칙명")
+            abbr = src.get("법령명약칭") or src.get("법령약칭명")
             if isinstance(full, str) and isinstance(abbr, str) and abbr.strip():
                 out[unicodedata.normalize("NFC", abbr.strip())] = unicodedata.normalize("NFC", full)
     return out
@@ -671,6 +758,8 @@ def answer_info(su: SlotUnit) -> dict[str, Any]:
     if su.app:
         d["label"] = su.expected_answer
         d["application"] = {k: su.app[k] for k in ("rule", "x_text", "fits", "op") if k in su.app}
+    if su.ident:
+        d["application"] = {k: su.ident[k] for k in ("ask", "cond", "duty") if k in su.ident}
     return d
 
 
@@ -780,6 +869,8 @@ def assistant_content(su: SlotUnit) -> str:
     """레코드의 정답 글 — 응용은 라벨 뒤에 코드가 쓴 한 줄 근거(규칙의 기준·상황 값)를 붙임, 나머지는 코드 정답 그대로."""
     if su.app:
         return K.application_explanation(su.app)
+    if su.ident:
+        return f"{su.span}. 규칙: 「{su.sentence.strip()}」"  # 식별형 응용(판 3.3) — 정답 구간 + 근거 규칙 문장(CPT 글에서 규칙을 꺼내 쓰는 연습)
     return su.expected_answer
 
 
@@ -806,9 +897,30 @@ def candidate_text(su: SlotUnit, final: str) -> str:
         lines.append(f"정답: {a['label']} (코드가 규칙의 값과 상황의 값을 비교해 정함)")
         lines.append(f"규칙의 기준(정답 구절): {su.span} → 「{a['rule']}」")
         lines.append(f"상황의 값(코드가 정해 질문에 쓰게 함): {a['x_text']}")
+        if a.get("or_cond"):
+            lines.append(
+                "※ 규칙의 요건이 「A 또는 B」 로 이어진 갈래입니다 — 상황은 이 갈래(코드가 정한 값)를 채우는 사실만 말하면 되고 정답은 「예」입니다. "
+                "상황이 다른 갈래의 사실을 부정하거나, 이유 글이 이 갈래만 유일한 기준인 것처럼 말하면 fail 입니다."
+            )
+    elif su.ident:
+        i = su.ident
+        what = "주체" if i["ask"] == "subject" else "조치"
+        lines.append(f"정답 구절: {su.span}")
+        lines.append(
+            f"(식별형 응용 — 정답 구절은 규칙 문장의 {what}이고 코드가 규칙 문장에서 자른 구간)"
+        )
+        lines.append(f"규칙의 조건절(상황이 채워야 함): {i['cond']}")
+        lines.append(f"규칙의 조치: {i['duty']}")
     else:
         lines.append(f"정답 구절: {su.span}")
-    if s.form == "application":
+    if s.form == "application" and su.ident:
+        lines.append(f"근거 규칙 문장: {su.sentence}")
+        lines.append(
+            "※ 응용(식별형) 문항입니다 — ① 상황이 규칙의 **조건절을 채우는 사실**을 담았는가(조건과 무관하거나 조건을 더하거나 바꾸면 `application_judgment` false) "
+            "② 상황이 **정답(주체 또는 조치)을 말하지 않았는가**(정답이 상황에 이미 있으면 false) ③ 질문이 「이 상황에서」 상황에 비추어 묻고, 상황을 지우면 정답을 알 수 없는가"
+            "(규칙 회상이면 false) ④ 코드 정답이 규칙 문장에서 도출되는가 — 규칙에 없는 사실·예외를 상황이 더하지 않았는가를 확인하십시오."
+        )
+    elif s.form == "application":
         lines.append(f"근거 규칙 문장: {su.sentence}")
         lines.append(
             "※ 응용(적용 판단) 문항입니다 — ① 질문이 **상황의 값이 규칙의 기준을 충족하는지** 판단하게 하는가(값·주체·용어를 그대로 묻는 규칙 회상이면 "
@@ -873,6 +985,17 @@ def key_named_check(su: SlotUnit, text: str) -> tuple[str, str | None]:
     anchor = su.anchor
     if anchor and K.norm1(anchor) not in flat:
         return "fail", f"핵심어 {anchor!r} 가 질문에 없음 — 묻는 대상을 이름으로 밝혀야 함"
+    # 판 3.3 — 교재·논문·매뉴얼: 주제 이름(절 제목·문서 제목)의 핵심어가 질문에 하나라도 있어야 함(법령 이름이 질문에 있으면 이름을 부른 것). 주제 이름이 없거나 핵심어가 없으면 skip
+    if not su.legal and su.chunk.stratum in TOPIC_STRATA:
+        names = topic_names(su.chunk, su.slot.sent_start)
+        named = K.topic_named(text, names)
+        if named is None:
+            return status, None
+        if not named and not K.law_named(text):
+            return (
+                "fail",
+                f"주제 이름이 질문에 없음 — 이 문항의 주제 {'·'.join(f'「{n}」' for n in names[:2])} 가운데 하나를 질문에 밝혀야 함",
+            )
     return status, None
 
 
@@ -918,6 +1041,7 @@ def text_checks(
         swap={"from": span, "to": s.swap_to} if s.swap_to else None,
         statement=text if s.form == "truefalse" else None,
         reject_in_evidence=ctx.rules.reject_swap_value_in_evidence,
+        stratum=chunk.stratum or "",
     )
     ch["qg.span_in_source"] = "pass"
     if probs:
@@ -932,6 +1056,10 @@ def text_checks(
                 fail("qg.answer_not_in_question", f"목록 항목이 질문에 있음 {leaked[0][:20]!r}")
         elif K.answer_in_question(span, _without_titles(su, text)):
             fail("qg.answer_not_in_question", f"정답 구절 {span!r} 이 질문에 있음")
+        elif ak := K.answer_kind_problem(text, span, s.kind, s.form):
+            fail(
+                "qg.answer_not_in_question", ak
+            )  # 판 3.3 — 질문이 묻는 것과 정답 종류가 어긋남(감사 판 11 Q031)
     # 혼자 섬 / 문맥 귀속 / 서지
     if ctx.rules.self_contained_question:
         phrase = K.has_context_phrase(text)
@@ -1008,7 +1136,11 @@ def text_checks(
     if s.form == "application":
         ch["qg.application_ok"] = "pass"
         # 판 3.2 — 상황 값은 규칙 문장에 없는 값이라 상황 검사의 「사건 고유 금액·날짜」에 걸리지 않게 근거에 보탬 · 적용 판단(상황 값과 규칙 값의 비교)이 있어야 함
-        ap = K.application_problem(text, ev) or K.application_judgment_problem(text, su.app)
+        ap = K.application_problem(text, ev) or (
+            K.ident_judgment_problem(text, su.ident)
+            if su.ident
+            else K.application_judgment_problem(text, su.app)
+        )
         if ap:
             fail("qg.application_ok", ap)
     # 역검색 답 가능성 — 문턱이 null 이면 순위만 기록(0 이 아님)
@@ -1246,6 +1378,27 @@ _APPLICATION_NOTE = (
     "3. **규칙의 값 「{n}」 과 정답 구절 「{span}」 은 질문에 쓰지 않습니다**(그 값을 알아야 판단이 서야 합니다). 「얼마입니까」·「언제입니까」처럼 값을 묻지도 않습니다.\n"
     "4. 상황에 규칙에 없는 사실·예외를 더하지 않고, 상황의 값이 규칙의 기준과 같은 기준점·같은 방향을 가리키게 씁니다.\n"
 )
+_APPLICATION_OR_NOTE = (
+    "5. 이 규칙의 요건은 「A 또는 B」 처럼 **여러 갈래 가운데 하나만 충족해도 되는** 꼴입니다. 상황은 위 기준(정답 구절)을 충족하는 사실만 쓰고, 다른 갈래(예: 장애·직무·신분)의 "
+    "사실은 쓰지도 부정하지도 마십시오.\n"
+)
+#: 식별형 응용(판 3.3) — 정답이 규칙 문장에서 코드가 자른 구간(주체 또는 조치), 상황은 규칙의 조건을 채우는 사실만
+_IDENT_NOTE_SUBJECT = (
+    "\n**응용 문항(식별형 — 누가 하는가)** — 정답은 규칙 문장의 주체 「{span}」 이고 **코드가 이미 정했습니다**. 규칙은 「{cond}」 일 때 「{duty}」 라고 합니다. 이렇게 쓰십시오.\n"
+    "1. 규칙의 **조건을 채우는 사실만** 담은 짧은 상황을 한두 문장으로 쓰십시오(일반 인물은 「담당자 A」「관계자 B」 처럼 — 이름·갑/을·○○ 금지). 조건에 든 사실을 그대로 풀어 쓰되 "
+    "**정답 「{span}」 은 상황에 쓰지 않고**, 규칙에 없는 사실·수치·예외는 더하지 않습니다. 법령·조항 번호는 상황에 쓰지 않습니다.\n"
+    "2. 마지막 한 문장은 「이 상황에서 …(위 조치의 내용)를 하여야 하는 사람(기관)은 누구입니까?」 꼴로 묻습니다 — **「이 상황에서」 로 상황을 가리키고**, 조치의 내용은 질문에 풀어 쓰되 "
+    "정답 「{span}」 은 쓰지 않습니다.\n"
+    "3. 상황을 지우면 누구를 묻는지 알 수 없어야 합니다(규칙 문장을 그대로 질문으로 바꾸지 마십시오).\n"
+)
+_IDENT_NOTE_DUTY = (
+    "\n**응용 문항(식별형 — 어떤 조치인가)** — 정답은 규칙 문장에서 코드가 자른 조치 「{span}」 이고 **코드가 이미 정했습니다**. 규칙은 「{cond}」 일 때 이 조치를 하라고 합니다"
+    "(주체: {subject}). 이렇게 쓰십시오.\n"
+    "1. 규칙의 **조건을 채우는 사실만** 담은 짧은 상황을 한두 문장으로 쓰십시오(일반 인물은 「담당자 A」「관계자 B」 처럼 — 이름·갑/을·○○ 금지). 규칙에 주체가 있으면 그 주체를 "
+    "상황에 그대로 쓰고, 조건에 든 사실을 풀어 쓰되 **정답 조치의 내용은 상황에 쓰지 않으며** 규칙에 없는 사실·수치·예외도 더하지 않습니다. 법령·조항 번호는 상황에 쓰지 않습니다.\n"
+    "2. 마지막 한 문장은 「이 상황에 적용되는 조치는 무엇입니까?」·「이 상황에서 …가 하여야 하는 일은 무엇입니까?」 꼴로 묻습니다 — **「이 상황에서」 로 상황을 가리키고** 정답 조치는 쓰지 않습니다.\n"
+    "3. 상황을 지우면 어떤 조치인지 알 수 없어야 합니다(규칙 문장을 그대로 질문으로 바꾸지 마십시오).\n"
+)
 #: 경계어(op)별로 상황 값을 쓰는 방향 안내 — 모델이 「N일 이내」에 「x일 전」을 쓰는 식의 방향 혼동을 막음
 _APP_DIRECTION = {
     "elapsed": "규칙의 기준점(접수·발생·통보 받은 때 등)으로부터 {x}이 지난 시점의 일로 씁니다 — 예: 「…한 지 {x} 만에 …했다」",
@@ -1285,6 +1438,16 @@ def _key_note(su: SlotUnit) -> str:
             f"법령 이름 「{su.chunk.title}」" + (f" 및 조문 번호 「{art}」" if art else "")
         )
         eg = f"{su.chunk.title}{(' ' + art) if art else ''}에서 …"
+        if su.chunk.annex:  # 판 3.3 — 별표 질문은 이 별표도 이름으로
+            label, atitle = su.chunk.annex
+            parts.append(f"별표 「{label + ' ' if label else ''}{atitle}」")
+            eg = f"{su.chunk.title} {label + ' ' if label else '별표 '}{atitle}에서 …"
+    elif su.chunk.stratum in TOPIC_STRATA:
+        # 판 3.3 — 교재·논문·매뉴얼: 이 문장이 속한 절·문서의 주제 이름(조각 안 머리글·앞 조각의 마지막 머리글·문서 제목)을 질문에 밝히게
+        names = [n for n in topic_names(su.chunk, su.slot.sent_start) if K.topic_keywords(n)]
+        if names:
+            parts.append("주제 이름 " + " 또는 ".join(f"「{n}」" for n in names[:2]) + " 중 하나")
+            eg = f"{names[0]}에서 …"
     if su.anchor:
         parts.append(f"핵심어 「{su.anchor}」")
         eg = eg or f"{su.anchor}은(는) …"
@@ -1297,6 +1460,13 @@ def _form_note(su: SlotUnit) -> str:
     s = su.slot
     if s.form == "reverse_question":
         return _REVERSE_NOTE[s.kind].format(anchor=su.anchor or "")
+    if s.form == "application" and su.ident:
+        i = su.ident
+        if i["ask"] == "subject":
+            return _IDENT_NOTE_SUBJECT.format(span=su.span, cond=i["cond"], duty=i["duty"])
+        return _IDENT_NOTE_DUTY.format(
+            span=su.span, cond=i["cond"], subject=i["subject"] or "(규칙에 주체가 없음)"
+        )
     if s.form == "application" and su.app:
         a = su.app
         return _APPLICATION_NOTE.format(
@@ -1306,7 +1476,7 @@ def _form_note(su: SlotUnit) -> str:
             x=a["x_text"],
             n=f"{a['n_text']}{a['unit']}",
             direction=application_direction(a),
-        )
+        ) + (_APPLICATION_OR_NOTE if a.get("or_cond") else "")
     return _NOTES.get(s.form, "").format(span=su.span)
 
 
@@ -1314,8 +1484,8 @@ def user_prompt(su: SlotUnit, feedback: str | None) -> str:
     s = su.slot
     tf = s.form == "truefalse"
     bl = (
-        None if su.app else blank_sentence(su)
-    )  # 응용(적용 판단)은 정답이 「예/아니오」라 빈칸 문장 없음
+        None if (su.app or su.ident) else blank_sentence(su)
+    )  # 응용(적용 판단)은 정답이 「예/아니오」, 식별형 응용은 상황이 규칙 문장을 그대로 따라 쓰면 안 되므로 빈칸 문장 없음
     r, n_letters = K.hangul_ratio(su.sentence)
     lang = _LANG_NOTE if r is not None and n_letters >= 6 and r < K.KOREAN_MIN_RATIO else ""
     note = _form_note(su) + _key_note(su) + lang
@@ -1443,7 +1613,9 @@ async def roundtrip(
     ask = {
         "truefalse": "위 진술이 참인지 거짓인지 답하십시오.",
         "list_question": "원문의 항목을 모두 답하십시오.",
-        "application": "상황이 원문 규칙의 기준을 충족하는지 「예」 또는 「아니오」 한 단어로 답하십시오.",
+        "application": "상황이 원문 규칙의 기준을 충족하는지 「예」 또는 「아니오」 한 단어로 답하십시오."
+        if not su.ident
+        else "상황에 비추어 질문이 묻는 주체(또는 조치)를 원문의 규칙 문장에서 찾아 원문 그대로 답하십시오(상황을 옮기지 말고 규칙의 글만).",
         "reverse_question": "원문에서 질문이 묻는 구절(뜻 또는 할 일)을 원문 그대로 답하십시오.",
     }.get(s.form, "질문에 답하십시오.")
     user = prompt_template(PROMPT_RT_ID).format(
@@ -1791,6 +1963,10 @@ def build_cpt_record(
         gen["application"] = dict(
             su.app
         )  # 응용(판 3.2) — 규칙의 기준·코드가 정한 상황 값·예/아니오 라벨
+    elif su.ident:
+        gen["application"] = dict(
+            su.ident
+        )  # 식별형 응용(판 3.3) — 묻는 것(주체|조치)·규칙의 조건절·조치
     if s.form == "truefalse":
         gen["truth"] = bool(s.truth)
         if s.truth is False:

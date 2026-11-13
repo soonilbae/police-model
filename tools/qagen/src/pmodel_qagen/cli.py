@@ -449,6 +449,7 @@ def _run_generate(
     if blk is not None:
         keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
     all_chunks = [U.make_chunk(r, p.strata) for r in rows]
+    U.attach_topics(all_chunks)  # 판 3.3 — 주제 이름 재료(머리글·문서 제목)
     taken = (
         U.take_spread(all_chunks, p.limit, lambda c: c.stratum)
         if p.limit is not None
