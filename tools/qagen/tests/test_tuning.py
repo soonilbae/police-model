@@ -424,11 +424,11 @@ def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
 @pytest.mark.parametrize(
     "name,version",
     [
-        ("qg-base", 2),
+        ("qg-base", 3),
         ("qg-form-span-question", 2),
-        ("qg-form-truefalse", 2),
-        ("qj-base", 5),
-        ("qj-form-truefalse", 3),
+        ("qg-form-truefalse", 3),
+        ("qj-base", 6),
+        ("qj-form-truefalse", 4),
     ],
 )
 def test_skill_versions_bumped_and_consistent_with_checks(name, version):

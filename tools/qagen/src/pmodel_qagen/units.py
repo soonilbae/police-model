@@ -855,10 +855,15 @@ def text_checks(
             elif not any(K.norm1(n) in K.norm1(text) for n in names):
                 fail("qg.self_contained", f"법령 이름({names[0]!r})이 질문에 없음")
         if ch["qg.self_contained"] != "fail":
+            aw = K.article_without_law(
+                text, _titled(su, ctx)
+            )  # 판 2.6 — 「법 제78조」「조례 제29조」「제8조의2 제1항」: 법령 이름 없는 조항 번호(이 조각의 법령 이름이 글에 있으면 풀린 것)
             dx = K.unresolved_deixis(
                 text
             )  # 판 2.5 — 동법·이러한·위 ~·이 사건·제3항에 따라(법령 이름 없이) …
-            if dx:
+            if aw:
+                fail("qg.self_contained", f"법령 이름 없는 조항 번호 {aw!r}")
+            elif dx:
                 fail("qg.self_contained", f"풀리지 않은 지시어 {dx}")
     if ctx.rules.forbid_metadata_questions:
         ch["qg.no_metadata_question"] = "pass"
@@ -1068,11 +1073,32 @@ def blank_sentence(su: SlotUnit) -> str | None:
     return t[s.sent_start : s.start] + BLANK_MARK + t[s.end : s.sent_end]
 
 
+_ARTICLE_NOTE = (
+    "\n정답 문장의 조항 번호 「{ref}」 에는 법령 이름이 없습니다 — 질문·진술에 이 번호를 쓰려면 **법령 이름을 함께** 써야 합니다(예: 「○○법 제N조」){names}. "
+    "조각 글에서 이름을 찾을 수 없으면 조항 번호를 쓰지 말고 그 조항이 말하는 내용을 풀어 쓰십시오(이름 없는 「법 제N조」·「조례 제N조」는 탈락합니다).\n"
+)
+
+
+def _article_note(su: SlotUnit) -> str:
+    """정답 문장에 법령 이름 없는 조항 번호가 있으면 법령 이름을 함께 쓰라는 안내(판 2.6). 조각 글에 나온 법령 이름이 있으면 목록으로 보여 줌. 법령 갈래는 `출처:` 줄이 이름을 줌."""
+    ref = K.article_without_law(su.sentence, _titled(su, None))  # type: ignore[arg-type]
+    if not ref:
+        return ""
+    names = K.law_names_in(su.chunk.text)
+    return _ARTICLE_NOTE.format(
+        ref=ref,
+        names=(" — 이 조각 글에 나온 법령 이름: " + ", ".join(f"「{n}」" for n in names))
+        if names
+        else "",
+    )
+
+
 def user_prompt(su: SlotUnit, feedback: str | None) -> str:
     s = su.slot
     tf = s.form == "truefalse"
     bl = blank_sentence(su)
     note = _NOTES.get(s.form, "").format(span=su.span)
+    art = _article_note(su)
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=su.id,
         form=s.form,
@@ -1083,7 +1109,7 @@ def user_prompt(su: SlotUnit, feedback: str | None) -> str:
         span=su.span,
         sentence=su.sentence,
         blank=(f"<빈칸 문장>{bl}</빈칸 문장>\n" if bl else ""),
-        note=(_BLANK_NOTE.format(span=su.span) if bl else "") + note,
+        note=(_BLANK_NOTE.format(span=su.span) if bl else "") + note + art,
         out_kind="참인 진술 한 문장" if tf else "질문 한 문장",
         out_key="statement" if tf else "question",
     )
