@@ -44,6 +44,7 @@ USED = {
         "agent_max_model_calls",
         "judge_max_model_calls",
         "judge_max_tokens",
+        "c2_retry",
         "self_check_tool",
         "http_retries",
         "abort_after_consecutive_failures",
@@ -74,6 +75,10 @@ USED = {
 def params_for(p: RephraseParams, command: str, engine: str) -> dict[str, Any]:
     full = p.model_dump(mode="json")
     d = {k: full[k] for k in USED[command] if full.get(k) is not None}
+    if not d.get(
+        "c2_retry"
+    ):  # 판 2.9 — 꺼 두면(기본) 키를 지워 옛 params_hash(= 파생 열쇠)를 그대로 둠
+        d.pop("c2_retry", None)
     # 판 2.5 의 새 모델 항목 칸(request_fields·reasoning_channel)은 값이 없으면 지워 옛 params_hash(= 파생 열쇠)를 그대로 둠
     for ent in [d.get("model"), *(d.get("paired_model_specs") or {}).values()]:
         for k in ("request_fields", "reasoning_channel"):
@@ -109,6 +114,30 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
         except md.PackageNotFoundError:
             out[name] = "?"
     return out
+
+
+def _c2_retry_measure(outcomes: list[G.UnitOutcome]) -> dict[str, Any]:
+    """판 2.9 `rephrase.c2_retry` — 2차 판정 탈락으로 다시 생성한 단위의 회복. 장부(단위 줄)에서 셈: 첫 시도 줄에 `c2`(그때의 판정)가 있고 둘째 시도가 있는 단위.
+    n = 그런 단위, c1_pass = 재시도 글이 C1 을 통과, recovered = 끝내 generated(새 판정 통과), by_trigger = 재시도를 일으킨 단계(c1|c2)별 단위 수."""
+    retried = [o for o in outcomes if len(o.attempts) == 2 and "c2" in o.attempts[0]]
+    c1_pass = [
+        o
+        for o in retried
+        if "transport" not in o.attempts[1] and not o.attempts[1].get("c1_failed")
+    ]
+    recovered = [o for o in retried if o.status == "generated"]
+    trig: Counter[str] = Counter(
+        o.attempts[1]["retry_trigger"]
+        for o in outcomes
+        if len(o.attempts) == 2 and o.attempts[1].get("retry_trigger")
+    )
+    return {
+        "n": len(retried),
+        "c1_pass": len(c1_pass),
+        "recovered": len(recovered),
+        "rate": G.pct(len(recovered), len(retried)),
+        "by_trigger": {"c1": trig.get("c1", 0), "c2": trig.get("c2", 0)},
+    }
 
 
 def _fluency_measure(outcomes: list[G.UnitOutcome]) -> dict[str, Any] | None:
@@ -383,7 +412,7 @@ def _units_json(
             "judge_max_model_calls": p.judge_max_model_calls,
             **({"judge_max_tokens": p.judge_max_tokens} if p.judge_max_tokens is not None else {}),
             "self_check_tool": p.self_check_tool,
-            "retry": "c1_once",
+            "retry": "c1_once+c2_once" if p.c2_retry else "c1_once",
         },
         "skills": [s.descriptor() for _n, s in sorted(skills_used.items())],
         "judge_skills": [s.descriptor() for _n, s in sorted(jskills_used.items())],
@@ -715,6 +744,7 @@ def _run_generate(
                     c["run"] += 1
                     c["failed"] += st == "fail"
     m["rephrase.checks"] = dict(sorted(chk.items()))
+    m["rephrase.c2_retry"] = _c2_retry_measure(outcomes) if p.c2_retry else None
     m["rephrase.fluency"] = _fluency_measure(outcomes)
     ev_fail = sum(
         1

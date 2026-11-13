@@ -57,7 +57,7 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `c1.think_leak` | 생각 샘(생성 공통 §G5.3 — 판 2.5: 추론을 따로 칸에 내는 모델은 그 칸을 샘으로 세지 않고 추론 토큰을 빼 재며, 도구 호출의 이름·인수를 보인 글자로 셈) |
 | `c1.truncated` | `finish_reason = length` |
 | `c1.call_limit` | 생성 칸 모델 호출 상한 도달 |
-| `rp.numbers` | 숫자·날짜·기간 값 다중집합이 같음(`numnorm-1` — 생성 공통 §G7.2) |
+| `rp.numbers` | 숫자·날짜·기간 값 다중집합이 같음(`numnorm-1` — 생성 공통 §G7.2). **판 2.9(`fc-8`)**: 법령·행정규칙 `quoted_explain` 은 원문에 있는 값이 인용+풀이로 원문보다 더 자주 나오는 것을 허용(원문에 없는 값·빠진 값은 그대로 탈락, `rp.conditions` 의 「both」 갈래도 원문의 2배까지), 날짜·개정 이력 주석·목록 번호 탐지기 오탐 고침 |
 | `rp.boundary_pairs` | 「수치 + 경계어」 짝 보존(`synth.legal_boundary_terms`) |
 | `rp.modality` · `rp.polarity` · `rp.proviso` | 양태·극성·단서 대응 |
 | `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
@@ -69,7 +69,7 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `rp.broken_chars` | **판 2.7** 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만 — 「싞」 류)·대체 문자·제어 문자·낱자모가 출력에 생기면 탈락(항상 켬) |
 | `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
 
-C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재시도 없음):
+C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재시도 없음 — **판 2.9 선택 `c2_retry`**: 켜면 판정 탈락(`fail`)도 단위가 재시도를 안 썼을 때 한 번 되돌림, 단위당 생성 ≤ 2. 프롬프트 `rj-6` 는 사용자 메시지에 `문체:` 줄을 넣고 skill `rj-base` 7 의 「문체별 허용」이 `nothing_added`·`no_added_structure` 의 허용 범위를 문체별로 정함):
 
 | 검사 id | 뜻 |
 |---|---|
@@ -98,6 +98,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `harness` | enum `agent`·`single_call` | config `synth.generation.harness` | 생성 칸 꼴(판정 칸은 언제나 에이전트) |
 | `agent_max_model_calls` · `judge_max_model_calls` | int 1~10 \| null | config `synth.generation.*` | Q2-162 — null 이면 precheck `params.decided` 거부 |
 | `judge_max_tokens` | int 256~32768 \| null | (배선 없음 — 사람이 필요할 때만 config 에 연결) | 2차 판정·망침 표본 칸(C2)의 요청 `max_tokens` — null 이면 계약 상수 2048(정체성·열쇠 옛 바이트 그대로), 값을 주면 요청·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사 그대로) |
+| `c2_retry` | bool(기본 false) | config `synth.generation.c2_retry`(**판 2.9 — 배선은 조율자**) | 2차 판정 탈락(`fail`, 해석 실패·인용 없음 제외)을 점검 항목·이유·근거 인용의 쉬운 말 피드백으로 단위당 한 번 다시 생성(C1 재시도를 이미 썼으면 안 함, 재시도 글은 C1 과 새 판정을 거침). false 면 정체성·열쇠·장부가 옛 바이트 그대로. 둘째 시도 줄 `retry_trigger`(c1\|c2), 첫 시도 줄 `c2`, measure `rephrase.c2_retry` |
 | `self_check_tool` | bool \| null | config `synth.generation.self_check_tool` | Q2-162 |
 | `http_retries` · `abort_after_consecutive_failures` | int | config `synth.generation.*` | 생성 공통 §G5.4 |
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
@@ -329,7 +330,7 @@ network = false            # engine = fake
 | RP-01 | 결정적 검사 다섯(숫자·경계어 짝·양태·극성·단서)이 fixture 쌍에서 기대대로 | 각 검사를 끈 대역 → 망친 변종이 남아 `rp.recheck` 가 잡음 |
 | RP-02 | 법령: `quoted_explain` 이 조문 문장을 바꾸면 `rp.law_verbatim` 실패, 쉬운 말은 법령에 배정 안 됨 | 공백만 다른 인용은 통과 |
 | RP-03 | **생략**: 조각 셋 중 하나가 전송 실패(fake 손잡이) → 실행 completed, 그 조각 `gen_failed{transport}`, 나머지 변종은 산출에 있음, 장부 보존식 | 실패 조각 하나로 실행 전체를 실패시키는 대역 |
-| RP-04 | 상태 기계(생성 공통 GN-06)를 rephrase 단위로 — 거절 → 재시도 1회 → 통과 → C2; C2 탈락 → 재시도 없음 | 판 1 처럼 「검사 탈락은 재시도 없음」 대역 → 재시도 0 이라 잡힘 |
+| RP-04 | 상태 기계(생성 공통 GN-06)를 rephrase 단위로 — 거절 → 재시도 1회 → 통과 → C2; C2 탈락 → 재시도 없음(**판 2.9**: `c2_retry` 를 켜면 판정 탈락 → 되돌림 1회 → 새 판정, 둘째 판정 탈락은 끝·셋째 생성 없음 — `test_pass_rate_gen.py`·`test_pass_rate_pure.py`) | 판 1 처럼 「검사 탈락은 재시도 없음」 대역 → 재시도 0 이라 잡힘 |
 | RP-05 | 보존 단위 → `skipped(held_out)`, `held_out_overlap_total = 0`; 차단목록 열쇠와 같은 변종 → `rp.eval_match` | 보존 단위 대조를 끈 대역 → `gen.no_held_out` 실패 |
 | RP-06 | 물음 이끔 문체 → `param_value_not_implemented` | — |
 | RP-07 | 판정 에이전트 구조 출력이 pass 여도 인용이 원문에 없으면 탈락 · 이유 코드가 닫힌 목록 밖이면 `c2.parse` | 인용 재대조를 끈 대역 |
@@ -370,3 +371,8 @@ network = false            # engine = fake
 ## 판 2.7 회차 메모(2026-11-13 — 판정 보강: 얼버무림·법령 용어·구조 덧붙임·깨진 글자, tool-builder)
 
 변경: 공용 `factcheck.py`(`fc-6` → `fc-7`)·`gencore.py`(`RJ_CHECKLIST_V2` 추가, 버전 상수 그대로) 사본 갱신 · C1 `rp.hedges`·`rp.legal_terms`(fact_checks 로 켬)·`rp.structure_added`·`rp.broken_chars`(항상 켬 — 구조 요약 문체는 structure_added 건너뜀) · 파라미터 `fact_checks` 에 `hedges`·`legal_terms` · 판정 프롬프트 `rj-5`·skill `rj-base` 6(점검 목록 열세 항목) · 되돌림 피드백(`explain_failure`)에 네 검사의 쉬운 말 설명. 설계 정본·문턱·실측은 생성 공통 §G16 「판 2.7」 문단과 `tools/rephrase/README.md` 2.7 절. **필요한 배선(조율자)**: config `rephrase.fact_checks` 에 `hedges`·`legal_terms` 추가(리플레이에서 감사 일치 통과분 오탐 0 — 감사3·4). **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, 생성 프롬프트(`rp-3`)·보존 목록 변경(되돌림 피드백으로만 안내 — 필요하면 다음 판 후보).
+
+## 판 2.9 회차 메모(2026-11-13 — 다르게쓰기 통과율 개선, tool-builder)
+
+변경: 공용 `factcheck.py`(`fc-7` → `fc-8`)·`gencore.py`(`run_state_machine(c2_feedback=…)`·`c2_dict`·`FakeEngine` 의 판정 attempt 대역) 사본 갱신(qagen 시험 통과) · 파라미터 `c2_retry`(기본 false) · 프롬프트 `rp-4`·`rj-6`(판정에 `문체:` 줄) · skill `rj-base` 7(문체별 허용)·`rj-law-verbatim` 2(인용 뒤 풀이의 허용 범위)·`rp-law-quoted-explain` 4(기계 틀을 버리고 인용 뒤에 이어 쓴 풀이)·`rp-base` 5(보존 목록 값 빠짐없이·개수 세지 않기)·`rp-style-structured-summary` 3 · 보존 목록 더하기(`preservation_extras`) · 판정 탈락 피드백(`units.c2_feedback_of`) · measure `rephrase.c2_retry` · postcheck 가 C2 재시도 줄(첫 시도 줄 `c2`, `retry_trigger`)과 그 호출 열쇠를 읽음. 설계 정본·실측(숫자 탈락 분류, 오프라인 재생)·효과 추정은 생성 공통 「판 2.9」 문단. **필요한 배선(조율자)**: config `synth.generation.c2_retry: true`(→ recipe rephrase 단계 params `c2_retry`) — 새 파일럿 뒤 독립 blind 감사로 판정 통과분 결함률(8%)이 오르지 않았는지 확인. **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, `TABLE_HEAVY_SHARE` 조정(숫자 탈락 중 표 위주는 4% 뿐이라 근거 없음).
+

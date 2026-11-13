@@ -96,10 +96,10 @@ def test_c1_summary_names_failed_checks():
 
 def test_judge_prompt_carries_c1_summary_placeholder_and_versions():
     tpl = U.prompt_template(U.PROMPT_JUDGE_ID)
-    assert U.PROMPT_JUDGE_ID == "rj-5" and "{c1_summary}" in tpl and "verify_quote" in tpl
+    assert U.PROMPT_JUDGE_ID == "rj-6" and "{c1_summary}" in tpl and "verify_quote" in tpl
     assert "checklist" in tpl, "판 2.5 — 점검 목록을 답에 담게 함"
     body = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert body.version == 6 and "get_c1_results" not in body.body
+    assert body.version == 7 and "get_c1_results" not in body.body
     assert "한 번만" in body.body and "quotes" in body.body
     assert G.load_skill(U.SKILLS_DIR, "rp-src-manual").version == 3
     assert G.load_skill(U.SKILLS_DIR, "rp-src-kci").version == 3
