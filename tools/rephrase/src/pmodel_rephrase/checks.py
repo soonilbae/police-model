@@ -702,8 +702,10 @@ def post_units(
             f.append(_f("units.fields", f"{ln.get('id')}: 키·status 가 어긋남"))
             continue
         f += _state_machine_problems(ln)
-        cks = [k for a in ln["attempts"] for k in a.get("call_keys", [])] + list(
-            (ln.get("c2") or {}).get("call_keys", [])
+        cks = (
+            [k for a in ln["attempts"] for k in a.get("call_keys", [])]
+            + [k for a in ln["attempts"] for k in (a.get("c2") or {}).get("call_keys", [])]
+            + list((ln.get("c2") or {}).get("call_keys", []))
         )
         for k in cks:
             if k not in keys:
@@ -792,8 +794,26 @@ def _state_machine_problems(ln: dict[str, Any]) -> list[F.Finding]:
         return f
     if not 1 <= len(at) <= 2:
         return [_f("units.fields", f"{uid}: 시도 수 {len(at)}")]
-    if len(at) == 2 and not at[0].get("c1_failed"):
+    # 판 2.9 — 재시도는 C1 탈락 때문(retry_trigger c1·옛 줄은 칸 없음)이거나 2차 판정 탈락 때문(retry_trigger c2 — 첫 시도 줄에 그때의 판정 `c2`(탈락)가 남음)
+    c2_retried = len(at) == 2 and at[1].get("retry_trigger") == "c2"
+    if c2_retried:
+        first = at[0].get("c2") or {}
+        if at[0].get("c1_failed") or first.get("outcome") != "fail":
+            f.append(
+                _f(
+                    "units.fields",
+                    f"{uid}: 판정 탈락으로 재시도했다는데 첫 시도가 C1 탈락이거나 첫 판정이 fail 이 아님",
+                )
+            )
+    elif len(at) == 2 and not at[0].get("c1_failed"):
         f.append(_f("units.fields", f"{uid}: 첫 시도가 C1 을 통과했는데 재시도가 있음"))
+    if any("c2" in a for a in at[1:]) or (not c2_retried and "c2" in at[0]):
+        f.append(
+            _f(
+                "units.fields",
+                f"{uid}: 시도 줄의 c2 는 판정 탈락 재시도의 첫 시도 줄에만 있어야 함",
+            )
+        )
     if st == "gen_failed":
         return f
     last = at[-1]

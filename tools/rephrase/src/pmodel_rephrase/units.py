@@ -26,7 +26,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-3", "rj-5"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-4", "rj-6"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -606,6 +606,116 @@ def feedback_of(
     return "\n".join(lines) + "\n"
 
 
+# ───────────────────────────── 판정 탈락 되돌림(판 2.9) ─────────────────────────────
+
+#: 점검 항목 → 쉬운 말 이름(피드백 줄머리)
+ITEM_LABEL = {
+    "facts_kept": "원문의 문장·항목이 모두 있음",
+    "conditions": "조건·요건 구절 보존",
+    "list_items": "목록·표 항목 수 보존",
+    "modality": "의무·허용·금지·간주의 세기",
+    "hedges_kept": "정도어·완곡 표현 보존",
+    "negation": "부정·긍정",
+    "proviso": "「다만」 단서·예외",
+    "numbers": "숫자·날짜·경계어",
+    "legal_terms_kept": "법령 문언·법률 용어·인용 글자",
+    "nothing_added": "원문에 없는 내용을 더하지 않음",
+    "no_added_structure": "원문에 없는 구조 표지를 더하지 않음",
+    "natural_korean": "자연스러운 한국어",
+    "no_format_artifacts": "형식 찌꺼기 없음",
+}
+#: 점검 항목 → 고칠 방향(문체와 무관한 것)
+ITEM_FIX = {
+    "facts_kept": "원문의 문장·항목이 초안에서 빠졌습니다 — 빠진 문장·항목(제목·저자·각주 설명 포함)을 모두 다시 넣으십시오",
+    "conditions": "원문의 조건·요건 구절이 빠지거나 바뀌었습니다(조건이 단정으로 바뀜·걸린 대상이 달라짐·「하고/하거나」 접속이 바뀜 포함) — 같은 대상에 같은 조건이 걸리게 원문 표현에 가깝게 되돌리십시오",
+    "list_items": "목록·표의 항목(줄) 수나 내용이 원문과 다릅니다 — 항목을 합치거나 빼거나 새로 만들지 말고 원문과 같은 수로 두십시오",
+    "modality": "의무·허용·금지·간주의 세기가 바뀌었습니다 — 원문의 「하여야 한다/할 수 있다/아니 된다/본다」 세기를 그대로 두십시오",
+    "hedges_kept": "정도어·완곡 표현(다소·일부·대체로·「~것으로 알려져 있다」·「~경우가 많다」 …)이 빠져 단정이 되었거나 새로 생겼습니다 — 원문과 같은 자리·같은 세기로 두십시오",
+    "negation": "부정과 긍정이 뒤바뀐 곳이 있습니다 — 원문의 부정·긍정을 그대로 두십시오",
+    "proviso": "「다만」 단서·예외·제외가 빠졌거나 원문에 없는 단서가 생겼습니다 — 원문의 단서만 그대로 두십시오",
+    "numbers": "숫자·날짜·기간·횟수·조문 번호나 경계어(이상·이하·초과·미만·이내)가 원문과 다릅니다 — 값은 원문 그대로 두십시오",
+    "legal_terms_kept": "법령 문언·법률 용어·정의된 용어·따옴표 인용의 글자가 다른 말로 바뀌었습니다 — 원문의 낱말 그대로 되돌리십시오",
+    "natural_korean": "한국어가 어색합니다(비문·번역투·어체 혼용·되풀이·오타) — 해당 문장만 자연스럽게 고치십시오",
+    "no_format_artifacts": "글자 그대로의 「\\n」·꼬리표·라벨 같은 형식 찌꺼기가 있습니다 — 모두 걷어 내십시오",
+}
+#: 점검 항목 중 문체에 따라 고칠 방향이 달라지는 둘 — 문체 → 문안(없으면 `"*"`)
+ITEM_FIX_BY_STYLE = {
+    "nothing_added": {
+        "*": "원문에 없는 결론·평가·추측·제목·머리말·풀이·사실이 더해졌습니다 — 원문에 없는 문장을 모두 빼고 원문 내용만 풀어 쓰십시오",
+        "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 길면 한 문장으로 줄이십시오",
+        "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔습니다 — 소제목은 원문이 다루는 내용에 이름을 붙이는 데에만 쓰고 항목은 원문 문장의 내용만 옮기십시오",
+    },
+    "no_added_structure": {
+        "*": "원문에 없는 소제목·글머리표·번호 목록이 생겼습니다 — 원문의 줄글은 줄글로 두고 원문에 있던 제목·목록 표지만 그대로 두십시오",
+        "quoted_explain": "원문에 없는 소제목·글머리표·번호가 생겼습니다 — 조문 인용과 풀이는 원문의 제목·번호·목록 구조를 그대로 따라가고 줄만 나누십시오",
+        "structured_summary": "원문에 없는 번호 목록(「1)」·「a.」)이 있거나 소제목·항목이 원문에 없는 내용을 담고 있습니다 — 글머리표(-)와 짧은 소제목은 쓰되 원문 내용의 이름·줄 나눔으로만 쓰고 번호를 새로 매기지 마십시오",
+    },
+}
+#: 점검 목록이 없거나 모두 true 인데 fail 인 판정(이유 코드만 있음)의 쉬운 말
+REASON_FIX = {
+    "meaning_changed": "뜻이 바뀐 곳이 있습니다",
+    "fact_added": "원문에 없는 사실이 더해졌습니다",
+    "fact_dropped": "원문의 사실이 빠졌습니다",
+    "condition_changed": "요건·예외·단서·조건·숫자·세기가 바뀌었습니다",
+    "scope_changed": "범위·대상이 바뀌었습니다",
+    "law_text_altered": "법령 인용 글자가 바뀌었습니다",
+    "unsupported_claim": "원문에 근거가 없는 주장이 있습니다",
+    "unnatural_korean": "한국어가 어색합니다",
+    "other": "점검 항목 가운데 어긋난 것이 있습니다",
+}
+C2_FB_QUOTES = 5  #: 피드백에 보이는 검수 인용 수
+C2_FB_QUOTE_CHARS = 90  #: 인용 한 개의 최대 글자
+C2_FB_MAX_CHARS = 2400  #: 지난 초안을 뺀 피드백의 최대 글자
+
+
+def c2_failed_items(jo: G.JudgeOutcome) -> list[str]:
+    """판정이 ok = false 로 낸 점검 항목(점검 목록 순서) — 점검 목록이 없는 판정이면 빈 목록."""
+    return [c["item"] for c in (jo.result.checklist or []) if not c.get("ok")]
+
+
+def c2_feedback_of(unit: Unit, jo: G.JudgeOutcome, text: str) -> str | None:
+    """판 2.9 — 2차 판정 탈락(`verdict = fail`)을 쉬운 한국어 피드백으로: 어긋난 점검 항목·이유 코드마다 고칠 방향, 판정이 근거로 든 원문 문장(위치 포함), 지난 초안과
+    「지적된 곳만 고쳐」 안내. 판정 쪽 문제(해석 실패·인용 없음·호출 상한)이거나 내용이 없으면 None(상태 기계가 `outcome == "fail"` 일 때만 부름 — 방어로 한 번 더 거름).
+    판정의 이전 의견은 재시도 글의 새 판정에 넘기지 않음(여기서는 생성 쪽 피드백만 만듦)."""
+    r = jo.result
+    if r.outcome != "fail" or not text.strip():
+        return None
+    lines = ["[재시도 피드백]", "지난 시도의 초안을 검수자가 다음 이유로 탈락시켰습니다."]
+    items = c2_failed_items(jo)
+    for it in items:
+        by_style = ITEM_FIX_BY_STYLE.get(it)
+        fix = (by_style.get(unit.style) or by_style["*"]) if by_style else ITEM_FIX.get(it, "")
+        if fix:
+            lines.append(f"- [{ITEM_LABEL.get(it, it)}] {fix}")
+    if not items:  # 점검 목록이 없는 판정 — 이유 코드로
+        lines += [f"- {REASON_FIX[x]}" for x in r.reasons if x in REASON_FIX]
+    if len(lines) <= 2:
+        return None
+    found = [q for q in r.quotes if q.get("found") and str(q.get("quote") or "").strip()]
+    if found:
+        total = max(1, len(G.norm_cmp(unit.text)))
+        lines.append(
+            "검수자가 판정의 근거로 든 원문 문장입니다 — 이 문장과 그 둘레가 초안에 같은 뜻으로 있는지 먼저 확인하십시오:"
+        )
+        for q in found[:C2_FB_QUOTES]:
+            pos = G.verify_quote(q["quote"], unit.text)["start"]
+            where = f"원문 앞에서 약 {round(100 * pos / total)}% 지점 · " if pos is not None else ""
+            qt = " ".join(str(q["quote"]).split())
+            qt = qt if len(qt) <= C2_FB_QUOTE_CHARS else qt[: C2_FB_QUOTE_CHARS - 1] + "…"
+            claim = " ".join(str(q.get("claim") or "").split())[:50]
+            lines.append(f"  · {where}'{qt}'" + (f" (검수 메모: {claim})" if claim else ""))
+    head = "\n".join(lines)
+    if len(head) > C2_FB_MAX_CHARS:
+        head = head[: C2_FB_MAX_CHARS - 1] + "…"
+    return (
+        head
+        + "\n위 지적된 곳만 고쳐 다시 내십시오 — 지적되지 않은 문장은 아래 지난 초안 그대로 두고, 고치면서 새로운 문제(다른 값·조건·단서가 빠지거나 생김)를 만들지 마십시오."
+        + "\n<지난초안>\n"
+        + text
+        + "\n</지난초안>\n"
+    )
+
+
 # ───────────────────────────── 칸 실행 ─────────────────────────────
 
 
@@ -647,6 +757,8 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
     lv = speech_level_of(env.p, unit.audience)
     if lv:  # 프롬프트에 어체 줄이 들어가므로 열쇠에 — 없으면 옛 열쇠 그대로
         base["speech_level"] = lv
+    if env.p.c2_retry:  # 판 2.9 — 판정 탈락 되돌림 재시도를 켠 run 만(꺼 두면 옛 열쇠 그대로)
+        base["c2_retry"] = True
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -657,12 +769,20 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
     return key
 
 
-def checklist_block(text: str, boundary_terms: Sequence[str] | None = None) -> str:
-    """사용자 메시지의 「보존 목록」 — 원문에서 결정적으로 뽑은 값·경계어·조문·양태·단서·부정·표(비면 빈 글). 같은 원문 → 같은 글."""
-    lines = FC.preservation_checklist(text, boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
+def checklist_block(
+    text: str, boundary_terms: Sequence[str] | None = None, *, legal: bool = False
+) -> str:
+    """사용자 메시지의 「보존 목록」 — 원문에서 결정적으로 뽑은 값·경계어·조문·양태·단서·부정·표와(판 2.9) 정도어·완곡 표현·법령 문언·정의어·조건 구절(비면 빈 글).
+    같은 원문 → 같은 글. `legal` = 법령·행정규칙 층(개정 문언 「…로 한다」 도 목록에 올림)."""
+    lines = FC.preservation_checklist(
+        text, boundary_terms or FC.DEFAULT_BOUNDARY_TERMS, extras=True, legal=legal
+    )
     if not lines:
         return ""
-    head = "다르게 쓰더라도 아래는 원문과 같게 남아야 합니다(숫자 표기를 바꾸는 것은 허용, 값은 그대로):"
+    head = (
+        "다르게 쓰더라도 아래는 원문과 같게 남아야 합니다(숫자 표기를 바꾸는 것은 허용, 값은 그대로). "
+        "목록의 값은 하나도 빠짐없이 글에 쓰고, 목록에 없는 개수·값을 새로 세어 쓰지 않습니다:"
+    )
     return "\n<보존 목록>\n" + head + "\n" + "\n".join(lines) + "\n</보존 목록>\n"
 
 
@@ -679,7 +799,7 @@ def user_prompt(
         speech_line=f"어체: {SPEECH_LINE[speech_level]}\n" if speech_level else "",
         feedback=(feedback + "\n") if feedback else "",
         source=unit.text,
-        checklist=checklist_block(unit.text, boundary_terms),
+        checklist=checklist_block(unit.text, boundary_terms, legal=getattr(unit, "legal", False)),
     )
 
 
@@ -772,6 +892,7 @@ async def judge_text(
     system = G.compose_system_prompt(skills)
     user = prompt_template(PROMPT_JUDGE_ID).format(
         unit_id=unit.id,
+        style=unit.style,
         source=unit.text,
         candidate=text,
         c1_summary=G.c1_summary_text(c1, FC.CHECK_LABEL),
@@ -833,8 +954,18 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     def feedback(res: G.C1Result, g: G.GenAttempt) -> str:
         return feedback_of(res, g, env=env, unit=unit, text=state.get("text"))
 
+    def c2_feedback(jo: G.JudgeOutcome, text: str) -> str | None:
+        return c2_feedback_of(unit, jo, text)
+
     out = await G.run_state_machine(
-        unit.id, source=unit.text, gen=gen, c1=c1, judge=judge, unit_key=ukey, feedback=feedback
+        unit.id,
+        source=unit.text,
+        gen=gen,
+        c1=c1,
+        judge=judge,
+        unit_key=ukey,
+        feedback=feedback,
+        c2_feedback=c2_feedback if env.p.c2_retry else None,
     )
     if (
         out.c2 is not None and env.paired

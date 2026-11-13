@@ -45,6 +45,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "rephrase.status": "단위 상태 개수 {generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{<이유>: n}} — 단위 = 입력 조각(변종 1)",
         "rephrase.c1_pass_first": "첫 시도 1차(결정적) 검사 통과율(주 지표) {n = 생성이 돈 단위, pass, rate}. n = 0 이면 rate 는 null(재지 않음)",
         "rephrase.retry_recovery": "1차 탈락 가운데 재시도로 1차를 통과한 몫 {n = 첫 시도 탈락 단위, recovered, rate}",
+        "rephrase.c2_retry": "판 2.9 판정 탈락 되돌림 재시도(c2_retry) {n = 재시도한 단위(첫 시도가 C1 을 통과했으나 2차 판정 탈락 → 다시 생성), c1_pass = 재시도 글이 C1 을 통과한 수, recovered = 끝내 generated(새 판정 통과), rate = recovered ÷ n, by_trigger{c1, c2} = 두 번째 시도를 일으킨 단계별 단위 수} — c2_retry = false 면 null(재지 않음)",
         "rephrase.c2_pass": "2차 판정(같은 모델 판정 에이전트)에 들어간 단위 가운데 통과 몫(보조 — 자기 판정) {n, pass, rate}",
         "rephrase.accept_rate": "생성이 돈 단위 가운데 generated 몫 {n, generated, rate}",
         "rephrase.reasons": "탈락 이유 분포 {c1{<검사 id>: 시도 수}, c2{verdict_no, quote_missing(인용 없음 포함), parse, judge_incomplete}, gen_failed{transport, http_4xx}}",

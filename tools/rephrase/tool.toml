@@ -144,6 +144,7 @@ agent_max_model_calls = { type = "int", required = false, nullable = true, minim
 judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
 judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
 self_check_tool = { type = "bool", required = false, nullable = true, doc = "생성 에이전트에 결정적 검사기 도구 check_draft 를 줄지(Q2-162 — null 이면 거부)" }
+c2_retry = { type = "bool", default = false, doc = "판 2.9 — 2차 판정이 「판정 탈락」(해석 실패·인용 없음 제외)을 내고 그 단위가 아직 재시도를 안 썼으면, 판정이 어긋났다고 한 점검 항목·이유·근거 인용을 쉬운 말 피드백으로 한 번 다시 생성(단위당 생성 합쳐 2번 이하, 재시도 글은 C1 과 새 판정을 거침). false(기본)면 정체성·열쇠·장부가 옛 바이트 그대로" }
 http_retries = { type = "int", minimum = 0, default = 3, doc = "전송 오류에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초 — attempt 로 세지 않음)" }
 abort_after_consecutive_failures = { type = "int", minimum = 1, default = 20, doc = "연속 전송 실패가 이만큼이면 run 을 멈춤(endpoint_unavailable)" }
 judge_probes = { type = "int", minimum = 0, default = 64, doc = "판정 감도를 재는 망친 표본 수(0 이면 안 잼 — measure judge_probe 는 null)" }
@@ -171,6 +172,7 @@ names = [
   "rephrase.status",                   # 단위 상태 개수 {generated, check_failed{c1, c2}, gen_failed{transport, http_4xx}, skipped{<이유>: n}} — 단위 = 입력 조각(변종 1)
   "rephrase.c1_pass_first",            # 첫 시도 1차(결정적) 검사 통과율(주 지표) {n = 생성이 돈 단위, pass, rate}. n = 0 이면 rate 는 null(재지 않음)
   "rephrase.retry_recovery",           # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n = 첫 시도 탈락 단위, recovered, rate}
+  "rephrase.c2_retry",                 # 판 2.9 판정 탈락 되돌림 재시도(c2_retry) {n = 재시도한 단위(첫 시도가 C1 을 통과했으나 2차 판정 탈락 → 다시 생성), c1_pass = 재시도 글이 C1 을 통과한 수, recovered = 끝내 generated(새 판정 통과), rate = recovered ÷ n, by_trigger{c1, c2} = 두 번째 시도를 일으킨 단계별 단위 수} — c2_retry = false 면 null(재지 않음)
   "rephrase.c2_pass",                  # 2차 판정(같은 모델 판정 에이전트)에 들어간 단위 가운데 통과 몫(보조 — 자기 판정) {n, pass, rate}
   "rephrase.accept_rate",              # 생성이 돈 단위 가운데 generated 몫 {n, generated, rate}
   "rephrase.reasons",                  # 탈락 이유 분포 {c1{<검사 id>: 시도 수}, c2{verdict_no, quote_missing(인용 없음 포함), parse, judge_incomplete}, gen_failed{transport, http_4xx}}

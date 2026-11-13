@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-7"
+CHECKER_VERSION = "fc-8"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -77,7 +77,10 @@ _MAGS = r"[천백십만억]+"
 _AMOUNT = re.compile(
     rf"(?P<grp>{_NUM}(?:\s?{_MAGS}(?:\s?{_NUM}\s?(?:{_MAGS})?)*)?)\s?(?P<unit>{_UNIT_ALT})?"
 )
-_DATE = re.compile(r"(?<!\d)(\d{4})\s*[.\-년]\s*(\d{1,2})\s*[.\-월]\s*(\d{1,2})\s*일?(?!\d)")
+# fc-8: 날짜 사이의 「?」(원천 변환에서 공백이 물음표로 온 「2016.?8.?17.」)도 공백으로, 뒤에 % 가 붙으면(「2005년 9.8%」) 날짜가 아니라 소수 비율
+_DATE = re.compile(
+    r"(?<!\d)(\d{4})[\s?]*[.\-년][\s?]*(\d{1,2})[\s?]*[.\-월][\s?]*(\d{1,2})[\s?]*일?(?![\d%])"
+)
 _YEARMONTH = re.compile(r"(?<!\d)(\d{4})\s*년\s*(\d{1,2})\s*월(?!\s*\d)")
 _FRACTION = re.compile(rf"(?P<n>{_NUM})\s*분의\s*(?P<m>{_NUM})")
 _RANGE = re.compile(rf"(?P<a>{_NUM})\s*[~∼-]\s*(?P<b>{_NUM})\s?(?P<u>{_UNIT_ALT})")
@@ -92,14 +95,21 @@ _LIST_HEAD = re.compile(r"^[ \t]*(?:\d{1,3}[.)]|[①-⑳㉑-㉟]|[가-하][.)])\
 # numnorm-2: 구조 번호(항·호·목, 동그라미 수, 글 안에 붙은 목록 번호)는 값이 아님 — 출력에 원문에 없는 번호가 새로 생길 때만 실패(check_numbers)
 _CIRCLED = re.compile(r"[①-⑳㉑-㉟]")
 _STRUCT_REF = re.compile(r"(?<![\d.])(?:제\s?)?(\d{1,3})\s?(?:항|호|목)(?!선|목)")
-_INLINE_ENUM = re.compile(r"(?<![\d,])(?<!\d\.)(\d{1,2})[.)](?=\s?[가-힣\"“‘'(「])")
+# fc-8: 뒤에 공백이 여럿이거나 익명 기호(○△)가 오는 「1)○○동」·「4)   초기부터」도 목록 번호
+_INLINE_ENUM = re.compile(r"(?<![\d,])(?<!\d\.)(\d{1,2})[.)](?=\s{0,3}[가-힣\"“‘'(「○◎●△▲◇◆□■※])")
+# fc-8: 판시사항 번호 「[1] 텔레비전방송」 — 줄머리·공백 둘 이상·문장 끝 뒤에서 한글이 이어질 때만 번호(논문의 인용 번호 「Version 2.7 [8] 또는」 은 값으로 둠)
+_BRACKET_ENUM = re.compile(r"(?:^[ \t]*|(?<=\s\s)|(?<=[.다]\s))\[(\d{1,2})\](?=\s*[가-힣])", re.M)
 # 370조각 파일럿(2026-11-12)에서 값으로 잘못 센 구조 번호: 절 번호 「2.3.1.」, 「제3장」·「(1단계」, 각주 표지 「판례38)」
 _SECTION_NUM = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,2}(?:\.\d{1,2}){1,3})\.(?!\d)")
 # 별표·별지 번호, 괄호 목록 번호 「(5)」, 개정 이력 주석 「<2010. 5. 4. 개정>」(주석 전체가 값 비교 밖)
 _ANNEX = re.compile(r"(?:별표|별지|서식)\s?(?:제\s?)?(\d{1,3})")
 _PAREN_ENUM = re.compile(r"\((\d{1,2})\)")
 _REVISION = re.compile(
-    r"<[^<>\n]{0,40}(?:개정|신설|삭제|삭 제|본조신설|전문개정|제목개정)[^<>\n]{0,20}>"
+    r"<[^<>\n]{0,40}(?:개정|신설|삭제|삭 제|본조신설|전문개정|제목개정)[^<>\n]{0,90}>"
+)
+# fc-8: 개정 날짜가 여럿인 주석(「<개정 2012. 10. 22., 2016. 1. 7., 2017. 1. 17.>」)과 대괄호 꼴(「[전문개정 2010. 6. 8.]」·「[제목개정 …]」)도 이력 주석
+_REVISION_BRACKET = re.compile(
+    r"\[(?:전문개정|제목개정|본조신설|전문신설|본조삭제)[^\[\]\n]{0,60}\]"
 )
 _UNIT_STRUCT = re.compile(
     r"(?<![\d.])(?:제\s?)?(\d{1,3})\s?(?:장|절|편|관|단계)(?![가-힣]*[원명년월일])"
@@ -218,10 +228,18 @@ def values(text: str) -> list[Value]:
     for m in _ARTICLE.finditer(t):  # 조문 번호는 값이 아님(no_new_entities 가 따로 봄)
         for i in range(m.start(), m.end()):
             taken[i] = True
-    for m in _REVISION.finditer(t):  # 개정 이력 주석 — 안의 날짜도 값이 아님(날짜보다 먼저)
-        for i in range(m.start(), m.end()):
-            taken[i] = True
+    for rx in (
+        _REVISION,
+        _REVISION_BRACKET,
+    ):  # 개정 이력 주석 — 안의 날짜도 값이 아님(날짜보다 먼저)
+        for m in rx.finditer(t):
+            for i in range(m.start(), m.end()):
+                taken[i] = True
     for m in _DATE.finditer(t):
+        if not (
+            1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31
+        ):  # 「2009년 17.1」 같은 소수는 날짜가 아님
+            continue
         claim(m, f"D:{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}")
     for m in _YEARMONTH.finditer(t):
         claim(m, f"D:{int(m.group(1)):04d}-{int(m.group(2)):02d}")
@@ -294,14 +312,29 @@ def values(text: str) -> list[Value]:
     return out
 
 
+def _circled_spans(text: str) -> list[tuple[int, int, int]]:
+    """동그라미 수(①~⑳·㉑~㉟)의 (시작, 끝, 값) — prep 뒤 글 기준. NFKC 가 맨 숫자(⑪ → 「11」)로 바꾸므로 원문에서 찾되, 동그라미 사이의 글을 따로
+    prep 해 자리를 셈(fc-8 — 전에는 글 전체의 글자 수가 prep 뒤와 같을 때만 찾아 ⑩ 이상이 든 글에서는 동그라미 수를 통째로 못 찾고 값으로 셌다)."""
+    spans: list[tuple[int, int, int]] = []
+    pos = last = 0
+    for m in _CIRCLED.finditer(text):
+        pos += len(prep(text[last : m.start()]))
+        num = nfkc(m.group(0))
+        spans.append((pos, pos + len(num), int(num)))
+        pos += len(num)
+        last = m.end()
+    return spans
+
+
 def _struct_spans(text: str, t: str) -> list[int]:
-    """구조 번호가 차지한 글자 위치 — prep 뒤 글(t) 기준. 동그라미 수는 NFKC 가 맨 숫자로 바꾸므로 원문에서 찾음(글자 수가 같을 때만)."""
+    """구조 번호가 차지한 글자 위치 — prep 뒤 글(t) 기준. 동그라미 수는 NFKC 가 맨 숫자로 바꾸므로 원문에서 찾음(`_circled_spans`)."""
     idx: list[int] = []
-    if len(text) == len(t):
-        idx += [m.start() for m in _CIRCLED.finditer(text)]
+    for a, b, _n in _circled_spans(text):
+        idx += range(a, b)
     for rx in (
         _STRUCT_REF,
         _INLINE_ENUM,
+        _BRACKET_ENUM,
         _SECTION_NUM,
         _UNIT_STRUCT,
         _FOOTNOTE,
@@ -319,11 +352,23 @@ def _struct_spans(text: str, t: str) -> list[int]:
 def struct_numbers(text: str) -> set[int]:
     """구조 번호(항·호·목·동그라미 수·목록 번호)의 수 집합 — 새 번호 검사용."""
     t = prep(text)
-    out: set[int] = set()
-    if len(text) == len(t):
-        out |= {int(nfkc(m.group(0))) for m in _CIRCLED.finditer(text)}
-    for rx in (_STRUCT_REF, _INLINE_ENUM, _UNIT_STRUCT, _FOOTNOTE, _ANNEX, _PAREN_ENUM):
-        out |= {int(m.group(1)) for m in rx.finditer(t)}
+    out: set[int] = {n for _a, _b, n in _circled_spans(text)}
+    # 날짜 안의 수(「2016. 8. 17. 원고」 의 「17.」)는 목록 번호가 아님 — 원천이 날짜 사이를 「?」 로 깨뜨려 날짜로 못 읽힌 쪽과 출력의 정상 날짜가 어긋나지 않게(fc-8)
+    in_date = [False] * len(t)
+    for rx in (_DATE, _YEARMONTH):
+        for dm in rx.finditer(t):
+            for i in range(dm.start(), dm.end()):
+                in_date[i] = True
+    for rx in (
+        _STRUCT_REF,
+        _INLINE_ENUM,
+        _BRACKET_ENUM,
+        _UNIT_STRUCT,
+        _FOOTNOTE,
+        _ANNEX,
+        _PAREN_ENUM,
+    ):
+        out |= {int(m.group(1)) for m in rx.finditer(t) if not in_date[m.start(1)]}
     out |= {int(x) for m in _SECTION_NUM.finditer(t) for x in m.group(1).split(".")}
     out |= {int(x) for x in re.findall(r"^[ \t]*(\d{1,3})[.)]", t, re.M)}
     out |= {int(m.group(1) or m.group(2)) for m in _HEAD_NUM.finditer(t)}
@@ -378,10 +423,19 @@ class CheckResult:
         return self.status == "fail"
 
 
-def check_numbers(src: str, out: str) -> CheckResult:
+def repeat_tolerant_added(a: Counter[str], added: dict[str, int]) -> dict[str, int]:
+    """인용 + 풀이 꼴(법령 quoted_explain)에서 같은 값이 원문보다 더 자주 나오는 것(인용 안 한 번 + 풀이 안 한 번)은 새 값이 아님 — 원문에 그 값이 한 번이라도
+    있으면 초과분을 지우고, 원문에 없는 값만 남김(fc-8)."""
+    return {k: n for k, n in added.items() if a.get(k, 0) == 0}
+
+
+def check_numbers(src: str, out: str, *, allow_repeat: bool = False) -> CheckResult:
+    """rp.numbers — 값 다중집합(원문 ⊆ 출력, 새 값 없음). `allow_repeat` = 법령 인용 + 풀이 꼴: 원문에 있는 값이 출력에 더 자주 나오는 것은 허용(원문에 없는 값은 그대로 탈락)."""
     a, b = value_counter(src), value_counter(out)
     missing, added = counter_diff(a, b), counter_diff(b, a)
     _pair_unitless(missing, added)
+    if allow_repeat:
+        added = repeat_tolerant_added(a, added)
     new_struct = sorted(struct_numbers(out) - struct_numbers(src))
     if not a and not b and not new_struct:
         return CheckResult("rp.numbers", "skip", "원문에 값 없음(1.0 이 아님)")
@@ -832,23 +886,24 @@ def condition_counts(text: str) -> dict[str, int]:
     return {k: len(rx.findall(t)) for k, rx in _COND_RX.items()}
 
 
-def condition_diffs(src: str, out: str) -> dict[str, tuple[int, int]]:
-    """갈래 → (원문 수, 출력 수) — 탈락 판정에 걸린 갈래만."""
+def condition_diffs(src: str, out: str, *, repeat_cap: int = 1) -> dict[str, tuple[int, int]]:
+    """갈래 → (원문 수, 출력 수) — 탈락 판정에 걸린 갈래만. `repeat_cap` = 출력이 원문 수의 몇 배까지 허용인지(「both」 갈래의 위쪽 한계 — 법령 인용 + 풀이는 2:
+    인용 안 한 번 + 풀이 안 한 번. 원문에 없던 갈래가 생기면 배수와 무관하게 탈락)."""
     a, b = condition_counts(src), condition_counts(out)
     bad: dict[str, tuple[int, int]] = {}
     for k, _p, mode, tol in CONDITION_FAMILIES:
         allowed = a[k] // tol if tol else 0
-        if b[k] < a[k] - allowed or (mode == "both" and b[k] > a[k]):
+        if b[k] < a[k] - allowed or (mode == "both" and b[k] > a[k] * repeat_cap):
             bad[k] = (a[k], b[k])
     return bad
 
 
-def check_conditions(src: str, out: str) -> CheckResult:
+def check_conditions(src: str, out: str, *, repeat_cap: int = 1) -> CheckResult:
     """rp.conditions — 조건·요건 구절(필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한)의 갈래별 수가 보존되는지. 원문·출력 어디에도 없으면 skip."""
     a, b = condition_counts(src), condition_counts(out)
     if not any(a.values()) and not any(b.values()):
         return CheckResult("rp.conditions", "skip", "조건 구절 없음")
-    bad = condition_diffs(src, out)
+    bad = condition_diffs(src, out, repeat_cap=repeat_cap)
     if bad:
         return CheckResult(
             "rp.conditions",
@@ -1318,7 +1373,7 @@ def run_checks(
 ) -> list[CheckResult]:
     """C1 결정적 사실 보존 검사 전체. 반환 순서 = CHECK_IDS. 법령 문언 고정은 `legal_quoted` 일 때만(아니면 skip). `style` = 길이 구간 선택(fc-5)."""
     res = [
-        check_numbers(src, out),
+        check_numbers(src, out, allow_repeat=legal_quoted),
         check_boundary_pairs(src, out, tuple(boundary_terms)),
         check_modality(src, out),
         check_polarity(src, out),
@@ -1329,7 +1384,7 @@ def run_checks(
         else CheckResult("rp.law_verbatim", "skip", "법령 quoted_explain 아님"),
         check_length_ratio(src, out, style),
         check_fluency(src, out, speech_level=speech_level),
-        check_conditions(src, out),
+        check_conditions(src, out, repeat_cap=2 if legal_quoted else 1),
         check_table_rows(src, out),
         check_format_artifacts(src, out),
         check_hedges(src, out),
@@ -1406,11 +1461,13 @@ def _cut(s: str, n: int = QUOTE_MAX) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def _value_items(src: str, out: str) -> tuple[list[str], list[str]]:
+def _value_items(src: str, out: str, *, allow_repeat: bool = False) -> tuple[list[str], list[str]]:
     """check_numbers 와 같은 차이를 위치가 있는 문장으로 — (빠진 값 문장들, 새로 생긴 값 문장들)."""
     a, b = value_counter(src), value_counter(out)
     missing, added = counter_diff(a, b), counter_diff(b, a)
     _pair_unitless(missing, added)
+    if allow_repeat:
+        added = repeat_tolerant_added(a, added)
     ts, to = prep(src), prep(out)
     sv, ov = values(src), values(out)
     lost: list[str] = []
@@ -1469,7 +1526,7 @@ def explain_failure(
     """탈락한 검사 하나를 **어디가 어떻게 다른지** 쉬운 한국어 문장 목록으로(검사 id 만 내보내지 않음). 글 두 개로만 계산 — 결정적."""
     t_s, t_o = prep(src), prep(out)
     if check == "rp.numbers":
-        lost, gain = _value_items(src, out)
+        lost, gain = _value_items(src, out, allow_repeat=style == "quoted_explain")
         new_struct = sorted(struct_numbers(out) - struct_numbers(src))
         res = lost[:4] + gain[:3]
         rest = len(lost) + len(gain) - len(res)
@@ -1617,7 +1674,9 @@ def explain_failure(
     if check == "rp.conditions":
         ns, no = norm_ws(src), norm_ws(out)
         res = []
-        for k, (x, y) in condition_diffs(src, out).items():
+        for k, (x, y) in condition_diffs(
+            src, out, repeat_cap=2 if style == "quoted_explain" else 1
+        ).items():
             label = CONDITION_LABEL[k]
             if y < x:
                 m = _COND_RX[k].search(ns)
@@ -1765,11 +1824,100 @@ def table_share(text: str) -> float:
     )  # 줄바꿈 글자도 표 줄 몫
 
 
+#: 보존 목록 「더하기」(fc-8) 의 한도 — 갈래마다 보이는 예 수·줄 글자 수·전체 항목 수(프롬프트가 부풀지 않게)
+EXTRAS_PER_LINE = 8
+EXTRAS_LINE_CHARS = 260
+EXTRAS_MAX_LINES = 6
+
+
+def _phrase(t: str, a: int, b: int, lead: int = 0, tail: int = 6) -> str:
+    """t[a:b] 둘레의 표면 글 — 앞으로 `lead` 자 가까이(낱말 경계까지 당김)·뒤로 낱말 끝까지(`tail` 자 이내), 공백 정리."""
+    a0 = max(0, a - lead)
+    while a0 > 0 and not t[a0 - 1].isspace() and a - a0 < lead + 8:
+        a0 -= 1
+    b0 = b
+    while b0 < len(t) and not t[b0].isspace() and t[b0] not in '.,;:)」”"' and b0 - b < tail:
+        b0 += 1
+    return _flat(t[a0:b0]).strip()
+
+
+def _uniq_matches(rx: re.Pattern[str], t: str, n: int, *, lead: int = 0) -> list[str]:
+    """정규식이 잡은 표면 글(앞 `lead` 자 안팎 낱말까지 포함, 공백 정리) — 첫 등장 순서·중복 없음·n 개까지."""
+    seen: dict[str, None] = {}
+    for m in rx.finditer(t):
+        seen.setdefault(_phrase(t, m.start(), m.end(), lead), None)
+        if len(seen) >= n:
+            break
+    return list(seen)
+
+
+def preservation_extras(src: str, *, legal: bool = False) -> list[str]:
+    """보존 목록에 더하는 줄(fc-8) — 원문에서 rp.hedges·rp.legal_terms·rp.conditions 와 **같은 탐지기**로 뽑은 「빼면 탈락하는 표현」.
+    정도어·완곡 표현 / 개정·시행 문언·법률 용어 / 정의한 용어 / 조건 구절. 있는 것만, 갈래당 ≤ EXTRAS_PER_LINE 개·줄당 ≤ EXTRAS_LINE_CHARS 자·≤ EXTRAS_MAX_LINES 줄."""
+    t = norm_ws(src)
+    lines: list[str] = []
+
+    def add(head: str, items: list[str], tail: str) -> None:
+        if not items:
+            return
+        body = " · ".join(f"「{x}」" for x in items)
+        line = f"- {head}: {body}{tail}"
+        if len(line) > EXTRAS_LINE_CHARS:
+            line = line[: EXTRAS_LINE_CHARS - 1] + "…"
+        lines.append(line)
+
+    # 정도어·완곡 표현 — 낱말 갈래는 낱말만, 문형 갈래(알려진다·경우가 많다·가능성)는 앞 낱말 몇 자까지
+    hedge: list[str] = []
+    for k, _p, _lab, _add in HEDGE_CLASSES:
+        hedge += _uniq_matches(_HEDGE_RX[k], t, 3, lead=6 if k in ("freq", "epi", "poss") else 0)
+    cm = [
+        _phrase(t, m.start(), m.end(), 4, 3)
+        for m in _CANMOD.finditer(t)
+        if (ord(m.group(1)) - 0xAC00) % 28 == 8
+    ][:2]
+    hedge += cm
+    hedge = list(dict.fromkeys(hedge))[:EXTRAS_PER_LINE]
+    add(
+        "정도어·완곡 표현(빼거나 단정으로 바꾸지 않음. 비슷한 말로 바꾸는 것은 허용)",
+        hedge,
+        "",
+    )
+    # 개정·시행 문언 · 법률 용어(공백 없는 글에서 셈)
+    nt = _nows(src)
+    stems = [f"{k}한다" for k, rx in _AMEND_RX.items() if rx.search(nfkc(src))]
+    if legal and _AMEND_REPLACE.search(nfkc(src)):
+        stems.append("…로 한다(개정 문언)")
+    terms = [name for rx, name in _LEGAL_TERM_RX if rx.search(nt)]
+    add(
+        "법령 문언·법률 용어(다른 말로 바꾸지 않음)",
+        (stems + terms)[:EXTRAS_PER_LINE],
+        "",
+    )
+    defined = defined_terms(src)[:EXTRAS_PER_LINE]
+    add("정의한 용어(그 이름 그대로 씀)", defined, "")
+    # 조건·요건 구절 — 갈래마다 몇 곳인지와 예(앞 글 포함). 같은 대상에 같은 조건이 걸려야 함
+    cond_items: list[str] = []
+    for k, _p, _m, _t in CONDITION_FAMILIES:
+        ms = list(_COND_RX[k].finditer(t))
+        if not ms:
+            continue
+        ex = _phrase(t, ms[0].start(), ms[0].end(), 8, 4)
+        cond_items.append(f"{ex}…({len(ms)}곳)" if len(ms) > 1 else ex)
+    add(
+        "조건·요건 구절(같은 대상에 같은 조건이 걸리게, 단정으로 바꾸지 않음)",
+        list(dict.fromkeys(cond_items)),
+        "",
+    )
+    return lines[:EXTRAS_MAX_LINES]
+
+
 def preservation_checklist(
     src: str,
     terms: Iterable[str] = DEFAULT_BOUNDARY_TERMS,
     *,
     max_items: int = CHECKLIST_MAX_ITEMS,
+    extras: bool = False,
+    legal: bool = False,
 ) -> list[str]:
     """원문에서 **다르게 써도 남아야 하는 것**을 결정적으로 뽑아 줄 목록으로(생성 프롬프트의 「보존 목록」) — 수치+경계어 짝 · 값 · 조문 번호
     (합쳐 최대 max_items 개, 중복 없음, 표 안의 값은 「표는 글자 그대로」 한 줄로 갈음) · 양태 갈래 · 단서 · 부정. 비면 빈 목록."""
@@ -1827,6 +1975,8 @@ def preservation_checklist(
         lines.append(
             f"- 부정: 원문에 부정 표현이 {nneg}개 있습니다 — 긍정으로 바꾸지 않고 같은 수로 둡니다"
         )
+    if extras:
+        lines += preservation_extras(src, legal=legal)
     if tbl:
         lines.append(
             f"- 표: 표 줄(| 로 시작) {len(tbl)}줄은 글자 그대로 옮깁니다(표 안의 값은 위 목록에 넣지 않음)"

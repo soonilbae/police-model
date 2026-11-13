@@ -489,6 +489,9 @@ class FakeEngine(Engine):
         self.served_model = served_model
         self.sent = 0
         self.seen_bodies: list[dict[str, Any]] = []
+        self._c2_retried: set[str] = (
+            set()
+        )  # 판정 탈락 되돌림으로 다시 생성한 단위 — 그 뒤의 판정 호출은 attempt 1 (판 2.9 시험용)
 
     async def get_json(self, path: str) -> dict[str, Any]:
         if path.rstrip("/").endswith("models"):
@@ -504,6 +507,12 @@ class FakeEngine(Engine):
         uid = _between(user, "조각 id:", "\n").strip()
         attempt = 1 if "[재시도 피드백]" in user else 0
         cell = "judge" if "<후보>" in user else ("roundtrip" if "<질문>" in user else "gen")
+        if (
+            cell == "gen" and "검수자가 다음 이유로 탈락" in user
+        ):  # 판 2.9 — 2차 판정 탈락 피드백으로 다시 생성
+            self._c2_retried.add(uid)
+        if cell == "judge" and uid in self._c2_retried:
+            attempt = 1  # 재시도 글의 판정 — 손잡이 judge 목록의 둘째 값
         for part, kind in self.knobs.transport.items():
             if part in uid:
                 if kind == "transport_after_gen" and cell == "gen":
@@ -2063,6 +2072,30 @@ JudgeFn = Callable[[str, C1Result], Awaitable[JudgeOutcome]]
 KeyFn = Callable[[int, str | None], str]
 
 
+def c2_dict(jo: JudgeOutcome) -> dict[str, Any]:
+    """판정 결과 → 단위 줄 `c2` 칸의 꼴(최종 판정과 C2 재시도 전 첫 판정이 같은 꼴을 씀)."""
+    r = jo.result
+    d: dict[str, Any] = {
+        "verdict": r.verdict,
+        "reasons": r.reasons,
+        "quotes": r.quotes,
+        "quotes_ok": r.quotes_ok,
+        "call_keys": jo.call_keys,
+        "judge_skills": jo.judge_skills,
+        "outcome": r.outcome,
+    }
+    if r.checklist is not None:  # 판 2.5 — 점검 목록이 있는 판정만(옛 줄은 이 칸이 없음)
+        d["checklist"] = r.checklist
+        if r.checklist_override:
+            d["checklist_override"] = True
+    return d
+
+
+#: 2차 판정이 「판정 탈락」(verdict = fail)일 때 되돌림 피드백을 만드는 함수 — (판정 결과, 이 판정을 받은 글) → 피드백 글 | None(None 이면 C2 재시도를 안 함).
+#: 판정 쪽 문제(해석 실패·인용 없음·호출 상한)는 글의 결함이 아니므로 이 함수가 불리지 않음(상태 기계가 outcome == "fail" 일 때만 부름)
+C2FeedbackFn = Callable[[JudgeOutcome, str], str | None]
+
+
 async def run_state_machine(
     unit_id: str,
     *,
@@ -2072,12 +2105,17 @@ async def run_state_machine(
     judge: JudgeFn,
     unit_key: KeyFn,
     feedback: Callable[[C1Result, GenAttempt], str],
+    c2_feedback: C2FeedbackFn | None = None,
 ) -> UnitOutcome:
     """생성 공통 §G3 — 생성 → 1차 → (탈락이면) 재시도 1회 → 2차 판정. 전송 결함은 gen_failed(단위 상태)로 내림.
 
-    C1 탈락은 정확히 한 번 재시도, 2차 탈락은 재시도 없음, 재시도분도 2차를 거침."""
+    C1 탈락은 정확히 한 번 재시도, 2차 탈락은 재시도 없음, 재시도분도 2차를 거침.
+    **판 2.9 `c2_feedback`**(None 이면 위와 같음 — 장부 바이트도 같음): 첫 시도가 C1 을 통과하고 2차 판정이 「판정 탈락」(`fail`)이며 이 단위가 아직 재시도를 쓰지 않았으면
+    그 판정의 쉬운 말 피드백으로 **한 번** 다시 생성한다 — 재시도 글은 C1 과 **새 2차 판정**(앞 판정을 못 봄)을 거치고, 단위당 생성은 합쳐 2번을 넘지 않는다.
+    장부: 두 번째 시도 줄에 `retry_trigger`(c1|c2), C2 로 재시도한 단위는 첫 시도 줄에 `c2`(그때의 판정)."""
     out = UnitOutcome(unit_id, "check_failed")
     fb_text: str | None = None
+    trigger: str | None = None
     for attempt in (0, 1):
         fb_sha = sha_hex(fb_text) if fb_text else None
         try:
@@ -2092,6 +2130,7 @@ async def run_state_machine(
                     "c1": {},
                     "cleanup": [],
                     "transport": e.kind,
+                    **({"retry_trigger": trigger} if trigger and c2_feedback else {}),
                 }
             )
             return out
@@ -2110,37 +2149,33 @@ async def run_state_machine(
                 "c1_failed": list(res.failed),
                 "cleanup": cleaned,
                 "text_sha256": sha_hex(text) if text else None,
+                **({"retry_trigger": trigger} if trigger and c2_feedback else {}),
             }
         )
-        if not res.failed:
-            break
-        if attempt == 1:
-            out.status, out.stage = "check_failed", "c1"
-            out.reasons = [f["check"] for f in res.failed]
+        if res.failed:
+            if attempt == 1:
+                out.status, out.stage = "check_failed", "c1"
+                out.reasons = [f["check"] for f in res.failed]
+                return out
+            fb_text, trigger = feedback(res, g), "c1"
+            continue
+        jo = await judge(text, res)
+        out.judge_calls += jo.n_calls
+        r = jo.result
+        if r.outcome == "fail" and attempt == 0 and c2_feedback is not None:
+            fb = c2_feedback(jo, text)
+            if fb:  # 판정 탈락 + 아직 재시도 안 씀 → 첫 판정을 첫 시도 줄에 남기고 한 번 다시 생성
+                out.attempts[-1]["c2"] = c2_dict(jo)
+                fb_text, trigger = fb, "c2"
+                continue
+        out.c2 = c2_dict(jo)
+        if r.outcome == "pass":
+            out.status, out.text = "generated", text
             return out
-        fb_text = feedback(res, g)
-    jo = await judge(text, res)
-    out.judge_calls += jo.n_calls
-    r = jo.result
-    out.c2 = {
-        "verdict": r.verdict,
-        "reasons": r.reasons,
-        "quotes": r.quotes,
-        "quotes_ok": r.quotes_ok,
-        "call_keys": jo.call_keys,
-        "judge_skills": jo.judge_skills,
-        "outcome": r.outcome,
-    }
-    if r.checklist is not None:  # 판 2.5 — 점검 목록이 있는 판정만(옛 줄은 이 칸이 없음)
-        out.c2["checklist"] = r.checklist
-        if r.checklist_override:
-            out.c2["checklist_override"] = True
-    if r.outcome == "pass":
-        out.status, out.text = "generated", text
+        out.status, out.stage = "check_failed", "c2"
+        out.reasons = [r.outcome if r.outcome.startswith("c2.") else "c2.verdict_fail"]
         return out
-    out.status, out.stage = "check_failed", "c2"
-    out.reasons = [r.outcome if r.outcome.startswith("c2.") else "c2.verdict_fail"]
-    return out
+    return out  # 도달하지 않음(두 번째 시도는 위에서 모두 return)
 
 
 async def run_units(

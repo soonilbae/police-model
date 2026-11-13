@@ -233,6 +233,12 @@ class RephraseParams(BaseModel):
             "doc": "생성 에이전트에 결정적 검사기 도구 check_draft 를 줄지(Q2-162 — null 이면 거부)"
         },
     )
+    c2_retry: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "판 2.9 — 2차 판정이 「판정 탈락」(해석 실패·인용 없음 제외)을 내고 그 단위가 아직 재시도를 안 썼으면, 판정이 어긋났다고 한 점검 항목·이유·근거 인용을 쉬운 말 피드백으로 한 번 다시 생성(단위당 생성 합쳐 2번 이하, 재시도 글은 C1 과 새 판정을 거침). false(기본)면 정체성·열쇠·장부가 옛 바이트 그대로"
+        },
+    )
     http_retries: int = Field(
         default=3,
         ge=0,
