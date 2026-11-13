@@ -24,7 +24,7 @@ RP = REPO / "tools" / "rephrase" / "src" / "pmodel_rephrase"
 
 
 def qp(**over):
-    d = {"min_chars": 100, "seed": 7, **over}
+    d = {"min_chars": 100, "seed": 7, "forms_per_span": 1, **over}
     return P.QagenParams.model_validate(d)
 
 
@@ -102,7 +102,8 @@ def test_candidates_are_verbatim_spans_in_one_sentence():
         limit = K.LIST_ANSWER_MAX_CHARS if c.kind == "list" else K.ANSWER_MAX_CHARS
         assert 0 < c.end - c.start <= limit
     spans = {c.span(t) for c in cs}
-    assert "3년 이상" in spans and "30일 이내" in spans and "100만 원 이하" in spans
+    # D2-0464 추가 — 「3년 이상 5년 이하」 는 범위 하나라 한 정답으로 묶임(한쪽만 정답이 되지 않음)
+    assert "3년 이상 5년 이하" in spans and "30일 이내" in spans and "100만 원 이하" in spans
     assert "6시간" in spans and "불심검문" in spans
     assert "③ 3년" not in "".join(spans), "항 번호(동그라미)는 값이 아님"
     lst = next(c for c in cs if c.kind == "list")
@@ -111,7 +112,7 @@ def test_candidates_are_verbatim_spans_in_one_sentence():
     )
     assert K.sentence_spans(t)  # 목록 항목 줄은 문장에서 빠지지 않음
     # 경계어가 붙은 수치는 짝으로만(「3년」 단독 후보가 없음 — 뜻이 부정확해짐)
-    assert "3년" not in spans and "30일" not in spans
+    assert "3년" not in spans and "30일" not in spans and "3년 이상" not in spans
 
 
 def test_composite_duration_is_one_span_and_subject_filters_adverbials():
@@ -373,7 +374,10 @@ def test_text_checks_qg03_context_metadata_and_self_contained():
     for bad, cid in (
         ("이 글에 따르면 " + ok, "qg.no_context_attribution"),
         ("이 법령의 시행일은 언제입니까?", "qg.no_metadata_question"),
-        ("동행 시간의 한도는 얼마입니까 정말로?", "qg.self_contained"),  # 법령 이름 없음
+        (
+            "동행 시간의 한도는 얼마입니까 정말로?",
+            "qg.key_named",
+        ),  # 법령 이름 없음(D2-0464 — 지식의 열쇠)
         (ok + f" 정답은 {su.span} 입니다", "qg.answer_not_in_question"),
         (ok + " 제999조에 따른다", "qg.no_new_entities"),
         (ok.replace("무엇", "几条"), "qg.language_purity"),
@@ -530,7 +534,7 @@ def test_skills_present_version_one_and_no_exam_text():
     from pmodel_qagen import checks as CK
 
     names = CK.all_skill_names()
-    assert len(names) == 24
+    assert len(names) == 28  # 꼴 일곱(역방향·응용 추가) × 생성·판정 + 공통·원천 여섯
     for n in names:
         s = G.load_skill(U.SKILLS_DIR, n)
         assert s.version >= 1 and s.body  # 판을 올린 skill 은 2 이상(qj-base — 인용 길이)

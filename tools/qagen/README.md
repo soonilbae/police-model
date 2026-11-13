@@ -149,3 +149,11 @@ python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 | 행정규칙 | 64 | 186→185 (−1%) | 94→94 | 40→40 |
 
 판례 후보 종류: 숫자 126→9·주체 22→10·결론 4→2·경계 짝 10→1. 거른 이유(판례, 문장 수): 사실 구간 118·「이 사건」·원심 85·당사자·익명 83·서술어로 안 끝남 70·민사 당사자 36·사실 인정 29·사건 연도·날짜 28·역할어 + 과거 서술 27·과거 서술 12·사건 판단 5·닫히지 않은 따옴표 5(+ 판 2.6 의 사건 처리 결과 54).
+
+## 판 3.0 — CPT 문답 기준(D2-0464) 구현 메모
+
+- **기준**: 정확성은 엄격(틀린 정답·도출 불가·왜곡·표지 오류·성립 불가 거짓 값·깨진 글), 「혼자 서는 질문」→ **지식을 이름으로 부르는 질문**(`qg.key_named` · 판정 `key_named`), 「배울 가치」→ **일반 지식**(`general_knowledge`), **모호함은 기록만**(판정 `ambiguous` 칸 · `qagen.ambiguous_recorded`). 판정 점검 목록 V3 = `units.QJ_CHECKLIST_V3`(`key_named`·`general_knowledge`·`answer_correct`·`answer_whole`·`grounded`·`natural_form`·`conditions_kept`), 이유 코드 `multiple_answers` 는 qagen 목록(`QJ_REASONS_V3`)에서 뺌(공용 `gencore` 목록은 그대로).
+- **꼴 묶음**: `forms_per_span`(기본 2) — 사실 하나(정답 구간)에 정방향 + 동반(역방향 `reverse_question`·참거짓·응용 `application`). `qakit.assign_slots` 가 결정적으로 배정하고 postcheck 가 같은 함수로 다시 셈(`gen.fact_id`·`gen.bundle` 대조). 자리 id: 첫 문항 `<조각>@<시작>-<끝>`, 동반 `…~<꼴>`. 같은 사실의 꼴은 `qg.dedup` 이 서로 보지 않음.
+- **추가 거름(감사 판 6)**: `qakit.garbled_reason`(원문 추출이 깨진 문장 — 후보 추출에서 문장째 뺌) · `qakit.merge_value_sets`(범위·나열 수치를 한 정답 `value_set` 으로, 30자 초과면 구성원 전부 뺌) · `qakit.statement_source_ok`(참거짓 근거 문장은 끝맺은 글). 센 값은 measure `qagen.candidate_drops`.
+- **시험**: `tests/test_cpt_criteria.py`(묶음·역방향·응용·열쇠·지표·추가 거름·거짓 값 재확인 + fake 종단) — 음성 대조는 「검사를 끄는 대역」·「묶음 1」·「일부러 바꾼 사실 id」. 새 꼴의 대역 동작(응용 상황 한 문장)은 `fakeqa.QagenFakeEngine`(공용 `gencore.FakeEngine` 를 건드리지 않음). 시험 보조 `qagen_testlib.params` 는 옛 시험이 한 사실 한 문항 기준이라 `forms_per_span = 1` 을 기본으로 줌.
+- **오프라인 재생**(원격 호출 없음, 스크립트는 저장소 밖): 파일럿 조각 `output/chunk/pilot-chunks` 승인본과 감사 `work/p3-baseline/audit{4,5,6}` 에 옛(`qk-5`)·새(`qk-6`) 코드를 돌려 층별 후보·문항 자리 수와 합의 라벨 항목의 막힘을 셈 — 수치는 [`generation-common.md` 판 3.0](../../docs/design/generation-common.md).

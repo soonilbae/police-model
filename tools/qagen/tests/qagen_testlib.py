@@ -294,6 +294,7 @@ def params(chunks: dict, reg: dict, blk: dict, **over: Any) -> dict[str, Any]:
         "judge_probes": 4,
         "seed": 7,
         "engine": "fake",
+        "forms_per_span": 1,  # 옛 시험은 한 사실 한 문항(묶음 없음) 기준 — 묶음 시험은 test_cpt_criteria 가 forms_per_span 을 직접 줌
     }
     p.update(over)
     return p

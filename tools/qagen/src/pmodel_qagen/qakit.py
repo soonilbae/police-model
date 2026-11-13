@@ -22,7 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-5"  # qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+QAKIT_VERSION = "qk-6"  # qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -30,16 +30,45 @@ LIST_MAX_ITEMS = 8
 SENT_MIN, SENT_MAX = 12, 320
 CIRCLED = "①②③④"
 
-FORMS = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
-CAND_KINDS = ("number", "boundary_pair", "subject", "definition", "list", "conclusion")
+FORMS = (
+    "span_question",
+    "truefalse",
+    "mcq4",
+    "value_question",
+    "list_question",
+    "reverse_question",
+    "application",
+)
+#: 옛 다섯 꼴 — 사실(정답 구간) 하나를 **고르는** 꼴(첫 문항). 새 꼴 둘(역방향·응용)은 같은 사실의 묶음 동반 꼴(D2-0464) — 허용 꼴에 옛 꼴이 하나도 없을 때만 첫 문항도 됨
+PRIMARY_FORMS = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
+#: 정방향 질문 꼴 — 한 사실에 정방향 질문은 하나만(같은 정답 구간에 값 질문과 구절 질문을 겹쳐 내지 않음)
+FORWARD_FORMS = ("span_question", "value_question", "mcq4", "list_question")
+CAND_KINDS = (
+    "number",
+    "boundary_pair",
+    "value_set",
+    "subject",
+    "definition",
+    "list",
+    "conclusion",
+)
+#: 역방향 문항의 답 구간 종류(후보 종류가 아님 — 정방향 후보(정의 용어·주체)의 반대편: 정의 본문·주체가 해야 하는 일). 상한은 `REVERSE_ANSWER_MAX_CHARS`
+REVERSE_KINDS = ("definition_body", "duty")
+REVERSE_ANSWER_MAX_CHARS = 60
+REVERSE_ANSWER_MIN_CHARS = 6
 #: 꼴 → 그 꼴이 받는 후보 종류(qagen.md §4.1 — 수치·기간·주체는 value_question, 구절이 답이면 span_question)
 FORM_KINDS: dict[str, tuple[str, ...]] = {
     "span_question": ("definition", "conclusion", "subject"),
-    "value_question": ("number", "boundary_pair", "subject"),
+    "value_question": ("number", "boundary_pair", "value_set", "subject"),
     "truefalse": ("number", "boundary_pair"),
     "mcq4": ("number", "boundary_pair", "subject", "definition"),
     "list_question": ("list",),
+    # D2-0464 — 묶음 동반 꼴: 역방향은 정의↔용어·주체↔할 일, 응용은 규칙·정의·요건 문장의 정답 구간을 짧은 상황에 적용
+    "reverse_question": ("definition", "subject"),
+    "application": ("subject", "number", "boundary_pair", "value_set", "definition", "conclusion"),
 }
+#: 묶음 동반으로만 허용되는 참거짓의 후보 종류 확장(주체·정의 용어는 같은 문서 같은 종류 값으로 거짓 진술을 만듦 — 오답 보기와 같은 재료)
+TRUEFALSE_POOL_KINDS = ("subject", "definition")
 #: 질문 틀 — 꼴마다 3~5 개, sha256("tmpl:<seed>:<slot id>") 로 결정적 순환(qagen.md §4.2). 모델에게 「이 틀로」가 아니라 「이런 틀 하나」로 줌.
 TEMPLATES_V1: dict[str, tuple[str, ...]] = {
     "span_question": (
@@ -70,6 +99,16 @@ TEMPLATES_V1: dict[str, tuple[str, ...]] = {
         "…에 해당하는 것을 모두 쓰십시오.",
         "…의 요건을 빠짐없이 나열하십시오.",
         "…에 해당하는 항목은 무엇입니까?",
+    ),
+    "reverse_question": (
+        "…이란 무엇입니까?",
+        "…에 대해 정한 내용은 무엇입니까?",
+        "…은(는) 어떤 일을 하여야(할 수) 합니까?",
+    ),
+    "application": (
+        "짧은 상황 두세 문장 + 「이때 …은(는) 무엇입니까?」",
+        "짧은 상황 두세 문장 + 「이 경우 적용되는 기준(기한·주체)은 무엇입니까?」",
+        "짧은 상황 두세 문장 + 「이때 해야 하는 조치는 무엇입니까?」",
     ),
 }
 #: 문맥 귀속 표현 금지 목록(계약 상수 — qagen.md §5 `qg.no_context_attribution`, 판 1 그대로). 질문·진술이 「주어진 글」을 가리키면 혼자 서지 못한다.
@@ -861,6 +900,185 @@ def individual_case_reference(text: str) -> str | None:
     return None
 
 
+# ───────────────────────────── 원문 글 품질 문(추출 깨짐) · 값 묶음 완전성(D2-0464 추가 범위) ─────────────────────────────
+# 독립 감사 판 6(두 감사자 일치 118/120)에서 해로운 결함의 큰 몫은 ① 원문 추출이 깨진 문장(숫자·부호가 흩어짐, 「490,5000원」, 잘린 문장)을 정답·진술 재료로 쓴 것
+# ② 원문이 값 둘(「500,000원·200,000원」)·범위(「15~20명」)를 말하는데 한쪽만 정답으로 고른 것이었다.
+
+_G_PUNCT_RUN = re.compile(r"(?:^|\s)[.,·](?:\s?[.,·])+(?=\s|[가-힣]|$)")
+_G_DIGIT_RUN = re.compile(r"(?<![\w.,~\-–/:])\d{1,4} \d{1,4}(?![\w.,~\-–/:%])")
+_G_EMPTY_REF = re.compile(r"제\s+(?:조|항|호)(?=[의에\s,]|$)")
+_G_THOUSANDS = re.compile(
+    r"(?<![\d,])\d{1,3}(?:,\d{3})*,\d{4,}(?![\d,])|(?<![\d,])\d{1,3}(?:,\d{3})*,\d{1,2}(?=\s?원)"
+)
+_G_SPACED_THOUSANDS = re.compile(r"(?<![\w.,])\d{1,3}\s\d{3}(?![\d,])\s?(?:원|명|건|개)")
+_G_JAMO = re.compile(r"[ㄱ-ㅎㅏ-ㅣ]{2,}")
+_G_PUA = re.compile("[-�]")
+_G_UNIT_ORPHAN = re.compile(
+    r"(?<![\w])(?:약|총|각)\s(?:센티미터|밀리미터|킬로그램|킬로미터|미터|그램|리터|퍼센트)(?![가-힣])"
+)
+_G_ONE_CHAR_RUN = re.compile(r"(?<!\w)(?:[가-힣] ){2,}[가-힣](?!\w)")
+_G_ORDINALS = frozenset("갑을병정무기경신임계가나다라마바사아자차카타파하")
+_G_DANGLING = re.compile(r"(?:^|\s)(?:및|또는|그리고|통해|위해|대해|관한|따른|따라|있는|하는)\s*$")
+_G_REVISION_TAG = re.compile(r"^\s*\[(?:제목|전문|일부)?개정|^\s*\[(?:종전|신설|삭제)")
+
+
+def garbled_reason(text: str) -> str | None:
+    """원문 문장이 **추출 과정에서 깨졌으면** 이유 이름, 아니면 None — 숫자·부호가 흩어짐(「106 14 “지」·「, , ,」)·빈 조문 번호(「제 조의」)·깨진 천 단위(「490,5000원」)·
+    숫자 없는 단위(「약 센티미터」)·한 글자 낱말 줄(「가 마 를」)·떠돌이 자모·사설 영역 글자·여는 괄호만 있는 잘린 문장·접속어로 끝난 문장·개정 이력 꼬리표. 이런 문장은
+    무엇이 정답인지 원문이 말해 주지 않으므로 정답·진술 재료로 쓰지 않는다(D2-0464 추가 — 감사 판 6 의 `broken_text` 13건 중 후보 단계에서 잡을 수 있는 몫)."""
+    t = unicodedata.normalize("NFC", text)
+    if _G_REVISION_TAG.search(t):
+        return "revision_tag"
+    if _G_PUNCT_RUN.search(t):
+        return "punct_run"
+    if _G_DIGIT_RUN.search(t):
+        return "scattered_digits"
+    if _G_EMPTY_REF.search(t):
+        return "empty_article_ref"
+    if _G_THOUSANDS.search(t) or _G_SPACED_THOUSANDS.search(t):
+        return "broken_thousands"
+    if _G_UNIT_ORPHAN.search(t):
+        return "orphan_unit"
+    if _G_PUA.search(t) or _G_JAMO.search(t):
+        return "stray_glyph"
+    for m in _G_ONE_CHAR_RUN.finditer(t):
+        if any(w not in _G_ORDINALS for w in m.group(0).split()):
+            return "one_char_run"
+    for o, c in (("(", ")"), ("「", "」"), ("“", "”"), ("[", "]")):
+        if t.count(o) > t.count(c):
+            return "unclosed_bracket"
+    if _G_DANGLING.search(t):
+        return "dangling_end"
+    return None
+
+
+def statement_source_ok(sentence: str) -> bool:
+    """참거짓 진술의 재료가 되는 원문 문장이 **끝맺은 글**인가 — 서술문(~다·~함·~음 …)이나 마침표로 끝났거나, 한글이 주인인 개조식 조각(진술의 끝맺음은 C1 `format_problem` 이 따로 봄).
+    마침표 없이 잘린 **영문**·통계 표기 문장(한글이 글자의 30% 미만)은 진술의 근거가 못 됨 — 감사 판 6 의 「The infamous … saw the then Prime Minister」 꼴."""
+    t = re.sub(
+        r"\s*\([^()]{0,80}(?:19|20)\d{2}[a-z]?\)\s*(?=[.]?$)", "", sentence.strip()
+    )  # 끝의 인용 괄호(「(Benotsch et al., 2013)」)는 걷고 봄
+    if len(t) < 12 or re.search(r"[?？]", t):
+        return False
+    if _STATEMENT_END.search(t) or re.search(r"[.!。][\"”’')\]]*$", t):
+        return True
+    letters = re.findall(r"[A-Za-z가-힣]", t)
+    return bool(letters) and len(re.findall(r"[가-힣]", t)) / len(letters) >= 0.3
+
+
+_ENUM_GAP = re.compile(
+    r"[\s·ㆍ,]{0,3}|\s*(?:및|또는|혹은|이나|과|와|이며)\s*"
+)  # 나열 이음(「/」는 사건·결정 번호 꼴이라 뺌)
+_RANGE_L = re.compile(r"(?<![\d.,])\d[\d,]*(?:\.\d+)?[가-힣%]{0,3}\s*(?:~|∼|–|—|내지)\s*$")
+_RANGE_R = re.compile(r"^\s*(?:~|∼|–|—|내지)\s*\d[\d,]*(?:\.\d+)?[가-힣%]{0,3}")
+_RANGE_JOIN = re.compile(r"\s*(?:~|∼|–|—|내지)\s*|-(?=\d)")
+
+
+def merge_value_sets(text: str, nums: Sequence[Cand], drop: Any = None) -> list[Cand]:
+    """한 문장 안에서 **범위·나열로 이어진 수치 후보를 한 정답으로**(`value_set`) — 「15~20명」의 「20명」만, 「500,000원·200,000원」의 한쪽만 정답으로 고르면 원문이 말하는
+    값 전부가 아니라 일부라 틀린 정답이 된다(D2-0464 추가 — 감사 판 6 의 `wrong_answer`·`fact_distorted`). 이어짐 = 범위 연결(~·내지·「3년 이상 5년 이하」) 또는 같은 꼴 값의
+    나열(「·」「,」「및」「또는」). 묶은 길이가 `ANSWER_MAX_CHARS` 를 넘으면 구성원 전부를 후보에서 뺌(전부를 정답으로 낼 수 없고 일부만 내면 틀림 — `drop("multi_value:too_long")`)."""
+    by_sent: dict[tuple[int, int], list[Cand]] = defaultdict(list)
+    for c in nums:
+        by_sent[(c.sent_start, c.sent_end)].append(c)
+    out: list[Cand] = []
+    for cs in by_sent.values():
+        cs = sorted(cs, key=lambda c: (c.start, c.end))
+        i = 0
+        while i < len(cs):
+            grp = [cs[i]]
+            j = i + 1
+            while j < len(cs):
+                prev, nxt = grp[-1], cs[j]
+                gap = text[prev.end : nxt.start]
+                rng = bool(_RANGE_JOIN.fullmatch(gap)) or (
+                    prev.kind == "boundary_pair"
+                    and nxt.kind == "boundary_pair"
+                    and re.fullmatch(r"\s?(?:이고|이며|또는|및|,)?\s?", gap) is not None
+                )
+                enum = _unit_shape(prev.span(text)) == _unit_shape(nxt.span(text)) and bool(
+                    _ENUM_GAP.fullmatch(gap)
+                )
+                if not (rng or enum):
+                    break
+                grp.append(nxt)
+                j += 1
+            s0, e0 = grp[0].start, grp[-1].end
+            # 범위의 반대쪽 끝이 후보가 아니어서(한두 자리 맨숫자는 목록 번호로 오인해 뺌 — 「15~20명」의 「15」) 묶음에 못 든 경우도 글에서 직접 붙임
+            ml = _RANGE_L.search(text[max(s0 - 24, grp[0].sent_start) : s0])
+            mr = _RANGE_R.match(text[e0 : min(e0 + 24, grp[-1].sent_end)])
+            ext = bool(ml or mr)
+            if ml:
+                s0 -= len(text[max(s0 - 24, grp[0].sent_start) : s0]) - ml.start()
+            if mr:
+                e0 += mr.end()
+            if len(grp) == 1 and not ext:
+                out.append(grp[0])
+            elif e0 - s0 > ANSWER_MAX_CHARS:
+                if drop is not None:
+                    for _ in grp:
+                        drop("multi_value:too_long")
+            else:
+                if drop is not None:
+                    drop("multi_value:merged")
+                out.append(Cand("value_set", s0, e0, grp[0].sent_start, grp[0].sent_end))
+            i = j
+    return out
+
+
+# ───────────────────────────── 지식 열쇠 · 응용 상황 검사(D2-0464) ─────────────────────────────
+
+#: 법령 조각의 조문 제목 줄(`## 제10조의4(무기의 사용)`) — 사실이 든 조문의 번호(「제10조의4」)를 지식 열쇠로 씀
+_ART_HEADING = re.compile(
+    r"^[ \t]*#{1,6}[ \t]*(제[ \t]?\d+[ \t]?조(?:[ \t]?의[ \t]?\d+)?)(?=[\s(（]|$)", re.M
+)
+_APP_PERSON = re.compile(r"[가-힣]{2,4}\s?씨(?:는|가|를|의|도|만|와|과|에게|께서)?(?![가-힣])")
+_APP_CASE_ROLE = re.compile(r"원고|피고인?|원심|상고|망인|소외\s?\d*|이 사건|위 사건")
+_SENT_SPLIT = re.compile(r"(?<=[.?!？。])\s+")
+
+
+def article_key(text: str, pos: int) -> str | None:
+    """조각 글의 `pos` 위치 앞에서 가장 가까운 조문 제목 줄의 번호(공백을 걷은 「제10조의4」). 제목 줄이 앞에 없으면(조문 중간에서 시작한 조각·별표·부칙) None —
+    그때는 조문 번호를 요구하지 않고 법령 이름만 요구."""
+    last = None
+    for m in _ART_HEADING.finditer(text):
+        if m.start() > pos:
+            break
+        last = m
+    return re.sub(r"\s+", "", last.group(1)) if last else None
+
+
+def article_named(text: str, key: str) -> bool:
+    """질문·진술이 조문 번호 `key`(「제10조」)를 밝혔나 — 공백을 걷고 찾되 「제10조」가 「제10조의2」의 앞부분이면 아님."""
+    flat = re.sub(r"\s+", "", unicodedata.normalize("NFC", text))
+    rx = re.escape(key) + ("" if "의" in key else r"(?!의\d)")
+    return re.search(rx, flat) is not None
+
+
+def application_problem(question: str, sentence: str) -> str | None:
+    """응용 문항(`application`)의 결정적 점검 — 이유 글 또는 None. 짧은 상황 + 질문 꼴(두 문장 이상, 너무 길지 않음)이고, 상황에 **사건 고유 값**(근거 문장에 없는
+    날짜·금액)이나 **사람 이름**(「홍길동 씨」·갑/을·○○·원고/피고)이 없어야 한다. 숫자 자체는 `qg.fact_preserve`(근거 문장에 없는 수 금지)가 이미 막음 —
+    여기서는 날짜·금액을 따로 이름 붙여 이유를 알려 주는 몫. 상황이 규칙을 뒤집거나 보태는지(규칙에서 정답이 나오는지)는 왕복 답과 판정이 봄."""
+    q = unicodedata.normalize("NFC", question).strip()
+    parts = [x for x in _SENT_SPLIT.split(q) if x.strip()]
+    if len(parts) < 2:
+        return "짧은 상황(두세 문장) 뒤에 질문이 이어지는 꼴이 아님(문장이 하나뿐)"
+    if len(parts) > 6 or len(q) > 420:
+        return "상황이 너무 김(상황 두세 문장 + 질문 한 문장)"
+    sn = norm1(sentence)
+    for rx, what in ((_FULL_DATE, "날짜"), (_AMOUNT, "금액")):
+        for m in rx.finditer(q):
+            if norm1(m.group(0)) not in sn:
+                return f"상황에 사건 고유 {what} {m.group(0).strip()!r}"
+    m2 = _APP_PERSON.search(q)
+    if m2:
+        return f"상황에 사람 이름 표현 {m2.group(0).strip()!r}"
+    ic = individual_case_reference(q) or (m3.group(0) if (m3 := _APP_CASE_ROLE.search(q)) else None)
+    if ic:
+        return f"상황에 개별 사건의 인물·표현 {ic!r}"
+    return None
+
+
 def extract_candidates(
     text: str,
     *,
@@ -890,6 +1108,11 @@ def extract_candidates(
         st = text[s:e]
         if _META_SENT.search(st) or not SENT_MIN <= e - s <= SENT_MAX:
             skip_sent.add((s, e))
+            continue
+        gr = garbled_reason(st)
+        if gr:  # D2-0464 추가 — 추출이 깨진 문장은 정답·진술 재료가 못 됨
+            skip_sent.add((s, e))
+            drop(f"garbled:{gr}")
             continue
         why = sentence_low_value(st, stratum)
         if why:  # 판 2.6 — 사건 처리 결과·공문 번호·이용허락·그림표 이름 문장은 통째로
@@ -942,6 +1165,9 @@ def extract_candidates(
                 add("boundary_pair", vs, ve + m.end(), sent)
             else:
                 add("number", vs, ve, sent)
+    nums = [c for c in out if c.kind in ("number", "boundary_pair")]
+    if nums:  # D2-0464 추가 — 범위·나열로 이어진 수치는 한 정답(`value_set`)으로, 너무 길면 구성원 전부를 뺌
+        out[:] = [c for c in out if c not in nums] + merge_value_sets(text, nums, drop)
     for s, e in spans:
         if (s, e) in skip_sent:
             continue
@@ -1001,14 +1227,18 @@ def extract_candidates(
                 lead_e = ls + len(ln.rstrip())
                 # 정답 문장 = 도입 줄부터 마지막 항목 끝까지(구절을 품어야 함 — QG-08)
                 if be - bs <= LIST_ANSWER_MAX_CHARS and SENT_MIN <= lead_e - lead_s <= SENT_MAX:
-                    why = sentence_low_value(text[lead_s:be], stratum) or (
-                        f"case_fact:{cf}"
-                        if (
-                            cf := case_fact_reason(
-                                text[lead_s:be], stratum, section_at(sections, lead_s)
+                    why = (
+                        (f"garbled:{g}" if (g := garbled_reason(text[lead_s:be])) else None)
+                        or sentence_low_value(text[lead_s:be], stratum)
+                        or (
+                            f"case_fact:{cf}"
+                            if (
+                                cf := case_fact_reason(
+                                    text[lead_s:be], stratum, section_at(sections, lead_s)
+                                )
                             )
+                            else None
                         )
-                        else None
                     )
                     if why:
                         drop(f"sentence:{why}")
@@ -1442,10 +1672,20 @@ class Slot:
         default_factory=list
     )  # mcq4: [{text, key}] — 보기 순서대로
     extra: dict[str, Any] = field(default_factory=dict)
+    #: 사실 id(D2-0464) — 같은 사실(정방향 정답 구간)의 문항 묶음이 공유하는 `<조각 id>@<시작>-<끝>`. 빈 글이면 slot id 와 같음(옛 한 문항 한 사실)
+    fact: str = ""
+    bundle: int = 0  # 묶음 안 순번(0 = 사실을 고른 첫 문항, 1~ = 같은 사실의 동반 꼴)
+    bundle_size: int = 1
 
     @property
     def id(self) -> str:
-        return f"{self.chunk_id}@{self.start}-{self.end}"
+        base = f"{self.chunk_id}@{self.start}-{self.end}"
+        # 첫 문항의 id 는 옛 규칙 그대로. 동반 문항은 같은 구간을 다른 꼴로 또 묻기도 하므로 꼴 이름을 붙여 서로 구별
+        return base if self.bundle == 0 else f"{base}~{self.form}"
+
+    @property
+    def fact_id(self) -> str:
+        return self.fact or f"{self.chunk_id}@{self.start}-{self.end}"
 
 
 @dataclass
@@ -1527,6 +1767,55 @@ def cand_penalty(text: str, c: Cand, stratum: str = "") -> int:
     return 0
 
 
+def reverse_target(text: str, c: Cand) -> tuple[int, int, str] | None:
+    """역방향 문항의 답 구간 (시작, 끝, 종류) — 정방향 후보의 반대편을 코드가 원문에서 자름(D2-0464 ②).
+    정의 용어(`definition`)면 **정의 본문**(「…이란 [본문] 말한다」의 본문 — 「…을 무엇이라 하는가」의 반대인 「…이란 무엇인가」), 주체(`subject`)면 **주체가 하는 일**
+    (「…은/는 [할 일] 한다」의 뒷부분 — 「누가 …하는가」의 반대인 「…은 무엇을 하는가」). 길이는 `REVERSE_ANSWER_MIN/MAX_CHARS`, 줄바꿈·풀리지 않은 지시어·
+    「다음 각 호」가 든 구간은 거절. 구간을 못 자르면 None."""
+    sent = c.sentence(text)
+    if c.kind == "definition":
+        d = _DEFINITION.search(sent)
+        if not d:
+            return None
+        body = d.group("d")
+        s0 = d.start("d") + (len(body) - len(body.lstrip()))
+        e0 = s0 + len(body.strip())
+        if re.search(r"(?:것|바)[을를]$", sent[s0:e0]):
+            e0 -= 1  # 「…질문하는 것을 말한다」 → 「…질문하는 것」
+        kind = "definition_body"
+    elif c.kind == "subject":
+        m = _SUBJECT.match(sent)
+        if not m:
+            return None
+        s0 = m.end()
+        tail = re.search(r"\.?\s*(?:\d{1,3}\))?[\"”’')\]]*\s*$", sent)
+        e0 = tail.start() if tail else len(sent.rstrip())
+        kind = "duty"
+    else:
+        return None
+    span = sent[s0:e0]
+    if (
+        "\n" in span
+        or not REVERSE_ANSWER_MIN_CHARS <= len(span) <= REVERSE_ANSWER_MAX_CHARS
+        or unresolved_deixis(span)
+        or _LIST_REF.search(span)
+    ):
+        return None
+    return c.sent_start + s0, c.sent_start + e0, kind
+
+
+def rule_sentence_ok(sentence: str) -> bool:
+    """응용 문항의 근거가 되는 **규칙·정의·요건 문장**인가 — 서술문으로 끝나고(`~다.`) 질문·목록 참조가 아니며 길이가 있음. 풀리지 않은 지시어·「다음 각 호」 문장은 응용의 근거가 못 됨."""
+    t = sentence.strip()
+    return (
+        len(t) >= 20
+        and bool(_STATEMENT_END.search(t))
+        and not re.search(r"[?？]", t)
+        and not _LIST_REF.search(t)
+        and unresolved_deixis(t) is None
+    )
+
+
 def assign_slots(
     chunk_id: str,
     doc_id: str,
@@ -1541,14 +1830,28 @@ def assign_slots(
     boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
     reject_in_evidence: bool = True,
     normalize: bool = True,
-) -> tuple[list[Slot], dict[str, int]]:
+    forms_per_span: int = 1,
+) -> tuple[list[Slot], dict[str, Any]]:
     """조각 하나의 문항 자리(qagen.md §4.1 ②③) — 모델과 무관한 결정적 배정.
 
     덮음 빼기: `covered`(derive 가 이미 낸 답이 이 글에서 나오는 구간)와 **같은 구간**인 후보는 내지 않고(교차 중복), **겹치는** 후보는 뒤로 미룸(자리가 남을 때만).
-    꼴 순환: 꼴을 sha256("slot:<seed>:<chunk id>:<꼴>") 순으로 늘어놓고 한 바퀴씩 돌며 후보를 하나씩 채움(서로 다른 문장에서).
-    반환 (자리 목록, 센 것{candidates, identical_covered, overlap_covered, eligible})."""
-    cands = extract_candidates(text, boundary_terms=boundary_terms, stratum=stratum)
-    stats = {"candidates": len(cands), "identical_covered": 0, "overlap_covered": 0, "eligible": 0}
+    꼴 순환: 꼴을 sha256("slot:<seed>:<chunk id>:<꼴>") 순으로 늘어놓고 한 바퀴씩 돌며 후보를 하나씩 채움(서로 다른 문장에서). 이렇게 고른 것이 **사실**(정답 구간)이고
+    `max_items` 는 한 조각의 사실 수 상한이다.
+    사실마다 묶음(D2-0464 ②): `forms_per_span`(1 이면 옛 동작 — 묶음 없음)만큼 문항을 낸다. 첫 문항 = 고른 꼴, 나머지 = 같은 사실의 동반 꼴(역방향 · 참거짓 · 응용 ·
+    참거짓이 첫 문항이면 정방향 질문) 가운데 그 사실에 맞는 것을 `sha256("comp:<seed>:<사실 id>:<꼴>")` 순으로. 모든 문항이 사실 id(`Slot.fact_id`)를 공유.
+    반환 (자리 목록, 센 것{candidates, identical_covered, overlap_covered, eligible, ambiguous, facts, items})."""
+    drops: dict[str, int] = {}
+    cands = extract_candidates(text, boundary_terms=boundary_terms, stratum=stratum, drops=drops)
+    stats: dict[str, Any] = {
+        "drops": drops,
+        "candidates": len(cands),
+        "identical_covered": 0,
+        "overlap_covered": 0,
+        "eligible": 0,
+        "ambiguous": 0,
+        "facts": 0,
+        "items": 0,
+    }
     live: list[tuple[Cand, bool]] = []
     for c in cands:
         iv = (c.start, c.end)
@@ -1558,20 +1861,39 @@ def assign_slots(
         ov = any(overlaps(iv, cv) for cv in covered)
         stats["overlap_covered"] += ov
         live.append((c, ov))
-    order = sorted(forms, key=lambda f: (sha_hex(f"slot:{seed}:{chunk_id}:{f}"), f))  # 꼴 순환 순서
+    primary_forms = [f for f in forms if f in PRIMARY_FORMS] or [
+        f for f in forms if f == "application"
+    ]
+    order = sorted(
+        primary_forms, key=lambda f: (sha_hex(f"slot:{seed}:{chunk_id}:{f}"), f)
+    )  # 꼴 순환 순서
     chosen: list[Slot] = []
     used_sent: set[tuple[int, int]] = set()
     elig_total: set[tuple[int, int, str]] = set()
+    chunk_norm = norm1(text)
 
-    amb = ambiguous_values(text, cands)  # 판 2.8 — 답이 둘로 갈리는 값은 구절·값 질문 꼴에서 뺌
+    # qk-6 — 답이 둘로 갈리는 값은 더 이상 거르지 않고 기록만(D2-0464: 모호함은 정답이 맞고 근거가 있으면 결함이 아님). 왕복 답·판정이 정답 정확성을 지킴
+    amb = ambiguous_values(text, cands)
+    stats["ambiguous"] = len(amb)
 
-    def eligible(c: Cand, form: str, sid: str) -> dict[str, Any] | None:
-        if c.kind not in FORM_KINDS[form]:
-            return None
-        if form != "truefalse" and (c.start, c.end) in amb:
+    def eligible(c: Cand, form: str, sid: str, *, companion: bool = False) -> dict[str, Any] | None:
+        if c.kind not in FORM_KINDS[form] and not (
+            companion and form == "truefalse" and c.kind in TRUEFALSE_POOL_KINDS
+        ):
             return None
         span = c.span(text)
+        sent = text[c.sent_start : c.sent_end]
         if form == "truefalse":
+            if not statement_source_ok(
+                sent
+            ):  # 개조식 조각·잘린 문장은 진술의 근거가 못 됨(D2-0464 추가)
+                return None
+            if c.kind in TRUEFALSE_POOL_KINDS:
+                # 주체·정의 용어 — 같은 문서 같은 종류의 다른 값으로 거짓 진술(근거 글에 이미 있는 값은 안 씀)
+                d = distractors(c, text, doc_id, pool, key=f"alt:{seed}:{sid}", n=1)
+                if d is None or (reject_in_evidence and norm1(d[0]) in chunk_norm):
+                    return None
+                return {"alt": d[0]}
             alt = pick_alt(
                 span,
                 c.kind,
@@ -1579,7 +1901,7 @@ def assign_slots(
                 chunk_text=text,
                 reject_in_evidence=reject_in_evidence,
                 normalize=normalize,
-                sentence=text[c.sent_start : c.sent_end],
+                sentence=sent,
                 at=c.start - c.sent_start,
                 legal=stratum in _LEGAL_STRATA,
             )
@@ -1587,6 +1909,17 @@ def assign_slots(
         if form == "mcq4":
             d = distractors(c, text, doc_id, pool, key=f"opt:{seed}:{sid}")
             return None if d is None else {"distractors": d}
+        if form == "reverse_question":
+            r = reverse_target(text, c)
+            return None if r is None else {"reverse": r}
+        if form == "application":
+            if not rule_sentence_ok(sent):
+                return None
+            if c.kind == "subject":
+                # 주체 사실의 응용은 「주체가 해야 하는 일」이 정답(상황에서 주체를 밝히고 할 일을 물음) — 동반으로만, 구간은 역방향과 같은 코드 자르기
+                r = reverse_target(text, c) if companion else None
+                return None if r is None else {"reverse": r}
+            return {}
         return {}
 
     ranked = sorted(
@@ -1598,6 +1931,7 @@ def assign_slots(
             x[0].start,
         ),
     )
+    picked: dict[str, tuple[Cand, bool]] = {}
     for _round in range(max_items):
         progressed = False
         for form in order:
@@ -1631,18 +1965,88 @@ def assign_slots(
                     opts = [c.span(text), *info["distractors"]]
                     opts.sort(key=lambda v: (sha_hex(f"ord:{seed}:{sid}:{v}"), v))
                     slot.options = [{"text": v, "key": CIRCLED[i]} for i, v in enumerate(opts)]
+                if (c.start, c.end) in amb and form != "truefalse":
+                    slot.extra["ambiguous_value"] = (
+                        True  # 기록만(거르지 않음) — measure qagen.ambiguous_recorded
+                    )
+                slot.fact = slot.id
                 chosen.append(slot)
+                picked[slot.id] = (c, ov)
                 used_sent.add((c.sent_start, c.sent_end))
                 progressed = True
                 break
         if not progressed or len(chosen) >= max_items:
             break
+    stats["facts"] = len(chosen)
+
+    # 같은 사실의 묶음 — 동반 꼴(D2-0464 ②)
+    companions: list[Slot] = []
+    if forms_per_span > 1:
+        for p in list(chosen):
+            c, ov = picked[p.id]
+            pool_forms = [
+                f
+                for f in forms
+                if f != p.form
+                and (
+                    f in ("reverse_question", "application")
+                    or (f == "truefalse" and p.form != "truefalse")
+                    or (f in ("span_question", "value_question") and p.form == "truefalse")
+                )
+            ]
+            pool_forms.sort(key=lambda f: (sha_hex(f"comp:{seed}:{p.fact}:{f}"), f))
+            made: list[Slot] = []
+            for f in pool_forms:
+                if len(made) >= forms_per_span - 1:
+                    break
+                sid = f"{chunk_id}@{c.start}-{c.end}~{f}"
+                info = eligible(c, f, sid, companion=True)
+                if info is None:
+                    continue
+                start, end, kind = c.start, c.end, c.kind
+                extra: dict[str, Any] = {}
+                if "reverse" in info:
+                    start, end, kind = info["reverse"]
+                    if any((start, end) == cv for cv in covered):
+                        continue
+                    extra["anchor"] = {"start": c.start, "end": c.end, "kind": c.kind}
+                tpl = int(sha_hex(f"tmpl:{seed}:{sid}")[:8], 16) % len(TEMPLATES_V1[f])
+                slot = Slot(
+                    chunk_id,
+                    doc_id,
+                    f,
+                    kind,
+                    start,
+                    end,
+                    c.sent_start,
+                    c.sent_end,
+                    tpl,
+                    covered_overlap=ov,
+                    extra=extra,
+                    fact=p.fact,
+                    bundle=len(made) + 1,
+                )
+                if f == "truefalse":
+                    slot.swap_to = info["alt"]
+                if (c.start, c.end) in amb and f in ("span_question", "value_question"):
+                    slot.extra["ambiguous_value"] = True
+                made.append(slot)
+            size = 1 + len(made)
+            p.bundle_size = size
+            for m in made:
+                m.bundle_size = size
+            companions += made
+    chosen += companions
+    stats["items"] = len(chosen)
     for c, _ov in live:
         for form in forms:
-            if eligible(c, form, f"{chunk_id}@{c.start}-{c.end}") is not None:
+            info = eligible(
+                c, form, f"{chunk_id}@{c.start}-{c.end}", companion=form not in PRIMARY_FORMS
+            )
+            if info is not None:
                 elig_total.add((c.start, c.end, form))
     stats["eligible"] = len(elig_total)
-    chosen.sort(key=lambda s: (s.start, s.end))
+    chosen.sort(key=lambda s: (s.start, s.end, s.bundle, s.form))
     return chosen, stats
 
 
@@ -1895,7 +2299,9 @@ _DANGLING_END = re.compile(r"(?:[,，·]|(?:고|며|으며|면서|지만|는데|
 _BARE_WH_TOPIC = re.compile(r"^\s*(?:무엇|누구|어느\s?것|어떤\s?것|어디|언제)(?:은|는)\s")
 
 
-def format_problem(text: str, *, truefalse: bool = False) -> str | None:
+def format_problem(
+    text: str, *, truefalse: bool = False, multi_sentence: bool = False
+) -> str | None:
     """글(질문·진술) 형식이 깨졌으면 이유, 아니면 None — 원문 각주 번호 누출 · 빈칸 표시 · 글자 그대로의 \\n · 꼬리표 · (진술) 연결 어미·쉼표로 끝난 잘린 문장 ·
     (질문) 「무엇은 …」 처럼 의문사가 주제어인 비문. 판 2.5(독립 감사 `format_broken` 열 건)."""
     t = unicodedata.normalize("NFC", text)
@@ -1914,7 +2320,9 @@ def format_problem(text: str, *, truefalse: bool = False) -> str | None:
     # 판 2.6 — 잘린 글·개조식 조각·두 문장 이상(독립 감사 판 3: 「(미승인시 임시사건」「…적용(25년)」「…하여야 한다. 이때 …은 누구입니까?」)
     if t.count("(") != t.count(")") or t.count("「") != t.count("」"):
         return "괄호가 닫히지 않은 잘린 글"
-    if _TWO_SENTENCES.search(t):
+    if not multi_sentence and _TWO_SENTENCES.search(
+        t
+    ):  # 응용 문항은 상황 + 질문이라 여러 문장이 정상(D2-0464)
         return "한 문장이 아니라 두 문장 이상(원문 문장이 그대로 붙음)"
     if _HANGUL.search(t):
         tail = _tail_for_ending(t)
@@ -2257,7 +2665,13 @@ def verify_answer(
         probs.append("정답 문장이 조각 글의 그 좌표에 그대로 있지 않음")
     if not (sent_start <= start and end <= sent_end):
         probs.append("정답 문장이 정답 구절을 품지 않음")
-    lim = LIST_ANSWER_MAX_CHARS if kind == "list" else ANSWER_MAX_CHARS
+    lim = (
+        LIST_ANSWER_MAX_CHARS
+        if kind == "list"
+        else REVERSE_ANSWER_MAX_CHARS
+        if kind in REVERSE_KINDS
+        else ANSWER_MAX_CHARS
+    )
     if len(span) > lim:
         probs.append(f"정답 구절이 {lim} 자를 넘음({len(span)})")
     return probs

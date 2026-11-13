@@ -475,7 +475,7 @@ def test_format_problem_keeps_well_formed_text(text, tf):
 
 
 def test_qakit_version_and_skill_pins_for_target_selection():
-    assert K.QAKIT_VERSION == "qk-5"
+    assert K.QAKIT_VERSION == "qk-6"
     base = G.load_skill(U.SKILLS_DIR, "qg-base")
     assert base.version >= 3
     for k in (
@@ -489,7 +489,7 @@ def test_qakit_version_and_skill_pins_for_target_selection():
         assert k in base.body
     judge = G.load_skill(U.SKILLS_DIR, "qj-base")
     assert judge.version >= 6
-    for k in ("점검 항목별 fail 예시", "조례 제12조 제2항", "사건 처리 결과", "경찰관", "13월"):
+    for k in ("점검 항목별 fail 예시", "조례 제12조 제2항", "사건 처리 결과", "13월"):
         assert k in judge.body, k
     tf = G.load_skill(U.SKILLS_DIR, "qj-form-truefalse")
     assert tf.version >= 4 and "존재할 수 없거나 한눈에 틀린 값" in tf.body
