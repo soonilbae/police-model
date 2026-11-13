@@ -28,21 +28,29 @@ from pmodel_qagen._vendor import manifest as M
 OUTPUTS = {"items": "qagen-pilot", "units": "qagen-pilot-units"}
 #: 판을 올린 skill(판 2.3·2.6) — 나머지는 1. 본문을 바꾸면 여기와 SKILL.md 의 version 을 함께 올림(precheck skills.version_bumped 가 같은 규칙)
 SKILL_VERSIONS = {
-    "qg-base": 4,
-    "qg-form-span-question": 2,
-    "qg-form-truefalse": 3,
-    "qg-form-value-question": 3,
+    "qg-base": 5,
+    "qg-form-span-question": 3,
+    "qg-form-truefalse": 4,
+    "qg-form-value-question": 4,
     "qg-form-mcq4": 2,
-    "qg-src-kci": 2,
-    "qg-src-law": 2,
-    "qg-src-manual": 2,
-    "qg-src-precedent": 4,
-    "qj-base": 7,
-    "qj-form-truefalse": 5,
-    "qj-form-value-question": 4,
-    "qj-src-kci": 4,
-    "qj-src-manual": 4,
-    "qj-src-precedent": 4,
+    "qg-src-admrule": 2,
+    "qg-src-kci": 3,
+    "qg-src-law": 3,
+    "qg-src-manual": 3,
+    "qg-src-precedent": 5,
+    "qg-src-textbook": 2,
+    "qj-base": 8,
+    "qj-form-list-question": 3,
+    "qj-form-mcq4": 3,
+    "qj-form-span-question": 4,
+    "qj-form-truefalse": 6,
+    "qj-form-value-question": 5,
+    "qj-src-admrule": 3,
+    "qj-src-kci": 5,
+    "qj-src-law": 3,
+    "qj-src-manual": 5,
+    "qj-src-precedent": 5,
+    "qj-src-textbook": 4,
 }
 ONE_FORM = {
     "precedent": ["truefalse"],
@@ -153,7 +161,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
             and g["generator"]["name"] == "fake-a"
         )
         assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "deepagents-0.7.32"
-        assert g["prompt"]["id"] == "qg-3" and g["unit_key"].startswith("sha256:")
+        assert g["prompt"]["id"] == "qg-4" and g["unit_key"].startswith("sha256:")
         assert [s["name"] for s in g["skills"]][0] == "qg-base" and all(
             s["version"] == SKILL_VERSIONS.get(s["name"], 1) for s in g["skills"]
         )
@@ -336,7 +344,7 @@ def test_law_question_without_law_name_is_c1_failure(tmp_path):
     out, rc, _, log, _ = go(tmp_path, rows=rows, forms={"law": ["value_question"]})
     assert rc == 0, log
     g = items_of(out)[0]["meta"]["gen"]
-    assert g["checks"]["qg.self_contained"] == "skip", (
+    assert g["checks"]["qg.key_named"] == "skip", (
         "이름을 알 수 없으면 대조 못 함 — pass 로 적지 않음"
     )
 
@@ -934,7 +942,7 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path, monkeypatch):
     found = ck.skills_findings(out)
     assert "skills.version_bumped" in {x.item for x in found}
     f.write_text(
-        f.read_text(encoding="utf-8").replace("version: 4", "version: 5", 1), encoding="utf-8"
+        f.read_text(encoding="utf-8").replace("version: 5", "version: 6", 1), encoding="utf-8"
     )
     assert "skills.version_bumped" not in {x.item for x in ck.skills_findings(out)}
 

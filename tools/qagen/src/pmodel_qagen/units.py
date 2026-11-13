@@ -33,7 +33,7 @@ FINAL_RT = "RoundtripOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-3", "qx-3", "qj-3"
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-4", "qx-4", "qj-4"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 Q_SCHEMA = {
@@ -69,6 +69,20 @@ RT_SCHEMA = {
     "required": ["answer"],
     "additionalProperties": False,
 }
+#: 판정 점검 목록 V3(D2-0464 — CPT 문답 기준). V1 의 `self_contained`→`key_named`(지식의 열쇠를 이름으로 밝혔나·옆 글 의존 없나), `worth_learning`→`general_knowledge`
+#: (다시 쓰이는 일반 지식인가), `single_answer`→뺌(모호함은 정답이 맞고 근거가 있으면 결함이 아니라 `ambiguous` 칸에 기록만), 새로 `grounded`(원문에서 도출됨).
+#: 정확성 항목(`answer_correct`·`answer_whole`·`conditions_kept`)과 `natural_form` 은 그대로 엄격.
+QJ_CHECKLIST_V3 = (
+    "key_named",
+    "general_knowledge",
+    "answer_correct",
+    "answer_whole",
+    "grounded",
+    "natural_form",
+    "conditions_kept",
+)
+#: 판정 이유 코드 V3 — 공용 목록에서 `multiple_answers`(정답이 둘 이상)를 뺌: 모호함은 더 이상 탈락 사유가 아니다(D2-0464 ①)
+QJ_REASONS_V3 = tuple(r for r in G.QJ_REASONS_V1 if r != "multiple_answers")
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -78,15 +92,17 @@ JUDGE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "item": {"type": "string", "enum": list(G.QJ_CHECKLIST_V1)},
+                    "item": {"type": "string", "enum": list(QJ_CHECKLIST_V3)},
                     "ok": {"type": "boolean"},
                 },
                 "required": ["item", "ok"],
                 "additionalProperties": False,
             },
         },
+        # D2-0464 — 질문이 가리키는 답이 원문에서 둘로 읽힐 수 있나(코드 정답은 맞고 근거가 있는데도). 기록만 — verdict 에 영향 없음(measure qagen.ambiguous_recorded)
+        "ambiguous": {"type": "boolean"},
         "verdict": {"type": "string", "enum": ["pass", "fail"]},
-        "reasons": {"type": "array", "items": {"type": "string", "enum": list(G.QJ_REASONS_V1)}},
+        "reasons": {"type": "array", "items": {"type": "string", "enum": list(QJ_REASONS_V3)}},
         "quotes": {
             "type": "array",
             "items": {
@@ -97,13 +113,15 @@ JUDGE_SCHEMA = {
             },
         },
     },
-    "required": ["checklist", "verdict", "reasons", "quotes"],
+    "required": ["checklist", "ambiguous", "verdict", "reasons", "quotes"],
     "additionalProperties": False,
 }
 QG_IDS = (
     "qg.span_in_source",
     "qg.answer_not_in_question",
     "qg.self_contained",
+    "qg.key_named",
+    "qg.application_ok",
     "qg.no_context_attribution",
     "qg.no_metadata_question",
     "qg.fact_preserve",
@@ -127,6 +145,8 @@ SELF_CHECK_IDS = (
     "c1.form_parse",
     "qg.answer_not_in_question",
     "qg.self_contained",
+    "qg.key_named",
+    "qg.application_ok",
     "qg.no_context_attribution",
     "qg.no_metadata_question",
     "qg.fact_preserve",
@@ -298,6 +318,16 @@ class SlotUnit:
         return f"{self.slot.form}/{self.slot.kind}/t{self.slot.template}"
 
     @property
+    def fact_id(self) -> str:
+        return self.slot.fact_id
+
+    @property
+    def anchor(self) -> str | None:
+        """역방향·응용(할 일) 문항이 질문에 밝혀야 하는 핵심어 — 정방향 정답 구간(정의 용어·주체)의 원문 글. 없으면 None."""
+        a = self.slot.extra.get("anchor")
+        return self.chunk.text[a["start"] : a["end"]] if a else None
+
+    @property
     def expected_answer(self) -> str:
         """코드 정답(왕복 답 대조의 기준) — 참거짓은 라벨, 나머지는 원문 구절."""
         if self.slot.form == "truefalse":
@@ -359,6 +389,7 @@ def plan_slots(
             boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
             reject_in_evidence=p.qa_rules.reject_swap_value_in_evidence,
             normalize=p.qa_rules.normalize_number_format,
+            forms_per_span=p.forms_per_span,
         )
         pl.stats = st
         pl.slots = [SlotUnit(s, c) for s in slots]
@@ -751,6 +782,15 @@ def candidate_text(su: SlotUnit, final: str) -> str:
     if s.options:
         lines.append("보기: " + " ".join(f"{o['key']} {o['text']}" for o in s.options))
     lines.append(f"정답 구절: {su.span}")
+    if s.form == "application":
+        lines.append(f"근거 규칙 문장: {su.sentence}")
+        lines.append(
+            "※ 응용 문항입니다 — 질문의 상황이 근거 규칙 문장의 조건을 그대로 따르고(규칙을 뒤집거나 규칙에 없는 사실·수치를 더하지 않음), "
+            "정답이 상황이 아니라 규칙에서 나오는지 확인하십시오."
+        )
+    elif s.form == "reverse_question":
+        lines.append(f"핵심어(묻는 대상): {su.anchor}")
+        lines.append(f"근거 문장: {su.sentence}")
     return "\n".join(lines)
 
 
@@ -781,6 +821,31 @@ def think_leak_tool_aware(
 ) -> str | None:
     """판 2.5 부터 공용 `G.think_leak` 이 도구 호출의 이름·인수를 보인 글자 수에 셈(판 2.3 에 qagen 만 있던 보정을 공용으로 올림) — 옛 이름을 위한 얇은 위임."""
     return G.think_leak(raws, final_text, separate_channel=separate_channel)
+
+
+def key_named_check(su: SlotUnit, text: str) -> tuple[str, str | None]:
+    """`qg.key_named`(D2-0464 — 「지식을 이름으로 부르는 질문」) — (상태 pass|skip|fail, 실패 이유). 법령·행정규칙은 법령 이름과(조각 글에서 이 사실의 조문 제목 줄이
+    있으면) 조문 번호를 질문에 밝혀야 하고, 역방향·응용(할 일) 문항은 핵심어(정답 구간의 반대편 — 정의 용어·주체)를 그대로 써야 한다.
+    법령 이름을 알 수 없으면(조각 메타에 없음) 그 몫은 skip(핵심어 몫은 그대로 봄)."""
+    flat = K.norm1(text)
+    status = "pass"
+    if su.legal:
+        names = _titled(su, None)  # type: ignore[arg-type]
+        if not names:
+            status = "skip"
+        elif not any(K.norm1(n) in flat for n in names):
+            return "fail", f"법령 이름({names[0]!r})이 질문에 없음"
+        else:
+            art = K.article_key(su.chunk.text, su.slot.sent_start)
+            if art and not K.article_named(text, art):
+                return (
+                    "fail",
+                    f"조문 번호({art})가 질문에 없음 — 「{names[0]} {art}」 처럼 법령 이름과 조문을 함께 밝혀야 함",
+                )
+    anchor = su.anchor
+    if anchor and K.norm1(anchor) not in flat:
+        return "fail", f"핵심어 {anchor!r} 가 질문에 없음 — 묻는 대상을 이름으로 밝혀야 함"
+    return status, None
 
 
 def text_checks(
@@ -848,13 +913,7 @@ def text_checks(
         ch["qg.self_contained"] = "pass"
         if len(K.norm1(text)) < 8:
             fail("qg.self_contained", "질문이 너무 짧아 혼자 서지 못함")
-        elif su.legal:
-            names = _titled(su, ctx)
-            if not names:
-                ch["qg.self_contained"] = "skip"
-            elif not any(K.norm1(n) in K.norm1(text) for n in names):
-                fail("qg.self_contained", f"법령 이름({names[0]!r})이 질문에 없음")
-        if ch["qg.self_contained"] != "fail":
+        else:
             aw = K.article_without_law(
                 text, _titled(su, ctx)
             )  # 판 2.6 — 「법 제78조」「조례 제29조」「제8조의2 제1항」: 법령 이름 없는 조항 번호(이 조각의 법령 이름이 글에 있으면 풀린 것)
@@ -874,6 +933,12 @@ def text_checks(
                 fail(
                     "qg.self_contained", f"개별 사건의 인물·표현 {ic!r}"
                 )  # 판 2.8 — 원고·피고·소외 N·망인·갑/을·익명(○○)
+        # D2-0464 — 지식의 열쇠를 이름으로 밝혔나: 법령·행정규칙은 법령 이름 + 조문 번호, 역방향·응용(할 일) 문항은 핵심어(정의 용어·주체). 그 밖의 갈래의
+        # 개념·기관·절차 이름은 코드가 알 수 없어 판정(`key_named`)이 봄
+        kstat, kdetail = key_named_check(su, text)
+        ch["qg.key_named"] = kstat
+        if kdetail:
+            fail("qg.key_named", kdetail)
     if ctx.rules.forbid_metadata_questions:
         ch["qg.no_metadata_question"] = "pass"
         m = K.metadata_question(text)
@@ -898,12 +963,18 @@ def text_checks(
         K.language_purity(text)
         or FC.foreign_script(chunk.text, text)
         or K.format_problem(
-            text, truefalse=s.form == "truefalse"
+            text, truefalse=s.form == "truefalse", multi_sentence=s.form == "application"
         )  # 판 2.5 — 각주 번호 누출·빈칸 표시·글자 그대로의 \n·잘린 진술·「무엇은 …」 비문
     )
     ch["qg.language_purity"] = "pass"
     if why:
         fail("qg.language_purity", why)
+    # 응용 — 짧은 상황 + 질문 꼴, 상황에 사건 고유 날짜·금액·이름이 없음(D2-0464 ③)
+    if s.form == "application":
+        ch["qg.application_ok"] = "pass"
+        ap = K.application_problem(text, sent)
+        if ap:
+            fail("qg.application_ok", ap)
     # 역검색 답 가능성 — 문턱이 null 이면 순위만 기록(0 이 아님)
     rank = (
         ctx.bm25.rank_of(final, (chunk.id, s.sent_start, bm25_sentence_end(su)))
@@ -1102,11 +1173,67 @@ def _article_note(su: SlotUnit) -> str:
     )
 
 
+_KEY_NOTE = (
+    "\n지식의 열쇠(D2-0464): 이 문항은 지식을 **이름으로 불러** 묻는 연습입니다 — {key} 질문(진술)에 이 이름을 그대로 쓰십시오"
+    "(「{eg}」 처럼). 앞뒤 글을 가리키는 말(이 사건·동법·위 ~·이를)로 대신하지 않습니다.\n"
+)
+_REVERSE_NOTE = {
+    "definition_body": (
+        "\n**역방향 문항**: 정답 구절은 정의의 본문(원문 「…이란 [정답 구절] 말한다」의 본문)이고, 질문은 정의되는 말 「{anchor}」 의 뜻을 묻습니다. "
+        "질문에 「{anchor}」 를 그대로 쓰고 정답 구절(정의 본문)은 쓰지 마십시오(예: 「{anchor}이란 무엇입니까?」).\n"
+    ),
+    "duty": (
+        "\n**역방향 문항**: 정답 구절은 주체 「{anchor}」 가 하여야(할 수 있는·해서는 안 되는) 일입니다. 질문에 「{anchor}」 를 그대로 쓰고 "
+        "정답 문장의 조건(언제·어떤 경우)을 살려 그 일을 묻되 정답 구절은 쓰지 마십시오(예: 「{anchor}은(는) … 때 무엇을 하여야 합니까?」).\n"
+    ),
+}
+_APPLICATION_NOTE = (
+    "\n**응용 문항**: 정답 구절 「{span}」 은 `<정답 문장>` 의 규칙이 정한 내용입니다. 질문은 ① 짧은 상황 두세 문장(일반 인물 — 「경찰관 A」「운전자」「신고인」 등. "
+    "날짜·금액·고유 이름·사건 번호 없이)과 ② 그 상황에서 정답 구절을 묻는 질문 한 문장으로 씁니다. 상황은 규칙의 조건을 그대로 반영하되 규칙을 뒤집거나 "
+    "규칙에 없는 사실·수치를 더하지 않고, 정답 구절은 상황·질문에 쓰지 않습니다. 정답은 원문 규칙에서만 나와야 합니다.{anchor_line}\n"
+)
+
+
+def _key_note(su: SlotUnit) -> str:
+    """지식의 열쇠 안내(D2-0464) — 법령·행정규칙은 법령 이름 + 조문 번호, 역방향·응용(할 일) 문항은 핵심어. 그 밖의 문항은 안내 없음(개념 이름은 모델이 원문에서 고름)."""
+    parts: list[str] = []
+    eg = ""
+    if su.legal and su.chunk.title:
+        art = K.article_key(su.chunk.text, su.slot.sent_start)
+        parts.append(
+            f"법령 이름 「{su.chunk.title}」" + (f" 및 조문 번호 「{art}」" if art else "")
+        )
+        eg = f"{su.chunk.title}{(' ' + art) if art else ''}에서 …"
+    if su.anchor:
+        parts.append(f"핵심어 「{su.anchor}」")
+        eg = eg or f"{su.anchor}은(는) …"
+    if not parts:
+        return ""
+    return _KEY_NOTE.format(key=" 및 ".join(parts) + "를", eg=eg)
+
+
+def _form_note(su: SlotUnit) -> str:
+    s = su.slot
+    if s.form == "reverse_question":
+        return _REVERSE_NOTE[s.kind].format(anchor=su.anchor or "")
+    if s.form == "application":
+        a = su.anchor
+        return _APPLICATION_NOTE.format(
+            span=su.span,
+            anchor_line=(
+                f" 정답 구절은 「{a}」 가 해야 하는 일이므로 상황에서 「{a}」 를 그대로 밝히고 그가 할 일을 물으십시오."
+                if a
+                else ""
+            ),
+        )
+    return _NOTES.get(s.form, "").format(span=su.span)
+
+
 def user_prompt(su: SlotUnit, feedback: str | None) -> str:
     s = su.slot
     tf = s.form == "truefalse"
     bl = blank_sentence(su)
-    note = _NOTES.get(s.form, "").format(span=su.span)
+    note = _form_note(su) + _key_note(su)
     art = _article_note(su)
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=su.id,
@@ -1221,6 +1348,8 @@ async def roundtrip(
     ask = {
         "truefalse": "위 진술이 참인지 거짓인지 답하십시오.",
         "list_question": "원문의 항목을 모두 답하십시오.",
+        "application": "상황에 적용되는 원문 규칙에서 질문이 묻는 구절을 원문 그대로 답하십시오.",
+        "reverse_question": "원문에서 질문이 묻는 구절(뜻 또는 할 일)을 원문 그대로 답하십시오.",
     }.get(s.form, "질문에 답하십시오.")
     user = prompt_template(PROMPT_RT_ID).format(
         unit_id=su.id, source=su.chunk.text, question=final, options=opts, ask=ask
@@ -1297,13 +1426,16 @@ async def judge_candidate(
     res = G.check_judge_snapped(
         run.structured,
         su.chunk.text,
-        G.QJ_REASONS_V1,
+        QJ_REASONS_V3,
         status=run.status,
-        checklist_items=G.QJ_CHECKLIST_V1,
+        checklist_items=QJ_CHECKLIST_V3,
     )
-    return G.JudgeOutcome(
+    jo = G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
     )
+    amb = run.structured.get("ambiguous") if isinstance(run.structured, dict) else None
+    jo.ambiguous = amb if isinstance(amb, bool) else None  # type: ignore[attr-defined] — 기록만(D2-0464): verdict 에 영향 없음
+    return jo
 
 
 async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
@@ -1340,7 +1472,9 @@ async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
             return G.JudgeOutcome(
                 G.JudgeResult(None, [], [], False, "c2.roundtrip_mismatch"), [], 0, [], "ok"
             )
-        return await judge_candidate(env, su, candidate_text(su, final), c1res, att, ukey)
+        jo = await judge_candidate(env, su, candidate_text(su, final), c1res, att, ukey)
+        state["ambiguous"] = getattr(jo, "ambiguous", None)
+        return jo
 
     out = await G.run_state_machine(
         su.id,
@@ -1353,6 +1487,8 @@ async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
     )
     if out.c2 is not None:
         out.c2["roundtrip"] = state.get("roundtrip")
+        if state.get("ambiguous") is not None:  # D2-0464 — 모호함은 기록만(옛 줄은 이 칸이 없음)
+            out.c2["ambiguous"] = state["ambiguous"]
         if (
             env.paired
         ):  # 교차 판정 — 왕복·판정을 맡은 모델(같은 모델 판정이면 이 칸이 없음 = 옛 줄과 같음)
@@ -1378,7 +1514,7 @@ def dedup_pass(
 ) -> dict[str, dict[str, Any]]:
     """같은 실행 안 질문 근접 중복(qagen.md §5 `qg.dedup`) — 8-그램 자카드 ≥ 0.8. 같은 조각 안은 질문만, 다른 조각끼리는 질문 + 정답. 슬롯 id 순으로 먼저 온 쪽을 남기고
     나중 쪽을 `check_failed{c1, qg.dedup}` 로 내림(재시도하지 않음 — 다시 써도 같은 자리). 반환 = {탈락 슬롯 id: {of, jaccard}}."""
-    kept: list[tuple[str, str, set[str], set[str]]] = []
+    kept: list[tuple[str, str, set[str], set[str], str]] = []
     dropped: dict[str, dict[str, Any]] = {}
     for o in sorted(outcomes, key=lambda x: x.unit_id):
         if o.status != "generated" or not o.text:
@@ -1388,7 +1524,9 @@ def dedup_pass(
         sq = K.shingles(q)
         sqa = K.shingles(q + " ⟂ " + su.expected_answer)
         hit = None
-        for kid, kchunk, kq, kqa in kept:
+        for kid, kchunk, kq, kqa, kfact in kept:
+            if kfact == su.fact_id:
+                continue  # 같은 사실의 다른 꼴(역방향·참거짓·응용)은 일부러 같은 사실을 다시 말하므로 중복으로 보지 않음(D2-0464)
             a, b = (sq, kq) if kchunk == su.chunk.id else (sqa, kqa)
             j = K.jaccard(a, b)
             if j >= K.DEDUP_JACCARD:
@@ -1402,7 +1540,7 @@ def dedup_pass(
                 o.attempts[-1]["c1"]["qg.dedup"] = "fail"
             o.extra["dedup"] = dropped[o.unit_id]
         else:
-            kept.append((o.unit_id, su.chunk.id, sq, sqa))
+            kept.append((o.unit_id, su.chunk.id, sq, sqa, su.fact_id))
     return dropped
 
 
@@ -1506,6 +1644,8 @@ def build_cpt_record(
         "form": s.form,
         "slot_rule": s.kind,
         "template": s.template,
+        "fact_id": su.fact_id,
+        "bundle": {"index": s.bundle, "size": s.bundle_size},
         "use": "pilot_only" if p.scope == "pilot" else "train",
         "attempt": att["attempt"],
         "answer": {
@@ -1537,6 +1677,7 @@ def build_cpt_record(
             "reasons": (o.c2 or {}).get("reasons", []),
             "quotes_ok": (o.c2 or {}).get("quotes_ok"),
             "calls": o.judge_calls,
+            "ambiguous": (o.c2 or {}).get("ambiguous"),
         },
         "bm25": o.extra.get("bm25") or {"rank": None, "k": p.bm25_k},
         "cleanup": att["cleanup"],
@@ -1545,6 +1686,12 @@ def build_cpt_record(
     }
     if s.options:
         gen["options"] = [dict(x) for x in s.options]
+    if s.extra.get("ambiguous_value"):
+        gen["ambiguous_value"] = (
+            True  # 같은 문장에 같은 꼴의 값이 나란히 있음(D2-0464 — 거르지 않고 기록만)
+        )
+    if s.extra.get("anchor"):
+        gen["anchor"] = dict(s.extra["anchor"])  # 역방향·응용(할 일) — 정방향 정답 구간(핵심어)
     if s.form == "truefalse":
         gen["truth"] = bool(s.truth)
         if s.truth is False:

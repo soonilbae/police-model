@@ -30,7 +30,15 @@ _RESERVED_REQUEST_FIELDS = frozenset(
     }
 )
 STRATA = ("law", "admrule", "precedent", "manual", "textbook", "kci")
-FORMS = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
+FORMS = (
+    "span_question",
+    "truefalse",
+    "mcq4",
+    "value_question",
+    "list_question",
+    "reverse_question",
+    "application",
+)
 FACT_CHECKS = ("numbers", "polarity", "modality", "proviso")
 #: 원천 갈래 → 생성을 연 자리(config synth.open_slots 의 이름). 판례는 경찰 소관 법령과 같은 줄(판결요지·판단 부분 — 조율자 확인 항목)
 OPEN_SLOT_OF = {
@@ -50,7 +58,15 @@ DEFAULT_FORMS: dict[str, list[str] | None] = {
     "textbook": ["span_question", "truefalse", "mcq4", "list_question"],
     "kci": ["span_question", "truefalse"],
 }
-FormName = Literal["span_question", "truefalse", "mcq4", "value_question", "list_question"]
+FormName = Literal[
+    "span_question",
+    "truefalse",
+    "mcq4",
+    "value_question",
+    "list_question",
+    "reverse_question",
+    "application",
+]
 
 
 class ArtRef(BaseModel):
@@ -288,7 +304,15 @@ class QagenParams(BaseModel):
         default=3,
         ge=1,
         json_schema_extra={
-            "doc": "조각마다 문항 자리 상한(config synth.domain_doc_qa.max_items_per_chunk)"
+            "doc": "조각마다 사실(정답 구간) 수 상한(config synth.domain_doc_qa.max_items_per_chunk) — 문항 자리 수 상한은 이 값 × forms_per_span"
+        },
+    )
+    forms_per_span: int = Field(
+        default=2,
+        ge=1,
+        le=4,
+        json_schema_extra={
+            "doc": "한 사실(정답 구간)마다 내는 문항 꼴 수 상한(config qagen.forms_per_span, D2-0464 — 같은 사실의 정방향·역방향·참거짓·응용 묶음). 1 이면 묶음 없이 옛 동작(한 사실 한 문항). 묶음 동반 꼴은 forms 에 든 것 중 그 사실에 맞는 것만. 조각마다 사실 수 상한은 max_items_per_chunk"
         },
     )
     bm25_k: int | None = Field(

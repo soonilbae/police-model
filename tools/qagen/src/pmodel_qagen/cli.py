@@ -23,6 +23,8 @@ from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
 from . import checks as CK
 from . import factcheck as FC
+from . import factmeasure as FM
+from . import fakeqa as FQ
 from . import gencore as G
 from . import qakit as K
 from . import units as U
@@ -56,6 +58,7 @@ USED = {
         "forms",
         "open_slots",
         "max_items_per_chunk",
+        "forms_per_span",
         "bm25_k",
         "qa_rules",
         "fact_checks",
@@ -471,7 +474,7 @@ def _run_generate(
         else G.EndpointInfo("fake://", "FAKE_KEY", "fake-model", 32768, 4)
     )
     engine = (
-        G.FakeEngine(G.FakeKnobs.from_env(), served_model=endpoint.model)
+        FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=endpoint.model)
         if eng == "fake"
         else G.HttpEngine(endpoint, http_retries=p.http_retries)
     )
@@ -500,7 +503,7 @@ def _run_generate(
             else G.EndpointInfo("fake://", "FAKE_KEY", f"fake-judge-{jname}", 32768, 4)
         )
         jengine = (
-            G.FakeEngine(G.FakeKnobs.from_env(), served_model=jendpoint.model)
+            FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=jendpoint.model)
             if eng == "fake"
             else G.HttpEngine(jendpoint, http_retries=p.http_retries)
         )
@@ -602,6 +605,8 @@ def _run_generate(
             "chunk_id": su.chunk.id,
             "form": su.form,
             "slot_rule": su.slot.kind,
+            "fact_id": su.fact_id,
+            "bundle": {"index": su.slot.bundle, "size": su.slot.bundle_size},
             "answer": {"start": su.slot.start, "end": su.slot.end},
             "status": o.status,
             "stage": o.stage,
@@ -780,7 +785,15 @@ def _run_generate(
         "uncovered_used": sum(1 for su in units if not su.slot.covered_overlap),
         "covered_used": sum(1 for su in units if su.slot.covered_overlap),
         "derive_input": None if not cov_inputs else cov_stats,
+        **_fact_coverage(plans, outcomes, unit_by_id),
     }
+    drops: Counter[str] = Counter()
+    for pl in plans.values():
+        drops.update(pl.stats.get("drops") or {})
+    m["qagen.candidate_drops"] = dict(sorted(drops.items()))
+    m["qagen.forms_per_fact"] = _forms_per_fact(units, outcomes, unit_by_id)
+    m["qagen.form_mix"] = _form_mix(outcomes, unit_by_id)
+    m["qagen.ambiguous_recorded"] = _ambiguous_recorded(outcomes, unit_by_id)
     ranks = [o.extra["bm25"]["rank"] for o in outcomes if (o.extra.get("bm25") or {}).get("rank")]
     missing = sum(
         1 for o in outcomes if o.extra.get("bm25") is not None and not o.extra["bm25"].get("rank")
@@ -925,6 +938,47 @@ def _run_generate(
         "units": done_paths["units"].relative_to(out).as_posix(),
         "cached": {"items": False, "units": False},
     }
+
+
+def _accepted_units(
+    outcomes: list[G.UnitOutcome], unit_by_id: dict[str, U.SlotUnit]
+) -> list[tuple[G.UnitOutcome, U.SlotUnit]]:
+    return [(o, unit_by_id[o.unit_id]) for o in outcomes if o.status == "generated"]
+
+
+def _fact_coverage(
+    plans: dict[str, U.ChunkPlan], outcomes: list[G.UnitOutcome], unit_by_id: dict[str, U.SlotUnit]
+) -> dict[str, Any]:
+    """`qagen.coverage` 의 사실 덮음 칸(D2-0464 ③) — 사실 = 생성이 열린 조각의 후보 구간 전부."""
+    facts = sum(pl.stats.get("candidates", 0) for pl in plans.values())
+    planned = [su.fact_id for pl in plans.values() for su in pl.slots]
+    accepted = [su.fact_id for _o, su in _accepted_units(outcomes, unit_by_id)]
+    return FM.fact_coverage(facts, planned, accepted)
+
+
+def _forms_per_fact(
+    units: list[U.SlotUnit], outcomes: list[G.UnitOutcome], unit_by_id: dict[str, U.SlotUnit]
+) -> dict[str, Any]:
+    planned: dict[str, list[str]] = {}
+    for su in units:
+        planned.setdefault(su.fact_id, []).append(su.form)
+    acc: dict[str, list[str]] = {}
+    for _o, su in _accepted_units(outcomes, unit_by_id):
+        acc.setdefault(su.fact_id, []).append(su.form)
+    return FM.forms_per_fact(planned, acc)
+
+
+def _form_mix(outcomes: list[G.UnitOutcome], unit_by_id: dict[str, U.SlotUnit]) -> dict[str, Any]:
+    return FM.form_mix(su.form for _o, su in _accepted_units(outcomes, unit_by_id))
+
+
+def _ambiguous_recorded(
+    outcomes: list[G.UnitOutcome], unit_by_id: dict[str, U.SlotUnit]
+) -> dict[str, Any]:
+    return FM.ambiguous_recorded(
+        ((o.c2 or {}).get("ambiguous"), bool(su.slot.extra.get("ambiguous_value")))
+        for o, su in _accepted_units(outcomes, unit_by_id)
+    )
 
 
 def _share_projection(

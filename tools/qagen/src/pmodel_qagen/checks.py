@@ -81,6 +81,8 @@ GEN_KEYS_REQUIRED = {
     "form",
     "slot_rule",
     "template",
+    "fact_id",
+    "bundle",
     "use",
     "attempt",
     "answer",
@@ -99,7 +101,7 @@ GEN_KEYS_REQUIRED = {
     "flags",
     "eval_refs",
 }
-GEN_KEYS_OPTIONAL = {"options", "truth", "swap"}
+GEN_KEYS_OPTIONAL = {"options", "truth", "swap", "ambiguous_value", "anchor"}
 #: 시험이 끝점 없이 끝점 검사를 돌리게 하는 자리 — 엔진을 만드는 함수 (EndpointInfo) -> Engine
 ENGINE_FACTORY: Callable[[G.EndpointInfo], G.Engine] | None = None
 
@@ -312,7 +314,7 @@ def engine_kind(p: QagenParams) -> str:  # cli.engine_name 과 같은 규칙(순
 
 
 def all_skill_names() -> list[str]:
-    forms = ("span_question", "truefalse", "mcq4", "value_question", "list_question")
+    forms = K.FORMS
     return sorted(
         {
             n
@@ -711,6 +713,11 @@ def post_items(
             s = su.slot
             if (s.form, s.start, s.end) != (g["form"], ans["start"], ans["end"]):
                 probs.append("다시 배정한 자리의 꼴·구간이 레코드와 다름")
+            if g.get("fact_id") != s.fact_id or g.get("bundle") != {
+                "index": s.bundle,
+                "size": s.bundle_size,
+            }:
+                probs.append("다시 배정한 사실 id·묶음 순번이 레코드와 다름")
             if [dict(o) for o in s.options] != [dict(o) for o in g.get("options", [])]:
                 probs.append("다시 배정한 객관식 보기(순서 포함)가 레코드와 다름")
             if g["form"] == "truefalse" and (

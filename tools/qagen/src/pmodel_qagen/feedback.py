@@ -131,6 +131,25 @@ def explain(
         return [
             f"{kind} 「{ex}」 이 너무 짧아 혼자 서지 못합니다 — 정답 문장의 조건(주체·상황·요건)을 넣어 무엇을 묻는지 알 수 있게 쓰십시오"
         ]
+    if check == "qg.key_named":
+        nm = titles[0] if titles else ""
+        if "조문 번호" in d:
+            return [
+                f"{kind}에 조문 번호가 없습니다({_cut(d, 80)}) — 이 문항은 지식을 이름으로 불러 묻는 연습이라, 법령 이름 「{_cut(nm, 40)}」 과 이 내용이 든 조문 번호를 함께 밝혀야 합니다"
+                "(조각 글의 `## 제N조` 제목 줄의 번호)"
+            ]
+        if "핵심어" in d:
+            return [
+                f"{kind}에 묻는 대상의 이름이 없습니다({_cut(d, 80)}) — 정답 구절의 반대편 말(정의되는 용어·주체)을 질문에 그대로 쓰십시오. 「이것」「이 규정」 같은 말로 대신하지 않습니다"
+            ]
+        return [
+            f"{kind}에 법령 이름 「{_cut(nm, 40)}」 이 없습니다 — 법령 이름을 넣어 어느 법령인지 특정하십시오(약칭이면 `law_full_name` 으로 정식 이름을 확인)"
+        ]
+    if check == "qg.application_ok":
+        return [
+            f"응용 질문 「{ex}」 이 형식에 맞지 않습니다({_cut(d, 80)}) — 일반 인물(「경찰관 A」「운전자」)이 나오는 짧은 상황 두세 문장 뒤에 질문 한 문장을 쓰고, "
+            "상황에는 날짜·금액·고유 이름 없이 규칙 문장에 있는 조건만 쓰십시오"
+        ]
     if check == "qg.no_context_attribution":
         ph = _first_quoted(d)
         return [

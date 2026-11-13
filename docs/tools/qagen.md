@@ -5,6 +5,8 @@
 > **근거**: D2-0436 ② · D2-0437 ①~⑧ · D2-0438 ② · D2-0439 ⑤ · **D2-0441**(원격 HTTP 끝점 · deepagents · 흐름 고정) · **D2-0442**(한 run = 한 모델 — 왕복 검사도 같은 모델) · 사람 지시 2026-11-12(두 갈래 병렬 파일럿·비교표 한 명령 · 판정에도 deep agents) · D2-0213 · D2-0132 ③④ · D2-0129·D2-0153 · D2-0214 ② · D2-0094 ①. 조사 `docs/research/2026-11-12_deepagents-generation-harness.md` · `2026-11-11_cpt-qa-generation-deep-review.md` · `2026-10-24_cpt-qa-type-design.md`, 설계 `docs/data/2026-10-22_police-statute-qa-generation.md`·`2026-10-22_domain-doc-qa-generation.md`.
 >
 > **이름**: `qagen`(판 1 그대로 — 「CPT 용」은 산출 꼴의 계약으로 지킴).
+>
+> **판 3.0(2026-11-13, D2-0464)**: 문답 기준을 CPT 목적(지식 주입·꺼내 쓰기·응용 연습)으로 재정의 — 엄격 유지(정확성) · 「혼자 서는 질문」→「지식을 이름으로 부르는 질문」 · 「배울 가치」→「일반 지식」 · 모호함은 기록만 · 같은 사실의 꼴 묶음 · 응용 꼴 · 사실 지표. 본문 §1·§3·§4·§5·§7·§8 에 반영, 요약은 맨 아래 「판 3.0 회차 메모」·[`generation-common.md` 판 3.0](../design/generation-common.md).
 
 ## 1. CPT 용 QA 가 SFT·벤치 QA 와 다른 점(판 1 그대로, 검증 줄만 판 2)
 
@@ -13,7 +15,9 @@
 | 목표 | 원문 지식의 **사실 덮음** | §4 덮지 못한 사실 우선 · 조각당 자리 상한 |
 | 틀 | 일반 글, 채팅 틀 없음(렌더는 mix) | §3 — `messages` 는 구조 칸 |
 | 답 | **짧은 원문 구절**(≤ 30자 `ANSWER_MAX_CHARS`) + 「구절이 든 원문 문장」 — 둘 다 코드가 원문에서(D2-0437 ⑥) | §3 `answer.span`·`answer.sentence` |
-| 정답 엄밀성 | 감사 오류 ≤ 2%(2단계 판정식) | 생성 공통 §G8 |
+| 정답 엄밀성 | 감사 오류 ≤ 2%(2단계 판정식) — **틀린 정답·도출 불가·사실 왜곡·표지 오류·성립 불가 거짓 값·깨진 글은 엄격**(판 3.0) | 생성 공통 §G8 |
+| 질문 기준(판 3.0) | **지식을 이름으로 부르는 질문**(법령 이름+조문·개념·용어·기관·절차 이름 — 옆 글을 가리키지 않음) · **다시 쓰이는 일반 지식**(규칙·정의·요건·절차·기한·예외·주체; 개별 사건·문서 기록 아님). **정답이 둘로 읽히는 것·쉬움·오답 보기 질은 결함이 아님**(모호함은 기록만) | §5 `qg.key_named` · 판정 점검 목록 V3 |
+| 같은 사실 반복 | **같은 사실을 여러 꼴로**(정방향·역방향·참거짓·응용) — 추출 조건(Physics 3.1) | §4.1 ⑤ · §3 `fact_id` |
 | 다양성 | 서로 다른 답 자리 여럿 · 질문 틀 결정적 순환 | §4.3 |
 | 검증(판 2) | C1 전수 결정적 + **같은 모델** 왕복 답(코드 대조) + **같은 모델 판정 에이전트**(전수) + 감사 200(2단계, 갈래마다) | §5 |
 | 오염 | 몫 상한·출력 쪽 대조 | §5·생성 공통 §G7.3·§G1 ④ |
@@ -38,13 +42,14 @@
  messages: [{role: user, content: <질문>(+ 보기 줄들)}, {role: assistant, content: <정답 구절>}],
  meta: {source, source_doc_id, unit_key, group_id: "doc:<doc_id>", split: "train", rule_version: "qagen-1",
         qa: {question, answer},                                   # mix 의 차단목록 대조 재료(derive 와 같은 칸)
-        gen: {unit_id, chunk_sha256, form, slot_rule, use, attempt, answer: {span, start, end, sentence, sentence_start, sentence_end},
-              options?: [{text, key}], truth?: bool, swap?: {from, to},
+        gen: {unit_id, chunk_sha256, form, slot_rule, fact_id, bundle{index, size}, use, attempt, answer: {span, start, end, sentence, sentence_start, sentence_end},
+              options?: [{text, key}], truth?: bool, swap?: {from, to}, anchor?: {start, end, kind}, ambiguous_value?: true,
               generator{name, family, repo, revision, revision_verified, served_model}, engine{…}, harness{…}, skills[], tools[],
               prompt{id, sha256}, sampling, checks{<검사 id>: pass|skip},
-              roundtrip{answer, match}, judge{verdict, reasons[], quotes_ok, calls}, bm25{rank, k}, cleanup[], flags[], eval_refs[]}}}
+              roundtrip{answer, match}, judge{verdict, reasons[], quotes_ok, calls, ambiguous}, bm25{rank, k}, cleanup[], flags[], eval_refs[]}}}
 ```
 
+- **판 3.0**: `fact_id` = 같은 사실(정방향 정답 구간)의 문항 묶음이 공유하는 첫 문항의 자리 id, `bundle` = 묶음 안 순번·크기, `anchor` = 역방향·응용(할 일) 문항이 질문에 밝혀야 하는 핵심어(정의 용어·주체)의 원문 좌표, `ambiguous_value` = 같은 문장에 같은 꼴의 값이 나란히 있는 자리(표시만), `judge.ambiguous` = 판정이 「답이 둘로 읽힐 수 있다」고 한 값(기록 없음 = null). 레코드 id 는 `<꼴>:<문서>:<조각>@<시작>-<끝>`(역방향은 답 구간이 정의 본문·할 일이라 시작·끝이 다름), 자리 id 는 첫 문항 `<조각>@<시작>-<끝>` · 동반 문항 `…~<꼴>`.
 - 판 1 의 `gen.crosscheck{model, answer, match}` → **`gen.roundtrip{answer, match}`**(모델은 generator 와 같음 — 따로 적지 않음) + `gen.judge`.
 - id·좌표·`messages` 규칙은 판 1 그대로(순번 없음, 좌표 바탕 = `chunk_sha256`, CPT 글은 mix 가 평문 틀로 렌더).
 
@@ -55,7 +60,9 @@
 1. **후보 추출(결정적, `qakit` — §G1)**, 꼴별: 수치·기간·금액 + 단위 · 「수치 + 경계어」 짝 · 주체(「…은/는 … 할 수 있다/하여야 한다」의 주어 구) · 정의 용어(「"…"이란 …을 말한다」) · 호 목록(요건·예외 나열 — 목록이 조각 안에서 닫힐 때만) · 판례 판결요지의 결론 구절. 답 ≤ `ANSWER_MAX_CHARS`(30자).
 2. **덮음 빼기**(D2-0437 ⑧ — 규칙 QA 가 덮지 못한 사실 우선): `covered`(derive 학습 산출)의 `meta.qa.answer` 를 같은 원천 문서의 조각 글에서 찾아(정규화 `norm-1` 문자열 일치) 그 구간을 「덮음」으로 표시. 덮인 후보는 **뒤로 미룸**(버리지 않음 — 자리가 남을 때만 씀) · 같은 (원천 문서, 답 구간)은 내지 않음(교차 중복 — §G1 ⑤).
 3. **배정**: 조각마다 자리 상한 `synth.domain_doc_qa.max_items_per_chunk`(3 — 기존 키, 법령 문항도 같은 값으로 읽음 — 장부 기록 후보). 덮지 않은 후보를 꼴 순환(꼴 목록을 `sha256("slot:<seed>:<unit_id>:<꼴>")` 순)으로 먼저 채움. 자리가 하나도 없으면 조각 상태 `skipped(no_slot)`, 후보가 모두 덮였으면 `skipped(covered)`.
-4. 꼴(`forms` — D2-0213 시작 세트 중 **모델이 질문을 쓰는 것**): `span_question`(구절이 답인 질문 — M1) · `truefalse`(참거짓 — 모델은 참 진술 한 문장을 쓰고 거짓은 코드가 값을 바꿈 — M3) · `mcq4`(4지 — 모델은 질문만, 보기는 같은 문서·같은 꼴 값에서 코드 — M4) · `value_question`(수치·기간·주체 — M5) · `list_question`(요건 나열 — 답 = 원문 호 목록 전부, M7). 원천별 허용 꼴 = D2-0213 표(법령 = 경찰 소관만 M3·M5·M7, 판례 = M1·M3, 매뉴얼 = M1·M3·M4·M5·M7, 교재 = M1·M3·M4·M7, KCI = M1·M3). **빈칸**(원문 문장 그대로에 빈칸)은 틀이 쓰므로 derive 몫(§G1 ①). 절차 순서(뺌 — D2-0213)·모델 추론형(상황→조문·두 곳 비교·한 원문 2-hop — 시작 몫 0, Q2-122 ①)은 구현 값에 없음.
+4. 꼴(`forms` — D2-0213 시작 세트 중 **모델이 질문을 쓰는 것**): `span_question`(구절이 답인 질문 — M1) · `truefalse`(참거짓 — 모델은 참 진술 한 문장을 쓰고 거짓은 코드가 값을 바꿈 — M3) · `mcq4`(4지 — 모델은 질문만, 보기는 같은 문서·같은 꼴 값에서 코드 — M4) · `value_question`(수치·기간·주체 — M5) · `list_question`(요건 나열 — 답 = 원문 호 목록 전부, M7). 원천별 허용 꼴 = D2-0213 표(법령 = 경찰 소관만 M3·M5·M7, 판례 = M1·M3, 매뉴얼 = M1·M3·M4·M5·M7, 교재 = M1·M3·M4·M7, KCI = M1·M3) + **판 3.0 묶음 동반 꼴 둘**: `reverse_question`(역방향 — 정의 용어 ↔ 정의 본문, 주체 ↔ 주체가 하는 일; 답 = 코드가 원문에서 자른 구간 6~60자, 질문에 핵심어를 원문 그대로) · `application`(응용 — 규칙·정의·요건 문장을 짧은 일반 상황 두세 문장 + 질문으로; 답 = 규칙 문장에서 코드가 자른 구간, 주체 사실은 「주체가 해야 하는 일」, 판례는 판시사항·판결요지·법리 문장의 법리·결론만, 사건 고유 날짜·금액·이름 없이). 허용: 법령·행정규칙·매뉴얼·교재·판례 = 응용, KCI 는 역방향만(권고 — config 값). 참거짓은 주체·정의 용어에도(같은 문서 다른 조각의 같은 종류 값으로 바꿈 — 묶음 동반으로만). **빈칸**(원문 문장 그대로에 빈칸)은 틀이 쓰므로 derive 몫(§G1 ①). 절차 순서(뺌 — D2-0213)·모델 추론형(상황→조문·두 곳 비교·한 원문 2-hop — 시작 몫 0, Q2-122 ①)은 구현 값에 없음.
+
+5. **같은 사실의 묶음(판 3.0)**: 위 ③ 에서 고른 자리 하나 = **사실**(정답 구간). `max_items_per_chunk` 는 조각당 사실 수 상한이고, 사실마다 파라미터 `forms_per_span`(기본 2, 1~4; 1 이면 옛 동작) 개까지 문항 — 첫 문항 = 고른 꼴, 동반 = 그 사실에 맞는 역방향·참거짓·응용(참거짓이 첫 문항이면 정방향 질문)을 `sha256("comp:<시드>:<사실 id>:<꼴>")` 순으로. 한 사실에 같은 꼴은 하나, 정방향 질문도 하나. 같은 사실의 문항은 근접 중복(`qg.dedup`)으로 보지 않음. 답이 둘로 갈리는 값(`ambiguous_values`)은 더 이상 후보에서 빼지 않고 표시만(`ambiguous_value`); 같은 문장의 범위·나열 수치는 한 정답(`value_set`, 구간 질문·응용만 받음)으로 묶고 30자를 넘으면 구성원 전부를 뺌. 원문 추출이 깨진 문장(숫자·부호 흩어짐·깨진 천 단위·잘린 괄호 …)은 문장째 후보에서 뺌(`qakit.garbled_reason`).
 
 ### 4.2 질문 생성 — 모델은 질문 문장만(판 2: 생성 에이전트)
 
@@ -76,7 +83,9 @@ C1(하나라도 실패 → C1 탈락 → 재시도 1회 — 생성 공통 §G3):
 | `c1.form_parse` · `c1.refusal` · `c1.empty_form` · `c1.think_leak` · `c1.truncated` · `c1.call_limit` | 생성 공통 §G3·§G5.3 |
 | `qg.span_in_source` | 정답 구간이 조각 글 좌표에 그대로(postcheck 재셈) |
 | `qg.answer_not_in_question` | 정답 문자열이 질문에 없음 · 질문–근거 문장 겹침은 measure(판 1 그대로) |
-| `qg.self_contained` | 혼자 서는 질문(법령은 법령 이름 포함 등 — 판 1 그대로) |
+| `qg.self_contained` | **옆 글에 기대지 않는 질문**(판 3.0 — 「혼자 서는」의 뜻을 좁힘): 풀리지 않은 지시어(동법·이러한·위 ~·이 사건·「다음 각 호·목」)·법령 이름 없는 조항 번호·개별 사건의 인물 표지가 없음. 법령 이름 몫은 아래 `qg.key_named` 로 옮김 |
+| `qg.key_named` | **지식을 이름으로 부르는 질문**(판 3.0, `self_contained_question` 규칙과 함께 켜고 끔): 법령·행정규칙은 법령 이름 + (조각 글에서 이 사실이 든 `## 제N조` 제목 줄이 있으면) 조문 번호, 역방향·응용(할 일) 문항은 핵심어(정답 구간의 반대편 — 정의 용어·주체)를 질문에 그대로. 법령 이름을 알 수 없으면 그 몫은 skip. 개념·기관·절차 이름은 코드가 알 수 없어 판정 `key_named` 가 봄 |
+| `qg.application_ok` | 응용 문항만(판 3.0): 짧은 상황 + 질문(두 문장 이상·너무 길지 않음), 상황에 근거 문장에 없는 날짜·금액·사람 이름·원고/피고 등이 없음 |
 | `qg.no_context_attribution` | `CONTEXT_PHRASES_V1` 금지(판 1 그대로) |
 | `qg.no_metadata_question` | 서지 질문 금지 |
 | `qg.fact_preserve` | 질문·진술이 근거 문장의 조건을 바꾸지 않음(`factcheck` — `numnorm-1` 포함) |
@@ -90,7 +99,7 @@ C2(재시도분도 반드시 거침, 탈락이면 재시도 없음):
 | 검사 id | 뜻 |
 |---|---|
 | `qg.roundtrip` | **왕복 답**(판 2 — 판 1 `qg.crosscheck` 대체): **같은 모델** 단일 호출(조각 글 + 질문, 객관식은 보기도 — 프롬프트 판 `qx-2`, 구조 출력 `{answer}`, temperature 0) → 정규화 뒤 코드 정답과 일치(구절 꼴 포함 관계 허용 — 계약 상수). 불일치면 `c2.roundtrip_mismatch` 로 탈락하고 판정 에이전트를 부르지 않음. 판 1 의 `crosscheck_share`(표본 몫)는 지움 — 전수(D2-0441 ④) |
-| `qg.judge` | **같은 모델의 판정 에이전트**(생성 공통 §G6.2 — 새 에이전트·작성자 가림): 판정 skill `qj-base` + `qj-src-<원천 갈래>` + `qj-form-<꼴>`, 판정 도구 `read_source`·`read_neighbor`·`verify_quote`·`get_c1_results`·`answer_span`. 최종 구조 출력 `{verdict, reasons ⊆ QJ_REASONS_V1, quotes[{claim, quote}]}` — 판정 지시는 「이 질문이 원문의 이 구절을 유일한 정답으로 갖는가 · 질문이 원문 조건을 바꾸지 않았는가 · 원문 없이도 뜻이 서는가, 근거를 원문에서 인용」. 사용자 메시지 틀 `prompts/qj-2/user.txt` |
+| `qg.judge` | **같은 모델의 판정 에이전트**(생성 공통 §G6.2 — 새 에이전트·작성자 가림): 판정 skill `qj-base` + `qj-src-<원천 갈래>` + `qj-form-<꼴>`, 판정 도구 `read_source`·`read_neighbor`·`verify_quote`·`get_c1_results`·`answer_span`. 최종 구조 출력 `{checklist[{item, ok}], ambiguous, verdict, reasons ⊆ QJ_REASONS_V3, quotes[{claim, quote}]}` — **판 3.0 판정 지시**: 점검 목록 V3 일곱 항목 `key_named`(지식을 이름으로 밝혔고 옆 글에 기대지 않는가) · `general_knowledge`(다시 쓰이는 일반 지식인가 — 개별 사건·문서 기록 아님) · `answer_correct`(코드 정답이 맞는가 — 라벨·역할·성립 불가 거짓 값 포함) · `answer_whole`(조각난 정답 아님) · `grounded`(원문에서 도출됨 — 응용은 정답이 상황이 아니라 규칙에서 나옴) · `natural_form` · `conditions_kept`, 근거를 원문에서 인용. 한 항목이라도 false 면 fail. `ambiguous`(정답이 둘로 읽힐 수 있나)는 **기록만** — 판정에 영향 없음(옛 `single_answer`·이유 코드 `multiple_answers` 는 뺌). 사용자 메시지 틀 `prompts/qj-4/user.txt`(판 3.0) |
 | `c2.quote_missing` · `c2.no_quote` · `c2.judge_incomplete` | 생성 공통 §G6.2 ⑤⑥ |
 
 ## 6. 유형 몫 상한 — 셈의 자리
@@ -100,13 +109,13 @@ C2(재시도분도 반드시 거침, 탈락이면 재시도 없음):
 
 ## 7. 파라미터(계약 판 2, `pmodel_qagen.params:QagenParams`)
 
-rephrase.md §4 와 같은 칸(`model`(판 2.5 새 선택 칸 `request_fields`·`reasoning_channel` 포함)·`scope`·`harness`·`agent_max_model_calls`·`judge_max_model_calls`·`self_check_tool`·`http_retries`·`abort_after_consecutive_failures`·`judge_probes`·`sampling`·`training_licenses`·`seed`·`engine`·`limit`·cache_ignore) + **판 2.5 교차 판정 `paired_models`(`{생성 모델 이름: 판정 모델 이름}` \| null)·`paired_model_specs`(`{판정 모델 이름: 등록부 항목}` \| null)** — 이 run 의 모델이 열쇠이면 왕복 답·2차 판정·망침 표본 칸 전부가 판정 모델 끝점(env `PMODEL_PAIRED_ENDPOINT`)으로 가고 생성·C1 재시도는 생성 모델에 남음(없으면 옛 동작 — 같은 모델이 판정) + **`judge_max_tokens`(int 256~32768 \| null, 기본 null = 2048)** — 2차 판정·왕복·망침 표본 칸(C2)의 요청 `max_tokens`(null 이면 정체성·열쇠 옛 바이트 그대로, 값을 주면 요청·호출 열쇠·단위 열쇠에 들어감, 생성 칸·끝점 검사 그대로) + `forms`(config `qagen.forms.<원천 갈래>`) · `max_items_per_chunk`(config `synth.domain_doc_qa.max_items_per_chunk`) · `bm25_k`(config `qagen.bm25_k`, null) · `qa_rules`(config `synth.qa_generation_rules`) · `fact_checks`·`boundary_terms`(config `synth.*`). 판 1 의 `crosscheck`·`crosscheck_share`·`generator`·`pilot_chunks`·`max_attempts` 는 지움.
+rephrase.md §4 와 같은 칸(`model`(판 2.5 새 선택 칸 `request_fields`·`reasoning_channel` 포함)·`scope`·`harness`·`agent_max_model_calls`·`judge_max_model_calls`·`self_check_tool`·`http_retries`·`abort_after_consecutive_failures`·`judge_probes`·`sampling`·`training_licenses`·`seed`·`engine`·`limit`·cache_ignore) + **판 2.5 교차 판정 `paired_models`(`{생성 모델 이름: 판정 모델 이름}` \| null)·`paired_model_specs`(`{판정 모델 이름: 등록부 항목}` \| null)** — 이 run 의 모델이 열쇠이면 왕복 답·2차 판정·망침 표본 칸 전부가 판정 모델 끝점(env `PMODEL_PAIRED_ENDPOINT`)으로 가고 생성·C1 재시도는 생성 모델에 남음(없으면 옛 동작 — 같은 모델이 판정) + **`judge_max_tokens`(int 256~32768 \| null, 기본 null = 2048)** — 2차 판정·왕복·망침 표본 칸(C2)의 요청 `max_tokens`(null 이면 정체성·열쇠 옛 바이트 그대로, 값을 주면 요청·호출 열쇠·단위 열쇠에 들어감, 생성 칸·끝점 검사 그대로) + `forms`(config `qagen.forms.<원천 갈래>` — 판 3.0 부터 `reverse_question`·`application` 도 허용) · `forms_per_span`(int 1~4, 기본 2 — config `qagen.forms_per_span`, **판 3.0**: 사실마다 문항 꼴 수 상한, 1 이면 옛 동작) · `max_items_per_chunk`(config `synth.domain_doc_qa.max_items_per_chunk` — 판 3.0 부터 뜻이 「조각당 **사실** 수 상한」) · `bm25_k`(config `qagen.bm25_k`, null) · `qa_rules`(config `synth.qa_generation_rules`) · `fact_checks`·`boundary_terms`(config `synth.*`). 판 1 의 `crosscheck`·`crosscheck_share`·`generator`·`pilot_chunks`·`max_attempts` 는 지움.
 
 ## 8. precheck · postcheck · measures · 오류(판 2)
 
 - precheck: rephrase.md §5 와 같은 꼴(`params.style_allowed` 대신 `params.forms_allowed`) + `inputs.covered_same_source`(covered 의 원천·registry 판이 chunks 의 원천들과 맞음 — many 이므로 원천마다) · `scope.open_slot`. 판 1 의 `crosscheck.family_differs`·`generator.receipt_matches`·`generator.files_present` 는 지움.
 - postcheck `items`: types `synthetic_jsonl` checks ∪ requires(상속 `split.no_registered_units`·`record.lineage` + `gen.unit_lineage`·`gen.no_held_out`·`gen.single_model`) + `qg.recheck`(C1 결정적 재실행 — 왕복·판정은 기록 대조) · `qg.quotes_recheck` · `qg.span_recompute` · `qg.no_cross_duplicate` · `gen.use_matches_scope` · `qagen.ledger_closure` · `qagen.no_absolute_paths` · 공통 셋. `units`·`sheet`·`report` 는 rephrase.md §5 와 같은 꼴(접두 qagen.).
-- measures: 생성 공통 §G15.5 의 파일럿 measure 전부(접두 `qagen.`) + `qagen.slot_status`(문항 자리) · `qagen.by_form{<꼴>: {slots, accepted}}` · `qagen.coverage{candidates, covered_by_derive, uncovered_used, derive_input}` · `qagen.bm25{…}` · `qagen.roundtrip{run, match}` · `qagen.question_evidence_overlap{p50, p90}` · `qagen.truth_balance{true, false}` · `qagen.share_projection` · `qagen.eval{…}`·`qagen.held_out_overlap{…}`·`qagen.held_out_overlap_total` · `qagen.ledger`(단위 = 문항 자리, 보존식 `in = 자리 수 = out + Σ dropped`) · 공통 §A3 넷. 판 1 의 `qagen.crosscheck{sampled, match}`·`gpu_seconds_per_accepted_mtok`·`by_family` 는 지움.
+- measures: 생성 공통 §G15.5 의 파일럿 measure 전부(접두 `qagen.`) + `qagen.slot_status`(문항 자리) · `qagen.by_form{<꼴>: {slots, accepted}}` · `qagen.coverage{candidates, covered_by_derive, uncovered_used, derive_input, **facts, facts_planned, facts_touched, planned_fraction, touched_fraction, touched_of_planned**(판 3.0 사실 덮음 — 주 지표)}` · **`qagen.forms_per_fact`**(사실당 꼴 수 분포) · **`qagen.form_mix`**(채택 꼴 분포) · **`qagen.ambiguous_recorded`**(모호함 기록) · **`qagen.candidate_drops`**(후보 거름 이유별 수 — 깨진 문장·값 묶음 포함) · `qagen.bm25{…}` · `qagen.roundtrip{run, match}` · `qagen.question_evidence_overlap{p50, p90}` · `qagen.truth_balance{true, false}` · `qagen.share_projection` · `qagen.eval{…}`·`qagen.held_out_overlap{…}`·`qagen.held_out_overlap_total` · `qagen.ledger`(단위 = 문항 자리, 보존식 `in = 자리 수 = out + Σ dropped`) · 공통 §A3 넷. 판 1 의 `qagen.crosscheck{sampled, match}`·`gpu_seconds_per_accepted_mtok`·`by_family` 는 지움.
 - 오류: rephrase.md §7 표와 같은 이름 + `forms_not_open`(config — 「이 원천은 생성 연 자리가 아닙니다(`synth.open_slots`) — 열려면 사람 결정을 먼저」) · `covered_mismatch`(input — 「derive 학습 산출의 원천·보존 ID 판이 조각과 다릅니다 — `pmodel run derive_train` 을 같은 정제 산출로 다시 돌린 뒤」).
 
 ## 9. tool.toml 초안(rephrase.md §9 와 다른 곳만)
@@ -233,3 +242,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 ## 판 2.8 회차 메모(2026-11-13 — 판례 사실 제외·거짓 값 타당성, tool-builder)
 
 변경(qagen 전용 — 공용 `gencore.py`·`factcheck.py` 는 손대지 않음): `qakit` `qk-5`(판례는 판시사항·판결요지·법리 문장에서만 후보 — `precedent_sections`·`case_fact_reason`; 판례 밖 갈래의 사례·연구 참여자·연습문제·연구 표본 수치·`·` 나열 값·선고/보도/회신 날짜·서지 인용·조각 정답(`answer_fragment`)·「다음 각 목」 정의 거름; 답이 둘로 갈리는 값 `ambiguous_values`; 거짓 값 타당성 `slot_swap_blocked`·`alt_inconsistent`·`sibling_boundary` — 뒤집힌 범위·비율 쌍·나눈 개수·「A 중 B」 순서·문장의 다른 수와 같아짐·알려진 사건 시작 연도 하한·「이내 → 미만」 제거·법령 밖 갈래는 방향이 반대인 경계어 바꿈만) · C1 `qg.self_contained`(법령·행정규칙 제외)가 개별 사건 인물 표지(`individual_case_reference`)와 글에 없는 「다음 각 호·목」(`list_reference`)을 탈락시키고 `unresolved_deixis` 에 「이 중에서·이 가운데」 추가 — **§5 표의 `qg.self_contained` 행 문안 갱신은 계약 쪽 몫**(오류 글: 「개별 사건의 인물·표현 …」「풀리지 않은 지시어 다음 각 호·목(…)」) · 쉬운 말 피드백 문구 · skill 판 올림(생성 `qg-base` 4·`qg-src-precedent` 4 / 판정 `qj-base` 7·`qj-src-precedent` 4·`qj-src-kci` 4·`qj-src-manual` 4·`qj-src-textbook` 3·`qj-form-truefalse` 5·`qj-form-value-question` 4·`qj-form-span-question` 3). 후보를 더 거르므로 **같은 입력·시드라도 문항 자리가 달라진다**(`qakit` 판이 열쇠에 들어 있어 옛 산출과 자동으로 다른 run). 후보 수(파일럿 조각 기준): 판례 −86%·논문 −16%·매뉴얼 −30%·교재 −27%·법령 −2%(정의가 「다음 각 목」 목록인 것)·행정규칙 −1%. 판례는 판시사항·판결요지·법리 문장 위주만 남아 자리가 서는 조각이 36→15/64 로 줄어든다 — **판례 문항 수가 목표에 모자라면 다음 판에서 판결요지 구간에 우선순위를 주거나 판례를 문항 대상에서 뺄지 사람이 정할 일**(추천: 먼저 새 파일럿 감사로 남은 판례 문항의 품질을 본 뒤). 계약(`tool.toml`·`types.toml`) 바꿈 없음. 설계 정본은 생성 공통 「판 2.8」 문단, 실측은 `tools/qagen/README.md` 2.8 절.
+
+## 판 3.0 회차 메모(2026-11-13 — CPT 문답 기준 재정의 D2-0464 + 감사 판 6 추가 범위, tool-builder)
+
+설계·실측은 [`generation-common.md` 「판 3.0 CPT 문답 기준 재정의」](../design/generation-common.md). 변경(qagen 전용 — 공용 `gencore.py`·`factcheck.py` 는 손대지 않음; 새 꼴 대역은 `fakeqa.py` 의 `QagenFakeEngine`): `qakit` `qk-6`(새 꼴 둘·`Slot.fact/bundle`·`assign_slots(forms_per_span)`·`reverse_target`·`rule_sentence_ok`·`article_key`·`application_problem`·`garbled_reason`·`merge_value_sets`·`statement_source_ok`) · C1 `qg.key_named`·`qg.application_ok` 추가, `qg.self_contained` 는 옆 글 의존으로 좁힘(**§5 표 문안 갱신은 이 문서에 이미 반영**) · 판정 점검 목록 V3(`units.QJ_CHECKLIST_V3`)·이유 목록 V3·`ambiguous` 칸 · 프롬프트 `qg-4`·`qx-4`·`qj-4` · skill 판 올림(`qg-base` 5·`qg-form-span-question` 3·`qg-form-truefalse` 4·`qg-form-value-question` 4·`qg-src-*`·`qj-base` 8·`qj-form-*`·`qj-src-*`) + 새 skill 넷(`qg/qj-form-application`·`qg/qj-form-reverse-question`) · 파라미터 `forms_per_span` · measure 네 개 + `qagen.coverage` 확장. 설정 배선(`recipes/police/config/qagen.yaml`·`recipe.yaml`)은 이 회차 범위 밖 — 보고서의 제안 값 참고. 후보를 더 거르고 묶으므로 **같은 입력·시드라도 문항 자리가 달라진다**(`qakit` 판이 열쇠에 들어 있어 옛 산출과 자동으로 다른 run). 계약(`tool.toml` `[parameters]`·`[measures]`)은 `toolspec --write/--sync-copies` 로 다시 만듦. 열린 안건: ① 대리 모델 효과 측정(D2-0464 ④ — 문답 기준 확정 뒤 한 번) ② `key_named`·`general_knowledge` 판정 skill 의 실효과는 원격 파일럿으로만 잼 ③ 행정규칙은 config 에서 아직 null(열려면 사람 결정).

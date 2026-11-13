@@ -323,9 +323,12 @@ def test_ambiguous_values_coordinated_and_bare_codes():
     cs = K.extract_candidates(AMB, stratum="manual")
     amb = K.ambiguous_values(AMB, cs)
     spans = {AMB[s:e] for s, e in amb}
-    assert {"500,000원", "200,000원"} <= spans
     assert {"112", "119"} <= spans
     assert "1백만원" not in spans
+    # D2-0464 추가 — 「500,000원 또는 200,000원」은 한 값 묶음(value_set)으로 합쳐져 한쪽만 정답이 되지 않음
+    sets = [AMB[c.start : c.end] for c in cs if c.kind == "value_set"]
+    assert "500,000원 또는 200,000원" in sets, sets
+    assert not {"500,000원", "200,000원"} & {AMB[c.start : c.end] for c in cs if c.kind == "number"}
 
 
 def test_middle_dot_enumerated_values_are_dropped_at_candidate_stage():
@@ -334,19 +337,25 @@ def test_middle_dot_enumerated_values_are_dropped_at_candidate_stage():
     assert drops_of(t, "manual").get("number_enumeration", 0) >= 2
 
 
-def test_assign_slots_skips_ambiguous_for_value_question_but_not_truefalse(monkeypatch):
-    def slots(forms):
-        pool = K.build_doc_pool([("d", AMB, "manual")])
-        sl, _ = K.assign_slots(
-            "c", "d", AMB, stratum="manual", forms=forms, seed=0, max_items=6, pool=pool
-        )
-        return {AMB[s.start : s.end] for s in sl}
-
-    vq = slots(["value_question"])
-    assert not vq & {"500,000원", "200,000원", "112", "119"}, vq
-    monkeypatch.setattr(K, "ambiguous_values", lambda *a, **k: set())
-    off = slots(["value_question"])
-    assert off & {"500,000원", "200,000원", "112", "119"}, "거름을 끄면 갈리는 값이 돌아옴"
+def test_assign_slots_records_ambiguous_values_instead_of_dropping_them_and_completes_value_sets():
+    """D2-0464 ① — 답이 둘로 갈리는 값은 더 이상 후보에서 빼지 않고 기록만(slot.extra). 나열 값은 한 정답(value_set)으로 묶임(한쪽만 정답이 되지 않음)."""
+    pool = K.build_doc_pool([("d", AMB, "manual")])
+    sl, st = K.assign_slots(
+        "c", "d", AMB, stratum="manual", forms=["value_question"], seed=0, max_items=6, pool=pool
+    )
+    got = {AMB[s.start : s.end]: s for s in sl}
+    assert not {"500,000원", "200,000원"} & set(got), "나열의 한쪽만 정답이 되면 안 됨"
+    cs = K.extract_candidates(AMB, stratum="manual")
+    assert [
+        c
+        for c in cs
+        if c.kind == "value_set" and AMB[c.start : c.end] == "500,000원 또는 200,000원"
+    ]
+    codes = {k: v for k, v in got.items() if k in ("112", "119")}
+    assert codes and all(v.extra.get("ambiguous_value") for v in codes.values()), (
+        "갈리는 맨숫자는 거르지 않고 표시만"
+    )
+    assert st["ambiguous"] >= 2
 
 
 # ───────────────────────────── 거짓 값 타당성 ─────────────────────────────
@@ -565,9 +574,9 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     from pmodel_qagen import gencore as G
     from pmodel_qagen import units as U
 
-    assert K.QAKIT_VERSION == "qk-5"
+    assert K.QAKIT_VERSION == "qk-6"
     judge = G.load_skill(U.SKILLS_DIR, "qj-base")
-    assert judge.version >= 7
+    assert judge.version >= 8
     for k in (
         "개별 사건의 사실",
         "소외 1",
@@ -578,15 +587,15 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     ):
         assert k in judge.body, k
     for name, v in (
-        ("qj-src-precedent", 4),
-        ("qj-src-kci", 4),
-        ("qj-src-manual", 4),
-        ("qj-src-textbook", 3),
-        ("qj-form-truefalse", 5),
-        ("qj-form-value-question", 4),
-        ("qj-form-span-question", 3),
-        ("qg-src-precedent", 4),
-        ("qg-base", 4),
+        ("qj-src-precedent", 5),
+        ("qj-src-kci", 5),
+        ("qj-src-manual", 5),
+        ("qj-src-textbook", 4),
+        ("qj-form-truefalse", 6),
+        ("qj-form-value-question", 5),
+        ("qj-form-span-question", 4),
+        ("qg-src-precedent", 5),
+        ("qg-base", 5),
     ):
         assert G.load_skill(U.SKILLS_DIR, name).version == v, name
     prec = G.load_skill(U.SKILLS_DIR, "qj-src-precedent").body
