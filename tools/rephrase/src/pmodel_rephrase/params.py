@@ -47,6 +47,9 @@ FACT_CHECKS = (
     "hedges",
     "legal_terms",
     "diversity",
+    "truncation",
+    "joined_words",
+    "qualifiers",
 )
 SPEECH_LEVELS = ("handa", "hamnida")
 VARIANTS_IMPLEMENTED = (1,)
@@ -330,11 +333,14 @@ class RephraseParams(BaseModel):
             "hedges",
             "legal_terms",
             "diversity",
+            "truncation",
+            "joined_words",
+            "qualifiers",
         ]
     ] = Field(
         default=["numbers", "polarity", "modality", "proviso"],
         json_schema_extra={
-            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 판 2.10: hedges 에 「많은 경우에」·「급작스럽게·점차」·「아무런」 갈래가, legal_terms 에 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)·풀이의 기간 단위 바꿈·인용 밖으로 나간 단서·사라진 개정 이력 표지와 항 번호(법령 인용 + 풀이)·따옴표 용어와 전문 용어 수가 더해졌다. 판 2.11: diversity = 다양성 하한(rp.diversity — 자유 글(「」 인용·표·제목·값 어절 제외)의 새 2-그램 몫이 문체별 diversity_floor 이상이고 원문과의 어절 5-그램 자카드가 jaccard_max 이하이며 원문과 글자가 같지 않을 것. 자유 글이 80자 미만이면 재지 못함 = skip). 끄면(기본) 다양성은 기록·measure 만 하고 탈락시키지 않음. 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)·구조 요약 문체의 문장·소제목·이력 표지 보존(rp.structured_keep — 구조 요약 문체만 판정)은 항상 켬"
+            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 판 2.10: hedges 에 「많은 경우에」·「급작스럽게·점차」·「아무런」 갈래가, legal_terms 에 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)·풀이의 기간 단위 바꿈·인용 밖으로 나간 단서·사라진 개정 이력 표지와 항 번호(법령 인용 + 풀이)·따옴표 용어와 전문 용어 수가 더해졌다. 판 2.11: diversity = 다양성 하한(rp.diversity — 자유 글(「」 인용·표·제목·값 어절 제외)의 새 2-그램 몫이 문체별 diversity_floor 이상이고 원문과의 어절 5-그램 자카드가 jaccard_max 이하이며 원문과 글자가 같지 않을 것. 자유 글이 80자 미만이면 재지 못함 = skip). 끄면(기본) 다양성은 기록·measure 만 하고 탈락시키지 않음. 판 2.12(D2-0467): truncation = 끊긴 문장(rp.truncation — 원문에 없는 줄 끝 「…」·글 끝이 연결어미·조사로 끝남·그런 문단이 원문보다 많음) · joined_words = 원문에 없는 붙여 쓰기 비문(rp.joined_words — 「대한기대」·「하려면도」·「실시2한다」·「의 대한」) · qualifiers = 한정어·권장어 탈락(rp.qualifiers — 「가급적·되도록·원칙적으로」·「급핸들」·「대상이 된」·「오직·단지」·「최소한·적어도」 수, 「주·정차」→「주차」, 인용 풀이는 인용 뒤 풀이가 인용 속 한정어를 이어 말하는지, 「<단서 생략>」 표지를 내용으로 풀이함). 켜면 qualifiers 는 생성 프롬프트의 보존 목록에도 한정어 줄을 더함. 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)·구조 요약 문체의 문장·소제목·이력 표지 보존(rp.structured_keep — 구조 요약 문체만 판정)은 항상 켬"
         },
     )
     n_candidates: int = Field(

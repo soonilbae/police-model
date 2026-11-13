@@ -19,6 +19,7 @@ from . import _frame as F
 from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
+from . import sentcheck as SCK
 from . import textcheck as TC
 from . import units as U
 from ._vendor import manifest as M
@@ -609,6 +610,12 @@ def post_pieces(
             )
             if dv.failed:
                 bad.append(dv)
+        # 판 2.12 — 켠 run 은 채택분에 끊긴 문장·붙여 쓴 비문·한정어 탈락도 처음부터 다시 잼
+        bad += [
+            x
+            for x in SCK.run_checks(sr["text"], r["text"], style=g["style"])
+            if x.failed and x.check in on
+        ]
         if bad:
             f.append(
                 _f(

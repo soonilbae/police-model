@@ -249,13 +249,13 @@ def test_checklist_block_carries_extras_and_value_instruction():
 
 def test_judge_prompt_carries_style_and_skill_defines_allowances():
     tpl = U.prompt_template(U.PROMPT_JUDGE_ID)
-    assert U.PROMPT_JUDGE_ID == "rj-6" and "{style}" in tpl and "문체별 허용" in tpl
+    assert U.PROMPT_JUDGE_ID == "rj-7" and "{style}" in tpl and "문체별 허용" in tpl
     text = tpl.format(
         unit_id="u#1", style="structured_summary", source="원", candidate="후", c1_summary="요약"
     )
     assert "문체: structured_summary" in text
     body = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert body.version == 8
+    assert body.version == 9
     sec = body.body.split("## 문체별 허용", 1)[1].split("## 절차", 1)[0]
     for style in ("explanatory", "plain_language", "structured_summary", "quoted_explain"):
         assert f"`{style}`" in sec, style
@@ -267,7 +267,7 @@ def test_judge_prompt_carries_style_and_skill_defines_allowances():
 
 def test_law_judge_skill_describes_quote_then_restatement():
     sk = G.load_skill(U.SKILLS_DIR, "rj-law-verbatim")
-    assert sk.version == 3
+    assert sk.version == 4
     for phrase in (
         "글자(공백 제외)가 같아야",
         "허용(덧붙임이 아님)",
@@ -280,7 +280,7 @@ def test_law_judge_skill_describes_quote_then_restatement():
 
 def test_quoted_explain_gen_skill_drops_mechanical_template():
     sk = G.load_skill(U.SKILLS_DIR, "rp-law-quoted-explain")
-    assert sk.version == 6  # 판 2.11
+    assert sk.version == 7  # 판 2.12
     assert "풀이:" in sk.body  # 「풀이:」 를 쓰지 말라는 설명에 나옴
     code_block = sk.body.split("```", 2)[1]
     assert "라고 정한다" not in code_block and "풀이:" not in code_block
@@ -301,7 +301,7 @@ def test_structured_summary_skill_bumped_and_limits_headings():
     assert sk.version == 5 and "이름" in sk.body and "해석·결론·평가" in sk.body  # 판 2.11
     base = G.load_skill(U.SKILLS_DIR, "rp-base")
     assert (
-        base.version == 6
+        base.version == 7
         and "보존 목록" in base.body
         and "개수를 세어 새 수를 쓰지 않습니다" in base.body
     )
