@@ -1,8 +1,14 @@
 # 연구 흐름(논문) — D2-0225 ② · D2-0244. 스키마 docs/tools/spine.md §5.19
 schema_version: 1
 name: research
-description: 같은 지시학습 아래 사전학습 효과를 잼. 지금 레시피(tiny_*)가 이 흐름의 구현된 사슬.
-ends: [tiny_track]
+description: 같은 지시학습 아래 사전학습 효과를 잼. 지금 레시피의 구현된 사슬 = 반입·정제·교차 정제·평가 묶음(study·dev·v0.1)·기준점·생성 파일럿. 옛 배선 사슬(tiny_*)은 은퇴(D2-0459 ④).
+# ends(D2-0459 ④): 은퇴한 tiny_track 대신 지금 사슬의 끝 — 단계 3 의 봉인 시험 묶음 0.1판(사람 저작 갈래·생성 갈래)과 단계 4 의 생성 비교 파일럿.
+#   기준점(baseline_*)·compare_mix·token_census·holdout_overlap 은 이 끝들이 쓰는 측정·기록이라 끝으로 따로 적지 않음(uses 에는 있음).
+ends: [holdout_v01, holdout_v01_gen, gen_pilot_compare]
+# uses 에서 뺀 옛 배선 사슬(D2-0459 ④ — 표본 재실행 대조에서 첫 보존 목록만 같고 나머지는 달랐고, derive_bench·tiny_mix 는 정제 판의 보존 판 불일치로 돌 수 없음.
+#   다시 돌리지 않고 흐름에서 뺌 — 코드·레시피 단계·산출물·승인 별칭은 그대로): derive_bench · holdout(v0) · derive_train · tiny_init · tiny_baseline · tiny_mix · tiny_cpt · tiny_track ·
+#   model_smoke_main · model_smoke_easy. holdout_ids 의 v0 run 은 단계가 지금 사슬과 같이 쓰여 단계를 못 빼므로 project.vertical_slice = false 로 끔(config.yaml).
+#   fetch_models·model_import·model_gate 는 뺄 수 없음 — 기준점 단계(baseline_*)·compare_mix·token_census 가 model_import 산출을 입력으로 씀. baseline_main_fs·baseline_easy_fs 는 옛 holdout v0 의 승인된 묶음을 그대로 읽음(승인 산출물 보존).
 uses:
   - register
   - convert
@@ -12,19 +18,9 @@ uses:
   - holdout_ids
   - clean
   - clean_cross
-  - derive_bench
-  - holdout
-  - tiny_init
-  - tiny_baseline
-  - derive_train
-  - tiny_mix
-  - tiny_cpt
-  - tiny_track
   - fetch_models
   - model_import
   - model_gate
-  - model_smoke_main
-  - model_smoke_easy
   - token_census
   - derive_bench_study   # D2-0432 ① 비교 학습 자료 임시 우회 길(문서만·후보 선별용) — mix.md §17
   - holdout_study

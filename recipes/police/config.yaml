@@ -15,9 +15,9 @@ project:
   purpose: poc                 # poc | deploy. 추천 poc: 산출물을 배포하지 않으므로 KCI 원문을 학습에 씀. 근거 D2-0002
   language: ko                 # 대화·보고서 언어
   users: [operator, officer]   # 기관 운영자(모델 제작) · 일선 경찰관(시연). 근거 D2-0029
-  flow: research               # 지금 쓸 흐름. 파일 recipes/police/flows/<이 값>.yaml. 닫힌 값 7개: eval_only · sft_only · cpt_then_sft · sft_then_rl · instruct_then_rl · cpt_sft_rl · research. 사람 결정 D2-0225 ①, 회차 D2-0244. 기본 research = 지금 레시피(tiny_*)와 같은 사슬. spine 이 읽음(구현 회차).
-  vertical_slice: true         # 세로 한 줄(보존 ID → 정제 → 평가 후보 → 평가 묶음 → 기준점 → 학습 과제 → 혼합 → tiny CPT → 평가)을 켬. 사람 결정 D2-0175(함께 진행).
-                               #   레시피 주석 블록 「세로 한 줄」의 원천 아닌 run 들(pbench·ckpt·mix·cpt·eval)의 enabled_by. false 면 그 run 들을 건너뜀(D2-0177, docs/design/vertical-slice.md §A10). 흐름 파일이 이 키를 끄지 않음(D2-0244).
+  flow: research               # 지금 쓸 흐름. 파일 recipes/police/flows/<이 값>.yaml. 닫힌 값 7개: eval_only · sft_only · cpt_then_sft · sft_then_rl · instruct_then_rl · cpt_sft_rl · research. 사람 결정 D2-0225 ①, 회차 D2-0244. 기본 research = 지금 레시피의 구현된 사슬(옛 tiny_* 사슬은 D2-0459 ④ 로 uses 에서 뺌). spine 이 읽음(구현 회차).
+  vertical_slice: false        # 옛 세로 한 줄(보존 ID v0 → 평가 후보 → 평가 묶음 v0 → 기준점 → 학습 과제 → 혼합 → tiny CPT → 평가)을 켬. 사람 결정 D2-0175 로 켰다가 D2-0459 ④ 로 은퇴 — 껐고 다시 돌리지 않음(코드·산출물 유지).
+                               #   레시피 주석 블록 「세로 한 줄」의 원천 아닌 run 들(pbench·ckpt·mix·cpt·eval)의 enabled_by. false 면 그 run 들을 건너뜀(D2-0177, docs/design/vertical-slice.md §A10). 흐름 파일이 이 키를 끄지 않음(D2-0244) — 그래서 단계를 못 빼는 holdout_ids v0 run 은 이 키로 끄고, 나머지 은퇴 단계는 흐름 research 의 uses 에서 뺌.
 
 # ───────────────────────────────── 1. 하드웨어·실행 환경 ───────────────────────
 compute:
