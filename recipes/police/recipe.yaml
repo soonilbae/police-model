@@ -2679,7 +2679,7 @@ stages:
     command: generate
     runs:
       - id: pilot
-        each_model: {list: synth.generation.gen_models, use: generator}
+        each_model: {list: qagen.gen_models, use: generator}
         consumes:
           chunks: "art://chunk/pilot-chunks@approved"
           registry: "art://pbench/id-registry-study-v0@approved"

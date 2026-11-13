@@ -17,6 +17,7 @@
 #     kci: [span_question, truefalse]
 
 qagen:                         # 실키(배선 2026-11-12 — 위 주석 제안이 설명 정본)
+  gen_models: [qwen3-5-122b-a10b]   # 2026-11-13 사람 결정(D2-0459): 문답 생성은 Qwen 만, 판정은 교차 gpt-oss(medium) — 감사·감도(92%) 근거
   bm25_k: null                 # 파일럿은 순위만 기록
   forms:
     law: [truefalse, value_question, list_question]

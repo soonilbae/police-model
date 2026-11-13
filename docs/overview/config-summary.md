@@ -662,11 +662,15 @@
 | `holdout.final_full_run_approval` | `null` |
 | `holdout.final_gen_full_run_approval` | `null` |
 | `holdout.final_heldout_sources` | `["polqa_v1_heldout"]` |
-| `holdout.giant_component_max_share` | `null` |
+| `holdout.giant_component_max_share` | `0.05` |
 | `holdout.human_time_budget_person_days` | `3` |
 | `holdout.kci_holdout_year` | `2026` |
 | `holdout.min_items_per_task` | `1000` |
-| `holdout.near_dup` | `null` |
+| `holdout.near_dup.answer_token_vocab` | `["O","X","예","아니오","갑","을","병","정","가","나","다","라"]` |
+| `holdout.near_dup.exact_max_chars` | `20` |
+| `holdout.near_dup.jaccard` | `0.8` |
+| `holdout.near_dup.jaccard_from_chars` | `60` |
+| `holdout.near_dup.short_min_words` | `3` |
 | `holdout.polqa_split.gate` | `1000` |
 | `holdout.polqa_split.reserve` | `420` |
 | `holdout.polqa_split.tune` | `300` |
@@ -735,6 +739,7 @@
 | `qagen.forms.manual` | `["span_question","truefalse","mcq4","value_question","list_question"]` |
 | `qagen.forms.precedent` | `["span_question","truefalse"]` |
 | `qagen.forms.textbook` | `["span_question","truefalse","mcq4","list_question"]` |
+| `qagen.gen_models` | `["qwen3-5-122b-a10b"]` |
 | `rephrase.audiences` | `["officer","examinee","citizen"]` |
 | `rephrase.fact_checks` | `["numbers","modality","proviso","fluency","conditions","table_rows","hedges","legal_terms"]` |
 | `rephrase.gen_models` | `["qwen3-5-122b-a10b"]` |
