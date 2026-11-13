@@ -81,7 +81,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
     )
     # rp-base 는 판 5(보존 목록 값 빠짐없이·개수 새로 세지 않기, 판 2.9), 문체·원천 skill 은 판 2(판 2.3 다르게쓰기 성공률 최적화)
     assert [s["name"] for s in g["skills"]][:2] == ["rp-base", "rp-src-precedent"] and all(
-        s["version"] == {"rp-base": 5, "rp-style-structured-summary": 3}.get(s["name"], 2)
+        s["version"] == {"rp-base": 5, "rp-style-structured-summary": 4}.get(s["name"], 2)
         for s in g["skills"]
     )
     assert {t["name"] for t in g["tools"]} == {"read_neighbor", "check_draft"}

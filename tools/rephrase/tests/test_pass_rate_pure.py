@@ -177,7 +177,7 @@ def test_real_value_changes_are_still_caught_by_numbers():
 
 
 def test_checker_version_and_digest_move():
-    assert FC.CHECKER_VERSION == "fc-8"
+    assert FC.CHECKER_VERSION == "fc-9"
 
 
 # ───────────────────────────── 4 보존 목록 더하기 ─────────────────────────────
@@ -255,7 +255,7 @@ def test_judge_prompt_carries_style_and_skill_defines_allowances():
     )
     assert "문체: structured_summary" in text
     body = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert body.version == 7
+    assert body.version == 8
     sec = body.body.split("## 문체별 허용", 1)[1].split("## 절차", 1)[0]
     for style in ("explanatory", "plain_language", "structured_summary", "quoted_explain"):
         assert f"`{style}`" in sec, style
@@ -267,7 +267,7 @@ def test_judge_prompt_carries_style_and_skill_defines_allowances():
 
 def test_law_judge_skill_describes_quote_then_restatement():
     sk = G.load_skill(U.SKILLS_DIR, "rj-law-verbatim")
-    assert sk.version == 2
+    assert sk.version == 3
     for phrase in (
         "글자(공백 제외)가 같아야",
         "허용(덧붙임이 아님)",
@@ -280,7 +280,7 @@ def test_law_judge_skill_describes_quote_then_restatement():
 
 def test_quoted_explain_gen_skill_drops_mechanical_template():
     sk = G.load_skill(U.SKILLS_DIR, "rp-law-quoted-explain")
-    assert sk.version == 4
+    assert sk.version == 5
     assert "풀이:" in sk.body  # 「풀이:」 를 쓰지 말라는 설명에 나옴
     code_block = sk.body.split("```", 2)[1]
     assert "라고 정한다" not in code_block and "풀이:" not in code_block
@@ -298,7 +298,7 @@ def test_quoted_explain_skill_example_passes_c1():
 
 def test_structured_summary_skill_bumped_and_limits_headings():
     sk = G.load_skill(U.SKILLS_DIR, "rp-style-structured-summary")
-    assert sk.version == 3 and "이름" in sk.body and "해석·결론·평가" in sk.body
+    assert sk.version == 4 and "이름" in sk.body and "해석·결론·평가" in sk.body
     base = G.load_skill(U.SKILLS_DIR, "rp-base")
     assert (
         base.version == 5
@@ -335,7 +335,7 @@ def test_c2_feedback_is_style_aware_and_points_to_source_spans():
     assert fb_s.startswith("[재시도 피드백]") and "검수자가 다음 이유로 탈락" in fb_s
     assert (
         "글머리표(-)와 짧은 소제목은 쓰되" in fb_s
-        and "소제목은 원문이 다루는 내용에 이름을" in fb_s
+        and "소제목은 원문의 제목이나 원문 낱말로만 짓고" in fb_s
     )
     fb_q = U.c2_feedback_of(_unit("quoted_explain"), _jo(("nothing_added",)), draft)
     assert "인용 뒤에 이어 쓴 풀이" in fb_q and "글머리표" not in fb_q
