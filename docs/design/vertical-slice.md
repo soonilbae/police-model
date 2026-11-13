@@ -4,6 +4,8 @@
 >
 > **이 문서가 하는 일**: 세로 한 줄(법령·판례·행정규칙 → 보존 ID → 정제 → 평가 후보 → 평가 묶음 → 기준점 평가 → 학습 과제 → 혼합 → tiny CPT → 평가)에 드는 **일곱 도구 공통 규약**과 **한 줄 수용 시험**을 한곳에 둡니다. 도구별 계약은 `docs/tools/{pbench,prep,derive,mix,ckpt,cpt,eval}.md` 이고, 거기서 이 문서의 절 번호(§A1…)를 가리킵니다.
 >
+> **은퇴(2026-11-13, D2-0459 ④)**: 이 세로 한 줄의 레시피 사슬(holdout_ids v0 · derive_bench · holdout v0 · derive_train · tiny_* · model_smoke_*)은 다시 돌리지 않고 흐름 research 의 uses 에서 뺐다(holdout_ids v0 run 은 `project.vertical_slice = false`). 코드·단계 선언·산출물·승인 별칭은 그대로 — 학습 배선 시험은 단계 5 에서 v0.1 위에 새로 한다. 뺀 목록·이유는 `recipes/police/flows/research.yaml` 머리 주석.
+>
 > **목적은 배선입니다**: 타입·manifest·계보·승격·봉인·권리 차단·재현성. 품질·규모를 주장하지 않습니다. 각 도구 계약은 「세로 한 줄 몫(판 1)」과 「뒤로」를 갈라 적습니다.
 >
 > **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **일곱 도구 구현됨**(`tools/<도구>/`, 각 계약 문서 끝의 「구현 절/기록」), 레시피 단계 켜짐(`recipes/police/recipe.yaml`), 합성 fixture 시험은 `tests/vslice/`. **실제 원천 표본 한 줄(파일럿)은 아직 안 돎** — 데이터 다섯 단계는 사본에서 표본으로 돌았고(UX 점검 R1), GPU 다섯 단계는 train-hf 환경 준비(§A2.1) 뒤. 바뀐 결정은 §A12.1(D2-0189)·D2-0191·D2-0194.

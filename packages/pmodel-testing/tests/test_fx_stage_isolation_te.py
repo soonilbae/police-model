@@ -350,7 +350,7 @@ def test_fx2_changing_a_later_tool_never_changes_earlier_tools_digest_or_plans(
     assert not (changed_stages(baseline, after) & stages_of_earlier)
 
 
-@pytest.mark.parametrize(("tool", "stage"), [("ingest", "register"), ("ckpt", "tiny_init")])
+@pytest.mark.parametrize(("tool", "stage"), [("ingest", "register"), ("pdf2md", "pilot_pdf")])  # D2-0459 ④: ckpt 의 입력 없는 단계 tiny_init 은퇴(건너뜀 = run_key 없음) — 다른 입력 없는 켜진 단계(pdf2md 표본)로
 def test_fx2_control_changing_the_tool_itself_changes_its_digest_and_its_stage_keys(
     tmp_path, shared_tools, baseline, tool, stage
 ):

@@ -705,7 +705,7 @@
 | `project.language` | `"ko"` |
 | `project.purpose` | `"poc"` |
 | `project.users` | `["operator","officer"]` |
-| `project.vertical_slice` | `true` |
+| `project.vertical_slice` | `false` |
 | `qa.bench_use` | `"main_and_final"` |
 | `qa.civil_prec_qa` | `"cited_article_must_exist_in_statute"` |
 | `qa.civil_qa_uses` | `["sft","fewshot"]` |
