@@ -75,7 +75,7 @@ synth:
     harness: agent             # 생성 칸 = deepagents 최소 꼴(D2-0441 ③), 판정 칸은 언제나 에이전트(D2-0443 ⓑ)
     agent_max_model_calls: 3   # 파일럿 잠정값(D2-0443 — Q2-162 ① 사람 확인 대상)
     judge_max_model_calls: 5   # 파일럿 잠정값(D2-0443 — Q2-162 ②). 2026-11-12 4 → 5(사람 결정 「추천대로」 — Qwen 이 도구를 하나씩 불러 4번에 판정 미완) — 마지막 호출은 최종 답만(생성 공통 §G6.2 판 2.1)
-    judge_max_tokens: null      # 2C 칸(판정·왕복·망침 표본) 출력 한도. null = 도구 기본 2048. 생각이 긴 모델(gpt-oss medium·high)은 늘림 — 2026-11-12 파라미터 실험(D2-0453 뒤)
+    judge_max_tokens: 8192      # 2C 칸(판정·왕복·망침 표본) 출력 한도(null = 도구 기본 2048). 2026-11-13: 판정 medium 의 실측 상위 1% 4,915 토큰 × 약 1.5 → 8192. 생각이 긴 모델(gpt-oss medium·high)은 늘림 — 2026-11-12 파라미터 실험(D2-0453 뒤)
     self_check_tool: true      # 파일럿 잠정값(D2-0443 — Q2-162 ③, 바깥 재시도 1회는 그대로)
     http_retries: 3
     abort_after_consecutive_failures: 20
@@ -100,7 +100,7 @@ synth:
       pairs: {qwen3-5-122b-a10b: gpt-oss-120b, gpt-oss-120b: qwen3-5-122b-a10b}
       specs:                   # 판정 모델의 요청 칸(등록부 base_model.models 항목과 같은 값 — 바꾸면 둘 다)
         qwen3-5-122b-a10b: {repo: Qwen/Qwen3.5-122B-A10B, revision: null, kind: instruct, params_b: 122, family: qwen, license: Apache-2.0, chat_template_kwargs: {enable_thinking: false}}
-        gpt-oss-120b: {repo: openai/gpt-oss-120b, revision: null, kind: instruct, params_b: 117, family: gpt-oss, license: Apache-2.0, thinking: {default: "on", off_method: none, reasoning_channel: separate}, chat_template_kwargs: {}, request_fields: {reasoning_effort: low}}
+        gpt-oss-120b: {repo: openai/gpt-oss-120b, revision: null, kind: instruct, params_b: 117, family: gpt-oss, license: Apache-2.0, thinking: {default: "on", off_method: none, reasoning_channel: separate}, chat_template_kwargs: {}, request_fields: {reasoning_effort: medium}}   # 2026-11-13 판정은 medium(실험: 망친 글 잡기 다르게쓰기 75→100%·문답 78→100%), 생성은 등록부 low
     skill_rounds_max: 2        # 파일럿 잠정값(D2-0443 — Q2-163)
 
   # ══ 제안(2026-11-11, 생성 도구 계약 판 1 — docs/design/generation-common.md) ══ ★ 주석만 — 읽는 도구 없음(chunk·rephrase·qagen 미구현).
