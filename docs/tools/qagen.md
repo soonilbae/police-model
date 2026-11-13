@@ -85,7 +85,7 @@ C1(하나라도 실패 → C1 탈락 → 재시도 1회 — 생성 공통 §G3):
 | `qg.answer_not_in_question` | 정답 문자열이 질문에 없음 · 질문–근거 문장 겹침은 measure(판 1 그대로) |
 | `qg.self_contained` | **옆 글에 기대지 않는 질문**(판 3.0 — 「혼자 서는」의 뜻을 좁힘): 풀리지 않은 지시어(동법·이러한·위 ~·이 사건·「다음 각 호·목」)·법령 이름 없는 조항 번호·개별 사건의 인물 표지가 없음. 법령 이름 몫은 아래 `qg.key_named` 로 옮김 |
 | `qg.key_named` | **지식을 이름으로 부르는 질문**(판 3.0, `self_contained_question` 규칙과 함께 켜고 끔): 법령·행정규칙은 법령 이름 + (조각 글에서 이 사실이 든 `## 제N조` 제목 줄이 있으면) 조문 번호, 역방향·응용(할 일) 문항은 핵심어(정답 구간의 반대편 — 정의 용어·주체)를 질문에 그대로. 법령 이름을 알 수 없으면 그 몫은 skip. 개념·기관·절차 이름은 코드가 알 수 없어 판정 `key_named` 가 봄 |
-| `qg.application_ok` | 응용 문항만(판 3.0): 짧은 상황 + 질문(두 문장 이상·너무 길지 않음), 상황에 근거 문장에 없는 날짜·금액·사람 이름·원고/피고 등이 없음 |
+| `qg.application_ok` | 응용 문항만(판 3.0): 짧은 상황 + 질문(두 문장 이상·너무 길지 않음 — **판 3.1**: 한 문장이어도 「(법령 인용,) 경찰관 A 가 …한 경우, …은 무엇입니까?」 꼴의 상황절 + 쉼표 + 질문이고 상황절에 철자 한 글자 인물(A·B)이 있으면 통과, 규칙을 되풀이한 인물 없는 조건절은 탈락), 상황에 근거 문장에 없는 날짜·금액·사람 이름·원고/피고 등이 없음 |
 | `qg.no_context_attribution` | `CONTEXT_PHRASES_V1` 금지(판 1 그대로) |
 | `qg.no_metadata_question` | 서지 질문 금지 |
 | `qg.fact_preserve` | 질문·진술이 근거 문장의 조건을 바꾸지 않음(`factcheck` — `numnorm-1` 포함) |
@@ -246,3 +246,11 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 ## 판 3.0 회차 메모(2026-11-13 — CPT 문답 기준 재정의 D2-0464 + 감사 판 6 추가 범위, tool-builder)
 
 설계·실측은 [`generation-common.md` 「판 3.0 CPT 문답 기준 재정의」](../design/generation-common.md). 변경(qagen 전용 — 공용 `gencore.py`·`factcheck.py` 는 손대지 않음; 새 꼴 대역은 `fakeqa.py` 의 `QagenFakeEngine`): `qakit` `qk-6`(새 꼴 둘·`Slot.fact/bundle`·`assign_slots(forms_per_span)`·`reverse_target`·`rule_sentence_ok`·`article_key`·`application_problem`·`garbled_reason`·`merge_value_sets`·`statement_source_ok`) · C1 `qg.key_named`·`qg.application_ok` 추가, `qg.self_contained` 는 옆 글 의존으로 좁힘(**§5 표 문안 갱신은 이 문서에 이미 반영**) · 판정 점검 목록 V3(`units.QJ_CHECKLIST_V3`)·이유 목록 V3·`ambiguous` 칸 · 프롬프트 `qg-4`·`qx-4`·`qj-4` · skill 판 올림(`qg-base` 5·`qg-form-span-question` 3·`qg-form-truefalse` 4·`qg-form-value-question` 4·`qg-src-*`·`qj-base` 8·`qj-form-*`·`qj-src-*`) + 새 skill 넷(`qg/qj-form-application`·`qg/qj-form-reverse-question`) · 파라미터 `forms_per_span` · measure 네 개 + `qagen.coverage` 확장. 설정 배선(`recipes/police/config/qagen.yaml`·`recipe.yaml`)은 이 회차 범위 밖 — 보고서의 제안 값 참고. 후보를 더 거르고 묶으므로 **같은 입력·시드라도 문항 자리가 달라진다**(`qakit` 판이 열쇠에 들어 있어 옛 산출과 자동으로 다른 run). 계약(`tool.toml` `[parameters]`·`[measures]`)은 `toolspec --write/--sync-copies` 로 다시 만듦. 열린 안건: ① 대리 모델 효과 측정(D2-0464 ④ — 문답 기준 확정 뒤 한 번) ② `key_named`·`general_knowledge` 판정 skill 의 실효과는 원격 파일럿으로만 잼 ③ 행정규칙은 config 에서 아직 null(열려면 사람 결정).
+
+## 판 3.1 회차 메모(2026-11-13 — 작은 고침: 응용 꼴·새 법령 이름 오탐·참거짓 조사, tool-builder)
+
+실제 파일럿(qwen3.5-122b-a10b, 문항 자리 628 · 채택 271 = 43%)의 꼴별 탈락 원인을 저장 호출에서 읽어 고침. `qakit` `qk-7`(열쇠에 들어 있어 옛 산출과 자동으로 다른 run).
+① **응용(채택 7/98)**: 첫 시도 98 중 93 이 `qg.application_ok`「문장이 하나뿐」 — 생성 프롬프트의 일반 빈칸 안내(「나머지를 살려 질문으로 쓰십시오」)가 응용 안내(상황 두세 문장 + 질문)와 부딪쳐 모델이 규칙 문장의 빈칸만 의문사로 바꾼 한 문장 질문을 냄. 고침: 응용 전용 빈칸 안내(`units._BLANK_NOTE_APPLICATION`, 「그대로 질문으로 바꾸지 마십시오」) · 한 문장 상황절 허용(`qakit.one_sentence_situation`) · skill `qg-form-application` 판 2(지어낸 예시 둘 + 탈락 꼴) · 재시도 피드백에 예시.
+② **`qg.no_new_entities` 법령 이름 오탐(86건 중 85)**: 조각 글에는 법령·규칙 이름 줄이 없고(`출처:` 로만 줌) 아는 이름 표가 약칭 표뿐이라, 질문에 꼭 넣으라는 정식 이름과 그 끝 낱말(「운영규칙」「처리규칙」「관리규칙」)이 새 이름으로 잡힘. 고침: `qakit.own_title_names` — 조각 자신의 이름·약칭의 연속 낱말 부분열(띄어쓴·붙인 꼴)만 알려진 이름으로(공용 `factcheck.py` 는 손대지 않음). 접미를 바꾼 꼴·다른 낱말이 붙은 이름은 계속 잡힘.
+③ **참거짓 조사**: 주체·용어를 갈아 끼운 거짓 진술에서 조사가 안 맞음(「방법론는」「집행위원회은」) — `qakit.swap_in_statement(fix_josa=True)` 가 주체·정의 용어 바꿈에서만 뒤따르는 조사(은/는·이/가·을/를·과/와·으로/로)를 새 낱말 받침에 맞춤(값 바꿈은 옛 글자 그대로, postcheck 되돌림은 같은 인자로 왕복). 참거짓 C2 탈락(66)의 대부분은 판정의 `general_knowledge`·`key_named` 라 결정적 규칙으로 못 고침 — 근거 수치는 보고서 참고.
+

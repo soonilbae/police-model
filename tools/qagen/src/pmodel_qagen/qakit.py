@@ -22,7 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-6"  # qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+QAKIT_VERSION = "qk-7"  # qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -1055,14 +1055,70 @@ def article_named(text: str, key: str) -> bool:
     return re.search(rx, flat) is not None
 
 
+#: 상황절의 끝 — 「…한 경우」「…했을 때」「…하려 할 때」「…하였다면」「…하는데」 (바로 뒤에 쉼표)
+_APP_COND_END = (
+    r"(?:(?:한|된|는|인|할|던|은)\s*(?:경우|때|상황|사안)"
+    r"|[았었였했]을\s*(?:경우|때)|[았었였했]다면|(?:하|되|이)?라면|[한는]다면|[았었였했는]는데|하는데)"
+)
+_APP_SITUATION = re.compile(rf"^(?P<sit>.{{8,}}?{_APP_COND_END})\s*[,，]\s*(?P<ask>.+)$", re.S)
+#: 앞머리의 법령 인용 — 「○○규칙 제8조에 따를 때,」 「도로교통법에 따라」 : 규칙을 부르는 말이지 상황이 아님
+_APP_CITE_HEAD = re.compile(
+    r"^[^,，]*?(?:제\s?\d+\s?조(?:의\s?\d+)?|법|령|규칙|규정|훈령|예규|지침)(?:\s?제\s?\d+\s?항)?(?:\s?제\s?\d+\s?호)?"
+    r"\s*(?:에\s*따(?:라|르면|를\s*때|른다면)|에\s*의(?:하면|하여|할\s*때)|상|에서(?:는)?)\s*[,，]?\s*"
+)
+#: 구체적 상황의 징표 — 철자 한 글자로 부른 일반 인물(「경찰관 A」「운전자 B 가」). 「A 는 …」처럼 글머리 이름만 있어도 됨
+_APP_ACTOR = re.compile(
+    r"(?:^|(?<=[가-힣\s]))[A-Z](?=\s?(?:가|는|이|은|를|을|의|에게|와|과|도|만)(?![가-힣])|\s|$)"
+)
+_APP_ASK = re.compile(
+    r"[?？]\s*$|(?:입니까|인가요?|습니까|합니까|됩니까|나요|인지요|는가)\s*[?？]?\s*$"
+)
+
+
+def one_sentence_situation(q: str) -> bool:
+    """한 문장 응용 문항이 **구체적 상황절 + 질문**인가(판 3.1) — 「(법령 인용,) 경찰관 A 가 …한 경우, …은 무엇입니까?」.
+    상황절은 조건 어미(…한 경우·…했을 때·…하려 할 때·…하였다면)로 끝나 쉼표가 뒤따르고, 법령 인용 머리를 뗀 나머지에 일반 인물(철자 한 글자 A·B)이 나와야 함 —
+    규칙을 되풀이한 「…하는 경우」(인물 없음)는 상황이 아님. 질문은 의문형으로 끝남."""
+    t = " ".join(q.split())
+    head = _APP_CITE_HEAD.match(t)
+    if head and not _APP_ACTOR.search(head.group(0)):  # 인용 머리에 인물이 이미 있으면 떼지 않음
+        t = t[head.end() :]
+    m = _APP_SITUATION.match(t)
+    if not m:
+        return False
+    sit = m.group("sit")
+    if len(sit) < 12 or not _APP_ACTOR.search(sit):
+        return False
+    return bool(_APP_ASK.search(m.group("ask")))
+
+
+def own_title_names(title: str | None, abbrs: Iterable[str] = ()) -> tuple[str, ...]:
+    """조각 자신의 법령·행정규칙 이름과 그 약칭·접미 꼴 — `qg.no_new_entities` 가 새 법령 이름으로 세지 않을 이름들(판 3.1).
+    조각 글에는 이름 줄이 없고 질문에 꼭 넣으라고 한 이름은 `출처:` 로만 주므로, 정식 이름을 그대로 쓰거나(「경찰 물리력 행사의 기준과 방법에 관한 규칙」) 끝 낱말만 쓴 약칭
+    (「운영규칙」「처리규칙」)이 새 이름으로 잡혔음(저장 파일럿 86건 중 법령 이름 오탐 85건). 이름의 **연속 낱말 부분열**(띄어쓴 꼴·붙인 꼴)만 허용하고 접미를 바꾼 꼴
+    (「…규칙」→「…법」)은 허용하지 않음 — 진짜 새 법령 이름은 계속 잡힘."""
+    out: set[str] = set()
+    for t in (title, *abbrs):
+        if not t:
+            continue
+        words = unicodedata.normalize("NFC", t).split()
+        for i in range(len(words)):
+            for j in range(i + 1, len(words) + 1):
+                out.add(" ".join(words[i:j]))
+                out.add("".join(words[i:j]))
+    return tuple(sorted(out))
+
+
 def application_problem(question: str, sentence: str) -> str | None:
     """응용 문항(`application`)의 결정적 점검 — 이유 글 또는 None. 짧은 상황 + 질문 꼴(두 문장 이상, 너무 길지 않음)이고, 상황에 **사건 고유 값**(근거 문장에 없는
     날짜·금액)이나 **사람 이름**(「홍길동 씨」·갑/을·○○·원고/피고)이 없어야 한다. 숫자 자체는 `qg.fact_preserve`(근거 문장에 없는 수 금지)가 이미 막음 —
     여기서는 날짜·금액을 따로 이름 붙여 이유를 알려 주는 몫. 상황이 규칙을 뒤집거나 보태는지(규칙에서 정답이 나오는지)는 왕복 답과 판정이 봄."""
     q = unicodedata.normalize("NFC", question).strip()
     parts = [x for x in _SENT_SPLIT.split(q) if x.strip()]
-    if len(parts) < 2:
-        return "짧은 상황(두세 문장) 뒤에 질문이 이어지는 꼴이 아님(문장이 하나뿐)"
+    # 판 3.1 — 상황절 + 질문이 한 문장에 든 꼴도 허용
+    one_ok = len(parts) >= 2 or one_sentence_situation(q)
+    if not one_ok:
+        return "짧은 상황(두세 문장) 뒤에 질문이 이어지는 꼴이 아님(문장이 하나뿐이고 「…한 경우, …은 무엇입니까?」 꼴의 구체적 상황절도 없음)"
     if len(parts) > 6 or len(q) > 420:
         return "상황이 너무 김(상황 두세 문장 + 질문 한 문장)"
     sn = norm1(sentence)
@@ -1644,11 +1700,53 @@ def pick_alt(
     return sorted(ok, key=lambda a: (sha_hex(f"{key}:{a}"), a))[0]
 
 
-def swap_in_statement(statement: str, span: str, alt: str) -> str | None:
-    """진술 안의 정답 구절을 대체 값으로 바꿈 — 진술에 구절이 정확히 한 번 있어야 함(두 번이면 한쪽만 바뀌어 모순)."""
+#: 받침 유무로 갈리는 조사 짝 — (받침 뒤, 받침 없는 뒤). 긴 것부터(「으로서」 가 「으로」 보다 먼저)
+_JOSA_PAIRS = (
+    ("으로서", "로서"),
+    ("으로써", "로써"),
+    ("으로", "로"),
+    ("은", "는"),
+    ("이", "가"),
+    ("을", "를"),
+    ("과", "와"),
+)
+_JOSA_AFTER = re.compile(
+    "^("
+    + "|".join(sorted({j for pr in _JOSA_PAIRS for j in pr}, key=len, reverse=True))
+    + ")(?![가-힣])"
+)
+
+
+def fix_josa_after(text: str, pos: int, word: str) -> str:
+    """`text[pos:]` 가 조사(은/는·이/가·을/를·과/와·으로/로)로 시작하면 `word`(바로 앞에 놓인 한글 낱말)의 받침에 맞춤 — 주체·용어를 갈아 끼운 거짓 진술의 「방법론는」「위원회은」 같은
+    비문을 막음(판 3.1). 조사 뒤에 한글이 바로 이어지면(「이내」「가능」) 조사가 아니라 낱말이라 그대로 둠. `word` 가 한글로 끝나지 않으면 읽는 법을 알 수 없어 그대로 둠."""
+    if not word or not ("가" <= word[-1] <= "힣"):
+        return text
+    m = _JOSA_AFTER.match(text[pos:])
+    if not m:
+        return text
+    code = (ord(word[-1]) - 0xAC00) % 28
+    has, rieul = code != 0, code == 8
+    for with_b, without_b in _JOSA_PAIRS:
+        if m.group(1) in (with_b, without_b):
+            if with_b.startswith(
+                "으로"
+            ):  # 「으로」 는 받침이 있되 ㄹ 이 아닐 때만(서울로·방법으로)
+                use = with_b if has and not rieul else without_b
+            else:
+                use = with_b if has else without_b
+            return text[:pos] + use + text[pos + len(m.group(1)) :]
+    return text
+
+
+def swap_in_statement(statement: str, span: str, alt: str, *, fix_josa: bool = False) -> str | None:
+    """진술 안의 정답 구절을 대체 값으로 바꿈 — 진술에 구절이 정확히 한 번 있어야 함(두 번이면 한쪽만 바뀌어 모순). `fix_josa`(주체·용어 바꿈) 이면 뒤따르는 조사를 새 낱말 받침에 맞춤."""
     if statement.count(span) != 1:
         return None
-    return statement.replace(span, alt, 1)
+    out = statement.replace(span, alt, 1)
+    if fix_josa:
+        out = fix_josa_after(out, statement.index(span) + len(alt), alt)
+    return out
 
 
 # ───────────────────────────── 슬롯(문항 자리) ─────────────────────────────
