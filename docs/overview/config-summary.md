@@ -958,7 +958,7 @@
 | `synth.generation.cross_judge.specs.gpt-oss-120b.license` | `"Apache-2.0"` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.params_b` | `117` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.repo` | `"openai/gpt-oss-120b"` |
-| `synth.generation.cross_judge.specs.gpt-oss-120b.request_fields.reasoning_effort` | `"low"` |
+| `synth.generation.cross_judge.specs.gpt-oss-120b.request_fields.reasoning_effort` | `"medium"` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.revision` | `null` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.thinking.default` | `"on"` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.thinking.off_method` | `"none"` |
@@ -974,6 +974,7 @@
 | `synth.generation.harness` | `"agent"` |
 | `synth.generation.http_retries` | `3` |
 | `synth.generation.judge_max_model_calls` | `5` |
+| `synth.generation.judge_max_tokens` | `8192` |
 | `synth.generation.judge_probes` | `64` |
 | `synth.generation.pilot.chunks_per_stratum` | `64` |
 | `synth.generation.pilot.confirm_share` | `0.5` |
@@ -1015,7 +1016,7 @@
 | `synth.refusal_detector` | `true` |
 | `synth.rephrase.diversity_metric` | `"novel_bigram_share"` |
 | `synth.rephrase.diversity_min_median` | `null` |
-| `synth.rephrase.min_chars` | `500` |
+| `synth.rephrase.min_chars` | `800` |
 | `synth.rephrase.styles` | `["explanatory","plain_language","structured_summary","question_led"]` |
 | `synth.rephrase_compare_share` | `1.0` |
 | `synth.rephrase_epoch_assignment` | `"random_per_doc"` |
