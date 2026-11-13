@@ -20,6 +20,7 @@ from typing import Any
 from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
+from . import sentcheck as SCK
 from .params import STYLES_IMPLEMENTED, RephraseParams
 
 TOOL = "rephrase"
@@ -28,7 +29,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-5", "rj-6"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-6", "rj-7"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -78,6 +79,7 @@ C1_IDS = (
     *FC.CHECK_IDS,
     "rp.eval_match",
     D.CHECK_ID,  # 판 2.11 — config fact_checks 에 diversity 가 있을 때만 c1 표에 나옴(c1_of 가 아니면 지움)
+    *SCK.CHECK_IDS,  # 판 2.12 — truncation·joined_words·qualifiers 도 같음
 )
 CHECK_SHORT = {
     "numbers": "rp.numbers",
@@ -90,6 +92,7 @@ CHECK_SHORT = {
     "hedges": "rp.hedges",
     "legal_terms": "rp.legal_terms",
     "diversity": "rp.diversity",
+    **SCK.SHORT,  # 판 2.12
 }
 #: 독자 → 목적 문장(판 2.11 — 이름표만 넘기면 다양성을 못 만듦: 독자마다 설명의 초점·순서가 달라지게 목적을 말함. 새 의무·허용·사실은 만들지 않는다는 금지를 함께 둠)
 AUDIENCE_PURPOSE = {
@@ -504,6 +507,9 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
     ]
     if D.CHECK_ID in on:  # 판 2.11 — 켠 때만(끄면 c1 표에도 안 나옴: 옛 장부 모양 그대로)
         out.append(D.check(diversity_of(env, unit, text)))
+    out += [
+        r for r in SCK.run_checks(unit.text, text, style=unit.style) if r.check in on
+    ]  # 판 2.12
     return out
 
 
@@ -523,6 +529,9 @@ def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
     checks = dict.fromkeys(spec_of(env).c1_checks, "skip")
     if D.CHECK_ID not in env.enabled_checks():  # 판 2.11 — 켜지 않은 run 은 옛 c1 표 모양 그대로
         del checks[D.CHECK_ID]
+    for cid in SCK.CHECK_IDS:  # 판 2.12 — 같음
+        if cid not in env.enabled_checks():
+            del checks[cid]
     failed: list[dict[str, Any]] = []
     notes: list[str] = []
 
@@ -570,7 +579,9 @@ def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
             elif r.detail.startswith(
                 "기록만"
             ):  # 꺼 둔 검사의 지적 — 재시도는 안 하되 판정 요약에 알림
-                notes.append(f"{FC.CHECK_LABEL.get(r.check, r.check)} — {r.detail[:120]}")
+                notes.append(
+                    f"{SCK.merged_labels(FC.CHECK_LABEL).get(r.check, r.check)} — {r.detail[:120]}"
+                )
         hit = eval_hit(text, env.eval_keys)
         checks["rp.eval_match"] = "fail" if hit else ("pass" if env.eval_keys else "skip")
         if hit:
@@ -598,7 +609,8 @@ def explain_failures(
 ) -> list[str]:
     """탈락 검사들을 위치·고칠 방향이 있는 쉬운 한국어 줄 목록으로(≤ 8줄·≤ 1,500자 — FC.format_failures). 다양성 탈락(판 2.11)은 복사 구간을 보이는 줄로 따로(≤ 6줄)."""
     div = [f for f in failed if f["check"] == D.CHECK_ID]
-    rest = [f for f in failed if f["check"] != D.CHECK_ID]
+    sck = [f for f in failed if f["check"] in SCK.CHECK_IDS]
+    rest = [f for f in failed if f["check"] != D.CHECK_ID and f["check"] not in SCK.CHECK_IDS]
     lines = (
         FC.format_failures(
             rest,
@@ -612,6 +624,11 @@ def explain_failures(
         if rest
         else []
     )
+    for f in sck:  # 판 2.12 — 끊긴 문장·붙여 쓴 비문·한정어 탈락은 위치·고칠 방향을 이 모듈이 말함
+        lines += [
+            f"[{SCK.LABEL[f['check']]}] {x}"
+            for x in SCK.explain(f["check"], unit.text, text, unit.style)
+        ]
     if div:
         lines += [
             f"[다양성] {x}"
@@ -822,6 +839,11 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         D.CHECK_ID in env.enabled_checks()
     ):  # 다양성 탈락 기준이 재시도 글을 바꾸므로 열쇠에(끄면 옛 열쇠 그대로)
         base["diversity"] = {"floor": env.p.diversity_floor, "jaccard_max": env.p.jaccard_max}
+    sc_on = SCK.enabled(env.enabled_checks())
+    if (
+        sc_on
+    ):  # 판 2.12 — 새 검사가 재시도 글·프롬프트(보존 목록)를 바꾸므로 열쇠에(끄면 옛 열쇠 그대로)
+        base["sentcheck"] = {"version": SCK.SENTCHECK_VERSION, "checks": sc_on}
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -838,6 +860,7 @@ def checklist_block(
     *,
     legal: bool = False,
     style: str | None = None,
+    extra_lines: Sequence[str] = (),
 ) -> str:
     """사용자 메시지의 「보존 목록」 — 원문에서 결정적으로 뽑은 값·경계어·조문·양태·단서·부정·표와(판 2.9) 정도어·완곡 표현·법령 문언·정의어·조건 구절(비면 빈 글).
     같은 원문 → 같은 글. `legal` = 법령·행정규칙 층(개정 문언 「…로 한다」 도 목록에 올림). 판 2.10: 법령 인용 + 풀이·구조 요약은 항 번호·개정 이력 표지도 목록에 올림."""
@@ -848,6 +871,7 @@ def checklist_block(
         legal=legal,
         marks=legal or style == "structured_summary",
     )
+    lines = [*lines, *extra_lines]  # 판 2.12 — qualifiers 검사를 켰을 때 한정어·권장어 줄
     if not lines:
         return ""
     head = (
@@ -862,6 +886,7 @@ def user_prompt(
     feedback: str | None,
     speech_level: str | None = None,
     boundary_terms: Sequence[str] | None = None,
+    extra_lines: Sequence[str] = (),
 ) -> str:
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=unit.id,
@@ -875,6 +900,7 @@ def user_prompt(
             boundary_terms,
             legal=getattr(unit, "legal", False),
             style=getattr(unit, "style", None),
+            extra_lines=extra_lines,
         ),
     )
 
@@ -884,7 +910,13 @@ async def gen_attempt(
 ) -> G.GenAttempt:
     skills = [env.skill(n) for n in spec_of(env).gen_skills(unit.stratum, unit.style)]
     system = G.compose_system_prompt(skills)
-    user = user_prompt(unit, fb, speech_level_of(env.p, unit.audience), env.p.boundary_terms)
+    user = user_prompt(
+        unit,
+        fb,
+        speech_level_of(env.p, unit.audience),
+        env.p.boundary_terms,
+        SCK.qualifier_lines(unit.text) if SCK.CHECK_QUAL in env.enabled_checks() else (),
+    )
     sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
     # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
     assignment = unit.assignment if cand == 0 else f"{unit.assignment}#c{cand}"
@@ -973,7 +1005,7 @@ async def judge_text(
         style=unit.style,
         source=unit.text,
         candidate=text,
-        c1_summary=G.c1_summary_text(c1, FC.CHECK_LABEL),
+        c1_summary=G.c1_summary_text(c1, SCK.merged_labels(FC.CHECK_LABEL)),
     )
     ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
     try:

@@ -23,6 +23,7 @@ from . import _frame as F
 from . import checks as CK
 from . import factcheck as FC
 from . import gencore as G
+from . import sentcheck as SCK
 from . import units as U
 from ._vendor import manifest as M
 from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
@@ -117,6 +118,7 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
         "zstandard": F.zstandard.__version__,
         "gencore": G.GENCORE_VERSION,
         "factcheck": FC.CHECKER_VERSION,
+        "sentcheck": SCK.SENTCHECK_VERSION,
     }
     pk = ["httpx"] if engine == "openai_http" else []
     if harness == "agent":
@@ -533,7 +535,9 @@ def _units_json(
             {"id": U.PROMPT_JUDGE_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_JUDGE_ID))},
         ],
         "sampling": p.sampling[p.model.name].model_dump() if p.sampling else None,
-        "checker_version": FC.checks_digest(),
+        "checker_version": FC.checks_digest()
+        if not SCK.enabled(env.enabled_checks())
+        else FC.checks_digest() + "+" + G.sha_hex(SCK.checks_digest_part())[:8],
         "cleanup_rule": G.CLEAN_RULE,
         "numnorm": FC.NUMNORM,
         "inputs": inputs,

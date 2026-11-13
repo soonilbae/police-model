@@ -104,3 +104,9 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 - 검사기 `fc-10`(검사 오탐 보정 — 감사 `audit8`): `rp.numbers`·`rp.fluency`·`rp.structure_added`·`rp.hedges`. `factcheck.py`·`gencore.py` 는 qagen 에 바이트 같은 사본.
 - 시험: `tests/test_diversity.py`(지표·하한·skill 예시·종단 n-best·재시도 되먹임) · `tests/test_fc10.py`(오탐 갈래 합성 fixture + 진짜 결함 음성 대조).
 
+## 판 2.12 (D2-0467 — 결함 검사·판정 점검표 강화)
+
+- 새 모듈 `sentcheck.py`(`sc-1`) — C1 `rp.truncation`(끊긴 문장)·`rp.joined_words`(붙여 쓰기 비문)·`rp.qualifiers`(한정어·권장어 탈락, 인용 풀이는 인용마다 대조, 「<단서 생략>」 표지 풀이 탈락). `fact_checks` 에 `truncation`·`joined_words`·`qualifiers` 를 넣어야 켜짐(끄면 c1 표에 안 나오고 옛 열쇠·옛 장부 모양 그대로). 공용 `factcheck.py`·`gencore.py` 는 건드리지 않음(qagen 사본과 바이트 같음).
+- 프롬프트 `rp-6`·`rj-7`, skill `rj-base` 9 · `rj-law-verbatim` 4 · `rp-base` 7 · `rp-style-plain-language` 4 · `rp-style-explanatory` 4 · `rp-law-quoted-explain` 7.
+- audit10 재생: 일치 결함 11개 중 새 C1 이 6개, 한쪽만 5개 중 2개, 정상 24개 새 오탐 0 — 판정 skill 변경 효과는 **미측정**(원격 호출 금지). 자세한 표는 `docs/tools/rephrase.md` 판 2.12 회차 메모.
+- 시험: `tests/test_v212.py`.

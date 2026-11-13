@@ -77,17 +77,17 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
     assert (
         g["harness"]["version"] == "deepagents-0.7.32"
         and g["unit_key"].startswith("sha256:")
-        and g["prompt"]["id"] == "rp-5"
+        and g["prompt"]["id"] == "rp-6"
     )
-    # rp-base 는 판 6(판 2.11 다양성 — 원문 가까이 두라는 말 삭제), 문체 skill 은 판 3(구조 요약 5)·원천 skill 은 판 2
+    # rp-base 는 판 7(판 2.12 — 한정어·끝맺음 12번, 판 6 은 판 2.11 다양성), 문체 skill 은 판 3(구조 요약 5)·원천 skill 은 판 2
     assert [s["name"] for s in g["skills"]][:2] == ["rp-base", "rp-src-precedent"] and all(
         s["version"]
         == {
-            "rp-base": 6,
+            "rp-base": 7,
             "rp-style-structured-summary": 5,
-            "rp-style-explanatory": 3,
-            "rp-style-plain-language": 3,
-            "rp-law-quoted-explain": 6,
+            "rp-style-explanatory": 4,
+            "rp-style-plain-language": 4,
+            "rp-law-quoted-explain": 7,
         }.get(s["name"], 2)
         for s in g["skills"]
     )
@@ -694,8 +694,8 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path):
         found = CK.skills_findings(P.RephraseParams.model_validate(T.params(c, r, b)), out)
         assert [f.error for f in found] == ["skill_version_not_bumped"]
         p.write_text(
-            p.read_text(encoding="utf-8").replace("version: 6", "version: 7"), encoding="utf-8"
-        )  # rp-base 는 지금 판 6(판 2.11) — 한 판 더 올림
+            p.read_text(encoding="utf-8").replace("version: 7", "version: 8"), encoding="utf-8"
+        )  # rp-base 는 지금 판 7(판 2.12) — 한 판 더 올림
         assert CK.skills_findings(P.RephraseParams.model_validate(T.params(c, r, b)), out) == []
     del mp
 
