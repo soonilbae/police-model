@@ -865,6 +865,15 @@ def text_checks(
                 fail("qg.self_contained", f"법령 이름 없는 조항 번호 {aw!r}")
             elif dx:
                 fail("qg.self_contained", f"풀리지 않은 지시어 {dx}")
+            elif not su.legal and (lr := K.list_reference(text)):
+                fail(
+                    "qg.self_contained",
+                    f"풀리지 않은 지시어 다음 각 호·목({lr!r}) — 가리키는 목록이 글에 없음",
+                )
+            elif not su.legal and (ic := K.individual_case_reference(text)):
+                fail(
+                    "qg.self_contained", f"개별 사건의 인물·표현 {ic!r}"
+                )  # 판 2.8 — 원고·피고·소외 N·망인·갑/을·익명(○○)
     if ctx.rules.forbid_metadata_questions:
         ch["qg.no_metadata_question"] = "pass"
         m = K.metadata_question(text)

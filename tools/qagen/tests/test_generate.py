@@ -28,7 +28,7 @@ from pmodel_qagen._vendor import manifest as M
 OUTPUTS = {"items": "qagen-pilot", "units": "qagen-pilot-units"}
 #: 판을 올린 skill(판 2.3·2.6) — 나머지는 1. 본문을 바꾸면 여기와 SKILL.md 의 version 을 함께 올림(precheck skills.version_bumped 가 같은 규칙)
 SKILL_VERSIONS = {
-    "qg-base": 3,
+    "qg-base": 4,
     "qg-form-span-question": 2,
     "qg-form-truefalse": 3,
     "qg-form-value-question": 3,
@@ -36,13 +36,13 @@ SKILL_VERSIONS = {
     "qg-src-kci": 2,
     "qg-src-law": 2,
     "qg-src-manual": 2,
-    "qg-src-precedent": 3,
-    "qj-base": 6,
-    "qj-form-truefalse": 4,
-    "qj-form-value-question": 3,
-    "qj-src-kci": 3,
-    "qj-src-manual": 3,
-    "qj-src-precedent": 3,
+    "qg-src-precedent": 4,
+    "qj-base": 7,
+    "qj-form-truefalse": 5,
+    "qj-form-value-question": 4,
+    "qj-src-kci": 4,
+    "qj-src-manual": 4,
+    "qj-src-precedent": 4,
 }
 ONE_FORM = {
     "precedent": ["truefalse"],
@@ -934,7 +934,7 @@ def test_skill_version_must_be_bumped_when_body_changes(tmp_path, monkeypatch):
     found = ck.skills_findings(out)
     assert "skills.version_bumped" in {x.item for x in found}
     f.write_text(
-        f.read_text(encoding="utf-8").replace("version: 3", "version: 4", 1), encoding="utf-8"
+        f.read_text(encoding="utf-8").replace("version: 4", "version: 5", 1), encoding="utf-8"
     )
     assert "skills.version_bumped" not in {x.item for x in ck.skills_findings(out)}
 

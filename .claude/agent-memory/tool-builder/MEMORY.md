@@ -52,3 +52,4 @@
 - [project-gen-v25-cross-judge.md](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새 C1 리플레이 수치/방법·하네스 명령 제약·ruff _vendor 재사고
 - [project-pbench-s2-near-dup.md](project-pbench-s2-near-dup.md) — pbench 판 6 S2: 고정 0.8 이 갈리는 쌍은 글 끝에 한 글자 붙인 짧은 쌍·거부된 차단목록은 final 이 직접·contam/near_index carries 결함·워크트리 status 비교법
 - [project-qagen-v26-target-selection.md](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_TEXT fixture 를 깸·감사 재생(옛/새 qakit 사본 비교)·하네스 heredoc 제약
+- [project-qagen-v28-case-facts.md](project-qagen-v28-case-facts.md) — qagen 판 2.8: 판례 구간 거름 −86%·감사 시트 맞춤 규칙은 상한(보류 감사로 재라)·각주 끝·갑/을 오탐·하네스 heredoc 거부·ruff 위치

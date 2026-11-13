@@ -127,7 +127,20 @@ def test_conclusion_candidates_keep_legal_holding_but_drop_case_specific_results
     d: dict[str, int] = {}
     got = K.extract_candidates(case, stratum="precedent", drops=d)
     assert not [c for c in got if c.kind == "conclusion"]
-    assert d.get("conclusion:case_specific") == 1
+    assert (
+        d.get("sentence:case_fact:case_reference") == 1
+    )  # 판 2.8 — 이제 문장째 거름(원심·사건 경위)
+    # 음성 대조 — 문장 거름을 끄면 옛 결론 거름(conclusion:case_specific)이 같은 문장을 잡음
+    d2: dict[str, int] = {}
+    orig = K.case_fact_reason
+    try:
+        K.case_fact_reason = lambda *a, **k: None
+        got2 = K.extract_candidates(case, stratum="precedent", drops=d2)
+    finally:
+        K.case_fact_reason = orig
+    assert (
+        not [c for c in got2 if c.kind == "conclusion"] and d2.get("conclusion:case_specific") == 1
+    )
 
 
 # ───────────────────────────── 숫자 단위 거름 ─────────────────────────────
@@ -167,7 +180,12 @@ def test_year_lists_ranges_and_durations_are_not_answers_outside_law():
 def test_case_amounts_are_dropped_only_in_precedent():
     t = "원고가 청구한 하도급 보수는 공사내역금의 일부인 8,525,000원이다."
     assert not [s for s in cands(t, "precedent") if "8,525,000" in s]
-    assert any("8,525,000" in s for s in cands(t, "textbook")), "판례 밖 갈래는 둠"
+    # 판 2.8 — 당사자가 나오는 금액은 판례 밖 갈래에서도 사건 사실(「원고」+금액)이라 거름. 당사자 없는 금액은 판례 밖 갈래에서 둠
+    assert not [s for s in cands(t, "textbook") if "8,525,000" in s]
+    t2 = "공사내역금의 일부로 책정된 하도급 보수는 8,525,000원이다."
+    assert any("8,525,000" in s for s in cands(t2, "textbook")), (
+        "판례 밖 갈래의 당사자 없는 금액은 둠"
+    )
 
 
 def test_generic_role_answers_are_dropped_outside_law_and_demoted_inside():
@@ -457,7 +475,7 @@ def test_format_problem_keeps_well_formed_text(text, tf):
 
 
 def test_qakit_version_and_skill_pins_for_target_selection():
-    assert K.QAKIT_VERSION == "qk-4"
+    assert K.QAKIT_VERSION == "qk-5"
     base = G.load_skill(U.SKILLS_DIR, "qg-base")
     assert base.version >= 3
     for k in (
