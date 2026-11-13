@@ -2703,6 +2703,7 @@ stages:
           bm25_k: qagen.bm25_k
           open_slots: synth.open_slots
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms

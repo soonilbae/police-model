@@ -225,6 +225,7 @@ READ_NEW_KEYS = {
     "rephrase.speech_levels",  # rephrase_pilot 의 speech_levels(2026-11-12 — 어체 한다체 통일)
     "rephrase.styles_by_stratum",  # rephrase_pilot 의 styles_by_stratum(2026-11-12 — 매뉴얼·논문 문체 제한)
     "qagen.forms",  # qagen_pilot 의 forms(qagen 의 대표 잎)
+    "qagen.forms_per_span",  # qagen_pilot 의 forms_per_span(D2-0465 — 같은 사실 여러 꼴)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
