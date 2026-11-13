@@ -19,7 +19,7 @@
 rephrase:                      # 실키(배선 2026-11-12 — 위 주석 제안이 설명 정본)
   variants_per_chunk: 1
   gen_models: [qwen3-5-122b-a10b]   # 2026-11-13 사람 결정(D2-0456): 다르게쓰기 생성은 Qwen 만(판정은 교차로 gpt-oss). 독립 감사 — gpt-oss 생성+Qwen 판정은 판정 통과분 79% 결함, Qwen 생성+gpt-oss 판정 31%. 문답은 synth.generation.gen_models(두 모델) 그대로
-  styles: [explanatory, plain_language, structured_summary]   # D2-0268 ① 물음 이끔 없음
+  styles: [explanatory, plain_language]   # 2026-11-13 사람 결정 「추천대로」(D2-0467): 구조 요약 잠시 뺌 — 판 2.11 파일럿 채택 0건(구조 보존 94% 검사와 다양성 하한 충돌). 옛: [explanatory, plain_language, structured_summary] (D2-0268 ① 물음 이끔 없음)
   styles_by_stratum: {manual: [explanatory, plain_language], kci: [explanatory, plain_language]}   # 2026-11-12 사람 결정 「추천대로」: 통과율 최저 갈래(매뉴얼 25%·논문 28%)는 구조 요약 빼고 설명형·쉬운 말만. 법령·행정규칙은 quoted_explain 고정이라 키로 못 씀
   audiences: [officer, examinee, citizen]
   law_variant_kinds: [quoted_explain]   # 파일럿 — 규칙 변종(name_expand·frame)은 미구현(구현 회차 1 보고)
