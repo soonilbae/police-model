@@ -76,6 +76,7 @@ synth:
     agent_max_model_calls: 3   # 파일럿 잠정값(D2-0443 — Q2-162 ① 사람 확인 대상)
     judge_max_model_calls: 5   # 파일럿 잠정값(D2-0443 — Q2-162 ②). 2026-11-12 4 → 5(사람 결정 「추천대로」 — Qwen 이 도구를 하나씩 불러 4번에 판정 미완) — 마지막 호출은 최종 답만(생성 공통 §G6.2 판 2.1)
     judge_max_tokens: 8192      # 2C 칸(판정·왕복·망침 표본) 출력 한도(null = 도구 기본 2048). 2026-11-13: 판정 medium 의 실측 상위 1% 4,915 토큰 × 약 1.5 → 8192. 생각이 긴 모델(gpt-oss medium·high)은 늘림 — 2026-11-12 파라미터 실험(D2-0453 뒤)
+    c2_retry: true              # 2026-11-13(D2-0463): 판정 탈락(verdict fail)에 판정 피드백으로 한 번 다시 생성(생성은 단위당 최대 2번). 근거: 독립 감사에서 판정 탈락은 모두 실제 결함(0/14 오판) — 다르게쓰기만 읽음
     self_check_tool: true      # 파일럿 잠정값(D2-0443 — Q2-162 ③, 바깥 재시도 1회는 그대로)
     http_retries: 3
     abort_after_consecutive_failures: 20

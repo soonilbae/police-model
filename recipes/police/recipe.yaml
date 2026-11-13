@@ -2652,6 +2652,7 @@ stages:
           agent_max_model_calls: synth.generation.agent_max_model_calls
           judge_max_model_calls: synth.generation.judge_max_model_calls
           judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
           self_check_tool: synth.generation.self_check_tool
           http_retries: synth.generation.http_retries
           abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures

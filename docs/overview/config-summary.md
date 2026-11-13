@@ -956,6 +956,7 @@
 | `synth.generation.abort_after_consecutive_failures` | `20` |
 | `synth.generation.agent_max_model_calls` | `3` |
 | `synth.generation.bulk_model` | `null` |
+| `synth.generation.c2_retry` | `true` |
 | `synth.generation.cross_judge.pairs.gpt-oss-120b` | `"qwen3-5-122b-a10b"` |
 | `synth.generation.cross_judge.pairs.qwen3-5-122b-a10b` | `"gpt-oss-120b"` |
 | `synth.generation.cross_judge.specs.gpt-oss-120b.chat_template_kwargs` | `{}` |
