@@ -436,8 +436,8 @@ def _fl(out, src=FSRC, **kw):
 
 
 def test_fluency_ids_and_version():
-    assert FC.CHECKER_VERSION == "fc-8"
-    assert FC.CHECK_IDS[-8:] == (
+    assert FC.CHECKER_VERSION == "fc-9"
+    assert FC.CHECK_IDS[-9:] == (
         "rp.fluency",
         "rp.conditions",
         "rp.table_rows",
@@ -446,6 +446,7 @@ def test_fluency_ids_and_version():
         "rp.legal_terms",
         "rp.structure_added",
         "rp.broken_chars",
+        "rp.structured_keep",
     )
     assert [r.check for r in FC.run_checks(FSRC, FSRC, legal_quoted=False)] == list(FC.CHECK_IDS)
 

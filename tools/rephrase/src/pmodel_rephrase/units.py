@@ -96,6 +96,7 @@ ALWAYS_ON = (
     "rp.format_artifacts",
     "rp.structure_added",
     "rp.broken_chars",
+    "rp.structured_keep",  # 판 2.10 — 구조 요약 문체만 판정(그 밖은 skip)
 )
 #: 마크다운 표 줄이 글자의 이 몫을 넘는 조각은 생성 전에 `skipped(table_heavy)` — 표는 글자 그대로여야 해서 다르게 쓸 거리가 없음(학습은 원문을 되풀이)
 TABLE_HEAVY_SHARE = 0.5
@@ -643,7 +644,7 @@ ITEM_FIX_BY_STYLE = {
     "nothing_added": {
         "*": "원문에 없는 결론·평가·추측·제목·머리말·풀이·사실이 더해졌습니다 — 원문에 없는 문장을 모두 빼고 원문 내용만 풀어 쓰십시오",
         "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 길면 한 문장으로 줄이십시오",
-        "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔습니다 — 소제목은 원문이 다루는 내용에 이름을 붙이는 데에만 쓰고 항목은 원문 문장의 내용만 옮기십시오",
+        "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔거나 문장이 다시 쓰였습니다 — 소제목은 원문의 제목이나 원문 낱말로만 짓고(해석하는 말 금지), 항목은 원문 문장을 글자 그대로 옮기십시오(순서 바꿈·소제목 아래로 묶기만 허용)",
     },
     "no_added_structure": {
         "*": "원문에 없는 소제목·글머리표·번호 목록이 생겼습니다 — 원문의 줄글은 줄글로 두고 원문에 있던 제목·목록 표지만 그대로 두십시오",
@@ -770,12 +771,20 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
 
 
 def checklist_block(
-    text: str, boundary_terms: Sequence[str] | None = None, *, legal: bool = False
+    text: str,
+    boundary_terms: Sequence[str] | None = None,
+    *,
+    legal: bool = False,
+    style: str | None = None,
 ) -> str:
     """사용자 메시지의 「보존 목록」 — 원문에서 결정적으로 뽑은 값·경계어·조문·양태·단서·부정·표와(판 2.9) 정도어·완곡 표현·법령 문언·정의어·조건 구절(비면 빈 글).
-    같은 원문 → 같은 글. `legal` = 법령·행정규칙 층(개정 문언 「…로 한다」 도 목록에 올림)."""
+    같은 원문 → 같은 글. `legal` = 법령·행정규칙 층(개정 문언 「…로 한다」 도 목록에 올림). 판 2.10: 법령 인용 + 풀이·구조 요약은 항 번호·개정 이력 표지도 목록에 올림."""
     lines = FC.preservation_checklist(
-        text, boundary_terms or FC.DEFAULT_BOUNDARY_TERMS, extras=True, legal=legal
+        text,
+        boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+        extras=True,
+        legal=legal,
+        marks=legal or style == "structured_summary",
     )
     if not lines:
         return ""
@@ -799,7 +808,12 @@ def user_prompt(
         speech_line=f"어체: {SPEECH_LINE[speech_level]}\n" if speech_level else "",
         feedback=(feedback + "\n") if feedback else "",
         source=unit.text,
-        checklist=checklist_block(unit.text, boundary_terms, legal=getattr(unit, "legal", False)),
+        checklist=checklist_block(
+            unit.text,
+            boundary_terms,
+            legal=getattr(unit, "legal", False),
+            style=getattr(unit, "style", None),
+        ),
     )
 
 

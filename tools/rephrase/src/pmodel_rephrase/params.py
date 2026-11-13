@@ -330,7 +330,7 @@ class RephraseParams(BaseModel):
     ] = Field(
         default=["numbers", "polarity", "modality", "proviso"],
         json_schema_extra={
-            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)는 항상 켬"
+            "doc": "켤 결정적 검사(config rephrase.fact_checks). 빠진 검사는 skip 으로 기록. fluency = 한국어 자연스러움(rp.fluency — 새 외국 문자·어체 혼용·기대 어체·반복 문장) · conditions = 조건·요건 구절 보존(rp.conditions — 필요한 때·~하기 위하여·~한 경우·~에 한하여·제외·인근·~없는 한의 갈래별 수, 판 2.5) · table_rows = 표 내용 줄 수 보존(rp.table_rows, 판 2.5) · hedges = 정도어·완곡 표현 보존(rp.hedges — 다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」의 갈래별 수, 판 2.7) · legal_terms = 개정·시행 문언·법률 용어·정의어 보존(rp.legal_terms — …로 한다·시행한다·폐지한다·지급제시·손괴·「…」란 의 용어, 판 2.7). 판 2.10: hedges 에 「많은 경우에」·「급작스럽게·점차」·「아무런」 갈래가, legal_terms 에 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)·풀이의 기간 단위 바꿈·인용 밖으로 나간 단서·사라진 개정 이력 표지와 항 번호(법령 인용 + 풀이)·따옴표 용어와 전문 용어 수가 더해졌다. 형식 찌꺼기(rp.format_artifacts — 글자 그대로의 \\n·<rewritten> 꼴)·덧붙은 제목·목록 기호(rp.structure_added — 구조 요약 문체는 건너뜀)·깨진 글자(rp.broken_chars)·구조 요약 문체의 문장·소제목·이력 표지 보존(rp.structured_keep — 구조 요약 문체만 판정)은 항상 켬"
         },
     )
     speech_levels: dict[str, str] | None = Field(

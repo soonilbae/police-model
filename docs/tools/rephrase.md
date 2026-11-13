@@ -63,8 +63,9 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
 | `rp.law_verbatim` | §3.3(법령·행정규칙만) |
 | `rp.length_ratio` | 출력 ÷ 원문 글자 수 0.5~2.0(계약 상수 — 파일럿 분포로 다음 판 조정) |
-| `rp.hedges` | **판 2.7** 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」)의 갈래별 수가 줄거나, 원문에 없던 「~것으로 보인다」·「가능성이 있다」 가 생기면 탈락(`fact_checks` 의 `hedges` 로 켬 — 끄면 기록만) |
-| `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬) |
+| `rp.hedges` | **판 2.7** 정도어·완곡 표현(다소·아주·전혀·일부·대체로·「~것으로 알려진다/보인다」·「~경우가 많다」·「~할 수 있다」 — **판 2.10**: 「많은 경우에」·「급작스럽게·급격히·점차·서서히」·「아무런」 갈래 더함)의 갈래별 수가 줄거나, 원문에 없던 「~것으로 보인다」·「가능성이 있다」 가 생기면 탈락(`fact_checks` 의 `hedges` 로 켬 — 끄면 기록만) |
+| `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬). **판 2.10**: ① 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)가 글 전체 수나 인용+풀이 짝의 풀이에서 바뀜 ② 풀이의 기간 단위 바뀜(30일 이내 → 한 달 안에) ③ (법령 인용+풀이) 인용이 「다만」 단서 앞에서 끝남·개정 이력 표지·항 번호 줄어듦 ④ 원문이 ‘ ’·「 」 로 묶은 짧은 명사구가 사라지거나 전문 용어 목록(가시성 …)의 수가 줆 |
+| `rp.structured_keep` | **판 2.10** 구조 요약 문체만: 원문 글자 4-gram 94% 이상이 출력에 남음(문장을 다시 쓰면 탈락) · 소제목 낱말이 원문에 있음 · 글머리표 뒤 제목 표지(「- ### 04」)·단계 표지 수 줄어듦 · 개정 이력 표지(`<개정>`·`<신설>`·`[전문개정]`·`[제목개정]`)·항 번호(①~) 수 줄어듦 탈락(항상 켬 — 그 밖의 문체는 skip) |
 | `rp.structure_added` | **판 2.7** 원문에 없는 제목(`#`·제목형 짧은 줄)·글머리표(`-`·`•`)·영문자 목록(a. b.)·「1)」 목록이 생기거나 가. 나. 가 a. b. 로 바뀌면 탈락(항상 켬 — 구조 요약 문체는 건너뜀) |
 | `rp.broken_chars` | **판 2.7** 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만 — 「싞」 류)·대체 문자·제어 문자·낱자모가 출력에 생기면 탈락(항상 켬) |
 | `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
@@ -104,7 +105,7 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
 | `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
 | `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
-| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars` 는 항상 켬 |
+| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars`·`rp.structured_keep`(판 2.10) 은 항상 켬 |
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
@@ -376,3 +377,12 @@ network = false            # engine = fake
 
 변경: 공용 `factcheck.py`(`fc-7` → `fc-8`)·`gencore.py`(`run_state_machine(c2_feedback=…)`·`c2_dict`·`FakeEngine` 의 판정 attempt 대역) 사본 갱신(qagen 시험 통과) · 파라미터 `c2_retry`(기본 false) · 프롬프트 `rp-4`·`rj-6`(판정에 `문체:` 줄) · skill `rj-base` 7(문체별 허용)·`rj-law-verbatim` 2(인용 뒤 풀이의 허용 범위)·`rp-law-quoted-explain` 4(기계 틀을 버리고 인용 뒤에 이어 쓴 풀이)·`rp-base` 5(보존 목록 값 빠짐없이·개수 세지 않기)·`rp-style-structured-summary` 3 · 보존 목록 더하기(`preservation_extras`) · 판정 탈락 피드백(`units.c2_feedback_of`) · measure `rephrase.c2_retry` · postcheck 가 C2 재시도 줄(첫 시도 줄 `c2`, `retry_trigger`)과 그 호출 열쇠를 읽음. 설계 정본·실측(숫자 탈락 분류, 오프라인 재생)·효과 추정은 생성 공통 「판 2.9」 문단. **필요한 배선(조율자)**: config `synth.generation.c2_retry: true`(→ recipe rephrase 단계 params `c2_retry`) — 새 파일럿 뒤 독립 blind 감사로 판정 통과분 결함률(8%)이 오르지 않았는지 확인. **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출, `TABLE_HEAVY_SHARE` 조정(숫자 탈락 중 표 위주는 4% 뿐이라 근거 없음).
 
+## 판 2.10 회차 메모(2026-11-13 — 다르게쓰기 품질 보정, tool-builder)
+
+변경: 공용 `factcheck.py`(`fc-8` → `fc-9`) 사본 갱신(qagen 시험 통과, `gencore.py` 는 그대로) · C1 `rp.structured_keep` 새로(항상 켬 — config 변경 없음) · `rp.hedges`(많은 경우에·급작스럽게/점차·아무런)·`rp.legal_terms`(낱말 갈래·기간 단위·단서 인용 안·이력 표지·항 번호·따옴표/전문 용어) 확장 · 보존 목록에 표지된 용어·전문 용어·(법령 인용+풀이·구조 요약) 항 번호·이력 표지 줄 · skill `rj-base` 8·`rj-law-verbatim` 3·`rp-style-structured-summary` 4·`rp-law-quoted-explain` 5 · 프롬프트 `rp-4`·`rj-6` 그대로. 근거·측정은 [생성 공통 판 2.10](../design/generation-common.md).
+
+v1 에서 가져온 것/버린 것(D2-0054): v1 `s03_augment` 의 슬롯 검증기 구조(탐지기마다 원문 대조) 그대로 — 새 검사도 「원문에 있으면 출력에 남아야」 한 방향만 본다. 버린 것: v1 의 점수화(통과/탈락만).
+
+감사에서 찾았으나 결정적 검사로 못 막은 것(판정에 맡김, 다음 판 후보): 한정어 「위 부품을 사용하여 작업하는」 탈락 · 접속 표현(「이와 같이」·「이와 달리 보아」) 탈락 · 풀이가 인용 조건 나열(「하였거나」)을 줄임 · 구조 요약 소제목에서 원문에 없는 중립 낱말(「쟁점」) — 후자는 규칙대로 탈락시킴.
+
+대기 안건: **구조 요약 문체를 유지할지**(이제 소제목 단 원문 복사에 가깝고 파일럿 채택의 57% 가 새로 탈락) — 추천: 이번 회차 실측 통과율을 보고 정함, 급하지 않으면 유지(허용 문장 그대로라 학습에 해롭진 않음).

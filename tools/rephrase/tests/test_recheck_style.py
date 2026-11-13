@@ -18,7 +18,7 @@ from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
 
 OUTPUTS = {"pieces": "rephrase-pilot", "units": "rephrase-pilot-units"}
-SUMMARY_PREFIX = "## 쟁점 정리\n- "
+SUMMARY_PREFIX = "## 상고 이유\n"  # 판 2.10: 구조 요약 소제목은 원문 낱말로만(「쟁점 정리」 같은 해석 소제목은 rp.structured_keep 탈락)
 
 
 def _run_headed(tmp_path, monkeypatch, style):

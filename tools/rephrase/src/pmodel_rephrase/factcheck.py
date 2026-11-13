@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-8"
+CHECKER_VERSION = "fc-9"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -986,6 +986,8 @@ HEDGE_CLASSES: tuple[tuple[str, str, str, bool], ...] = (
     ("intens", _HL + r"(?:매우|아주|극히|몹시|대단히|굉장히|무척|퍽)", "「매우·아주·극히」", False),
     ("great", _HL + r"상당히", "「상당히」", False),
     ("none", _HL + r"(?:전혀|결코|절대로?)", "「전혀·결코·절대」", False),
+    # fc-9: 「아무런 거리낌이나 망설임이 없었고」 → 「거리낌이나 망설임이 없었고」 — 부정을 세게 하는 낱말이 빠진 것(감사 일치 결함)
+    ("anyneg", _HL + r"아무런", "「아무런」", False),
     ("almost", _HL + r"거의", "「거의」", False),
     ("general", _HL + r"(?:대체로|대개는?|대부분)", "「대체로·대개·대부분」", False),
     ("main", _HL + r"주로", "「주로」", False),
@@ -994,7 +996,27 @@ HEDGE_CLASSES: tuple[tuple[str, str, str, bool], ...] = (
     ("some", _HL + r"(?:때로는?|때때로|가끔|간혹|이따금)", "「때로·가끔·간혹」", False),
     ("maybe", _HL + r"(?:아마|어쩌면|다분히)", "「아마·어쩌면」", False),
     ("often", _HL + r"(?:흔히|종종|자주|빈번(?:히|하게))", "「흔히·종종·자주」", False),
-    ("freq", r"경우(?:가|도|는)\s*(?:많|적|드물)|경향", "「~경우가 많다·~경향이 있다」", False),
+    # fc-9: 「많은 경우에」 도 같은 갈래 — 「대체로」(general)와 다른 갈래라 서로 바꿔 쓰면 탈락(감사 일치 결함: 많은 경우에 → 대체로)
+    (
+        "freq",
+        r"경우(?:가|도|는)\s*(?:많|적|드물)|(?:많은|적은|드문)\s*경우|경향",
+        "「~경우가 많다·많은 경우에·~경향이 있다」",
+        False,
+    ),
+    # fc-9: 변화의 빠르기·방식 부사 — 수량 변화를 꾸미는 것이라 빠지면 변화의 성격이 바뀜(감사 일치 결함: 급작스럽게 삭제). 갈래 안은 바꿔 써도 같음
+    (
+        "sudden",
+        _HL
+        + r"(?:급작스(?:럽게|레)|갑자기|돌연|느닷없이|급격(?:히|하게)|급속(?:히|하게)|급(?:증|감|변)(?:하|한|함|했|해|되|된))",
+        "「급작스럽게·급격히·갑자기·급증」",
+        False,
+    ),
+    (
+        "gradual",
+        _HL + r"(?:점차|점점|서서히|차츰|차차|점진적(?:으로|인)|꾸준히)",
+        "「점차·서서히·점점」",
+        False,
+    ),
     (
         "epi",
         r"(?:으로|로)\s*알려|알려(?:진다|졌다|져\s*있)|(?:것으로|듯|로|으로)\s*보(?:인|이|여)|(?:추정|추측|추론|예상|전망)(?:되|된)|(?:생각|여겨|판단)(?:되|된|진)",
@@ -1106,6 +1128,266 @@ def defined_terms(text: str) -> list[str]:
     return list(seen)
 
 
+# ── fc-9 (판 2.10) 바꿔 쓰면 안 되는 말의 갈래 · 개정 이력 표지·항 번호 · 표지된 전문 용어 ──
+# 독립 감사(blind 2인 일치 결함 11/40)의 법령 인용 + 풀이 3건·그 밖 2건: 풀이에서 위촉→임명 · 발령한 날→공포된 날 · 시ㆍ도경찰청장/경찰청장→청장 · 30일 이내→한 달 안에 ·
+# 인용 밖으로 나간 단서 · 억제이론의 핵심어 「가시성」→「모습」. 인용 + 풀이 꼴은 인용에 원문 낱말이 그대로 남아 있어 글 전체의 낱말 수로는 바뀐 것이 안 보이므로
+# 「인용 하나 + 그 풀이 한 문장」 짝마다 따로 본다(원문에 이미 있던 「 」 — 법령 이름 — 는 짝이 아님).
+#: 서로 바꿔 쓰면 안 되는 낱말 갈래 — (id, 쉬운 말 이름, ((낱말 이름, 패턴, 줄어들면 탈락 여부), ...)). 패턴은 norm_ws(NFKC) 글에서 찾음.
+#: 원문에 갈래 낱말이 하나라도 있을 때만 봄 · 원문 수보다 줄면 탈락(줄어도 되는 시행은 「…한다」 류가 따로 봄) · 원문에 없던 낱말이 새로 생겨도 탈락.
+SWAP_CLASSES: tuple[tuple[str, str, tuple[tuple[str, str, bool], ...]], ...] = (
+    (
+        "appoint",
+        "위촉·임명·선임",
+        (
+            ("위촉", r"위촉", True),
+            ("임명", r"임명", True),
+            ("선임", r"선임", True),
+            ("해촉", r"해촉", True),
+            ("해임", r"해임", True),
+        ),
+    ),
+    (
+        "effect",
+        "발령·공포·시행",
+        (
+            ("발령", r"발령", True),
+            ("공포", r"공포(?!심|감|증)", True),
+            ("시행", r"시행(?!령|규칙|세칙|착오)", False),
+        ),
+    ),
+    (
+        "head",
+        "경찰청장·시·도경찰청장·청장",
+        (
+            ("경찰청장", r"(?<![가-힣ㆍ·])경찰청장", True),
+            ("시·도경찰청장", r"도경찰청장", True),
+            ("청장(그냥)", r"(?<![가-힣])청장", True),
+        ),
+    ),
+    (
+        "promptly",
+        "지체 없이·즉시",
+        (
+            ("지체 없이", r"지체\s*없이", True),
+            ("즉시", r"즉시(?!항고)|즉각|곧바로", True),
+        ),
+    ),
+)
+_SWAP_RX = tuple(
+    (cid, label, tuple((n, re.compile(p), lost) for n, p, lost in mem))
+    for cid, label, mem in SWAP_CLASSES
+)
+
+#: 기간 말 — 「N + 단위」와 우리말 기간(한 달·한 해·일주일·반년·하루·열흘 …). 단위가 바뀐 풀이(30일 이내 → 한 달 안에)를 잡는다. 날짜(「8월 17일」·「2016년」)는 기간이 아님
+_DUR_NUM = re.compile(
+    r"(?<![\d.])(?<!월\s)(?<!월)(\d{1,3}(?:\.\d+)?)\s*(개월|주일|일|시간)|(?<![\d.])(\d{1,2})\s*년(?!\s*\d{1,2}\s*월)(?!도)"
+)
+_DUR_WORD = (
+    (
+        re.compile(r"(?<![가-힣])(한|두|세|석|네|넉)\s*달"),
+        {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4},
+        "개월",
+    ),
+    (re.compile(r"(?<![가-힣])(한|두|세|네)\s*해"), {"한": 1, "두": 2, "세": 3, "네": 4}, "년"),
+)
+_DUR_FIXED = (
+    (re.compile(r"일주일"), (1.0, "주일")),
+    (re.compile(r"반\s*년"), (0.5, "년")),
+    (re.compile(r"(?<![가-힣])하루"), (1.0, "일")),
+    (re.compile(r"이틀"), (2.0, "일")),
+    (re.compile(r"사흘"), (3.0, "일")),
+    (re.compile(r"나흘"), (4.0, "일")),
+    (re.compile(r"열흘"), (10.0, "일")),
+    (re.compile(r"보름"), (15.0, "일")),
+)
+
+
+def durations(text: str) -> set[tuple[float, str]]:
+    """글에 든 기간 표현을 (수, 단위) 집합으로 — 「30일」(30, 일) · 「한 달」(1, 개월) · 「6개월」(6, 개월). 단위 변환은 하지 않음(30일 ≠ 한 달)."""
+    t = norm_ws(nfkc(text))
+    res: set[tuple[float, str]] = set()
+    for m in _DUR_NUM.finditer(t):
+        if m.group(1) is not None:
+            res.add((float(m.group(1)), m.group(2)))
+        else:
+            res.add((float(m.group(3)), "년"))
+    for rx, tbl, unit in _DUR_WORD:
+        for m in rx.finditer(t):
+            res.add((float(tbl[m.group(1)]), unit))
+    for rx, val in _DUR_FIXED:
+        if rx.search(t):
+            res.add(val)
+    return res
+
+
+def _fmt_dur(d: tuple[float, str]) -> str:
+    n, u = d
+    return f"{int(n) if n == int(n) else n}{u}"
+
+
+def _swap_counts(text: str) -> dict[str, dict[str, int]]:
+    t = norm_ws(nfkc(text))
+    return {cid: {n: len(rx.findall(t)) for n, rx, _l in mem} for cid, _lab, mem in _SWAP_RX}
+
+
+def swap_problems(src: str, out: str) -> list[str]:
+    """바꿔 쓰면 안 되는 낱말 갈래 — 원문에 든 갈래 낱말이 출력에서 줄었거나, 원문에 없던 같은 갈래의 다른 낱말이 출력에 생김(글 전체 수 기준)."""
+    a, b = _swap_counts(src), _swap_counts(out)
+    res: list[str] = []
+    for cid, label, mem in _SWAP_RX:
+        if not any(a[cid].values()):
+            continue
+        present = [n for n, _rx, _l in mem if a[cid][n]]
+        for n, _rx, lost in mem:
+            x, y = a[cid][n], b[cid][n]
+            if lost and y < x:
+                res.append(f"「{n}」 원문 {x}→출력 {y}({label}은 서로 바꿔 쓰지 않음)")
+            elif x == 0 and y > 0:
+                res.append(
+                    f"원문에 없는 「{n}」 이(가) 출력에 {y}곳(원문에는 {'·'.join(present)}만 있음 — {label}은 서로 바꿔 쓰지 않음)"
+                )
+    return res
+
+
+_QPAIR = re.compile(r"「([^」\n]{8,})」([^「\n]*)")
+_EXPL_END = re.compile(r"^.*?다\.")
+
+
+def quote_pairs(src: str, out: str) -> list[tuple[str, str]]:
+    """출력의 「인용 + 풀이 한 문장」 짝 — 모델이 새로 붙인 「 」(원문에 같은 「…」 가 없는 것)만. 풀이 = 닫는 」 뒤에서 첫 「…다.」 문장(없으면 줄 끝, 200자까지)."""
+    s = nfkc(src)
+    pairs: list[tuple[str, str]] = []
+    for m in _QPAIR.finditer(nfkc(out)):
+        q = m.group(1)
+        if f"「{q}」" in s:
+            continue
+        rest = m.group(2).strip()
+        e = _EXPL_END.match(rest)
+        pairs.append((q, (e.group(0) if e else rest)[:200]))
+    return pairs
+
+
+def pair_problems(src: str, out: str) -> list[str]:
+    """인용 + 풀이 짝마다: ① 같은 갈래의 다른 낱말로 바꿈(위촉→임명·발령→공포·경찰청장→청장·지체 없이→즉시) ② 풀이에 인용에 없는 기간 표현(30일 이내 → 한 달 안에)."""
+    res: list[str] = []
+    for q, e in quote_pairs(src, out):
+        qc, ec = _swap_counts(q), _swap_counts(e)
+        for cid, label, mem in _SWAP_RX:
+            inq = {n for n, _rx, _l in mem if qc[cid][n]}
+            ine = {n for n, _rx, _l in mem if ec[cid][n]}
+            new = sorted(ine - inq)
+            if inq and new:
+                res.append(
+                    f"인용 「{_cut(q, 24)}」 의 {'·'.join(sorted(inq))} 을(를) 풀이에서 {'·'.join(new)} 으로 바꿈({label}은 서로 바꿔 쓰지 않음)"
+                )
+        dq = durations(q)
+        units = {u for _n, u in dq}
+        for d in sorted(durations(e) - dq):
+            if (
+                dq and d[1] not in units
+            ):  # 인용에 기간이 있는데 풀이가 다른 단위로 말함(30일 → 한 달)
+                res.append(
+                    f"인용 「{_cut(q, 24)}」 의 기간({'·'.join(_fmt_dur(x) for x in sorted(dq))})을 풀이에서 「{_fmt_dur(d)}」 로 바꿈(일·주·개월·년 단위를 바꿔 쓰지 않음)"
+                )
+    return list(dict.fromkeys(res))
+
+
+def proviso_outside_quote(src: str, out: str) -> int:
+    """법령 인용 + 풀이 꼴에서 **인용이 「다만」 단서 바로 앞에서 끝나** 단서가 인용 밖(풀이)으로 나간 곳의 수 — 원문의 단서 문장 머리가 출력의 어느 인용에도 없고,
+    어떤 인용이 원문에서 그 단서 바로 앞 문장으로 끝날 때만 셈(원문을 그대로 옮긴 출력·인용을 아예 안 쓴 출력은 해당 없음)."""
+    s = norm_ws(nfkc(src))
+    quotes = [norm_ws(q) for q, _e in quote_pairs(src, out)]
+    n = 0
+    for m in re.finditer(r"다만", s):
+        head = s[m.start() : m.start() + 10]
+        if any(head in q for q in quotes):
+            continue
+        if any(
+            (i := s.find(q)) >= 0 and re.fullmatch(r"\s*[.。]?\s*", s[i + len(q) : m.start()])
+            for q in quotes
+        ):
+            n += 1
+    return n
+
+
+#: 개정 이력 표지(「<개정 2012. 10. 22.>」·「[전문개정 2010. 6. 8.]」)와 항 번호(①~㉟) — 줄글로 풀며 지우는 일이 잦음(수치 검사는 이력 표지를 값 밖에 둠)
+def revision_tags(text: str) -> Counter[str]:
+    t = nfkc(text)
+    c: Counter[str] = Counter()
+    for rx in (_REVISION, _REVISION_BRACKET):
+        for m in rx.finditer(t):
+            c[_nows(m.group(0))] += 1
+    return c
+
+
+def circled_numbers(text: str) -> Counter[int]:
+    return Counter(n for _a, _b, n in _circled_spans(text))
+
+
+def mark_problems(src: str, out: str) -> list[str]:
+    """원문의 개정 이력 표지·항 번호(①~)가 출력에서 줄었는지 — 줄면 사람이 읽을 이유 목록."""
+    res: list[str] = []
+    ta, tb = revision_tags(src), revision_tags(out)
+    lost_tags = [k for k, n in ta.items() if tb.get(k, 0) < n]
+    if lost_tags:
+        n = sum(ta[k] - tb.get(k, 0) for k in lost_tags)
+        res.append(f"개정 이력 표지 {n}개가 출력에 없음(예 {lost_tags[0][:30]})")
+    ca, cb = circled_numbers(src), circled_numbers(out)
+    lost_c = sorted(k for k, n in ca.items() if cb.get(k, 0) < n)
+    if lost_c:
+        res.append(
+            f"항 번호 {'·'.join(chr(0x245F + k) if 1 <= k <= 20 else str(k) for k in lost_c[:8])} 이(가) 출력에 없음"
+        )
+    return res
+
+
+#: 원문이 따옴표(‘ ’·「 」·“ ”)로 묶은 짧은 명사구 — 전문 용어·핵심어로 보고 출력에 그대로 남겨야 함(말하는 문장 「…하자」·「…이다」 꼴은 뺌)
+_MARKED = (
+    re.compile(r"‘([^’\n]{2,14})’"),
+    re.compile(r"「([^」\n]{2,14})」"),
+    re.compile(r"“([^”\n]{2,14})”"),
+)
+_MARKED_OK = re.compile(r"[가-힣A-Za-z0-9ㆍ·\- ]+")
+_MARKED_VERBISH = re.compile(r"[다자라요까네죠고며서면]$")
+#: 경찰학 전문 용어(감사 일치 결함: 「경찰의 가시성」→「경찰의 모습」). 표지 없이 쓰이는 핵심어라 목록으로 둠 — 감사에서 찾는 만큼 늘린다(공백 없이 비교)
+TECH_TERMS = (
+    "가시성",
+    "억제이론",
+    "억지이론",
+    "일상활동이론",
+    "합리적선택이론",
+    "범죄패턴이론",
+    "깨진유리창",
+    "지역사회경찰활동",
+    "문제지향경찰활동",
+    "비례의원칙",
+)
+
+
+def marked_terms(text: str) -> list[str]:
+    """원문이 따옴표로 묶은 짧은 명사구(2~14자·글자·숫자·공백만·세 낱말 이하·어미 「다·자·요 …」 로 끝나지 않음)."""
+    t = nfkc(text)
+    seen: dict[str, None] = {}
+    for rx in _MARKED:
+        for m in rx.finditer(t):
+            x = m.group(1).strip()
+            if (
+                len(x) >= 2
+                and _MARKED_OK.fullmatch(x)
+                and len(x.split()) <= 3
+                and not _MARKED_VERBISH.search(x)
+                and not x.isdigit()
+            ):
+                seen.setdefault(x, None)
+    return list(seen)
+
+
+def tech_lost(src: str, out: str) -> list[tuple[str, int, int]]:
+    """전문 용어 목록(TECH_TERMS)의 낱말이 원문보다 출력에서 줄어든 것 — (낱말, 원문 수, 출력 수). 수로 셈(한 번 남기고 다른 곳을 「모습」 으로 바꾼 것도 잡음)."""
+    ns, no = _nows(src), _nows(out)
+    return [(x, ns.count(x), no.count(x)) for x in TECH_TERMS if no.count(x) < ns.count(x)]
+
+
 def _amend_counts(src: str, out: str, legal: bool) -> list[tuple[str, int, int]]:
     """(이름, 원문 수, 출력 수) 중 출력이 적은 것. 법령 층은 글 전체, 그 밖은 원문의 법령 문장에 든 것만 원문 수로 셈."""
     s, o = nfkc(src), nfkc(out)
@@ -1132,29 +1414,48 @@ def _term_counts(src: str, out: str) -> list[tuple[str, int, int]]:
 
 
 def legal_term_problems(src: str, out: str, *, legal: bool) -> dict[str, list[Any]]:
-    """{amend: [(이름, 원문 수, 출력 수)], terms: [...], defined: [사라진 정의어]} — 비면 통과."""
+    """{amend: [(이름, 원문 수, 출력 수)], terms: [...], defined: [사라진 정의어·표지 용어], tech: [(전문 용어, 원문 수, 출력 수)], swap: [갈래 낱말 바뀜], pairs: [인용+풀이 짝 문제],
+    keep: [사라진 개정 이력 표지·항 번호], proviso: 인용 밖으로 나간 단서 수} — 모두 비면 통과. pairs·keep·proviso 는 법령 인용 + 풀이(`legal`)에서만."""
     o = _nows(out)
+    wanted = list(dict.fromkeys(defined_terms(src) + marked_terms(src)))
     return {
         "amend": _amend_counts(src, out, legal),
         "terms": _term_counts(src, out),
-        "defined": [t for t in defined_terms(src) if _nows(t) not in o],
+        "defined": [t for t in wanted if _nows(t) not in o],
+        "tech": tech_lost(src, out),
+        "swap": swap_problems(src, out),
+        "pairs": pair_problems(src, out) if legal else [],
+        "keep": mark_problems(src, out) if legal else [],
+        "proviso": [proviso_outside_quote(src, out)]
+        if legal and proviso_outside_quote(src, out)
+        else [],
     }
 
 
 def check_legal_terms(src: str, out: str, *, legal: bool) -> CheckResult:
     """rp.legal_terms — 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)·
-    원문이 정의한 용어(「…」란 / 「…」라 한다 / 이하 「…」)가 출력에 그대로 남는지. `legal` = 법령·행정규칙 층(그 밖은 법령 문장의 어간만 봄)."""
+    원문이 정의한 용어(「…」란 / 「…」라 한다 / 이하 「…」)와 따옴표로 묶은 전문 용어가 출력에 그대로 남는지. fc-9: 같은 갈래의 다른 말로 바꿈(위촉→임명·발령→공포·
+    경찰청장→청장·지체 없이→즉시)과, 법령 인용 + 풀이에서는 풀이의 기간 단위 바꿈(30일→한 달)·인용 밖으로 나간 단서·사라진 개정 이력 표지·항 번호.
+    `legal` = 법령·행정규칙 층(그 밖은 법령 문장의 어간만 봄)."""
     prob = legal_term_problems(src, out, legal=legal)
-    if prob["amend"] or prob["terms"] or prob["defined"]:
+    if any(prob.values()):
         parts = [f"{n} 원문 {x}→출력 {y}" for n, x, y in prob["amend"] + prob["terms"]]
         if prob["defined"]:
-            parts.append(f"정의한 용어가 출력에 없음 {prob['defined'][:3]}")
+            parts.append(f"정의·표지된 용어가 출력에 없음 {prob['defined'][:3]}")
+        parts += [f"전문 용어 「{n}」 원문 {x}→출력 {y}" for n, x, y in prob["tech"]]
+        parts += prob["swap"][:3] + prob["pairs"][:3] + prob["keep"]
+        if prob["proviso"]:
+            parts.append(f"「다만」 단서 {prob['proviso'][0]}개가 인용 안에 없음")
         return CheckResult("rp.legal_terms", "fail", " · ".join(parts))
     s = nfkc(src)
     has = (
         any(rx.search(s) for rx in _AMEND_RX.values())
         or bool(defined_terms(src))
+        or bool(marked_terms(src))
+        or any(x in _nows(src) for x in TECH_TERMS)
         or any(rx.search(_nows(src)) for rx, _n in _LEGAL_TERM_RX)
+        or any(c for inner in _swap_counts(src).values() for c in inner.values())
+        or (legal and (bool(revision_tags(src)) or bool(circled_numbers(src)) or "다만" in s))
     )
     if not has:
         return CheckResult("rp.legal_terms", "skip", "개정 문언·법률 용어·정의어 없음")
@@ -1264,6 +1565,116 @@ def check_structure_added(src: str, out: str) -> CheckResult:
     return CheckResult("rp.structure_added", "pass")
 
 
+# ── 구조 요약 보존(fc-9, 판 2.10) — 문장은 남기고 소제목 아래로 묶기만 ──
+# 독립 감사(blind 2인 일치 결함 5/10): 구조 요약이 ⓐ 원문에 없는 해석 소제목(「좌측 공격 대응」) ⓑ 단계 표지가 깨짐(「- ### 04」) ⓒ 개정 이력 표지(<개정>·<신설>·[전문개정]·[제목개정])와
+# 항 번호(⑦~⑫)를 지워 「제7항에 따른」 이 풀리지 않음 ⓓ 문장을 다시 씀(「아무런」·「이와 달리 보아」 탈락, 비문). 그래서 허용을 좁혔다: 문장은 그대로 두고(순서를 바꾸거나 소제목 아래로 묶는 것은 허용)
+# 소제목은 원문의 제목이나 원문 낱말로만 짓고 이력 표지·항 번호는 지우지 않는다.
+#: 원문 글자 4-gram(한글·영숫자만) 가운데 출력에도 있는 몫의 하한 — 문장을 다시 쓰면 이 몫이 떨어짐. 감사 40건에서: 통과 5건 최저 0.969(전부 소제목·글머리표만 붙인 것), 다시 쓴 결함 0.47(P003)·0.84(P006)·0.87(P004)·0.92(P005)
+STRUCTURED_KEEP_MIN = 0.94
+KEEP_GRAM = 4
+#: 소제목에 원문에 없어도 되는 중립 낱말(접속·관계 낱말) — 그 밖의 낱말은 원문(이나 그 낱말 머리 두 글자 이상)에 있어야 함
+HEAD_NEUTRAL = frozenset(
+    (
+        "및",
+        "등",
+        "관한",
+        "관련",
+        "대한",
+        "대하여",
+        "따른",
+        "내용",
+        "사항",
+        "부분",
+        "기타",
+        "또는",
+        "외",
+        "중",
+        "밖",
+    )
+)
+_HEAD_TOKEN = re.compile(r"[가-힣]{2,}|[A-Za-z]{3,}")
+_BULLET_HASH = re.compile(r"^\s*(?:[-*•]\s+)#{1,6}(?:\s|$)")
+_STAGE_MARK = re.compile(r"#{1,6}\s*\d{1,3}(?!\d)")
+
+
+def _key_grams(t: str, n: int = KEEP_GRAM) -> set[str]:
+    k = _key(t)
+    return {k[i : i + n] for i in range(len(k) - n + 1)}
+
+
+def keep_ratio(src: str, out: str) -> float | None:
+    """원문 글자 n-gram 가운데 출력에도 있는 몫(순서·줄 나눔·소제목에 무관). 원문이 너무 짧으면 None."""
+    g = _key_grams(src)
+    if len(g) < 20:
+        return None
+    return len(g & _key_grams(out)) / len(g)
+
+
+def _head_word_in_src(tok: str, ns: str) -> bool:
+    if tok in HEAD_NEUTRAL:
+        return True
+    if re.fullmatch(r"[A-Za-z]+", tok):
+        return tok.lower() in ns.lower()
+    # 낱말 머리를 두 글자까지 줄여 가며 찾음(「휘두름」 ← 원문 「휘두르며」) — 끝의 조사·어미 차이를 건너뜀
+    return any(tok[:n] in ns for n in range(len(tok), max(2, len(tok) - 2) - 1, -1))
+
+
+def heading_words_not_in_source(src: str, out: str) -> list[tuple[str, str]]:
+    """출력 소제목(`#` 줄)의 낱말 가운데 원문에 없는 것 — (낱말, 소제목 줄). 단계 표지(「### 02」)처럼 낱말이 없는 줄은 건너뜀."""
+    ns = _nows(src)
+    bad: list[tuple[str, str]] = []
+    for ln in nfkc(out).split("\n"):
+        m = _HEAD.match(ln)
+        if not m:
+            continue
+        for tok in _HEAD_TOKEN.findall(m.group(1)):
+            if not _head_word_in_src(tok, ns):
+                bad.append((tok, ln.strip()))
+    return bad
+
+
+def broken_stage_markers(src: str, out: str) -> list[str]:
+    """깨진 단계·절 표지 — 글머리표 뒤에 붙은 `# `(「- ### 04」)와 원문의 「### 02」 류 표지 수보다 출력이 적은 것."""
+    why: list[str] = []
+    bad = [ln.strip() for ln in nfkc(out).split("\n") if _BULLET_HASH.match(ln)]
+    if bad:
+        why.append(f"글머리표 뒤에 붙은 제목 표지 {len(bad)}곳(예 「{_cut(bad[0], 20)}」)")
+    ns, no = len(_STAGE_MARK.findall(nfkc(src))), len(_STAGE_MARK.findall(nfkc(out)))
+    if no < ns:
+        why.append(f"원문의 단계·절 표지(「### 02」 류) {ns}개가 출력에 {no}개")
+    return why
+
+
+def structured_findings(src: str, out: str) -> list[str]:
+    """구조 요약이 어긴 것 — 사람이 읽을 이유 목록(비면 통과)."""
+    why: list[str] = []
+    r = keep_ratio(src, out)
+    if r is not None and r < STRUCTURED_KEEP_MIN:
+        why.append(
+            f"원문 글자 흐름이 {r:.0%} 만 남음(기준 {STRUCTURED_KEEP_MIN:.0%}) — 문장을 다시 쓴 것으로 봄"
+        )
+    seen: dict[str, str] = {}
+    for tok, ln in heading_words_not_in_source(src, out):
+        seen.setdefault(tok, ln)
+    if seen:
+        tok, ln = next(iter(seen.items()))
+        why.append(
+            f"소제목 「{_cut(ln, 30)}」 의 낱말 {'·'.join(f'「{t}」' for t in list(seen)[:4])} 이(가) 원문에 없음(소제목은 원문의 제목·낱말로만)"
+        )
+    why += broken_stage_markers(src, out)
+    why += mark_problems(src, out)
+    return why
+
+
+def check_structured_keep(src: str, out: str) -> CheckResult:
+    """rp.structured_keep — 구조 요약 문체만: 문장을 그대로 두고(글자 n-gram 보존 ≥ 94%) 소제목은 원문의 낱말로만 짓고 단계 표지를 깨지 않고
+    개정 이력 표지·항 번호(①~)를 지우지 않았는지."""
+    why = structured_findings(src, out)
+    if why:
+        return CheckResult("rp.structured_keep", "fail", " · ".join(why[:4]))
+    return CheckResult("rp.structured_keep", "pass")
+
+
 # ── 깨진 글자 — 원문에 없는데 출력에만 생긴 희귀 음절·이상한 문자 ──
 #: 승인된 chunk 산출 9종(1,260,967 조각·약 22.4억 자, 2026-11-13)에서 **그 글자가 든 조각 수 ≥ BROKEN_MIN_DOCF** 인 한글 음절 — 이보다 드문 음절(「싞」 은 1조각 4번)은
 #: 원문에 없는데 출력에만 있으면 OCR·오타 꼴로 본다. 점검: 감사 통과분 쌍 출력(원문에 없는 음절)에서 문턱 20·100 모두 걸린 것은 「싞」 하나뿐(감사 결함).
@@ -1357,6 +1768,7 @@ CHECK_IDS = (
     "rp.legal_terms",
     "rp.structure_added",
     "rp.broken_chars",
+    "rp.structured_keep",
 )
 
 
@@ -1393,6 +1805,9 @@ def run_checks(
         if style in STRUCTURE_EXEMPT_STYLES
         else check_structure_added(src, out),
         check_broken_chars(src, out),
+        check_structured_keep(src, out)
+        if style == "structured_summary"
+        else CheckResult("rp.structured_keep", "skip", "구조 요약 문체만"),
     ]
     if only is not None:
         keep = set(only)
@@ -1419,6 +1834,7 @@ CHECK_LABEL = {
     "rp.legal_terms": "개정 문언·법률 용어·정의어",
     "rp.structure_added": "덧붙은 제목·목록 기호",
     "rp.broken_chars": "깨진 글자",
+    "rp.structured_keep": "구조 요약의 문장 보존·소제목·이력 표지",
     "rp.eval_match": "평가 보존 문장",
 }
 MODALITY_LABEL = {
@@ -1734,14 +2150,33 @@ def explain_failure(
             for n, x, y in prob["terms"]
         ]
         res += [
-            f"원문이 정의한 용어 「{_cut(x, 30)}」 이(가) 초안에 없습니다 — 정의된 용어는 풀어 쓰지 말고 그대로 쓰십시오"
+            f"원문이 정의하거나 따옴표로 묶은 용어 「{_cut(x, 30)}」 이(가) 초안에 없습니다 — 풀어 쓰지 말고 그대로 쓰십시오"
             for x in prob["defined"][:3]
         ]
+        res += [
+            f"원문의 전문 용어 「{n}」 이(가) {x}곳인데 초안에는 {y}곳입니다 — 「모습」·「이 이론」 같은 다른 말로 바꾸지 말고 용어 그대로 쓰십시오"
+            for n, x, y in prob["tech"]
+        ]
+        res += [
+            f"{w} — 같은 갈래의 다른 말로 바꾸지 말고 원문의 낱말을 쓰십시오"
+            for w in prob["swap"][:3]
+        ]
+        res += [f"{w} — 풀이도 인용의 낱말·기간 단위를 그대로 쓰십시오" for w in prob["pairs"][:3]]
+        res += [f"원문의 {w} — 풀이·인용에 그대로 남기십시오" for w in prob["keep"]]
+        if prob["proviso"]:
+            res.append(
+                f"원문의 「다만 …」 단서 {prob['proviso'][0]}곳이 인용 밖(풀이)으로 나갔습니다 — 단서까지 한 인용 안에 그대로 넣고 풀이에서 그 단서를 함께 설명하십시오"
+            )
         return res
     if check == "rp.structure_added":
         return [
             f"초안에 {w} — 원문에 없는 제목·글머리표·목록 기호를 만들지 말고 원문의 구조(제목·목록 표기)를 그대로 쓰십시오"
             for w in structure_findings(src, out)[:4]
+        ]
+    if check == "rp.structured_keep":
+        return [
+            f"초안: {w} — 구조 요약은 원문 문장을 그대로 두고 소제목 아래로 묶거나 순서만 바꿉니다(문장을 다시 쓰지 않고, 소제목은 원문의 제목·낱말로만 짓고, 개정 이력 표지·항 번호·단계 표지는 지우지 않습니다)"
+            for w in structured_findings(src, out)[:4]
         ]
     if check == "rp.broken_chars":
         r = broken_chars(src, out)
@@ -1827,7 +2262,7 @@ def table_share(text: str) -> float:
 #: 보존 목록 「더하기」(fc-8) 의 한도 — 갈래마다 보이는 예 수·줄 글자 수·전체 항목 수(프롬프트가 부풀지 않게)
 EXTRAS_PER_LINE = 8
 EXTRAS_LINE_CHARS = 260
-EXTRAS_MAX_LINES = 6
+EXTRAS_MAX_LINES = 7
 
 
 def _phrase(t: str, a: int, b: int, lead: int = 0, tail: int = 6) -> str:
@@ -1851,7 +2286,7 @@ def _uniq_matches(rx: re.Pattern[str], t: str, n: int, *, lead: int = 0) -> list
     return list(seen)
 
 
-def preservation_extras(src: str, *, legal: bool = False) -> list[str]:
+def preservation_extras(src: str, *, legal: bool = False, marks: bool = False) -> list[str]:
     """보존 목록에 더하는 줄(fc-8) — 원문에서 rp.hedges·rp.legal_terms·rp.conditions 와 **같은 탐지기**로 뽑은 「빼면 탈락하는 표현」.
     정도어·완곡 표현 / 개정·시행 문언·법률 용어 / 정의한 용어 / 조건 구절. 있는 것만, 갈래당 ≤ EXTRAS_PER_LINE 개·줄당 ≤ EXTRAS_LINE_CHARS 자·≤ EXTRAS_MAX_LINES 줄."""
     t = norm_ws(src)
@@ -1893,8 +2328,26 @@ def preservation_extras(src: str, *, legal: bool = False) -> list[str]:
         (stems + terms)[:EXTRAS_PER_LINE],
         "",
     )
-    defined = defined_terms(src)[:EXTRAS_PER_LINE]
-    add("정의한 용어(그 이름 그대로 씀)", defined, "")
+    defined = list(dict.fromkeys(defined_terms(src) + marked_terms(src)))[:EXTRAS_PER_LINE]
+    add("정의하거나 따옴표로 묶은 용어(그 이름 그대로 씀)", defined, "")
+    tech = [x for x in TECH_TERMS if x in nt][:EXTRAS_PER_LINE]
+    add("전문 용어(풀어 쓰거나 「모습」 같은 말로 바꾸지 않고 그대로 씀)", tech, "")
+    if marks:
+        tags = list(revision_tags(src))
+        circ = sorted(circled_numbers(src))
+        items = []
+        if circ:
+            items.append(
+                "항 번호 "
+                + "·".join(
+                    chr(0x245F + k) if 1 <= k <= 20 else str(k) for k in circ[:EXTRAS_PER_LINE]
+                )
+            )
+        if tags:
+            items.append(
+                f"개정 이력 표지 {sum(revision_tags(src).values())}개(<개정 …>·<신설 …>·[전문개정 …]·[제목개정 …])"
+            )
+        add("항 번호·개정 이력 표지(지우거나 옮기지 않고 그 자리에 그대로 둠)", items, "")
     # 조건·요건 구절 — 갈래마다 몇 곳인지와 예(앞 글 포함). 같은 대상에 같은 조건이 걸려야 함
     cond_items: list[str] = []
     for k, _p, _m, _t in CONDITION_FAMILIES:
@@ -1918,6 +2371,7 @@ def preservation_checklist(
     max_items: int = CHECKLIST_MAX_ITEMS,
     extras: bool = False,
     legal: bool = False,
+    marks: bool = False,
 ) -> list[str]:
     """원문에서 **다르게 써도 남아야 하는 것**을 결정적으로 뽑아 줄 목록으로(생성 프롬프트의 「보존 목록」) — 수치+경계어 짝 · 값 · 조문 번호
     (합쳐 최대 max_items 개, 중복 없음, 표 안의 값은 「표는 글자 그대로」 한 줄로 갈음) · 양태 갈래 · 단서 · 부정. 비면 빈 목록."""
@@ -1976,7 +2430,7 @@ def preservation_checklist(
             f"- 부정: 원문에 부정 표현이 {nneg}개 있습니다 — 긍정으로 바꾸지 않고 같은 수로 둡니다"
         )
     if extras:
-        lines += preservation_extras(src, legal=legal)
+        lines += preservation_extras(src, legal=legal, marks=marks)
     if tbl:
         lines.append(
             f"- 표: 표 줄(| 로 시작) {len(tbl)}줄은 글자 그대로 옮깁니다(표 안의 값은 위 목록에 넣지 않음)"
@@ -1997,6 +2451,7 @@ def checks_digest() -> str:
             str([n for n, _rx in _ARTIFACTS]),
             str(HEDGE_CLASSES),
             str((AMEND_STEMS, LEGAL_TERMS, _AMEND_REPLACE.pattern, _STATUTE_SENT.pattern)),
+            str((SWAP_CLASSES, TECH_TERMS, STRUCTURED_KEEP_MIN, KEEP_GRAM, sorted(HEAD_NEUTRAL))),
             str(
                 (
                     TITLE_MAX_CHARS,
