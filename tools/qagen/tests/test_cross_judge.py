@@ -456,14 +456,14 @@ def test_low_value_reason_blocks_procedural_dates_anonymized_values_role_words_a
         r("number", "2018. 8. 23", "경찰청은 2018. 8. 23. 추진단을 설치하였다.", "textbook") is None
     ), "교재의 역사 날짜는 막지 않음"
     assert r("subject", "경찰관", "경찰관은 신고하여야 한다.", "law") is None
-    assert K.QAKIT_VERSION.startswith("qk-4")
+    assert K.QAKIT_VERSION.startswith("qk-")
 
 
 def test_extract_candidates_drops_low_value_targets_in_precedent_but_keeps_them_elsewhere(
     monkeypatch,
 ):
     text = (
-        "피고인은 2024. 3. 1. 서울 마포구에서 피해자에게 상해를 입혔다고 기소되었다. "
+        "경찰청은 2024년 3월에 보호 지침을 마련하였다. "
         "법원은 형의 집행을 1년 6개월 동안 유예할 수 있다고 정한 규정이 적용된다."
     )
     prec = {c.span(text) for c in K.extract_candidates(text, stratum="precedent")}
@@ -472,6 +472,9 @@ def test_extract_candidates_drops_low_value_targets_in_precedent_but_keeps_them_
     other = {c.span(text) for c in K.extract_candidates(text, stratum="textbook")}
     assert any("2024" in s for s in other), "판례 밖 갈래(절차 날짜 문장이 아닌 경우)에서는 유지"
     monkeypatch.setattr(K, "low_value_reason", lambda *a, **k: None)
+    monkeypatch.setattr(
+        K, "case_fact_reason", lambda *a, **k: None
+    )  # 판 2.8 — 판례의 연도 문장 거름도 같은 음성 대조
     off = {c.span(text) for c in K.extract_candidates(text, stratum="precedent")}
     assert any("2024" in s for s in off), (
         "거름을 끄면 날짜 후보가 돌아옴(음성 대조 — 거름이 실제로 일함)"

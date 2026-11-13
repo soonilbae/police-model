@@ -22,7 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-4"  # qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+QAKIT_VERSION = "qk-5"  # qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -418,11 +418,13 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
         return (
             "footnote_or_code"  # 「…다.137)」「”139)」 각주 표지, 「버스전용차선(504)」 부호 번호
         )
+    if re.match(r"\d{2}(?!\d)", span) and re.search(r"[’'‘]$", pre):
+        return "short_year_fragment"  # 판 2.8 — 「’21년」 의 「21년」 — 줄임 연도라 객관식 보기와 꼴이 안 맞음
     if pre.endswith("<") and post.startswith(">"):
         return "amendment_marker"  # 「<112>부터 <382>까지 생략」
     if re.search(r"\d-$", pre) or re.match(r"-\d", post):
         return "phone_or_id"  # 「02-3150-1505」
-    if re.search(r"[가-힣]-\s?$", pre):
+    if re.search(r"[가-힣]\s?[-–]\s?$", pre):
         return "doc_number"  # 「수사기획과-666」「사센터-47525」 내부 공문 번호(판 2.6)
     if (
         re.search(r"(?:19|20)\d{2}[a-z]?\s*[:：]\s*$", pre)
@@ -432,6 +434,8 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
     ):
         return "citation_page"  # 「(김의환, 1999: 163)」 인용 쪽수·「30쪽」 쪽 번호(판 2.6)
     core = span.replace(" ", "")
+    if core == "만일":
+        return "conditional_word"  # 「만일 …하는 경우」의 「만일」 — 수(만·일)가 아님
     if core.isdigit() and len(core) > 1 and core.startswith("0"):
         return "zero_padded"
     if re.search(r"\d,\s\d", span) or re.search(r",\d{1,2}(?!\d)", span):
@@ -505,12 +509,37 @@ def low_value_reason(
         return "anonymized_case_value"  # 익명 사례의 날짜·시점(수·개수 같은 값은 익명 문장에서도 지식일 수 있어 거르지 않음)
     if kind == "subject" and _ANON.search(sp):
         return "anonymized_subject"
+    if kind == "definition" and _LIST_REF.search(sentence):
+        return "definition_by_list"  # 판 2.8 — 「…란 다음 각 목의 …을 말한다」: 정의의 내용이 아래 목록에 있어 질문만으로는 풀 수 없음
+    if kind in ("subject", "definition", "conclusion"):
+        fr = answer_fragment(
+            sp, kind
+        )  # 판 2.8 — 「신뢰관계자라 함」「소매치기라」「아직 전동킥보드」「다음의 각 사실」 같은 조각 정답
+        if fr:
+            return f"fragment_answer:{fr}"
+    if is_value and stratum not in _LEGAL_STRATA:
+        if _STUDY_SPECIFIC.search(sentence) and stratum in ("kci", "textbook", "manual"):
+            return "study_specific_value"  # 한 연구의 표본·결과·기간 수치
+        if _WORKED_EXAMPLE.search(sentence):
+            return "worked_example_value"  # 교재의 연습문제·예제 수치
+        i0 = sentence.find(sp)
+        if i0 >= 0 and _ENUM_AROUND.search(sentence[max(0, i0 - 6) : i0 + len(sp) + 6]):
+            return "number_enumeration"  # 「15년·18년·20년」 처럼 가운뎃점으로 나열된 값
     if is_value:
         if _DATE_SPAN.search(sp) or (stratum == "precedent" and _YEAR_ONLY.fullmatch(sp)):
             if stratum == "precedent":
                 return "case_date"
             if _PROCEDURAL_DATE.search(sentence):
                 return "procedural_date"
+            if (
+                stratum not in _LEGAL_STRATA
+                and _FULL_DATE.search(sp)
+                and (
+                    _EVENT_DOC_MARK.search(sentence)
+                    or (len(sentence) <= 100 and not _STATEMENT_END.search(sentence.rstrip()))
+                )
+            ):
+                return "event_date"  # 판 2.8 — 선고일·보도자료·회신·발표 날짜와 제목·인용 줄의 날짜는 사건·문서의 날짜지 지식이 아님(「경찰청은 2018. 8. 23. 추진단을 설치하였다」 같은 서술 문장의 역사 날짜는 둠)
         if re.fullmatch(r"(?:19|20)\d{2}", sp) and re.match(r"\s*\.\s*\d{1,2}\s*\.", after):
             return "partial_date"
         if (
@@ -533,6 +562,37 @@ def low_value_reason(
             return "role_or_deictic_answer"
         if core in GENERIC_ROLES and stratum not in ("law", "admrule"):
             return "generic_role_answer"  # 판 2.6 — 「경찰관」「법원」 은 질문의 맥락만으로 자명(법령 갈래는 순위만 낮춤)
+    return None
+
+
+_EVENT_DOC_MARK = re.compile(
+    r"보도\s?(?:자료|하였|했)|회신|공문|선고|판결|결정(?:일|문)|발표|통보|통지|접수|발송|게재|공고|大判|大決|호증|사건\s?번호"
+)
+_STATEMENT_END = re.compile(
+    r"[다함음임됨]\s*[.]?\s*(?:\d{1,3}\))?[)\"”’']*$"
+)  # 끝의 각주 번호(「…선언하였다.85)」)는 허용
+_LIST_REF = re.compile(r"다음\s?각\s?(?:호|목)|각\s?호의\s?어느\s?하나|아래\s?각\s?(?:호|목)")
+_FULL_DATE = re.compile(
+    r"(?<!\d)(?:19|20)\d{2}\s*[.\-]\s*\d{1,2}\s*[.\-]\s*\d{1,2}|(?:19|20)\d{2}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|[’'‘]\d{2}\s*[.\-]\s*\d{1,2}\s*[.\-]\s*\d{1,2}"
+)
+_ENUM_AROUND = re.compile(r"\d[가-힣%]{0,2}\s?[·ㆍ]\s?\d")
+
+#: 조각 정답 — 서술·연결 어미로 끝나거나(「…라 함」「…라는」「…하는」) 부사·지시어로 시작(「아직 …」「다음의 각 …」). 모델이 아니라 코드가 고르는 답이라 후보 단계에서 막음(판 2.8)
+_FRAG_TAIL = re.compile(
+    r"(?:이?라\s?함|이?라고|이?라는|이?라\s?하는|이?라\s?한다|하는|하여|하고|하며|하면|하게|되어|되고|되는|있는|없는|않는|이며|이고|이나|또는|및|그리고)$|(?<=[가-힣]{2})라$"
+)
+_FRAG_HEAD_WORDS = "아직 이미 다시 매우 가장 더 오직 단지 비록 아주 훨씬 바로 곧 이제 또한 그러나 다만 특히 즉 단 다음의 다음 각 위 아래 상기 같은 이러한 그러한 저러한 이와 그와 여기 거기"
+_FRAG_HEAD = frozenset(_FRAG_HEAD_WORDS.split())
+
+
+def answer_fragment(span: str, kind: str = "") -> str | None:
+    """정답 구절이 조각이면 이유(`tail`·`head`), 온전한 명사구·절이면 None — 판 2.8. 결론(`conclusion`)은 「…할 수 없다」 꼴이 온전한 절이라 끝말 검사를 하지 않음."""
+    sp = unicodedata.normalize("NFC", span).strip()
+    if kind != "conclusion" and _FRAG_TAIL.search(sp):
+        return "tail"
+    w = sp.split()
+    if len(w) >= 2 and w[0] in _FRAG_HEAD:
+        return "head"
     return None
 
 
@@ -567,7 +627,7 @@ _CASE_OUTCOME = re.compile(
 )
 #: 내부 공문 번호 — 「수사기획과-666(’19. 1. 10.)」「사센터-47525 2011. 7. 15」·「공문 번호」
 _DOC_NUMBER = re.compile(
-    r"[가-힣]{2,}-\s?\d{2,}\s*(?:\(|호|(?:19|20)\d{2}|[’'‘]\s?\d{2})|(?:공문|문서|접수|시행|협조|지시)\s?번호|지시공문|시행공문"
+    r"[가-힣]{2,}\s?[-–]\s?\d{2,}\s*(?:\(|호|(?:19|20)\d{2}|[’'‘]\s?\d{2}|,\s?(?:19|20)\d{2})|(?:공문|문서|접수|시행|협조|지시)\s?번호|지시공문|시행공문"
 )
 #: 이용허락·저작권 표기(「저작자표시-비영리-변경금지 2.0」) — 「IP 버전 4」 같은 기술 판본은 지식이라 거르지 않음
 _LICENSE = re.compile(
@@ -593,6 +653,211 @@ def sentence_low_value(sentence: str, stratum: str = "") -> str | None:
         return "license_or_version"
     if _CAPTION.search(t):
         return "caption"
+    if _BIBLIO.search(t):
+        return "bibliographic"
+    return None
+
+
+# ───────────────────────────── 개별 사건 사실 거르기(판 2.8) ─────────────────────────────
+# 독립 감사 판 5(감사자 둘, 판정 통과 문답의 60~69% 결함) — 결함의 가장 큰 갈래는 「개별 사건의 사실」을 지식인 것처럼 묻는 문항이었다: 피고인·망인·원고·「소외 1」·피해자,
+# 한 사건의 경위(날짜·금액·횟수), 한 연구의 참여자·표본·결과, 교재 속 사례·연습문제 수치. 이런 글은 원문 없이 읽으면 혼자 서지 못하고 배울 일반 지식도 아님.
+# 원칙: **판례는 법리를 서술한 부분(판시사항·판결요지·법리 문장)에서만** 후보를 뽑고, 사실관계·원심의 사실 인정·당사자 주장·「이 사건」 문장은 문장째 뺀다.
+# 판례 밖 갈래(교재·논문·매뉴얼)의 사례 문단·연구 참여자 진술도 같은 문장 특징으로 뺀다. 법령·행정규칙은 해당 없음(「피고인은 …할 수 있다」가 규정이라서).
+_LEGAL_STRATA = ("law", "admrule")
+
+#: 서지 — 학술지 인용 꼴(「Cogent Education, 6(1), 1628409」「Vol. 3」「doi:」). 번호·권호는 지식이 아님(판 2.8)
+_BIBLIO = re.compile(
+    r"\b\d{1,3}\s?\(\d{1,3}\)\s?[,:]\s?\d{2,}|\b[Vv]ol\.?\s?\d|\bpp\.\s?\d|\bdoi\b|\bDOI\b|https?://|ISSN|ISBN|\bJ\.\s?[A-Z][a-z]+\b.{0,20}\d{4}"
+)
+
+#: 머리글 → 판례 본문 구간 종류. 법리(`principle`) · 사실·주장·원심·주문(`fact`) · 그 밖의 이유 본문(`reason` — 법리와 사실 적용이 섞여 문장 단위로 가림)
+_SEC_MD = re.compile(r"^\s*#{1,6}\s*(?P<t>.+?)\s*$")
+_SEC_NUM = re.compile(
+    r"^\s*(?:제?\s?\d{1,2}\s?[.)]|[가-하]\s?[.)]|\(\d{1,2}\)|[①-⑩]|【[^】]{1,20}】)\s*(?P<t>[^.。]{1,40}?)\s*[.:,]?\s*$"
+)
+_SEC_PRINCIPLE = re.compile(
+    r"판시\s?사항|판결\s?요지|결정\s?요지|재판\s?요지|^요지$|참조\s?조문|참조\s?법령|관련\s?법리|^법리|일반\s?론|관련\s?규정|관계\s?법령"
+)
+_SEC_FACT = re.compile(
+    r"원고|피고|청구인|피청구인|신청인|상고인|피상고인|항소인|원심|제1심|항소심|주문|청구\s?취지|항소\s?취지|상고\s?취지|사건의?\s?개요|사실\s?관계|기초\s?사실|인정\s?사실|"
+    r"처분(?:의)?\s?경위|경위|당사자|대리인|참조\s?판례|주장|사건\s?경과|사실\s?인정|사안의?\s?개요|심판대상"
+)
+_SEC_REASON = re.compile(r"이유|판단|결론|검토|전문")
+
+
+def _section_kind(title: str) -> str:
+    t = title.strip()
+    if _SEC_PRINCIPLE.search(t):
+        return "principle"
+    if re.search(r"원심|제1심|항소심", t):
+        return "fact"
+    if _SEC_REASON.search(t):
+        return "reason"
+    if _SEC_FACT.search(t):
+        return "fact"
+    return "reason"
+
+
+def precedent_sections(text: str) -> list[tuple[int, int, str]]:
+    """판례 조각 글을 줄 단위로 훑어 (시작, 끝, 종류) 구간으로 — 종류는 `principle`(판시사항·판결요지·참조조문·법리) · `fact`(원고·피고·원심·주문·사실관계·주장) · `reason`(그 밖의 이유 본문).
+    마크다운 머리글(`## 판시사항`)과 짧은 번호 줄(「1. 사실관계」「가. 원심의 판단」)이 구간을 바꿈. 머리글 없이 시작하는 조각(이유 중간)은 `reason`."""
+    out: list[tuple[int, int, str]] = []
+    kind = "reason"
+    seg_s = 0
+    pos = 0
+    for ln in text.split("\n"):
+        ls, le = pos, pos + len(ln)
+        pos = le + 1
+        m = _SEC_MD.match(ln)
+        if not m:
+            mn = _SEC_NUM.match(ln) if len(ln.strip()) <= 44 else None
+            if mn and not re.search(r"[다요]\s*[.,]?\s*$", ln.strip()):
+                m = mn  # 번호 줄이 머리글 구실을 하는 것은 서술어로 안 끝나는 짧은 줄뿐
+        if m:
+            nk = _section_kind(unicodedata.normalize("NFC", m.group("t")))
+            if nk != kind or ls > seg_s:
+                if ls > seg_s:
+                    out.append((seg_s, ls, kind))
+                seg_s = ls
+            kind = nk
+    out.append((seg_s, len(text), kind))
+    return out
+
+
+def section_at(sections: Sequence[tuple[int, int, str]] | None, pos: int) -> str | None:
+    if not sections:
+        return None
+    for s, e, k in sections:
+        if s <= pos < e:
+            return k
+    return sections[-1][2]
+
+
+#: 사건 당사자·익명 인물 — 어느 갈래에서든 개별 사건의 표지(원고·피고는 판례 밖 갈래에서 절차 일반론에도 나오므로 따로 `_ROLE_TOKENS` 쪽)
+_CASE_PARTY_A = re.compile(
+    r"(?<![가-힣])(?:소외\s?\d*|망인|망\s?[\(（]?亡[\)）]?\s?[가-힣○0]{2,4}|망\s?000|채권자\s?[갑을병]|채무자\s?[갑을병])|"
+    r"(?:^|(?<=[\s,(·]))(?:갑(?!을병)(?=[이가은는을를의에과와도께]|\s|,|$)|을(?=[은는이가의]|,))|(?<=[가-힣])○(?=[가-힣])|[가-힣]{1,2}00(?![\d가-힣])|OOO"
+)
+#: 이 사건·원심·상고이유 — 한 사건의 절차·경위를 말하는 표지. 「제1심·상고심·환송」은 판례 밖 갈래에서 절차 일반론에 나오므로 판례(`_CASE_REF_PREC`)에서만
+_CASE_REF = re.compile(
+    r"(?<![가-힣])(?:이\s?사건(?!관계|본인|번호|현장|발생|처리|수사|접수|종결|명)|본건|위\s?사건)|원심|(?<![가-힣])위\s?(?:처분|계약|토지|건물|판결|사고|채권|부동산|차량|금원|사실|거래|약정)"
+)
+_CASE_REF_PREC = re.compile(
+    r"당해\s?사건|제1심|제2심|원판결|항소심|상고심|환송\s?(?:후|판결)|당심|이\s?법원|상고이유|항소이유|논지|소론"
+)
+#: 당사자 역할어 — 법리 문장에도 쓰이므로 서술이 과거 사건(과거형·날짜·금액)일 때만 사건 표지로 봄
+_ROLE_TOKENS = re.compile(
+    r"(?<![가-힣])(?:원고|피고인?|피해자|피의자|고소인|피고소인|가해자|피해아동|용의자|청구인|피청구인|신청인|상고인|피상고인|항소인|피항소인|참가인)(?:들)?(?![가-힣]{2})"
+)
+_CIVIL_PARTY = re.compile(
+    r"(?<![가-힣])(?:원고|피고(?!인)|청구인|피청구인|신청인|상고인|피상고인|항소인|피항소인|참가인)(?:들)?(?![가-힣]{2})"
+)
+#: 과거 서술(문장 끝이 과거형이거나 과거 연결어미) — 법리·규정은 현재형
+_NARRATIVE = re.compile(
+    r"[았었였했]다\s*[.\"”’')\]]*\s*$|[았었였했](?:으며|으나|는데|지만|다가|고)[,\s]"
+)
+_EVENT_DATE = re.compile(
+    r"(?<!\d)(?:19|20)\d{2}\s*[.\-]\s*\d{1,2}\s*[.\-]\s*\d{1,2}|(?<!\d)(?:19|20)\d{2}\s*년\s*\d{1,2}\s*월|[’'‘]\d{2}\s*[.\-]\s*\d{1,2}|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}:\d{2}"
+)
+_EVENT_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}\s*(?:년|[.\-]\s*\d)")
+_SENT_END = re.compile(r"다\s*[.\"”’')\]]*\s*$")
+_AMOUNT = re.compile(r"\d[\d,]*\s?(?:[만억천]\s?)*원")
+#: 사실 인정·증거·경위 서술(이유 본문에서 사실관계를 확정하는 문장)
+_FACT_FINDING = re.compile(
+    r"증거(?:에|를|로|가)|기록에\s?의하|살피건대|살펴보|살펴본|사실(?:을|이)\s?알\s?수|알\s?수\s?있다|엿볼\s?수|사실\s?인정|채증|인정되는\s?사실|확정하였|확정한\s|사안에서|기소된|기소하였|공소사실|소견|감정(?:서|의|결과|인)|진단서|의무기록|진료(?:기록|비)|사료(?:된|되)|병력|기술되어\s?있|기재되어\s?있|기재가\s?있|"
+    r"주장(?:한다|하였|하는|하고|하며|함|이다)|항변|다투"
+)
+#: 판결요지·판시사항 안에서도 사건에 대한 판단을 말하는 문장(법리가 아님)
+_DISPOSITION = re.compile(
+    r"수긍(?:이|할|된)|본\s?(?:것|원심)은|(?:한|인정한|보지 아니한)\s?것은\s?(?:정당|옳|타당|위법)|위법(?:이)?\s?없|이유\s?없|기각|파기|환송|상고|사례\s*[.)]?\s*$"
+)
+#: 연구 참여자·응답자·면담 — 한 연구의 사람들에 관한 진술은 개별 사례
+_PARTICIPANT = re.compile(
+    r"연구\s?참여자|연구\s?대상자|연구\s?참가자|면담\s?(?:대상|참여자)|인터뷰\s?(?:대상|참여자)|사례\s?\d+\s?[는은이가]"
+)
+#: 한 연구의 방법·표본·결과(숫자가 든 문장의 수치는 그 연구만의 값)
+_STUDY_SPECIFIC = re.compile(
+    r"본\s?연구|이\s?연구|본\s?조사|본\s?논문|본\s?실험|응답자|피험자|연구\s?결과|분석\s?결과|조사\s?결과|실험\s?결과|분석한\s?결과|조사한\s?결과|표본|분석\s?대상|조사\s?대상|연구\s?대상|"
+    r"연구\s?기간|조사\s?기간|조사\s?시점|\b[Nn]\s?=\s?\d|설문(?:조사)?(?:에|를|\s?결과|\s?대상)|생명표|회귀\s?분석|유의(?:하|미)"
+)
+#: 연습문제·예제·가정 수치
+_WORKED_EXAMPLE = re.compile(
+    r"구하(?:시오|라|여라|는\s?문제|는\s?것이다)|예제|연습\s?문제|풀이|가정(?:하자|하면|할\s?때|해\s?보자|하고)|예를\s?들어|예컨대|가령|예를\s?들면|문제이다|(?<![가-힣A-Za-z])[A-Za-zα-ωΑ-Ω]\s?[는은=]\s?\d"
+)
+
+
+#: 판례 인용(「대법원 2008. 11. 20. 선고 2007도… 판결 참조」)과 법령 개정 표시(「(2001. 2. 3. 법률 제6411호로 개정되기 전의 것)」) — 사건 날짜가 아니라 근거 표시라 날짜 검사에서 뺌
+_CITE_STRIP = re.compile(
+    r"\([^()]{0,160}?(?:선고|판결|결정|참조)[^()]{0,60}\)|(?:대법원|헌법재판소|[가-힣]{2,5}(?:고등|지방|가정|행정)법원)[^,;。]{0,60}?선고\s?[0-9가-힣,\s]{0,24}(?:전원합의체\s?)?(?:판결|결정)|"
+    r"\([^()]{0,40}(?:법률|대통령령|총리령|부령)\s?제\s?\d+호[^()]{0,40}\)"
+)
+
+
+def case_fact_reason(sentence: str, stratum: str = "", section: str | None = None) -> str | None:
+    """문장이 **개별 사건·사례·연구 참여자의 사실**을 서술하면 이유, 법리·일반 지식이면 None — 판 2.8. 법령·행정규칙은 해당 없음.
+    ① `section == "fact"`(판례의 사실·주장·원심·주문 구간) ② 사건 당사자·익명 인물(소외 N·망인·갑/을·「이재○」·○○·甲) ③ 「이 사건」·원심·상고이유·「위 처분」
+    ④ 당사자 역할어(원고·피고인·피해자…) + 과거 서술·날짜·금액 ⑤ 판례 이유 본문의 사실 인정·증거 문장 ⑥ 판결요지 안의 사건 판단(수긍·본 것은) ⑦ 연구 참여자·응답자·면담 진술.
+    판례 이유 본문(`reason`)은 위에 하나도 안 걸리고 과거 서술도 아닌 문장(법리 서술)만 남김."""
+    if stratum in _LEGAL_STRATA:
+        return None
+    t = unicodedata.normalize("NFC", sentence)
+    if section == "fact":
+        return "fact_section"
+    if _CASE_PARTY_A.search(t) or _ANON.search(t):
+        return "case_party"
+    if _CASE_REF.search(t) or (stratum == "precedent" and _CASE_REF_PREC.search(t)):
+        return "case_reference"
+    if t.count('"') % 2 == 1 or t.count("“") > t.count("”"):
+        return "unbalanced_quote"  # 인용이 닫히지 않은 조각 — 다른 사람 말의 일부
+    roles = _ROLE_TOKENS.search(t)
+    tc = _CITE_STRIP.sub(" ", t)  # 인용·개정 표시를 뺀 글 — 날짜·연도 검사용
+    te = re.sub(r"(?<=[다.])\d{1,3}\)\s*$", "", t)  # 끝의 각주 번호(「…하였다.85)」)
+    te = re.sub(
+        r"\s*[(（][^()（）]{0,160}[)）]\s*[.]?\s*$", "", te
+    )  # 끝의 괄호 인용(「…(대법원 … 판결 참조).」)을 뺀 글 — 문장 끝말 검사용
+    event_date = _EVENT_DATE.search(tc)
+    narrative = _NARRATIVE.search(te)
+    if roles and (narrative or event_date or _AMOUNT.search(t)):
+        return "case_narrative"
+    if _PARTICIPANT.search(t):
+        return "research_participant"
+    if stratum == "precedent":
+        if event_date or _EVENT_YEAR.search(tc):
+            return "event_date"
+        if section == "principle":
+            if _DISPOSITION.search(t):
+                return "case_disposition"
+            return None
+        if _FACT_FINDING.search(t):
+            return "fact_finding"
+        if narrative:
+            return "narrative"
+        if _CIVIL_PARTY.search(t):
+            return "party_in_reasoning"  # 원고·피고·청구인… 이 법리 문장에 나오는 일은 드묾(피고인·피해자 같은 역할어는 법리에도 쓰여 따로 둠)
+        if not _SENT_END.search(te):
+            return "not_a_statement"  # 서술어로 안 끝나는 줄(「통상 근무일수·시간: 1주당 5일」「1161_…jpg 2)」)은 법리 서술이 아님
+    return None
+
+
+_CASE_PARTY_Q = re.compile(
+    r"(?<![가-힣])(?:원고|피고(?!인)|청구인|피청구인|상고인|피상고인|항소인)(?:들)?(?![가-힣]{2})"
+)
+
+
+def list_reference(text: str) -> str | None:
+    """질문·진술이 **글에 없는 목록**(「다음 각 목의 법률」「다음 각 호의 어느 하나」)을 가리키면 그 표현, 아니면 None — 판 2.8(법령·행정규칙은 호출하지 않음 — 법령 조문의 「각 호」는 조건 자체라 따로 둠)."""
+    m = _LIST_REF.search(unicodedata.normalize("NFC", text))
+    return m.group(0) if m else None
+
+
+def individual_case_reference(text: str) -> str | None:
+    """질문·진술이 **개별 사건의 인물·경위**를 가리키면 그 표현, 아니면 None — 판 2.8(`qg.self_contained`, 법령·행정규칙 갈래는 호출하지 않음).
+    소외 N·망인·갑/을·익명(○○·「이재○」·甲)·원고·피고·청구인 같은 당사자 표지 또는 「이 사건」 — 원문 없이 읽으면 누구 이야기인지 모름."""
+    t = unicodedata.normalize("NFC", text)
+    for rx in (_CASE_PARTY_A, _ANON, _CASE_PARTY_Q):
+        m = rx.search(t)
+        if m:
+            return m.group(0).strip()
     return None
 
 
@@ -618,6 +883,9 @@ def extract_candidates(
             drops[reason] = drops.get(reason, 0) + 1
 
     skip_sent: set[tuple[int, int]] = set()
+    sections = (
+        precedent_sections(text) if stratum == "precedent" else None
+    )  # 판 2.8 — 판례는 구간(법리·사실·이유)별로 가림
     for s, e in spans:
         st = text[s:e]
         if _META_SENT.search(st) or not SENT_MIN <= e - s <= SENT_MAX:
@@ -627,6 +895,11 @@ def extract_candidates(
         if why:  # 판 2.6 — 사건 처리 결과·공문 번호·이용허락·그림표 이름 문장은 통째로
             skip_sent.add((s, e))
             drop(f"sentence:{why}")
+            continue
+        why = case_fact_reason(st, stratum, section_at(sections, s))
+        if why:  # 판 2.8 — 개별 사건·사례·연구 참여자 사실 문장은 통째로(판례는 법리 구간·법리 문장만 남음)
+            skip_sent.add((s, e))
+            drop(f"sentence:case_fact:{why}")
 
     def add(kind: str, s: int, e: int, sent: tuple[int, int]) -> None:
         if (
@@ -728,7 +1001,15 @@ def extract_candidates(
                 lead_e = ls + len(ln.rstrip())
                 # 정답 문장 = 도입 줄부터 마지막 항목 끝까지(구절을 품어야 함 — QG-08)
                 if be - bs <= LIST_ANSWER_MAX_CHARS and SENT_MIN <= lead_e - lead_s <= SENT_MAX:
-                    why = sentence_low_value(text[lead_s:be], stratum)
+                    why = sentence_low_value(text[lead_s:be], stratum) or (
+                        f"case_fact:{cf}"
+                        if (
+                            cf := case_fact_reason(
+                                text[lead_s:be], stratum, section_at(sections, lead_s)
+                            )
+                        )
+                        else None
+                    )
                     if why:
                         drop(f"sentence:{why}")
                     else:
@@ -740,6 +1021,42 @@ def extract_candidates(
     return out
 
 
+_COORD_GAP = re.compile(r"[\s·ㆍ,/]{0,3}|\s*(?:및|또는|혹은|이나|과|와|이며)\s*")
+
+
+def ambiguous_values(text: str, cands: Sequence[Cand]) -> set[tuple[int, int]]:
+    """질문으로 물으면 **답이 둘로 갈리는 값 후보**의 (시작, 끝) 집합 — 판 2.8(감사 판 5 「분기별 500,000원·200,000원」「112 … 119」: 원문에 값이 둘이라 어느 쪽도 답).
+    ① 같은 문장에서 같은 단위 꼴의 값이 「·」「,」「및」「또는」 로 나란히 나열된 것 ② 0 으로 시작하지 않는 2~4 자리 맨숫자(「112」「119」)가 200자 안에 같은 자릿수로 둘 이상 있는 것.
+    참거짓의 값 바꾸기에는 영향이 없음(한 값만 바꾸어도 나머지가 남아 거짓이 서므로) — 구절·값 질문 꼴만 이 집합을 피함."""
+    vals = [c for c in cands if c.kind in ("number", "boundary_pair")]
+    out: set[tuple[int, int]] = set()
+    by_sent: dict[tuple[int, int], list[Cand]] = defaultdict(list)
+    for c in vals:
+        by_sent[(c.sent_start, c.sent_end)].append(c)
+    for cs in by_sent.values():
+        cs.sort(key=lambda c: c.start)
+        for a, b in zip(cs, cs[1:], strict=False):
+            if _unit_shape(a.span(text)) == _unit_shape(b.span(text)) and _COORD_GAP.fullmatch(
+                text[a.end : b.start]
+            ):
+                out.add((a.start, a.end))
+                out.add((b.start, b.end))
+    bare = [
+        c
+        for c in vals
+        if re.fullmatch(r"[1-9]\d{1,3}", c.span(text).strip())
+        and not 1900 <= int(c.span(text).strip()) <= 2100
+    ]
+    for a in bare:
+        sa = a.span(text).strip()
+        for b in bare:
+            sb = b.span(text).strip()
+            if a is not b and len(sa) == len(sb) and sa != sb and abs(a.start - b.start) <= 200:
+                out.add((a.start, a.end))
+                out.add((b.start, b.end))
+    return out
+
+
 # ───────────────────────────── 값 바꾸기 ─────────────────────────────
 
 _BOUND_SWAP = {
@@ -747,7 +1064,18 @@ _BOUND_SWAP = {
     "이하": ("미만", "초과", "이상"),
     "초과": ("이상", "이하", "미만"),
     "미만": ("이하", "이상", "초과"),
-    "이내": ("초과", "이상", "미만"),
+    "이내": (
+        "초과",
+        "이상",
+    ),  # 판 2.8 — 「이내 → 미만」은 경계 한 점 차이라 일상 글에서는 같은 뜻(감사 판 5: 「1개월 이내 → 1개월 미만」)이라 뺌
+}
+#: 판 2.8 — 경계 한 점(이상↔초과, 이하↔미만)만 다른 바꿈은 법령 갈래에서만(규정이 바로 그 경계). 그 밖의 갈래는 방향이 반대인 바꿈만
+_BOUND_SWAP_OPPOSITE = {
+    "이상": ("미만", "이하"),
+    "이하": ("초과", "이상"),
+    "초과": ("이하", "미만"),
+    "미만": ("이상", "초과"),
+    "이내": ("초과", "이상"),
 }
 
 
@@ -798,6 +1126,122 @@ def _is_leap(y: int) -> bool:
 def _is_year_value(num: str, n: int, rest: str) -> bool:
     """4자리 1900~2100 이고 세는 단위(만원·명…)가 안 붙으면 연도."""
     return len(num) == 4 and 1900 <= n <= 2100 and not _COUNT_UNIT.match(rest)
+
+
+#: 알려진 사건·정부의 시작 연도(하한) — 문장에 이 낱말이 있으면 그보다 이른 연도로 바꾼 값은 한눈에 거짓(「코로나19 유행(2010년)」). 널리 알려진 사실만, 정확한 연도가 아니라 **더 이르면 불가능**한 하한
+_EVENT_YEAR_FLOOR: tuple[tuple[re.Pattern[str], int], ...] = tuple(
+    (re.compile(p), y)
+    for p, y in (
+        (r"코로나\s?19|COVID|사회적\s?거리\s?두기", 2019),
+        (r"메르스|MERS", 2015),
+        (r"세월호", 2014),
+        (r"천안함|연평도\s?포격", 2010),
+        (r"이태원\s?참사|챗\s?GPT|ChatGPT", 2022),
+        (r"스마트폰", 2007),
+        (r"4차\s?산업\s?혁명", 2016),
+        (r"문재인\s?정부", 2017),
+        (r"박근혜\s?정부", 2013),
+        (r"이명박\s?정부", 2008),
+        (r"노무현\s?정부", 2003),
+        (r"김대중\s?정부", 1998),
+        (r"윤석열\s?정부", 2022),
+        (r"외환\s?위기|IMF", 1997),
+        (r"삼풍\s?백화점", 1995),
+        (r"대구\s?지하철", 2003),
+    )
+)
+#: 개수를 나누어 말하는 표현(「그 중 하나는 …, 나머지 하나는 …」) — 개수를 바꾸면 같은 문장 안에서 어긋남
+_PARTITION = re.compile(
+    r"나머지\s?(?:하나|한|둘|두|\d)|(?:그\s?중|이\s?중|이중)\s?(?:하나|한|두|둘|일부)|각각\s?(?:하나|한|두|둘)|둘\s?중|하나는"
+)
+_COUNT_NOUN = re.compile(r"^\s?(?:개|명|건|부|매|장|통|회|종|가지|대|곳|쌍|채|벌|권)")
+_RANGE_PRE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*[가-힣%]{0,3}\s*(?:~|∼|-|–|—|에서|부터|내지)\s*$")
+_RANGE_POST = re.compile(r"^\s*[가-힣%]{0,3}\s*(?:~|∼|-|–|—|에서|부터|내지)\s*(\d[\d,]*(?:\.\d+)?)")
+_BOUND_TOKEN = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?[가-힣%]{0,3}\s?(이상|초과|이하|미만|이내)")
+_OUT_OF = re.compile(r"(\d[\d,]*)\s?[가-힣%]{0,3}\s?(?:중|가운데)\s?(?:[가-힣\s]{0,8})(\d[\d,]*)")
+
+
+def _num(x: str) -> float:
+    return float(x.replace(",", ""))
+
+
+def slot_swap_blocked(span: str, sentence: str, at: int | None = None) -> str | None:
+    """이 자리의 수는 어떤 값으로 바꿔도 같은 문장 안의 다른 서술과 어긋나므로 바꾸지 않는다 — 이유, 바꿀 수 있으면 None (판 2.8).
+    ① 비율·혈압의 「A/B」(수축기 > 이완기 처럼 둘의 관계가 뜻) ② 개수를 나누어 말하는 문장(「그 중 하나는 …, 나머지 하나는 …」)."""
+    m0 = _NUM_PARTS.match(span)
+    if not m0:
+        return None
+    rest = m0.group("rest")
+    pre = sentence[:at] if at is not None else ""
+    post = sentence[at + len(span) :] if at is not None else ""
+    if (
+        re.match(r"\s?/\s?\d", rest)
+        or re.match(r"\s?/\s?\d", post)
+        or re.search(r"\d\s?/\s?$", pre)
+    ):
+        return "ratio_pair"
+    if _COUNT_NOUN.match(rest) and _PARTITION.search(sentence):
+        return "partition_count"
+    return None
+
+
+def alt_inconsistent(span: str, alt: str, sentence: str, at: int | None = None) -> str | None:
+    """바꾼 값이 **같은 문장의 다른 수·낱말과 어긋나면** 이유, 아니면 None — 판 2.8.
+    ① 범위가 뒤집힘(「60~70%」의 70 → 35 로 「60~35%」, 「N 이상 … M 미만」의 순서) ② 「A 중 B」 의 크기 순서 ③ 문장의 다른 수와 같아져 구분이 사라짐(「3명 중 2명」의 3 → 2)
+    ④ 알려진 사건·정부의 시작보다 이른 연도(「코로나19 유행 시점(2010년)」). `at` = 구절의 문장 안 위치(모르면 앞뒤 문맥 검사는 구절 자신의 뒷부분만)."""
+    m0, m1 = _NUM_PARTS.match(span), _NUM_PARTS.match(alt)
+    if not m0 or not m1 or "." in m0.group("num") or "." in m1.group("num"):
+        return None
+    n1 = _num(m1.group("num"))
+    rest = m0.group("rest")
+    pre = sentence[:at] if at is not None else ""
+    post = sentence[at + len(span) :] if at is not None else ""
+    own = _RANGE_POST.match(rest)  # 구절 자신이 「60~70%」 꼴
+    if own and not n1 < _num(own.group(1)):
+        return f"range_reversed({alt})"
+    if own is None:
+        mp = _RANGE_PRE.search(pre)
+        if mp and not n1 > _num(mp.group(1)):
+            return f"range_reversed({alt})"
+        mq = _RANGE_POST.match(post)
+        if mq and not n1 < _num(mq.group(1)):
+            return f"range_reversed({alt})"
+    if at is not None:
+        for tok in _BOUND_TOKEN.finditer(
+            sentence
+        ):  # 「N 이상 … M 미만」 두 경계가 가까이 있을 때 순서
+            if tok.start(1) >= at + len(span) or tok.end() <= at:
+                continue
+            lo = tok.group(2) in ("이상", "초과")
+            for other in _BOUND_TOKEN.finditer(sentence):
+                if other.start() == tok.start() or abs(other.start() - tok.start()) > 30:
+                    continue
+                o_lo = other.group(2) in ("이상", "초과")
+                if lo == o_lo:
+                    continue
+                ov = _num(other.group(1))
+                if (lo and other.start() > tok.start() and not n1 <= ov) or (
+                    not lo and other.start() < tok.start() and not n1 >= ov
+                ):
+                    return f"bounds_reversed({alt})"
+        for om in _OUT_OF.finditer(sentence):  # 「A 중 B」 — 전체가 부분보다 작을 수 없음
+            if om.start(1) <= at < om.end(1) and not n1 >= _num(om.group(2)):
+                return f"whole_smaller_than_part({alt})"
+            if om.start(2) <= at < om.end(2) and not n1 <= _num(om.group(1)):
+                return f"part_larger_than_whole({alt})"
+    unit = rest.strip()[:1]
+    for tok in re.finditer(r"(\d[\d,]*)\s?([가-힣%]?)", sentence):
+        if at is not None and tok.start() <= at < tok.end():
+            continue
+        if at is None and tok.group(0).strip() == span.strip():
+            continue
+        if _num(tok.group(1)) == n1 and tok.group(2) == unit:
+            return f"equals_other_value({alt})"
+    if _is_year_value(m1.group("num"), int(n1), m1.group("rest")):
+        for rx, floor in _EVENT_YEAR_FLOOR:
+            if rx.search(sentence) and n1 < floor:
+                return f"year_before_event({alt})"
+    return None
 
 
 def alt_plausible(span: str, alt: str, sentence: str = "") -> str | None:
@@ -856,17 +1300,23 @@ def year_sentence_guard(span: str, sentence: str) -> str | None:
     years = set(_YEAR_IN_TEXT.findall(sentence))
     if len(years - {m.group("num")}) >= 1:
         return "other_year_in_sentence"
+    if re.search(r"[’'‘]\d{2}(?!\d)", sentence):
+        return "short_year_in_sentence"  # 판 2.8 — 「’20.12월」 같은 줄임 연도도 다른 연도
     if _YEAR_DURATION.search(sentence) or _YEAR_RANGE.search(sentence):
         return "year_range_or_duration_in_sentence"
     return None
 
 
-def alt_numbers(span: str, *, normalize: bool = True, sentence: str = "") -> list[str]:
+def alt_numbers(
+    span: str, *, normalize: bool = True, sentence: str = "", at: int | None = None
+) -> list[str]:
     """숫자 하나를 바꾼 대체 값(결정적 순서) — 바꿀 수 있는 정수가 없으면 빈 목록. 표기는 원문 표기(쉼표·단위·띄어쓰기)를 그대로.
     판 2.6: 그럴듯하지 않은 값(`alt_plausible`)은 만들지 않음 — 달 1~12·퍼센트 ≤ 100·연도 ±10·같은 자릿수 대."""
     m = _NUM_PARTS.match(span)
     if not m or "." in m.group("num"):
         return []
+    if sentence and slot_swap_blocked(span, sentence, at):
+        return []  # 판 2.8 — 비율·혈압 쌍·나눈 개수 문장은 바꿀 수 없음
     n = int(m.group("num").replace(",", ""))
     if _is_year_value(m.group("num"), n, m.group("rest")):  # 연도 — 배로 늘리지 않고 이웃 해로
         if year_sentence_guard(span, sentence):
@@ -894,19 +1344,51 @@ def alt_numbers(span: str, *, normalize: bool = True, sentence: str = "") -> lis
             alt = normalize_number_format(span, alt)
         elif "," in m.group("num"):
             alt = f"{m.group('pre')}{x:,}{m.group('rest')}"
-        if alt != span and alt not in out and alt_plausible(span, alt, sentence) is None:
+        if (
+            alt != span
+            and alt not in out
+            and alt_plausible(span, alt, sentence) is None
+            and not (sentence and alt_inconsistent(span, alt, sentence, at))
+        ):
             out.append(alt)
     return out
 
 
-def alt_values(span: str, kind: str, *, normalize: bool = True, sentence: str = "") -> list[str]:
-    """거짓 진술·오답에 쓸 대체 값 — 수치는 숫자 바꿈, 「수치 + 경계어」는 경계어 바꿈(뜻이 달라지는 짝)을 앞세움."""
+def sibling_boundary(span: str, sentence: str, at: int | None) -> bool:
+    """문장에 같은 수의 다른 경계 표현이 있거나(「19세 이상 … 19세 미만」) 가까이 다른 경계 표현이 있으면(「10일 이상 30일 미만」) 경계어를 바꾸면 범주가 겹치거나 비어 어긋남 — 판 2.8."""
+    m = _BOUND_TOKEN.search(span)
+    if not m:
+        return False
+    for tok in _BOUND_TOKEN.finditer(sentence):
+        if at is not None and tok.start() <= at + len(span) and at < tok.end():
+            continue
+        if at is None and tok.group(0) == m.group(0):
+            continue
+        if tok.group(1) == m.group(1):
+            return True
+        if at is not None and abs(tok.start() - at) <= 30:
+            return True
+    return False
+
+
+def alt_values(
+    span: str,
+    kind: str,
+    *,
+    normalize: bool = True,
+    sentence: str = "",
+    at: int | None = None,
+    legal: bool = True,
+) -> list[str]:
+    """거짓 진술·오답에 쓸 대체 값 — 수치는 숫자 바꿈, 「수치 + 경계어」는 경계어 바꿈(뜻이 달라지는 짝)을 앞세움.
+    판 2.8: 경계어 바꿈은 같은 문장에 다른 경계 표현이 가까이 있으면 안 하고, 법령 밖 갈래(`legal=False`)는 방향이 반대인 바꿈만(경계 한 점 차이는 뜻이 같게 읽힘)."""
     out: list[str] = []
     if kind == "boundary_pair":
         m = re.search(r"(이상|이하|초과|미만|이내)$", span)
-        if m:
-            out += [span[: m.start()] + b for b in _BOUND_SWAP[m.group(1)]]
-    out += alt_numbers(span, normalize=normalize, sentence=sentence)
+        if m and not (sentence and sibling_boundary(span, sentence, at)):
+            table = _BOUND_SWAP if legal else _BOUND_SWAP_OPPOSITE
+            out += [span[: m.start()] + b for b in table[m.group(1)]]
+    out += alt_numbers(span, normalize=normalize, sentence=sentence, at=at)
     return [a for i, a in enumerate(out) if a != span and a not in out[:i]]
 
 
@@ -919,10 +1401,12 @@ def pick_alt(
     reject_in_evidence: bool = True,
     normalize: bool = True,
     sentence: str = "",
+    at: int | None = None,
+    legal: bool = True,
 ) -> str | None:
     """대체 값 하나를 `sha256(key:값)` 순으로 고름 — 근거(조각 글)에 이미 있는 값은 버림(config qa_rules.reject_swap_value_in_evidence, v1 개정일 사고).
     `sentence`(정답 문장)를 주면 그 안의 다른 연도·기간·달 문맥으로 개연성도 봄(판 2.6)."""
-    cands = alt_values(span, kind, normalize=normalize, sentence=sentence)
+    cands = alt_values(span, kind, normalize=normalize, sentence=sentence, at=at, legal=legal)
     cn = norm1(chunk_text)
     ok = [a for a in cands if not (reject_in_evidence and norm1(a) in cn)]
     if not ok:
@@ -999,6 +1483,11 @@ def build_doc_pool(
     return pool
 
 
+def _digits_len(v: str) -> int | None:
+    m = _NUM_PARTS.match(v)
+    return len(m.group("num").replace(",", "")) if m else None
+
+
 def distractors(
     cand: Cand, text: str, doc_id: str, pool: DocPool, *, key: str, n: int = 3
 ) -> list[str] | None:
@@ -1007,10 +1496,16 @@ def distractors(
     ans = cand.span(text)
     sent_n = norm1(cand.sentence(text))
     ans_n = norm1(ans)
+    ndig = (
+        _digits_len(ans) if kind == "number" else None
+    )  # 판 2.8 — 「2030년·2019년·21년·23년」 처럼 자릿수 다른 보기를 섞지 않음
     ok = [
         v
         for v in pool.values(doc_id, kind, pool_shape(cand.kind, ans))
-        if norm1(v) != ans_n and norm1(v) not in sent_n and ans_n not in norm1(v)
+        if norm1(v) != ans_n
+        and norm1(v) not in sent_n
+        and ans_n not in norm1(v)
+        and (ndig is None or _digits_len(v) == ndig)
     ]
     ok = sorted(ok, key=lambda v: (sha_hex(f"{key}:{v}"), v))
     return ok[:n] if len(ok) >= n else None
@@ -1020,7 +1515,7 @@ def cand_penalty(text: str, c: Cand, stratum: str = "") -> int:
     """후보의 순위 벌점(판 2.6 — 거르지는 않고 뒤로 미룸, 0 이 보통): 정답 문장에 풀리지 않은 지시어(「동법」「이로부터」「본건」…)가 있거나, 법령 밖 갈래에서
     법령 이름 없는 조항 번호(「제8조의2 제1항」)가 있거나, 법령 갈래에서 정답이 일반 역할어(「경찰관」)이면 1. 모델이 이 문장을 질문으로 옮길 때 혼자 서기 어려운 자리."""
     sent = c.sentence(text)
-    if unresolved_deixis(sent):
+    if unresolved_deixis(sent) or _LIST_REF.search(sent):
         return 1
     legal = stratum in ("law", "admrule")
     if not legal and article_without_law(sent):
@@ -1068,8 +1563,12 @@ def assign_slots(
     used_sent: set[tuple[int, int]] = set()
     elig_total: set[tuple[int, int, str]] = set()
 
+    amb = ambiguous_values(text, cands)  # 판 2.8 — 답이 둘로 갈리는 값은 구절·값 질문 꼴에서 뺌
+
     def eligible(c: Cand, form: str, sid: str) -> dict[str, Any] | None:
         if c.kind not in FORM_KINDS[form]:
+            return None
+        if form != "truefalse" and (c.start, c.end) in amb:
             return None
         span = c.span(text)
         if form == "truefalse":
@@ -1081,6 +1580,8 @@ def assign_slots(
                 reject_in_evidence=reject_in_evidence,
                 normalize=normalize,
                 sentence=text[c.sent_start : c.sent_end],
+                at=c.start - c.sent_start,
+                legal=stratum in _LEGAL_STRATA,
             )
             return None if alt is None else {"alt": alt}
         if form == "mcq4":
@@ -1183,6 +1684,8 @@ _DEIXIS_V2 = (
     ("이 논문·연구·판결", re.compile(r"(?<![가-힣])이\s(?:논문|연구|판결|조항)")),
     ("본법", re.compile(r"(?<![가-힣])본\s?(?:법|규칙|령)(?![가-힣])")),
     ("이점을 이용", re.compile(r"이점을\s?이용")),
+    # 판 2.8 — 감사 판 5: 「다음 각 목의 법률」「이 중에서」 — 가리키는 목록·앞 문맥이 글에 없음
+    ("이 중에서·이 가운데", re.compile(r"(?<![가-힣])이\s?(?:중에서|중에|가운데)(?![가-힣]{3})")),
     ("문두 해당", re.compile(r"^\s*해당\s")),
     # 판 2.6 — 독립 감사 판 3: 「이로부터 4년 후」「본건」「동인」「본 계획」「이를」 — 글 안에 대상이 없는 지시어·약어
     ("이로부터", re.compile(r"이로(?:부터|써|\s?인(?:하|해))")),
