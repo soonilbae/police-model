@@ -25,6 +25,7 @@ from . import factcheck as FC
 from . import gencore as G
 from . import units as U
 from ._vendor import manifest as M
+from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, RephraseParams
@@ -45,6 +46,9 @@ USED = {
         "judge_max_model_calls",
         "judge_max_tokens",
         "c2_retry",
+        "n_candidates",
+        "diversity_floor",
+        "jaccard_max",
         "self_check_tool",
         "http_retries",
         "abort_after_consecutive_failures",
@@ -79,6 +83,15 @@ def params_for(p: RephraseParams, command: str, engine: str) -> dict[str, Any]:
         "c2_retry"
     ):  # 판 2.9 — 꺼 두면(기본) 키를 지워 옛 params_hash(= 파생 열쇠)를 그대로 둠
         d.pop("c2_retry", None)
+    # 판 2.11 — 기본값(후보 1개·기본 하한/자카드 상한이고 diversity 검사를 안 켬)이면 키를 지워 옛 params_hash 를 그대로 둠
+    if d.get("n_candidates") == 1:
+        d.pop("n_candidates", None)
+    if "diversity" not in (d.get("fact_checks") or []) and (
+        d.get("diversity_floor") == dict(DEFAULT_FLOOR)
+        and d.get("jaccard_max") == DEFAULT_JACCARD_MAX
+    ):
+        d.pop("diversity_floor", None)
+        d.pop("jaccard_max", None)
     # 판 2.5 의 새 모델 항목 칸(request_fields·reasoning_channel)은 값이 없으면 지워 옛 params_hash(= 파생 열쇠)를 그대로 둠
     for ent in [d.get("model"), *(d.get("paired_model_specs") or {}).values()]:
         for k in ("request_fields", "reasoning_channel"):
@@ -224,6 +237,103 @@ def _units_from(
             )
         )
     return units, skipped
+
+
+def _q3(vals: list[float]) -> dict[str, float | None]:
+    return G.quantiles(vals, (0.1, 0.5, 0.9))
+
+
+def _diversity_measure(
+    outcomes: list[G.UnitOutcome], div_a: dict[str, list[float]], unit_style: dict[str, str]
+) -> dict[str, Any]:
+    """rephrase.diversity — 채택분의 문체별 분포. 옛 칸(novel_bigram_p50·p90·n = 공백 포함 전체 글 자)은 그대로 두고 판 2.11 자유 글 기준 `free` 를 더함(장부 단위 줄의 diversity 에서 셈)."""
+    free: dict[str, dict[str, list[Any]]] = {}
+    for o in outcomes:
+        if o.status != "generated" or not o.extra.get("diversity"):
+            continue
+        dv = o.extra["diversity"]
+        f = free.setdefault(unit_style[o.unit_id], {"novel": [], "jac": [], "st": []})
+        f["st"].append(dv["status"])
+        if dv["novel"] is not None:
+            f["novel"].append(dv["novel"])
+        if dv["jaccard"] is not None:
+            f["jac"].append(dv["jaccard"])
+    out: dict[str, Any] = {}
+    for k, v in sorted(div_a.items()):
+        f = free.get(k, {"novel": [], "jac": [], "st": []})
+        c = Counter(f["st"])
+        out[k] = {
+            "novel_bigram_p50": G.quantiles(v)["p50"],
+            "p90": G.quantiles(v)["p90"],
+            "n": len(v),
+            "free": {
+                "n": len(f["st"]),
+                "novel_bigram": _q3(f["novel"]),
+                "jaccard5": _q3(f["jac"]),
+                "exact_copy": c["exact_copy"],
+                "floor_met": c["ok"],
+                "below_floor": c["below_floor"],
+                "not_applicable": c["not_applicable"],
+            },
+        }
+    return out
+
+
+def _effective_measure(outcomes: list[G.UnitOutcome], enforced: bool) -> dict[str, Any]:
+    """rephrase.effective_accept_rate — 채택(generated)이면서 다양성 하한을 넘은 단위 ÷ 생성이 돈 단위. 판 비교의 주 지표(채택률은 보조)."""
+    units = [o for o in outcomes if o.status != "skipped"]
+    gen = [o for o in units if o.status == "generated"]
+    st = Counter((o.extra.get("diversity") or {}).get("status") for o in gen)
+    return {
+        "n": len(units),
+        "generated": len(gen),
+        "floor_met": st["ok"],
+        "not_applicable": st["not_applicable"],
+        "below_floor_units": sum(1 for o in units if o.extra.get("below_floor")),
+        "rate": G.pct(st["ok"], len(units)),
+        "accept_rate": G.pct(len(gen), len(units)),
+        "floor_enforced": enforced,
+    }
+
+
+def _nbest_measure(
+    outcomes: list[G.UnitOutcome], records: list[dict[str, Any]], n: int
+) -> dict[str, Any] | None:
+    """rephrase.nbest — 후보 수 n > 1 일 때만. 후보 0(= n 이 1 이었다면 나왔을 글)과 고른 후보를 견주고 후보 전체의 비용을 셈."""
+    if n <= 1:
+        return None
+    by_key = {r["call_key"]: G.usage_of(r)[1] for r in records}
+    units = [o for o in outcomes if o.extra.get("nbest")]
+    pass0 = anyp = 0
+    nov0: list[float] = []
+    novp: list[float] = []
+    calls = toks = toks0 = 0
+    for o in units:
+        cs = o.extra["nbest"]["candidates"]
+        c0 = next((c for c in cs if c["cand"] == 0), None)
+        pass0 += int(c0 is not None and not c0["c1_failed"])
+        anyp += int(any(not c["c1_failed"] for c in cs))
+        pk = next(c for c in cs if c["cand"] == o.extra["nbest"]["picked"])
+        if c0 and c0["diversity"] and c0["diversity"]["novel"] is not None:
+            nov0.append(c0["diversity"]["novel"])
+        if pk["diversity"] and pk["diversity"]["novel"] is not None:
+            novp.append(pk["diversity"]["novel"])
+        for c in cs:
+            calls += c["n_calls"]
+            toks += sum(by_key.get(k, 0) for k in c["call_keys"])
+        toks0 += sum(by_key.get(k, 0) for k in (c0 or {"call_keys": []})["call_keys"])
+    return {
+        "n": n,
+        "units": len(units),
+        "c1_pass_cand0": pass0,
+        "c1_pass_any": anyp,
+        "novel_p50_cand0": G.quantiles(nov0)["p50"],
+        "novel_p50_picked": G.quantiles(novp)["p50"],
+        "gen_calls": calls,
+        "gen_out_tokens": toks,
+        "gen_out_tokens_per_unit": None if not units else round(toks / len(units), 1),
+        "cost_vs_single": None if not toks0 else round(toks / toks0, 3),
+    }
 
 
 def _novel_bigram_share(src: str, out: str) -> float:
@@ -684,6 +794,13 @@ def _run_generate(
         sp = o.extra.get("split")
         if sp:
             line["split"] = sp
+        # 판 2.11 — 마지막 시도 글의 다양성 · 하한 미달로 끝내 탈락한 단위 표지(below_floor — 혼합이 채울 때 씀) · n-best 후보 기록. 값이 없는 칸은 안 적음(옛 줄 모양 그대로)
+        if o.extra.get("diversity"):
+            line["diversity"] = o.extra["diversity"]
+        if o.extra.get("below_floor"):
+            line["below_floor"] = True
+        if o.extra.get("nbest"):
+            line["nbest"] = o.extra["nbest"]
         unit_lines.append(line)
     all_records = [*ledger.records, *(env.judge_ledger.records if env.paired else [])]
     all_counts = Counter(ledger.counts)
@@ -716,10 +833,11 @@ def _run_generate(
     m["rephrase.judge_probe"] = (
         None if probe is None else {k: v for k, v in probe.items() if k != "items"}
     )
-    m["rephrase.diversity"] = {
-        k: {"novel_bigram_p50": G.quantiles(v)["p50"], "p90": G.quantiles(v)["p90"], "n": len(v)}
-        for k, v in sorted(div.items())
-    }
+    m["rephrase.diversity"] = _diversity_measure(outcomes, div, {u.id: u.style for u in units})
+    m["rephrase.effective_accept_rate"] = _effective_measure(
+        outcomes, "rp.diversity" in env.enabled_checks()
+    )
+    m["rephrase.nbest"] = _nbest_measure(outcomes, calls, p.n_candidates)
     first_prompt = [
         int((r["response"]["raw"].get("usage") or {}).get("prompt_tokens") or 0)
         for r in calls

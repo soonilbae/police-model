@@ -54,3 +54,4 @@
 - [project-qagen-v26-target-selection.md](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_TEXT fixture 를 깸·감사 재생(옛/새 qakit 사본 비교)·하네스 heredoc 제약
 - [project-qagen-v28-case-facts.md](project-qagen-v28-case-facts.md) — qagen 판 2.8: 판례 구간 거름 −86%·감사 시트 맞춤 규칙은 상한(보류 감사로 재라)·각주 끝·갑/을 오탐·하네스 heredoc 거부·ruff 위치
 - [project-rephrase-v29-pass-rate.md](project-rephrase-v29-pass-rate.md) — rephrase 판 2.9: 저장 파일럿 재생법·법령 인용+풀이 되풀이가 숫자·조건 탈락 주범·동그라미 수 NFKC 길이 버그·FakeEngine 판정 attempt 대역
+- [project-rephrase-v211-diversity.md](project-rephrase-v211-diversity.md) — rephrase 판 2.11 다양성: 구조 요약 94% 경계 4-gram 충돌·audit8 오탐 보정 기준(반복 횟수·원문 성질)·워크트리/하네스 제약

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import importlib.metadata
 import math
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
 from .params import STYLES_IMPLEMENTED, RephraseParams
@@ -26,7 +28,7 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-4", "rj-6"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-5", "rj-6"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
 GEN_SCHEMA = {
@@ -75,6 +77,7 @@ C1_IDS = (
     "c1.call_limit",
     *FC.CHECK_IDS,
     "rp.eval_match",
+    D.CHECK_ID,  # 판 2.11 — config fact_checks 에 diversity 가 있을 때만 c1 표에 나옴(c1_of 가 아니면 지움)
 )
 CHECK_SHORT = {
     "numbers": "rp.numbers",
@@ -86,6 +89,13 @@ CHECK_SHORT = {
     "table_rows": "rp.table_rows",
     "hedges": "rp.hedges",
     "legal_terms": "rp.legal_terms",
+    "diversity": "rp.diversity",
+}
+#: 독자 → 목적 문장(판 2.11 — 이름표만 넘기면 다양성을 못 만듦: 독자마다 설명의 초점·순서가 달라지게 목적을 말함. 새 의무·허용·사실은 만들지 않는다는 금지를 함께 둠)
+AUDIENCE_PURPOSE = {
+    "officer": "현장 경찰관이 이 내용을 현장에서 적용할 때 무엇을 어떤 순서로 확인하는지 알도록 한다(말하는 순서와 초점만 정함 — 원문에 없는 의무·허용·사실을 만들지 않는다)",
+    "examinee": "수험생이 요건과 예외를 구별해 정리해 읽도록 한다(말하는 순서와 초점만 정함 — 원문에 없는 의무·허용·사실을 만들지 않는다)",
+    "citizen": "시민이 이 내용이 자신에게 어떤 일이 생기게 하는지 알도록 한다(말하는 순서와 초점만 정함 — 원문에 없는 의무·허용·사실을 만들지 않는다)",
 }
 #: 어체 → 프롬프트 한 줄(config rephrase.speech_levels 가 있을 때만 사용자 메시지에 들어감)
 SPEECH_LINE = {"handa": "한다체(…다.)", "hamnida": "합니다체(…니다.)"}
@@ -107,7 +117,13 @@ def prompt_template(pid: str) -> str:
 
 
 def prompts_sha256() -> str:
-    return G.sha_hex(prompt_template(PROMPT_GEN_ID) + "\x1e" + prompt_template(PROMPT_JUDGE_ID))
+    return G.sha_hex(
+        prompt_template(PROMPT_GEN_ID)
+        + "\x1e"
+        + prompt_template(PROMPT_JUDGE_ID)
+        + "\x1e"
+        + G.canonical(AUDIENCE_PURPOSE)
+    )
 
 
 def harness_version(kind: str) -> str:
@@ -478,7 +494,7 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
     )
     on = env.enabled_checks()
     # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 사용자 메시지의 기계 검사 요약에서 봄, 2026-11-12 극성)
-    return [
+    out = [
         r
         if r.check in on
         else FC.CheckResult(
@@ -486,10 +502,27 @@ def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
         )
         for r in res
     ]
+    if D.CHECK_ID in on:  # 판 2.11 — 켠 때만(끄면 c1 표에도 안 나옴: 옛 장부 모양 그대로)
+        out.append(D.check(diversity_of(env, unit, text)))
+    return out
+
+
+def diversity_of(env: RunEnv, unit: Unit, text: str) -> D.Diversity:
+    """글 하나의 다양성 측정(자유 글 기준 — diversity.py). 검사를 껐어도 기록·n-best 선별·measure 에 씀."""
+    return D.measure(
+        unit.text,
+        text,
+        unit.style,
+        floors=env.p.diversity_floor,
+        jaccard_max=env.p.jaccard_max,
+        boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+    )
 
 
 def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
     checks = dict.fromkeys(spec_of(env).c1_checks, "skip")
+    if D.CHECK_ID not in env.enabled_checks():  # 판 2.11 — 켜지 않은 run 은 옛 c1 표 모양 그대로
+        del checks[D.CHECK_ID]
     failed: list[dict[str, Any]] = []
     notes: list[str] = []
 
@@ -563,16 +596,34 @@ HARD_WHY = {
 def explain_failures(
     env: RunEnv, unit: Unit, failed: Sequence[Mapping[str, Any]], text: str
 ) -> list[str]:
-    """탈락 검사들을 위치·고칠 방향이 있는 쉬운 한국어 줄 목록으로(≤ 8줄·≤ 1,500자 — FC.format_failures)."""
-    return FC.format_failures(
-        failed,
-        unit.text,
-        text,
-        style=unit.style,
-        boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
-        known_names=env.law_names.values(),
-        speech_level=speech_level_of(env.p, unit.audience),
+    """탈락 검사들을 위치·고칠 방향이 있는 쉬운 한국어 줄 목록으로(≤ 8줄·≤ 1,500자 — FC.format_failures). 다양성 탈락(판 2.11)은 복사 구간을 보이는 줄로 따로(≤ 6줄)."""
+    div = [f for f in failed if f["check"] == D.CHECK_ID]
+    rest = [f for f in failed if f["check"] != D.CHECK_ID]
+    lines = (
+        FC.format_failures(
+            rest,
+            unit.text,
+            text,
+            style=unit.style,
+            boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+            known_names=env.law_names.values(),
+            speech_level=speech_level_of(env.p, unit.audience),
+        )
+        if rest
+        else []
     )
+    if div:
+        lines += [
+            f"[다양성] {x}"
+            for x in D.explain(
+                unit.text,
+                text,
+                diversity_of(env, unit, text),
+                unit.style,
+                env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+            )
+        ]
+    return lines
 
 
 def feedback_of(
@@ -596,8 +647,11 @@ def feedback_of(
     if soft:
         lines += [f"- {x}" for x in explain_failures(env, unit, soft, text)]
     if text and not {f["check"] for f in hard} - {"c1.think_leak"}:
+        div = any(f["check"] == D.CHECK_ID for f in soft)
         lines += [
-            "아래 지난 초안에서 지적된 곳만 고쳐 다시 내십시오(나머지는 그대로).",
+            "아래 지난 초안에서 위 「다양성」 지적 구간은 문장 구조부터 새로 쓰고, 다른 지적된 곳은 그 곳만 고쳐 다시 내십시오(지적되지 않은 값·단서는 그대로)."
+            if div
+            else "아래 지난 초안에서 지적된 곳만 고쳐 다시 내십시오(나머지는 그대로).",
             "<지난초안>",
             text,
             "</지난초안>",
@@ -643,7 +697,7 @@ ITEM_FIX = {
 ITEM_FIX_BY_STYLE = {
     "nothing_added": {
         "*": "원문에 없는 결론·평가·추측·제목·머리말·풀이·사실이 더해졌습니다 — 원문에 없는 문장을 모두 빼고 원문 내용만 풀어 쓰십시오",
-        "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 길면 한 문장으로 줄이십시오",
+        "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 길면 줄이십시오",
         "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔거나 문장이 다시 쓰였습니다 — 소제목은 원문의 제목이나 원문 낱말로만 짓고(해석하는 말 금지), 항목은 원문 문장을 글자 그대로 옮기십시오(순서 바꿈·소제목 아래로 묶기만 허용)",
     },
     "no_added_structure": {
@@ -760,6 +814,14 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         base["speech_level"] = lv
     if env.p.c2_retry:  # 판 2.9 — 판정 탈락 되돌림 재시도를 켠 run 만(꺼 두면 옛 열쇠 그대로)
         base["c2_retry"] = True
+    if (
+        env.p.n_candidates > 1
+    ):  # 판 2.11 n-best — 후보 수가 결과를 바꾸므로 열쇠에(1 이면 옛 열쇠 그대로)
+        base["n_candidates"] = env.p.n_candidates
+    if (
+        D.CHECK_ID in env.enabled_checks()
+    ):  # 다양성 탈락 기준이 재시도 글을 바꾸므로 열쇠에(끄면 옛 열쇠 그대로)
+        base["diversity"] = {"floor": env.p.diversity_floor, "jaccard_max": env.p.jaccard_max}
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -803,7 +865,7 @@ def user_prompt(
 ) -> str:
     return prompt_template(PROMPT_GEN_ID).format(
         unit_id=unit.id,
-        audience=unit.audience,
+        audience=AUDIENCE_PURPOSE.get(unit.audience, unit.audience),
         style=unit.style,
         speech_line=f"어체: {SPEECH_LINE[speech_level]}\n" if speech_level else "",
         feedback=(feedback + "\n") if feedback else "",
@@ -818,14 +880,16 @@ def user_prompt(
 
 
 async def gen_attempt(
-    env: RunEnv, unit: Unit, attempt: int, fb: str | None, ukey: Any
+    env: RunEnv, unit: Unit, attempt: int, fb: str | None, ukey: Any, cand: int = 0
 ) -> G.GenAttempt:
     skills = [env.skill(n) for n in spec_of(env).gen_skills(unit.stratum, unit.style)]
     system = G.compose_system_prompt(skills)
     user = user_prompt(unit, fb, speech_level_of(env.p, unit.audience), env.p.boundary_terms)
     sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
+    # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
+    assignment = unit.assignment if cand == 0 else f"{unit.assignment}#c{cand}"
     ctx = G.CallCtx(
-        unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", unit.assignment
+        unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", assignment
     )
     try:
         if env.p.harness == "agent":
@@ -941,13 +1005,88 @@ async def judge_text(
     )
 
 
+@dataclass
+class Candidate:
+    """n-best 후보 하나 — 생성 결과·정리한 글·C1 결과·다양성."""
+
+    j: int
+    g: G.GenAttempt
+    text: str
+    c1: G.C1Result
+    dv: D.Diversity
+
+    def rank(self) -> tuple[Any, ...]:
+        """고르는 순서 — C1 을 통과한 것이 먼저(탈락 검사 수가 적은 순), 다음은 다양성(새 2-그램 몫)이 높은 것, 같으면 자카드가 낮은 것, 그래도 같으면 후보 번호."""
+        return (
+            len(self.c1.failed),
+            -round(self.dv.score, 6),
+            1.0 if self.dv.jaccard is None else round(self.dv.jaccard, 6),
+            self.j,
+        )
+
+
+async def gen_nbest(env: RunEnv, unit: Unit, ukey: Any, state: dict[str, Any]) -> G.GenAttempt:
+    """판 2.11 n-best — 첫 생성 칸을 독립 시드로 n 번 돌려 후보마다 C1 을 전부 돌리고, 모든 검사를 통과한 것 가운데 다양성이 가장 높은 하나를 골라 돌려줌(그 하나만 상태 기계의 C1·C2 로 감).
+    통과한 후보가 없으면 탈락 검사가 가장 적은(같으면 다양성 높은) 후보 — 재시도 피드백이 그 글을 가리킴. 일부 후보의 전송 실패는 건너뜀(전부 실패하면 단위 gen_failed).
+    합쳐 돌려주는 GenAttempt 의 호출 수·호출 열쇠는 모든 후보의 합(고른 후보 것이 앞)이라 비용과 장부가 맞음."""
+    n = env.p.n_candidates
+    res = await asyncio.gather(
+        *(gen_attempt(env, unit, 0, None, ukey, cand=j) for j in range(n)), return_exceptions=True
+    )
+    cands: list[Candidate] = []
+    transport: list[G.TransportFailure] = []
+    for j, r in enumerate(res):
+        if isinstance(r, G.TransportFailure):
+            transport.append(r)
+        elif isinstance(r, BaseException):
+            raise r
+        else:
+            text, _ = G.clean_generated(r.text, unit.text) if r.text is not None else ("", [])
+            cands.append(
+                Candidate(
+                    j,
+                    r,
+                    text,
+                    c1_of(env, unit, r, text),
+                    diversity_of(env, unit, text) if text else D.measure(unit.text, "", unit.style),
+                )
+            )
+    if not cands:
+        raise transport[0]
+    best = min(cands, key=Candidate.rank)
+    state["nbest"] = {
+        "n": n,
+        "picked": best.j,
+        "transport_failed": len(transport),
+        "candidates": [
+            {
+                "cand": c.j,
+                "call_keys": list(c.g.call_keys),
+                "n_calls": c.g.n_calls,
+                "text_sha256": G.sha_hex(c.text) if c.text else None,
+                "c1_failed": [f["check"] for f in c.c1.failed],
+                "diversity": c.dv.as_dict() if c.text else None,
+            }
+            for c in sorted(cands, key=lambda c: c.j)
+        ],
+    }
+    others = [c for c in sorted(cands, key=lambda c: c.j) if c is not best]
+    return dataclasses.replace(
+        best.g,
+        call_keys=[*best.g.call_keys, *(k for c in others for k in c.g.call_keys)],
+        n_calls=sum(c.g.n_calls for c in cands),
+        self_check_calls=sum(c.g.self_check_calls for c in cands),
+    )
+
+
 async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     ukey = unit_key_fn(env, unit)
+    state: dict[str, Any] = {}
 
     async def gen(attempt: int, fb: str | None) -> G.GenAttempt:
+        if attempt == 0 and env.p.n_candidates > 1:
+            return await gen_nbest(env, unit, ukey, state)
         return await gen_attempt(env, unit, attempt, fb, ukey)
-
-    state: dict[str, Any] = {}
 
     def c1(g: G.GenAttempt, text: str) -> G.C1Result:
         r = c1_of(env, unit, g, text)
@@ -994,6 +1133,14 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
         "final_attempt": state.get("attempt", 0),
         "fluency": state.get("fluency"),
     }
+    # 판 2.11 — 마지막 시도 글의 다양성(검사를 껐어도 잼). 글이 없으면 None(재지 않음 — 0 이 아님)
+    last = out.text if out.status == "generated" else state.get("text")
+    out.extra["diversity"] = diversity_of(env, unit, last).as_dict() if last else None
+    out.extra["below_floor"] = bool(
+        out.status == "check_failed" and out.stage == "c1" and out.reasons == [D.CHECK_ID]
+    )
+    if "nbest" in state and out.attempts and "transport" not in out.attempts[0]:
+        out.extra["nbest"] = state["nbest"]
     return out
 
 

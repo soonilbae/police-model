@@ -374,7 +374,9 @@ def test_skills_mention_new_rules_and_versions():
         return int(re.search(r"version: (\d+)", t).group(1)), t
 
     v, t = meta("rp-base")
-    assert v >= 4 and "보존 목록" in t and "0.35배" in t and "지적된 곳만" in t
+    assert (
+        v >= 4 and "보존 목록" in t and "0.35배" in t and "그곳만 고치고" in t
+    )  # 판 2.11: 사실 규칙은 그곳만, 다양성 규칙은 새로 씀
     for n in ("rp-style-explanatory", "rp-style-plain-language", "rp-style-structured-summary"):
         assert meta(n)[0] >= 2
     assert "0.35" in meta("rp-style-structured-summary")[1]

@@ -39,7 +39,7 @@ def _run_headed(tmp_path, monkeypatch, style):
         m.setattr(
             G.FakeEngine,
             "gen_text",
-            lambda self, mode, src: SUMMARY_PREFIX + orig(self, mode, src),
+            lambda self, mode, src, seed=None: SUMMARY_PREFIX + orig(self, mode, src, seed),
         )
         rc = cli.main(
             ["generate", "--params", str(pf), "--out", str(out), "--run-dir", str(tmp_path / "run")]

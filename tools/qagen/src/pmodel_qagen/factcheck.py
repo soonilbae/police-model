@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NUMNORM = "numnorm-2"
-CHECKER_VERSION = "fc-9"
+CHECKER_VERSION = "fc-10"
 #: 「수치 + 경계어」 짝의 기본 경계어(config synth.legal_boundary_terms 가 덮음)
 DEFAULT_BOUNDARY_TERMS = ("이상", "이하", "초과", "미만", "이내", "내지")
 #: 출력 ÷ 원문 글자 수 허용 구간(계약 상수 — 파일럿 분포로 다음 판 조정)
@@ -288,8 +288,9 @@ def values(text: str) -> list[Value]:
                     "조",
                     "항",
                     "호",
+                    "분",
                 )
-            ):  # 「사회」·「일조」·「사항」·「이호」 오인 방지 — 한 글자 수사 + 회·조·항·호 는 수로 보지 않음
+            ):  # 「사회」·「일조」·「사항」·「이호」·「구분」(= 9분 오인, fc-10) 방지 — 한 글자 수사 + 회·조·항·호·분 은 수로 보지 않음
                 continue
         elif not any(c in n for c in "십백천만") and len(n) > 1:
             continue
@@ -424,18 +425,74 @@ class CheckResult:
 
 
 def repeat_tolerant_added(a: Counter[str], added: dict[str, int]) -> dict[str, int]:
-    """인용 + 풀이 꼴(법령 quoted_explain)에서 같은 값이 원문보다 더 자주 나오는 것(인용 안 한 번 + 풀이 안 한 번)은 새 값이 아님 — 원문에 그 값이 한 번이라도
-    있으면 초과분을 지우고, 원문에 없는 값만 남김(fc-8)."""
+    """인용 + 풀이 꼴(법령 quoted_explain)·구조 요약(소제목이 항목의 값을 되풀이)에서 같은 값이 원문보다 더 자주 나오는 것은 새 값이 아님 — 원문에 그 값이 한 번이라도
+    있으면 초과분을 지우고, 원문에 없는 값만 남김(fc-8·fc-10)."""
     return {k: n for k, n in added.items() if a.get(k, 0) == 0}
+
+
+#: fc-10 — 되풀이된 값의 일부 손실 허용: 원문에 같은 값이 이만큼 이상 나오고 출력에 한 번이라도 남아 있으며 잃은 수가 원문 수의 절반 이하일 때
+#: (판결문이 같은 금액·기간을 되풀이하는데 풀어 쓰며 한두 번 합침 — 독립 감사 40건: 숫자 오탐 8건 중 5건이 이 꼴). 원문에 두 번만 나오는 값의 한 번 손실은 여전히 탈락.
+REPEAT_LOSS_MIN_SRC = 3
+
+
+def repeat_tolerant_missing(
+    a: Counter[str], b: Counter[str], missing: dict[str, int]
+) -> dict[str, int]:
+    """원문에서 3번 이상 되풀이된 값이 출력에 1번 이상 남았고 잃은 수가 원문 수의 절반 이하면 손실로 세지 않음(완전히 사라진 값·두 번만 나온 값은 그대로 남김)."""
+    return {
+        k: n
+        for k, n in missing.items()
+        if not (a.get(k, 0) >= REPEAT_LOSS_MIN_SRC and b.get(k, 0) >= 1 and n <= a[k] // 2)
+    }
+
+
+def _split_digit_runs(missing: dict[str, int], added: dict[str, int]) -> None:
+    """이어 붙은 긴 숫자열(PDF 표를 펴며 칸 사이 공백이 사라진 「956843863691644」)을 출력이 칸마다 나눠 쓴 값들(956·843·863·691·644)로 짝지어 지움 — 제자리 수정.
+    원문의 숫자열(숫자만 6자 이상)이 출력의 숫자만인 값들의 이어 붙임(순서 무관 분할)과 같을 때만."""
+    for tok in [k for k in list(missing) if k.isdigit() and len(k) >= 6]:
+        pool = Counter({k: n for k, n in added.items() if k.isdigit() and len(k) <= 6})
+
+        def split(s: str, left: Counter[str]) -> list[str] | None:
+            if not s:
+                return []
+            for k in sorted(left, key=len, reverse=True):
+                if left[k] > 0 and s.startswith(k):
+                    left[k] -= 1
+                    rest = split(s[len(k) :], left)
+                    if rest is not None:
+                        return [k, *rest]
+                    left[k] += 1
+            return None
+
+        parts = split(tok, pool)
+        if parts is None:
+            continue
+        missing[tok] -= 1
+        if missing[tok] <= 0:
+            del missing[tok]
+        for k in parts:
+            added[k] -= 1
+            if added[k] <= 0:
+                del added[k]
+
+
+def value_diff(
+    a: Counter[str], b: Counter[str], *, allow_repeat: bool = False
+) -> tuple[dict[str, int], dict[str, int]]:
+    """check_numbers 의 값 다중집합 차이 (빠진 값, 새로 생긴 값) — 단위 없는 값 짝짓기·이어 붙은 숫자열 풀이·되풀이 허용을 모두 적용한 뒤."""
+    missing, added = counter_diff(a, b), counter_diff(b, a)
+    _pair_unitless(missing, added)
+    _split_digit_runs(missing, added)
+    missing = repeat_tolerant_missing(a, b, missing)
+    if allow_repeat:
+        added = repeat_tolerant_added(a, added)
+    return missing, added
 
 
 def check_numbers(src: str, out: str, *, allow_repeat: bool = False) -> CheckResult:
     """rp.numbers — 값 다중집합(원문 ⊆ 출력, 새 값 없음). `allow_repeat` = 법령 인용 + 풀이 꼴: 원문에 있는 값이 출력에 더 자주 나오는 것은 허용(원문에 없는 값은 그대로 탈락)."""
     a, b = value_counter(src), value_counter(out)
-    missing, added = counter_diff(a, b), counter_diff(b, a)
-    _pair_unitless(missing, added)
-    if allow_repeat:
-        added = repeat_tolerant_added(a, added)
+    missing, added = value_diff(a, b, allow_repeat=allow_repeat)
     new_struct = sorted(struct_numbers(out) - struct_numbers(src))
     if not a and not b and not new_struct:
         return CheckResult("rp.numbers", "skip", "원문에 값 없음(1.0 이 아님)")
@@ -757,27 +814,55 @@ def _bigram_sim(a: str, b: str) -> float:
     return len(x & y) / max(1, len(x | y))
 
 
+#: fc-10 — 출력의 되풀이 문장이 원문의 되풀이 문장(「이 규칙은 발령한 날부터 시행한다.」 가 부칙마다)을 풀어 쓴 것이면 허용: 원문 되풀이 문장의 글자 2-그램이 출력 문장에 이만큼
+#: 이상 들어 있고(포함 몫) 그 문장이 원문에서 나온 횟수가 출력 횟수 이상일 때
+REPEAT_DUP_CONTAIN = 0.4
+#: 출력 문장과 거의 같은 원문 문장(2-그램 자카드 ≥ 이 값)이 있으면 「옮긴 문장」 — 원문에서 나온 횟수보다 많이 되풀이하면 탈락
+REPEAT_NEAR_SAME = 0.7
+
+
+def _nows(s: str) -> str:
+    return "".join(s.split())
+
+
 def repeated_sentences(src: str, out: str) -> list[str]:
     """출력에 20자 이상 문장이 2번 이상 나오는데 원문에서는 2번 미만인 것(문장 = 마침표류로 끝나는 조각).
-    예외: 원문에 되풀이되는 문장(10자 이상, 2번 이상)과 글자 2-그램 자카드 ≥ 0.5 로 닮은 문장은 원문의 반복을 옮긴 것(부칙
-    「이 규칙은 발령한 날부터 시행한다.」 가 여러 번 — 파일럿 채택분에서 표현만 조금 바뀐 같은 문장이 오탐으로 나옴)."""
+    예외: ① 원문에 되풀이되는 문장(10자 이상, 2번 이상 — 공백 차이는 무시)과 글자 2-그램 자카드 ≥ 0.5 로 닮은 문장은 원문의 반복을 옮긴 것(부칙
+    「이 규칙은 발령한 날부터 시행한다.」 가 여러 번). ② (fc-10) 원문에 거의 같은 문장(자카드 ≥ 0.7)이 없는 풀이 문장이 원문 되풀이 문장 하나를 그대로 담거나 절반 가까이
+    다시 쓴 것(포함 몫 ≥ 0.4)이고 그 원문 문장이 출력에서의 횟수 이상 되풀이됐으면 — 되풀이된 조항마다 같은 풀이가 붙은 것이라 허용. 원문에 한 번뿐인 문장을
+    출력이 되풀이하면 그대로 탈락."""
 
-    def count(t: str, min_chars: int) -> Counter[str]:
-        return Counter(
+    def sents(t: str, min_chars: int) -> list[str]:
+        return [
             n
             for x in _sentences(t, strip_quotes=False)
             if _END_PUNCT.search(x.rstrip(_CLOSERS)) and len(n := norm_ws(x)) >= min_chars
-        )
+        ]
 
-    a, b = count(src, REPEAT_MIN_CHARS), count(out, REPEAT_MIN_CHARS)
-    src_dups = [k for k, n in count(src, REPEAT_SRC_DUP_MIN_CHARS).items() if n >= REPEAT_MIN_COUNT]
-    return sorted(
-        k
-        for k, n in b.items()
-        if n >= REPEAT_MIN_COUNT
-        and a.get(k, 0) < REPEAT_MIN_COUNT
-        and not any(_bigram_sim(k, d) >= REPEAT_SRC_SIM for d in src_dups)
-    )
+    a = Counter(_nows(x) for x in sents(src, REPEAT_MIN_CHARS))
+    b = Counter(sents(out, REPEAT_MIN_CHARS))
+    all_src = sents(src, REPEAT_SRC_DUP_MIN_CHARS)
+    dup_n = Counter(_nows(x) for x in all_src)
+    src_dups = {_nows(x): x for x in all_src if dup_n[_nows(x)] >= REPEAT_MIN_COUNT}
+    bad: list[str] = []
+    for k, n in b.items():
+        if n < REPEAT_MIN_COUNT or a.get(_nows(k), 0) >= REPEAT_MIN_COUNT:
+            continue
+        if any(_bigram_sim(k, d) >= REPEAT_SRC_SIM for d in src_dups.values()):
+            continue
+        near = sum(1 for x in all_src if _bigram_sim(k, x) >= REPEAT_NEAR_SAME)
+        if near:  # 원문에 거의 같은 문장이 있음 — 원문에서 나온 횟수만큼만 허용(위 ①이 이미 되풀이 문장은 처리)
+            bad.append(k)
+            continue
+        bk = _bigrams(k)
+        if any(
+            dup_n[nk] >= n
+            and len(_bigrams(d) & bk) / max(1, len(_bigrams(d))) >= REPEAT_DUP_CONTAIN
+            for nk, d in src_dups.items()
+        ):
+            continue
+        bad.append(k)
+    return sorted(bad)
 
 
 def foreign_script(src: str, out: str) -> str | None:
@@ -798,7 +883,13 @@ def fluency_signals(src: str, out: str, *, speech_level: str | None = None) -> d
     lv = speech_level_counts(out)
     n = lv["handa"] + lv["hamnida"]
     mino = min(lv.values())
-    mixed = int(n > 0 and mino >= MIX_MIN_COUNT and mino / n >= MIX_MIN_SHARE)
+    ls = speech_level_counts(src)
+    ns = ls["handa"] + ls["hamnida"]
+    src_mixed = (
+        ns > 0 and min(ls.values()) >= MIX_MIN_COUNT and min(ls.values()) / ns >= MIX_MIN_SHARE
+    )
+    # fc-10: 원문 자체가 두 어체를 섞어 쓴 글(면담·답변 기록 등)이면 출력이 그대로 따라 섞은 것은 혼용 결함이 아님
+    mixed = int(n > 0 and mino >= MIX_MIN_COUNT and mino / n >= MIX_MIN_SHARE and not src_mixed)
     other = {"handa": "hamnida", "hamnida": "handa"}.get(speech_level or "")
     wrong = int(
         other is not None and n >= LEVEL_MIN_SENTENCES and lv[other] > lv[str(speech_level)]
@@ -1043,14 +1134,23 @@ def hedge_counts(text: str) -> dict[str, int]:
     return c
 
 
+#: fc-10 — 판단·추정 동사의 능동형(「정당행위로 판단하여」). 원문이 능동·명사형(「판단, 불기소 의견」)으로 결론을 말했는데 출력이 피동(「판단되어」)으로 바꾼 것은 새 완곡 표현이 아님
+_EPI_ACTIVE = re.compile(
+    r"(?:추정|추측|추론|예상|전망|생각|판단|판정|인정|결론)\s*(?:하(?:여|였|고|면|며|니|는|기|지|다|겠)|한다|했|함|[,，])"
+)
+
+
 def hedge_diffs(src: str, out: str) -> dict[str, tuple[int, int, str]]:
     """갈래 → (원문 수, 출력 수, 종류) — 종류 lost(출력이 적음) · half(「할 수 있다」 가 절반 미만) · added(원문에 없던 완곡 표현이 생김)."""
     a, b = hedge_counts(src), hedge_counts(out)
     bad: dict[str, tuple[int, int, str]] = {}
+    active = len(_EPI_ACTIVE.findall(norm_ws(src)))
     for k, _p, _l, add in HEDGE_CLASSES:
         if b[k] < a[k]:
             bad[k] = (a[k], b[k], "lost")
         elif add and a[k] == 0 and b[k] > 0:
+            if k == "epi" and b[k] <= active:  # 원문의 능동형 결론 수만큼은 피동형으로 바꿔 쓴 것
+                continue
             bad[k] = (a[k], b[k], "added")
     if b["canmod"] * 2 < a["canmod"]:
         bad["canmod"] = (a["canmod"], b["canmod"], "half")
@@ -1545,7 +1645,19 @@ def structure_findings(src: str, out: str) -> list[str]:
         k: sum(k in _line_marker_kinds(ln) for ln in s_lines)
         for k in ("bullet", "latin", "digparen", "hangul")
     }
-    n_o = {k: sum(k in _line_marker_kinds(ln) for ln in o_lines) for k in n_s}
+
+    def inline_in_src(ln: str) -> bool:
+        """fc-10 — 번호 목록 줄의 첫머리 글이 원문에 이미 있음(원문은 앞 문장 뒤에 「### 1) 왜 …」 를 줄바꿈 없이 이어 붙여 둠 — 출력이 줄을 나눈 것)."""
+        core = _key(re.sub(r"^\s{0,3}#{1,6}\s*", "", ln))
+        return len(core) >= 10 and core[:12] in ks
+
+    n_o = {
+        k: sum(
+            k in _line_marker_kinds(ln) and not (k in ("digparen", "latin") and inline_in_src(ln))
+            for ln in o_lines
+        )
+        for k in n_s
+    }
     if n_s["bullet"] == 0 and n_o["bullet"] > 0:
         why.append(f"원문에 없는 글머리표(-·•) 줄 {n_o['bullet']}개")
     if n_o["latin"] > n_s["latin"]:
@@ -1785,7 +1897,7 @@ def run_checks(
 ) -> list[CheckResult]:
     """C1 결정적 사실 보존 검사 전체. 반환 순서 = CHECK_IDS. 법령 문언 고정은 `legal_quoted` 일 때만(아니면 skip). `style` = 길이 구간 선택(fc-5)."""
     res = [
-        check_numbers(src, out, allow_repeat=legal_quoted),
+        check_numbers(src, out, allow_repeat=legal_quoted or style == "structured_summary"),
         check_boundary_pairs(src, out, tuple(boundary_terms)),
         check_modality(src, out),
         check_polarity(src, out),
@@ -1880,10 +1992,7 @@ def _cut(s: str, n: int = QUOTE_MAX) -> str:
 def _value_items(src: str, out: str, *, allow_repeat: bool = False) -> tuple[list[str], list[str]]:
     """check_numbers 와 같은 차이를 위치가 있는 문장으로 — (빠진 값 문장들, 새로 생긴 값 문장들)."""
     a, b = value_counter(src), value_counter(out)
-    missing, added = counter_diff(a, b), counter_diff(b, a)
-    _pair_unitless(missing, added)
-    if allow_repeat:
-        added = repeat_tolerant_added(a, added)
+    missing, added = value_diff(a, b, allow_repeat=allow_repeat)
     ts, to = prep(src), prep(out)
     sv, ov = values(src), values(out)
     lost: list[str] = []
@@ -1942,7 +2051,9 @@ def explain_failure(
     """탈락한 검사 하나를 **어디가 어떻게 다른지** 쉬운 한국어 문장 목록으로(검사 id 만 내보내지 않음). 글 두 개로만 계산 — 결정적."""
     t_s, t_o = prep(src), prep(out)
     if check == "rp.numbers":
-        lost, gain = _value_items(src, out, allow_repeat=style == "quoted_explain")
+        lost, gain = _value_items(
+            src, out, allow_repeat=style in ("quoted_explain", "structured_summary")
+        )
         new_struct = sorted(struct_numbers(out) - struct_numbers(src))
         res = lost[:4] + gain[:3]
         rest = len(lost) + len(gain) - len(res)

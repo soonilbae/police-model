@@ -177,7 +177,7 @@ def test_real_value_changes_are_still_caught_by_numbers():
 
 
 def test_checker_version_and_digest_move():
-    assert FC.CHECKER_VERSION == "fc-9"
+    assert FC.CHECKER_VERSION == "fc-10"
 
 
 # ───────────────────────────── 4 보존 목록 더하기 ─────────────────────────────
@@ -280,7 +280,7 @@ def test_law_judge_skill_describes_quote_then_restatement():
 
 def test_quoted_explain_gen_skill_drops_mechanical_template():
     sk = G.load_skill(U.SKILLS_DIR, "rp-law-quoted-explain")
-    assert sk.version == 5
+    assert sk.version == 6  # 판 2.11
     assert "풀이:" in sk.body  # 「풀이:」 를 쓰지 말라는 설명에 나옴
     code_block = sk.body.split("```", 2)[1]
     assert "라고 정한다" not in code_block and "풀이:" not in code_block
@@ -298,10 +298,10 @@ def test_quoted_explain_skill_example_passes_c1():
 
 def test_structured_summary_skill_bumped_and_limits_headings():
     sk = G.load_skill(U.SKILLS_DIR, "rp-style-structured-summary")
-    assert sk.version == 4 and "이름" in sk.body and "해석·결론·평가" in sk.body
+    assert sk.version == 5 and "이름" in sk.body and "해석·결론·평가" in sk.body  # 판 2.11
     base = G.load_skill(U.SKILLS_DIR, "rp-base")
     assert (
-        base.version == 5
+        base.version == 6
         and "보존 목록" in base.body
         and "개수를 세어 새 수를 쓰지 않습니다" in base.body
     )

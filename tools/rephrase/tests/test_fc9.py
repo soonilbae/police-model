@@ -311,7 +311,7 @@ def test_checklist_carries_marks_for_law_and_structured_and_technical_terms():
 
 def test_structured_keep_is_always_on_and_in_c1_ids():
     assert "rp.structured_keep" in U.ALWAYS_ON and "rp.structured_keep" in U.C1_IDS
-    assert FC.CHECKER_VERSION == "fc-9"
+    assert FC.CHECKER_VERSION == "fc-10"
 
 
 def test_skills_were_bumped_and_say_the_new_rules():
@@ -320,9 +320,13 @@ def test_skills_were_bumped_and_say_the_new_rules():
         return int(re.search(r"version: (\d+)", t).group(1)), t
 
     v, t = meta("rp-style-structured-summary")
-    assert v == 4 and "그대로 두고" in t and "개정 이력 표지" in t and "원문에 있는 낱말로만" in t
+    assert (
+        v == 5 and "문장은 옮깁니다" in t and "개정 이력 표지" in t and "원문에 있는 낱말로만" in t
+    )  # 판 2.11: 4 → 5
     v, t = meta("rp-law-quoted-explain")
-    assert v == 5 and "위촉" in t and "한 달 안에" in t and "단서" in t and "항 번호" in t
+    assert (
+        v == 6 and "위촉" in t and "한 달 안에" in t and "단서" in t and "항 번호" in t
+    )  # 판 2.11: 5 → 6
     v, t = meta("rj-base")
     assert v == 8 and "원문의 제목이나 원문에 있는 낱말로만" in t
     v, t = meta("rj-law-verbatim")
