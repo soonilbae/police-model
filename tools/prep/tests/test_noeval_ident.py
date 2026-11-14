@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """종료 검사 「평가 쪽 글 0」 — 표시 줄의 식별 칸(id 등)에 든 제목이 평가 창과 겹쳐도 실패가 아니고, 다른 칸·다른 파일은 그대로 잡는다(D2-0410)."""
 
 from __future__ import annotations

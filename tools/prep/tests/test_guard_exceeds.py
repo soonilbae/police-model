@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """`dedup.unmatched_exceeds` 는 `unmatched_max(a, b) > limit` 와 정확히 같은 불리언이어야 한다 — 무작위 쌍 성질 시험 + 변이 음성 대조.
 
 가짜 글만 쓴다. 쌍 종류: 짧은 글·긴 글·거의 같은 글(여러 크기의 수정)·한글 비슷한 문자 집합·반복 글(difflib 의 autojunk 가 인기 글자를 버려 일치가 안 잡히는 경우)·한쪽이 빈 글.

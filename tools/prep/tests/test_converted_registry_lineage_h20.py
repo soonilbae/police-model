@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """동일 raw의 정식 변환 MD 형제만 연구용 목록의 text와 연결한다."""
 
 from pmodel_prep import regmod
