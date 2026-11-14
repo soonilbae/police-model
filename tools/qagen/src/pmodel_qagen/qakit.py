@@ -22,7 +22,7 @@ from typing import Any
 
 from . import factcheck as FC
 
-QAKIT_VERSION = "qk-9"  # qk-9: 거짓 이름은 온전한 명사구만(문장 머리 부사 거름)·판례 사건 수치 거짓 바꿈 금지·질문-정답 종류 불일치·「또는」 갈래 응용은 예만·식별형 응용(주체/조치가 정답)·주제 이름 검사 재료(판 3.3). qk-8: 응용 = 상황 값과 규칙 값의 비교 판단(코드가 상황 값·예/아니오 정답을 정함 — 규칙 회상 응용 폐지)·질문 한국어 검사·거짓 이름은 같은 조각에서만·다른 법령 개정 조문·형제 호 참조 문장 거름(판 3.2). qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
+QAKIT_VERSION = "qk-10"  # qk-10: 규칙 정리(D2-0469 — 판 3.3 응용 변경(식별형·「또는」 갈래) 되돌림·사건 수치 바꿈 막음·질문-답 종류·일반 역할어 정답은 기록만·익명/사건 금액/결론 사건 한정 삭제·거름 이유 통합(문서 번호·사건 사실 12→4·숫자 11→4·날짜 6→4·조각 이름 한 이유)·서지 질문 「결정일부터」「발행하는」 오탐 고침·문맥 귀속 + 풀리지 않은 지시어 한 호출) — 판 3.4. qk-9: 거짓 이름은 온전한 명사구만(문장 머리 부사 거름)·판례 사건 수치 거짓 바꿈 금지·질문-정답 종류 불일치·「또는」 갈래 응용은 예만·식별형 응용(주체/조치가 정답)·주제 이름 검사 재료(판 3.3). qk-8: 응용 = 상황 값과 규칙 값의 비교 판단(코드가 상황 값·예/아니오 정답을 정함 — 규칙 회상 응용 폐지)·질문 한국어 검사·거짓 이름은 같은 조각에서만·다른 법령 개정 조문·형제 호 참조 문장 거름(판 3.2). qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
 ANSWER_MAX_CHARS = 30
 LIST_ANSWER_MAX_CHARS = 240
@@ -67,8 +67,7 @@ FORM_KINDS: dict[str, tuple[str, ...]] = {
     "reverse_question": ("definition", "subject"),
     # 판 3.2 — 응용은 「상황 값이 규칙의 기준을 충족하나」 판단이라 값(기한·횟수·나이·수량)과 경계어가 있는 규칙 문장만. 주체·정의·결론·값 묶음을 상황 속에서 그대로 묻는
     # 응용은 규칙 회상(감사 판 9: 응용 12 중 10 이 두 감사자 일치 「상황만 씌운 조문 회상」)이라 더 만들지 않음
-    # 판 3.3 — 주체(`subject`)는 식별형 응용(주체 또는 조치가 정답, 상황은 규칙의 조건을 채움)
-    "application": ("number", "boundary_pair", "subject"),
+    "application": ("number", "boundary_pair"),
 }
 #: 묶음 동반으로만 허용되는 참거짓의 후보 종류 확장(주체·정의 용어는 같은 문서 같은 종류 값으로 거짓 진술을 만듦 — 오답 보기와 같은 재료)
 TRUEFALSE_POOL_KINDS = ("subject", "definition")
@@ -473,7 +472,7 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
     span = text[s:e].strip(" ,")
     pre, post = text[max(0, s - 28) : s], text[e : e + 20]
     if any(cs < e and s < ce for cs, ce in cites):
-        return "citation"
+        return "citation"  # 판 3.4 — 인용 덩어리·쪽수·인용 연도·판례집 인용은 한 이유 `citation`
     if (
         re.fullmatch(r"\d{1,4}", span)
         and post.startswith(")")
@@ -481,15 +480,11 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
         and not pre[-1].isspace()
         and not pre.endswith(("[", "<", "제"))
     ):
-        return (
-            "footnote_or_code"  # 「…다.137)」「”139)」 각주 표지, 「버스전용차선(504)」 부호 번호
-        )
+        return "code"  # 판 3.4 — 각주 표지·부호 번호·줄임 연도·전화번호·0 채움은 한 이유 `code`: 「…다.137)」「”139)」 각주, 「버스전용차선(504)」 부호 번호
     if re.match(r"\d{2}(?!\d)", span) and re.search(r"[’'‘]$", pre):
-        return "short_year_fragment"  # 판 2.8 — 「’21년」 의 「21년」 — 줄임 연도라 객관식 보기와 꼴이 안 맞음
-    if pre.endswith("<") and post.startswith(">"):
-        return "amendment_marker"  # 「<112>부터 <382>까지 생략」
+        return "code"  # 판 2.8 — 「’21년」 의 「21년」 — 줄임 연도라 객관식 보기와 꼴이 안 맞음
     if re.search(r"\d-$", pre) or re.match(r"-\d", post):
-        return "phone_or_id"  # 「02-3150-1505」
+        return "code"  # 「02-3150-1505」 전화번호·아이디
     if re.search(r"[가-힣]\s?[-–]\s?$", pre):
         return "doc_number"  # 「수사기획과-666」「사센터-47525」 내부 공문 번호(판 2.6)
     if (
@@ -498,12 +493,12 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
         or re.match(r"\s*(?:쪽|페이지|\bp\b)", post)
         or span.endswith(("쪽", "페이지"))
     ):
-        return "citation_page"  # 「(김의환, 1999: 163)」 인용 쪽수·「30쪽」 쪽 번호(판 2.6)
+        return "citation"  # 「(김의환, 1999: 163)」 인용 쪽수·「30쪽」 쪽 번호(판 2.6)
     core = span.replace(" ", "")
     if core == "만일":
         return "conditional_word"  # 「만일 …하는 경우」의 「만일」 — 수(만·일)가 아님
     if core.isdigit() and len(core) > 1 and core.startswith("0"):
-        return "zero_padded"
+        return "code"
     if re.search(r"\d,\s\d", span) or re.search(r",\d{1,2}(?!\d)", span):
         return "number_list"
     if (
@@ -511,11 +506,11 @@ def number_noise(text: str, s: int, e: int, cites: Sequence[tuple[int, int]] = (
         and re.search(r"(?:[A-Za-z가-힣.&)]\s*,\s*|\(\s*|&\s*)$", pre)
         and re.match(r"[a-z]?\s*[;:),]", post)
     ):
-        return "citation_year"  # 「(홍길동, 2010)」「…, 2016; …」「2006a: 355」
+        return "citation"  # 「(홍길동, 2010)」「…, 2016; …」「2006a: 355」
     if re.fullmatch(r"(?:19|20)\d{2}", span) and re.match(r"[상하]\s?,", post):
-        return "law_report_cite"  # 「판결(공1994상, 2912)」
+        return "citation"  # 「판결(공1994상, 2912)」
     if re.search(r"공\s?$", pre) and span.isdigit():
-        return "law_report_cite"
+        return "citation"
     return None
 
 
@@ -532,8 +527,6 @@ _PROCEDURAL_DATE = re.compile(
 )
 #: 익명 처리 표지 — 이름·번호가 지워진 사례(○○○·甲·乙·「가명」·「생략」)의 값은 지식이 아님
 _ANON = re.compile(r"[○◯●]{2,}|(?<![가-힣])[甲乙丙丁](?![가-힣])|\(가명\)|\(\s?[^)]{0,8}생략\s?\)")
-#: 날짜·시점 값(연도·월·일·「2018. 4. 19」) — 익명 사례에서는 이런 값이 지식이 아니라 사건 사실
-_TIMEISH = re.compile(r"(?:19|20)\d{2}|\d{1,2}\s*[월일]|\d{4}\s*[.\-]\s*\d{1,2}")
 #: 정답으로 삼지 않을 역할·지시어 주체(조사를 뗀 낱말)
 _ROLE_ANSWERS = frozenset(
     {
@@ -567,22 +560,18 @@ def low_value_reason(
     kind: str, span: str, sentence: str, stratum: str = "", after: str = ""
 ) -> str | None:
     """후보(정답 구절)가 배울 가치가 낮거나 조각난 값이면 이유, 아니면 None. `after` = 구절 바로 뒤 글(잘린 숫자 판별).
-    ① 익명 표지가 문장에 있는 날짜·시점 · ② 판례의 날짜·연도(사건 사실·절차) · ③ 판례 밖 갈래의 절차 날짜 문장의 날짜 · ④ 역할·지시어 주체 ·
-    ⑤ 날짜의 일부(연도만 — 뒤에 `. 7.` 이 이어짐). (「112타격대」 의 「112」 처럼 숫자만인 값에 한글이 붙은 조각은 거르지 않음 — 「110점」·「128비트」·「100여 명」 같은 진짜 값과 가를 수 없어 시험에서 오탐이 컸다.)"""
+    ① 조각 정답·온전한 명사구가 아닌 이름(`answer_phrase`) · ② 판례의 날짜·연도·절차 날짜 문장의 날짜(`case_date`) · ③ 역할·지시어 주체 · ④ 날짜의 일부(연도만 — 뒤에 `. 7.` 이 이어짐).
+    (판 3.4: 익명 표지 날짜·익명 주체·사건 금액 거름은 문장째 거르는 `case_fact` 가 먼저 걸러 0발동이라 삭제, 일반 역할어 정답은 `generic_role_recorded` 로 기록만.) (「112타격대」 의 「112」 처럼 숫자만인 값에 한글이 붙은 조각은 거르지 않음 — 「110점」·「128비트」·「100여 명」 같은 진짜 값과 가를 수 없어 시험에서 오탐이 컸다.)"""
     sp = span.strip()
     is_value = kind in ("number", "boundary_pair")
-    if is_value and _ANON.search(sentence) and _TIMEISH.search(sp):
-        return "anonymized_case_value"  # 익명 사례의 날짜·시점(수·개수 같은 값은 익명 문장에서도 지식일 수 있어 거르지 않음)
-    if kind == "subject" and _ANON.search(sp):
-        return "anonymized_subject"
     if kind == "definition" and _LIST_REF.search(sentence):
         return "definition_by_list"  # 판 2.8 — 「…란 다음 각 목의 …을 말한다」: 정의의 내용이 아래 목록에 있어 질문만으로는 풀 수 없음
     if kind in ("subject", "definition", "conclusion"):
-        fr = answer_fragment(
+        ap = answer_phrase_problem(
             sp, kind
-        )  # 판 2.8 — 「신뢰관계자라 함」「소매치기라」「아직 전동킥보드」「다음의 각 사실」 같은 조각 정답
-        if fr:
-            return f"fragment_answer:{fr}"
+        )  # 판 2.8·3.3 — 「신뢰관계자라 함」「소매치기라」「아직 전동킥보드」「대통령령으로 정하는 사람」 같은 조각 정답·온전한 명사구가 아닌 이름(한 이유)
+        if ap:
+            return f"answer_phrase:{ap}"
     if is_value and stratum not in _LEGAL_STRATA:
         if _STUDY_SPECIFIC.search(sentence) and stratum in ("kci", "textbook", "manual"):
             return "study_specific_value"  # 한 연구의 표본·결과·기간 수치
@@ -593,10 +582,10 @@ def low_value_reason(
             return "number_enumeration"  # 「15년·18년·20년」 처럼 가운뎃점으로 나열된 값
     if is_value:
         if _DATE_SPAN.search(sp) or (stratum == "precedent" and _YEAR_ONLY.fullmatch(sp)):
-            if stratum == "precedent":
-                return "case_date"
-            if _PROCEDURAL_DATE.search(sentence):
-                return "procedural_date"
+            if stratum == "precedent" or _PROCEDURAL_DATE.search(sentence):
+                return (
+                    "case_date"  # 판 3.4 — 판례의 날짜·사건 절차 날짜(옛 procedural_date)는 한 이유
+                )
             if (
                 stratum not in _LEGAL_STRATA
                 and _FULL_DATE.search(sp)
@@ -607,7 +596,7 @@ def low_value_reason(
             ):
                 return "event_date"  # 판 2.8 — 선고일·보도자료·회신·발표 날짜와 제목·인용 줄의 날짜는 사건·문서의 날짜지 지식이 아님(「경찰청은 2018. 8. 23. 추진단을 설치하였다」 같은 서술 문장의 역사 날짜는 둠)
         if re.fullmatch(r"(?:19|20)\d{2}", sp) and re.match(r"\s*\.\s*\d{1,2}\s*\.", after):
-            return "partial_date"
+            return "event_date"  # 판 3.4 — 날짜의 일부(연도만)는 사건·문서 날짜와 한 이유(옛 partial_date)
         if (
             _YEAR_SPAN.fullmatch(sp) and stratum not in ("law", "admrule")
         ):  # 판 2.6 — 그림·표·연구 기간의 연도(해 이름이 지식이 아님). 법령의 특례 기간 연도는 규정 내용이라 둠
@@ -615,20 +604,19 @@ def low_value_reason(
                 return "year_list"
             if _YEAR_RANGE.search(sentence) or _YEAR_DURATION.search(sentence):
                 return "year_range"
-        if (
-            stratum == "precedent"
-            and kind == "number"
-            and _MONEY.search(sp)
-            and _CASE_PARTY.search(sentence)
-        ):
-            return "case_amount"  # 특정 사건의 청구·배상·보수 금액(판 2.6)
     if kind == "subject":
         core = re.sub(r"\s+", "", sp)
         if core in _ROLE_ANSWERS:
             return "role_or_deictic_answer"
-        if core in GENERIC_ROLES and stratum not in ("law", "admrule"):
-            return "generic_role_answer"  # 판 2.6 — 「경찰관」「법원」 은 질문의 맥락만으로 자명(법령 갈래는 순위만 낮춤)
     return None
+
+
+def generic_role_recorded(kind: str, span: str, stratum: str = "") -> bool:
+    """정답이 일반 역할어(「경찰관」「공무원」)인 후보인가 — 판 3.4 부터 **거르지 않고 기록만**(판 2.6 의 `generic_role_answer` 거름 폐지, D2-0469: 판 3.0 기준에서 주체도 지식이고
+    감사 판 4 의 원 라벨 근거도 새 기준(audit6)에서 정상으로 바뀜). 법령 갈래는 순위만 낮추는 것(`cand_penalty`)이 그대로. 법령 갈래에서는 센 값이 아니라 순위 벌점이 이미 있어 센 뒤 같은 후보를 이중으로 세지 않도록 법령 밖만 셈."""
+    if kind != "subject" or stratum in _LEGAL_STRATA:
+        return False
+    return re.sub(r"\s+", "", span.strip()) in GENERIC_ROLES
 
 
 _EVENT_DOC_MARK = re.compile(
@@ -662,17 +650,24 @@ def answer_fragment(span: str, kind: str = "") -> str | None:
     return None
 
 
+def answer_phrase_problem(span: str, kind: str = "") -> str | None:
+    """정답 구절·바꿔 넣는 이름이 **온전한 명사구·절**이 아니면 이유, 맞으면 None — 판 3.4 에서 한 이유로 통합(옛 `fragment_answer:head·tail`·정의 용어 `name_phrase_problem`). 주체·정의 용어는 이름 검사
+    (`name_phrase_problem`: 문장 머리 부사·부사어 조사 낱말)를 먼저, 그다음 조각 정답(`answer_fragment`: 서술·연결 어미 끝·부사·지시어 머리)을 봄. 결론은 후자만."""
+    sp = unicodedata.normalize("NFC", span).strip()
+    if kind in ("subject", "definition"):
+        nm = name_phrase_problem(sp)
+        if nm:
+            return nm
+    if kind in ("subject", "definition", "conclusion"):
+        return answer_fragment(sp, kind)
+    return None
+
+
 #: 연도 값(「2007」「2007년」「2007년도」) · 한 문장 안의 연도들 · 연도 범위(「2000년부터 2004년까지」) · 기간(「5년간」) — 판 2.6
 _YEAR_SPAN = re.compile(r"(?:19|20)\d{2}\s*(?:년도|년)?")
 _YEAR_IN_TEXT = re.compile(r"(?<!\d)((?:19|20)\d{2})(?=\s*(?:년|[,，.~\-–)]|$|\s))")
 _YEAR_RANGE = re.compile(r"(?<!\d)(?:19|20)\d{2}\s*년?\s*(?:부터|에서|~|-|–)\s*(?:19|20)\d{2}")
 _YEAR_DURATION = re.compile(r"\d+\s*년\s*(?:간|동안)")
-_MONEY = re.compile(r"\d\s*원$")
-_CASE_PARTY = re.compile(r"원고|피고|원심|상고|항소|청구인|신청인|이 사건|위 사건|피해자|피고인")
-#: 판례 결론 후보를 사건 처리 결과로 볼 표지 — 당사자(원고·피고)·원심·상고·「이 사건」. 「피고인」「피해자」 는 법리 문장에도 쓰여 넣지 않음(판시사항 「…증거능력을 인정할 수 없다」는 법리)
-_CASE_ACTOR = re.compile(
-    r"원고|피고(?!인)|원심|상고|항소|청구인|신청인|이 사건|위 사건|위 조례|위 처분"
-)
 #: 일반 역할어 정답 — 질문이 「~하여야 하는 사람은 누구입니까?」 이면 답이 맥락상 자명(독립 감사 판 3: 「경찰관」 세 건). 법령 갈래는 역할 구분이 내용이라 거르지 않고 순위만 낮춤.
 GENERIC_ROLES = frozenset({"경찰관", "경찰", "경찰공무원", "경찰관들", "공무원", "사람", "대상자"})
 #: 역할 구분이 내용일 수 있는 직위(「검사」 vs 「사법경찰관」, 「판사」 vs 「검사」) — 후보에서 빼지 않고 순위만 낮춤(모든 갈래)
@@ -861,6 +856,8 @@ _CITE_STRIP = re.compile(
 
 def case_fact_reason(sentence: str, stratum: str = "", section: str | None = None) -> str | None:
     """문장이 **개별 사건·사례·연구 참여자의 사실**을 서술하면 이유, 법리·일반 지식이면 None — 판 2.8. 법령·행정규칙은 해당 없음.
+    판 3.4 — 이유 이름은 네 묶음: `case_party`(당사자·익명 인물·연구 참여자·원고 같은 역할어가 법리 문장에 나옴) · `case_reference`(사실 구간·「이 사건」·원심·사실 인정·사건 판단) ·
+    `case_event`(사건 날짜·과거 경위 서술) · `not_a_statement`(서술어로 안 끝남·닫히지 않은 인용).
     ① `section == "fact"`(판례의 사실·주장·원심·주문 구간) ② 사건 당사자·익명 인물(소외 N·망인·갑/을·「이재○」·○○·甲) ③ 「이 사건」·원심·상고이유·「위 처분」
     ④ 당사자 역할어(원고·피고인·피해자…) + 과거 서술·날짜·금액 ⑤ 판례 이유 본문의 사실 인정·증거 문장 ⑥ 판결요지 안의 사건 판단(수긍·본 것은) ⑦ 연구 참여자·응답자·면담 진술.
     판례 이유 본문(`reason`)은 위에 하나도 안 걸리고 과거 서술도 아닌 문장(법리 서술)만 남김."""
@@ -868,13 +865,13 @@ def case_fact_reason(sentence: str, stratum: str = "", section: str | None = Non
         return None
     t = unicodedata.normalize("NFC", sentence)
     if section == "fact":
-        return "fact_section"
+        return "case_reference"
     if _CASE_PARTY_A.search(t) or _ANON.search(t):
         return "case_party"
     if _CASE_REF.search(t) or (stratum == "precedent" and _CASE_REF_PREC.search(t)):
         return "case_reference"
     if t.count('"') % 2 == 1 or t.count("“") > t.count("”"):
-        return "unbalanced_quote"  # 인용이 닫히지 않은 조각 — 다른 사람 말의 일부
+        return "not_a_statement"  # 인용이 닫히지 않은 조각 — 다른 사람 말의 일부
     roles = _ROLE_TOKENS.search(t)
     tc = _CITE_STRIP.sub(" ", t)  # 인용·개정 표시를 뺀 글 — 날짜·연도 검사용
     te = re.sub(r"(?<=[다.])\d{1,3}\)\s*$", "", t)  # 끝의 각주 번호(「…하였다.85)」)
@@ -884,22 +881,22 @@ def case_fact_reason(sentence: str, stratum: str = "", section: str | None = Non
     event_date = _EVENT_DATE.search(tc)
     narrative = _NARRATIVE.search(te)
     if roles and (narrative or event_date or _AMOUNT.search(t)):
-        return "case_narrative"
+        return "case_party"
     if _PARTICIPANT.search(t):
-        return "research_participant"
+        return "case_party"  # 연구 참여자·응답자·면담 대상 — 한 연구의 사람들(판 3.4: 당사자 표지와 한 이유)
     if stratum == "precedent":
         if event_date or _EVENT_YEAR.search(tc):
-            return "event_date"
+            return "case_event"
         if section == "principle":
             if _DISPOSITION.search(t):
-                return "case_disposition"
+                return "case_reference"
             return None
         if _FACT_FINDING.search(t):
-            return "fact_finding"
+            return "case_reference"
         if narrative:
-            return "narrative"
+            return "case_event"
         if _CIVIL_PARTY.search(t):
-            return "party_in_reasoning"  # 원고·피고·청구인… 이 법리 문장에 나오는 일은 드묾(피고인·피해자 같은 역할어는 법리에도 쓰여 따로 둠)
+            return "case_party"  # 원고·피고·청구인… 이 법리 문장에 나오는 일은 드묾(피고인·피해자 같은 역할어는 법리에도 쓰여 따로 둠)
         if not _SENT_END.search(te):
             return "not_a_statement"  # 서술어로 안 끝나는 줄(「통상 근무일수·시간: 1주당 5일」「1161_…jpg 2)」)은 법리 서술이 아님
     return None
@@ -1241,7 +1238,7 @@ def compare_spec(sentence: str, s: int, e: int, *, legal: bool = False) -> dict[
         word = "전까지"
     elif before_ref:
         return None
-    spec: dict[str, Any] = {
+    return {
         "n": n,
         "n_text": n_txt,
         "unit": unit,
@@ -1249,11 +1246,6 @@ def compare_spec(sentence: str, s: int, e: int, *, legal: bool = False) -> dict[
         "word": word,
         "rule": f"{n_txt}{unit} {word}",
     }
-    if or_condition(sentence, s, e):
-        spec["or_cond"] = (
-            True  # 판 3.3 — 「A 또는 B」 요건의 한 갈래: 「예」 만(다른 갈래가 채울 수 있어 「아니오」 를 단정할 수 없음)
-        )
-    return spec
 
 
 def _uniq_ints(vals: Iterable[int]) -> list[int]:
@@ -1279,8 +1271,7 @@ def pick_situation(spec: Mapping[str, Any], sentence: str, key: str) -> dict[str
     sat = [v for v in sat if v not in taken]
     vio = [v for v in vio if v not in taken]
     want_yes = int(sha_hex(f"{key}:yn")[:8], 16) % 2 == 0
-    # 판 3.3 — 「또는」 갈래는 이 갈래를 채우는 상황(예)만 만듦
-    pool = sat if spec.get("or_cond") else ((sat or vio) if want_yes else (vio or sat))
+    pool = (sat or vio) if want_yes else (vio or sat)
     if not pool:
         return None
     x = pool[int(sha_hex(f"{key}:x")[:8], 16) % len(pool)]
@@ -1291,11 +1282,6 @@ def pick_situation(spec: Mapping[str, Any], sentence: str, key: str) -> dict[str
 
 def application_explanation(app: Mapping[str, Any]) -> str:
     """응용 문항의 정답 글 — 라벨 + 코드가 쓴 한 줄 근거(규칙의 기준과 상황 값). CPT 글에서 규칙의 값을 꺼내 쓰는 연습이 되도록 라벨만 두지 않음."""
-    if app.get("or_cond"):  # 판 3.3 — 요건이 「또는」 으로 이어진 갈래: 이 갈래만 채워도 요건 충족
-        return (
-            f"{app['label']}. 규칙이 정한 기준의 한 갈래는 「{app['rule']}」인데 상황의 값은 {app['x_text']}이므로 이 갈래를 충족합니다"
-            "(요건이 「또는」으로 이어져 한 갈래만 충족해도 됩니다)."
-        )
     verb = "충족합니다" if app["fits"] else "충족하지 못합니다"
     return f"{app['label']}. 규칙이 정한 기준은 「{app['rule']}」인데 상황의 값은 {app['x_text']}이므로 이 기준을 {verb}."
 
@@ -1339,9 +1325,10 @@ def application_judgment_problem(question: str, app: Mapping[str, Any] | None) -
     return None
 
 
-# ───────────────────────────── 판 3.3 — 사건 고유 값·질문 답 종류·「또는」 갈래·식별형 응용·주제 이름 ─────────────────────────────
+# ───────────────────────────── 판 3.3 — 사건 고유 값·질문 답 종류·주제 이름 (판 3.4: 앞 둘은 알아보기만, 기록만) ─────
 #
-# 독립 감사 판 11(두 감사자, `work/p3-baseline/audit11`)이 낸 결함을 결정적으로 막는 순수 함수들.
+# 독립 감사 판 11(두 감사자, `work/p3-baseline/audit11`)이 낸 결함을 알아보는 순수 함수들. 판 3.4(D2-0469)에서 ①②는 **탈락·자리 막기에 쓰지 않고 기록에만** 쓰고
+# (`case_value_swap`·`answer_kind`), 판 3.3 의 「또는」 갈래·식별형 응용은 되돌려 지움.
 
 # ① 판례 요지를 옮긴 문장(바로 뒤에 사건 인용이 따름)과 판례 갈래의 문장은 값이 사건 고유 사실인 경우가 많다. 사건의 나이·금액·날짜를 바꿔도 법리가 그대로라
 #    바꾼 진술이 거짓이 아니다(감사 판 11 Q017: 「9세」→「10세」 인데 「어린이이므로 구호 필요」 법리는 그대로). 경계어가 있는 규범 값(「N년 이하」)만 거짓 바꿈을 허용
@@ -1393,273 +1380,6 @@ def answer_kind_problem(question: str, span: str, kind: str, form: str) -> str |
             f"정답 「{span}」 은 측정값의 이름인데 질문이 그 값(몇·얼마·횟수·시간·거리…)을 묻는 꼴이 아님 — "
             "질문이 묻는 것(행위·자세·절차)과 정답 종류가 어긋남"
         )
-    return None
-
-
-# ③ 「A 또는 B」 요건(Q002: 「19세 미만 또는 장애인 성폭력 피해자」 에서 이유가 한 갈래만 기준으로 내세움)
-_COND_MARK = re.compile(
-    r"(?:한|인|할|하는|되는|있는|없는|은|는)\s*(?:경우|때)(?:에는|에도|에서는|에|는)?(?![가-힣])"
-    r"|(?:이|하|라|되)면(?![가-힣])"
-)
-_OR_WORD = re.compile(r"또는|혹은|이거나|하거나|거나")
-
-
-def or_condition(sentence: str, s: int, e: int) -> bool:
-    """정답 구간 `[s, e)`(문장 안 좌표)이 「A 또는 B」 조건의 한 갈래인가 — 조건절(첫 「…경우·…때·…면」 앞)에 「또는·혹은·이거나·하거나」가 있거나, 구간 바로 앞뒤 열 글자 안에 있음.
-    그러면 상황이 이 갈래를 못 채워도 다른 갈래가 채울 수 있어 「아니오」 를 단정할 수 없으므로 응용은 「예」(이 갈래를 채우는 상황)만 만든다."""
-    m = _COND_MARK.search(sentence)
-    if m and s < m.start() and _OR_WORD.search(sentence[: m.start()]):
-        return True
-    return bool(
-        _OR_WORD.search(sentence[max(0, s - 10) : s]) or _OR_WORD.search(sentence[e : e + 10])
-    )
-
-
-# ④ 식별형 응용 — 「이 상황에서 ○○를 해야 하는 사람(주체)은」·「이 상황에 적용되는 조치는」. 정답은 규칙 문장에서 코드가 자른 구간(주체 또는 조건 뒤의 조치)이고,
-#    상황은 규칙의 조건을 채우는 사실만 담는다.
-_IDENT_ASK_SUBJECT = re.compile(
-    r"누구|누가|어느\s?(?:기관|사람|자|주체|부서)|어떤\s?(?:기관|사람|자|주체|부서)|주체"
-)
-_IDENT_ASK_DUTY = re.compile(
-    r"조치|무엇을\s?(?:하여야|해야|할)|어떤\s?(?:일|조치|의무)|무슨\s?(?:조치|일|의무)|의무는|해야\s?하는\s?일|하여야\s?하는\s?일"
-)
-_IDENT_BACKREF = re.compile(
-    r"이\s?상황|이러한\s?상황|위\s?상황|위와\s?같은\s?(?:상황|경우)|이\s?경우|이러한\s?경우|이때|그\s?상황"
-)
-_STEM_STOP = frozenset(
-    [
-        "경우",
-        "하는",
-        "있는",
-        "없는",
-        "이상",
-        "이하",
-        "다음",
-        "아니",
-        "하여",
-        "하고",
-        "하면",
-        "되는",
-        "대한",
-        "관한",
-        "따른",
-        "위하",
-        "위한",
-        "통하",
-        "의하",
-        "같은",
-        "이내",
-        "해당",
-    ]
-)
-
-
-#: 조건·조치에 앞 글을 가리키는 말(「이 사실」「이를」「다음 사항」「위 …」)이 있으면 문장째로는 풀리지 않음 — 정답 구간이 혼자 서지 못함
-_IDENT_DEIXIS = re.compile(
-    r"(?<![가-힣])(?:이|그|저)\s(?:사실|사항|내용|결과|경우|때|자|것|당사자)|(?<![가-힣])(?:이를|그를|이에|그에|이와|그와)\s|동법|다음\s?(?:사항|각|과\s?같)|(?<![가-힣])(?:위|상기|전항|해당)\s"
-)
-
-
-def _subject_text_ok(subj: str) -> bool:
-    """주체 구 하나가 주체 후보 조건(`extract_candidates` ② 와 같은 거름)을 지나나."""
-    subj = subj.rstrip()
-    return bool(
-        subj
-        and not _DEICTIC_HEAD.match(subj + " ")
-        and not re.search(r"\d", subj)
-        and subj.count(" ") <= 2
-        and not subj.endswith(_ADVERBIAL_END)
-        and subject_phrase_ok(subj) is None
-    )
-
-
-IDENT_DUTY_ANSWER_MAX = REVERSE_ANSWER_MAX_CHARS
-IDENT_DUTY_QUOTE_MAX = (
-    100  # 주체를 묻는 문항은 조치를 질문에 풀어 쓰므로 정답 구간 상한(60자)보다 길어도 됨
-)
-
-
-#: 의무·금지 표지 — 법령 밖 갈래(매뉴얼·교재)의 식별형 응용은 의무를 말하는 문장이거나, 기관·직위가 「…할 수 있다」 고 하는 문장만(현상 서술 「…할 수 있다」 는 규칙이 아님)
-_OBLIG = re.compile(
-    r"야\s?(?:한다|하|함)|하여서는|해서는|아니\s?(?:된다|한다)|의무|금지|하도록|(?:으|)로 한다"
-)
-_ACTOR_END = re.compile(r"(?:장|관|청|원|처|국|기관|단체|법원|위원회|업자|관서|위원)$")
-
-
-def ident_normative(sentence: str, subject: str) -> bool:
-    """법령 밖 갈래 문장이 식별형 응용의 근거가 되는 규범 문장인가 — 의무·금지 표지가 있거나, 주체가 기관·직위(…장·…관·…청·…기관)이고 「할 수 있다」."""
-    if _OBLIG.search(sentence):
-        return True
-    return bool(subject and _ACTOR_END.search(subject.strip()) and "할 수 있" in sentence)
-
-
-_TOPIC_MARK = re.compile(r"([가-힣]+)(은|는)(?=\s)")
-_VERB_STEM_END = re.compile(
-    r"(?:하|되|있|없|않|받|갖|가|오|보|주|드|내|쓰|먹|살|알|걸|들|놓|두|또|이|르)$"
-)
-
-
-def has_topic_in_cond(cond: str) -> bool:
-    """조건절 안에 다른 주제 표지(「임시회의는」)가 있나 — 동사 어미(「…하는·…되는·…있는」)·접속(「또는」·「혹은」)은 아님."""
-    for m in _TOPIC_MARK.finditer(cond):
-        w, p = m.group(1), m.group(2)
-        if (w + p) in ("또는", "혹은") or (p == "는" and _VERB_STEM_END.search(w)):
-            continue
-        return True
-    return False
-
-
-_IDENT_LEAD = re.compile(r"^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}[.)]|[가-하][.)])\s*")
-IDENT_COND_MAX = 100
-
-
-def ident_spec(sentence: str) -> dict[str, Any] | None:
-    """조건절이 있는 규범 문장을 주체·조건·조치로 나눔 — 문장 안 좌표 {subject:(s,e), cond:(s,e), duty:(s,e)}, 못 나누면 None.
-    세 꼴: (a) 「주체는 [조건 …한 경우(에는)·…때·…면] [조치 …하여야 한다]」, (b) 「[조건 …경우에는] 주체는 [조치 …]」(조건이 앞), (c) 「[조건 …경우에는] [조치 …]」(주체가 글에 없음 —
-    `subject` 는 None, 조치만 물을 수 있음). 항 번호(①·1.·가.)로 시작해도 됨.
-    조건절은 6~`IDENT_COND_MAX`자, 조치는 6자 이상 `IDENT_DUTY_QUOTE_MAX` 이하(조치가 정답인 문항은 `IDENT_DUTY_ANSWER_MAX` 이하만). 「다만」 문장·줄바꿈·풀리지 않은 지시어
-    (`_IDENT_DEIXIS`)·「다음 각 호」·서술어 없는 문장·조치에 조항 번호가 든 문장은 거절 — 정답을 코드가 자를 수 있어야 하므로. 조건절의 조항 번호(「제1항의 규정에 의하여」)는
-    허용(상황은 그 내용을 풀어 씀)."""
-    if "다만" in sentence or _LIST_REF.search(sentence) or not _SUBJ_PRED.search(sentence):
-        return None
-    lead = _IDENT_LEAD.match(sentence)
-    base = lead.end() if lead else 0
-    body = sentence[base:]
-    m = _SUBJECT.match(body)
-    if m and _subject_text_ok(m.group("subj")):  # (a) 주체가 앞
-        subj = (base, base + len(m.group("subj").rstrip()))
-        cs = base + m.end()
-        mc = _COND_MARK.search(sentence, cs)
-        if not mc:
-            return None
-        cond, ds = (cs, mc.end()), mc.end()
-    else:  # (b) 조건이 앞
-        mc = _COND_MARK.search(sentence, base)
-        if not mc or mc.start() - base < 6:
-            return None
-        off = mc.end()
-        while off < len(sentence) and sentence[off] in " ,，":
-            off += 1
-        m2 = _SUBJECT.match(sentence[off:])
-        if m2 and _subject_text_ok(m2.group("subj")):
-            subj = (off, off + len(m2.group("subj").rstrip()))
-            ds = off + m2.end()
-        else:  # (c) 주체가 글에 없는 조건 + 조치 — 조치(적용되는 조치)만 물을 수 있음
-            subj, ds = None, off
-        cond = (base, mc.end())
-    if not 6 <= cond[1] - cond[0] <= IDENT_COND_MAX or has_topic_in_cond(
-        sentence[cond[0] : cond[1]]
-    ):
-        return None  # 조건절 안에 다른 주제(「임시회의는 …」)가 있으면 겹문장 — 조건의 범위를 코드가 못 정함
-    tail = re.search(r"\.?\s*(?:\d{1,3}\))?[\"”’')\]]*\s*$", sentence)
-    de = tail.start() if tail else len(sentence.rstrip())
-    while ds < de and sentence[ds] in " ,，":
-        ds += 1
-    duty = sentence[ds:de]
-    ctext = sentence[cond[0] : cond[1]]
-    if (
-        "\n" in sentence[:de]
-        or _IDENT_DEIXIS.search(ctext + " " + duty)
-        or _ART_TOKEN.search(duty)
-        or not REVERSE_ANSWER_MIN_CHARS <= len(duty) <= IDENT_DUTY_QUOTE_MAX
-        or unresolved_deixis(ctext)
-        or unresolved_deixis(duty)
-    ):
-        return None
-    return {"subject": subj, "cond": cond, "duty": (ds, de)}
-
-
-def ident_slot_info(
-    sentence: str, stratum: str, seed: int, sid: str
-) -> tuple[dict[str, Any], tuple[int, int, str], tuple[int, int] | None] | None:
-    """식별형 응용이 설 수 있는 문장이면 (ident 정보, 정답 구간(문장 안 시작·끝·종류), 조치 문항이면 핵심어 주체 구간) — 아니면 None.
-    판례는 제외(법리의 사실 적용은 아직 안 만듦), 법령 밖 갈래는 의무·금지·기관의 「할 수 있다」 문장만. 주체 문항·조치 문항은 `sha256("idv:<시드>:<자리 id>")` 로 번갈아 정함."""
-    if stratum == "precedent":
-        return None
-    isp = ident_spec(sentence)
-    if isp is None:
-        return None
-    subj = sentence[isp["subject"][0] : isp["subject"][1]] if isp["subject"] else ""
-    if not (stratum in _LEGAL_STRATA or ident_normative(sentence, subj)):
-        return None
-    ask = "subject" if int(sha_hex(f"idv:{seed}:{sid}")[:8], 16) % 2 == 0 else "duty"
-    long_duty = isp["duty"][1] - isp["duty"][0] > IDENT_DUTY_ANSWER_MAX
-    if (
-        isp["subject"] is None
-    ):  # 주체가 글에 없음 — 조치만 물을 수 있고 조치는 정답 구간 상한 이하여야 함
-        if long_duty:
-            return None
-        ask = "duty"
-    elif ask == "duty" and long_duty:
-        ask = "subject"  # 조치가 정답 구간 상한보다 길면 주체를 묻는 쪽만
-    ident = {
-        "mode": "ident",
-        "ask": ask,
-        "subject": subj,
-        "cond": sentence[isp["cond"][0] : isp["cond"][1]],
-        "duty": sentence[isp["duty"][0] : isp["duty"][1]],
-    }
-    key = "duty" if ask == "duty" else "subject"
-    anchor = isp["subject"] if ask == "duty" and isp["subject"] else None
-    return ident, (isp[key][0], isp[key][1], key), anchor
-
-
-def _stems(cond: str) -> list[str]:
-    """조건절의 내용어 어간(낱말 앞 두 글자) — 상황이 조건을 채우는 사실을 말하는지 대 보는 재료. 조건 표지(「…한 경우에는」)는 걷음."""
-    core = _ART_TOKEN.sub(
-        " ", _COND_MARK.sub(" ", cond)
-    )  # 조항 번호(「제1항」)는 상황이 풀어 쓸 내용어가 아님
-    out: list[str] = []
-    for t in re.findall(r"[가-힣]{2,}", core):
-        st = t[:2]
-        if st not in _STEM_STOP and st not in out:
-            out.append(st)
-    return out
-
-
-def _cover(a: str, b: str) -> float:
-    """`a` 의 글자 2-그램 가운데 `b` 에 있는 몫."""
-    ab = _bigrams(a)
-    return len(ab & _bigrams(b)) / len(ab) if ab else 0.0
-
-
-def ident_situation_ok(situation: str, cond: str) -> bool:
-    """상황이 규칙의 조건절의 내용어 어간 절반 이상(올림, 최소 하나)을 말함 — 조건과 무관한 상황(규칙 회상)을 거름."""
-    stems = _stems(cond)
-    if not stems:
-        return True
-    flat = norm1(situation)
-    return sum(1 for st in stems if st in flat) >= max(1, math.ceil(len(stems) * 0.5))
-
-
-def ident_judgment_problem(question: str, ident: Mapping[str, Any] | None) -> str | None:
-    """식별형 응용 문항의 **적용 판단** 점검(`qg.application_ok`) — 이유 글 또는 None. ① 의문형으로 끝남 ② 묻는 말(주체 문항: 누구·어느 기관 / 조치 문항: 조치·무엇을 하여야…)이 있음
-    ③ 묻는 문장이 「이 상황에서·이때·이 경우」 로 상황을 가리킴(상황을 지우면 성립하지 않음) ④ 상황(묻는 문장 앞)이 있고 규칙의 조건절을 채우는 사실을 말함
-    ⑤ 조치 문항: 상황이 정답(조치)을 그대로 말하지 않음 / 주체 문항: 질문에 규칙의 조치가 들어 있어 누구를 묻는지 특정됨(정답 노출은 `qg.answer_not_in_question` 몫)."""
-    if not ident:
-        return "식별형 응용 정보가 없음"
-    q = unicodedata.normalize("NFC", question).strip()
-    parts = [x for x in _SENT_SPLIT.split(q) if x.strip()]
-    if len(parts) >= 2:
-        ask, sit = parts[-1], " ".join(parts[:-1])
-    else:
-        pieces = re.split(r"[,，]", q)
-        ask, sit = pieces[-1], ",".join(pieces[:-1])
-    if not _APP_ASK.search(q):
-        return "식별형 응용: 의문형으로 끝나지 않음 — 「이 상황에서 …는 누구입니까?」 꼴이어야 함"
-    kind = ident["ask"]
-    if not (_IDENT_ASK_SUBJECT if kind == "subject" else _IDENT_ASK_DUTY).search(ask):
-        return "식별형 응용: 식별 질문이 아님 — 주체를 묻는 문항은 「누구·어느 기관」, 조치를 묻는 문항은 「어떤 조치·무엇을 하여야」 로 물어야 함"
-    if not _IDENT_BACKREF.search(ask):
-        return "식별형 응용: 묻는 문장이 상황을 가리키지 않음 — 「이 상황에서」·「이때」 로 상황에 비추어 묻고, 상황을 지우면 성립하지 않아야 함"
-    if len(norm1(sit)) < 15:
-        return "식별형 응용: 상황이 없거나 너무 짧음 — 규칙의 조건을 채우는 사실을 두세 문장으로 먼저 쓰고 마지막에 묻는 문장"
-    if not ident_situation_ok(sit, ident["cond"]):
-        return f"식별형 응용: 상황이 규칙의 조건({ident['cond']!r})을 채우는 사실을 말하지 않음 — 조건에 든 사실을 상황에 풀어 쓰십시오"
-    if kind == "duty" and _cover(ident["duty"], sit) >= 0.6:
-        return "식별형 응용: 상황이 정답(조치)을 그대로 말함 — 조치는 상황에 쓰지 않고 묻는 문장으로만 물으십시오"
-    if kind == "subject" and _cover(ident["duty"], q) < 0.35:
-        return "식별형 응용: 질문에 규칙의 조치가 없어 누구를 묻는지 특정되지 않음 — 「이 상황에서 …(조치)를 하여야 하는 사람은」 꼴로 조치를 밝히십시오"
     return None
 
 
@@ -1803,12 +1523,13 @@ def extract_candidates(
     boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
     stratum: str = "",
     drops: dict[str, int] | None = None,
+    recorded: dict[str, int] | None = None,
 ) -> list[Cand]:
     """한 조각 글에서 답 후보를 결정적으로(문서 안 위치 순) 뽑음. 답 ≤ ANSWER_MAX_CHARS(목록만 LIST_ANSWER_MAX_CHARS).
 
     ① 수치·기간·금액(+단위), 뒤에 경계어가 붙으면 「수치 + 경계어」 짝 하나로만(경계어를 떼면 답이 부정확) ② 주체(「…은/는 … 한다」의 맨 앞 구)
     ③ 정의 용어(「…이란 … 말한다」) ④ 호 목록(조각 안에서 닫힐 때만) ⑤ 판례 결론 구절(판례 갈래만, 사건 당사자·절차를 말하는 문장은 제외).
-    `drops` 를 주면 거른 이유별 개수를 거기에 더함(측정용 — 반환값은 같음)."""
+    `drops` 를 주면 거른 이유별 개수를 거기에 더함(측정용 — 반환값은 같음). `recorded` 를 주면 **거르지 않고 기록만 하는** 규칙의 발동 수를 더함(판 3.4 — `generic_role_answer`)."""
     spans = sentence_spans(text)
     out: list[Cand] = []
     terms = {t for t in boundary_terms if t != "내지"}
@@ -1835,7 +1556,7 @@ def extract_candidates(
         why = sentence_low_value(st, stratum)
         if why:  # 판 2.6 — 사건 처리 결과·공문 번호·이용허락·그림표 이름 문장은 통째로
             skip_sent.add((s, e))
-            drop(f"sentence:{why}")
+            drop(why if why == "doc_number" else f"sentence:{why}")  # 판 3.4 — 문서 번호는 한 이유
             continue
         why = case_fact_reason(st, stratum, section_at(sections, s))
         if why:  # 판 2.8 — 개별 사건·사례·연구 참여자 사실 문장은 통째로(판례는 법리 구간·법리 문장만 남음)
@@ -1861,7 +1582,9 @@ def extract_candidates(
         why = low_value_reason(kind, text[s:e], text[sent[0] : sent[1]], stratum, text[e : e + 8])
         if why:
             drop(why)
-            return  # 판 2.5 — 배울 가치 낮은 정답(절차 날짜·익명 값·역할어·잘린 숫자)은 후보로 안 뽑음
+            return  # 판 2.5 — 배울 가치 낮은 정답(절차 날짜·역할어·잘린 숫자)은 후보로 안 뽑음
+        if recorded is not None and generic_role_recorded(kind, text[s:e], stratum):
+            recorded["generic_role_answer"] = recorded.get("generic_role_answer", 0) + 1
         out.append(Cand(kind, s, e, sent[0], sent[1]))
 
     # ① 수치 — numnorm-1 값(FC.values)과 같은 자리. 판 2.3: 끝의 공백·쉼표 걷기 + 값이 아닌 숫자(각주·인용 연도·사건번호·전화번호·부호 번호) 거르기
@@ -1884,7 +1607,7 @@ def extract_candidates(
                 continue
             nn = number_noise(text, vs, ve, cites)
             if nn:
-                drop(f"number:{nn}")
+                drop(nn if nn == "doc_number" else f"number:{nn}")
                 continue
             m = _BOUNDARY_AFTER.match(t[ve : ve + 4]) if terms else None
             if m and m.group(1) in terms:
@@ -1913,20 +1636,12 @@ def extract_candidates(
             add("subject", s, s + len(m.group("subj").rstrip()), (s, e))
         # ③ 정의 용어 — 따옴표 용어 또는 문장 맨 앞 용어(판 2.3: 앞에 절이 붙은 것·막연한 낱말 거절)
         dt = definition_term_span(sent_text)
-        if dt and (nm := name_phrase_problem(sent_text[dt[0] : dt[1]].strip())):
-            drop(
-                f"definition:{nm}"
-            )  # 판 3.3 — 온전한 명사구가 아닌 정의 용어(「대통령령으로 정하는 사람」)
-        elif dt:
+        if dt:  # 판 3.4 — 온전한 명사구가 아닌 정의 용어(「대통령령으로 정하는 사람」)는 `add` 의 `answer_phrase` 한 이유로 거름
             add("definition", s + dt[0], s + dt[1], (s, e))
-        # ⑤ 판례 결론
+        # ⑤ 판례 결론 — 당사자·원심·상고를 말하는 결론은 문장째 거르는 `case_fact` 가 먼저 걸러 옴(판 3.4: 옛 `conclusion:case_specific` 삭제)
         if stratum == "precedent":
             c = _CONCLUSION.search(sent_text)
-            if c and len(sent_text) >= 20 and _CASE_ACTOR.search(sent_text):
-                drop(
-                    "conclusion:case_specific"
-                )  # 판 2.6 — 당사자·원심·상고를 말하는 결론은 사건 처리 결과
-            elif c and len(sent_text) >= 20:
+            if c and len(sent_text) >= 20:
                 add("conclusion", s + c.start(), s + c.end(), (s, e))
     # ④ 호 목록 — 줄 단위. 도입 줄은 항 번호(①)로 시작해도 되고, 항목은 「1.」「가.」「-」 꼴(동그라미 번호는 항이라 항목이 아님)
     lines: list[tuple[int, int, str]] = []
@@ -1971,7 +1686,7 @@ def extract_candidates(
                         )
                     )
                     if why:
-                        drop(f"sentence:{why}")
+                        drop(why if why == "doc_number" else f"sentence:{why}")
                     else:
                         out.append(Cand("list", bs, be, lead_s, be))
             i = max(j, i + 1)
@@ -2641,9 +2356,13 @@ def assign_slots(
     참거짓이 첫 문항이면 정방향 질문) 가운데 그 사실에 맞는 것을 `sha256("comp:<seed>:<사실 id>:<꼴>")` 순으로. 모든 문항이 사실 id(`Slot.fact_id`)를 공유.
     반환 (자리 목록, 센 것{candidates, identical_covered, overlap_covered, eligible, ambiguous, facts, items})."""
     drops: dict[str, int] = {}
-    cands = extract_candidates(text, boundary_terms=boundary_terms, stratum=stratum, drops=drops)
+    recorded: dict[str, int] = {}
+    cands = extract_candidates(
+        text, boundary_terms=boundary_terms, stratum=stratum, drops=drops, recorded=recorded
+    )
     stats: dict[str, Any] = {
         "drops": drops,
+        "recorded": recorded,  # 판 3.4 — 거르지 않고 기록만 하는 규칙의 발동 수(후보 단계 `generic_role_answer`, 자리 단계 `case_value_swap`)
         "candidates": len(cands),
         "identical_covered": 0,
         "overlap_covered": 0,
@@ -2676,12 +2395,10 @@ def assign_slots(
     stats["ambiguous"] = len(amb)
 
     def eligible(c: Cand, form: str, sid: str, *, companion: bool = False) -> dict[str, Any] | None:
-        if (
-            c.kind not in FORM_KINDS[form]
-            and not (companion and form == "truefalse" and c.kind in TRUEFALSE_POOL_KINDS)
-            and not (companion and form == "application" and c.kind != "list")
+        if c.kind not in FORM_KINDS[form] and not (
+            companion and form == "truefalse" and c.kind in TRUEFALSE_POOL_KINDS
         ):
-            return None  # 판 3.3 — 식별형 응용은 사실(정답 구간)이 무엇이든 그 문장이 주체로 시작하는 규범 문장이면 동반 꼴이 될 수 있음
+            return None
         span = c.span(text)
         sent = text[c.sent_start : c.sent_end]
         if form == "truefalse":
@@ -2698,8 +2415,6 @@ def assign_slots(
                     if name_phrase_problem(v) is None and not name_swap_supported(text, c, v):
                         return {"alt": v}
                 return None
-            if case_value_swap_blocked(c.kind, text, c.sent_start, c.sent_end, stratum):
-                return None  # 판 3.3 — 판례 사건 고유 수치는 바꿔도 법리가 그대로 참일 수 있음(감사 판 11 Q017)
             alt = pick_alt(
                 span,
                 c.kind,
@@ -2711,7 +2426,12 @@ def assign_slots(
                 at=c.start - c.sent_start,
                 legal=stratum in _LEGAL_STRATA,
             )
-            return None if alt is None else {"alt": alt}
+            if alt is None:
+                return None
+            # 판 3.4 — 판례 사건 문장의 경계어 없는 수치를 바꾼 거짓은 막지 않고 기록만(판 3.3 의 `case_value_swap_blocked` 는 감사 표본 하나·일치 적중 0 — D2-0469)
+            if case_value_swap_blocked(c.kind, text, c.sent_start, c.sent_end, stratum):
+                return {"alt": alt, "recorded": "case_value_swap"}
+            return {"alt": alt}
         if form == "mcq4":
             d = distractors(c, text, doc_id, pool, key=f"opt:{seed}:{sid}")
             return None if d is None else {"distractors": d}
@@ -2722,51 +2442,18 @@ def assign_slots(
             if not rule_sentence_ok(sent):
                 return None
             # 판 3.2 — 응용은 상황 값과 규칙 값의 비교 판단뿐(주체의 할 일·정의 용어 응용은 규칙 회상이라 폐지). 상황 값·예/아니오 정답은 코드가 정함
-            if c.kind in ("number", "boundary_pair"):
-                spec = compare_spec(
-                    sent,
-                    c.start - c.sent_start,
-                    c.end - c.sent_start,
-                    legal=stratum in _LEGAL_STRATA,
-                )
-                app = pick_situation(spec, sent, f"app:{seed}:{sid}") if spec else None
-                if app is not None:
-                    return {"app": app}
-            # 판 3.3 — 식별형 응용: 조건절이 있는 규범 문장(주체·조건·조치)에서 정답(주체 또는 조치)을 코드가 자름
-            ii = ident_slot_info(sent, stratum, seed, sid)
-            if ii is None:
-                return None
-            ident, (a0, a1, key), anchor = ii
-            return {
-                "ident": ident,
-                "ident_span": (c.sent_start + a0, c.sent_start + a1, key),
-                "ident_anchor": (c.sent_start + anchor[0], c.sent_start + anchor[1], "subject")
-                if anchor
-                else None,
-            }
-        return {}
-
-    ident_sent: dict[tuple[int, int], bool] = {}
-
-    def ident_capable(c: Cand) -> bool:
-        k = (c.sent_start, c.sent_end)
-        if k not in ident_sent:
-            sn = text[c.sent_start : c.sent_end]
-            ident_sent[k] = (
-                "application" in forms
-                and rule_sentence_ok(sn)
-                and ident_slot_info(sn, stratum, seed, "") is not None
+            spec = compare_spec(
+                sent, c.start - c.sent_start, c.end - c.sent_start, legal=stratum in _LEGAL_STRATA
             )
-        return ident_sent[k]
+            app = pick_situation(spec, sent, f"app:{seed}:{sid}") if spec else None
+            return None if app is None else {"app": app}
+        return {}
 
     ranked = sorted(
         live,
         key=lambda x: (
             x[1],
             cand_penalty(text, x[0], stratum),
-            0
-            if ident_capable(x[0])
-            else 1,  # 판 3.3 — 식별형 응용이 설 수 있는 문장은 사실 고르기에서 먼저(응용 자리가 적음)
             sha_hex(f"cand:{seed}:{chunk_id}:{x[0].start}-{x[0].end}"),
             x[0].start,
         ),
@@ -2801,15 +2488,10 @@ def assign_slots(
                 )
                 if form == "truefalse":
                     slot.swap_to = info["alt"]
+                if info.get("recorded"):
+                    slot.extra["recorded"] = [info["recorded"]]
                 if "app" in info:
                     slot.extra["app"] = info["app"]
-                if "ident" in info:
-                    slot.extra["ident"] = info["ident"]
-                    slot.start, slot.end, slot.kind = info["ident_span"]
-                    slot.sent_start, slot.sent_end = c.sent_start, c.sent_end
-                    if info["ident_anchor"]:  # 조치가 정답 — 주체가 핵심어(질문에 밝힘)
-                        a0, a1, ak = info["ident_anchor"]
-                        slot.extra["anchor"] = {"start": a0, "end": a1, "kind": ak}
                 if form == "mcq4":
                     opts = [c.span(text), *info["distractors"]]
                     opts.sort(key=lambda v: (sha_hex(f"ord:{seed}:{sid}:{v}"), v))
@@ -2864,14 +2546,6 @@ def assign_slots(
                     extra["anchor"] = {"start": c.start, "end": c.end, "kind": c.kind}
                 if "app" in info:
                     extra["app"] = info["app"]
-                if "ident" in info:
-                    extra["ident"] = info["ident"]
-                    start, end, kind = info["ident_span"]
-                    if any((start, end) == cv for cv in covered):
-                        continue
-                    if info["ident_anchor"]:  # 조치가 정답 — 주체가 핵심어
-                        a0, a1, ak = info["ident_anchor"]
-                        extra["anchor"] = {"start": a0, "end": a1, "kind": ak}
                 tpl = int(sha_hex(f"tmpl:{seed}:{sid}")[:8], 16) % len(TEMPLATES_V1[f])
                 slot = Slot(
                     chunk_id,
@@ -2890,6 +2564,8 @@ def assign_slots(
                 )
                 if f == "truefalse":
                     slot.swap_to = info["alt"]
+                    if info.get("recorded"):
+                        slot.extra["recorded"] = [info["recorded"]]
                 if (c.start, c.end) in amb and f in ("span_question", "value_question"):
                     slot.extra["ambiguous_value"] = True
                 made.append(slot)
@@ -2900,6 +2576,9 @@ def assign_slots(
             companions += made
     chosen += companions
     stats["items"] = len(chosen)
+    for sl in chosen:
+        for tag in sl.extra.get("recorded") or ():
+            recorded[tag] = recorded.get(tag, 0) + 1
     for c, _ov in live:
         for form in forms:
             info = eligible(
@@ -3015,6 +2694,22 @@ def unresolved_deixis(text: str) -> str | None:
     if _ARTICLE_HEAD.match(t) and not _LAW_WORD.search(t):
         return "법령 이름 없이 조항으로 시작(" + _ARTICLE_HEAD.match(t).group(0).strip() + ")"  # type: ignore[union-attr]
     return None
+
+
+def unresolved_references(
+    text: str, phrases: Iterable[str] = CONTEXT_PHRASES_V1
+) -> list[tuple[str, str]]:
+    """질문·진술이 **글 밖을 가리키는 표현**을 쓰는지 한 번에 — 판 3.4 에서 두 호출(문맥 귀속 `has_context_phrase` + 풀리지 않은 지시어 `unresolved_deixis`)을 한 규칙으로 통합.
+    반환 = [("context", 「이 글에 따르면」류 표현), ("deixis", 「동법」·「이러한」류 표현)] 가운데 걸린 것(둘 다 걸리면 둘, 없으면 빈 목록). 걸린 검사 id 는 부르는 쪽이 정함(선언된 `qg.no_context_attribution`·
+    `qg.self_contained` 는 그대로 — 선언을 줄이는 것은 계약 몫)."""
+    out: list[tuple[str, str]] = []
+    cp = has_context_phrase(text, phrases)
+    if cp:
+        out.append(("context", cp))
+    dx = unresolved_deixis(text)
+    if dx:
+        out.append(("deixis", dx))
+    return out
 
 
 # ───────────────────────────── 법령 이름 없는 조항 번호(판 2.6) ─────────────────────────────
@@ -3266,10 +2961,19 @@ def _tail_for_ending(t: str) -> str:
         x = y
 
 
+#: 서지 패턴 가운데 조건·기한 문맥에서는 서지가 아닌 낱말(판 3.4, D2-0469) — 「지급결정일부터 14일」「심의회부 결정일로부터」의 `결정일`, 「미군이 발행하는」「발행하여」의 `발행`.
+#: 진짜 서지 질문(「결정일은 언제입니까」「발행 연도」「발행처」「발행한 출판사」)은 계속 걸림
+_META_CONDITIONAL = (
+    re.compile(r"결정\s?일(?:부터|로부터|까지|로부터는|이후|전에|후에|에는)"),
+    re.compile(r"발행(?:하는|하여|하고|하며|하면|되는|되어|하도록)"),
+)
+
+
 def metadata_question(q: str) -> str | None:
     for p in METADATA_PATTERNS_V1:
-        m = re.search(p, q)
-        if m:
+        for m in re.finditer(p, q):
+            if any(c.match(q, m.start()) for c in _META_CONDITIONAL):
+                continue
             return m.group(0)
     return None
 
@@ -3646,7 +3350,6 @@ def verify_item(
     swap: Mapping[str, str] | None = None,
     statement: str | None = None,
     reject_in_evidence: bool = True,
-    stratum: str = "",
 ) -> list[str]:
     """한 문항의 코드 몫 전부를 처음부터 다시 검증(`qg.span_recompute` — 생성 공통 §G1 `verify_item`)."""
     probs = verify_answer(text, start, end, span, sent_start, sent_end, sentence, kind=kind)
@@ -3665,12 +3368,6 @@ def verify_item(
                     probs.append("바꾼 값이 원래 값과 같음")
                 if kind in TRUEFALSE_POOL_KINDS and (nm := name_phrase_problem(swap["to"])):
                     probs.append(f"바꾼 이름 {swap['to']!r} 이 온전한 명사구가 아님({nm})")
-                if kind == "number" and case_value_swap_blocked(
-                    kind, text, sent_start, sent_end, stratum
-                ):
-                    probs.append(
-                        "판례 사건 문장의 수치를 바꾼 거짓 — 사건 고유 값은 바꿔도 법리가 그대로라 거짓이 아닐 수 있음"
-                    )
                 if kind in TRUEFALSE_POOL_KINDS:
                     # 판 3.2 — 주체·정의 용어를 바꾼 거짓 진술의 이름은 **이 조각 안**의 낱말이어야 함(이웃 조각의 이름이면 이 맥락에서 성립 불가 — 감사 판 9 Q024)
                     if not answer_in_question(swap["to"], text):

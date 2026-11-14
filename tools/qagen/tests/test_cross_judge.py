@@ -311,7 +311,7 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
         "자연스러운 한국어",
     ):
         assert phrase in body, phrase
-    assert U.PROMPT_JUDGE_ID == "qj-6" and "checklist" in U.prompt_template("qj-6")
+    assert U.PROMPT_JUDGE_ID == "qj-7" and "checklist" in U.prompt_template("qj-7")
     src = "경찰관은 필요한 때에는 동행을 요구할 수 있다. 이 경우 6시간을 초과할 수 없다."
     full = [{"item": i, "ok": True} for i in U.QJ_CHECKLIST_V4]
     ok = {
@@ -430,23 +430,21 @@ def test_format_problem_catches_footnotes_blanks_dangling_ends_and_bare_question
     assert K.format_problem("경찰관은 신고를 하여야 한다.", truefalse=True) is None
 
 
-def test_low_value_reason_blocks_procedural_dates_anonymized_values_role_words_and_partial_dates():
+def test_low_value_reason_blocks_procedural_dates_role_words_and_partial_dates():
     r = K.low_value_reason
     assert r("number", "2018. 4. 19", "변론종결일은 2018. 4. 19이다.", "precedent") == "case_date"
+    # 판 3.4 — 익명 표지 날짜(옛 anonymized_case_value)는 0발동이라 삭제: 같은 문장은 문장째 거르는 case_fact 가 먼저 막음
+    anon = "근로자 대표 박○○는 2014. 07. 24 근무를 시작하였다."
+    assert K.case_fact_reason(anon, "manual") == "case_party"  # 이 문장을 막는 것은 case_fact 한 곳
     assert (
-        r("number", "2014. 07. 24", "근로자 대표 박○○는 2014. 07. 24 근무를 시작하였다.", "manual")
-        == "anonymized_case_value"
-    )
-    assert (
-        r("number", "2022. 4. 28", "이 논문의 심사일자는 2022. 4. 28이다.", "kci")
-        == "procedural_date"
-    )
+        r("number", "2022. 4. 28", "이 논문의 심사일자는 2022. 4. 28이다.", "kci") == "case_date"
+    )  # 판 3.4 — 절차 날짜(옛 procedural_date)는 case_date 한 이유
     assert r("subject", "피의자", "피의자는 거짓말하였다.", "precedent") == "role_or_deictic_answer"
     assert r("subject", "본법", "본법은 시행한다.", "law") == "role_or_deictic_answer"
-    assert r("number", "2015", "甲은 2015. 7.경까지 접대를 하였다.", "manual", ". 7.경까지") in (
-        "partial_date",
-        "anonymized_case_value",
-    )
+    assert (
+        r("number", "2015", "甲은 2015. 7.경까지 접대를 하였다.", "manual", ". 7.경까지")
+        == "event_date"
+    )  # 판 3.4 — 날짜의 일부(옛 partial_date)는 event_date 한 이유
     # 음성 대조 — 지식인 값은 막지 않음(기간·금액·개수·경찰 매뉴얼 날짜 없는 값)
     assert r("number", "3년", "징역 3년을 선고한다.", "precedent") is None
     assert r("number", "7개", "○○○○투자그룹은 형식상 7개의 법인으로 구분된다.", "manual") is None, (

@@ -795,6 +795,10 @@ def _run_generate(
     m["qagen.forms_per_fact"] = _forms_per_fact(units, outcomes, unit_by_id)
     m["qagen.form_mix"] = _form_mix(outcomes, unit_by_id)
     m["qagen.ambiguous_recorded"] = _ambiguous_recorded(outcomes, unit_by_id)
+    m["qagen.rules_recorded"] = FM.rules_recorded(
+        (pl.stats.get("recorded") or {} for pl in plans.values()),
+        (o.extra.get("recorded") or () for o in outcomes),
+    )
     ranks = [o.extra["bm25"]["rank"] for o in outcomes if (o.extra.get("bm25") or {}).get("rank")]
     missing = sum(
         1 for o in outcomes if o.extra.get("bm25") is not None and not o.extra["bm25"].get("rank")

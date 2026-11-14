@@ -43,7 +43,7 @@
  meta: {source, source_doc_id, unit_key, group_id: "doc:<doc_id>", split: "train", rule_version: "qagen-1",
         qa: {question, answer},                                   # mix 의 차단목록 대조 재료(derive 와 같은 칸)
         gen: {unit_id, chunk_sha256, form, slot_rule, fact_id, bundle{index, size}, use, attempt, answer: {span, start, end, sentence, sentence_start, sentence_end},
-              options?: [{text, key}], truth?: bool, swap?: {from, to}, anchor?: {start, end, kind}, ambiguous_value?: true, application?: {n, n_text, unit, op, word, rule, x, x_text, fits, label, or_cond?} | {mode: "ident", ask: "subject"|"duty", subject, cond, duty}  # 판 3.2 — 응용(값 비교) · 판 3.3 — 「또는」 갈래 표지 · 식별형
+              options?: [{text, key}], truth?: bool, swap?: {from, to}, anchor?: {start, end, kind}, ambiguous_value?: true, application?: {n, n_text, unit, op, word, rule, x, x_text, fits, label}, recorded?: [<기록만 규칙 이름>]  # 판 3.2 — 응용(값 비교) · 판 3.4 — 탈락시키지 않고 기록만 한 규칙(case_value_swap·answer_kind·topic_name_missing, 없으면 칸 없음). 판 3.3 의 「또는」 갈래 표지·식별형 응용 모양은 판 3.4 에서 되돌림
               generator{name, family, repo, revision, revision_verified, served_model}, engine{…}, harness{…}, skills[], tools[],
               prompt{id, sha256}, sampling, checks{<검사 id>: pass|skip},
               roundtrip{answer, match}, judge{verdict, reasons[], quotes_ok, calls, ambiguous}, bm25{rank, k}, cleanup[], flags[], eval_refs[]}}}
@@ -268,6 +268,8 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 
 ## 판 3.3 회차 메모(2026-11-13 — 감사 판 11 결함 여섯 가지·식별형 응용·주제 이름, tool-builder)
 
+> **판 3.4(D2-0469)에서 이 절의 ②(사건 수치 거짓 바꿈 금지)·③(질문-답 종류)는 「기록만」으로, ④(「또는」 갈래)·⑥(식별형 응용)은 되돌림으로, ⑤ 의 주제 이름 탈락은 기록만으로 바뀜 — 아래 「판 3.4 회차 메모」가 현재 동작.** ①(거짓 이름 명사구)·⑤ 의 법령 이름 키 고침·주제 이름 재료·별표 안내는 그대로.
+
 설계 배경은 독립 감사 판 11(`work/p3-baseline/audit11`, 두 감사자, 판 3.2 파일럿 통과 326/607 에서 40개) — 엄격 결함 일치 Q021(문장 머리 조각 「우선 헌법상의 한계」 가 거짓 이름으로 끼어 비문), 한쪽만 Q031·Q017·Q002, 두 감사자 일치 key_not_named 13개. 변경(qagen 전용 — 공용 `gencore.py`·`factcheck.py` 는 손대지 않음, 두 도구 사본 바이트 같음 유지): `qakit` `qk-9` · 프롬프트 `qg-6`·`qx-6`·`qj-6` · skill 판 올림(`qg-base` 7·`qg-form-application` 4·`qg-src-manual` 4·`qg-src-textbook` 3·`qg-src-kci` 4·`qg-src-law` 4·`qg-src-admrule` 3·`qg-src-precedent` 6 / `qj-base` 10·`qj-form-application` 3·`qj-form-truefalse` 8·`qj-src-manual` 6·`qj-src-textbook` 5·`qj-src-kci` 6·`qj-src-law` 4·`qj-src-precedent` 6). 검사 id·`tool.toml`·`[parameters]`·`[measures]` 는 그대로(새 검사는 기존 검사 id 안의 새 이유 글).
 
 1. **거짓 이름은 온전한 명사구만(Q021)** — `qakit.name_phrase_problem`: 첫 낱말이 접속·시간·방법 부사(「우선·이제·이처럼·이상과 같이·반면에·아직까지·통상」 …)이거나 부사형 첫 낱말(세 글자 이상 「…에」·「…히」)이거나 낱말이 부사어 조사(…에서·…으로·…부터·…까지·…처럼·…같이·…에게·…마다)로 끝나면 명사구가 아님. 주체 후보(`subject_phrase_ok` 가 끝에서 부름)·정의 용어 후보(이유 `definition:<이유>` 로 `qagen.candidate_drops` 에 셈)·참거짓의 바꿔 넣는 이름 후보(`eligible`)·`verify_item`(→ C1 `qg.span_in_source`, postcheck `qg.span_recompute`)이 같은 규칙. 「배치 후 훈련」 같은 정상 명사구는 통과(감사 판 5 의 정상 정답 — 처음 넣었던 「후·때 낱말」 규칙은 이 정상 정답을 떨어뜨려 뺌).
@@ -278,3 +280,34 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 6. **식별형 응용** — 정답이 코드가 규칙 문장에서 자른 **주체 또는 조치**: `qakit.ident_spec`(조건절이 있는 규범 문장을 (a) 「주체는 [조건] [조치]」·(b) 「[조건] 주체는 [조치]」·(c) 「[조건] [조치]」(주체 없음 — 조치만)로 나눔. 조건절 6~100자·조치 6자 이상 100자 이하, 조치가 정답이면 60자 이하. 「다만」·「다음 각 호」·지시어(「이 사실」「이를」「위」)·조치 안 조항 번호·조건절 안 다른 주제(「임시회의는」)·서술어 없는 문장은 거절) · `ident_slot_info`(판례 제외, 법령 밖 갈래는 의무·금지 표지가 있거나 기관·직위 주체의 「할 수 있다」 만, 주체 문항·조치 문항은 `sha256("idv:<시드>:<자리 id>")` 로 번갈아). 동반 꼴 `application` 이 사실(정답 구간)의 종류와 상관없이 그 문장이 식별형이 될 수 있으면 서고(숫자 값 응용이 먼저), 식별형이 서는 문장은 사실 고르기에서 먼저(순위 보너스). 답 구간 = 주체 또는 조치 구간(조치가 정답이면 주체가 `anchor` 로 질문에 밝혀져야 함), 레코드 `gen.application = {mode:"ident", ask, subject, cond, duty}`, 정답 글 = 「<구간>. 규칙: 「<규칙 문장>」」. C1 `qg.application_ok` 에 `qakit.ident_judgment_problem`(의문형 · 묻는 말(주체: 누구·어느 기관 / 조치: 조치·무엇을 하여야) · 묻는 문장이 「이 상황에서」·「이때」 로 상황을 가리킴(상황을 지우면 성립하지 않음) · 상황이 조건절의 내용어 어간 절반 이상을 말함 · 조치 문항은 상황이 조치를 그대로 말하지 않음 · 주체 문항은 질문에 규칙의 조치가 있음)과 기존 `qg.answer_not_in_question`(정답 노출)·`qg.fact_preserve`(규칙에 없는 수치 금지). 왕복 답은 상황이 아니라 규칙 문장의 주체·조치 구절(`qx-6`), 판정 후보에 조건절·조치·정답 종류 줄과 확인 항목(조건 충족 사실만·정답 노출 없음·상황을 지우면 정답 불가·도출). postcheck 는 `gen.application` 의 정보와 정답 구간이 다시 배정한 것·규칙 문장에서 자른 구간과 같은지 대조.
 - **같은 입력·시드라도 문항 자리가 달라짐**(`qakit` 판이 열쇠에 있음). 파일럿 조각 370(500자 이상)·시드 0·조각당 3·사실당 2꼴 기준 꼴별 자리 수(옛 `qk-8` → 새 `qk-9`): 합계 723 → 699 · 참거짓 312 → 294 · 구절 94 → 87 · 값 234 → 233 · 역방향 44 → 39 · 객관식 8 → 7 · **응용 31 → 39**(숫자 값 응용 31 → 33(그중 「또는」 갈래 4) + **식별형 6**(주체 4·조치 2) — 규칙 문장(436) 가운데 조건 표지가 있는 규범 문장은 64, 코드가 주체·조건·조치로 나눠지는 것은 17 안팎이라 자리 수 자체가 자료에 묶임). 응용이 늘어도 목표 수에는 모자라면 다음 판 후보: 조건절 없는 주체 규칙(「…은 …을 통보하여야 한다」)에 쓸 상황 재료를 코드가 정하는 방법·판례 「법리 → 사실 적용」 응용(D2-0464 ② 의 남은 부분 — 사람 결정 필요).
 - 설정 배선 필요 없음(config 키 추가 없음). **옛 코드 사고 한 줄**: 법령 이름 키 오독은 `rephrase` 의 `units.py`(약칭 표 `law_full_name`)에도 같은 `법령명한글` 키로 있음 — 이 회차 범위 밖이라 고치지 않고 보고.
+
+## 판 3.4 회차 메모(2026-11-14 — 규칙 정리 D2-0468 ⑤·D2-0469, tool-builder)
+
+설계 근거는 정리안 `docs/research/2026-11-14_qagen-rule-consolidation.md`(규칙 59줄 전수 + 개발 묶음·파일럿 장부 측정)와 장부 D2-0468·D2-0469. 코드는 qagen 전용 파일(`qakit.py`·`units.py`·`checks.py`·`feedback.py`·`fakeqa.py`·`factmeasure.py`·`cli.py`·skill·프롬프트)만 고침 — **공용 `gencore.py`·`factcheck.py` 는 손대지 않음**(rephrase 와 바이트 같음 유지). `qakit` `qk-10` · 프롬프트 `qg-7`·`qx-7`·`qj-7` · skill 판(`qg-form-application` 5·`qj-form-application` 4·`qj-base` 11·`qj-form-truefalse` 9·`qg-src-{precedent 7, kci 5, manual 5, textbook 4}`·`qj-src-precedent` 7).
+
+1. **되돌림(판 3.3 응용 변경)** — 식별형 응용(`ident_*`·`assign_slots` 식별형 가지·`ident_judgment_problem`·`SlotUnit.ident`·`checks.post_items` 식별형 재계산·`fakeqa` 식별형 응답·피드백 문구)과 「또는」 갈래(`or_condition`·`compare_spec` 의 `or_cond`·`pick_situation`·`application_explanation`·`_APPLICATION_OR_NOTE`)를 지우고 `FORM_KINDS["application"]` 을 `("number", "boundary_pair")` 로, 사실 고르기 정렬의 식별형 가산을 지움 → **판 3.2 의 값 비교 응용(예/아니오)과 같은 동작**. 프롬프트·응용 skill 은 판 3.2 문안(`git show 51cf1f9`)에 판 번호만 올림. 시험 지문 `PREC_TEXT` 도 판 3.2 것으로 되돌림.
+2. **남김** — 법령명 키 고침(`법령명_한글`·`법령명약칭`)·주제 이름 재료(`attach_topics`·`topic_keywords`)·별표 안내·거짓 이름 명사구(`name_phrase_problem`).
+3. **주제 이름 고침** — (a) `units.topic_names` 가 **조항 제목(「제N조 …」)·숫자로 시작하는 머리글·정답 구절과 겹치는 이름**을 뺌(`topic_name_usable`, 조항 제목이 유일한 이름이면 안내 없음) (b) `qg.fact_preserve` 비교 전에 질문 속 **법령 이름·별표 표지·별표 제목·주제 이름을 가림**(`units.mask_names` — 이름 그대로만 가리고 이름 밖의 숫자·부정·경계어는 그대로 비교, 공용 `factcheck` 변경 없음) (c) 주제 이름 없는 질문은 **탈락이 아니라 기록만**(`units.topic_name_note` → `info.recorded`). 법령 이름·조문 번호·핵심어 요구(`key_named_check`)는 그대로 탈락.
+4. **기록만**(탈락·자리 막기 없음, 발동은 `qagen.rules_recorded` measure 와 채택 문항의 `meta.gen.recorded` 에 남음) — `case_value_swap`(판례 사건 문장의 경계어 없는 수치를 바꾼 거짓 — `eligible` 이 막지 않고 자리에 `extra.recorded`, `verify_item` 의 `stratum` 인자·검증 삭제) · `answer_kind`(질문-답 종류 어긋남) · `generic_role_answer`(법령 밖 갈래의 일반 역할어 정답 후보 — 후보에 남기고 `extract_candidates(recorded=)` 에 셈, 법령 갈래의 순위 벌점은 그대로) · `topic_name_missing` · (`bm25_retrieve` 는 문턱 null 로 이미 순위만 기록 — 변경 없음).
+5. **삭제** — 0발동 둘: 익명·사건 금액 3종(`anonymized_case_value`·`anonymized_subject`·`case_amount`)·`conclusion:case_specific`(둘 다 문장째 거르는 `case_fact` 가 먼저 걸러 옴). **삭제 전후 자리 집합 동일을 확인**(파일럿 조각 370 705 자리 = 705, 둘째 묶음 607 = 607 — 삭제한 규칙을 되살려도 발동 0).
+6. **통합 8**(동작 같음) — ① 문서 번호: 문장 단위·값 단위 거름을 한 이유 `doc_number` ② 사건 사실 12 → 4 묶음(`case_party`·`case_reference`·`case_event`·`not_a_statement`) ③ 숫자 11 → 4(`citation`·`code`·`conditional_word`·`number_list`, `amendment_marker` 는 삭제) ④ 날짜 6 → 4(`procedural_date`→`case_date`, `partial_date`→`event_date`) ⑤ 조각 이름 4종 → `answer_phrase_problem` 한 함수·이유 `answer_phrase:<…>` ⑥ 문맥 귀속 + 풀리지 않은 지시어 → `unresolved_references` 한 호출 ⑦ 언어·형식(`qg.language_purity`)은 이름만 둘로 나눠 문서화(코드는 이미 둘) ⑧ 판정 `application_judgment` 는 C1 적용 판단과 한 기준으로 문서화·식별형 문안 삭제. **선언된 검사 id(`qg.no_context_attribution`·`qg.language_purity` 등)는 그대로** — 선언을 줄이는 것은 계약 몫(보고).
+7. **서지 질문 오탐** — `metadata_question` 이 조건·기한 문맥의 `결정일`(`…결정일부터·로부터·까지`)·`발행`(`…발행하는·하여·하면·되는`)은 서지가 아니라 봄(`_META_CONDITIONAL`). 진짜 서지(`결정일은 언제`·`발행 연도`·`발행처`·`발행한 출판사`)는 계속 걸림. 계약 상수 `METADATA_PATTERNS_V1` 자체는 그대로.
+8. **선언**: `tool.toml` measure `qagen.rules_recorded`(`{candidate{generic_role_answer}, slot{case_value_swap}, c1{answer_kind, topic_name_missing}, slots_seen}` — 코드가 돈 단계의 0 은 사실)를 더하고 `toolspec --sync-copies` 로 `meaning.py` 를 다시 만듦. 위 measure 와 `gen.recorded` 는 계약 절 「measures」 줄에 아직 안 적힘 → 계약 설계자 확인.
+
+**규칙 수**(정리안 표 기준 59줄): 되돌림 3(#28·#29·#46) · 삭제 2(#13·#19) · 탈락 → 기록만 5(#16·#24·#34·#39 주제 이름·#47 은 이미) → **탈락시키는 규칙 줄 59 → 49**, 통합 8 은 이유 이름으로 환산해 파일럿 조각 370 의 후보 거름 이유 이름 **50 → 35**(둘째 묶음 47 → 32), 이유별 합 1,505 → 1,502(−3 = 일반 역할어 후보 3 이 남음).
+
+**오프라인 재생**(원격 호출 없음. 개발 묶음은 두 감사자 라벨 180문항 — audit4(audit6 새 기준)·9·11·13, audit5 는 다르게쓰기 표본이라 제외. **개발 묶음 18 결함은 고치는 데 이미 쓴 표본이라 낙관적이고 결함 수가 적어 표본 오차가 큼**):
+
+| 지표 | 판 3.2 코드 | 판 3.3 코드 | 판 3.4 코드 |
+|---|---|---|---|
+| 파일럿 저장 기록 재생 첫 C1 통과 | 482/607 = 79.4% | 413/583 = 70.8% | 443/556 = 79.7% (계획에서 사라진 27 자리 제외 — 같은 556 자리에 판 3.3 코드는 72.5%) |
+| 파일럿 조각 370 자리 수(합 / 참거짓 / 구절 / 값 / 역방향 / 객관식 / 응용) | 723 / 312 / 94 / 234 / 44 / 8 / 31 | 699 / 294 / 87 / 233 / 39 / 7 / 39 | 705 / 304 / 87 / 233 / 41 / 9 / 31 |
+| 둘째 조각 묶음(`ebfd899c477d` 370조각) 자리 수 | 600 | 599 | 607 |
+| 개발: 결함 18 중 막음 | 12 | 14 | 13(`key_named` 주제 이름 기록만으로 a9Q024 를 잃음 — 정리안 §2-4 의 「빼도 14 → 13」과 같음) |
+| 개발: 갈림 10 중 막음 | 2 | 5 | 2 |
+| 개발: 정상 152 중 막음(그중 C1 발동) | 44(23) | 73(56) | 45(25) |
+
+판 3.4 의 첫 C1 탈락 칸(같은 556 자리, 옛 → 새): `fact_preserve` 70 → 36 · `key_named` 10 → 1 · `no_metadata_question` 10 → 6 · `answer_not_in_question` 22 → 21 · 나머지 같음. 새로 걸리는 정상 0(통과 → 탈락 없음), 탈락 → 통과 40(`fact_preserve` 29·`key_named` 6·서지 4·종류 1). `self_contained` 34 는 줄지 않음 — 조항 제목 안내를 뺐어도 모델이 매뉴얼 본문의 조항 제목을 그대로 옮겨 쓰는 것은 막지 못함(보고). 판정(`qj-*`) 효과는 모델 호출이 필요해 미측정.
+
+**시험**: `tests/test_v34_cleanup.py`(되돌림·주제 이름 고침·이름 가림·기록됨·삭제·통합·서지 패턴·종단·감사 판 11 재생, 시험마다 음성 대조) · `test_v33_fixes.py`(남은 3.3 시험만) · 옛 시험의 판 번호·skill 판·거름 이유 이름 핀 갱신. `test_v33_fixes.py` 55 → 28(식별형·「또는」·기록만으로 바뀐 27건 지움·`test_v34_cleanup.py` 47건 신규), 전체 439 → 459.
+

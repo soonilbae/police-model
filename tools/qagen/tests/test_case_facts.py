@@ -76,7 +76,9 @@ def test_precedent_candidates_only_from_legal_principle_sentences():
     d = drops_of(PREC5, "precedent")
     assert d.get("sentence:case_fact:case_party", 0) >= 1  # 소외 1
     assert d.get("sentence:case_fact:case_reference", 0) >= 1  # 이 사건
-    assert d.get("sentence:case_fact:event_date", 0) >= 1  # 2019년 5월부터 …
+    assert (
+        d.get("sentence:case_fact:case_event", 0) >= 1
+    )  # 2019년 5월부터 …(판 3.4: 사건 사실 거름 이유는 네 묶음)
 
 
 def test_precedent_principle_filter_negative_control(monkeypatch):
@@ -95,33 +97,33 @@ def test_precedent_principle_filter_negative_control(monkeypatch):
             "피고인은 피해자를 기망하여 합계 98,625,000원을 송금 받았다.",
             "precedent",
             "reason",
-            "case_narrative",
+            "case_party",
         ),
         (
             "임차인은 2019년 5월부터 6개월 동안 차임을 연체하였다.",
             "precedent",
             "reason",
-            "event_date",
+            "case_event",
         ),
         (
             "증거에 의하면 임차인이 차임을 연체한 사실이 인정된다.",
             "precedent",
             "reason",
-            "fact_finding",
+            "case_reference",
         ),
         (
             "고용노동부장관은 수급권을 인정할 수 없다고 주장한다.",
             "precedent",
             "reason",
-            "fact_finding",
+            "case_reference",
         ),
-        ("피고인이 당시 현장에 있었다.", "precedent", "reason", "case_narrative"),
-        ("원고는 임대차계약을 체결하였다.", "precedent", "fact", "fact_section"),
+        ("피고인이 당시 현장에 있었다.", "precedent", "reason", "case_party"),
+        ("원고는 임대차계약을 체결하였다.", "precedent", "fact", "case_reference"),
         (
             "술에 취한 무상동승자에게 10%의 과실상계를 인정한 사례",
             "precedent",
             "principle",
-            "case_disposition",
+            "case_reference",
         ),
         ("통상 근무일수·시간: 1주당 5일", "precedent", "reason", "not_a_statement"),
         # 판례 밖 갈래
@@ -133,12 +135,12 @@ def test_precedent_principle_filter_negative_control(monkeypatch):
         ),
         ("이재○는 우미○를 만나 감금하였다.", "manual", None, "case_party"),
         ("피고인이 자동차를 후진하여 운전하다가 갑을 역과하였다.", "textbook", None, "case_party"),
-        ("연구참여자 A 는 면담에서 불안을 호소하였다.", "kci", None, "research_participant"),
+        ("연구참여자 A 는 면담에서 불안을 호소하였다.", "kci", None, "case_party"),
         (
             "사고 후 피해자가 병원에 가지 않겠다고 하여 이송하지 못하였다.",
             "manual",
             None,
-            "case_narrative",
+            "case_party",
         ),
     ],
 )
@@ -258,7 +260,7 @@ def test_enumerated_and_bibliographic_values():
     assert K.sentence_low_value("경찰관은 신고를 접수하면 즉시 출동한다.", "kci") is None
     t = "< ’21년 주요성과 >"
     i = t.index("21")
-    assert K.number_noise(t, i, i + 3) == "short_year_fragment"
+    assert K.number_noise(t, i, i + 3) == "code"  # 판 3.4: 줄임 연도·각주·전화번호는 한 이유
     t2 = "경찰청 경비과 - 2047(’19.3.22.) 개선대책"
     j = t2.index("2047")
     assert K.number_noise(t2, j, j + 4) == "doc_number"
@@ -300,7 +302,7 @@ def test_answer_fragment_keeps_whole_phrases(span, kind):
 def test_fragment_subject_is_not_extracted_and_negative_control(monkeypatch):
     t = "신뢰관계자라 함은 피해자의 배우자, 직계친족, 가족, 동거인을 포함하여 피해자의 안정에 도움을 줄 수 있는 사람을 말한다.\n"
     assert "신뢰관계자라 함" not in cands(t, "textbook")
-    assert drops_of(t, "textbook").get("fragment_answer:tail", 0) >= 1
+    assert drops_of(t, "textbook").get("answer_phrase:tail", 0) >= 1  # 판 3.4: 조각 이름 한 이유
     monkeypatch.setattr(K, "answer_fragment", lambda *a, **k: None)
     assert "신뢰관계자라 함" in cands(t, "textbook"), "거름을 끄면 조각 정답이 돌아옴"
 
@@ -574,7 +576,7 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     from pmodel_qagen import gencore as G
     from pmodel_qagen import units as U
 
-    assert K.QAKIT_VERSION == "qk-9"
+    assert K.QAKIT_VERSION == "qk-10"
     judge = G.load_skill(U.SKILLS_DIR, "qj-base")
     assert judge.version >= 8
     for k in (
@@ -587,14 +589,14 @@ def test_qakit_version_and_skill_pins_for_case_facts():
     ):
         assert k in judge.body, k
     for name, v in (
-        ("qj-src-precedent", 6),
+        ("qj-src-precedent", 7),
         ("qj-src-kci", 6),
         ("qj-src-manual", 6),
         ("qj-src-textbook", 5),
-        ("qj-form-truefalse", 8),
+        ("qj-form-truefalse", 9),
         ("qj-form-value-question", 5),
         ("qj-form-span-question", 4),
-        ("qg-src-precedent", 6),
+        ("qg-src-precedent", 7),
         ("qg-base", 7),
     ):
         assert G.load_skill(U.SKILLS_DIR, name).version == v, name

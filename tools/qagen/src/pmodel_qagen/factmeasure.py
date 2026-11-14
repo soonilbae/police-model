@@ -81,3 +81,32 @@ def ambiguous_recorded(
         "accepted": len(rows),
         "judge_unknown": sum(1 for j, _ in rows if j is None),
     }
+
+
+#: 판 3.4 — 거르지 않고 기록만 하는 규칙의 이름(단계별). 이 이름들은 코드가 돌았으면 0 도 사실이라 0 으로 채움(돌지 않은 단계는 없음)
+RECORDED_CANDIDATE = ("generic_role_answer",)
+RECORDED_SLOT = ("case_value_swap",)
+RECORDED_C1 = ("answer_kind", "topic_name_missing")
+
+
+def rules_recorded(
+    plan_recorded: Iterable[Mapping[str, int]], outcome_tags: Iterable[Iterable[str]]
+) -> dict[str, Any]:
+    """탈락시키지 않고 기록만 하는 규칙의 발동 수(D2-0469) — `candidate` = 후보 추출 단계에서 걸린 후보 수(일반 역할어 정답), `slot` = 배정된 자리 수(판례 사건 문장 수치를 바꾼 거짓),
+    `c1` = 마지막 시도 글이 걸린 문항 자리 수(질문-답 종류 어긋남·주제 이름 없음). `plan_recorded` = 조각마다의 계획 기록, `outcome_tags` = 문항 자리마다의 기록 이름들."""
+    cand = dict.fromkeys(RECORDED_CANDIDATE, 0)
+    slot = dict.fromkeys(RECORDED_SLOT, 0)
+    c1 = dict.fromkeys(RECORDED_C1, 0)
+    for r in plan_recorded:
+        for k, v in r.items():
+            if k in slot:
+                slot[k] += v
+            else:
+                cand[k] = cand.get(k, 0) + v
+    n = 0
+    for tags in outcome_tags:
+        n += 1
+        for t in tags:
+            if t not in slot:
+                c1[t] = c1.get(t, 0) + 1
+    return {"candidate": cand, "slot": slot, "c1": c1, "slots_seen": n}

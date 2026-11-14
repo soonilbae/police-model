@@ -130,7 +130,8 @@ def test_conclusion_candidates_keep_legal_holding_but_drop_case_specific_results
     assert (
         d.get("sentence:case_fact:case_reference") == 1
     )  # 판 2.8 — 이제 문장째 거름(원심·사건 경위)
-    # 음성 대조 — 문장 거름을 끄면 옛 결론 거름(conclusion:case_specific)이 같은 문장을 잡음
+    # 판 3.4 — 옛 결론 거름(conclusion:case_specific)은 0발동이라 삭제(문장째 거르는 case_fact 가 먼저 걸러 옴). 음성 대조: 문장 거름을 끄면 이 문장을 막는 것은 없음 —
+    # 안전은 case_fact 한 곳에만 있음을 시험이 밝혀 둠
     d2: dict[str, int] = {}
     orig = K.case_fact_reason
     try:
@@ -138,9 +139,7 @@ def test_conclusion_candidates_keep_legal_holding_but_drop_case_specific_results
         got2 = K.extract_candidates(case, stratum="precedent", drops=d2)
     finally:
         K.case_fact_reason = orig
-    assert (
-        not [c for c in got2 if c.kind == "conclusion"] and d2.get("conclusion:case_specific") == 1
-    )
+    assert [c for c in got2 if c.kind == "conclusion"] and "conclusion:case_specific" not in d2
 
 
 # ───────────────────────────── 숫자 단위 거름 ─────────────────────────────
@@ -152,8 +151,10 @@ def _noise(text: str, needle: str) -> str | None:
 
 
 def test_number_noise_flags_citation_pages_and_doc_numbers_but_not_values():
-    assert _noise("가난은 범죄의 원인이다(김OO, 1999: 163).", "163") == "citation_page"
-    assert _noise("자세한 내용은 30쪽 참고", "30") == "citation_page"
+    assert (
+        _noise("가난은 범죄의 원인이다(김OO, 1999: 163).", "163") == "citation"
+    )  # 판 3.4: 인용·쪽수·연도는 한 이유
+    assert _noise("자세한 내용은 30쪽 참고", "30") == "citation"
     assert _noise("수사기획과-666 문서로 시행", "666") == "doc_number"
     assert _noise("신고 후 14일 이내에 처리한다", "14일") is None
     assert _noise("벌금 200만원 이하", "200만원") is None
@@ -188,9 +189,19 @@ def test_case_amounts_are_dropped_only_in_precedent():
     )
 
 
-def test_generic_role_answers_are_dropped_outside_law_and_demoted_inside():
+def test_generic_role_answers_are_recorded_only_outside_law_and_demoted_inside():
+    # 판 3.4(D2-0469) — 법령 밖 갈래의 일반 역할어 정답은 더 이상 거르지 않고 기록만(주체도 지식 — 판 3.0 기준)
     t = "경찰관은 언어적 통제 시 대상자를 불필요하게 자극하여서는 아니 된다. 경찰관은 신고를 접수하면 즉시 현장에 출동하여야 한다."
-    assert "경찰관" not in cands(t, "manual")
+    assert "경찰관" in cands(t, "manual"), "거르지 않음"
+    d: dict[str, int] = {}
+    rec: dict[str, int] = {}
+    K.extract_candidates(t, stratum="manual", drops=d, recorded=rec)
+    assert rec.get("generic_role_answer", 0) >= 1 and "generic_role_answer" not in d
+    # 음성 대조 — 법령 갈래는 기록 대상이 아니라(순위 벌점이 이미 있음) 세지 않음
+    rec2: dict[str, int] = {}
+    K.extract_candidates(t, stratum="law", recorded=rec2)
+    assert "generic_role_answer" not in rec2
+    assert K.low_value_reason("subject", "경찰관", "경찰관은 신고하여야 한다.", "manual") is None
     law_c = [c for c in K.extract_candidates(t, stratum="law") if c.kind == "subject"]
     assert law_c and all(K.cand_penalty(t, c, "law") == 1 for c in law_c), "법령 갈래는 순위만 낮춤"
     # 검사·판사·법원은 역할 구분이 내용일 수 있어 거르지 않고 순위만 낮춤
@@ -475,7 +486,7 @@ def test_format_problem_keeps_well_formed_text(text, tf):
 
 
 def test_qakit_version_and_skill_pins_for_target_selection():
-    assert K.QAKIT_VERSION == "qk-9"
+    assert K.QAKIT_VERSION == "qk-10"
     base = G.load_skill(U.SKILLS_DIR, "qg-base")
     assert base.version >= 3
     for k in (

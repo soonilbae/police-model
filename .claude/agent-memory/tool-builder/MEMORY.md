@@ -57,3 +57,4 @@
 - [project-rephrase-v211-diversity.md](project-rephrase-v211-diversity.md) — rephrase 판 2.11 다양성: 구조 요약 94% 경계 4-gram 충돌·audit8 오탐 보정 기준(반복 횟수·원문 성질)·워크트리/하네스 제약
 - [project-rephrase-v212-defect-checks.md](project-rephrase-v212-defect-checks.md) — rephrase 판 2.12: sentcheck.py 로 C1 세 가지·저장 파일럿 1,483건 오탐 훑기·중첩 「」 인용·skill 예시 시험은 첫 예만 가정
 - [project-qagen-v33-ident-topics.md](project-qagen-v33-ident-topics.md) — qagen 판 3.3: 법령 키 `법령명_한글` 오독(64% 이름 없음)·식별형 응용 자료 한계·key_named 확장 오탐·감사 재생 요령
+- [project-qagen-v34-rule-cleanup.md](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되돌림·저장 기록 재생이 장부와 정확히 일치·기록만 배선·삭제 규칙 0발동 확인법

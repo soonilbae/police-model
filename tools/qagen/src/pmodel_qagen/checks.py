@@ -101,7 +101,15 @@ GEN_KEYS_REQUIRED = {
     "flags",
     "eval_refs",
 }
-GEN_KEYS_OPTIONAL = {"options", "truth", "swap", "ambiguous_value", "anchor", "application"}
+GEN_KEYS_OPTIONAL = {
+    "options",
+    "truth",
+    "swap",
+    "ambiguous_value",
+    "anchor",
+    "application",
+    "recorded",  # 판 3.4 — 탈락시키지 않고 기록만 한 규칙 이름들(비어 있으면 칸 자체가 없음)
+}
 #: 시험이 끝점 없이 끝점 검사를 돌리게 하는 자리 — 엔진을 만드는 함수 (EndpointInfo) -> Engine
 ENGINE_FACTORY: Callable[[G.EndpointInfo], G.Engine] | None = None
 
@@ -706,7 +714,6 @@ def post_items(
             truth=g.get("truth"),
             swap=g.get("swap"),
             reject_in_evidence=p.qa_rules.reject_swap_value_in_evidence,
-            stratum=getattr(chunk, "stratum", None) or "",
         )
         su = inp.slot_by_id.get(g["slot_id"])
         if su is None:
@@ -730,15 +737,7 @@ def post_items(
             if g["form"] == "application":
                 # 판 3.2 — 응용의 상황 값·정답 라벨은 코드가 정함: 레코드와 다시 배정한 것이 같고, 라벨이 규칙 값과 상황 값의 비교(`compare_holds`)와 맞아야 함
                 app = g.get("application")
-                if app and app.get("mode") == "ident":
-                    # 판 3.3 — 식별형 응용: 묻는 것(주체|조치)·조건절·조치가 다시 배정한 것과 같아야 하고, 정답 구간이 규칙 문장에서 코드가 자른 주체·조치와 같아야 함
-                    if app != s.extra.get("ident"):
-                        probs.append("다시 배정한 식별형 응용 정보가 레코드와 다름")
-                    elif ans["span"] != (
-                        app["subject"] if app["ask"] == "subject" else app["duty"]
-                    ):
-                        probs.append("식별형 응용 정답 구간이 규칙 문장에서 자른 주체·조치와 다름")
-                elif not app or app != s.extra.get("app"):
+                if not app or app != s.extra.get("app"):
                     probs.append("다시 배정한 응용 상황 값·정답 라벨이 레코드와 다름")
                 elif app["label"] != (
                     "예" if K.compare_holds(app["op"], app["x"], app["n"]) else "아니오"

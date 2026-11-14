@@ -115,16 +115,15 @@ def test_definition_term_is_the_defined_word_not_a_fragment():
 
 
 NOISE_CASES = [
-    ("법률 대리인의 지정은 감독을 확보하려는 것이다.137) 또한 중요하다", "137", "footnote_or_code"),
-    ("규칙(이하 ‘P2B 규칙’이라고 함)”139)에 이어서 DSA는", "139", "footnote_or_code"),
-    ("버스전용차선(504) 표시의 설치 예시도이다", "504", "footnote_or_code"),
-    ("전화번호 02-3150-1505 로 연락한다", "3150", "phone_or_id"),
+    ("법률 대리인의 지정은 감독을 확보하려는 것이다.137) 또한 중요하다", "137", "code"),
+    ("규칙(이하 ‘P2B 규칙’이라고 함)”139)에 이어서 DSA는", "139", "code"),
+    ("버스전용차선(504) 표시의 설치 예시도이다", "504", "code"),
+    ("전화번호 02-3150-1505 로 연락한다", "3150", "code"),
     ("서울고등법원 1986. 9. 23. 선고 86구38 판결 [교통사고]", "1986. 9. 23", "citation"),
     ("원칙이다(대법원 2009. 3. 12. 선고 2008도763 판결 참조)", "763", "citation"),
-    ("정보를 신뢰하기도 한다(Ruva, 2010). 특히 판단이", "2010", "citation_year"),
-    ("식별번호 [0026] 라고 기재하고 있는바", "0026", "zero_padded"),
+    ("정보를 신뢰하기도 한다(Ruva, 2010). 특히 판단이", "2010", "citation"),
+    ("식별번호 [0026] 라고 기재하고 있는바", "0026", "code"),
     ("통계 결과 F(4, 1949)=89.37 로 유의하였다", "4, 1949", "number_list"),
-    ("<112>부터 <382>까지 생략 한다는 내용이다", "112", "amendment_marker"),
     ("대법원 1994. 9. 27. 선고 94도1905 판결(공1994하, 2912)", "1994", "citation"),
 ]
 KEEP_CASES = [
@@ -415,7 +414,7 @@ def test_placeholder_left_in_question_is_a_form_parse_failure():
 def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
     sysmsg = U.prompt_template(U.PROMPT_RT_ID, "system.txt")
     assert "가장 짧은 구절" in sysmsg and "문장 전체" in sysmsg
-    assert U.PROMPT_GEN_ID == "qg-6" and U.PROMPT_RT_ID == "qx-6"
+    assert U.PROMPT_GEN_ID == "qg-7" and U.PROMPT_RT_ID == "qx-7"
     assert U.RT_SCHEMA["properties"]["answer"]["description"]
     assert U.Q_SCHEMA["properties"]["question"]["description"]
     assert U.S_SCHEMA["properties"]["statement"]["description"]
@@ -427,8 +426,8 @@ def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
         ("qg-base", 7),
         ("qg-form-span-question", 3),
         ("qg-form-truefalse", 5),
-        ("qj-base", 10),
-        ("qj-form-truefalse", 8),
+        ("qj-base", 11),
+        ("qj-form-truefalse", 9),
     ],
 )
 def test_skill_versions_bumped_and_consistent_with_checks(name, version):
