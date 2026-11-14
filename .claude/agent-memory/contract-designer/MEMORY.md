@@ -67,3 +67,5 @@
 - [feedback_no_delegation_and_comment_only_config.md](feedback_no_delegation_and_comment_only_config.md) — D2-0347 위임 없음이 auditor 호출 규칙을 이김 · config 제안은 주석만 yaml(cf1·status 안전)
 - [feedback_remote_endpoint_gen_contract.md](feedback_remote_endpoint_gen_contract.md) — 원격 끝점 생성 계약: many 역할 이미 있음·소비/산출 역할 이름 충돌·pmodel.toml 모르는 키 거부·each_model use 닫힘·--jobs 병렬
 - [feedback_sealed_inputs_and_self_ref_loops.md](feedback_sealed_inputs_and_self_ref_loops.md) — 봉인 eval_suite 입력=열기 요구(해시 산출로 대체), 같은 이름 @approved 자기 입력=영구 낡음(@v<N>), 겹침은 prep cross marks
+- [feedback_engine_extraction_shared_copies.md](feedback_engine_extraction_shared_copies.md) — 공용 코드 엔진화: 사본 공유 범위 sha 로 확인(_frame 은 다섯 도구), 기계 사본 뒤처짐 규칙, 재생 기준 장부=같은 검사기 판
+- [feedback_replay_equivalence_claims.md](feedback_replay_equivalence_claims.md) — 재생 동등성 주장 전: 장부 밖 /v1/models, fake 서빙 이름, 기준 장부 이유 id 실측, engine_versions=derivation_key 입력

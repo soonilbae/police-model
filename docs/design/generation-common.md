@@ -1,6 +1,6 @@
 # 생성 도구 공통 규약 — 조각(`chunk`)·다르게쓰기(`rephrase`)·CPT 문답 생성(`qagen`) 계약 판 2 의 공통 절 §G
 
-> **일부 대체됨(2026-11-14, 사람 결정 D2-0470)** — 생성 엔진·하네스·공용 코드 자리의 정본은 [`generation-engine.md`](generation-engine.md)(설계 판 1)로 옮겼습니다. **대체된 곳**: §G1 ③ 의 `gencore.py`·`factcheck.py` 행과 「패키지로 두지 않는 이유」 · §G4.3 의 「LangChain `wrap_model_call` 미들웨어」 표현 · §G5.1 의 `chat_model()` · §G6.1 전체(deepagents 최소 꼴) · §G6.2 ①·③(에이전트 짓기·판정 도구 목록) · §G6.4 의 잠금 내용(deepagents·langchain*) · §G6.5 의 skill 자리. 각 절 머리에 같은 표시가 있습니다. **나머지 절은 그대로 정본**이며, 거기 적힌 일을 어느 코드가 하는지만 새 문서가 정합니다. 아래 옛 문단은 이력으로 남깁니다.
+> **일부 대체됨(2026-11-14, 사람 결정 D2-0470)** — 생성 엔진·하네스·공용 코드 자리의 정본은 [`generation-engine.md`](generation-engine.md)(설계 판 2 — 2026-11-14 감사 반영)로 옮겼습니다. **대체된 곳**: §G1 ③ 의 `gencore.py`·`factcheck.py` 행과 「패키지로 두지 않는 이유」 · §G3 그림의 「에이전트」 낱말(칸 실행 방식만 — 상태의 뜻은 그대로) · §G4.3 의 「LangChain `wrap_model_call` 미들웨어」 표현 · §G5.1 의 `chat_model()` · §G6.1 전체(deepagents 최소 꼴) · §G6.2 ①·③(에이전트 짓기·판정 도구 목록) · §G6.4 의 잠금 내용(deepagents·langchain*) · §G6.5 의 skill 자리. 각 절 머리에 같은 표시가 있습니다. §G6.3 「한 run = 한 모델」의 지금 뜻(생성 모델 하나 + 교차 판정 짝 하나, 칸마다 모델 하나)은 새 문서 §E3.6 이 정리합니다. **나머지 절은 그대로 정본**이며, 거기 적힌 일을 어느 코드가 하는지만 새 문서가 정합니다. 아래 옛 문단은 이력으로 남깁니다.
 
 > **상태(2026-11-12)**: 계약 **판 2** 문안 — 코드·`tool.toml` 실파일·레시피 단계·types.toml·gates.toml·config 실키는 **아직 바꾸지 않음**(아래 초안을 구현·배선 회차가 옮김). 판 1(2026-11-11)과 달라진 곳은 절마다 「판 2」로 표시. 세 도구 계약: [`docs/tools/rephrase.md`](../tools/rephrase.md) · [`docs/tools/qagen.md`](../tools/qagen.md) · 조각 도구는 이 문서 §G2.
 >
@@ -177,6 +177,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
                                    판정 fail · 인용 불일치 · 판정 미완(호출 상한) → check_failed{stage: c2, reasons} ── 끝(2차 탈락은 재시도 없음 — 판 2.9 선택 `c2_retry` 만 예외, 문서 끝의 「판 2.9」 문단)
 ```
 
+> **일부 대체됨(2026-11-14, D2-0470·D2-0453)**: 그림의 「생성 칸(에이전트 §G6.1…)」·「같은 모델의 판정 에이전트」는 옛 표현입니다 — 칸 실행은 엔진 단일 호출이 기본이고 도구를 붙이는 길은 묶음 `loop`(반복 구현 `own`), 판정 칸 모델은 교차 판정 짝입니다([`generation-engine.md`](generation-engine.md) §E3.1·§E3.4·§E3.6). 후보 여럿(판 2.11 `n_candidates`)은 첫 바퀴에서 C1 을 모두 돌려 하나를 고른 뒤 그 하나만 재시도·판정으로 갑니다(같은 문서 §E3.1). 상태·이유·재시도 횟수의 뜻은 이 절 그대로입니다.
+
 - **재시도 1회의 뜻**(D2-0441 ④): 바깥 재시도는 C1 탈락분에 **한 번**(attempt 1)뿐. 거절·빈 양식·길이 잘림(`finish_reason = length`)·꼴 해석 실패·생각 샘도 C1 탈락이라 같은 한 번을 받음(판 1 의 `max_attempts`·「결함은 다음 시드로」 규칙을 이 한 줄로 대체). **생성 칸 안의 자기 점검**(에이전트가 검사기 도구를 부르는 것, §G6.1)은 재시도로 세지 않고 생성 칸의 모델 호출 상한으로만 묶음 — 둘의 관계와 상한 값은 사람 결정 대기 **Q2-162**(하네스 조사 [2]: (가) 루프 안 검사기 없음 (나) 루프 안 점검이 곧 재시도 — 바깥 재시도 없음 (다) 루프 안 점검 + 바깥 1회). 판 2 기본 꼴은 (다)(D2-0441 ④ 글자 그대로 + 조율자 지시 「상한 3」) — Q2-162 이 (가)·(나)를 고르면 설정 둘(`self_check_tool`, 바깥 재시도 유무 상수)만 바뀜.
 - **결함과 정책 폐기를 다른 통으로**(판 1 원칙 유지): `gen_failed`(전송 결함)는 단위 상태로 남기고 run 은 실패하지 않음 — 이어 하기는 `<도구>_retry` 단계(입력 `reuse`)가 그 단위만 다시 보냄. `check_failed` 는 어떤 단계로도 다시 보내지 않음.
 - **run 전체를 멈추는 경우**(단위 상태가 아니라 오류): 401/403 → `endpoint_auth_failed` · 연속 전송 실패 `synth.generation.abort_after_consecutive_failures` 회 → `endpoint_unavailable`(끝 코드 3 — 같은 명령으로 재개, §G4.4).
@@ -194,6 +196,7 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 | `call_key` | **모델 호출 한 번** — 캐시·기록의 열쇠 | `{served_model, model_name, request_body_normalized}` — 요청 본문(messages·tools·response_format·sampling·seed·`chat_template_kwargs` 등 `extra_body`)에서 **무작위 값(메시지 id·실행 id·tool_call id 의 난수 부분)을 지우고** 키 순서를 정렬한 것. 인증 머리·끝점 주소는 넣지 않음 |
 
 - **검사기 코드·기준은 두 열쇠 어디에도 넣지 않음**(판 1 원칙 — 검사만 바꾼 재실행은 생성을 다시 하지 않음). 예외: attempt 1 의 피드백 글은 C1 결과에서 나오므로 `feedback_sha256` 이 열쇠에 들어감 — 검사기가 바뀌어 피드백이 달라지면 재시도 호출만 새로 감(올바른 동작).
+- **「검사기」의 범위**(2026-11-14 보탬 — [`generation-engine.md`](generation-engine.md) 판 2, 감사 GE19): 위 원칙의 「검사기」 = 결정 검사(C1)·후보 고르기·판정 응답 처리(구조 해석·인용 재대조)·풀이 대조(verify)·거름(filter)·망침 — **마지막 요청이 나간 뒤 판정·기록만 바꾸는 코드**. 판정·풀이 칸의 **요청 바이트**(점검표 글·판정 skill·스키마·샘플링)와, 검사 결과를 요청에 넣는 코드(피드백 글·자기 점검 도구·켠 검사에 따라 바뀌는 맥락)는 검사기가 아니라 **요청 쪽**이다 — 지문 경계는 새 문서 §E4.4.
 - 끝점 주소·동시성·시간 초과는 열쇠·run_key 밖(기계 값 — `pmodel.toml`). 서빙 모델 id(`served_model`)는 열쇠 안(다른 모델이 같은 이름 자리에 오면 캐시가 맞지 않게).
 
 ### G4.2 시드
@@ -345,6 +348,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 11. ~~측정용 교차 판정(상대 모델로 표본을 판정)은 두지 않음~~ — **판 2.5(2026-11-12 사람 결정)로 뒤집음**: 같은 모델 판정은 결함을 통과시키므로 교차 판정(`paired_models`)을 둔다(§G15 판 2.5 문단). 기본(`paired_models` 없음)은 이전과 같은 모델 판정.
 
 ### G6.3 단일 모델 규칙 · 라이선스 · 파일럿 전용 갈래
+
+> **뜻 정리(2026-11-14 — [`generation-engine.md`](generation-engine.md) §E3.6, 감사 GE11)**: 아래 「한 run = 한 모델」은 지금 「산출의 생성 모델 하나(`gen.single_model`) + 칸마다 모델 하나로 정해짐(섞지 않음) + 판정 칸은 교차 판정 짝(D2-0453 ②)」으로 읽습니다. 풀이 칸만 여러 모델을 허용할지는 사람 결정 대기(같은 문서 Q-E11).
 
 - **한 run = 한 모델**(D2-0442): 파라미터 `model`(each_model 이 넣는 등록부 항목) 하나. 모든 호출 기록의 `request.model` = 그 끝점의 `model`, postcheck `gen.single_model`(산출·장부·호출 기록 전체에서 모델이 하나)(**판 2.5: 선택 파라미터 `paired_models` 가 이 모델을 가리키면 호출 기록의 모델이 둘 — 생성 칸 = 생성 모델, 2차 판정·왕복·망침 표본 칸 = 판정 모델. 생성된 조각·문항의 `generator` 는 여전히 하나. 문서 끝의 「판 2.5」 문단**). 판 1 의 입력 `judge`·`crosscheck` 와 precheck `judge.family_differs`·`crosscheck.family_differs` 는 지움.
 - **모델 영수증 입력을 뺌**(D2-0439 ④ 대체): 가중치를 이 기계에 받지 않으므로 `model_receipt` 를 소비하지 않음. 대신 ① 등록부 항목(repo·revision·family·license·`chat_template_kwargs`)이 파라미터로 run_key 에 듦 ② precheck `endpoint.*`(§G15.4)가 `/v1/models`·`/version` 을 읽어 서빙 모델 id·최대 길이를 대조하고 manifest `endpoint{served_model, max_model_len, server_version, models_sha256}` 에 기록. 끝점이 실제로 어떤 revision 을 서빙하는지는 검증할 수 없음 — 등록부 `revision` 은 「사람이 확인한 서빙 판」(모르면 null, 레코드에 `revision_verified: false`).

@@ -126,6 +126,7 @@ fixture: 이번 최소분은 v1 동작(정규화·분할)을 옮기지 않으므
   ```
   나머지 바이트는 원본과 같아야 한다(머리 두 줄을 떼면 원본과 동일).
 - 동일성은 **계약 테스트**(packages/pmodel-testing, test-engineer)가 본다: ① 머리의 sha256 = 지금 원본 sha256 ② 머리를 뗀 본문 sha256 = 원본 sha256 ③ 복사본의 `MANIFEST_RULES_VERSION` = 원본 값. 원본을 고치면 모든 복사본을 갱신해야 테스트가 통과한다.
+- **사본 두 갈래(예고 — 아직 적용 안 함, [`docs/design/generation-engine.md`](../design/generation-engine.md) 판 2 §E7.1, 감사 GE9)**: 위 「원본을 고치면 모든 복사본을 갱신」 규칙은 **파일 사본**(이 절의 `manifest.py`·`keyindex.py`, 다섯 도구의 `_frame.py`·`toolspec.py`)의 규칙으로 남는다. 생성 엔진 이행 단계 2 회차부터 **판 고정 패키지 사본**(`_vendor/pmodel_gen/`·`_vendor/pmodel_verify/` — 머리 두 줄 + `VENDORED.json`)이 더해지며, 이 갈래는 「언제나 최신 원본과 같음」이 아니라 「자기 판의 `RELEASES.json` 행과 같음」을 시험한다(뒤처짐은 보고만). 그 회차가 이 절·`pmodel_testing.vendor`·설계 §2.3 규칙 10 을 함께 고친다. 그때까지 이 절의 규칙과 시험은 그대로다.
 - `manifest.py` 는 stdlib 만 import 하고 pmodel_core 의 다른 모듈을 import 하지 않는다(복사본이 혼자 돌아야 함). 규칙을 바꾸면 `MANIFEST_RULES_VERSION` 을 올린다 — 이 값은 derivation_key 에 들어가므로 규칙이 바뀌면 캐시가 맞지 않는다.
 - **`keyindex.py` 도 같은 방식으로 복사해 쓸 수 있다**(같은 `_vendor/` 에 manifest.py 와 나란히, 머리 두 줄은 `# vendored from: packages/pmodel-core/src/pmodel_core/keyindex.py`). manifest 를 `from .manifest import …` 로 상대 import 하므로 그 자리에서 그대로 돈다. 계약 시험 `pmodel_testing.vendor` 가 `_vendor/keyindex.py` 도 찾아 같은 동일성(①②)과 「옆에 manifest.py 가 있음」을 본다.
 - 사용 예:
