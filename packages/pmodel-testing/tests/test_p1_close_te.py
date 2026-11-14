@@ -222,6 +222,7 @@ READ_NEW_KEYS = {
     "chunk.max_chars",  # chunk run 의 max_chars
     "rephrase.styles",  # rephrase_pilot 의 styles(rephrase 의 대표 잎)
     "rephrase.fact_checks",  # rephrase_pilot 의 fact_checks(2026-11-12 — 극성 기록만)
+    "rephrase.diversity_mode",  # rephrase_pilot 의 diversity_mode(2026-11-14 D2-0469 — 다양성 기록만)
     "rephrase.n_candidates",  # rephrase_pilot 의 n_candidates(2026-11-13 D2-0466 — 후보 3개 고르기)
     "rephrase.speech_levels",  # rephrase_pilot 의 speech_levels(2026-11-12 — 어체 한다체 통일)
     "rephrase.styles_by_stratum",  # rephrase_pilot 의 styles_by_stratum(2026-11-12 — 매뉴얼·논문 문체 제한)

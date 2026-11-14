@@ -2667,6 +2667,7 @@ stages:
           law_variant_kinds: rephrase.law_variant_kinds
           fact_checks: rephrase.fact_checks
           n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
           speech_levels: rephrase.speech_levels
           boundary_terms: synth.legal_boundary_terms
           min_chars: synth.rephrase.min_chars
