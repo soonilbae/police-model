@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/packflow.py
-# sha256: a4c65745ac06a1f4950b9c5777684df90fa2372991db85ae0a3f35f894c3d6dc
+# sha256: a45b1b922a678cf843ed2b41a251db85d857f0b19c653fed334413f71f0c56fe
 # SPDX-License-Identifier: Apache-2.0
 """묶음 구동 흐름 — 묶음 선언·등록된 플러그인만으로 단위 하나를 끝까지 돌린다(엔진 설계 §E3.1·§E3.2·§E4·§E5).
 
@@ -222,6 +222,20 @@ def _call_limit(spec: Mapping[str, Any], cell: str) -> int:
     return int(v)
 
 
+@dataclass(frozen=True)
+class JudgeVariant:
+    """판정 변형 하나(묶음 `judge_variants/<이름>/` — 엔진 설계 §E9.10 (나) GE68). `generate` 요청을 짓는 길에는 들지 않고 `rejudge` 의 갈래만 쓴다.
+    판정 칸이 묶음 `flow.judge` 의 프롬프트·스키마·점검표 대신 이것을 쓰고, `context` 플러그인 자리를 더한다(도구 반복 없이 한 번 호출)."""
+
+    name: str
+    prompt: str  #: user 틀 글
+    schema: Mapping[str, Any]
+    final_tool: str
+    checklist: Mapping[str, Any]  #: {reasons, items}
+    context: tuple[Callable[..., Mapping[str, Any]], ...] = ()
+    digest: str = ""
+
+
 @dataclass
 class PackRuntime:
     """칸 실행기가 받는 모든 것 — 전역 상태 없음."""
@@ -253,6 +267,10 @@ class PackRuntime:
     #: `record` 플러그인이 산출 레코드에 적는 실행 정체 — 도구 판·실행 엔진(이름·판)
     tool_version: str = ""
     engine: Any = None
+    #: 판정 탭(엔진 설계 §E9.10 (나) — `rejudge`): 마지막 단계의 판정 칸이 `_judge_call` 을 부르기 직전에 `(ctx, text, c1, attempt, ukey)` 로 부름. None 이면 아무 일 없음(generate)
+    on_judge_input: Callable[..., None] | None = None
+    #: 판정 변형(묶음 `judge_variants/<이름>` — `rejudge` 의 갈래만, GE68). None 이면 묶음 `flow.judge` 그대로
+    judge_variant: JudgeVariant | None = None
 
     def ledgers_of(self, role: str) -> Sequence[CallLedger]:
         got = self.role_ledgers.get(role)
@@ -611,10 +629,11 @@ async def _judge_call(
     """판정 칸 한 번 — 점검표 구조 출력(도구 반복은 `loop.judge`)을 부르고 코드가 인용을 다시 대조한다(생성 공통 §G6.2 ④⑤)."""
     unit = ctx.unit
     jf = rt.flow["judge"]
-    checklist = rt.pack.checklist(jf["checklist"])
+    var = rt.judge_variant
+    checklist = dict(var.checklist) if var is not None else rt.pack.checklist(jf["checklist"])
     skills = compose(rt.pack, "judge", ctx.axes)
     system = system_prompt(skills)
-    tpl = rt.pack.prompt("judge")
+    tpl = var.prompt if var is not None else rt.pack.prompt("judge")
     ctx.state.c1 = c1
     slots: dict[str, Any] = {
         "unit_id": unit.id,
@@ -623,10 +642,15 @@ async def _judge_call(
         "c1_summary": c1_summary_text(c1, {}),
     }
     slots.update(_context_slots(ctx, cell, text))
+    for fn in var.context if var is not None else ():
+        slots.update(fn(ctx, cell, text))
     user = render(tpl, _slots_for(tpl, slots))
     cctx = CallCtx(unit.id, ukey(attempt, None), attempt, cell, ctx.assignment)
-    schema = copy.deepcopy(dict(rt.pack.schema(jf["schema"]).obj))
-    spec = rt.loop.get("judge")
+    schema = copy.deepcopy(
+        dict(var.schema) if var is not None else dict(rt.pack.schema(jf["schema"]).obj)
+    )
+    final_tool = var.final_tool if var is not None else jf["final_tool"]
+    spec = rt.loop.get("judge") if var is None else None  # 변형은 언제나 한 번 호출
     ledger = rt.ledgers_of("judge")[0]
     sampling = rt.judge_sampling_dict()
     extra = rt.extra_body_of("judge")
@@ -638,7 +662,7 @@ async def _judge_call(
                     user=user,
                     tools=_llm_tools(ctx, spec),
                     final_schema=schema,
-                    final_name=jf["final_tool"],
+                    final_name=final_tool,
                     call_limit=_call_limit(spec, "judge"),
                     sampling=sampling,
                     extra_body=extra,
@@ -654,7 +678,7 @@ async def _judge_call(
                 system_prompt=system,
                 user_prompt=user,
                 schema=schema,
-                schema_name=jf["final_tool"],
+                schema_name=final_tool,
                 sampling=sampling,
                 extra_body=extra,
             )
@@ -886,6 +910,53 @@ def _dummy_pass(text: str) -> JudgeOutcome:
     return JudgeOutcome(JudgeResult("pass", [], [], True, "pass"), [], 0, [], "ok")
 
 
+async def judge_step(
+    rt: PackRuntime,
+    ctx: PluginCtx,
+    text: str,
+    c1res: C1Result | None,
+    attempt: int,
+    ukey: Callable[[int, str | None], str],
+) -> JudgeOutcome:
+    """마지막 단계의 판정 한 걸음 — solve → verify → filter(있으면) → 판정 칸. 판정 칸을 부르기 직전에 판정 탭(`rt.on_judge_input`)을 부른다.
+    `rejudge` 는 같은 함수를 고정한 글에 다시 부른다(고쳐 쓰기·후보 고르기 없음 — 엔진 설계 §E9.10 (나))."""
+    if rt.flow.get("solve"):
+        early = await _solve_and_verify(rt, ctx, text, attempt, ukey)
+        if early is not None:
+            return early
+    if not rt.flow.get("judge"):
+        return _dummy_pass(text)
+    if rt.on_judge_input is not None:
+        rt.on_judge_input(ctx, text, c1res, attempt, ukey)
+    return await _judge_call(rt, ctx, text, c1res, attempt, ukey)
+
+
+def snapshot_ctx(ctx: PluginCtx) -> PluginCtx:
+    """판정 탭이 받은 맥락의 사본 — 그 순간의 단위 상태(자리·메모·풀이)를 떼어 둔다(뒤 시도가 상태를 바꿔도 탭 항목은 그대로)."""
+    st = ctx.state
+    assert st is not None
+    state = UnitState(
+        text=st.text,
+        attempt=st.attempt,
+        c1=st.c1,
+        step=st.step,
+        slots=dict(st.slots),
+        nbest=copy.deepcopy(st.nbest),
+        steps=dict(st.steps),
+        solves=list(st.solves),
+        memo=copy.copy(st.memo),
+        checked=st.checked,
+    )
+    return PluginCtx(ctx.rt, ctx.unit, dict(ctx.axes), ctx.assignment, state, ctx.build_params)
+
+
+def with_runtime(ctx: PluginCtx, rt: PackRuntime) -> PluginCtx:
+    """같은 단위·상태 사본을 다른 실행기(판정 갈래)로 — 판정 칸만 다시 부를 때."""
+    out = snapshot_ctx(ctx)
+    out.rt = rt
+    return out
+
+
 async def _run_step(
     rt: PackRuntime,
     ctx: PluginCtx,
@@ -932,14 +1003,7 @@ async def _run_step(
     async def judge(text: str, c1res: C1Result) -> JudgeOutcome:
         if not last:
             return _dummy_pass(text)
-        att = ctx.state.attempt
-        if rt.flow.get("solve"):
-            early = await _solve_and_verify(rt, ctx, text, att, ukey)
-            if early is not None:
-                return early
-        if not rt.flow.get("judge"):
-            return _dummy_pass(text)
-        return await _judge_call(rt, ctx, text, c1res, att, ukey)
+        return await judge_step(rt, ctx, text, c1res, ctx.state.attempt, ukey)
 
     def feedback(res: C1Result, g: GenAttempt) -> str:
         fb = c1_fb(ctx, res, g) if c1_fb is not None else None
@@ -1039,10 +1103,17 @@ def probe_order(seed: int, ids: Sequence[str]) -> list[str]:
 
 
 async def run_pack_probes(
-    rt: PackRuntime, units: Mapping[str, Any], outcomes: Sequence[UnitOutcome]
+    rt: PackRuntime,
+    units: Mapping[str, Any],
+    outcomes: Sequence[UnitOutcome],
+    *,
+    limit: int | None = None,
 ) -> dict[str, Any] | None:
-    """판정 감도 — 판정을 통과한 단위 가운데 결정적 순서로 앞 n 개를 `breaker` 로 망쳐 같은 판정 칸(새 대화)으로 다시 판정. 망친 글은 산출에 들어가지 않는다."""
+    """판정 감도 — 판정을 통과한 단위 가운데 결정적 순서로 앞 n 개를 `breaker` 로 망쳐 같은 판정 칸(새 대화)으로 다시 판정. 망친 글은 산출에 들어가지 않는다.
+    `limit`(rejudge 파일럿 — GE58)이 n 보다 작으면 앞 limit 개만."""
     k = int(((rt.flow.get("probe") or {}).get("n")) or 0)
+    if limit is not None:
+        k = min(k, int(limit))
     if k <= 0 or not rt.flow.get("probe"):
         return None
     ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
@@ -1094,6 +1165,7 @@ __all__ = [
     "CheckOne",
     "Draft",
     "FilterResult",
+    "JudgeVariant",
     "PackRuntime",
     "PackUnit",
     "PluginCtx",
@@ -1101,8 +1173,11 @@ __all__ = [
     "SolveResult",
     "UnitState",
     "enabled_check_names",
+    "judge_step",
     "probe_order",
     "run_pack_probes",
     "run_pack_unit",
+    "snapshot_ctx",
     "validate_runtime",
+    "with_runtime",
 ]

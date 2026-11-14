@@ -36,7 +36,12 @@ SETUP_KEYS = (
     "checker_version",
     "harness",
     "setup_params_sha256",
+    "pack",  # §E9.9 ⑩ — 묶음 요청 지문(units.json 머리 pack.request_digest). 옛 장부엔 칸이 없어 None 끼리 같음
 )
+#: 생성 칸 꼴 비교(GE84 — 같은 모델·harness 만 다른 갈래)에서 빼는 칸 — harness 가 바꾸는 칸(생성 도구 정의·설정 지문에 harness 값이 듦).
+#: 대신 harness 블록은 꼴 표지(kind·runner·version)를 뺀 나머지(호출 상한·자기 검사 도구·재시도)가 같아야 한다.
+HARNESS_SPLIT_KEYS = ("harness", "tools", "setup_params_sha256")
+HARNESS_FORM_KEYS = ("kind", "runner", "version")
 OUT_TYPE = "gen_compare"
 
 
@@ -82,6 +87,19 @@ class Arm:
     def model(self) -> str:
         return str(self.units_doc["model"]["name"])
 
+    @property
+    def harness(self) -> str:
+        """생성 칸 꼴(agent|single_call) — 옛 장부도 harness.kind 를 가짐."""
+        return str((self.units_doc.get("harness") or {}).get("kind") or "")
+
+
+def arm_labels(arms: list[Arm]) -> dict[int, str]:
+    """표 줄 이름 — 같은 도구에 같은 모델 갈래가 여럿이면(생성 칸 꼴 비교 — GE84) `모델·하네스`, 아니면 모델 이름(옛 표 꼴 그대로)."""
+    seen: Counter[tuple[str, str]] = Counter((a.tool, a.model) for a in arms)
+    return {
+        id(a): (f"{a.model}·{a.harness}" if seen[(a.tool, a.model)] > 1 else a.model) for a in arms
+    }
+
 
 def precheck_arms(ins: list[F.Input]) -> list[F.Finding]:
     f: list[F.Finding] = []
@@ -112,30 +130,44 @@ def precheck_arms(ins: list[F.Input]) -> list[F.Finding]:
     for a in arms:
         by_tool.setdefault(a.tool, []).append(a)
     for tool, group in by_tool.items():
-        base = group[0]
-        for other in group[1:]:
-            diff = [k for k in SETUP_KEYS if _setup_value(base, k) != _setup_value(other, k)]
-            if diff:
-                f.append(
-                    F.Finding(
-                        "compare.same_setup",
-                        "compare_setup_mismatch",
-                        f"비교할 갈래끼리 {', '.join(diff)} 이 다릅니다({tool}: {base.model} ↔ {other.model}) — 같은 표본·skill 판·검사기로 갈래를 다시 돌린 뒤 비교",
+        # 갈래는 모델 또는 하네스로 가른다(GE84) — 같은 모델이면 harness 만 달라야, 모델이 다르면 harness 도 같아야
+        for i, base in enumerate(group):
+            for other in group[i + 1 :]:
+                same_model = base.model == other.model
+                keys = [k for k in SETUP_KEYS if not (same_model and k in HARNESS_SPLIT_KEYS)]
+                diff = [k for k in keys if _setup_value(base, k) != _setup_value(other, k)]
+                if same_model and _harness_rest(base) != _harness_rest(other):
+                    diff.append("harness(꼴 밖 칸)")
+                if diff:
+                    f.append(
+                        F.Finding(
+                            "compare.same_setup",
+                            "compare_setup_mismatch",
+                            f"비교할 갈래끼리 {', '.join(diff)} 이 다릅니다({tool}: {base.model}·{base.harness} ↔ {other.model}·{other.harness}) — 같은 표본·skill 판·검사기로 갈래를 다시 돌린 뒤 비교",
+                        )
                     )
-                )
-        if len({a.model for a in group}) != len(group):
+        pairs = Counter((a.model, a.harness) for a in group)
+        if any(n > 1 for n in pairs.values()):
             f.append(
                 F.Finding(
                     "compare.same_setup",
                     "compare_setup_mismatch",
-                    f"같은 도구({tool})에 같은 모델 갈래가 둘 이상입니다",
+                    f"같은 도구({tool})에 같은 모델·같은 하네스 갈래가 둘 이상입니다 — 갈래는 모델 또는 하네스로 갈라야 합니다",
                 )
             )
     return f
 
 
+def _harness_rest(a: Arm) -> dict[str, Any]:
+    return {
+        k: v for k, v in (a.units_doc.get("harness") or {}).items() if k not in HARNESS_FORM_KEYS
+    }
+
+
 def _setup_value(a: Arm, k: str) -> Any:
     v = a.units_doc.get(k)
+    if k == "pack":
+        return (v or {}).get("request_digest")
     if (
         k == "inputs"
     ):  # 입력 조각 content_id 만(registry·blocklist 는 같은 판이어야 하지만 reuse 는 갈래마다 달라도 됨)
@@ -211,6 +243,7 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
     return {
         "tool": a.tool,
         "model": a.model,
+        "harness": a.harness,
         "license": lic,
         "license_allowed": allowed,
         "n_units": n,
@@ -318,7 +351,8 @@ def diffs_of(arms: list[Arm]) -> list[dict[str, Any]]:
     for tool, group in sorted(by_tool.items()):
         if len(group) != 2:
             continue
-        a, b = sorted(group, key=lambda x: x.model)
+        a, b = sorted(group, key=lambda x: (x.model, x.harness))
+        lab = arm_labels(group)
         ia, ib = _indicators(a), _indicators(b)
         common = sorted(set(ia) & set(ib))
         for metric in ("c1_pass_first", "accept_rate"):
@@ -328,8 +362,8 @@ def diffs_of(arms: list[Arm]) -> list[dict[str, Any]]:
                     {
                         "tool": tool,
                         "metric": metric,
-                        "a": a.model,
-                        "b": b.model,
+                        "a": lab[id(a)],
+                        "b": lab[id(b)],
                         "n_pairs": 0,
                         "est": None,
                         "lo": None,
@@ -344,8 +378,8 @@ def diffs_of(arms: list[Arm]) -> list[dict[str, Any]]:
                 {
                     "tool": tool,
                     "metric": metric,
-                    "a": a.model,
-                    "b": b.model,
+                    "a": lab[id(a)],
+                    "b": lab[id(b)],
                     "n_pairs": k,
                     "est": round(sum(d) / k, 6),
                     "lo": round(means[int(0.025 * BOOT_N)], 6),
@@ -410,7 +444,7 @@ def render_md(report: dict[str, Any]) -> str:
             + " | ".join(
                 [
                     r["tool"],
-                    r["model"],
+                    r.get("arm") or r["model"],
                     str(r["n_units"]),
                     f"{_fmt(c['rate'])} ({_fmt(c['ci95'][0])}~{_fmt(c['ci95'][1])})",
                     _rate(m["accept_rate"]),
@@ -433,18 +467,30 @@ def render_md(report: dict[str, Any]) -> str:
             )
             + " |"
         )
+    if any(r.get("pair_labels") for r in rows):
+        lines += ["", "## 짝 라벨 결함률(참고 — 생성 칸 꼴 비교, D2-0478 ③)", ""]
+        for r in rows:
+            pl = r.get("pair_labels")
+            lines.append(
+                f"- {r['tool']} · {r.get('arm') or r['model']}: "
+                + (
+                    "짝 라벨 없음"
+                    if not pl
+                    else f"{_fmt(pl['rate'])} ({pl['k']}/{pl['n']}, 감사자 갈림 {pl['split_excluded']} 뺌)"
+                )
+            )
     lines += ["", "## 탈락 이유 상위 5", ""]
     for r in rows:
         t = r["metrics"]["top_reasons"]
         lines.append(
-            f"- {r['tool']} · {r['model']} — C1: {t['c1'] or '없음'} · C2: {t['c2'] or '없음'}"
+            f"- {r['tool']} · {r.get('arm') or r['model']} — C1: {t['c1'] or '없음'} · C2: {t['c2'] or '없음'}"
         )
     lines += ["", "## 최종 선택 때 고려 사항", ""]
     for r in rows:
         c = r["considerations"]
         ep = c.get("endpoint") or {}
         lines.append(
-            f"- {r['tool']} · {r['model']} — 라이선스 {c['license']} · 학습 허용 목록 {'안' if c['license_allowed'] else '밖'}"
+            f"- {r['tool']} · {r.get('arm') or r['model']} — 라이선스 {c['license']} · 학습 허용 목록 {'안' if c['license_allowed'] else '밖'}"
             + ("" if c["license_allowed"] else f" · {c['pilot_note']}")
             + f" · 서빙 판 확인(revision_verified) {c['revision_verified']} · 끝점 0번 검사: 도구 호출 {ep.get('tool_calls')} · 구조 출력 강제 {ep.get('json_schema')} · 고정 요청 토큰 {ep.get('fixed_prompt_tokens')}"
         )
@@ -511,14 +557,52 @@ def render_tsv(report: dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+def pair_labels(a: Arm, audits: list[tuple[Any, list[dict], list[dict]]]) -> dict[str, Any] | None:
+    """생성 칸 꼴 비교의 짝 라벨(GE84·D2-0478 ③) — 개발 묶음 행 가운데 층위 `pair` 이고 글 sha 가 이 갈래 **채택 단위의 마지막 시도 글**과 같은 행의
+    두 감사자 일치 결함 몫(참고). 행 판단은 judge_compare 와 같은 규칙(감사자 갈림·하나뿐인 행 뺌). 짝 라벨 행이 없으면 None."""
+    if not audits:
+        return None
+    from .judgecmp import row_judgments  # noqa: PLC0415 — judgecmp 가 이 모듈을 import
+
+    judg, rows = row_judgments(audits)
+    shas = set()
+    for ln in a.lines:
+        if ln["status"] == "generated":
+            got = [x.get("text_sha256") for x in ln["attempts"] if x.get("text_sha256")]
+            if got:
+                shas.add(got[-1])
+    mine = [r for r in rows.values() if r.get("layer") == "pair" and r.get("text_sha256") in shas]
+    if not mine:
+        return None
+    js = [judg.get(r["row_id"]) for r in mine]
+    k, n = sum(1 for j in js if j == "defect"), sum(1 for j in js if j in ("defect", "ok"))
+    return {
+        "k": k,
+        "n": n,
+        "split_excluded": sum(1 for j in js if j == "split"),
+        "rate": _pct(k, n),
+        "note": "참고 — 짝 라벨(층위 pair) 가운데 이 갈래 채택 글과 이어진 행의 두 감사자 일치 결함 몫. 「크게 나빠짐」 안전 확인용",
+    }
+
+
 def build_report(
-    arms: list[Arm], licenses: list[str], inputs: list[dict[str, str]]
+    arms: list[Arm],
+    licenses: list[str],
+    inputs: list[dict[str, str]],
+    audits: list[tuple[Any, list[dict], list[dict]]] | None = None,
 ) -> dict[str, Any]:
-    rows = [row_of(a, licenses) for a in sorted(arms, key=lambda x: (x.tool, x.model))]
+    order = sorted(arms, key=lambda x: (x.tool, x.model, x.harness))
+    lab = arm_labels(arms)
+    rows = []
+    for a in order:
+        r = row_of(a, licenses)
+        r["arm"] = lab[id(a)]
+        r["pair_labels"] = pair_labels(a, audits or [])
+        rows.append(r)
     setup: dict[str, Any] = {}
-    for a in sorted(arms, key=lambda x: (x.tool, x.model)):
+    for a in order:
         d = a.units_doc
-        setup[f"{a.tool}/{a.model}"] = {
+        setup[f"{a.tool}/{lab[id(a)]}"] = {
             "chunks_content_id": next(
                 (x["content_id"] for x in d["inputs"] if x["role"] == "chunks"), ""
             ),
@@ -526,6 +610,7 @@ def build_report(
             "skills": d["skills"],
             "judge_skills": d["judge_skills"],
             "harness": d["harness"],
+            "pack": _setup_value(a, "pack"),
             "sampling": d["sampling"],
             "setup_params_sha256": d["setup_params_sha256"],
         }
@@ -568,15 +653,28 @@ def run_compare(
         params=tool.params_for(p, "compare", "builtin"),
         cache_ignore=tool.cache_ignore,
     )
-    parents = [{"role": "arms", "content_id": i.content_id} for i in ins]
+    auds = [
+        F.load_input(
+            out, f"audits[{i}]", r.model_dump(), expect_type="gen_audit", consumer_is_sample=True
+        )
+        for i, r in enumerate(getattr(p, "audits", None) or [])
+    ]
+    parents = [{"role": "arms", "content_id": i.content_id} for i in ins] + [
+        {"role": "audits", "content_id": i.content_id} for i in auds
+    ]
     key = F.derivation_key(body, parents)
     name = str((bundle.get("outputs") or {}).get("report") or "gen-pilot-compare")
     hit = F.cached(out, key, name)
     if hit is not None:
         return {"report": hit.relative_to(out).as_posix(), "cached": {"report": True}}
     arms = [Arm(i) for i in ins]
+    from .judgecmp import _read_audit  # noqa: PLC0415
+
     report = build_report(
-        arms, p.training_licenses, [{"role": i.role, "content_id": i.content_id} for i in ins]
+        arms,
+        p.training_licenses,
+        [{"role": i.role, "content_id": i.content_id} for i in [*ins, *auds]],
+        [_read_audit(i.dir) for i in auds],
     )
     names = compare_measure_names(tool.name)
     m: dict[str, Any] = dict.fromkeys(names)
@@ -645,9 +743,16 @@ def post_report(tool: GenTool, d: Path, out: Path, p: Any) -> list[F.Finding]:
         )
         for i, r in enumerate(p.arms)
     ]
-    want = {(a.tool, a.model): a for a in arms}
+    want = {(a.tool, a.model, a.harness): a for a in arms}
     for r in got["rows"]:
-        a = want.get((r["tool"], r["model"]))
+        a = want.get((r["tool"], r["model"], r.get("harness") or "")) or next(
+            (
+                x
+                for x in arms
+                if (x.tool, x.model) == (r["tool"], r["model"]) and "harness" not in r
+            ),
+            None,
+        )
         if a is None:
             f.append(
                 F.Finding(

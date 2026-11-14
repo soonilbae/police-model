@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/gencli.py
-# sha256: dde4d15a1968cf5175273a9bf0f7190998f763d021373c1c8c30dcf10dbe3337
+# sha256: ca77f0450290a394700a0017e5c974da207486dc2839db9f600105753942d2d7
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """생성 명령 공통 틀(엔진 설계 §E2.3 `gencli`) — `generate`·`compare`·개발 명령 `postcheck` 의 틀과 시작 전 검사(`precheck`).
@@ -926,10 +926,28 @@ def precheck(tool: GenTool, command: str, raw: dict[str, Any], out: Path) -> lis
                 )
                 for i, r in enumerate(p.arms)
             ]
+            auds = [
+                F.load_input(
+                    out,
+                    f"audits[{i}]",
+                    r.model_dump(),
+                    expect_type="gen_audit",
+                    consumer_is_sample=True,
+                )
+                for i, r in enumerate(getattr(p, "audits", None) or [])
+            ]
         except F.Fail as e:
             return f + e.findings
-        for why in F.revoked_problems(out, [i.content_id for i in ins]):
+        for why in F.revoked_problems(out, [i.content_id for i in [*ins, *auds]]):
             f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+        if auds:  # 짝 라벨 개발 묶음(GE84) — 소비자 경계 재검사(GE86)
+            from . import audit as AU  # noqa: PLC0415
+
+            for a in auds:
+                for why in AU.dev_audit_boundary_problems(a.dir):
+                    f.append(
+                        F.Finding("inputs.boundary_recheck", "input_invalid", f"{a.ref}: {why}")
+                    )
         f += precheck_arms(ins)
     why = F.output_writable_problem(out)
     if why:

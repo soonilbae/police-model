@@ -924,10 +924,28 @@ def precheck(tool: GenTool, command: str, raw: dict[str, Any], out: Path) -> lis
                 )
                 for i, r in enumerate(p.arms)
             ]
+            auds = [
+                F.load_input(
+                    out,
+                    f"audits[{i}]",
+                    r.model_dump(),
+                    expect_type="gen_audit",
+                    consumer_is_sample=True,
+                )
+                for i, r in enumerate(getattr(p, "audits", None) or [])
+            ]
         except F.Fail as e:
             return f + e.findings
-        for why in F.revoked_problems(out, [i.content_id for i in ins]):
+        for why in F.revoked_problems(out, [i.content_id for i in [*ins, *auds]]):
             f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+        if auds:  # 짝 라벨 개발 묶음(GE84) — 소비자 경계 재검사(GE86)
+            from . import audit as AU  # noqa: PLC0415
+
+            for a in auds:
+                for why in AU.dev_audit_boundary_problems(a.dir):
+                    f.append(
+                        F.Finding("inputs.boundary_recheck", "input_invalid", f"{a.ref}: {why}")
+                    )
         f += precheck_arms(ins)
     why = F.output_writable_problem(out)
     if why:
