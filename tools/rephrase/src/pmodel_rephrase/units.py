@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
-import importlib.metadata
 import math
 import re
 import unicodedata
@@ -144,12 +143,8 @@ def prompts_sha256() -> str:
 
 
 def harness_version(kind: str) -> str:
-    if kind != "agent":
-        return "single_call-1"
-    try:
-        return "deepagents-" + importlib.metadata.version("deepagents")
-    except importlib.metadata.PackageNotFoundError:
-        return "deepagents-?"
+    """도구 반복 구현의 판 — 지금은 자체 `own` 반복(옛 값은 `deepagents-0.7.32`, 엔진 설계 §E9.5 ①②)."""
+    return "single_call-1" if kind != "agent" else G.LOOP_VERSION
 
 
 # ───────────────────────────── 배정·skill ─────────────────────────────

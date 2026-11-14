@@ -93,7 +93,7 @@ def params_for(p: QagenParams, command: str, engine: str) -> dict[str, Any]:
 
 
 def engine_name(p: QagenParams) -> str:
-    return os.environ.get("PMODEL_QAGEN_ENGINE") or p.engine
+    return p.engine
 
 
 def engine_versions(engine: str, harness: str) -> dict[str, str]:
@@ -105,9 +105,10 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
         "factcheck": FC.CHECKER_VERSION,
         "qakit": K.QAKIT_VERSION,
     }
+    tree = G.gencore_tree()
+    if tree:  # 엔진 사본 지문 — 정본 판 이름(gencore)만으로는 같은 판의 다른 바이트를 못 가름(엔진 설계 §E7.3)
+        out["gencore_tree"] = tree
     pk = ["httpx"] if engine == "openai_http" else []
-    if harness == "agent":
-        pk += ["deepagents", "langchain", "langchain-core", "langgraph"]
     for name in pk:
         try:
             out[name] = md.version(name)
@@ -205,7 +206,7 @@ async def _endpoint_probes(
     facts: dict[str, Any] = {
         "served_model": ids[0].get("id"),
         "max_model_len": ids[0].get("max_model_len"),
-        "models_sha256": G.sha_hex(G.canonical(models)),
+        "models_sha256": engine.models_fingerprint(models),
         "json_schema": schema_ok,
         "tool_calls": tool_calls,
         "think_off": think_off,
@@ -469,13 +470,28 @@ def _run_generate(
         else None
     )
     reuse_calls = CK.read_calls(reuse.dir) if reuse is not None else {}
+    replay = None
+    if (
+        eng == "replay"
+    ):  # 장부 재생(엔진 설계 §E2.5) — 끝점 사실은 기준 장부 units.json 에서 읽고 env·네트워크는 쓰지 않음
+        assert reuse is not None  # precheck replay.reuse_present 가 보장
+        replay = G.replay_setup(
+            reuse.dir,
+            want_judge=G.paired_choice(p.model.name, p.paired_models, p.paired_model_specs)
+            is not None,
+            replayed_from=reuse.content_id,
+        )
     endpoint = (
-        G.endpoint_from_env()
+        replay.endpoint
+        if replay is not None
+        else G.endpoint_from_env()
         if eng == "openai_http"
         else G.EndpointInfo("fake://", "FAKE_KEY", "fake-model", 32768, 4)
     )
     engine = (
-        FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=endpoint.model)
+        replay.engine
+        if replay is not None
+        else FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=endpoint.model)
         if eng == "fake"
         else G.HttpEngine(endpoint, http_retries=p.http_retries)
     )
@@ -499,12 +515,16 @@ def _run_generate(
     if pc is not None:
         jname, jspec = pc
         jendpoint = (
-            G.endpoint_from_env(var=G.PAIRED_ENDPOINT_ENV)
+            replay.judge_endpoint
+            if replay is not None
+            else G.endpoint_from_env(var=G.PAIRED_ENDPOINT_ENV)
             if eng == "openai_http"
             else G.EndpointInfo("fake://", "FAKE_KEY", f"fake-judge-{jname}", 32768, 4)
         )
         jengine = (
-            FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=jendpoint.model)
+            replay.judge_engine
+            if replay is not None
+            else FQ.QagenFakeEngine(G.FakeKnobs.from_env(), served_model=jendpoint.model)
             if eng == "fake"
             else G.HttpEngine(jendpoint, http_retries=p.http_retries)
         )
@@ -887,6 +907,9 @@ def _run_generate(
         jskills_used,
         judge_facts_box or None,
     )
+
+    if replay is not None:  # 재생 run 표지 — 어느 기준 장부를 재생했나(엔진 설계 §E2.5)
+        units_doc["replayed_from"] = replay.replayed_from
 
     def write_items(d: Path) -> None:
         F.write_sharded(d / "records", items)

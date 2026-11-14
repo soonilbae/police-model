@@ -8,7 +8,7 @@ python -m pmodel_qagen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 ```
 
-- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, deepagents 0.7.32 · langchain 1.4.7 …). spine 이 `PYTHONPATH=tools/qagen/src` 로 이 인터프리터에서 도구를 띄움. 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
+- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic — deepagents·langchain 은 gc-3 에서 뺌). spine 이 `PYTHONPATH=tools/qagen/src` 로 이 인터프리터에서 도구를 띄움. 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
 - `generate`(scope = pilot): 코드가 조각마다 **문항 자리**(정답 구절·그 구절이 든 원문 문장·꼴)를 정하고 → 생성 에이전트가 질문(참거짓은 참 진술) 한 문장만 씀 → 1차 결정적 검사(C1) → 탈락분 재시도 1회 → **같은 모델 왕복 답**(코드 정답과 대조) → **같은 모델 판정 에이전트**(인용을 코드가 재대조) → 근접 중복 묶음 단계 → 망침 표본 · 산출 둘(문항 `synthetic_jsonl` · 단위 장부+호출 기록 `generation_units`).
 - 산출 문항 = `records/shard_{idx:06d}.jsonl.zst`(training_jsonl 꼴 — `id`·`task_name`·`messages[user, assistant]`·`meta{…, qa{question, answer}, gen{…}}`). 대화 틀이 아니라 질문·정답 칸이고, CPT 글 렌더는 mix 몫.
 - 단위 장부 두 층: 조각 줄(`kind = unit`, 조각마다 정확히 하나 — 상태는 자리들의 상태에서 정해짐) + 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`, 상태 기계·시도·판정이 여기). measure `qagen.ledger`(자리 층)·`qagen.chunk_ledger`(조각 층) 둘 다 보존식 `in = out + Σ dropped`.
