@@ -43,7 +43,9 @@ def test_replay_reproduces_a_ledger_with_zero_sent_and_only_the_engine_field_dif
     uj_a = json.loads((ua / "units.json").read_text(encoding="utf-8"))
     uj_b = json.loads((ub / "units.json").read_text(encoding="utf-8"))
     assert uj_b["replayed_from"] == json.loads((ua / "manifest.json").read_text())["content_id"]
-    assert uj_b["endpoint"] == uj_a["endpoint"], "끝점 사실은 기준 장부 값 그대로(models_sha256 포함)"
+    assert uj_b["endpoint"] == uj_a["endpoint"], (
+        "끝점 사실은 기준 장부 값 그대로(models_sha256 포함)"
+    )
     pa = T.rows(T.art_dir(out, "rephrase", "rephrase-pilot"), "documents")
     pb = T.rows(T.art_dir(out, "rephrase", "rp-b"), "documents")
     assert [x["metadata"]["gen"]["engine"]["name"] for x in pb] == ["replay"] * len(pb) and pb
@@ -67,7 +69,9 @@ def test_replay_miss_stops_without_sending_and_writes_nothing(tmp_path):
     out, (c, r, b), ua = first_run(tmp_path, n=2)
     rc, st, log = T.run(
         "generate",
-        T.params(c, r, b, engine="replay", reuse=T.ref_of(out, ua), seed=99),  # 시드가 바뀌어 요청 본문이 달라짐
+        T.params(
+            c, r, b, engine="replay", reuse=T.ref_of(out, ua), seed=99
+        ),  # 시드가 바뀌어 요청 본문이 달라짐
         out,
         tmp_path / "r2",
         outputs=B_OUT,
