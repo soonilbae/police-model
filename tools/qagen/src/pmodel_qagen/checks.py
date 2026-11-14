@@ -614,7 +614,7 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                     f"환경 변수 {k} 가 있습니다 — 생성 도구는 끝점 하나에만 닿아야 하므로 프록시를 쓰지 않습니다",
                 )
             )
-    # env.no_tracing — LangSmith 를 쓰지 않으므로(deepagents·langchain 제거) 언제나 통과. 항목 이름만 남김(계약 판 2 에서 지움 — 엔진 설계 §E9.5)
+    # (옛 precheck env.no_tracing 은 LangSmith 가 없어져 계약 판 2 에서 지움 — 엔진 설계 §E9.7)
     f += skills_findings(out)
     f += pack_findings(out)
     f += replay_findings(p, out)
