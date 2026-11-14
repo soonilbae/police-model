@@ -61,3 +61,4 @@
 - [project-qagen-v34-rule-cleanup.md](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되돌림·저장 기록 재생이 장부와 정확히 일치·기록만 배선·삭제 규칙 0발동 확인법
 - [project-gen-engine-step1.md](project-gen-engine-step1.md) — 생성 엔진 단계 1(gc-3): own 반복 사슬 100% 재현·replay 샌드박스가 진짜 output/_versions.jsonl 에 덧붙인 사고·기준선 계약 실패 8건·워크트리 시험 PYTHONPATH
 - [project-gen-engine-step2.md](project-gen-engine-step2.md) — 생성 엔진 단계 2(gc-4): 장부는 키 정렬 저장(스키마 속성 순서 소실)·플러그인 함수 자체 등록·reads_params 에 단위 나누기 칸 넣지 말 것·ruff format src 통째 금지·하네스 heredoc 제약
+- [project-gen-engine-step2b-flow.md](project-gen-engine-step2b-flow.md) — 생성 엔진 단계 2 보완(gc-5): run_state_machine 을 칸 콜백으로 재사용해 재생 동등성 차이 0·검사 순서=yaml 순서·포맷 뒤 replace 패치 무음 실패·남은 gencli
