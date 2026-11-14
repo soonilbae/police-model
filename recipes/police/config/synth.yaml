@@ -103,36 +103,50 @@ synth:
         qwen3-5-122b-a10b: {repo: Qwen/Qwen3.5-122B-A10B, revision: null, kind: instruct, params_b: 122, family: qwen, license: Apache-2.0, chat_template_kwargs: {enable_thinking: false}}
         gpt-oss-120b: {repo: openai/gpt-oss-120b, revision: null, kind: instruct, params_b: 117, family: gpt-oss, license: Apache-2.0, thinking: {default: "on", off_method: none, reasoning_channel: separate}, chat_template_kwargs: {}, request_fields: {reasoning_effort: medium}}   # 2026-11-13 판정은 medium(실험: 망친 글 잡기 다르게쓰기 75→100%·문답 78→100%), 생성은 등록부 low
     skill_rounds_max: 2        # 파일럿 잠정값(D2-0443 — Q2-163)
-    # ── 판정 방식 비교·생성 개선 멈출 기준(제안 — 엔진 설계 판 4.1 docs/design/generation-engine.md §E9.10 (라), 2026-11-15 D2-0481) ── ★ 주석만 — 읽는 도구 없음(audit_import·rejudge·judge_compare 구현 전)
-    #   세 키는 synth.generation 아래 자리(레시피 초안의 params_from_config 경로 = synth.generation.<키>). 같은 이름 키가 다른 config 파일에 없음을 확인함(같은 키는 한 파일에만).
-    #   실키로 옮기는 것은 단계 3 배선 회차(그때 packages/pmodel-testing/tests/test_p1_close_te.py 의 선언 집합도 함께 — test-engineer)
-    # quality_target:                       # D2-0468 ① — 생성 개선 반복을 멈추고 대량 생성 계획으로 가는 기준. 판단은 새 표본 감사 한 번(D2-0468 ② — 단계 4)
-    #   defect_max_pct: {qagen: 5, rephrase: 10}   # 판정 통과분 가운데 두 감사자 일치 결함 비율 상한(결함 = 다르게쓰기 verdict fail · 문답 strict fail)
-    #   sample_size: [100, 120]             # D2-0468 ② 판정 통과분 새 표본 크기(synth.answer_audit.sample_items 와 다른 표본 — 그쪽은 검사기 보정 표본)
-    #   c1_rejected_layer: [40, 60]         # D2-0469 ④ 새 표본에 섞는 C1 탈락 층
-    #   # 대량 생성의 문은 둘이다(D2-0473 ②): 이 기준과 synth.answer_audit.max_error_pct(정답 정확성 표본 감사의 오류율 상한 — 넘으면 대량 생성 금지. 값은 그 키 한 곳).
-    #   #   재는 것이 다름 — 이 기준 = 판정 통과분 전체의 결함(두 감사자 일치, 개선 반복의 표본) · answer_audit = 정답 자체의 오류율(검사기 보정 표본).
-    #   #   둘 다 만족해야 대량 생성. 한쪽만 만족하면 막힘. 같은 표본으로 둘을 재지 않음(표본·감사 기준이 다름). synth.fact_check_fail_max_pct(사실 보존 검사 실패율)와도 따로 둠
-    # judge_compare:                        # D2-0471 ②·D2-0478·D2-0479 ① — 단계 3 판정 방식 비교 채택 기준(기준 갈래 = current). 판정 모델은 모든 갈래 gpt-oss — cross_judge.pairs 가 정본(D2-0478 ①)
-    #   acceptance_drop_max_pp: 3           # 채택률(단위)이 이만큼까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄) — 모든 갈래(D2-0471 ②)
-    #   defect_rise_max_pp: 5               # 판정 통과분 결함률이 이만큼까지 올라도 비열등 — 비용 절감 갈래만(D2-0471 ②)
-    #   require_cost_reduction: true        # 채택 1건당 토큰(생성 + 판정)이 줄어야 채택 — 비용 절감 갈래(LLM 도구 끄기)만(D2-0479 ①)
-    #   quality_cost_cap: 1.5               # 사람 결정 D2-0483(Q2-168 닫힘 — 설계 Q-E20): 기준 갈래(current) 채택 1건당 토큰의 배수. 품질 개선 갈래(다르게쓰기만)의 채택 1건당 토큰 상한.
-    #                                       #   품질 갈래는 결함률이 기준보다 낮고(보수 끝) 비용이 이 상한 안이면 채택(D2-0479 ①). 비면 judge_compare precheck params.decided 가 막음(품질 갈래가 있을 때)
-    #                                       #   ※ quality_target(멈출 기준)과 이름이 비슷하나 뜻이 다름 — 이것은 품질 갈래의 비용 상한
-    #   same_rewrites_and_candidates: true  # 고쳐 쓰기 횟수·후보 수 양쪽 같게(D2-0471 ② 결정 문구 — rejudge 는 고정 글 한 번 판정으로 지킴)
-    #   defect_decide_on: point_with_bounds # D2-0478 ④ — 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더(구간 끝 규칙 아님)
-    #   new_pass_topup_max: 40              # D2-0478 ② — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 라벨(도구·갈래마다)
-    #   pair_labels_per_tool: 40            # D2-0478 ③ — 생성 칸 비교의 짝 라벨 수(같은 조각 두 갈래 글, 도구마다)
-    #   arms:                               # 판정 갈래 — 이름 = 방식. kind: reference(기준)·cost(비용 절감)·quality(품질 개선). 판정 모델 칸 없음(GE59 — 정본은 cross_judge.pairs)
-    #     current: {mode: current, kind: reference}
-    #     single:  {mode: single,  kind: cost}
-    #     aligned: {mode: aligned, kind: quality, tools: [rephrase]}   # D2-0468 ④ 문장 맞대기 — 다르게쓰기만
-    # dev_bundle:                           # D2-0468 ② 개발 묶음(지난 감사 — 고치는 데만) — audit_import 가 읽는 판 목록
-    #   dir: null                           # 감사 폴더 자리(work/ — 기계 값. spine 이 기계 값을 도구 파라미터로 넘기는 길이 있으면 pmodel.toml 로 — 설계 Q-E19, 회차 2 에서 정함). 저장 뒤에는 산출만 씀
-    #   pins: null                          # 파일 고정 목록 {판: {파일: sha256}} — 기계 값, dir 과 같은 자리(Q-E19). 비어 있으면 첫 실행 오류(audit_source_changed)가 목록을 내어 줌(GE63)
-    #   rephrase: [audit4, audit5, audit7, audit8, audit10, audit12, audit14]   # audit14 = 새 표본 감사였고 개발 묶음에 넣음(D2-0477). audit4 는 저장하되 판정 비교에서는 재구성 불가(GE54)
-    #   qagen:    [audit4, audit5, audit6, audit9, audit11, audit13, audit15]   # audit6 = audit4·5 문답 행의 새 기준 라벨, audit15 는 D2-0477
+    # ── 판정 방식 비교·생성 개선 멈출 기준(엔진 설계 판 4.1 docs/design/generation-engine.md §E9.10 (라) — 회차 2 배선에서 실키로, 2026-11-15 D2-0481·GE88) ──
+    #   세 키는 synth.generation 아래 자리 — 레시피 판정 방식 비교 단계(rephrase_/qagen_ dev_audit·rejudge_*·judge_compare)가 params_from_config 로 읽음. 같은 이름 키는 다른 config 파일에 없음.
+    quality_target:                       # D2-0468 ① — 생성 개선 반복을 멈추고 대량 생성 계획으로 가는 기준. 판단은 새 표본 감사 한 번(D2-0468 ② — 단계 4). judge_compare 는 「참고 — 개발 묶음 추정」으로만 나란히 적음
+      defect_max_pct: {qagen: 5, rephrase: 10}   # 판정 통과분 가운데 두 감사자 일치 결함 비율 상한(결함 = 다르게쓰기 verdict fail · 문답 strict fail)
+      sample_size: [100, 120]             # D2-0468 ② 판정 통과분 새 표본 크기(synth.answer_audit.sample_items 와 다른 표본 — 그쪽은 검사기 보정 표본)
+      c1_rejected_layer: [40, 60]         # D2-0469 ④ 새 표본에 섞는 C1 탈락 층
+      # 대량 생성의 문은 둘이다(D2-0473 ②): 이 기준과 synth.answer_audit.max_error_pct(정답 정확성 표본 감사의 오류율 상한 — 넘으면 대량 생성 금지. 값은 그 키 한 곳).
+      #   재는 것이 다름 — 이 기준 = 판정 통과분 전체의 결함(두 감사자 일치, 개선 반복의 표본) · answer_audit = 정답 자체의 오류율(검사기 보정 표본).
+      #   둘 다 만족해야 대량 생성. 한쪽만 만족하면 막힘. 같은 표본으로 둘을 재지 않음(표본·감사 기준이 다름). synth.fact_check_fail_max_pct(사실 보존 검사 실패율)와도 따로 둠
+    judge_compare:                        # D2-0471 ②·D2-0478·D2-0479 ① — 단계 3 판정 방식 비교 채택 기준(기준 갈래 = current). 판정 모델은 모든 갈래 gpt-oss — cross_judge.pairs 가 정본(D2-0478 ①)
+      acceptance_drop_max_pp: 3           # 채택률(단위)이 이만큼까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄) — 모든 갈래(D2-0471 ②)
+      defect_rise_max_pp: 5               # 판정 통과분 결함률이 이만큼까지 올라도 비열등 — 비용 절감 갈래만(D2-0471 ②)
+      require_cost_reduction: true        # 채택 1건당 토큰(생성 + 판정)이 줄어야 채택 — 비용 절감 갈래(LLM 도구 끄기)만(D2-0479 ①)
+      quality_cost_cap: 1.5               # 사람 결정 D2-0483(Q2-168 닫힘 — 설계 Q-E20): 기준 갈래(current) 채택 1건당 토큰의 배수. 품질 개선 갈래(다르게쓰기만)의 채택 1건당 토큰 상한.
+      #                                     품질 갈래는 결함률이 기준보다 낮고(보수 끝) 비용이 이 상한 안이면 채택(D2-0479 ①). 비면 judge_compare precheck params.decided 가 막음(품질 갈래가 있을 때)
+      #                                     ※ quality_target(멈출 기준)과 이름이 비슷하나 뜻이 다름 — 이것은 품질 갈래의 비용 상한
+      defect_decide_on: point_with_bounds # D2-0478 ④ — 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더(구간 끝 규칙 아님)
+      new_pass_topup_max: 40              # D2-0478 ② — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 라벨(도구·갈래마다)
+      # 읽는 도구가 없는 결정 값 둘(GE95 — 실키로 두지 않음, 사람 절차의 값): same_rewrites_and_candidates: true(D2-0471 ② 결정 문구 — rejudge 가 고정 글 한 번 판정으로 지킴) ·
+      #   pair_labels_per_tool: 40(D2-0478 ③ — 생성 칸 비교의 짝 라벨 수, 같은 조각 두 갈래 글을 도구마다 40쌍 — 시트 짓기 명령이 생기면 그 파라미터로)
+      arms:                               # 판정 갈래 — 이름 = 방식. kind: reference(기준)·cost(비용 절감)·quality(품질 개선). 판정 모델 칸 없음(GE59 — 정본은 cross_judge.pairs). 레시피 단계마다 하나를 judge_arm 으로 읽음
+        current: {mode: current, kind: reference}
+        single: {mode: single, kind: cost}
+        aligned: {mode: aligned, kind: quality, tools: [rephrase]}   # D2-0468 ④ 문장 맞대기 — 다르게쓰기만(문답 단계 없음 — precheck rejudge.arm_allowed 가 막음)
+    dev_bundle:                           # D2-0468 ② 개발 묶음(지난 감사 — 고치는 데만) — audit_import 가 읽는 판 목록. 저장 뒤에는 산출(gen_audit)만 씀(§E1 ⑨)
+      dir: work/p3-baseline               # 감사 폴더 — 작업 폴더(저장소 루트) 기준 상대 경로(Q-E19: spine 이 기계 값을 도구 파라미터로 넘기는 길이 없어 config 에 둠 — 회차 2 결정). work/ 는 git 제외
+      pins:                               # 파일 고정 목록 {판: {파일: sha256}}(GE63 — 파라미터라 run_key 에 듦). 감사를 고치면 새 판 이름으로 적고 이 표를 새로 옮겨 적음. 비우면 첫 실행 오류(audit_source_changed)가 목록을 내어 줌
+        audit4: {key_qa.jsonl: 823ee6b84e07572680e32b1dce94449ac1b147e82604343a356de7b9333a4425, key_rp.jsonl: 43ab9ae01c222cdca116638104a2bffcfca65e1b9849f3cf79ba1368711ad9b2, labels_qa_A.jsonl: db73bf8aa73c478ff6a9186b472c11b33bc12d9962a453b2069a5365835fd3d2, labels_qa_B.jsonl: 39861d530080279cbe7debf4e7633f5cab0e4fd829d333f2aaedfc352bb73644, labels_rp_A.jsonl: 4133d84ea1f334959dccd8e1c897fb8e133a8f2422767595b1873b4410d69f08, labels_rp_B.jsonl: b723e30b3a80cf04080860dde08599ea71eaa524d2c8080c01f0872f37c02a5b, sheet_qa.jsonl: 06d8f21740d1b1d62a8d77becf9952e937d01bf35c9f1b5405218876f0c3d6e0, sheet_rp.jsonl: 95ba9f166c7e90be3c313d19734a3b7de14333271d5d3fab513fd484a2e6638b}
+        audit5: {key.jsonl: 1c8d12c1b176f59d1bc7a45561f051353e9d0c250c404b7cc89b0b9dfa118f79, labels_A.jsonl: 2e4c5b6ddc51d0ee0787fef8239985603708c00db9649bca79a260d180f6a47e, labels_B.jsonl: 5e1d2b7449db2b6895a8bb06b81a8e306d29365afe348a44b1f3c00139fbd4ae, sheet.jsonl: f90125603a89953075c380851235fd01d1468cb2f843fb9bc8bd317d27bd7356}
+        audit6: {labels_A.jsonl: 3d66d154c0ce80ce2ad584c77ee872967eab0bc2c0c3b7ecbcb10f1680b9808d, labels_B.jsonl: e60a6b5c70272efbc35a7713ba0dae2fdfabfb714086ef196f8d03abd8388cc6}
+        audit7: {key.jsonl: d024ad1cb0bf252630e4a27116ac56e282f9024915409e3864830e3b8352bffc, labels_A.jsonl: 0214898691315d47b69180d362416bf041e97aa50de46278628450ca2a7a8611, labels_B.jsonl: 2f9854dd1bb15ae6c5c477f8f8bc5748d23312ff97849b2550accca61066ea86, sheet.jsonl: 8dabe754ecc18f85220f2d94832e257dc2841ae3955c1f516cdb30aced89118f}
+        audit8: {key.jsonl: 3507425e956eee4227c0bf0a39de6e837f0d12a23af204a39d6ba84de94b6e89, labels_A.jsonl: 6731e9eb4f941f15cb03d8194621bddf6f37804522db754da590c2e5de6465ec, sheet.jsonl: 545e5cd4ee1c29546be7689fe06586b6af3330a71a851cb5a7c3b9050d1c1db3}
+        audit9: {key.jsonl: f31e5db841a4c09f6b7dad9e9abeefa2db3fefac67a580e2c70ec3aa74400eb2, labels_A.jsonl: 3ded1934ed1f250dfd997e829586a7bc24d4922c84cea4867102b3656aa48048, labels_B.jsonl: db42fa1a19c93dc73044ab614c5022b6aead58b472a9f4c67b77989a528ec727, sheet.jsonl: 5c5dabb6c71a2eec7adb320382c488e0c1ff4e4f373369825813f97ec3624510}
+        audit10: {key.jsonl: 37706ab8e9d2c03c154415fcbed29a7c52f6e40788a134d2025fe085a8cc2644, labels_A.jsonl: c289b127d7d1e38c1da56b9b8cf8561cb96ba29fb9bf47611914e00df2ec14d0, labels_B.jsonl: a74712138d6c85f3bddc720fded52fc1238cfbe3af7898aced717f2b7f0b62ef, sheet.jsonl: 82f1921f2a577b0c3828870deaa5087bd24b28614ce583bdf05aa7bd344fe020}
+        audit11: {key.jsonl: 70ceac48d8e10c3df7e7b51b9205432276898db6d26839db0a0294cc312ec0a1, labels_A.jsonl: 64320ba0a8ca89a9bb6b2d3363daaaded0975f572c37177df1fdf55721e471c0, labels_B.jsonl: b8f30d10f23f9aca8de9c6a6bb9f4ebb16af66d2eee56ad13b5ffe79694f62f4, sheet.jsonl: 660b22da483e5a47efb5558f9c31f7b1eacff9f20b6d9f298efa83482c1c4494}
+        audit12: {key.jsonl: e5c6ec954f166228d7e76653aba1c1b675227427b97fb1f3737ce0b0def47839, labels_A.jsonl: 4767c50792e53d12ffcc1812529a8e72ad78675970413b8a88ecfe9eb83cfa94, labels_B.jsonl: f1496af9f741d82ce4e091324e03d96261877a02e75d526ccda498d76e8d410f, sheet.jsonl: c527b455bccbdfe64502bd0e7b179cc67803bd5c72495f70ebc93f1ddcffc572}
+        audit13: {key.jsonl: fc61ccda23af08e6ebf4cc10ae02936f663dce7e133ed0476c17a8d9df73352d, labels_A.jsonl: ceba7fb1864edae2de773b70f8e65b239d91f0f9f363d9d083c02b5dd5fb4e78, labels_B.jsonl: 23c4c8d3ab7b42f0f65931ba2fb290d8a6f368b525da4545f1111c0707e93321, sheet.jsonl: 7bf0abdea088699e3022ab41d950f4767352ea6cd0caf49e3bfa53e71588ab90}
+        audit14: {key.jsonl: c4b0d1f737fcf7a645b2fcba5aeb9df9973910c365a9465d0b2d65ca80d4b37a, labels_A.jsonl: 48c553027360e3fe9c2c1949300fddceef63448bd6b030b7eb84495982a3f1ad, labels_B.jsonl: d6e8bbdcfef06e832a5e737de9ad145fe2d9c1b1c8b23c45fd66099655567df7, sheet1.jsonl: ae2c1b64ec33902ea3c78efb72de4c03f9d07338b4afe5a1286a8b02cd8ba6eb, sheet2.jsonl: 514cfa6b38098ebed3ccb76478d9e9f9fc25187793d77e0fe7757428ed0f6cd1, sheet3.jsonl: 3d2599bfd1dd1383662335f62a088278f762dd15d67fddf0d69d68de0b4264cc}
+        audit15: {key.jsonl: 6f6ce679f6a78ba425cabc2a4df1cc32a7582b266fbd01f2de493ab9592e9a5d, labels_A.jsonl: 8d51a934c29d8e4f027524c9bd638bfc9c65100ddb5399548465d09ac8652642, labels_B.jsonl: 3d6ed4e1104d02be433892a280749fb6ce69d5cdf99333626afeb92c4de44ef3, sheet1.jsonl: 00546af6e2b0cf3e401062e080eac2abfe027a02439b172098e5d0acc297a290, sheet2.jsonl: e39bc0d82a95533c887bfdcca30b71422a52339f2a894da4b489df4a8f498077, sheet3.jsonl: e5dba5b776f2fa8f920529927386006ea14f1c3919248752a65fe4bcdd4ac799}
+      rephrase: [audit4, audit5, audit7, audit8, audit10, audit12, audit14]   # audit14 = 새 표본 감사였고 개발 묶음에 넣음(D2-0477). audit4 는 저장하되 판정 비교에서는 재구성 불가(GE54 — chunk_absent)
+      qagen: [audit4, audit5, audit6, audit9, audit11, audit13, audit15]      # audit6 = audit4·5 문답 행의 새 기준 라벨, audit15 는 D2-0477
+    gen_cell_compare:                     # GE84 생성 칸 꼴 비교(§E9.10 (다) 끝 문단) — 판정 갈래를 고른 뒤 그 판정으로 고정하고 생성 칸 꼴만 바꿈. 레시피 rephrase_/qagen_gen_single_call 이 harness 로 읽음
+      enabled: false                      # 켜짐 스위치(배포 값 false) — 판정 갈래를 고르고 묶음 판을 올린 뒤(회차 4) 사람이 config.local.yaml 에 true. 그 전엔 두 생성 단계가 꺼짐
+      harness: single_call                # 생성 단일 호출 + 고쳐 쓰기(도구 없음) — 지금 꼴(agent)과 짝. 결함률은 짝 라벨 도구마다 40쌍(D2-0478 ③)
 
   # ══ 제안(2026-11-11, 생성 도구 계약 판 1 — docs/design/generation-common.md) ══ ★ 주석만 — 읽는 도구 없음(chunk·rephrase·qagen 미구현).
   #   실키로 옮기는 것은 구현·배선 회차(그때 packages/pmodel-testing/tests/test_p1_close_te.py 의 선언 집합도 함께 — test-engineer). 사람 값은 열린 결정 번호를 붙임.
