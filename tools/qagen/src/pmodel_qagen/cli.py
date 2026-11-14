@@ -20,6 +20,7 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
+from . import auditsheet as AUS
 from . import checks as CK
 from . import factmeasure as FM
 from . import fakeqa as FQ
@@ -27,6 +28,7 @@ from . import gencore as G
 from . import packdata as PK
 from . import qakit as K
 from . import qgreq as RQ
+from . import rjcand as RJC
 from . import units as U
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_gen import factcheck as FC
@@ -544,10 +546,12 @@ GENTOOL = GC.GenTool(
     setup_exclude=("covered",),
     engine_factory=lambda: CK.ENGINE_FACTORY,
     audit_enabled=True,
+    audit_hooks=AUS.HOOKS,
     rejudge_enabled=True,
     audit_marker="qa",
     audit_task="qagen",
     judge_cells=("judge", "roundtrip", "probe"),
+    judge_candidate_of=RJC.judge_candidate_of,
 )
 
 

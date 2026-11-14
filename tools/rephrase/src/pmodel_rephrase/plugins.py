@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from . import plugins_check, plugins_request  # noqa: F401 — import 가 등록
+from . import plugins_check, plugins_judge, plugins_request  # noqa: F401 — import 가 등록(plugins_judge = 판정 변형, 묶음 선언 밖)
 from .pluginreg import REGISTRY
 
 __all__ = ["REGISTRY"]

@@ -18,9 +18,11 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
+from . import auditsheet as AUS
 from . import checks as CK
 from . import gencore as G
 from . import packdata as PK
+from . import rjcand as RJC
 from . import rpcheck as RC
 from . import rpchk as RPC
 from . import rpreq as RQ
@@ -443,10 +445,12 @@ GENTOOL = GC.GenTool(
     engine_factory=lambda: CK.ENGINE_FACTORY,
     compare_enabled=True,
     audit_enabled=True,
+    audit_hooks=AUS.HOOKS,
     rejudge_enabled=True,
     audit_marker="rp",
     audit_task="rephrase",
     judge_cells=("judge", "probe"),
+    judge_candidate_of=RJC.judge_candidate_of,
 )
 
 
