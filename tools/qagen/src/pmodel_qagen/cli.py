@@ -31,6 +31,7 @@ from . import units as U
 from ._vendor import manifest as M
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import packflow as PF
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, QagenParams
@@ -471,7 +472,7 @@ def _run_generate(
         [(c.doc_id, c.text, c.stratum) for c in all_chunks if c.stratum], boundary_terms=terms
     )
     covered, cov_stats = CK.read_covered(cov_inputs, {c.doc_id for c in taken})
-    plans = U.plan_slots(p, taken, held, covered, pool)
+    plans = _plan_slots(p, taken, held, covered, pool)
     units = [su for c in taken for su in plans[c.id].slots]
     n_all = len(rows)
     sample = (
@@ -551,6 +552,7 @@ def _run_generate(
         env.judge_spec, env.judge_name = jspec, jname
     judge_facts_box: dict[str, Any] = {}
     unit_by_id = {u.id: u for u in units}
+    rt = U.runtime_of(env, tool_version=TOOL_VERSION, engine=engine)
 
     async def probe_one(role: str, eng_: G.Engine, ep: G.EndpointInfo, item: str) -> dict[str, Any]:
         try:
@@ -582,10 +584,10 @@ def _run_generate(
                     await probe_one("judge", jengine, jendpoint, "endpoint.paired_model_matches")
                 )
             res = await G.run_units(
-                units, lambda u: U.process_slot(env, u), concurrency=endpoint.max_concurrency
+                units, lambda u: PF.run_pack_unit(rt, u), concurrency=endpoint.max_concurrency
             )
             U.dedup_pass(res, unit_by_id)
-            probe = await U.run_probes(env, unit_by_id, res)
+            probe = await PF.run_pack_probes(rt, unit_by_id, res)
         finally:
             await engine.close()
             if jengine is not None:
@@ -609,19 +611,7 @@ def _run_generate(
     for o in outcomes:
         if o.status != "generated":
             continue
-        su = unit_by_id[o.unit_id]
-        flags = ["covered_overlap"] if su.slot.covered_overlap else []
-        rec = env.plugin("record")(
-            env,
-            su,
-            o,
-            served_model=endpoint.model,
-            engine=engine,
-            flags=flags,
-            tool_version=TOOL_VERSION,
-        )
-        o.piece_ids = [rec["id"]]
-        items.append(rec)
+        items.extend(o.records)  # `qg.cpt_record`(record 플러그인)가 엔진 흐름 끝에서 지은 레코드
     items.sort(key=lambda r: r["id"])
 
     # ── 단위 장부(조각 층 + 문항 자리 층)
@@ -1046,6 +1036,13 @@ def _share_projection(
             for f in sorted({r["meta"]["gen"]["form"] for r in items})
         },
     }
+
+
+def _plan_slots(*a: Any) -> Any:
+    """단위·자리 나누기 — 묶음이 고른 `units` 플러그인(`qg.units`)을 이름으로 불러 씀."""
+    from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
+
+    return REGISTRY.resolve(PK.pack()).of("units")[0].fn(*a)
 
 
 def run_generate(**kw: Any) -> dict[str, Any]:

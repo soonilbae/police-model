@@ -29,45 +29,47 @@ def units(*a, **k):  # 이 시험은 단위를 직접 만들어 돌림
 
 
 @REG.register("assign", "t.assign", version=1)
-def assign(unit, seed, params):
-    return {"stratum": unit.stratum}
+def assign(ctx):
+    return {"stratum": ctx.unit.stratum}
 
 
 @REG.register("context", "t.context", version=1)
-def context(unit, axes, params):
-    return {"title": str(unit.meta.get("title", ""))}
+def context(ctx, cell, text):
+    return {"title": str(ctx.unit.meta.get("title", ""))}
 
 
 @REG.register("check", "t.q_has_mark", version=1)
-def q_has_mark(draft, unit, axes, args):
+def q_has_mark(ctx, draft, args):
     return PF.CheckOne("t.q_has_mark", "?" in draft.text, {"text": draft.text})
 
 
 @REG.register("check", "t.q_len", version=1, reads_params=["min_len"])
-def q_len(draft, unit, axes, args):
+def q_len(ctx, draft, args):
     return PF.CheckOne("t.q_len", len(draft.text) >= args["min_len"], {"min": args["min_len"]})
 
 
 @REG.register("check", "t.a_short", version=1)
-def a_short(draft, unit, axes, args):
+def a_short(ctx, draft, args):
     return PF.CheckOne("t.a_short", len(draft.text) <= 10, {"len": len(draft.text)})
 
 
 @REG.register("feedback", "t.feedback", version=1)
-def feedback(draft, report, unit, axes):
-    names = ",".join(c.check for c in report.failed)
-    return f"[재시도] {names} 탈락 — 지난 글: {draft.text}"
+def feedback(ctx, report, g):
+    names = ",".join(f["check"] for f in report.failed)
+    return f"[재시도] {names} 탈락 — 지난 글: {ctx.state.text}"
 
 
 @REG.register("select", "t.select", version=1)
-def select(cands, unit):
+def select(ctx, cands):
     return [(-len(c.text),) for c in cands]  # 긴 글 먼저(정렬 열쇠 — 작을수록 먼저)
 
 
 @REG.register("record", "t.record", version=1)
-def record(outcome, unit, results, params):
+def record(ctx, outcome):
+    if outcome.status != "generated":
+        return []
     RECORDED.append(outcome.unit_id)
-    return [{"id": unit.id, "q": results["question"].text, "a": results["answer"].text}]
+    return [{"id": ctx.unit.id, "q": ctx.state.steps["question"], "a": ctx.state.steps["answer"]}]
 
 
 # ───────────── 도우미 ─────────────
@@ -126,9 +128,7 @@ def test_two_steps_run_in_order_with_step_cells_and_feed_forward(tmp_path):
     out = run(PF.run_pack_unit(rt, UNIT))
     assert out.status == "generated" and out.text == "답"
     assert out.extra["steps"] == {"question": "무엇입니까?", "answer": "답"}
-    assert out.extra["records"] == [{"id": "u1", "q": "무엇입니까?", "a": "답"}] and RECORDED == [
-        "u1"
-    ]
+    assert out.records == [{"id": "u1", "q": "무엇입니까?", "a": "답"}] and RECORDED == ["u1"]
     assert cells(ledger) == [("gen.question", 0), ("gen.answer", 0)], (
         "단계가 둘이면 호출 칸 이름이 gen.<단계>"
     )
@@ -193,7 +193,7 @@ def test_second_step_failure_after_rewrite_is_check_failed_with_step_and_first_s
     assert cells(ledger) == [("gen.question", 0), ("gen.answer", 0), ("gen.answer", 1)], (
         "앞 단계는 다시 돌리지 않음"
     )
-    assert "records" not in out.extra
+    assert out.records == []
 
 
 def test_form_parse_is_builtin_c1_and_rewrite_once_only(tmp_path):

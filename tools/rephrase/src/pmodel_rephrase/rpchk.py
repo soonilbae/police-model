@@ -17,6 +17,7 @@ from . import diversity as D
 from . import gencore as G
 from . import rpcheck as RC
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen.packflow import CheckOne, Scored
 from .rptypes import TOOL, Unit, norm1, speech_level_of
 
 C1_IDS = (
@@ -186,15 +187,32 @@ def select_key(c: Candidate) -> tuple[float, float]:
     return (-round(c.dv.score, 6), 1.0 if c.dv.jaccard is None else round(c.dv.jaccard, 6))
 
 
-def select_keys(cands: Sequence[Candidate], _ctx: Any) -> list[tuple[float, float]]:
-    """`select` 플러그인 — n-best 후보마다 정렬 열쇠 튜플을 낸다(순위의 나머지(탈락 수·후보 번호)는 엔진 규칙)."""
-    return [select_key(c) for c in cands]
+def rank_scores(cands: Sequence[Candidate]) -> list[Scored]:
+    """후보마다 정렬 열쇠 튜플(GE32)과 후보 장부에 남길 다양성 측정 — 순위의 나머지(탈락 수·후보 번호)는 엔진 규칙."""
+    return [Scored(select_key(c), {"diversity": c.dv.as_dict() if c.text else None}) for c in cands]
 
 
-def break_fact(
-    text: str, terms: Iterable[str], per_kind: Mapping[str, int]
-) -> tuple[str, str] | None:
-    """`breaker` 플러그인 — 이 글에 쓸 망침 갈래를 고르고(pick_break_kind) 사실 하나를 바꾼 글을 돌려준다. 바꿀 자리가 없으면 None. 결정적."""
+def select_keys(ctx: Any, cands: Sequence[Any]) -> list[Scored]:
+    """`select` 플러그인 `rp.most_diverse` — 엔진 후보(`packflow.Cand`)마다 다양성을 재어 `rank_scores` 로 순위 열쇠를 낸다."""
+    return rank_scores(
+        [
+            Candidate(
+                c.j,
+                c.g,
+                c.text,
+                c.c1,
+                diversity_of(ctx.shared, ctx.unit, c.text)
+                if c.text
+                else D.measure(ctx.unit.text, "", ctx.unit.style),
+            )
+            for c in cands
+        ]
+    )
+
+
+def break_fact(ctx: Any, text: str, per_kind: Mapping[str, int]) -> tuple[str, str] | None:
+    """`breaker` 플러그인 `rp.break_fact` — 이 글에 쓸 망침 갈래를 고르고(pick_break_kind) 사실 하나를 바꾼 글을 돌려준다. 바꿀 자리가 없으면 None. 결정적."""
+    terms = ctx.params.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS
     kind = pick_break_kind(text, terms, per_kind)
     if kind is None:
         return None
@@ -295,22 +313,45 @@ def build_cpt_piece(
 # ───────────────────────────── check 플러그인(검사 이름 하나 = 함수 하나) ─────────────────────────────
 
 
-def check_by_name(name: str) -> Any:
-    """검사 하나를 이름으로 — 합친 검사 15개와 다양성은 `run_fact_checks` 결과에서 그 이름 것을 골라 돌려준다(탈락시키지 않음 — 모드는 파라미터가 정함). 켜지 않았거나 못 재면 None."""
+def _facts(ctx: Any, text: str) -> dict[str, FC.CheckResult]:
+    """합친 검사 15개와 다양성은 한 번에 돌리는 것이 규칙(`rpcheck.run`)이라 같은 단위·같은 글 안에서는 한 번만 돌려 두고(상태 `memo`) 이름으로 골라 준다."""
+    key = ("rp.facts", text)
+    memo = ctx.state.memo
+    if key not in memo:
+        memo[key] = {r.check: r for r in run_fact_checks(ctx.shared, ctx.unit, text)}
+    return memo[key]
 
-    def fn(env: Any, unit: Unit, text: str) -> Any:
-        return next((r for r in run_fact_checks(env, unit, text) if r.check == name), None)
+
+def _as_one(r: FC.CheckResult) -> CheckOne:
+    passed = True if r.status == "pass" else (False if r.status == "fail" else None)
+    note = None
+    if not r.failed and r.detail.startswith(
+        "기록만"
+    ):  # 꺼 둔 검사의 지적 — 재시도는 안 하되 판정 요약에 알림
+        note = f"{RC.labels().get(r.check, r.check)} — {r.detail[:120]}"
+    return CheckOne(r.check, passed, r.detail, None, note)
+
+
+def check_by_name(name: str) -> Any:
+    """검사 하나를 이름으로 — 합친 검사 15개와 다양성은 같은 글의 합쳐 돌린 결과에서 그 이름 것을 골라 돌려준다(모드는 `rpcheck` 가 켠 검사 이름으로 이미 반영 — 켜지 않은 것은 skip + 기록만)."""
+
+    def fn(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+        del args
+        return _as_one(_facts(ctx, draft.text)[name])
 
     fn.__name__ = "check_" + name.replace("rp.", "")
     return fn
 
 
-def check_eval_match(env: Any, unit: Unit, text: str) -> Any:
+def check_eval_match(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
     """`rp.eval_match` — 출력이 평가 차단목록 열쇠와 같은지(생성 공통 §G7.3). 차단목록이 없으면 skip."""
-    del unit
-    hit = eval_hit(text, env.eval_keys)
-    status = "fail" if hit else ("pass" if env.eval_keys else "skip")
-    return FC.CheckResult("rp.eval_match", status, f"차단목록 열쇠 {hit[:20]}…" if hit else "")
+    del args
+    keys = ctx.shared.eval_keys
+    hit = eval_hit(draft.text, keys)
+    status = "fail" if hit else ("pass" if keys else "skip")
+    return _as_one(
+        FC.CheckResult("rp.eval_match", status, f"차단목록 열쇠 {hit[:20]}…" if hit else "")
+    )
 
 
 #: 이름 → 검사 함수 — 플러그인 등록(plugins_check)이 읽음. 이름은 지금 검사 id 그대로(엔진 설계 GE1)
@@ -318,3 +359,59 @@ CHECKS = {
     **{n: check_by_name(n) for n in (*RC.PARENTS, D.CHECK_ID)},
     "rp.eval_match": check_eval_match,
 }
+
+
+# ───────────────────────────── record 플러그인(단위 장부 부가 칸 + 산출 레코드) ─────────────────────────────
+
+
+def novel_bigram_share(src: str, out: str) -> float:
+    a = {src[i : i + 2] for i in range(len(src) - 1)}
+    b = [out[i : i + 2] for i in range(len(out) - 1)]
+    return 0.0 if not b else sum(1 for x in b if x not in a) / len(b)
+
+
+def record_unit(ctx: Any, o: G.UnitOutcome) -> list[dict[str, Any]]:
+    """`record` 플러그인 `rp.cpt_piece` — 모든 단위의 장부 부가 칸(`o.extra`)을 채우고, 채택된 단위는 조각 산출 레코드를 돌려준다.
+    부가 칸: 갈래·문체·독자·마지막 시도 열쇠·마지막 시도 번호·자연스러움 신호(마지막 시도 것만)·다양성·하한 미달 표지·n-best 후보 기록(값이 없는 칸은 안 적음 — 옛 줄 모양 그대로)."""
+    env, u, st = ctx.shared, ctx.unit, ctx.state
+    lv = speech_level_of(env.p, u.audience)
+    # 자연스러움 신호는 마지막 시도 것만 남김(measure rephrase.fluency — 검사를 껐어도 잼). 글이 없으면 재지 않음(None)
+    fluency = (
+        {**FC.fluency_signals(u.text, st.text, speech_level=lv), "level_known": lv is not None}
+        if st.attempt >= 0 and st.text
+        else None
+    )
+    o.extra = {
+        "split": (u.row["metadata"]["chunk"].get("pilot") or {}).get("split"),
+        "stratum": u.stratum,
+        "style": u.style,
+        "audience": u.audience,
+        "ukey": o.attempts[-1]["unit_key"] if o.attempts else None,
+        "final_attempt": max(st.attempt, 0),
+        "fluency": fluency,
+    }
+    # 판 2.11 — 마지막 시도 글의 다양성(검사를 껐어도 잼). 글이 없으면 None(재지 않음 — 0 이 아님)
+    last = o.text if o.status == "generated" else st.text
+    o.extra["diversity"] = diversity_of(env, u, last).as_dict() if last else None
+    o.extra["below_floor"] = bool(
+        o.status == "check_failed" and o.stage == "c1" and o.reasons == [D.CHECK_ID]
+    ) or recorded_below_floor(env, o.status, o.extra["diversity"])
+    if st.nbest is not None and o.attempts and "transport" not in o.attempts[0]:
+        o.extra["nbest"] = st.nbest
+    if o.status != "generated":
+        return []
+    pid = f"{u.id}~r00"
+    o.piece_ids = [pid]
+    flags = ["diversity_high"] if novel_bigram_share(u.text, o.text or "") > 0.80 else []
+    rt = ctx.rt
+    return [
+        build_cpt_piece(
+            env,
+            u,
+            o,
+            served_model=rt.ledger.served_model,
+            engine=rt.engine,
+            flags=flags,
+            tool_version=rt.tool_version,
+        )
+    ]

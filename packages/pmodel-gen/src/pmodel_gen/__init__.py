@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4.
-GENCORE_VERSION = "gc-4"
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5.
+GENCORE_VERSION = "gc-5"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")

@@ -27,6 +27,8 @@ class GenAttempt:
     n_calls: int = 0
     self_check_calls: int = 0
     raws: list[dict[str, Any]] = field(default_factory=list)
+    #: 구조 출력 객체 전체(단계 여럿 묶음이 앞 단계 결과를 뒤 단계 프롬프트 자리로 넘길 때 씀 — 칸이 채우고 상태 기계는 안 읽음)
+    fields: dict[str, Any] | None = None
 
 
 @dataclass
@@ -36,6 +38,8 @@ class C1Result:
     notes: list[str] = field(
         default_factory=list
     )  # 꺼 둔 검사가 남긴 「기록만」 지적(재시도 안 일으킴) — 판정 요약에만 쓰임
+    #: 묶음 검사(`checks.yaml`)까지 돌았나 — 내장 항목이 걸려 안 돌았으면 거짓(플러그인 쪽 측정값을 믿을지 가름)
+    checked: bool = False
 
 
 @dataclass
@@ -45,6 +49,8 @@ class JudgeOutcome:
     n_calls: int
     judge_skills: list[dict[str, Any]]
     run_status: str = "ok"
+    #: 판정 칸이 모델 출력에서 기록만 하려고 꺼낸 칸(예 qagen `ambiguous`) — 상태 기계는 읽지 않고 도구 쪽이 단위 줄에 옮김
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -62,6 +68,8 @@ class UnitOutcome:
     judge_calls: int = 0
     self_check_calls: int = 0
     cleanup_total: Counter = field(default_factory=Counter)
+    #: `record` 플러그인이 채운 산출 레코드(단위가 `generated` 일 때만 쓰임 — 도구가 묶음 단계 탈락을 본 뒤 거른다)
+    records: list[dict[str, Any]] = field(default_factory=list)
 
 
 GenFn = Callable[[int, str | None], Awaitable[GenAttempt]]
@@ -170,8 +178,14 @@ async def run_state_machine(
         if r.outcome == "pass":
             out.status, out.text = "generated", text
             return out
+        if r.outcome.startswith(
+            "f."
+        ):  # 거름 칸(엔진 설계 §E3.2 `filter`)의 탈락 — 새 생성기(RL·평가)만
+            out.status, out.stage, out.reasons = "check_failed", "filter", [r.outcome]
+            return out
         out.status, out.stage = "check_failed", "c2"
-        out.reasons = [r.outcome if r.outcome.startswith("c2.") else "c2.verdict_fail"]
+        # 판정 탈락 `fail` 은 c2.verdict_fail, 판정 쪽 문제(c2.*)·검증 불일치(v.<검증기> — 새 생성기)는 그 이름 그대로
+        out.reasons = [r.outcome if r.outcome.startswith(("c2.", "v.")) else "c2.verdict_fail"]
         return out
     return out  # 도달하지 않음(두 번째 시도는 위에서 모두 return)
 

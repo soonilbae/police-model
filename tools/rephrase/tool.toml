@@ -139,6 +139,7 @@ paired_model_specs = { type = "object", required = false, nullable = true, doc =
 purpose = { type = "string", default = "cpt", doc = "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(cpt)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 묶음 용도가 아니면 param_value_not_implemented", implemented = ["cpt"] }
 scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
 harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
+loop_runner = { type = "string", default = "own", doc = "도구 반복 구현(닫힌 목록 — 지금은 own 하나, 엔진 설계 §E3.4). 이름·판이 열쇠의 harness 에 듦. 이 환경에 없는 구현은 시작 전 거부" }
 agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
 judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
 judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
@@ -246,6 +247,7 @@ pack_invalid = { class = "config", exit = 2, recovery = "생성기 묶음(tools/
 pack_version_not_bumped = { class = "config", exit = 2, recovery = "묶음의 요청 쪽 파일(skill·프롬프트·스키마·점검표·pack.yaml 선언)이 직전 승인 산출과 다른데 pack.yaml 의 version 이 그대로입니다 — version 을 올린 뒤 같은 명령" }
 plugin_unknown = { class = "config", exit = 2, recovery = "묶음이나 설정이 고른 플러그인 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령" }
 replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
+role_model_not_allowed = { class = "config", exit = 2, recovery = "한 run 안 모델 역할이 허용 범위를 넘었습니다 — 생성 모델은 하나, 판정 모델은 짝 하나까지만 되고(D2-0442·D2-0453) 풀이 칸만 여러 모델을 쓸 수 있습니다(D2-0473). 모델 목록(model·paired_models)을 줄인 뒤 같은 명령" }
 
 [smoke]
 max_seconds = 30

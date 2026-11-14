@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from .canon import canonical, sha_hex
 from .endpoint import EndpointInfo
@@ -42,6 +42,24 @@ class Engine:
 
     async def close(self) -> None:
         return None
+
+
+class Transport(Protocol):
+    """전송 추상(엔진 설계 §E2.3) — 호출 장부가 모델에 닿는 유일한 길. `Engine` 의 하위 클래스(http·fake·replay)가 이 꼴을 채우고, 시험·새 구현은 이 꼴만 채우면 된다.
+
+    `name`·`version` 은 레코드 `gen.engine{name, version}` 에 든다. `replay_only` 가 참이면 호출 장부가 캐시에 없는 열쇠를 보내기 전에 `replay_miss` 로 멈춘다."""
+
+    name: str
+    version: str
+    replay_only: bool
+
+    async def chat(self, body: dict[str, Any]) -> EngineResult: ...
+
+    async def get_json(self, path: str) -> dict[str, Any]: ...
+
+    def models_fingerprint(self, models: Mapping[str, Any]) -> str: ...
+
+    async def close(self) -> None: ...
 
 
 class ReplayEngine(Engine):

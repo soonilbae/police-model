@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/keys.py
-# sha256: aaf194ba4f4a33a5a06836d4eb7b65bb38d9725d70b1699620461ca68bbce278
+# sha256: f12c610ab1ee28d6fde242edadee041dd0eb14b00237ffafa25c4b038c38c4d1
 # SPDX-License-Identifier: Apache-2.0
 """단위 열쇠 `unit_key` 판 2 식과 검사기 판 `checker_version` 식(엔진 설계 §E7.3 〔GE4·GE5·GE8〕).
 
@@ -44,6 +44,7 @@ COMMON_KEY_SIDE: Mapping[str, str] = {
     "paired_models": "request",
     "paired_model_specs": "request",
     "harness": "request",
+    "loop_runner": "request",  # 도구 반복 구현(이름·판이 unit_key.harness 에 듦 — 본문 짓는 법이 구현마다 다를 수 있음)
     "agent_max_model_calls": "request",  # 마지막 차례 강제가 몇 번째 호출인지 바꿔 요청이 달라짐
     "judge_max_model_calls": "request",
     "judge_max_tokens": "request",

@@ -23,7 +23,7 @@ PYTHONPATH=packages/pmodel-gen/src python -m pmodel_gen.devtools vendor release 
 - `pack` — 생성기 묶음 읽기·선언 `pack-1` 검사·요청 쪽/검사 쪽 지문(`request_digest`·`check_digest`)·파라미터 참조 풀기(닫힌 변환표)·skill 이어 붙이기(`compose`)·프롬프트 채우기(`render`)·`pack.version_bumped` 판정. skill 읽기(`load_skill`)·시스템 프롬프트 이음도 여기.
 - `registry` — 코드 플러그인·검증기 이름 등록표(`Registry`)와 **import 닫힘 지문**. 요청 쪽/검사 쪽 종류표 `KEY_SIDE`. 용도는 어휘(`pack.PURPOSES`)만.
 - `keys` — `unit_key` 판 2 식·`checker_version` 식(엔진 사본 tree_digest 포함)·파라미터 열쇠 쪽 공통 표(`COMMON_KEY_SIDE`)와 분류 기준 한 줄.
-- `packflow` — 묶음 선언과 등록된 플러그인만으로 단위를 도는 흐름(단계 여럿·단계별 검사·고쳐 쓰기·후보 고르기) — **엔진 수정 없이 새 생성기**를 만든다는 약속의 시험대(가짜 두 단계 묶음 시험 `tests/test_packflow.py`). 판정·풀이·거름·도구 반복 칸은 아직 다루지 않는다(그 칸을 선언한 묶음은 `pack_invalid`). 지금 두 도구(rephrase·qagen)는 각자의 상태 기계(`flow.run_state_machine`)로 돈다.
+- `packflow` — 묶음 선언과 등록된 플러그인 **이름**만으로 단위 하나를 끝까지 도는 공통 흐름(gc-5): generate(단계 여럿·후보 n 개·단일 호출 또는 `ToolLoopRunner` 도구 반복) → check(단계별, 이름으로 부름) → rewrite(c1) → select → solve(역할 judge|solver, 모델 여럿 × k 회) → verify(검증기 표) → filter(거름 값은 파라미터 경로) → judge(점검표 구조 출력 + 인용 재대조) → rewrite(c2) → record · run 끝 probe(망침 표본). **엔진 수정 없이 새 생성기**를 만든다는 약속의 시험대는 `tests/test_packflow.py`(SFT 류 두 단계)·`tests/test_packflow_cells.py`(RL 류 solve 2모델 k=2 + verify + filter, 평가 류 judge + c2 고쳐 쓰기 + probe + 도구 반복). 두 이행 도구(rephrase·qagen)도 이 흐름으로 돈다 — 도구 안에는 플러그인·묶음·얇은 cli 만 남는다(`docs/design/generation-engine.md` §E3·§E5).
 - `factcheck` — 공용 사실 검사(숫자 표기 `numnorm-1`·다르게쓰기 C1 검사·망침) 정본 한 곳(옛 두 도구의 바이트 같은 사본 2,702줄을 옮김 — 엔진 설계 Q-E5 (가)).
 
 도구 쪽 `gencore.py` 는 옛 이름을 이 사본에서 다시 내보내는 호환 껍데기다. 엔진은 도구 고유의 실행 틀(`_frame`)·manifest 사본을 import 하지 않고 `pmodel_gen.bind(frame=…, manifest=…)` 로 주입받는다.

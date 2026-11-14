@@ -220,6 +220,12 @@ class RephraseParams(BaseModel):
             "doc": "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트"
         },
     )
+    loop_runner: Literal["own"] = Field(
+        default="own",
+        json_schema_extra={
+            "doc": "도구 반복 구현(닫힌 목록 — 지금은 own 하나, 엔진 설계 §E3.4). 이름·판이 열쇠의 harness 에 듦. 이 환경에 없는 구현은 시작 전 거부"
+        },
+    )
     agent_max_model_calls: int | None = Field(
         default=None,
         ge=1,

@@ -4,7 +4,7 @@ id: cpt-rephrase
 version: "2.13"                      # 사람이 부르던 「생성 판」 이름(판 2.13). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
 purpose: cpt
 output: {type: synthetic_text_jsonl, role: pieces}   # tool.toml produces 와 같아야 함(precheck pack.output_matches)
-engine: {min: gc-4}
+engine: {min: gc-5}
 extracted_from: {tool: rephrase, content_id: "merkle:sha256:e948c598febc6832487ba1de9d4c41ae7fa78778f5d26333650cc83142a33bfb", calls: 3197}
 plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown). 켠 검사 이름은 checks.yaml 이 정본
   units: [rp.units]

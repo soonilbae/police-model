@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -136,3 +136,43 @@ def paired_choice(
             "params.paired_models",
         )
     return jn, spec
+
+
+# ───────────────────────────── 모델 역할(엔진 설계 §E3.6) ─────────────────────────────
+
+#: 역할 닫힌 목록 — 칸 → 역할 표는 엔진 고정(`CELL_ROLE`), 묶음은 solve 칸의 역할(`judge` 또는 `solver`)만 고른다.
+ROLES = ("generator", "judge", "solver")
+#: 역할별 모델 수 상한 — generator·judge 1 은 지금 규칙(산출 생성 모델 하나·교차 판정 짝 하나, D2-0442·D2-0453). solver 는 사람 결정 Q-E11(예외 채택)이 정함 — None = config 모델 목록 길이.
+ROLE_LIMITS: dict[str, int | None] = {"generator": 1, "judge": 1, "solver": None}
+#: 칸 → 역할(solve 칸만 묶음이 `judge`|`solver` 를 고름)
+CELL_ROLE = {
+    "generate": "generator",
+    "rewrite": "generator",
+    "judge": "judge",
+    "probe": "judge",
+    "solve": "solver",
+}
+
+
+def check_role_limits(
+    roles: Mapping[str, Sequence[Any]], limits: Mapping[str, int | None] | None = None
+) -> None:
+    """역할마다 모델 수가 상한 안인지 — 넘거나 역할 이름이 닫힌 목록 밖이면 시작 전 `role_model_not_allowed`.
+    `roles` = 역할 → 그 역할 모델 목록(어떤 꼴이어도 길이만 센다). 모델이 하나도 없는 generator 역시 거부."""
+    lim = dict(ROLE_LIMITS if limits is None else limits)
+    for role, models in roles.items():
+        if role not in ROLES:
+            raise GenError(
+                "role_model_not_allowed",
+                f"모델 역할 {role!r} 은 닫힌 목록 {ROLES} 밖입니다",
+                "endpoint.roles",
+            )
+        cap = lim.get(role)
+        if cap is not None and len(models) > cap:
+            raise GenError(
+                "role_model_not_allowed",
+                f"역할 {role!r} 에 모델 {len(models)} 개 — 이 역할은 {cap} 개까지만 허용합니다(D2-0442: 산출의 생성 모델 하나, 판정은 짝 하나)",
+                "endpoint.roles",
+            )
+    if not roles.get("generator"):
+        raise GenError("role_model_not_allowed", "generator 역할 모델이 없습니다", "endpoint.roles")

@@ -23,4 +23,17 @@ R.register("select", "rp.most_diverse", version=1, reads_params=["diversity_floo
     rpchk.select_keys
 )
 R.register("breaker", "rp.break_fact", version=1, reads_params=["boundary_terms"])(rpchk.break_fact)
-R.register("record", "rp.cpt_piece", version=1)(rpchk.build_cpt_piece)
+R.register(
+    "record",
+    "rp.cpt_piece",
+    version=2,
+    reads_params=[
+        "boundary_terms",
+        "diversity_floor",
+        "jaccard_max",
+        "diversity_mode",
+        "fact_checks",
+        "speech_levels",
+        "scope",
+    ],
+)(rpchk.record_unit)

@@ -20,6 +20,7 @@ from pmodel_qagen import factmeasure as FM
 from pmodel_qagen import feedback as FB
 from pmodel_qagen import params as P
 from pmodel_qagen import qakit as K
+from pmodel_qagen import qgchk
 from pmodel_qagen import units as U
 
 AUDIT11 = Path("/DATA/police-model/work/p3-baseline/audit11")
@@ -184,7 +185,7 @@ def test_fact_preserve_ignores_digits_inside_a_topic_name_and_still_catches_real
     failed, _ = _failed(ctx, su, q)
     assert "qg.fact_preserve" not in failed, failed
     # 음성 대조 ① — 가리지 않으면 이름 속 숫자가 새 값으로 잡힘(판 3.3 의 130/95 증가분)
-    monkeypatch.setattr(U, "mask_names", lambda su_, text: text)
+    monkeypatch.setattr(qgchk, "mask_names", lambda su_, text: text)
     failed2, _ = _failed(ctx, su, q)
     assert "qg.fact_preserve" in failed2 and "182" in failed2["qg.fact_preserve"]
     monkeypatch.undo()

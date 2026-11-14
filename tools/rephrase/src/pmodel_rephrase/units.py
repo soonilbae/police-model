@@ -1,33 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812, F401 — 모듈 한 글자 별칭(F·FC·G), 옛 이름을 다시 내보내는 것이 목적(시험·cli 호환)
-"""다르게쓰기 상태 기계 접착 — 칸 실행(생성·판정)·열쇠·실행 환경·망침 표본(docs/tools/rephrase.md §3, 생성 공통 §G3·§G6).
+# ruff: noqa: F401, N812 — 옛 이름을 다시 내보내는 것이 목적(시험·cli 호환)
+"""다르게쓰기 실행 환경·열쇠 접착(docs/tools/rephrase.md §3, 생성 공통 §G3·§G6).
 
-단계 2 에서 이 모듈의 규칙 코드는 갈라져 나갔다(엔진 설계 §E9.4·GE47): 요청 쪽 `rpreq`(배정·사용자 메시지·LLM 도구·피드백) · 검사 쪽 `rpchk`(C1 검사·다양성·고르기·망침·레코드) ·
-공용 타입 `rptypes`. 이 파일은 그 셋을 엔진 사본(`_vendor/pmodel_gen`)의 칸·상태 기계에 잇는 접착이다 — 묶음 자료(skill·프롬프트·스키마·점검표)는 `pack/` 파일이 정본이다.
+단위 흐름(생성·검사·고쳐 쓰기·판정·망침 — 옛 `process_unit`·`gen_attempt`·`judge_text`·`run_probes`)은 **엔진 `packflow` 로 옮겨 갔다**(단계 2 보완, 엔진 설계 §E3.1):
+이 도구는 요청 쪽 `rpreq`·검사 쪽 `rpchk`·공용 타입 `rptypes` 의 플러그인과 묶음 `pack/` 만 내놓고, 이 파일은 실행 환경(`RunEnv`)·열쇠 식 입력·엔진 입력(`runtime_of`)만 만든다.
 옛 이름은 아래에서 다시 내보낸다(시험·cli 호환).
 """
 
 from __future__ import annotations
 
-import asyncio
 import copy
-import dataclasses
 import math
-import unicodedata
-from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import diversity as D
 from . import gencore as G
 from . import packdata as PK
-from . import rpcheck as RC
-from . import sentcheck as SCK
-from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen import keys as KEYS
-from ._vendor.pmodel_gen.pack import compose, render
+from ._vendor.pmodel_gen import packflow as PF
+from ._vendor.pmodel_gen.cells.tool_loop import loop_runner_of
+from ._vendor.pmodel_gen.endpoint import check_role_limits
+from ._vendor.pmodel_gen.pack import compose, resolve_refs
 from .params import KEY_SIDE, RephraseParams
 from .rpchk import (
     ALWAYS_ON,
@@ -180,10 +174,11 @@ class RunEnv:
     # ── 레코드·단위 장부에 남는 정체(엔진 설계 §E7.3)
     def harness_identity(self) -> dict[str, Any]:
         agent = self.p.harness == "agent"
+        runner = loop_runner_of(getattr(self.p, "loop_runner", None))
         return {
             "kind": self.p.harness,
-            "runner": G.LOOP_NAME if agent else "single_call",
-            "version": harness_version(self.p.harness),
+            "runner": runner.name if agent else "single_call",
+            "version": runner.version if agent else harness_version(self.p.harness),
         }
 
     def gen_skill_descriptors(self, u: Any) -> list[dict[str, Any]]:
@@ -337,317 +332,43 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
     )
 
 
-async def gen_attempt(
-    env: RunEnv, unit: Unit, attempt: int, fb: str | None, ukey: Any, cand: int = 0
-) -> G.GenAttempt:
-    skills = [env.skill(n) for n in gen_skill_names(unit.stratum, unit.style)]
-    system = G.compose_system_prompt(skills)
-    user = user_prompt(
-        unit,
-        fb,
-        speech_level_of(env.p, unit.audience),
-        env.p.boundary_terms,
-        SCK.qualifier_lines(unit.text)
-        if "rp.hedges" in env.enabled_checks()
-        else (),  # 판 2.13 — qualifiers 는 hedges 의 한 갈래
-    )
-    sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
-    # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
-    assignment = unit.assignment if cand == 0 else f"{unit.assignment}#c{cand}"
-    ctx = G.CallCtx(
-        unit.id, ukey(attempt, G.sha_hex(fb) if fb else None), attempt, "gen", assignment
-    )
-    try:
-        if env.p.harness == "agent":
-            run = await G.run_agent(
-                env.ledger,
-                ctx,
-                system_prompt=system,
-                user_prompt=user,
-                tools=gen_tools(env, unit),
-                final_schema=GEN_SCHEMA,
-                final_name=FINAL_GEN,
-                call_limit=int(env.p.agent_max_model_calls or 3),
-                sampling=sampling,
-                extra_body=env.extra_body,
-            )
-            structured, status = run.structured, run.status
-            keys, raws, n, sc, finish = (
-                run.call_keys,
-                run.raws,
-                run.n_calls,
-                run.tool_uses.get("check_draft", 0),
-                run.finish_reasons,
-            )
-        else:
-            structured, res = await G.run_single(
-                env.ledger,
-                ctx,
-                system_prompt=system,
-                user_prompt=user,
-                schema=GEN_SCHEMA,
-                schema_name=FINAL_GEN,
-                sampling=sampling,
-                extra_body=env.extra_body,
-            )
-            status = "ok" if structured is not None else "no_structured"
-            keys, raws, n, sc = [res.record["call_key"]], [res.raw], 1, 0
-            finish = [str(res.raw["choices"][0].get("finish_reason"))]
-    except G.AuthFailure as e:
-        raise G.GenError(
-            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
-        ) from e
-    text = (
-        structured.get("text")
-        if isinstance(structured, dict) and isinstance(structured.get("text"), str)
-        else None
-    )
-    if text is not None:
-        text = unicodedata.normalize("NFC", FC.fix_fullwidth(text))
-    form_error = None
-    if status == "call_limit":
-        form_error = "c1.call_limit"
-    elif text is None:
-        form_error = "c1.form_parse"
-    return G.GenAttempt(
-        text=text,
-        form_error=form_error,
-        truncated="length" in finish,
-        think=G.think_leak(raws, text or "", separate_channel=env.separate_channel),
-        call_keys=keys,
-        n_calls=n,
-        self_check_calls=sc,
-        raws=raws,
-    )
-
-
-async def judge_text(
-    env: RunEnv,
-    unit: Unit,
-    text: str,
-    c1: G.C1Result | None,
-    attempt: int,
-    ukey: Any,
-    *,
-    cell: str = "judge",
-) -> G.JudgeOutcome:
-    jn = judge_skill_names(unit.stratum)
-    skills = [env.skill(n) for n in jn]
-    system = G.compose_system_prompt(skills)
-    user = render(
-        PK.pack().prompt("judge"),
+def runtime_of(env: RunEnv, *, tool_version: str, engine: Any) -> PF.PackRuntime:
+    """실행 환경 → 엔진 흐름이 받는 `PackRuntime`(엔진 설계 §E3.1). 단위 흐름(생성·검사·고쳐 쓰기·판정·망침)은 엔진 `packflow` 가 묶음 선언·플러그인 이름으로 돌리고, 이 도구는 그 입력만 만든다."""
+    p = env.p
+    # 모델 역할 한도(엔진 설계 §E3.6) — 생성 모델 하나·판정 모델 짝 하나 안인지 시작 전에 봄(넘으면 role_model_not_allowed)
+    check_role_limits(
         {
-            "unit_id": unit.id,
-            "style": unit.style,
-            "source": unit.text,
-            "candidate": text,
-            "c1_summary": G.c1_summary_text(c1, RC.labels()),
+            "generator": [p.model],
+            **({"judge": [env.judge_ledger]} if env.judge_ledger is not None else {}),
+        }
+    )
+    resolved = resolve_refs(PK.pack(), p)
+    return PF.PackRuntime(
+        tool=TOOL,
+        pack=PK.pack(),
+        flow=resolved["flow"],
+        loop=resolved["loop"],
+        plugins=env.resolved(),
+        params=p,
+        ledger=env.ledger,
+        sampling={},
+        extra_body=env.extra_body,
+        unit_key=lambda u, _a: unit_key_fn(env, u),
+        shared=env,
+        role_ledgers={
+            "generator": [env.ledger],
+            **({"judge": [env.judge_ledger]} if env.judge_ledger is not None else {}),
         },
+        role_extra_body={"generator": env.extra_body, "judge": env.judge_extra_body},
+        role_separate={
+            "generator": env.separate_channel,
+            "judge": env.judge_separate_channel,
+        },
+        gen_sampling=env.gen_sampling,
+        judge_sampling=env.judge_sampling,
+        judge_identity=env.judge_identity(),
+        loop_runner=loop_runner_of(getattr(p, "loop_runner", None)),
+        seed=p.seed,
+        tool_version=tool_version,
+        engine=engine,
     )
-    ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
-    try:
-        run = await G.run_agent(
-            env.jledger,
-            ctx,
-            system_prompt=system,
-            user_prompt=user,
-            tools=judge_tools(env, unit, c1),
-            final_schema=JUDGE_SCHEMA,
-            final_name=FINAL_JUDGE,
-            call_limit=int(env.p.judge_max_model_calls or 4),
-            sampling=env.judge_sampling,
-            extra_body=env.judge_extra_body,
-        )
-    except G.AuthFailure as e:
-        raise G.GenError(
-            "endpoint_auth_failed", "끝점이 인증을 거부했습니다(401/403)", "endpoint.key_present"
-        ) from e
-    res = G.check_judge_snapped(
-        run.structured,
-        unit.text,
-        RJ_REASONS,
-        status=run.status,
-        checklist_items=RJ_CHECKLIST_V3,
-    )
-    return G.JudgeOutcome(
-        res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
-    )
-
-
-async def gen_nbest(env: RunEnv, unit: Unit, ukey: Any, state: dict[str, Any]) -> G.GenAttempt:
-    """판 2.11 n-best — 첫 생성 칸을 독립 시드로 n 번 돌려 후보마다 C1 을 전부 돌리고, 모든 검사를 통과한 것 가운데 다양성이 가장 높은 하나를 골라 돌려줌(그 하나만 상태 기계의 C1·C2 로 감).
-    통과한 후보가 없으면 탈락 검사가 가장 적은(같으면 다양성 높은) 후보 — 재시도 피드백이 그 글을 가리킴. 일부 후보의 전송 실패는 건너뜀(전부 실패하면 단위 gen_failed).
-    합쳐 돌려주는 GenAttempt 의 호출 수·호출 열쇠는 모든 후보의 합(고른 후보 것이 앞)이라 비용과 장부가 맞음."""
-    n = env.p.n_candidates
-    res = await asyncio.gather(
-        *(gen_attempt(env, unit, 0, None, ukey, cand=j) for j in range(n)), return_exceptions=True
-    )
-    cands: list[Candidate] = []
-    transport: list[G.TransportFailure] = []
-    for j, r in enumerate(res):
-        if isinstance(r, G.TransportFailure):
-            transport.append(r)
-        elif isinstance(r, BaseException):
-            raise r
-        else:
-            text, _ = G.clean_generated(r.text, unit.text) if r.text is not None else ("", [])
-            cands.append(
-                Candidate(
-                    j,
-                    r,
-                    text,
-                    c1_of(env, unit, r, text),
-                    diversity_of(env, unit, text) if text else D.measure(unit.text, "", unit.style),
-                )
-            )
-    if not cands:
-        raise transport[0]
-    keys = env.plugin("select")(
-        cands, unit
-    )  # 정렬 열쇠 튜플(GE32) — 엔진 규칙: (탈락 검사 수 ↑, 열쇠 ↑, 후보 번호 ↑)
-    best = min(range(len(cands)), key=lambda i: (len(cands[i].c1.failed), *keys[i], cands[i].j))
-    best = cands[best]
-    state["nbest"] = {
-        "n": n,
-        "picked": best.j,
-        "transport_failed": len(transport),
-        "candidates": [
-            {
-                "cand": c.j,
-                "call_keys": list(c.g.call_keys),
-                "n_calls": c.g.n_calls,
-                "text_sha256": G.sha_hex(c.text) if c.text else None,
-                "c1_failed": [f["check"] for f in c.c1.failed],
-                "diversity": c.dv.as_dict() if c.text else None,
-            }
-            for c in sorted(cands, key=lambda c: c.j)
-        ],
-    }
-    others = [c for c in sorted(cands, key=lambda c: c.j) if c is not best]
-    return dataclasses.replace(
-        best.g,
-        call_keys=[*best.g.call_keys, *(k for c in others for k in c.g.call_keys)],
-        n_calls=sum(c.g.n_calls for c in cands),
-        self_check_calls=sum(c.g.self_check_calls for c in cands),
-    )
-
-
-async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
-    ukey = unit_key_fn(env, unit)
-    state: dict[str, Any] = {}
-
-    async def gen(attempt: int, fb: str | None) -> G.GenAttempt:
-        if attempt == 0 and env.p.n_candidates > 1:
-            return await gen_nbest(env, unit, ukey, state)
-        return await gen_attempt(env, unit, attempt, fb, ukey)
-
-    def c1(g: G.GenAttempt, text: str) -> G.C1Result:
-        r = c1_of(env, unit, g, text)
-        state["text"] = text  # 되돌림 피드백이 지난 초안(정리한 글)을 되돌려 줌
-        state["attempt"] = state.get("attempt", -1) + 1
-        # 자연스러움 신호는 마지막 시도 것만 남김(measure rephrase.fluency — 검사를 껐어도 잼). 글이 없으면 재지 않음(None)
-        lv = speech_level_of(env.p, unit.audience)
-        state["fluency"] = (
-            {**FC.fluency_signals(unit.text, text, speech_level=lv), "level_known": lv is not None}
-            if text
-            else None
-        )
-        return r
-
-    async def judge(text: str, c1res: G.C1Result) -> G.JudgeOutcome:
-        return await judge_text(env, unit, text, c1res, state["attempt"], ukey)
-
-    c1_fb, c2_fb = (
-        env.plugin("feedback", "rp.c1_feedback"),
-        env.plugin("feedback", "rp.c2_feedback"),
-    )
-
-    def feedback(res: G.C1Result, g: G.GenAttempt) -> str:
-        return c1_fb(res, g, env=env, unit=unit, text=state.get("text"))
-
-    def c2_feedback(jo: G.JudgeOutcome, text: str) -> str | None:
-        return c2_fb(unit, jo, text)
-
-    out = await G.run_state_machine(
-        unit.id,
-        source=unit.text,
-        gen=gen,
-        c1=c1,
-        judge=judge,
-        unit_key=ukey,
-        feedback=feedback,
-        c2_feedback=c2_feedback if env.p.c2_retry else None,
-    )
-    if (
-        out.c2 is not None and env.paired
-    ):  # 교차 판정 — 어느 모델이 판정했는지 단위 줄에 남김(같은 모델 판정이면 이 칸이 없음 = 옛 줄과 같음)
-        out.c2["judge_model"] = env.judge_identity()
-    out.extra = {
-        "split": (unit.row["metadata"]["chunk"].get("pilot") or {}).get("split"),
-        "stratum": unit.stratum,
-        "style": unit.style,
-        "audience": unit.audience,
-        "ukey": out.attempts[-1]["unit_key"] if out.attempts else None,
-        "final_attempt": state.get("attempt", 0),
-        "fluency": state.get("fluency"),
-    }
-    # 판 2.11 — 마지막 시도 글의 다양성(검사를 껐어도 잼). 글이 없으면 None(재지 않음 — 0 이 아님)
-    last = out.text if out.status == "generated" else state.get("text")
-    out.extra["diversity"] = diversity_of(env, unit, last).as_dict() if last else None
-    out.extra["below_floor"] = bool(
-        out.status == "check_failed" and out.stage == "c1" and out.reasons == [D.CHECK_ID]
-    ) or recorded_below_floor(env, out.status, out.extra["diversity"])
-    if "nbest" in state and out.attempts and "transport" not in out.attempts[0]:
-        out.extra["nbest"] = state["nbest"]
-    return out
-
-
-async def run_probes(
-    env: RunEnv, units: Mapping[str, Unit], outcomes: Sequence[G.UnitOutcome]
-) -> dict[str, Any] | None:
-    """판정 감도 — C2 를 통과한 후보 가운데 sha256 순 앞 judge_probes 개를 사실 하나(숫자·경계어·양태·부정·단서 — 갈래 고르기 pick_break_kind) 바꿔 같은 판정 에이전트(새 대화)로 다시 판정. 망친 글은 산출에 들어가지 않음."""
-    k = env.p.judge_probes
-    if k <= 0:
-        return None
-    ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
-    unbreakable = 0
-    items: list[tuple[Unit, str, str, G.UnitOutcome]] = []
-    terms = env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS
-    per_kind: Counter = Counter()
-    breaker = env.plugin("breaker")
-    for uid in probe_order(env.p.seed, ok):
-        if len(items) >= k:
-            break
-        o = ok[uid]
-        broken = breaker(o.text or "", terms, per_kind)
-        if broken is None:
-            unbreakable += 1
-            continue
-        kind, bad = broken
-        per_kind[kind] += 1
-        items.append((units[uid], bad, kind, o))
-
-    async def one(it: tuple[Unit, str, str, G.UnitOutcome]) -> bool:
-        unit, bad, _kind, o = it
-        ukey = unit_key_fn(env, unit)
-        jo = await judge_text(
-            env, unit, bad, None, int(o.extra.get("final_attempt", 0)), ukey, cell="probe"
-        )
-        return jo.result.outcome != "pass"
-
-    got = await asyncio.gather(*[one(i) for i in items]) if items else []
-    n, caught = len(got), sum(1 for g in got if g)
-    kinds = Counter(i[2] for i in items)
-    return {
-        "n": n,
-        "caught": caught,
-        "sensitivity": G.pct(caught, n),
-        "unbreakable": unbreakable,
-        "by_kind": dict(sorted(kinds.items())),
-        "caught_by_kind": dict(
-            sorted(Counter(i[2] for i, g in zip(items, got, strict=True) if g).items())
-        ),
-        "items": [
-            {"unit_id": i[0].id, "kind": i[2], "caught": g} for i, g in zip(items, got, strict=True)
-        ],
-    }

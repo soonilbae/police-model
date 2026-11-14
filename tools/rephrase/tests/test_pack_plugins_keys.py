@@ -21,7 +21,7 @@ from pmodel_rephrase._vendor.pmodel_gen import keys as KEYS
 from pmodel_rephrase._vendor.pmodel_gen import pack as EP
 from pmodel_rephrase._vendor.pmodel_gen import registry as ER
 from pmodel_rephrase._vendor.pmodel_gen.errors import GenError
-from pmodel_rephrase.rpchk import Candidate, select_key, select_keys
+from pmodel_rephrase.rpchk import Candidate, rank_scores, select_key, select_keys
 
 REF = {"ref": "r", "content_id": "merkle:sha256:" + "0" * 64, "path": "<output>/x"}
 BASE = T.params(REF, REF, REF, boundary_terms=["이상", "이하"])
@@ -50,7 +50,7 @@ def test_pack_is_valid_and_declares_the_expected_generator():
         "cpt",
         {"type": "synthetic_text_jsonl", "role": "pieces"},
     )
-    assert pk.decl["engine"]["min"] == "gc-4" and pk.decl["version"] == "2.13"
+    assert pk.decl["engine"]["min"] == "gc-5" and pk.decl["version"] == "2.13"
     assert set(pk.param_refs.values()) == {
         "n_candidates",
         "c2_retry",
@@ -259,6 +259,8 @@ ALT_RUN = {
     "variants": 1,
     "min_chars": 50,
 }
+#: 닫힌 목록에 값이 하나뿐인 칸 — 다른 값으로 열쇠가 움직이는지 볼 수 없다(반복 구현이 더 들어오면 ALT_REQUEST 로 옮김)
+SINGLE_CHOICE = {"loop_runner"}
 ROLE_OR_INPUT = {
     "model",
     "paired_models",
@@ -280,7 +282,7 @@ def test_params_key_side_declared():
     assert set(P.KEY_SIDE) <= fields, "표에 있는데 모델에 없는 칸"
     assert all(v in KEYS.SIDES for v in P.KEY_SIDE.values())
     # 시험이 아는 칸 = 모델의 칸(역할·입력 산출 칸 제외) — 새 칸은 이 시험의 표에도 더해야 한다
-    known = set(ALT_REQUEST) | set(ALT_CHECK) | set(ALT_RUN) | ROLE_OR_INPUT
+    known = set(ALT_REQUEST) | set(ALT_CHECK) | set(ALT_RUN) | ROLE_OR_INPUT | SINGLE_CHOICE
     assert fields <= known, f"시험의 표에 없는 새 칸: {sorted(fields - known)}"
 
 
@@ -347,15 +349,24 @@ def test_unit_key_carries_pack_plugins_and_engine_tree_and_checker_has_check_sid
 def _cand(j, score, jac, n_failed=0):
 
     c1 = SimpleNamespace(failed=[{"check": "x"}] * n_failed)
-    return Candidate(j, None, "t", c1, SimpleNamespace(score=score, jaccard=jac))
+    return Candidate(
+        j,
+        None,
+        "t",
+        c1,
+        SimpleNamespace(score=score, jaccard=jac, as_dict=lambda: {"score": score, "jaccard": jac}),
+    )
 
 
 def test_select_plugin_gives_sort_key_tuples_rounded_to_six_places_and_none_jaccard_is_one():
 
     assert select_key(_cand(0, 0.1234567, None)) == (-0.123457, 1.0)
     assert select_key(_cand(1, 0.5, 0.12345678)) == (-0.5, 0.123457)
-    keys = select_keys([_cand(0, 0.3, 0.2), _cand(1, 0.3, None)], None)
-    assert keys == [(-0.3, 0.2), (-0.3, 1.0)]
+    scores = rank_scores([_cand(0, 0.3, 0.2), _cand(1, 0.3, None)])
+    assert [s.key for s in scores] == [(-0.3, 0.2), (-0.3, 1.0)]
+    assert scores[0].info == {
+        "diversity": {"score": 0.3, "jaccard": 0.2}
+    }  # 후보 장부에 다양성 측정이 실림
     # 엔진 순위 = (탈락 검사 수, 열쇠…, 후보 번호) — 옛 Candidate.rank 와 같은 순서
     cs = [
         _cand(0, 0.3, 0.2, n_failed=1),

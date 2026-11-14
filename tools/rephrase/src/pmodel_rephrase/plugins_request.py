@@ -17,26 +17,26 @@ R.register(
     "rp.assign",
     version=1,
     reads_params=["styles", "styles_by_stratum", "audiences", "law_variant_kinds", "seed"],
-)(rpreq.assign)
+)(rpreq.assign_axes)
 R.register(
     "context",
     "rp.preserve_list",
     version=1,
     reads_params=["boundary_terms", "speech_levels", "fact_checks"],
-)(rpreq.preserve_list_context)
+)(rpreq.context_slots)
 R.register("context", "rp.neighbors", version=1)(rpreq.neighbors_context)
 R.register("context", "rp.law_names", version=1)(rpreq.law_names_context)
 R.register(
     "feedback", "rp.c1_feedback", version=1, reads_params=["boundary_terms", "speech_levels"]
-)(rpreq.feedback_of)
-R.register("feedback", "rp.c2_feedback", version=1)(rpreq.c2_feedback_of)
-R.register("llm_tool", "read_neighbor", version=1)(rpreq.neighbor_tool)
+)(rpreq.c1_feedback)
+R.register("feedback", "rp.c2_feedback", version=1)(rpreq.c2_feedback)
+R.register("llm_tool", "read_neighbor", version=1)(rpreq.tool_read_neighbor)
 R.register(
     "llm_tool",
     "check_draft",
     version=1,
     reads_params=["boundary_terms", "speech_levels", "fact_checks"],
-)(rpreq.check_draft_tool)
-R.register("llm_tool", "law_full_name", version=1)(rpreq.law_name_tool)
-R.register("llm_tool", "read_source", version=1)(rpreq.read_source_tool)
-R.register("llm_tool", "verify_quote", version=1)(rpreq.verify_quote_tool)
+)(rpreq.tool_check_draft)
+R.register("llm_tool", "law_full_name", version=1)(rpreq.tool_law_full_name)
+R.register("llm_tool", "read_source", version=1)(rpreq.tool_read_source)
+R.register("llm_tool", "verify_quote", version=1)(rpreq.tool_verify_quote)
