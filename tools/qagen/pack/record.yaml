@@ -1,0 +1,8 @@
+# CPT 문답 산출 레코드 꼴 — 엔진 설계 §E4.3. 레코드 꼴의 정본은 types.toml(synthetic_jsonl, is_a training_jsonl)이고, 이 파일은 어느 플러그인이 어떤 칸을 채우는지만 적는다.
+kind: cpt_qa
+plugin: qg.cpt_record
+fields:
+  id: "<꼴>:<문서 id>:<조각 id>@<정답 시작>-<정답 끝>"
+  task_name: "qagen.<꼴>"
+  messages: 사용자(질문 — 객관식은 보기 포함) · 도우미(정답)
+  meta.qa: 질문과 정답

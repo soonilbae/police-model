@@ -12,12 +12,12 @@ from __future__ import annotations
 import re
 
 import qagen_testlib as T
-from pmodel_qagen import factcheck as FC
 from pmodel_qagen import feedback as FB
 from pmodel_qagen import gencore as G
 from pmodel_qagen import params as P
 from pmodel_qagen import qakit as K
 from pmodel_qagen import units as U
+from pmodel_qagen._vendor.pmodel_gen import factcheck as FC
 
 RULE = "경찰서장은 접수한 민원을 접수일부터 7일 이내에 처리하여야 한다."
 

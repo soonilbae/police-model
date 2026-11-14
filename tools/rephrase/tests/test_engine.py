@@ -229,7 +229,7 @@ def test_ledger_key_does_not_include_checker_version(tmp_path):
     """GN-01 — 검사기 판은 열쇠 어디에도 없다(검사만 바꾼 재실행은 생성을 다시 하지 않음). 열쇠 재료 = 요청 본문뿐."""
     led = mk_ledger(tmp_path, G.FakeEngine())
     k1 = run(led.call(req("a"), CTX, 0)).record["call_key"]
-    from pmodel_rephrase import factcheck as FC
+    from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
     old = FC.CHECKER_VERSION
     FC.CHECKER_VERSION = "fc-999"

@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "statement": {
+      "type": "string",
+      "description": "참인 진술 평서문 한 문장(질문 꼴·빈 문자열 금지). 정답 구절을 원문 표기 그대로(날짜·숫자 표기 포함) 정확히 한 번 넣는다."
+    }
+  },
+  "required": [
+    "statement"
+  ],
+  "additionalProperties": false
+}

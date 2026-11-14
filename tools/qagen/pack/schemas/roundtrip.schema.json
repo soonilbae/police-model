@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "description": "원문에서 찾은 가장 짧은 답 구절(보통 30자 이내, 원문 그대로). 문장 전체를 옮기지 않는다. 참거짓이면 「참」 또는 「거짓」 한 단어, 응용(기준 충족 판단)이면 「예」 또는 「아니오」 한 단어, 보기가 있으면 정답 보기의 글."
+    }
+  },
+  "required": [
+    "answer"
+  ],
+  "additionalProperties": false
+}

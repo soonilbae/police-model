@@ -196,7 +196,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 | QG-07 | **생략**: 조각 하나의 자리 셋 중 하나만 통과 → 그 하나만 산출, 장부 두 층 보존식 | — |
 | QG-08 | 답 꼴 둘이 모두 원문 그대로, `sentence` ⊇ `span` | 문장 경계를 모델에 묻는 대역 → 결정성 시험에서 갈림 |
 | QG-09 | 평가 기출과 같은 질문 → `qg.eval_match`, `held_out_overlap_total = 0` | — |
-| QG-10 | 공용 사본(`qakit.py` 정본, `factcheck.py`·`gencore.py` 사본) 바이트 같음 | 한 줄 바꾼 사본 → 실패 |
+| QG-10 | **파일 사본**(`_frame.py`·`_vendor/manifest.py`·`keyindex.py`)은 rephrase·chunk·derive 와 바이트 같음 · **판 고정 패키지 사본**(`_vendor/pmodel_gen/`·`_vendor/pmodel_verify/`)은 자기 판의 `RELEASES.json` 행과 같음(`test_contract_gen_vendor.py`·`test_shared_modules_identical`·`test_vendored_engine_copy_matches_its_release`; 정의: spine.md §3, 엔진 설계 §E7.1 〔GE9〕) · `qakit.py` 는 이 도구가 정본이고 왕복 일치 규칙만 검증기 패키지(`qa-roundtrip-1`) 사본을 부르는 얇은 함수 | 한 줄 바꾼 파일 사본 → 실패 · 손댄 엔진·검증기 사본 → 실패 |
 | QG-11 | 판정 에이전트: `answer_span` 도구가 코드 정답을 돌려주고, 판정 pass 여도 인용이 원문에 없으면 탈락 | 인용 재대조를 끈 대역 |
 | GN-01~15 | 생성 공통 §G14 | |
 
@@ -218,7 +218,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 
 ## 구현 회차 메모(2026-11-12, 파일럿 세로 한 줄 2회차 — tool-builder)
 
-구현: `tools/qagen/`(generate scope=pilot) — 구조·시험 방법·계약과 다르게 한 곳 전부는 [`tools/qagen/README.md`](../../tools/qagen/README.md). 공용 `gencore.py`·`factcheck.py`·`_frame.py`·`_vendor/*` 는 rephrase 정본의 바이트 같은 사본(시험 QG-10), `qakit.py` 는 이 도구가 정본.
+구현: `tools/qagen/`(generate scope=pilot) — 구조·시험 방법·계약과 다르게 한 곳 전부는 [`tools/qagen/README.md`](../../tools/qagen/README.md). `_frame.py`·`_vendor/manifest.py`·`keyindex.py` 는 파일 사본(바이트 같음), `_vendor/pmodel_gen/`(생성 엔진 — 공용 사실 검사 `factcheck.py` 도 이 정본 안)·`_vendor/pmodel_verify/`(검증기)는 판 고정 패키지 사본(시험 QG-10), `gencore.py` 는 옛 이름을 엔진 사본에서 다시 내보내는 호환 껍데기, `qakit.py` 는 이 도구가 정본.
 
 - **장부 두 층**: `units/` 에 조각 줄(`kind = unit`, 조각마다 하나 — 상태는 자리들에서 정해짐)과 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`)이 함께 있음. 상태 기계·시도·판정은 자리 줄. measure `qagen.ledger`(자리)·`qagen.chunk_ledger`(조각) 둘 다 보존식. rephrase 의 `compare` 는 맨 아래 층(slot 이 있으면 slot 줄)만 비교 단위로 읽도록 보완함.
 - **정답·오답은 코드**: `qakit.assign_slots`(후보 추출 → 덮음 빼기 → 꼴 순환 → 거짓 값·보기)가 모델 호출 전에 문항 자리를 정하고, postcheck 가 같은 함수로 입력에서 다시 배정해 레코드와 대조(`qg.span_recompute`). 모델이 쓴 정답은 어디에도 쓰이지 않음.
@@ -311,3 +311,10 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 
 **시험**: `tests/test_v34_cleanup.py`(되돌림·주제 이름 고침·이름 가림·기록됨·삭제·통합·서지 패턴·종단·감사 판 11 재생, 시험마다 음성 대조) · `test_v33_fixes.py`(남은 3.3 시험만) · 옛 시험의 판 번호·skill 판·거름 이유 이름 핀 갱신. `test_v33_fixes.py` 55 → 28(식별형·「또는」·기록만으로 바뀐 27건 지움·`test_v34_cleanup.py` 47건 신규), 전체 439 → 459.
 
+## 생성 엔진 이행 단계 2 회차 메모(2026-11-14 — 묶음·플러그인·검증기 정본·열쇠 식 판 2, 도구 계약 판 2, tool-builder)
+
+- **하네스·skill 자리 절의 새 정본**: 설계 [`generation-engine.md`](../design/generation-engine.md) §E3~§E7. skill·프롬프트(생성·왕복·판정)·출력 스키마 넷(질문·진술·왕복·판정)·LLM 도구 정의 일곱·판정 점검표(V4)·결정 검사 목록·꼴 목록(`forms.yaml`)·레코드 꼴은 **`tools/qagen/pack/`**(생성기 묶음 `cpt-qa`)의 **파일**이다. skill 폴더 이름(`qg-base`·`qj-form-mcq4` …)은 그대로. 동작은 같다 — 호출 열쇠 2,214/2,214·단위 959·레코드 330 차이 0(재생 동등성, 허용 차이만 §E9.5).
+- **왕복 일치 규칙 = 검증기 정본 `packages/pmodel-verify` 의 `qa-roundtrip-1`**(옛 `qakit.roundtrip_match` 를 **동작 그대로** 옮김 — 옛 소스를 박제한 오라클과 2,000건 넘는 격자 대조). `qakit.roundtrip_match` 는 사본을 부르는 얇은 함수만 두고 `ROUNDTRIP_EXTRA_CHARS` 는 정본으로 갔다. 도구는 `Registry.add_verifiers` 로 사본 표를 받아 묶음 `verify: [qa-roundtrip-1]` 이름으로 고르고, 검증기 소스 sha256 이 `checker_version`(과 `units.json verifiers`)에 든다.
+- **도구 계약 판 2**(`contract_version = 2`, 소스 지문 범위 `[src, pack]`)·열쇠 식 판 2·열쇠 쪽 표지(`params.py KEY_SIDE`)·분류 기준 한 줄(GE38)은 rephrase.md 같은 회차 메모와 같다. 이 도구에서 요청 쪽 = `strata`·`qa_rules`·`boundary_terms`·공통 칸(`harness`·`*_max_model_calls`·`judge_max_tokens`·`self_check_tool`·`sampling`·`seed`), 검사 쪽 = `bm25_k`(`fact_checks` 는 자기 점검 도구 `check_question` 이 읽어 요청 쪽에도 듦), 실행 쪽 = 자리 목록만 바꾸는 `forms`·`open_slots`·`max_items_per_chunk`·`forms_per_span`·`covered`·`min_chars` 등. 오류 `pack_invalid`·`pack_version_not_bumped`·`plugin_unknown` 을 더하고 `purpose_not_open` 을 지웠다. measure `qagen.pack` 을 더했다.
+- **플러그인**: `plugins_request.py`(units·span·assign·context·feedback·llm_tool)·`plugins_check.py`(check·breaker·record)가 이름만 올린다. **qakit 은 등록표를 import 하지 않고** `plugins_request` 가 `qakit.assign_slots` 를 감싸 `span` 으로 올린다(GE16 — derive 에 사본이 없음). **남은 일**: 구현 대부분이 아직 `units.py` 한 모듈이라 요청 쪽·검사 쪽 import 닫힘이 사실상 같은 파일 집합을 센다(어느 쪽을 고쳐도 두 열쇠가 모두 바뀌는 보수적 방향 — rephrase 는 `rpreq`·`rpchk` 로 갈랐음). 갈라내기는 다음 회차.
+- **지운 것/옮긴 것**: 공용 사실 검사 `factcheck.py` 사본(엔진 정본 한 곳으로) · 엔진 점검표 상수와 용도 등록표 · 코드 안 스키마·도구 문안·프롬프트 파일(→ `pack/`). 시험: `test_shared_modules_identical` 에서 `gencore.py`·`factcheck.py` 를 빼고 사본 시험(`test_vendored_engine_copy_matches_its_release`)을 더했고, `QJ_REASONS_V1`·`RJ_REASONS_V1`(옛 판 박제)은 `tests/qagen_testlib.py` 로, 용도 열림 시험은 어휘·묶음 용도 시험으로 옮겼다.

@@ -436,3 +436,28 @@ def make_covered(
         },  # 조상은 params 의 art 참조로 적어야 함(계보 규약 D2-0070)
         parents=[{"role": "registry", "content_id": reg["content_id"]}],
     )
+
+
+# ───── 옛 판정 이유 코드(박제 — 엔진은 더 이상 갖지 않음. 기준 판은 묶음 `pack/checklists/judge.yaml`) ─────
+# 단계 1(gc-3) 엔진 `cells/judge.py` 의 상수를 그대로 옮김: 지금 판(V3 — multiple_answers 를 뺌)이 옛 전체 목록과 어떻게 다른지·판정 점검기가 옛 목록을 어떻게 다루는지 시험하는 재료.
+RJ_REASONS_V1 = (
+    "meaning_changed",
+    "fact_added",
+    "fact_dropped",
+    "condition_changed",
+    "scope_changed",
+    "law_text_altered",
+    "unsupported_claim",
+    "unnatural_korean",
+    "other",
+)
+QJ_REASONS_V1 = (
+    "not_answerable",
+    "multiple_answers",
+    "condition_changed",
+    "context_dependent",
+    "answer_leak",
+    "wrong_answer",
+    "unnatural_korean",
+    "other",
+)

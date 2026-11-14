@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""판정 칸 계약 상수(샘플링·점검표·이유 코드)와 판정 결과 점검(§E3.2 `judge`)."""
+"""판정 칸 계약 상수(샘플링)와 판정 결과 점검(§E3.2 `judge`)."""
 
 from __future__ import annotations
 
@@ -18,66 +18,7 @@ JUDGE_SAMPLING = {
     "top_p": 1,
     "max_tokens": 2048,
 }  # 2026-11-12 1024 → 2048: 판정 답이 인용 여럿으로 잘림(파일럿)
-RJ_REASONS_V1 = (
-    "meaning_changed",
-    "fact_added",
-    "fact_dropped",
-    "condition_changed",
-    "scope_changed",
-    "law_text_altered",
-    "unsupported_claim",
-    "unnatural_korean",
-    "other",
-)
-QJ_REASONS_V1 = (
-    "not_answerable",
-    "multiple_answers",
-    "condition_changed",
-    "context_dependent",
-    "answer_leak",
-    "wrong_answer",
-    "unnatural_korean",
-    "other",
-)
-#: 판 2.5 판정 점검 목록(고정) — 판정이 항목마다 원문에 대 보고 {item, ok} 를 낸다(구조 출력 `checklist`, verdict 앞). 한 항목이라도 ok=false 면 fail(코드가 지킴 — check_judge).
-RJ_CHECKLIST_V1 = (
-    "facts_kept",  # 원문의 모든 문장·사실·항목이 후보에 있음(빠진 문장·항목 없음)
-    "conditions",  # 조건·요건 구절(필요한 때·~하기 위하여·~한 경우·~에 한하여·인근 등)이 하나도 빠지거나 바뀌지 않음
-    "list_items",  # 목록·표의 항목·줄 수가 같음
-    "modality",  # 의무·허용·금지·간주의 세기(하여야/할 수 있다/아니 된다/본다)가 같음
-    "negation",  # 부정·긍정이 같음
-    "proviso",  # 다만·단서·예외가 그대로
-    "numbers",  # 숫자·날짜·기간·경계어(이상·이하·초과·미만·이내)가 그대로
-    "nothing_added",  # 원문에 없는 결론·제목·머리말·사실·평가가 더해지지 않음
-    "natural_korean",  # 한국어가 자연스러움(비문·번역투·어체 혼용·반복 없음)
-    "no_format_artifacts",  # 글자 그대로의 \n·<태그>·[라벨] 같은 형식 찌꺼기 없음
-)
-#: 판 2.7 판정 점검 목록(열세 항목) — V1 에 **얼버무림·법령 용어·덧붙은 구조** 셋을 더함(독립 감사 2인 일치 53/60: 교차 판정 통과분에서 정도어·완곡 표현 탈락, 개정 문언·법률 용어
-#: 바꿈, 새 소제목·목록 기호가 판정을 통과). 순서 = 관련 항목 옆. 한 항목이라도 ok=false 면 fail(check_judge). qagen 은 V1 을 계속 씀(QJ_CHECKLIST_V1 은 별개).
-RJ_CHECKLIST_V2 = (
-    "facts_kept",  # 원문의 모든 문장·사실·항목이 후보에 있음
-    "conditions",  # 조건·요건 구절이 하나도 빠지거나 바뀌지 않음
-    "list_items",  # 목록·표의 항목·줄 수가 같음
-    "modality",  # 의무·허용·금지·간주의 세기가 같음
-    "hedges_kept",  # 정도어·완곡 표현(다소·아주·전혀·일부·대체로·~것으로 알려진다/보인다·~경우가 많다·~할 수 있다)이 빠져 단정으로 바뀌거나 새로 생기지 않음
-    "negation",  # 부정·긍정이 같음
-    "proviso",  # 다만·단서·예외가 그대로
-    "numbers",  # 숫자·날짜·기간·경계어가 그대로
-    "legal_terms_kept",  # 개정·시행 문언(…로 한다·시행한다·폐지한다)·법률 용어·정의된 용어·인용 문구가 다른 말로 바뀌지 않음
-    "nothing_added",  # 원문에 없는 결론·제목·머리말·사실·평가가 더해지지 않음
-    "no_added_structure",  # 원문에 없는 소제목·글머리표·목록 기호가 생기거나 가. 나. 가 a. b. 로 바뀌지 않음
-    "natural_korean",  # 한국어가 자연스러움(오타·깨진 글자 포함)
-    "no_format_artifacts",  # 글자 그대로의 \n·<태그>·[라벨] 같은 형식 찌꺼기 없음
-)
-QJ_CHECKLIST_V1 = (
-    "self_contained",  # 지시어(동법·이러한·위·해당·이 사건·제N항에 따라 …)가 풀리지 않은 채 남지 않고 원문 없이도 뜻이 섬
-    "single_answer",  # 원문에서 도출되는 정답이 하나
-    "answer_correct",  # 코드 정답이 원문에 비추어 맞음(참거짓은 라벨)
-    "answer_whole",  # 정답이 조각난 구절이 아니라 온전한 값·구절
-    "worth_learning",  # 배울 만한 내용(사건 절차 날짜·쪽/각주/사건 번호·익명화된 개인 정보가 아님)
-    "natural_form",  # 질문·진술이 자연스러운 한국어 문장이고 형식이 깨지지 않음
-    "conditions_kept",  # 질문 속 조건·수치·경계어·의무/허용/금지·부정·단서가 원문과 같음
-)
+#: 판정 점검표·이유 코드 목록은 생성기 묶음 `checklists/judge.yaml` 이 정본이다(단계 2 — 엔진이 생성기 고유 자료를 갖지 않음, 엔진 설계 §E2.4).
 
 
 C1_SUMMARY_MAX = 700

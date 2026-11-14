@@ -20,7 +20,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import factcheck as FC
+from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_verify.qa_roundtrip import roundtrip_match as _roundtrip_match
 
 QAKIT_VERSION = "qk-10"  # qk-10: 규칙 정리(D2-0469 — 판 3.3 응용 변경(식별형·「또는」 갈래) 되돌림·사건 수치 바꿈 막음·질문-답 종류·일반 역할어 정답은 기록만·익명/사건 금액/결론 사건 한정 삭제·거름 이유 통합(문서 번호·사건 사실 12→4·숫자 11→4·날짜 6→4·조각 이름 한 이유)·서지 질문 「결정일부터」「발행하는」 오탐 고침·문맥 귀속 + 풀리지 않은 지시어 한 호출) — 판 3.4. qk-9: 거짓 이름은 온전한 명사구만(문장 머리 부사 거름)·판례 사건 수치 거짓 바꿈 금지·질문-정답 종류 불일치·「또는」 갈래 응용은 예만·식별형 응용(주체/조치가 정답)·주제 이름 검사 재료(판 3.3). qk-8: 응용 = 상황 값과 규칙 값의 비교 판단(코드가 상황 값·예/아니오 정답을 정함 — 규칙 회상 응용 폐지)·질문 한국어 검사·거짓 이름은 같은 조각에서만·다른 법령 개정 조문·형제 호 참조 문장 거름(판 3.2). qk-7: 응용 한 문장 상황절 허용(판 3.1)·질문 속 법령 이름 알려진 이름에 조각 자신의 이름·접미 꼴 포함. qk-6: CPT 문답 기준(D2-0464 — 지식 열쇠 지명 key_named·같은 사실 여러 꼴 묶음(역방향·참거짓·응용)·응용 꼴·모호한 값은 거르지 않고 기록만). qk-5: 개별 사건 사실 거르기(판례는 법리 구간·법리 문장만, 사례·연구 참여자·연습문제·연월일 값·조각 정답·답이 둘로 갈리는 값 거름)·거짓 값 타당성(범위 뒤집힘·비율 쌍·나눈 개수·경계 한 점 차이·사건 시작 이전 연도) — 판 2.8. qk-4: 문항 대상 고르기(사건 처리 결과·공문 번호·쪽수·라이선스·그림표 연도·일반 역할어 거름, 값 바꿈 개연성, 법령 이름 없는 조항 번호, 잘린 진술 — 판 2.6). qk-3: 배울 가치 낮은 정답 거르기(사건 절차 날짜·익명 인물·역할어·잘린 숫자 — 판 2.5). qk-2: 후보 거름 강화(주체 조각·정의 용어 이상·서지·각주·인용 연도 숫자 — 판 2.3)
 #: 답 구절 길이 상한(계약 상수 — qagen.md §1). 목록 꼴의 답(호 목록 전부)만 따로 넉넉히.
@@ -3151,70 +3152,16 @@ def jaccard(a: set[str], b: set[str]) -> float:
 
 #: 근접 중복 문턱(v1 qaval.near_duplicates 와 같은 8-그램 자카드 0.8 — 계약 상수)
 DEDUP_JACCARD = 0.8
-#: 왕복 답이 코드 정답을 품을 때 허용하는 덧붙임 글자 수(계약 상수 — 파일럿 분포로 다음 판 조정)
-ROUNDTRIP_EXTRA_CHARS = 20
-
-
 # ───────────────────────────── 왕복 답 대조 ─────────────────────────────
-
-
-def _answer_norm(s: str) -> str:
-    return norm1(re.sub(r"^\s*(?:[①-⑳]|\(?\d{1,2}[.)]|[가-하][.)])\s*", "", s.strip()))
+# 왕복 일치 규칙의 정본은 검증기 패키지(`pmodel_verify` 의 `qa-roundtrip-1` — 엔진 설계 §E6)다. 이 도구는 그 기계 사본을 부르는 얇은 함수만 둔다 — 같은 규칙 정본 두 곳 금지.
+# (qakit 은 등록표를 import 하지 않는다 — 엔진 없는 도구에도 사본이 갈 수 있게. 플러그인 등록은 plugins 가 감쌈.)
 
 
 def roundtrip_match(
     form: str, got: str, expected: str, *, options: Sequence[Mapping[str, str]] = ()
 ) -> bool:
-    """왕복 답이 코드 정답과 맞는지(계약 상수 — 정규화 `norm1` 뒤 같음, 구절 꼴은 포함 관계 허용).
-
-    span·value·mcq 꼴: 같거나, 한쪽이 다른 쪽에 들어 있고 짧은 쪽이 긴 쪽의 60% 이상(「6시간」 ↔ 「6시간으로 한다」). 참거짓: 「참」·「거짓」 일치.
-    객관식: 정답 보기의 글 또는 번호표(①~④). 목록: 항목 수가 같고 항목마다 정규화 글이 서로 들어 있음."""
-    g, e = _answer_norm(got), _answer_norm(expected)
-    if form == "truefalse":
-        return g.rstrip("다.") == e.rstrip("다.") and bool(g)
-    if form == "application" and e in ("예", "아니오"):
-        # 판 3.2 — 응용은 기준 충족 여부 판단(코드 정답 「예」·「아니오」). 첫 낱말만 보고 「아니요」·「네」·「충족합니다」도 같은 뜻으로 받음
-        first = re.split(r"[\s.,。:;—\-]+", got.strip())[0] if got.strip() else ""
-        yes = first in (
-            "예",
-            "네",
-            "그렇다",
-            "그렇습니다",
-            "충족",
-            "충족합니다",
-            "해당",
-            "해당합니다",
-        )
-        no = first in (
-            "아니오",
-            "아니요",
-            "아니다",
-            "아닙니다",
-            "불충족",
-            "충족하지",
-            "해당하지",
-            "아님",
-        )
-        return (yes and e == "예") or (no and e == "아니오")
-    if form == "mcq4":
-        key = next((o["key"] for o in options if norm1(o["text"]) == e), None)
-        if key and norm1(got).startswith(norm1(key)) and len(norm1(got)) <= len(norm1(key)) + 2:
-            return True
-    if form == "list_question":
-        gi = [_answer_norm(x) for x in re.split(r"\n+", got.strip()) if x.strip()]
-        ei = [_answer_norm(x) for x in re.split(r"\n+", expected.strip()) if x.strip()]
-        return len(gi) == len(ei) and all(
-            a and b and (a in b or b in a) for a, b in zip(gi, ei, strict=True)
-        )
-    if not g or not e:
-        return False
-    if g == e:
-        return True
-    if (
-        e in g
-    ):  # 모델이 정답에 말을 덧붙임(「6시간으로 한다」) — 덧붙임이 20자 안일 때만(길게 늘어놓은 답에 우연히 든 경우는 불일치)
-        return len(g) - len(e) <= ROUNDTRIP_EXTRA_CHARS
-    return g in e and len(g) >= 2 and len(g) >= 0.6 * len(e)
+    """왕복 답이 코드 정답과 맞는지 — 규칙·설명은 `pmodel_verify.qa_roundtrip`(정본)."""
+    return _roundtrip_match(form, got, expected, options=options)
 
 
 # ───────────────────────────── BM25 역검색 ─────────────────────────────

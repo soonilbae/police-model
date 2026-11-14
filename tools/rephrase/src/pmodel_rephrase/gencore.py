@@ -10,10 +10,10 @@
 from __future__ import annotations
 
 from . import _frame as F
-from . import factcheck as FC
 from ._vendor import manifest as M
 from ._vendor import pmodel_gen as _core
 from ._vendor.pmodel_gen import CELLS, CLEAN_RULE, GENCORE_VERSION, gencore_tree
+from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen.canon import (
     canonical,
     norm_cmp,
@@ -22,11 +22,6 @@ from ._vendor.pmodel_gen.canon import (
 from ._vendor.pmodel_gen.cells.judge import (
     C1_SUMMARY_MAX,
     JUDGE_SAMPLING,
-    QJ_CHECKLIST_V1,
-    QJ_REASONS_V1,
-    RJ_CHECKLIST_V1,
-    RJ_CHECKLIST_V2,
-    RJ_REASONS_V1,
     JudgeResult,
     c1_summary_text,
     check_judge,
@@ -111,14 +106,6 @@ from ._vendor.pmodel_gen.quotes import (
     verify_quotes,
     verify_quotes_tool,
 )
-from ._vendor.pmodel_gen.registry import (
-    PURPOSES_OPEN,
-    PURPOSES_RESERVED,
-    PurposeSpec,
-    check_purpose,
-    purpose_spec,
-    register_purpose,
-)
 from ._vendor.pmodel_gen.request import (
     call_key,
     http_body,
@@ -133,4 +120,4 @@ from ._vendor.pmodel_gen.transport import (
     replay_setup,
 )
 
-_core.bind(frame=F, manifest=M, factcheck=FC)
+_core.bind(frame=F, manifest=M)

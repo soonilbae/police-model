@@ -1,0 +1,39 @@
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2. 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
+schema: pack-1
+id: cpt-qa
+version: "3.4"                       # 사람이 부르던 「생성 판」 이름(판 3.4). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
+purpose: cpt
+output: {type: synthetic_jsonl, role: items}         # tool.toml produces 와 같아야 함(precheck pack.output_matches)
+engine: {min: gc-4}
+extracted_from: {tool: qagen, content_id: "merkle:sha256:3ca83ba5252c8c36f04ec2de7b787e12e928aad567e48b266f16596602838bdf", calls: 2208}
+plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown). 켠 검사 이름은 checks.yaml 이 정본
+  units: [qg.units]
+  span: [qg.span]
+  assign: [qg.assign]
+  context: [qg.neighbors, qg.law_names]
+  feedback: [qg.feedback]
+  verify: [qa-roundtrip-1]
+  breaker: [qg.break_candidate]
+  record: [qg.cpt_record]
+  llm_tool: [read_neighbor, check_question, law_full_name, read_source, verify_quote, get_c1_results, answer_span]
+compose:                             # skill 이어 붙이기 — {축} = assign 플러그인이 낸 값(form_dash = 꼴 이름의 밑줄을 줄표로), 끝의 ? = 그 skill 이 없거나 축 값이 비면 건너뜀
+  gen: [qg-base, "qg-src-{stratum}", "qg-form-{form_dash}"]
+  judge: [qj-base, "qj-src-{stratum}", "qj-form-{form_dash}?"]
+prompts:                             # 칸 → {id(사람이 읽는 판 이름), user, system?}
+  gen: {id: qg-7, user: prompts/gen.user.txt}
+  roundtrip: {id: qx-7, user: prompts/roundtrip.user.txt, system: prompts/roundtrip.system.txt}
+  judge: {id: qj-7, user: prompts/judge.user.txt}
+flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔
+  generate:
+    steps: [{name: question, schema: schemas/question.schema.json, final_tool: QuestionOut}]   # 참거짓 꼴은 forms.yaml 이 진술 스키마(StatementOut)로 바꿈
+  check: {bundle: checks.yaml}
+  rewrite: {after_c1: 1}             # 재시도 한 번(D2-0441 ④ — 계약 상수). 판정 탈락 되돌림은 이 도구에 없음
+  solve: {role: judge, schema: schemas/roundtrip.schema.json, final_tool: RoundtripOut, mode: with_source}
+  verify: {verifier: qa-roundtrip-1}
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}
+  probe: {breaker: qg.break_candidate, n: {param: judge_probes}}
+loop:                                # LLM 도구 반복 — 호출 칸(gen·judge) → 설정. 이 열쇠가 없으면 그 칸은 단일 호출(왕복 칸은 언제나 단일 호출)
+  gen: {on: {param: harness}, tools: [read_neighbor, check_question, law_full_name], call_limit: {param: agent_max_model_calls}}
+  judge: {tools: [read_source, read_neighbor, verify_quote, get_c1_results, answer_span], call_limit: {param: judge_max_model_calls}}
+forms: forms.yaml
+record: record.yaml

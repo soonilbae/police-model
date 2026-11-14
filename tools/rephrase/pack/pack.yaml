@@ -1,0 +1,36 @@
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2. 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
+schema: pack-1
+id: cpt-rephrase
+version: "2.13"                      # 사람이 부르던 「생성 판」 이름(판 2.13). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
+purpose: cpt
+output: {type: synthetic_text_jsonl, role: pieces}   # tool.toml produces 와 같아야 함(precheck pack.output_matches)
+engine: {min: gc-4}
+extracted_from: {tool: rephrase, content_id: "merkle:sha256:e948c598febc6832487ba1de9d4c41ae7fa78778f5d26333650cc83142a33bfb", calls: 3197}
+plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown). 켠 검사 이름은 checks.yaml 이 정본
+  units: [rp.units]
+  assign: [rp.assign]
+  context: [rp.preserve_list, rp.neighbors, rp.law_names]
+  feedback: [rp.c1_feedback, rp.c2_feedback]
+  select: [rp.most_diverse]
+  breaker: [rp.break_fact]
+  record: [rp.cpt_piece]
+  llm_tool: [read_neighbor, check_draft, law_full_name, read_source, verify_quote]
+compose:                             # skill 이어 붙이기 — {축} = assign 플러그인이 낸 값, 끝의 ? = 그 skill 이 없거나 축 값이 비면 건너뜀
+  gen: [rp-base, "rp-src-{stratum}", "{style_skill}"]
+  judge: [rj-base, "rj-src-{stratum}?", "{law_verbatim_skill}?"]
+prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}
+  gen: {id: rp-6, user: prompts/gen.user.txt}
+  judge: {id: rj-8, user: prompts/judge.user.txt}
+flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔
+  generate:
+    steps: [{name: text, schema: schemas/rephrase.schema.json, final_tool: RephraseOut}]
+    n: {param: n_candidates}
+  check: {bundle: checks.yaml}
+  rewrite: {after_c1: 1, after_c2: {param: c2_retry}}   # after_c1 = 1 은 결정(D2-0441 ④ 재시도 한 번)이라 계약 상수
+  select: {plugin: rp.most_diverse}
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}
+  probe: {breaker: rp.break_fact, n: {param: judge_probes}}
+loop:                                # LLM 도구 반복 — 호출 칸(gen·judge) → 설정. 이 열쇠가 없으면 그 칸은 단일 호출
+  gen: {on: {param: harness}, tools: [read_neighbor, check_draft, law_full_name], call_limit: {param: agent_max_model_calls}}
+  judge: {tools: [read_source, read_neighbor, verify_quote], call_limit: {param: judge_max_model_calls}}
+record: record.yaml

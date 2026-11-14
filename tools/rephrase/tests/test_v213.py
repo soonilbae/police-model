@@ -14,11 +14,11 @@ import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli
 from pmodel_rephrase import diversity as D
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import rpcheck as RC
 from pmodel_rephrase import sentcheck as SC
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams, canonical_fact_checks
 from test_generate import go, measures, postcheck_all, units_of
 
@@ -370,7 +370,9 @@ def test_diversity_mode_default_keeps_old_params_hash_and_record_changes_key(tmp
     assert rc3 == 0 and rc4 == 0, (log3, log4)
     k3 = units_of(out3)[2][0]["attempts"][0]["unit_key"]
     k4 = units_of(out4)[2][0]["attempts"][0]["unit_key"]
-    assert k3 != k4, "하한 미달을 탈락시키지 않으면 재시도 글이 달라지므로 열쇠가 갈림"
+    # diversity_mode 는 같은 요청을 다시 보낼지·탈락시킬지만 바꾸는 검사 쪽 파라미터(GE38) — 첫 시도 요청 열쇠는 같고 검사기 판이 갈린다(재시도 글이 달라지는 길은 feedback_sha256·call_key 가 잡음)
+    assert k3 == k4
+    assert units_of(out3)[1]["checker_version"] != units_of(out4)[1]["checker_version"]
 
 
 # ───────────────────────────── 판정 점검표·skill ─────────────────────────────
@@ -378,7 +380,7 @@ def test_diversity_mode_default_keeps_old_params_hash_and_record_changes_key(tmp
 
 def test_judge_checklist_is_seven_items_and_keeps_the_knowledge_checks():
     assert (
-        len(U.RJ_CHECKLIST_V3) == 7 and len(G.RJ_CHECKLIST_V2) == 13
+        len(U.RJ_CHECKLIST_V3) == 7 and len(T.RJ_CHECKLIST_V2) == 13
     )  # 공용 V2 는 그대로(qagen 사본)
     props = U.JUDGE_SCHEMA["properties"]["checklist"]["items"]["properties"]["item"]
     assert props["enum"] == list(U.RJ_CHECKLIST_V3)

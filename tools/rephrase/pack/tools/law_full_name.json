@@ -1,0 +1,16 @@
+{
+  "name": "law_full_name",
+  "description": "법령 약칭(abbr)의 정식 이름을 돌려줍니다. 사전에 없으면 name=null 이며 그때는 정식 이름을 지어내지 않습니다.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "abbr": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "abbr"
+    ],
+    "additionalProperties": false
+  }
+}

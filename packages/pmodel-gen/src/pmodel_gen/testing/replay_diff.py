@@ -28,14 +28,23 @@ from typing import Any
 
 import zstandard
 
-#: §E9.5 ①~⑥ 가운데 단계 1 에서 바뀌어도 되는 칸 — 값이 아니라 칸 이름(키)·경로 끝으로 가른다
-IGNORE_KEYS = {"unit_key"}  # ① 레코드 gen.unit_key · 단위 줄 · 호출 기록 줄
+#: §E9.5 「바뀌어도 되는 것」 — 값이 아니라 칸 이름(키)·경로 끝으로 가른다. 단계 1(deepagents 제거)의 ①~⑥ 에 단계 2(묶음·플러그인·열쇠 식 판 2)의 ⑧~⑩ 을 미리 더했다.
+IGNORE_KEYS = {
+    "unit_key",  # ① 레코드 gen.unit_key · 단위 줄 · 호출 기록 줄 — 단계 2 에서 식 자체가 판 2(§E7.3)
+    "checker_version",  # ⑧ `ck-…` 꼴(엔진 사본 tree_digest·묶음 검사 쪽 지문·플러그인 닫힘 지문)
+    "contract_version",  # ⑩ 1 → 2
+}
 IGNORE_PATHS = {
-    "gen.harness.version",
+    "gen.harness.version",  # ② 단계 1
     "harness.version",
-    "gen.engine",
-}  # ② ④ (레코드 안 경로 · units.json 안 경로)
-EXTRA_UNITS_JSON_KEYS = {"replayed_from"}  # ④ 새 칸
+    "gen.harness.runner",  # 단계 2 — gen.harness{kind, runner, version}(§E7.3 레코드 정체). 기준 장부엔 runner 칸이 없음
+    "harness.runner",
+    "gen.engine",  # ④
+    "gen.pack",  # ⑨ 레코드 새 칸(§E11 ①)
+    "gen.gencore",  # ⑨
+}
+#: units.json 의 새 머리 칸 — ④ replayed_from · ⑧ pack(요청·검사 지문)·plugins(기술자)·gencore(판·tree)·verifiers(검증기 이름-판·소스 sha — qagen)
+EXTRA_UNITS_JSON_KEYS = {"replayed_from", "pack", "plugins", "gencore", "verifiers"}
 #: measures — 시간·지연·보낸 호출 수(⑥)는 달라도 됨
 IGNORE_MEASURE_SUFFIX = (
     ".wall_seconds",
@@ -43,6 +52,7 @@ IGNORE_MEASURE_SUFFIX = (
     ".throughput",
     ".extrapolated_full",
     ".sample",
+    ".pack",  # 단계 2 에서 더해진 measure(rephrase.pack·qagen.pack — 묶음 id·판·지문)
 )
 GUARD = """import socket
 

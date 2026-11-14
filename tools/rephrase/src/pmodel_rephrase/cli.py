@@ -21,12 +21,13 @@ from typing import Any
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
 from . import checks as CK
-from . import factcheck as FC
 from . import gencore as G
+from . import packdata as PK
 from . import rpcheck as RC
 from . import sentcheck as SCK
 from . import units as U
 from ._vendor import manifest as M
+from ._vendor.pmodel_gen import factcheck as FC
 from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
@@ -130,8 +131,11 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
     tree = G.gencore_tree()
     if tree:  # 엔진 사본 지문 — 정본 판 이름(gencore)만으로는 같은 판의 다른 바이트를 못 가름(엔진 설계 §E7.3)
         out["gencore_tree"] = tree
-    pk = ["httpx"] if engine == "openai_http" else []
-    for name in pk:
+    pk = PK.pack()
+    out["pack"] = (
+        f"{pk.id}@{pk.version}"  # 묶음 id@판 — 묶음 파일 자체는 소스 지문(source_digest)이 덮음
+    )
+    for name in ["httpx"] if engine == "openai_http" else []:
         try:
             out[name] = md.version(name)
         except md.PackageNotFoundError:
@@ -195,58 +199,9 @@ def _judge_model_measure(env: U.RunEnv, p: RephraseParams) -> dict[str, Any]:
     }
 
 
-def _units_from(
-    p: RephraseParams, rows: list[dict[str, Any]], held_docs: set[str]
-) -> tuple[list[U.Unit], list[G.UnitOutcome]]:
-    rows = sorted(rows, key=lambda r: r["id"])
-    if p.limit is not None:
-        rows = U.take_spread(rows, p.limit, lambda r: U.stratum_of(r, p.strata))
-    units: list[U.Unit] = []
-    skipped: list[G.UnitOutcome] = []
-    for r in rows:
-        c = r["metadata"]["chunk"]
-        why = None
-        om = r["metadata"].get("origin_method")
-        if om not in (None, "human"):
-            why = "generated_input"
-        elif c["short"] or len(r["text"].strip()) < p.min_chars:
-            why = "short"
-        elif c["doc_id"] in held_docs:
-            why = "held_out"
-        stratum = U.stratum_of(r, p.strata)
-        if why is None and stratum is None:
-            why = "out_of_scope"
-        if why is None and FC.table_share(r["text"]) > U.TABLE_HEAVY_SHARE:
-            why = "table_heavy"
-        if why:
-            o = G.UnitOutcome(r["id"], "skipped", reasons=[why])
-            o.extra = {"split": (c.get("pilot") or {}).get("split")}
-            skipped.append(o)
-            continue
-        assert stratum is not None
-        style, aud = U.assign(
-            r["id"],
-            p.seed,
-            legal=stratum in U.LEGAL_STRATA,
-            styles=U.styles_for(p, stratum),
-            audiences=p.audiences,
-        )
-        units.append(
-            U.Unit(
-                r["id"],
-                r["text"],
-                r["source"],
-                stratum,
-                c["doc_id"],
-                c["n"],
-                c["sha256"],
-                (c.get("pilot") or {}).get("split"),
-                style,
-                aud,
-                r,
-            )
-        )
-    return units, skipped
+_units_from = (
+    U.units_from
+)  # 옛 이름(시험 호환) — 단위 나누기는 요청 쪽 플러그인 rp.units(rpreq.units_from)
 
 
 def _q3(vals: list[float]) -> dict[str, float | None]:
@@ -527,8 +482,7 @@ def _units_json(
             {"judge_model": {**env.judge_identity(), "endpoint": judge_facts}} if env.paired else {}
         ),
         "harness": {
-            "kind": p.harness,
-            "version": U.harness_version(p.harness),
+            **env.harness_identity(),
             "agent_max_model_calls": p.agent_max_model_calls,
             "judge_max_model_calls": p.judge_max_model_calls,
             **({"judge_max_tokens": p.judge_max_tokens} if p.judge_max_tokens is not None else {}),
@@ -544,7 +498,13 @@ def _units_json(
             {"id": U.PROMPT_JUDGE_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_JUDGE_ID))},
         ],
         "sampling": p.sampling[p.model.name].model_dump() if p.sampling else None,
-        "checker_version": FC.checks_digest() + "+" + RC.checks_digest_part()[:8],
+        "checker_version": U.checker_version_of(env),
+        "pack": {**PK.pack().identity(), "check_digest": PK.pack().check_digest},
+        "plugins": {
+            "request": env.resolved().request_descriptors(),
+            "check": env.resolved().check_descriptors(),
+        },
+        "gencore": env.gencore_identity(),
         "cleanup_rule": G.CLEAN_RULE,
         "numnorm": FC.NUMNORM,
         "inputs": inputs,
@@ -616,7 +576,7 @@ def _run_generate(
         "engine": eng,
         "engine_versions": versions,
         "contract_version": CONTRACT_VERSION,
-        "source_digest": M.tree_digest([F.SRC_DIR, U.SKILLS_DIR], F.ROOT),
+        "source_digest": M.tree_digest([F.SRC_DIR, U.PACK_DIR], F.ROOT),
         "seed": p.seed,
     }
 
@@ -794,7 +754,7 @@ def _run_generate(
         o.piece_ids = [pid]
         flags = ["diversity_high"] if share > 0.80 else []
         pieces.append(
-            U.spec_of(env).record_builder(
+            env.plugin("record")(
                 env,
                 u,
                 o,
@@ -860,6 +820,7 @@ def _run_generate(
         )
     )
     m["rephrase.judge_model"] = _judge_model_measure(env, p)
+    m["rephrase.pack"] = {**PK.pack().identity(), "check_digest": PK.pack().check_digest}
     m["rephrase.judge_probe"] = (
         None if probe is None else {k: v for k, v in probe.items() if k != "items"}
     )
@@ -945,10 +906,8 @@ def _run_generate(
         st: sum(1 for o in outcomes if o.status == st)
         for st in ("generated", "check_failed", "gen_failed", "skipped")
     }
-    skills_used = {
-        n: env.skill(n) for u in units for n in U.spec_of(env).gen_skills(u.stratum, u.style)
-    }
-    jskills_used = {n: env.skill(n) for u in units for n in U.spec_of(env).judge_skills(u.stratum)}
+    skills_used = {n: env.skill(n) for u in units for n in U.gen_skill_names(u.stratum, u.style)}
+    jskills_used = {n: env.skill(n) for u in units for n in U.judge_skill_names(u.stratum)}
     units_doc = _units_json(
         p,
         env,
@@ -982,7 +941,7 @@ def _run_generate(
     specs = [
         {
             "role": "pieces",
-            "type": U.spec_of(env).output_type,
+            "type": PK.pack().decl["output"]["type"],
             "name": name_p,
             "body": body_p,
             "parents": parents_p,

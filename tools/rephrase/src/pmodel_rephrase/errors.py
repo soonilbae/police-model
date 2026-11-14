@@ -122,15 +122,25 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "비교할 갈래끼리 메시지의 칸이 다릅니다 — 같은 표본·skill 판·검사기로 갈래를 다시 돌린 뒤 비교",
     },
-    "purpose_not_open": {
-        "class": "config",
-        "exit": 2,
-        "recovery": "이 용도는 아직 열지 않았습니다(지금 열린 용도는 cpt 뿐 — sft·rl·bench 는 이름만 예약) — config 의 용도 값을 cpt 로 되돌리거나, 용도를 여는 계약 판 올림을 기다립니다",
-    },
     "replay_needs_reuse": {
         "class": "input",
         "exit": 2,
         "recovery": "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령",
+    },
+    "pack_invalid": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "생성기 묶음(tools/rephrase/pack)의 선언이 잘못됐습니다 — 메시지가 가리키는 파일·키(pack.yaml 꼴·가리키는 파일·skill 머리·스키마·파라미터 참조)를 고친 뒤 같은 명령",
+    },
+    "pack_version_not_bumped": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "묶음의 요청 쪽 파일(skill·프롬프트·스키마·점검표·pack.yaml 선언)이 직전 승인 산출과 다른데 pack.yaml 의 version 이 그대로입니다 — version 을 올린 뒤 같은 명령",
+    },
+    "plugin_unknown": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "묶음이나 설정이 고른 플러그인 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령",
     },
     "replay_miss": {
         "class": "contract",

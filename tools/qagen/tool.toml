@@ -1,4 +1,4 @@
-# tools/qagen/tool.toml — 계약 판 2(첫 구현: generate(scope = pilot). docs/tools/qagen.md §9 초안 중 sheet·compare·audit·scope all 은 다음 회차 — compare 는 rephrase 의 compare 가 이 도구의 단위 장부도 읽음).
+# tools/qagen/tool.toml — 도구 계약 판 2(생성 엔진 단계 2 — 묶음·플러그인·검증기 정본·열쇠 식 판 2·사본 두 갈래, docs/design/generation-engine.md §E9.7; contract_version = 2). 문서 판 이름 「계약 판 2」(첫 구현: generate(scope = pilot). docs/tools/qagen.md §9 초안 중 sheet·compare·audit·scope all 은 다음 회차 — compare 는 rephrase 의 compare 가 이 도구의 단위 장부도 읽음).
 # [parameters] 는 pmodel_qagen.params:QagenParams 에서 생성(`python -m pmodel_qagen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 주의: 이 tool.toml 이 가리키는 타입 source_chunks·synthetic_jsonl(채움)·generation_units 는 types.toml 에 있으나 일부가 v1-draft·자리표시다(배선 회차 — docs/design/generation-common.md §G9).
@@ -7,7 +7,7 @@
 [tool]
 name = "qagen"
 version = "0.1.0"
-contract_version = 1
+contract_version = 2
 determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(GN-04)
 seeded = true
 image = "pmodel/gen-agent"
@@ -29,7 +29,7 @@ network = true                       # 끝점만(생성 공통 §G5.4) — 단�
 protocol = 1
 
 [source]
-include = ["tools/qagen/src", "tools/qagen/skills"]   # skill 을 고치면 run_key 가 바뀜(생성 공통 §G6.5)
+include = ["tools/qagen/src", "tools/qagen/pack"]   # 생성기 묶음(skill·프롬프트·스키마·점검표·꼴·검사 목록)을 고치면 run_key 가 바뀜(엔진 설계 §E4.1·§E7.3)
 
 [engines.openai_http]
 image = "pmodel/gen-agent"
@@ -109,7 +109,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "inputs.boundary_recheck", "inputs.chunks_lineage", "inputs.covered_same_source", "upstream.revoked", "rights.train_allowed",
          "scope.open_slot", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches",
          "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
-         "env.no_tracing", "skills.present", "skills.version_bumped", "generator.license_allowed", "audit.forbidden_in_pilot",
+         "skills.present", "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered", "generator.license_allowed", "audit.forbidden_in_pilot",
          "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -122,9 +122,9 @@ reuse = { type = "object", required = false, nullable = true, fields = { ref = "
 model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?", request_fields = "object?", reasoning_channel = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
 paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
 paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
-purpose = { type = "string", default = "cpt", doc = "용도 — 닫힌 목록(cpt·sft·rl·bench). 지금 열린 값은 cpt 뿐, 나머지는 「아직 열지 않음」 오류", implemented = ["cpt"] }
+purpose = { type = "string", default = "cpt", doc = "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(cpt)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 묶음 용도가 아니면 param_value_not_implemented", implemented = ["cpt"] }
 scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
-harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(deepagents 최소 꼴) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
+harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
 agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
 judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
 judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
@@ -176,6 +176,7 @@ names = [
   "qagen.chunk_tokens",                # 각 자리 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)
   "qagen.cleanup",                     # 정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}
   "qagen.models_used",                # 호출 기록에 나온 모델 수(같은 모델이 판정하면 1, 교차 판정(paired_models)이면 판정 모델이 더해져 2)
+  "qagen.pack",                       # 쓴 생성기 묶음 {id, version, request_digest(요청 쪽 지문), check_digest(검사 쪽 지문)} — 묶음 판 이름과 지문(엔진 설계 §E7.3)
   "qagen.judge_model",                # 2차 판정(왕복·망침 표본 칸 포함)을 맡은 모델 {paired = 교차 판정 여부, name = 판정 모델 등록부 이름, served_model = 판정 끝점의 서빙 모델 id} — 같은 모델이 판정하면 paired = false 이고 생성 모델과 같음
   "qagen.endpoint",                    # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off(추론을 따로 칸에 내는 모델이면 null = 끌 수 없음·해당 없음), reasoning_channel?, fixed_prompt_tokens}
   "qagen.checks",                      # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
@@ -225,10 +226,12 @@ thinking_not_off = { class = "config", exit = 2, recovery = "생각 끄기 요�
 params_undecided = { class = "human", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 키 — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령" }
 skill_version_not_bumped = { class = "config", exit = 2, recovery = "skill 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령" }
 generator_license_denied = { class = "rights", exit = 2, recovery = "이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)" }
-purpose_not_open = { class = "config", exit = 2, recovery = "이 용도는 아직 열지 않았습니다(지금 열린 용도는 cpt 뿐 — sft·rl·bench 는 이름만 예약) — config 의 용도 값을 cpt 로 되돌리거나, 용도를 여는 계약 판 올림을 기다립니다" }
 forms_not_open = { class = "config", exit = 2, recovery = "이 원천은 생성 연 자리가 아닙니다(synth.open_slots) — 열려면 사람 결정을 먼저(config.local.yaml 의 open_slots 에 그 자리를 넣는 것은 사람 결정입니다) 또는 qagen.forms 에서 그 갈래를 뺍니다" }
 covered_mismatch = { class = "input", exit = 2, recovery = "derive 학습 산출의 원천·보존 ID 판이 조각과 다릅니다 — `pmodel run derive_train` 을 같은 정제 산출로 다시 돌린 뒤 같은 명령" }
 replay_needs_reuse = { class = "input", exit = 2, recovery = "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령" }
+pack_invalid = { class = "config", exit = 2, recovery = "생성기 묶음(tools/qagen/pack)의 선언이 잘못됐습니다 — 메시지가 가리키는 파일·키(pack.yaml 꼴·가리키는 파일·skill 머리·스키마·파라미터 참조)를 고친 뒤 같은 명령" }
+pack_version_not_bumped = { class = "config", exit = 2, recovery = "묶음의 요청 쪽 파일(skill·프롬프트·스키마·점검표·꼴·pack.yaml 선언)이 직전 승인 산출과 다른데 pack.yaml 의 version 이 그대로입니다 — version 을 올린 뒤 같은 명령" }
+plugin_unknown = { class = "config", exit = 2, recovery = "묶음이나 설정이 고른 플러그인·검증기 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령" }
 replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
 
 [smoke]

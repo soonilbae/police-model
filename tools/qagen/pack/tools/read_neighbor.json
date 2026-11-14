@@ -1,0 +1,20 @@
+{
+  "name": "read_neighbor",
+  "description": "같은 문서의 바로 앞(prev)·뒤(next) 조각 글을 돌려줍니다. 지시어·생략 주어를 풀 때 쓰며 방향마다 한 번만 부를 수 있습니다. 조각이 없으면 found=false.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "which": {
+        "type": "string",
+        "enum": [
+          "prev",
+          "next"
+        ]
+      }
+    },
+    "required": [
+      "which"
+    ],
+    "additionalProperties": false
+  }
+}

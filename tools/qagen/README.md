@@ -12,9 +12,9 @@ python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 - `generate`(scope = pilot): 코드가 조각마다 **문항 자리**(정답 구절·그 구절이 든 원문 문장·꼴)를 정하고 → 생성 에이전트가 질문(참거짓은 참 진술) 한 문장만 씀 → 1차 결정적 검사(C1) → 탈락분 재시도 1회 → **같은 모델 왕복 답**(코드 정답과 대조) → **같은 모델 판정 에이전트**(인용을 코드가 재대조) → 근접 중복 묶음 단계 → 망침 표본 · 산출 둘(문항 `synthetic_jsonl` · 단위 장부+호출 기록 `generation_units`).
 - 산출 문항 = `records/shard_{idx:06d}.jsonl.zst`(training_jsonl 꼴 — `id`·`task_name`·`messages[user, assistant]`·`meta{…, qa{question, answer}, gen{…}}`). 대화 틀이 아니라 질문·정답 칸이고, CPT 글 렌더는 mix 몫.
 - 단위 장부 두 층: 조각 줄(`kind = unit`, 조각마다 정확히 하나 — 상태는 자리들의 상태에서 정해짐) + 문항 자리 줄(`kind = slot`, id = `<조각 id>@<시작>-<끝>`, 상태 기계·시도·판정이 여기). measure `qagen.ledger`(자리 층)·`qagen.chunk_ledger`(조각 층) 둘 다 보존식 `in = out + Σ dropped`.
-- 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(`units.py` 맨 끝 `register_purpose`). **열린 용도 = `cpt` 뿐.**
-- skill: `skills/<이름>/SKILL.md`(24개, 판 2.3 에서 `qg-base`·`qg-form-{span-question,truefalse,value-question,mcq4}`·`qg-src-{law,precedent}` 2 · `qj-base` 4 · `qj-form-truefalse` 2, 나머지 1 — 생성 `qg-base`·`qg-src-{law,admrule,precedent,manual,textbook,kci}`·`qg-form-{span-question,truefalse,mcq4,value-question,list-question}` + 판정 `qj-*` 같은 꼴). 프롬프트 틀: `src/pmodel_qagen/prompts/{qg-3,qx-3,qj-2}/`(생성·왕복·판정 — 판 2.3 에서 qg-2→qg-3·qx-2→qx-3). 기출 본문은 어디에도 없음.
-- 공용 코드: `gencore.py`·`factcheck.py`·`_frame.py`·`_vendor/*` 는 **바이트 같은 사본**(정본 = `tools/rephrase/src/pmodel_rephrase/`, `_frame.py` 는 chunk·derive 와도 같음 — 시험 `test_shared_modules_identical`). `qakit.py`(구간·문장·후보·거짓 값·보기·BM25·왕복 대조)는 이 도구가 정본, derive 사본은 다음 판. `compare` 코드(`rephrase/compare.py`)는 사본을 두지 않음 — 레시피는 rephrase 의 `compare` 를 쓰고, 그것이 단위 장부(generation_units)만 읽으므로 qagen 장부도 받음(조각 층 줄을 이중으로 세지 않도록 맨 아래 층(자리) 줄만 비교 — compare.py 보완).
+- 용도(purpose): 엔진은 용도 **어휘**(`cpt`·`sft`·`rl`·`bench`)만 알고, 이 도구가 하는 용도는 생성기 묶음 `pack/pack.yaml` 의 `purpose`(= `cpt`)와 `tool.toml produces` 가 정한다(「열림」 상수 없음 — 엔진 설계 §E4.2). **이 도구의 용도 = `cpt` 뿐.**
+- **생성기 묶음 `pack/`**(`cpt-qa`, 선언 `pack.yaml` `pack-1`): `skills/<이름>/SKILL.md`(skill — 폴더 이름 그대로) · `prompts/{gen,roundtrip,judge}.user.txt`·`roundtrip.system.txt` · `schemas/{question,statement,roundtrip,judge}.schema.json`(구조 출력 스키마 정본 — 속성 순서가 뜻을 가지므로 정렬하지 않음) · `tools/<이름>.json`(LLM 도구 정의 일곱) · `checklists/judge.yaml`(판정 점검표 V4·이유 코드) · `forms.yaml`(꼴 일곱) · `checks.yaml`(결정 검사 목록 — `qg.*` 이름 그대로) · `record.yaml`. **사람이 정하는 값은 묶음에 없다**(파라미터 이름 참조뿐). 요청 쪽 파일을 고치면 `pack.yaml` 의 `version` 을 올린다. 코드: `packdata.py`(묶음 읽기)·`plugins{,_request,_check}.py`(이름 등록 — `qakit` 은 등록 없이 두고 감쌈).
+- **사본 두 갈래**(정의: `docs/tools/spine.md` §3): `_frame.py`·`_vendor/manifest.py`·`keyindex.py` 는 **파일 사본**(rephrase·chunk·derive 와 바이트 같음 — 시험 `test_shared_modules_identical`). `_vendor/pmodel_gen/`(생성 엔진 — 공용 사실 검사 `factcheck.py` 도 이 정본 안)·`_vendor/pmodel_verify/`(검증기 정본 — 왕복 일치 규칙 `qa-roundtrip-1`)는 **판 고정 패키지 사본**(자기 판의 `RELEASES.json` 행과 같음 — `python -m pmodel_gen.devtools vendor sync --tool qagen [--package verify]`). `gencore.py` 는 옛 이름을 엔진 사본에서 다시 내보내는 호환 껍데기. `qakit.py`(구간·문장·후보·거짓 값·보기·BM25)는 이 도구가 정본이고 왕복 대조는 검증기 사본을 부르는 얇은 함수, derive 사본은 다음 판. `compare` 코드(`rephrase/compare.py`)는 사본을 두지 않음 — 레시피는 rephrase 의 `compare` 를 쓰고, 그것이
 
 ## 판 2.3 문답 생성 성공률 최적화(2026-11-12 — 설계 `generation-common.md` 「판 2.3」)
 
@@ -53,7 +53,7 @@ python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 
 ## 용도 확장 메모 — bench 를 열 때 필요한 것(D2-0446; 이 판은 구현하지 않음)
 
-`PurposeSpec` 은 `exact_answer`·`dialogue`·`human_audit` 칸이 이미 있어 sft·rl·bench 는 `register_purpose` 한 번으로 꽂을 수 있음(`gencore.PURPOSES_RESERVED` 에서 열린 목록으로 옮기는 것은 계약 판 올림). bench 용도는 추가로:
+새 용도(sft·rl·bench)는 이 도구에 끼우지 않고 **새 생성기 묶음 + 새 도구 폴더**로 낸다(엔진 설계 §E4.6 — 엔진 「열림」 상수·`PurposeSpec` 은 없어짐). bench 용도는 추가로:
 1. **`item_origin = generated` 표지**를 문항 레코드(`meta`)에 — 사람이 쓴 평가 문항과 섞이지 않게(보존 ID·차단목록이 생성 문항을 사람 문항으로 오인하지 않게).
 2. **사람 전수 검수 표지**(`review{status, reviewer}`) — 생성 문항은 모델 판정(C2)만으로 벤치에 들어가지 않고 사람이 전수 확인(CPT 용 감사 200 표본과 다름).
 3. **문항 단위 차단목록 연결** — bench 문항은 학습 쪽 어디에도 같은 질문이 없도록 질문의 파생 층 열쇠를 차단목록(`blocklist.derived`)에 올리는 길(지금은 학습 쪽 출력 대조만 함 — `qg.eval_match`).

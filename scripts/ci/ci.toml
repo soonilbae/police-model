@@ -117,6 +117,30 @@ glob = "tools/mix/src/pmodel_mix/_vendor/keyindex.py"
 reason = "manifest.py 사본과 같음"
 
 [[license_header.known_gap]]
+glob = "tools/chunk/src/pmodel_chunk/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(chunk 도구, 생성 엔진 단계 2 사전 CI 정리)"
+
+[[license_header.known_gap]]
+glob = "tools/chunk/src/pmodel_chunk/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/qagen/src/pmodel_qagen/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(qagen 도구, 생성 엔진 단계 2 사전 CI 정리)"
+
+[[license_header.known_gap]]
+glob = "tools/qagen/src/pmodel_qagen/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/rephrase/src/pmodel_rephrase/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(rephrase 도구, 생성 엔진 단계 2 사전 CI 정리)"
+
+[[license_header.known_gap]]
+glob = "tools/rephrase/src/pmodel_rephrase/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
 glob = "tools/ckpt/src/pmodel_ckpt/_vendor/manifest.py"
 reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(세로 한 줄 ckpt 계약 판 1, D2-0189 — pdf2md 행과 같은 사유)"
 

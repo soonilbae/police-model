@@ -14,8 +14,8 @@ import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli
 from pmodel_rephrase import diversity as D
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams
 from pydantic import ValidationError
 from test_compare import arm, compare, report

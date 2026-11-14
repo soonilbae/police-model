@@ -388,7 +388,7 @@ def test_judge_checklist_v3_ambiguity_is_recorded_not_a_failure():
         "natural_form",
         "conditions_kept",
     )
-    assert "multiple_answers" not in U.QJ_REASONS_V3 and "multiple_answers" in G.QJ_REASONS_V1
+    assert "multiple_answers" not in U.QJ_REASONS_V3 and "multiple_answers" in T.QJ_REASONS_V1
     props = U.JUDGE_SCHEMA["properties"]
     assert props["ambiguous"]["type"] == "boolean" and "ambiguous" in U.JUDGE_SCHEMA["required"]
     src = "경찰관은 필요한 때에는 동행을 요구할 수 있다. 이 경우 6시간을 초과할 수 없다."

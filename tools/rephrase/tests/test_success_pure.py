@@ -8,9 +8,9 @@ import re
 from pathlib import Path
 
 import pytest
-from pmodel_rephrase import factcheck as FC
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
-SKILLS = Path(__file__).resolve().parents[1] / "skills"
+SKILLS = Path(__file__).resolve().parents[1] / "pack" / "skills"
 
 
 def mod(src: str, out: str):

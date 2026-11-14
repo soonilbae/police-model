@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """표본 승인 대조 — 도구 소스가 바뀐 뒤 다시 돌린 표본이 같은 바이트로 정착한 경우(manifest 는 처음 키, 새 키는 색인 포인터)."""
 
 from __future__ import annotations
@@ -6,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from pmodel_prep import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from pmodel_prep import checks as C
 

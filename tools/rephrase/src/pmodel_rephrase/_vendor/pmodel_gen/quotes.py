@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/quotes.py
-# sha256: 513eafc5ee2269e7dcb359199dd0538961814584982cbfc41cc4228a56cdf683
+# sha256: 705ff7ce71b89409ab21ea95f20bfe1b2bb57f4cf6e59b317fd9ef7c8a40d603
 # SPDX-License-Identifier: Apache-2.0
 """인용 찾기·맞춤·재대조 — 판정 칸과 LLM 도구 `verify_quote` 가 같은 함수(§E2.2 `quotes`)."""
 
@@ -112,9 +112,11 @@ def verify_quotes(quotes: Sequence[Any], source: str) -> dict[str, Any]:
     return {"results": res, "ignored": max(0, len(qs) - VERIFY_QUOTES_MAX)}
 
 
-def verify_quotes_tool(source: str) -> ToolSpec:
+def verify_quotes_tool(source: str, definition: Mapping[str, Any]) -> ToolSpec:
     """판정 도구 verify_quote — `quotes: [..]` 를 받아 인용마다 found·위치를 한 번에 돌려줌(생성 공통 §G6.2, 판 2.4).
-    `quote`(문자열 하나)로 불러도 풀어 준다. 최종 판정의 인용 재대조(check_judge)는 그대로 같은 verify_quote 함수."""
+    `quote`(문자열 하나)로 불러도 풀어 준다. 최종 판정의 인용 재대조(check_judge)는 그대로 같은 verify_quote 함수.
+
+    **정의(name·description·parameters)는 묶음 `tools/verify_quote.json` 이 정본**이라 호출부가 넘긴다(단계 2 — 엔진이 문안을 갖지 않음). 엔진은 실행 함수만 낸다."""
 
     def fn(a: Mapping[str, Any]) -> Any:
         qs = a.get("quotes")
@@ -125,12 +127,5 @@ def verify_quotes_tool(source: str) -> ToolSpec:
         return verify_quotes(qs, source)
 
     return ToolSpec(
-        "verify_quote",
-        "인용 글 여럿(quotes, 한 번에 8개까지)이 원문(NFC·공백 정규화)에 있는지와 위치를 인용마다 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수이니, 낼 인용을 모아 한 번만 부르십시오.",
-        {
-            "type": "object",
-            "properties": {"quotes": {"type": "array", "items": {"type": "string"}, "maxItems": 8}},
-            "required": ["quotes"],
-        },
-        fn,
+        str(definition["name"]), str(definition["description"]), dict(definition["parameters"]), fn
     )

@@ -14,11 +14,11 @@ from pathlib import Path
 import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import rpcheck as RC
 from pmodel_rephrase import sentcheck as SC
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams
 from test_generate import go, postcheck_all, units_of
 

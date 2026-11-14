@@ -15,8 +15,8 @@ import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from . import factcheck as FC
 from . import sentcheck as SCK
+from ._vendor.pmodel_gen import factcheck as FC
 
 RPCHECK_VERSION = "rc-1"
 CheckResult = FC.CheckResult

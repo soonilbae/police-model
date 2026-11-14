@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """표본 clean 하나가 전체 QA의 limit까지 해제하지 않아야 한다."""
 
 from types import SimpleNamespace

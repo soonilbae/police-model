@@ -1,7 +1,9 @@
+# vendored from: packages/pmodel-gen/src/pmodel_gen/factcheck.py
+# sha256: 7e248a366a04d5c89b3fe3528df966f0f973322a3214707c1807f339075bb2ea
 # SPDX-License-Identifier: Apache-2.0
 """사실 보존 결정적 검사 — 숫자 표기 정규화 `numnorm-1`(docs/design/generation-common.md §G7.2)과 다르게쓰기 C1 검사(docs/tools/rephrase.md §3.4).
 
-이 파일은 rephrase 가 정본이고 qagen 이 **바이트 같은 사본**을 둔다(도구끼리 import 하지 않음 — gencore.py 와 같은 규칙).
+이 파일의 정본은 생성 엔진(`packages/pmodel-gen`, 엔진 설계 Q-E5 (가) — 단계 2 에서 rephrase·qagen 의 바이트 같은 두 사본을 엔진 정본 한 곳으로 옮김)이고 도구는 `_vendor/pmodel_gen/factcheck.py` 기계 사본으로 쓴다. 등록 이름(검사 id `rp.*`)은 그대로.
 표준 라이브러리만. 모든 함수는 순수·결정적.
 
 v1 에서 가져온 것(D2-0054 — dsm/pipeline/stages/s03_augment/_s03lib/metrics.py): 슬롯마다 **검증기**를 붙여 유령 슬롯(`, 원`을 금액으로)을 막는 구조,

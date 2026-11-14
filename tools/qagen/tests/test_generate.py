@@ -609,7 +609,7 @@ def test_judge_quote_recheck_catches_forged_quote_and_off_switch_negative_contro
         "quotes": [{"claim": "x", "quote": "원문에 없는 문장 ZZZ 가나다라마바"}],
     }
     assert (
-        G.check_judge(forged, "원문 글입니다 여러 문장", G.QJ_REASONS_V1).outcome
+        G.check_judge(forged, "원문 글입니다 여러 문장", T.QJ_REASONS_V1).outcome
         == "c2.quote_missing"
     )
     from pmodel_qagen._vendor.pmodel_gen import quotes as engine_quotes
@@ -619,7 +619,7 @@ def test_judge_quote_recheck_catches_forged_quote_and_off_switch_negative_contro
     off = lambda q, s: {"found": True, "start": 0, "end": 1}  # noqa: E731
     for mod in (engine_quotes, engine_judge):
         monkeypatch.setattr(mod, "verify_quote", off)
-    assert G.check_judge(forged, "원문 글입니다 여러 문장", G.QJ_REASONS_V1).outcome == "pass", (
+    assert G.check_judge(forged, "원문 글입니다 여러 문장", T.QJ_REASONS_V1).outcome == "pass", (
         "재대조를 끈 대역"
     )
     monkeypatch.undo()
@@ -890,7 +890,7 @@ def test_precheck_rejections(tmp_path):
     rc, et, fl = err(open_slots=["police_statute_qa"])
     assert (rc, et) == (2, "forms_not_open") and "scope.open_slot" in fl
     rc, et, fl = err(purpose="bench")
-    assert (rc, et) == (2, "purpose_not_open")
+    assert (rc, et) == (2, "param_value_not_implemented")
     assert err(scope="all")[:2] == (2, "param_value_not_implemented")
     assert err(forms={"law": ["not_a_form"]})[:2] == (2, "param_invalid")
     assert err(forms={"nowhere": ["truefalse"]})[:2] == (2, "param_invalid")

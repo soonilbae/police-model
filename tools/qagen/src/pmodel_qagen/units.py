@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 import re
 import unicodedata
@@ -17,11 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import factcheck as FC
 from . import feedback as FB
 from . import gencore as G
+from . import packdata as PK
 from . import qakit as K
-from .params import QagenParams
+from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import keys as KEYS
+from ._vendor.pmodel_gen.pack import compose
+from .params import KEY_SIDE, QagenParams
 
 TOOL = "qagen"
 RULE_VERSION = "qagen-1"
@@ -29,95 +33,25 @@ FINAL_Q = "QuestionOut"
 FINAL_S = "StatementOut"
 FINAL_JUDGE = "JudgeOut"
 FINAL_RT = "RoundtripOut"
-PKG = Path(__file__).resolve().parent
-SKILLS_DIR = PKG.parents[1] / "skills"
-PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = "qg-7", "qx-7", "qj-7"
+PACK_DIR = PK.PACK_DIR
+SKILLS_DIR = PK.SKILLS_DIR
+PROMPT_GEN_ID, PROMPT_RT_ID, PROMPT_JUDGE_ID = (
+    PK.pack().prompt_id("gen"),
+    PK.pack().prompt_id("roundtrip"),
+    PK.pack().prompt_id("judge"),
+)
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
-Q_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "question": {
-            "type": "string",
-            "description": "한국어 질문 한 문장(정답·보기·해설·서두 없이, 비어 있으면 안 됨). 정답 구절은 쓰지 말고 그 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는다. 응용 꼴은 짧은 상황 + 기준 충족 여부 질문.",
-        }
-    },
-    "required": ["question"],
-    "additionalProperties": False,
-}
-S_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "statement": {
-            "type": "string",
-            "description": "참인 진술 평서문 한 문장(질문 꼴·빈 문자열 금지). 정답 구절을 원문 표기 그대로(날짜·숫자 표기 포함) 정확히 한 번 넣는다.",
-        }
-    },
-    "required": ["statement"],
-    "additionalProperties": False,
-}
-RT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "answer": {
-            "type": "string",
-            "description": "원문에서 찾은 가장 짧은 답 구절(보통 30자 이내, 원문 그대로). 문장 전체를 옮기지 않는다. 참거짓이면 「참」 또는 「거짓」 한 단어, 응용(기준 충족 판단)이면 「예」 또는 「아니오」 한 단어, 보기가 있으면 정답 보기의 글.",
-        }
-    },
-    "required": ["answer"],
-    "additionalProperties": False,
-}
-#: 판정 점검 목록 V3(D2-0464 — CPT 문답 기준). V1 의 `self_contained`→`key_named`(지식의 열쇠를 이름으로 밝혔나·옆 글 의존 없나), `worth_learning`→`general_knowledge`
-#: (다시 쓰이는 일반 지식인가), `single_answer`→뺌(모호함은 정답이 맞고 근거가 있으면 결함이 아니라 `ambiguous` 칸에 기록만), 새로 `grounded`(원문에서 도출됨).
-#: 정확성 항목(`answer_correct`·`answer_whole`·`conditions_kept`)과 `natural_form` 은 그대로 엄격.
-QJ_CHECKLIST_V3 = (
-    "key_named",
-    "general_knowledge",
-    "answer_correct",
-    "answer_whole",
-    "grounded",
-    "natural_form",
-    "conditions_kept",
-)
-#: 판정 점검 목록 V4(판 3.2) = V3 + `application_judgment`(응용 문항에 **적용 판단**이 있는가 — 상황의 값이 규칙의 기준을 충족하는지 판단하게 하나, 상황 문장을 빼도 성립하는 규칙 회상이 아닌가).
-#: 응용이 아닌 문항은 해당 없음(ok=true).
-QJ_CHECKLIST_V4 = (*QJ_CHECKLIST_V3, "application_judgment")
-#: 판정 이유 코드 V3 — 공용 목록에서 `multiple_answers`(정답이 둘 이상)를 뺌: 모호함은 더 이상 탈락 사유가 아니다(D2-0464 ①)
-QJ_REASONS_V3 = tuple(r for r in G.QJ_REASONS_V1 if r != "multiple_answers")
-JUDGE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        # 판 2.5 — 고정 점검 목록을 verdict 앞에서 항목마다 채우게 함(생각을 끈 모델도 판정 전에 원문에 대 보는 칸이 생김). 한 항목이라도 ok=false 면 fail(check_judge)
-        "checklist": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "item": {"type": "string", "enum": list(QJ_CHECKLIST_V4)},
-                    "ok": {"type": "boolean"},
-                },
-                "required": ["item", "ok"],
-                "additionalProperties": False,
-            },
-        },
-        # D2-0464 — 질문이 가리키는 답이 원문에서 둘로 읽힐 수 있나(코드 정답은 맞고 근거가 있는데도). 기록만 — verdict 에 영향 없음(measure qagen.ambiguous_recorded)
-        "ambiguous": {"type": "boolean"},
-        "verdict": {"type": "string", "enum": ["pass", "fail"]},
-        "reasons": {"type": "array", "items": {"type": "string", "enum": list(QJ_REASONS_V3)}},
-        "quotes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"claim": {"type": "string"}, "quote": {"type": "string"}},
-                "required": ["claim", "quote"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["checklist", "ambiguous", "verdict", "reasons", "quotes"],
-    "additionalProperties": False,
-}
+#: 출력 스키마(질문·참 진술·왕복 답·판정)와 판정 점검표·이유 코드 — 묶음 파일(`pack/schemas/*.json`·`pack/checklists/judge.yaml`)이 정본이고 코드는 읽어 쓴다(엔진 설계 §E4.3).
+#: 점검표 V3(D2-0464 — CPT 문답 기준)·V4(판 3.2 = V3 + application_judgment)·이유 V3(multiple_answers 를 뺌)의 항목 이름·순서는 판정 스키마 enum 과 같아야 한다(시험이 대조).
+_CHECKLIST = PK.pack().checklist("checklists/judge.yaml")
+QJ_CHECKLIST_V4 = tuple(it["id"] for it in _CHECKLIST["items"])
+QJ_CHECKLIST_V3 = QJ_CHECKLIST_V4[:-1]
+QJ_REASONS_V3 = tuple(_CHECKLIST["reasons"])
+Q_SCHEMA = copy.deepcopy(dict(PK.pack().schema("schemas/question.schema.json").obj))
+S_SCHEMA = copy.deepcopy(dict(PK.pack().schema("schemas/statement.schema.json").obj))
+RT_SCHEMA = copy.deepcopy(dict(PK.pack().schema("schemas/roundtrip.schema.json").obj))
+JUDGE_SCHEMA = copy.deepcopy(dict(PK.pack().schema("schemas/judge.schema.json").obj))
 QG_IDS = (
     "qg.span_in_source",
     "qg.answer_not_in_question",
@@ -158,8 +92,12 @@ SELF_CHECK_IDS = (
 C2_OUTCOMES = ("c2.roundtrip_mismatch",)
 
 
+_PROMPT_CELL = {PROMPT_GEN_ID: "gen", PROMPT_RT_ID: "roundtrip", PROMPT_JUDGE_ID: "judge"}
+
+
 def prompt_template(pid: str, name: str = "user.txt") -> str:
-    return (PROMPT_DIR / pid / name).read_text(encoding="utf-8")
+    """프롬프트 틀 글 — 묶음 `prompts/<칸>.user.txt`·`<칸>.system.txt`(id 는 사람이 읽는 판 이름)."""
+    return PK.pack().prompt(_PROMPT_CELL[pid], "system" if name == "system.txt" else "user")
 
 
 def prompts_sha256() -> str:
@@ -180,15 +118,21 @@ def harness_version(kind: str) -> str:
     return "single_call-1" if kind != "agent" else G.LOOP_VERSION
 
 
+def form_axes(stratum: str, form: str | None) -> dict[str, str]:
+    """묶음 compose 틀의 `{축}` 값 — 갈래와 꼴(`form_dash` = 꼴 이름의 밑줄을 줄표로 — skill 폴더 이름 꼴). 꼴이 없으면 빈 값(그 skill 은 건너뜀)."""
+    return {
+        "stratum": stratum,
+        "form": form or "",
+        "form_dash": form.replace("_", "-") if form else "",
+    }
+
+
 def gen_skill_names(stratum: str, form: str) -> list[str]:
-    return ["qg-base", f"qg-src-{stratum}", f"qg-form-{form.replace('_', '-')}"]
+    return [sk.name for sk in compose(PK.pack(), "gen", form_axes(stratum, form))]
 
 
 def judge_skill_names(stratum: str, form: str | None = None) -> list[str]:
-    names = ["qj-base", f"qj-src-{stratum}"]
-    if form is not None:
-        names.append(f"qj-form-{form.replace('_', '-')}")
-    return names
+    return [sk.name for sk in compose(PK.pack(), "judge", form_axes(stratum, form))]
 
 
 # ───────────────────────────── 조각·문항 자리 ─────────────────────────────
@@ -585,6 +529,60 @@ class RunEnv:
     judge_ledger: G.CallLedger | None = None
     judge_spec: Any = None
     judge_name: str | None = None
+    #: 이 run 이 쓰는 플러그인 — 묶음 선언 ∪ 설정을 등록표에서 푼 것(`Resolved`). 시험이 직접 만든 환경은 None 이면 처음 쓸 때 푼다
+    plugins: Any = None
+    _key_base: dict[str, Any] | None = None
+
+    def resolved(self) -> Any:
+        if self.plugins is None:
+            from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
+
+            self.plugins = REGISTRY.resolve(PK.pack())
+        return self.plugins
+
+    def plugin(self, kind: str, name: str | None = None) -> Any:
+        """묶음이 고른 플러그인의 함수 — 이름이 없으면 그 종류의 첫 번째."""
+        for p_ in self.resolved().of(kind):
+            if name is None or p_.name == name:
+                return p_.fn
+        raise G.GenError(
+            "plugin_unknown",
+            f"{kind} 플러그인 {name or ''} 가 묶음에 없습니다",
+            "plugins.registered",
+        )
+
+    def verifier(self, name: str) -> Any:
+        """묶음이 고른 검증기(`이름-판`)의 함수 `fn(answer, expected, args) -> VerifyResult`."""
+        for v in self.resolved().verifiers:
+            if v.name == name:
+                return v.fn
+        raise G.GenError(
+            "plugin_unknown", f"검증기 {name} 가 묶음에 없습니다", "plugins.registered"
+        )
+
+    # ── 레코드·단위 장부에 남는 정체(엔진 설계 §E7.3)
+    def harness_identity(self) -> dict[str, Any]:
+        agent = self.p.harness == "agent"
+        return {
+            "kind": self.p.harness,
+            "runner": G.LOOP_NAME if agent else "single_call",
+            "version": harness_version(self.p.harness),
+        }
+
+    def gen_skill_descriptors(self, su: Any) -> list[dict[str, Any]]:
+        return [self.skill(n).descriptor() for n in gen_skill_names(su.stratum, su.form)]
+
+    def gen_tool_descriptors(self, su: Any) -> list[dict[str, str]]:
+        return [t.descriptor() for t in gen_tools(self, su)] if self.p.harness == "agent" else []
+
+    def gen_prompt_descriptor(self) -> dict[str, str]:
+        return {"id": PROMPT_GEN_ID, "sha256": G.sha_hex(prompt_template(PROMPT_GEN_ID))}
+
+    def pack_identity(self) -> dict[str, Any]:
+        return PK.pack().identity()
+
+    def gencore_identity(self) -> dict[str, Any]:
+        return {"version": G.GENCORE_VERSION, "tree": G.gencore_tree()}
 
     def skill(self, name: str) -> G.Skill:
         if name not in self._skills:
@@ -664,13 +662,10 @@ class RunEnv:
 # ───────────────────────────── 도구 ─────────────────────────────
 
 
-def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": props,
-        "required": list(required),
-        "additionalProperties": False,
-    }
+def _spec(name: str, fn: Callable[[Mapping[str, Any]], Any]) -> G.ToolSpec:
+    """LLM 도구 하나 — 정의(name·description·parameters)는 묶음 `tools/<name>.json` 바이트 그대로, 코드는 실행 함수만(엔진 설계 §E4.3)."""
+    d = PK.pack().tool_def(name)
+    return G.ToolSpec(d["name"], d["description"], d["parameters"], fn)
 
 
 def neighbor_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
@@ -690,12 +685,7 @@ def neighbor_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
         t = env.neighbors.get((c.doc_id, c.n + (-1 if which == "prev" else 1)))
         return {"found": t is not None, "text": t}
 
-    return G.ToolSpec(
-        "read_neighbor",
-        "같은 문서의 바로 앞(prev)·뒤(next) 조각 글을 돌려줍니다. 지시어·생략 주어를 풀 때 쓰며 방향마다 한 번만 부를 수 있습니다. 조각이 없으면 found=false.",
-        _obj({"which": {"type": "string", "enum": ["prev", "next"]}}, ["which"]),
-        fn,
-    )
+    return _spec("read_neighbor", fn)
 
 
 def check_question_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
@@ -712,12 +702,7 @@ def check_question_tool(env: RunEnv, su: SlotUnit) -> G.ToolSpec:
             form=su.form,
         )
 
-    return G.ToolSpec(
-        "check_question",
-        "쓴 질문(참거짓 꼴은 진술)에 결정적 검사(꼴·정답 노출·혼자 섬·문맥 귀속·서지 질문·사실 보존·새 개체·언어)를 돌려 통과 여부를 돌려줍니다. 통과하지 못하면 어느 부분이 왜 문제인지와 고치는 법을 쉬운 말로 알려 주며, 최종 검사와 같은 함수입니다. 같은 글을 반복해 확인하지 말고 고친 글로 확인하십시오.",
-        _obj({"question": {"type": "string"}}, ["question"]),
-        fn,
-    )
+    return _spec("check_question", fn)
 
 
 def law_name_tool(env: RunEnv) -> G.ToolSpec:
@@ -728,12 +713,7 @@ def law_name_tool(env: RunEnv) -> G.ToolSpec:
             )
         }
 
-    return G.ToolSpec(
-        "law_full_name",
-        "법령 약칭(abbr)의 정식 이름을 돌려줍니다. 사전에 없으면 name=null 이며 그때는 정식 이름을 지어내지 않습니다.",
-        _obj({"abbr": {"type": "string"}}, ["abbr"]),
-        fn,
-    )
+    return _spec("law_full_name", fn)
 
 
 def gen_tools(env: RunEnv, su: SlotUnit) -> list[G.ToolSpec]:
@@ -818,31 +798,11 @@ def judge_tools(env: RunEnv, su: SlotUnit, c1: G.C1Result | None) -> list[G.Tool
         return answer_info(su)
 
     return [
-        G.ToolSpec(
-            "read_source",
-            "원문 조각 글(또는 start~end 코드포인트 구간)을 돌려줍니다.",
-            _obj({"start": {"type": "integer"}, "end": {"type": "integer"}}),
-            read_source,
-        ),
+        _spec("read_source", read_source),
         neighbor_tool(env, su),
-        G.ToolSpec(
-            "verify_quote",
-            "인용(quote)이 원문(NFC·공백 정규화)에 있는지와 위치를 돌려줍니다. 정확히 일치하지 않지만 공백·따옴표·부호만 다르면 원문의 실제 글(close_match.quote_to_use)을 알려 주니 그대로 복사해 인용하십시오. 최종 판정의 인용 재대조(정확 일치)와 같은 함수입니다.",
-            _obj({"quote": {"type": "string"}}, ["quote"]),
-            vq,
-        ),
-        G.ToolSpec(
-            "get_c1_results",
-            "이 후보의 결정적 1차 검사 결과(검사 id 별 pass/skip/fail)를 돌려줍니다 — 기계가 이미 본 것을 다시 보지 않고 뜻에 집중하게.",
-            _obj({}),
-            get_c1,
-        ),
-        G.ToolSpec(
-            "answer_span",
-            "코드가 원문에서 정한 정답 구절과 그 구절이 든 원문 문장(좌표 포함)을 돌려줍니다. 참거짓 꼴은 정답 라벨도.",
-            _obj({}),
-            answer_span,
-        ),
+        _spec("verify_quote", vq),
+        _spec("get_c1_results", get_c1),
+        _spec("answer_span", answer_span),
     ]
 
 
@@ -1256,45 +1216,60 @@ def feedback_of(
 # ───────────────────────────── 칸 실행 ─────────────────────────────
 
 
+def key_base(env: RunEnv) -> dict[str, Any]:
+    """`unit_key` 판 2 식의 단위 밖 부분(엔진 설계 §E7.3) — 요청 쪽 파라미터(표지 `request` ∪ 요청 쪽 플러그인이 읽는 것)·요청 쪽 플러그인 기술자·묶음 요청 지문·엔진 사본 지문·역할 모델."""
+    if env._key_base is None:
+        res = env.resolved()
+        p = env.p
+        dump = p.model_dump(mode="json")
+        params = KEYS.params_of_side(dump, KEY_SIDE, "request", extra=res.reads_params("request"))
+        if "sampling" in params:  # 이 run 모델의 것만(다른 모델 표본 설정이 열쇠를 흔들지 않게)
+            params["sampling"] = p.sampling[env.model_name].model_dump() if p.sampling else None
+        roles: dict[str, Any] = {
+            "generator": [
+                {
+                    "name": env.model_name,
+                    "repo": p.model.repo if p.model else None,
+                    "revision": p.model.revision if p.model else None,
+                    "served_model": env.ledger.served_model,
+                }
+            ]
+        }
+        ji = env.judge_identity()
+        if ji is not None:  # 교차 판정 — 판정(왕복 포함) 모델이 열쇠에 듦(없으면 같은 모델 판정)
+            roles["judge"] = [ji]
+        env._key_base = KEYS.unit_key_base(
+            tool=TOOL,
+            pack=PK.pack().identity(),
+            plugins=res.request_descriptors(),
+            gencore={"version": G.GENCORE_VERSION, "tree_digest": G.gencore_tree()},
+            harness=env.harness_identity(),
+            roles=roles,
+            params=params,
+            base_seed=p.seed,
+        )
+    return env._key_base
+
+
+def checker_version_of(env: RunEnv) -> str:
+    """검사기 판 `ck-…`(엔진 설계 §E7.3) — 엔진 사본 tree_digest·묶음 검사 쪽 지문·검사 쪽 플러그인 기술자·검사 쪽 파라미터·검증기(왕복 일치 규칙 `qa-roundtrip-1` 의 소스 sha256 포함)."""
+    res = env.resolved()
+    params = KEYS.params_of_side(
+        env.p.model_dump(mode="json"), KEY_SIDE, "check", extra=res.reads_params("check")
+    )
+    return KEYS.checker_version(
+        gencore={"version": G.GENCORE_VERSION, "tree_digest": G.gencore_tree()},
+        check_digest=PK.pack().check_digest,
+        plugins=res.check_descriptors(),
+        params=params,
+        verifiers=res.verifier_descriptors(),
+    )
+
+
 def unit_key_fn(env: RunEnv, su: SlotUnit) -> Any:
-    names = gen_skill_names(su.stratum, su.form)
-    jnames = judge_skill_names(su.stratum, su.form)
-    gt = [t.descriptor() for t in gen_tools(env, su)] if env.p.harness == "agent" else []
-    jt = [t.descriptor() for t in judge_tools(env, su, None)]
-    ji = env.judge_identity()
-    base = {
-        "tool": TOOL,
-        "model": {
-            "name": env.model_name,
-            "repo": env.p.model.repo if env.p.model else None,
-            "revision": env.p.model.revision if env.p.model else None,
-            "served_model": env.ledger.served_model,
-        },
-        "harness": {"kind": env.p.harness, "version": harness_version(env.p.harness)},
-        "skills": [env.skill(n).descriptor() for n in names],
-        "tools": gt,
-        "judge_skills": [env.skill(n).descriptor() for n in jnames],
-        "judge_tools": jt,
-        "prompt": {"id": PROMPT_GEN_ID, "sha256": prompts_sha256()},
-        "sampling": env.p.sampling[env.model_name].model_dump() if env.p.sampling else None,
-        "base_seed": env.p.seed,
-        "input": {"unit_id": su.id, "chunk_sha256": su.chunk.sha256},
-        "assignment": su.assignment,
-    }
-    if ji is not None:  # 교차 판정 — 같은 모델 판정과 열쇠를 나눔(없으면 옛 열쇠 그대로)
-        base["judge_model"] = ji
-    if (
-        env.p.judge_max_tokens is not None
-    ):  # 판정 요청의 max_tokens 가 달라지므로 열쇠에 — 없으면 옛 열쇠 그대로
-        base["judge_max_tokens"] = env.p.judge_max_tokens
-
-    def key(attempt: int, fb_sha: str | None) -> str:
-        d = {**base, "attempt": attempt}
-        if fb_sha:
-            d["feedback_sha256"] = fb_sha
-        return "sha256:" + G.sha_hex(G.canonical(d))
-
-    return key
+    return KEYS.unit_key_fn(
+        key_base(env), unit_id=su.id, chunk_sha256=su.chunk.sha256, assignment=su.assignment
+    )
 
 
 _NOTES = {
@@ -1623,7 +1598,9 @@ async def roundtrip(
     ok = (
         ans is not None
         and not think
-        and K.roundtrip_match(s.form, ans, su.expected_answer, options=s.options)
+        and env.verifier("qa-roundtrip-1")(
+            ans, su.expected_answer, {"form": s.form, "options": s.options}
+        ).match
     )
     return RoundtripResult(ans, bool(ok), [res.record["call_key"]], think)
 
@@ -1727,7 +1704,7 @@ async def process_slot(env: RunEnv, su: SlotUnit) -> G.UnitOutcome:
         c1=c1,
         judge=judge,
         unit_key=ukey,
-        feedback=lambda res, g: feedback_of(res, g, su, env.ctx),
+        feedback=lambda res, g: env.plugin("feedback")(res, g, su, env.ctx),
     )
     if out.c2 is not None:
         out.c2["roundtrip"] = state.get("roundtrip")
@@ -1816,13 +1793,14 @@ async def run_probes(
         return None
     ok = {o.unit_id: o for o in outcomes if o.status == "generated" and o.text}
     unbreakable = 0
+    breaker = env.plugin("breaker")
     items: list[tuple[SlotUnit, str, str, G.UnitOutcome]] = []
     for uid in probe_order(env.p.seed, ok):
         if len(items) >= k:
             break
         o = ok[uid]
         su = units[uid]
-        br = break_candidate(su, final_text(su, o.text or ""), env.ctx.boundary_terms)
+        br = breaker(su, final_text(su, o.text or ""), env.ctx.boundary_terms)
         if br is None:
             unbreakable += 1
             continue
@@ -1851,13 +1829,7 @@ async def run_probes(
     }
 
 
-# ───────────────────────────── 용도 cpt — 등록표에 꽂는 한 자리 ─────────────────────────────
-# 지금 열린 용도는 cpt 하나다(공용 gencore 의 PURPOSES_OPEN). sft·rl·bench 는 확장 자리만 — README 「용도 확장 메모」 참고
-# (bench 를 열려면 item_origin = generated 표지·사람 전수 검수 표지·문항 단위 차단목록 연결이 필요, D2-0446).
-
-
-def spec_of(env: RunEnv) -> G.PurposeSpec:
-    return G.purpose_spec(env.p.purpose)
+# ───────────────────────────── 산출 레코드(record 플러그인 qg.cpt_record) ─────────────────────────────
 
 
 def build_cpt_record(
@@ -1874,7 +1846,6 @@ def build_cpt_record(
     p = env.p
     assert p.model is not None and o.text is not None
     att = o.attempts[-1]
-    spec = spec_of(env)
     s = su.slot
     final = final_text(su, o.text)
     sampling = p.sampling[p.model.name].model_dump() if p.sampling else None
@@ -1910,10 +1881,12 @@ def build_cpt_record(
             "served_model": served_model,
         },
         "engine": {"name": engine.name, "version": engine.version},
-        "harness": {"kind": p.harness, "version": harness_version(p.harness)},
-        "skills": [env.skill(n).descriptor() for n in spec.gen_skills(su.stratum, s.form)],
-        "tools": [t.descriptor() for t in gen_tools(env, su)] if p.harness == "agent" else [],
-        "prompt": {"id": PROMPT_GEN_ID, "sha256": G.sha_hex(prompt_template(PROMPT_GEN_ID))},
+        "harness": env.harness_identity(),
+        "skills": env.gen_skill_descriptors(su),
+        "tools": env.gen_tool_descriptors(su),
+        "prompt": env.gen_prompt_descriptor(),
+        "pack": env.pack_identity(),
+        "gencore": env.gencore_identity(),
         "sampling": sampling,
         "checks": {k: v for k, v in att["c1"].items() if v in ("pass", "skip")},
         "roundtrip": {"answer": rt.get("answer"), "match": rt.get("match")},
@@ -1967,19 +1940,3 @@ def build_cpt_record(
             "gen": gen,
         },
     }
-
-
-G.register_purpose(
-    G.PurposeSpec(
-        name="cpt",
-        gen_skills=gen_skill_names,
-        judge_skills=judge_skill_names,
-        c1_checks=C1_IDS,
-        judge_rubric="qj-base",
-        record_builder=build_cpt_record,
-        output_type="synthetic_jsonl",
-        exact_answer=True,
-        dialogue=False,
-        human_audit=True,
-    )
-)

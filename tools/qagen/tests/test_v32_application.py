@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 import qagen_testlib as T
-from pmodel_qagen import factcheck as FC
 from pmodel_qagen import feedback as FB
 from pmodel_qagen import gencore as G
 from pmodel_qagen import params as P
 from pmodel_qagen import qakit as K
 from pmodel_qagen import units as U
+from pmodel_qagen._vendor.pmodel_gen import factcheck as FC
 
 AUDIT9 = Path("/DATA/police-model/work/p3-baseline/audit9")
 

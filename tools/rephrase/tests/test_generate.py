@@ -15,9 +15,9 @@ import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import _frame as F
 from pmodel_rephrase import checks as CK
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 OUTPUTS = {"pieces": "rephrase-pilot", "units": "rephrase-pilot-units"}
 
@@ -738,16 +738,14 @@ def test_purpose_recorded_and_unopened_purpose_rejected(tmp_path):
         == "cpt"
     )
     assert units_of(out)[1]["purpose"] == "cpt"
-    from pmodel_rephrase import units as UU
+    from pmodel_rephrase import packdata as PK
 
-    assert (
-        UU.G.purpose_spec("cpt").output_type == "synthetic_text_jsonl"
-        and UU.G.purpose_spec("cpt").record_builder is UU.build_cpt_piece
-    )
+    assert PK.pack().decl["output"]["type"] == "synthetic_text_jsonl"
+    assert PK.pack().decl["plugins"]["record"] == ["rp.cpt_piece"]
     for name, err in (
-        ("sft", "purpose_not_open"),
-        ("rl", "purpose_not_open"),
-        ("bench", "purpose_not_open"),
+        ("sft", "param_value_not_implemented"),
+        ("rl", "param_value_not_implemented"),
+        ("bench", "param_value_not_implemented"),
         ("zzz", "param_invalid"),
     ):
         rc, st, log = T.run(

@@ -126,3 +126,42 @@ def test_negative_control_source_edit_without_release_fails(tmp_path):
     p.write_bytes(p.read_bytes() + "\n# 정본만 고침\n".encode())
     probs = GV.releases_problems(root)
     assert probs and "정본 tree_digest" in probs[0]
+
+
+# ───────────── 검증기 정본 `pmodel-verify` 의 판 고정 패키지 사본(엔진 설계 §E6·§E7.1 〔GE9〕) ─────────────
+VENDORS_V = GV.vendor_dirs(ROOT, "verify")
+
+
+def test_verify_package_has_a_vendored_copy_in_qagen():
+    """왕복 일치 규칙(qa-roundtrip-1)을 쓰는 qagen 은 `_vendor/pmodel_verify` 사본이 있어야 한다."""
+    assert "qagen" in VENDORS_V, "qagen 에 _vendor/pmodel_verify 사본이 없다"
+
+
+@pytest.mark.parametrize("tool", sorted(VENDORS_V))
+def test_verify_copy_integrity_and_is_the_recorded_release(tool):
+    probs = (
+        GV.integrity_problems(VENDORS_V[tool], tool, "verify")
+        + GV.copy_vs_release_problems(ROOT, VENDORS_V[tool], tool, "verify")
+        + GV.source_matches_copy_problems(ROOT, VENDORS_V[tool], tool, "verify")
+    )
+    assert not probs, "\n".join(probs)
+
+
+def test_verify_source_equals_recorded_release_and_is_stdlib_only():
+    probs = GV.releases_problems(ROOT, "verify")
+    assert not probs, "\n".join(probs)
+    probs = GV.static_problems(ROOT / GV.PKGS["verify"]["origin"])
+    assert not probs, "\n".join(probs)
+
+
+def test_negative_control_verify_source_edit_without_release_fails(tmp_path):
+    root = tmp_path / "repo"
+    o = GV.PKGS["verify"]["origin"]
+    shutil.copytree(ROOT / o, root / o, ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "packages/pmodel-verify").mkdir(exist_ok=True)
+    shutil.copy2(ROOT / GV.PKGS["verify"]["releases"], root / GV.PKGS["verify"]["releases"])
+    assert GV.releases_problems(root, "verify") == []
+    p = root / o / "qa_roundtrip.py"
+    p.write_bytes(p.read_bytes() + "\n# 정본만 고침\n".encode())
+    probs = GV.releases_problems(root, "verify")
+    assert probs and "정본 tree_digest" in probs[0] and "VERIFY_VERSION" in probs[0]

@@ -9,9 +9,9 @@ import json
 from types import SimpleNamespace
 
 import rephrase_testlib as T
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from test_generate import go, measures, postcheck_all, units_of
 
 TABLE = "| 구분 | 금액 |\n| --- | --- |\n" + "\n".join(

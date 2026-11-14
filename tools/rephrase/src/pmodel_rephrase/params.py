@@ -203,7 +203,7 @@ class RephraseParams(BaseModel):
     purpose: str = Field(
         default="cpt",
         json_schema_extra={
-            "doc": "용도 — 닫힌 목록(cpt·sft·rl·bench). 지금 열린 값은 cpt 뿐, 나머지는 「아직 열지 않음」 오류",
+            "doc": "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(cpt)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 묶음 용도가 아니면 param_value_not_implemented",
             "implemented": ["cpt"],
         },
     )
@@ -217,7 +217,7 @@ class RephraseParams(BaseModel):
     harness: Literal["agent", "single_call"] = Field(
         default="agent",
         json_schema_extra={
-            "doc": "생성 칸 꼴 — agent(deepagents 최소 꼴) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트"
+            "doc": "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트"
         },
     )
     agent_max_model_calls: int | None = Field(
@@ -491,6 +491,26 @@ def canonical_fact_checks(names: Sequence[str]) -> list[str]:
 
 PARAMS_MODEL = RephraseParams
 MODELS: dict[str, type[BaseModel]] = {"generate": RephraseParams, "compare": RephraseParams}
+#: 파라미터 칸마다 **열쇠 쪽 표지**(엔진 설계 §E7.3 〔GE4〕) — `request`(요청 본문의 바이트를 짓거나 바꿈 → `unit_key`) · `check`(같은 요청을 다시 보낼지·몇 개 보낼지·어느 결과를 고를지·탈락시킬지만 바꿈 → `checker_version`) ·
+#: `run`(요청도 결과도 안 바꿈 — run 정체에만). 분류 기준 한 줄(GE38): 요청 본문 바이트를 직접 지으면 요청 쪽, 재요청 여부만 바꾸면 검사 쪽. 공통 칸(model·sampling·seed·harness·…)의 표지는 엔진 `keys.COMMON_KEY_SIDE` 가 갖고,
+#: 여기에는 다르게쓰기 고유 칸만 적는다. 표지가 없는 칸이 있으면 시험 `test_params_key_side_declared` 가 실패한다.
+KEY_SIDE: dict[str, str] = {
+    "purpose": "run",  # 묶음 pack.yaml 의 purpose 가 요청 정체에 듦
+    "strata": "request",  # 원천 → 갈래(skill·프롬프트가 갈래로 갈림)
+    "variants": "run",  # 단위(변종) 수 — 단위 목록만 바꿈
+    "styles": "request",  # 배정(문체) 후보 — assign 플러그인이 읽음
+    "styles_by_stratum": "request",
+    "audiences": "request",
+    "law_variant_kinds": "request",
+    "fact_checks": "check",  # 켜는(탈락시키는) 검사 목록. 다만 맥락 플러그인(rp.preserve_list)이 읽어 요청 쪽에도 듦(reads_params)
+    "diversity_mode": "check",
+    "diversity_floor": "check",
+    "jaccard_max": "check",
+    "speech_levels": "request",  # 프롬프트 어체 줄
+    "boundary_terms": "request",  # 보존 목록 글
+    "min_chars": "run",  # 생성 전 제외(skipped) 기준 — 단위 목록만 바꿈
+}
+
 OUTDATED: dict[str, str] = {}
 CACHE_IGNORE = (
     "log_level",

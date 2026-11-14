@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 import rephrase_testlib as T
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from test_generate import go, measures, units_of
 
 SRC = "경찰관은 3년 이상 5년 이하의 징역에 해당하는 죄를 범한 사람을 보고하여야 한다. 다만, 급박한 경우에는 구두로 먼저 보고할 수 있다."
@@ -33,7 +33,7 @@ def test_verify_quotes_batch_matches_single_function_per_quote():
 
 def test_verify_quote_tool_takes_list_and_still_understands_single_quote():
     src = "수상한 행동을 합리적으로 판단하여 질문할 수 있다."
-    tool = G.verify_quotes_tool(src)
+    tool = U.verify_quote_tool(None, SimpleNamespace(text=src))
     assert tool.name == "verify_quote" and tool.parameters["required"] == ["quotes"]
     a = tool.fn({"quotes": ["수상한 행동을", "없는 말입니다 정말로"]})
     assert [r["found"] for r in a["results"]] == [True, False]

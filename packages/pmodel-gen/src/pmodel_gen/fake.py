@@ -10,17 +10,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import factcheck as FC  # noqa: N812 — 모듈 한 글자 별칭
 from .canon import canonical, norm_cmp, sha_hex
 from .errors import AuthFailure, TransportFailure
 from .transport import Engine, EngineResult
-
-#: 도구의 공용 사실 검사 모듈(factcheck) — 가짜 판정이 값 대조·검사 실행에 씀. 엔진은 도구 모듈을 import 하지 않으므로 도구가 `bind` 로 넣는다.
-FC: Any = None
-
-
-def bind_factcheck(module: Any) -> None:
-    global FC  # noqa: PLW0603
-    FC = module
 
 
 def _tool_names(body: Mapping[str, Any]) -> list[str]:

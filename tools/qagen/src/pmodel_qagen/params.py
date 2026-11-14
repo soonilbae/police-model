@@ -211,7 +211,7 @@ class QagenParams(BaseModel):
     purpose: str = Field(
         default="cpt",
         json_schema_extra={
-            "doc": "용도 — 닫힌 목록(cpt·sft·rl·bench). 지금 열린 값은 cpt 뿐, 나머지는 「아직 열지 않음」 오류",
+            "doc": "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(cpt)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 묶음 용도가 아니면 param_value_not_implemented",
             "implemented": ["cpt"],
         },
     )
@@ -225,7 +225,7 @@ class QagenParams(BaseModel):
     harness: Literal["agent", "single_call"] = Field(
         default="agent",
         json_schema_extra={
-            "doc": "생성 칸 꼴 — agent(deepagents 최소 꼴) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트"
+            "doc": "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트"
         },
     )
     agent_max_model_calls: int | None = Field(
@@ -394,6 +394,24 @@ class QagenParams(BaseModel):
 
 PARAMS_MODEL = QagenParams
 MODELS: dict[str, type[BaseModel]] = {"generate": QagenParams}
+#: 파라미터 칸마다 **열쇠 쪽 표지**(엔진 설계 §E7.3 〔GE4〕) — `request`(요청 본문의 바이트를 짓거나 바꿈 → `unit_key`) · `check`(같은 요청을 다시 보낼지·어느 결과를 고를지·탈락시킬지만 바꿈 → `checker_version`) ·
+#: `run`(요청도 결과도 안 바꿈 — run 정체에만). 분류 기준 한 줄(GE38): 요청 본문 바이트를 직접 지으면 요청 쪽, 재요청 여부만 바꾸면 검사 쪽. 공통 칸(model·sampling·seed·harness·…)의 표지는 엔진 `keys.COMMON_KEY_SIDE` 가 갖고,
+#: 여기에는 문답 고유 칸만 적는다. 표지가 없는 칸이 있으면 시험 `test_params_key_side_declared` 가 실패한다.
+KEY_SIDE: dict[str, str] = {
+    "covered": "run",  # 이미 만든 문항의 정답 구간(차단) — 자리 목록만 바꿈
+    "purpose": "run",  # 묶음 pack.yaml 의 purpose 가 요청 정체에 듦
+    "strata": "request",  # 원천 → 갈래(skill·프롬프트가 갈래로 갈림)
+    "forms": "run",  # 갈래별 허용 꼴 — 자리 목록을 바꿈(꼴은 unit_key.assignment 에 직접 듦)
+    "open_slots": "run",
+    "max_items_per_chunk": "run",
+    "forms_per_span": "run",
+    "bm25_k": "check",  # 역검색 순위 문턱 — 탈락 판정만
+    "qa_rules": "request",  # 정답 구간·보기·표기 규칙 — 질문·보기 글에 닿음(보수적으로 요청 쪽)
+    "fact_checks": "check",  # 사실 보존 검사의 켜는 갈래. 다만 자기 점검 도구(check_question)가 읽어 요청 쪽에도 듦(reads_params)
+    "boundary_terms": "request",  # 자기 점검 도구·보존 검사가 읽는 경계어
+    "min_chars": "run",
+}
+
 OUTDATED: dict[str, str] = {}
 CACHE_IGNORE = (
     "log_level",

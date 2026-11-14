@@ -299,11 +299,11 @@ def test_snap_judge_quotes_turns_quote_missing_into_pass_and_fabrication_stays_d
             }
         ],
     }
-    plain = G.check_judge(good, SRC, G.QJ_REASONS_V1)
+    plain = G.check_judge(good, SRC, T.QJ_REASONS_V1)
     assert plain.outcome == "c2.quote_missing", "맞춤 전: 따옴표 모양 때문에 탈락(파일럿 결함)"
     snapped, log = U.snap_judge_quotes(good, SRC)
     assert len(log) == 1
-    res = G.check_judge(snapped, SRC, G.QJ_REASONS_V1)
+    res = G.check_judge(snapped, SRC, T.QJ_REASONS_V1)
     assert res.outcome == "pass" and res.quotes_ok
     fake = {
         "verdict": "pass",
@@ -314,7 +314,7 @@ def test_snap_judge_quotes_turns_quote_missing_into_pass_and_fabrication_stays_d
     }
     snapped2, log2 = U.snap_judge_quotes(fake, SRC)
     assert (
-        log2 == [] and G.check_judge(snapped2, SRC, G.QJ_REASONS_V1).outcome == "c2.quote_missing"
+        log2 == [] and G.check_judge(snapped2, SRC, T.QJ_REASONS_V1).outcome == "c2.quote_missing"
     )
     assert (
         U.snap_judge_quotes(None, SRC) == (None, [])
