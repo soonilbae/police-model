@@ -10,6 +10,7 @@ members = [
     "pmodel-cpt",
     "pmodel-derive",
     "pmodel-eval",
+    "pmodel-gen",
     "pmodel-hwp2md",
     "pmodel-ingest",
     "pmodel-mix",
@@ -20,6 +21,7 @@ members = [
     "pmodel-rephrase",
     "pmodel-testing",
     "pmodel-verdict",
+    "pmodel-verify",
 ]
 constraints = [
     { name = "hf-xet", specifier = "==1.7.0" },
@@ -370,6 +372,25 @@ requires-dist = [
 ]
 
 [[package]]
+name = "pmodel-gen"
+version = "0.1.0"
+source = { editable = "packages/pmodel-gen" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
 name = "pmodel-hwp2md"
 version = "0.1.0"
 source = { editable = "tools/hwp2md" }
@@ -530,6 +551,11 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.6,<3" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
+
+[[package]]
+name = "pmodel-verify"
+version = "0.1.0"
+source = { editable = "packages/pmodel-verify" }
 
 [[package]]
 name = "pyarrow"
