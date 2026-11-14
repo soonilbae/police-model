@@ -1,4 +1,4 @@
-# 생성 엔진과 생성기 묶음 — 공통은 코드(엔진), 생성기별 역할은 묶음(skill 자료 + 도구) · 설계 정본 판 2.1
+# 생성 엔진과 생성기 묶음 — 공통은 코드(엔진), 생성기별 역할은 묶음(skill 자료 + 도구) · 설계 정본 판 3
 
 > **상태(2026-11-14)**: 설계 정본 **판 2** 문안 — 판 1(커밋 `df7a2fc`)에 정합 감사 [`docs/reviews/2026-11-14_generation-engine-audit.md`](../reviews/2026-11-14_generation-engine-audit.md)(지적 GE1~GE27)를 반영했다. 코드·`tool.toml`·config·레시피·types.toml 은 **바꾸지 않음** — 이 문서의 표·시그니처·선언 꼴을 이행 회차(§E9)가 옮긴다. config 에 둘 값은 **키 제안**만 적는다(§E10 Q-E12 — config 를 고치는 것은 조율자 몫).
 >
@@ -6,7 +6,9 @@
 >
 > **판 2.1(2026-11-14, 단계 1 회차 첫 일)**: 재감사 [`docs/reviews/2026-11-14_generation-engine-reaudit.md`](../reviews/2026-11-14_generation-engine-reaudit.md)(GE28~GE49) 가운데 **GE28·29·30·31·36·37·39** 의 문안을 고쳤다(§E13.4). 나머지(GE32~35·38·40~49)는 그 지적이 가리킨 단계 전에 고친다.
 >
-> **근거 결정**: **D2-0470**(자체 경량 · 공통 엔진 + 생성기 묶음 · 도구 두 갈래 · 검증기 정본 한 곳 · 출력 스키마 = JSON Schema 파일 · 대상 다섯) · **D2-0471**(판 1 후속 — ① LLM 도구·판정 반복은 이행 동안 유지 ② 판정 비교 조건·비열등 폭 ③ 구현 전 감사 ④ 기준 장부 ⑤ 새 표본 감사는 판정 비교 뒤) 〔GE14〕 · D2-0468(멈출 기준·표본 분리·판정 방식 고르기) · D2-0469(규칙 정리) · D2-0441 ④(바깥 흐름 코드 고정) · D2-0442 ①③(한 생성 갈래 안 모델 섞지 않음 · 자기 판정 위험 보완) · D2-0453 ②(교차 판정 — D2-0442 의 판정 칸 대체) · D2-0456(다르게쓰기 생성 Qwen 하나) · D2-0443(엔진·장부·열쇠 둘·`reuse`) · D2-0464(CPT 문답 기준) · D2-0466·0467(다양성·문체) · D2-0021(실행 시점에 에이전트 없음) · **D2-0282 ⑤·D2-0285 ①**(설정은 공통 config.yaml + 단계별 설정 파일, 같은 키는 한 파일에만 — 옛 D2-0049 를 대체) 〔GE22〕.
+> **판 3(2026-11-14, 단계 1·2·2 보완 병합 뒤 — 구현에 맞춤)**: 이행 단계 1(병합 `8a2abf9`, 장부 D2-0474)·단계 2(병합 `895bf38`)·단계 2 보완(병합 `b15ea2a` — 엔진 `gc-5` 공통 단위 흐름 `packflow`)이 master 에 들어간 뒤, **구현이 설계와 달라졌거나 설계에 없던 것**을 이 정본에 옮겼다. 근거는 실제 코드(파일:줄 — 이 판을 쓸 때 master `b15ea2a` 기준 ㉠)와 두 도구 계약 문서의 회차 메모(`docs/tools/rephrase.md`·`qagen.md` 「생성 엔진 이행 단계 2(보완) 회차 메모」). 판 3 에서 고친 곳은 문장 끝에 〔판 3〕으로 적고, 목록은 §E13.5, **설계와 구현이 아직 다른 곳(구현이 고칠 것)** 은 §E9.9, 단계 3 시작 조건은 §E9.2 「단계 3 시작 조건」. 코드·config·types.toml·tool.toml 은 이 판에서도 바꾸지 않는다.
+>
+> **근거 결정**: **D2-0470**(자체 경량 · 공통 엔진 + 생성기 묶음 · 도구 두 갈래 · 검증기 정본 한 곳 · 출력 스키마 = JSON Schema 파일 · 대상 다섯) · **D2-0471**(판 1 후속 — ① LLM 도구·판정 반복은 이행 동안 유지 ② 판정 비교 조건·비열등 폭 ③ 구현 전 감사 ④ 기준 장부 ⑤ 새 표본 감사는 판정 비교 뒤) 〔GE14〕 · **D2-0473**(사람 결정 — ① 풀이 칸만 한 run 여러 모델 허용 ② 새 멈출 기준과 정답 감사 상한은 둘 다 대량 생성의 문) 〔판 3〕 · **D2-0474**(단계 1 완료) · **D2-0475**(봉인 단계 도구 선언 불변 — §E7.6) 〔판 3〕 · D2-0468(멈출 기준·표본 분리·판정 방식 고르기) · D2-0469(규칙 정리) · D2-0441 ④(바깥 흐름 코드 고정) · D2-0442 ①③(한 생성 갈래 안 모델 섞지 않음 · 자기 판정 위험 보완) · D2-0453 ②(교차 판정 — D2-0442 의 판정 칸 대체) · D2-0456(다르게쓰기 생성 Qwen 하나) · D2-0443(엔진·장부·열쇠 둘·`reuse`) · D2-0464(CPT 문답 기준) · D2-0466·0467(다양성·문체) · D2-0021(실행 시점에 에이전트 없음) · **D2-0282 ⑤·D2-0285 ①**(설정은 공통 config.yaml + 단계별 설정 파일, 같은 키는 한 파일에만 — 옛 D2-0049 를 대체) 〔GE22〕.
 > **조사(다시 조사하지 않고 인용)**: 「조사 P」 = [`docs/research/2026-11-14_pydantic-ai-generation-architecture.md`](../research/2026-11-14_pydantic-ai-generation-architecture.md)(§2 실험·§3 구조·§3.10 카드·§3.11 지도·§4.2 단계) · 「조사 F」 = [`docs/research/2026-11-14_generation-framework-architecture.md`](../research/2026-11-14_generation-framework-architecture.md)(실측 §1·사람이 정할 것 [2]~[4]).
 > **이 문서가 대체하는 곳**: [`generation-common.md`](generation-common.md) 의 §G1 ③ 의 `gencore.py`·`factcheck.py` 행과 「패키지로 두지 않는 이유」, §G3 상태 기계 그림의 「에이전트」 낱말(칸 실행 방식만 — 상태의 뜻은 그대로)(감사 요약 「대체 표시」 행), §G4.3 의 「LangChain `wrap_model_call` 미들웨어」 표현, §G5.1 의 `chat_model()`, §G6.1(deepagents 최소 꼴), §G6.2 ①·③ 의 「에이전트를 지음·판정 도구 목록」, §G6.4 의 잠금 내용, §G6.5 의 skill 자리. **그대로 정본으로 남는 곳**: §G0·§G2(조각)·§G3(상태 기계의 뜻·상태 닫힌 목록)·§G4.1·§G4.2·§G4.4(열쇠·시드·재개)·§G5.2~§G5.4(끝점 표·요청 꼴·전송)·§G6.2 의 나머지(작성자 가림·출력 구조·인용 재대조·망침 표본·판정 비용)·§G6.3(단, 「한 run = 한 모델」의 지금 뜻은 이 문서 §E3.6 이 정리)〔GE11〕·§G7~§G16. 거기 적힌 일을 **어느 코드가 하는지**만 이 문서로 옮겨 온다.
 > **표기**: ㉠ = 이 문서를 쓰며 내가 잰 값(코드·산출·`sha256sum`·`grep`) · ㉡ = 원문(설계·장부·config)에서 읽은 값 · 조사 P·F 의 수치는 그 문서의 절을 가리키고 옮겨 적지 않는다. 설정 **값**은 config 를 가리키고 이 문서에 복제하지 않는다. 「재현」 낱말은 §E1.1 의 세 단계 가운데 어느 것인지 ①·②·③ 으로 적는다.
@@ -17,18 +19,19 @@
 
 ```
                      packages/pmodel-gen/src/pmodel_gen/   (정본 — 생성기마다 다르지 않은 것 전부)
-                     endpoint · request · transport(http·fake·replay) · ledger · schema · pack · registry · cells/* · flow
-                     cleanup · quotes · measures · output · gencli · compare · errors
-                     (사본에 싣지 않음: devtools · testing/*)            packages/pmodel-gen/RELEASES.json {gc-N: tree_digest}
+                     endpoint · request · transport(http·replay) · fake · ledger · schema · pack · registry · keys · cells/{single,judge,tool_loop}
+                     flow(상태 기계) · packflow(칸 전부 — 판 3) · cleanup · quotes · measures · output · scope · factcheck · errors · canon
+                     (진행 중: gencli · compare — §E9.2)  (사본에 싣지 않음: devtools · testing/*)   packages/pmodel-gen/RELEASES.json {gc-3, gc-4, gc-5}
                                   │  기계 사본(동기화 명령 — §E7.2), 손으로 고치지 않음
           ┌───────────────────────┼─────────────────────────────┐
 tools/rephrase/                tools/qagen/                   tools/<새 생성기>/
   src/pmodel_rephrase/           src/pmodel_qagen/              src/pmodel_<이름>/
     _vendor/pmodel_gen/            _vendor/pmodel_gen/            _vendor/pmodel_gen/
     _vendor/pmodel_verify/(선택)    _vendor/pmodel_verify/         _vendor/pmodel_verify/
-    factcheck.py (공용 사실 검사 — 자리 Q-E5)
-    plugins.py  ← 코드 플러그인     plugins.py                      plugins.py
-    params.py · cli.py(얇음)        params.py · cli.py              params.py · cli.py
+    (factcheck 는 엔진 정본으로 감 — 판 3)
+    plugins.py · pluginreg.py · plugins_request.py · plugins_check.py  ← 코드 플러그인 등록(요청 쪽·검사 쪽 모듈 분리 — 판 3)
+    rpreq.py · rpchk.py · rptypes.py   qgreq.py · qgchk.py · qgtypes.py   ← 규칙 코드(요청 쪽 / 검사 쪽 / 공용 타입)
+    units.py(접착 — RunEnv·열쇠 입력·runtime_of) · params.py · cli.py · checks.py   (cli·checks 공통부의 gencli 이전은 진행 중)
   pack/  ← 생성기 묶음(자료)      pack/                           pack/
     pack.yaml · skills/ · prompts/ · schemas/ · tools/ · forms.yaml · checklists/ · checks.yaml · record.yaml
   tool.toml (도구 계약 — 지금 꼴 + [engines.replay])
@@ -102,15 +105,22 @@ tools/rephrase/                tools/qagen/                   tools/<새 생성�
 | `testing/*` | **사본에 싣지 않음**(개발·시험 전용) 〔GE17〕 — 사슬 묶기·응답/도구 신탁·본문 대조(`chains`)·재생 대조 스크립트(`replay_diff`) | 조사 P 실험의 `chains.py`·`exp_parity_lib.py` | — |
 | `devtools` | 사본 동기화·검사·판 기록·묶음 뽑기 명령(§E7.2) — **사본에 싣지 않음** | `toolspec.sync_copies` 의 착상 | — |
 
-- 공용 사실 검사 `factcheck.py`(두 도구 바이트 같은 사본 2,702줄 ㉠)의 정본 자리는 Q-E5(추천 (가) `pmodel_gen/plugins/fact`). **등록 이름은 어느 자리에 두든 지금 검사 id 그대로**(`rp.numbers`·`rp.modality` … — 이 모듈이 직접 내는 id ㉠, qagen 은 그 함수를 `qg.fact_preserve` 로 감쌈 ㉠). 공용 꾸러미에 새 이름 앞머리(`fact.*`)를 두지 않는다 〔GE1〕.
+- **판 3 — 구현된 모듈 구성(master `b15ea2a` ㉠)** 〔판 3〕: 위 표에서 달라진 것만 적는다.
+  - `keys`(새, `keys.py`) — `unit_key` 판 2 식·`checker_version` 식·파라미터 열쇠 쪽 공통 표 `COMMON_KEY_SIDE`·`params_of_side`(§E7.3). 표의 `gencli` 몫이던 `key_side_of` 가 여기 있다.
+  - `packflow`(새, `packflow.py` 1,086줄) — 칸 실행기 전부(generate·check·rewrite·select·solve·verify·filter·judge·record·probe)와 `PackRuntime`·`PluginCtx`·`UnitState`·`Draft`·`CheckOne`·`Scored`·`FilterResult`·`SolveResult`. 표의 `cells/*` 는 칸마다 파일이 아니라 `cells/single.py`(단일 호출)·`cells/judge.py`(판정 결과 검사·인용 맞춤·`JUDGE_SAMPLING`)·`cells/tool_loop.py`(반복 구현) 셋이고, 칸 순서·조합은 `packflow` 한 곳이다. `flow.py` 는 상태 기계(`run_state_machine`·`run_units`·`UnitOutcome`)만 남았다.
+  - `fake`(새, `fake.py`) — 가짜 응답 엔진 `FakeEngine`·`FakeKnobs` 가 `transport` 밖 모듈로 나뉨(사본에 실림). 문답 고유 응답은 qagen `fakeqa.QagenFakeEngine`(하위 클래스)이 도구에 남는다 — 「`fake_responder` 주입」이 아니라 **하위 클래스**다.
+  - `scope`(새, `scope.py`) — 생성 공통 postcheck 이름 정본(GE29). 이름마다 구현 함수를 다는 일은 `gencli` 이전 몫.
+  - `factcheck`(`pmodel_gen/factcheck.py` 2,702줄) — 공용 사실 검사의 **정본이 엔진으로 감**(두 도구 사본은 지움 — `docs/tools/rephrase.md` 단계 2 회차 메모). 자리는 Q-E5 (가) 쪽이나 하위 폴더 `plugins/fact` 가 아니라 엔진 최상위 모듈이다(§E10 Q-E5).
+  - **아직 없는 모듈**: `gencli`·`compare`(공통 명령 틀 이전 — 진행 중, §E9.2) · `endpoint.roles_from_env`(Q-E8 — spine 여러 끝점 전달이 생길 때) · `errors.ERRORS`(공통 오류 회복 문구 정본 — 지금은 도구 `tool.toml [errors]`·`errors.py` 사본이 정본, §E9.9).
+- 공용 사실 검사 `factcheck.py`(두 도구 바이트 같은 사본 2,702줄 ㉠ — 판 3 에서 엔진 정본 하나로 옮겨짐)의 정본 자리는 Q-E5(추천 (가) `pmodel_gen/plugins/fact` — 구현은 `pmodel_gen/factcheck.py`). **등록 이름은 어느 자리에 두든 지금 검사 id 그대로**(`rp.numbers`·`rp.modality` … — 이 모듈이 직접 내는 id ㉠, qagen 은 그 함수를 `qg.fact_preserve` 로 감쌈 ㉠). 공용 꾸러미에 새 이름 앞머리(`fact.*`)를 두지 않는다 〔GE1〕.
 - 사본에 싣는 모듈 = 위 표에서 `testing/*`·`devtools` 를 뺀 전부. 그래서 시험 코드를 고쳐도 도구 열쇠가 바뀌지 않는다 〔GE17〕. 실행 엔진(`fake`·`replay`)은 `transport` 안이라 사본에 실린다.
 
 ### E2.3 공개 인터페이스(시그니처 수준 — 이름은 구현자가 다듬되 뜻과 인자는 이 표를 지킴)
 
 ```python
 # errors
-class GenError(Exception):          # name ∈ ERRORS, message(한국어), check(precheck/postcheck 항목 id | None)
-    def __init__(self, name: str, message: str, check: str | None = None): ...
+class GenError(Exception):          # error ∈ tool.toml [errors] 이름, message(한국어), item(precheck/postcheck 항목 id — 없으면 error) 〔판 3 — 구현 인자 이름〕
+    def __init__(self, error: str, message: str, item: str | None = None): ...
 class TransportFailure(Exception):  # kind ∈ {"transport", "http_4xx"}, status: int | None — 단위 상태 gen_failed{kind}
 class AuthFailure(Exception): ...   # 401/403 → run 중단(endpoint_auth_failed)
 @dataclass(frozen=True)
@@ -135,10 +145,12 @@ class ModelSpec:                    # config 등록부 항목(spine each_model �
 ROLES = ("generator", "judge", "solver")        # 닫힌 목록 — 칸 → 역할 표는 §E3.6
 @dataclass(frozen=True)
 class RoleModel: role: str; spec: ModelSpec; endpoint: EndpointInfo
-def roles_from_env(env: Mapping[str, str], params: GenParamsBase) -> Mapping[str, Sequence[RoleModel]]
+def roles_from_env(env: Mapping[str, str], params: GenParamsBase) -> Mapping[str, Sequence[RoleModel]]   # 〔판 3〕 아직 없음 — 지금은 도구가 endpoint_from_env 둘(PMODEL_ENDPOINT·PMODEL_PAIRED_ENDPOINT)로 역할 장부를 지음
     # 읽는 env: PMODEL_ENDPOINTS(이름 → 끝점 표 JSON — spine 안건 Q-E8, 있으면 우선) 또는 지금 둘(PMODEL_ENDPOINT·PMODEL_PAIRED_ENDPOINT)
     # 역할별 모델 수 제한은 role_limits(아래) — 넘으면 GenError("role_model_not_allowed")
-ROLE_LIMITS: Mapping[str, int | None]   # {"generator": 1, "judge": 1, "solver": 1} — solver 상한은 사람 결정 Q-E11 뒤 정함(§E3.6)
+ROLE_LIMITS: Mapping[str, int | None]   # {"generator": 1, "judge": 1, "solver": None} — solver 상한 없음(D2-0473 Q-E11 (가), endpoint.py:146) 〔판 3〕
+CELL_ROLE = {"generate": "generator", "rewrite": "generator", "judge": "judge", "probe": "judge", "solve": "solver"}   # solve 만 묶음이 judge|solver 고름
+def check_role_limits(roles: Mapping[str, Sequence[Any]], limits=None) -> None   # 넘거나 역할 밖·generator 없음 → GenError("role_model_not_allowed", item "endpoint.roles") (endpoint.py:157) 〔판 3〕
 def extra_body_of(model: ModelSpec) -> dict[str, Any]
 async def read_facts(ep: EndpointInfo, key: str) -> EndpointFacts      # served_model, max_model_len, server_version, models_sha256
 def endpoint_findings(ep, facts, model: ModelSpec, probes: ProbeAnswers) -> list[Finding]   # precheck endpoint.* 판정
@@ -157,18 +169,20 @@ def call_key(served_model: str, model_name: str, req: Mapping[str, Any]) -> str
 
 # transport — 실행 엔진 셋(파라미터 engine 의 닫힌 목록 openai_http | fake | replay) 〔GE2〕
 @dataclass(frozen=True)
-class RawResponse: status: int; json: Mapping[str, Any]; tries: int; latency_ms: tuple[int, ...]
-class Transport(Protocol):
-    name: str; version: str                                           # 레코드 gen.engine{name, version}
-    async def send(self, body: Mapping[str, Any], *, endpoint: EndpointInfo) -> RawResponse: ...
-    async def facts(self, endpoint: EndpointInfo) -> EndpointFacts: ...   # 끝점 사실 — http 는 /v1/models·/version, 다른 둘은 아래
-    async def aclose(self) -> None: ...
-class HttpTransport(Transport):     # httpx 는 이 클래스 안에서만 import
-    def __init__(self, *, keys: Mapping[str, str], http_retries: int, backoff_s: Sequence[float] = (2, 4, 8)): ...
-class FakeTransport(Transport):     # 서빙 이름 "fake-model" ㉠ — 응답 짓기(responder)는 도구가 주입(qagen fakeqa)
-    def __init__(self, *, responder: Callable[[Mapping[str, Any]], Mapping[str, Any]], knobs: FakeKnobs): ...
-class ReplayTransport(Transport):   # §E2.5 — 기준 장부의 끝점 사실을 돌려주고, send 는 언제나 replay_miss
-    def __init__(self, *, recorded: ReplaySource): ...
+# 〔판 3 — 구현 이름(transport.py:20·27·47·65·152, fake.py:50·81)〕 설계 판 2 의 RawResponse·send·facts·aclose·*Transport 이름 대신:
+@dataclass
+class EngineResult: raw: dict[str, Any]; status: int; tries: int; latency_ms: list[float]
+class Transport(Protocol):          # 호출 장부가 모델에 닿는 유일한 길 — 시험·새 구현은 이 꼴만 채우면 됨
+    name: str; version: str         # 레코드 gen.engine{name, version}
+    replay_only: bool               # 참이면 장부가 캐시에 없는 열쇠를 **보내기 전에** replay_miss 로 멈춤
+    async def chat(self, body: dict[str, Any]) -> EngineResult: ...
+    async def get_json(self, path: str) -> dict[str, Any]: ...        # 끝점 사실 — http 는 /v1/models·/version
+    def models_fingerprint(self, models: Mapping[str, Any]) -> str: ...
+    async def close(self) -> None: ...
+class Engine: ...                   # 위 꼴을 채우는 기반 클래스
+class HttpEngine(Engine):           # httpx 는 이 클래스 안에서만 — 전송 재요청(대기 2·4·8초)·인증 실패 구분
+class FakeEngine(Engine):           # fake.py — 서빙 이름 = 끝점 표 model, 응답 손잡이 FakeKnobs.from_env(); 문답 응답은 qagen fakeqa.QagenFakeEngine(하위 클래스)
+class ReplayEngine(Engine):         # §E2.5 — 기준 장부 units.json 의 끝점 사실을 돌려주고, chat 은 언제나 replay_miss(replay_only = True)
 
 # ledger — 칸 실행기가 모델에 닿는 유일한 통로
 @dataclass(frozen=True)
@@ -263,13 +277,19 @@ COMMON_POSTCHECK: Mapping[str, Callable[..., list[Finding]]]            # gen.fi
                                                                         # **이름 목록의 정본 = `pmodel_gen/scope.py`(stdlib 만)** — 계약 시험이 이 파일을 경로로 읽어 postcheck 이름 범위를 정함 〔GE29〕
 ```
 
+**판 3 — 위 표와 구현의 관계** 〔판 3〕:
+- `gencli`(`ToolContext`·`GenParamsBase`·`main`·`COMMON_PRECHECK`/`COMMON_POSTCHECK` 함수표)는 **아직 없다**(공통 명령 틀 이전 — 진행 중, §E9.2). 그 사이 도구는 자기 `cli.py`·`checks.py`·`params.py` 로 같은 일을 하고, 엔진 흐름에는 `units.runtime_of(env)` 가 지은 `PackRuntime`(아래 §E3.3)을 넘긴다(`tools/rephrase/src/pmodel_rephrase/units.py:335`).
+- 열쇠 쪽 표지는 `keys.key_side_of(field, table)` — 도구 표(`params.py KEY_SIDE`) → 엔진 공통 표(`keys.COMMON_KEY_SIDE`) 순으로 찾고, 없으면 `param_invalid`(항목 `params.schema`)(`keys.py:61`).
+- 칸 실행기 이름은 `run_pack_unit(rt, unit)`·`run_pack_probes(rt, units, outcomes)`(`packflow.py:941·1019`) — 위 `run_unit`·`run_units` 자리. 단위 병렬은 `flow.run_units(items, worker, concurrency=…)` 그대로.
+- 등록표는 `Registry.resolve(pack)` 가 **`checks.yaml` 의 검사 이름을 스스로 더한다** — 묶음 `plugins:` 에 `check` 를 다시 적지 않는다(`registry.py` `resolve`, 「켠 검사 이름은 checks.yaml 이 정본」). 검증기는 `verify:` 이름으로 고른다(`Resolved.verifiers`).
+
 ### E2.4 엔진이 갖지 않는 것
 
 - 생성기 고유 자료(판정 점검표·이유 코드 목록·꼴별 스키마·skill) — 지금 `gencore.py` 안의 `RJ_CHECKLIST_V1·V2`·`QJ_CHECKLIST_V1`·`RJ_REASONS_V1`·`QJ_REASONS_V1` ㉠ 은 각 묶음 `checklists/`·`schemas/` 로 나간다(§E9.4).
 - 도구 실행 틀(`_frame.py`)·manifest 사본·`toolspec.py` — 도구가 `ToolContext.frame`·`ToolContext.manifest` 로 **주입**한다. 엔진 정본은 이 둘을 import 할 수 없다(정본 자리에서 상대 import 대상이 없음).
 - 검증기 정본(§E6) — 도구가 `Registry.add_verifiers` 로 주입한다.
 - 정답 구간·오답 고르기(`qakit.py`) — 정본은 qagen 그대로. **`qakit.py` 는 등록표를 import 하지 않는다**(엔진 없는 도구에도 사본이 갈 수 있게) — 등록은 qagen `plugins.py` 가 qakit 함수를 감싸서 한다. derive 사본은 **아직 없다** ㉠(`tools/derive/src/` 에 `qakit.py` 없음 — 생성 공통 §G1 ③ 표의 「derive」 는 예정) 〔GE16〕.
-- 가짜 응답의 내용(`fakeqa.py`) — 도구가 `ToolContext.fake_responder` 로 준다.
+- 가짜 응답의 내용(`fakeqa.py`) — 도구가 `ToolContext.fake_responder` 로 준다. 〔판 3〕 구현은 주입이 아니라 엔진 `fake.FakeEngine` 의 **하위 클래스**(qagen `fakeqa.QagenFakeEngine`)를 도구가 고른다(`tools/qagen/src/pmodel_qagen/cli.py:505`).
 
 ### E2.5 장부 재생 엔진 `replay` 〔GE2〕
 
@@ -277,7 +297,7 @@ COMMON_POSTCHECK: Mapping[str, Callable[..., list[Finding]]]            # gen.fi
 
 | 항목 | 정의 |
 |---|---|
-| 이름·자리 | 파라미터 `engine` 닫힌 목록에 `replay`(지금 `openai_http`·`fake` ㉠). `tool.toml [engines.replay] image = "pmodel/gen-agent"`. 구현은 `transport.ReplayTransport`(사본에 실림 — 실행 기능) |
+| 이름·자리 | 파라미터 `engine` 닫힌 목록에 `replay`(지금 `openai_http`·`fake` ㉠). `tool.toml [engines.replay] image = "pmodel/gen-agent"`. 구현은 `transport.ReplayEngine`(`transport.py:65` — 사본에 실림, 실행 기능) 〔판 3 — 이름〕 |
 | 입력 | **`reuse`(기준 장부, 지금 소비 역할 이름 그대로 ㉠) 필수** — 없으면 precheck `replay.reuse_present` → `replay_needs_reuse` |
 | 끝점 사실 | 기준 장부 `units.json` 의 `endpoint`(생성 역할)·`judge_model.endpoint`(판정 역할) ㉠ 를 그대로 돌려줌 — `/v1/models`·`/version` 요청 없음. 서빙 이름(`model.served_model`·`judge_model.served_model`)·최대 길이도 그 값이라 `call_key` 가 기준과 같고, `models_sha256` 도 기준 값을 그대로 적음. **env 의 끝점 표(`PMODEL_ENDPOINT`·`PMODEL_PAIRED_ENDPOINT`)는 읽지 않는다**(env 가 있어도 무시 — 재생이 실제 끝점 값에 끌리지 않게). 기준에 그 칸이 없으면 `replay_needs_reuse`(기준 장부 꼴이 옛 판) 〔GE30〕 |
 | 건너뛰는 precheck | 호출 없는 끝점 검사 넷 `endpoint.declared`·`endpoint.key_present`·`endpoint.reachable`·`endpoint.model_matches`(교차 판정의 `endpoint.paired_*` 포함) — 엔진이 `openai_http` 가 아니면 그 검사는 해당 없음이고, 서빙 이름 대조는 기준 장부 값으로 이미 같다. 호출형 0번 검사(`endpoint.think_off`·`tool_calls`·`json_schema`·`fixed_prompt_tokens`)는 건너뛰지 **않고** 기준 장부의 `probe` 기록에서 나온다 〔GE30〕 |
@@ -313,7 +333,7 @@ units ─(생성 전 제외)→ skipped{이유}
 
 - **후보 여럿의 규약은 지금 코드 그대로**(rephrase `units.gen_nbest`, 1051~1079행 ㉠): 후보는 첫 바퀴에서만 n 개 동시에 만들고, 모두 C1 을 돌린 뒤 하나만 고르며, 그 하나만 고쳐 쓰기·판정으로 간다. 판 1 의 「C1 → 고쳐 쓰기 → select」 순서는 틀렸다. 후보 일부의 전송 실패는 건너뛰고 전부 실패면 단위 `gen_failed`. 고른 후보의 호출 열쇠가 앞, 나머지 후보 호출은 뒤에 이어 적어 비용·장부가 맞음(지금 그대로).
 - **후보 번호와 시드**(지금 규약 그대로, rephrase `units.py` 913행 ㉠): 후보 0 은 배정 글 그대로(옛 1 후보 호출과 같은 바이트 → 캐시 재생), 후보 j ≥ 1 은 `CallCtx.assignment = "<배정>#c{j}"` — 시드 식(§G4.2)의 배정 칸에 들어가 시드가 갈린다. §E9.5 「같아야 하는 것」에 든다.
-- 전송 결함은 어느 칸에서든 `gen_failed{transport | http_4xx}`(재시도로 세지 않음), 401·403·연속 실패는 run 중단 — 생성 공통 §G3 그대로.
+- **전송 결함**(재시도로 세지 않음) 〔판 3 — 동작 변화〕: 생성 칸(generate·rewrite — 후보 전부 실패 포함)은 `gen_failed{transport | http_4xx}`. **판정 칸·풀이 칸의 전송 결함은 단위 `check_failed{stage: c2, reasons: [c2.judge_incomplete]}`** 로 내려가고 run 을 세우지 않는다(`packflow.py:643`·`:759` — 옛 다르게쓰기는 판정 칸 예외가 run 전체로 올라갔고 문답은 이미 이 꼴이었음. 「데이터 실패는 파이프라인을 세우지 않는다」). 401·403 은 어느 칸이든 `endpoint_auth_failed` 로 run 중단, **연속 전송 실패 상한**(`abort_after_consecutive_failures` → `endpoint_unavailable`)은 칸을 가리지 않고 호출 장부가 세므로 그대로 유지된다(`ledger.py:137`). 재생 동등성에는 걸리지 않는다(기준 장부에 판정 전송 결함 0 — 재감사 ㉠). 생성 공통 §G3 의 대체 표시에 같은 문장을 더했다.
 - 재시도 횟수 R1·R2 와 「단위당 생성 바퀴 상한」은 묶음 `flow.rewrite` 와 그것이 가리키는 파라미터(§E4.5)가 정하고, 엔진은 그 둘을 넘지 않게 지킨다. 엔진이 아는 재시도 갈래는 「C1 탈락 → 고쳐 쓰기」와 「판정 탈락 → 고쳐 쓰기」 둘뿐이다.
 - **단계별 검사**(새 — SFT 질문 → 응답 같은 여러 단계 생성기): 단계마다 자기 검사 목록(`checks.yaml` 의 `steps:` — §E4.3)·자기 고쳐 쓰기 R1 을 갖는다. 단계가 하나인 묶음(이행하는 두 도구)은 지금 동작과 같다 〔GE11〕.
 - `stage: filter`·`step` 은 새 생성기에만 생긴다 — `generation_units` 의 `stage` 닫힌 목록에 `filter` 를 더하고 `check_failed` 에 선택 칸 `step` 을 두는 **타입 사전 제안**(§E11 ③). 이행하는 두 도구는 쓰지 않는다.
@@ -327,11 +347,11 @@ units ─(생성 전 제외)→ skipped{이유}
 | `check` | 정리 뒤 결정 검사(엔진 내장 `c1.*` + 묶음 `checks.yaml` 의 검사 중 파라미터가 켠 것 — 단계별) | 없음 | 검사 목록·별칭·적용 꼴·매개값의 파라미터 이름(모드는 파라미터 — §E4.3) 〔GE10〕 | `CheckReport{passed, failed[{check, detail, span}], recorded[…]}` | **검사 id 그대로** — 엔진 내장 `c1.refusal`·`c1.empty_form`·`c1.think_leak`·`c1.truncated`·`c1.form_parse` · 도구 검사 `rp.*`(다르게쓰기)·`qg.*`(문답) ㉠ 〔GE1〕 |
 | `rewrite` | 지난 글 + 피드백 글(`feedback` 플러그인이 검사 실패·판정 점검 항목에서 지음)을 **새 요청**으로 — 대화 이어 붙이기 아님 | `generator` | 피드백 틀(프롬프트)·`feedback` 플러그인 이름·R1·R2 | `Draft`(attempt + 1, `feedback_sha256`) | 위와 같음 |
 | `select` | n 후보 중 하나 — 순위 §E3.1 ② | 없음 | `select` 플러그인 이름 | 고른 후보 번호 | (고른 후보가 탈락이면 rewrite 로) |
-| `solve` | 질문을 모델이 풀게 함: 모드(`with_source` 원문 보고 · `closed_book` 원문 없이) × 모델 × k | `judge`(qagen 왕복 — 지금 ㉠) 또는 `solver` | 모드·k·풀이 스키마·풀이 skill·역할 | `Solution{mode, model, k, answer}` | — (판정은 verify) |
-| `verify` | 풀이 답 ↔ 코드 정답 대조 — 검증기 이름@판(§E6) | 없음 | 검증기 이름 | `Verdict{match, score, detail}` | `c2.roundtrip_mismatch`(qagen 이름 그대로 ㉠) · 새 생성기 `v.<검증기>` |
+| `solve` | 질문을 모델이 풀게 함: 모드(`with_source` 원문 보고 · `closed_book` 원문 없이) × 모델 × k(역할 모델 전부 × k 회 동시) | `judge`(qagen 왕복 — 지금 ㉠) 또는 `solver` | 모드·k(파라미터 자리 `flow.solve.k`)·풀이 스키마·최종 답 도구·역할 · 〔판 3〕 `prompt`(묶음 `prompts` 의 칸 이름, 기본 `solve` — `system` 틀이 있으면 그것, 없으면 그 칸의 `compose`)·`cell`(모델 하나 × k = 1 일 때만 쓰는 호출 칸 이름 — qagen `roundtrip`, 그 밖은 `solve.<모델>.<k>`)·`c2_key`(풀이 결과를 단위 줄 `c2.<키>` 에도 적음 — qagen `roundtrip`)·`answer_field`(기본 `answer`) | `SolveResult{model, k, answer, match, score, detail, call_keys}` 〔판 3〕 | — (판정은 verify). 전송 결함 → `c2.judge_incomplete` 〔판 3〕 |
+| `verify` | 풀이 답 ↔ 코드 정답 대조 — 검증기 이름@판(§E6). 단위의 `expected`·`verify_args` 를 검증기 인수로 | 없음 | 검증기 이름(`verifier`)·인수(`args`)·〔판 3〕 탈락 이유 이름 `reason`(없으면 `v.<검증기>`) | `{match, score, detail}` | `flow.verify.reason`(qagen `c2.roundtrip_mismatch` — 옛 이름 그대로 ㉠) · 새 생성기 `v.<검증기>` |
 | `filter` | 풀이 결과 묶음 → 남길지(정답률 구간·변별) | 없음 | `filter` 플러그인 이름 + 경계 값의 **파라미터 이름**(값은 config — §E4.5) 〔GE11〕 | `FilterResult{keep, pass_rate, reason}` | `f.<이유>` |
-| `judge` | 점검표 구조 출력 판정 → 코드가 인용을 다시 대조(생성 공통 §G6.2 ④⑤ 그대로) | `judge` | 점검표·판정 스키마·판정 skill·이유 코드 목록·인용 재대조 켬 | `JudgeReport{verdict, items[], reasons[], quotes[], quotes_ok}` | `c2.<이유 코드>`·`c2.quote_missing`·`c2.no_quote`·`c2.parse`·`c2.judge_incomplete`·`c2.verdict_fail` ㉠ |
-| `record` | 채택 결과 → 산출 레코드(플러그인) | 없음 | `record.yaml`·`record` 플러그인 | 레코드 dict 목록 | — |
+| `judge` | 점검표 구조 출력 판정 → 코드가 인용을 다시 대조(생성 공통 §G6.2 ④⑤ 그대로) | `judge` | 점검표·판정 스키마·판정 skill·이유 코드 목록·인용 재대조 켬 · 〔판 3〕 `record_fields`(판정 출력에서 **기록만** 하는 칸 — 판정 결과에 영향 없음, 불리언 값만 단위 줄 `c2.<칸>` 에 적음 — qagen `[ambiguous]`, `packflow.py:657`) | `JudgeOutcome`(`JudgeResult{outcome, items, reasons, quotes_ok, …}`) | `c2.<이유 코드>`·`c2.quote_missing`·`c2.no_quote`·`c2.parse`·`c2.judge_incomplete`(호출 상한 **및 판정 칸 전송 결함** 〔판 3〕)·`c2.verdict_fail` ㉠ |
+| `record` | 단위 결과 → 산출 레코드(플러그인). 〔판 3〕 **생성 전 제외(`skipped`)를 뺀 모든 단위**(채택·`check_failed`·`gen_failed`)에서 불림 — 모든 단위의 단위 장부 부가 칸(`outcome.extra`)을 채우고, 채택분만 레코드를 돌려줌(`packflow.py:1005`) | 없음 | `record.yaml`·`record` 플러그인 | 레코드 dict 목록(탈락 단위는 빈 목록) | — |
 | `probe` | 판정 감도: 통과분을 `breaker` 플러그인으로 망쳐 같은 판정 칸으로 | `judge` | 망침 플러그인·n(파라미터 이름) | measure `<도구>.judge_probe` | — |
 | `tool_loop`(선택) | 위 모델 칸(`generate`·`rewrite`·`judge`·`solve`)의 **실행 방식**: LLM 도구를 붙인 반복. 기본 끔 | 그 칸의 역할 | 칸별 도구 이름·호출 상한 파라미터 이름·반복 구현 이름 | 그 칸의 결과 꼴 | `c1.call_limit`·`c2.judge_incomplete` |
 
@@ -350,6 +370,7 @@ async def single(rt: Runtime, call: ModelCall, req: dict, ctx: CallCtx) -> CallR
 async def looped(rt: Runtime, call: ModelCall, spec: LoopSpec, ctx: CallCtx) -> LoopResult     # rt.loop_runner.run(...)
 ```
 
+- **판 3 — 구현 꼴**(`packflow.py:162·180·204`) 〔판 3〕: 칸은 클래스가 아니라 `packflow` 안 함수(`_gen_call`·`_c1`·`_nbest`·`_solve_and_verify`·`_judge_call`·`run_pack_probes`)이고, 모두 `PackRuntime`(묶음·풀린 `flow`/`loop`·등록 결과·파라미터·역할별 호출 장부 `role_ledgers`·역할별 `extra_body`·샘플링·`unit_key` 함수·`loop_runner`·`seed`·도구가 주는 실행 전체 자료 `shared`)과 단위 하나의 `PluginCtx`(`unit`·`axes`·`assignment`·`state: UnitState`)를 받는다. 역할 장부가 없을 때 `judge` 는 `generator` 를, `solver` 는 `judge` 를 쓴다(같은 모델 판정 = 옛 동작 — `PackRuntime.ledgers_of`). 시작 전 `validate_runtime` 이 묶음이 이 흐름이 아는 칸만 쓰는지·단계 이름 중복·후보 여럿이면 `select` 있음·`after_c1 = 1`·`verify`/`filter` 는 `solve` 와 함께·`loop` 도구 이름 등록을 본다(`pack_invalid`·`plugin_unknown`).
 - 칸은 `UnitState`(그 단위의 지난 칸 결과)만 읽고 쓴다. 다른 단위·다른 단계의 상태를 바꾸지 않는다(D2-0048).
 - 단일 호출이 기본이다. `looped` 는 묶음이 그 칸에 LLM 도구를 켰을 때만 쓰인다.
 - 칸이 고르는 장부 통로는 §E3.6 칸 → 역할 표가 정한다(칸이 모델을 고르지 않음).
@@ -357,27 +378,31 @@ async def looped(rt: Runtime, call: ModelCall, spec: LoopSpec, ctx: CallCtx) -> 
 ### E3.4 도구 반복 칸과 어댑터 자리
 
 ```python
-@dataclass(frozen=True)
+# 〔판 3 — 구현 꼴(cells/tool_loop.py:38·60·236·249·261·283)〕
+@dataclass
 class LoopSpec:
     system: str; user: str
-    tools: Sequence[LlmTool]                # 등록표의 llm_tool — 정의(name·description·parameters)는 묶음 tools/<이름>.json 바이트
-    final: ToolDef                          # 최종 답 도구 = 묶음 스키마 파일 + 이름(지금 RephraseOut·JudgeOut 등 ㉠)
+    tools: Sequence[ToolSpec]               # llm_tool 플러그인이 이 단위에 낸 도구(None 을 낸 도구는 빠짐) — 정의 바이트는 묶음 tools/<이름>.json
+    final_schema: dict[str, Any]            # 최종 답 도구 스키마(묶음 스키마 파일의 깊은 복사) + final_name(RephraseOut·JudgeOut 등 ㉠)
+    final_name: str
     call_limit: int                         # 파라미터(Q2-162 의 상한 값) — null 이면 precheck 거부(지금 동작)
-    force_final_on_last: bool = True        # 생성 공통 §G6.1 판 2.1 — 마지막 호출은 최종 답 도구만, 글로만 답하면 한 번 강제
-    build: Callable[..., dict[str, Any]]    # request.build_request 를 묶은 것 — 반복 구현은 본문을 직접 짓지 않음
-
-@dataclass(frozen=True)
-class LoopResult: answer: Mapping[str, Any] | None; status: Literal["ok", "parse", "call_limit", "no_structured"]
-                  turns: int; tool_uses: Mapping[str, int]
-
-class ToolLoopRunner(Protocol):
+    sampling: Mapping[str, Any]; extra_body: Mapping[str, Any]
+    # 마지막 호출 최종 답 강제·글로만 답하면 한 번 강제(생성 공통 §G6.1 판 2.1)는 own 의 고정 동작 — 끄는 손잡이 없음
+@dataclass
+class AgentRun:                             # 설계 판 2 의 LoopResult 자리
+    structured: dict | None; status: str    # ok | call_limit | no_structured
+    n_calls: int; call_keys: list[str]; finish_reasons: list[str]; tool_uses: Counter; raws: list[dict]; …
+class ToolLoopRunner:                       # Protocol 꼴 기반 클래스
     name: str                               # "own" | (나중) "pydantic_ai"
-    version: str                            # unit_key.harness.version 에 듦
-    async def run(self, spec: LoopSpec, call: ModelCall, ctx: CallCtx) -> LoopResult: ...
+    version: str                            # unit_key.harness{kind, runner, version} 에 듦 — own 은 "own-1"
+    async def run(self, spec: LoopSpec, ledger: CallLedger, ctx: CallCtx) -> AgentRun: ...   # 모델에는 ledger.call 로만 닿음
+LOOP_RUNNERS: dict[str, Callable[[], ToolLoopRunner]] = {"own": OwnLoopRunner}   # 파라미터 loop_runner 의 닫힌 목록
+def loop_runner_of(name: str | None) -> ToolLoopRunner   # null = own, 목록 밖 = GenError("param_invalid")(시작 전)
 ```
 
 - 구현 `own`(기본): 모델 호출 → 도구 실행 → … → 최종 답 도구. 실험의 `run_tools_loop`(조사 P §2.5)를 옮기되 본문은 `spec.build` 로, 도구 결과는 `request.tool_turn` 으로. 도구 인수 검사(스키마 검사기)와 같은 차례 도구 여럿의 실행 순서(나온 순서)를 정한다.
-- 반복 구현은 파라미터 `loop_runner`(닫힌 목록, 기본 `own`)로 고르며 이름·판이 `unit_key.harness` 에 든다(§E7.3). 설치되지 않은 구현을 고른 run 은 시작 전 거부.
+- 반복 구현은 파라미터 `loop_runner`(닫힌 목록 `LOOP_RUNNERS`, 기본 `own` — 두 도구 `params.py` 는 `Literal["own"]`)로 고르며 이름·판이 `unit_key.harness{kind, runner, version}` 에 든다(§E7.3 — 열쇠 쪽 `request`). 목록 밖 구현을 고른 run 은 시작 전 거부(파라미터 스키마 `params.schema` 또는 `loop_runner_of` 의 `param_invalid`) 〔판 3〕.
+- `pack.yaml loop` 의 열쇠는 흐름 칸 이름이 아니라 **호출 칸 이름**(`gen`·`judge`·`roundtrip`·`solve` — `pack.LOOP_CELLS`)이다. `loop.<칸>.on` 이 없으면 켬, `call_limit` 이 비면 시험용 옛 기본값(`gen` 3·`judge` 4 — 실제 run 은 precheck 가 null 을 막음)(`packflow.py:77`). 다만 풀이 칸은 지금 언제나 단일 호출이라 `loop.roundtrip`·`loop.solve` 는 선언 검사를 지나도 쓰이지 않는다(§E9.9 ③) 〔판 3〕.
 - 틀이 들어오는 자리는 `cells/tool_loop_<이름>.py` 한 파일뿐이고, 그 파일만 생성 환경 잠금에 그 틀을 요구한다.
 
 ### E3.5 다른 틀(예: Pydantic AI)을 꽂는 조건과 동등성 확인(② 단계)
@@ -412,12 +437,12 @@ class ToolLoopRunner(Protocol):
 | 역할 닫힌 목록 | `generator`(generate·rewrite) · `judge`(judge·probe, qagen 왕복 solve) · `solver`(새 생성기의 solve). 칸 → 역할 표는 **엔진 고정**, 묶음은 solve 칸의 역할(`judge` 또는 `solver`)만 고름 |
 | 여러 끝점 | `endpoint.roles_from_env` — 역할마다 `RoleModel` 목록. env 는 지금 둘을 그대로 읽고(`generator` ← `PMODEL_ENDPOINT`, `judge` ← `PMODEL_PAIRED_ENDPOINT` 없으면 `generator`), spine 이 `PMODEL_ENDPOINTS`(이름 → 끝점 표 JSON)를 넘기면 그것을 씀(Q-E8 — spine 안건) |
 | 장부 | 역할 모델마다 `CallLedger` 하나(서빙 이름이 다르므로), 기록 샤드는 하나 |
-| 역할별 상한 | `ROLE_LIMITS = {generator: 1, judge: 1, solver: 1}` — 넘으면 시작 전 `role_model_not_allowed`. **generator·judge 상한 1 은 지금 규칙 ⓐⓒ 그대로**, solver 상한은 Q-E11 이 정함 |
+| 역할별 상한 | `ROLE_LIMITS = {generator: 1, judge: 1, solver: None}`(`endpoint.py:146`) — 넘으면 `role_model_not_allowed`. **generator·judge 상한 1 은 지금 규칙 ⓐⓒ 그대로**, **solver 는 상한 없음**(D2-0473 ① — Q-E11 (가) 채택) 〔판 3〕. 지금 두 도구는 `units.runtime_of` 가 흐름을 짓기 직전에 `check_role_limits` 를 부른다(`tools/rephrase/src/pmodel_rephrase/units.py:338` — 항목 이름 `endpoint.roles`, 이 이름은 `tool.toml [precheck] items` 에 없음 → §E9.9 ②) |
 | postcheck 일반화 | `calls.paired_routing` 을 「칸 → 역할 → 그 역할 모델 집합」 대조 하나로 구현(이름은 그대로 — 측정·오류 이름 호환), `calls.single_model` 은 「호출 모델 ∈ 역할 표 모델 전체」, `reuse.same_model` 은 「재사용 장부의 역할 표 ⊆ 이 run 역할 표(같은 역할에 같은 모델)」. `gen.single_model` 은 바꾸지 않음(ⓐ) |
 | 풀이 칸 이름 | `solve.<모델 이름>.<k>` — 여러 모델이어도 시드가 겹치지 않음 |
 | 레코드 | 풀이 결과는 단위 장부 `solve[{model, k, answer, verdict}]` 로 — 산출 레코드의 `generator` 는 그대로 하나 |
 
-**사람 결정 대기 — Q-E11**(§E10): 풀이 칸(`solver` 역할)만 한 run 안에서 여러 모델을 허용할지(D2-0442 의 예외). 생성·판정 칸은 어느 쪽이든 지금 규칙 그대로.
+**사람 결정 — Q-E11 닫힘(D2-0473 ①, 「추천대로」 — (가) 채택)** 〔판 3〕: 풀이 칸(`solver` 역할)만 한 run 안에서 여러 모델을 허용한다(D2-0442 의 예외). 생성·판정 칸은 지금 규칙 그대로. 엔진 쪽은 `ROLE_LIMITS.solver = None`·`packflow` 의 풀이 칸(역할 모델 전부 × k)·`filter` 칸까지 구현됨(가짜 RL 류 묶음 — 2모델 × k = 2 + verify + filter — 를 엔진 수정 없이 돌리는 시험, 커밋 `0f61be3`). 남은 것은 spine 이 풀이 모델 목록 끝점을 넘기는 길(Q-E8 (가))과 RL·평가 생성기 계약 회차. 아래 (가)·(나) 는 결정 전 문안(이력).
 - **(가) 예외 채택**: `ROLE_LIMITS.solver = None`(상한은 config 모델 목록 길이), spine 이 `PMODEL_ENDPOINTS` 로 풀이 모델 목록을 넘김(Q-E8 (가)), 거름(`filter`)이 한 단위 안 여러 모델 결과를 한 곳에서 셈 → RL·평가 생성기가 「엔진 변경 0」 범위에 듦(§E4.6). types.toml 의 `gen.single_model` 요구는 그대로(생성 모델은 여전히 하나).
 - **(나) 미채택**: `ROLE_LIMITS.solver = 1` 이고 solver 를 따로 두지 않음(solve 칸 = `judge` 역할 — 지금 qagen 왕복과 같은 꼴). 정답률 거름처럼 여러 모델 결과가 필요한 생성기는 모델마다 run 을 나누고 뒤 단계가 합쳐야 함 → RL·평가 생성기는 「엔진 변경 0」 주장에서 빠짐(§E4.6 을 낮춤).
 
@@ -451,7 +476,7 @@ id: cpt-rephrase                  # 묶음 id — 도구 안에서 하나, 레�
 version: "2.13"                   # 묶음 판(사람이 부르던 「생성 판」 이름을 이음 — §E7.5). 요청 쪽 파일이 바뀌면 올림(§E4.4)
 purpose: cpt                      # cpt | sft | rl | bench — 엔진 어휘(「열림」 상수 없음 — 아래)
 output: {type: synthetic_text_jsonl, role: pieces}       # types.toml 타입 · tool.toml produces 역할과 같아야 함(precheck pack.output_matches)
-engine: {min: gc-3}               # 이 묶음을 읽는 데 필요한 최소 엔진 판
+engine: {min: gc-5}               # 이 묶음을 읽는 데 필요한 최소 엔진 판 — 사본 판 < min 이면 pack_invalid(pack.py:270·303). 검사 쪽 지문에만 듦(묶음 판을 올리지 않아도 됨) 〔판 3〕
 extracted_from: {tool: rephrase, content_id: "<기준 장부 content_id>", calls: <뽑은 호출 수>}   # 이행 때 스키마·도구 정의를 뽑은 장부(기록 쪽) 〔GE26〕
 plugins:                          # (가) 코드 플러그인 이름 — kind → 이름 목록. 등록표에 없으면 시작 전 거부(plugin_unknown)
   units: [rp.units]
@@ -463,8 +488,8 @@ plugins:                          # (가) 코드 플러그인 이름 — kind �
   record: [rp.cpt_piece]
   llm_tool: [read_neighbor, check_draft, law_full_name, read_source, verify_quote]   # 등록만 — 켜는 곳은 loop
 compose:                          # skill 이어 붙이기 — {축} = assign 플러그인이 낸 값, 끝의 ? = 그 skill 이 없으면 건너뜀
-  gen:   [rp-base, "rp-src-{stratum}", "rp-style-{style}"]
-  judge: [rj-base, "rj-src-{stratum}?", "rj-law-verbatim?"]
+  gen:   [rp-base, "rp-src-{stratum}", "{style_skill}"]          # 〔판 3〕 축 값이 skill 이름 전체일 수 있음(지금 묶음 ㉠)
+  judge: [rj-base, "rj-src-{stratum}?", "{law_verbatim_skill}?"]  # ? = 그 skill 이 없거나 축 값이 비면 건너뜀
 prompts:                          # 칸 → {id(사람이 읽는 판 이름 — 지금 rp-6·rj-8), user, system?}
   gen:   {id: rp-6, user: prompts/gen.user.txt}
   judge: {id: rj-8, user: prompts/judge.user.txt}
@@ -485,6 +510,23 @@ record: record.yaml
 ```
 
 - 판 1 의 `overrides` 표(「파라미터 → 묶음 경로」 + 묶음 안 숫자 기본값)는 **지웠다**. 묶음 안 숫자(예시 `n: 1`·`after_c2: 0`·`probe n: 0`)가 config 값(`rephrase.n_candidates`·`synth.generation.c2_retry`·`synth.generation.judge_probes` ㉡)과 달라 사실상 두 번째 기본값 파일이 되었기 때문이다(같은 키는 한 곳 — D2-0282 ⑤·D2-0285 ①) 〔GE10〕. 이제 **파라미터가 있는 값은 묶음에 파라미터 이름만** 있고, 값은 언제나 config → spine → 파라미터에서 온다.
+- **판 3 — 구현이 더한 선언 키**(두 묶음과 `packflow.py` ㉠ — 모두 요청 쪽 선언 `flow` 안이라 `request_digest` 에 든다. 이 키를 더하면서 요청 바이트는 그대로였으므로 문답 묶음 판만 3.4 → 3.5 로 올림) 〔판 3〕:
+
+  | 키 | 뜻 | 없을 때 | 쓰는 묶음 ㉠ | 근거 |
+  |---|---|---|---|---|
+  | `flow.solve.prompt` | 풀이 칸이 쓸 `prompts` 의 칸 이름(그 칸에 `system` 틀이 있으면 그것, 없으면 그 칸의 `compose` 로 시스템 글) | `solve` | `cpt-qa`: `roundtrip` | `packflow.py:677` |
+  | `flow.solve.cell` | 호출 칸 이름(시드 식에 듦) — **모델 하나 × k = 1 일 때만** 씀 | `solve.<모델>.<k>` | `roundtrip`(지금 이름 — 바꾸면 시드가 바뀌어 재생이 깨짐) | `packflow.py:685` |
+  | `flow.solve.c2_key` | 풀이 결과 `{answer, match, call_keys}`(전송 결함이면 `transport: true`)를 단위 줄 `c2.<키>` 에도 적음(결과가 하나일 때) | 안 적음 | `roundtrip` | `packflow.py:760·770` |
+  | `flow.solve.answer_field` | 풀이 스키마에서 답 칸 | `answer` | (기본) | `packflow.py` `_solve_one` |
+  | `flow.verify.reason` | 검증 불일치 탈락 이유 이름 | `v.<검증기>` | `c2.roundtrip_mismatch`(옛 이름) | `packflow.py:784` |
+  | `flow.judge.record_fields` | 판정 출력에서 **기록만** 할 칸 목록(판정 결과에 영향 없음, 불리언만 단위 줄 `c2` 에) | 없음 | `[ambiguous]`(D2-0464) | `packflow.py:657` |
+  | `flow.rewrite.c1_feedback` · `flow.rewrite.c2_feedback` | C1 탈락·판정 탈락 고쳐 쓰기의 `feedback` 플러그인 이름 | **c1 = `plugins.feedback` 의 첫째, c2 = 둘째**(c2 고쳐 쓰기가 켜졌는데 둘째가 없으면 `pack_invalid`) | (기본 — `cpt-rephrase` 는 `[rp.c1_feedback, rp.c2_feedback]` 순서, `cpt-qa` 는 c1 하나) | `packflow.py:881·887` |
+  | `flow.generate.steps[].text_field` | 구조 출력에서 글을 꺼낼 칸 | 스키마의 문자열 속성이 **하나뿐**이면 그 속성, 아니면 `text` | (기본 — `text`·`question`·`statement`) | `packflow.py:406` |
+  | `forms`(최상위, 선택) | 꼴 목록 파일 — 단위의 배정 축 `form` 이 그 꼴이면 그 꼴의 `schema`·`final_tool` 로 바꿈(글 칸은 위 추정 규칙) | 단계 선언 그대로 | `cpt-qa`: 참거짓 꼴 → `StatementOut` | `packflow.py:396` |
+  | `engine.min` | 이 묶음을 읽는 최소 엔진 판(`gc-<정수>` 비교) | 필수 | `gc-5` | `pack.py:270·303` |
+
+  - 파라미터 참조 자리(값을 직접 적으면 거부)는 `flow.generate.n`·`flow.rewrite.after_c2`·`flow.probe.n`·**`flow.solve.k`**(새)·`loop.<칸>.on`·`loop.<칸>.call_limit` 이다(`pack.PARAM_SLOTS`, `pack.py:218`) 〔판 3〕.
+  - `flow.generate.n` 이 없으면 1(후보 하나), `loop.<칸>.on` 이 없으면 켬(`cpt-*` 의 `loop.judge` 는 늘 켬 — 지금 동작) 〔판 3〕.
 - **용도 「열림」 상수 없음**: 지금 `gencore.PURPOSES_OPEN = ("cpt",)` ㉠ 은 새 용도를 열 때 엔진을 고치게 한다(「엔진 변경 0」과 충돌). 판 2 는 엔진이 용도 **어휘**(`PURPOSES`)만 알고, 그 용도가 허용되는지는 **도구 계약**이 정한다 — 묶음 `purpose` ∈ 어휘 ∧ `output` 이 `tool.toml produces` 와 같음(`pack.output_matches`). 오류 `purpose_not_open` 은 계약 판 2 에서 지움 〔GE11〕.
 
 선언 검사(`load_pack` — 실패는 `pack_invalid`, precheck 항목 `pack.valid`):
@@ -495,7 +537,7 @@ record: record.yaml
 | 파일 | 선언이 가리키는 모든 파일이 묶음 안에 있음, 묶음 밖 경로(`..`·절대 경로) 거부, 묶음 안에 선언이 안 가리키는 파일이 있으면 거부(지문에 몰래 드는 파일 없게) |
 | skill | 머리 `name` = 폴더 이름, `metadata.version` 정수, `compose` 틀이 나올 수 있는 모든 축 값에서 필수 skill 이 있음(축 값 목록은 `assign` 플러그인이 냄) |
 | 스키마 | JSON 으로 읽힘, 엔진 검사기가 아는 키워드만, 최상위 `type: object`·`additionalProperties: false` |
-| 칸 | `flow` 칸 이름 ∈ §E3.2, `loop` 의 칸 ∈ 모델 칸, `loop.*.tools` ⊆ `plugins.llm_tool`, solve 칸 역할 ∈ {`judge`, `solver`} |
+| 칸 | `flow` 칸 이름 ∈ §E3.2, `loop` 의 칸 ∈ 호출 칸 이름(`gen`·`judge`·`roundtrip`·`solve` 〔판 3〕), `loop.*.tools` ⊆ `plugins.llm_tool`, solve 칸 역할 ∈ {`judge`, `solver`} |
 | 파라미터 참조 | `{param: <이름>}` 의 이름이 `GenParamsBase` 또는 도구 파라미터에 있음 · 참조 자리와 파라미터 꼴의 짝이 §E4.5 변환표 안 〔GE27〕 · **파라미터가 있는 자리에 숫자·불리언을 직접 적으면 거부**(시험 `test_pack_no_param_values` — 판 1 `test_pack_no_config_keys` 가 키 이름만 비교하던 구멍을 막음) 〔GE10〕 |
 
 ### E4.3 나머지 묶음 파일의 꼴
@@ -516,6 +558,8 @@ record: record.yaml
   - 판 1 의 `config_key: fact_checks`(config 키 이름을 묶음에 적음)는 지웠다 — 묶음은 config 키를 모르고 **파라미터 이름**만 안다(config 키 → 파라미터는 레시피의 `params_from_config` 몫) 〔GE18〕.
   - 엔진 내장 C1 항목(`c1.refusal`·`c1.empty_form`·`c1.think_leak`·`c1.truncated`·`c1.form_parse`)은 언제나 켜짐이라 적지 않는다 〔GE1〕.
   - `step` 은 단계별 검사(§E3.1) — 단계가 하나인 묶음은 생략 가능.
+  - **판 3 — 구현이 더한 검사 항목 키**(`packflow.py:335~357`·`:512~`) 〔판 3〕: ⓐ `always: true` — 파라미터와 무관하게 언제나 탈락 검사(모드 결정이 이미 「언제나 탈락」인 검사 — 다르게쓰기 `rp.no_new_entities` 등, 문답은 전부). 그 밖은 `modes_from.fail` 이 가리키는 파라미터(이름 목록, `aliases` 풀이 뒤)에 든 것만 탈락, 나머지는 「기록만」(단위 장부 c1 표에 `skip`, 판정 요약에 알림). `modes_from` 이 없으면 전부 탈락. ⓑ `table_when_enabled: true` — 그 검사를 **켠 run 에서만** 돌리고 c1 표에 올림(끄면 돌리지도 않음 — 옛 c1 표 모양 그대로, 다르게쓰기 `rp.diversity`). ⓒ 목록 순서 = c1 표·탈락 이유가 쌓이는 순서(기준 장부와 같게 맞춤). ⓓ 묶음 검사 이름이 엔진 내장 항목과 같을 수 있다 — 문답 `c1.form_parse`(빈칸 표시·참거짓 진술 꼴)는 목록 맨 앞의 묶음 검사이고, 내장 항목(구조 출력 해석 실패)과 같은 이름으로 같은 칸에 적힌다(지금 검사 id 그대로 — GE1). ⓔ 내장 항목(`c1.form_parse`·`c1.refusal`·`c1.empty_form`·`c1.call_limit`·`c1.truncated`)이 하나라도 걸린 글에는 묶음 검사를 돌리지 않는다(생각 샘 `c1.think_leak` 만 예외 — 지금 두 도구와 같은 규칙).
+  - 검사 `args` 의 `{param: 이름}` 은 실행 때 파라미터 값으로 바뀐다(`_enabled_checks`). 이 자리의 이름 존재 검사는 지금 `load_pack` 이 하지 않는다(§E9.9 ④) 〔판 3〕.
 - **`record.yaml`**: `{kind: cpt_text | cpt_qa | sft_chat | rl_task | bench_item, plugin: <record 플러그인 이름>, fields: {...}, forms: {<꼴 id>: {...}}}` — 레코드 꼴의 정본은 types.toml 이고, 이 파일은 그 타입을 어느 플러그인이 짓는지와 칸·꼴 매핑만 적는다(타입 꼴을 복제하지 않음).
 - **`tools/<이름>.json`**: `{name, description, parameters}`. 이행 때는 지난 장부의 요청에 실린 정의를 그대로 뽑아 만든다(손으로 다시 쓰지 않음 — §E9.5).
 - **`schemas/<이름>.schema.json`**: 같은 이유로 이행 때 지난 장부의 요청(`tools[].function.parameters`·`response_format.json_schema.schema`)에서 뽑는다.
@@ -564,7 +608,7 @@ record: record.yaml
 
 엔진 코드를 고치지 않는 것이 목표다(이행 단계 5 의 수용 기준 — §E9.2). **이 목표가 성립하는 범위는 사람 결정 Q-E11 에 달린다** 〔GE11〕:
 - 판 2 에서 정의한 엔진 기능(단계별 검사·고쳐 쓰기 §E3.1, 단계별 호출 칸 이름, 용도 어휘 §E4.2, 거름 값 경로 §E4.5, 역할 표 §E3.6)으로 **생성 모델 하나 + 판정 모델 하나로 끝나는 생성기**는 예외 결정과 무관하게 범위 안 — CPT 다르게쓰기·CPT 문답·SFT 문답(질문 → 응답 → 판정, 풀이 없음). SFT 는 산출 타입(Q-E6)이 정해진 뒤.
-- **(가) 예외 채택**이면 풀이 모델 여럿이 필요한 RL·평가 생성기도 범위 안.
+- **(가) 예외 채택**이면 풀이 모델 여럿이 필요한 RL·평가 생성기도 범위 안. 〔판 3〕 **D2-0473 ① 로 (가) 채택** — RL·평가 생성기도 범위 안이다. 엔진 쪽은 가짜 RL 류·평가 류 묶음을 엔진 수정 없이 돌리는 시험으로 확인됨(커밋 `0f61be3`). 남은 조건: spine 여러 끝점 전달(Q-E8)·`units`/`span` 이 엔진 쪽 꼴로 오는 것(§E9.9 ⑥ ⑧).
 - **(나) 미채택**이면 RL·평가 생성기는 「엔진 변경 0」 주장에서 빠진다 — 모델별 run 과 합치는 뒤 단계가 따로 필요(엔진 밖).
 - 감사 지시는 (나) 를 「CPT 계열만」으로 낮추라고 했으나, SFT 는 풀이 칸이 없어 이 예외와 무관하므로 (나) 에서도 범위에 둔다(다르게 판단 — 근거: §E3.6 역할 표에서 SFT 는 generator·judge 둘만 씀).
 
@@ -589,53 +633,42 @@ record: record.yaml
 
 ### E5.1 (가) 코드 플러그인 — 종류별 프로토콜
 
+**판 3 — 구현 꼴**(`packflow.py:14~17` 모듈 설명이 정본 목록, 커밋 `0f61be3`) 〔판 3〕. **엔진 흐름이 부르는 플러그인은 모두 첫 인자가 `PluginCtx`** 다(`packflow.py:180` — 읽기 전용 자료: `params`·`shared`(도구가 준 실행 전체 자료 — 두 도구는 `RunEnv`)·`unit`·`axes`·`assignment`·`state: UnitState`·`enabled`(이 단계에서 탈락시키는 검사 이름 집합)). 판 2 의 종류별 서로 다른 인자 꼴은 버렸다.
+
 ```python
 # units — 입력 산출을 단위로. 생성 전 제외는 skip_reason 으로(생성 공통 §G3 의 skipped 이유 닫힌 목록)
-def units(inputs: InputView, p: GenParamsBase, ctx: PluginCtx) -> Iterable[Unit]
+#   〔판 3〕 흐름 밖 — 지금은 도구 cli 가 단위 목록을 지을 때 도구 고유 인자로 부른다(rephrase cli.py:208 `fn(p, rows, held)`, qagen qgtypes.plan_slots).
+#   단위 꼴은 `id`·`text` 만 있으면 됨(PackUnit: id, sha256, text, stratum, meta, skip_reason, assignment?, expected?, verify_args?)
+# span — 코드가 고정하는 값(정답 구간·오답·거짓 값·근거 구간) — 〔판 3〕 units 와 같이 흐름 밖(qagen 이 자리 계획 때 qakit 을 감싸 부름)
+
+def assign(ctx: PluginCtx) -> Mapping[str, str]                          # 배정 축 값 → compose·forms 의 {축}. 단위에 assignment 가 있으면 그 글이 배정 글
+def context(ctx: PluginCtx, cell: str, text: str | None) -> Mapping[str, str]   # 프롬프트 자리 값 — 칸(gen·judge·solve·probe)마다 불림, 여럿이면 합침
+def feedback(ctx: PluginCtx, report: C1Result | JudgeOutcome, x: GenAttempt | str) -> str | None
+    # c1: (ctx, C1Result, GenAttempt) · c2: (ctx, JudgeOutcome, 판정받은 글) — None·빈 글이면 그 고쳐 쓰기를 하지 않음
+def check(ctx: PluginCtx, draft: Draft, args: Mapping[str, Any]) -> CheckOne | Sequence[CheckOne]
+    # 〔판 3〕 **목록을 낼 수 있음** — 한 검사가 같은 글에서 지적을 여러 번(낸 순서대로 탈락 이유에 이어 붙음, packflow.py:560)
 @dataclass(frozen=True)
-class Unit: id: str; sha256: str; text: str; stratum: str; meta: Mapping[str, Any]; skip_reason: str | None = None
-
-# span — 코드가 고정하는 값(정답 구간·오답·거짓 값·근거 구간). 결과는 Unit 아래 자리(slot)로
-def span(unit: Unit, ctx: PluginCtx) -> list[Slot]
-
-# assign — 배정 축 값(문체·독자·꼴·층). 순서는 sha256("assign:…") 규칙(지금 그대로) — compose·forms 의 {축} 을 채움
-def assign(target: Unit | Slot, seed: int, p: GenParamsBase) -> Mapping[str, str]
-
-# context — 사용자 메시지 틀의 자리 값(보존 목록·앞뒤 조각·법령 정식 이름 등). 켠 검사·경계어처럼 파라미터를 읽으면 reads_params 에 적음
-def context(target: Unit | Slot, assignment: Mapping[str, str], ctx: PluginCtx) -> Mapping[str, str]
-
-# feedback — 고쳐 쓰기 요청에 넣을 피드백 글(요청 쪽) 〔GE6〕
-def feedback(draft: Draft, report: CheckReport | JudgeReport, target: Unit | Slot, assignment: Mapping[str, str]) -> str
-#   지금: rephrase explain_failures·feedback_of·c2_failed_items·c2_feedback_of · qagen feedback.py ㉠
-
-# check — 이름 하나 = 검사 하나. 모드는 파라미터가 정함(record 면 탈락시키지 않고 기록)
-def check(draft: Draft, target: Unit | Slot, assignment: Mapping[str, str], args: Mapping[str, Any]) -> CheckOne
+class CheckOne: check: str; passed: bool | None; detail: Any = ""; span: tuple[int, int] | None = None; note: str | None = None
+    # passed None = 재지 못함(skip) · note = 탈락시키지 않고 판정 요약에만 알리는 기록
+def select(ctx: PluginCtx, cands: Sequence[Cand]) -> Sequence[Scored | tuple]
 @dataclass(frozen=True)
-class CheckOne: check: str; passed: bool | None; detail: Mapping[str, Any]; span: tuple[int, int] | None = None   # None = 재지 못함(skip)
-
-# select — n 후보에서 하나(점수만 냄 — 순위 규칙은 엔진 §E3.1 ②)
-def select(cands: Sequence[Candidate], ctx: PluginCtx) -> Sequence[float]
-
-# verify — §E6 의 검증기를 등록표가 감싼 것
-def verify(answer: str, expected: Expected, args: Mapping[str, Any]) -> VerifyResult    # {match, score, detail}
-
-# filter — 풀이 결과 묶음으로 남길지
-def filter(results: Sequence[VerifyResult], args: Mapping[str, Any]) -> FilterResult    # {keep, pass_rate, reason}
-
-# breaker — 판정 감도용 망침(결정적 — rng 대신 열쇠 문자열)
-def breaker(cand: Candidate, target: Unit | Slot, key: str) -> Candidate | None
-
-# record — 채택 결과 → 산출 레코드
-def record(outcome: UnitOutcome, ctx: PluginCtx) -> list[Mapping[str, Any]]
-
-# llm_tool — (나) 모델이 부르는 함수. 정의 바이트는 묶음 tools/<name>.json. 결과가 대화에 들어가므로 요청 쪽
-@dataclass(frozen=True)
-class LlmTool: name: str; fn: Callable[[Mapping[str, Any], UnitCtx], Mapping[str, Any] | str]; max_uses: int | None
+class Scored: key: tuple[Any, ...]; info: Mapping[str, Any] = {}
+    # 〔판 3 — GE32〕 점수가 아니라 **정렬 열쇠 튜플**(작을수록 앞). 엔진 순위 = (C1 탈락 수 ↑, *key ↑, 후보 번호 ↑)(packflow.py:833).
+    # info 는 후보 장부(units 줄 nbest.candidates[])에 그대로 실림 — 다르게쓰기 rp.most_diverse = key (-다양성, 자카드)(소수 6자리, 자카드 None = 1.0)
+def verify(answer: str, expected: Any, args: Mapping[str, Any]) -> VerifyResult  # 검증기 표(§E6) — PluginCtx 없음(rl·eval 이 같은 함수를 씀)
+def filter(ctx: PluginCtx, results: Sequence[SolveResult], args: Mapping[str, Any]) -> FilterResult   # {keep, pass_rate, reason} → 거름이면 f.<reason>
+def breaker(ctx: PluginCtx, text: str, per_kind: Mapping[str, int]) -> tuple[str, str] | None
+    # (망침 갈래, 망친 글) | None(망칠 수 없음 — unbreakable 로 셈). per_kind = 지금까지 갈래별 수(갈래 고르게)
+def record(ctx: PluginCtx, outcome: UnitOutcome) -> list[Mapping[str, Any]]
+    # 〔판 3〕 skipped 를 뺀 **모든 단위**에서 불림 — outcome.extra(단위 장부 부가 칸)를 채우고 채택분만 레코드를 돌려줌
+def llm_tool(ctx: PluginCtx) -> ToolSpec | None
+    # 〔판 3〕 이 단위에 붙일 도구(ToolSpec{name, description, parameters, fn, self_check}) — **None 을 내면 이 단위에는 붙지 않음**
+    #   (예: 법령 층에서만 쓰는 law_full_name, 켰을 때만 쓰는 자기 점검 도구). 정의 바이트는 묶음 tools/<name>.json. 결과가 대화에 들어가므로 요청 쪽
 ```
 
 - 플러그인은 **결정적**이어야 한다(같은 입력 → 같은 출력, 시각·난수·파일·네트워크 없음). `PluginCtx` 는 이 단위가 볼 수 있는 읽기 전용 자료(같은 문서 조각 색인·법령 이름 표 등)만 준다.
 - **플러그인 지문 = import 닫힘** 〔GE5〕: 기술자 `{kind, name, version, closure_sha256}` 의 `closure_sha256` = 그 함수를 정의한 모듈에서 시작해 **같은 도구 패키지 안 상대 import 를 따라 닿는 모든 모듈**(도구 `src` 의 `.py` 와 `_vendor/` 사본 포함)의 `[상대 경로, sha256]` 목록(경로 순)의 sha256. 표준 라이브러리·외부 꾸러미는 세지 않는다(판은 `engine_versions` 가 기록). 계산은 정적(AST 의 `from . import …`·`from .x import …`) — 함수 안 늦은 import 도 센다. 그래서 `rp.most_diverse` 가 쓰는 `diversity.py`, `check_draft` 가 쓰는 `rpcheck`·`sentcheck`·`factcheck`, 문답 플러그인이 쓰는 `qakit` 이 바뀌면 지문이 바뀐다.
-- **`reads_params`**: 플러그인이 읽는 파라미터 이름 목록. 요청 쪽 플러그인이 읽는 파라미터는 그 파라미터의 열쇠 쪽 표지가 `check` 여도 `unit_key` 에 든다(예: 맥락 플러그인이 `fact_checks` 를 읽으면 `fact_checks` 가 요청 쪽이 됨). 시험 `test_plugin_reads_params`: 플러그인을 가짜 파라미터 객체로 부르고, 적지 않은 칸을 읽으면 실패.
+- **`reads_params`**: 플러그인이 읽는 파라미터 이름 목록. 요청 쪽 플러그인이 읽는 파라미터는 그 파라미터의 열쇠 쪽 표지가 `check` 여도 `unit_key` 에 든다(예: 맥락 플러그인이 `fact_checks` 를 읽으면 `fact_checks` 가 요청 쪽이 됨). 시험 `test_plugin_reads_params`: 플러그인을 가짜 파라미터 객체로 부르고, 적지 않은 칸을 읽으면 실패 — 〔판 3〕 **이 시험은 아직 없다**(§E9.9 ⑤; 지금은 `reads_params` 를 등록 때 손으로 적고, 열쇠 쪽 시험 `test_pack_plugins_keys.py` 가 칸을 바꿔 열쇠가 바뀌는지만 봄). 플러그인이 `PluginCtx.params` 로 모든 파라미터를 읽을 수 있게 되어(판 3 꼴) 이 시험의 필요가 커졌다.
 
 ### E5.2 등록 방식 — 명시 import + 이름 등록표
 
@@ -648,7 +681,7 @@ class LlmTool: name: str; fn: Callable[[Mapping[str, Any], UnitCtx], Mapping[str
 
 - 엔진 기본: 모든 모델 칸이 단일 호출. 칸에 도구를 붙이는 길은 `pack.yaml loop.<칸>` 하나.
 - **켜는 조건**(계약 판에 근거를 적어야 함):
-  1. 도구가 결정적·읽기 전용·단위 범위(같은 인수 두 번 → 같은 결과, 파일·네트워크 접근 없음 — 시험 `test_llm_tools_pure` 가 정적 검사 + 두 번 부르기로 확인).
+  1. 도구가 결정적·읽기 전용·단위 범위(같은 인수 두 번 → 같은 결과, 파일·네트워크 접근 없음 — 시험 `test_llm_tools_pure` 가 정적 검사 + 두 번 부르기로 확인 — 〔판 3〕 아직 없음, §E9.9 ⑤).
   2. 그 칸의 호출 상한 파라미터가 null 이 아님(null 이면 precheck 거부 — 지금 Q2-162 동작).
   3. **같은 일을 코드 칸(결정 검사 → 고쳐 쓰기, 맥락 미리 넣기, 인용 재대조)이 할 수 없음**을 보이거나, 짝 비교(같은 조각, 도구 켬/끔 — 유효 채택률·감사 결함률·채택 1건당 토큰)에서 켬이 낫다는 근거. 조사 F §0 ②③ 의 실측(자기 점검 뒤 다시 점검 없이 답함·판정 도구 대부분이 코드가 다시 하는 인용 확인)이 기본 끔의 근거.
 - 이행하는 두 묶음은 **지금 동작 그대로 켬**으로 옮긴다(② 단계 재생 동등성 — §E9). 끄는 것은 이행 단계 3 판정 비교에서 비열등이면 끔(**D2-0471 ①** — 판 1 의 열린 질문 Q-E1 은 닫힘) 〔GE14〕.
@@ -680,7 +713,7 @@ class LlmTool: name: str; fn: Callable[[Mapping[str, Any], UnitCtx], Mapping[str
   3. **사본 = 그 판의 기록**(실패): 사본 `VENDORED.json` 의 `(version, tree_digest)` 가 `RELEASES` 의 그 판 행과 같음. 뒤처진 사본도 대조 기준이 있고, 같은 `gc-N` 에 다른 바이트가 있을 수 없다 〔GE8〕. (판 1 의 「사본 판 = 정본 판일 때만 바이트 대조」는 뒤처진 사본을 대조하지 못했다.)
   4. 기록 덧붙이기(실패): `RELEASES` 의 판 이름이 `gc-<정수>` 이고 정수가 빈틈없이 오름 · 값이 sha256 꼴. 지난 행을 고친 것은 그 판을 가진 사본이 있으면 3 이 잡고, 없으면 CI 의 「이전 커밋 대비 지난 행 불변」 검사(선택)가 잡는다.
   5. 뒤처짐(보고만): 사본 판이 정본보다 낮은 도구 목록을 `devtools vendor status` 와 시험 로그에 보임 — 실패가 아니다. 도구가 엔진 새 판을 언제 받을지는 그 도구 회차가 정한다(§E1 ⑧).
-  6. 정적 검사(실패): 정본 안 절대 import `pmodel_gen`·`pmodel_core`·`pmodel_<도구>` 없음, `httpx` 는 `transport.HttpTransport`·`endpoint.read_facts` 안에서만.
+  6. 정적 검사(실패): 정본 안 절대 import `pmodel_gen`·`pmodel_core`·`pmodel_<도구>` 없음, `httpx` 는 `transport.HttpEngine`(판 3 이름 — 판 2 의 `HttpTransport`)·끝점 사실 읽기 안에서만.
   7. 생성 도구(폴더에 `pack/` 이 있는 도구)는 `_vendor/pmodel_gen/` 이 있어야 함.
 - **지금 사본 규칙과의 관계 — 「패키지 사본」 갈래** 〔GE9〕: 지금 규칙은 「사본은 **언제나** 원본과 같다」(spine.md §3 128~129행 ㉠ — manifest·keyindex, 시험 `test_contract_vendor.py`·`pmodel_testing.vendor` ㉠; architecture.md §2.3 규칙 10 「공용 코드는 각 도구의 바이트 같은 사본」 ㉠; rephrase.md RP-10·qagen.md QG-10 「공용 사본 바이트 같음」 ㉠; qagen `test_pure.py` `test_shared_modules_identical` ㉠ 63행). 엔진 사본은 「뒤처짐 허용」이라 이 규칙과 정면으로 다르다. 그래서 갈래를 둘로 나눈다:
   - **파일 사본**(지금 그대로): spine 의 `manifest.py`·`keyindex.py`, 다섯 도구의 `_frame.py`·`toolspec.py`, 단계 1 동안의 `gencore.py`·`factcheck.py` — 언제나 원본(또는 짝 사본)과 같음.
@@ -711,13 +744,15 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | 도구 derivation_key | 지금 `_frame.derivation_key`(manifest 규칙) 그대로, 인자만: `source_digest = tree_digest([src, pack])` — **지금은 `[src, skills]`** ㉠(rephrase `cli.py` 618행 `M.tree_digest([F.SRC_DIR, U.SKILLS_DIR], …)`; skill 이 `pack/skills/` 로 옮겨 오므로 `skills` 대신 `pack`) 〔GE13〕. `engine_versions` 에 `{gencore: <판>, gencore_tree: <사본 tree_digest>, pack: "<id>@<판>", verify: <판>?}` 를 더하고 `deepagents`·`langchain*`·`langgraph` 를 뺌 | 엔진 사본·묶음은 `src`·`pack` 안이므로 소스 지문이 이미 덮음. **`engine_versions` 는 derivation_key 입력이다** ㉠(`_vendor/manifest.py` 355행 payload `"engine_versions"`) — 판 1 의 「사람이 읽는 기록」은 틀림 〔GE13〕. 그래서 꾸러미 판(지금 `httpx` 등 `importlib.metadata` 값 ㉠)이 바뀌면 산출 정체가 바뀐다 — 잠금(§E9.8)이 이 값을 고정하는 이유 |
 | spine 실행 열쇠(run_key) | spine 이 `[source].include` 로 셈 — `["tools/<도구>/src", "tools/<도구>/pack"]` | 사본 동기화·묶음 수정이 그 도구만 낡게 함 |
 
-**파라미터 열쇠 쪽 표**(`GenParamsBase`·도구 파라미터 칸마다 표지 — 시험 `test_params_key_side_declared`·`test_request_params_move_key`) 〔GE4〕. 지금 열쇠의 칸 ㉠(rephrase `units.py` 781~835행, qagen `units.py` 1265~1300행)이 판 2 에서 어디로 가는지 하나도 빠짐없이:
+**분류 기준 한 줄**(GE38 — `keys.py:6~7` 정본) 〔판 3〕: 파라미터가 **요청 본문의 바이트를 직접 짓거나 바꾸면 요청 쪽**, 같은 요청을 **다시 보낼지·몇 번 보낼지·어느 결과를 고를지만** 바꾸면 **검사 쪽**, 요청도 결과도 바꾸지 않으면 **실행(run)**. 요청 쪽 플러그인이 읽는 파라미터(`reads_params`)는 표지가 검사여도 요청 쪽에 든다. 재요청으로 생긴 요청은 자기 바이트(피드백 글 → `feedback_sha256`, 후보 j 의 「#c{j}」 시드 → `call_key`)로 정체가 남으므로 「보낼지·몇 번」은 단위 열쇠에 넣지 않아도 정보가 사라지지 않는다.
+
+**파라미터 열쇠 쪽 표**(`GenParamsBase`·도구 파라미터 칸마다 표지 — 공통 칸 `keys.COMMON_KEY_SIDE`, 도구 고유 칸 `params.py KEY_SIDE`, 시험 `test_params_key_side_declared`·두 도구 `tests/test_pack_plugins_keys.py`) 〔GE4〕. 지금 열쇠의 칸 ㉠(rephrase `units.py` 781~835행, qagen `units.py` 1265~1300행)이 판 2 에서 어디로 가는지 하나도 빠짐없이:
 
 | 지금 열쇠 칸 ㉠ | 파라미터 | 판 2 열쇠 쪽 | 판 2 자리 | 이유 |
 |---|---|---|---|---|
 | `model{name, repo, revision, served_model}` | `model` | 요청 | `roles.generator` | 그대로 |
 | `judge_model`(있을 때) | `paired_models`·`paired_model_specs` | 요청 | `roles.judge` | 판정 요청 바이트 |
-| `harness{kind, version}` | `harness` | 요청 | `harness` + `loop.gen.on` 참조 | 그대로 |
+| `harness{kind, version}` | `harness` · `loop_runner`(판 3 새) | 요청 | `harness{kind, runner, version}`(단일 호출이면 `runner = single_call`) + `loop.gen.on` 참조 | 반복 구현마다 본문 짓는 법이 다를 수 있음 〔판 3〕 |
 | (지금 열쇠 밖 ㉠ — `harness` 칸에 없음) | `agent_max_model_calls`·`judge_max_model_calls` | **요청**(새로 넣음) | `params` | 마지막 차례 강제가 몇 번째 호출인지 바꿔 요청이 달라짐 — 지금 열쇠의 구멍을 판 2 에서 막음 |
 | `skills[]`·`judge_skills[]`·`prompt` | — | 요청 | `pack.request_digest` | 묶음 파일 |
 | `tools[]`·`judge_tools[]`(지금 `self_check_tool` 이 `check_question` 도구를 더함 ㉠) | `self_check_tool` | 요청 | `params` + `request_digest`(도구 정의) + `llm_tool` 닫힘 지문 | 도구 목록이 요청에 실림 |
@@ -726,8 +761,8 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | `judge_max_tokens`(값 줄 때) | `judge_max_tokens` | 요청 | `params` | 판정 요청 `max_tokens` |
 | `boundary_terms`(값 줄 때) | `boundary_terms` | 요청 | `params`(맥락 `reads_params`) | 보존 목록 글 |
 | `speech_level` | `speech_levels` | 요청 | `params`(맥락) | 프롬프트 어체 줄 |
-| `c2_retry`(켰을 때) | `c2_retry` | 요청 | `params` | 판정 탈락 뒤 요청 유무 |
-| `n_candidates`(>1) | `n_candidates` | 요청 | `params` | 후보 요청 수 |
+| `c2_retry`(켰을 때) | `c2_retry` | ~~요청~~ **검사** 〔판 3 — GE38〕 | `checker_version.params` | 판정 탈락 뒤 **다시 보낼지**만 바꿈 — 다시 보낸 요청은 `feedback_sha256` 으로 단위 열쇠가 갈림(`keys.py:53`) |
+| `n_candidates`(>1) | `n_candidates` | ~~요청~~ **검사** 〔판 3 — GE38〕 | `checker_version.params` | **몇 번 보낼지·고르기**만 바꿈 — 후보 0 은 옛 1 후보 호출과 같은 바이트, 후보 j ≥ 1 은 「#c{j}」 시드로 `call_key` 가 갈림(`keys.py:54`) |
 | `diversity{floor, jaccard_max, mode}`(켰을 때) | `diversity_floor`·`jaccard_max`·`diversity_mode` | **검사** | `checker_version.params` | 고르기·탈락만 바꾸고, 그 결과가 요청으로 가는 길은 `feedback_sha256`·후보 글(`call_key`)이 잡음(§E4.4). 지금 코드가 열쇠에 넣은 것은 보수적 선택 — 판 2 에서 정체 = (`unit_key`, `checker_version`) 이므로 정보가 사라지지 않음 |
 | `checks_rev`(rpcheck 판 ㉠) | `fact_checks` 와 검사 코드 | 요청(맥락이 읽는 부분) + 검사(나머지) | 맥락 플러그인 `reads_params = [fact_checks]` + 닫힘 지문 / `checker_version` | 지금 이 칸이 열쇠에 든 이유(「보존 목록을 바꾼다」 ㉠ 833행 주석)를 판 2 는 맥락 플러그인 지문으로 정확히 잡음 |
 | `input`·`assignment`·`attempt`·`feedback_sha256` | — | 요청 | 그대로 | 그대로 |
@@ -737,6 +772,8 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - 모든 파라미터는 지금처럼 `params_hash`·`resolved_config` 로 run·산출 정체에 든다. 열쇠 쪽 표지는 **단위 수준 두 열쇠(`unit_key`·`checker_version`) 가운데 어디에 드는지**만 정한다.
 - 시험: ⓐ 표지 없는 칸이 있으면 실패 ⓑ 요청 쪽 칸을 하나씩 바꾸면 `unit_key` 가 바뀜 ⓒ 검사 쪽 칸을 하나씩 바꾸면 `checker_version` 이 바뀌고 `unit_key` 는 그대로(그 칸을 읽는 요청 쪽 플러그인이 없을 때) ⓓ 실행 쪽 칸은 둘 다 그대로.
 - 레코드·단위 장부에 남는 정체(판 2 — 타입 사전 제안 §E11 ①): `gen.pack{id, version, request_digest}`·`gen.harness{kind, runner, version}`·`gen.gencore{version, tree}` — 지금 `gen.harness`·`gen.skills`·`gen.tools`·`gen.prompt` 는 판 2 에서도 그대로 남겨 옛 산출과 나란히 읽히게 함.
+- 〔판 3〕 구현된 `units.json` 머리 새 칸(㉠ `testing/replay_diff.py:47`): `pack{id, version, request_digest, check_digest}`·`plugins{request, check}`(기술자)·`gencore{version, tree_digest}`·`verifiers`(검증기 `이름-판`·소스 sha256 — 문답)·`replayed_from`(재생 run). 이 칸들은 타입 사전에 아직 없다(§E11 ② — 제안 유지).
+- 〔판 3〕 다르게쓰기 옛 열쇠의 「`c2_retry`·`diversity_mode` 가 열쇠를 바꾼다」 시험 둘은 「검사 쪽 — 열쇠 그대로·`checker_version` 이 갈림」으로 고쳐졌다(`docs/tools/rephrase.md` 단계 2 회차 메모).
 
 ### E7.4 엔진 판 올림
 
@@ -749,14 +786,21 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | 축 | 자리 · 지금 값 ㉠ | 무엇이 바뀌면 올리나 | 들어가는 곳 |
 |---|---|---|---|
 | 도구 판 `TOOL_VERSION` | 도구 `__init__.py` · 두 도구 `"0.1.0"` | 배포 꾸러미 판(지금 거의 고정) | derivation_key `tool_version` |
-| 계약 판 `CONTRACT_VERSION` | 도구 `__init__.py`·`tool.toml` · 두 도구 `1` | 입출력 타입·precheck/postcheck 항목·오류 이름·열쇠 식·`[source].include` 를 **바꾸거나 지울 때**(**추가만이면 판을 올리지 않는다** — 옛 run 의 동작·열쇠가 그대로이고 새 선택지만 느는 경우: 새 `engine` 값 `replay`·새 오류 이름·새 precheck/postcheck 항목) 〔GE36〕 | run_key·derivation_key·`units.json` |
-| 묶음 판 `pack.version` | `pack.yaml` · (지금 코드 상수 없음 — 장부·문서가 부르는 「생성 판」 이름 2.13·3.4 ㉡) | 요청 쪽 묶음 파일 | `unit_key.pack`·레코드 `gen.pack` |
-| 엔진 판 `GENCORE_VERSION` | `pmodel_gen/__init__.py` · 지금 `gencore.py` `"gc-2"` | 사본 대상 정본 파일 하나라도 | `RELEASES.json`·`unit_key.gencore`·`checker_version`·`engine_versions` |
-| 검증기 판 `VERIFY_VERSION` · 검증기 `<이름>-<판>` | `pmodel_verify` | 정본 파일 / 그 검증기 동작 | `checker_version`·레코드 `verifier_ref` |
+| 계약 판 `CONTRACT_VERSION` | 도구 `__init__.py`·`tool.toml` · 두 도구 `2`(판 3 시점 ㉠ — 단계 2 에서 1 → 2) | 입출력 타입·precheck/postcheck 항목·오류 이름·열쇠 식·`[source].include` 를 **바꾸거나 지울 때**(**추가만이면 판을 올리지 않는다** — 옛 run 의 동작·열쇠가 그대로이고 새 선택지만 느는 경우: 새 `engine` 값 `replay`·새 오류 이름·새 precheck/postcheck 항목) 〔GE36〕 | run_key·derivation_key·`units.json` |
+| 묶음 판 `pack.version` | `pack.yaml` · `cpt-rephrase` `"2.13"`·`cpt-qa` `"3.5"`(판 3 시점 ㉠ — 문답은 단계 2 보완에서 선언만 바꾸고 3.4 → 3.5) | 요청 쪽 묶음 파일 | `unit_key.pack`·레코드 `gen.pack` |
+| 엔진 판 `GENCORE_VERSION` | `pmodel_gen/__init__.py` · `"gc-5"`(판 3 시점 ㉠ — `RELEASES.json` 에 gc-3·gc-4·gc-5, 두 도구 사본 모두 gc-5) | 사본 대상 정본 파일 하나라도 | `RELEASES.json`·`unit_key.gencore`·`checker_version`·`engine_versions` |
+| 검증기 판 `VERIFY_VERSION` · 검증기 `<이름>-<판>` | `pmodel_verify` · `"vf-1"`, `qa-roundtrip-1`(판 3 시점 ㉠ — 사본은 qagen 만) | 정본 파일 / 그 검증기 동작 | `checker_version`·레코드 `verifier_ref` |
 | 플러그인 판(정수) | 등록 데코레이터 | 그 플러그인 동작 | 기술자(사람이 읽음 — 지문은 닫힘 sha) |
 | 검사 모듈 판 `fc-10`·`rc-1`·`sc-2` | `factcheck`·`rpcheck`·`sentcheck` 상수 | 그 모듈 규칙 | 지금 `checker_version`·`checks_rev` — 판 2 는 플러그인 닫힘 지문이 흡수하고 상수는 사람이 읽는 이름으로만 남음 |
 
 - 축끼리는 **독립**이다 — 한 축을 올린다고 다른 축을 올리지 않는다. 다만 단계 2 처럼 열쇠 식·precheck 가 바뀌는 회차는 계약 판을 함께 올린다(§E9.7). 묶음 판은 사람이 부르는 이름이고 열쇠의 정본은 지문이다.
+
+### E7.6 봉인된 단계의 도구는 뒤 단계에서 고치지 않는다(D2-0475) 〔판 3〕
+
+- **규칙 한 줄**: 봉인(승인으로 고정)된 단계의 도구 `tool.toml`·`src` 는 **뒤 단계의 사정으로 고치지 않는다** — 고치면 그 도구의 코드 판(run_key 의 소스 지문)이 바뀌어 봉인 산출이 「낡음」이 되고, 이는 「뒤 단계가 앞 단계를 낡게 하지 않는다」(§E1 ⑧ · 플랫폼 원칙)를 어긴다.
+- **계약 시험이 그 도구의 선언을 알아야 할 때**(예: 생성 엔진 회차가 넓힌 postcheck 이름 범위 검사 — GE29)는 도구 선언 대신 **계약 시험 쪽 표**로 맞춘다: `packages/pmodel-testing/src/pmodel_testing/toolspec.py:275` `SEALED_TOOL_CHECK_PREFIXES = {"pbench": ("suite",)}` — 봉인 단계 도구의 고유 postcheck 앞머리를 `tool.toml [tool] check_prefixes` 대신 여기서 선언한다(커밋 `1207ba6` — 단계 1 회차에 pbench `tool.toml` 에 넣었던 한 줄을 되돌림).
+- 사고 이력(D2-0475): pbench 고침(`7ff9fa6`)이 봉인 뒤 `tools/pbench/src` 를 바꿔 단계 3 겹침 산출이 낡음이 됐고, 다시 실행·새 판 승인으로 복구했다. 그래서 **단계 완료 판정에 「`pmodel status` 낡음 0」을 함께 확인**한다.
+- 생성 엔진에서의 뜻: 엔진 정본을 고쳐도 사본을 동기화한 도구만 열쇠가 바뀐다(§E7.1·§E7.4). 봉인 단계에 엔진 사본을 가진 도구가 생기면 그 도구의 사본은 동기화하지 않는다(뒤처짐은 보고만 — §E7.1 ⑤).
 
 ## E8. 생성기 다섯 — 카드
 
@@ -839,6 +883,18 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 
 ### E9.2 단계 표
 
+**진행 상태(판 3 — 2026-11-14 master `b15ea2a` ㉠)** 〔판 3〕:
+
+| 단계 | 상태 | 근거 |
+|---|---|---|
+| 0 기준 장부 | **완료** | D2-0471 ④ |
+| 1 엔진 뽑기(동작 보존) | **완료** — `packages/pmodel-gen` `gc-3`, deepagents 제거(`own` 반복), `replay` 엔진, 계약 시험 실패 8건 고침, 생성 환경 `envs/gen-engine`(13핀). 재생: 다르게쓰기 호출 열쇠 3,203/3,203·단위 370·레코드 127, 문답 2,214/2,214·959·330 차이 0(장부 ㉡) | 병합 `8a2abf9` · 장부 D2-0474 |
+| 2 묶음·플러그인 정리 | **완료** — 묶음 `pack-1`(두 `pack/`)·플러그인 등록·`factcheck` 엔진 정본·`pmodel-verify`(`vf-1`, `qa-roundtrip-1`)·열쇠 식 판 2·도구 계약 판 2(`contract_version = 2`, `[source].include = [src, pack]`)·엔진 `gc-4` | 병합 `895bf38` · 장부 기록은 조율자 몫(D2-0474 「남은 것」 뒤 행 없음 ㉠) |
+| 2 보완 | **완료** — 엔진 `gc-5` 공통 단위 흐름 `packflow`(모든 칸)·두 도구 흐름을 엔진으로 옮김(`units.py` 의 `process_unit`·`gen_attempt`·`judge_text`·`run_probes` 지움)·요청 쪽/검사 쪽 모듈 분리(GE47)·가짜 두 단계 묶음 엔진 시험(GE49)·RL 류(풀이 2모델 × k = 2 + verify + filter)·평가 류 가짜 묶음을 엔진 수정 없이 돌림. 재생 차이 0(허용 차이는 §E9.5 ⑪~⑬) | 병합 `b15ea2a`(`0f61be3`·`f23df26`·`f21f5de`) |
+| 2 남은 일 — **공통 명령 틀 이전** | **진행 중** — `cli.py`·`checks.py`·`params.py` 공통부 → 엔진 `gencli`(`ToolContext`·`GenParamsBase`·공통 precheck/postcheck 함수표 — `scope.py` 이름에 함수를 닮), rephrase `compare.py` → 엔진 `compare`(문답도 같은 명령). 끝나면 §E2.3 의 `gencli` 표와 §E9.9 ①⑥ 을 다시 맞춘다 | — |
+| 3 판정·생성 칸 꼴 비교 | **시작 전** — 아래 「단계 3 시작 조건」 | — |
+| 4·5·6 | 시작 전 | — |
+
 | 단계 | 할 일 | 원격 호출 | 확인 방법(통과 기준) |
 |---|---|---|---|
 | 0 | 기준 장부 — **끝남**(D2-0471 ④, §E9.1) | — | — |
@@ -853,6 +909,13 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - **결함률의 출처 = 개발 묶음**(D2-0468 ②: 문답 audit4~6·9·11·13, 다르게쓰기 audit7·8·10·12 — 고치는 데만 쓰는 지난 감사 표본)의 두 감사자 라벨. 라벨은 지금 `work/p3-baseline/audit*/labels_*_{A,B}.jsonl` ㉠ 에 있고 `work/` 는 git 제외 ㉠ 이라 **고정 자료가 아니다** → 단계 3 전에 개발 묶음(글·출처 조각·두 감사자 라벨·일치 여부)을 **산출물로 저장**한다(§E1 ⑨ — 조율자 일, §E10 Q-E13).
 - 방법: 개발 묶음의 생성 글을 **고정**한 채(생성 다시 안 함) 판정 갈래마다 다시 판정 → 갈래별 ⓐ 채택률(판정 통과 몫) ⓑ 판정 통과분 결함률(통과 ∧ 두 감사자 일치 결함 ÷ 통과) ⓒ 채택 1건당 토큰 ⓓ 망침 표본 감도. 갈래 차이는 같은 표본 짝 부트스트랩 구간(지금 `compare` 방식).
 - 생성 칸 꼴 비교(생성 단일 호출 + 고쳐 쓰기 대 지금)는 생성 글이 달라지므로 개발 묶음 라벨을 쓸 수 없다 — 채택률·토큰·망침 감도만 개발 묶음 **조각**으로 재고, 결함률은 단계 4 새 표본 감사가 잰다(새 표본은 한 번만 — D2-0468 ②).
+- **단계 3 시작 조건**(판 3 — 모두 충족해야 시작; 재감사 GE33·GE34·GE35·GE41 과 Q-E13) 〔판 3〕:
+  1. **개발 묶음을 고정 자료로 저장**(Q-E13 · §E1 ⑨): `work/p3-baseline/audit*/`(git 제외 ㉠)의 생성 글·출처 조각·두 감사자 라벨·일치 여부를 산출물로 저장하고 단계 3 은 그 산출물만 읽는다. **등록 타입이 없다** — `gen_audit` 은 types.toml 에 없음 ㉠(GE41) → 저장 회차가 타입을 등록(계약 회차)한 뒤 저장.
+  2. **개발 묶음 구성의 결함률 계산 근거 정리**(GE33): 감사 묶음마다 구성이 다르다(재감사 ㉡ — audit8 감사자 1 명·C1 탈락분 포함, audit6 라벨 열쇠 없음, audit10·12 통과분만, audit4·5 만 갈래가 섞임). 결함률 분모(판정 통과분)에 넣을 묶음·뺄 묶음, **재판정에서 새로 통과한 글 가운데 라벨이 없는 것**의 처리(빼고 셈·보수 쪽으로 결함 취급·소량 추가 라벨 가운데 하나)를 저장 회차가 문서로 고정한다 — 결함률 기준이 사람 값(D2-0471 ②)과 맞닿으므로 방식 선택이 사람 확인 대상이 되는지 조율자가 판단.
+  3. **판정만 다시 하는 실행 길**(GE34): 지금 엔진·도구에는 「생성 글을 고정한 채 판정 칸만 다시 돌리는」 명령·칸이 없다. 또 다르게쓰기 판정 방식 셋 가운데 「두 모델 동시」는 `ROLE_LIMITS.judge = 1`(§E3.6 — D2-0442·0453 규칙 ⓒ)과 부딪힌다. → 판정 재실행 명령(예: 입력 = 저장한 개발 묶음 + 판정 갈래 이름, 산출 = 갈래별 판정 장부)과 「두 모델 동시」 갈래를 판정 역할 상한 안에서 어떻게 셀지(판정 run 둘 + 합침, 또는 상한 예외 — 예외면 사람 결정)를 설계 회차가 정한다.
+  4. **생성 칸 꼴 비교의 결함률 자리**(GE35): 생성 글이 달라지는 비교는 개발 묶음 라벨을 쓸 수 없다(위 셋째 문단). 추천은 짝 라벨 소량(두 갈래 같은 조각 짝을 감사자가 라벨) — 표본 크기·감사 부담이 사람 값이라 researcher 제안 꼴로 올린다. 고르기 전에는 생성 칸 비교를 채택률·토큰·망침 감도만으로 「참고」로 보고하고 채택 결정은 단계 4 로 미룬다.
+  5. **채택 기준 값의 config 자리**(Q-E12): 비열등 폭(D2-0471 ②)·멈출 기준(D2-0468 ①)·정답 감사 상한과의 관계(D2-0473 ② — 둘 다 문)를 config 주석 제안 블록으로 먼저 둠(조율자).
+  6. 두 도구의 `pmodel status` 낡음 0·승인 대기 0(§E7.6·D2-0475). 판정 재실행 명령(③)을 공통 틀 위에 지으려면 공통 명령 틀 이전(위 표)이 먼저 끝나는 것이 순서상 맞다(권고 — 막음 조건은 아님).
 - 조건(D2-0471 ②): 고쳐 쓰기 횟수·후보 수를 양쪽 같게. 채택 = (채택률 차 ≥ −폭₁) ∧ (결함률 차 ≤ +폭₂) ∧ (비용 감소). 폭₁·폭₂ 는 config 값(D2-0471 ② 의 3%p·5%p ㉡ — 이 문서에 값을 복제하지 않고 키를 제안, Q-E12). 개발 묶음으로 고른 갈래가 과적합인지는 단계 4 새 표본으로 한 번 확인한다(D2-0468 ②).
 
 ### E9.3 단계 1 파일·함수 지도
@@ -862,7 +925,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | `gencore.canonical`·`sha_hex`·`norm_cmp` | `canon` | |
 | `gencore.GenError`·`TransportFailure`·`AuthFailure` | `errors` | |
 | `gencore.EndpointInfo`·`endpoint_from_env`·`ENDPOINT_ENV`·`PAIRED_ENDPOINT_ENV`·`RESERVED_REQUEST_FIELDS`·`extra_body_of`·`paired_choice` · 두 `cli._endpoint_probes` | `endpoint`(`roles_from_env`) | 단계 1 은 지금 env 둘만 읽음 |
-| `gencore.Engine`·`EngineResult`·`HttpEngine`·`FakeEngine`·`FakeKnobs` | `transport`(`HttpTransport`·`FakeTransport`) + 새 `ReplayTransport` | qagen `fakeqa.py` 는 도구에 남아 `fake_responder` 로 주입 |
+| `gencore.Engine`·`EngineResult`·`HttpEngine`·`FakeEngine`·`FakeKnobs` | `transport`(`HttpEngine`·`ReplayEngine` 새)·`fake`(`FakeEngine`·`FakeKnobs`) 〔판 3 — 구현 이름〕 | qagen `fakeqa.py` 는 도구에 남아 `QagenFakeEngine`(하위 클래스) |
 | `gencore.normalize_request`·`call_key`·`http_body` · `lc_to_openai`·`raw_to_ai` 의 메시지 규칙 | `request` | LangChain 메시지 객체를 거치지 않고 OpenAI 꼴 dict 로 바로 |
 | `gencore.CallCtx`·`CallResult`·`CallLedger`·`seed_for` | `ledger` | 기록 줄 꼴 그대로 |
 | `gencore.make_chat_model`·`ModelTrace`·`ensure_profile`·`_lc_tool`·`run_agent`·`DEFAULT_AGENT_TOOLS`·`PROFILE_KEY` | **없앰** → `cells/tool_loop.py`(`own`) | 「마지막 차례 최종 답 강제」·「허용 밖 도구 누수 차단」은 `own` 이 함. (판 1 의 `gencore.GenChatModel` 은 코드에 없는 이름 — `make_chat_model` 이 만드는 대화 모델 ㉠) 〔GE13〕 |
@@ -908,6 +971,9 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | ⑧ | `checker_version` 꼴(`ck-…`)·`units.json` 머리의 `pack`·`skills[]` 자리 | 2 | 식이 바뀜(§E7.3) |
 | ⑨ | **레코드 새 칸 `gen.pack`·`gen.gencore`** | 2 | 타입 사전 제안 §E11 ① |
 | ⑩ | **`contract_version` 1 → 2**(manifest·`units.json`) | 2 | §E9.7 |
+| ⑪ | **레코드 `gen.harness.runner`** · 단위 장부의 `harness.runner` 〔판 3〕 | 2 | 판 2 식 `harness{kind, runner, version}`(§E7.3) — 기준 장부에는 `runner` 칸이 없음(`replay_diff.py:40` — 단계 2 회차 요청) |
+| ⑫ | **`units.json` 머리 새 칸** `pack`·`plugins`·`gencore`·**`verifiers`**(검증기 `이름-판`·소스 sha256 — 문답) · `replayed_from` 〔판 3〕 | 2 | ⑧·④ 의 구현 이름(`replay_diff.py:47`) — `verifiers` 는 검증기 정본 이동(§E6)으로 생김 |
+| ⑬ | **measure `qagen.judge_probe` 의 칸 `caught_by_kind`**(망침 갈래별 잡은 수) 더해짐 · measure `<도구>.pack` 새로 〔판 3〕 | 2 보완 · 2 | 엔진 공용 망침 칸(`run_pack_probes` — `packflow.py:1019`)이 다르게쓰기와 같이 내는 값. **더해진 칸 이름만** 허용하고 나머지 칸 값은 같아야 함(`replay_diff.ALLOWED_MEASURE_ADDED`, `:59`) |
 
 **같아야 하는 것**(하나라도 다르면 실패, 첫 차이 차례를 `ChainDiff` 로 찾음): 모든 호출의 `call_key`, 사슬 차례 수, 단위 상태·**탈락 이유 이름**(검사 id 그대로 — 〔GE1〕), 산출 레코드의 글·필드(위 칸 제외), 손실 장부, 판정 결과·인용, 망침 표본 결과, **후보 여럿의 고른 후보 번호·후보별 호출 열쇠(배정 글 「#c{j}」 시드 규약 — §E3.1)** 〔GE7〕, measure 키 이름.
 
@@ -921,7 +987,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - 생각 칸(`reasoning_content`)을 다음 요청에 되돌려 보내지 않음(지금 장부 꼴 — 조사 P §0 ② ②).
 - 끝점 0번 검사 호출(칸 `probe`, `unit_id` null)이 `reuse` 에서 나오는지(§E2.5).
 
-**precheck `env.no_tracing`**: LangSmith 를 안 쓰게 되어 뜻이 없어지지만 단계 1 에서는 이름을 남기고 언제나 통과로 둔다(계약 판 2 에서 지움 — §E9.7).
+**precheck `env.no_tracing`**: LangSmith 를 안 쓰게 되어 뜻이 없어지지만 단계 1 에서는 이름을 남기고 언제나 통과로 두었다 — **계약 판 2(단계 2)에서 지웠다**(두 도구 `tool.toml [precheck] items` 에 없음 ㉠, 커밋 `b5952aa` 주석 정리) 〔판 3〕.
 
 ### E9.6 시험 597개를 옮기는 법
 
@@ -939,6 +1005,8 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - 시험 환경: 순수 시험은 메인 `.venv`(파이썬 3.14 — langchain 없음 ㉠)에서 돈다. 엔진 사본은 import 만으로 생성 전용 의존을 요구하지 않아야 함(`httpx` 늦은 import 규칙 — §E7.1 ⑥).
 
 ### E9.7 `tool.toml`·명령·measure·오류 이름 호환
+
+〔판 3〕 아래 표의 **단계 1·단계 2 열은 모두 반영됨**(두 도구 `tool.toml` ㉠ — `contract_version = 2`·`[source].include = [src, pack]`·`[engines.replay]`·`[tool] check_prefixes`·`generation_engine = true`·precheck `pack.valid`·`pack.version_bumped`·`pack.output_matches`·`plugins.registered`·`replay.reuse_present`, `env.no_tracing` 없음 · 오류 `pack_invalid`·`pack_version_not_bumped`·`plugin_unknown`·`replay_needs_reuse`·`replay_miss`·`role_model_not_allowed`, `purpose_not_open` 없음 · 파라미터 `loop_runner`). **아직인 칸**: 명령 `compare` 의 구현이 엔진 `gencli`·`compare` 로 가는 것(진행 중 — 지금 `compare.same_setup` 은 `checker_version` 을 대조하고 `pack.request_digest` 는 보지 않음 ㉠ `tools/rephrase/src/pmodel_rephrase/compare.py:34`), 명령 `sheet` 은 두 도구 모두 아직 없음(이 설계 전부터 — `tools/rephrase/tool.toml:18` 「sheet 는 다음 회차」, 그래서 시트 머리 `pack` 칸도 없음), 레코드 새 칸의 타입 사전 반영(§E11).
 
 | 무엇 | 단계 1 | 단계 2 |
 |---|---|---|
@@ -967,11 +1035,29 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
   4. 옛 환경·옛 잠금은 **단계 2 통과(사람 확인)까지** 둔다. 지우는 것은 그 뒤 조율자 결정.
   5. 새 환경에서 `import deepagents`·`import langchain` 이 실패함을 시험 하나로 확인(의존이 몰래 남지 않게).
 
+### E9.9 설계와 구현이 아직 다른 곳 — 구현이 고칠 것(판 3) 〔판 3〕
+
+이 판은 구현이 옳고 설계가 늦은 곳을 설계 쪽으로 고쳤다(§E13.5). 아래는 **설계 쪽 규칙이 맞고 구현이 아직 따라오지 않은 곳**이다 — 조율자가 구현자에게 통지한다. 재생 동등성(② 단계)에는 하나도 걸리지 않는다.
+
+| # | 무엇 | 지금 ㉠ | 고칠 방향 | 어느 회차 |
+|---|---|---|---|---|
+| ① | 공통 명령 틀 `gencli`·`compare`, 공통 오류 회복 문구 정본 `errors.ERRORS` | 없음 — 두 도구 `cli.py`·`checks.py`·`params.py`·`errors.py`(사본) 가 각자, `scope.py` 는 이름만 | §E2.3 `gencli` 표대로 — 공통 precheck/postcheck 를 이름 → 함수표로, `tool.toml [errors]` 와 엔진 정본이 같은지 시험이 대조 | 진행 중(공통 명령 틀 이전) |
+| ② | 모델 역할 상한 검사의 자리 | `units.runtime_of` 가 precheck **뒤**(generate 안 — `tools/rephrase/src/pmodel_rephrase/cli.py:693`)에 `check_role_limits` 를 부르고, 항목 이름 `endpoint.roles` 는 두 도구 `tool.toml [precheck] items` 에 없음 | precheck 항목 `endpoint.roles` 를 계약에 더하고(추가만 — 계약 판 유지, §E7.5) precheck 에서 같은 함수를 부름. `--precheck-only` 로 미리 잡히게 | 공통 명령 틀 이전과 함께 |
+| ③ | 풀이 칸의 도구 반복 | 선언 검사는 `loop.roundtrip`·`loop.solve` 를 받지만(`pack.LOOP_CELLS`) 풀이 칸은 언제나 단일 호출(`packflow.py` `_solve_one`) — 선언이 조용히 무시됨 | 둘 중 하나: 선언 검사가 `loop.roundtrip`·`loop.solve` 를 `pack_invalid` 로 거부(추천 — 지금 쓰는 묶음 없음), 또는 풀이 칸에 반복을 구현 | 다음 엔진 판 |
+| ④ | `checks.yaml args` 의 파라미터 참조 검사 | `load_pack` 은 `flow`·`loop` 의 참조만 이름 존재를 보고, 검사 인수 참조는 실행 때 `getattr`(`packflow.py:352~354`) — 오타면 `pack_invalid` 가 아니라 실행 중 예외 | `load_pack(param_names=…)` 가 `checks.yaml args` 의 참조도 같은 규칙(이름 존재·변환표 「아무 꼴」)으로 검사 | 다음 엔진 판 |
+| ⑤ | 설계가 이름 붙인 시험 둘 | `test_plugin_reads_params`(플러그인이 적지 않은 파라미터를 읽으면 실패)·`test_llm_tools_pure`(LLM 도구 결정성)이 저장소에 없음 ㉠ | 엔진 시험으로 더함. 판 3 꼴에서 플러그인이 `PluginCtx.params` 로 모든 칸을 읽을 수 있어 ⑤-1 은 열쇠 정확성의 유일한 기계 확인이 됨 | 공통 명령 틀 이전 또는 다음 엔진 판 |
+| ⑥ | `units`·`span` 플러그인 꼴 | 흐름 밖 — 도구 cli 가 도구 고유 인자로 부름(§E5.1) | 엔진이 단위 목록을 짓는 자리(`gencli` 의 입력 읽기 뒤)에서 `PluginCtx` 없는 정해진 꼴(입력 보기·파라미터)로 부르게 — 새 생성기가 엔진만으로 단위를 지을 수 있게(§E4.6 「엔진 변경 0」) | 공통 명령 틀 이전 |
+| ⑦ | 엔진 안 숨은 상한 기본값 | `packflow.DEFAULT_CALL_LIMIT = {gen: 3, judge: 4}`(`packflow.py:77`) — `call_limit` 참조가 비면 쓰임(시험 환경용이라 적혀 있음). 사람 값(Q2-162)의 두 번째 기본값이 엔진에 있는 꼴(GE10 의 금지와 같은 선) | 값이 비면 `pack_invalid`(또는 precheck 거부)로 하고, 시험은 시험 묶음에 값을 적음 | 다음 엔진 판 |
+| ⑧ | 여러 끝점 읽기 | `endpoint.roles_from_env`·`PMODEL_ENDPOINTS` 없음 — 도구가 `endpoint_from_env` 둘로 역할 장부를 지음 | Q-E8 (가) — spine 이 풀이 모델 목록을 넘길 때 | RL·평가 생성기 계약 회차(D2-0473 ①) |
+
 ## E10. 열린 질문(사람이나 다른 담당이 정할 것)
 
 번호는 이 문서 안 번호다. 사람 결정이 필요한 것은 `docs/decisions/open.md` Q2 등록 **제안**(번호는 조율자가 매김 — 지금 마지막 Q2-167 ㉡).
 
 **닫힘(D2-0471)** 〔GE14〕: Q-E1(LLM 도구·판정 반복 끔 시점 → D2-0471 ① 단계 3 비열등이면 끔) · Q-E2(기준 장부 → D2-0471 ④ 이미 있음) · Q-E9(새 표본 감사 자리 → D2-0471 ⑤ 판정 비교 뒤). 판 1 의 문안은 커밋 `df7a2fc` 에 남는다.
+
+**닫힘(D2-0473 — 사람 「추천대로 해」)** 〔판 3〕: **Q-E11** → (가) 풀이 칸만 한 run 여러 모델 허용(엔진 `ROLE_LIMITS.solver = None` 반영됨 — §E3.6) · **Q-E12 의 「이름 충돌 확인 ②」**(새 멈출 기준과 정답 감사 상한의 관계) → 둘 다 대량 생성의 문, config 키는 따로 두고 주석으로 관계를 적음. Q-E12 의 나머지(키를 config 에 두는 일)는 조율자 몫으로 열려 있다. 아래 Q-E11 블록은 결정 전 문안(이력).
+**구현으로 사실상 정해짐 — 장부 기록 필요(조율자)** 〔판 3〕: **Q-E5** → (가) 쪽(엔진 판과 함께) — 다만 자리는 `pmodel_gen/plugins/fact` 가 아니라 `pmodel_gen/factcheck.py`(단계 2, `docs/tools/rephrase.md` 회차 메모 「Q-E5 (가)」). 등록 이름은 지금 검사 id 그대로(GE1 지킴).
 
 ```
 ── Q-E11 (사람) 풀이 칸만 한 실행 안에서 여러 모델을 써도 될까 — 「한 생성 갈래는 한 모델」(D2-0442)의 예외 〔GE11〕 ──
@@ -1017,7 +1103,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
   추천     : 위 두 블록을 주석 제안 블록으로 먼저 두고(합침·status 무영향), 실키 전환은 단계 3 배선과 함께
 ```
 
-- **Q-E13 (조율자)** 개발 묶음(D2-0468 ② 지난 감사 표본)을 고정 자료로 저장: 지금 `work/p3-baseline/audit*/`(git 제외 ㉠)의 글·출처 조각·두 감사자 라벨·일치 여부를 산출물로 저장하고 단계 3 은 그 산출물만 읽음(§E1 ⑨). **추천**: 단계 3 전에 한 번 — 등록 길(기존 `gen_audit` 타입 재사용 여부)은 조율자가 정함.
+- **Q-E13 (조율자)** 개발 묶음(D2-0468 ② 지난 감사 표본)을 고정 자료로 저장: 지금 `work/p3-baseline/audit*/`(git 제외 ㉠)의 글·출처 조각·두 감사자 라벨·일치 여부를 산출물로 저장하고 단계 3 은 그 산출물만 읽음(§E1 ⑨). **추천**: 단계 3 전에 한 번 — 등록 길(기존 `gen_audit` 타입 재사용 여부)은 조율자가 정함. 〔판 3〕 아직 열림 — `gen_audit` 은 types.toml 에 없다 ㉠(GE41), 단계 3 시작 조건 ①② 의 자리(§E9.2).
 - **Q-E3 (rl·eval 계약 담당 + 조율자)** 타입 `verifier`(정의 묶음 P, 생산자 계획 derive)와 `packages/pmodel-verify` 의 관계. 후보: (가) `verifier` 산출 = 검증기 `이름-판`·sha256 목록과 설정을 담은 작은 묶음, rl 은 자기 사본 sha 와 대조 (나) 산출 없이 레코드의 `verifier_ref` 만 두고 rl 이 사본으로 (다) Gym 호환 서버 실행물을 산출로. **추천 (가)** — 「rl 보상 = eval 채점」을 산출 계보로 확인할 수 있고, 코드는 사본 규칙 하나로 실림. 생산자(derive 또는 생성 도구)는 rl 계약이 정함.
 - **Q-E4 (rl 담당)** config `rl.rlvr_rewards` 이름(`set_f1`·`exact_match` ㉡)과 등록 이름(`set-f1-1`·`exact-1`)의 대응. 후보: (가) `pmodel-verify` 별칭표(설정 안 고침) (나) config 를 등록 이름으로 바꿈. **추천 (가)** — 사람 설정을 건드리지 않고, 판 붙은 이름은 레코드에만.
 - **Q-E5 (조율자)** 공용 사실 검사 `factcheck` 의 정본 자리. 후보: (가) `pmodel_gen/plugins/fact`(엔진 판과 함께) (나) 별도 `packages/pmodel-factcheck`(자기 판, 사본 하나 더). **추천 (가)** — 규칙 정리 회차마다 엔진 판이 오르는 비용은 동기화 명령 하나이고, 사본 묶음이 하나 줄어듦. 어느 쪽이든 등록 이름은 지금 검사 id 그대로(§E2.2 〔GE1〕).
@@ -1041,12 +1127,14 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 10. 사본 규칙(머리 두 줄 + `VENDORED.json` + `RELEASES.json`)·「정본 = 기록」「사본 = 그 판 기록」 시험·사본 두 갈래·동기화 명령·`checker_version` 식·파라미터 열쇠 쪽 표·derivation_key 인자 변경(§E7) 〔판 2〕.
 11. 재현성 세 단계의 용어(§E1.1 — 사람 확인 2026-11-14)·생성 산출 고정 원칙(§E1 ⑨).
 12. 이행 단계·단계 3 측정·차이 목록·시험 이전 절차·환경 잠금 절차·계약 판 2 내용(§E9) 〔판 2〕.
+13. 〔판 3 — 구현 회차가 정하고 이 판이 정본으로 옮김〕 플러그인 꼴 = `PluginCtx` 첫 인자·검사 목록 결과·`Scored` 정렬 열쇠·`llm_tool` None = 붙이지 않음·`record` 는 skipped 밖 모든 단위(§E5.1) · 묶음 새 선언 키(`flow.solve.prompt/cell/c2_key/answer_field`·`flow.verify.reason`·`flow.judge.record_fields`·`flow.rewrite.c1_feedback/c2_feedback`·`text_field` 추정·`checks.yaml always/table_when_enabled`·`flow.solve.k` 참조 자리)(§E4.2·§E4.3) · 열쇠 쪽 분류 기준 한 줄(GE38 — `c2_retry`·`n_candidates`·`diversity_*` 검사 쪽)(§E7.3) · 판정·풀이 칸 전송 결함 → 단위 `c2.judge_incomplete`(§E3.1) · `ToolLoopRunner`·`Transport` 추상·`LOOP_RUNNERS` 닫힌 목록(§E3.4·§E2.3) · 봉인 단계 도구 불변의 엔진 쪽 뜻(§E7.6 — 규칙 자체는 D2-0475).
 
-**타입 사전 제안(이 회차에 쓰지 않음 — 계약 판 2·각 생성기 계약 회차가 반영)**:
-1. `synthetic_jsonl`·`synthetic_text_jsonl` 레코드 `meta.gen` 에 `pack{id, version, request_digest}`·`gencore{version, tree}` 더함 — record 문자열은 시험 오라클이 파싱하므로 계약 판 올림과 함께.
-2. `generation_units` 의 `units.json` 머리에 `pack{id, version, request_digest, check_digest}`·`replayed_from?` 더함.
-3. `generation_units` 의 `stage` 닫힌 목록에 `filter` 더함, `check_failed` 에 선택 칸 `step`(새 생성기부터).
+**타입 사전 제안(이 회차에 쓰지 않음 — 계약 판 2·각 생성기 계약 회차가 반영)** — 〔판 3 상태〕 **넷 모두 아직 types.toml 에 반영되지 않음 → 제안 유지**(㉠ `packages/pmodel-core/src/pmodel_core/spec/types.toml` 309행 `synthetic_text_jsonl` record·333~335행 `generation_units` record·`units.json` 주석에 `pack`·`gencore`·`runner`·`filter` 없음, 이 파일의 마지막 변경은 `bb53038`). 지금 산출은 이 칸들을 이미 내고 있고 postcheck `gen.fields` 가 허용한다(`docs/tools/rephrase.md` 단계 2 회차 메모) — record 문자열과 산출이 어긋난 채이므로 다음 계약 회차의 첫 일로 올린다:
+1. `synthetic_jsonl`·`synthetic_text_jsonl` 레코드 `meta.gen` 에 `pack{id, version, request_digest}`·`gencore{version, tree}`·**`harness.runner`**(〔판 3〕 — `harness{kind, runner, version}`) 더함 — record 문자열은 시험 오라클이 파싱하므로 계약 판 올림과 함께.
+2. `generation_units` 의 `units.json` 머리에 `pack{id, version, request_digest, check_digest}`·**`plugins{request, check}`·`gencore{version, tree_digest}`·`verifiers[]`**(〔판 3〕 — 구현이 이미 씀, §E9.5 ⑫)·`replayed_from?` 더함.
+3. `generation_units` 의 `stage` 닫힌 목록에 `filter` 더함, `check_failed` 에 선택 칸 `step`(새 생성기부터 — 엔진은 이미 냄: `flow.py` 의 `stage: filter`·`packflow.run_pack_unit` 의 `extra.step`). 단위 줄 `solve[{model, k, answer, match, score, call_keys}]`·`filter{pass_rate, reason}` 부가 칸도 함께(〔판 3〕 — 새 생성기용).
 4. `rl_tasks` 채움·SFT 생성 타입·`verifier` 묶음 꼴 — Q-E3·Q-E6 뒤.
+5. 〔판 3〕 개발 묶음 저장 타입(`gen_audit` 또는 새 타입 — GE41·Q-E13) — 단계 3 시작 조건(§E9.2).
 
 **영향받는 도구(이행 회차가 구현자에게 통지)**: `rephrase`·`qagen`(단계 1·2 전부 — `replay` 엔진, 열쇠 식, 사본) · `packages/pmodel-testing`(사본 검사 넓힘 — `RELEASES` 대조) · `packages/pmodel-core` spine(Q-E8 이 (가)로 정해지면 `PMODEL_ENDPOINTS` — Q-E11 뒤) · 생성 환경 잠금 `containers/gen-agent/`(§E9.8) · `derive`(qakit 사본이 생기면 `pmodel-verify` 사본도 함께 — 지금은 qakit 사본 없음 ㉠) · (앞으로) `rl`·`eval`(검증기 사본).
 
@@ -1121,3 +1209,27 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | GE36 | 계약 판 규칙 — 추가만이면 유지, 바꾸거나 지우면 올림 | §E7.5·§E9.7 |
 | GE37 | env 로 엔진 덮어쓰기를 없앰 — 시험은 파라미터 | §E2.5·§E9.7 |
 | GE39 | 짝 산출 기준·재생 산출은 승인하지 않고 대조 뒤 은퇴 | §E2.5·§E9.2 |
+
+### E13.5 판 3 — 단계 1·2·2 보완 구현에 맞춘 곳(2026-11-14) 〔판 3〕
+
+| 무엇 | 근거 | 절 |
+|---|---|---|
+| 판 표시·근거 결정(D2-0473·0474·0475) | 장부 | 머리 |
+| 모듈 구성(`keys`·`packflow`·`fake`·`scope`·`factcheck` 엔진 정본, 아직 없는 `gencli`·`compare`·`errors.ERRORS`·`roles_from_env`) | `packages/pmodel-gen/src/pmodel_gen/` ㉠ | §E0·§E2.2·§E2.3 |
+| 구현 이름: `GenError(error, message, item)`·`Transport`(`chat`·`get_json`·`models_fingerprint`·`close`·`replay_only`)·`HttpEngine`/`FakeEngine`/`ReplayEngine`·`LoopSpec`/`AgentRun`/`ToolLoopRunner.run(spec, ledger, ctx)`·`LOOP_RUNNERS` | `errors.py`·`transport.py`·`fake.py`·`cells/tool_loop.py` | §E2.3·§E2.4·§E2.5·§E3.4·§E7.1·§E9.3 |
+| `ROLE_LIMITS.solver = None`·`CELL_ROLE`·`check_role_limits`, Q-E11 닫힘 | `endpoint.py:146·157` · D2-0473 ① | §E2.3·§E3.6·§E10 |
+| 칸 실행 꼴(`PackRuntime`·`PluginCtx`·`validate_runtime`), 칸 표의 풀이·검증·판정·레코드 행 | `packflow.py` | §E3.2·§E3.3 |
+| 판정·풀이 칸 전송 결함 → `c2.judge_incomplete`(run 계속, 연속 실패 상한 유지) | `packflow.py:643·759`·`ledger.py:137` · 커밋 `0f61be3` | §E3.1 · 생성 공통 §G3 대체 표시 |
+| `loop` 열쇠 = 호출 칸 이름, 없는 `on` = 켬, 엔진 안 시험용 상한 기본값 | `pack.py` `LOOP_CELLS`·`packflow.py:77` | §E3.4·§E4.2 |
+| 묶음 새 선언 키 표·`engine.min`·`flow.solve.k` 참조 자리·축 값 = skill 이름 | 두 `pack.yaml`·`pack.py:218·270·303`·`packflow.py` | §E4.2 |
+| `checks.yaml` `always`·`table_when_enabled`·순서·같은 이름 `c1.form_parse`·내장 항목 걸린 글 건너뜀 | 두 `checks.yaml`·`packflow.py:335~357` | §E4.3 |
+| 플러그인 프로토콜(`PluginCtx` 첫 인자·검사 목록·`Scored`·`llm_tool` None·`record` 모든 단위·`units`/`span` 흐름 밖) | `packflow.py:14~17` · 커밋 `0f61be3` | §E5.1 |
+| 열쇠 쪽 분류 기준 한 줄(GE38)·`c2_retry`/`n_candidates` 검사 쪽·`harness.runner`·`units.json` 새 칸 | `keys.py:6·53·54`·`replay_diff.py:47` | §E7.3 |
+| 봉인 단계 도구 불변(D2-0475)·`SEALED_TOOL_CHECK_PREFIXES` | `pmodel_testing/toolspec.py:275` · 커밋 `1207ba6` | §E7.6 |
+| 진행 상태 표·단계 3 시작 조건(GE33·34·35·41·Q-E13·Q-E12) | 병합 `8a2abf9`·`895bf38`·`b15ea2a` · 재감사 | §E9.2 |
+| 허용 차이 ⑪ `gen.harness.runner` ⑫ `units.json` `verifiers` 등 ⑬ `qagen.judge_probe.caught_by_kind`·`<도구>.pack` · `env.no_tracing` 지움 | `testing/replay_diff.py:40·47·59` · 커밋 `b5952aa` | §E9.5 · 생성 공통 §G4.3 |
+| 계약 판 2 반영 상태·아직인 칸(`compare` 이전·`sheet` 없음) | 두 `tool.toml` | §E9.7 |
+| 설계와 구현이 아직 다른 곳 ①~⑧ | — | §E9.9(새) |
+| Q-E5 구현 자리·Q-E12 ② 닫힘·Q-E13 열림 | D2-0473 ② · `docs/tools/rephrase.md` 회차 메모 | §E10 |
+| 타입 사전 제안 넷 미반영 확인·제안 보강(`harness.runner`·`plugins`·`verifiers`·`solve`/`filter` 부가 칸·개발 묶음 타입) | `types.toml` 309·333~335행 ㉠ | §E11 |
+| 설계 시험 둘(`test_plugin_reads_params`·`test_llm_tools_pure`) 없음 표시 | grep ㉠ | §E5.1·§E5.3·§E9.9 |

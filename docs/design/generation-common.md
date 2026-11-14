@@ -177,7 +177,7 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
                                    판정 fail · 인용 불일치 · 판정 미완(호출 상한) → check_failed{stage: c2, reasons} ── 끝(2차 탈락은 재시도 없음 — 판 2.9 선택 `c2_retry` 만 예외, 문서 끝의 「판 2.9」 문단)
 ```
 
-> **일부 대체됨(2026-11-14, D2-0470·D2-0453)**: 그림의 「생성 칸(에이전트 §G6.1…)」·「같은 모델의 판정 에이전트」는 옛 표현입니다 — 칸 실행은 엔진 단일 호출이 기본이고 도구를 붙이는 길은 묶음 `loop`(반복 구현 `own`), 판정 칸 모델은 교차 판정 짝입니다([`generation-engine.md`](generation-engine.md) §E3.1·§E3.4·§E3.6). 후보 여럿(판 2.11 `n_candidates`)은 첫 바퀴에서 C1 을 모두 돌려 하나를 고른 뒤 그 하나만 재시도·판정으로 갑니다(같은 문서 §E3.1). 상태·이유·재시도 횟수의 뜻은 이 절 그대로입니다.
+> **일부 대체됨(2026-11-14, D2-0470·D2-0453)**: 그림의 「생성 칸(에이전트 §G6.1…)」·「같은 모델의 판정 에이전트」는 옛 표현입니다 — 칸 실행은 엔진 단일 호출이 기본이고 도구를 붙이는 길은 묶음 `loop`(반복 구현 `own`), 판정 칸 모델은 교차 판정 짝입니다([`generation-engine.md`](generation-engine.md) §E3.1·§E3.4·§E3.6). 후보 여럿(판 2.11 `n_candidates`)은 첫 바퀴에서 C1 을 모두 돌려 하나를 고른 뒤 그 하나만 재시도·판정으로 갑니다(같은 문서 §E3.1). 상태·이유·재시도 횟수의 뜻은 이 절 그대로입니다. **판 3 동작 변화(2026-11-14, 엔진 gc-5 — 커밋 `0f61be3`)**: 판정 칸(교차 판정 짝)과 풀이 칸(qagen 왕복)의 전송 결함(재요청 소진·4xx)은 이제 단위 `check_failed{stage: c2, reasons: [c2.judge_incomplete]}` 로 내려가고 run 을 세우지 않습니다(옛 다르게쓰기는 이 예외가 run 전체로 올라갔음 — 「데이터 실패는 파이프라인을 세우지 않는다」). 생성 칸의 전송 결함은 그대로 `gen_failed{transport | http_4xx}`, 401/403·연속 전송 실패 상한(`endpoint_unavailable`)은 그대로 run 을 멈춥니다(같은 문서 §E3.1).
 
 - **재시도 1회의 뜻**(D2-0441 ④): 바깥 재시도는 C1 탈락분에 **한 번**(attempt 1)뿐. 거절·빈 양식·길이 잘림(`finish_reason = length`)·꼴 해석 실패·생각 샘도 C1 탈락이라 같은 한 번을 받음(판 1 의 `max_attempts`·「결함은 다음 시드로」 규칙을 이 한 줄로 대체). **생성 칸 안의 자기 점검**(에이전트가 검사기 도구를 부르는 것, §G6.1)은 재시도로 세지 않고 생성 칸의 모델 호출 상한으로만 묶음 — 둘의 관계와 상한 값은 사람 결정 대기 **Q2-162**(하네스 조사 [2]: (가) 루프 안 검사기 없음 (나) 루프 안 점검이 곧 재시도 — 바깥 재시도 없음 (다) 루프 안 점검 + 바깥 1회). 판 2 기본 꼴은 (다)(D2-0441 ④ 글자 그대로 + 조율자 지시 「상한 3」) — Q2-162 이 (가)·(나)를 고르면 설정 둘(`self_check_tool`, 바깥 재시도 유무 상수)만 바뀜.
 - **결함과 정책 폐기를 다른 통으로**(판 1 원칙 유지): `gen_failed`(전송 결함)는 단위 상태로 남기고 run 은 실패하지 않음 — 이어 하기는 `<도구>_retry` 단계(입력 `reuse`)가 그 단위만 다시 보냄. `check_failed` 는 어떤 단계로도 다시 보내지 않음.
@@ -214,7 +214,7 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 - 도구(§G6.1)가 결정적이므로 **캐시가 모든 차례를 덮으면 같은 궤적·같은 산출**(수용 시험 GN-04 — 판 1 의 「reuse 가 덮으면 같은 content_id」를 호출 단위로 확장).
 - 작업 영역(`work/`)에 숨은 캐시를 두지 않음(판 1 원칙 — 재사용은 계보에 남는 명시 입력 `reuse` 로만).
 
-**호출 기록 줄**(단위 장부 `calls/shard_*.jsonl.zst`, 한 줄 = 호출 한 번): `{call_key, unit_key, unit_id, attempt, cell, turn, request{model, messages, tools?, response_format?, sampling, seed, extra_body}, response{raw}, http{status, tries, latency_ms[]}, t_start, cached}`. **인증 값·끝점 주소는 적지 않음**(postcheck `gen.no_secrets` — 산출 전체에서 인증 머리 꼴·키 환경 변수 값의 앞 6자 해시 대조, 주소 문자열 없음). LangSmith 추적은 끔: 도구가 시작할 때 `LANGSMITH_TRACING`·`LANGCHAIN_TRACING_V2`·`LANGSMITH_API_KEY` 를 env 에서 지우고 precheck `env.no_tracing` 이 확인(하네스 조사 §1 ⑧).
+**호출 기록 줄**(단위 장부 `calls/shard_*.jsonl.zst`, 한 줄 = 호출 한 번): `{call_key, unit_key, unit_id, attempt, cell, turn, request{model, messages, tools?, response_format?, sampling, seed, extra_body}, response{raw}, http{status, tries, latency_ms[]}, t_start, cached}`. **인증 값·끝점 주소는 적지 않음**(postcheck `gen.no_secrets` — 산출 전체에서 인증 머리 꼴·키 환경 변수 값의 앞 6자 해시 대조, 주소 문자열 없음). LangSmith 추적은 끔: 도구가 시작할 때 `LANGSMITH_TRACING`·`LANGCHAIN_TRACING_V2`·`LANGSMITH_API_KEY` 를 env 에서 지우고 precheck `env.no_tracing` 이 확인(하네스 조사 §1 ⑧). ~~precheck `env.no_tracing`~~ **— 계약 판 2(2026-11-14, 생성 엔진 단계 2)에서 지움**: LangChain·LangSmith 가 생성 환경에서 빠져 추적 송신 경로 자체가 없습니다([`generation-engine.md`](generation-engine.md) §E9.7).
 
 ### G4.4 재개 · 재사용
 
