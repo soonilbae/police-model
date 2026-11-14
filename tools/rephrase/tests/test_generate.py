@@ -75,7 +75,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
         and g["harness"]["kind"] == "agent"
     )
     assert (
-        g["harness"]["version"] == "deepagents-0.7.32"
+        g["harness"]["version"] == "own-1"
         and g["unit_key"].startswith("sha256:")
         and g["prompt"]["id"] == "rp-6"
     )
@@ -339,15 +339,19 @@ def test_cleanup_negative_control_strip_everything_is_caught_by_numbers(tmp_path
         t, rem = real(text, source)
         return "\n".join(ln for ln in t.split("\n") if not ln.lstrip().startswith("※")), rem
 
-    monkeypatch.setattr(G, "clean_generated", naive)
+    monkeypatch.setattr(G, "clean_generated", naive)  # 도구 쪽(postcheck 다시 돌림)
     from pmodel_rephrase import cli
+    from pmodel_rephrase._vendor.pmodel_gen import flow as engine_flow
+
+    monkeypatch.setattr(
+        engine_flow, "clean_generated", naive
+    )  # 엔진 쪽(상태 기계의 정리 — 엔진은 껍데기가 아니라 자기 모듈 이름을 부른다)
 
     out = tmp_path / "output"
     c = T.make_chunks(out, "pilot-chunks", rows)
     r, b = T.make_registry(out), T.make_blocklist(out)
     pf = tmp_path / "p.json"
     pf.write_text(json.dumps({"params": T.params(c, r, b), "outputs": OUTPUTS}), encoding="utf-8")
-    monkeypatch.setenv("PMODEL_REPHRASE_ENGINE", "fake")
     assert (
         cli.main(
             ["generate", "--params", str(pf), "--out", str(out), "--run-dir", str(tmp_path / "run")]
@@ -634,7 +638,6 @@ def test_endpoint_prechecks_without_network(tmp_path, monkeypatch):
     out = tmp_path / "output"
     c, r, b = T.standard_inputs(out, 1)
     p = T.params(c, r, b, engine="openai_http")
-    monkeypatch.delenv("PMODEL_REPHRASE_ENGINE", raising=False)
     monkeypatch.delenv("PMODEL_ENDPOINT", raising=False)
     assert [x.error for x in CK.precheck("generate", p, out)] == ["endpoint_not_declared"], (
         "끝점 표가 없을 때의 오류"
@@ -709,7 +712,6 @@ def test_pieces_postcheck_rechecks_deterministic_checks_from_scratch(tmp_path, m
     r, b = T.make_registry(out), T.make_blocklist(out)
     pf = tmp_path / "p.json"
     pf.write_text(json.dumps({"params": T.params(c, r, b), "outputs": OUTPUTS}), encoding="utf-8")
-    monkeypatch.setenv("PMODEL_REPHRASE_ENGINE", "fake")
     monkeypatch.setenv("PMODEL_FAKE_KNOBS", json.dumps({"gen": "drop_number", "judge": "pass"}))
     monkeypatch.setattr(
         FC, "check_numbers", lambda s, o, **kw: FC.CheckResult("rp.numbers", "pass")

@@ -160,7 +160,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
             and g["use"] == "pilot_only"
             and g["generator"]["name"] == "fake-a"
         )
-        assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "deepagents-0.7.32"
+        assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "own-1"
         assert g["prompt"]["id"] == "qg-7" and g["unit_key"].startswith("sha256:")
         assert [s["name"] for s in g["skills"]][0] == "qg-base" and all(
             s["version"] == SKILL_VERSIONS.get(s["name"], 1) for s in g["skills"]
@@ -612,7 +612,13 @@ def test_judge_quote_recheck_catches_forged_quote_and_off_switch_negative_contro
         G.check_judge(forged, "원문 글입니다 여러 문장", G.QJ_REASONS_V1).outcome
         == "c2.quote_missing"
     )
-    monkeypatch.setattr(G, "verify_quote", lambda q, s: {"found": True, "start": 0, "end": 1})
+    from pmodel_qagen._vendor.pmodel_gen import quotes as engine_quotes
+    from pmodel_qagen._vendor.pmodel_gen.cells import judge as engine_judge
+
+    # 인용 재대조 함수는 엔진 모듈 안에서 서로를 부른다(판정 칸 judge·인용 모듈 quotes) — 껍데기(G)가 아니라 엔진 쪽 이름을 바꿔야 재대조가 꺼짐
+    off = lambda q, s: {"found": True, "start": 0, "end": 1}  # noqa: E731
+    for mod in (engine_quotes, engine_judge):
+        monkeypatch.setattr(mod, "verify_quote", off)
     assert G.check_judge(forged, "원문 글입니다 여러 문장", G.QJ_REASONS_V1).outcome == "pass", (
         "재대조를 끈 대역"
     )

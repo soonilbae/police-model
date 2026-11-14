@@ -372,7 +372,6 @@ def test_precheck_checks_the_paired_endpoint_like_the_main_one(tmp_path, monkeyp
     out = tmp_path / "output"
     c, r, b = T.standard_inputs(out, 1)
     p = T.params(c, r, b, engine="openai_http", **PAIR)
-    monkeypatch.delenv("PMODEL_REPHRASE_ENGINE", raising=False)
     main = {
         "url": "http://main.invalid:8000/v1",
         "key_env": "PMODEL_KEY_M",

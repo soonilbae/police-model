@@ -2,7 +2,7 @@
 # ruff: noqa: PLC0415 — 시험은 몽키패치·환경 변수 설정 뒤에 모듈을 불러야 하는 곳에서 지역 import 를 씀
 """gencore 엔진·호출 장부·하네스 시험 — envs/gen-agent. HTTP 는 httpx.MockTransport(네트워크 없음), 모델은 FakeEngine.
 
-GN-01(열쇠에 검사기 판이 안 듦) · GN-04(난수 id 정규화) · GN-07(끝점 밖 연결 0·추적 끔) · 전송 재요청 규칙(§G5.4) · 기본 도구 누수 방지."""
+GN-01(열쇠에 검사기 판이 안 듦) · GN-04(난수 id 정규화) · GN-07(끝점 밖 연결 0·추적 끔) · 전송 재요청 규칙(§G5.4) · 자체 반복의 허용 밖 도구 차단."""
 
 from __future__ import annotations
 
@@ -262,37 +262,74 @@ def test_consecutive_failures_abort_the_run(tmp_path):
     assert ei.value.error == "endpoint_unavailable"
 
 
-def test_chat_model_refuses_tools_outside_allowed_list(tmp_path):
-    from langchain_core.tools import StructuredTool
+class ScriptEngine(G.Engine):
+    """정해 둔 응답을 차례로 돌려주는 엔진 — 도구 반복의 요청·상태만 본다(네트워크 없음)."""
 
-    led = mk_ledger(tmp_path, G.FakeEngine())
-    trace = G.ModelTrace()
-    m = G.make_chat_model(
-        led, CTX, sampling={}, extra_body={}, allowed_tools=["read_neighbor"], trace=trace
+    name = "script"
+    version = "script-1"
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.bodies: list[dict] = []
+
+    async def chat(self, body):
+        self.bodies.append(body)
+        return G.EngineResult(raw=self.replies.pop(0), status=200, tries=1, latency_ms=[1.0])
+
+
+def call_reply(*calls, content=None):
+    return {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": content,
+                    "tool_calls": [
+                        {
+                            "id": f"c{i}",
+                            "type": "function",
+                            "function": {"name": n, "arguments": a},
+                        }
+                        for i, (n, a) in enumerate(calls)
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+    }
+
+
+def test_own_loop_unknown_tool_name_gets_error_text_and_is_not_run(tmp_path):
+    """옛 `test_chat_model_refuses_tools_outside_allowed_list` 의 자리(엔진 설계 §E9.6 ⓑ) — 허용 밖 도구는 실행하지 않고, 옛 틀과 같은 오류 글을 모델에 돌려준다."""
+    ran: list[dict] = []
+    spec = G.ToolSpec(
+        "read_neighbor", "d", {"type": "object", "properties": {}}, lambda a: ran.append(a) or "x"
     )
-    ok = StructuredTool(
-        name="read_neighbor",
-        description="d",
-        args_schema={"type": "object", "properties": {}},
-        func=lambda: "x",
+    eng = ScriptEngine([call_reply(("write_todos", "{}")), call_reply(("Final", '{"text": "끝"}'))])
+    led = mk_ledger(tmp_path, eng)
+    r = run(
+        G.run_agent(
+            led,
+            CTX,
+            system_prompt="s",
+            user_prompt="u",
+            tools=[spec],
+            final_schema={"type": "object", "properties": {"text": {"type": "string"}}},
+            final_name="Final",
+            call_limit=3,
+            sampling={},
+            extra_body={},
+        )
     )
-    m.bind_tools([ok])
-    leak = StructuredTool(
-        name="write_todos",
-        description="d",
-        args_schema={"type": "object", "properties": {}},
-        func=lambda: "x",
+    assert r.status == "ok" and r.structured == {"text": "끝"} and r.n_calls == 2 and not ran
+    tool_msg = eng.bodies[1]["messages"][-1]
+    assert tool_msg["role"] == "tool" and tool_msg["tool_call_id"] == "c0"
+    assert (
+        tool_msg["content"]
+        == "Error: write_todos is not a valid tool, try one of [read_neighbor, Final]."
     )
-    with pytest.raises(G.GenError) as ei:
-        m.bind_tools([ok, leak])
-    assert ei.value.item == "harness.tools"
-
-
-def test_default_agent_tools_list_matches_installed_deepagents():
-    """deepagents 판이 바뀌어 새 기본 도구가 생기면 이 시험이 먼저 깨진다 — DEFAULT_AGENT_TOOLS 를 고쳐야 함."""
-    from deepagents.middleware.filesystem import _FS_TOOL_ORDER
-
-    assert set(_FS_TOOL_ORDER) | {"execute", "write_todos", "task"} == set(G.DEFAULT_AGENT_TOOLS)
+    assert [t["function"]["name"] for t in eng.bodies[0]["tools"]] == ["read_neighbor", "Final"]
 
 
 def test_end_to_end_no_connection_outside_endpoint_and_tracing_off(tmp_path, monkeypatch):
@@ -306,7 +343,6 @@ def test_end_to_end_no_connection_outside_endpoint_and_tracing_off(tmp_path, mon
     )
     monkeypatch.setenv("LANGSMITH_TRACING", "true")
     monkeypatch.setenv("LANGSMITH_API_KEY", "ls-secret")
-    monkeypatch.setenv("PMODEL_REPHRASE_ENGINE", "fake")
     out = tmp_path / "output"
     c, r, b = T.standard_inputs(out, 2)
     pf = tmp_path / "p.json"
