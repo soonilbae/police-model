@@ -22,3 +22,4 @@
 - [D2-0420 반영 감사](project_d2_0420_audit.md) — 2026-11-10 DZ1~DZ14(DZ1 분석 계획 마감 문장 셋 불일치·DZ2 시점 위치·DZ3 gate_once 열기 코드 불가), 다음 DZ15
 - [D2-0428 계약 회차 감사](project_d2_0428_audit.md) — 2026-11-11 FA1~FA13(FA1 봉인 1회=run_key 하나라 최종 평가 모델 둘 이상 불가·FA3 장비 값이 cpt 정체에 듦), 다음 FA14
 - [D2-0432 계약 회차 감사](project_d2_0432_audit.md) — 2026-11-11 BQ1~BQ14(BQ1 gate 배정 재현 불가·BQ2 겹침 정의 불일치 main/easy 실측 5), 다음 BQ15
+- [생성 엔진 설계 감사](project_generation_engine_audit.md) — 판 1 GE1~GE27 · 판 2 재감사 GE28~GE49(GE28 단계 1 에 계약 시험 6건 없음·기준선 가림), 다음 GE50
