@@ -2,7 +2,7 @@
 name: tool-builder
 description: 도구 하나(tools/<모듈>, 13개 중 하나)를 구현한다 — pydantic 파라미터 모델, precheck/postcheck, 어댑터·엔진 래퍼, golden fixture, 단위 테스트. spine 이나 계약 수정에는 쓰지 않는다. v1 의 stage-builder.
 tools: Read, Grep, Glob, Edit, Write, Bash, Task
-model: sonnet
+model: opus
 effort: high
 memory: project
 color: green
