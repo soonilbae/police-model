@@ -1,10 +1,10 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/__init__.py
-# sha256: 9413f4cde5e0b8e6066847a254c0acc73913c275a8f6756eec41eee5d292f9b5
+# sha256: 2e8bf59b8ed4c21e4d75d7c05d0410b4e2bb00d7ac049c67736e6830fcc630a2
 # SPDX-License-Identifier: Apache-2.0
 """생성 엔진 정본 `pmodel_gen` — 생성 도구(rephrase·qagen …)가 바이트 같은 사본(`_vendor/pmodel_gen`)으로 쓰는 공통 코드.
 
 설계: docs/design/generation-engine.md(판 2). 이 패키지의 모든 import 는 상대 import 다(사본이 `pmodel_<도구>._vendor.pmodel_gen` 으로
-import 되므로). 엔진은 `pmodel_core`·도구 모듈을 import 하지 않는다 — 도구 고유의 틀(`_frame`)·manifest 사본·사실 검사는 `bind` 로 주입받는다(§E2.4).
+import 되므로). 엔진은 `pmodel_core`·도구 모듈을 import 하지 않는다 — 도구 고유의 틀(`_frame`)·manifest 사본은 `bind` 로 주입받는다(§E2.4).
 `httpx` 는 `transport.HttpEngine` 안에서만 늦게 import(§E7.1 ⑥).
 """
 
@@ -12,21 +12,20 @@ from __future__ import annotations
 
 from typing import Any
 
-#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2.
-GENCORE_VERSION = "gc-3"
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4.
+GENCORE_VERSION = "gc-4"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")
 
 
-def bind(*, frame: Any = None, manifest: Any = None, factcheck: Any = None) -> None:
-    """도구가 자기 모듈을 엔진에 넣는다 — 실행 틀(`_frame`)·manifest 사본(산출 확정), 사실 검사(가짜 판정). 여러 번 불러도 같다."""
-    from . import fake, output  # noqa: PLC0415
+def bind(*, frame: Any = None, manifest: Any = None) -> None:
+    """도구가 자기 모듈을 엔진에 넣는다 — 실행 틀(`_frame`)·manifest 사본(산출 확정). 여러 번 불러도 같다.
 
-    if frame is not None or manifest is not None:
-        output.bind(frame=frame, manifest=manifest)
-    if factcheck is not None:
-        fake.bind_factcheck(factcheck)
+    사실 검사(`factcheck`)는 단계 2 에서 엔진 안으로 옮겨 와 더는 주입하지 않는다."""
+    from . import output  # noqa: PLC0415
+
+    output.bind(frame=frame, manifest=manifest)
 
 
 def gencore_tree() -> str | None:

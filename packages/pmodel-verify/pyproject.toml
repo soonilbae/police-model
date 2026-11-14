@@ -1,0 +1,15 @@
+[project]
+name = "pmodel-verify"
+version = "0.1.0"
+description = "police-model 검증기 정본(docs/design/generation-engine.md §E6) — 생성 검사·RL 보상·평가 채점이 함께 쓰는 이름-판 등록 검증기. 표준 라이브러리만"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = []
+# 이 패키지는 pmodel-core·pmodel-gen 을 의존하지 않는다 — 쓰는 도구는 `_vendor/pmodel_verify/` 기계 사본으로 받는다(엔진 설계 §E7.1).
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_verify"]

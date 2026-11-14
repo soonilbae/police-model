@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/fake.py
-# sha256: 051ad7e5ec6d136d067f3816e6a08e67e6245dbb82ce2626f137bdf314ed2976
+# sha256: 0dc95c9046a12ae08252172b482cb3f3d252bf39b4eef8ce4f33bd7b94b5fa46
 # SPDX-License-Identifier: Apache-2.0
 """가짜 응답 엔진(`fake`) — 시험용 결정적 대역(§E2.2 `transport`의 fake 갈래)."""
 
@@ -12,17 +12,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import factcheck as FC  # noqa: N812 — 모듈 한 글자 별칭
 from .canon import canonical, norm_cmp, sha_hex
 from .errors import AuthFailure, TransportFailure
 from .transport import Engine, EngineResult
-
-#: 도구의 공용 사실 검사 모듈(factcheck) — 가짜 판정이 값 대조·검사 실행에 씀. 엔진은 도구 모듈을 import 하지 않으므로 도구가 `bind` 로 넣는다.
-FC: Any = None
-
-
-def bind_factcheck(module: Any) -> None:
-    global FC  # noqa: PLW0603
-    FC = module
 
 
 def _tool_names(body: Mapping[str, Any]) -> list[str]:
