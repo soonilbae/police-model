@@ -10,7 +10,7 @@
 >
 > **판 4(2026-11-14, 공통 명령 틀 이전 병합 뒤 — 구현에 맞춤 + 단계 3 준비 설계)**: 이행 단계 2 의 남은 일 「공통 명령 틀 이전」(병합 `59608c7`, 구현 커밋 `95bf311`, 엔진 `gc-6`)이 master 에 들어간 뒤 ① §E2.3 `gencli` 표를 구현 꼴(`GenTool` 훅·`Prepared`·`RunCtx`·`GenCheck` 함수표·`RunEnvMixin`·`bound`)로 맞추고 ② §E9.9 의 차이 가운데 이행된 것을 닫고 ③ 단계 3(판정 방식 비교)의 준비 설계를 새 절 §E9.10 에 적었다. 근거는 실제 코드(파일:줄 — master `59608c7` 기준 ㉠)와 두 도구 계약 문서의 「생성 엔진 이행 단계 3 회차 메모」. 판 4 에서 고친 곳은 문장 끝에 〔판 4〕, 목록은 §E13.6. 코드·config·types.toml·tool.toml 은 이 판에서도 바꾸지 않는다(§E9.10 의 타입·config·tool.toml 은 **제안**). 봉인 단계 도구(`tools/pbench` 등)는 언급만 하고 고치지 않는다(D2-0475).
 >
-> **판 4.1(2026-11-14, 판 4 감사 반영)**: 감사 [`docs/reviews/2026-11-14_generation-engine-audit-v4.md`](../reviews/2026-11-14_generation-engine-audit-v4.md)(GE50~GE71)과 결정 **D2-0477**(Q-E18 닫힘)·**D2-0478**(생성 Qwen·판정 gpt-oss 고정, 판정 모델을 바꾸는 갈래 삭제, Q-E14 닫힘·Q-E15~Q-E17 확정)·**D2-0479**(품질 개선 갈래 채택 규칙·네트워크 단계 상시 승인·모델 설정 한 쌍 정리)를 반영했다. 고친 곳은 대부분 §E9.10(단계 3 준비 설계)·§E10(안건)이고 문장 끝에 〔GE번호〕, 처리표는 §E13.7. 코드·config·types.toml·tool.toml 은 이 판에서도 바꾸지 않는다(제안만).
+> **판 4.1(2026-11-14, 판 4 감사 반영)**: 감사 [`docs/reviews/2026-11-14_generation-engine-audit-v4.md`](../reviews/2026-11-14_generation-engine-audit-v4.md)(GE50~GE71)과 결정 **D2-0477**(Q-E18 닫힘)·**D2-0478**(생성 Qwen·판정 gpt-oss 고정, 판정 모델을 바꾸는 갈래 삭제, Q-E14 닫힘·Q-E15~Q-E17 확정)·**D2-0479**(품질 개선 갈래 채택 규칙·네트워크 단계 상시 승인·모델 설정 한 쌍 정리)를 반영했다. 같은 판 안에서 재감사(GE72~GE83)도 반영했다. 고친 곳은 대부분 §E9.10(단계 3 준비 설계)·§E10(안건)이고 문장 끝에 〔GE번호〕, 처리표는 §E13.7. 코드·config·types.toml·tool.toml 은 이 판에서도 바꾸지 않는다(제안만).
 >
 > **근거 결정**: **D2-0470**(자체 경량 · 공통 엔진 + 생성기 묶음 · 도구 두 갈래 · 검증기 정본 한 곳 · 출력 스키마 = JSON Schema 파일 · 대상 다섯) · **D2-0471**(판 1 후속 — ① LLM 도구·판정 반복은 이행 동안 유지 ② 판정 비교 조건·비열등 폭 ③ 구현 전 감사 ④ 기준 장부 ⑤ 새 표본 감사는 판정 비교 뒤) 〔GE14〕 · **D2-0473**(사람 결정 — ① 풀이 칸만 한 run 여러 모델 허용 ② 새 멈출 기준과 정답 감사 상한은 둘 다 대량 생성의 문) 〔판 3〕 · **D2-0474**(단계 1 완료) · **D2-0475**(봉인 단계 도구 선언 불변 — §E7.6) 〔판 3〕 · **D2-0477**(gc-6 완료·Q-E18 — audit14·15 = 새 표본 감사, 개발 묶음에 넣음) · **D2-0478**(모델 역할 고정 — 판정 비교 갈래 셋, Q-E15~Q-E17) · **D2-0479**(GE57·GE60·GE69 결정) 〔판 4.1〕 · D2-0468(멈출 기준·표본 분리·판정 방식 고르기) · D2-0469(규칙 정리) · D2-0441 ④(바깥 흐름 코드 고정) · D2-0442 ①③(한 생성 갈래 안 모델 섞지 않음 · 자기 판정 위험 보완) · D2-0453 ②(교차 판정 — D2-0442 의 판정 칸 대체) · D2-0456(다르게쓰기 생성 Qwen 하나) · D2-0443(엔진·장부·열쇠 둘·`reuse`) · D2-0464(CPT 문답 기준) · D2-0466·0467(다양성·문체) · D2-0021(실행 시점에 에이전트 없음) · **D2-0282 ⑤·D2-0285 ①**(설정은 공통 config.yaml + 단계별 설정 파일, 같은 키는 한 파일에만 — 옛 D2-0049 를 대체) 〔GE22〕.
 > **조사(다시 조사하지 않고 인용)**: 「조사 P」 = [`docs/research/2026-11-14_pydantic-ai-generation-architecture.md`](../research/2026-11-14_pydantic-ai-generation-architecture.md)(§2 실험·§3 구조·§3.10 카드·§3.11 지도·§4.2 단계) · 「조사 F」 = [`docs/research/2026-11-14_generation-framework-architecture.md`](../research/2026-11-14_generation-framework-architecture.md)(실측 §1·사람이 정할 것 [2]~[4]).
@@ -919,7 +919,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 
 - D2-0469: 규칙 정리 구현 → 오프라인 재생 → 새 파일럿 → 새 표본 감사. 구현(판 2.13·3.4)은 끝났다 ㉠(커밋 `ec42514`·`ce70cc3`).
 - D2-0470: 설계 문서 → 사람 확인 → 이행(지난 장부 재생으로 동등성) → 판정 방식 비교 → 새 표본 감사.
-- **D2-0471 로 정해진 것**(판 1 의 열린 질문 셋이 닫힘): ① LLM 도구·판정 반복은 단계 1·2 동안 유지하고 단계 3 비교에서 비열등이면 끔(판 1 Q-E1) ② 판정 비교 조건 — 고쳐 쓰기 횟수·후보 수 양쪽 같게, 비열등 폭 채택률 −3%p·결함률 +5%p 이내이면서 비용이 줄면 채택 ③ 구현 전 설계 정합 감사 1회(= 이 판 2 의 근거 감사) ④ **단계 0 기준 장부 = 판 2.13 파일럿 `output/rephrase/rephrase-pilot-units.qwen3-5-122b-a10b/e948c598febc` · 판 3.4 파일럿 `output/qagen/qagen-pilot-units.qwen3-5-122b-a10b/3ca83ba5252c` — 이미 있음**(판 1 Q-E2) ⑤ 새 표본 감사는 판정 비교 뒤(판 1 Q-E9).
+- **D2-0471 로 정해진 것**(판 1 의 열린 질문 셋이 닫힘): ① LLM 도구·판정 반복은 단계 1·2 동안 유지하고 단계 3 비교에서 비열등이면 끔(판 1 Q-E1) ② 판정 비교 조건 — 고쳐 쓰기 횟수·후보 수 양쪽 같게, 비열등 폭 채택률 −3%p·결함률 +5%p 이내이면서 비용이 줄면 채택(〔판 4.1〕 비용 감소 요구는 비용 절감 갈래 — LLM 도구 끄기 — 에만, 품질 개선 갈래는 결함률 개선 + 비용 상한: D2-0479 ① 〔GE77〕) ③ 구현 전 설계 정합 감사 1회(= 이 판 2 의 근거 감사) ④ **단계 0 기준 장부 = 판 2.13 파일럿 `output/rephrase/rephrase-pilot-units.qwen3-5-122b-a10b/e948c598febc` · 판 3.4 파일럿 `output/qagen/qagen-pilot-units.qwen3-5-122b-a10b/3ca83ba5252c` — 이미 있음**(판 1 Q-E2) ⑤ 새 표본 감사는 판정 비교 뒤(판 1 Q-E9).
 - 기준 장부의 조건: 이행 직전 코드와 **같은 `checker_version`**. 생성 칸 자기 점검 도구(`check_draft`)의 결과가 검사 코드에서 나오므로, 검사기 판이 다른 장부로는 도구 결과가 달라 재생이 중간에 갈린다. 두 기준 장부의 지금 값 ㉠: 다르게쓰기 `c7ccb544c615+4b5598b7`, 문답 `b1794ae73439` — 단계 1 시작 때 지금 코드가 같은 값을 내는지 먼저 본다.
 - **기준 장부의 꼴** ㉠: 도구마다 **한 갈래** — Qwen(`qwen3-5-122b-a10b`) 생성 + gpt-oss(`gpt-oss-120b`) 교차 판정(`units.json` `model`·`judge_model`). 판 1 의 「두 도구 × 두 모델 갈래」는 틀렸다 〔GE14〕.
 
@@ -957,8 +957,8 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
   3. **판정만 다시 하는 실행 길**(GE34): 지금 엔진·도구에는 「생성 글을 고정한 채 판정 칸만 다시 돌리는」 명령·칸이 없다. 또 다르게쓰기 판정 방식 셋 가운데 「두 모델 동시」는 `ROLE_LIMITS.judge = 1`(§E3.6 — D2-0442·0453 규칙 ⓒ)과 부딪힌다. → 판정 재실행 명령(예: 입력 = 저장한 개발 묶음 + 판정 갈래 이름, 산출 = 갈래별 판정 장부)과 「두 모델 동시」 갈래를 판정 역할 상한 안에서 어떻게 셀지(판정 run 둘 + 합침, 또는 상한 예외 — 예외면 사람 결정)를 설계 회차가 정한다. 〔판 4〕 명령 `rejudge`·합침 갈래 = §E9.10 (나), 두 번째 판정 모델 = §E10 Q-E14. 〔판 4.1〕 D2-0478 ① 로 「두 모델 동시」를 지워 상한과 부딪히는 일이 없어짐 — Q-E14 닫힘 〔GE50〕.
   4. **생성 칸 꼴 비교의 결함률 자리**(GE35): 생성 글이 달라지는 비교는 개발 묶음 라벨을 쓸 수 없다(위 셋째 문단). 추천은 짝 라벨 소량(두 갈래 같은 조각 짝을 감사자가 라벨) — 표본 크기·감사 부담이 사람 값이라 researcher 제안 꼴로 올린다. 고르기 전에는 생성 칸 비교를 채택률·토큰·망침 감도만으로 「참고」로 보고하고 채택 결정은 단계 4 로 미룬다. 〔판 4〕 §E9.10 (다) 「생성 칸 비교」·§E10 Q-E16. 〔판 4.1〕 짝 라벨 도구마다 40쌍(D2-0478 ③).
   5. **채택 기준 값의 config 자리**(Q-E12): 비열등 폭(D2-0471 ②)·멈출 기준(D2-0468 ①)·정답 감사 상한과의 관계(D2-0473 ② — 둘 다 문)를 config 주석 제안 블록으로 먼저 둠(조율자). 〔판 4〕 주석 블록 제안문 = §E9.10 (라).
-  6. 두 도구의 `pmodel status` 낡음 0·승인 대기 0(§E7.6·D2-0475). 판정 재실행 명령(③)을 공통 틀 위에 지으려면 공통 명령 틀 이전(위 표)이 먼저 끝나는 것이 순서상 맞다(권고 — 막음 조건은 아님). 〔판 4〕 공통 명령 틀 이전은 끝났다. 다만 gc-6 이 두 도구 소스를 바꿨으므로 기준 장부·파일럿 산출의 낡음 표시를 `pmodel status` 로 다시 본다 — 기준 장부를 `rejudge` 의 입력으로 읽을 때 낡음이 막는지가 §E9.10 (마) 첫 확인.
-- 조건(D2-0471 ②): 고쳐 쓰기 횟수·후보 수를 양쪽 같게. 채택 = (채택률 차 ≥ −폭₁) ∧ (결함률 차 ≤ +폭₂) ∧ (비용 감소). 폭₁·폭₂ 는 config 값(D2-0471 ② 의 3%p·5%p ㉡ — 이 문서에 값을 복제하지 않고 키를 제안, Q-E12). 개발 묶음으로 고른 갈래가 과적합인지는 단계 4 새 표본으로 한 번 확인한다(D2-0468 ②).
+  6. 두 도구의 `pmodel status` 낡음 0·승인 대기 0(§E7.6·D2-0475). 판정 재실행 명령(③)을 공통 틀 위에 지으려면 공통 명령 틀 이전(위 표)이 먼저 끝나는 것이 순서상 맞다(권고 — 막음 조건은 아님). 〔판 4〕 공통 명령 틀 이전은 끝났다. 다만 gc-6 이 두 도구 소스를 바꿨으므로 기준 장부·파일럿 산출의 낡음 표시를 `pmodel status` 로 다시 본다 — 기준 장부를 `rejudge` 의 입력으로 읽을 때 낡음이 막는지가 §E9.10 (마) 첫 확인. 〔판 4.1 — GE76〕 파일럿 두 단계(`rephrase_pilot`·`qagen_pilot`)는 gc-6 뒤 「낡음: 코드 판 변경」이다 ㉡(감사 GE76) — 이 조건을 그 두 단계에는 **「낡음을 장부에 적고, 기준 장부는 판 번호 고정(`@v26`·`@v30`)으로 읽음」**으로 바꾼다(다시 돌리면 기준 장부가 바뀌어 단계 3 전체가 흔들림). 그 밖의 앞 단계는 낡음 0·승인 대기 0 그대로.
+- 조건(D2-0471 ②): 고쳐 쓰기 횟수·후보 수를 양쪽 같게. 채택 = (채택률 차 ≥ −폭₁) ∧ (결함률 차 ≤ +폭₂) ∧ (비용 감소). 〔판 4.1 — GE77〕 이 식은 비용 절감 갈래의 규칙이다. 품질 개선 갈래는 (채택률 차 ≥ −폭₁) ∧ (결함률이 기준보다 낮음, 보수 끝) ∧ (비용 ≤ 상한)(D2-0479 ①) — 정본은 §E9.10 (다). 폭₁·폭₂ 는 config 값(D2-0471 ② 의 3%p·5%p ㉡ — 이 문서에 값을 복제하지 않고 키를 제안, Q-E12). 개발 묶음으로 고른 갈래가 과적합인지는 단계 4 새 표본으로 한 번 확인한다(D2-0468 ②).
 
 ### E9.3 단계 1 파일·함수 지도
 
@@ -1125,13 +1125,24 @@ D2-0468 ④(다르게쓰기 판정 방식 셋을 개발 묶음으로 고르고 �
 - **결함의 정의(설계 범위)**: 라벨 꼴마다 「결함」 대응표를 `gen_audit` 머리(`schemes`)에 둔다 — `rp-v1`·`rp-v2`: `verdict = fail` · `rp-v1b`: `defective` · `qa-v2`: `strict = fail`(`soft` 는 기록만 — D2-0464) · `qa-v1`: 옛 기준이라 판정 비교에 쓰지 않음(audit6 이 같은 행을 새 기준으로 다시 라벨). 「틀린 지식 결함」(D2-0468 ①)을 이유 코드로 더 좁히지 않는다 — D2-0468 반성의 수치가 이 넓은 정의로 셌고(위 ㉠), 이유 어휘가 감사마다 다르다(audit7·8 의 `term_changed`·`fact_dropped` 대 audit10·12·14 의 `fact_changed`·`legal_term_changed`). 좁히려면 사람 결정(지금 안건 없음).
 - **판정 비교에 들어가는 라벨 행 수 상한**(판 4 의 260·260 에서 audit4 몫 30 을 뺀 값 — 위 표에서 셈, 저장 회차가 `audit_import` measure 로 다시 잰다) 〔GE54〕: 다르게쓰기 = audit5 30 + audit7 40 + audit10 40 + audit12 40 + audit14 통과 80 = **230 이하**(판정 탈락 층 = audit5 의 15) · 문답 = audit6 의 audit5 몫 Qwen 30 + audit9 40 + audit11 40 + audit13 40 + audit15 통과 80 = **230 이하**(판정 탈락 층 = audit5 몫 — 층별 수는 저장 회차가 잼). 아래 재구성 규칙으로 빠지는 행(`buildable = false`)과 지금 검사기로 C1 을 다시 돌려 탈락하는 행(`c1_excluded`)은 더 빠지고, 둘 다 이유별로 센다.
 
-**재구성 가능 여부(GE54)**: 판정 요청을 다시 지으려면 판정 칸이 읽는 칸이 모두 있어야 한다 — 다르게쓰기 `axes{style, audience}`(+ 법령 변형 종류), 문답 `slot{form, answer_span, stratum}`, 그리고 엔진 `GenAttempt` 규약의 나머지 칸(시도 번호·시도 열쇠·C1 결과). 시트에는 이 칸이 없다 ㉡(감사 GE54). 그래서 `audit_import` 가 **원본 단위 장부**(`origin_units` 입력 — 위 표 「원본 산출」 열이 가리키는 짝 단위 장부)에서 그 행의 시도 줄을 찾아 `request` 칸을 채우고, 못 채우면 `buildable = false` + 이유(`no_origin`·`no_request_fields`·`chunk_absent`·`self_judged`·`label_only`)를 적는다. `rejudge` 는 `buildable = true` 행만 판정하고 이유별 수를 산출에 남긴다. 「저장 뒤에는 산출만으로」(§E1 ⑨)를 지키려고 재구성 칸을 **저장 때** 채운다(판정 때 원본 장부를 다시 읽지 않음).
+**재구성 가능 여부(GE54 · 출처 고침 GE75)** 〔GE75〕: 판정 요청을 다시 지으려면 판정 칸이 읽는 칸이 모두 있어야 한다 — 다르게쓰기 `axes{style, audience}`(+ 법령 변형 종류), 문답 `slot{form, answer_span, stratum}`, 그리고 엔진 `GenAttempt` 규약의 나머지 칸(시도 번호·C1 결과). 판 4.1 첫 문안은 이 칸을 「원본 단위 장부의 시도 줄」에서 가져온다고 했으나 **단위 장부에는 그 칸이 없다** ㉡(감사 GE75 — 시도 줄 칸 = `attempt`·`c1`·`c1_failed`·`c2`·`call_keys`·`cleanup`·`text_sha256`·`unit_key`, 다르게쓰기 단위 줄에 문체·대상 없음). 그래서 칸마다 출처를 순서대로 정한다(먼저 찾은 것을 쓰고 `request.sources` 에 적음 — 설계 범위):
 
-**행과 기준 장부 항목을 잇는 열쇠(GE53)**: 시트의 글이 판정 칸에 들어간 글과 언제나 같지는 않다 — 문답 참거짓은 거짓 진술을 **코드가 바꾼 글**로 판정에 넣으므로 시트 글의 sha 가 시도 글 sha 와 다르다(감사 GE53 이 센 audit15 의 어긋남 수는 감사 문서를 직접 확인 ㉢). 그래서 행에 **판정 입력 글의 sha**(`judge_input_sha256` — 원본 단위 장부의 시도 줄에서 가져옴, 바꾼 글이 없으면 `text_sha256` 과 같음)와 **장부 위치**(`origin.unit_id`·`origin.attempt`·`origin.attempt_key`)를 두고, `rejudge` 는 **장부 위치로 먼저** 잇고, 위치가 없으면 판정 입력 sha 로, 둘 다 없으면 개발 묶음 전용 항목으로 둔다. 이은 방법별 수를 `judge_rerun` 머리 `counts.joined_by{position, sha, none}` 에 적는다.
+| 칸 | 출처 순서 |
+|---|---|
+| 장부 위치(`unit_id`·`attempt`·`unit_key`) | 원본 단위 장부(`origin_units`)의 시도 줄 — 행의 단위 열쇠(시트 key)와 글 sha 로 찾음 |
+| 다르게쓰기 `style`·`audience` | 통과분 산출(`origin_texts` 의 `metadata.gen.style`·`audience`) → 시트·열쇠 파일 칸 → 배정 재계산(`runenv` 의 배정 함수를 원본 run 의 시드·단위 id 로 — 원본 run 의 `resolved_config` 가 있을 때만) |
+| 문답 `slot{form, answer_span, stratum}` | 열쇠 파일(`form`·단위 열쇠의 `@시작-끝` 구간) → 통과분 산출 `meta` → 자리 계획 재계산(같은 조건) |
+| `judge_input_sha256` | 저장 때는 **비워 둘 수 있다**(`null`) — 기준 장부 항목의 값은 `rejudge` 의 판정 탭이 채우고(`judge_rerun` items), 개발 묶음 전용 항목은 `judge_candidate_of(row)` 가 지은 판정 입력에서 `rejudge` 가 계산 |
+
+못 채우면 `buildable = false` + 이유(`no_origin`·`no_request_fields`·`chunk_absent`·`self_judged`·`label_only`)를 적는다. 감사가 센 칸 있는 곳 ㉡(GE75): audit10·12·14 시트는 문체·대상 둘 다, audit7 열쇠는 문체만, audit5 는 둘 다 없음 — 그래서 audit5·audit7 은 통과분 산출·배정 재계산이 없으면 재구성 불가로 빠질 수 있다(저장 회차가 이유별로 셈). 문답 참거짓처럼 판정 입력이 코드로 바뀐 글인 꼴은, 시트가 바뀐 뒤 글을 보였는지 바뀌기 전 글을 보였는지를 도구 훅이 꼴마다 알고 `judge_candidate_of` 가 바꿈을 두 번 하지 않게 한다 — 모르면 그 행은 `no_request_fields`. `rejudge` 는 `buildable = true` 행만 판정하고 이유별 수를 산출에 남긴다. 「저장 뒤에는 산출만으로」(§E1 ⑨)를 지키려고 재구성 칸을 **저장 때** 채운다.
+
+**행과 기준 장부 항목을 잇는 열쇠(GE53)**: 시트의 글이 판정 칸에 들어간 글과 언제나 같지는 않다 — 문답 참거짓은 거짓 진술을 **코드가 바꾼 글**로 판정에 넣으므로 시트 글의 sha 가 시도 글 sha 와 다르다(감사 GE53 이 센 audit15 의 어긋남 수는 감사 문서를 직접 확인 ㉢). 그래서 행에 **장부 위치**(`origin.unit_id`·`origin.attempt`·`origin.unit_key` — 위 출처 표)를 두고, `rejudge` 는 **장부 위치 (단위, 시도)로 먼저** 잇고, 위치가 없으면 판정 입력 sha(탭이 기록한 기준 장부 값과 행 글로 지은 판정 입력의 sha)로, 둘 다 없으면 개발 묶음 전용 항목으로 둔다. 〔GE75〕 판정 입력 sha 는 저장 때가 아니라 `rejudge` 때 정해진다. 이은 방법별 수를 `judge_rerun` 머리 `counts.joined_by{position, sha, none}` 에 적는다.
 
 **표집 방식(GE71)**: 판정 통과분 결함률은 표본이 통과분을 어떻게 대표하느냐에 달린다. 표집 방식은 감사 폴더에 기록이 없다 ㉠(audit14·15 `key.jsonl` 칸 = `id`·`layer`·`piece`/`key`·`form`·`reasons`). 통과 80 의 층 분포 ㉠: audit14 = 행정규칙 14·법령 10·학술논문 14·판례 13·교재 15·매뉴얼 14(층마다 고르게 — 층화로 보임) · audit15 = 행정규칙 34·매뉴얼 18·교재 15·학술논문 7·판례 4·법령 2(층화가 아님). 그래서 `audit_import` 가 판마다 `sampling{method(stratified|srs|unknown), by, strata{<층>: {sampled, population}}}` 를 적고(모집단 = 원본 단위 장부에서 그 층·그 층위(통과·C1 탈락)의 단위 수 ㉠ 로 셈), `judge_compare` 는 판정 통과분 결함률을 **층 가중**(층 h 의 몫 = 그 갈래 통과분 가운데 층 h 의 수 ÷ 전체)으로 내고 가중하지 않은 값을 나란히 적는다(층화든 단순 무작위든 같은 식이 맞음 — 사후 층화). 라벨 행이 하나도 없는 층은 전체 비율로 채우고 그 층 이름을 적는다(설계 범위).
 
-**타입 `gen_audit`(types.toml 제안 — GE41, 판 4.1 고침 〔GE52·GE53·GE54·GE63·GE71〕)**:
+**타입 문안의 어휘(GE72)** 〔GE72〕: 세 타입의 record·검사 이름에 spine 어휘 시험의 금지 낱말(`verdict`·`judgment`·`judgement` 등 — `packages/pmodel-testing/src/pmodel_testing/static.py:97~99` ㉠)을 쓰지 않는다 — 판정 결과 칸은 `outcome`, 감사 원 라벨은 `raw_label`, 용도는 `purpose(dev|selection)`, 비용은 `tokens_per_item`.
+
+**타입 `gen_audit`(types.toml 제안 — GE41, 판 4.1 고침 〔GE52·GE53·GE54·GE63·GE71·GE72·GE75〕)**:
 
 ```toml
 [types.gen_audit]
@@ -1139,11 +1150,11 @@ status = "v1-draft"   # 생산자 rephrase·qagen audit_import(엔진 설계 §E
 provenance_class = "synthetic"   # 모델이 만든 글을 담음 — 학습·평가 원천이 아님(평가 원천 금지 목록이 막음). 라벨은 사람이 적었으나 글이 생성물이라 보수 쪽
 summary = "사람 감사 묶음 — 고정한 생성 글·출처 조각·판정 요청 재구성 칸·감사자별 라벨·층·표집·원본 산출 계보. 판정 비교(단계 3)·규칙 측정의 개발 묶음(D2-0468 ②). 감사 판(round)마다 구성이 달라 머리에 판 목록을 둠"
 files = ["audit.json", "rows/shard_{idx:06d}.jsonl.zst", "labels/shard_{idx:06d}.jsonl.zst"]
-record = "audit.json = {tool, use(dev|judgement), rounds[{round, scheme, reviewers[], n_rows, layers{<층위>: n}, arms{<생성 모델→판정 모델>: n}, chunk_set, sampling{method(stratified|srs|unknown), by|null, strata{<층>: {sampled, population|null}}}, origin[{role(texts|units), content_id|null, matched, why?}], files[{name, sha256, rows}]}], schemes{<라벨 꼴>: {defect_rule, fields[]}}, superseded[{round, by}], counts{rows, buildable, unbuildable{<이유>: n}}} · rows = {row_id, round, sheet_id, unit_id, layer(judge_pass|judge_fail|c1_fail|new_pass|pair|unknown), gen_model, judge_model, text, text_sha256, judge_input_sha256, source_text, source_sha256, chunk_id, stratum, style?|form?, origin{content_id|null, unit_id?, attempt?, attempt_key?, c1_reasons[]?, c2_outcome?}, request{axes?, slot?, attempt_fields{…}}|null, buildable(bool), unbuildable_reason?} · labels = {row_id, round, scheme, reviewer, defect(bool|null), verdict_raw, reasons[], soft[], note}"
+record = "audit.json = {tool, purpose(dev|selection), rounds[{round, scheme, reviewers[], n_rows, layers{<층위>: n}, arms{<생성 모델→판정 모델>: n}, chunk_set, sampling{method(stratified|srs|unknown), by|null, strata{<층>: {sampled, population|null}}}, origin[{role(texts|units), content_id|null, matched, why?}], files[{name, sha256, rows}]}], schemes{<라벨 꼴>: {defect_rule, fields[]}}, superseded[{round, by}], counts{rows, buildable, unbuildable{<이유>: n}}} · rows = {row_id, round, sheet_id, unit_id, layer(judge_pass|judge_fail|c1_fail|new_pass|pair|unknown), gen_model, judge_model, text, text_sha256, judge_input_sha256|null, source_text, source_sha256, chunk_id, stratum, style?|form?, origin{content_id|null, unit_id?, attempt?, unit_key?, c1_reasons[]?, c2_outcome?}, request{axes?, slot?, attempt_fields{…}, sources{<칸>: <출처>}}|null, buildable(bool), unbuildable_reason?} · labels = {row_id, round, scheme, reviewer, defect(bool|null), raw_label, reasons[], soft[], note}"   # 〔GE72〕 spine 어휘 시험의 금지 낱말을 쓰지 않음(위 문단)
 checks = ["devaudit.fields",          # 머리·행·라벨 키 · rounds 의 n_rows 합 = 행 수 · layers 합 = n_rows · buildable 이면 request 칸이 모두 있음
           "devaudit.labels_join",     # 라벨의 row_id 가 모두 rows 에 있음 · (round, reviewer) 마다 한 행에 한 라벨
-          "devaudit.text_sha",        # text_sha256·source_sha256 이 글에서 다시 계산한 값과 같음 · judge_input_sha256 은 원본 장부 값과 같음
-          "devaudit.origin_matches"]  # origin.content_id 가 있으면 그 산출에서 같은 장부 위치(unit_id·attempt)·sha 의 시도를 찾음(matched 와 일치)
+          "devaudit.text_sha",        # text_sha256·source_sha256 이 글에서 다시 계산한 값과 같음(judge_input_sha256 은 비어 있을 수 있어 대조하지 않음 — GE75)
+          "devaudit.origin_matches"]  # origin.content_id 가 있으면 그 산출에서 같은 장부 위치(unit_id·attempt)의 시도를 찾고 그 시도 text_sha256 이 행과 같음(matched 와 일치)
 requires = []
 ```
 
@@ -1156,15 +1167,15 @@ requires = []
   - **파일 고정(GE63)**: 감사 폴더 파일은 run_key 밖이라 파일이 바뀌어도 spine 은 같은 run 으로 본다. 그래서 파라미터 `audit_pins{<판>: {<파일 이름>: sha256}}` 를 두어(파라미터라 run_key 에 듦) precheck `devaudit.files_pinned` 가 실제 파일 sha 를 다시 계산해 대조한다 — 다르거나, 고정 목록에 없는 파일이 판 폴더에 있거나, 목록의 파일이 없으면 `audit_source_changed`. 값은 기계 값이라 경로와 같은 자리(Q-E19)에 둔다. 첫 실행 때 목록이 비어 있으면 같은 오류가 계산한 목록을 메시지에 내어 그대로 옮겨 적게 한다(잠금 파일과 같은 방식 — 설계 범위).
   - 판 1 이 적은 길(사람 판정 반입 `pmodel label import` — spine 안건 S-G2, `audit_judgments`)은 **앞으로의 새 감사**(시트 명령 `sheet` 가 생긴 뒤)의 길로 남는다. 이번 명령은 그 길이 없던 때의 지난 감사를 한 번 들이는 길이고, 도구가 시트 꼴을 알기 때문에(어느 칸이 생성 글인지) spine 이 아니라 도구에 둔다(설계 범위 안의 결정).
   - precheck: `devaudit.dir_readable`(폴더·파일 이름 꼴 — 아래) · `devaudit.rounds_declared`(config 의 판 목록이 비지 않음, 이름이 폴더와 맞음) · `devaudit.files_pinned`(위) · 공통(`params.*`·`inputs.manifest`·`upstream.revoked`·`output.*`). postcheck: 타입 checks 넷 + `gen.no_secrets` + `artifact.*`.
-  - **파일 이름 꼴(GE66 — ㉠ `ls work/p3-baseline/audit*`)**: `sheet[<n>|_<몫>].jsonl` · `key[_<몫>].jsonl` · `labels[_<몫>]_<감사자>.jsonl`. `<몫>` = 두 도구가 섞인 폴더의 도구 몫 표지(audit4 의 `rp`·`qa` — `sheet_rp.jsonl`·`labels_qa_A.jsonl`), `<n>` = 시트 나눔(audit14·15 의 `sheet1~3.jsonl`). 라벨만 있는 판(audit6 — `labels_A.jsonl`·`labels_B.jsonl` 뿐)은 sheet·key 가 없어도 받고 `superseded` 로 앞 판 행에 붙인다. 몫 표지와 도구의 대응(`rp` → rephrase, `qa` → qagen)은 도구 훅 상수(설계 범위).
+  - **파일 이름 꼴(GE66 — ㉠ `ls work/p3-baseline/audit*`)**: `sheet[<n>|_<몫>].jsonl` · `key[_<몫>].jsonl` · `labels[_<몫>]_<감사자>.jsonl`. `<몫>` = 두 도구가 섞인 폴더의 도구 몫 표지(audit4 의 `rp`·`qa` — `sheet_rp.jsonl`·`labels_qa_A.jsonl`). 〔GE80〕 audit5 도 두 도구가 섞였으나 파일 이름에 몫 표지가 없다 — 이때는 열쇠 파일의 `task` 칸으로 도구 몫을 가른다(다르게쓰기 30·문답 60 ㉡ 감사 GE80), `<n>` = 시트 나눔(audit14·15 의 `sheet1~3.jsonl`). 라벨만 있는 판(audit6 — `labels_A.jsonl`·`labels_B.jsonl` 뿐)은 sheet·key 가 없어도 받고 `superseded` 로 앞 판 행에 붙인다. 몫 표지와 도구의 대응(`rp` → rephrase, `qa` → qagen)은 도구 훅 상수(설계 범위).
   - 오류(회복 재료): `audit_source_unreadable`(input — 「감사 폴더 <경로> 의 <파일> 을 읽지 못했습니다: <이유>. 폴더가 지워졌으면 이미 저장한 개발 묶음 산출을 쓰고, 꼴이 다르면 도구 계약 문서의 「감사 시트 꼴」 절을 보고 파일 이름을 맞춘 뒤 같은 명령을 다시」) · `audit_join_failed`(input — 「<판> 의 라벨 <n> 줄이 시트 행과 이어지지 않습니다(id 가 시트에 없음). 감사 폴더의 key·labels 짝을 확인하고, 라벨만 있는 판이면 붙을 앞 판을 config 판 목록에 함께 적은 뒤 다시」) · **`audit_source_changed`**(config — 「감사 폴더 <판> 의 파일이 고정 목록과 다릅니다(<파일>: 고정 <sha 앞 12> → 지금 <sha 앞 12>, 또는 목록 밖 파일 <이름>). 감사를 고친 것이면 새 판 이름으로 적고 고정 목록을 새로 옮겨 적은 뒤 다시. 고정 목록이 비어 있으면 아래 목록을 그대로 옮겨 적으세요: <목록>」) 〔GE63〕.
 
 #### (나) 판정만 다시 하는 칸·명령 — `rejudge`(GE34)
 
 - **판정 입력 뽑기(원격 0)**: `rejudge` 는 기준 단위 장부(`base` 입력 — `generation_units`)를 다시 돌리며 판정 칸에 들어가는 순간마다 `(단위, 시도, 판정 받는 글, C1 결과, 시도 열쇠)` 를 기록한다 — 엔진 `packflow` 의 판정 탭(`PackRuntime.on_judge_input`, `run_pack_unit` 안 `judge()` 가 `_judge_call` 을 부르기 직전). 그래서 「기준 장부의 채택·탈락 글」은 장부가 실제로 판정에 넣은 글 그대로다(정리·고르기·고쳐 쓰기가 재생으로 같게 다시 계산됨 — §E1.1 ②). 기준 장부의 판정 입력 수 ㉠(판정 호출을 단위·시도·시도 열쇠로 묶은 수): 다르게쓰기 366(단위 297 — 채택 127·C2 탈락 103·C1 탈락 67) · 문답 467(자리 589 — 채택 330·C2 탈락 194·C1 탈락 65; 왕복을 통과한 글만 판정에 닿음).
 - **기준 재생의 엔진과 파라미터(GE55)**: 기준 장부를 다시 도는 부분은 **언제나 `replay` 엔진**(파라미터 `engine` 과 무관 — 생성·1차 재시도 칸은 장부에서만 답을 받음, `replay_miss` 0)이고, 갈래의 **판정 칸만** 파라미터 `engine`(`openai_http`·`fake`·`replay`)의 실제 엔진으로 간다. 생성 쪽 파라미터(문체·검사 켬 목록·후보 수·판정 칸 상한·시드 등)는 rejudge 파라미터가 아니라 **기준 장부의 `resolved_config` 에서** 읽는다 — 같은 판정 조건을 구성으로 보장(그래서 `current` 가 캐시에 맞음). rejudge 파라미터는 갈래·`limit`·`engine` 과 spine 이 판정 끝점을 넘기는 데 쓰는 `paired_models`·`paired_model_specs` 뿐이고, 후자는 precheck `rejudge.base_params_match` 가 기준 장부 값과 대조한다 — **기준 장부의 생성 모델 열쇠 한 항목**(그 모델의 짝 판정 모델과 그 판정 모델의 요청 칸)만 비교하므로 config 의 짝 표에서 쓰지 않는 반대 방향 짝을 지워도(D2-0479 ③) 걸리지 않는다. 다르면 `rejudge_params_mismatch`.
-- **판정 탭이 빠짐없이 뽑았는지(GE55)**: postcheck **`rejudge.base_judge_covered`** — 기준 장부 호출 기록에서 판정·망침 칸(`cell ∈ {judge, probe}` — 문답은 왕복 포함)의 호출 열쇠 집합과, 재생 동안 탭이 지나간 판정·망침 호출의 열쇠 집합이 **같아야** 한다(남는 쪽·모자란 쪽 모두 0). 같지 않으면 탭이 어떤 판정 입력을 놓쳤거나 기준 장부와 다른 길로 간 것이다.
-- **판정 대상 = 고정 글 목록**: 위 판정 입력 ∪ 개발 묶음 행(`buildable = true` 이고 지금 검사기로 C1 을 다시 돌려 통과한 것 — 탈락 행은 `c1_excluded` 로 세고 뺌). **항목 열쇠(GE53)**: 기준 장부 항목 = 장부 위치 `(unit_id, attempt, attempt_key)`, `item_id = sha256(unit_id, attempt, judge_input_sha256)`. 개발 묶음 행은 (가) 의 잇기 규칙(장부 위치 → 판정 입력 sha → 없음)으로 기준 장부 항목에 붙고(audit14·15 통과분 — 라벨이 그 항목에 붙음), 붙지 않으면 개발 묶음 전용 항목(`item_id = sha256(unit_id, "-", judge_input_sha256)`). 고쳐 쓰기·후보 고르기는 하지 않는다 — **D2-0471 ② 「고쳐 쓰기 횟수·후보 수 양쪽 같게」는 모든 갈래가 같은 고정 글을 한 번씩 판정하는 것으로 지킨다**(precheck `judge_compare.no_rewrite`). 개발 묶음 전용 항목의 판정 요청은 행의 `request` 칸으로 짓는다(도구 훅 `judge_candidate_of(row) → GenAttempt` — GE54).
+- **판정 탭이 빠짐없이 뽑았는지(GE55)**: postcheck **`rejudge.base_judge_covered`** — 기준 장부 호출 기록에서 판정·망침 칸(다르게쓰기 `{judge, probe}`, 문답 `{judge, roundtrip, probe}` — 칸 이름은 호출 장부의 `cell` 값 그대로, 계약 회차가 두 도구 장부에서 확인 〔GE79〕)의 호출 열쇠 집합과, 재생 동안 탭이 지나간 판정·망침 호출의 열쇠 집합이 **같아야** 한다(남는 쪽·모자란 쪽 모두 0). 같지 않으면 탭이 어떤 판정 입력을 놓쳤거나 기준 장부와 다른 길로 간 것이다.
+- **판정 대상 = 고정 글 목록**: 위 판정 입력 ∪ 개발 묶음 행(`buildable = true` 이고 지금 검사기로 C1 을 다시 돌려 통과한 것 — 탈락 행은 `c1_excluded` 로 세고 뺌). **항목 열쇠(GE53)**: 기준 장부 항목 = 장부 위치 `(unit_id, attempt)`(시도 열쇠 = 장부의 `unit_key` — GE75), `item_id = sha256(unit_id, attempt, judge_input_sha256)`(판정 입력 sha 는 탭이 기록). 개발 묶음 행은 (가) 의 잇기 규칙(장부 위치 → 판정 입력 sha → 없음)으로 기준 장부 항목에 붙고(audit14·15 통과분 — 라벨이 그 항목에 붙음), 붙지 않으면 개발 묶음 전용 항목(`item_id = sha256(unit_id, "-", judge_input_sha256)`). 고쳐 쓰기·후보 고르기는 하지 않는다 — **D2-0471 ② 「고쳐 쓰기 횟수·후보 수 양쪽 같게」는 모든 갈래가 같은 고정 글을 한 번씩 판정하는 것으로 지킨다**(precheck `judge_compare.no_rewrite`). 개발 묶음 전용 항목의 판정 요청은 행의 `request` 칸으로 짓는다(도구 훅 `judge_candidate_of(row) → GenAttempt` — GE54).
 - **판정 갈래**(config `synth.generation.judge_compare.arms` — 갈래 이름 → `{mode, kind, tools?}`; (라)). **판정 모델 칸은 갈래 표에 두지 않는다** 〔GE59〕 — spine 은 판정 끝점을 `paired_models` 로만 넘기고(`compute`·env `PMODEL_PAIRED_ENDPOINT`), 판정 모델의 정본은 `synth.generation.cross_judge.pairs`(D2-0478 ① 뒤 「Qwen → gpt-oss」 한 쌍 — D2-0479 ③)다. 갈래 이름 = `mode` 값(D2-0478 뒤 갈래와 방식이 1:1).
 
 | 갈래 | 판정 방식 | 종류(`kind`) | 도구 | 엔진에서 바뀌는 것 |
@@ -1180,22 +1191,22 @@ requires = []
 | 명령 | 역할 | 타입 | 개수·필수 | 비고 |
 |---|---|---|---|---|
 | `rejudge` | `base` | generation_units | 하나·필수 | 새 역할 |
-| `rejudge` | `chunks`·`registry`·`blocklist` | source_chunks·id_registry·blocklist | 하나·필수 | **기존 역할에 `commands` 만 더함**(같은 타입) — 기준 장부의 입력과 같은 content_id(precheck `rejudge.base_same_inputs`) |
+| `rejudge` | `chunks`·`registry`·`blocklist` | source_chunks·id_registry·blocklist | 하나·필수 | **기존 역할에 `commands` 만 더함**(같은 타입) — 기준 장부의 입력과 같은 content_id(precheck `rejudge.base_same_inputs`). **권리 행위(GE78)**: `chunks` 의 `action` 에 `rejudge = "train"` 을 더함 — 판정 비교의 결과가 학습 재료를 고르는 규칙이 되고 원문을 `generate` 와 같은 끝점에 보내므로 `generate` 와 같은 행위로 봄(보수 쪽 — 설계 범위). `audit_import`·`judge_compare` 는 원문 조각을 읽지 않음 |
 | `rejudge`·`judge_compare`·`compare` | `audits` | gen_audit | many·선택 | 한 항목(`commands` 셋) — rephrase 의 비어 있던 `audits` 파라미터를 되돌림(`tools/rephrase/tool.toml:87` 주석의 약속), qagen 은 새로(`compare` 없이 둘) |
 | `rejudge` | `judge_reuse` | judge_rerun | 하나·선택 | 판 4 의 `reuse`(generation_units 또는 judge_rerun)는 **한 역할에 두 타입이라 불가** → 갈래 사이 캐시는 새 역할로. 기준 장부 캐시는 `base` 가 이미 줌 |
 | `judge_compare` | `judge_arms` | judge_rerun | many·필수 | 판 4 의 `arms` 는 rephrase `compare` 의 `arms`(generation_units)와 겹침 → 새 역할 |
 | `judge_compare` | `base` | generation_units | 하나·필수 | `rejudge` 와 같은 항목(`commands` 둘) |
 | `audit_import` | `origin_units` · `origin_texts` | generation_units · 도구 산출 타입 | many·선택 | (가) |
-| 산출 | `dev_audit` · `rerun` · `judge_report` | gen_audit · judge_rerun · judge_compare | — | 기존 산출 역할(`pieces`·`items`·`units`·`report`)과 겹치지 않음 |
+| 산출 | `dev_audit` · `rerun` · `judge_report` | gen_audit · judge_rerun · judge_compare | — | 기존 산출 역할(`pieces`·`items`·`units`·`report`)과 겹치지 않음. **계보·등급(GE83)**: `dev_audit` = synthetic, parents `origin_units`·`origin_texts`(둘 다 optional, `carries_rights = false` — 감사 글은 학습으로 넘어가지 않음) · `rerun` = synthetic, parents `base`(false)·`chunks`(**true** — 원문 조각 권리를 이음)·`registry`·`blocklist`(false)·`audits`·`judge_reuse`(false, optional) · `judge_report` = derived, parents `judge_arms`·`audits`·`base`(모두 false) |
 
-  파라미터: `judge_arm`(config `arms.<이름>` 의 `{mode, kind, tools?}` — 레시피 단계마다 경로 하나, 회차 1 의 레시피 초안) · `limit` · `engine` · `paired_models`·`paired_model_specs`(spine 의 끝점 전달용 — 위 대조). 나머지 판정 칸 값은 기준 장부에서.
+  파라미터: `judge_arm`(config `arms.<이름>` 의 `{mode, kind, tools?}` — 레시피 단계마다 경로 하나, 회차 1 의 레시피 초안) · `limit` · `engine` · `model`(spine 의 모델 갈래 펼치기 `each_model` 이 넣음 — 이 값이 있어야 spine 이 생성·짝 끝점 env 를 넘긴다 ㉡ 감사 GE74, `runner.py:221~231`) · `paired_models`·`paired_model_specs`(spine 이 `paired_models[model.name]` 으로 판정 끝점을 고름 — 위 대조). 나머지 판정 칸 값은 기준 장부에서. 〔GE74〕 precheck `rejudge.base_params_match` 는 `model.name` = 기준 장부의 생성 모델인지도 본다. 소비 역할은 모두 같은 이름의 파라미터로도 선언한다(spine 이 레시피 입력 역할을 같은 이름 파라미터로 넘김 ㉡ `recipe.py:375` — GE73).
 - **호출 열쇠·캐시**: `call_key` 식은 그대로(요청 본문 바이트 — §E7.3). 기준 장부 항목의 시도 열쇠는 탭이 기록한 장부 값을 그대로 쓰고(`current` 가 캐시에 맞는 이유), 개발 묶음 전용 항목은 지금 코드의 `runenv.unit_key(unit_id, sha256(source_text), assignment)`. 시드는 기준 장부 값으로 지금 규칙(`seed_for`). `aligned` 의 변형 파일은 **`generate` 의 요청 쪽 지문(`request_digest`) 밖**에 두고 `rejudge` 열쇠에만 `variant_digest` 로 넣는다 — `generate` 요청을 짓는 길에 들지 않으므로 §E4.4 경계 규칙(「요청을 짓는 길」)과 맞고, 그래서 채택 전의 시험 변형 때문에 다르게쓰기 묶음 판을 올리지 않아도 된다(`pack.version_bumped` 가 막지 않음 — 설계 범위 안의 결정). 이를 위해 `rp.align` 은 **새 모듈**에 두고 새 등록 모듈에서 등록한다 — 지금 요청 쪽 플러그인 모듈(`plugins_request.py`·`rpreq.py`)을 고치면 그 플러그인들의 import 닫힘 지문(§E5.1)이 바뀌어 `generate` 요청 지문이 흔들린다. 채택되면 그 변형을 `flow.judge` 로 옮기는 것이 묶음 판 올림이다(회차 4). (엔진 판 `gc-7` 자체는 사본 tree_digest 로 `unit_key` 를 바꾸지만, 그것은 지금도 판마다 일어나는 일이고 재생 대조는 `unit_key` 를 허용 칸으로 본다 ㉠ `testing/replay_diff.py:32`.)
 - **판정 변형 폴더의 허용 목록과 지문(GE68)** 〔GE68〕: 자리는 `pack/judge_variants/<변형 이름>/` 하나, 들어갈 수 있는 파일은 `prompt.md`·`schema.json`·`checklist.md`·`context.yaml` 넷뿐(그 밖의 파일·하위 폴더는 묶음 선언 검사가 `pack_invalid`). 변형은 `pack.yaml judge_variants.<이름>{prompt, schema, checklist, context}` 로 선언하고 선언과 폴더가 1:1 이어야 한다. `variant_digest` = 그 폴더 파일의 (상대 경로, sha256) 을 경로 순으로 이은 sha256 + 변형이 부르는 `context` 플러그인의 import 닫힘 지문. 이 폴더는 `request_digest`·`check_digest` 의 입력 목록에서 **빼고**(경로 규칙으로 — 파일 이름 열거 아님), `pack.version_bumped` 는 이 폴더만 바뀐 경우 판 올림을 요구하지 않는다. `rejudge.variant_declared`(precheck)가 `mode = aligned` 이면 선언·폴더·플러그인 등록을 함께 본다.
 - **갈래 순서와 캐시 사슬**: `current` 를 먼저 돌린다. 문답의 개발 묶음 전용 항목은 왕복 풀이 결과가 장부에 없어 `current` run 이 왕복 칸을 한 번 실제로 부르고(판정 모델 = 왕복 모델 — D2-0453), 다른 갈래는 `judge_reuse = current 의 judge_rerun` 으로 같은 왕복 결과를 캐시로 받는다 — 갈래마다 왕복이 달라지지 않게(판정 칸만 다름).
 - **망침 표본 감도** 〔GE65〕: 기준 장부와 같은 고르기 — 채택 단위를 **sha256(`probe:<seed>:<단위 id>`) 순**(같으면 id 순)으로 늘어놓고 앞 `judge_probes` 개(㉠ `packflow.py:1035` `probe_order` — 판 4 의 「id 순」은 틀린 문안), 시드는 기준 장부 값. 같은 망친 글을 갈래마다 판정 → `current` 는 기준 장부 망침 호출이 캐시로 맞음. 망친 글은 갈래 사이 같다(망침 플러그인 결정적).
 - **`limit` 과 파일럿(GE58)** 〔GE58〕: `limit` 은 **판정 항목 수**로 정의한다 — 항목을 `item_id` 순으로 늘어놓고 기준 장부 항목·개발 묶음 전용 항목 **각각** 앞 N 개, 망침 표본도 앞 N 개(N < `judge_probes` 일 때). 그래서 `current` 파일럿(N = 20)은 기준 장부 항목 20(캐시 — 원격 0)과 개발 묶음 전용 항목 20(원격)만 보낸다. `limit` 이 걸린 산출은 머리 `limit` 칸에 N 을 적고 `judge_compare` 가 받지 않는다(precheck `judge_compare.no_limit`). 원격 첫 run 은 언제나 파일럿이다(회차 3).
-- **원격 호출**: 판정 끝점 하나(`[commands.rejudge] network = true`, 끝점만 — 레시피 단계를 `compute.network_stages` 에 더하는 것은 D2-0479 ② 상시 승인, 회차 1). 갈래당 판정 항목 상한 ㉠ = 다르게쓰기 기준 366 + 개발 묶음 전용 150 = 516 · 문답 467 + 150 = 617(개발 묶음 전용 = 위 230 − audit14·15 통과 80, 재구성 불가·C1 재실행으로 더 줄어듦). 기준 장부의 판정 1회당 호출 ㉠ = 다르게쓰기 2.41(883/366) · 문답 1.77(825/467) — `single`·`aligned` 는 1. `current` 의 기준 장부 항목은 0.
-- **타입 `judge_rerun`(제안)** 〔GE52·GE53·GE55·GE58·GE59·GE67〕:
+- **원격 호출**: 판정 끝점 하나(`[commands.rejudge] network = true`, 끝점만 — 레시피 단계를 `compute.network_stages` 에 더하는 것은 D2-0479 ② 상시 승인, 회차 1). 갈래당 판정 항목 상한 ㉠ = 다르게쓰기 기준 366 + 개발 묶음 전용 150 = 516 · 문답 467 + 150 = 617(개발 묶음 전용 = 위 230 − audit14·15 통과 80, 재구성 불가·C1 재실행으로 더 줄어듦). 기준 장부의 판정 1회당 호출 ㉠ = 다르게쓰기 2.41(883/366) · 문답 1.77(825/467) — `single`·`aligned` 는 1. `current` 의 기준 장부 항목은 0. 〔GE79〕 문답의 1.77 은 판정 칸만의 값이고 왕복 호출(기준 장부 525 ㉡ 감사 GE79)은 따로 든다 — 개발 묶음 전용 항목의 원격 호출 어림에는 왕복을 더한다.
+- **타입 `judge_rerun`(제안)** 〔GE52·GE53·GE55·GE58·GE59·GE67·GE72·GE75〕:
 
 ```toml
 [types.judge_rerun]
@@ -1203,7 +1214,7 @@ status = "v1-draft"   # 생산자 rephrase·qagen rejudge(엔진 설계 §E9.10 
 provenance_class = "synthetic"   # 호출 기록이 생성 글을 담은 요청 본문을 그대로 가짐 — 학습·평가 원천이 아님(GE67)
 summary = "판정만 다시 한 장부 — 고정한 생성 글(기준 장부 판정 입력 + 개발 묶음 행)마다 판정 갈래 하나의 결과·호출. 생성 호출 없음, 학습 재료 아님"
 files = ["rejudge.json", "items/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
-record = "rejudge.json = {tool, contract_version, arm{name, mode, kind}, judge_model{name, family, served_model, license, request_fields}, items_digest, limit|null, base{content_id, checker_version, gen_model}, audits[{content_id}], checker_version, pack{id, version, request_digest, check_digest, variant_digest?}, gencore{version, tree_digest}, harness, counts{judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}}, tap{base_judge_keys, seen_judge_keys}, probe{n, caught, caught_by_kind}, calls{sent, cached}} · items = {item_id, origin(base|audit|both), unit_id, attempt?, attempt_key?, judge_input_sha256, text_sha256, row_ids[], c1{passed, reasons[]}, verdict(pass|fail|incomplete), reasons[], checklist[], quotes_ok, call_keys[], tokens{prompt, completion, reasoning}, latency_ms} · calls = generation_units 의 calls 꼴 그대로"
+record = "rejudge.json = {tool, contract_version, arm{name, mode, kind}, judge_model{name, family, served_model, license, request_fields}, items_digest, limit|null, base{content_id, checker_version, gen_model}, audits[{content_id}], checker_version, pack{id, version, request_digest, check_digest, variant_digest?}, gencore{version, tree_digest}, harness, counts{judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}}, tap{base_judge_keys, seen_judge_keys}, probe{n, caught, caught_by_kind}, calls{sent, cached}} · items = {item_id, origin(base|audit|both), unit_id, attempt?, unit_key?, judge_input_sha256, text_sha256, row_ids[], c1{passed, reasons[]}, outcome(pass|fail|incomplete), reasons[], checklist[], quotes_ok, call_keys[], tokens{prompt, completion, reasoning}, latency_ms} · calls = generation_units 의 calls 꼴 그대로"
 checks = ["rejudge.fields", "rejudge.items_order", "calls.fields", "calls.keys_resolve", "calls.single_model"]
 requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls 에 cell = gen 이 하나도 없음(생성 글 고정)
             "rejudge.base_judge_covered",    # 소비자: 판정 탭이 기준 장부의 판정·망침 호출 열쇠를 빠짐없이 지남(GE55)
@@ -1220,7 +1231,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
 - 판정에 한 번 이상 닿은 기준 장부 단위 U_base. 단위 u 의 판정 입력을 기준 장부의 시도 순(a₁, a₂ …)으로 둔다.
 - **갈래 X 의 단위 결과 = X 가 통과시킨 첫 시도를 「채택」으로, 하나도 없으면 탈락.** 채택 글 = 그 시도의 글. `current`(= 기준 장부 판정 A0)는 이 정의로 기준 장부 채택과 같다(시험 — `rejudge.current_matches_base`).
 - **채택률 = X 가 채택한 단위 수 ÷ |U_base|** (D2-0471 ② 의 「채택률」은 이 한 줄로 정의).
-- 치우침 한 가지(설계 범위 — 보고에 수를 적음): 기준 장부가 첫 시도에서 통과시킨 단위를 X 가 떨어뜨리면, 장부에 고쳐 쓴 둘째 시도가 없어 X 에게는 탈락으로 센다(실제 X 로 돌렸다면 고쳐 쓰기 기회가 있었음). 그래서 X 의 채택률은 **낮은 쪽으로** 치우친다 — 채택에 불리한 쪽이라 받아들이고 그 단위 수를 `no_rewrite_lost` 로 적는다. 판정 입력 단위의 통과 몫은 진단 칸(`judgments{n, pass}`)으로만 남긴다.
+- 치우침 한 가지(설계 범위 — 보고에 수를 적음): 기준 장부가 첫 시도에서 통과시킨 단위를 X 가 떨어뜨리면, 장부에 고쳐 쓴 둘째 시도가 없어 X 에게는 탈락으로 센다(실제 X 로 돌렸다면 고쳐 쓰기 기회가 있었음). 그래서 X 의 채택률은 **낮은 쪽으로** 치우친다 — 채택에 불리한 쪽이라 받아들이고 그 단위 수를 `no_rewrite_lost` 로 적는다. 판정 입력 단위의 통과 몫은 진단 칸(`items_judged{n, pass}`)으로만 남긴다.
 - 짝 부트스트랩은 **단위를 재표집**한다(시도·항목이 아님 — 같은 단위의 시도들이 함께 뽑힘), `BOOT_N`·시드는 지금 `compare` 와 같음.
 
 **지표**(갈래 X 마다; 판정 미완 `incomplete` 은 탈락으로 셈 — 지금 동작 `c2.judge_incomplete` 와 같음):
@@ -1246,7 +1257,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
 - **D2-0471 ① 의 귀결**: `single` 이 채택되면 판정 칸의 LLM 도구 반복을 끄고(`loop.judge.on = false`), `aligned` 가 채택되면 변형을 `flow.judge` 로 옮긴다 — 둘 다 묶음 판 올림(회차 4). 판정 모델은 바뀌지 않으므로 역할 상한 예외 안건은 없다(D2-0478 ①).
 - **생성 칸 꼴 비교**(생성 단일 호출 + 고쳐 쓰기 대 지금 — GE35): 판정 비교가 끝나 판정 갈래를 하나 고른 **뒤** 그 판정으로 고정하고(한 번에 하나만 바꿈) 생성 갈래 둘을 같은 파일럿 조각으로 `generate`(`harness` 파라미터만 다름) → 지금 명령 `compare`(`gen_compare`)로 채택률·토큰·망침 감도. 생성 글이 달라 개발 묶음 라벨을 쓸 수 없으므로 결함률은 **짝 라벨 도구마다 40쌍**(D2-0478 ③ — 같은 조각 두 갈래 글을 두 감사자가 라벨 → `gen_audit` 새 판, 층위 `pair`, `compare` 가 `audits` 로 읽음)으로 잰다 — 「크게 나빠짐(15%p 이상)」을 막는 안전 확인이고, 작은 차이는 단계 4 새 표본이 확인. 짝 라벨 전에는 「참고」로만 보고한다. 이 비교는 단계 3 에서 **글을 새로 생성하는 유일한 부분**(원격 — 생성·판정 둘 다).
 - **명령 `judge_compare`**: 입력 `judge_arms`(judge_rerun, many) · `audits`(gen_audit, many) · `base`(generation_units — 생성 토큰) → 산출 `judge_compare`(역할 `judge_report`). 원격 0(`network = false`). precheck: `judge_compare.same_items`(갈래들의 `items_digest` 같음) · `judge_compare.same_base`(모든 갈래의 `base.content_id` 가 `base` 입력과 같음 — GE70) · `judge_compare.same_setup`(검사기 판·묶음 지문의 판정 밖 부분 같음 — §E9.9 ⑩ 도 함께 고침) · `judge_compare.no_rewrite` · `judge_compare.no_limit`(GE58) · `judge_compare.has_reference`(`kind = reference` 갈래가 정확히 하나) · `params.decided`(채택 기준 값이 비지 않음 — 품질 갈래가 있으면 `quality_cost_cap` 포함). postcheck: 타입 checks(`judge_compare.fields`·`judge_compare.recompute` — 산출만으로 다시 셈) + `artifact.*`. 오류: `judge_compare_setup_mismatch`(input — 「갈래 <a>·<b> 의 판정 대상 글(items_digest)이나 기준 장부가 다르거나, 갈래 <a> 가 limit 이 걸린 파일럿 산출입니다. 같은 base·같은 개발 묶음으로 limit 없이 rejudge 를 다시 돌린 뒤」).
-- **타입 `judge_compare`(제안)** 〔GE50·GE56·GE57·GE71〕: `files = ["judge_compare.json", "judge_compare.md", "judge_compare.tsv"]` · `record = "judge_compare.json = {tool, reference_arm, arms[{name, kind(reference|cost|quality), metrics{n_units, accept_rate, no_rewrite_lost, judgments{n, pass}, capture{k, n}, normal_pass{k, n}, label_split_excluded, pass_defect{common{k, n, weighted, unweighted, filled_strata[]}, new_pass_n, optimistic, conservative, topup{n, k, round}|null, point|null, dev_estimate|null}, probe{n, caught, by_kind}, tokens_per_judgment, tokens_per_accepted, latency_p50, latency_p90, incomplete}}], diffs[{arm, metric, est, lo, hi}], decision[{arm, verdict(adopt|reject|needs_labels), rule(cost|quality), why}], chosen|null, criteria{…config 값 사본}, quality_target_ref{…참고}, inputs[{role, content_id}]}"` · `checks = ["judge_compare.fields", "judge_compare.recompute"]` · `provenance_class = "derived"`.
+- **타입 `judge_compare`(제안)** 〔GE50·GE56·GE57·GE71·GE72〕: `files = ["judge_compare.json", "judge_compare.md", "judge_compare.tsv"]` · `record = "judge_compare.json = {tool, reference_arm, arms[{name, kind(reference|cost|quality), metrics{n_units, accept_rate, no_rewrite_lost, items_judged{n, pass}, capture{k, n}, normal_pass{k, n}, label_split_excluded, pass_defect{common{k, n, weighted, unweighted, filled_strata[]}, new_pass_n, optimistic, conservative, topup{n, k, round}|null, point|null, dev_estimate|null}, probe{n, caught, by_kind}, tokens_per_item, tokens_per_accepted, latency_p50, latency_p90, incomplete}}], diffs[{arm, metric, est, lo, hi}], decision[{arm, outcome(adopt|reject|needs_labels), rule(cost|quality), why}], chosen|null, criteria{…config 값 사본}, quality_target_ref{…참고}, inputs[{role, content_id}]}"` · `checks = ["judge_compare.fields", "judge_compare.recompute"]` · `provenance_class = "derived"`.
 
 #### (라) config 키 제안 — 주석 블록(Q-E12, 실키 전환은 배선 회차)
 
@@ -1266,7 +1277,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
   #   acceptance_drop_max_pp: 3           # 채택률(단위)이 이만큼까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄) — 모든 갈래
   #   defect_rise_max_pp: 5               # 판정 통과분 결함률이 이만큼까지 올라도 비열등 — 비용 절감 갈래만
   #   require_cost_reduction: true        # 채택 1건당 토큰(생성 + 판정)이 줄어야 채택 — 비용 절감 갈래(LLM 도구 끄기)만(D2-0479 ①)
-  #   quality_cost_cap: null              # 사람 값(열린 결정 Q-E20) — 품질 개선 갈래의 채택 1건당 토큰 상한. 품질 갈래는 결함률이 기준보다 낮으면(보수 끝) 채택(D2-0479 ①)
+  #   quality_cost_cap: null              # 사람 값(열린 결정 Q-E20 — 꼴: 기준 갈래 채택 1건당 토큰의 배수, 추천 1.5) — 품질 개선 갈래(다르게쓰기만)의 채택 1건당 토큰 상한. 품질 갈래는 결함률이 기준보다 낮으면(보수 끝) 채택(D2-0479 ①)
   #   same_rewrites_and_candidates: true  # 고쳐 쓰기 횟수·후보 수 양쪽 같게(결정 문구 — rejudge 는 고정 글 한 번 판정으로 지킴)
   #   defect_decide_on: point_with_bounds # D2-0478 ④ — 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더(구간 끝 규칙 아님)
   #   new_pass_topup_max: 40              # D2-0478 ② — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 라벨(도구·갈래마다)
@@ -1289,8 +1300,8 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
 **회차 0 — 조율자(원격 0) — 끝남** 〔GE62〕: gc-6 장부 행·Q-E18 확인(D2-0477) · 사람 안건 Q-E14~Q-E17 결정(D2-0478) · GE57·GE60·GE69 결정(D2-0479). 판 4 가 회차 0 에 둔 「기준 장부 낡음 확인」은 회차 1 의 전후 확인으로 옮겼다(아래 ⑦). 기준 장부의 판 ㉠: 다르게쓰기 `rephrase-pilot-units.qwen3-5-122b-a10b` v26(`e948c598febc`) · 문답 `qagen-pilot-units.qwen3-5-122b-a10b` v30(`3ca83ba5252c`) — `output/<도구>/<이름>/_versions.jsonl`.
 
 **회차 1 — 계약(contract-designer + 조율자, 원격 0) — 확정 목록** 〔GE51·GE52·GE60·GE61·GE69·GE70〕:
-1. **types.toml**: 새 타입 셋 `gen_audit`·`judge_rerun`·`judge_compare` — 문안은 위 (가)·(나)·(다)(이 판). 생성 공통 §G9.5 대체 표시는 판 4 에서 함.
-2. **두 `tool.toml`**(추가만 — 계약 판 2 유지, §E7.5): 명령 `[commands.audit_import] network = false`·`[commands.rejudge] network = true`·`[commands.judge_compare] network = false` · consumes/produces = (나) 역할 표(기존 `chunks`·`registry`·`blocklist` 항목에 `commands` 더함, `audits` 한 항목, 새 역할 `base`·`judge_reuse`·`judge_arms`·`origin_units`·`origin_texts`, 산출 `dev_audit`·`rerun`·`judge_report`) · 산출마다 postcheck(타입 checks·requires 전부 + `gen.no_secrets`(audit_import·rejudge) + `artifact.*`) · 파라미터(`rounds`·`audit_dir`·`audit_pins`·`judge_arm`·`limit`·`judge_arms`·`base`·채택 기준 칸 — 열쇠 쪽 표지 포함) · precheck 항목(위 (가)·(나)·(다)의 새 이름 전부) · 오류 일곱(`audit_source_unreadable`·`audit_join_failed`·`audit_source_changed`·`rejudge_base_mismatch`·`rejudge_params_mismatch`·`judge_self_judging`·`judge_compare_setup_mismatch`) · rephrase `audits` 파라미터 문서 고침, qagen 은 `audits` 새로. `aligned` 관련 선언은 rephrase 만.
+1. **types.toml**: 새 타입 셋 `gen_audit`·`judge_rerun`·`judge_compare` — 문안은 위 (가)·(나)·(다)(이 판, 금지 어휘 없음 — GE72). 생산자가 아직 없는 타입은 계약 시험에서 정보로만 보고된다 ㉠(`test_contract_types.py:92` — 실패 아님). 생성 공통 §G9.5 대체 표시는 판 4 에서 함.
+2. **두 `tool.toml` — 회차 2 로 옮김** 〔GE73〕: 계약 시험 `test_parameters_match_params_model`·`test_parameters_equal_generated_table` ㉡(감사 GE73 — `test_contract_tools.py:167·223`)은 `tool.toml [parameters]` 가 도구 소스의 파라미터 모델과 같아야 통과한다. 새 소비 역할은 모두 같은 이름의 파라미터여야 하므로(spine `recipe.py:375`), tool.toml 만 먼저 넣으면 파라미터 모델(회차 2)과 어긋나 회차 1 끝 조건이 깨진다. 그래서 tool.toml 선언은 **회차 2 에서 파라미터 모델과 같은 커밋**으로 넣는다. 넣을 내용(회차 1 이 문안으로 확정 — 이 절 그대로): 명령 `[commands.audit_import] network = false`·`[commands.rejudge] network = true`·`[commands.judge_compare] network = false` · consumes/produces = (나) 역할 표(기존 `chunks`·`registry`·`blocklist` 항목에 `commands` 더함, `chunks` 의 `action` 에 `rejudge = "train"`(GE78), `audits` 한 항목, 새 역할 `base`·`judge_reuse`·`judge_arms`·`origin_units`·`origin_texts`, 산출 `dev_audit`·`rerun`·`judge_report` 와 계보(GE83)) · 산출마다 postcheck(타입 checks·requires 전부 + `gen.no_secrets`(audit_import·rejudge) + `artifact.*`) · **파라미터 전부**: 소비 역할과 같은 이름(`base`·`audits`(qagen 은 새로)·`judge_reuse`·`judge_arms`·`origin_units`·`origin_texts`) + `rounds`·`audit_dir`·`audit_pins`·`judge_arm`·`limit`·채택 기준 칸(`acceptance_drop_max_pp`·`defect_rise_max_pp`·`require_cost_reduction`·`quality_cost_cap`·`defect_decide_on`·`new_pass_topup_max`·`quality_target`) — 열쇠 쪽 표지 포함 · precheck 항목(위 (가)·(나)·(다)의 새 이름 전부) · 오류 일곱(`audit_source_unreadable`·`audit_join_failed`·`audit_source_changed`·`rejudge_base_mismatch`·`rejudge_params_mismatch`·`judge_self_judging`·`judge_compare_setup_mismatch`) · rephrase `audits` 파라미터 문서 고침. `aligned` 관련 선언은 rephrase 만. 계약 판 2 유지(추가만 — §E7.5).
 3. **엔진 `scope.py`**: **고치지 않는다**(GE52 — 새 postcheck 이름은 모두 타입 사전 checks·requires 로 범위 안). 그래서 회차 1 은 엔진 판을 올리지 않는다.
 4. **config 주석 블록**: 위 (라) — 조율자가 `synth.yaml` 에 넣음.
 5. **모델 설정 한 쌍 정리(D2-0479 ③ — 조율자, 실키)**: `synth.generation.gen_models` → `[qwen3-5-122b-a10b]` · `bulk_model` → `qwen3-5-122b-a10b` · `cross_judge.pairs` → `{qwen3-5-122b-a10b: gpt-oss-120b}`(반대 방향 짝 지움) · `cross_judge.specs` 의 Qwen 판정 항목은 지움 권장(쓰는 곳 없음 — 남겨도 해는 없으나 「한 쌍」 문구와 맞춤) · 열린 결정 Q2-155(대량 생성 모델 = Qwen)·Q2-161(Solar 를 쓰지 않으므로 닫음) 닫기. 읽는 곳 ㉠: `gen_models`·`bulk_model` 은 레시피에서 읽는 단계가 없음(`grep synth.generation.gen_models recipes/police/recipe.yaml` 0줄), `cross_judge.pairs`·`specs` 는 `rephrase_pilot`·`qagen_pilot` 의 `paired_models`·`paired_model_specs`(recipe.yaml 2660·2661·2700·2701행) — `chunk_pilot` 은 읽지 않음.
@@ -1317,6 +1328,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
   #   command: rejudge
   #   runs:
   #     - id: current
+  #       each_model: {list: rephrase.gen_models, use: generator}   # GE74 — spine 은 params.model 이 있을 때만 생성·짝(판정) 끝점 env 를 넘김(runner.py:221~231). 산출 이름에 .<모델> 이 붙음
   #       consumes:
   #         base: "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@v26"   # 판 고정(GE70)
   #         audits: ["art://rephrase/rephrase-dev-audit@approved"]
@@ -1330,7 +1342,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
   #       outputs:
   #         rerun: rephrase-rejudge-current
   # rephrase_rejudge_single:                # current 와 같은 꼴 + judge_reuse
-  #   ...  judge_arm: synth.generation.judge_compare.arms.single · consumes judge_reuse: "art://rephrase/rephrase-rejudge-current@approved" · outputs rerun: rephrase-rejudge-single
+  #   ...  judge_arm: synth.generation.judge_compare.arms.single · consumes judge_reuse: "art://rephrase/rephrase-rejudge-current.qwen3-5-122b-a10b@approved" · outputs rerun: rephrase-rejudge-single
   # rephrase_rejudge_aligned:               # 같은 꼴 — arms.aligned · outputs rerun: rephrase-rejudge-aligned
   # rephrase_judge_compare:                 # 원격 0
   #   tool: rephrase
@@ -1338,7 +1350,7 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
   #   runs:
   #     - id: compare
   #       consumes:
-  #         judge_arms: ["art://rephrase/rephrase-rejudge-current@approved", "art://rephrase/rephrase-rejudge-single@approved", "art://rephrase/rephrase-rejudge-aligned@approved"]
+  #         judge_arms: ["art://rephrase/rephrase-rejudge-current.qwen3-5-122b-a10b@approved", "art://rephrase/rephrase-rejudge-single.qwen3-5-122b-a10b@approved", "art://rephrase/rephrase-rejudge-aligned.qwen3-5-122b-a10b@approved"]   # GE74 — 모델 갈래 이름
   #         audits: ["art://rephrase/rephrase-dev-audit@approved"]
   #         base: "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@v26"
   #       params_from_config:
@@ -1356,7 +1368,8 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
    `limit`(파일럿)은 레시피 키가 아니라 `pmodel run <단계> --limit N` 의 표본 실행 인자로 넣는다(spine `SAMPLE_KEYS = ("sample", "limit")` ㉠ `pmodel_core/recipe.py:41`·`cli.py:29` — 표본 실행 산출은 `judge_compare.no_limit` 이 받지 않음). 파일럿 산출 `rephrase-pilot`·`qagen-pilot` 의 실수 재생성 방지: 회차 3 실행은 **단계 이름을 적은 `pmodel run <단계>` 로만** 하고 `pmodel next` 가 파일럿 두 단계를 「다시 돌릴 것」으로 내놓아도 돌리지 않는다(⑦ 에서 장부에 적은 사실).
 9. **도구 계약 문서**: `docs/tools/rephrase.md`·`qagen.md` 에 명령 셋 절(입력·산출·precheck·오류 회복 문구·「감사 시트 꼴」 절 — 위 GE66 이름 꼴)을 더함.
 10. 봉인 단계 도구(`tools/pbench` 등)의 선언은 건드리지 않는다(D2-0475 — `SEALED_TOOL_CHECK_PREFIXES` 시험이 지킴).
-- 회차 1 끝 조건: `pytest packages/pmodel-testing` 실패 0 · 레시피 검증(주석 초안이라 영향 없음) · ⑦ 전후 확인 기록 · contract-auditor 재감사.
+11. **열린 결정 정리(조율자 — GE82)** 〔GE82〕: `docs/decisions/open.md` 의 Q2-155·Q2-161 에 「닫힘(D2-0479)」 표시 · 사람 값 Q-E20(§E10)을 Q2 로 등록 · `gen_pilot_compare` 단계(recipe.yaml — Solar 장부를 참조 ㉡ 감사 GE82)는 모델 한 쌍 정리와 함께 Solar 갈래를 빼거나 「옛 비교 기록」 주석으로 돌림(조율자가 ⑦ 전후 확인 안에서).
+- 회차 1 끝 조건: `pytest packages/pmodel-testing` 실패 0(회차 1 은 types.toml·문서·config·레시피 주석만 바꿈 — GE73) · 레시피 검증(주석 초안이라 영향 없음) · ⑦ 전후 확인 기록 · contract-auditor 재감사.
 
 **회차 2 — 구현(tool-builder, 원격 0 — 가짜 엔진·재생만)**:
 
@@ -1368,11 +1381,11 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
 | `…/gencli.py` | `run_audit_import`·`run_rejudge`·`run_judge_compare` · `GenTool` 깃발 `audit_enabled`·`rejudge_enabled` · 훅 `audit_rows`·`judge_candidate_of(row)` | 두 도구 가짜 엔진으로 세 명령 끝까지 |
 | `…/gencheck.py` | 새 precheck/postcheck 함수와 함수표 항목(`devaudit.*`·`rejudge.*`·`judge_compare.*`) | 항목마다 음성 대조 하나 |
 | `…/compare.py` | 판정 비교 지표(단위 셈 — GE56)·층 가중(GE71)·두 끝 식·추가 라벨 표집(`topup` 순)·단위 짝 부트스트랩·채택 규칙 두 종류(GE57)·md/tsv · §E9.9 ⑩(`SETUP_KEYS` 에 `pack`) | 손으로 셈한 작은 표(갈래 셋·단위 20, 두 번 판정된 단위 포함)와 같음, 경계 사례 여섯(비용 갈래 통과·기각·라벨 더 필요, 품질 갈래 개선·기각·라벨 더 필요) |
-| `…/params.py` | `judge_arm`·`audits`·`base`·`limit`·채택 기준 칸 · 열쇠 쪽 표지(`judge_arm` = request) | `test_params_key_side_declared`·`test_plugin_reads_params` 통과 |
+| `…/params.py`·도구 파라미터 모델 | 회차 1 ② 의 파라미터 전부(소비 역할과 같은 이름 포함 — GE73) · 열쇠 쪽 표지(`judge_arm` = request) | `test_params_key_side_declared`·`test_plugin_reads_params` 통과 |
 | `…/errors.py` | §E9.9 ⑨ `errors.ERRORS` 정본(새 오류 일곱 포함) — `tool.toml [errors]` 대조 시험 | 두 도구 사본·`tool.toml` 같음 |
 | `tools/rephrase/pack/` · `tools/rephrase/src/…/rpalign.py`(새)·`plugins_judge.py`(새 등록 모듈) | `judge_variants/aligned/`(프롬프트·스키마·점검표·context) · `rp.align`(context 플러그인 — `sentcheck` 문장 나누기 재사용, 새 모듈). `pack.yaml` 의 다른 선언·지금 플러그인 모듈은 그대로 | 묶음 선언 검사, 문장 짝 결정성(두 번 같음), `generate` 의 `request_digest` 불변 |
-| `tools/{rephrase,qagen}/src/…/cli.py` | `GENTOOL` 깃발·훅(`audit_rows` — 도구 시트 꼴, 몫 표지 `rp`·`qa`) | 도구 시험 |
-| `tools/{rephrase,qagen}/tool.toml` | 회차 1 계약 그대로 · `toolspec --sync-copies`·`vendor sync` | `packages/pmodel-testing` 실패 0, 두 도구 `generate` 재생 동등(3,203/3,203·2,214/2,214 — 생성 길은 안 바뀜) |
+| `tools/{rephrase,qagen}/src/…/cli.py`·`checks.py` | `GENTOOL` 깃발·훅(`audit_rows` — 도구 시트 꼴, 몫 표지 `rp`·`qa`, 표지 없는 섞인 폴더는 열쇠 `task` 칸 — GE80) · 감사 입력 금지 검사(`_audit_forbidden` — rephrase `checks.py:107` ㉡ 감사 GE81)를 **`generate` 명령에만** 적용하도록 고침 〔GE81〕 | 도구 시험 · `rejudge`·`judge_compare` 가 `audits` 를 받아도 막히지 않고 `generate` 는 그대로 막힘(음성 대조) |
+| `tools/{rephrase,qagen}/tool.toml` | 회차 1 ② 의 확정 문안을 **파라미터 모델과 같은 커밋**으로(GE73) · `toolspec --sync-copies`·`vendor sync` | `packages/pmodel-testing` 실패 0, 두 도구 `generate` 재생 동등(3,203/3,203·2,214/2,214 — 생성 길은 안 바뀜) |
 | `recipes/police/recipe.yaml` | 회차 1 주석 초안을 실행 단계로 풂(도구 명령 구현 뒤) · 필요하면 ⑥ `network_stages` | `pmodel status` 에 새 단계가 보이고 앞 단계 상태 불변 |
 
 - 엔진 판 `gc-7`(RELEASES 기록). 도구 소스가 바뀌므로 회차 끝에 `pmodel status` 낡음 표시를 다시 본다(§E9.2 조건 ⑥).
@@ -1466,8 +1479,13 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
              (다) 상한 없음, 기록만
   셈 ㉠    : 지금 방식의 판정 1회당 호출 다르게쓰기 2.41·문답 1.77, 문장 맞대기는 짝마다 한 번이지만 짝이 글의 문장 수만큼이라
              비용이 오를 수도 내릴 수도 있음 — 실측은 판정 재실행 파일럿(§E9.10 (마) 회차 3 ③)이 처음 냄
-  추천     : (가) — 결정이 「비용은 상한만」이라 했고, 같은 자(채택 1건당 토큰)로 이미 비용 절감 갈래를 재므로 새 측정이 필요 없음.
-             배수 값은 researcher 제안(선행 연구·우리 예산)을 받아 사람이 정함
+  범위     : 문장 맞대기는 다르게쓰기에만 있으므로 이 상한은 다르게쓰기에만 걸림(문답은 영향 없음). 토큰 배수보다 GPU 시간이
+             더 늘 수 있음 — 판정 칸은 출력(생각) 토큰 몫이 커서(조사 문서 ㉢ — 아래 경로 직접 확인)
+  조사     : docs/research/2026-11-14_quality-judge-cost-cap.md — 기준 장부 다르게쓰기 v26 의 채택 1건당 토큰·판정 칸 몫과
+             배수 후보(1.25·1.5·2.0)마다 허용되는 판정 토큰 배수·GPU 시간 증가를 셈. 값 자체의 선행 연구는 없음(우리가
+             처음 정하는 값), 문장 단위 판정은 비용이 늘고 이득이 불분명할 수 있다는 반대 근거가 있음(MiniCheck — 영어 벤치)
+  추천     : (가) 배수 1.5 — researcher 추천. 아직 재지 않은 문장 맞대기를 미리 막지 않으면서 다르게쓰기 대량 생성 시간
+             증가를 2배 미만으로 묶음. 같은 자(채택 1건당 토큰)로 이미 비용 절감 갈래를 재므로 새 측정이 필요 없음
   되돌리기 : 쉬움(설정 값 하나)
   기한     : 판정 비교표 첫 계산 전(파일럿 결과를 본 뒤 정해도 됨)
 ```
@@ -1651,3 +1669,20 @@ requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls �
 | GE69 | 권고 | 결정(D2-0479 ③) — 회차 1 에서 조율자가 모델 설정 한 쌍 정리·Q2-155·Q2-161 닫음, `pmodel status` 전후 확인 조건 | §E9.10 (마) 회차 1 ⑤⑦·§E10 |
 | GE70 | 권고 | 반영 — 기준 장부는 `@v26`·`@v30` 판 고정으로 읽음, 파일럿 단계는 다시 돌리지 않음(단계 이름 지정 실행만), `judge_compare.same_base`·`no_limit` | §E9.10 (다)·(마) 회차 1 ⑦⑧ |
 | GE71 | 권고 | 반영 — 판마다 `sampling` 기록(audit14 층화로 보임·audit15 아님 ㉠), 판정 통과분 결함률은 사후 층 가중 + 가중 안 한 값 나란히 | §E9.10 (가)·(다) |
+
+**판 4.1 재감사(GE72~GE83, contract-auditor 2026-11-14 — 원문은 조율자가 `docs/reviews/2026-11-14_generation-engine-audit-v4.1.md` 로 저장) 처리** 〔판 4.1〕:
+
+| GE | 등급 | 처리 | 절 |
+|---|---|---|---|
+| GE72 | 막음 | 반영 — 세 타입 문안에서 spine 금지 어휘(`verdict`·`judgment`·`judgement`) 제거: `outcome`·`raw_label`·`purpose(dev\|selection)`·`items_judged`·`tokens_per_item` | §E9.10 (가)·(나)·(다) |
+| GE73 | 막음 | 반영 — 두 `tool.toml` 선언을 회차 2(파라미터 모델과 같은 커밋)로 옮김, 회차 1 = types.toml·문서·config·레시피 주석, 파라미터 목록에 소비 역할 이름 전부 | §E9.10 (마) 회차 1 ②·끝 조건·회차 2 표 |
+| GE74 | 고쳐야 함 | 반영 — `rejudge` 레시피 초안에 `each_model`, 산출 이름 `.qwen3-5-122b-a10b`·`judge_compare` 참조 고침, 파라미터 `model`, `base_params_match` 가 모델 이름도 봄 | §E9.10 (나)·(마) ⑧ |
+| GE75 | 고쳐야 함 | 반영 — 칸별 출처 표(장부 위치 = 단위 장부, 문체·대상 = 통과분 산출 → 시트 → 배정 재계산, 판정 입력 sha = `rejudge` 탭), `attempt_key` → `unit_key`, `devaudit.text_sha` 의 장부 대조 지움 | §E9.10 (가)·(나) |
+| GE76 | 고쳐야 함 | 반영 — 시작 조건 ⑥ 을 파일럿 두 단계에 한해 「낡음을 장부에 적고 판 고정으로 읽음」으로 | §E9.2 |
+| GE77 | 고쳐야 함 | 반영 — §E9.2 의 「비용 감소」 두 곳에 갈래 종류 구분(D2-0479 ①) | §E9.2 |
+| GE78 | 고쳐야 함 | 반영 — `chunks` 권리 행위 `rejudge = "train"`(보수 쪽 — 설계 범위) | §E9.10 (나) 역할 표 |
+| GE79 | 권고 | 반영 — 탭 완전성 칸 집합에 문답 왕복, 왕복 호출을 원격 어림에 더함 | §E9.10 (나) |
+| GE80 | 권고 | 반영 — audit5 처럼 표지 없는 섞인 폴더는 열쇠 `task` 칸으로 가름 | §E9.10 (가)·회차 2 표 |
+| GE81 | 권고 | 반영 — 회차 2 표에 감사 입력 금지 검사를 `generate` 에만 적용 | §E9.10 (마) 회차 2 |
+| GE82 | 권고 | 반영(조율자 일로) — Q2-155·Q2-161 닫힘 표시·Q-E20 등록·`gen_pilot_compare` 의 Solar 참조 정리 | §E9.10 (마) 회차 1 ⑪ |
+| GE83 | 권고 | 반영 — 새 산출 셋의 계보·출처 등급·권리 전달 | §E9.10 (나) 역할 표 |
