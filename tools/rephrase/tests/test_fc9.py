@@ -328,6 +328,6 @@ def test_skills_were_bumped_and_say_the_new_rules():
         v == 7 and "위촉" in t and "한 달 안에" in t and "단서" in t and "항 번호" in t
     )  # 판 2.11: 5 → 6, 판 2.12: 6 → 7
     v, t = meta("rj-base")
-    assert v == 9 and "원문의 제목이나 원문에 있는 낱말로만" in t
+    assert v == 10 and "원문의 제목이나 원문에 있는 낱말로만" in t  # 판 2.13: 9 → 10
     v, t = meta("rj-law-verbatim")
-    assert v == 4 and "공포된 날" in t
+    assert v == 5 and "인용마다 대 봅니다" in t  # 판 2.13: 4 → 5 (여덟 줄 → 세 줄)

@@ -23,6 +23,7 @@ from . import _frame as F
 from . import checks as CK
 from . import factcheck as FC
 from . import gencore as G
+from . import rpcheck as RC
 from . import sentcheck as SCK
 from . import units as U
 from ._vendor import manifest as M
@@ -48,6 +49,7 @@ USED = {
         "judge_max_tokens",
         "c2_retry",
         "n_candidates",
+        "diversity_mode",
         "diversity_floor",
         "jaccard_max",
         "self_check_tool",
@@ -87,6 +89,10 @@ def params_for(p: RephraseParams, command: str, engine: str) -> dict[str, Any]:
     # 판 2.11 — 기본값(후보 1개·기본 하한/자카드 상한이고 diversity 검사를 안 켬)이면 키를 지워 옛 params_hash 를 그대로 둠
     if d.get("n_candidates") == 1:
         d.pop("n_candidates", None)
+    if (
+        d.get("diversity_mode") == "enforce"
+    ):  # 판 2.13 — 기본(옛 동작)이면 키를 지워 옛 params_hash 를 그대로 둠
+        d.pop("diversity_mode", None)
     if "diversity" not in (d.get("fact_checks") or []) and (
         d.get("diversity_floor") == dict(DEFAULT_FLOOR)
         and d.get("jaccard_max") == DEFAULT_JACCARD_MAX
@@ -119,6 +125,7 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
         "gencore": G.GENCORE_VERSION,
         "factcheck": FC.CHECKER_VERSION,
         "sentcheck": SCK.SENTCHECK_VERSION,
+        "rpcheck": RC.RPCHECK_VERSION,
     }
     pk = ["httpx"] if engine == "openai_http" else []
     if harness == "agent":
@@ -281,7 +288,7 @@ def _diversity_measure(
     return out
 
 
-def _effective_measure(outcomes: list[G.UnitOutcome], enforced: bool) -> dict[str, Any]:
+def _effective_measure(outcomes: list[G.UnitOutcome], mode: str) -> dict[str, Any]:
     """rephrase.effective_accept_rate — 채택(generated)이면서 다양성 하한을 넘은 단위 ÷ 생성이 돈 단위. 판 비교의 주 지표(채택률은 보조)."""
     units = [o for o in outcomes if o.status != "skipped"]
     gen = [o for o in units if o.status == "generated"]
@@ -294,7 +301,8 @@ def _effective_measure(outcomes: list[G.UnitOutcome], enforced: bool) -> dict[st
         "below_floor_units": sum(1 for o in units if o.extra.get("below_floor")),
         "rate": G.pct(st["ok"], len(units)),
         "accept_rate": G.pct(len(gen), len(units)),
-        "floor_enforced": enforced,
+        "floor_enforced": mode == "enforce",
+        "floor_mode": mode,
     }
 
 
@@ -535,9 +543,7 @@ def _units_json(
             {"id": U.PROMPT_JUDGE_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_JUDGE_ID))},
         ],
         "sampling": p.sampling[p.model.name].model_dump() if p.sampling else None,
-        "checker_version": FC.checks_digest()
-        if not SCK.enabled(env.enabled_checks())
-        else FC.checks_digest() + "+" + G.sha_hex(SCK.checks_digest_part())[:8],
+        "checker_version": FC.checks_digest() + "+" + RC.checks_digest_part()[:8],
         "cleanup_rule": G.CLEAN_RULE,
         "numnorm": FC.NUMNORM,
         "inputs": inputs,
@@ -839,7 +845,8 @@ def _run_generate(
     )
     m["rephrase.diversity"] = _diversity_measure(outcomes, div, {u.id: u.style for u in units})
     m["rephrase.effective_accept_rate"] = _effective_measure(
-        outcomes, "rp.diversity" in env.enabled_checks()
+        outcomes,
+        ("off" if "rp.diversity" not in env.enabled_checks() else p.diversity_mode),
     )
     m["rephrase.nbest"] = _nbest_measure(outcomes, calls, p.n_candidates)
     first_prompt = [

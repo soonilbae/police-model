@@ -19,7 +19,7 @@ from . import _frame as F
 from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
-from . import sentcheck as SCK
+from . import rpcheck as RC
 from . import textcheck as TC
 from . import units as U
 from ._vendor import manifest as M
@@ -584,20 +584,23 @@ def post_pieces(
             )
         models.add((g["generator"]["name"], g["generator"]["served_model"]))
         legal = U.stratum_of(sr, p.strata) in U.LEGAL_STRATA
-        res = FC.run_checks(
+        res = RC.run(
             sr["text"],
             r["text"],
-            legal_quoted=legal,
-            boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
-            known_names=U.law_name_table(src.values()).values(),
-            only=on,
-            speech_level=U.speech_level_of(p, g["audience"]),
+            legal=legal,
             style=g[
                 "style"
             ],  # 생성 때 C1(run_fact_checks)과 같은 입력 — 구조 요약 문체의 제목·글머리표 면제·길이 구간
+            on=on,
+            boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+            boundary_on=bool(p.boundary_terms),
+            known_names=U.law_name_table(src.values()).values(),
+            speech_level=U.speech_level_of(p, g["audience"]),
         )
         bad = [x for x in res if x.failed]
-        if D.CHECK_ID in on:  # 판 2.11 — 켠 run 은 채택분의 다양성도 처음부터 다시 잼
+        if (
+            D.CHECK_ID in on
+        ):  # 판 2.11 — 켠 run 은 채택분의 다양성도 처음부터 다시 잼(판 2.13: record 면 완전 복사만 탈락)
             dv = D.check(
                 D.measure(
                     sr["text"],
@@ -606,16 +609,11 @@ def post_pieces(
                     floors=p.diversity_floor,
                     jaccard_max=p.jaccard_max,
                     boundary_terms=p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
-                )
+                ),
+                mode=p.diversity_mode,
             )
             if dv.failed:
                 bad.append(dv)
-        # 판 2.12 — 켠 run 은 채택분에 끊긴 문장·붙여 쓴 비문·한정어 탈락도 처음부터 다시 잼
-        bad += [
-            x
-            for x in SCK.run_checks(sr["text"], r["text"], style=g["style"])
-            if x.failed and x.check in on
-        ]
         if bad:
             f.append(
                 _f(
@@ -691,8 +689,6 @@ def post_pieces(
 
 def _enabled(p: RephraseParams) -> set[str]:
     on = {U.CHECK_SHORT[k] for k in p.fact_checks}
-    if p.boundary_terms:
-        on.add("rp.boundary_pairs")
     return on | set(U.ALWAYS_ON)
 
 
@@ -828,29 +824,39 @@ def _diversity_problems(ln: dict[str, Any], p: RephraseParams) -> list[F.Finding
     f: list[F.Finding] = []
     uid = ln.get("id")
     dv = ln.get("diversity")
+    rec = p.diversity_mode == "record" and D.CHECK_ID in _enabled(
+        p
+    )  # 판 2.13 — 하한 미달을 기록만 하는 run
     if ln.get("below_floor"):
-        if (
-            ln["status"] != "check_failed"
-            or ln.get("stage") != "c1"
-            or ln.get("reasons") != [D.CHECK_ID]
-        ):
+        failed_c1 = (
+            ln["status"] == "check_failed"
+            and ln.get("stage") == "c1"
+            and ln.get("reasons") == [D.CHECK_ID]
+        )
+        recorded = rec and ln["status"] == "generated" and (dv or {}).get("status") == "below_floor"
+        if not (failed_c1 or recorded):
             f.append(
                 _f(
                     "units.fields",
-                    f"{uid}: below_floor 인데 상태가 check_failed{{c1}}·이유 [rp.diversity] 가 아님",
+                    f"{uid}: below_floor 인데 상태가 check_failed{{c1}}·이유 [rp.diversity] 도, 기록만 run 의 채택·하한 미달도 아님",
                 )
             )
-    elif (
-        D.CHECK_ID in _enabled(p)
-        and ln["status"] == "generated"
-        and (dv is None or dv.get("status") not in ("ok", "not_applicable"))
-    ):
-        f.append(
-            _f(
-                "units.fields",
-                f"{uid}: 다양성 검사를 켰는데 generated 단위의 다양성이 하한 통과·재지 못함이 아님({(dv or {}).get('status')})",
+    elif D.CHECK_ID in _enabled(p) and ln["status"] == "generated":
+        okst = ("ok", "not_applicable") if not rec else ("ok", "not_applicable", "below_floor")
+        if dv is None or dv.get("status") not in okst:
+            f.append(
+                _f(
+                    "units.fields",
+                    f"{uid}: 다양성 검사를 켰는데 generated 단위의 다양성이 하한 통과·재지 못함이 아님({(dv or {}).get('status')})",
+                )
             )
-        )
+        elif rec and dv.get("status") == "below_floor":
+            f.append(
+                _f(
+                    "units.fields",
+                    f"{uid}: 기록만 run 의 채택 단위가 하한 미달인데 below_floor 표지가 없음",
+                )
+            )
     nb = ln.get("nbest")
     if nb is not None:
         att0 = ln["attempts"][0] if ln.get("attempts") else {}

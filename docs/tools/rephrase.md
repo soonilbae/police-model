@@ -58,8 +58,9 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `c1.truncated` | `finish_reason = length` |
 | `c1.call_limit` | 생성 칸 모델 호출 상한 도달 |
 | `rp.numbers` | 숫자·날짜·기간 값 다중집합이 같음(`numnorm-1` — 생성 공통 §G7.2). **판 2.9(`fc-8`)**: 법령·행정규칙 `quoted_explain` 은 원문에 있는 값이 인용+풀이로 원문보다 더 자주 나오는 것을 허용(원문에 없는 값·빠진 값은 그대로 탈락, `rp.conditions` 의 「both」 갈래도 원문의 2배까지), 날짜·개정 이력 주석·목록 번호 탐지기 오탐 고침 |
-| `rp.boundary_pairs` | 「수치 + 경계어」 짝 보존(`synth.legal_boundary_terms`) |
-| `rp.modality` · `rp.polarity` · `rp.proviso` | 양태·극성·단서 대응 |
+| ~~`rp.boundary_pairs`~~ | 「수치 + 경계어」 짝 보존(`synth.legal_boundary_terms`) — **판 2.13: `rp.numbers` 의 한 갈래로 합침**(c1 표 줄 없음, 경계어 목록이 비면 그 갈래만 기록만) |
+| `rp.modality` · `rp.polarity` | 양태·극성 대응(극성은 config 에서 빼 기록만) |
+| ~~`rp.proviso`~~ | 「다만」 단서 대응 — **판 2.13: `rp.conditions` 의 한 갈래로 합침** |
 | `rp.no_new_entities` | 원문에 없는 수·조문·법령 이름·사람 이름 꼴 없음 |
 | `rp.law_verbatim` | §3.3(법령·행정규칙만) |
 | `rp.length_ratio` | 출력 ÷ 원문 글자 수 0.5~2.0(계약 상수 — 파일럿 분포로 다음 판 조정) |
@@ -67,9 +68,9 @@ C1(생성 공통 §G3 — 하나라도 실패하면 C1 탈락 → 재시도 1회
 | `rp.legal_terms` | **판 2.7** 개정·시행 문언(…로 한다·시행한다·폐지한다·신설한다·삭제한다·준용한다 — 법령·행정규칙 층은 글 전체, 그 밖은 조문이 든 문장)·바꿔 말하면 안 되는 법률 용어(지급제시·손괴·대위변제 …)의 수가 줄거나 원문이 정의한 용어(「…」란 / 라 한다 / 이하 「…」)가 출력에 없으면 탈락(`legal_terms` 로 켬). **판 2.10**: ① 서로 바꿔 쓰면 안 되는 낱말 갈래(위촉·임명·선임 / 발령·공포·시행 / 경찰청장·시·도경찰청장·청장 / 지체 없이·즉시)가 글 전체 수나 인용+풀이 짝의 풀이에서 바뀜 ② 풀이의 기간 단위 바뀜(30일 이내 → 한 달 안에) ③ (법령 인용+풀이) 인용이 「다만」 단서 앞에서 끝남·개정 이력 표지·항 번호 줄어듦 ④ 원문이 ‘ ’·「 」 로 묶은 짧은 명사구가 사라지거나 전문 용어 목록(가시성 …)의 수가 줆 |
 | `rp.structured_keep` | **판 2.10** 구조 요약 문체만: 원문 글자 4-gram 94% 이상이 출력에 남음(문장을 다시 쓰면 탈락) · 소제목 낱말이 원문에 있음 · 글머리표 뒤 제목 표지(「- ### 04」)·단계 표지 수 줄어듦 · 개정 이력 표지(`<개정>`·`<신설>`·`[전문개정]`·`[제목개정]`)·항 번호(①~) 수 줄어듦 탈락(항상 켬 — 그 밖의 문체는 skip) |
 | `rp.diversity` | **판 2.11**(D2-0466 — `fact_checks` 의 `diversity` 로 켬, 끄면 c1 표에 안 나오고 측정·장부 기록만) 다르게 쓴 글로 인정할 **최소 다양성**. 자유 글 = 출력에서 「」 인용·마크다운 표 줄·제목 줄·값 어절(숫자·번호·개정 이력 표지·경계어)을 뺀 글. 탈락: 완전 복사(공백 무시) · 자유 글 **새 2-그램 몫**(공백 제거 2-그램 다중집합 차 — v1 자) < 문체별 `diversity_floor`(설명형·쉬운 말 0.10 · 구조 요약 0.08 · 인용 풀이는 인용 밖 풀이 글 0.15) · 원문과의 **어절 5-그램 자카드** > `jaccard_max`(0.5). 자유 글이 80자(공백 제외) 미만이면 재지 못함(`not_applicable` — skip, 탈락도 유효 채택도 아님). 재시도 되먹임은 원문과 20자 이상 똑같은 구간(상위 3개)을 보이고 「문장 구조부터 새로 쓰라」고 안내 |
-| `rp.truncation` | **판 2.12**(D2-0467 — `fact_checks` 의 `truncation` 으로 켬, 끄면 c1 표에 안 나옴) 끊긴 문장: 원문에 없던 줄 끝 「…」(수가 원문보다 많음) · 글 끝 줄(40자 이상)이 연결어미·조사로 끝났는데 원문 끝은 끝맺음 · 그렇게 끝난 문단이 원문보다 많음(마지막 어절이 한 글자 조사이거나 명사로 끝나면 아님) |
-| `rp.joined_words` | **판 2.12**(`joined_words`) 원문에 없는 붙여 쓰기 비문: 「대한기대」(「에 대한/위한/관한/의한/통한」+뒤 낱말 — 정식 이름 「대한민국」 등·활용 「의한다」 제외, 원문에 같은 붙임이 있어도 **앞낱말까지 같을 때만** 허용) · 「확인하려면도」(「~려면」+조사) · 조사 겹침(「을을」) · 「실시2한다」(번호 숫자에 어미) · 「책무성의 대한」 |
-| `rp.qualifiers` | **판 2.12**(`qualifiers`) 한정어·권장어 탈락: 권장·완곡(가급적·되도록·원칙(적으로)·권장한다·바람직하다 — 「이 되도록 하며」의 되도록은 아님) · 「급」(급핸들·급제동 …) · 「대상이 된」 · 오직·단지 · 최소한·최대한·적어도 의 **수가 원문보다 줄면**(비슷한 말 허용) 탈락, 「주·정차」→「주차」(한 글자 앞 항목 줄임꼴의 뒤 항목 탈락). quoted_explain 은 글 전체 수가 아니라 **인용마다** 인용 속 권장어·급·대상이 된 이 바로 뒤 풀이에 이어지는지(법령명 「」 가 낀 바깥 인용 하나로 셈), 원문 이름 붙은 편집 표지 「<단서 생략>」 뒤에 「생략된다·삭제한다」 가 이어진 풀이 탈락. 켜면 생성 프롬프트 보존 목록에 한정어 줄이 더해짐 |
+| ~~`rp.truncation`~~ | **판 2.13: `rp.fluency` 로 합침 — 줄 끝 「…」(U1)만 탈락, 글 끝 끝맺지 못함·이어지다 만 문단은 지움.** 판 2.12(D2-0467 — `fact_checks` 의 `truncation` 으로 켬, 끄면 c1 표에 안 나옴) 끊긴 문장: 원문에 없던 줄 끝 「…」(수가 원문보다 많음) · 글 끝 줄(40자 이상)이 연결어미·조사로 끝났는데 원문 끝은 끝맺음 · 그렇게 끝난 문단이 원문보다 많음(마지막 어절이 한 글자 조사이거나 명사로 끝나면 아님) |
+| ~~`rp.joined_words`~~ | **판 2.13: `rp.fluency` 로 합침.** 판 2.12(`joined_words`) 원문에 없는 붙여 쓰기 비문: 「대한기대」(「에 대한/위한/관한/의한/통한」+뒤 낱말 — 정식 이름 「대한민국」 등·활용 「의한다」 제외, 원문에 같은 붙임이 있어도 **앞낱말까지 같을 때만** 허용) · 「확인하려면도」(「~려면」+조사) · 조사 겹침(「을을」) · 「실시2한다」(번호 숫자에 어미) · 「책무성의 대한」 |
+| ~~`rp.qualifiers`~~ | **판 2.13: `rp.hedges` 로 합침 — 권장·완곡(W1)과 인용 뒤 풀이의 권장·완곡어 대조(W8)만 탈락, 급·대상이 된·오직·최소한·병렬 항목·편집 표지 풀이는 기록만.** 판 2.12(`qualifiers`) 한정어·권장어 탈락: 권장·완곡(가급적·되도록·원칙(적으로)·권장한다·바람직하다 — 「이 되도록 하며」의 되도록은 아님) · 「급」(급핸들·급제동 …) · 「대상이 된」 · 오직·단지 · 최소한·최대한·적어도 의 **수가 원문보다 줄면**(비슷한 말 허용) 탈락, 「주·정차」→「주차」(한 글자 앞 항목 줄임꼴의 뒤 항목 탈락). quoted_explain 은 글 전체 수가 아니라 **인용마다** 인용 속 권장어·급·대상이 된 이 바로 뒤 풀이에 이어지는지(법령명 「」 가 낀 바깥 인용 하나로 셈), 원문 이름 붙은 편집 표지 「<단서 생략>」 뒤에 「생략된다·삭제한다」 가 이어진 풀이 탈락. 켜면 생성 프롬프트 보존 목록에 한정어 줄이 더해짐 |
 | `rp.structure_added` | **판 2.7** 원문에 없는 제목(`#`·제목형 짧은 줄)·글머리표(`-`·`•`)·영문자 목록(a. b.)·「1)」 목록이 생기거나 가. 나. 가 a. b. 로 바뀌면 탈락(항상 켬 — 구조 요약 문체는 건너뜀) |
 | `rp.broken_chars` | **판 2.7** 원문에 없는 희귀 한글 음절(corpus 조각 20개 미만 — 「싞」 류)·대체 문자·제어 문자·낱자모가 출력에 생기면 탈락(항상 켬) |
 | `rp.eval_match` | 출력 쪽 「같음」(생성 공통 §G7.3) |
@@ -111,7 +112,8 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `judge_probes` | int ≥ 0 | config `synth.generation.judge_probes` | 생성 공통 §G6.2 ⑧ |
 | `sampling` | `{<등록부 이름>: {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}}` | config `synth.generation.sampling` | 생성 칸만(판정·왕복은 계약 상수). 도구는 `model.name` 의 항목을 씀 — 없으면 `params.decided` 거부 |
 | `variants` · `styles` · `audiences` · `law_variant_kinds` · `law_rule_share` | | config `rephrase.*` | §3.1·§3.3 |
-| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7), **diversity**(판 2.11), **truncation, joined_words, qualifiers**(판 2.12)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars`·`rp.structured_keep`(판 2.10) 은 항상 켬 |
+| `diversity_mode` | enum `enforce`(기본 — 옛 동작)·`record` | config `rephrase.diversity_mode`(판 2.13 새 키) | `fact_checks` 에 `diversity` 가 있을 때만 뜻이 있음. record = **완전 복사만 탈락**, 새 2-그램 몫 하한·자카드 상한 미달은 탈락시키지 않고 기록만(단위 줄 `diversity`·`below_floor`, measure `effective_accept_rate.floor_mode`). 기본값이면 `params_hash`·열쇠가 옛 바이트 그대로 |
+| `fact_checks` · `boundary_terms` · `min_chars` | `fact_checks` ⊂ {numbers, polarity, modality, proviso, fluency, **conditions, table_rows**(판 2.5), **hedges, legal_terms**(판 2.7), **diversity**(판 2.11), **truncation, joined_words, qualifiers**(판 2.12 — **판 2.13 부터 합친 검사의 별칭**: proviso→conditions · truncation·joined_words→fluency · qualifiers→hedges. 옛 config 를 안 고쳐도 돌며 별칭이 든 검사를 켬)} | config `synth.*`(기존) | §3.4. `conditions`(rp.conditions)·`table_rows`(rp.table_rows)는 켜야 탈락 판정(끄면 기록만), `rp.format_artifacts` 는 항상 켬. `hedges`(rp.hedges)·`legal_terms`(rp.legal_terms)도 켜야 탈락 판정(끄면 기록만), `rp.structure_added`·`rp.broken_chars`·`rp.structured_keep`(판 2.10) 은 항상 켬 |
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
@@ -416,3 +418,37 @@ v1 에서 가져온 것/버린 것(D2-0054): v1 `s03_augment` 의 슬롯 검증�
 v1 에서 가져온 것/버린 것(D2-0054): 새 검사도 v1 처럼 원문과 대조하는 방향(원문에 있던 붙임·줄임·한정어는 출력에 남거나 허용). 버린 것: v1 의 점수화.
 
 시험: `tests/test_v212.py`(22 — 검사마다 정상 글 통과 + 결함 글 탈락 + 옛 `factcheck` 가 결함을 통과시킴을 확인하는 음성 대조·params·c1 표·프롬프트/skill 판·종단 fake 엔진(끊긴 글 탈락 → 피드백 → 사후 검사 통과)). 판 번호를 박아 둔 옛 시험 열 곳은 새 판으로 갱신.
+
+## 판 2.13 회차 메모(2026-11-14 — 다르게쓰기 규칙 정리, tool-builder, D2-0468·D2-0469 ①②⑤, 정리안 `docs/research/2026-11-14_rephrase-rule-consolidation.md`)
+
+변경: 새 모듈 `rpcheck.py`(`rc-1` — C1 정리 층. 공용 `factcheck.py`(`fc-10`)·`gencore.py` 는 **한 글자도 안 바꿈**(qagen 사본과 바이트 같음, qagen 이 쓰는 함수 동작 불변) — 정리는 rephrase 전용 층에서 공용 함수를 불러 합치고 기록만으로 돌림) · `sentcheck.py` `sc-2`(truncation U1 만, qualifiers 탈락/기록만 분리) · `diversity.py`(`check(res, mode)`) · `params.diversity_mode` · 판정 점검표 `units.RJ_CHECKLIST_V3`(rephrase 전용 — 공용 V2 열세 항목은 그대로) · 프롬프트 `rj-7`→`rj-8` · skill `rj-base` 10 · `rj-law-verbatim` 5 · `rj-src-kci` 3 · `rj-src-precedent` 3 · 법령 약칭 표 키 고침.
+
+**검사 id 결정(장부·측정 호환)**: c1 표는 **합친 id 만** 낸다 — 28 → 23(`c1.*` 6 + 합친 15 + `rp.eval_match` + `rp.diversity`). 옛 id(`rp.boundary_pairs`·`rp.proviso`·`rp.truncation`·`rp.joined_words`·`rp.qualifiers`)는 새 장부·measure(`rephrase.checks`)에 나오지 않는다(옛 파일럿 장부는 불변이라 옛 id 그대로 남음 — 둘을 가로질러 읽는 도구는 없음: 다른 도구는 c1 id 를 읽지 않고, compare 는 id 를 안 봄). 별칭은 **config `fact_checks` 이름 층에만** 둔다 — `params.canonical_fact_checks`·`units.CHECK_SHORT` 가 옛 이름을 합친 검사로 보냄. 그래서 **config 를 안 고쳐도 돌고** 같은 12개 이름이 켜 놓은 범위(조건=단서 포함·자연스러움=끊김·붙여 쓰기 포함·정도어=한정어 포함)가 그대로다. 유도 열쇠에는 `checks_rev`(`rc-1`)가 항상 들어가 판이 달라지면 옛 캐시를 재사용하지 않고, 단위 장부 머리 `checker_version` 은 `fc 지문+rc 지문`. 한 가지 달라진 점: 합친 `rp.fluency` 는 끊김·붙여 쓰기 부분이 늘 pass 를 내므로 짧은 글에서도 skip 이 아니라 pass.
+
+| 정리 | 내용 | 구현 |
+|---|---|---|
+| 통합 5쌍 | boundary_pairs→numbers · proviso→conditions · truncation·joined_words→fluency · qualifiers→hedges | `rpcheck.run_parts`→`merge`(탈락 이유 이어 붙임, 켜지 않은 부분은 「기록만(config 에서 끔)」, 되돌림 설명은 탈락한 부분마다 줄머리 — `[수치+경계어]`·`[단서]`·`[끊긴 문장]`·`[붙여 쓴 비문]`·`[한정어·권장어]`) |
+| 다양성 하한 | `diversity_mode: record` — 완전 복사 탈락 유지, D2·D3 기록만. n-best 고르기(가장 다양한 C1 통과 후보)·`below_floor` 기록·measure 유지(record 에서 채택됐지만 하한 미달인 단위에도 `below_floor` 표지) | `diversity.check`·`units.recorded_below_floor`·`checks._diversity_problems` |
+| 기록만 | 기대 어체와 다름(fluency c)·새 사람 이름(E3)·한정어 W2~W7(급·대상이 된·오직·최소한·병렬 항목·편집 표지 풀이)·개정 이력 표지/항 번호 소실(G7) | 판정 요약의 「참고(기록만)」 + 되돌림에는 안 나옴. 구조 요약 소제목 낱말(Q2)은 기록도 안 함 |
+| 삭제 | 조건 인근·부근(C6) · 구조 요약 소제목 낱말(Q2) · 끝맺지 못함(U2)·이어지다 만 문단(U3) | `rpcheck.CONDITION_FAMILIES`·`structured_findings`·`sentcheck.truncation_findings` |
+| 판정 skill | rj-base 13→7항목(facts_kept·conditions·strength·numbers·legal_terms_kept·nothing_added·natural_korean) · rj-law-verbatim 8→3줄 · rj-src-law·admrule·manual·textbook 삭제(kci 서지·precedent 주장 주체 한 줄씩만) · 틀린 지식 점검(사실·세기·조건·법률 용어·인용 뒤 풀이·한정어)은 그대로 | `skills/` · 시험 `test_v213` 이 문구를 고정 |
+
+**수(정리 전→후)**: C1 검사 28→23(통합 5, 삭제 0, 기록만 1 = 극성 그대로) · 하위 규칙 삭제 4(C6·Q2·U2·U3)·기록만 11(E3·fluency c·W2~W7 여섯·G7·D2·D3 — 정리안의 「12」는 이미 꺼진 극성을 더한 수) · 판정 점검 13→7 · 법령 풀이 8→3줄 · 판정 원천 skill 6→2. **하지 않은 것(동작 불변이라 코드를 안 바꿈)**: 하위 규칙의 표현상 통합(숫자 예외 N3~N8을 셋으로·법률 용어 G2~G4·G5~G6·구조 덧붙임 S4~S6 — 모두 공용 `factcheck.py` 안이라 qagen 사본을 건드리게 됨, 계산 결과가 같아 보류) · 지침의 「예외 규칙 원칙화」(fluency d 예외 둘 · conditions 법령 인용 2배).
+
+**오프라인 재생(개발 묶음 값은 낙관적 — 같은 표본으로 고치고 같은 표본으로 잼)** — `work/p3-baseline/audit4·7·8·10·12` 220건(결함 98·정상 105) 과 판 2.12 파일럿 단위 장부(`output/rephrase/rephrase-pilot-units.qwen3-5-122b-a10b/fad795e02731`, 호출 장부에서 원문·마지막 시도 글 551건을 복원해 지금 코드로 재판정 — 옛 코드는 장부의 c1 탈락 기록과 551/551 같음으로 재생 검증):
+
+| 표본(결함/정상) | 옛 코드 적중·오탐 | 정리 후 enforce | 정리 후 record |
+|---|---|---|---|
+| DEV(audit7·10·12, 40/70) | 17·25 | 15·25 | 15·9 |
+| audit8(C1 탈락 시도, 22/18) | 22·15 | 22·14 | 22·7 |
+| audit4(옛 판, 36/17) | 30·13 | 30·13 | 25·10 |
+| 합계 | 69·53 | 67·52 | 62·26 |
+| 파일럿 판 2.12 최종 C1 탈락 단위(149) | 149 | 145 | 82 |
+
+정리안 예상(적중 62~67·오탐 26~52·파일럿 82~145)과 일치. 적중 2건 감소는 audit10 R015(대상이 된)·R017(급) — 그 규칙을 만든 바로 그 표본. record 에서 audit4 결함 5건을 잃음(옛 판의 복사 수준 글). 정상이 풀린 것은 audit8 F027 등 기대 어체·이력 표지만 걸리던 글.
+
+**필요한 배선(조율자 — 이 회차는 config·레시피 값을 안 고침)**: ① config `rephrase.diversity_mode: record`(D2-0469 ① — 없으면 옛 동작 enforce) → recipe 의 rephrase 단계 params. ② `rephrase.fact_checks` 는 **그대로 둬도 돎**(옛 이름은 별칭). 이름을 정리하려면 `[numbers, modality, fluency, conditions, table_rows, hedges, legal_terms, diversity]` 8개로 줄여도 같은 범위(proviso·truncation·joined_words·qualifiers 삭제). ③ 새 판이라 옛 파일럿 장부의 `reuse` 캐시는 맞지 않음(열쇠 `checks_rev`·프롬프트 `rj-8`·skill 판이 달라짐) — 새 파일럿을 돌릴 때 `reuse` 를 비움. **하지 않은 것**: 활성 config·레시피·pmodel.toml, 실제 끝점 호출(판정 skill 7항목의 통과율·결함율 효과는 원격 호출 금지라 미측정 — 새 표본 파일럿 비교로 확인), 공용 파일(`factcheck.py`·`gencore.py`) 수정, qagen.
+
+v1 에서 가져온 것/버린 것(D2-0054): 규칙을 줄일 때도 v1 처럼 원문과 대조하는 방향·정상 글을 구하는 예외는 남김. 버린 것: 개발 묶음 한 표본에서 만든 땜질 규칙(그 표본 밖 적중 0).
+
+시험: `tests/test_v213.py`(19 — 통합·별칭 id 표, 합친 갈래마다 옛 검사가 걸고 새 검사가 합쳐 거는지 · 기록만 갈래 음성 대조 · 삭제 확인 · 되돌림에 기록만 줄이 없음 · record 모드 종단(근접 복사 채택·below_floor 표지·완전 복사 탈락·옛 해시 불변)·점검표 7항목·skill 판·약칭 표 키). 판 번호를 박아 둔 옛 시험 갱신, 지운 규칙의 시험(U2·U3·급·대상이 된 탈락 등)은 「기록만·삭제」 시험으로 바꿈. 음성 대조: fluency c 를 다시 탈락으로·record 를 enforce 로 일부러 되돌리면 시험 5건이 깨짐(되돌려 통과 확인).

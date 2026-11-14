@@ -215,9 +215,14 @@ def measure(
     return Diversity(status, free_chars, novel, jac, exact, floor, jaccard_max, reasons)
 
 
-def check(res: Diversity) -> FC.CheckResult:
-    """C1 검사 결과 — 탈락 = 완전 복사·하한 미달·자카드 초과, 재지 못함은 skip(탈락 아님)."""
+def check(res: Diversity, mode: str = "enforce") -> FC.CheckResult:
+    """C1 검사 결과. enforce(기본) = 완전 복사·하한 미달·자카드 초과 탈락. record(판 2.13, D2-0469 ①) = **완전 복사만 탈락**하고 하한 미달·자카드 초과는
+    탈락시키지 않고 기록만(status skip + 「하한 미달(기록만)」 — 판정 요약에는 올리지 않음). 재지 못함은 skip(탈락 아님)."""
+    if res.exact:
+        return FC.CheckResult(CHECK_ID, "fail", res.detail())
     if res.failed:
+        if mode == "record":
+            return FC.CheckResult(CHECK_ID, "skip", f"하한 미달(기록만): {res.detail()}")
         return FC.CheckResult(CHECK_ID, "fail", res.detail())
     if res.status == "not_applicable":
         return FC.CheckResult(CHECK_ID, "skip", res.detail())

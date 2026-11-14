@@ -195,8 +195,7 @@ def test_skill_selection_and_order_law_quoted_explain(tmp_path):
     )
     assert [s["name"] for s in lines[0]["c2"]["judge_skills"]] == [
         "rj-base",
-        "rj-src-law",
-        "rj-law-verbatim",
+        "rj-law-verbatim",  # 판 2.13: 법령용 rj-src-law 는 rj-base 와 겹쳐 지움
     ]
     assert "law_full_name" in {t["function"]["name"] for t in gen["request"]["tools"]}
     assert U.gen_skill_names("law", "quoted_explain") == [
@@ -232,7 +231,7 @@ def test_skill_selection_and_order_law_quoted_explain(tmp_path):
     ("mode", "check"),
     [
         ("drop_number", "rp.numbers"),
-        ("swap_boundary", "rp.boundary_pairs"),
+        ("swap_boundary", "rp.numbers"),  # 판 2.13: boundary_pairs 는 rp.numbers 의 한 갈래
         ("flip_polarity", "rp.polarity"),
         ("new_entity", "rp.no_new_entities"),
     ],
@@ -810,8 +809,8 @@ def test_fluency_off_by_default_records_skip_and_prompt_has_no_speech_line(tmp_p
     assert measures(out)["rephrase.checks"].get("rp.fluency") is None
 
 
-def test_wrong_speech_level_fails_c1_negative_control(tmp_path):
-    """원문이 한다체인데 합니다체를 요구하면 원문을 그대로 베낀 후보는 기대 어체 위반(c)으로 탈락."""
+def test_wrong_speech_level_is_recorded_not_failed_in_2_13(tmp_path):
+    """판 2.13(D2-0469 ②) — 원문이 한다체인데 합니다체를 요구해도 기대 어체 위반(c)은 탈락시키지 않고 기록만(판정 요약의 「참고」 + measure)."""
     out, rc, _, log, _ = go(
         tmp_path,
         n=1,
@@ -820,9 +819,16 @@ def test_wrong_speech_level_fails_c1_negative_control(tmp_path):
     )
     assert rc == 0, log
     _, _, lines, calls = units_of(out)
-    assert lines[0]["status"] == "check_failed" and lines[0]["stage"] == "c1"
-    det = [f for a in lines[0]["attempts"] for f in a["c1_failed"] if f["check"] == "rp.fluency"]
-    assert det and "c 기대 어체(합니다체)" in det[0]["detail"]
+    assert lines[0]["status"] == "generated", "기대 어체 위반만으로는 C1 탈락이 아님"
+    assert not [f for a in lines[0]["attempts"] for f in a["c1_failed"]]
+    judge_users = [
+        m["content"]
+        for c in calls
+        if c["cell"] == "judge"
+        for m in c["request"]["messages"]
+        if m["role"] == "user"
+    ]
+    assert judge_users and any("c 기대 어체(합니다체)" in u and "기록만" in u for u in judge_users)
     users = [
         m["content"]
         for c in calls

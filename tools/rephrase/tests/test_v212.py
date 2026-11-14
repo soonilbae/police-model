@@ -16,6 +16,7 @@ from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli
 from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
+from pmodel_rephrase import rpcheck as RC
 from pmodel_rephrase import sentcheck as SC
 from pmodel_rephrase import units as U
 from pmodel_rephrase.params import RephraseParams
@@ -76,28 +77,15 @@ def test_truncation_ellipsis_already_in_source_is_allowed():
     assert not SC.check_truncation("하나 둘 셋이다.", "하나… 둘 셋이다.").failed
 
 
-def test_truncation_last_paragraph_dangling_vs_complete_source():
+def test_truncation_dangling_gone_in_2_13_but_ellipsis_cut_still_fails():
+    """판 2.13 — 글 끝 끝맺지 못함(U2)·이어지다 만 문단(U3)은 모든 표본에서 발동 0 이라 지움. 줄 끝 「…」(U1)만 남음(음성 대조)."""
     src = "이 조문은 범죄를 수사하는 경찰관이 지켜야 할 절차를 자세히 정한 규정이다."
     bad = "이 조문은 범죄를 수사하는 경찰관이 지켜야 할 절차를 자세히 정하고 있으며"
-    r = SC.check_truncation(src, bad)
-    assert r.failed and "끝맺지" in r.detail
-    assert old_fails(src, bad) == []
-    # 음성 대조: 원문도 명사로 끝나는 목록이면(끝맺음이 아님) 따지지 않고, 마침표로 맺은 글도 통과
-    src_list = "보존기간 표를 정리한 목록이며 마지막 항목은 영상녹화물관리대장 영구"
-    assert not SC.check_truncation(
-        src_list, "마지막 항목은 영상녹화물관리대장이고 보존기간은 영구"
-    ).failed
-    assert not SC.check_truncation(src, "이 조문은 수사 절차를 정한 규정이다.").failed
-
-
-def test_truncation_dangling_paragraphs_count_against_source():
-    src = "첫째 문단은 충분히 길게 쓴 글로서 마침표로 끝난다.\n\n둘째 문단도 충분히 길게 쓴 글로서 마침표로 끝난다."
-    bad = "첫째 문단은 충분히 길게 쓴 글로서 설명하면서 이어지고\n\n둘째 문단도 충분히 길게 쓴 글로서 마침표로 끝난다."
-    assert SC.check_truncation(src, bad).failed
-    # 명사로 끝나는 줄·한 글자 조사(PDF 에서 떨어진 낱글자)는 오탐 아님
-    assert not SC.check_truncation(
-        src, "첫째 문단은 직제상 선임서열에 해당하는 부서\n\n둘째 문단은 가속도 는"
-    ).failed
+    assert not SC.check_truncation(src, bad).failed
+    src2 = "첫째 문단은 충분히 길게 쓴 글로서 마침표로 끝난다.\n\n둘째 문단도 충분히 길게 쓴 글로서 마침표로 끝난다."
+    bad2 = "첫째 문단은 충분히 길게 쓴 글로서 설명하면서 이어지고\n\n둘째 문단도 충분히 길게 쓴 글로서 마침표로 끝난다."
+    assert not SC.check_truncation(src2, bad2).failed
+    assert SC.check_truncation(src, "이 조문은 범죄를 수사하는 경찰관이 지켜야 할 절차를…").failed
 
 
 # ───────────────────────────── rp.joined_words ─────────────────────────────
@@ -164,58 +152,56 @@ def test_qualifier_advise_dropped_is_rejected_and_synonym_is_allowed():
     )
 
 
-def test_qualifier_urgent_prefix_and_subject_phrase():
+def test_qualifier_urgent_subject_pair_edit_are_record_only_in_2_13():
+    """판 2.13 — 급(W2)·대상이 된(W3)·병렬 항목(W6)·편집 표지(W7)는 탈락시키지 않고 기록만(soft). 옛 검사는 여전히 못 잡음."""
     src = "급제동 후 급핸들 조작을 하면 미끄러진다. 급커브에서도 같다."
     bad = "제동한 뒤 핸들을 돌리면 미끄러진다. 커브에서도 같다."
-    assert SC.check_qualifiers(src, bad, "plain_language").failed
+    assert not SC.check_qualifiers(src, bad, "plain_language").failed
+    hard, soft, has = SC.qualifier_parts(src, bad, "plain_language")
+    assert not hard and has and any("급" in x for x in soft)
     assert old_fails(src, bad) == []
-    assert not SC.check_qualifiers(
-        src, "급하게 멈춘 뒤 핸들을 급하게 꺾으면 미끄러진다. 급커브에서도 같다.", "plain_language"
-    ).failed
     src2 = "퇴학처분 대상이 된 사람에게는 다시 교육한다."
-    assert SC.check_qualifiers(
+    hard, soft, _ = SC.qualifier_parts(
         src2, "퇴학 처분을 받은 사람에게는 다시 교육한다.", "plain_language"
-    ).failed
-    assert not SC.check_qualifiers(
+    )
+    assert not hard and any("대상이 된" in x for x in soft)
+    assert not SC.qualifier_parts(
         src2, "퇴학처분의 대상이 된 사람에게는 다시 교육한다.", "plain_language"
-    ).failed
-
-
-def test_qualifier_pair_shorthand_loses_one_item():
-    src = "피해차량 주변에 주·정차한 차량은 없었는지 묻는다."
-    bad = "피해차량 주변에 주차된 차량이 없었는지 묻는다."
-    r = SC.check_qualifiers(src, bad, "plain_language")
-    assert r.failed and "주·정차" in r.detail
-    assert old_fails(src, bad) == []
-    assert not SC.check_qualifiers(
-        src, "피해차량 주변에 주차나 정차한 차량이 없었는지 묻는다.", "plain_language"
-    ).failed
-    # 두 글자 이상 항목은 비슷한 말로 바꿔 쓰는 일이 흔해 따지지 않음(시설·인사 → 시설과 인물)
-    assert not SC.check_qualifiers(
+    )[1]
+    # 병렬 항목
+    src3 = "피해차량 주변에 주·정차한 차량은 없었는지 묻는다."
+    hard, soft, _ = SC.qualifier_parts(
+        src3, "피해차량 주변에 주차된 차량이 없었는지 묻는다.", "plain_language"
+    )
+    assert not hard and any("주·정차" in x for x in soft)
+    assert not SC.qualifier_parts(
+        src3, "피해차량 주변에 주차나 정차한 차량이 없었는지 묻는다.", "plain_language"
+    )[1]
+    assert not SC.qualifier_parts(
         "시설·인사를 보호한다.", "시설과 인물을 보호한다.", "plain_language"
-    ).failed
-
-
-def test_qualifier_edit_mark_explained_as_content():
-    src = "이 영은 공포한 날부터 시행한다. <단서 생략>\n\n제2조 생략"
-    bad = "「이 영은 공포한 날부터 시행한다」 <단서 생략> 이 영은 공포일에 시행되며 단서 조항은 생략된다.\n\n제2조 생략"
-    r = SC.check_qualifiers(src, bad, "quoted_explain")
-    assert r.failed and "편집 표지" in r.detail
-    assert old_fails(src, bad, "quoted_explain") == []
-    ok = "「이 영은 공포한 날부터 시행한다」 <단서 생략> 이 영은 공포일에 시행한다는 뜻이다.\n\n제2조 생략"
-    assert not SC.check_qualifiers(src, ok, "quoted_explain").failed
-    # 개정 문언 속 「삭제한다」나 이름 없는 표지는 따지지 않음
+    )[1]
+    # 편집 표지 풀이
+    src4 = "이 영은 공포한 날부터 시행한다. <단서 생략>\n\n제2조 생략"
+    bad4 = "「이 영은 공포한 날부터 시행한다」 <단서 생략> 이 영은 공포일에 시행되며 단서 조항은 생략된다.\n\n제2조 생략"
+    hard, soft, _ = SC.qualifier_parts(src4, bad4, "quoted_explain")
+    assert not hard and any("편집 표지" in x for x in soft)
+    assert old_fails(src4, bad4, "quoted_explain") == []
     s2 = "제5항을 삭제한다. 〈삭제〉 <생략>"
     assert SC.edit_mark_explained(s2, "제5항을 삭제한다. 항이 삭제된다. 〈삭제〉 <생략>") == 0
 
 
 def test_qualifier_quoted_explain_checks_each_quote_with_nested_quotes():
-    src = "「경찰공무원 교육훈련규정」 제20조에 따라 퇴학처분 대상이 된 사람에 대해서는 한 차례 다시 교육한다."
-    bad = "「「경찰공무원 교육훈련규정」 제20조에 따라 퇴학처분 대상이 된 사람에 대해서는 한 차례 다시 교육한다」 퇴학 처분을 받은 사람은 한 차례 다시 교육한다는 뜻이다."
+    """인용 뒤 풀이 대조(W8)는 권장·완곡어만 탈락. 급·대상이 된 은 기록만(판 2.13)."""
+    src = "「경찰공무원 교육훈련규정」 제20조에 따라 퇴학처분 대상이 된 사람에 대해서는 가급적 한 차례 다시 교육한다."
+    bad = "「「경찰공무원 교육훈련규정」 제20조에 따라 퇴학처분 대상이 된 사람에 대해서는 가급적 한 차례 다시 교육한다」 퇴학처분 대상이 된 사람은 한 차례 다시 교육한다는 뜻이다."
     r = SC.check_qualifiers(src, bad, "quoted_explain")
-    assert r.failed and "대상이 된" in r.detail  # 법령명 「」 가 낀 바깥 인용 하나로 봄
-    ok = bad.replace("퇴학 처분을 받은 사람은", "퇴학처분 대상이 된 사람은")
+    assert r.failed and "권장" in r.detail  # 법령명 「」 가 낀 바깥 인용 하나로 봄
+    ok = bad.replace("한 차례 다시 교육한다는 뜻이다", "되도록 한 차례 다시 교육한다는 뜻이다")
     assert not SC.check_qualifiers(src, ok, "quoted_explain").failed
+    # 대상이 된 이 풀이에서 빠진 것만으로는 탈락이 아니라 기록만
+    soft_only = ok.replace("퇴학처분 대상이 된 사람은 되도록", "퇴학 처분을 받은 사람은 되도록")
+    hard, soft, _ = SC.qualifier_parts(src, soft_only, "quoted_explain")
+    assert not hard and any("대상이 된" in x for x in soft)
     # 음성 대조: 같은 글을 설명형으로 보면 인용 단위가 아니라 글 전체 개수를 비교(인용 안의 한 번이 있어 통과)
     assert not SC.check_qualifiers(src, bad, "explanatory").failed
     # 풀이가 없는(인용만 있는) 줄은 따지지 않음 — 다른 검사 몫
@@ -270,14 +256,18 @@ def test_params_accept_new_names_and_default_is_unchanged():
 
 
 def test_prompt_and_skill_versions_bumped():
-    assert U.PROMPT_GEN_ID == "rp-6" and U.PROMPT_JUDGE_ID == "rj-7"
-    assert "가급적" in U.prompt_template("rp-6") and "한정어" in U.prompt_template("rj-7")
+    assert U.PROMPT_GEN_ID == "rp-6" and U.PROMPT_JUDGE_ID == "rj-8"  # 판 2.13: rj-7 → rj-8
+    assert "가급적" in U.prompt_template("rp-6") and "한정어" in U.prompt_template("rj-8")
 
     def ver(name: str) -> int:
         t = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
         return int(re.search(r"version: (\d+)", t).group(1))
 
-    assert (ver("rj-base"), ver("rj-law-verbatim"), ver("rp-base")) == (9, 4, 7)
+    assert (ver("rj-base"), ver("rj-law-verbatim"), ver("rp-base")) == (
+        10,
+        5,
+        7,
+    )  # 판 2.13: rj 둘만 올림
     assert (
         ver("rp-style-plain-language"),
         ver("rp-style-explanatory"),
@@ -304,38 +294,43 @@ def test_skill_good_answers_keep_qualifiers_and_bad_answers_do_not():
         assert m, n
         src, bad, good = (x.strip() for x in m.groups())
         style = "plain_language" if "plain" in n else "explanatory"
-        assert not [r for r in SC.run_checks(src, good, style=style) if r.failed], (n, good)
-        assert [r for r in SC.run_checks(src, bad, style=style) if r.failed], (n, bad)
+        assert not SC.qualifier_findings(src, good, style), (n, good)
+        assert SC.qualifier_findings(src, bad, style), (
+            n,
+            bad,
+        )  # 판 2.13: 탈락이든 기록만이든 결함으로 짚힘
 
 
 def test_checker_digest_changes_with_the_new_rules_but_old_digest_is_untouched():
     assert SC.checks_digest_part() != ""
+    assert RC.checks_digest_part() != "" and RC.RPCHECK_VERSION == "rc-1"
     assert FC.CHECKER_VERSION == "fc-10"  # 공용 사본은 건드리지 않음
 
 
 # ───────────────────────────── 종단(fake 엔진) ─────────────────────────────
 
 
-def test_c1_table_has_new_checks_only_when_enabled(tmp_path):
+def test_c1_table_has_merged_ids_only(tmp_path):
+    """판 2.13 — c1 표는 합친 검사 id 만(boundary_pairs·proviso·truncation·joined_words·qualifiers 줄 없음). 옛 이름은 fact_checks 별칭."""
+    gone = ("rp.boundary_pairs", "rp.proviso", "rp.truncation", "rp.joined_words", "rp.qualifiers")
     out, rc, _, log, _ = go(tmp_path, n=2, judge_probes=0)
     assert rc == 0, log
     _, _, lines, _ = units_of(out)
-    assert all(
-        k not in a["c1"] for ln in lines for a in ln["attempts"] for k in SC.CHECK_IDS
-    )  # 켜지 않은 run 은 옛 c1 표 모양 그대로
+    assert all(k not in a["c1"] for ln in lines for a in ln["attempts"] for k in gone)
     out2, rc2, _, log2, _ = go(
         tmp_path / "on", n=2, judge_probes=0, fact_checks=ON, knobs={"gen": "faithful"}
     )
     assert rc2 == 0, log2
     _, _, lines2, calls2 = units_of(out2)
+    assert all(k not in a["c1"] for ln in lines2 for a in ln["attempts"] for k in gone)
     assert all(
         a["c1"][k] in ("pass", "skip")
         for ln in lines2
         for a in ln["attempts"]
-        for k in SC.CHECK_IDS
+        for k in ("rp.fluency", "rp.hedges", "rp.conditions", "rp.numbers")
     )
     assert postcheck_all(out2) == ([], [])
-    # 켜면 생성 요청의 보존 목록에 한정어 줄이 원문이 가졌을 때만 들어감(합성 원문에는 한정어가 없어 줄이 없음)
+    # 켜면(hedges = qualifiers 포함) 생성 요청의 보존 목록에 한정어 줄이 원문이 가졌을 때만 들어감(합성 원문에는 한정어가 없어 줄이 없음)
     g = [c for c in calls2 if c["cell"] == "gen"][0]["request"]["messages"][1]["content"]
     assert "한정어·권장어(쉽게" not in g
 
@@ -374,7 +369,9 @@ def test_truncated_draft_is_rejected_with_feedback_and_postcheck_passes(tmp_path
     d, _, lines, calls = units_of(out)
     ln = lines[0]
     assert (
-        ln["status"] == "check_failed" and ln["stage"] == "c1" and "rp.truncation" in ln["reasons"]
+        ln["status"] == "check_failed"
+        and ln["stage"] == "c1"
+        and "rp.fluency" in ln["reasons"]  # 판 2.13: truncation → fluency
     )
     retry = next(c for c in calls if c["cell"] == "gen" and c["attempt"] == 1)
     assert "[끊긴 문장]" in retry["request"]["messages"][1]["content"]

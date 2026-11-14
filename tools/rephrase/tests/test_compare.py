@@ -197,7 +197,7 @@ def test_all_skills_load_and_have_version_one():
     from pmodel_rephrase import units as U
 
     names = sorted(p.name for p in U.SKILLS_DIR.iterdir())
-    assert len(names) == 19 and all(n.startswith(("rp-", "rj-")) for n in names)
+    assert len(names) == 15 and all(n.startswith(("rp-", "rj-")) for n in names)
     for n in names:
         sk = G.load_skill(U.SKILLS_DIR, n)
         assert sk.version >= 1 and len(sk.body) > 60
