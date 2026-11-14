@@ -467,6 +467,7 @@ requires = ["units.covers_input",  # 소비자(sheet·reuse): 입력 source_chun
 
 - `audit_sheet`: `sheet.json{stage, seed, frame, model, counts{accepted, rejected_c1, rejected_c2, corrupted}}` + `rows/`(사람에게 보이는 칸만 — 원문 조각, 생성 글 또는 문항) + `key/`(망침 여부·C1·C2 결과 — 시트 화면에 내지 않음) + **`form/judgments.tsv`**(줄마다 `row_id` · 빈 `verdict`·`error_kind`·`reviewer` 칸 — 사람이 채울 양식). 원문이 평가 보존 단위가 아니므로 봉인 글이 들어가지 않음.
 - `audit_judgments`·`gen_audit`: 판 1 문안 그대로(다음 회차 — S-G2).
+- 〔2026-11-14 대체 표시 — 생성 엔진 설계 판 4 §E9.10 (가)〕 **`gen_audit` 의 뜻이 바뀜(제안)**: 판 1 의 「감사 결과 요약(`audit.json{stage, n_accepted, errors, verdict, sensitivity…, setup}`)」은 구현·등록된 적이 없고, 이 이름은 **개발 묶음**(고정한 생성 글·출처 조각·감사자별 라벨·층·원본 계보 — 도구 명령 `audit_import`)의 타입으로 쓴다. 판 1 뜻(대량 생성 정답 감사 결과 — precheck `audit.same_setup` 이 읽는 `setup`)은 그 회차에서 다른 이름(가칭 `gen_audit_result`)으로 다시 짓는다. `audit_sheet`·`audit_judgments`·반입 길 S-G2 는 앞으로의 새 감사 길로 그대로.
 
 ## G10. gates.toml 초안(배선 회차가 옮김 — 옛 `synth.*` 넷은 그때 지움)
 

@@ -70,3 +70,4 @@
 - [feedback_engine_extraction_shared_copies.md](feedback_engine_extraction_shared_copies.md) — 공용 코드 엔진화: 사본 공유 범위 sha 로 확인(_frame 은 다섯 도구), 기계 사본 뒤처짐 규칙, 재생 기준 장부=같은 검사기 판
 - [feedback_design_sync_after_impl.md](feedback_design_sync_after_impl.md) — 구현 뒤 설계 판 올림: 요청 목록보다 넓게(설계 이름 붙인 시험·항목 실재 grep, 숨은 기본값), 근거는 회차 메모·replay_diff 상수
 - [feedback_replay_equivalence_claims.md](feedback_replay_equivalence_claims.md) — 재생 동등성 주장 전: 장부 밖 /v1/models, fake 서빙 이름, 기준 장부 이유 id 실측, engine_versions=derivation_key 입력
+- [feedback_experiment_arms_and_dev_bundle.md](feedback_experiment_arms_and_dev_bundle.md) — 실험 갈래는 묶음 선언·기존 플러그인 모듈 밖에(요청 지문), 지난 감사 결함 정의·원본 대조법
