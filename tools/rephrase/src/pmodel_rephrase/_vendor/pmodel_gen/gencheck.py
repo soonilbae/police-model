@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/gencheck.py
-# sha256: 7870115483ce4cb61159f6fe2723dd255b7db88be95df3db8887eff3ec6e7964
+# sha256: 69d699770f9fe6778018dbe90948fe2b06bb43acd44a0683eb45dbcad6680332
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """생성 도구 공통 precheck·postcheck 항목 구현(엔진 설계 §E2.3 `COMMON_PRECHECK`·`COMMON_POSTCHECK`) — 두 생성 도구(rephrase·qagen)의 `checks.py` 가 같은 글로 갖던 몫.
@@ -73,6 +73,19 @@ def read_calls(d: Path) -> dict[str, dict[str, Any]]:
 # ───────────────────────────── precheck ─────────────────────────────
 
 
+def audit_forbidden_findings(p: Any, command: str) -> list[Any]:
+    """`audit.forbidden_in_pilot` — 사람 감사 묶음(audits)은 **generate 명령에만** 금지(GE81). rejudge·judge_compare·compare 는 audits 를 받아야 한다."""
+    if command != "generate" or getattr(p, "audits", None) is None:
+        return []
+    return [
+        F.Finding(
+            "audit.forbidden_in_pilot",
+            "param_invalid",
+            "generate 는 audits 입력을 받지 않습니다(사람 감사 묶음은 rejudge·judge_compare·compare 의 입력 — 지난 감사는 고치는 데만, D2-0468 ②)",
+        )
+    ]
+
+
 def validate_params(
     raw: Mapping[str, Any],
     command: str,
@@ -114,6 +127,7 @@ def validate_params(
         ]
     if command != "generate":
         return p, f
+    f += audit_forbidden_findings(p, command)
     if after_required is not None:
         f += after_required(p, command)
     assert p.model is not None
@@ -630,6 +644,7 @@ def call_keys_resolve_problem(unit_id: str, call_keys: Iterable[str], known: set
 #: 공통 precheck 항목 id → 그 항목을 판정하는 함수(엔진 설계 §E2.3 `COMMON_PRECHECK`). 항목 이름 목록의 정본은 도구 `tool.toml [precheck] items`(계약)이고, 여기는 이름마다 구현 자리를 단다.
 #: 한 함수가 여러 항목을 내는 경우가 있어(예 `endpoint_findings` 는 `endpoint.*` 넷) 같은 함수가 여러 번 나온다.
 COMMON_PRECHECK: dict[str, Callable[..., Any]] = {
+    "audit.forbidden_in_pilot": audit_forbidden_findings,
     "params.outdated": validate_params,
     "params.schema": validate_params,
     "params.decided": validate_params,

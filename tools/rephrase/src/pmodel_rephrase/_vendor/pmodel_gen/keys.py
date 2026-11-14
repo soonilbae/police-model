@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/keys.py
-# sha256: f12c610ab1ee28d6fde242edadee041dd0eb14b00237ffafa25c4b038c38c4d1
+# sha256: c9b5fe21a4ce0eed5eb21b353793b2df4df26a9b60d2e4a75415570794d50b07
 # SPDX-License-Identifier: Apache-2.0
 """단위 열쇠 `unit_key` 판 2 식과 검사기 판 `checker_version` 식(엔진 설계 §E7.3 〔GE4·GE5·GE8〕).
 
@@ -39,6 +39,23 @@ COMMON_KEY_SIDE: Mapping[str, str] = {
     "log_level": "run",
     "num_workers": "run",
     "training_licenses": "run",
+    # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 입력 참조·감사 폴더·채택 기준은 run 정체에만
+    "base": "run",
+    "judge_reuse": "run",
+    "judge_arms": "run",
+    "origin_units": "run",
+    "origin_texts": "run",
+    "rounds": "run",
+    "audit_dir": "run",
+    "audit_pins": "run",
+    "acceptance_drop_max_pp": "run",
+    "defect_rise_max_pp": "run",
+    "require_cost_reduction": "run",
+    "quality_cost_cap": "run",
+    "defect_decide_on": "run",
+    "new_pass_topup_max": "run",
+    "quality_target": "run",
+    "judge_arm": "request",  # 판정 요청을 짓는 법(도구 반복·한 번 호출·문장 맞대기)이 갈래로 바뀜(rephrase.md §14.3)
     # 요청 본문을 짓는 것
     "model": "request",
     "paired_models": "request",

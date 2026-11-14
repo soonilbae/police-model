@@ -84,5 +84,12 @@ MEASURES_MEANING: dict[str, Any] = {
         "rephrase.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함",
         "rephrase.wall_seconds": "이 실행의 벽시계 초",
         "rephrase.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
-    },
+        "rephrase.dev_audit.counts": "audit_import: 개발 묶음 행·라벨 수 {rows, labels, buildable, unbuildable{<이유>: n}, rounds}",
+        "rephrase.dev_audit.rounds": "audit_import: 판마다 {n_rows, n_labels, layers{<층위>: n}, origin_matched} — 설계 §E9.10 (가) 구성표와 대조",
+        "rephrase.rejudge.counts": "rejudge: 판정 항목 셈 {judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}} — 단위 = 판정 항목",
+        "rephrase.rejudge.calls": "rejudge: 판정 호출 {sent, cached} — current 갈래의 기준 장부 항목은 sent 0",
+        "rephrase.rejudge.tap": "rejudge: 판정 탭 {base_judge_keys, seen_judge_keys, missing, extra} — 기준 장부의 판정·망침(·왕복) 호출 열쇠 집합과 재생 중 지나간 열쇠 집합",
+        "rephrase.judge_compare.arms": "judge_compare: 갈래마다 {kind, n_units, accept_rate, pass_defect_point, tokens_per_accepted} 요약",
+        "rephrase.judge_compare.decision": "judge_compare: 갈래마다 채택 판정 {<갈래>: adopt|reject|needs_labels} · 기준 갈래는 없음"
+    }
 }  # GENERATED

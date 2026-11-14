@@ -76,7 +76,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "qagen.chunk_ledger": "손실 장부 조각 층 in = out + Σdropped {in = 입력 조각 수, out = 자리 하나라도 채택된 조각, dropped{skipped_<이유>, check_failed_<stage>, gen_failed}}",
         "qagen.by_form": "꼴별 {<꼴>: {slots = 배정한 자리, accepted = 채택}}",
         "qagen.candidate_drops": "답 후보를 거른 이유별 수 {<이유>: n} — 생성이 열린 조각의 후보 추출 단계 집계. D2-0464 추가 거름: garbled:<이유>(원문 추출이 깨진 문장 — scattered_digits·punct_run·broken_thousands·dangling_end·revision_tag …) · multi_value:merged(범위·나열 수치를 한 정답으로 묶음) · multi_value:too_long(묶은 길이 초과로 구성원 전부 거름). 거른 것이 없으면 빈 객체(재지 않은 것이 아니라 0)",
-        "qagen.forms_per_fact": '사실당 꼴 수(D2-0464) {facts_with_items, hist{"1": 사실 수, "2": …}, mean, multi_form_facts = 서로 다른 꼴 둘 이상이 채택된 사실, planned{facts, hist, mean}} — hist·mean 은 채택이 하나라도 있는 사실만, planned 는 문항 자리가 배정된 사실 전부',
+        "qagen.forms_per_fact": "사실당 꼴 수(D2-0464) {facts_with_items, hist{\"1\": 사실 수, \"2\": …}, mean, multi_form_facts = 서로 다른 꼴 둘 이상이 채택된 사실, planned{facts, hist, mean}} — hist·mean 은 채택이 하나라도 있는 사실만, planned 는 문항 자리가 배정된 사실 전부",
         "qagen.form_mix": "채택 문항의 꼴 분포(D2-0464) {n, by_form{<꼴>: n}, share{<꼴>: 몫}} — n = 0 이면 share 는 빈 칸",
         "qagen.ambiguous_recorded": "모호함 기록(D2-0464 — 탈락 사유 아님, 기록만) {n = 판정이 「답이 둘로 읽힐 수 있다」고 했거나 같은 문장에 같은 꼴의 값이 나란한 채택 문항, judge, value, accepted, judge_unknown = 판정 기록이 없는 채택 문항(0 이 아니라 모름)}",
         "qagen.rules_recorded": "탈락시키지 않고 기록만 하는 규칙의 발동 수(D2-0469, 판 3.4) {candidate{generic_role_answer = 정답이 일반 역할어인 후보(법령 밖 갈래)}, slot{case_value_swap = 판례 사건 문장의 수치를 바꾼 거짓이 선 자리}, c1{answer_kind = 질문이 묻는 것과 정답 종류가 어긋난 글, topic_name_missing = 주제 이름을 안 부른 질문(교재·논문·매뉴얼)}, slots_seen = 문항 자리 수} — 코드가 돈 단계의 0 은 사실. 채택 문항에는 gen.recorded 로도 남음",
@@ -90,5 +90,12 @@ MEASURES_MEANING: dict[str, Any] = {
         "qagen.extrapolated_full": "표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함",
         "qagen.wall_seconds": "이 실행의 벽시계 초",
         "qagen.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
-    },
+        "qagen.dev_audit.counts": "audit_import: 개발 묶음 행·라벨 수 {rows, labels, buildable, unbuildable{<이유>: n}, rounds}",
+        "qagen.dev_audit.rounds": "audit_import: 판마다 {n_rows, n_labels, layers{<층위>: n}, origin_matched} — 설계 §E9.10 (가) 구성표와 대조",
+        "qagen.rejudge.counts": "rejudge: 판정 항목 셈 {judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}} — 단위 = 판정 항목",
+        "qagen.rejudge.calls": "rejudge: 판정 호출 {sent, cached} — current 갈래의 기준 장부 항목은 sent 0",
+        "qagen.rejudge.tap": "rejudge: 판정 탭 {base_judge_keys, seen_judge_keys, missing, extra} — 기준 장부의 판정·망침(·왕복) 호출 열쇠 집합과 재생 중 지나간 열쇠 집합",
+        "qagen.judge_compare.arms": "judge_compare: 갈래마다 {kind, n_units, accept_rate, pass_defect_point, tokens_per_accepted} 요약",
+        "qagen.judge_compare.decision": "judge_compare: 갈래마다 채택 판정 {<갈래>: adopt|reject|needs_labels} · 기준 갈래는 없음"
+    }
 }  # GENERATED

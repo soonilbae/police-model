@@ -1,6 +1,7 @@
 {
   "files": {
     "__init__.py": "465a79e7f41bf08e53556b2ae17c60809783cbd40b011aa8494e02f8053ed863",
+    "audit.py": "a045dd5704d1ad9f4457c06e6ecf412b391e92e7925038777f09c249bb21cf98",
     "bound.py": "f93be60eead82c3eb45c3c6139afa6a0d2028c4a7640f67b8b3228e000ba8aad",
     "canon.py": "927b793bea9bea406d8606a422882a5e2282744710893f08d88e6f6dac9a7fbf",
     "cells/__init__.py": "4a778583959795d8e2cf909a8b070055f68c6829378a77b665736f12ba1fa82a",
@@ -14,17 +15,19 @@
     "factcheck.py": "7e248a366a04d5c89b3fe3528df966f0f973322a3214707c1807f339075bb2ea",
     "fake.py": "0dc95c9046a12ae08252172b482cb3f3d252bf39b4eef8ce4f33bd7b94b5fa46",
     "flow.py": "4ef93c877f58481a14a685191dc41728e23c6cd3f2b006be5b3c475efd5979cb",
-    "gencheck.py": "7870115483ce4cb61159f6fe2723dd255b7db88be95df3db8887eff3ec6e7964",
-    "gencli.py": "8c973a893776a1720944eb6844e1e7897cb0cdc0bb9d43b81ab4a6776348f0bd",
-    "keys.py": "f12c610ab1ee28d6fde242edadee041dd0eb14b00237ffafa25c4b038c38c4d1",
+    "gencheck.py": "69d699770f9fe6778018dbe90948fe2b06bb43acd44a0683eb45dbcad6680332",
+    "gencli.py": "dde4d15a1968cf5175273a9bf0f7190998f763d021373c1c8c30dcf10dbe3337",
+    "judgecmp.py": "e9a9ce6d89d5aa1ae29442d9895435891ee59cf35c408abd1a5deb7179bc8ec3",
+    "keys.py": "c9b5fe21a4ce0eed5eb21b353793b2df4df26a9b60d2e4a75415570794d50b07",
     "ledger.py": "19c7c5372369a8922bdfa78135796ad906d54f0e3bcad5aa58467f134ee5c321",
     "measures.py": "0492a9eab81ae319186bb4d9f9230c00e47c510280a55e7eee924d145ae53e8e",
     "output.py": "67d8b3481ee4d9aecdb4d152da7e5cdd5fb69592477195b7099b0b71ec80f389",
     "pack.py": "bd1553ca44e7cb8b1c86faf40020e2cbd50accec5ace0e8b058aa101387797bf",
     "packflow.py": "a4c65745ac06a1f4950b9c5777684df90fa2372991db85ae0a3f35f894c3d6dc",
-    "params.py": "e3f550cd5872d76eea98940ecb72df8815401dc98e5e6232d28f3dacae9414c3",
+    "params.py": "239e931bae807f9705346db328fb37d72c694c3221cb1f95b5a39214efb6bc3a",
     "quotes.py": "705ff7ce71b89409ab21ea95f20bfe1b2bb57f4cf6e59b317fd9ef7c8a40d603",
     "registry.py": "c495e30626702d4cc9141248f836f5e51be10f75389be6af96ede2c6ce0ba0d1",
+    "rejudge.py": "738e53f7eeebc602b5201f64621630ea6801414b063b45b41f50564869713aa1",
     "request.py": "9e5582d08ab24df7bfbfaeb5945bde2e03e5791232eeadeddc77865464c1e105",
     "runenv.py": "72fefae47812dd8e7a3e499a7c4de4af9d3bcaf18fee8d57eb278a4b71206613",
     "schema.py": "8f7d42e3395f7acd95db21ec05bb820179e6f27eb89abb1bec056ff0502351bd",
@@ -32,6 +35,6 @@
     "transport.py": "d19a9573501426f13c55a455dc87cc609892b6b035a6e81261073a8051e50672"
   },
   "origin": "packages/pmodel-gen/src/pmodel_gen",
-  "tree_digest": "b6ffd0beb659b5895872e87942eb08f3b842615ccd0ffc4756eba6283e4d7ae3",
+  "tree_digest": "f550dd79e0a5c82bf8264858c4f9377f9fc6dbf7a3132b5df54960d88fa7a59c",
   "version": "gc-6"
 }

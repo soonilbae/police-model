@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/params.py
-# sha256: e3f550cd5872d76eea98940ecb72df8815401dc98e5e6232d28f3dacae9414c3
+# sha256: 239e931bae807f9705346db328fb37d72c694c3221cb1f95b5a39214efb6bc3a
 # SPDX-License-Identifier: Apache-2.0
 """생성 도구 공통 파라미터 모델(엔진 설계 §E2.3 `GenParamsBase`) — 두 생성 도구(rephrase·qagen)가 같은 글로 갖던 칸·등록부 항목 꼴을 한 곳에.
 
@@ -109,8 +109,27 @@ class Sampling(BaseModel):
     max_tokens_ratio: float = Field(gt=0)
 
 
+class JudgeArm(BaseModel):
+    """판정 갈래 하나(config `synth.generation.judge_compare.arms.<이름>` — 엔진 설계 §E9.10 (나)). 갈래 이름 = `mode` 값(D2-0478 뒤 1:1). 판정 모델 칸은 없음(GE59 — `cross_judge.pairs` 가 정본)."""
+
+    model_config = _STRICT
+    mode: Literal["current", "single", "aligned"]
+    kind: Literal["reference", "cost", "quality"]
+    tools: list[str] | None = None
+
+
+class QualityTarget(BaseModel):
+    """생성 개선 멈출 기준(config `synth.generation.quality_target` — D2-0468 ①②·D2-0469 ④). judge_compare 는 「참고 — 개발 묶음 추정」으로만 나란히 적는다."""
+
+    model_config = _STRICT
+    defect_max_pct: dict[str, float]
+    sample_size: list[int] = Field(min_length=2, max_length=2)
+    c1_rejected_layer: list[int] = Field(min_length=2, max_length=2)
+
+
 class GenParamsBase(BaseModel):
-    """생성 도구 파라미터의 공통 칸 — 입력 산출물 참조·모델·교차 판정·묶음 용도·범위·하네스·호출 상한·샘플링·시드·엔진·표본·로그·작업자."""
+    """생성 도구 파라미터의 공통 칸 — 입력 산출물 참조·모델·교차 판정·묶음 용도·범위·하네스·호출 상한·샘플링·시드·엔진·표본·로그·작업자 +
+    판정 방식 비교 명령 셋(`audit_import`·`rejudge`·`judge_compare` — 엔진 설계 §E9.10)의 칸. 명령 셋의 칸은 `generate` 의 쓰는 키 목록에 들지 않는다(params_hash 보존 — GE88)."""
 
     model_config = _STRICT
     chunks: ArtRef | None = Field(
@@ -278,6 +297,112 @@ class GenParamsBase(BaseModel):
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
+    )
+    # ── 판정 방식 비교 명령 셋(엔진 설계 §E9.10 — 소비 역할과 같은 이름 칸은 spine 이 레시피 입력 역할을 같은 이름 파라미터로 넘기기 때문: GE73)
+    audits: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rejudge·judge_compare(·rephrase compare)의 입력 — 개발 묶음 gen_audit(many). judge_compare 는 필수(GE94). generate 는 받지 않음(audit.forbidden_in_pilot)"
+        },
+    )
+    base: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rejudge·judge_compare 의 입력 — 기준 단위 장부 generation_units(판 고정 @vN). rejudge 는 이것을 언제나 replay 로 재생해 판정 입력을 뽑음"
+        },
+    )
+    judge_reuse: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rejudge 의 선택 입력 — 앞선 갈래(current)의 judge_rerun. 그 호출 기록을 캐시로 읽음(문답 왕복·망침 결과를 갈래 사이 같게)"
+        },
+    )
+    judge_arms: list[ArtRef] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={"doc": "judge_compare 의 입력 — 판정 갈래마다 judge_rerun(many)"},
+    )
+    origin_units: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "audit_import 의 선택 입력 — 감사 원본 단위 장부 generation_units(many). 장부 위치·재구성 칸·표집 모집단의 출처"
+        },
+    )
+    origin_texts: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "audit_import 의 선택 입력 — 감사 원본 통과분 산출(many — 글 sha·단위 열쇠로 원본을 찾음)"
+        },
+    )
+    rounds: list[str] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "audit_import 의 감사 판 목록(config synth.generation.dev_bundle.<도구>) — 감사 폴더 아래 하위 폴더 이름"
+        },
+    )
+    audit_dir: str | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "audit_import 의 감사 폴더(config synth.generation.dev_bundle.dir — 작업 폴더 기준 상대 경로, Q-E19). 저장 뒤에는 산출만 씀"
+        },
+    )
+    audit_pins: dict[str, dict[str, str]] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "audit_import 의 파일 고정 목록 {판: {파일 이름: sha256}}(config synth.generation.dev_bundle.pins — GE63). 비어 있으면 첫 실행 오류가 계산한 목록을 메시지로 냄"
+        },
+    )
+    judge_arm: JudgeArm | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rejudge 의 판정 갈래 {mode, kind, tools?}(config synth.generation.judge_compare.arms.<이름>) — current(지금 판정 에이전트 반복)·single(한 번 호출)·aligned(문장 맞대기 — 다르게쓰기만)"
+        },
+    )
+    acceptance_drop_max_pp: float | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "judge_compare 채택 기준 — 채택률(단위)이 이만큼(%p)까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄, 모든 갈래)"
+        },
+    )
+    defect_rise_max_pp: float | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "judge_compare 채택 기준 — 판정 통과분 결함률이 이만큼(%p)까지 올라도 비열등(비용 절감 갈래만)"
+        },
+    )
+    require_cost_reduction: bool | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "judge_compare 채택 기준 — 비용 절감 갈래는 채택 1건당 토큰(생성 + 판정)이 기준보다 작아야 채택(D2-0479 ①)"
+        },
+    )
+    quality_cost_cap: float | None = Field(
+        default=None,
+        gt=0,
+        json_schema_extra={
+            "doc": "judge_compare 채택 기준 — 품질 개선 갈래의 채택 1건당 토큰 상한(기준 갈래 값의 배수, 사람 값 D2-0483 — 1.5)"
+        },
+    )
+    defect_decide_on: Literal["point_with_bounds"] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "judge_compare — 결함률 판정 방식(D2-0478 ④): 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더"
+        },
+    )
+    new_pass_topup_max: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "judge_compare — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 추가 라벨(D2-0478 ②, 도구·갈래마다)"
+        },
+    )
+    quality_target: QualityTarget | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "judge_compare 가 나란히 적는 멈출 기준(config synth.generation.quality_target — D2-0468 ①). 「참고 — 개발 묶음 추정」으로만 표시"
+        },
     )
     num_workers: int = Field(
         default=0,
