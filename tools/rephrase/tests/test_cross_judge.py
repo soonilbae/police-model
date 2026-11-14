@@ -501,13 +501,13 @@ def test_check_judge_checklist_shape_is_enforced_but_absence_is_tolerated():
 def test_judge_schema_and_skill_carry_the_same_checklist_items():
     props = U.JUDGE_SCHEMA["properties"]
     assert list(props)[0] == "checklist", "점검 목록이 verdict 앞 — 판정 전에 항목마다 대 보게"
-    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(G.RJ_CHECKLIST_V2)
+    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.RJ_CHECKLIST_V3)
     assert U.JUDGE_SCHEMA["required"] == ["checklist", "verdict", "reasons", "quotes"]
     body = G.load_skill(U.SKILLS_DIR, "rj-base").body
-    assert all(f"`{i}`" in body for i in G.RJ_CHECKLIST_V2), (
-        "skill 이 열세 항목을 모두 이름으로 요구"
+    assert all(f"`{i}`" in body for i in U.RJ_CHECKLIST_V3), (
+        "skill 이 일곱 항목을 모두 이름으로 요구"
     )
-    for phrase in ("필요한 때", "~하기 위하여", "~에 한하여", "하여야 한다", "아니 된다", "인근"):
+    for phrase in ("필요한 때", "~하기 위하여", "~에 한하여", "하여야 한다", "아니 된다"):
         assert phrase in body, f"점검 목록이 {phrase!r} 류의 조건·양태 문구를 짚음"
 
 
@@ -517,7 +517,7 @@ def test_fake_judge_fills_checklist_and_conflict_mode_is_forced_to_fail(tmp_path
     _, _, lines, _ = units_of(out)
     ok = [ln for ln in lines if ln["status"] == "generated"]
     assert ok and all(
-        [c["item"] for c in ln["c2"]["checklist"]] == list(G.RJ_CHECKLIST_V2)
+        [c["item"] for c in ln["c2"]["checklist"]] == list(U.RJ_CHECKLIST_V3)
         and all(c["ok"] for c in ln["c2"]["checklist"])
         for ln in ok
     )

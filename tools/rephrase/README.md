@@ -110,3 +110,12 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 - 프롬프트 `rp-6`·`rj-7`, skill `rj-base` 9 · `rj-law-verbatim` 4 · `rp-base` 7 · `rp-style-plain-language` 4 · `rp-style-explanatory` 4 · `rp-law-quoted-explain` 7.
 - audit10 재생: 일치 결함 11개 중 새 C1 이 6개, 한쪽만 5개 중 2개, 정상 24개 새 오탐 0 — 판정 skill 변경 효과는 **미측정**(원격 호출 금지). 자세한 표는 `docs/tools/rephrase.md` 판 2.12 회차 메모.
 - 시험: `tests/test_v212.py`.
+
+## 판 2.13 규칙 정리(2026-11-14 — D2-0468·D2-0469, 정리안 `docs/research/2026-11-14_rephrase-rule-consolidation.md`)
+- 새 모듈 `rpcheck.py`(`rc-1`) — C1 정리 층: 검사 5쌍 통합(boundary_pairs→numbers·proviso→conditions·truncation/joined_words→fluency·qualifiers→hedges, c1 표 28→23)·약한 하위 규칙 기록만(기대 어체·새 사람 이름·한정어 W2~W7·개정 이력 표지)·0발동 규칙 삭제(조건 인근·구조 요약 소제목 낱말·끝맺지 못한 글). 공용 `factcheck.py`·`gencore.py`(qagen 과 바이트 같은 사본)는 **안 바꿈**. `fact_checks` 의 옛 이름은 별칭이라 config 를 안 고쳐도 돈다.
+- 새 파라미터 `diversity_mode`(`enforce` 기본 = 옛 동작 | `record` = 완전 복사만 탈락·하한 미달은 기록만, 단위 줄 `below_floor`·measure `floor_mode`).
+- 판정: 점검 목록 13→7항목(`units.RJ_CHECKLIST_V3`)·프롬프트 `rj-8`·skill `rj-base` 10·`rj-law-verbatim` 5(8줄→3줄)·`rj-src-law/admrule/manual/textbook` 삭제. 판정 효과는 **미측정**.
+- 법령 약칭 표가 실제 키 `법령명_한글`·`법령명약칭` 도 읽음(옛 키도 받음).
+- 재생(개발 묶음은 낙관적): 적중·오탐 옛 69·53 → enforce 67·52 → record 62·26, 파일럿 판 2.12 C1 탈락 149 → 145 → 82. 표는 `docs/tools/rephrase.md` 판 2.13 회차 메모.
+- 시험: `tests/test_v213.py`.
+

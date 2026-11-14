@@ -249,33 +249,34 @@ def test_checklist_block_carries_extras_and_value_instruction():
 
 def test_judge_prompt_carries_style_and_skill_defines_allowances():
     tpl = U.prompt_template(U.PROMPT_JUDGE_ID)
-    assert U.PROMPT_JUDGE_ID == "rj-7" and "{style}" in tpl and "문체별 허용" in tpl
+    assert U.PROMPT_JUDGE_ID == "rj-8" and "{style}" in tpl and "문체별 허용" in tpl
     text = tpl.format(
         unit_id="u#1", style="structured_summary", source="원", candidate="후", c1_summary="요약"
     )
     assert "문체: structured_summary" in text
     body = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert body.version == 9
+    assert body.version == 10
     sec = body.body.split("## 문체별 허용", 1)[1].split("## 절차", 1)[0]
     for style in ("explanatory", "plain_language", "structured_summary", "quoted_explain"):
         assert f"`{style}`" in sec, style
     # 구조 요약: 글머리표·소제목 허용, 번호 목록·원문에 없는 해석은 여전히 false
     assert "허용" in sec and "번호 목록" in sec and "해석·결론·평가·사실" in sec
-    # 나머지 열한 항목은 문체와 무관하게 엄격하다는 문장
-    assert "열한 항목" in sec and "똑같이 엄격" in sec
+    # 나머지 여섯 항목은 문체와 무관하게 엄격하다는 문장(판 2.13 — 점검 목록 일곱 항목)
+    assert "여섯 항목" in sec and "똑같이 엄격" in sec
 
 
 def test_law_judge_skill_describes_quote_then_restatement():
     sk = G.load_skill(U.SKILLS_DIR, "rj-law-verbatim")
-    assert sk.version == 4
+    assert sk.version == 5  # 판 2.13: 여덟 줄 → 세 줄
     for phrase in (
-        "글자(공백 제외)가 같아야",
-        "허용(덧붙임이 아님)",
+        "풀이 허용 범위",
+        "덧붙임이 아닙니다",
         "false",
         "원문에 없는 조건",
         "인용한 같은 말이 풀이에서 한 번 더",
     ):
         assert phrase in sk.body, phrase
+    assert sum(1 for ln in sk.body.splitlines() if ln.startswith("- ")) == 3, "세 줄만 남김"
 
 
 def test_quoted_explain_gen_skill_drops_mechanical_template():
@@ -329,9 +330,7 @@ def _jo(items_false=(), reasons=("fact_added",), quotes=None, outcome="fail"):
 
 def test_c2_feedback_is_style_aware_and_points_to_source_spans():
     draft = "초안 글이다."
-    fb_s = U.c2_feedback_of(
-        _unit("structured_summary"), _jo(("no_added_structure", "nothing_added")), draft
-    )
+    fb_s = U.c2_feedback_of(_unit("structured_summary"), _jo(("nothing_added",)), draft)
     assert fb_s.startswith("[재시도 피드백]") and "검수자가 다음 이유로 탈락" in fb_s
     assert (
         "글머리표(-)와 짧은 소제목은 쓰되" in fb_s

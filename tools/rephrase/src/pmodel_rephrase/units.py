@@ -20,6 +20,7 @@ from typing import Any
 from . import diversity as D
 from . import factcheck as FC
 from . import gencore as G
+from . import rpcheck as RC
 from . import sentcheck as SCK
 from .params import STYLES_IMPLEMENTED, RephraseParams
 
@@ -29,9 +30,20 @@ FINAL_JUDGE = "JudgeOut"
 PKG = Path(__file__).resolve().parent
 SKILLS_DIR = PKG.parents[1] / "skills"
 PROMPT_DIR = PKG / "prompts"
-PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-6", "rj-7"
+PROMPT_GEN_ID, PROMPT_JUDGE_ID = "rp-6", "rj-8"
 LEGAL_STRATA = ("law", "admrule")
 STRATA_ALL = ("law", "admrule", "precedent", "manual", "textbook", "kci")
+#: 판 2.13(D2-0469 ⑤) 판정 점검 목록(일곱 항목) — 열세 항목을 뜻이 겹치는 것끼리 합침: facts_kept+list_items · conditions+proviso(+한정어) · strength(modality+negation+hedges_kept) ·
+#: numbers(연도·기간 오독만) · legal_terms_kept · nothing_added(+no_added_structure) · natural_korean(+no_format_artifacts). 한 항목이라도 ok=false 면 fail(check_judge). gencore 의 V2(열세 항목)는 건드리지 않음(qagen 과 같은 사본)
+RJ_CHECKLIST_V3 = (
+    "facts_kept",  # 원문의 모든 문장·사실·항목이 있음(목록·표 항목 수 포함)
+    "conditions",  # 조건·요건·「다만」 단서·한정어가 그대로
+    "strength",  # 의무·허용·금지·간주·단정·정도어·완곡·권장어·부정/긍정의 세기가 같음
+    "numbers",  # 숫자·날짜·기간·경계어의 뜻이 그대로(연도 오독·기간 단위 바꿈)
+    "legal_terms_kept",  # 개정 문언·법률 용어·정의어·인용 글자가 다른 말로 바뀌지 않음
+    "nothing_added",  # 원문에 없는 결론·제목·사실·평가·구조 표지가 더해지지 않음
+    "natural_korean",  # 한국어가 자연스럽고 형식 찌꺼기가 없음
+)
 GEN_SCHEMA = {
     "type": "object",
     "properties": {"text": {"type": "string"}},
@@ -47,7 +59,7 @@ JUDGE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "item": {"type": "string", "enum": list(G.RJ_CHECKLIST_V2)},
+                    "item": {"type": "string", "enum": list(RJ_CHECKLIST_V3)},
                     "ok": {"type": "boolean"},
                 },
                 "required": ["item", "ok"],
@@ -76,23 +88,25 @@ C1_IDS = (
     "c1.think_leak",
     "c1.truncated",
     "c1.call_limit",
-    *FC.CHECK_IDS,
+    *RC.PARENTS,  # 판 2.13 — 합친 15개(boundary_pairs·proviso·truncation·joined_words·qualifiers 는 다른 검사의 한 갈래로 들어감)
     "rp.eval_match",
     D.CHECK_ID,  # 판 2.11 — config fact_checks 에 diversity 가 있을 때만 c1 표에 나옴(c1_of 가 아니면 지움)
-    *SCK.CHECK_IDS,  # 판 2.12 — truncation·joined_words·qualifiers 도 같음
 )
 CHECK_SHORT = {
     "numbers": "rp.numbers",
     "polarity": "rp.polarity",
     "modality": "rp.modality",
-    "proviso": "rp.proviso",
     "fluency": "rp.fluency",
     "conditions": "rp.conditions",
     "table_rows": "rp.table_rows",
     "hedges": "rp.hedges",
     "legal_terms": "rp.legal_terms",
     "diversity": "rp.diversity",
-    **SCK.SHORT,  # 판 2.12
+    # 판 2.13 — 합친 검사의 옛 이름은 별칭(합친 검사를 켬)
+    "proviso": "rp.conditions",
+    "truncation": "rp.fluency",
+    "joined_words": "rp.fluency",
+    "qualifiers": "rp.hedges",
 }
 #: 독자 → 목적 문장(판 2.11 — 이름표만 넘기면 다양성을 못 만듦: 독자마다 설명의 초점·순서가 달라지게 목적을 말함. 새 의무·허용·사실은 만들지 않는다는 금지를 함께 둠)
 AUDIENCE_PURPOSE = {
@@ -174,10 +188,14 @@ def gen_skill_names(stratum: str, style: str) -> list[str]:
     ]
 
 
+#: 판정에 원천 갈래별 지시가 따로 있는 갈래(판 2.13 — 나머지 갈래의 지시는 rj-base 와 겹쳐 지움)
+JUDGE_SRC_STRATA = ("kci", "precedent")
+
+
 def judge_skill_names(stratum: str) -> list[str]:
     return [
         "rj-base",
-        f"rj-src-{stratum}",
+        *([f"rj-src-{stratum}"] if stratum in JUDGE_SRC_STRATA else []),
         *(["rj-law-verbatim"] if stratum in LEGAL_STRATA else []),
     ]
 
@@ -242,13 +260,14 @@ def neighbor_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, int], s
 
 
 def law_name_table(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
-    """약칭 → 정식 이름 — 입력 조각 metadata.src 의 법령약칭명·법령명한글(없으면 빈 표). 사전에 없으면 도구가 null 을 돌려줌."""
+    """약칭 → 정식 이름 — 입력 조각 metadata.src 의 법령명 칸(없으면 빈 표). 사전에 없으면 도구가 null 을 돌려줌.
+    판 2.13 — 실제 원천의 키는 밑줄이 있는 「법령명_한글」·「법령명약칭」 이다(옛 키 「법령명한글」·「법령약칭명」 도 받음 — qagen 판 3.3 의 같은 고침). 옛 판은 밑줄 키를 못 읽어 약칭 표가 거의 비었다."""
     out: dict[str, str] = {}
     for r in rows:
         src = r["metadata"].get("src")
         if isinstance(src, Mapping):
-            full = src.get("법령명한글") or src.get("행정규칙명")
-            abbr = src.get("법령약칭명")
+            full = src.get("법령명_한글") or src.get("법령명한글") or src.get("행정규칙명")
+            abbr = src.get("법령명약칭") or src.get("법령약칭명")
             if isinstance(full, str) and isinstance(abbr, str) and abbr.strip():
                 out[unicodedata.normalize("NFC", abbr.strip())] = unicodedata.normalize("NFC", full)
     return out
@@ -363,9 +382,9 @@ class RunEnv:
 
     def enabled_checks(self) -> set[str]:
         on = {CHECK_SHORT[k] for k in self.p.fact_checks}
-        if self.p.boundary_terms:
-            on.add("rp.boundary_pairs")
-        return on | set(ALWAYS_ON)
+        return (
+            on | set(ALWAYS_ON)
+        )  # 수치+경계어(boundary_pairs)는 rp.numbers 의 한 갈래 — 켜짐은 boundary_terms 가 있는지(boundary_on)
 
 
 # ───────────────────────────── 도구 ─────────────────────────────
@@ -486,30 +505,21 @@ def speech_level_of(p: RephraseParams, audience: str) -> str | None:
 
 
 def run_fact_checks(env: RunEnv, unit: Unit, text: str) -> list[FC.CheckResult]:
-    res = FC.run_checks(
+    """C1 결정적 검사 — 판 2.13: 합친 15개(rpcheck.run) + 다양성(켠 때만). 켜지 않은 검사·합친 뒤에도 탈락시키지 않는 갈래는 「기록만」(2차 판정이 사용자 메시지의 기계 검사 요약에서 봄)."""
+    on = env.enabled_checks()
+    out = RC.run(
         unit.text,
         text,
-        legal_quoted=unit.legal,
+        legal=unit.legal,
+        style=unit.style,
+        on=on,
         boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+        boundary_on=bool(env.p.boundary_terms),
         known_names=env.law_names.values(),
         speech_level=speech_level_of(env.p, unit.audience),
-        style=unit.style,
     )
-    on = env.enabled_checks()
-    # 끈 검사도 결과는 남김(「기록만」 — 2차 판정이 사용자 메시지의 기계 검사 요약에서 봄, 2026-11-12 극성)
-    out = [
-        r
-        if r.check in on
-        else FC.CheckResult(
-            r.check, "skip", f"기록만(config 에서 끔): {r.detail}" if r.failed else "config 에서 끔"
-        )
-        for r in res
-    ]
     if D.CHECK_ID in on:  # 판 2.11 — 켠 때만(끄면 c1 표에도 안 나옴: 옛 장부 모양 그대로)
-        out.append(D.check(diversity_of(env, unit, text)))
-    out += [
-        r for r in SCK.run_checks(unit.text, text, style=unit.style) if r.check in on
-    ]  # 판 2.12
+        out.append(D.check(diversity_of(env, unit, text), mode=env.p.diversity_mode))
     return out
 
 
@@ -529,9 +539,6 @@ def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
     checks = dict.fromkeys(spec_of(env).c1_checks, "skip")
     if D.CHECK_ID not in env.enabled_checks():  # 판 2.11 — 켜지 않은 run 은 옛 c1 표 모양 그대로
         del checks[D.CHECK_ID]
-    for cid in SCK.CHECK_IDS:  # 판 2.12 — 같음
-        if cid not in env.enabled_checks():
-            del checks[cid]
     failed: list[dict[str, Any]] = []
     notes: list[str] = []
 
@@ -579,9 +586,7 @@ def c1_of(env: RunEnv, unit: Unit, g: G.GenAttempt, text: str) -> G.C1Result:
             elif r.detail.startswith(
                 "기록만"
             ):  # 꺼 둔 검사의 지적 — 재시도는 안 하되 판정 요약에 알림
-                notes.append(
-                    f"{SCK.merged_labels(FC.CHECK_LABEL).get(r.check, r.check)} — {r.detail[:120]}"
-                )
+                notes.append(f"{RC.labels().get(r.check, r.check)} — {r.detail[:120]}")
         hit = eval_hit(text, env.eval_keys)
         checks["rp.eval_match"] = "fail" if hit else ("pass" if env.eval_keys else "skip")
         if hit:
@@ -609,26 +614,24 @@ def explain_failures(
 ) -> list[str]:
     """탈락 검사들을 위치·고칠 방향이 있는 쉬운 한국어 줄 목록으로(≤ 8줄·≤ 1,500자 — FC.format_failures). 다양성 탈락(판 2.11)은 복사 구간을 보이는 줄로 따로(≤ 6줄)."""
     div = [f for f in failed if f["check"] == D.CHECK_ID]
-    sck = [f for f in failed if f["check"] in SCK.CHECK_IDS]
-    rest = [f for f in failed if f["check"] != D.CHECK_ID and f["check"] not in SCK.CHECK_IDS]
+    others = [
+        f for f in failed if f["check"] != D.CHECK_ID
+    ]  # 판 2.13 — 합친 검사는 탈락한 갈래마다 위치·고칠 방향을 rpcheck 가 말함(한 번에 8줄·1,500자 안)
     lines = (
-        FC.format_failures(
-            rest,
+        RC.explain_failures(
+            others,
             unit.text,
             text,
+            legal=unit.legal,
             style=unit.style,
             boundary_terms=env.p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS,
+            boundary_on=bool(env.p.boundary_terms),
             known_names=env.law_names.values(),
             speech_level=speech_level_of(env.p, unit.audience),
         )
-        if rest
+        if others
         else []
     )
-    for f in sck:  # 판 2.12 — 끊긴 문장·붙여 쓴 비문·한정어 탈락은 위치·고칠 방향을 이 모듈이 말함
-        lines += [
-            f"[{SCK.LABEL[f['check']]}] {x}"
-            for x in SCK.explain(f["check"], unit.text, text, unit.style)
-        ]
     if div:
         lines += [
             f"[다양성] {x}"
@@ -682,45 +685,29 @@ def feedback_of(
 
 #: 점검 항목 → 쉬운 말 이름(피드백 줄머리)
 ITEM_LABEL = {
-    "facts_kept": "원문의 문장·항목이 모두 있음",
-    "conditions": "조건·요건 구절 보존",
-    "list_items": "목록·표 항목 수 보존",
-    "modality": "의무·허용·금지·간주의 세기",
-    "hedges_kept": "정도어·완곡 표현 보존",
-    "negation": "부정·긍정",
-    "proviso": "「다만」 단서·예외",
+    "facts_kept": "원문의 문장·항목(목록·표 포함)이 모두 있음",
+    "conditions": "조건·요건·단서·한정어 보존",
+    "strength": "의무·허용·금지·간주·정도어·부정의 세기",
     "numbers": "숫자·날짜·경계어",
     "legal_terms_kept": "법령 문언·법률 용어·인용 글자",
-    "nothing_added": "원문에 없는 내용을 더하지 않음",
-    "no_added_structure": "원문에 없는 구조 표지를 더하지 않음",
-    "natural_korean": "자연스러운 한국어",
-    "no_format_artifacts": "형식 찌꺼기 없음",
+    "nothing_added": "원문에 없는 내용·구조 표지를 더하지 않음",
+    "natural_korean": "자연스러운 한국어·형식 찌꺼기 없음",
 }
 #: 점검 항목 → 고칠 방향(문체와 무관한 것)
 ITEM_FIX = {
-    "facts_kept": "원문의 문장·항목이 초안에서 빠졌습니다 — 빠진 문장·항목(제목·저자·각주 설명 포함)을 모두 다시 넣으십시오",
-    "conditions": "원문의 조건·요건 구절이 빠지거나 바뀌었습니다(조건이 단정으로 바뀜·걸린 대상이 달라짐·「하고/하거나」 접속이 바뀜 포함) — 같은 대상에 같은 조건이 걸리게 원문 표현에 가깝게 되돌리십시오",
-    "list_items": "목록·표의 항목(줄) 수나 내용이 원문과 다릅니다 — 항목을 합치거나 빼거나 새로 만들지 말고 원문과 같은 수로 두십시오",
-    "modality": "의무·허용·금지·간주의 세기가 바뀌었습니다 — 원문의 「하여야 한다/할 수 있다/아니 된다/본다」 세기를 그대로 두십시오",
-    "hedges_kept": "정도어·완곡 표현(다소·일부·대체로·「~것으로 알려져 있다」·「~경우가 많다」 …)이 빠져 단정이 되었거나 새로 생겼습니다 — 원문과 같은 자리·같은 세기로 두십시오",
-    "negation": "부정과 긍정이 뒤바뀐 곳이 있습니다 — 원문의 부정·긍정을 그대로 두십시오",
-    "proviso": "「다만」 단서·예외·제외가 빠졌거나 원문에 없는 단서가 생겼습니다 — 원문의 단서만 그대로 두십시오",
-    "numbers": "숫자·날짜·기간·횟수·조문 번호나 경계어(이상·이하·초과·미만·이내)가 원문과 다릅니다 — 값은 원문 그대로 두십시오",
+    "facts_kept": "원문의 문장·항목이 초안에서 빠졌습니다(합쳐진 목록·표의 줄 포함) — 빠진 문장·항목(제목·저자·각주 설명 포함)을 모두 다시 넣고, 목록·표는 원문과 같은 수로 두십시오",
+    "conditions": "원문의 조건·요건·「다만」 단서·한정어(「급」·「대상이 된」·「주·정차」)가 빠지거나 바뀌었습니다(조건이 단정으로 바뀜·걸린 대상이 달라짐·「하고/하거나」 접속이 바뀜 포함) — 같은 대상에 같은 조건이 걸리게 원문 표현에 가깝게 되돌리고 원문에 없는 단서를 만들지 마십시오",
+    "strength": "말의 세기가 바뀌었습니다 — 「하여야 한다/할 수 있다/아니 된다/본다」, 정도어·완곡(「일부」·「~것으로 알려져 있다」·「~경우가 많다」)·권장어(「가급적」)·부정과 긍정을 원문과 같은 자리·같은 세기로 두십시오",
+    "numbers": "숫자·날짜·기간·횟수·조문 번호나 경계어(이상·이하·초과·미만·이내)의 뜻이 원문과 다릅니다 — 값과 기간 단위는 원문 그대로 두십시오",
     "legal_terms_kept": "법령 문언·법률 용어·정의된 용어·따옴표 인용의 글자가 다른 말로 바뀌었습니다 — 원문의 낱말 그대로 되돌리십시오",
-    "natural_korean": "한국어가 어색합니다(비문·번역투·어체 혼용·되풀이·오타) — 해당 문장만 자연스럽게 고치십시오",
-    "no_format_artifacts": "글자 그대로의 「\\n」·꼬리표·라벨 같은 형식 찌꺼기가 있습니다 — 모두 걷어 내십시오",
+    "natural_korean": "한국어가 어색하거나 형식 찌꺼기가 있습니다(비문·번역투·어체 혼용·되풀이·오타·끊긴 문장·글자 그대로의 「\\n」·꼬리표) — 해당 문장만 자연스럽게 고치고 찌꺼기는 걷어 내십시오",
 }
-#: 점검 항목 중 문체에 따라 고칠 방향이 달라지는 둘 — 문체 → 문안(없으면 `"*"`)
+#: 점검 항목 중 문체에 따라 고칠 방향이 달라지는 것 — 문체 → 문안(없으면 `"*"`)
 ITEM_FIX_BY_STYLE = {
     "nothing_added": {
-        "*": "원문에 없는 결론·평가·추측·제목·머리말·풀이·사실이 더해졌습니다 — 원문에 없는 문장을 모두 빼고 원문 내용만 풀어 쓰십시오",
-        "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 길면 줄이십시오",
-        "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔거나 문장이 다시 쓰였습니다 — 소제목은 원문의 제목이나 원문 낱말로만 짓고(해석하는 말 금지), 항목은 원문 문장을 글자 그대로 옮기십시오(순서 바꿈·소제목 아래로 묶기만 허용)",
-    },
-    "no_added_structure": {
-        "*": "원문에 없는 소제목·글머리표·번호 목록이 생겼습니다 — 원문의 줄글은 줄글로 두고 원문에 있던 제목·목록 표지만 그대로 두십시오",
-        "quoted_explain": "원문에 없는 소제목·글머리표·번호가 생겼습니다 — 조문 인용과 풀이는 원문의 제목·번호·목록 구조를 그대로 따라가고 줄만 나누십시오",
-        "structured_summary": "원문에 없는 번호 목록(「1)」·「a.」)이 있거나 소제목·항목이 원문에 없는 내용을 담고 있습니다 — 글머리표(-)와 짧은 소제목은 쓰되 원문 내용의 이름·줄 나눔으로만 쓰고 번호를 새로 매기지 마십시오",
+        "*": "원문에 없는 결론·평가·추측·제목·머리말·풀이·사실, 또는 원문에 없는 소제목·글머리표·번호 목록이 더해졌습니다 — 원문에 없는 문장·구조 표지를 모두 빼고 원문 내용만 풀어 쓰며 원문의 줄글은 줄글로 두십시오",
+        "quoted_explain": "인용 뒤에 이어 쓴 풀이에 원문에 없는 조건·예·결론·평가가 들어갔거나 원문에 없는 소제목·번호가 생겼습니다 — 풀이는 인용한 조문을 쉬운 말로 다시 말하는 것으로만 쓰고(새 조건·예·결론 금지), 조문 구조를 그대로 따라가며 줄만 나누십시오",
+        "structured_summary": "소제목이나 항목에 원문에 없는 해석·결론·평가·사실이 들어갔거나 문장이 다시 쓰였거나 번호 목록(「1)」·「a.」)이 새로 생겼습니다 — 글머리표(-)와 짧은 소제목은 쓰되, 소제목은 원문의 제목이나 원문 낱말로만 짓고(해석하는 말 금지), 항목은 원문 문장을 글자 그대로 옮기십시오(순서 바꿈·소제목 아래로 묶기만 허용, 번호는 새로 매기지 않음)",
     },
 }
 #: 점검 목록이 없거나 모두 true 인데 fail 인 판정(이유 코드만 있음)의 쉬운 말
@@ -839,11 +826,13 @@ def unit_key_fn(env: RunEnv, unit: Unit) -> Any:
         D.CHECK_ID in env.enabled_checks()
     ):  # 다양성 탈락 기준이 재시도 글을 바꾸므로 열쇠에(끄면 옛 열쇠 그대로)
         base["diversity"] = {"floor": env.p.diversity_floor, "jaccard_max": env.p.jaccard_max}
-    sc_on = SCK.enabled(env.enabled_checks())
-    if (
-        sc_on
-    ):  # 판 2.12 — 새 검사가 재시도 글·프롬프트(보존 목록)를 바꾸므로 열쇠에(끄면 옛 열쇠 그대로)
-        base["sentcheck"] = {"version": SCK.SENTCHECK_VERSION, "checks": sc_on}
+    if env.p.diversity_mode != "enforce" and D.CHECK_ID in env.enabled_checks():
+        base["diversity"]["mode"] = (
+            env.p.diversity_mode
+        )  # 판 2.13 — 하한 미달을 탈락시키지 않으면 재시도 글이 달라짐
+    base["checks_rev"] = (
+        RC.RPCHECK_VERSION
+    )  # 판 2.13 — 검사 정리(합치기·기록만·삭제)가 재시도 글·프롬프트(보존 목록)를 바꾸므로 열쇠에
 
     def key(attempt: int, fb_sha: str | None) -> str:
         d = {**base, "attempt": attempt}
@@ -915,7 +904,9 @@ async def gen_attempt(
         fb,
         speech_level_of(env.p, unit.audience),
         env.p.boundary_terms,
-        SCK.qualifier_lines(unit.text) if SCK.CHECK_QUAL in env.enabled_checks() else (),
+        SCK.qualifier_lines(unit.text)
+        if "rp.hedges" in env.enabled_checks()
+        else (),  # 판 2.13 — qualifiers 는 hedges 의 한 갈래
     )
     sampling = env.gen_sampling(len(system) + len(user), len(unit.text))
     # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
@@ -1005,7 +996,7 @@ async def judge_text(
         style=unit.style,
         source=unit.text,
         candidate=text,
-        c1_summary=G.c1_summary_text(c1, SCK.merged_labels(FC.CHECK_LABEL)),
+        c1_summary=G.c1_summary_text(c1, RC.labels()),
     )
     ctx = G.CallCtx(unit.id, ukey(attempt, None), attempt, cell, unit.assignment)
     try:
@@ -1030,7 +1021,7 @@ async def judge_text(
         unit.text,
         G.RJ_REASONS_V1,
         status=run.status,
-        checklist_items=G.RJ_CHECKLIST_V2,
+        checklist_items=RJ_CHECKLIST_V3,
     )
     return G.JudgeOutcome(
         res, run.call_keys, run.n_calls, [s.descriptor() for s in skills], run.status
@@ -1111,6 +1102,17 @@ async def gen_nbest(env: RunEnv, unit: Unit, ukey: Any, state: dict[str, Any]) -
     )
 
 
+def recorded_below_floor(env: RunEnv, status: str, dv: Mapping[str, Any] | None) -> bool:
+    """판 2.13 — diversity_mode=record 인 run 에서 채택(generated)된 단위의 다양성이 하한 미달(below_floor)로 **기록만** 된 것. 이 표지는 탈락이 아니라 혼합이
+    「원문 반복 취급」 할 후보라는 뜻(D2-0469 ①). enforce 에서는 하한 미달 글이 채택될 수 없으므로 항상 거짓."""
+    return bool(
+        env.p.diversity_mode == "record"
+        and D.CHECK_ID in env.enabled_checks()
+        and status == "generated"
+        and (dv or {}).get("status") == "below_floor"
+    )
+
+
 async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     ukey = unit_key_fn(env, unit)
     state: dict[str, Any] = {}
@@ -1170,7 +1172,7 @@ async def process_unit(env: RunEnv, unit: Unit) -> G.UnitOutcome:
     out.extra["diversity"] = diversity_of(env, unit, last).as_dict() if last else None
     out.extra["below_floor"] = bool(
         out.status == "check_failed" and out.stage == "c1" and out.reasons == [D.CHECK_ID]
-    )
+    ) or recorded_below_floor(env, out.status, out.extra["diversity"])
     if "nbest" in state and out.attempts and "transport" not in out.attempts[0]:
         out.extra["nbest"] = state["nbest"]
     return out

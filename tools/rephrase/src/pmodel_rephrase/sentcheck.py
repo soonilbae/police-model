@@ -2,12 +2,13 @@
 # ruff: noqa: N812 — 모듈 한 글자 별칭(FC)
 """판 2.12 결정적 C1 세 가지 — 끊긴 글·붙여 쓰기 비문·한정어/권장어 탈락(D2-0467). 다르게쓰기 전용(qagen 과 공유하지 않음 — factcheck.py 에 넣지 않은 이유, diversity.py 와 같음).
 
-두 감사자 독립 감사(audit10, 채택 40개)에서 일치 결함 11개(27.5%) — 비문·잘림 4 · 사실 바뀜 4 · 세기 3 · 조건 2 — 중 값싸게 결정적으로 잡을 수 있는 갈래.
-  rp.truncation   ① 원문에 없던 줄 끝 「…」(글이 「지속적…」 에서 끊김) ② 글 끝이 종결 부호·종결어미 없이 끝남(원문 끝은 끝맺음) ③ 문장 끝이 연결어미·조사로 끝난 문단이 원문보다 많음.
+**판 2.13(D2-0469 ⑤) 정리**: 세 검사는 따로 c1 표 줄을 갖지 않고 `rpcheck.py` 가 합쳐 낸다 — truncation·joined_words → `rp.fluency`, qualifiers → `rp.hedges`.
+이 모듈의 함수는 합치기 전 갈래(「부분」) 하나씩의 계산이고 부분 이름(rp.truncation·rp.joined_words·rp.qualifiers)은 장부 id 가 아니라 코드 안 이름이다.
+  rp.truncation   원문에 없던 줄 끝 「…」(글이 「지속적…」 에서 끊김) 만 탈락(글 끝 끝맺지 못함·이어지다 만 문단 갈래는 모든 표본에서 발동 0 이라 지움).
   rp.joined_words 원문에 없는 붙여 쓰기 비문 — 「대한기대」(에 대한 + 명사가 붙음) · 「하려면도」(어미 + 조사 겹침) · 「실시2한다」(각주 번호에 어미가 붙음) · 「의 대한 ○○」. 원문에 같은 붙임이 있으면(앞낱말까지 같음) 허용.
-  rp.qualifiers   한정어·권장어·병렬 항목 탈락 — 「가급적·되도록·원칙적으로」(권장·완곡) · 「급핸들·급제동」(급) · 「대상이 된」 · 「반드시」 · 「오직·단지」 · 「최소한·적어도」 · 「주·정차」→「주차」 (병렬 항목 하나가 빠짐).
-                  quoted_explain 은 「인용」 바로 뒤 풀이가 인용 속 한정어를 이어 말하는지를 인용마다 본다. 원문의 편집 표지 「<단서 생략>」·「〈삭제〉」 를 내용으로 풀이한 것(「단서 조항은 생략된다」)도 탈락.
-rp.hedges·rp.modality(factcheck.py) 와 겹치지 않는 낱말만 다룸. 켜는 법: config rephrase.fact_checks 에 `truncation`·`joined_words`·`qualifiers` — 끄면 c1 표에 안 나옴(옛 장부 모양 그대로)."""
+  rp.qualifiers   탈락은 「가급적·되도록·원칙적으로」(권장·완곡 수가 줄어듦)와 quoted_explain 의 「인용」 바로 뒤 풀이에 인용 속 권장·완곡어가 없는 것(인용 뒤 풀이 대조)뿐.
+                  「급핸들·급제동」·「대상이 된」·「오직·단지」·「최소한·적어도」·「주·정차」→「주차」·편집 표지(「<단서 생략>」) 풀이는 기록만(한 표본에서 만든 규칙 — 표본 밖 적중 0).
+rp.hedges·rp.modality(factcheck.py) 와 겹치지 않는 낱말만 다룸."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 
 from . import factcheck as FC
 
-SENTCHECK_VERSION = "sc-1"
+SENTCHECK_VERSION = "sc-2"
 CHECK_TRUNC = "rp.truncation"
 CHECK_JOIN = "rp.joined_words"
 CHECK_QUAL = "rp.qualifiers"
@@ -47,47 +48,16 @@ def _cut(s: str, n: int = 40) -> str:
 
 
 _QUOTE = re.compile("「[^」]*」")
-_BULLET = re.compile(r"^(?:[-*•·]\s+|\d{1,3}[.)]\s+)")
 
 
-# ───────────────────────────── rp.truncation ─────────────────────────────
+# ───────────────────────────── rp.truncation (판 2.13 — U1 만, rp.fluency 안으로 합침) ─────────────────────────────
 
 #: 줄 끝의 줄임표 — 「…」 · 「...」 · 「⋯」 (뒤에 줄바꿈·글 끝만 옴)
 _ELL_END = re.compile(r"(?:…|\.{3,}|⋯)[ \t]*(?=\n|$)")
-_TERM_CHARS = set(".?!。…)”」』]’\"'）:;")
-#: 마침표 없이 끝나도 끝맺은 것으로 보는 끝 글자(「…한다」「…입니다」「…함」 형 목록 항목)
-_END_OK = ("다", "요", "죠", "음", "함", "임", "됨", "까")
-#: 문장 끝이 이 글자로 끝나면 문장이 이어지다 만 것(연결어미·조사) — 문단이 길 때만 셈
-_DANGLING = re.compile(
-    r"(?:고|며|는|은|를|을|에|와|과|면|듯|데|으로|에서|에는|하여|으나|지만|면서)$"
-)
-LAST_LINE_MIN = 40
-DANGLING_MIN = 30
-
-
-def _body_lines(text: str) -> list[str]:
-    """줄글 줄 — 제목(#)·표(|) 줄을 빼고 글머리표 기호를 떼어 냄."""
-    out: list[str] = []
-    for ln in _nfc(text).split("\n"):
-        s = ln.strip()
-        if not s or s.startswith("#") or s.startswith("|"):
-            continue
-        out.append(_BULLET.sub("", s))
-    return out
-
-
-def _complete(line: str) -> bool:
-    return line[-1:] in _TERM_CHARS or line.endswith(_END_OK)
-
-
-def _dangling(line: str) -> bool:
-    """문장이 연결어미·조사로 끝나다 만 줄 — 마지막 어절이 두 글자 이상이어야 함(PDF 에서 떨어져 나온 낱글자 조사는 뺌)."""
-    last = line.split()[-1] if line.split() else ""
-    return len(last) >= 2 and not _complete(line) and bool(_DANGLING.search(line))
 
 
 def truncation_findings(src: str, out: str) -> list[str]:
-    """끊긴 곳 — 이유 글 목록. 비면 문제 없음."""
+    """끊긴 곳 — 이유 글 목록(판 2.13: 줄 끝 「…」 만. 글 끝 끝맺지 못함·이어지다 만 문단은 모든 표본에서 발동 0 이라 지움). 비면 문제 없음."""
     s, o = _nfc(src), _nfc(out)
     why: list[str] = []
     es, eo = list(_ELL_END.finditer(s)), list(_ELL_END.finditer(o))
@@ -95,21 +65,6 @@ def truncation_findings(src: str, out: str) -> list[str]:
         new = [m for m in eo if o[max(0, m.start() - 8) : m.start()] not in s]
         for m in (new or eo)[:2]:
             why.append(f"줄 끝 「…」로 끊김: '{_cut(o[max(0, m.start() - CTX) : m.end()])}'")
-    lo, ls = _body_lines(o), _body_lines(s)
-    if lo and ls:
-        last, slast = lo[-1], ls[-1]
-        if (
-            len(last) >= LAST_LINE_MIN
-            and len(slast) >= LAST_LINE_MIN
-            and _dangling(last)
-            and _complete(slast)
-        ):
-            why.append(f"글이 끝맺지 못하고 끝남: '…{_cut(last[-CTX * 2 :])}'")
-    dang_o = [p for p in lo if len(p) >= DANGLING_MIN and _dangling(p)]
-    dang_s = [p for p in ls if len(p) >= DANGLING_MIN and _dangling(p)]
-    if len(dang_o) > len(dang_s):
-        for p in dang_o[:2]:
-            why.append(f"문장이 이어지다 만 문단: '…{_cut(p[-CTX * 2 :])}'")
     return why
 
 
@@ -366,21 +321,36 @@ def edit_mark_explained(src: str, out: str) -> int:
     return n
 
 
+#: 판 2.13 — 탈락시키는 갈래(W1 권장·완곡 → rp.hedges 의 한 갈래, W8 인용 뒤 풀이 대조 — 권장·완곡어만). 나머지(급·대상이 된·오직·최소한·병렬 항목·편집 표지)는 기록만
+HARD_KEYS = ("advise", "quote")
+
+
 def qualifier_findings(src: str, out: str, style: str | None = None) -> dict[str, list[str]]:
-    """갈래 → 이유 글 목록(키: lost·quote·pair·edit)."""
+    """갈래 → 이유 글 목록. 탈락: advise(권장·완곡 수 줄어듦)·quote(인용 뒤 풀이에 권장·완곡어 없음 — W8) / 기록만: lost·quote_soft(급·대상이 된 등 그 밖 한정어)·pair·edit."""
     res: dict[str, list[str]] = {}
     a = qualifier_counts(src, side="src")
     b = qualifier_counts(out, side="out")
     if (
         style != "quoted_explain"
     ):  # 인용 풀이는 원문 글자가 인용에 그대로 있어 개수 비교가 무력 — 인용마다 따로 봄
-        lost = [f"{_QC[k].label} 원문 {a[k]}→출력 {b[k]}" for k in a if b[k] < a[k]]
+        adv = [
+            f"{_QC[k].label} 원문 {a[k]}→출력 {b[k]}" for k in a if b[k] < a[k] and k == "advise"
+        ]
+        if adv:
+            res["advise"] = adv
+        lost = [
+            f"{_QC[k].label} 원문 {a[k]}→출력 {b[k]}" for k in a if b[k] < a[k] and k != "advise"
+        ]
         if lost:
             res["lost"] = lost
     else:
         qg = _quote_gaps(out)
-        if qg:
-            res["quote"] = [f"{_QC[k].label}: 「{q}…」 뒤 풀이에 없음" for k, q in qg[:3]]
+        hard = [(k, q) for k, q in qg if k == "advise"]
+        soft = [(k, q) for k, q in qg if k != "advise"]
+        if hard:
+            res["quote"] = [f"{_QC[k].label}: 「{q}…」 뒤 풀이에 없음" for k, q in hard[:3]]
+        if soft:  # 급·대상이 된(W2·W3)은 인용 풀이에서도 기록만
+            res["quote_soft"] = [f"{_QC[k].label}: 「{q}…」 뒤 풀이에 없음" for k, q in soft[:3]]
     pm = _pair_missing(src, out)
     if pm:
         res["pair"] = [f"병렬 항목 하나가 빠짐: {x}" for x in pm[:3]]
@@ -390,12 +360,23 @@ def qualifier_findings(src: str, out: str, style: str | None = None) -> dict[str
     return res
 
 
-def check_qualifiers(src: str, out: str, style: str | None = None) -> FC.CheckResult:
+def qualifier_parts(
+    src: str, out: str, style: str | None = None
+) -> tuple[list[str], list[str], bool]:
+    """(탈락 이유, 기록만 이유, 원문에 대상이 있나) — rp.hedges 가 합쳐 씀."""
     f = qualifier_findings(src, out, style)
-    if f:
-        return FC.CheckResult(CHECK_QUAL, "fail", " · ".join(x for v in f.values() for x in v))
+    hard = [x for k in HARD_KEYS for x in f.get(k, [])]
+    soft = [x for k, v in f.items() if k not in HARD_KEYS for x in v]
     s = qualifier_counts(src)
-    if not any(s.values()) and not _PAIR.search(_nfc(src)) and not _EDIT_MARK.search(_nfc(src)):
+    has = any(s.values()) or bool(_PAIR.search(_nfc(src))) or bool(_EDIT_MARK.search(_nfc(src)))
+    return hard, soft, has
+
+
+def check_qualifiers(src: str, out: str, style: str | None = None) -> FC.CheckResult:
+    hard, _soft, has = qualifier_parts(src, out, style)
+    if hard:
+        return FC.CheckResult(CHECK_QUAL, "fail", " · ".join(hard))
+    if not has:
         return FC.CheckResult(CHECK_QUAL, "skip", "한정어·권장어·병렬 항목 없음")
     return FC.CheckResult(CHECK_QUAL, "pass")
 
@@ -446,24 +427,16 @@ def explain(check: str, src: str, out: str, style: str | None = None) -> list[st
             for h in hits[:3]
         ]
     lines: list[str] = []
-    f = qualifier_findings(src, out, style)
+    f = {k: v for k, v in qualifier_findings(src, out, style).items() if k in HARD_KEYS}
     for xs in f.values():
         for x in xs[:2]:
             lines.append(f"한정어·권장어가 빠졌습니다 — {x}")
     fixes = {
         _QC[k].fix
         for k in _QC
-        if any(_QC[k].label in x for v in (f.get("lost", []), f.get("quote", [])) for x in v)
+        if any(_QC[k].label in x for v in (f.get("advise", []), f.get("quote", [])) for x in v)
     }
     lines += sorted(fixes)[:2]
-    if "pair" in f:
-        lines.append(
-            "「A·B」로 묶인 항목은 둘 다 남기십시오(「주·정차」를 「주차」로 줄이지 않습니다)"
-        )
-    if "edit" in f:
-        lines.append(
-            "「<단서 생략>」 같은 꺾쇠 표지는 원문을 편집하며 줄였다는 표시일 뿐 내용이 아닙니다 — 풀이하지 말고 표지를 그대로 두거나 그 자리를 비워 두십시오"
-        )
     return lines
 
 
@@ -477,9 +450,6 @@ def checks_digest_part() -> str:
             str(
                 (
                     _ELL_END.pattern,
-                    LAST_LINE_MIN,
-                    DANGLING_MIN,
-                    _DANGLING.pattern,
                     _GLUE_FUNC.pattern,
                     _ENDING_JOSA.pattern,
                     _DIGIT_VERB.pattern,

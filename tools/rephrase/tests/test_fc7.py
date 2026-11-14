@@ -309,16 +309,17 @@ def test_judge_checklist_v2_adds_three_items_and_keeps_v1():
     v1, v2 = G.RJ_CHECKLIST_V1, G.RJ_CHECKLIST_V2
     assert len(v1) == 10 and len(v2) == 13 and set(v1) < set(v2)
     assert set(v2) - set(v1) == {"hedges_kept", "legal_terms_kept", "no_added_structure"}
+    # 판 2.13 — 공용 V2(열세 항목)는 그대로(qagen 사본), 다르게쓰기 판정은 rephrase 전용 V3(일곱 항목)
     assert U.JUDGE_SCHEMA["properties"]["checklist"]["items"]["properties"]["item"]["enum"] == list(
-        v2
+        U.RJ_CHECKLIST_V3
     )
-    assert U.PROMPT_JUDGE_ID == "rj-7" and "열세 항목" in U.prompt_template("rj-7")
+    assert U.PROMPT_JUDGE_ID == "rj-8" and "일곱 항목" in U.prompt_template("rj-8")
 
 
-def test_judge_skill_v6_names_all_thirteen_items_with_invented_examples():
+def test_judge_skill_v10_names_all_seven_items_with_invented_examples():
     sk = G.load_skill(U.SKILLS_DIR, "rj-base")
-    assert sk.version == 9 and "열세 항목" in sk.body
-    for i in G.RJ_CHECKLIST_V2:
+    assert sk.version == 10 and "일곱 항목" in sk.body
+    for i in U.RJ_CHECKLIST_V3:
         assert f"`{i}`" in sk.body, i
     for phrase in (
         "다소",
