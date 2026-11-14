@@ -17,9 +17,9 @@ from .pluginreg import REGISTRY as R
 
 
 def span_slots(
-    chunk: Any, *, forms: list[str], seed: int, max_items: int, pool: Any, **kw: Any
+    ctx: Any, chunk: Any, *, forms: list[str], seed: int, max_items: int, pool: Any, **kw: Any
 ) -> Any:
-    """`span` 플러그인 — 코드가 원문에서 정답 구간·오답·거짓 값을 고정한다(`qakit.assign_slots` 를 감쌈 — 정답은 모델이 아니라 코드가 정함)."""
+    """`span` 플러그인 — 첫 인자는 엔진 꼴 `PluginCtx`(엔진 설계 §E5.1 〔판 3〕, 이 함수는 파라미터를 안 읽음). 코드가 원문에서 정답 구간·오답·거짓 값을 고정한다(`qakit.assign_slots` 를 감쌈 — 정답은 모델이 아니라 코드가 정함)."""
     return K.assign_slots(
         chunk.id,
         chunk.doc_id,
@@ -34,7 +34,7 @@ def span_slots(
 
 
 # 단위·자리 나누기는 **어느 자리가 있는지**만 정하고(forms·max_items_per_chunk·forms_per_span·min_chars·limit — 실행 쪽), 자리 하나의 요청 본문은 자리 id·조각 지문·assignment 가 정한다.
-R.register("units", "qg.units", version=1, reads_params=["strata"])(qgtypes.plan_slots)
+R.register("units", "qg.units", version=1, reads_params=["strata"])(qgtypes.plan_slots_plugin)
 R.register(
     "span",
     "qg.span",

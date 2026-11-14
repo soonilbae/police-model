@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/pack.py
-# sha256: e7cfaffd264ce514d3c22be778387faae444af586bf0b34e399a470bfb705242
+# sha256: bd1553ca44e7cb8b1c86faf40020e2cbd50accec5ace0e8b058aa101387797bf
 # SPDX-License-Identifier: Apache-2.0
 """생성기 묶음(pack) 읽기·선언 검사·지문·skill 이어 붙이기·프롬프트 채우기·파라미터 참조 풀기(엔진 설계 §E2.2 `pack`·§E4).
 
@@ -63,6 +63,8 @@ CELL_NAMES = (
 MODEL_CELLS = ("generate", "rewrite", "judge", "solve")
 #: `loop.<칸>` 은 호출 칸 이름(CallCtx.cell)으로 적는다 — gen·judge·roundtrip·solve
 LOOP_CELLS = ("gen", "judge", "roundtrip", "solve")
+#: 선언 칸 이름으로는 맞지만 흐름이 반복을 쓰지 않는 칸(언제나 단일 호출) — `loop.<칸>` 선언은 pack_invalid
+LOOP_UNUSED_CELLS = ("roundtrip", "solve")
 SOLVE_ROLES = ("judge", "solver")
 PLUGIN_KINDS = (
     "units",
@@ -327,6 +329,11 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
     for cname, spec in loop.items():
         if cname not in LOOP_CELLS:
             raise _bad(f"loop 의 칸 {cname!r} 은 모델 칸({LOOP_CELLS})이 아님")
+        if cname in LOOP_UNUSED_CELLS:
+            # 풀이 칸(왕복 답·풀이)은 언제나 단일 호출 — 선언이 조용히 무시되지 않게 거부(설계 판 3 §E9.9 ③)
+            raise _bad(
+                f"loop.{cname} 선언은 쓰이지 않습니다 — {cname} 칸은 언제나 단일 호출(도구 반복은 {tuple(c for c in LOOP_CELLS if c not in LOOP_UNUSED_CELLS)} 칸만)"
+            )
         undeclared = set(spec.get("tools") or []) - set(plugins.get("llm_tool") or [])
         if undeclared:
             raise _bad(
@@ -344,6 +351,20 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
         unknown = sorted(f"{p}→{n}" for p, n in refs.items() if n not in names)
         if unknown:
             raise _bad("없는 파라미터를 가리킴: " + ", ".join(unknown))
+        # 검사 묶음 `checks.yaml` 의 `args`·`modes_from` 참조도 같은 규칙(이름 존재 — 오타가 실행 중 예외가 되지 않게, 설계 판 3 §E9.9 ④)
+        bundle_rel = ((flow.get("check") or {}).get("bundle")) or ""
+        if bundle_rel and (root / bundle_rel).is_file():
+            by = yaml.safe_load((root / bundle_rel).read_text(encoding="utf-8")) or {}
+            miss: list[str] = []
+            for c in by.get("checks") or []:
+                for k, v in (c.get("args") or {}).items():
+                    if isinstance(v, dict) and set(v) == {"param"} and str(v["param"]) not in names:
+                        miss.append(f"{bundle_rel}:{c.get('name')}.args.{k}→{v['param']}")
+            for k, v in (by.get("modes_from") or {}).items():
+                if str(v) not in names:
+                    miss.append(f"{bundle_rel}:modes_from.{k}→{v}")
+            if miss:
+                raise _bad("없는 파라미터를 가리킴: " + ", ".join(miss))
 
     # ── 파일 참조 모으기
     referenced: set[str] = {"pack.yaml"}

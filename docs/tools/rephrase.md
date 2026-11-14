@@ -477,3 +477,16 @@ v1 에서 가져온 것/버린 것(D2-0054): 규칙을 줄일 때도 v1 처럼 �
 - **새 파라미터** `loop_runner`(닫힌 목록 `own` 하나 — 요청 쪽 표지, 이름·판이 열쇠의 `harness` 에 듦)·오류 `role_model_not_allowed`(`runtime_of` 가 시작 전에 모델 역할 한도 — 생성 1·판정 1 — 를 봄).
 - **바뀌는 동작 한 가지(재생에는 안 걸림)**: 판정 칸 전송 결함이 이제 단위 `c2.judge_incomplete`(문답과 같음)로 내려가고 run 을 세우지 않는다(옛 다르게쓰기는 예외가 run 전체로 올라갔음 — 「데이터 실패는 파이프라인을 세우지 않는다」).
 - **동등성(원격 0)**: `replay_diff` 로 기준 장부 `e948c598febc`(+짝 `e73261bd7a58`)를 다시 돌려 호출 3,203/3,203 열쇠·차례 같음, 보낸 호출 0, 단위 줄 370·조각 줄 127·calls 줄 3,203 차이 0, measure 차이 0(units.json 머리 새 칸 `pack`·`plugins`·`gencore`·`replayed_from` 만).
+
+
+## 생성 엔진 이행 단계 3 회차 메모(2026-11-14 — 공통 명령 틀 `gencli`·compare 이전, 엔진 gc-6, tool-builder)
+
+- **옮긴 것**: `cli.py` 의 `_run_generate`·`_endpoint_probes`·`_units_json`·measure 공통 조립과 `checks.py` 의 공통 precheck/postcheck(끝점·묶음·skill·재생·프록시·입력 읽기·호출 기록·비밀·단위 장부 머리)가 엔진 `gencli`·`gencheck` 로 갔다.
+  `params.py` 의 공통 칸·등록부 항목 꼴은 엔진 `params.GenParamsBase`(43칸 가운데 28칸 — 칸별 정의가 옛 모델과 같음을 덤프 대조로 확인), `units.RunEnv` 의 공통 몫은 엔진 `runenv.RunEnvMixin` 이다. `compare.py`(709줄)는 **엔진 `compare.py`** 로 옮겼다 — 이름·인자·표 꼴·measure 이름(`rephrase.compare.rows|setup|diff`)·오류 이름은 그대로(도구 이름만 `GenTool.name` 에서 받음). 도구 `compare.py` 는 지웠고 시험 `test_compare.py` 는 엔진 `compare.post_report(GENTOOL, …)` 를 부른다.
+- **남은 것(도구 고유)**: `cli.py` = 명령별 파라미터 키·`params_for` 의 옛 키 지움·단위 나누기 호출·단위 장부 줄·다양성/n-best/유창성/2차 판정 재시도 measure·`GenTool` 등록(`GENTOOL`). `checks.py` = 도구 고유 파라미터 검사(variants·styles·law_variant_kinds·audits)·`rp.*` 조각 산출 재검사·다양성/상태 기계 줄 검사·`postcheck` 개발 명령.
+- **`units.py` 다시 내보내기 삭제**: 옛 `U.xxx` 다시 내보내기(요청 쪽 `rpreq`·검사 쪽 `rpchk`·타입 `rptypes` 에서 온 것)를 지웠다 — 시험이 그 모듈을 직접 import 한다. `units.py` 는 묶음에서 읽는 점검표·스키마·프롬프트 이름·skill 이름·`RunEnv`·열쇠 접착만 남음(374→156줄).
+- **플러그인 꼴**: `units` 플러그인 `rp.units` 의 첫 인자가 엔진 꼴 `PluginCtx`(`PluginCtx.for_build(params)` — 입력을 읽은 직후라 호출 장부가 없어 `params` 만 있음)가 됐다(설계 판 3 §E9.9 ⑥).
+- **시작 전 검사 한 항목 추가**: `endpoint.roles`(모델 역할 한도 — 생성 1·판정 1, 오류 `role_model_not_allowed`)를 `tool.toml [precheck] items` 에 더했다(추가만 — 계약 판 유지). `--precheck-only` 에서 잡힌다(설계 판 3 §E9.9 ②).
+- **시험 하나 추가**: `test_plugin_reads_params`(엔진 `pmodel_gen/testing/params_spy.py` 로 플러그인 호출 동안 `ctx.params` 읽기를 기록 — 선언한 `reads_params`·같은 열쇠 쪽 표지 밖이면 실패). rephrase 에서는 위반이 없었고, `feedback`(피드백 글 sha 가 시도 열쇠에 듦)·`units`(실행 쪽 칸은 단위 목록만 바꿈)는 구조상 면제(근거는 `params_spy.py` 머리 글).
+- **동등성(원격 0)**: 기준 장부 `e948c598febc`(+짝 `e73261bd7a58`) 재생 — 호출 3,203/3,203 열쇠 같음, 보낸 호출 0(cached_reuse 3,203), calls 줄·단위 줄 370·조각 줄 127 차이 0, measure 차이 0, units.json 차이는 허용 칸(`inputs[len]` — reuse 입력 하나 더)뿐. 실행 전후 `output/rephrase`·`output/qagen` 파일 목록·크기·시각 변경 0.
+- **줄 수**: `cli.py` 1,019→416 · `checks.py` 1,066→605 · `params.py` 523→251 · `units.py` 374→156 · `compare.py` 709→0(엔진으로).

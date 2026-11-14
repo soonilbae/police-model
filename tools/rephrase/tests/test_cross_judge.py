@@ -16,6 +16,8 @@ from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli as CLI
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
+from pmodel_rephrase import rpchk as RPC
+from pmodel_rephrase import rpreq as RQ
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
@@ -575,7 +577,7 @@ def test_snap_quote_is_shared_and_only_fixes_whitespace_and_punctuation():
         U.RJ_REASONS,
     )
     assert bad.outcome == "c2.quote_missing"
-    tool = U.verify_quote_tool(None, SimpleNamespace(text=src))
+    tool = RQ.verify_quote_tool(None, SimpleNamespace(text=src))
     r = tool.fn({"quotes": ["서울 마포구에서, 피해자에게 상해를", "징역 2년 6개월을 선고하였다"]})[
         "results"
     ]
@@ -679,9 +681,11 @@ def test_new_checks_are_in_run_checks_and_the_config_switches():
         "rp.table_rows",
         "rp.format_artifacts",
     } <= set(ids)
-    assert {"rp.conditions", "rp.table_rows", "rp.format_artifacts"} <= set(U.C1_IDS)
-    assert "rp.format_artifacts" in U.ALWAYS_ON and U.CHECK_SHORT["conditions"] == "rp.conditions"
-    assert U.CHECK_SHORT["table_rows"] == "rp.table_rows"
+    assert {"rp.conditions", "rp.table_rows", "rp.format_artifacts"} <= set(RPC.C1_IDS)
+    assert (
+        "rp.format_artifacts" in RPC.ALWAYS_ON and RPC.CHECK_SHORT["conditions"] == "rp.conditions"
+    )
+    assert RPC.CHECK_SHORT["table_rows"] == "rp.table_rows"
     p_def = P.RephraseParams.model_construct(fact_checks=["numbers"], boundary_terms=["이상"])
     assert "rp.conditions" not in CK._enabled(p_def) and "rp.format_artifacts" in CK._enabled(p_def)
     p_on = P.RephraseParams.model_construct(

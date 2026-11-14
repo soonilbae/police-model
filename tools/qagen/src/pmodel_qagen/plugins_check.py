@@ -28,6 +28,6 @@ R.register("breaker", "qg.break_candidate", version=1, reads_params=["boundary_t
 R.register(
     "record",
     "qg.cpt_record",
-    version=2,
-    reads_params=["fact_checks", "boundary_terms", "qa_rules", "bm25_k", "scope"],
+    version=3,  # v3 — reads_params 에 purpose 추가(레코드 `purpose` 칸을 읽음 — `test_plugin_reads_params` 가 잡음)
+    reads_params=["fact_checks", "boundary_terms", "qa_rules", "bm25_k", "scope", "purpose"],
 )(qgchk.record_unit)

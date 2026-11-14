@@ -11,8 +11,9 @@ import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import _frame as F
 from pmodel_rephrase import checks as CK
-from pmodel_rephrase import compare as CP
 from pmodel_rephrase import toolspec
+from pmodel_rephrase._vendor.pmodel_gen import compare as CP
+from pmodel_rephrase.cli import GENTOOL
 from pmodel_rephrase.params import RephraseParams
 
 REPO = T.REPO
@@ -145,14 +146,14 @@ def test_compare_recompute_catches_copied_or_tampered_numbers(arms):
     assert rc == 0, log
     d, rep = report(out)
     p = RephraseParams.model_validate({"arms": [a, s]})
-    assert CP.post_report(d, out, p) == []
+    assert CP.post_report(GENTOOL, d, out, p) == []
     # 장부 measure 를 그대로 옮기는 대역 — 장부 한 줄을 바꾼 fixture 에서 재계산과 갈려 잡힌다
     ad = Path(out) / s["path"][len("<output>/") :]
     lines = list(F.iter_shards(ad / "units"))
     for ln in lines:
         ln["status"] = "generated" if ln["status"] != "generated" else "check_failed"
     F.write_sharded(ad / "units", lines)
-    found = CP.post_report(d, out, p)
+    found = CP.post_report(GENTOOL, d, out, p)
     assert "compare.recompute" in {x.item for x in found}
 
 

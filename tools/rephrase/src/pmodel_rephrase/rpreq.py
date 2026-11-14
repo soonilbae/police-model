@@ -494,8 +494,10 @@ def user_prompt(
 
 
 def units_from(
-    p: RephraseParams, rows: list[dict[str, Any]], held_docs: set[str]
+    ctx: Any, rows: list[dict[str, Any]], held_docs: set[str]
 ) -> tuple[list[Unit], list[G.UnitOutcome]]:
+    """`units` 플러그인 `rp.units` — 첫 인자는 엔진 꼴 `PluginCtx`(`for_build`: 파라미터만 있는 맥락, 엔진 설계 §E5.1 〔판 3〕)."""
+    p: RephraseParams = ctx.params
     rows = sorted(rows, key=lambda r: r["id"])
     if p.limit is not None:
         rows = take_spread(rows, p.limit, lambda r: stratum_of(r, p.strata))

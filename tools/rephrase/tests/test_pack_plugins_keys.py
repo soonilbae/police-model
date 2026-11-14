@@ -15,6 +15,8 @@ from pmodel_rephrase import packdata as PK
 from pmodel_rephrase import params as P
 from pmodel_rephrase import plugins as PL
 from pmodel_rephrase import rpcheck as RC
+from pmodel_rephrase import rpreq as RQ
+from pmodel_rephrase import rptypes as RT
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import GENCORE_VERSION
 from pmodel_rephrase._vendor.pmodel_gen import keys as KEYS
@@ -61,8 +63,8 @@ def test_pack_is_valid_and_declares_the_expected_generator():
     }
     # 지금 두 단계가 쓰는 skill 이름이 그대로(폴더 이름 유지) — 갈래 6 × 문체 4 의 모든 조합에서 필수 skill 이 있다
     axes = [
-        U.axes_for(st, sty)
-        for st in U.STRATA_ALL
+        RQ.axes_for(st, sty)
+        for st in RT.STRATA_ALL
         for sty in ("explanatory", "plain_language", "structured_summary", "quoted_explain")
     ]
     assert EP.check_compose(pk, "gen", axes) == [] and EP.check_compose(pk, "judge", axes) == []
@@ -98,7 +100,7 @@ def test_tool_definition_files_are_the_bytes_the_requests_carry():
     unit = SimpleNamespace(
         id="u", text="원문", doc_id="d", n=1, legal=True, style="explanatory", audience="officer"
     )
-    tools = {t.name: t for t in [*U.gen_tools(env, unit), *U.judge_tools(env, unit)]}
+    tools = {t.name: t for t in [*RQ.gen_tools(env, unit), *RQ.judge_tools(env, unit)]}
     assert set(tools) == {
         "read_neighbor",
         "check_draft",

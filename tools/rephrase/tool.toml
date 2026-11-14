@@ -122,7 +122,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches", "endpoint.think_off", "endpoint.tool_calls",
          "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only", "skills.present", "skills.version_bumped",
          "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered",
-         "generator.license_allowed", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present",
+         "generator.license_allowed", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles",
          "compare.same_setup", "compare.pilot_only", "output.dir_writable", "output.by_key"]
 
 [parameters]

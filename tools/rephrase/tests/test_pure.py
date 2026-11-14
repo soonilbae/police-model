@@ -12,6 +12,7 @@ import re
 import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import gencore as G
+from pmodel_rephrase import rptypes as RT
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
@@ -383,17 +384,16 @@ def test_purpose_vocabulary_and_pack_purpose():
 
 
 def test_take_spread_round_robins_strata():
-    from pmodel_rephrase import units as U
 
     items = [("a", 1), ("a", 2), ("a", 3), ("b", 4), ("c", 5), ("c", 6)]
-    got = U.take_spread(items, 4, lambda x: x[0])
+    got = RT.take_spread(items, 4, lambda x: x[0])
     assert got == [
         ("a", 1),
         ("a", 2),
         ("b", 4),
         ("c", 5),
     ]  # 층마다 하나씩 돈 뒤 둘째 바퀴, 입력 순서 유지
-    assert U.take_spread(items, 99, lambda x: x[0]) == items
+    assert RT.take_spread(items, 99, lambda x: x[0]) == items
     assert items[:4] != got  # 옛 「앞 N개」와 다름 — 한 층 몰림 방지
 
 

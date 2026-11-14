@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·M·G·CK), 사람용 표 줄
-"""파일럿 비교표 `compare`(생성 공통 §G15.7) — 도구 × 모델 갈래마다 주 지표·흐름·결함·비용·고려 사항. 추천은 내지 않음(도구는 판정하지 않고 재료를 냄).
+# ruff: noqa: T201 — 사람용 표 줄
+"""파일럿 비교표 `compare`(생성 공통 §G15.7·엔진 설계 §E2.3 `compare`) — 도구 × 모델 갈래마다 주 지표·흐름·결함·비용·고려 사항. 추천은 내지 않음(도구는 판정하지 않고 재료를 냄).
 
 수치는 단위 장부(units/·calls/)에서 다시 셈한다(자기 인증 금지) — 장부 measure 를 옮기지 않는다. 처리량·다양성처럼 장부에 없는 몫만 갈래 산출의 measure 를
 옮기고 표에 「장부 밖 measure」로 표시한다. 같은 조건 확인 `compare.same_setup`: 같은 도구의 갈래끼리 입력·skill·도구·프롬프트·검사기·하네스·파라미터가 같아야 한다.
+
+옛 `rephrase/compare.py` 를 엔진으로 옮긴 것이다 — 이름·인자·표 꼴·measure 이름(`<도구>.compare.*`)은 그대로이고, 도구 이름·파라미터 모델·`params_for`·measure 뜻·cache_ignore 는 도구 맥락(`GenTool`)에서 받는다.
+한 도구(rephrase)만 이 명령을 연다(qagen 은 안 엶 — 그래도 qagen 장부를 `arms` 로 읽을 수는 있다: 장부 두 층이면 맨 아래 층 줄로 셈).
 """
 
 from __future__ import annotations
@@ -12,18 +15,17 @@ import math
 import random
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from . import CONTRACT_VERSION, TOOL
-from . import _frame as F
-from . import gencore as G
-from ._vendor import manifest as M
-from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, RephraseParams
+from . import CELLS
+from .bound import F, M
+from .measures import usage_of
+
+if TYPE_CHECKING:
+    from .gencli import GenTool
 
 BOOT_N = 2000  # 계약 상수 compare.bootstrap_n
 BOOT_SEED = 20261112
-COMPARE_MEASURES = ["rephrase.compare.rows", "rephrase.compare.setup", "rephrase.compare.diff"]
 SETUP_KEYS = (
     "inputs",
     "skills",
@@ -173,14 +175,14 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
         if ln["c2"]["outcome"] != "pass":
             c2r[ln["c2"]["outcome"]] += 1
     cleanup: Counter[str] = Counter(c["kind"] for x in atts for c in x.get("cleanup", []))
-    by_cell: dict[str, list[dict[str, Any]]] = {c: [] for c in G.CELLS}
+    by_cell: dict[str, list[dict[str, Any]]] = {c: [] for c in CELLS}
     for r in a.calls:
         by_cell[r["cell"]].append(r)
 
     def toks(rs: list[dict[str, Any]]) -> tuple[int, int]:
         pi = po = 0
         for r in rs:
-            x, y = G.usage_of(r)
+            x, y = usage_of(r)
             pi, po = pi + x, po + y
         return pi, po
 
@@ -193,7 +195,7 @@ def row_of(a: Arm, licenses: list[str]) -> dict[str, Any]:
         len(ln["c2"]["call_keys"]) for ln in at_c2 if ln["c2"].get("call_keys")
     ]  # 왕복 불일치로 판정에 안 간 자리는 안 셈
     first_prompt = [
-        G.usage_of(r)[0]
+        usage_of(r)[0]
         for r in by_cell["gen"]
         if r["turn"] == 0 and r["attempt"] == 0 and r["unit_id"]
     ]
@@ -530,15 +532,25 @@ def build_report(
     return {"rows": rows, "diff": diffs_of(arms), "setup": setup, "inputs": inputs}
 
 
+def compare_measure_names(tool_name: str) -> list[str]:
+    """`<도구>.compare.rows|setup|diff` — measure 이름은 도구 앞머리로(계약 시험 `compare.*` measure 이름)."""
+    return [f"{tool_name}.compare.{k}" for k in ("rows", "setup", "diff")]
+
+
 # ───────────────────────────── 명령 · 검사 ─────────────────────────────
 
 
 def run_compare(
-    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+    tool: GenTool,
+    *,
+    raw: dict[str, Any],
+    out: Path,
+    bundle: dict[str, Any],
+    argv: list[str],
+    t0: float,
 ) -> dict[str, Any]:
-    from .cli import params_for  # noqa: PLC0415 — 순환 피함
-
-    p = RephraseParams.model_validate(raw)
+    del t0
+    p = tool.params_cls.model_validate(raw)
     assert p.arms
     ins = [
         F.load_input(
@@ -553,8 +565,8 @@ def run_compare(
     body = F.resolved_body(
         role="report",
         command="compare",
-        params=params_for(p, "compare", "builtin"),
-        cache_ignore=CACHE_IGNORE,
+        params=tool.params_for(p, "compare", "builtin"),
+        cache_ignore=tool.cache_ignore,
     )
     parents = [{"role": "arms", "content_id": i.content_id} for i in ins]
     key = F.derivation_key(body, parents)
@@ -566,16 +578,17 @@ def run_compare(
     report = build_report(
         arms, p.training_licenses, [{"role": i.role, "content_id": i.content_id} for i in ins]
     )
-    m: dict[str, Any] = dict.fromkeys(COMPARE_MEASURES)
-    m["rephrase.compare.rows"] = len(report["rows"])
-    m["rephrase.compare.setup"] = {
+    names = compare_measure_names(tool.name)
+    m: dict[str, Any] = dict.fromkeys(names)
+    m[names[0]] = len(report["rows"])
+    m[names[1]] = {
         k: {
             "setup_params_sha256": v["setup_params_sha256"],
             "checker_version": v["checker_version"],
         }
         for k, v in report["setup"].items()
     }
-    m["rephrase.compare.diff"] = {
+    m[names[2]] = {
         f"{d['tool']}.{d['metric']}": {"est": d["est"], "lo": d["lo"], "hi": d["hi"]}
         for d in report["diff"]
     }
@@ -593,23 +606,23 @@ def run_compare(
         parents,
         F.rights_min([]),
         write,
-        lambda d: post_report(d, out, p),
+        lambda d: post_report(tool, d, out, p),
         key=key,
     )
     final = F.commit(
         out,
         oc,
         measures=m,
-        meaning=MEASURES_MEANING,
+        meaning=tool.meaning,
         argv=argv,
         bundle=bundle,
         command="compare",
-        ignored={k: raw[k] for k in CACHE_IGNORE if k in raw},
+        ignored={k: raw[k] for k in tool.cache_ignore if k in raw},
     )
     return {"report": final.relative_to(out).as_posix(), "cached": {"report": False}}
 
 
-def post_report(d: Path, out: Path, p: RephraseParams) -> list[F.Finding]:
+def post_report(tool: GenTool, d: Path, out: Path, p: Any) -> list[F.Finding]:
     f: list[F.Finding] = []
     for fn in ("compare.json", "compare.md", "compare.tsv"):
         if not (d / fn).is_file():
@@ -688,22 +701,13 @@ def post_report(d: Path, out: Path, p: RephraseParams) -> list[F.Finding]:
             )
         )
     ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
-    if ms.get("rephrase.compare.rows") != len(got["rows"]):
+    rows_name = compare_measure_names(tool.name)[0]
+    if ms.get(rows_name) != len(got["rows"]):
         f.append(
             F.Finding(
                 "compare.recompute",
                 "postcheck_failed",
-                "measure rephrase.compare.rows 가 표와 다릅니다",
+                f"measure {rows_name} 가 표와 다릅니다",
             )
         )
-    return f + F.common_postcheck(d, COMPARE_MEASURES)
-
-
-__all__ = [
-    "TOOL",
-    "CONTRACT_VERSION",
-    "run_compare",
-    "post_report",
-    "precheck_arms",
-    "build_report",
-]
+    return f + F.common_postcheck(d, compare_measure_names(tool.name))

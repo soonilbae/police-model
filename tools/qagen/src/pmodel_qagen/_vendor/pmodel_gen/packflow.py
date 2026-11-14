@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/packflow.py
-# sha256: d16853b02925b2ef314ae64a82582611027d38f08e98340eec5d33df5f2b4c43
+# sha256: a4c65745ac06a1f4950b9c5777684df90fa2372991db85ae0a3f35f894c3d6dc
 # SPDX-License-Identifier: Apache-2.0
 """묶음 구동 흐름 — 묶음 선언·등록된 플러그인만으로 단위 하나를 끝까지 돌린다(엔진 설계 §E3.1·§E3.2·§E4·§E5).
 
@@ -75,8 +75,6 @@ BUILTIN_C1 = (
 _HARD_SKIP_CHECKS = frozenset(
     {"c1.form_parse", "c1.refusal", "c1.empty_form", "c1.call_limit", "c1.truncated"}
 )
-#: `loop.<칸>.call_limit` 이 비었을 때(시험 환경 — 실제 run 은 precheck 가 null 을 막음)의 옛 기본값
-DEFAULT_CALL_LIMIT = {"gen": 3, "judge": 4}
 
 
 @dataclass(frozen=True)
@@ -180,26 +178,48 @@ class UnitState:
 
 @dataclass
 class PluginCtx:
-    """플러그인이 받는 읽기 전용 자료."""
+    """플러그인이 받는 읽기 전용 자료.
 
-    rt: PackRuntime
+    단위 흐름 안에서는 `rt`(실행 입력)·`unit`·`axes`·`assignment`·`state` 가 모두 있다. **단위를 짓는 자리**(`units` 플러그인 — 입력을 읽은 직후, 호출 장부·실행 환경이 생기기 전)에서는
+    `PluginCtx.for_build(params)` 로 만든 것을 준다: `rt`·`unit`·`state` 는 None, `params` 만 읽을 수 있다(엔진 설계 §E5.1 〔판 3〕 — `units` 도 첫 인자는 `PluginCtx`)."""
+
+    rt: PackRuntime | None
     unit: Any
     axes: Mapping[str, str]
     assignment: str
-    state: UnitState
+    state: UnitState | None
+    build_params: Any = None
+
+    @classmethod
+    def for_build(cls, params: Any) -> PluginCtx:
+        """단위 짓기 자리용 — 파라미터만 있는 맥락."""
+        return cls(rt=None, unit=None, axes={}, assignment="", state=None, build_params=params)
 
     @property
     def params(self) -> Any:
-        return self.rt.params
+        return self.rt.params if self.rt is not None else self.build_params
 
     @property
     def shared(self) -> Any:
-        return self.rt.shared
+        return self.rt.shared if self.rt is not None else None
 
     @property
     def enabled(self) -> frozenset[str]:
         """이 단계에서 탈락시키는 검사 이름(`always` ∪ `modes_from` 이 고른 것) — 합쳐 돌리는 검사 플러그인이 모드를 알 때 씀."""
+        assert self.rt is not None and self.state is not None, "단위 흐름 밖에서는 enabled 가 없음"
         return enabled_check_names(self.rt, self.state.step)
+
+
+def _call_limit(spec: Mapping[str, Any], cell: str) -> int:
+    """`loop.<칸>.call_limit` — 사람 값(파라미터)에서만 온다. 엔진에는 두 번째 기본값이 없다(설계 판 3 §E9.9 ⑦) — 비었으면(precheck `params.decided` 가 막는 자리) 묶음 오류."""
+    v = spec.get("call_limit")
+    if not v:
+        raise GenError(
+            "pack_invalid",
+            f"loop.{cell}.call_limit 이 비었습니다 — 도구 반복의 호출 상한은 파라미터(사람이 정하는 값)에서만 옵니다",
+            "pack.valid",
+        )
+    return int(v)
 
 
 @dataclass
@@ -456,7 +476,7 @@ async def _gen_call(
                     tools=tools,
                     final_schema=schema,
                     final_name=final_tool,
-                    call_limit=int(spec.get("call_limit") or DEFAULT_CALL_LIMIT["gen"]),
+                    call_limit=_call_limit(spec, "gen"),
                     sampling=sampling,
                     extra_body=rt.extra_body_of("generator"),
                 ),
@@ -619,7 +639,7 @@ async def _judge_call(
                     tools=_llm_tools(ctx, spec),
                     final_schema=schema,
                     final_name=jf["final_tool"],
-                    call_limit=int(spec.get("call_limit") or DEFAULT_CALL_LIMIT["judge"]),
+                    call_limit=_call_limit(spec, "judge"),
                     sampling=sampling,
                     extra_body=extra,
                 ),
