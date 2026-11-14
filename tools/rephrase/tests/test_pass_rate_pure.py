@@ -12,6 +12,7 @@ import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import cli
 from pmodel_rephrase import gencore as G
+from pmodel_rephrase import rpreq as RQ
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams
@@ -236,13 +237,13 @@ def test_preservation_checklist_default_is_unchanged_and_extras_is_opt_in():
 
 
 def test_checklist_block_carries_extras_and_value_instruction():
-    blk = U.checklist_block("이 사건은 대체로 야간에 일어난 것으로 알려져 있다. 기간은 3년이다.")
+    blk = RQ.checklist_block("이 사건은 대체로 야간에 일어난 것으로 알려져 있다. 기간은 3년이다.")
     assert "<보존 목록>" in blk and "정도어·완곡 표현" in blk and "대체로" in blk and "3년" in blk
     assert "하나도 빠짐없이" in blk and "새로 세어 쓰지 않습니다" in blk
-    assert U.checklist_block("그냥 글이다.") == ""
-    legal = U.checklist_block("제1조 「갑」을 「을」로 한다.", legal=True)
+    assert RQ.checklist_block("그냥 글이다.") == ""
+    legal = RQ.checklist_block("제1조 「갑」을 「을」로 한다.", legal=True)
     assert "법령 문언" in legal and "개정 문언" in legal
-    assert "개정 문언" not in U.checklist_block("제1조 「갑」을 「을」로 한다.", legal=False)
+    assert "개정 문언" not in RQ.checklist_block("제1조 「갑」을 「을」로 한다.", legal=False)
 
 
 # ───────────────────────────── 5 문체별 판정 지시 ─────────────────────────────
@@ -331,15 +332,15 @@ def _jo(items_false=(), reasons=("fact_added",), quotes=None, outcome="fail"):
 
 def test_c2_feedback_is_style_aware_and_points_to_source_spans():
     draft = "초안 글이다."
-    fb_s = U.c2_feedback_of(_unit("structured_summary"), _jo(("nothing_added",)), draft)
+    fb_s = RQ.c2_feedback_of(_unit("structured_summary"), _jo(("nothing_added",)), draft)
     assert fb_s.startswith("[재시도 피드백]") and "검수자가 다음 이유로 탈락" in fb_s
     assert (
         "글머리표(-)와 짧은 소제목은 쓰되" in fb_s
         and "소제목은 원문의 제목이나 원문 낱말로만 짓고" in fb_s
     )
-    fb_q = U.c2_feedback_of(_unit("quoted_explain"), _jo(("nothing_added",)), draft)
+    fb_q = RQ.c2_feedback_of(_unit("quoted_explain"), _jo(("nothing_added",)), draft)
     assert "인용 뒤에 이어 쓴 풀이" in fb_q and "글머리표" not in fb_q
-    fb_e = U.c2_feedback_of(_unit("explanatory"), _jo(("nothing_added", "facts_kept")), draft)
+    fb_e = RQ.c2_feedback_of(_unit("explanatory"), _jo(("nothing_added", "facts_kept")), draft)
     assert "원문에 없는 결론·평가·추측" in fb_e and "빠진 문장·항목" in fb_e
     # 근거 인용과 위치(원문 앞에서 N% 지점)
     assert (
@@ -348,24 +349,25 @@ def test_c2_feedback_is_style_aware_and_points_to_source_spans():
     # 지난 초안·지적된 곳만 고치라는 안내
     assert "<지난초안>\n초안 글이다.\n</지난초안>" in fb_e and "지적된 곳만 고쳐" in fb_e
     # 판정이 낸 점검 항목만(통과 항목의 안내는 없음)
-    assert "숫자·날짜" not in fb_e and U.ITEM_LABEL["nothing_added"] in fb_e
-    assert fb_e == U.c2_feedback_of(
+    assert "숫자·날짜" not in fb_e and RQ.ITEM_LABEL["nothing_added"] in fb_e
+    assert fb_e == RQ.c2_feedback_of(
         _unit("explanatory"), _jo(("nothing_added", "facts_kept")), draft
     )
 
 
 def test_c2_feedback_falls_back_to_reasons_and_skips_non_verdict_outcomes():
     jo = _jo(items_false=(), reasons=("law_text_altered",))
-    fb = U.c2_feedback_of(_unit("explanatory"), jo, "초안")
+    fb = RQ.c2_feedback_of(_unit("explanatory"), jo, "초안")
     assert fb and "법령 인용 글자가 바뀌었습니다" in fb
     for oc in ("c2.parse", "c2.quote_missing", "c2.no_quote", "c2.judge_incomplete", "pass"):
         assert (
-            U.c2_feedback_of(_unit("explanatory"), _jo(("facts_kept",), outcome=oc), "초안") is None
+            RQ.c2_feedback_of(_unit("explanatory"), _jo(("facts_kept",), outcome=oc), "초안")
+            is None
         ), oc
-    assert U.c2_feedback_of(_unit("explanatory"), _jo(("facts_kept",)), "  ") is None
+    assert RQ.c2_feedback_of(_unit("explanatory"), _jo(("facts_kept",)), "  ") is None
     # 못 찾은 인용은 피드백에 넣지 않음
     miss = [{"claim": "x", "quote": "원문에 없는 말 ZZZ", "found": False}]
-    assert "ZZZ" not in U.c2_feedback_of(
+    assert "ZZZ" not in RQ.c2_feedback_of(
         _unit("explanatory"), _jo(("facts_kept",), quotes=miss), "초안"
     )
 
@@ -377,12 +379,12 @@ def test_c2_feedback_is_bounded():
         {"claim": f"c{i}", "quote": "신고는 30일 이내에 하여야 한다", "found": True}
         for i in range(20)
     ]
-    fb = U.c2_feedback_of(
+    fb = RQ.c2_feedback_of(
         _unit("explanatory"), _jo(tuple(T.RJ_CHECKLIST_V2), quotes=quotes), "x" * 10
     )
     head = fb.split("\n위 지적된 곳만", 1)[0]
-    assert len(head) <= U.C2_FB_MAX_CHARS
-    assert head.count("  · ") <= U.C2_FB_QUOTES
+    assert len(head) <= RQ.C2_FB_MAX_CHARS
+    assert head.count("  · ") <= RQ.C2_FB_QUOTES
 
 
 # ───────────────────────────── 7 상태 기계 — C2 되돌림 재시도 ─────────────────────────────

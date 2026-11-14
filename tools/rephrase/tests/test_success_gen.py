@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import rephrase_testlib as T
 from pmodel_rephrase import gencore as G
-from pmodel_rephrase import units as U
+from pmodel_rephrase import rpreq as RQ
+from pmodel_rephrase import rptypes as RT
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from test_generate import go, measures, postcheck_all, units_of
 
@@ -47,9 +48,9 @@ def test_table_heavy_chunk_is_skipped_before_generation_and_counted(tmp_path):
 
 def test_table_heavy_boundary_is_strictly_more_than_half(monkeypatch):
     t = "가" * 10 + "\n" + "|" + "나" * 8 + "\n"  # 줄바꿈 포함 11자 / 10자 → 표 몫 10/21 < 0.5
-    assert FC.table_share(t) < U.TABLE_HEAVY_SHARE
+    assert FC.table_share(t) < RT.TABLE_HEAVY_SHARE
     t2 = "가" * 5 + "\n" + "|" + "나" * 9 + "\n"
-    assert FC.table_share(t2) > U.TABLE_HEAVY_SHARE
+    assert FC.table_share(t2) > RT.TABLE_HEAVY_SHARE
 
 
 # ───────────────────────────── 4 되돌림 피드백 ─────────────────────────────
@@ -81,7 +82,7 @@ def test_feedback_of_without_env_keeps_legacy_shape():
     res = G.C1Result(
         {"rp.numbers": "fail"}, [{"check": "rp.numbers", "detail": "원문에만 {'3년': 1}"}]
     )
-    s = U.feedback_of(res, SimpleNamespace(text="x"))
+    s = RQ.feedback_of(res, SimpleNamespace(text="x"))
     assert "- rp.numbers: 원문에만" in s and "<지난초안>" not in s
 
 
@@ -99,7 +100,11 @@ def fake_env(**kw):
 
 def fake_unit(text: str, style: str = "explanatory", stratum: str = "precedent"):
     return SimpleNamespace(
-        text=text, style=style, audience="officer", stratum=stratum, legal=stratum in U.LEGAL_STRATA
+        text=text,
+        style=style,
+        audience="officer",
+        stratum=stratum,
+        legal=stratum in RT.LEGAL_STRATA,
     )
 
 
@@ -108,14 +113,14 @@ def test_hard_failure_feedback_omits_draft_and_explains_in_korean():
     res = G.C1Result(
         {"c1.truncated": "fail"}, [{"check": "c1.truncated", "detail": "finish_reason = length"}]
     )
-    s = U.feedback_of(res, SimpleNamespace(text="앞부분만"), env=env, unit=unit, text="앞부분만")
+    s = RQ.feedback_of(res, SimpleNamespace(text="앞부분만"), env=env, unit=unit, text="앞부분만")
     assert "중간에 잘렸습니다" in s and "<지난초안>" not in s and "처음부터 다시" in s
     # 생각 샘은 초안을 함께 줘도 됨(글은 있음)
     res = G.C1Result(
         {"c1.think_leak": "fail", "rp.numbers": "fail"},
         [{"check": "c1.think_leak", "detail": "x"}, {"check": "rp.numbers", "detail": "y"}],
     )
-    s2 = U.feedback_of(res, SimpleNamespace(text="글"), env=env, unit=unit, text="글")
+    s2 = RQ.feedback_of(res, SimpleNamespace(text="글"), env=env, unit=unit, text="글")
     assert "생각 과정" in s2 and "<지난초안>" in s2
 
 
@@ -131,7 +136,7 @@ def test_feedback_is_bounded_even_with_huge_failures():
             {"check": "rp.length_ratio", "detail": "x"},
         ],
     )
-    s = U.feedback_of(res, SimpleNamespace(text=text), env=env, unit=unit, text=text)
+    s = RQ.feedback_of(res, SimpleNamespace(text=text), env=env, unit=unit, text=text)
     items = [x for x in s.split("\n") if x.startswith("- ")]
     assert len(items) <= 9
     assert sum(len(x) for x in items) <= 1500 + 300
@@ -144,7 +149,7 @@ def test_feedback_is_bounded_even_with_huge_failures():
 def test_check_draft_tool_returns_plain_korean_problems():
     env = fake_env()
     unit = fake_unit("제5조 신고는 30일 이내에 하여야 한다. 다만, 예외가 있다.")
-    tool = U.check_draft_tool(env, unit)
+    tool = RQ.check_draft_tool(env, unit)
     bad = tool.fn({"text": "신고는 20일 안에 한다."})
     assert bad["passed"] is False and bad["problems"]
     j = "\n".join(bad["problems"])
@@ -160,7 +165,7 @@ def test_check_draft_uses_style_length_floor():
     for style, want in (("structured_summary", True), ("explanatory", False)):
         env = fake_env()
         unit = fake_unit(src, style=style)
-        r = U.check_draft_tool(env, unit).fn({"text": "가" * 80})
+        r = RQ.check_draft_tool(env, unit).fn({"text": "가" * 80})
         lens = [x for x in r.get("problems", []) if x.startswith("[길이]")]
         assert (not lens) is want, (style, r)
 
@@ -175,12 +180,12 @@ def test_user_prompt_carries_checklist_and_it_is_deterministic():
         style="explanatory",
         text="제5조 신고는 30일 이내에 하여야 한다. 다만, 예외가 있다.",
     )
-    a = U.user_prompt(unit, None)
+    a = RQ.user_prompt(unit, None)
     assert "<보존 목록>" in a and "30일 이내" in a and "제5조" in a and "단서" in a
     assert a.index("</원문>") < a.index("<보존 목록>") < a.index("구조 출력 도구")
-    assert a == U.user_prompt(unit, None)
+    assert a == RQ.user_prompt(unit, None)
     plain = SimpleNamespace(id="u#2", audience="officer", style="explanatory", text="그냥 글이다.")
-    assert "<보존 목록>" not in U.user_prompt(plain, None)
+    assert "<보존 목록>" not in RQ.user_prompt(plain, None)
 
 
 def test_checklist_reaches_the_model_call_and_changes_the_key(tmp_path):

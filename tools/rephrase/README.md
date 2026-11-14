@@ -33,7 +33,7 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 ## 계약과 다르게 한 곳(이유)
 
 1. **`ChatOpenAI` 대신 `GenChatModel`**(호출 장부를 지나는 얇은 LangChain 모델) — ChatOpenAI 는 `reasoning_content` 를 버려 원응답 기록·생각 샘 탐지가 안 되고, 캐시·시드·기록을 한 자리에 두려면 전송을 직접 쥐어야 함.
-2. **`compare` 는 gencore 안이 아니라 `compare.py`** — qagen 은 사본을 두지 않음(레시피는 rephrase 의 compare 가 두 도구 장부를 읽음). 단위 장부가 두 층(qagen: 조각 줄 `kind = unit` + 문항 자리 줄 `kind = slot`)이면 맨 아래 층 줄만 비교 단위로 셈하고, 2차 통과는 `c2.outcome == pass` 로, 판정 호출 수는 판정 칸을 부른 자리만 셈.
+2. **`compare` 는 엔진 `pmodel_gen/compare.py`(gc-6)** — 도구 안 `compare.py` 는 없다. qagen 은 이 명령을 열지 않음(레시피는 rephrase 의 compare 가 두 도구 장부를 읽음). 단위 장부가 두 층(qagen: 조각 줄 `kind = unit` + 문항 자리 줄 `kind = slot`)이면 맨 아래 층 줄만 비교 단위로 셈하고, 2차 통과는 `c2.outcome == pass` 로, 판정 호출 수는 판정 칸을 부른 자리만 셈.
 3. **호출 기록 줄의 `cached`/`t_start`는 원래 호출의 값** — 캐시 재생 때 바뀌면 재생 산출의 바이트가 달라져(GN-04) 재생 여부는 measure `calls{sent, cached_*}` 로만 셈. `reuse` 는 resolved_config 에 들어 content_id 가 달라지므로 GN-04 는 「calls·units·documents 샤드 바이트 같음 + 보낸 호출 0」으로 시험.
 4. **끝점 0번 검사 중 호출형(생각 끄기·도구 호출·구조 출력)은 precheck 가 아니라 실행 시작에서** 호출 장부를 지남(기록·캐시되게). 호출 없는 몫(declared·key·reachable·model_matches)은 precheck.
 5. 이 회차 범위: `sheet`·`audit`·`scope all`·`variants > 1`·법령 규칙 변종(name_expand·frame)은 `param_value_not_implemented`. 판정 감도 표본은 `units.json.probes` 에 항목별로 둠(compare 가 장부에서 셈). 법령 약칭 표(`law_full_name`)는 입력 조각 `metadata.src.법령약칭명` 에서만 — 없으면 null.

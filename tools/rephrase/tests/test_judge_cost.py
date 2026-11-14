@@ -10,6 +10,8 @@ import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
+from pmodel_rephrase import rpchk as RPC
+from pmodel_rephrase import rpreq as RQ
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from test_generate import go, measures, units_of
@@ -33,7 +35,7 @@ def test_verify_quotes_batch_matches_single_function_per_quote():
 
 def test_verify_quote_tool_takes_list_and_still_understands_single_quote():
     src = "수상한 행동을 합리적으로 판단하여 질문할 수 있다."
-    tool = U.verify_quote_tool(None, SimpleNamespace(text=src))
+    tool = RQ.verify_quote_tool(None, SimpleNamespace(text=src))
     assert tool.name == "verify_quote" and tool.parameters["required"] == ["quotes"]
     a = tool.fn({"quotes": ["수상한 행동을", "없는 말입니다 정말로"]})
     assert [r["found"] for r in a["results"]] == [True, False]
@@ -53,7 +55,7 @@ def test_judge_tools_have_no_get_c1_results_and_schema_is_pinned():
     assert "get_c1_results" not in json.dumps(p)  # 선언 쪽에도 흔적 없음
     unit = SimpleNamespace(text="원문 글입니다 정말로 그렇습니다", id="u", doc_id="d", n=0)
     env = SimpleNamespace(neighbors={})
-    names = [t.name for t in U.judge_tools(env, unit, None)]
+    names = [t.name for t in RQ.judge_tools(env, unit, None)]
     assert names == ["read_source", "read_neighbor", "verify_quote"]
 
 
@@ -138,17 +140,17 @@ def _p(**kw):
 
 def test_styles_for_default_none_is_unchanged_and_table_overrides_only_listed_strata():
     p = _p()
-    assert U.styles_for(p, "manual") == p.styles, "표가 null 이면 이전 동작"
+    assert RQ.styles_for(p, "manual") == p.styles, "표가 null 이면 이전 동작"
     q = _p(styles_by_stratum={"manual": ["explanatory", "plain_language"]})
-    assert U.styles_for(q, "manual") == ["explanatory", "plain_language"]
-    assert U.styles_for(q, "kci") == q.styles, "적히지 않은 갈래는 styles"
+    assert RQ.styles_for(q, "manual") == ["explanatory", "plain_language"]
+    assert RQ.styles_for(q, "kci") == q.styles, "적히지 않은 갈래는 styles"
 
 
 def test_assignment_over_many_units_excludes_structured_summary_only_when_table_says():
     def styles(p, stratum):
         return {
-            U.assign(
-                f"u{i}", 7, legal=False, styles=U.styles_for(p, stratum), audiences=["officer"]
+            RQ.assign(
+                f"u{i}", 7, legal=False, styles=RQ.styles_for(p, stratum), audiences=["officer"]
             )[0]
             for i in range(200)
         }
@@ -266,13 +268,13 @@ def test_pick_break_kind_balances_and_prefers_rarest_applicable():
     seen: dict[str, int] = {}
     order = []
     for _ in range(5):
-        k = U.pick_break_kind(FULL, terms, seen)
+        k = RPC.pick_break_kind(FULL, terms, seen)
         order.append(k)
         seen[k] = seen.get(k, 0) + 1
     assert sorted(order) == sorted(FC.BREAK_KINDS), order
-    assert U.pick_break_kind("사실이 없다", terms, {}) is None
+    assert RPC.pick_break_kind("사실이 없다", terms, {}) is None
     # 숫자만 있는 글은 숫자 하나만 — 다른 갈래를 억지로 만들지 않음
-    assert U.pick_break_kind("건수는 12건이다", terms, {"number": 9}) == "number"
+    assert RPC.pick_break_kind("건수는 12건이다", terms, {"number": 9}) == "number"
 
 
 def test_run_probes_covers_all_kinds_and_records_by_kind(tmp_path):

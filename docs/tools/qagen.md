@@ -327,3 +327,13 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - **검사 순서**: `checks.yaml` 이 옛 `text_checks` 가 지적을 내던 순서이고(`qgchk.CHECK_ORDER` 와 시험이 대조), 글 꼴 검사 `c1.form_parse`(빈칸 표시·참거짓 진술 꼴)가 엔진 내장 항목과 같은 이름의 검사로 목록 맨 앞에 든다. 한 검사가 같은 글에서 지적을 여러 번 낼 수 있어 `check` 플러그인은 목록을 돌려줄 수 있다(엔진).
 - **새 파라미터** `loop_runner`·오류 `role_model_not_allowed`(rephrase.md 같은 회차 메모와 같음).
 - **동등성(원격 0)**: `replay_diff` 로 기준 장부 `3ca83ba5252c`(+짝 `a8d7992581b5`)를 다시 돌려 호출 2,214/2,214 열쇠·차례 같음, 보낸 호출 0, 단위 줄 959·문항 줄 330·calls 줄 2,214 차이 0. **허용한 차이 하나**: measure `qagen.judge_probe` 에 칸 `caught_by_kind`(망침 갈래별 잡은 수)가 더해진다 — 엔진 공용 망침 칸이 다르게쓰기와 같이 내는 값(이름만 허용, 나머지 칸은 같아야 함 — `replay_diff.ALLOWED_MEASURE_ADDED`).
+
+
+## 생성 엔진 이행 단계 3 회차 메모(2026-11-14 — 공통 명령 틀 `gencli`, 엔진 gc-6, tool-builder)
+
+- **옮긴 것**: rephrase 와 같다 — `cli.py` 의 `_run_generate`·끝점 0번 검사·단위 장부 머리·공통 measure 조립, `checks.py` 의 공통 precheck/postcheck, `params.py` 의 공통 칸(엔진 `GenParamsBase`), `units.RunEnv` 의 공통 몫(엔진 `RunEnvMixin`). 남은 도구 고유 몫: `cli.py` = 조각 → 문항 자리 배정(`_prepare`)·조각/자리 두 층 단위 장부 줄·고유 measure(덮음·꼴 혼합·왕복·BM25·사실 덮음·몫 미리 셈)·`GenTool` 등록(`covered` 입력·`dedup_pass` 훅·`verifiers` 머리), `checks.py` = 문답 고유 검사(`qg.*`·자리/조각 줄 상태 기계·`covered_findings`).
+- **`compare` 는 qagen 에 열지 않았다**(엔진 `compare` 는 rephrase 만 `compare_enabled=True`). 열려면 `GENTOOL.compare_enabled=True`·`tool.toml commands`·`[commands.compare]`·`consumes arms`·`USED["compare"]`·`params arms/audits` 가 필요하다 — 선택지로만 보고함.
+- **플러그인 꼴·시험**: `qg.units`(첫 인자 `PluginCtx` — 순수 함수 `plan_slots` 는 그대로, 등록용 `plan_slots_plugin` 이 감쌈)·`qg.span`(첫 인자 `PluginCtx`). 시험 `test_plugin_reads_params` 가 **`qg.cpt_record` 가 `purpose` 를 선언 없이 읽음**을 잡아 `reads_params` 에 더하고 플러그인 판을 2→3 으로 올렸다(검사 쪽 기술자만 바뀜 — `checker_version` 만 달라짐).
+- **`endpoint.roles`**: `tool.toml [precheck] items` 에 추가(rephrase 와 같음).
+- **동등성(원격 0)**: 기준 장부 `3ca83ba5252c`(+짝 `a8d7992581b5`) 재생 — 호출 2,214/2,214 열쇠 같음, 보낸 호출 0, calls 줄·단위 줄 959·레코드 330 차이 0, measure 차이 0. `output/` 변경 0.
+- **줄 수**: `cli.py` 1,084→517 · `checks.py` 1,183→722 · `params.py` 424→153 · `units.py` 425→254. (qagen `units.py` 의 다시 내보내기는 시험 호출부가 많아 이번 회차에 안 지웠다 — 남은 일.)

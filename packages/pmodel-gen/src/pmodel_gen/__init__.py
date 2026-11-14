@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5.
-GENCORE_VERSION = "gc-5"
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5, 단계 3(공통 명령 틀 `gencli`·공통 검사 `gencheck`·`GenParamsBase`·`RunEnvMixin`·`compare`) = gc-6.
+GENCORE_VERSION = "gc-6"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")
@@ -21,9 +21,10 @@ def bind(*, frame: Any = None, manifest: Any = None) -> None:
     """도구가 자기 모듈을 엔진에 넣는다 — 실행 틀(`_frame`)·manifest 사본(산출 확정). 여러 번 불러도 같다.
 
     사실 검사(`factcheck`)는 단계 2 에서 엔진 안으로 옮겨 와 더는 주입하지 않는다."""
-    from . import output  # noqa: PLC0415
+    from . import bound, output  # noqa: PLC0415
 
     output.bind(frame=frame, manifest=manifest)
+    bound.bind(frame=frame, manifest=manifest)
 
 
 def gencore_tree() -> str | None:

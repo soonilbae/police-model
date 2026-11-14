@@ -16,6 +16,7 @@ import rephrase_testlib as T
 from pmodel_rephrase import _frame as F
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import gencore as G
+from pmodel_rephrase import rpreq as RQ
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
@@ -209,7 +210,7 @@ def test_skill_selection_and_order_law_quoted_explain(tmp_path):
         "rp-style-plain-language",
     ]
     assert (
-        U.assign("x#1", 7, legal=True, styles=["plain_language"], audiences=["officer"])[0]
+        RQ.assign("x#1", 7, legal=True, styles=["plain_language"], audiences=["officer"])[0]
         == "quoted_explain"
     ), "쉬운 말 문체는 법령에 배정하지 않음"
     # 인용 없는 풀이 → rp.law_verbatim 으로 1차 탈락(재시도 1회 뒤에도)

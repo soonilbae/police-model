@@ -413,6 +413,17 @@ def plan_slots(
     return plans
 
 
+def plan_slots_plugin(
+    ctx: Any,
+    chunks: Sequence[Chunk],
+    held_docs: set[str],
+    covered: Mapping[str, Sequence[str]],
+    pool: K.DocPool,
+) -> dict[str, ChunkPlan]:
+    """`units` 플러그인 `qg.units` — 첫 인자는 엔진 꼴 `PluginCtx`(`for_build`: 파라미터만 있는 맥락, 엔진 설계 §E5.1 〔판 3〕). 순수 함수는 `plan_slots`(postcheck·시험이 파라미터로 직접 부름)."""
+    return plan_slots(ctx.params, chunks, held_docs, covered, pool)
+
+
 def chunk_status(slots: Sequence[tuple[str, str | None]]) -> tuple[str, str | None]:
     """조각 줄의 상태 = 그 조각 문항 자리들의 상태에서 정해짐(장부 두 층 — qagen.md §11 QG-07): 하나라도 generated 면 generated, 아니면 gen_failed 가 있으면 gen_failed,
     아니면 check_failed(stage = 자리 중 c2 탈락이 있으면 c2, 아니면 c1). 입력은 [(자리 status, stage)]."""

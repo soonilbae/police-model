@@ -13,6 +13,7 @@ import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
+from pmodel_rephrase import rpchk as RPC
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
@@ -272,10 +273,10 @@ def test_run_checks_wires_the_four_new_checks_in_order_and_labels():
         "rp.structured_keep",
     ]
     assert all(FC.CHECK_LABEL[i] for i in ids[-5:])
-    assert set(ids[-5:]) <= set(U.C1_IDS)
-    assert {"rp.structure_added", "rp.broken_chars", "rp.structured_keep"} <= set(U.ALWAYS_ON)
-    assert "rp.hedges" not in U.ALWAYS_ON and U.CHECK_SHORT["hedges"] == "rp.hedges"
-    assert U.CHECK_SHORT["legal_terms"] == "rp.legal_terms"
+    assert set(ids[-5:]) <= set(RPC.C1_IDS)
+    assert {"rp.structure_added", "rp.broken_chars", "rp.structured_keep"} <= set(RPC.ALWAYS_ON)
+    assert "rp.hedges" not in RPC.ALWAYS_ON and RPC.CHECK_SHORT["hedges"] == "rp.hedges"
+    assert RPC.CHECK_SHORT["legal_terms"] == "rp.legal_terms"
     p_def = P.RephraseParams.model_construct(fact_checks=["numbers"], boundary_terms=["이상"])
     on = CK._enabled(p_def)
     assert "rp.hedges" not in on and "rp.legal_terms" not in on
@@ -377,14 +378,16 @@ def test_run_fact_checks_records_off_checks_as_notes_and_always_on_checks_fail()
         return types.SimpleNamespace(
             p=p,
             law_names={},
-            enabled_checks=lambda: {U.CHECK_SHORT[k] for k in fact_checks} | set(U.ALWAYS_ON),
+            enabled_checks=lambda: {RPC.CHECK_SHORT[k] for k in fact_checks} | set(RPC.ALWAYS_ON),
         )
 
-    res = {r.check: r for r in U.run_fact_checks(env(["numbers"]), unit, out)}
+    res = {r.check: r for r in RPC.run_fact_checks(env(["numbers"]), unit, out)}
     assert res["rp.hedges"].status == "skip" and res["rp.hedges"].detail.startswith("기록만")
-    res = {r.check: r for r in U.run_fact_checks(env(["numbers", "hedges"]), unit, out)}
+    res = {r.check: r for r in RPC.run_fact_checks(env(["numbers", "hedges"]), unit, out)}
     assert res["rp.hedges"].failed
-    res = {r.check: r for r in U.run_fact_checks(env(["numbers"]), unit, "## 사건의 개요\n" + HSRC)}
+    res = {
+        r.check: r for r in RPC.run_fact_checks(env(["numbers"]), unit, "## 사건의 개요\n" + HSRC)
+    }
     assert res["rp.structure_added"].failed and not res["rp.hedges"].failed
-    res = {r.check: r for r in U.run_fact_checks(env(["numbers"]), unit, HSRC)}
+    res = {r.check: r for r in RPC.run_fact_checks(env(["numbers"]), unit, HSRC)}
     assert all(not r.failed for r in res.values()), "원문 그대로는 모든 검사를 통과(음성 대조)"

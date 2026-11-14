@@ -14,6 +14,8 @@ import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli
 from pmodel_rephrase import diversity as D
+from pmodel_rephrase import rpreq as RQ
+from pmodel_rephrase import rptypes as RT
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams
@@ -200,18 +202,18 @@ def test_rp_base_no_longer_tells_the_model_to_stay_close_to_the_source():
 
 
 def test_audience_is_passed_as_a_purpose_sentence_not_a_label():
-    u = U.Unit(
+    u = RT.Unit(
         "x#1", SRC, "precedent", "precedent", "x", 1, "0" * 64, None, "explanatory", "officer", {}
     )
-    prompt = U.user_prompt(u, None)
+    prompt = RQ.user_prompt(u, None)
     assert "독자: officer" not in prompt and "독자의 목적:" in prompt
-    assert U.AUDIENCE_PURPOSE["officer"] in prompt and "현장 경찰관이" in prompt
+    assert RQ.AUDIENCE_PURPOSE["officer"] in prompt and "현장 경찰관이" in prompt
     # 새 의무·허용·사실을 만들지 않는다는 금지가 목적 문장에 붙어 있음
     assert all(
-        "원문에 없는 의무·허용·사실을 만들지 않는다" in v for v in U.AUDIENCE_PURPOSE.values()
+        "원문에 없는 의무·허용·사실을 만들지 않는다" in v for v in RQ.AUDIENCE_PURPOSE.values()
     )
-    assert set(U.AUDIENCE_PURPOSE) == {"officer", "examinee", "citizen"}
-    assert len({U.AUDIENCE_PURPOSE[a] for a in U.AUDIENCE_PURPOSE}) == 3  # 독자마다 다른 초점
+    assert set(RQ.AUDIENCE_PURPOSE) == {"officer", "examinee", "citizen"}
+    assert len({RQ.AUDIENCE_PURPOSE[a] for a in RQ.AUDIENCE_PURPOSE}) == 3  # 독자마다 다른 초점
 
 
 # ───────────────────────────── params ─────────────────────────────

@@ -110,7 +110,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "scope.open_slot", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches",
          "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
          "skills.present", "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered", "generator.license_allowed", "audit.forbidden_in_pilot",
-         "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "output.dir_writable", "output.by_key"]
+         "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles", "output.dir_writable", "output.by_key"]
 
 [parameters]
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }

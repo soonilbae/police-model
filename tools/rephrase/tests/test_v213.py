@@ -16,6 +16,9 @@ from pmodel_rephrase import cli
 from pmodel_rephrase import diversity as D
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import rpcheck as RC
+from pmodel_rephrase import rpchk as RPC
+from pmodel_rephrase import rpreq as RQ
+from pmodel_rephrase import rptypes as RT
 from pmodel_rephrase import sentcheck as SC
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
@@ -25,7 +28,7 @@ from test_generate import go, measures, postcheck_all, units_of
 SKILLS = Path(U.SKILLS_DIR)
 ALL_ON = {
     "rp.numbers", "rp.modality", "rp.fluency", "rp.conditions", "rp.table_rows", "rp.hedges",
-    "rp.legal_terms", *U.ALWAYS_ON,
+    "rp.legal_terms", *RPC.ALWAYS_ON,
 }  # fmt: skip
 
 
@@ -57,13 +60,15 @@ def test_merged_ids_are_fifteen_plus_form_eval_diversity_and_aliases_map():
         "rp.qualifiers",
     }
     assert not set(RC.MERGED_INTO) & set(RC.PARENTS)
-    assert len(U.C1_IDS) == 6 + 15 + 2 == 23, "c1 표 28 → 23"
-    assert not set(RC.MERGED_INTO) & set(U.C1_IDS)
+    assert len(RPC.C1_IDS) == 6 + 15 + 2 == 23, "c1 표 28 → 23"
+    assert not set(RC.MERGED_INTO) & set(RPC.C1_IDS)
     assert set(RC.MERGED_INTO.values()) <= set(RC.PARENTS)
     assert canonical_fact_checks(
         ["numbers", "proviso", "fluency", "truncation", "joined_words", "qualifiers", "hedges"]
     ) == ["numbers", "conditions", "fluency", "hedges"]
-    assert [U.CHECK_SHORT[k] for k in ("proviso", "truncation", "joined_words", "qualifiers")] == [
+    assert [
+        RPC.CHECK_SHORT[k] for k in ("proviso", "truncation", "joined_words", "qualifiers")
+    ] == [
         "rp.conditions",
         "rp.fluency",
         "rp.fluency",
@@ -73,7 +78,7 @@ def test_merged_ids_are_fifteen_plus_form_eval_diversity_and_aliases_map():
     p = RephraseParams.model_validate(
         {"fact_checks": ["numbers", "proviso", "truncation", "joined_words", "qualifiers"]}
     )
-    env_on = {U.CHECK_SHORT[k] for k in p.fact_checks}
+    env_on = {RPC.CHECK_SHORT[k] for k in p.fact_checks}
     assert env_on == {"rp.numbers", "rp.conditions", "rp.fluency", "rp.hedges"}
 
 
@@ -426,7 +431,7 @@ def test_judge_skills_per_stratum_after_pruning():
     assert U.judge_skill_names("kci") == ["rj-base", "rj-src-kci"]
     assert U.judge_skill_names("precedent") == ["rj-base", "rj-src-precedent"]
     assert U.judge_skill_names("manual") == ["rj-base"] == U.judge_skill_names("textbook")
-    for st in U.STRATA_ALL:
+    for st in RT.STRATA_ALL:
         for n in U.judge_skill_names(st):
             assert (SKILLS / n / "SKILL.md").is_file(), n
     ver = {
@@ -438,9 +443,9 @@ def test_judge_skills_per_stratum_after_pruning():
 
 def test_item_feedback_labels_cover_every_checklist_item():
     for it in U.RJ_CHECKLIST_V3:
-        assert it in U.ITEM_LABEL
-        assert it in U.ITEM_FIX or it in U.ITEM_FIX_BY_STYLE
-    assert set(U.ITEM_LABEL) == set(U.RJ_CHECKLIST_V3)
+        assert it in RQ.ITEM_LABEL
+        assert it in RQ.ITEM_FIX or it in RQ.ITEM_FIX_BY_STYLE
+    assert set(RQ.ITEM_LABEL) == set(U.RJ_CHECKLIST_V3)
 
 
 # ───────────────────────────── 법령 약칭 표 키 ─────────────────────────────
@@ -450,7 +455,7 @@ def test_law_name_table_reads_underscore_keys_and_old_keys():
     def row(src):
         return {"metadata": {"src": src}}
 
-    t = U.law_name_table(
+    t = RT.law_name_table(
         [
             row(
                 {

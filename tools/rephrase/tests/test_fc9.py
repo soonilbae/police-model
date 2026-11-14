@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 
 import pytest
+from pmodel_rephrase import rpchk as RPC
+from pmodel_rephrase import rpreq as RQ
 from pmodel_rephrase import units as U
 from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
@@ -301,16 +303,16 @@ def test_structured_keep_explain_failure_and_labels():
 
 
 def test_checklist_carries_marks_for_law_and_structured_and_technical_terms():
-    blk = U.checklist_block(LAW + " <개정 2016. 1. 7.>", legal=True)
+    blk = RQ.checklist_block(LAW + " <개정 2016. 1. 7.>", legal=True)
     assert "항 번호" in blk and "개정 이력 표지" in blk
-    assert "항 번호" in U.checklist_block(SRC_S, style="structured_summary")
-    assert "항 번호" not in U.checklist_block(SRC_S, style="explanatory")
-    tech = U.checklist_block("경찰의 가시성이 억제이론의 핵심이다.")
+    assert "항 번호" in RQ.checklist_block(SRC_S, style="structured_summary")
+    assert "항 번호" not in RQ.checklist_block(SRC_S, style="explanatory")
+    tech = RQ.checklist_block("경찰의 가시성이 억제이론의 핵심이다.")
     assert "가시성" in tech and "전문 용어" in tech
 
 
 def test_structured_keep_is_always_on_and_in_c1_ids():
-    assert "rp.structured_keep" in U.ALWAYS_ON and "rp.structured_keep" in U.C1_IDS
+    assert "rp.structured_keep" in RPC.ALWAYS_ON and "rp.structured_keep" in RPC.C1_IDS
     assert FC.CHECKER_VERSION == "fc-10"
 
 
