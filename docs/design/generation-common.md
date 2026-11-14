@@ -1,5 +1,7 @@
 # 생성 도구 공통 규약 — 조각(`chunk`)·다르게쓰기(`rephrase`)·CPT 문답 생성(`qagen`) 계약 판 2 의 공통 절 §G
 
+> **일부 대체됨(2026-11-14, 사람 결정 D2-0470)** — 생성 엔진·하네스·공용 코드 자리의 정본은 [`generation-engine.md`](generation-engine.md)(설계 판 1)로 옮겼습니다. **대체된 곳**: §G1 ③ 의 `gencore.py`·`factcheck.py` 행과 「패키지로 두지 않는 이유」 · §G4.3 의 「LangChain `wrap_model_call` 미들웨어」 표현 · §G5.1 의 `chat_model()` · §G6.1 전체(deepagents 최소 꼴) · §G6.2 ①·③(에이전트 짓기·판정 도구 목록) · §G6.4 의 잠금 내용(deepagents·langchain*) · §G6.5 의 skill 자리. 각 절 머리에 같은 표시가 있습니다. **나머지 절은 그대로 정본**이며, 거기 적힌 일을 어느 코드가 하는지만 새 문서가 정합니다. 아래 옛 문단은 이력으로 남깁니다.
+
 > **상태(2026-11-12)**: 계약 **판 2** 문안 — 코드·`tool.toml` 실파일·레시피 단계·types.toml·gates.toml·config 실키는 **아직 바꾸지 않음**(아래 초안을 구현·배선 회차가 옮김). 판 1(2026-11-11)과 달라진 곳은 절마다 「판 2」로 표시. 세 도구 계약: [`docs/tools/rephrase.md`](../tools/rephrase.md) · [`docs/tools/qagen.md`](../tools/qagen.md) · 조각 도구는 이 문서 §G2.
 >
 > **근거 결정**: D2-0436(두 생성 도구는 서로 독립 · CPT 용 QA 는 SFT·벤치 QA 와 목표가 다름) · D2-0437 ①~⑧ · D2-0438 · D2-0439(판 1 설계 범위) · **D2-0441**(생성 = 원격 OpenAI 호환 HTTP 끝점 두 곳 · ssh 원격 실행 대체 · deepagents 기반 · skill·도구를 파일럿으로 최적화 · 바깥 흐름은 코드 고정: 생성 → 1차 결정적 검증 → 1차 탈락분만 재시도 1회 → 2차 LLM 판정이 탈락 결정) · **D2-0442**(한 실행 = 한 모델 — 생성·재시도·2차 판정·왕복 검사 모두 같은 모델, 모델 섞지 않음 · 파일럿은 모델별 갈래 전체 비교 · 자기 판정 위험 보완) · D2-0266 · D2-0268 · D2-0214 ①② · D2-0132 · D2-0092 · D2-0094 ① · D2-0388(허용 라이선스).
@@ -40,6 +42,7 @@
 | `prepview.py`(기존) | 정제 판 2 의 학습 쪽 보기 | 기존 정본 | chunk |
 
    - 패키지로 두지 않는 이유(판 1 그대로): 공유 패키지를 고치면 담은 모든 도구의 실행 열쇠가 한꺼번에 바뀜.
+   - **대체됨(2026-11-14, D2-0470)**: 위 표의 `gencore.py`·`factcheck.py` 행과 이 「이유」는 [`generation-engine.md`](generation-engine.md) §E2·§E7 로 대체 — 정본 `packages/pmodel-gen`(+ 검증기 `packages/pmodel-verify`) + 도구 안 **기계 사본**(`_vendor/`, 동기화 명령 + 동일성 시험). 같은 이유(한 도구만 열쇠가 바뀜)는 「동기화한 도구만 열쇠가 바뀜」으로 지킴. `qakit.py`·`prepview.py` 행은 그대로.
 4. **유형 몫 상한은 두 도구 합, 셈의 자리 = mix**(판 1 그대로 — 셈 단위 Q2-158).
 5. 같은 (원천 문서, 답 구간)이 두 도구에서 나오지 않게 qagen 은 derive 가 덮은 구간을 뒤로 미룸(qagen.md §4).
 6. qagen·rephrase 는 `bench` 를 내지 않음(D2-0094 ①).
@@ -199,6 +202,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 
 ### G4.3 호출 장부 미들웨어 — 한 자리에서 열쇠·시드·캐시·기록
 
+> **일부 대체됨(2026-11-14, D2-0470)**: 「LangChain `wrap_model_call` 미들웨어」는 엔진 `ledger.CallLedger.call` 하나로 대체([`generation-engine.md`](generation-engine.md) §E2.3) — 모든 칸(단일 호출·도구 반복)이 같은 통로를 지남. 기록 줄 꼴·캐시 순서·비밀 규칙은 그대로.
+
 `gencore.CallLedger` = LangChain `wrap_model_call` 미들웨어 하나(에이전트 생성 칸) + 같은 함수를 단일 호출 칸(판정·왕복·망침 표본)도 지남. 차례마다:
 1. 요청 본문을 정규화해 `call_key` 를 셈 → 시드를 넣음.
 2. **캐시 조회**: ① 이 run 의 부분 산출(`_partial/<derivation_key>/calls/`) ② 명시 입력 `reuse`(앞선 같은 도구·같은 모델 run 의 단위 장부)의 호출 기록. 있으면 끝점에 보내지 않고 기록된 원응답을 돌려줌(`cached: true`).
@@ -217,6 +222,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 ## G5. 엔진 — `gencore.Engine`(판 2)
 
 ### G5.1 경계
+
+> **대체됨(2026-11-14, D2-0470)**: 엔진 경계는 [`generation-engine.md`](generation-engine.md) §E2(`transport`·`ledger`·`request`) — `chat_model()`(LangChain 모델)은 없어지고, 칸 실행기는 `ModelCall`(장부 통로) 하나로만 모델에 닿음. 엔진 이름 `openai_http`·`fake` 와 그 뜻은 그대로.
 
 도구 코드는 엔진을 `gencore.Engine` 하나로만 부름: `open(endpoint, model, opts) → Engine` · `chat(request) → RawResponse`(비동기, 단일 호출) · `chat_model() → BaseChatModel`(에이전트 하네스에 줄 LangChain 모델 — 같은 전송·같은 CallLedger 를 지남) · `probe() → EndpointFacts` · `close()`. 엔진 고유 객체는 감싸개 밖으로 나오지 않음.
 
@@ -293,6 +300,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 
 ### G6.1 생성 칸 — deepagents 최소 꼴
 
+> **대체됨(2026-11-14, D2-0470)**: deepagents 를 뺌. 생성 칸은 엔진 `generate` 칸의 단일 호출이 기본이고, 도구를 붙이는 길은 생성기 묶음 `loop` 선언 + 반복 구현 `own` 하나([`generation-engine.md`](generation-engine.md) §E3.4·§E5.3). 이 절의 도구 목록·호출 상한·「판 2.1 마지막 호출」 규칙은 이행하는 두 묶음이 **동작 그대로** 가져감(재생 동등성 — 같은 문서 §E9).
+
 - `create_deep_agent(model=engine.chat_model(), tools=[…아래 도구…], system_prompt=<코드가 조립>, response_format=<도구별 출력 스키마>, backend=StateBackend(), middleware=[CallLedger, ModelCallLimitMiddleware(run_limit = agent_max_model_calls)])` + 하네스 판(`HarnessProfile`)으로 **기본 도구를 모두 뺌**(`ls`·`read_file`·`write_file`·`edit_file`·`glob`·`grep`·`execute`·`write_todos`) · general-purpose 하위 에이전트와 `task` 끔 · 요약 미들웨어 뺌 · `skills=` 를 주지 않음(점진 공개 안 씀). 판 고정 목록 §G6.4. 정확한 API 꼴은 하네스 조사 §2.1(0.7.35 휠 소스 ㉠)을 따르고, 고정 판(0.7.32)에서 다르면 구현자가 고정 판 소스를 보고 맞춤.
 - **skill 본문은 코드가 넣음**(하네스 조사 §1 ⑥): 단위의 (원천 갈래, 문체·꼴)로 skill 을 결정적으로 고르고(아래 자리 규칙), 정해진 순서(base → source → style/form)로 이어 시스템 프롬프트에 넣음. 모델이 skill 을 고르지 않음.
 - **에이전트에 주는 도구**(모두 결정적·읽기 전용·이 단위 범위 안 — 판 2 목록, 추가는 계약 판 올림):
@@ -311,6 +320,8 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 **판 2.1 호출 상한의 마지막 호출(2026-11-12, 6조각 파일럿 뒤 — 사람 결정 「추천대로」)**: 생성·판정 에이전트 모두 ① 상한의 마지막 호출에는 최종 답 도구만 붙이고 `tool_choice` 로 그 도구를 지정 ② 모델이 도구 없이 글로만 답하면(남은 호출이 있을 때) 최종 답 도구를 지정해 한 번 더 부름. 근거: Qwen 은 자기 검사만 되풀이하다 상한(생성 절반), 판정은 도구를 하나씩 불러 4번에 미완 / Solar 는 판정을 글로 답해 해석 실패. 강제된 답이 형식에 안 맞으면 `c1.form_parse`·`c2.parse`, 마지막 호출에 이르고도 답이 없으면 그대로 `call_limit`. 판정 호출 상한 4 → 5(생성 3 유지). 구현 `gencore.make_chat_model(final_name, call_limit)` — 두 도구의 바이트 같은 사본. 같은 날 이어서: 판정 출력 상한 `JUDGE_SAMPLING.max_tokens` 1024 → 2048(인용 여럿으로 잘림) · 판정 skill(rj-base·qj-base 판 2) 「인용 1~3개, 각 한 문장 200자 안」 · 다르게쓰기 C1 의 극성은 config `rephrase.fact_checks` 에서 빼 「기록만」(끈 검사의 실패 내용은 skip 상세에 남아 판정이 봄) · 법령 인용 skill(rp-law-quoted-explain 판 2) 조문마다 「인용」+풀이 꼴과 꾸민 예시 · 한 글자 수사 + 항·호(「사항」) 는 수 아님.
 
 ### G6.2 2차 검증 — 같은 모델의 판정 에이전트(사람 지시 2026-11-12 · 자기 판정 위험 보완 D2-0442 ③ · 하네스 조사 §2.9)
+
+> **일부 대체됨(2026-11-14, D2-0470)**: ① 의 「`create_deep_agent` 다시」와 ③ 의 판정 도구 목록은 엔진 `judge` 칸 + 묶음 `loop.judge`·`tools/`([`generation-engine.md`](generation-engine.md) §E3.2·§E4) 로. 작성자 가림·출력 구조·이유 코드·인용 재대조·호출 상한·왕복 답·망침 표본·판정 비용 셈(②④~⑪)은 그대로 — 이유 코드·점검표 글은 묶음 `checklists/` 로 자리만 옮김. 판정 칸을 단일 호출로 바꿀지는 같은 문서 Q-E1.
 
 1. **새 에이전트·작성자 가림**: 생성 칸과 같은 모델(D2-0442)이지만 **따로 지은 에이전트**(`create_deep_agent` 다시 — 생성 대화·생성 skill·생성 도구 기록을 넣지 않음). 「네가 쓴 글」이라고 밝히지 않고 「글 A(원문)·글 B(후보)」(qagen: 「원문·질문·정답 구절」)로 부름. 하네스 최소 꼴은 §G6.1 과 같음(기본 도구·하위 에이전트·요약 끔, StateBackend, CallLedger, `ModelCallLimitMiddleware`).
 2. **판정 skill**(코드가 골라 시스템 프롬프트에 넣음 — §G6.5): rephrase `rj-base` + `rj-src-<원천 갈래>`(+ 법령 `rj-law-verbatim`) / qagen `qj-base` + `qj-src-<원천 갈래>` + `qj-form-<꼴>`. 판(`metadata.version`·sha256)이 `unit_key.judge_skills[]` 와 판정 호출의 `call_key` 에 듦.
@@ -342,11 +353,15 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 
 ### G6.4 생성 전용 환경 — 이미지 `pmodel/gen-agent`
 
+> **일부 대체됨(2026-11-14, D2-0470)**: 이미지 이름·자리는 그대로, 잠금 내용에서 deepagents·langchain* 를 뺌 — 엔진 의존은 [`generation-engine.md`](generation-engine.md) §E1 ①·§E9.7.
+
 - 이미지 이름 `pmodel/gen-agent`, 인터프리터 = `pmodel.toml [images."pmodel/gen-agent"] python = "envs/gen-agent/bin/python"`(§G5.2 예시 — `pmodel/train-hf` 와 같은 꼴, spine 이 그 인터프리터로 도구를 띄움). 도구는 이 환경에서 import 가능한 것만 씀(pydantic·zstandard·httpx 포함 — 판 고정 목록에 명시).
 - **판 고정 목록 자리**: `containers/gen-agent/{pyproject.toml, requirements.lock.txt, uv.lock}`(`containers/train-hf` 와 같은 꼴 — `[tool.uv] exclude-newer` 로 2주 규칙). 고정 판(조율자 전달 2026-11-12, 하네스 조사 §0 ⑥ ㉠): **deepagents 0.7.32 · langchain 1.4.7 · langchain-core 1.7.1 · langgraph 1.2.18 · langchain-openai 1.7.3**(langsmith 등 간접 의존은 잠금 파일이 정함 — 이 문서에 판을 복제하지 않음). 지금 `envs/gen-agent` 에 깔린 판(deepagents 0.7.35 등)은 조율자가 이 판으로 다시 설치함 — 구현은 잠금 파일의 판을 기준으로.
 - 필수 의존에 쓰지 않는 SDK(anthropic·google-genai 등)가 딸려 옴 — 도구 코드는 import 하지 않음, 라이선스 일괄 대조는 반입 회차(하네스 조사 §5 ⑦).
 
 ### G6.5 skill 파일 자리와 판
+
+> **일부 대체됨(2026-11-14, D2-0470)**: skill 자리는 생성기 묶음 `tools/<도구>/pack/skills/<이름>/`(이름 그대로), 고르는 규칙은 묶음 `compose`, 판 규칙에 묶음 단위 `pack.version_bumped` 가 더해짐([`generation-engine.md`](generation-engine.md) §E4). skill 단위 판 규칙·고치는 절차는 그대로.
 
 - 자리: `tools/<도구>/skills/<이름>/SKILL.md`(Agent Skills 꼴 — YAML 머리 `name`·`description`·`metadata.version`, 본문 = 지시). 도구 `[source].include` 에 `tools/<도구>/skills` 를 넣음 → skill 을 고치면 그 도구의 run_key 가 바뀜(새 산출 — 옛 산출은 낡지 않고 그대로).
 - 이름 규칙: `<도구 약어>-<층>-<값>` — 생성: rephrase `rp-base` · `rp-src-{law, admrule, precedent, manual, textbook, kci}` · `rp-style-{explanatory, plain-language, structured-summary}` · `rp-law-quoted-explain`; qagen `qg-base` · `qg-src-{…같은 여섯}` · `qg-form-{span-question, truefalse, mcq4, value-question, list-question}`. **판정**(§G6.2): rephrase `rj-base` · `rj-src-{…여섯}` · `rj-law-verbatim`; qagen `qj-base` · `qj-src-{…여섯}` · `qj-form-{…다섯}`. 고르는 규칙은 도구 계약(rephrase.md §3.1·§3.4, qagen.md §4.2·§5).
