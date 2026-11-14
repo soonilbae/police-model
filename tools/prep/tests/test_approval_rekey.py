@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from pmodel_prep import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from pmodel_prep import checks as C
 
