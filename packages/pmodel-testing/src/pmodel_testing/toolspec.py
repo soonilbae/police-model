@@ -270,6 +270,11 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
     return p
 
 
+# 봉인된 단계의 도구는 tool.toml 을 고치면 코드 판이 바뀌어 봉인 산출이 낡음이 된다(뒤 단계가 앞 단계를 낡게
+# 만들지 않음 — D2-0475). 그런 도구의 고유 postcheck 앞머리는 tool.toml 대신 여기서 선언한다.
+SEALED_TOOL_CHECK_PREFIXES: dict[str, tuple[str, ...]] = {"pbench": ("suite",)}
+
+
 def postcheck_coverage(
     doc: dict, registry: Any, tool: str, gen_scope: frozenset[str] | None = None
 ) -> list[str]:
@@ -279,6 +284,7 @@ def postcheck_coverage(
     p: list[str] = []
     t = doc.get("tool") if isinstance(doc.get("tool"), dict) else {}
     prefixes = tuple(x for x in (t.get("check_prefixes") or []) if isinstance(x, str))
+    prefixes += SEALED_TOOL_CHECK_PREFIXES.get(tool, ())
     if gen_scope is None:
         from . import repo  # noqa: PLC0415
 

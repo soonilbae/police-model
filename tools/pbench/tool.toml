@@ -19,7 +19,6 @@ commands = ["ids", "holdout", "holdout_dev", "final", "final_gen", "overlap"]   
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "full_run_approval"]
-check_prefixes = ["suite"]                # 도구 고유 postcheck 앞머리 — eval_suite 의 suite.* (계약 시험 postcheck 이름 범위, 엔진 설계 GE29 — 도구 이름 앞머리는 선언 없이 허용)
 
 [run]
 protocol = 1
