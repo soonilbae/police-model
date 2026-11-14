@@ -1,6 +1,6 @@
 ---
 name: project-generation-engine-audit
-description: 생성 엔진 설계 감사 — 판 1 GE1~27 · 판 2 GE28~49 · 판 4 GE50~71 · 판 4.1(d296aff) GE72~83(GE72 spine 금지 어휘·GE73 Params 없이 tool.toml·GE74 each_model 없어 끝점 없음), 다음 GE84
+description: 생성 엔진 설계 감사 — 판 1 GE1~27 · 판 2 GE28~49 · 판 4 GE50~71 · 판 4.1(d296aff) GE72~83 · 회차 1 계약(685ac88) GE84~GE97(GE84 생성 칸 비교 길 없음·GE85 개발 묶음 원문 권리), 다음 GE98
 metadata:
   type: project
 ---
@@ -29,3 +29,9 @@ metadata:
 - 고쳐야 함: GE74 spine 은 params.model(each_model)이 있어야 끝점·짝 끝점 env 를 넘김(runner.py:221~231) — rejudge 초안에 each_model 없음 · GE75 단위 장부 시도 줄 = attempt·c1·c1_failed·(c2)·call_keys·cleanup·text_sha256·unit_key 뿐(judge_input_sha256·attempt_key·문체·대상 없음 ㉠) · GE76 §E9.2 시작 조건 ⑥ 「낡음 0」 vs ⑦ 다시 안 돌림, status 낡음 2 ㉠ · GE77 §E9.2:961 「∧ 비용 감소」 전 갈래 · GE78 rejudge 의 chunks 권리 action 미정 → action_for None → recipe.py:450 목적 검사 건너뜀.
 - 권고 GE79 탭 cell 에 qagen roundtrip(525 ㉠) · GE80 audit5 섞인 폴더는 key.task 로 가름 · GE81 _audit_forbidden 명령 무관 · GE82 gen_pilot_compare solar 참조·Q2-155/161 open.md 열림·Q-E20 미등록 · GE83 새 산출 parents 미기재.
 ㉠ 계약 시험 기준선 149 통과, 역할 겹침 0, GE52 범위 주장 맞음, 230·516·617·2.41·1.77·층 분포 재현. 다음 GE84.
+
+## 판정 비교 회차 1(계약, 685ac88, D2-0481·0483) 감사 (2026-11-15 KST) — GE84~GE97
+통과 ㉠: 세 타입 문안 설계와 tomllib 비교 전부 같음(judge_compare summary 만 types 쪽 추가), 금지 어휘 0, 판 고정 v26 e948c598febc·v30 3ca83ba5252c·통과분 v21/23/25·v23/25/27/29 맞음, 기준 장부 limit null(표본 아님), params_from_config 16경로 전부 해석, resolver @v<N> 는 _versions 만 봄(낡음 무관), cell judge/probe·judge/roundtrip/probe 883·825·525, 같은 키 한 파일.
+- 고쳐야 함: GE84 생성 칸 비교 — compare precheck 가 같은 모델 갈래 거부·SETUP_KEYS 에 harness(compare.py:29·126) · GE85 rejudge 가 행 source_text 를 끝점에 보내면 chunks 권리 검사 밖, chunk_absent 정할 곳 없음 · GE86 소비자 경계 재검사(inputs.boundary_recheck) 목록에 없음 · GE87 설계 :1280·:1473 Q-E20 null/열림 vs D2-0483 · GE88 회차 2 표에 config 실키·Q-E19(spine 에 pmodel.toml→파라미터 길 없음) 없음.
+- 권고: GE89 gen_pilot_compare 막힘 안내가 rephrase_pilot 재실행·diffs 영원히 빔 · GE90 통과분 vN ↔ 단위 장부 vN+1 · GE91 chunks 등 @approved 떠 있음 · GE92 recompute 「산출만으로」 범위 · GE93 current 「보낸 호출 0」 한정 · GE94 judge_compare audits 선택 · GE95 읽는 곳 없는 키 둘 · GE96 「단계 3」 두 뜻 · GE97 status·옛 주석·gen_models 세 곳.
+
