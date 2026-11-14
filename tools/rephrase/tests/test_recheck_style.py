@@ -34,7 +34,6 @@ def _run_headed(tmp_path, monkeypatch, style):
     )
     orig = G.FakeEngine.gen_text
     with monkeypatch.context() as m:
-        m.setenv("PMODEL_REPHRASE_ENGINE", "fake")
         m.setenv("PMODEL_FAKE_KNOBS", json.dumps({"gen": "faithful", "judge": "pass"}))
         m.setattr(
             G.FakeEngine,

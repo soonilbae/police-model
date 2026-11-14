@@ -318,7 +318,7 @@ async def _get_models(eng: G.Engine) -> dict[str, Any]:
 
 
 def engine_kind(p: QagenParams) -> str:  # cli.engine_name 과 같은 규칙(순환 import 피함)
-    return os.environ.get("PMODEL_QAGEN_ENGINE") or p.engine
+    return p.engine
 
 
 def all_skill_names() -> list[str]:
@@ -405,6 +405,49 @@ def covered_findings(
                 )
             )
     return f
+
+
+def replay_findings(p: QagenParams, out: Path) -> list[F.Finding]:
+    """장부 재생 엔진(엔진 설계 §E2.5) — `replay.reuse_present`: reuse(기준 장부)가 있고 그 units.json 에 끝점 사실이 있어야 한다.
+    재생은 끝점을 읽지 않으므로 endpoint.* 호출 없는 검사는 건너뛴다(endpoint_findings 가 openai_http 만 봄)."""
+    if p.engine != "replay":
+        return []
+    if p.reuse is None:
+        return [
+            F.Finding(
+                "replay.reuse_present",
+                "replay_needs_reuse",
+                "engine = replay 는 재생할 기준 장부(reuse)가 필요합니다 — 파라미터 reuse 에 기준 단위 장부를 넣은 뒤 같은 명령",
+            )
+        ]
+    try:
+        G.replay_setup(
+            F.art_dir(out, p.reuse.path),
+            want_judge=G.paired_choice(
+                p.model.name if p.model else None, p.paired_models, p.paired_model_specs
+            )
+            is not None,
+        )
+    except (G.GenError, F.Fail) as e:
+        return [
+            F.Finding(
+                "replay.reuse_present",
+                getattr(e, "error", "replay_needs_reuse"),
+                getattr(e, "message", str(e)),
+            )
+        ]
+    return []
+
+
+def replay_sent_zero(d: Path, uj: dict[str, Any]) -> list[F.Finding]:
+    """`replay.sent_zero` — 재생 run(units.json 에 replayed_from)은 보낸 호출이 0 이어야 한다(엔진 설계 §E2.5)."""
+    if not uj.get("replayed_from"):
+        return []
+    ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
+    sent = (ms.get(f"{U.TOOL}.calls") or {}).get("sent")
+    if sent != 0:
+        return [_f("replay.sent_zero", f"재생 run 인데 보낸 호출이 {sent} 입니다(0 이어야 함)")]
+    return []
 
 
 def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
@@ -512,14 +555,9 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                     f"환경 변수 {k} 가 있습니다 — 생성 도구는 끝점 하나에만 닿아야 하므로 프록시를 쓰지 않습니다",
                 )
             )
-    for k in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_API_KEY"):
-        if os.environ.get(k):
-            f.append(
-                F.Finding(
-                    "env.no_tracing", "endpoint_unavailable", f"추적 환경 변수 {k} 가 남아 있습니다"
-                )
-            )
+    # env.no_tracing — LangSmith 를 쓰지 않으므로(deepagents·langchain 제거) 언제나 통과. 항목 이름만 남김(계약 판 2 에서 지움 — 엔진 설계 §E9.5)
     f += skills_findings(out)
+    f += replay_findings(p, out)
     f += endpoint_findings(p)
     why = F.output_writable_problem(out)
     if why:
@@ -862,6 +900,7 @@ def post_units(
     if miss:
         f.append(_f("units.header", f"units.json 에 없는 키 {miss}"))
         return f
+    f += replay_sent_zero(d, uj)
     chunk_lines = [ln for ln in lines if ln.get("kind") == "unit"]
     slot_lines = [ln for ln in lines if ln.get("kind") == "slot"]
     cnt = Counter(ln["status"] for ln in chunk_lines)

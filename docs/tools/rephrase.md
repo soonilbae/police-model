@@ -117,9 +117,9 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `training_licenses` | 문자열 목록 | config `base_model.training_licenses` | 생성 공통 §G6.3(scope all 에서만 막음) |
 | `source_scope` | `{all}` \| `{fraction: p}` \| null | config `rephrase.source_scope.<원천>` | KCI(scope all) |
 | `seed` | int ≥ 0 | config `synth.generation.seed` | 생성 공통 §G4.2 |
-| `engine` | enum `openai_http`·`fake` | 도구 기본 `openai_http` | 생성 공통 §G5.1 |
+| `engine` | enum `openai_http`·`fake`·`replay` | 도구 기본 `openai_http` | 생성 공통 §G5.1 · **`replay` = 장부 재생(엔진 설계 §E2.5) — `reuse` 필수, 끝점 사실은 기준 장부 units.json, 모델·네트워크 호출 0, env 로 엔진을 덮어쓰지 않음(판 2.1)** |
 | `limit` | int \| null | spine | 공통 §A3 |
-| `log_level` · `num_workers` | | — | cache_ignore |
+| `log_level` · `num_workers` | | — | log_level 만 cache_ignore(num_workers 는 비결정 도구라 cache_ignore 아님 — D2-0031, 판 2.1) |
 
 `sheet`: `seed` · `stage1_items`(`synth.answer_audit.sample_items`) · `corrupted_items`(`synth.run_guards.calibration_corrupted_items`) · `frame`(`synth.answer_audit.frame` — Q2-154). `compare`: `training_licenses`. 판 1 의 `pilot_chunks`·`generator`·`judge`·`judge_share`·`max_attempts` 는 지움. `[parameters]` 표는 `pmodel toolspec` 생성물(구현 때).
 
@@ -152,6 +152,8 @@ C2(생성 공통 §G6.2 — 재시도분도 반드시 거침, 탈락이면 재�
 | `skill_version_not_bumped` | config | 「skill <이름> 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령」 |
 | `generator_license_denied` | rights | 「이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)」 |
 | `compare_setup_mismatch` | input | 「비교할 갈래끼리 <칸> 이 다릅니다 — 같은 표본·skill 판·검사기로 갈래를 다시 돌린 뒤 비교」 |
+| `replay_needs_reuse` | input | 「장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령」(판 2.1 — 엔진 설계 §E2.5, 추가만이라 계약 판 1 유지) |
+| `replay_miss` | contract | 「재생 중 기준 장부에 없는 호출이 나왔습니다(보낸 호출은 0) — 메시지의 call_key·칸·단위·차례가 첫 차이」(끝 코드 1) |
 | `audit_not_passed` · `audit_setup_changed` · `scope_undecided` · `sheet_stage_mismatch` · `judgments_incomplete` | | 판 1 문구 그대로(다음 회차 명령) |
 
 판 1 의 `generator_receipt_mismatch`·`model_files_missing`·`judge_same_family`·`engine_unavailable` 은 지움. 단위 하나의 전송 오류·거절·검사 탈락은 **오류가 아니라 단위 상태**.
@@ -177,7 +179,7 @@ params_model = "pmodel_rephrase.params:RephraseParams"
 commands = ["generate", "sheet", "compare"]          # audit 는 다음 회차(S-G2 뒤) — 미리 넣지 않음
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "num_workers"]
+cache_ignore = ["log_level"]
 
 [commands.generate]
 network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
@@ -316,7 +318,7 @@ names = ["rephrase.status", "rephrase.c1_pass_first", "rephrase.retry_recovery",
          "rephrase.judge_calls_per_unit", "rephrase.judge_probe", "rephrase.diversity", "rephrase.effective_accept_rate", "rephrase.nbest", "rephrase.chunk_tokens", "rephrase.cleanup",
          "rephrase.models_used", "rephrase.endpoint", "rephrase.rule_variant_c2_fail", "rephrase.checks", "rephrase.eval",
          "rephrase.held_out_overlap", "rephrase.held_out_overlap_total", "rephrase.ledger",
-         "compare.rows", "compare.setup", "compare.diff",
+         "rephrase.compare.rows", "rephrase.compare.setup", "rephrase.compare.diff",
          "rephrase.sample", "rephrase.extrapolated_full", "rephrase.wall_seconds", "rephrase.peak_rss_mb"]
 
 [errors]   # 공통 §A5 + §7 표(다음 회차 몫 제외)

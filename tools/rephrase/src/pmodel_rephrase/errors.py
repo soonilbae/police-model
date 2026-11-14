@@ -79,7 +79,7 @@ ERRORS: dict[str, dict[str, object]] = {
     },
     "endpoint_unavailable": {
         "class": "environment",
-        "exit": 3,
+        "exit": 1,
         "recovery": "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)",
     },
     "endpoint_auth_failed": {
@@ -126,5 +126,15 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "config",
         "exit": 2,
         "recovery": "이 용도는 아직 열지 않았습니다(지금 열린 용도는 cpt 뿐 — sft·rl·bench 는 이름만 예약) — config 의 용도 값을 cpt 로 되돌리거나, 용도를 여는 계약 판 올림을 기다립니다",
+    },
+    "replay_needs_reuse": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령",
+    },
+    "replay_miss": {
+        "class": "contract",
+        "exit": 1,
+        "recovery": "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오",
     },
 }

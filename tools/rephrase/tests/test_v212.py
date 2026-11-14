@@ -359,7 +359,6 @@ def test_truncated_draft_is_rejected_with_feedback_and_postcheck_passes(tmp_path
         return t[: len(t) // 2].rstrip() + "…" if "검수자" not in t else t
 
     with monkeypatch.context() as m:
-        m.setenv("PMODEL_REPHRASE_ENGINE", "fake")
         m.setenv("PMODEL_FAKE_KNOBS", json.dumps({"gen": "faithful", "judge": "pass"}))
         m.setattr(G.FakeEngine, "gen_text", cut)
         rc = cli.main(

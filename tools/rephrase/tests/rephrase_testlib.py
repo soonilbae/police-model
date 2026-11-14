@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """rephrase 단위 시험 공용 — 시험용 조각·보존 ID·차단목록 산출물(도구 자기 vendor 로, spine 없이)과 fake 엔진 실행 도우미.
 
-네트워크·실제 끝점 없음 — 엔진은 fake(env PMODEL_REPHRASE_ENGINE=fake, 손잡이 PMODEL_FAKE_KNOBS)."""
+네트워크·실제 끝점 없음 — 엔진은 파라미터 engine = fake(손잡이 PMODEL_FAKE_KNOBS)."""
 
 from __future__ import annotations
 
@@ -307,7 +307,6 @@ def run(
             if not k.startswith("PMODEL_") and not k.startswith("LANGSMITH")
         },
         "PYTHONPATH": str(SRC),
-        "PMODEL_REPHRASE_ENGINE": "fake",
         **(env or {}),
     }
     if knobs is not None:

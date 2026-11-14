@@ -294,7 +294,6 @@ def _run_with_gen(tmp_path, monkeypatch, gen, **over):
         encoding="utf-8",
     )
     with monkeypatch.context() as m:
-        m.setenv("PMODEL_REPHRASE_ENGINE", "fake")
         m.setenv("PMODEL_FAKE_KNOBS", json.dumps({"gen": "faithful", "judge": "pass"}))
         m.setattr(G.FakeEngine, "gen_text", gen)
         rc = cli.main(

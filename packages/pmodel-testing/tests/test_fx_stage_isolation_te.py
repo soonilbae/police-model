@@ -350,7 +350,9 @@ def test_fx2_changing_a_later_tool_never_changes_earlier_tools_digest_or_plans(
     assert not (changed_stages(baseline, after) & stages_of_earlier)
 
 
-@pytest.mark.parametrize(("tool", "stage"), [("ingest", "register"), ("pdf2md", "pilot_pdf")])  # D2-0459 ④: ckpt 의 입력 없는 단계 tiny_init 은퇴(건너뜀 = run_key 없음) — 다른 입력 없는 켜진 단계(pdf2md 표본)로
+@pytest.mark.parametrize(
+    ("tool", "stage"), [("ingest", "register"), ("pdf2md", "pilot_pdf")]
+)  # D2-0459 ④: ckpt 의 입력 없는 단계 tiny_init 은퇴(건너뜀 = run_key 없음) — 다른 입력 없는 켜진 단계(pdf2md 표본)로
 def test_fx2_control_changing_the_tool_itself_changes_its_digest_and_its_stage_keys(
     tmp_path, shared_tools, baseline, tool, stage
 ):
@@ -367,9 +369,12 @@ def test_fx2_every_tools_source_range_is_its_own_tree_only():
         inc = tomllib.loads((ROOT / "tools" / t / "tool.toml").read_text(encoding="utf-8"))[
             "source"
         ]["include"]
-        assert inc == [f"tools/{t}/src"], (
-            f"{t}: 소스 범위가 자기 트리 밖을 포함함 {inc} — 다른 도구 변경이 이 도구의 지문을 바꿈"
-        )
+        # 소스 범위는 **자기 트리 안**이어야 한다(다른 도구·공용 변경이 이 도구의 지문을 바꾸지 않게). 코드 `src` 는 꼭 들고,
+        # 생성 도구는 skill 폴더(`tools/<도구>/skills` — 생성 공통 §G6.5, 단계 2 에선 `pack`)를 더 든다.
+        assert f"tools/{t}/src" in inc and all(
+            i == f"tools/{t}/src" or i.startswith(f"tools/{t}/") and ".." not in i.split("/")
+            for i in inc
+        ), f"{t}: 소스 범위가 자기 트리 밖을 포함함 {inc} — 다른 도구 변경이 이 도구의 지문을 바꿈"
 
 
 def test_fx2_ingest_golden_derivation_key_and_content_ids_survive_changes_in_every_other_tool(

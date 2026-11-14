@@ -1,0 +1,22 @@
+[project]
+name = "pmodel-gen"
+version = "0.1.0"
+description = "police-model 생성 엔진 정본(docs/design/generation-engine.md) — 생성 도구가 바이트 같은 사본(_vendor/pmodel_gen)으로 쓰는 공통 코드"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# 엔진 의존 = 표준 라이브러리 + 아래 넷(엔진 설계 §E1 ①·§E9.8). deepagents·langchain·langgraph·langsmith 는 의존이 아니다.
+# httpx 는 transport.HttpEngine 안에서만 늦게 import 한다(§E7.1 ⑥).
+dependencies = [
+    "httpx>=0.27",
+    "zstandard>=0.22",
+    "pyyaml>=6",
+    "pydantic>=2.6,<3",
+]
+# 이 패키지는 pmodel-core 를 의존하지 않는다(엔진은 pmodel_core·도구 모듈을 import 하지 않음 — §E1 ⑦).
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_gen"]

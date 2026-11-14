@@ -8,7 +8,7 @@ python -m pmodel_rephrase postcheck <산출물 디렉터리> [--out <output_dir>
 python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 ```
 
-- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, deepagents 0.7.32 · langchain 1.4.7 · langchain-core 1.7.1 · langgraph 1.2.18). spine 이 `PYTHONPATH=tools/rephrase/src` 로 이 인터프리터에서 도구를 띄움(train-hf 이미지 도구와 같은 방식). 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
+- 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic — deepagents·langchain 은 gc-3 에서 뺌, 잠금 containers/gen-agent/requirements.lock · 옛 잠금 requirements.deepagents.lock). spine 이 `PYTHONPATH=tools/rephrase/src` 로 이 인터프리터에서 도구를 띄움(train-hf 이미지 도구와 같은 방식). 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
 - `generate`(scope = pilot): 생성(deepagents 에이전트) → 1차 결정적 검사 → 탈락분 재시도 1회 → 같은 모델 판정 에이전트(인용을 코드가 재대조) · 망침 표본 · 산출 둘(조각·단위 장부+호출 기록). `compare`: 갈래 장부 여럿 → `compare.json/md/tsv`(추천 없음, 장부에서 다시 셈).
 - 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(지금 열린 용도 = `cpt`).
 - skill: `skills/<이름>/SKILL.md`(19개, version 1). 프롬프트 틀: `src/pmodel_rephrase/prompts/`.

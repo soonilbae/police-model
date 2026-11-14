@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+"""생성 엔진 정본 `pmodel_gen` — 생성 도구(rephrase·qagen …)가 바이트 같은 사본(`_vendor/pmodel_gen`)으로 쓰는 공통 코드.
+
+설계: docs/design/generation-engine.md(판 2). 이 패키지의 모든 import 는 상대 import 다(사본이 `pmodel_<도구>._vendor.pmodel_gen` 으로
+import 되므로). 엔진은 `pmodel_core`·도구 모듈을 import 하지 않는다 — 도구 고유의 틀(`_frame`)·manifest 사본·사실 검사는 `bind` 로 주입받는다(§E2.4).
+`httpx` 는 `transport.HttpEngine` 안에서만 늦게 import(§E7.1 ⑥).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2.
+GENCORE_VERSION = "gc-3"
+CLEAN_RULE = "clean-gen-1"
+#: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
+CELLS = ("gen", "judge", "roundtrip", "probe")
+
+
+def bind(*, frame: Any = None, manifest: Any = None, factcheck: Any = None) -> None:
+    """도구가 자기 모듈을 엔진에 넣는다 — 실행 틀(`_frame`)·manifest 사본(산출 확정), 사실 검사(가짜 판정). 여러 번 불러도 같다."""
+    from . import fake, output  # noqa: PLC0415
+
+    if frame is not None or manifest is not None:
+        output.bind(frame=frame, manifest=manifest)
+    if factcheck is not None:
+        fake.bind_factcheck(factcheck)
+
+
+def gencore_tree() -> str | None:
+    """이 엔진 사본의 tree_digest — 도구 안 사본 폴더의 `VENDORED.json` 에서 읽음(정본 자리에는 그 파일이 없어 None). 산출 정체(engine_versions)에 든다."""
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    p = Path(__file__).with_name("VENDORED.json")
+    if not p.is_file():
+        return None
+    return json.loads(p.read_text(encoding="utf-8")).get("tree_digest")
