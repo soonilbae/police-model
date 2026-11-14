@@ -1,17 +1,19 @@
 # CPT 문답 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3.
 # 이름 = 지금 검사 id 그대로(qg.*) — 탈락 이유·measure 와 이름이 이어진다(GE1). 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
 # 문답 검사는 모두 탈락 검사(always)이고, 어떤 하위 규칙이 「기록만」인지는 구현이 정한 결정 규칙(D2-0469)이다. qg.fact_preserve 안의 켜는 갈래(숫자·극성·양태·단서)만 파라미터 fact_checks 가 정한다.
+# 이 목록의 순서 = 탈락 이유가 쌓이는 순서(옛 결정 검사 묶음이 지적을 내던 순서). `c1.form_parse` 는 엔진 내장 항목과 같은 이름의 글 꼴 검사(빈칸 표시·참거짓 진술 꼴)다.
 checks:
+  - {name: c1.form_parse, step: question, always: true}
   - {name: qg.span_in_source, step: question, always: true}
   - {name: qg.answer_not_in_question, step: question, always: true}
+  - {name: qg.no_context_attribution, step: question, always: true}
   - {name: qg.self_contained, step: question, always: true}
   - {name: qg.key_named, step: question, always: true}
-  - {name: qg.application_ok, step: question, always: true}
-  - {name: qg.no_context_attribution, step: question, always: true}
   - {name: qg.no_metadata_question, step: question, always: true}
   - {name: qg.fact_preserve, step: question, always: true, args: {enabled: {param: fact_checks}}}
   - {name: qg.no_new_entities, step: question, always: true}
   - {name: qg.language_purity, step: question, always: true}
+  - {name: qg.application_ok, step: question, always: true}
   - {name: qg.bm25_retrieve, step: question, always: true, args: {k: {param: bm25_k}}}
   - {name: qg.eval_match, step: question, always: true}
   - {name: qg.dedup, step: question, always: true}

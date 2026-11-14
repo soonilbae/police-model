@@ -19,7 +19,9 @@ from pmodel_qagen._vendor import pmodel_verify as V
 from pmodel_qagen._vendor.pmodel_gen import GENCORE_VERSION
 from pmodel_qagen._vendor.pmodel_gen import keys as KEYS
 from pmodel_qagen._vendor.pmodel_gen import pack as EP
+from pmodel_qagen._vendor.pmodel_gen import registry as ER
 from pmodel_qagen._vendor.pmodel_gen.errors import GenError
+from pmodel_qagen.qgchk import CHECK_ORDER
 
 REF = {"ref": "r", "content_id": "merkle:sha256:" + "0" * 64, "path": "<output>/x"}
 BASE = T.params(REF, REF, REF, boundary_terms=["이상", "이하"])
@@ -48,7 +50,7 @@ def test_pack_is_valid_and_declares_the_expected_generator():
         "cpt",
         {"type": "synthetic_jsonl", "role": "items"},
     )
-    assert pk.decl["version"] == "3.4" and pk.decl["engine"]["min"] == "gc-4"
+    assert pk.decl["version"] == "3.5" and pk.decl["engine"]["min"] == "gc-5"
     forms = {f["id"]: f for f in pk.forms()["forms"]}
     assert set(forms) == set(P.FORMS), "꼴 id 는 지금 qagen 꼴 이름 그대로"
     assert forms["truefalse"]["final_tool"] == "StatementOut" and all(
@@ -124,7 +126,10 @@ def test_tool_definition_files_are_the_bytes_the_requests_carry():
 
 def test_checks_yaml_lists_exactly_the_qg_check_ids():
     names = [c["name"] for c in PK.pack().checks()["checks"]]
-    assert names == list(U.QG_IDS), "검사 id 는 지금 이름 그대로(엔진 설계 GE1)"
+    assert set(names) == {"c1.form_parse", *U.QG_IDS}, "검사 id 는 지금 이름 그대로(엔진 설계 GE1)"
+    assert names == list(CHECK_ORDER), (
+        "목록 순서 = 옛 결정 검사가 지적을 내던 순서(탈락 이유 순서가 옛 장부와 같도록)"
+    )
 
 
 def test_pack_no_param_values(tmp_path):
@@ -163,12 +168,34 @@ def test_plugins_and_verifier_resolve_with_descriptors():
         and got["record"] == ["qg.cpt_record"]
         and len(got["llm_tool"]) == 7
     )
-    assert got["check"] == list(U.QG_IDS)
+    assert got["check"] == list(CHECK_ORDER)
     assert [v.name for v in res.verifiers] == ["qa-roundtrip-1"]
     vd = res.verifier_descriptors()
     assert vd == [{"name": "qa-roundtrip-1", "sha256": V.REGISTRY["qa-roundtrip-1"].source_sha256}]
     with pytest.raises(GenError):
         PL.REGISTRY.verifier("exact-9")
+
+
+def test_request_and_check_modules_are_split_by_import_closure():
+    """GE47 — 검사 쪽 플러그인(check·breaker·record)의 닫힘에 요청 쪽 모듈(qgreq)이 없고, 요청 쪽의 닫힘에는 검사 코드(qgchk·qakit)가 있다(check_question 이 검사 결과를 대화에 넣으므로 의도)."""
+    reg = PL.REGISTRY
+    for kind, name in (
+        ("check", "qg.span_in_source"),
+        ("check", "c1.form_parse"),
+        ("breaker", "qg.break_candidate"),
+        ("record", "qg.cpt_record"),
+    ):
+        files = ER.closure_files(reg.get(kind, name).module)
+        assert "qgchk.py" in files and "qgtypes.py" in files, name
+        assert "qgreq.py" not in files and "plugins_request.py" not in files, name
+    req = ER.closure_files(reg.get("feedback", "qg.feedback").module)
+    assert {"qgreq.py", "qgchk.py", "qgtypes.py", "qakit.py"} <= set(req)
+    assert "plugins_check.py" not in req
+    # 같은 모듈에서 시작하는 요청 쪽 플러그인은 같은 닫힘 지문
+    assert (
+        reg.get("llm_tool", "read_source").descriptor()["closure_sha256"]
+        == reg.get("feedback", "qg.feedback").descriptor()["closure_sha256"]
+    )
 
 
 def test_roundtrip_rule_runs_through_the_registered_verifier_and_qakit_only_wraps_it():
@@ -228,6 +255,8 @@ ALT_RUN = {
     "forms_per_span": 2,
     "min_chars": 50,
 }
+#: 닫힌 목록에 값이 하나뿐인 칸 — 다른 값으로 열쇠가 움직이는지 볼 수 없다(반복 구현이 더 들어오면 ALT_REQUEST 로 옮김)
+SINGLE_CHOICE = {"loop_runner"}
 ROLE_OR_INPUT = {
     "model",
     "paired_models",
@@ -244,7 +273,7 @@ def test_params_key_side_declared():
     fields = set(P.QagenParams.model_fields)
     assert KEYS.undeclared_fields(fields, P.KEY_SIDE) == []
     assert set(P.KEY_SIDE) <= fields and all(v in KEYS.SIDES for v in P.KEY_SIDE.values())
-    known = set(ALT_REQUEST) | set(ALT_CHECK) | set(ALT_RUN) | ROLE_OR_INPUT
+    known = set(ALT_REQUEST) | set(ALT_CHECK) | set(ALT_RUN) | ROLE_OR_INPUT | SINGLE_CHOICE
     assert fields <= known, f"시험의 표에 없는 새 칸: {sorted(fields - known)}"
 
 
