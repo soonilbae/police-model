@@ -54,6 +54,9 @@ IGNORE_MEASURE_SUFFIX = (
     ".sample",
     ".pack",  # 단계 2 에서 더해진 measure(rephrase.pack·qagen.pack — 묶음 id·판·지문)
 )
+#: 흐름 이전(단계 2 보완)에서 새로 생기는 measure 칸 — 값이 아니라 **더해진 칸 이름**만 허용한다(나머지 칸은 같아야 함).
+#: 망침 표본의 갈래별 잡은 수(`caught_by_kind`)는 다르게쓰기에만 있었고, 엔진 공용 망침 칸으로 오면서 문답에도 생긴다(요청·판정에는 영향 없음).
+ALLOWED_MEASURE_ADDED = {"qagen.judge_probe": {"caught_by_kind"}}
 GUARD = """import socket
 
 _orig = socket.socket.connect
@@ -153,7 +156,11 @@ def compare_measures(base: dict[str, Any], new: dict[str, Any]) -> dict[str, Any
             continue
         if k.endswith(".calls"):
             continue  # 별도 — 보낸 호출·캐시 몫
-        if base.get(k) != new.get(k):
+        nv = new.get(k)
+        added = ALLOWED_MEASURE_ADDED.get(k)
+        if added and isinstance(nv, dict):
+            nv = {a: b for a, b in nv.items() if a not in added or a in (base.get(k) or {})}
+        if base.get(k) != nv:
             diffs[k] = {"base": base.get(k), "new": new.get(k)}
     return {"measure_keys": len(keys), "ignored_by_rule": ign, "differing": diffs}
 

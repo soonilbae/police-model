@@ -219,6 +219,7 @@ PARAM_SLOTS: dict[str, str] = {
     "flow.generate.n": "count",
     "flow.rewrite.after_c2": "count",
     "flow.probe.n": "count",
+    "flow.solve.k": "count",
 }
 _LOOP_SLOT = re.compile(r"^loop\.[a-z_]+\.(on|call_limit)$")
 
@@ -462,7 +463,7 @@ def _convert(kind: str, value: Any, name: str) -> Any:
 def resolve_refs(pack: Pack, params: Any) -> dict[str, Any]:
     """묶음의 `{param: 이름}` 참조를 파라미터 값으로 푼다 — `flow`·`loop` 의 복사본을 돌려줌(묶음은 안 바뀜).
 
-    자리 종류: `flow.generate.n`·`flow.rewrite.after_c2`·`flow.probe.n`(횟수) · `loop.<칸>.on`(켬/끔) · `loop.<칸>.call_limit`(정수|null) · 그 밖 `args` 아래(그대로)."""
+    자리 종류: `flow.generate.n`·`flow.rewrite.after_c2`·`flow.probe.n`·`flow.solve.k`(횟수) · `loop.<칸>.on`(켬/끔) · `loop.<칸>.call_limit`(정수|null) · 그 밖 `args` 아래(그대로)."""
 
     def kind_of(path: str) -> str:
         if path in PARAM_SLOTS:

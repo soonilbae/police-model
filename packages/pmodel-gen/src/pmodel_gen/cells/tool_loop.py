@@ -42,6 +42,8 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
     fn: Callable[[dict[str, Any]], Any]
+    #: 참이면 모델이 자기 글을 스스로 점검하는 도구 — 호출 수가 단위 장부의 `self_check_calls` 로 셈(요청 본문에는 영향 없음)
+    self_check: bool = False
 
     def schema_sha256(self) -> str:
         return sha_hex(
@@ -225,3 +227,71 @@ async def run_agent(
         system_prompt_sha256=system_sha,
         raws=raws,
     )
+
+
+# ───────────────────────────── 반복 구현 자리(엔진 설계 §E3.4) ─────────────────────────────
+
+
+@dataclass
+class LoopSpec:
+    """도구 반복 한 번의 입력 — 반복 구현은 본문을 직접 짓지 않고 이 값으로만 받는다."""
+
+    system: str
+    user: str
+    tools: Sequence[ToolSpec]
+    final_schema: dict[str, Any]
+    final_name: str
+    call_limit: int
+    sampling: Mapping[str, Any]
+    extra_body: Mapping[str, Any]
+
+
+class ToolLoopRunner:
+    """도구 반복 구현의 틀(Protocol 꼴) — `name`·`version` 은 `unit_key.harness` 에 든다. 모델에는 호출 장부(`ledger.call`)로만 닿는다."""
+
+    name: str = ""
+    version: str = ""
+
+    async def run(  # pragma: no cover - 인터페이스
+        self, spec: LoopSpec, ledger: CallLedger, ctx: CallCtx
+    ) -> AgentRun:
+        raise NotImplementedError
+
+
+class OwnLoopRunner(ToolLoopRunner):
+    """기본 구현 `own` — 위 `run_agent`(옛 deepagents 경로와 같은 요청 본문)."""
+
+    name = LOOP_NAME
+    version = LOOP_VERSION
+
+    async def run(self, spec: LoopSpec, ledger: CallLedger, ctx: CallCtx) -> AgentRun:
+        return await run_agent(
+            ledger,
+            ctx,
+            system_prompt=spec.system,
+            user_prompt=spec.user,
+            tools=spec.tools,
+            final_schema=spec.final_schema,
+            final_name=spec.final_name,
+            call_limit=spec.call_limit,
+            sampling=spec.sampling,
+            extra_body=spec.extra_body,
+        )
+
+
+#: 파라미터 `loop_runner` 의 닫힌 목록 — 틀이 들어오는 자리는 `cells/tool_loop_<이름>.py` 한 파일뿐(§E3.4). 목록에 없는 구현을 고른 run 은 시작 전 거부.
+LOOP_RUNNERS: dict[str, Callable[[], ToolLoopRunner]] = {LOOP_NAME: OwnLoopRunner}
+
+
+def loop_runner_of(name: str | None) -> ToolLoopRunner:
+    """파라미터 `loop_runner`(null = 기본 `own`) → 구현. 이 환경에 없는 이름은 `param_invalid`(시작 전 거부)."""
+    from ..errors import GenError  # noqa: PLC0415
+
+    n = name or LOOP_NAME
+    if n not in LOOP_RUNNERS:
+        raise GenError(
+            "param_invalid",
+            f"loop_runner {n!r} 는 이 환경에 없는 구현입니다(있는 것: {sorted(LOOP_RUNNERS)})",
+            "params.valid",
+        )
+    return LOOP_RUNNERS[n]()

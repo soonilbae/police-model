@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/pack.py
-# sha256: def5504c3288ff4d77875e32baa35c62255c1b48347b522606433d501fc56aaa
+# sha256: e7cfaffd264ce514d3c22be778387faae444af586bf0b34e399a470bfb705242
 # SPDX-License-Identifier: Apache-2.0
 """생성기 묶음(pack) 읽기·선언 검사·지문·skill 이어 붙이기·프롬프트 채우기·파라미터 참조 풀기(엔진 설계 §E2.2 `pack`·§E4).
 
@@ -221,6 +221,7 @@ PARAM_SLOTS: dict[str, str] = {
     "flow.generate.n": "count",
     "flow.rewrite.after_c2": "count",
     "flow.probe.n": "count",
+    "flow.solve.k": "count",
 }
 _LOOP_SLOT = re.compile(r"^loop\.[a-z_]+\.(on|call_limit)$")
 
@@ -464,7 +465,7 @@ def _convert(kind: str, value: Any, name: str) -> Any:
 def resolve_refs(pack: Pack, params: Any) -> dict[str, Any]:
     """묶음의 `{param: 이름}` 참조를 파라미터 값으로 푼다 — `flow`·`loop` 의 복사본을 돌려줌(묶음은 안 바뀜).
 
-    자리 종류: `flow.generate.n`·`flow.rewrite.after_c2`·`flow.probe.n`(횟수) · `loop.<칸>.on`(켬/끔) · `loop.<칸>.call_limit`(정수|null) · 그 밖 `args` 아래(그대로)."""
+    자리 종류: `flow.generate.n`·`flow.rewrite.after_c2`·`flow.probe.n`·`flow.solve.k`(횟수) · `loop.<칸>.on`(켬/끔) · `loop.<칸>.call_limit`(정수|null) · 그 밖 `args` 아래(그대로)."""
 
     def kind_of(path: str) -> str:
         if path in PARAM_SLOTS:

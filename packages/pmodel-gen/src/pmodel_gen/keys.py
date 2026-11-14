@@ -42,6 +42,7 @@ COMMON_KEY_SIDE: Mapping[str, str] = {
     "paired_models": "request",
     "paired_model_specs": "request",
     "harness": "request",
+    "loop_runner": "request",  # 도구 반복 구현(이름·판이 unit_key.harness 에 듦 — 본문 짓는 법이 구현마다 다를 수 있음)
     "agent_max_model_calls": "request",  # 마지막 차례 강제가 몇 번째 호출인지 바꿔 요청이 달라짐
     "judge_max_model_calls": "request",
     "judge_max_tokens": "request",

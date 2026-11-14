@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/__init__.py
-# sha256: 2e8bf59b8ed4c21e4d75d7c05d0410b4e2bb00d7ac049c67736e6830fcc630a2
+# sha256: 7b37ae31565aff2d213490f48ff6d2386e50aadff7a3a22c583f53ec6d2e17df
 # SPDX-License-Identifier: Apache-2.0
 """생성 엔진 정본 `pmodel_gen` — 생성 도구(rephrase·qagen …)가 바이트 같은 사본(`_vendor/pmodel_gen`)으로 쓰는 공통 코드.
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
-#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4.
-GENCORE_VERSION = "gc-4"
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5.
+GENCORE_VERSION = "gc-5"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")
