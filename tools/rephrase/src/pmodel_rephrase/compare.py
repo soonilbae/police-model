@@ -23,7 +23,7 @@ from .params import CACHE_IGNORE, RephraseParams
 
 BOOT_N = 2000  # 계약 상수 compare.bootstrap_n
 BOOT_SEED = 20261112
-COMPARE_MEASURES = ["compare.rows", "compare.setup", "compare.diff"]
+COMPARE_MEASURES = ["rephrase.compare.rows", "rephrase.compare.setup", "rephrase.compare.diff"]
 SETUP_KEYS = (
     "inputs",
     "skills",
@@ -567,15 +567,15 @@ def run_compare(
         arms, p.training_licenses, [{"role": i.role, "content_id": i.content_id} for i in ins]
     )
     m: dict[str, Any] = dict.fromkeys(COMPARE_MEASURES)
-    m["compare.rows"] = len(report["rows"])
-    m["compare.setup"] = {
+    m["rephrase.compare.rows"] = len(report["rows"])
+    m["rephrase.compare.setup"] = {
         k: {
             "setup_params_sha256": v["setup_params_sha256"],
             "checker_version": v["checker_version"],
         }
         for k, v in report["setup"].items()
     }
-    m["compare.diff"] = {
+    m["rephrase.compare.diff"] = {
         f"{d['tool']}.{d['metric']}": {"est": d["est"], "lo": d["lo"], "hi": d["hi"]}
         for d in report["diff"]
     }
@@ -688,10 +688,12 @@ def post_report(d: Path, out: Path, p: RephraseParams) -> list[F.Finding]:
             )
         )
     ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
-    if ms.get("compare.rows") != len(got["rows"]):
+    if ms.get("rephrase.compare.rows") != len(got["rows"]):
         f.append(
             F.Finding(
-                "compare.recompute", "postcheck_failed", "measure compare.rows 가 표와 다릅니다"
+                "compare.recompute",
+                "postcheck_failed",
+                "measure rephrase.compare.rows 가 표와 다릅니다",
             )
         )
     return f + F.common_postcheck(d, COMPARE_MEASURES)

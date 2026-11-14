@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,21 @@ _CHECK_NAME = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 COMMON_POSTCHECK_SCOPE = (
     "artifact"  # 모든 도구 공통 postcheck 접두(tool.toml 주석 「공통(모든 도구)」)
 )
+#: 생성 엔진 공통 postcheck 이름의 정본 — 엔진 패키지의 stdlib 전용 파일을 **경로로** 읽는다(엔진 설계 GE29, 엔진을 import 하지 않음 — 독립 오라클)
+GEN_SCOPE_REL = "packages/pmodel-gen/src/pmodel_gen/scope.py"
+_PREFIX = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def load_gen_scope(repo_root: Path) -> frozenset[str]:
+    """생성 공통 postcheck 이름 집합. 파일이 없으면 빈 집합(그러면 `generation_engine = true` 도구가 문제로 걸림)."""
+    p = repo_root / GEN_SCOPE_REL
+    if not p.is_file():
+        return frozenset()
+    spec = importlib.util.spec_from_file_location("_pmodel_gen_scope_oracle", p)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return frozenset(mod.COMMON_POSTCHECK)
 
 
 def _dupes(xs: list[Any]) -> list[Any]:
@@ -137,6 +153,13 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
     cmds = t.get("commands")
     if not (isinstance(cmds, list) and cmds and all(isinstance(c, str) and c for c in cmds)):
         p.append(f"[tool].commands 는 비지 않은 문자열 목록: {cmds!r}")
+    cp = t.get("check_prefixes", [])
+    if not isinstance(cp, list) or not all(isinstance(x, str) and _PREFIX.match(x) for x in cp):
+        p.append(f"[tool].check_prefixes 는 소문자 앞머리 문자열 목록: {cp!r}")
+    elif {*cp} & {COMMON_POSTCHECK_SCOPE, str(t.get("name"))}:
+        p.append("[tool].check_prefixes 에 도구 이름·artifact 를 적지 않는다(선언 없이 허용됨)")
+    if "generation_engine" in t and not isinstance(t["generation_engine"], bool):
+        p.append(f"[tool].generation_engine 은 bool: {t['generation_engine']!r}")
     ci = t.get("cache_ignore", [])
     if not isinstance(ci, list):
         p.append("[tool].cache_ignore 는 목록")
@@ -247,10 +270,20 @@ def validate_tool_toml(doc: dict, tool_dir: Path, registry: Any, repo_root: Path
     return p
 
 
-def postcheck_coverage(doc: dict, registry: Any, tool: str) -> list[str]:
+def postcheck_coverage(
+    doc: dict, registry: Any, tool: str, gen_scope: frozenset[str] | None = None
+) -> list[str]:
     """[[produces]].postcheck ⊇ types.toml 의 checks ∪ requires(is_a 상속 포함), 그리고
-    postcheck 의 각 항목이 (타입 경계 검사 | `<tool>.*` | `artifact.*`) 중 하나 — 오타가 조용히 남지 않게."""
+    postcheck 의 각 항목이 (타입 경계 검사 | `<tool>.*` | `artifact.*` | 그 도구가 선언한 `[tool].check_prefixes` 앞머리 |
+    `[tool].generation_engine = true` 일 때 엔진 공통 범위 정본의 이름) 중 하나 — 오타가 조용히 남지 않게(엔진 설계 GE29)."""
     p: list[str] = []
+    t = doc.get("tool") if isinstance(doc.get("tool"), dict) else {}
+    prefixes = tuple(x for x in (t.get("check_prefixes") or []) if isinstance(x, str))
+    if gen_scope is None:
+        from . import repo  # noqa: PLC0415
+
+        gen_scope = load_gen_scope(repo.find_root())
+    allowed_names = gen_scope if t.get("generation_engine") is True else frozenset()
     for it in doc.get("produces", []):
         ty = it.get("type")
         if not ty or not registry.has(ty):
@@ -266,6 +299,8 @@ def postcheck_coverage(doc: dict, registry: Any, tool: str) -> list[str]:
             if c not in need
             and not c.startswith(f"{tool}.")
             and not c.startswith(f"{COMMON_POSTCHECK_SCOPE}.")
+            and c not in allowed_names
+            and not any(c.startswith(f"{x}.") for x in prefixes)
         ]
         if stray:
             p.append(f"[[produces]] {ty}: 타입 사전에도 도구·공통 범위에도 없는 postcheck {stray}")

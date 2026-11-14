@@ -181,7 +181,7 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 
 - **재시도 1회의 뜻**(D2-0441 ④): 바깥 재시도는 C1 탈락분에 **한 번**(attempt 1)뿐. 거절·빈 양식·길이 잘림(`finish_reason = length`)·꼴 해석 실패·생각 샘도 C1 탈락이라 같은 한 번을 받음(판 1 의 `max_attempts`·「결함은 다음 시드로」 규칙을 이 한 줄로 대체). **생성 칸 안의 자기 점검**(에이전트가 검사기 도구를 부르는 것, §G6.1)은 재시도로 세지 않고 생성 칸의 모델 호출 상한으로만 묶음 — 둘의 관계와 상한 값은 사람 결정 대기 **Q2-162**(하네스 조사 [2]: (가) 루프 안 검사기 없음 (나) 루프 안 점검이 곧 재시도 — 바깥 재시도 없음 (다) 루프 안 점검 + 바깥 1회). 판 2 기본 꼴은 (다)(D2-0441 ④ 글자 그대로 + 조율자 지시 「상한 3」) — Q2-162 이 (가)·(나)를 고르면 설정 둘(`self_check_tool`, 바깥 재시도 유무 상수)만 바뀜.
 - **결함과 정책 폐기를 다른 통으로**(판 1 원칙 유지): `gen_failed`(전송 결함)는 단위 상태로 남기고 run 은 실패하지 않음 — 이어 하기는 `<도구>_retry` 단계(입력 `reuse`)가 그 단위만 다시 보냄. `check_failed` 는 어떤 단계로도 다시 보내지 않음.
-- **run 전체를 멈추는 경우**(단위 상태가 아니라 오류): 401/403 → `endpoint_auth_failed` · 연속 전송 실패 `synth.generation.abort_after_consecutive_failures` 회 → `endpoint_unavailable`(끝 코드 3 — 같은 명령으로 재개, §G4.4).
+- **run 전체를 멈추는 경우**(단위 상태가 아니라 오류): 401/403 → `endpoint_auth_failed` · 연속 전송 실패 `synth.generation.abort_after_consecutive_failures` 회 → `endpoint_unavailable`(끝 코드 **1** — 실행 중 실패. 판 2.1 에서 3 → 1: 계약 시험이 오류의 끝 코드를 {1, 2}(시작 전 검사 2·실행·postcheck 1)만 허용함. 같은 명령으로 재개, §G4.4).
 - **상태 닫힌 목록**(`status`): `generated` · `check_failed` · `gen_failed` · `skipped`. 판 1 의 `refused`·`empty_form` 은 상태가 아니라 C1 이유(`c1.refusal`·`c1.empty_form`)로 내림 — 재시도 규칙이 같아졌기 때문(measure 는 이유별로 그대로 셈).
 - **산출은 둘**(판 1 그대로): 조각 산출(채택분만 — mix 가 읽음) · 단위 장부 `generation_units`(전부 + 모든 모델 호출 기록 §G4.3). 「없는 조각」은 조각 산출에 줄이 없는 것.
 - **손실 장부**: `<도구>.ledger = {in, out: generated, dropped{c1_<첫 이유>, c2, gen_failed, skipped_<이유>}}`, 보존식 `in = out + Σ dropped`. 조각 하나가 실패해도 같은 문서의 다른 조각은 그대로(D2-0438 ②).
@@ -750,7 +750,7 @@ types.toml(§G9·§G15.7 — `source_chunks`·`generation_units`·`audit_sheet`�
 | 최종 선택 때 고려 사항 | 모델 라이선스 · 학습 허용 목록(`base_model.training_licenses`) 안/밖 · 밖이면 「파일럿 측정용 — 대량·mix 로 넘기지 않음(Q2-161 결정 대기)」 · 등록부 `revision_verified` · 끝점 0번 검사(도구 호출·구조 출력 강제·고정 요청 토큰의 실행 간 변화) |
 
 - 두 갈래 차이 열: 주 지표마다 「Qwen − Solar」 차이와 짝 부트스트랩 95% 구간(같은 단위끼리 짝 — 같은 표본이라 가능, 반복 `compare.bootstrap_n` 계약 상수 2,000, 시드 고정). **고르는 일은 사람** — 표는 추천을 내지 않음(설계 원칙: 도구는 판정하지 않고 재료를 냄).
-- measures: `compare.rows`·`compare.setup`·`compare.diff{<지표>: {est, lo, hi}}`. postcheck `compare.recompute`(장부에서 다시 셈 — 자기 인증 금지) · 공통 셋. 타입 추가안:
+- measures: `rephrase.compare.rows`·`rephrase.compare.setup`·`rephrase.compare.diff{<지표>: {est, lo, hi}}`. postcheck `compare.recompute`(장부에서 다시 셈 — 자기 인증 금지) · 공통 셋. 타입 추가안:
 
 ```toml
 [types.gen_compare]

@@ -356,9 +356,11 @@ class QagenParams(BaseModel):
         ge=0,
         json_schema_extra={"doc": "배정·표본·호출 시드의 바탕(config synth.generation.seed)"},
     )
-    engine: Literal["openai_http", "fake"] = Field(
+    engine: Literal["openai_http", "fake", "replay"] = Field(
         default="openai_http",
-        json_schema_extra={"doc": "엔진 — 시험은 fake(env PMODEL_QAGEN_ENGINE=fake 도 같음)"},
+        json_schema_extra={
+            "doc": "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)"
+        },
     )
     limit: int | None = Field(
         default=None,
@@ -371,7 +373,9 @@ class QagenParams(BaseModel):
     num_workers: int = Field(
         default=0,
         ge=0,
-        json_schema_extra={"doc": "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)"},
+        json_schema_extra={
+            "doc": "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)"
+        },
     )
 
     @model_validator(mode="after")
@@ -391,4 +395,6 @@ class QagenParams(BaseModel):
 PARAMS_MODEL = QagenParams
 MODELS: dict[str, type[BaseModel]] = {"generate": QagenParams}
 OUTDATED: dict[str, str] = {}
-CACHE_IGNORE = ("log_level", "num_workers")
+CACHE_IGNORE = (
+    "log_level",
+)  # num_workers 는 빼지 않는다 — 비결정(원격 생성) 도구는 num_workers 를 cache_ignore 할 수 없음(D2-0031, 계약 시험)

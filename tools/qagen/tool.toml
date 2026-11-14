@@ -2,7 +2,7 @@
 # [parameters] 는 pmodel_qagen.params:QagenParams 에서 생성(`python -m pmodel_qagen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 주의: 이 tool.toml 이 가리키는 타입 source_chunks·synthetic_jsonl(채움)·generation_units 는 types.toml 에 있으나 일부가 v1-draft·자리표시다(배선 회차 — docs/design/generation-common.md §G9).
-# 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, deepagents 0.7.32 …) — pmodel.toml [images."pmodel/gen-agent"] python 을 가리켜야 spine 이 이 인터프리터로 띄움.
+# 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, 생성 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic — deepagents·langchain 제거, 엔진 설계 §E9.8) — pmodel.toml [images."pmodel/gen-agent"] python 을 가리켜야 spine 이 이 인터프리터로 띄움.
 
 [tool]
 name = "qagen"
@@ -18,7 +18,9 @@ params_model = "pmodel_qagen.params:QagenParams"
 commands = ["generate"]              # sheet·compare 는 다음 회차 — 미리 넣지 않음(비교표는 rephrase 의 compare 가 두 도구 장부를 읽음)
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "num_workers"]
+cache_ignore = ["log_level"]
+check_prefixes = ["qg"]              # 도구 고유 postcheck 앞머리(계약 시험 postcheck 이름 범위 — 엔진 설계 GE29). 도구 이름 앞머리·artifact 는 선언 없이 허용
+generation_engine = true             # 생성 엔진 공통 postcheck 범위(packages/pmodel-gen scope.py 정본)를 씀 — gen.*·calls.*·compare.recompute·replay.sent_zero
 
 [commands.generate]
 network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
@@ -33,6 +35,8 @@ include = ["tools/qagen/src", "tools/qagen/skills"]   # skill 을 고치면 run_
 image = "pmodel/gen-agent"
 [engines.fake]
 image = "pmodel/gen-agent"
+[engines.replay]
+image = "pmodel/gen-agent"          # 장부 재생(엔진 설계 §E2.5) — reuse 필수, 모델·네트워크 호출 0
 
 [[consumes]]
 type = "source_chunks"
@@ -98,7 +102,7 @@ commands = ["generate"]
 provenance_class = "synthetic"
 parents = [{ role = "chunks", from = "chunks", carries_rights = true }]
 postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve", "units.covers_input", "gen.no_secrets",
-             "calls.single_model", "qagen.ledger_closure", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "calls.single_model", "replay.sent_zero", "qagen.ledger_closure", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.forms_allowed", "inputs.manifest", "inputs.not_sample",
@@ -106,7 +110,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "scope.open_slot", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches",
          "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
          "env.no_tracing", "skills.present", "skills.version_bumped", "generator.license_allowed", "audit.forbidden_in_pilot",
-         "reuse.same_tool", "reuse.same_model", "output.dir_writable", "output.by_key"]
+         "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "output.dir_writable", "output.by_key"]
 
 [parameters]
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
@@ -141,10 +145,10 @@ boundary_terms = { type = "array", items = "string", default = ["이상", "이�
 min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config synth.rephrase.min_chars)" }
 training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
 seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
-engine = { type = "string", enum = ["openai_http", "fake"], default = "openai_http", doc = "엔진 — 시험은 fake(env PMODEL_QAGEN_ENGINE=fake 도 같음)" }
+engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 입력 조각의 앞 N(id 순, 공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
-num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 동시성은 끝점 표의 max_concurrency)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
 
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 문항 자리(조각 층 장부는 chunk_ledger·status). 비율의 분모가 0 이면 rate 는 null.
 [measures]
@@ -213,7 +217,7 @@ postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
 endpoint_not_declared = { class = "config", exit = 2, recovery = "이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints.\"<등록부 이름>\"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령" }
 endpoint_key_missing = { class = "environment", exit = 2, recovery = "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다" }
-endpoint_unavailable = { class = "environment", exit = 3, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
+endpoint_unavailable = { class = "environment", exit = 1, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
 endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
 endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
 endpoint_no_tool_calls = { class = "environment", exit = 2, recovery = "끝점이 도구 호출을 돌려주지 않습니다(서버가 도구 호출 파서 없이 뜸) — 서버 기동 인자를 확인하거나, 대조 꼴로 돌리려면 config.local.yaml `synth.generation.harness: single_call`" }
@@ -224,7 +228,9 @@ generator_license_denied = { class = "rights", exit = 2, recovery = "이 생성 
 purpose_not_open = { class = "config", exit = 2, recovery = "이 용도는 아직 열지 않았습니다(지금 열린 용도는 cpt 뿐 — sft·rl·bench 는 이름만 예약) — config 의 용도 값을 cpt 로 되돌리거나, 용도를 여는 계약 판 올림을 기다립니다" }
 forms_not_open = { class = "config", exit = 2, recovery = "이 원천은 생성 연 자리가 아닙니다(synth.open_slots) — 열려면 사람 결정을 먼저(config.local.yaml 의 open_slots 에 그 자리를 넣는 것은 사람 결정입니다) 또는 qagen.forms 에서 그 갈래를 뺍니다" }
 covered_mismatch = { class = "input", exit = 2, recovery = "derive 학습 산출의 원천·보존 ID 판이 조각과 다릅니다 — `pmodel run derive_train` 을 같은 정제 산출로 다시 돌린 뒤 같은 명령" }
+replay_needs_reuse = { class = "input", exit = 2, recovery = "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령" }
+replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
 
 [smoke]
-max_seconds = 60
+max_seconds = 30
 network = false            # engine = fake
