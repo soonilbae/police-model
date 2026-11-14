@@ -22,13 +22,15 @@ from typing import Any
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
 from . import checks as CK
-from . import factcheck as FC
 from . import factmeasure as FM
 from . import fakeqa as FQ
 from . import gencore as G
+from . import packdata as PK
 from . import qakit as K
 from . import units as U
 from ._vendor import manifest as M
+from ._vendor import pmodel_verify as V
+from ._vendor.pmodel_gen import factcheck as FC
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, QagenParams
@@ -108,8 +110,12 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
     tree = G.gencore_tree()
     if tree:  # 엔진 사본 지문 — 정본 판 이름(gencore)만으로는 같은 판의 다른 바이트를 못 가름(엔진 설계 §E7.3)
         out["gencore_tree"] = tree
-    pk = ["httpx"] if engine == "openai_http" else []
-    for name in pk:
+    pk = PK.pack()
+    out["pack"] = (
+        f"{pk.id}@{pk.version}"  # 묶음 id@판 — 묶음 파일 자체는 소스 지문(source_digest)이 덮음
+    )
+    out["verify"] = V.VERIFY_VERSION  # 검증기 사본 판(왕복 일치 규칙 qa-roundtrip-1)
+    for name in ["httpx"] if engine == "openai_http" else []:
         try:
             out[name] = md.version(name)
         except md.PackageNotFoundError:
@@ -290,8 +296,7 @@ def _units_json(
             {"judge_model": {**env.judge_identity(), "endpoint": judge_facts}} if env.paired else {}
         ),
         "harness": {
-            "kind": p.harness,
-            "version": U.harness_version(p.harness),
+            **env.harness_identity(),
             "agent_max_model_calls": p.agent_max_model_calls,
             "judge_max_model_calls": p.judge_max_model_calls,
             **({"judge_max_tokens": p.judge_max_tokens} if p.judge_max_tokens is not None else {}),
@@ -315,9 +320,14 @@ def _units_json(
             {"id": U.PROMPT_JUDGE_ID, "sha256": G.sha_hex(U.prompt_template(U.PROMPT_JUDGE_ID))},
         ],
         "sampling": p.sampling[p.model.name].model_dump() if p.sampling else None,
-        "checker_version": G.sha_hex(
-            "|".join([FC.checks_digest(), K.QAKIT_VERSION, *U.C1_IDS, str(K.DEDUP_JACCARD)])
-        )[:12],
+        "checker_version": U.checker_version_of(env),
+        "pack": {**PK.pack().identity(), "check_digest": PK.pack().check_digest},
+        "plugins": {
+            "request": env.resolved().request_descriptors(),
+            "check": env.resolved().check_descriptors(),
+        },
+        "verifiers": env.resolved().verifier_descriptors(),
+        "gencore": env.gencore_identity(),
         "cleanup_rule": G.CLEAN_RULE,
         "numnorm": FC.NUMNORM,
         "inputs": inputs,
@@ -415,7 +425,7 @@ def _run_generate(
         "engine": eng,
         "engine_versions": versions,
         "contract_version": CONTRACT_VERSION,
-        "source_digest": M.tree_digest([F.SRC_DIR, U.SKILLS_DIR], F.ROOT),
+        "source_digest": M.tree_digest([F.SRC_DIR, U.PACK_DIR], F.ROOT),
         "seed": p.seed,
     }
 
@@ -601,7 +611,7 @@ def _run_generate(
             continue
         su = unit_by_id[o.unit_id]
         flags = ["covered_overlap"] if su.slot.covered_overlap else []
-        rec = U.spec_of(env).record_builder(
+        rec = env.plugin("record")(
             env,
             su,
             o,
@@ -699,6 +709,8 @@ def _run_generate(
         )
     )
     m["qagen.judge_model"] = _judge_model_measure(env, p)
+    m["qagen.pack"] = {**PK.pack().identity(), "check_digest": PK.pack().check_digest}
+    m["qagen.pack"] = {**PK.pack().identity(), "check_digest": PK.pack().check_digest}
     m["qagen.slot_status"] = m["qagen.status"]
     # 묶음 단계(근접 중복)가 C2 통과 뒤에 탈락시킨 것은 C2 탈락이 아님 — C2 통과율·이유 분포를 장부(c2.outcome)에서 다시
     at_c2 = [o for o in outcomes if o.c2 is not None]
@@ -923,7 +935,7 @@ def _run_generate(
     specs = [
         {
             "role": "items",
-            "type": U.spec_of(env).output_type,
+            "type": PK.pack().decl["output"]["type"],
             "name": name_p,
             "body": body_p,
             "parents": parents_p,

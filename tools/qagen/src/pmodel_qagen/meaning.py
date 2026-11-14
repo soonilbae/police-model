@@ -65,6 +65,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "qagen.chunk_tokens": "각 자리 첫 생성 호출의 prompt_tokens 분포 {p50, p90, max, basis} — 틀(시스템 프롬프트) 토큰을 빼지 않은 값(조각 상한 다시 정하기의 상한선)",
         "qagen.cleanup": "정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}",
         "qagen.models_used": "호출 기록에 나온 모델 수(같은 모델이 판정하면 1, 교차 판정(paired_models)이면 판정 모델이 더해져 2)",
+        "qagen.pack": "쓴 생성기 묶음 {id, version, request_digest(요청 쪽 지문), check_digest(검사 쪽 지문)} — 묶음 판 이름과 지문(엔진 설계 §E7.3)",
         "qagen.judge_model": "2차 판정(왕복·망침 표본 칸 포함)을 맡은 모델 {paired = 교차 판정 여부, name = 판정 모델 등록부 이름, served_model = 판정 끝점의 서빙 모델 id} — 같은 모델이 판정하면 paired = false 이고 생성 모델과 같음",
         "qagen.endpoint": "끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off(추론을 따로 칸에 내는 모델이면 null = 끌 수 없음·해당 없음), reasoning_channel?, fixed_prompt_tokens}",
         "qagen.checks": "검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)",

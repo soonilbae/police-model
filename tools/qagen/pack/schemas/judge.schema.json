@@ -1,0 +1,86 @@
+{
+  "type": "object",
+  "properties": {
+    "checklist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "enum": [
+              "key_named",
+              "general_knowledge",
+              "answer_correct",
+              "answer_whole",
+              "grounded",
+              "natural_form",
+              "conditions_kept",
+              "application_judgment"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ambiguous": {
+      "type": "boolean"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "not_answerable",
+          "condition_changed",
+          "context_dependent",
+          "answer_leak",
+          "wrong_answer",
+          "unnatural_korean",
+          "other"
+        ]
+      }
+    },
+    "quotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "quote"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "checklist",
+    "ambiguous",
+    "verdict",
+    "reasons",
+    "quotes"
+  ],
+  "additionalProperties": false
+}

@@ -7,5 +7,5 @@ spine(pmodel-core)을 import 하지 않는다(설계 §2.3 규칙 1) — manifes
 
 TOOL = "qagen"
 TOOL_VERSION = "0.1.0"
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 __version__ = TOOL_VERSION

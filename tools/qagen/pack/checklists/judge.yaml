@@ -1,0 +1,20 @@
+# CPT 문답 판정 점검표 — V4(D2-0464 기준 V3 일곱 항목 + 판 3.2 application_judgment). 이유 코드는 multiple_answers 를 뺀 V3 목록(D2-0464 ①). 항목 이름·순서·이유 코드는 schemas/judge.schema.json 의 enum 과 같아야 한다(시험이 대조).
+id: qj-checklist
+version: 4
+reasons:
+  - not_answerable
+  - condition_changed
+  - context_dependent
+  - answer_leak
+  - wrong_answer
+  - unnatural_korean
+  - other
+items:
+  - {id: key_named, ask: "질문(진술)이 어떤 지식을 묻는지 이름으로 밝혔고 옆 글에 기대지 않음(법령 이름·개념·기관 이름이 있음)", fail_if_false: true}
+  - {id: general_knowledge, ask: "다시 쓰이는 일반 지식을 묻는다(규칙·정의·요건·절차·기한·예외·주체·기관) — 개별 사건·문서의 기록이 아님", fail_if_false: true}
+  - {id: answer_correct, ask: "코드 정답이 원문에 비추어 맞고, 질문이 묻는 것과 정답의 종류·역할이 맞음(참거짓이면 라벨이 맞음)", fail_if_false: true}
+  - {id: answer_whole, ask: "정답이 조각난 구절이 아니라 온전한 값·구절임", fail_if_false: true}
+  - {id: grounded, ask: "질문(진술)이 원문에서 도출됨 — 정답과 질문의 조건마다 원문에서 근거 문장을 찾을 수 있음", fail_if_false: true}
+  - {id: natural_form, ask: "질문·진술이 자연스러운 한국어이고 형식이 깨지지 않음", fail_if_false: true}
+  - {id: conditions_kept, ask: "질문·진술 속 조건·수치·기간·경계어·의무/허용/금지·부정·단서가 원문과 같음", fail_if_false: true}
+  - {id: application_judgment, ask: "응용 문항에 적용 판단이 있는가(상황의 값이 규칙의 기준을 충족하는지 판단하게 하나, 상황 문장을 빼도 성립하는 규칙 회상이 아닌가). 응용이 아닌 문항은 해당 없음(ok=true)", fail_if_false: true}

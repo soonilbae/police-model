@@ -1,0 +1,10 @@
+{
+  "name": "answer_span",
+  "description": "코드가 원문에서 정한 정답 구절과 그 구절이 든 원문 문장(좌표 포함)을 돌려줍니다. 참거짓 꼴은 정답 라벨도.",
+  "parameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

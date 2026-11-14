@@ -19,12 +19,14 @@ import zstandard
 from pydantic import ValidationError
 
 from . import _frame as F
-from . import factcheck as FC
 from . import gencore as G
+from . import packdata as PK
 from . import qakit as K
 from . import reccheck as RC
 from . import units as U
 from ._vendor import manifest as M
+from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import pack as EP
 from .meaning import MEASURES_MEANING
 from .params import (
     OPEN_SLOT_OF,
@@ -50,6 +52,10 @@ CALL_KEYS = {
     "cached",
 }
 UNITS_HEAD = {
+    "pack",
+    "plugins",
+    "verifiers",
+    "gencore",
     "tool",
     "contract_version",
     "scope",
@@ -72,6 +78,8 @@ UNITS_HEAD = {
     "counts",
 }
 GEN_KEYS_REQUIRED = {
+    "pack",
+    "gencore",
     "purpose",
     "unit_id",
     "slot_id",
@@ -193,10 +201,23 @@ def validate(raw: dict[str, Any], command: str) -> tuple[QagenParams | None, lis
                 f"사람이 정할 값이 비어 있습니다({', '.join(undecided)} — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령",
             )
         )
-    try:
-        G.check_purpose(p.purpose)
-    except G.GenError as e:
-        f.append(F.Finding(e.item, e.error, e.message))
+    if p.purpose not in EP.PURPOSES:  # 용도 어휘(cpt|sft|rl|bench) 밖
+        f.append(
+            F.Finding(
+                "params.schema",
+                "param_invalid",
+                f"모르는 용도 {p.purpose!r} — 닫힌 어휘: {', '.join(EP.PURPOSES)}",
+            )
+        )
+    elif p.purpose != PK.pack().purpose:
+        # 어휘 안이어도 이 도구 묶음이 하는 용도만 허용 — 엔진에 「열림」 상수가 없고 도구 계약이 정함(엔진 설계 §E4.2 〔GE11〕)
+        f.append(
+            F.Finding(
+                "params.implemented",
+                "param_value_not_implemented",
+                f"purpose = {p.purpose!r} 는 이 도구 묶음({PK.pack().id})의 용도({PK.pack().purpose})가 아닙니다",
+            )
+        )
     if p.scope != "pilot":
         f.append(
             F.Finding(
@@ -407,6 +428,44 @@ def covered_findings(
     return f
 
 
+def pack_findings(out: Path) -> list[F.Finding]:
+    """묶음 선언 검사(엔진 설계 §E4.2): `pack.valid`(읽힘·꼴·파일·파라미터 참조) · `pack.output_matches`(산출 타입 = tool.toml produces) · `plugins.registered`(켠 플러그인·검증기 이름이 등록표에 있음) ·
+    `pack.version_bumped`(직전 산출과 요청 쪽 묶음 지문이 다른데 묶음 version 이 같으면 거부)."""
+    f: list[F.Finding] = []
+    try:
+        pk = PK.pack()
+    except G.GenError as e:
+        return [F.Finding("pack.valid", e.error, e.message)]
+    if (
+        pk.decl["output"].get("type") != "synthetic_jsonl"
+        or pk.decl["output"].get("role") != "items"
+    ):
+        f.append(
+            F.Finding(
+                "pack.output_matches",
+                "pack_invalid",
+                f"묶음 output {pk.decl['output']} 이 tool.toml produces(synthetic_jsonl·items)와 다릅니다",
+            )
+        )
+    try:
+        from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
+
+        REGISTRY.resolve(pk)
+    except G.GenError as e:
+        f.append(F.Finding("plugins.registered", e.error, e.message))
+    prev = None
+    for mp in sorted(Path(out).glob(f"{U.TOOL}/*/*/units.json")):
+        prev = mp
+    if prev is not None:
+        try:
+            old = F.read_json(prev).get("pack")
+        except (OSError, ValueError):
+            old = None
+        for item, msg in EP.pack_findings(pk, old):
+            f.append(F.Finding(item, "pack_version_not_bumped", msg))
+    return f
+
+
 def replay_findings(p: QagenParams, out: Path) -> list[F.Finding]:
     """장부 재생 엔진(엔진 설계 §E2.5) — `replay.reuse_present`: reuse(기준 장부)가 있고 그 units.json 에 끝점 사실이 있어야 한다.
     재생은 끝점을 읽지 않으므로 endpoint.* 호출 없는 검사는 건너뛴다(endpoint_findings 가 openai_http 만 봄)."""
@@ -557,6 +616,7 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
             )
     # env.no_tracing — LangSmith 를 쓰지 않으므로(deepagents·langchain 제거) 언제나 통과. 항목 이름만 남김(계약 판 2 에서 지움 — 엔진 설계 §E9.5)
     f += skills_findings(out)
+    f += pack_findings(out)
     f += replay_findings(p, out)
     f += endpoint_findings(p)
     why = F.output_writable_problem(out)
@@ -974,8 +1034,15 @@ def post_units(
                 )
             )
             break
-        if jm and (c["cell"] != "probe" or c["unit_id"] is not None):
-            judged = c["cell"] in ("judge", "roundtrip", "probe")
+        if jm:
+            # 단위 없는 probe 줄(끝점 0번 검사)은 칸 이름이 아니라 **그 호출이 간 끝점의 역할**로 센다(엔진 설계 §E3.6·GE40) — 예전엔 이 줄을 통째로 면제했다.
+            # 판정 끝점으로 간 줄은 판정 역할, 그 밖은 생성 역할이고, 그 역할의 끝점 모델과 같은지 같은 검사를 받는다.
+            unitless = c["cell"] == "probe" and c["unit_id"] is None
+            judged = (
+                (rm == jm["served_model"])
+                if unitless
+                else c["cell"] in ("judge", "roundtrip", "probe")
+            )
             if rm != (jm["served_model"] if judged else served):
                 f.append(
                     _f(

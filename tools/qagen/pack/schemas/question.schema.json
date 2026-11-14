@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "question": {
+      "type": "string",
+      "description": "한국어 질문 한 문장(정답·보기·해설·서두 없이, 비어 있으면 안 됨). 정답 구절은 쓰지 말고 그 자리를 의문사(누구·무엇·어떤·언제·몇)로 묻는다. 응용 꼴은 짧은 상황 + 기준 충족 여부 질문."
+    }
+  },
+  "required": [
+    "question"
+  ],
+  "additionalProperties": false
+}

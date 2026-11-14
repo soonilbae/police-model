@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 import qagen_testlib as T
-from pmodel_qagen import factcheck as FC
 from pmodel_qagen import gencore as G
 from pmodel_qagen import params as P
 from pmodel_qagen import qakit as K
 from pmodel_qagen import toolspec
 from pmodel_qagen import units as U
+from pmodel_qagen._vendor.pmodel_gen import factcheck as FC
 from pydantic import ValidationError
 
 REPO = Path(__file__).resolve().parents[3]
@@ -62,14 +62,26 @@ def plans_for(p, *rows, held=(), covered=None):
 
 
 def test_shared_modules_identical():
-    """gencore·factcheck 는 rephrase 정본의 바이트 같은 사본, _frame·_vendor 는 chunk·derive 와 같음(생성 공통 §G1 ③)."""
-    for name in ("gencore.py", "factcheck.py", "_frame.py"):
+    """**파일 사본**(언제나 원본·짝 사본과 같음): `_frame.py`·`_vendor/manifest.py`·`_vendor/keyindex.py` 는 rephrase·chunk·derive 와 바이트 같음(생성 공통 §G1 ③).
+    `gencore.py`·`factcheck.py` 는 이 시험에서 뺐다 — 공용 사실 검사는 엔진 정본(`packages/pmodel-gen`) 한 곳으로 옮겼고, 엔진은 **판 고정 패키지 사본**(`_vendor/pmodel_gen`)이라
+    「언제나 같음」이 아니라 「자기 판의 `RELEASES.json` 행과 같음」을 아래 `test_vendored_engine_copy_matches_its_release` 가 지킨다(엔진 설계 §E7.1 〔GE9〕)."""
+    for name in ("_frame.py",):
         assert (QA / name).read_bytes() == (RP / name).read_bytes(), name
     for name in ("manifest.py", "keyindex.py", "__init__.py"):
         assert (QA / "_vendor" / name).read_bytes() == (RP / "_vendor" / name).read_bytes(), name
     for tool in ("chunk", "derive"):
         other = REPO / "tools" / tool / "src" / f"pmodel_{tool}" / "_frame.py"
         assert (QA / "_frame.py").read_bytes() == other.read_bytes(), tool
+
+
+def test_vendored_engine_copy_matches_its_release():
+    """판 고정 패키지 사본 — `_vendor/pmodel_gen`·`_vendor/pmodel_verify` 의 (판, tree_digest) 가 정본 `RELEASES.json` 의 그 판 행과 같다."""
+    import json
+
+    for pkg, rel in (("pmodel_gen", "pmodel-gen"), ("pmodel_verify", "pmodel-verify")):
+        meta = json.loads((QA / "_vendor" / pkg / "VENDORED.json").read_text(encoding="utf-8"))
+        rows = json.loads((REPO / "packages" / rel / "RELEASES.json").read_text(encoding="utf-8"))
+        assert rows.get(meta["version"]) == meta["tree_digest"], pkg
 
 
 def test_shared_copy_negative_control(tmp_path):
@@ -557,16 +569,15 @@ def test_prompts_have_expected_placeholders():
     assert "{question}" in U.prompt_template(U.PROMPT_RT_ID)
 
 
-def test_purpose_registry_only_cpt_open_and_reserved_names_error():
-    assert G.purpose_spec("cpt").output_type == "synthetic_jsonl"
-    sp = G.purpose_spec("cpt")
-    assert sp.exact_answer is True and sp.dialogue is False
-    for name in ("sft", "rl", "bench"):
-        with pytest.raises(G.GenError) as ei:
-            G.check_purpose(name)
-        assert ei.value.error == "purpose_not_open"
-    with pytest.raises(G.GenError):
-        G.check_purpose("nope")
+def test_purpose_vocabulary_and_pack_purpose():
+    """용도는 엔진 어휘(cpt|sft|rl|bench)일 뿐 「열림」 상수가 없다 — 어느 용도를 하는지는 묶음(pack.yaml)과 도구 계약이 정한다(엔진 설계 §E4.2 〔GE11〕)."""
+    from pmodel_qagen import packdata as PK
+    from pmodel_qagen._vendor.pmodel_gen import pack as EP
+    from pmodel_qagen._vendor.pmodel_gen import registry as ER
+
+    assert EP.PURPOSES == ("cpt", "sft", "rl", "bench")
+    assert PK.pack().purpose == "cpt" and PK.pack().decl["output"]["type"] == "synthetic_jsonl"
+    assert not hasattr(ER, "PURPOSES_OPEN") and not hasattr(G, "purpose_spec")
 
 
 def test_validate_precheck_params_forms_not_open_and_undecided():
@@ -595,7 +606,7 @@ def test_validate_precheck_params_forms_not_open_and_undecided():
         "domain_doc_qa 가 안 열렸는데 매뉴얼 꼴이 있음"
     )
     p, f = CK.validate({**base, "purpose": "bench"}, "generate")
-    assert any(x.error == "purpose_not_open" for x in f)
+    assert any(x.error == "param_value_not_implemented" for x in f)
     p, f = CK.validate({**base, "scope": "all"}, "generate")
     assert any(x.error == "param_value_not_implemented" for x in f)
     assert raw
@@ -652,7 +663,7 @@ def test_language_purity_flags_new_hanja_and_kana_but_not_source_hanja():
 def test_foreign_script_helper_and_judge_reason_in_qagen():
     assert FC.foreign_script("신고한다.", "신고한다.") is None
     assert FC.foreign_script("신고한다.", "申告한다.") is not None
-    assert "unnatural_korean" in G.QJ_REASONS_V1 and "unnatural_korean" in G.RJ_REASONS_V1
+    assert "unnatural_korean" in T.QJ_REASONS_V1 and "unnatural_korean" in T.RJ_REASONS_V1
     assert "unnatural_korean" in U.JUDGE_SCHEMA["properties"]["reasons"]["items"]["enum"]
     body = G.load_skill(U.SKILLS_DIR, "qj-base").body
     assert "unnatural_korean" in body and "어체 혼용" in body

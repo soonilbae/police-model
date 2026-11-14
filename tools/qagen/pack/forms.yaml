@@ -1,0 +1,10 @@
+# 문답 꼴 목록 — 엔진 설계 §E4.3. 꼴 id 는 지금 qagen 꼴 이름 그대로. 꼴 → 출력 스키마·최종 답 도구·skill 축 값·판정 점검 항목(요청 쪽만 — 레코드 매핑은 record.yaml).
+# 질문을 쓰게 하는 꼴은 QuestionOut(question), 참거짓은 진술 StatementOut(statement)을 쓴다. 판정 점검 항목은 모든 꼴이 같은 표(checklists/judge.yaml)를 쓰고 application_judgment 는 응용 꼴에만 뜻이 있다(그 밖은 해당 없음 ok=true).
+forms:
+  - {id: span_question, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: span_question, form_dash: span-question}}
+  - {id: truefalse, schema: schemas/statement.schema.json, final_tool: StatementOut, axes: {form: truefalse, form_dash: truefalse}}
+  - {id: mcq4, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: mcq4, form_dash: mcq4}}
+  - {id: value_question, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: value_question, form_dash: value-question}}
+  - {id: list_question, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: list_question, form_dash: list-question}}
+  - {id: reverse_question, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: reverse_question, form_dash: reverse-question}}
+  - {id: application, schema: schemas/question.schema.json, final_tool: QuestionOut, axes: {form: application, form_dash: application}}
