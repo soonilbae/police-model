@@ -71,3 +71,5 @@
 - [feedback_design_sync_after_impl.md](feedback_design_sync_after_impl.md) — 구현 뒤 설계 판 올림: 요청 목록보다 넓게(설계 이름 붙인 시험·항목 실재 grep, 숨은 기본값), 근거는 회차 메모·replay_diff 상수
 - [feedback_replay_equivalence_claims.md](feedback_replay_equivalence_claims.md) — 재생 동등성 주장 전: 장부 밖 /v1/models, fake 서빙 이름, 기준 장부 이유 id 실측, engine_versions=derivation_key 입력
 - [feedback_experiment_arms_and_dev_bundle.md](feedback_experiment_arms_and_dev_bundle.md) — 실험 갈래는 묶음 선언·기존 플러그인 모듈 밖에(요청 지문), 지난 감사 결함 정의·원본 대조법
+- [feedback_sealed_lineage_tool_extension.md](feedback_sealed_lineage_tool_extension.md) — 봉인 계보 도구 넓히기: 재실행으로 같음 증명 불가(resolved_config 가 content), 새 도구가 기본; open.md append 는 곧바로 커밋
+- [feedback_recipe_ref_trim_status_probe.md](feedback_recipe_ref_trim_status_probe.md) — 낡은 갈래 참조 정리: 흐름 ends 가 단계를 물어 통째 주석 불가, 임시 편집→status 단계별 state 대조→원복으로 판단
