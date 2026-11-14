@@ -66,7 +66,7 @@
 | `blocklist` | blocklist(v0.1 = `blocklist-v01`) | 예 | 제어 | 학습 차단의 정본 — id 층·파생 층(`norm-1` 열쇠) |
 | `near_index` | overlap_index(`near-index-v01`) | 예 | 제어 | 봉인 문항의 근접 색인 — 봉인 묶음을 열지 않고 근접 중복을 거름(pbench.md §20.18 ④ 와 같은 길) |
 | `blocklist_gen` | blocklist(`blocklist-gen-v01`) | 아니오 | 제어 | 생성 갈래 봉인 뒤에 더함(지금 산출 없음) |
-| `statute` | clean_text_jsonl(법령 `law-clean`) | 아니오(법령 문답·민사 판결 문답 원천만) | train, carries(Q2-168 (가)면 근거 조 글이 레코드에 실리므로 권리를 나름 — 법령 원천 권리는 공개라 최솟값은 바뀌지 않을 것으로 보지만 그 판정은 spine 의 권리 전파가 함) | 법령 문답의 근거 조 찾기·같은 법령 다른 조(오답 보기)·민사 판결 문답의 「인용 조문이 실제 법령에 있나」(config `qa.civil_prec_qa`) |
+| `statute` | clean_text_jsonl(법령 `law-clean`) | 아니오(법령 문답·민사 판결 문답 원천만) | train, carries(Q2-171 (가)면 근거 조 글이 레코드에 실리므로 권리를 나름 — 법령 원천 권리는 공개라 최솟값은 바뀌지 않을 것으로 보지만 그 판정은 spine 의 권리 전파가 함) | 법령 문답의 근거 조 찾기·같은 법령 다른 조(오답 보기)·민사 판결 문답의 「인용 조문이 실제 법령에 있나」(config `qa.civil_prec_qa`) |
 | `verifiers` | verifier(이 도구 `verifiers` 명령의 산출) | 예 | 제어 | 강화학습 과제의 `verifier_ref`·sha 가 이 묶음 안에 있어야 함 |
 
 `verifiers` 명령은 입력이 없다(정본 패키지의 도구 안 사본에서 만듦).
@@ -142,7 +142,7 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 | # | 과제(task_name) | 원천·하위 | 판정자(원천 필드) | SFT 꼴 | RL 꼴·검증기 | 보류(세는 이름) | 입력 ㉠ | 보존 ㉠ | 산출 상한 |
 |---|---|---|---|---|---|---|---|---|---|
 | T1 | `aihub_115_criminal_issue` · `aihub_115_issue` | 115 `issue_qa` — 원천 분류 `class_name` 이 형사A·형사B 면 앞 이름(config `sft.mix.police_share_targets` 와 같은 이름) | `answer.polarity`(원천 「긍정/부정」 대응) · 근거 발췌 `evidence[summ_pass]` · 참조조문 `metadata.src.reference_rules` | 질문(+지문 `doc_ref`) → 「판단: 긍정/부정 · 근거: <발췌> · 참조조문: <목록>」 | **복합** `issue-1`: 극성이 틀리면 0, 맞으면 참조조문 집합 F1(갈래 set_f1) — 극성만이면 우연 50% 라 단독 금지 | 극성 unknown(`polarity_unknown`) · 참조조문 해석 실패는 RL 만 보류(`reference_unparsed`) | 63,998(형사 11,821) · 극성 긍정 38,076 / 부정 24,162 / 없음 1,760 · 참조조문 있음 63,074 | 2,233 기록(115 전체) | SFT ≈ 6.0만 · RL ≈ 6.0만 이하 |
-| T2 | `criminal_statute_qa` · `admin_statute_qa` | 형사법·행정법 `law_qa` | 근거 법령 `src.title` + 조 `src.smClass` | 질문(+근거 조 글 — **Q2-168**) → 사람 답 | `statute_article`: 같은 질문 → 「법령 이름 + 조」 정확 일치 `exact-1`(norm article) | 조 문법 밖(`article_unparsed`) · 법령 원문에서 그 조를 못 찾음(`article_unlocated` — 경계 검사를 못 하므로 SFT·RL 모두) · 질문에 정답 조가 듦(`answer_in_prompt`, RL 만) | 39,285 / 35,833 | 법령 조 단위 5,585(item) — 그 조를 근거로 한 문답과 보존 조의 오답 보기로 쓰인 조의 문답을 뺌 | 7.5만 이하 |
+| T2 | `criminal_statute_qa` · `admin_statute_qa` | 형사법·행정법 `law_qa` | 근거 법령 `src.title` + 조 `src.smClass` | 질문(+근거 조 글 — **Q2-171**) → 사람 답 | `statute_article`: 같은 질문 → 「법령 이름 + 조」 정확 일치 `exact-1`(norm article) | 조 문법 밖(`article_unparsed`) · 법령 원문에서 그 조를 못 찾음(`article_unlocated` — 경계 검사를 못 하므로 SFT·RL 모두) · 질문에 정답 조가 듦(`answer_in_prompt`, RL 만) | 39,285 / 35,833 | 법령 조 단위 5,585(item) — 그 조를 근거로 한 문답과 보존 조의 오답 보기로 쓰인 조의 문답을 뺌 | 7.5만 이하 |
 | T2′ | (같은 이름, 꼴 mcq) | 위와 같음 | 정답 조 + **같은 법령의 다른 적격 조 3개를 코드가 고름**(v1 교훈 L4, derive §3.1 의 sha256 순서 규칙 그대로) | 4지 보기 → 「<문자>. <조>」 | 넣지 않음(우연 25%) | 같은 법령 적격 조 4 개 미만(`too_few_articles`) | — | — | 표본이 셈 |
 | T3 | `mrc_span` · `mrc_boolean` · `mrc_choice` · `mrc_unanswerable` | 016 행정문서 MRC · 151 기계독해 · 017 뉴스 MRC(일반 몫 — config `sft.mix.news_mrc_share`) | `answer.spans`·`answer.label`·`answer.choice_index`·`answer.unanswerable` | 지문(embedded) + 질문 → 답(답 없음은 고정 문구 하나) | span → `mrc-1`(정규화 정확 일치, 갈래 exact_match) · 「답 없음」은 같은 지문의 답 있는 과제와 같은 run 에 있을 때만(항상 「답 없음」 답하기 보상 노리기 방지 — §6.3) · boolean·choice 는 RL 넣지 않음, 단 choice 의 정답 글이 지문 스팬이면 보기를 빼 span 과제로 | 스팬 위치 재계산 실패 등 원천 표시(`triage.exclude_reason`) | 016: 370,646 · 151: 358,606 · 017: 359,934 | 016 만 1,202 | 약 108만(혼합 상한 `domain_reading_max` 는 mix 가 집행) |
 | T4 | `disposition_labels` | 019 판결문(`kind label`) | **주문 문구** `src.disposalcontent`(원천 코드 `disposalform` 은 정답으로 쓰지 않음 — D2-0085 ⑥·D2-0117 ⑧) → 닫힌 라벨 표(§5.4) | 판결문(주문 구간을 뺀 글) → 라벨 목록 | `set-f1-1`(label) | 주문 문장 하나라도 표에 안 맞음(`disposal_unmapped`) · 문서에서 주문 구간을 못 찾음(`disposal_unlocated`) · `doc_ref` 미해결(`doc_ref_unresolved`) | 9,000(doc_ref 미해결 240) | 752 | 표본이 셈 |
@@ -169,7 +169,7 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 
 ### 5.2 지문 붙이기(`context.mode`)
 
-`embedded`(MRC·민사 — 기록 안 지문), `doc`(판결·결정·해석례 문답 — `doc_ref` 문서 전체, 정제 표시의 학습 뷰 구간을 뺀 글), `article`(법령 문답 — 근거 조 하나의 글, Q2-168 (가)일 때), `none`. 긴 문서의 길이 상한은 config `sft.mix.long_response_max_tokens`(Q2-088 대기)와 별개로, 이 도구는 글자 수만 기록(`context.chars`) — 자르지 않음(자르면 정답 근거가 잘릴 수 있어 그 판단은 mix·sft).
+`embedded`(MRC·민사 — 기록 안 지문), `doc`(판결·결정·해석례 문답 — `doc_ref` 문서 전체, 정제 표시의 학습 뷰 구간을 뺀 글), `article`(법령 문답 — 근거 조 하나의 글, Q2-171 (가)일 때), `none`. 긴 문서의 길이 상한은 config `sft.mix.long_response_max_tokens`(Q2-088 대기)와 별개로, 이 도구는 글자 수만 기록(`context.chars`) — 자르지 않음(자르면 정답 근거가 잘릴 수 있어 그 판단은 mix·sft).
 
 ### 5.3 경찰 몫 표지
 
@@ -308,7 +308,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.share
 |---|---|---|
 | 입력 역할 열 개(§3) | `{ref, content_id, path}` | spine |
 | `tasks` | 과제 이름 목록 — 원천에 맞지 않는 과제면 `param_invalid` | config `trainset.tasks.<원천>`(배선 값) |
-| `law_qa_context` | `article` \| `none` \| `both` | config(Q2-168) |
+| `law_qa_context` | `article` \| `none` \| `both` | config(Q2-171) |
 | `polarity_balance` | `natural` \| `downsample` \| `upsample` | config(Q2-169) |
 | `interp_polarity_gate` | `{reviewed_sheet_sha256, max_error_rate}` \| null — null 이면 T12 는 전부 보류로 셈 | config(Q2-170) |
 | `qa_quality` | config `qa.quality` 를 통째로 | config(기존 값) |
@@ -385,7 +385,7 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 #     aihub_mrc151: [mrc_span, mrc_boolean, mrc_choice]
 #     aihub_news_mrc: [mrc_span, mrc_boolean, mrc_unanswerable]
 #     aihub_civil: [civil_judgment_qa]
-#   law_qa_context: article      # Q2-168 — 추천 article(근거 조 글을 붙임). 대안 none | both
+#   law_qa_context: article      # Q2-171 — 추천 article(근거 조 글을 붙임). 대안 none | both
 #   polarity_balance: natural    # Q2-169 — 추천 natural(원천 비율 그대로). 대안 downsample | upsample
 #   interp_polarity_gate: null   # Q2-170 — 사람 검수 통과 기록(시트 sha256·틀림 비율 상한). null 이면 해석례 극성 과제는 전부 보류
 ```
@@ -398,7 +398,7 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 
 | 번호 | 물음 | 추천 | 이유 한 줄 |
 |---|---|---|---|
-| Q2-168 | 법령 문답 지시학습에 근거 조 글을 붙일까 | (가) 붙임 | 모르는 사실을 지문 없이 외워 답하게 가르치면 지어내기가 늚 — 외우기는 강화학습의 조문 과제가 맡음 |
+| Q2-171 | 법령 문답 지시학습에 근거 조 글을 붙일까 | (가) 붙임 | 모르는 사실을 지문 없이 외워 답하게 가르치면 지어내기가 늚 — 외우기는 강화학습의 조문 과제가 맡음 |
 | Q2-169 | 긍정/부정 과제의 두 답 비율 | (가) 원천 비율 그대로 + 기록 | 61:39 로 차이가 작고 줄이면 사람 저작 1.4만 건을 버림 |
 | Q2-170 | 해석례 극성 규칙의 사람 검수 | 100 문항·2인·틀림 5% 이하, 못 넘으면 한 번 고치고 그래도면 보류 | 과제가 작아 사람 시간 약 2인 × 1시간으로 막음 |
 
@@ -419,7 +419,7 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 | LawBench(2023, 중국법) | 조문 암송·조문 예측·죄명 예측 등 | T9(조문 번호)·T10(조문 빈칸)·T5(죄명)·T8(참조조문)과 같은 과제 갈래 — 우리는 정답을 원천 필드에서만 가져오고 집합 과제는 F1 |
 | LBOX OPEN(2022, 한국 판례) | 사건명·법령 분류, 형사·민사 결과 예측, 판례 요약 | T4(주문 라벨)·T5·T6(판시→요지)와 가까움. 차이: 우리는 주문 라벨을 원천 코드가 아니라 주문 문구에서 다시 지음(D2-0085 ⑥) |
 | SQuAD 2.0(2018) | 답 없는 질문을 섞은 기계독해 | T3 「답 없음」 — 우리는 RL 에서 「늘 답 없음」 노리기를 막는 비율 제한(§6.3) |
-| Gekhman 외(2024) | 모르는 새 지식으로 지시학습하면 지어내기가 늘어난다는 결과 | Q2-168 의 추천 근거(근거 조 글을 붙임) |
+| Gekhman 외(2024) | 모르는 새 지식으로 지시학습하면 지어내기가 늘어난다는 결과 | Q2-171 의 추천 근거(근거 조 글을 붙임) |
 
 ---
 
@@ -457,7 +457,7 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 
 | 회차 | 담당 | 범위 | 끝나는 조건 |
 |---|---|---|---|
-| 0(이 회차) | contract-designer | 이 문서·Q2-168~170 | 감사(contract-auditor) — 위임 없음 규칙(D2-0347)이라 보고에 추천 |
+| 0(이 회차) | contract-designer | 이 문서·Q2-169~171 | 감사(contract-auditor) — 위임 없음 규칙(D2-0347)이라 보고에 추천 |
 | 1 | contract-designer → tool-builder · test-engineer | types.toml 세 타입 반영 · tool.toml 초안 · `pmodel-verify` vf-2(검증기 여섯·답 줄 추출·조 정규화·숫자 정규화·별칭표·사전 검증 셋) · `verifiers` 명령 | 계약 시험 · pmodel-verify 시험 · TS-05·TS-11 |
 | 2 | tool-builder · test-engineer | `build` 골격 · 입력 해석 · 경계 B1~B7 · 문서 과제 T6·T7·T8(판례)·T9·T10 | TS-01~03·TS-06·TS-08·TS-12(합성 fixture) |
 | 3 | tool-builder · test-engineer | QA 과제 T1·T2·T3·T11·T13(QA 품질 기준 읽기 포함) | TS-04·TS-09·TS-13 |
