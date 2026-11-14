@@ -1,8 +1,10 @@
-# 생성 엔진과 생성기 묶음 — 공통은 코드(엔진), 생성기별 역할은 묶음(skill 자료 + 도구) · 설계 정본 판 2
+# 생성 엔진과 생성기 묶음 — 공통은 코드(엔진), 생성기별 역할은 묶음(skill 자료 + 도구) · 설계 정본 판 2.1
 
 > **상태(2026-11-14)**: 설계 정본 **판 2** 문안 — 판 1(커밋 `df7a2fc`)에 정합 감사 [`docs/reviews/2026-11-14_generation-engine-audit.md`](../reviews/2026-11-14_generation-engine-audit.md)(지적 GE1~GE27)를 반영했다. 코드·`tool.toml`·config·레시피·types.toml 은 **바꾸지 않음** — 이 문서의 표·시그니처·선언 꼴을 이행 회차(§E9)가 옮긴다. config 에 둘 값은 **키 제안**만 적는다(§E10 Q-E12 — config 를 고치는 것은 조율자 몫).
 >
 > **판 2 표시**: 판 1 에서 바뀐 곳은 문장 끝에 〔GE번호〕로 적는다(재감사용). 무엇을 어디서 고쳤는지의 목록은 §E13, 미룬 권고는 §E13.3.
+>
+> **판 2.1(2026-11-14, 단계 1 회차 첫 일)**: 재감사 [`docs/reviews/2026-11-14_generation-engine-reaudit.md`](../reviews/2026-11-14_generation-engine-reaudit.md)(GE28~GE49) 가운데 **GE28·29·30·31·36·37·39** 의 문안을 고쳤다(§E13.4). 나머지(GE32~35·38·40~49)는 그 지적이 가리킨 단계 전에 고친다.
 >
 > **근거 결정**: **D2-0470**(자체 경량 · 공통 엔진 + 생성기 묶음 · 도구 두 갈래 · 검증기 정본 한 곳 · 출력 스키마 = JSON Schema 파일 · 대상 다섯) · **D2-0471**(판 1 후속 — ① LLM 도구·판정 반복은 이행 동안 유지 ② 판정 비교 조건·비열등 폭 ③ 구현 전 감사 ④ 기준 장부 ⑤ 새 표본 감사는 판정 비교 뒤) 〔GE14〕 · D2-0468(멈출 기준·표본 분리·판정 방식 고르기) · D2-0469(규칙 정리) · D2-0441 ④(바깥 흐름 코드 고정) · D2-0442 ①③(한 생성 갈래 안 모델 섞지 않음 · 자기 판정 위험 보완) · D2-0453 ②(교차 판정 — D2-0442 의 판정 칸 대체) · D2-0456(다르게쓰기 생성 Qwen 하나) · D2-0443(엔진·장부·열쇠 둘·`reuse`) · D2-0464(CPT 문답 기준) · D2-0466·0467(다양성·문체) · D2-0021(실행 시점에 에이전트 없음) · **D2-0282 ⑤·D2-0285 ①**(설정은 공통 config.yaml + 단계별 설정 파일, 같은 키는 한 파일에만 — 옛 D2-0049 를 대체) 〔GE22〕.
 > **조사(다시 조사하지 않고 인용)**: 「조사 P」 = [`docs/research/2026-11-14_pydantic-ai-generation-architecture.md`](../research/2026-11-14_pydantic-ai-generation-architecture.md)(§2 실험·§3 구조·§3.10 카드·§3.11 지도·§4.2 단계) · 「조사 F」 = [`docs/research/2026-11-14_generation-framework-architecture.md`](../research/2026-11-14_generation-framework-architecture.md)(실측 §1·사람이 정할 것 [2]~[4]).
@@ -258,6 +260,7 @@ def key_side_of(field: str) -> Literal["request", "check", "run"]       # 표지
 def main(tool: ToolContext, argv: Sequence[str]) -> int                 # generate·compare·sheet 명령 틀(spine protocol 1 은 tool.frame 이 함)
 COMMON_PRECHECK: Mapping[str, Callable[..., list[Finding]]]             # 항목 id → 판정 함수(endpoint.*·network.endpoint_only·reuse.*·skills.*·pack.*·replay.*…)
 COMMON_POSTCHECK: Mapping[str, Callable[..., list[Finding]]]            # gen.fields·gen.single_model·calls.*·units.*·gen.no_secrets…
+                                                                        # **이름 목록의 정본 = `pmodel_gen/scope.py`(stdlib 만)** — 계약 시험이 이 파일을 경로로 읽어 postcheck 이름 범위를 정함 〔GE29〕
 ```
 
 ### E2.4 엔진이 갖지 않는 것
@@ -276,12 +279,16 @@ COMMON_POSTCHECK: Mapping[str, Callable[..., list[Finding]]]            # gen.fi
 |---|---|
 | 이름·자리 | 파라미터 `engine` 닫힌 목록에 `replay`(지금 `openai_http`·`fake` ㉠). `tool.toml [engines.replay] image = "pmodel/gen-agent"`. 구현은 `transport.ReplayTransport`(사본에 실림 — 실행 기능) |
 | 입력 | **`reuse`(기준 장부, 지금 소비 역할 이름 그대로 ㉠) 필수** — 없으면 precheck `replay.reuse_present` → `replay_needs_reuse` |
-| 끝점 사실 | 기준 장부 `units.json` 의 `endpoint`(생성 역할)·`judge_model.endpoint`(판정 역할) ㉠ 를 그대로 돌려줌 — `/v1/models`·`/version` 요청 없음. 서빙 이름·최대 길이도 그 값이라 `call_key` 가 기준과 같음. 기준에 그 칸이 없으면 `replay_needs_reuse`(기준 장부 꼴이 옛 판) |
+| 끝점 사실 | 기준 장부 `units.json` 의 `endpoint`(생성 역할)·`judge_model.endpoint`(판정 역할) ㉠ 를 그대로 돌려줌 — `/v1/models`·`/version` 요청 없음. 서빙 이름(`model.served_model`·`judge_model.served_model`)·최대 길이도 그 값이라 `call_key` 가 기준과 같고, `models_sha256` 도 기준 값을 그대로 적음. **env 의 끝점 표(`PMODEL_ENDPOINT`·`PMODEL_PAIRED_ENDPOINT`)는 읽지 않는다**(env 가 있어도 무시 — 재생이 실제 끝점 값에 끌리지 않게). 기준에 그 칸이 없으면 `replay_needs_reuse`(기준 장부 꼴이 옛 판) 〔GE30〕 |
+| 건너뛰는 precheck | 호출 없는 끝점 검사 넷 `endpoint.declared`·`endpoint.key_present`·`endpoint.reachable`·`endpoint.model_matches`(교차 판정의 `endpoint.paired_*` 포함) — 엔진이 `openai_http` 가 아니면 그 검사는 해당 없음이고, 서빙 이름 대조는 기준 장부 값으로 이미 같다. 호출형 0번 검사(`endpoint.think_off`·`tool_calls`·`json_schema`·`fixed_prompt_tokens`)는 건너뛰지 **않고** 기준 장부의 `probe` 기록에서 나온다 〔GE30〕 |
+| 네트워크 선언(spine) | 도구 `tool.toml [commands.generate] network = true` 는 **명령 단위**라 재생 run 에도 끝점 키 env 가 넘어간다. 재생 엔진이 그 env 를 읽지 않으므로 안전하지만, 엔진 단위로 network 를 끄는 선언은 spine 보강 몫이다(권고 — 이 문서가 바꾸지 않음). 연결 0 은 확인 스크립트가 하위 프로세스에 소켓 연결을 막아 시험한다 〔GE30〕 |
+| 엔진 고르기 | 파라미터 `engine` 으로만 — **env(`PMODEL_REPHRASE_ENGINE`·`PMODEL_QAGEN_ENGINE`)로 엔진을 덮어쓰는 길을 없앤다**(재생 run 의 resolved_config·실제 엔진이 갈라질 수 없게). 시험은 파라미터 `engine = fake` 로 고른다 〔GE37〕 |
+| 산출 처리 | **재생 산출은 승인하지 않는다.** 한 번 대조한 뒤 은퇴(별도 출력 루트에서 돌리거나, 정식 출력 루트에서는 별도 산출 이름 — `recipe.yaml` 의 `@gate_passed` 가 승인 대기 후보로 세지 않게). 기준은 **한 run 이 내는 두 산출 모두**다: 단위 장부(`…-units`)와 짝 산출(다르게쓰기 `documents`·문답 `records`) — 지금 기준: 다르게쓰기 `rephrase-pilot-units…/e948c598febc` + `rephrase-pilot…/e73261bd7a58`, 문답 `qagen-pilot-units…/3ca83ba5252c` + `qagen-pilot…/a8d7992581b5`(재감사 확인 ㉠) 〔GE39〕 |
 | 끝점 0번 검사 호출 | 지금처럼 장부를 지나므로(칸 `probe`, `unit_id` null ㉠) `reuse` 에서 나옴 — 기준 장부 호출 기록에 그 줄이 있어야 함(구현 회차가 기준 장부에서 셈) |
 | 전송 | `send` 는 **언제나** `replay_miss` 로 run 을 멈춤(끝 코드 = 도구 실패, 단위 상태 `gen_failed` 로 내리지 않음). 메시지에 `call_key`·칸·단위 id·차례 — 첫 차이를 바로 가리킴. 캐시가 맞으면 `send` 까지 오지 않음 |
 | 기록 | 레코드 `gen.engine = {name: replay, version}` · `units.json` 에 `replayed_from: <기준 장부 content_id>` · measure `calls.sent = 0`(postcheck `replay.sent_zero` 실패 항목) |
 | 네트워크 | 연결 0(GN-07 이 끝점 밖 연결 0 을 보는 것과 같은 시험으로 「연결 0」) |
-| 실행 길 | spine 명령으로만(사람 지시 — 실행은 pmodel 명령으로만). 기준 장부의 resolved_config 를 다시 쓰고 `engine = replay`·`reuse = 기준 장부` 만 바꾼 run — 명령 꼴(`pmodel tool <도구> generate -c …` 에 무엇을 덧붙이나)은 구현 회차가 spine.md `pmodel tool` 규칙에서 고름. 우회 스크립트를 새로 두지 않음 |
+| 실행 길 | 정식 길은 spine 명령(사람 지시 — 데이터 산출의 실행은 pmodel 명령으로만): 기준 장부의 resolved_config 를 다시 쓰고 `engine = replay`·`reuse = 기준 장부` 만 바꾼 run — 명령 꼴(`pmodel tool <도구> generate -c …` 에 무엇을 덧붙이나)은 spine.md `pmodel tool` 규칙에서 고른다(조율자 몫). **단계 1 의 동등성 확인(개발 시점 검증)은 도구 CLI 를 직접 부르는 확인 스크립트 `testing/replay_diff`** 가 한다 — 별도 샌드박스 출력 루트에만 쓰고 기준 장부는 읽기만 한다(재생 산출은 위 「산출 처리」대로 은퇴) 〔GE30〕 |
 
 ## E3. 칸(cell)
 
@@ -667,7 +674,7 @@ class LlmTool: name: str; fn: Callable[[Mapping[str, Any], UnitCtx], Mapping[str
 - 사본 자리: `tools/<도구>/src/pmodel_<도구>/_vendor/pmodel_gen/`(정본 `src/pmodel_gen/` 의 `.py` 가운데 `devtools.py`·`testing/` 을 뺀 전부 〔GE17〕) · `_vendor/pmodel_verify/`(쓰는 도구만).
 - 사본 꼴: 지금 `_vendor/manifest.py` 와 같은 **머리 두 줄 + 원본 바이트**(`# vendored from: packages/pmodel-gen/src/pmodel_gen/<상대 경로>` · `# sha256: <원본 sha256>`). 그리고 사본 폴더에 `VENDORED.json = {origin, version, files: {상대 경로: 원본 sha256}, tree_digest}` 한 개(동기화 명령이 씀 — 빠진 파일·남는 파일을 잡으려고).
 - **판별 바이트 기록** `packages/pmodel-gen/RELEASES.json = {"gc-3": "<tree_digest>", "gc-4": …}` — **덧붙이기만**(지난 행을 고치거나 지우지 않음). `devtools vendor release` 가 정본 판을 올릴 때 한 행을 더한다. `pmodel-verify` 도 같은 파일을 가진다 〔GE8〕.
-- **동일성 시험**(`packages/pmodel-testing` — 지금 `pmodel_testing.vendor` 를 패키지 사본까지 넓힘. 지금 `find_vendored` 는 `_vendor/` 의 이름 지정 파일 둘만 찾으므로 ㉠ 표준 라이브러리 전용 시험 `test_vendored_manifest_is_stdlib_only` 에 엔진 사본이 걸리지 않음 — 그대로 둠):
+- **동일성 시험**(`packages/pmodel-testing/tests/test_contract_gen_vendor.py` + 독립 검사기 `pmodel_testing/gen_vendor.py` — **단계 1 에 함께 들어간다**(①②③ 과 두 도구 사본 동일, 음성 대조 포함) 〔GE31〕. 지금 `pmodel_testing.vendor` 를 패키지 사본까지 넓힘. 지금 `find_vendored` 는 `_vendor/` 의 이름 지정 파일 둘만 찾으므로 ㉠ 표준 라이브러리 전용 시험 `test_vendored_manifest_is_stdlib_only` 에 엔진 사본이 걸리지 않음 — 그대로 둠):
   1. 무결성(실패): 사본 파일마다 몸 sha256 = 머리 sha256, 파일 집합 = `VENDORED.json.files`, 사본 안에 손댄 파일·더한 파일 없음, `VENDORED.json.tree_digest` = 사본 몸들로 다시 센 값.
   2. **정본 = 기록**(실패): 정본의 지금 tree_digest = `RELEASES[GENCORE_VERSION]`. 그래서 정본을 고치고 판을 안 올리면(또는 행을 안 더하면) 실패 — **정본 수정 = 판 올림 + 행 추가**가 강제된다 〔GE8〕.
   3. **사본 = 그 판의 기록**(실패): 사본 `VENDORED.json` 의 `(version, tree_digest)` 가 `RELEASES` 의 그 판 행과 같음. 뒤처진 사본도 대조 기준이 있고, 같은 `gc-N` 에 다른 바이트가 있을 수 없다 〔GE8〕. (판 1 의 「사본 판 = 정본 판일 때만 바이트 대조」는 뒤처진 사본을 대조하지 못했다.)
@@ -742,7 +749,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | 축 | 자리 · 지금 값 ㉠ | 무엇이 바뀌면 올리나 | 들어가는 곳 |
 |---|---|---|---|
 | 도구 판 `TOOL_VERSION` | 도구 `__init__.py` · 두 도구 `"0.1.0"` | 배포 꾸러미 판(지금 거의 고정) | derivation_key `tool_version` |
-| 계약 판 `CONTRACT_VERSION` | 도구 `__init__.py`·`tool.toml` · 두 도구 `1` | 입출력 타입·precheck/postcheck 항목·오류 이름·열쇠 식·`[source].include` 가 바뀔 때 | run_key·derivation_key·`units.json` |
+| 계약 판 `CONTRACT_VERSION` | 도구 `__init__.py`·`tool.toml` · 두 도구 `1` | 입출력 타입·precheck/postcheck 항목·오류 이름·열쇠 식·`[source].include` 를 **바꾸거나 지울 때**(**추가만이면 판을 올리지 않는다** — 옛 run 의 동작·열쇠가 그대로이고 새 선택지만 느는 경우: 새 `engine` 값 `replay`·새 오류 이름·새 precheck/postcheck 항목) 〔GE36〕 | run_key·derivation_key·`units.json` |
 | 묶음 판 `pack.version` | `pack.yaml` · (지금 코드 상수 없음 — 장부·문서가 부르는 「생성 판」 이름 2.13·3.4 ㉡) | 요청 쪽 묶음 파일 | `unit_key.pack`·레코드 `gen.pack` |
 | 엔진 판 `GENCORE_VERSION` | `pmodel_gen/__init__.py` · 지금 `gencore.py` `"gc-2"` | 사본 대상 정본 파일 하나라도 | `RELEASES.json`·`unit_key.gencore`·`checker_version`·`engine_versions` |
 | 검증기 판 `VERIFY_VERSION` · 검증기 `<이름>-<판>` | `pmodel_verify` | 정본 파일 / 그 검증기 동작 | `checker_version`·레코드 `verifier_ref` |
@@ -835,7 +842,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | 단계 | 할 일 | 원격 호출 | 확인 방법(통과 기준) |
 |---|---|---|---|
 | 0 | 기준 장부 — **끝남**(D2-0471 ④, §E9.1) | — | — |
-| 1 | **엔진 뽑기(동작 보존)**: `packages/pmodel-gen` 정본 — `gencore.py` 의 모듈을 §E2.2 로 나누고 LangChain·deepagents 어댑터를 `own` 반복으로 바꿈. 실행 엔진 `replay` 추가(§E2.5). 두 도구에 기계 사본, 도구의 `gencore.py` 는 **호환 껍데기**(사본의 이름을 다시 내보냄 — 시험 import 그대로, 두 도구 껍데기는 같은 바이트). 생성 환경 새 잠금(§E9.8) | **0** | ① 기준 장부를 `reuse` 로 넣은 **`replay` 엔진** `generate`(도구마다 한 run)가 `calls.sent = 0`·연결 0 — `replay_miss` 가 하나라도 나면 실패 〔GE2〕 ② 산출·단위 장부·호출 기록 바이트가 기준과 같음 — §E9.5 의 미리 적은 차이만 허용(대조 스크립트 `testing/replay_diff` 가 칸별로 셈) ③ 사슬 대조 시험(§E3.5)을 `packages/pmodel-gen/tests` 로 옮겨 기준 장부 전 사슬 100% ④ 도구 시험 기준선 대비 새 실패 0(§E9.6) ⑤ GN-07(끝점 밖 연결 0) |
+| 1 | **먼저 계약 시험 실패를 고친다**(GE28 — 단계 0 전에 있던 `test_contract_tools` 6건: rephrase·qagen `num_workers` cache_ignore 제거·`endpoint_unavailable` 끝 코드 3→1(generation-common §G3 문구 포함)·rephrase `gen_audit` consumes 정리(타입 등록은 개발 묶음 저장 회차 — GE41)·`compare.*` measure 이름에 도구 앞머리·postcheck 이름 범위(GE29)·smoke 예산 합 630s>600s(GE46) — 그리고 같은 기준선에서 잰 **다른 계약 시험 2건**: `test_fx2_…source_range_is_its_own_tree_only`(소스 범위 = 자기 트리 안, `skills` 포함 허용)·`test_sc00_manifest_and_keyindex_sources_untouched`(frozen 골든에 chunk·qagen·rephrase 사본 6줄 추가 — 값은 원본과 같음) ㉠). **그 뒤 엔진 뽑기(동작 보존)**: `packages/pmodel-gen` 정본 — `gencore.py` 의 모듈을 §E2.2 로 나누고 LangChain·deepagents 어댑터를 `own` 반복으로 바꿈. 실행 엔진 `replay` 추가(§E2.5). 두 도구에 기계 사본, 도구의 `gencore.py` 는 **호환 껍데기**(사본의 이름을 다시 내보냄 — 시험 import 그대로, 두 도구 껍데기는 같은 바이트). 생성 환경 새 잠금(§E9.8) | **0** | ① 기준 장부를 `reuse` 로 넣은 **`replay` 엔진** `generate`(도구마다 한 run)가 `calls.sent = 0`·연결 0 — `replay_miss` 가 하나라도 나면 실패 〔GE2〕 ② 산출·단위 장부·호출 기록 바이트가 기준과 같음 — §E9.5 의 미리 적은 차이만 허용(대조 스크립트 `testing/replay_diff` 가 칸별로 셈) ③ 사슬 대조 시험(§E3.5)을 `packages/pmodel-gen/tests` 로 옮겨 기준 장부 전 사슬 100% ④ 도구 시험 기준선 대비 새 실패 0(§E9.6) — **기준선 대조는 시험 함수 이름이 아니라 실패 메시지 단위**(같은 함수가 다른 이유로 실패하면 새 실패 — GE28) ⑤ GN-07(끝점 밖 연결 0) ⑥ **`packages/pmodel-testing` 실패 0**(계약 시험 전체 — GE28) ⑦ 사본 시험 §E7.1 ①②③·두 도구 사본 동일(`test_contract_gen_vendor`) 〔GE31〕 ⑧ 짝 산출(단위 장부 + `documents`/`records`) 둘 다 기준과 같고 재생 산출은 승인하지 않음(§E2.5 〔GE39〕) |
 | 2 | **묶음·플러그인 정리**: `pack/` 만들기(skill·프롬프트 자리 옮김, 점검표·이유 코드를 `checklists/` 로, 스키마·LLM 도구 정의를 기준 장부 요청에서 뽑아 파일로) · 두 `units.py` 를 엔진 `flow`·`cells` + 도구 `plugins.py` 로 가름 · `cli/checks/params` 공통부 → `gencli` · `factcheck.py` → Q-E5 자리 · 왕복 일치 → `pmodel-verify` · `unit_key` 판 2 식·`checker_version` 식·`[source].include`·derivation_key 인자(§E7.3) · 파라미터 열쇠 쪽 표지 · 사본 갈래 문서·시험(§E7.1 〔GE9〕) · 계약 판 2(§E9.7). **검사 등록 이름은 지금 검사 id 그대로**(`rp.*`·`qg.*`·`c1.*`) 〔GE1〕 | **0** | 단계 1 과 같은 ①~⑤ + ⑥ 묶음 선언 검사·사본 동일성 시험·열쇠 쪽 시험 통과 ⑦ 요청 본문 바이트가 기준 장부와 같음(호출 열쇠 같음 = 스키마·도구 정의·점검표 글을 바이트 그대로 옮겼다는 증거) ⑧ 단위 상태·탈락 이유 이름·measure 키가 기준과 같음 |
 | 3 | **판정·생성 칸 꼴 비교**(D2-0470 순서 「판정 방식 비교」, D2-0468 ④·D2-0471 ①②): 판정 단일 호출 + 인용 재대조 대 지금 반복(두 도구) · 다르게쓰기는 판정 방식 셋(지금·문장 맞대기·두 모델 동시 — D2-0468 ④) · 생성 단일 호출 + 고쳐 쓰기 대 지금 | 비교 갈래의 판정 호출만(생성 글은 고정) | 아래 「단계 3 측정」. 채택 = D2-0471 ② 기준을 config 값으로 대조(키 제안 Q-E12) 〔GE3〕 |
 | 4 | 새 표본 두 감사자 감사 한 번(D2-0468 ①② 기준, ③ 단계) | 감사 | D2-0468 ① 멈출 기준(config 값 — Q-E12) |
@@ -935,9 +942,9 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 
 | 무엇 | 단계 1 | 단계 2 |
 |---|---|---|
-| `contract_version` | 1 그대로(동작 보존) | **2**(precheck 항목·`[source].include`·열쇠 식 변경). 승인 대기·실행 중 run 이 없을 때만 올림(run_key 에 듦) |
+| `contract_version` | 1 그대로(동작 보존 — 단계 1 은 **추가만**: `replay` 엔진·오류 이름 둘·precheck `replay.reuse_present`·postcheck `replay.sent_zero`. 지우거나 바꾸는 것(`env.no_tracing` 은 이름을 남겨 언제나 통과)은 없다) 〔GE36〕 | **2**(precheck 항목·`[source].include`·열쇠 식을 **바꾸거나 지움**). 승인 대기·실행 중 run 이 없을 때만 올림(run_key 에 듦) |
 | `image` | `pmodel/gen-agent` **이름 유지**, 잠금은 §E9.8 | 같음 |
-| `[engines]` | `[engines.replay]` 더함 · 파라미터 `engine` 닫힌 목록에 `replay`(새 선택지라 옛 run 동작 불변 — 계약 판 1 유지가 추천, 판 규칙 확인은 구현 회차) 〔GE2〕 | 같음 |
+| `[engines]` | `[engines.replay]` 더함 · 파라미터 `engine` 닫힌 목록에 `replay`(새 선택지라 옛 run 동작 불변 — 추가만이라 계약 판 1 유지, §E7.5 〔GE36〕) · **env 로 엔진을 덮어쓰는 길을 없앰**(§E2.5 〔GE37〕) 〔GE2〕 | 같음 |
 | `[source].include` | 그대로 | `["tools/<도구>/src", "tools/<도구>/pack"]` |
 | `[parameters]` | `harness` 의 `agent` 값은 이름을 두고 뜻만 「LLM 도구 반복 칸(`own`)」으로 — 설명 문구만 바뀜(생성물 재생성) | `loop_runner`(닫힌 목록, 기본 `own`) 더함 · 칸마다 열쇠 쪽 표지(`[parameters]` 생성물의 설명에 함께) |
 | 명령 `generate` | 그대로 | 그대로(틀은 `gencli`) |
@@ -946,7 +953,7 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | measure 이름 | **그대로**(`<도구>.status`·`.c1_pass_first`·`.calls`·`.tokens_by_cell`·`.judge_probe`…) — 엔진은 앞머리를 도구 이름으로 받음 | 같음 + `<도구>.pack`(묶음 id·판·지문) |
 | 오류 이름·회복 문구 | 그대로 + `replay_needs_reuse`·`replay_miss`. 공통 오류의 회복 문구 정본 = 엔진 `errors.ERRORS`, `tool.toml [errors]` 와 같은지 시험이 대조 | `pack_invalid`·`pack_version_not_bumped`·`plugin_unknown`·`role_model_not_allowed` 더함, `purpose_not_open` 지움 |
 | precheck 항목 | 그대로(`env.no_tracing` 은 언제나 통과) + `replay.reuse_present` | `pack.valid`·`pack.version_bumped`·`pack.output_matches`·`plugins.registered` 더함, `env.no_tracing` 지움 |
-| postcheck 항목 | 그대로 + `replay.sent_zero` | 같음(`calls.paired_routing` 은 이름 그대로 역할 표 대조로 — §E3.6) |
+| postcheck 항목 | 그대로 + `replay.sent_zero`. **이름 범위**(계약 시험 `postcheck_coverage`): 타입 경계 검사 ∪ 도구 이름 앞머리 ∪ `artifact.*` ∪ `[tool] check_prefixes`(도구 고유 앞머리 — rephrase `rp`·qagen `qg`·pbench `suite`) ∪ `[tool] generation_engine = true` 인 도구에 한해 엔진 공통 범위 정본 `pmodel_gen/scope.py` 의 이름. 검사 id 자체는 바꾸지 않는다(GE1) 〔GE29〕 | 같음(`calls.paired_routing` 은 이름 그대로 역할 표 대조로 — §E3.6) |
 | 산출 타입 | 그대로 | 레코드 `gen.pack`·`gen.gencore` 더함 — types.toml record 문자열 변경 **제안**(§E11 ①) |
 
 ### E9.8 생성 환경 잠금 〔GE15〕
@@ -1102,3 +1109,15 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | GE25 | `docs/overview/status.md` 갱신(이 설계 판 2·감사 반영 상태) | 조율자(지금) |
 | GE25 | 도구 `pyproject.toml` 의 deepagents 주석 정리(rephrase 13행 ㉠ 등) | 이행 단계 1 구현 회차(코드 쪽 파일) |
 | GE9 일부 | architecture.md §2.3 규칙 10 문구, rephrase.md RP-10·qagen.md QG-10, qagen `test_shared_modules_identical` | 이행 단계 2 회차(이 판은 목록과 spine.md 예고만) |
+
+### E13.4 판 2.1 — 재감사 GE28~GE49 가운데 이 회차(단계 1 첫 일)에 반영한 것
+
+| GE | 반영 | 절 |
+|---|---|---|
+| GE28 | 단계 1 첫 줄에 계약 시험 고침, 기준선 대조 = 실패 메시지 단위, `packages/pmodel-testing` 실패 0 이 통과 조건. **실제 기준선은 8건**(재감사가 센 6건 + fx2·sc00 골든 2건 ㉠) | §E9.2 |
+| GE29 | postcheck 이름 범위 — 엔진 공통 범위 정본 `scope.py` + 도구 `tool.toml [tool] check_prefixes`·`generation_engine` | §E2.3·§E9.7 |
+| GE30 | replay: 끝점 사실 = units.json(env 무시)·건너뛰는 precheck 목록·spine 네트워크 선언 권고·실행 길 | §E2.5 |
+| GE31 | 단계 1 에 사본 시험(①②③ + 두 도구 동일) | §E7.1·§E9.2 |
+| GE36 | 계약 판 규칙 — 추가만이면 유지, 바꾸거나 지우면 올림 | §E7.5·§E9.7 |
+| GE37 | env 로 엔진 덮어쓰기를 없앰 — 시험은 파라미터 | §E2.5·§E9.7 |
+| GE39 | 짝 산출 기준·재생 산출은 승인하지 않고 대조 뒤 은퇴 | §E2.5·§E9.2 |
