@@ -2716,21 +2716,100 @@ stages:
           items: qagen-pilot
           units: qagen-pilot-units
 
-  gen_pilot_compare:                        # 두 도구 × 두 모델 갈래의 파일럿 비교표(§G15.7)
-    tool: rephrase
-    command: compare
+  gen_pilot_compare:                        # 두 도구의 파일럿 비교표(§G15.7) — 2026-11-15(D2-0478 ①·D2-0479 ③) 모델 한 쌍(생성 Qwen·판정 gpt-oss) 정리로 도구마다 Qwen 갈래 하나.
+    tool: rephrase                          #   옛 Solar 갈래 두 줄(rephrase-pilot-units.solar-open-100b·qagen-pilot-units.solar-open-100b @gate_passed)은 뺌 — 옛 Solar 산출은 output/ 에 비교 기록으로만 남음(Q2-161 닫힘).
+    command: compare                        #   빼기 전후 pmodel status: 이 단계 「막힘」 그대로(막힌 이유만 Solar 승격 판 없음 → Qwen 승격 판 없음), 다른 단계 변화 없음
     runs:
       - id: pilot
         consumes:
           arms:
-            - "art://rephrase/rephrase-pilot-units.solar-open-100b@gate_passed"
             - "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@gate_passed"
-            - "art://qagen/qagen-pilot-units.solar-open-100b@gate_passed"
             - "art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@gate_passed"
         params_from_config:
           training_licenses: base_model.training_licenses
         outputs:
           report: gen-pilot-compare
+
+  # ══ 판정 방식 비교(단계 3) 단계 초안 — 생성 엔진 설계 판 4.1 docs/design/generation-engine.md §E9.10 (마) 회차 1 ⑧(D2-0481) ══
+  # ★ 주석만 — 도구 명령(audit_import·rejudge·judge_compare)이 아직 없음. 실행 단계로 푸는 것은 회차 2 끝(도구 구현·tool.toml 과 함께), 그때
+  #   compute.network_stages 에 rejudge 다섯 단계를 더함(D2-0479 ② 상시 승인 — audit_import·judge_compare 는 network false 라 넣지 않음).
+  # 규칙: 레시피엔 리터럴 파라미터 자리가 없어(pmodel_core/recipe.py RUN_KEYS) 갈래마다 단계 하나를 두고 갈래 값을 config synth.generation.judge_compare.arms.<이름> 에서 읽음.
+  #   기준 장부는 @v<N> 으로 판 고정(GE70 — 파일럿 단계가 다시 돌아 새 판이 생겨도 비교가 흔들리지 않게): 다르게쓰기 v26(e948c598febc) · 문답 v30(3ca83ba5252c).
+  #   limit(파일럿)은 레시피 키가 아니라 `pmodel run <단계> --limit N` 표본 실행 인자 — 표본 산출은 judge_compare 가 받지 않음(judge_compare.no_limit).
+  #   rejudge 는 each_model 로 펼침(GE74 — spine 은 params.model 이 있을 때만 생성·짝(판정) 끝점 env 를 넘김). 산출 이름에 .<모델> 이 붙음.
+  #   순서: 도구마다 감사 가져오기(dev_audit) → 갈래별 판정 다시 하기(current 먼저 — 다른 갈래는 judge_reuse 로 current 의 왕복·캐시를 받음) → 판정 비교.
+  #
+  # rephrase_dev_audit:                     # 원격 0 — 지난 감사 폴더를 개발 묶음 산출로(§E9.10 (가))
+  #   tool: rephrase
+  #   command: audit_import
+  #   runs:
+  #     - id: dev
+  #       consumes:
+  #         origin_units: ["art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@v26"]   # 원본 단위 장부 — 저장 회차가 감사별 원본 단위 장부 판을 모두 더함
+  #         origin_texts:                     # 원본 통과분 산출(글 sha 로 대조) ㉠ _versions.jsonl: audit10 = v21(a604706897ac) · audit12 = v23(5428371705cc) · audit14 = v25(e73261bd7a58)
+  #           - "art://rephrase/rephrase-pilot.qwen3-5-122b-a10b@v21"
+  #           - "art://rephrase/rephrase-pilot.qwen3-5-122b-a10b@v23"
+  #           - "art://rephrase/rephrase-pilot.qwen3-5-122b-a10b@v25"
+  #       params_from_config:
+  #         rounds: synth.generation.dev_bundle.rephrase
+  #         audit_dir: synth.generation.dev_bundle.dir        # Q-E19 결과에 따라 pmodel.toml 로(회차 2)
+  #         audit_pins: synth.generation.dev_bundle.pins
+  #       outputs:
+  #         dev_audit: rephrase-dev-audit
+  # rephrase_rejudge_current:               # 네트워크 단계(개발 묶음 전용 항목만 원격 — 기준 장부 항목은 캐시) — 파일럿 limit 먼저
+  #   tool: rephrase
+  #   command: rejudge
+  #   runs:
+  #     - id: current
+  #       each_model: {list: rephrase.gen_models, use: generator}
+  #       consumes:
+  #         base: "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@v26"   # 판 고정(GE70)
+  #         audits: ["art://rephrase/rephrase-dev-audit@approved"]
+  #         chunks: "art://chunk/pilot-chunks@approved"                          # 기준 장부 입력과 같은 content_id(precheck rejudge.base_same_inputs)
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #         blocklist: "art://pbench/blocklist-study-v0@approved"
+  #       params_from_config:
+  #         judge_arm: synth.generation.judge_compare.arms.current
+  #         paired_models: synth.generation.cross_judge.pairs
+  #         paired_model_specs: synth.generation.cross_judge.specs
+  #       outputs:
+  #         rerun: rephrase-rejudge-current
+  # rephrase_rejudge_single:                # current 와 같은 꼴(each_model·base·audits·chunks·registry·blocklist·paired_*) + 아래만 다름
+  #   ...   consumes judge_reuse: "art://rephrase/rephrase-rejudge-current.qwen3-5-122b-a10b@approved"
+  #         params_from_config judge_arm: synth.generation.judge_compare.arms.single
+  #         outputs rerun: rephrase-rejudge-single
+  # rephrase_rejudge_aligned:               # 같은 꼴 — judge_reuse 위와 같음 · judge_arm: synth.generation.judge_compare.arms.aligned · outputs rerun: rephrase-rejudge-aligned(다르게쓰기만)
+  # rephrase_judge_compare:                 # 원격 0
+  #   tool: rephrase
+  #   command: judge_compare
+  #   runs:
+  #     - id: compare
+  #       consumes:
+  #         judge_arms:
+  #           - "art://rephrase/rephrase-rejudge-current.qwen3-5-122b-a10b@approved"
+  #           - "art://rephrase/rephrase-rejudge-single.qwen3-5-122b-a10b@approved"
+  #           - "art://rephrase/rephrase-rejudge-aligned.qwen3-5-122b-a10b@approved"
+  #         audits: ["art://rephrase/rephrase-dev-audit@approved"]
+  #         base: "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@v26"
+  #       params_from_config:
+  #         acceptance_drop_max_pp: synth.generation.judge_compare.acceptance_drop_max_pp
+  #         defect_rise_max_pp: synth.generation.judge_compare.defect_rise_max_pp
+  #         require_cost_reduction: synth.generation.judge_compare.require_cost_reduction
+  #         quality_cost_cap: synth.generation.judge_compare.quality_cost_cap        # 사람 결정 D2-0483(Q2-168 닫힘)
+  #         defect_decide_on: synth.generation.judge_compare.defect_decide_on
+  #         new_pass_topup_max: synth.generation.judge_compare.new_pass_topup_max
+  #         quality_target: synth.generation.quality_target
+  #       outputs:
+  #         judge_report: rephrase-judge-compare
+  #
+  # qagen_dev_audit:                        # rephrase_dev_audit 와 같은 꼴 — tool qagen · rounds: synth.generation.dev_bundle.qagen · outputs dev_audit: qagen-dev-audit
+  #   ...   origin_units: ["art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@v30"]
+  #         origin_texts: ㉠ audit9 = qagen-pilot v23(eebe3d977fe9) · audit11 = v25(cf024e437a64) · audit13 = v27(e5a655a6dd3b) · audit15 = v29(a8d7992581b5)
+  # qagen_rejudge_current:                  # rephrase_rejudge_current 와 같은 꼴 — tool qagen · each_model {list: qagen.gen_models, use: generator}
+  #   ...   base: "art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@v30" · audits: ["art://qagen/qagen-dev-audit@approved"] · outputs rerun: qagen-rejudge-current
+  # qagen_rejudge_single:                   # judge_reuse: "art://qagen/qagen-rejudge-current.qwen3-5-122b-a10b@approved" · judge_arm: …arms.single · outputs rerun: qagen-rejudge-single
+  #                                         #   (문답엔 aligned 단계 없음 — precheck rejudge.arm_allowed 가 막음)
+  # qagen_judge_compare:                    # rephrase_judge_compare 와 같은 꼴 — judge_arms 둘(current·single) · base @v30 · outputs judge_report: qagen-judge-compare
 
   compare_mix:
     tool: mix

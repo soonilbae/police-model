@@ -47,6 +47,8 @@
 #   영향: mix 계약 판 4 → 5, cpt 계약 판 1 → 2(precheck `edges.bos_prefix`). 칸이 없는 옛 산출물은 빈 접두로 읽어 그 칸의 검사를 통과(접두가 빈 토크나이저의 옛 산출물은 무효 아님 — 접두가 비지 않은 토크나이저의 옛 산출물은 입력 토크나이저의 접두와 달라 `binidx.bos_prefixed` 에서 걸림).
 # - 2026-11-12(D2-0441~0443 — docs/design/generation-common.md §G9): 새 타입 source_chunks(chunk 가 냄)·generation_units·audit_sheet·gen_compare(다르게쓰기·문답 생성 도구가 냄), 자리표시이던 synthetic_text_jsonl·synthetic_jsonl 을 v1-draft 로 채움.
 #   record 글의 `<판정 칸>` 은 §G9.2·§G9.4 가 적은 판정 값 키(spine 어휘 시험이 그 낱말을 막아 이 파일엔 자리표시로 적음). #   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 두 자리표시는 생산자가 없던 타입. 기존 타입의 checks·requires 는 하나도 안 바뀜.
+# - 2026-11-15(D2-0481 — docs/design/generation-engine.md 판 4.1 §E9.10, 판정 방식 비교 회차 1): 새 타입 gen_audit(개발 묶음)·judge_rerun(판정만 다시 한 장부)·judge_compare(판정 방식 비교표).
+#   생산 도구(rephrase·qagen 의 audit_import·rejudge·judge_compare)는 회차 2 에서 tool.toml 과 함께 생김. 영향: 기존 산출물 무효 아님 — 새 타입만 더함, 기존 타입의 checks·requires 는 하나도 안 바뀜.
 
 schema_version = 1
 offset_unit = "codepoint"
@@ -353,6 +355,47 @@ summary = "생성 파일럿 비교표 — 도구 × 모델 갈래마다 주 지�
 files = ["compare.json", "compare.md", "compare.tsv"]
 record = "compare.json = {rows[{tool, model, license, license_allowed, metrics{…§G15.7 열}, audit_accuracy|null}], diff[{tool, metric, est, lo, hi}], setup{…같은 조건 칸}, inputs[{role, content_id}]}"
 checks = ["compare.fields"]
+requires = []
+
+# 판정 방식 비교(단계 3) — 생성 엔진 설계 docs/design/generation-engine.md 판 4.1 §E9.10 (가)·(나)·(다). 세 타입 모두 생산 도구(rephrase·qagen 의
+# audit_import·rejudge·judge_compare)가 아직 없다 — tool.toml 선언은 회차 2 에서 파라미터 모델과 같은 커밋(GE73). 이름 규칙(GE52·GE72):
+# 자기 꼴 검사는 checks, 하류 소비자가 요구하는 관계 검사는 requires 에만 두고(엔진 공통 범위를 고치지 않음), record·검사 이름에
+# spine 어휘 시험의 금지 낱말을 쓰지 않는다 — 판정 결과 칸 = outcome, 감사 원 라벨 = raw_label, 용도 = purpose(dev|selection), 비용 = tokens_per_item.
+
+[types.gen_audit]
+status = "v1-draft"   # 생산자 rephrase·qagen audit_import(엔진 설계 §E9.10 (가)). 판 1(생성 공통 §G9.5)의 같은 이름 「감사 결과 요약」은 구현·등록된 적 없음 ㉠ → 이 뜻으로 가져옴
+provenance_class = "synthetic"   # 모델이 만든 글을 담음 — 학습·평가 원천이 아님(평가 원천 금지 목록이 막음). 라벨은 사람이 적었으나 글이 생성물이라 보수 쪽
+summary = "사람 감사 묶음 — 고정한 생성 글·출처 조각·판정 요청 재구성 칸·감사자별 라벨·층·표집·원본 산출 계보. 판정 비교(단계 3)·규칙 측정의 개발 묶음(D2-0468 ②). 감사 판(round)마다 구성이 달라 머리에 판 목록을 둠"
+files = ["audit.json", "rows/shard_{idx:06d}.jsonl.zst", "labels/shard_{idx:06d}.jsonl.zst"]
+record = "audit.json = {tool, purpose(dev|selection), rounds[{round, scheme, reviewers[], n_rows, layers{<층위>: n}, arms{<생성 모델→판정 모델>: n}, chunk_set, sampling{method(stratified|srs|unknown), by|null, strata{<층>: {sampled, population|null}}}, origin[{role(texts|units), content_id|null, matched, why?}], files[{name, sha256, rows}]}], schemes{<라벨 꼴>: {defect_rule, fields[]}}, superseded[{round, by}], counts{rows, buildable, unbuildable{<이유>: n}}} · rows = {row_id, round, sheet_id, unit_id, layer(judge_pass|judge_fail|c1_fail|new_pass|pair|unknown), gen_model, judge_model, text, text_sha256, judge_input_sha256|null, source_text, source_sha256, chunk_id, stratum, style?|form?, origin{content_id|null, unit_id?, attempt?, unit_key?, c1_reasons[]?, c2_outcome?}, request{axes?, slot?, attempt_fields{…}, sources{<칸>: <출처>}}|null, buildable(bool), unbuildable_reason?} · labels = {row_id, round, scheme, reviewer, defect(bool|null), raw_label, reasons[], soft[], note}"
+# unbuildable_reason ∈ {no_origin, no_request_fields, chunk_absent, self_judged, label_only}. 라벨 꼴별 「결함」 대응(schemes)은 생산 도구 계약(docs/tools/<도구>.md 「개발 묶음」 절).
+# 산출은 도구마다 하나(rephrase-dev-audit·qagen-dev-audit) — 감사가 늘면 새 판(새 content_id). 라벨만 있는 판은 앞 판 행에 붙고 superseded 로 적음.
+checks = ["devaudit.fields",          # 머리·행·라벨 키 · rounds 의 n_rows 합 = 행 수 · layers 합 = n_rows · buildable 이면 request 칸이 모두 있음
+          "devaudit.labels_join",     # 라벨의 row_id 가 모두 rows 에 있음 · (round, reviewer) 마다 한 행에 한 라벨
+          "devaudit.text_sha",        # text_sha256·source_sha256 이 글에서 다시 계산한 값과 같음(judge_input_sha256 은 비어 있을 수 있어 대조하지 않음 — GE75)
+          "devaudit.origin_matches"]  # origin.content_id 가 있으면 그 산출에서 같은 장부 위치(unit_id·attempt)의 시도를 찾고 그 시도 text_sha256 이 행과 같음(matched 와 일치)
+requires = []
+
+[types.judge_rerun]
+status = "v1-draft"   # 생산자 rephrase·qagen rejudge(엔진 설계 §E9.10 (나))
+provenance_class = "synthetic"   # 호출 기록이 생성 글을 담은 요청 본문을 그대로 가짐 — 학습·평가 원천이 아님(GE67)
+summary = "판정만 다시 한 장부 — 고정한 생성 글(기준 장부 판정 입력 + 개발 묶음 행)마다 판정 갈래 하나의 결과·호출. 생성 호출 없음, 학습 재료 아님"
+files = ["rejudge.json", "items/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "rejudge.json = {tool, contract_version, arm{name, mode, kind}, judge_model{name, family, served_model, license, request_fields}, items_digest, limit|null, base{content_id, checker_version, gen_model}, audits[{content_id}], checker_version, pack{id, version, request_digest, check_digest, variant_digest?}, gencore{version, tree_digest}, harness, counts{judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}}, tap{base_judge_keys, seen_judge_keys}, probe{n, caught, caught_by_kind}, calls{sent, cached}} · items = {item_id, origin(base|audit|both), unit_id, attempt?, unit_key?, judge_input_sha256, text_sha256, row_ids[], c1{passed, reasons[]}, outcome(pass|fail|incomplete), reasons[], checklist[], quotes_ok, call_keys[], tokens{prompt, completion, reasoning}, latency_ms} · calls = generation_units 의 calls 꼴 그대로"
+# item_id = sha256(unit_id, attempt, judge_input_sha256)(기준 장부 항목) | sha256(unit_id, "-", judge_input_sha256)(개발 묶음 전용 항목). limit 이 null 이 아닌 산출은 judge_compare 가 받지 않음.
+checks = ["rejudge.fields", "rejudge.items_order", "calls.fields", "calls.keys_resolve", "calls.single_model"]
+requires = ["rejudge.no_gen_calls",          # 소비자(judge_compare): calls 에 cell = gen 이 하나도 없음(생성 글 고정)
+            "rejudge.base_judge_covered",    # 소비자: 판정 탭이 기준 장부의 판정·망침 호출 열쇠를 빠짐없이 지남(GE55)
+            "rejudge.current_matches_base"]  # 소비자: 갈래가 current 이면 기준 장부 항목의 판정 결과가 장부와 100% 같고 보낸 호출 0(다른 갈래는 해당 없음 = 통과)
+
+[types.judge_compare]
+status = "v1-draft"   # 생산자 rephrase·qagen judge_compare(엔진 설계 §E9.10 (다))
+provenance_class = "derived"
+summary = "판정 방식 비교표 — 판정 갈래마다 단위 채택률·결함 포착률·정상 통과율·판정 통과분 결함률(층 가중·새 통과분 두 끝)·망침 감도·비용과 채택 규칙의 판정(채택·기각·라벨 더 필요). 결함률은 개발 묶음 추정 — 멈출 기준의 판단은 새 표본 감사"
+files = ["judge_compare.json", "judge_compare.md", "judge_compare.tsv"]
+record = "judge_compare.json = {tool, reference_arm, arms[{name, kind(reference|cost|quality), metrics{n_units, accept_rate, no_rewrite_lost, items_judged{n, pass}, capture{k, n}, normal_pass{k, n}, label_split_excluded, pass_defect{common{k, n, weighted, unweighted, filled_strata[]}, new_pass_n, optimistic, conservative, topup{n, k, round}|null, point|null, dev_estimate|null}, probe{n, caught, by_kind}, tokens_per_item, tokens_per_accepted, latency_p50, latency_p90, incomplete}}], diffs[{arm, metric, est, lo, hi}], decision[{arm, outcome(adopt|reject|needs_labels), rule(cost|quality), why}], chosen|null, criteria{…config 값 사본}, quality_target_ref{…참고}, inputs[{role, content_id}]}"
+checks = ["judge_compare.fields",      # 머리·갈래·지표 키 · kind = reference 갈래가 정확히 하나 · decision 의 arm 이 arms 에 있음
+          "judge_compare.recompute"]   # 산출만으로(갈래 지표·diffs·decision 을 criteria 와 함께) 다시 셈해 같음
 requires = []
 
 # ───────────────────────────── QA 기록 (원천이 배포한 질문·답·라벨, D2-0060·0061) ─────────────────────────────

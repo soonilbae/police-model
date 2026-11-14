@@ -209,6 +209,19 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - 자리 `tools/qagen/`, 이미지 `pmodel/gen-agent`, 공용 정본 `qakit.py` 를 여기 둠. `factcheck.py`·`gencore.py` 는 rephrase 정본의 사본(compare 코드 포함 — 레시피는 rephrase 의 compare 를 쓰지만 사본이 같아야 함).
 - **v1 선독(D2-0054)**: `dsm/pipeline/stages/s03_augment/_s03lib/qaval.py` · `derive.py` · `prompts/*.yaml` · `qarecheck.py`(판 1 그대로).
 
+## 14. 판정 방식 비교 명령 셋 — 계약 문안(회차 1, 2026-11-15 D2-0481)
+
+정본 설계 = `docs/design/generation-engine.md` 판 4.1 §E9.10. 명령 셋(`audit_import`·`rejudge`·`judge_compare`)의 역할·파라미터·precheck·postcheck·오류 일곱·계보는 **`rephrase.md` §14 와 같다**(엔진 `gencli` 공통 명령). 여기는 다른 곳만. `tool.toml` 선언은 회차 2 에서 파라미터 모델과 같은 커밋(GE73), 계약 판 2 유지(추가만).
+
+- **갈래**: `current`(기준)·`single`(비용 절감) 둘. **`aligned`(문장 맞대기)는 없음**(D2-0468 ④ — 다르게쓰기만) — config 갈래 표의 `tools: [rephrase]` 를 precheck `rejudge.arm_allowed` 가 대조해 이 도구에서 막는다. 그래서 `aligned` 관련 선언(`judge_variants`·`rp.align`·`rejudge.variant_declared` 의 aligned 몫)은 이 도구에 없다.
+- **역할 차이**: 이 도구에는 `compare` 명령이 없어(비교표는 rephrase 의 `compare` 가 두 도구 장부를 읽음) `audits`(gen_audit, many·선택) 항목은 **새로** 만들고 `commands = ["rejudge", "judge_compare"]` 둘. `origin_texts` 타입 = `synthetic_jsonl`(이 도구의 통과분 산출 — 단위 열쇠로 대조). 나머지 역할(`base`·`judge_reuse`·`judge_arms`·`origin_units`, 기존 `chunks`·`registry`·`blocklist` 에 `commands` 더함, `chunks` 의 `action` 에 `rejudge = "train"` — GE78)과 산출(`dev_audit`·`rerun`·`judge_report`)·계보는 rephrase 와 같다. 산출 역할 `items`·`units` 와 겹치지 않음.
+- **파라미터**: `rounds` = config `synth.generation.dev_bundle.qagen`. 레시피 `each_model` 목록 = `qagen.gen_models`.
+- **`rejudge.base_judge_covered` 의 호출 칸**: 판정·망침에 더해 **왕복**(`judge`·`roundtrip`·`probe` — 호출 장부 `cell` 값 그대로, 회차 2 가 기준 장부에서 확인 GE79). 개발 묶음 전용 항목은 왕복 풀이 결과가 장부에 없어 `current` run 이 왕복 칸을 한 번 실제로 부르고(판정 모델 = 왕복 모델 — D2-0453), `single` 은 `judge_reuse = current 의 judge_rerun` 으로 같은 왕복 결과를 캐시로 받는다(갈래마다 판정 칸만 다름).
+- **판정 입력이 코드로 바뀐 글**: 참거짓 꼴은 거짓 진술을 코드가 바꾼 글로 판정에 넣어 시트 글 sha ≠ 시도 글 sha. 그래서 행은 **장부 위치**(`origin.unit_id`·`attempt`·`unit_key`)로 먼저 기준 장부 항목에 잇고(GE53·GE75), 도구 훅 `judge_candidate_of` 는 시트가 바뀐 뒤 글을 보였는지를 꼴마다 알아 바꿈을 두 번 하지 않는다 — 모르면 그 행은 `no_request_fields`.
+- **감사 시트 꼴(GE66, ㉠ `ls work/p3-baseline/audit*` 2026-11-15)**: 파일 이름 규칙은 rephrase.md §14.6 과 같고 몫 표지는 `qa`(audit4 의 `sheet_qa.jsonl`·`labels_qa_A.jsonl`). 몫 표지 없이 섞인 audit5 는 열쇠 `task` 칸으로 가름(GE80). 라벨만 있는 판 audit6(`labels_A.jsonl`·`labels_B.jsonl` 뿐)은 `(sheet, id)` 로 audit4·5 문답 행에 붙고 `superseded[{round: audit4-qa-v1, by: audit6}]` 처럼 적는다 — audit5 문답 행의 **라벨 정본**은 audit6(`qa-v2`). 시트 칸: 지금 꼴 `{id, source, question, answer, chunk_text, form}`(㉠ audit13) · 옛 꼴 `{id, task, prompt_seen_by_judge}`(㉠ audit5). 문답 `slot{form, answer_span, stratum}` 재구성은 열쇠 파일(`form`·단위 열쇠의 `@시작-끝` 구간) → 통과분 산출 `meta` → 자리 계획 재계산 순.
+- **라벨 꼴별 결함**: `qa-v2` = `strict` 가 fail(`soft` 는 기록만 — D2-0464) · `qa-v1` = 옛 기준이라 판정 비교에 쓰지 않음(audit6 이 같은 행을 새 기준으로 다시 라벨).
+- **레시피 단계 초안(주석)**: `qagen_dev_audit` → `qagen_rejudge_current`·`qagen_rejudge_single`(each_model) → `qagen_judge_compare` — 기준 장부 `@v30` 판 고정. `recipes/police/recipe.yaml` 의 「판정 방식 비교(단계 3) 단계 초안」.
+
 ## 대기 안건(다음 판)
 
 - 같은 답 자리에 질문 여럿·모델 추론형 꼴(Q2-122 ①) — 파일럿 뒤.
