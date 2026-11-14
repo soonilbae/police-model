@@ -1,6 +1,6 @@
 ---
 name: project-generation-engine-audit
-description: 생성 엔진 설계 감사 — 판 1 GE1~GE27(2026-11-14 df7a2fc) · 판 2 재감사 GE28~GE49(4a3a233, D2-0472; GE28 단계 1 계획에 계약 시험 6건 없음·기준선이 시험 함수 단위라 replay.sent_zero 가려짐), 다음 GE50
+description: 생성 엔진 설계 감사 — 판 1 GE1~27 · 판 2 GE28~49 · 판 4 GE50~71 · 판 4.1(d296aff) GE72~83(GE72 spine 금지 어휘·GE73 Params 없이 tool.toml·GE74 each_model 없어 끝점 없음), 다음 GE84
 metadata:
   type: project
 ---
@@ -15,3 +15,17 @@ metadata:
 - 권고 GE42~GE49(GN-10 대체 표시, ㉠ 오기 둘, Q2 미등록·status, 조사 실험 휘발, smoke 630>600, 닫힘 지문 모듈 단위, RELEASES 개발 중 판 올림, 두 단계 묶음 시험).
 확인한 사실 ㉠: 지금 checker_version = 기준(rephrase c7ccb544c615+4b5598b7, qagen b1794ae73439 — envs/gen-agent 로 계산), skill 14/14·26/26·프롬프트 5/5 지문 같음, 기준 뒤 두 도구 src 커밋 없음, 끝점 0번 줄 장부마다 6, gen_failed 0, call_key 중복 0, rephrase n_candidates 3.
 **How to apply:** 재감사는 GE 번호로 오면 바뀐 축만. 계약 시험은 `.venv/bin/python -m pytest packages/pmodel-testing/tests/test_contract_tools.py -q -p no:cacheprovider`.
+
+## 판 4 감사 (2026-11-14, b3d3cce §E2.3·§E9.10, D2-0477·0478) — GE50~GE71
+도중 D2-0478(생성 Qwen·판정 gpt-oss 고정, second/both 갈래 삭제, Q-E14 닫힘, Q-E15~17 추천대로) 도착 → 항목 5 는 「삭제된 갈래」, 반영 자리 목록 GE50.
+- 막음(회차 1 전): GE50 D2-0478 미반영 자리 · GE51 consumes role 중복(judge_compare `arms` = compare `arms`, `reuse` 한 역할 두 타입 — toolspec.py:210 role 중복 규칙).
+- 고쳐야 함: GE52 postcheck 이름 범위(rejudge.current_matches_base·judge_compare.recompute; scope.py 는 사본이라 회차 1 에서 못 고침) · GE53 문답 참거짓 audit15 통과 10/80 은 시트 글 sha ≠ 시도 text_sha256(㉠) → item_id 병합 깨짐 · GE54 개발 묶음 전용 행 재구성 칸 부족(qagen 자리·축, audit4/5 style 없음, audit4 조각 집합 k926570bd 가 chunks 입력에 없음) · GE55 탭 완전성(장부 judge 호출 전부 소비 검사 없음)·기준 재생은 replay 전용 엔진·기준 파라미터는 기준 manifest 에서 · GE56 판정 통과율이 판정 단위(366, 다르게쓰기 120 단위가 두 번 판정 ㉠) — 채택률·결함률 분모·부트스트랩 묶음 · GE57 채택 규칙 ③ 이 결함 개선 갈래(aligned)를 고를 길 없음 · GE58 회차 3 current 전체 실행이 파일럿 없이 원격 · GE59 config arms.judge_model 이 cross_judge.pairs 와 중복·spine 끝점은 paired_models 로만 감 · GE60 network_stages(config.yaml:65) 추가 계획 없음 · GE61 갈래별 단계의 파라미터 자리 · GE62 Q-E18 문서 vs D2-0477 어긋남 · GE63 audit_import run_key 가 work/ 파일 내용 모름.
+- 권고 GE64~GE71(Q-E17 근거 수치 비짝 구간, 망침 고르기 순서 문구, audit.dir_readable 이름 꼴 vs audit4/6, judge_rerun 출처 등급, aligned 변형 폴더 지문 규칙 pack.py:425, judge_compare 기준 갈래 검증, D2-0478 ① 생성 모델 고정 vs Q2-155·config gen_models, audit14 표본 설계 가중).
+㉠ 확인: 일치 결함 수치 전부 재현(D2-0468·0477·표), 라벨 행 260/260, 판정 입력 366/467·호출 883/825, Wilson 12/80 = 8.8~24.4, rephrase_pilot·qagen_pilot status 낡음(코드 판 변경).
+
+## 판 4.1 재감사 (2026-11-14, d296aff, D2-0477~0479) — GE72~GE83
+판정: GE51·52·56·58·62·63·64·65·67·68·71 해소, GE50 잔재(GE77), GE53·54 출처 칸 없음(GE75), GE55·59·61 끝점 전제 틀림(GE74), GE66 audit5 빠짐(GE80), GE69 회차 1 로 미룸(GE82), GE70 시작 조건과 충돌(GE76), GE57 Q-E20 열림.
+- 회차 1 막음: GE72 새 타입 record 문안에 spine 금지 어휘 verdict·verdict_raw·judgement·tokens_per_judgment(임시 사본에 붙여 static._types_toml_hits ㉠ 5건) · GE73 tool.toml [parameters]·새 consumes 역할은 도구 src Params 와 같아야(test_parameters_match_params_model·equal_generated_table) — 「tool.toml 추가만」이면 끝 조건 「실패 0」 불가.
+- 고쳐야 함: GE74 spine 은 params.model(each_model)이 있어야 끝점·짝 끝점 env 를 넘김(runner.py:221~231) — rejudge 초안에 each_model 없음 · GE75 단위 장부 시도 줄 = attempt·c1·c1_failed·(c2)·call_keys·cleanup·text_sha256·unit_key 뿐(judge_input_sha256·attempt_key·문체·대상 없음 ㉠) · GE76 §E9.2 시작 조건 ⑥ 「낡음 0」 vs ⑦ 다시 안 돌림, status 낡음 2 ㉠ · GE77 §E9.2:961 「∧ 비용 감소」 전 갈래 · GE78 rejudge 의 chunks 권리 action 미정 → action_for None → recipe.py:450 목적 검사 건너뜀.
+- 권고 GE79 탭 cell 에 qagen roundtrip(525 ㉠) · GE80 audit5 섞인 폴더는 key.task 로 가름 · GE81 _audit_forbidden 명령 무관 · GE82 gen_pilot_compare solar 참조·Q2-155/161 open.md 열림·Q-E20 미등록 · GE83 새 산출 parents 미기재.
+㉠ 계약 시험 기준선 149 통과, 역할 겹침 0, GE52 범위 주장 맞음, 230·516·617·2.41·1.77·층 분포 재현. 다음 GE84.
