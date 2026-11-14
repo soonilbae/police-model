@@ -34,22 +34,22 @@ SKILL_VERSIONS = {
     "qg-form-value-question": 4,
     "qg-form-mcq4": 2,
     "qg-src-admrule": 3,
-    "qg-src-kci": 4,
+    "qg-src-kci": 5,
     "qg-src-law": 4,
-    "qg-src-manual": 4,
-    "qg-src-precedent": 6,
-    "qg-src-textbook": 3,
-    "qj-base": 10,
+    "qg-src-manual": 5,
+    "qg-src-precedent": 7,
+    "qg-src-textbook": 4,
+    "qj-base": 11,
     "qj-form-list-question": 3,
     "qj-form-mcq4": 3,
     "qj-form-span-question": 4,
-    "qj-form-truefalse": 8,
+    "qj-form-truefalse": 9,
     "qj-form-value-question": 5,
     "qj-src-admrule": 3,
     "qj-src-kci": 6,
     "qj-src-law": 4,
     "qj-src-manual": 6,
-    "qj-src-precedent": 6,
+    "qj-src-precedent": 7,
     "qj-src-textbook": 5,
 }
 ONE_FORM = {
@@ -161,7 +161,7 @@ def test_happy_path_records_everything_and_postchecks_pass(tmp_path):
             and g["generator"]["name"] == "fake-a"
         )
         assert g["harness"]["kind"] == "agent" and g["harness"]["version"] == "deepagents-0.7.32"
-        assert g["prompt"]["id"] == "qg-6" and g["unit_key"].startswith("sha256:")
+        assert g["prompt"]["id"] == "qg-7" and g["unit_key"].startswith("sha256:")
         assert [s["name"] for s in g["skills"]][0] == "qg-base" and all(
             s["version"] == SKILL_VERSIONS.get(s["name"], 1) for s in g["skills"]
         )
