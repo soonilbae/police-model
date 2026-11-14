@@ -78,10 +78,12 @@ def styles_for(p: RephraseParams, stratum: str) -> Sequence[str]:
     return (p.styles_by_stratum or {}).get(stratum) or p.styles
 
 
-def _spec(name: str, fn: Callable[[Mapping[str, Any]], Any]) -> G.ToolSpec:
+def _spec(
+    name: str, fn: Callable[[Mapping[str, Any]], Any], *, self_check: bool = False
+) -> G.ToolSpec:
     """LLM 도구 하나 — 정의(name·description·parameters)는 묶음 `tools/<name>.json` 바이트 그대로, 코드는 실행 함수만(엔진 설계 §E4.3)."""
     d = PK.pack().tool_def(name)
-    return G.ToolSpec(d["name"], d["description"], d["parameters"], fn)
+    return G.ToolSpec(d["name"], d["description"], d["parameters"], fn, self_check=self_check)
 
 
 def neighbor_tool(env: Any, unit: Unit) -> G.ToolSpec:
@@ -116,7 +118,7 @@ def check_draft_tool(env: Any, unit: Unit) -> G.ToolSpec:
             "안내": "지적된 곳만 고쳐 다시 확인하십시오(나머지는 그대로).",
         }
 
-    return _spec("check_draft", fn)
+    return _spec("check_draft", fn, self_check=True)
 
 
 def law_name_tool(env: Any) -> G.ToolSpec:
@@ -188,19 +190,73 @@ def preserve_list_context(unit: Unit, p: RephraseParams) -> dict[str, str]:
     }
 
 
-def neighbors_context(
-    unit: Unit, neighbors: Mapping[tuple[str, int], str]
-) -> dict[str, str | None]:
-    """같은 문서의 앞·뒤 조각 글(자리 값 — 도구 read_neighbor 가 같은 색인을 씀)."""
-    return {
-        "prev": neighbors.get((unit.doc_id, unit.n - 1)),
-        "next": neighbors.get((unit.doc_id, unit.n + 1)),
-    }
+# ───────────────────────────── 엔진 플러그인 꼴(PluginCtx 첫 인자 — 엔진 설계 §E5.1) ─────────────────────────────
+# 아래 함수들은 엔진 흐름(`packflow`)이 이름으로 골라 부른다. 구현은 위의 같은 코드(`axes_for`·`preserve_list_context`·피드백·도구)이고, 여기서는 엔진 호출 꼴로 감싸기만 한다.
 
 
-def law_names_context(law_names: Mapping[str, str]) -> dict[str, str]:
-    """법령 약칭 → 정식 이름 표(자리 값 — 도구 law_full_name 이 같은 표를 씀)."""
-    return dict(law_names)
+def assign_axes(ctx: Any) -> dict[str, str]:
+    """`assign` 플러그인 `rp.assign` — 단위의 skill 이어 붙이는 축(갈래·문체). 문체·독자 **고르기**는 단위 나누기(`units_from`)가 `assign` 함수로 이미 함."""
+    return axes_for(ctx.unit.stratum, ctx.unit.style)
+
+
+def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, str]:
+    """`context` 플러그인 `rp.preserve_list` — 칸의 사용자 메시지 틀 자리 값. 생성 칸: 독자 목적·문체·어체 줄·보존 목록. 판정·망침 칸: 문체와 기계 1차 검사 요약(1차 결과가 없으면 그 뜻의 글)."""
+    del text
+    u = ctx.unit
+    if cell == "gen":
+        return {
+            "audience": AUDIENCE_PURPOSE.get(u.audience, u.audience),
+            "style": u.style,
+            **preserve_list_context(u, ctx.params),
+        }
+    if cell in ("judge", "probe"):
+        return {"style": u.style, "c1_summary": G.c1_summary_text(ctx.state.c1, RC.labels())}
+    return {}
+
+
+def neighbors_context(ctx: Any, cell: str, text: str | None) -> dict[str, str | None]:
+    """`context` 플러그인 `rp.neighbors` — 같은 문서의 앞·뒤 조각 글(자리 값 — 지금 프롬프트 틀은 쓰지 않고 도구 read_neighbor 가 같은 색인을 씀)."""
+    del cell, text
+    u, nb = ctx.unit, ctx.shared.neighbors
+    return {"prev": nb.get((u.doc_id, u.n - 1)), "next": nb.get((u.doc_id, u.n + 1))}
+
+
+def law_names_context(ctx: Any, cell: str, text: str | None) -> dict[str, str]:
+    """`context` 플러그인 `rp.law_names` — 법령 약칭 → 정식 이름 표는 도구 law_full_name 이 같은 표를 직접 쓰므로 프롬프트 자리 값은 없음."""
+    del ctx, cell, text
+    return {}
+
+
+def c1_feedback(ctx: Any, res: Any, g: Any) -> str:
+    """`feedback` 플러그인 `rp.c1_feedback` — C1 탈락 → 위치·고칠 방향이 있는 쉬운 말 피드백(지난 초안은 상태에서)."""
+    return feedback_of(res, g, env=ctx.shared, unit=ctx.unit, text=ctx.state.text)
+
+
+def c2_feedback(ctx: Any, jo: Any, text: str) -> str | None:
+    """`feedback` 플러그인 `rp.c2_feedback` — 2차 판정 탈락(`verdict = fail`)의 쉬운 말 피드백."""
+    return c2_feedback_of(ctx.unit, jo, text)
+
+
+def tool_read_neighbor(ctx: Any) -> G.ToolSpec:
+    return neighbor_tool(ctx.shared, ctx.unit)
+
+
+def tool_check_draft(ctx: Any) -> G.ToolSpec | None:
+    """생성 칸의 자기 점검 도구 — 파라미터 `self_check_tool` 이 꺼져 있으면 이 단위에 안 붙음."""
+    return check_draft_tool(ctx.shared, ctx.unit) if ctx.params.self_check_tool else None
+
+
+def tool_law_full_name(ctx: Any) -> G.ToolSpec | None:
+    """법령·행정규칙 층 단위에만 붙는 약칭 조회 도구."""
+    return law_name_tool(ctx.shared) if ctx.unit.legal else None
+
+
+def tool_read_source(ctx: Any) -> G.ToolSpec:
+    return read_source_tool(ctx.shared, ctx.unit)
+
+
+def tool_verify_quote(ctx: Any) -> G.ToolSpec:
+    return verify_quote_tool(ctx.shared, ctx.unit)
 
 
 #: 글 없이 코드가 내는 형식 탈락의 쉬운 말(글 두 개로 풀 수 없는 것)

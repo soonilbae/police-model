@@ -24,10 +24,12 @@ from . import checks as CK
 from . import gencore as G
 from . import packdata as PK
 from . import rpcheck as RC
+from . import rpchk as RPC
 from . import sentcheck as SCK
 from . import units as U
 from ._vendor import manifest as M
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import packflow as PF
 from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
@@ -199,9 +201,11 @@ def _judge_model_measure(env: U.RunEnv, p: RephraseParams) -> dict[str, Any]:
     }
 
 
-_units_from = (
-    U.units_from
-)  # 옛 이름(시험 호환) — 단위 나누기는 요청 쪽 플러그인 rp.units(rpreq.units_from)
+def _units_from(p: RephraseParams, rows: list[dict[str, Any]], held: set[str]) -> Any:
+    """단위 나누기 — 묶음이 고른 `units` 플러그인(`rp.units`)을 이름으로 불러 씀."""
+    from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
+
+    return REGISTRY.resolve(PK.pack()).of("units")[0].fn(p, rows, held)
 
 
 def _q3(vals: list[float]) -> dict[str, float | None]:
@@ -302,10 +306,7 @@ def _nbest_measure(
     }
 
 
-def _novel_bigram_share(src: str, out: str) -> float:
-    a = {src[i : i + 2] for i in range(len(src) - 1)}
-    b = [out[i : i + 2] for i in range(len(out) - 1)]
-    return 0.0 if not b else sum(1 for x in b if x not in a) / len(b)
+_novel_bigram_share = RPC.novel_bigram_share  # 옛 이름(시험 호환) — 구현은 검사 쪽 `rpchk`
 
 
 async def _endpoint_probes(
@@ -689,6 +690,7 @@ def _run_generate(
         env.judge_spec, env.judge_name = jspec, jname
     judge_facts_box: dict[str, Any] = {}
     unit_by_id = {u.id: u for u in units}
+    rt = U.runtime_of(env, tool_version=TOOL_VERSION, engine=engine)
 
     async def probe_one(role: str, eng_: G.Engine, ep: G.EndpointInfo, item: str) -> dict[str, Any]:
         try:
@@ -720,9 +722,9 @@ def _run_generate(
                     await probe_one("judge", jengine, jendpoint, "endpoint.paired_model_matches")
                 )
             res = await G.run_units(
-                units, lambda u: U.process_unit(env, u), concurrency=endpoint.max_concurrency
+                units, lambda u: PF.run_pack_unit(rt, u), concurrency=endpoint.max_concurrency
             )
-            probe = await U.run_probes(env, unit_by_id, res)
+            probe = await PF.run_pack_probes(rt, unit_by_id, res)
         finally:
             await engine.close()
             if jengine is not None:
@@ -748,22 +750,8 @@ def _run_generate(
         if o.status != "generated":
             continue
         u = unit_by_id[o.unit_id]
-        share = _novel_bigram_share(u.text, o.text or "")
-        div.setdefault(u.style, []).append(share)
-        pid = f"{u.id}~r00"
-        o.piece_ids = [pid]
-        flags = ["diversity_high"] if share > 0.80 else []
-        pieces.append(
-            env.plugin("record")(
-                env,
-                u,
-                o,
-                served_model=endpoint.model,
-                engine=engine,
-                flags=flags,
-                tool_version=TOOL_VERSION,
-            )
-        )
+        div.setdefault(u.style, []).append(_novel_bigram_share(u.text, o.text or ""))
+        pieces.extend(o.records)  # `rp.cpt_piece`(record 플러그인)가 엔진 흐름 끝에서 지은 레코드
     pieces.sort(key=lambda r: r["id"])
 
     # ── 단위 장부

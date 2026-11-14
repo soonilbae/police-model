@@ -2,6 +2,7 @@
 # 이름 = 지금 검사 id 그대로(rp.*) — 탈락 이유·감사 시트·measure 와 이름이 이어진다(GE1). 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
 # 켜는 것(탈락시키는 것)은 파라미터가 정한다: `always: true` 는 언제나 탈락 검사, 나머지는 파라미터 fact_checks(이름 목록 — aliases 로 합친 검사의 옛 이름을 받음)에 든 것만. 그 밖은 「기록만」.
 # 모드 값(fail / 기록만)은 사람 결정이라 이 파일에 두지 않는다(D2-0469).
+# 이 목록의 순서 = 단위 장부 c1 표·탈락 이유 순서(합친 검사 15개 → 다양성 → 차단목록). `table_when_enabled: true` = 그 검사를 켠 run 에서만 c1 표에 오르고 돌아감(끄면 옛 표 모양 그대로).
 checks:
   - {name: rp.numbers, step: text, args: {boundary_terms: {param: boundary_terms}}}
   - {name: rp.modality, step: text}
@@ -18,8 +19,8 @@ checks:
   - {name: rp.structure_added, step: text, always: true}
   - {name: rp.broken_chars, step: text, always: true}
   - {name: rp.structured_keep, step: text, always: true}
+  - {name: rp.diversity, step: text, table_when_enabled: true, args: {floor: {param: diversity_floor}, jaccard_max: {param: jaccard_max}, mode: {param: diversity_mode}}}
   - {name: rp.eval_match, step: text, always: true}
-  - {name: rp.diversity, step: text, args: {floor: {param: diversity_floor}, jaccard_max: {param: jaccard_max}, mode: {param: diversity_mode}}}
 aliases:
   numbers: rp.numbers
   polarity: rp.polarity
