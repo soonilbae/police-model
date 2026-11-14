@@ -15,7 +15,7 @@ entry = "pmodel_rephrase.cli:main"
 precheck = "pmodel_rephrase.checks:precheck"
 postcheck = "pmodel_rephrase.checks:postcheck"
 params_model = "pmodel_rephrase.params:RephraseParams"
-commands = ["generate", "compare"]   # sheet 는 다음 회차 — 미리 넣지 않음
+commands = ["generate", "compare", "audit_import", "rejudge", "judge_compare"]   # 판정 방식 비교 명령 셋(audit_import·rejudge·judge_compare) — 엔진 설계 §E9.10, 도구 계약 §14(회차 2 · GE73). sheet 는 다음 회차
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -26,6 +26,12 @@ generation_engine = true             # 생성 엔진 공통 postcheck 범위(pac
 network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
 [commands.compare]
 network = false
+[commands.audit_import]
+network = false                      # 지난 감사 폴더 → 개발 묶음 산출(원격 0)
+[commands.rejudge]
+network = true                       # 판정 끝점만(기준 장부 재생은 언제나 replay — 개발 묶음 전용 항목만 원격)
+[commands.judge_compare]
+network = false                      # 갈래 장부 짝 비교(원격 0)
 
 [run]
 protocol = 1
@@ -43,22 +49,22 @@ image = "pmodel/gen-agent"          # 장부 재생(엔진 설계 §E2.5) — re
 [[consumes]]
 type = "source_chunks"
 role = "chunks"
-commands = ["generate"]
+commands = ["generate", "rejudge"]
 required = true
 carries_rights = true
-action = { generate = "train" }
+action = { generate = "train", rejudge = "train" }   # rejudge — 판정 비교 결과가 학습 재료를 고르는 규칙이 되고 원문을 generate 와 같은 끝점에 보냄(GE78 — 보수 쪽)
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
-commands = ["generate"]
+commands = ["generate", "rejudge"]
 required = true
 carries_rights = false
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist"
-commands = ["generate"]
+commands = ["generate", "rejudge"]
 required = true
 carries_rights = false
 
@@ -84,7 +90,52 @@ required = true
 many = true               # compare 는 갈래 여럿(qagen 장부도 받음)
 carries_rights = false
 
-# gen_audit(사람 감사 입력) consumes 는 types.toml 에 타입이 등록되는 회차(개발 묶음 저장 — 엔진 설계 GE41)에 되돌린다. 파라미터 audits 는 그때까지 쓰지 않음(null).
+
+[[consumes]]
+type = "gen_audit"
+role = "audits"
+commands = ["rejudge", "judge_compare", "compare"]
+required = false          # judge_compare 는 필수(precheck — GE94). rejudge·compare 는 선택
+many = true
+carries_rights = false
+
+[[consumes]]
+type = "generation_units"
+role = "base"             # 기준 단위 장부(판 고정 @vN — GE70). 산출 역할·다른 소비 역할과 이름이 겹치지 않음(GE51)
+commands = ["rejudge", "judge_compare"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "judge_rerun"
+role = "judge_reuse"      # 갈래 사이 캐시(current 의 왕복·망침 결과) — 한 역할에 두 타입을 둘 수 없어 새 역할(GE51)
+commands = ["rejudge"]
+required = false
+carries_rights = false
+
+[[consumes]]
+type = "judge_rerun"
+role = "judge_arms"
+commands = ["judge_compare"]
+required = true
+many = true
+carries_rights = false
+
+[[consumes]]
+type = "generation_units"
+role = "origin_units"     # 감사 원본 단위 장부들(장부 위치·재구성 칸·표집 모집단의 출처)
+commands = ["audit_import"]
+required = false
+many = true
+carries_rights = false
+
+[[consumes]]
+type = "synthetic_text_jsonl"
+role = "origin_texts"     # 감사 원본 통과분 산출(글 sha·단위 열쇠로 원본을 찾음)
+commands = ["audit_import"]
+required = false
+many = true
+carries_rights = false
 
 [[produces]]
 type = "synthetic_text_jsonl"
@@ -116,6 +167,38 @@ commands = ["compare"]
 provenance_class = "derived"
 postcheck = ["compare.fields", "compare.recompute", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "gen_audit"
+role = "dev_audit"
+commands = ["audit_import"]
+provenance_class = "synthetic"
+parents = [{ role = "origin_units", from = "origin_units", carries_rights = false, optional = true },
+           { role = "origin_texts", from = "origin_texts", carries_rights = false, optional = true }]   # 감사 글은 학습으로 넘어가지 않음(GE83)
+postcheck = ["devaudit.fields", "devaudit.labels_join", "devaudit.text_sha", "devaudit.origin_matches", "gen.no_secrets",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "judge_rerun"
+role = "rerun"
+commands = ["rejudge"]
+provenance_class = "synthetic"
+parents = [{ role = "base", from = "base", carries_rights = false }, { role = "chunks", from = "chunks", carries_rights = true },
+           { role = "registry", from = "registry", carries_rights = false }, { role = "blocklist", from = "blocklist", carries_rights = false },
+           { role = "audits", from = "audits", carries_rights = false, optional = true },
+           { role = "judge_reuse", from = "judge_reuse", carries_rights = false, optional = true }]   # chunks 만 원문 조각 권리를 이음(GE83)
+postcheck = ["rejudge.fields", "rejudge.items_order", "calls.fields", "calls.keys_resolve", "calls.single_model",
+             "rejudge.no_gen_calls", "rejudge.base_judge_covered", "rejudge.current_matches_base", "gen.no_secrets",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "judge_compare"
+role = "judge_report"
+commands = ["judge_compare"]
+provenance_class = "derived"
+parents = [{ role = "judge_arms", from = "judge_arms", carries_rights = false }, { role = "audits", from = "audits", carries_rights = false },
+           { role = "base", from = "base", carries_rights = false }]
+postcheck = ["judge_compare.fields", "judge_compare.recompute", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.style_allowed", "inputs.manifest", "inputs.not_sample",
          "inputs.boundary_recheck", "inputs.chunks_lineage", "upstream.revoked", "rights.train_allowed", "model.served",
@@ -123,7 +206,10 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only", "skills.present", "skills.version_bumped",
          "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered",
          "generator.license_allowed", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles",
-         "compare.same_setup", "compare.pilot_only", "output.dir_writable", "output.by_key"]
+         "compare.same_setup", "compare.pilot_only", "output.dir_writable", "output.by_key",
+         "devaudit.dir_readable", "devaudit.rounds_declared", "devaudit.files_pinned", "rejudge.base_same_tool", "rejudge.base_same_inputs", "rejudge.base_params_match",
+         "rejudge.cross_model", "rejudge.variant_declared", "rejudge.arm_allowed", "rejudge.base_replays", "judge_compare.same_items", "judge_compare.same_base",
+         "judge_compare.same_setup", "judge_compare.no_rewrite", "judge_compare.no_limit", "judge_compare.has_reference"]
 
 [parameters]
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
@@ -131,8 +217,6 @@ registry = { type = "object", required = false, nullable = true, fields = { ref 
 blocklist = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 차단목록 blocklist 참조(제어) — 출력 쪽 「같음」 대조" }
 eval_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 평가 대조 색인 ngram_index(생산자 pbench 안건). 없으면 「닮음」 표지는 null" }
 reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 같은 도구·같은 모델의 앞선 단위 장부(generation_units). 그 호출 기록을 캐시로 읽음" }
-arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "compare 의 입력 — 모델 갈래마다 단위 장부 generation_units(many)" }
-audits = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "compare 의 선택 입력 — 사람 감사 gen_audit(다음 회차). 없으면 사람 감사 칸은 null" }
 model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?", request_fields = "object?", reasoning_channel = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
 paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
 paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
@@ -143,13 +227,39 @@ loop_runner = { type = "string", default = "own", doc = "도구 반복 구현(�
 agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
 judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
 judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
-self_check_tool = { type = "bool", required = false, nullable = true, doc = "생성 에이전트에 결정적 검사기 도구 check_draft 를 줄지(Q2-162 — null 이면 거부)" }
-c2_retry = { type = "bool", default = false, doc = "판 2.9 — 2차 판정이 「판정 탈락」(해석 실패·인용 없음 제외)을 내고 그 단위가 아직 재시도를 안 썼으면, 판정이 어긋났다고 한 점검 항목·이유·근거 인용을 쉬운 말 피드백으로 한 번 다시 생성(단위당 생성 합쳐 2번 이하, 재시도 글은 C1 과 새 판정을 거침). false(기본)면 정체성·열쇠·장부가 옛 바이트 그대로" }
 http_retries = { type = "int", minimum = 0, default = 3, doc = "전송 오류에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초 — attempt 로 세지 않음)" }
 abort_after_consecutive_failures = { type = "int", minimum = 1, default = 20, doc = "연속 전송 실패가 이만큼이면 run 을 멈춤(endpoint_unavailable)" }
 judge_probes = { type = "int", minimum = 0, default = 64, doc = "판정 감도를 재는 망친 표본 수(0 이면 안 잼 — measure judge_probe 는 null)" }
 sampling = { type = "object", required = false, nullable = true, doc = "생성 칸 샘플링 — 등록부 이름 → {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}. model.name 항목이 없으면 거부" }
 strata = { type = "object", required = false, nullable = true, doc = "원천 갈래 표(config synth.generation.pilot.strata) — 조각에 pilot 층 표지가 없을 때 source 로 갈래를 정함" }
+boundary_terms = { type = "array", items = "string", default = ["이상", "이하", "초과", "미만", "이내", "내지"], doc = "「수치 + 경계어」 짝 검사의 경계어(config synth.legal_boundary_terms). 빈 목록이면 검사 skip" }
+min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config synth.rephrase.min_chars)" }
+training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
+seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
+engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 입력 조각의 앞 N(id 순, 공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+audits = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare(·rephrase compare)의 입력 — 개발 묶음 gen_audit(many). judge_compare 는 필수(GE94). generate 는 받지 않음(audit.forbidden_in_pilot)" }
+base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare 의 입력 — 기준 단위 장부 generation_units(판 고정 @vN). rejudge 는 이것을 언제나 replay 로 재생해 판정 입력을 뽑음" }
+judge_reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge 의 선택 입력 — 앞선 갈래(current)의 judge_rerun. 그 호출 기록을 캐시로 읽음(문답 왕복·망침 결과를 갈래 사이 같게)" }
+judge_arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "judge_compare 의 입력 — 판정 갈래마다 judge_rerun(many)" }
+origin_units = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 단위 장부 generation_units(many). 장부 위치·재구성 칸·표집 모집단의 출처" }
+origin_texts = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 통과분 산출(many — 글 sha·단위 열쇠로 원본을 찾음)" }
+rounds = { type = "array", required = false, nullable = true, items = "string", doc = "audit_import 의 감사 판 목록(config synth.generation.dev_bundle.<도구>) — 감사 폴더 아래 하위 폴더 이름" }
+audit_dir = { type = "string", required = false, nullable = true, doc = "audit_import 의 감사 폴더(config synth.generation.dev_bundle.dir — 작업 폴더 기준 상대 경로, Q-E19). 저장 뒤에는 산출만 씀" }
+audit_pins = { type = "object", required = false, nullable = true, doc = "audit_import 의 파일 고정 목록 {판: {파일 이름: sha256}}(config synth.generation.dev_bundle.pins — GE63). 비어 있으면 첫 실행 오류가 계산한 목록을 메시지로 냄" }
+judge_arm = { type = "object", required = false, nullable = true, fields = { mode = "string", kind = "string", tools = "array[string]?" }, doc = "rejudge 의 판정 갈래 {mode, kind, tools?}(config synth.generation.judge_compare.arms.<이름>) — current(지금 판정 에이전트 반복)·single(한 번 호출)·aligned(문장 맞대기 — 다르게쓰기만)" }
+acceptance_drop_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 채택률(단위)이 이만큼(%p)까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄, 모든 갈래)" }
+defect_rise_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 판정 통과분 결함률이 이만큼(%p)까지 올라도 비열등(비용 절감 갈래만)" }
+require_cost_reduction = { type = "bool", required = false, nullable = true, doc = "judge_compare 채택 기준 — 비용 절감 갈래는 채택 1건당 토큰(생성 + 판정)이 기준보다 작아야 채택(D2-0479 ①)" }
+quality_cost_cap = { type = "float", required = false, nullable = true, doc = "judge_compare 채택 기준 — 품질 개선 갈래의 채택 1건당 토큰 상한(기준 갈래 값의 배수, 사람 값 D2-0483 — 1.5)" }
+defect_decide_on = { type = "string", required = false, nullable = true, doc = "judge_compare — 결함률 판정 방식(D2-0478 ④): 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더" }
+new_pass_topup_max = { type = "int", required = false, nullable = true, minimum = 1, doc = "judge_compare — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 추가 라벨(D2-0478 ②, 도구·갈래마다)" }
+quality_target = { type = "object", required = false, nullable = true, fields = { defect_max_pct = "object", sample_size = "array[int]", c1_rejected_layer = "array[int]" }, doc = "judge_compare 가 나란히 적는 멈출 기준(config synth.generation.quality_target — D2-0468 ①). 「참고 — 개발 묶음 추정」으로만 표시" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
+arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "compare 의 입력 — 모델 갈래마다 단위 장부 generation_units(many)" }
+self_check_tool = { type = "bool", required = false, nullable = true, doc = "생성 에이전트에 결정적 검사기 도구 check_draft 를 줄지(Q2-162 — null 이면 거부)" }
+c2_retry = { type = "bool", default = false, doc = "판 2.9 — 2차 판정이 「판정 탈락」(해석 실패·인용 없음 제외)을 내고 그 단위가 아직 재시도를 안 썼으면, 판정이 어긋났다고 한 점검 항목·이유·근거 인용을 쉬운 말 피드백으로 한 번 다시 생성(단위당 생성 합쳐 2번 이하, 재시도 글은 C1 과 새 판정을 거침). false(기본)면 정체성·열쇠·장부가 옛 바이트 그대로" }
 variants = { type = "int", minimum = 1, default = 1, doc = "조각마다 변종 수(config rephrase.variants_per_chunk)", implemented = [1] }
 styles = { type = "array", items = "string", min_items = 1, default = ["explanatory", "plain_language", "structured_summary"], doc = "허용 문체(question_led 는 구현 안 됨 — D2-0268 ①)", implemented = ["explanatory", "plain_language", "structured_summary"] }
 styles_by_stratum = { type = "object", required = false, nullable = true, doc = "원천 갈래별 허용 문체(판 2.4) — 갈래 → 문체 목록. 적힌 갈래는 `styles` 대신 이 목록으로만 배정(법령·행정규칙은 quoted_explain 고정이라 키로 못 씀). 없으면(null) 모든 갈래가 `styles`. 예: 매뉴얼·논문은 구조 요약을 빼고 explanatory·plain_language 만", implemented = ["explanatory", "plain_language", "structured_summary"] }
@@ -161,14 +271,6 @@ n_candidates = { type = "int", minimum = 1, default = 1, doc = "판 2.11 n-best 
 diversity_floor = { type = "object", required = false, doc = "판 2.11 다양성 하한(config rephrase.diversity_floor) — 문체 → 자유 글 새 2-그램 몫(자 B, 공백 제거 2-그램 다중집합 차) 하한. 기본 설명형·쉬운 말 0.10 · 구조 요약 0.08 · 인용 풀이(인용 밖 풀이 글) 0.15. 적히지 않은 문체는 기본값. fact_checks 에 diversity 가 있을 때 탈락 기준이고, 없으면 measure·장부의 「하한 통과」 기준(유효 채택률)으로만 씀" }
 jaccard_max = { type = "float", default = 0.5, doc = "판 2.11 — 자유 글의 어절 5-그램과 원문 어절 5-그램의 자카드 상한(config rephrase.jaccard_max). 이보다 크면 원문과 같은 구절이 너무 많아 반복으로 봄(기본 0.5)" }
 speech_levels = { type = "object", required = false, nullable = true, doc = "독자별 어체(config rephrase.speech_levels) — 독자 → handa(한다체) | hamnida(합니다체). 있으면 프롬프트에 어체를 밝히고 rp.fluency 가 다수 어체를 대조. 없으면 어체 혼용만 봄" }
-boundary_terms = { type = "array", items = "string", default = ["이상", "이하", "초과", "미만", "이내", "내지"], doc = "「수치 + 경계어」 짝 검사의 경계어(config synth.legal_boundary_terms). 빈 목록이면 검사 skip" }
-min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config synth.rephrase.min_chars)" }
-training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
-seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
-engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 입력 조각의 앞 N(id 순, 공통 §A3)" }
-log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
-num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
 
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 입력 조각(변종 1). 비율의 분모가 0 이면 rate 는 null.
 [measures]
@@ -215,6 +317,13 @@ names = [
   "rephrase.extrapolated_full",        # 표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation. 고정 몫(끝점 0번 검사·하네스 조립) 포함
   "rephrase.wall_seconds",             # 이 실행의 벽시계 초
   "rephrase.peak_rss_mb",              # 이 프로세스의 최대 상주 메모리(MB)
+  "rephrase.dev_audit.counts",                # audit_import: 개발 묶음 행·라벨 수 {rows, labels, buildable, unbuildable{<이유>: n}, rounds}
+  "rephrase.dev_audit.rounds",                # audit_import: 판마다 {n_rows, n_labels, layers{<층위>: n}, origin_matched} — 설계 §E9.10 (가) 구성표와 대조
+  "rephrase.rejudge.counts",                  # rejudge: 판정 항목 셈 {judged, pass, fail, incomplete, c1_excluded, unbuildable{<이유>: n}, joined_by{position, sha, none}} — 단위 = 판정 항목
+  "rephrase.rejudge.calls",                   # rejudge: 판정 호출 {sent, cached} — current 갈래의 기준 장부 항목은 sent 0
+  "rephrase.rejudge.tap",                     # rejudge: 판정 탭 {base_judge_keys, seen_judge_keys, missing, extra} — 기준 장부의 판정·망침(·왕복) 호출 열쇠 집합과 재생 중 지나간 열쇠 집합
+  "rephrase.judge_compare.arms",              # judge_compare: 갈래마다 {kind, n_units, accept_rate, pass_defect_point, tokens_per_accepted} 요약
+  "rephrase.judge_compare.decision",          # judge_compare: 갈래마다 채택 판정 {<갈래>: adopt|reject|needs_labels} · 기준 갈래는 없음
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 끝점 중단도 실행 중 실패라 1, 실행 중·계약 1(공통 §A5).
@@ -248,6 +357,13 @@ pack_version_not_bumped = { class = "config", exit = 2, recovery = "묶음의 �
 plugin_unknown = { class = "config", exit = 2, recovery = "묶음이나 설정이 고른 플러그인 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령" }
 replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
 role_model_not_allowed = { class = "config", exit = 2, recovery = "한 run 안 모델 역할이 허용 범위를 넘었습니다 — 생성 모델은 하나, 판정 모델은 짝 하나까지만 되고(D2-0442·D2-0453) 풀이 칸만 여러 모델을 쓸 수 있습니다(D2-0473). 모델 목록(model·paired_models)을 줄인 뒤 같은 명령" }
+audit_source_unreadable = { class = "input", exit = 2, recovery = "감사 폴더 <경로> 의 <파일> 을 읽지 못했습니다: <이유>. 폴더가 지워졌으면 이미 저장한 개발 묶음 산출을 쓰고, 꼴이 다르면 도구 계약 문서의 「감사 시트 꼴」 절을 보고 파일 이름을 맞춘 뒤 같은 명령을 다시" }
+audit_join_failed = { class = "input", exit = 2, recovery = "<판> 의 라벨 <n> 줄이 시트 행과 이어지지 않습니다(id 가 시트에 없음). 감사 폴더의 key·labels 짝을 확인하고, 라벨만 있는 판이면 붙을 앞 판을 config 판 목록에 함께 적은 뒤 다시" }
+audit_source_changed = { class = "config", exit = 2, recovery = "감사 폴더 <판> 의 파일이 고정 목록과 다릅니다(<파일>: 고정 <sha 앞 12> → 지금 <sha 앞 12>, 또는 목록 밖 파일 <이름>). 감사를 고친 것이면 새 판 이름으로 적고 고정 목록을 새로 옮겨 적은 뒤 다시. 고정 목록이 비어 있으면 아래 목록을 그대로 옮겨 적으세요: <목록>" }
+rejudge_base_mismatch = { class = "input", exit = 2, recovery = "기준 장부 <id> 를 지금 코드로 재생했더니 단위 <n> 개의 상태·탈락 이유가 장부와 다릅니다(첫 차이 <단위>: <장부> → <지금>). 검사 규칙이 기준 장부 뒤에 바뀐 것입니다. 바뀌기 전 코드로 돌리거나, 지금 코드로 파일럿을 다시 만든 뒤 그 장부를 base 로" }
+rejudge_params_mismatch = { class = "config", exit = 2, recovery = "기준 장부 <id> 는 생성 모델 <이름> 의 판정을 <판정 모델>(<요청 칸>)로 했는데 지금 설정은 <판정 모델>(<요청 칸>)입니다. 판정 조건이 달라 기준 갈래가 캐시에 맞지 않습니다. config 의 교차 판정 짝·판정 모델 요청 칸을 기준 장부 때 값으로 맞춘 뒤 다시" }
+judge_self_judging = { class = "config", exit = 2, recovery = "판정 모델 <이름> 이 기준 장부의 생성 모델과 같습니다(교차 판정 — D2-0453·D2-0478). config 의 교차 판정 짝 표를 「생성 Qwen → 판정 gpt-oss」로 맞춘 뒤 다시" }
+judge_compare_setup_mismatch = { class = "input", exit = 2, recovery = "갈래 <a>·<b> 의 판정 대상 글(items_digest)이나 기준 장부가 다르거나, 갈래 <a> 가 limit 이 걸린 파일럿 산출입니다. 같은 base·같은 개발 묶음으로 limit 없이 rejudge 를 다시 돌린 뒤" }
 
 [smoke]
 max_seconds = 30

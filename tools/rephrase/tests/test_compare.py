@@ -180,7 +180,16 @@ def test_tool_toml_matches_models_and_declares_gen_agent_image():
     assert "tools/rephrase/pack" in t["source"]["include"] and t["tool"]["commands"] == [
         "generate",
         "compare",
+        "audit_import",
+        "rejudge",
+        "judge_compare",
     ]
+    # 판정 방식 비교 명령 셋(rephrase.md §14.1) — rejudge 만 판정 끝점에 닿음
+    assert (
+        t["commands"]["audit_import"]["network"] is False
+        and t["commands"]["rejudge"]["network"] is True
+        and t["commands"]["judge_compare"]["network"] is False
+    )
 
 
 @pytest.mark.parametrize(

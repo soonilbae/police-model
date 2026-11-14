@@ -128,7 +128,9 @@ class QagenParams(GenParamsBase):
 
 
 PARAMS_MODEL = QagenParams
-MODELS: dict[str, type[BaseModel]] = {"generate": QagenParams}
+MODELS: dict[str, type[BaseModel]] = {
+    c: QagenParams for c in ("generate", "audit_import", "rejudge", "judge_compare")
+}
 #: 파라미터 칸마다 **열쇠 쪽 표지**(엔진 설계 §E7.3 〔GE4〕) — `request`(요청 본문의 바이트를 짓거나 바꿈 → `unit_key`) · `check`(같은 요청을 다시 보낼지·어느 결과를 고를지·탈락시킬지만 바꿈 → `checker_version`) ·
 #: `run`(요청도 결과도 안 바꿈 — run 정체에만). 분류 기준 한 줄(GE38): 요청 본문 바이트를 직접 지으면 요청 쪽, 재요청 여부만 바꾸면 검사 쪽. 공통 칸(model·sampling·seed·harness·…)의 표지는 엔진 `keys.COMMON_KEY_SIDE` 가 갖고,
 #: 여기에는 문답 고유 칸만 적는다. 표지가 없는 칸이 있으면 시험 `test_params_key_side_declared` 가 실패한다.

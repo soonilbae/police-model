@@ -104,19 +104,6 @@ read_units_dir = GK.read_units_dir
 read_calls = GK.read_calls
 
 
-def _audit_forbidden(p: RephraseParams, command: str) -> list[F.Finding]:
-    del command
-    if p.audits is None:
-        return []
-    return [
-        F.Finding(
-            "audit.forbidden_in_pilot",
-            "param_invalid",
-            "generate 는 audits 입력을 받지 않습니다(사람 감사는 compare·다음 회차 audit)",
-        )
-    ]
-
-
 def validate(raw: dict[str, Any], command: str) -> tuple[RephraseParams | None, list[F.Finding]]:
     p, f = GK.validate_params(
         raw,
@@ -124,8 +111,13 @@ def validate(raw: dict[str, Any], command: str) -> tuple[RephraseParams | None, 
         params_cls=RephraseParams,
         outdated=OUTDATED,
         pack=PK.pack,
-        need={"generate": ["chunks", "registry", "blocklist", "model"], "compare": ["arms"]},
-        after_required=_audit_forbidden,
+        need={
+            "generate": ["chunks", "registry", "blocklist", "model"],
+            "compare": ["arms"],
+            "audit_import": ["rounds", "audit_dir"],
+            "rejudge": ["base", "chunks", "registry", "blocklist", "judge_arm", "model"],
+            "judge_compare": ["judge_arms", "audits", "base"],
+        },
     )
     if p is None or command != "generate":
         return p, f
@@ -595,6 +587,13 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     out = Path(out) if out is not None else d.parents[2]
     body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
     p = RephraseParams.model_validate(body["params"])
+    from .cli import GENTOOL as _GT  # noqa: PLC0415 — 순환 피함
+
+    bench = GC.post_bench_types(
+        _GT, m["type"], d, out, p
+    )  # 판정 방식 비교 명령 셋의 산출(gen_audit·judge_rerun·judge_compare)
+    if bench is not None:
+        return bench
     if m["type"] == "synthetic_text_jsonl":
         return post_pieces(d, out, p)
     if m["type"] == "generation_units":

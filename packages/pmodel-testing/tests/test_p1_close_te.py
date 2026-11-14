@@ -228,6 +228,19 @@ READ_NEW_KEYS = {
     "rephrase.styles_by_stratum",  # rephrase_pilot 의 styles_by_stratum(2026-11-12 — 매뉴얼·논문 문체 제한)
     "qagen.forms",  # qagen_pilot 의 forms(qagen 의 대표 잎)
     "qagen.forms_per_span",  # qagen_pilot 의 forms_per_span(D2-0465 — 같은 사실 여러 꼴)
+    # 판정 방식 비교(단계 3) 배선(2026-11-15 회차 2 — 엔진 설계 §E9.10 (라), GE88): synth.generation 아래 새 잎(선언 집합은 synth.generation 한 키로 접힘)이 실제로 읽힘
+    "synth.generation.dev_bundle.rephrase",  # rephrase_dev_audit 의 rounds
+    "synth.generation.dev_bundle.qagen",  # qagen_dev_audit 의 rounds
+    "synth.generation.dev_bundle.dir",  # 두 dev_audit 의 audit_dir(작업 폴더 기준 상대 — Q-E19)
+    "synth.generation.dev_bundle.pins",  # 두 dev_audit 의 audit_pins(GE63)
+    "synth.generation.judge_compare.arms.current",  # *_rejudge_current 의 judge_arm
+    "synth.generation.judge_compare.arms.single",  # *_rejudge_single 의 judge_arm
+    "synth.generation.judge_compare.arms.aligned",  # rephrase_rejudge_aligned 의 judge_arm
+    "synth.generation.judge_compare.acceptance_drop_max_pp",  # *_judge_compare 의 채택 기준(대표 잎)
+    "synth.generation.judge_compare.quality_cost_cap",  # *_judge_compare — 사람 결정 D2-0483
+    "synth.generation.quality_target",  # *_judge_compare 의 quality_target
+    "synth.generation.gen_cell_compare.harness",  # *_gen_single_call 의 harness(GE84)
+    "synth.generation.gen_cell_compare.enabled",  # *_gen_single_call 의 enabled_by(배포 값 false)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

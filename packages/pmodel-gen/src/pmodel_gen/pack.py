@@ -37,7 +37,16 @@ REQUIRED_KEYS = (
     "flow",
     "record",
 )
-OPTIONAL_KEYS = ("extracted_from", "loop", "forms")
+OPTIONAL_KEYS = ("extracted_from", "loop", "forms", "judge_variants")
+#: 판정 변형 자리(엔진 설계 §E9.10 (나) GE68) — `judge_variants/<변형 이름>/` 아래 이 넷만. 요청·검사 지문(`request_digest`·`check_digest`) 밖이고
+#: `rejudge` 열쇠에만 `variant_digest` 로 든다(경로 규칙으로 가름 — 파일 이름 열거 아님). 선언 `pack.yaml judge_variants.<이름>{prompt, schema, checklist, context}` 과 폴더가 1:1
+VARIANTS_DIR = "judge_variants"
+VARIANT_FILES = {
+    "prompt": "prompt.md",
+    "schema": "schema.json",
+    "checklist": "checklist.md",
+    "context": "context.yaml",
+}
 #: 요청 쪽 선언 키 — pack.yaml 에서 요청 본문을 바꾸는 것(`version` 은 사람이 읽는 판 이름이라 빠짐 — 비교 대상)
 REQUEST_DECL_KEYS = ("schema", "id", "purpose", "compose", "prompts", "flow", "loop", "forms")
 #: 검사·기록 쪽 선언 키
@@ -147,6 +156,9 @@ class Pack:
     check_digest: str
     files: Mapping[str, str]  # 묶음 안 상대 경로 → 파일 바이트 sha256
     param_refs: Mapping[str, str]  # 묶음 자리 경로 → 파라미터 이름(§E4.5)
+    variant_files: Mapping[str, Mapping[str, str]] = field(
+        default_factory=dict
+    )  # 변형 이름 → {묶음 안 상대 경로: sha256}(지문 밖 — GE68)
     _cache: dict[str, Any] = field(default_factory=dict, compare=False, hash=False, repr=False)
 
     def identity(self) -> dict[str, Any]:
@@ -186,6 +198,56 @@ class Pack:
         import yaml  # noqa: PLC0415
 
         return yaml.safe_load(self.read_text(rel))
+
+    def variant(self, name: str) -> dict[str, Any]:
+        """판정 변형 선언 `{prompt, schema, checklist, context}`(경로) — 없으면 `pack_invalid`."""
+        v = (self.decl.get("judge_variants") or {}).get(name)
+        if not isinstance(v, dict):
+            raise GenError(
+                "pack_invalid",
+                f"판정 변형 {name!r} 이 묶음 judge_variants 에 없음(있는 변형: {sorted(self.decl.get('judge_variants') or {})})",
+                "pack.valid",
+            )
+        return v
+
+    def variant_checklist(self, name: str) -> dict[str, Any]:
+        """변형 점검표 `checklist.md` — 머리 YAML 블록(`---` … `---`)이 {reasons, items}(그 뒤 글은 사람용 설명)."""
+        import yaml  # noqa: PLC0415
+
+        m = _FRONT.match(self.read_text(self.variant(name)["checklist"]))
+        if not m:
+            raise GenError(
+                "pack_invalid",
+                f"변형 {name} 의 checklist.md 에 머리 YAML 블록이 없음",
+                "pack.valid",
+            )
+        got = yaml.safe_load(m.group(1)) or {}
+        if not isinstance(got.get("items"), list) or not isinstance(got.get("reasons"), list):
+            raise GenError(
+                "pack_invalid",
+                f"변형 {name} 의 점검표 머리에 items·reasons 목록이 없음",
+                "pack.valid",
+            )
+        return got
+
+    def variant_context(self, name: str) -> dict[str, Any]:
+        """변형 `context.yaml` — {plugins: [context 플러그인 이름…], final_tool: 구조 출력 도구 이름}."""
+        import yaml  # noqa: PLC0415
+
+        got = yaml.safe_load(self.read_text(self.variant(name)["context"])) or {}
+        if not isinstance(got, dict):
+            raise GenError(
+                "pack_invalid", f"변형 {name} 의 context.yaml 이 객체가 아님", "pack.valid"
+            )
+        return got
+
+    def variant_digest(self, name: str, closures: Sequence[str] = ()) -> str:
+        """`variant_digest` = 변형 폴더 파일의 (상대 경로, sha256) 을 경로 순으로 이은 것 + 변형이 부르는 context 플러그인의 import 닫힘 지문(GE68)."""
+        files = self.variant_files.get(name)
+        if files is None:
+            self.variant(name)
+            files = {}
+        return sha_hex(canonical({"files": sorted(files.items()), "plugins": list(closures)}))
 
     def checks(self) -> dict[str, Any]:
         import yaml  # noqa: PLC0415
@@ -390,8 +452,35 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
     referenced.update(schema_rels)
     for name in plugins.get("llm_tool") or []:
         referenced.add(f"tools/{name}.json")
+    variants = decl.get("judge_variants") or {}
+    if not isinstance(variants, dict):
+        raise _bad("judge_variants 는 변형 이름 → {prompt, schema, checklist, context} 표여야 함")
+    for vname, vdecl in variants.items():
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(vname)):
+            raise _bad(f"판정 변형 이름 {vname!r} 은 영소문자·숫자·밑줄만")
+        if not isinstance(vdecl, dict) or set(vdecl) != set(VARIANT_FILES):
+            raise _bad(
+                f"judge_variants.{vname} 선언은 {sorted(VARIANT_FILES)} 넷을 정확히 가져야 함(받은 키 {sorted(vdecl or {})})"
+            )
+        for k, fname in VARIANT_FILES.items():
+            want = f"{VARIANTS_DIR}/{vname}/{fname}"
+            if vdecl[k] != want:
+                raise _bad(f"judge_variants.{vname}.{k} 는 {want} 여야 함(받은 값 {vdecl[k]!r})")
+            referenced.add(want)
+        schema_rels.append(f"{VARIANTS_DIR}/{vname}/{VARIANT_FILES['schema']}")
     pats = _skill_patterns(decl["compose"] or {})
     files = _files_under(root)
+    for rel in files:
+        if rel.split("/")[0] == VARIANTS_DIR:
+            parts = rel.split("/")
+            if (
+                len(parts) != 3
+                or parts[1] not in variants
+                or parts[2] not in VARIANT_FILES.values()
+            ):
+                raise _bad(
+                    f"판정 변형 폴더에 허용 밖 파일: {rel}(허용: {VARIANTS_DIR}/<선언한 변형>/{{{', '.join(VARIANT_FILES.values())}}})"
+                )
     for rel in files:
         if rel.startswith("skills/"):
             parts = rel.split("/")
@@ -423,6 +512,10 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
 
     # ── 지문
     shas = {rel: sha_hex((root / rel).read_bytes()) for rel in files}
+    # 판정 변형 폴더는 요청·검사 지문 밖(경로 규칙 — GE68): generate 요청을 짓는 길에 들지 않으므로 채택 전 시험 변형이 묶음 판 올림을 요구하지 않음
+    var_files: dict[str, dict[str, str]] = {v: {} for v in variants}
+    for rel in [r for r in shas if r.split("/")[0] == VARIANTS_DIR]:
+        var_files[rel.split("/")[1]][rel] = shas.pop(rel)
     req_files = {
         rel: s
         for rel, s in shas.items()
@@ -452,6 +545,7 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
         check_digest=check_digest,
         files=shas,
         param_refs=refs,
+        variant_files=var_files,
     )
 
 

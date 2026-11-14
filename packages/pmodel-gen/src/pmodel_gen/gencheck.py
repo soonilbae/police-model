@@ -71,6 +71,19 @@ def read_calls(d: Path) -> dict[str, dict[str, Any]]:
 # ───────────────────────────── precheck ─────────────────────────────
 
 
+def audit_forbidden_findings(p: Any, command: str) -> list[Any]:
+    """`audit.forbidden_in_pilot` — 사람 감사 묶음(audits)은 **generate 명령에만** 금지(GE81). rejudge·judge_compare·compare 는 audits 를 받아야 한다."""
+    if command != "generate" or getattr(p, "audits", None) is None:
+        return []
+    return [
+        F.Finding(
+            "audit.forbidden_in_pilot",
+            "param_invalid",
+            "generate 는 audits 입력을 받지 않습니다(사람 감사 묶음은 rejudge·judge_compare·compare 의 입력 — 지난 감사는 고치는 데만, D2-0468 ②)",
+        )
+    ]
+
+
 def validate_params(
     raw: Mapping[str, Any],
     command: str,
@@ -112,6 +125,7 @@ def validate_params(
         ]
     if command != "generate":
         return p, f
+    f += audit_forbidden_findings(p, command)
     if after_required is not None:
         f += after_required(p, command)
     assert p.model is not None
@@ -625,9 +639,31 @@ def call_keys_resolve_problem(unit_id: str, call_keys: Iterable[str], known: set
     return None
 
 
+def judge_compare_findings(tool: Any, p: Any, out: Path, f: list[Any]) -> list[Any]:
+    """judge_compare 의 같은 조건 여섯(`judge_compare.*`) — 구현은 `judgecmp.judge_compare_precheck`(늦은 import — 순환 피함)."""
+    from . import judgecmp  # noqa: PLC0415
+
+    return judgecmp.judge_compare_precheck(tool, p, out, f)
+
+
+def devaudit_dir_findings(p: Any) -> list[Any]:
+    """`devaudit.rounds_declared`·`devaudit.dir_readable` — audit_import(구현은 `audit.dir_findings` — 지연 import 로 순환 피함)."""
+    from . import audit as AU  # noqa: PLC0415, N812
+
+    return AU.dir_findings(p)  # type: ignore[no-any-return]
+
+
+def devaudit_pins_findings(p: Any) -> list[Any]:
+    """`devaudit.files_pinned` — audit_import 감사 폴더 파일 고정(GE63)."""
+    from . import audit as AU  # noqa: PLC0415, N812
+
+    return AU.pins_findings(p)  # type: ignore[no-any-return]
+
+
 #: 공통 precheck 항목 id → 그 항목을 판정하는 함수(엔진 설계 §E2.3 `COMMON_PRECHECK`). 항목 이름 목록의 정본은 도구 `tool.toml [precheck] items`(계약)이고, 여기는 이름마다 구현 자리를 단다.
 #: 한 함수가 여러 항목을 내는 경우가 있어(예 `endpoint_findings` 는 `endpoint.*` 넷) 같은 함수가 여러 번 나온다.
 COMMON_PRECHECK: dict[str, Callable[..., Any]] = {
+    "audit.forbidden_in_pilot": audit_forbidden_findings,
     "params.outdated": validate_params,
     "params.schema": validate_params,
     "params.decided": validate_params,
@@ -647,6 +683,15 @@ COMMON_PRECHECK: dict[str, Callable[..., Any]] = {
     "reuse.same_tool": reuse_findings,
     "reuse.same_model": reuse_findings,
     "replay.reuse_present": replay_findings,
+    "judge_compare.same_items": judge_compare_findings,
+    "judge_compare.same_base": judge_compare_findings,
+    "judge_compare.same_setup": judge_compare_findings,
+    "judge_compare.no_rewrite": judge_compare_findings,
+    "judge_compare.no_limit": judge_compare_findings,
+    "judge_compare.has_reference": judge_compare_findings,
+    "devaudit.rounds_declared": devaudit_dir_findings,
+    "devaudit.dir_readable": devaudit_dir_findings,
+    "devaudit.files_pinned": devaudit_pins_findings,
 }
 #: 공통 postcheck 항목 id → 판정 함수(엔진 설계 §E2.3 `COMMON_POSTCHECK`). 레코드 모양에 닿는 항목(`gen.fields`·`gen.unit_lineage`·`gen.no_held_out`·`gen.single_model`·`gen.use_matches_scope`)은 산출 레코드 꼴이
 #: 도구마다 달라 도구가 구현하고, `compare.recompute` 는 엔진 `compare.post_report` 다. 이름 목록의 정본은 `scope.py`.

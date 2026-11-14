@@ -239,6 +239,7 @@ ALT_REQUEST = {
     "fact_checks": [
         "numbers"
     ],  # 검사 쪽 표지지만 요청 쪽 플러그인(rp.preserve_list·check_draft)이 읽음
+    "judge_arm": {"mode": "single", "kind": "cost"},  # 판정 요청 짓는 법(갈래)
 }
 ALT_CHECK = {
     "c2_retry": True,
@@ -260,6 +261,21 @@ ALT_RUN = {
     "purpose": "cpt",
     "variants": 1,
     "min_chars": 50,
+    # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 감사 폴더·채택 기준은 run 정체에만
+    "rounds": ["audit9"],
+    "audit_dir": "work/p3-baseline",
+    "audit_pins": {"audit9": {}},
+    "acceptance_drop_max_pp": 3.0,
+    "defect_rise_max_pp": 5.0,
+    "require_cost_reduction": True,
+    "quality_cost_cap": 1.5,
+    "defect_decide_on": "point_with_bounds",
+    "new_pass_topup_max": 40,
+    "quality_target": {
+        "defect_max_pct": {"qagen": 5, "rephrase": 10},
+        "sample_size": [100, 120],
+        "c1_rejected_layer": [40, 60],
+    },
 }
 #: 닫힌 목록에 값이 하나뿐인 칸 — 다른 값으로 열쇠가 움직이는지 볼 수 없다(반복 구현이 더 들어오면 ALT_REQUEST 로 옮김)
 SINGLE_CHOICE = {"loop_runner"}
@@ -274,6 +290,11 @@ ROLE_OR_INPUT = {
     "reuse",
     "arms",
     "audits",
+    "base",
+    "judge_reuse",
+    "judge_arms",
+    "origin_units",
+    "origin_texts",
 }
 
 

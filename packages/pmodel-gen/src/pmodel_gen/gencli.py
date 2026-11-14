@@ -159,6 +159,18 @@ class GenTool:
         None  #: 시험이 끝점 없이 끝점 검사를 돌리는 자리(호출 때 값을 읽음)
     )
     compare_enabled: bool = False
+    #: 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — `audit_import`(개발 묶음 반입)·`rejudge`(판정만 다시)·`judge_compare`(갈래 비교)
+    audit_enabled: bool = False
+    rejudge_enabled: bool = False
+    #: 감사 시트 꼴(audit_import) — 두 도구가 섞인 폴더의 도구 몫 표지(`rp`·`qa`)와, 표지 없이 섞인 폴더(audit5)에서 열쇠 `task` 칸 값(GE80)
+    audit_marker: str = ""
+    audit_task: str = ""
+    #: 도구 훅 — 감사 판 하나의 시트·열쇠·라벨 줄을 도구 꼴로 읽어 행·라벨로(`audit.AuditHooks` 꼴 — audit.py 머리 설명)
+    audit_hooks: Any = None
+    #: rejudge — 판정 탭이 지나가야 하는 호출 칸(`rejudge.base_judge_covered` — 호출 장부 cell 값 그대로, GE79)
+    judge_cells: tuple[str, ...] = ("judge", "probe")
+    #: rejudge — 개발 묶음 전용 항목의 판정 입력을 짓는 도구 훅(행 → 단위·배정·판정 받을 글 — rejudge.py 머리 설명, GE54)
+    judge_candidate_of: Callable[..., Any] | None = None
 
 
 # ───────────────────────────── 공통 보조 ─────────────────────────────
@@ -886,6 +898,18 @@ def precheck(tool: GenTool, command: str, raw: dict[str, Any], out: Path) -> lis
     out = Path(out)
     if command == "generate":
         f = GK.generate_precheck(tool, p, out, f)
+    elif command == "audit_import":
+        from . import audit as AU  # noqa: PLC0415 — 명령을 연 도구만 읽음
+
+        f = AU.audit_precheck(tool, p, out, f)
+    elif command == "rejudge":
+        from . import rejudge as RJ  # noqa: PLC0415
+
+        f = RJ.rejudge_precheck(tool, p, out, f)
+    elif command == "judge_compare":
+        from . import judgecmp as JC  # noqa: PLC0415
+
+        f = JC.judge_compare_precheck(tool, p, out, f)
     else:
         ins: list[Any] = []
         try:
@@ -900,15 +924,50 @@ def precheck(tool: GenTool, command: str, raw: dict[str, Any], out: Path) -> lis
                 )
                 for i, r in enumerate(p.arms)
             ]
+            auds = [
+                F.load_input(
+                    out,
+                    f"audits[{i}]",
+                    r.model_dump(),
+                    expect_type="gen_audit",
+                    consumer_is_sample=True,
+                )
+                for i, r in enumerate(getattr(p, "audits", None) or [])
+            ]
         except F.Fail as e:
             return f + e.findings
-        for why in F.revoked_problems(out, [i.content_id for i in ins]):
+        for why in F.revoked_problems(out, [i.content_id for i in [*ins, *auds]]):
             f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+        if auds:  # 짝 라벨 개발 묶음(GE84) — 소비자 경계 재검사(GE86)
+            from . import audit as AU  # noqa: PLC0415
+
+            for a in auds:
+                for why in AU.dev_audit_boundary_problems(a.dir):
+                    f.append(
+                        F.Finding("inputs.boundary_recheck", "input_invalid", f"{a.ref}: {why}")
+                    )
         f += precheck_arms(ins)
     why = F.output_writable_problem(out)
     if why:
         f.append(F.Finding("output.dir_writable", "output_not_writable", why))
     return f
+
+
+def post_bench_types(tool: GenTool, mtype: str, d: Path, out: Path, p: Any) -> list[Any] | None:
+    """판정 방식 비교 명령 셋의 산출(gen_audit·judge_rerun·judge_compare) 단독 재검사 — 도구 `checks.postcheck` 가 자기 타입보다 먼저 부름. 해당 없는 타입이면 None."""
+    if mtype == "gen_audit":
+        from . import audit as AU  # noqa: PLC0415
+
+        return AU.post_dev_audit(tool, d, out, p)  # type: ignore[no-any-return]
+    if mtype == "judge_rerun":
+        from . import rejudge as RJ  # noqa: PLC0415
+
+        return RJ.post_rerun(tool, d, out, p)  # type: ignore[no-any-return]
+    if mtype == "judge_compare":
+        from . import judgecmp as JC  # noqa: PLC0415
+
+        return JC.post_judge_report(tool, d, out, p)  # type: ignore[no-any-return]
+    return None
 
 
 def dev_postcheck(tool: GenTool, args: list[str]) -> int:
@@ -935,6 +994,16 @@ def main(tool: GenTool, argv: list[str] | None = None) -> int:
     }
     if tool.compare_enabled:
         commands["compare"] = lambda **kw: _run_compare(tool, **kw)
+    if tool.audit_enabled:
+        from . import audit as AU  # noqa: PLC0415
+
+        commands["audit_import"] = lambda **kw: AU.run_audit_import(tool, **kw)
+    if tool.rejudge_enabled:
+        from . import judgecmp as JC  # noqa: PLC0415
+        from . import rejudge as RJ  # noqa: PLC0415
+
+        commands["rejudge"] = lambda **kw: RJ.run_rejudge(tool, **kw)
+        commands["judge_compare"] = lambda **kw: JC.run_judge_compare(tool, **kw)
     return F.run_protocol(  # type: ignore[no-any-return]
         argv,
         commands=commands,
@@ -954,6 +1023,7 @@ __all__ = [
     "endpoint_probes",
     "judge_model_measure",
     "main",
+    "post_bench_types",
     "precheck",
     "run_generate",
 ]

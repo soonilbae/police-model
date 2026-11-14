@@ -18,9 +18,11 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
+from . import auditsheet as AUS
 from . import checks as CK
 from . import gencore as G
 from . import packdata as PK
+from . import rjcand as RJC
 from . import rpcheck as RC
 from . import rpchk as RPC
 from . import rpreq as RQ
@@ -78,6 +80,47 @@ USED = {
         "paired_model_specs",
     ),
     "compare": ("arms", "audits", "training_licenses", "log_level", "num_workers"),
+    "audit_import": (
+        "origin_units",
+        "origin_texts",
+        "rounds",
+        "audit_dir",
+        "audit_pins",
+        "log_level",
+        "num_workers",
+    ),
+    "rejudge": (
+        "base",
+        "audits",
+        "chunks",
+        "registry",
+        "blocklist",
+        "judge_reuse",
+        "judge_arm",
+        "limit",
+        "engine",
+        "model",
+        "paired_models",
+        "paired_model_specs",
+        "http_retries",
+        "abort_after_consecutive_failures",
+        "log_level",
+        "num_workers",
+    ),
+    "judge_compare": (
+        "judge_arms",
+        "audits",
+        "base",
+        "acceptance_drop_max_pp",
+        "defect_rise_max_pp",
+        "require_cost_reduction",
+        "quality_cost_cap",
+        "defect_decide_on",
+        "new_pass_topup_max",
+        "quality_target",
+        "log_level",
+        "num_workers",
+    ),
 }
 
 
@@ -401,6 +444,13 @@ GENTOOL = GC.GenTool(
     retry_label=lambda p: "c1_once+c2_once" if p.c2_retry else "c1_once",
     engine_factory=lambda: CK.ENGINE_FACTORY,
     compare_enabled=True,
+    audit_enabled=True,
+    audit_hooks=AUS.HOOKS,
+    rejudge_enabled=True,
+    audit_marker="rp",
+    audit_task="rephrase",
+    judge_cells=("judge", "probe"),
+    judge_candidate_of=RJC.judge_candidate_of,
 )
 
 

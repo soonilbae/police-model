@@ -34,3 +34,5 @@ loop:                                # LLM 도구 반복 — 호출 칸(gen·jud
   gen: {on: {param: harness}, tools: [read_neighbor, check_draft, law_full_name], call_limit: {param: agent_max_model_calls}}
   judge: {tools: [read_source, read_neighbor, verify_quote], call_limit: {param: judge_max_model_calls}}
 record: record.yaml
+judge_variants:                      # 판정 방식 비교(rejudge) 갈래만 쓰는 판정 변형 — generate 요청·검사 지문 밖(엔진 설계 §E9.10 (나) GE68, 허용 파일 넷). 채택되면 flow.judge 로 옮기는 것이 묶음 판 올림(회차 4)
+  aligned: {prompt: judge_variants/aligned/prompt.md, schema: judge_variants/aligned/schema.json, checklist: judge_variants/aligned/checklist.md, context: judge_variants/aligned/context.yaml}

@@ -172,11 +172,13 @@ def sandbox(work: Path, tool: str, real_out: Path) -> Path:
     if out.exists():
         raise SystemExit(f"{out} 가 이미 있음 — 다른 --work 를 쓰거나 지운 뒤 다시")
     out.mkdir(parents=True)
-    skip = ("_tmp-", "_partial", "_runs", "_dev_runs")
+    skip = ("_tmp-", "_partial", "_runs", "_dev_runs", "_index")
     for ent in sorted(real_out.iterdir()):
         if ent.name.startswith(skip) or ent.name == tool:
             continue
         (out / ent.name).symlink_to(ent)
+    # 열쇠 색인(`_index/by-key`)은 새 산출이 **써 넣는** 폴더라 링크하면 진짜 출력 루트에 기록이 생긴다(2026-11-14 개발 묶음 반입 확인 때의 사고) — 빈 실제 폴더로
+    (out / "_index" / "by-key").mkdir(parents=True)
     (out / tool).mkdir()
     for name_dir in sorted((real_out / tool).iterdir()):
         if not name_dir.is_dir():

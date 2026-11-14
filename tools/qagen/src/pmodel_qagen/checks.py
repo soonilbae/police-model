@@ -145,7 +145,12 @@ def validate(raw: dict[str, Any], command: str) -> tuple[QagenParams | None, lis
         params_cls=QagenParams,
         outdated=OUTDATED,
         pack=PK.pack,
-        need={"generate": ["chunks", "registry", "blocklist", "model"]},
+        need={
+            "generate": ["chunks", "registry", "blocklist", "model"],
+            "audit_import": ["rounds", "audit_dir"],
+            "rejudge": ["base", "chunks", "registry", "blocklist", "judge_arm", "model"],
+            "judge_compare": ["judge_arms", "audits", "base"],
+        },
     )
     if p is None:
         return p, f
@@ -717,6 +722,13 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     out = Path(out) if out is not None else d.parents[2]
     body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
     p = QagenParams.model_validate(body["params"])
+    from .cli import GENTOOL as _GT  # noqa: PLC0415 — 순환 피함
+
+    bench = GC.post_bench_types(
+        _GT, m["type"], d, out, p
+    )  # 판정 방식 비교 명령 셋의 산출(gen_audit·judge_rerun·judge_compare)
+    if bench is not None:
+        return bench
     if m["type"] == "synthetic_jsonl":
         return post_items(d, out, p)
     return post_units(d, out, p)
