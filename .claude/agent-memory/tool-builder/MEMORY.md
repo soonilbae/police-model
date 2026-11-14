@@ -60,3 +60,4 @@
 - [project-rephrase-v213-consolidation.md](project-rephrase-v213-consolidation.md) — rephrase 판 2.13: 공용 안 건드리고 rpcheck 층에서 합치기·기록만·삭제, 재생 틀(개발 묶음+파일럿 장부 복원)이 정리안 수치와 정확히 일치
 - [project-qagen-v34-rule-cleanup.md](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되돌림·저장 기록 재생이 장부와 정확히 일치·기록만 배선·삭제 규칙 0발동 확인법
 - [project-gen-engine-step1.md](project-gen-engine-step1.md) — 생성 엔진 단계 1(gc-3): own 반복 사슬 100% 재현·replay 샌드박스가 진짜 output/_versions.jsonl 에 덧붙인 사고·기준선 계약 실패 8건·워크트리 시험 PYTHONPATH
+- [project-gen-engine-step2.md](project-gen-engine-step2.md) — 생성 엔진 단계 2(gc-4): 장부는 키 정렬 저장(스키마 속성 순서 소실)·플러그인 함수 자체 등록·reads_params 에 단위 나누기 칸 넣지 말 것·ruff format src 통째 금지·하네스 heredoc 제약

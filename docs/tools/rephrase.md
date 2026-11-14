@@ -35,6 +35,7 @@
 
 - 조각마다 변종 수 `variants`(config `rephrase.variants_per_chunk`, 제안 1 — Q2-156 뒤 다시). 변종 j 의 (문체, 독자) = 허용 조합을 `sha256("assign:<seed>:<unit_id>:<조합>")` 순으로 늘어놓은 j 번째(판 1 그대로).
 - 문체 = `explanatory`·`plain_language`·`structured_summary`(물음 이끔 없음 — D2-0268 ①; config `synth.rephrase.styles` 의 `question_led` 는 배선 회차에 지움). 독자 = `officer`·`examinee`·`citizen`.
+- **자료가 있는 곳(단계 2)**: skill·프롬프트 틀·출력 스키마·LLM 도구 정의·판정 점검표·결정 검사 목록·레코드 꼴은 **`tools/rephrase/pack/`**(생성기 묶음 `cpt-rephrase`, 선언 `pack.yaml` `pack-1` — [`docs/design/generation-engine.md`](../design/generation-engine.md) §E4)의 **파일**이다. skill 폴더 이름(`rp-base`·`rj-src-kci` …)은 그대로. 코드가 아는 것은 이름뿐(코드 플러그인 — `rpreq`(요청 쪽)·`rpchk`(검사 쪽), 등록 `plugins*.py`). 아래 skill 이어 붙이기 규칙은 `pack.yaml compose` 가 정본이다.
 - **생성 skill(판 2)**: `rp-base` + `rp-src-<원천 갈래>` + `rp-style-<문체>`(법령 `quoted_explain` 이면 `rp-law-quoted-explain`) — 이 순서로 코드가 이어 시스템 프롬프트에 넣음. 독자는 skill 이 아니라 사용자 메시지의 변수. 원천 갈래 = 조각의 원천을 config `synth.generation.pilot.strata` 표로 갈래 이름에 맞춘 것(대량에서도 같은 표). 자리 `tools/rephrase/skills/<이름>/SKILL.md`(생성 공통 §G6.5). 판 1 의 프롬프트 판 `rp-1/*.txt` 를 대체 — 사용자 메시지 틀은 `prompts/rp-2/user.txt`(조각 글·독자·변종 지시 자리), 해시가 `unit_key.prompt` 에 듦.
 - **생성 칸 도구**: `read_neighbor` · `check_draft`(Q2-162 로 끄면 빠짐) · `law_full_name`(법령·행정규칙 조각만) — 생성 공통 §G6.1. 최종 답 = 구조 출력 `{text}`.
 
@@ -347,7 +348,7 @@ network = false            # engine = fake
 | RP-07 | 판정 에이전트 구조 출력이 pass 여도 인용이 원문에 없으면 탈락 · 이유 코드가 닫힌 목록 밖이면 `c2.parse` | 인용 재대조를 끈 대역 |
 | RP-08 | skill 고르기: (법령, quoted_explain) → `rp-base`+`rp-src-law`+`rp-law-quoted-explain` 순서, 판정 skill 은 `rj-base`+`rj-src-law`+`rj-law-verbatim` · skill 본문만 바꾸고 version 그대로 → `skill_version_not_bumped` | — |
 | RP-09 | `compare`: 두 갈래 fixture 장부 → 표 열이 §G15.7 대로, Solar 갈래 라이선스 칸 「허용 목록 밖 — 파일럿 측정용」 | skill 판이 다른 장부 → `compare_setup_mismatch` |
-| RP-10 | 공용 사본(`factcheck.py`·`gencore.py`) 바이트 같음 | 한 줄 바꾼 사본 → 실패 |
+| RP-10 | **파일 사본**(`_frame.py`·`_vendor/manifest.py`·`keyindex.py`)은 원본·짝 사본과 바이트 같음 · **판 고정 패키지 사본**(`_vendor/pmodel_gen/` — 사실 검사 `factcheck.py` 는 이 안으로 옮겨 옴)은 자기 판의 `RELEASES.json` 행과 같음(`test_contract_gen_vendor.py`; 정의: spine.md §3 사본 두 갈래, 엔진 설계 §E7.1 〔GE9〕) | 한 줄 바꾼 파일 사본 → 실패 · 손댄 엔진 사본·판을 안 올린 정본 → 실패 |
 
 공통 시험 GN-01~15(생성 공통 §G14).
 
@@ -454,3 +455,13 @@ v1 에서 가져온 것/버린 것(D2-0054): 새 검사도 v1 처럼 원문과 �
 v1 에서 가져온 것/버린 것(D2-0054): 규칙을 줄일 때도 v1 처럼 원문과 대조하는 방향·정상 글을 구하는 예외는 남김. 버린 것: 개발 묶음 한 표본에서 만든 땜질 규칙(그 표본 밖 적중 0).
 
 시험: `tests/test_v213.py`(19 — 통합·별칭 id 표, 합친 갈래마다 옛 검사가 걸고 새 검사가 합쳐 거는지 · 기록만 갈래 음성 대조 · 삭제 확인 · 되돌림에 기록만 줄이 없음 · record 모드 종단(근접 복사 채택·below_floor 표지·완전 복사 탈락·옛 해시 불변)·점검표 7항목·skill 판·약칭 표 키). 판 번호를 박아 둔 옛 시험 갱신, 지운 규칙의 시험(U2·U3·급·대상이 된 탈락 등)은 「기록만·삭제」 시험으로 바꿈. 음성 대조: fluency c 를 다시 탈락으로·record 를 enforce 로 일부러 되돌리면 시험 5건이 깨짐(되돌려 통과 확인).
+
+## 생성 엔진 이행 단계 2 회차 메모(2026-11-14 — 묶음·플러그인·검증기 정본·열쇠 식 판 2, 도구 계약 판 2, tool-builder)
+
+- **하네스·skill 자리 절의 새 정본**: 설계 [`generation-engine.md`](../design/generation-engine.md) §E3~§E7. 이 문서의 「skill 고르기」·「하네스」 서술은 **동작이 같은 채** 위치만 옮겼다 — skill·프롬프트·스키마·점검표·검사 목록은 `pack/`(파일), 변종 배정·맥락·고쳐 쓰기 피드백·검사·고르기·망침·레코드는 이름 등록 플러그인. 모델 호출 바이트(호출 열쇠 3,203/3,203)·단위 상태·탈락 이유·레코드 글은 기준 장부와 **같다**(재생 동등성 — 허용 차이만 §E9.5).
+- **도구 계약 판 2**(`contract_version = 2`, 소스 지문 범위 `[src, pack]`): precheck 항목 `pack.valid`·`pack.version_bumped`·`pack.output_matches`·`plugins.registered` 를 더하고 `env.no_tracing` 을 지웠다(LangSmith 없음). 오류 `pack_invalid`·`pack_version_not_bumped`·`plugin_unknown` 을 더하고 `purpose_not_open` 을 지웠다(용도는 엔진 **어휘**일 뿐 「열림」 상수가 없고, 이 도구는 묶음 용도 `cpt` 만 허용 — 어휘 밖은 `param_invalid`, 어휘 안 다른 값은 `param_value_not_implemented`). measure `rephrase.pack`(묶음 id·판·요청/검사 지문)을 더했다. measure·오류·나머지 precheck 이름은 그대로.
+- **열쇠 식 판 2**: `unit_key` = `{tool, pack{id, version, request_digest}, plugins[요청 쪽 기술자], gencore{version, tree_digest}, harness{kind, runner, version}, roles, params{요청 쪽 파라미터}, base_seed, input, assignment, attempt, feedback_sha256?}`, `checker_version` = `ck-` + sha256(엔진 사본 tree_digest · 묶음 검사 쪽 지문 · 검사 쪽 플러그인 기술자 · 검사 쪽 파라미터 · 검증기)[:16]. 플러그인 지문 = **import 닫힘**(그 함수를 정의한 모듈에서 같은 도구 패키지 안 상대 import 를 따라 닿는 모든 파일의 sha256). 파라미터마다 열쇠 쪽 표지는 `params.py` 의 `KEY_SIDE`(공통 칸은 엔진 `keys.COMMON_KEY_SIDE`) — **분류 기준 한 줄(GE38)**: 요청 본문 바이트를 직접 지으면 요청 쪽, 재요청 여부·후보 수·고르기·탈락만 바꾸면 검사 쪽(`c2_retry`·`n_candidates`·`diversity_*` 는 검사 쪽 — 옛 열쇠에는 들어 있었으나 이제 `checker_version` 이 가름), 요청도 결과도 안 바꾸면 실행 쪽. 요청 쪽 플러그인이 읽는 검사 쪽 칸(`fact_checks` — 보존 목록 맥락·`check_draft`)은 `reads_params` 로 요청 쪽에도 든다. 시험 `test_pack_plugins_keys.py`: 요청 쪽 칸을 하나씩 바꾸면 `unit_key` 가 바뀌고, 검사 쪽 칸은 `checker_version` 만, 실행 쪽은 둘 다 그대로다.
+- **후보 고르기 `select`**(GE32): 후보 n 개 고르기의 순위는 엔진 규칙 (탈락 검사 수 ↑, select 정렬 열쇠 ↑, 후보 번호 ↑) — `rp.most_diverse` 는 열쇠 `(-다양성, 자카드)`(소수 6자리, 자카드 None = 1.0)만 낸다. 순위 결과는 옛 코드와 같다.
+- **요청 쪽·검사 쪽 모듈 분리**(GE47): 옛 `units.py` 의 규칙 코드를 `rpreq.py`(배정·사용자 메시지·LLM 도구·피드백 — 요청 쪽)·`rpchk.py`(C1 검사·다양성·고르기·망침·레코드 — 검사 쪽)·`rptypes.py`(공용 타입)로 갈랐다. 검사 쪽 닫힘에 `rpreq` 가 없고(시험 `test_request_and_check_modules_are_split_by_import_closure`) 요청 쪽 `check_draft`/피드백 닫힘에는 검사 코드가 있다(의도). `units.py` 는 엔진 칸·상태 기계에 잇는 접착이고 옛 이름을 다시 내보낸다(시험 호환).
+- **지운 것**: 공용 사실 검사 `factcheck.py` 두 사본(정본은 엔진 `pmodel_gen/factcheck.py` 한 곳 — Q-E5 (가)) · 엔진의 `RJ_*`·`QJ_*` 점검표 상수와 용도 등록표(`PurposeSpec`·`register_purpose` — 점검표는 `pack/checklists/judge.yaml`, 용도는 묶음 `purpose`) · 코드 안 스키마·도구 문안·프롬프트 파일(→ `pack/`). 시험 옮김: `RJ_CHECKLIST_V1/V2`·`QJ_REASONS_V1`(옛 판 박제)은 `tests/rephrase_testlib.py` 로, 용도 열림 시험은 어휘·묶음 용도 시험으로, `c2_retry`·`diversity_mode` 가 열쇠를 바꾼다던 시험 둘은 「검사 쪽 — 열쇠 그대로·`checker_version` 이 갈림」으로 고침.
+- **타입 사전 제안(수정 금지 — 계약 회차 몫)**: ① 레코드 `meta.gen` 에 `pack{id, version, request_digest}`·`gencore{version, tree}`·`harness.runner` 칸(지금 postcheck `gen.fields` 가 허용) ② `generation_units` `units.json` 머리에 `pack{…, check_digest}`·`plugins{request, check}`·`gencore`(·`replayed_from`) ③ `generation_units.stage` 닫힌 목록에 `filter`·`check_failed.step` 선택 칸(이 도구는 쓰지 않음) ④ 엔진 설계 §E9.5 의 허용 차이 표에 `gen.harness.runner` 한 줄.
