@@ -176,7 +176,7 @@ def test_tool_toml_matches_models_and_declares_gen_agent_image():
         and t["commands"]["compare"]["network"] is False
     )
     assert t["tool"]["determinism"] == "nondeterministic" and t["tool"]["seeded"] is True
-    assert "tools/rephrase/skills" in t["source"]["include"] and t["tool"]["commands"] == [
+    assert "tools/rephrase/pack" in t["source"]["include"] and t["tool"]["commands"] == [
         "generate",
         "compare",
     ]

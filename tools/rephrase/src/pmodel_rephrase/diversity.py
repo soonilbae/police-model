@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import factcheck as FC
+from ._vendor.pmodel_gen import factcheck as FC
 
 DIVERSITY_VERSION = "dv-1"
 CHECK_ID = "rp.diversity"

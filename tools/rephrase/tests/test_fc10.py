@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from pmodel_rephrase import factcheck as FC
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 # ───────────────────────────── 숫자 ─────────────────────────────
 

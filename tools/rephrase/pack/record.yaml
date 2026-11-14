@@ -1,0 +1,7 @@
+# 다르게쓰기 산출 레코드 꼴 — 엔진 설계 §E4.3. 레코드 꼴의 정본은 types.toml(synthetic_text_jsonl)이고, 이 파일은 어느 플러그인이 어떤 칸을 채우는지만 적는다.
+kind: cpt_text
+plugin: rp.cpt_piece
+fields:
+  id: "<단위 id>~r00"
+  text: 채택된 글(판정 통과)
+  source: 입력 조각의 source

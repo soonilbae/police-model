@@ -17,7 +17,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from . import factcheck as FC
+from ._vendor.pmodel_gen import factcheck as FC
 
 SENTCHECK_VERSION = "sc-2"
 CHECK_TRUNC = "rp.truncation"

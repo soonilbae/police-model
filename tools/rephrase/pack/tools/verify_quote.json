@@ -1,0 +1,19 @@
+{
+  "name": "verify_quote",
+  "description": "인용 글 여럿(quotes, 한 번에 8개까지)이 원문(NFC·공백 정규화)에 있는지와 위치를 인용마다 돌려줍니다. 최종 판정의 인용 재대조와 같은 함수이니, 낼 인용을 모아 한 번만 부르십시오.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "quotes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 8
+      }
+    },
+    "required": [
+      "quotes"
+    ]
+  }
+}

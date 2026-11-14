@@ -8,15 +8,16 @@ fake 엔진(네트워크 없음) — 교차 판정 끝점은 `fake-judge-<판정
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
 from pmodel_rephrase import cli as CLI
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 OUTPUTS = {"pieces": "rephrase-pilot", "units": "rephrase-pilot-units"}
 SEP = {"default": "on", "off_method": "none", "reasoning_channel": "separate"}
@@ -447,14 +448,14 @@ def _judged(
 
 
 def _full(ok=True, bad=None):
-    return [{"item": i, "ok": (i != bad) and ok} for i in G.RJ_CHECKLIST_V2]
+    return [{"item": i, "ok": (i != bad) and ok} for i in T.RJ_CHECKLIST_V2]
 
 
 def test_check_judge_checklist_forces_fail_on_any_false_item_even_if_verdict_is_pass():
-    r = G.check_judge(_judged(_full()), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V2)
+    r = G.check_judge(_judged(_full()), SRC, U.RJ_REASONS, checklist_items=T.RJ_CHECKLIST_V2)
     assert r.outcome == "pass" and r.checklist and not r.checklist_override
     r = G.check_judge(
-        _judged(_full(bad="conditions")), SRC, G.RJ_REASONS_V1, checklist_items=G.RJ_CHECKLIST_V2
+        _judged(_full(bad="conditions")), SRC, U.RJ_REASONS, checklist_items=T.RJ_CHECKLIST_V2
     )
     assert (
         r.outcome == "fail"
@@ -465,34 +466,34 @@ def test_check_judge_checklist_forces_fail_on_any_false_item_even_if_verdict_is_
     r = G.check_judge(
         _judged(_full(bad="numbers"), verdict="fail", reasons=["condition_changed"]),
         SRC,
-        G.RJ_REASONS_V1,
-        checklist_items=G.RJ_CHECKLIST_V2,
+        U.RJ_REASONS,
+        checklist_items=T.RJ_CHECKLIST_V2,
     )
     assert r.outcome == "fail" and r.reasons == ["condition_changed"] and not r.checklist_override
 
 
 def test_check_judge_checklist_shape_is_enforced_but_absence_is_tolerated():
-    kw = {"checklist_items": G.RJ_CHECKLIST_V2}
-    assert G.check_judge(_judged(None), SRC, G.RJ_REASONS_V1, **kw).outcome == "pass", (
+    kw = {"checklist_items": T.RJ_CHECKLIST_V2}
+    assert G.check_judge(_judged(None), SRC, U.RJ_REASONS, **kw).outcome == "pass", (
         "옛 판정(점검 목록 없음)은 그대로"
     )
-    assert G.check_judge(_judged(_full()[:-1]), SRC, G.RJ_REASONS_V1, **kw).outcome == "c2.parse", (
+    assert G.check_judge(_judged(_full()[:-1]), SRC, U.RJ_REASONS, **kw).outcome == "c2.parse", (
         "어려운 항목만 건너뛴 목록으로 통과하지 못함"
     )
-    assert G.check_judge(_judged([]), SRC, G.RJ_REASONS_V1, **kw).outcome == "c2.parse"
+    assert G.check_judge(_judged([]), SRC, U.RJ_REASONS, **kw).outcome == "c2.parse"
     assert (
         G.check_judge(
-            _judged(_full() + [{"item": "bogus", "ok": True}]), SRC, G.RJ_REASONS_V1, **kw
+            _judged(_full() + [{"item": "bogus", "ok": True}]), SRC, U.RJ_REASONS, **kw
         ).outcome
         == "c2.parse"
     )
     assert (
         G.check_judge(
-            _judged([{"item": "facts_kept", "ok": "yes"}]), SRC, G.RJ_REASONS_V1, **kw
+            _judged([{"item": "facts_kept", "ok": "yes"}]), SRC, U.RJ_REASONS, **kw
         ).outcome
         == "c2.parse"
     )
-    assert G.check_judge(_judged(_full()), SRC, G.RJ_REASONS_V1).outcome == "pass", (
+    assert G.check_judge(_judged(_full()), SRC, U.RJ_REASONS).outcome == "pass", (
         "항목 이름을 주지 않으면 꼴만 봄"
     )
 
@@ -558,7 +559,7 @@ def test_snap_quote_is_shared_and_only_fixes_whitespace_and_punctuation():
             "quotes": [{"claim": "c", "quote": "서울 마포구에서, 피해자에게 상해를"}],
         },
         src,
-        G.RJ_REASONS_V1,
+        U.RJ_REASONS,
     )
     assert (
         res.outcome == "pass"
@@ -571,10 +572,10 @@ def test_snap_quote_is_shared_and_only_fixes_whitespace_and_punctuation():
             "quotes": [{"claim": "c", "quote": "징역 2년 6개월을 선고하였다"}],
         },
         src,
-        G.RJ_REASONS_V1,
+        U.RJ_REASONS,
     )
     assert bad.outcome == "c2.quote_missing"
-    tool = G.verify_quotes_tool(src)
+    tool = U.verify_quote_tool(None, SimpleNamespace(text=src))
     r = tool.fn({"quotes": ["서울 마포구에서, 피해자에게 상해를", "징역 2년 6개월을 선고하였다"]})[
         "results"
     ]

@@ -9,11 +9,12 @@ import types
 import typing
 
 import pytest
+import rephrase_testlib as T
 from pmodel_rephrase import checks as CK
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import params as P
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 # ───────────────────────────── rp.hedges ─────────────────────────────
 
@@ -306,7 +307,7 @@ def test_checks_digest_changes_with_the_new_tables(monkeypatch):
 
 
 def test_judge_checklist_v2_adds_three_items_and_keeps_v1():
-    v1, v2 = G.RJ_CHECKLIST_V1, G.RJ_CHECKLIST_V2
+    v1, v2 = T.RJ_CHECKLIST_V1, T.RJ_CHECKLIST_V2
     assert len(v1) == 10 and len(v2) == 13 and set(v1) < set(v2)
     assert set(v2) - set(v1) == {"hedges_kept", "legal_terms_kept", "no_added_structure"}
     # 판 2.13 — 공용 V2(열세 항목)는 그대로(qagen 사본), 다르게쓰기 판정은 rephrase 전용 V3(일곱 항목)
@@ -341,7 +342,7 @@ def test_check_judge_requires_the_new_items_and_fails_on_each():
     quote = "범행은 대체로 야간에 이루어진 것으로 알려진다"
 
     def full(bad=None):
-        return [{"item": i, "ok": i != bad} for i in G.RJ_CHECKLIST_V2]
+        return [{"item": i, "ok": i != bad} for i in T.RJ_CHECKLIST_V2]
 
     def judged(cl, verdict="pass"):
         return {
@@ -351,19 +352,19 @@ def test_check_judge_requires_the_new_items_and_fails_on_each():
             "quotes": [{"claim": "c", "quote": quote}],
         }
 
-    kw = {"checklist_items": G.RJ_CHECKLIST_V2}
-    assert G.check_judge(judged(full()), src, G.RJ_REASONS_V1, **kw).outcome == "pass"
+    kw = {"checklist_items": T.RJ_CHECKLIST_V2}
+    assert G.check_judge(judged(full()), src, U.RJ_REASONS, **kw).outcome == "pass"
     for new in ("hedges_kept", "legal_terms_kept", "no_added_structure"):
-        r = G.check_judge(judged(full(bad=new)), src, G.RJ_REASONS_V1, **kw)
+        r = G.check_judge(judged(full(bad=new)), src, U.RJ_REASONS, **kw)
         assert r.outcome == "fail" and r.checklist_override, (
             f"{new}=false 인데 pass 라고 한 판정은 fail 로 내림"
         )
         short = [c for c in full() if c["item"] != new]
-        assert G.check_judge(judged(short), src, G.RJ_REASONS_V1, **kw).outcome == "c2.parse", (
+        assert G.check_judge(judged(short), src, U.RJ_REASONS, **kw).outcome == "c2.parse", (
             f"{new} 를 건너뛴 목록은 받지 않음(열 항목 옛 목록으로는 통과 못 함)"
         )
-    old_ten = [{"item": i, "ok": True} for i in G.RJ_CHECKLIST_V1]
-    assert G.check_judge(judged(old_ten), src, G.RJ_REASONS_V1, **kw).outcome == "c2.parse"
+    old_ten = [{"item": i, "ok": True} for i in T.RJ_CHECKLIST_V1]
+    assert G.check_judge(judged(old_ten), src, U.RJ_REASONS, **kw).outcome == "c2.parse"
 
 
 def test_run_fact_checks_records_off_checks_as_notes_and_always_on_checks_fail():

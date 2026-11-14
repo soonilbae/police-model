@@ -1,0 +1,16 @@
+{
+  "name": "check_draft",
+  "description": "쓴 글(text)에 결정적 검사(숫자·경계어·양태·극성·단서·새 개체·길이·한국어 자연스러움)를 돌려 통과 여부와 걸린 곳(원문·초안의 앞뒤 글과 무엇을 고칠지)을 쉬운 말로 돌려줍니다. 최종 검사와 같은 함수입니다.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}

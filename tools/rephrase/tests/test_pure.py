@@ -10,8 +10,10 @@ import copy
 import re
 
 import pytest
-from pmodel_rephrase import factcheck as FC
+import rephrase_testlib as T
 from pmodel_rephrase import gencore as G
+from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 LAW = "경찰관은 6시간을 초과하여 머물게 하여서는 아니 된다. 3년 이상 5년 이하의 징역에 처한다. 30일 이내에 신고하여야 한다. 다만, 부득이한 사유가 있으면 그러하지 아니하다."
 
@@ -237,27 +239,26 @@ def _j(verdict="pass", reasons=(), quotes=(("주장", "경찰관은 수상한 �
 
 def test_check_judge_recollates_quotes_and_enum():
     src = "경찰관은 수상한 행동을 합리적으로 판단한다."
-    assert G.check_judge(_j(), src, G.RJ_REASONS_V1).outcome == "pass"
+    assert G.check_judge(_j(), src, U.RJ_REASONS).outcome == "pass"
     assert (
         G.check_judge(
-            _j(quotes=(("주장", "원문에 전혀 없는 문장 ZZZ"),)), src, G.RJ_REASONS_V1
+            _j(quotes=(("주장", "원문에 전혀 없는 문장 ZZZ"),)), src, U.RJ_REASONS
         ).outcome
         == "c2.quote_missing"
     )
-    assert G.check_judge(_j(quotes=()), src, G.RJ_REASONS_V1).outcome == "c2.no_quote"
-    assert G.check_judge(_j("fail", ["not_a_reason"]), src, G.RJ_REASONS_V1).outcome == "c2.parse"
+    assert G.check_judge(_j(quotes=()), src, U.RJ_REASONS).outcome == "c2.no_quote"
+    assert G.check_judge(_j("fail", ["not_a_reason"]), src, U.RJ_REASONS).outcome == "c2.parse"
     assert (
-        G.check_judge(_j("pass", ["meaning_changed"]), src, G.RJ_REASONS_V1).outcome == "c2.parse"
+        G.check_judge(_j("pass", ["meaning_changed"]), src, U.RJ_REASONS).outcome == "c2.parse"
     ), "pass 인데 이유가 있음"
-    assert G.check_judge(_j("fail", []), src, G.RJ_REASONS_V1).outcome == "c2.parse", (
+    assert G.check_judge(_j("fail", []), src, U.RJ_REASONS).outcome == "c2.parse", (
         "fail 인데 이유가 없음"
     )
-    assert G.check_judge(_j("fail", ["meaning_changed"]), src, G.RJ_REASONS_V1).outcome == "fail"
+    assert G.check_judge(_j("fail", ["meaning_changed"]), src, U.RJ_REASONS).outcome == "fail"
     assert (
-        G.check_judge(None, src, G.RJ_REASONS_V1, status="call_limit").outcome
-        == "c2.judge_incomplete"
+        G.check_judge(None, src, U.RJ_REASONS, status="call_limit").outcome == "c2.judge_incomplete"
     )
-    assert G.check_judge(None, src, G.RJ_REASONS_V1, status="no_structured").outcome == "c2.parse"
+    assert G.check_judge(None, src, U.RJ_REASONS, status="no_structured").outcome == "c2.parse"
 
 
 # ───────────────────────────── 열쇠 · 시드 · 비밀 ─────────────────────────────
@@ -370,20 +371,15 @@ def test_commit_free_helpers_quantiles():
 # ───────────────────────────── 용도(purpose) 등록표 ─────────────────────────────
 
 
-def test_purpose_closed_list_and_registry():
-    assert G.check_purpose(None) is None and G.check_purpose("cpt") == "cpt"
-    for name in ("sft", "rl", "bench"):
-        with pytest.raises(G.GenError) as ei:
-            G.check_purpose(name)
-        assert ei.value.error == "purpose_not_open" and "아직 열지 않았습니다" in ei.value.message
-    with pytest.raises(G.GenError) as ei:
-        G.check_purpose("pretrain")
-    assert ei.value.error == "param_invalid"
-    spec = G.PurposeSpec("sft", lambda *a: [], lambda *a: [], (), "x", lambda *a, **k: {}, "t")
-    with pytest.raises(G.GenError):
-        G.register_purpose(spec)  # 열린 목록 밖의 이름은 등록도 못 함
-    with pytest.raises(G.GenError):
-        G.purpose_spec("sft")
+def test_purpose_vocabulary_and_pack_purpose():
+    """용도는 엔진 어휘(cpt|sft|rl|bench)일 뿐 「열림」 상수가 없다 — 어느 용도를 하는지는 묶음(pack.yaml)과 도구 계약이 정한다(엔진 설계 §E4.2 〔GE11〕)."""
+    from pmodel_rephrase import packdata as PK
+    from pmodel_rephrase._vendor.pmodel_gen import pack as EP
+    from pmodel_rephrase._vendor.pmodel_gen import registry as ER
+
+    assert EP.PURPOSES == ("cpt", "sft", "rl", "bench")
+    assert PK.pack().purpose == "cpt" and PK.pack().purpose in EP.PURPOSES
+    assert not hasattr(ER, "PURPOSES_OPEN") and not hasattr(G, "purpose_spec")
 
 
 def test_take_spread_round_robins_strata():
@@ -544,15 +540,15 @@ def test_fluency_negative_control_without_hamnida_detector(monkeypatch):
 def test_judge_reason_unnatural_korean_allowed_and_in_skill():
     from pmodel_rephrase import units as U
 
-    assert "unnatural_korean" in G.RJ_REASONS_V1 and "unnatural_korean" in G.QJ_REASONS_V1
+    assert "unnatural_korean" in U.RJ_REASONS and "unnatural_korean" in T.QJ_REASONS_V1
     src = "원문 글이 여기에 있습니다 여러 문장으로"
     j = {
         "verdict": "fail",
         "reasons": ["unnatural_korean"],
         "quotes": [{"claim": "주장", "quote": "원문 글이 여기에 있습니다"}],
     }
-    assert G.check_judge(j, src, G.RJ_REASONS_V1).outcome == "fail"
-    assert G.check_judge({**j, "reasons": ["made_up"]}, src, G.RJ_REASONS_V1).outcome == "c2.parse"
+    assert G.check_judge(j, src, U.RJ_REASONS).outcome == "fail"
+    assert G.check_judge({**j, "reasons": ["made_up"]}, src, U.RJ_REASONS).outcome == "c2.parse"
     assert U.JUDGE_SCHEMA["properties"]["reasons"]["items"]["enum"][-2:] == [
         "unnatural_korean",
         "other",

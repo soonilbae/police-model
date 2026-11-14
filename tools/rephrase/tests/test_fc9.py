@@ -13,8 +13,8 @@ import re
 from pathlib import Path
 
 import pytest
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 
 SKILLS = Path(U.SKILLS_DIR)
 

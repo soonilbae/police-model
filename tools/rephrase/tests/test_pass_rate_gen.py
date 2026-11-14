@@ -164,11 +164,14 @@ def test_c2_retry_key_and_resume_replay_from_cache(tmp_path):
     d, _, lines, calls = units_of(out)
     ukeys = {a["unit_key"] for ln in lines for a in ln["attempts"]}
     assert len(ukeys) == 2  # 두 시도의 열쇠가 다름(피드백 해시)
-    # 켜지 않은 run 과 단위 열쇠가 다름(c2_retry 가 열쇠에 듦)
+    # 열쇠 쪽 분류 기준(GE38): c2_retry 는 같은 요청을 다시 보낼지만 바꾸므로 **검사 쪽** — 켜든 끄든 첫 시도의 단위 열쇠는 같고, 검사기 판(checker_version)이 갈린다
     out_off, rc_off, _, log_off, _ = go(tmp_path / "off", n=1, judge_probes=0)
     assert rc_off == 0, log_off
-    off_keys = {a["unit_key"] for ln in units_of(out_off)[2] for a in ln["attempts"]}
-    assert ukeys.isdisjoint(off_keys)
+    d_off, uj_off, lines_off, _ = units_of(out_off)
+    first_on = {ln["attempts"][0]["unit_key"] for ln in lines}
+    first_off = {ln["attempts"][0]["unit_key"] for ln in lines_off}
+    assert first_on == first_off, "c2_retry 는 요청 본문을 짓지 않으므로 첫 시도 열쇠가 같아야 함"
+    assert units_of(out)[1]["checker_version"] != uj_off["checker_version"]
 
 
 def test_judge_prompt_reaches_the_model_with_the_assigned_style(tmp_path):

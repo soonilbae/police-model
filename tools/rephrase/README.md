@@ -9,16 +9,16 @@ python -m pmodel_rephrase toolspec [--check|--write|--sync-copies]
 ```
 
 - 이미지 `pmodel/gen-agent` = `envs/gen-agent`(python 3.12, 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic — deepagents·langchain 은 gc-3 에서 뺌, 잠금 containers/gen-agent/requirements.lock · 옛 잠금 requirements.deepagents.lock). spine 이 `PYTHONPATH=tools/rephrase/src` 로 이 인터프리터에서 도구를 띄움(train-hf 이미지 도구와 같은 방식). 끝점 표는 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)·키는 그 안 `key_env` 가 가리키는 env.
-- `generate`(scope = pilot): 생성(deepagents 에이전트) → 1차 결정적 검사 → 탈락분 재시도 1회 → 같은 모델 판정 에이전트(인용을 코드가 재대조) · 망침 표본 · 산출 둘(조각·단위 장부+호출 기록). `compare`: 갈래 장부 여럿 → `compare.json/md/tsv`(추천 없음, 장부에서 다시 셈).
-- 용도(purpose): 공용 코드는 용도 무관이고 용도별 값은 `gencore.PurposeSpec` 등록표 한 자리(지금 열린 용도 = `cpt`).
-- skill: `skills/<이름>/SKILL.md`(19개, version 1). 프롬프트 틀: `src/pmodel_rephrase/prompts/`.
+- `generate`(scope = pilot): 생성(LLM 도구 반복 — 엔진 `own` 반복) → 1차 결정적 검사 → 탈락분 재시도 1회 → 같은 모델 판정 에이전트(인용을 코드가 재대조) · 망침 표본 · 산출 둘(조각·단위 장부+호출 기록). `compare`: 갈래 장부 여럿 → `compare.json/md/tsv`(추천 없음, 장부에서 다시 셈).
+- 용도(purpose): 엔진은 용도 **어휘**(`cpt`·`sft`·`rl`·`bench`)만 알고, 이 도구가 하는 용도는 생성기 묶음 `pack/pack.yaml` 의 `purpose`(= `cpt`)와 `tool.toml produces` 가 정한다(「열림」 상수 없음 — 엔진 설계 §E4.2).
+- **생성기 묶음 `pack/`**(`cpt-rephrase`, 선언 `pack.yaml` `pack-1`): `skills/<이름>/SKILL.md`(skill — 폴더 이름 그대로) · `prompts/{gen,judge}.user.txt` · `schemas/{rephrase,judge}.schema.json`(구조 출력 스키마 정본 — 속성 순서가 뜻을 가지므로 정렬하지 않음) · `tools/<이름>.json`(LLM 도구 정의 다섯) · `checklists/judge.yaml`(판정 점검표·이유 코드) · `checks.yaml`(결정 검사 목록 — 검사 id 는 지금 이름 그대로) · `record.yaml`. **사람이 정하는 값은 묶음에 없다**(파라미터 이름 참조 `{param: …}` 뿐). 요청 쪽 파일을 고치면 `pack.yaml` 의 `version` 을 올린다(`pack.version_bumped`). 코드는 이름만 안다: 요청 쪽 `rpreq.py`·검사 쪽 `rpchk.py`·공용 `rptypes.py`, 등록 `plugins{,_request,_check}.py`, 묶음 읽기 `packdata.py`.
 
 ## 시험(두 환경으로 나뉨)
 
 - 메인 `.venv`(3.14): `python -m pytest tools/rephrase/tests/test_pure.py` — 사실 보존 검사·정리·인용·열쇠·시드·용도 등록표(langchain 불필요).
 - `envs/gen-agent`(3.12, fake 엔진·MockTransport — 네트워크 없음): gen-agent 에는 pytest 가 없으므로 pytest 순수 파이썬 사본 디렉터리를 `PYTHONPATH` 로만 빌려 돌림(설치 아님):
   `PYTHONPATH=<pytest 사본 디렉터리> envs/gen-agent/bin/python -m pytest tools/rephrase/tests` (전체 78건 ≈ 80초). 종단·상태 기계·재개·재사용·판정 에이전트·compare 는 이쪽 전용.
-- `_frame.py`·`_vendor/*` 는 chunk·derive 와 바이트 같음. `gencore.py`·`factcheck.py` 는 이 도구가 정본이고 `tools/qagen/src/pmodel_qagen/` 에 바이트 같은 사본이 있음(qagen 시험 `test_shared_modules_identical`) — gencore 를 고치면 여기를 고치고 사본을 맞춘 뒤 두 도구 시험을 다시 돌림(`FakeEngine` 의 문답 대역·`transport_after_gen` 손잡이는 qagen 시험용 추가분).
+- **사본 두 갈래**(정의: `docs/tools/spine.md` §3): `_frame.py`·`_vendor/manifest.py`·`keyindex.py` 는 **파일 사본**(chunk·derive 와 바이트 같음). `_vendor/pmodel_gen/`(생성 엔진 — 공용 사실 검사 `factcheck.py` 도 이 정본 안)은 **판 고정 패키지 사본**(자기 판의 `packages/pmodel-gen/RELEASES.json` 행과 같음 — 손으로 고치지 않고 `PYTHONPATH=packages/pmodel-gen/src python -m pmodel_gen.devtools vendor sync --tool rephrase`). `gencore.py` 는 옛 이름을 엔진 사본에서 다시 내보내는 호환 껍데기(qagen 과 바이트 같음).
 
 ## v1 에서 가져온 것 / 버린 것(D2-0054 — dsm/pipeline/stages/s03_augment/_s03lib 의 metrics.py·serving.py 를 읽음)
 

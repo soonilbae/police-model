@@ -9,13 +9,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import rephrase_testlib as T
 from pmodel_rephrase import cli
-from pmodel_rephrase import factcheck as FC
 from pmodel_rephrase import gencore as G
 from pmodel_rephrase import units as U
+from pmodel_rephrase._vendor.pmodel_gen import factcheck as FC
 from pmodel_rephrase.params import RephraseParams
 
-SKILLS = Path(__file__).resolve().parents[1] / "skills"
+SKILLS = Path(__file__).resolve().parents[1] / "pack" / "skills"
 
 # ───────────────────────────── 1 숫자 — 인용 + 풀이 되풀이(법령 quoted_explain) ─────────────────────────────
 
@@ -318,7 +319,7 @@ def _unit(style: str):
 
 
 def _jo(items_false=(), reasons=("fact_added",), quotes=None, outcome="fail"):
-    cl = [{"item": it, "ok": it not in items_false} for it in G.RJ_CHECKLIST_V2]
+    cl = [{"item": it, "ok": it not in items_false} for it in T.RJ_CHECKLIST_V2]
     q = (
         quotes
         if quotes is not None
@@ -377,7 +378,7 @@ def test_c2_feedback_is_bounded():
         for i in range(20)
     ]
     fb = U.c2_feedback_of(
-        _unit("explanatory"), _jo(tuple(G.RJ_CHECKLIST_V2), quotes=quotes), "x" * 10
+        _unit("explanatory"), _jo(tuple(T.RJ_CHECKLIST_V2), quotes=quotes), "x" * 10
     )
     head = fb.split("\n위 지적된 곳만", 1)[0]
     assert len(head) <= U.C2_FB_MAX_CHARS
