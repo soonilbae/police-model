@@ -350,3 +350,12 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - **`endpoint.roles`**: `tool.toml [precheck] items` 에 추가(rephrase 와 같음).
 - **동등성(원격 0)**: 기준 장부 `3ca83ba5252c`(+짝 `a8d7992581b5`) 재생 — 호출 2,214/2,214 열쇠 같음, 보낸 호출 0, calls 줄·단위 줄 959·레코드 330 차이 0, measure 차이 0. `output/` 변경 0.
 - **줄 수**: `cli.py` 1,084→517 · `checks.py` 1,183→722 · `params.py` 424→153 · `units.py` 425→254. (qagen `units.py` 의 다시 내보내기는 시험 호출부가 많아 이번 회차에 안 지웠다 — 남은 일.)
+
+## 판정 방식 비교 회차 2 구현 메모(2026-11-15 — 엔진 gc-7, tool-builder)
+
+- **명령 셋 구현**: `audit_import`·`rejudge`·`judge_compare` 는 엔진 공통 명령(`GenTool` 깃발 `audit_enabled`·`rejudge_enabled`). 도구 몫은 시트 꼴 훅(`auditsheet.py` — `AuditHooks`)과 개발 묶음 행 → 판정 입력 훅(`rjcand.py` — `judge_candidate_of`) 둘뿐이다.
+- **판정 탭 검증(원격 0, 기준 장부 재생)** ㉠: `current` 갈래를 `replay` 로 돌리면 문답 — 판정 항목 467·통과 331(판정 뒤 중복 제거 1건 전 — 기준 채택 330)·탭 열쇠 1,456/1,456(판정 825 + 왕복 525 + 망침 106)·보낸 호출 0, `rejudge.current_matches_base`·`rejudge.base_judge_covered` 통과.
+- **`rejudge.current_matches_base` 의 범위(GE93)**: **기준 장부 항목에 대해서만** 장부 판정과 100% 같고 그 항목의 호출 열쇠가 모두 기준 장부에 있어야(보낸 호출 0) 한다. 개발 묶음 전용 항목(원격)은 대상이 아니다.
+- **기준 재생 음성 대조**: 검사 하나를 뺀 도구 사본으로 돌리면 기준에 없는 요청이 나와 판정 전에 `rejudge_base_mismatch`(`rejudge.base_replays`, 끝 코드 2)로 멈춘다(문답 사본 ㉠).
+- **감사 입력 금지(GE81)**: `audit.forbidden_in_pilot` 은 엔진 `gencheck.audit_forbidden_findings` 로 옮겨 `generate` 명령에만 적용한다(`audits` 칸은 공통 파라미터 — rejudge·judge_compare·compare 가 받음).
+- v1 에서 가져온 것·버린 것: 해당 없음(v1 에 판정 방식 비교 명령이 없음 — 개발 묶음 감사 폴더 꼴만 v2 파일럿 회차들의 산물).

@@ -365,7 +365,7 @@ network = false            # engine = fake
 
 ## 14. 판정 방식 비교 명령 셋 — 계약 문안(회차 1, 2026-11-15 D2-0481)
 
-정본 설계 = `docs/design/generation-engine.md` 판 4.1 §E9.10. 이 절은 그 설계를 이 도구의 계약 말로 옮긴 것이다(수치·표는 설계 한 곳 — 여기 복제하지 않음). **상태**: 타입 셋(`gen_audit`·`judge_rerun`·`judge_compare`)은 `types.toml` 에 들어감(회차 1). `tool.toml` 선언은 **회차 2 에서 파라미터 모델과 같은 커밋**으로 넣는다(GE73 — 소비 역할마다 같은 이름 파라미터가 있어야 계약 시험이 통과). 엔진 공통 범위(`scope.py`)는 고치지 않는다 — 새 postcheck 이름은 모두 타입 checks·requires 다(GE52). 계약 판 2 유지(추가만 — 엔진 설계 §E7.5). 명령 셋 모두 엔진 `gencli` 공통 명령(깃발 `audit_enabled`·`rejudge_enabled`, 도구 훅 `audit_rows`·`judge_candidate_of`).
+정본 설계 = `docs/design/generation-engine.md` 판 4.1 §E9.10. 이 절은 그 설계를 이 도구의 계약 말로 옮긴 것이다(수치·표는 설계 한 곳 — 여기 복제하지 않음). **상태**: 타입 셋(`gen_audit`·`judge_rerun`·`judge_compare`)은 `types.toml` 에 들어감(회차 1). `tool.toml` 선언은 **회차 2 에서 파라미터 모델과 같은 커밋**으로 넣는다(GE73 — 소비 역할마다 같은 이름 파라미터가 있어야 계약 시험이 통과). 〔회차 2, 2026-11-15〕 **구현됨** — 엔진 `gc-7`(`audit.py`·`rejudge.py`·`judgecmp.py`·`packflow` 판정 탭·`pack` 판정 변형 폴더·`errors.ERRORS`), `tool.toml` 선언과 파라미터 모델을 같은 커밋으로, 레시피 실행 단계·config 실키. 판정 변형 `pack/judge_variants/aligned/`·`rp.align`(`rpalign.py`·`plugins_judge.py`). 실행(원격)은 회차 3. 엔진 공통 범위(`scope.py`)는 고치지 않는다 — 새 postcheck 이름은 모두 타입 checks·requires 다(GE52). 계약 판 2 유지(추가만 — 엔진 설계 §E7.5). 명령 셋 모두 엔진 `gencli` 공통 명령(깃발 `audit_enabled`·`rejudge_enabled`, 도구 훅 `audit_rows`·`judge_candidate_of`).
 
 판정 모델은 모든 갈래에서 짝 판정 모델 하나(`synth.generation.cross_judge.pairs` — D2-0478 ①). 갈래는 판정 **방식**만 다르다: `current`(지금 — 판정 에이전트 반복, 기준) · `single`(한 번 호출 — 비용 절감) · `aligned`(문장 맞대기 — 품질 개선, **이 도구만**).
 
@@ -562,3 +562,12 @@ v1 에서 가져온 것/버린 것(D2-0054): 규칙을 줄일 때도 v1 처럼 �
 - **시험 하나 추가**: `test_plugin_reads_params`(엔진 `pmodel_gen/testing/params_spy.py` 로 플러그인 호출 동안 `ctx.params` 읽기를 기록 — 선언한 `reads_params`·같은 열쇠 쪽 표지 밖이면 실패). rephrase 에서는 위반이 없었고, `feedback`(피드백 글 sha 가 시도 열쇠에 듦)·`units`(실행 쪽 칸은 단위 목록만 바꿈)는 구조상 면제(근거는 `params_spy.py` 머리 글).
 - **동등성(원격 0)**: 기준 장부 `e948c598febc`(+짝 `e73261bd7a58`) 재생 — 호출 3,203/3,203 열쇠 같음, 보낸 호출 0(cached_reuse 3,203), calls 줄·단위 줄 370·조각 줄 127 차이 0, measure 차이 0, units.json 차이는 허용 칸(`inputs[len]` — reuse 입력 하나 더)뿐. 실행 전후 `output/rephrase`·`output/qagen` 파일 목록·크기·시각 변경 0.
 - **줄 수**: `cli.py` 1,019→416 · `checks.py` 1,066→605 · `params.py` 523→251 · `units.py` 374→156 · `compare.py` 709→0(엔진으로).
+
+## 판정 방식 비교 회차 2 구현 메모(2026-11-15 — 엔진 gc-7, tool-builder)
+
+- **명령 셋 구현**: `audit_import`·`rejudge`·`judge_compare` 는 엔진 공통 명령(`GenTool` 깃발 `audit_enabled`·`rejudge_enabled`). 도구 몫은 시트 꼴 훅(`auditsheet.py` — `AuditHooks`)과 개발 묶음 행 → 판정 입력 훅(`rjcand.py` — `judge_candidate_of`) 둘뿐이다.
+- **판정 탭 검증(원격 0, 기준 장부 재생)** ㉠: `current` 갈래를 `replay` 로 돌리면 다르게쓰기 — 판정 항목 366·통과 127(기준 채택 127)·탭 열쇠 1,027/1,027(판정 883 + 망침 144)·보낸 호출 0, `rejudge.current_matches_base`·`rejudge.base_judge_covered` 통과.
+- **`rejudge.current_matches_base` 의 범위(GE93)**: **기준 장부 항목에 대해서만** 장부 판정과 100% 같고 그 항목의 호출 열쇠가 모두 기준 장부에 있어야(보낸 호출 0) 한다. 개발 묶음 전용 항목(원격)은 대상이 아니다.
+- **기준 재생 음성 대조**: 검사 하나를 뺀 도구 사본으로 돌리면 기준에 없는 요청이 나와 판정 전에 `rejudge_base_mismatch`(`rejudge.base_replays`, 끝 코드 2)로 멈춘다(문답 사본 ㉠).
+- **감사 입력 금지(GE81)**: `audit.forbidden_in_pilot` 은 엔진 `gencheck.audit_forbidden_findings` 로 옮겨 `generate` 명령에만 적용한다(`audits` 칸은 공통 파라미터 — rejudge·judge_compare·compare 가 받음).
+- v1 에서 가져온 것·버린 것: 해당 없음(v1 에 판정 방식 비교 명령이 없음 — 개발 묶음 감사 폴더 꼴만 v2 파일럿 회차들의 산물).
