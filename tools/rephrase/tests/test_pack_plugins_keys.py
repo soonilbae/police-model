@@ -265,6 +265,14 @@ ALT_RUN = {
     "purpose": "cpt",
     "variants": 1,
     "min_chars": 50,
+    # 생성 범위 고르기·부칙·보존 단위·동시 단위 수(엔진 gc-11 — D2-0498) — 어느 자리가 있나만 바꿈
+    "part": {"of": 20, "take": [0]},
+    "subsets": {"kci": {"of": 10, "take": [0]}},
+    "police_ministries": ["경찰청"],
+    "src_filters": {"precedent": {"사건종류명": ["형사"]}},
+    "concurrency": 24,
+    "exclude_addenda": True,
+    "held_granularity": "item",
     # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 감사 폴더·채택 기준은 run 정체에만
     "rounds": ["audit9"],
     "audit_dir": "work/p3-baseline",

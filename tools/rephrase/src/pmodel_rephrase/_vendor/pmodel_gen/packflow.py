@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/packflow.py
-# sha256: a45b1b922a678cf843ed2b41a251db85d857f0b19c653fed334413f71f0c56fe
+# sha256: 1341144e4f18e8ede5f1069725d1c8b0207b2060a17b60b3b2fd5dbbbbf02896
 # SPDX-License-Identifier: Apache-2.0
 """묶음 구동 흐름 — 묶음 선언·등록된 플러그인만으로 단위 하나를 끝까지 돌린다(엔진 설계 §E3.1·§E3.2·§E4·§E5).
 
@@ -835,6 +835,17 @@ async def _solve_and_verify(
 # ───────────────────────────── 단위 흐름 ─────────────────────────────
 
 
+def restore_steps(ctx: PluginCtx, steps: Mapping[str, str] | None) -> None:
+    """여러 단계 묶음의 앞 단계 글 되살리기(gc-9 — docs/tools/sftgen.md §6.3 E1·E2·E3): 단계 글(`state.steps`)과 같은 이름 프롬프트 자리(`state.slots[<단계>]`)만.
+    `<단계>.<칸>` 자리(구조 출력 칸 값)는 되살리지 않는다(E3). `steps` 가 비면 아무것도 하지 않는다 — 한 단계 묶음의 요청 바이트·열쇠 그대로(E4)."""
+    if not steps:
+        return
+    assert ctx.state is not None
+    for name, text in steps.items():
+        ctx.state.steps[str(name)] = str(text)
+        ctx.state.slots[str(name)] = str(text)
+
+
 def _make_ctx(rt: PackRuntime, unit: Any) -> PluginCtx:
     state = UnitState()
     ctx = PluginCtx(rt, unit, {}, "", state)
@@ -1126,6 +1137,9 @@ async def run_pack_probes(
             break
         o = ok[uid]
         ctx = _make_ctx(rt, units[uid])
+        restore_steps(
+            ctx, o.extra.get("steps")
+        )  # E1 — 통과 단위의 앞 단계 글(여러 단계 묶음에만 있음)을 망침 판정 자리로
         broken = breaker(ctx, o.text or "", per_kind)
         if broken is None:
             unbreakable += 1
@@ -1175,6 +1189,7 @@ __all__ = [
     "enabled_check_names",
     "judge_step",
     "probe_order",
+    "restore_steps",
     "run_pack_probes",
     "run_pack_unit",
     "snapshot_ctx",

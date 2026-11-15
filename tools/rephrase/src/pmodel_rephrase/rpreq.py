@@ -13,10 +13,12 @@ from typing import Any
 
 from . import diversity as D
 from . import gencore as G
+from . import heldmap as HM
 from . import packdata as PK
 from . import rpcheck as RC
 from . import sentcheck as SCK
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import selection as SEL
 from ._vendor.pmodel_gen.pack import render
 from .params import STYLES_IMPLEMENTED, RephraseParams
 from .rpchk import diversity_of, run_fact_checks
@@ -493,34 +495,74 @@ def user_prompt(
 # ───────────────────────────── 단위 나누기(units 플러그인) ─────────────────────────────
 
 
-def units_from(
-    ctx: Any, rows: list[dict[str, Any]], held_docs: set[str]
-) -> tuple[list[Unit], list[G.UnitOutcome]]:
-    """`units` 플러그인 `rp.units` — 첫 인자는 엔진 꼴 `PluginCtx`(`for_build`: 파라미터만 있는 맥락, 엔진 설계 §E5.1 〔판 3〕)."""
-    p: RephraseParams = ctx.params
-    rows = sorted(rows, key=lambda r: r["id"])
+#: 법령·행정규칙 부칙 조각 표지(조각 `metadata.doc_kind`) — sftgen `sgtypes.ADDENDA_DOC_KINDS` 와 같은 값(D2-0493 ②·D2-0498 ②)
+ADDENDA_DOC_KINDS = ("law_addenda", "admrul_addenda")
+
+
+def is_addenda(row: Mapping[str, Any]) -> bool:
+    """법령·행정규칙 부칙 조각인가 — 조각 레코드 `metadata.doc_kind`(결정적 표지, 본문 글자 추측 아님)."""
+    return (row.get("metadata") or {}).get("doc_kind") in ADDENDA_DOC_KINDS
+
+
+def run_rows(
+    p: RephraseParams, rows: Sequence[Mapping[str, Any]]
+) -> tuple[list[Any], SEL.Selection]:
+    """이 run 의 조각 — id 순 → 해시 몫·원천별 부분 몫(엔진 gc-11 `selection.take_rows`) → 표본 실행 `limit`. 두 번 적용해도 같음(멱등)."""
+    out = sorted(rows, key=lambda r: r["id"])
+    out, sel = SEL.take_rows(p, out, lambda r: stratum_of(r, p.strata))
     if p.limit is not None:
-        rows = take_spread(rows, p.limit, lambda r: stratum_of(r, p.strata))
+        out = take_spread(out, p.limit, lambda r: stratum_of(r, p.strata))
+    return out, sel
+
+
+def held_view_of(p: RephraseParams, held: Any, rows: Sequence[Mapping[str, Any]]) -> HM.HeldView:
+    """보존 판정 꼴 — `held_granularity = item` 이면 엔진 gc-10 `HeldUnits`(문서째·조항)를 조각 대응(heldmap)으로,
+    doc(옛 동작)이면 보존 단위가 하나라도 있는 문서 전부를 문서째로. `rows` 는 **몫으로 거르기 전 입력 전부**(앞 조각에서 이어지는 조를 찾는 색인)."""
+    if isinstance(held, HM.HeldView):
+        return held
+    if p.held_granularity == "item" and hasattr(held, "items"):
+        return HM.held_view(held, [HM.chunk_of(r) for r in rows])
+    docs = held.docs if hasattr(held, "docs") else held
+    return HM.held_view(set(docs or ()), [])
+
+
+def units_from(
+    ctx: Any, rows: list[dict[str, Any]], held: Any
+) -> tuple[list[Unit], list[G.UnitOutcome]]:
+    """`units` 플러그인 `rp.units` — 첫 인자는 엔진 꼴 `PluginCtx`(`for_build`: 파라미터만 있는 맥락, 엔진 설계 §E5.1 〔판 3〕).
+    `held` = 보존 판정 꼴(`HeldView` — `_prepare` 가 입력 전부로 지음) 또는 엔진 `HeldUnits`·옛 문서 id 집합."""
+    p: RephraseParams = ctx.params
+    hv = held_view_of(p, held, rows)
+    rows, _sel = run_rows(p, rows)
     units: list[Unit] = []
     skipped: list[G.UnitOutcome] = []
     for r in rows:
         c = r["metadata"]["chunk"]
         why = None
+        hk: str | None = None
         om = r["metadata"].get("origin_method")
         if om not in (None, "human"):
             why = "generated_input"
         elif c["short"] or len(r["text"].strip()) < p.min_chars:
             why = "short"
-        elif c["doc_id"] in held_docs:
-            why = "held_out"
+        else:
+            hk = hv.verdict(HM.chunk_of(r))[0]
+            if hk is not None:
+                why = "held_out"
         stratum = stratum_of(r, p.strata)
         if why is None and stratum is None:
             why = "out_of_scope"
+        if why is None:
+            why = SEL.gate_reason(p, r, stratum)  # 소관·원천 필드 거름(엔진 gc-11) — 기본 꺼짐
+        if why is None and p.exclude_addenda and is_addenda(r):
+            why = "addenda"
         if why is None and FC.table_share(r["text"]) > TABLE_HEAVY_SHARE:
             why = "table_heavy"
         if why:
             o = G.UnitOutcome(r["id"], "skipped", reasons=[why])
             o.extra = {"split": (c.get("pilot") or {}).get("split")}
+            if why == "held_out" and p.held_granularity == "item":
+                o.extra["held"] = hk  # doc·item·unsure(조항 단위 run 만 — 옛 줄 모양 그대로)
             skipped.append(o)
             continue
         assert stratum is not None
