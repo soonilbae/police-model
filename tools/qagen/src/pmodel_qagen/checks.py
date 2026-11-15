@@ -305,7 +305,8 @@ class Inputs:
         }  # 보존 문서 전체(어느 정책이든 등록된 문서) — 입력 쪽 제외와 같은 셈
         self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
         self.all_chunks = [U.make_chunk(r, p.strata) for r in self.rows]
-        U.attach_topics(self.all_chunks)  # 판 3.3 — 생성 때와 같은 주제 이름 재료
+        if p.topic_name_hint:  # 판 3.5 — 생성 때와 같은 켬/끔(기본 끔)
+            U.attach_topics(self.all_chunks)  # 판 3.3 — 생성 때와 같은 주제 이름 재료
         self.chunk_by_id = {c.id: c for c in self.all_chunks}
         self.law_names = U.law_name_table(self.rows)
         self.bm25 = K.build_bm25((c.id, c.text) for c in self.all_chunks)

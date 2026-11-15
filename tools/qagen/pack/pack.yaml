@@ -1,7 +1,7 @@
 # 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2. 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
 schema: pack-1
 id: cpt-qa
-version: "3.5"                       # 사람이 부르던 「생성 판」 이름(판 3.5 — 묶음 선언만 바뀌고 요청 바이트는 그대로: 맥락 플러그인 이름·풀이 칸 이름·판정 기록 칸). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
+version: "3.6"                       # 사람이 부르던 「생성 판」 이름(판 3.6 — D2-0492 ② 「한 번만 고침」: 주제 이름 안내 끔(파라미터 topic_name_hint 기본 false — 생성 칸 요청은 이것만 바뀜)·판정 칸에 대조 표(qg.align)·점검표 V5. 직전 3.5 = 묶음 선언만 바뀐 엔진 이행 판, 사람이 부르던 이름으로는 「문답 판 3.4 → 3.5」). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
 purpose: cpt
 output: {type: synthetic_jsonl, role: items}         # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-5}
@@ -10,7 +10,7 @@ plugins:                             # 코드 플러그인 이름 — 등록표�
   units: [qg.units]
   span: [qg.span]
   assign: [qg.assign]
-  context: [qg.slots]
+  context: [qg.slots, qg.align]     # qg.align = 대조 표(판정·망침 칸 자리 aligned_pairs·pair_count — 판 3.6, D2-0492 ② (나). 다르게쓰기 rp.align 의 문답 꼴)
   feedback: [qg.feedback]
   verify: [qa-roundtrip-1]
   breaker: [qg.break_candidate]
@@ -22,7 +22,7 @@ compose:                             # skill 이어 붙이기 — {축} = assign
 prompts:                             # 칸 → {id(사람이 읽는 판 이름), user, system?}
   gen: {id: qg-7, user: prompts/gen.user.txt}
   roundtrip: {id: qx-7, user: prompts/roundtrip.user.txt, system: prompts/roundtrip.system.txt}
-  judge: {id: qj-7, user: prompts/judge.user.txt}
+  judge: {id: qj-8, user: prompts/judge.user.txt}   # qj-8 = 대조 표를 보고 짝마다 점검(판 3.6). 판정 방식은 도구 반복 그대로(D2-0486 ②·D2-0488 ① — 문답 한 번 호출 기각)
 flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔
   generate:
     steps: [{name: question, schema: schemas/question.schema.json, final_tool: QuestionOut}]   # 참거짓 꼴은 forms.yaml 이 진술 스키마(StatementOut)로 바꿈
@@ -30,7 +30,7 @@ flow:                                # 칸 켬/끔·이름·파라미터 참조 
   rewrite: {after_c1: 1}             # 재시도 한 번(D2-0441 ④ — 계약 상수). 판정 탈락 되돌림은 이 도구에 없음
   solve: {role: judge, schema: schemas/roundtrip.schema.json, final_tool: RoundtripOut, mode: with_source, prompt: roundtrip, cell: roundtrip, c2_key: roundtrip}   # 풀이 칸 = 왕복 답(호출 칸 이름 roundtrip — 시드에 듦). 결과는 단위 줄 c2.roundtrip 에도 적음
   verify: {verifier: qa-roundtrip-1, reason: c2.roundtrip_mismatch}   # 불일치 탈락 이유 이름(옛 이름 그대로 — 새 생성기는 쓰지 않으면 v.<검증기>)
-  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true, record_fields: [ambiguous]}   # ambiguous = 판정이 낸 기록만 칸(D2-0464 — verdict 에 영향 없음)
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true, record_fields: [ambiguous, pairs]}   # ambiguous = 판정이 낸 기록만 칸(D2-0464 — verdict 에 영향 없음). pairs = 대조 표 짝마다 판정(판 3.6 — 감사 대조용 기록만). 스키마 = 짝(pairs) + 점검표 V5
   probe: {breaker: qg.break_candidate, n: {param: judge_probes}}
 loop:                                # LLM 도구 반복 — 호출 칸(gen·judge) → 설정. 이 열쇠가 없으면 그 칸은 단일 호출(왕복 칸은 언제나 단일 호출)
   gen: {on: {param: harness}, tools: [read_neighbor, check_question, law_full_name], call_limit: {param: agent_max_model_calls}}

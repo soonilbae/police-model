@@ -426,7 +426,7 @@ def test_roundtrip_system_prompt_asks_for_shortest_phrase_not_whole_sentence():
         ("qg-base", 7),
         ("qg-form-span-question", 3),
         ("qg-form-truefalse", 5),
-        ("qj-base", 11),
+        ("qj-base", 12),  # 판 3.5 — 점검표 V5·대조 표
         ("qj-form-truefalse", 9),
     ],
 )

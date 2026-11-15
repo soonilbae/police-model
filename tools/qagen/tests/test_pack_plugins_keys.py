@@ -50,7 +50,7 @@ def test_pack_is_valid_and_declares_the_expected_generator():
         "cpt",
         {"type": "synthetic_jsonl", "role": "items"},
     )
-    assert pk.decl["version"] == "3.5" and pk.decl["engine"]["min"] == "gc-5"
+    assert pk.decl["version"] == "3.6" and pk.decl["engine"]["min"] == "gc-5"
     forms = {f["id"]: f for f in pk.forms()["forms"]}
     assert set(forms) == set(P.FORMS), "꼴 id 는 지금 qagen 꼴 이름 그대로"
     assert forms["truefalse"]["final_tool"] == "StatementOut" and all(
@@ -69,7 +69,11 @@ def test_pack_is_valid_and_declares_the_expected_generator():
     assert U.prompt_template(U.PROMPT_RT_ID, "system.txt").strip() and "{ask}" in U.prompt_template(
         U.PROMPT_RT_ID
     )
-    assert (U.PROMPT_GEN_ID, U.PROMPT_RT_ID, U.PROMPT_JUDGE_ID) == ("qg-7", "qx-7", "qj-7")
+    assert (U.PROMPT_GEN_ID, U.PROMPT_RT_ID, U.PROMPT_JUDGE_ID) == (
+        "qg-7",
+        "qx-7",
+        "qj-8",
+    )  # 판 3.5(묶음 3.6) — 판정 프롬프트에 대조 표
 
 
 def test_checklist_items_and_reasons_equal_the_judge_schema_enums():
@@ -78,11 +82,18 @@ def test_checklist_items_and_reasons_equal_the_judge_schema_enums():
     assert (
         [i["id"] for i in cl["items"]]
         == sch["properties"]["checklist"]["items"]["properties"]["item"]["enum"]
-        == list(U.QJ_CHECKLIST_V4)
+        == list(U.QJ_CHECKLIST_V5)  # 판 3.5(묶음 3.6) — V4 + position_kept·false_value_false
     )
     assert cl["reasons"] == sch["properties"]["reasons"]["items"]["enum"] == list(U.QJ_REASONS_V3)
     assert U.QJ_CHECKLIST_V4[:-1] == U.QJ_CHECKLIST_V3 and "multiple_answers" not in U.QJ_REASONS_V3
-    assert list(sch["properties"]) == ["checklist", "ambiguous", "verdict", "reasons", "quotes"], (
+    assert list(sch["properties"]) == [
+        "pairs",
+        "checklist",
+        "ambiguous",
+        "verdict",
+        "reasons",
+        "quotes",
+    ], (  # 판 3.5 — 대조 표 짝(pairs)이 먼저
         "속성 순서가 뜻을 가짐 — 파일이 정렬돼 있으면 안 됨"
     )
     assert list(PK.pack().schema("schemas/question.schema.json").obj["properties"]) == ["question"]
@@ -234,6 +245,7 @@ ALT_REQUEST = {
     "strata": {"law": ["a-source"]},
     "qa_rules": {"forbid_metadata_questions": False},
     "boundary_terms": ["이상"],
+    "topic_name_hint": True,  # 판 3.5 — 주제 이름 안내 켬/끔(생성 칸 요청 바이트를 바꿈)
     "fact_checks": ["numbers"],  # 검사 쪽 표지지만 자기 점검 도구(check_question)가 읽음
     "judge_arm": {"mode": "single", "kind": "cost"},  # 판정 요청 짓는 법(갈래)
 }

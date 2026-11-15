@@ -194,3 +194,10 @@ python -m pmodel_qagen toolspec [--check|--write|--sync-copies]
 - **자리 수가 달라짐**: 조각 370·시드 0·조각당 3·사실당 2꼴 — 판 3.3 699 → 새 705(응용 39 → 31, 참거짓 294 → 304 …, 판 3.2 는 723; 차이 18 은 판 3.3 에서 남긴 명사구 규칙 — 문장 머리 부사 목록 55 → 83 + 정의 용어·바꿔 넣는 이름 검사 — 이 둘을 끄면 총 723 으로 판 3.2 와 같음).
 - 설정 배선 필요 없음(config 키 추가 없음). 시험: `tests/test_v34_cleanup.py` 신규(음성 대조 포함).
 
+
+## 판 3.5(묶음 version 3.6) — D2-0492 ② 「A」 한 번만 고침 구현 메모
+
+- 자세한 변경·재생 수치는 [`docs/tools/qagen.md` 판 3.5 회차 메모](../../docs/tools/qagen.md). 공용 엔진 사본(`_vendor`)·`qakit`(`qk-10`)·생성 칸 프롬프트(`qg-7`)·생성 skill 은 그대로.
+- **주제 이름 안내 끔**: 새 파라미터 `topic_name_hint`(기본 false). 끄면 `attach_topics` 를 부르지 않아 생성 안내의 주제 이름 부분·기록만 규칙 `topic_name_missing`·이름 가리기가 함께 빠진다(법령·별표 이름 안내는 그대로).
+- **판정 대조 표**: context 플러그인 `qg.align`(`qgalign.py`·`plugins_judge.py`) — 근거 문장 ↔ 질문, 정답(거짓 값을 넣은 근거 문장·응용 기준 ↔ 상황 값), 출처 위치(본칙/부칙·조문·별표·바로 앞/뒤 머리글). 판정 프롬프트 `qj-8`·스키마 `pairs`·점검표 V5(`position_kept`·`false_value_false`). 판정은 도구 반복 그대로.
+- 시험: `tests/test_v35_align_topic.py` 신규, 옛 시험의 판·skill 판·점검표 핀 갱신.

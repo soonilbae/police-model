@@ -2842,6 +2842,69 @@ stages:
           items: qagen-confirm
           units: qagen-confirm-units
 
+  chunk_confirm2:                           # 2026-11-15 사람 결정 D2-0492 ② 「A」: 문답 판 3.5 를 확인할 두 번째 처음 보는 표본 — 또 다른 시드(synth.generation.confirm2_seed). chunk_confirm 과 같은 꼴
+    tool: chunk
+    command: sample
+    runs:
+      - id: pilot
+        consumes:
+          chunks:
+            - "art://chunk/law-chunks@approved"
+            - "art://chunk/precedent-chunks@approved"
+            - "art://chunk/admrul-chunks@approved"
+            - "art://chunk/admrul-hwp-md-chunks@approved"
+            - "art://chunk/police-manual-md-chunks@approved"
+            - "art://chunk/police-textbook-md-chunks@approved"
+            - "art://chunk/police-investigation-textbook-md-chunks@approved"
+            - "art://chunk/kci-md-chunks@approved"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          chunks_per_stratum: synth.generation.pilot.chunks_per_stratum
+          confirm_share: synth.generation.pilot.confirm_share
+          seed: synth.generation.confirm2_seed
+        outputs:
+          out: confirm2-chunks
+
+  qagen_confirm2:                           # D2-0492 ② 「A」: 문답 판 3.5(주제 이름 안내 끔·판정 대조 표) 확인 표본 — 네트워크 단계                              # 네트워크 단계 — 원격 끝점만. derive 덮음 입력(covered)은 study-v0 위 derive 학습 산출이 생기면 더함(지금 없음 — measure coverage.derive_input = null)
+    tool: qagen
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/confirm2-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-confirm2
+          units: qagen-confirm2-units
+
   sftgen_first_look:                        # 지시학습 문답 첫 보기 20 자리(계약 docs/tools/sftgen.md 판 1.1 §15.1·§15.2 ②) — 네트워크 단계(우리 끝점만 — compute.network_stages, D2-0479 ② 상시 승인)
     tool: sftgen                            #   입력은 판 번호로 고정(@v<N> — GE124): 파일럿 조각 v3 = 승인 판 · 봉인 셋 v2 = 한 pbench 실행의 셋(precheck inputs.sealed_same_run — GE141)
     command: generate                       #   limit = 계획 자리 수(나눔 표지 opt 쪽에서만, 층·꼴로 고르게 — GE140) → 표본 산출. 감사 시트 단계는 판 1.2(GE128·GE133) — 첫 보기 읽기는 조율자가 감사 표본을 뽑아 두 감사자에게

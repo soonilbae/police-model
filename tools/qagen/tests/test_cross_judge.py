@@ -296,10 +296,14 @@ def test_precheck_checks_the_paired_endpoint_like_the_main_one(tmp_path, monkeyp
 
 def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
     props = U.JUDGE_SCHEMA["properties"]
-    assert list(props)[0] == "checklist" and U.JUDGE_SCHEMA["required"][0] == "checklist"
-    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.QJ_CHECKLIST_V4)
+    # 판 3.5(묶음 3.6) — 대조 표 짝(pairs)을 먼저 적고 점검표 V5 를 적는다
+    assert list(props)[:2] == ["pairs", "checklist"] and U.JUDGE_SCHEMA["required"][:2] == [
+        "pairs",
+        "checklist",
+    ]
+    assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.QJ_CHECKLIST_V5)
     body = G.load_skill(U.SKILLS_DIR, "qj-base").body
-    assert all(f"`{i}`" in body for i in U.QJ_CHECKLIST_V4)
+    assert all(f"`{i}`" in body for i in U.QJ_CHECKLIST_V5)
     for phrase in (
         "동법",
         "이러한",
@@ -310,7 +314,7 @@ def test_qa_judge_schema_skill_and_override_use_the_qa_checklist():
         "자연스러운 한국어",
     ):
         assert phrase in body, phrase
-    assert U.PROMPT_JUDGE_ID == "qj-7" and "checklist" in U.prompt_template("qj-7")
+    assert U.PROMPT_JUDGE_ID == "qj-8" and "checklist" in U.prompt_template("qj-8")
     src = "경찰관은 필요한 때에는 동행을 요구할 수 있다. 이 경우 6시간을 초과할 수 없다."
     full = [{"item": i, "ok": True} for i in U.QJ_CHECKLIST_V4]
     ok = {
@@ -343,7 +347,7 @@ def test_fake_judge_fills_the_qa_checklist_and_conflict_is_forced_to_fail(tmp_pa
     assert rc == 0, log
     good = [s for s in slots_of(out) if s["status"] == "generated"]
     assert good and all(
-        [c["item"] for c in s["c2"]["checklist"]] == list(U.QJ_CHECKLIST_V4) for s in good
+        [c["item"] for c in s["c2"]["checklist"]] == list(U.QJ_CHECKLIST_V5) for s in good
     )
     out2, rc, _, log, _ = go(tmp_path / "b", knobs={"judge": "checklist_conflict"})
     assert rc == 0, log

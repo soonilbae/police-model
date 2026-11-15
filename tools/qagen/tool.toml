@@ -254,6 +254,7 @@ forms_per_span = { type = "int", minimum = 1, default = 2, doc = "한 사실(정
 bm25_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "역검색 답 가능성 문턱(config qagen.bm25_k) — null 이면 순위만 기록하고 버리지 않음(0 이 아님)" }
 qa_rules = { type = "object", required = false, fields = { forbid_metadata_questions = "bool", self_contained_question = "bool", distractors_by_code = "bool", reject_swap_value_in_evidence = "bool", normalize_number_format = "bool" }, doc = "문항 규칙 켜고 끄기(config synth.qa_generation_rules)" }
 fact_checks = { type = "array", items = "string", default = ["numbers", "polarity", "modality", "proviso"], doc = "켤 사실 보존 검사(config synth.fact_checks). 빠진 검사는 skip 으로 기록" }
+topic_name_hint = { type = "bool", default = false, doc = "교재·논문·매뉴얼 질문에 주제 이름(절 제목·문서 제목)을 밝히게 하는 안내와 그 재료(판 3.3·3.4)를 켤지 — 기본 끔(판 3.5, D2-0492 ② (가): 확인 표본 감사에서 틀린 절 제목을 붙인 결함 7/80). 끄면 생성 안내·기록만 규칙(topic_name_missing)·사실 보존 비교 전 주제 이름 가리기가 모두 빠진다. 법령 이름·별표 이름 안내는 이 값과 무관하게 그대로" }
 
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 문항 자리(조각 층 장부는 chunk_ledger·status). 비율의 분모가 0 이면 rate 는 null.
 [measures]

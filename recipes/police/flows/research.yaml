@@ -37,6 +37,8 @@ uses:
   - chunk_confirm      # D2-0488 ②: 판단용 확인 표본(다른 시드)
   - rephrase_confirm
   - qagen_confirm
+  - chunk_confirm2     # D2-0492 ② 「A」: 문답 판 3.5 확인 표본(시드 2)
+  - qagen_confirm2
   - sftgen_first_look   # 지시학습 문답 첫 보기 20 자리(sftgen 계약 판 1.1 §15.2 ② — 사람 보고 뒤 소량)
   - rephrase_dev_audit   # §E9.10 판정 방식 비교(단계 3) — 개발 묶음·판정 다시 하기·판정 비교
   - rephrase_rejudge_current

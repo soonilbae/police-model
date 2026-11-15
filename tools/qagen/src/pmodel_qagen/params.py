@@ -125,6 +125,12 @@ class QagenParams(GenParamsBase):
             "doc": "켤 사실 보존 검사(config synth.fact_checks). 빠진 검사는 skip 으로 기록"
         },
     )
+    topic_name_hint: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "교재·논문·매뉴얼 질문에 주제 이름(절 제목·문서 제목)을 밝히게 하는 안내와 그 재료(판 3.3·3.4)를 켤지 — 기본 끔(판 3.5, D2-0492 ② (가): 확인 표본 감사에서 틀린 절 제목을 붙인 결함 7/80). 끄면 생성 안내·기록만 규칙(topic_name_missing)·사실 보존 비교 전 주제 이름 가리기가 모두 빠진다. 법령 이름·별표 이름 안내는 이 값과 무관하게 그대로"
+        },
+    )
 
 
 PARAMS_MODEL = QagenParams
@@ -147,6 +153,7 @@ KEY_SIDE: dict[str, str] = {
     "fact_checks": "check",  # 사실 보존 검사의 켜는 갈래. 다만 자기 점검 도구(check_question)가 읽어 요청 쪽에도 듦(reads_params)
     "boundary_terms": "request",  # 자기 점검 도구·보존 검사가 읽는 경계어
     "min_chars": "run",
+    "topic_name_hint": "request",  # 판 3.5 — 생성 칸 안내(지식의 열쇠 줄)의 주제 이름 부분을 짓거나 뺌
 }
 
 OUTDATED: dict[str, str] = {}

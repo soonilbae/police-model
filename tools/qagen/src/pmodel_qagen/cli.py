@@ -254,7 +254,8 @@ def _prepare(
     """조각 → 문항 자리 배정(덮음 반영). 실행 환경은 호출 장부가 생긴 뒤 짓는다."""
     rows = sorted(F.iter_shards(chunks.dir / "documents"), key=lambda r: r["id"])
     all_chunks = [U.make_chunk(r, p.strata) for r in rows]
-    U.attach_topics(all_chunks)  # 판 3.3 — 주제 이름 재료(머리글·문서 제목)
+    if p.topic_name_hint:  # 판 3.5 — 주제 이름 안내는 기본 끔(D2-0492 ② (가)): 재료가 없으면 안내·기록만 규칙·이름 가리기가 모두 빠짐
+        U.attach_topics(all_chunks)  # 판 3.3 — 주제 이름 재료(머리글·문서 제목)
     taken = (
         U.take_spread(all_chunks, p.limit, lambda c: c.stratum)
         if p.limit is not None

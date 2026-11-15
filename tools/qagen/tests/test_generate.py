@@ -39,18 +39,18 @@ SKILL_VERSIONS = {
     "qg-src-manual": 5,
     "qg-src-precedent": 7,
     "qg-src-textbook": 4,
-    "qj-base": 11,
+    "qj-base": 12,  # 판 3.5 — 점검표 V5·대조 표
     "qj-form-list-question": 3,
     "qj-form-mcq4": 3,
     "qj-form-span-question": 4,
     "qj-form-truefalse": 9,
     "qj-form-value-question": 5,
     "qj-src-admrule": 3,
-    "qj-src-kci": 6,
+    "qj-src-kci": 7,
     "qj-src-law": 4,
-    "qj-src-manual": 6,
+    "qj-src-manual": 7,
     "qj-src-precedent": 7,
-    "qj-src-textbook": 5,
+    "qj-src-textbook": 6,
 }
 ONE_FORM = {
     "precedent": ["truefalse"],

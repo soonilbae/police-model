@@ -590,9 +590,9 @@ def test_qakit_version_and_skill_pins_for_case_facts():
         assert k in judge.body, k
     for name, v in (
         ("qj-src-precedent", 7),
-        ("qj-src-kci", 6),
-        ("qj-src-manual", 6),
-        ("qj-src-textbook", 5),
+        ("qj-src-kci", 7),  # 판 3.5 — 주제 이름 문단(절 제목은 출처 위치로)
+        ("qj-src-manual", 7),
+        ("qj-src-textbook", 6),
         ("qj-form-truefalse", 9),
         ("qj-form-value-question", 5),
         ("qj-form-span-question", 4),

@@ -253,11 +253,11 @@ def test_roundtrip_match_for_application_labels():
 
 def test_judge_checklist_v4_has_application_judgment_and_skills_describe_it():
     assert (*U.QJ_CHECKLIST_V3, "application_judgment") == U.QJ_CHECKLIST_V4
-    assert U.JUDGE_SCHEMA["properties"]["checklist"]["items"]["properties"]["item"]["enum"] == list(
-        U.QJ_CHECKLIST_V4
-    )
+    assert U.JUDGE_SCHEMA["properties"]["checklist"]["items"]["properties"]["item"]["enum"][
+        :8
+    ] == list(U.QJ_CHECKLIST_V4)  # 판 3.5 — V5 = V4 + 둘
     base = G.load_skill(U.SKILLS_DIR, "qj-base")
-    assert "`application_judgment`" in base.body and "여덟 항목" in base.body and base.version >= 9
+    assert "`application_judgment`" in base.body and "열 항목" in base.body and base.version >= 9
     form = G.load_skill(U.SKILLS_DIR, "qj-form-application")
     assert (
         form.version >= 2

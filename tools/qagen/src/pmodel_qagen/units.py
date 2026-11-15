@@ -140,7 +140,11 @@ SKILLS_DIR = PK.SKILLS_DIR
 _CHECKLIST = PK.pack().checklist("checklists/judge.yaml")
 
 
-QJ_CHECKLIST_V4 = tuple(it["id"] for it in _CHECKLIST["items"])
+#: 점검표 V5(판 3.6 묶음 — D2-0492 ② (나): V4 + position_kept·false_value_false) = 묶음 점검표 항목 전부. V4·V3 은 옛 판정 기록 대조용 앞부분
+QJ_CHECKLIST_V5 = tuple(it["id"] for it in _CHECKLIST["items"])
+
+
+QJ_CHECKLIST_V4 = QJ_CHECKLIST_V5[:8]
 
 
 QJ_CHECKLIST_V3 = QJ_CHECKLIST_V4[:-1]
