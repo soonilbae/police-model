@@ -12,4 +12,5 @@ sftgen:                        # 실키(구현 회차 1 — 2026-11-15)
     kci:       [definition, explanatory]   # 논문은 정의·설명 꼴만(D2-0487 ①) — 경찰 몫 아님(D2-0487 ⑦)
     precedent: null            # 판례 제외(D2-0487 ①) — 판례 법리는 CPT 문답의 응용 꼴(D2-0464 ②)
   min_chars: 500               # 2026-11-15 사람 결정 D2-0488 ③: 이보다 짧은 조각은 생성 전에 뺌(skipped short). 다르게쓰기 값(synth.rephrase.min_chars)과 따로 — 그 근거(짧은 글은 복사가 됨)는 문답에 없음(계약 §12.1 GE123)
+  exclude_addenda: true        # 2026-11-15 사람 결정 D2-0493 ②: 법령·행정규칙 부칙 조각(개정령 시행일·적용례·경과조치 — 조각 metadata.doc_kind 가 law_addenda·admrul_addenda)을 생성 전에 뺌(skipped addenda). false 면 부칙도 자리가 됨
   first_look_units: 20         # 첫 보기 실행의 계획 자리 수(D2-0487 순서 「20 단위 파일럿」) — 레시피 sftgen_first_look 의 limit. 자리는 나눔 표지 opt 쪽에서만, 층·꼴로 고르게(계약 §10·§15.2 ② — GE140)

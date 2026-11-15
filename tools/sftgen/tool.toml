@@ -155,6 +155,7 @@ quality_target = { type = "object", required = false, nullable = true, fields = 
 num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
 near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 봉인 문항 근접 색인 overlap_index 참조(필수 — pbench near-index-v01). 질문이 봉인 문항과 가까우면 1차 탈락(sg.eval_near)" }
 forms = { type = "object", required = false, doc = "층별 허용 꼴(config sftgen.forms — 사람 결정 D2-0487 ①②). null 이거나 빠진 층의 조각은 skipped(out_of_scope). null 이 아닌 층의 원천이 허용 원천의 정본(계약 §5.3)" }
+exclude_addenda = { type = "bool", default = true, doc = "법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda — 개정령 시행일·적용례·경과조치)을 생성 전에 뺌(config sftgen.exclude_addenda — 사람 결정 D2-0493 ②). 끄면 부칙도 자리가 됨. 빠진 조각은 skipped(addenda)" }
 open_slots = { type = "array", items = "string", default = ["police_statute_qa", "domain_rephrase", "domain_doc_qa"], doc = "생성을 연 자리(config synth.open_slots) — 법령·행정규칙 층은 police_statute_qa, 그 밖 층은 domain_doc_qa 가 있어야 함(없으면 시작 전 forms_not_open)" }
 police_ministries = { type = "array", items = "string", default = ["경찰청"], doc = "소관 거름(config synth.generation.pilot.police_ministries) — 법령 metadata.src.소관부처 · 행정규칙 metadata.src.소관부처명(쉼표로 나눈 값)이 이 안인 문서만. 밖이면 skipped(ministry)" }
 max_items_per_chunk = { type = "int", minimum = 1, default = 3, doc = "조각마다 자리 수 상한(config synth.domain_doc_qa.max_items_per_chunk)" }
@@ -171,6 +172,7 @@ names = [
   "sftgen.slot_status",                # 자리 층 상태 개수(엔진 공통 셈 — 자리 단위) {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{}}
   "sftgen.ledger",                     # 자리 장부 보존식 {in = 자리 수, out = 채택, dropped{c1_<검사>, c2, gen_failed}} — in = out + Σ dropped(생성 공통 §G3)
   "sftgen.chunk_ledger",               # 조각 장부 보존식 {in = 조각 줄 수, out = 채택 자리가 있는 조각, dropped{skipped_<이유>, check_failed_<c1|c2>, gen_failed}}
+  "sftgen.excluded_addenda",           # 생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0493 ②) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 입력에 있던 부칙 조각 수(끈 경우에도 셈)}. enabled 가 false 면 chunks 는 0 이고 present_in_input 만 의미
   "sftgen.c1_pass_first",              # 첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(질문·응답 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null
   "sftgen.retry_recovery",             # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}
   "sftgen.c2_pass",                    # 판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}

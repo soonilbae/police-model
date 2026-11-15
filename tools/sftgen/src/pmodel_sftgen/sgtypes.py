@@ -3,7 +3,7 @@
 """조각·자리 타입과 자리 계획(units·span·assign 플러그인의 몸 — docs/tools/sftgen.md §5·§6·§7·§10).
 
 **장부 두 층**(계약 §13.2 — qagen 과 같은 꼴): 입력 조각마다 조각 줄(`kind = unit`), 조각 안 (꼴, 핵심 구간)마다 자리 줄(`kind = slot`, id = `<조각 id>@<꼴>@<시작>-<끝>`).
-생성 전 제외는 조각 줄에만(닫힌 목록 `held_out · short · out_of_scope · no_slot · table_heavy · ministry`). **재배정 없음** — 배정된 꼴의 핵심을 못 찾으면 그 꼴 자리를 짓지 않는다(X14).
+생성 전 제외는 조각 줄에만(닫힌 목록 `held_out · short · out_of_scope · no_slot · table_heavy · ministry · addenda`). **재배정 없음** — 배정된 꼴의 핵심을 못 찾으면 그 꼴 자리를 짓지 않는다(X14).
 
 자리 고르기(결정적 — T4): 조각마다 허용 꼴의 핵심 후보를 모두 찾고, 후보마다 순위 sha256(`slot:<seed>:<자리 id>`)으로 꼴을 돌아가며(설명형은 맨 뒤) `max_items_per_chunk` 까지.
 그 뒤 실행 전체에서 설명형 자리가 `explanatory_max_share` 를 넘지 않도록 순위가 뒤인 설명형 자리부터 뺀다(계획에서 지킴 — 최종 집행은 mix, D2-0487 ③).
@@ -28,7 +28,17 @@ TABLE_HEAVY_SHARE = 0.5
 #: 질문자 축(층별 허용 — 플러그인 규칙, 사람 값 아님 · 계약 §5.1). 시민은 법령·행정규칙 층만
 ASKERS_REGULATION = ("officer", "learner", "citizen")
 ASKERS_OTHER = ("officer", "learner")
-SKIP_REASONS = ("held_out", "short", "out_of_scope", "no_slot", "table_heavy", "ministry")
+SKIP_REASONS = (
+    "held_out",
+    "short",
+    "out_of_scope",
+    "no_slot",
+    "table_heavy",
+    "ministry",
+    "addenda",
+)
+#: 부칙 조각 표지 — 조각 레코드 `metadata.doc_kind`(ingest 어댑터가 문서에 붙이고 chunk 가 그대로 옮김, tools/chunk core.CARRY). 본문 글자를 추측하지 않음(D2-0493 ②)
+ADDENDA_DOC_KINDS = ("law_addenda", "admrul_addenda")
 FAMILY_OF = {"law": "regulation", "admrule": "regulation"}
 
 
@@ -196,6 +206,11 @@ def rank_of(sid: str, seed: int) -> str:
     return sha_hex(f"slot:{seed}:{sid}")
 
 
+def is_addenda(row: Mapping[str, Any]) -> bool:
+    """법령·행정규칙 부칙 조각인가 — 조각 레코드 `metadata.doc_kind` 가 `law_addenda`·`admrul_addenda`(결정적 표지, 본문 글자 추측 아님)."""
+    return (row.get("metadata") or {}).get("doc_kind") in ADDENDA_DOC_KINDS
+
+
 def forms_of(p: SftgenParams, stratum: str | None) -> list[str]:
     if stratum is None:
         return []
@@ -210,6 +225,8 @@ def _chunk_skip(p: SftgenParams, ch: Chunk, held: set[str]) -> str | None:
     mins = ministries_of(ch.row, ch.stratum)
     if mins is not None and not (set(mins) & set(p.police_ministries)):
         return "ministry"
+    if p.exclude_addenda and is_addenda(ch.row):
+        return "addenda"
     if len(ch.text) < p.min_chars:
         return "short"
     if FC.table_share(ch.text) > TABLE_HEAVY_SHARE:

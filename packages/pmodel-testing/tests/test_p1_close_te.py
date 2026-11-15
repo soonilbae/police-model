@@ -233,6 +233,7 @@ READ_NEW_KEYS = {
     "qagen.forms_per_span",  # qagen_pilot 의 forms_per_span(D2-0465 — 같은 사실 여러 꼴)
     "sftgen.forms",  # sftgen_first_look 의 forms(sftgen 의 대표 잎 — D2-0487 ①②)
     "sftgen.min_chars",  # sftgen_first_look 의 min_chars(D2-0488 ③)
+    "sftgen.exclude_addenda",  # sftgen_first_look 의 exclude_addenda(D2-0493 ② — 부칙 조각 제외)
     "sftgen.first_look_units",  # sftgen_first_look 의 limit(첫 보기 20 자리)
     # 판정 방식 비교(단계 3) 배선(2026-11-15 회차 2 — 엔진 설계 §E9.10 (라), GE88): synth.generation 아래 새 잎(선언 집합은 synth.generation 한 키로 접힘)이 실제로 읽힘
     "synth.generation.dev_bundle.rephrase",  # rephrase_dev_audit 의 rounds

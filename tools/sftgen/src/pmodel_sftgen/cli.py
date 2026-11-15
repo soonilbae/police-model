@@ -250,6 +250,19 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "dropped": dict(sorted(cdrop.items())),
     }
     m[f"{pre}.status"] = {**cstat, "skipped": dict(sorted(cskip.items()))}
+    # 부칙 조각 제외(D2-0493 ②) — 거른 수(장부의 skipped addenda 와 같은 수)와, 입력에 있던 부칙 조각 수(끈 경우에도 셈 — 「없음」≠ 0)
+    ad_by: Counter[str] = Counter()
+    for ln in chunk_lines:
+        if ln["status"] == "skipped" and ln["reasons"][0] == "addenda":
+            ad_by[str(plan.plans[ln["id"]].chunk.stratum)] += 1
+    m[f"{pre}.excluded_addenda"] = {
+        "enabled": c.p.exclude_addenda,
+        "chunks": sum(ad_by.values()),
+        "by_stratum": dict(sorted(ad_by.items())),
+        "present_in_input": sum(
+            1 for cid in plan.taken_chunk_ids if T.is_addenda(plan.plans[cid].chunk.row)
+        ),
+    }
 
     def by(key: Any) -> dict[str, Any]:
         d: dict[str, dict[str, int]] = {}

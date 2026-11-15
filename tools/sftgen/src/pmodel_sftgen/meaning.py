@@ -44,6 +44,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "sftgen.slot_status": "자리 층 상태 개수(엔진 공통 셈 — 자리 단위) {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{}}",
         "sftgen.ledger": "자리 장부 보존식 {in = 자리 수, out = 채택, dropped{c1_<검사>, c2, gen_failed}} — in = out + Σ dropped(생성 공통 §G3)",
         "sftgen.chunk_ledger": "조각 장부 보존식 {in = 조각 줄 수, out = 채택 자리가 있는 조각, dropped{skipped_<이유>, check_failed_<c1|c2>, gen_failed}}",
+        "sftgen.excluded_addenda": "생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0493 ②) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 입력에 있던 부칙 조각 수(끈 경우에도 셈)}. enabled 가 false 면 chunks 는 0 이고 present_in_input 만 의미",
         "sftgen.c1_pass_first": "첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(질문·응답 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null",
         "sftgen.retry_recovery": "1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}",
         "sftgen.c2_pass": "판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}",

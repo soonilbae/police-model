@@ -257,7 +257,7 @@ requires = ["split.no_registered_units", "record.lineage",   # training_jsonl �
 ## 6. 칸 조합(엔진 §E3.1 고정 순서 위)
 
 ```
-units(sg.units — 조각 → (조각, 꼴, 핵심 구간) 자리; 생성 전 제외 skipped{held_out | short | out_of_scope | no_slot | table_heavy | ministry})
+units(sg.units — 조각 → (조각, 꼴, 핵심 구간) 자리; 생성 전 제외 skipped{held_out | short | out_of_scope | no_slot | table_heavy | ministry | addenda})
   → span(sg.core — 핵심을 코드가 고정, 자리 계획 때 함께)
   → assign(sg.assign — form · stratum · asker)  → context(sg.context — 조각·핵심·이름 표·앞 단계 질문)
   → generate 단계 question(호출 칸 gen.question, 단일 호출) → check(question 검사) → rewrite ≤ 1(c1)
@@ -354,7 +354,7 @@ record: record.yaml
 
 | 종류 · 이름 | 쪽(엔진 §E4.4) | 하는 일 | `reads_params` |
 |---|---|---|---|
-| units · `sg.units` | 요청(흐름 밖 — `GenTool.prepare` 훅) | 조각 → 자리. 층 판정(`strata` 의 원천 키 ↔ 조각 `source`), **소관 거름**(법령 `metadata.src.소관부처` · 행정규칙 `metadata.src.소관부처명`, 쉼표로 나눈 값이 `police_ministries` 안 — 밖이면 `skipped(ministry)`) 〔GE107〕, 입력 쪽 보존 대조(§11 B1 → `held_out`), 짧은 조각(`min_chars` → `short`), 표 위주(`table_heavy` — 다르게쓰기 규칙과 같은 뜻), 허용 꼴 없음(`out_of_scope`), 조각당 자리 상한·설명형 몫 상한을 지키는 결정적 고르기, 표본 실행(`limit` — 자리를 층·꼴로 고르게 펼쳐 앞 N, §10) | `forms`·`strata`·`police_ministries`·`min_chars`·`max_items_per_chunk`·`explanatory_max_share`·`limit`(run 쪽 — 자리 유무만 바꿈, 엔진 §E5.1 면제 ②의 조건 안) |
+| units · `sg.units` | 요청(흐름 밖 — `GenTool.prepare` 훅) | 조각 → 자리. 층 판정(`strata` 의 원천 키 ↔ 조각 `source`), **소관 거름**(법령 `metadata.src.소관부처` · 행정규칙 `metadata.src.소관부처명`, 쉼표로 나눈 값이 `police_ministries` 안 — 밖이면 `skipped(ministry)`) 〔GE107〕, 입력 쪽 보존 대조(§11 B1 → `held_out`), **부칙 조각(`exclude_addenda` 기본 켜짐 — 조각 `metadata.doc_kind` 가 `law_addenda`·`admrul_addenda` → `skipped(addenda)`, D2-0493 ② 로 제외)**, 짧은 조각(`min_chars` → `short`), 표 위주(`table_heavy` — 다르게쓰기 규칙과 같은 뜻), 허용 꼴 없음(`out_of_scope`), 조각당 자리 상한·설명형 몫 상한을 지키는 결정적 고르기, 표본 실행(`limit` — 자리를 층·꼴로 고르게 펼쳐 앞 N, §10) | `forms`·`strata`·`police_ministries`·`min_chars`·`max_items_per_chunk`·`explanatory_max_share`·`limit`(run 쪽 — 자리 유무만 바꿈, 엔진 §E5.1 면제 ②의 조건 안) |
 | span · `sg.core` | 요청 | 꼴별 핵심(§5.1 표) — 구간·열쇠·원소. 못 찾으면 그 꼴 자리 없음. 사례 적용 규칙 문장에 「수치 + 경계어」 짝이 있는지 표지(`rule_threshold`)만 남김(measure 재료 — §19.2 GE118 ②) | `boundary_terms` |
 | assign · `sg.assign` | 요청 | `form`·`form_dash`·`stratum`·`asker`(층별 허용표 순환, sha256 순위) | — |
 | context · `sg.context` | 요청 | 칸별 자리: `gen.question` = 조각 글·핵심 표시(`<핵심>`)·문서 머리 경로·법령 정식 이름(§4.1 원천 필드) / `gen.answer` = 위 + `{question}`(엔진 단계 자리) / `judge` = `{question}`(값 = `ctx.state.steps["question"]` — §6.3)·핵심 | `boundary_terms`(값 짝 보존 목록을 프롬프트에 줌) |
@@ -434,6 +434,7 @@ record: record.yaml
 | `near_index` | 산출 참조(`overlap_index`, 필수) | 입력 | 레시피 `consumes.near_index`(소비 역할 = 파라미터 이름) |
 | `records` · `ledger` | 산출 참조(`sheet` 만) | 입력 | 레시피 `consumes` |
 | `forms` | 층 → 꼴 목록 또는 null | run(자리 유무) | **새** `sftgen.forms`(§12) |
+| `exclude_addenda` | 참/거짓(기본 참) | run(자리 유무) | **새** `sftgen.exclude_addenda`(§12.1) — 법령·행정규칙 부칙 조각 제외(D2-0493 ②) |
 | `open_slots` | 이름 목록 | run(precheck) | `synth.open_slots` — 법령·행정규칙 층은 `police_statute_qa`, 그 밖은 `domain_doc_qa` 가 있어야 함 |
 | `police_ministries` | 이름 목록 | run | `synth.generation.pilot.police_ministries`(조각 표본과 같은 키) 〔GE107〕 |
 | `max_items_per_chunk` | 정수 | run | `synth.domain_doc_qa.max_items_per_chunk` |
@@ -493,6 +494,7 @@ record: record.yaml
 #     kci:       [definition, explanatory]
 #     precedent: null
 #   min_chars: null            # 이보다 짧은 조각은 생성 전에 뺌. 사람 값(계약 §16 — 추천 500)
+#   exclude_addenda: true      # 법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda)을 생성 전에 뺌 — D2-0493 ②(기본 켜짐)
 #   first_look_units: 20       # 첫 보기 실행의 자리 수(D2-0487 순서 「20 단위 파일럿」) — 레시피 첫 보기 run 의 limit 으로 배선
 ```
 
@@ -525,7 +527,7 @@ record: record.yaml
 - **단위 장부 두 층** 〔GE105〕: `units/` 에 **조각 줄**(`kind = unit`, 입력 조각마다 하나 — 생성 전 제외 이유는 여기, 상태는 자리들에서 정해짐)과 **자리 줄**(`kind = slot`, id = `<조각 id>@<꼴>@<핵심 시작>-<핵심 끝>`, 상태 기계·시도·판정·`step` 은 자리 줄)이 함께 있다 — `qagen` 의 두 층과 같은 꼴 ㉡(`docs/tools/qagen.md` 「장부 두 층」). 소비자 요구 `units.covers_input`(입력 조각마다 `kind = unit` 줄 정확히 하나)은 조각 줄이 지킨다. measure `sftgen.ledger`(자리)·`sftgen.chunk_ledger`(조각) 둘 다 보존식. 표본 실행(`limit`)의 장부 범위는 `qagen` 표본 실행과 같은 규칙(엔진 표본 표지 `units_in`·`units_taken`).
 
 ### 13.3 measures
-`sftgen.ledger`(자리 — `in = out + Σ dropped`, 생성 공통 §G3) · `sftgen.chunk_ledger`(조각) · `sftgen.by_form{<꼴>: {planned, generated, c1, c2, gen_failed}}` · `sftgen.by_stratum{…}` · `sftgen.by_asker{…}` · `sftgen.explanatory_share` · `sftgen.share_tags{<이름>: n}` · `sftgen.question_diversity{unique_ratio, top_template_share}`(v1 R-S2 — 틀 = 질문에서 명사구를 지운 뼈대) · `sftgen.answer_chars{p50, p90, max}` · `sftgen.evidence_per_answer` · `sftgen.c1_reasons{<검사 id>: n}` · `sftgen.c2_reasons{<이유 코드>: n}` · `sftgen.dedup_dropped` · `sftgen.judge_probe{<망침 갈래>: {n, caught}}` · `sftgen.held_out_overlap_total` · `sftgen.near_band_hits{exact, band}` · `sftgen.rule_threshold_share`(사례 적용 자리 가운데 규칙 문장에 「수치 + 경계어」 짝이 있는 몫 — GE118 ② 결정 재료) · `sftgen.rule_fires{<검사 id>: {fired, failed}}`(규칙 정리 재료 — D2-0468 ⑤) · 엔진 공통(호출·토큰·채택 1건당 토큰·표본 `sample`). (`sheet`: `sftgen.sheet{frame, rows, by_stratum, by_form}`.)
+`sftgen.ledger`(자리 — `in = out + Σ dropped`, 생성 공통 §G3) · `sftgen.chunk_ledger`(조각) · `sftgen.excluded_addenda{enabled, chunks, by_stratum, present_in_input}`(D2-0493 ② — 거른 부칙 조각 수, 끈 경우에도 입력의 부칙 수를 셈) · `sftgen.by_form{<꼴>: {planned, generated, c1, c2, gen_failed}}` · `sftgen.by_stratum{…}` · `sftgen.by_asker{…}` · `sftgen.explanatory_share` · `sftgen.share_tags{<이름>: n}` · `sftgen.question_diversity{unique_ratio, top_template_share}`(v1 R-S2 — 틀 = 질문에서 명사구를 지운 뼈대) · `sftgen.answer_chars{p50, p90, max}` · `sftgen.evidence_per_answer` · `sftgen.c1_reasons{<검사 id>: n}` · `sftgen.c2_reasons{<이유 코드>: n}` · `sftgen.dedup_dropped` · `sftgen.judge_probe{<망침 갈래>: {n, caught}}` · `sftgen.held_out_overlap_total` · `sftgen.near_band_hits{exact, band}` · `sftgen.rule_threshold_share`(사례 적용 자리 가운데 규칙 문장에 「수치 + 경계어」 짝이 있는 몫 — GE118 ② 결정 재료) · `sftgen.rule_fires{<검사 id>: {fired, failed}}`(규칙 정리 재료 — D2-0468 ⑤) · 엔진 공통(호출·토큰·채택 1건당 토큰·표본 `sample`). (`sheet`: `sftgen.sheet{frame, rows, by_stratum, by_form}`.)
 - measure 이름을 판 1 의 `sftgen.forms`·`sftgen.strata`·`sftgen.asker` 에서 `by_*` 로 바꾼 까닭: config 키 `sftgen.forms` 와 같은 이름이 되어 문서·status 에서 헷갈림 〔GE122〕.
 
 ### 13.4 오류(회복 재료 — 무엇이 / 왜 / 어떻게)
@@ -891,4 +893,6 @@ network = false            # engine = fake
 
 검사 쪽 지문: `sg-check-1` → `sg-check-2`, `sg-core-1` → `sg-core-2`. 묶음 `1.0` → `1.1`, 질문 프롬프트 `sgq-1` → `sgq-2`, skill `sj-base`·`sg-q`·`sg-a`·`sg-form-situation-to-rule` 판 2, 점검표 판 2. 계약 §8 `sg.key_named` · `sg.not_question_echo` 행과 §9 `general_knowledge`·`style` 행의 뜻은 그대로(문안이 읽힌 방식만 바로잡음) — 행 문안에 위 정의를 옮길지는 `contract-designer` 몫.
 
-미해결(보고): 법령 `addenda` 조각(개정령 부칙 — 시행·적용 시기)이 20 자리 중 3 자리를 차지했고 모두 문서 기록 성격이라 판정에서 `low_value` 가 맞음 — 조각 고르기에서 부칙을 거를지는 계약 결정.
+~~미해결~~ → **D2-0493 ② 로 제외**: 법령 `addenda` 조각(개정령 부칙 — 시행·적용 시기)이 20 자리 중 3 자리를 차지했고 모두 문서 기록 성격이라 판정에서 `low_value` 가 맞았음 → 조각 고르기(`sg.units`, 층·꼴 배정 전)에서 거름. 표지 = 조각 레코드 `metadata.doc_kind` ∈ {`law_addenda`(법령), `admrul_addenda`(행정규칙)} — ingest 어댑터가 문서 종류로 붙이고 chunk 가 그대로 옮긴 결정적 표지(`tools/chunk/src/pmodel_chunk/core.py` CARRY ㉡), 본문 글자 추측 아님. 파라미터 `exclude_addenda`(config `sftgen.exclude_addenda`, 기본 참), 거른 조각은 `skipped(addenda)`(순서: 보존·층·소관 거름 다음, 짧은 글·표 위주보다 앞), 수는 `sftgen.excluded_addenda`. 묶음 판은 그대로(`1.1` — 요청 쪽 파일 불변). 별표(`law_annex`·`admrul_annex`)는 이 결정 범위 밖이라 거르지 않음.
+
+**오프라인 재생**(원격 0 — 승인 입력 파일럿 조각 v3 · 같은 보존 등록부·같은 파라미터, 끈 쪽은 실제 첫 보기 20 자리와 일치 ㉠): 계획 자리 395 → 384(부칙 25 자리 제거, 부칙 조각 33 개가 `addenda` 로 계산), 20 자리 표본은 3 자리가 부칙이었고 모두 빠짐 — 16 자리 그대로, 4 자리 교체(부칙 3 + 순위 밀림 1 → 행정규칙 2·법령 별표 1·매뉴얼 1). 층별 법령 3 → 1(법령 본칙은 보존 거름 뒤 계획 자리 0 — 남은 법령 자리는 별표 3), 행정규칙 5 → 6, 매뉴얼 5 → 6, 교재·논문 그대로.

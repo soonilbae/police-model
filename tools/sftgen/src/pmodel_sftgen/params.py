@@ -153,6 +153,12 @@ class SftgenParams(GenParamsBase):
             "doc": "층별 허용 꼴(config sftgen.forms — 사람 결정 D2-0487 ①②). null 이거나 빠진 층의 조각은 skipped(out_of_scope). null 이 아닌 층의 원천이 허용 원천의 정본(계약 §5.3)"
         },
     )
+    exclude_addenda: bool = Field(
+        default=True,
+        json_schema_extra={
+            "doc": "법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda — 개정령 시행일·적용례·경과조치)을 생성 전에 뺌(config sftgen.exclude_addenda — 사람 결정 D2-0493 ②). 끄면 부칙도 자리가 됨. 빠진 조각은 skipped(addenda)"
+        },
+    )
     open_slots: list[str] = Field(
         default=["police_statute_qa", "domain_rephrase", "domain_doc_qa"],
         json_schema_extra={
@@ -219,6 +225,7 @@ KEY_SIDE: dict[str, str] = {
     "strata": "request",  # 원천 → 층(skill·프롬프트가 층으로 갈림)
     "boundary_terms": "request",  # 맥락 플러그인이 값 짝 보존 목록을 프롬프트에 줌
     "min_chars": "run",
+    "exclude_addenda": "run",  # 자리 유무만 바꿈(forms·min_chars 와 같은 갈래)
     "forms": "run",  # 자리 목록만 바꿈(꼴은 assignment 에 직접 듦)
     "open_slots": "run",
     "police_ministries": "run",
