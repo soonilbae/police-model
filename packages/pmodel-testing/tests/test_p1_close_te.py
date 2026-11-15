@@ -231,6 +231,7 @@ READ_NEW_KEYS = {
     "rephrase.styles_by_stratum",  # rephrase_pilot 의 styles_by_stratum(2026-11-12 — 매뉴얼·논문 문체 제한)
     "qagen.forms",  # qagen_pilot 의 forms(qagen 의 대표 잎)
     "qagen.forms_per_span",  # qagen_pilot 의 forms_per_span(D2-0465 — 같은 사실 여러 꼴)
+    "qagen.exclude_addenda",  # qagen_pilot 등의 exclude_addenda(D2-0496 — 부칙 조각 제외)
     "sftgen.forms",  # sftgen_first_look 의 forms(sftgen 의 대표 잎 — D2-0487 ①②)
     "sftgen.min_chars",  # sftgen_first_look 의 min_chars(D2-0488 ③)
     "sftgen.exclude_addenda",  # sftgen_first_look 의 exclude_addenda(D2-0493 ② — 부칙 조각 제외)

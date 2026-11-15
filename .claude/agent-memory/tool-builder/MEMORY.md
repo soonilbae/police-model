@@ -71,3 +71,4 @@
 - [project-sftgen-firstlook-fix.md](project-sftgen-firstlook-fix.md) — sftgen 첫 보기 고침: 판정 reasoning 으로 원인 확정·오프라인 C1 재생법(plan.planned)·분모가 짧은 쪽인 echo 오탐·evidence 탭 퇴화는 도구 밖
 - [project-qagen-recheck-unswap.md](project-qagen-recheck-unswap.md) — qagen qg.recheck 거짓 진술 역치환 실패(바꾼 값이 법령 이름에도)·장부 sha 로 고름·오프라인 사후 검사 재생법
 - [project-sftgen-held-items-gc10.md](project-sftgen-held-items-gc10.md) — sftgen 조항 단위 보존(gc-10): 하위 호환 엔진 칸·표본 measure 장부 0 함정·ruff 뒤 RELEASES 재기록
+- [project-qagen-d2-0496-forms-addenda.md](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶음 65→27%·toolspec sync-copies+ruff 되돌림·샌드박스 generate 에 _registry 복사·topic_name_hint USED 누락

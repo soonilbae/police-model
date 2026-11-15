@@ -2706,6 +2706,7 @@ stages:
           open_slots: synth.open_slots
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
           forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms
@@ -2832,6 +2833,7 @@ stages:
           open_slots: synth.open_slots
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
           forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms
@@ -2895,6 +2897,7 @@ stages:
           open_slots: synth.open_slots
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
           forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms
@@ -3234,6 +3237,7 @@ stages:
           open_slots: synth.open_slots
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
           forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms

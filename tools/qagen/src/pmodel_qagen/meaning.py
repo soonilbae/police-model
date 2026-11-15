@@ -73,6 +73,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "qagen.held_out_overlap": "산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}",
         "qagen.held_out_overlap_total": "위 둘의 합(게이트 = 0, 파일럿에도)",
         "qagen.ledger": "손실 장부(공통 §A4) 문항 자리 층 in = out + Σdropped {in = 자리 수, out = generated, dropped{c1_<첫 이유>, c2, gen_failed}}",
+        "qagen.excluded_addenda": "생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0496) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 이 실행이 읽은 조각 중 부칙 수(끈 경우에도 셈)}. enabled 가 false 면 chunks 는 0 이고 present_in_input 만 의미. 부칙이면서 다른 이유(generated_input·short·held_out·out_of_scope)로 먼저 빠진 조각은 chunks 에 안 들고 present_in_input 에만 듦",
         "qagen.chunk_ledger": "손실 장부 조각 층 in = out + Σdropped {in = 입력 조각 수, out = 자리 하나라도 채택된 조각, dropped{skipped_<이유>, check_failed_<stage>, gen_failed}}",
         "qagen.by_form": "꼴별 {<꼴>: {slots = 배정한 자리, accepted = 채택}}",
         "qagen.candidate_drops": "답 후보를 거른 이유별 수 {<이유>: n} — 생성이 열린 조각의 후보 추출 단계 집계. D2-0464 추가 거름: garbled:<이유>(원문 추출이 깨진 문장 — scattered_digits·punct_run·broken_thousands·dangling_end·revision_tag …) · multi_value:merged(범위·나열 수치를 한 정답으로 묶음) · multi_value:too_long(묶은 길이 초과로 구성원 전부 거름). 거른 것이 없으면 빈 객체(재지 않은 것이 아니라 0)",
