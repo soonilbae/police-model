@@ -2926,6 +2926,7 @@ stages:
           max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
           explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
           min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0493 ② — 기본 켜짐)
           qa_rules: synth.qa_generation_rules
           fact_checks: synth.fact_checks
           boundary_terms: synth.legal_boundary_terms
