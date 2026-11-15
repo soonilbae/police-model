@@ -18,7 +18,8 @@ from pmodel_testing import repo, toolspec
 
 ROOT = repo.find_root(Path(__file__))
 TOOLS = repo.tool_dirs(ROOT)
-SMOKE_BUDGET_SECONDS = 600  # 13개 도구 smoke 합 ≤ 10분(설계 §6.2 [smoke] 주석)
+SMOKE_PER_TOOL_SECONDS = 30  # 사람 결정 D2-0491(2026-11-15): smoke 합 상한 = 도구당 30초 × 도구 수(옛: 13개 합 ≤ 10분 고정)
+SMOKE_BUDGET_SECONDS = SMOKE_PER_TOOL_SECONDS * max(len(TOOLS), 20)  # 도구가 적을 때도 옛 상한 600초 이상
 
 
 def test_some_tool_declared():
