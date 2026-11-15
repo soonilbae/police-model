@@ -172,6 +172,18 @@ class RephraseParams(GenParamsBase):
             "doc": "독자별 어체(config rephrase.speech_levels) — 독자 → handa(한다체) | hamnida(합니다체). 있으면 프롬프트에 어체를 밝히고 rp.fluency 가 다수 어체를 대조. 없으면 어체 혼용만 봄"
         },
     )
+    exclude_addenda: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda — 개정령 시행일·적용례·경과조치)을 생성 전에 뺌(config rephrase.exclude_addenda — 사람 결정 D2-0498 ②, sftgen D2-0493 ② 와 같은 표지). 빠진 조각은 skipped(addenda). 기본 false = 옛 동작(지난 장부 재생이 그대로)"
+        },
+    )
+    held_granularity: Literal["doc", "item"] = Field(
+        default="doc",
+        json_schema_extra={
+            "doc": "보존 거름 단위(config rephrase.held_granularity — 사람 결정 D2-0498 ②) — doc = 보존 단위가 하나라도 있는 문서째 뺌(옛 동작) · item = 문서째 보존은 문서째, 조항 단위 보존은 그 조항에 걸치는 조각만 뺌(sftgen D2-0494 와 같은 대응 — heldmap)"
+        },
+    )
 
     @field_validator("styles_by_stratum")
     @classmethod
@@ -239,6 +251,8 @@ KEY_SIDE: dict[str, str] = {
     "speech_levels": "request",  # 프롬프트 어체 줄
     "boundary_terms": "request",  # 보존 목록 글
     "min_chars": "run",  # 생성 전 제외(skipped) 기준 — 단위 목록만 바꿈
+    "exclude_addenda": "run",  # 생성 전 제외(skipped(addenda)) — 단위 목록만 바꿈
+    "held_granularity": "run",  # 생성 전 제외(skipped(held_out)) 범위 — 단위 목록만 바꿈
 }
 
 OUTDATED: dict[str, str] = {}

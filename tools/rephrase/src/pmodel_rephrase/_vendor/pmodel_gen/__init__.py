@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/__init__.py
-# sha256: c6dc32965b96ce2a702ec61bf7e999b44fdc7655265c74722f74a8bb34b19f91
+# sha256: 681053629876beba72d730f76523cbc54a0868ed40e50c858c54f8c9032f5c3c
 # SPDX-License-Identifier: Apache-2.0
 """생성 엔진 정본 `pmodel_gen` — 생성 도구(rephrase·qagen …)가 바이트 같은 사본(`_vendor/pmodel_gen`)으로 쓰는 공통 코드.
 
@@ -13,11 +13,26 @@ from __future__ import annotations
 from typing import Any
 
 #: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5, 단계 3(공통 명령 틀 `gencli`·공통 검사 `gencheck`·`GenParamsBase`·`RunEnvMixin`·`compare`) = gc-6, 판정 방식 비교 명령(`audit_import`·`rejudge`·`judge_compare`) = gc-7,
-#: 판정 비교 회차 4 고침(judge_compare 채택률 점 추정·품질 갈래 채택률 기록만·추가 라벨 대상 고르기·새 통과분 라벨 판 잇기 `origin.item_id` — D2-0486 ③) = gc-8.
-GENCORE_VERSION = "gc-8"
+#: 판정 비교 회차 4 고침(judge_compare 채택률 점 추정·품질 갈래 채택률 기록만·추가 라벨 대상 고르기·새 통과분 라벨 판 잇기 `origin.item_id` — D2-0486 ③) = gc-8,
+#: SFT 생성기(sftgen) 엔진 판 — 여러 단계 묶음의 앞 단계 글 되살리기(망침 칸 E1·판정 다시 하기 후보 `steps` E2·판정 입력 sha 에 앞 단계 글 GE136)·
+#: 여러 단계 호출 칸 `gen.<단계>` 의 정렬·계수·검사(gencli·measures·gencheck)·도구가 쓰지 않는 공통 칸(`self_check_tool`)을 갖지 않는 생성기 = gc-9(docs/tools/sftgen.md §6.3).
+#: 보존 목록 줄 넘기기(`GenTool.held_units` — 문서째·조항 단위 보존을 가른 `HeldUnits` 를 `prepare` 에, 기본 꺼짐이라 옛 도구 동작 같음 — D2-0494) = gc-10.
+#: 대량 생성(사람 결정 D2-0498) — `scope = all` 구현(gen.use = train · 생성 모델 라이선스 검사)·생성 범위 고르기(`selection` — 해시 몫 `part`·원천별 부분 몫 `subsets`·
+#: 경찰 소관 거름 `police_ministries`·원천 필드 거름 `src_filters`, 공통 파라미터 — 기본값이면 옛 동작)·동시 단위 수 파라미터 `concurrency` = gc-11.
+GENCORE_VERSION = "gc-11"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")
+
+
+def cell_base(cell: str) -> str:
+    """호출 칸의 갈래 — 여러 단계 묶음의 생성 칸 `gen.<단계>` 는 `gen`(gc-9). 그 밖은 그대로."""
+    return "gen" if cell.startswith("gen.") else cell
+
+
+def cell_rank(cell: str) -> int:
+    """호출 기록 정렬 순위(`CELLS` 순) — `gen.<단계>` 는 `gen` 과 같은 순위(같은 시도 번호 안에서는 차례·열쇠로 갈림). 모르는 칸은 ValueError."""
+    return CELLS.index(cell_base(cell))
 
 
 def bind(*, frame: Any = None, manifest: Any = None) -> None:

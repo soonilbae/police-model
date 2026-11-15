@@ -15,9 +15,11 @@ from typing import Any
 from . import _frame as F
 from . import diversity as D
 from . import gencore as G
+from . import heldmap as HM
 from . import packdata as PK
 from . import rpcheck as RC
 from . import rpchk as RPC
+from . import rpreq as RQ
 from . import rptypes as RT
 from . import textcheck as TC
 from . import units as U
@@ -225,7 +227,14 @@ def post_pieces(
     blk = F.load_input(
         out, "blocklist", p.blocklist.model_dump(), expect_type="blocklist", consumer_is_sample=True
     )
-    held = {u["doc_id"] for u in F.iter_shards(reg.dir / "units")}
+    reg_units = list(F.iter_shards(reg.dir / "units"))
+    held = {u["doc_id"] for u in reg_units}
+    # 조항 단위 보존 run(gc-11 회차 — held_granularity = item)은 단위 나누기와 같은 판정(heldmap, 입력 조각 전부로 지은 색인)
+    hv = (
+        HM.view_from_units(reg_units, [HM.chunk_of(r) for r in src.values()])
+        if p.held_granularity == "item"
+        else None
+    )
     keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
     ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
     use_want = "pilot_only" if p.scope == "pilot" else "train"
@@ -267,7 +276,10 @@ def post_pieces(
                 )
             )
             continue
-        if g["source_doc_id"] in held or RPC.eval_hit(r["text"], keys):
+        held_hit = (
+            g["source_doc_id"] in held if hv is None else hv.verdict(HM.chunk_of(sr))[0] is not None
+        )
+        if held_hit or RPC.eval_hit(r["text"], keys):
             f.append(
                 _f(
                     "gen.no_held_out",
@@ -419,9 +431,9 @@ def post_units(
     chunks = F.load_input(
         out, "chunks", p.chunks.model_dump(), expect_type="source_chunks", consumer_is_sample=True
     )
-    crow = sorted(F.iter_shards(chunks.dir / "documents"), key=lambda r: r["id"])
-    if p.limit is not None:
-        crow = RT.take_spread(crow, p.limit, lambda r: RT.stratum_of(r, p.strata))
+    crow, _sel = RQ.run_rows(
+        p, list(F.iter_shards(chunks.dir / "documents"))
+    )  # 해시 몫·표본(gc-11)
     cids = [r["id"] for r in crow]
     if sorted(ids) != cids:
         f.append(

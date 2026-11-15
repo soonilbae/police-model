@@ -221,7 +221,7 @@ model = { type = "object", required = false, nullable = true, fields = { name = 
 paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
 paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
 purpose = { type = "string", default = "cpt", doc = "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(cpt)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 묶음 용도가 아니면 param_value_not_implemented", implemented = ["cpt"] }
-scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
+scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only — 학습·혼합으로 못 넘어감) · all = 대량 생성(gen.use = train — 학습 재료. 생성 모델 라이선스가 training_licenses 밖이면 시작 전 거부). 시범 몫은 all + part", implemented = ["pilot", "all"] }
 harness = { type = "string", enum = ["agent", "single_call"], default = "agent", doc = "생성 칸 꼴 — agent(LLM 도구 반복 — 엔진 own 반복) | single_call(대조 꼴, 도구 없음). 판정 칸은 언제나 에이전트" }
 loop_runner = { type = "string", default = "own", doc = "도구 반복 구현(닫힌 목록 — 지금은 own 하나, 엔진 설계 §E3.4). 이름·판이 열쇠의 harness 에 듦. 이 환경에 없는 구현은 시작 전 거부" }
 agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
@@ -257,6 +257,11 @@ defect_decide_on = { type = "string", required = false, nullable = true, doc = "
 new_pass_topup_max = { type = "int", required = false, nullable = true, minimum = 1, doc = "judge_compare — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 추가 라벨(D2-0478 ②, 도구·갈래마다)" }
 quality_target = { type = "object", required = false, nullable = true, fields = { defect_max_pct = "object", sample_size = "array[int]", c1_rejected_layer = "array[int]" }, doc = "judge_compare 가 나란히 적는 멈출 기준(config synth.generation.quality_target — D2-0468 ①). 「참고 — 개발 묶음 추정」으로만 표시" }
 num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
+part = { type = "object", required = false, nullable = true, fields = { of = "int", take = "array[int]", by = "string" }, doc = "해시 몫 {of, take, by: chunk|doc} — 조각 id(또는 문서 id) sha256 의 몫 번호가 take 안인 조각만(시범 = 몫 일부, null = 전부). 시드와 무관해 시범 자리 = 전체 run 의 같은 자리(같은 요청 바이트 — 전체 run 이 시범 장부를 reuse 로 읽으면 캐시로 다시 나옴). 빠진 조각은 장부에 줄을 남기지 않음" }
+subsets = { type = "object", required = false, nullable = true, doc = "원천별 부분 몫 — 층 이름 → {of, take, by}(예 논문 다르게쓰기 10% = 조각 id, 형사 판례 문서 절반 = by doc). 층마다 소금이 달라 시범 몫과 독립. 빠진 조각은 장부에 줄을 남기지 않음" }
+police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "경찰 소관 거름(config synth.generation.pilot.police_ministries) — 법령 층 metadata.src.소관부처 · 행정규칙 층 metadata.src.소관부처명(쉼표로 나눈 값)이 이 안인 문서만. 밖이거나 비면 skipped(ministry). null 이면 거르지 않음" }
+src_filters = { type = "object", required = false, nullable = true, doc = "원천 필드 거름 — 층 이름 → {metadata.src 필드: 허용 값}(예 precedent: {사건종류명: [형사]}). 그 층 조각은 필드 값(쉼표로 나눈 값 하나라도)이 목록 안이어야 남음. 밖이거나 비면 skipped(src_field). null 이면 거르지 않음" }
+concurrency = { type = "int", required = false, nullable = true, minimum = 1, doc = "동시에 돌리는 단위 수(config synth.generation.bulk.concurrency). null 이면 끝점 표 max_concurrency(pmodel.toml). 요청 바이트는 바뀌지 않음" }
 arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "compare 의 입력 — 모델 갈래마다 단위 장부 generation_units(many)" }
 self_check_tool = { type = "bool", required = false, nullable = true, doc = "생성 에이전트에 결정적 검사기 도구 check_draft 를 줄지(Q2-162 — null 이면 거부)" }
 c2_retry = { type = "bool", default = false, doc = "판 2.9 — 2차 판정이 「판정 탈락」(해석 실패·인용 없음 제외)을 내고 그 단위가 아직 재시도를 안 썼으면, 판정이 어긋났다고 한 점검 항목·이유·근거 인용을 쉬운 말 피드백으로 한 번 다시 생성(단위당 생성 합쳐 2번 이하, 재시도 글은 C1 과 새 판정을 거침). false(기본)면 정체성·열쇠·장부가 옛 바이트 그대로" }
@@ -271,6 +276,8 @@ n_candidates = { type = "int", minimum = 1, default = 1, doc = "판 2.11 n-best 
 diversity_floor = { type = "object", required = false, doc = "판 2.11 다양성 하한(config rephrase.diversity_floor) — 문체 → 자유 글 새 2-그램 몫(자 B, 공백 제거 2-그램 다중집합 차) 하한. 기본 설명형·쉬운 말 0.10 · 구조 요약 0.08 · 인용 풀이(인용 밖 풀이 글) 0.15. 적히지 않은 문체는 기본값. fact_checks 에 diversity 가 있을 때 탈락 기준이고, 없으면 measure·장부의 「하한 통과」 기준(유효 채택률)으로만 씀" }
 jaccard_max = { type = "float", default = 0.5, doc = "판 2.11 — 자유 글의 어절 5-그램과 원문 어절 5-그램의 자카드 상한(config rephrase.jaccard_max). 이보다 크면 원문과 같은 구절이 너무 많아 반복으로 봄(기본 0.5)" }
 speech_levels = { type = "object", required = false, nullable = true, doc = "독자별 어체(config rephrase.speech_levels) — 독자 → handa(한다체) | hamnida(합니다체). 있으면 프롬프트에 어체를 밝히고 rp.fluency 가 다수 어체를 대조. 없으면 어체 혼용만 봄" }
+exclude_addenda = { type = "bool", default = false, doc = "법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda — 개정령 시행일·적용례·경과조치)을 생성 전에 뺌(config rephrase.exclude_addenda — 사람 결정 D2-0498 ②, sftgen D2-0493 ② 와 같은 표지). 빠진 조각은 skipped(addenda). 기본 false = 옛 동작(지난 장부 재생이 그대로)" }
+held_granularity = { type = "string", enum = ["doc", "item"], default = "doc", doc = "보존 거름 단위(config rephrase.held_granularity — 사람 결정 D2-0498 ②) — doc = 보존 단위가 하나라도 있는 문서째 뺌(옛 동작) · item = 문서째 보존은 문서째, 조항 단위 보존은 그 조항에 걸치는 조각만 뺌(sftgen D2-0494 와 같은 대응 — heldmap)" }
 
 # 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. 단위 = 입력 조각(변종 1). 비율의 분모가 0 이면 rate 는 null.
 [measures]
@@ -307,9 +314,11 @@ names = [
   "rephrase.checks",                   # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
   "rephrase.fluency",                  # 한국어 자연스러움 신호 — 마지막 시도 글이 있는 단위 가운데 걸린 단위 수 {n, n_level = 기대 어체가 정해진 단위, foreign_script, mixed_level, wrong_level(n_level = 0 이면 null), repeated, new_latin_words(기록 전용)} — 글이 하나도 없으면 null(재지 않음), rp.fluency 를 꺼도 잼
   "rephrase.eval",                     # 출력 쪽 오염 대조 {match_dropped = 「같음」으로 1차 탈락한 시도 수, similar_flagged = null(닮음 색인 없음), index}
-  "rephrase.held_out_overlap",         # 산출 ∩ 평가 보존 단위 {doc = 보존 문서의 조각에서 나온 산출 수, eval_match = 차단목록과 같은 줄이 있는 산출 수}
+  "rephrase.held_out_overlap",         # 산출 ∩ 평가 보존 단위 {doc = 보존 단위에 걸린 조각에서 나온 산출 수(held_granularity = doc 이면 보존 단위가 있는 문서의 조각, item 이면 heldmap 판정 — 단위 나누기와 같은 규칙), eval_match = 차단목록과 같은 줄이 있는 산출 수}
   "rephrase.held_out_overlap_total",   # 위 둘의 합(게이트 = 0, 파일럿에도)
   "rephrase.ledger",                   # 손실 장부(공통 §A4) in = out + Σdropped — 단위 = 입력 조각 {in, out = generated, dropped{c1_<첫 이유>, c2, gen_failed, skipped_<이유>}}
+  "rephrase.selection",                # 생성 범위 고르기(엔진 gc-11 — D2-0498) {input_chunks = 입력 조각 수, in_scope_chunks = 해시 몫·원천별 부분 몫 안 조각 수(= 장부 in, 표본 실행이면 limit 전), out_of_part, out_of_subset{<층>: n}, part·subsets = 파라미터 그대로(null = 전부), gated{ministry, src_field} = 범위 안에서 소관·원천 필드 거름으로 생성 전 뺀 수(장부 skipped)}. 몫 밖 조각은 장부에 줄이 없음
+  "rephrase.excluded_addenda",         # 생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0498 ②, sftgen 과 같은 꼴) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 이 run 의 범위(해시 몫·표본) 안 조각 가운데 부칙 조각 수(끈 경우에도 셈)}. 앞 이유(짧음·보존·범위 밖·소관)로 먼저 빠진 부칙은 chunks 에 안 듦. enabled 가 false 면 chunks 는 0
   "rephrase.compare.rows",                      # compare: 표의 줄 수(도구 × 모델 갈래)
   "rephrase.compare.setup",                     # compare: 갈래마다 같은 조건 확인에 쓴 지문 {<도구/모델>: {setup_params_sha256, checker_version}}
   "rephrase.compare.diff",                      # compare: 두 갈래 차이 {<도구.지표>: {est, lo, hi}} — 짝 부트스트랩 95% 구간(갈래가 둘인 도구만)

@@ -615,7 +615,10 @@ def test_precheck_rejections(tmp_path):
     assert (rc, et) == (2, "param_value_not_implemented") and "params.style_allowed" in fl, (
         "RP-06 물음 이끔 문체"
     )
-    assert err(scope="all")[:2] == (2, "param_value_not_implemented")
+    # 엔진 gc-11 — scope = all 구현: 생성 모델 라이선스가 학습 허용 목록(기본 빈 목록) 밖이면 시작 전 거부
+    rc, et, fl = err(scope="all")
+    assert (rc, et) == (2, "generator_license_denied") and "generator.license_allowed" in fl
+    assert err(scope="all", training_licenses=["Apache-2.0"])[1] != "generator_license_denied"
     assert err(variants=2)[:2] == (2, "param_value_not_implemented")
     assert err(law_variant_kinds=["name_expand", "quoted_explain"])[:2] == (
         2,

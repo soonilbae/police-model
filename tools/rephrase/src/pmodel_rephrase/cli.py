@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
+from types import SimpleNamespace
 from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
@@ -21,6 +22,7 @@ from . import _frame as F
 from . import auditsheet as AUS
 from . import checks as CK
 from . import gencore as G
+from . import heldmap as HM
 from . import packdata as PK
 from . import rjcand as RJC
 from . import rpcheck as RC
@@ -30,11 +32,12 @@ from . import sentcheck as SCK
 from . import units as U
 from ._vendor.pmodel_gen import gencli as GC
 from ._vendor.pmodel_gen import packflow as PF
+from ._vendor.pmodel_gen import selection as SEL
 from .diversity import DEFAULT_FLOOR, DEFAULT_JACCARD_MAX
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, OUTDATED, RephraseParams
-from .rptypes import law_name_table, neighbor_index
+from .rptypes import law_name_table, neighbor_index, stratum_of
 
 #: 명령마다 쓰는 파라미터 키(안 쓰는 키는 정체성에서 뺌)
 USED = {
@@ -78,6 +81,14 @@ USED = {
         "num_workers",
         "paired_models",
         "paired_model_specs",
+        # 생성 범위 고르기(엔진 gc-11 — D2-0498)·부칙·보존 단위·동시 단위 수 — 기본값이면 params_for 가 지움(옛 params_hash 그대로)
+        "part",
+        "subsets",
+        "police_ministries",
+        "src_filters",
+        "concurrency",
+        "exclude_addenda",
+        "held_granularity",
     ),
     "compare": ("arms", "audits", "training_licenses", "log_level", "num_workers"),
     "audit_import": (
@@ -143,6 +154,11 @@ def params_for(p: RephraseParams, command: str, engine: str) -> dict[str, Any]:
     ):
         d.pop("diversity_floor", None)
         d.pop("jaccard_max", None)
+    # gc-11 회차(D2-0498) — 부칙 제외 꺼짐·문서째 보존(옛 동작)이면 키를 지워 옛 params_hash 를 그대로 둠(null 인 범위 칸은 엔진이 이미 뺌)
+    if d.get("exclude_addenda") is False:
+        d.pop("exclude_addenda", None)
+    if d.get("held_granularity") == "doc":
+        d.pop("held_granularity", None)
     return d
 
 
@@ -201,7 +217,7 @@ def _fluency_measure(outcomes: list[G.UnitOutcome]) -> dict[str, Any] | None:
     }
 
 
-def _units_from(p: RephraseParams, rows: list[dict[str, Any]], held: set[str]) -> Any:
+def _units_from(p: RephraseParams, rows: list[dict[str, Any]], held: Any) -> Any:
     """단위 나누기 — 묶음이 고른 `units` 플러그인(`rp.units`)을 이름으로 불러 씀."""
     from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
 
@@ -318,12 +334,37 @@ def _prepare(
     """조각 → 단위(변종) 나누기. 실행 환경은 호출 장부가 생긴 뒤 짓는다."""
     del extras
     rows = list(F.iter_shards(chunks.dir / "documents"))
-    units, skipped = _units_from(p, rows, held)
+    # 보존 판정 색인·이웃 조각·법령 이름 표는 몫으로 거르기 전 입력 전부로(시범 자리 = 전체 run 의 같은 자리 — 엔진 selection 머리 글)
+    hv = RQ.held_view_of(p, held, rows)
+    scoped, sel = RQ.run_rows(p, rows)
+    units, skipped = _units_from(p, scoped, hv)
+    why_of = {o.unit_id: o.reasons[0] for o in skipped if o.reasons}
+    addenda: Counter[str] = Counter()
+    for r in scoped:
+        why = why_of.get(r["id"])
+        if why in (SEL.SKIP_MINISTRY, SEL.SKIP_SRC_FIELD):
+            sel.gated[why] += 1
+        elif why == "addenda":
+            addenda[str(stratum_of(r, p.strata))] += 1
+    excluded_addenda = {
+        "enabled": p.exclude_addenda,
+        "chunks": sum(addenda.values()),
+        "by_stratum": dict(sorted(addenda.items())),
+        "present_in_input": sum(1 for r in scoped if RQ.is_addenda(r)),
+    }
 
     def make_env(ledger: G.CallLedger, max_len: int) -> U.RunEnv:
         return U.RunEnv(p, ledger, neighbor_index(rows), law_name_table(rows), keys, max_len)
 
-    return GC.Prepared(units, skipped, len(units) + len(skipped), len(rows), make_env)
+    return GC.Prepared(
+        units,
+        skipped,
+        len(units) + len(skipped),
+        len(rows),
+        make_env,
+        state=SimpleNamespace(hv=hv, excluded_addenda=excluded_addenda),
+        selection=sel,
+    )
 
 
 def _ledger_lines(c: GC.RunCtx) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -352,6 +393,8 @@ def _ledger_lines(c: GC.RunCtx) -> tuple[list[dict[str, Any]], dict[str, int]]:
             line["below_floor"] = True
         if o.extra.get("nbest"):
             line["nbest"] = o.extra["nbest"]
+        if o.extra.get("held"):  # gc-11 회차 — 조항 단위 보존 run 의 보존 판정(doc·item·unsure)
+            line["held"] = o.extra["held"]
         unit_lines.append(line)
     counts = {
         st: sum(1 for o in c.outcomes if o.status == st)
@@ -379,10 +422,22 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     )
     m["rephrase.c2_retry"] = _c2_retry_measure(outcomes) if p.c2_retry else None
     m["rephrase.fluency"] = _fluency_measure(outcomes)
+    st = c.prepared.state
+    m["rephrase.excluded_addenda"] = getattr(st, "excluded_addenda", None)
 
 
 def _held_overlap(c: GC.RunCtx) -> tuple[int, int]:
-    over_docs = sum(1 for r in c.records if r["metadata"]["gen"]["source_doc_id"] in c.held)
+    """(보존 겹침, 차단목록 겹침) — 보존 겹침은 단위 나누기와 같은 판정(문서째 run = 보존 단위가 있는 문서, 조항 단위 run = heldmap)."""
+    hv = getattr(c.prepared.state, "hv", None)
+    if hv is None:
+        over_docs = sum(1 for r in c.records if r["metadata"]["gen"]["source_doc_id"] in c.held)
+    else:
+        over_docs = sum(
+            1
+            for r in c.records
+            if (u := c.unit_by_id.get(r["metadata"]["gen"]["unit_id"])) is not None
+            and hv.verdict(HM.chunk_of(u.row))[0] is not None
+        )
     over_eval = sum(1 for r in c.records if RPC.eval_hit(r["text"], c.keys))
     return over_docs, over_eval
 
@@ -451,6 +506,7 @@ GENTOOL = GC.GenTool(
     audit_task="rephrase",
     judge_cells=("judge", "probe"),
     judge_candidate_of=RJC.judge_candidate_of,
+    held_units=True,  # 엔진 gc-10 보존 목록 줄 — 조항 단위 보존(held_granularity = item, D2-0498 ②). doc 이면 옛 문서 집합과 같은 판정
 )
 
 

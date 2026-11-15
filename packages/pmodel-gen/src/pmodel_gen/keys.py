@@ -37,6 +37,12 @@ COMMON_KEY_SIDE: Mapping[str, str] = {
     "log_level": "run",
     "num_workers": "run",
     "training_licenses": "run",
+    # 생성 범위 고르기(gc-11 — selection.py): 어느 자리가 있나만 바꿈
+    "part": "run",
+    "subsets": "run",
+    "police_ministries": "run",
+    "src_filters": "run",
+    "concurrency": "run",
     # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 입력 참조·감사 폴더·채택 기준은 run 정체에만
     "base": "run",
     "judge_reuse": "run",

@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/keys.py
-# sha256: c9b5fe21a4ce0eed5eb21b353793b2df4df26a9b60d2e4a75415570794d50b07
+# sha256: 1f8b3b793b4b9d263326eefe257be898160b57d34477f89b86105bd0dbd6637e
 # SPDX-License-Identifier: Apache-2.0
 """단위 열쇠 `unit_key` 판 2 식과 검사기 판 `checker_version` 식(엔진 설계 §E7.3 〔GE4·GE5·GE8〕).
 
@@ -39,6 +39,12 @@ COMMON_KEY_SIDE: Mapping[str, str] = {
     "log_level": "run",
     "num_workers": "run",
     "training_licenses": "run",
+    # 생성 범위 고르기(gc-11 — selection.py): 어느 자리가 있나만 바꿈
+    "part": "run",
+    "subsets": "run",
+    "police_ministries": "run",
+    "src_filters": "run",
+    "concurrency": "run",
     # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 입력 참조·감사 폴더·채택 기준은 run 정체에만
     "base": "run",
     "judge_reuse": "run",
