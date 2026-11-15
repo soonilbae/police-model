@@ -2139,6 +2139,35 @@ def swap_in_statement(statement: str, span: str, alt: str, *, fix_josa: bool = F
     return out
 
 
+def unswap_candidates(final: str, span: str, alt: str, *, fix_josa: bool = False) -> list[str]:
+    """`swap_in_statement` 의 역상(逆像) 전부 — 거짓 진술 `final` 에서 모델이 쓴 참 진술 후보를 다시 지음(사후 재검사 `qg.recheck`).
+
+    대체 값이 진술에 두 번 이상 있으면(「지구대장 등 직인 관리규칙 … 지구대장 등은」 처럼 법령 이름에도 들어 있으면) 단순 역치환은 어느 쪽을
+    되돌릴지 몰라 실패하므로, 대체 값의 **각 자리**를 정답 구절로 되돌리고(조사는 그대로·정답 구절 받침에 맞춤·짝의 다른 쪽 셋 다) 정방향
+    `swap_in_statement` 가 `final` 을 그대로 다시 내는 것만 남긴다. 어느 후보가 실제 생성 글인지는 호출자가 단위 장부의 글 sha 로 고른다."""
+    if not alt:
+        return []
+    found: set[str] = set()
+    i = final.find(alt)
+    while i >= 0:
+        base = final[:i] + span + final[i + len(alt) :]
+        pos = i + len(span)
+        variants = {base}
+        if fix_josa:
+            variants.add(fix_josa_after(base, pos, span))
+            m = _JOSA_AFTER.match(base[pos:])
+            if m:
+                for pr in _JOSA_PAIRS:
+                    if m.group(1) in pr:
+                        for j in pr:
+                            variants.add(base[:pos] + j + base[pos + len(m.group(1)) :])
+        for v in variants:
+            if swap_in_statement(v, span, alt, fix_josa=fix_josa) == final:
+                found.add(v)
+        i = final.find(alt, i + 1)
+    return sorted(found)
+
+
 # ───────────────────────────── 슬롯(문항 자리) ─────────────────────────────
 
 

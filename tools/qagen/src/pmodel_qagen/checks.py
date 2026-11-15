@@ -356,6 +356,13 @@ def post_items(
     for c in inp.all_chunks:
         for ans in inp.covered.get(c.doc_id, ()):
             cov_iv.setdefault(c.id, []).extend(K.find_norm(c.text, ans))
+    ud = _units_dir(d, out, siblings)
+    units_read = read_units_dir(ud) if ud is not None and (ud / "units.json").is_file() else None
+    by: dict[str, dict[str, Any]] = (
+        {ln["unit_id"]: ln for ln in units_read[1] if ln.get("kind") == "slot"}
+        if units_read
+        else {}
+    )
     for r in rows:
         meta = r.get("meta") or {}
         g = meta.get("gen")
@@ -472,16 +479,30 @@ def post_items(
             )
         # ── C1 처음부터 다시(qg.recheck) — 같은 순수 함수
         if su is not None:
-            text = final
+            texts = [final]
             if g["form"] == "truefalse" and g.get("truth") is False and g.get("swap"):
-                sw = K.swap_in_statement(
+                # 거짓 진술 → 모델이 쓴 참 진술. 대체 값이 진술에 두 번 이상 있으면(법령 이름 등) 역치환 후보가 여럿 — 단위 장부의 생성 글 sha 로 고름
+                cands = K.unswap_candidates(
                     final,
-                    g["swap"]["to"],
                     g["swap"]["from"],
+                    g["swap"]["to"],
                     fix_josa=su.slot.kind in K.TRUEFALSE_POOL_KINDS,
                 )
-                text = sw if sw else final
-            checks, failed, _info = U.text_checks(inp.ctx, su, text, final)
+                atts = (by.get(g["slot_id"]) or {}).get("attempts") or []
+                want = atts[-1].get("text_sha256") if atts else None
+                hit = [c for c in cands if want and G.sha_hex(c) == want]
+                if want and not hit:
+                    f.append(
+                        _f(
+                            "qg.recheck",
+                            f"{r['id']}: 거짓 진술을 되돌린 참 진술 후보 {len(cands)}개 가운데 단위 장부의 생성 글(sha)과 같은 것이 없음",
+                        )
+                    )
+                texts = hit or cands or [final]
+            runs = [(text, U.text_checks(inp.ctx, su, text, final)) for text in texts]
+            text, (checks, failed, _info) = next(
+                (x for x in runs if not [y for y in x[1][1] if y["check"] != "qg.dedup"]), runs[0]
+            )
             bad = [x for x in failed if x["check"] != "qg.dedup"]
             if bad:
                 f.append(
@@ -509,12 +530,10 @@ def post_items(
                 f"measure qagen.held_out_overlap_total = {ms.get('qagen.held_out_overlap_total')!r} (0 이어야 함 — 파일럿에도)",
             )
         )
-    ud = _units_dir(d, out, siblings)
-    if ud is None or not (ud / "units.json").is_file():
+    if units_read is None:
         f.append(_f("qg.quotes_recheck", "형제 단위 장부(units)를 찾지 못했습니다"))
     else:
-        uj, lines = read_units_dir(ud)
-        by = {ln["unit_id"]: ln for ln in lines if ln.get("kind") == "slot"}
+        uj, lines = units_read
         gen_ids = sorted(
             ln["piece_ids"][0]
             for ln in lines
