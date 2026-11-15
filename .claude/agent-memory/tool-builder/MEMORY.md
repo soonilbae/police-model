@@ -66,3 +66,4 @@
 - [project-judge-compare-round2.md](project-judge-compare-round2.md) — 판정 비교 회차 2(gc-7): 호출 줄 cached 늘 거짓·F.commit derived 고정·샌드박스 _index 링크 사고·워크트리 status 법·포크 분담
 - [project-judge-compare-round4.md](project-judge-compare-round4.md) — 판정 비교 회차 4(판 2.14·gc-8): loop 열쇠 삭제·가짜 엔진 단일 호출·관대 재생 열쇠 대조·고친 규칙이 문답 single 뒤집음·새 파일럿 같은 조각
 - [project-sftgen-v1-build.md](project-sftgen-v1-build.md) — sftgen 회차 1(gc-9): 여러 단계 묶음 gencli 세 곳 깨짐·self_check_tool 가정·uv.lock 편집 거부·교차 판정 fake 둘·precheck.json
+- [project-trainset-r1-verify.md](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중복·measure 앞머리, __version__ 글자 그대로, uv.lock 제안본 법, status 바이트 비교

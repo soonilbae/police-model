@@ -211,6 +211,10 @@ def test_stdlib_only_and_relative_imports_only():
                 "dataclasses",
                 "pathlib",
                 "typing",
+                # 판 vf-2(trainset 계약 §6) — 표준 라이브러리 셋을 더함: 날짜 정규화(datetime)·수 정규화(decimal)·DEPS 지문(json)
+                "datetime",
+                "decimal",
+                "json",
             }, (p.name, top)
         assert not re.search(r"^\s*(?:from|import)\s+pmodel_", text, re.M), (
             f"{p.name}: 절대 import 금지(사본으로 import 됨)"

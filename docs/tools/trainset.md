@@ -726,3 +726,20 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 | 5 | Q2-169~171 잠정 — open.md 표시·설정 주석·Q2-170 값 자리 | open.md 세 항목에 잠정 표시 · `trainset.interp_polarity_gate` 자리 | §10 · §11 · open.md |
 | 6 | 경찰 몫 이름 — 구조는 맞음, GE162·GE163 남음 | GE162 결정(D2-0491 ②)대로 §5.3 · 머리 이름 정합 | §5.3 |
 | 7 | 회차 표·영향 목록에 과제·쌍, rl(선호 쌍 소비자)·데이터 계획 문서 갱신 | 회차 3(쌍)·회차 5(규칙 계산) · 영향 목록에 rl·문서 | §15 |
+
+---
+
+## 18. 구현 기록(tool-builder — 계약 문안이 아니라 구현 회차가 남기는 절)
+
+### 18.1 구현 회차 1(2026-11-15) — types.toml 네 타입 · `pmodel-verify` vf-2 · `tools/trainset/` 최소 꼴 · `verifiers` 명령
+
+- **(가) types.toml**: §4.1 블록을 글자 그대로 옮김(`sft_jsonl` 새로, `rl_tasks`·`preference_jsonl`·`verifier` 자리표시를 채움) + 판 이력 한 줄. 분야 어휘 `static._types_toml_hits` = 블록 0 건·파일 전체 0 건 ㉠. 새 검사 이름의 구현은 `tools/trainset/src/pmodel_trainset/trainchecks.py`(옛 이름은 derive·pbench 공유 사본 `typechecks.py` — 봉인 도구라 고치지 않고 회차 2 에 바이트 사본으로 들임).
+- **(나) vf-2**: 검증기 여섯(`exact.py`·`set_f1.py`·`issue.py`·`mrc.py`·`mcq.py`·`format_check.py`) + `answer_line.py`·`norms.py` · `DEPS` 지문(`registry.module_sha256` — DEPS 없으면 옛 식, `qa-roundtrip-1` sha 가 qagen 의 vf-1 사본과 같음 ㉠) · `ALIASES` · 정답 렌더 `gold`(build 의 `reward.gold_passes` 가 씀) · 사전 검증 셋 `probes/*.py`(일곱 검증기 모두, 갈래마다 10 이상 — 40~47 개) · RELEASES `vf-2` 행. qagen 사본은 vf-1 그대로(뒤처짐 허용).
+- **(다) 도구**: tool.toml(부모·measures 스물·smoke 30초·오류 열여섯·시작 전 목록), 파라미터 = 세 명령 합집합 `TrainsetParams`(생성물 `[parameters]`) + 명령별 모델, `verifiers` 명령과 사후 검사(`verifier.header`·`verifier.probes_all_pass`(사본으로 다시 돌려 대조)·`trainset.vendored_same`(사본 무결성·판·지문 재계산)·`artifact.*`). `build`·`sheet` 는 `params.implemented` 가 거부.
+- **계약과 다르게 둔 곳(보고 — 문안 갱신은 contract-designer)**: ① sheet 의 여럿 입력 역할 이름 `sheet_qa`·`sheet_clean`(§3.3·§8 의 `qa`·`clean` 은 build 의 같은 이름과 겹쳐 spine 로더 `spec.py` 가 「[[consumes]] 역할 중복」으로 거부) ② measure `trainset.probes`·`trainset.sheet_rows`(§8 의 `verifier.probes`·`sheet.rows` 는 계약 시험 「measure 이름 앞머리 = 도구 이름」에 걸림) ③ sheet 입력의 권리 행위 = train(선례 없음 — 보수 쪽).
+- **검증기 동작의 설계 범위 안의 결정**: `abstain-1` 고정 문구 = 「답 없음」 · `article-1` 에서 기대 열쇠에 법령 이름이 없으면(「제5조」) 조 부분만 대조(법령이 질문에 주어진 T9) · `exact-1(date)` 는 글 전체가 날짜 하나여야 함(뒤 요일 괄호·마침표만 허용) · `text` 정규화는 대소문자·안쪽 공백을 지우지 않음 · `mcq-1` 은 문자 앞 글·문자 둘을 읽지 않고, 보기 글을 함께 쓰면 그 보기와 같아야 함.
+- **발견(보고)**: `qa-roundtrip-1`(qagen 생성 검사)은 「참.」처럼 한 글자 + 마침표를 앞 번호표(「가.」)로 보고 지워 참거짓 왕복을 불일치로 판정한다 ㉠(사전 검증 셋에 박제). 바꾸려면 새 이름 `qa-roundtrip-2` — qagen 계약 안건.
+
+### 18.2 v1 에서 가져온 것 / 버린 것(D2-0054 — 읽은 것: `dsm/pipeline/stages/s12_reinforce/run.py` 보상, `dsm/tools/harness/caseqa_score.py` 채점)
+
+가져옴: 답 표지의 마지막 출현만 읽기(`answer-line-1`) · 조문 인용 F1. 버림: 「답 없음」 낱말이 글 어디든 있으면 형식 통과 · 관대 채점(나열 응답 정답)을 보상에 씀 · 예·아니오 둘 다면 「아니오」로 읽기 · 조문 열쇠에서 법령 이름 버리기. 표는 `tools/trainset/README.md`. T14 의 v1 모듈(`procedure.py`)과의 차이는 회차 5 메모.
