@@ -359,3 +359,10 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
 - **기준 재생 음성 대조**: 검사 하나를 뺀 도구 사본으로 돌리면 기준에 없는 요청이 나와 판정 전에 `rejudge_base_mismatch`(`rejudge.base_replays`, 끝 코드 2)로 멈춘다(문답 사본 ㉠).
 - **감사 입력 금지(GE81)**: `audit.forbidden_in_pilot` 은 엔진 `gencheck.audit_forbidden_findings` 로 옮겨 `generate` 명령에만 적용한다(`audits` 칸은 공통 파라미터 — rejudge·judge_compare·compare 가 받음).
 - v1 에서 가져온 것·버린 것: 해당 없음(v1 에 판정 방식 비교 명령이 없음 — 개발 묶음 감사 폴더 꼴만 v2 파일럿 회차들의 산물).
+
+## 판정 방식 비교 회차 4 메모(2026-11-15 — 엔진 gc-8, tool-builder, D2-0486)
+
+- 문답 묶음은 그대로(D2-0486 ② — 판정은 지금 방식 유지). 엔진 사본만 gc-8. 기준 장부 `3ca83ba5252c` 엄격 재생 ㉠: 호출 2,214/2,214 열쇠·차례 같음, 단위 줄·레코드 줄·measure 차이 0, 보낸 호출 0(`units.json` 의 `inputs` 에 재생 입력 `reuse` 가 더해지는 것만 — 재생 run 의 정상 차이).
+- **개발 묶음 새 통과분 꼴(audit17)**: 시트 `{id, source, original, candidate}`(candidate = 옛 후보 블록과 같은 「질문:/진술: …」 글 — `_old_candidate` 로 읽음) + 열쇠 `{id, item_id, arms, unit_id}` → 층위 `new_pass`, 행 `origin.item_id` 로 판정 항목에 붙음.
+- v1 에서 가져온 것·버린 것: 해당 없음.
+

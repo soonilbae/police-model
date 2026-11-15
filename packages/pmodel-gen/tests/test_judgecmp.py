@@ -231,13 +231,15 @@ def test_report_is_deterministic():
     assert _report() == _report()
 
 
-def _decide(kind: str, acc_lo: float, lo, hi, est=None, ratio=0.8) -> str:
+def _decide(kind: str, acc_est: float, lo, hi, est=None, ratio=0.8, *, full=False):
+    # 채택률 차는 점 추정(est)으로 봄(D2-0486 ③ — gc-8). 부트스트랩 아래 끝은 일부러 기준 밖(−0.10)에 두어 쓰이지 않음을 함께 확인
     diffs = [
-        {"arm": "x", "metric": "accept_rate", "est": 0.0, "lo": acc_lo, "hi": 0.01},
+        {"arm": "x", "metric": "accept_rate", "est": acc_est, "lo": -0.10, "hi": 0.01},
         {"arm": "x", "metric": "pass_defect", "est": est, "lo": lo, "hi": hi},
         {"arm": "x", "metric": "tokens_per_accepted", "est": ratio, "lo": None, "hi": None},
     ]
-    return JC.decide({"name": "x", "kind": kind}, diffs, CRIT)["outcome"]
+    got = JC.decide({"name": "x", "kind": kind}, diffs, CRIT)
+    return got if full else got["outcome"]
 
 
 @pytest.mark.parametrize(
@@ -256,7 +258,14 @@ def test_adoption_rule_boundaries(kind, args, want):
 
 
 def test_adoption_rule_other_conditions():
-    assert _decide("cost", -0.05, -0.01, 0.04) == "reject", "채택률 아래 끝이 −3%p 밖"
+    assert _decide("cost", -0.05, -0.01, 0.04) == "reject", "채택률 차 점 추정이 −3%p 밖"
+    assert _decide("cost", -0.03, -0.01, 0.04) == "adopt", (
+        "점 추정이 −3%p 경계 위(아래 끝 −0.10 은 안 봄)"
+    )
+    q = _decide("quality", -0.20, -0.2, -0.01, full=True)
+    assert q["outcome"] == "adopt" and "기록만" in q["why"], (
+        "품질 개선 갈래는 채택률 하락을 거르지 않고 기록만(D2-0479 ①·D2-0483)"
+    )
     assert _decide("cost", -0.02, -0.01, 0.04, ratio=1.0) == "reject", "비용이 줄지 않음"
     assert _decide("quality", -0.02, -0.2, -0.01, ratio=1.6) == "reject", (
         "품질 갈래 비용 상한 1.5 초과"
@@ -286,6 +295,54 @@ def test_topup_label_turns_bounds_into_point():
     assert ps["topup"] == {"n": 2, "k": 1, "round": "audit16"} and ps["topup_pick"] == []
     assert ps["point"] == round((0.5 * 11 + 1) / 13, 6)
     assert JC.recompute_problems(doc) == []
+
+
+def test_topup_pick_skips_labelled_and_partial_labels_give_no_point():
+    """D2-0486 ③ (a): 새 통과분 일부에 다른 판 라벨이 있으면 라벨 없는 것만 고르고, 표본이 덜 라벨됐으면 점 추정을 내지 않음(라벨 하나로 넓혀 세지 않음)."""
+    arms = _arms()
+    auds = _audit(arms)
+    _h, rows, labels = auds[0]
+    rows.append({"row_id": "n-u13-0", "round": "audit9", "layer": "judge_pass"})
+    for arm in arms:
+        for it in arm["items"]:
+            if it["item_id"] == "u13-0":
+                it["row_ids"] = ["n-u13-0"]
+    labels += [
+        {"row_id": "n-u13-0", "round": "audit9", "reviewer": r, "defect": False} for r in "AB"
+    ]
+    doc = JC.build_report(
+        "rephrase", arms, auds, GEN_CALLS, CRIT, seed=0, quality_target=None, inputs=[]
+    )
+    ps = _m(doc, "single")["pass_defect"]
+    assert ps["topup_pick"] == ["u15-0"] and ps["topup"] is None and ps["point"] is None
+    assert JC.recompute_problems(doc) == []
+
+
+def test_new_pass_rows_attach_by_origin_item_id():
+    """D2-0486 ③ (d): 새 통과분 추가 라벨 판의 행은 rejudge 의 row_ids 밖에서 행 origin.item_id 로 항목에 붙음(rejudge 를 다시 돌리지 않음)."""
+    arms = _arms()
+    auds = _audit(arms)
+    _h, rows, labels = auds[0]
+    for iid, d in (("u13-0", False), ("u15-0", True)):
+        rows.append(
+            {
+                "row_id": f"n-{iid}",
+                "round": "audit16",
+                "layer": "new_pass",
+                "origin": {"item_id": iid},
+            }
+        )
+        labels += [
+            {"row_id": f"n-{iid}", "round": "audit16", "reviewer": r, "defect": d} for r in "AB"
+        ]
+    before = copy.deepcopy(arms)
+    doc = JC.build_report(
+        "rephrase", arms, auds, GEN_CALLS, CRIT, seed=0, quality_target=None, inputs=[]
+    )
+    assert arms == before, "입력 갈래 항목을 고치지 않음(사본에 붙임)"
+    ps = _m(doc, "single")["pass_defect"]
+    assert ps["topup"] == {"n": 2, "k": 1, "round": "audit16"} and ps["topup_pick"] == []
+    assert ps["point"] == round((0.5 * 11 + 1) / 13, 6)
 
 
 def test_recompute_catches_tampered_values():

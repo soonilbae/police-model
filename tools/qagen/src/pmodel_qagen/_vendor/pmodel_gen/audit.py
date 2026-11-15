@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/audit.py
-# sha256: 3129434f60c463edebd25019ad99bff4c0e1500ff49fd25f82b5d86cacc4f55b
+# sha256: 5b2cac6b45b455b4c90d44c0a1e5346e9c1b09c650f67ab1fc5fc8d4ffb75d17
 # SPDX-License-Identifier: Apache-2.0
 """개발 묶음 반입 `audit_import`(엔진 설계 §E9.10 (가)) — 지난 감사 폴더(판 목록)를 산출 `gen_audit` 하나로 고정한다. 원격 0.
 
@@ -23,6 +23,8 @@
 - `chunk_absent` = 행 조각 id 의 조각 집합 표지(`#k<8자리>-`)가 원본 단위 장부들의 조각 집합에 없음(audit4 의 `k926570bd`).
 - 표집 방식은 감사 폴더에 기록이 없어 `method = unknown`, `by = layer:stratum`, 모집단 = 판 행의 절반 이상이 이어진 원본 단위 장부의 그 층위·층 단위 수(그런 장부가 없으면 null).
 - 재구성 불가 이유 순서: chunk_absent → self_judged → (재구성 칸 모자람) 원본을 못 찾았으면 no_origin, 찾았으면 no_request_fields.
+- 새 통과분 추가 라벨 판(D2-0478 ② — 열쇠 줄에 `item_id`·`arms`, 층위 `new_pass`)은 행 `origin.item_id` 에 판정 항목 id 를 남긴다. 판정 비교(judge_compare)가 rejudge 를 다시 돌리지 않고
+  이 값으로 라벨을 항목에 붙이고, rejudge 는 이 값이 기준 장부 항목에 있으면 장부 위치 잇기로 센다(gc-8 — D2-0486 ③).
 """
 
 from __future__ import annotations
@@ -113,8 +115,8 @@ class AuditHooks:
     """도구가 주는 시트 꼴 훅(엔진 설계 §E9.10 (가) — 도구 훅 `audit_rows`).
 
     - `sheet_row(sheet, key) -> dict | None` — 시트 줄 하나(+ 같은 id 의 열쇠 줄)를 행 재료로: {sheet_id, text, source_text, chunk_id, unit_id(흐름 단위 id 후보|None),
-      source(원천 이름|None), layer, gen_model|None, judge_model|None, attempt(int|None), c1_reasons[], c2_outcome|None, fields{style|audience|form|answer_span|…}}.
-      None 이면 이 도구 몫이 아님(섞인 폴더).
+      source(원천 이름|None), layer, gen_model|None, judge_model|None, attempt(int|None), c1_reasons[], c2_outcome|None, fields{style|audience|form|answer_span|…},
+      item_id?(새 통과분 추가 라벨 판 — 열쇠의 판정 항목 id, 행 `origin.item_id` 로 감)}. None 이면 이 도구 몫이 아님(섞인 폴더).
     - `scheme_of(label) -> str` — 라벨 줄의 꼴(`SCHEMES` 의 이름).
     - `label_fields(label, scheme) -> (raw_label, reasons[], soft[], note)`.
     - `stratum(chunk_id, source) -> str | None` — 파일럿 원천 갈래(기준 장부 단위의 `stratum` 과 같은 어휘).
@@ -687,6 +689,9 @@ def _row(
             "matched": att.get("text_sha256") == tsha,
             "how": how,
         }
+    if got.get("item_id"):
+        # 새 통과분 추가 라벨 판(층위 new_pass) — 감사 열쇠가 가리키는 판정 항목 id(rejudge items 의 item_id). judge_compare 가 이 값으로 행을 항목에 붙임
+        origin["item_id"] = str(got["item_id"])
     chunk_id = got.get("chunk_id") or (
         str(line.get("chunk_id") or line.get("unit_id") or "") or None
     )

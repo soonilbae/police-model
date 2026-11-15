@@ -1,6 +1,41 @@
 {
   "type": "object",
   "properties": {
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pair": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "facts_kept",
+                "conditions",
+                "strength",
+                "numbers",
+                "legal_terms_kept",
+                "nothing_added",
+                "natural_korean"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pair",
+          "ok",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
     "checklist": {
       "type": "array",
       "items": {
@@ -74,6 +109,7 @@
     }
   },
   "required": [
+    "pairs",
     "checklist",
     "verdict",
     "reasons",

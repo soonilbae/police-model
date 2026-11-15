@@ -251,9 +251,15 @@ def test_checklist_block_carries_extras_and_value_instruction():
 
 def test_judge_prompt_carries_style_and_skill_defines_allowances():
     tpl = U.prompt_template(U.PROMPT_JUDGE_ID)
-    assert U.PROMPT_JUDGE_ID == "rj-8" and "{style}" in tpl and "문체별 허용" in tpl
+    assert U.PROMPT_JUDGE_ID == "rj-9" and "{style}" in tpl and "문체별 허용" in tpl
     text = tpl.format(
-        unit_id="u#1", style="structured_summary", source="원", candidate="후", c1_summary="요약"
+        unit_id="u#1",
+        style="structured_summary",
+        source="원",
+        candidate="후",
+        c1_summary="요약",
+        aligned_pairs="짝 1: …",  # 판 2.14 문장 맞대기 자리
+        pair_count="1",
     )
     assert "문체: structured_summary" in text
     body = G.load_skill(U.SKILLS_DIR, "rj-base")

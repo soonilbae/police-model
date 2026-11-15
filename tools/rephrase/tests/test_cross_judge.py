@@ -502,9 +502,13 @@ def test_check_judge_checklist_shape_is_enforced_but_absence_is_tolerated():
 
 def test_judge_schema_and_skill_carry_the_same_checklist_items():
     props = U.JUDGE_SCHEMA["properties"]
-    assert list(props)[0] == "checklist", "점검 목록이 verdict 앞 — 판정 전에 항목마다 대 보게"
+    # 판 2.14(문장 맞대기 — D2-0486 ①): 문장 짝(pairs) → 점검 목록 → verdict 순 — 짝마다 대 본 뒤 항목에 답하게
+    assert list(props)[:2] == ["pairs", "checklist"], "문장 짝·점검 목록이 verdict 앞"
     assert props["checklist"]["items"]["properties"]["item"]["enum"] == list(U.RJ_CHECKLIST_V3)
-    assert U.JUDGE_SCHEMA["required"] == ["checklist", "verdict", "reasons", "quotes"]
+    assert props["pairs"]["items"]["properties"]["items"]["items"]["enum"] == list(
+        U.RJ_CHECKLIST_V3
+    )
+    assert U.JUDGE_SCHEMA["required"] == ["pairs", "checklist", "verdict", "reasons", "quotes"]
     body = G.load_skill(U.SKILLS_DIR, "rj-base").body
     assert all(f"`{i}`" in body for i in U.RJ_CHECKLIST_V3), (
         "skill 이 일곱 항목을 모두 이름으로 요구"

@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/rejudge.py
-# sha256: dfc4120571064042086a12e41fd39a96d58b809f91072a8d52b95d857fd7fc4c
+# sha256: 8765c723dd3c9ce857e9a6aa109a93c53786e60f22bcea31a20bdaad8db9c529
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """판정만 다시 하는 명령 `rejudge`(엔진 설계 §E9.10 (나)) — 기준 장부를 재생해 판정 입력을 뽑고(판정 탭), 그 글과 개발 묶음 글을 **고정한 채 판정 칸만** 갈래 하나로 다시 판정한다.
@@ -417,6 +417,7 @@ def audit_items(
 
     by_pos = {(it.unit_id, it.attempt): it for it in base}
     by_sha = {it.jis: it for it in base}
+    by_id = {it.item_id: it for it in base}
     unb: Counter[str] = Counter()
     joined: Counter[str] = Counter({"position": 0, "sha": 0, "none": 0})
     c1_excluded = 0
@@ -425,6 +426,16 @@ def audit_items(
     for a in audits:
         _head, rows, _labels = AU.read_dev_audit(a.dir)
         for row in rows:
+            ref = (row.get("origin") or {}).get("item_id")
+            if ref:
+                # 새 통과분 추가 라벨 행(층위 new_pass — 감사 열쇠가 판정 항목 id 를 가리킴, gc-8): 그 기준 장부 항목에만 붙고 개발 묶음 전용 항목을 짓지 않음
+                if ref in by_id:
+                    by_id[ref].row_ids.append(row["row_id"])
+                    by_id[ref].origin = "both"
+                    joined["position"] += 1
+                else:
+                    unb["label_only"] += 1
+                continue
             if not row.get("buildable"):
                 unb[str(row.get("unbuildable_reason") or "no_request_fields")] += 1
                 continue

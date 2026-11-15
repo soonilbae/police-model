@@ -415,6 +415,7 @@ def audit_items(
 
     by_pos = {(it.unit_id, it.attempt): it for it in base}
     by_sha = {it.jis: it for it in base}
+    by_id = {it.item_id: it for it in base}
     unb: Counter[str] = Counter()
     joined: Counter[str] = Counter({"position": 0, "sha": 0, "none": 0})
     c1_excluded = 0
@@ -423,6 +424,16 @@ def audit_items(
     for a in audits:
         _head, rows, _labels = AU.read_dev_audit(a.dir)
         for row in rows:
+            ref = (row.get("origin") or {}).get("item_id")
+            if ref:
+                # 새 통과분 추가 라벨 행(층위 new_pass — 감사 열쇠가 판정 항목 id 를 가리킴, gc-8): 그 기준 장부 항목에만 붙고 개발 묶음 전용 항목을 짓지 않음
+                if ref in by_id:
+                    by_id[ref].row_ids.append(row["row_id"])
+                    by_id[ref].origin = "both"
+                    joined["position"] += 1
+                else:
+                    unb["label_only"] += 1
+                continue
             if not row.get("buildable"):
                 unb[str(row.get("unbuildable_reason") or "no_request_fields")] += 1
                 continue

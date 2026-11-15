@@ -522,14 +522,20 @@ class FakeEngine(Engine):
     def _finish(final: str | None, out: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         out = dict(out)
         conflict = out.pop("_checklist", None) == "conflict"
-        if final == "JudgeOut" and "checklist" not in out:
-            # 판정 도구의 스키마가 점검 목록(checklist.items.item.enum)을 요구하면 그 모양대로 채움(시험 대역)
+        rf = ((body.get("response_format") or {}).get("json_schema")) or {}
+        single_judge = final is None and rf.get("name") == "JudgeOut"
+        if (final == "JudgeOut" or single_judge) and "checklist" not in out:
+            # 판정 도구의 스키마가 점검 목록(checklist.items.item.enum)을 요구하면 그 모양대로 채움(시험 대역).
+            # 한 번 호출 판정(도구 없음 — response_format 구조 출력, 다르게쓰기 판 2.14 문장 맞대기)도 같은 스키마 자리에서 읽음(gc-8)
             tool = next(
                 (t for t in body.get("tools") or [] if t["function"]["name"] == final), None
             )
-            props = ((tool or {}).get("function", {}).get("parameters") or {}).get(
-                "properties"
-            ) or {}
+            params = (
+                rf.get("schema")
+                if single_judge
+                else (tool or {}).get("function", {}).get("parameters")
+            )
+            props = (params or {}).get("properties") or {}
             enum = (
                 ((props.get("checklist") or {}).get("items") or {})
                 .get("properties", {})

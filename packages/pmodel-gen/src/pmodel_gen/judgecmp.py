@@ -16,12 +16,17 @@
 - 결함 포착률·정상 통과율 = 라벨 있는 모든 항목(기준 장부 + 개발 묶음 전용)에서 셈.
 - 판정 통과분 결함률(GE71·D2-0478 ④): 공통 = X 와 기준 갈래가 같은 시도를 채택한 단위. 공통 몫 결함률 = 공통 단위의 채택 항목 가운데 라벨 있는 것(층위 `new_pass`·`pair` 행만으로 라벨된 항목은 뺌)을
   층 가중 — 층 몫 = 공통 단위의 `stratum` 분포, 라벨 없는 층은 공통 라벨 전체 비율로 채움(`filled_strata`). 새 통과분(X 만 채택) 결함 수는 라벨이 없으면 낙관 0·보수 N_new,
-  라벨(어느 층위든)이 있으면 전부 라벨 = k, 일부 = (k ÷ 라벨 수) × N_new 로 점 추정. 새 통과분이 0 이면 점 추정 = 공통 몫. 추가 라벨 표집 = sha256(`topup:<seed>:<item_id>`) 순 상위 min(N_new, new_pass_topup_max)(`topup_pick`).
+  추가 라벨 표본 = 새 통과분을 sha256(`topup:<seed>:<item_id>`) 순으로 늘어놓은 앞 min(N_new, new_pass_topup_max) 개(D2-0478 ②). 표본 가운데 두 감사자 라벨이 없는 것이
+  `topup_pick`(라벨할 대상 — 이미 다른 판 라벨이 있는 항목은 빼고 고름, D2-0486 ③ 고침). 표본이 모두 라벨되면(`topup_pick` 빔) `topup` = 표본의 {일치 결함 k, 판단 가능 n}
+  으로 점 추정 — n = N_new 이면 D_new = k, 아니면 (k ÷ n) × N_new. 표본이 덜 라벨됐으면 `topup` = null(점 추정 없음 — 라벨 하나로 넓혀 세지 않음). 새 통과분이 0 이면 점 추정 = 공통 몫.
+  새 통과분 추가 라벨 판(층위 `new_pass`)의 행은 rejudge 가 붙인 `row_ids` 밖에서 행 `origin.item_id`(감사 열쇠의 판정 항목 id)로 항목에 붙는다.
   `dev_estimate` = 개발 묶음 전용 항목 가운데 층위 `judge_fail` 행이고 기준 갈래 탈락·X 통과인 항목의 일치 결함 몫(참고).
 - 비용: 판정 토큰 = 항목 `tokens.prompt + tokens.completion`(OpenAI usage 의 completion 이 추론 몫을 포함 — reasoning 은 더하지 않음). `tokens_per_item` = 모든 항목의 판정 토큰 평균.
   `tokens_per_accepted` = (X 채택 단위들의 기준 장부 생성 토큰(호출 칸 gen·gen.* 의 usage prompt+completion) + X 의 기준 장부 항목 전부의 판정 토큰) ÷ X 채택 단위 수.
-- 차이(diffs): `accept_rate` = 단위 짝 부트스트랩(단위 재표집, BOOT_N·BOOT_SEED = compare 상수) X − 기준 · `pass_defect` = est 점 추정 차, lo 낙관 끝 차, hi 보수 끝 차(기준 갈래 값 = 기준 점 추정) ·
+- 차이(diffs): `accept_rate` = 점 추정 est(단위 짝 차의 평균) + 단위 짝 부트스트랩 구간 lo·hi(참고 — 단위 재표집, BOOT_N·BOOT_SEED = compare 상수) X − 기준 · `pass_defect` = est 점 추정 차, lo 낙관 끝 차, hi 보수 끝 차(기준 갈래 값 = 기준 점 추정) ·
   `tokens_per_accepted` = est X ÷ 기준.
+- 채택 규칙(`decide` — D2-0471 ②·D2-0478 ④·D2-0479 ①·D2-0486 ③): ① 채택률 차는 **점 추정**(단위 짝 차의 평균 `est`) ≥ −폭₁ — 비용 절감 갈래만 거르는 조건이고,
+  품질 개선 갈래(kind quality)에는 적용하지 않고 기록만(D2-0479 ①·D2-0483 — 「결함 개선(보수 끝) + 비용 ≤ 상한」만). 부트스트랩 구간(lo·hi)은 참고로 남김.
 - `chosen` = 채택된 갈래 가운데(품질 갈래 먼저 — 결함률 점 추정(없으면 보수 끝) 낮은 순, 다음 비용 갈래 — 채택 1건당 토큰 작은 순, 같으면 결함 포착률 높은 순), 채택 없음이면
   「라벨 더 필요」 갈래가 있으면 null(아직 못 정함), 없으면 기준 갈래 이름(지금 판정 유지).
 """
@@ -229,6 +234,65 @@ def pass_defect_bounds(
     return {"optimistic": _r(opt), "conservative": _r(cons), "point": _r(point)}
 
 
+def topup_sample(
+    new_items: Sequence[Mapping[str, Any]],
+    judg: Mapping[str, str],
+    rows: Mapping[str, dict],
+    *,
+    seed: int,
+    topup_max: int | None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """새 통과분 추가 라벨(D2-0478 ②·D2-0486 ③) — (topup, topup_pick).
+
+    표본 = 새 통과분 항목을 `topup` 순으로 늘어놓은 앞 min(N_new, topup_max) 개. 표본 가운데 판단이 없는(라벨 없음·감사자 하나) 항목이 `topup_pick`.
+    표본이 모두 판단되면 topup = {n(일치 결함 + 일치 정상), k(일치 결함), round(라벨 판들)} — 갈림은 n 에서 빠짐. 덜 판단되면 topup = None(점 추정 없음)."""
+    if not new_items:
+        return None, []
+    order = _topup_order(seed, [str(it["item_id"]) for it in new_items])
+    size = len(order) if not topup_max else min(len(order), int(topup_max))
+    by_id = {str(it["item_id"]): it for it in new_items}
+    sample = [by_id[i] for i in order[:size]]
+    judged = [(it, item_judgment(it, judg, rows=rows)) for it in sample]
+    pick = [str(it["item_id"]) for it, j in judged if j is None]
+    if pick:
+        return None, pick
+    lab = [(it, j) for it, j in judged if j in ("defect", "ok")]
+    rounds = sorted(
+        {
+            str((rows.get(r) or {}).get("round"))
+            for it, _j in lab
+            for r in it.get("row_ids") or []
+            if judg.get(r) in ("defect", "ok")
+        }
+    )
+    return {
+        "n": len(lab),
+        "k": sum(1 for _it, j in lab if j == "defect"),
+        "round": ",".join(rounds),
+    }, []
+
+
+def attach_rows(
+    items: Sequence[Mapping[str, Any]], extra: Mapping[str, Sequence[str]]
+) -> list[dict[str, Any]]:
+    """행 `origin.item_id` 로 이어지는 개발 묶음 행(새 통과분 추가 라벨 — 층위 new_pass)을 항목 `row_ids` 에 더한 사본(이미 있으면 그대로)."""
+    out: list[dict[str, Any]] = []
+    for it in items:
+        add = [r for r in extra.get(str(it["item_id"])) or () if r not in (it.get("row_ids") or [])]
+        out.append({**it, "row_ids": [*(it.get("row_ids") or []), *add]} if add else dict(it))
+    return out
+
+
+def item_refs(rows: Mapping[str, dict]) -> dict[str, list[str]]:
+    """판정 항목 id → 그 항목을 가리키는 행 id 들(행 `origin.item_id` — 새 통과분 추가 라벨 판의 감사 열쇠에서 옴)."""
+    out: dict[str, list[str]] = {}
+    for rid, r in sorted(rows.items()):
+        iid = (r.get("origin") or {}).get("item_id")
+        if iid:
+            out.setdefault(str(iid), []).append(rid)
+    return out
+
+
 def arm_metrics(
     arm: Mapping[str, Any],
     ref: Mapping[str, Any],
@@ -298,29 +362,8 @@ def arm_metrics(
                 filled.append(h)
             acc += w / tot * dh
         weighted = _r(acc)
-    topup: dict[str, Any] | None = None
-    new_items = [ad[u] for u in new]
-    nl = [(it, item_judgment(it, judg, rows=rows)) for it in new_items]
-    nl = [(it, j) for it, j in nl if j in ("defect", "ok")]
-    if nl:
-        rounds = sorted(
-            {
-                str((rows.get(r) or {}).get("round"))
-                for it, _j in nl
-                for r in it.get("row_ids") or []
-            }
-        )
-        topup = {
-            "n": len(nl),
-            "k": sum(1 for _it, j in nl if j == "defect"),
-            "round": ",".join(rounds),
-        }
+    topup, pick = topup_sample([ad[u] for u in new], judg, rows, seed=seed, topup_max=topup_max)
     bounds = pass_defect_bounds(weighted, len(common), len(new), topup)
-    pick: list[str] = []
-    if new and not nl and topup_max:
-        pick = _topup_order(seed, [str(it["item_id"]) for it in new_items])[
-            : min(len(new), topup_max)
-        ]
     # 개발 묶음 판정 탈락 층 참고
     ref_out = {it["item_id"]: it.get("outcome") for it in ref["items"]}
     dk = dn = 0
@@ -467,10 +510,17 @@ def decide(
     )
     why: list[str] = []
     drop = float(criteria["acceptance_drop_max_pp"]) / 100
-    if acc.get("lo") is None:
+    if acc.get("est") is None:
         return {"arm": name, "outcome": "reject", "rule": rule, "why": "채택률 차를 잴 단위가 없음"}
-    ok1 = acc["lo"] >= -drop - 1e-12
-    why.append(f"① 채택률 차 95% 아래 끝 {acc['lo']:+.4f} {'≥' if ok1 else '<'} −{drop:.4f}")
+    # ① 채택률 — 점 추정(D2-0478 ④ 와 같은 꼴, D2-0486 ③). 품질 개선 갈래는 거르지 않고 기록만(D2-0479 ①·D2-0483)
+    if rule == "quality":
+        ok1 = True
+        why.append(
+            f"① 채택률 차 점 추정 {acc['est']:+.4f}(기록만 — 품질 개선 갈래는 채택률 기준을 적용하지 않음)"
+        )
+    else:
+        ok1 = acc["est"] >= -drop - 1e-12
+        why.append(f"① 채택률 차 점 추정 {acc['est']:+.4f} {'≥' if ok1 else '<'} −{drop:.4f}")
     lo, hi, est = pdf.get("lo"), pdf.get("hi"), pdf.get("est")
     if rule == "cost":
         rise = float(criteria["defect_rise_max_pp"]) / 100
@@ -558,6 +608,9 @@ def build_report(
 ) -> dict[str, Any]:
     """arms = [{name, kind, mode, head, items}] — 기준(kind reference)은 정확히 하나(precheck 가 보장)."""
     judg, rows = row_judgments(audits)
+    extra = item_refs(rows)
+    if extra:
+        arms = [{**a, "items": attach_rows(a["items"], extra)} for a in arms]
     gen_tok = gen_tokens_by_unit(base_calls)
     ref = next(a for a in arms if a["kind"] == "reference")
     ordered = [ref, *sorted((a for a in arms if a is not ref), key=lambda a: a["name"])]

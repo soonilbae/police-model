@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """다르게쓰기 감사 시트 꼴 훅(엔진 `audit.AuditHooks` — 엔진 설계 §E9.10 (가), 도구 계약 §14.6).
 
-시트 꼴 셋: 지금 꼴 `{id, source, original, rewrite, style, audience}`(audit10·12·14) · 옛 꼴 `{id, task, prompt_seen_by_judge}`(audit4·5·7 — 판정 프롬프트 안
-`<원문>`·`<후보>` 블록) · C1 탈락 꼴 `{id, style, source(=원문 글), candidate}`(audit8). 라벨 꼴: `rp-v1`(verdict pass|fail — 옛 판) · `rp-v2`(verdict ok|fail + notes) ·
+시트 꼴 넷: 지금 꼴 `{id, source, original, rewrite, style, audience}`(audit10·12·14) · 옛 꼴 `{id, task, prompt_seen_by_judge}`(audit4·5·7 — 판정 프롬프트 안
+`<원문>`·`<후보>` 블록) · C1 탈락 꼴 `{id, style, source(=원문 글), candidate}`(audit8) · 새 통과분 추가 라벨 꼴 `{id, source(=원천 이름), original, candidate}` + 열쇠
+`{id, item_id, arms, unit_id}`(audit16 — D2-0478 ②, 층위 new_pass, 행 origin.item_id 로 판정 항목에 붙음). 라벨 꼴: `rp-v1`(verdict pass|fail — 옛 판) · `rp-v2`(verdict ok|fail + notes) ·
 `rp-v1b`(defective|acceptable).
 """
 
@@ -59,6 +60,8 @@ def pair_models(pair: Any) -> tuple[str | None, str | None]:
 
 def layer_of(key: Mapping[str, Any] | None) -> str:
     k = key or {}
+    if k.get("item_id") is not None:
+        return "new_pass"  # 새 통과분 추가 라벨(열쇠가 판정 항목 id 를 가리킴 — audit16)
     if k.get("layer") is not None:
         return {"accepted": "judge_pass", "c1_rejected": "c1_fail"}.get(str(k["layer"]), "unknown")
     if k.get("outcome") is not None:
@@ -88,6 +91,11 @@ def sheet_row(sheet: Mapping[str, Any], key: Mapping[str, Any] | None) -> dict[s
         text, source_text = blocks.get("후보", ""), blocks.get("원문", "")
         m = _STYLE.search(str(sheet["prompt_seen_by_judge"]))
         style = m.group(1) if m else None
+    elif (
+        "candidate" in sheet and "original" in sheet
+    ):  # 새 통과분 추가 라벨 꼴(audit16) — source 는 원천 이름
+        text, source_text = str(sheet["candidate"]), str(sheet.get("original") or "")
+        src_name = sheet.get("source")
     elif "candidate" in sheet:
         text, source_text = str(sheet["candidate"]), str(sheet.get("source") or "")
         style = sheet.get("style")
@@ -115,6 +123,7 @@ def sheet_row(sheet: Mapping[str, Any], key: Mapping[str, Any] | None) -> dict[s
         "c1_reasons": c1,
         "c2_outcome": k.get("outcome") if k.get("outcome") not in (None, "pass") else None,
         "fields": {"style": style, "audience": audience},
+        **({"item_id": str(k["item_id"])} if k.get("item_id") else {}),
     }
 
 

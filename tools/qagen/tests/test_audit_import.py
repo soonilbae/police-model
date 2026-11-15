@@ -214,6 +214,34 @@ def test_old_candidate_and_label_schemes():
     assert AS.stratum(None, "police_investigation_textbook") == "textbook"
 
 
+def test_new_pass_topup_sheet_row():
+    """새 통과분 추가 라벨 꼴(audit17 — D2-0486 ③): 후보 블록 글 · 층위 new_pass · 열쇠의 판정 항목 id."""
+    row = AS.sheet_row(
+        {
+            "id": "T1",
+            "source": "admrul",
+            "original": "원문 글",
+            "candidate": "질문: 무엇입니까?\n정답 구절: 4명",
+        },
+        {
+            "id": "T1",
+            "item_id": "sha256:ab",
+            "arms": ["single"],
+            "unit_id": "admrul:1#k33f8de93-00005@3-5",
+        },
+    )
+    assert (row["text"], row["fields"]["answer"], row["source_text"]) == (
+        "무엇입니까?",
+        "4명",
+        "원문 글",
+    )
+    assert (row["layer"], row["item_id"], row["chunk_id"]) == (
+        "new_pass",
+        "sha256:ab",
+        "admrul:1#k33f8de93-00005",
+    )
+
+
 def test_build_label_only_round_and_changed_text(tmp_path):
     root = _folders(tmp_path / "a")
     units, texts = _origins(tmp_path)

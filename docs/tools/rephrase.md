@@ -571,3 +571,15 @@ v1 에서 가져온 것/버린 것(D2-0054): 규칙을 줄일 때도 v1 처럼 �
 - **기준 재생 음성 대조**: 검사 하나를 뺀 도구 사본으로 돌리면 기준에 없는 요청이 나와 판정 전에 `rejudge_base_mismatch`(`rejudge.base_replays`, 끝 코드 2)로 멈춘다(문답 사본 ㉠).
 - **감사 입력 금지(GE81)**: `audit.forbidden_in_pilot` 은 엔진 `gencheck.audit_forbidden_findings` 로 옮겨 `generate` 명령에만 적용한다(`audits` 칸은 공통 파라미터 — rejudge·judge_compare·compare 가 받음).
 - v1 에서 가져온 것·버린 것: 해당 없음(v1 에 판정 방식 비교 명령이 없음 — 개발 묶음 감사 폴더 꼴만 v2 파일럿 회차들의 산물).
+
+## 판정 방식 비교 회차 4 메모(2026-11-15 — 묶음 판 2.14·엔진 gc-8, tool-builder, D2-0486)
+
+- **판 2.14 = 판정 칸이 문장 맞대기(D2-0486 ①)**: 판정 변형 `judge_variants/aligned` 를 판정 칸으로 옮김 — `prompts/judge.user.txt`(id `rj-9`)·`schemas/judge.schema.json` 은 회차 3 변형 `prompt.md`·`schema.json` 과 **바이트 같은 복사**, `plugins.context` 끝에 `rp.align`, `loop.judge` 삭제(판정·망침 칸은 도구 없는 한 번 호출 — rejudge 의 `_arm_loop` 와 같은 효과, `loop.*.on` 자리에는 값을 직접 못 적어 열쇠를 지움). 점검표(`checklists/judge.yaml`)는 변형 `checklist.md` 머리와 항목·이유 코드가 같아 그대로. 변형 폴더·`judge_variants` 선언은 지움(이 묶음으로는 rejudge 의 `aligned` 갈래를 더 못 씀 — `rejudge.variant_declared` 가 막음). 생성 칸·검사 묶음은 그대로.
+- **판정 요청 열쇠 일치(원격 0)** ㉠: 기준 장부 `e948c598febc` 를 판 2.14 로 관대 재생(캐시 = 기준 장부 ∪ aligned 재판정 기록 `1cd4a63014f5`, 캐시에 없는 호출은 보내지 않고 전송 결함으로 돌림 — 개발 확인 스크립트, 제품 아님) → 판정 칸 호출 249/249 가 aligned 기록에 있음, aligned 기준 장부 항목 가운데 새 run 이 닿은 249 항목의 판정 열쇠 249/249 같음, 망침 칸은 같은 단위·같은 망친 글 11/11 같음(나머지 망침은 채택 집합이 달라 다른 단위·다른 글). 생성 칸: 바뀐 판정에 기대지 않는 기준 장부 생성 호출(첫 시도 + 1차 검사 뒤 고쳐 쓰기) 1,894/1,894 가 새 run 에 같은 열쇠로 있음, 새 run 의 생성 호출 2,057 가운데 캐시 밖 156 은 모두 앞 시도가 문장 맞대기 판정에서 탈락한 뒤의 고쳐 쓰기(피드백이 달라짐 — 의도된 차이).
+- **피드백·결정 검사**: `rp.c2_feedback` 은 점검표 어긋난 항목·이유 코드·인용만 쓰므로 새 스키마(`pairs` + 같은 점검표)와 맞음 — 고치지 않음. aligned 기록 판정 439건 진단 ㉠: 「어긋난 짝이 있는데 pass」 0건, 「짝이 짚은 항목을 점검표가 ok」 13건(모두 다른 항목으로 fail), 「fail 인데 어긋난 짝 없음」 24건 — 엔진 `check_judge`(점검표 기준) 그대로 둠(비교 때 잰 판정과 같게).
+- **남는 것**: 판정 도구(`read_source`·`verify_quote`)는 `plugins.llm_tool` 에 남았으나 부르는 칸이 없음, 파라미터 `judge_max_model_calls` 는 다르게쓰기 묶음이 더 가리키지 않음(문답은 씀) — 다음 정리 회차 후보. 판정 틀의 「한정어·권장어 강조」 문장(rj-8)은 aligned 틀에 없음(점검 항목 `conditions`·`strength` 가 같은 몫).
+- **가짜 엔진(gc-8)**: 한 번 호출 판정(도구 없음 — `response_format` 구조 출력)에도 점검 목록을 스키마에서 채움(시험 대역 — 옛 시험 `checklist` 칸 단언이 그대로 돎).
+- **개발 묶음 새 통과분 꼴(audit16)**: 시트 `{id, source(원천 이름), original, candidate}` + 열쇠 `{id, item_id, arms, unit_id}` → 층위 `new_pass`, 행 `origin.item_id` = 판정 항목 id(엔진 `audit._row`). judge_compare 가 이 값으로 라벨을 rejudge 항목에 붙임(rejudge 다시 돌리지 않음).
+- 시험 고침(판 2.14 꼴 — test-engineer 검토 요청): `test_rpalign`(변형 → 판정 칸) · `test_judge_cost`(판정 1회 호출) · `test_generate`·`test_cross_judge`·`test_pack_plugins_keys`(스키마 속성 순서 `pairs` 먼저·묶음 판 2.14·`judge_max_model_calls` 참조 없음) · `test_fc7`·`test_pass_rate_pure`·`test_v212`(틀 id `rj-9`) · `test_audit_import`(새 통과분 꼴).
+- v1 에서 가져온 것·버린 것: 해당 없음(v1 에 판정 방식 비교·문장 맞대기 판정 없음).
+
