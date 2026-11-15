@@ -21,6 +21,7 @@ members = [
     "pmodel-rephrase",
     "pmodel-sftgen",
     "pmodel-testing",
+    "pmodel-trainset",
     "pmodel-verdict",
     "pmodel-verify",
 ]
@@ -550,6 +551,21 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "pmodel-core", editable = "packages/pmodel-core" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-trainset"
+version = "0.1.0"
+source = { editable = "tools/trainset" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
 
