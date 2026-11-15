@@ -63,6 +63,7 @@ synth:
     declared_checks_must_run: true     # 선언한 검사마다 실행 건수 > 0 이어야 통과(v1: 「실행 안 함」 표시가 모든 채택 문항에)
     calibration_must_pass: true        # 검사기 보정(감도·특이도)이 기준 미달이면 대량 생성 시작 금지(v1: 헛경보 20% > 상한 15% 로 진행)
     calibration_corrupted_items: 40    # 정상 200개에 섞는, 코드로 일부러 망친 표본 수. 문항 = 정답 조문 바꿈·수치 바꿈·극성 뒤집음 / 재서술 = 수치 바꿈·경계어 바꿈·극성 뒤집음·조건 한 구절 빼기
+                                       #   / SFT 응답(sftgen) = 수치 바꿈(조각 밖·같은 조각 안 다른 값)·경계어 바꿈·양태 뒤집음·요건 원소 빼기·요건 원소 더함·절차 두 단계 맞바꿈·규정 열쇠 바꿈(계약 docs/tools/sftgen.md §7 — GE119)
     calibration_min_sensitivity: 0.95  # 망친 표본을 잡는 비율 하한(40개 중 38개 이상)
     calibration_max_false_alarm: 0.15  # 정상 문항을 버리는 비율 상한(v1 과 같은 상한 — v1 은 20% 로 미달)
     freeze_during_run: true            # 대량 생성 중에는 코드·기준을 바꾸지 않음 — 바꾸면 처음부터 다시
@@ -107,7 +108,7 @@ synth:
     # ── 판정 방식 비교·생성 개선 멈출 기준(엔진 설계 판 4.1 docs/design/generation-engine.md §E9.10 (라) — 회차 2 배선에서 실키로, 2026-11-15 D2-0481·GE88) ──
     #   세 키는 synth.generation 아래 자리 — 레시피 판정 방식 비교 단계(rephrase_/qagen_ dev_audit·rejudge_*·judge_compare)가 params_from_config 로 읽음. 같은 이름 키는 다른 config 파일에 없음.
     quality_target:                       # D2-0468 ① — 생성 개선 반복을 멈추고 대량 생성 계획으로 가는 기준. 판단은 새 표본 감사 한 번(D2-0468 ② — 단계 4). judge_compare 는 「참고 — 개발 묶음 추정」으로만 나란히 적음
-      defect_max_pct: {qagen: 5, rephrase: 10}   # 판정 통과분 가운데 두 감사자 일치 결함 비율 상한(결함 = 다르게쓰기 verdict fail · 문답 strict fail)
+      defect_max_pct: {qagen: 5, rephrase: 10, sftgen: 5}   # 판정 통과분 가운데 두 감사자 일치 결함 비율 상한(결함 = 다르게쓰기 verdict fail · 문답 strict fail · 지시학습 문답 「틀린 지식」 — sftgen 은 2026-11-15 사람 결정 D2-0487 ④)
       sample_size: [100, 120]             # D2-0468 ② 판정 통과분 새 표본 크기(synth.answer_audit.sample_items 와 다른 표본 — 그쪽은 검사기 보정 표본)
       c1_rejected_layer: [40, 60]         # D2-0469 ④ 새 표본에 섞는 C1 탈락 층
       # 대량 생성의 문은 둘이다(D2-0473 ②): 이 기준과 synth.answer_audit.max_error_pct(정답 정확성 표본 감사의 오류율 상한 — 넘으면 대량 생성 금지. 값은 그 키 한 곳).

@@ -1,0 +1,24 @@
+# SFT 문답 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/sftgen.md §8(판 1.1).
+# 모두 탈락 검사(always) — 「기록만」 모드는 판 1.1 에 없다. sg.a_fact_consistency 안의 켜는 갈래(수치+경계어·부정·양태·단서)만 파라미터 fact_checks 가 정한다.
+# 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다. 검사 id 는 단계를 통틀어 하나씩만(GE122).
+# 같은 run 안 질문 일치 중복(sg.dedup)은 이 목록이 아니라 run 끝 훅(GenTool.after_run)이 본다(GE101).
+# 이 목록의 순서 = 탈락 이유가 쌓이는 순서.
+checks:
+  - {name: sg.q_language, step: question, always: true}
+  - {name: sg.no_context_reference, step: question, always: true, args: {rules: {param: qa_rules}}}
+  - {name: sg.key_named, step: question, always: true, args: {rules: {param: qa_rules}}}
+  - {name: sg.no_metadata_question, step: question, always: true, args: {rules: {param: qa_rules}}}
+  - {name: sg.answer_not_in_question, step: question, always: true}
+  - {name: sg.q_no_new_values, step: question, always: true}
+  - {name: sg.eval_match, step: question, always: true}
+  - {name: sg.eval_near, step: question, always: true}
+  - {name: sg.a_language, step: answer, always: true}
+  - {name: sg.evidence_in_source, step: answer, always: true}
+  - {name: sg.core_present, step: answer, always: true}
+  - {name: sg.a_no_new_values, step: answer, always: true}
+  - {name: sg.a_no_new_names, step: answer, always: true}
+  - {name: sg.a_quotes_verbatim, step: answer, always: true}
+  - {name: sg.a_fact_consistency, step: answer, always: true, args: {enabled: {param: fact_checks}, terms: {param: boundary_terms}}}
+  - {name: sg.a_no_context_reference, step: answer, always: true}
+  - {name: sg.a_source_named, step: answer, always: true}
+  - {name: sg.not_question_echo, step: answer, always: true}

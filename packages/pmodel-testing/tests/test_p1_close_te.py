@@ -168,6 +168,7 @@ NEW_KEYS_SINCE_BASE = (
         "chunk",  # D2-0438 ②: 조각 상한(chunk run 의 max_chars)
         "rephrase",  # 다르게쓰기 파일럿(rephrase_pilot 의 variants·styles·audiences·law_variant_kinds)
         "qagen",  # CPT 용 QA 생성(qagen_pilot 이 읽음)
+        "sftgen",  # 지시학습용 근거 인용 문답 생성(sftgen_first_look 이 읽음 — config/sftgen.yaml, 계약 docs/tools/sftgen.md §12.1)
         "base_model.models.qwen3-5-122b-a10b",  # D2-0441: 생성 모델 등록부(each_model use generator)
         "base_model.models.solar-open-100b",  # D2-0441: 위와 같음
         "base_model.models.gpt-oss-120b",  # D2-0453: 218번 서버가 Solar 대신 서빙 — 생성·교차 판정 모델
@@ -186,6 +187,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
     "compute.network_stages",  # D2-0441 ②: 생성 파일럿 둘(rephrase_pilot·qagen_pilot) — 원격 끝점만
     "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음)
+    "sft.mix.police_share_targets",  # D2-0487 ⑦: 경찰 몫 이름 넷 더함(sftgen_law·sftgen_admrule·sftgen_manual·sftgen_textbook — sftgen_first_look 이 share_tags_known 으로 읽음)
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {
@@ -229,6 +231,9 @@ READ_NEW_KEYS = {
     "rephrase.styles_by_stratum",  # rephrase_pilot 의 styles_by_stratum(2026-11-12 — 매뉴얼·논문 문체 제한)
     "qagen.forms",  # qagen_pilot 의 forms(qagen 의 대표 잎)
     "qagen.forms_per_span",  # qagen_pilot 의 forms_per_span(D2-0465 — 같은 사실 여러 꼴)
+    "sftgen.forms",  # sftgen_first_look 의 forms(sftgen 의 대표 잎 — D2-0487 ①②)
+    "sftgen.min_chars",  # sftgen_first_look 의 min_chars(D2-0488 ③)
+    "sftgen.first_look_units",  # sftgen_first_look 의 limit(첫 보기 20 자리)
     # 판정 방식 비교(단계 3) 배선(2026-11-15 회차 2 — 엔진 설계 §E9.10 (라), GE88): synth.generation 아래 새 잎(선언 집합은 synth.generation 한 키로 접힘)이 실제로 읽힘
     "synth.generation.dev_bundle.rephrase",  # rephrase_dev_audit 의 rounds
     "synth.generation.dev_bundle.qagen",  # qagen_dev_audit 의 rounds

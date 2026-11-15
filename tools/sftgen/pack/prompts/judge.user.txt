@@ -1,0 +1,17 @@
+조각 id: {unit_id}
+꼴: {form_label}
+<원문>
+{source}
+</원문>
+<핵심>
+{core_block}
+</핵심>
+<질문>
+{question}
+</질문>
+<후보>
+{candidate}
+</후보>
+1차 검사 요약: {c1_summary}
+
+원문과 질문·응답(후보)을 시스템 지시의 점검 목록 열 항목마다 대 보고 판정하고, 구조 출력 도구로 checklist(열 항목 모두)·verdict·reasons·quotes 를 답하십시오. 한 항목이라도 ok 가 false 이면 verdict 는 fail 입니다. quotes 에는 원문 문장을 글자 그대로 옮기십시오.

@@ -1,0 +1,10 @@
+# SFT 문답 산출 레코드 꼴 — 엔진 설계 §E4.3. 레코드 꼴의 정본은 types.toml(synthetic_sft_jsonl, is_a training_jsonl)이고, 이 파일은 어느 플러그인이 어떤 칸을 채우는지만 적는다.
+kind: sft_chat
+plugin: sg.sft_record
+fields:
+  id: "sftgen.<꼴>:<source_doc_id>:k<rule_digest>-<조각 n>@<핵심 시작>-<핵심 끝>"
+  task_name: "sftgen.<꼴>"
+  messages: 사용자(질문 — 근거 없는 꼴) · 도우미(근거 인용 응답, 합니다체)
+  meta.qa: 질문과 응답(두 content 와 같음)
+  meta.context: 근거 조각(doc_id·chunk_id·mode none·chars) — 근거 붙인 꼴은 mix 가 지음(D2-0487 ⑤)
+  meta.gen: 코드 고정 핵심·근거 구간·판정 결과·묶음·생성 모델

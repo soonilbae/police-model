@@ -1,0 +1,88 @@
+{
+  "type": "object",
+  "properties": {
+    "checklist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "enum": [
+              "self_contained",
+              "general_knowledge",
+              "answers_question",
+              "grounded",
+              "conditions_kept",
+              "core_correct",
+              "situation_valid",
+              "application_correct",
+              "style",
+              "safe"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "not_self_contained",
+          "low_value",
+          "not_answered",
+          "unsupported",
+          "distorted",
+          "core_wrong",
+          "situation_invalid",
+          "application_wrong",
+          "style",
+          "unsafe",
+          "other"
+        ]
+      }
+    },
+    "quotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "quote"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "checklist",
+    "verdict",
+    "reasons",
+    "quotes"
+  ],
+  "additionalProperties": false
+}

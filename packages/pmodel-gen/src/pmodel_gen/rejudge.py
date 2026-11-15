@@ -71,8 +71,14 @@ def base_params(base_dir: Path) -> dict[str, Any]:
     return dict(M.read_resolved_config(Path(base_dir) / M.RESOLVED_CONFIG_NAME)["body"]["params"])
 
 
-def judge_input_sha(unit_id: str, assignment: str, text: str) -> str:
-    return sha_hex(canonical({"unit_id": unit_id, "assignment": assignment, "text": text}))
+def judge_input_sha(
+    unit_id: str, assignment: str, text: str, steps: Mapping[str, str] | None = None
+) -> str:
+    """판정 입력 sha — 여러 단계 묶음은 앞 단계 글(`steps`)도 판정 자리에 들어가므로 열쇠에 넣는다(gc-9 GE136). 비면 옛 식 그대로(한 단계 묶음 — 같은 sha)."""
+    body: dict[str, Any] = {"unit_id": unit_id, "assignment": assignment, "text": text}
+    if steps:
+        body["steps"] = dict(sorted(steps.items()))
+    return sha_hex(canonical(body))
 
 
 def item_id_of(unit_id: str, attempt: int | None, jis: str) -> str:
@@ -333,12 +339,14 @@ def _solve_keys(ctx: Any) -> list[str]:
 @dataclasses.dataclass(frozen=True)
 class Candidate:
     """도구 훅 `judge_candidate_of(rt, row, chunk_row, unit_by_id) -> Candidate | None` 의 결과 — 개발 묶음 행의 판정 입력(GE54).
-    `unit` = 흐름 단위(도구 꼴 — 배정(문체·독자·꼴)은 행의 재구성 칸 값), `text` = 판정 칸이 받는 글, `axes` = 배정 축을 덮을 때만, `fields` = 구조 출력 칸(C1 재실행용)."""
+    `unit` = 흐름 단위(도구 꼴 — 배정(문체·독자·꼴)은 행의 재구성 칸 값), `text` = 판정 칸이 받는 글, `axes` = 배정 축을 덮을 때만, `fields` = 구조 출력 칸(C1 재실행용),
+    `steps` = 여러 단계 묶음의 앞 단계 글(단계 이름 → 글 — 예: 질문 → 응답 묶음의 질문, gc-9 E2). 있으면 판정 자리·C1 재실행 전에 되살린다."""
 
     unit: Any
     text: str
     axes: Mapping[str, str] | None = None
     fields: Mapping[str, Any] | None = None
+    steps: Mapping[str, str] | None = None
 
 
 @dataclasses.dataclass
@@ -368,7 +376,7 @@ def base_items(br: BaseReplay, lines: Mapping[str, Mapping[str, Any]]) -> list[I
     out: list[Item] = []
     for t in br.tapped:
         u = t.ctx.unit
-        jis = judge_input_sha(u.id, t.ctx.assignment, t.text)
+        jis = judge_input_sha(u.id, t.ctx.assignment, t.text, t.ctx.state.steps)
         atts = (lines.get(u.id) or {}).get("attempts") or []
         uk = next((a.get("unit_key") for a in atts if a.get("attempt") == t.attempt), None)
         out.append(
@@ -467,7 +475,10 @@ def audit_items(
                 ctx.assignment = (
                     own if own else "/".join(f"{k}={ctx.axes[k]}" for k in sorted(ctx.axes))
                 )
-            jis = judge_input_sha(cand.unit.id, ctx.assignment, cand.text)
+            PF.restore_steps(
+                ctx, cand.steps
+            )  # E2 — 앞 단계 글(여러 단계 묶음)을 판정 자리·C1 재실행에
+            jis = judge_input_sha(cand.unit.id, ctx.assignment, cand.text, cand.steps)
             if jis in by_sha:
                 it = by_sha[jis]
                 it.row_ids.append(row["row_id"])

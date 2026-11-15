@@ -1,0 +1,256 @@
+# tools/sftgen/tool.toml — 도구 계약 판 1.1(docs/tools/sftgen.md §14; contract_version = 1). 회차 1 = generate 만(감사 시트 명령 sheet 는 엔진의 도구 고유 명령 훅과 함께 계약 판 1.2 — 재감사 GE128·GE134).
+# [parameters] 는 pmodel_sftgen.params:SftgenParams 에서 생성(`python -m pmodel_sftgen toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, 생성 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic) — qagen·rephrase 와 같은 이미지.
+
+[tool]
+name = "sftgen"
+version = "0.1.0"
+contract_version = 1
+determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(engine = replay)
+seeded = true
+image = "pmodel/gen-agent"
+entry = "pmodel_sftgen.cli:main"
+precheck = "pmodel_sftgen.checks:precheck"
+postcheck = "pmodel_sftgen.checks:postcheck"
+params_model = "pmodel_sftgen.params:SftgenParams"
+commands = ["generate"]              # sheet(감사 시트)는 판 1.2(E5 도구 고유 명령 훅) — 첫 보기 읽기는 조율자가 감사 표본을 뽑아 두 감사자에게 맡김(계약 §15.2 ②)
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+check_prefixes = ["sg", "sftrec"]    # 도구 고유 검사 sg.* · 공용 타입 검사 sftrec.*(타입 쪽 중립 이름 — GE121). 도구 이름 앞머리·artifact 는 선언 없이 허용
+generation_engine = true             # 생성 엔진 공통 postcheck 범위(packages/pmodel-gen scope.py 정본)를 씀
+
+[commands.generate]
+network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/sftgen/src", "tools/sftgen/pack"]   # 생성기 묶음(skill·프롬프트·스키마·점검표·검사 목록)을 고치면 run_key 가 바뀜(엔진 설계 §E4.1·§E7.3)
+
+[engines.openai_http]
+image = "pmodel/gen-agent"
+[engines.fake]
+image = "pmodel/gen-agent"
+[engines.replay]
+image = "pmodel/gen-agent"          # 장부 재생(엔진 설계 §E2.5) — reuse 필수, 모델·네트워크 호출 0
+
+[[consumes]]
+type = "source_chunks"
+role = "chunks"
+commands = ["generate"]
+required = true
+carries_rights = true
+action = { generate = "train" }
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "overlap_index"
+role = "near_index"       # 봉인 문항 근접 색인(pbench near-index-v01) — 질문 근접 대조(계약 §11 B4). 엔진 공통 칸 eval_index(ngram_index)는 쓰지 않음(GE122)
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "generation_units"
+role = "reuse"
+commands = ["generate"]
+required = false          # 같은 도구·같은 모델(precheck reuse.same_model). engine = replay 면 필수
+carries_rights = false
+
+[[produces]]
+type = "synthetic_sft_jsonl"
+role = "items"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "chunks", from = "chunks", carries_rights = true }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "near_index", from = "near_index", carries_rights = false },
+           { role = "reuse", from = "reuse", carries_rights = false, optional = true }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "sftrec.shape", "sftrec.enums", "split.no_registered_units", "record.lineage", "gen.fields", "gen.unit_lineage",
+             "gen.no_held_out", "gen.single_model", "gen.use_matches_scope", "split.no_blocklist_hit", "sftrec.evidence_rechecked",
+             "sg.values_rechecked", "sg.core_rechecked", "sg.near_recheck", "sg.explanatory_share", "sg.share_tags_by_stratum", "sg.ledger_two_layers",
+             "sftgen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "generation_units"
+role = "units"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "chunks", from = "chunks", carries_rights = true }]
+postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve", "units.covers_input", "gen.no_secrets",
+             "calls.single_model", "calls.paired_routing", "replay.sent_zero", "sg.ledger_two_layers", "sg.assign_matches_plan", "sg.checks_ran",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.not_accepted", "params.forms_known", "params.open_slots",
+         "params.share_tags_known", "judge.paired", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck", "inputs.chunks_lineage",
+         "inputs.sources_allowed", "inputs.near_rules_known", "inputs.sealed_same_run", "registry.version", "upstream.revoked", "rights.train_allowed",
+         "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches", "endpoint.think_off",
+         "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only", "skills.present",
+         "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered", "generator.license_allowed",
+         "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles", "output.dir_writable",
+         "output.by_key"]
+
+[parameters]
+chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 보존 ID id_registry 참조(제어) — 보존 문서의 조각은 생성 전에 뺌" }
+blocklist = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 차단목록 blocklist 참조(제어) — 출력 쪽 「같음」 대조" }
+eval_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 평가 대조 색인 ngram_index(생산자 pbench 안건). 없으면 「닮음」 표지는 null" }
+reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 같은 도구·같은 모델의 앞선 단위 장부(generation_units). 그 호출 기록을 캐시로 읽음" }
+model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?", request_fields = "object?", reasoning_channel = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
+paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
+paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
+purpose = { type = "string", default = "sft", doc = "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(sft)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 sft 가 아니면 param_value_not_implemented", implemented = ["sft"] }
+scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)", implemented = ["pilot"] }
+harness = { type = "string", enum = ["agent", "single_call"], default = "single_call", doc = "생성 칸 꼴 — 이 도구는 single_call 만(생성 칸에 LLM 도구 반복이 없음, 계약 §10). agent 는 시작 전 param_invalid. 판정 칸은 언제나 도구 반복" }
+loop_runner = { type = "string", default = "own", doc = "도구 반복 구현(닫힌 목록 — 지금은 own 하나, 엔진 설계 §E3.4). 이름·판이 열쇠의 harness 에 듦. 이 환경에 없는 구현은 시작 전 거부" }
+agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
+judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
+judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
+http_retries = { type = "int", minimum = 0, default = 3, doc = "전송 오류에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초 — attempt 로 세지 않음)" }
+abort_after_consecutive_failures = { type = "int", minimum = 1, default = 20, doc = "연속 전송 실패가 이만큼이면 run 을 멈춤(endpoint_unavailable)" }
+judge_probes = { type = "int", minimum = 0, default = 64, doc = "판정 감도를 재는 망친 표본 수(0 이면 안 잼 — measure judge_probe 는 null)" }
+sampling = { type = "object", required = false, nullable = true, doc = "생성 칸 샘플링 — 등록부 이름 → {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}. model.name 항목이 없으면 거부" }
+strata = { type = "object", required = false, nullable = true, doc = "원천 갈래 표(config synth.generation.pilot.strata) — 조각에 pilot 층 표지가 없을 때 source 로 갈래를 정함" }
+boundary_terms = { type = "array", items = "string", default = ["이상", "이하", "초과", "미만", "이내", "내지"], doc = "「수치 + 경계어」 짝 검사의 경계어(config synth.legal_boundary_terms). 빈 목록이면 검사 skip" }
+min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config sftgen.min_chars — 사람 결정 D2-0488 ③). null 은 param_invalid" }
+training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
+seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
+engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 계획 자리 N(층·꼴로 고르게 펼친 앞 N, 계약 §10 — 첫 보기 20 자리). 입력 조각의 앞 N 이 아님" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+audits = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare(·rephrase compare)의 입력 — 개발 묶음 gen_audit(many). judge_compare 는 필수(GE94). generate 는 받지 않음(audit.forbidden_in_pilot)" }
+base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare 의 입력 — 기준 단위 장부 generation_units(판 고정 @vN). rejudge 는 이것을 언제나 replay 로 재생해 판정 입력을 뽑음" }
+judge_reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge 의 선택 입력 — 앞선 갈래(current)의 judge_rerun. 그 호출 기록을 캐시로 읽음(문답 왕복·망침 결과를 갈래 사이 같게)" }
+judge_arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "judge_compare 의 입력 — 판정 갈래마다 judge_rerun(many)" }
+origin_units = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 단위 장부 generation_units(many). 장부 위치·재구성 칸·표집 모집단의 출처" }
+origin_texts = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 통과분 산출(many — 글 sha·단위 열쇠로 원본을 찾음)" }
+rounds = { type = "array", required = false, nullable = true, items = "string", doc = "audit_import 의 감사 판 목록(config synth.generation.dev_bundle.<도구>) — 감사 폴더 아래 하위 폴더 이름" }
+audit_dir = { type = "string", required = false, nullable = true, doc = "audit_import 의 감사 폴더(config synth.generation.dev_bundle.dir — 작업 폴더 기준 상대 경로, Q-E19). 저장 뒤에는 산출만 씀" }
+audit_pins = { type = "object", required = false, nullable = true, doc = "audit_import 의 파일 고정 목록 {판: {파일 이름: sha256}}(config synth.generation.dev_bundle.pins — GE63). 비어 있으면 첫 실행 오류가 계산한 목록을 메시지로 냄" }
+judge_arm = { type = "object", required = false, nullable = true, fields = { mode = "string", kind = "string", tools = "array[string]?" }, doc = "rejudge 의 판정 갈래 {mode, kind, tools?}(config synth.generation.judge_compare.arms.<이름>) — current(지금 판정 에이전트 반복)·single(한 번 호출)·aligned(문장 맞대기 — 다르게쓰기만)" }
+acceptance_drop_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 채택률(단위)이 이만큼(%p)까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄, 모든 갈래)" }
+defect_rise_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 판정 통과분 결함률이 이만큼(%p)까지 올라도 비열등(비용 절감 갈래만)" }
+require_cost_reduction = { type = "bool", required = false, nullable = true, doc = "judge_compare 채택 기준 — 비용 절감 갈래는 채택 1건당 토큰(생성 + 판정)이 기준보다 작아야 채택(D2-0479 ①)" }
+quality_cost_cap = { type = "float", required = false, nullable = true, doc = "judge_compare 채택 기준 — 품질 개선 갈래의 채택 1건당 토큰 상한(기준 갈래 값의 배수, 사람 값 D2-0483 — 1.5)" }
+defect_decide_on = { type = "string", required = false, nullable = true, doc = "judge_compare — 결함률 판정 방식(D2-0478 ④): 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더" }
+new_pass_topup_max = { type = "int", required = false, nullable = true, minimum = 1, doc = "judge_compare — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 추가 라벨(D2-0478 ②, 도구·갈래마다)" }
+quality_target = { type = "object", required = false, nullable = true, fields = { defect_max_pct = "object", sample_size = "array[int]", c1_rejected_layer = "array[int]" }, doc = "judge_compare 가 나란히 적는 멈출 기준(config synth.generation.quality_target — D2-0468 ①). 「참고 — 개발 묶음 추정」으로만 표시" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
+near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 봉인 문항 근접 색인 overlap_index 참조(필수 — pbench near-index-v01). 질문이 봉인 문항과 가까우면 1차 탈락(sg.eval_near)" }
+forms = { type = "object", required = false, doc = "층별 허용 꼴(config sftgen.forms — 사람 결정 D2-0487 ①②). null 이거나 빠진 층의 조각은 skipped(out_of_scope). null 이 아닌 층의 원천이 허용 원천의 정본(계약 §5.3)" }
+open_slots = { type = "array", items = "string", default = ["police_statute_qa", "domain_rephrase", "domain_doc_qa"], doc = "생성을 연 자리(config synth.open_slots) — 법령·행정규칙 층은 police_statute_qa, 그 밖 층은 domain_doc_qa 가 있어야 함(없으면 시작 전 forms_not_open)" }
+police_ministries = { type = "array", items = "string", default = ["경찰청"], doc = "소관 거름(config synth.generation.pilot.police_ministries) — 법령 metadata.src.소관부처 · 행정규칙 metadata.src.소관부처명(쉼표로 나눈 값)이 이 안인 문서만. 밖이면 skipped(ministry)" }
+max_items_per_chunk = { type = "int", minimum = 1, default = 3, doc = "조각마다 자리 수 상한(config synth.domain_doc_qa.max_items_per_chunk)" }
+explanatory_max_share = { type = "float", minimum = 0, default = 0.3, doc = "설명형(explanatory) 자리 몫 상한(config synth.domain_doc_qa.explanatory_max_share) — 계획에서 지키고 채택 몫을 measure, 최종 집행은 mix(D2-0487 ③)" }
+qa_rules = { type = "object", required = false, fields = { forbid_metadata_questions = "bool", self_contained_question = "bool", distractors_by_code = "bool", reject_swap_value_in_evidence = "bool", normalize_number_format = "bool" }, doc = "문항 규칙 켜고 끄기(config synth.qa_generation_rules)" }
+fact_checks = { type = "array", items = "string", default = ["numbers", "polarity", "modality", "proviso"], doc = "sg.a_fact_consistency 의 켜는 갈래(config synth.fact_checks) — numbers = 수치+경계어 짝, polarity = 부정 수, modality = 의무·허용·금지, proviso = 단서. 빠진 갈래는 재지 않음" }
+near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int", jaccard_from_chars = "int", jaccard = "float", short_min_words = "int", answer_token_vocab = "array[string]" }, doc = "근접 대조의 짧은 글 규칙(config holdout.near_dup — 한 곳). generate 는 필수" }
+share_tags_known = { type = "array", items = "string", default = [], doc = "config sft.mix.police_share_targets — 이 도구가 쓰는 경찰 몫 이름 넷(sftgen_law·sftgen_admrule·sftgen_manual·sftgen_textbook)이 모두 있어야 함(없으면 시작 전 share_tag_unknown)" }
+c2_retry = { type = "bool", default = false, doc = "판정 탈락에 응답 단계를 판정 피드백으로 한 번 다시 생성(config synth.generation.c2_retry — 단위당 응답 생성 합쳐 2번 이하). 질문 쪽 탈락 이유는 다시 쓰지 않음" }
+
+[measures]
+names = [
+  "sftgen.status",                     # 조각 층 상태 개수 {generated, check_failed{c1, c2}, gen_failed, skipped{<이유>: n}} — 단위 = 장부에 줄이 있는 입력 조각
+  "sftgen.slot_status",                # 자리 층 상태 개수(엔진 공통 셈 — 자리 단위) {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{}}
+  "sftgen.ledger",                     # 자리 장부 보존식 {in = 자리 수, out = 채택, dropped{c1_<검사>, c2, gen_failed}} — in = out + Σ dropped(생성 공통 §G3)
+  "sftgen.chunk_ledger",               # 조각 장부 보존식 {in = 조각 줄 수, out = 채택 자리가 있는 조각, dropped{skipped_<이유>, check_failed_<c1|c2>, gen_failed}}
+  "sftgen.c1_pass_first",              # 첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(질문·응답 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null
+  "sftgen.retry_recovery",             # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}
+  "sftgen.c2_pass",                    # 판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}
+  "sftgen.accept_rate",                # 생성이 돈 자리 가운데 generated 몫 {n, generated, rate}
+  "sftgen.reasons",                    # 탈락 이유 분포(엔진 공통 셈) {c1{<검사 id>: 시도 수}, c2{<판정 결과>: 자리 수}}
+  "sftgen.refusal_empty_rate",         # 거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null
+  "sftgen.think_leak_rate",            # 생각 샘 시도 몫(전체 시도 대비)
+  "sftgen.call_limit_rate",            # 호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 자리 대비}
+  "sftgen.throughput",                 # 실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계
+  "sftgen.latency_ms",                 # 요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초
+  "sftgen.calls_per_unit",             # 자리당 생성 칸 모델 호출 수(질문·응답 두 단계 합) {p50, p90, max}
+  "sftgen.self_check_calls",           # 자리당 생성 칸 자기 점검 도구 호출 수 — 이 도구는 생성 칸 도구가 없어 늘 0
+  "sftgen.tokens",                     # 끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수} — 채택 1건당 토큰(대량 예산 재료)
+  "sftgen.tokens_by_cell",             # 칸별 토큰 {gen(질문·응답 단계 합), judge, roundtrip, probe}{in, out}
+  "sftgen.calls",                      # 칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial, cached_reuse}
+  "sftgen.judge_calls_per_unit",       # 판정 칸을 부른 자리당 판정 칸 모델 호출 수 {p50, p90, max}
+  "sftgen.judge_probe",                # 판정 망침 표본 감도 {n, caught, sensitivity, unbreakable = 망칠 자리가 없어 못 만든 수, by_kind·caught_by_kind = 망침 갈래별} — judge_probes = 0 이면 null
+  "sftgen.chunk_tokens",               # 각 자리 첫 생성 호출(질문 단계)의 prompt_tokens 분포 {p50, p90, max, basis} — 틀 토큰을 빼지 않음
+  "sftgen.cleanup",                    # 정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}
+  "sftgen.models_used",                # 호출 기록에 나온 모델 수(교차 판정이면 생성 + 판정 = 2)
+  "sftgen.pack",                       # 쓴 생성기 묶음 {id, version, request_digest(요청 쪽 지문), check_digest(검사 쪽 지문)}
+  "sftgen.judge_model",                # 판정(망침 표본 포함)을 맡은 모델 {paired = 교차 판정 여부, name, served_model}
+  "sftgen.endpoint",                   # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}
+  "sftgen.checks",                     # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
+  "sftgen.eval",                       # 출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수, similar_flagged = null, index}
+  "sftgen.held_out_overlap",           # 채택분의 보존 겹침 {doc = 보존 문서의 조각에서 나온 채택 수, eval_match = 차단목록 열쇠와 같은 채택 수}
+  "sftgen.held_out_overlap_total",     # 위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴 — 게이트 없음, 계약 §11)
+  "sftgen.sample",                     # 표본 실행 표지 {limit = 계획 자리 N, units_in = 입력 조각 수, units_taken = 조각 줄 수} — 전체 실행이면 null
+  "sftgen.extrapolated_full",          # 표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null
+  "sftgen.wall_seconds",               # 실행 벽시계 초
+  "sftgen.peak_rss_mb",                # 최대 메모리(MB)
+  "sftgen.by_form",                    # 꼴별 {planned = 장부 자리, generated, c1, c2, gen_failed}
+  "sftgen.by_stratum",                 # 층별 {planned, generated, c1, c2, gen_failed}
+  "sftgen.by_asker",                   # 질문자별 {planned, generated, c1, c2, gen_failed}
+  "sftgen.explanatory_share",          # 설명형 몫 {accepted, accepted_total, accepted_share, planned, planned_total, planned_share, max_share, over_max = 채택 몫이 상한을 넘었나(경고 — 최종 집행은 mix, D2-0487 ③)}
+  "sftgen.share_tags",                 # 채택 레코드의 경찰 몫 이름 → 수(D2-0487 ⑦ — 논문 층은 몫 이름 없음)
+  "sftgen.question_diversity",         # 채택 질문 다양성 {n, unique_ratio = 정규화 질문 고유 몫, top_template_share = 가장 흔한 질문 뼈대(낱말을 지운 꼴) 몫}(v1 R-S2)
+  "sftgen.answer_chars",               # 채택 응답 글자 수 {p50, p90, max, n} — 응답을 자르지 않음(상한 집행은 mix)
+  "sftgen.evidence_per_answer",        # 채택 응답당 근거 인용 수 {p50, p90, max, n}
+  "sftgen.c1_reasons",                 # 1차 탈락 이유 → 시도 수(질문·응답 단계 검사 id)
+  "sftgen.c2_reasons",                 # 판정 탈락 이유 코드 → 수(점검표 이유·엔진 판정 결과 — 고쳐 쓰기 전 첫 판정 포함)
+  "sftgen.dedup_dropped",              # run 끝 중복 제거(sg.dedup)로 내려간 자리 수 — 내려간 자리의 생성·판정 호출은 이미 쓴 것
+  "sftgen.near_band_hits",             # 질문 근접 대조(sg.eval_near) 탈락 갈래 {exact = 완전 일치(틀 뗀 글 포함), band = 밴드 열쇠 3개 이상 + 길이 비 0.5 이상}
+  "sftgen.rule_threshold_share",       # 사례 적용 계획 자리 가운데 규칙 문장에 「수치 + 경계어」 짝이 있는 몫 {n, with_threshold, share}(GE118 ② 결정 재료)
+  "sftgen.rule_fires",                 # 검사 id → {fired = 돈 시도 수, failed}(규칙 정리 재료 — D2-0468 ⑤)
+  "sftgen.lead_order_word",            # 절차 순서 자리의 목록 앞 머리에 「순서·절차·단계」 낱말이 있는 수 {steps_slots, with_order_word} — 기록만 하는 표지(파일럿에서 유지/삭제)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/sftgen.md §10). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 메시지의 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(chunks = chunk sample, registry·blocklist·near_index = pbench 봉인 묶음 0.1판 — 한 실행의 셋)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했거나 reuse 가 같은 도구·같은 모델의 장부가 아닙니다(메시지에 검사 이름). 앞 단계를 고친 판으로 다시 돌립니다 — reuse 는 같은 모델로 돌린 앞선 sftgen 장부만 받습니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+endpoint_not_declared = { class = "config", exit = 2, recovery = "이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints.\"<등록부 이름>\"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령" }
+endpoint_key_missing = { class = "environment", exit = 2, recovery = "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다" }
+endpoint_unavailable = { class = "environment", exit = 1, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
+endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
+endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
+endpoint_no_tool_calls = { class = "environment", exit = 2, recovery = "끝점이 도구 호출을 돌려주지 않습니다(서버가 도구 호출 파서 없이 뜸) — 서버 기동 인자를 확인하거나, 대조 꼴로 돌리려면 config.local.yaml `synth.generation.harness: single_call`" }
+thinking_not_off = { class = "config", exit = 2, recovery = "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다 — 등록부 항목의 chat_template_kwargs 를 모델 카드·서버 틀에 맞게 고친 뒤 같은 명령" }
+params_undecided = { class = "human", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 키 — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령" }
+skill_version_not_bumped = { class = "config", exit = 2, recovery = "skill 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령" }
+generator_license_denied = { class = "rights", exit = 2, recovery = "이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)" }
+replay_needs_reuse = { class = "input", exit = 2, recovery = "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령" }
+pack_invalid = { class = "config", exit = 2, recovery = "생성기 묶음(tools/sftgen/pack)의 선언이 잘못됐습니다 — 메시지가 가리키는 파일·키(pack.yaml 꼴·가리키는 파일·skill 머리·스키마·파라미터 참조)를 고친 뒤 같은 명령" }
+pack_version_not_bumped = { class = "config", exit = 2, recovery = "묶음의 요청 쪽 파일(skill·프롬프트·스키마·점검표·꼴·pack.yaml 선언)이 직전 승인 산출과 다른데 pack.yaml 의 version 이 그대로입니다 — version 을 올린 뒤 같은 명령" }
+plugin_unknown = { class = "config", exit = 2, recovery = "묶음이나 설정이 고른 플러그인·검증기 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령" }
+replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
+role_model_not_allowed = { class = "config", exit = 2, recovery = "한 run 안 모델 역할이 허용 범위를 넘었습니다 — 생성 모델은 하나, 판정 모델은 짝 하나까지만 되고(D2-0442·D2-0453) 풀이 칸만 여러 모델을 쓸 수 있습니다(D2-0473). 모델 목록(model·paired_models)을 줄인 뒤 같은 명령" }
+source_not_allowed = { class = "input", exit = 2, recovery = "입력 조각에 허용 원천 밖 원천(층)이 있습니다 — 평가 전용 원천 등 이 도구가 다루지 않는 원천이 학습 대화로 갈 수 있기 때문입니다. 레시피 chunks 입력을 허용 층 조각으로 바꾸거나, 사람 결정으로 config sftgen.forms 에 그 층을 더한 뒤 같은 명령" }
+share_tag_unknown = { class = "config", exit = 2, recovery = "이 도구가 쓰는 경찰 몫 이름(sftgen_law·sftgen_admrule·sftgen_manual·sftgen_textbook)이 config sft.mix.police_share_targets 에 없습니다 — 몫 이름이 없으면 mix 가 경찰 몫을 잘못 셉니다(D2-0487 ⑦). config 에 메시지의 이름을 더한 뒤 같은 명령(이름을 바꾸려면 이 도구 계약과 함께)" }
+
+[smoke]
+max_seconds = 30           # 도구 smoke 상한(GE120·GE139 — 계약 시험 smoke 전체 예산 안)
+network = false            # engine = fake
