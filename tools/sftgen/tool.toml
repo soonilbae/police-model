@@ -172,7 +172,8 @@ names = [
   "sftgen.slot_status",                # 자리 층 상태 개수(엔진 공통 셈 — 자리 단위) {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{}}
   "sftgen.ledger",                     # 자리 장부 보존식 {in = 자리 수, out = 채택, dropped{c1_<검사>, c2, gen_failed}} — in = out + Σ dropped(생성 공통 §G3)
   "sftgen.chunk_ledger",               # 조각 장부 보존식 {in = 조각 줄 수, out = 채택 자리가 있는 조각, dropped{skipped_<이유>, check_failed_<c1|c2>, gen_failed}}
-  "sftgen.excluded_addenda",           # 생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0493 ②) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 입력에 있던 부칙 조각 수(끈 경우에도 셈)}. enabled 가 false 면 chunks 는 0 이고 present_in_input 만 의미
+  "sftgen.excluded_addenda",           # 생성 전에 거른 법령·행정규칙 부칙 조각(조각 metadata.doc_kind = law_addenda·admrul_addenda — D2-0493 ②) {enabled = 파라미터 exclude_addenda, chunks = 거른 조각 수(skipped addenda), by_stratum{<층>: n}, present_in_input = 입력에 있던 부칙 조각 수(끈 경우에도 셈)}. 입력 조각 전부의 계획에서 셈(표본 실행이면 조각 장부에 없는 조각도). enabled 가 false 면 chunks 는 0 이고 present_in_input 만 의미
+  "sftgen.held_out_chunks",            # 보존 대조로 생성 전에 뺀 조각(skipped held_out — §11 B1, D2-0494) {doc = 문서째 보존 문서의 조각, item = 보존 조항에 걸친 조각, unsure = 보존 조항이 있는 문서인데 조 대응을 확신할 수 없어 보수적으로 뺀 조각, kept_in_item_docs = 보존 조항이 있는 문서에서 남은 조각, by_stratum{<층>: 같은 칸}}. 입력 조각 전부의 계획에서 셈(표본 실행이면 조각 장부에 없는 조각도)
   "sftgen.c1_pass_first",              # 첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(질문·응답 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null
   "sftgen.retry_recovery",             # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}
   "sftgen.c2_pass",                    # 판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}
@@ -198,7 +199,7 @@ names = [
   "sftgen.endpoint",                   # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}
   "sftgen.checks",                     # 검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈)
   "sftgen.eval",                       # 출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수, similar_flagged = null, index}
-  "sftgen.held_out_overlap",           # 채택분의 보존 겹침 {doc = 보존 문서의 조각에서 나온 채택 수, eval_match = 차단목록 열쇠와 같은 채택 수}
+  "sftgen.held_out_overlap",           # 채택분의 보존 겹침 {doc = 보존 단위의 조각(문서째 보존 문서·보존 조항에 걸친 조각·조 대응 불확실 조각)에서 나온 채택 수, eval_match = 차단목록 열쇠와 같은 채택 수}
   "sftgen.held_out_overlap_total",     # 위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴 — 게이트 없음, 계약 §11)
   "sftgen.sample",                     # 표본 실행 표지 {limit = 계획 자리 N, units_in = 입력 조각 수, units_taken = 조각 줄 수} — 전체 실행이면 null
   "sftgen.extrapolated_full",          # 표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null

@@ -182,22 +182,42 @@ def make_chunks(out: Path, name: str, rows: list[dict[str, Any]]) -> dict[str, s
 
 
 def make_registry(
-    out: Path, held_docs: list[str] = (), version: str = "v0.1", params: dict | None = None
+    out: Path,
+    held_docs: list[str] = (),
+    version: str = "v0.1",
+    params: dict | None = None,
+    items: list[tuple[str, str]] = (),
 ) -> dict[str, str]:
+    """보존 목록 — `held_docs` 는 문서째(kind = doc), `items` 는 조 단위 (문서 id, 조 열쇠)(kind = item)."""
     units = sorted(
-        (
-            {
-                "unit_id": f"doc:{d}",
-                "kind": "doc",
-                "source": "law",
-                "doc_id": d,
-                "item_key": None,
-                "group_id": f"g:{d}",
-                "reason": "time_split",
-                "train_policy": "exclude_doc",
-            }
-            for d in held_docs
-        ),
+        [
+            *(
+                {
+                    "unit_id": f"doc:{d}",
+                    "kind": "doc",
+                    "source": "law",
+                    "doc_id": d,
+                    "item_key": None,
+                    "group_id": f"g:{d}",
+                    "reason": "time_split",
+                    "train_policy": "exclude_doc",
+                }
+                for d in held_docs
+            ),
+            *(
+                {
+                    "unit_id": f"item:{d}#{k}",
+                    "kind": "item",
+                    "source": "law",
+                    "doc_id": d,
+                    "item_key": k,
+                    "group_id": f"g:{d}#{k}",
+                    "reason": "item_sample",
+                    "train_policy": "exclude_item",
+                }
+                for d, k in items
+            ),
+        ],
         key=lambda u: u["unit_id"],
     )
 

@@ -185,10 +185,14 @@ def replay_base(
     for k in ("audits", "base", "judge_reuse", "judge_arms", "judge_arm"):
         raw.pop(k, None)
     bp = tool.params_cls.model_validate(raw)
-    held = {u["doc_id"] for u in F.iter_shards(reg.dir / "units")}
+    from .gencli import held_of  # noqa: PLC0415 — gencli 가 이 모듈을 늦게 import(순환 피함)
+
+    held, held_units = held_of(tool, reg)
     keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
     extras = tool.extra_inputs(bp, out)
-    prepared = tool.prepare(bp, chunks, held, keys, extras)
+    prepared = tool.prepare(
+        bp, chunks, held_units if held_units is not None else held, keys, extras
+    )
     rs = replay_setup(base.dir, want_judge=True, replayed_from=base.content_id)
     calls = GK.read_calls(base.dir)
     ledger = CallLedger(
