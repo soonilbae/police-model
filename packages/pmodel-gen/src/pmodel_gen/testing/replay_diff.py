@@ -241,12 +241,12 @@ def newest(out: Path, tool: str, name: str, skip: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pmodel_gen.testing.replay_diff")
-    ap.add_argument("--tool", required=True, choices=["rephrase", "qagen"])
+    ap.add_argument("--tool", required=True, choices=["rephrase", "qagen", "sftgen"])
     ap.add_argument("--python", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--units", required=True, help="기준 단위 장부 폴더(output/<도구>/<이름>/<id>)")
     ap.add_argument(
-        "--pieces", required=True, help="짝 산출(rephrase = documents, qagen = records) 폴더"
+        "--pieces", required=True, help="짝 산출(rephrase = documents, qagen·sftgen = records) 폴더"
     )
     ap.add_argument("--repo", default=None)
     a = ap.parse_args(argv)

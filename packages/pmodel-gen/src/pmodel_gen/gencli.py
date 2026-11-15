@@ -104,6 +104,8 @@ class Prepared:
         [CallLedger, int], Any
     ]  #: (생성 모델 호출 장부, 서빙 최대 길이) → 도구 RunEnv
     state: Any = None  #: 도구 훅끼리 주고받는 자리(조각 배정표 등)
+    #: 생성 범위 고르기 계수(gc-11 `selection.Selection`) — 도구가 `[measures]` 에 `<도구>.selection` 을 선언했으면 엔진이 그 값을 채움
+    selection: Any = None
 
 
 @dataclass
@@ -137,6 +139,9 @@ class RunCtx:
         default_factory=dict
     )  #: 훅이 `ledger_lines` → `measures` 로 넘기는 값
     held_units: HeldUnits | None = None  #: 보존 목록 줄(`GenTool.held_units` 일 때만 — gc-10)
+    concurrency: int | None = (
+        None  #: 실제로 쓴 동시 단위 수(gc-11 — 파라미터 concurrency, 없으면 끝점 표 값)
+    )
 
     @property
     def units(self) -> list[Any]:
@@ -497,10 +502,13 @@ def common_measures(tool: GenTool, ctx: RunCtx, m: dict[str, Any]) -> None:
             calls,
             wall=ctx.wall,
             ledger_counts=ctx.all_counts,
-            concurrency=ctx.endpoint.max_concurrency,
+            concurrency=ctx.concurrency or ctx.endpoint.max_concurrency,
         )
     )
     m[f"{pre}.judge_model"] = judge_model_measure(env, p)
+    if f"{pre}.selection" in m:  # 생성 범위 고르기(gc-11) — 선언한 도구만
+        sel = ctx.prepared.selection
+        m[f"{pre}.selection"] = None if sel is None else sel.measure()
     m[f"{pre}.pack"] = {**tool.pack().identity(), "check_digest": tool.pack().check_digest}
     m[f"{pre}.judge_probe"] = (
         None if ctx.probe is None else {k: v for k, v in ctx.probe.items() if k != "items"}
@@ -748,6 +756,7 @@ def run_generate(
     judge_facts_box: dict[str, Any] = {}
     unit_by_id = {u.id: u for u in units}
     rt = tool.runtime_of(env, engine)
+    conc = getattr(p, "concurrency", None) or endpoint.max_concurrency
 
     async def probe_one(role: str, eng_: Engine, ep: EndpointInfo, item: str) -> dict[str, Any]:
         try:
@@ -778,9 +787,7 @@ def run_generate(
                 judge_facts_box.update(
                     await probe_one("judge", jengine, jendpoint, "endpoint.paired_model_matches")
                 )
-            res = await run_units(
-                units, lambda u: PF.run_pack_unit(rt, u), concurrency=endpoint.max_concurrency
-            )
+            res = await run_units(units, lambda u: PF.run_pack_unit(rt, u), concurrency=conc)
             tool.after_run(res, unit_by_id)
             probe = await PF.run_pack_probes(rt, unit_by_id, res)
         finally:
@@ -847,6 +854,7 @@ def run_generate(
         rss_read=rss_read,
         endpoint=endpoint,
         unit_by_id=unit_by_id,
+        concurrency=conc,
     )
     unit_lines, counts = tool.ledger_lines(ctx)
 

@@ -29,4 +29,4 @@ def test_default_off_for_old_tools():
     f = {x.name: x for x in dataclasses.fields(GenTool)}
     assert f["held_units"].default is False
     assert {x.name: x for x in dataclasses.fields(RunCtx)}["held_units"].default is None
-    assert GENCORE_VERSION == "gc-10"
+    assert int(GENCORE_VERSION.split("-")[1]) >= 10  # gc-10 에서 생긴 칸 — 뒤 판(gc-11 대량 범위)도 그대로

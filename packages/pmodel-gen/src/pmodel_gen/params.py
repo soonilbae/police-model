@@ -11,6 +11,8 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .selection import HashPart
+
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 등록부 항목의 `request_fields` 가 덮으면 안 되는 최상위 칸(gencore.RESERVED_REQUEST_FIELDS 와 같은 목록 — 시험이 같은지 봄)
 _RESERVED_REQUEST_FIELDS = frozenset(
@@ -188,8 +190,8 @@ class GenParamsBase(BaseModel):
     scope: Literal["pilot", "all"] = Field(
         default="pilot",
         json_schema_extra={
-            "doc": "pilot = 입력 표본 조각 전부(gen.use = pilot_only) · all = 대량 생성(이 판은 미구현)",
-            "implemented": ["pilot"],
+            "doc": "pilot = 입력 표본 조각 전부(gen.use = pilot_only — 학습·혼합으로 못 넘어감) · all = 대량 생성(gen.use = train — 학습 재료. 생성 모델 라이선스가 training_licenses 밖이면 시작 전 거부). 시범 몫은 all + part",
+            "implemented": ["pilot", "all"],
         },
     )
     harness: Literal["agent", "single_call"] = Field(
@@ -407,6 +409,39 @@ class GenParamsBase(BaseModel):
         ge=0,
         json_schema_extra={
             "doc": "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)"
+        },
+    )
+    # ── 생성 범위 고르기(엔진 gc-11 — 사람 결정 D2-0498 ②③, `selection.py`). 모두 실행(run) 쪽 — 요청 바이트를 바꾸지 않고 「어느 자리가 있나」만 바꿈
+    part: HashPart | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "해시 몫 {of, take, by: chunk|doc} — 조각 id(또는 문서 id) sha256 의 몫 번호가 take 안인 조각만(시범 = 몫 일부, null = 전부). 시드와 무관해 시범 자리 = 전체 run 의 같은 자리(같은 요청 바이트 — 전체 run 이 시범 장부를 reuse 로 읽으면 캐시로 다시 나옴). 빠진 조각은 장부에 줄을 남기지 않음"
+        },
+    )
+    subsets: dict[str, HashPart] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "원천별 부분 몫 — 층 이름 → {of, take, by}(예 논문 다르게쓰기 10% = 조각 id, 형사 판례 문서 절반 = by doc). 층마다 소금이 달라 시범 몫과 독립. 빠진 조각은 장부에 줄을 남기지 않음"
+        },
+    )
+    police_ministries: list[str] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "경찰 소관 거름(config synth.generation.pilot.police_ministries) — 법령 층 metadata.src.소관부처 · 행정규칙 층 metadata.src.소관부처명(쉼표로 나눈 값)이 이 안인 문서만. 밖이거나 비면 skipped(ministry). null 이면 거르지 않음"
+        },
+    )
+    src_filters: dict[str, dict[str, list[str]]] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "원천 필드 거름 — 층 이름 → {metadata.src 필드: 허용 값}(예 precedent: {사건종류명: [형사]}). 그 층 조각은 필드 값(쉼표로 나눈 값 하나라도)이 목록 안이어야 남음. 밖이거나 비면 skipped(src_field). null 이면 거르지 않음"
+        },
+    )
+    concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        le=256,
+        json_schema_extra={
+            "doc": "동시에 돌리는 단위 수(config synth.generation.bulk.concurrency). null 이면 끝점 표 max_concurrency(pmodel.toml). 요청 바이트는 바뀌지 않음"
         },
     )
 
