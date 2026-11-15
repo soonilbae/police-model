@@ -50,6 +50,9 @@
 # - 2026-11-15(D2-0481 — docs/design/generation-engine.md 판 4.1 §E9.10, 판정 방식 비교 회차 1): 새 타입 gen_audit(개발 묶음)·judge_rerun(판정만 다시 한 장부)·judge_compare(판정 방식 비교표).
 #   생산 도구(rephrase·qagen 의 audit_import·rejudge·judge_compare)는 회차 2 에서 tool.toml 과 함께 생김. 영향: 기존 산출물 무효 아님 — 새 타입만 더함, 기존 타입의 checks·requires 는 하나도 안 바뀜.
 
+# - 2026-11-15(D2-0489·D2-0490·D2-0491 — docs/tools/trainset.md 판 1.1 §4.1, 구현 회차 1): 새 타입 sft_jsonl(is_a training_jsonl), 자리표시이던 rl_tasks·preference_jsonl·verifier 를 v1-draft 로 채움
+#   (생산자 trainset build·verifiers). 새 검사 이름 task.enums·messages.prompt_roles·reward.*·pair.*·verifier.*·split.no_registered_docs·split.no_registered_records.
+#   영향: 기존 산출물 무효 아님 — 새 타입 하나와 생산자가 없던 자리표시 셋만 채움, training_jsonl 의 checks·requires 는 하나도 안 바뀜(sft_jsonl 이 덧붙이기만).
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -625,21 +628,74 @@ requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 sour
             "gen.no_held_out",     # 소비자(mix): 평가 보존 단위와의 겹침 셈이 0
             "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
 
-[types.preference_jsonl]
-status = "placeholder"
-summary = "{prompt, chosen, rejected, source}"
+[types.sft_jsonl]
+status = "v1-draft"   # 생산자 trainset build 계약 판 1.1(docs/tools/trainset.md §4)
+is_a = "training_jsonl"
+provenance_class = "derived"
+summary = "사람 저작 QA·정제 문서·계약 상수 규칙표에서 결정적으로 지은 지시학습 레코드 — training_jsonl 꼴 + meta.task·meta.qa_ref·meta.context"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer, title?}, task{family, form, share_tags[], polarity?, evidence_span?}, qa_ref{qa_id, source} | null, context{doc_id, mode, chars} | null, exposure_key}}"
+# task.family ∈ enums.family — mix 의 몫 상한(sft.mix.domain_reading_max 의 문서 독해 = reading)이 읽는 갈래. family 목록을 다른 생산자 목록과 합치는 일은 mix 계약.
+# task.form ∈ enums.form. task.share_tags = config 의 몫 이름 목록(생산 때 resolved_config 에 실린 목록) 가운데 이 레코드가 세는 이름(없으면 빈 목록).
+# task.evidence_span = [시작, 끝) — assistant 글 안 근거 발췌 구간(코드포인트). 혼합 단계가 분량에서 뺄 수 있게 표시. 발췌가 없으면 null.
+# qa_ref = 원천 QA 기록 id(qa_jsonl 의 id) — 문서·규칙표에서 지은 과제는 null. context.mode ∈ enums.context_mode.
+# source_doc_id = 지문 문서 id(QA 과제는 기록의 doc_ref.doc_id, 문서 과제는 그 문서, 규칙 계산 과제는 근거 조가 든 문서).
+# exposure_key = QA 과제는 "qa:<qa_id>", 그 밖은 "<source_doc_id>#<unit_key 또는 ''>" — 같은 원천 단위가 지시학습·강화학습·선호 쌍·CPT 문답에 몇 번 노출되는지 세는 열쇠(세는 쪽 mix).
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.roles",
+          "task.enums"]        # family·form·context.mode 가 enums 안, share_tags ⊆ resolved_config 의 몫 이름 목록, evidence_span 이 assistant 글 길이 안
+requires = ["split.no_registered_units", "record.lineage",   # training_jsonl 에서 상속(뜻 그대로)
+            "split.no_registered_docs",      # 소비자(mix): parent id_registry 의 단위 가운데 item_key 가 null 인 단위(정책 무관)·exclude_doc 단위의 doc_id 를 source_doc_id 로 가진 레코드가 없음
+            "split.no_registered_records",   # 소비자(mix): qa_ref.qa_id 가 parent id_registry 의 kind = record 단위 doc_id(= 기록 id)에 없음
+            "split.no_blocklist_hit"]        # 소비자(mix): meta.qa 의 norm-1 열쇠가 parent blocklist 파생 층에 없음, (source_doc_id, unit_key) 가 id 층에 없음
 
-[types.rl_tasks]
-status = "placeholder"
-summary = "{prompt, verifier_ref, answer?, pass_rate?, meta}"
+[types.sft_jsonl.enums]
+family = ["norm", "case", "reading", "interpretation", "label", "calc"]
+form = ["mcq", "open", "polarity", "span", "summary", "cloze", "set", "unanswerable", "date"]
+context_mode = ["none", "unit", "doc", "embedded"]
+
+[types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
+status = "v1-draft"
+provenance_class = "derived"
+summary = "검증 가능한 강화학습 과제 — 프롬프트 턴 + meta.reward{verifier_ref, verifier_sha256, family, expected, args}"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer, title?}, task{family, form, share_tags[], chance}, qa_ref{qa_id, source} | null, context{doc_id, mode, chars} | null, exposure_key, reward{verifier_ref, verifier_sha256, family, expected, args}}}"
+# reward.family ∈ config rl.rlvr_rewards 의 이름 — 검증기 묶음의 별칭표로 대응. task.chance = 무작위·고정 답 전략의 기대 보상(규칙으로 계산 — 생산자 계약 §6.3)
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.prompt_roles",   # role ∈ {system, user, assistant}, system 은 맨 앞만, 마지막이 user
+          "reward.fields"]           # verifier_ref 꼴 "<이름>-<정수>", sha 64자리, family 가 별칭표 이름, expected 비지 않음
+requires = ["split.no_registered_units", "record.lineage", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit",
+            "reward.gold_passes",          # 소비자(rl): expected 를 정답 꼴로 렌더한 글이 그 검증기에서 match = true(생산자 postcheck 가 다시 돌림)
+            "reward.verifier_in_bundle"]   # 소비자(rl): (verifier_ref, verifier_sha256) 가 parent verifier 묶음에 있음
+
+[types.preference_jsonl]   # 자리표시를 채움
+status = "v1-draft"
+provenance_class = "derived"
+summary = "선호 쌍 — 같은 프롬프트에 고른 답(chosen)·버린 답(rejected) 한 턴씩 + meta"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, prompt[{role, content}], chosen[{role, content}], rejected[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, pair{kind, chosen_from, rejected_from}, qa_ref{qa_id, source}, exposure_key}}"
+# pair.kind ∈ enums.pair_kind. chosen_from·rejected_from = 그 답의 재료 이름(고정 문구 판 이름 또는 원천 필드 이름 — 생산자 계약).
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "pair.roles",       # prompt 는 마지막이 user, chosen·rejected 는 assistant 한 턴, content 비지 않음
+          "pair.distinct",    # chosen 글 ≠ rejected 글(NFC·공백 접기 뒤)
+          "pair.enums"]
+requires = ["split.no_registered_units", "record.lineage", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit"]
+
+[types.preference_jsonl.enums]
+pair_kind = ["abstain_preferred", "answer_preferred"]
+
+[types.verifier]   # 자리표시를 채움 — 엔진 설계 §E10 Q-E3 추천 (가)
+status = "v1-draft"
+summary = "검증기 묶음 — 검증기 패키지 판·검증기 이름-판·소스 sha·보상 갈래 별칭·사전 검증 셋 결과"
+files = ["verifiers.json"]
+# verifiers.json = {verify_version, tree_digest, verifiers[{ref, family, sha256, deps[], answer_format}], aliases{<갈래>: [ref…]},
+#                   probes{<ref>: {n, by_kind{correct, wrong, boundary, adversarial}: {n, pass}}}}
+checks = ["verifier.header"]
+requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval): 모든 검증기의 사전 검증 셋 통과율 = 1
 
 [types.env_spec]
 status = "placeholder"
 summary = "시나리오 + 도구 정의 — 평가 전용 격리 트랙(D2-0035)"
-
-[types.verifier]
-status = "placeholder"
-summary = "Gym 호환 resource server (rl 보상 = eval 채점)"
 
 # ───────────────────────────── mix 전용 (sft·rl 은 이것만 소비, K3) ─────────────────────────────
 
