@@ -64,6 +64,7 @@ USED = {
         "open_slots",
         "max_items_per_chunk",
         "forms_per_span",
+        "exclude_addenda",
         "bm25_k",
         "qa_rules",
         "fact_checks",
@@ -393,6 +394,17 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "dropped": dict(sorted(cdrop.items())),
     }
     m["qagen.status"] = {**cstat, "skipped": dict(sorted(cskip.items()))}
+    # 부칙 조각 제외(D2-0496) — 거른 수(장부의 skipped addenda 와 같은 수)와 입력에 있던 부칙 조각 수(끈 경우에도 셈 — 「없음」≠ 0). 표본(limit)이면 둘 다 뽑힌 조각 안에서
+    ad_by: Counter[str] = Counter()
+    for ln in chunk_lines:
+        if ln["status"] == "skipped" and ln["reasons"][0] == "addenda":
+            ad_by[str(plans[ln["id"]].chunk.stratum)] += 1
+    m["qagen.excluded_addenda"] = {
+        "enabled": p.exclude_addenda,
+        "chunks": sum(ad_by.values()),
+        "by_stratum": dict(sorted(ad_by.items())),
+        "present_in_input": sum(1 for ch in st.taken if U.is_addenda(ch.row)),
+    }
     by_form: dict[str, dict[str, int]] = {}
     for o in outcomes:
         d = by_form.setdefault(unit_by_id[o.unit_id].form, {"slots": 0, "accepted": 0})

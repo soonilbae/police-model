@@ -108,6 +108,12 @@ class QagenParams(GenParamsBase):
             "doc": "한 사실(정답 구간)마다 내는 문항 꼴 수 상한(config qagen.forms_per_span, D2-0464 — 같은 사실의 정방향·역방향·참거짓·응용 묶음). 1 이면 묶음 없이 옛 동작(한 사실 한 문항). 묶음 동반 꼴은 forms 에 든 것 중 그 사실에 맞는 것만. 조각마다 사실 수 상한은 max_items_per_chunk"
         },
     )
+    exclude_addenda: bool = Field(
+        default=True,
+        json_schema_extra={
+            "doc": "법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda — 개정령 시행일·적용례·경과조치)을 생성 전에 뺌(config qagen.exclude_addenda — 사람 결정 D2-0496). 끄면 부칙도 자리가 됨. 빠진 조각은 skipped(addenda)"
+        },
+    )
     bm25_k: int | None = Field(
         default=None,
         ge=1,
@@ -148,6 +154,7 @@ KEY_SIDE: dict[str, str] = {
     "open_slots": "run",
     "max_items_per_chunk": "run",
     "forms_per_span": "run",
+    "exclude_addenda": "run",  # 자리 유무만 바꿈(forms·min_chars 와 같은 갈래) — 요청 본문 바이트는 그대로
     "bm25_k": "check",  # 역검색 순위 문턱 — 탈락 판정만
     "qa_rules": "request",  # 정답 구간·보기·표기 규칙 — 질문·보기 글에 닿음(보수적으로 요청 쪽)
     "fact_checks": "check",  # 사실 보존 검사의 켜는 갈래. 다만 자기 점검 도구(check_question)가 읽어 요청 쪽에도 듦(reads_params)

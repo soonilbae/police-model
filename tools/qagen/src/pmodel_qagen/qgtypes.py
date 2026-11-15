@@ -352,6 +352,15 @@ class ChunkPlan:
     stats: dict[str, int] = field(default_factory=dict)
 
 
+#: 부칙 조각 표지 — 조각 레코드 `metadata.doc_kind`(ingest 어댑터가 문서 종류로 붙이고 chunk 가 옮긴 결정적 표지, 본문 글자 추측 아님). sftgen `sgtypes.ADDENDA_DOC_KINDS` 와 같은 값(복사 — 도구끼리 import 하지 않음)
+ADDENDA_DOC_KINDS = ("law_addenda", "admrul_addenda")
+
+
+def is_addenda(row: Mapping[str, Any]) -> bool:
+    """법령·행정규칙 부칙 조각인가 — 조각 레코드 `metadata.doc_kind` 가 `law_addenda`·`admrul_addenda`."""
+    return (row.get("metadata") or {}).get("doc_kind") in ADDENDA_DOC_KINDS
+
+
 def forms_of(p: QagenParams, stratum: str | None) -> list[str]:
     if stratum is None:
         return []
@@ -365,7 +374,7 @@ def plan_slots(
     covered: Mapping[str, Sequence[str]],
     pool: K.DocPool,
 ) -> dict[str, ChunkPlan]:
-    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈)."""
+    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope·addenda)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈)."""
     plans: dict[str, ChunkPlan] = {}
     for c in chunks:
         pl = ChunkPlan(c)
@@ -380,6 +389,8 @@ def plan_slots(
             pl.skip = "held_out"
         elif c.stratum is None or not forms:
             pl.skip = "out_of_scope"
+        elif p.exclude_addenda and is_addenda(c.row):
+            pl.skip = "addenda"  # 판 3.6 이후(D2-0496) — 부칙은 기록 성격이라 문답 사실이 못 됨. 기존 이유들 뒤에 둬 옛 skip 이름은 그대로
         if pl.skip:
             continue
         cov: list[tuple[int, int]] = []

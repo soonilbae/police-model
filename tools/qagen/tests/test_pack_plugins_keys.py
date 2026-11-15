@@ -266,6 +266,7 @@ ALT_RUN = {
     "open_slots": ["police_statute_qa"],
     "max_items_per_chunk": 3,
     "forms_per_span": 2,
+    "exclude_addenda": False,  # 자리 유무만 바꿈(D2-0496)
     "min_chars": 50,
     # 판정 방식 비교 명령 셋(엔진 설계 §E9.10) — 감사 폴더·채택 기준은 run 정체에만
     "rounds": ["audit9"],

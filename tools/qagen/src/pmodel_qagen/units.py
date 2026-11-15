@@ -105,6 +105,7 @@ from .qgtypes import (
     final_text,
     form_axes,
     forms_of,
+    is_addenda,
     law_name_table,
     law_title,
     make_chunk,
