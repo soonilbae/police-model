@@ -14,6 +14,8 @@
 
 > **판 4.2(2026-11-15, 판정 방식 비교 회차 2 구현 반영 — 엔진 `gc-7`)**: 명령 셋(`audit_import`·`rejudge`·`judge_compare`)·판정 탭·판정 변형 폴더·공통 오류 정본을 구현하며 회차 1 감사 [`docs/reviews/2026-11-15_judge-compare-round1-audit.md`](../reviews/2026-11-15_judge-compare-round1-audit.md)(GE84~GE97)의 문서 몫을 반영했다 — Q-E20 닫힘·값 1.5(GE87), `current_matches_base` 의 범위(GE93), `judge_compare.recompute` 의 범위(GE92), 「단계 3」 두 뜻(GE96). §E9.9 ⑨⑩ 닫음. 구현이 타입 record 에 더한 칸은 §E13.8(계약 회차에 반영 요청).
 >
+> **판 4.3(2026-11-15, SFT 문답 생성기 계약 회차 — D2-0485)**: 카드 ③ 을 도구 `sftgen` 계약 판 1 문안([`docs/tools/sftgen.md`](../tools/sftgen.md))에 맞춰 보강하고, 첫 여러 단계 생성기가 드러낸 엔진 공백 넷(ⓐ~ⓓ — 카드 ③ 끝 행, 모두 우회 가능해 엔진 변경 0)을 적었다. 코드·config·types.toml·tool.toml 은 바꾸지 않음(제안).
+>
 > **근거 결정**: **D2-0470**(자체 경량 · 공통 엔진 + 생성기 묶음 · 도구 두 갈래 · 검증기 정본 한 곳 · 출력 스키마 = JSON Schema 파일 · 대상 다섯) · **D2-0471**(판 1 후속 — ① LLM 도구·판정 반복은 이행 동안 유지 ② 판정 비교 조건·비열등 폭 ③ 구현 전 감사 ④ 기준 장부 ⑤ 새 표본 감사는 판정 비교 뒤) 〔GE14〕 · **D2-0473**(사람 결정 — ① 풀이 칸만 한 run 여러 모델 허용 ② 새 멈출 기준과 정답 감사 상한은 둘 다 대량 생성의 문) 〔판 3〕 · **D2-0474**(단계 1 완료) · **D2-0475**(봉인 단계 도구 선언 불변 — §E7.6) 〔판 3〕 · **D2-0477**(gc-6 완료·Q-E18 — audit14·15 = 새 표본 감사, 개발 묶음에 넣음) · **D2-0478**(모델 역할 고정 — 판정 비교 갈래 셋, Q-E15~Q-E17) · **D2-0479**(GE57·GE60·GE69 결정) 〔판 4.1〕 · D2-0468(멈출 기준·표본 분리·판정 방식 고르기) · D2-0469(규칙 정리) · D2-0441 ④(바깥 흐름 코드 고정) · D2-0442 ①③(한 생성 갈래 안 모델 섞지 않음 · 자기 판정 위험 보완) · D2-0453 ②(교차 판정 — D2-0442 의 판정 칸 대체) · D2-0456(다르게쓰기 생성 Qwen 하나) · D2-0443(엔진·장부·열쇠 둘·`reuse`) · D2-0464(CPT 문답 기준) · D2-0466·0467(다양성·문체) · D2-0021(실행 시점에 에이전트 없음) · **D2-0282 ⑤·D2-0285 ①**(설정은 공통 config.yaml + 단계별 설정 파일, 같은 키는 한 파일에만 — 옛 D2-0049 를 대체) 〔GE22〕.
 > **조사(다시 조사하지 않고 인용)**: 「조사 P」 = [`docs/research/2026-11-14_pydantic-ai-generation-architecture.md`](../research/2026-11-14_pydantic-ai-generation-architecture.md)(§2 실험·§3 구조·§3.10 카드·§3.11 지도·§4.2 단계) · 「조사 F」 = [`docs/research/2026-11-14_generation-framework-architecture.md`](../research/2026-11-14_generation-framework-architecture.md)(실측 §1·사람이 정할 것 [2]~[4]).
 > **이 문서가 대체하는 곳**: [`generation-common.md`](generation-common.md) 의 §G1 ③ 의 `gencore.py`·`factcheck.py` 행과 「패키지로 두지 않는 이유」, §G3 상태 기계 그림의 「에이전트」 낱말(칸 실행 방식만 — 상태의 뜻은 그대로)(감사 요약 「대체 표시」 행), §G4.3 의 「LangChain `wrap_model_call` 미들웨어」 표현, §G5.1 의 `chat_model()`, §G6.1(deepagents 최소 꼴), §G6.2 ①·③ 의 「에이전트를 지음·판정 도구 목록」, §G6.4 의 잠금 내용, §G6.5 의 skill 자리. **그대로 정본으로 남는 곳**: §G0·§G2(조각)·§G3(상태 기계의 뜻·상태 닫힌 목록)·§G4.1·§G4.2·§G4.4(열쇠·시드·재개)·§G5.2~§G5.4(끝점 표·요청 꼴·전송)·§G6.2 의 나머지(작성자 가림·출력 구조·인용 재대조·망침 표본·판정 비용)·§G6.3(단, 「한 run = 한 모델」의 지금 뜻은 이 문서 §E3.6 이 정리)〔GE11〕·§G7~§G16. 거기 적힌 일을 **어느 코드가 하는지**만 이 문서로 옮겨 온다.
@@ -874,18 +876,19 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 | LLM 도구 | 이행 때 지금 켠 것 그대로(생성 칸 자기 점검은 config 값을 따름) |
 | 레코드 꼴 | `cpt_qa` |
 
-### ③ SFT 문답 — 새 도구(이름은 그 계약 회차), 묶음 `sft-qa`
+### ③ SFT 문답 — 도구 `sftgen`, 묶음 `sft-qa`(계약 판 1 문안 — [`docs/tools/sftgen.md`](../tools/sftgen.md)) 〔판 4.3〕
 
 | 항목 | 내용 |
 |---|---|
-| 용도·산출 | `sft` · 대화 레코드(`messages[{role, content}]` + 출처·근거 구간) — `training_jsonl` 계열. 타입은 Q-E6 |
-| skill | 생성 질문 `gen-q` + 응답 `gen-a`(근거를 인용하는 응답) + `src-<층>` + `form-<과제 꼴: 설명·비교·절차·사례 적용>` · 판정(근거성·지시 따르기·어체) |
-| 칸 | generate[steps: 질문 → 응답] — **단계마다 check·rewrite ≤1**(§E3.1, 호출 칸 `gen.question`·`gen.answer`) → judge → record. 이번 주기 다턴·도구 사용 학습 없음(D2-0035 ㉡) 〔GE11〕 |
+| 용도·산출 | `sft` · 대화 레코드(사용자 질문 한 턴 + 근거 인용 응답 한 턴, `meta.context` = 근거 조각 · `meta.gen.core`·`evidence` = 코드 고정 핵심·근거 구간). 〔판 4.3〕 타입 = 새 `synthetic_sft_jsonl`(is_a `training_jsonl` — `synthetic_jsonl` 의 자식이 아님, Q-E6 추천대로) · 단위 장부 `generation_units`(`check_failed.step` 칸 함께 — §E11 타입 사전 제안 ③) |
+| skill | 〔판 4.3〕 생성 공통 `sg-base` + 질문 `sg-q` / 응답 `sg-a` + `sg-src-<층>` + `sg-form-<꼴>` + (질문만) `sg-asker-<질문자>` · 판정 `sj-base` + `sj-src-<층>?` + `sj-form-<꼴>?`. 꼴 여섯 = 정의·이유/방법 설명·절차 순서·요건 나열·사례 적용·두 곳 비교(설명형만 코드 고정 핵심 없음 — 몫 상한 config `synth.domain_doc_qa.explanatory_max_share`) |
+| 칸 | generate[steps: 질문 → 응답] — **단계마다 check·rewrite ≤1**(§E3.1, 호출 칸 `gen.question`·`gen.answer`) → judge(단일 호출 · 인용 재대조) → rewrite(c2 — 응답 단계만, 질문 쪽 판정 이유면 고쳐 쓰지 않음) → record · probe. 이번 주기 다턴·도구 사용 학습 없음(D2-0035 ㉡) 〔GE11〕 |
 | 모델 역할 | `generator`·`judge` 둘 — Q-E11 과 무관 |
-| 코드 플러그인 | `units`(조각·문서) · `span`(근거 구간을 코드가 고름) · `assign`(과제 꼴) · `check`(대화 꼴·언어·길이 + 공용 사실 검사로 응답 속 수치·조문이 근거와 같은지) · `feedback` · `record`(대화 레코드) |
+| 코드 플러그인 | 〔판 4.3〕 `sg.units`(조각 → (조각, 꼴, 핵심 구간) 단위 · 소관 필드 거름 · 보존 v0.1 · 재배정 없음 → `skipped(no_slot)`) · `sg.core`(span — 꼴별 핵심: 용어·단계 순서·원소 집합·규정 열쇠·두 구간, 원천 렌더 구조 먼저) · `sg.assign`(꼴·층·질문자) · `sg.context`(판정 칸에 `{question}` 을 줌 — 아래 공백 ⓑ) · `check`(`sg.*` — 질문: 혼자 섬·이름·메타 금지·누설·사람 이름·평가 대조 / 응답: 근거 인용 축자·꼴 핵심·새 값·새 이름 0·사실 일치 — 공용 `factcheck`) · `sg.c1_feedback`·`sg.c2_feedback` · `sg.break_answer` · `sg.sft_record` |
 | 검증기 | 없음(자유 응답) — 근거 대조는 `check` |
-| LLM 도구 | 끔 |
+| LLM 도구 | 끔(`loop` 열쇠 없음) |
 | 레코드 꼴 | `sft_chat` |
+| 엔진 공백(우회 — 엔진 변경 0) 〔판 4.3〕 | ⓐ 묶음 `forms` 의 스키마 바꿈이 단계를 가리지 않음(`packflow.py:434`) → 이 묶음은 `forms` 열쇠를 두지 않음 · ⓑ 판정 칸 자리에 앞 단계 글이 자동으로 안 들어감(`:636`) → 맥락 플러그인이 줌 · ⓒ §E3.1 의 `flow.rewrite.c2_step` 은 구현에 없음 — C2 고쳐 쓰기는 마지막 단계만(`:974`, 이 생성기가 원하는 동작과 같음) · ⓓ run 끝 몫 잘라내기 훅 없음 → 설명형 몫은 계획에서 지키고 최종 집행은 mix. §E9.9 후보 |
 
 ### ④ RL 문답 — 새 도구, 묶음 `rl-qa`
 
