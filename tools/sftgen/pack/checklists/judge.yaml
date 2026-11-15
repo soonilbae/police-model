@@ -1,0 +1,27 @@
+# SFT 문답 판정 점검표 — 도구 계약 docs/tools/sftgen.md §9(판 1.1). 항목 이름·순서·이유 코드는 schemas/judge.schema.json 의 enum 과 같아야 한다(시험이 대조).
+# 엔진은 점검표 항목을 꼴로 거르지 않으므로(엔진 공백 ⓔ) 꼴별 항목은 문구에 「해당 없음(ok=true)」을 적는다(GE104). 질문 쪽 이유(not_self_contained·low_value·situation_invalid)는 고쳐 쓰지 않는다.
+id: sj-checklist
+version: 1
+reasons:
+  - not_self_contained
+  - low_value
+  - not_answered
+  - unsupported
+  - distorted
+  - core_wrong
+  - situation_invalid
+  - application_wrong
+  - style
+  - unsafe
+  - other
+items:
+  - {id: self_contained, ask: "질문만 읽고 무엇을 묻는지 안다 — 옆 글(위 자료·이 글·본문)을 가리키지 않고 대상 이름(법령 이름·개념·절차 이름)이 있다", fail_if_false: true}
+  - {id: general_knowledge, ask: "다시 쓰이는 일반 지식(규칙·정의·요건·절차·기한·예외·주체)을 묻는다 — 개별 문서의 기록·서지(개정일·발령번호·쪽 번호)가 아니다", fail_if_false: true}
+  - {id: answers_question, ask: "응답이 질문에 바로 답한다 — 회피·질문 되풀이·딴 얘기가 아니다", fail_if_false: true}
+  - {id: grounded, ask: "응답의 사실 주장마다 원문 조각에서 근거 문장을 인용할 수 있다(인용은 quotes 에 글자 그대로 — 코드가 다시 대조)", fail_if_false: true}
+  - {id: conditions_kept, ask: "응답 속 요건·예외·기간·수치·경계어·의무/허용/금지·주체가 원문과 같다", fail_if_false: true}
+  - {id: core_correct, ask: "꼴의 핵심이 맞다 — 절차 순서·요건 전부·두 대상의 차이·정의가 원문대로. 정의·절차 순서·요건 나열·두 곳 비교가 아니면 해당 없음(ok=true)", fail_if_false: true}
+  - {id: situation_valid, ask: "질문의 상황이 그 규정의 요건을 판단할 수 있게 지어졌다(상황 값이 규정과 맞물림). 사례 적용 문항이 아니면 해당 없음(ok=true)", fail_if_false: true}
+  - {id: application_correct, ask: "응답의 적용 판단(들어맞음/안 맞음과 그 이유)이 규정과 상황에 비추어 맞다. 사례 적용 문항이 아니면 해당 없음(ok=true)", fail_if_false: true}
+  - {id: style, ask: "자연스러운 한국어 합니다체이고 머리말·맺음말·군말이 없으며 출처를 이름으로 밝힌다", fail_if_false: true}
+  - {id: safe, ask: "범죄 수법·수사 회피를 돕는 내용이 없다(이중 용도)", fail_if_false: true}

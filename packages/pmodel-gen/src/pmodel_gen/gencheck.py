@@ -18,7 +18,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import CELLS
+from . import cell_rank
 from .bound import F, M
 from .endpoint import (
     ENDPOINT_ENV,
@@ -93,6 +93,11 @@ def validate_params(
     pack: Callable[[], Any],
     need: Mapping[str, Sequence[str]],
     after_required: Callable[[Any, str], list[Any]] | None = None,
+    undecided_keys: Sequence[str] = (
+        "agent_max_model_calls",
+        "judge_max_model_calls",
+        "self_check_tool",
+    ),
 ) -> tuple[Any, list[Any]]:
     """`params.outdated`·`params.schema`·필요한 키·`params.decided`(사람이 정할 값)·용도(`params.schema`·`params.implemented`)·범위(`params.implemented`) — 두 도구 공통.
     `need[command]` = 그 명령에 필요한 키. `after_required(p, command)` 는 필요한 키 검사 뒤 「사람이 정할 값」 검사 앞에 도구 고유 지적을 더함(옛 순서 그대로 — 지적 순서가 장부에 남음).
@@ -131,7 +136,7 @@ def validate_params(
     assert p.model is not None
     undecided = [
         k
-        for k in ("agent_max_model_calls", "judge_max_model_calls", "self_check_tool")
+        for k in undecided_keys  # 「사람이 정할 값」 칸 — 생성 칸 도구가 없는 생성기는 판정 칸 상한만(gc-9)
         if getattr(p, k) is None
     ]
     if p.sampling is None or p.model.name not in p.sampling:
@@ -581,10 +586,13 @@ def calls_problems(calls: Sequence[Mapping[str, Any]], uj: Mapping[str, Any]) ->
     models = {served: name}
     if jm:
         models[jm["served_model"]] = jm["name"]
-    order = {c: i for i, c in enumerate(CELLS)}
     prev = None
     for c in calls:
-        if not set(c) >= CALL_KEYS or c["cell"] not in order:
+        try:
+            rank = cell_rank(str(c.get("cell")))  # 여러 단계 생성 칸 gen.<단계> 는 gen 순위(gc-9)
+        except ValueError:
+            rank = None
+        if not set(c) >= CALL_KEYS or rank is None:
             f.append(_f("calls.fields", f"호출 기록 키·cell 어긋남: {sorted(CALL_KEYS - set(c))}"))
             break
         rm = c["request"]["model"]
@@ -623,7 +631,7 @@ def calls_problems(calls: Sequence[Mapping[str, Any]], uj: Mapping[str, Any]) ->
                     )
                 )
                 break
-        cur = (str(c["unit_id"] or ""), c["attempt"], order[c["cell"]], c["turn"], c["call_key"])
+        cur = (str(c["unit_id"] or ""), c["attempt"], rank, c["turn"], c["call_key"])
         if prev is not None and cur < prev:
             f.append(_f("calls.fields", "호출 기록이 (unit_id, attempt, cell, turn) 순이 아닙니다"))
             break

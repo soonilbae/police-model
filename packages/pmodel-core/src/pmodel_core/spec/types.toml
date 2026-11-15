@@ -328,12 +328,13 @@ checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값
 requires = ["chunk.lineage"]       # 소비자(rephrase·qagen·mix): source_doc_id 가 조상 clean 의 문서이고 exclude_reason null, (split 산출) 문서마다 n 이 1 부터 빈칸 없음
 
 [types.generation_units]
-status = "v1-draft"   # 생산자 rephrase·qagen generate 계약 판 2
+status = "v1-draft"   # 생산자 rephrase·qagen generate 계약 판 2 · sftgen generate 계약 판 1.1(step? 칸)
 provenance_class = "synthetic"
 summary = "생성 단위 장부 — 입력 조각(qagen 은 문항 자리도) 전부의 상태·이유·시도, 그리고 모든 모델 호출의 요청·원응답(캐시·재사용·감사 재료). 조각 산출의 소비자는 읽지 않음"
 files = ["units.json", "units/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
-record = "units: {id, kind, unit_id, status, stage?, reasons[], attempts[{attempt, unit_key, call_keys[], c1{<검사 id>: pass|fail|skip}, cleanup[]}], c2?{<판정 칸>, reasons[], quotes[{claim, quote, found}], quotes_ok, call_keys[], judge_skills[]}, piece_ids[], split?} · calls: §G4.3 호출 기록 줄"
-# kind = unit(조각) | slot(qagen 문항 자리). status = generated | check_failed | gen_failed | skipped. stage = c1 | c2(check_failed 일 때).
+record = "units: {id, kind, unit_id, status, stage?, step?, reasons[], attempts[{attempt, step?, unit_key, call_keys[], c1{<검사 id>: pass|fail|skip}, cleanup[]}], c2?{<판정 칸>, reasons[], quotes[{claim, quote, found}], quotes_ok, call_keys[], judge_skills[]}, piece_ids[], split?} · calls: §G4.3 호출 기록 줄"
+# kind = unit(조각) | slot(qagen·sftgen 자리). status = generated | check_failed | gen_failed | skipped. stage = c1 | c2(check_failed 일 때).
+# step = 여러 단계 묶음에서 그 단위가 멈춘 생성 단계 이름(check_failed·gen_failed 일 때) — 한 단계 묶음은 칸 없음. attempts[].step 은 시도가 속한 단계
 # units.json = {tool, contract_version, scope, use, model{name, family, served_model, license, license_allowed}, endpoint{served_model, max_model_len, server_version, models_sha256, json_schema, tool_calls}, harness, skills[], prompt_ids[], checker_version, inputs[{role, content_id}], counts{<status>: n}}
 checks = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve"]   # calls.keys_resolve: units 의 call_keys 가 모두 calls 에 있음
 requires = ["units.covers_input",  # 소비자(sheet·reuse): 입력 source_chunks 의 조각마다 kind = unit 줄이 정확히 하나
@@ -624,6 +625,26 @@ summary = "생성 문항 — training_jsonl 의 꼴(messages·meta.qa)에 meta.g
 requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 source_chunks 의 레코드이고 chunk_sha256 이 같음
             "gen.no_held_out",     # 소비자(mix): 평가 보존 단위와의 겹침 셈이 0
             "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
+
+[types.synthetic_sft_jsonl]
+status = "v1-draft"   # 생산자 sftgen generate 계약 판 1.1(docs/tools/sftgen.md §3.2)
+is_a = "training_jsonl"         # synthetic_jsonl 의 자식으로 두지 않음 — 생성 문항(is_a synthetic_jsonl)을 받는 소비자가 지시학습 대화를 받아들이지 않게
+provenance_class = "synthetic"
+summary = "생성 지시학습 대화 — 사용자 질문 한 턴 + 근거 인용 응답 한 턴, meta.context(근거 조각)·meta.gen(코드 고정 핵심·근거 구간·판정 결과). 채택분만"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}, task{family, form, share_tags[]}, context{doc_id, chunk_id, mode, chars}, exposure_key, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, judge{model, outcome, items[], quotes[]}, form, stratum, asker, core{kind, spans[{start, end}], key?, elements?[]}, evidence[{quote, start, end}], attempts, flags[]}}}"
+# task.family ∈ {regulation, knowledge} — regulation = 규범 문서 층, knowledge = 그 밖 문서 층(층 → family 표는 생산자 계약 §5.3. trainset 의 family 목록과 합치는 일은 mix 계약 안건)
+# task.form = gen.form(생산자 계약 §5 꼴 id). context.mode = "none"(messages 는 근거 없는 꼴 — 근거 붙인 꼴은 소비자 mix 가 meta.context 로 지음)
+# core.kind ∈ {term, steps, set, rule, pair, none} — none = 코드 고정 핵심이 없는 꼴(근거 대조만). spans = 조각 글 기준 코드포인트 반열린 구간
+# gen.use = pilot_only(scope pilot) | train(scope all). gen.judge.outcome = pass(채택분만 — 판정 탈락은 단위 장부에만). share_tags = 레코드를 지을 때 config 몫 이름 가운데 이 레코드가 세는 것(없으면 빈 목록)
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.roles",            # 상속 — 시스템 턴 없음 · user 하나 · assistant 하나(아래 sftrec.shape 가 좁힘)
+          "sftrec.shape",              # messages 길이 정확히 2(user → assistant) · meta.qa 가 두 content 와 같음 · task.form = gen.form
+          "sftrec.enums"]              # task.family·form·context.mode·core.kind·gen.use·gen.judge.outcome 이 목록 안
+requires = ["split.no_registered_units", "record.lineage",   # training_jsonl 상속
+            "gen.unit_lineage", "gen.no_held_out", "gen.single_model",   # synthetic_jsonl 과 같은 뜻(생성 공통)
+            "split.no_blocklist_hit",       # 소비자(mix): meta.qa 의 norm-1 열쇠가 parent blocklist 파생 층에 없음
+            "sftrec.evidence_rechecked"]    # 소비자(mix·감사): evidence 인용이 조각 글의 [start, end) 와 코드포인트 단위로 같음 — 생산자 postcheck 가 다시 셈
 
 [types.preference_jsonl]
 status = "placeholder"

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import CELLS, CLEAN_RULE, GENCORE_VERSION, gencore_tree
+from . import CLEAN_RULE, GENCORE_VERSION, cell_rank, gencore_tree
 from . import factcheck as FC
 from . import gencheck as GK
 from . import packflow as PF
@@ -413,7 +413,9 @@ def units_header(
             "agent_max_model_calls": p.agent_max_model_calls,
             "judge_max_model_calls": p.judge_max_model_calls,
             **({"judge_max_tokens": p.judge_max_tokens} if p.judge_max_tokens is not None else {}),
-            "self_check_tool": p.self_check_tool,
+            "self_check_tool": getattr(
+                p, "self_check_tool", None
+            ),  # 생성 칸 도구가 없는 생성기(sftgen)는 칸 자체가 없음(gc-9)
             "retry": tool.retry_label(p),
         },
         "skills": [s.descriptor() for _n, s in sorted(skills_used.items())],
@@ -458,10 +460,14 @@ def common_measures(tool: GenTool, ctx: RunCtx, m: dict[str, Any]) -> None:
         None if ctx.probe is None else {k: v for k, v in ctx.probe.items() if k != "items"}
     )
     tool.measures(ctx, m)
+    steps = (tool.pack().decl["flow"].get("generate") or {}).get("steps") or [{"name": ""}]
+    first_cell = (
+        "gen" if len(steps) == 1 else f"gen.{steps[0]['name']}"
+    )  # 여러 단계 묶음은 첫 단계 칸(gc-9)
     first_prompt = [
         int((r["response"]["raw"].get("usage") or {}).get("prompt_tokens") or 0)
         for r in calls
-        if r["cell"] == "gen" and r["turn"] == 0 and r["attempt"] == 0
+        if r["cell"] == first_cell and r["turn"] == 0 and r["attempt"] == 0
     ]
     m[f"{pre}.chunk_tokens"] = {
         **quantiles(first_prompt),
@@ -765,7 +771,7 @@ def run_generate(
         key=lambda r: (
             str(r["unit_id"] or ""),
             r["attempt"],
-            CELLS.index(r["cell"]),
+            cell_rank(r["cell"]),
             r["turn"],
             r["call_key"],
         ),

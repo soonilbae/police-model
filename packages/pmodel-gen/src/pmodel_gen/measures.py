@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from . import CELLS
+from . import CELLS, cell_base
 from .canon import sha_hex
 from .flow import UnitOutcome
 
@@ -135,7 +135,7 @@ def gen_measures(
     lat: list[float] = []
     for r in records:
         pi, po = usage_of(r)
-        c = by_cell[r["cell"]]
+        c = by_cell[cell_base(r["cell"])]  # 여러 단계 생성 칸 gen.<단계> 는 gen 에 셈(gc-9)
         c["in"] += pi
         c["out"] += po
         c["calls"] += 1

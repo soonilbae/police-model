@@ -1,0 +1,36 @@
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/sftgen.md §6.1(판 1.1). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
+schema: pack-1
+id: sft-qa
+version: "1.0"                       # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+purpose: sft
+output: {type: synthetic_sft_jsonl, role: items}     # tool.toml produces 와 같아야 함(precheck pack.output_matches)
+engine: {min: gc-9}                  # 여러 단계 묶음의 앞 단계 글 되살리기(망침 칸·판정 다시 하기 — 계약 §6.3)가 든 엔진 판
+plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown)
+  units: [sg.units]
+  span: [sg.core]
+  assign: [sg.assign]
+  context: [sg.context]
+  feedback: [sg.c1_feedback, sg.c2_feedback]
+  breaker: [sg.break_answer]
+  record: [sg.sft_record]
+  llm_tool: [read_source, verify_quote, get_c1_results]
+compose:                             # skill 이어 붙이기 — {축} = assign 플러그인이 낸 값(form_dash = 꼴 이름의 밑줄을 줄표로), 끝의 ? = 그 skill 이 없으면 건너뜀
+  gen.question: [sg-base, sg-q, "sg-src-{stratum}", "sg-form-{form_dash}", "sg-asker-{asker}"]
+  gen.answer: [sg-base, sg-a, "sg-src-{stratum}", "sg-form-{form_dash}"]
+  judge: [sj-base, "sj-src-{stratum}?", "sj-form-{form_dash}?"]
+prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}. 호출 칸 이름 gen.question·gen.answer·judge·probe 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않음
+  gen.question: {id: sgq-1, user: prompts/question.user.txt}
+  gen.answer: {id: sga-1, user: prompts/answer.user.txt}
+  judge: {id: sj-1, user: prompts/judge.user.txt}
+flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔(solve·verify·filter·select 없음 — 자유 응답, 엔진 카드 ③)
+  generate:
+    steps:
+      - {name: question, schema: schemas/question.schema.json, final_tool: QuestionOut}
+      - {name: answer, schema: schemas/answer.schema.json, final_tool: AnswerOut, text_field: answer}
+  check: {bundle: checks.yaml}
+  rewrite: {after_c1: 1, after_c2: {param: c2_retry}, c1_feedback: sg.c1_feedback, c2_feedback: sg.c2_feedback}   # C1 재시도 한 번(D2-0441 ④ — 계약 상수). 판정 탈락 고쳐 쓰기는 마지막 단계(응답)만
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}
+  probe: {breaker: sg.break_answer, n: {param: judge_probes}}
+loop:                                # 판정 칸만 도구 반복(D2-0486 ② — 문답 판정 지금 방식). gen.* 칸 열쇠 없음 = 단일 호출
+  judge: {tools: [read_source, verify_quote, get_c1_results], call_limit: {param: judge_max_model_calls}}
+record: record.yaml
