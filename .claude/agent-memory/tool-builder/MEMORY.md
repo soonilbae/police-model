@@ -68,3 +68,4 @@
 - [project-sftgen-v1-build.md](project-sftgen-v1-build.md) — sftgen 회차 1(gc-9): 여러 단계 묶음 gencli 세 곳 깨짐·self_check_tool 가정·uv.lock 편집 거부·교차 판정 fake 둘·precheck.json
 - [project-trainset-r1-verify.md](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중복·measure 앞머리, __version__ 글자 그대로, uv.lock 제안본 법, status 바이트 비교
 - [project-qagen-v35-align-topic.md](project-qagen-v35-align-topic.md) — qagen 판 3.5(묶음 3.6): 사람 판≠pack version·주제 이름 결함 원인(표본 문서 제목)·요청 변경 범위 재구성법·판정 반복+대조 표
+- [project-sftgen-firstlook-fix.md](project-sftgen-firstlook-fix.md) — sftgen 첫 보기 고침: 판정 reasoning 으로 원인 확정·오프라인 C1 재생법(plan.planned)·분모가 짧은 쪽인 echo 오탐·evidence 탭 퇴화는 도구 밖
