@@ -1,6 +1,6 @@
 ---
 name: project-generation-engine-audit
-description: 생성 엔진 설계 감사 — 판 1 GE1~27 · 판 2 GE28~49 · 판 4 GE50~71 · 판 4.1(d296aff) GE72~83 · 회차 1 계약(685ac88) GE84~GE97(GE84 생성 칸 비교 길 없음·GE85 개발 묶음 원문 권리), 다음 GE98
+description: 생성 엔진·생성 도구 계약 감사 — GE1~GE97(엔진 판 1~4.2) · sftgen 판 1(8619a5a) GE98~GE127(GE98 probe·rejudge 앞 단계 글 복원 없음), 다음 GE128
 metadata:
   type: project
 ---
@@ -35,3 +35,9 @@ metadata:
 - 고쳐야 함: GE84 생성 칸 비교 — compare precheck 가 같은 모델 갈래 거부·SETUP_KEYS 에 harness(compare.py:29·126) · GE85 rejudge 가 행 source_text 를 끝점에 보내면 chunks 권리 검사 밖, chunk_absent 정할 곳 없음 · GE86 소비자 경계 재검사(inputs.boundary_recheck) 목록에 없음 · GE87 설계 :1280·:1473 Q-E20 null/열림 vs D2-0483 · GE88 회차 2 표에 config 실키·Q-E19(spine 에 pmodel.toml→파라미터 길 없음) 없음.
 - 권고: GE89 gen_pilot_compare 막힘 안내가 rephrase_pilot 재실행·diffs 영원히 빔 · GE90 통과분 vN ↔ 단위 장부 vN+1 · GE91 chunks 등 @approved 떠 있음 · GE92 recompute 「산출만으로」 범위 · GE93 current 「보낸 호출 0」 한정 · GE94 judge_compare audits 선택 · GE95 읽는 곳 없는 키 둘 · GE96 「단계 3」 두 뜻 · GE97 status·옛 주석·gen_models 세 곳.
 
+
+## sftgen 계약 판 1 문안(8619a5a, D2-0485·0487) 감사 (2026-11-15) — GE98~GE127
+- 막음: GE98 엔진 공백 ⓑ 우회가 probe(run_pack_probes 가 _make_ctx 빈 상태, packflow.py:1126)·rejudge(rejudge.py:452~473 마지막 단계만 복원)에서 깨짐 → {question} 없으면 _slots_for pack_invalid(:399). gc-8 에서 outcome.extra["steps"] 복원 추천(사본은 판별 RELEASES 규칙이라 qagen·rephrase gc-7 유지 가능) · GE99 types 문안 금지 어휘 ㉠ verdict·statute·법령·행정규칙(sftgen.md:157·158).
+- 고쳐야 함: GE100 판정 단일 호출 vs D2-0486 ②(문답 한 번 호출 10.8% vs 5.1%) · GE101 ⓓ 거짓 — GenTool.after_run(gencli.py:152·732, qagen dedup_pass) 있음, §16 ③ 추천 이유 틀린 전제, sg.dedup 은 C1 불가→after_run · GE102 D2-0487 반영 자리 · GE103 멈출 기준 키 중복(synth.generation.quality_target.defect_max_pct 에 sftgen 넣을 것) · GE104 점검표 꼴별 항목 거름 엔진에 없음(ⓔ) · GE105 단위 장부 두 층·units.covers_input · GE106 near-index 는 밴드만→정확 Jaccard 불가, MinHash 사본 자리 · GE107 police_ministries 파라미터 없음·행정규칙 필드(소관부처명 vs 담당부서기관명) · GE108 법령 이름은 metadata.src · GE109 GenParamsBase 상속 칸 · GE110 blocking 게이트=자동 승격 · GE111 ㉠ 조각 수 낡은 판 다섯 · GE112 v1 sft_response 235,305 는 manifest(파일 244,066) · GE113 opt/confirm 미사용 · GE114 감사 시트 명령 없음 · GE115 이웃 조각 비교 · GE116 D2-0129 ② 대체 표시 · GE117 허용 원천 정본 둘.
+- 권고 GE118~GE127(틀린 지식 빈틈 6, 보정 망침 SFT 줄, smoke 합 570/600, 타입 검사 앞머리 sg., 이름 겹침, min_chars 재사용, @approved, 장부·open.md Q2-121 ⑥, situation_fits 둘로, 문서 안 값 복제).
+㉠ 계약 시험 124 통과(기준선), v1 synthetic_instruction 수치 대부분 재현(질문 고유 81,324/137,046 은 instruction 칸 포함 시), 맥락 지시어 38.4% 재현 안 됨. 다음 GE128.
