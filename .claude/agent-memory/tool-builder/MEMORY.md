@@ -72,3 +72,4 @@
 - [project-qagen-recheck-unswap.md](project-qagen-recheck-unswap.md) — qagen qg.recheck 거짓 진술 역치환 실패(바꾼 값이 법령 이름에도)·장부 sha 로 고름·오프라인 사후 검사 재생법
 - [project-sftgen-held-items-gc10.md](project-sftgen-held-items-gc10.md) — sftgen 조항 단위 보존(gc-10): 하위 호환 엔진 칸·표본 measure 장부 0 함정·ruff 뒤 RELEASES 재기록
 - [project-qagen-d2-0496-forms-addenda.md](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶음 65→27%·toolspec sync-copies+ruff 되돌림·샌드박스 generate 에 _registry 복사·topic_name_hint USED 누락
+- [project-qagen-held-items-d2-0497.md](project-qagen-held-items-d2-0497.md) — qagen 조항 단위 보존(gc-10): 기준 장부 3ca83 재생이 HEAD 에서 이미 실패·fake 두 코드 대조 증명법·참거짓 balance_truth·표본도 전체 조각 판정 꼴

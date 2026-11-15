@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import heldmap as HM
 from . import qakit as K
 from ._vendor.pmodel_gen import factcheck as FC
 from .params import QagenParams
@@ -350,6 +351,9 @@ class ChunkPlan:
     skip: str | None = None
     slots: list[SlotUnit] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)
+    #: 보존 판정(heldmap.HELD_KINDS — doc·item·unsure), skip = held_out 일 때만(D2-0497 ②)
+    held: str | None = None
+    held_keys: tuple[str, ...] = ()  # held = item 일 때 걸친 보존 조항 열쇠
 
 
 #: 부칙 조각 표지 — 조각 레코드 `metadata.doc_kind`(ingest 어댑터가 문서 종류로 붙이고 chunk 가 옮긴 결정적 표지, 본문 글자 추측 아님). sftgen `sgtypes.ADDENDA_DOC_KINDS` 와 같은 값(복사 — 도구끼리 import 하지 않음)
@@ -370,11 +374,15 @@ def forms_of(p: QagenParams, stratum: str | None) -> list[str]:
 def plan_slots(
     p: QagenParams,
     chunks: Sequence[Chunk],
-    held_docs: set[str],
+    held: Any,
     covered: Mapping[str, Sequence[str]],
     pool: K.DocPool,
 ) -> dict[str, ChunkPlan]:
-    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope·addenda)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈)."""
+    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope·addenda)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈).
+
+    `held` = 엔진 보존 자리(gc-10 `HeldUnits`)·`heldmap.HeldView`(조 단위 판정에 앞 조각을 거슬러 보려면 **입력 조각 전체**로 지은 것을 넘길 것) 또는
+    옛 문서 id 집합(전부 문서째) — 보존 판정은 heldmap(D2-0497 ②)."""
+    hv = HM.held_view(held, chunks)
     plans: dict[str, ChunkPlan] = {}
     for c in chunks:
         pl = ChunkPlan(c)
@@ -385,8 +393,10 @@ def plan_slots(
             pl.skip = "generated_input"
         elif c.short or len(c.text.strip()) < p.min_chars:
             pl.skip = "short"
-        elif c.doc_id in held_docs:
+        elif hv.verdict(c)[0] is not None:
             pl.skip = "held_out"
+            pl.held, hkeys = hv.verdict(c)
+            pl.held_keys = tuple(sorted(hkeys))
         elif c.stratum is None or not forms:
             pl.skip = "out_of_scope"
         elif p.exclude_addenda and is_addenda(c.row):
@@ -427,12 +437,12 @@ def plan_slots(
 def plan_slots_plugin(
     ctx: Any,
     chunks: Sequence[Chunk],
-    held_docs: set[str],
+    held: Any,
     covered: Mapping[str, Sequence[str]],
     pool: K.DocPool,
 ) -> dict[str, ChunkPlan]:
     """`units` 플러그인 `qg.units` — 첫 인자는 엔진 꼴 `PluginCtx`(`for_build`: 파라미터만 있는 맥락, 엔진 설계 §E5.1 〔판 3〕). 순수 함수는 `plan_slots`(postcheck·시험이 파라미터로 직접 부름)."""
-    return plan_slots(ctx.params, chunks, held_docs, covered, pool)
+    return plan_slots(ctx.params, chunks, held, covered, pool)
 
 
 def chunk_status(slots: Sequence[tuple[str, str | None]]) -> tuple[str, str | None]:

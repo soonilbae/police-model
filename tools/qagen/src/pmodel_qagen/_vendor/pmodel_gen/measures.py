@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/measures.py
-# sha256: 0492a9eab81ae319186bb4d9f9230c00e47c510280a55e7eee924d145ae53e8e
+# sha256: 65a76331975104fc6999fa90cae0d51acaf15454d6ec7bc97ee2f1123f5ccfc6
 # SPDX-License-Identifier: Apache-2.0
 """측정 — 칸별 호출·토큰·지연, 상태·손실 장부, 비밀 검사, 분위수(§E2.2 `measures`)."""
 
@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from . import CELLS
+from . import CELLS, cell_base
 from .canon import sha_hex
 from .flow import UnitOutcome
 
@@ -137,7 +137,7 @@ def gen_measures(
     lat: list[float] = []
     for r in records:
         pi, po = usage_of(r)
-        c = by_cell[r["cell"]]
+        c = by_cell[cell_base(r["cell"])]  # 여러 단계 생성 칸 gen.<단계> 는 gen 에 셈(gc-9)
         c["in"] += pi
         c["out"] += po
         c["calls"] += 1

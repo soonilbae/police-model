@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/gencli.py
-# sha256: ca77f0450290a394700a0017e5c974da207486dc2839db9f600105753942d2d7
+# sha256: 1afd0f2badd0f0bb28074fa6ba256b9b844b598664334287cc928d06e1358518
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """생성 명령 공통 틀(엔진 설계 §E2.3 `gencli`) — `generate`·`compare`·개발 명령 `postcheck` 의 틀과 시작 전 검사(`precheck`).
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import CELLS, CLEAN_RULE, GENCORE_VERSION, gencore_tree
+from . import CLEAN_RULE, GENCORE_VERSION, cell_rank, gencore_tree
 from . import factcheck as FC
 from . import gencheck as GK
 from . import packflow as PF
@@ -49,6 +49,49 @@ TRACING_VARS = (
     "LANGSMITH_API_KEY",
     "LANGCHAIN_API_KEY",
 )
+
+
+@dataclass(frozen=True)
+class HeldUnits:
+    """보존 목록 줄(id_registry `units`) — 문서째 보존과 항목(조항) 단위 보존을 가른 것(gc-10).
+
+    `GenTool.held_units = True` 인 도구만 `prepare` 의 보존 자리로 받는다(그 밖은 옛 문서 id 집합 — 바이트 같음).
+    문서째 = `item_key` 가 null 인 단위(kind = doc·record — 정책 무관, mix `split.no_registered_docs` 와 같은 뜻),
+    항목 = `item_key` 가 있는 단위(kind = item — 열쇠 문법은 생산자 계약)."""
+
+    lines: tuple[Mapping[str, Any], ...] = ()
+
+    @classmethod
+    def from_lines(cls, rows: Any) -> HeldUnits:
+        return cls(tuple(dict(r) for r in rows))
+
+    @property
+    def docs(self) -> frozenset[str]:
+        """단위가 하나라도 있는 문서 id 전부(옛 `held` 집합과 같음 — 보수 쪽)."""
+        return frozenset(str(u["doc_id"]) for u in self.lines)
+
+    @property
+    def whole_docs(self) -> frozenset[str]:
+        """문서째 보존 문서 id(`item_key` 가 null 인 단위)."""
+        return frozenset(str(u["doc_id"]) for u in self.lines if u.get("item_key") is None)
+
+    @property
+    def items(self) -> dict[str, frozenset[str]]:
+        """문서 id → 항목 단위 열쇠 집합(`item_key` 가 있는 단위)."""
+        out: dict[str, set[str]] = {}
+        for u in self.lines:
+            if u.get("item_key") is not None:
+                out.setdefault(str(u["doc_id"]), set()).add(str(u["item_key"]))
+        return {k: frozenset(v) for k, v in sorted(out.items())}
+
+
+def held_of(tool: GenTool, reg: Any) -> tuple[set[str], HeldUnits | None]:
+    """보존 목록 읽기 — (옛 문서 id 집합, 줄 묶음). 줄 묶음은 `tool.held_units` 일 때만(gc-10)."""
+    if reg is None:
+        return set(), (HeldUnits() if tool.held_units else None)
+    rows = list(F.iter_shards(reg.dir / "units"))
+    held = {u["doc_id"] for u in rows}
+    return held, (HeldUnits.from_lines(rows) if tool.held_units else None)
 
 
 @dataclass
@@ -95,6 +138,7 @@ class RunCtx:
     state: dict[str, Any] = field(
         default_factory=dict
     )  #: 훅이 `ledger_lines` → `measures` 로 넘기는 값
+    held_units: HeldUnits | None = None  #: 보존 목록 줄(`GenTool.held_units` 일 때만 — gc-10)
 
     @property
     def units(self) -> list[Any]:
@@ -173,6 +217,8 @@ class GenTool:
     judge_cells: tuple[str, ...] = ("judge", "probe")
     #: rejudge — 개발 묶음 전용 항목의 판정 입력을 짓는 도구 훅(행 → 단위·배정·판정 받을 글 — rejudge.py 머리 설명, GE54)
     judge_candidate_of: Callable[..., Any] | None = None
+    #: 보존 목록 줄을 `prepare` 에 넘김(gc-10) — 참이면 `prepare` 의 셋째 인자가 `HeldUnits`(문서째·항목 단위를 가름), 거짓(기본)이면 옛 문서 id 집합
+    held_units: bool = False
 
 
 # ───────────────────────────── 공통 보조 ─────────────────────────────
@@ -415,7 +461,9 @@ def units_header(
             "agent_max_model_calls": p.agent_max_model_calls,
             "judge_max_model_calls": p.judge_max_model_calls,
             **({"judge_max_tokens": p.judge_max_tokens} if p.judge_max_tokens is not None else {}),
-            "self_check_tool": p.self_check_tool,
+            "self_check_tool": getattr(
+                p, "self_check_tool", None
+            ),  # 생성 칸 도구가 없는 생성기(sftgen)는 칸 자체가 없음(gc-9)
             "retry": tool.retry_label(p),
         },
         "skills": [s.descriptor() for _n, s in sorted(skills_used.items())],
@@ -460,10 +508,14 @@ def common_measures(tool: GenTool, ctx: RunCtx, m: dict[str, Any]) -> None:
         None if ctx.probe is None else {k: v for k, v in ctx.probe.items() if k != "items"}
     )
     tool.measures(ctx, m)
+    steps = (tool.pack().decl["flow"].get("generate") or {}).get("steps") or [{"name": ""}]
+    first_cell = (
+        "gen" if len(steps) == 1 else f"gen.{steps[0]['name']}"
+    )  # 여러 단계 묶음은 첫 단계 칸(gc-9)
     first_prompt = [
         int((r["response"]["raw"].get("usage") or {}).get("prompt_tokens") or 0)
         for r in calls
-        if r["cell"] == "gen" and r["turn"] == 0 and r["attempt"] == 0
+        if r["cell"] == first_cell and r["turn"] == 0 and r["attempt"] == 0
     ]
     m[f"{pre}.chunk_tokens"] = {
         **quantiles(first_prompt),
@@ -616,11 +668,11 @@ def run_generate(
             "cached": {tool.out_role: True, "units": True},
         }
     t_read, rss_read = time.monotonic(), F.peak_rss_mb()
-    held = {u["doc_id"] for u in F.iter_shards(reg.dir / "units")} if reg is not None else set()
+    held, held_units = held_of(tool, reg)
     keys: set[str] = set()
     if blk is not None:
         keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
-    prepared = tool.prepare(p, chunks, held, keys, extras)
+    prepared = tool.prepare(p, chunks, held_units if held_units is not None else held, keys, extras)
     units = prepared.units
     sample = (
         {"limit": p.limit, "units_in": prepared.n_input, "units_taken": prepared.units_taken}
@@ -767,7 +819,7 @@ def run_generate(
         key=lambda r: (
             str(r["unit_id"] or ""),
             r["attempt"],
-            CELLS.index(r["cell"]),
+            cell_rank(r["cell"]),
             r["turn"],
             r["call_key"],
         ),
@@ -783,6 +835,7 @@ def run_generate(
         reuse=reuse,
         held=held,
         keys=keys,
+        held_units=held_units,
         outcomes=outcomes,
         calls=calls,
         all_counts=all_counts,

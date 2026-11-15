@@ -15,6 +15,7 @@ from typing import Any
 
 from . import _frame as F
 from . import gencore as G
+from . import heldmap as HM
 from . import packdata as PK
 from . import qakit as K
 from . import reccheck as RC
@@ -300,9 +301,8 @@ class Inputs:
         )
         units = list(F.iter_shards(reg.dir / "units"))
         _docs, self.held_items = RC.registry_exclusions(units)
-        self.held_docs = {
-            u["doc_id"] for u in units
-        }  # 보존 문서 전체(어느 정책이든 등록된 문서) — 입력 쪽 제외와 같은 셈
+        # 문서째 보존 = item_key 가 null 인 단위(kind doc·record — 정책 무관), 조항 단위는 heldmap 이 조각마다 판정(D2-0497 ②)
+        self.held_docs = {u["doc_id"] for u in units if u.get("item_key") is None}
         self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
         self.all_chunks = [U.make_chunk(r, p.strata) for r in self.rows]
         if p.topic_name_hint:  # 판 3.5 — 생성 때와 같은 켬/끔(기본 끔)
@@ -331,7 +331,9 @@ class Inputs:
         ]
         self.covered, self.covered_stats = read_covered(cov_inputs, {c.doc_id for c in taken})
         self.has_covered = bool(cov_inputs)
-        self.plans = U.plan_slots(p, taken, self.held_docs, self.covered, self.pool)
+        # 입력 조각 전체로 지음(앞 조각을 거슬러 봄)
+        self.held_view = HM.view_from_units(units, self.all_chunks)
+        self.plans = U.plan_slots(p, taken, self.held_view, self.covered, self.pool)
         self.slot_by_id = {su.id: su for pl in self.plans.values() for su in pl.slots}
         self.ctx = U.check_ctx(p, self.bm25, self.keys, self.law_names)
         self.taken_ids = [c.id for c in taken]
@@ -408,13 +410,25 @@ def post_items(
             continue
         ans = g["answer"]
         final = (meta.get("qa") or {}).get("question", "")
-        if g["source_doc_id"] in inp.held_docs or K.eval_hit(final, inp.keys):
+        hk, hkeys = inp.held_view.verdict(chunk)
+        if hk == "doc":
+            f.append(_f("gen.no_held_out", f"{r['id']}: 문서째 보존 문서의 조각입니다"))
+        elif hk == "item":
             f.append(
                 _f(
                     "gen.no_held_out",
-                    f"{r['id']}: 보존 문서의 조각이거나 차단목록과 같은 줄이 있습니다",
+                    f"{r['id']}: 보존 조항({', '.join(sorted(hkeys))})에 걸친 조각입니다",
                 )
             )
+        elif hk == "unsure":
+            f.append(
+                _f(
+                    "gen.no_held_out",
+                    f"{r['id']}: 보존 조항이 있는 문서의 조각인데 조 대응을 확신할 수 없습니다(보수적으로 빼야 함)",
+                )
+            )
+        if K.eval_hit(final, inp.keys):
+            f.append(_f("gen.no_held_out", f"{r['id']}: 차단목록과 같은 줄이 있습니다"))
         models.add((g["generator"]["name"], g["generator"]["served_model"]))
         # ── 정답 구간 처음부터 다시(qg.span_recompute)
         probs = K.verify_item(

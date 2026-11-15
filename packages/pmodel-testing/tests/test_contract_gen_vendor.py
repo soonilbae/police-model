@@ -58,21 +58,37 @@ def test_generation_tools_have_the_vendored_engine():
     assert not missing, f"엔진 사본이 없는 생성 도구: {missing}"
 
 
-def test_two_tools_vendored_engine_and_shim_are_byte_identical():
-    """GE31 — rephrase·qagen 의 엔진 사본과 gencore.py 호환 껍데기가 서로 바이트 같다(같은 판이므로)."""
-    a, b = VENDORS["rephrase"], VENDORS["qagen"]
-    fa = sorted(
-        p.relative_to(a).as_posix()
-        for p in a.rglob("*")
+def _files_of(d: Path) -> list[str]:
+    return sorted(
+        p.relative_to(d).as_posix()
+        for p in d.rglob("*")
         if p.is_file() and "__pycache__" not in p.parts
     )
-    fb = sorted(
-        p.relative_to(b).as_posix()
-        for p in b.rglob("*")
-        if p.is_file() and "__pycache__" not in p.parts
-    )
-    assert fa == fb
-    assert [r for r in fa if (a / r).read_bytes() != (b / r).read_bytes()] == []
+
+
+def test_same_release_vendored_engines_are_byte_identical():
+    """GE31 — **같은 판**인 두 도구의 엔진 사본은 서로 바이트 같다(판이 다르면 비교 대상이 아님 — 뒤처짐은 위 ③·⑤ 가 지킨다).
+
+    전에는 rephrase·qagen 두 도구가 늘 같은 판이라 두 사본을 짝지어 비교했다. 도구별로 판이 갈릴 수 있게 되어(엔진 gc-10 — sftgen 에 이어 qagen) 판별로 묶어 같은 묶음 안을 비교한다.
+    판마다 묶음 크기가 1 이면 비교할 쌍이 없을 뿐 — 짝이 하나라도 있는 판이 적어도 하나는 있어야(전부 갈라서 아무것도 비교 안 하는 일을 막음)."""
+    by_version: dict[str, list[str]] = {}
+    for t, d in sorted(VENDORS.items()):
+        by_version.setdefault(json.loads((d / "VENDORED.json").read_text())["version"], []).append(
+            t
+        )
+    pairs = [(v, ts) for v, ts in by_version.items() if len(ts) > 1]
+    assert pairs, f"같은 판 사본 쌍이 하나도 없다 — {by_version}"
+    for version, tools in pairs:
+        base = VENDORS[tools[0]]
+        for other in tools[1:]:
+            o = VENDORS[other]
+            assert _files_of(base) == _files_of(o), (version, tools[0], other)
+            diff = [r for r in _files_of(base) if (base / r).read_bytes() != (o / r).read_bytes()]
+            assert diff == [], (version, tools[0], other, diff)
+
+
+def test_gencore_shim_is_byte_identical_in_rephrase_and_qagen():
+    """GE31 — gencore.py 호환 껍데기는 판과 무관하게 rephrase·qagen 이 바이트 같다."""
     sa = ROOT / "tools/rephrase/src/pmodel_rephrase/gencore.py"
     sb = ROOT / "tools/qagen/src/pmodel_qagen/gencore.py"
     assert sa.read_bytes() == sb.read_bytes()

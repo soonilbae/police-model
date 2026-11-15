@@ -25,6 +25,7 @@ from . import checks as CK
 from . import factmeasure as FM
 from . import fakeqa as FQ
 from . import gencore as G
+from . import heldmap as HM
 from . import packdata as PK
 from . import qakit as K
 from . import qgreq as RQ
@@ -248,7 +249,7 @@ def _extra_findings(
 def _prepare(
     p: QagenParams,
     chunks: F.Input,
-    held: set[str],
+    held: Any,  # 엔진 gc-10 `HeldUnits`(GENTOOL.held_units = True — 문서째·조항 단위 보존, D2-0497 ②)
     keys: set[str],
     extras: list[tuple[str, F.Input]],
 ) -> GC.Prepared:
@@ -268,7 +269,8 @@ def _prepare(
     )
     cov_inputs = [i for _r, i in extras]
     covered, cov_stats = CK.read_covered(cov_inputs, {c.doc_id for c in taken})
-    plans = _plan_slots(p, taken, held, covered, pool)
+    # 보존 판정은 조 단위 — 앞 조각을 거슬러 보려면 표본(limit)이어도 입력 조각 **전체**로 지은 판정 꼴을 넘김(요청 바이트·자리 배정은 그대로)
+    plans = _plan_slots(p, taken, HM.held_view(held, all_chunks), covered, pool)
     units = [su for c in taken for su in plans[c.id].slots]
 
     def make_env(ledger: G.CallLedger, max_len: int) -> U.RunEnv:
@@ -276,7 +278,9 @@ def _prepare(
         ctx = U.check_ctx(p, K.build_bm25((c.id, c.text) for c in all_chunks), keys, law_names)
         return U.RunEnv(p, ledger, U.neighbor_index(rows), law_names, ctx, max_len)
 
-    state = SimpleNamespace(taken=taken, plans=plans, cov_inputs=cov_inputs, cov_stats=cov_stats)
+    state = SimpleNamespace(
+        taken=taken, plans=plans, cov_inputs=cov_inputs, cov_stats=cov_stats, all_chunks=all_chunks
+    )
     return GC.Prepared(units, [], len(taken), len(rows), make_env, state)
 
 
@@ -405,6 +409,27 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "by_stratum": dict(sorted(ad_by.items())),
         "present_in_input": sum(1 for ch in st.taken if U.is_addenda(ch.row)),
     }
+    # 보존 대조(D2-0497 ②): 판정별(문서째·보존 조항에 걸침·대응 불확실) 조각 수와 보존 조항이 있는 문서에서 남은 조각 수. 표본(limit)이면 뽑힌 조각 안에서
+    hb: dict[str, Counter[str]] = {k: Counter() for k in HM.HELD_KINDS}
+    item_docs = set(c.held_units.items) if c.held_units is not None else set()
+    kept_item_docs: Counter[str] = Counter()
+    for ch in st.taken:
+        pl = plans[ch.id]
+        if pl.skip == "held_out" and pl.held in hb:
+            hb[pl.held][str(ch.stratum)] += 1
+        elif ch.doc_id in item_docs:
+            kept_item_docs[str(ch.stratum)] += 1
+    m["qagen.held_out_chunks"] = {
+        **{k: sum(v.values()) for k, v in hb.items()},
+        "kept_in_item_docs": sum(kept_item_docs.values()),
+        "by_stratum": {
+            st_: {
+                **{k: hb[k][st_] for k in HM.HELD_KINDS},
+                "kept_in_item_docs": kept_item_docs[st_],
+            }
+            for st_ in sorted(set().union(*hb.values(), kept_item_docs))
+        },
+    }
     by_form: dict[str, dict[str, int]] = {}
     for o in outcomes:
         d = by_form.setdefault(unit_by_id[o.unit_id].form, {"slots": 0, "accepted": 0})
@@ -485,7 +510,11 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
 
 
 def _held_overlap(c: GC.RunCtx) -> tuple[int, int]:
-    over_docs = sum(1 for r in c.records if r["meta"]["source_doc_id"] in c.held)
+    """(보존 단위 겹침 — 문서째 보존 문서·보존 조항에 걸친(또는 대응 불확실) 조각에서 나온 산출 수, 차단목록 겹침)."""
+    all_chunks = c.prepared.state.all_chunks
+    hv = HM.held_view(c.held_units if c.held_units is not None else c.held, all_chunks)
+    by_id = {ch.id: ch for ch in all_chunks}
+    over_docs = sum(1 for r in c.records if hv.verdict(by_id[r["meta"]["gen"]["unit_id"]])[0])
     over_eval = sum(1 for r in c.records if K.eval_hit(r["meta"]["qa"]["question"], c.keys))
     return over_docs, over_eval
 
@@ -541,6 +570,7 @@ GENTOOL = GC.GenTool(
     ledger_lines=_ledger_lines,
     measures=_measures,
     held_overlap=_held_overlap,
+    held_units=True,
     gen_skill_names=lambda su: U.gen_skill_names(su.stratum, su.form),
     judge_skill_names=lambda su: U.judge_skill_names(su.stratum, su.form),
     gen_tools=RQ.gen_tools,
