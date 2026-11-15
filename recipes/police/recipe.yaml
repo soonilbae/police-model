@@ -2950,6 +2950,926 @@ stages:
           items: sftgen-first-look
           units: sftgen-first-look-units
 
+  # ══ 대량 생성 1단계(사람 결정 D2-0498 · 범위 D2-0499 — 경찰 핵심 원천만, 계획 docs/data/2026-11-16_bulk-generation-plan.md §4) ══
+  # 원천마다 단계 하나(each_model 은 단계 안 run 을 모델 이름 하나로 합치므로 원천을 run 으로 나눌 수 없음). 입력 = 조각 승인 판 v3(판 고정 — 시범과 전체가 같은 조각을 읽어야 시범 자리를 재사용)
+  #   · 보존 셋 v0.1 판 고정(id-registry-v01@v2·blocklist-v01@v2 — 세 도구 통일, §4.1 f). 한글 파일 행정규칙(admrul-hwp-md-chunks)은 원천 필드 소관부처명이 없어
+  #   소관 거름에 전부 걸리므로(§5 ⑨) 단계를 두지 않음. 논문·판례(2단계)는 보류(D2-0499) — 엔진 subsets·src_filters 로 켤 수 있음(config synth.generation.bulk 주석).
+  # 차례: ① rephrase_bulk_pilot_<원천>(시범 몫 10% — scope all + part) → ② 표본 감사·정답 감사·검사기 보정(사람 판단) → 시범 단위 장부 승인(pmodel decide)
+  #   → ③ rephrase_bulk_core_<원천>(몫 없음 — 시범 장부를 reuse 로 읽어 시범 자리는 보낸 호출 0, 나머지만 생성). 시범·전체 산출의 용도는 학습 재료(gen.use = train).
+  #   시범 승인 전에는 전체 단계가 「막힘」(reuse @approved). 문답(qagen) 대량 단계는 qagen 이 엔진 gc-11 로 맞춰진 뒤 같은 꼴로 더함(지금 qagen 사본엔 part·police_ministries·concurrency 칸이 없음).
+  #   지시학습(sftgen) 대량 단계는 sftgen.bulk_enabled(배포 값 false) 로 꺼 둠 — 멈출 기준 셋(계약 §15.3 — 소량 단계·감사) 통과 뒤 사람 확인으로만 켬(D2-0498 물음 11).
+
+  rephrase_bulk_pilot_law:              # 시범 몫(rephrase synth.generation.bulk.pilot_part.rephrase) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/law-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.rephrase
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-pilot-law
+          units: rephrase-bulk-pilot-law-units
+
+  rephrase_bulk_pilot_admrul:           # 시범 몫(rephrase synth.generation.bulk.pilot_part.rephrase) — 경찰청 행정규칙(원천 필드 소관부처명)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/admrul-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.rephrase
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-pilot-admrul
+          units: rephrase-bulk-pilot-admrul-units
+
+  rephrase_bulk_pilot_manual:           # 시범 몫(rephrase synth.generation.bulk.pilot_part.rephrase) — 경찰 매뉴얼
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.rephrase
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-pilot-manual
+          units: rephrase-bulk-pilot-manual-units
+
+  rephrase_bulk_pilot_textbook:         # 시범 몫(rephrase synth.generation.bulk.pilot_part.rephrase) — 경찰 교재
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.rephrase
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-pilot-textbook
+          units: rephrase-bulk-pilot-textbook-units
+
+  rephrase_bulk_pilot_investigation_textbook: # 시범 몫(rephrase synth.generation.bulk.pilot_part.rephrase) — 수사 교재
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-investigation-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.rephrase
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-pilot-investigation-textbook
+          units: rephrase-bulk-pilot-investigation-textbook-units
+
+  rephrase_bulk_core_law:               # 전체(몫 없음) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/law-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://rephrase/rephrase-bulk-pilot-law-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-law
+          units: rephrase-bulk-law-units
+
+  rephrase_bulk_core_admrul:            # 전체(몫 없음) — 경찰청 행정규칙(원천 필드 소관부처명). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/admrul-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://rephrase/rephrase-bulk-pilot-admrul-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-admrul
+          units: rephrase-bulk-admrul-units
+
+  rephrase_bulk_core_manual:            # 전체(몫 없음) — 경찰 매뉴얼. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://rephrase/rephrase-bulk-pilot-manual-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-manual
+          units: rephrase-bulk-manual-units
+
+  rephrase_bulk_core_textbook:          # 전체(몫 없음) — 경찰 교재. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://rephrase/rephrase-bulk-pilot-textbook-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-textbook
+          units: rephrase-bulk-textbook-units
+
+  rephrase_bulk_core_investigation_textbook: # 전체(몫 없음) — 수사 교재. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: rephrase
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-investigation-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://rephrase/rephrase-bulk-pilot-investigation-textbook-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          exclude_addenda: rephrase.exclude_addenda
+          held_granularity: rephrase.held_granularity
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-bulk-investigation-textbook
+          units: rephrase-bulk-investigation-textbook-units
+
+
+  sftgen_bulk_pilot_law:                # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: pilot
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/law-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.sftgen
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-pilot-law
+          units: sftgen-bulk-pilot-law-units
+
+  sftgen_bulk_pilot_admrul:             # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 경찰청 행정규칙(원천 필드 소관부처명)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: pilot
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/admrul-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.sftgen
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-pilot-admrul
+          units: sftgen-bulk-pilot-admrul-units
+
+  sftgen_bulk_pilot_manual:             # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 경찰 매뉴얼
+    tool: sftgen
+    command: generate
+    runs:
+      - id: pilot
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.sftgen
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-pilot-manual
+          units: sftgen-bulk-pilot-manual-units
+
+  sftgen_bulk_pilot_textbook:           # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 경찰 교재
+    tool: sftgen
+    command: generate
+    runs:
+      - id: pilot
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.sftgen
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-pilot-textbook
+          units: sftgen-bulk-pilot-textbook-units
+
+  sftgen_bulk_pilot_investigation_textbook: # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 수사 교재
+    tool: sftgen
+    command: generate
+    runs:
+      - id: pilot
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-investigation-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.sftgen
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-pilot-investigation-textbook
+          units: sftgen-bulk-pilot-investigation-textbook-units
+
+  sftgen_bulk_core_law:                 # 전체(몫 없음) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: core
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/law-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          reuse: "art://sftgen/sftgen-bulk-pilot-law-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-law
+          units: sftgen-bulk-law-units
+
+  sftgen_bulk_core_admrul:              # 전체(몫 없음) — 경찰청 행정규칙(원천 필드 소관부처명). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: core
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/admrul-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          reuse: "art://sftgen/sftgen-bulk-pilot-admrul-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-admrul
+          units: sftgen-bulk-admrul-units
+
+  sftgen_bulk_core_manual:              # 전체(몫 없음) — 경찰 매뉴얼. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: core
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          reuse: "art://sftgen/sftgen-bulk-pilot-manual-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-manual
+          units: sftgen-bulk-manual-units
+
+  sftgen_bulk_core_textbook:            # 전체(몫 없음) — 경찰 교재. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: core
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          reuse: "art://sftgen/sftgen-bulk-pilot-textbook-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-textbook
+          units: sftgen-bulk-textbook-units
+
+  sftgen_bulk_core_investigation_textbook: # 전체(몫 없음) — 수사 교재. 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: sftgen
+    command: generate
+    runs:
+      - id: core
+        enabled_by: sftgen.bulk_enabled   # 배포 값 false — 멈출 기준 셋 통과 뒤 사람 확인으로만 켬
+        each_model: {list: synth.generation.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-investigation-textbook-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          reuse: "art://sftgen/sftgen-bulk-pilot-investigation-textbook-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          exclude_addenda: sftgen.exclude_addenda
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-bulk-investigation-textbook
+          units: sftgen-bulk-investigation-textbook-units
+
   # ── 옛 기록(GE89, 2026-11-15 회차 2): gen_pilot_compare(두 도구 파일럿 모델 갈래 비교표 — §G15.7)는 모델 한 쌍 정리(D2-0478 ①·D2-0479 ③)로 갈래가 도구마다 하나뿐이라
   #   비교할 것이 없어 끔. 옛 비교표 산출(Solar·gpt-oss 갈래)은 output/ 에 기록으로만 남음. 생성 칸 꼴 비교는 아래 gen_cell_compare(GE84)가 맡음. 옛 선언:
   # gen_pilot_compare:                        # 두 도구의 파일럿 비교표(§G15.7) — 2026-11-15(D2-0478 ①·D2-0479 ③) 모델 한 쌍(생성 Qwen·판정 gpt-oss) 정리로 도구마다 Qwen 갈래 하나.

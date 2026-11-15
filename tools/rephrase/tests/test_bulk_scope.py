@@ -160,3 +160,85 @@ def test_src_filter_and_subsets_are_configurable():
     kept, sel = RQ.run_rows(p, rows)
     assert 0 < len(kept) < len(rows) and sel.out_of_subset["precedent"] == len(rows) - len(kept)
     assert RQ.run_rows(p, kept)[0] == kept, "멱등"
+
+
+def _item_registry(out, units):
+    def write(d):
+        T.F.write_sharded(d / "units", units)
+        T.F.write_json(
+            d / "registry.json",
+            {
+                "version": "v0",
+                "purpose": "wiring",
+                "counts": {"item": len(units)},
+                "sources": ["law"],
+                "inputs": [],
+            },
+        )
+
+    return T._write(out, "pbench", "id-registry-v01", "id_registry", write, {"fixture": "items"})
+
+
+def test_generate_end_to_end_with_item_held_addenda_ministry_passes_postcheck(tmp_path):
+    out = tmp_path / "output"
+    rows = _law_rows()
+    start = 0
+    for i, r in enumerate(
+        rows
+    ):  # 생성이 도는 길이로(시험 하한 100자) — L1 두 조각은 이어 붙은 위치
+        r["text"] = r["text"] + T.LAW_TEXT.replace("# 경찰관 직무집행법\n\n", "")
+        ch = r["metadata"]["chunk"]
+        ch["sha256"] = T.hashlib.sha256(r["text"].encode()).hexdigest()
+        ch["start"] = start if i == 1 else 0
+        ch["end"] = ch["start"] + len(r["text"])
+        start = ch["end"] if i == 0 else start
+    c = T.make_chunks(out, "law-chunks", rows)
+    reg = _item_registry(
+        out,
+        [
+            {
+                "unit_id": "item:L1:제2조",
+                "kind": "item",
+                "source": "law",
+                "doc_id": "L1",
+                "item_key": "제2조",
+                "group_id": "g:L1",
+                "reason": "time_split",
+                "train_policy": "exclude_item",
+            }
+        ],
+    )
+    b = T.make_blocklist(out)
+    rc, _st, log = T.run(
+        "generate",
+        T.params(
+            c,
+            reg,
+            b,
+            scope="all",
+            training_licenses=["Apache-2.0"],
+            strata=STRATA,
+            police_ministries=["경찰청"],
+            exclude_addenda=True,
+            held_granularity="item",
+        ),
+        out,
+        tmp_path / "run",
+        outputs={"pieces": "rp-bulk", "units": "rp-bulk-units"},
+    )
+    assert rc == 0, log
+    u = T.art_dir(out, "rephrase", "rp-bulk-units")
+    lines = _lines(u, "units")
+    ids = [r["id"] for r in rows]
+    why = {k: ln["reasons"][0] for k, ln in lines.items() if ln["status"] == "skipped"}
+    assert why == {ids[1]: "held_out", ids[2]: "addenda", ids[3]: "ministry"}
+    assert lines[ids[1]]["held"] == "item"
+    ms = _measures(u)
+    assert ms["rephrase.excluded_addenda"] == {
+        "enabled": True,
+        "chunks": 1,
+        "by_stratum": {"law": 1},
+        "present_in_input": 1,
+    }
+    assert ms["rephrase.selection"]["gated"] == {"ministry": 1}
+    assert ms["rephrase.held_out_overlap"]["doc"] == 0

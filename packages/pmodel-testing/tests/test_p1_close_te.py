@@ -249,6 +249,14 @@ READ_NEW_KEYS = {
     "synth.generation.quality_target",  # *_judge_compare 의 quality_target
     "synth.generation.gen_cell_compare.harness",  # *_gen_single_call 의 harness(GE84)
     "synth.generation.gen_cell_compare.enabled",  # *_gen_single_call 의 enabled_by(배포 값 false)
+    # 대량 생성 1단계 배선(2026-11-16 D2-0498·D2-0499 — 엔진 gc-11): *_bulk_pilot_<원천>·*_bulk_core_<원천> 이 읽음
+    "synth.generation.bulk.scope_value",  # 대량 단계의 scope(all)
+    "synth.generation.bulk.pilot_part.rephrase",  # rephrase_bulk_pilot_* 의 part(시범 몫)
+    "synth.generation.bulk.pilot_part.sftgen",  # sftgen_bulk_pilot_* 의 part
+    "synth.generation.bulk.concurrency",  # 대량 단계의 concurrency
+    "rephrase.exclude_addenda",  # rephrase_bulk_* 의 exclude_addenda(D2-0498 ② — 부칙 조각 제외)
+    "rephrase.held_granularity",  # rephrase_bulk_* 의 held_granularity(D2-0498 ② — 조항 단위 보존)
+    "sftgen.bulk_enabled",  # sftgen_bulk_* 의 enabled_by(배포 값 false)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

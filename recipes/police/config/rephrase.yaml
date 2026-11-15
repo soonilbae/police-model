@@ -27,3 +27,5 @@ rephrase:                      # 실키(배선 2026-11-12 — 위 주석 제안�
   diversity_mode: record   # 2026-11-14 사람 결정(D2-0469 ①): 다양성 하한 미달은 탈락 아닌 기록만(완전 복사는 탈락), mix 에서 원문 반복 취급
   n_candidates: 3   # 2026-11-13 D2-0466: 첫 생성 바퀴 후보 3개 중 C1 통과·가장 다양한 것만 판정(토큰 약 ×1.5)
   speech_levels: {officer: handa, examinee: handa, citizen: handa}   # 2026-11-12 사람 결정 「추천대로」: 어체를 모든 독자 한다체로 통일 — 370조각 파일럿에서 모델이 시민 대상도 대부분 한다체로 썼고 법령 인용(quoted_explain)은 원문 한다체라 합니다체 지정은 탈락만 늘림. fluency = 다르게쓰기 C1 자연스러움 검사(외국 문자·어체 혼용·기대 어체·되풀이)
+  exclude_addenda: true        # 2026-11-16 사람 결정 D2-0498 ②(물음 3): 법령·행정규칙 부칙 조각(조각 metadata.doc_kind 가 law_addenda·admrul_addenda)을 생성 전에 뺌(skipped addenda) — sftgen.exclude_addenda·qagen.exclude_addenda 와 같은 뜻, 값은 따로. 대량 단계(rephrase_bulk_*)만 읽음(지난 파일럿·확인 단계는 옛 동작 = 도구 기본 false)
+  held_granularity: item       # 2026-11-16 사람 결정 D2-0498 ②(물음 3): 보존 거름을 조항 단위로 — 문서째 보존은 문서째, 조항 단위 보존은 그 조항에 걸치는 조각만 뺌(sftgen D2-0494 와 같은 대응). doc = 옛 동작(보존 단위가 하나라도 있는 문서째). 대량 단계만 읽음

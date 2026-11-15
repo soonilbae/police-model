@@ -59,8 +59,17 @@ def test_generation_tools_have_the_vendored_engine():
 
 
 def test_two_tools_vendored_engine_and_shim_are_byte_identical():
-    """GE31 — rephrase·qagen 의 엔진 사본과 gencore.py 호환 껍데기가 서로 바이트 같다(같은 판이므로)."""
+    """GE31 — rephrase·qagen 의 엔진 사본과 gencore.py 호환 껍데기가 서로 바이트 같다(같은 판일 때).
+
+    판이 다르면(한 도구가 먼저 새 판으로 — 엔진 gc-11 회차: rephrase gc-11, qagen 은 다른 회차에서 맞춤) 사본 대조는 건너뛴다 —
+    뒤처짐은 실패가 아니라 보고(§E7.1 ⑤, `test_lagging_copies_are_reported_not_failed`)이고 각 사본이 제 판과 같은지는 vendor check 가 본다."""
+    sa = ROOT / "tools/rephrase/src/pmodel_rephrase/gencore.py"
+    sb = ROOT / "tools/qagen/src/pmodel_qagen/gencore.py"
+    assert sa.read_bytes() == sb.read_bytes()
     a, b = VENDORS["rephrase"], VENDORS["qagen"]
+    va, vb = (json.loads((d / "VENDORED.json").read_text())["version"] for d in (a, b))
+    if va != vb:
+        pytest.skip(f"두 사본의 엔진 판이 다름(rephrase {va} · qagen {vb}) — 같은 판이 되면 바이트 대조")
     fa = sorted(
         p.relative_to(a).as_posix()
         for p in a.rglob("*")
@@ -73,9 +82,6 @@ def test_two_tools_vendored_engine_and_shim_are_byte_identical():
     )
     assert fa == fb
     assert [r for r in fa if (a / r).read_bytes() != (b / r).read_bytes()] == []
-    sa = ROOT / "tools/rephrase/src/pmodel_rephrase/gencore.py"
-    sb = ROOT / "tools/qagen/src/pmodel_qagen/gencore.py"
-    assert sa.read_bytes() == sb.read_bytes()
 
 
 def test_lagging_copies_are_reported_not_failed(capsys):
