@@ -75,3 +75,4 @@
 - [feedback_recipe_ref_trim_status_probe.md](feedback_recipe_ref_trim_status_probe.md) — 낡은 갈래 참조 정리: 흐름 ends 가 단계를 물어 통째 주석 불가, 임시 편집→status 단계별 state 대조→원복으로 판단
 - [feedback_v1_latest_copy_and_multistep_pack_gaps.md](feedback_v1_latest_copy_and_multistep_pack_gaps.md) — v1 최신 사본은 저장소 안 dsm/(10-14)·/DATA/dsm/repo 는 옛 판 · 두 단계 묶음 엔진 공백 넷(forms·판정 자리·c2_step·몫 훅)
 - [feedback_v2_rl_sft_contract_traps.md](feedback_v2_rl_sft_contract_traps.md) — 학습 과제 도구 계약 함정: 역할 이름 겹침·사본 밖 데이터·보존 기록/문서 단위 대조·기권 우연 정답률·smoke 식 재계산
+- [feedback_bulk_plan_hidden_gaps.md](feedback_bulk_plan_hidden_gaps.md) — 대량 계획 공백: scope all 미구현·소관 거름 sftgen 에만·1바퀴 원천 다르게쓰기 몫 0·정답 감사 미실행
