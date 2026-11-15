@@ -25,7 +25,7 @@ def span_cores(ctx: Any, chunk: sgtypes.Chunk, form: str) -> list[C.Core]:
     )
 
 
-def plan_units(ctx: Any, chunks: Any, held: set[str], span: Any = None) -> sgtypes.Plan:
+def plan_units(ctx: Any, chunks: Any, held: Any, span: Any = None) -> sgtypes.Plan:
     """`units` 플러그인 `sg.units` — 조각 → (조각, 꼴, 핵심 구간) 자리(계약 §7 첫 행). 첫 인자는 엔진 꼴 `PluginCtx.for_build(params)`."""
     fn = span or (lambda c, f: span_cores(ctx, c, f))
     return sgtypes.plan_slots(ctx.params, chunks, held, span=fn)

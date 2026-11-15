@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import core as C
+from . import heldmap as HM
 from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen.canon import sha_hex
 from .params import OPEN_SLOT_OF, REGULATION_STRATA, SHARE_TAG_OF, SftgenParams
@@ -190,6 +191,10 @@ class ChunkPlan:
     skip: str | None
     slots: list[SlotUnit]
     stats: dict[str, Any] = field(default_factory=dict)
+    held: str | None = (
+        None  # 보존 판정(heldmap.HELD_KINDS — doc·item·unsure), skip = held_out 일 때만
+    )
+    held_keys: tuple[str, ...] = ()  # held = item 일 때 걸친 보존 조항 열쇠
 
 
 def slot_id(chunk_id: str, form: str, core: C.Core) -> str:
@@ -217,8 +222,8 @@ def forms_of(p: SftgenParams, stratum: str | None) -> list[str]:
     return list(p.forms.get(stratum) or [])
 
 
-def _chunk_skip(p: SftgenParams, ch: Chunk, held: set[str]) -> str | None:
-    if ch.doc_id in held:
+def _chunk_skip(p: SftgenParams, ch: Chunk, hv: HM.HeldView) -> str | None:
+    if hv.verdict(ch)[0] is not None:
         return "held_out"
     if not forms_of(p, ch.stratum) or ch.stratum not in OPEN_SLOT_OF:
         return "out_of_scope"
@@ -348,13 +353,16 @@ class Plan:
 
 
 def plan_slots(
-    p: SftgenParams, chunks: Sequence[Chunk], held: set[str], span: SpanFn | None = None
+    p: SftgenParams, chunks: Sequence[Chunk], held: Any, span: SpanFn | None = None
 ) -> Plan:
+    """`held` = 엔진 보존 자리(gc-10 `HeldUnits`) 또는 옛 문서 id 집합(전부 문서째) — 보존 판정은 heldmap(D2-0494)."""
+    hv = HM.held_view(held, chunks)
     plans: dict[str, ChunkPlan] = {}
     for ch in chunks:
-        why = _chunk_skip(p, ch, held)
+        why = _chunk_skip(p, ch, hv)
         if why is not None:
-            plans[ch.id] = ChunkPlan(ch, why, [])
+            hk, hkeys = hv.verdict(ch) if why == "held_out" else (None, frozenset())
+            plans[ch.id] = ChunkPlan(ch, why, [], held=hk, held_keys=tuple(sorted(hkeys)))
             continue
         plans[ch.id] = ChunkPlan(ch, None, chunk_slots(p, ch, span))
     # 설명형 몫 상한(계획에서 지킴)

@@ -17,6 +17,7 @@ from typing import Any
 from . import _frame as F
 from . import core as C
 from . import gencore as G
+from . import heldmap as HM
 from . import nearhash as NH
 from . import packdata as PK
 from . import reccheck as RC
@@ -356,7 +357,8 @@ class Inputs:
         )
         units = list(F.iter_shards(reg.dir / "units"))
         _docs, self.held_items = RC.registry_exclusions(units)
-        self.held_docs = {u["doc_id"] for u in units}
+        # 문서째 보존 = item_key 가 null 인 단위(kind doc·record — 정책 무관), 조항 단위는 heldmap 이 조각마다 판정(§11 B1 — D2-0494)
+        self.held_docs = {u["doc_id"] for u in units if u.get("item_key") is None}
         self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
         near = None
         if p.near_index is not None:
@@ -376,7 +378,8 @@ class Inputs:
         self.chunk_by_id = {c.id: c for c in self.all_chunks}
         from .cli import _plan  # noqa: PLC0415
 
-        self.plan = _plan(p, self.all_chunks, self.held_docs)
+        self.held_view = HM.view_from_units(units, self.all_chunks)
+        self.plan = _plan(p, self.all_chunks, self.held_view)
         self.slot_by_id = {su.id: su for su in self.plan.planned}
         self.env = SimpleEnv(self.keys, near, T.law_names_table(self.rows))
 
@@ -471,8 +474,23 @@ def post_items(
             )
             continue
         models.add(g["generator"]["name"])
-        if meta.get("source_doc_id") in inp.held_docs:
-            f.append(_f("gen.no_held_out", f"{r['id']}: 보존 문서의 조각입니다"))
+        hk, hkeys = inp.held_view.verdict(chunk)
+        if hk == "doc":
+            f.append(_f("gen.no_held_out", f"{r['id']}: 문서째 보존 문서의 조각입니다"))
+        elif hk == "item":
+            f.append(
+                _f(
+                    "gen.no_held_out",
+                    f"{r['id']}: 보존 조항({', '.join(sorted(hkeys))})에 걸친 조각입니다",
+                )
+            )
+        elif hk == "unsure":
+            f.append(
+                _f(
+                    "gen.no_held_out",
+                    f"{r['id']}: 보존 조항이 있는 문서의 조각인데 조 대응을 확신할 수 없습니다(보수적으로 빼야 함)",
+                )
+            )
         if any(
             k in inp.keys
             for k in (NH.key_question(q or ""), SC.key_question_answer(q or "", a or ""))

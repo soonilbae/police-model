@@ -1,5 +1,7 @@
 # sftgen — 지시학습(SFT)용 근거 인용 문답 생성(질문 → 근거 인용 응답 → 판정) — 계약 판 1.1 · 구현 회차 1(generate)
 
+> **보존 대조 조항 단위(2026-11-15, D2-0494 — 엔진 gc-10)**: §11 B1·L5·measure 를 바꿈 — 상세 §23.
+>
 > **구현 회차 1(2026-11-15)**: `generate` 를 지었다 — `tools/sftgen/`·엔진 gc-9·types.toml·config `config/sftgen.yaml`·레시피 `sftgen_first_look`. 재감사 GE128~GE143 의 처리와 구현이 정한 것은 **§21**(이 판의 다른 절과 다르면 §21 이 앞섬). `sheet` 는 판 1.2 로 미룸(GE128).
 >
 > **상태(2026-11-15)**: 계약 **판 1.1 문안** — 판 1(커밋 `8619a5a`)에 감사 [`docs/reviews/2026-11-15_sftgen-contract-audit.md`](../reviews/2026-11-15_sftgen-contract-audit.md)(GE98~GE127)와 사람 결정 **D2-0486**·**D2-0487** 을 반영했다. 판 1 에서 바뀐 곳은 문장 끝에 〔GE번호〕로 적고, 처리표는 §19, 미룬 권고는 §19.2. 코드·`tools/sftgen/`·`tool.toml`·types.toml·config·레시피는 **아직 없음** — 이 문서의 표·초안을 구현 회차가 옮긴다(§17). config·타입·레시피는 **제안**(§12·§3.2·§14·§15)이다.
@@ -465,13 +467,13 @@ record: record.yaml
 
 | # | 검사 | 자리 | 빠지는 이름 | postcheck(독립 재계산) |
 |---|---|---|---|---|
-| B1 | 보존 목록 v0.1(`id-registry-v01`) — 엔진이 넘기는 **보존 문서 id 집합**(registry 단위 줄의 `doc_id` 전부 ㉡ `gencli.py:617`)에 든 문서의 조각 전부를 뺌. 조 단위 보존(`kind = item`)이 하나라도 있는 문서도 **문서째** 빠진다(보수 쪽 — `qagen` 과 같음) 〔GE111〕 | units | `skipped(held_out)` | `split.no_registered_units` · `gen.no_held_out` |
+| B1 | 보존 목록 v0.1(`id-registry-v01`) — 엔진이 넘기는 **보존 목록 줄**(엔진 gc-10 `HeldUnits` — `GenTool.held_units = True`)로 **조항 단위** 대조(사람 결정 D2-0494 — §23): 문서째 보존(`item_key` 가 null 인 단위 — kind `doc`·`record`, 정책 무관)은 그 문서 조각 전부, 조 단위 보존(`kind = item`)은 **그 조에 걸친 조각만** 뺌. 보존 조가 있는 문서에서 조 대응을 확신할 수 없는 조각도 뺌(보수 쪽). ~~조 단위 보존이 하나라도 있는 문서도 문서째 빠진다~~(판 1.1 〔GE111〕 — D2-0494 로 바뀜) | units | `skipped(held_out)` | `split.no_registered_units` · `gen.no_held_out` |
 | B2 | registry 판 확인 — 입력 registry 가 v0.1 이상(이전 판 v0 를 품음) | precheck | — | — |
 | B3 | 차단목록 v0.1 파생 층 — 질문·질문+핵심의 `norm-1` 해시 | question 검사 `sg.eval_match` | `c1` 탈락 | `split.no_blocklist_hit` |
 | B4 | 봉인 문항 근접 색인 `near-index-v01` — 아래 규칙 | question 검사 `sg.eval_near` | `c1` 탈락 | `sg.near_recheck`(전수) |
 | B5 | 원천 용도·권리 — 조각 원천의 권리가 학습(action `train`)을 허용, 생성 모델 약관 허용(`training_licenses`) | precheck | — | — |
 
-- **B1 의 실제 효과** ㉠: 경찰청 소관 법령 429 문서 가운데 **78 문서**(조 단위 보존 390 조)가 보존 목록에 걸려 문서째 빠진다(보존 목록 승인 판 v2 `a2c512702d56` · `law-chunks` 승인 판 대조). 문서째 빼면 351 문서가 남는다. 조 단위로만 빼면 429 문서 모두에서 보존 안 된 조를 쓸 수 있지만, 엔진이 문서 id 만 넘기므로 판 1.1 은 문서째 뺀다. 조 단위로 좁히는 일은 판 1.2 이후 목록(§19.2 — 엔진이 registry 줄을 넘기는 변경이 필요).
+- **B1 의 실제 효과** ㉠: 경찰청 소관 법령 429 문서 가운데 **78 문서**(조 단위 보존 390 조)가 보존 목록에 걸려 문서째 빠진다(보존 목록 승인 판 v2 `a2c512702d56` · `law-chunks` 승인 판 대조). 문서째 빼면 351 문서가 남는다. 조 단위로만 빼면 429 문서 모두에서 보존 안 된 조를 쓸 수 있다 — **D2-0494 로 조 단위로 좁혔다**(엔진 gc-10, §23). 첫 보기 입력에서의 효과는 §23.
 - **B4 판정 규칙** 〔GE106〕: 근접 색인에는 **글이 없고** 문항마다 `len_norm`·`exact_key`·MinHash 밴드 열쇠만 있다 ㉡(타입 `overlap_index` — `index.fields` 가 글 칸을 거부). 그래서 정확한 글자 5-그램 Jaccard 를 잴 수 없다. 이 도구는 질문을 색인과 **같은 규칙 판**(색인 `index.json` 의 `rules` — `norm-1` · 글자 5-그램 · 밴드 16 × 행 4 ㉠ 승인 판 v2 `7c231ef9215f`)으로 해시해 다음이면 근접으로 친다: ① 정규화 질문 길이 ≤ `holdout.near_dup.exact_max_chars` → `exact_key` 같음만 ② 그 위 → `exact_key` 같음 **또는 밴드 열쇠 하나 이상 같음**(정확 Jaccard 대신 후보 충돌을 근접으로 보는 보수 쪽 — 헛걸림은 measure `sftgen.near_band_hits` 로 잼) ③ 어절 수 < `short_min_words` 인 질문은 근접 대조를 하지 않고 셈(색인 규칙과 같음). precheck `inputs.near_rules_known` 이 색인의 규칙 판(`norm`·`shingle`·`bands`·`rows`)이 이 도구가 구현한 판과 같은지 보고 다르면 `input_invalid`.
 - **B4 의 해시 사본과 시험**: `norm-1` 은 엔진 사본의 인용 정규화(`pmodel_gen/quotes.py` — `norm-1`)를 쓴다. MinHash 한 번 훑기(`oph-rot-1`)는 정본이 `prep` 의 `tools/prep/src/pmodel_prep/dedup.py` 이고 근접 색인도 같은 규칙으로 지어졌다 ㉡(`docs/tools/pbench.md` 규칙 판 `ovl-1` 절). 도구 독립 규칙에 따라 이 도구 안에 다시 짓고(출처 경로·판 이름을 모듈 머리에 적음), 시험 ① 고정 글 몇 개의 밴드 열쇠가 `prep` 함수 결과와 같음(시험에서만 `prep` 을 import — 제품 코드는 import 하지 않음) ② 색인 승인 판의 문항 하나를 고른 대역 픽스처에서 같은 글 → 근접 판정, 한 낱말 바꾼 긴 글 → 밴드 충돌로 근접, 무관한 글 → 근접 아님 ③ 음성 대조로 밴드 매개변수를 바꾼 대역이 precheck 에서 거부됨.
 - **게이트 없음** 〔GE110〕: 판 1 은 게이트 `sftgen.held_out_overlap_total = 0`(blocking)을 두었으나, blocking 게이트가 있는 단계는 통과 때 **자동 승격**된다 ㉡(`recipes/police/gates.toml` 머리 · 설계 architecture §「pmodel run」). 첫 보기·파일럿 산출은 사람이 읽고 승인해야 하므로 게이트를 두지 않고, 겹침 0 은 **postcheck**(`gen.no_held_out` — 실패면 run 실패)가 지킨다. 겹침 수는 measure `sftgen.held_out_overlap_total` 로 남는다. 승인은 `pmodel decide`.
@@ -527,7 +529,7 @@ record: record.yaml
 - **단위 장부 두 층** 〔GE105〕: `units/` 에 **조각 줄**(`kind = unit`, 입력 조각마다 하나 — 생성 전 제외 이유는 여기, 상태는 자리들에서 정해짐)과 **자리 줄**(`kind = slot`, id = `<조각 id>@<꼴>@<핵심 시작>-<핵심 끝>`, 상태 기계·시도·판정·`step` 은 자리 줄)이 함께 있다 — `qagen` 의 두 층과 같은 꼴 ㉡(`docs/tools/qagen.md` 「장부 두 층」). 소비자 요구 `units.covers_input`(입력 조각마다 `kind = unit` 줄 정확히 하나)은 조각 줄이 지킨다. measure `sftgen.ledger`(자리)·`sftgen.chunk_ledger`(조각) 둘 다 보존식. 표본 실행(`limit`)의 장부 범위는 `qagen` 표본 실행과 같은 규칙(엔진 표본 표지 `units_in`·`units_taken`).
 
 ### 13.3 measures
-`sftgen.ledger`(자리 — `in = out + Σ dropped`, 생성 공통 §G3) · `sftgen.chunk_ledger`(조각) · `sftgen.excluded_addenda{enabled, chunks, by_stratum, present_in_input}`(D2-0493 ② — 거른 부칙 조각 수, 끈 경우에도 입력의 부칙 수를 셈) · `sftgen.by_form{<꼴>: {planned, generated, c1, c2, gen_failed}}` · `sftgen.by_stratum{…}` · `sftgen.by_asker{…}` · `sftgen.explanatory_share` · `sftgen.share_tags{<이름>: n}` · `sftgen.question_diversity{unique_ratio, top_template_share}`(v1 R-S2 — 틀 = 질문에서 명사구를 지운 뼈대) · `sftgen.answer_chars{p50, p90, max}` · `sftgen.evidence_per_answer` · `sftgen.c1_reasons{<검사 id>: n}` · `sftgen.c2_reasons{<이유 코드>: n}` · `sftgen.dedup_dropped` · `sftgen.judge_probe{<망침 갈래>: {n, caught}}` · `sftgen.held_out_overlap_total` · `sftgen.near_band_hits{exact, band}` · `sftgen.rule_threshold_share`(사례 적용 자리 가운데 규칙 문장에 「수치 + 경계어」 짝이 있는 몫 — GE118 ② 결정 재료) · `sftgen.rule_fires{<검사 id>: {fired, failed}}`(규칙 정리 재료 — D2-0468 ⑤) · 엔진 공통(호출·토큰·채택 1건당 토큰·표본 `sample`). (`sheet`: `sftgen.sheet{frame, rows, by_stratum, by_form}`.)
+`sftgen.ledger`(자리 — `in = out + Σ dropped`, 생성 공통 §G3) · `sftgen.chunk_ledger`(조각) · `sftgen.excluded_addenda{enabled, chunks, by_stratum, present_in_input}`(D2-0493 ② — 거른 부칙 조각 수, 끈 경우에도 입력의 부칙 수를 셈. 입력 조각 전부의 계획에서 셈 — §23) · `sftgen.held_out_chunks{doc, item, unsure, kept_in_item_docs, by_stratum}`(§11 B1 — D2-0494, §23) · `sftgen.by_form{<꼴>: {planned, generated, c1, c2, gen_failed}}` · `sftgen.by_stratum{…}` · `sftgen.by_asker{…}` · `sftgen.explanatory_share` · `sftgen.share_tags{<이름>: n}` · `sftgen.question_diversity{unique_ratio, top_template_share}`(v1 R-S2 — 틀 = 질문에서 명사구를 지운 뼈대) · `sftgen.answer_chars{p50, p90, max}` · `sftgen.evidence_per_answer` · `sftgen.c1_reasons{<검사 id>: n}` · `sftgen.c2_reasons{<이유 코드>: n}` · `sftgen.dedup_dropped` · `sftgen.judge_probe{<망침 갈래>: {n, caught}}` · `sftgen.held_out_overlap_total` · `sftgen.near_band_hits{exact, band}` · `sftgen.rule_threshold_share`(사례 적용 자리 가운데 규칙 문장에 「수치 + 경계어」 짝이 있는 몫 — GE118 ② 결정 재료) · `sftgen.rule_fires{<검사 id>: {fired, failed}}`(규칙 정리 재료 — D2-0468 ⑤) · 엔진 공통(호출·토큰·채택 1건당 토큰·표본 `sample`). (`sheet`: `sftgen.sheet{frame, rows, by_stratum, by_form}`.)
 - measure 이름을 판 1 의 `sftgen.forms`·`sftgen.strata`·`sftgen.asker` 에서 `by_*` 로 바꾼 까닭: config 키 `sftgen.forms` 와 같은 이름이 되어 문서·status 에서 헷갈림 〔GE122〕.
 
 ### 13.4 오류(회복 재료 — 무엇이 / 왜 / 어떻게)
@@ -808,7 +810,7 @@ network = false            # engine = fake
 | L2 | **GE118 ⑤ 「그럴듯한 틀린 이유」 망침**(모델이 짓는 의미 망침 — 판정 감도 표본) | 망침 플러그인은 결정적 코드(네트워크 없음 — 엔진 §E4.4)라 모델이 짓는 망침은 새 엔진 칸·새 비용이다. 그 결함은 새 표본 두 감사자 감사가 직접 잰다 | 감사에서 판정이 놓친 결함의 다수가 「이유·인과가 틀림」일 때 |
 | L3 | GE118 ③ 설명형 인과 뒤집기 망침(코드) | 「때문에·위하여」 절 맞바꿈 같은 코드 망침은 문장 파괴가 많아 헛 망침이 섞일 위험 — 첫 보기 표본으로 문형을 본 뒤 | 첫 보기·소량에서 설명형 결함이 보일 때 |
 | L4 | GE118 ⑥ 낡은 원천 시점(현행이 아닌 규정) 거름 | 지금 경찰청 소관 행정규칙 조각 721 개 전부 `현행여부 = Y` ㉠ — 지금 효과 0. 법령 조각에는 현행 필드가 없음 ㉠(파일럿 법령 64 조각) — 법령 원천이 현행본인지는 ingest 계약 확인 | 조각 새 판에 현행이 아닌 문서가 들어올 때(precheck 로 막는 갈래) |
-| L5 | B1 을 조 단위로 좁힘(문서째 빼는 78 문서 가운데 보존 안 된 조를 살림) | 엔진이 보존 문서 id 집합만 넘김(`gencli.py:617`) — registry 줄을 넘기는 엔진 변경이 필요 | 경찰 소관 법령 문항이 모자랄 때 |
+| ~~L5~~ | ~~B1 을 조 단위로 좁힘(문서째 빼는 78 문서 가운데 보존 안 된 조를 살림)~~ | **했음 — D2-0494, 엔진 gc-10(§23)** | — |
 | L6 | 이웃 조각 두 곳 비교 | §5.1 — 근거 구간 기준 글이 둘이 됨(타입·재대조 변경 필요) | 같은 조각 안 두 곳 비교 자리가 모자랄 때 |
 | L7 | 판정 칸 자리에 `steps.*` 자동 주입(공백 ⓑ 의 나머지) · 점검표 항목 `forms:` 칸(ⓔ) · 묶음 `forms` 단계별 스키마(ⓐ) | 이 도구는 맥락 플러그인·문구로 처리됨 | 두 번째 여러 단계 생성기가 생길 때 |
 
@@ -826,7 +828,7 @@ network = false            # engine = fake
 8. 재배정 없음 · 질문자 축 · 두 곳 비교는 같은 조각 안(§5.1).
 9. 중복 제거는 run 끝 훅(after_run)(§6).
 10. `limit` = 계획 자리 N(층·꼴로 고르게) · `harness`·`agent_max_model_calls`·`purpose` 좁히기(§10).
-11. 보존 대조는 엔진 문서 id 집합 그대로(문서째, 보수 쪽)(§11 B1).
+11. ~~보존 대조는 엔진 문서 id 집합 그대로(문서째, 보수 쪽)~~ → 조항 단위(D2-0494 — §23)(§11 B1).
 12. 첫 보기·파일럿에 게이트를 두지 않고 겹침 0 은 postcheck 로(§11).
 13. 경찰 몫 이름 = 층마다 하나(`sftgen_law`·`sftgen_admrule`·`sftgen_manual`·`sftgen_textbook`), 논문은 빈 목록(D2-0487 ⑦ 의 이름 정하기)(§5.3).
 14. `sheet` 명령과 틀 넷 · 소비 역할 이름 `records`·`ledger`(§3.1).
@@ -896,3 +898,26 @@ network = false            # engine = fake
 ~~미해결~~ → **D2-0493 ② 로 제외**: 법령 `addenda` 조각(개정령 부칙 — 시행·적용 시기)이 20 자리 중 3 자리를 차지했고 모두 문서 기록 성격이라 판정에서 `low_value` 가 맞았음 → 조각 고르기(`sg.units`, 층·꼴 배정 전)에서 거름. 표지 = 조각 레코드 `metadata.doc_kind` ∈ {`law_addenda`(법령), `admrul_addenda`(행정규칙)} — ingest 어댑터가 문서 종류로 붙이고 chunk 가 그대로 옮긴 결정적 표지(`tools/chunk/src/pmodel_chunk/core.py` CARRY ㉡), 본문 글자 추측 아님. 파라미터 `exclude_addenda`(config `sftgen.exclude_addenda`, 기본 참), 거른 조각은 `skipped(addenda)`(순서: 보존·층·소관 거름 다음, 짧은 글·표 위주보다 앞), 수는 `sftgen.excluded_addenda`. 묶음 판은 그대로(`1.1` — 요청 쪽 파일 불변). 별표(`law_annex`·`admrul_annex`)는 이 결정 범위 밖이라 거르지 않음.
 
 **오프라인 재생**(원격 0 — 승인 입력 파일럿 조각 v3 · 같은 보존 등록부·같은 파라미터, 끈 쪽은 실제 첫 보기 20 자리와 일치 ㉠): 계획 자리 395 → 384(부칙 25 자리 제거, 부칙 조각 33 개가 `addenda` 로 계산), 20 자리 표본은 3 자리가 부칙이었고 모두 빠짐 — 16 자리 그대로, 4 자리 교체(부칙 3 + 순위 밀림 1 → 행정규칙 2·법령 별표 1·매뉴얼 1). 층별 법령 3 → 1(법령 본칙은 보존 거름 뒤 계획 자리 0 — 남은 법령 자리는 별표 3), 행정규칙 5 → 6, 매뉴얼 5 → 6, 교재·논문 그대로.
+
+## 23. 보존 대조를 조항 단위로 — D2-0494(2026-11-15, 엔진 gc-10)
+
+사람 결정 D2-0494: §11 B1 을 문서 단위에서 조항 단위로 좁힌다(계약 표 L5).
+
+- **엔진(gc-10)**: `gencli.HeldUnits`(보존 목록 줄 — `whole_docs` = `item_key` 가 null 인 단위의 문서, `items` = 문서 → 조 열쇠)와 `GenTool.held_units`(기본 거짓). 참인 도구만 `prepare` 셋째 인자로 `HeldUnits` 를 받고 `RunCtx.held_units` 에도 실린다. 거짓이면 옛 문서 id 집합 그대로라 **qagen·rephrase 는 동작·요청 바이트가 같다** — 두 도구 사본은 gc-8 그대로 두었다(`devtools vendor status` 「뒤처짐 — 실패 아님」, `vendor check` 문제 0). sftgen 사본만 gc-10 으로 동기화. `rejudge` 도 같은 함수(`held_of`)로 읽는다.
+- **조각 ↔ 조 대응**(`pmodel_sftgen/heldmap.py` — 결정적 메타데이터만): 조각 글의 `## ` 머리 줄(보존 목록 생산자 pbench `articles.parse` 와 같은 줄 규칙 — `## ` 줄이 조를 열거나 닫음)에서 조 열쇠(「제N조」·「제N조의M」, 공백 지움)를 읽고, 첫 `## ` 줄 앞에 글이 있고 조각이 문서 처음(`metadata.chunk.start = 0`)이 아니면 **앞에서 이어지는 조**를 입력에서 바로 앞에 붙은 조각(같은 문서, 앞 조각 `end` = 이 조각 `start`)의 마지막 `## ` 줄로 정한다. 조가 아닌 `## ` 줄(별표 따위) 뒤는 어느 조에도 속하지 않는다. 앞 조각이 입력에 없거나 위치 메타가 없으면 **대응 불확실**.
+- **판정**: 문서째 보존 문서 → `doc` · 걸친 조 ∩ 보존 조 ≠ ∅ → `item` · 보존 조가 있는 문서인데 대응 불확실 → `unsure`. 셋 다 장부 이유는 `skipped(held_out)`(닫힌 목록 그대로), 판정별 수는 새 measure `sftgen.held_out_chunks{doc, item, unsure, kept_in_item_docs, by_stratum}`.
+- **postcheck `gen.no_held_out`**: 채택 레코드의 조각을 같은 규칙으로 다시 판정해 `doc`·`item`·`unsure` 이면 실패(조 단위 겹침 0). `split.no_registered_units` 의 문서째 집합은 `item_key` 가 null 인 단위만(전에는 모든 단위의 문서 — 조 단위 보존 문서에서 나온 정당한 레코드를 잘못 잡았을 것). `sftgen.held_out_overlap.doc` 도 같은 판정으로 셈.
+- **`sftgen.excluded_addenda` 가 첫 보기에서 0 이던 원인**: 표본 실행(`limit`)이면 조각 장부에는 고른 자리가 있는 조각만 줄이 생기고(`taken_chunk_ids`), measure 가 그 장부 줄(`chunks`)과 `taken_chunk_ids`(`present_in_input`)로 셌다 — 고른 조각은 부칙이 아니므로 언제나 0. 입력 조각 전부의 계획(`plan.plans`)에서 세도록 고쳤다(전체 실행은 값이 같음).
+- **첫 보기 입력 오프라인 재생**(원격 0 — 승인 입력 파일럿 조각 v3 `8848a1dc9666` · 보존 목록 v2 `a2c512702d56` · 첫 보기 run `44ca361a9f76` 의 파라미터, `_plan` 만) ㉠:
+
+| | 문서째(옛) | 조항 단위(새) |
+|---|---|---|
+| 법령 층 후보 조각(건너뜀 없음) | 3 | 17 |
+| 법령 층 계획 자리 | 3 | 41 |
+| 법령 층 보존으로 뺀 조각 | 32(문서째) | 18(조에 걸침 16 · 불확실 2) |
+| 20 자리 표본 층별(행정규칙·논문·법령·매뉴얼·교재) | 6·2·1·6·5 | 5·2·5·4·4 |
+| 부칙으로 뺀 조각(법령·행정규칙) | 18·15 | 18·15 |
+
+  보존 조가 있는 문서(첫 보기 입력에서는 법령 층 조각 32 개 전부의 문서가 문서마다 보존 조 5 개)에서 14 조각이 남았다. 새 계획 자리 가운데 보존 판정이 걸린 자리 0. 다른 층의 작은 변화(행정규칙 후보 41 → 42 등)는 실행 전체의 설명형 몫 상한이 계획 자리 수에 따라 달라져서다. 표본에서 빠진 자리 6(행정규칙 1·매뉴얼 3·교재 2), 새로 든 자리 6(법령 4·매뉴얼 1·교재 1).
+- **시험**: `tools/sftgen/tests/test_held_items.py`(보존 조에 걸친 조각만 빠짐 + 음성 대조, 문서째는 전부, 불확실은 빠짐·보존 조 없는 문서면 남음, 별표 머리가 조를 닫음, 종단 generate, postcheck 음성 대조, 표본 실행 부칙 셈) · `packages/pmodel-gen/tests/test_held_units_gc10.py`.
+- 플러그인 `sg.units` 판은 1 그대로(부칙 거름 때와 같음 — 닫힘 지문이 바뀜을 흡수). 묶음 판 그대로(요청 쪽 파일 불변).

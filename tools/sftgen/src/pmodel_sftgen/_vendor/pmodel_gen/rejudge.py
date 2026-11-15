@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/rejudge.py
-# sha256: 70cb3b39d74baa7d1ef8b62235e178602bd1519dcc1984136ca7c1fc37331874
+# sha256: 0405cecb0198b87b2864bf37649e5679a1a1a8da8da774a09ab9bc213d573617
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """판정만 다시 하는 명령 `rejudge`(엔진 설계 §E9.10 (나)) — 기준 장부를 재생해 판정 입력을 뽑고(판정 탭), 그 글과 개발 묶음 글을 **고정한 채 판정 칸만** 갈래 하나로 다시 판정한다.
@@ -187,10 +187,14 @@ def replay_base(
     for k in ("audits", "base", "judge_reuse", "judge_arms", "judge_arm"):
         raw.pop(k, None)
     bp = tool.params_cls.model_validate(raw)
-    held = {u["doc_id"] for u in F.iter_shards(reg.dir / "units")}
+    from .gencli import held_of  # noqa: PLC0415 — gencli 가 이 모듈을 늦게 import(순환 피함)
+
+    held, held_units = held_of(tool, reg)
     keys = {d["key"] for d in F.iter_shards(blk.dir / "derived")}
     extras = tool.extra_inputs(bp, out)
-    prepared = tool.prepare(bp, chunks, held, keys, extras)
+    prepared = tool.prepare(
+        bp, chunks, held_units if held_units is not None else held, keys, extras
+    )
     rs = replay_setup(base.dir, want_judge=True, replayed_from=base.content_id)
     calls = GK.read_calls(base.dir)
     ledger = CallLedger(

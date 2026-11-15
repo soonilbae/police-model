@@ -23,6 +23,7 @@ from . import _frame as F
 from . import checks as CK
 from . import fakesg as FS
 from . import gencore as G
+from . import heldmap as HM
 from . import nearhash as NH
 from . import packdata as PK
 from . import sgchk as SC
@@ -113,7 +114,7 @@ def _extra_inputs(p: SftgenParams, out: Any) -> list[tuple[str, F.Input]]:
     ]
 
 
-def _plan(p: SftgenParams, chunks: list[T.Chunk], held: set[str]) -> T.Plan:
+def _plan(p: SftgenParams, chunks: list[T.Chunk], held: Any) -> T.Plan:
     """자리 계획 — 묶음이 고른 `units`·`span` 플러그인을 이름으로 불러 씀."""
     from .plugins import REGISTRY  # noqa: PLC0415 — 등록은 plugins 모듈을 import 할 때 일어남
 
@@ -133,7 +134,7 @@ def read_near(near: F.Input | None) -> NH.NearIndex | None:
 def _prepare(
     p: SftgenParams,
     chunks: F.Input,
-    held: set[str],
+    held: Any,  # 엔진 gc-10 `HeldUnits`(GENTOOL.held_units = True — 문서째·조항 단위 보존, D2-0494)
     keys: set[str],
     extras: list[tuple[str, F.Input]],
 ) -> GC.Prepared:
@@ -145,7 +146,7 @@ def _prepare(
     def make_env(ledger: G.CallLedger, max_len: int) -> U.RunEnv:
         return U.RunEnv(p, ledger, keys, read_near(near_in), T.law_names_table(rows), max_len)
 
-    state = SimpleNamespace(plan=plan, n_rows=len(rows))
+    state = SimpleNamespace(plan=plan, n_rows=len(rows), all_chunks=all_chunks)
     return GC.Prepared(plan.units, [], len(plan.taken_chunk_ids), len(rows), make_env, state)
 
 
@@ -250,18 +251,39 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "dropped": dict(sorted(cdrop.items())),
     }
     m[f"{pre}.status"] = {**cstat, "skipped": dict(sorted(cskip.items()))}
-    # 부칙 조각 제외(D2-0493 ②) — 거른 수(장부의 skipped addenda 와 같은 수)와, 입력에 있던 부칙 조각 수(끈 경우에도 셈 — 「없음」≠ 0)
+    # 부칙 조각 제외(D2-0493 ②) — 거른 수와 입력에 있던 부칙 조각 수(끈 경우에도 셈 — 「없음」≠ 0).
+    # 입력 조각 전부의 계획에서 센다 — 표본 실행(limit)이면 조각 장부에는 고른 자리가 있는 조각만 있어 건너뛴 조각이 장부 밖이다
+    # (첫 보기 run 이 chunks 0·present_in_input 0 으로 잘못 센 원인 — 장부 줄·taken_chunk_ids 로 셈).
     ad_by: Counter[str] = Counter()
-    for ln in chunk_lines:
-        if ln["status"] == "skipped" and ln["reasons"][0] == "addenda":
-            ad_by[str(plan.plans[ln["id"]].chunk.stratum)] += 1
+    for pl in plan.plans.values():
+        if pl.skip == "addenda":
+            ad_by[str(pl.chunk.stratum)] += 1
     m[f"{pre}.excluded_addenda"] = {
         "enabled": c.p.exclude_addenda,
         "chunks": sum(ad_by.values()),
         "by_stratum": dict(sorted(ad_by.items())),
-        "present_in_input": sum(
-            1 for cid in plan.taken_chunk_ids if T.is_addenda(plan.plans[cid].chunk.row)
-        ),
+        "present_in_input": sum(1 for pl in plan.plans.values() if T.is_addenda(pl.chunk.row)),
+    }
+    # 보존 대조(§11 B1 — D2-0494): 입력 조각 전부의 계획에서, 판정별(문서째·보존 조항에 걸침·대응 불확실) 조각 수와
+    # 보존 조항이 있는 문서에서 남은 조각 수
+    hb: dict[str, Counter[str]] = {k: Counter() for k in HM.HELD_KINDS}
+    item_docs = set(c.held_units.items) if c.held_units is not None else set()
+    kept_item_docs: Counter[str] = Counter()
+    for pl in plan.plans.values():
+        if pl.skip == "held_out" and pl.held in hb:
+            hb[pl.held][str(pl.chunk.stratum)] += 1
+        elif pl.chunk.doc_id in item_docs:
+            kept_item_docs[str(pl.chunk.stratum)] += 1
+    m[f"{pre}.held_out_chunks"] = {
+        **{k: sum(v.values()) for k, v in hb.items()},
+        "kept_in_item_docs": sum(kept_item_docs.values()),
+        "by_stratum": {
+            st: {
+                **{k: hb[k][st] for k in HM.HELD_KINDS},
+                "kept_in_item_docs": kept_item_docs[st],
+            }
+            for st in sorted(set().union(*hb.values(), kept_item_docs))
+        },
     }
 
     def by(key: Any) -> dict[str, Any]:
@@ -372,7 +394,11 @@ def _template(q: str) -> str:
 
 
 def _held_overlap(c: GC.RunCtx) -> tuple[int, int]:
-    over_docs = sum(1 for r in c.records if r["meta"]["source_doc_id"] in c.held)
+    """(보존 단위 겹침 — 문서째 보존 문서·보존 조항에 걸친(또는 대응 불확실) 조각에서 나온 채택 수, 차단목록 겹침)."""
+    hv = HM.held_view(
+        c.held_units if c.held_units is not None else c.held, c.prepared.state.all_chunks
+    )
+    over_docs = sum(1 for r in c.records if hv.verdict(c.unit_by_id[SC.slot_id_of(r)].chunk)[0])
     over_eval = sum(
         1
         for r in c.records
@@ -437,6 +463,7 @@ GENTOOL = GC.GenTool(
     retry_label=lambda p: "c1_once+c2_once" if p.c2_retry else "c1_once",
     engine_factory=lambda: CK.ENGINE_FACTORY,
     judge_cells=("judge", "probe"),
+    held_units=True,
 )
 
 
