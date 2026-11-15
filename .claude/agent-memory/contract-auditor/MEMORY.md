@@ -22,4 +22,5 @@
 - [D2-0420 반영 감사](project_d2_0420_audit.md) — 2026-11-10 DZ1~DZ14(DZ1 분석 계획 마감 문장 셋 불일치·DZ2 시점 위치·DZ3 gate_once 열기 코드 불가), 다음 DZ15
 - [D2-0428 계약 회차 감사](project_d2_0428_audit.md) — 2026-11-11 FA1~FA13(FA1 봉인 1회=run_key 하나라 최종 평가 모델 둘 이상 불가·FA3 장비 값이 cpt 정체에 듦), 다음 FA14
 - [D2-0432 계약 회차 감사](project_d2_0432_audit.md) — 2026-11-11 BQ1~BQ14(BQ1 gate 배정 재현 불가·BQ2 겹침 정의 불일치 main/easy 실측 5), 다음 BQ15
-- [생성 엔진 설계 감사](project_generation_engine_audit.md) — 판 1~4.1 GE1~83 · 판정 비교 회차 1 GE84~97 · sftgen 판 1 GE98~127(GE98 probe·rejudge 에 앞 단계 글 없음·GE99 types 금지 어휘), 다음 GE128
+- [생성 엔진 설계 감사](project_generation_engine_audit.md) — 판 1~4.1 GE1~83 · 판정 비교 GE84~97 · sftgen 판 1 GE98~127 · 판 1.1 GE128~143(GE128 sheet 명령 엔진 자리 없음), 다음 GE144(trainset 은 별도 파일)
+- [trainset 계약 감사](project_trainset_audit.md) — 2026-11-15 판 1 문안 GE144~GE171(GE145 verifiers 역할 겹침·GE146 probes 사본 밖·GE150 판례 doc exclude_item), 다음 GE172

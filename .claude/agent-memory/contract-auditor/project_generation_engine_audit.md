@@ -1,6 +1,6 @@
 ---
 name: project-generation-engine-audit
-description: 생성 엔진·생성 도구 계약 감사 — GE1~GE97(엔진 판 1~4.2) · sftgen 판 1(8619a5a) GE98~GE127(GE98 probe·rejudge 앞 단계 글 복원 없음), 다음 GE128
+description: 생성 엔진·생성 도구 계약 감사 — GE1~GE97(엔진 판 1~4.2) · sftgen 판 1 GE98~127 · 판 1.1 GE128~143(GE128 sheet 명령 엔진 자리 없음), 다음 GE144
 metadata:
   type: project
 ---
@@ -41,3 +41,10 @@ metadata:
 - 고쳐야 함: GE100 판정 단일 호출 vs D2-0486 ②(문답 한 번 호출 10.8% vs 5.1%) · GE101 ⓓ 거짓 — GenTool.after_run(gencli.py:152·732, qagen dedup_pass) 있음, §16 ③ 추천 이유 틀린 전제, sg.dedup 은 C1 불가→after_run · GE102 D2-0487 반영 자리 · GE103 멈출 기준 키 중복(synth.generation.quality_target.defect_max_pct 에 sftgen 넣을 것) · GE104 점검표 꼴별 항목 거름 엔진에 없음(ⓔ) · GE105 단위 장부 두 층·units.covers_input · GE106 near-index 는 밴드만→정확 Jaccard 불가, MinHash 사본 자리 · GE107 police_ministries 파라미터 없음·행정규칙 필드(소관부처명 vs 담당부서기관명) · GE108 법령 이름은 metadata.src · GE109 GenParamsBase 상속 칸 · GE110 blocking 게이트=자동 승격 · GE111 ㉠ 조각 수 낡은 판 다섯 · GE112 v1 sft_response 235,305 는 manifest(파일 244,066) · GE113 opt/confirm 미사용 · GE114 감사 시트 명령 없음 · GE115 이웃 조각 비교 · GE116 D2-0129 ② 대체 표시 · GE117 허용 원천 정본 둘.
 - 권고 GE118~GE127(틀린 지식 빈틈 6, 보정 망침 SFT 줄, smoke 합 570/600, 타입 검사 앞머리 sg., 이름 겹침, min_chars 재사용, @approved, 장부·open.md Q2-121 ⑥, situation_fits 둘로, 문서 안 값 복제).
 ㉠ 계약 시험 124 통과(기준선), v1 synthetic_instruction 수치 대부분 재현(질문 고유 81,324/137,046 은 instruction 칸 포함 시), 맥락 지시어 38.4% 재현 안 됨. 다음 GE128.
+
+## sftgen 계약 판 1.1(25ec021) 재감사 (2026-11-15) — GE128~GE143
+판정: GE99 해결(㉠ 금지 어휘 0·types.toml 합쳐도 0) · GE98 엔진 쪽 E1/E2/E4 맞음(기준 장부 경로는 snapshot_ctx 가 이미 steps 보존, E2 는 감사 행 전용 경로만) 단 GE129 남음 · GE106 부분(GE130·131) · GE107 필드 맞음(GE137) · GE109 대부분(GE135) · GE114 역할 이름 맞음.
+- 막음: GE128 `sheet` 명령이 엔진 명령 틀에 자리 없음 — gencli.main 고정 dict(:992~1006), precheck 모르는 명령은 compare 분기 `assert p.arms`(:913) → 엔진 변경 E5(도구 명령 훅) 필요.
+- 고쳐야 함: GE129 sg.context 가 probe 칸에도 {question}(_judge_call cell="probe", qagen 선례 probe 에 {}) · GE130 B4 규칙이 pbench final_gen(틀 뗀 변형·밴드≥3·길이 비≥0.5, gen.py:113~143)과 다름 ㉠ 조각 문장 2,785개 밴드≥1 26 vs ≥3+길이 2 · GE131 색인 해시 정본 = pbench near.py(5-그램 crc32)+mhash, prep 은 SHINGLE_N=20 이라 prep 대조 시험 불성립 · GE132 `params_invalid` → `param_invalid` · GE133 §15.1: each_model 산출 이름 `.qwen3-5-122b-a10b` 접미 · sheet_frames 키 §12.1 없음(없으면 레시피 로드 실패) · 첫 보기 limit → 표본 산출 → 시트 input_is_sample · 「승인 뒤 시트」 순서 모순 · GE134 audit_sheet `sheet.fields` 구현 0·sheet postcheck 목록 없음 · GE135 purpose 기본 sft·num_workers 누락·받지 않는 칸 장치·min_chars doc.
+- 권고 GE136(jis 에 steps 없음·망침 몸통에 원 응답 없음 시험) · GE137 소관 거름 chunk 는 통째 일치(효과 같음 ㉠ 429/1,166·509/721) · GE138 줄 번호·gc-8 병합됨 · GE139 smoke 570+30=600=상한 · GE140 첫 보기는 opt 에서만·first_look_units 이름 · GE141 봉인 입력 셋 같은 실행 precheck · GE142 status.md sftgen 0 · GE143 min_chars null → param_invalid.
+㉠ 계약 시험 124 통과, 조각 수·B1 78/390·파일럿 opt158/confirm148·v1 244,066 재현. 다음 GE144.

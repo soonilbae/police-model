@@ -442,7 +442,7 @@ budget_tokens = { type = "int", required = true }  # 예산 단위 = tokenizer_l
 [errors]    oom = { class = "resource", recovery = "batch 절반, 활성화 체크포인팅" }
             nan_loss = { class = "data", recovery = "직전 shard 격리 후 재개" }
 [[strategies]] when = "replay 비율 미정" ; then = "probe 로 2점 비교" ; decision = "D2-…"
-[smoke]     config = "configs/tiny.yaml" ; max_seconds = 60   # stub 엔진, 네트워크 차단. 합 ≤ 도구당 30초 × 도구 수(D2-0491, 옛: 13개 합 ≤ 10분). tiny = 배선 검증이지 품질 주장 아님
+[smoke]     config = "configs/tiny.yaml" ; max_seconds = 60   # stub 엔진, 네트워크 차단. 합 ≤ 도구당 30초 × 도구 수 + 180초(D2-0491, 옛: 13개 합 ≤ 10분). tiny = 배선 검증이지 품질 주장 아님
 [errors]    chat_template_missing = { class = "data", recovery = "…" }   # 실패 시 세 줄 메시지의 재료(Nemotron errors/recovery 수입, strategies/skill 은 수입 안 함)
 ```
 
