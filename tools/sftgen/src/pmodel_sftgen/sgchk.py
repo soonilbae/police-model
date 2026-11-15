@@ -20,10 +20,8 @@ from ._vendor.pmodel_gen import packflow as PF
 from ._vendor.pmodel_gen.quotes import find_norm, norm1, snap_quote, verify_quote
 from .sgtypes import RULE_VERSION, SlotUnit
 
-CHECK_RULE = "sg-check-1"
-ECHO_SIM = (
-    0.8  # 응답 ↔ 질문 글자 2-gram 닮음이 이 이상이면 되풀이(판 1 상수 — 발동·적중을 재서 조정)
-)
+CHECK_RULE = "sg-check-2"
+ECHO_SIM = 0.8  # 응답 글자 2-gram 가운데 질문에도 있는 몫이 이 이상이면 되풀이(판 2 — 분모를 짧은 쪽에서 응답으로 바꿈: 첫 보기 6건 오탐)
 ANSWER_MIN_CHARS = 10
 _CTX_REF = re.compile(
     r"위\s*(?:의\s*)?(?:글|자료|내용|조문|본문|문서|사례|원문)|이\s*(?:글|자료|문서|본문|조각|원문)(?:에|의|은|는|을|를|에서|에\s*따르면)|"
@@ -119,6 +117,8 @@ def check_question(cid: str, su: SlotUnit, q: str, *, env: Any, p: Any) -> PF.Ch
             return _one(cid, ok, "" if ok else f"법령 이름 「{law}」 이 질문에 없음")
         names = target_names(su)
         hit = [w for n in names for w in C.key_phrase(n, 3).split() if w and w in _nows(q)]
+        if not hit:  # 판 2 — 조각 앞머리 낱말만 후보로 삼으면 제대로 이름 붙인 질문(첫 보기 4자리 8건)도 걸림 → 원문에 나오는 낱말이 질문에 있으면 이름이 있는 것
+            hit = named_by_source(q, src)
         return _one(
             cid, bool(hit), "" if hit else f"대상 이름({', '.join(names[:3])})이 질문에 없음"
         )
@@ -147,6 +147,32 @@ def check_question(cid: str, su: SlotUnit, q: str, *, env: Any, p: Any) -> PF.Ch
         )
         return _one(cid, not r.near, {"how": r.how, "skipped": r.skipped})
     raise KeyError(cid)
+
+
+#: 질문 낱말 접두어가 이것으로 시작하면 「대상 이름」으로 안 셈(의문사·서술 군말·흔한 도메인 낱말) — 검사 정의(사람 값 아님)
+_NAME_STOP_PREFIX = (
+    "무엇", "어떻", "어떤", "어떠", "설명", "방법", "이유", "경우", "다음", "사항", "내용",
+    "대하", "관하", "관련", "따라", "따른", "따르", "위하", "있는", "있습", "하는", "합니",
+    "입니", "해야", "하여", "되는", "됩니", "말합", "뜻합", "어느", "각각", "구분", "기준",
+    "때문", "경찰관", "경찰청", "경찰서", "공무원", "대상자", "사람", "상황",
+)  # fmt: skip
+_Q_WORD = re.compile(r"[가-힣A-Za-z0-9]{3,}")
+
+
+def named_by_source(q: str, src: str) -> list[str]:
+    """질문 낱말(조사·어미를 떼며 3자까지 줄임) 가운데 원문에 그대로 나오는 것 — 「이 절차는 무엇입니까?」처럼 원문 낱말이 하나도 없는 질문만 이름 없음."""
+    flat = _nows(src)
+    out: list[str] = []
+    for m in _Q_WORD.finditer(q):
+        t = m.group(0)
+        for k in range(len(t), 2, -1):
+            stem = t[:k]
+            if stem.startswith(_NAME_STOP_PREFIX):
+                break
+            if stem in flat:
+                out.append(stem)
+                break
+    return out
 
 
 def target_names(su: SlotUnit) -> list[str]:
@@ -309,12 +335,16 @@ def check_answer(
 
 
 def _bigram_sim(a: str, b: str) -> float:
+    """응답(a) 글자 2-gram 가운데 질문(b)에도 있는 몫 — 응답이 질문에 거의 다 들어 있으면 되풀이.
+
+    판 1 은 분모가 두 쪽 중 짧은 쪽이라, 질문이 짧고 응답이 길면(법령 이름·용어를 응답이 다시 말하는 정의 질문 등) 질문이 응답에 다 들어 있다는 이유만으로 걸렸다(첫 보기 6건).
+    """
     x, y = _nows(a), _nows(b)
     ga = {x[i : i + 2] for i in range(len(x) - 1)}
     gb = {y[i : i + 2] for i in range(len(y) - 1)}
     if not ga or not gb:
         return 0.0
-    return len(ga & gb) / min(len(ga), len(gb))
+    return len(ga & gb) / len(ga)
 
 
 def core_present(su: SlotUnit, ans: str) -> tuple[bool | None, Any]:

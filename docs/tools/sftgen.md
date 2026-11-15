@@ -299,7 +299,7 @@ compose:                              # {form_dash} = 꼴 이름의 밑줄을 �
   gen.answer:   [sg-base, sg-a, "sg-src-{stratum}", "sg-form-{form_dash}"]
   judge:        [sj-base, "sj-src-{stratum}?", "sj-form-{form_dash}?"]
 prompts:
-  gen.question: {id: sgq-1, user: prompts/question.user.txt}
+  gen.question: {id: sgq-2, user: prompts/question.user.txt}
   gen.answer:   {id: sga-1, user: prompts/answer.user.txt}
   judge:        {id: sj-1, user: prompts/judge.user.txt}
 flow:
@@ -862,7 +862,7 @@ network = false            # engine = fake
 2. **허용 원천 판정**(§5.3·§11 과 §15.1 의 충돌 해소): §11 은 「`forms` 에서 null 이 아닌 층의 원천 밖이면 시작 전 거부」인데, §15.1 이 입력으로 고정한 `pilot-chunks@v3` 에는 판례 층(64 조각 — `forms.precedent = null`)이 들어 있어 글자 그대로면 첫 보기가 시작 전에 막힌다. 구현: **`strata` 에 없는 원천**(알려지지 않은 원천)만 `source_not_allowed`, **`forms` 가 null 인 층의 원천**은 조각 줄 `skipped(out_of_scope)`(§5.3 표의 판례 행 그대로). 계약 문안 정리는 계약 회차 안건.
 3. **장부 두 층의 표본 범위**: `limit` 이면 조각 줄은 고른 자리가 든 조각만(표본 표지 `units_taken` = 그 수), 자리 줄은 고른 자리만. postcheck 는 같은 입력에서 계획·표본 고르기를 다시 해 대조.
 4. **자리 고르기**: 조각마다 꼴별 핵심 후보 → 순위 sha256(`slot:<seed>:<자리 id>`)으로 꼴을 돌아가며(설명형은 맨 뒤) `max_items_per_chunk` 까지 → 실행 전체에서 설명형이 상한을 넘으면 순위가 뒤인 설명형부터 뺌. 표본은 층(이름순)을 돌고 층 안에서 꼴을 돌며, 표본도 설명형 몫 상한(`explanatory_max_share × limit` 자리)을 지킴. ㉠ 파일럿 조각 370 개(판 v3)에 돌리면 계획 자리 495(설명형 29.9%), 생성 전 제외 `out_of_scope` 64(판례)·`table_heavy` 40·`no_slot` 40, 첫 보기 20 자리는 opt 쪽 16 조각 — 행정규칙 5·법령 5·매뉴얼 4·교재 4·논문 2, 설명형 6.
-5. **핵심 찾기 규칙 판 `sg-core-1`**(검사 정의 — 사람 값 아님): 법령·행정규칙의 원문자(①②)는 조의 항이라 절차 단계로 보지 않음 · 규칙 문장의 줄 머리 목록 표지(「- ③」)는 뺌 · 두 곳 비교 구간 = 머리 줄 + 몸 · 원소 열쇠 어구 = 앞쪽 내용 낱말 둘(조사 뗌). 절차 순서 확인은 앞 열쇠가 나온 자리 뒤에서 다음 열쇠를 찾음. 그 밖 층의 사례 적용은 규정 열쇠(가장 가까운 머리)가 답이라 `sg.key_named` 의 대상 이름에서 빼고 규칙 문장의 앞 낱말을 씀(`sg.answer_not_in_question` 과 맞물림).
+5. **핵심 찾기 규칙 판 `sg-core-2`**(판 1 `sg-core-1` — 첫 보기 고침으로 올림, §22)(검사 정의 — 사람 값 아님): 법령·행정규칙의 원문자(①②)는 조의 항이라 절차 단계로 보지 않음 · 규칙 문장의 줄 머리 목록 표지(「- ③」)는 뺌 · 두 곳 비교 구간 = 머리 줄 + 몸 · 원소 열쇠 어구 = 앞쪽 내용 낱말 둘(조사 뗌). 절차 순서 확인은 앞 열쇠가 나온 자리 뒤에서 다음 열쇠를 찾음. 그 밖 층의 사례 적용은 규정 열쇠(가장 가까운 머리)가 답이라 `sg.key_named` 의 대상 이름에서 빼고 규칙 문장의 앞 낱말을 씀(`sg.answer_not_in_question` 과 맞물림).
 6. **`sg.checks_ran`**: 선언 검사마다, 그 단계까지 간(내장 항목에 안 걸린) **해당 자리**가 하나라도 있는데 실행(pass|fail) 0 이면 실패. 해당 = `sg.a_source_named` 는 법령·행정규칙 층만 · `sg.q_no_new_values` 는 사례 적용 밖 · `sg.core_present` 는 설명형 밖 · `sg.answer_not_in_question` 은 정의·요건·사례 적용.
 7. **`sg.explanatory_share` 는 실패하지 않는다** — 채택 몫 measure 와 레코드 재셈이 같은지만 보고, 상한 초과는 measure `over_max`(경고 — 최종 집행은 mix, D2-0487 ③).
 8. **`judge.paired`** — `paired_models` 에 이 run 의 생성 모델이 없으면 `param_invalid`(판정 모델 ≠ 생성 모델 — D2-0453 ②·D2-0478).
@@ -871,3 +871,24 @@ network = false            # engine = fake
 ### 21.3 v1 에서 가져온 것 · 버린 것(구현 확인)
 §1.3 표 그대로 — 가져온 것 T1(`core.kind`)·T2(근거 축자 대조 `sg.evidence_in_source`·`sftrec.evidence_rechecked`)·T3(핵심이 없으면 자리 없음)·T4(sha256 순위)·T5(꼴·질문자 축)·T6(생성 Qwen·판정 gpt-oss — `judge.paired`)·T7(`sg.core_present`)·T8(레코드 플러그인이 대화를 직접 지음)·T9(꼴 분포 measure)·T10(근거 없는 꼴 + `meta.context`)·T11(첫 보기 20)·T12(`sg.checks_ran`). 버린 것 X1~X16 은 구현에 없음(재배정 없음 X14 — 시험이 꼴 바꿈 0 을 봄).
 
+
+---
+
+## 22. 첫 보기(20 자리) 결과 고침 — 묶음 1.1(2026-11-15, 구현 회차 — 설계 범위 안의 결정, 장부 기록 대기)
+
+첫 보기 실행(`sftgen-first-look`, 채택 0/20)을 단위 장부의 원요청·원응답으로 읽고 원인을 확정해 고친 것. 원격 호출 없음 — 고친 C1 은 같은 20 자리의 기록으로 오프라인 재생해 센 것이고, 고친 **판정 프롬프트의 효과는 미측정**(원격).
+
+| 원인(확정 근거) | 고친 곳 |
+|---|---|
+| 판정 점검표 `general_knowledge` 를 「특정 규칙의 내용이라 일반 지식 아님」으로 읽어 판정 결과 11건 모두 거짓(판정 모델의 추론 글에서 확인) → `low_value` 9 · 이유 코드 짝이 없어 `unsupported`·`other` 로 새어 질문 쪽 이유가 응답 고쳐 쓰기로 샘 | `judge.yaml`(판 2) `general_knowledge`·`style` 문안, `sj-base`(판 2) — 경찰 내부 규정도 일반 지식, 거짓은 문서 기록·한 건 사실뿐, 항목→이유 코드 짝 표, 어체·이름은 1차 검사 통과면 다시 안 따짐 |
+| `style` 6: `출처를 이름으로 밝힘` 을 매뉴얼·교재 응답에도 문서 제목으로 읽음(응답이 원문을 「」 로 옮겨 걸린 것은 아님 — 첫 응답 5 · 고쳐 쓴 응답 1) | 같은 문안 + `sg-a`(판 2): 매뉴얼·교재·논문은 대상 이름으로 시작, 큰따옴표 대신 「」, 변환 잔재·표 줄은 옮기지 않음 |
+| `sg.not_question_echo` 6(3 자리×2): 닮음 분모가 짧은 쪽이라 **짧은 질문이 길고 새 내용이 든 응답 안에 다 들어 있다는 이유만으로** 걸림. 응답 기준 몫으로 바꿔 6 → 0 | `sgchk._bigram_sim`(`sg-check-2`) · 문턱 0.8 그대로 |
+| `sg.key_named` 8(4 자리×2): 후보가 조각 앞머리 낱말뿐이라 「직무만족」「지방인민위원회」 처럼 제대로 이름 붙인 질문도 걸림 → 원문에 나오는 낱말이 질문에 있으면 이름이 있는 것으로(의문사·군말·흔한 도메인 낱말 제외). 8 → 0 | `sgchk.named_by_source` |
+| `sg.core_present` 2(1 자리×2): `two_span_compare` 열쇠가 「(1) 형법…」 의 `(1)` 을 조 괄호 제목으로 오인해 열쇠가 머리 전체로 떨어짐 → 응답에 있을 수 없는 열쇠. 2 → 0 | `core.find_pairs`(`sg-core-2`) — 괄호 제목 꺼내기는 법령·행정규칙만 |
+| 질문이 규칙 문장을 통째로 되풀이(사례 적용 꼴이 상황 없이 규칙을 묻고, 규칙 문장이 질문에 다 있음) | `sg-q`·`sg-form-situation-to-rule`(판 2)·질문 프롬프트(`sgq-2`) — 「핵심 내용을 질문에 옮기지 않는다」 나쁜/좋은 예, 사례 적용 꼴은 상황 한두 문장 + 묻는 문장 허용(기존 문안의 「규정 이름 쓰지 않음」 ↔ `sg.key_named`(법령 이름 필수) 충돌도 「조 번호·내용을 쓰지 않음」으로 정리) |
+| `c1.truncated`+`c1.form_parse` 2(1 자리×2): 출력 상한이 아니라 구조 출력 `evidence` 배열 앞에서 공백(탭)만 끝없이 내는 퇴화(2,656 토큰을 다 씀) | 이 도구에서 못 고침(엔진·끝점 쪽). `sg-a` 의 evidence 지시(서술 문장, 표 줄 금지)로 완화 시도 — 효과 미측정 |
+| `sg.evidence_in_source` 4(2 자리×2): 한 자리는 원천 글이 「제조」(제3조의 3 이 변환 중 빠짐)인데 모델이 「제3조」로 고쳐 씀 — C1 이 옳게 잡음, 다른 한 자리는 evidence 를 빈 배열로 냄 | 고치지 않음(옳은 탈락) — `sg-a` 에 추측 보정 금지·evidence 비우지 않기를 적음 |
+
+검사 쪽 지문: `sg-check-1` → `sg-check-2`, `sg-core-1` → `sg-core-2`. 묶음 `1.0` → `1.1`, 질문 프롬프트 `sgq-1` → `sgq-2`, skill `sj-base`·`sg-q`·`sg-a`·`sg-form-situation-to-rule` 판 2, 점검표 판 2. 계약 §8 `sg.key_named` · `sg.not_question_echo` 행과 §9 `general_knowledge`·`style` 행의 뜻은 그대로(문안이 읽힌 방식만 바로잡음) — 행 문안에 위 정의를 옮길지는 `contract-designer` 몫.
+
+미해결(보고): 법령 `addenda` 조각(개정령 부칙 — 시행·적용 시기)이 20 자리 중 3 자리를 차지했고 모두 문서 기록 성격이라 판정에서 `low_value` 가 맞음 — 조각 고르기에서 부칙을 거를지는 계약 결정.

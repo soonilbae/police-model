@@ -121,7 +121,7 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
             else f"응답은 「「{law}」에 따르면」 꼴로 근거 법령을 밝히십시오."
         )
     else:
-        name_rule = "질문에 묻는 대상(개념·절차·제도)의 이름을 넣으십시오."
+        name_rule = "질문에 묻는 대상(개념·절차·제도)의 이름을 원문에 나오는 말로 넣으십시오."
         source_rule = "응답은 근거가 된 문서·대상의 이름을 밝히십시오."
     return {
         **base,

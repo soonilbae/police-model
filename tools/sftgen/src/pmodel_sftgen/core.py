@@ -23,7 +23,7 @@ from typing import Any
 
 from ._vendor.pmodel_gen import factcheck as FC
 
-CORE_RULE = "sg-core-1"
+CORE_RULE = "sg-core-2"
 STEP_MIN = 3  # 절차 순서 원소 하한
 SET_MIN = 2  # 요건 원소 하한
 KEY_WORDS = 2  # 원소 열쇠 어구 = 앞쪽 내용 낱말 이만큼
@@ -394,7 +394,9 @@ def find_pairs(text: str, *, regulation: bool) -> list[Core]:
         if len(body1) < PAIR_BODY_MIN or len(body2) < PAIR_BODY_MIN:
             continue
         n1, n2 = t1.split("|", 1)[-1], t2.split("|", 1)[-1]
-        k1, k2 = key_phrase(_strip_article(n1)) or n1, key_phrase(_strip_article(n2)) or n2
+        # 「(1) 형법…」처럼 번호가 앞선 머리는 조 괄호 제목이 아님 — 법령·행정규칙(조 머리)만 괄호 제목을 꺼냄(판 2: 안 그러면 「1」만 남아 열쇠가 머리 전체로 떨어짐)
+        s1, s2 = (_strip_article(n1), _strip_article(n2)) if regulation else (n1, n2)
+        k1, k2 = key_phrase(s1) or n1, key_phrase(s2) or n2
         if k1 == k2:
             continue
         # 구간 = 머리 줄 + 몸(근거 인용이 머리 줄의 제목을 옮겨도 구간과 겹침)
