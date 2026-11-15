@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/gencheck.py
-# sha256: be11c6ff86a1ec82da7a3a9fc1b99a848bcf49816cfea9236b6af41ee3314467
+# sha256: 2d0388512b5ba93cf4599a0ac3f452eb2ad9cbfe23ced91a9f93cb7f9c01923d
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭
 """생성 도구 공통 precheck·postcheck 항목 구현(엔진 설계 §E2.3 `COMMON_PRECHECK`·`COMMON_POSTCHECK`) — 두 생성 도구(rephrase·qagen)의 `checks.py` 가 같은 글로 갖던 몫.
@@ -101,7 +101,7 @@ def validate_params(
         "self_check_tool",
     ),
 ) -> tuple[Any, list[Any]]:
-    """`params.outdated`·`params.schema`·필요한 키·`params.decided`(사람이 정할 값)·용도(`params.schema`·`params.implemented`)·범위(`params.implemented`) — 두 도구 공통.
+    """`params.outdated`·`params.schema`·필요한 키·`params.decided`(사람이 정할 값)·용도(`params.schema`·`params.implemented`)·범위(`scope = all` 이면 `generator.license_allowed` — gc-11) — 두 도구 공통.
     `need[command]` = 그 명령에 필요한 키. `after_required(p, command)` 는 필요한 키 검사 뒤 「사람이 정할 값」 검사 앞에 도구 고유 지적을 더함(옛 순서 그대로 — 지적 순서가 장부에 남음).
     스키마가 안 맞거나 필요한 키가 없으면 (None, 지적)을 돌려주고, 그 밖에는 (p, 지적 목록 — 도구가 이어서 고유 검사를 더함)."""
     f = [
@@ -168,12 +168,13 @@ def validate_params(
                 f"purpose = {p.purpose!r} 는 이 도구 묶음({pack().id})의 용도({pack().purpose})가 아닙니다",
             )
         )
-    if p.scope != "pilot":
+    if p.scope == "all" and p.model.license not in p.training_licenses:
+        # 대량 생성(gc-11) — 산출 용도가 학습 재료(gen.use = train)라 생성 모델 라이선스가 학습 허용 목록 안이어야 함(파일럿은 기록만)
         f.append(
             F.Finding(
-                "params.implemented",
-                "param_value_not_implemented",
-                "scope = all(대량 생성)은 이 판에서 구현되지 않았습니다(구현된 값: pilot) — 다음 회차",
+                "generator.license_allowed",
+                "generator_license_denied",
+                f"생성 모델 {p.model.name} 의 라이선스 {p.model.license!r} 가 학습 허용 목록({', '.join(p.training_licenses) or '비어 있음'}) 밖입니다 — 대량 생성(scope = all)은 학습 재료를 내므로 막습니다",
             )
         )
     return p, f

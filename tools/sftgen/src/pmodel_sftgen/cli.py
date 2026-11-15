@@ -74,6 +74,11 @@ USED = {
         "num_workers",
         "paired_models",
         "paired_model_specs",
+        # 생성 범위 고르기(엔진 gc-11 — D2-0498)·동시 단위 수 — null(기본)이면 엔진이 빼서 옛 params_hash 그대로
+        "part",
+        "subsets",
+        "src_filters",
+        "concurrency",
     ),
 }
 
@@ -147,7 +152,15 @@ def _prepare(
         return U.RunEnv(p, ledger, keys, read_near(near_in), T.law_names_table(rows), max_len)
 
     state = SimpleNamespace(plan=plan, n_rows=len(rows), all_chunks=all_chunks)
-    return GC.Prepared(plan.units, [], len(plan.taken_chunk_ids), len(rows), make_env, state)
+    return GC.Prepared(
+        plan.units,
+        [],
+        len(plan.taken_chunk_ids),
+        len(rows),
+        make_env,
+        state,
+        selection=plan.selection,
+    )
 
 
 def _ledger_lines(c: GC.RunCtx) -> tuple[list[dict[str, Any]], dict[str, int]]:

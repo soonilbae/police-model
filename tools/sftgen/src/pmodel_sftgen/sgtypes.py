@@ -3,10 +3,11 @@
 """조각·자리 타입과 자리 계획(units·span·assign 플러그인의 몸 — docs/tools/sftgen.md §5·§6·§7·§10).
 
 **장부 두 층**(계약 §13.2 — qagen 과 같은 꼴): 입력 조각마다 조각 줄(`kind = unit`), 조각 안 (꼴, 핵심 구간)마다 자리 줄(`kind = slot`, id = `<조각 id>@<꼴>@<시작>-<끝>`).
-생성 전 제외는 조각 줄에만(닫힌 목록 `held_out · short · out_of_scope · no_slot · table_heavy · ministry · addenda`). **재배정 없음** — 배정된 꼴의 핵심을 못 찾으면 그 꼴 자리를 짓지 않는다(X14).
+생성 전 제외는 조각 줄에만(닫힌 목록 `held_out · short · out_of_scope · no_slot · table_heavy · ministry · src_field · addenda`). **재배정 없음** — 배정된 꼴의 핵심을 못 찾으면 그 꼴 자리를 짓지 않는다(X14).
 
 자리 고르기(결정적 — T4): 조각마다 허용 꼴의 핵심 후보를 모두 찾고, 후보마다 순위 sha256(`slot:<seed>:<자리 id>`)으로 꼴을 돌아가며(설명형은 맨 뒤) `max_items_per_chunk` 까지.
 그 뒤 실행 전체에서 설명형 자리가 `explanatory_max_share` 를 넘지 않도록 순위가 뒤인 설명형 자리부터 뺀다(계획에서 지킴 — 최종 집행은 mix, D2-0487 ③).
+해시 몫(`part`·`subsets` — 엔진 gc-11 `selection`)은 **입력 전부로 계획(설명형 몫 상한 포함)을 지은 뒤** 몫 안 조각만 남긴다(시범 자리 = 전체 run 의 같은 자리 — D2-0498 ②).
 표본 실행(`limit`)은 **계획 자리** 가운데 나눔 표지 opt 쪽(첫 보기는 사람이 읽는 쪽 — GE140)에서 (층, 꼴)로 돌아가며 앞 N 자리(계약 §10).
 """
 
@@ -19,6 +20,7 @@ from typing import Any
 from . import core as C
 from . import heldmap as HM
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import selection as SEL
 from ._vendor.pmodel_gen.canon import sha_hex
 from .params import OPEN_SLOT_OF, REGULATION_STRATA, SHARE_TAG_OF, SftgenParams
 
@@ -36,6 +38,7 @@ SKIP_REASONS = (
     "no_slot",
     "table_heavy",
     "ministry",
+    "src_field",
     "addenda",
 )
 #: 부칙 조각 표지 — 조각 레코드 `metadata.doc_kind`(ingest 어댑터가 문서에 붙이고 chunk 가 그대로 옮김, tools/chunk core.CARRY). 본문 글자를 추측하지 않음(D2-0493 ②)
@@ -90,16 +93,8 @@ def law_name_of(row: Mapping[str, Any], stratum: str | None) -> str | None:
     return str(v).strip() if isinstance(v, str) and v.strip() else None
 
 
-def ministries_of(row: Mapping[str, Any], stratum: str | None) -> list[str] | None:
-    """소관 거름 재료(계약 §5.3 · GE107) — 법령 `metadata.src.소관부처` · 행정규칙 `metadata.src.소관부처명`(쉼표로 나눈 값). 그 밖 층은 None(거르지 않음)."""
-    src = (row.get("metadata") or {}).get("src") or {}
-    if stratum == "law":
-        v = src.get("소관부처")
-    elif stratum == "admrule":
-        v = src.get("소관부처명")
-    else:
-        return None
-    return [x.strip() for x in str(v or "").split(",") if x.strip()]
+#: 소관 거름 재료(계약 §5.3 · GE107) — 엔진 gc-11 공통(`selection.ministries_of`)으로 옮김(같은 규칙: 법령 `metadata.src.소관부처` · 행정규칙 `metadata.src.소관부처명`, 쉼표로 나눈 값, 그 밖 층은 None)
+ministries_of = SEL.ministries_of
 
 
 def make_chunk(row: Mapping[str, Any], strata: Mapping[str, Sequence[str]] | None) -> Chunk:
@@ -227,9 +222,12 @@ def _chunk_skip(p: SftgenParams, ch: Chunk, hv: HM.HeldView) -> str | None:
         return "held_out"
     if not forms_of(p, ch.stratum) or ch.stratum not in OPEN_SLOT_OF:
         return "out_of_scope"
-    mins = ministries_of(ch.row, ch.stratum)
-    if mins is not None and not (set(mins) & set(p.police_ministries)):
+    if SEL.ministry_out(ch.row, ch.stratum, p.police_ministries):
         return "ministry"
+    if SEL.src_field_out(
+        ch.row, ch.stratum, p.src_filters
+    ):  # 원천 필드 거름(엔진 gc-11 — 기본 꺼짐)
+        return "src_field"
     if p.exclude_addenda and is_addenda(ch.row):
         return "addenda"
     if len(ch.text) < p.min_chars:
@@ -350,6 +348,7 @@ class Plan:
     units: list[SlotUnit]
     taken_chunk_ids: list[str]  # 조각 줄을 지을 조각(표본이면 고른 자리가 있는 조각만)
     planned: list[SlotUnit]  # 표본 고르기 전 계획 자리 전부(sg.assign_matches_plan 재료)
+    selection: Any = None  # 해시 몫 고르기 계수(엔진 gc-11 `selection.Selection`)
 
 
 def plan_slots(
@@ -376,9 +375,17 @@ def plan_slots(
             pl.slots = [s for s in pl.slots if s.id not in drop]
         if pl.skip is None and not pl.slots:
             pl.skip = "no_slot"
+    # 해시 몫(엔진 gc-11) — 입력 전부로 지은 계획을 몫 안 조각으로 줄임(몫 밖 조각은 장부에 줄이 없음)
+    scoped, sel = SEL.take_rows(p, chunks, lambda c: c.stratum, lambda c: c.row)
+    if len(scoped) != len(chunks):
+        keep_ids = {c.id for c in scoped}
+        plans = {k: v for k, v in plans.items() if k in keep_ids}
+    for pl in plans.values():
+        if pl.skip in (SEL.SKIP_MINISTRY, SEL.SKIP_SRC_FIELD):
+            sel.gated[pl.skip] += 1
     planned = sorted((s for pl in plans.values() for s in pl.slots), key=lambda s: s.id)
     if p.limit is None:
-        return Plan(plans, planned, [c.id for c in chunks], planned)
+        return Plan(plans, planned, [c.id for c in scoped], planned, sel)
     pool = [s for s in planned if s.chunk.split in (None, "opt")]  # 첫 보기는 opt 쪽에서만(GE140)
     taken = take_spread(
         pool,
@@ -392,7 +399,7 @@ def plan_slots(
     ids = sorted({s.chunk.id for s in taken})
     for cid in ids:
         plans[cid].slots = [s for s in plans[cid].slots if s.id in keep]
-    return Plan(plans, sorted(taken, key=lambda s: s.id), ids, planned)
+    return Plan(plans, sorted(taken, key=lambda s: s.id), ids, planned, sel)
 
 
 def chunk_status(slots: Sequence[tuple[str, str | None]]) -> tuple[str, str | None]:
