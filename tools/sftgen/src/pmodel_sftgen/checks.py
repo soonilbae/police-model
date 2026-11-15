@@ -68,7 +68,6 @@ UNITS_HEAD = {
 }
 GEN_KEYS = {
     "unit_id",
-    "slot_id",
     "unit_key",
     "chunk_sha256",
     "use",
@@ -471,7 +470,7 @@ def post_items(
                 )
             )
             continue
-        models.add((g["generator"]["name"], g["generator"]["served_model"]))
+        models.add(g["generator"]["name"])
         if meta.get("source_doc_id") in inp.held_docs:
             f.append(_f("gen.no_held_out", f"{r['id']}: 보존 문서의 조각입니다"))
         if any(
@@ -495,7 +494,7 @@ def post_items(
                 break
         if not g["evidence"]:
             f.append(_f("sftrec.evidence_rechecked", f"{r['id']}: 근거 인용이 없음"))
-        su = inp.slot_by_id.get(g["slot_id"])
+        su = inp.slot_by_id.get(SC.slot_id_of(r))
         if (
             su is None
             or su.core.as_record() != g["core"]
@@ -577,7 +576,7 @@ def post_items(
                     "산출 레코드 id 가 단위 장부 generated 자리의 piece_ids 와 다릅니다",
                 )
             )
-        if rows and (uj["model"]["name"], uj["model"]["served_model"]) not in models:
+        if rows and uj["model"]["name"] not in models:
             f.append(_f("gen.single_model", "산출의 생성 모델이 단위 장부의 모델과 다릅니다"))
     for name in ("sftgen.ledger", "sftgen.chunk_ledger"):
         for x in F.ledger_closure_problems(ms.get(name)):

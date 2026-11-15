@@ -293,14 +293,30 @@ def _interleave(groups: Mapping[str, Sequence[int]]) -> list[int]:
 
 
 def take_spread[T_](
-    items: Sequence[T_], limit: int, stratum: Callable[[T_], str], form: Callable[[T_], str]
+    items: Sequence[T_],
+    limit: int,
+    stratum: Callable[[T_], str],
+    form: Callable[[T_], str],
+    *,
+    cap: Callable[[T_], bool] | None = None,
+    cap_n: int | None = None,
 ) -> list[T_]:
-    """표본 실행: 층(이름순)마다 돌아가며 하나씩, 층 안에서는 꼴(이름순)을 돌아가며 — 앞 N 개가 한 층·한 꼴에 몰리지 않게. 입력 순서(id 순)를 유지해 돌려줌."""
+    """표본 실행: 층(이름순)마다 돌아가며 하나씩, 층 안에서는 꼴(이름순)을 돌아가며 — 앞 N 개가 한 층·한 꼴에 몰리지 않게. 입력 순서(id 순)를 유지해 돌려줌.
+    `cap`(예: 설명형인가)이 참인 항목은 `cap_n` 개까지만(표본도 설명형 몫 상한 안 — 계약 §10·§2.4)."""
     by_st: dict[str, dict[str, list[int]]] = {}
     for i, it in enumerate(items):
         by_st.setdefault(stratum(it), {}).setdefault(form(it), []).append(i)
     seqs = {st: _interleave(forms) for st, forms in by_st.items()}
-    picked = _interleave(seqs)[:limit]
+    picked: list[int] = []
+    capped = 0
+    for i in _interleave(seqs):
+        if len(picked) >= limit:
+            break
+        if cap is not None and cap_n is not None and cap(items[i]):
+            if capped >= cap_n:
+                continue
+            capped += 1
+        picked.append(i)
     return [items[i] for i in sorted(picked)]
 
 
@@ -339,7 +355,14 @@ def plan_slots(
     if p.limit is None:
         return Plan(plans, planned, [c.id for c in chunks], planned)
     pool = [s for s in planned if s.chunk.split in (None, "opt")]  # 첫 보기는 opt 쪽에서만(GE140)
-    taken = take_spread(pool, p.limit, lambda s: s.stratum, lambda s: s.form)
+    taken = take_spread(
+        pool,
+        p.limit,
+        lambda s: s.stratum,
+        lambda s: s.form,
+        cap=lambda s: s.form == "explanatory",
+        cap_n=int(p.explanatory_max_share * p.limit + 1e-9),
+    )
     keep = {s.id for s in taken}
     ids = sorted({s.chunk.id for s in taken})
     for cid in ids:

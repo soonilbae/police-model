@@ -27,10 +27,10 @@ ECHO_SIM = (
 ANSWER_MIN_CHARS = 10
 _CTX_REF = re.compile(
     r"위\s*(?:의\s*)?(?:글|자료|내용|조문|본문|문서|사례|원문)|이\s*(?:글|자료|문서|본문|조각|원문)(?:에|의|은|는|을|를|에서|에\s*따르면)|"
-    r"본문|제시된|주어진|다음\s*글|아래\s*(?:글|자료|내용)|해당\s*(?:글|자료|문서)"
-)
+    r"(?<![항조호목])(?<![항조호목]\s)본문|제시된|주어진|다음\s*글|아래\s*(?:글|자료|내용)|해당\s*(?:글|자료|문서)"
+)  # 「제1항 본문」「같은 항 본문」처럼 항·조·호·목 뒤 「본문」은 법률 용어(단서의 짝)라 옆 글 지칭이 아님
 _A_CTX_REF = re.compile(
-    r"위\s*(?:의\s*)?(?:글|자료|내용|조문|본문|문서|원문)(?:에|의|에서)|이\s*(?:글|자료|문서|본문|원문)(?:에|의|에서)|본문|제시된|주어진\s*(?:글|자료)|원문에\s*따르면|자료에\s*따르면"
+    r"위\s*(?:의\s*)?(?:글|자료|내용|조문|본문|문서|원문)(?:에|의|에서)|이\s*(?:글|자료|문서|본문|원문)(?:에|의|에서)|(?<![항조호목])(?<![항조호목]\s)본문(?:에|의|에서)|제시된|주어진\s*(?:글|자료)|원문에\s*따르면|자료에\s*따르면"
 )
 _META = re.compile(
     r"(?:개정|신설|시행|공포|발령|제정)\s*(?:일|일자|연도|년도|날짜|된\s*날|한\s*날|번호|시기)|언제\s*(?:개정|신설|시행|공포|발령|제정)|"
@@ -426,6 +426,8 @@ BREAK_KINDS = (
     "swap_steps",
     "rule_key",
 )
+#: 위 갈래가 모두 못 만들 때의 마지막 수 — 엔진 사실 검사의 갈래별 망침(부정·단서 — 계약 §7 의 양태 뒤집음과 같은 뜻의 일반형)
+FALLBACK_KINDS = ("negation", "proviso")
 _NUM = re.compile(r"(?<![\d.,])(\d{1,6})(?![\d.,])")
 _BOUND = {"이상": "초과", "초과": "이상", "이하": "미만", "미만": "이하", "이내": "초과"}
 _MOD = (
@@ -509,6 +511,10 @@ def break_answer(ctx: Any, text: str, per_kind: Mapping[str, int]) -> tuple[str,
         bad = _break_one(kind, su, text)
         if bad is not None and bad != text:
             return kind, bad
+    for k in FALLBACK_KINDS:
+        bad = FC.break_fact_kind(text, k, FC.DEFAULT_BOUNDARY_TERMS)
+        if bad is not None and bad != text:
+            return f"fc_{k}", bad
     return None
 
 
@@ -555,16 +561,11 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
             "exposure_key": f"{su.chunk.doc_id}#{ukey or ''}",
             "gen": {
                 "unit_id": su.chunk.id,
-                "slot_id": su.id,
                 "unit_key": last_key,
                 "chunk_sha256": su.chunk.sha256,
                 "use": "pilot_only" if p.scope == "pilot" else "train",
                 "pack": {"id": pk.id, "version": pk.version, "request_digest": pk.request_digest},
-                "generator": {
-                    "name": p.model.name,
-                    "family": p.model.family,
-                    "served_model": env.ledger.served_model,
-                },
+                "generator": {"name": p.model.name, "family": p.model.family},
                 "judge": {
                     "model": judge_name or p.model.name,
                     "outcome": "pass",
@@ -586,6 +587,12 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
 
 
 # ───────────────────────────── run 끝 중복 제거 ─────────────────────────────
+
+
+def slot_id_of(rec: Mapping[str, Any]) -> str:
+    """레코드에서 자리 id 를 다시 지음 — `<조각 id>@<꼴>@<핵심 시작>-<핵심 끝>`(레코드 id 끝의 `@시작-끝` 과 gen.unit_id·form)."""
+    g = rec["meta"]["gen"]
+    return f"{g['unit_id']}@{g['form']}@{str(rec['id']).rsplit('@', 1)[-1]}"
 
 
 def dedup_pass(outcomes: Sequence[Any], units: Mapping[str, SlotUnit]) -> dict[str, dict[str, Any]]:

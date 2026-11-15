@@ -2842,6 +2842,47 @@ stages:
           items: qagen-confirm
           units: qagen-confirm-units
 
+  sftgen_first_look:                        # 지시학습 문답 첫 보기 20 자리(계약 docs/tools/sftgen.md 판 1.1 §15.1·§15.2 ②) — 네트워크 단계(우리 끝점만 — compute.network_stages, D2-0479 ② 상시 승인)
+    tool: sftgen                            #   입력은 판 번호로 고정(@v<N> — GE124): 파일럿 조각 v3 = 승인 판 · 봉인 셋 v2 = 한 pbench 실행의 셋(precheck inputs.sealed_same_run — GE141)
+    command: generate                       #   limit = 계획 자리 수(나눔 표지 opt 쪽에서만, 층·꼴로 고르게 — GE140) → 표본 산출. 감사 시트 단계는 판 1.2(GE128·GE133) — 첫 보기 읽기는 조율자가 감사 표본을 뽑아 두 감사자에게
+    runs:
+      - id: first_look
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미가 붙음(sftgen-first-look.qwen3-5-122b-a10b — GE133)
+        consumes:
+          chunks: "art://chunk/pilot-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          limit: sftgen.first_look_units
+          scope: synth.generation.pilot.scope_value
+          forms: sftgen.forms
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          min_chars: sftgen.min_chars
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          near_dup: holdout.near_dup
+          share_tags_known: sft.mix.police_share_targets
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: sftgen-first-look
+          units: sftgen-first-look-units
+
   # ── 옛 기록(GE89, 2026-11-15 회차 2): gen_pilot_compare(두 도구 파일럿 모델 갈래 비교표 — §G15.7)는 모델 한 쌍 정리(D2-0478 ①·D2-0479 ③)로 갈래가 도구마다 하나뿐이라
   #   비교할 것이 없어 끔. 옛 비교표 산출(Solar·gpt-oss 갈래)은 output/ 에 기록으로만 남음. 생성 칸 꼴 비교는 아래 gen_cell_compare(GE84)가 맡음. 옛 선언:
   # gen_pilot_compare:                        # 두 도구의 파일럿 비교표(§G15.7) — 2026-11-15(D2-0478 ①·D2-0479 ③) 모델 한 쌍(생성 Qwen·판정 gpt-oss) 정리로 도구마다 Qwen 갈래 하나.

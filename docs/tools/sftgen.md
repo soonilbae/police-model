@@ -1,5 +1,7 @@
-# sftgen — 지시학습(SFT)용 근거 인용 문답 생성(질문 → 근거 인용 응답 → 판정) — 계약 판 1.1(문안, 구현 전)
+# sftgen — 지시학습(SFT)용 근거 인용 문답 생성(질문 → 근거 인용 응답 → 판정) — 계약 판 1.1 · 구현 회차 1(generate)
 
+> **구현 회차 1(2026-11-15)**: `generate` 를 지었다 — `tools/sftgen/`·엔진 gc-9·types.toml·config `config/sftgen.yaml`·레시피 `sftgen_first_look`. 재감사 GE128~GE143 의 처리와 구현이 정한 것은 **§21**(이 판의 다른 절과 다르면 §21 이 앞섬). `sheet` 는 판 1.2 로 미룸(GE128).
+>
 > **상태(2026-11-15)**: 계약 **판 1.1 문안** — 판 1(커밋 `8619a5a`)에 감사 [`docs/reviews/2026-11-15_sftgen-contract-audit.md`](../reviews/2026-11-15_sftgen-contract-audit.md)(GE98~GE127)와 사람 결정 **D2-0486**·**D2-0487** 을 반영했다. 판 1 에서 바뀐 곳은 문장 끝에 〔GE번호〕로 적고, 처리표는 §19, 미룬 권고는 §19.2. 코드·`tools/sftgen/`·`tool.toml`·types.toml·config·레시피는 **아직 없음** — 이 문서의 표·초안을 구현 회차가 옮긴다(§17). config·타입·레시피는 **제안**(§12·§3.2·§14·§15)이다.
 >
 > **판 1.1 에서 크게 바뀐 것**: ① **엔진 변경이 하나 생겼다**(판 1 의 「엔진 변경 0」은 틀림 — 망침 칸·판정 다시 하기에서 판정 프롬프트의 질문 자리가 비어 실행이 깨짐, §6.3) 〔GE98〕 ② 판정은 문답 생성기의 지금 방식(근거 읽기·인용 확인 도구를 부르며 판정)으로 바뀜 〔GE100〕 ③ 사례 속 인물 검사 삭제·경찰 몫 이름·멈출 기준 키를 사람 결정대로 〔GE102·GE103〕 ④ 감사 시트 명령 `sheet` 를 더함 〔GE114〕.
@@ -445,7 +447,7 @@ record: record.yaml
 
 **엔진 공통 칸 가운데 이 도구가 쓰는 것**(`GenParamsBase` 그대로 — 칸 이름·뜻·config 출처는 엔진 정본, 여기서 되풀이하지 않음 ㉡ `packages/pmodel-gen/src/pmodel_gen/params.py:128~`): `chunks` · `registry` · `blocklist` · `reuse` · `model` · `paired_models` · `paired_model_specs` · `scope` · `loop_runner`(판정 도구 반복) · `judge_max_model_calls` · `judge_max_tokens` · `http_retries` · `abort_after_consecutive_failures` · `judge_probes` · `sampling` · `strata` · `boundary_terms` · `min_chars` · `training_licenses` · `seed` · `engine` · `log_level`.
 
-**이 도구가 좁히거나 뜻을 덮는 공통 칸**(pydantic 칸 재정의 — 레시피가 다른 값을 넘기면 `params_invalid`; 판 1 의 precheck `params.no_loop_params` 는 이것으로 대체) 〔GE109〕
+**이 도구가 좁히거나 뜻을 덮는 공통 칸**(pydantic 칸 재정의 — 레시피가 다른 값을 넘기면 `param_invalid`; 판 1 의 precheck `params.no_loop_params` 는 이것으로 대체) 〔GE109·GE132〕
 
 | 칸 | 엔진 기본 | 이 도구 | 까닭 |
 |---|---|---|---|
@@ -527,7 +529,7 @@ record: record.yaml
 - measure 이름을 판 1 의 `sftgen.forms`·`sftgen.strata`·`sftgen.asker` 에서 `by_*` 로 바꾼 까닭: config 키 `sftgen.forms` 와 같은 이름이 되어 문서·status 에서 헷갈림 〔GE122〕.
 
 ### 13.4 오류(회복 재료 — 무엇이 / 왜 / 어떻게)
-엔진 공통 오류(`pack_invalid`·`plugin_unknown`·`params_invalid`·`param_value_not_implemented`·`input_missing`·`input_invalid`·`input_is_sample`·`endpoint_auth_failed`·`endpoint_unavailable` …)를 그대로 쓰고 도구 고유는 둘:
+엔진 공통 오류(`pack_invalid`·`plugin_unknown`·`param_invalid`·`param_value_not_implemented`·`input_missing`·`input_invalid`·`input_is_sample`·`endpoint_auth_failed`·`endpoint_unavailable` …)를 그대로 쓰고 도구 고유는 둘:
 
 | 이름 | 무엇이 | 왜 | 어떻게 |
 |---|---|---|---|
@@ -667,7 +669,7 @@ network = false            # engine = fake
 | 차례 | 범위 | 보는 것 | 끝 |
 |---|---|---|---|
 | ① 가짜 끝점 종단 시험 | 구현 회차 1 — `fake`·`replay` 엔진, 원격 0 | 단위 장부 두 층·레코드 꼴·postcheck 전부 통과 · 망친 응답이 검사·판정에 걸림 · §6.3 엔진 시험 | 시험 통과 |
-| ② **첫 보기 20 자리** | `pilot-chunks` 의 허용 층에서 자리 `sftgen.first_look_units`(층·꼴로 고르게 — §10 `limit`) | 꼴·층별 통과율, C1·C2 탈락 이유, 레코드 원문(시트 `first_look`)을 사람이 직접 읽음, 채택 1건당 토큰. **사람이 읽는 레코드는 opt 쪽**(첫 보기에 confirm 자리가 섞이면 시트에서 빼 두고 판단 표본에 다시 쓰지 않음 — 시트 열쇠에 나눔 표지) | **사람에게 보고하고 멈춤** |
+| ② **첫 보기 20 자리** | `pilot-chunks` 의 허용 층 **opt 쪽**에서 자리 `sftgen.first_look_units`(층·꼴로 고르게 — §10 `limit`, GE140) | 꼴·층별 통과율, C1·C2 탈락 이유, 채택 1건당 토큰 · 레코드 원문은 **조율자가 감사 표본을 뽑아 두 감사자에게 맡겨 읽음**(지금 다르게쓰기·문답 감사와 같은 방식 — 회차 1 은 `sheet` 명령이 없음, GE128). **사람이 읽는 레코드는 opt 쪽**(첫 보기에 confirm 자리가 섞이면 시트에서 빼 두고 판단 표본에 다시 쓰지 않음 — 시트 열쇠에 나눔 표지) | **사람에게 보고하고 멈춤** |
 | ③ 소량 | `pilot-chunks` 허용 층 전부(306 조각) | 같은 지표 + 규칙별 발동·적중(`sftgen.rule_fires`) + `sftgen.rule_threshold_share` | 보고 |
 | ④ 감사(시작 조건: `sheet` 의 `dev`·`new`·`calibration` 틀과 `audit_import` — 회차 3) | 두 감사자 · 감사 시트(생성 공통 §G12) — **개발 묶음 = ③ 의 opt 쪽**(고치는 데만)과 **새 표본 = 묶음을 마지막으로 고친 뒤 다시 돌린 confirm 쪽 판정 통과분**(본 적 없는 것, 꼴·층 층화, 크기 config `synth.generation.quality_target.sample_size`, 판단에 한 번만) 분리(D2-0468 ②) · 검사기 보정(config `synth.run_guards`, 세 분야 섞어 한 번 `synth.domain_doc_qa.calibration`) · 정답 감사(`synth.answer_audit` — 같은 보정 표본을 읽음) | 멈출 기준(아래) | 사람 판단 |
 | ⑤ 대량 계획 | 멈출 기준 통과 뒤 | 물량·조각 범위·예산(채택 1건당 토큰 × 목표) — 물량은 D2-0487 ⑦ 의 경찰 몫 하한 최종값 비교(시험 학습)와 함께 | **사람 확인 뒤** |
@@ -829,3 +831,43 @@ network = false            # engine = fake
 15. 개발 묶음 = opt · 새 표본 = confirm(생성 공통 §G2 ④ 규약 적용)(§15.2).
 16. 검사 상수의 조정 절차(§8).
 - **장부 표시 후보**(조율자): D2-0129 행에 「② 의 sftgen 적용 → D2-0487 ① 로 대체(조건이 꼴 핵심 코드 대조로 바뀜)」 · D2-0487 행 ③ 의 근거 표현 확인(이 문서 §16.2 — 결정은 그대로) · D2-0485 「엔진 변경 0」 언급이 장부에 있으면 정정.
+
+---
+
+## 21. 구현 회차 1 — 재감사(GE128~GE143) 처리와 구현이 정한 것(2026-11-15)
+
+### 21.1 GE 처리표
+
+| GE | 처리 | 자리 |
+|---|---|---|
+| GE128 | `sheet` 명령을 회차 1 에서 뺌 — `tool.toml commands = ["generate"]`. 첫 보기 읽기는 조율자가 감사 표본을 뽑아 두 감사자에게 맡김(§15.2 ② 고침). `sheet` 는 판 1.2(엔진 E5 — 도구 고유 명령 훅)와 함께 | `tools/sftgen/tool.toml` · §15.2 |
+| GE129 | `sg.context` 가 `judge`·`probe` 두 칸 모두에 `{question}`(= `ctx.state.steps["question"]`)을 준다. 판정할 글은 엔진 인자 `text`(틀 자리 `{candidate}`)로만 — 맥락 플러그인은 읽지 않음. 앞 단계 글이 없으면 자리를 비워 엔진이 `pack_invalid` 로 멈춤(음성 대조 시험) | `sgreq.context_slots` |
+| GE130·GE131 | 근접 대조 = pbench `final_gen` 규칙 그대로(정규화 질문 완전 일치 · 짧은 글 규칙 · 색인 틀 조각을 뗀 변형 · 밴드 열쇠 3개 이상 + 길이 비 0.5 이상). 해시 사본 출처 = pbench `norm.py`·`near.py`·`mhash.py`·`gen.py`(prep 은 문서 조각이 20-그램이라 출처가 아님). 시험에서만 pbench 함수와 대조(`tests/test_nearhash.py` 13건) — §11 B4 의 「exact_key 또는 밴드 하나」 문안을 대체 | `nearhash.py` |
+| GE132 | 오류 이름 `param_invalid`(§10·§13.4 고침) | 문서 · `checks.py` |
+| GE133 | 레시피 단계 `sftgen_first_look`(each_model — 산출 이름 `sftgen-first-look.<모델 이름>`), 첫 보기 = `limit`(config `sftgen.first_look_units`) 표본 산출. 시트 단계는 회차 1 에 없음 | `recipe.yaml` · `flows/research.yaml` |
+| GE134 | `sheet` 를 빼므로 해당 없음(`audit_sheet` 의 `sheet.fields` 구현·sheet postcheck 목록은 판 1.2) | — |
+| GE135 | `purpose` 기본 `sft` · `num_workers` 는 쓰는 키(정체성에 듦, cache_ignore 아님) · 받지 않는 공통 칸(`params.UNACCEPTED` — `agent_max_model_calls`·`eval_index`·판정 비교 명령 칸)은 null 만, 값이 오면 precheck `params.not_accepted` → `param_invalid` · `harness` 기본 `single_call`, `agent` 는 `param_invalid` · `min_chars` 문안 = config `sftgen.min_chars` | `params.py` · `checks._after_required` |
+| GE136 | 판정 입력 sha 에 앞 단계 글(`steps`)을 넣음(엔진 gc-9 `rejudge.judge_input_sha` — 비면 옛 식 그대로) · 망침 판정 몸통에 원 응답이 없음을 엔진 시험이 봄 | 엔진 |
+| GE137 | 소관 거름은 쉼표로 나눈 값 ∩ `police_ministries`(조각 표본의 통째 일치와 결과 같음 ㉡ 재감사) | `sgtypes.ministries_of` |
+| GE138 | gc-8 병합 확인 — 이 회차 엔진 판 = **gc-9** | `RELEASES.json` |
+| GE139 | smoke 상한 30초(계약 시험 smoke 합 600 = 상한) · 가짜 끝점 종단 시험 한 번이 약 1~2초 | `tool.toml [smoke]` |
+| GE140 | 표본 실행(`limit`)은 나눔 표지 opt 쪽 자리에서만 고름 · config 키 이름 `sftgen.first_look_units` | `sgtypes.plan_slots` |
+| GE141 | precheck `inputs.sealed_same_run` — registry·blocklist·near_index 세 manifest 의 params_hash·부모 집합이 같아야 함(승인 판 v2 셋은 같음 ㉠) | `checks.extra_findings` |
+| GE142 | `docs/overview/status.md` 의 sftgen 행은 조율자 몫(이 회차는 손대지 않음) | 보고 |
+| GE143 | `min_chars` 는 정수(null 이면 `param_invalid`) — config 값 500(D2-0488 ③) | `params.py` |
+
+### 21.2 구현이 정한 것(설계 범위 안의 결정 — 장부 기록 대기)
+
+1. **엔진 gc-9 의 범위가 E1~E4 보다 넓다** — 여러 단계 묶음을 공통 명령 틀(`gencli`)로 끝까지 돌려 보니 세 곳이 한 단계 묶음만 가정했다: 호출 기록 정렬(`CELLS.index`)·칸별 계수(`measures`)·호출 기록 검사(`gencheck.calls_problems`)가 `gen.<단계>` 칸을 몰라 깨짐 → `cell_rank`·`cell_base`(gen.* = gen 순위·gen 칸에 셈). 또 `validate_params` 가 도구 칸 `self_check_tool` 을 늘 읽고(이 도구에 없음) `units_header` 도 그 칸을 읽음 → `undecided_keys` 인자·`getattr`. `chunk_tokens` measure 는 첫 단계 칸을 셈. **한 단계 묶음(qagen·rephrase)은 바이트 같음**(그 두 도구 사본은 gc-8 그대로 — 동기화 안 함).
+2. **허용 원천 판정**(§5.3·§11 과 §15.1 의 충돌 해소): §11 은 「`forms` 에서 null 이 아닌 층의 원천 밖이면 시작 전 거부」인데, §15.1 이 입력으로 고정한 `pilot-chunks@v3` 에는 판례 층(64 조각 — `forms.precedent = null`)이 들어 있어 글자 그대로면 첫 보기가 시작 전에 막힌다. 구현: **`strata` 에 없는 원천**(알려지지 않은 원천)만 `source_not_allowed`, **`forms` 가 null 인 층의 원천**은 조각 줄 `skipped(out_of_scope)`(§5.3 표의 판례 행 그대로). 계약 문안 정리는 계약 회차 안건.
+3. **장부 두 층의 표본 범위**: `limit` 이면 조각 줄은 고른 자리가 든 조각만(표본 표지 `units_taken` = 그 수), 자리 줄은 고른 자리만. postcheck 는 같은 입력에서 계획·표본 고르기를 다시 해 대조.
+4. **자리 고르기**: 조각마다 꼴별 핵심 후보 → 순위 sha256(`slot:<seed>:<자리 id>`)으로 꼴을 돌아가며(설명형은 맨 뒤) `max_items_per_chunk` 까지 → 실행 전체에서 설명형이 상한을 넘으면 순위가 뒤인 설명형부터 뺌. 표본은 층(이름순)을 돌고 층 안에서 꼴을 돌며, 표본도 설명형 몫 상한(`explanatory_max_share × limit` 자리)을 지킴. ㉠ 파일럿 조각 370 개(판 v3)에 돌리면 계획 자리 495(설명형 29.9%), 생성 전 제외 `out_of_scope` 64(판례)·`table_heavy` 40·`no_slot` 40, 첫 보기 20 자리는 opt 쪽 16 조각 — 행정규칙 5·법령 5·매뉴얼 4·교재 4·논문 2, 설명형 6.
+5. **핵심 찾기 규칙 판 `sg-core-1`**(검사 정의 — 사람 값 아님): 법령·행정규칙의 원문자(①②)는 조의 항이라 절차 단계로 보지 않음 · 규칙 문장의 줄 머리 목록 표지(「- ③」)는 뺌 · 두 곳 비교 구간 = 머리 줄 + 몸 · 원소 열쇠 어구 = 앞쪽 내용 낱말 둘(조사 뗌). 절차 순서 확인은 앞 열쇠가 나온 자리 뒤에서 다음 열쇠를 찾음. 그 밖 층의 사례 적용은 규정 열쇠(가장 가까운 머리)가 답이라 `sg.key_named` 의 대상 이름에서 빼고 규칙 문장의 앞 낱말을 씀(`sg.answer_not_in_question` 과 맞물림).
+6. **`sg.checks_ran`**: 선언 검사마다, 그 단계까지 간(내장 항목에 안 걸린) **해당 자리**가 하나라도 있는데 실행(pass|fail) 0 이면 실패. 해당 = `sg.a_source_named` 는 법령·행정규칙 층만 · `sg.q_no_new_values` 는 사례 적용 밖 · `sg.core_present` 는 설명형 밖 · `sg.answer_not_in_question` 은 정의·요건·사례 적용.
+7. **`sg.explanatory_share` 는 실패하지 않는다** — 채택 몫 measure 와 레코드 재셈이 같은지만 보고, 상한 초과는 measure `over_max`(경고 — 최종 집행은 mix, D2-0487 ③).
+8. **`judge.paired`** — `paired_models` 에 이 run 의 생성 모델이 없으면 `param_invalid`(판정 모델 ≠ 생성 모델 — D2-0453 ②·D2-0478).
+9. 레코드 `meta.gen` 은 §3.2 `record` 문안의 칸 그대로(자리 id 는 레코드에 싣지 않고 `<gen.unit_id>@<gen.form>@<레코드 id 끝의 시작-끝>` 으로 다시 지음 — postcheck·measure 가 씀). 레코드 꼴 검사 `gen.fields` 는 그 칸 집합과 같음을 봄.
+
+### 21.3 v1 에서 가져온 것 · 버린 것(구현 확인)
+§1.3 표 그대로 — 가져온 것 T1(`core.kind`)·T2(근거 축자 대조 `sg.evidence_in_source`·`sftrec.evidence_rechecked`)·T3(핵심이 없으면 자리 없음)·T4(sha256 순위)·T5(꼴·질문자 축)·T6(생성 Qwen·판정 gpt-oss — `judge.paired`)·T7(`sg.core_present`)·T8(레코드 플러그인이 대화를 직접 지음)·T9(꼴 분포 measure)·T10(근거 없는 꼴 + `meta.context`)·T11(첫 보기 20)·T12(`sg.checks_ran`). 버린 것 X1~X16 은 구현에 없음(재배정 없음 X14 — 시험이 꼴 바꿈 0 을 봄).
+

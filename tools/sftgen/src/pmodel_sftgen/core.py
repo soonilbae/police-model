@@ -305,6 +305,15 @@ def article_at(text: str, pos: int) -> str | None:
     return best
 
 
+def first_article(text: str) -> str | None:
+    """조각 안 첫 조 머리의 조 열쇠(없으면 None)."""
+    for m in _ARTICLE_HEAD.finditer(text):
+        k = _ARTICLE_KEY.search(m.group("title"))
+        if k:
+            return f"제{k.group(1)}조" + (f"의{k.group(2)}" if k.group(2) else "")
+    return None
+
+
 def heading_at(text: str, pos: int) -> str | None:
     best = None
     for s, _e, _d, title in headings(text):

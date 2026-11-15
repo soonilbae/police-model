@@ -365,9 +365,7 @@ def _held_overlap(c: GC.RunCtx) -> tuple[int, int]:
         for r in c.records
         if any(
             k in c.keys
-            for k in SC.eval_keys(
-                r["meta"]["qa"]["question"], c.unit_by_id[r["meta"]["gen"]["slot_id"]]
-            )
+            for k in SC.eval_keys(r["meta"]["qa"]["question"], c.unit_by_id[SC.slot_id_of(r)])
         )
     )
     return over_docs, over_eval

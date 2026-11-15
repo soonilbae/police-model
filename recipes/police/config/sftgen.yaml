@@ -1,0 +1,15 @@
+# police-model 설정 — sftgen(지시학습용 근거 인용 문답 생성). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만). 바꿀 값은 config.local.yaml 에.
+#
+# 계약 docs/tools/sftgen.md 판 1.1 §12.1. 공통 값(모델 한 쌍·샘플링·파일럿 표본·소관 거름·호출 상한·멈출 기준·검사기 보정)은 config/synth.yaml 의 기존 키를 읽고
+# 여기 다시 두지 않습니다(같은 키는 한 곳). 근접 대조 짧은 글 규칙은 config/holdout.yaml 의 holdout.near_dup 한 곳. 경찰 몫 이름은 config/sft.yaml 의 sft.mix.police_share_targets.
+#
+sftgen:                        # 실키(구현 회차 1 — 2026-11-15)
+  forms:                       # 층 → 허용 꼴(사람 결정 D2-0487 ①②). null = 그 층은 생성 전 제외(skipped out_of_scope). 이 표에서 null 이 아닌 층의 원천이 허용 원천의 정본(계약 §5.3)
+    manual:    [definition, explanatory, procedure_order, requirement_list, situation_to_rule, two_span_compare]
+    textbook:  [definition, explanatory, procedure_order, requirement_list, situation_to_rule, two_span_compare]
+    law:       [definition, explanatory, requirement_list, situation_to_rule, two_span_compare]   # 경찰 소관만(소관 거름 synth.generation.pilot.police_ministries — 원천 필드 소관부처)
+    admrule:   [definition, explanatory, procedure_order, requirement_list, situation_to_rule, two_span_compare]   # 경찰청 소관(원천 필드 소관부처명)
+    kci:       [definition, explanatory]   # 논문은 정의·설명 꼴만(D2-0487 ①) — 경찰 몫 아님(D2-0487 ⑦)
+    precedent: null            # 판례 제외(D2-0487 ①) — 판례 법리는 CPT 문답의 응용 꼴(D2-0464 ②)
+  min_chars: 500               # 2026-11-15 사람 결정 D2-0488 ③: 이보다 짧은 조각은 생성 전에 뺌(skipped short). 다르게쓰기 값(synth.rephrase.min_chars)과 따로 — 그 근거(짧은 글은 복사가 됨)는 문답에 없음(계약 §12.1 GE123)
+  first_look_units: 20         # 첫 보기 실행의 계획 자리 수(D2-0487 순서 「20 단위 파일럿」) — 레시피 sftgen_first_look 의 limit. 자리는 나눔 표지 opt 쪽에서만, 층·꼴로 고르게(계약 §10·§15.2 ② — GE140)

@@ -95,7 +95,8 @@ def boundary_list(su: SlotUnit, terms: tuple[str, ...]) -> str:
 
 
 def _article(su: SlotUnit) -> str | None:
-    return C.article_at(su.chunk.text, su.core.start)
+    """핵심 앞 가장 가까운 조 열쇠 — 없으면(설명형처럼 핵심이 조각 처음부터) 조각 안 첫 조, 그것도 없으면 None."""
+    return C.article_at(su.chunk.text, su.core.start) or C.first_article(su.chunk.text)
 
 
 def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
@@ -114,7 +115,11 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
     art = _article(su)
     if su.chunk.regulation and law:
         name_rule = f"질문에 법령 이름 「{law}」 을(를) 넣으십시오(「제N조…」만으로 묻지 마십시오)."
-        source_rule = f"응답은 「「{law}」 {art or '제N조'}에 따르면」 꼴로 근거 조를 밝히십시오."
+        source_rule = (
+            f"응답은 「「{law}」 {art}에 따르면」 꼴로 근거 조를 밝히십시오."
+            if art
+            else f"응답은 「「{law}」에 따르면」 꼴로 근거 법령을 밝히십시오."
+        )
     else:
         name_rule = "질문에 묻는 대상(개념·절차·제도)의 이름을 넣으십시오."
         source_rule = "응답은 근거가 된 문서·대상의 이름을 밝히십시오."

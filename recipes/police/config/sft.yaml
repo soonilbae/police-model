@@ -19,8 +19,8 @@ sft:
     denominator: records       # 혼합 비율의 분모 = **건수**. 긴 응답에는 아래 응답 길이 상한을 따로 둠(옛 초안 「응답 토큰 분모·건수 병기」를 바꿈)
     long_response_max_tokens: pending   # 판결·결정례 QA·요약 응답의 길이 상한(토큰). 값은 P6 비교 뒤 사람이 정함 — Q2-088
     police_share_min: 0.40     # 2026-11-15 사람 결정 D2-0487: 0.25 → 0.40(잠정 — 최종값은 sftgen 파일럿 양과 시험 학습 25·40·50% 비교로; 반복 상한은 그대로, 모자라면 비율을 낮춤). 옛 설명: 경찰 몫 하한(건수). 분모 = 도메인 몫(general_ratio 밖 70%) — 사람 결정 D2-0119 ①(D2-0116 ⑩ 보충)
-    police_share_targets: [criminal_statute_qa, aihub_115_criminal_issue]   # 경찰 몫으로 세는 것 = 형사 법령 QA 전체 + 115 형사 쟁점(건수).
-                               #   2026-11-15 D2-0487: 경찰 몫 정의를 넓힘 — 위 둘 + sftgen 의 경찰 소관 법령·경찰청 소관 행정규칙·경찰 매뉴얼·교재 기반 문항(몫 이름은 sftgen 계약·mix 계약에서 정함, 그때 이 목록에 더함)
+    police_share_targets: [criminal_statute_qa, aihub_115_criminal_issue, sftgen_law, sftgen_admrule, sftgen_manual, sftgen_textbook]   # 경찰 몫으로 세는 것 = 형사 법령 QA 전체 + 115 형사 쟁점(건수) + sftgen 의 층별 몫 이름 넷.
+                               #   2026-11-15 D2-0487 ⑦: 경찰 몫 정의를 넓힘 — 위 둘 + sftgen 의 경찰 소관 법령(sftgen_law)·경찰청 소관 행정규칙(sftgen_admrule)·경찰 매뉴얼(sftgen_manual)·교재(sftgen_textbook) 문항(이름은 sftgen 계약 §5.3 — 논문 층은 몫 아님)
                                #   경찰 소관 법령은 그 안에서 업샘플(cpt.epochs_max 처럼 반복 상한 안 — 상한 값은 mix 계약)
     domain_reading_max: 0.30   # 도메인 몫 안 문서 독해(MRC) 상한(건수). 행정문서 하위 상한은 Q2-077(초안 추천 0.15)
     news_mrc_share: general    # 017 뉴스 MRC 는 일반 몫으로 셈(도메인 독해 상한 밖)
