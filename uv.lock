@@ -19,6 +19,7 @@ members = [
     "pmodel-prep",
     "pmodel-qagen",
     "pmodel-rephrase",
+    "pmodel-sftgen",
     "pmodel-testing",
     "pmodel-verdict",
     "pmodel-verify",
@@ -507,6 +508,23 @@ requires-dist = [
 name = "pmodel-rephrase"
 version = "0.1.0"
 source = { editable = "tools/rephrase" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-sftgen"
+version = "0.1.0"
+source = { editable = "tools/sftgen" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
