@@ -65,3 +65,4 @@
 - [project-gen-engine-step3-gencli.md](project-gen-engine-step3-gencli.md) — 생성 엔진 단계 3(gc-6): gencli·gencheck·RunEnvMixin·compare 이전 요령·줄 범위 스크립트·reads_params 기록 시험이 잡은 purpose·하네스 거부 패턴
 - [project-judge-compare-round2.md](project-judge-compare-round2.md) — 판정 비교 회차 2(gc-7): 호출 줄 cached 늘 거짓·F.commit derived 고정·샌드박스 _index 링크 사고·워크트리 status 법·포크 분담
 - [project-judge-compare-round4.md](project-judge-compare-round4.md) — 판정 비교 회차 4(판 2.14·gc-8): loop 열쇠 삭제·가짜 엔진 단일 호출·관대 재생 열쇠 대조·고친 규칙이 문답 single 뒤집음·새 파일럿 같은 조각
+- [project-trainset-r1-verify.md](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중복·measure 앞머리, __version__ 글자 그대로, uv.lock 제안본 법, status 바이트 비교

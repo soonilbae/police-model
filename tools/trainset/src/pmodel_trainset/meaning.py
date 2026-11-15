@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [
+        "값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. verifiers 명령은 trainset.probes·trainset.wall_seconds·trainset.peak_rss_mb 만 값이 있다."
+    ],
+    "names": {
+        "trainset.items": "build: 과제 → {candidates, sft, rl, pref, held{보류·제외 이름: 수}}",
+        "trainset.ledger": "build: 단위 = 입력 기록·문서 항목·규칙 상황 — 손실 장부 in = out + Σdropped(이름은 계약 §5·§7 의 보류·제외 이름)",
+        "trainset.polarity": "build: 극성 과제의 표지별 수(원천 비율 그대로 — Q2-169 잠정)",
+        "trainset.chance": "build: 과제 → 무작위·고정 답 전략의 기대 보상(답 없음은 실행 값 u / (u + a))",
+        "trainset.answer_position": "build: 보기 과제의 정답 자리 분포",
+        "trainset.share_tags": "build: 경찰 몫 이름 → 레코드 수",
+        "trainset.context": "build: 지문 붙이기 mode → {수, 글자 수 분위}",
+        "trainset.boundary": "build: 경계 검사 B1~B7 → 뺀 수, by_task(과제별 근접 적중)",
+        "trainset.verifiers": "build: 검증기 이름-판 → 강화학습 과제 수",
+        "trainset.evidence_chars": "build: 과제 → {레코드 수, 근거 발췌 글자 합}",
+        "trainset.answer_in_prompt": "build: 과제 → 지시학습에서 정답이 프롬프트에 든 수(셈만)",
+        "trainset.rule_calc": "build: 규칙 → 틀 → 수, 휴일 연장이 일어난 수, 같은 질문 줄기 최대 반복 수",
+        "trainset.pairs": "build: 선호 쌍 갈래 → 수(원천별)",
+        "trainset.review": "build: 시트 틀 → {검수자 수, 검수자별 다른 판정 비율, 통과 여부}",
+        "trainset.sample": "build·sheet: 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null",
+        "trainset.extrapolated_full": "build·sheet: 표본 실행의 전체 외삽(derive 판 2 와 같은 식) — 표본이 아니면 null",
+        "trainset.wall_seconds": "이 실행의 벽시계 초",
+        "trainset.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
+        "trainset.probes": "verifiers: 검증기 이름-판 → 갈래(correct·wrong·boundary·adversarial) → {n, pass}(사전 검증 셋 결과 — verifiers.json 의 probes 와 같은 값)",
+        "trainset.sheet_rows": "sheet: 시트 행 수",
+    },
+}  # GENERATED

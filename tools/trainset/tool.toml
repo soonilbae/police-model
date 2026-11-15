@@ -1,0 +1,294 @@
+# tools/trainset/tool.toml — 계약 판 1(docs/tools/trainset.md 판 1.1 §8 초안 — 구현 회차 1). 결정적 학습 과제 변환과 검증기 묶음.
+# [parameters] 는 pmodel_trainset.params:TrainsetParams(세 명령의 합집합)에서 생성(`python -m pmodel_trainset toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 회차 1 구현 = verifiers 명령만. build·sheet 는 선언·파라미터만 있고 precheck params.implemented 가 거부(param_value_not_implemented).
+# 계약 초안과 다른 곳(구현 회차 1 보고 — 계약 판 문안 갱신은 contract-designer 몫):
+#   ① sheet 의 여럿 입력 역할 이름 sheet_qa·sheet_clean(초안 qa·clean) — spine·계약 시험이 [[consumes]] 역할 중복을 거부(spec.py 「명령마다 다른 입력은 한 항목의 commands·action 표로」)하고,
+#      build 의 qa·clean 은 하나짜리라 many 를 함께 둘 수 없음
+#   ② measure 이름 trainset.probes·trainset.sheet_rows(초안 verifier.probes·sheet.rows) — 계약 시험이 measure 이름의 앞머리 = 도구 이름을 요구
+
+[tool]
+name = "trainset"
+version = "0.1.0"
+contract_version = 1
+determinism = "deterministic"
+seeded = false                     # 섞기는 sha256 규칙(seed 파라미터는 규칙의 입력)
+image = "pmodel/data-cpu"
+entry = "pmodel_trainset.cli:main"
+precheck = "pmodel_trainset.checks:precheck"
+postcheck = "pmodel_trainset.checks:postcheck"
+params_model = "pmodel_trainset.params:TrainsetParams"
+commands = ["build", "verifiers", "sheet"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level", "num_workers"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-2)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·pbench·chunk 와 바이트 같음 — GE169) 포함
+
+[engines.builtin]
+image = "pmodel/data-cpu"
+
+# ── build 입력(계약 §3.1) — 역할 이름 = 파라미터 이름(spine) ──
+[[consumes]]
+type = "clean_text_jsonl"
+role = "clean"
+required = true
+carries_rights = true
+action = "train"
+commands = ["build"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "qa"
+required = false
+carries_rights = true
+action = "train"
+commands = ["build"]
+
+[[consumes]]
+type = "clean_marks"
+role = "marks"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "id_registry"
+role = "registry_final"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "overlap_index"
+role = "near_index"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist_gen"
+required = false
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "statute"
+required = false
+carries_rights = true
+action = { build = "train", sheet = "train" }   # sheet 도 train 으로 봄(검수가 학습 재료를 고르는 관문 — 보수 쪽)
+commands = ["build", "sheet"]
+
+[[consumes]]
+type = "verifier"
+role = "verifiers"
+required = true
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "audit_sheet"
+role = "interp_sheet"
+required = false
+carries_rights = false
+commands = ["build"]
+
+[[consumes]]
+type = "audit_sheet"
+role = "calc_sheet"
+required = false
+carries_rights = false
+commands = ["build"]
+
+# ── sheet 입력(계약 §3.3 — interp_polarity 틀). 역할 이름은 머리 주석 ① ──
+[[consumes]]
+type = "qa_jsonl"
+role = "sheet_qa"
+required = false
+carries_rights = true
+action = "train"
+many = true
+commands = ["sheet"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "sheet_clean"
+required = false
+carries_rights = true
+action = "train"
+many = true
+commands = ["sheet"]
+
+[[produces]]
+type = "sft_jsonl"
+role = "sft"
+commands = ["build"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "qa", from = "qa", carries_rights = true, optional = true },
+           { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }]   # registry_final·near_index·시트는 부모 아님(GE161)
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "task.enums", "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records",
+             "split.no_blocklist_hit", "record.lineage",
+             "trainset.rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
+             "trainset.calc_prompt_unique",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "rl_tasks"
+role = "rl"
+commands = ["build"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "qa", from = "qa", carries_rights = true, optional = true },
+           { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "verifiers", from = "verifiers", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.prompt_roles", "reward.fields", "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records",
+             "split.no_blocklist_hit", "record.lineage", "reward.gold_passes", "reward.verifier_in_bundle",
+             "trainset.rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
+             "trainset.calc_prompt_unique", "trainset.answer_not_in_prompt", "trainset.chance_below",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "preference_jsonl"
+role = "pref"
+commands = ["build"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "qa", from = "qa", carries_rights = true, optional = true },
+           { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "pair.roles", "pair.distinct", "pair.enums", "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records",
+             "split.no_blocklist_hit", "record.lineage", "trainset.ledger_closure",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "verifier"
+role = "bundle"                    # 역할 이름 bundle(소비 역할 verifiers 와 갈라 둠 — GE145)
+commands = ["verifiers"]
+provenance_class = "derived"
+postcheck = ["verifier.header", "verifier.probes_all_pass", "trainset.vendored_same",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "audit_sheet"
+role = "sheet"
+commands = ["sheet"]
+provenance_class = "derived"
+parents = [{ role = "sheet_qa", from = "sheet_qa", carries_rights = false, optional = true },
+           { role = "statute", from = "statute", carries_rights = false, optional = true }]
+postcheck = ["sheet.fields", "trainset.sheet_no_held_out", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.share_tags_known", "inputs.manifest", "inputs.not_sample",
+         "inputs.boundary_recheck", "inputs.registry_same", "inputs.registry_final_contains", "inputs.blocklist_norm", "inputs.near_rules_known",
+         "inputs.qa_clean_same_source", "inputs.marks_cover", "inputs.statute_is_law", "inputs.sources_allowed", "inputs.verifiers_match",
+         "inputs.rule_articles_present", "inputs.review_passed",
+         "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
+
+[parameters]
+clean = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 그 원천의 정제 문서 clean_text_jsonl(원천 하나, 권리를 나름). build 필수" }
+qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 같은 원천의 사람 저작 QA 기록 qa_jsonl(선택 — 문서 과제만 하는 원천은 없음)" }
+marks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — prep cross 의 표시 겹 clean_marks(제어). build 필수" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 연구용 보존 목록 id_registry(v0, 제어 parent) — 정제 문서의 부모 판과 같아야 함. build 필수" }
+registry_final = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 보존 목록 v0.1 id_registry(제어, 부모 아님) — v0 를 품는지 확인 뒤 한 번 더 거름. build 필수" }
+blocklist = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 학습 차단목록 blocklist(v0.1, 제어 parent). build 필수" }
+near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 봉인 문항 근접 색인 overlap_index(제어, 부모 아님). build 필수" }
+blocklist_gen = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 생성 갈래 차단목록 blocklist(선택, 제어)" }
+statute = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build·sheet — 법령 정제 문서 clean_text_jsonl(선택 — 법령 문답·민사 판결 문답·규칙 계산 원천·rule_table 틀)" }
+verifiers = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 이 도구 verifiers 명령의 검증기 묶음 verifier(제어 parent). build 필수" }
+interp_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 해석례 극성 검수 시트 audit_sheet(선택, 제어) — 없으면 interp_polarity 전부 보류" }
+calc_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 규칙표 검수 시트 audit_sheet(선택, 제어) — 없으면 deadline_calc 전부 보류" }
+sheet_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(interp_polarity 틀) — 형사·행정 QA 기록 qa_jsonl(여럿). 계약 §3.3 의 qa — build 의 qa 와 역할 이름이 겹칠 수 없어(spine 규칙) 이름을 가름" }
+sheet_clean = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(interp_polarity 틀) — 형사·행정 정제 문서 clean_text_jsonl(여럿). 계약 §3.3 의 clean — 같은 이유로 이름을 가름" }
+tasks = { type = "array", required = false, nullable = true, items = "string", min_items = 1, doc = "build — 지을 과제 이름 목록(config trainset.tasks.<원천>). 원천에 맞지 않는 과제면 param_invalid", implemented = [] }
+law_qa_context = { type = "string", required = false, nullable = true, enum = ["unit", "none", "both"], doc = "build — 법령 문답 지시학습에 근거 조 글을 붙일지(Q2-171 잠정 unit). 강화학습 프롬프트에는 어떤 값이든 붙이지 않음" }
+polarity_balance = { type = "string", required = false, nullable = true, enum = ["natural", "downsample", "upsample"], doc = "build — 긍정/부정 과제의 두 답 비율(Q2-169 잠정 natural)" }
+interp_polarity_gate = { type = "object", required = false, nullable = true, fields = { sample_n = "int", reviewers = "int", max_error_rate = "float", filled_path = "string?", filled_sha256 = "string?" }, doc = "build·sheet — 해석례 극성 검수 관문 {sample_n, reviewers, max_error_rate, filled_path, filled_sha256} — 뒤 둘이 null 이면 interp_polarity 전부 보류" }
+rule_calc = { type = "object", required = false, nullable = true, fields = { per_rule_max = "int?", reviewers = "int?", filled_path = "string?", filled_sha256 = "string?" }, doc = "build·sheet — 규칙 계산 과제 {per_rule_max, reviewers, filled_path, filled_sha256}(사람 값) — 양식 둘이 null 이면 deadline_calc 전부 보류" }
+mrc_unanswerable_pairs = { type = "bool", required = false, nullable = true, doc = "build — MRC 「답 없음」 선호 쌍을 낼지(config qa.mrc_unanswerable_pairs)" }
+qa_quality = { type = "object", required = false, nullable = true, fields = { context_dependent = "string", instruction_only = "string", answer_not_in_context = "string", question_echo_top1 = "string", max_answer_chars_sft = "int" }, doc = "build — config qa.quality 통째로" }
+civil_prec_qa = { type = "string", required = false, nullable = true, enum = ["cited_article_must_exist_in_statute", "all"], doc = "build — 민사 판결 문답의 사용 조건(config qa.civil_prec_qa)" }
+civil_qa_uses = { type = "array", required = false, nullable = true, items = "string", doc = "build — 민사 QA 의 허용 용도(config qa.civil_qa_uses)" }
+llm_generated_policy = { type = "object", required = false, nullable = true, fields = { reviewed_llm_train = "string", expert_full_reviewed_eval = "string", eval_audit_max_error_rate = "float", prohibited_models = "array[string]" }, doc = "build — LLM 생성이 섞인 QA 의 용도 규칙(config qa.llm_generated_policy)" }
+unknown_origin = { type = "string", required = false, nullable = true, doc = "build — 생성 출처 불명 QA 의 처리(config qa.unknown_origin)" }
+share_tags_known = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 몫 이름 목록(config sft.mix.police_share_targets) — 이 도구가 쓰는 이름이 없으면 share_tag_unknown" }
+police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 소관 부처 목록(config synth.generation.pilot.police_ministries — sftgen 과 같은 키)" }
+near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int?", jaccard_from_chars = "int?", jaccard = "float?", short_min_words = "int?", answer_token_vocab = "array[string]?" }, doc = "build·sheet — 질문 근접 중복 경계값(config holdout.near_dup — 짧은 글 규칙)" }
+frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = [] }
+template = { type = "string", default = "tmpl-1", doc = "build — 틀 문구 판(계약 상수)" }
+seed = { type = "int", minimum = 0, default = 0, doc = "build·sheet — 보기 섞기·표집 시드(sha256 규칙). 보존 조의 오답 보기 씨앗(계약 상수 0)과 무관" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "build·sheet — 표본 실행: 원천 기록·문서 해시 순 앞 N(공통 §A3)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 결과는 워커 수와 무관)" }
+
+# 값의 뜻 — 명령마다 해당 없는 measure 는 null(재지 않음). 0 은 「재어 보니 0」이다. verifiers 명령은 trainset.probes·trainset.wall_seconds·trainset.peak_rss_mb 만 값이 있다.
+[measures]
+names = [
+  "trainset.items",              # build: 과제 → {candidates, sft, rl, pref, held{보류·제외 이름: 수}}
+  "trainset.ledger",             # build: 단위 = 입력 기록·문서 항목·규칙 상황 — 손실 장부 in = out + Σdropped(이름은 계약 §5·§7 의 보류·제외 이름)
+  "trainset.polarity",           # build: 극성 과제의 표지별 수(원천 비율 그대로 — Q2-169 잠정)
+  "trainset.chance",             # build: 과제 → 무작위·고정 답 전략의 기대 보상(답 없음은 실행 값 u / (u + a))
+  "trainset.answer_position",    # build: 보기 과제의 정답 자리 분포
+  "trainset.share_tags",         # build: 경찰 몫 이름 → 레코드 수
+  "trainset.context",            # build: 지문 붙이기 mode → {수, 글자 수 분위}
+  "trainset.boundary",           # build: 경계 검사 B1~B7 → 뺀 수, by_task(과제별 근접 적중)
+  "trainset.verifiers",          # build: 검증기 이름-판 → 강화학습 과제 수
+  "trainset.evidence_chars",     # build: 과제 → {레코드 수, 근거 발췌 글자 합}
+  "trainset.answer_in_prompt",   # build: 과제 → 지시학습에서 정답이 프롬프트에 든 수(셈만)
+  "trainset.rule_calc",          # build: 규칙 → 틀 → 수, 휴일 연장이 일어난 수, 같은 질문 줄기 최대 반복 수
+  "trainset.pairs",              # build: 선호 쌍 갈래 → 수(원천별)
+  "trainset.review",             # build: 시트 틀 → {검수자 수, 검수자별 다른 판정 비율, 통과 여부}
+  "trainset.sample",             # build·sheet: 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null
+  "trainset.extrapolated_full",  # build·sheet: 표본 실행의 전체 외삽(derive 판 2 와 같은 식) — 표본이 아니면 null
+  "trainset.wall_seconds",       # 이 실행의 벽시계 초
+  "trainset.peak_rss_mb",        # 이 프로세스의 최대 상주 메모리(MB)
+  "trainset.probes",             # verifiers: 검증기 이름-판 → 갈래(correct·wrong·boundary·adversarial) → {n, pass}(사전 검증 셋 결과 — verifiers.json 의 probes 와 같은 값)
+  "trainset.sheet_rows",         # sheet: 시트 행 수
+]
+
+# 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/trainset.md §8.1). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이나 명령은 이 판에서 구현되지 않았습니다(메시지에 구현된 값). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꾸거나, 그 명령의 run 을 레시피에서 빼고 구현 회차를 기다립니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(clean = prep clean, marks = prep cross, registry·registry_final·blocklist·near_index = pbench, qa = ingest, verifiers = trainset verifiers)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물이 계약 경계 검사를 통과하지 못했거나 입력끼리 판이 맞지 않습니다(메시지에 검사 이름 — 보존 목록 판·근접 색인 규칙 판·규칙표 근거 조 글 등). 보존 목록 판이 다르면 정제(`pmodel run clean`)를 지금 판으로 다시 돌린 뒤, 규칙표 근거 조 글이 바뀌었으면 규칙표 새 판과 재검수 뒤 이 단계를 다시 돌립니다. 상류 도구 결함이면 그 단계를 고친 판으로 다시 돌립니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). 결정적 도구라 그대로 다시 돌려도 같은 실패가 납니다 — status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+source_not_allowed = { class = "config", exit = 2, recovery = "원천은 설정의 용도 규칙에서 이 산출(지시학습·강화학습·선호 쌍)이 허용되지 않습니다(메시지에 원천 이름·근거 키). 이 원천의 run 을 레시피에서 끄거나(`sources.use`), 용도 결정을 사람에게 올립니다(`pmodel decide`). 값을 바꾸지 말고 결정 문서(docs/decisions/open.md)를 먼저 봅니다" }
+share_tag_unknown = { class = "config", exit = 2, recovery = "이 도구가 쓰는 경찰 몫 이름(메시지에 이름)이 config `sft.mix.police_share_targets` 에 없습니다. 몫 이름이 없으면 혼합 단계가 경찰 몫을 잘못 셉니다(D2-0487 ⑦). 그 목록에 메시지의 이름을 더하거나(사람 값), 이름을 바꾸려면 이 도구 계약과 함께 바꿉니다" }
+verifier_mismatch = { class = "contract", exit = 2, recovery = "입력 검증기 묶음(메시지에 content_id 앞 12)의 검증기 sha 가 이 도구 안 사본과 다릅니다 — 검증기 패키지 판이 갈렸습니다. `pmodel run trainset_verifiers` 로 묶음을 지금 판으로 다시 만들고 승인한 뒤 이 단계를 다시 돌립니다" }
+review_mismatch = { class = "config", exit = 2, recovery = "config 의 검수 양식(메시지에 경로)이 sha·행 집합·검수자 수 가운데 한 항목에서 입력 시트(메시지에 content_id 앞 12)와 맞지 않습니다. 시트를 다시 만들었으면 새 시트로 검수를 다시 받고 양식 경로·sha 를 config 에 적습니다 — 검수 기준을 못 넘은 것은 이 오류가 아니라 그 과제만 보류로 셉니다(`trainset.review`)" }
+
+[smoke]
+max_seconds = 30        # 사람 결정 D2-0491 ① — 도구당 30초. 범위 = verifiers 명령(사본 사전 검증 셋 전부, 계약 §8.4)
+network = false

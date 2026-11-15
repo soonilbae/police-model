@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: Apache-2.0
+"""trainset 파라미터 — docs/tools/trainset.md §8.1 표가 문안. 기본값은 이 모델에만.
+
+`TrainsetParams` = 세 명령의 합집합(tool.toml [parameters] 생성용 — 명령마다 필수인 값도 여기서는 선택). 실행 검증은 명령별 모델(`MODELS`).
+구현 회차 1: `verifiers` 명령만 구현 — `build`·`sheet` 는 모델만 있고 precheck `params.implemented` 가 거부한다.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+_STRICT = ConfigDict(extra="forbid", frozen=True)
+
+TASKS_IMPLEMENTED: tuple[str, ...] = ()  # 회차 2~5 에서 채움
+FRAMES_IMPLEMENTED: tuple[str, ...] = ()  # 회차 4·5 에서 채움
+COMMANDS_IMPLEMENTED = ("verifiers",)
+TaskName = Literal[
+    "aihub_115_issue",
+    "criminal_statute_qa",
+    "admin_statute_qa",
+    "mrc_span",
+    "mrc_boolean",
+    "mrc_choice",
+    "mrc_unanswerable",
+    "mrc_unanswerable_pair",
+    "disposition_labels",
+    "charge_names",
+    "holding_to_summary",
+    "holding_polarity",
+    "reference_articles",
+    "article_number",
+    "article_cloze",
+    "judgment_qa",
+    "judgment_sum",
+    "decision_qa",
+    "decision_sum",
+    "interp_qa",
+    "interp_sum",
+    "interp_polarity",
+    "civil_judgment_qa",
+    "deadline_calc",
+]
+#: build 의 과제 이름(config `trainset.tasks.<원천>` 의 값 — 계약 §5·§10). 115 형사 분류는 도구가 산출 과제 이름을 가름(값 아님)
+TASKS: tuple[str, ...] = get_args(TaskName)
+
+
+class ArtRef(BaseModel):
+    model_config = _STRICT
+    ref: str
+    content_id: str = Field(pattern=r"^merkle:sha256:[0-9a-f]{64}$")
+    path: str = Field(pattern=r"^<output>/")
+
+
+class InterpPolarityGate(BaseModel):
+    """해석례 극성 검수 관문(config trainset.interp_polarity_gate — Q2-170 잠정값 + 검수 기록, 계약 §5.9)."""
+
+    model_config = _STRICT
+    sample_n: int = Field(ge=1)
+    reviewers: int = Field(ge=1)
+    max_error_rate: float = Field(ge=0.0, le=1.0)
+    filled_path: str | None = None
+    filled_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class RuleCalc(BaseModel):
+    """규칙 계산 과제(config trainset.rule_calc — 사람 값, 계약 §5.8·§10). 양식 둘이 null 이면 T14 전부 보류."""
+
+    model_config = _STRICT
+    per_rule_max: int | None = Field(default=None, ge=1)
+    reviewers: int | None = Field(default=None, ge=1)
+    filled_path: str | None = None
+    filled_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class QaQuality(BaseModel):
+    """config qa.quality 통째로(값은 그대로 — 읽는 쪽이 이 도구로 옮겨 옴, 계약 §1.3 ②)."""
+
+    model_config = _STRICT
+    context_dependent: str = Field(min_length=1)
+    instruction_only: str = Field(min_length=1)
+    answer_not_in_context: str = Field(min_length=1)
+    question_echo_top1: str = Field(min_length=1)
+    max_answer_chars_sft: int = Field(ge=1)
+
+
+class LlmGeneratedPolicy(BaseModel):
+    """config qa.llm_generated_policy 그대로(D2-0089)."""
+
+    model_config = _STRICT
+    reviewed_llm_train: Literal["allow", "deny"]
+    expert_full_reviewed_eval: Literal["allow", "deny"]
+    eval_audit_max_error_rate: float = Field(ge=0.0, le=1.0)
+    prohibited_models: list[str]
+
+
+class NearDup(BaseModel):
+    """질문 근접 중복 경계값(config holdout.near_dup — pbench 와 같은 꼴, 계약 §7 B4 의 짧은 글 규칙이 읽음)."""
+
+    model_config = _STRICT
+    exact_max_chars: int | None = Field(default=None, ge=0)
+    jaccard_from_chars: int | None = Field(default=None, ge=1)
+    jaccard: float | None = Field(default=None, gt=0.0, le=1.0)
+    short_min_words: int | None = Field(default=None, ge=1)
+    answer_token_vocab: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> NearDup:
+        if (
+            self.jaccard_from_chars is not None
+            and self.exact_max_chars is not None
+            and self.jaccard_from_chars <= self.exact_max_chars
+        ):
+            raise ValueError("jaccard_from_chars 는 exact_max_chars 보다 커야 합니다")
+        return self
+
+
+def _doc(text: str, **extra: object) -> dict[str, object]:
+    return {"doc": text, **extra}
+
+
+D_CLEAN = _doc("build — 그 원천의 정제 문서 clean_text_jsonl(원천 하나, 권리를 나름). build 필수")
+D_QA = _doc("build — 같은 원천의 사람 저작 QA 기록 qa_jsonl(선택 — 문서 과제만 하는 원천은 없음)")
+D_MARKS = _doc("build — prep cross 의 표시 겹 clean_marks(제어). build 필수")
+D_REGISTRY = _doc(
+    "build — 연구용 보존 목록 id_registry(v0, 제어 parent) — 정제 문서의 부모 판과 같아야 함. build 필수"
+)
+D_REGISTRY_FINAL = _doc(
+    "build — 보존 목록 v0.1 id_registry(제어, 부모 아님) — v0 를 품는지 확인 뒤 한 번 더 거름. build 필수"
+)
+D_BLOCKLIST = _doc("build — 학습 차단목록 blocklist(v0.1, 제어 parent). build 필수")
+D_NEAR_INDEX = _doc("build — 봉인 문항 근접 색인 overlap_index(제어, 부모 아님). build 필수")
+D_BLOCKLIST_GEN = _doc("build — 생성 갈래 차단목록 blocklist(선택, 제어)")
+D_STATUTE = _doc(
+    "build·sheet — 법령 정제 문서 clean_text_jsonl(선택 — 법령 문답·민사 판결 문답·규칙 계산 원천·rule_table 틀)"
+)
+D_VERIFIERS = _doc("build — 이 도구 verifiers 명령의 검증기 묶음 verifier(제어 parent). build 필수")
+D_INTERP_SHEET = _doc(
+    "build — 해석례 극성 검수 시트 audit_sheet(선택, 제어) — 없으면 interp_polarity 전부 보류"
+)
+D_CALC_SHEET = _doc(
+    "build — 규칙표 검수 시트 audit_sheet(선택, 제어) — 없으면 deadline_calc 전부 보류"
+)
+D_SHEET_QA = _doc(
+    "sheet(interp_polarity 틀) — 형사·행정 QA 기록 qa_jsonl(여럿). 계약 §3.3 의 qa — build 의 qa 와 역할 이름이 겹칠 수 없어(spine 규칙) 이름을 가름"
+)
+D_SHEET_CLEAN = _doc(
+    "sheet(interp_polarity 틀) — 형사·행정 정제 문서 clean_text_jsonl(여럿). 계약 §3.3 의 clean — 같은 이유로 이름을 가름"
+)
+D_TASKS = _doc(
+    "build — 지을 과제 이름 목록(config trainset.tasks.<원천>). 원천에 맞지 않는 과제면 param_invalid",
+    implemented=list(TASKS_IMPLEMENTED),
+)
+D_LAW_QA_CONTEXT = _doc(
+    "build — 법령 문답 지시학습에 근거 조 글을 붙일지(Q2-171 잠정 unit). 강화학습 프롬프트에는 어떤 값이든 붙이지 않음"
+)
+D_POLARITY_BALANCE = _doc("build — 긍정/부정 과제의 두 답 비율(Q2-169 잠정 natural)")
+D_INTERP_GATE = _doc(
+    "build·sheet — 해석례 극성 검수 관문 {sample_n, reviewers, max_error_rate, filled_path, filled_sha256} — 뒤 둘이 null 이면 interp_polarity 전부 보류"
+)
+D_RULE_CALC = _doc(
+    "build·sheet — 규칙 계산 과제 {per_rule_max, reviewers, filled_path, filled_sha256}(사람 값) — 양식 둘이 null 이면 deadline_calc 전부 보류"
+)
+D_MRC_PAIRS = _doc("build — MRC 「답 없음」 선호 쌍을 낼지(config qa.mrc_unanswerable_pairs)")
+D_QA_QUALITY = _doc("build — config qa.quality 통째로")
+D_CIVIL_PREC = _doc("build — 민사 판결 문답의 사용 조건(config qa.civil_prec_qa)")
+D_CIVIL_USES = _doc("build — 민사 QA 의 허용 용도(config qa.civil_qa_uses)")
+D_LLM_POLICY = _doc("build — LLM 생성이 섞인 QA 의 용도 규칙(config qa.llm_generated_policy)")
+D_UNKNOWN = _doc("build — 생성 출처 불명 QA 의 처리(config qa.unknown_origin)")
+D_SHARE = _doc(
+    "build — 경찰 몫 이름 목록(config sft.mix.police_share_targets) — 이 도구가 쓰는 이름이 없으면 share_tag_unknown"
+)
+D_MINISTRIES = _doc(
+    "build — 경찰 소관 부처 목록(config synth.generation.pilot.police_ministries — sftgen 과 같은 키)"
+)
+D_NEAR = _doc("build·sheet — 질문 근접 중복 경계값(config holdout.near_dup — 짧은 글 규칙)")
+D_FRAME = _doc("sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented=list(FRAMES_IMPLEMENTED))
+D_TEMPLATE = _doc("build — 틀 문구 판(계약 상수)")
+D_SEED = _doc(
+    "build·sheet — 보기 섞기·표집 시드(sha256 규칙). 보존 조의 오답 보기 씨앗(계약 상수 0)과 무관"
+)
+D_LIMIT = _doc("build·sheet — 표본 실행: 원천 기록·문서 해시 순 앞 N(공통 §A3)")
+D_LOG = _doc("로그 수준(cache_ignore)")
+D_WORKERS = _doc("작업자 수(cache_ignore — 결과는 워커 수와 무관)")
+
+LogLevel = Literal["debug", "info", "warning", "error"]
+LawQaContext = Literal["unit", "none", "both"]
+PolarityBalance = Literal["natural", "downsample", "upsample"]
+CivilPrec = Literal["cited_article_must_exist_in_statute", "all"]
+CivilUse = Literal["sft", "fewshot", "bench"]
+Frame = Literal["interp_polarity", "rule_table"]
+
+
+class TrainsetParams(BaseModel):
+    """세 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
+
+    model_config = _STRICT
+    clean: ArtRef | None = Field(default=None, json_schema_extra=D_CLEAN)
+    qa: ArtRef | None = Field(default=None, json_schema_extra=D_QA)
+    marks: ArtRef | None = Field(default=None, json_schema_extra=D_MARKS)
+    registry: ArtRef | None = Field(default=None, json_schema_extra=D_REGISTRY)
+    registry_final: ArtRef | None = Field(default=None, json_schema_extra=D_REGISTRY_FINAL)
+    blocklist: ArtRef | None = Field(default=None, json_schema_extra=D_BLOCKLIST)
+    near_index: ArtRef | None = Field(default=None, json_schema_extra=D_NEAR_INDEX)
+    blocklist_gen: ArtRef | None = Field(default=None, json_schema_extra=D_BLOCKLIST_GEN)
+    statute: ArtRef | None = Field(default=None, json_schema_extra=D_STATUTE)
+    verifiers: ArtRef | None = Field(default=None, json_schema_extra=D_VERIFIERS)
+    interp_sheet: ArtRef | None = Field(default=None, json_schema_extra=D_INTERP_SHEET)
+    calc_sheet: ArtRef | None = Field(default=None, json_schema_extra=D_CALC_SHEET)
+    sheet_qa: list[ArtRef] | None = Field(default=None, json_schema_extra=D_SHEET_QA)
+    sheet_clean: list[ArtRef] | None = Field(default=None, json_schema_extra=D_SHEET_CLEAN)
+    tasks: list[TaskName] | None = Field(default=None, min_length=1, json_schema_extra=D_TASKS)
+    law_qa_context: LawQaContext | None = Field(default=None, json_schema_extra=D_LAW_QA_CONTEXT)
+    polarity_balance: PolarityBalance | None = Field(
+        default=None, json_schema_extra=D_POLARITY_BALANCE
+    )
+    interp_polarity_gate: InterpPolarityGate | None = Field(
+        default=None, json_schema_extra=D_INTERP_GATE
+    )
+    rule_calc: RuleCalc | None = Field(default=None, json_schema_extra=D_RULE_CALC)
+    mrc_unanswerable_pairs: bool | None = Field(default=None, json_schema_extra=D_MRC_PAIRS)
+    qa_quality: QaQuality | None = Field(default=None, json_schema_extra=D_QA_QUALITY)
+    civil_prec_qa: CivilPrec | None = Field(default=None, json_schema_extra=D_CIVIL_PREC)
+    civil_qa_uses: list[CivilUse] | None = Field(default=None, json_schema_extra=D_CIVIL_USES)
+    llm_generated_policy: LlmGeneratedPolicy | None = Field(
+        default=None, json_schema_extra=D_LLM_POLICY
+    )
+    unknown_origin: str | None = Field(default=None, min_length=1, json_schema_extra=D_UNKNOWN)
+    share_tags_known: list[str] | None = Field(default=None, json_schema_extra=D_SHARE)
+    police_ministries: list[str] | None = Field(default=None, json_schema_extra=D_MINISTRIES)
+    near_dup: NearDup | None = Field(default=None, json_schema_extra=D_NEAR)
+    frame: Frame | None = Field(default=None, json_schema_extra=D_FRAME)
+    template: Literal["tmpl-1"] = Field(default="tmpl-1", json_schema_extra=D_TEMPLATE)
+    seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
+    log_level: LogLevel = Field(default="info", json_schema_extra=D_LOG)
+    num_workers: int = Field(default=0, ge=0, json_schema_extra=D_WORKERS)
+
+
+class VerifiersParams(BaseModel):
+    """verifiers — 입력 없음(정본 패키지의 도구 안 사본에서 만듦, 계약 §3.2)."""
+
+    model_config = _STRICT
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class BuildParams(BaseModel):
+    """build — 원천 하나 → 그 원천의 과제들(계약 §3.1). 회차 2 부터 구현."""
+
+    model_config = _STRICT
+    clean: ArtRef
+    qa: ArtRef | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    statute: ArtRef | None = None
+    verifiers: ArtRef
+    interp_sheet: ArtRef | None = None
+    calc_sheet: ArtRef | None = None
+    tasks: list[TaskName] = Field(min_length=1)
+    law_qa_context: LawQaContext
+    polarity_balance: PolarityBalance
+    interp_polarity_gate: InterpPolarityGate
+    rule_calc: RuleCalc
+    mrc_unanswerable_pairs: bool
+    qa_quality: QaQuality
+    civil_prec_qa: CivilPrec
+    civil_qa_uses: list[CivilUse]
+    llm_generated_policy: LlmGeneratedPolicy
+    unknown_origin: str = Field(min_length=1)
+    share_tags_known: list[str]
+    police_ministries: list[str]
+    near_dup: NearDup
+    template: Literal["tmpl-1"] = "tmpl-1"
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class SheetParams(BaseModel):
+    """sheet — 틀마다 run 하나(계약 §3.3). 회차 4·5 에서 구현."""
+
+    model_config = _STRICT
+    frame: Frame
+    sheet_qa: list[ArtRef] | None = None
+    sheet_clean: list[ArtRef] | None = None
+    statute: ArtRef | None = None
+    interp_polarity_gate: InterpPolarityGate | None = None
+    rule_calc: RuleCalc | None = None
+    near_dup: NearDup | None = None
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+PARAMS_MODEL = TrainsetParams  # tool.toml [tool].params_model
+MODELS: dict[str, type[BaseModel]] = {
+    "build": BuildParams,
+    "verifiers": VerifiersParams,
+    "sheet": SheetParams,
+}
+#: 명령 → 그 명령이 받는 키(다른 명령의 키를 쓰면 어느 명령의 키인지 알려 줌)
+COMMAND_KEYS: dict[str, tuple[str, ...]] = {c: tuple(m.model_fields) for c, m in MODELS.items()}
+#: 없어진·바뀐 키(키 → 이주 안내). 판 1 은 비어 있음
+OUTDATED: dict[str, str] = {}
+CACHE_IGNORE = ("log_level", "num_workers")
