@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from . import plugins_check, plugins_judge, plugins_request  # noqa: F401 — import 가 등록(plugins_judge = 판정 변형, 묶음 선언 밖)
+from . import plugins_check, plugins_judge, plugins_request  # noqa: F401 — import 가 등록(plugins_judge = 문장 맞대기 rp.align — 판 2.14 부터 묶음 plugins.context)
 from .pluginreg import REGISTRY
 
 __all__ = ["REGISTRY"]

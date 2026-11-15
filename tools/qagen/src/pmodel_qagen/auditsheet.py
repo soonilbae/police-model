@@ -3,7 +3,8 @@
 
 시트 꼴 둘: 지금 꼴 `{id, source, question, answer, chunk_text, form}`(audit9·11·13·15) · 옛 꼴 `{id, task, prompt_seen_by_judge}`(audit4·5 — 판정 프롬프트 안
 `<원문>`·`<후보>` 블록, 후보는 「질문: …/정답 구절: …」 또는 「진술: …/정답: …/바꾼 값: …」). 라벨 꼴: `qa-v1`(verdict — 옛 기준, 판정 비교에 안 씀 → defect null) ·
-`qa-v2`(strict/soft — D2-0464). 라벨만 있는 판(audit6)은 라벨 줄의 `sheet` 칸으로 앞 판 행에 붙는다(엔진이 함).
+`qa-v2`(strict/soft — D2-0464). 라벨만 있는 판(audit6)은 라벨 줄의 `sheet` 칸으로 앞 판 행에 붙는다(엔진이 함). 새 통과분 추가 라벨 꼴(audit17 — D2-0478 ②)
+`{id, source, original, candidate}`(candidate = 옛 후보 블록과 같은 「질문:/진술: …」 글) + 열쇠 `{id, item_id, arms, unit_id}` 은 층위 new_pass, 행 origin.item_id 로 판정 항목에 붙는다.
 
 행의 글(`text`) = 생성 칸 구조 출력의 글 칸(질문 `question` 또는 진술 `statement` — 기준 장부 시도 `text_sha256` 이 이 글의 sha ㉠). 참거짓의 거짓 진술은 판정에
 **코드가 바꾼 글**이 들어가므로(GE53) 시트 글이 시도 글과 다를 수 있다 — `text_is_judge_input` 이 그것을 적는다(옛 꼴은 언제나 판정 프롬프트 안 글 = 참).
@@ -59,6 +60,8 @@ def pair_models(pair: Any) -> tuple[str | None, str | None]:
 
 def layer_of(key: Mapping[str, Any] | None) -> str:
     k = key or {}
+    if k.get("item_id") is not None:
+        return "new_pass"  # 새 통과분 추가 라벨(열쇠가 판정 항목 id 를 가리킴 — audit17)
     if k.get("layer") is not None:
         return {"accepted": "judge_pass", "c1_rejected": "c1_fail"}.get(str(k["layer"]), "unknown")
     if k.get("outcome") is not None:
@@ -90,6 +93,12 @@ def sheet_row(sheet: Mapping[str, Any], key: Mapping[str, Any] | None) -> dict[s
         }
         text, answer, form = _old_candidate(blocks.get("후보", ""))
         source_text, src_name = blocks.get("원문", ""), None
+    elif (
+        "candidate" in sheet and "original" in sheet
+    ):  # 새 통과분 추가 라벨 꼴(audit17) — 판정에 보인 후보 블록 글
+        old = True
+        text, answer, form = _old_candidate(str(sheet["candidate"]))
+        source_text, src_name = str(sheet.get("original") or ""), sheet.get("source")
     else:
         text, answer, form = (
             str(sheet.get("question") or ""),
@@ -122,6 +131,7 @@ def sheet_row(sheet: Mapping[str, Any], key: Mapping[str, Any] | None) -> dict[s
             "answer": answer,
             "old_sheet": old,
         },
+        **({"item_id": str(k["item_id"])} if k.get("item_id") else {}),
     }
 
 

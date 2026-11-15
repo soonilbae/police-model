@@ -127,15 +127,11 @@ def test_harness_bound_tools_are_exactly_declared_and_judge_is_isolated(tmp_path
             "chat_template_kwargs": {"enable_thinking": False}
         }
     for c in judge:
-        assert {t["function"]["name"] for t in c["request"]["tools"]} == {
-            "read_source",
-            "read_neighbor",
-            "verify_quote",
-            "JudgeOut",
-        }, "판 2.4: get_c1_results 도구는 없음 — 기계 검사는 사용자 메시지 요약으로"
-        vq = next(t for t in c["request"]["tools"] if t["function"]["name"] == "verify_quote")
-        assert vq["function"]["parameters"]["properties"]["quotes"]["type"] == "array"
+        # 판 2.14(문장 맞대기 — D2-0486 ①): 판정·망침 칸은 도구 없는 한 번 호출(구조 출력 JudgeOut) + 문장 짝 표
+        assert c["request"]["tools"] is None and c["request"]["tool_choice"] is None
+        assert c["request"]["response_format"]["json_schema"]["name"] == "JudgeOut"
         umsg = c["request"]["messages"][1]["content"]
+        assert "<문장 짝>" in umsg and "짝 1:" in umsg
         assert "<기계 검사>" in umsg and "</기계 검사>" in umsg
         if c["cell"] == "judge":  # 망침 표본은 1차 검사 결과가 없음
             assert "통과:" in umsg and "숫자" in umsg
@@ -166,7 +162,7 @@ def test_harness_bound_tools_are_exactly_declared_and_judge_is_isolated(tmp_path
             "task",
         }
         for c in gen + judge
-        for t in [x["function"]["name"] for x in c["request"]["tools"]]
+        for t in [x["function"]["name"] for x in c["request"]["tools"] or []]
     )
     # 음성 대조: 생성 대화를 이어 판정하는 대역은 판정 요청에 생성 시스템 프롬프트가 보여 잡힌다
     bad = json.loads(json.dumps(judge[0]))

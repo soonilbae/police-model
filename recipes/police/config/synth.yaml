@@ -113,7 +113,7 @@ synth:
       #   재는 것이 다름 — 이 기준 = 판정 통과분 전체의 결함(두 감사자 일치, 개선 반복의 표본) · answer_audit = 정답 자체의 오류율(검사기 보정 표본).
       #   둘 다 만족해야 대량 생성. 한쪽만 만족하면 막힘. 같은 표본으로 둘을 재지 않음(표본·감사 기준이 다름). synth.fact_check_fail_max_pct(사실 보존 검사 실패율)와도 따로 둠
     judge_compare:                        # D2-0471 ②·D2-0478·D2-0479 ① — 단계 3 판정 방식 비교 채택 기준(기준 갈래 = current). 판정 모델은 모든 갈래 gpt-oss — cross_judge.pairs 가 정본(D2-0478 ①)
-      acceptance_drop_max_pp: 3           # 채택률(단위)이 이만큼까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄) — 모든 갈래(D2-0471 ②)
+      acceptance_drop_max_pp: 3           # 채택률(단위)이 이만큼까지 떨어져도 비열등 — 점 추정(단위 짝 차의 평균)으로 봄(D2-0478 ④ 와 같은 꼴 — D2-0486 ③ 고침, 부트스트랩 구간은 참고로만). 비용 절감 갈래만 거름 — 품질 개선 갈래는 기록만(D2-0479 ①·D2-0483)
       defect_rise_max_pp: 5               # 판정 통과분 결함률이 이만큼까지 올라도 비열등 — 비용 절감 갈래만(D2-0471 ②)
       require_cost_reduction: true        # 채택 1건당 토큰(생성 + 판정)이 줄어야 채택 — 비용 절감 갈래(LLM 도구 끄기)만(D2-0479 ①)
       quality_cost_cap: 1.5               # 사람 결정 D2-0483(Q2-168 닫힘 — 설계 Q-E20): 기준 갈래(current) 채택 1건당 토큰의 배수. 품질 개선 갈래(다르게쓰기만)의 채택 1건당 토큰 상한.
@@ -142,8 +142,10 @@ synth:
         audit13: {key.jsonl: fc61ccda23af08e6ebf4cc10ae02936f663dce7e133ed0476c17a8d9df73352d, labels_A.jsonl: ceba7fb1864edae2de773b70f8e65b239d91f0f9f363d9d083c02b5dd5fb4e78, labels_B.jsonl: 23c4c8d3ab7b42f0f65931ba2fb290d8a6f368b525da4545f1111c0707e93321, sheet.jsonl: 7bf0abdea088699e3022ab41d950f4767352ea6cd0caf49e3bfa53e71588ab90}
         audit14: {key.jsonl: c4b0d1f737fcf7a645b2fcba5aeb9df9973910c365a9465d0b2d65ca80d4b37a, labels_A.jsonl: 48c553027360e3fe9c2c1949300fddceef63448bd6b030b7eb84495982a3f1ad, labels_B.jsonl: d6e8bbdcfef06e832a5e737de9ad145fe2d9c1b1c8b23c45fd66099655567df7, sheet1.jsonl: ae2c1b64ec33902ea3c78efb72de4c03f9d07338b4afe5a1286a8b02cd8ba6eb, sheet2.jsonl: 514cfa6b38098ebed3ccb76478d9e9f9fc25187793d77e0fe7757428ed0f6cd1, sheet3.jsonl: 3d2599bfd1dd1383662335f62a088278f762dd15d67fddf0d69d68de0b4264cc}
         audit15: {key.jsonl: 6f6ce679f6a78ba425cabc2a4df1cc32a7582b266fbd01f2de493ab9592e9a5d, labels_A.jsonl: 8d51a934c29d8e4f027524c9bd638bfc9c65100ddb5399548465d09ac8652642, labels_B.jsonl: 3d6ed4e1104d02be433892a280749fb6ce69d5cdf99333626afeb92c4de44ef3, sheet1.jsonl: 00546af6e2b0cf3e401062e080eac2abfe027a02439b172098e5d0acc297a290, sheet2.jsonl: e39bc0d82a95533c887bfdcca30b71422a52339f2a894da4b489df4a8f498077, sheet3.jsonl: e5dba5b776f2fa8f920529927386006ea14f1c3919248752a65fe4bcdd4ac799}
-      rephrase: [audit4, audit5, audit7, audit8, audit10, audit12, audit14]   # audit14 = 새 표본 감사였고 개발 묶음에 넣음(D2-0477). audit4 는 저장하되 판정 비교에서는 재구성 불가(GE54 — chunk_absent)
-      qagen: [audit4, audit5, audit6, audit9, audit11, audit13, audit15]      # audit6 = audit4·5 문답 행의 새 기준 라벨, audit15 는 D2-0477
+        audit16: {key.jsonl: e2a19ae59b5147e713fec784a5bcac7684af2a10db63987cb55155e524802f1b, labels_A.jsonl: 069e384f187a37460885f2cddfee74c6f3a9f5d77406bc9d6dbbc4554e8f5654, labels_B.jsonl: fbfc89c4e44c02c5cccdf0b71900629b34cd00709f46e06155aec559ede3f4be, sheet.jsonl: b98663e0fcd9c45887405bf527a0f3312383c450bd4466f74b2bd9422fc9eb55}   # 새 통과분 추가 라벨 다르게쓰기 59(D2-0484·D2-0486 — 층위 new_pass, 열쇠 item_id)
+        audit17: {key.jsonl: 05fd182280eb3e3ed378302bd3fcd2d272f72e1acf12bca99364800066ab270e, labels_A.jsonl: 8e3270b505cccce38be5fab12f0ab997b4f2b20cdeb6e94e0c159ac1ab87e97e, labels_B.jsonl: a4ecabbe5133ba30973b529c016f272c26ef2a1540f08f16a9f6d047d6e3b295, sheet.jsonl: b0652b49126fd395458bba3b838ecde95f3b98949d8516d40c65f1c8d3cf16b4}   # 새 통과분 추가 라벨 문답 39(D2-0484·D2-0486 — 층위 new_pass, 열쇠 item_id)
+      rephrase: [audit4, audit5, audit7, audit8, audit10, audit12, audit14, audit16]   # audit14 = 새 표본 감사였고 개발 묶음에 넣음(D2-0477). audit4 는 저장하되 판정 비교에서는 재구성 불가(GE54 — chunk_absent). audit16 = 새 통과분 추가 라벨(D2-0486 ③)
+      qagen: [audit4, audit5, audit6, audit9, audit11, audit13, audit15, audit17]      # audit6 = audit4·5 문답 행의 새 기준 라벨, audit15 는 D2-0477. audit17 = 새 통과분 추가 라벨(D2-0486 ③)
     gen_cell_compare:                     # GE84 생성 칸 꼴 비교(§E9.10 (다) 끝 문단) — 판정 갈래를 고른 뒤 그 판정으로 고정하고 생성 칸 꼴만 바꿈. 레시피 rephrase_/qagen_gen_single_call 이 harness 로 읽음
       enabled: false                      # 켜짐 스위치(배포 값 false) — 판정 갈래를 고르고 묶음 판을 올린 뒤(회차 4) 사람이 config.local.yaml 에 true. 그 전엔 두 생성 단계가 꺼짐
       harness: single_call                # 생성 단일 호출 + 고쳐 쓰기(도구 없음) — 지금 꼴(agent)과 짝. 결함률은 짝 라벨 도구마다 40쌍(D2-0478 ③)

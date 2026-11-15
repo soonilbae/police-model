@@ -256,8 +256,11 @@ def test_params_accept_new_names_and_default_is_unchanged():
 
 
 def test_prompt_and_skill_versions_bumped():
-    assert U.PROMPT_GEN_ID == "rp-6" and U.PROMPT_JUDGE_ID == "rj-8"  # 판 2.13: rj-7 → rj-8
-    assert "가급적" in U.prompt_template("rp-6") and "한정어" in U.prompt_template("rj-8")
+    assert (
+        U.PROMPT_GEN_ID == "rp-6" and U.PROMPT_JUDGE_ID == "rj-9"
+    )  # 판 2.13: rj-7 → rj-8, 판 2.14: rj-9(문장 맞대기)
+    # 판 2.14 판정 틀은 판정 비교 aligned 갈래의 글 그대로(한정어 강조 문장은 없음 — 점검 항목 conditions 의 「한정어」가 같은 몫)
+    assert "가급적" in U.prompt_template("rp-6") and "{aligned_pairs}" in U.prompt_template("rj-9")
 
     def ver(name: str) -> int:
         t = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")

@@ -98,7 +98,9 @@ def test_c1_summary_names_failed_checks():
 
 def test_judge_prompt_carries_c1_summary_placeholder_and_versions():
     tpl = U.prompt_template(U.PROMPT_JUDGE_ID)
-    assert U.PROMPT_JUDGE_ID == "rj-8" and "{c1_summary}" in tpl and "verify_quote" in tpl
+    # 판 2.14(문장 맞대기 — D2-0486 ①): 한 번 호출이라 verify_quote 안내 대신 짝 표 자리·「도구는 쓰지 말고」
+    assert U.PROMPT_JUDGE_ID == "rj-9" and "{c1_summary}" in tpl and "{aligned_pairs}" in tpl
+    assert "verify_quote" not in tpl and "도구는 쓰지 말고" in tpl
     assert "checklist" in tpl, "판 2.5 — 점검 목록을 답에 담게 함"
     body = G.load_skill(U.SKILLS_DIR, "rj-base")
     assert body.version == 10 and "get_c1_results" not in body.body
@@ -120,12 +122,12 @@ def test_judge_takes_about_two_calls_per_judgment_with_fake_engine(tmp_path):
     out, rc, _, log, _ = go(tmp_path, n=3, judge_probes=0)
     assert rc == 0, log
     jc = measures(out)["rephrase.judge_calls_per_unit"]
-    assert jc["p50"] == 2 and jc["max"] == 2, "verify_quote 한 번 + 최종 답 한 번"
+    # 판 2.14: 판정 칸은 한 번 호출(도구 반복 없음 — 판정 비교 aligned 갈래와 같게, D2-0486 ①)
+    assert jc["p50"] == 1 and jc["max"] == 1, "구조 출력 한 번"
     _, _, _, calls = units_of(out)
-    for c in calls:
-        if c["cell"] == "judge" and c["unit_id"]:
-            tools = c["request"]["tools"]
-            assert "get_c1_results" not in {t["function"]["name"] for t in tools}
+    judge = [c for c in calls if c["cell"] == "judge" and c["unit_id"]]
+    assert judge and all(c["request"]["tools"] is None for c in judge)
+    assert all(c["request"]["response_format"]["json_schema"]["name"] == "JudgeOut" for c in judge)
 
 
 # ───────────────────────────── 갈래별 문체 ─────────────────────────────

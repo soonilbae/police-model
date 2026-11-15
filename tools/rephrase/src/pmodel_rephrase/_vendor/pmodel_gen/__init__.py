@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/__init__.py
-# sha256: ea43b75be5f45d5833a1bed3810dd0245443f93e75ff1aea0da4d8fce2baa68d
+# sha256: c6dc32965b96ce2a702ec61bf7e999b44fdc7655265c74722f74a8bb34b19f91
 # SPDX-License-Identifier: Apache-2.0
 """생성 엔진 정본 `pmodel_gen` — 생성 도구(rephrase·qagen …)가 바이트 같은 사본(`_vendor/pmodel_gen`)으로 쓰는 공통 코드.
 
@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
-#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5, 단계 3(공통 명령 틀 `gencli`·공통 검사 `gencheck`·`GenParamsBase`·`RunEnvMixin`·`compare`) = gc-6.
-GENCORE_VERSION = "gc-7"
+#: 엔진 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(§E7.4). 옛 `gencore.py` 의 판은 gc-2, 단계 1 = gc-3, 단계 2(묶음·플러그인·사실 검사 이동) = gc-4, 단계 2 보완(엔진 공통 흐름 — 판정·풀이·검증·거름·망침·도구 반복 칸) = gc-5, 단계 3(공통 명령 틀 `gencli`·공통 검사 `gencheck`·`GenParamsBase`·`RunEnvMixin`·`compare`) = gc-6, 판정 방식 비교 명령(`audit_import`·`rejudge`·`judge_compare`) = gc-7,
+#: 판정 비교 회차 4 고침(judge_compare 채택률 점 추정·품질 갈래 채택률 기록만·추가 라벨 대상 고르기·새 통과분 라벨 판 잇기 `origin.item_id` — D2-0486 ③) = gc-8.
+GENCORE_VERSION = "gc-8"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")

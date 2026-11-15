@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """문장 맞대기(판정 갈래 `aligned` — 엔진 설계 §E9.10 (나), D2-0468 ④) — 원문과 다르게쓴 글을 문장으로 나눠 순서를 지키며 짝 표를 짓는다(결정적).
 
-판정 변형 `pack/judge_variants/aligned` 의 `context` 플러그인 `rp.align` 이 이 표를 판정 프롬프트 자리 `aligned_pairs` 로 준다. **`generate` 요청을 짓는 길에는 들지 않는다** —
-지금 요청 쪽 플러그인 모듈(`plugins_request`·`rpreq`)을 고치지 않으려고 새 모듈·새 등록 모듈(`plugins_judge`)에 둔다(GE68: 그 모듈들의 import 닫힘 지문이 흔들리지 않게).
+`context` 플러그인 `rp.align` 이 이 표를 판정·망침 칸 프롬프트 자리 `aligned_pairs` 로 준다. 판정 방식 비교(회차 3) 때는 판정 변형 `judge_variants/aligned` 만 썼고,
+판 2.14(D2-0486 ① 채택 — 회차 4)부터 묶음 `plugins.context` 에 올라 `generate` 판정 칸이 쓴다(변형 폴더는 `prompts/judge.user.txt`·`schemas/judge.schema.json` 으로 옮김).
+등록은 새 모듈(`plugins_judge`)에 그대로 둔다 — 요청 쪽 모듈(`plugins_request`·`rpreq`)의 import 닫힘 지문이 흔들리지 않게(GE68).
 
 - 문장 나누기: 엔진 사실 검사기의 문장 조각(`factcheck._sentences` — 코드·표 줄 제외, 마침표류 뒤 공백·줄바꿈에서 자름; 다르게쓰기 C1 검사 `sentcheck`·`rpcheck` 가 쓰는 같은 자)
 - 맞대기: 순서를 지키는 동적 계획(1:1·2:1·1:2 짝, 1:0 = 후보에 없음, 0:1 = 원문에 없음). 짝 점수 = 공백 뺀 글자 2-그램 자카드, 문턱 `MIN_SIM` 미만은 짝으로 안 봄.

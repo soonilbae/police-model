@@ -1,7 +1,7 @@
 # 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2. 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
 schema: pack-1
 id: cpt-rephrase
-version: "2.13"                      # 사람이 부르던 「생성 판」 이름(판 2.13). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
+version: "2.14"                      # 사람이 부르던 「생성 판」 이름(판 2.14 — D2-0486 ① 판정 = 문장 맞대기 채택, 판정 방식 비교 회차 4). 요청 쪽 파일을 고치면 올린다 — 안 올리면 precheck pack.version_bumped 가 거부
 purpose: cpt
 output: {type: synthetic_text_jsonl, role: pieces}   # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-5}
@@ -9,7 +9,7 @@ extracted_from: {tool: rephrase, content_id: "merkle:sha256:e948c598febc6832487b
 plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown). 켠 검사 이름은 checks.yaml 이 정본
   units: [rp.units]
   assign: [rp.assign]
-  context: [rp.preserve_list, rp.neighbors, rp.law_names]
+  context: [rp.preserve_list, rp.neighbors, rp.law_names, rp.align]   # rp.align = 문장 짝 표(판정·망침 칸 자리 aligned_pairs·pair_count — 판 2.14, 옛 판정 변형 aligned 의 context)
   feedback: [rp.c1_feedback, rp.c2_feedback]
   select: [rp.most_diverse]
   breaker: [rp.break_fact]
@@ -20,7 +20,7 @@ compose:                             # skill 이어 붙이기 — {축} = assign
   judge: [rj-base, "rj-src-{stratum}?", "{law_verbatim_skill}?"]
 prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}
   gen: {id: rp-6, user: prompts/gen.user.txt}
-  judge: {id: rj-8, user: prompts/judge.user.txt}
+  judge: {id: rj-9, user: prompts/judge.user.txt}   # rj-9 = 문장 맞대기 판정(판 2.14 — 옛 judge_variants/aligned/prompt.md 와 바이트 같음)
 flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔
   generate:
     steps: [{name: text, schema: schemas/rephrase.schema.json, final_tool: RephraseOut}]
@@ -28,11 +28,9 @@ flow:                                # 칸 켬/끔·이름·파라미터 참조 
   check: {bundle: checks.yaml}
   rewrite: {after_c1: 1, after_c2: {param: c2_retry}}   # after_c1 = 1 은 결정(D2-0441 ④ 재시도 한 번)이라 계약 상수
   select: {plugin: rp.most_diverse}
-  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}   # 스키마 = 문장 짝(pairs) + 점검표(옛 judge_variants/aligned/schema.json 과 바이트 같음). 점검표 항목·이유 코드는 그대로
   probe: {breaker: rp.break_fact, n: {param: judge_probes}}
 loop:                                # LLM 도구 반복 — 호출 칸(gen·judge) → 설정. 이 열쇠가 없으면 그 칸은 단일 호출
   gen: {on: {param: harness}, tools: [read_neighbor, check_draft, law_full_name], call_limit: {param: agent_max_model_calls}}
-  judge: {tools: [read_source, read_neighbor, verify_quote], call_limit: {param: judge_max_model_calls}}
+  # judge: 없음 — 판 2.14 부터 판정 칸은 한 번 호출(문장 맞대기 — 판정 비교 aligned 갈래와 같게, D2-0486 ①). 옛 판정 도구(read_source·verify_quote)는 llm_tool 에 남아 있으나 부르는 칸이 없음
 record: record.yaml
-judge_variants:                      # 판정 방식 비교(rejudge) 갈래만 쓰는 판정 변형 — generate 요청·검사 지문 밖(엔진 설계 §E9.10 (나) GE68, 허용 파일 넷). 채택되면 flow.judge 로 옮기는 것이 묶음 판 올림(회차 4)
-  aligned: {prompt: judge_variants/aligned/prompt.md, schema: judge_variants/aligned/schema.json, checklist: judge_variants/aligned/checklist.md, context: judge_variants/aligned/context.yaml}

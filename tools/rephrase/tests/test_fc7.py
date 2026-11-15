@@ -315,7 +315,9 @@ def test_judge_checklist_v2_adds_three_items_and_keeps_v1():
     assert U.JUDGE_SCHEMA["properties"]["checklist"]["items"]["properties"]["item"]["enum"] == list(
         U.RJ_CHECKLIST_V3
     )
-    assert U.PROMPT_JUDGE_ID == "rj-8" and "일곱 항목" in U.prompt_template("rj-8")
+    assert U.PROMPT_JUDGE_ID == "rj-9" and "일곱 항목" in U.prompt_template(
+        "rj-9"
+    )  # 판 2.14: rj-8 → rj-9(문장 맞대기)
 
 
 def test_judge_skill_v10_names_all_seven_items_with_invented_examples():

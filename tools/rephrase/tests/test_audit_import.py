@@ -352,3 +352,26 @@ def test_audits_forbidden_only_for_generate(tmp_path, setup):
     pj = tmp_path / "j" / "precheck.json"
     assert rc != 0 and pj.is_file(), "rejudge 시작 전 검사는 다른 이유(입력 없음)로 멈춤"
     assert "audit.forbidden_in_pilot" not in pj.read_text(encoding="utf-8")
+
+
+def test_new_pass_topup_sheet_row():
+    """새 통과분 추가 라벨 꼴(audit16 — D2-0486 ③): source 는 원천 이름, 원문은 original · 층위 new_pass · 열쇠의 판정 항목 id."""
+    from pmodel_rephrase import auditsheet as AS  # noqa: PLC0415
+
+    row = AS.sheet_row(
+        {"id": "P1", "source": "md", "original": "원문 글", "candidate": "후보 글"},
+        {
+            "id": "P1",
+            "item_id": "sha256:cd",
+            "arms": ["aligned"],
+            "unit_id": "md:policecorpus/textbook/a.pdf#k33f8de93-00047",
+        },
+    )
+    assert (row["text"], row["source_text"], row["source"]) == ("후보 글", "원문 글", "md")
+    assert (row["layer"], row["item_id"]) == ("new_pass", "sha256:cd")
+    assert AS.stratum(row["chunk_id"], row["source"]) == "textbook"
+    old = AS.sheet_row(
+        {"id": "C1", "style": "plain_language", "source": "원문", "candidate": "글"},
+        {"c1_failed": "[]"},
+    )
+    assert old["source_text"] == "원문" and "item_id" not in old, "C1 탈락 꼴(audit8)은 그대로"

@@ -52,15 +52,16 @@ def test_pack_is_valid_and_declares_the_expected_generator():
         "cpt",
         {"type": "synthetic_text_jsonl", "role": "pieces"},
     )
-    assert pk.decl["engine"]["min"] == "gc-5" and pk.decl["version"] == "2.13"
+    assert pk.decl["engine"]["min"] == "gc-5" and pk.decl["version"] == "2.14"
     assert set(pk.param_refs.values()) == {
         "n_candidates",
         "c2_retry",
         "judge_probes",
         "harness",
         "agent_max_model_calls",
-        "judge_max_model_calls",
-    }
+    }, (
+        "판 2.14: 판정 칸 도구 반복(loop.judge)이 없어 judge_max_model_calls 를 묶음이 가리키지 않음(D2-0486 ①)"
+    )
     # 지금 두 단계가 쓰는 skill 이름이 그대로(폴더 이름 유지) — 갈래 6 × 문체 4 의 모든 조합에서 필수 skill 이 있다
     axes = [
         RQ.axes_for(st, sty)
@@ -88,9 +89,12 @@ def test_checklist_items_and_reasons_equal_the_judge_schema_enums():
     ]["enum"]
     assert cl["reasons"] == sch["properties"]["reasons"]["items"]["enum"]
     assert all(i["ask"].strip() and i["fail_if_false"] is True for i in cl["items"])
-    assert list(sch["properties"]) == ["checklist", "verdict", "reasons", "quotes"], (
-        "속성 순서가 뜻을 가짐(점검표가 verdict 앞) — 파일이 정렬돼 있으면 안 됨"
+    assert list(sch["properties"]) == ["pairs", "checklist", "verdict", "reasons", "quotes"], (
+        "속성 순서가 뜻을 가짐(문장 짝·점검표가 verdict 앞 — 판 2.14) — 파일이 정렬돼 있으면 안 됨"
     )
+    assert [i["id"] for i in cl["items"]] == sch["properties"]["pairs"]["items"]["properties"][
+        "items"
+    ]["items"]["enum"], "문장 짝의 어긋난 항목 enum 도 점검표와 같음"
     assert list(PK.pack().schema("schemas/rephrase.schema.json").obj["properties"]) == ["text"]
 
 
