@@ -184,6 +184,8 @@ v1 이 비싼 값을 치르고 배운 것들입니다. v2 에서는 **사람이 
 
 ### P4a. derive (2~3주, P3 직후, CPU — 임계 경로, D2-0094 ⑧)
 
+> **2026-11-15 갱신(D2-0480 ②·D2-0482·D2-0489·D2-0490·D2-0491)**: 아래 표의 학습 쪽 일은 새 도구 **trainset**(계약 `docs/tools/trainset.md` 판 1.1 — 규칙 계산(기간·기한) 과제·MRC 「답 없음」 선호 쌍 포함)이 맡고, derive 는 판 3 에서 동결(봉인 단계 3 의 계보 — D2-0490). 입력은 `clean_qa_jsonl`(생산자 없음 — prep 판 2 가 내지 않음) 대신 `qa_jsonl` + 정제 표시 겹(`clean_marks`). 평가 후보(`--split bench`)는 trainset 밖(조율자·pbench 안건). 아래 표는 옛 계획 문안으로 둠.
+
 | | |
 |---|---|
 | 목표 | `--split train`: 학습 과제(적극/소극 + 115 쟁점 QA 통합, 참조조문, 근거 조문번호 7.5만, 주문·죄명, 조문 cloze, 행정·151 기계독해, 판시→요지 9.0만 쌍, MRC 「답 없음」 선호 쌍) · `--split bench`: 보존분에서 평가 후보 · verifier(Gym 호환). **입력에 `clean_qa_jsonl` 추가**(D2-0060): 입력 = `clean_text_jsonl` + `clean_qa_jsonl` + `id_registry` |
