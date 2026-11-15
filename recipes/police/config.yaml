@@ -62,7 +62,7 @@ compute:
                                #   (지금 장비 값 2 × 80GB 에서의 계산 예 — 여유 몫을 빼기 전 160GB 기준: 8B ≈ 128GB 가능, 9B ≈ 144GB 경계, 12B ≈ 192GB 초과. 여유 몫 0.10 이면 용량 144GB. ~~학습 후보는 사실상 9B 이하 — D2-0147 ③~~ → D2-0383 ①: 고정 크기 상한 없음.
                                #   장비(gpus·gpu_memory_gb)는 과제에 따라 바뀌므로, 학습 가능 여부는 후보 관문(screen)이 그때의 이 값으로 이 식을 계산해 판단)
   offline: true                # 실행 중 네트워크 차단(수집·모델 내려받기 단계만 예외). 추천 true. 근거 D2-0034·0043
-  network_stages: [collect, fetch_models, rephrase_pilot, qagen_pilot, rephrase_rejudge_current, rephrase_rejudge_single, rephrase_rejudge_aligned,
+  network_stages: [collect, fetch_models, rephrase_pilot, qagen_pilot, rephrase_confirm, qagen_confirm, rephrase_rejudge_current, rephrase_rejudge_single, rephrase_rejudge_aligned,
                    qagen_rejudge_current, qagen_rejudge_single, rephrase_gen_single_call, qagen_gen_single_call]   # 네트워크를 허용하는 단계(생성 파일럿 둘 — 원격 끝점만, D2-0441 ②). 판정 다시 하기 다섯(판정 끝점만)·생성 칸 꼴 비교 둘 = 우리 pmodel.toml 끝점에만 닿는 단계 상시 승인(D2-0479 ②, 회차 2 2026-11-15). audit_import·judge_compare·compare 는 원격 0 이라 없음
                                #   【제안 2026-11-12, 주석만 — 생성 도구 계약 판 2(docs/design/generation-common.md §G5.4·§G15.3), 사람 결정 D2-0441 ②】 생성 파일럿 단계를 더함:
                                #   [collect, fetch_models, rephrase_pilot, qagen_pilot] — 닿는 곳은 끝점 하나(도구 precheck network.endpoint_only). 대량 단계(rephrase·qagen·*_retry)는 다음 회차. 배선 회차가 단계와 함께 실값으로

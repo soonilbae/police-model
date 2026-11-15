@@ -2738,6 +2738,132 @@ stages:
   #   limit(파일럿)은 레시피 키가 아니라 `pmodel run <단계> --limit N` 표본 실행 인자 — 표본 산출은 judge_compare 가 받지 않음(judge_compare.no_limit).
   #   순서: 도구마다 감사 가져오기(dev_audit) → 갈래별 판정 다시 하기(current 먼저 — 다른 갈래는 judge_reuse 로 current 의 왕복·캐시를 받음) → 판정 비교.
   #   실행은 단계 이름을 적은 `pmodel run <단계>` 로만(회차 3). `pmodel next` 가 파일럿 두 단계(rephrase_pilot·qagen_pilot)를 「다시 돌릴 것」으로 내놓아도 돌리지 않음(기준 장부는 판 고정으로 읽음).
+  chunk_confirm:                            # 2026-11-15 사람 결정 D2-0488 ②: 판단용 처음 보는 표본 — 다른 시드(synth.generation.confirm_seed)로 새 조각 표본
+    tool: chunk
+    command: sample
+    runs:
+      - id: pilot
+        consumes:
+          chunks:
+            - "art://chunk/law-chunks@approved"
+            - "art://chunk/precedent-chunks@approved"
+            - "art://chunk/admrul-chunks@approved"
+            - "art://chunk/admrul-hwp-md-chunks@approved"
+            - "art://chunk/police-manual-md-chunks@approved"
+            - "art://chunk/police-textbook-md-chunks@approved"
+            - "art://chunk/police-investigation-textbook-md-chunks@approved"
+            - "art://chunk/kci-md-chunks@approved"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          chunks_per_stratum: synth.generation.pilot.chunks_per_stratum
+          confirm_share: synth.generation.pilot.confirm_share
+          seed: synth.generation.confirm_seed
+        outputs:
+          out: confirm-chunks
+
+  rephrase_confirm:                         # D2-0488 ②: 판정 = 문장 맞대기(묶음 2.14)로 확인 표본 다시 생성 — 네트워크 단계                           # 네트워크 단계(compute.network_stages) — 원격 끝점만. 한 모델만: --run <등록부 이름>
+    tool: rephrase
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: rephrase.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/confirm-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          c2_retry: synth.generation.c2_retry
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          variants: rephrase.variants_per_chunk
+          styles: rephrase.styles
+          styles_by_stratum: rephrase.styles_by_stratum
+          audiences: rephrase.audiences
+          law_variant_kinds: rephrase.law_variant_kinds
+          fact_checks: rephrase.fact_checks
+          n_candidates: rephrase.n_candidates
+          diversity_mode: rephrase.diversity_mode
+          speech_levels: rephrase.speech_levels
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          pieces: rephrase-confirm
+          units: rephrase-confirm-units
+
+  qagen_confirm:                            # D2-0488 ②: 문답 확인 표본 — 네트워크 단계                              # 네트워크 단계 — 원격 끝점만. derive 덮음 입력(covered)은 study-v0 위 derive 학습 산출이 생기면 더함(지금 없음 — measure coverage.derive_input = null)
+    tool: qagen
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/confirm-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          blocklist: "art://pbench/blocklist-study-v0@approved"
+        params_from_config:
+          scope: synth.generation.pilot.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-confirm
+          units: qagen-confirm-units
+
+  # ── 옛 기록(GE89, 2026-11-15 회차 2): gen_pilot_compare(두 도구 파일럿 모델 갈래 비교표 — §G15.7)는 모델 한 쌍 정리(D2-0478 ①·D2-0479 ③)로 갈래가 도구마다 하나뿐이라
+  #   비교할 것이 없어 끔. 옛 비교표 산출(Solar·gpt-oss 갈래)은 output/ 에 기록으로만 남음. 생성 칸 꼴 비교는 아래 gen_cell_compare(GE84)가 맡음. 옛 선언:
+  # gen_pilot_compare:                        # 두 도구의 파일럿 비교표(§G15.7) — 2026-11-15(D2-0478 ①·D2-0479 ③) 모델 한 쌍(생성 Qwen·판정 gpt-oss) 정리로 도구마다 Qwen 갈래 하나.
+  #   tool: rephrase                          #   옛 Solar 갈래 두 줄(rephrase-pilot-units.solar-open-100b·qagen-pilot-units.solar-open-100b @gate_passed)은 뺌 — 옛 Solar 산출은 output/ 에 비교 기록으로만 남음(Q2-161 닫힘).
+  #   command: compare                        #   빼기 전후 pmodel status: 이 단계 「막힘」 그대로(막힌 이유만 Solar 승격 판 없음 → Qwen 승격 판 없음), 다른 단계 변화 없음
+  #   runs:
+  #     - id: pilot
+  #       consumes:
+  #         arms:
+  #           - "art://rephrase/rephrase-pilot-units.qwen3-5-122b-a10b@gate_passed"
+  #           - "art://qagen/qagen-pilot-units.qwen3-5-122b-a10b@gate_passed"
+  #       params_from_config:
+  #         training_licenses: base_model.training_licenses
+  #       outputs:
+  #         report: gen-pilot-compare
+
+  # ══ 판정 방식 비교(단계 3) — 생성 엔진 설계 판 4.1 docs/design/generation-engine.md §E9.10 (마) 회차 2 에서 실행 단계로 풂(2026-11-15, 회차 1 초안 D2-0481) ══
+  # 규칙: 레시피엔 리터럴 파라미터 자리가 없어(pmodel_core/recipe.py RUN_KEYS) 갈래마다 단계 하나를 두고 갈래 값을 config synth.generation.judge_compare.arms.<이름> 에서 읽음.
+  #   기준 장부는 @v<N> 으로 판 고정(GE70): 다르게쓰기 v26(e948c598febc) · 문답 v30(3ca83ba5252c). 기준 장부의 입력도 판 고정(GE91): chunks @v3 · registry @v7 · blocklist @v2.
+  #   limit(파일럿)은 레시피 키가 아니라 `pmodel run <단계> --limit N` 표본 실행 인자 — 표본 산출은 judge_compare 가 받지 않음(judge_compare.no_limit).
+  #   순서: 도구마다 감사 가져오기(dev_audit) → 갈래별 판정 다시 하기(current 먼저 — 다른 갈래는 judge_reuse 로 current 의 왕복·캐시를 받음) → 판정 비교.
+  #   실행은 단계 이름을 적은 `pmodel run <단계>` 로만(회차 3). `pmodel next` 가 파일럿 두 단계(rephrase_pilot·qagen_pilot)를 「다시 돌릴 것」으로 내놓아도 돌리지 않음(기준 장부는 판 고정으로 읽음).
   rephrase_dev_audit:                     # 원격 0 — 지난 감사 폴더를 개발 묶음 산출로(§E9.10 (가)). 감사 폴더 = config synth.generation.dev_bundle.dir(작업 폴더 기준 상대 — Q-E19)
     tool: rephrase
     command: audit_import

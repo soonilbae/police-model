@@ -72,6 +72,7 @@ synth:
     gen_models: [qwen3-5-122b-a10b]   # 2026-11-15 사람 결정 D2-0478 ①·D2-0479 ③: 생성 = Qwen 하나로 고정(gpt-oss 는 판정만). 옛 기록: 2026-11-12 Solar → gpt-oss-120b(사람 알림·결정 D2-0453). 옛 Solar 산출은 비교 기록으로만 남음   # 파일럿 모델 갈래(each_model, use generator) — 두 갈래 병렬(사람 지시 2026-11-12)
     bulk_model: qwen3-5-122b-a10b   # 대량 생성 모델 — 사람 결정 D2-0479 ③(Q2-155·Q2-161 닫힘): Qwen
     seed: 0
+    confirm_seed: 1            # 2026-11-15 사람 결정 D2-0488 ②: 판단용 확인 표본(chunk_confirm)의 시드 — pilot(seed 0)과 다른 조각
     harness: agent             # 생성 칸 = deepagents 최소 꼴(D2-0441 ③), 판정 칸은 언제나 에이전트(D2-0443 ⓑ)
     agent_max_model_calls: 3   # 파일럿 잠정값(D2-0443 — Q2-162 ① 사람 확인 대상)
     judge_max_model_calls: 5   # 파일럿 잠정값(D2-0443 — Q2-162 ②). 2026-11-12 4 → 5(사람 결정 「추천대로」 — Qwen 이 도구를 하나씩 불러 4번에 판정 미완) — 마지막 호출은 최종 답만(생성 공통 §G6.2 판 2.1)
