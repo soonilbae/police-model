@@ -205,11 +205,15 @@ def boundary(
     held_final = BD.HeldView.of_units(ld.units_final).with_record_docs(doc_of)
     bids = bids.with_record_docs(doc_of)
     gids = gids.with_record_docs(doc_of) if gids is not None else None
-    owners = BD.near_owners(
-        idx,
-        [(str(d["id"]), D.law_name(d), str(d.get("text") or "")) for d in law_docs or []],
-        [held, held_final],
-    )
+    law_rows = [(str(d["id"]), D.law_name(d), str(d.get("text") or "")) for d in law_docs or []]
+    owners = BD.near_owners(idx, law_rows, [held, held_final])
+    # 주인을 되짚지 못한 항목 가운데 같은 법령 보존 조와 밴드가 크게 겹치는 것(D2-0510 ③)
+    suspect = {
+        e: frozenset(d for d, n in m.items() if n >= BD.SUSPECT_BAND_OVERLAP)
+        for e, m in BD.near_overlaps(
+            idx, law_rows, [held, held_final], owners.keys(), BD.SUSPECT_BAND_OVERLAP
+        ).items()
+    }
     return BD.Boundary(
         held=held,
         held_final=held_final,
@@ -221,6 +225,7 @@ def boundary(
         short_min_words=int(p.near_dup.short_min_words or 0),
         answer_token_vocab=list(p.near_dup.answer_token_vocab or []),
         near_owner=owners,
+        near_suspect=suspect,
         owners_ready=bool(law_docs),
     )
 
@@ -777,7 +782,8 @@ def near_relaxed_row(r: Mapping[str, Any], bd: BD.Boundary) -> bool:
 
 
 def sections_cut_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """trainset.sections_cut — 115 지시학습 지문에 정답이 든 구간(`## 참조조문`·`## 판결요지` 헤딩 줄)이 남았나(D2-0505 ⑤)."""
+    """trainset.sections_cut — 115 지시학습 지문에 정답이 든 구간이 남았나: 헤딩 줄 `## 참조조문`·`## 판결요지`·`## 재결요지`(D2-0505 ⑤·D2-0510 ②)와
+    재결문 `## 이유` 안 「관계법령」 소절(D2-0510 ②) — 뺀 글에 같은 판정을 다시 대어 더 뺄 것이 남지 않았는지 봄."""
     heads = {f"## {n}" for n in QT.ANSWER_SECTIONS}
     out = []
     for r in rows:
@@ -787,6 +793,8 @@ def sections_cut_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
         left = sorted(h for h in heads if any(ln.strip() == h for ln in user.split("\n")))
         if left:
             out.append(f"{r['id']}: 지문에 {left} 구간이 남음")
+        elif QT.cut_answer_sections(user.rsplit("\n\n질문: ", 1)[0])[1]:
+            out.append(f"{r['id']}: 지문에 「관계법령」 소절이 남음")
     return out
 
 

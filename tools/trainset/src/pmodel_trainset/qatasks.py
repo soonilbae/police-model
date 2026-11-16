@@ -260,19 +260,62 @@ def dup_only_passage(doc: Mapping[str, Any], mark: Mapping[str, Any] | None) -> 
     return VP.mark_drop({**mark, "dup": None}) is None
 
 
-#: 115 지시학습 지문에서 빼는 구간(사람 결정 D2-0505 ⑤) — 정답(참조조문)이 그대로 든 판결 요약 구간. 헤딩은 `## ` 한 줄(두 단계), 다음 `## ` 헤딩이나 끝까지
-ANSWER_SECTIONS = ("참조조문", "판결요지")
+#: 115 지시학습 지문에서 빼는 구간 — 정답(참조조문)·결론이 그대로 든 판결 요약 구간. 헤딩은 `## ` 한 줄(두 단계), 다음 `## ` 헤딩이나 끝까지.
+#: `참조조문`·`판결요지` = 사람 결정 D2-0505 ⑤(판결문), `재결요지` = D2-0510 ②(재결문 머리 — 재결문 14,409 에는 앞의 둘이 없음)
+ANSWER_SECTIONS = ("참조조문", "판결요지", "재결요지")
+#: 재결문 `## 이유` 안에서 정답 참조조문이 줄줄이 적힌 「관계법령」 소절의 머리 줄 — 번호 표지(`4.` `４.`) 나 한글 표지(`가.`)로 시작하는 짧은 줄에 「관계법령」이 든 것(D2-0510 ②)
+REASON_SECTION = "이유"
+LAW_SUBSECTION_KEY = re.compile(
+    r"관계\s*법령"
+)  # 「관계 법령」 띄어쓰기 표기도(data-engineer 검증 — 213 문서)
+LAW_SUBSECTION_MAX = 40
+_NUM_MARK = re.compile(r"^[0-9\uff10-\uff19]+\s*\.")
+_HAN_MARK = re.compile(r"^[가-하]\s*\.")
+#: 소절 안에서 법 조문 인용이 아닌 괄호 번호 줄(`(1) 청구인 및 피청구인이 제출한 …`) — 인정사실·판단 글이 시작된 것이라 소절이 끝남(표지 `나.` 없이 이어진 문서 — data-engineer 검증)
+_PAREN_ITEM = re.compile(r"^\(\d+\)\s")
+_CITE = re.compile(r"제\s*\d+\s*조|「")
+
+
+def _mark_class(line: str) -> str | None:
+    """줄머리 표지의 종류 — `n`(번호 `4.`·전각 숫자 포함)·`h`(한글 `가.`)·없으면 None."""
+    t = line.strip()
+    if _NUM_MARK.match(t) or (
+        t.isdigit() and len(t) <= 3
+    ):  # 번호만 한 줄에 있고 `. 인정사실` 이 다음 줄로 쪼개진 꼴도 번호 표지
+        return "n"
+    if _HAN_MARK.match(t):
+        return "h"
+    return None
 
 
 def cut_answer_sections(text: str) -> tuple[str, int]:
-    """지문에서 `## 참조조문`·`## 판결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지)을 뺀 (글, 뺀 글자 수). 뺀 자리의 빈 줄은 하나로 합침. 구간이 없으면 (원문 그대로, 0)."""
+    """지문에서 정답이 든 구간을 뺀 (글, 뺀 글자 수): ① `## 참조조문`·`## 판결요지`·`## 재결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지) ② `## 이유` 안 「관계법령」 소절
+    (머리 줄 = 번호·한글 표지로 시작하고 40자 이하이며 「관계법령」(띄어 쓴 「관계 법령」 포함)이 든 줄 — 같은 종류의 표지로 시작하는 다음 줄(한글 표지 소절은 번호 표지 줄에서도)이나 다음 `## ` 헤딩 앞까지. 번호 표지 소절 안의 `가.` 목록은 소절의 일부).
+    뺀 자리의 빈 줄은 하나로 합침. 구간이 없으면 (원문 그대로, 0)."""
     lines = text.split("\n")
     keep: list[str] = []
     skipping = False
+    section = ""
+    sub_class: str | None = None  # 지금 빼는 관계법령 소절의 표지 종류(없으면 None)
     for ln in lines:
         if ln.startswith("## "):
-            skipping = ln[3:].strip() in ANSWER_SECTIONS
-        if not skipping:
+            section = ln[3:].strip()
+            skipping = section in ANSWER_SECTIONS
+            sub_class = None
+        elif section == REASON_SECTION and not skipping:
+            mc = _mark_class(ln)
+            if sub_class is not None and _PAREN_ITEM.match(ln.strip()) and not _CITE.search(ln):
+                sub_class = None
+            if sub_class is not None and (mc == sub_class or (mc == "n" and sub_class == "h")):
+                sub_class = None  # 같은 종류의 다음 표지 — 소절 끝(한글 표지 소절은 위 단계 번호 표지 `5. 결 론` 에서도 끝남)
+            if (
+                sub_class is None
+                and mc is not None
+                and LAW_SUBSECTION_KEY.search(ln)
+                and len(ln.strip()) <= LAW_SUBSECTION_MAX
+            ):
+                sub_class = mc
+        if not skipping and sub_class is None:
             keep.append(ln)
     out = "\n".join(keep)
     if len(out) == len(text):

@@ -46,6 +46,40 @@ def test_cut_answer_sections_units():
     assert both == "## 이유\n\n다"
 
 
+def test_cut_reason_law_subsection_units():
+    """D2-0510 ② — 재결문 `## 이유` 안 「관계법령」 소절(번호 표지·한글 표지)과 `## 재결요지` 구간."""
+    num = "## 이유\n\n1. 사건개요\n\n글.\n\n4. 관계법령\n\n가. 「가상법」 제5조\n\n나. 「가상법 시행령」 제2조\n\n5. 인정사실\n\n사실 글.\n"
+    out, n = QT.cut_answer_sections(num)
+    assert out == "## 이유\n\n1. 사건개요\n\n글.\n\n5. 인정사실\n\n사실 글.\n" and n == len(
+        num
+    ) - len(out)
+    # 한글 표지 소절 — 다음 한글 표지(`나.`)에서 끝, 그 안의 번호 줄은 소절의 일부
+    han = "## 이유\n\n4. 판단\n\n가. 관계법령\n\n가상법 제5조\n\n1) 가상법 제5조에 따르면\n\n나. 판 단\n\n판단 글.\n"
+    assert QT.cut_answer_sections(han)[0] == "## 이유\n\n4. 판단\n\n나. 판 단\n\n판단 글.\n"
+    # 전각 숫자 표지·붙여 쓴 표지·끝 소절
+    assert QT.cut_answer_sections("## 이유\n\n４. 관계법령\n\n가상법 제5조\n")[0] == "## 이유\n"
+    assert (
+        QT.cut_answer_sections("## 이유\n\n가.관계법령\n\n가상법 제5조\n\n나.판단\n\n글\n")[0]
+        == "## 이유\n\n나.판단\n\n글\n"
+    )
+    # 소절이 아닌 것: 표지 없는 줄 · 긴 줄(문장) · `## 이유` 밖 · 다른 구간 이름
+    for keep in (
+        "## 이유\n\n관계법령은 아래와 같다.\n\n가상법 제5조\n",
+        "## 이유\n\n가. 청구인은 관계법령에 따라 처분이 위법하다고 주장하고 있으나 그 주장은 이유 없다.\n",
+        "## 판례내용\n\n4. 관계법령\n\n가상법 제5조\n",
+        "## 이유\n\n(가) 관계법령\n\n가상법 제5조\n",
+    ):
+        assert QT.cut_answer_sections(keep) == (keep, 0), keep
+    # data-engineer 검증 보완 — 띄어 쓴 「관계 법령」 · 한글 표지 소절은 다음 번호 표지(`5. 결 론`)에서도 끝남 · 번호만 한 줄로 쪼개진 표지
+    sp = "## 이유\n\n가. 관계 법령\n\n가상법 제5조\n\n5. 결 론\n\n결론 글.\n"
+    assert QT.cut_answer_sections(sp)[0] == "## 이유\n\n5. 결 론\n\n결론 글.\n"
+    split = "## 이유\n\n가. 관계법령\n\n가상법 제5조\n\n3\n\n. 인정사실\n\n사실 글.\n"
+    assert QT.cut_answer_sections(split)[0] == "## 이유\n\n3\n\n. 인정사실\n\n사실 글.\n"
+    # 재결요지 구간: 다음 `## ` 앞까지 — 재결문 머리
+    head = "# 사건\n\n## 재결요지\n\n사 건 1\n\n청구인 갑\n\n## 주문\n\n기각\n"
+    assert QT.cut_answer_sections(head)[0] == "# 사건\n\n## 주문\n\n기각\n"
+
+
 @pytest.fixture(scope="module")
 def qworld(tmp_path_factory):
     out = tmp_path_factory.mktemp("d0505") / "output"
@@ -62,6 +96,8 @@ def test_issue_sft_passage_has_no_answer_sections_but_keeps_rest(qworld):
     for r in rows:
         user = r["messages"][0]["content"]
         assert "## 참조조문" not in user and "## 판결요지" not in user
+        assert "## 재결요지" not in user and "관계법령" not in user  # D2-0510 ②
+        assert "5. 인정사실" in user and "처분이 있었던 사실" in user  # 소절 뒤는 남음
         assert "## 이유" in user and "## 주문" in user
         # 지문 글자 수 칸은 뺀 뒤의 글(meta.context.chars)
         assert r["meta"]["context"]["chars"] == len(user.split("\n\n질문: ")[0].split("\n\n", 1)[1])
@@ -251,6 +287,125 @@ def test_negative_postcheck_still_flags_unrelaxed_near_rows(law_world, tmp_path)
     items = sorted({x["item"] for x in st.get("failures", [])})
     print("사후 검사 완화 끔 →", rc, items)
     assert rc != 0 and "trainset.near_recheck" in items
+
+
+# ───────────────────────────── D2-0510 ③ 같은 법령 의심 항목 ─────────────────────────────
+
+
+def _suspect_world():
+    """보존 L1 제5조의 질문만 꼴 밴드를 그대로 가진 봉인 항목(완전 일치 열쇠는 달라 주인을 못 되짚음 — 변형) — 같은 법령의 다른 조(제2조·제8조)가 근접으로 걸림."""
+    text = L.law_text(L.LAW1_ARTS)
+    arts = {a.key: a for a in A.judge(text)}
+    q5 = NH.norm(D.ARTICLE_TMPL.format(law="가상법", title=arts["제5조"].title))
+    rows = [{"exact_key": "sha256:variant", "len_norm": len(q5), "bands": NH.bands_of(q5)}]
+    return text, arts, NH.NearIndex.from_rows(rows, {}), BD.HeldView(items={("law:L1", "제5조")})
+
+
+def test_near_overlaps_units():
+    text, _arts, idx, held = _suspect_world()
+    law = [("law:L1", "가상법", text)]
+    assert BD.near_owners(idx, law, [held]) == {}  # 주인 미복원
+    assert BD.near_overlaps(idx, law, [held], [], BD.SUSPECT_BAND_OVERLAP) == {0: {"law:L1": 16}}
+    assert BD.near_overlaps(idx, law, [held], [0], 1) == {}  # 주인을 복원한 항목은 셈 밖
+    assert BD.near_overlaps(idx, law, [held], [], 17) == {}  # 임계 위
+    assert BD.near_overlaps(idx, law, [BD.HeldView()], [], 1) == {}  # 보존 조가 없으면 없음
+
+
+def test_suspect_same_law_class_and_relaxation():
+    text, arts, idx, held = _suspect_world()
+    sus = {0: frozenset({"law:L1"})}
+    bd = BD.Boundary(
+        held, held, BD.HeldView(), set(), None, None, idx, 3, [],
+        near_owner={}, owners_ready=True, near_suspect=sus,
+    )  # fmt: skip
+    q = D.ARTICLE_TMPL.format(law="가상법", title=arts["제2조"].title)
+    assert bd.near_owner_class(q, [], "law:L1") == "suspect_same_law"
+    assert bd.near_owner_class(q, [], "law:L2") == "not_law_item"
+    # 같은 법령 의심은 완화하지 않고 근접으로 뺌, 다른 법령은 그대로 완화
+    assert bd.by_text(q, "제2조", None, [], task="article_number", owner_doc="law:L1")[:2] == (
+        "eval_similar",
+        "band",
+    )
+    assert bd.by_text(q, "제2조", None, [], task="article_number", owner_doc="law:L2") == (
+        None,
+        None,
+        "not_law_item",
+    )
+    # 의심 표시가 없으면(임계 미달) 옛 규칙대로 완화
+    plain = BD.Boundary(
+        held, held, BD.HeldView(), set(), None, None, idx, 3, [], near_owner={}, owners_ready=True
+    )  # fmt: skip
+    assert plain.by_text(q, "제2조", None, [], task="article_number", owner_doc="law:L1") == (
+        None,
+        None,
+        "not_law_item",
+    )
+    # 완전 일치 주인이 다른 법령이어도 같은 법령 의심 항목이 하나라도 걸리면 같은 법령 쪽
+    two = BD.Boundary(
+        held, held, BD.HeldView(), set(), None, None, idx, 3, [],
+        near_owner={5: "law:L2"}, owners_ready=True, near_suspect=sus,
+    )  # fmt: skip
+    assert two.near_owner_class(q, [], "law:L1") == "suspect_same_law"
+
+
+@pytest.fixture(scope="module")
+def suspect_world(tmp_path_factory):
+    """법령 세계 + 보존 L1 제5조 변형 봉인 항목 — L1 제2조·제8조 T9 후보가 근접으로 걸리나 주인은 되짚지 못함."""
+    out = tmp_path_factory.mktemp("d0510law") / "output"
+    p = L.make_world(out)
+    _text, arts, _idx, _held = _suspect_world()
+    q5 = NH.norm(D.ARTICLE_TMPL.format(law="가상법", title=arts["제5조"].title))
+    rows = [
+        *L.near_entries(),
+        {"bands": NH.bands_of(q5), "eval_ref": "e-sus", "exact_key": "sha256:variant", "len_norm": len(q5), "suite": "x"},
+    ]  # fmt: skip
+    head = {"counts": {"items": len(rows)}, "rules": {**NH.RULES, "tmpl": {"affixes": {}}}}
+    ni = L.write_artifact(
+        out, tool="pbench", name="near-index-v01", type_="overlap_index",
+        shards={"items": rows}, jsons={"index.json": head},
+    )  # fmt: skip
+    params = dict(p["law"], near_index=ni)
+    rc, st, log = L.run("build", params, out, out.parent / "run-law-sus")
+    assert rc == 0, log
+    return out, params, st
+
+
+def _t9_l1(out, st, role, art):
+    return [
+        r
+        for r in L.records(out, st[role])
+        if r["task_name"] == "article_number"
+        and r["meta"]["source_doc_id"] == "law:L1"
+        and r["meta"]["unit_key"] == art
+    ]
+
+
+def test_t9_suspect_same_law_is_dropped_and_measured(suspect_world):
+    out, _p, st = suspect_world
+    for art in ("제2조", "제8조"):
+        assert not _t9_l1(out, st, "sft", art) and not _t9_l1(out, st, "rl", art)
+    m = json.loads((out / st["sft"] / "measures.json").read_text())
+    b = m["trainset.boundary"]
+    assert b["near_owner"]["article_number"]["suspect_same_law"] >= 2
+    assert b["near_owner"]["article_number"]["same_law"] == 0
+    assert b["by_task"]["article_number"]["eval_similar"] >= 2
+
+
+def test_negative_suspect_threshold_off_keeps_the_candidates(suspect_world, tmp_path):
+    """음성 대조: 의심 임계를 막는 판(임계 99)은 같은 후보를 완화해 둠 — 산출에 들어오고 near_kept 로 셈."""
+    out, params, _st = suspect_world
+    src = tmp_path / "src"
+    shutil.copytree(TOOL / "src", src, ignore=shutil.ignore_patterns("__pycache__"))
+    f = src / "pmodel_trainset" / "boundary.py"
+    body = f.read_text(encoding="utf-8")
+    old = f"SUSPECT_BAND_OVERLAP = {BD.SUSPECT_BAND_OVERLAP}\n"
+    assert old in body
+    f.write_text(body.replace(old, "SUSPECT_BAND_OVERLAP = 99\n", 1), encoding="utf-8")
+    rc, st2, log = L.run("build", params, out, tmp_path / "neg", src=src)
+    assert rc == 0, log
+    assert _t9_l1(out, st2, "sft", "제2조") and _t9_l1(out, st2, "sft", "제8조")
+    m = json.loads((out / st2["sft"] / "measures.json").read_text())
+    assert m["trainset.boundary"]["near_kept"]["article_number"]["not_law_item"] >= 2
 
 
 # ───────────────────────────── ⑥ MRC 중복 지문 다시 넣기 ─────────────────────────────

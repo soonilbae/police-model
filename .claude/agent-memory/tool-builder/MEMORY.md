@@ -79,3 +79,4 @@
 - [project-trainset-r3-qa.md](project-trainset-r3-qa.md) — trainset 회차 3: 여러 줄 스팬 gold 실패·doc_ref 중복 B5 오탐·민사 인용 공회전·§5.1 대 §6.3 충돌·임시 루트 measures 캐시
 - [project-eval-forms-f1f2.md](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.toml 도메인 낱말 시험·산출/입력 역할 이름·row_id 순번만이면 다른 시트 양식이 맞아 듦·소스 지문→baseline 낡음·실데이터 수·하네스 거부 패턴
 - [project-trainset-d2-0505.md](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근접 완화·115 구간 빼기 뒤에도 재결문 관계법령 노출·중복만 판정은 문서 표시 재읽기·전후 건조 실행 법
+- [project-trainset-d2-0510.md](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미 포함·재결문 관계법령 소절 끝=같은 표지 종류·T9 의심 임계 10(군집 근거)·건조 실행 법

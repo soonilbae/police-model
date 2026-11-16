@@ -121,7 +121,7 @@ class Built:
         default_factory=lambda: defaultdict(Counter)
     )
     near_how: Counter[str] = field(default_factory=Counter)
-    #: 과제 → 근접 적중의 봉인 항목 주인(same_law·other_law·not_law_item) → 수
+    #: 과제 → 근접 적중의 봉인 항목 주인(same_law·suspect_same_law·other_law·not_law_item) → 수
     near_owner: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     #: 과제 → 근접 적중이지만 걸린 봉인 항목의 법령이 후보 법령과 달라 완화해 둔(빼지 않은) 후보의 주인 나눔(other_law·not_law_item) → 수(D2-0505 ④ — T9 만)
     near_kept: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
@@ -630,7 +630,7 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
     boundary["near_owner"] = {
         t: {
             k: int(o.near_owner.get(t, Counter()).get(k, 0))
-            for k in ("same_law", "other_law", "not_law_item")
+            for k in ("same_law", "suspect_same_law", "other_law", "not_law_item")
         }
         for t in ran
     }

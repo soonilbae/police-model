@@ -22,6 +22,9 @@ from . import nearhash as NH
 B1P_SEED = 0
 #: 근접 적중을 「걸린 봉인 항목의 법령 = 후보 법령」일 때만 빼는 과제(사람 결정 D2-0505 ④ — 다른 과제는 근접 그대로 뺌)
 NEAR_RELAXED_TASKS = frozenset({"article_number"})
+#: 걸린 봉인 항목의 주인을 되짚지 못해도 같은 법령 보존 조와 밴드 열쇠(16 개 중)가 이만큼 이상 겹치면 「같은 법령 의심」으로 보아 완화하지 않고 뺌(사람 결정 D2-0510 ③ —
+#: 실데이터로 잰 근거는 docs/tools/trainset.md §18.6). 걸림 규칙(B4)의 `GEN_MIN_BAND_HITS`(3)와 다른 값 — 그것은 「근접」, 이것은 「그 보존 조의 변형」
+SUSPECT_BAND_OVERLAP = 6
 #: 빠진 이름(경계 — §7). 과제 판정 이름은 doctasks 가 따로 둠
 BOUNDARY_DROPS = (
     "excluded_upstream",
@@ -143,6 +146,8 @@ class Boundary:
     near_owner: dict[int, str] = field(default_factory=dict, repr=False)
     #: near_owner 를 지을 재료(법령 문서)가 있었나 — 없으면 T9 완화를 하지 않음(주인을 못 되짚는 것을 「다른 법령」으로 오인해 통째로 풀리는 것을 막음)
     owners_ready: bool = False
+    #: 주인을 되짚지 못한 색인 항목 번호 → 그 항목과 밴드 열쇠가 `SUSPECT_BAND_OVERLAP` 개 이상 겹치는 보존 조의 법령 문서 id(D2-0510 ③ — 변형이라 완전 일치 열쇠로 못 되짚은 항목)
+    near_suspect: dict[int, frozenset[str]] = field(default_factory=dict, repr=False)
 
     def by_unit(
         self,
@@ -174,11 +179,15 @@ class Boundary:
     def near_owner_class(self, question: str, options: Sequence[str], owner_doc: str) -> str:
         """근접 적중(B4)을 걸린 봉인 항목의 주인으로 나눔(measure 만 — 판정 규칙은 그대로, 사람 결정 D2-0501 ③).
         same_law = 걸린 항목 가운데 이 과제와 같은 법령 문서의 보존 조문 문항이 있음 · other_law = 걸린 항목이 다른 법령의 보존 조문 문항뿐 ·
+        suspect_same_law = 주인을 되짚지 못한 걸린 항목이 이 과제와 같은 법령 문서의 보존 조와 밴드가 크게 겹침(D2-0510 ③ — 같은 법령 항목의 변형으로 의심) ·
         not_law_item = 걸린 항목의 주인을 조문 문항으로 되짚지 못함(조문 문항이 아닌 봉인 묶음 — 기출·다른 원천)."""
         es = NH.near_entries(question, options, self.near)
         owners = {self.near_owner[e] for e in es if e in self.near_owner}
         if owner_doc in owners:
             return "same_law"
+        # 주인을 되짚지 못한 항목 가운데 같은 법령 보존 조의 변형으로 보이는 것(D2-0510 ③) — 완전 일치 주인이 다른 법령이어도 하나라도 의심이면 같은 법령 쪽
+        if any(owner_doc in self.near_suspect.get(e, ()) for e in es if e not in self.near_owner):
+            return "suspect_same_law"
         if owners:
             return "other_law"
         return "not_law_item"
@@ -187,11 +196,11 @@ class Boundary:
         self, task: str, question: str, options: Sequence[str], owner_doc: str
     ) -> str | None:
         """T9 근접 완화(사람 결정 D2-0505 ④) — 이 과제가 완화 대상이고 걸린 봉인 항목의 법령이 후보 법령과 **같지 않으면** 그 주인 나눔 이름(other_law·not_law_item),
-        빼야 하면(같은 법령) 또는 완화 대상이 아니면 None. 근접 규칙(B4 — pbench near_human 사본) 자체는 그대로: 근접 여부는 `near_check` 가 먼저 가른다."""
+        빼야 하면(같은 법령 · 같은 법령 의심 `suspect_same_law`) 또는 완화 대상이 아니면 None. 근접 규칙(B4 — pbench near_human 사본) 자체는 그대로: 근접 여부는 `near_check` 가 먼저 가른다."""
         if task not in NEAR_RELAXED_TASKS or not self.owners_ready:
             return None
         cls = self.near_owner_class(question, options, owner_doc)
-        return None if cls == "same_law" else cls
+        return None if cls in ("same_law", "suspect_same_law") else cls
 
     def by_text(
         self,
@@ -257,6 +266,42 @@ def near_owners(
             for o in (opts, []):
                 for e in by_key.get(NH.compare_key(q, o, exam=bool(o)), ()):
                     out[e] = did
+    return out
+
+
+def near_overlaps(
+    idx: NH.NearIndex,
+    law_docs: Iterable[tuple[str, str, str]],
+    views: Sequence[HeldView],
+    resolved: Iterable[int],
+    floor: int,
+) -> dict[int, dict[str, int]]:
+    """주인을 되짚지 못한 색인 항목(`resolved` 밖) → 보존 조의 법령 문서 id → 그 문서의 보존 조 가운데 밴드 열쇠가 가장 많이 겹친 수(`floor` 이상만).
+    보존 조는 질문만 꼴(법령 이름·조 제목으로 지은 틀 글 — `near_owners` 와 같은 틀)의 밴드 16 개를 항목의 밴드와 맞춤. 판정이 아니라 재료 — 임계는 `SUSPECT_BAND_OVERLAP`."""
+    done = set(resolved)
+    held_of: dict[str, set[str]] = {}
+    for v in views:
+        for d, k in v.items:
+            held_of.setdefault(d, set()).add(k)
+    out: dict[int, dict[str, int]] = {}
+    for did, law, text in law_docs:
+        held = held_of.get(did)
+        if not held:
+            continue
+        for a in articles.judge(text):
+            if a.key not in held or a.reason is not None:
+                continue
+            bands = NH.bands_of(
+                NH.compose(NH.norm(D.ARTICLE_TMPL.format(law=law, title=a.title)), [])[0]
+            )
+            hits: dict[int, int] = {}
+            for b in bands or ():
+                for e in idx.by_band.get(b, ()):
+                    if e not in done:
+                        hits[e] = hits.get(e, 0) + 1
+            for e, n in hits.items():
+                if n >= floor and n > out.get(e, {}).get(did, 0):
+                    out.setdefault(e, {})[did] = n
     return out
 
 
