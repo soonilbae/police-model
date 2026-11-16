@@ -21,11 +21,12 @@ qagen:                         # 실키(배선 2026-11-12 — 위 주석 제안�
   bm25_k: null                 # 파일럿은 순위만 기록
   forms_per_span: 2            # 2026-11-13 사람 결정(D2-0465): 같은 사실을 2개 꼴로(정방향 + 역방향·응용 중 하나 — 참거짓은 D2-0496 으로 뺌). 파일럿 품질 본 뒤 3 검토
   forms:                       # 2026-11-13(D2-0465): 판 3.0 — 역방향(reverse_question)·응용(application) 추가, 행정규칙 엶(경찰청 소관 업무 지식). 논문은 응용 제외
+    # 2026-11-16 사람 결정 D2-0505 ⑦ — 보기 넷(mcq4) 끔: 대량 시범 재감사(audit22) 두 감사자 일치 결함 5/27 = 18.5%(나머지 꼴 2/53 = 3.8%). 코드는 남김
     # 2026-11-15 사람 결정 D2-0496: 모든 갈래에서 참거짓(truefalse) 뺌 — 판 3.5 확인 표본 채택분 결함 8/77 가운데 참거짓 5/28(거짓 값 어색 3·부칙을 본칙처럼 밝힘 2). 코드는 truefalse 를 그대로 지원(설정으로만 끔)
     law: [value_question, list_question, reverse_question, application]
     admrule: [value_question, list_question, reverse_question, application]
     precedent: [span_question, reverse_question, application]
-    manual: [span_question, mcq4, value_question, list_question, reverse_question, application]
-    textbook: [span_question, mcq4, list_question, reverse_question, application]
+    manual: [span_question, value_question, list_question, reverse_question, application]
+    textbook: [span_question, list_question, reverse_question, application]
     kci: [span_question, reverse_question]
   exclude_addenda: true        # 2026-11-15 사람 결정 D2-0496: 법령·행정규칙 부칙 조각(개정령 시행일·적용례·경과조치 — 조각 metadata.doc_kind 가 law_addenda·admrul_addenda)을 생성 전에 뺌(skipped addenda). false 면 부칙도 자리가 됨(sftgen.exclude_addenda 와 같은 뜻, 값은 따로)
