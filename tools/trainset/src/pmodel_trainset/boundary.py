@@ -20,6 +20,8 @@ from . import nearhash as NH
 
 #: 보존 조의 오답 보기를 다시 고르는 씨앗 — derive 평가 후보 실행의 씨앗과 같은 계약 상수(seed 파라미터와 무관 — GE170)
 B1P_SEED = 0
+#: 근접 적중을 「걸린 봉인 항목의 법령 = 후보 법령」일 때만 빼는 과제(사람 결정 D2-0505 ④ — 다른 과제는 근접 그대로 뺌)
+NEAR_RELAXED_TASKS = frozenset({"article_number"})
 #: 빠진 이름(경계 — §7). 과제 판정 이름은 doctasks 가 따로 둠
 BOUNDARY_DROPS = (
     "excluded_upstream",
@@ -139,6 +141,8 @@ class Boundary:
     #: 색인 항목 번호 → 그 항목을 지은 보존 조문의 법령 문서 id(공개 재료 — 보존 목록의 조 단위·법령 글 — 에서 derive 평가 후보의 문항을 다시 지어
     #: 완전 일치 열쇠로 되짚음; 봉인 묶음은 열지 않음). measure trainset.boundary.near_owner 만 씀
     near_owner: dict[int, str] = field(default_factory=dict, repr=False)
+    #: near_owner 를 지을 재료(법령 문서)가 있었나 — 없으면 T9 완화를 하지 않음(주인을 못 되짚는 것을 「다른 법령」으로 오인해 통째로 풀리는 것을 막음)
+    owners_ready: bool = False
 
     def by_unit(
         self,
@@ -179,13 +183,31 @@ class Boundary:
             return "other_law"
         return "not_law_item"
 
+    def near_relaxed(
+        self, task: str, question: str, options: Sequence[str], owner_doc: str
+    ) -> str | None:
+        """T9 근접 완화(사람 결정 D2-0505 ④) — 이 과제가 완화 대상이고 걸린 봉인 항목의 법령이 후보 법령과 **같지 않으면** 그 주인 나눔 이름(other_law·not_law_item),
+        빼야 하면(같은 법령) 또는 완화 대상이 아니면 None. 근접 규칙(B4 — pbench near_human 사본) 자체는 그대로: 근접 여부는 `near_check` 가 먼저 가른다."""
+        if task not in NEAR_RELAXED_TASKS or not self.owners_ready:
+            return None
+        cls = self.near_owner_class(question, options, owner_doc)
+        return None if cls == "same_law" else cls
+
     def by_text(
-        self, question: str, answer: str, title: str | None, options: Sequence[str]
-    ) -> tuple[str | None, str | None]:
-        """글로 가르는 경계(B3 파생 → B4 근접 → B7 파생) — (빠진 이름 | None, 근접 판정 방법 | None). B5 는 호출자가 문서 뷰로."""
+        self,
+        question: str,
+        answer: str,
+        title: str | None,
+        options: Sequence[str],
+        *,
+        task: str | None = None,
+        owner_doc: str = "",
+    ) -> tuple[str | None, str | None, str | None]:
+        """글로 가르는 경계(B3 파생 → B4 근접 → B7 파생) — (빠진 이름 | None, 근접 판정 방법 | None, 근접을 완화해 둔 주인 나눔 | None).
+        B5 는 호출자가 문서 뷰로. task·owner_doc 은 근접 완화(T9 — `near_relaxed`)에만 씀: 완화하면 근접 적중이어도 빼지 않고 B7 파생 층으로 넘어감."""
         keys = NH.derived_keys(question, answer, title)
         if any(k in self.block_keys for k in keys):
-            return "blocklist", None
+            return "blocklist", None, None
         mk = (question, tuple(options))
         r = self.near_memo.get(mk)
         if r is None:
@@ -196,11 +218,14 @@ class Boundary:
                 short_min_words=self.short_min_words,
                 answer_token_vocab=self.answer_token_vocab,
             )
+        relaxed = None
         if r.near:
-            return "eval_similar", r.how
+            relaxed = self.near_relaxed(task or "", question, options, owner_doc)
+            if relaxed is None:
+                return "eval_similar", r.how, None
         if self.gen_keys is not None and any(k in self.gen_keys for k in keys):
-            return "blocklist_gen", None
-        return None, None
+            return "blocklist_gen", None, relaxed
+        return None, None, relaxed
 
 
 def near_owners(

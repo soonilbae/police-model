@@ -222,6 +222,10 @@ class Cand:
     form: str | None = None
     #: B5 사유(QA) — record:<표시 사유> · passage:<지문 문서를 뺀 사유> · span_cut(정답 구간이 지워짐). None = 표시 없음
     marked: str | None = None
+    #: 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠졌지만 다시 쓴 후보(MRC — D2-0505 ⑥). B5 로 보지 않음
+    passage_dup: bool = False
+    #: 지시학습 지문에서 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 뺀 글자 수(115 — D2-0505 ⑤). 0 = 뺀 것 없음
+    cut_chars: int = 0
 
     @property
     def rid(self) -> str:

@@ -104,6 +104,8 @@ class QaIn:
     statute: QT.StatuteIndex | None
     opts: QT.Opts
     statute_excluded: Mapping[str, str | None] = field(default_factory=dict)
+    #: 지문 문서 id → 그 문서의 표시(중복만 빠진 지문 판정 — D2-0505 ⑥). None 이면 중복 지문을 다시 쓰지 않음
+    doc_mark_of: Callable[[str], Mapping[str, Any] | None] | None = None
 
 
 @dataclass
@@ -121,6 +123,12 @@ class Built:
     near_how: Counter[str] = field(default_factory=Counter)
     #: 과제 → 근접 적중의 봉인 항목 주인(same_law·other_law·not_law_item) → 수
     near_owner: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    #: 과제 → 근접 적중이지만 걸린 봉인 항목의 법령이 후보 법령과 달라 완화해 둔(빼지 않은) 후보의 주인 나눔(other_law·not_law_item) → 수(D2-0505 ④ — T9 만)
+    near_kept: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    #: 과제 → 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠졌지만 다시 넣은 후보 수(D2-0505 ⑥ — MRC 만, 끝까지 남은 것만)
+    passage_dup_kept: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    #: 과제 → [지시학습 레코드 수, 지문에서 뺀 글자 수] — 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 지문에서 뺀 몫(D2-0505 ⑤ — 115 만)
+    sections_cut: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
     #: 과제 → B5(marked) 사유 → 수(QA: record:·passage:·span_cut, 문서 과제: doc_view_out)
     marked_why: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     #: 강화학습 과제 → 우연 정답률(돌았는데 강화학습 후보가 0 이면 None)
@@ -300,6 +308,7 @@ def _qa_candidates(
         docs={str(d["id"]): d for d in docs},
         statute=qa.statute,
         mark_of=qa.mark_of,
+        doc_mark_of=qa.doc_mark_of,
         opts=qa.opts,
         seed=seed,
         want=want,
@@ -388,14 +397,20 @@ def build(
         else:
             why = bd.by_unit(c.doc_id, c.unit_key, wrong, c.qa_id, c.also_docs) or c.reason
         if why is None:
-            why, how = bd.by_text(c.question, c.answer, c.title, c.options)
+            why, how, kept = bd.by_text(
+                c.question, c.answer, c.title, c.options, task=c.task, owner_doc=c.doc_id
+            )
             if how is not None:
                 o.near_how[how] += 1
             if why == "eval_similar":
                 o.near_owner[c.task][bd.near_owner_class(c.question, c.options, c.doc_id)] += 1
-        if why is None and (c.marked or c.doc_id in view_out):
+            if kept is not None:
+                o.near_kept[c.task][kept] += 1
+        if why is None and (c.marked or (c.doc_id in view_out and not c.passage_dup)):
             why = "marked"
             o.marked_why[c.task][c.marked or "doc_view_out"] += 1
+        if why is None and c.passage_dup:
+            o.passage_dup_kept[c.task] += 1
         if why is not None:
             for ch in chans:
                 o.dropped[(c.task, ch)][why] += 1
@@ -407,6 +422,9 @@ def build(
         for ch in chans:
             if ch in ("sft", "sft_mcq"):
                 o.sft.append(sft_record(c))
+                if c.cut_chars:
+                    o.sections_cut[c.task][0] += 1
+                    o.sections_cut[c.task][1] += c.cut_chars
             elif ch == "pref":
                 abst.append(c)
             elif c.rl_reason is not None:
@@ -616,6 +634,16 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
         }
         for t in ran
     }
+    # 근접 적중 완화(D2-0505 ④ — T9 만): 걸린 봉인 항목의 법령이 후보 법령과 달라 빼지 않은 후보의 주인 나눔(후보 기준)
+    boundary["near_kept"] = {
+        t: {k: int(o.near_kept.get(t, Counter()).get(k, 0)) for k in ("other_law", "not_law_item")}
+        for t in ran
+        if t in B.NEAR_RELAXED_TASKS
+    }
+    # 지문이 중복 표시로만 학습 뷰에서 빠졌지만 다시 넣은 MRC 후보 수(D2-0505 ⑥ — 끝까지 남은 것만)
+    boundary["passage_dup_kept"] = {
+        t: int(o.passage_dup_kept.get(t, 0)) for t in ran if t in QT.DUP_PASSAGE_TASKS
+    }
     # 지문 없는 꼴에서 정답이 질문(meta.qa.question — 보기 줄은 빼고: 4지 보기에는 정답이 늘 있음)에 든 수(계약 §5.1 — 셈만)
     aip = {
         t: sum(
@@ -642,6 +670,11 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
                     for r in o.sft
                     if r["task_name"] == t and r["meta"]["task"].get("evidence_span")
                 ),
+                # 지문에서 정답 구간(참조조문·판결요지)을 뺀 몫 — 레코드 수·뺀 글자 합(D2-0505 ⑤)
+                "sections_cut": {
+                    "n": int(o.sections_cut[t][0]) if t in o.sections_cut else 0,
+                    "chars": int(o.sections_cut[t][1]) if t in o.sections_cut else 0,
+                },
             }
             for t in ev_tasks
         }
