@@ -189,6 +189,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
     "sft.mix.police_share_min",
+    "synth.rephrase_replace_repeat_share.core",  # D2-0511 ①: 0.5 → 0.0(대량 1단계에서 다르게쓰기 뺌)
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
     "compute.network_stages",  # D2-0441 ②: 생성 파일럿 둘(rephrase_pilot·qagen_pilot) — 원격 끝점만
