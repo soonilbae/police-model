@@ -105,6 +105,7 @@ def _copy_pkg(tmp_path: Path) -> Path:
 def _shas(pkg: Path) -> dict[str, str]:
     files = {
         "qa-roundtrip-1": "qa_roundtrip.py",
+        "qa-roundtrip-2": "qa_roundtrip2.py",
         "exact-1": "exact.py",
         "set-f1-1": "set_f1.py",
         "issue-1": "issue.py",

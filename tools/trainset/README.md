@@ -1,7 +1,7 @@
 # trainset — 결정적 학습 과제 변환과 검증기 묶음
 
 계약: [docs/tools/trainset.md](../../docs/tools/trainset.md)(판 1.1 — 도구 계약 판 1), 공통 규약 [docs/design/vertical-slice.md](../../docs/design/vertical-slice.md).
-검증기 정본: [packages/pmodel-verify](../../packages/pmodel-verify)(판 vf-2) — 이 도구는 `src/pmodel_trainset/_vendor/pmodel_verify/` 기계 사본으로 받는다.
+검증기 정본: [packages/pmodel-verify](../../packages/pmodel-verify)(판 vf-3) — 이 도구는 `src/pmodel_trainset/_vendor/pmodel_verify/` 기계 사본으로 받는다.
 
 ```
 python -m pmodel_trainset {build|verifiers|sheet} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
@@ -10,11 +10,12 @@ python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
 PYTHONPATH=packages/pmodel-gen/src python -m pmodel_gen.devtools vendor sync --tool trainset --package verify --verify   # 검증기 사본 갱신
 ```
 
-## 구현 상태(구현 회차 1, 2026-11-15)
+## 구현 상태(구현 회차 2, 2026-11-16)
 
-- 돌아가는 명령: **`verifiers`** — 사본의 등록표에서 `verifiers.json`(판·사본 tree_digest·검증기 일곱의 이름-판·지문·DEPS·답 꼴·보상 갈래 별칭표·사전 검증 셋 결과)을 짓는다. 입력 없음, 결정적(두 번 돌려 content_id 같음).
-- `build`·`sheet` 는 tool.toml 선언과 파라미터 모델만 있다 — 시작 전 검사 `params.implemented` 가 `param_value_not_implemented` 로 거부(구현 회차 2~5).
-- 모듈: `params.py`(세 명령 합집합 + 명령별 모델) · `checks.py`(시작 전·사후 검사) · `bundle.py`(묶음 짓기·사본 대조) · `trainchecks.py`(판 1.1 이 types.toml 에 새로 둔 검사 이름의 구현 — 회차 2 부터 build 가 씀) · `cli.py` · `toolspec.py`·`errors.py`·`meaning.py`(생성물·사본) · `_frame.py`·`prepview.py`(derive·pbench·chunk 와 바이트 같은 사본) · `_vendor/`(spine manifest·keyindex 사본, 검증기 사본).
+- 돌아가는 명령: **`verifiers`** — 사본의 등록표에서 `verifiers.json`(판·사본 tree_digest·검증기 여덟의 이름-판·지문·DEPS·답 꼴·보상 갈래 별칭표·사전 검증 셋 결과)을 짓는다. 입력 없음, 결정적(두 번 돌려 content_id 같음).
+- **`build`**(회차 2) — 원천 하나의 정제 문서에서 문서 과제 다섯을 짓는다: 판례 `holding_to_summary`(T6)·`holding_polarity`(T7)·`reference_articles`(T8), 법령 `article_number`(T9)·`article_cloze`(T10). 산출 셋 = 지시학습(`sft`)·강화학습(`rl` — T8·T9·T10, 우연 정답률 < 0.25)·선호 쌍(`pref` — 회차 3 전까지 늘 0 줄). 경계 B1~B7 을 장부 이름(`held_out`·`distractor_of_held_out`·`held_out_v01`·`blocklist`·`eval_similar`·`marked`·`blocklist_gen`)으로 셈.
+- 그 밖의 과제(QA·019·해석례·규칙 계산)와 `sheet` 는 시작 전 검사 `params.implemented` 가 `param_value_not_implemented` 로 거부(구현 회차 3~5).
+- 모듈: `params.py`(세 명령 합집합 + 명령별 모델, 과제 → 원천 표) · `checks.py`(시작 전·사후 검사, 입력 읽기) · `build.py`(후보 → 경계·판정 → 채널별 레코드·장부·measures) · `doctasks.py`(문서 과제 후보 — T7·T9 판정은 derive 와 같은 규칙) · `boundary.py`(보존 목록·차단목록·근접 판정 재료) · `nearhash.py`(pbench 근접 규칙 사본 — 보기 포함 꼴) · `bundle.py`(묶음 짓기·사본 대조) · `trainchecks.py`(판 1.1 의 새 검사 이름) · `cli.py` · `toolspec.py`·`errors.py`·`meaning.py`(생성물·사본) · `_frame.py`·`prepview.py`(derive·chunk·mix 와 바이트 같은 사본) · `typechecks.py`·`articles.py`(derive·pbench 와 바이트 같은 사본) · `_vendor/`(spine manifest·keyindex 사본, 검증기 사본 vf-3).
 
 ### 계약 초안과 다르게 둔 곳(설계 범위 안의 결정 — 계약 문안 갱신은 contract-designer 몫)
 

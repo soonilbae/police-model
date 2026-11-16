@@ -13,9 +13,51 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
-TASKS_IMPLEMENTED: tuple[str, ...] = ()  # 회차 2~5 에서 채움
+#: 구현 회차 2 — 문서 과제 T6·T7·T8(판례)·T9·T10. 회차 3~5 에서 더함
+TASKS_IMPLEMENTED: tuple[str, ...] = (
+    "holding_to_summary",
+    "holding_polarity",
+    "reference_articles",
+    "article_number",
+    "article_cloze",
+)
 FRAMES_IMPLEMENTED: tuple[str, ...] = ()  # 회차 4·5 에서 채움
-COMMANDS_IMPLEMENTED = ("verifiers",)
+COMMANDS_IMPLEMENTED = ("verifiers", "build")
+#: 과제 → 받는 원천(계약 §10 trainset.tasks 의 배선 — 원천에 맞지 않는 과제면 param_invalid). 판례 참조조문은 019 도(회차 4)
+TASK_SOURCES: dict[str, tuple[str, ...]] = {
+    "aihub_115_issue": ("aihub_115",),
+    "criminal_statute_qa": ("aihub_criminal",),
+    "admin_statute_qa": ("aihub_admin",),
+    "mrc_span": ("aihub_mrc016", "aihub_mrc151", "aihub_news_mrc"),
+    "mrc_boolean": ("aihub_mrc016", "aihub_mrc151", "aihub_news_mrc"),
+    "mrc_choice": ("aihub_mrc016", "aihub_mrc151"),
+    "mrc_unanswerable": ("aihub_mrc016", "aihub_news_mrc"),
+    "mrc_unanswerable_pair": ("aihub_mrc016", "aihub_news_mrc"),
+    "disposition_labels": ("aihub_019",),
+    "charge_names": ("aihub_019",),
+    "holding_to_summary": ("precedent",),
+    "holding_polarity": ("precedent",),
+    "reference_articles": ("precedent", "aihub_019"),
+    "article_number": ("law",),
+    "article_cloze": ("law",),
+    "judgment_qa": ("aihub_criminal", "aihub_admin"),
+    "judgment_sum": ("aihub_criminal", "aihub_admin"),
+    "decision_qa": ("aihub_criminal", "aihub_admin"),
+    "decision_sum": ("aihub_criminal", "aihub_admin"),
+    "interp_qa": ("aihub_criminal", "aihub_admin"),
+    "interp_sum": ("aihub_criminal", "aihub_admin"),
+    "interp_polarity": ("aihub_criminal", "aihub_admin"),
+    "civil_judgment_qa": ("aihub_civil",),
+    "deadline_calc": ("law",),
+}
+#: 이 도구가 지시학습·강화학습·선호 쌍 재료로 받는 원천(계약 §5 「넣지 않는 원천」의 여집합 — 그 밖은 source_not_allowed)
+SOURCES_ALLOWED: tuple[str, ...] = tuple(sorted({s for v in TASK_SOURCES.values() for s in v}))
+#: 과제 → 그 과제가 쓸 수 있는 경찰 몫 이름(계약 §5.3 — params.share_tags_known 이 config 목록과 대조)
+SHARE_TAGS_OF_TASK: dict[str, tuple[str, ...]] = {
+    "criminal_statute_qa": ("criminal_statute_qa",),
+    "admin_statute_qa": ("admin_statute_qa_police",),
+    "aihub_115_issue": ("aihub_115_criminal_issue",),
+}
 TaskName = Literal[
     "aihub_115_issue",
     "criminal_statute_qa",
