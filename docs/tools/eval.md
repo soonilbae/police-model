@@ -525,7 +525,7 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 - **form_sheet** — files `sheet.json`, `rows/shard_…`, `key/shard_…`, `form/judgments.tsv`(audit_sheet 와 같은 가름: 사람에게 보이는 칸과 정답 열쇠를 나눔) · rows = `{row_id, stratum, question, options[]}`(정답·표지 없음) · key = `{row_id, item_id, source, subset, case_form, signals, src_type}` · 양식 줄 = `row_id`·`case_judgment`(빈 칸 — `사례`·`아님`·`모름`)·`type_agree`(기출 행만 — `맞음`·`아님`·`모름`)·`reviewer`·`note` · `sheet.json = {seed, strata{<층>: {pool, drawn}}, forms_content_id, pool_content_ids[]}` · checks `sheet.fields`(rows·key·양식의 row_id 집합 같음, strata 합 = 행 수). 권리: 글을 실으므로 `pool` 의 권리를 내림(carries).
 - **form_check** — files `check.json` · `{forms_content_id, sheet_content_id, judgments_sha256, reviewers[], precision{<source>: {n, yes, no, unsure, est, wilson[lo, hi]}, _pooled: {…}}, miss{<source>: {n, found, unsure, est, wilson[lo, hi]}}, task_map{<subset>: {n, yes, no, unsure}}, type_agree{<src_type>: {n, agree, disagree, unsure}}, criteria{…config 값 사본}|null, meets: true|false|null}` · checks `check.fields`(분모 = 행 수 − 모름, 다시 셈과 같음).
 
-**표본 뽑기**(`forms` 의 시트 몫 — 결정적): 후보 = `pool` 묶음 문항 ∩ 표지 줄(그러므로 봉인 묶음·2026 시행분은 후보가 될 수 없음). 층 = (원천, 표지) — `cf-1` 원천은 `case`·`other` 두 층, `tm-1` 의 과제 전체 표지는 하위 과제마다 한 층. 층 안 순서 = sha256(`<seed>|<item_id>`) 오름차순 앞 k 개(verdict `lr-1` 의 층 안 고르기와 같은 식). 층 크기는 config(Q2-173 — 키 이름 제안 `eval.item_forms.sheet_per_stratum{case, other}`·`sheet_per_task`), 층이 모자라면 있는 만큼 뽑고 `strata.drawn < 요청` 을 measure 로(조용히 채우지 않음). seed 는 도구 기본값 0(바꾸면 새 시트).
+**표본 뽑기**(`forms` 의 시트 몫 — 결정적): 후보 = `pool` 묶음 문항 ∩ 표지 줄(그러므로 봉인 묶음·2026 시행분은 후보가 될 수 없음). 층 = (원천, 표지) — `cf-1` 원천은 `case`·`other` 두 층, `tm-1` 의 과제 전체 표지는 **과제 전체를 사례로 표시한 하위 과제(KBL 추론·구성요건 5과제)만** 하위 과제마다 한 층(과제 전체를 「그 밖」으로 표시한 지식 과제는 층을 두지 않음 — D2-0501 ② 의 합 325행 전제). 층 안 순서 = sha256(`<seed>|<item_id>`) 오름차순 앞 k 개(verdict `lr-1` 의 층 안 고르기와 같은 식). 층 크기는 config(Q2-173 — 키 이름 제안 `eval.item_forms.sheet_per_stratum{case, other}`·`sheet_per_task`), 층이 모자라면 있는 만큼 뽑고 `strata.drawn < 요청` 을 measure 로(조용히 채우지 않음). seed 는 도구 기본값 0(바꾸면 새 시트).
 
 **사람 판정 기준**(시트 머리에 그대로 싣는 문구): 「줄기나 보기 가운데 하나 이상이 **특정 인물(기호·익명 표지 포함)이 나오는 구체적 사실관계**를 서술하고, 그 사실에 대한 법적 판단(범죄 성립·적법성·처분·결론)을 묻거나 고르게 하면 `사례`. 인물 없는 일반 명제(「~한 경우 ~이다」)·조문 글·학설 비교는 `아님`. 답을 외워서 푸는지 따져서 푸는지는 보지 않음(꼴만 봄). 망설여지면 `모름`.」 기출 행의 `type_agree` 는 원천 유형(시트에 함께 보임 — 열쇠 아님)이 문항과 맞는지만.
 
@@ -586,7 +586,7 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
 |---|---|---|
 | F1 | tool-builder eval · test-engineer | `forms`·`formcheck` 명령, 규칙 파일(`cf-1`·`tm-1`), 새 타입 셋(types.toml — tool.toml 과 한 커밋), Wilson·Jeffreys 사본(verdict `stats.py` 와 sha 같게), EV-14~19 |
 | F2 | tool-builder eval · test-engineer | `evaluate` 선택 입력 `forms`·precheck 둘·결과 줄·bundle `subscores`, EV-20·21 |
-| 배선 | contract-designer | config 키(Q2-173 값)·레시피 단계 `eval_item_forms`(입력: 기출 두 반입·KBL·KCL 반입, pool = 기출 개발 몫 묶음)·`eval_item_forms_check`·평가 단계들의 `forms` 입력 — 지금은 문안만(생성 시범 중이라 레시피·config 를 건드리지 않음) |
+| 배선 | contract-designer | ~~config 키(Q2-173 값)~~ → **들어감**(2026-11-16, D2-0501 ② — `eval.item_forms`, §18.12) · 레시피 단계 `eval_item_forms`(입력: 기출 두 반입·KBL·KCL 반입, pool = 기출 개발 몫 묶음)·`eval_item_forms_check`·평가 단계들의 `forms` 입력 — 레시피는 아직 문안만(생성 시범 중이라 recipe.yaml 을 건드리지 않음) |
 | 보고 | verdict 재정의 회차(Q2-149 ①) | 비교 표의 「사례 적용」 열 묶음·표 밑 문구(§18.7) — verdict.md §12 안건에 적음 |
 
 - **영향받는 도구**: eval(명령 둘·선택 입력) · verdict(보고 표 열 — 재정의 회차) · pbench **영향 없음**(고치지 않음; KBL·KCL 열린 평가 묶음이 생기는 것은 기존 개발 묶음 명령과 config 의 일 — 이 절의 2판 전제) · ingest 영향 없음(이미 `metadata.subset`·`metadata.src.type2` 를 실음).
@@ -601,6 +601,8 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
 ### 18.12 사람이 정할 값(open.md Q2-173)
 
 ① 시트 크기(원천마다 `case`·`other` 층 크기, KBL 과제 전체 표지 하위 과제마다 행 수) ② 통과 기준(정밀도 하한·놓침 상한) ③ KBL·KCL 열린 묶음이 늦을 때 기출만으로 먼저 승인할지. 값과 추천은 open.md 에만 둠.
+
+**닫힘(2026-11-16 사람 결정 D2-0501 ② — 추천대로)**: 값의 정본은 config `eval.item_forms`(eval.yaml) — 층 크기 `sheet_per_stratum.case`·`.other` · 과제마다 `sheet_per_task` · 통과 기준 `criteria.pooled_precision_wilson_lo_min`(세 원천 묶음 정밀도의 Wilson 하한)·`criteria.precision_min`(원천마다 정밀도)·`criteria.miss_max`(원천마다 놓침) · 기출 먼저 `polqa_first` · 양식 자리 `judgments_path`·`judgments_sha256`(사람이 적음, 배포 값 null). `form_check.criteria` 는 이 키들의 사본이고 `meets` = 셋 다 채움. **1판(기출만 — `polqa_first`)은 원천마다 기준(정밀도·놓침)만으로 판정**하고 묶음 기준(Wilson 하한)은 세 원천 시트가 다 있을 때(2판)만 봄 — 묶음 기준을 기출 50행에 걸면 틀린 표시 하나로 실패해(49/50 하한 ≈ 0.895) 사람이 승인한 허용 오류(150행 가운데 7)보다 엄격해지기 때문(설계 범위 안의 결정, 감사 DC1). 1판 승인 뒤 KBL·KCL 은 「표지 확인 전」. 이 이름으로 F1 이 읽음 — 키는 들어갔고 읽는 도구는 아직 없음.
 
 ## 대기 안건 — 출처별 점수 보고(사람 결정 D2-0446 ①, 2026-11-12 — 계약 미작성)
 

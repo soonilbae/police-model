@@ -111,7 +111,7 @@ qa:
                                #   옛 값 top1_vs_4_5(1위 vs 4·5위, 위치 섞기는 결정적 시드)는 위 unknown_origin 의 예외로 RM 순위의 선호 학습을 허용했으나,
                                #   71748 RLHF 답이 GPT-3.5 계열로 추정되어(D2-0080 ⑥) D2-0068 ②(GPT 출력 유래 금지)를 적용 — 원천 전체가 등록만(sources.use.aihub_rlhf = register_only).
                                #   선호 학습 재료는 아래 mrc_unanswerable_pairs(「답 없음」 쌍)와 공개 선호 데이터(sources.toml 공개 코퍼스 행 — 아직 없음). 근거 D2-0082 ①·D2-0061 ⑦
-  tech_multisession_exception:  # 009 기술과학 멀티세션(origin_method llm_assisted)을 SFT 에 쓰는 예외의 조건. 사람 결정 D2-0082 ④(Q2-067).
+  tech_multisession_exception:  # 【D2-0501 ①: 009 는 지시학습 일반 원천 목록 밖이 되어 이 예외를 쓸 자리가 지금 없음 — 값 그대로】 009 기술과학 멀티세션(origin_method llm_assisted)을 SFT 에 쓰는 예외의 조건. 사람 결정 D2-0082 ④(Q2-067).
                                #   ※ D2-0089 로 이 예외의 취지(사람 검토가 있는 llm_assisted 의 학습 허용)는 일반 규칙이 되었으나, 이 원천을 SFT 에 넣는 **조건**(영어 끼어듦 정제·
                                #     표본 감사 상한)은 일반 정책(qa.llm_generated_policy)에 자리가 없어 여전히 이 키가 갖습니다. 계약 판 7 에서 옮길 때까지 이 키를 비우거나
                                #     drop_english_insertion: false 로 두면 이 원천은 등록만이 됩니다. 값은 그대로.

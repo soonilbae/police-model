@@ -24,3 +24,4 @@
 - [D2-0432 계약 회차 감사](project_d2_0432_audit.md) — 2026-11-11 BQ1~BQ14(BQ1 gate 배정 재현 불가·BQ2 겹침 정의 불일치 main/easy 실측 5), 다음 BQ15
 - [생성 엔진 설계 감사](project_generation_engine_audit.md) — 판 1~4.1 GE1~83 · 판정 비교 GE84~97 · sftgen 판 1 GE98~127 · 판 1.1 GE128~143(GE128 sheet 명령 엔진 자리 없음), 다음 GE144(trainset 은 별도 파일)
 - [trainset 계약 감사](project_trainset_audit.md) — 2026-11-15 판 1 문안 GE144~GE171(GE145 verifiers 역할 겹침·GE146 probes 사본 밖·GE150 판례 doc exclude_item), 다음 GE172
+- [D2-0501 선언 반영 감사](project_d2_0501_config_audit.md) — 2026-11-16 DC1~DC9(DC1 기출 먼저 1판 묶음 Wilson 이 오류 0 요구·DC2 325 대 355행), 다음 DC10

@@ -173,6 +173,12 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.models.solar-open-100b",  # D2-0441: 위와 같음
         "base_model.models.gpt-oss-120b",  # D2-0453: 218번 서버가 Solar 대신 서빙 — 생성·교차 판정 모델
         "baseline.smoke_models",  # D2-0416: 실모델 평가 연결 확인 모델 목록(레시피 model_smoke_*)
+        # 2026-11-16 데이터 구성 갱신(D2-0489·D2-0500·D2-0501 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 다섯 키 모두 어느 run 도 안 읽음
+        "sft.general_safety_sources",  # D2-0501 ①: 지시학습 안전 원천 목록(mix 다음 판이 읽을 자리)
+        "sft.mix.generated_share_max",  # D2-0501 ①: 도메인 몫 안 생성분(sftgen) 상한(mix 다음 판)
+        "rl.report_abstention_rate",  # D2-0501 ①: 강화학습 전후 기권률 보고(rl·eval 계약 회차)
+        "eval.main_table_first_row",  # D2-0501 ①: 주 결과 표 첫 줄 = 사람 저작만(verdict 재정의 회차)
+        "eval.item_forms",  # D2-0500·D2-0501 ②(Q2-173): 사례 적용 표지 확인 시트·통과 기준(eval 구현 회차 F1 — 잎 전부 한 키)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
@@ -188,6 +194,9 @@ CHANGED_VALUES_SINCE_BASE = {
     "compute.network_stages",  # D2-0441 ②: 생성 파일럿 둘(rephrase_pilot·qagen_pilot) — 원격 끝점만
     "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음)
     "sft.mix.police_share_targets",  # D2-0487 ⑦: 경찰 몫 이름 넷 더함(sftgen_law·sftgen_admrule·sftgen_manual·sftgen_textbook — sftgen_first_look 이 share_tags_known 으로 읽음)
+    "sft.general_sources",  # D2-0501 ①: pending → 일반 지시 원천 일곱(sources.toml 행 이름) — 어느 run 도 안 읽음(test-engineer 몫 표시: contract-designer 가 2026-11-16 맞춤)
+    "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
+    "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {

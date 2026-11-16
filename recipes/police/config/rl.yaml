@@ -6,11 +6,19 @@ rl:
   external_preference:         # 외부 선호 쌍(smoltalk2 tulu — sources.use.hf_smoltalk2_qwen3, D2-0105·0106 사용 유지). 사람 결정 D2-0116 ⑪. 넣음/뺌 비교를 함께 보고.
                                #   ★ 지금 읽는 도구 없음(읽는 쪽: derive·mix — 선호 쌍 채널 분리·상한 집행)
     max_share: pending         # 선호 학습 안 외부 쌍 몫의 상한(규칙 파생 쌍 대비). 값은 P10 전 사람이 정함 — Q2-087
+                               #   【D2-0501 ①: 선호 학습(DPO) 재료 = trainset 의 독해 「답 없음」 쌍(T3′ — 반대 쌍 같은 수) + smoltalk2 tulu. 상한은 그대로 P10 전(Q2-087)】
     thinking_span_in_loss: false   # 생각 구간(<think>…</think>)은 학습 신호에서 제외. 구간 경계는 4d 어댑터가 기록(D2-0117 ⑬)
   rlvr_rewards: [set_f1, exact_match]       # 우연 정답률 낮은 보상만
-  control_arms: [random_reward, format_reward, cross_family, same_data_sft]   # 거짓 이득 통제 — 켤 갈래 목록(사람 결정 D2-0127: 대조 실험은 이 파일에서 설정). 근거 설계 §9
+                               #   【D2-0501 ①: 강화학습은 **결정적 과제만** — 115 복합·법령 조문 정확 일치·독해(MRC)·019 죄명/주문 라벨·참조조문 집합 F1·조 번호·숫자 빈칸·기한 계산(trainset 과제 이름은
+                               #   docs/data/data-plan-2026-10-19.md §10.2). **우연 정답률 높은 과제 제외** = 그 문턱(이상이면 뺌)은 trainset 계약 상수(docs/tools/trainset.md §6.3 — 구현 회차 2 §18.2,
+                               #   사후 검사 trainset.chance_below) — 값을 여기 따로 두지 않음(두 곳 기재 금지). 과제 목록 키는 rl 계약 회차 안건(trainset.md §15 끝 「rl」 줄)】
+  control_arms: [random_reward, format_reward, cross_family, same_data_sft, rejection_sampling_sft]   # 거짓 이득 통제 — 켤 갈래 목록(사람 결정 D2-0127: 대조 실험은 이 파일에서 설정). 근거 설계 §9
                                #   cross_family = 다른 계열 모델로 같은 RL(옛 이름 cross_family_gemma — 모델은 주 모델과 다른 계열 학습 후보 base_model.models.cross-family-1(옛 이름 other-family-le9b — D2-0383 ② 로 크기·계열 가정을 뺀 중립 이름), screen 에서 고름 — D2-0162 ⑧)
                                #   same_data_sft = 같은 문항·정답으로 지시학습만 더 한 갈래(「정답을 더 본 효과」와 「강화학습 방식의 효과」 분리 — 연구 검토 대응 H4·H9, Spurious Rewards)
+                               #   rejection_sampling_sft = 거절 표집 재지시학습 — 정책이 같은 과제를 풀어 **스스로 맞힌 답만** 모아 다시 지시학습한 갈래(「정책 표본으로 배운 효과」를 잼 — same_data_sft 의 「정답을 더 본 효과」와 다름).
+                               #     사람 결정 D2-0489 [6](2026-11-15, D2-0501 ① 재확인). 표집 수·채택 기준은 rl 계약 회차. ★ 지금 읽는 도구 없음(rl 도구 미작성)
+  report_abstention_rate: true   # 강화학습 전후 **기권률**(「답 없음」 고정 문구 abstain-1 의 비율 — 답 없음 과제·답 있는 과제 따로)을 보고. 사람 결정 D2-0501 ①.
+                               #   보상이 기권을 줄이거나(Tülu 3 의 「RLVR 뒤 기권 하락」 관측) 늘리는(답 없음 쌍 선호 학습) 쏠림을 봄. 값: true | false. ★ 지금 읽는 도구 없음(rl·eval 계약 회차)
   stop_on_hidden_drop: true    # 보상↑·숨긴 정답셋↓ 이면 즉시 중단. 근거 D2-0035
   scope: primary_first       # 강화학습 범위. primary_first = base_model.primary 에서 먼저 하고, expand_condition 을 채울 때만 replication 모델로 넓힘 | all. 사람 결정 D2-0128(2026-10-22)
   expand_condition: [beats_same_data_sft, transfers_to_unseen_format]   # 넓히는 조건(모두) — 같은 데이터 추가 SFT 갈래보다 낫고, 학습하지 않은 문제 형식에서도 나아짐

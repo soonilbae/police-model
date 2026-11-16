@@ -4,7 +4,7 @@
 cpt:
   budget_tokens: null          # **미정**(사람 결정 2026-10-15, D2-0050). 실제 추출·정제·파생을 끝내고 고유 토큰을 실측한 뒤 결정. 참고 범위는 docs/data/training-volume.md §3(계획값 — 재서술 배수 k = 0 — 2.1~2.6B 토큰 통과(같은 토큰을 epoch 만큼 여러 번 센 양), 상한 2.6~4.0B, D2-0094 ⑥ — [2026-10-24: 문답이 늘어 약 2.5~2.8B 근사(training-volume §3)가 되어 일반 데이터 25% 와 함께 계획값을 다시 정할지는 사람 결정 대기, 계획 점검 2차 E1]; 옛 「1.2~2.4B」는 파일럿 정의의 전제였고 그 정의는 D2-0096 ③ 으로 폐기 — 파일럿은 max(stop_rule.pilot_tokens, 이 값 × stop_rule.pilot_budget_share), D2-0102 ②)
   budget_decide_after: [convert, clean, derive]   # 이 단계들이 끝나면 pmodel decide 에 「본 CPT 예산」 결정이 올라옴
-  replay_ratio: 0.25           # 일반 데이터 비율(토큰 기준). 추천 0.25. probe 로 0.15·0.30 비교. 근거 D2-0029
+  replay_ratio: 0.25           # 일반 데이터 비율(토큰 기준). 추천 0.25. probe 로 0.15·0.30 비교 → **탐침 점 0.15·0.25·0.30·0.50**(사람 결정 D2-0489 [5] — v1 이 가장 좋았던 0.50 을 더함, 값 그대로). 근거 D2-0029
                                #   계획 총량 기준의 **명목** 비율 — 빈 채널(code)을 비우면 실현 비율은 22.58%(replay.empty_channel, D2-0116 ⑨). 둘을 함께 기록
   epochs_max:                  # 원천별 반복 상한. 블록 매핑으로 씀 — config.local.yaml 이 흐름 매핑 {…} 의 하위 키를 덮지 못하는 결함(게시판 17번) 때문(D2-0166 ④, 값은 그대로)
     law: 4

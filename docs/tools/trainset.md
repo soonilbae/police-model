@@ -205,7 +205,7 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 
 **넣지 않는 원천**(precheck `inputs.sources_allowed` → `source_not_allowed`) 〔GE163〕: 신뢰성 벤치(평가 전용 — D2-0095), RAG 문답(생성 출처 불명 — config `qa.unknown_origin = register_only`), RLHF(D2-0082 ①), 외부 벤치·경찰시험 기출(평가 원천), 115 `other_qa`(지문 없는 자유 문답 20,160 ㉠ — 판 2 안건), 민사 민원(`aihub-civil-complaint` — 이 판 과제 목록 밖).
 
-**일반 지시 원천**(oasst2·dolly 등)은 이 판 밖 — 목록 값이 `sft.general_sources: pending`(Q2-019)이라 판 2 안건.
+**일반 지시 원천**(oasst2·dolly 등)은 이 판 밖 — 목록 값이 `sft.general_sources: pending`(Q2-019)이라 판 2 안건. 【2026-11-16: 목록은 D2-0501 ① 로 정해짐(config `sft.general_sources` — Q2-019 일반 몫 닫힘); 이 도구가 받을지는 그대로 판 2 안건】
 
 ### 5.1 공통 꼴
 

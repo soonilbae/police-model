@@ -31,7 +31,7 @@ holdout:
   final_heldout_sources: [polqa_v1_heldout]   # 최종 보존 후보(봉인 평가 전용) 원천 — 보존 ID 의 사유 final_reserve(docs/tools/pbench.md §16). 값 = 사람 결정 D2-0116 ③·D2-0199 ①·D2-0208 의 옮김
                                #   (2026 시행분 420 = 최종 보존 전부 — 새 값 아님, 키는 2026-10-30 D2-0264). 외부 벤치의 final_heldout 일부 후보(설계 §5.2)는 정해지지 않아 넣지 않음.
                                #   이 원천의 문항 글은 데이터 점검 보고서에 싣지 않음(셈·id·해시만 — open.md Q2-133 ② 추천). 읽는 쪽: pbench 판 3(구현됨)
-  polqa_subject_subscores: true   # 기출 점수를 과목별(경찰학·형법·형사소송법·헌법 등 — 원천이 적어 둔 과목 필드로, 제목 휴리스틱 금지) 하위 점수로도 보고. 사람 결정 D2-0162 ⑦: 【D2-0420: 보고 표에 넣음 — 「1차 사전 등록」은 「분석 계획 고정」으로 읽음. 값 그대로】
+  polqa_subject_subscores: true   # 【D2-0489·D2-0500·D2-0501 ①: 기출 하위 점수에 **문항 유형(기억/적용 — 원천 유형 칸)과 사례 적용 꼴** 표지도 — 표지 자리는 eval.item_forms(eval.yaml), 설계 docs/tools/eval.md §18 — 이 키 값이 그 표지를 켜고 끄지 않음】 기출 점수를 과목별(경찰학·형법·형사소송법·헌법 등 — 원천이 적어 둔 과목 필드로, 제목 휴리스틱 금지) 하위 점수로도 보고. 사람 결정 D2-0162 ⑦: 【D2-0420: 보고 표에 넣음 — 「1차 사전 등록」은 「분석 계획 고정」으로 읽음. 값 그대로】
                                #   교재 지식의 효과는 이 과목별 하위 점수로만 주장 — 1차 사전 등록(stop_rule.preregistration p3_end)에 넣음. 반입 때 과목 필드를 확인(게시판 21번). 읽는 쪽: verdict prereg(하위 점수 보고 여부를 사전 등록에 적음). 과목별로 점수를 재는 eval 쪽은 아직 없음
   statute_qa_sampling:         # 판정용 법령 QA(stop_rule.g1_tasks 의 statute_article) 표집 틀. 사람 결정 D2-0116 ⑥: 법령마다 균등 1문항 + 경찰 소관 법령 층만 최대 5문항. 【D2-0420: 「판정용」이 아님 — 채점형 과제(main 또는 최종 보조 후보 — 사람 결정 대기)의 표집 틀, 값 그대로】
                                #   경찰 소관 법령 목록·층 이름은 pbench 계약에서(원천이 적어 둔 소관 부처 필드로 — 제목 휴리스틱 금지). 읽는 쪽: pbench 판 1(레시피 holdout_ids — 파라미터 item_sampling, docs/tools/pbench.md §3.2)
@@ -58,7 +58,10 @@ holdout:
   study_sample_limit: 300      # 연구용 보존 목록의 표본 크기 — 입력마다 앞 N 단위(사건·문서는 통째, pmodel run holdout_ids --run study --limit N). 「표본 먼저」 안내 글자만(실행 열쇠 밖). 설계 범위 안의 결정(D2-0308)
   study_full_run_approval: null   # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 연구용 보존 목록 전체 실행의 승인 = 「결정 번호@승인한 표본 산출물 id 앞 12자」(꼴 D2-NNNN@<id 12자>).
                                #   null 이면 --limit 없는 실행을 도구가 거부(full_run_not_approved — 한글 문서 변환 convert.hwp_full_run_approval 과 같은 꼴). 실행 열쇠·산출물 정체 밖. 읽는 쪽: pbench 판 4(run study — 파라미터 full_run_approval, 구현됨 §17.11 ⑥-5). 표본을 다시 돌리면(도구 코드·입력·파라미터가 바뀌면) 새 표본 id 로 다시 적음(§17.12 ⑨)
-  external_benchmarks: [KBL, KCL, KMMLU-Redux, KMMLU-Pro, koifeval, kosimpleqa, KoBBQ]   # KMMLU-Pro 추가(D2-0215·D2-0217 — 전체 점수와 법률·비법률 하위 점수를 함께 보고, 일반 망각 판단에는 비법률 몫만).  PAS 삭제(사람 결정 D2-0169 ④ — 라이선스 없음·데이터 없음). kosimpleqa 는 원판 1,000 으로 판정(D2-0169 ③), koifeval 은 평가 전용(D2-0169 ②)
+  external_benchmarks: [KBL, KCL, KMMLU-Redux, KMMLU-Pro, koifeval, kosimpleqa, KoBBQ, HRM8K, MMLU-Pro]   # 【사람 결정 D2-0489 [3](2026-11-15, D2-0501 ① 재확인): 망각 감시에 HRM8K(한국어·영어 수학 — 되새김 수학 채널)·MMLU-Pro(영어 — 되새김 영어 채널) 추가.
+                               #   MMLU-Pro 의 법(law) 문항은 하위 점수로 분리(일반 망각 판단에는 법 밖 몫만 — KMMLU-Pro 와 같은 방식). 두 벤치는 **반입 전**: sources.toml 평가 전용 행(bench_hrm8k·bench_mmlu_pro)·
+                               #   sources.use 켜기 키·권리 값이 아직 없음 — 반입 절차 docs/data/external-intake-procedure.md(사람 승인 네트워크 단계 1회, 판본·해시 고정). 필수 목록(아래 _required)에는 넣지 않음(보조)】
+                               #   KMMLU-Pro 추가(D2-0215·D2-0217 — 전체 점수와 법률·비법률 하위 점수를 함께 보고, 일반 망각 판단에는 비법률 몫만).  PAS 삭제(사람 결정 D2-0169 ④ — 라이선스 없음·데이터 없음). kosimpleqa 는 원판 1,000 으로 판정(D2-0169 ③), koifeval 은 평가 전용(D2-0169 ②)
                                #   [사람 결정 D2-0384 B6(2026-11-06): KCL 은 **다지선다만** 채점(서술형은 루브릭 LLM 판정이라 규칙 채점 불가 — 보관만). 채점은 전부 규칙(설계 방향 8)]
   external_benchmarks_required: [KMMLU-Redux, koifeval, kosimpleqa, KBL, KCL]   # 파일럿 판정 착수 조건 — 이 5종이 판본·해시 고정되면 착수. 나머지(external_benchmarks 에서 이 5종을 뺀 것)는 보조 분석(PAS 는 D2-0169 ④ 로 삭제). 사람 결정 D2-0128(2026-10-22) — D2-0116 ②·D2-0117 ② 의 「7종 모두」를 바꿈
                                #   등록은 sources.toml 의 **평가 전용 행**(별도 평가 등록부 없음 — D2-0117 ②), 권리 값은 반입 때 확인(열린 결정 Q2-089, 추천 평가 전용). 벤치가 없으면 파일럿 판정을 부르지 않음.
