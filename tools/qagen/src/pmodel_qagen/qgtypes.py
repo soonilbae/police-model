@@ -13,6 +13,7 @@ from typing import Any
 from . import heldmap as HM
 from . import qakit as K
 from ._vendor.pmodel_gen import factcheck as FC
+from ._vendor.pmodel_gen import selection as SEL
 from .params import QagenParams
 
 TOOL = "qagen"
@@ -378,7 +379,7 @@ def plan_slots(
     covered: Mapping[str, Sequence[str]],
     pool: K.DocPool,
 ) -> dict[str, ChunkPlan]:
-    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope·addenda)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈).
+    """조각마다 생성 전 제외(held_out·short·generated_input·out_of_scope·ministry·src_field·addenda)와 문항 자리 배정을 한 번에 — 모델과 무관한 결정적 함수(postcheck 가 같은 함수로 다시 셈).
 
     `held` = 엔진 보존 자리(gc-10 `HeldUnits`)·`heldmap.HeldView`(조 단위 판정에 앞 조각을 거슬러 보려면 **입력 조각 전체**로 지은 것을 넘길 것) 또는
     옛 문서 id 집합(전부 문서째) — 보존 판정은 heldmap(D2-0497 ②)."""
@@ -399,6 +400,8 @@ def plan_slots(
             pl.held_keys = tuple(sorted(hkeys))
         elif c.stratum is None or not forms:
             pl.skip = "out_of_scope"
+        elif (gate := SEL.gate_reason(p, c.row, c.stratum)) is not None:
+            pl.skip = gate  # 소관(ministry)·원천 필드(src_field) 거름(엔진 gc-11 — 기본 꺼짐). 몫과 무관해 시범·전체가 같음
         elif p.exclude_addenda and is_addenda(c.row):
             pl.skip = "addenda"  # 판 3.6 이후(D2-0496) — 부칙은 기록 성격이라 문답 사실이 못 됨. 기존 이유들 뒤에 둬 옛 skip 이름은 그대로
         if pl.skip:
@@ -432,6 +435,45 @@ def plan_slots(
     all_slots = [su.slot for pl in plans.values() for su in pl.slots]
     K.balance_truth(all_slots, p.seed)
     return plans
+
+
+def _balance_is_global(p: QagenParams) -> bool:
+    """참거짓 균형(`balance_truth`)이 실행 전체에 걸친 결정이라 몫 밖 조각까지 계획해야 하나 — 참거짓 꼴이 허용된 갈래가 있을 때만."""
+    return any("truefalse" in (forms or ()) for forms in p.forms.values())
+
+
+def run_chunks(
+    p: QagenParams, all_chunks: Sequence[Chunk]
+) -> tuple[list[Chunk], list[Chunk], SEL.Selection]:
+    """이 run 의 조각 — 해시 몫·원천별 부분 몫(엔진 gc-11 `selection.take_rows`) → 표본 실행 `limit`. 반환 = (taken = 장부에 줄을 남길 조각, plan_over = 자리 계획을 지을 조각, 몫 계수).
+
+    시범 몫 자리 = 전체 run 의 같은 자리여야 하므로 실행 전체에 걸친 결정(참거짓 균형)은 몫으로 거르기 **전** 조각 전부로 지은 뒤 몫 안 조각만 남긴다(`plan_over` = 입력 전부).
+    몫도 `limit` 도 없으면 옛 동작 그대로(taken = plan_over = 입력 전부). `limit`(표본 실행)이면 옛 동작대로 뽑힌 조각 안에서만 계획한다."""
+    scoped, sel = SEL.take_rows(p, all_chunks, lambda c: c.stratum, lambda c: c.row)
+    taken = take_spread(scoped, p.limit, lambda c: c.stratum) if p.limit is not None else scoped
+    wide = p.limit is None and len(scoped) < len(all_chunks) and _balance_is_global(p)
+    return taken, (list(all_chunks) if wide else taken), sel
+
+
+def plan_run(
+    p: QagenParams,
+    all_chunks: Sequence[Chunk],
+    held: Any,
+    covered_of: Callable[[Sequence[Chunk]], Mapping[str, Sequence[str]]],
+    pool: K.DocPool,
+    plan_fn: Callable[..., dict[str, ChunkPlan]] | None = None,
+) -> tuple[list[Chunk], dict[str, ChunkPlan], SEL.Selection]:
+    """`run_chunks` 로 범위를 정하고 자리 계획을 지어 taken 조각의 계획만 돌려줌(생성 `_prepare` 와 postcheck 가 같은 함수로). `covered_of(조각 목록)` 은 그 조각 문서의 덮음 표(derive 입력).
+    소관·원천 필드 거름에 걸린 조각 수는 몫 안 조각에서만 셈(`sel.gated`)."""
+    taken, plan_over, sel = run_chunks(p, all_chunks)
+    plans = (plan_fn or plan_slots)(p, plan_over, held, covered_of(plan_over), pool)
+    if len(plan_over) != len(taken):
+        keep = {c.id for c in taken}
+        plans = {k: v for k, v in plans.items() if k in keep}
+    for pl in plans.values():
+        if pl.skip in (SEL.SKIP_MINISTRY, SEL.SKIP_SRC_FIELD):
+            sel.gated[pl.skip] += 1
+    return taken, plans, sel
 
 
 def plan_slots_plugin(

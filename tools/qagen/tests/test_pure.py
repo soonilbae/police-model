@@ -607,8 +607,9 @@ def test_validate_precheck_params_forms_not_open_and_undecided():
     )
     p, f = CK.validate({**base, "purpose": "bench"}, "generate")
     assert any(x.error == "param_value_not_implemented" for x in f)
+    # 엔진 gc-11 — scope = all 구현, 라이선스 허용 목록 밖이면 거부
     p, f = CK.validate({**base, "scope": "all"}, "generate")
-    assert any(x.error == "param_value_not_implemented" for x in f)
+    assert any(x.error == "generator_license_denied" for x in f)
     assert raw
 
 

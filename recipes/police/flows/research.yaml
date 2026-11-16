@@ -50,6 +50,16 @@ uses:
   - rephrase_bulk_core_manual
   - rephrase_bulk_core_textbook
   - rephrase_bulk_core_investigation_textbook
+  - qagen_bulk_pilot_law   # 대량 생성 1단계 문답(D2-0498·D2-0499) — rephrase 와 같은 원천·같은 입력 판, 시범 몫 5% → 감사·승인 → 전체(시범 장부 reuse)
+  - qagen_bulk_pilot_admrul
+  - qagen_bulk_pilot_manual
+  - qagen_bulk_pilot_textbook
+  - qagen_bulk_pilot_investigation_textbook
+  - qagen_bulk_core_law
+  - qagen_bulk_core_admrul
+  - qagen_bulk_core_manual
+  - qagen_bulk_core_textbook
+  - qagen_bulk_core_investigation_textbook
   - sftgen_bulk_pilot_law   # 지시학습 대량 — sftgen.bulk_enabled(배포 false)로 꺼 둠, 멈출 기준 통과 뒤 사람이 켬
   - sftgen_bulk_pilot_admrul
   - sftgen_bulk_pilot_manual

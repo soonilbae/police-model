@@ -78,6 +78,13 @@ USED = {
         "num_workers",
         "paired_models",
         "paired_model_specs",
+        "topic_name_hint",  # 판 3.5 — 주제 이름 안내(요청 쪽 칸 — 켜고 끈 run 이 같은 정체면 안 됨)
+        # 생성 범위 고르기(엔진 gc-11 — D2-0498)·동시 단위 수 — null(기본)이면 엔진이 빼서 옛 params_hash 그대로
+        "part",
+        "subsets",
+        "police_ministries",
+        "src_filters",
+        "concurrency",
     ),
     "audit_import": (
         "origin_units",
@@ -258,19 +265,27 @@ def _prepare(
     all_chunks = [U.make_chunk(r, p.strata) for r in rows]
     if p.topic_name_hint:  # 판 3.5 — 주제 이름 안내는 기본 끔(D2-0492 ② (가)): 재료가 없으면 안내·기록만 규칙·이름 가리기가 모두 빠짐
         U.attach_topics(all_chunks)  # 판 3.3 — 주제 이름 재료(머리글·문서 제목)
-    taken = (
-        U.take_spread(all_chunks, p.limit, lambda c: c.stratum)
-        if p.limit is not None
-        else all_chunks
-    )
     terms = tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS)
     pool = K.build_doc_pool(
         [(c.doc_id, c.text, c.stratum) for c in all_chunks if c.stratum], boundary_terms=terms
     )
     cov_inputs = [i for _r, i in extras]
-    covered, cov_stats = CK.read_covered(cov_inputs, {c.doc_id for c in taken})
-    # 보존 판정은 조 단위 — 앞 조각을 거슬러 보려면 표본(limit)이어도 입력 조각 **전체**로 지은 판정 꼴을 넘김(요청 바이트·자리 배정은 그대로)
-    plans = _plan_slots(p, taken, HM.held_view(held, all_chunks), covered, pool)
+    box: dict[str, Any] = {}
+
+    def covered_of(cs: Any) -> Any:
+        cov, box["stats"] = CK.read_covered(cov_inputs, {c.doc_id for c in cs})
+        box["n"] = len(cs)
+        return cov
+
+    # 몫(엔진 gc-11 part·subsets)·표본(limit)으로 이 run 의 조각을 정하되, 실행 전체 결정(BM25 색인·이웃 조각·보존 판정 꼴·참거짓 균형)은 입력 전부로 지음 —
+    # 보존 판정은 조 단위라 앞 조각을 거슬러 보려면 입력 조각 **전체**로 지은 판정 꼴을 넘김(요청 바이트·자리 배정은 그대로)
+    taken, plans, sel = U.plan_run(
+        p, all_chunks, HM.held_view(held, all_chunks), covered_of, pool, plan_fn=_plan_slots
+    )
+    cov_stats = box["stats"]
+    # 몫 밖 조각까지 계획했으면(참거짓 균형) 덮음 계수는 장부에 오른 조각 문서로 다시 셈
+    if box["n"] != len(taken):
+        _cov, cov_stats = CK.read_covered(cov_inputs, {c.doc_id for c in taken})
     units = [su for c in taken for su in plans[c.id].slots]
 
     def make_env(ledger: G.CallLedger, max_len: int) -> U.RunEnv:
@@ -281,7 +296,7 @@ def _prepare(
     state = SimpleNamespace(
         taken=taken, plans=plans, cov_inputs=cov_inputs, cov_stats=cov_stats, all_chunks=all_chunks
     )
-    return GC.Prepared(units, [], len(taken), len(rows), make_env, state)
+    return GC.Prepared(units, [], len(taken), len(rows), make_env, state, selection=sel)
 
 
 def _ledger_lines(c: GC.RunCtx) -> tuple[list[dict[str, Any]], dict[str, int]]:

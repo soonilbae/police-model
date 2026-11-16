@@ -60,6 +60,7 @@ USED = {
         "police_ministries",
         "max_items_per_chunk",
         "explanatory_max_share",
+        "exclude_addenda",  # 부칙 거름(D2-0493 ②) — 켜고 끈 run 이 같은 정체면 안 됨(자리 목록이 다름)
         "qa_rules",
         "fact_checks",
         "near_dup",

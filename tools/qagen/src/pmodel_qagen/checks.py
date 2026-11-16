@@ -314,11 +314,6 @@ class Inputs:
             [(c.doc_id, c.text, c.stratum or "") for c in self.all_chunks if c.stratum],
             boundary_terms=tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),
         )
-        taken = (
-            U.take_spread(self.all_chunks, p.limit, lambda c: c.stratum)
-            if p.limit is not None
-            else self.all_chunks
-        )
         cov_inputs = [
             F.load_input(
                 out,
@@ -329,11 +324,18 @@ class Inputs:
             )
             for i, r in enumerate(p.covered or [])
         ]
-        self.covered, self.covered_stats = read_covered(cov_inputs, {c.doc_id for c in taken})
         self.has_covered = bool(cov_inputs)
         # 입력 조각 전체로 지음(앞 조각을 거슬러 봄)
         self.held_view = HM.view_from_units(units, self.all_chunks)
-        self.plans = U.plan_slots(p, taken, self.held_view, self.covered, self.pool)
+
+        def covered_of(cs: Any) -> Any:
+            return read_covered(cov_inputs, {c.doc_id for c in cs})[0]
+
+        # 생성 때와 같은 함수 — 해시 몫(part·subsets)·표본(limit)으로 이 run 의 조각을 정함(엔진 gc-11)
+        taken, self.plans, self.selection = U.plan_run(
+            p, self.all_chunks, self.held_view, covered_of, self.pool
+        )
+        self.covered, self.covered_stats = read_covered(cov_inputs, {c.doc_id for c in taken})
         self.slot_by_id = {su.id: su for pl in self.plans.values() for su in pl.slots}
         self.ctx = U.check_ctx(p, self.bm25, self.keys, self.law_names)
         self.taken_ids = [c.id for c in taken]
