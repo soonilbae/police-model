@@ -7,6 +7,8 @@
   + few-shot 이면 eval.fewshot_recompute + 공통 셋).
 - few-shot(eval.md §16): `shots` 입력과 `fewshot_k` 가 조건을 정함(둘 다 있으면 fewshot, 둘 다 없으면 closed). 닫힌 책은 세 칸이
   resolved params 본문·parents·bundle 에서 빠져 바이트가 이 판 전과 같다.
+- 문항 꼴 표지(eval.md §18.6): 선택 입력 `forms`(승인된 item_forms)가 있을 때만 결과 줄 metadata.item_form·bundle forms·subscores·measure 둘이 생긴다.
+  표지가 없으면 본문·parents·bundle·measures 모두 이 판 전과 같은 바이트(forms 칸과 forms 명령 전용 칸은 resolved params 본문에서 빠짐).
 """
 
 from __future__ import annotations
@@ -21,7 +23,10 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, knobs
 from . import fewshot as FS
+from . import formrules as FR
+from . import formsflow as FF
 from . import scoring as S
+from . import subscores as SUB
 from . import suitecheck as SC
 from . import tokline as TL
 from ._vendor import access as A
@@ -68,6 +73,17 @@ FEWSHOT_KEYS = (
     "fewshot_k",
     "fewshot_seed",
 )  # 닫힌 책이면 resolved params 본문에서 빠지는 세 칸(eval.md §16.2)
+FORMS_ONLY_KEYS = (
+    "qa",
+    "pool",
+    "sheet",
+    "item_forms",
+    "forms_seed",
+)  # forms·formcheck 명령 전용 칸 — evaluate 의 정체성(resolved params 본문)에서 늘 빠짐
+FORMS_MEASURES = (
+    "eval.subscores",
+    "eval.forms.unmarked_items",
+)  # forms 입력이 있을 때만 measures 에 더해짐
 FEWSHOT_TIERS = ("easy", "main")  # 예시 묶음으로 받는 tier — 봉인 tier 는 예시로도 쓰지 않음(§16.4)
 OUTDATED: dict[str, str] = {}
 MEASURES = (
@@ -137,6 +153,11 @@ class Plan:
     tier: str | None = None
     items_all: list[dict[str, Any]] = field(default_factory=list)
     items: list[dict[str, Any]] = field(default_factory=list)
+    # 문항 꼴 표지(eval.md §18.6) — 선택 입력 forms. 없으면 아래 칸은 모두 비어 있음
+    forms_dir: Path | None = None
+    forms_m: dict[str, Any] = field(default_factory=dict)
+    forms_header: dict[str, Any] = field(default_factory=dict)
+    forms_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     # few-shot(eval.md §16) — fewshot_on = fewshot_k·shots 가 둘 다 있음(닫힌 책이면 아래 칸은 모두 비어 있음)
     fewshot_on: bool = False
     shots_dir: Path | None = None
@@ -179,6 +200,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
             d.pop(k, None)
     else:  # condition 은 도구가 정함(§16.2)
         d["condition"] = "fewshot"
+    for k in FORMS_ONLY_KEYS:  # forms·formcheck 전용 칸 — evaluate 정체성에 없음
+        d.pop(k, None)
+    if p.forms is None:  # 표지 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §18.6)
+        d.pop("forms", None)
     return d
 
 
@@ -197,7 +222,7 @@ def resolved_body(p: EvalParams) -> dict[str, Any]:
 
 def parents_of(p: EvalParams) -> list[dict[str, str]]:
     m_role, ref = ("model", p.model) if p.model is not None else ("model_native", p.model_native)
-    assert ref is not None
+    assert ref is not None and p.suite is not None
     out = [
         {"role": "suite", "content_id": p.suite.content_id},
         {"role": m_role, "content_id": ref.content_id},
@@ -206,6 +231,8 @@ def parents_of(p: EvalParams) -> list[dict[str, str]]:
         p.fewshot_k is not None and p.shots is not None
     ):  # 예시 글이 prompt 에 들어가므로 권리가 내려감(carries)
         out.append({"role": "shots", "content_id": p.shots.content_id})
+    if p.forms is not None:  # 표지는 글이 아니라 id → 꼴 표지라 권리가 내려가지 않음(carries 아님)
+        out.append({"role": "forms", "content_id": p.forms.content_id})
     return out
 
 
@@ -288,6 +315,42 @@ def _fewshot_precheck(plan: Plan, p: EvalParams) -> None:
     )
 
 
+def _forms_precheck(plan: Plan, p: EvalParams) -> None:
+    """forms 입력(선택 — eval.md §18.6): 경계 재검사(inputs.boundary_recheck)·forms.rule_known·forms.covers_suite. 입력이 없으면 아무 일 없음."""
+    if p.forms is None or plan.forms_dir is None:
+        return
+    header, rows, probs = FF.forms_boundary(plan.forms_dir)
+    if probs:
+        plan.fail(
+            "inputs.boundary_recheck",
+            "input_invalid",
+            "forms(item_forms) 경계 검사 실패: " + "; ".join(probs[:5]),
+        )
+        return
+    plan.forms_header = header
+    rk = FF.rule_known_problems(header, FR.rules())
+    if rk:
+        plan.fail("forms.rule_known", "forms_rule_unknown", "; ".join(rk))
+    plan.forms_by_id = {r["item_id"]: r for r in rows}
+    if not plan.suite_ok:
+        return  # 묶음을 못 읽었으면 덮는지는 알 수 없음(묶음 경계 실패가 이미 보고됨)
+    srcs = {i["source"] for i in header["inputs"]}
+    need = [it for it in plan.items if it["source"] in srcs]
+    miss = [it["id"] for it in need if it["id"] not in plan.forms_by_id]
+    other = [
+        it["id"]
+        for it in need
+        if it["id"] in plan.forms_by_id and plan.forms_by_id[it["id"]]["source"] != it["source"]
+    ]
+    if miss or other:
+        plan.fail(
+            "forms.covers_suite",
+            "forms_incomplete",
+            f"표지 산출이 이 평가 묶음의 문항을 다 덮지 않습니다 — 표지 줄이 빠진 문항 {len(miss)}개(예: {miss[0] if miss else '-'})"
+            f"·표지의 원천이 문항과 다른 문항 {len(other)}개(예: {other[0] if other else '-'})",
+        )
+
+
 def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415 — 가벼운 의존
 
@@ -304,6 +367,22 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {errs}")
         return plan
     plan.params = p
+    missing = [k for k in ("suite", "position", "bootstrap_n") if getattr(p, k) is None]
+    if missing:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에 필요한 칸이 없습니다 — {missing}(suite·position·bootstrap_n 은 evaluate 필수)",
+        )
+        return plan
+    foreign = [k for k in FORMS_ONLY_KEYS if raw_params.get(k) is not None]
+    if foreign:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(forms·formcheck 명령의 입력·설정입니다)",
+        )
+        return plan
     for k, allowed in IMPLEMENTED.items():
         v = getattr(p, k)
         bad = [x for x in (v if isinstance(v, list) else [v]) if x not in allowed]
@@ -359,12 +438,19 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             plan.shots_dir, plan.shots_m = read_input(root, "shots", p.shots, ("eval_suite",))
         except Fail as e:
             plan.fail("inputs.manifest", e.error_type, e.message)
+    if p.forms is not None:
+        try:
+            plan.forms_dir, plan.forms_m = read_input(root, "forms", p.forms, ("item_forms",))
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
     roles = [
         ("suite", plan.suite_dir, plan.suite_m),
         (plan.model_role, plan.model_dir, plan.model_m),
     ]
     if plan.shots_dir is not None:
         roles.append(("shots", plan.shots_dir, plan.shots_m))
+    if plan.forms_dir is not None:
+        roles.append(("forms", plan.forms_dir, plan.forms_m))
     for role, d, m in roles:
         try:
             why = sample_problem(m, d, consumer_is_sample=is_sample)
@@ -457,6 +543,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"봉인 문항({plan.tier}) 확인은 실제 실행 때 합니다(시작 전 검사는 토큰을 쓰지 않음)"
         )
     _fewshot_precheck(plan, p)
+    _forms_precheck(plan, p)
     # tokenizer.probes_match
     try:
         tp = TL.probes_match_problems(
@@ -480,7 +567,8 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
     rv = revoked_problems(
         root,
         [p.suite.content_id, plan.model_ref.content_id]
-        + ([p.shots.content_id] if plan.fewshot_on and p.shots is not None else []),
+        + ([p.shots.content_id] if plan.fewshot_on and p.shots is not None else [])
+        + ([p.forms.content_id] if p.forms is not None else []),
     )
     if rv:
         plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
@@ -899,6 +987,68 @@ def fewshot_expect(
 LEDGER_REASONS = ("beyond_limit", "prompt_too_long")
 
 
+def forms_problems(
+    art: Path,
+    params: EvalParams,
+    suite_items: list[dict[str, Any]] | None,
+    tier: str | None,
+    root: Path,
+) -> list[str]:
+    """eval.subscores_recompute(eval.md §18.6) — 표지 입력이 없으면 새 칸이 하나도 없음, 있으면 입력 표지에서 처음부터 다시 읽어
+    결과 줄의 metadata.item_form·bundle.forms·bundle.subscores·measure 둘이 다시 센 것과 같음."""
+    tag = "eval.subscores_recompute"
+    try:
+        rows = [
+            json.loads(x)
+            for x in (art / "results.jsonl").read_text(encoding="utf-8").splitlines()
+            if x.strip()
+        ]
+        bundle = _json(art / "bundle.json")
+        meas = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"{tag}: results·bundle·measures 를 읽지 못함 — {e}"]
+    if params.forms is None:
+        probs = []
+        if "forms" in bundle or "subscores" in bundle:
+            probs.append(f"{tag}: 표지 입력이 없는데 bundle.json 에 forms·subscores 칸이 있음")
+        if any("item_form" in r["metadata"] for r in rows):
+            probs.append(f"{tag}: 표지 입력이 없는데 결과 줄 metadata 에 item_form 이 있음")
+        if any(k in meas for k in FORMS_MEASURES):
+            probs.append(f"{tag}: 표지 입력이 없는데 measures 에 {list(FORMS_MEASURES)} 가 있음")
+        return probs
+    fd = _find_dir(root, params.forms.content_id)
+    if fd is None:
+        return [f"{tag}: 표지 산출물을 출력 루트에서 찾지 못해 다시 셈하지 못함"]
+    header, frows, fprobs = FF.forms_boundary(fd)
+    if fprobs:
+        return [f"{tag}: 표지 산출 경계 검사 실패 — " + "; ".join(fprobs[:3])]
+    by_id = {r["item_id"]: r for r in frows}
+    probs = []
+    if bundle.get("forms") != {
+        "content_id": params.forms.content_id,
+        "rule": header["rule"],
+        "task_map": header["task_map"],
+    }:
+        probs.append(f"{tag}: bundle.forms 가 입력 표지의 content_id·규칙 판과 다름")
+    for r in rows:
+        want = by_id.get(r["item_id"])
+        got = r["metadata"].get("item_form")
+        if (want is None) != (got is None) or (
+            want is not None and got != SUB.item_form_meta(want)
+        ):
+            probs.append(f"{tag}: 결과 줄 {r['item_id']} 의 metadata.item_form 이 입력 표지와 다름")
+            break
+    src = {it["id"]: it["source"] for it in (suite_items or [])}
+    doc, _marked, unmarked = SUB.compute(rows, src, by_id, FR.rules(), tier)
+    if bundle.get("subscores") != doc:
+        probs.append(f"{tag}: bundle.subscores 가 결과 줄·입력 표지에서 다시 센 것과 다름")
+    if meas.get("eval.subscores") != doc:
+        probs.append(f"{tag}: measure eval.subscores 가 다시 센 것과 다름")
+    if meas.get("eval.forms.unmarked_items") != unmarked:
+        probs.append(f"{tag}: measure eval.forms.unmarked_items 가 다시 센 {unmarked} 와 다름")
+    return probs
+
+
 def ledger_closure_problems(art: Path) -> list[str]:
     """eval.ledger_closure — 문항 장부 in = out + Σ dropped(사유 닫힌 목록), dropped.prompt_too_long = bundle.dropped_items 수."""
     try:
@@ -933,9 +1083,12 @@ def postcheck(
         m = M.read_manifest(art)
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
-        params = EvalParams.model_validate(
-            M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]["params"]
-        )
+        body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
+        if (
+            body.get("role") != ROLE
+        ):  # forms·formcheck 명령의 산출(item_forms·form_sheet·form_check)
+            return FF.postcheck(art, body["role"], body["params"], root)
+        params = EvalParams.model_validate(body["params"])
     if suite_items is None or tier is None:
         sd = _find_dir(
             root if root is not None else input_root(art.parents[2]), params.suite.content_id
@@ -962,6 +1115,11 @@ def postcheck(
     )
     probs += fewshot_measure_problems(art, sel)
     probs += ledger_closure_problems(art)
+    probs += forms_problems(
+        art, params, suite_items, tier, root if root is not None else input_root(art.parents[2])
+    )
     probs += absolute_path_problems(art, machine_roots(), check="eval.no_absolute_paths")
-    probs += common_artifact_problems(art, MEASURES)
+    probs += common_artifact_problems(
+        art, MEASURES + (FORMS_MEASURES if params.forms is not None else ())
+    )
     return probs

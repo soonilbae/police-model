@@ -77,3 +77,4 @@
 - [project-qagen-bulk-gc11.md](project-qagen-bulk-gc11.md) — qagen gc-11 대량 범위: plan_run 공유·참거짓 균형만 전체 계획·실데이터 계획 건조 17분·동등성은 unit_key·gencore 만 다름·하네스 git 복합 명령 거부
 - [project-trainset-r2-build.md](project-trainset-r2-build.md) — trainset 회차 2 build: 심볼릭 링크 임시 루트 건조 실행·T9 근접 40%(GE167)·MCQ 정답-프롬프트 지표 함정·status 는 stages 만 대조
 - [project-trainset-r3-qa.md](project-trainset-r3-qa.md) — trainset 회차 3: 여러 줄 스팬 gold 실패·doc_ref 중복 B5 오탐·민사 인용 공회전·§5.1 대 §6.3 충돌·임시 루트 measures 캐시
+- [project-eval-forms-f1f2.md](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.toml 도메인 낱말 시험·산출/입력 역할 이름·row_id 순번만이면 다른 시트 양식이 맞아 듦·소스 지문→baseline 낡음·실데이터 수·하네스 거부 패턴

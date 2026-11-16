@@ -88,7 +88,14 @@ def parameters_table() -> dict[str, dict[str, Any]]:
         if node.get("type") == "object" and "properties" in node:
             e["fields"] = {k: _ftype(schema, p) for k, p in node["properties"].items()}
         if node.get("type") == "array":
-            e["items"] = _ftype(schema, node["items"])
+            items = _deref(schema, node["items"])
+            if (
+                items.get("type") == "object" and "properties" in items
+            ):  # 객체 목록(qa·pool) — items = "object" + fields
+                e["items"] = "object"
+                e["fields"] = {k: _ftype(schema, q) for k, q in items["properties"].items()}
+            else:
+                e["items"] = _ftype(schema, node["items"])
         if prop.get("default") is not None:
             e["default"] = prop["default"]
         for k in _EXTRA:

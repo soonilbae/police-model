@@ -1,6 +1,11 @@
 # tools/eval/tool.toml — 계약 선언(초안 정본 docs/tools/eval.md §8, 공통 docs/design/vertical-slice.md). 게시판 27번 구현 C 가 패키지와 함께 만듦.
 # [parameters] 는 pmodel_eval.params:EvalParams 에서 생성한 것(`python -m pmodel_eval toolspec --write`) — 손으로 고치지 않는다.
 # [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
+# 문항 꼴 표지 회차(F1·F2, docs/tools/eval.md §18 — D2-0500·D2-0501 ②·D2-0502, 설계 범위 결정 D2-0504): 명령 forms·formcheck 와 선택 입력 forms 를 더함.
+#   계약 초안(§18.4)과 다른 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 산출 역할 이름 item_forms·form_sheet·form_check(초안 forms·sheet·check) — 입력 역할 forms·sheet 와 같으면 spec 이 산출 쪽을 먼저 읽어 거부(pdf2md md_in 선례)
+#   ② form_sheet 는 forms 명령이 pool 을 받았을 때만 만드는데 [[produces]].optional 은 어댑터 조건(when.adapter_in)뿐이라 optional 로 선언하지 못함 — 선언은 평범한 [[produces]], pool 이 없으면 도구가 시트를 만들지 않음
+#   ③ measure 이름 eval.forms_counts·eval.sheet_strata·eval.formcheck_summary 는 새 산출 셋의 칸(계약에 없던 이름)
 
 [tool]
 name = "eval"
@@ -13,13 +18,20 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate"]                # serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck"]   # forms·formcheck = 문항 꼴 표지(eval.md §18, CPU·엔진 없음). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
 
 [run]
 protocol = 1
+
+[compat]
+# 2026-11-16 사람 결정 D2-0506 ①: 문항 꼴 표지 회차(F1·F2)는 evaluate 에 선택 입력 forms 만 더함 — forms 가 없으면
+#   결과 본문·parents·bundle·measures 가 고치기 전과 바이트 같음(수용 시험 EV-20, tools/eval/tests/test_eval_forms.py).
+#   그래서 옛 evaluate 산출(단계 3 기준점 baseline_* 여덟)을 「끝남(호환)」으로 둠(뒤 단계가 앞 단계를 낡게 만들지 않음).
+compatible_from = 1
+commands = ["evaluate"]
 
 [source]
 include = ["tools/eval/src"]
@@ -36,6 +48,7 @@ role = "suite"
 required = true
 carries_rights = true
 action = "evaluate"
+commands = ["evaluate"]
 
 [[consumes]]
 type = "eval_suite"
@@ -43,51 +56,127 @@ role = "shots"                         # few-shot 예시 묶음(선택, eval.md 
 required = false
 carries_rights = true                  # 예시 글이 results 의 prompt 에 들어가므로 권리가 내려감
 action = "evaluate"
+commands = ["evaluate"]
 
 [[consumes]]
 type = "checkpoint_hf"
 role = "model"
 required = false
 carries_rights = true
+commands = ["evaluate"]
 
 [[consumes]]
 type = "checkpoint_native"
 role = "model_native"
 required = false
 carries_rights = true
+commands = ["evaluate"]
+
+# ── 문항 꼴 표지(eval.md §18) ──
+[[consumes]]
+type = "qa_jsonl"
+role = "qa"                            # forms 의 입력 — 기출 두 반입·KBL·KCL(여럿). 글은 읽기만, 산출에 글 없음
+required = true
+many = true
+carries_rights = false
+action = "evaluate"
+commands = ["forms"]
+
+[[consumes]]
+type = "eval_suite"
+role = "pool"                          # forms 의 선택 입력 — 시트 후보(열린 tier easy·main 만). 시트에 문항 글이 실려 권리가 내려감
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["forms"]
+
+[[consumes]]
+type = "item_forms"
+role = "forms"                         # evaluate 는 선택(승인된 표지 — 있으면 하위 점수), formcheck 는 필수
+required = false
+carries_rights = false
+commands = ["evaluate", "formcheck"]
+
+[[consumes]]
+type = "form_sheet"
+role = "sheet"                         # formcheck 의 입력 — 사람이 채울 양식은 config eval.item_forms.judgments_path 로 따로 받음
+required = true
+carries_rights = false
+commands = ["formcheck"]
 
 [[produces]]
 type = "eval_results"
 role = "results"
 provenance_class = "derived"
+commands = ["evaluate"]
 parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "model", from = "model", carries_rights = true, optional = true },
            { role = "model_native", from = "model_native", carries_rights = true, optional = true },
-           { role = "shots", from = "shots", carries_rights = true, optional = true }]
+           { role = "shots", from = "shots", carries_rights = true, optional = true },
+           { role = "forms", from = "forms", carries_rights = false, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
-             "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.no_absolute_paths",
+             "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute",
+             "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "item_forms"
+role = "item_forms"                    # 문항 id → 꼴 표지(글 없음). 계약 초안의 역할 이름 forms — 머리 주석 ①
+commands = ["forms"]
+provenance_class = "derived"
+parents = [{ role = "qa", from = "qa", carries_rights = false }]
+postcheck = ["layout.forms_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_id", "forms.header", "forms.rule_known", "forms.covers_suite",
+             "eval.forms_recompute", "eval.forms_no_text", "eval.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "form_sheet"
+role = "form_sheet"                    # 사람 확인 시트(열린 묶음 문항만) — forms 명령이 pool 을 받았을 때만 만듦(머리 주석 ②)
+commands = ["forms"]
+provenance_class = "derived"
+parents = [{ role = "pool", from = "pool", carries_rights = true },
+           { role = "item_forms", from = "item_forms", carries_rights = false }]
+postcheck = ["sheet.fields", "eval.sheet_pool_open", "eval.sheet_recompute", "eval.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "form_check"
+role = "form_check"                    # 표지 정밀도·놓침(Wilson) — 사람이 채운 양식에서
+commands = ["formcheck"]
+provenance_class = "derived"
+parents = [{ role = "forms", from = "forms", carries_rights = false },
+           { role = "sheet", from = "sheet", carries_rights = false }]
+postcheck = ["check.fields", "eval.formcheck_recompute", "eval.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "inputs.one_model", "access.sealed_token", "tokenizer.probes_match", "upstream.revoked", "rights.evaluate_allowed",
          "fewshot.params_consistent", "fewshot.pool_tier", "fewshot.pool_disjoint", "fewshot.pool_covers_tasks",
+         "forms.params_consistent", "forms.rule_known", "forms.covers_suite", "forms.source_mapped", "sheet.pool_open",
+         "judgments.pinned", "judgments.matches_sheet", "judgments.filled",
          "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
 
 [parameters]
-suite = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음" }
+suite = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음" }
 model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나" }
 model_native = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_native(꼴 hf) 참조 — model·model_native 가운데 정확히 하나" }
 engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진", implemented = ["hf"] }
 scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데)", implemented = ["letter_likelihood"] }
-position = { type = "string", required = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환", implemented = ["balanced_cyclic"] }
+position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }
 shots = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "few-shot 예시 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음(선택, fewshot_k 와 함께). 시험 묶음과 다른 산출물·tier easy·main 만. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "few-shot 예시 수(config bench.fewshot.mcq) — null = 닫힌 책. shots 와 함께 줄 때만 뜻이 있음. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_seed = { type = "int", minimum = 0, default = 0, doc = "few-shot 예시 고르기·순서·보기 자리의 시드(config bench.fewshot.seed) — 한 실행 = 시드 하나. 닫힌 책에 주면 param_invalid, 닫힌 책이면 resolved params 본문에서 빠짐" }
-bootstrap_n = { type = "int", required = true, minimum = 100, doc = "부트스트랩 반복 수(config eval.bootstrap_n)" }
+bootstrap_n = { type = "int", required = false, nullable = true, minimum = 100, doc = "부트스트랩 반복 수(config eval.bootstrap_n). evaluate 필수" }
 ci_seed = { type = "int", minimum = 0, default = 0, doc = "부트스트랩 시드" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3)" }
+forms = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수" }
+qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수" }
+pool = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 선택 입력 — 확인 시트 후보가 될 열린(easy·main) 평가 묶음 eval_suite 참조들. 봉인 tier 를 주면 sheet_pool_sealed. 없으면 시트를 만들지 않음" }
+sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수" }
+item_forms = { type = "object", required = false, nullable = true, fields = { sheet_per_stratum = { case = "int", other = "int" }, sheet_per_task = "int", criteria = { nullable = true, fields = { pooled_precision_wilson_lo_min = "float?", precision_min = "float?", miss_max = "float?" } }, polqa_first = "bool", judgments_path = "string?", judgments_sha256 = "string?" }, doc = "문항 꼴 표지 설정(config eval.item_forms) — forms 는 시트 층 크기(sheet_per_stratum·sheet_per_task), formcheck 는 통과 기준·양식 자리(criteria·polqa_first·judgments_path·judgments_sha256)를 읽음" }
+forms_seed = { type = "int", minimum = 0, default = 0, doc = "forms 의 시트 뽑기 시드(도구 기본값 0 — 바꾸면 새 시트, eval.md §18.4). evaluate·formcheck 에는 주지 않음" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
 [measures]
@@ -111,10 +200,15 @@ names = [
   "eval.extrapolated_full",            # 표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null
   "eval.wall_seconds",                 # 이 실행의 벽시계 초
   "eval.peak_rss_mb",                  # 이 프로세스의 최대 상주 메모리(MB, getrusage)
+  "eval.subscores",                    # evaluate(표지 입력 forms 가 있을 때만 — 없으면 이 이름은 measures 에 없음): 「사례 적용」 하위 점수 {by_source{원천: {case, other}}, by_task{과제: {case, other}}, src_type{원천: {유형|null: {case, other}}}} — 칸 = main {n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}, easy {n, bpb}, 문항 없는 칸은 n = 0 에 나머지 null
+  "eval.forms.unmarked_items",         # evaluate(표지 입력이 있을 때만): 표지를 못 단 채점 문항 수(표지 줄이 없거나 unmarked) — 하위 점수 n 합 + 이 수 = 채점 문항 수
+  "eval.forms_counts",                 # forms(item_forms 산출): {rows, by_source{원천: {case, other, unmarked, src_type{유형|null: {case, other}}}}, unmarked} — 표지 줄 수와 원천별 셈
+  "eval.sheet_strata",                 # forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}
+  "eval.formcheck_summary",            # formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}
 ]
 
 [errors]
-param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot 과 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물(평가 묶음·체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(pbench holdout·ckpt import·cpt train)를 먼저 돌리고 레시피 참조를 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
@@ -128,6 +222,13 @@ gpu_memory_insufficient = { class = "resource", exit = 2, recovery = "추론 메
 fewshot_pool_sealed = { class = "input", exit = 2, recovery = "예시 묶음(shots)의 tier 가 easy·main 이 아닙니다 — 봉인 tier(final_aux·final_heldout)의 문항은 예시로도 쓰지 않습니다. 개발용(easy·main) 예시 묶음을 레시피의 shots 에 잇습니다(예시 묶음 만드는 단계는 pbench 개발 묶음 run)" }
 fewshot_overlap = { class = "input", exit = 2, recovery = "시험 묶음과 예시 묶음에서 문항 id 또는 묶음(group_id)이 겹치거나 같은 산출물을 둘 다에 줬습니다(메시지의 수 — 글은 싣지 않음). 시험 묶음과 서로소인 예시 묶음을 레시피의 shots 에 잇습니다 — 겹침은 그 묶음을 만든 pbench 단계가 서로소로 만들었어야 하는 것입니다" }
 fewshot_pool_too_small = { class = "input", exit = 2, recovery = "예시 묶음에서 어떤 과제의 (시험과 질문이 같은 문항을 뺀) 서로 다른 묶음이 fewshot_k 보다 적습니다(메시지의 과제·수). 예시 수 config bench.fewshot.mcq 를 줄이거나 예시 풀이 더 큰 묶음을 잇습니다 — 도구는 예시를 조용히 줄이거나 다른 과제에서 채우지 않습니다" }
+forms_source_unmapped = { class = "input", exit = 2, recovery = "이 원천(또는 그 하위 과제)은 문항 꼴 규칙표(tm-1)에 없습니다 — 표지 단계의 입력에서 빼거나, 원천을 더하는 규칙 판(tm-2)을 계약 회차에서 정합니다" }
+sheet_pool_sealed = { class = "human", exit = 2, recovery = "표지 확인 시트는 열린 묶음(easy·main)에서만 뽑습니다 — 봉인 묶음(최종 보존·최종 보조)을 pool 로 주지 않습니다" }
+forms_rule_unknown = { class = "input", exit = 2, recovery = "표지 산출의 규칙 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 표지 단계를 다시 돌립니다" }
+forms_incomplete = { class = "input", exit = 2, recovery = "표지 산출이 이 평가 묶음의 문항을 다 덮지 않습니다(빠진 문항 수·예시 id) — 같은 반입 산출로 표지 단계를 다시 돌리고 승인합니다" }
+judgments_unfilled = { class = "human", exit = 2, recovery = "확인 양식에 빈 판정 칸이 있습니다(행 수) — 채우거나 `모름` 으로 적은 뒤 다시 들입니다" }
+judgments_mismatch = { class = "input", exit = 2, recovery = "양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지, 판정 칸 값이 허용 값(사례·아님·모름 / 맞음·아님·모름)인지 확인합니다" }
+judgments_pin_mismatch = { class = "human", exit = 2, recovery = "양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 judgments_sha256 을 새 값(메시지에 적음)으로 바꿉니다" }
 oom = { class = "resource", exit = 1, recovery = "같은 명령을 다시 — 배치는 도구가 절반으로 줄여 다시 하지 않음(자동 재시도 없음, D2-0043); 문항이 너무 긴 과제는 limit 로 먼저 확인" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }

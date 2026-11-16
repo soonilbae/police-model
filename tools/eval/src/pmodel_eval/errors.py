@@ -10,7 +10,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_invalid": {
         "class": "config",
         "exit": 2,
-        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot 과 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
     },
     "param_value_not_implemented": {
         "class": "config",
@@ -50,7 +50,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "engine_missing": {
         "class": "environment",
         "exit": 2,
-        "recovery": 'GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images."pmodel/train-hf"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)',
+        "recovery": "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)",
     },
     "gpu_unavailable": {
         "class": "environment",
@@ -76,6 +76,41 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "input",
         "exit": 2,
         "recovery": "예시 묶음에서 어떤 과제의 (시험과 질문이 같은 문항을 뺀) 서로 다른 묶음이 fewshot_k 보다 적습니다(메시지의 과제·수). 예시 수 config bench.fewshot.mcq 를 줄이거나 예시 풀이 더 큰 묶음을 잇습니다 — 도구는 예시를 조용히 줄이거나 다른 과제에서 채우지 않습니다",
+    },
+    "forms_source_unmapped": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "이 원천(또는 그 하위 과제)은 문항 꼴 규칙표(tm-1)에 없습니다 — 표지 단계의 입력에서 빼거나, 원천을 더하는 규칙 판(tm-2)을 계약 회차에서 정합니다",
+    },
+    "sheet_pool_sealed": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "표지 확인 시트는 열린 묶음(easy·main)에서만 뽑습니다 — 봉인 묶음(최종 보존·최종 보조)을 pool 로 주지 않습니다",
+    },
+    "forms_rule_unknown": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "표지 산출의 규칙 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 표지 단계를 다시 돌립니다",
+    },
+    "forms_incomplete": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "표지 산출이 이 평가 묶음의 문항을 다 덮지 않습니다(빠진 문항 수·예시 id) — 같은 반입 산출로 표지 단계를 다시 돌리고 승인합니다",
+    },
+    "judgments_unfilled": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "확인 양식에 빈 판정 칸이 있습니다(행 수) — 채우거나 `모름` 으로 적은 뒤 다시 들입니다",
+    },
+    "judgments_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지, 판정 칸 값이 허용 값(사례·아님·모름 / 맞음·아님·모름)인지 확인합니다",
+    },
+    "judgments_pin_mismatch": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 judgments_sha256 을 새 값(메시지에 적음)으로 바꿉니다",
     },
     "oom": {
         "class": "resource",

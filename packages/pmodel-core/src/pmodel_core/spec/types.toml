@@ -915,12 +915,62 @@ record = "{problem_idx, repeat, reward, item_id, native_id, task, prompt, prompt
 #   조건 fewshot(D2-0432 ⑤ — docs/tools/eval.md §16, 구현 전): 닫힌 책은 bundle 에 새 칸 없음(바이트 불변), few-shot 이면 bundle.json 에 condition{mode, k, seed, form(fs-1), shots_content_id, examples{<task>: [{item_id, group_id, rotation}]}} 가 더해지고
 #   results 줄의 condition = {mode: "fewshot", k, seed, form} 이며 prompt 는 예시 덩어리 + 시험 렌더. harness_version·render.id 는 그대로 — 한 표의 짝 조건 목록 정본은 eval.md §16.7.
 # eval_trace.jsonl = 첫 줄 {_type: "meta", derivation_key}, 그 뒤 문항마다 한 줄(재개용 — 정체성 밖이 아니라 정체성 안: 끝난 산출물의 마지막 상태).
+#   문항 꼴 표지(D2-0500·D2-0501 ② — docs/tools/eval.md §18.6, 선택): evaluate 가 승인된 표지 산출 item_forms 를 선택 입력으로 받았을 때만 results 줄 metadata.item_form = {case_form, src_type}(표지 줄이 있는 문항만),
+#   bundle.json 에 forms{content_id, rule, task_map} 와 subscores{by_source{<원천>: {case: 칸, other: 칸}}, by_task{<과제>: {case, other}}, src_type{<원천>: {<유형>|null: {case, other}}}} 가 더해짐.
+#   칸 = main {n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance} | easy {n, bpb} (문항이 없는 칸은 n = 0, 나머지 null). 표지 입력이 없으면 이 칸들이 하나도 없음 — bundle·results 가 이 판 전과 같은 바이트.
+#   두 칸은 results.bundle 의 필수 키 목록에 넣지 않음(선택 키 — 새 검사 이름은 eval.subscores_recompute 하나, 도구 고유 범위).
 checks = [
   "jsonl.parse_utf8",
   "results.required_fields",      # record 의 키가 모두 있음(API 백엔드가 아니면 model_output = [{continuation, sum_logits, num_tokens, is_greedy}] — 보기 고르기 채점은 보기마다 하나, 정답 이어쓰기 채점(BPB)은 하나)
   "results.order",                # 줄 순서 = (problem_idx, repeat) 오름차순, 중복 없음
   "results.items_match_suite",    # item_id 집합 = parent eval_suite 의 문항 id 집합(limit 이면 그 앞 N 개) − bundle.json dropped_items(문항마다 사유 — 예: 프롬프트가 모델 최대 길이를 넘음)
   "results.bundle",               # bundle.json 의 키가 모두 있고 Σ scores.n × (그 과제의 repeat 수) = results 줄 수(보기 순환이면 문항 하나에 repeat k 줄)
+]
+
+[types.item_forms]
+status = "v1-draft"   # 생산자(eval forms) 계약 §18.4(D2-0500·D2-0501 ②, 구현 회차 F1) — 글 없음. 문항 id 에 꼴 표지(사례 꼴 cf-1 + 과제표 tm-1)와 기출 원천 유형을 붙임
+summary = "문항 꼴 표지 — 반입 산출 qa_jsonl 기록마다 한 줄 {item_id, source, subset, case_form, basis, signals, src_type}. 글(질문·보기·정답)이 어떤 칸에도 없음. 평가가 id 로 이어 「사례 적용」 하위 점수를 냄"
+provenance_class = "derived"
+files = ["forms.json", "forms/shard_{idx:06d}.jsonl.zst"]
+record = "forms.json = {rule(cf-1), rule_sha256, task_map(tm-1), inputs[{role, content_id, source, records}], counts{<원천>: {case, other, unmarked, src_type{<값>|null: {case, other}}}}, rows} · 줄 = {item_id, source, subset, case_form(case|other|unmarked), basis(rule|task|none), signals[](규칙의 신호 이름·규칙 순서), src_type(닫힌 목록의 원천 유형 값|null — 유형 칸이 있는 원천만, 목록 정본 = 규칙 파일)}"
+# 규칙 판의 바이트 정본 = eval 도구 안 규칙 파일(rules/forms_rules.json), 그 sha256 = rule_sha256. 한 이름(cf-1·tm-1)의 뜻은 바꾸지 않음 — 고치면 이름을 올림(cf-2·tm-2).
+# 표지는 빽빽함: 입력 qa 의 기록마다 한 줄(inputs[].records 합 = 줄 수 = counts 합). 줄 순서 = item_id 코드포인트 오름차순, 중복 없음. 표본 실행(limit)은 id 순 앞 N 개 줄만.
+# counts.src_type 의 키 「null」 = 원천 칸 type2 가 비었거나 닫힌 목록 밖(조용히 묶지 않고 따로 셈). 권리: 글이 없어 원천 권리를 내리지 않음(parents 는 기록, carries 아님).
+checks = [
+  "layout.forms_shards",          # forms.json 과 forms/shard_{idx:06d}.jsonl.zst 만, idx 연속(줄이 0 이면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "entry.required_fields",        # 줄의 키가 정확히 위 일곱 칸, case_form·basis·src_type 이 닫힌 목록 안, signals 가 규칙의 신호 이름, case_form 과 basis·signals 가 서로 맞음
+  "entry.order_by_id",            # item_id 코드포인트 오름차순, 중복 없음
+  "forms.header",                 # forms.json 의 키가 모두 있고 rows = 줄 수, counts 가 줄에서 다시 센 값과 같음, inputs.records 합 = 줄 수
+]
+requires = [
+  "forms.rule_known",             # 소비자(evaluate): rule·task_map 이 소비자가 아는 판이고 rule_sha256 이 소비자의 규칙 파일과 같음(모르면 forms_rule_unknown)
+  "forms.covers_suite",           # 소비자(evaluate): 평가 묶음 문항 가운데 source 가 inputs 원천인 것은 모두 줄이 있음(아니면 forms_incomplete) — 생산자는 자기 입력 qa 에 대해 줄이 1:1 인지 봄
+]
+
+[types.form_sheet]
+status = "v1-draft"   # 생산자(eval forms, pool 이 있을 때) 계약 §18.4(구현 회차 F1) — audit_sheet 와 같은 가름(사람에게 보이는 칸 rows / 정답 열쇠 key / 양식)
+summary = "표지 확인 시트 — 열린 묶음(easy·main) 문항을 층마다 결정적으로 뽑은 사람 확인용. rows 는 글만, key 는 표지·열쇠, 양식은 빈 판정 칸"
+provenance_class = "derived"
+files = ["sheet.json", "rows/shard_{idx:06d}.jsonl.zst", "key/shard_{idx:06d}.jsonl.zst", "form/judgments.tsv"]
+record = "sheet.json = {seed, forms_content_id, pool_content_ids[], strata{<층>: {pool, requested, drawn}}, guide, rows, per_stratum{case, other}, per_task} · rows = {row_id, stratum(원천 이름까지 — 표지가 새지 않음), question, options[], src_type} · key = {row_id, item_id, source, subset, case_form, basis, layer, signals[], src_type} · form/judgments.tsv = row_id·꼴 판정 칸(사례|아님|모름)·유형 맞음 칸(유형이 있는 행만 맞음|아님|모름)·reviewer·note 의 빈 양식"
+# 후보 = pool 묶음 문항 ∩ 표지 줄(그러므로 봉인 묶음·2026 시행분은 후보가 될 수 없음 — pool 이 easy·main 이 아니면 생산자가 sheet_pool_sealed). 층 = (원천, 표지) — 규칙 표지는 case·other 두 층,
+# 과제표가 과제 전체를 사례로 표시한 하위 과제는 하위 과제마다 한 층. 층 안 순서 = sha256(<seed>|<item_id>) 오름차순 앞 k 개(판정 통계 도구 lr-1 의 층 안 고르기와 같은 식), 층이 모자라면 있는 만큼(drawn < requested 를 measure 로).
+# 행 순서 = 층이 섞이도록 sha256(<seed>|row|<item_id>) 순, row_id = r00001…. 권리: 글을 실으므로 pool 의 권리를 내림(carries).
+checks = [
+  "sheet.fields",                 # sheet.json·rows·key 의 키가 정확히 위 칸, rows·key·양식의 row_id 가 같은 순서·같은 집합, 양식에 채운 칸이 없음, strata.drawn 합 = 행 수 = 열쇠의 층별 수 ≤ min(pool, requested)
+]
+
+[types.form_check]
+status = "v1-draft"   # 생산자(eval formcheck) 계약 §18.4(구현 회차 F1) — 글 없음
+summary = "표지 정밀도·놓침 — 사람이 채운 양식에서 원천마다 정밀도(표시된 것 가운데 사례)·놓침(표시 안 된 것 가운데 사례)과 Wilson 구간, 과제표 확인, 유형 맞음, 통과 기준 판정"
+provenance_class = "derived"
+files = ["check.json"]
+record = "check.json = {forms_content_id, sheet_content_id, judgments_sha256, reviewers[], judgments[{row_id, 꼴 판정, 유형 맞음|null, reviewer|null}], precision{<원천>|_pooled: {n, yes, no, unsure, est|null, wilson[lo, hi]|null}}, miss{<원천>: {n, found, unsure, est|null, wilson|null}}, task_map{<하위 과제>: {n, yes, no, unsure}}, type_agree{<유형>|null: {n, agree, disagree, unsure}}, criteria{pooled_precision_wilson_lo_min, precision_min, miss_max}|null, criteria_check[{name, scope, value|null, threshold, ok|null}], first_round, pooled_applied, meets(true|false|null), meets_reason}"
+# 분모 = 행 수 − 모름(0 이면 est·wilson 은 null — 0 이 아님). 구간 = Wilson(판정 통계 도구 wl-1 사본). meets: 1판(기출만)은 원천별 기준만, 묶음 기준(Wilson 하한)은 세 원천 묶음(기출·KBL·KCL)이 시트에 다 있을 때만(D2-0504 ④);
+# 기준이 정해지지 않았거나 재료가 비면 null. judgments 는 양식에서 메모(note)를 뺀 사본 — 다시 셈 재료(원본 양식은 judgments_sha256 로 고정). 글 없음.
+checks = [
+  "check.fields",                 # check.json 의 키가 정확히 위 칸, 분모(행 수 − 모름)·추정·Wilson 이 다시 셈과 같음, judgments 의 row_id 가 시트 행과 같음
 ]
 
 [types.contam_report]

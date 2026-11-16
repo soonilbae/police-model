@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""eval evaluate 파라미터(계약 판 1 — docs/tools/eval.md §4). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
+"""eval 파라미터(계약 판 1 — docs/tools/eval.md §4 · 문항 꼴 표지 §18.4). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
-모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다.
+세 명령(evaluate·forms·formcheck)의 합집합 한 모델이다. 명령마다 필요한 칸은 precheck 가 검사한다(필수 칸도 모델 위에서는
+선택 — verdict·trainset 의 선례). 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다.
 """
 
 from __future__ import annotations
@@ -20,12 +21,40 @@ class ArtRef(BaseModel):
     path: str = Field(pattern=r"^<output>/")
 
 
+class SheetPerStratum(BaseModel):
+    model_config = _STRICT
+    case: int = Field(ge=0)
+    other: int = Field(ge=0)
+
+
+class FormsCriteria(BaseModel):
+    """통과 기준(config eval.item_forms.criteria) — 값이 null 이면 그 기준은 아직 정해지지 않음(meets 가 null 이 될 수 있음)."""
+
+    model_config = _STRICT
+    pooled_precision_wilson_lo_min: float | None = Field(default=None, ge=0, le=1)
+    precision_min: float | None = Field(default=None, ge=0, le=1)
+    miss_max: float | None = Field(default=None, ge=0, le=1)
+
+
+class ItemFormsConfig(BaseModel):
+    """config eval.item_forms 사본(docs/tools/eval.md §18.12 — 사람 결정 D2-0501 ②)."""
+
+    model_config = _STRICT
+    sheet_per_stratum: SheetPerStratum
+    sheet_per_task: int = Field(ge=0)
+    criteria: FormsCriteria | None = None
+    polqa_first: bool = True
+    judgments_path: str | None = None
+    judgments_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class EvalParams(BaseModel):
     model_config = _STRICT
-    suite: ArtRef = Field(
+    suite: ArtRef | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음"
-        }
+            "doc": "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음"
+        },
     )
     model: ArtRef | None = Field(
         default=None,
@@ -50,11 +79,12 @@ class EvalParams(BaseModel):
             "implemented": ["letter_likelihood"],
         },
     )
-    position: Literal["balanced_cyclic", "random_once", "pride"] = Field(
+    position: Literal["balanced_cyclic", "random_once", "pride"] | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환",
+            "doc": "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수",
             "implemented": ["balanced_cyclic"],
-        }
+        },
     )
     condition: Literal["closed", "fewshot", "rag"] = Field(
         default="closed",
@@ -83,12 +113,55 @@ class EvalParams(BaseModel):
             "doc": "few-shot 예시 고르기·순서·보기 자리의 시드(config bench.fewshot.seed) — 한 실행 = 시드 하나. 닫힌 책에 주면 param_invalid, 닫힌 책이면 resolved params 본문에서 빠짐"
         },
     )
-    bootstrap_n: int = Field(
-        ge=100, json_schema_extra={"doc": "부트스트랩 반복 수(config eval.bootstrap_n)"}
+    bootstrap_n: int | None = Field(
+        default=None,
+        ge=100,
+        json_schema_extra={"doc": "부트스트랩 반복 수(config eval.bootstrap_n). evaluate 필수"},
     )
     ci_seed: int = Field(default=0, ge=0, json_schema_extra={"doc": "부트스트랩 시드"})
+    forms: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수"
+        },
+    )
+    qa: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수"
+        },
+    )
+    pool: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "forms 의 선택 입력 — 확인 시트 후보가 될 열린(easy·main) 평가 묶음 eval_suite 참조들. 봉인 tier 를 주면 sheet_pool_sealed. 없으면 시트를 만들지 않음"
+        },
+    )
+    sheet: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수"
+        },
+    )
+    item_forms: ItemFormsConfig | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "문항 꼴 표지 설정(config eval.item_forms) — forms 는 시트 층 크기(sheet_per_stratum·sheet_per_task), formcheck 는 통과 기준·양식 자리(criteria·polqa_first·judgments_path·judgments_sha256)를 읽음"
+        },
+    )
+    forms_seed: int = Field(
+        default=0,
+        ge=0,
+        json_schema_extra={
+            "doc": "forms 의 시트 뽑기 시드(도구 기본값 0 — 바꾸면 새 시트, eval.md §18.4). evaluate·formcheck 에는 주지 않음"
+        },
+    )
     limit: int | None = Field(
-        default=None, ge=1, json_schema_extra={"doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3)"}
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시"
+        },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
