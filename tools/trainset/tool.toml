@@ -1,7 +1,7 @@
 # tools/trainset/tool.toml — 계약 판 1(docs/tools/trainset.md 판 1.1 §8 초안 — 구현 회차 1). 결정적 학습 과제 변환과 검증기 묶음.
 # [parameters] 는 pmodel_trainset.params:TrainsetParams(세 명령의 합집합)에서 생성(`python -m pmodel_trainset toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
-# 회차 1 구현 = verifiers 명령만. build·sheet 는 선언·파라미터만 있고 precheck params.implemented 가 거부(param_value_not_implemented).
+# 구현 회차 2 = verifiers + build(문서 과제 T6·T7·T8 판례·T9·T10, 경계 B1~B7, 강화학습 문턱). sheet 와 그 밖의 과제는 precheck params.implemented 가 거부(param_value_not_implemented).
 # 계약 초안과 다른 곳(구현 회차 1 보고 — 계약 판 문안 갱신은 contract-designer 몫):
 #   ① sheet 의 여럿 입력 역할 이름 sheet_qa·sheet_clean(초안 qa·clean) — spine·계약 시험이 [[consumes]] 역할 중복을 거부(spec.py 「명령마다 다른 입력은 한 항목의 commands·action 표로」)하고,
 #      build 의 qa·clean 은 하나짜리라 many 를 함께 둘 수 없음
@@ -27,7 +27,7 @@ cache_ignore = ["log_level", "num_workers"]
 protocol = 1
 
 [source]
-include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-2)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·pbench·chunk 와 바이트 같음 — GE169) 포함
+include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
 
 [engines.builtin]
 image = "pmodel/data-cpu"
@@ -224,7 +224,7 @@ interp_sheet = { type = "object", required = false, nullable = true, fields = { 
 calc_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "build — 규칙표 검수 시트 audit_sheet(선택, 제어) — 없으면 deadline_calc 전부 보류" }
 sheet_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(interp_polarity 틀) — 형사·행정 QA 기록 qa_jsonl(여럿). 계약 §3.3 의 qa — build 의 qa 와 역할 이름이 겹칠 수 없어(spine 규칙) 이름을 가름" }
 sheet_clean = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(interp_polarity 틀) — 형사·행정 정제 문서 clean_text_jsonl(여럿). 계약 §3.3 의 clean — 같은 이유로 이름을 가름" }
-tasks = { type = "array", required = false, nullable = true, items = "string", min_items = 1, doc = "build — 지을 과제 이름 목록(config trainset.tasks.<원천>). 원천에 맞지 않는 과제면 param_invalid", implemented = [] }
+tasks = { type = "array", required = false, nullable = true, items = "string", min_items = 1, doc = "build — 지을 과제 이름 목록(config trainset.tasks.<원천>). 원천에 맞지 않는 과제면 param_invalid", implemented = ["holding_to_summary", "holding_polarity", "reference_articles", "article_number", "article_cloze"] }
 law_qa_context = { type = "string", required = false, nullable = true, enum = ["unit", "none", "both"], doc = "build — 법령 문답 지시학습에 근거 조 글을 붙일지(Q2-171 잠정 unit). 강화학습 프롬프트에는 어떤 값이든 붙이지 않음" }
 polarity_balance = { type = "string", required = false, nullable = true, enum = ["natural", "downsample", "upsample"], doc = "build — 긍정/부정 과제의 두 답 비율(Q2-169 잠정 natural)" }
 interp_polarity_gate = { type = "object", required = false, nullable = true, fields = { sample_n = "int", reviewers = "int", max_error_rate = "float", filled_path = "string?", filled_sha256 = "string?" }, doc = "build·sheet — 해석례 극성 검수 관문 {sample_n, reviewers, max_error_rate, filled_path, filled_sha256} — 뒤 둘이 null 이면 interp_polarity 전부 보류" }

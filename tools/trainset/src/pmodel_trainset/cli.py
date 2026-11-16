@@ -5,7 +5,7 @@
 python -m pmodel_trainset {build|verifiers|sheet} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_trainset postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
-구현 회차 1: verifiers 만 돈다(build·sheet 는 precheck 가 param_value_not_implemented 로 거부).
+구현 회차 2: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10) 가 돈다(sheet 는 precheck 가 param_value_not_implemented 로 거부).
 """
 
 from __future__ import annotations
@@ -16,12 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from . import _frame as F
+from . import build as BL
 from . import bundle as B
 from . import checks as C
+from . import prepview as V
 from . import toolspec
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE, VerifiersParams
+from .params import CACHE_IGNORE, BuildParams, VerifiersParams
 
 ROLE = "bundle"
 NAME = "trainset-verifiers"
@@ -78,6 +80,115 @@ def run_verifiers(
     return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
 
 
+def _name(bundle: dict[str, Any], role: str, src: str) -> str:
+    return str(
+        (bundle.get("outputs") or {}).get(role) or f"{src.replace('_', '-')}-trainset-{role}"
+    )
+
+
+def run_build(
+    *,
+    raw: dict[str, Any],
+    out: Path,
+    bundle: dict[str, Any],
+    argv: list[str],
+    t0: float,
+) -> dict[str, Any]:
+    """build — 원천 하나 → 지시학습·강화학습·선호 쌍 산출 셋(계약 §3.1·§4)."""
+    p = BuildParams.model_validate(raw)
+    params = p.model_dump(mode="json")
+    t_read, rss_read = time.monotonic(), F.peak_rss_mb()
+    ctx = C.build_ctx(p, out)
+    ld = ctx.ld
+    common = [
+        {"role": "clean", "content_id": ld.clean.content_id},
+        *([{"role": "qa", "content_id": ld.qa.content_id}] if ld.qa else []),
+        *([{"role": "statute", "content_id": ld.statute.content_id}] if ld.statute else []),
+        {"role": "marks", "content_id": ld.marks.content_id},
+        {"role": "registry", "content_id": ld.registry.content_id},
+        {"role": "blocklist", "content_id": ld.blocklist.content_id},
+    ]
+    parents = {
+        "sft": common,
+        "rl": [*common, {"role": "verifiers", "content_id": ld.verifiers.content_id}],
+        "pref": common,
+    }
+    srcs = sorted(C.doc_sources(ld.clean.dir))
+    src = srcs[0] if srcs else "empty"
+    bodies = {
+        role: F.resolved_body(role=role, command="build", params=params, cache_ignore=CACHE_IGNORE)
+        for role in C.BUILD_TYPES
+    }
+    keys = {role: F.derivation_key(bodies[role], parents[role]) for role in C.BUILD_TYPES}
+    hits = {role: F.cached(out, keys[role], _name(bundle, role, src)) for role in C.BUILD_TYPES}
+    if all(h is not None for h in hits.values()):
+        return {
+            **{r: h.relative_to(out).as_posix() for r, h in hits.items() if h is not None},
+            "cached": dict.fromkeys(hits, True),
+        }
+    ctx.built = BL.build(
+        ctx.docs,
+        ctx.orig_excluded,
+        ctx.bd,
+        list(p.tasks),
+        seed=p.seed,
+        limit=p.limit,
+        input_is_sample=ctx.input_is_sample,
+    )
+    o = ctx.built
+    m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
+    m.update(BL.measures(o, list(p.tasks), C.USED_VERIFIERS))
+    m.update(
+        F.sample_measures(
+            prefix="trainset",
+            sample=o.sample,
+            inputs=[ld.clean],
+            by="단위",
+            memory_rule="holds_units",
+            t0=t0,
+            fixed_seconds=round(t_read - t0, 3),
+            fixed_rss_mb=rss_read,
+            by_from_upstream=True,
+        )
+    )
+    rights = F.rights_min([x.manifest for x in (ld.clean, ld.qa, ld.statute) if x is not None])
+    rows = {"sft": o.sft, "rl": o.rl, "pref": o.pref}
+    res: dict[str, Any] = {"cached": {}}
+    for role, typ in C.BUILD_TYPES.items():
+
+        def write(d: Path, role: str = role) -> None:
+            F.write_sharded(d / "records", rows[role])
+
+        def post(d: Path, role: str = role) -> list[F.Finding]:
+            return C.post_build(d, out, role, ctx)
+
+        oc = F.Outcome(
+            role,
+            typ,
+            _name(bundle, role, src),
+            bodies[role],
+            parents[role],
+            rights,
+            write,
+            post,
+            key=keys[role],
+            extra_logs={"prep_view.json": V.diagnostics(ctx.docs)},
+        )
+        final = F.commit(
+            out,
+            oc,
+            measures=m,
+            meaning=MEASURES_MEANING,
+            argv=argv,
+            bundle=bundle,
+            command="build",
+            ignored={k: raw[k] for k in CACHE_IGNORE if k in raw},
+        )
+        res[role] = final.relative_to(out).as_posix()
+        res["cached"][role] = False
+    return res
+
+
 def _not_implemented(**_kw: Any) -> dict[str, Any]:  # precheck 가 먼저 거부 — 여기 오면 도구 결함
     raise F.Fail("internal_error", "구현되지 않은 명령이 시작 전 검사를 지나왔습니다")
 
@@ -99,7 +210,7 @@ def _dev_postcheck(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"build": _not_implemented, "verifiers": run_verifiers, "sheet": _not_implemented},
+        commands={"build": run_build, "verifiers": run_verifiers, "sheet": _not_implemented},
         precheck=C.precheck,
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},

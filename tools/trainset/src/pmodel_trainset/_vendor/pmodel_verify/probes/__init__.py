@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-verify/src/pmodel_verify/probes/__init__.py
-# sha256: 9818359deb756e71f08c1928403df7056c0b57fa22cf17fc0c5625d8719c487c
+# sha256: 1b05291071ac9e41ff4d24e9ed8cd76dff7f8d1d6dc23875203788a6b7241289
 # SPDX-License-Identifier: Apache-2.0
 """보상 함수 사전 검증 셋(trainset 계약 §6.4 〔GE146〕) — 검증기마다 `probes/<이름의 - 를 _ 로>.py` 의 `PROBES`.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import exact_1, format_1, issue_1, mcq_1, mrc_1, qa_roundtrip_1, set_f1_1
+from . import exact_1, format_1, issue_1, mcq_1, mrc_1, qa_roundtrip_1, qa_roundtrip_2, set_f1_1
 
 KINDS = ("correct", "wrong", "boundary", "adversarial")
 MIN_PER_KIND = 10
@@ -21,6 +21,7 @@ MIN_PER_KIND = 10
 #: 검증기 이름 → 사전 검증 셋
 BY_REF: Mapping[str, tuple[dict[str, Any], ...]] = {
     "qa-roundtrip-1": qa_roundtrip_1.PROBES,
+    "qa-roundtrip-2": qa_roundtrip_2.PROBES,
     "exact-1": exact_1.PROBES,
     "set-f1-1": set_f1_1.PROBES,
     "issue-1": issue_1.PROBES,

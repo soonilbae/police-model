@@ -107,7 +107,7 @@ def test_verifiers_run_postcheck_determinism_and_cache(tmp_path):
     assert m1["content_id"] == m2["content_id"], "결정적 — 두 번 돌려 content_id 같음"
     assert C.postcheck(d, out=out) == []
     doc = json.loads((d / B.FILE).read_text())
-    assert doc["verify_version"] == "vf-2"
+    assert doc["verify_version"] == "vf-3"
     assert {v["ref"] for v in doc["verifiers"]} >= {
         "exact-1",
         "set-f1-1",
@@ -116,6 +116,7 @@ def test_verifiers_run_postcheck_determinism_and_cache(tmp_path):
         "mcq-1",
         "format-1",
         "qa-roundtrip-1",
+        "qa-roundtrip-2",
     }
     print(f"verifiers 한 번 {secs:.2f}s")
     assert secs < 30, "smoke 예산(30초)"
@@ -143,7 +144,7 @@ def test_negative_control_probe_tamper_is_caught(tmp_path):
     assert found, "통과율 1 미만을 잡아야 함"
 
 
-@pytest.mark.parametrize("command", ["build", "sheet"])
+@pytest.mark.parametrize("command", ["sheet"])
 def test_unimplemented_commands_rejected_first(tmp_path, command):
     f = C.precheck(command, {}, tmp_path)
     assert f and f[0].error == "param_value_not_implemented" and f[0].item == "params.implemented"

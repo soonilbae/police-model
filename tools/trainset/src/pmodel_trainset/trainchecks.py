@@ -218,7 +218,9 @@ def no_registered_docs(
 ) -> list[str]:
     """split.no_registered_docs — 항목 열쇠가 빈(null·빈 글) 단위(정책 무관)·exclude_doc 단위의 doc_id 를 source_doc_id 로 가진 레코드가 없음."""
     docs = {
-        u.get("doc_id") for u in units if not u.get("item_key") or u.get("policy") == "exclude_doc"
+        u.get("doc_id")
+        for u in units
+        if not u.get("item_key") or u.get("train_policy") == "exclude_doc"
     }
     return [
         f"{r.get('id')}: source_doc_id {(r.get('meta') or {}).get('source_doc_id')!r} 가 문서째 보존 단위"
@@ -326,4 +328,89 @@ def probes_all_pass(doc: Mapping[str, Any]) -> list[str]:
                 out.append(f"{ref}.{k}: 통과 {c.get('pass')}/{c['n']}")
     if not doc.get("probes"):
         out.append("probes 가 빔")
+    return out
+
+
+# ───────────────────────────── 구현 회차 2 — 레코드 칸·차단목록 대조 ─────────────────────────────
+
+#: sft_jsonl·rl_tasks 의 meta 칸(types.toml record 꼴 — training_jsonl 의 META_KEYS 에 더해)
+EXTRA_META = ("task", "qa_ref", "context", "exposure_key")
+
+
+def extra_meta_problems(rows: Iterable[Mapping[str, Any]], *, rl: bool) -> list[str]:
+    """record.required_fields 의 판 1.1 덧붙임 — meta.task·qa_ref·context·exposure_key(강화학습은 task.chance·reward 도)."""
+    out = []
+    for r in rows:
+        meta = r.get("meta") or {}
+        rid = r.get("id")
+        miss = [k for k in EXTRA_META if k not in meta]
+        if rl and "reward" not in meta:
+            miss.append("reward")
+        if miss:
+            out.append(f"{rid}: meta 에 {miss} 가 없음")
+            continue
+        task = meta["task"]
+        if not isinstance(task, Mapping) or not {"family", "form", "share_tags"} <= set(task):
+            out.append(f"{rid}: meta.task 에 family·form·share_tags 가 없음")
+        elif rl and not isinstance(task.get("chance"), int | float):
+            out.append(f"{rid}: meta.task.chance 가 수가 아님")
+        if not isinstance(meta["exposure_key"], str) or not meta["exposure_key"]:
+            out.append(f"{rid}: exposure_key 가 빔")
+        ctx = meta["context"]
+        if ctx is not None and (
+            not isinstance(ctx, Mapping) or not {"doc_id", "mode", "chars"} <= set(ctx)
+        ):
+            out.append(f"{rid}: context 꼴이 {{doc_id, mode, chars}} 가 아님")
+    return out
+
+
+def no_blocklist_hit(
+    rows: Iterable[Mapping[str, Any]],
+    derived_keys: set[str],
+    held_ids: Any,
+    keys_of: Any,
+) -> list[str]:
+    """split.no_blocklist_hit — meta.qa 의 norm-1 열쇠가 차단목록 파생 층에 없음, (source_doc_id, unit_key) 가 id 층에 없음.
+    held_ids = boundary.HeldView(차단목록 id 층), keys_of = (질문, 정답, 제목) → 열쇠 목록(nearhash.derived_keys)."""
+    out = []
+    for r in rows:
+        meta = r.get("meta") or {}
+        qa = meta.get("qa") or {}
+        rid = r.get("id")
+        keys = keys_of(str(qa.get("question", "")), str(qa.get("answer", "")), qa.get("title"))
+        if any(k in derived_keys for k in keys):
+            out.append(f"{rid}: meta.qa 의 norm-1 열쇠가 차단목록 파생 층에 있음")
+        elif held_ids.unit_held(str(meta.get("source_doc_id")), meta.get("unit_key")):
+            out.append(f"{rid}: (source_doc_id, unit_key) 가 차단목록 id 층에 있음")
+    return out
+
+
+def chance_below(
+    rows: Iterable[Mapping[str, Any]], limit: float, by_task: Mapping[str, Any] | None
+) -> list[str]:
+    """trainset.chance_below — 모든 강화학습 과제의 task.chance < limit 이고 measure trainset.chance 의 그 과제 값과 같음."""
+    out = []
+    for r in rows:
+        ch = ((r.get("meta") or {}).get("task") or {}).get("chance")
+        t = r.get("task_name")
+        if not isinstance(ch, int | float) or ch >= limit:
+            out.append(f"{r.get('id')}: task.chance {ch!r} ≥ 문턱 {limit}")
+        elif by_task is None or by_task.get(t) != ch:
+            got = None if by_task is None else by_task.get(t)
+            out.append(f"{r.get('id')}: task.chance {ch} ≠ measure trainset.chance[{t}] {got!r}")
+    return out
+
+
+def calc_prompt_unique(rows: Iterable[Mapping[str, Any]]) -> list[str]:
+    """trainset.calc_prompt_unique — 규칙 계산 과제(deadline_calc)의 사용자 턴 글이 서로 다름(같은 프롬프트 0 쌍)."""
+    seen: dict[str, str] = {}
+    out = []
+    for r in rows:
+        if r.get("task_name") != "deadline_calc":
+            continue
+        u = str(((r.get("messages") or [{}])[0] or {}).get("content", ""))
+        if u in seen:
+            out.append(f"{r.get('id')}: 프롬프트가 {seen[u]} 와 같음")
+        else:
+            seen[u] = str(r.get("id"))
     return out

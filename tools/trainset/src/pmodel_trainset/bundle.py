@@ -25,6 +25,7 @@ _HEAD1 = re.compile(rb"^# vendored from: (\S+)\n")
 _HEAD2 = re.compile(rb"^# sha256: ([0-9a-f]{64})\n")
 _MODULE = {
     "qa-roundtrip-1": "qa_roundtrip.py",
+    "qa-roundtrip-2": "qa_roundtrip2.py",
     "exact-1": "exact.py",
     "set-f1-1": "set_f1.py",
     "issue-1": "issue.py",

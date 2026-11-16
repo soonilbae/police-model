@@ -4,6 +4,7 @@
 표준 라이브러리만. 모든 import 는 상대 import(사본이 `pmodel_<도구>._vendor.pmodel_verify` 로 import 됨). 생성 엔진과 **따로 판**을 둔다.
 판 vf-2(trainset 계약 판 1.1 §6): 보상·채점 검증기 여섯(`exact-1`·`set-f1-1`·`issue-1`·`mrc-1`·`mcq-1`·`format-1`)·답 줄 추출 `answer-line-1`·
 공용 정규화 `norms.py`·`DEPS` 지문 규칙·보상 갈래 별칭표·사전 검증 셋(`probes/` 데이터 모듈).
+판 vf-3(trainset 구현 회차 2): `qa-roundtrip-2` — 판 1 이 「참.」 같은 한 글자 + 마침표 답을 앞 목록 기호로 보고 지우던 결함을 고친 새 이름(판 1 은 그대로 둠).
 """
 
 from __future__ import annotations
@@ -16,12 +17,13 @@ from . import issue as _issue
 from . import mcq as _mcq
 from . import mrc as _mrc
 from . import qa_roundtrip as _qa
+from . import qa_roundtrip2 as _qa2
 from . import set_f1 as _set
 from .qa_roundtrip import roundtrip_match
 from .registry import VerifierInfo, VerifyResult, module_sha256, source_sha256
 
 #: 검증기 정본 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(`devtools vendor release --package verify`).
-VERIFY_VERSION = "vf-2"
+VERIFY_VERSION = "vf-3"
 
 
 def _info(name: str, mod: object, family: str | None) -> VerifierInfo:
@@ -47,6 +49,7 @@ REGISTRY: Mapping[str, VerifierInfo] = {
         source_sha256(_qa.__file__),  # DEPS 없음 — 옛 식 그대로(vf-1 과 같은 sha)
         answer_format="<왕복 답 글 전체 — 답 줄 추출 없음>",
     ),
+    "qa-roundtrip-2": _info("qa-roundtrip-2", _qa2, None),  # DEPS 없음 — 지문 = 파일 본문 sha
     "exact-1": _info("exact-1", _exact, "exact_match"),
     "set-f1-1": _info("set-f1-1", _set, "set_f1"),
     "issue-1": _info("issue-1", _issue, "set_f1"),

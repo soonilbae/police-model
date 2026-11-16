@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import exact_1, format_1, issue_1, mcq_1, mrc_1, qa_roundtrip_1, set_f1_1
+from . import exact_1, format_1, issue_1, mcq_1, mrc_1, qa_roundtrip_1, qa_roundtrip_2, set_f1_1
 
 KINDS = ("correct", "wrong", "boundary", "adversarial")
 MIN_PER_KIND = 10
@@ -19,6 +19,7 @@ MIN_PER_KIND = 10
 #: 검증기 이름 → 사전 검증 셋
 BY_REF: Mapping[str, tuple[dict[str, Any], ...]] = {
     "qa-roundtrip-1": qa_roundtrip_1.PROBES,
+    "qa-roundtrip-2": qa_roundtrip_2.PROBES,
     "exact-1": exact_1.PROBES,
     "set-f1-1": set_f1_1.PROBES,
     "issue-1": issue_1.PROBES,
