@@ -78,3 +78,4 @@
 - [feedback_bulk_plan_hidden_gaps.md](feedback_bulk_plan_hidden_gaps.md) — 대량 계획 공백: scope all 미구현·소관 거름 sftgen 에만·1바퀴 원천 다르게쓰기 몫 0·정답 감사 미실행
 - [feedback_eval_item_marks_without_sealed.md](feedback_eval_item_marks_without_sealed.md) — 봉인 평가 문항 표지: 묶음엔 원천 칸 없음·봉인 열기 단계 하나 → 반입 기록에서 id·표지만, 시트는 열린 묶음만; 기출 type2 칸
 - [feedback_status_diff_concurrent_commit.md](feedback_status_diff_concurrent_commit.md) — status 전후 「낡음: 설정 변경」은 스냅숏 사이 남의 config 커밋부터 의심(D2-0503 concurrency 사례)
+- [feedback_check_stage_refs_and_shared_config_subtree.md](feedback_check_stage_refs_and_shared_config_subtree.md) — 확인 단계 입력은 @approved(v<N>=표본도 번호), config 덩이 공유 시 사람 칸이 앞 단계 낡게, 019 사실 칸 bsisFacts

@@ -10,6 +10,8 @@
 
 > **D2-0500 · D2-0489(2026-11-16, 계약 문안만 — 구현은 다음 회차)**: **문항 꼴 표지**(「사례 적용」 하위 점수와 기출 「유형」)가 §18 에 정해졌습니다 — 새 명령 `forms`·`formcheck`(반입 기록에서 id·표지만 내는 결정적 규칙 `cf-1`·`tm-1`, 사람 확인 시트는 열린 묶음에서만)와 `evaluate` 의 선택 입력 `forms`(없으면 바이트·키 그대로). 봉인 도구·묶음은 고치지 않음.
 
+> **D2-0502 · D2-0506(2026-11-16)**: §20 — 문항 꼴 표지 단계 `eval_item_forms`·`eval_item_forms_check` 를 레시피에 배선(1판 기출 시트 100행까지 실행 가능, 평가 단계에는 잇지 않음) · **「실제 사건 적용」 하위 점수** 계약 문안(019 형사 보존 기록 288 → 기초사실 칸에서 죄명·적용 조문, `set-f1-1` 집합 F1, 새 명령 `cases`·`caseeval` — 구현은 다음 회차).
+
 > **D2-0432 ⑤(2026-11-11, 계약 문안만 — 구현은 다음 회차)**: **few-shot(5샷) 조건과 기준점 측정 묶음**이 §16 에 정해졌습니다(예시 묶음 입력 `shots`·고르기 규칙 `fs-1`·겹침 금지 검사·학습 전후 짝). 닫힌 책 실행의 바이트·키는 안 바뀌고 `contract_version`·`harness_version` 도 그대로입니다.
 
 
@@ -496,7 +498,7 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 | `case_phrase` | `(?:다음\|아래\|위\|<\|【\|\[\|〔)\s*\[?\s*(?:문제\s*)?(?:사례\|사안\|설문)` | 「다음 사례」·「[사안의 전제]」 꼴 |
 
 - **재서 버린 신호**(규칙 개발 실측 ㉠, 2026-11-16): 한글 「갑·을·병·정 + 조사」 — 기호 없는 적중이 대부분 법률 관용구 「그 정(情)을 알면서」라 버림 · 맨 「사례·사안」 낱말 — KBL 사건 관련성 과제 전 문항에 일반 낱말로 들어 있어 꼴을 못 가름. 조사 문서의 셈(235, 기록 전체 JSON 에 정규식)과 `cf-1` 셈(231, 질문·보기만)은 재료가 달라 다름.
-- **`cf-1` 적중 ㉠**(규칙 개발 실측 — 확인 전 값): 기출 2022~2025 231/1,810(그중 열린 개발 몫 88/805) · KBL 변호사시험 1,156/2,585 · KCL 다지선다 138/283. 2026 시행분은 세지 않았음.
+- **`cf-1` 적중 ㉠**(규칙 개발 실측 — 확인 전 값): 기출 2022~2025 231/1,810(그중 열린 개발 몫 ~~88/805~~ → **87/804** — 승인된 `suite-tune-v0`·`suite-tune-pool-v0` 문항 804(299 + 505) 기준으로 다시 셈 ㉠ 2026-11-16, §19·§20.1 ⑥) · KBL 변호사시험 1,156/2,585 · KCL 다지선다 138/283. 2026 시행분은 세지 않았음.
 
 **`tm-1`** — 원천·하위 과제(반입이 원천 파일 경로에서 적은 `metadata.subset`)마다 표지 방법:
 
@@ -518,12 +520,12 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 
 | 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
 |---|---|---|
-| `forms` | `qa`: qa_jsonl(many — 기출 두 반입·KBL·KCL, 글은 읽기만) · `pool`: eval_suite(many, 선택 — **tier easy·main 만**, 시트 후보의 범위) | `forms`: **item_forms**(글 없음) · `sheet`: **form_sheet**(`pool` 이 있을 때만 — 시트 행의 글은 `pool` 묶음 문항에서) |
-| `formcheck` | `forms`: item_forms · `sheet`: form_sheet | `check`: **form_check** |
+| `forms` | `qa`: qa_jsonl(many — 기출 두 반입·KBL·KCL, 글은 읽기만) · `pool`: eval_suite(many, 선택 — **tier easy·main 만**, 시트 후보의 범위) | `item_forms`: **item_forms**(글 없음) · `form_sheet`: **form_sheet**(`pool` 이 있을 때만 — 시트 행의 글은 `pool` 묶음 문항에서) — 산출 역할 이름은 타입 이름과 같게(§19 ① — 입력 역할 `forms`·`sheet` 와 같은 이름이면 spec 이 거부) |
+| `formcheck` | `forms`: item_forms · `sheet`: form_sheet | `form_check`: **form_check** |
 
-- **item_forms** — files `forms.json`, `forms/shard_{idx:06d}.jsonl.zst` · record `{item_id, source, subset, case_form(case|other|unmarked), basis(rule|task|none), signals[], src_type|null}` · `forms.json = {rule: "cf-1", rule_sha256, task_map: "tm-1", inputs[{role, content_id, source}], counts{<source>: {case, other, unmarked, src_type{<값>|null: {case, other}}}}}` · checks `layout.forms_shards`·`jsonl.parse_utf8`·`entry.required_fields`(닫힌 목록 안)·`entry.order_by_id`·`forms.header`(counts 합 = 줄 수, 입력 qa 의 기록 수와 같음 — 표지는 **빽빽함**: 입력 기록마다 한 줄) · requires `forms.rule_known`(소비자 evaluate 가 아는 규칙 판)·`forms.covers_suite`(소비자: 묶음 문항 가운데 `source` 가 inputs 원천인 것은 모두 줄이 있음). 권리: 글이 없어 원천 권리를 내리지 않음(parents 는 기록, carries 아님).
-- **form_sheet** — files `sheet.json`, `rows/shard_…`, `key/shard_…`, `form/judgments.tsv`(audit_sheet 와 같은 가름: 사람에게 보이는 칸과 정답 열쇠를 나눔) · rows = `{row_id, stratum, question, options[]}`(정답·표지 없음) · key = `{row_id, item_id, source, subset, case_form, signals, src_type}` · 양식 줄 = `row_id`·`case_judgment`(빈 칸 — `사례`·`아님`·`모름`)·`type_agree`(기출 행만 — `맞음`·`아님`·`모름`)·`reviewer`·`note` · `sheet.json = {seed, strata{<층>: {pool, drawn}}, forms_content_id, pool_content_ids[]}` · checks `sheet.fields`(rows·key·양식의 row_id 집합 같음, strata 합 = 행 수). 권리: 글을 실으므로 `pool` 의 권리를 내림(carries).
-- **form_check** — files `check.json` · `{forms_content_id, sheet_content_id, judgments_sha256, reviewers[], precision{<source>: {n, yes, no, unsure, est, wilson[lo, hi]}, _pooled: {…}}, miss{<source>: {n, found, unsure, est, wilson[lo, hi]}}, task_map{<subset>: {n, yes, no, unsure}}, type_agree{<src_type>: {n, agree, disagree, unsure}}, criteria{…config 값 사본}|null, meets: true|false|null}` · checks `check.fields`(분모 = 행 수 − 모름, 다시 셈과 같음).
+- **item_forms** — files `forms.json`, `forms/shard_{idx:06d}.jsonl.zst` · record `{item_id, source, subset, case_form(case|other|unmarked), basis(rule|task|none), signals[], src_type|null}` · `forms.json = {rule: "cf-1", rule_sha256, task_map: "tm-1", inputs[{role, content_id, source, records}], counts{<source>: {case, other, unmarked, src_type{<값>|"null": {case, other}}}}, rows}`(구현 §19 ④ — `rows`·`inputs[].records` 더함, 유형 값 없음은 키 `"null"`) · checks `layout.forms_shards`·`jsonl.parse_utf8`·`entry.required_fields`(닫힌 목록 안)·`entry.order_by_id`·`forms.header`(counts 합 = 줄 수, 입력 qa 의 기록 수와 같음 — 표지는 **빽빽함**: 입력 기록마다 한 줄) · requires `forms.rule_known`(소비자 evaluate 가 아는 규칙 판)·`forms.covers_suite`(소비자: 묶음 문항 가운데 `source` 가 inputs 원천인 것은 모두 줄이 있음). 권리: 글이 없어 원천 권리를 내리지 않음(parents 는 기록, carries 아님).
+- **form_sheet** — files `sheet.json`, `rows/shard_…`, `key/shard_…`, `form/judgments.tsv`(audit_sheet 와 같은 가름: 사람에게 보이는 칸과 정답 열쇠를 나눔) · rows = `{row_id, stratum, question, options[], src_type}`(정답·표지 없음 — `src_type` 은 「유형 맞음」을 보려고 보임, 열쇠 아님; `stratum` 은 원천 이름까지(과제 전체 층은 원천/하위 과제) — 표지가 사람에게 새지 않게; `row_id` = `r<순번 5자리>-<문항 id sha256 앞 6자>` — 순번만이면 시드가 다른 시트의 양식이 조용히 맞아 듦, 행 순서는 sha256 순으로 층이 섞임 — §19 ③) · key = `{row_id, item_id, source, subset, case_form, basis, layer, signals, src_type}` · 양식 줄 = `row_id`·`case_judgment`(빈 칸 — `사례`·`아님`·`모름`)·`type_agree`(기출 행만 — `맞음`·`아님`·`모름`)·`reviewer`·`note` · `sheet.json = {seed, strata{<층>: {pool, requested, drawn}}, forms_content_id, pool_content_ids[], guide, per_stratum, per_task, rows}`(§19 ④ — 정본은 types.toml `form_sheet`) · checks `sheet.fields`(rows·key·양식의 row_id 집합 같음, strata 합 = 행 수). 권리: 글을 실으므로 `pool` 의 권리를 내림(carries).
+- **form_check** — files `check.json` · `{forms_content_id, sheet_content_id, judgments_sha256, reviewers[], precision{<source>: {n, yes, no, unsure, est, wilson[lo, hi]}, _pooled: {…}}, miss{<source>: {n, found, unsure, est, wilson[lo, hi]}}, task_map{<subset>: {n, yes, no, unsure}}, type_agree{<src_type>: {n, agree, disagree, unsure}}, criteria{…config 값 사본}|null, meets: true|false|null, judgments(메모 뺀 사본 — 다시 셈 재료), criteria_check, first_round(= config `polqa_first`), pooled_applied, meets_reason}`(뒤 다섯 칸 §19 ④) · checks `check.fields`(분모 = 행 수 − 모름, 다시 셈과 같음).
 
 **표본 뽑기**(`forms` 의 시트 몫 — 결정적): 후보 = `pool` 묶음 문항 ∩ 표지 줄(그러므로 봉인 묶음·2026 시행분은 후보가 될 수 없음). 층 = (원천, 표지) — `cf-1` 원천은 `case`·`other` 두 층, `tm-1` 의 과제 전체 표지는 **과제 전체를 사례로 표시한 하위 과제(KBL 추론·구성요건 5과제)만** 하위 과제마다 한 층(과제 전체를 「그 밖」으로 표시한 지식 과제는 층을 두지 않음 — D2-0501 ② 의 합 325행 전제). 층 안 순서 = sha256(`<seed>|<item_id>`) 오름차순 앞 k 개(verdict `lr-1` 의 층 안 고르기와 같은 식). 층 크기는 config(Q2-173 — 키 이름 제안 `eval.item_forms.sheet_per_stratum{case, other}`·`sheet_per_task`), 층이 모자라면 있는 만큼 뽑고 `strata.drawn < 요청` 을 measure 로(조용히 채우지 않음). seed 는 도구 기본값 0(바꾸면 새 시트).
 
@@ -535,7 +537,7 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 
 1. **1판**(지금 가능): 기출 열린 개발 몫(`suite-tune-v0`·`suite-tune-pool-v0` — tier main, 최종 보조 후보 1,000 은 이 묶음에 없음)을 `pool` 로 → 층 `case`·`other` 에서 뽑고, 기출 행은 유형 맞음도 함께.
 2. **2판**(KBL·KCL 열린 평가 묶음이 생긴 뒤 — 지금 없음 ㉠ `output/pbench` 에 KBL·KCL 묶음 0): KBL 변호사시험·KCL 다지선다 `case`·`other` 층 + `tm-1` 과제 전체 표지 하위 과제마다 몇 문항(과제표가 맞는지 눈으로 확인).
-3. 두 판의 `form_check` 를 사람이 읽고 표지 산출을 승인(`pmodel decide` — 승인 전에는 `evaluate` 가 `@approved` 를 못 받으므로 하위 점수가 생기지 않음). KBL·KCL 묶음이 늦으면 1판만으로 승인하고 KBL·KCL 하위 점수 칸에 「표지 확인 전」을 적는 길도 됨(Q2-173 ③).
+3. ~~두 판의 `form_check` 를 사람이 읽고 표지 산출을 승인(`pmodel decide` — 승인 전에는 `evaluate` 가 `@approved` 를 못 받으므로 하위 점수가 생기지 않음).~~ → **배선 뒤 순서(§20.1 ④)**: 표지·시트 산출을 먼저 승인(「확인 대상으로」 — `formcheck` 가 `@approved` 로 받음; spine 의 별칭은 `approved`·`gate_passed`·`v<N>` 뿐이고 표본도 판 번호를 받아 `v<N>` 고정은 표본 먼저 규칙과 부딪힘) → 시트 판정 → `form_check` 를 사람이 읽고 승인. 하위 점수를 내는 평가 배선(`evaluate` 의 `forms` 입력)은 **`form_check` 가 기준을 넘고 승인된 뒤에만** 함 — 미달이면 표지 승인을 물림(revoke). KBL·KCL 묶음이 늦으면 1판만으로 승인하고 KBL·KCL 하위 점수 칸에 「표지 확인 전」을 적는 길도 됨(Q2-173 ③).
 4. **기준을 못 넘으면**: 틀린 행을 보고 규칙을 `cf-2` 로 올림(시트 행 = 개발 자료가 됨) → 새 seed 로 새 시트(앞 시트 행 제외)를 뽑아 다시 확인. 문항 하나하나를 손으로 고쳐 다는 일은 하지 않음(결정적 규칙만 — 같은 입력이면 누가 돌려도 같은 표지).
 - **사람 시간**: 1건 약 30초(조사 문서 §6 의 우리 추정) × 시트 행 수 — 추천 크기(Q2-173)면 두 판 합 약 3~3.5시간으로 D2-0500 의 약 0.5인일 안.
 
@@ -544,7 +546,7 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 - **선택 입력** `forms`: item_forms(승인판). 없으면 지금과 같은 바이트(§16 few-shot 과 같은 방식 — `contract_version`·`harness_version` 그대로, 시험으로 증명).
 - **precheck**: `forms.rule_known`(`cf-1`·`tm-1` 만 앎 — 아니면 `forms_rule_unknown`) · `forms.covers_suite`(묶음 문항 가운데 `source` 가 표지 inputs 원천인 문항은 모두 표지 줄이 있음 — 아니면 `forms_incomplete`; 표지 inputs 에 없는 원천의 문항은 표지 없음으로 둠 — 하위 점수에 들지 않음).
 - **결과 줄**: `metadata.item_form = {case_form, src_type}`(표지가 있는 문항만 — 칸 이름 `metadata` 는 이미 record 에 있어 types record 문자열은 그대로).
-- **bundle.json**: `forms{content_id, rule, task_map}` 와 `subscores{by_source{<source>: {case: 칸, other: 칸}}, by_task{<task>: {case: 칸, other: 칸}}, src_type{<source>: {<src_type>: {case: 칸, other: 칸}}}}`. 칸 = `{n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}` — 보기 고르기 채점 과제만(정답 BPB 과제면 `{n, bpb}`). measures `eval.subscores` 같은 꼴, `eval.forms.unmarked_items`(표지 없는 문항 수).
+- **bundle.json**: `forms{content_id, rule, task_map}` 와 `subscores{by_source{<source>: {case: 칸, other: 칸}}, by_task{<task>: {case: 칸, other: 칸}}, src_type{<source>: {<src_type>: {case: 칸, other: 칸}}}}`. 칸 = `{n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}` — 보기 고르기 채점 과제만(정답 BPB 과제면 `{n, bpb}`). measures `eval.subscores` 같은 꼴, `eval.forms.unmarked_items`(표지 없는 문항 수) — 두 measure 는 **표지 입력이 있을 때만** 생김(없을 때 null 칸도 두지 않음 — 바이트 불변, §19 ⑤). 표지 명령의 measure 는 `eval.forms_counts`(forms)·`eval.sheet_strata`(시트)·`eval.formcheck_summary`(formcheck).
 - **구간을 엄격 정오로 매는 이유**: 하위 점수는 작은 표본이라 Wilson·베타(§14.4 — 부트스트랩·정규 근사 안 씀)이고 Wilson 은 0/1 정오가 필요함. 순환 평균은 점 추정만 같은 칸에 둠. 문항 정오의 정의를 과목별 하위 점수와 맞추는 일은 verdict 재정의 회차 안건(verdict.md §12).
 - types.toml `eval_results` 의 bundle 주석에 `forms`·`subscores` 를 선택 키로 적음(구현 회차, `results.bundle` 의 필수 키 목록에는 넣지 않음).
 
@@ -573,7 +575,7 @@ eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록�
 | `forms_rule_unknown` | input, 2 | 「표지 산출의 규칙 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 표지 단계를 다시 돌립니다」 |
 | `forms_incomplete` | input, 2 | 「표지 산출이 이 평가 묶음의 문항을 다 덮지 않습니다(빠진 문항 수·예시 id) — 같은 반입 산출로 표지 단계를 다시 돌리고 승인합니다」 |
 | `judgments_unfilled` | human, 2 | 「확인 양식에 빈 판정 칸이 있습니다(행 수) — 채우거나 `모름` 으로 적은 뒤 다시 들입니다」 |
-| `judgments_mismatch` | input, 2 | 「양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지 확인합니다」 |
+| `judgments_mismatch` | input, 2 | (구현 §19 ⑥: 허용 값 밖 판정에도 씀 · 양식 자리 없음은 `param_invalid`, 양식 파일 없음은 `input_missing`) 「양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지 확인합니다」 |
 | `judgments_pin_mismatch` | human, 2 | 「양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 값을 새 값(메시지에 적음)으로 바꿉니다」 |
 
 ### 18.9 수용 시험(EV-14~EV-21 — test-engineer 몫)
@@ -586,7 +588,7 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
 |---|---|---|
 | F1 | tool-builder eval · test-engineer | `forms`·`formcheck` 명령, 규칙 파일(`cf-1`·`tm-1`), 새 타입 셋(types.toml — tool.toml 과 한 커밋), Wilson·Jeffreys 사본(verdict `stats.py` 와 sha 같게), EV-14~19 |
 | F2 | tool-builder eval · test-engineer | `evaluate` 선택 입력 `forms`·precheck 둘·결과 줄·bundle `subscores`, EV-20·21 |
-| 배선 | contract-designer | ~~config 키(Q2-173 값)~~ → **들어감**(2026-11-16, D2-0501 ② — `eval.item_forms`, §18.12) · 레시피 단계 `eval_item_forms`(입력: 기출 두 반입·KBL·KCL 반입, pool = 기출 개발 몫 묶음)·`eval_item_forms_check`·평가 단계들의 `forms` 입력 — 레시피는 아직 문안만(생성 시범 중이라 recipe.yaml 을 건드리지 않음) |
+| 배선 | contract-designer | **끝(2026-11-16, D2-0506 — §20.1)**: 레시피 단계 `eval_item_forms`(run `round1`)·`eval_item_forms_check`, 흐름 research 에 둘. 평가 단계의 `forms` 입력은 잇지 않음(§20.1 ⑤). 옛 문안: ~~config 키(Q2-173 값)~~ → **들어감**(2026-11-16, D2-0501 ② — `eval.item_forms`, §18.12) · 레시피 단계 `eval_item_forms`(입력: 기출 두 반입·KBL·KCL 반입, pool = 기출 개발 몫 묶음)·`eval_item_forms_check`·평가 단계들의 `forms` 입력 — 레시피는 아직 문안만(생성 시범 중이라 recipe.yaml 을 건드리지 않음) |
 | 보고 | verdict 재정의 회차(Q2-149 ①) | 비교 표의 「사례 적용」 열 묶음·표 밑 문구(§18.7) — verdict.md §12 안건에 적음 |
 
 - **영향받는 도구**: eval(명령 둘·선택 입력) · verdict(보고 표 열 — 재정의 회차) · pbench **영향 없음**(고치지 않음; KBL·KCL 열린 평가 묶음이 생기는 것은 기존 개발 묶음 명령과 config 의 일 — 이 절의 2판 전제) · ingest 영향 없음(이미 `metadata.subset`·`metadata.src.type2` 를 실음).
@@ -602,7 +604,7 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
 
 ① 시트 크기(원천마다 `case`·`other` 층 크기, KBL 과제 전체 표지 하위 과제마다 행 수) ② 통과 기준(정밀도 하한·놓침 상한) ③ KBL·KCL 열린 묶음이 늦을 때 기출만으로 먼저 승인할지. 값과 추천은 open.md 에만 둠.
 
-**닫힘(2026-11-16 사람 결정 D2-0501 ② — 추천대로)**: 값의 정본은 config `eval.item_forms`(eval.yaml) — 층 크기 `sheet_per_stratum.case`·`.other` · 과제마다 `sheet_per_task` · 통과 기준 `criteria.pooled_precision_wilson_lo_min`(세 원천 묶음 정밀도의 Wilson 하한)·`criteria.precision_min`(원천마다 정밀도)·`criteria.miss_max`(원천마다 놓침) · 기출 먼저 `polqa_first` · 양식 자리 `judgments_path`·`judgments_sha256`(사람이 적음, 배포 값 null). `form_check.criteria` 는 이 키들의 사본이고 `meets` = 셋 다 채움. **1판(기출만 — `polqa_first`)은 원천마다 기준(정밀도·놓침)만으로 판정**하고 묶음 기준(Wilson 하한)은 세 원천 시트가 다 있을 때(2판)만 봄 — 묶음 기준을 기출 50행에 걸면 틀린 표시 하나로 실패해(49/50 하한 ≈ 0.895) 사람이 승인한 허용 오류(150행 가운데 7)보다 엄격해지기 때문(설계 범위 안의 결정, 감사 DC1). 1판 승인 뒤 KBL·KCL 은 「표지 확인 전」. 이 이름으로 F1 이 읽음 — 키는 들어갔고 읽는 도구는 아직 없음.
+**닫힘(2026-11-16 사람 결정 D2-0501 ② — 추천대로)**: 값의 정본은 config `eval.item_forms`(eval.yaml) — 층 크기 `sheet_per_stratum.case`·`.other` · 과제마다 `sheet_per_task` · 통과 기준 `criteria.pooled_precision_wilson_lo_min`(세 원천 묶음 정밀도의 Wilson 하한)·`criteria.precision_min`(원천마다 정밀도)·`criteria.miss_max`(원천마다 놓침) · 기출 먼저 `polqa_first` · 양식 자리 `judgments_path`·`judgments_sha256`(사람이 적음, 배포 값 null). `form_check.criteria` 는 이 키들의 사본이고 `meets` = 셋 다 채움. **1판(기출만 — `polqa_first`)은 원천마다 기준(정밀도·놓침)만으로 판정**하고 묶음 기준(Wilson 하한)은 세 원천 시트가 다 있을 때(2판)만 봄 — 묶음 기준을 기출 50행에 걸면 틀린 표시 하나로 실패해(49/50 하한 ≈ 0.895) 사람이 승인한 허용 오류(150행 가운데 7)보다 엄격해지기 때문(설계 범위 안의 결정, 감사 DC1). 1판 승인 뒤 KBL·KCL 은 「표지 확인 전」. 이 이름으로 F1 이 읽음 — ~~키는 들어갔고 읽는 도구는 아직 없음~~ → 읽는 도구 `forms`·`formcheck`(§19), 레시피 배선 §20.1.
 
 ## 19. 구현 기록(문항 꼴 표지 — 2026-11-16, §18 의 F1·F2 구현 · tool-builder eval)
 
@@ -619,9 +621,153 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
   ⑥ `judgments_mismatch` 를 허용 값 밖 판정에도 씀·`param_invalid` 를 `judgments_path` 없음에·`input_missing` 을 양식 파일 없음에 씀(§18.8 에 값 오류·경로 오류 전용 이름이 없음). 양식 자리·핀은 config 단일 값 — 1판·2판 두 시트를 맵으로 담을지(§18.12 의 「시트별 맵」)는 미정이라 판마다 값을 바꿔 돌림.
   ⑦ `suite`·`position`·`bootstrap_n` 이 모델상 선택이 됨(세 명령의 합집합 모델 — verdict·trainset 선례): evaluate precheck 가 필수로 검사하고 tool.toml 의 `required` 표시만 false 로 바뀜.
   ⑧ 표지 산출은 `qa`·`pool`·`forms`·`sheet`·`item_forms`·`forms_seed` 가 새 파라미터. `limit`: forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시(표본 사슬이 막히지 않게).
-- **`pmodel status`·run_key 영향(㉠ 전후 `pmodel status` 를 직접 비교 — 전 = 주 작업 트리, 후 = 이 작업 트리 도구 + 같은 output·work)**: eval 소스 지문(`tools/eval/src`)이 바뀌므로 **eval 을 쓰는 `baseline_*` 여덟 단계(`tune_zero`·`tune_fs`·`tune_fs_s1`·`tune_fs_s2`·`general_zero`·`general_fs`·`main_fs`·`easy_fs`)가 「끝남」 → 「낡음: 코드 판 변경」** — §16.6 ② 와 같은 피할 수 없는 결과(F2 가 evaluate 코드를 고치므로). 점수·줄은 다시 돌려도 같게 재현됨(닫힌 책 골든 — results·bundle·params 본문 키 불변). `[compat]` 는 선언하지 않음(§16.6 ① 의 이유가 그대로 — 낡음을 낮추는 선언은 사람 결정). 그 밖 단계 상태는 같음(작업 트리에 주 트리의 `config.local.yaml` 이 없어 `pilot_pdf` 한 단계가 달라 보인 것은 이 변경과 무관).
+- **`pmodel status`·run_key 영향(㉠ 전후 `pmodel status` 를 직접 비교 — 전 = 주 작업 트리, 후 = 이 작업 트리 도구 + 같은 output·work)**: eval 소스 지문(`tools/eval/src`)이 바뀌므로 **eval 을 쓰는 `baseline_*` 여덟 단계(`tune_zero`·`tune_fs`·`tune_fs_s1`·`tune_fs_s2`·`general_zero`·`general_fs`·`main_fs`·`easy_fs`)가 「끝남」 → 「낡음: 코드 판 변경」** — §16.6 ② 와 같은 피할 수 없는 결과(F2 가 evaluate 코드를 고치므로). 점수·줄은 다시 돌려도 같게 재현됨(닫힌 책 골든 — results·bundle·params 본문 키 불변). ~~`[compat]` 는 선언하지 않음~~(→ D2-0506 ① 로 바뀜 — §20.1 ⑩)(§16.6 ① 의 이유가 그대로 — 낡음을 낮추는 선언은 사람 결정). 그 밖 단계 상태는 같음(작업 트리에 주 트리의 `config.local.yaml` 이 없어 `pilot_pdf` 한 단계가 달라 보인 것은 이 변경과 무관).
 - **수용 시험(구현자 자기 시험 `tools/eval/tests/test_eval_forms.py` — 정식 판은 test-engineer)**: EV-14 `test_ev14_*` · EV-15 `test_ev15_*` · EV-16 `test_ev16_same_input_same_bytes_and_seed_changes_only_sheet` · EV-17 `test_ev17_sealed_tier_pool_is_rejected_and_nothing_written`(+ `test_sheet_candidates_subset_of_pool_and_no_mark_in_rows`) · EV-18 `test_ev18_forms_artifact_has_no_text_columns`(+ postcheck `eval.forms_no_text` 음성 대조) · EV-19 `test_ev19_*`(손계산 대조·빈 칸·핀·시트 불일치) · EV-20 `test_ev20_*`(표지 없음 → 닫힌 책 골든과 같은 바이트·measures 이름, 표지 있음 → `subscores` n 합) · EV-21 `test_ev21_dropping_one_form_line_is_caught_as_forms_incomplete`. 그 밖: postcheck 음성 대조(복사본을 망가뜨려 `eval.forms_recompute`·`forms.covers_suite`·`entry.required_fields`·`forms.rule_known`·`eval.forms_no_text`·`eval.sheet_pool_open`·`sheet.fields`·`eval.sheet_recompute`·`check.fields`·`eval.formcheck_recompute`·`eval.subscores_recompute` 가 잡음)·같은 열쇠 재사용·남은 임시 폴더·표본 실행·전수 조사(실패를 한 번에 모아 알림).
 - **D2-0502 「실제 사건 적용」**: 계약 문안(§18)에 이 하위 점수의 정의가 없어 **구현하지 않음**(계약 안건). 실측(읽기만): id-registry-v01 승인판(a2c512702d56)의 019 보존 기록 752 = `case_reserve` 500 + `group_closure` 236 + `follows_doc` 16. 그중 형사(`src.caseField = 2`, 코드표 data-docs-2026-10-17 §338)는 **288**(`case_reserve` 153 + `group_closure` 126 + `follows_doc` 9, 사건 288개·모두 `caseNm`·`facts`(사실)·`disposalform`·`assrs` 있음, 참조조문 `relateLaword` 있음 282, 인용 선례 `qotatPrcdnt` 있음 138). 평가에 쓸 몫이 `case_reserve` 만인지(153) 세 사유 전부인지(288)는 계약이 정할 일.
+
+## 20. 표지 배선(D2-0506) · 「실제 사건 적용」 하위 점수(사람 결정 D2-0502 · D2-0506 ②, 2026-11-16 — 배선은 끝, 실제 사건 적용은 계약 문안만·구현은 다음 회차)
+
+> 근거: 장부 D2-0502(019 판결서 보존 몫의 형사 판결 → 죄명·적용 조문 집합 F1, 학습 T5·T8 과 같은 판정자) · D2-0506 ①(eval `[compat]` — 표지 입력이 없으면 evaluate 바이트 같음, 기준점 여덟 「끝남」 유지) · D2-0506 ②(019 형사 보존 기록 **288건 전부**). 봉인 도구 pbench·봉인 묶음은 고치지 않음(D2-0475·D2-0490). 2026 시행 기출 본문은 옮기지 않음. 이 절의 수치는 모두 ㉠(2026-11-16 이 절 작성자가 승인 산출물을 읽기만 해서 셈 — 스크립트는 남기지 않음, 같은 셈은 구현 회차의 measure 가 다시 냄).
+
+### 20.1 표지 레시피 배선(§18·§19 — 끝, 실행은 사람)
+
+**① 배선한 것**(`recipes/police/recipe.yaml`, 흐름 `flows/research.yaml` 의 uses 에 둘 다):
+
+| 단계 · run | 명령 | 입력 | 설정 | 출력 |
+|---|---|---|---|---|
+| `eval_item_forms` · `round1` | `forms` | `qa` = 기출 2022~2025 반입·2026 반입·KBL·KCL 반입(`@approved` 넷) · `pool` = `suite-tune-v0`·`suite-tune-pool-v0`(`@approved`, tier main) | `item_forms` ← config `eval.item_forms` | `item_forms` → `item-forms-round1` · `form_sheet` → `form-sheet-round1` |
+| `eval_item_forms_check` · `round1` | `formcheck` | `forms` = `item-forms-round1@approved` · `sheet` = `form-sheet-round1@approved` | `item_forms` ← config `eval.item_forms` | `form_check` → `form-check-round1` |
+
+- 1판 시트 = 기출 열린 개발 몫(804 문항 ㉠ = 299 + 505 — 후보 사례 87 · 그 밖 717 ㉠, `cf-1` 을 도구 규칙 모듈로 다시 돌려 셈)에서 config `eval.item_forms.sheet_per_stratum` 의 층 크기대로(행 수는 산출 measure `eval.sheet_strata`). KBL·KCL 은 `pool` 에 문항이 없어 층이 생기지 않음(도구 `pool_candidates` — 원천에 후보가 하나라도 있어야 층). 표지 줄은 네 반입 전부(2026 반입 포함 — 최종 묶음 문항을 id 로 이어야 하므로; 산출에 글 없음).
+- **2판**(KBL·KCL 열린 평가 묶음이 생긴 뒤): 같은 단계에 run `round2`(같은 `qa`, `pool` = KBL·KCL 열린 묶음 — 출력 `item-forms-round2`·`form-sheet-round2`)와 확인 단계 run `round2` 를 더함. 지금은 레시피 주석. 양식 자리·핀은 지금 config 값 하나(§19 ⑥) — **2판 전에 판별 키로 갈라야 함**(⑦ — 그대로 2판 값을 적으면 1판 결과가 「낡음」으로 남음).
+
+**② 실행 명령**(사람 — `pmodel` 만):
+1. `pmodel run eval_item_forms --limit 500` (표본 — 기록 id 순 앞 500 만 표시; 표본 먼저 규칙) → `pmodel show eval_item_forms` 로 measure `eval.forms_counts`·`eval.sheet_strata` 확인.
+2. `pmodel run eval_item_forms` (전체 — 약 10초대 ㉢ §19) → `pmodel show eval_item_forms`.
+3. `pmodel decide` — `item-forms-round1`·`form-sheet-round1` 승인(뜻: 「이 표지와 시트를 확인 대상으로 삼음」 — ④).
+4. 시트 판정: `form-sheet-round1` 산출 폴더의 `rows/`(사람이 보는 칸)와 양식 `form/judgments.tsv` 를 작업 폴더로 복사해 `case_judgment`(사례·아님·모름)·`type_agree`(맞음·아님·모름)·`reviewer` 를 채움(사람 시간 — §18.5). 판정 기준 문구는 시트 머리(`sheet.json.guide`).
+5. `config.local.yaml` 에 `eval.item_forms.judgments_path`(작업 폴더 기준 상대 경로)·`judgments_sha256`(채운 파일의 sha256) 를 적음.
+6. `pmodel run eval_item_forms_check` → `pmodel show eval_item_forms_check`(`check.json` 의 `precision`·`miss`·`meets` — 1판은 원천별 기준만, §18.12).
+7. `pmodel decide` — `form-check-round1` 승인. `meets` 가 거짓이면 표지 승인을 물리고(revoke) 규칙을 `cf-2` 로(§18.5 ④).
+
+**③ 양식 자리를 적으면 표지 단계가 「설정 변경」으로 보일 수 있음** — spine 의 실행 정체(run_key)는 run 파라미터 전체로 보고 `item_forms` 는 config 한 덩이로 넘어가서, 5 의 값이 `eval_item_forms` 의 파라미터도 바꿈. 표지·시트 산출의 정체성(content_id)에는 양식 칸이 들지 않으므로(§19 — `formsflow.resolved_body` 가 역할별 칸만) 다시 돌리면 같은 산출이 나옴. **구현 안건(eval 다음 회차 또는 spine)**: `forms` 명령에 `item_forms` 의 시트 칸만 넘기는 길(예: 파라미터를 `sheet_sizes` 로 가름) — spine 의 `cache_ignore` 는 최상위 이름만 받아 점 경로로 뺄 수 없음(`recipe.py` run_key 파라미터 계산).
+
+**④ 승인의 두 뜻(§18.5 ③ 고침)** — spine 별칭은 `approved`·`gate_passed`·`v<N>` 뿐이고, `v<N>` 은 표본 실행도 번호를 받아(㉠ `ingest/police-whitepaper-raw` v4 가 표본) 표본 먼저 규칙과 부딪힘. 그래서 확인 단계는 `@approved` 를 받고, 표지 승인은 「확인 대상으로」 뜻이 먼저 옴. **하위 점수를 내는 배선(evaluate 의 `forms` 입력)은 `form-check-round1` 이 기준을 넘고 승인된 뒤에만** 함(⑤).
+
+**⑤ 평가 단계에는 잇지 않음** — `baseline_*` 여덟 단계에 `forms` 를 이으면 그 run 의 파라미터가 바뀌어 끝난 기준점이 「낡음」이 됨(`[compat]` 는 같은 파라미터의 코드 판만 덮음). 기준점의 하위 점수는 **결과 줄과 표지 산출을 문항 id 로 이어 다시 세는 일**이라(같은 `subscores.py` 함수 — 모델을 다시 돌릴 필요 없음) 보고 단계(verdict 재정의 회차 — verdict.md §12)가 맡는 것을 추천(안건 — 영향 목록 ⑨). 최종 평가 단계(아직 레시피에 없음)는 처음부터 `forms` 를 받게 짓음.
+
+**⑥ §19 「계약 초안과 달라진 곳」 반영** — ①(산출 역할 이름)·③(row_id·층 이름·`src_type` 칸)·④(머리 칸)는 §18.4 문안에, ⑤(measure 이름·표지 입력이 있을 때만)는 §18.6 에, ⑥(오류 이름 쓰임)은 §18.8 표에 고쳐 적음. ②(시트는 `pool` 이 있을 때만 — `[[produces]]` 는 평범한 선언), ⑦(`suite`·`position`·`bootstrap_n` 은 모델상 선택, evaluate precheck 가 필수 검사), ⑧(새 파라미터 `qa`·`pool`·`forms`·`sheet`·`item_forms`·`forms_seed`, `limit` 의 뜻)은 tool.toml 이 정본(문안은 §19 를 가리킴). ⑨ 수 고침: 열린 개발 몫 후보 「88/805」 → **87/804**(§18.3). ⑩ §19 의 「`[compat]` 는 선언하지 않음 · 기준점 여덟 낡음」은 **D2-0506 ① 로 바뀜** — tool.toml `[compat] compatible_from = 1 · commands = ["evaluate"]`, 기준점 여덟 「끝남」 유지.
+
+**⑦ 판별 양식 키(감사 EW1 — 2판 전 구현 안건, 1판 실행은 막지 않음)** — 확인 단계 run 이 config `eval.item_forms` 덩이 전체를 받으므로, 2판의 양식 자리·핀을 같은 두 칸에 덮어 적으면 1판 확인 단계가 「낡음: 설정 변경」이 되고 다시 돌려도 2판 양식을 읽어 `judgments_mismatch` 로 실패함(행 번호에 문항 지문 — 1판 재현 불가). 고칠 길(eval 구현 회차 + config 키 — 시험 `test_p1_close_te.py` 선언 집합 동반): 판마다 키 `eval.item_forms.judgments.<run>.{path, sha256}` 를 두고 레시피 run 마다 자기 판 키만 넘김 + 도구 파라미터를 「시트 칸」(forms)과 「판정 칸」(formcheck)으로 가름(③ 과 한 회차). 그 전까지는 1판만 돌림.
+
+**⑧ 호환 선언 범위(감사 EW2 — 사람 결정 안건)** — `[compat]` 의 commands 는 `evaluate` 뿐이라, 표지 두 단계를 돌린 뒤 eval 소스가 바뀌면(실제 사건 적용 구현 C1·C2 등) 두 단계가 「낡음: 코드 판 변경」이 됨. C1 병합 전에 `forms`·`formcheck` 를 호환 선언에 더할지 사람 결정(D2-0506 ① 선례 — 추천: 더함, 조건은 표지·시트 바이트 같음을 시험으로 증명).
+
+**⑨ 남은 잠재 결함(기록)** — 시트 후보에서 오염 대조 산출(`contam-v01`)이 찾은 「봉인 성분과 충돌한 개발 문항」을 빼는 규칙이 없음(감사 EW15 — 1판 seed 0 에서 실제로 뽑히는 것 0 ㉢ 감사; 2판·새 seed 전에 forms 의 후보 거름에 더하는 것을 구현 안건으로) · `evaluate` 가 표지를 받을 때 `form_check` 통과를 기계로 확인하지 않음 — 승인을 물리는 사람 규율에 기댐(감사 EW16; 기계 확인은 evaluate 에 `form_check` 선택 입력을 더하는 다음 판 안건).
+
+### 20.2 실제 사건 적용 — 한 줄 요약
+
+eval 에 명령 둘을 더한다 — **`cases`**(보존 레지스트리 + 019 반입 기록 → 실제 사건 문항 묶음 `case_suite`; 엔진 없음)와 **`caseeval`**(그 묶음을 모델에 생성형으로 물어 `set-f1-1` 로 채점 → `case_results`). 과제는 둘 — **죄명**(`case_charges`)·**적용 조문**(`case_articles`). 프롬프트는 원천이 적어 둔 **기초사실 칸**만. 정답 죄명·조문이 프롬프트에 그대로 있는 문항은 빼지 않고 표시해 **「전체」·「노출 제외」 두 열**로 보고. 보기 고르기 하위 점수(§18)와 섞지 않고 따로 한 묶음으로 보고.
+
+### 20.3 재료와 선택 규칙 `rc-1`
+
+| 항목 | 값 |
+|---|---|
+| 보존 레지스트리 | `art://pbench/id-registry-v01@v2`(= `a2c512702d56`, 승인 별칭과 같은 판 — 생성 도구 셋이 쓰는 판 고정과 같은 꼴; 레지스트리가 새로 승인돼도 이 묶음은 그대로) |
+| 반입 기록(역할 `case_qa`) | `art://ingest/aihub-019-qa@approved`(= `b4891246465c` — 위 레지스트리를 지은 입력 `qa_domain` 과 같은 판 ㉠ manifest parents). 실행 때 레지스트리 parents 에 이 content_id 가 없으면 `cases_input_mismatch` |
+| 고르기 | 레지스트리 단위 가운데 `source = aihub_019` (사유 `case_reserve`·`group_closure`·`follows_doc` 모두 — D2-0506 ②) ∧ 기록의 원천 칸 `metadata.src.caseField = "2"`(형사 — 코드표 data-docs-2026-10-17 §C1) |
+| 셈 ㉠ | 019 보존 기록 752 = 500 + 236 + 16 → 형사 **288** = `case_reserve` 153 + `group_closure` 126 + `follows_doc` 9. 레지스트리 묶음(`group_id`) 251개(가장 큰 묶음 3 기록, 둘 이상인 묶음 36) |
+
+- **원천 칸 먼저(규칙 판정자 원칙)**: 형사 여부·죄명·조문 모두 원천이 적어 둔 칸(`caseField`·`caseNm`·`relateLaword`)이고, 제목·본문 휴리스틱은 쓰지 않음.
+- **학습 쪽 경계(확인 ㉠)**: 288 의 판결 원문 문서 287(나머지 1 은 반입 때 `doc_ref` 미해결)은 승인된 019 정제 산출(`aihub-019-clean` `1348dd71beb3`)에서 **문서 전체가 보존 표시**(`pmodel__prep__reserved_item` 이 [0, 문서 끝])라 학습 뷰에 없음 — 정제가 읽은 레지스트리 `id-registry-study-v0` 의 019 보존 752 가 v0.1 과 같은 기록이고 288 이 모두 그 안. 문항 기록 자체는 trainset 경계 B1 이 뺌. 그러므로 이 하위 점수는 **원문을 보지 않은 사건**에 대한 적용(문항 `exposure.source_text` 의 뜻으로 `held_out`, 미해결 1 은 `unknown`). 다른 원천(판례 원문·형사법 판례 문답)에 같은 사건이 있으면 레지스트리 묶음 닫기(`group_closure`)가 이미 끌어옴.
+
+### 20.4 문항 — 프롬프트·정답·노출 표시
+
+- **프롬프트(사실 칸)**: 원천 칸 `metadata.src.facts.bsisFacts`(기초사실 — 원천 설명서상 문장당 ≤245자 × 최대 20, data-docs §C1)의 문장들을 줄바꿈으로 이음(반입이 이미 NFC). 문서 머리·사건명 줄·주문·이유(법령의 적용 — 조문이 그대로 있음)는 칸에 없으므로 「사실 구간만」(trainset §5 T5)이 칸 선택으로 지켜짐. **판결 원문에서 구간을 잘라 내지 않음**(원문 경계 휴리스틱을 쓰지 않음 — 원문을 자르면 「법령의 적용」 구간이 섞일 위험). 길이 ㉠: 중앙값 약 750자, 최대 4,884자, 빈 칸 3.
+- **정답**: 죄명 = `caseNm` 글 그대로를 `set-f1-1`(charge) 의 가름·정규화(`pmodel_verify.norms.item_keys` — 쉼표·읽점·쌍반점으로 가르고 공백을 뺀 열쇠)에 넘김 · 적용 조문 = `relateLaword` 목록을 `set-f1-1`(article) 의 `article-1` 열쇠로. 정답을 따로 고쳐 쓰지 않음 — **학습 T5·T8 과 같은 함수가 같은 정답을 만듦**(검증기 판 = 결과에 기록).
+- **채점할 수 없는 것(셈 — 조용히 빼지 않음)** ㉠: `facts_missing` 3(두 과제 모두) · `articles_missing` 6(`relateLaword` 없음 — 죄명 과제는 채점) · `articles_unparsed` 1(열쇠 0). ⇒ 채점 문항 **죄명 285 · 적용 조문 278**. 사유별 수는 `case_suite.json.excluded` 와 measure 에.
+- **노출 표시 `answer_in_prompt`**(trainset T5 의 규칙과 같은 꼴): 죄명 — 정답 열쇠 가운데 **하나라도** `key_norm(프롬프트)` 안에 그대로 있으면 참(죄명 수와 무관) · 조문 — 정답 조 열쇠와 `article_keys(프롬프트)` 가 하나라도 겹치면 참. 학습은 강화학습에서 빼지만 평가는 **빼지 않고** 표시만 하고 두 열로 셈(아래 20.6). ㉠ 죄명 76/285(26.7%) · 조문 3/278.
+- **알려진 정답 잡음(고치지 않고 적음)** ㉠: `caseNm` 안 괄호 속 쉼표(「…위반(야간,공동협박)」 등) 22건은 가름 규칙이 괄호 안에서도 갈라 한 죄명이 두 열쇠가 됨 · 「(인정된죄명:…)」·「(예비적죄명:…)」 이 붙은 사건명 · 죄명이 아닌 항목(「부착명령」 10·「치료명령」 3·「보호관찰명령」 1·「배상명령」 꼴 — 「배상명령신청」 7 등 ㉢ 감사) · 조문 정답에 절차 조문이 흔함(가장 흔한 집합 = 「형사소송법 제364조」 30건). 모델 답과 정답이 같은 함수를 거치므로 채점은 일관되나, 고치려면 **검증기 새 판**(vf-n — 학습 보상도 같이 바뀜)이라 trainset·rl 계약 안건으로 넘김(영향 목록 ⑥).
+
+### 20.5 렌더·디코딩(§14.1·§14.2 그대로 — 등록부 선언에서 읽음)
+
+- **지시문**(규칙 파일에 바이트 고정 — `rules/case_rules.json`, sha256 을 묶음 머리에): 죄명 「다음은 형사 판결의 기초사실입니다. 이 사건에서 피고인에게 적용된 죄명을 모두 적으세요. 마지막 줄에 `답: <죄명>, <죄명>` 꼴로 씁니다.」 · 조문 「… 이 사건에 적용된 법령 조문을 모두 적으세요. 마지막 줄에 `답: <법령 이름> 제<n>조, …` 꼴로 씁니다.」 — 답 꼴은 검증기 `set-f1-1` 의 `ANSWER_FORMAT` 과 같음.
+- **`render-5`**(`chat_template = none` — base·학습 중 체크포인트): `지시문 + "\n\n" + 기초사실 + "\n답:"` 를 이어쓰기 프롬프트로, 첫 줄바꿈까지 생성 → 채점 글 = `"답:" + 생성`. **`render-6`**(`from_tokenizer` — 지시 모델·SFT 뒤): 사용자 턴(지시문 + 기초사실) + 도움말 머리(+ 생각 끔 표지), 모델이 쓴 답 전체를 `answer-line-1`(마지막 `답:` 줄, 생각 구간 지움)로 읽음. 렌더 번호 4 는 easy 채팅 틀 몫으로 남김(§14.1).
+- **디코딩**: 탐욕 1회(§14.2), 최대 생성 길이는 규칙 파일의 상수(구현자가 정답 줄 최장 길이를 재서 그 두 배 이상으로 — 세부 구현값이라 config 에 두지 않음). 잘림 비율·답 줄 없음 비율을 measure 로.
+- **few-shot 없음**(이 판) — 예시를 보존 몫에서 떼면 시험 문항이 줄고, 학습 몫에서 가져오면 새 입력·겹침 검사가 필요. base 모델의 형식 실패(답 줄 없음)는 `format` 칸으로 따로 셈(정답률과 섞지 않음).
+
+### 20.6 점수·통계·보고 형식
+
+- **문항 점수** = `set-f1-1` 의 score(F1, 0~1) · **정확 일치** = match(F1 = 1). 답 줄 없음 = 0점이고 `no_answer_line` 으로 따로 셈.
+- **과제마다 두 열**: 「전체」(채점 문항 전부)와 「노출 제외」(`answer_in_prompt` 거짓만). 보고 표는 두 열을 늘 함께 — 해석은 「노출 제외」를 앞에 둠(설계 범위 안의 결정: 학습 쪽이 강화학습에서 빼는 것과 뜻을 맞추면서, 문항을 버리지 않아 288 전부라는 결정(D2-0506 ②)을 지킴).
+- **통계**: 평균 F1 — **묶음 붓스트랩**(묶음 = 레지스트리 `group_id` 251, 반복 수 config `eval.bootstrap_n`, 시드 `ci_seed`, 백분위 95%) · 정확 일치 비율 — Wilson 95%(verdict `wl-1` 사본 — §18.6 과 같은 `stats.py`). 평균 F1 은 0/1 이 아니라 Wilson 을 쓸 수 없어서 붓스트랩, 정확 일치는 0/1 이라 Wilson(§14.4 의 「작은 표본 비율은 Wilson·베타」와 같은 원칙).
+- **우연 수준**: 「가장 흔한 정답 집합을 늘 답함」의 기대 F1(trainset 우연 정답률과 같은 식) — **분모 = 그 과제의 채점 문항**(묶음 안 값, `case_suite.json.chance`). 값은 measure 가 정본(최빈 집합 ㉠: 죄명 「사기」 18건 · 조문 「형사소송법 제364조」 30건 — 둘 다 0.1~0.25 사이). 보고 표의 열로.
+- **하위 행**(참고 — 작은 표본): 사유(`case_reserve` / `group_closure`·`follows_doc`) · 심급(원천 칸 `trailField` 1심 120 / 2심 168 ㉠). 행마다 n 을 적고, 하위 행은 **정확 일치의 Wilson 구간과 평균 F1 점 추정만**(작은 표본에 붓스트랩을 쓰지 않음 — §14.4).
+- **보고 표**(모델 하나 — `case_results` 에서 그대로):
+
+| 원천 | 과제 | 열 | 문항 수 | 평균 F1 [묶음 붓스트랩 95%] | 정확 일치 [Wilson 95%] | 답 줄 없음 | 우연 수준 |
+|---|---|---|---|---|---|---|---|
+| 019 판결서(형사, 보존) | 죄명 | 전체 / 노출 제외 | 285 / 209 | | | | (measure) |
+| 019 판결서(형사, 보존) | 적용 조문 | 전체 / 노출 제외 | 278 / 275 | | | | (measure) |
+
+- **모델 비교 표의 열**(보고 단계 — verdict 재정의 회차): 「실제 사건 적용」 열 묶음 = 과제마다 평균 F1(노출 제외) · 짝 비교(B1 − B0)의 차이와 묶음 붓스트랩 구간(같은 문항·같은 렌더끼리만). §18.7 의 「사례 적용」(보기 고르기 꼴 표지) 열과 **합치지 않음** — 지표(F1 대 정답률)·과제(생성 대 고르기)가 다름.
+- **표 밑 고정 문구**: ① 「실제 사건 적용」은 판결서의 기초사실(원천 칸)에서 죄명·적용 조문을 맞히는 생성형 과제이고, 정답은 원천의 사건명·참조조문 칸(원천 표기 잡음 포함 — 20.4) ② 판결 원문은 학습에서 문서째 뺐음(20.3) ③ 「노출 제외」 열은 프롬프트에 정답이 그대로 든 문항을 뺀 값 ④ 하위 점수는 판정·순위·종합 점수에 쓰지 않음(보고) ⑤ 긴 여러 문서짜리 수사기록 읽기는 재지 않음(D2-0502 — 한계).
+
+### 20.7 봉인 규칙과의 대조(pbench §18.12·§18.13 · spine §5.7)
+
+| 물음 | 답 |
+|---|---|
+| 봉인 tier 를 여는가 | **아니오** — spine 은 입력 산출 폴더의 `access.json`(tier)으로 봉인을 가림(`recipe.py` 446행 `access.read_tier`). 입력 `id_registry`(`id-registry-v01/a2c512702d56` — `access.json` 없음 ㉠)·`qa_jsonl`(반입 산출 — 없음)은 tier 없는 산출이라 봉인 열기 결정(`opens_sealed`)이 걸리지 않음. `eval_suite` 는 받지 않음 |
+| 019 보존 문항이 봉인 묶음에 들어 있는가 | **아니오** ㉠ — v0.1 묶음의 과제: `suite-final-heldout-v01` = 2026 기출 418(tier final_heldout) · `suite-final-aux-v01` = 기출 996(final_aux) · `suite-scored-v01` = 법령 조문번호 1,000(main). 019 과제는 어느 묶음에도 없음 |
+| 봉인 묶음을 고치는가 | **아니오** — pbench·묶음 그대로. 새 묶음은 eval 이 짓는 별도 타입 `case_suite` |
+| 이 묶음의 지위 | **열린 평가 묶음**(main 과 같은 지위 — 개발 중 반복 조회 가능). 레지스트리·반입 기록이 원래 열려 있어(trainset 도 읽음) 봉인할 수 없음. 그래서 결과는 **판정 밖 보조**이고 주 결과(2026 기출)에 합치지 않음(pbench §18.13 ③ 과 같은 규칙). 개발 중 쓰임(고르기에 쓰지 않을지)은 사람 결정 **Q2-174**(추천: 기준점·최종 후보에만 돌리고 고르기에는 쓰지 않음). 봉인이 필요하면 pbench 새 판이 019 보존을 봉인 tier 묶음으로 내야 함 — 지금 하지 않음(봉인 도구 수정 금지) |
+| 2026 기출 | 쓰지 않음 |
+
+### 20.8 새 명령·새 타입(초안 — types.toml·tool.toml 은 구현 회차에 시험과 한 커밋, §18.4 와 같은 방식)
+
+| 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
+|---|---|---|
+| `cases` | `registry`: id_registry · `case_qa`: qa_jsonl(019 반입 하나) | `case_suite`: **case_suite** |
+| `caseeval` | `cases`: case_suite · `model`: checkpoint_hf 또는 `model_native`: checkpoint_native(정확히 하나) | `case_results`: **case_results** |
+
+- 역할 이름: 입력 `cases` ≠ 산출 `case_suite`(§19 ① 의 규칙 — 같은 이름이면 spec 거부). 반입 입력은 새 역할 `case_qa`(하나) — 기존 `qa`(forms 의 여럿 입력, `many = true`)와 겹치면 [[consumes]] 역할 중복으로 거부되고 같이 쓰면 레시피가 목록을 요구함(감사 EW3). 레시피 consumes 의 역할 이름 = 파라미터 이름(spine).
+- **case_suite** — files `case_suite.json`, `items/shard_{idx:06d}.jsonl.zst` · 줄 = `{id(= 반입 기록 id), task(case_charges|case_articles), group_id(레지스트리), reason(case_reserve|group_closure|follows_doc), prompt{facts}, expected[](원천 항목 목록), verifier{ref: "set-f1-1", args{item}, sha256}, answer_in_prompt: bool, src{trailField, judmnAdjuDe 연도}, exposure{source_text: held_out|unknown}}` · `case_suite.json = {rule: "rc-1", rule_sha256, verifier{ref, version, sha256}, inputs[{role, content_id}], counts{selected, by_reason{…}, scored{<과제>: n}, answer_in_prompt{<과제>: n}}, excluded[{id, task, reason}], chance{<과제>: {set, f1}}}` · checks `layout.case_shards`·`jsonl.parse_utf8`·`case.required_fields`·`case.order_by_id`(같은 id 는 task 순)·`case.header`(counts 합 = 줄 수 + excluded, 노출 표시 다시 셈과 같음) · requires `cases.verifier_known`(소비자 caseeval 이 아는 검증기 판·sha256 — precheck 와 같은 이름). 권리: 사실 글을 실으므로 `case_qa` 의 권리를 내림(carries); `registry` 는 기록(carries 아님).
+- **case_results** — files `results.jsonl`, `bundle.json` · 줄 = `{item_id, task, prompt_hash, render, model_output, extracted, score, match, reason(null|no_answer_line|truncated), answer_in_prompt}` · `bundle.json = {derivation_key, case_suite_content_id, model_content_id, harness_version, render{id, chat_template_sha256, thinking}, decoding, verifier_version, scores{<과제>: {all: 칸, unexposed: 칸}}, rows{reason{…}, trail{…}}, chance, dropped_items[]}` · 칸 = `{n, mean_f1, mean_f1_ci[lo, hi], exact, exact_wilson[lo, hi], no_answer_line, truncated}` · checks `results.required_fields`·`results.order`·`case_results.items_match`(문항 id·과제 = 묶음 − dropped)·`case_results.bundle`(다시 셈과 같음).
+- **precheck**: `inputs.registry_qa_lineage`(반입 기록 판이 레지스트리 parents 에 있음 — 아니면 `cases_input_mismatch`) · `inputs.registry_version`(`registry.json.version` 이 v0.1 이상 — 이름을 purpose 와 가름, 감사 EW5) · caseeval: `model.render_declared`(§14.1 안전망 그대로) · `cases.verifier_known`.
+- **measures**: `eval.cases_counts`(고르기·사유별·채점·제외 사유·노출 표시 수) · `eval.case_scores`(과제 × 열 칸 사본) · `eval.case_format`(답 줄 없음·잘림 비율).
+- **오류(recovery 재료)**:
+
+| 이름 | 꼴 · 끝 코드 | 재료 |
+|---|---|---|
+| `cases_input_mismatch` | input, 2 | 「019 반입 기록의 판이 보존 레지스트리를 지은 판과 다릅니다(레지스트리 parents 의 content_id 앞 12자) — 레시피의 반입 기록 참조를 그 판으로 맞춥니다」 |
+| `cases_empty` | input, 2 | 「보존 레지스트리에서 고른 형사 기록이 0 입니다 — 레지스트리 판과 원천 이름(aihub_019)을 확인합니다」 |
+| `verifier_unknown` | input, 2 | 「묶음의 검증기 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 묶음을 다시 짓습니다」 |
+
+- `contract_version`: 새 명령 둘이라 evaluate 의 결과 바이트는 그대로 — `[compat]` 의 commands(`evaluate`)는 그대로 두고, 새 명령은 처음 판이라 호환 선언이 필요 없음. eval 소스 지문이 바뀌어 evaluate 를 쓰는 단계가 낡지 않는지 구현 회차에 전후 `pmodel status` 로 확인(D2-0506 ① 의 호환 선언이 덮는지).
+
+### 20.9 레시피(구현 뒤 — 지금은 문안만)
+
+`eval_cases`(명령 `cases`, run `v01`: `registry` = `art://pbench/id-registry-v01@v2`, `case_qa` = `art://ingest/aihub-019-qa@approved`, 출력 `case-suite-019-v01`) → 사람 승인 → `eval_case_baseline`(명령 `caseeval`, `each_model: {list: baseline.smoke_models, use: baseline}`, `cases` = `case-suite-019-v01@approved`, `model` = `art://ckpt/model-ckpt@gate_passed`, `bootstrap_n` ← `eval.bootstrap_n`, 출력 `case-baseline`). 표본 먼저: `pmodel run eval_cases --limit 50` → 전체. 새 config 키 없음(사람 값 없음 — 열의 선택·통계 방법은 이 절의 설계 범위 안 결정).
+
+### 20.10 수용 시험(EV-22~EV-29 — test-engineer 몫)
+
+EV-22 고르기: 합성 레지스트리 + 합성 019 기록(형사·민사·행정, 사유 셋)에서 형사·019 만 뽑히고 사유가 실림 · EV-23 프롬프트 = `bsisFacts` 이음만(합성 기록의 `caseNm`·`relateLaword`·`dcss`·`disposalcontent` 고유 문자열이 프롬프트에 없음) · EV-24 정답 = 검증기 함수 결과와 같음(괄호 속 쉼표 합성 예 포함) · EV-25 노출 표시 양성(사실 칸에 죄명 하나) · 음성(없음) · 조문 열쇠 겹침 · EV-26 채점할 수 없는 셋(`facts_missing`·`articles_missing`·`articles_unparsed`)이 `excluded` 에 사유와 함께, 줄 수 + excluded = 고른 수 × 과제 · EV-27 `caseeval` — 가짜 모델 출력(정답 그대로·일부·답 줄 없음·생각 구간)으로 F1·match·`no_answer_line` 손계산 대조, 두 열의 n, 묶음 붓스트랩이 같은 시드에서 같은 바이트 · EV-28 반입 판이 레지스트리 parents 에 없으면 `cases_input_mismatch`, 아무것도 쓰지 않음 · EV-29 evaluate 바이트 불변(EV-20 과 같은 골든).
+
+### 20.11 구현 회차와 영향받는 도구
+
+| 회차 | 담당 | 할 일 |
+|---|---|---|
+| C1 | tool-builder eval · test-engineer | `cases`(규칙 파일 `rc-1`, 새 타입 `case_suite` — types.toml·tool.toml 한 커밋), EV-22~26·28. 병합 전 사람 결정: `[compat]` commands 에 `forms`·`formcheck` 를 더할지(§20.1 ⑧) |
+| C2 | tool-builder eval · test-engineer | `caseeval`(렌더 `render-5`·`render-6`, 탐욕 생성 — hf 엔진, 검증기 `set-f1-1` 은 trainset·qagen 과 같은 방식으로 **`_vendor/pmodel_verify` 기계 사본**(설계 §2.3 규칙 1)을 쓰고 `verifier{ref, sha256}` 를 묶음·결과에 적어 학습 T5·T8 과 같은 함수임을 지문으로 보임 — 감사 EW4), `case_results`, 붓스트랩·Wilson, EV-27·29 |
+| 배선 | contract-designer | 20.9 |
+| 보고 | verdict 재정의 회차(Q2-149 ①) | 「실제 사건 적용」 열 묶음·표 밑 문구(20.6) |
+
+**영향받는 도구 목록**: ① eval(명령 둘·타입 둘·규칙 파일) ② `pmodel-verify` — 고치지 않음(기계 사본만; 판·sha256 은 결과에 기록) ③ pbench — **영향 없음**(봉인 도구 그대로; 레지스트리를 읽기만) ④ ingest — 영향 없음(원천 칸을 이미 실음) ⑤ prep — 영향 없음(원문 보존 표시는 이미 됨 ㉠) ⑥ **trainset**(구현 회차 4 의 T5) — 프롬프트를 같은 원천 칸 `facts.bsisFacts` 로 짓기를 추천(계약 §5 T5 「사실 구간만」을 칸 선택으로 지킴 — 판결 원문 자르기는 「법령의 적용」 구간이 섞일 위험); 정답 잡음(20.4)을 고치는 검증기 새 판은 trainset·rl 계약 안건 ⑦ verdict(보고 표 열 — 재정의 회차) ⑧ spine — 영향 없음(새 별칭·새 tier 없음) ⑨ verdict 재정의 회차 — 기준점 하위 점수(§18)를 결과 줄 + 표지 산출로 다시 세는 일(20.1 ⑤).
+
+### 20.12 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **읽은 곳**(㉠ 2026-11-16 grep — 읽기만): `dsm/` 에서 `caseNm`(019 사건명 칸)을 쓰는 곳 0 · 「죄명」은 `dsm/pipeline/stages/s03_augment/_s03lib/derive.py`(죄명표로 보기 오답을 짓는 일 — 282·394·606행)와 합성 사건기록 `casesynth.py` 뿐 — **판결 사실에서 죄명·조문을 맞히는 생성형 평가는 v1 에 없음**. D2-0502 의 「019 VL 형사 293」은 장부 원문 ㉡(원천 검증 분할).
+- **가져온 것**: 없음(과제 꼴은 선행 연구 LawBench·LBOX OPEN 의 죄명·법령 예측과 같은 갈래 — trainset 계약의 선행 연구 표).
+- **버린 것**: 원천 검증 분할(293)을 평가 몫으로 쓰는 것 — v2 는 사건 단위 보존 몫(레지스트리)을 씀(D2-0502). v1 합성 사건기록(CaseQA) 점수(D2-0500).
 
 ## 대기 안건 — 출처별 점수 보고(사람 결정 D2-0446 ①, 2026-11-12 — 계약 미작성)
 

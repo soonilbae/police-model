@@ -11,7 +11,7 @@ eval:
   main_table_first_row: human_authored_only   # 최종 보고 주 결과 표의 **첫 줄 = 사람 저작 문항만**(2026 기출 봉인 주 결과·KBL·KCL 등) — 생성 평가 문항(pbench 생성 갈래)은 판정 밖 보조 줄로 그 아래.
                                #   사람 결정 D2-0501 ①. 값: human_authored_only(지금 결정). ★ 지금 읽는 도구 없음(verdict 재정의 회차 — 보고 표). 구성 표 docs/data/data-plan-2026-10-19.md §10.3
   item_forms:                  # 문항 꼴 표지 — 사람 저작 사례형 문항(기출·KBL·KCL)에 「사례 적용」 표지를 붙여 하위 점수로 따로 보고(사람 결정 D2-0500 (나)). 설계 docs/tools/eval.md §18.
-                               #   값 = 사람 결정 D2-0501 ②(Q2-173 닫힘). ★ 지금 읽는 도구 없음(eval 구현 회차 F1 — forms·formcheck 명령; 레시피 단계 eval_item_forms·eval_item_forms_check 배선은 그 뒤 계약 회차)
+                               #   값 = 사람 결정 D2-0501 ②(Q2-173 닫힘). 읽는 쪽 = eval forms·formcheck(구현 F1 — §19) · 레시피 단계 eval_item_forms·eval_item_forms_check(배선 §20.1, D2-0506)
     sheet_per_stratum:         # 표지 확인 시트의 층 크기 — 원천(기출·KBL·KCL)마다 「사례로 표시됨」·「표시 안 됨」 층에서 뽑을 문항 수(열린 묶음에서만 — 봉인 문항은 후보가 아님)
       case: 50
       other: 50
@@ -22,7 +22,7 @@ eval:
       miss_max: 0.10           # 원천마다 놓침 점 추정 ≤ 이 값
     polqa_first: true          # 기출을 먼저 확인·승인(KBL·KCL 열린 평가 묶음이 늦으면 기출만으로 승인하고 KBL·KCL 하위 점수 칸에 「표지 확인 전」). 값: true | false
     judgments_path: null       # 【사람이 적는 값】 채운 확인 양식의 자리(작업 폴더 기준 상대 경로 — qagen audit_dir 선례). null 이면 formcheck 가 들일 양식이 없음
-    judgments_sha256: null     # 【사람이 적는 값】 그 양식의 sha256(다르면 judgments_pin_mismatch). 1판·2판 두 시트를 어떻게 담을지(시트별 맵 — qagen audit_pins 선례)는 F1 구현 전 계약에서
+    judgments_sha256: null     # 【사람이 적는 값】 그 양식의 sha256(다르면 judgments_pin_mismatch). 지금은 1판 값만 적음 — 2판 값을 이 칸에 덮어 적으면 1판 결과가 낡음이 되므로 2판 전에 판별 키로 가름(eval.md §20.1 ⑦)
 
 # ───────────────────────────────── 6. 비교 대상(기준점) ───────────────────────
 baseline:

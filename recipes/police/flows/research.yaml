@@ -89,6 +89,8 @@ uses:
   - baseline_general_fs
   - baseline_main_fs
   - baseline_easy_fs
+  - eval_item_forms         # D2-0500·D2-0501 ②·D2-0506 문항 꼴 표지 + 1판 확인 시트 — eval.md §18·§20.1
+  - eval_item_forms_check   # 사람이 채운 시트로 표지 정밀도·놓침
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]

@@ -4827,6 +4827,39 @@ stages:
         outputs:
           results: baseline-easy-fs
 
+  # ── 문항 꼴 표지 — 「사례 적용」 하위 점수(사람 결정 D2-0500 · D2-0501 ② · D2-0506, 계약 docs/tools/eval.md §18 · §19 · §20.1) ──
+  #   순서: eval_item_forms(표지 + 1판 확인 시트) → 사람이 승인(pmodel decide — 「표지·시트를 확인 대상으로」) → 사람이 시트 판정을 채우고 config eval.item_forms.judgments_path·judgments_sha256 을 적음
+  #         → eval_item_forms_check(정밀도·놓침) → 사람이 결과를 읽고 승인. 기준 미달이면 표지 승인을 물리고 규칙을 cf-2 로(§18.5 ④).
+  #   평가 단계(baseline_* 등)의 선택 입력 forms 는 **여기서 잇지 않음** — 이으면 그 단계들의 실행 정체가 바뀌어 끝난 기준점이 낡음. 하위 점수 배선은 표지 확인이 끝난 뒤 따로(§20.1 ⑤).
+  eval_item_forms:                            # 표지 산출(글 없음 — 입력 기록마다 한 줄) + 1판 확인 시트(기출 열린 개발 몫에서만 — 봉인 묶음·2026 시행분은 시트 후보가 될 수 없음)
+    tool: eval
+    command: forms
+    runs:
+      - id: round1                            # 1판(기출 먼저 — config eval.item_forms.polqa_first). 시트 = 기출 층만(층 크기 config eval.item_forms.sheet_per_stratum — KBL·KCL 은 열린 묶음이 없어 층이 생기지 않음)
+        consumes:
+          qa: ["art://ingest/polqa-v1-qa@approved", "art://ingest/polqa-v1-heldout-qa@approved",
+               "art://ingest/bench-kbl-qa@approved", "art://ingest/bench-kcl-qa@approved"]   # 표지는 2026 반입도 덮음(최종 평가 묶음의 문항을 id 로 이어야 함 — 글은 산출에 없음)
+          pool: ["art://pbench/suite-tune-v0@approved", "art://pbench/suite-tune-pool-v0@approved"]   # 시트 후보 = 열린(main) 묶음만 — 봉인 tier 를 주면 도구가 거부(sheet_pool_sealed)
+        params_from_config:
+          item_forms: eval.item_forms         # 층 크기(sheet_per_stratum·sheet_per_task)만 산출 정체성에 듦 — 양식 자리를 적으면 이 단계가 「설정 변경」으로 보일 수 있으나 다시 돌려도 같은 산출(§20.1 ③)
+        outputs:
+          item_forms: item-forms-round1
+          form_sheet: form-sheet-round1
+      # 2판(KBL·KCL 열린 평가 묶음이 생긴 뒤 — 지금 output/pbench 에 없음. 그 전에 판별 양식 키 구현 — eval.md §20.1 ⑦): 같은 qa 에 pool = KBL·KCL 열린 묶음으로 run round2 를 더함(출력 item-forms-round2·form-sheet-round2). 지금은 주석.
+
+  eval_item_forms_check:                      # 표지 정밀도·놓침(Wilson) — 사람이 채운 양식(config eval.item_forms.judgments_path)을 들임. 양식 자리가 null 이면 도구가 param_invalid 로 멈춤
+    tool: eval
+    command: formcheck
+    runs:
+      - id: round1
+        consumes:
+          forms: "art://eval/item-forms-round1@approved"
+          sheet: "art://eval/form-sheet-round1@approved"
+        params_from_config:
+          item_forms: eval.item_forms         # 통과 기준·polqa_first·양식 자리·핀
+        outputs:
+          form_check: form-check-round1
+
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).
   #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.

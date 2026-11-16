@@ -9,12 +9,12 @@ sft:
                                #   사람 결정 D2-0501 ①(2026-11-16 — Q2-019 의 지시학습 일반 몫 닫힘; 옛 값 pending). 몫 = general_ratio − general_safety. ★ 지금 읽는 도구 없음(읽는 쪽: mix 다음 판 — 이 목록 밖 원천을 일반 몫에 넣지 않음)
                                #   허용 기준(D2-0068): 사람 저작 우선, LLM 생성분은 생성 모델 약관이 허용하는 것만(Qwen·Gemma 출력 허용, Llama·GPT·Claude·Gemini 출력 금지), 생성 모델명 기록.
                                #   · hf_smoltalk2_qwen3 = **aya 하위셋만**(everyday·systemchats·table_gpt 는 등록만 — D2-0108 ①·D2-0110; tulu 선호 쌍은 rl.external_preference). 그 15,222행이 모두 한국어·영어가 아니라
-                               #     언어 거름으로 **지금 몫 0**(사람 결정 D2-0254 (라), 열린 결정 Q2-131 — 목록에는 남김)
+                               #     언어 거름으로 **지금 몫 0**(사람 결정 D2-0254 (라) — 목록에는 남김). Q2-131 은 닫힘(사람 결정 D2-0505 ② — 허용 모델 생성 일반 몫은 Magpie-Ko 가 채움)
                                #   · hf_magpie_ko_reasoning = 라이선스(Apache-2.0 + Qwen 약관)·생성 모델 표기(sources.toml 행 origin_model·basis_note) 확인 조건은 기존 권리 결정 D2-0108 로 **충족**(사람 결정 D2-0505 ① — 혼합에 넣음).
-                               #     학습한 모델을 공개하면 「Built with Qwen」 표기 의무(D2-0103 ④). 【확인을 적을 자리 없음 — 사람 확인 대기: 권리 값은 D2-0108 로 이미 확정(sources.toml 행 pending_human_decision = false·origin_model 채움)이라 그것으로 충족으로 볼지 사람에게 물음(추천: 충족으로 봄)】
+                               #     학습한 모델을 공개하면 「Built with Qwen」 표기 의무(D2-0103 ④). 【확인 끝 — D2-0505 ①: 권리 값 D2-0108(sources.toml 행 pending_human_decision = false·origin_model 채움)으로 충족】
                                #   · aihub_news_mrc(017) = 일반 몫으로 셈(sft.mix.news_mrc_share, D2-0116 ⑩) · aihub_knowledge_dialog(045) = 사람 저작 한국어 다턴
                                #   · 목록 밖이 된 것(등록·반입은 그대로, 일반 몫에 쓰지 않음 — D2-0501 ① 이 위 일곱으로 정함): hf_yisang_stem_code, AI Hub 046 공감형 대화·022 요약문·023 국회 회의록 QA·
-                               #     009 기술과학 멀티세션·민간·공공 민원(옛 주석의 데이터 활용 계획 2판 §3.5 「SFT 일반」 표시). 다시 넣으려면 사람 결정. 구성 표: docs/data/data-plan-2026-10-19.md §10.1
+                               #     009 기술과학 멀티세션·민간·공공 민원(옛 주석의 데이터 활용 계획 2판 §3.5 「SFT 일반」 표시). 다시 넣으려면 사람 결정. 이 「닫힌 목록」 해석은 사람 결정 D2-0505 ③ 으로 확정(D2-0504 ①). 구성 표: docs/data/data-plan-2026-10-19.md §10.1
   general_safety_sources: [hf_square, hf_nemotron_safety_ko]   # 지시학습 **안전 원천** — 몫은 아래 general_safety. 사람 결정 D2-0501 ①(D2-0068 ④). ★ 지금 읽는 도구 없음(읽는 쪽: mix 다음 판)
                                #   Nemotron 은 사람 표본 검수 뒤 사용(라벨 출처별 층 — sources.use.hf_nemotron_safety_ko 주석). 경찰 과잉 거절셋은 평가 전용이라 원천이 아님(D2-0116 ⑦)
   general_safety: 0.03         # 안전 SFT = SFT 전체의 3% — **general_ratio 안의 몫**(일반 30% 구성표의 10%, D2-0071 ①). 표기: 도메인 0.70 · 일반(안전 제외) 0.27 · 안전 0.03(D2-0117 ⑨).
