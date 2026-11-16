@@ -26,6 +26,13 @@ cache_ignore = ["log_level"]
 [run]
 protocol = 1
 
+[compat]
+# 2026-11-16 사람 결정 D2-0506 ①: 문항 꼴 표지 회차(F1·F2)는 evaluate 에 선택 입력 forms 만 더함 — forms 가 없으면
+#   결과 본문·parents·bundle·measures 가 고치기 전과 바이트 같음(수용 시험 EV-20, tools/eval/tests/test_eval_forms.py).
+#   그래서 옛 evaluate 산출(단계 3 기준점 baseline_* 여덟)을 「끝남(호환)」으로 둠(뒤 단계가 앞 단계를 낡게 만들지 않음).
+compatible_from = 1
+commands = ["evaluate"]
+
 [source]
 include = ["tools/eval/src"]
 
