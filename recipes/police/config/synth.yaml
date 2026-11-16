@@ -107,7 +107,7 @@ synth:
         rephrase: {of: 20, take: [0, 1]}   # 10%(채택률이 낮아 크게 — D2-0498 ②). 문답 몫 [0] 을 포함(같은 소금이라 문답 시범 조각 ⊂ 다르게쓰기 시범 조각)
         qagen: {of: 20, take: [0]}         # 5%
         sftgen: {of: 20, take: [0]}        # 5%
-      concurrency: 16          # 동시 단위 수(파라미터 concurrency — 없으면 pmodel.toml 끝점 표 max_concurrency 16). 물음 10: 시범에서 24·32 를 시험해 처리량 1.3배 이상·지연 p90 1.5배 안이면 그 값(config.local.yaml 에)
+      concurrency: 32          # 2026-11-16 16→32(사람 결정 D2-0503 — 서버 대기 0·Qwen 캐시 32%). 동시 단위 수(파라미터 concurrency — 없으면 pmodel.toml 끝점 표 max_concurrency 16). 물음 10: 시범에서 24·32 를 시험해 처리량 1.3배 이상·지연 p90 1.5배 안이면 그 값(config.local.yaml 에)
       # 원천별 부분 몫(엔진 파라미터 subsets — 논문 다르게쓰기 10%·형사 판례 문서 절반)·원천 필드 거름(src_filters — 판례 사건종류명 = 형사)은 엔진에 있으나
       #   2단계(논문·판례)가 보류라(D2-0499) 키를 두지 않음. 켤 때 예: subsets: {kci: {of: 10, take: [0]}, precedent: {of: 2, take: [0], by: doc}} · src_filters: {precedent: {사건종류명: [형사]}}
     cross_judge:               # 2026-11-12 사람 결정(D2-0453): 교차 판정 — 한 모델의 생성물을 다른 모델이 판정(옛 「한 모델로 생성·검증」 D2-0442 대체). C2 칸 전부(판정·왕복·망침 표본)가 짝 모델로
