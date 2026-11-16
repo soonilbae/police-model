@@ -103,7 +103,10 @@ def span(text: str, part: str) -> dict[str, Any]:
 def p115() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     docs, recs = [], []
     for k in range(1, 16):
-        t = f"# 가상 사건 [A{k}]\n\n## 주문\n\n청구를 기각한다.\n\n## 이유\n\n가상 사건 {k} 에서 관청의 처분이 적법한지 판단한 이유이다."
+        t = (
+            f"# 가상 사건 [A{k}]\n\n## 주문\n\n청구를 기각한다.\n\n## 판결요지\n\n가상 사건 {k} 의 처분은 가상법 제{k}조에 따라 적법하다.\n\n"
+            f"## 참조조문\n\n가상법 제{k}조\n\n## 이유\n\n가상 사건 {k} 에서 관청의 처분이 적법한지 판단한 이유이다."
+        )  # D2-0505 ⑤: 판결요지·참조조문 구간은 지시학습 지문에서 빠짐
         docs.append(_doc(f"aihub_115:adjud:A{k}", "aihub_115", "p115_adjudication", t))
 
     def rec(

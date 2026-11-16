@@ -242,6 +242,47 @@ def view_why(doc: Mapping[str, Any]) -> str:
     return next((k for k in VIEW_WHY if ev.get(k)), "other")
 
 
+#: 지문 문서가 prep 의 중복 표시로만 빠졌으면 다시 쓰는 과제(사람 결정 D2-0505 ⑥ — MRC 계열. 평가와 겹치는 중복은 아래 `dup_only_passage` 가 거르고, B1~B4 가 따로 걸러짐)
+DUP_PASSAGE_TASKS = frozenset({"mrc_span", "mrc_boolean", "mrc_choice", "mrc_unanswerable"}) | {
+    "mrc_unanswerable_pair"
+}
+
+
+def dup_only_passage(doc: Mapping[str, Any], mark: Mapping[str, Any] | None) -> bool:
+    """지문 문서가 학습 뷰에서 **중복 표시로만** 빠졌나(D2-0505 ⑥). prep 은 사유를 하나만 사건으로 남기므로(`mark_drop` 의 첫째) 중복 앞의 사유가 가려질 수 있어
+    ① 사건에 `duplicate`(대표가 아닌 문서 — 보존 문서의 중복 `reserved_duplicate` 는 아님)가 있고 다른 빠짐 사건이 없으며 ② 문서 표시에서 중복을 지워 보아도 빠짐(평가 겹침·위생 실패·가림 표지)이
+    없을 때만 참. 표시를 못 읽으면(mark None) 거짓 — 보수 쪽."""
+    ev = doc.get("_prep_events") or {}
+    if not ev.get("duplicate") or any(ev.get(k) for k in VIEW_WHY if k != "duplicate"):
+        return False
+    if mark is None:
+        return False
+    return VP.mark_drop({**mark, "dup": None}) is None
+
+
+#: 115 지시학습 지문에서 빼는 구간(사람 결정 D2-0505 ⑤) — 정답(참조조문)이 그대로 든 판결 요약 구간. 헤딩은 `## ` 한 줄(두 단계), 다음 `## ` 헤딩이나 끝까지
+ANSWER_SECTIONS = ("참조조문", "판결요지")
+
+
+def cut_answer_sections(text: str) -> tuple[str, int]:
+    """지문에서 `## 참조조문`·`## 판결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지)을 뺀 (글, 뺀 글자 수). 뺀 자리의 빈 줄은 하나로 합침. 구간이 없으면 (원문 그대로, 0)."""
+    lines = text.split("\n")
+    keep: list[str] = []
+    skipping = False
+    for ln in lines:
+        if ln.startswith("## "):
+            skipping = ln[3:].strip() in ANSWER_SECTIONS
+        if not skipping:
+            keep.append(ln)
+    out = "\n".join(keep)
+    if len(out) == len(text):
+        return text, 0
+    while "\n\n\n" in out:
+        out = out.replace("\n\n\n", "\n\n")
+    out = out.rstrip("\n") + ("\n" if text.endswith("\n") else "")
+    return out, len(text) - len(out)
+
+
 def _join(*parts: str | None) -> str:
     return "\n\n".join(p for p in parts if p)
 
@@ -264,6 +305,8 @@ class QaWorld:
     opts: Opts
     seed: int
     want: set[str]  # 요청 과제 이름
+    #: 지문 문서 id → 그 문서의 표시(중복만 빠진 지문 판정 — D2-0505 ⑥). None 이면 표시를 못 읽어 중복 지문을 다시 쓰지 않음
+    doc_mark_of: Callable[[str], Mapping[str, Any] | None] | None = None
     unused: Counter[str] = field(
         default_factory=Counter
     )  # 어느 요청 과제에도 들지 않은 기록(하위 → 수)
@@ -275,10 +318,16 @@ def qa_cands(records: list[dict[str, Any]], w: QaWorld) -> Iterator[D.Cand]:
 
 
 def _base(
-    r: Mapping[str, Any], task: str, w: QaWorld, *, passage_doc: bool = True
+    r: Mapping[str, Any],
+    task: str,
+    w: QaWorld,
+    *,
+    passage_doc: bool = True,
+    dup_passage_ok: bool = False,
 ) -> tuple[D.Cand, str | None, Mapping[str, Any] | None]:
     """공통 꼴 — (후보, 지문 글 | None, 학습 뷰 기록 | None). 지문 문서가 없으면 source_doc_id 는 doc_ref 값(없으면 빈 글).
-    passage_doc = doc_ref 문서가 지문인가(법령 문답은 지문이 법령 입력의 조 글이라 doc_ref 문서의 학습 뷰 빠짐을 B5 로 보지 않음 — 보존 대조만)."""
+    passage_doc = doc_ref 문서가 지문인가(법령 문답은 지문이 법령 입력의 조 글이라 doc_ref 문서의 학습 뷰 빠짐을 B5 로 보지 않음 — 보존 대조만).
+    dup_passage_ok = 지문 문서가 prep 의 중복 표시로만 빠졌으면 B5 로 보지 않고 다시 씀(MRC — D2-0505 ⑥). 평가와 겹치는 중복은 보존·차단목록·근접(B1~B4)이 그대로 거름."""
     ref = r.get("doc_ref") or {}
     did = str(ref.get("doc_id") or "") if ref.get("resolved") else ""
     doc = w.docs.get(did) if did else None
@@ -299,7 +348,14 @@ def _base(
         and doc is not None
         and (doc.get("labels") or {}).get("exclude_reason") is not None
     ):
-        c.marked = c.marked or "passage:" + view_why(doc)
+        if (
+            dup_passage_ok
+            and w.doc_mark_of is not None
+            and dup_only_passage(doc, w.doc_mark_of(did))
+        ):
+            c.passage_dup = True
+        else:
+            c.marked = c.marked or "passage:" + view_why(doc)
     if origin_excluded(r, w.opts):
         c.reason = "origin_excluded"
     elif ((r.get("triage") or {}).get("exclude_reason")) is not None:
@@ -387,6 +443,8 @@ def _issue(r: dict[str, Any], w: QaWorld) -> Iterator[D.Cand]:
     head = f"판단: {pol}"
     body = head + (f"\n근거: {ev}" if ev else "") + (f"\n참조조문: {refs}" if refs else "")
     c.question, c.answer, c.polarity = q, pol, pol
+    # 지시학습 지문에서 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 뺌 — 정답 참조조문 44% 가 지문에 그대로였음(D2-0505 ⑤, 베끼기 방지)
+    passage, c.cut_chars = cut_answer_sections(passage)
     c.sft_user, c.sft_assistant = ISSUE_SFT_TMPL.format(doc=passage, question=q), body
     c.context_mode, c.context_chars = "doc", len(passage)
     if ev:
@@ -503,7 +561,7 @@ def _lawqa(r: dict[str, Any], task: str, w: QaWorld) -> Iterator[D.Cand]:
 
 
 def _mrc(r: dict[str, Any], task: str, w: QaWorld) -> Iterator[D.Cand]:
-    c, passage, view = _base(r, task, w)
+    c, passage, view = _base(r, task, w, dup_passage_ok=True)
     ans = r.get("answer") or {}
     p = (view or r)["prompt"]
     q = str(p.get("question") or "").strip()
@@ -599,6 +657,7 @@ def _mrc(r: dict[str, Any], task: str, w: QaWorld) -> Iterator[D.Cand]:
             "embedded",
             len(passage),
         )
+        pc.passage_dup = c.passage_dup
         plaus = sorted(
             _uniq([str(s.get("text") or "").strip() for s in ans.get("plausible_spans") or []]),
             key=lambda t: D.sha(f"plausible:{w.seed}:{c.qa_id}:{t}"),

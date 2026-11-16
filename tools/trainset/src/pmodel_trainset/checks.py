@@ -8,7 +8,7 @@ build 의 시작 전 검사는 전수(입력 재검사 포함)이고, 사후 검
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -221,6 +221,7 @@ def boundary(
         short_min_words=int(p.near_dup.short_min_words or 0),
         answer_token_vocab=list(p.near_dup.answer_token_vocab or []),
         near_owner=owners,
+        owners_ready=bool(law_docs),
     )
 
 
@@ -656,6 +657,7 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
         add("record.required_fields", T.extra_meta_problems(rows, rl=role == "rl"))
     if role == "sft":
         add("task.enums", T.task_enums(rows, ctx.p.share_tags_known))
+        add("trainset.sections_cut", sections_cut_problems(rows))
     if role == "rl":
         add("messages.prompt_roles", T.prompt_roles(rows))
         add(
@@ -711,7 +713,7 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             short_min_words=ctx.bd.short_min_words,
             answer_token_vocab=ctx.bd.answer_token_vocab,
         )
-        if res.near:
+        if res.near and not near_relaxed_row(r, ctx.bd):
             near.append(f"{r['id']}: 봉인 문항 근접({res.how})")
     add("trainset.near_recheck", near)
     dropped = {
@@ -723,10 +725,23 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             for did, x in ctx.qa.statute.docs.items()
             if (x.get("labels") or {}).get("exclude_reason") is not None
         }
+    # 중복 표시로만 빠진 지문 문서의 MRC 과제는 다시 쓴 것(D2-0505 ⑥) — 같은 판정(qatasks.dup_only_passage)을 문서 표시로 다시 함
+    dup_ok: set[str] = set()
+    if ctx.marks is not None and any(str(r.get("task_name")) in QT.DUP_PASSAGE_TASKS for r in rows):
+        cid = ctx.ld.clean.content_id
+        dup_ok = {
+            str(x["id"])
+            for x in ctx.docs
+            if str(x["id"]) in dropped
+            and QT.dup_only_passage(x, ctx.marks.get(cid, "doc", str(x["id"])))
+        }
     marked = [
         f"{r['id']}: 학습 뷰에서 빠진 문서 {r['meta']['source_doc_id']} 의 과제"
         for r in rows
         if r["meta"]["source_doc_id"] in dropped
+        and not (
+            str(r.get("task_name")) in QT.DUP_PASSAGE_TASKS and r["meta"]["source_doc_id"] in dup_ok
+        )
     ]
     if ctx.ld.qa is not None and ctx.marks is not None:
         qcid = ctx.ld.qa.content_id
@@ -744,6 +759,35 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
     add("trainset.ledger_closure", F.ledger_closure_problems(meas.get("trainset.ledger")))
     add("trainset.no_absolute_paths", F.no_absolute_paths_problems(d, out))
     return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def near_relaxed_row(r: Mapping[str, Any], bd: BD.Boundary) -> bool:
+    """근접 다시 대조에서 이 레코드의 근접 적중을 완화로 봐 줄 수 있나(D2-0505 ④) — T9 이고 걸린 봉인 항목의 법령이 이 레코드의 법령 문서와 같지 않을 때만.
+    build 와 같은 판정(`Boundary.near_relaxed`)을 레코드의 질문·보기·법령 문서(meta.source_doc_id)로 다시 함 — 같은 법령 항목에 걸리면 완화가 아니라 오류."""
+    qa = (r.get("meta") or {}).get("qa") or {}
+    return (
+        bd.near_relaxed(
+            str(r.get("task_name")),
+            str(qa.get("question") or ""),
+            near_options(r),
+            str((r.get("meta") or {}).get("source_doc_id")),
+        )
+        is not None
+    )
+
+
+def sections_cut_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """trainset.sections_cut — 115 지시학습 지문에 정답이 든 구간(`## 참조조문`·`## 판결요지` 헤딩 줄)이 남았나(D2-0505 ⑤)."""
+    heads = {f"## {n}" for n in QT.ANSWER_SECTIONS}
+    out = []
+    for r in rows:
+        if not str(r.get("task_name", "")).startswith("aihub_115"):
+            continue
+        user = str(r["messages"][0]["content"])
+        left = sorted(h for h in heads if any(ln.strip() == h for ln in user.split("\n")))
+        if left:
+            out.append(f"{r['id']}: 지문에 {left} 구간이 남음")
+    return out
 
 
 def rl_check_text(r: Mapping[str, Any]) -> str:
@@ -793,6 +837,7 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
         qa = BL.QaIn(
             records=records,
             mark_of=lambda rid: marks.get(qcid, "record", rid),
+            doc_mark_of=lambda did: marks.get(ld.clean.content_id, "doc", did),
             statute=QT.StatuteIndex.of_docs(sdocs) if sdocs else None,
             opts=QT.Opts(
                 law_qa_context=p.law_qa_context,

@@ -150,7 +150,7 @@ parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "
            { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
            { role = "blocklist", from = "blocklist", carries_rights = false }]   # registry_final·near_index·시트는 부모 아님(GE161)
 postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
-             "messages.roles", "task.enums", "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records",
+             "messages.roles", "task.enums", "trainset.sections_cut", "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records",
              "split.no_blocklist_hit", "record.lineage",
              "trainset.rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
              "trainset.calc_prompt_unique",
@@ -257,9 +257,9 @@ names = [
   "trainset.answer_position",    # build: 보기 과제의 정답 자리 분포
   "trainset.share_tags",         # build: 경찰 몫 이름 → 레코드 수
   "trainset.context",            # build: 지문 붙이기 mode → {수, 글자 수 분위}
-  "trainset.boundary",           # build: 경계 검사 B1~B7 → 뺀 수, by_task(과제별 근접 적중), near_owner(과제 → 근접 적중을 걸린 봉인 항목 주인으로 나눔: same_law·other_law·not_law_item), marked_why(과제 → B5 사유)
+  "trainset.boundary",           # build: 경계 검사 B1~B7 → 뺀 수, by_task(과제별 근접 적중), near_owner(과제 → 근접 적중을 걸린 봉인 항목 주인으로 나눔: same_law·other_law·not_law_item), near_kept(T9 → 근접 적중이었으나 걸린 봉인 항목이 다른 법령이라 빼지 않은 수: other_law·not_law_item), passage_dup_kept(MRC 과제 → 지문이 중복 표시로만 빠져 다시 넣은 수), marked_why(과제 → B5 사유)
   "trainset.verifiers",          # build: 검증기 이름-판 → 강화학습 과제 수
-  "trainset.evidence_chars",     # build: 과제 → {레코드 수, 근거 발췌 글자 합}
+  "trainset.evidence_chars",     # build: 과제 → {레코드 수, 근거 발췌 글자 합, sections_cut{n, chars}(지문에서 정답 구간을 뺀 레코드 수·글자 합)}
   "trainset.answer_in_prompt",   # build: 과제 → 지시학습에서 정답이 프롬프트에 든 수(셈만)
   "trainset.rule_calc",          # build: 규칙 → 틀 → 수, 휴일 연장이 일어난 수, 같은 질문 줄기 최대 반복 수
   "trainset.pairs",              # build: 선호 쌍 갈래 → 수(원천별)
