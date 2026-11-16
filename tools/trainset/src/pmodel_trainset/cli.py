@@ -5,7 +5,7 @@
 python -m pmodel_trainset {build|verifiers|sheet} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_trainset postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
-구현 회차 2: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10) 가 돈다(sheet 는 precheck 가 param_value_not_implemented 로 거부).
+구현 회차 3: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10 + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′) 가 돈다(sheet 는 precheck 가 param_value_not_implemented 로 거부).
 """
 
 from __future__ import annotations
@@ -126,15 +126,7 @@ def run_build(
             **{r: h.relative_to(out).as_posix() for r, h in hits.items() if h is not None},
             "cached": dict.fromkeys(hits, True),
         }
-    ctx.built = BL.build(
-        ctx.docs,
-        ctx.orig_excluded,
-        ctx.bd,
-        list(p.tasks),
-        seed=p.seed,
-        limit=p.limit,
-        input_is_sample=ctx.input_is_sample,
-    )
+    ctx.built = C.build_of(ctx)
     o = ctx.built
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m.update(BL.measures(o, list(p.tasks), C.USED_VERIFIERS))

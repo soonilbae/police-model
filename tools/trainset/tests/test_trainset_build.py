@@ -327,7 +327,7 @@ def test_task_source_misfit_rejected(world):
     out, params, _res = world
     f = C.precheck("build", dict(params["law"], tasks=["holding_polarity"]), out)
     assert any(x.item == "params.schema" and "원천" in x.message for x in f)
-    f = C.precheck("build", dict(params["law"], tasks=["mrc_span"]), out)
+    f = C.precheck("build", dict(params["law"], tasks=["disposition_labels"]), out)
     assert any(x.error == "param_value_not_implemented" for x in f)
 
 

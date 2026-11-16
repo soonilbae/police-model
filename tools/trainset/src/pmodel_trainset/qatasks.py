@@ -1,0 +1,686 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(D·VP·VN)
+"""QA 과제 후보 짓기(구현 회차 3) — T1 115 쟁점 · T2/T2′ 법령 문답 · T3 MRC(스팬·예/아니오·보기·답 없음) · T3′ 「답 없음」 선호 쌍 ·
+T11 판결·결정·해석례 문답·요약 · T13 민사 판결 문답(docs/tools/trainset.md §5 표·§5.1~§5.3·§5.7·§5.10·§6.3).
+
+정답은 언제나 원천이 적어 둔 필드(극성 표지·조 번호·스팬·보기 번호·답 없음 표시·그럴듯한 스팬·사람 답)에서만 — 모델 호출 0.
+이 모듈은 후보와 「과제 판정 사유」만 낸다. 경계(B1~B7)·채널(지시학습·강화학습·선호 쌍)별 빠짐·답 없음 몫은 `build.py` 가 가른다.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import articles
+from . import doctasks as D
+from . import prepview as VP
+from ._vendor.pmodel_verify import norms as VN
+
+# ── 틀 판 tmpl-1(계약 상수 — 이 도구의 지시 글) ──
+ISSUE_SFT_TMPL = "다음 글을 읽고 질문의 쟁점에 대한 판단(긍정 또는 부정), 그 근거, 참조조문을 쓰십시오.\n\n{doc}\n\n질문: {question}"
+ISSUE_RL_TMPL = (
+    "다음 질문의 쟁점에 대한 판단(긍정 또는 부정)과 참조조문을 쓰십시오.\n\n질문: {question}"
+)
+ISSUE_RL_TAIL = (
+    "\n\n마지막 줄에 「답: 판단: 긍정|부정 / 참조조문: <법령 이름 제N조>, …」 꼴로 적으십시오."
+)
+LAWQA_UNIT_TMPL = "[근거 조문] 「{law}」 {key}{title}\n{body}"
+LAWQA_RL_TMPL = "다음 질문에 답하는 데 근거가 되는 조문은 무엇입니까? 「법령 이름 제N조」 꼴로 적으십시오.\n\n질문: {question}"
+LAWQA_MCQ_TMPL = "다음 질문에 답하는 데 근거가 되는 「{law}」의 조문은 무엇입니까?\n{question}"
+MRC_TMPL = "다음 글을 읽고 질문에 답하십시오. 글에서 답을 찾을 수 없으면 「{abstain}」이라고 답하십시오.\n\n{passage}\n\n질문: {question}"
+MRC_BOOL_TMPL = (
+    "다음 글을 읽고 질문에 「예」 또는 「아니오」로 답하십시오.\n\n{passage}\n\n질문: {question}"
+)
+MRC_CHOICE_TMPL = (
+    "다음 글을 읽고 보기 가운데 질문의 답을 고르십시오.\n\n{passage}\n\n질문: {question}"
+)
+SUM_DEFAULT = "위 글을 요약하십시오."
+BOOL_ANSWER = {"yes": "예", "no": "아니오"}
+ISSUE_ANSWER = {"yes": "긍정", "no": "부정"}
+ABSTAIN = (
+    VN.ABSTAIN_1
+)  # 계약 상수 abstain-1 — T3 지시학습·강화학습·선호 쌍의 「답 없음」 답(같은 문구)
+SMCLASS = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+CIVIL_EXCLUDED_INSTRUCTION = "법조문"  # 민사 지시 유형 「법조문, 법조항 등 제시 case」(config qa.civil_prec_qa 주석 — 결정 D2-0099 ⑦)
+PAIR_TASK = "mrc_unanswerable_pair"
+
+#: 과제 표(계약 §5) — 갈래 · 꼴 · 강화학습(검증기·인수, 없으면 None)
+QA_TASKS: Mapping[str, Mapping[str, Any]] = {
+    "aihub_115_issue": {"family": "case", "form": "polarity", "rl": {"ref": "issue-1", "args": {}}},
+    "aihub_115_criminal_issue": {"family": "case", "form": "polarity", "rl": {"ref": "issue-1", "args": {}}},
+    "criminal_statute_qa": {"family": "norm", "form": "open", "rl": {"ref": "exact-1", "args": {"norm": "article"}}},
+    "admin_statute_qa": {"family": "norm", "form": "open", "rl": {"ref": "exact-1", "args": {"norm": "article"}}},
+    "mrc_span": {"family": "reading", "form": "span", "rl": {"ref": "mrc-1", "args": {}}},
+    "mrc_boolean": {"family": "reading", "form": "polarity", "rl": None},
+    "mrc_choice": {"family": "reading", "form": "mcq", "rl": {"ref": "mrc-1", "args": {}}},
+    "mrc_unanswerable": {"family": "reading", "form": "unanswerable", "rl": {"ref": "mrc-1", "args": {"unanswerable": True}}},
+    PAIR_TASK: {"family": "reading", "form": "unanswerable", "rl": None},
+    "judgment_qa": {"family": "case", "form": "open", "rl": None},
+    "judgment_sum": {"family": "case", "form": "summary", "rl": None},
+    "decision_qa": {"family": "case", "form": "open", "rl": None},
+    "decision_sum": {"family": "case", "form": "summary", "rl": None},
+    "interp_qa": {"family": "interpretation", "form": "open", "rl": None},
+    "interp_sum": {"family": "interpretation", "form": "summary", "rl": None},
+    "civil_judgment_qa": {"family": "case", "form": "open", "rl": None},
+}  # fmt: skip
+#: 과제 → 장부 채널(sft = 지시학습, sft_mcq = T2′ 4지 지시학습, rl = 강화학습, pref = 「답 없음」 쌍, pref_answer = 반대 쌍 재료)
+CHANNELS: Mapping[str, tuple[str, ...]] = {
+    **{t: ("sft", "rl") if v["rl"] else ("sft",) for t, v in QA_TASKS.items()},
+    "criminal_statute_qa": ("sft", "sft_mcq", "rl"),
+    "admin_statute_qa": ("sft", "sft_mcq", "rl"),
+    PAIR_TASK: ("pref", "pref_answer"),
+}
+#: 원천 하위(metadata.subset) → 요청 과제 이름(config trainset.tasks 의 값). 115 형사 분류는 산출 이름을 도구가 가름
+_DOCQA = {
+    "prec_qa": "judgment_qa", "prec_sum": "judgment_sum", "decision_qa": "decision_qa",
+    "decision_sum": "decision_sum", "interp_qa": "interp_qa", "interp_sum": "interp_sum",
+}  # fmt: skip
+SUBSET_TASK: Mapping[str, Mapping[str, str]] = {
+    "aihub_115": {"issue_qa": "aihub_115_issue"},
+    "aihub_criminal": {"law_qa": "criminal_statute_qa", **_DOCQA},
+    "aihub_admin": {"law_qa": "admin_statute_qa", **_DOCQA},
+    "aihub_mrc016": {
+        "span_extraction": "mrc_span", "span_extraction_how": "mrc_span", "tableqa": "mrc_span",
+        "text_entailment": "mrc_boolean", "multiple_choice": "mrc_choice", "unanswerable": "mrc_unanswerable",
+    },
+    "aihub_mrc151": {
+        "span_extraction": "mrc_span", "span_extraction_how": "mrc_span", "tableqa": "mrc_span",
+        "text_entailment": "mrc_boolean", "multiple_choice": "mrc_choice",
+    },
+    "aihub_news_mrc": {
+        "span_extraction": "mrc_span", "span_inference": "mrc_span",
+        "text_entailment": "mrc_boolean", "unanswerable": "mrc_unanswerable",
+    },
+}  # fmt: skip
+#: QA 과제 판정 사유(장부 dropped 의 이름 — 계약 §5 표의 보류 이름 + 같은 뜻의 공통 이름)
+QA_DROPS = (
+    "triage_excluded",
+    "prompt_missing",
+    "answer_missing",
+    "doc_ref_unresolved",
+    "instruction_only",
+    "answer_too_long",
+    "answer_not_in_context",
+    "polarity_unknown",
+    "article_unparsed",
+    "article_unlocated",
+    "duplicate_option",
+    "subset_out_of_scope",
+    "instruction_type_excluded",
+    "cited_article_missing",
+    "no_plausible_span",
+    "pairs_off",
+)
+#: 강화학습 채널에서만 빠지는 QA 이름
+QA_RL_DROPS = ("choice_not_span", "multiline_span", "unanswerable_over_share")
+#: 선호 쌍 채널에서만 빠지는 이름
+PAIR_DROPS = ("pair_not_selected", "pair_unbalanced")
+
+
+def requested(task: str) -> str:
+    """산출 과제 이름 → 요청(config) 이름."""
+    return "aihub_115_issue" if task == "aihub_115_criminal_issue" else task
+
+
+@dataclass(frozen=True)
+class Opts:
+    """QA 과제가 읽는 파라미터(config 값 그대로)."""
+
+    law_qa_context: str = "unit"
+    qa_quality: Mapping[str, Any] = field(default_factory=dict)
+    civil_prec_qa: str = "cited_article_must_exist_in_statute"
+    llm_policy: Mapping[str, Any] = field(default_factory=dict)
+    unknown_origin: str = "register_only"
+    police_ministries: tuple[str, ...] = ()
+    mrc_pairs: bool = True
+
+
+# ───────────────────────────── 법령(statute) 색인 ─────────────────────────────
+
+
+@dataclass
+class Statute:
+    doc_id: str
+    law: str
+    arts: dict[str, articles.Article]  # 조 열쇠 → 첫 조(삭제 조 제외)
+    elig: list[str]  # T9 적격 조(derive 와 같은 판정) — T2′ 오답 보기
+    text: str
+
+
+def compact(s: str) -> str:
+    return "".join(VN.nfc(str(s)).split())
+
+
+def vn_law(name: str) -> str:
+    """검증기 article-1 이 이 법령 이름을 읽은 꼴(「A 및 B 에 관한 법률」의 잘림까지 같게 — 인용 대조가 같은 함수로)."""
+    ks = VN.article_keys(f"{name} 제1조")
+    return ks[0].split("|", 1)[0] if ks else compact(name)
+
+
+@dataclass
+class StatuteIndex:
+    by_name: dict[str, list[Statute]] = field(default_factory=dict)
+    keyset: set[str] = field(
+        default_factory=set
+    )  # article-1 열쇠(법령 이름은 vn_law 꼴) — 민사 인용 조 실재 대조
+    docs: dict[str, dict[str, Any]] = field(default_factory=dict)  # 법령 문서 id → 학습 뷰 문서
+
+    @classmethod
+    def of_docs(cls, docs: list[dict[str, Any]]) -> StatuteIndex:
+        ix = cls()
+        for d in sorted(docs, key=lambda x: x["id"]):
+            if (d.get("metadata") or {}).get("doc_kind") != "law_main":
+                continue
+            did, law, text = str(d["id"]), D.law_name(d), str(d.get("text") or "")
+            ix.docs[did] = d
+            arts = articles.judge(text)
+            first: dict[str, articles.Article] = {}
+            for a in arts:
+                if a.reason != "deleted" and a.key not in first:
+                    first[a.key] = a
+            st = Statute(did, law, first, [a.key for a in arts if a.reason is None], text)
+            ix.by_name.setdefault(compact(law), []).append(st)
+            vn = vn_law(law)
+            ix.keyset |= {f"{vn}|{k}" for k in first}
+        return ix
+
+    def locate(self, title: str, key: str) -> Statute | None:
+        """법령 이름(공백 무시) + 조 열쇠 → 그 조가 있는 첫 문서(문서 id 순)."""
+        for st in self.by_name.get(compact(title), ()):
+            if key in st.arts:
+                return st
+        return None
+
+
+# ───────────────────────────── 공통 ─────────────────────────────
+
+
+def article_key(sm: Any) -> str | None:
+    """원천 조 칸(`smClass` — 뒤 공백이 붙은 값 268건 ㉠) → 「제N조[의M]」. 조 문법 밖이면 None."""
+    m = SMCLASS.fullmatch(str(sm or "").strip())
+    if m is None:
+        return None
+    return f"제{int(m.group(1))}조" + (f"의{int(m.group(2))}" if m.group(2) else "")
+
+
+def origin_excluded(r: Mapping[str, Any], o: Opts) -> bool:
+    """B6 기록 단위 — 생성 모델 출처 규칙(config qa.llm_generated_policy·qa.unknown_origin)이 학습을 허용하지 않는 기록."""
+    meta = r.get("metadata") or {}
+    om = meta.get("origin_method")
+    model = str(meta.get("origin_model") or "").lower()
+    if any(str(p).lower() in model for p in o.llm_policy.get("prohibited_models") or ()):
+        return True
+    if om in ("synthetic", "machine_noise"):
+        return True
+    if om in ("llm_permitted", "llm_assisted"):
+        level = ((r.get("review") or {}).get("level")) or "none"
+        if level == "none":
+            return True  # 사람 검토 없는 모델 생성 — 등록만(qa.unknown_origin)·학습 허용은 검토가 있는 것만(reviewed_llm_train)
+        return o.llm_policy.get("reviewed_llm_train") != "allow"
+    return False
+
+
+def _cut(doc: Mapping[str, Any]) -> bool:
+    """학습 뷰가 이 문서에서 구간을 지웠나(prepview 의 사건 기록)."""
+    ev = doc.get("_prep_events") or {}
+    return any(k.startswith(("attribute:", "page_role:", "eval_passage")) for k in ev)
+
+
+#: 학습 뷰가 문서를 뺀 사유(prepview 사건 이름) — 앞의 것이 먼저(measure trainset.boundary.marked_why)
+VIEW_WHY = (
+    "reserved_duplicate", "duplicate", "eval_overlap", "reserved_doc", "hygiene_fail", "mask_tag",
+    "empty_view", "surrogate_comparison",
+)  # fmt: skip
+
+
+def view_why(doc: Mapping[str, Any]) -> str:
+    ev = doc.get("_prep_events") or {}
+    return next((k for k in VIEW_WHY if ev.get(k)), "other")
+
+
+def _join(*parts: str | None) -> str:
+    return "\n\n".join(p for p in parts if p)
+
+
+def _uniq(xs: list[str]) -> list[str]:
+    out: list[str] = []
+    for x in xs:
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
+@dataclass
+class QaWorld:
+    """QA 후보 재료 — 한 실행의 지문 문서(학습 뷰)·법령 색인·표시 겹 조회."""
+
+    docs: Mapping[str, Mapping[str, Any]]  # 지문 문서 id → 학습 뷰 문서
+    statute: StatuteIndex | None
+    mark_of: Callable[[str], Mapping[str, Any] | None]
+    opts: Opts
+    seed: int
+    want: set[str]  # 요청 과제 이름
+    unused: Counter[str] = field(
+        default_factory=Counter
+    )  # 어느 요청 과제에도 들지 않은 기록(하위 → 수)
+
+
+def qa_cands(records: list[dict[str, Any]], w: QaWorld) -> Iterator[D.Cand]:
+    for r in records:
+        yield from _record(r, w)
+
+
+def _base(
+    r: Mapping[str, Any], task: str, w: QaWorld, *, passage_doc: bool = True
+) -> tuple[D.Cand, str | None, Mapping[str, Any] | None]:
+    """공통 꼴 — (후보, 지문 글 | None, 학습 뷰 기록 | None). 지문 문서가 없으면 source_doc_id 는 doc_ref 값(없으면 빈 글).
+    passage_doc = doc_ref 문서가 지문인가(법령 문답은 지문이 법령 입력의 조 글이라 doc_ref 문서의 학습 뷰 빠짐을 B5 로 보지 않음 — 보존 대조만)."""
+    ref = r.get("doc_ref") or {}
+    did = str(ref.get("doc_id") or "") if ref.get("resolved") else ""
+    doc = w.docs.get(did) if did else None
+    c = D.Cand(
+        task,
+        did,
+        str(r.get("source")),
+        None,
+        qa_id=str(r["id"]),
+        group_id=str(r.get("group_id") or r["id"]),
+    )
+    mark = w.mark_of(str(r["id"]))
+    view = r if mark is None else VP.record_view(r, mark)
+    if view is None:
+        c.marked = "record:" + str(VP.mark_drop(mark) or "eval_passage")
+    if (
+        passage_doc
+        and doc is not None
+        and (doc.get("labels") or {}).get("exclude_reason") is not None
+    ):
+        c.marked = c.marked or "passage:" + view_why(doc)
+    if origin_excluded(r, w.opts):
+        c.reason = "origin_excluded"
+    elif ((r.get("triage") or {}).get("exclude_reason")) is not None:
+        c.reason = "triage_excluded"
+    return c, (str(doc.get("text") or "") if doc is not None else None), view
+
+
+def _in_passage(
+    texts: list[str], passage: str, doc: Mapping[str, Any] | None, c: D.Cand, w: QaWorld
+) -> bool:
+    """스팬 글이 학습 뷰 지문에 있나 — 없고 뷰가 구간을 지웠으면 B5(marked), 아니면 answer_not_in_context(config qa.quality)."""
+    if any(t in passage for t in texts):
+        return True
+    if doc is not None and _cut(doc):
+        c.marked = c.marked or "span_cut"
+        return True
+    if w.opts.qa_quality.get("answer_not_in_context") == "drop":
+        c.reason = c.reason or "answer_not_in_context"
+        return False
+    return True
+
+
+def _record(r: dict[str, Any], w: QaWorld) -> Iterator[D.Cand]:
+    src = str(r.get("source"))
+    sub = str((r.get("metadata") or {}).get("subset"))
+    task = (
+        "civil_judgment_qa" if src == "aihub_civil" else (SUBSET_TASK.get(src, {}).get(sub) or "")
+    )
+    if task == "mrc_unanswerable":
+        if not ({"mrc_unanswerable", PAIR_TASK} & w.want):
+            w.unused[sub] += 1
+            return
+    elif task == "mrc_span":
+        if not ({"mrc_span", PAIR_TASK} & w.want):
+            w.unused[sub] += 1
+            return
+    elif task not in w.want:
+        w.unused[sub] += 1
+        return
+    if task == "aihub_115_issue":
+        yield from _issue(r, w)
+    elif task in ("criminal_statute_qa", "admin_statute_qa"):
+        yield from _lawqa(r, task, w)
+    elif task.startswith("mrc_"):
+        yield from _mrc(r, task, w)
+    elif task == "civil_judgment_qa":
+        yield _civil(r, w)
+    else:
+        yield _docqa(r, task, w)
+
+
+# ───────────────────────────── T1 115 쟁점 ─────────────────────────────
+
+
+def _issue(r: dict[str, Any], w: QaWorld) -> Iterator[D.Cand]:
+    src = (r.get("metadata") or {}).get("src") or {}
+    crim = str(src.get("class_name") or "").startswith("형사")
+    task = "aihub_115_criminal_issue" if crim else "aihub_115_issue"
+    c, passage, view = _base(r, task, w)
+    c.chans = CHANNELS[task]
+    if crim:
+        c.share_tags = ("aihub_115_criminal_issue",)
+    p = (view or r)["prompt"]
+    q = str(p.get("question") or "").strip()
+    pol = ISSUE_ANSWER.get(str((r.get("answer") or {}).get("polarity")))
+    ev = next(
+        (
+            str(e.get("text") or "").strip()
+            for e in r.get("evidence") or []
+            if e.get("src_field") == "summ_pass"
+        ),
+        "",
+    )
+    refs = str(src.get("reference_rules") or "").strip()
+    if c.reason is None:
+        if passage is None:
+            c.reason = "doc_ref_unresolved"
+        elif not q:
+            c.reason = "prompt_missing"
+        elif pol is None:
+            c.reason = "polarity_unknown"
+    if c.reason is not None or passage is None or pol is None:
+        yield c
+        return
+    head = f"판단: {pol}"
+    body = head + (f"\n근거: {ev}" if ev else "") + (f"\n참조조문: {refs}" if refs else "")
+    c.question, c.answer, c.polarity = q, pol, pol
+    c.sft_user, c.sft_assistant = ISSUE_SFT_TMPL.format(doc=passage, question=q), body
+    c.context_mode, c.context_chars = "doc", len(passage)
+    if ev:
+        a = len(head) + len("\n근거: ")
+        c.evidence_span = [a, a + len(ev)]
+    keys, why = D.reference_keys(refs) if refs else ([], "reference_unparsed")
+    if why is not None:
+        c.rl_reason = why
+    else:
+        c.rl_expected = {"polarity": pol, "articles": D.render_keys(keys)}
+        c.rl_user = ISSUE_RL_TMPL.format(question=q) + ISSUE_RL_TAIL
+        c.rl_context_mode = "none"
+        c.rl_forbid = tuple(x for x in (refs, ev) if x)
+    yield c
+
+
+# ───────────────────────────── T2 법령 문답 · T2′ 4지 ─────────────────────────────
+
+
+def _lawqa(r: dict[str, Any], task: str, w: QaWorld) -> Iterator[D.Cand]:
+    src = (r.get("metadata") or {}).get("src") or {}
+    c, _passage, view = _base(r, task, w, passage_doc=False)
+    c.chans = ("sft", "rl")
+    m = D.Cand(
+        task,
+        c.doc_id,
+        c.source,
+        None,
+        qa_id=c.qa_id,
+        group_id=c.group_id,
+        rid_suffix=":mcq",
+        chans=("sft_mcq",),
+        form="mcq",
+    )
+    m.marked, m.reason = c.marked, c.reason
+    if c.doc_id:
+        c.also_docs = m.also_docs = (
+            c.doc_id,
+        )  # doc_ref 문서(형사·행정 원천의 법령 문서)도 문서째 보존 대조
+    if task == "criminal_statute_qa":
+        c.share_tags = m.share_tags = ("criminal_statute_qa",)
+    else:
+        mins = {x.strip() for x in str(src.get("ministry") or "").split(",") if x.strip()}
+        if mins & set(w.opts.police_ministries):
+            c.share_tags = m.share_tags = ("admin_statute_qa_police",)
+    p = (view or r)["prompt"]
+    q = str(p.get("question") or "").strip()
+    instr = str(p.get("instruction") or "").strip()
+    ans = str((r.get("answer") or {}).get("text") or "").strip()
+    key = article_key(src.get("smClass"))
+    st = w.statute.locate(str(src.get("title") or ""), key) if (key and w.statute) else None
+    if c.reason is None:
+        if not q:
+            c.reason = "prompt_missing"
+        elif key is None:
+            c.reason = "article_unparsed"
+        elif st is None:
+            c.reason = "article_unlocated"
+    if c.reason is None and st is not None and key is not None:
+        c.doc_id = m.doc_id = (
+            st.doc_id
+        )  # 지문 문서 = 근거 조가 든 법령 문서(조 단위 보존 B1 ② 가 (문서, 조)로 그대로 걸림)
+        c.unit_key = m.unit_key = key
+        a = st.arts[key]
+        law = st.law
+        # ── T2 지시학습(사람 답) ──
+        c.question, c.answer = q, ans
+        if not ans:
+            c.reason = "answer_missing"
+        elif len(ans) > int(w.opts.qa_quality.get("max_answer_chars_sft") or 10**9):
+            c.reason = "answer_too_long"
+        unit = LAWQA_UNIT_TMPL.format(
+            law=law, key=key, title=f"({a.title})" if a.title else "", body=a.body
+        )
+        if w.opts.law_qa_context == "unit":
+            c.sft_user = _join(instr, unit, f"질문: {q}")
+            c.context_mode, c.context_chars = "unit", len(unit)
+        else:
+            c.sft_user = _join(instr, f"질문: {q}")
+        c.sft_assistant = ans
+        # ── T2 강화학습(지문 없음 — GE154) ──
+        expect = f"{law} {key}"
+        c.rl_user = LAWQA_RL_TMPL.format(question=q) + D.RL_TAIL
+        c.rl_expected = expect
+        c.rl_context_mode = "none"
+        in_q = set(VN.article_keys(q, inherit=vn_law(law)))
+        if VN.article_norm(expect) in in_q or re.search(rf"{re.escape(key)}(?!의\d)", compact(q)):
+            c.rl_reason = "rl_answer_in_prompt"  # 질문에 정답 조가 듦(계약 §5 T2 — 강화학습만)
+        # ── T2′ 4지(같은 법령의 다른 적격 조 3 — derive §3.1 의 sha256 규칙) ──
+        wrong = D.distractors(st.doc_id, key, st.elig, w.seed)
+        if len(wrong) < 3:
+            m.reason = "too_few_articles"
+        else:
+            order = D.shuffle(m.rid, [key, *wrong], w.seed)
+            letter = D.LETTERS[order.index(key)]
+            stem = LAWQA_MCQ_TMPL.format(law=law, question=q)
+            lines = "\n".join(f"{D.LETTERS[i]}. {t}" for i, t in enumerate(order))
+            m.question, m.answer, m.options, m.letter = stem, key, order, letter
+            m.qa_options = [{"text": t, "src_pos": None} for t in order]
+            m.sft_user, m.sft_assistant = f"{stem}\n{lines}\n답:", f"{letter}. {key}"
+    elif c.reason is not None:
+        m.reason = c.reason
+    if (
+        m.reason is None
+        and c.reason is not None
+        and c.reason not in ("answer_missing", "answer_too_long")
+    ):
+        m.reason = c.reason
+    yield c
+    yield m
+
+
+# ───────────────────────────── T3 MRC · T3′ 쌍 ─────────────────────────────
+
+
+def _mrc(r: dict[str, Any], task: str, w: QaWorld) -> Iterator[D.Cand]:
+    c, passage, view = _base(r, task, w)
+    ans = r.get("answer") or {}
+    p = (view or r)["prompt"]
+    q = str(p.get("question") or "").strip()
+    doc = w.docs.get(c.doc_id) if c.doc_id else None
+    c.context_mode = "embedded"
+    if c.reason is None:
+        if passage is None:
+            c.reason = "doc_ref_unresolved"
+        elif not q:
+            c.reason = "prompt_missing"
+    passage = passage or ""
+    c.context_chars = len(passage)
+    c.question = q
+    mrc_user = MRC_TMPL.format(abstain=ABSTAIN, passage=passage, question=q)
+    if task == "mrc_span":
+        c.chans = CHANNELS[task] if "mrc_span" in w.want else ()
+        c.pool = PAIR_TASK in w.want
+        spans = _uniq([str(s.get("text") or "").strip() for s in ans.get("spans") or []])
+        if c.reason is None and not spans:
+            c.reason = "answer_missing"
+        if c.reason is None:
+            _in_passage(spans, passage, doc, c, w)
+        if c.reason is None:
+            c.answer = spans[0]
+            c.sft_user, c.sft_assistant = mrc_user, spans[0]
+            one = [
+                t for t in spans if "\n" not in t
+            ]  # 답 줄(answer-line-1)은 한 줄 — 여러 줄 스팬은 답 줄로 쓸 수 없음
+            if one:
+                c.rl_user, c.rl_expected, c.rl_check = mrc_user + D.RL_TAIL, one, q
+            else:
+                c.rl_reason = "multiline_span"
+        yield c
+    elif task == "mrc_boolean":
+        c.chans = CHANNELS[task]
+        pol = BOOL_ANSWER.get(str(ans.get("polarity")))
+        if c.reason is None and pol is None:
+            c.reason = "polarity_unknown"
+        if c.reason is None and pol is not None:
+            c.answer, c.polarity = pol, pol
+            c.sft_user = MRC_BOOL_TMPL.format(passage=passage, question=q)
+            c.sft_assistant = pol
+        yield c
+    elif task == "mrc_choice":
+        c.chans = CHANNELS[task]
+        opts = [
+            (str(o.get("text") or "").strip(), o.get("src_pos"))
+            for o in (r.get("prompt") or {}).get("options") or []
+        ]
+        texts = [t for t, _ in opts]
+        k = ans.get("choice_index")
+        if c.reason is None:
+            if not isinstance(k, int) or not 0 <= k < len(opts) or not all(texts):
+                c.reason = "answer_missing"
+            elif len(set(texts)) != len(texts) or len(texts) > len(D.LETTERS):
+                c.reason = "duplicate_option"
+        if c.reason is None and isinstance(k, int):
+            right = texts[k]
+            order = D.shuffle(c.rid, texts, w.seed)
+            pos = dict(opts)
+            letter = D.LETTERS[order.index(right)]
+            lines = "\n".join(f"{D.LETTERS[i]}. {t}" for i, t in enumerate(order))
+            c.answer, c.options, c.letter = right, order, letter
+            c.qa_options = [{"text": t, "src_pos": pos[t]} for t in order]
+            c.sft_user = MRC_CHOICE_TMPL.format(passage=passage, question=q) + f"\n{lines}\n답:"
+            c.sft_assistant = f"{letter}. {right}"
+            if right not in passage:  # 정답 글이 지문 스팬이면 보기를 빼 스팬 과제로(계약 §5 T3)
+                c.rl_reason = "choice_not_span"
+            elif "\n" in right:
+                c.rl_reason = "multiline_span"
+            else:
+                c.rl_user, c.rl_expected, c.rl_check = mrc_user + D.RL_TAIL, [right], q
+        yield c
+    else:  # mrc_unanswerable — 지시학습·강화학습(답 없음 몫) + 「답 없음」 쌍(T3′)
+        c.chans = CHANNELS[task] if "mrc_unanswerable" in w.want else ()
+        if c.reason is None and ans.get("unanswerable") is not True:
+            c.reason = "answer_missing"
+        if c.reason is None:
+            c.answer = ABSTAIN
+            c.sft_user, c.sft_assistant = mrc_user, ABSTAIN
+            c.rl_user, c.rl_expected, c.rl_check = mrc_user + D.RL_TAIL, ABSTAIN, q
+        if c.chans:
+            yield c
+        if PAIR_TASK not in w.want:
+            return
+        pc = D.Cand(
+            PAIR_TASK, c.doc_id, c.source, None, qa_id=c.qa_id, group_id=c.group_id, chans=("pref",)
+        )
+        pc.marked, pc.reason, pc.question, pc.context_mode, pc.context_chars = (
+            c.marked,
+            c.reason,
+            q,
+            "embedded",
+            len(passage),
+        )
+        plaus = sorted(
+            _uniq([str(s.get("text") or "").strip() for s in ans.get("plausible_spans") or []]),
+            key=lambda t: D.sha(f"plausible:{w.seed}:{c.qa_id}:{t}"),
+        )
+        plaus = [t for t in plaus if VN.text_norm(t) and not VN.is_abstain(t)]
+        if pc.reason is None and not w.opts.mrc_pairs:
+            pc.reason = "pairs_off"
+        if pc.reason is None and not plaus:
+            pc.reason = "no_plausible_span"
+        if pc.reason is None:
+            _in_passage(plaus[:1], passage, doc, pc, w)
+        if pc.reason is None:
+            pc.answer = ABSTAIN
+            pc.pair = {
+                "kind": "abstain_preferred", "prompt": mrc_user, "chosen": ABSTAIN, "rejected": plaus[0],
+                "chosen_from": "abstain-1", "rejected_from": "answer.plausible_spans",
+            }  # fmt: skip
+        yield pc
+
+
+# ───────────────────────────── T11 판결·결정·해석례 · T13 민사 ─────────────────────────────
+
+
+def _docqa(r: dict[str, Any], task: str, w: QaWorld) -> D.Cand:
+    c, passage, view = _base(r, task, w)
+    c.chans = CHANNELS[task]
+    p = (view or r)["prompt"]
+    q = str(p.get("question") or "").strip()
+    instr = str(p.get("instruction") or "").strip()
+    ans = str((r.get("answer") or {}).get("text") or "").strip()
+    is_sum = task.endswith("_sum")
+    qq = (instr or SUM_DEFAULT) if is_sum else q
+    if c.reason is None:
+        if passage is None:
+            # 원문 없는 「요약하시오」 류 지시(config qa.quality.instruction_only) · 지문을 붙일 수 없는 맥락 의존 질문(context_dependent attach_or_drop)
+            c.reason = "instruction_only" if (is_sum or not q) and instr else "doc_ref_unresolved"
+        elif not is_sum and not q:
+            c.reason = "prompt_missing"
+        elif not ans:
+            c.reason = "answer_missing"
+        elif len(ans) > int(w.opts.qa_quality.get("max_answer_chars_sft") or 10**9):
+            c.reason = "answer_too_long"
+    if c.reason is None and passage is not None:
+        c.question, c.answer = qq, ans
+        c.sft_user = _join(passage, qq) if is_sum else _join(instr, passage, f"질문: {q}")
+        c.sft_assistant = ans
+        c.context_mode, c.context_chars = "doc", len(passage)
+    return c
+
+
+def _civil(r: dict[str, Any], w: QaWorld) -> D.Cand:
+    task = "civil_judgment_qa"
+    c, passage, view = _base(r, task, w)
+    c.chans = CHANNELS[task]
+    meta = r.get("metadata") or {}
+    sub = str(meta.get("subset"))
+    p = (view or r)["prompt"]
+    q = str(p.get("question") or "").strip()
+    instr = str(p.get("instruction") or "").strip()
+    ans = str((r.get("answer") or {}).get("text") or "").strip()
+    if c.reason is None:
+        if sub != "judgment_qa":
+            c.reason = "subset_out_of_scope"
+        elif CIVIL_EXCLUDED_INSTRUCTION in str(
+            (meta.get("src") or {}).get("instruction_case") or ""
+        ):
+            c.reason = "instruction_type_excluded"
+        elif passage is None:
+            c.reason = "doc_ref_unresolved"
+        elif not q:
+            c.reason = "prompt_missing"
+        elif not ans:
+            c.reason = "answer_missing"
+        elif w.opts.civil_prec_qa == "cited_article_must_exist_in_statute" and any(
+            k not in (w.statute.keyset if w.statute else set()) for k in VN.article_keys(ans)
+        ):
+            c.reason = "cited_article_missing"
+        elif len(ans) > int(w.opts.qa_quality.get("max_answer_chars_sft") or 10**9):
+            c.reason = "answer_too_long"
+    if c.reason is None and passage is not None:
+        c.question, c.answer = q, ans
+        c.sft_user = _join(instr, passage, f"질문: {q}")
+        c.sft_assistant = ans
+        c.context_mode, c.context_chars = "embedded", len(passage)
+    return c

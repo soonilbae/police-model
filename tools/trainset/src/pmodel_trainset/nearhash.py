@@ -184,6 +184,9 @@ class NearIndex:
     affixes: list[tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]] = field(
         default_factory=list
     )
+    #: 항목 번호 → 완전 일치 열쇠(판정에는 쓰지 않음 — 근접 적중을 「어느 봉인 항목에 걸렸나」로 나눠 세는 measure 만, 구현 회차 3)
+    keys: list[str] = field(default_factory=list)
+    _by_key: dict[str, list[int]] | None = field(default=None, repr=False)
 
     @classmethod
     def from_rows(
@@ -192,6 +195,7 @@ class NearIndex:
         idx = cls()
         for i, r in enumerate(rows):
             idx.exact.add(str(r["exact_key"]))
+            idx.keys.append(str(r["exact_key"]))
             idx.lens.append(int(r.get("len_norm") or 0))
             for b in r.get("bands") or []:
                 idx.by_band.setdefault(int(b), []).append(i)
@@ -204,6 +208,15 @@ class NearIndex:
                     seen.add(key)
                     idx.affixes.append((a.get("head"), a.get("tail")))
         return idx
+
+    def entries_of_key(self) -> dict[str, list[int]]:
+        """완전 일치 열쇠 → 항목 번호들(measure 용 — 처음 부를 때 한 번 지음)."""
+        if self._by_key is None:
+            m: dict[str, list[int]] = {}
+            for i, k in enumerate(self.keys):
+                m.setdefault(k, []).append(i)
+            self._by_key = m
+        return self._by_key
 
     @property
     def has_bands(self) -> bool:
@@ -266,6 +279,30 @@ def near_check(
             if n >= GEN_MIN_BAND_HITS and min(L, le) >= GEN_LEN_RATIO * max(L, le, 1):
                 return NearResult(True, "band")
     return NearResult(False, None)
+
+
+def near_entries(question: str, options: Sequence[str], idx: NearIndex) -> set[int]:
+    """근접으로 걸린 색인 항목 번호 전부(판정이 아니라 measure 용 — 구현 회차 3). near_check 가 참인 과제에만 부른다.
+    완전 일치(틀 안 뗀 S1 열쇠·변형 글)와 밴드 규칙(같은 상수)을 모든 변형에서 모아 돌려줌 — near_check 는 첫 적중에서 멈춤."""
+    opts = list(options)
+    want = {
+        compare_key(question, opts, exam=True),
+        compare_key(question, opts, exam=False),
+    }
+    out: set[int] = set()
+    for text, L, bands in variants(question, opts, idx):
+        want.add(exact_key(text))
+        hits: dict[int, int] = {}
+        for b in bands or ():
+            for e in idx.by_band.get(b, ()):
+                hits[e] = hits.get(e, 0) + 1
+        for e, n in hits.items():
+            le = idx.lens[e]
+            if n >= GEN_MIN_BAND_HITS and min(L, le) >= GEN_LEN_RATIO * max(L, le, 1):
+                out.add(e)
+    for k in want:
+        out.update(idx.entries_of_key().get(k, ()))
+    return out
 
 
 def rules_problems(rules: Mapping[str, Any] | None) -> list[str]:
