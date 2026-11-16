@@ -74,3 +74,4 @@
 - [project-qagen-d2-0496-forms-addenda.md](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶음 65→27%·toolspec sync-copies+ruff 되돌림·샌드박스 generate 에 _registry 복사·topic_name_hint USED 누락
 - [project-qagen-held-items-d2-0497.md](project-qagen-held-items-d2-0497.md) — qagen 조항 단위 보존(gc-10): 기준 장부 3ca83 재생이 HEAD 에서 이미 실패·fake 두 코드 대조 증명법·참거짓 balance_truth·표본도 전체 조각 판정 꼴
 - [project-gen-bulk-gc11.md](project-gen-bulk-gc11.md) — 엔진 gc-11 대량 범위: each_model 단계당 run 하나·흐름 파일 등록·sg.dedup run 전체 판정·e948 관대 재생 HEAD 대 작업본
+- [project-qagen-bulk-gc11.md](project-qagen-bulk-gc11.md) — qagen gc-11 대량 범위: plan_run 공유·참거짓 균형만 전체 계획·실데이터 계획 건조 17분·동등성은 unit_key·gencore 만 다름·하네스 git 복합 명령 거부
