@@ -10,7 +10,7 @@ sft:
                                #   허용 기준(D2-0068): 사람 저작 우선, LLM 생성분은 생성 모델 약관이 허용하는 것만(Qwen·Gemma 출력 허용, Llama·GPT·Claude·Gemini 출력 금지), 생성 모델명 기록.
                                #   · hf_smoltalk2_qwen3 = **aya 하위셋만**(everyday·systemchats·table_gpt 는 등록만 — D2-0108 ①·D2-0110; tulu 선호 쌍은 rl.external_preference). 그 15,222행이 모두 한국어·영어가 아니라
                                #     언어 거름으로 **지금 몫 0**(사람 결정 D2-0254 (라), 열린 결정 Q2-131 — 목록에는 남김)
-                               #   · hf_magpie_ko_reasoning = **조건부** — 라이선스(Apache-2.0 + Qwen 약관)·생성 모델 표기(sources.toml 행 origin_model·basis_note)를 사람이 확인한 뒤에만 혼합에 넣음(D2-0501 ①).
+                               #   · hf_magpie_ko_reasoning = 라이선스(Apache-2.0 + Qwen 약관)·생성 모델 표기(sources.toml 행 origin_model·basis_note) 확인 조건은 기존 권리 결정 D2-0108 로 **충족**(사람 결정 D2-0505 ① — 혼합에 넣음).
                                #     학습한 모델을 공개하면 「Built with Qwen」 표기 의무(D2-0103 ④). 【확인을 적을 자리 없음 — 사람 확인 대기: 권리 값은 D2-0108 로 이미 확정(sources.toml 행 pending_human_decision = false·origin_model 채움)이라 그것으로 충족으로 볼지 사람에게 물음(추천: 충족으로 봄)】
                                #   · aihub_news_mrc(017) = 일반 몫으로 셈(sft.mix.news_mrc_share, D2-0116 ⑩) · aihub_knowledge_dialog(045) = 사람 저작 한국어 다턴
                                #   · 목록 밖이 된 것(등록·반입은 그대로, 일반 몫에 쓰지 않음 — D2-0501 ① 이 위 일곱으로 정함): hf_yisang_stem_code, AI Hub 046 공감형 대화·022 요약문·023 국회 회의록 QA·
