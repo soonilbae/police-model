@@ -3,6 +3,7 @@
 """eval 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
 
     python -m pmodel_eval evaluate --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_eval forms|formcheck --params … --out … --run-dir … [--precheck-only]   (문항 꼴 표지 — docs/tools/eval.md §18)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -24,7 +25,10 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, knobs
 from . import fewshot as FS
+from . import formrules as FR
+from . import formsflow as FF
 from . import scoring as S
+from . import subscores as SUB
 from . import toolspec as TS
 from ._vendor import access as A
 from ._vendor import keyindex
@@ -176,6 +180,11 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         fewshot_prefix=sel.prefixes if sel else None,
         condition=FS.row_condition(sel.k, sel.seed) if sel else None,
     )
+    forms_on = (
+        plan.forms_dir is not None
+    )  # 승인된 표지 입력(선택 — eval.md §18.6). 없으면 아래 표지 갈래는 모두 건너뜀(바이트 불변)
+    if forms_on:
+        SUB.annotate_rows(rows, plan.forms_by_id)
     agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
     peak = scorer.peak_gpu_mb()
     det = scorer.determinism
@@ -202,6 +211,19 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         sel is not None
     ):  # 닫힌 책은 새 칸 없음(바이트 불변) — few-shot 만 condition 칸이 생김(eval.md §16.5)
         bundle_doc["condition"] = FS.condition_doc(sel)
+    sub_doc: dict[str, Any] | None = None
+    n_unmarked = 0
+    if forms_on:  # 표지 입력이 있을 때만 새 칸(eval.md §18.6)
+        assert p.forms is not None
+        sub_doc, _n_marked, n_unmarked = SUB.compute(
+            rows, {it["id"]: it["source"] for it in plan.kept}, plan.forms_by_id, FR.rules(), tier
+        )
+        bundle_doc["forms"] = {
+            "content_id": p.forms.content_id,
+            "rule": plan.forms_header["rule"],
+            "task_map": plan.forms_header["task_map"],
+        }
+        bundle_doc["subscores"] = sub_doc
     write_json(w.path / "bundle.json", bundle_doc)
     (w.path / "eval_trace.jsonl").write_text(
         json.dumps({"_type": "meta", "derivation_key": plan.key}, sort_keys=True)
@@ -244,10 +266,15 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         wall=wall,
         rss=peak_rss_mb(),
     )
+    if forms_on:
+        measures["eval.subscores"] = sub_doc
+        measures["eval.forms.unmarked_items"] = n_unmarked
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
         if plan.shots_dir is not None:
             ins.append((plan.shots_m, plan.shots_dir))
+        if plan.forms_dir is not None:
+            ins.append((plan.forms_m, plan.forms_dir))
         up = extrap.upstream_basis(ins)
         measures["eval.extrapolated_full"] = extrap.extrapolate(
             measures["eval.sample"],
@@ -426,6 +453,20 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--run-dir", required=True)
     r.add_argument("--corpus-dir")
     r.add_argument("--precheck-only", action="store_true")
+    fm = sub.add_parser("forms", help="반입 qa_jsonl → item_forms(문항 꼴 표지) + 사람 확인 시트")
+    fm.add_argument("--params", required=True)
+    fm.add_argument("--out", required=True)
+    fm.add_argument("--run-dir", required=True)
+    fm.add_argument("--corpus-dir")
+    fm.add_argument("--precheck-only", action="store_true")
+    fc = sub.add_parser(
+        "formcheck", help="사람이 채운 시트 양식 → form_check(표지 정밀도·놓침 Wilson)"
+    )
+    fc.add_argument("--params", required=True)
+    fc.add_argument("--out", required=True)
+    fc.add_argument("--run-dir", required=True)
+    fc.add_argument("--corpus-dir")
+    fc.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -434,6 +475,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "evaluate":
         return cmd_evaluate(a, argv)
+    if a.cmd in FF.COMMANDS:
+        return FF.cmd_run(a.cmd, a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

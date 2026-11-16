@@ -57,5 +57,10 @@ MEASURES_MEANING: dict[str, Any] = {
         "eval.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null",
         "eval.wall_seconds": "이 실행의 벽시계 초",
         "eval.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+        "eval.subscores": "evaluate(표지 입력 forms 가 있을 때만 — 없으면 이 이름은 measures 에 없음): 「사례 적용」 하위 점수 {by_source{원천: {case, other}}, by_task{과제: {case, other}}, src_type{원천: {유형|null: {case, other}}}} — 칸 = main {n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}, easy {n, bpb}, 문항 없는 칸은 n = 0 에 나머지 null",
+        "eval.forms.unmarked_items": "evaluate(표지 입력이 있을 때만): 표지를 못 단 채점 문항 수(표지 줄이 없거나 unmarked) — 하위 점수 n 합 + 이 수 = 채점 문항 수",
+        "eval.forms_counts": "forms(item_forms 산출): {rows, by_source{원천: {case, other, unmarked, src_type{유형|null: {case, other}}}}, unmarked} — 표지 줄 수와 원천별 셈",
+        "eval.sheet_strata": "forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}",
+        "eval.formcheck_summary": "formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}"
     }
 }  # GENERATED

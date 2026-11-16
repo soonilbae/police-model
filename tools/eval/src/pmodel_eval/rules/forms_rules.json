@@ -1,0 +1,32 @@
+{
+  "doc": "문항 꼴 표지 규칙의 바이트 정본(docs/tools/eval.md §18.3). 한 이름의 뜻은 바꾸지 않는다 — 고치면 이름을 올린다(cf-2·tm-2). 이 파일의 sha256 이 표지 산출 머리(forms.json rule_sha256)에 들어간다.",
+  "rule": "cf-1",
+  "material": "prompt.question 과 prompt.options[].text 를 줄바꿈으로 이은 글(정답·해설·근거 칸은 보지 않음)",
+  "signals": [
+    {"name": "person_hanja", "pattern": "[甲乙丙丁戊己]"},
+    {"name": "person_latin", "pattern": "(?:경찰관|사법경찰관|사법경찰리|피의자|피고인|공동피고인|피해자|고소인|증인|순경|경장|경사|경위|검사)\\s?[A-ZＡ-Ｚ](?![A-Za-zＡ-Ｚａ-ｚ])"},
+    {"name": "case_phrase", "pattern": "(?:다음|아래|위|<|【|\\[|〔)\\s*\\[?\\s*(?:문제\\s*)?(?:사례|사안|설문)"}
+  ],
+  "task_map": "tm-1",
+  "src_types": ["PRECEDENT", "STATUTE", "DOCTRINE", "APPLY"],
+  "sources": {
+    "polqa_v1": {"src_type": true, "subsets": [{"prefix": "", "method": "cf-1"}]},
+    "polqa_v1_heldout": {"src_type": true, "subsets": [{"prefix": "", "method": "cf-1"}]},
+    "bench_kbl": {
+      "src_type": false,
+      "subsets": [
+        {"prefix": "bar_exam/", "method": "cf-1"},
+        {"prefix": "reasoning/", "method": "task_case"},
+        {"prefix": "knowledge/kbl_offense_component_qa", "method": "task_case"},
+        {"prefix": "knowledge/", "method": "task_other"}
+      ]
+    },
+    "bench_kcl": {
+      "src_type": false,
+      "subsets": [
+        {"prefix": "kcl_mcqa", "method": "cf-1"},
+        {"prefix": "kcl_essay", "method": "unmarked"}
+      ]
+    }
+  }
+}
