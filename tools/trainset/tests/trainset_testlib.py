@@ -301,6 +301,10 @@ def _units(extra_v01: bool) -> list[dict[str, Any]]:
          "group_id": "group:L1#제5조", "reason": "item_sample", "train_policy": "exclude_item"},
         {"unit_id": "record:qa:x:1", "kind": "record", "source": "aihub_115", "doc_id": "qa:x:1", "item_key": None,
          "group_id": "group:x1", "reason": "group_closure", "train_policy": "exclude_item"},
+        {"unit_id": "record:qa:aihub_115:D1", "kind": "record", "source": "aihub_115", "doc_id": "qa:aihub_115:D1",
+         "item_key": None, "group_id": "group:D1", "reason": "group_closure", "train_policy": "exclude_doc"},
+        {"unit_id": "doc:aihub_115:adjud:A13", "kind": "doc", "source": "aihub_115", "doc_id": "aihub_115:adjud:A13",
+         "item_key": None, "group_id": "group:D1", "reason": "group_closure", "train_policy": "exclude_doc"},
     ]  # fmt: skip
     if extra_v01:
         us.append(
@@ -453,7 +457,7 @@ def build_params(refs: dict[str, Any], tasks: list[str], **kw: Any) -> dict[str,
         "interp_polarity_gate": {"sample_n": 100, "reviewers": 2, "max_error_rate": 0.05, "filled_path": None, "filled_sha256": None},
         "rule_calc": {"per_rule_max": None, "reviewers": None, "filled_path": None, "filled_sha256": None},
         "mrc_unanswerable_pairs": True,
-        "qa_quality": {"context_dependent": "drop", "instruction_only": "drop", "answer_not_in_context": "drop",
+        "qa_quality": {"context_dependent": "attach_or_drop", "instruction_only": "drop", "answer_not_in_context": "drop",
                        "question_echo_top1": "drop", "max_answer_chars_sft": 4000},
         "civil_prec_qa": "cited_article_must_exist_in_statute",
         "civil_qa_uses": ["sft", "fewshot"],

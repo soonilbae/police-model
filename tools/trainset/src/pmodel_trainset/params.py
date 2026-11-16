@@ -13,14 +13,42 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
-#: 구현 회차 2 — 문서 과제 T6·T7·T8(판례)·T9·T10. 회차 3~5 에서 더함
+#: 구현 회차 3 까지 — 문서 과제 T6·T7·T8(판례)·T9·T10(회차 2) + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′(회차 3). 회차 4·5 에서 더함
+QA_TASK_NAMES: tuple[str, ...] = (
+    "aihub_115_issue",
+    "criminal_statute_qa",
+    "admin_statute_qa",
+    "mrc_span",
+    "mrc_boolean",
+    "mrc_choice",
+    "mrc_unanswerable",
+    "mrc_unanswerable_pair",
+    "judgment_qa",
+    "judgment_sum",
+    "decision_qa",
+    "decision_sum",
+    "interp_qa",
+    "interp_sum",
+    "civil_judgment_qa",
+)
 TASKS_IMPLEMENTED: tuple[str, ...] = (
     "holding_to_summary",
     "holding_polarity",
     "reference_articles",
     "article_number",
     "article_cloze",
+    *QA_TASK_NAMES,
 )
+#: 구현된 config 값(그 밖은 param_value_not_implemented — 계약 §8.1·§10 의 대안 값은 뒤 판)
+LAW_QA_CONTEXT_IMPLEMENTED: tuple[str, ...] = ("unit", "none")  # both(두 꼴을 함께 냄)는 뒤 판
+POLARITY_BALANCE_IMPLEMENTED: tuple[str, ...] = ("natural",)  # Q2-169 잠정 (가)
+UNKNOWN_ORIGIN_IMPLEMENTED: tuple[str, ...] = ("register_only",)
+QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
+    "context_dependent": ("attach_or_drop",),
+    "instruction_only": ("drop",),
+    "answer_not_in_context": ("drop",),
+    "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
+}
 FRAMES_IMPLEMENTED: tuple[str, ...] = ()  # 회차 4·5 에서 채움
 COMMANDS_IMPLEMENTED = ("verifiers", "build")
 #: 과제 → 받는 원천(계약 §10 trainset.tasks 의 배선 — 원천에 맞지 않는 과제면 param_invalid). 판례 참조조문은 019 도(회차 4)

@@ -2,7 +2,7 @@
 # ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·B·T·TC·BD·BL·D·NH·V·VP)
 """trainset 시작 전 검사(precheck)·사후 검사(postcheck) — docs/tools/trainset.md §7·§8, 공통 §A5.
 
-구현 회차 2: `verifiers`·`build`(문서 과제 T6·T7·T8 판례·T9·T10 + 경계 B1~B7 + 강화학습 문턱). `sheet` 는 `params.implemented` 가 거부.
+구현 회차 2·3: `verifiers`·`build`(문서 과제 T6·T7·T8 판례·T9·T10 · QA 과제 T1·T2·T3·T11·T13 · 선호 쌍 T3′ + 경계 B1~B7 + 강화학습 문턱·답 없음 몫). `sheet` 는 `params.implemented` 가 거부.
 build 의 시작 전 검사는 전수(입력 재검사 포함)이고, 사후 검사는 자기 checks + 하류 requires 전수(D2-0048) — 통과해야 manifest 를 쓴다.
 """
 
@@ -22,6 +22,7 @@ from . import bundle as B
 from . import doctasks as D
 from . import nearhash as NH
 from . import prepview as VP
+from . import qatasks as QT
 from . import trainchecks as T
 from . import typechecks as TC
 from ._vendor import manifest as M
@@ -30,12 +31,17 @@ from .meaning import MEASURES_MEANING
 from .params import (
     COMMAND_KEYS,
     COMMANDS_IMPLEMENTED,
+    LAW_QA_CONTEXT_IMPLEMENTED,
     MODELS,
     OUTDATED,
+    POLARITY_BALANCE_IMPLEMENTED,
+    QA_TASK_NAMES,
+    QUALITY_IMPLEMENTED,
     SHARE_TAGS_OF_TASK,
     SOURCES_ALLOWED,
     TASK_SOURCES,
     TASKS_IMPLEMENTED,
+    UNKNOWN_ORIGIN_IMPLEMENTED,
     BuildParams,
 )
 
@@ -180,13 +186,33 @@ def near_index(inp: F.Input) -> tuple[NH.NearIndex, Mapping[str, Any]]:
     return NH.NearIndex.from_rows(F.iter_shards(inp.dir / "items"), rules), rules or {}
 
 
-def boundary(ld: Loaded, p: BuildParams) -> BD.Boundary:
+def boundary(
+    ld: Loaded,
+    p: BuildParams,
+    records: list[dict[str, Any]] | None = None,
+    law_docs: list[dict[str, Any]] | None = None,
+) -> BD.Boundary:
+    """경계 재료. records = QA 기록(exclude_doc 기록 단위의 지문 문서를 문서째로 — GE151), law_docs = 법령 문서(근접 적중 주인 나눔 measure)."""
     bids, bkeys = _block(ld.blocklist)
     gids, gkeys = _block(ld.blocklist_gen) if ld.blocklist_gen is not None else (None, None)
     idx, _rules = near_index(ld.near_index)
+    doc_of = {
+        str(r["id"]): (r.get("doc_ref") or {}).get("doc_id")
+        for r in records or []
+        if (r.get("doc_ref") or {}).get("resolved")
+    }
+    held = BD.HeldView.of_units(ld.units).with_record_docs(doc_of)
+    held_final = BD.HeldView.of_units(ld.units_final).with_record_docs(doc_of)
+    bids = bids.with_record_docs(doc_of)
+    gids = gids.with_record_docs(doc_of) if gids is not None else None
+    owners = BD.near_owners(
+        idx,
+        [(str(d["id"]), D.law_name(d), str(d.get("text") or "")) for d in law_docs or []],
+        [held, held_final],
+    )
     return BD.Boundary(
-        held=BD.HeldView.of_units(ld.units),
-        held_final=BD.HeldView.of_units(ld.units_final),
+        held=held,
+        held_final=held_final,
         block_ids=bids,
         block_keys=bkeys,
         gen_ids=gids,
@@ -194,14 +220,34 @@ def boundary(ld: Loaded, p: BuildParams) -> BD.Boundary:
         near=idx,
         short_min_words=int(p.near_dup.short_min_words or 0),
         answer_token_vocab=list(p.near_dup.answer_token_vocab or []),
+        near_owner=owners,
     )
 
 
-def view_docs(ld: Loaded) -> list[dict[str, Any]]:
+def read_marks(ld: Loaded) -> VP.Marks:
+    return VP.Marks.read(ld.marks.dir)
+
+
+def view_docs(ld: Loaded, marks: VP.Marks | None = None) -> list[dict[str, Any]]:
     """학습 뷰(prepview, train=True) — 표시 겹이 가리킨 문서·구간을 뺀 글. 빠진 문서는 labels.exclude_reason 이 참."""
-    marks = VP.Marks.read(ld.marks.dir)
+    marks = marks if marks is not None else read_marks(ld)
     VP.require_marks(ld.clean.manifest, marks, ld.clean.content_id)
     return list(VP.documents(ld.clean.dir, ld.clean.content_id, marks, train=True))
+
+
+def statute_docs(ld: Loaded, marks: VP.Marks) -> list[dict[str, Any]]:
+    """법령 입력(statute)의 학습 뷰 — 법령 문답의 근거 조 글·민사 인용 조 실재 대조."""
+    if ld.statute is None:
+        return []
+    VP.require_marks(ld.statute.manifest, marks, ld.statute.content_id)
+    return list(VP.documents(ld.statute.dir, ld.statute.content_id, marks, train=True))
+
+
+def qa_marks_cover(ld: Loaded, marks: VP.Marks) -> str | None:
+    """QA 입력이 표시 겹 머리의 inputs 에 있나(기록 표시를 읽을 수 있나 — inputs.marks_cover)."""
+    if ld.qa is not None and ld.qa.content_id not in marks.inputs:
+        return f"표시 겹 {ld.marks.ref} 의 inputs 에 QA 기록 {ld.qa.ref} 가 없습니다 — 기록 위생·평가 겹침 표시를 읽을 수 없음"
+    return None
 
 
 def doc_sources(d: Path) -> set[str]:
@@ -222,10 +268,28 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
             F.Finding(
                 "params.implemented",
                 "param_value_not_implemented",
-                f"tasks = {', '.join(bad)} 은 이 판(계약 판 1 구현 회차 2)에서 구현되지 않았습니다 — 구현된 값: {', '.join(TASKS_IMPLEMENTED)}"
-                "(QA 과제·선호 쌍은 회차 3, 019 라벨·해석례 극성은 회차 4, 규칙 계산은 회차 5)",
+                f"tasks = {', '.join(bad)} 은 이 판(계약 판 1 구현 회차 3)에서 구현되지 않았습니다 — 구현된 값: {', '.join(TASKS_IMPLEMENTED)}"
+                "(019 라벨·해석례 극성은 회차 4, 규칙 계산은 회차 5)",
             )
         )
+    for key, val, ok in (
+        ("law_qa_context", p.law_qa_context, LAW_QA_CONTEXT_IMPLEMENTED),
+        ("polarity_balance", p.polarity_balance, POLARITY_BALANCE_IMPLEMENTED),
+        ("unknown_origin", p.unknown_origin, UNKNOWN_ORIGIN_IMPLEMENTED),
+        *(
+            (f"qa_quality.{k}", getattr(p.qa_quality, k), v)
+            for k, v in QUALITY_IMPLEMENTED.items()
+            if any(t in QA_TASK_NAMES for t in p.tasks)  # QA 품질 기준은 QA 과제가 있을 때만 읽음
+        ),
+    ):
+        if val not in ok:
+            f.append(
+                F.Finding(
+                    "params.implemented",
+                    "param_value_not_implemented",
+                    f"{key} = {val!r} 은 이 판에서 구현되지 않았습니다 — 구현된 값: {list(ok)}",
+                )
+            )
     tags = sorted({n for t in p.tasks for n in SHARE_TAGS_OF_TASK.get(t, ())})
     miss = [n for n in tags if n not in p.share_tags_known]
     if miss:
@@ -315,9 +379,42 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
             F.Finding("inputs.near_rules_known", "input_invalid", f"근접 색인을 읽지 못함: {e}")
         )
     try:
-        view_docs(ld)
+        marks = read_marks(ld)
+        view_docs(ld, marks)
+        statute_docs(ld, marks)
+        why = qa_marks_cover(ld, marks)
+        if why:
+            f.append(F.Finding("inputs.marks_cover", "input_invalid", why))
     except (ValueError, OSError, KeyError, TypeError) as e:
         f.append(F.Finding("inputs.marks_cover", "input_invalid", str(e)))
+    qa_tasks = [t for t in p.tasks if t in QA_TASK_NAMES]
+    if qa_tasks and ld.qa is None:
+        f.append(
+            F.Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"QA 과제 {qa_tasks} 에 QA 기록 입력(qa)이 없습니다 — 레시피 run 의 consumes.qa 에 같은 원천의 반입 QA 산출물을 둡니다",
+            )
+        )
+    need_statute = [t for t in p.tasks if t in ("criminal_statute_qa", "admin_statute_qa")]
+    if "civil_judgment_qa" in p.tasks and p.civil_prec_qa == "cited_article_must_exist_in_statute":
+        need_statute.append("civil_judgment_qa")
+    if need_statute and ld.statute is None:
+        f.append(
+            F.Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"과제 {need_statute} 는 법령 정제 문서 입력(statute — law-clean)이 있어야 합니다(근거 조 찾기·인용 조 실재 대조 — 계약 §3.1)",
+            )
+        )
+    if "civil_judgment_qa" in p.tasks and "sft" not in p.civil_qa_uses:
+        f.append(
+            F.Finding(
+                "inputs.sources_allowed",
+                "source_not_allowed",
+                f"원천 aihub_civil 은 설정의 용도 규칙에서 지시학습이 허용되지 않습니다(qa.civil_qa_uses = {list(p.civil_qa_uses)})",
+            )
+        )
     srcs = doc_sources(ld.clean.dir)
     if len(srcs) > 1:
         f.append(
@@ -393,7 +490,7 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
             F.Finding(
                 "params.implemented",
                 "param_value_not_implemented",
-                f"명령 {command} 은 이 판(계약 판 1 구현 회차 2)에서 구현되지 않았습니다 — {NOT_YET.get(command, '뒤 회차')}. "
+                f"명령 {command} 은 이 판(계약 판 1 구현 회차 3)에서 구현되지 않았습니다 — {NOT_YET.get(command, '뒤 회차')}. "
                 f"구현된 명령: {', '.join(COMMANDS_IMPLEMENTED)}",
             )
         )
@@ -472,6 +569,23 @@ class BuildCtx:
     bd: BD.Boundary
     built: BL.Built
     input_is_sample: bool
+    qa: BL.QaIn | None = None
+    marks: VP.Marks | None = None
+    rebuilt: BL.Built | None = None
+
+
+def build_of(ctx: BuildCtx) -> BL.Built:
+    """실행·사후 검사(다시 짓기)가 같은 인수로 부르는 짓기."""
+    return BL.build(
+        ctx.docs,
+        ctx.orig_excluded,
+        ctx.bd,
+        list(ctx.p.tasks),
+        seed=ctx.p.seed,
+        limit=ctx.p.limit,
+        input_is_sample=ctx.input_is_sample,
+        qa=ctx.qa,
+    )
 
 
 def _sub(d: Path) -> list[dict[str, Any]]:
@@ -555,9 +669,7 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             [
                 f"{r['id']}: 정답 글이 프롬프트에 있음"
                 for r in rows
-                if BL.in_prompt(
-                    D.answer_text(r["meta"]["reward"]["expected"]), r["messages"][0]["content"]
-                )
+                if BL.in_prompt(D.answer_text(r["meta"]["reward"]["expected"]), rl_check_text(r))
             ],
         )
         meas = F.read_json(d / M.MEASURES_NAME)
@@ -577,15 +689,10 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
         gids, gkeys = _block(ctx.ld.blocklist_gen)
         add("split.no_blocklist_hit", T.no_blocklist_hit(rows, gkeys, gids, NH.derived_keys))
     # 도구 고유 — 다시 짓기·근접 전수·표시 겹·장부·절대경로·규칙 계산 프롬프트
-    again = BL.build(
-        ctx.docs,
-        ctx.orig_excluded,
-        ctx.bd,
-        list(ctx.p.tasks),
-        seed=ctx.p.seed,
-        limit=ctx.p.limit,
-        input_is_sample=ctx.input_is_sample,
-    )
+    # 셋(sft·rl·pref)이 같은 다시 짓기를 대조(한 실행 안에서 한 번 — 입력에서 처음부터 다시 지음)
+    if ctx.rebuilt is None:
+        ctx.rebuilt = build_of(ctx)
+    again = ctx.rebuilt
     if rows != want or rows != {"sft": again.sft, "rl": again.rl, "pref": again.pref}[role]:
         f.append(
             F.Finding(
@@ -594,41 +701,69 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
                 f"입력에서 다시 지은 {role} 레코드가 산출과 다릅니다(산출 {len(rows)} · 다시 지음 {len({'sft': again.sft, 'rl': again.rl, 'pref': again.pref}[role])})",
             )
         )
-    if role != "pref":
-        near = []
-        for r in rows:
-            qa = r["meta"]["qa"]
-            opts = list(D.POLARITY_OPTIONS) if r["task_name"] == "holding_polarity" else []
-            if r["task_name"] == "article_number":
-                opts = [ln[3:] for ln in r_options(r)]
-            res = NH.near_check(
-                qa["question"],
-                opts,
-                ctx.bd.near,
-                short_min_words=ctx.bd.short_min_words,
-                answer_token_vocab=ctx.bd.answer_token_vocab,
-            )
-            if res.near:
-                near.append(f"{r['id']}: 봉인 문항 근접({res.how})")
-        add("trainset.near_recheck", near)
-        dropped = {
-            str(x["id"])
-            for x in ctx.docs
+    near = []
+    for r in rows:
+        qa = r["meta"].get("qa") or {}
+        res = NH.near_check(
+            str(qa.get("question") or ""),
+            near_options(r),
+            ctx.bd.near,
+            short_min_words=ctx.bd.short_min_words,
+            answer_token_vocab=ctx.bd.answer_token_vocab,
+        )
+        if res.near:
+            near.append(f"{r['id']}: 봉인 문항 근접({res.how})")
+    add("trainset.near_recheck", near)
+    dropped = {
+        str(x["id"]) for x in ctx.docs if (x.get("labels") or {}).get("exclude_reason") is not None
+    }
+    if ctx.qa is not None and ctx.qa.statute is not None:
+        dropped |= {
+            did
+            for did, x in ctx.qa.statute.docs.items()
             if (x.get("labels") or {}).get("exclude_reason") is not None
         }
-        add(
-            "trainset.marks_recheck",
-            [
-                f"{r['id']}: 학습 뷰에서 빠진 문서 {r['meta']['source_doc_id']} 의 과제"
-                for r in rows
-                if r["meta"]["source_doc_id"] in dropped
-            ],
-        )
+    marked = [
+        f"{r['id']}: 학습 뷰에서 빠진 문서 {r['meta']['source_doc_id']} 의 과제"
+        for r in rows
+        if r["meta"]["source_doc_id"] in dropped
+    ]
+    if ctx.ld.qa is not None and ctx.marks is not None:
+        qcid = ctx.ld.qa.content_id
+        for r in rows:
+            ref = r["meta"].get("qa_ref") or {}
+            mk = ctx.marks.get(qcid, "record", str(ref.get("qa_id"))) if ref else None
+            if mk is not None and (
+                VP.mark_drop(mk) or ((mk.get("eval") or {}).get("kind") == "passage")
+            ):
+                marked.append(f"{r['id']}: 표시 겹이 학습에서 뺀 QA 기록 {ref.get('qa_id')}")
+    add("trainset.marks_recheck", marked)
+    if role != "pref":
         add("trainset.calc_prompt_unique", T.calc_prompt_unique(rows))
     meas = F.read_json(d / M.MEASURES_NAME)
     add("trainset.ledger_closure", F.ledger_closure_problems(meas.get("trainset.ledger")))
     add("trainset.no_absolute_paths", F.no_absolute_paths_problems(d, out))
     return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def rl_check_text(r: Mapping[str, Any]) -> str:
+    """강화학습 「정답이 프롬프트에 있나」를 볼 글 — 지문 과제(embedded·doc)는 질문(meta.qa.question)만, 그 밖은 프롬프트 전체(build.rl_leak 과 같은 규칙)."""
+    meta = r.get("meta") or {}
+    if ((meta.get("context") or {}).get("mode")) in ("embedded", "doc"):
+        return str((meta.get("qa") or {}).get("question") or "")
+    return str(r["messages"][0]["content"])
+
+
+def near_options(r: Mapping[str, Any]) -> list[str]:
+    """근접 다시 대조의 보기 — build 가 대조한 것과 같게: meta.qa.options(QA 보기·T2′) · T9 보기 줄 · T7 극성 둘 · 그 밖 없음."""
+    qa = (r.get("meta") or {}).get("qa") or {}
+    if r.get("chosen") is None and isinstance(qa.get("options"), list):
+        return [str(o.get("text")) for o in qa["options"]]
+    if r.get("task_name") == "holding_polarity":
+        return list(D.POLARITY_OPTIONS)
+    if r.get("task_name") == "article_number" and "reward" not in (r.get("meta") or {}):
+        return [ln[3:] for ln in r_options(r)]
+    return []
 
 
 def r_options(r: Mapping[str, Any]) -> list[str]:
@@ -641,15 +776,45 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
     ld, f = load(p, out)
     if ld is None:
         raise F.Fail(f[0].error, f[0].message, f[0].item, findings=f)
-    docs = view_docs(ld)
+    marks = read_marks(ld)
+    docs = view_docs(ld, marks)
+    sdocs = statute_docs(ld, marks)
+    records = (
+        sorted(F.iter_shards(ld.qa.dir / "records"), key=lambda r: str(r["id"]))
+        if ld.qa is not None
+        else []
+    )
+    law_docs = [
+        d for d in [*docs, *sdocs] if (d.get("metadata") or {}).get("doc_kind") == "law_main"
+    ]
+    qa = None
+    if ld.qa is not None:
+        qcid = ld.qa.content_id
+        qa = BL.QaIn(
+            records=records,
+            mark_of=lambda rid: marks.get(qcid, "record", rid),
+            statute=QT.StatuteIndex.of_docs(sdocs) if sdocs else None,
+            opts=QT.Opts(
+                law_qa_context=p.law_qa_context,
+                qa_quality=p.qa_quality.model_dump(),
+                civil_prec_qa=p.civil_prec_qa,
+                llm_policy=p.llm_generated_policy.model_dump(),
+                unknown_origin=p.unknown_origin,
+                police_ministries=tuple(p.police_ministries),
+                mrc_pairs=p.mrc_unanswerable_pairs,
+            ),
+            statute_excluded=TC.doc_exclusion(ld.statute.dir) if ld.statute is not None else {},
+        )
     return BuildCtx(
         p=p,
         ld=ld,
         docs=docs,
         orig_excluded=TC.doc_exclusion(ld.clean.dir),
-        bd=boundary(ld, p),
+        bd=boundary(ld, p, records, law_docs),
         built=BL.Built(),
         input_is_sample=M.is_sample_artifact(ld.clean.manifest, ld.clean.dir),
+        qa=qa,
+        marks=marks,
     )
 
 
@@ -671,15 +836,7 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     if command == "build":
         p = BuildParams.model_validate(body["params"])
         ctx = build_ctx(p, out)
-        ctx.built = BL.build(
-            ctx.docs,
-            ctx.orig_excluded,
-            ctx.bd,
-            list(p.tasks),
-            seed=p.seed,
-            limit=p.limit,
-            input_is_sample=ctx.input_is_sample,
-        )
+        ctx.built = build_of(ctx)
         return post_build(d, out, str(body["role"]), ctx)
     return [
         F.Finding(

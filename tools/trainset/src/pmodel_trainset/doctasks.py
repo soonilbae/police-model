@@ -175,7 +175,7 @@ class Cand:
     task: str
     doc_id: str
     source: str
-    unit_key: str
+    unit_key: str | None
     reason: str | None = None
     question: str = ""  # meta.qa.question(차단목록·근접 대조 글)
     answer: str = ""
@@ -190,9 +190,43 @@ class Cand:
     rl_user: str | None = None
     rl_expected: Any = None
     rl_reason: str | None = None  # 강화학습만 빠지는 사유
+    # ── 구현 회차 3(QA 과제) — 문서 과제는 기본값 그대로 ──
+    #: 이 후보가 세는 장부 채널. None = 과제 표의 기본(지시학습 + 강화학습이 있으면 강화학습)
+    chans: tuple[str, ...] | None = None
+    #: 원천 QA 기록 id(qa_ref·exposure_key·기록 단위 보존 대조)
+    qa_id: str | None = None
+    #: QA 기록의 group_id(문서 과제는 doc:<문서>)
+    group_id: str | None = None
+    #: 문서째 보존 대조에 더 볼 문서(QA 기록의 doc_ref 문서 — 지문이 다른 문서일 때)
+    also_docs: tuple[str, ...] = ()
+    #: 같은 기록에서 꼴이 다른 둘째 지시학습(T2′ 「:mcq」)
+    rid_suffix: str = ""
+    share_tags: tuple[str, ...] = ()
+    evidence_span: list[int] | None = None
+    #: meta.qa.options — [{text, src_pos}] 보인 순서(원천 자리 보존 — 계약 §5.1)
+    qa_options: list[dict[str, Any]] | None = None
+    #: 과제 표의 검증기·인수 대신
+    rl_args: Mapping[str, Any] | None = None
+    rl_ref: str | None = None
+    #: 강화학습 프롬프트의 지문 mode(None = 지시학습과 같음)
+    rl_context_mode: str | None = None
+    #: 강화학습 「정답이 프롬프트에 있나」를 볼 글(None = 프롬프트 전체 — 지문 과제는 질문만: 지문 안 정답은 정상)
+    rl_check: str | None = None
+    #: 강화학습 프롬프트에 있으면 안 되는 글(T1 참조조문·근거 발췌 — TS-13)
+    rl_forbid: tuple[str, ...] = ()
+    #: 선호 쌍 재료 {prompt, chosen, rejected, kind, chosen_from, rejected_from}
+    pair: dict[str, Any] | None = None
+    #: 반대 쌍(answer_preferred) 재료 후보(답 있는 스팬)
+    pool: bool = False
+    #: 과제 표의 꼴 대신(T2′ 4지 = mcq)
+    form: str | None = None
+    #: B5 사유(QA) — record:<표시 사유> · passage:<지문 문서를 뺀 사유> · span_cut(정답 구간이 지워짐). None = 표시 없음
+    marked: str | None = None
 
     @property
     def rid(self) -> str:
+        if self.qa_id is not None:
+            return f"{self.task}:{self.qa_id}{self.rid_suffix}"
         return f"{self.task}:{self.doc_id}:{self.unit_key}"
 
 
@@ -366,5 +400,9 @@ def law_cands(doc: Mapping[str, Any], tasks: set[str], seed: int) -> Iterator[Ca
 
 
 def answer_text(expected: Any) -> str:
-    """강화학습 정답의 글(정답이 프롬프트에 있나 볼 때) — 목록이면 쉼표로 이음."""
-    return expected if isinstance(expected, str) else ", ".join(expected)
+    """강화학습 정답의 글(정답이 프롬프트에 있나 볼 때) — 목록이면 쉼표로 이음, 복합(T1)이면 참조조문 목록."""
+    if isinstance(expected, str):
+        return expected
+    if isinstance(expected, Mapping):
+        return ", ".join(expected.get("articles") or [])
+    return ", ".join(expected)

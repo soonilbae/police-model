@@ -40,3 +40,4 @@
 - [Codex H19 재확인 2026-11-03](project_h19_codex_recheck.md) — 시험 전부 통과·승인 불변·표본 수지 일치, 쪽번호 거짓 양성·결정성=캐시·175 재현 조건
 - [P2 완료 보고 2026-11-10](project_p2_completion_report.md) — 기준별 판정·수지 닫힘·보존 시험은 registry doc 단위로(속성만 쓰면 거짓 위반)
 - [trainset 회차 2 build 검증 2026-11-16](project_trainset_r2_build_check.md) — T9 근접 83% 다른 법령 템플릿 거짓 양성·T10 단위 경계 221·T8 법령명 끊김 4%·수지 일치
+- [trainset 회차 3 QA 검증 2026-11-16](project_trainset_r3_qa_check.md) — 수지·독립 대조 일치, 115 근거 60% 재서술·지문 중복 MRC 17% 손실·경찰 몫 781→388·T9 다른 법령 82%

@@ -14,6 +14,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import articles
+from . import doctasks as D
 from . import nearhash as NH
 
 #: 보존 조의 오답 보기를 다시 고르는 씨앗 — derive 평가 후보 실행의 씨앗과 같은 계약 상수(seed 파라미터와 무관 — GE170)
@@ -52,6 +54,8 @@ class HeldView:
     items: set[tuple[str, str]] = field(default_factory=set)
     records: set[str] = field(default_factory=set)
     records_doc_policy: set[str] = field(default_factory=set)
+    #: exclude_doc 기록 단위의 지문 문서(구현 회차 3 — QA 기록을 읽어 `with_record_docs` 가 채움). 문서째와 같게 다룸(보수 쪽 — 계약 §7 B1 ③)
+    record_docs: set[str] = field(default_factory=set)
 
     @classmethod
     def of_units(cls, units: Iterable[Mapping[str, Any]]) -> HeldView:
@@ -86,9 +90,28 @@ class HeldView:
         return v
 
     def unit_held(self, doc_id: str, unit_key: str | None) -> bool:
-        """문서 과제의 단위(문서, 항목 열쇠)가 보존인가 — 문서째이거나 그 항목."""
-        return doc_id in self.whole_docs or (
-            unit_key is not None and (doc_id, unit_key) in self.items
+        """문서 과제의 단위(문서, 항목 열쇠)가 보존인가 — 문서째(exclude_doc 기록 단위의 지문 문서 포함)이거나 그 항목."""
+        return (
+            doc_id in self.whole_docs
+            or doc_id in self.record_docs
+            or (unit_key is not None and (doc_id, unit_key) in self.items)
+        )
+
+    def qa_held(self, qa_id: str | None, docs: Iterable[str]) -> bool:
+        """QA 기록이 보존인가 — 기록 단위(QA 기록 id 대조 — GE151) 또는 그 기록이 기대는 문서(지문·doc_ref)가 문서째 보존."""
+        if qa_id is not None and qa_id in self.records:
+            return True
+        return any(d in self.whole_docs or d in self.record_docs for d in docs)
+
+    def with_record_docs(self, doc_of: Mapping[str, str | None]) -> HeldView:
+        """exclude_doc 기록 단위(115 1·형사 3 ㉠)의 지문 문서를 문서째로 더한 사본 — doc_of = QA 기록 id → doc_ref 문서 id."""
+        extra = {str(doc_of[r]) for r in self.records_doc_policy if doc_of.get(r)}
+        return HeldView(
+            self.whole_docs,
+            self.items,
+            self.records,
+            self.records_doc_policy,
+            self.record_docs | extra,
         )
 
     def held_items_of(self, doc_id: str) -> set[str]:
@@ -113,20 +136,48 @@ class Boundary:
     near_memo: dict[tuple[str, tuple[str, ...]], NH.NearResult] = field(
         default_factory=dict, repr=False
     )
+    #: 색인 항목 번호 → 그 항목을 지은 보존 조문의 법령 문서 id(공개 재료 — 보존 목록의 조 단위·법령 글 — 에서 derive 평가 후보의 문항을 다시 지어
+    #: 완전 일치 열쇠로 되짚음; 봉인 묶음은 열지 않음). measure trainset.boundary.near_owner 만 씀
+    near_owner: dict[int, str] = field(default_factory=dict, repr=False)
 
-    def by_unit(self, doc_id: str, unit_key: str | None, held_wrong: set[str]) -> str | None:
-        """단위 열쇠로 가르는 경계(B1 → B1′ → B2 → B3 id → B7 id) — 빠지면 이름, 아니면 None."""
-        if self.held.unit_held(doc_id, unit_key):
+    def by_unit(
+        self,
+        doc_id: str,
+        unit_key: str | None,
+        held_wrong: set[str],
+        qa_id: str | None = None,
+        also_docs: Sequence[str] = (),
+    ) -> str | None:
+        """단위 열쇠로 가르는 경계(B1 → B1′ → B2 → B3 id → B7 id) — 빠지면 이름, 아니면 None.
+        QA 과제(구현 회차 3)는 qa_id(기록 단위)와 also_docs(지문·doc_ref 문서 — 문서째 대조)도 같은 순서로 봄."""
+        docs = (doc_id, *also_docs)
+
+        def hit(v: HeldView) -> bool:
+            return v.unit_held(doc_id, unit_key) or v.qa_held(qa_id, docs)
+
+        if hit(self.held):
             return "held_out"
         if unit_key is not None and unit_key in held_wrong:
             return "distractor_of_held_out"
-        if self.held_final.unit_held(doc_id, unit_key):
+        if hit(self.held_final):
             return "held_out_v01"
-        if self.block_ids.unit_held(doc_id, unit_key):
+        if hit(self.block_ids):
             return "blocklist"
-        if self.gen_ids is not None and self.gen_ids.unit_held(doc_id, unit_key):
+        if self.gen_ids is not None and hit(self.gen_ids):
             return "blocklist_gen"
         return None
+
+    def near_owner_class(self, question: str, options: Sequence[str], owner_doc: str) -> str:
+        """근접 적중(B4)을 걸린 봉인 항목의 주인으로 나눔(measure 만 — 판정 규칙은 그대로, 사람 결정 D2-0501 ③).
+        same_law = 걸린 항목 가운데 이 과제와 같은 법령 문서의 보존 조문 문항이 있음 · other_law = 걸린 항목이 다른 법령의 보존 조문 문항뿐 ·
+        not_law_item = 걸린 항목의 주인을 조문 문항으로 되짚지 못함(조문 문항이 아닌 봉인 묶음 — 기출·다른 원천)."""
+        es = NH.near_entries(question, options, self.near)
+        owners = {self.near_owner[e] for e in es if e in self.near_owner}
+        if owner_doc in owners:
+            return "same_law"
+        if owners:
+            return "other_law"
+        return "not_law_item"
 
     def by_text(
         self, question: str, answer: str, title: str | None, options: Sequence[str]
@@ -150,6 +201,38 @@ class Boundary:
         if self.gen_keys is not None and any(k in self.gen_keys for k in keys):
             return "blocklist_gen", None
         return None, None
+
+
+def near_owners(
+    idx: NH.NearIndex,
+    law_docs: Iterable[tuple[str, str, str]],
+    views: Sequence[HeldView],
+) -> dict[int, str]:
+    """색인 항목 → 보존 조문의 법령 문서 id. law_docs = (문서 id, 법령 이름, 본문). 보존 조(views 의 항목 단위)마다 derive 평가 후보와 같은 규칙
+    (틀 `ARTICLE_TMPL`·오답 셋 씨앗 B1P_SEED)으로 문항을 다시 지어, 보기 포함 꼴·질문만 꼴의 완전 일치 열쇠가 같은 항목을 그 문서의 것으로 봄."""
+    by_key = idx.entries_of_key()
+    if not by_key:
+        return {}
+    out: dict[int, str] = {}
+    held_of: dict[str, set[str]] = {}
+    for v in views:
+        for d, k in v.items:
+            held_of.setdefault(d, set()).add(k)
+    for did, law, text in law_docs:
+        held = held_of.get(did)
+        if not held:
+            continue
+        arts = articles.judge(text)
+        elig = [a.key for a in arts if a.reason is None]
+        for a in arts:
+            if a.key not in held or a.reason is not None:
+                continue
+            q = D.ARTICLE_TMPL.format(law=law, title=a.title)
+            opts = [a.key, *D.distractors(did, a.key, elig, B1P_SEED)]
+            for o in (opts, []):
+                for e in by_key.get(NH.compare_key(q, o, exam=bool(o)), ()):
+                    out[e] = did
+    return out
 
 
 def contains_problems(
