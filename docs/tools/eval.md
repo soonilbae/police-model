@@ -8,6 +8,8 @@
 
 > **D2-0420(사람 결정 2026-11-10)**: 중단 규칙(판정 시험 `gate_once`·판정식·작동특성·오경보율)이 이 과제에서 빠졌습니다. eval 의 일(문항 단위 결과·묶음 id·구간·봉인 확인)은 그대로이고, §14 의 「판정·악화·1차 사전 등록·판정 몫 gate_once」 서술은 **결과 보고(효과 크기·신뢰구간)와 분석 계획 고정(시점: 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전))** 으로 읽습니다. `gate_once` tier 는 **D2-0428 로 `final_aux`(최종 보조 봉인 묶음 — 학습을 모두 마친 뒤 최종 평가 때 `final_heldout` 과 함께 한 번만)로 이름과 뜻이 바뀜**(`access.verify`·§1 ⑥ 봉인 확인은 두 봉인 tier 에 같은 규칙 — 정본 spine.md §5.7, 묶음·보고 규칙 pbench.md §18.13). 채점형 2과제는 봉인 유지(D2-0427). **같은 날 easy 의 렌더도 바뀜(D2-0428 ② — §3 ②·§15)**: 보기 목록 없는 `render-2`.
 
+> **D2-0500 · D2-0489(2026-11-16, 계약 문안만 — 구현은 다음 회차)**: **문항 꼴 표지**(「사례 적용」 하위 점수와 기출 「유형」)가 §18 에 정해졌습니다 — 새 명령 `forms`·`formcheck`(반입 기록에서 id·표지만 내는 결정적 규칙 `cf-1`·`tm-1`, 사람 확인 시트는 열린 묶음에서만)와 `evaluate` 의 선택 입력 `forms`(없으면 바이트·키 그대로). 봉인 도구·묶음은 고치지 않음.
+
 > **D2-0432 ⑤(2026-11-11, 계약 문안만 — 구현은 다음 회차)**: **few-shot(5샷) 조건과 기준점 측정 묶음**이 §16 에 정해졌습니다(예시 묶음 입력 `shots`·고르기 규칙 `fs-1`·겹침 금지 검사·학습 전후 짝). 닫힌 책 실행의 바이트·키는 안 바뀌고 `contract_version`·`harness_version` 도 그대로입니다.
 
 
@@ -460,6 +462,145 @@ D2-0432: 학습 전 기준점과 학습 후를 **같은 방식**으로 잰다. �
 - **기존 시험 한 곳 고침**: `tests/test_eval_v2.py::test_ev10_negative_…` 의 사본 편집 기준 문자열이 `cli.py` 의 `S.score(` 호출 모양이라 호출에 인자 둘이 늘어난 모양으로 바꿈(시험 의도 불변 — test-engineer 확인 요청).
 - **시험**(`tools/eval/tests/test_eval_fewshot.py` 36건 + `fewshot_support.py`): 같은 입력 → 같은 prompt·시드가 갈리면 예시 집합·순서·글자 열이 갈림 · 정답 글자 열 A·B·C·D·A(시드 0)·보기 순환이 key 를 보존 · 블록 = `render`/`render_easy` 그대로 · 묶음 대표 = 가장 작은 id · 질문 일치 제외(NFD·전각 공백 변형 포함)·다른 과제의 같은 질문은 안 뺌 · 모자라면 거부 · 풀이 커져도 이미 뽑힌 묶음의 상대 순위 불변 · BOS 맨 앞 한 번 · 길이 판정·메모리 추정이 예시 덩어리를 포함 · precheck 4 + 한 번에 전수 보고 · 오류 셋의 종료 코드 2·status·`--precheck-only` · 전 경로(가짜 엔진: main·easy·limit·권리 내려감·재현) · postcheck 음성 대조(프롬프트에서 예시 덩어리 삭제·예시 순서 뒤집음·condition 칸 삭제·예시 문항이 시험으로 채점됨·measure 변조·줄 condition 변조·시드 불일치·닫힌 책에 condition) — 복사본을 망가뜨려 잡히는지 보고 원본은 통과. 제품 소스를 일부러 깨는 음성 대조 열 건(질문 제외 끔·봉인 허용·겹침 검사 끔·정답 자리 순환 끔·대표 id 반대·모자람 거부 끔·예시 id 검사 끔·easy 에 덩어리 안 붙임·닫힌 책에 세 칸 남김·닫힌 책 bundle 에 condition)은 모두 시험이 잡았고 되돌린 뒤 통과(실행 증거는 이 회차 보고).
 - **구현하지 않은 것**: 실제 GPU(`hf` 엔진)로 few-shot 을 돌려 보는 일 — 가짜 엔진 전 경로와 길이·메모리 함수 대체 시험까지만. GPU 로 한 번 재는 일은 레시피 배선 뒤 pilot 에서.
+
+## 18. 문항 꼴 표지 — 「사례 적용」 하위 점수와 기출 「유형」(사람 결정 D2-0500 · D2-0489, 2026-11-16, 계약 문안만 — 구현은 다음 회차)
+
+> 근거: 장부 D2-0500(사례 적용은 새 문항을 만들지 않고 사람 저작 사례형 문항에 표지를 붙여 하위 점수로 — 조사 `docs/research/2026-11-16_v1-casesynth-eval-quality.md` §4 [1] (나)) · D2-0489(기출 하위 점수에 문항 유형(기억/적용) 표지 — `docs/research/2026-11-15_v1-data-plan-comparison.md` §3 후보 H). 봉인 도구 pbench·봉인 묶음(holdout v0.1)은 고치지 않음(D2-0475·D2-0490). 2026 시행 기출 본문은 어디에도 옮기지 않음(수·id 만 — pbench.md §18.13). 사람이 정할 값은 open.md **Q2-173**(이 절에 숫자를 두지 않음).
+
+### 18.1 한 줄 요약
+
+eval 에 명령 둘을 더한다 — **`forms`**(반입 산출의 원천 기록을 읽어 문항마다 꼴 표지를 다는 결정적 규칙 — 글 없이 id·표지만 내고, 사람 확인용 시트는 **열린 묶음 문항으로만** 뽑음)와 **`formcheck`**(사람이 채운 시트로 표지 정밀도를 셈). `evaluate` 는 승인된 표지 산출을 **선택 입력**으로 받아 문항 결과에 표지를 싣고 하위 점수를 낸다(입력이 없으면 바이트·키 그대로). 비교 표의 열은 보고 단계(verdict 재정의 회차)가 그 결과를 묶는다. 표지는 두 축 — **사례 꼴**(기출·KBL·KCL, 규칙 `cf-1` + 과제표 `tm-1`)과 **기출 유형**(원천이 적어 둔 칸 — D2-0489 의 「기억/적용」 표지를 같은 산출에 합침).
+
+### 18.2 자리 고르기 — 왜 eval 의 별도 표지 산출인가
+
+| 후보 | 판단 |
+|---|---|
+| pbench 가 묶음 문항에 표지 칸을 실음 | **불가** — 봉인 도구·봉인 묶음을 고치지 않음(D2-0475·D2-0490) |
+| `evaluate` 가 실행 중 묶음 본문에 정규식을 돌림 | **혼자서는 모자람** — 묶음 문항(types `eval_suite`)에는 원천 칸(기출 `type2`, KBL 하위 과제 이름)이 없어 유형 축과 KBL 과제표를 못 씀. 또 사람 확인 표본을 이 자리에서 뽑으면 봉인 묶음 글이 시트로 샘 |
+| 봉인 묶음을 읽는 별도 표지 단계 | **불가** — 봉인 tier 를 여는 단계는 tier 마다 하나(최종 보고 단계 — spine.md §5.7)라 두 번째 열기가 됨 |
+| **eval `forms` — 반입 산출(ingest `qa_jsonl`)에서 id·표지만 내는 산출 + `evaluate` 가 id 로 이음** | **채택** — 반입 산출은 봉인 대상이 아니고(pbench `final` 과 같은 입력), 묶음 문항 id = 원천 기록 id(㉠ `suite-tune-v0` 문항 id `qa:polqa_v1:…` 확인)라 이음이 결정적. 표지 산출에는 글이 없음. 사람 확인 시트는 열린 tier(easy·main) 묶음 문항만 받음 |
+
+- 표지 재료가 묶음 본문이 아니라 원천 기록 글이라는 점을 결과에 적음(pbench 가 보기 순서를 돌려도 꼴 표지는 바뀌지 않음 — 보기 글의 집합이 같음).
+- **원천 칸 먼저**(규칙 판정자 원칙): 「사례 꼴」을 적어 둔 원천 칸은 없음을 쟀다 — 기출 `metadata.src.type2` 는 출제 근거의 종류(판례·조문·학설·적용)이고 꼴이 아님(㉠ 2022~2025: `cf-1` 사례 꼴 231 가운데 판례 164·적용 54·조문 11·학설 2, 원천 「적용」 85 가운데 사례 꼴 54). 그래서 꼴 축은 규칙, 유형 축은 원천 칸으로 두 축을 따로 둔다.
+
+### 18.3 규칙 — `cf-1`(사례 꼴)·`tm-1`(과제표)·원천 유형
+
+**재료**: 원천 기록의 `prompt.question` 과 `prompt.options[].text` 를 줄바꿈(`\n`)으로 이은 글(반입이 이미 NFC). 정답·해설·근거 칸은 보지 않음.
+
+**`cf-1`** — 아래 신호 가운데 하나라도 맞으면 `case`, 아니면 `other`. 맞은 신호 이름을 `signals` 에 적음(규칙 판의 바이트 정본 = 도구 안 규칙 파일, 그 sha256 을 산출 머리에):
+
+| 신호 | 정규식(Python `re`) | 뜻 |
+|---|---|---|
+| `person_hanja` | `[甲乙丙丁戊己]` | 사례 인물 기호(줄기 또는 보기 — 기출은 보기에만 있는 경우가 많음 ㉠ 2022~2025 기호 적중의 대부분이 보기) |
+| `person_latin` | `(?:경찰관\|사법경찰관\|사법경찰리\|피의자\|피고인\|공동피고인\|피해자\|고소인\|증인\|순경\|경장\|경사\|경위\|검사)\s?[A-ZＡ-Ｚ](?![A-Za-zＡ-Ｚａ-ｚ])` | 역할 + 로마자 익명 표지 |
+| `case_phrase` | `(?:다음\|아래\|위\|<\|【\|\[\|〔)\s*\[?\s*(?:문제\s*)?(?:사례\|사안\|설문)` | 「다음 사례」·「[사안의 전제]」 꼴 |
+
+- **재서 버린 신호**(규칙 개발 실측 ㉠, 2026-11-16): 한글 「갑·을·병·정 + 조사」 — 기호 없는 적중이 대부분 법률 관용구 「그 정(情)을 알면서」라 버림 · 맨 「사례·사안」 낱말 — KBL 사건 관련성 과제 전 문항에 일반 낱말로 들어 있어 꼴을 못 가름. 조사 문서의 셈(235, 기록 전체 JSON 에 정규식)과 `cf-1` 셈(231, 질문·보기만)은 재료가 달라 다름.
+- **`cf-1` 적중 ㉠**(규칙 개발 실측 — 확인 전 값): 기출 2022~2025 231/1,810(그중 열린 개발 몫 88/805) · KBL 변호사시험 1,156/2,585 · KCL 다지선다 138/283. 2026 시행분은 세지 않았음.
+
+**`tm-1`** — 원천·하위 과제(반입이 원천 파일 경로에서 적은 `metadata.subset`)마다 표지 방법:
+
+| 원천 | 하위 과제 | 방법 |
+|---|---|---|
+| 기출(2022~2025 반입·2026 반입) | 전부 | `cf-1` |
+| KBL | `bar_exam/*` | `cf-1` |
+| KBL | `reasoning/*`(추론 4과제)·`knowledge/kbl_offense_component_qa*`(구성요건) | 과제 전체 `case`(basis `task` — D2-0500 이 지목한 과제) |
+| KBL | 그 밖 `knowledge/*` | 과제 전체 `other` |
+| KCL | `kcl_mcqa*` | `cf-1` |
+| KCL | `kcl_essay*` | `unmarked`(채점하지 않는 과제 — D2-0384 B6) |
+| 그 밖 원천 | — | 입력으로 받지 않음(`forms_source_unmapped`) |
+
+**원천 유형**(기출만): `src_type` = 원천 칸 `metadata.src.type2` 값 그대로(닫힌 목록 `PRECEDENT`·`STATUTE`·`DOCTRINE`·`APPLY` — 보고 이름 판례·조문·학설·적용, D2-0489 의 「기억/적용」 묶음 = 판례·조문·학설 / 적용). 칸이 비거나 목록 밖이면 `null` 이고 셈(조용히 묶지 않음). ㉠ 2022~2025 1,810 모두 채움, 2026 반입 420 모두 채움(값 분포는 세어 옮기지 않음). 「조문 인용 여부」(후보 H 의 둘째 표지)는 이 판에 넣지 않음 — 넣으면 새 규칙 판.
+
+규칙을 바꾸면 이름을 올림(`cf-2`·`tm-2`) — 한 이름의 뜻은 바꾸지 않음(렌더 번호와 같은 규칙). 규칙 개발·고침은 열린 몫(기출 개발 몫·KBL·KCL)으로만 하고, 최종 보조 후보 1,000 과 2026 시행분의 글은 사람이 보지 않음.
+
+### 18.4 새 명령·새 타입(초안 — types.toml·tool.toml 은 구현 회차에 시험과 한 커밋)
+
+| 명령 | 소비(역할: 타입) | 산출(역할: 타입) |
+|---|---|---|
+| `forms` | `qa`: qa_jsonl(many — 기출 두 반입·KBL·KCL, 글은 읽기만) · `pool`: eval_suite(many, 선택 — **tier easy·main 만**, 시트 후보의 범위) | `forms`: **item_forms**(글 없음) · `sheet`: **form_sheet**(`pool` 이 있을 때만 — 시트 행의 글은 `pool` 묶음 문항에서) |
+| `formcheck` | `forms`: item_forms · `sheet`: form_sheet | `check`: **form_check** |
+
+- **item_forms** — files `forms.json`, `forms/shard_{idx:06d}.jsonl.zst` · record `{item_id, source, subset, case_form(case|other|unmarked), basis(rule|task|none), signals[], src_type|null}` · `forms.json = {rule: "cf-1", rule_sha256, task_map: "tm-1", inputs[{role, content_id, source}], counts{<source>: {case, other, unmarked, src_type{<값>|null: {case, other}}}}}` · checks `layout.forms_shards`·`jsonl.parse_utf8`·`entry.required_fields`(닫힌 목록 안)·`entry.order_by_id`·`forms.header`(counts 합 = 줄 수, 입력 qa 의 기록 수와 같음 — 표지는 **빽빽함**: 입력 기록마다 한 줄) · requires `forms.rule_known`(소비자 evaluate 가 아는 규칙 판)·`forms.covers_suite`(소비자: 묶음 문항 가운데 `source` 가 inputs 원천인 것은 모두 줄이 있음). 권리: 글이 없어 원천 권리를 내리지 않음(parents 는 기록, carries 아님).
+- **form_sheet** — files `sheet.json`, `rows/shard_…`, `key/shard_…`, `form/judgments.tsv`(audit_sheet 와 같은 가름: 사람에게 보이는 칸과 정답 열쇠를 나눔) · rows = `{row_id, stratum, question, options[]}`(정답·표지 없음) · key = `{row_id, item_id, source, subset, case_form, signals, src_type}` · 양식 줄 = `row_id`·`case_judgment`(빈 칸 — `사례`·`아님`·`모름`)·`type_agree`(기출 행만 — `맞음`·`아님`·`모름`)·`reviewer`·`note` · `sheet.json = {seed, strata{<층>: {pool, drawn}}, forms_content_id, pool_content_ids[]}` · checks `sheet.fields`(rows·key·양식의 row_id 집합 같음, strata 합 = 행 수). 권리: 글을 실으므로 `pool` 의 권리를 내림(carries).
+- **form_check** — files `check.json` · `{forms_content_id, sheet_content_id, judgments_sha256, reviewers[], precision{<source>: {n, yes, no, unsure, est, wilson[lo, hi]}, _pooled: {…}}, miss{<source>: {n, found, unsure, est, wilson[lo, hi]}}, task_map{<subset>: {n, yes, no, unsure}}, type_agree{<src_type>: {n, agree, disagree, unsure}}, criteria{…config 값 사본}|null, meets: true|false|null}` · checks `check.fields`(분모 = 행 수 − 모름, 다시 셈과 같음).
+
+**표본 뽑기**(`forms` 의 시트 몫 — 결정적): 후보 = `pool` 묶음 문항 ∩ 표지 줄(그러므로 봉인 묶음·2026 시행분은 후보가 될 수 없음). 층 = (원천, 표지) — `cf-1` 원천은 `case`·`other` 두 층, `tm-1` 의 과제 전체 표지는 하위 과제마다 한 층. 층 안 순서 = sha256(`<seed>|<item_id>`) 오름차순 앞 k 개(verdict `lr-1` 의 층 안 고르기와 같은 식). 층 크기는 config(Q2-173 — 키 이름 제안 `eval.item_forms.sheet_per_stratum{case, other}`·`sheet_per_task`), 층이 모자라면 있는 만큼 뽑고 `strata.drawn < 요청` 을 measure 로(조용히 채우지 않음). seed 는 도구 기본값 0(바꾸면 새 시트).
+
+**사람 판정 기준**(시트 머리에 그대로 싣는 문구): 「줄기나 보기 가운데 하나 이상이 **특정 인물(기호·익명 표지 포함)이 나오는 구체적 사실관계**를 서술하고, 그 사실에 대한 법적 판단(범죄 성립·적법성·처분·결론)을 묻거나 고르게 하면 `사례`. 인물 없는 일반 명제(「~한 경우 ~이다」)·조문 글·학설 비교는 `아님`. 답을 외워서 푸는지 따져서 푸는지는 보지 않음(꼴만 봄). 망설여지면 `모름`.」 기출 행의 `type_agree` 는 원천 유형(시트에 함께 보임 — 열쇠 아님)이 문항과 맞는지만.
+
+**들이기**(`formcheck`): 사람이 채운 양식의 자리·sha256 은 config(키 이름 제안 `eval.item_forms.judgments_path`·`judgments_sha256` — qagen `audit_dir`·`audit_pins` 선례, 작업 폴더 기준 상대 경로)로 받고 산출에 sha256 을 적음. 정밀도 = `사례` ÷ (`case` 행 − `모름`), 놓침 = `사례` ÷ (`other` 행 − `모름`), 구간 = Wilson(verdict `wl-1` 사본 — §14.7 ③ 의 Wilson 과 같은 사본). `meets` 는 config 기준(Q2-173)이 정해졌을 때만 참·거짓, 정해지지 않았으면 `null`(「기준 미정」).
+
+### 18.5 정밀도 확인 — 순서와 사람 시간
+
+1. **1판**(지금 가능): 기출 열린 개발 몫(`suite-tune-v0`·`suite-tune-pool-v0` — tier main, 최종 보조 후보 1,000 은 이 묶음에 없음)을 `pool` 로 → 층 `case`·`other` 에서 뽑고, 기출 행은 유형 맞음도 함께.
+2. **2판**(KBL·KCL 열린 평가 묶음이 생긴 뒤 — 지금 없음 ㉠ `output/pbench` 에 KBL·KCL 묶음 0): KBL 변호사시험·KCL 다지선다 `case`·`other` 층 + `tm-1` 과제 전체 표지 하위 과제마다 몇 문항(과제표가 맞는지 눈으로 확인).
+3. 두 판의 `form_check` 를 사람이 읽고 표지 산출을 승인(`pmodel decide` — 승인 전에는 `evaluate` 가 `@approved` 를 못 받으므로 하위 점수가 생기지 않음). KBL·KCL 묶음이 늦으면 1판만으로 승인하고 KBL·KCL 하위 점수 칸에 「표지 확인 전」을 적는 길도 됨(Q2-173 ③).
+4. **기준을 못 넘으면**: 틀린 행을 보고 규칙을 `cf-2` 로 올림(시트 행 = 개발 자료가 됨) → 새 seed 로 새 시트(앞 시트 행 제외)를 뽑아 다시 확인. 문항 하나하나를 손으로 고쳐 다는 일은 하지 않음(결정적 규칙만 — 같은 입력이면 누가 돌려도 같은 표지).
+- **사람 시간**: 1건 약 30초(조사 문서 §6 의 우리 추정) × 시트 행 수 — 추천 크기(Q2-173)면 두 판 합 약 3~3.5시간으로 D2-0500 의 약 0.5인일 안.
+
+### 18.6 `evaluate` 에 더하는 것(다음 구현 회차 — 입력이 없으면 바이트·키 그대로)
+
+- **선택 입력** `forms`: item_forms(승인판). 없으면 지금과 같은 바이트(§16 few-shot 과 같은 방식 — `contract_version`·`harness_version` 그대로, 시험으로 증명).
+- **precheck**: `forms.rule_known`(`cf-1`·`tm-1` 만 앎 — 아니면 `forms_rule_unknown`) · `forms.covers_suite`(묶음 문항 가운데 `source` 가 표지 inputs 원천인 문항은 모두 표지 줄이 있음 — 아니면 `forms_incomplete`; 표지 inputs 에 없는 원천의 문항은 표지 없음으로 둠 — 하위 점수에 들지 않음).
+- **결과 줄**: `metadata.item_form = {case_form, src_type}`(표지가 있는 문항만 — 칸 이름 `metadata` 는 이미 record 에 있어 types record 문자열은 그대로).
+- **bundle.json**: `forms{content_id, rule, task_map}` 와 `subscores{by_source{<source>: {case: 칸, other: 칸}}, by_task{<task>: {case: 칸, other: 칸}}, src_type{<source>: {<src_type>: {case: 칸, other: 칸}}}}`. 칸 = `{n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}` — 보기 고르기 채점 과제만(정답 BPB 과제면 `{n, bpb}`). measures `eval.subscores` 같은 꼴, `eval.forms.unmarked_items`(표지 없는 문항 수).
+- **구간을 엄격 정오로 매는 이유**: 하위 점수는 작은 표본이라 Wilson·베타(§14.4 — 부트스트랩·정규 근사 안 씀)이고 Wilson 은 0/1 정오가 필요함. 순환 평균은 점 추정만 같은 칸에 둠. 문항 정오의 정의를 과목별 하위 점수와 맞추는 일은 verdict 재정의 회차 안건(verdict.md §12).
+- types.toml `eval_results` 의 bundle 주석에 `forms`·`subscores` 를 선택 키로 적음(구현 회차, `results.bundle` 의 필수 키 목록에는 넣지 않음).
+
+### 18.7 보고 형식
+
+**하위 점수 표**(모델 하나 — eval bundle 에서 그대로): 원천마다 한 묶음, 원천을 가로지른 합산 점수는 내지 않음(보기 수·우연 수준·출제 주체가 다름).
+
+| 원천(묶음) | 꼴 | 문항 수 | 순환 평균 | 엄격 정오 [Wilson 95%] | 우연 수준 |
+|---|---|---|---|---|---|
+| 기출 2026(최종 보존) | 사례 꼴 / 그 밖 | n / n | | | |
+| 기출 2022~2025(최종 보조 — 보조 표에만, pbench.md §18.13 ③) | 사례 꼴 / 그 밖 | | | | |
+| KBL · KCL(열린 묶음) | 사례 꼴(규칙·과제표 표시) / 그 밖 | | | | |
+
+기출에는 덧붙여 **유형 × 꼴** 표(판례·조문·학설·적용 행 × 사례 꼴·그 밖 열 — 문항 수와 순환 평균)와 과목 × 꼴 표. 2026 의 사례 꼴 문항은 수십 개로 예상(2022~2025 비율로 친 추정 — 2026 은 세지 않음)이라 구간이 넓다는 것을 표 밑에 적음.
+
+**모델 비교 표의 열**(보고 단계 — verdict 재정의 회차가 구현): 기존 열(전체·시점 분리·양성 제외 — §14.6) 옆에 원천마다 **「사례 적용」 열 묶음** = `n` · 행 모델마다 엄격 정오 [Wilson] · 짝 비교(B1 − B0 등)의 차이와 구간(`cb-1` 을 사례 꼴 문항에 한정 — 층 = 과제, 묶음 = `group_id`) · McNemar mid-p(`mn-1`, 민감도). 사례 열의 문항 집합 = 그 표의 같은 열(전체·시점 분리·양성 제외)의 문항 ∩ 사례 꼴 — 열마다 n 을 적음.
+
+**표 밑 고정 문구**: ① 「사례 적용」은 **문항 꼴 표지**(구체적 사실관계를 주고 법적 판단을 묻는 꼴)이고 푸는 과정(외워 풂·따져 풂)을 가르지 않음 ② 표지 규칙 `cf-1`·`tm-1` 과 표지 정밀도(form_check 의 원천별 추정 [Wilson]) ③ 하위 점수는 순위·종합 점수·주 가설 검정에 쓰지 않음(보고) ④ 최종 보조 묶음은 보조 표 안에서만(pbench.md §18.13 ③) ⑤ 긴 여러 문서짜리 수사기록 읽기는 재지 않음(조사 문서 §5.1 — 한계).
+
+### 18.8 오류(recovery 재료)
+
+| 이름 | 꼴 · 끝 코드 | 재료 |
+|---|---|---|
+| `forms_source_unmapped` | input, 2 | 「이 원천은 문항 꼴 규칙표(tm-1)에 없습니다 — 표지 단계의 입력에서 빼거나, 원천을 더하는 규칙 판(tm-2)을 계약 회차에서 정합니다」 |
+| `sheet_pool_sealed` | human, 2 | 「표지 확인 시트는 열린 묶음(easy·main)에서만 뽑습니다 — 봉인 묶음(최종 보존·최종 보조)을 pool 로 주지 않습니다」 |
+| `forms_rule_unknown` | input, 2 | 「표지 산출의 규칙 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 표지 단계를 다시 돌립니다」 |
+| `forms_incomplete` | input, 2 | 「표지 산출이 이 평가 묶음의 문항을 다 덮지 않습니다(빠진 문항 수·예시 id) — 같은 반입 산출로 표지 단계를 다시 돌리고 승인합니다」 |
+| `judgments_unfilled` | human, 2 | 「확인 양식에 빈 판정 칸이 있습니다(행 수) — 채우거나 `모름` 으로 적은 뒤 다시 들입니다」 |
+| `judgments_mismatch` | input, 2 | 「양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지 확인합니다」 |
+| `judgments_pin_mismatch` | human, 2 | 「양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 값을 새 값(메시지에 적음)으로 바꿉니다」 |
+
+### 18.9 수용 시험(EV-14~EV-21 — test-engineer 몫)
+
+EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 사례 · 「그 정을 알면서」 → 아님 · 「다음 사례」 → 사례 · 「사례금」 → 아님) · EV-15 `tm-1` 하위 과제 대응(KBL 추론 → 과제 전체 사례, `kcl_essay` → unmarked, 모르는 원천 → `forms_source_unmapped`) · EV-16 같은 입력 → 같은 바이트(표지·시트), seed 를 바꾸면 시트만 달라짐 · EV-17 **봉인 tier 묶음을 pool 로 주면 거부**, 시트 행 후보 ⊆ pool 문항(2026 원천 기록은 표지 줄에는 있고 시트에는 없음) · EV-18 표지 산출에 글 칸이 없음(질문·보기 문자열이 어떤 칸에도 없음 — 합성 고유 문자열로 grep) · EV-19 `formcheck` 의 분모·Wilson 을 손계산 값과 대조, 빈 칸 → `judgments_unfilled` · EV-20 `evaluate` 에 `forms` 가 없으면 이 판 전 코드와 바이트 같음, 있으면 `subscores` 의 n 합 = 표지 있는 문항 수 · EV-21 음성 대조 — 표지 줄 하나를 지운 산출로 `forms_incomplete` 가 잡힘.
+
+### 18.10 구현 회차와 영향받는 도구
+
+| 회차 | 담당 | 할 일 |
+|---|---|---|
+| F1 | tool-builder eval · test-engineer | `forms`·`formcheck` 명령, 규칙 파일(`cf-1`·`tm-1`), 새 타입 셋(types.toml — tool.toml 과 한 커밋), Wilson·Jeffreys 사본(verdict `stats.py` 와 sha 같게), EV-14~19 |
+| F2 | tool-builder eval · test-engineer | `evaluate` 선택 입력 `forms`·precheck 둘·결과 줄·bundle `subscores`, EV-20·21 |
+| 배선 | contract-designer | config 키(Q2-173 값)·레시피 단계 `eval_item_forms`(입력: 기출 두 반입·KBL·KCL 반입, pool = 기출 개발 몫 묶음)·`eval_item_forms_check`·평가 단계들의 `forms` 입력 — 지금은 문안만(생성 시범 중이라 레시피·config 를 건드리지 않음) |
+| 보고 | verdict 재정의 회차(Q2-149 ①) | 비교 표의 「사례 적용」 열 묶음·표 밑 문구(§18.7) — verdict.md §12 안건에 적음 |
+
+- **영향받는 도구**: eval(명령 둘·선택 입력) · verdict(보고 표 열 — 재정의 회차) · pbench **영향 없음**(고치지 않음; KBL·KCL 열린 평가 묶음이 생기는 것은 기존 개발 묶음 명령과 config 의 일 — 이 절의 2판 전제) · ingest 영향 없음(이미 `metadata.subset`·`metadata.src.type2` 를 실음).
+- **config 잔재**: `stop_rule.g3_caseqa`·`stop_rule.caseqa_gate_min`(v1 CaseQA 를 전제한 키 — D2-0500 으로 v1 CaseQA 를 쓰지 않음)은 verdict 재정의 때 `stop_rule.*` 정리(verdict.md §12)와 함께 지움. 지금은 값을 건드리지 않음.
+
+### 18.11 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- **읽은 곳**: `dsm/contracts/benchmarks.yaml:82-92`(2026 시범 300 문항을 「판례 기억 171 · 조문 기억 120 · 적용 4」로 나눈 기록 — 분류 방법은 문서에 없음 ㉡), `dsm/pipeline/stages/s04_evalset/run.py:204`(원천 칸 `type2` 를 평가 문항에 실어 나름).
+- **가져온 것**: 원천 칸 `type2` 를 유형 표지로 쓰는 생각(v1 은 칸을 실어 날랐음).
+- **버린 것**: 300 문항 분류 결과 자체(방법 미상·2026 봉인 문항에서 나옴 — 옮기지 않음) · 「도메인 축은 CaseQA 가 진다」(v1 합성 사건기록 평가 — D2-0500 으로 쓰지 않음).
+
+### 18.12 사람이 정할 값(open.md Q2-173)
+
+① 시트 크기(원천마다 `case`·`other` 층 크기, KBL 과제 전체 표지 하위 과제마다 행 수) ② 통과 기준(정밀도 하한·놓침 상한) ③ KBL·KCL 열린 묶음이 늦을 때 기출만으로 먼저 승인할지. 값과 추천은 open.md 에만 둠.
 
 ## 대기 안건 — 출처별 점수 보고(사람 결정 D2-0446 ①, 2026-11-12 — 계약 미작성)
 

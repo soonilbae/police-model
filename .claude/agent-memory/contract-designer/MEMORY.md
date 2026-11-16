@@ -76,3 +76,4 @@
 - [feedback_v1_latest_copy_and_multistep_pack_gaps.md](feedback_v1_latest_copy_and_multistep_pack_gaps.md) — v1 최신 사본은 저장소 안 dsm/(10-14)·/DATA/dsm/repo 는 옛 판 · 두 단계 묶음 엔진 공백 넷(forms·판정 자리·c2_step·몫 훅)
 - [feedback_v2_rl_sft_contract_traps.md](feedback_v2_rl_sft_contract_traps.md) — 학습 과제 도구 계약 함정: 역할 이름 겹침·사본 밖 데이터·보존 기록/문서 단위 대조·기권 우연 정답률·smoke 식 재계산
 - [feedback_bulk_plan_hidden_gaps.md](feedback_bulk_plan_hidden_gaps.md) — 대량 계획 공백: scope all 미구현·소관 거름 sftgen 에만·1바퀴 원천 다르게쓰기 몫 0·정답 감사 미실행
+- [feedback_eval_item_marks_without_sealed.md](feedback_eval_item_marks_without_sealed.md) — 봉인 평가 문항 표지: 묶음엔 원천 칸 없음·봉인 열기 단계 하나 → 반입 기록에서 id·표지만, 시트는 열린 묶음만; 기출 type2 칸
