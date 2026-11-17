@@ -81,3 +81,4 @@
 - [project-trainset-d2-0505.md](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근접 완화·115 구간 빼기 뒤에도 재결문 관계법령 노출·중복만 판정은 문서 표시 재읽기·전후 건조 실행 법
 - [project-trainset-d2-0510.md](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미 포함·재결문 관계법령 소절 끝=같은 표지 종류·T9 의심 임계 10(군집 근거)·건조 실행 법
 - [project-qagen-v37-answer-shape-refilter.md](project-qagen-v37-answer-shape-refilter.md) — qagen 판 3.7 사후 검사: C1 말고 after_run·replay 재거름 judge_probes 0·감사 표본 과적합·실데이터 그림자 루트 재생
+- [project-qagen-bm25-speed.md](project-qagen-bm25-speed.md) — qagen 큰 원천 느림=BM25 rank_of 전수 점수(13.5초/질의)·순위 같게 MaxScore·재는 법(QLEN 60)·재개 캐시 폴더 열쇠
