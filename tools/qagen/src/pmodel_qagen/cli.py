@@ -28,6 +28,7 @@ from . import gencore as G
 from . import heldmap as HM
 from . import packdata as PK
 from . import qakit as K
+from . import qgpost as QP
 from . import qgreq as RQ
 from . import rjcand as RJC
 from . import units as U
@@ -329,6 +330,8 @@ def _ledger_lines(c: GC.RunCtx) -> tuple[list[dict[str, Any]], dict[str, int]]:
             line["split"] = su.chunk.split
         if o.extra.get("dedup"):
             line["dedup"] = o.extra["dedup"]
+        if o.extra.get("answer_shape"):
+            line["answer_shape"] = o.extra["answer_shape"]
         slot_lines.append(line)
     chunk_lines: list[dict[str, Any]] = []
     for ch in st.taken:
@@ -387,6 +390,17 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     )
     m["qagen.reasons"]["c2"]["roundtrip_mismatch"] = c2r.get("c2.roundtrip_mismatch", 0)
     m["qagen.reasons"]["c1"]["qg.dedup"] = sum(1 for o in outcomes if o.reasons == ["qg.dedup"])
+    shape = [o for o in outcomes if o.reasons == [QP.CHECK_ID]]
+    m["qagen.reasons"]["c1"][QP.CHECK_ID] = len(shape)
+    by_rule: Counter[str] = Counter(r for o in shape for r in o.extra["answer_shape"]["rules"])
+    m["qagen.answer_shape"] = {
+        "checked": len(shape) + sum(1 for o in outcomes if o.status == "generated"),
+        "dropped": len(shape),
+        "by_rule": {r: by_rule.get(r, 0) for r in QP.RULES},
+        "first_rule": dict(
+            sorted(Counter(o.extra["answer_shape"]["rules"][0] for o in shape).items())
+        ),
+    }
     m["qagen.reasons"]["c1"] = dict(sorted(m["qagen.reasons"]["c1"].items()))
     jc: Counter[str] = Counter(r["unit_id"] for r in calls if r["cell"] == "judge")
     jvals = [float(v) for v in jc.values()]
@@ -599,7 +613,7 @@ GENTOOL = GC.GenTool(
     toolspec_main=toolspec.main,
     extra_inputs=_extra_inputs,
     extra_findings=_extra_findings,
-    after_run=lambda res, by_id: U.dedup_pass(res, by_id),
+    after_run=lambda res, by_id: U.after_run(res, by_id),  # 근접 중복 → 사후 정답 검사(판 3.7)
     extra_header=lambda env: {"verifiers": env.resolved().verifier_descriptors()},
     setup_exclude=("covered",),
     engine_factory=lambda: CK.ENGINE_FACTORY,

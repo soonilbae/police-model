@@ -80,3 +80,4 @@
 - [project-eval-forms-f1f2.md](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.toml 도메인 낱말 시험·산출/입력 역할 이름·row_id 순번만이면 다른 시트 양식이 맞아 듦·소스 지문→baseline 낡음·실데이터 수·하네스 거부 패턴
 - [project-trainset-d2-0505.md](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근접 완화·115 구간 빼기 뒤에도 재결문 관계법령 노출·중복만 판정은 문서 표시 재읽기·전후 건조 실행 법
 - [project-trainset-d2-0510.md](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미 포함·재결문 관계법령 소절 끝=같은 표지 종류·T9 의심 임계 10(군집 근거)·건조 실행 법
+- [project-qagen-v37-answer-shape-refilter.md](project-qagen-v37-answer-shape-refilter.md) — qagen 판 3.7 사후 검사: C1 말고 after_run·replay 재거름 judge_probes 0·감사 표본 과적합·실데이터 그림자 루트 재생

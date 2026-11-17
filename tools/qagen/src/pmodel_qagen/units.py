@@ -24,6 +24,8 @@ from .params import KEY_SIDE, QagenParams
 from .qgchk import (
     _LISTHEAD,
     _PLACEHOLDER,
+    after_run,
+    answer_shape_pass,
     bm25_sentence_end,
     break_candidate,
     build_cpt_record,

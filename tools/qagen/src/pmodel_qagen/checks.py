@@ -18,6 +18,7 @@ from . import gencore as G
 from . import heldmap as HM
 from . import packdata as PK
 from . import qakit as K
+from . import qgpost as QP
 from . import reccheck as RC
 from . import units as U
 from ._vendor import manifest as M
@@ -527,6 +528,22 @@ def post_items(
                         f"{r['id']}: 처음부터 다시 돌린 결정적 검사가 실패 — {[(x['check'], x['detail'][:60]) for x in bad]}",
                     )
                 )
+            shape = QP.answer_shape(
+                form=su.form,
+                question=final,
+                span=su.span,
+                chunk=su.chunk.text,
+                start=su.slot.start,
+                end=su.slot.end,
+                legal=su.legal,
+            )
+            if shape:  # 사후 정답 검사(판 3.7) — 채택 문항은 이것도 통과해야 함
+                f.append(
+                    _f(
+                        "qg.recheck",
+                        f"{r['id']}: 사후 정답 검사({QP.CHECK_ID})에 걸림 — {[x[0] for x in shape]}",
+                    )
+                )
             again, cl = G.clean_generated(text, chunk.text)
             if cl or again != text.strip() or G.is_refusal(text) or G.is_empty_form(text):
                 f.append(
@@ -699,7 +716,8 @@ def _slot_machine_problems(ln: dict[str, Any]) -> list[F.Finding]:
     if st == "gen_failed":
         return f
     last = at[-1]
-    dedup = ln.get("reasons") == ["qg.dedup"]
+    # 근접 중복·사후 정답 검사(판 3.7)는 C2 통과 뒤 run 끝에서 내림
+    dedup = ln.get("reasons") in (["qg.dedup"], [QP.CHECK_ID])
     if st == "generated":
         if (
             last.get("c1_failed")
@@ -715,7 +733,10 @@ def _slot_machine_problems(ln: dict[str, Any]) -> list[F.Finding]:
     elif dedup:
         if ln.get("stage") != "c1" or (ln.get("c2") or {}).get("outcome") != "pass":
             f.append(
-                _f("units.fields", f"{uid}: qg.dedup 탈락은 C2 를 통과한 뒤의 c1 탈락이어야 함")
+                _f(
+                    "units.fields",
+                    f"{uid}: {ln['reasons'][0]} 탈락은 C2 를 통과한 뒤의 c1 탈락이어야 함",
+                )
             )
     elif ln.get("stage") == "c1":
         if len(at) != 2 or not last.get("c1_failed") or ln.get("c2") is not None:

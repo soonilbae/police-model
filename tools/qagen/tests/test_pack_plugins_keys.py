@@ -50,7 +50,7 @@ def test_pack_is_valid_and_declares_the_expected_generator():
         "cpt",
         {"type": "synthetic_jsonl", "role": "items"},
     )
-    assert pk.decl["version"] == "3.6" and pk.decl["engine"]["min"] == "gc-5"
+    assert pk.decl["version"] == "3.7" and pk.decl["engine"]["min"] == "gc-5"
     forms = {f["id"]: f for f in pk.forms()["forms"]}
     assert set(forms) == set(P.FORMS), "꼴 id 는 지금 qagen 꼴 이름 그대로"
     assert forms["truefalse"]["final_tool"] == "StatementOut" and all(

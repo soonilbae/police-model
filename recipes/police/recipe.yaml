@@ -3860,6 +3860,138 @@ stages:
           items: qagen-bulk-investigation-textbook
           units: qagen-bulk-investigation-textbook-units
 
+  qagen_bulk_refilter_law:                             # 재거름(D2-0513 「(가)」 — 판 3.7 사후 정답 검사 qg.answer_shape) — 경찰 소관 법령. 전체 단계 단위 장부를 장부 재생(engine replay)으로 다시 지어 새 검사에 걸린 문항만 뺌. 원격 호출 0(network_stages 에 넣지 않음 — 기준 장부에 없는 호출이면 replay_miss 로 멈춤)
+    tool: qagen
+    command: generate
+    runs:
+      - id: refilter
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/law-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://qagen/qagen-bulk-law-units@v1"   # 재생할 기준 장부 = 전체 단계 산출 판 1(모델 갈래 접미는 spine 이 붙임). 전체 단계를 다시 돌려 새 판이 생기면 여기 판을 올림
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.bulk.refilter.judge_probes   # 0 — 사후 검사가 채택을 줄이면 망침 표본 고르기가 바뀌어 기준 장부에 없는 판정 호출이 생김(원래 산출의 감도 측정값이 정본)
+          engine: synth.generation.bulk.refilter.engine               # replay — 장부 재생(모델·네트워크 호출 0)
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-bulk-refilter-law
+          units: qagen-bulk-refilter-law-units
+
+  qagen_bulk_refilter_admrul:                          # 재거름(D2-0513 「(가)」 — 판 3.7 사후 정답 검사 qg.answer_shape) — 경찰청 행정규칙. 전체 단계 단위 장부를 장부 재생(engine replay)으로 다시 지어 새 검사에 걸린 문항만 뺌. 원격 호출 0(network_stages 에 넣지 않음 — 기준 장부에 없는 호출이면 replay_miss 로 멈춤)
+    tool: qagen
+    command: generate
+    runs:
+      - id: refilter
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/admrul-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://qagen/qagen-bulk-admrul-units@v1"   # 재생할 기준 장부 = 전체 단계 산출 판 1(모델 갈래 접미는 spine 이 붙임). 전체 단계를 다시 돌려 새 판이 생기면 여기 판을 올림
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.bulk.refilter.judge_probes   # 0 — 사후 검사가 채택을 줄이면 망침 표본 고르기가 바뀌어 기준 장부에 없는 판정 호출이 생김(원래 산출의 감도 측정값이 정본)
+          engine: synth.generation.bulk.refilter.engine               # replay — 장부 재생(모델·네트워크 호출 0)
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-bulk-refilter-admrul
+          units: qagen-bulk-refilter-admrul-units
+
+  qagen_bulk_refilter_manual:                          # 재거름(D2-0513 「(가)」 — 판 3.7 사후 정답 검사 qg.answer_shape) — 경찰 매뉴얼. 전체 단계 단위 장부를 장부 재생(engine replay)으로 다시 지어 새 검사에 걸린 문항만 뺌. 원격 호출 0(network_stages 에 넣지 않음 — 기준 장부에 없는 호출이면 replay_miss 로 멈춤)
+    tool: qagen
+    command: generate
+    runs:
+      - id: refilter
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://qagen/qagen-bulk-manual-units@v1"   # 재생할 기준 장부 = 전체 단계 산출 판 1(모델 갈래 접미는 spine 이 붙임). 전체 단계를 다시 돌려 새 판이 생기면 여기 판을 올림
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.bulk.refilter.judge_probes   # 0 — 사후 검사가 채택을 줄이면 망침 표본 고르기가 바뀌어 기준 장부에 없는 판정 호출이 생김(원래 산출의 감도 측정값이 정본)
+          engine: synth.generation.bulk.refilter.engine               # replay — 장부 재생(모델·네트워크 호출 0)
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-bulk-refilter-manual
+          units: qagen-bulk-refilter-manual-units
+
   sftgen_bulk_pilot_law:                # 시범 몫(sftgen synth.generation.bulk.pilot_part.sftgen) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처)
     tool: sftgen
     command: generate

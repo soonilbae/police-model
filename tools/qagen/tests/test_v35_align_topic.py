@@ -132,4 +132,4 @@ def test_judge_checklist_v5_matches_schema_and_prompt_slots():
     assert "pairs" in sch["required"]
     tpl = qgreq.prompt_template(qgreq.PROMPT_JUDGE_ID)
     assert "{aligned_pairs}" in tpl and "{pair_count}" in tpl
-    assert PK.pack().version == "3.6"
+    assert PK.pack().version == "3.7"

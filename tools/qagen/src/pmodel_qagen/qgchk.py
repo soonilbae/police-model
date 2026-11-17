@@ -14,6 +14,7 @@ from typing import Any
 
 from . import gencore as G
 from . import qakit as K
+from . import qgpost as QP
 from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen.packflow import CheckOne
 from .qgtypes import (
@@ -374,6 +375,42 @@ def dedup_pass(
         else:
             kept.append((o.unit_id, su.chunk.id, sq, sqa, su.fact_id))
     return dropped
+
+
+def answer_shape_pass(
+    outcomes: Sequence[G.UnitOutcome], units: Mapping[str, SlotUnit]
+) -> dict[str, dict[str, Any]]:
+    """사후 정답 검사 `qg.answer_shape`(판 3.7 — D2-0513, `qgpost`) — 근접 중복(`dedup_pass`) **뒤에** 채택된 문항만 다시 보고, 걸리면 `check_failed{c1, qg.answer_shape}` 로 내림.
+    재시도하지 않는다(정답은 코드가 고른 원문 구간이라 다시 써도 같은 자리). 생성·판정 요청을 하나도 바꾸지 않으므로 장부 재생으로 지난 산출을 다시 거를 수 있다.
+    중복 판정 뒤에 돌리므로 이 검사가 중복 판정을 바꾸지 않는다(중복으로 내려간 문항이 되살아나지 않음). 반환 = {탈락 자리 id: {rules, detail}}."""
+    dropped: dict[str, dict[str, Any]] = {}
+    for o in sorted(outcomes, key=lambda x: x.unit_id):
+        if o.status != "generated" or not o.text:
+            continue
+        su = units[o.unit_id]
+        found = QP.answer_shape(
+            form=su.form,
+            question=final_text(su, o.text),
+            span=su.span,
+            chunk=su.chunk.text,
+            start=su.slot.start,
+            end=su.slot.end,
+            legal=su.legal,
+        )
+        if not found:
+            continue
+        dropped[o.unit_id] = {"rules": QP.rule_names(found), "detail": found[0][1]}
+        o.status, o.stage, o.reasons = "check_failed", "c1", [QP.CHECK_ID]
+        o.text = None
+        o.piece_ids, o.records = [], []  # 엔진 흐름이 미리 지어 둔 레코드는 버림
+        o.extra["answer_shape"] = dropped[o.unit_id]
+    return dropped
+
+
+def after_run(outcomes: Sequence[G.UnitOutcome], units: Mapping[str, SlotUnit]) -> None:
+    """run 끝 도구 훅(`GenTool.after_run`) — 근접 중복 → 사후 정답 검사 순(판 3.7)."""
+    dedup_pass(outcomes, units)
+    answer_shape_pass(outcomes, units)
 
 
 def probe_order(seed: int, ids: Iterable[str]) -> list[str]:
