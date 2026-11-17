@@ -24,7 +24,9 @@ _QSEC = re.compile(r"(?:^|\n)## 질의요지\n(.*?)(?=\n## |\Z)", re.S)
 _ASEC = re.compile(r"(?:^|\n)## 회답\n(.*?)(?=\n## |\Z)", re.S)
 _BACKGROUND = re.compile(r"<\s*질의\s*배경\s*>|※\s*질의\s*배경|\[\s*질의\s*배경\s*\]")
 _SUBQ = re.compile(r"(?:^|\s)나\s*[.)]\s*\S")
-_WH = re.compile(r"어떤|어떻게|어떠한|무엇|누구|언제|어디|어느|얼마|몇|왜")
+_WH = re.compile(
+    r"어떤|어떻게|어떠한|무엇|누구|언제|어디|어느(?!\s*하나)|얼마|몇|왜"
+)  # 조문 문구 「어느 하나에 해당」은 의문사가 아님
 _ALT = re.compile(r"아니면|야만|비로소|지\s*및\s")
 _ANSWER_HEAD = re.compile(r"^\s*(?:[가-하]\s*[.)]|\d+\s*[.)])\s*질의")
 _SENT = re.compile(r"(?<=[다요])\.(?=\s|$)")
