@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -143,7 +143,7 @@ QA_DROPS = (
 #: 사람 검수 관문으로 빠지는 이름(계약 §5.9 — 과제 전체 보류. 다른 판정을 다 지난 후보에만 붙음)
 REVIEW_DROPS = ("review_pending", "review_failed")
 #: 사람 검수 관문이 걸린 과제
-REVIEW_TASKS = ("interp_polarity",)
+REVIEW_TASKS = ("interp_polarity", "deadline_calc")
 #: 강화학습 채널에서만 빠지는 QA 이름
 QA_RL_DROPS = ("choice_not_span", "multiline_span", "unanswerable_over_share")
 #: 선호 쌍 채널에서만 빠지는 이름
@@ -275,17 +275,35 @@ def view_why(doc: Mapping[str, Any]) -> str:
 DUP_PASSAGE_TASKS = frozenset({"mrc_span", "mrc_boolean", "mrc_choice", "mrc_unanswerable"}) | {
     "mrc_unanswerable_pair"
 }
+#: 019 에서 지문 문서의 중복 표시를 푸는 과제(사람 결정 D2-0520 ④) — 죄명(T5)·참조조문(T8)은 지문(판결문)을 프롬프트에 쓰지 않아(기초사실 칸) 중복 지문 문제가 없고,
+#: 019 「중복」 문서의 대표는 019 밖(판례 코퍼스·115)이라 대표에는 019 의 라벨이 없다 → 대표가 **이 원천 밖**일 때만 풂(대표가 019 안이면 같은 판결의 라벨이 이미 나옴).
+#: 주문 라벨(T4)은 판결문을 프롬프트에 쓰므로 그대로 B5. 평가 보존(B1)·차단목록·근접(B2~B4)·평가 겹침 표시는 그대로 거름
+DUP_PASSAGE_019 = frozenset({"charge_names", "reference_articles"})
 
 
-def dup_only_passage(doc: Mapping[str, Any], mark: Mapping[str, Any] | None) -> bool:
+def dup_passage_allowed(task: str, source: str) -> bool:
+    """이 과제·원천이 중복 표시로만 빠진 지문 문서를 다시 쓸 수 있나(MRC — D2-0505 ⑥, 019 T5·T8 — D2-0520 ④)."""
+    return task in DUP_PASSAGE_TASKS or (source == P019 and task in DUP_PASSAGE_019)
+
+
+def dup_only_passage(
+    doc: Mapping[str, Any],
+    mark: Mapping[str, Any] | None,
+    *,
+    rep_outside: Container[str] | None = None,
+) -> bool:
     """지문 문서가 학습 뷰에서 **중복 표시로만** 빠졌나(D2-0505 ⑥). prep 은 사유를 하나만 사건으로 남기므로(`mark_drop` 의 첫째) 중복 앞의 사유가 가려질 수 있어
     ① 사건에 `duplicate`(대표가 아닌 문서 — 보존 문서의 중복 `reserved_duplicate` 는 아님)가 있고 다른 빠짐 사건이 없으며 ② 문서 표시에서 중복을 지워 보아도 빠짐(평가 겹침·위생 실패·가림 표지)이
-    없을 때만 참. 표시를 못 읽으면(mark None) 거짓 — 보수 쪽."""
+    없을 때만 참. 표시를 못 읽으면(mark None) 거짓 — 보수 쪽. rep_outside(문서 id 모음)를 주면 ③ 중복의 대표 문서가 그 모음 밖일 때만 참(019 — D2-0520 ④)."""
     ev = doc.get("_prep_events") or {}
     if not ev.get("duplicate") or any(ev.get(k) for k in VIEW_WHY if k != "duplicate"):
         return False
     if mark is None:
         return False
+    if rep_outside is not None:
+        rep = (mark.get("dup") or {}).get("rep_id")
+        if not isinstance(rep, str) or rep in rep_outside:
+            return False
     return VP.mark_drop({**mark, "dup": None}) is None
 
 
@@ -405,10 +423,12 @@ def _base(
     *,
     passage_doc: bool = True,
     dup_passage_ok: bool = False,
+    dup_rep_outside: bool = False,
 ) -> tuple[D.Cand, str | None, Mapping[str, Any] | None]:
     """공통 꼴 — (후보, 지문 글 | None, 학습 뷰 기록 | None). 지문 문서가 없으면 source_doc_id 는 doc_ref 값(없으면 빈 글).
     passage_doc = doc_ref 문서가 지문인가(법령 문답은 지문이 법령 입력의 조 글이라 doc_ref 문서의 학습 뷰 빠짐을 B5 로 보지 않음 — 보존 대조만).
-    dup_passage_ok = 지문 문서가 prep 의 중복 표시로만 빠졌으면 B5 로 보지 않고 다시 씀(MRC — D2-0505 ⑥). 평가와 겹치는 중복은 보존·차단목록·근접(B1~B4)이 그대로 거름."""
+    dup_passage_ok = 지문 문서가 prep 의 중복 표시로만 빠졌으면 B5 로 보지 않고 다시 씀(MRC — D2-0505 ⑥). 평가와 겹치는 중복은 보존·차단목록·근접(B1~B4)이 그대로 거름.
+    dup_rep_outside = 그 중복의 대표 문서가 이 원천 문서(w.docs) 밖일 때만 다시 씀(019 T5·T8 — D2-0520 ④)."""
     ref = r.get("doc_ref") or {}
     did = str(ref.get("doc_id") or "") if ref.get("resolved") else ""
     doc = w.docs.get(did) if did else None
@@ -432,7 +452,9 @@ def _base(
         if (
             dup_passage_ok
             and w.doc_mark_of is not None
-            and dup_only_passage(doc, w.doc_mark_of(did))
+            and dup_only_passage(
+                doc, w.doc_mark_of(did), rep_outside=w.docs if dup_rep_outside else None
+            )
         ):
             c.passage_dup = True
         else:
@@ -858,7 +880,10 @@ def _p019(r: dict[str, Any], task: str, w: QaWorld) -> D.Cand | None:
     src = (r.get("metadata") or {}).get("src") or {}
     if task == "charge_names" and str(src.get("caseField")) != "2":
         return None
-    c, passage, _view = _base(r, task, w)
+    dup_ok = (
+        task in DUP_PASSAGE_019
+    )  # T5·T8 — 지문을 프롬프트에 쓰지 않아 중복 표시를 풂(D2-0520 ④)
+    c, passage, _view = _base(r, task, w, dup_passage_ok=dup_ok, dup_rep_outside=dup_ok)
     c.chans = ("sft", "rl")
     if c.reason is None and passage is None:
         c.reason = "doc_ref_unresolved"

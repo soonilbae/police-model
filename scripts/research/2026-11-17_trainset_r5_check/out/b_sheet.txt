@@ -1,0 +1,26 @@
+행 수 64 종류 {'holidays': 4, 'rule': 15, 'example': 45} key 64
+row_id 겹침 0 key/rows row_id 같음 True form row_id 같음 True
+form 꼴 Counter({('basis', 'judge', 'judged_at', 'model', 'prompt_sha256', 'row_id', 'verdict'): 64}) form 값 전부 빈칸 True
+규칙 근거 조 58 sha 불일치 0
+규칙 15 풀이 예시 규칙별 {'crim_appeal_7d': 3, 'crim_final_appeal_7d': 3, 'crim_immediate_kogo_7d': 3, 'crim_summary_order_7d': 3, 'crim_appeal_brief_20d': 3, 'crim_final_appeal_brief_20d': 3, 'crim_jaejeong_10d': 3, 'summary_trial_7d': 3, 'admin_suit_known_90d': 3, 'admin_suit_made_1y': 3, 'admin_appeal_known_90d': 3, 'admin_appeal_made_180d': 3, 'fine_objection_60d': 3, 'traffic_fine_10d': 3, 'minor_offense_fine_10d': 3}
+풀이 예시 독립 재계산 불일치 0 연장 예 없는 규칙 수 0
+공휴일 행 key [('holidays-2021', 'f19a61d7'), ('holidays-2022', 'b7b4b738'), ('holidays-2023', 'ac2877b3'), ('holidays-2024', '71a8a7d7')]
+crim_appeal_7d 수치 일치 | 항소 제기기간
+crim_final_appeal_7d 수치 일치 | 상고 제기기간
+crim_immediate_kogo_7d 수치 일치 | 즉시항고 제기기간
+crim_summary_order_7d 수치 일치 | 약식명령에 대한 정식재판 청구기간
+crim_appeal_brief_20d 수치 일치 | 항소이유서 제출기간
+crim_final_appeal_brief_20d 수치 일치 | 상고이유서 제출기간
+crim_jaejeong_10d 수치 일치 | 재정신청서 제출기간
+summary_trial_7d 수치 일치 | 즉결심판에 대한 정식재판 청구기간
+admin_suit_known_90d 수치 일치 | 취소소송 제소기간(안 날부터)
+admin_suit_made_1y 수치 일치 | 취소소송 제소기간(처분이 있은 날부터)
+admin_appeal_known_90d 수치 일치 | 행정심판 청구기간(안 날부터)
+admin_appeal_made_180d 수치 일치 | 행정심판 청구기간(처분이 있었던 날부터)
+fine_objection_60d 수치 일치 | 과태료 이의제기 기간
+traffic_fine_10d 수치 일치 | 범칙금 1차 납부기간(도로교통법)
+minor_offense_fine_10d 수치 일치 | 범칙금 1차 납부기간(경범죄 처벌법)
+holidays-2021 18 True
+holidays-2022 19 True
+holidays-2023 18 True
+holidays-2024 19 True

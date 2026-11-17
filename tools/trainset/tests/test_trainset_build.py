@@ -327,8 +327,11 @@ def test_task_source_misfit_rejected(world):
     out, params, _res = world
     f = C.precheck("build", dict(params["law"], tasks=["holding_polarity"]), out)
     assert any(x.item == "params.schema" and "원천" in x.message for x in f)
-    f = C.precheck("build", dict(params["law"], tasks=["deadline_calc"]), out)  # 회차 4 뒤에도 미구현(T14 — 회차 5)
-    assert any(x.error == "param_value_not_implemented" for x in f)
+    f = C.precheck(
+        "build", dict(params["law"], tasks=["deadline_calc"]), out
+    )  # 회차 5: 구현됨 — 규칙당 상한이 없으면 param_invalid
+    assert not any(x.error == "param_value_not_implemented" for x in f)
+    assert any(x.item == "params.schema" and "per_rule_max" in x.message for x in f)
 
 
 def test_eyeball_samples(world):

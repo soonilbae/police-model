@@ -146,8 +146,11 @@ def test_negative_control_probe_tamper_is_caught(tmp_path):
 
 @pytest.mark.parametrize("command", ["sheet"])
 def test_unimplemented_commands_rejected_first(tmp_path, command):
-    f = C.precheck(command, {"frame": "rule_table"}, tmp_path)  # 회차 4: sheet 는 interp_polarity 틀만 — rule_table 틀은 회차 5
-    assert f and f[0].error == "param_value_not_implemented" and f[0].item == "params.implemented"
+    f = C.precheck(
+        command, {"frame": "rule_table"}, tmp_path
+    )  # 회차 5: rule_table 틀 구현 — 미구현이 아니라 입력 누락으로 거부
+    assert f and not any(x.error == "param_value_not_implemented" for x in f)
+    assert f[0].error == "param_invalid" and f[0].item == "params.schema"
 
 
 def test_verifiers_rejects_other_command_keys(tmp_path):

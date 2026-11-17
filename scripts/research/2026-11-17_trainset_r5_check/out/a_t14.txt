@@ -1,0 +1,13 @@
+공휴일 표 74 내 기억 74 표-기억 [] 기억-표 []
+SFT 1500 RL 1500
+법령 이름 중복 문서: {}
+SFT 불일치 요약: {}
+규칙별 (후보, 연장): {'admin_suit_known_90d': (100, 24), 'admin_suit_made_1y': (100, 31), 'admin_appeal_known_90d': (100, 29), 'admin_appeal_made_180d': (100, 38), 'traffic_fine_10d': (100, 47), 'summary_trial_7d': (100, 6), 'crim_jaejeong_10d': (100, 50), 'crim_appeal_7d': (100, 13), 'crim_appeal_brief_20d': (100, 29), 'crim_final_appeal_7d': (100, 4), 'crim_final_appeal_brief_20d': (100, 27), 'crim_immediate_kogo_7d': (100, 2), 'crim_summary_order_7d': (100, 4), 'minor_offense_fine_10d': (100, 44), 'fine_objection_60d': (100, 41)}
+같은 상황문 중복 쌍: 0 최대 반복 1
+규칙·틀당 최대 20 규칙·틀 조합 75
+RL 불일치 요약: {} RL 같은 프롬프트 쌍 0
+sft ids == rl ids: True
+기산일 요일 분포 {'목': 301, '화': 290, '수': 290, '월': 284, '금': 335}
+id 중복 0
+답 범위 2021-04-09 2024-10-24
+불일치 예 [] []

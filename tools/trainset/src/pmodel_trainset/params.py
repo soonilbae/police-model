@@ -2,7 +2,7 @@
 """trainset 파라미터 — docs/tools/trainset.md §8.1 표가 문안. 기본값은 이 모델에만.
 
 `TrainsetParams` = 세 명령의 합집합(tool.toml [parameters] 생성용 — 명령마다 필수인 값도 여기서는 선택). 실행 검증은 명령별 모델(`MODELS`).
-구현 회차 1: `verifiers` 명령만 구현 · 회차 2·3: `build` · 회차 4: `sheet`(interp_polarity 틀 — rule_table 틀은 회차 5)·019 과제·해석례 극성.
+구현 회차 1: `verifiers` 명령만 구현 · 회차 2·3: `build` · 회차 4: `sheet`(interp_polarity 틀)·019 과제·해석례 극성 · 회차 5: 규칙 계산 T14·`sheet`(rule_table 틀).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
-#: 구현 회차 4 까지 — 문서 과제 T6·T7·T8(판례)·T9·T10(회차 2) + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′(회차 3) + 019 T4·T5·T8·해석례 극성 T12(회차 4). T14 는 회차 5
+#: 구현 회차 4 까지 — 문서 과제 T6·T7·T8(판례)·T9·T10(회차 2) + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′(회차 3) + 019 T4·T5·T8·해석례 극성 T12(회차 4) + 규칙 계산 T14(회차 5)
 QA_TASK_NAMES: tuple[str, ...] = (
     "aihub_115_issue",
     "criminal_statute_qa",
@@ -41,6 +41,7 @@ TASKS_IMPLEMENTED: tuple[str, ...] = (
     "article_number",
     "article_cloze",
     *QA_TASK_NAMES,
+    "deadline_calc",
 )
 #: 구현된 config 값(그 밖은 param_value_not_implemented — 계약 §8.1·§10 의 대안 값은 뒤 판)
 LAW_QA_CONTEXT_IMPLEMENTED: tuple[str, ...] = ("unit", "none")  # both(두 꼴을 함께 냄)는 뒤 판
@@ -52,7 +53,7 @@ QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "answer_not_in_context": ("drop",),
     "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
 }
-FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity",)  # rule_table 은 회차 5
+FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity", "rule_table")
 COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet")
 #: interp_polarity 틀이 받는 원천(계약 §3.3 — 형사·행정 해석례)
 INTERP_SOURCES: tuple[str, ...] = ("aihub_criminal", "aihub_admin")
@@ -361,7 +362,7 @@ class BuildParams(BaseModel):
 
 
 class SheetParams(BaseModel):
-    """sheet — 틀마다 run 하나(계약 §3.3). 회차 4: interp_polarity 틀(rule_table 은 회차 5).
+    """sheet — 틀마다 run 하나(계약 §3.3). 회차 4: interp_polarity 틀 · 회차 5: rule_table 틀(입력 statute — 법령 정제 문서).
     경계 재료(marks·registry·registry_final·blocklist·near_index·blocklist_gen)는 계약 §7 「시트의 표집 전에도 B1~B5 를 같은 규칙으로」를 지키려고 받음
     (계약 §3.3 표에는 없음 — 구현 회차 4 보고 ★)."""
 

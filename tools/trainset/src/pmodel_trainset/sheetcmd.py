@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·BL·C·IP·QT·RV·TC·VP)
-"""`sheet` 명령 — 사람 검수 시트(audit_sheet). 구현 회차 4: `interp_polarity` 틀(해석례 극성 — docs/tools/trainset.md §3.3·§5.9·§7).
+"""`sheet` 명령 — 검수 시트(audit_sheet). 구현 회차 4: `interp_polarity` 틀(해석례 극성 — docs/tools/trainset.md §3.3·§5.9·§7).
+구현 회차 5: `rule_table` 틀(규칙표 — §5.8·§5.9, D2-0520 ①② 두 에이전트 판정용). 행 = 공휴일 표 해마다 · 규칙 행(조 글 전문·sha·문서 id) · 규칙마다 풀이 예시 3.
+판정자에게 보이는 칸(rows) = {row_id, kind, rule_id, claim(판정 대상 주장), evidence(근거)}, 열쇠(key) = {row_id, kind, rule_id, start, expected(지금 판으로 다시
+계산한 값 — 관문이 대조), rule·datecalc·holidays·templates 판}. 빈 판정 파일 form/judgments.jsonl(행마다 에이전트 판정 줄의 꼴). 보존·차단 단위의 조에 기대는
+규칙은 시트에 넣지 않음(계약 §3.3 「보존 단위의 글은 시트에 넣지 않음」 — 장부에 이름으로).
+
+interp_polarity 틀:
 
 시트 행 = build 가 해석례 극성(T12)으로 낼 후보(경계 B1~B5·과제 판정을 다 지난 것 — build 와 **같은 함수** `build.build` 를 관문만 열고 부름) 가운데
 sha256(`sheet:<seed>:<기록 id>`) 순 앞 `sample_n` 개(config `trainset.interp_polarity_gate.sample_n`). 사람에게 보이는 칸(rows) = 질의요지 본문·회답 첫 문장,
@@ -17,17 +23,26 @@ from pathlib import Path
 from typing import Any
 
 from . import _frame as F
+from . import boundary as BD
 from . import build as BL
+from . import calctasks as CT
+from . import datecalc as DC
+from . import doctasks as D
+from . import holidays as HD
 from . import interp as IP
 from . import prepview as VP
 from . import qatasks as QT
 from . import review as RV
+from . import rules_calc as RC
 from . import typechecks as TC
 from ._vendor import manifest as M
 from .params import CACHE_IGNORE, INTERP_SOURCES, SheetParams
 
 ROLE = "sheet"
-NAME = {"interp_polarity": "trainset-interp-polarity-sheet"}
+NAME = {
+    "interp_polarity": "trainset-interp-polarity-sheet",
+    "rule_table": "trainset-rule-table-sheet",
+}
 TASK = "interp_polarity"
 #: build 의 관문 상태 표에 이 값을 주면 관문을 지나감(시트는 관문 앞 후보를 뽑는 단계)
 OPEN = "open"
@@ -46,10 +61,13 @@ class SheetIn:
     blocklist_gen: F.Input | None
     units: list[dict[str, Any]]
     units_final: list[dict[str, Any]]
+    #: rule_table 틀 — 법령 정제 문서(law-clean)
+    statute: F.Input | None = None
 
     def all(self) -> list[F.Input]:
         xs = [x for _s, q, c in self.pairs for x in (q, c)]
         xs += [self.marks, self.registry, self.registry_final, self.blocklist, self.near_index]
+        xs += [self.statute] if self.statute is not None else []
         return xs + ([self.blocklist_gen] if self.blocklist_gen is not None else [])
 
 
@@ -97,6 +115,41 @@ def load(p: SheetParams, out: Path) -> tuple[SheetIn | None, list[F.Finding]]:
     gen = (
         one("blocklist_gen", p.blocklist_gen, "blocklist") if p.blocklist_gen is not None else None
     )
+    statute = one("statute", p.statute, "clean_text_jsonl") if p.statute is not None else None
+    if p.frame == RV.CALC_FRAME:
+        if p.statute is None:
+            f.append(
+                F.Finding(
+                    "inputs.manifest",
+                    "input_missing",
+                    "rule_table 틀은 법령 정제 문서(statute — law-clean)가 있어야 합니다(규칙표의 조 글을 읽어 시트에 실음 — 계약 §3.3)",
+                )
+            )
+        if qas or cls:
+            f.append(
+                F.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    "rule_table 틀은 QA 기록·정제 문서(sheet_qa·sheet_clean)를 받지 않습니다 — 해석례 극성 틀의 입력입니다",
+                )
+            )
+        if f:
+            return None, f
+        return (
+            SheetIn(
+                pairs=[],
+                marks=got["marks"],
+                registry=got["registry"],
+                registry_final=got["registry_final"],
+                blocklist=got["blocklist"],
+                near_index=got["near_index"],
+                blocklist_gen=gen,
+                units=list(F.iter_shards(got["registry"].dir / "units")),
+                units_final=list(F.iter_shards(got["registry_final"].dir / "units")),
+                statute=statute,
+            ),
+            [],
+        )
     if not qas or not cls:
         f.append(
             F.Finding(
@@ -178,14 +231,8 @@ def precheck(p: SheetParams, out: Path) -> list[F.Finding]:
     from . import checks as C  # noqa: PLC0415 — checks 가 이 모듈을 부름(순환 피함)
 
     f: list[F.Finding] = []
-    if p.frame != "interp_polarity":
-        return [
-            F.Finding(
-                "params.implemented",
-                "param_value_not_implemented",
-                f"frame = {p.frame} 은 이 판에서 구현되지 않았습니다(rule_table 틀은 구현 회차 5) — 구현된 값: ['interp_polarity']",
-            )
-        ]
+    if p.frame == RV.CALC_FRAME:
+        return calc_precheck(p, out)
     if p.interp_polarity_gate is None:
         f.append(
             F.Finding(
@@ -321,6 +368,179 @@ def candidates(
     return rows, ledger, sample
 
 
+def law_view(si: SheetIn) -> list[dict[str, Any]]:
+    """법령 정제 문서의 학습 뷰(표시 겹이 뺀 문서는 labels.exclude_reason 이 참)."""
+    assert si.statute is not None
+    marks = VP.Marks.read(si.marks.dir)
+    VP.require_marks(si.statute.manifest, marks, si.statute.content_id)
+    return list(VP.documents(si.statute.dir, si.statute.content_id, marks, train=True))
+
+
+def constant_problems() -> list[str]:
+    """규칙표·공휴일 표·계산기 계약 상수 검사 — 규칙표 꼴(행 10~20·틀 ≥ 4·sha 있음) · 공휴일 표 꼴 · 기산일 창의 양 끝 × 규칙이 표 범위 안에서 계산됨."""
+    out = [f"규칙표: {x}" for x in RC.problems(list(CT.TEMPLATES))]
+    out += [f"공휴일 표: {x}" for x in HD.problems()]
+    for rule in RC.RULES:
+        for d in (CT.START_MIN, CT.START_MAX):
+            try:
+                DC.calc(rule, d)
+            except ValueError as e:
+                out.append(f"{rule['rule_id']}: 기산일 {d} — {e}")
+    return out
+
+
+def held_rules(si: SheetIn, docs: list[dict[str, Any]], ld: CT.LawDocs) -> dict[str, str]:
+    """규칙 id → 빠지는 이름 — 규칙 행이 기대는 조(기간 조·계산 근거 조)가 보존(v0 — B1 · 오답 보기 B1′ · v0.1)·차단목록 id 층에 있거나, 그 법령 문서가 학습 뷰에서
+    빠졌거나(marked), 조를 못 찾음. build 의 판정(Boundary.by_unit)과 같은 순서(held_out → distractor_of_held_out → held_out_v01 → blocklist → blocklist_gen)."""
+    held = BD.HeldView.of_units(si.units)
+    views = [
+        ("held_out_v01", BD.HeldView.of_units(si.units_final)),
+        ("blocklist", BD.HeldView.of_blocklist_ids(F.iter_shards(si.blocklist.dir / "ids"))),
+    ]
+    if si.blocklist_gen is not None:
+        views.append(
+            (
+                "blocklist_gen",
+                BD.HeldView.of_blocklist_ids(F.iter_shards(si.blocklist_gen.dir / "ids")),
+            )
+        )
+    out_docs = {
+        str(d["id"]) for d in docs if (d.get("labels") or {}).get("exclude_reason") is not None
+    }
+    text_of = {str(d["id"]): str(d.get("text") or "") for d in docs}
+    out: dict[str, str] = {}
+    for rule in RC.RULES:
+        why: str | None = None
+        for law, art in RC.rule_articles(rule):
+            hit = ld.by_name.get(law)
+            if hit is None or ld.text(law, art) is None:
+                why = why or "article_unlocated"
+                continue
+            did = hit[0]
+            items = held.held_items_of(did)
+            wrong = D.held_wrong_of(did, text_of.get(did, ""), items) if items else set()
+            if held.unit_held(did, art):
+                why = why or "held_out"
+            elif art in wrong:
+                why = why or "distractor_of_held_out"
+            for name, v in views:
+                if v.unit_held(did, art):
+                    why = why or name
+            if did in out_docs:
+                why = why or "marked"
+        if why is not None:
+            out[str(rule["rule_id"])] = why
+    return out
+
+
+def calc_precheck(p: SheetParams, out: Path) -> list[F.Finding]:
+    """rule_table 틀 시작 전 검사 — 입력·경계 재검사·보존 판·표시 겹·규칙표 조 대조(inputs.rule_articles_present)·계약 상수·철회·권리."""
+    from . import checks as C  # noqa: PLC0415
+
+    f: list[F.Finding] = [
+        F.Finding("inputs.rule_articles_present", "input_invalid", x) for x in constant_problems()
+    ]
+    si, more = load(p, out)
+    f += more
+    if si is None or si.statute is None:
+        return f
+    for inp in [si.registry, si.registry_final, si.blocklist, si.blocklist_gen, si.statute]:
+        if inp is None:
+            continue
+        f += TC.findings(
+            inp.manifest["type"],
+            inp.dir,
+            out=out,
+            error="input_invalid",
+            item="inputs.boundary_recheck",
+        )
+    ss = _first_source(si.statute.dir, "documents")
+    if ss not in (None, CT.SOURCE):
+        f.append(
+            F.Finding(
+                "inputs.statute_is_law",
+                "input_invalid",
+                f"statute 입력의 원천 {ss} — 법령 정제 문서(law)가 아닙니다",
+            )
+        )
+    pc = {
+        x["content_id"]
+        for x in si.statute.manifest.get("parents") or []
+        if x.get("role") == "registry"
+    }
+    if si.registry.content_id not in pc:
+        f.append(
+            F.Finding(
+                "inputs.registry_same",
+                "input_invalid",
+                f"법령 정제 문서 {si.statute.ref} 를 만들 때의 보존 ID 판 {sorted(pc)} ≠ 이 실행의 registry {si.registry.content_id}",
+            )
+        )
+    f += C.shared_boundary_prechecks(si)
+    try:
+        docs = law_view(si)
+        for x in CT.article_problems(CT.LawDocs.of_docs(docs)):
+            f.append(F.Finding("inputs.rule_articles_present", "input_invalid", x))
+    except (ValueError, OSError, KeyError, TypeError) as e:
+        f.append(F.Finding("inputs.marks_cover", "input_invalid", str(e)))
+    for why in F.revoked_problems(out, [x.content_id for x in si.all()]):
+        f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+    why = F.rights_action_problem(si.statute, "train")
+    if why:
+        f.append(F.Finding("rights.train_allowed", "rights_action_denied", why))
+    return f
+
+
+def calc_rows(
+    p: SheetParams, si: SheetIn
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """rule_table 시트 행·열쇠·장부(단위 = 규칙 — 시트에 실린 규칙 out, 보존·차단으로 뺀 규칙 dropped)."""
+    docs = law_view(si)
+    ld = CT.LawDocs.of_docs(docs)
+    skip = held_rules(si, docs, ld)
+    assert si.statute is not None
+    ld.artifact = si.statute.content_id
+    items = CT.sheet_items(ld, p.seed, set(skip))
+    rows, keys = [], []
+    for i, it in enumerate(items, 1):
+        tag = f"{it['kind']}:{it['rule_id']}:{it.get('start') or ''}"
+        rid = f"r{i:05d}-{hashlib.sha256(tag.encode()).hexdigest()[:6]}"
+        rows.append(
+            {
+                "row_id": rid,
+                "kind": it["kind"],
+                "rule_id": it["rule_id"],
+                "claim": it["claim"],
+                "evidence": it["evidence"],
+            }
+        )
+        keys.append(
+            {
+                "row_id": rid,
+                "kind": it["kind"],
+                "rule_id": it["rule_id"],
+                "start": it.get("start"),
+                "expected": it["expected"],
+                "rule": RC.RULE_VERSION,
+                "datecalc": DC.DATECALC_VERSION,
+                "holidays": HD.HOLIDAYS_VERSION,
+                "templates": RC.TEMPLATE_VERSION,
+            }
+        )
+    dropped = Counter(skip.values())
+    one = {
+        "in": len(RC.RULES),
+        "out": len(RC.RULES) - len(skip),
+        "dropped": {n: int(dropped.get(n, 0)) for n in BL.DROP_NAMES},
+    }
+    ledger = {
+        **one,
+        "by_input": {CT.SOURCE: dict(one)},
+        "rules_skipped": dict(sorted(skip.items())),
+    }
+    return rows, keys, ledger
+
+
 def sheet_key(seed: int, qa_id: str) -> str:
     return hashlib.sha256(f"sheet:{seed}:{qa_id}".encode()).hexdigest()
 
@@ -359,6 +579,9 @@ def build_ctx(p: SheetParams, out: Path) -> SheetCtx:
     if si is None:
         raise F.Fail(f[0].error, f[0].message, f[0].item, findings=f)
     ctx = SheetCtx(p=p, si=si)
+    if p.frame == RV.CALC_FRAME:
+        ctx.rows, ctx.keys, ctx.ledger = calc_rows(p, si)
+        return ctx
     recs, ctx.ledger, ctx.sample = candidates(p, si)
     ctx.rows, ctx.keys = draw(p, recs)
     return ctx
@@ -380,9 +603,13 @@ def write(d: Path, ctx: SheetCtx) -> None:
     F.write_sharded(d / "rows", ctx.rows)
     F.write_sharded(d / "key", ctx.keys)
     (d / "form").mkdir(parents=True, exist_ok=True)
-    (d / "form" / "judgments.tsv").write_text(
-        RV.judgments_template([r["row_id"] for r in ctx.rows]), encoding="utf-8"
-    )
+    ids = [r["row_id"] for r in ctx.rows]
+    if ctx.p.frame == RV.CALC_FRAME:
+        (d / "form" / RV.FORM_FILE[RV.CALC_FRAME]).write_text(
+            RV.calc_template(ids), encoding="utf-8"
+        )
+    else:
+        (d / "form" / "judgments.tsv").write_text(RV.judgments_template(ids), encoding="utf-8")
 
 
 def post_sheet(d: Path, out: Path, ctx: SheetCtx, measure_names: list[str]) -> list[F.Finding]:
@@ -404,12 +631,32 @@ def post_sheet(d: Path, out: Path, ctx: SheetCtx, measure_names: list[str]) -> l
         if rows != ctx.rows or keys != ctx.keys:
             probs.append("입력에서 다시 지은 시트 행·열쇠가 산출과 다릅니다")
         for r, k in zip(rows, keys, strict=False):
-            if k.get("polarity") not in IP.LABELS:
+            if ctx.p.frame == RV.CALC_FRAME:
+                if CT.expected_of(
+                    str(k.get("kind")), str(k.get("rule_id")), k.get("start")
+                ) != k.get("expected"):
+                    probs.append(
+                        f"{r.get('row_id')}: 열쇠 expected 가 지금 판으로 다시 계산한 값과 다름"
+                    )
+            elif k.get("polarity") not in IP.LABELS:
                 probs.append(
                     f"{r.get('row_id')}: 열쇠의 극성 {k.get('polarity')!r} 이 닫힌 목록 밖"
                 )
     add("sheet.fields", probs)
-    add("trainset.sheet_no_held_out", C.sheet_held_problems(keys, ctx.si))
+    if ctx.p.frame == RV.CALC_FRAME:
+        # 시트의 규칙 행이 기대는 조가 보존·차단 단위가 아님 — 시트 행에서 출발해 다시 봄
+        docs = law_view(ctx.si)
+        held = held_rules(ctx.si, docs, CT.LawDocs.of_docs(docs))
+        add(
+            "trainset.sheet_no_held_out",
+            [
+                f"{k.get('row_id')}: 보존·차단 단위의 조에 기대는 규칙 {k.get('rule_id')}({held[str(k.get('rule_id'))]})"
+                for k in keys
+                if str(k.get("rule_id")) in held
+            ],
+        )
+    else:
+        add("trainset.sheet_no_held_out", C.sheet_held_problems(keys, ctx.si))
     meas = F.read_json(d / M.MEASURES_NAME)
     add("trainset.ledger_closure", F.ledger_closure_problems(meas.get("trainset.ledger")))
     return f + F.common_postcheck(d, measure_names)
@@ -426,6 +673,8 @@ def run_sheet(
     t_read, rss_read = time.monotonic(), F.peak_rss_mb()
     ctx = build_ctx(p, out)
     parents = [{"role": "sheet_qa", "content_id": q.content_id} for _s, q, _c in ctx.si.pairs]
+    if ctx.si.statute is not None:
+        parents.append({"role": "statute", "content_id": ctx.si.statute.content_id})
     body = F.resolved_body(role=ROLE, command="sheet", params=params, cache_ignore=CACHE_IGNORE)
     key = F.derivation_key(body, parents)
     name = str((bundle.get("outputs") or {}).get(ROLE) or NAME[p.frame])
@@ -435,12 +684,28 @@ def run_sheet(
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m["trainset.sheet_rows"] = len(ctx.rows)
     m["trainset.ledger"] = ctx.ledger
-    m["trainset.polarity"] = {TASK: dict(sorted(Counter(k["polarity"] for k in ctx.keys).items()))}
+    if p.frame == RV.CALC_FRAME:
+        m["trainset.rule_calc"] = {
+            "versions": {
+                "rule": RC.RULE_VERSION,
+                "datecalc": DC.DATECALC_VERSION,
+                "holidays": HD.HOLIDAYS_VERSION,
+                "templates": RC.TEMPLATE_VERSION,
+            },
+            "rows_by_kind": dict(sorted(Counter(k["kind"] for k in ctx.keys).items())),
+            "rules_in_sheet": sorted({k["rule_id"] for k in ctx.keys if k["kind"] == "rule"}),
+        }
+    else:
+        m["trainset.polarity"] = {
+            TASK: dict(sorted(Counter(k["polarity"] for k in ctx.keys).items()))
+        }
+    sample_inputs = [q for _s, q, _c in ctx.si.pairs]
+    sample_inputs += [ctx.si.statute] if ctx.si.statute is not None else []
     m.update(
         F.sample_measures(
             prefix="trainset",
             sample=ctx.sample,
-            inputs=[q for _s, q, _c in ctx.si.pairs],
+            inputs=sample_inputs,
             by="기록",
             memory_rule="holds_units",
             t0=t0,
@@ -449,7 +714,10 @@ def run_sheet(
             by_from_upstream=True,
         )
     )
-    rights = F.rights_min([x.manifest for _s, q, c in ctx.si.pairs for x in (q, c)])
+    rights = F.rights_min(
+        [x.manifest for _s, q, c in ctx.si.pairs for x in (q, c)]
+        + ([ctx.si.statute.manifest] if ctx.si.statute is not None else [])
+    )
     oc = F.Outcome(
         ROLE,
         "audit_sheet",

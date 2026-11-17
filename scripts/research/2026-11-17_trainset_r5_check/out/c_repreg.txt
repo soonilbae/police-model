@@ -1,0 +1,7 @@
+대표 밖 중복 문서 1421 대표 서로 다른 수 1421
+id-registry-study-v0/8b1408a33847 문서 단위 4542 전체 doc_id 98019 Counter({'eval_use': 83000, 'item_sample': 5585, 'group_closure': 4413, 'case_reserve': 2551, 'doc_reserve': 1202, 'time_split': 986, 'duty_precedent': 302, 'follows_doc': 292})
+  대표가 보존 목록에 있는 중복 문서 수 0
+  대표 prec 의 group 이 보존 group 에 있는 중복 문서 수 0
+id-registry-v01/a2c512702d56 문서 단위 4542 전체 doc_id 98019 Counter({'eval_use': 83000, 'item_sample': 5585, 'group_closure': 4413, 'case_reserve': 2551, 'doc_reserve': 1202, 'time_split': 986, 'duty_precedent': 302, 'follows_doc': 292})
+  대표가 보존 목록에 있는 중복 문서 수 0
+  대표 prec 의 group 이 보존 group 에 있는 중복 문서 수 0

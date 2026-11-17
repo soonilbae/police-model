@@ -1,0 +1,17 @@
+창 평일 후보 641
+crim_appeal_7d               모집단 연장률 0.047  표본 13/100  z=+3.94
+crim_final_appeal_7d         모집단 연장률 0.047  표본 4/100  z=-0.32
+crim_immediate_kogo_7d       모집단 연장률 0.047  표본 2/100  z=-1.27
+crim_summary_order_7d        모집단 연장률 0.047  표본 4/100  z=-0.32
+crim_appeal_brief_20d        모집단 연장률 0.234  표본 29/100  z=+1.32
+crim_final_appeal_brief_20d  모집단 연장률 0.234  표본 27/100  z=+0.85
+crim_jaejeong_10d            모집단 연장률 0.434  표본 50/100  z=+1.34
+summary_trial_7d             모집단 연장률 0.047  표본 6/100  z=+0.62
+admin_suit_known_90d         모집단 연장률 0.234  표본 24/100  z=+0.14
+admin_suit_made_1y           모집단 연장률 0.273  표본 31/100  z=+0.83
+admin_appeal_known_90d       모집단 연장률 0.234  표본 29/100  z=+1.32
+admin_appeal_made_180d       모집단 연장률 0.429  표본 38/100  z=-0.99
+fine_objection_60d           모집단 연장률 0.437  표본 41/100  z=-0.54
+traffic_fine_10d             모집단 연장률 0.434  표본 47/100  z=+0.73
+minor_offense_fine_10d       모집단 연장률 0.434  표본 44/100  z=+0.13
+연장 일수 분포 {0: 1111, 1: 209, 2: 153, 3: 18, 4: 5, 5: 2, 6: 2}
