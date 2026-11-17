@@ -35,6 +35,7 @@ DESIGN_TABLES = {
 EXTRA_TABLES = {
     "adapters",  # ingest: 레시피에는 등록된 이름만(§6.6 코드 참조 금지) — 이름 목록의 정본
     "compat",  # 산출물 호환(ingest.md §20, D2-0271): `compatible_from` 하나 — 더하기만인 판에서만 낮게 적고, 증거는 그 도구의 회귀 시험
+    "config_reads",  # mix 판 7 설정 읽기 장치(mix.md §19.3 ①, 감사 MV24): 혼합 소유 설정 잎마다 처분(read·grid·other·elsewhere) — 사본 configreads.py 를 도구 toolspec --check 가 대조
     "commands",  # 명령별 network 선언(D2-0391 ④, spine `spec._network_commands`): `[commands.<명령>] network = true | false` 하나만, 명령 이름은 [tool].commands 안
 }
 REQUIRED_TOOL_KEYS = (

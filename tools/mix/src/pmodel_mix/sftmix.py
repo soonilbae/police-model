@@ -1,0 +1,1868 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, T201 — 모듈 한 글자 별칭(M·K·A·P·CR)·명령 줄 도구(사람용 줄)
+"""`sft` 명령(판 7, mix.md §19.4.2) — 사람 저작(trainset sft_jsonl)·생성(sftgen synthetic_sft_jsonl) 지시학습 레코드를
+닫힌 원천 목록 셋(일반·안전·도메인)과 설정 몫으로 고르고 `mixed_training_jsonl` + 노출 장부를 낸다.
+
+이 판이 하는 일과 하지 않는 일:
+- 설정 값을 대신 정하지 않는다: 값이 비었거나(`pending`·null) 재료가 모자라면 멈춘다(param_value_missing·share_unmet — 끝 코드 2).
+- 상한은 넘는 쪽을 sha256("<seed>:<레코드 id>") 순 끝에서 덜어내고, 하한·목표는 반복을 `sft_max_repeats` 안에서만 쓴다.
+- 출력 레코드 = 입력 레코드 그대로 + `meta.mix{bucket, police, generated, reading, repeat, input}`(반복한 사본의 id 는 `<id>~r<k>`).
+  채팅 틀·손실 마스크는 학습 도구 sft 몫(§19.4.2 ⑤).
+- 판 6(§18) 규칙: 보존 목록 v0.1 에서 더해진 단위·덧붙는 차단목록(파생 층만)으로 거른다. sft 는 표시(clean_marks) 입력이 없어
+  중복 묶음 동반 제거(dropped_dup_cluster)는 재지 않음(null).
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import sys
+import time
+import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
+from . import artifacts as A
+from . import configreads as CR
+from . import norm as N
+from . import partial as P
+from ._vendor import keyindex as K
+from ._vendor import manifest as M
+from .errors import Fail, recovery
+from .meaning import MEASURES_MEANING
+from .params import SFT_CACHE_IGNORE, VIEW_PARAMS, SftParams
+from .shards import iter_shards, write_jsonl_zst
+from .typechecks import (
+    TRAIN_META_KEYS,
+    blocklist_problems,
+    nfc_ok,
+    registry_problems,
+    shard_layout,
+)
+
+SFT = "sft"
+ROLE = "mixed"
+OUT_TYPE = "mixed_training_jsonl"
+STAGE = "sft"
+PER_SHARD = 50_000
+#: 017 뉴스 MRC 의 원천 행 이름(config sft.mix.news_mrc_share = general — 일반 몫, 도메인 독해 상한 밖)
+NEWS_MRC_SOURCE = "aihub_news_mrc"
+#: 「행정문서 독해」 판정자 = 원천 행 이름(C9a — 제목 휴리스틱 금지). 016 행정 문서 대상 기계독해(sources.toml aihub_mrc016 — trainset T3 의 문서 독해 원천 셋
+#: 016·151·017 가운데 행정문서는 016 하나, 151 은 금융·법률 문서, 017 은 일반 몫). 회차 메모 docs/tools/mix.md §20
+ADMIN_DOC_READING_SOURCES = ("aihub_mrc016",)
+#: 사람 결정 D2-0522 끝 문장(D2-0520 ③) 「045 최대 사용」 — 일반 몫을 채울 때 이 원천을 먼저(가진 만큼, 반복 상한 안). 키는 아직 없음(§19.1 C9b)
+GENERAL_FIRST_SOURCES = ("aihub_knowledge_dialog",)
+#: 안전 몫 안 거절·수행 판정자(C4 — 「원천이 적은 라벨」, 변환은 trainset 판 2). 레코드 칸은 계약에 아직 없어 이 판은 meta.task.safety 를 읽음(계약 질문 — 회차 메모)
+SAFETY_LABELS = ("refuse", "comply")
+REASONS = (
+    "excluded_source",
+    "exclude_doc_v01",
+    "registered_unit_v01",
+    "blocklist",
+    "long_response",
+)
+TYPES = {
+    "human": "sft_jsonl",
+    "generated": "synthetic_sft_jsonl",
+    "registry": "id_registry",
+    "registry_v01": "id_registry",
+    "blocklist": "blocklist",
+    "blocklist_add": "blocklist",
+    "tokenizer": "tokenizer_line",
+}
+TEXT_PARENTS = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl", "source_chunks")
+MIX_KEYS = ("bucket", "police", "generated", "reading", "repeat", "input")
+BUCKETS = ("domain", "general", "safety")
+
+
+def _order(seed: str, rid: str) -> str:
+    return hashlib.sha256(f"{seed}:{rid}".encode()).hexdigest()
+
+
+def _half_up(x: float) -> int:
+    return int(math.floor(x + 0.5 + 1e-9))
+
+
+@dataclass
+class In:
+    role: str
+    index: int | None
+    ref: Any
+    dir: Path
+    manifest: dict[str, Any]
+
+    @property
+    def key(self) -> str:
+        return self.role if self.index is None else f"{self.role}[{self.index}]"
+
+    @property
+    def name(self) -> str:
+        return str(self.manifest.get("name"))
+
+
+@dataclass
+class Rec:
+    rid: str
+    inp: str
+    role: str
+    rec: dict[str, Any]
+    source: str
+    bucket: str | None
+    police: bool
+    generated: bool
+    reading: bool
+    admin_reading: bool
+    explanatory: bool
+    safety: str | None
+    order: str
+    why: str | None = None
+    block_from: str | None = None
+    resp_tokens: int | None = None
+
+
+@dataclass
+class Ctx:
+    params: SftParams | None = None
+    inputs: list[In] = field(default_factory=list)
+    v0_units: list[dict[str, Any]] = field(default_factory=list)
+    v01_units: list[dict[str, Any]] = field(default_factory=list)
+    block: dict[str, set[str]] = field(default_factory=dict)  # 출처(blocklist|add) → 파생 층 열쇠
+    block_ids: set[tuple[str, Any]] = field(default_factory=set)
+    recs: list[Rec] = field(default_factory=list)
+    plan: Plan | None = None
+    capacity: dict[str, Any] | None = None
+    config_counts: dict[str, int] | None = None
+    tok: Any = None
+    tokenizer_line: str | None = None
+    key: str | None = None
+    body: dict[str, Any] | None = None
+    hit: Path | None = None
+
+    def of(self, role: str) -> list[In]:
+        return [x for x in self.inputs if x.role == role]
+
+    def one(self, role: str) -> In:
+        return self.of(role)[0]
+
+
+# ───────────────────────────── 보존 단위(판 6 §18 · split.* 요구) ─────────────────────────────
+
+
+def unit_hit(
+    rec: Mapping[str, Any], units: Iterable[Mapping[str, Any]] | Mapping[str, Any]
+) -> tuple[str, dict[str, Any]] | None:
+    """레코드가 보존 단위에 걸리면 (doc | unit, 단위). `units` 는 `unit_index()` 결과.
+
+    doc  = source_doc_id 가 정책 exclude_doc 단위 또는 item_key 가 null 인 단위의 doc_id(split.no_registered_docs)
+    unit = (source_doc_id, unit_key) 가 item 단위, 또는 qa_ref.qa_id 가 record 단위의 doc_id(split.no_registered_units·records)."""
+    idx = units if isinstance(units, Mapping) else unit_index(units)
+    meta = rec["meta"]
+    sd = meta.get("source_doc_id")
+    if (u := idx["doc"].get(sd)) is not None:
+        return "doc", u
+    if (u := idx["item"].get((sd, meta.get("unit_key")))) is not None:
+        return "unit", u
+    qa = (
+        (meta.get("qa_ref") or {}).get("qa_id") if isinstance(meta.get("qa_ref"), Mapping) else None
+    )
+    if qa is not None and (u := idx["record"].get(qa)) is not None:
+        return "unit", u
+    return None
+
+
+def unit_index(units: Iterable[Mapping[str, Any]]) -> dict[str, dict[Any, dict[str, Any]]]:
+    out: dict[str, dict[Any, dict[str, Any]]] = {"doc": {}, "item": {}, "record": {}}
+    for u in units:
+        if u.get("kind") == "record":
+            # record 단위의 doc_id 는 QA 기록 id — 레코드의 qa_ref.qa_id 와만 대조(source_doc_id 와 대조하지 않음)
+            out["record"].setdefault(u["doc_id"], dict(u))
+        elif u.get("kind") == "item" and u.get("item_key") is not None:
+            out["item"].setdefault((u["doc_id"], u["item_key"]), dict(u))
+        elif u.get("train_policy") == "exclude_doc" or u.get("item_key") is None:
+            out["doc"].setdefault(u["doc_id"], dict(u))
+    return out
+
+
+def added_units(v0: list[dict[str, Any]], v01: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    have = {u["unit_id"] for u in v0}
+    return [u for u in v01 if u["unit_id"] not in have]
+
+
+def block_source(
+    rec: Mapping[str, Any], block: Mapping[str, set[str]], ids: set[tuple[str, Any]]
+) -> str | None:
+    """차단목록 적중의 출처 — blocklist(파생 층 열쇠 또는 id 층 (source_doc_id, unit_key)) → add(덧붙는 파생 층). 없으면 None."""
+    qa = rec["meta"].get("qa") or {}
+    keys = set(
+        N.keys(str(qa.get("question") or ""), str(qa.get("answer") or ""), qa.get("title")).values()
+    )
+    meta = rec["meta"]
+    if (
+        keys & block.get("blocklist", set())
+        or (meta.get("source_doc_id"), meta.get("unit_key")) in ids
+        or (meta.get("source_doc_id"), None) in ids
+    ):
+        return "blocklist"
+    if keys & block.get("add", set()):
+        return "add"
+    return None
+
+
+# ───────────────────────────── 입력 읽기 ─────────────────────────────
+
+
+def _load(out: Path, role: str, index: int | None, ref: Any, f: list[checks.Finding]) -> In | None:
+    label = role if index is None else f"{role}[{index}]"
+    try:
+        d = A.art_dir(out, ref.path)
+        m = M.read_manifest(d) if d.is_dir() else None
+    except (ValueError, M.ManifestError, OSError) as e:
+        f.append(checks.Finding("inputs.manifest", "input_missing", f"{label}: {e}"))
+        return None
+    if m is None:
+        f.append(
+            checks.Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"{label}: 산출물이 없다({ref.path} — manifest 없음)",
+            )
+        )
+        return None
+    if m.get("content_id") != ref.content_id:
+        f.append(
+            checks.Finding(
+                "inputs.manifest", "input_missing", f"{label}: content_id 가 파라미터와 다르다"
+            )
+        )
+        return None
+    if m.get("type") != TYPES[role]:
+        f.append(
+            checks.Finding(
+                "inputs.manifest",
+                "input_missing",
+                f"{label}: 타입 {m.get('type')!r} ≠ 선언 {TYPES[role]!r}",
+            )
+        )
+        return None
+    return In(role, index, ref, d, m)
+
+
+def _validate(raw: Mapping[str, Any], f: list[checks.Finding]) -> SftParams | None:
+    try:
+        return SftParams.model_validate(dict(raw))
+    except ValidationError as e:
+        for x in e.errors(include_url=False):
+            role = str(x["loc"][0]) if x["loc"] else ""
+            if x["type"] in ("missing", "too_short") and role in TYPES:
+                f.append(
+                    checks.Finding("inputs.manifest", "input_missing", f"필수 입력 {role} 이 없다")
+                )
+            else:
+                f.append(
+                    checks.Finding(
+                        "params.schema",
+                        "param_invalid",
+                        f"{'.'.join(map(str, x['loc']))}: {x['msg']}",
+                    )
+                )
+        f.sort(key=lambda x: x.error != "input_missing")
+        return None
+
+
+def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> Ctx:
+    ctx = Ctx()
+    p = _validate(raw, f)
+    if p is None:
+        return ctx
+    ctx.params = p
+    for role, need in (
+        ("registry_v01", p.registry_v01 is None),
+        ("blocklist", p.blocklist is None),
+        ("blocklist_add", not p.blocklist_add),
+    ):
+        if need:
+            f.append(
+                checks.Finding(
+                    "inputs.manifest",
+                    "input_missing",
+                    f"필수 입력 {role} 이 없다(본 학습 명령 sft — 판 6 §18·§19.4.4)",
+                )
+            )
+    if f:
+        return ctx
+    for role in ("human", "generated", "blocklist_add"):
+        for i, ref in enumerate(getattr(p, role)):
+            if (x := _load(out, role, i, ref, f)) is not None:
+                ctx.inputs.append(x)
+    for role in ("registry", "registry_v01", "blocklist", "tokenizer"):
+        if (x := _load(out, role, None, getattr(p, role), f)) is not None:
+            ctx.inputs.append(x)
+    return ctx
+
+
+def _parent_dirs(out: Path, m: Mapping[str, Any]) -> list[tuple[str, Path | None, dict[str, Any]]]:
+    rows = []
+    for pp in m.get("parents") or []:
+        d = A.find_dir(out, pp["content_id"])
+        rows.append((pp["role"], d, (M.read_manifest(d) or {}) if d is not None else {}))
+    return rows
+
+
+def lineage_index(
+    out: Path, m: Mapping[str, Any]
+) -> tuple[dict[str, str | None] | None, dict[str, str]]:
+    """record.lineage 재료 — text 계열 parent(정제·조각 등) 문서의 {문서 id 또는 조각의 source_doc_id: exclude_reason}과 조각 {id: sha256}.
+    text 계열 parent 가 없으면 (None, {})."""
+    docs: dict[str, str | None] | None = None
+    chunks: dict[str, str] = {}
+    for _role, d, pm in _parent_dirs(out, m):
+        if d is None or pm.get("type") not in TEXT_PARENTS:
+            continue
+        docs = docs if docs is not None else {}
+        for r in iter_shards(d / "documents"):
+            ex = (
+                (r.get("labels") or {}).get("exclude_reason")
+                if isinstance(r.get("labels"), Mapping)
+                else None
+            )
+            docs.setdefault(r["id"], ex)
+            md = r.get("metadata") or {}
+            if pm.get("type") == "source_chunks":
+                if md.get("source_doc_id"):
+                    docs.setdefault(str(md["source_doc_id"]), ex)
+                ch = md.get("chunk") or {}
+                if isinstance(ch, Mapping) and ch.get("sha256"):
+                    chunks[r["id"]] = str(ch["sha256"])
+    return docs, chunks
+
+
+def record_problems(r: Any) -> str | None:
+    """training_jsonl 꼴 + sft 가 읽는 칸(meta.task·exposure_key) — 어긋나면 사유."""
+    meta = r.get("meta") if isinstance(r, Mapping) else None
+    if not (
+        isinstance(r, Mapping)
+        and isinstance(r.get("id"), str)
+        and r["id"]
+        and isinstance(r.get("task_name"), str)
+        and isinstance(r.get("messages"), list)
+        and r["messages"]
+        and isinstance(meta, Mapping)
+        and all(k in meta for k in TRAIN_META_KEYS)
+        and isinstance(meta.get("source"), str)
+        and isinstance(meta.get("task"), Mapping)
+        and isinstance(meta.get("exposure_key"), str)
+        and meta["exposure_key"]
+    ):
+        return "record.required_fields"
+    roles = [m.get("role") if isinstance(m, Mapping) else None for m in r["messages"]]
+    body = [x for x in roles if x != "system"]
+    ok = (
+        all(
+            isinstance(m, Mapping) and isinstance(m.get("content"), str) and m["content"]
+            for m in r["messages"]
+        )
+        and all(x in ("system", "user", "assistant") for x in roles)
+        and "system" not in roles[1:]
+        and body
+        and body[0] == "user"
+        and body[-1] == "assistant"
+        and all(body[i] != body[i + 1] for i in range(len(body) - 1))
+    )
+    return None if ok else "messages.roles"
+
+
+def response_text(rec: Mapping[str, Any]) -> str:
+    return next(m["content"] for m in reversed(rec["messages"]) if m.get("role") == "assistant")
+
+
+def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
+    meta = rec["meta"]
+    task = meta.get("task") or {}
+    src = str(meta["source"])
+    lists = {
+        "safety": p.general_safety_sources,
+        "general": p.general_sources,
+        "domain": p.domain_sources or [],
+    }
+    hits = [b for b, v in lists.items() if src in v]
+    reading = task.get("family") == "reading"
+    return Rec(
+        rid=rec["id"],
+        inp=inp,
+        role=role,
+        rec=rec,
+        source=src,
+        bucket=hits[0] if len(hits) == 1 else None,
+        police=bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
+        generated=role == "generated",
+        reading=reading,
+        admin_reading=reading and src in ADMIN_DOC_READING_SOURCES,
+        explanatory=role == "generated" and task.get("form") == "explanatory",
+        safety=task.get("safety") if src in p.general_safety_sources else None,
+        order=_order(p.seed or "", f"{inp}\x1f{rec['id']}"),
+    )
+
+
+# ───────────────────────────── 계획(몫 맞추기) ─────────────────────────────
+
+
+@dataclass
+class Plan:
+    total: int
+    picks: list[tuple[Rec, int]]  # (레코드, 반복 번호 0..)
+    shares: dict[str, dict[str, Any]]
+    dropped_by_cap: dict[str, int]
+    capped: set[str]
+    fill: dict[str, dict[str, int]] = field(
+        default_factory=dict
+    )  # 채우기 목표·실제(모자라면 어느 갈래가 먼저인지)
+
+    @property
+    def ok(self) -> bool:
+        return all(s["ok"] for s in self.shares.values())
+
+    def failing(self) -> list[str]:
+        """맞지 않는 몫 규칙 + 목표만큼 채우지 못한 갈래(`채우기.<갈래> 목표/실제`) — 총 건수가 모자랄 때 원인 갈래를 함께 알림."""
+        short = [
+            f"채우기.{k} {v['got']}/{v['target']}"
+            for k, v in self.fill.items()
+            if v["got"] < v["target"]
+        ]
+        return [k for k, s in self.shares.items() if not s["ok"]] + short
+
+
+def targets(p: SftParams, n: int) -> dict[str, int]:
+    n_general_all = _half_up(n * p.general_ratio)
+    n_safety = min(_half_up(n * p.general_safety), n_general_all)
+    n_general = n_general_all - n_safety
+    n_domain = n - n_general_all
+    refuse = _half_up(n_safety * p.safety_refuse_share)
+    return {
+        "safety": n_safety,
+        "refuse": refuse,
+        "comply": n_safety - refuse,
+        "general": n_general,
+        "domain": n_domain,
+        "police_min": math.ceil(n_domain * p.police_share_min - 1e-9),
+    }
+
+
+def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
+    """총 건수 n 의 결정적 계획 — 안전(거절·수행) → 일반(045 먼저) → 도메인(경찰: 사람 저작 → 생성 → 반복, 그다음 나머지).
+    고를 때 상한(생성분·독해·행정문서 독해·생성 안 설명형·일반 원천별)을 넘는 레코드는 건너뜀(순서 끝이 덜어짐). 몫은 shares_of 가 셈."""
+    t = targets(p, n)
+    reps = p.sft_max_repeats
+    elig = sorted(
+        (r for r in recs if r.why is None and r.bucket is not None), key=lambda r: r.order
+    )
+    count: Counter[str] = Counter()
+    picks: list[tuple[Rec, int]] = []
+    capped: dict[str, str] = {}
+    st: Counter[str] = Counter()
+    gcap = {
+        s: math.floor(c * t["general"] + 1e-9)
+        for s, c in p.general_source_caps.items()
+        if c is not None
+    }
+    dom = t["domain"]
+    caps = {
+        "generated_in_domain": math.floor(dom * p.generated_share_max + 1e-9),
+        "reading_in_domain": math.floor(dom * p.domain_reading_max + 1e-9),
+        "admin_reading_in_domain": math.floor(dom * p.admin_doc_reading_max + 1e-9),
+    }
+
+    def key(r: Rec) -> str:
+        return f"{r.inp}\x1f{r.rid}"
+
+    def cap_reject(r: Rec) -> str | None:
+        if r.bucket == "domain":
+            if r.generated and st["dom_gen"] + 1 > caps["generated_in_domain"]:
+                return "generated_in_domain"
+            if r.reading and st["dom_read"] + 1 > caps["reading_in_domain"]:
+                return "reading_in_domain"
+            if r.admin_reading and st["dom_admin"] + 1 > caps["admin_reading_in_domain"]:
+                return "admin_reading_in_domain"
+        if r.explanatory and st["expl"] + 1 > p.explanatory_max_share * (st["gen"] + 1) + 1e-9:
+            return "explanatory_in_generated"
+        if (
+            r.bucket == "general"
+            and r.source in gcap
+            and st[f"gsrc:{r.source}"] + 1 > gcap[r.source]
+        ):
+            return f"general_source.{r.source}"
+        return None
+
+    def add(r: Rec) -> None:
+        picks.append((r, count[key(r)]))
+        count[key(r)] += 1
+        st[r.bucket or ""] += 1
+        if r.generated:
+            st["gen"] += 1
+        if r.explanatory:
+            st["expl"] += 1
+        if r.bucket == "domain":
+            st["dom_gen"] += r.generated
+            st["dom_read"] += r.reading
+            st["dom_admin"] += r.admin_reading
+            st["dom_police"] += r.police
+        if r.bucket == "safety":
+            st["refuse" if r.safety == "refuse" else "comply"] += 1
+        if r.bucket == "general":
+            st[f"gsrc:{r.source}"] += 1
+
+    def take(stages: list[tuple[list[Rec], int]], counter: str, target: int) -> None:
+        for pool, k in stages:
+            for r in pool:
+                if st[counter] >= target:
+                    return
+                if count[key(r)] != k:
+                    continue
+                why = cap_reject(r)
+                if why is not None:
+                    capped.setdefault(key(r), why)
+                    continue
+                add(r)
+
+    def levels(*pools: list[Rec]) -> list[tuple[list[Rec], int]]:
+        return [(pool, k) for k in range(reps) for pool in pools]
+
+    by = {b: [r for r in elig if r.bucket == b] for b in BUCKETS}
+    refuse = [r for r in by["safety"] if r.safety == "refuse"]
+    comply = [r for r in by["safety"] if r.safety == "comply"]
+    take(levels(refuse), "refuse", t["refuse"])
+    take(levels(comply), "comply", t["comply"])
+    first = [r for r in by["general"] if r.source in GENERAL_FIRST_SOURCES]
+    rest = [r for r in by["general"] if r.source not in GENERAL_FIRST_SOURCES]
+    take(levels(first, rest), "general", t["general"])
+    ph = [r for r in by["domain"] if r.police and not r.generated]
+    pg = [r for r in by["domain"] if r.police and r.generated]
+    take(levels(ph, pg), "dom_police", t["police_min"])
+    take(levels(by["domain"]), "domain", t["domain"])
+    picked = {key(r) for r, _k in picks}
+    dropped = Counter(v for k, v in capped.items() if k not in picked)
+    shares = shares_of(
+        [
+            (
+                r.bucket,
+                r.police,
+                r.generated,
+                r.reading,
+                r.admin_reading,
+                r.explanatory,
+                r.safety,
+                r.source,
+            )
+            for r, _k in picks
+        ],
+        p,
+        n,
+    )
+    fill = {
+        k: {"target": t[c], "got": st[g]}
+        for k, c, g in (
+            ("safety_refuse", "refuse", "refuse"),
+            ("safety_comply", "comply", "comply"),
+            ("general", "general", "general"),
+            ("police_in_domain", "police_min", "dom_police"),
+            ("domain", "domain", "domain"),
+        )
+    }
+    return Plan(n, picks, shares, dict(sorted(dropped.items())), set(capped) - picked, fill)
+
+
+def shares_of(
+    rows: list[tuple[Any, ...]], p: SftParams, n: int | None
+) -> dict[str, dict[str, Any]]:
+    """mix.shares — 행 = (bucket, police, generated, reading, admin_reading, explanatory, safety, source). 계획과 사후 재셈이 같은 정의를 씀."""
+    c: Counter[str] = Counter()
+    gsrc: Counter[str] = Counter()
+    for b, pol, gen, rd, adm, ex, saf, src in rows:
+        c[b] += 1
+        c["all"] += 1
+        if gen:
+            c["gen"] += 1
+            c["expl"] += bool(ex)
+        if b == "domain":
+            c["dom_police"] += bool(pol)
+            c["dom_gen"] += bool(gen)
+            c["dom_read"] += bool(rd)
+            c["dom_admin"] += bool(adm)
+        if b == "safety" and saf == "refuse":
+            c["refuse"] += 1
+        if b == "general":
+            gsrc[src] += 1
+    tol = p.share_tolerance
+
+    def rule(key: str, kind: str, nominal: Any, num: int, den: int, t: float) -> dict[str, Any]:
+        """ok — 상한: 건수 ≤ 명목 × 분모(오차 0). 하한·목표: 건수가 명목 × 분모에서 max(허용 × 분모, 반 건) 안.
+        「반 건」 = 정수 눈금(granularity = 0.5 / 분모) — 건수로는 그보다 가까이 맞출 수 없어서(설계 범위 — 회차 메모). 큰 분모에서는 허용이 이김."""
+        real = (num / den) if den else None
+        gran = (0.5 / den) if den else None
+        slack = max(t * den, 0.5) if den else 0.0
+        if kind == "cap":
+            ok = real is None or num <= nominal * den + 1e-9
+        elif kind == "min":
+            ok = real is not None and num >= nominal * den - slack - 1e-9
+        else:
+            ok = real is not None and abs(num - nominal * den) <= slack + 1e-9
+        return {
+            "key": key,
+            "kind": kind,
+            "nominal": nominal,
+            "realized": real,
+            "tolerance": t,
+            "granularity": gran,
+            "basis": "records",
+            "numerator": num,
+            "denominator": den,
+            "ok": ok,
+        }
+
+    out: dict[str, dict[str, Any]] = {}
+    total_ok = n is not None and abs(c["all"] - n) <= tol.budget_rel * n + 1e-9
+    out["total"] = {
+        "key": "mix.sft_total_records",
+        "kind": "target",
+        "nominal": n,
+        "realized": c["all"],
+        "tolerance": tol.budget_rel,
+        "granularity": None,
+        "basis": "records",
+        "numerator": c["all"],
+        "denominator": None,
+        "ok": bool(total_ok),
+    }
+    out["general"] = rule(
+        "sft.general_ratio",
+        "target",
+        p.general_ratio,
+        c["general"] + c["safety"],
+        c["all"],
+        tol.share_abs,
+    )
+    out["safety"] = rule(
+        "sft.general_safety", "target", p.general_safety, c["safety"], c["all"], tol.share_abs
+    )
+    out["safety_refuse"] = rule(
+        "sft.mix.safety_refuse_share",
+        "target",
+        p.safety_refuse_share,
+        c["refuse"],
+        c["safety"],
+        tol.share_abs,
+    )
+    if not c["safety"] and p.general_safety == 0:
+        out["safety_refuse"]["ok"] = (
+            True  # 안전 몫 0 이면 거절 몫은 뜻이 없음(분모 0 — realized null)
+        )
+    out["police_in_domain"] = rule(
+        "sft.mix.police_share_min",
+        "min",
+        p.police_share_min,
+        c["dom_police"],
+        c["domain"],
+        tol.share_abs,
+    )
+    out["generated_in_domain"] = rule(
+        "sft.mix.generated_share_max", "cap", p.generated_share_max, c["dom_gen"], c["domain"], 0.0
+    )
+    out["reading_in_domain"] = rule(
+        "sft.mix.domain_reading_max", "cap", p.domain_reading_max, c["dom_read"], c["domain"], 0.0
+    )
+    out["admin_reading_in_domain"] = rule(
+        "sft.mix.admin_doc_reading_max",
+        "cap",
+        p.admin_doc_reading_max,
+        c["dom_admin"],
+        c["domain"],
+        0.0,
+    )
+    out["explanatory_in_generated"] = rule(
+        "synth.domain_doc_qa.explanatory_max_share",
+        "cap",
+        p.explanatory_max_share,
+        c["expl"],
+        c["gen"],
+        0.0,
+    )
+    for s, cap in sorted(p.general_source_caps.items()):
+        if cap is not None:
+            out[f"general_source.{s}"] = rule(
+                f"sft.mix.general_source_caps.{s}", "cap", cap, gsrc[s], c["general"], 0.0
+            )
+    return out
+
+
+def capacity(recs: list[Rec], p: SftParams) -> dict[str, Any]:
+    """모든 몫 규칙을 지키는 가장 큰 총 건수 — 같은 계획 함수로 찾음(위에서 반씩 내려가 가능한 점을 찾고, 그 위 경계를 이분 탐색)."""
+    elig = sum(1 for r in recs if r.why is None and r.bucket is not None)
+    hi = elig * p.sft_max_repeats
+    if hi == 0:
+        return {"max_total_records": 0, "limited_by": ["재료 없음"]}
+    n, ok_n = hi, None
+    while n >= 1:
+        if plan(recs, p, n).ok:
+            ok_n = n
+            break
+        n //= 2
+    if ok_n is None:
+        return {"max_total_records": 0, "limited_by": plan(recs, p, max(1, hi)).failing()}
+    lo, top = ok_n, min(hi, ok_n * 2)
+    while lo < top:
+        mid = (lo + top + 1) // 2
+        if plan(recs, p, mid).ok:
+            lo = mid
+        else:
+            top = mid - 1
+    return {
+        "max_total_records": lo,
+        "limited_by": plan(recs, p, lo + 1).failing()
+        if lo < hi
+        else ["재료 전부 사용(반복 상한까지)"],
+    }
+
+
+# ───────────────────────────── precheck ─────────────────────────────
+
+
+def _view_values(p: SftParams) -> dict[str, Any]:
+    return {v: getattr(p, v) for v in VIEW_PARAMS}
+
+
+def _value_findings(p: SftParams) -> list[checks.Finding]:
+    """params.values_present — 사람이 정할 값이 비었으면 기본값으로 대신하지 않음(총 건수 null 은 최대값을 센 뒤 따로)."""
+    f = []
+    miss = []
+    if p.long_response_max_tokens == "pending":
+        miss.append(("sft.mix.long_response_max_tokens", "pending"))
+    if p.domain_sources is None:
+        miss.append(("sft.mix.domain_sources", None))
+    if p.seed is None:
+        miss.append(("mix.seed", None))
+    miss += [
+        (f"sft.mix.general_source_caps.{s}", None)
+        for s, c in sorted(p.general_source_caps.items())
+        if c is None
+    ]
+    for k, v in miss:
+        f.append(
+            checks.Finding(
+                "params.values_present",
+                "param_value_missing",
+                f"설정 `{k}` 가 아직 정해지지 않았습니다({v!r}) — 기본값으로 대신하지 않음",
+            )
+        )
+    return f
+
+
+def _list_findings(p: SftParams) -> list[checks.Finding]:
+    """닫힌 목록 셋이 서로 겹치지 않고, 017 뉴스 MRC 가 news_mrc_share 대로 일반 목록에 있음."""
+    f = []
+    lists = {
+        "sft.general_sources": p.general_sources,
+        "sft.general_safety_sources": p.general_safety_sources,
+        "sft.mix.domain_sources": p.domain_sources or [],
+    }
+    seen: dict[str, list[str]] = {}
+    for k, v in lists.items():
+        for s in v:
+            seen.setdefault(s, []).append(k)
+    for s, ks in sorted(seen.items()):
+        if len(ks) > 1:
+            f.append(
+                checks.Finding(
+                    "inputs.sources_assigned",
+                    "source_not_in_list",
+                    f"원천 `{s}` 가 목록 둘 이상({', '.join(ks)})에 있음 — 한 목록에만",
+                )
+            )
+    if p.news_mrc_share == "general" and (
+        NEWS_MRC_SOURCE not in p.general_sources or NEWS_MRC_SOURCE in (p.domain_sources or [])
+    ):
+        f.append(
+            checks.Finding(
+                "inputs.sources_assigned",
+                "source_not_in_list",
+                f"sft.mix.news_mrc_share = general 인데 017 뉴스 MRC(`{NEWS_MRC_SOURCE}`)가 일반 목록에 없거나 도메인 목록에 있음",
+            )
+        )
+    return f
+
+
+def _registry_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
+    probs, _h0, ctx.v0_units = registry_problems(ctx.one("registry").dir)
+    f += [
+        checks.Finding("inputs.boundary_recheck", "input_invalid", f"registry {n}: {m}")
+        for n, m in probs
+    ]
+    v1 = ctx.one("registry_v01")
+    probs, h1, ctx.v01_units = registry_problems(v1.dir)
+    f += [
+        checks.Finding("inputs.boundary_recheck", "input_invalid", f"registry_v01 {n}: {m}")
+        for n, m in probs
+    ]
+    want = ctx.one("registry").manifest["content_id"]
+    ins = [x.get("content_id") for x in ((h1 or {}).get("inputs") or []) if isinstance(x, Mapping)]
+    if (h1 or {}).get("version") != "v0.1" or want not in ins:
+        f.append(
+            checks.Finding(
+                "inputs.registry_v01_contains",
+                "input_invalid",
+                f"registry_v01: registry.json version {(h1 or {}).get('version')!r}(v0.1 이어야 함)·inputs 에 이 실행의 registry {want[:19]} 가 {'있음' if want in ins else '없음'}",
+            )
+        )
+    lack = {u["unit_id"] for u in ctx.v0_units} - {u["unit_id"] for u in ctx.v01_units}
+    if lack:
+        f.append(
+            checks.Finding(
+                "inputs.registry_v01_contains",
+                "input_invalid",
+                f"registry_v01 가 v0 단위 {len(lack)} 개를 품지 않음 — {sorted(lack)[:3]}",
+            )
+        )
+
+
+def _blocklist_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
+    bl = ctx.one("blocklist")
+    probs, _head, rows = blocklist_problems(bl.dir, N.KNOWN_NORMS)
+    for n, m in probs:
+        f.append(
+            checks.Finding(
+                "inputs.blocklist_norm"
+                if n == "blocklist.norm_declared"
+                else "inputs.boundary_recheck",
+                "input_invalid",
+                f"blocklist {n}: {m}",
+            )
+        )
+    ctx.block["blocklist"] = {str(r["key"]) for r in rows}
+    ctx.block_ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(bl.dir / "ids")}
+    regs = [
+        pp["content_id"] for pp in bl.manifest.get("parents") or [] if pp.get("role") == "registry"
+    ]
+    v1 = ctx.one("registry_v01").manifest["content_id"]
+    if regs != [v1]:
+        f.append(
+            checks.Finding(
+                "inputs.blocklist_parent",
+                "input_invalid",
+                f"blocklist: parent registry {regs} ≠ 이 실행의 registry_v01 {v1[:19]} — 차단목록 v0.1 은 v0.1 에 매달림(§18.1)",
+            )
+        )
+    ctx.block["add"] = set()
+    for x in ctx.of("blocklist_add"):
+        probs, head, rows = blocklist_problems(x.dir, N.KNOWN_NORMS)
+        for n, m in probs:
+            f.append(
+                checks.Finding(
+                    "inputs.blocklist_norm"
+                    if n == "blocklist.norm_declared"
+                    else "inputs.boundary_recheck",
+                    "input_invalid",
+                    f"{x.key} {n}: {m}",
+                )
+            )
+        if ((head or {}).get("layers") or {}).get("ids") != 0:
+            f.append(
+                checks.Finding(
+                    "inputs.blocklist_add_derived_only",
+                    "input_invalid",
+                    f"{x.key}({x.name}): id 층 {((head or {}).get('layers') or {}).get('ids')!r} 줄 — 덧붙는 차단목록은 파생 층만(id 층 0 줄)",
+                )
+            )
+        ctx.block["add"] |= {str(r["key"]) for r in rows}
+
+
+def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
+    """inputs.producer_config_same(§19.3 ⑥) — 입력 산출의 resolved_config 에 같은 뜻의 값이 있으면 이 실행 값과 같아야 함."""
+    p = ctx.params
+    assert p is not None
+    pairs = (
+        ("share_tags_known", "sft.mix.police_share_targets", p.police_share_targets),
+        (
+            "explanatory_max_share",
+            "synth.domain_doc_qa.explanatory_max_share",
+            p.explanatory_max_share,
+        ),
+        (
+            "knowledge_dialog_reference_loss",
+            "qa.knowledge_dialog_reference_loss",
+            p.knowledge_dialog_reference_loss,
+        ),
+    )
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        try:
+            rp = A.resolved_params(x.dir)
+        except (OSError, ValueError, KeyError) as e:
+            f.append(
+                checks.Finding(
+                    "inputs.producer_config_same",
+                    "input_invalid",
+                    f"{x.key}: resolved_config 를 읽지 못함 — {e}",
+                )
+            )
+            continue
+        for pk, ck, mine in pairs:
+            if rp.get(pk) is None:
+                continue
+            if CR._norm(rp[pk]) != CR._norm(mine):
+                f.append(
+                    checks.Finding(
+                        "inputs.producer_config_same",
+                        "producer_config_mismatch",
+                        f"입력 `{x.name}` 을 만들 때의 설정 `{ck}`({rp[pk]!r})가 지금 설정({mine!r})과 다름",
+                    )
+                )
+
+
+def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
+    """입력 레코드 전수 — 꼴·id 순서·보존 단위 v0(split.* — 어기면 입력 결함)·계보(record.lineage)·생성분 gen.* 를 소비자로서 다시 보고(§19.4.4),
+    판 6 거름(v0.1 추가 단위·차단목록)·원천 목록 배정을 레코드마다 적는다."""
+    p = ctx.params
+    assert p is not None
+    v0 = unit_index(ctx.v0_units)
+    add = added_units(ctx.v0_units, ctx.v01_units)
+    v01 = unit_index(add)
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        regs = {
+            pp["content_id"]
+            for pp in x.manifest.get("parents") or []
+            if pp.get("role") == "registry"
+        }
+        allowed = {
+            ctx.one("registry").manifest["content_id"],
+            ctx.one("registry_v01").manifest["content_id"],
+        }
+        if not regs or not regs <= allowed:
+            f.append(
+                checks.Finding(
+                    "inputs.registry_same",
+                    "input_invalid",
+                    f"{x.key}: parent registry {sorted(regs)} 가 이 실행의 registry·registry_v01 가 아님",
+                )
+            )
+        for msg in shard_layout(x.dir, "records"):
+            f.append(
+                checks.Finding(
+                    "inputs.boundary_recheck",
+                    "input_invalid",
+                    f"{x.key} layout.records_shards: {msg}",
+                )
+            )
+        try:
+            docs, chunks = lineage_index(Path(out), x.manifest)
+        except (OSError, ValueError, KeyError) as e:
+            f.append(
+                checks.Finding(
+                    "inputs.boundary_recheck",
+                    "input_invalid",
+                    f"{x.key} record.lineage: parent 를 읽지 못함 — {e}",
+                )
+            )
+            docs, chunks = {}, {}
+        rows = list(iter_shards(x.dir / "records"))
+        if p.limit is not None and not A.is_sample(x.manifest, x.dir):
+            keep = set(
+                sorted(
+                    (r.get("id", "") for r in rows),
+                    key=lambda i: hashlib.sha256(i.encode()).hexdigest(),
+                )[: p.limit]
+            )
+            rows = [r for r in rows if r.get("id") in keep]
+        bad: Counter[str] = Counter()
+        example: dict[str, str] = {}
+        prev = None
+        gens: set[str] = set()
+        for r in rows:
+            why = record_problems(r)
+            if why is not None:
+                bad[why] += 1
+                example.setdefault(why, str(r.get("id") if isinstance(r, Mapping) else r)[:80])
+                continue
+            if prev is not None and not prev < r["id"]:
+                bad["record.order_by_id"] += 1
+                example.setdefault("record.order_by_id", r["id"])
+            prev = r["id"]
+            if not nfc_ok(r):
+                bad["text.nfc"] += 1
+                example.setdefault("text.nfc", r["id"])
+            if (h := unit_hit(r, v0)) is not None:
+                bad["split.no_registered_units"] += 1
+                example.setdefault("split.no_registered_units", f"{r['id']} ↔ {h[1]['unit_id']}")
+            sd = r["meta"]["source_doc_id"]
+            if docs is None or sd not in docs:
+                bad["record.lineage"] += 1
+                example.setdefault(
+                    "record.lineage", f"{r['id']}: 원천 문서 {sd} 가 text 계열 parent 에 없음"
+                )
+            elif docs[sd] is not None:
+                bad["record.lineage"] += 1
+                example.setdefault(
+                    "record.lineage", f"{r['id']}: 원천 문서가 제외 라벨({docs[sd]})"
+                )
+            if x.role == "generated":
+                g = r["meta"].get("gen") or {}
+                gens.add(str((g.get("generator") or {}).get("name")))
+                if chunks.get(str(g.get("unit_id"))) != g.get("chunk_sha256"):
+                    bad["gen.unit_lineage"] += 1
+                    example.setdefault(
+                        "gen.unit_lineage",
+                        f"{r['id']}: gen.unit_id {g.get('unit_id')} 의 조각 sha 가 조상 source_chunks 와 다름",
+                    )
+                if unit_hit(r, v0) is not None:
+                    bad["inputs.gen_no_held_out"] += 1
+                    example.setdefault("inputs.gen_no_held_out", r["id"])
+            rec = classify(r, x.role, x.key, p)
+            if rec.bucket == "safety" and rec.safety not in SAFETY_LABELS:
+                bad["safety.label"] += 1
+                example.setdefault(
+                    "safety.label",
+                    f"{r['id']}: 안전 레코드의 거절·수행 라벨(meta.task.safety ∈ {list(SAFETY_LABELS)})이 없음",
+                )
+            ctx.recs.append(rec)
+        if x.role == "generated" and len(gens) > 1:
+            bad["gen.single_model"] += 1
+            example["gen.single_model"] = f"generator 이름 {sorted(gens)}"
+        for k, n in sorted(bad.items()):
+            item = (
+                "inputs.gen_no_held_out"
+                if k == "inputs.gen_no_held_out"
+                else "inputs.boundary_recheck"
+            )
+            f.append(
+                checks.Finding(
+                    item,
+                    "input_invalid",
+                    f"{x.key}({x.name}) {k}: {n} 건 — 예 {example.get(k, '')}",
+                )
+            )
+    ids = Counter((r.inp, r.rid) for r in ctx.recs)
+    if dup := [k for k, n in ids.items() if n > 1]:
+        f.append(
+            checks.Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                f"record.id_unique: 같은 입력 안 같은 id {len(dup)} — {dup[:3]}",
+            )
+        )
+    # 거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나
+    for rec in ctx.recs:
+        r = rec.rec
+        if rec.source in p.excluded_sources:
+            rec.why = "excluded_source"
+            continue
+        if (h := unit_hit(r, v01)) is not None:
+            rec.why = (
+                "exclude_doc_v01"
+                if h[1].get("train_policy") == "exclude_doc"
+                else "registered_unit_v01"
+            )
+            continue
+        if (b := block_source(r, ctx.block, ctx.block_ids)) is not None:
+            rec.why, rec.block_from = "blocklist", b
+    unknown = sorted({r.source for r in ctx.recs if r.why is None and r.bucket is None})
+    for s in unknown:
+        f.append(
+            checks.Finding(
+                "inputs.sources_assigned",
+                "source_not_in_list",
+                f"원천 `{s}` 의 지시학습 레코드 {sum(1 for r in ctx.recs if r.source == s)} 건이 일반·안전·도메인 원천 목록 어디에도 없음(닫힌 목록)",
+            )
+        )
+
+
+def long_response_filter(ctx: Ctx) -> None:
+    """긴 응답(C11): 정수 상한이면 응답 토큰(입력 tokenizer)이 넘는 레코드를 뺌. none 은 상한 없음."""
+    p = ctx.params
+    assert p is not None
+    if not isinstance(p.long_response_max_tokens, int):
+        return
+    todo = [r for r in ctx.recs if r.why is None]
+    for i in range(0, len(todo), 256):
+        batch = todo[i : i + 256]
+        for r, enc in zip(
+            batch,
+            ctx.tok.encode_batch([response_text(x.rec) for x in batch], add_special_tokens=False),
+            strict=True,
+        ):
+            r.resp_tokens = len(enc.ids)
+            if r.resp_tokens > p.long_response_max_tokens:
+                r.why = "long_response"
+
+
+def precheck(
+    raw: Mapping[str, Any], out: Path, *, key_of: Any = None
+) -> tuple[list[checks.Finding], Ctx]:
+    """sft 의 시작 전 전수 조사 — 설정 읽기·값·입력 경계·판 6·목록 배정·계획(몫)·출력 자리까지. 레코드를 모두 읽어 계획을 세운다(run 이 그대로 씀)."""
+    f: list[checks.Finding] = []
+    out = Path(out)
+    ctx = load_inputs(raw, out, f)
+    p = ctx.params
+    if p is None:
+        return f, ctx
+    cf, ctx.config_counts = CR.check(
+        _view_values(p),
+        p.model_dump(mode="json"),
+        {
+            k: (v.default if not v.is_required() else None)
+            for k, v in SftParams.model_fields.items()
+        },
+        SFT,
+        CR.CONFIG_READS,
+    )
+    f += [checks.Finding(x.item, x.error, x.message) for x in cf]
+    f += _value_findings(p)
+    f += _list_findings(p)
+    if len(ctx.inputs) != len(p.human) + len(p.generated) + len(p.blocklist_add) + 4:
+        return f, ctx
+    for x in ctx.inputs:
+        try:
+            why = checks._sample_problem(x.manifest, x.dir, consumer_is_sample=p.limit is not None)
+        except (M.ManifestError, OSError, ValueError, KeyError) as e:
+            why = f"표본 여부를 판정하지 못함 — {e}"
+        if why:
+            f.append(checks.Finding("inputs.not_sample", "input_is_sample", f"{x.key}: {why}"))
+    _registry_findings(ctx, f)
+    _blocklist_findings(ctx, f)
+    tctx = checks.Ctx(
+        inputs=[
+            checks.Input(x.role, x.index, x.ref, x.dir, x.manifest) for x in ctx.of("tokenizer")
+        ]
+    )
+    checks._tokenizer_findings(tctx, f)
+    ctx.tokenizer_line = tctx.tokenizer_line
+    _producer_findings(ctx, f)
+    for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
+        f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        if (x.manifest.get("rights") or {}).get("train", "deny") == "deny":
+            f.append(
+                checks.Finding(
+                    "rights.train_allowed",
+                    "rights_action_denied",
+                    f"{x.key}({x.name}): rights.train = deny",
+                )
+            )
+    if any(
+        x.error in ("input_missing", "input_invalid", "edges_tokenizer_mismatch")
+        and x.item != "inputs.producer_config_same"
+        for x in f
+    ):
+        return f, ctx
+    read_records(ctx, out, f)
+    if f:
+        return f, ctx
+    from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck tokenizer.probes_match 가 있음을 확인)
+
+    assert tctx.tok_dir is not None
+    ctx.tok = Tokenizer.from_file(str(tctx.tok_dir / "tokenizer.json"))
+    long_response_filter(ctx)
+    ctx.capacity = capacity(ctx.recs, p)
+    if p.sft_total_records is None:
+        f.append(
+            checks.Finding(
+                "params.values_present",
+                "param_value_missing",
+                f"설정 `mix.sft_total_records` 가 아직 정해지지 않았습니다(None). 지금 재료·반복 상한 {p.sft_max_repeats} 로 모든 몫을 지키는 최대 총 건수 = "
+                f"{ctx.capacity['max_total_records']}(그 위에서 먼저 모자라는 규칙: {', '.join(ctx.capacity['limited_by'])}) — 사람이 값을 정해 config.local.yaml 에 적습니다(Q2-176 ①)",
+            )
+        )
+        return f, ctx
+    ctx.plan = plan(ctx.recs, p, p.sft_total_records)
+    short = [x for x in ctx.plan.failing() if x.startswith("채우기.")]
+    for k in [x for x in ctx.plan.failing() if x in ctx.plan.shares]:
+        s = ctx.plan.shares[k]
+
+        f.append(
+            checks.Finding(
+                "inputs.shares_feasible",
+                "share_unmet",
+                f"{k} 몫이 설정과 맞지 않습니다 — 설정 {s['nominal']}({s['key']}, {s['kind']}), 지금 재료로 {s['realized']}"
+                f"({s['numerator']}/{s['denominator']}, 허용 ±{s['tolerance']}). 모자란 갈래 {short or '없음'} · 지금 재료의 최대 총 건수 {ctx.capacity['max_total_records']}",
+            )
+        )
+    if f:
+        return f, ctx
+    checks._output_findings(ctx, f, out, key_of)  # type: ignore[arg-type]
+    return f, ctx
+
+
+# ───────────────────────────── 실행 ─────────────────────────────
+
+
+def parents_of(p: SftParams) -> list[dict[str, str]]:
+    out = [{"role": "human", "content_id": r.content_id} for r in p.human]
+    out += [{"role": "generated", "content_id": r.content_id} for r in p.generated]
+    out += [
+        {"role": k, "content_id": getattr(p, k).content_id}
+        for k in ("registry", "registry_v01", "blocklist")
+    ]
+    out += [{"role": "blocklist_add", "content_id": r.content_id} for r in p.blocklist_add]
+    out.append({"role": "tokenizer", "content_id": p.tokenizer.content_id})
+    return out
+
+
+def body_and_key(p: SftParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
+    from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — cli 가 이 모듈을 부름(순환 방지)
+
+    params = {k: v for k, v in p.model_dump(mode="json").items() if k not in SFT_CACHE_IGNORE}
+    body = {
+        "tool": TOOL,
+        "tool_version": TOOL_VERSION,
+        "role": ROLE,
+        "command": SFT,
+        "contract_version": CONTRACT_VERSION,
+        "params": params,
+        "params_hash_excludes": list(SFT_CACHE_IGNORE),
+        "parents_in_run": {},
+    }
+    key = M.derivation_key(
+        parents=parents_of(p),
+        params_hash=M.params_hash(params),
+        resolved_config_sha256=M.resolved_config_sha256(body=body),
+        tool=TOOL,
+        tool_version=TOOL_VERSION,
+        engine="builtin",
+        engine_versions=engine_versions(),
+        contract_version=CONTRACT_VERSION,
+        source_digest=M.tree_digest([SRC_DIR], ROOT),
+        image_digest=None,
+        tokenizer_line=tokenizer_line,
+        chat_line=None,
+        seed=None,
+    )
+    return body, key
+
+
+def out_id(rid: str, k: int) -> str:
+    return rid if k == 0 else f"{rid}~r{k}"
+
+
+def output_rows(pl: Plan) -> list[dict[str, Any]]:
+    rows = []
+    for r, k in pl.picks:
+        o = copy.deepcopy(r.rec)
+        o["id"] = out_id(r.rid, k)
+        o["meta"]["mix"] = {
+            "bucket": r.bucket,
+            "police": r.police,
+            "generated": r.generated,
+            "reading": r.reading,
+            "repeat": k,
+            "input": r.inp,
+        }
+        rows.append(o)
+    rows.sort(key=lambda o: o["id"])
+    return rows
+
+
+def sft_meaning() -> dict[str, Any]:
+    return {
+        **MEASURES_MEANING,
+        "names": {n: m for n, m in MEASURES_MEANING["names"].items() if n in checks.SFT_MEASURES},
+    }
+
+
+def evidence_tokens(ctx: Ctx, pl: Plan) -> dict[str, int]:
+    resp = ev = 0
+    occ = Counter(f"{r.inp}\x1f{r.rid}" for r, _k in pl.picks)
+    seen: dict[str, Rec] = {f"{r.inp}\x1f{r.rid}": r for r, _k in pl.picks}
+    items = sorted(seen.items())
+    for i in range(0, len(items), 256):
+        batch = items[i : i + 256]
+        texts = [response_text(r.rec) for _k, r in batch]
+        spans = []
+        for (_k, r), t in zip(batch, texts, strict=True):
+            sp = (r.rec["meta"].get("task") or {}).get("evidence_span")
+            spans.append(t[sp[0] : sp[1]] if isinstance(sp, list) and len(sp) == 2 else "")
+        a = ctx.tok.encode_batch(texts, add_special_tokens=False)
+        b = ctx.tok.encode_batch(spans, add_special_tokens=False)
+        for (k, _r), ea, eb, sp in zip(batch, a, b, spans, strict=True):
+            resp += len(ea.ids) * occ[k]
+            ev += (len(eb.ids) if sp else 0) * occ[k]
+    return {"response_tokens": resp, "evidence_tokens": ev, "without_evidence": resp - ev}
+
+
+def exposure_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    c = Counter(o["meta"]["exposure_key"] for o in rows)
+    return [{"exposure_key": k, "count": n, "by_channel": {"sft": n}} for k, n in sorted(c.items())]
+
+
+def ledger(ctx: Ctx, pl: Plan) -> dict[str, Any]:
+    picked = Counter(f"{r.inp}\x1f{r.rid}" for r, _k in pl.picks)
+    by: dict[str, dict[str, Any]] = {}
+    for r in ctx.recs:
+        b = by.setdefault(
+            r.inp, {"in": 0, "eligible": 0, "selected": 0, "dropped": dict.fromkeys(REASONS, 0)}
+        )
+        b["in"] += 1
+        if r.why is not None:
+            b["dropped"][r.why] += 1
+            continue
+        b["eligible"] += 1
+        b["selected"] += f"{r.inp}\x1f{r.rid}" in picked
+    tot = {"in": 0, "eligible": 0, "selected": 0, "dropped": dict.fromkeys(REASONS, 0)}
+    for b in by.values():
+        for k in ("in", "eligible", "selected"):
+            tot[k] += b[k]
+        for k in REASONS:
+            tot["dropped"][k] += b["dropped"][k]
+    return {
+        **tot,
+        "not_selected": tot["eligible"] - tot["selected"],
+        "out": len(pl.picks),
+        "by_input": dict(sorted(by.items())),
+    }
+
+
+def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
+    base_rss = extrap.rss_now_mb()
+    raw = dict(bundle.get("params") or {})
+    name = (bundle.get("outputs") or {}).get(ROLE)
+    if not isinstance(name, str) or not name:
+        raise Fail(
+            "param_invalid",
+            "params 꾸러미에 outputs.mixed(산출물 이름)이 없다 — spine 이 넘기는 꼴(공통 §A1)",
+        )
+
+    def key_of(ctx: Any) -> tuple[str, dict[str, Any]]:
+        b, k = body_and_key(ctx.params, ctx.tokenizer_line)
+        return k, b
+
+    key_of.name = name  # type: ignore[attr-defined]
+    findings, ctx = precheck(raw, out, key_of=key_of)
+    if findings:
+        from .cli import _precheck_fail  # noqa: PLC0415
+
+        raise _precheck_fail(findings)
+    p, pl = ctx.params, ctx.plan
+    assert p is not None and pl is not None and ctx.key is not None and ctx.body is not None
+    from .cli import BREAK_ENV, CRASH_EXIT, _crash_after, _peak_rss_mb, engine_versions, test_knobs  # noqa: PLC0415
+
+    knobs = test_knobs()
+    if ctx.hit is not None and knobs is None:
+        K.record(out, ctx.key, ctx.hit)
+        return {ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
+    rows = output_rows(pl)
+    part = P.Partial(out, ctx.key, STAGE)
+    crash_after = _crash_after(knobs)
+    written = 0
+    files: list[str] = []
+    for c in range(0, max(1, -(-len(rows) // PER_SHARD))):
+        chunk = rows[c * PER_SHARD : (c + 1) * PER_SHARD]
+        if not chunk:
+            break
+        rname = f"records.c{c:06d}"
+        fname = f"shard_{c:06d}.jsonl.zst"
+        sig = (
+            "sha256:"
+            + hashlib.sha256(
+                (ctx.key + "\n" + rname + "\n" + "\n".join(o["id"] for o in chunk)).encode()
+            ).hexdigest()
+        )
+        if part.done(rname, sig) is None:
+            part.claim(rname, sig)
+            tmp = part.dir / (fname + ".w")
+            write_jsonl_zst(tmp, chunk)
+            part.write_file(fname, tmp.read_bytes())
+            tmp.unlink()
+            part.complete(rname, sig, {"records": len(chunk)}, [fname])
+            written += 1
+            if crash_after and written >= crash_after:
+                print(f"{TOOL}: 시험용 중단({BREAK_ENV}={knobs})", file=sys.stderr, flush=True)
+                import os  # noqa: PLC0415
+
+                os._exit(CRASH_EXIT)
+        files.append(fname)
+    w = M.ArtifactWriter(out, tool=TOOL, name=name)
+    (w.path / "records").mkdir()
+    for fname in files:
+        (w.path / "records" / fname).write_bytes((part.dir / fname).read_bytes())
+    expo = exposure_rows(rows)
+    write_jsonl_zst(w.path / "exposure.jsonl.zst", expo)
+    M.write_resolved_config(w.path, body=ctx.body)
+    led = ledger(ctx, pl)
+    hist = Counter(e["count"] for e in expo)
+    v01_add = added_units(ctx.v0_units, ctx.v01_units)
+    sample = None
+    if p.limit is not None:
+        sample = {"limit": p.limit, "units_in": None, "units_taken": led["in"]}
+        sample["units_in"] = sum(
+            sum(1 for _ in iter_shards(x.dir / "records"))
+            for x in [*ctx.of("human"), *ctx.of("generated")]
+        )
+    picked_b = Counter(r.bucket for r, _k in pl.picks)
+    meas: dict[str, Any] = {
+        "mix.shares": pl.shares,
+        "mix.sft_buckets": {
+            b: {
+                "records": picked_b.get(b, 0),
+                "unique": len({(r.inp, r.rid) for r, _k in pl.picks if r.bucket == b}),
+                "repeated": sum(1 for r, k in pl.picks if r.bucket == b and k > 0),
+                "police": sum(1 for r, _k in pl.picks if r.bucket == b and r.police),
+                "generated": sum(1 for r, _k in pl.picks if r.bucket == b and r.generated),
+                "reading": sum(1 for r, _k in pl.picks if r.bucket == b and r.reading),
+            }
+            for b in BUCKETS
+        },
+        "mix.sft_capacity": ctx.capacity,
+        "mix.dropped_by_cap": pl.dropped_by_cap,
+        "mix.long_response": {
+            "max_tokens": p.long_response_max_tokens,
+            "dropped": led["dropped"]["long_response"],
+        },
+        "mix.evidence_tokens": evidence_tokens(ctx, pl),
+        "mix.sft_ledger": led,
+        "mix.config_reads": ctx.config_counts,
+        "mix.exposure": {
+            "keys": len(expo),
+            "max_count": max((e["count"] for e in expo), default=0),
+            "hist": {str(k): v for k, v in sorted(hist.items())},
+        },
+        "mix.eval_marked_residual": None,
+        "mix.eval_similar": dict(
+            sorted(
+                Counter(
+                    fl
+                    for r, _k in pl.picks
+                    if r.generated
+                    for fl in ((r.rec["meta"].get("gen") or {}).get("flags") or [])
+                    if str(fl).startswith("eval_similar")
+                ).items()
+            )
+        ),
+        "mix.v01": {
+            "added_units": len(v01_add),
+            "by_policy": {
+                pol: sum(1 for u in v01_add if u.get("train_policy") == pol)
+                for pol in ("exclude_doc", "exclude_item")
+            },
+            "dropped_docs": led["dropped"]["exclude_doc_v01"],
+            "dropped_dup_cluster": None,
+            "dropped_records": led["dropped"]["registered_unit_v01"],
+        },
+        "mix.blocklist_dropped_by_source": {
+            s: sum(1 for r in ctx.recs if r.why == "blocklist" and r.block_from == s)
+            for s in ("blocklist", "add")
+        },
+        "mix.sample": sample,
+        "mix.extrapolated_full": None,
+        "mix.wall_seconds": None,
+        "mix.peak_rss_mb": None,
+        "mix.test_knobs": knobs,
+    }
+    probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
+    if probs:
+        raise Fail(
+            "postcheck_failed",
+            "; ".join(f"[{n}] {m}" for n, m in probs[:8]),
+            [
+                {
+                    "item": n,
+                    "error": "postcheck_failed",
+                    "message": m,
+                    "recovery": recovery("postcheck_failed"),
+                }
+                for n, m in probs
+            ],
+        )
+    wall = round(time.monotonic() - t0, 3)
+    meas["mix.wall_seconds"], meas["mix.peak_rss_mb"] = wall, _peak_rss_mb()
+    if sample is not None:
+        up = extrap.upstream_basis((x.manifest, x.dir) for x in ctx.inputs)
+        meas["mix.extrapolated_full"] = extrap.extrapolate(
+            sample,
+            by="레코드",
+            wall=wall,
+            peak=meas["mix.peak_rss_mb"],
+            base=base_rss,
+            inputs_sample=all(
+                A.is_sample(x.manifest, x.dir) for x in [*ctx.of("human"), *ctx.of("generated")]
+            ),
+            upstream=up[0] if up else None,
+            upstream_by=up[1] if up else None,
+        )
+    assert set(meas) == checks.SFT_MEASURES
+    (w.path / M.MEASURES_NAME).write_text(
+        json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    (w.path / M.LOGS_DIR).mkdir(exist_ok=True)
+    (w.path / M.LOGS_DIR / "measures_meaning.json").write_text(
+        json.dumps(sft_meaning(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    M.write_run_context(
+        w.path,
+        argv=sys.argv,
+        recipe=bundle.get("recipe"),
+        origin=bundle.get("origin") or {},
+        paths={"output_dir": {"path": str(out.resolve()), "origin": "인자"}},
+        re_run=f"pmodel tool {TOOL} {STAGE} -c {M.RESOLVED_CONFIG_NAME}",
+        params_ignored={k: getattr(p, k) for k in SFT_CACHE_IGNORE},
+    )
+    final = w.commit(
+        {
+            "contract_version": CONTRACT_VERSION,
+            "resumed_from": P.resumed_from(part),
+            "derivation_key": ctx.key,
+            "name": name,
+            "type": OUT_TYPE,
+            "provenance_class": "derived",
+            "parents": parents_of(p),
+            "producer": {
+                "tool": TOOL,
+                "tool_version": TOOL_VERSION,
+                "engine": "builtin",
+                "engine_versions": engine_versions(),
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": M.params_hash(ctx.body["params"]),
+            "resolved_config": M.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": ctx.tokenizer_line,
+            "chat_line": None,
+            "rights": A.rights_min(
+                [x.manifest.get("rights") or {} for x in [*ctx.of("human"), *ctx.of("generated")]]
+            ),
+            "measures": M.MEASURES_NAME,
+        }
+    )
+    if post := postcheck(final, out=out):
+        print(f"{TOOL}: 경고 — commit 뒤 재검사 실패 {post[:3]}", file=sys.stderr)
+    if knobs is None:
+        K.record(out, ctx.key, final)
+    if not P.cleanup(out, ctx.key):
+        print(f"{TOOL}: 경고 — 부분 산출물(_partial)을 지우지 못함(산출물은 완성)", file=sys.stderr)
+    return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
+
+
+# ───────────────────────────── postcheck(산출 파일만 읽어 독립으로 다시 셈) ─────────────────────────────
+
+
+def _mixrec_problem(o: Mapping[str, Any]) -> str | None:
+    mx = (o.get("meta") or {}).get("mix")
+    if not isinstance(mx, Mapping) or set(mx) != set(MIX_KEYS):
+        return f"meta.mix 칸 {sorted(mx) if isinstance(mx, Mapping) else mx!r} ≠ {list(MIX_KEYS)}"
+    if mx["bucket"] not in BUCKETS or not all(
+        isinstance(mx[k], bool) for k in ("police", "generated", "reading")
+    ):
+        return f"meta.mix 값 꼴: {dict(mx)}"
+    if not (isinstance(mx["repeat"], int) and mx["repeat"] >= 0 and isinstance(mx["input"], str)):
+        return f"meta.mix repeat·input 꼴: {dict(mx)}"
+    return None
+
+
+def postcheck(
+    artifact_dir: Path,
+    *,
+    out: Path | None = None,
+    measures: Mapping[str, Any] | None = None,
+    params_raw: Mapping[str, Any] | None = None,
+) -> list[tuple[str, str]]:
+    d = Path(artifact_dir)
+    out = Path(out) if out is not None else d.parents[2]
+    probs: list[tuple[str, str]] = []
+    mf = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
+    try:
+        body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
+        rc = M.check_resolved_body(body)
+        if body.get("tool") != TOOL or body.get("role") != ROLE or body.get("command") != SFT:
+            rc.append(
+                f"본문 tool·role·command = {body.get('tool')}·{body.get('role')}·{body.get('command')}"
+            )
+        probs += [("artifact.resolved_config", x) for x in rc]
+    except (M.ManifestError, OSError, ValueError, KeyError) as e:
+        return [("artifact.resolved_config", f"resolved_config 를 읽지 못함: {e}")]
+    raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
+    meas = dict(measures) if measures is not None else A.read_measures(d)
+    if set(meas) != checks.SFT_MEASURES:
+        probs.append(
+            (
+                "artifact.measures_present",
+                f"measures 키 ≠ sft 가 내는 이름: 빠짐 {sorted(checks.SFT_MEASURES - set(meas))}, 남음 {sorted(set(meas) - checks.SFT_MEASURES)}",
+            )
+        )
+    if mf is not None:
+        probs += [("artifact.files_listed", x) for x in M.verify_dir(d)]
+        rec = {
+            e.get("path"): e.get("sha256") for e in mf.get("files") or [] if isinstance(e, Mapping)
+        }
+        now = {e["path"]: e["sha256"] for e in M.file_entries(d)}
+        if (
+            not mf.get("files")
+            or any(not v for v in rec.values())
+            or sorted(k for k in set(rec) | set(now) if rec.get(k) != now.get(k))
+        ):
+            probs.append(("manifest.files_sha256", "files[] 의 sha256 이 비었거나 디스크와 다름"))
+    want_files = {"exposure.jsonl.zst", M.RESOLVED_CONFIG_NAME}
+    have = set(A.content_paths(d))
+    for msg in shard_layout(d, "records", extra_ok=("resolved_config.yaml", "exposure.jsonl.zst")):
+        probs.append(("layout.records_shards", msg))
+    if extra := sorted(x for x in have - want_files if not x.startswith("records/")):
+        probs.append(("layout.records_shards", f"모르는 파일 {extra[:5]}"))
+    f: list[checks.Finding] = []
+    ctx = load_inputs(raw, out, f)
+    p = ctx.params
+    if p is None or f:
+        return [
+            *probs,
+            ("record.required_fields", f"입력을 다시 읽지 못함: {[x.message for x in f][:3]}"),
+        ]
+    rows: list[dict[str, Any]] = []
+    try:
+        for line in iter_shards(d / "records"):
+            rows.append(line)
+    except (OSError, ValueError) as e:
+        return [*probs, ("jsonl.parse_utf8", str(e))]
+    prev = None
+    seen: set[str] = set()
+    for o in rows:
+        why = record_problems(o)
+        if why is not None:
+            probs.append((why, str(o.get("id"))[:80]))
+            continue
+        if o["id"] in seen:
+            probs.append(("record.id_unique", o["id"]))
+        seen.add(o["id"])
+        if prev is not None and not prev < o["id"]:
+            probs.append(("record.order_by_id", f"{prev} ≥ {o['id']}"))
+        prev = o["id"]
+        if not nfc_ok(o) or not all(
+            unicodedata.is_normalized("NFC", m["content"]) for m in o["messages"]
+        ):
+            probs.append(("text.nfc", o["id"]))
+        if (mp := _mixrec_problem(o)) is not None:
+            probs.append(("mixrec.fields", f"{o['id']}: {mp}"))
+    if any(n in ("record.required_fields", "mixrec.fields") for n, _m in probs):
+        return probs
+    # 입력과 대조(mixrec.fields — 출력 = 입력 그대로 + meta.mix, 반복 사본 id 규칙)·보존·차단·계보
+    v0, v1 = (
+        registry_problems(ctx.one("registry").dir)[2],
+        registry_problems(ctx.one("registry_v01").dir)[2],
+    )
+    allu = unit_index([*v0, *v1])
+    block = {
+        "blocklist": {
+            str(r["key"]) for r in blocklist_problems(ctx.one("blocklist").dir, N.KNOWN_NORMS)[2]
+        },
+        "add": set(),
+    }
+    for x in ctx.of("blocklist_add"):
+        block["add"] |= {str(r["key"]) for r in blocklist_problems(x.dir, N.KNOWN_NORMS)[2]}
+    ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(ctx.one("blocklist").dir / "ids")}
+    src_recs: dict[tuple[str, str], dict[str, Any]] = {}
+    lineage: dict[str, dict[str, str | None] | None] = {}
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        for r in iter_shards(x.dir / "records"):
+            src_recs[(x.key, r["id"])] = r
+        lineage[x.key] = lineage_index(out, x.manifest)[0]
+    occ: Counter[tuple[str, str]] = Counter()
+    rows6 = []
+    for o in rows:
+        mx = o["meta"]["mix"]
+        k = mx["repeat"]
+        base_id = o["id"][: -len(f"~r{k}")] if k else o["id"]
+        if k and not o["id"].endswith(f"~r{k}"):
+            probs.append(
+                ("mixrec.fields", f"{o['id']}: 반복 번호 {k} 인데 id 가 ~r{k} 로 끝나지 않음")
+            )
+        src = src_recs.get((mx["input"], base_id))
+        strip = copy.deepcopy(o)
+        strip["id"] = base_id
+        del strip["meta"]["mix"]
+        if src is None or strip != src:
+            probs.append(
+                (
+                    "mixrec.fields",
+                    f"{o['id']}: 입력 {mx['input']} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지)",
+                )
+            )
+            continue
+        occ[(mx["input"], base_id)] += 1
+        meta = o["meta"]
+        if unit_hit(o, allu) is not None:
+            name = (
+                "split.no_registered_records"
+                if (meta.get("qa_ref") or {}).get("qa_id") in allu["record"]
+                else (
+                    "split.no_registered_docs"
+                    if meta.get("source_doc_id") in allu["doc"]
+                    else "split.no_registered_units"
+                )
+            )
+            probs.append((name, f"{o['id']}: 보존 단위(v0·v0.1)에 걸림"))
+            if "gen" in meta:
+                probs.append(("gen.no_held_out", f"{o['id']}: 생성 레코드가 보존 단위에 걸림"))
+        if block_source(o, block, ids) is not None:
+            probs.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
+        lin = lineage.get(mx["input"])
+        if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
+            probs.append(
+                (
+                    "record.lineage",
+                    f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
+                )
+            )
+        # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ 목록
+        task = meta.get("task") or {}
+        srcn = meta["source"]
+        bl = [
+            b
+            for b, v in (
+                ("safety", p.general_safety_sources),
+                ("general", p.general_sources),
+                ("domain", p.domain_sources or []),
+            )
+            if srcn in v
+        ]
+        gen = "gen" in meta
+        rd = task.get("family") == "reading"
+        row = (
+            bl[0] if len(bl) == 1 else None,
+            bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
+            gen,
+            rd,
+            rd and srcn in ADMIN_DOC_READING_SOURCES,
+            gen and task.get("form") == "explanatory",
+            task.get("safety") if srcn in p.general_safety_sources else None,
+            srcn,
+        )
+        if (row[0], row[1], row[2], row[3]) != (
+            mx["bucket"],
+            mx["police"],
+            mx["generated"],
+            mx["reading"],
+        ):
+            probs.append(
+                ("mix.shares_recount", f"{o['id']}: meta.mix {dict(mx)} ≠ 다시 판정한 값 {row[:4]}")
+            )
+        rows6.append(row)
+    if over := [k for k, n in occ.items() if n > p.sft_max_repeats]:
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"반복 상한 {p.sft_max_repeats} 을 넘은 레코드 {len(over)} — {over[:3]}",
+            )
+        )
+    re_sh = shares_of(rows6, p, p.sft_total_records)
+    m_sh = meas.get("mix.shares") or {}
+    if set(re_sh) != set(m_sh):
+        probs.append(("mix.shares_recount", f"규칙 이름 {sorted(m_sh)} ≠ 다시 센 {sorted(re_sh)}"))
+    for k, s in re_sh.items():
+        got = m_sh.get(k) or {}
+        for fld in (
+            "numerator",
+            "denominator",
+            "realized",
+            "nominal",
+            "ok",
+            "kind",
+            "key",
+            "tolerance",
+            "granularity",
+        ):
+            if got.get(fld) != s[fld]:
+                probs.append(
+                    (
+                        "mix.shares_recount",
+                        f"{k}.{fld}: measure {got.get(fld)!r} ≠ 산출을 다시 센 값 {s[fld]!r}",
+                    )
+                )
+        if not s["ok"]:
+            probs.append(
+                (
+                    "mix.shares_recount",
+                    f"{k}: 다시 센 몫 {s['realized']} 이 설정 {s['nominal']}({s['kind']}) 밖",
+                )
+            )
+    # 노출 장부(mix.exposure_closure)
+    try:
+        from .shards import read_jsonl_zst  # noqa: PLC0415
+
+        expo = list(read_jsonl_zst(d / "exposure.jsonl.zst"))
+    except (OSError, ValueError) as e:
+        expo = []
+        probs.append(("mix.exposure_closure", f"exposure.jsonl.zst 를 읽지 못함: {e}"))
+    want = Counter(o["meta"]["exposure_key"] for o in rows)
+    got = {e.get("exposure_key"): e for e in expo}
+    keys = [e.get("exposure_key") for e in expo]
+    if keys != sorted(want):
+        probs.append(
+            (
+                "mix.exposure_closure",
+                f"노출 장부 열쇠(줄 {len(keys)})가 산출 레코드의 exposure_key 정렬 목록({len(want)})과 다름",
+            )
+        )
+    for k, n in want.items():
+        e = got.get(k) or {}
+        if e.get("count") != n or e.get("by_channel") != {"sft": n}:
+            probs.append(
+                (
+                    "mix.exposure_closure",
+                    f"{k}: 장부 {e.get('count')}·{e.get('by_channel')} ≠ 산출 수 {n}",
+                )
+            )
+            break
+    hist = Counter(want.values())
+    me = meas.get("mix.exposure") or {}
+    if me != {
+        "keys": len(want),
+        "max_count": max(want.values(), default=0),
+        "hist": {str(k): v for k, v in sorted(hist.items())},
+    }:
+        probs.append(("mix.exposure_closure", f"mix.exposure {me} ≠ 장부를 다시 센 값"))
+    # 장부(mix.sft_ledger_closure)
+    led = meas.get("mix.sft_ledger") or {}
+    try:
+        if led["in"] != led["selected"] + led["not_selected"] + sum(led["dropped"].values()):
+            probs.append(("mix.sft_ledger_closure", "in ≠ selected + not_selected + Σ dropped"))
+        if set(led["dropped"]) != set(REASONS):
+            probs.append(
+                (
+                    "mix.sft_ledger_closure",
+                    f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(REASONS)}",
+                )
+            )
+        if led["out"] != len(rows) or led["selected"] != len(occ):
+            probs.append(
+                (
+                    "mix.sft_ledger_closure",
+                    f"out {led['out']}·selected {led['selected']} ≠ 산출 {len(rows)}·서로 다른 입력 레코드 {len(occ)}",
+                )
+            )
+        for k, v in led["by_input"].items():
+            if v["in"] != v["eligible"] + sum(v["dropped"].values()):
+                probs.append(("mix.sft_ledger_closure", f"by_input.{k}: in ≠ eligible + Σ dropped"))
+        for k in ("in", "eligible", "selected"):
+            if sum(v[k] for v in led["by_input"].values()) != led[k]:
+                probs.append(("mix.sft_ledger_closure", f"Σ by_input.{k} ≠ {k}"))
+        if (
+            sum(
+                led["by_input"].get(x.key, {}).get("in", 0)
+                for x in [*ctx.of("human"), *ctx.of("generated")]
+            )
+            != led["in"]
+        ):
+            probs.append(("mix.sft_ledger_closure", "by_input 이 입력 역할과 맞지 않음"))
+    except (KeyError, TypeError) as e:
+        probs.append(("mix.sft_ledger_closure", f"mix.sft_ledger 꼴이 아님: {e}"))
+    bds = meas.get("mix.blocklist_dropped_by_source") or {}
+    if isinstance(led.get("dropped"), Mapping) and sum(
+        v for v in bds.values() if isinstance(v, int)
+    ) != led["dropped"].get("blocklist"):
+        probs.append(
+            (
+                "mix.sft_ledger_closure",
+                f"mix.blocklist_dropped_by_source 합 ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
+            )
+        )
+    roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
+    probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
+    return probs

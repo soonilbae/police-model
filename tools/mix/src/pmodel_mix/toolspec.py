@@ -14,11 +14,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from . import configreads as CR  # noqa: N812 — 모듈 한 글자 별칭
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING, from_tool_toml
-from .params import MixParams
+from .params import MixToolParams
 
-PARAMS_MODEL = MixParams
+PARAMS_MODEL = MixToolParams
 
 TOOL_TOML = Path(__file__).resolve().parents[2] / "tool.toml"
 _TYPE = {
@@ -159,7 +160,41 @@ def copies_diff(tool_toml: Path = TOOL_TOML) -> list[str]:
         diffs.append(
             "meaning.py MEASURES_MEANING ≠ tool.toml [measures] 줄 주석 — `toolspec --sync-copies`"
         )
+    doc = tomllib.loads(text)
+    if doc.get("config_reads", {}) != CR.CONFIG_READS:
+        diffs.append(
+            "configreads.py CONFIG_READS ≠ tool.toml [config_reads] — `toolspec --sync-copies`"
+        )
+    diffs += config_reads_problems(doc)
     return diffs
+
+
+def config_reads_problems(doc: Mapping[str, Any]) -> list[str]:
+    """[config_reads] 의 모양(§19.3 ①·③ ②): 처분 하나씩·소유 접두 안·read 의 명령이 [tool].commands 또는 planned_commands 안,
+    구현된 명령의 read 파라미터가 [parameters] 에 있고 보기 파라미터 여덟이 [parameters]·cache_ignore 에 있음."""
+    tbl = doc.get("config_reads") or {}
+    if not tbl:
+        return ["[config_reads] 가 없음"]
+    probs = [f"[config_reads] {x}" for x in CR.table_problems(tbl)]
+    cmds = set(doc["tool"]["commands"])
+    planned = set(tbl.get("planned_commands") or [])
+    params = set(doc.get("parameters") or {})
+    for key, disp in tbl["leaves"].items():
+        for cmd, pname in CR.reads_of(disp) if "read" in disp else []:
+            if cmd not in cmds | planned:
+                probs.append(
+                    f"[config_reads] {key}: read 명령 {cmd} 이 [tool].commands·planned_commands 에 없음"
+                )
+            elif cmd in cmds and pname not in params:
+                probs.append(f"[config_reads] {key}: read 파라미터 {pname} 이 [parameters] 에 없음")
+    if planned & cmds:
+        probs.append(
+            f"[config_reads] planned_commands {sorted(planned & cmds)} 는 이미 [tool].commands 에 있음"
+        )
+    for v in tbl.get("views") or {}:
+        if v not in params or v not in doc["tool"].get("cache_ignore", []):
+            probs.append(f"[config_reads] 보기 파라미터 {v} 가 [parameters]·cache_ignore 에 없음")
+    return probs
 
 
 def sync_copies(tool_toml: Path = TOOL_TOML) -> None:
@@ -184,4 +219,11 @@ def sync_copies(tool_toml: Path = TOOL_TOML) -> None:
     body = json.dumps(from_tool_toml(text), ensure_ascii=False, indent=4)
     mp.write_text(
         head + "MEASURES_MEANING: dict[str, Any] = " + body + "  # GENERATED\n", encoding="utf-8"
+    )
+    cp = here / "configreads.py"
+    cs = cp.read_text(encoding="utf-8")
+    head = cs[: cs.index("CONFIG_READS: dict[str, Any] = ")]
+    body = json.dumps(tomllib.loads(text).get("config_reads", {}), ensure_ascii=False, indent=4)
+    cp.write_text(
+        head + "CONFIG_READS: dict[str, Any] = " + body + "  # GENERATED\n", encoding="utf-8"
     )

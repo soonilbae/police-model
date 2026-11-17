@@ -72,6 +72,36 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다. 같은 명령 재실행은 끝난 조각부터 이어 가지만 같은 자리에서 다시 실패할 수 있습니다",
     },
+    "config_key_unread": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "그 설정은 혼합 단계가 맡은 자리인데 이 판의 mix 가 읽지 않습니다. 그대로 두면 값이 학습 자료에 반영되지 않으므로 시작하지 않습니다. 오타면 config.local.yaml 에서 고치고, 새로 정한 값이면 mix 계약(docs/tools/mix.md §19.1)에 읽는 자리를 먼저 더해야 합니다",
+    },
+    "config_value_mismatch": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "레시피가 파라미터에 설정과 다른 값을 넘겼습니다(메시지에 설정 값·받은 값). recipe.yaml 의 그 단계가 설정 키를 그대로 가리키게(params_from_config) 고칩니다",
+    },
+    "param_value_missing": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "그 설정이 아직 정해지지 않았습니다(메시지의 값). 이 값은 사람이 정하는 기준이라 기본값으로 대신하지 않습니다. docs/decisions/open.md 의 해당 물음을 정한 뒤 config.local.yaml 에 적고 다시 실행합니다",
+    },
+    "share_unmet": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "몫이 설정과 맞지 않습니다(메시지에 규칙·설정·지금 재료로 낼 수 있는 값·허용 오차). 재료가 모자라면 앞 단계 산출을 더하거나, 사람이 config.local.yaml 에서 그 값을 바꿉니다. 혼합은 비율을 스스로 바꾸지 않습니다",
+    },
+    "source_not_in_list": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "그 원천의 지시학습 레코드가 일반·안전·도메인 원천 목록(sft.general_sources · sft.general_safety_sources · sft.mix.domain_sources) 어디에도 없거나 둘 이상에 있습니다. 목록은 닫힌 목록이라 넣지 않습니다 — 레시피 입력에서 빼거나, 넣기로 했다면 사람 결정으로 한 목록에만 더합니다",
+    },
+    "producer_config_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력을 만들 때의 설정이 지금 설정과 다릅니다(메시지에 입력·키·두 값). 앞 단계를 지금 설정으로 다시 만들거나, 설정을 되돌립니다",
+    },
 }
 
 

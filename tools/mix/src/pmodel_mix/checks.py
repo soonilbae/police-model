@@ -48,6 +48,7 @@ ROLE = "binidx"
 OUT_TYPE = "binidx"
 CPT = "cpt"
 COUNT = "count"
+SFT = "sft"
 COUNT_ROLE = "census"
 COUNT_OUT_TYPE = "token_census"
 #: count 만 내는 measure(판 4, mix.md §14.6) — 나머지 이름은 cpt 와 같은 이름·뜻으로 둘 다 냄. 이름 목록의 정본은 tool.toml [measures].names
@@ -76,7 +77,31 @@ TEXT_FAMILY = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl")
 BLEND_FORMAT = "megatron-mmidx-1"
 PHASE = "anneal"
 RETOKENIZE_N = 32
-CPT_MEASURES = frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES
+#: 지시학습 타입 — cpt 의 derived 자리에서 거부(판 7 §19.4.4 inputs.instruction_types_excluded)
+INSTRUCTION_TYPES = frozenset({"sft_jsonl", "synthetic_sft_jsonl", "mixed_training_jsonl"})
+#: sft 만 내는 measure(판 7 §19.5) — cpt·count 의 measure 집합은 판 5 그대로(동결)
+SFT_ONLY_MEASURES = frozenset(
+    {
+        "mix.shares",
+        "mix.sft_buckets",
+        "mix.sft_capacity",
+        "mix.dropped_by_cap",
+        "mix.long_response",
+        "mix.evidence_tokens",
+        "mix.sft_ledger",
+        "mix.config_reads",
+        "mix.exposure",
+        "mix.eval_marked_residual",
+        "mix.eval_similar",
+        "mix.v01",
+        "mix.blocklist_dropped_by_source",
+    }
+)
+SFT_SHARED_MEASURES = frozenset(
+    {"mix.sample", "mix.extrapolated_full", "mix.wall_seconds", "mix.peak_rss_mb", "mix.test_knobs"}
+)
+SFT_MEASURES = SFT_ONLY_MEASURES | SFT_SHARED_MEASURES
+CPT_MEASURES = frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES - SFT_ONLY_MEASURES
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -159,6 +184,16 @@ def _load(out: Path, role: str, index: int | None, ref: Any, f: list[Finding]) -
     if m.get("content_id") != ref.content_id:
         f.append(
             Finding("inputs.manifest", "input_missing", f"{label}: content_id 가 파라미터와 다르다")
+        )
+        return None
+    if role == "derived" and m.get("type") in INSTRUCTION_TYPES:
+        # 판 7 §19.4.4(trainset.md §1.3 ④·§15 ③): 지시학습 레코드는 사전학습 문답 자리에 넣지 않음 — spine 의 is_a 가 통과시켜도 여기서 막음
+        f.append(
+            Finding(
+                "inputs.instruction_types_excluded",
+                "input_invalid",
+                f"{label}({m.get('name')}): 타입 {m.get('type')!r} 은 지시학습 레코드라 사전학습 문답 자리(derived)에 넣을 수 없음",
+            )
         )
         return None
     if m.get("type") != TYPES[role]:
@@ -397,6 +432,10 @@ def precheck(
 ) -> tuple[list[Finding], Ctx]:
     if command == COUNT:
         return precheck_count(raw_params, out, key_of=key_of)
+    if command == SFT:
+        from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
+
+        return sftmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -762,6 +801,10 @@ def postcheck(
         from .census import postcheck as census_postcheck  # noqa: PLC0415 — census 가 이 모듈을 불러옴(순환 방지)
 
         return census_postcheck(d, out=out, measures=measures, params_raw=params_raw, timing=timing)
+    if mf is not None and mf.get("type") == "mixed_training_jsonl":  # 판 7 sft 산출물
+        from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
+
+        return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         rc = M.check_resolved_body(body)
