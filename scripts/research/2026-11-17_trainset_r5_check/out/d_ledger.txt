@@ -1,0 +1,54 @@
+== trainset-rule-table-sheet/2555b75582e3 파일 5 바이트 22506 매니페스트 대조 일치 type audit_sheet version 1
+   law in 16 out 15 dropped 1 잔차 0 {'held_out': 1}
+   총계 in 16 out 15 dropped 1
+   rule_calc 키 ['rows_by_kind', 'rules_in_sheet', 'versions'] versions {'datecalc': 'datecalc-1', 'holidays': 'holidays-1', 'rule': 'rule-calc-1', 'templates': 'tmpl-calc-1'} 규칙 수 0
+   rule_calc(시트) {"rows_by_kind": {"example": 45, "holidays": 4, "rule": 15}, "rules_in_sheet": ["admin_appeal_known_90d", "admin_appeal_made_180d", "admin_suit_known_90d", "admin_suit_made_1y", "crim_appeal_7d", "crim_appeal_brief_20d", "crim_final_appeal_7d", "crim_final_appeal_brief_20d", "crim_immediate_kogo_7d", "crim_jaejeong_10d", "crim_summary_order_7d", "fine_objection_60d", "minor_offense_fine_10d", "sum
+   sheet_rows 64
+   items null
+== law-trainset-sft/603307a66206 파일 1 바이트 3747 매니페스트 대조 일치 type sft_jsonl version 1
+   deadline_calc.rl in 1600 out 0 dropped 1600 잔차 0 {'held_out': 100, 'review_pending': 1500}
+   deadline_calc.sft in 1600 out 0 dropped 1600 잔차 0 {'held_out': 100, 'review_pending': 1500}
+   총계 in 3200 out 0 dropped 3200
+   review deadline_calc {'reviewers': None, 'reviewers_required': 2, 'rows': None, 'rules_adopted': None, 'rules_rejected': None, 'sheet': None, 'status': 'pending'}
+   rule_calc 키 ['rules', 'versions'] versions {'datecalc': 'datecalc-1', 'holidays': 'holidays-1', 'rule': 'rule-calc-1', 'templates': 'tmpl-calc-1'} 규칙 수 16
+   rule_calc 규칙 하나 {"candidates": 100, "extended": 29, "max_stem_repeat": 20, "sft": 0, "templates": {"c1": 20, "c2": 20, "c3": 20, "c4": 20, "c5": 20}}
+   sheet_rows None
+   items {"deadline_calc": {"candidates": 1600, "held": {"held_out": 100, "review_pending": 1500}, "pref": null, "rl": 0, "sft": 0}}
+== law-trainset-sft/554f061ae019 파일 2 바이트 77895 매니페스트 대조 일치 type sft_jsonl version 2
+   deadline_calc.rl in 1600 out 1500 dropped 100 잔차 0 {'held_out': 100}
+   deadline_calc.sft in 1600 out 1500 dropped 100 잔차 0 {'held_out': 100}
+   총계 in 3200 out 3000 dropped 200
+   review deadline_calc {'form': 'agent_jsonl', 'holidays_ok': True, 'judges': {'dryrun-a': {'lines': 64, 'verdicts': {'맞음': 64, '모름': 0, '틀림': 0}}, 'dryrun-b': {'lines': 64, 'verdicts': {'맞음': 64, '모름': 0, '틀림': 0}}}, 'passed': True, 'reviewers': 2, 'reviewers_required': 2, 'rows': 64, 'rules_adopted': ['admin_appeal_known_90d', 'admin_appeal_made_180d', 'admin_suit_known_90d', 'admin_suit_made_1y', 'crim_appeal_7d', 'crim_appeal_brief_20d', 'crim_final_appeal_7d', 'crim_final_appeal_brief_20d', 'crim_immediate_kogo_7d', 'crim_jaejeong_10d', 'crim_summary_order_7d', 'fine_objection_60d', 'minor_offense_fine_10d', 'summary_trial_7d', 'traffic_fine_10d'], 'rules_rejected': {}, 'sheet': '2555b75582e3', 'status': 'passed'}
+   rule_calc 키 ['rules', 'versions'] versions {'datecalc': 'datecalc-1', 'holidays': 'holidays-1', 'rule': 'rule-calc-1', 'templates': 'tmpl-calc-1'} 규칙 수 16
+   rule_calc 규칙 하나 {"candidates": 100, "extended": 29, "max_stem_repeat": 20, "sft": 100, "templates": {"c1": 20, "c2": 20, "c3": 20, "c4": 20, "c5": 20}}
+   sheet_rows None
+   items {"deadline_calc": {"candidates": 1600, "held": {"held_out": 100}, "pref": null, "rl": 1500, "sft": 1500}}
+== law-trainset-rl/80b240efb007 파일 2 바이트 42430 매니페스트 대조 일치 type rl_tasks version 2
+   deadline_calc.rl in 1600 out 1500 dropped 100 잔차 0 {'held_out': 100}
+   deadline_calc.sft in 1600 out 1500 dropped 100 잔차 0 {'held_out': 100}
+   총계 in 3200 out 3000 dropped 200
+   review deadline_calc {'form': 'agent_jsonl', 'holidays_ok': True, 'judges': {'dryrun-a': {'lines': 64, 'verdicts': {'맞음': 64, '모름': 0, '틀림': 0}}, 'dryrun-b': {'lines': 64, 'verdicts': {'맞음': 64, '모름': 0, '틀림': 0}}}, 'passed': True, 'reviewers': 2, 'reviewers_required': 2, 'rows': 64, 'rules_adopted': ['admin_appeal_known_90d', 'admin_appeal_made_180d', 'admin_suit_known_90d', 'admin_suit_made_1y', 'crim_appeal_7d', 'crim_appeal_brief_20d', 'crim_final_appeal_7d', 'crim_final_appeal_brief_20d', 'crim_immediate_kogo_7d', 'crim_jaejeong_10d', 'crim_summary_order_7d', 'fine_objection_60d', 'minor_offense_fine_10d', 'summary_trial_7d', 'traffic_fine_10d'], 'rules_rejected': {}, 'sheet': '2555b75582e3', 'status': 'passed'}
+   rule_calc 키 ['rules', 'versions'] versions {'datecalc': 'datecalc-1', 'holidays': 'holidays-1', 'rule': 'rule-calc-1', 'templates': 'tmpl-calc-1'} 규칙 수 16
+   rule_calc 규칙 하나 {"candidates": 100, "extended": 29, "max_stem_repeat": 20, "sft": 100, "templates": {"c1": 20, "c2": 20, "c3": 20, "c4": 20, "c5": 20}}
+   sheet_rows None
+   items {"deadline_calc": {"candidates": 1600, "held": {"held_out": 100}, "pref": null, "rl": 1500, "sft": 1500}}
+== aihub-019-trainset-sft/64b04fdd63d9 파일 2 바이트 25636253 매니페스트 대조 일치 type sft_jsonl version 1
+   charge_names.rl in 2626 out 1710 dropped 916 잔차 0 ...
+   charge_names.sft in 2626 out 2281 dropped 345 잔차 0 {'answer_missing': 3, 'doc_ref_unresolved': 1, 'excluded_upstream': 1, 'facts_unlocated': 19, 'held_out': 288, 'triage_excluded': 33}
+   disposition_labels.rl in 9000 out 0 dropped 9000 잔차 0 ...
+   disposition_labels.sft in 9000 out 5252 dropped 3748 잔차 0 ...
+   reference_articles.rl in 9000 out 5087 dropped 3913 잔차 0 ...
+   reference_articles.sft in 9000 out 7236 dropped 1764 잔차 0 ...
+   총계 in 41252 out 21566 dropped 19686
+   sheet_rows None
+   items {"charge_names": {"candidates": 2626, "held": {"answer_missing": 3, "doc_ref_unresolved": 1, "excluded_upstream": 1, "facts_unlocated": 19, "held_out": 288, "rl:rl_answer_in_prompt": 571, "triage_excluded": 33}, "pref": null, "rl": 1710, "sft": 2281}, "disposition_labels": {"candidates": 9000, "held": {"disposal_unlocated": 99, "disposal_unmapped": 1607, "doc_ref_unresolved": 1, "excluded_upstream": 1, "held_out": 752, "marked": 1051, "rl:chance_too_high": 5252, "triage_excluded": 237}, "pref": null, "rl": 0, "sft": 5252}, "reference_articles": {"candidates": 9000, "held": {"answer_missing": 7
+== aihub-019-trainset-rl/fc2e35f6b129 파일 2 바이트 4525579 매니페스트 대조 일치 type rl_tasks version 1
+   charge_names.rl in 2626 out 1710 dropped 916 잔차 0 ...
+   charge_names.sft in 2626 out 2281 dropped 345 잔차 0 {'answer_missing': 3, 'doc_ref_unresolved': 1, 'excluded_upstream': 1, 'facts_unlocated': 19, 'held_out': 288, 'triage_excluded': 33}
+   disposition_labels.rl in 9000 out 0 dropped 9000 잔차 0 ...
+   disposition_labels.sft in 9000 out 5252 dropped 3748 잔차 0 ...
+   reference_articles.rl in 9000 out 5087 dropped 3913 잔차 0 ...
+   reference_articles.sft in 9000 out 7236 dropped 1764 잔차 0 ...
+   총계 in 41252 out 21566 dropped 19686
+   sheet_rows None
+   items {"charge_names": {"candidates": 2626, "held": {"answer_missing": 3, "doc_ref_unresolved": 1, "excluded_upstream": 1, "facts_unlocated": 19, "held_out": 288, "rl:rl_answer_in_prompt": 571, "triage_excluded": 33}, "pref": null, "rl": 1710, "sft": 2281}, "disposition_labels": {"candidates": 9000, "held": {"disposal_unlocated": 99, "disposal_unmapped": 1607, "doc_ref_unresolved": 1, "excluded_upstream": 1, "held_out": 752, "marked": 1051, "rl:chance_too_high": 5252, "triage_excluded": 237}, "pref": null, "rl": 0, "sft": 5252}, "reference_articles": {"candidates": 9000, "held": {"answer_missing": 7

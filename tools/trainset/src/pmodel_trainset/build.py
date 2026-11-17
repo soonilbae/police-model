@@ -6,6 +6,7 @@
 구현 회차 2: 문서 과제 T6·T7·T8(판례)·T9·T10 · 경계 B1~B7 · 강화학습 문턱(우연 정답률 < 0.25).
 구현 회차 3: QA 과제 T1·T2(T2′)·T3·T11·T13 · 선호 쌍 T3′ · 답 없음 실행 몫(3u < a) · 근접 적중의 봉인 항목 주인 나눔(measure).
 구현 회차 4: 019 T4·T5·T8 · 해석례 극성 T12 · 사람 검수 관문(검수 통과 전 그 과제 전체 보류 — review_pending·review_failed).
+구현 회차 5: 규칙 계산 T14(calctasks — 규칙표·날짜 계산기·공휴일 표·코드 틀) · 규칙 단위 검수 관문(두 판정이 모두 「맞음」인 규칙만 — D2-0520 ①②).
 
 장부 단위 = (과제, 채널) 마다 후보 하나. 채널 = sft(지시학습) · sft_mcq(T2′ 4지) · rl(강화학습) · pref(「답 없음」 쌍) · pref_answer(반대 쌍 재료 — 답 있는 스팬).
 in = out + Σdropped 이 채널마다·전체 닫힌다.
@@ -21,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import boundary as B
+from . import calctasks as CT
 from . import doctasks as D
 from . import nearhash as NH
 from . import qatasks as QT
@@ -53,11 +55,24 @@ def sha(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 
 
+#: 규칙 계산 과제 표(계약 §5 T14) — 갈래 calc · 꼴 date · 강화학습 exact-1(norm date)
+CALC_TASKS: Mapping[str, Mapping[str, Any]] = {
+    CT.TASK: {
+        "kind": "law_main",
+        "family": "calc",
+        "form": "date",
+        "rl": {"ref": "exact-1", "args": {"norm": "date"}},
+    }
+}
+
+
 def spec(task: str) -> Mapping[str, Any]:
-    return D.TASKS.get(task) or QT.QA_TASKS[task]
+    return D.TASKS.get(task) or CALC_TASKS.get(task) or QT.QA_TASKS[task]
 
 
 def channels(task: str) -> tuple[str, ...]:
+    if task in CALC_TASKS:
+        return ("sft", "rl")
     if task in QT.CHANNELS:
         return QT.CHANNELS[task]
     return ("sft", "rl") if D.TASKS[task]["rl"] is not None else ("sft",)
@@ -114,6 +129,22 @@ class QaIn:
 
 
 @dataclass
+class CalcIn:
+    """build 의 규칙 계산 재료(T14) — 입력 법령 문서(학습 뷰)에서 찾은 규칙표 인용 법령 · 규칙당 후보 상한(config rule_calc.per_rule_max)."""
+
+    law: CT.LawDocs
+    per_rule_max: int
+
+
+def review_status(review: Mapping[str, Any] | None, c: D.Cand) -> str:
+    """관문 상태 — 과제 → 상태 글, 또는 과제 → {단위(T14 규칙 id): 상태}. 표에 없으면 pending."""
+    st = (review or {}).get(c.task, "pending")
+    if isinstance(st, Mapping):
+        return str(st.get(c.review_unit or "", "pending"))
+    return str(st)
+
+
+@dataclass
 class Built:
     sft: list[dict[str, Any]] = field(default_factory=list)
     rl: list[dict[str, Any]] = field(default_factory=list)
@@ -130,8 +161,10 @@ class Built:
     near_owner: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     #: 과제 → 근접 적중이지만 걸린 봉인 항목의 법령이 후보 법령과 달라 완화해 둔(빼지 않은) 후보의 주인 나눔(other_law·not_law_item) → 수(D2-0505 ④ — T9 만)
     near_kept: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
-    #: 과제 → 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠졌지만 다시 넣은 후보 수(D2-0505 ⑥ — MRC 만, 끝까지 남은 것만)
+    #: 과제 → 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠졌지만 다시 넣은 후보 수(D2-0505 ⑥ — MRC, D2-0520 ④ — 019 T5·T8. 끝까지 남은 것만)
     passage_dup_kept: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    #: MRC 밖에서 중복 지문을 다시 쓰는 과제(019 실행의 T5·T8 — D2-0520 ④). measure passage_dup_kept 의 키(0 도 「재어 보니 0」)
+    dup_passage_tasks: set[str] = field(default_factory=set)
     #: 과제 → [지시학습 레코드 수, 지문에서 뺀 글자 수] — 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 지문에서 뺀 몫(D2-0505 ⑤ — 115 만)
     sections_cut: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
     #: 과제 → B5(marked) 사유 → 수(QA: record:·passage:·span_cut, 문서 과제: doc_view_out)
@@ -143,6 +176,8 @@ class Built:
     qa_records: dict[str, Any] | None = None
     #: 답 없음 실행 몫 {u, a, u_cut}(MRC 강화학습이 돌았을 때)
     unanswerable_share: dict[str, Any] | None = None
+    #: 규칙 계산 후보 전부(T14 measure — 관문 앞 기준)
+    calc_found: list[D.Cand] = field(default_factory=list)
 
 
 def _meta(c: D.Cand, task_extra: Mapping[str, Any]) -> dict[str, Any]:
@@ -257,6 +292,52 @@ def set_chance(expected: list[list[str]], item: str = "article") -> float:
     return round(sum(VN.f1(set(top), set(s)) for s in keysets) / len(keysets), 6)
 
 
+#: 우연 정답률을 「최선 상수 집합」으로 재는 집합 항목 갈래(D2-0520 ④ — 주문 라벨). 죄명·조문은 「가장 흔한 집합」(계약 §6.3 첫 정의) 그대로
+BEST_CONST_ITEMS = frozenset({"label"})
+
+
+def best_set_chance(expected: list[list[str]], item: str = "label") -> float:
+    """집합 과제의 「최선 상수 집합」 우연 정답률 — 늘 같은 열쇠 집합 S 를 답할 때 기대 F1 의 최대(D2-0520 ④).
+    정확한 최대는 부분집합 전수(2^항목 수)라 ① 가장 흔한 집합 ② 빈 집합에서 시작해 기대 F1 을 가장 올리는 항목을 하나씩 더하는 탐욕 ③ 한 항목 더하기·빼기·바꾸기로 더 오르지
+    않을 때까지 고침 — 셋 가운데 큰 값(참 최대의 아래 한계 — 문턱 판정은 이 값이 0.25 이상이면 빼므로 보수 쪽으로 틀리지 않음: 참 최대 ≥ 이 값). 같은 값이면 열쇠 글 순."""
+    if not expected:
+        return 0.0
+    cnt = Counter(frozenset(VN.item_keys(e, item)) for e in expected)
+    n = sum(cnt.values())
+    vocab = sorted({k for s in cnt for k in s})
+
+    def score(s: frozenset[str]) -> float:
+        return sum(m * VN.f1(set(s), set(t)) for t, m in cnt.items()) / n
+
+    best = frozenset(min(cnt, key=lambda s: (-cnt[s], sorted(s))))
+    best_v = score(best)
+    cur: frozenset[str] = frozenset()
+    cur_v = 0.0
+    while True:  # 탐욕 더하기(같은 값이면 열쇠 글 순으로 앞 — 엄격히 큰 것만 바꿈)
+        pick: tuple[float, str] | None = None
+        for k in vocab:
+            if k not in cur:
+                v = score(cur | {k})
+                if pick is None or v > pick[0] + 1e-12:
+                    pick = (v, k)
+        if pick is None or pick[0] <= cur_v + 1e-12:
+            break
+        cur, cur_v = cur | {pick[1]}, pick[0]
+    improved = True
+    while improved:  # 한 항목 더하기·빼기·바꾸기
+        improved = False
+        moves = [cur | {k} for k in vocab if k not in cur] + [cur - {k} for k in sorted(cur)]
+        moves += [(cur - {a}) | {b} for a in sorted(cur) for b in vocab if b not in cur]
+        for m in moves:
+            v = score(frozenset(m))
+            if v > cur_v + 1e-12:
+                cur, cur_v, improved = frozenset(m), v, True
+                break
+    if cur_v > best_v:
+        best_v = cur_v
+    return round(best_v, 6)
+
+
 def issue_chance(expected: list[Mapping[str, Any]]) -> float:
     """T1 복합 보상(issue-1)의 우연 정답률 — 「가장 흔한 (판단, 참조조문 집합)을 늘 답함」의 기대 보상(판단이 틀리면 0, 맞으면 F1)."""
     if not expected:
@@ -353,14 +434,16 @@ def build(
     limit: int | None,
     input_is_sample: bool,
     qa: QaIn | None = None,
-    review: Mapping[str, str] | None = None,
+    review: Mapping[str, Any] | None = None,
+    calc: CalcIn | None = None,
 ) -> Built:
     """docs = 학습 뷰 문서(prepview train=True — 표시로 빠진 문서는 labels.exclude_reason 이 참). orig_excluded = 원 정제 산출의 제외 사유 표.
     qa = QA 재료(QA 과제가 있는 원천만). review = 사람 검수 관문이 걸린 과제 → 상태(passed·pending·failed — 계약 §5.9). 관문 과제가 표에 없으면 pending."""
     o = Built()
     want = set(tasks)
     doc_tasks = want & set(D.TASKS)
-    qa_tasks = want - set(D.TASKS)
+    calc_tasks = want & set(CALC_TASKS)
+    qa_tasks = want - set(D.TASKS) - set(CALC_TASKS)
     if (
         qa is not None
         and "reference_articles" in want
@@ -389,6 +472,8 @@ def build(
         )
         o.ran |= {t for t in QT.QA_TASKS if QT.requested(t) in qa_tasks}
         o.ran |= qa_tasks & {"reference_articles"}
+        if any(r.get("source") == QT.P019 for r in qa.records[:1]):
+            o.dup_passage_tasks |= qa_tasks & QT.DUP_PASSAGE_019
         cands.append(_qa_candidates(qa, recs, docs, qa_tasks, seed, bd, o))
         doc_list = docs
     else:
@@ -397,6 +482,24 @@ def build(
     o.ran |= {t for t in doc_tasks if D.TASKS[t]["kind"] in kinds}
     if doc_tasks:
         cands.insert(0, candidates(doc_list, doc_tasks, seed, bd))
+    text_of = {str(d["id"]): str(d.get("text") or "") for d in docs}
+    wrong_memo: dict[str, set[str]] = {}
+
+    def wrong_of(did: str) -> set[str]:
+        """B1′ — 그 법령 문서의 보존 조문 문항의 오답 보기 조(문서 과제와 같은 규칙)."""
+        if did not in wrong_memo:
+            held = bd.held.held_items_of(did)
+            wrong_memo[did] = (
+                D.held_wrong_of(did, text_of.get(did, ""), held)
+                if held and did in text_of
+                else set()
+            )
+        return wrong_memo[did]
+
+    if calc_tasks and calc is not None:
+        o.ran |= calc_tasks
+        # 규칙이 단위라 표본 실행(limit)도 규칙표 전부(규칙 10~20 — 법령 문서 표집과 무관)
+        cands.append((c, wrong_of(c.doc_id)) for c in CT.cands(calc.law, seed, calc.per_rule_max))
     rl_keep: dict[str, list[D.Cand]] = defaultdict(list)
     pool: list[D.Cand] = []
     abst: list[D.Cand] = []
@@ -411,6 +514,15 @@ def build(
             why = "excluded_upstream"
         else:
             why = bd.by_unit(c.doc_id, c.unit_key, wrong, c.qa_id, c.also_docs)
+            for (
+                d2,
+                k2,
+            ) in (
+                c.also_units
+            ):  # T14 — 계산 근거 조도(보존 조에 기대는 규칙 행은 과제를 내지 않음 — 계약 §5.8)
+                why = why or bd.by_unit(d2, k2, wrong_of(d2))
+                if why is None and excl.get(d2) is not None:
+                    why = "excluded_upstream"
             for rid in (
                 c.also_records
             ):  # T12 — 같은 문서를 가리키는 다른 기록이 보존이면 그 문서의 과제도(보수 쪽)
@@ -429,9 +541,14 @@ def build(
         if why is None and (c.marked or (c.doc_id in view_out and not c.passage_dup)):
             why = "marked"
             o.marked_why[c.task][c.marked or "doc_view_out"] += 1
+        if why is None and any(d2 in view_out for d2, _k in c.also_units):
+            why = "marked"
+            o.marked_why[c.task]["basis_doc_view_out"] += 1
+        if c.calc is not None:
+            o.calc_found.append(c)
         if why is None and c.task in QT.REVIEW_TASKS:
-            # 사람 검수 관문(계약 §5.9) — 다른 판정을 다 지난 후보에 마지막으로. 통과 전에는 그 과제 전체 보류(산출 0)
-            why = REVIEW_DROP_OF.get((review or {}).get(c.task, "pending"))
+            # 검수 관문(계약 §5.9 — D2-0520 ①② 에이전트 판정 파일 포함) — 다른 판정을 다 지난 후보에 마지막으로. 통과 전에는 그 과제(T14 는 그 규칙) 전체 보류
+            why = REVIEW_DROP_OF.get(review_status(review, c))
         if why is None and c.passage_dup:
             o.passage_dup_kept[c.task] += 1
         if why is not None:
@@ -464,7 +581,12 @@ def build(
         if task in MRC_RL:
             chance = mrc_chance
         elif ref == "set-f1-1":
-            chance = set_chance([c.rl_expected for c in cs], str(rl_ref_args(cs[0])[1].get("item")))
+            item = str(rl_ref_args(cs[0])[1].get("item"))
+            exp = [c.rl_expected for c in cs]
+            # 주문 라벨(T4 — 닫힌 라벨 28 개): 「최선 상수 집합」(늘 같은 라벨 집합을 답할 때 기대 F1 의 최대) — 사람 결정 D2-0520 ④
+            chance = (
+                best_set_chance(exp, item) if item in BEST_CONST_ITEMS else set_chance(exp, item)
+            )
         elif ref == "issue-1":
             chance = issue_chance([c.rl_expected for c in cs])
         else:
@@ -665,7 +787,9 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
     }
     # 지문이 중복 표시로만 학습 뷰에서 빠졌지만 다시 넣은 MRC 후보 수(D2-0505 ⑥ — 끝까지 남은 것만)
     boundary["passage_dup_kept"] = {
-        t: int(o.passage_dup_kept.get(t, 0)) for t in ran if t in QT.DUP_PASSAGE_TASKS
+        t: int(o.passage_dup_kept.get(t, 0))
+        for t in ran
+        if t in QT.DUP_PASSAGE_TASKS or t in o.dup_passage_tasks
     }
     # 지문 없는 꼴에서 정답이 질문(meta.qa.question — 보기 줄은 빼고: 4지 보기에는 정답이 늘 있음)에 든 수(계약 §5.1 — 셈만)
     aip = {
@@ -749,7 +873,7 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
         else None,
         "trainset.evidence_chars": evidence,
         "trainset.answer_in_prompt": aip,
-        "trainset.rule_calc": None,  # 규칙 계산 과제(T14 — 회차 5)
+        "trainset.rule_calc": CT.measure(o.calc_found, o.sft) if CT.TASK in ran else None,
         "trainset.pairs": pairs,
         "trainset.review": None,  # 검수 관문(T12·T14 — 회차 4·5)
     }

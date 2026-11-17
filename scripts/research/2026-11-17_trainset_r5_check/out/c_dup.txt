@@ -1,0 +1,11 @@
+019 정제 문서 8759 exclude_reason 있는 문서 1 Counter({'empty_body': 1})
+표시 행 2221100 019 문서 중복 표시 1973 표시 조합 {(True, False, False, ()): 1973, (False, True, False, ()): 22}
+대표가 019 안 552 밖 1421 of_reserved Counter({False: 1973}) kind Counter({'near': 1973})
+대표 밖 접두 Counter({'prec': 1417, 'aihub_115': 4})
+중복 문서의 exclude_reason Counter({None: 1973})
+SFT 14769 Counter({'reference_articles': 7236, 'disposition_labels': 5252, 'charge_names': 2281}) RL 6797 Counter({'reference_articles': 5087, 'charge_names': 1710})
+sft {('charge_names', '대표밖중복'): 187, ('charge_names', '대표안중복'): 53, ('charge_names', '일반'): 2041, ('disposition_labels', '일반'): 4975, ('disposition_labels', '대표안중복'): 277, ('reference_articles', '일반'): 5578, ('reference_articles', '대표밖중복'): 1297, ('reference_articles', '대표안중복'): 361}
+rl {('charge_names', '대표밖중복'): 153, ('charge_names', '대표안중복'): 46, ('charge_names', '일반'): 1511, ('reference_articles', '일반'): 4055, ('reference_articles', '대표밖중복'): 783, ('reference_articles', '대표안중복'): 249}
+T4 SFT 중 중복 문서 기록 수 277
+019 문서 중 eval/hygiene/flags 표시 22
+재사용(중복·대표밖) T5·T8 SFT 레코드 Counter({'reference_articles': 1297, 'charge_names': 187}) 그중 eval/hygiene 표시 문서 0

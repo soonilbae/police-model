@@ -228,12 +228,19 @@ class Cand:
     passage_dup: bool = False
     #: 지시학습 지문에서 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 뺀 글자 수(115 — D2-0505 ⑤). 0 = 뺀 것 없음
     cut_chars: int = 0
+    # ── 구현 회차 5(규칙 계산 T14) — 다른 과제는 기본값 그대로 ──
+    #: 조 단위 보존·차단 대조에 더 볼 (문서 id, 조 열쇠) — 규칙 행의 계산 근거 조(다른 법령 문서 포함)
+    also_units: tuple[tuple[str, str], ...] = ()
+    #: 검수 관문을 단위별로 가르는 열쇠(T14 = 규칙 id — 두 판정이 모두 「맞음」인 규칙만 채택, D2-0520 ①②). None = 과제 전체 한 상태
+    review_unit: str | None = None
+    #: T14 measure 재료 {rule_id, template, extended}
+    calc: dict[str, Any] | None = None
 
     @property
     def rid(self) -> str:
         if self.qa_id is not None:
             return f"{self.task}:{self.qa_id}{self.rid_suffix}"
-        return f"{self.task}:{self.doc_id}:{self.unit_key}"
+        return f"{self.task}:{self.doc_id}:{self.unit_key}{self.rid_suffix}"
 
 
 def section(text: str, name: str) -> str | None:

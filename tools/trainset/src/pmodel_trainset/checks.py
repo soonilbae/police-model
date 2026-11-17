@@ -20,6 +20,7 @@ from . import _frame as F
 from . import boundary as BD
 from . import build as BL
 from . import bundle as B
+from . import calctasks as CT
 from . import disposal as DP
 from . import doctasks as D
 from . import nearhash as NH
@@ -110,6 +111,7 @@ class Loaded:
     qa: F.Input | None
     statute: F.Input | None
     interp_sheet: F.Input | None
+    calc_sheet: F.Input | None
     units: list[dict[str, Any]]
     units_final: list[dict[str, Any]]
     bundle: dict[str, Any]
@@ -119,7 +121,7 @@ class Loaded:
         xs += [self.near_index, self.verifiers]
         return xs + [
             x
-            for x in (self.blocklist_gen, self.qa, self.statute, self.interp_sheet)
+            for x in (self.blocklist_gen, self.qa, self.statute, self.interp_sheet, self.calc_sheet)
             if x is not None
         ]
 
@@ -141,6 +143,7 @@ def load(p: BuildParams, out: Path) -> tuple[Loaded | None, list[F.Finding]]:
         "qa": "qa_jsonl",
         "statute": "clean_text_jsonl",
         "interp_sheet": "audit_sheet",
+        "calc_sheet": "audit_sheet",
     }
     for role, typ in want.items():
         ref = getattr(p, role)
@@ -176,6 +179,7 @@ def load(p: BuildParams, out: Path) -> tuple[Loaded | None, list[F.Finding]]:
             qa=got["qa"],
             statute=got["statute"],
             interp_sheet=got["interp_sheet"],
+            calc_sheet=got["calc_sheet"],
             units=list(F.iter_shards(reg.dir / "units")),
             units_final=list(F.iter_shards(regf.dir / "units")),
             bundle=bundle,
@@ -284,8 +288,7 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
             F.Finding(
                 "params.implemented",
                 "param_value_not_implemented",
-                f"tasks = {', '.join(bad)} 은 이 판(계약 판 1 구현 회차 3)에서 구현되지 않았습니다 — 구현된 값: {', '.join(TASKS_IMPLEMENTED)}"
-                "(019 라벨·해석례 극성은 회차 4, 규칙 계산은 회차 5)",
+                f"tasks = {', '.join(bad)} 은 이 판에서 구현되지 않았습니다 — 구현된 값: {', '.join(TASKS_IMPLEMENTED)}",
             )
         )
     for key, val, ok in (
@@ -368,6 +371,8 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
             for x in RV.sheet_fields(ld.interp_sheet.dir):
                 f.append(F.Finding("inputs.boundary_recheck", "input_invalid", f"검수 시트: {x}"))
         f += RV.interp_gate(p.interp_polarity_gate, ld.interp_sheet).findings
+    if CT.TASK in p.tasks:
+        f += calc_prechecks(p, ld)
     try:
         marks = read_marks(ld)
         view_docs(ld, marks)
@@ -473,6 +478,40 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
     return f
 
 
+def calc_prechecks(p: BuildParams, ld: Loaded) -> list[F.Finding]:
+    """규칙 계산 과제(T14)의 시작 전 검사 — 규칙당 상한 값 · 계약 상수(규칙표·공휴일 표·계산기) · 규칙표 조가 입력 법령 문서에 있고 글 sha 가 같음
+    (inputs.rule_articles_present — 다르면 rule_article_changed) · 검수 시트 꼴 · 관문(review_mismatch)."""
+    f: list[F.Finding] = []
+    if p.rule_calc.per_rule_max is None:
+        f.append(
+            F.Finding(
+                "params.schema",
+                "param_invalid",
+                "deadline_calc 은 rule_calc.per_rule_max(규칙 하나당 과제 상한 — 강화학습 소량 파일럿의 크기, config trainset.rule_calc)가 있어야 합니다",
+            )
+        )
+    f += [
+        F.Finding("inputs.rule_articles_present", "input_invalid", x)
+        for x in SC.constant_problems()
+    ]
+    try:
+        marks = read_marks(ld)
+        law = CT.LawDocs.of_docs(view_docs(ld, marks) + statute_docs(ld, marks))
+        f += [
+            F.Finding("inputs.rule_articles_present", "input_invalid", x)
+            for x in CT.article_problems(law)
+        ]
+    except (ValueError, OSError, KeyError, TypeError) as e:
+        f.append(F.Finding("inputs.marks_cover", "input_invalid", str(e)))
+    if ld.calc_sheet is not None:
+        for x in RV.sheet_fields(ld.calc_sheet.dir):
+            f.append(
+                F.Finding("inputs.boundary_recheck", "input_invalid", f"규칙표 검수 시트: {x}")
+            )
+    f += RV.calc_gate(p.rule_calc, ld.calc_sheet).findings
+    return f
+
+
 def shared_boundary_prechecks(ld: Any) -> list[F.Finding]:
     """build·sheet 가 같이 쓰는 경계 재료 검사 — v0.1 ⊇ v0 · 차단목록 정규화 판 · 근접 색인 규칙 판(ld = Loaded | SheetIn — 같은 칸 이름)."""
     f: list[F.Finding] = []
@@ -535,16 +574,8 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
             F.Finding(
                 "params.implemented",
                 "param_value_not_implemented",
-                f"명령 {command} 은 이 판(계약 판 1 구현 회차 3)에서 구현되지 않았습니다 — {NOT_YET.get(command, '뒤 회차')}. "
+                f"명령 {command} 은 이 판에서 구현되지 않았습니다 — {NOT_YET.get(command, '뒤 회차')}. "
                 f"구현된 명령: {', '.join(COMMANDS_IMPLEMENTED)}",
-            )
-        )
-    if command == "sheet" and raw.get("frame") in ("rule_table",):
-        f.append(
-            F.Finding(
-                "params.implemented",
-                "param_value_not_implemented",
-                f"frame = {raw.get('frame')} 은 이 판에서 구현되지 않았습니다(rule_table 틀은 구현 회차 5) — 구현된 값: ['interp_polarity']",
             )
         )
     p, more = validate(command, raw)
@@ -627,9 +658,11 @@ class BuildCtx:
     qa: BL.QaIn | None = None
     marks: VP.Marks | None = None
     rebuilt: BL.Built | None = None
-    #: 사람 검수 관문 — 과제 → 상태(passed·pending·failed) · measure trainset.review 값
-    review: dict[str, str] | None = None
+    #: 검수 관문 — 과제 → 상태(passed·pending·failed) 또는 과제 → {규칙 id: 상태}(T14) · measure trainset.review 값
+    review: dict[str, Any] | None = None
     review_info: dict[str, Any] | None = None
+    #: 규칙 계산 재료(T14 — 과제가 없으면 None)
+    calc: BL.CalcIn | None = None
 
 
 def build_of(ctx: BuildCtx) -> BL.Built:
@@ -644,6 +677,7 @@ def build_of(ctx: BuildCtx) -> BL.Built:
         input_is_sample=ctx.input_is_sample,
         qa=ctx.qa,
         review=ctx.review,
+        calc=ctx.calc,
     )
 
 
@@ -784,23 +818,45 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             for did, x in ctx.qa.statute.docs.items()
             if (x.get("labels") or {}).get("exclude_reason") is not None
         }
-    # 중복 표시로만 빠진 지문 문서의 MRC 과제는 다시 쓴 것(D2-0505 ⑥) — 같은 판정(qatasks.dup_only_passage)을 문서 표시로 다시 함
+    # 중복 표시로만 빠진 지문 문서의 MRC 과제(D2-0505 ⑥)·019 죄명·참조조문 과제(대표가 이 원천 밖 — D2-0520 ④)는 다시 쓴 것 —
+    # 같은 판정(qatasks.dup_only_passage)을 문서 표시로 다시 함
     dup_ok: set[str] = set()
-    if ctx.marks is not None and any(str(r.get("task_name")) in QT.DUP_PASSAGE_TASKS for r in rows):
+    dup_ok_019: set[str] = set()
+    allowed = [
+        r
+        for r in rows
+        if QT.dup_passage_allowed(str(r.get("task_name")), str(r["meta"].get("source")))
+    ]
+    if ctx.marks is not None and allowed:
         cid = ctx.ld.clean.content_id
+        own = {str(x["id"]) for x in ctx.docs}
         dup_ok = {
             str(x["id"])
             for x in ctx.docs
             if str(x["id"]) in dropped
             and QT.dup_only_passage(x, ctx.marks.get(cid, "doc", str(x["id"])))
         }
+        dup_ok_019 = {
+            str(x["id"])
+            for x in ctx.docs
+            if str(x["id"]) in dropped
+            and QT.dup_only_passage(x, ctx.marks.get(cid, "doc", str(x["id"])), rep_outside=own)
+        }
+
+    def dup_reused(r: Mapping[str, Any]) -> bool:
+        t, src, did = (
+            str(r.get("task_name")),
+            str(r["meta"].get("source")),
+            r["meta"]["source_doc_id"],
+        )
+        if t in QT.DUP_PASSAGE_TASKS:
+            return did in dup_ok
+        return QT.dup_passage_allowed(t, src) and did in dup_ok_019
+
     marked = [
         f"{r['id']}: 학습 뷰에서 빠진 문서 {r['meta']['source_doc_id']} 의 과제"
         for r in rows
-        if r["meta"]["source_doc_id"] in dropped
-        and not (
-            str(r.get("task_name")) in QT.DUP_PASSAGE_TASKS and r["meta"]["source_doc_id"] in dup_ok
-        )
+        if r["meta"]["source_doc_id"] in dropped and not dup_reused(r)
     ]
     if ctx.ld.qa is not None and ctx.marks is not None:
         qcid = ctx.ld.qa.content_id
@@ -812,14 +868,13 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             ):
                 marked.append(f"{r['id']}: 표시 겹이 학습에서 뺀 QA 기록 {ref.get('qa_id')}")
     add("trainset.marks_recheck", marked)
-    # 사람 검수 관문(계약 §5.9) — 통과 전에는 관문 과제의 레코드가 하나도 없어야 함(다시 짓기와 별도로 직접 봄)
-    shut = [t for t in QT.REVIEW_TASKS if (ctx.review or {}).get(t) != "passed"]
+    # 검수 관문(계약 §5.9) — 통과 전에는 관문 과제(T14 는 그 규칙)의 레코드가 하나도 없어야 함(다시 짓기와 별도로 직접 봄)
     add(
         "trainset.rederive",
         [
-            f"{r['id']}: 검수 관문을 통과하지 않은 과제의 레코드"
+            f"{r['id']}: 검수 관문을 통과하지 않은 과제(규칙)의 레코드"
             for r in rows
-            if r.get("task_name") in shut
+            if r.get("task_name") in QT.REVIEW_TASKS and gate_of_row(ctx.review, r) != "passed"
         ],
     )
     if role != "pref":
@@ -828,6 +883,14 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
     add("trainset.ledger_closure", F.ledger_closure_problems(meas.get("trainset.ledger")))
     add("trainset.no_absolute_paths", F.no_absolute_paths_problems(d, out))
     return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def gate_of_row(review: Mapping[str, Any] | None, r: Mapping[str, Any]) -> str:
+    """레코드 하나의 관문 상태 — T14 는 레코드 id 의 규칙 id(deadline_calc:<문서>:<조>:<규칙>:<틀>:<기산일>)로 규칙 단위 상태를 찾음."""
+    st = (review or {}).get(str(r.get("task_name")), "pending")
+    if isinstance(st, Mapping):
+        return str(st.get(str(r.get("id")).rsplit(":", 3)[1], "pending"))
+    return str(st)
 
 
 def near_relaxed_row(r: Mapping[str, Any], bd: BD.Boundary) -> bool:
@@ -929,8 +992,23 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
             ),
             statute_excluded=TC.doc_exclusion(ld.statute.dir) if ld.statute is not None else {},
         )
-    review: dict[str, str] = {}
+    review: dict[str, Any] = {}
     review_info: dict[str, Any] | None = None
+    calc = None
+    if CT.TASK in p.tasks:
+        cg = RV.calc_gate(p.rule_calc, ld.calc_sheet)
+        if cg.findings:
+            raise F.Fail(
+                cg.findings[0].error,
+                cg.findings[0].message,
+                cg.findings[0].item,
+                findings=cg.findings,
+            )
+        # 판정이 있으면 규칙 단위(채택 규칙만 passed), 없으면 과제 전체 pending
+        review[CT.TASK] = dict(cg.units) if cg.units else cg.status
+        review_info = {**(review_info or {}), CT.TASK: cg.info}
+        assert p.rule_calc.per_rule_max is not None
+        calc = BL.CalcIn(CT.LawDocs.of_docs(law_docs), int(p.rule_calc.per_rule_max))
     if "interp_polarity" in p.tasks:
         gate = RV.interp_gate(p.interp_polarity_gate, ld.interp_sheet)
         if gate.findings:
@@ -941,7 +1019,7 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
                 findings=gate.findings,
             )
         review["interp_polarity"] = gate.status
-        review_info = {"interp_polarity": gate.info}
+        review_info = {**(review_info or {}), "interp_polarity": gate.info}
     return BuildCtx(
         p=p,
         ld=ld,
@@ -954,6 +1032,7 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
         marks=marks,
         review=review,
         review_info=review_info,
+        calc=calc,
     )
 
 
