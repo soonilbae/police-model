@@ -61,6 +61,7 @@ uses:
   - qagen_bulk_core_textbook
   - qagen_bulk_pilot_kci
   - qagen_bulk_core_kci
+  - qagen_bulk_core_precedent
   - qagen_bulk_core_investigation_textbook
   - qagen_bulk_refilter_law   # 재거름(D2-0513 「(가)」) — 전체 산출을 장부 재생으로 다시 지어 판 3.7 사후 정답 검사에 걸린 문항만 뺌(원격 0)
   - qagen_bulk_refilter_admrul
