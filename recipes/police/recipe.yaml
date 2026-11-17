@@ -3645,6 +3645,49 @@ stages:
           items: qagen-bulk-pilot-investigation-textbook
           units: qagen-bulk-pilot-investigation-textbook-units
 
+  qagen_bulk_pilot_kci:                            # 시범 몫(qagen synth.generation.bulk.pilot_part.qagen) — 학술논문(KCI) — 사람 결정 D2-0516(2단계 보류 D2-0499 중 논문 문답만 먼저: 시범 → 감사 → 전체)
+    tool: qagen
+    command: generate
+    runs:
+      - id: pilot
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/kci-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          part: synth.generation.bulk.pilot_part.qagen
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-bulk-pilot-kci
+          units: qagen-bulk-pilot-kci-units
+
   qagen_bulk_core_law:                                   # 전체(몫 없음) — 경찰 소관 법령(소관 거름 — 원천 필드 소관부처). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
     tool: qagen
     command: generate
@@ -3859,6 +3902,49 @@ stages:
         outputs:
           items: qagen-bulk-investigation-textbook
           units: qagen-bulk-investigation-textbook-units
+
+  qagen_bulk_core_kci:                              # 전체(몫 없음) — 학술논문(KCI) — 사람 결정 D2-0516(2단계 보류 D2-0499 중 논문 문답만 먼저: 시범 → 감사 → 전체). 시범 단위 장부를 reuse 로 읽어 시범 자리는 캐시(보낸 호출 0)
+    tool: qagen
+    command: generate
+    runs:
+      - id: core
+        each_model: {list: qagen.gen_models, use: generator}
+        consumes:
+          chunks: "art://chunk/kci-md-chunks@v3"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          reuse: "art://qagen/qagen-bulk-pilot-kci-units@approved"   # 시범 장부(승인 뒤) — 모델 갈래 접미는 spine 이 붙임
+        params_from_config:
+          scope: synth.generation.bulk.scope_value
+          harness: synth.generation.harness
+          agent_max_model_calls: synth.generation.agent_max_model_calls
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          judge_max_tokens: synth.generation.judge_max_tokens
+          self_check_tool: synth.generation.self_check_tool
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          judge_probes: synth.generation.judge_probes
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          concurrency: synth.generation.bulk.concurrency
+          forms: qagen.forms
+          bm25_k: qagen.bm25_k
+          open_slots: synth.open_slots
+          max_items_per_chunk: synth.domain_doc_qa.max_items_per_chunk
+          forms_per_span: qagen.forms_per_span
+          exclude_addenda: qagen.exclude_addenda   # 법령·행정규칙 부칙 조각 제외(D2-0496 — 기본 켜짐)
+          qa_rules: synth.qa_generation_rules
+          fact_checks: synth.fact_checks
+          boundary_terms: synth.legal_boundary_terms
+          min_chars: synth.rephrase.min_chars
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          items: qagen-bulk-kci
+          units: qagen-bulk-kci-units
 
   qagen_bulk_refilter_law:                             # 재거름(D2-0513 「(가)」 — 판 3.7 사후 정답 검사 qg.answer_shape) — 경찰 소관 법령. 전체 단계 단위 장부를 장부 재생(engine replay)으로 다시 지어 새 검사에 걸린 문항만 뺌. 원격 호출 0(network_stages 에 넣지 않음 — 기준 장부에 없는 호출이면 replay_miss 로 멈춤)
     tool: qagen
