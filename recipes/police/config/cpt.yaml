@@ -53,6 +53,20 @@ cpt:
   probe_proxy: qwen3-1.7b      # 데이터 혼합 순위만 작은 모델로. LR·감쇠는 본 크기에서. 근거 D2-0029. CPT QA 몫 탐침(instruction_mix_probe)·QA 위치 탐침도 이 모델(D2-0165 ②·D2-0211)
   merge: last_k_average        # 체크포인트 병합. last_k_average | none
   merge_k: 3
+  # ══ 제안(2026-11-17, mix 판 7 문안 — docs/tools/mix.md §19.1·§19.4.1) ══ ★ 주석만 — 읽는 도구 없음(mix blend 미구현). 실키 전환 = mix 판 7 구현·배선 회차(cf1 새 키 선언과 함께)
+  # epochs_group:              # 원천(sources.toml 키) → 위 epochs_max 그룹. 표에 없는 도메인 원천은 blend 가 거부(source_unassigned). 열린 결정 Q2-175 ② — 아래는 추천(사람 확인 전)
+  #   law: [law]
+  #   admrul: [admrul]
+  #   precedent: [precedent, aihub_criminal, aihub_admin, aihub_019, aihub_115]   # AI Hub 판결서·원천 CSV·재결례를 판례 그룹으로(추천 — 같은 판결 글이라 같은 반복)
+  #   kci: [kci]
+  #   police_docs: [police_manual, police_textbook, police_investigation_textbook, police_offense_directive, police_journal]   # epochs_max.police_docs 주석의 범위 그대로
+  # qa_answer_render: span_sentence   # CPT 문답의 답 꼴 — span(구절만) | span_sentence(구절 + 그 구절이 든 원문 문장). D2-0437 ⑥ 파일럿 비교 대상, 본 학습 값은 Q2-175 ⑤(추천 span_sentence)
+  # replay_ratio_probe: [0.15, 0.25, 0.30, 0.50]   # 되새김 탐침 점(사람 결정 D2-0489 [5] — 지금은 위 replay_ratio 주석에만 있음). 레시피 대리 run 이 한 점씩 넘김
+  # qa_type_caps:              # 붙인 CPT 문답의 꼴 몫 상한(사람 결정 D2-0213 — 지금 장부에만 값). 셈 단위는 synth.qa_share_unit(Q2-158). 「모델 생성」 상한은 지금 지킬 수 없음 — Q2-175 ①
+  #   per_form_max: 0.25         # 한 꼴
+  #   judged_task_like_max: 0.15 # 판정 과제와 같은 꼴
+  #   structural_2hop_max: 0.15  # 구조 2-hop 합
+  #   model_generated_max: 0.30  # 모델 생성
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)

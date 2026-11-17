@@ -37,6 +37,8 @@ sft:
                                #   【D2-0489·D2-0501 ① 기록 의도 — 키 없음(읽는 도구가 생길 때 mix·eval 계약이 자리를 정함)】 ① **질문 틀 겹침**: 평가 문항(사람 저작·생성 벤치)과 학습 생성물
                                #   (sftgen·qagen·trainset 틀 과제)의 질문 틀 겹침을 재서 보고(평가 겹침 대조 holdout.eval_overlap_min_chars 의 「질문 틀」 보고분 + trainset 근접 대조 — T9 는 D2-0501 ③ measure 먼저)
                                #   ② **노출 횟수**: 위 cpt_qa_overlap 그대로(문항별 CPT·SFT 노출 횟수). 구성 표 docs/data/data-plan-2026-10-19.md §10.1
+    # domain_sources: [law, admrul, precedent, kci, aihub_115, aihub_019, aihub_criminal, aihub_admin, aihub_mrc016, aihub_mrc151, police_manual, police_textbook, police_investigation_textbook]   # [제안 — 주석만, mix 판 7 §19.4.2 ①] 지시학습 도메인 몫으로 세는 원천(닫힌 목록 — 일반·안전·도메인 어디에도 없으면 거부). 값은 trainset·sftgen 산출의 source 실측으로 구현 회차가 채우고 사람 확인(Q2-176 ⑥)
+    # safety_refuse_share: 0.5  # [제안 — 주석만, mix 판 7 §19.4.2] 안전 몫 안 거절 응답의 몫(사람 결정 D2-0068 ④ 「거절:무해 수행 1:1」 — 지금 장부에만 값). 판정자 = 원천이 적은 라벨(SQuARe 수용/불가·Nemotron 안전 라벨 — 변환은 trainset 판 2). Q2-176 ④
   forgetting_watch: external   # 혼합 비율 효과는 holdout.external_benchmarks(KMMLU-Redux·koifeval 등)로 감시
   distill: off                 # 증류는 **지금 고려하지 않음**(사람 결정 2026-10-15, D2-0050)
   distill_teacher: qwen3-30b-a3b-instruct   # (보류) 교사 상한 30B 대. 근거 D2-0029

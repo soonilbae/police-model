@@ -66,6 +66,10 @@ experiments:
                                # (옛 with_generated 「+생성」과 그 안 변형 generated_qa_in_anneal(D2-0162 ②④·D2-0209 ④)은 사람 결정 D2-0210 ④ 로 B1(cpt_then_sft) 레시피에 흡수 — 키를 지움, 읽는 도구 없었음)
     rephrase_full_replace: true   # 대리 B1 에서 원문 반복분을 재서술로 전부 대신한 변형(synth.rephrase_compare_share — 기본은 절반) — 같은 총 토큰으로 비교. D2-0130 ③·D2-0165 ④·D2-0210 ④. 대리 모델
     qa_anneal_only_attached: true   # QA 위치 탐침 — 같은 QA 량을 전 구간 대신 감쇠 구간에 나오는 원문 뒤에만 붙인 변형(옛 A안, cpt.instruction_mix_placement_probe). 사람 결정 D2-0211. 대리 모델
+    # police_docs_repeat_4x: true   # [제안 — 주석만, 실행하지 않음. 사람 결정 D2-0519 (다), 계약 docs/tools/mix.md §19.12] 대리 B1 에서 경찰 매뉴얼·교재·수사 교재의 원문 반복을
+    #                               #   1회 → 4회로 바꾼 변형(cpt.epochs_max.police_docs 는 그대로 — 이 갈래 run 만 덮어씀). 같은 총 CPT 토큰·같은 SFT 업데이트.
+    #                               #   근거 docs/research/2026-11-16_rephrase-effect-evidence.md §1·§5.1(원문 4바퀴 반복 ≈ 새 자료). 같은 연산량에서 무엇을 줄일지는 열린 결정 Q2-178(추천: 다른 도메인 반복을 비례로
+    #                               #   덜고 문답 총량·문항 집합은 두 갈래 같게). 대리 모델 결과는 순위·방향만(D2-0148 ②). 실키 전환 = mix 판 7 M2 뒤 배선 회차(cf1 새 키 선언과 함께)
     learning_curve: true       # B1 경로의 사전 지정 체크포인트마다 같은 짧은 SFT — 판정 근거(사람 결정 D2-0128 ①, stop_rule.judgement_basis). 【D2-0420: 판정 근거가 아니라 결과 보고의 학습 곡선(B1 대 B0 의 지점별 차이) — 판정 시험(gate_once) 없음, 지점 전부 최종 보존·main 에서 보고】 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서,
                                #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
@@ -124,9 +128,18 @@ experiments:
       compare_to: cpt_then_sft
       changes: [cpt_qa_placement]
       same_budget: [cpt_tokens, sft_updates]
+    # police_docs_repeat_4x:     # [제안 — 주석만] 매뉴얼·교재·수사 교재 원문 반복 1 → 4(D2-0519 (다), mix.md §19.12). 갈래 값은 아래 arm_params(제안)에
+    #   compare_to: cpt_then_sft
+    #   changes: [cpt_mix]
+    #   same_budget: [cpt_tokens, sft_updates]
     oracle_evidence_eval:      # 근거 제공 진단
       compare_to: same_model_closed_book
       changes: [eval_condition]
       same_budget: [none]
+  # arm_params:                 # [제안 — 주석만, mix 판 7 §19.3 ⑤] 대리 갈래 run 이 혼합 파라미터를 덮어쓰는 자리(레시피 리터럴 금지 대신). 덮어쓴 파라미터는 위 arm_changes 의 요인 안이어야 함(아니면 혼합이 거부)
+  #   police_docs_repeat_4x:
+  #     repeat_override: {sources: [police_manual, police_textbook, police_investigation_textbook], epochs: 4}
+  #     total_tokens_fixed: null     # 대리 B1 의 실현 총 토큰과 같게 — 값은 대리 B1 산출을 본 뒤(Q2-178)
+  #     qa_per_1k_scale_for_override: 0.25   # 덮어쓴 그룹의 문답 양을 반복 배수로 나눔 — 문답 총량·문항 집합을 같게(Q2-178 추천)
   replay_compare_fixed: total_tokens   # replay 비율 비교에서 고정하는 양. total_tokens(추천 — 총 예산 고정) | domain_tokens
 
