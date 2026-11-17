@@ -30,8 +30,11 @@ protocol = 1
 # 2026-11-16 사람 결정 D2-0506 ①: 문항 꼴 표지 회차(F1·F2)는 evaluate 에 선택 입력 forms 만 더함 — forms 가 없으면
 #   결과 본문·parents·bundle·measures 가 고치기 전과 바이트 같음(수용 시험 EV-20, tools/eval/tests/test_eval_forms.py).
 #   그래서 옛 evaluate 산출(단계 3 기준점 baseline_* 여덟)을 「끝남(호환)」으로 둠(뒤 단계가 앞 단계를 낡게 만들지 않음).
+#   2026-11-17 사람 결정 D2-0523(감사 EW2 — D2-0507): 표지 두 명령(forms·formcheck)도 호환 범위에 더함 — 그 뒤 eval 소스가 바뀌어도(실제 사건 적용 C1·C2 등)
+#   eval_item_forms·eval_item_forms_check 가 「끝남」 유지. 조건: 소스를 바꾸는 회차는 표지·시트·확인 산출이 고치기 전과 바이트 같음을 시험으로 보임 —
+#   못 보이면 그 회차가 commands 에서 forms·formcheck 를 뺌(compatible_from 은 evaluate 와 같이 쓰므로 올리지 않음 — 올리면 기준점 여덟도 낡음; eval.md §20 ⑧).
 compatible_from = 1
-commands = ["evaluate"]
+commands = ["evaluate", "forms", "formcheck"]
 
 [source]
 include = ["tools/eval/src"]

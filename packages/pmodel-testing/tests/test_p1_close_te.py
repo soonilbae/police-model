@@ -179,6 +179,18 @@ NEW_KEYS_SINCE_BASE = (
         "rl.report_abstention_rate",  # D2-0501 ①: 강화학습 전후 기권률 보고(rl·eval 계약 회차)
         "eval.main_table_first_row",  # D2-0501 ①: 주 결과 표 첫 줄 = 사람 저작만(verdict 재정의 회차)
         "eval.item_forms",  # D2-0500·D2-0501 ②(Q2-173): 사례 적용 표지 확인 시트·통과 기준(eval 구현 회차 F1 — 잎 전부 한 키)
+        # 2026-11-17 열린 결정 일괄(사람 결정 D2-0522·D2-0523 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 아래 열하나 모두 어느 run 도 안 읽음(mix 판 7 구현 회차 M1·M2 가 읽음 — mix.md §19 표 A·C, 새 두 키는 A23·C9a)
+        "cpt.epochs_group",  # D2-0522 Q2-175 ②: 원천 → 반복 그룹 표
+        "cpt.qa_answer_render",  # D2-0522 Q2-175 ⑤: CPT 문답 답 꼴 span_sentence
+        "cpt.qa_type_caps",  # D2-0213 값을 키로(D2-0522 Q2-175 ① 「모델 생성 ≤30% 유지」) — 잎 전부 한 키
+        "cpt.precedent_low_relevance_max_share",  # D2-0523 Q2-008: 저관련 판례 합 ≤ 판례 그룹 10%(잠정)
+        "mix.share_tolerance",  # D2-0522 Q2-177: 실현 몫 허용 오차 — 잎 전부 한 키
+        "mix.sft_total_records",  # D2-0522 Q2-176 ①: null = 최대를 계산해 보고하고 거부
+        "mix.sft_max_repeats",  # D2-0522 Q2-176 ②: 2
+        "replay.channel_sources",  # D2-0522 Q2-175 ⑥: 되새김 원천 → 채널 표 — 잎 전부 한 키
+        "sft.mix.safety_refuse_share",  # D2-0522 Q2-176 ④: 거절:무해 1:1(D2-0068 ④)을 키로
+        "sft.mix.admin_doc_reading_max",  # D2-0523 Q2-077 ②: 도메인 독해 안 행정문서 ≤0.15
+        "synth.qa_share_unit",  # D2-0523 Q2-158 (가): 꼴 몫 상한의 셈 단위 items
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
@@ -198,6 +210,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "sft.general_sources",  # D2-0501 ①: pending → 일반 지시 원천 일곱(sources.toml 행 이름) — 어느 run 도 안 읽음(test-engineer 몫 표시: contract-designer 가 2026-11-16 맞춤)
     "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
     "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
+    "sft.mix.long_response_max_tokens",  # D2-0522 Q2-176 ③: pending → none(「상한 없음」을 사람이 고름 — 숫자 값은 Q2-088, P6 뒤) — 어느 run 도 안 읽음
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {
@@ -206,6 +219,7 @@ REMOVED_KEYS_SINCE_BASE = {
     "clean.dedup",
     "clean.mask_tag_density_max",
     "base_model.models.other-family-le9b",  # D2-0383 ②: cross-family-1 로 이름 바꿈(어느 run 도 안 읽음)
+    "cpt.long_doc_ratio",  # D2-0522 Q2-175 ④: 뜻이 정해진 적 없는 「긴 문서 비율」을 지움(어느 run 도 안 읽음 — 긴 문서 몫은 혼합 보고로만)
 }  # 기준 이후 설정에서 **지워도 되는** 판 1 키 넷(prep.md §17.12 끝줄 — 판 2 는 읽지 않음, 지우는 일은 이 시험 기준선과 같은 커밋). 지금 clean.yaml 에 남아 있어도·지워져도 통과하고, 여기 없는 키가 사라지면 실패. 이 넷을 어느 run 도 읽지 않는지도 같이 봄
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {

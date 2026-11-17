@@ -29,9 +29,9 @@ cpt:
     anneal: 400                # 마지막 anneal_share = 20% 구간(cpt.anneal_share 와 같은 구간). QA 몫 ≈ 400/1,400 = 29%. 평균 약 235/1,000 ㉠(근사 — 감쇠 구간이 총 토큰의 20% 라 붙는 글로는 약 17.6%; 옛 표기 240) — 문서당 3바퀴 예(근사): 원문 54%·재서술 27%·QA 19%(D2-0212)
                                #   늘어난 QA 토큰은 전체 CPT 예산(budget_tokens) 안에서 맞춤 — 일반 replay·반복 조정(D2-0212 ④, 예산은 실측 뒤 D2-0050). 양의 계산은 docs/data/training-volume.md §3
   instruction_mix_distinct_per_occurrence: true   # 같은 글이 다시 나오면(cpt.epochs_max·재서술) 그 원문의 QA 풀에서 **다른 문항**을 붙임(D2-0211·D2-0212 ②). 풀이 모자랄 때만 아래 반복 상한 안에서 같은 문항
-  instruction_mix_max_repeats: 3   # CPT QA 의 같은 문항 반복 상한(Nemotron 이어 학습: 2회 최선·4회 상한). 조율자 기본값 — 사람 확인 Q2-121
+  instruction_mix_max_repeats: 3   # CPT QA 의 같은 문항 반복 상한(Nemotron 이어 학습: 2회 최선·4회 상한). 조율자 기본값 — 확정(사람 결정 D2-0523 — Q2-121 ① 추천대로 3)
   instruction_mix_attach_to_rephrase: true   # 재서술에도 그 원문의 QA 를 붙임(사람 결정 D2-0212 ②). 원문만 CPT(experiments.arms.pure_cpt)는 QA·재서술 모두 0
-  instruction_mix_probe:       # **잠정** — 대리 모델(probe_proxy)에서 같은 총 토큰으로 비교할 QA 양(붙는 글 1,000 토큰당, 구간별). 조율자 기본 격자(D2-0212 ③ 「값은 대리 탐침으로」 — 사람 확인 Q2-121).
+  instruction_mix_probe:       # **잠정** — 대리 모델(probe_proxy)에서 같은 총 토큰으로 비교할 QA 양(붙는 글 1,000 토큰당, 구간별). 조율자 기본 격자(D2-0212 ③ 「값은 대리 탐침으로」 — 격자 확정: 사람 결정 D2-0523, Q2-121 ④ 추천대로).
                                #   재서술은 B1 과 같음(synth.rephrase_replace_repeat_share.core). {main 200, anneal 400} 은 대리 크기의 B1(experiments.proxy_reference_arms — D2-0165 ⑫).
                                #   {0, 0} 은 「원문 + 재서술, QA 없음」 — 원문만 CPT(pure_cpt — 재서술도 없음)와 다른 실행(D2-0210 ④). {200, 200} 은 감쇠 구간에서 늘리지 않은 꼴(D2-0212 ③ 의 몫)
     - main: 0
@@ -48,25 +48,28 @@ cpt:
                                #   전체 CPT 토큰 대비 QA 몫은 결과(측정값)로만 보고. 다음 설정 정리 때 지움
   instruction_mix_denominator: attached_text_tokens   # QA 양의 분모 = 붙는 글(도메인 원문·재서술) 토큰(D2-0212 — 옛 anneal_phase(D2-0130 ①) → total_cpt_tokens(D2-0211)). 값: attached_text_tokens | total_cpt_tokens | anneal_phase
   anneal_share: 0.20           # 학습률 감쇠 구간 = CPT 토큰의 마지막 몫. 조율자 추천 기본값 — probe 로 바꿀 수 있음. 이 구간에서 붙는 QA 를 늘림(instruction_mix_per_1k_source_tokens.anneal — D2-0212 ③), 감쇠 구간 자체는 그대로(D2-0211)
-  long_doc_ratio: 0.10         # KCI 원문·판례 전문 긴 문서 비율
+  # (지움 2026-11-17 — 사람 결정 D2-0522 Q2-175 ④: 옛 long_doc_ratio 0.10 「긴 문서 비율」은 뜻이 정해진 적이 없어 키를 지우고 긴 문서 토큰 몫은 혼합 보고(measure)로만 봄. 읽는 도구 없었음)
   kci_gate: always             # KCI 를 예산에 넣는 조건. pilot50(50건 파일럿 실측 통과 뒤) | always | never. 사람 결정 D2-0122(2026-10-21): always — 도메인 고유 토큰을 v1 보다 줄이지 않는 방향. 옛 값 pilot50(D2-0029). 50건 추출 파일럿은 변환 설정·각주·잔존률 점검으로 하고, 결과가 학습에 못 쓸 수준이면 사람에게 다시 올림
   probe_proxy: qwen3-1.7b      # 데이터 혼합 순위만 작은 모델로. LR·감쇠는 본 크기에서. 근거 D2-0029. CPT QA 몫 탐침(instruction_mix_probe)·QA 위치 탐침도 이 모델(D2-0165 ②·D2-0211)
   merge: last_k_average        # 체크포인트 병합. last_k_average | none
   merge_k: 3
-  # ══ 제안(2026-11-17, mix 판 7 문안 — docs/tools/mix.md §19.1·§19.4.1) ══ ★ 주석만 — 읽는 도구 없음(mix blend 미구현). 실키 전환 = mix 판 7 구현·배선 회차(cf1 새 키 선언과 함께)
-  # epochs_group:              # 원천(sources.toml 키) → 위 epochs_max 그룹. 표에 없는 도메인 원천은 blend 가 거부(source_unassigned). 열린 결정 Q2-175 ② — 아래는 추천(사람 확인 전)
-  #   law: [law]
-  #   admrul: [admrul]
-  #   precedent: [precedent, aihub_criminal, aihub_admin, aihub_019, aihub_115]   # AI Hub 판결서·원천 CSV·재결례를 판례 그룹으로(추천 — 같은 판결 글이라 같은 반복)
-  #   kci: [kci]
-  #   police_docs: [police_manual, police_textbook, police_investigation_textbook, police_offense_directive, police_journal]   # epochs_max.police_docs 주석의 범위 그대로
-  # qa_answer_render: span_sentence   # CPT 문답의 답 꼴 — span(구절만) | span_sentence(구절 + 그 구절이 든 원문 문장). D2-0437 ⑥ 파일럿 비교 대상, 본 학습 값은 Q2-175 ⑤(추천 span_sentence)
-  # replay_ratio_probe: [0.15, 0.25, 0.30, 0.50]   # 되새김 탐침 점(사람 결정 D2-0489 [5] — 지금은 위 replay_ratio 주석에만 있음). 레시피 대리 run 이 한 점씩 넘김
-  # qa_type_caps:              # 붙인 CPT 문답의 꼴 몫 상한(사람 결정 D2-0213 — 지금 장부에만 값). 셈 단위는 synth.qa_share_unit(Q2-158). 「모델 생성」 상한은 지금 지킬 수 없음 — Q2-175 ①
-  #   per_form_max: 0.25         # 한 꼴
-  #   judged_task_like_max: 0.15 # 판정 과제와 같은 꼴
-  #   structural_2hop_max: 0.15  # 구조 2-hop 합
-  #   model_generated_max: 0.30  # 모델 생성
+  # ══ 혼합 판 7 값(2026-11-17 — 계약 docs/tools/mix.md §19.1·§19.4.1, 값 = 사람 결정 D2-0522 Q2-175 ②⑤·D2-0523 Q2-158). ★ 읽는 도구 없음(mix blend — 판 7 구현 회차 M2 가 읽음, 그 전에는 어느 run 도 안 읽음) ══
+  epochs_group:                # 원천(sources.toml 키) → 위 epochs_max 그룹. 표에 없는 도메인 원천은 blend 가 거부(source_unassigned). 사람 결정 D2-0522 Q2-175 ② — 계약 추천 표 그대로
+    law: [law]
+    admrul: [admrul]
+    precedent: [precedent, aihub_criminal, aihub_admin, aihub_019, aihub_115]   # AI Hub 판결서·원천 CSV·재결례를 판례 그룹으로(같은 판결 글이라 같은 반복)
+    kci: [kci]
+    police_docs: [police_manual, police_textbook, police_investigation_textbook, police_offense_directive, police_journal]   # epochs_max.police_docs 주석의 범위 그대로
+  qa_answer_render: span_sentence   # CPT 문답의 답 꼴 — span(구절만) | span_sentence(구절 + 그 구절이 든 원문 문장). 사람 결정 D2-0522 Q2-175 ⑤(탐침 전 기본 — 대리 탐침 결과로 바꿀 수 있음)
+  # replay_ratio_probe: [0.15, 0.25, 0.30, 0.50]   # [제안 — 주석만] 되새김 탐침 점(사람 결정 D2-0489 [5] — 지금은 위 replay_ratio 주석에만 있음). 레시피 대리 run 이 한 점씩 넘김. 실키 전환 = mix 판 7 배선 회차
+  qa_type_caps:                # 붙인 CPT 문답의 꼴 몫 상한(사람 결정 D2-0213 — 값 그대로). 셈 단위 = **건수**(사람 결정 D2-0523 — Q2-158 (가) 닫힘; 셈 자리 synth.qa_share_unit).
+                               #   원천 갈래별 풀(derive + qagen 합) 안에서 셈(생성 공통 §G1 ④). 「모델 생성 ≤30%」는 유지 — 규칙 문답 경로(trainset 판 2 CPT 규칙 문답)를 먼저 만들고, 일정이 급하면 그 갈래에서만 거둠(D2-0522 Q2-175 ①)
+    per_form_max: 0.25         # 한 꼴
+    judged_task_like_max: 0.15 # 판정 과제와 같은 꼴
+    structural_2hop_max: 0.15  # 구조 2-hop 합
+    model_generated_max: 0.30  # 모델 생성
+  precedent_low_relevance_max_share: 0.10   # 경찰 관련성이 낮은 판례(근로복지 산재·세무·특허)를 합쳐 판례 그룹 토큰의 이 몫 이하로(잠정 — 최종은 대리 탐침). 사람 결정 D2-0523(Q2-008 추천대로 닫힘).
+                               #   ★ 읽는 도구 없음(mix blend — 판정자는 원천이 적어 둔 칸(사건 종류·법원 등 — 제목 휴리스틱 금지)으로, 구현 회차가 실측해 정함)
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)

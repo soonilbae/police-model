@@ -515,13 +515,14 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | A12 | `cpt.anneal_share` | 학습률 감쇠 구간 = 토큰의 마지막 몫 | 조율자 기본값 · D2-0211 · D2-0212 ③ | 없음 | blend — 구간 나눔(§19.4.1 ⑤), cpt 가 같은 값으로 일정을 짬 |
 | A13 | `cpt.instruction_mix_placement_probe` · `cpt.instruction_mix_probe` | 문답 위치·양 탐침 격자 | D2-0211·D2-0212 ③ | 레시피 | 레시피 — 갈래별 덮어쓰기 자리(§19.3 ⑤)로 A6·A7 에 한 점씩 |
 | A14 | `synth.domain_doc_qa.cpt_forms_removed` · `cpt_forms_start_share_zero` | CPT 문답에서 뺀 꼴 · 시작 몫 0 인 꼴 | D2-0213 · Q2-122 ① | 없음 | blend — 그 꼴 문항을 붙이지 않음(읽기만 — 생성 키 파일은 고치지 않음). 이 두 목록은 synth·sftgen 꼴 이름이라 qagen 꼴(`application`·`reverse_question` 등)과 이름이 다름 → 꼴 대응표(§19.4.1 ⑧)로 집행. qagen 응용 꼴은 뒤 결정 D2-0464 ②·D2-0465 가 CPT 문답에 열었으므로 「시작 몫 0」에 넣지 않음(뒤 결정이 이김 — 대응표에 근거로 적음, Q2-175 ① 참조) |
-| A15 | (키 없음 → 제안 `cpt.qa_type_caps`) | 문답 꼴 몫 상한 — 한 꼴·판정 과제와 같은 꼴·구조 2-hop·모델 생성 | D2-0213(장부에만 값) | 없음 | blend — **원천 갈래별 풀 안에서**(규칙 + 생성 두 생산자 합 — 생성 공통 §G1 ④·qagen.md 「유형 몫」·Q2-158 전제와 같음) 상한, 넘으면 덜어냄. 「모델 생성」 상한은 규칙 문답이 없는 갈래(매뉴얼·교재·수사 교재·논문·행정규칙)에서 지킬 수 없음(Q2-175 ① — Q2-121 ⑤ 와 같은 물음) |
-| A16 | (주석 제안 `synth.qa_share_unit`) | A15 의 셈 단위(건수·토큰) | Q2-158(열림) | 없음 | blend — 키가 실키가 되기 전에는 blend 구현을 배선할 수 없음(선행 조건) |
+| A15 | `cpt.qa_type_caps`(실키 2026-11-17 — D2-0523, 읽는 도구 없음) | 문답 꼴 몫 상한 — 한 꼴·판정 과제와 같은 꼴·구조 2-hop·모델 생성 | D2-0213(장부에만 값) | 없음 | blend — **원천 갈래별 풀 안에서**(규칙 + 생성 두 생산자 합 — 생성 공통 §G1 ④·qagen.md 「유형 몫」·Q2-158 전제와 같음) 상한, 넘으면 덜어냄. 「모델 생성」 상한은 규칙 문답이 없는 갈래(매뉴얼·교재·수사 교재·논문·행정규칙)에서 지킬 수 없음(Q2-175 ① — Q2-121 ⑤ 와 같은 물음) |
+| A16 | `synth.qa_share_unit` = items(실키 2026-11-17) | A15 의 셈 단위(건수·토큰) | **D2-0523 — Q2-158 (가) 건수** | 없음 | blend — 건수로 셈(선행 조건 풀림) |
 | A17 | 문답 입력 = 재거름 산출 | 법령·행정규칙·매뉴얼은 `qagen-bulk-refilter-*`, 교재·수사 교재·판례·논문은 판 3.7(생성 중 거름) 산출 | **D2-0514 ③** · D2-0516 · D2-0517 | — | blend — 입력 manifest 의 사후 검사 목록에 `qg.answer_shape` 가 없으면 거부(§19.4.4) |
 | A18 | 조각 잇기 | 원문 조각 → 그 조각의 문답, 없는 조각은 건너뜀 | D2-0436·D2-0437 ⑦·D2-0438 ② | 없음 | blend — §19.4.1 ③ |
 | A19 | 답 꼴 | 「구절만」 대 「구절 + 원문 문장」 | D2-0437 ⑥ | 없음 | blend — 파라미터 `qa_answer_render` ← 제안 키 `cpt.qa_answer_render`(본 학습 값은 Q2-175 ⑤) |
 | A20 | `cpt.kci_gate` | 학술논문을 예산에 넣는 조건 | D2-0122 | 없음 | blend — `always` 면 논문 입력이 없을 때 거부 |
-| A21 | `cpt.long_doc_ratio` | 「긴 문서 비율」 | D2-0029 | 없음 | 뜻이 정해지지 않음 — Q2-175 ④(그 전에는 이 키가 있으면 blend 거부) |
+| A21 | ~~`cpt.long_doc_ratio`~~(지움 2026-11-17) | 「긴 문서 비율」 | D2-0029 → **D2-0522 Q2-175 ④ 지움** | 없음 | 긴 문서 토큰 몫은 보고(measure)만 |
+| A23 | `cpt.precedent_low_relevance_max_share`(실키 2026-11-17) | 경찰 관련성이 낮은 판례(근로복지 산재·세무·특허) 합의 판례 그룹 토큰 몫 상한 0.10(잠정 — 대리 탐침으로 바꿀 수 있음) | **D2-0523 — Q2-008** | 없음 | blend(**M2 가 읽음** — 처분 「읽음」) — 판례 그룹 안에서 상한, 넘으면 해당 문서를 결정적으로 덜어냄. 판정자 = 원천 칸(사건 종류·법원 — 제목 휴리스틱 금지, M2 가 실측해 회차 메모에 적음). measure `mix.precedent_low_relevance_share` |
 | A21b | (키 없음 → 제안 `mix.seed`) | 등장·문항·구간·되새김 순서의 결정적 seed(사람 값 아님 — 바꾸면 다른 산출) | 설계 범위 | — | blend·sft·rl — 레시피가 config 키로 배선(리터럴 금지 — §19.3 ③) |
 | A22 | 질문 노출 기록 | CPT 문답 ∩ SFT 겹침 허용, 문항별 노출 횟수 기록 | D2-0130 ② (`sft.mix.cpt_qa_overlap`) · D2-0501 ① | 없음 | blend·sft·rl — 노출 장부 파일(§19.5). 노출 열쇠 단위(qagen 조각 레코드의 `unit_key` ↔ trainset 조 `unit_key`)가 같은 문법인지는 M1 첫 일로 확인 |
 | A23 | `synth.rephrase_compare_share` | 「전부 대체」 갈래 몫(쉼) | D2-0210 ④ · D2-0511 ① | 레시피(쉼) | 레시피 격자(갈래 쉼 — 재서술 몫 0 인 동안 돌지 않음) |
@@ -553,7 +554,9 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | C6 | `sft.mix.police_share_min` | 도메인 안 경찰 몫 하한 — 사람 저작 먼저 | **D2-0487 ⑦ · D2-0501 ①** | 없음 | sft — 하한, 모자라면 거부 |
 | C7 | `sft.mix.police_share_targets` | 경찰 몫으로 세는 몫 이름 | D2-0487 ⑦ | trainset·sftgen 이 이름 목록으로만 읽음 | sft — 판정자 = 레코드 `task.share_tags`. 생산자가 받은 목록과 같은지 대조 |
 | C8 | `sft.mix.generated_share_max` | 도메인 안 생성분 상한 | **D2-0501 ① · D2-0504 ②** | 없음 | sft — 상한, 넘으면 덜어냄 |
-| C9 | `sft.mix.domain_reading_max` | 도메인 안 문서 독해 상한 | D2-0116 ⑩ | 없음 | sft — 상한. 그 안 행정문서 하위 상한·일반 비율 실험 범위는 열린 결정 Q2-077(값이 정해지면 키·집행을 더하는 판 올림) |
+| C9 | `sft.mix.domain_reading_max` | 도메인 안 문서 독해 상한 | D2-0116 ⑩ | 없음 | sft — 상한. 그 안 행정문서 하위 상한은 C9a. 일반 비율 실험 범위는 `sft.general_ratio` 주석(**D2-0523 — Q2-077 ① 닫힘**, 대리 갈래 점은 실험 계획) |
+| C9a | `sft.mix.admin_doc_reading_max`(실키 2026-11-17) | 도메인 독해 안 행정문서 상한(도메인 지시 건수 기준) | **D2-0523 — Q2-077 ②** | 없음 | sft(**M1 이 읽음** — 처분 「읽음」) — 상한, 넘으면 덜어냄. 판정자 = 입력 레코드의 원천 행 이름(행정문서 독해 원천 목록은 M1 이 실제 입력을 세어 회차 메모에 적음 — 제목 휴리스틱 금지) |
+| C9b | (주석 제안 `sft.mix.general_source_caps`) | 일반 몫 안 원천별 상한 — Magpie-Ko 상한·045 최대 사용 | **D2-0522 끝 문장(D2-0520 ③)** — 상한 값은 열린 결정 Q2-179 | 없음 | sft(M1) — 값이 정해지기 전에는 주석이라 처분 대상 아님. 정해지면 실키 + 「읽음」 |
 | C10 | `sft.mix.news_mrc_share` | 017 뉴스 MRC = 일반 몫 | D2-0116 ⑩ | 없음 | sft — 갈래 배정 |
 | C11 | `sft.mix.long_response_max_tokens` | 긴 응답 상한(`pending`) | Q2-088(열림) | 없음 | sft — `pending` 이면 거부, 사람이 명시한 「상한 없음」 값을 받음(Q2-176 ③) |
 | C12 | `sft.mix.cpt_qa_overlap` | 겹침 허용 + 노출 횟수 기록 | D2-0130 ② | 없음 | sft — 노출 장부(A22) |
@@ -615,7 +618,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 ### 19.3 설정 읽기 장치 — 「설정에 있는데 읽지 않은 혼합 키」가 있으면 시작 거부
 
-1. **선언**(tool.toml 새 절 `[config_reads]`, 구현 회차 M1): 혼합이 맡은 설정 자리(`owned` — 접두 목록: `mix`·`replay`·`sft.mix`·`sft.general_*`·`cpt.replay_ratio*`·`cpt.epochs_*`·`cpt.instruction_mix_*`·`cpt.anneal_share`·`cpt.budget_tokens`·`cpt.long_doc_ratio`·`cpt.kci_gate`·`cpt.qa_type_caps`·`cpt.qa_answer_render`·`synth.rephrase_*`·`synth.qa_share_unit`·`synth.domain_doc_qa.cpt_forms_*`·`synth.domain_doc_qa.explanatory_max_share`·`rl.external_preference`·`qa.context_to_cpt`·`qa.knowledge_dialog_reference_loss`·`experiments.arm_params`)와 그 안 **잎 키마다** 처분 하나:
+1. **선언**(tool.toml 새 절 `[config_reads]`, 구현 회차 M1): 혼합이 맡은 설정 자리(`owned` — 접두 목록: `mix`·`replay`·`sft.mix`·`sft.general_*`·`cpt.replay_ratio*`·`cpt.epochs_*`·`cpt.instruction_mix_*`·`cpt.anneal_share`·`cpt.budget_tokens`·`cpt.kci_gate`·`cpt.precedent_low_relevance_*`·`cpt.qa_type_caps`·`cpt.qa_answer_render`·`synth.rephrase_*`·`synth.qa_share_unit`·`synth.domain_doc_qa.cpt_forms_*`·`synth.domain_doc_qa.explanatory_max_share`·`rl.external_preference`·`qa.context_to_cpt`·`qa.knowledge_dialog_reference_loss`·`experiments.arm_params`)와 그 안 **잎 키마다** 처분 하나:
    - `read = "<명령>:<파라미터>"` — 읽어 집행
    - `grid = "<격자 설명>"` — 실험 격자(A13·A23·B2), 갈래 run 이 덮어쓰기 자리(⑤)로 한 점씩
    - `other = "<명령>"` — mix 의 다른 명령 전용(E7)
@@ -747,6 +750,8 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 ### 19.13 사람이 정할 것 → `docs/decisions/open.md` Q2-175 ~ Q2-178
 
+> **2026-11-17 모두 닫힘** — Q2-175~178 과 Q2-121 ⑤(Q2-175 ① 과 함께)는 사람 결정 D2-0522(추천대로), 선행 Q2-158(건수)·관련 Q2-077·Q2-085 는 D2-0523. 새로 더한 두 키 — `sft.mix.admin_doc_reading_max`(C9a, M1 이 읽음)·`cpt.precedent_low_relevance_max_share`(A23, M2 가 읽음) — 도 처분 「읽음」으로 구현 회차에 들어감. 남은 열린 값: Q2-179(일반 몫 원천별 상한 — C9b). 값은 config(`cpt.epochs_group`·`cpt.qa_answer_render`·`cpt.qa_type_caps`·`replay.channel_sources`·`mix.share_tolerance`·`mix.sft_total_records`·`mix.sft_max_repeats`·`sft.mix.safety_refuse_share`·`sft.mix.long_response_max_tokens: none`·`synth.qa_share_unit`) — 실키로 옮겼고 읽는 도구는 아직 없음. §19.9 의 「새 config 실키(구현·배선 회차)」 가운데 이 열은 이미 들어갔으므로 구현 회차는 `[config_reads]` 처분만 더함(cf1 선언도 이미 더함). 아직 주석인 것: `mix.seed`·`cpt.replay_ratio_probe`·`sft.mix.domain_sources`(값은 M1 실측 뒤)·`experiments.arms.police_docs_repeat_4x`·`experiments.arm_params`.
+
 Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 ⑤ 와 같은 물음)·반복 그룹 표·예산 조정 주체(D2-0212 ④ 일탈)·긴 문서 비율의 뜻·답 꼴 본값·되새김 채널 표·되새김 반복) · Q2-176(SFT 쪽 여섯 — 총 건수·업샘플 반복 상한·긴 응답 「상한 없음」·거절 대 무해·경찰 몫 부족 때 낮추는 주체(D2-0487 ⑦ 일탈)·도메인 원천 목록) · Q2-177(실현 몫 허용 오차) · Q2-178(반복 실험의 같은 연산량 조건).
 
 열린 그대로 이 판의 선행·관련: Q2-158(꼴 몫 셈 단위 — blend 배선 전 필수) · Q2-077(행정문서 하위 상한·일반 비율 실험 범위 — 정해지면 sft 판 올림) · Q2-088(긴 응답 값 — Q2-176 ③ 은 그 전 잠정 「상한 없음」) · Q2-087(외부 선호 쌍 상한 — rl 의 외부 쌍) · Q2-121 ⑤(규칙 : 생성 몫 — Q2-175 ① 과 함께 닫음) · Q2-122 ①(모델 추론형을 CPT 에 여는 기준 — 꼴 대응표가 D2-0464 ②·D2-0465 를 근거로 qagen 응용 꼴을 엶) · Q2-156(조각 순서와 재서술 바퀴 — 재서술을 다시 넣을 때까지 보류) · Q2-157(닮음 표지 기준 — 표지 셈만) · Q2-085(이 절이 계획·적격·실현·손실 기록과 원천 켜기와의 관계를 정함 — `ko_web`·`ko_general` 하위 채널은 남음, 설계 범위).
@@ -770,7 +775,7 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 - **잇는 단위 = 조각**(D2-0438 ②): 입력 `source_chunks`(조각 도구 산출 — 조각 id = 문서 id + 조각 번호, 생성 공통 §G2)를 받아, 생성 범위의 문서는 조각 순서대로 **원문 조각 → 그 조각의 다르게쓰기 변종(있으면) → 그 조각의 QA(있으면)** 로 이음. 다르게쓰기가 없는 조각은 원문 → QA, 둘 다 없으면 원문만 — **없는 조각은 건너뛰고 순서는 지킴**(D2-0437 ⑦). 조각을 이으면 원래 문서 글과 같으므로(`chunk.cover`) 생성 조각이 하나도 없는 문서도 같은 길로 원문만 나옴.
 - **대조 열쇠**: 다르게쓰기·QA 레코드의 `gen.unit_id`·`gen.chunk_sha256` 가 받은 조각 산출의 레코드와 같아야 함(`gen.unit_lineage` — types requires). 다르면 그 레코드를 붙이지 않고 사유별로 셈(조용히 다른 조각에 붙지 않게).
 - **차단목록으로 생성물 거르기**: 시작 때 받은 차단목록·보존 ID(v0.1·v1)로 다르게쓰기·QA 레코드를 다시 걸러 생성 단계를 낡게 하지 않음(D2-0436 끝 문장·D2-0214 ①). 걸린 몫은 손실 장부에.
-- **유형 몫 상한의 셈**(생성 공통 §G1 ④): 붙일 QA 를 원천 갈래별 풀(derive + qagen 합)에서 고를 때 상한(D2-0213)을 지킴 — 셈 단위는 열린 결정 Q2-158. 같은 (원천 문서, 답 구간)이 두 도구에서 오면 qagen 쪽을 버림.
+- **유형 몫 상한의 셈**(생성 공통 §G1 ④): 붙일 QA 를 원천 갈래별 풀(derive + qagen 합)에서 고를 때 상한(D2-0213)을 지킴 — 셈 단위는 **건수**(D2-0523 — Q2-158 (가)). 같은 (원천 문서, 답 구간)이 두 도구에서 오면 qagen 쪽을 버림.
 - **답 꼴 비교 갈래**(D2-0437 ⑥): QA 렌더를 「구절만」/「구절 + 원문 문장」 두 갈래로(레코드에 둘 다 있음 — 다시 생성하지 않음), 대리 모델 탐침.
 - **바퀴와의 관계**: 조각 잇기와 D2-0212 ①(재서술이 원문 반복분의 절반을 대신, 문서마다 어느 바퀴를 재서술로 낼지 무작위)을 어떻게 맞출지 — 열린 결정 Q2-156. 「출력 쪽 오염 닮음」 표지(`eval_similar`)는 붙이되 셈해 보고(Q2-157).
 - 문서 머리 BOS(판 5)·문서 표집(§16)·epoch 상한이 문서 단위라 조각 사이에 끼는 생성 조각이 문서 하나 안에 드는지(BOS 를 조각마다 두지 않음)를 그 판이 정함.

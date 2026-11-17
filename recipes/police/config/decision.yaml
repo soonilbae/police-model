@@ -68,7 +68,7 @@ experiments:
     qa_anneal_only_attached: true   # QA 위치 탐침 — 같은 QA 량을 전 구간 대신 감쇠 구간에 나오는 원문 뒤에만 붙인 변형(옛 A안, cpt.instruction_mix_placement_probe). 사람 결정 D2-0211. 대리 모델
     # police_docs_repeat_4x: true   # [제안 — 주석만, 실행하지 않음. 사람 결정 D2-0519 (다), 계약 docs/tools/mix.md §19.12] 대리 B1 에서 경찰 매뉴얼·교재·수사 교재의 원문 반복을
     #                               #   1회 → 4회로 바꾼 변형(cpt.epochs_max.police_docs 는 그대로 — 이 갈래 run 만 덮어씀). 같은 총 CPT 토큰·같은 SFT 업데이트.
-    #                               #   근거 docs/research/2026-11-16_rephrase-effect-evidence.md §1·§5.1(원문 4바퀴 반복 ≈ 새 자료). 같은 연산량에서 무엇을 줄일지는 열린 결정 Q2-178(추천: 다른 도메인 반복을 비례로
+    #                               #   근거 docs/research/2026-11-16_rephrase-effect-evidence.md §1·§5.1(원문 4바퀴 반복 ≈ 새 자료). 같은 연산량에서 무엇을 줄일지는 사람 결정 D2-0522(Q2-178 (가) — 다른 도메인 반복을 비례로
     #                               #   덜고 문답 총량·문항 집합은 두 갈래 같게). 대리 모델 결과는 순위·방향만(D2-0148 ②). 실키 전환 = mix 판 7 M2 뒤 배선 회차(cf1 새 키 선언과 함께)
     learning_curve: true       # B1 경로의 사전 지정 체크포인트마다 같은 짧은 SFT — 판정 근거(사람 결정 D2-0128 ①, stop_rule.judgement_basis). 【D2-0420: 판정 근거가 아니라 결과 보고의 학습 곡선(B1 대 B0 의 지점별 차이) — 판정 시험(gate_once) 없음, 지점 전부 최종 보존·main 에서 보고】 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서,
                                #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
@@ -139,7 +139,7 @@ experiments:
   # arm_params:                 # [제안 — 주석만, mix 판 7 §19.3 ⑤] 대리 갈래 run 이 혼합 파라미터를 덮어쓰는 자리(레시피 리터럴 금지 대신). 덮어쓴 파라미터는 위 arm_changes 의 요인 안이어야 함(아니면 혼합이 거부)
   #   police_docs_repeat_4x:
   #     repeat_override: {sources: [police_manual, police_textbook, police_investigation_textbook], epochs: 4}
-  #     total_tokens_fixed: null     # 대리 B1 의 실현 총 토큰과 같게 — 값은 대리 B1 산출을 본 뒤(Q2-178)
-  #     qa_per_1k_scale_for_override: 0.25   # 덮어쓴 그룹의 문답 양을 반복 배수로 나눔 — 문답 총량·문항 집합을 같게(Q2-178 추천)
+  #     total_tokens_fixed: null     # 대리 B1 의 실현 총 토큰과 같게 — 값은 대리 B1 산출을 본 뒤(D2-0522 — Q2-178 (가))
+  #     qa_per_1k_scale_for_override: 0.25   # 덮어쓴 그룹의 문답 양을 반복 배수로 나눔 — 문답 총량·문항 집합을 같게(D2-0522 — Q2-178 (가))
   replay_compare_fixed: total_tokens   # replay 비율 비교에서 고정하는 양. total_tokens(추천 — 총 예산 고정) | domain_tokens
 

@@ -43,7 +43,7 @@
 
    - 패키지로 두지 않는 이유(판 1 그대로): 공유 패키지를 고치면 담은 모든 도구의 실행 열쇠가 한꺼번에 바뀜.
    - **대체됨(2026-11-14, D2-0470)**: 위 표의 `gencore.py`·`factcheck.py` 행과 이 「이유」는 [`generation-engine.md`](generation-engine.md) §E2·§E7 로 대체 — 정본 `packages/pmodel-gen`(+ 검증기 `packages/pmodel-verify`) + 도구 안 **기계 사본**(`_vendor/`, 동기화 명령 + 동일성 시험). 같은 이유(한 도구만 열쇠가 바뀜)는 「동기화한 도구만 열쇠가 바뀜」으로 지킴. `qakit.py`·`prepview.py` 행은 그대로.
-4. **유형 몫 상한은 두 도구 합, 셈의 자리 = mix**(판 1 그대로 — 셈 단위 Q2-158).
+4. **유형 몫 상한은 두 도구 합, 셈의 자리 = mix**(판 1 그대로 — 셈 단위 = 건수, 사람 결정 D2-0523 — Q2-158 (가)).
 5. 같은 (원천 문서, 답 구간)이 두 도구에서 나오지 않게 qagen 은 derive 가 덮은 구간을 뒤로 미룸(qagen.md §4).
 6. qagen·rephrase 는 `bench` 를 내지 않음(D2-0094 ①).
 

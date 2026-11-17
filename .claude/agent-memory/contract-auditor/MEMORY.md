@@ -27,3 +27,4 @@
 - [D2-0501 선언 반영 감사](project_d2_0501_config_audit.md) — 2026-11-16 DC1~DC9(DC1 기출 먼저 1판 묶음 Wilson 이 오류 0 요구·DC2 325 대 355행), 다음 DC10
 - [D2-0506 배선·실제 사건 적용 감사](project_d2_0506_wiring_audit.md) — 2026-11-16 eval §20 EW1~EW16(EW1 판마다 양식 값 바꿔 1판 영구 낡음·EW3 qa 역할 겹침), 다음 EW17
 - [mix 판 7 문안 감사](project_mix_v7_audit.md) — 2026-11-17 §19 blend·sft·rl·설정 읽기 장치 MV1~MV30(MV1 다른 도구 키로 장치 첫 실행 거부·MV4 재거름 판정 근거 없음), 다음 MV31
+- [D2-0523 열린 결정 일괄 감사](project_d2_0523_audit.md) — 2026-11-17 OQ1~OQ18(OQ1 admin_doc 소유 접두 충돌·OQ2 저관련 판례 키 무소유·OQ3 compat 낡음 처리 불가), 다음 OQ19

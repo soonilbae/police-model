@@ -660,7 +660,7 @@ EV-14 `cf-1` 신호 셋의 양성·음성 합성 문항(보기에만 기호 → 
 
 **⑦ 판별 양식 키(감사 EW1 — 2판 전 구현 안건, 1판 실행은 막지 않음)** — 확인 단계 run 이 config `eval.item_forms` 덩이 전체를 받으므로, 2판의 양식 자리·핀을 같은 두 칸에 덮어 적으면 1판 확인 단계가 「낡음: 설정 변경」이 되고 다시 돌려도 2판 양식을 읽어 `judgments_mismatch` 로 실패함(행 번호에 문항 지문 — 1판 재현 불가). 고칠 길(eval 구현 회차 + config 키 — 시험 `test_p1_close_te.py` 선언 집합 동반): 판마다 키 `eval.item_forms.judgments.<run>.{path, sha256}` 를 두고 레시피 run 마다 자기 판 키만 넘김 + 도구 파라미터를 「시트 칸」(forms)과 「판정 칸」(formcheck)으로 가름(③ 과 한 회차). 그 전까지는 1판만 돌림.
 
-**⑧ 호환 선언 범위(감사 EW2 — 사람 결정 안건)** — `[compat]` 의 commands 는 `evaluate` 뿐이라, 표지 두 단계를 돌린 뒤 eval 소스가 바뀌면(실제 사건 적용 구현 C1·C2 등) 두 단계가 「낡음: 코드 판 변경」이 됨. C1 병합 전에 `forms`·`formcheck` 를 호환 선언에 더할지 사람 결정(D2-0506 ① 선례 — 추천: 더함, 조건은 표지·시트 바이트 같음을 시험으로 증명).
+**⑧ 호환 선언 범위(감사 EW2 — 사람 결정 D2-0523 으로 정해짐)** — `[compat]` 의 commands 는 `evaluate` 뿐이라, 표지 두 단계를 돌린 뒤 eval 소스가 바뀌면(실제 사건 적용 구현 C1·C2 등) 두 단계가 「낡음: 코드 판 변경」이 됨. C1 병합 전에 `forms`·`formcheck` 를 호환 선언에 더할지 사람 결정(D2-0506 ① 선례 — 추천: 더함, 조건은 표지·시트 바이트 같음을 시험으로 증명). **→ 정해짐(2026-11-17 사람 결정 D2-0523 — 추천대로 더함)**: tool.toml `[compat] commands = ["evaluate", "forms", "formcheck"]`(`compatible_from = 1` 그대로). 조건: eval 소스를 바꾸는 회차(C1·C2 등)는 표지(`item_forms`)·시트(`form_sheet`)·확인(`form_check`) 산출이 고치기 전과 바이트 같음을 시험으로 보임 — 못 보이면 그 회차가 commands 에서 `forms`·`formcheck` 를 빼서 두 단계를 「낡음」으로 둠(`compatible_from` 은 evaluate 와 같이 쓰는 값이라 올리지 않음 — 올리면 기준점 여덟도 낡음, runner 는 `compatible_from` ≤ 옛 판 ≤ 지금 판이면 호환으로 봄).
 
 **⑨ 남은 잠재 결함(기록)** — 시트 후보에서 오염 대조 산출(`contam-v01`)이 찾은 「봉인 성분과 충돌한 개발 문항」을 빼는 규칙이 없음(감사 EW15 — 1판 seed 0 에서 실제로 뽑히는 것 0 ㉢ 감사; 2판·새 seed 전에 forms 의 후보 거름에 더하는 것을 구현 안건으로) · `evaluate` 가 표지를 받을 때 `form_check` 통과를 기계로 확인하지 않음 — 승인을 물리는 사람 규율에 기댐(감사 EW16; 기계 확인은 evaluate 에 `form_check` 선택 입력을 더하는 다음 판 안건).
 
@@ -719,7 +719,7 @@ eval 에 명령 둘을 더한다 — **`cases`**(보존 레지스트리 + 019 �
 | 봉인 tier 를 여는가 | **아니오** — spine 은 입력 산출 폴더의 `access.json`(tier)으로 봉인을 가림(`recipe.py` 446행 `access.read_tier`). 입력 `id_registry`(`id-registry-v01/a2c512702d56` — `access.json` 없음 ㉠)·`qa_jsonl`(반입 산출 — 없음)은 tier 없는 산출이라 봉인 열기 결정(`opens_sealed`)이 걸리지 않음. `eval_suite` 는 받지 않음 |
 | 019 보존 문항이 봉인 묶음에 들어 있는가 | **아니오** ㉠ — v0.1 묶음의 과제: `suite-final-heldout-v01` = 2026 기출 418(tier final_heldout) · `suite-final-aux-v01` = 기출 996(final_aux) · `suite-scored-v01` = 법령 조문번호 1,000(main). 019 과제는 어느 묶음에도 없음 |
 | 봉인 묶음을 고치는가 | **아니오** — pbench·묶음 그대로. 새 묶음은 eval 이 짓는 별도 타입 `case_suite` |
-| 이 묶음의 지위 | **열린 평가 묶음**(main 과 같은 지위 — 개발 중 반복 조회 가능). 레지스트리·반입 기록이 원래 열려 있어(trainset 도 읽음) 봉인할 수 없음. 그래서 결과는 **판정 밖 보조**이고 주 결과(2026 기출)에 합치지 않음(pbench §18.13 ③ 과 같은 규칙). 개발 중 쓰임(고르기에 쓰지 않을지)은 사람 결정 **Q2-174**(추천: 기준점·최종 후보에만 돌리고 고르기에는 쓰지 않음). 봉인이 필요하면 pbench 새 판이 019 보존을 봉인 tier 묶음으로 내야 함 — 지금 하지 않음(봉인 도구 수정 금지) |
+| 이 묶음의 지위 | **열린 평가 묶음**(main 과 같은 지위 — 개발 중 반복 조회 가능). 레지스트리·반입 기록이 원래 열려 있어(trainset 도 읽음) 봉인할 수 없음. 그래서 결과는 **판정 밖 보조**이고 주 결과(2026 기출)에 합치지 않음(pbench §18.13 ③ 과 같은 규칙). 개발 중 쓰임은 **사람 결정 D2-0523(Q2-174 (가) 닫힘)** — **사용 규칙**: 이 묶음은 기준점(학습 전 모델)과 최종 후보(분석 계획 고정 때 적은 모델)에만 돌림. **후보 선택·설정 튜닝·체크포인트 고르기 등 「고르기」에는 쓰지 않음** — 고르기는 다른 열린 묶음(기출 개발 몫·main 등)으로. 봉인하지 못하는 묶음이라 도구가 막지 않고 규칙으로만 지킴(레시피에는 기준점·최종 평가 단계에만 이 묶음 run 을 둠 — 개발 평가 단계·탐침 단계에 두지 않음). 어긴 실행이 있으면 최종 보고의 이 하위 점수 옆에 「개발 중 조회됨」과 그 횟수를 적음. (나)(자유 사용)로는 언제든 바꿀 수 있으나 그 반대는 되돌릴 수 없음. 봉인이 필요하면 pbench 새 판이 019 보존을 봉인 tier 묶음으로 내야 함 — 지금 하지 않음(봉인 도구 수정 금지) |
 | 2026 기출 | 쓰지 않음 |
 
 ### 20.8 새 명령·새 타입(초안 — types.toml·tool.toml 은 구현 회차에 시험과 한 커밋, §18.4 와 같은 방식)
@@ -742,7 +742,7 @@ eval 에 명령 둘을 더한다 — **`cases`**(보존 레지스트리 + 019 �
 | `cases_empty` | input, 2 | 「보존 레지스트리에서 고른 형사 기록이 0 입니다 — 레지스트리 판과 원천 이름(aihub_019)을 확인합니다」 |
 | `verifier_unknown` | input, 2 | 「묶음의 검증기 판을 이 평가 도구가 모릅니다 — 같은 판의 eval 로 묶음을 다시 짓습니다」 |
 
-- `contract_version`: 새 명령 둘이라 evaluate 의 결과 바이트는 그대로 — `[compat]` 의 commands(`evaluate`)는 그대로 두고, 새 명령은 처음 판이라 호환 선언이 필요 없음. eval 소스 지문이 바뀌어 evaluate 를 쓰는 단계가 낡지 않는지 구현 회차에 전후 `pmodel status` 로 확인(D2-0506 ① 의 호환 선언이 덮는지).
+- `contract_version`: 새 명령 둘이라 evaluate 의 결과 바이트는 그대로 — `[compat]` 의 commands(`evaluate`·`forms`·`formcheck` — D2-0523)는 그대로 두고, 새 명령은 처음 판이라 호환 선언이 필요 없음. eval 소스 지문이 바뀌어 evaluate 를 쓰는 단계가 낡지 않는지 구현 회차에 전후 `pmodel status` 로 확인(D2-0506 ① 의 호환 선언이 덮는지).
 
 ### 20.9 레시피(구현 뒤 — 지금은 문안만)
 
@@ -756,7 +756,7 @@ EV-22 고르기: 합성 레지스트리 + 합성 019 기록(형사·민사·행�
 
 | 회차 | 담당 | 할 일 |
 |---|---|---|
-| C1 | tool-builder eval · test-engineer | `cases`(규칙 파일 `rc-1`, 새 타입 `case_suite` — types.toml·tool.toml 한 커밋), EV-22~26·28. 병합 전 사람 결정: `[compat]` commands 에 `forms`·`formcheck` 를 더할지(§20.1 ⑧) |
+| C1 | tool-builder eval · test-engineer | `cases`(규칙 파일 `rc-1`, 새 타입 `case_suite` — types.toml·tool.toml 한 커밋), EV-22~26·28. `[compat]` commands 에 `forms`·`formcheck` 를 더함은 D2-0523 으로 정해져 반영됨(§20.1 ⑧) — 이 회차는 표지·시트·확인 산출 바이트 같음 시험을 더함 |
 | C2 | tool-builder eval · test-engineer | `caseeval`(렌더 `render-5`·`render-6`, 탐욕 생성 — hf 엔진, 검증기 `set-f1-1` 은 trainset·qagen 과 같은 방식으로 **`_vendor/pmodel_verify` 기계 사본**(설계 §2.3 규칙 1)을 쓰고 `verifier{ref, sha256}` 를 묶음·결과에 적어 학습 T5·T8 과 같은 함수임을 지문으로 보임 — 감사 EW4), `case_results`, 붓스트랩·Wilson, EV-27·29 |
 | 배선 | contract-designer | 20.9 |
 | 보고 | verdict 재정의 회차(Q2-149 ①) | 「실제 사건 적용」 열 묶음·표 밑 문구(20.6) |

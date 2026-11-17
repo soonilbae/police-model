@@ -179,7 +179,7 @@ qa:
 #    뒤 단계(변환·혼합)가 이 값을 읽는 것은 「앞 소유를 뒤가 읽음」이라 허용. 같은 최상위 절(convert·replay)의 나머지 잎은 원래 파일에.
 convert:
   amend_tags: metadata         # 법령·행정규칙의 개정 꼬리표 <개정 2020.1.1> 를 어디에 둘지. metadata(본문에서 빼 metadata.amend_tags 에 보존) | inline(본문에 둠).
-                               #   추천 metadata: Q2-010 권고(CPT 본문에서 지움, 시점 정보는 따로 가르침)와 같고, 지운 꼬리표가 metadata 에 남아 되돌릴 수 있음. 근거 Q2-010(열림)·D2-0052
+                               #   추천 metadata: Q2-010 권고(CPT 본문에서 지움, 시점 정보는 따로 가르침)와 같고, 지운 꼬리표가 metadata 에 남아 되돌릴 수 있음. 근거 Q2-010(닫힘 — 사람 결정 D2-0523, metadata 추천대로)·D2-0052
 replay:
   augmentation_types_allowed: ["None"]   # (aihub_121_corpus 만) 학습 문서로 낼 말뭉치 증강 유형(파일 dataset_info.augmentation_type 값: None = 원본 · typeB = 어절 치환 노이즈 · typeA = 문장 재서술).
                                #   목록 밖 유형은 등록만 — 위 sources.use 머리의 「등록만 (가)」와 같은 효과(원본 목록에만 남고 문서 산출물에 없음). 추천 ["None"]: typeB 는 변형의 10.7% 가 극성(있다↔없다)을, 34.8% 가 숫자를 바꾼 비문이고

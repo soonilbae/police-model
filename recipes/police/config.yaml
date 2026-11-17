@@ -190,7 +190,7 @@ sources:
     #      전체 실행은 사람이 표본 보고를 보고 「진행」한 뒤에만(사람 결정 D2-0250 (나)). 첫 실행은 원천마다 표본 실행 — 명령 표는 tools/ingest/README.md 「표본으로 먼저 돌리기」.
     #      register_only 를 register 가 받는 방식은 판 7 이 정함(위 aihub_rlhf 와 같음 — docs/tools/ingest.md §12.8 ③). 언어: Aya·oasst2 와 smoltalk2 의 aya 하위(Aya 의 언어를 물려받음 — 사람 결정 D2-0254 (라))만 아래 languages_allowed 로 거름(사람 결정 D2-0250 (가)), 나머지는 모든 언어를 등록.
     #    등록 ≠ 학습: 학습·평가에 넣는 몫은 아래 replay: 절(채널 비율)·sft: 절(일반 지시·안전 몫)과 prep·mix 가 정합니다. 권리는 sources.toml(13행 — 사람 결정 D2-0108 ② 로 확정, pending_human_decision = false).
-    #    위 replay 키(공개 코퍼스 전체의 켜기 — 목록은 Q2-019)와 이 키들의 관계는 mix 계약에서 정함(열린 결정 Q2-085)[제안: 이 키들이 원천 단위 켜기, replay 키는 채널 전체 스위치].
+    #    위 replay 키(공개 코퍼스 전체의 켜기 — 목록은 Q2-019)와 이 키들의 관계는 mix 판 7 계약 §19 B4 가 정함(Q2-085 닫힘 — 사람 결정 D2-0523: 켜기가 꺼진 원천은 입력에 없어 그 채널의 적격 토큰이 줄어 기록됨, 1순위 원천이 꺼지면 다음 원천)[제안: 이 키들이 원천 단위 켜기, replay 키는 채널 전체 스위치].
     #  · 되새김(replay, CPT 에 섞는 일반 데이터)
     hf_fineweb2_kor: true           # FineWeb-2 한국어 웹 문서 1,976만 행(9/25 샤드): 한국어 replay 채널. ODC-By. 추천 true. 근거 D2-0103
     hf_finemath_4plus: true         # FineMath 4+ 수학 웹 문서 670만 행: 수학 replay 채널(replay.channel_ratio math). ODC-By. 추천 true. 근거 D2-0103

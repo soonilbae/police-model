@@ -4,7 +4,7 @@
 # 「(aihub_121_corpus 만)」 이라 적힌 키(이 파일의 aihub121_council_max_share + clean.yaml 로 옮긴 replay.ccl_train_allowed)는 **sources.toml 의 원천 aihub_121_corpus 하나에만** 걸립니다(029 도서·공개 코퍼스·peS2o·Gutenberg 에는 걸리지 않음).
 # english_channel 은 영어 replay 채널 안의 원천 구성(peS2o·Gutenberg)입니다.
 # 이름이 비슷한 다른 키와 다릅니다: sources.use.replay = 공개 코퍼스를 켜고 끔 · cpt.replay_ratio = CPT 안 일반 데이터 전체 비율(명목) · replay.channel_ratio = 채널 비율(장부 D2-0094 ④, Q2-063 닫힘 — 초기값 확정, 비교 실험은 P6)
-#   · replay.genre_caps = 한국어 replay 안 장르 상한(D2-0116 ⑬). 이 값들을 mix 에 잇는 방식은 열린 결정 Q2-085(mix 계약).
+#   · replay.genre_caps = 한국어 replay 안 장르 상한(D2-0116 ⑬). 이 값들을 mix 에 잇는 방식은 mix 판 7 계약 §19.4.1(Q2-085 닫힘 — 사람 결정 D2-0523, 채널 표·반복은 D2-0522 Q2-175 ⑥⑦).
 # 값은 결정 D2-0080·D2-0082 의 값이고 바꿀 수 있습니다. 등록(ingest)과 학습 포함은 다릅니다 — 빠지는 방식은 키마다 적었습니다.
 # replay 아래의 채널·장르 배선은 아직 구현 전입니다. mix.title_answer_alert_share는 현재 혼합 도구가 읽는 알림 기준입니다.
 # ★ 두 목록 값은 원천 파일의 글자 그대로입니다("None" 은 빈 값이 아니라 글자, "CC BY NC SA" 는 하이픈 없음). 허용 목록이라 한 글자만 틀려도
@@ -18,13 +18,14 @@ mix:
                                #   Qwen3-8B 약 20.8억 · Qwen3.5-9B 약 17.3억 · Gemma-4-12B 약 18.8억(문서마다 접두·EOS 포함, 표집 전) → × 0.27 = 약 5.6억 · 4.7억 · 5.1억(기대값 — 실제 값은 compare_mix 가 내는 mix.tokens_total).
                                #   census 가 바뀌면(정제·표시 새 판) 사람이 이 값을 다시 정함(조율자가 census 에서 거꾸로 계산한 제안을 올림) — 목표는 「모델당 약 5억 토큰」이고 몫은 거기서 거꾸로 정함(mix.md §16.5). 문서 단위 표집이라 토큰 수는 모델마다 다르고 문서 집합은 같음.
   compare_doc_sample_seed: "compare-1"   # 문서 표집 seed(문자열 — 같은 seed·같은 입력이면 모델이 달라도 같은 문서 집합, mix.md §16.1). 바꾸면 다른 문서 집합이 되어 이미 낸 비교 학습 자료와 비교할 수 없음
-  # ══ 제안(2026-11-17, mix 판 7 문안 — docs/tools/mix.md §19.4·§19.6) ══ ★ 주석만 — 읽는 도구 없음. 값은 사람이 정함(열린 결정 Q2-176·Q2-177 — 아래는 추천)
-  # share_tolerance:           # 실현 몫이 설정에서 얼마나 벗어나도 되나 — 상한은 오차 없음(넘으면 실패), 하한·목표·예산만. Q2-177
-  #   share_abs: 0.01          # 몫(0~1)의 절대 오차
-  #   budget_rel: 0.02         # 예산 토큰의 상대 오차
-  # sft_total_records: null    # 지시학습 총 건수. null = 반복 없이 모든 몫을 지키는 최대(가장 모자란 몫이 정함)를 계산해 보고하고 실행은 거부 — 사람이 그 값을 보고 적음. Q2-176 ①
-  # seed: "mix-7"            # 등장·문항·구간·되새김·지시학습 덜어냄 순서의 결정적 seed(사람 값 아님 — 바꾸면 다른 산출). 레시피 리터럴 금지라 키로 둠(mix 판 7 §19.4)
-  # sft_max_repeats: 2         # 지시학습 레코드 하나가 혼합 안에 들어가는 최대 횟수(업샘플 상한 — D2-0487 ⑦ 「상한 값은 mix 계약」). Q2-176 ②
+  # ══ 혼합 판 7 값(2026-11-17 — 계약 docs/tools/mix.md §19.4·§19.6, 값 = 사람 결정 D2-0522 Q2-176 ①②·Q2-177). ★ 읽는 도구 없음(mix 판 7 구현 회차 M1 의 sft·blend 가 읽음, 그 전에는 어느 run 도 안 읽음) ══
+  share_tolerance:             # 실현 몫이 설정에서 얼마나 벗어나도 되나. 상한(…_max)은 오차 없음 — 넘으면 실패. 아래는 하한·목표·예산에만. 사람 결정 D2-0522(Q2-177 추천대로)
+    share_abs: 0.01            # 몫(0~1)의 절대 오차
+    budget_rel: 0.02           # 예산 토큰의 상대 오차
+  sft_total_records: null      # 지시학습 총 건수. null = 반복 없이 모든 몫을 지키는 최대(가장 모자란 몫이 정함)와 몫별 재료 표를 계산해 보고하고 실행은 거부 — 사람이 그 값을 보고 적음. 사람 결정 D2-0522(Q2-176 ① (가))
+  # seed: "mix-7"            # [제안 — 주석만] 등장·문항·구간·되새김·지시학습 덜어냄 순서의 결정적 seed(사람 값 아님 — 바꾸면 다른 산출). 레시피 리터럴 금지라 키로 둠(mix 판 7 §19.4). 실키 = M1
+  sft_max_repeats: 2           # 지시학습 레코드 하나가 혼합 안에 들어가는 최대 횟수(업샘플 상한 — D2-0487 ⑦ 「상한 값은 mix 계약」). 사람 결정 D2-0522(Q2-176 ② 추천대로).
+                               #   경찰 몫(sft.mix.police_share_min)이 이 상한 안에서 모자라면 혼합이 거부하고 실현 가능한 최대 몫을 알려 줌 → 사람이 그 값을 낮춤(D2-0522 Q2-176 ⑤ — D2-0487 ⑦ 의 「모자라면 비율을 낮춤」을 사람 손으로)
 
 replay:
   channel_ratio: {ko: 50, en: 25, math: 12.5, code: 12.5}   # replay 채널 비율(토큰 기준, 초기값). 사람 결정 D2-0082 ②·0094 ④(Q2-063 닫음). P6 에서 70:15:7.5:7.5 와 비교
@@ -44,11 +45,12 @@ replay:
                                #   추천 0.5(회의록에도 자치경찰·안전 논의가 있어 0 은 아님) → 이 원천에서 반복 없이 쓸 수 있는 양 약 5.2억 tok(docs/data/training-volume.md §6.1 [계산]).
                                #   대안 0.3(문어체 쪽으로 더 — 쓸 수 있는 양이 더 줄어듦) · 상한 없음(원본 비율 그대로). 근거 D2-0080 ⑬.
                                #   빠지는 방식: 문서는 생기고 mix 가 섞을 때 몫을 자름. 읽는 쪽: mix(아직 없음)
-  # channel_sources:           # [제안 — 주석만, mix 판 7 문안 docs/tools/mix.md §19.4.1 ①⑥] 원천(sources.toml 키) → 되새김 채널. 표에 없는 되새김 원천은 blend 가 거부. Q2-175 ⑥ — 추천(사람 확인 전)
-  #   ko: [aihub_121_corpus, aihub_books, aihub_national_archives]   # hf_fineweb2_kor 는 mix.excluded_sources 로 먼저 빠짐(D2-0355)
-  #   en: [aihub_pes2o, hf_fineweb_edu_10bt, aihub_gutenberg]       # english_channel.primary 먼저, Gutenberg 는 gutenberg_max_share 안
-  #   math: [hf_finemath_4plus]
-  #   code: []                                                       # 원천 없음 — empty_channel
+  channel_sources:             # 원천(sources.toml 키) → 되새김 채널. 표에 없는 되새김 원천은 blend 가 거부. 사람 결정 D2-0522(Q2-175 ⑥ — 계약 추천 표 그대로, mix 판 7 §19.4.1 ①⑥).
+                               #   되새김 문서는 반복하지 않음(D2-0522 Q2-175 ⑦ — 탐침 0.50 의 한국어 재료 부족은 실현 비율을 약 0.49 로 두고 보고). ★ 읽는 도구 없음(mix blend — 판 7 M2)
+    ko: [aihub_121_corpus, aihub_books, aihub_national_archives]   # hf_fineweb2_kor 는 mix.excluded_sources 로 먼저 빠짐(D2-0355)
+    en: [aihub_pes2o, hf_fineweb_edu_10bt, aihub_gutenberg]       # english_channel.primary 먼저, Gutenberg 는 gutenberg_max_share 안
+    math: [hf_finemath_4plus]
+    code: []                                                       # 원천 없음 — empty_channel
   english_channel:             # 영어 replay 채널(채널 비율은 장부 D2-0094 ④ — Q2-063 닫힘; 이 키는 채널 안의 원천 구성). 사람 결정 D2-0082 ②(Q2-068). 읽는 쪽: mix(아직 없음)
     primary: pes2o             # 영어 채널의 1순위 원천. 값: pes2o(= sources.toml 원천 aihub_pes2o — 영어 학술 논문). 지금 다른 값은 없음(공개 영어 코퍼스 hf_fineweb_edu_10bt 행이 2026-10-18 생김 — 이 키의 값으로 받을지는 mix 계약에서, D2-0107). 추천 pes2o. 근거 D2-0082 ②
                                #   sources.use.aihub_pes2o = false 와 함께 쓰면 어떻게 되는지는 mix 계약에서 정함
