@@ -761,6 +761,43 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 - 버린 것: 계약 값을 「총량 배수」로만 쓰고 배합 실현 몫을 재지 않은 방식(위 v1 교훈) → 실현 몫 재셈과 거부. 「외부 풀 한 칸」에 QA 를 섞는 방식(설계 §4 mix 행) → 원천·갈래별 몫.
 - 구현 회차는 v1 의 대응 모듈(복습 조립)을 먼저 읽고 회차 메모에 「가져온 것·버린 것」을 적는다(이 문안 회차는 v1 코드를 읽지 않음 — 위 교훈은 비교 조사 문서 경유 ㉢).
 
+## 20. 구현 절 — 판 7 회차 M0·M1(2026-11-17, tool-builder) — 계약 문안은 §18·§19 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 만든 것: 명령 `sft`(→ `mixed_training_jsonl` + `exposure.jsonl.zst`), 설정 읽기 장치 `[config_reads]`(사본 `configreads.py`, `toolspec --check` 가 대조), 판 6 받기(보존 목록 v0.1·덧붙는 차단목록 — sft 가 받음), cpt 의 지시학습 타입 거부. 코드: `tools/mix/src/pmodel_mix/{sftmix,configreads}.py`·`params.py`(SftParams·합집합 MixToolParams)·`checks.py`·`cli.py`. 시험: `tools/mix/tests/{sft_fixture,test_sft_mix}.py`(18건 — 정상 경로·결정성·반복·총 건수 null·끊고 재개·음성 대조 10).
+
+### 20.1 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **동결 명령의 판 표기**: cpt·count 는 산출 본문·manifest·도구 키에 계약 판 **5** 를 그대로 적는다(`FROZEN_CONTRACT_VERSION`). 판 7 코드로 다시 돌려도 같은 바이트·content_id(문서 표집·BOS·census 골든이 그대로 통과). 도구 전체 판(tool.toml `contract_version`)은 7 — spine 의 호환 판정(`[compat] compatible_from = 5, commands = ["cpt", "count"]`)이 옛 run 을 「끝남(호환)」으로 둔다.
+2. **판 6(§18)은 sft 에만 붙임**: §19.2 가 cpt 를 동결하고 §19.4.4 가 「세 명령」(blend·sft·rl)에 §18 을 적용하므로, cpt 에는 v0.1·덧붙는 차단목록 역할을 더하지 않았다(§19 가 겹침을 이김). cpt 에 더한 것은 지시학습 타입 거부(`inputs.instruction_types_excluded`)뿐.
+3. **처분 열쇠의 모양**: 잎 경로 또는 그 위 마디(마디의 처분은 아래 잎 전부를 덮고 `read` 면 파라미터가 마디 값을 통째로 받음 — 예 `mix.share_tolerance`). `read` 는 목록도 받음(`mix.excluded_sources` — cpt·count·sft). `planned_commands = ["blend", "rl"]` — 그 명령의 `read` 파라미터는 M2·M3 가 `[parameters]` 에 더함(`toolspec --check` 는 구현된 명령의 파라미터만 대조). 설정에 아직 없는 키(주석 제안 `mix.seed`·`sft.mix.domain_sources`·`sft.mix.general_source_caps`)의 처분도 미리 둠 — 키가 없으면 파라미터가 기본값이어야 하고(다르면 `config_value_mismatch`), 사람 값이 필요한 것은 `param_value_missing`.
+4. **정수 눈금**: 하한·목표 몫의 ok 는 「건수가 명목 × 분모에서 max(허용 × 분모, 반 건) 안」. 건수로는 반 건보다 가까이 맞출 수 없어서(예: 안전 3 건 안 거절 1:1 은 2/3 이 최선) — 큰 분모에서는 사람 허용 0.01 이 그대로 이김. measure 에 `granularity`(= 0.5 / 분모) 칸을 함께 적음. 상한은 오차 0.
+5. **총 건수 규칙 `total`**: 갈래마다 목표를 정수로 채우므로 재료가 모자라면 총 건수가 줄어듦 — `mix.sft_total_records` ± `share_tolerance.budget_rel`(상대)로 대조(총량 = 「예산」 성격이라 상대 허용을 씀).
+6. **채우는 순서**(결정적, 순서 = sha256("<seed>:<입력>\x1f<레코드 id>")): 안전(거절 → 수행) → 일반(045 지식 대화 먼저 — D2-0522 끝 문장 「045 최대 사용」, 키 없음) → 도메인 경찰 하한(사람 저작 → 생성 → 반복) → 도메인 나머지. 상한(생성분·독해·행정문서 독해·생성 안 설명형·일반 원천별)에 걸리는 레코드는 건너뜀 = 순서 끝이 덜어짐(`mix.dropped_by_cap`). 반복은 고유 레코드를 다 쓴 뒤에만, `sft_max_repeats` 안.
+7. **총 건수 null**: 같은 계획 함수로 「모든 몫을 지키는 최대 총 건수」를 찾아(위에서 반씩 내려가 가능한 점 → 그 위 경계 이분 탐색) 메시지와 measure `mix.sft_capacity` 로 알리고 멈춤(`param_value_missing`). 그 위에서 먼저 모자라는 갈래도 함께(`채우기.<갈래> 실제/목표`).
+8. **반복 사본 id** = `<입력 id>~r<k>`(k ≥ 1). 출력 레코드 = 입력 그대로 + `meta.mix{bucket, police, generated, reading, repeat, input}` — 사후 검사가 meta.mix 를 뺀 나머지가 입력과 같은지 대조.
+9. **보존 단위**: v0 단위에 걸린 입력 레코드는 생산자 보증(split.*) 위반 → 시작 거부(`input_invalid`). v0.1 에서 더해진 단위는 거름(`exclude_doc_v01`·`registered_unit_v01`). record 단위는 `qa_ref.qa_id` 로만 대조. 차단목록은 파생 층 열쇠 + id 층 `(source_doc_id, unit_key)`(sft_jsonl requires 문장대로).
+10. **행정문서 독해 판정자** = 원천 행 `aihub_mrc016`(016 행정 문서 대상 기계독해 — trainset T3 의 독해 원천 셋 016·151·017 가운데 행정문서는 016 하나, 151 은 금융·법률, 017 은 일반 몫). 코드 상수 `ADMIN_DOC_READING_SOURCES`.
+11. **입력의 parent 보존 판**: sft 입력(trainset·sftgen)의 parent registry ⊆ {registry, registry_v01} 이고 비지 않음(trainset 이 둘 다 받으므로).
+12. **record.lineage 의 조각 parent**: sftgen 은 정제가 아니라 조각(source_chunks)을 parent 로 가짐 → 조각 문서 id 또는 `metadata.source_doc_id` 로 대조. 실데이터 확인(㉠ 2026-11-17, 읽기만): `output/sftgen/sftgen-first-look.qwen3-5-122b-a10b/25d0a67546e0` 13 레코드 — record.lineage·gen.unit_lineage 어긋남 0, 원천 admrul·police_manual·law·police_textbook, form 에 explanatory 있음, share_tags 채워짐, 생성기 하나.
+13. **임시 선언 둘**: ① types.toml `mixed_training_jsonl` 이 자리표시라 §19.8 제안 검사 이름을 계약 시험이 받게 tool.toml `check_prefixes` 를 둠(types 가 채워지면 지움) ② 계약 시험 허용 표 `EXTRA_TABLES` 에 `config_reads` 한 줄(packages/pmodel-testing — §19.11 이 test-engineer 몫으로 적은 일, 계약 시험이 통과하게 이 회차가 한 줄 더함 — test-engineer 확인 요청).
+14. **규모**: 입력 레코드를 모두 메모리에 올림(계획이 전체를 봐야 함). 사후 검사는 입력·parent 를 다시 읽음. 실규모(trainset 약 100만+) 메모리·시간은 표본 실행 외삽으로 잴 일(파일럿 먼저).
+
+### 20.2 처분 표 — 지금 저장소 config(㉠ 2026-11-17, `config.yaml ⊕ config/*.yaml ⊕ config.local.yaml`)
+
+처분 표 항목 64(읽음 55·격자 5 — 설정에 아직 없는 키 포함·다른 명령 2·다른 도구 2 — 마디 처분은 아래 잎 여럿을 덮음). 혼합 소유 잎 86(목록 값은 한 잎): 읽음 75(sft 21 — 그 가운데 `mix.excluded_sources` 는 cpt·count 도 읽음 · blend(M2 예정) 50 · rl(M3 예정) 2 · cpt·count 만 2), 격자 3(A13 둘·A23), 다른 명령 2(E7), 다른 도구 2(표 G), **처분 없음 4 = 지울 키(표 F)**(`cpt.instruction_mix_ratio`·`synth.rephrase_k_candidates`·`synth.rephrase_k_default`·`synth.rephrase_replace_repeat_share.with_generated`). 그래서 지금 config 로는 sft 가 `config_key_unread` 로 시작하지 않는다 — 지울 키 정리(contract-designer — `outdated.toml` 규칙, test-engineer — cf1 `REMOVED_KEYS_SINCE_BASE`)가 먼저. 그 뒤에도 `mix.seed`·`sft.mix.domain_sources` 가 설정에 없고 `mix.sft_total_records` 가 null 이라 `param_value_missing`(총 건수는 최대값을 알리고 멈춤 — Q2-176 ① 이 정한 동작).
+
+### 20.3 계약 물음(contract-designer — 고르지 않음)
+
+- **안전 몫의 거절·수행 라벨 칸**(C4): 판정자 「원천이 적은 라벨」의 레코드 자리가 types.toml sft_jsonl 에 없음 — 이 판은 `meta.task.safety ∈ {refuse, comply}` 를 읽고 없으면 입력 결함으로 거부. 선택지: (a) trainset 판 2 계약에 그 칸을 이 이름으로 둠 (b) 다른 칸(예 share_tags 의 몫 이름)으로 판정 (c) 라벨 대신 원천 행으로 판정.
+- **E3 평가 문항 남은 표시(sft)**: sft 입력에 표시(clean_marks)가 없어 「학습 쪽 평가 문항 표시」를 셀 재료가 없음 → `mix.eval_marked_residual` = null(재지 않음), precheck `inputs.eval_marked_residual` 은 구현하지 않음. 선택지: (a) sft 에 marks 입력을 더함 (b) pbench final 의 학습 쪽 적중 목록(문항 → 학습 레코드)을 산출로 내고 sft 가 받음 (c) trainset·sftgen 이 이미 거른다는 생산자 보증으로 갈음(계약 문장 수정).
+- **types.toml `mixed_training_jsonl`**: §19.8 제안을 옮길 때 이 구현의 검사 이름(`layout.records_shards`·`jsonl.parse_utf8`·`record.*`·`text.nfc`·`messages.roles`·`mixrec.fields`·`split.*` 넷·`record.lineage`·`gen.no_held_out`·`mix.shares_recount`)과 맞추고 tool.toml `check_prefixes` 를 지움.
+- **도메인 닫힌 목록 값**(Q2-176 ⑥ — 「M1 이 실제 입력을 세어 채움」): trainset 실산출이 아직 없어 셀 수 없음. sftgen 첫 보기 실산출의 원천은 admrul·police_manual·law·police_textbook(위 12) — config 주석 제안 목록(13 원천)에 모두 있음. trainset 회차 5 산출이 나오면 원천을 세어 실키 값을 정함(사람 확인).
+
+### 20.4 v1 에서 가져온 것·버린 것(D2-0054 — v1 `pipeline/stages/s06_assemble/stage.yaml` 의 `sft_assemble` 단계 설명을 읽음, 코드는 그 판 저장소에 없음)
+
+- 가져온 것: ① 조립하면서 계보 칸(문서 id·조각 id)을 떨어뜨리지 않는다 — 출력 = 입력 레코드 그대로 + meta.mix(사후 검사가 대조). ② 외부·일반 지시 풀도 같은 차단목록을 탄다(v1 은 `sft_clean` 이 없으면 외부 SFT 풀이 차단을 우회) — sft 는 모든 입력을 차단목록 v0.1 + 덧붙는 차단목록으로 거름.
+- 버린 것: 계약 비율을 「총량 배수」로만 쓰고 실현 몫을 재지 않은 방식(§19 머리 — v1 복습 비율 사고 ㉢) → 계획 때 몫 검사(`share_unmet`) + 사후 독립 재셈(`mix.shares_recount` — 산출 레코드만 읽어 원천 목록·share_tags 로 다시 판정).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

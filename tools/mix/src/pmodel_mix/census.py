@@ -35,7 +35,7 @@ from typing import Any
 
 import zstandard
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
+from . import FROZEN_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
 from . import binidx as B
 from . import partial as P
@@ -900,7 +900,7 @@ def run_count(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     )
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": FROZEN_CONTRACT_VERSION,
             "resumed_from": P.resumed_from(part),
             "derivation_key": key,
             "name": name,

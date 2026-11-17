@@ -84,3 +84,4 @@
 - [project-qagen-bm25-speed.md](project-qagen-bm25-speed.md) — qagen 큰 원천 느림=BM25 rank_of 전수 점수(13.5초/질의)·순위 같게 MaxScore·재는 법(QLEN 60)·재개 캐시 폴더 열쇠
 - [project-trainset-r4-019-interp-sheet.md](project-trainset-r4-019-interp-sheet.md) — trainset 회차 4: 표본으로 라벨·극성 표 짓는 순서·극성 오판 꼴(술어 다름·이중 부정·필요조건)·/tmp/ts5 공유 함정·계약 충돌 셋
 - [project-trainset-r5-calc.md](project-trainset-r5-calc.md) — trainset 회차 5: 근거 조 B1′ 이 제66조를 삼킴(fixture 함정)·공휴일 표 해마다·평일 기산 7일 연장 드묾·판정 JSONL 관문
+- [project-mix-v7-sft-configreads.md](project-mix-v7-sft-configreads.md) — mix 판 7 M0·M1: 동결 명령은 판 5 를 적어 바이트 유지·합집합 파라미터 모델·자리표시 타입 check_prefixes·정수 눈금 허용

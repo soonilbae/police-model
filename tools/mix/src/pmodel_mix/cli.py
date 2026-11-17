@@ -28,7 +28,7 @@ from typing import Any
 
 import zstandard
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
+from . import FROZEN_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
 from . import binidx as B
 from . import partial as P
@@ -43,6 +43,11 @@ from .shards import write_jsonl_zst
 _ITEM_RECOVERY = {
     # 판 2(mix.md §13.1-6): 입력이 derive 판 1 산출물이라 제목이 없음 — 일반 안내보다 구체적으로
     "inputs.title_coverage": "학습 과제 산출물을 지금 derive 판으로 다시 만듭니다(`pmodel run derive_train` 으로 제목이 실린 학습 과제를 만들고 승인한 뒤 이 명령을 다시 돌립니다)",
+    # 판 6(§18.3)·판 7(§19.7) — 같은 오류 이름(input_invalid)에 검사별로 더 구체적인 회복
+    "inputs.registry_v01_contains": "보존 목록 v0.1 과 차단목록 v0.1 을 같은 pbench final 실행의 승인 산출로 맞춥니다 — `pmodel show holdout_v01`",
+    "inputs.blocklist_parent": "보존 목록 v0.1 과 차단목록 v0.1 을 같은 pbench final 실행의 승인 산출로 맞춥니다 — `pmodel show holdout_v01`",
+    "inputs.blocklist_add_derived_only": "덧붙는 차단목록은 문항 단위 파생 층만 받습니다(생성 갈래 blocklist-gen-v01 — id 층 0 줄). 레시피의 blocklist_add 를 그 산출로 고칩니다 — `pmodel show holdout_v01`",
+    "inputs.instruction_types_excluded": "지시학습 레코드(sft_jsonl·synthetic_sft_jsonl)는 사전학습 문답 자리에 넣을 수 없습니다. 지시학습 자료는 sft 혼합 단계(mix sft) 입력으로 옮깁니다",
 }
 
 
@@ -141,7 +146,7 @@ def body_and_key(
         "tool_version": TOOL_VERSION,
         "role": checks.ROLE if command == checks.CPT else checks.COUNT_ROLE,
         "command": command,
-        "contract_version": CONTRACT_VERSION,
+        "contract_version": FROZEN_CONTRACT_VERSION,
         "params": p,
         "params_hash_excludes": list(CACHE_IGNORE),
         "parents_in_run": {},
@@ -154,7 +159,7 @@ def body_and_key(
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_VERSION,
+        contract_version=FROZEN_CONTRACT_VERSION,
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=tokenizer_line,
@@ -475,7 +480,7 @@ def run_cpt(bundle: dict[str, Any], out: Path, t0: float) -> dict[str, Any]:
     )
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": FROZEN_CONTRACT_VERSION,
             "resumed_from": P.resumed_from(part),
             "derivation_key": key,
             "name": name,
@@ -565,6 +570,11 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = census.run_count(bundle, out, t0)
             role = checks.COUNT_ROLE
+        elif a.command == checks.SFT:
+            from . import sftmix  # noqa: PLC0415 — sft 에서만(sftmix 가 cli 를 부름 — 순환 방지)
+
+            res = sftmix.run_sft(bundle, out, t0)
+            role = sftmix.ROLE
         else:
             res = run_cpt(bundle, out, t0)
             role = checks.ROLE
@@ -691,6 +701,15 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--corpus-dir")
     n.add_argument("--precheck-only", action="store_true")
     n.set_defaults(func=cmd_run)
+    s = sub.add_parser(
+        "sft",
+        help="지시학습 레코드(trainset·sftgen) → 설정 몫대로 고른 mixed_training_jsonl + 노출 장부(판 7, mix.md §19.4.2)",
+    )
+    s.add_argument("--params", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--run-dir", required=True)
+    s.add_argument("--precheck-only", action="store_true")
+    s.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument("artifact_pos", nargs="?", metavar="artifact")
     pc.add_argument("--artifact")
