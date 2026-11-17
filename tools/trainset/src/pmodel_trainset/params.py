@@ -2,7 +2,7 @@
 """trainset 파라미터 — docs/tools/trainset.md §8.1 표가 문안. 기본값은 이 모델에만.
 
 `TrainsetParams` = 세 명령의 합집합(tool.toml [parameters] 생성용 — 명령마다 필수인 값도 여기서는 선택). 실행 검증은 명령별 모델(`MODELS`).
-구현 회차 1: `verifiers` 명령만 구현 — `build`·`sheet` 는 모델만 있고 precheck `params.implemented` 가 거부한다.
+구현 회차 1: `verifiers` 명령만 구현 · 회차 2·3: `build` · 회차 4: `sheet`(interp_polarity 틀 — rule_table 틀은 회차 5)·019 과제·해석례 극성.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
-#: 구현 회차 3 까지 — 문서 과제 T6·T7·T8(판례)·T9·T10(회차 2) + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′(회차 3). 회차 4·5 에서 더함
+#: 구현 회차 4 까지 — 문서 과제 T6·T7·T8(판례)·T9·T10(회차 2) + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′(회차 3) + 019 T4·T5·T8·해석례 극성 T12(회차 4). T14 는 회차 5
 QA_TASK_NAMES: tuple[str, ...] = (
     "aihub_115_issue",
     "criminal_statute_qa",
@@ -30,6 +30,9 @@ QA_TASK_NAMES: tuple[str, ...] = (
     "interp_qa",
     "interp_sum",
     "civil_judgment_qa",
+    "disposition_labels",
+    "charge_names",
+    "interp_polarity",
 )
 TASKS_IMPLEMENTED: tuple[str, ...] = (
     "holding_to_summary",
@@ -49,8 +52,10 @@ QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "answer_not_in_context": ("drop",),
     "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
 }
-FRAMES_IMPLEMENTED: tuple[str, ...] = ()  # 회차 4·5 에서 채움
-COMMANDS_IMPLEMENTED = ("verifiers", "build")
+FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity",)  # rule_table 은 회차 5
+COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet")
+#: interp_polarity 틀이 받는 원천(계약 §3.3 — 형사·행정 해석례)
+INTERP_SOURCES: tuple[str, ...] = ("aihub_criminal", "aihub_admin")
 #: 과제 → 받는 원천(계약 §10 trainset.tasks 의 배선 — 원천에 맞지 않는 과제면 param_invalid). 판례 참조조문은 019 도(회차 4)
 TASK_SOURCES: dict[str, tuple[str, ...]] = {
     "aihub_115_issue": ("aihub_115",),
@@ -192,16 +197,18 @@ def _doc(text: str, **extra: object) -> dict[str, object]:
 
 D_CLEAN = _doc("build — 그 원천의 정제 문서 clean_text_jsonl(원천 하나, 권리를 나름). build 필수")
 D_QA = _doc("build — 같은 원천의 사람 저작 QA 기록 qa_jsonl(선택 — 문서 과제만 하는 원천은 없음)")
-D_MARKS = _doc("build — prep cross 의 표시 겹 clean_marks(제어). build 필수")
+D_MARKS = _doc("build·sheet — prep cross 의 표시 겹 clean_marks(제어). build·sheet 필수")
 D_REGISTRY = _doc(
-    "build — 연구용 보존 목록 id_registry(v0, 제어 parent) — 정제 문서의 부모 판과 같아야 함. build 필수"
+    "build·sheet — 연구용 보존 목록 id_registry(v0, 제어 parent) — 정제 문서의 부모 판과 같아야 함. build·sheet 필수"
 )
 D_REGISTRY_FINAL = _doc(
-    "build — 보존 목록 v0.1 id_registry(제어, 부모 아님) — v0 를 품는지 확인 뒤 한 번 더 거름. build 필수"
+    "build·sheet — 보존 목록 v0.1 id_registry(제어, 부모 아님) — v0 를 품는지 확인 뒤 한 번 더 거름. build·sheet 필수"
 )
-D_BLOCKLIST = _doc("build — 학습 차단목록 blocklist(v0.1, 제어 parent). build 필수")
-D_NEAR_INDEX = _doc("build — 봉인 문항 근접 색인 overlap_index(제어, 부모 아님). build 필수")
-D_BLOCKLIST_GEN = _doc("build — 생성 갈래 차단목록 blocklist(선택, 제어)")
+D_BLOCKLIST = _doc("build·sheet — 학습 차단목록 blocklist(v0.1, 제어 parent). build·sheet 필수")
+D_NEAR_INDEX = _doc(
+    "build·sheet — 봉인 문항 근접 색인 overlap_index(제어, 부모 아님). build·sheet 필수"
+)
+D_BLOCKLIST_GEN = _doc("build·sheet — 생성 갈래 차단목록 blocklist(선택, 제어)")
 D_STATUTE = _doc(
     "build·sheet — 법령 정제 문서 clean_text_jsonl(선택 — 법령 문답·민사 판결 문답·규칙 계산 원천·rule_table 틀)"
 )
@@ -354,12 +361,20 @@ class BuildParams(BaseModel):
 
 
 class SheetParams(BaseModel):
-    """sheet — 틀마다 run 하나(계약 §3.3). 회차 4·5 에서 구현."""
+    """sheet — 틀마다 run 하나(계약 §3.3). 회차 4: interp_polarity 틀(rule_table 은 회차 5).
+    경계 재료(marks·registry·registry_final·blocklist·near_index·blocklist_gen)는 계약 §7 「시트의 표집 전에도 B1~B5 를 같은 규칙으로」를 지키려고 받음
+    (계약 §3.3 표에는 없음 — 구현 회차 4 보고 ★)."""
 
     model_config = _STRICT
     frame: Frame
     sheet_qa: list[ArtRef] | None = None
     sheet_clean: list[ArtRef] | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
     statute: ArtRef | None = None
     interp_polarity_gate: InterpPolarityGate | None = None
     rule_calc: RuleCalc | None = None

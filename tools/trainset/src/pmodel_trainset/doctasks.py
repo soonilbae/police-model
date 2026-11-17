@@ -199,6 +199,8 @@ class Cand:
     group_id: str | None = None
     #: 문서째 보존 대조에 더 볼 문서(QA 기록의 doc_ref 문서 — 지문이 다른 문서일 때)
     also_docs: tuple[str, ...] = ()
+    #: 기록 단위 보존 대조에 더 볼 기록 id(T12 — 같은 해석례 문서를 가리키는 다른 기록이 보존이면 그 문서의 과제도 뺌, 보수 쪽)
+    also_records: tuple[str, ...] = ()
     #: 같은 기록에서 꼴이 다른 둘째 지시학습(T2′ 「:mcq」)
     rid_suffix: str = ""
     share_tags: tuple[str, ...] = ()

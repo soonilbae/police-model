@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭(D·VP·VN)
-"""QA 과제 후보 짓기(구현 회차 3) — T1 115 쟁점 · T2/T2′ 법령 문답 · T3 MRC(스팬·예/아니오·보기·답 없음) · T3′ 「답 없음」 선호 쌍 ·
-T11 판결·결정·해석례 문답·요약 · T13 민사 판결 문답(docs/tools/trainset.md §5 표·§5.1~§5.3·§5.7·§5.10·§6.3).
+"""QA 과제 후보 짓기(구현 회차 3·4) — T1 115 쟁점 · T2/T2′ 법령 문답 · T3 MRC(스팬·예/아니오·보기·답 없음) · T3′ 「답 없음」 선호 쌍 ·
+T11 판결·결정·해석례 문답·요약 · T13 민사 판결 문답(회차 3) · T4 019 주문 라벨 · T5 019 죄명 · T8 019 참조조문 · T12 해석례 극성(회차 4)
+(docs/tools/trainset.md §5 표·§5.1~§5.4·§5.7·§5.9·§5.10·§6.3).
 
 정답은 언제나 원천이 적어 둔 필드(극성 표지·조 번호·스팬·보기 번호·답 없음 표시·그럴듯한 스팬·사람 답)에서만 — 모델 호출 0.
 이 모듈은 후보와 「과제 판정 사유」만 낸다. 경계(B1~B7)·채널(지시학습·강화학습·선호 쌍)별 빠짐·답 없음 몫은 `build.py` 가 가른다.
@@ -16,7 +17,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import articles
+from . import disposal as DP
 from . import doctasks as D
+from . import interp as IP
 from . import prepview as VP
 from ._vendor.pmodel_verify import norms as VN
 
@@ -39,6 +42,20 @@ MRC_CHOICE_TMPL = (
     "다음 글을 읽고 보기 가운데 질문의 답을 고르십시오.\n\n{passage}\n\n질문: {question}"
 )
 SUM_DEFAULT = "위 글을 요약하십시오."
+DISP_TMPL = (
+    "다음 판결문(문서 머리와 주문을 뺀 글)을 읽고, 이 판결의 주문에 해당하는 것을 아래 라벨 가운데에서 모두 고르십시오.\n"
+    "라벨: {labels}\n\n{doc}"
+)
+CHARGE_TMPL = "다음 형사 사건의 기초사실을 읽고 죄명을 모두 적으십시오.\n\n{facts}"
+REF019_TMPL = "다음 사건의 기초사실을 읽고 적용될 법령 조문을 모두 적으십시오.\n\n{facts}"
+INTERP_TMPL = "다음 법령 해석 질의에 「{yes}」 또는 「{no}」로 먼저 답한 뒤 회답을 쓰십시오.\n\n질의: {question}"
+SET_RL_TAIL = "\n\n마지막 줄에 「답: <항목>, <항목>, …」 꼴로 적으십시오."
+ITEM_SPLIT = re.compile(
+    r"[,，、;；\n]"
+)  # 검증기 set-f1-1 의 항목 가름과 같은 글자(pmodel-verify norms._ITEM_SPLIT)
+P019 = "aihub_019"
+P019_TASKS = ("disposition_labels", "charge_names", "reference_articles")
+INTERP_SUBSETS = ("interp_qa", "interp_sum")
 BOOL_ANSWER = {"yes": "예", "no": "아니오"}
 ISSUE_ANSWER = {"yes": "긍정", "no": "부정"}
 ABSTAIN = (
@@ -66,6 +83,9 @@ QA_TASKS: Mapping[str, Mapping[str, Any]] = {
     "interp_qa": {"family": "interpretation", "form": "open", "rl": None},
     "interp_sum": {"family": "interpretation", "form": "summary", "rl": None},
     "civil_judgment_qa": {"family": "case", "form": "open", "rl": None},
+    "disposition_labels": {"family": "label", "form": "set", "rl": {"ref": "set-f1-1", "args": {"item": "label"}}},
+    "charge_names": {"family": "label", "form": "set", "rl": {"ref": "set-f1-1", "args": {"item": "charge"}}},
+    "interp_polarity": {"family": "interpretation", "form": "polarity", "rl": None},
 }  # fmt: skip
 #: 과제 → 장부 채널(sft = 지시학습, sft_mcq = T2′ 4지 지시학습, rl = 강화학습, pref = 「답 없음」 쌍, pref_answer = 반대 쌍 재료)
 CHANNELS: Mapping[str, tuple[str, ...]] = {
@@ -114,7 +134,16 @@ QA_DROPS = (
     "cited_article_missing",
     "no_plausible_span",
     "pairs_off",
+    "disposal_unlocated",
+    "disposal_unmapped",
+    "facts_unlocated",
+    "polarity_undetermined",
+    "doc_ref_repeat",
 )
+#: 사람 검수 관문으로 빠지는 이름(계약 §5.9 — 과제 전체 보류. 다른 판정을 다 지난 후보에만 붙음)
+REVIEW_DROPS = ("review_pending", "review_failed")
+#: 사람 검수 관문이 걸린 과제
+REVIEW_TASKS = ("interp_polarity",)
 #: 강화학습 채널에서만 빠지는 QA 이름
 QA_RL_DROPS = ("choice_not_span", "multiline_span", "unanswerable_over_share")
 #: 선호 쌍 채널에서만 빠지는 이름
@@ -350,12 +379,21 @@ class QaWorld:
     want: set[str]  # 요청 과제 이름
     #: 지문 문서 id → 그 문서의 표시(중복만 빠진 지문 판정 — D2-0505 ⑥). None 이면 표시를 못 읽어 중복 지문을 다시 쓰지 않음
     doc_mark_of: Callable[[str], Mapping[str, Any] | None] | None = None
+    #: T12 — 해석례 문서 id → 그 문서를 가리키는 해석례 기록 id 목록(id 순). 첫 기록이 과제를 내고 나머지는 doc_ref_repeat(같은 지문·같은 정답이 되풀이되지 않게)
+    interp_group: dict[str, list[str]] = field(default_factory=dict)
     unused: Counter[str] = field(
         default_factory=Counter
     )  # 어느 요청 과제에도 들지 않은 기록(하위 → 수)
 
 
 def qa_cands(records: list[dict[str, Any]], w: QaWorld) -> Iterator[D.Cand]:
+    if "interp_polarity" in w.want:
+        for r in records:
+            ref = r.get("doc_ref") or {}
+            if (r.get("metadata") or {}).get("subset") in INTERP_SUBSETS and ref.get("resolved"):
+                w.interp_group.setdefault(str(ref.get("doc_id")), []).append(str(r["id"]))
+        for ids in w.interp_group.values():
+            ids.sort()
     for r in records:
         yield from _record(r, w)
 
@@ -424,9 +462,22 @@ def _in_passage(
 def _record(r: dict[str, Any], w: QaWorld) -> Iterator[D.Cand]:
     src = str(r.get("source"))
     sub = str((r.get("metadata") or {}).get("subset"))
+    if src == P019:
+        got = [t for t in P019_TASKS if t in w.want]
+        if not got:
+            w.unused[sub] += 1
+        for t in got:
+            c = _p019(r, t, w)
+            if c is not None:
+                yield c
+        return
     task = (
         "civil_judgment_qa" if src == "aihub_civil" else (SUBSET_TASK.get(src, {}).get(sub) or "")
     )
+    if sub in INTERP_SUBSETS and "interp_polarity" in w.want:
+        yield _interp_polarity(r, w)
+        if task not in w.want:
+            return
     if task == "mrc_unanswerable":
         if not ({"mrc_unanswerable", PAIR_TASK} & w.want):
             w.unused[sub] += 1
@@ -785,4 +836,118 @@ def _civil(r: dict[str, Any], w: QaWorld) -> D.Cand:
         c.sft_user = _join(instr, passage, f"질문: {q}")
         c.sft_assistant = ans
         c.context_mode, c.context_chars = "embedded", len(passage)
+    return c
+
+
+# ───────────────────────────── T4·T5·T8 019 판결 ─────────────────────────────
+
+
+def _facts(src: Mapping[str, Any]) -> str:
+    """019 기초사실 칸 `facts.bsisFacts`(문장 목록)를 줄바꿈으로 이음 — eval 「실제 사건 적용」(eval.md §20.4)과 같은 프롬프트 재료."""
+    xs = (src.get("facts") or {}).get("bsisFacts") or []
+    return "\n".join(str(x).strip() for x in xs if str(x).strip())
+
+
+def charge_items(s: str) -> list[str]:
+    """죄명 항목 — 검증기 set-f1-1(charge) 가름과 같은 글자로 가르고 앞뒤 공백만 뗌(열쇠는 검증기가 다시 정규화)."""
+    return [x.strip() for x in ITEM_SPLIT.split(VN.nfc(s)) if x.strip()]
+
+
+def _p019(r: dict[str, Any], task: str, w: QaWorld) -> D.Cand | None:
+    """019 기록 하나 → T4(주문 라벨)·T5(죄명 — 형사만)·T8(참조조문) 후보. T5 는 형사(caseField = 2)가 아니면 후보가 아님(None)."""
+    src = (r.get("metadata") or {}).get("src") or {}
+    if task == "charge_names" and str(src.get("caseField")) != "2":
+        return None
+    c, passage, _view = _base(r, task, w)
+    c.chans = ("sft", "rl")
+    if c.reason is None and passage is None:
+        c.reason = "doc_ref_unresolved"
+    if task == "disposition_labels":
+        return _disposal(c, passage, src)
+    facts = _facts(src)
+    if c.reason is None and not facts:
+        c.reason = "facts_unlocated"
+    if task == "charge_names":
+        items = charge_items(str(src.get("caseNm") or ""))
+        if c.reason is None and not items:
+            c.reason = "answer_missing"
+        if c.reason is not None:
+            return c
+        c.question, c.answer = facts, ", ".join(items)
+        c.sft_user, c.sft_assistant = CHARGE_TMPL.format(facts=facts), c.answer
+        c.context_mode, c.context_chars = "embedded", len(facts)
+        c.rl_user = CHARGE_TMPL.format(facts=facts) + SET_RL_TAIL
+        c.rl_expected = items
+        c.rl_check = facts
+        if charge_in_prompt(items, facts):
+            c.rl_reason = "rl_answer_in_prompt"  # 정답 죄명 하나라도 사실 글에 그대로 — 강화학습만 뺌(계약 §5 T5·GE171), 지시학습은 셈만
+        return c
+    refs = [str(x).strip() for x in src.get("relateLaword") or [] if str(x).strip()]
+    if c.reason is None and not refs:
+        c.reason = "answer_missing"
+    if c.reason is not None:
+        return c
+    c.question, c.answer = facts, ", ".join(refs)
+    c.sft_user, c.sft_assistant = REF019_TMPL.format(facts=facts), c.answer
+    c.context_mode, c.context_chars = "embedded", len(facts)
+    keys, why = D.reference_keys("\n".join(refs))
+    if why is not None:
+        c.rl_reason = why
+    else:
+        c.rl_user = REF019_TMPL.format(facts=facts) + D.RL_TAIL + "\n" + D.REFERENCE_RL_ASK
+        c.rl_expected = D.render_keys(keys)
+        c.rl_check = facts
+    return c
+
+
+def charge_in_prompt(items: list[str], text: str) -> bool:
+    """정답 죄명 열쇠 가운데 하나라도 글(공백을 뺀)에 그대로 있나 — eval 「실제 사건 적용」의 노출 표시와 같은 규칙(죄명 수와 무관)."""
+    t = VN.key_norm(text)
+    return any(k and k in t for k in (VN.key_norm(x) for x in items))
+
+
+def _disposal(c: D.Cand, passage: str | None, src: Mapping[str, Any]) -> D.Cand:
+    """T4 — 주문 문구(원천 칸 disposalcontent)의 문장마다 닫힌 라벨 표 `disp-1`. 원천 코드 disposalform 은 읽지 않음(TS-07)."""
+    body = DP.prompt_body(passage) if passage is not None else None
+    if c.reason is None and body is None:
+        c.reason = "disposal_unlocated"
+    labels, miss = DP.labels_of(src.get("disposalcontent"))
+    if c.reason is None and (miss or not labels):
+        c.reason = "disposal_unmapped"
+    if c.reason is not None or body is None:
+        return c
+    c.question, c.answer = DP.QUESTION, ", ".join(labels)
+    prompt = DISP_TMPL.format(labels=", ".join(DP.LABELS), doc=body)
+    c.sft_user, c.sft_assistant = prompt, c.answer
+    c.context_mode, c.context_chars = "doc", len(body)
+    c.rl_user = prompt + SET_RL_TAIL
+    c.rl_expected = labels
+    c.rl_check = DP.QUESTION  # 지문(판결문)에 라벨 낱말이 있는 것은 정상 — 지문 과제처럼 질문만 대조(계약 §5.1 구현 — §18.4 ★2 와 같은 규칙)
+    return c
+
+
+# ───────────────────────────── T12 해석례 극성 ─────────────────────────────
+
+
+def _interp_polarity(r: dict[str, Any], w: QaWorld) -> D.Cand:
+    """T12 — 해석례 문서(doc_ref)의 `## 질의요지`·`## 회답` 구간과 극성 판정 `pol-1`. 문서마다 첫 기록(id 순)만 과제를 냄."""
+    c, passage, _view = _base(r, "interp_polarity", w)
+    c.chans = ("sft",)
+    group = w.interp_group.get(c.doc_id, [])
+    c.also_records = tuple(x for x in group if x != c.qa_id)
+    if c.reason is None:
+        if passage is None:
+            c.reason = "doc_ref_unresolved"
+        elif group and group[0] != c.qa_id:
+            c.reason = "doc_ref_repeat"
+    if c.reason is not None or passage is None:
+        return c
+    pol, _cue, q, ans, _fs = IP.judge_doc(passage)
+    if pol is None or q is None or ans is None:
+        c.reason = "polarity_undetermined"
+        return c
+    c.question, c.answer, c.polarity = q, pol, pol
+    c.sft_user = INTERP_TMPL.format(yes=IP.YES, no=IP.NO, question=q)
+    c.sft_assistant = f"{pol}\n{ans}"
+    c.context_mode, c.context_chars = "none", 0
     return c

@@ -5,7 +5,8 @@
 python -m pmodel_trainset {build|verifiers|sheet} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_trainset postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
-구현 회차 3: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10 + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′) 가 돈다(sheet 는 precheck 가 param_value_not_implemented 로 거부).
+구현 회차 3: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10 + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′).
+구현 회차 4: build 의 019 T4·T5·T8·해석례 극성 T12(사람 검수 관문) · sheet(interp_polarity 틀 — rule_table 틀은 precheck 가 거부).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from . import build as BL
 from . import bundle as B
 from . import checks as C
 from . import prepview as V
+from . import sheetcmd as SC
 from . import toolspec
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
@@ -130,6 +132,7 @@ def run_build(
     o = ctx.built
     m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
     m.update(BL.measures(o, list(p.tasks), C.USED_VERIFIERS))
+    m["trainset.review"] = ctx.review_info
     m.update(
         F.sample_measures(
             prefix="trainset",
@@ -181,10 +184,6 @@ def run_build(
     return res
 
 
-def _not_implemented(**_kw: Any) -> dict[str, Any]:  # precheck 가 먼저 거부 — 여기 오면 도구 결함
-    raise F.Fail("internal_error", "구현되지 않은 명령이 시작 전 검사를 지나왔습니다")
-
-
 def _dev_postcheck(args: list[str]) -> int:
     import argparse  # noqa: PLC0415
 
@@ -202,7 +201,7 @@ def _dev_postcheck(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"build": run_build, "verifiers": run_verifiers, "sheet": _not_implemented},
+        commands={"build": run_build, "verifiers": run_verifiers, "sheet": SC.run_sheet},
         precheck=C.precheck,
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},
