@@ -28,3 +28,32 @@ old = "sample"
 new = "cpt_subsample"
 since = "D2-0112 ④"
 how = "값 sample 은 cpt_subsample 로 이름이 바뀌었습니다 — 옛 값이 남으면 그 원천이 조용히 빠지므로 config.local.yaml 의 그 값을 cpt_subsample 로 고칩니다"
+
+# mix 판 7 §19.1 표 F(사람 결정 D2-0519·D2-0522 위에서 D2-0525 후속 회차가 지움) — 대체·흡수된 옛 키 넷. 혼합 소유 자리라 남으면 mix 가 「읽지 않는 키」로 시작을 거부하므로 여기서 먼저 안내
+[[rules]]
+scope = "config"
+path = "cpt.instruction_mix_ratio"
+kind = "removed"
+since = "D2-0212"
+how = "이 키는 지워졌습니다 — 본 CPT 문답 양은 cpt.instruction_mix_per_1k_source_tokens(붙는 글 1,000 토큰당 문답 토큰, 구간별)가 정합니다. config.local.yaml 에서 이 줄을 지웁니다"
+
+[[rules]]
+scope = "config"
+path = "synth.rephrase_replace_repeat_share.with_generated"
+kind = "removed"
+since = "D2-0210 ④"
+how = "이 키는 지워졌습니다 — 옛 「+생성」 갈래는 B1 레시피에 흡수됐고 재서술 몫은 synth.rephrase_replace_repeat_share.core 하나입니다. config.local.yaml 에서 이 줄을 지웁니다"
+
+[[rules]]
+scope = "config"
+path = "synth.rephrase_k_default"
+kind = "removed"
+since = "D2-0210 ④"
+how = "이 키는 지워졌습니다 — 재서술 양은 synth.rephrase_replace_repeat_share 가 정합니다. config.local.yaml 에서 이 줄을 지웁니다"
+
+[[rules]]
+scope = "config"
+path = "synth.rephrase_k_candidates"
+kind = "removed"
+since = "D2-0210 ④"
+how = "이 키는 지워졌습니다 — 재서술 양은 synth.rephrase_replace_repeat_share 가 정합니다. config.local.yaml 에서 이 줄을 지웁니다"

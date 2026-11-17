@@ -35,7 +35,7 @@ VIEW_TOPS = {
     "cfg_qa": "qa",
     "cfg_experiments": "experiments",
 }
-#: 지울 키(mix.md §19.1 표 F) — 처분을 주지 않음. config 에서 지우는 일은 contract-designer·test-engineer 회차(아직 남아 있음)
+#: 지울 키(mix.md §19.1 표 F) — 처분을 주지 않음. 2026-11-18(D2-0525 후속)에 config 에서 지움 — 남은 사본(config.local 등)이 있어도 보기에서 뺌
 REMOVE_KEYS = (
     "cpt.instruction_mix_ratio",
     "synth.rephrase_replace_repeat_share.with_generated",
@@ -88,6 +88,7 @@ WIRING = {
     "cpt_qa_overlap": "sft.mix.cpt_qa_overlap",
     "safety_refuse_share": "sft.mix.safety_refuse_share",
     "domain_sources": "sft.mix.domain_sources",
+    "general_source_caps": "sft.mix.general_source_caps",  # 실키 2026-11-18(D2-0525 ④ — Magpie-Ko 0.5)
     "explanatory_max_share": "synth.domain_doc_qa.explanatory_max_share",
     "knowledge_dialog_reference_loss": "qa.knowledge_dialog_reference_loss",
     "excluded_sources": "mix.excluded_sources",

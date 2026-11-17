@@ -44,8 +44,6 @@ cpt:
       anneal: 600
     - main: 200
       anneal: 200
-  instruction_mix_ratio: null  # (대체 — 읽는 도구 없음) 옛 「감쇠 구간 안 QA 몫 0.25」(D2-0130 ①)·「전체 CPT 토큰 대비 0.05」(D2-0211 반영 중 환산). D2-0212 로 QA 양의 정본은 instruction_mix_per_1k_source_tokens —
-                               #   전체 CPT 토큰 대비 QA 몫은 결과(측정값)로만 보고. 다음 설정 정리 때 지움
   instruction_mix_denominator: attached_text_tokens   # QA 양의 분모 = 붙는 글(도메인 원문·재서술) 토큰(D2-0212 — 옛 anneal_phase(D2-0130 ①) → total_cpt_tokens(D2-0211)). 값: attached_text_tokens | total_cpt_tokens | anneal_phase
   anneal_share: 0.20           # 학습률 감쇠 구간 = CPT 토큰의 마지막 몫. 조율자 추천 기본값 — probe 로 바꿀 수 있음. 이 구간에서 붙는 QA 를 늘림(instruction_mix_per_1k_source_tokens.anneal — D2-0212 ③), 감쇠 구간 자체는 그대로(D2-0211)
   # (지움 2026-11-17 — 사람 결정 D2-0522 Q2-175 ④: 옛 long_doc_ratio 0.10 「긴 문서 비율」은 뜻이 정해진 적이 없어 키를 지우고 긴 문서 토큰 몫은 혼합 보고(measure)로만 봄. 읽는 도구 없었음)

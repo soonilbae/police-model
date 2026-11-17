@@ -12,6 +12,7 @@ import copy
 import hashlib
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -282,3 +283,75 @@ def test_config_reads_cover_repo_config_except_removal_keys() -> None:
     }
     assert unread <= set(S.REMOVE_KEYS), sorted(unread - set(S.REMOVE_KEYS))
     assert CR.table_problems(tbl) == []
+
+
+# ───────────────────────────── M1 후속(D2-0525) ─────────────────────────────
+
+
+def _rec(rid: str, src: str, bucket: str, *, gen: bool = False, order: str = "") -> sftmix.Rec:
+    return sftmix.Rec(
+        rid=rid,
+        inp="generated[0]" if gen else "human[0]",
+        role="generated" if gen else "human",
+        rec={},
+        source=src,
+        bucket=bucket,
+        police=False,
+        generated=gen,
+        reading=False,
+        admin_reading=False,
+        explanatory=False,
+        safety=None,
+        order=order or hashlib.sha256(rid.encode()).hexdigest(),
+    )
+
+
+def _p(world: S.World, **upd: Any) -> Any:
+    from pmodel_mix.params import SftParams  # noqa: PLC0415
+
+    return SftParams.model_validate(world.params()).model_copy(update=upd)
+
+
+def test_domain_rest_human_first_generated_only_shortfall(world: S.World) -> None:
+    """D2-0525 ①: 도메인 「나머지」도 사람 저작 먼저 — 생성분은 사람 저작이 모자라는 만큼만(생성 상한 안이라도 더 들어가지 않음).
+    순서 열쇠를 생성분이 앞서게 두어(옛 코드는 순서대로 골라 생성 상한 5 까지 채움) 규칙이 순서를 이기는지 본다."""
+    p = _p(world, general_ratio=0.0, general_safety=0.0, police_share_min=0.0, generated_share_max=0.5)
+    human = [_rec(f"h{i}", "law", "domain", order=f"z{i}") for i in range(6)]
+    gen = [_rec(f"g{i}", "law", "domain", gen=True, order=f"a{i}") for i in range(10)]
+    pl = sftmix.plan([*gen, *human], p, 10)
+    got = Counter(r.generated for r, _k in pl.picks)
+    assert got == {False: 6, True: 4}, got  # 사람 저작 6 전부 + 모자란 4 만 생성(상한 5 보다 적게)
+    assert all(k == 0 for _r, k in pl.picks)
+    # 사람 저작이 넉넉하면 생성분 0
+    many = [_rec(f"h{i}", "law", "domain", order=f"z{i:02d}") for i in range(12)]
+    pl2 = sftmix.plan([*gen, *many], p, 10)
+    assert sum(r.generated for r, _k in pl2.picks) == 0
+
+
+def test_magpie_ko_cap_from_repo_config(world: S.World) -> None:
+    """D2-0525 ④: 저장소 config 의 sft.mix.general_source_caps.hf_magpie_ko_reasoning = 0.5 를 읽어(배선) 일반 몫 안 Magpie-Ko 를 절반 이하로.
+    음성 대조: 상한을 빼면 같은 재료에서 Magpie-Ko 가 절반을 넘는다."""
+    views = S.config_views()
+    assert views["cfg_sft"]["mix"]["general_source_caps"] == {"hf_magpie_ko_reasoning": 0.5}
+    assert S.wired_params(views)["general_source_caps"] == {"hf_magpie_ko_reasoning": 0.5}
+    src = "hf_magpie_ko_reasoning"
+    p = _p(
+        world,
+        general_ratio=1.0,
+        general_safety=0.0,
+        general_sources=[src, "hf_oasst2"],
+        domain_sources=[],
+        police_share_min=0.0,
+    )
+    mag = [_rec(f"m{i}", src, "general", order=f"a{i:02d}") for i in range(10)]
+    oas = [_rec(f"o{i}", "hf_oasst2", "general", order=f"z{i:02d}") for i in range(8)]
+    pl = sftmix.plan([*mag, *oas], p, 10)
+    n_mag = sum(r.source == src for r, _k in pl.picks)
+    s = pl.shares[f"general_source.{src}"]
+    assert n_mag == 5 and s["ok"] and s["nominal"] == 0.5 and s["kind"] == "cap", s
+    assert pl.dropped_by_cap == {f"general_source.{src}": 5}
+    loose = sftmix.plan([*mag, *oas], p.model_copy(update={"general_source_caps": {}}), 10)
+    n_loose = sum(r.source == src for r, _k in loose.picks)
+    assert n_loose == 10, n_loose  # 음성 대조 — 상한 없으면 순서대로 Magpie-Ko 가 일반 몫 전부
+    print(f"음성 대조[Magpie-Ko 상한] 상한 0.5 → {n_mag}/10 · 상한 없음 → {n_loose}/10")  # noqa: T201
+

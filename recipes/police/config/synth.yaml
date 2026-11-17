@@ -9,13 +9,9 @@ synth:
   open_slots: [police_statute_qa, domain_rephrase, domain_doc_qa]   # 생성 보류 중 예외로 연 자리. police_statute_qa = 경찰 소관 법령 문항(학습 전용, D2-0129) · domain_rephrase = 도메인 원문 재서술(B1 레시피에서 반복분 절반 대체 — D2-0210 ④, D2-0162 ② 의 「+생성 갈래에서만」을 대체) · domain_doc_qa = 경찰 매뉴얼·교재·KCI 문항(학습 전용, D2-0153 — 아래 domain_doc_qa). ★ 지금 읽는 도구 없음(synth 미작성)
   generator_model: qwen3-30b-a3b-instruct   # 연 자리 셋(open_slots)의 생성 모델(로컬 vLLM, 30B 대 상한 — 추론 약 61GB — GPU 는 이 과제 전용(compute.gpu_sharing: dedicated, D2-0171; 옛 「GPU 창에서만」 D2-0162 ① 은 대체). P7 학습과 같은 A100 ×2 를 쓰는 겹침은 일정 재계산 때(사람 결정 대기)). 근거 D2-0029
   bench_generator_family_differs: true      # 평가 문항 생성 모델은 학습 데이터 생성 모델과 다른 계열. 근거 D2-0035
-  rephrase_k_candidates: [0, 1, 2, 4, 8]       # 사실당 재서술 수. synth-pilot → probe 로 결정
-  rephrase_k_default: 0   # (옛 키 — 사실당 재서술 수. 읽는 도구 없음) 재서술 양은 아래 rephrase_replace_repeat_share 로 정함(D2-0210 ④ 뒤 B1 은 절반 대체 — 이 값 0 은 「사실당 추가 재서술 없음」의 뜻으로만 남음). 원칙 9 사실 보존 검사 통과분만 씀
   rephrase_replace_repeat_share:   # 원문 반복분(문서마다 cpt.epochs_max 바퀴 가운데 원문 1회를 뺀 나머지) 중 재서술로 대신하는 몫 — 갈래별. 문서마다 원문은 최소 1회(아래 rephrase_min_original_occurrences — D2-0212 ①; 옛 「원문 첫 1회는 늘 원문」을 대체).
                                #   사람 결정 D2-0210 ①④(조율자 기본값 절반 대체 — 사람 확인 Q2-121): D2-0162 ② 의 「핵심 0.0 · +생성 0.5」를 대체(D2-0130 ③ 의 「기본 0.5」로 돌아감)
     core: 0.0                  # 2026-11-16 사람 결정 D2-0511 ①: 0.5 → 0.0 — 대량 1단계에서 다르게쓰기를 뺌(감사 audit23·24: 채택분 결함 11.3%·다양성 충족분 18.8%·거의 베낌 56%, 근거 docs/research/2026-11-16_rephrase-effect-evidence.md). 반복 자리는 원문으로. 다시 넣을 조건은 D2-0511 ②. (옛 값 0.5 의 뜻:) B1 레시피 = B1·학습 곡선·KCI 대체·QA 몫 탐침·QA 위치 탐침. 도메인 몫 원문 : 재서술 : QA ≈ 65 : 16 : 19 ㉠(근사 — D2-0212 의 QA 양 평균 약 235/1,000(옛 표기 240)으로 다시 셈 — 옛 75 : 18 : 6 은 D2-0130 ③; 계산 docs/data/training-volume.md §3). 원문만 CPT(pure_cpt)는 0, 전부 대체는 아래 rephrase_compare_share
-    with_generated: 0.5        # (흡수 — 읽는 도구 없음) 옛 「+생성」 갈래의 값. 그 갈래가 B1 레시피에 흡수돼(D2-0210 ④) core 와 같아짐 — 다음 설정 정리 때 지움.
-                               #   옛 채택 규칙(D2-0167 ① — 「판정 결론은 생성 없는 레시피에만 유효」)은 D2-0210 ① 로 대체: 판정·최종 보고 모두 생성이 든 B1 레시피
   rephrase_compare_share: 1.0  # [D2-0511 로 쉼 — 다르게쓰기 산출을 쓰지 않는 동안 이 갈래(experiments.arms.rephrase_full_replace)는 돌리지 않음] B1 기본(core 0.5)과 견줄 몫 — 전부 대체 ≈ 50 : 31 : 19 ㉠(옛 57 : 36 : 6; experiments.arms.rephrase_full_replace, 대리 모델 — D2-0210 ④)
   rephrase_epoch_assignment: random_per_doc   # 어느 바퀴를 재서술로 낼지. random_per_doc = 문서마다 무작위(고정 시드 — 결정성은 mix 계약)라 바퀴마다 원문 : 재서술 : QA 가 같은 비율(사람 결정 D2-0212 ① — WRAP·Nemotron-CC 는 처음부터 섞음) |
                                #   first_pass_original = 옛 방식(첫 바퀴는 원문만). 몫이 정수 바퀴로 떨어지지 않으면(예: 판례 2바퀴 × 0.5) 문서마다 무작위로 반올림 — 조율자 기본값, mix 계약에서 확정. ★ 지금 읽는 도구 없음

@@ -545,7 +545,10 @@ def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
     ph = [r for r in by["domain"] if r.police and not r.generated]
     pg = [r for r in by["domain"] if r.police and r.generated]
     take(levels(ph, pg), "dom_police", t["police_min"])
-    take(levels(by["domain"]), "domain", t["domain"])
+    # 도메인 나머지도 사람 저작 먼저, 생성분은 모자라는 만큼만(D2-0525 ① — D2-0501 ① 「사람 저작 뼈대」를 경찰 몫 밖에도)
+    dh = [r for r in by["domain"] if not r.generated]
+    dg = [r for r in by["domain"] if r.generated]
+    take(levels(dh, dg), "domain", t["domain"])
     picked = {key(r) for r, _k in picks}
     dropped = Counter(v for k, v in capped.items() if k not in picked)
     shares = shares_of(

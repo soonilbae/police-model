@@ -191,6 +191,9 @@ NEW_KEYS_SINCE_BASE = (
         "sft.mix.safety_refuse_share",  # D2-0522 Q2-176 ④: 거절:무해 1:1(D2-0068 ④)을 키로
         "sft.mix.admin_doc_reading_max",  # D2-0523 Q2-077 ②: 도메인 독해 안 행정문서 ≤0.15
         "synth.qa_share_unit",  # D2-0523 Q2-158 (가): 꼴 몫 상한의 셈 단위 items
+        "mix.seed",  # D2-0525 후속(mix 판 7 §19.1 A21b): 혼합 순서의 결정적 seed(설계 범위 값) — 어느 run 도 안 읽음(배선 회차 전)
+        "sft.mix.domain_sources",  # D2-0522 Q2-176 ⑥·D2-0525 ③: 도메인 닫힌 목록 — 값 null(trainset 실산출 뒤 정함) — 어느 run 도 안 읽음
+        "sft.mix.general_source_caps",  # D2-0525 ④(Q2-179): Magpie-Ko ≤ 일반 몫 0.5 — 잎 전부 한 키, 어느 run 도 안 읽음
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
@@ -220,6 +223,11 @@ REMOVED_KEYS_SINCE_BASE = {
     "clean.mask_tag_density_max",
     "base_model.models.other-family-le9b",  # D2-0383 ②: cross-family-1 로 이름 바꿈(어느 run 도 안 읽음)
     "cpt.long_doc_ratio",  # D2-0522 Q2-175 ④: 뜻이 정해진 적 없는 「긴 문서 비율」을 지움(어느 run 도 안 읽음 — 긴 문서 몫은 혼합 보고로만)
+    # mix 판 7 §19.1 표 F(D2-0525 후속) — 대체·흡수된 옛 키 넷, 어느 도구·run 도 안 읽음(㉠ 2026-11-18 grep)
+    "cpt.instruction_mix_ratio",  # D2-0212 의 instruction_mix_per_1k_source_tokens 로 대체
+    "synth.rephrase_replace_repeat_share.with_generated",  # D2-0210 ④ 로 B1 에 흡수
+    "synth.rephrase_k_default",  # 옛 「사실당 재서술 수」 — D2-0210 ④ 뒤 양은 rephrase_replace_repeat_share
+    "synth.rephrase_k_candidates",  # 위와 같음
 }  # 기준 이후 설정에서 **지워도 되는** 판 1 키 넷(prep.md §17.12 끝줄 — 판 2 는 읽지 않음, 지우는 일은 이 시험 기준선과 같은 커밋). 지금 clean.yaml 에 남아 있어도·지워져도 통과하고, 여기 없는 키가 사라지면 실패. 이 넷을 어느 run 도 읽지 않는지도 같이 봄
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
@@ -348,6 +356,18 @@ def cf1_world(tmp_path_factory, shared_tools):
             src, dst = src[part], dst.setdefault(part, {})
         leaf = ".".join(parts)
         dst[leaf] = src[leaf]
+    # 지운 키는 옛 사본에서도 뺀다 — outdated.toml 에 규칙이 있는 키(mix 판 7 표 F 넷 등)가 옛 사본에 남으면 spine 이 계획 전에
+    # outdated_key 로 멈춤. 지운 키는 어느 run 도 안 읽으므로(아래 시험이 확인) 「나누기만의 효과」 비교에 영향이 없다.
+    now = dict(leaves(cur))
+    for key in sorted(REMOVED_KEYS_SINCE_BASE):
+        if any(p == key or p.startswith(key + ".") for p in now):
+            continue  # 지금 설정에 아직 남은 지울 키(판 1 clean 넷 등)는 옛 사본에도 그대로
+        *up, leaf = key.split(".")
+        node = head
+        for k in up:
+            node = node.get(k) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node.pop(leaf, None)
     (old / "recipes/police/config.yaml").write_text(
         yaml.safe_dump(head, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )

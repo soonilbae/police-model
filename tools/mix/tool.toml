@@ -194,7 +194,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "mix.share_tolerance" = { read = "sft:share_tolerance" }                     # Q2-177 — 상한 0 · 몫 절대 · 예산 상대(blend 는 M2 가 더함)
 "mix.sft_total_records" = { read = "sft:sft_total_records" }                 # C15 — null 이면 최대값을 알리고 멈춤(Q2-176 ①)
 "mix.sft_max_repeats" = { read = "sft:sft_max_repeats" }                     # C14
-"mix.seed" = { read = "sft:seed" }                                           # A21b — 설정에 아직 없음(주석 제안). 없으면 sft 는 param_value_missing
+"mix.seed" = { read = "sft:seed" }                                           # A21b — 실키(2026-11-18, D2-0525 후속). blend 는 M2 가 더함
 # ── replay(되새김 — blend, M2) ──
 "replay.ccl_train_allowed" = { elsewhere = "prep" }                          # 표 G — 정제가 읽음(clean.yaml)
 "replay.augmentation_types_allowed" = { elsewhere = "ingest" }               # 표 G — 반입이 읽음
@@ -219,8 +219,8 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "sft.mix.news_mrc_share" = { read = "sft:news_mrc_share" }                   # C10
 "sft.mix.cpt_qa_overlap" = { read = "sft:cpt_qa_overlap" }                   # C12
 "sft.mix.safety_refuse_share" = { read = "sft:safety_refuse_share" }         # C4
-"sft.mix.domain_sources" = { read = "sft:domain_sources" }                   # C2 도메인 닫힌 목록 — 설정에 아직 없음(주석 제안). 없으면 sft 는 param_value_missing
-"sft.mix.general_source_caps" = { read = "sft:general_source_caps" }         # C9b — 설정에 아직 없음(Q2-179 열림 — 정해지면 실키)
+"sft.mix.domain_sources" = { read = "sft:domain_sources" }                   # C2 도메인 닫힌 목록 — 실키 값 null(D2-0525 ③ — trainset 실산출 뒤 정함). null 이면 sft 는 param_value_missing
+"sft.mix.general_source_caps" = { read = "sft:general_source_caps" }         # C9b — 실키 Magpie-Ko 0.5(D2-0525 ④, Q2-179 닫힘)
 # ── cpt(본 학습 CPT — blend, M2) ──
 "cpt.budget_tokens" = { read = "blend:budget_tokens" }                       # A1
 "cpt.replay_ratio" = { read = "blend:replay_ratio" }                         # B1
