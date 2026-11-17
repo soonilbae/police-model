@@ -342,6 +342,52 @@ def test_roundtrip_match_rules():
     assert not K.roundtrip_match("list_question", "가나다", exp), "목록 일부만은 불일치"
 
 
+def test_bm25_pruned_rank_equals_full_scoring():
+    """가지치기 순위(큰 원천 속도 고침) = 모든 문장 점수를 매긴 옛 순위 — 같은 문장 여럿(동점은 색인 번호 순)·겹침 없는 질의·짧은 질의까지."""
+    import random
+
+    rng = random.Random(5)
+    base = [T.LAW_TEXT, T.PREC_TEXT, T.PREC_TEXT.replace("2024", "2021")]
+    words = [w for t in base for w in t.split()]
+    chunks = [(f"c{i}", t) for i, t in enumerate(base)]
+    for i in range(40):
+        chunks.append(
+            (f"r{i:02d}", ". ".join(" ".join(rng.choices(words, k=12)) for _ in range(5)) + ".")
+        )
+    chunks.append(("dup", T.LAW_TEXT))  # 같은 문장 — 동점
+    bm = K.build_bm25(chunks)
+
+    def full_rank(q: str, key: tuple) -> int | None:
+        idx = bm._pos.get(key)
+        if idx is None:
+            return None
+        sc = bm.scores(q)
+        mine = sc.get(idx, 0.0)
+        if mine <= 0:
+            return len(sc) + 1
+        return 1 + sum(1 for i, v in sc.items() if v > mine or (v == mine and i < idx))
+
+    keys = list(bm.keys)
+    seen = 0
+    for _ in range(300):
+        key = rng.choice(keys)
+        cid, s, e = key
+        sent = dict(chunks)[cid][s:e]
+        ws = sent.split()
+        q = rng.choice(
+            [
+                sent,
+                " ".join(ws[: max(1, len(ws) // 2)]) + " 무엇인가?",
+                " ".join(rng.choices(words, k=6)),
+                "전혀 관계없는 질문",
+                sent[:3],
+            ]
+        )
+        assert bm.rank_of(q, key) == full_rank(q, key), (q, key)
+        seen += full_rank(q, key) > 1
+    assert seen > 30, "순위 1 만 보면 가지치기를 시험하지 못함"
+
+
 def test_bm25_rank_and_null_threshold_is_not_zero():
     t = T.LAW_TEXT
     bm = K.build_bm25([("c1", t)])
@@ -368,6 +414,37 @@ def test_bm25_rank_and_null_threshold_is_not_zero():
     assert ch2["qg.bm25_retrieve"] == "fail" and any(
         f["check"] == "qg.bm25_retrieve" for f in failed2
     )
+
+
+def test_self_check_tool_skips_retrieval_rank_but_same_report():
+    """자기 점검 도구는 역검색을 돌려주지 않으므로 순위를 재지 않음(큰 원천 속도) — 돌려주는 보고는 순위를 잰 경우와 같음."""
+    from types import SimpleNamespace
+
+    from pmodel_qagen import qgreq as QR
+
+    p = qp(forms={"law": ["value_question"]}, bm25_k=1)
+    pl, cs = plans_for(p, law_row())
+    su = next(iter(pl.values())).slots[0]
+    real = K.build_bm25([(c.id, c.text) for c in cs])
+
+    class Boom:
+        def rank_of(self, *_a: object) -> int:
+            raise AssertionError("자기 점검 도구가 역검색 순위를 쟀음")
+
+    q = "경찰관 직무집행법에서 완전히 다른 내용을 묻는 질문입니까?"
+    rep = QR.check_question_tool(SimpleNamespace(ctx=U.check_ctx(p, Boom(), set(), {})), su).fn(
+        {"question": q}
+    )  # type: ignore[arg-type]
+    rep_real = QR.check_question_tool(SimpleNamespace(ctx=U.check_ctx(p, real, set(), {})), su).fn(
+        {"question": q}
+    )
+    assert rep == rep_real
+    # C1 경로(retrieval 기본 참)는 그대로 순위를 잼 — 문턱 1 밖이면 탈락
+    _ch, failed, info = U.text_checks(U.check_ctx(p, real, set(), {}), su, q)
+    assert info["bm25"]["rank"] and any(f["check"] == "qg.bm25_retrieve" for f in failed)
+    _ch2, failed2, _ = U.text_checks(U.check_ctx(p, real, set(), {}), su, q, retrieval=False)
+    keep = U.SELF_CHECK_IDS
+    assert [f for f in failed if f["check"] in keep] == [f for f in failed2 if f["check"] in keep]
 
 
 def _slot_of(p, row, form=None):

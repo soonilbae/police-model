@@ -310,7 +310,10 @@ class Inputs:
             U.attach_topics(self.all_chunks)  # 판 3.3 — 생성 때와 같은 주제 이름 재료
         self.chunk_by_id = {c.id: c for c in self.all_chunks}
         self.law_names = U.law_name_table(self.rows)
-        self.bm25 = K.build_bm25((c.id, c.text) for c in self.all_chunks)
+        # 역검색 순위는 문턱(bm25_k)이 있을 때만 재검사 판정에 쓰임 — null 이면 색인을 짓지 않음(큰 원천에서 수 분·수 GB, 판정 그대로)
+        self.bm25 = (
+            K.build_bm25((c.id, c.text) for c in self.all_chunks) if p.bm25_k is not None else None
+        )
         self.pool = K.build_doc_pool(
             [(c.doc_id, c.text, c.stratum or "") for c in self.all_chunks if c.stratum],
             boundary_terms=tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),

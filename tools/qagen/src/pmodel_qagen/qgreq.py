@@ -83,7 +83,8 @@ def neighbor_tool(env: Any, su: SlotUnit) -> G.ToolSpec:
 def check_question_tool(env: Any, su: SlotUnit) -> G.ToolSpec:
     def fn(a: Mapping[str, Any]) -> Any:
         text = unicodedata.normalize("NFC", FC.fix_fullwidth(str(a.get("question") or "")))
-        checks, failed, _info = text_checks(env.ctx, su, text)
+        # 돌려주는 검사(SELF_CHECK_IDS)에 역검색이 없어 순위는 재지 않음 — 큰 원천에서 자리마다 수백 ms 를 버리던 것
+        checks, failed, _info = text_checks(env.ctx, su, text, retrieval=False)
         bad = [f for f in failed if f["check"] in SELF_CHECK_IDS]
         return FB.tool_report(
             bad,

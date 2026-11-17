@@ -106,10 +106,16 @@ def mask_names(su: SlotUnit, text: str) -> str:
 
 
 def text_checks(
-    ctx: CheckCtx, su: SlotUnit, text: str, final: str | None = None
+    ctx: CheckCtx,
+    su: SlotUnit,
+    text: str,
+    final: str | None = None,
+    *,
+    retrieval: bool = True,
 ) -> tuple[dict[str, str], list[dict[str, Any]], dict[str, Any]]:
     """모델 글(질문 또는 참 진술) 하나에 qagen C1 결정적 검사 전부(qagen.md §5) — 반환 (검사 id → pass|fail|skip, 실패 [{check, detail}], 측정 {bm25, overlap}).
-    생성 중 C1·자기 점검 도구·postcheck `qg.recheck` 가 같은 함수를 부른다."""
+    생성 중 C1·자기 점검 도구·postcheck `qg.recheck` 가 같은 함수를 부른다.
+    `retrieval=False` 는 역검색 순위를 재지 않음(순위 None·검사 skip) — 자기 점검 도구는 BM25 를 돌려주지 않아(SELF_CHECK_IDS) 큰 원천에서 버리는 계산이었음."""
     ch = dict.fromkeys((*BASE_C1[:1], *QG_IDS), "skip")
     failed: list[dict[str, Any]] = []
     rec: list[
@@ -257,7 +263,7 @@ def text_checks(
     # 역검색 답 가능성 — 문턱이 null 이면 순위만 기록(0 이 아님)
     rank = (
         ctx.bm25.rank_of(final, (chunk.id, s.sent_start, bm25_sentence_end(su)))
-        if ctx.bm25 is not None
+        if ctx.bm25 is not None and retrieval
         else None
     )
     info["bm25"] = {"rank": rank, "k": ctx.bm25_k}

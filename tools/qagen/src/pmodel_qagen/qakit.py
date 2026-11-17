@@ -15,6 +15,8 @@ import hashlib
 import math
 import re
 import unicodedata
+from array import array
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -3203,32 +3205,84 @@ def _tokens(s: str) -> list[str]:
 
 
 class Bm25:
-    """문장 단위 Okapi BM25(k1 = 1.5, b = 0.75, 글자 2-그램 — 한국어 형태소 없이). 순위 = 점수 내림차순·색인 번호 오름차순의 1 부터."""
+    """문장 단위 Okapi BM25(k1 = 1.5, b = 0.75, 글자 2-그램 — 한국어 형태소 없이). 순위 = 점수 내림차순·색인 번호 오름차순의 1 부터.
+
+    큰 원천(논문 약 490 만 문장)에서 질의마다 모든 문장 점수를 매기던 것(질의당 약 10 초·한 코어)을 순위가 같게 줄임 —
+    색인은 낱말별 (문장 번호, 낱말 수) 배열(문장별 Counter 를 두지 않음), 순위는 MaxScore 가지치기: 정답 문장 점수보다
+    확실히 낮은 문장(위 한계 합이 모자람)은 셈에서 빼고, 남은 후보만 **원래와 같은 식·같은 더하기 순서**로 점수를 다시 매겨
+    비교하므로 순위(같은 점수의 색인 번호 순까지)가 옛 전수 계산과 같다."""
+
+    #: 가지치기 여유 — 위 한계 합이 정답 점수보다 이만큼(상대) 작을 때만 뺌(부동소수 반올림 몇 ulp 보다 훨씬 큼)
+    _MARGIN = 1e-9
 
     def __init__(self, docs: Sequence[tuple[Any, str]], k1: float = 1.5, b: float = 0.75) -> None:
         self.keys = [k for k, _ in docs]
         self._pos = {k: i for i, k in enumerate(self.keys)}
         self.k1, self.b = k1, b
-        self.tf: list[Counter[str]] = [Counter(_tokens(t)) for _, t in docs]
-        self.len = [sum(c.values()) for c in self.tf]
-        self.avg = (sum(self.len) / len(self.len)) if self.len else 0.0
-        self.inv: dict[str, list[int]] = defaultdict(list)
-        for i, c in enumerate(self.tf):
-            for t in c:
-                self.inv[t].append(i)
+        self.len = array("i")
+        # 낱말 → [문장 번호 배열(오름차순), 낱말 수 배열, 최대 낱말 수, 가장 짧은 문장 길이]
+        self.inv: dict[str, list[Any]] = {}
+        inv = self.inv
+        for i, (_, t) in enumerate(docs):
+            toks = _tokens(t)
+            n_tok = len(toks)
+            self.len.append(n_tok)
+            for tok, f in Counter(toks).items():
+                ent = inv.get(tok)
+                if ent is None:
+                    inv[tok] = [array("i", (i,)), array("i", (f,)), f, n_tok]
+                else:
+                    ent[0].append(i)
+                    ent[1].append(f)
+                    if f > ent[2]:
+                        ent[2] = f
+                    if n_tok < ent[3]:
+                        ent[3] = n_tok
+        total = sum(self.len)
+        self.avg = (total / len(self.len)) if self.len else 0.0
         self.n = len(docs)
+        self._k: Any = None
+
+    def _norm(self) -> Any:
+        """문장별 길이 항 `k1 · (1 − b + b · 길이 / 평균)` — 옛 식의 그 부분을 그대로 미리 셈(분모 = 낱말 수 + 이 값, 반올림 같음)."""
+        if self._k is None:
+            a = self.avg or 1.0
+            self._k = array("d", (self.k1 * (1 - self.b + self.b * n / a) for n in self.len))
+        return self._k
+
+    def _contrib(self, idf: float, f: int, i: int) -> float:
+        """낱말 하나가 문장 i 점수에 보태는 몫 — 옛 `scores` 의 `idf * f * (k1 + 1) / (f + k1 * (…))` 와 같은 연산 순서(반올림이 같아야 동점 판정이 같음)."""
+        return idf * f * (self.k1 + 1) / (f + self._norm()[i])
+
+    def _terms(self, query: str) -> list[tuple[float, Any, Any, float]]:
+        """질의 낱말(옛 코드와 같은 `set` 순회 순서) → (idf, 문장 번호 배열, 낱말 수 배열, 몫의 위 한계)."""
+        out = []
+        for t in set(_tokens(query)):
+            ent = self.inv.get(t)
+            if not ent:
+                continue
+            ids, fs, fmax, minlen = ent
+            idf = math.log(1 + (self.n - len(ids) + 0.5) / (len(ids) + 0.5))
+            # 몫은 낱말 수에 늘고 문장 길이에 주는 함수라 (최대 낱말 수, 가장 짧은 길이)로 잰 값이 위 한계
+            den = fmax + self.k1 * (1 - self.b + self.b * minlen / (self.avg or 1.0))
+            out.append((idf, ids, fs, idf * fmax * (self.k1 + 1) / den))
+        return out
+
+    def _score(self, terms: Sequence[tuple[float, Any, Any, float]], i: int) -> float:
+        """문장 i 의 점수 — 옛 `scores` 가 그 문장에 더하던 순서(질의 낱말 순회 순) 그대로."""
+        sc = 0.0
+        for idf, ids, fs, _ub in terms:
+            j = bisect_left(ids, i)
+            if j < len(ids) and ids[j] == i:
+                sc += self._contrib(idf, fs[j], i)
+        return sc
 
     def scores(self, query: str) -> dict[int, float]:
+        """모든 문장 점수(전수 — 시험·대조용). 질의 순위는 `rank_of` 가 가지치기로 같은 값을 냄."""
         out: dict[int, float] = defaultdict(float)
-        for t in set(_tokens(query)):
-            plist = self.inv.get(t)
-            if not plist:
-                continue
-            idf = math.log(1 + (self.n - len(plist) + 0.5) / (len(plist) + 0.5))
-            for i in plist:
-                f = self.tf[i][t]
-                den = f + self.k1 * (1 - self.b + self.b * self.len[i] / (self.avg or 1.0))
-                out[i] += idf * f * (self.k1 + 1) / den
+        for idf, ids, fs, _ub in self._terms(query):
+            for i, f in zip(ids, fs, strict=True):
+                out[i] += self._contrib(idf, f, i)
         return out
 
     def rank_of(self, query: str, key: Any) -> int | None:
@@ -3236,11 +3290,54 @@ class Bm25:
         idx = self._pos.get(key)
         if idx is None:
             return None
-        sc = self.scores(query)
-        mine = sc.get(idx, 0.0)
+        terms = self._terms(query)
+        mine = self._score(terms, idx)
         if mine <= 0:
-            return len(sc) + 1
-        ahead = sum(1 for i, v in sc.items() if v > mine or (v == mine and i < idx))
+            seen: set[int] = set()
+            for _idf, ids, _fs, _ub in terms:
+                seen.update(ids)
+            return len(seen) + 1
+        lim = mine * (1 - self._MARGIN)
+        # 위 한계가 작은 낱말부터 모아, 그 낱말들만 가진 문장은 정답 점수에 못 미치는 만큼(비필수)을 떼어 냄
+        order = sorted(range(len(terms)), key=lambda k: terms[k][3])
+        rest, cut = 0.0, 0
+        for k in order:
+            if rest + terms[k][3] >= lim:
+                break
+            rest += terms[k][3]
+            cut += 1
+        need = sorted(
+            order[cut:]
+        )  # 필수 낱말(질의 순회 순) — 정답보다 앞설 수 있는 문장은 이 중 하나를 반드시 가짐
+        kn, k1p = self._norm(), self.k1 + 1
+        part: dict[int, float] = defaultdict(float)
+        for k in need:
+            idf, ids, fs, _ub = terms[k]
+            for i, f in zip(ids, fs, strict=True):
+                part[i] += idf * f * k1p / (f + kn[i])
+        # 뗀 낱말은 위 한계가 큰 것부터 실제로 가졌는지 보며 한계를 좁힘 — 정답 점수 아래로 내려가면 그 문장은 앞설 수 없음
+        drop = [terms[k] for k in reversed(order[:cut])]
+        ahead = 0
+        for i, ps in part.items():
+            if i == idx:
+                continue
+            ub = ps + rest
+            if ub < lim:
+                continue
+            for idf, ids, fs, u in drop:
+                j = bisect_left(ids, i)
+                if j < len(ids) and ids[j] == i:
+                    f = fs[j]
+                    ub += idf * f * k1p / (f + kn[i]) - u
+                else:
+                    ub -= u
+                if ub < lim:
+                    break
+            else:
+                # 끝까지 남은 후보만 — 뗀 낱말이 없으면 ps 가 곧 옛 점수(같은 순서로 더함), 있으면 옛 순서 그대로 다시 셈
+                v = ps if cut == 0 else self._score(terms, i)
+                if v > mine or (v == mine and i < idx):
+                    ahead += 1
         return ahead + 1
 
 
