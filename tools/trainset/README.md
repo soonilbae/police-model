@@ -10,20 +10,22 @@ python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
 PYTHONPATH=packages/pmodel-gen/src python -m pmodel_gen.devtools vendor sync --tool trainset --package verify --verify   # 검증기 사본 갱신
 ```
 
-## 구현 상태(구현 회차 3, 2026-11-16)
+## 구현 상태(구현 회차 4, 2026-11-17)
 
 - 돌아가는 명령: **`verifiers`** — 사본의 등록표에서 `verifiers.json`(판·사본 tree_digest·검증기 여덟의 이름-판·지문·DEPS·답 꼴·보상 갈래 별칭표·사전 검증 셋 결과)을 짓는다. 입력 없음, 결정적(두 번 돌려 content_id 같음).
 - **`build`**(회차 2) — 원천 하나의 정제 문서에서 문서 과제 다섯을 짓는다: 판례 `holding_to_summary`(T6)·`holding_polarity`(T7)·`reference_articles`(T8), 법령 `article_number`(T9)·`article_cloze`(T10). 경계 B1~B7 을 장부 이름(`held_out`·`distractor_of_held_out`·`held_out_v01`·`blocklist`·`eval_similar`·`marked`·`blocklist_gen`)으로 셈.
 - **`build`**(회차 3) — 같은 원천의 반입 QA 기록(`qa`)에서 QA 과제를 짓는다: 115 쟁점 `aihub_115_issue`·`aihub_115_criminal_issue`(T1 — 판단·근거 발췌·참조조문, 발췌 구간 `evidence_span`) · 형사·행정 법령 문답 `criminal_statute_qa`·`admin_statute_qa`(T2 서술형 + T2′ 4지, 강화학습은 지문 없는 조문 맞히기) · MRC `mrc_span`·`mrc_boolean`·`mrc_choice`·`mrc_unanswerable`(T3 — 답 없음 실행 몫 3u < a) · 선호 쌍 `mrc_unanswerable_pair`(T3′ — 「답 없음」 쌍과 같은 수의 반대 쌍) · 판결·결정·해석례 문답·요약(T11) · 민사 판결 문답 `civil_judgment_qa`(T13). 경찰 몫 이름 `criminal_statute_qa`·`aihub_115_criminal_issue`·`admin_statute_qa_police`(행정 소관 부처를 쉼표로 나눈 값이 `police_ministries` 안).
 - 산출 셋 = 지시학습(`sft`)·강화학습(`rl` — 우연 정답률 < 0.25)·선호 쌍(`pref`). 장부 채널 = `sft`·`sft_mcq`(T2′)·`rl`·`pref`·`pref_answer`(반대 쌍 재료). 근접 적중(B4)을 걸린 봉인 항목의 주인으로 나눈 measure `trainset.boundary.near_owner`(사람 결정 D2-0501 ③).
-- 그 밖의 과제(019 라벨·죄명, 해석례 극성, 규칙 계산)와 `sheet` 는 시작 전 검사 `params.implemented` 가 `param_value_not_implemented` 로 거부(구현 회차 4~5).
-- 모듈: `params.py`(세 명령 합집합 + 명령별 모델, 과제 → 원천 표) · `checks.py`(시작 전·사후 검사, 입력 읽기) · `build.py`(후보 → 경계·판정 → 채널별 레코드·장부·measures) · `doctasks.py`(문서 과제 후보 — T7·T9 판정은 derive 와 같은 규칙) · `qatasks.py`(QA 과제 후보 · 법령 색인) · `boundary.py`(보존 목록·차단목록·근접 판정 재료·근접 주인 되짚기) · `nearhash.py`(pbench 근접 규칙 사본 — 보기 포함 꼴) · `bundle.py`(묶음 짓기·사본 대조) · `trainchecks.py`(판 1.1 의 새 검사 이름) · `cli.py` · `toolspec.py`·`errors.py`·`meaning.py`(생성물·사본) · `_frame.py`·`prepview.py`(derive·chunk·mix 와 바이트 같은 사본) · `typechecks.py`·`articles.py`(derive·pbench 와 바이트 같은 사본) · `_vendor/`(spine manifest·keyindex 사본, 검증기 사본 vf-3).
+- **`build`**(회차 4) — 019 판결 기록에서 주문 라벨 `disposition_labels`(T4 — 원천 칸 `disposalcontent` 의 문장마다 닫힌 라벨 표 `disp-1`, 원천 코드 `disposalform` 은 읽지 않음, 프롬프트는 문서 머리·주문 구간을 지운 판결문)·죄명 `charge_names`(T5 — 형사만, 프롬프트는 기초사실 칸 `facts.bsisFacts`)·참조조문 `reference_articles`(T8 019 — 원천 칸 `relateLaword`, 프롬프트는 기초사실 칸). 형사·행정 해석례 극성 `interp_polarity`(T12 — `## 회답` 첫 문장 끝말의 극성 시작어 목록 `pol-1`, 사람 검수 통과 전 전부 보류 `review_pending`·기준 미달 `review_failed`).
+- **`sheet`**(회차 4) — `interp_polarity` 틀: build 와 같은 함수로 T12 후보(경계 B1~B5 를 지난 것)를 지어 sha256 순 앞 `sample_n` 행 → `audit_sheet`(rows = 질의요지·회답 첫 문장, key = 규칙 판정, 빈 양식 `form/judgments.tsv`). 채운 양식은 build 의 시작 전 검사 `inputs.review_passed` 가 대조(`review.py`). `rule_table` 틀·규칙 계산(T14)은 `param_value_not_implemented`(구현 회차 5).
+- 모듈: `params.py`(세 명령 합집합 + 명령별 모델, 과제 → 원천 표) · `checks.py`(시작 전·사후 검사, 입력 읽기) · `build.py`(후보 → 경계·판정 → 채널별 레코드·장부·measures) · `doctasks.py`(문서 과제 후보 — T7·T9 판정은 derive 와 같은 규칙) · `qatasks.py`(QA 과제 후보 · 법령 색인) · `disposal.py`(019 주문 라벨 표 `disp-1`·주문 구간) · `interp.py`(해석례 극성 판정 `pol-1`) · `review.py`(검수 관문·시트 꼴 검사) · `sheetcmd.py`(sheet 명령) · `boundary.py`(보존 목록·차단목록·근접 판정 재료·근접 주인 되짚기) · `nearhash.py`(pbench 근접 규칙 사본 — 보기 포함 꼴) · `bundle.py`(묶음 짓기·사본 대조) · `trainchecks.py`(판 1.1 의 새 검사 이름) · `cli.py` · `toolspec.py`·`errors.py`·`meaning.py`(생성물·사본) · `_frame.py`·`prepview.py`(derive·chunk·mix 와 바이트 같은 사본) · `typechecks.py`·`articles.py`(derive·pbench 와 바이트 같은 사본) · `_vendor/`(spine manifest·keyindex 사본, 검증기 사본 vf-3).
 
 ### 계약 초안과 다르게 둔 곳(설계 범위 안의 결정 — 계약 문안 갱신은 contract-designer 몫)
 
 1. sheet 의 여럿 입력 역할 이름 `sheet_qa`·`sheet_clean`(초안 `qa`·`clean`) — spine 로더·계약 시험이 `[[consumes]]` 역할 중복을 거부하고(`spec.py` 「명령마다 다른 입력은 한 항목의 commands·action 표로」), build 의 `qa`·`clean` 은 하나짜리라 `many` 를 함께 둘 수 없다. build 쪽 이름은 계약 그대로.
 2. measure `trainset.probes`·`trainset.sheet_rows`(초안 `verifier.probes`·`sheet.rows`) — 계약 시험이 measure 이름 앞머리 = 도구 이름을 요구.
 3. sheet 입력(`statute`·`sheet_qa`·`sheet_clean`)의 권리 행위 = train(계약 「rephrase·qagen sheet 와 같은 값」의 선례가 아직 없어 보수 쪽).
+4. (회차 4) sheet 도 경계 재료(`marks`·`registry`·`registry_final`·`blocklist`·`near_index`·`blocklist_gen`)를 받음 — 계약 §7 「시트의 표집 전에도 B1~B5 를 같은 규칙으로」를 지키려면 필요한데 §3.3 표에는 없음.
 
 ## v1 에서 가져온 것 / 버린 것(D2-0054 — 읽은 것: `dsm/pipeline/stages/s12_reinforce/run.py` 보상 함수, `dsm/tools/harness/caseqa_score.py` 채점)
 

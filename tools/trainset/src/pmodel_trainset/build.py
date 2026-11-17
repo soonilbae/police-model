@@ -5,6 +5,7 @@
 순수 함수 `build(...)` — 같은 입력(학습 뷰 문서·원 정제 제외 표·경계 재료·QA 재료·파라미터)이면 같은 결과. 사후 검사 `trainset.rederive` 가 그대로 다시 부른다.
 구현 회차 2: 문서 과제 T6·T7·T8(판례)·T9·T10 · 경계 B1~B7 · 강화학습 문턱(우연 정답률 < 0.25).
 구현 회차 3: QA 과제 T1·T2(T2′)·T3·T11·T13 · 선호 쌍 T3′ · 답 없음 실행 몫(3u < a) · 근접 적중의 봉인 항목 주인 나눔(measure).
+구현 회차 4: 019 T4·T5·T8 · 해석례 극성 T12 · 사람 검수 관문(검수 통과 전 그 과제 전체 보류 — review_pending·review_failed).
 
 장부 단위 = (과제, 채널) 마다 후보 하나. 채널 = sft(지시학습) · sft_mcq(T2′ 4지) · rl(강화학습) · pref(「답 없음」 쌍) · pref_answer(반대 쌍 재료 — 답 있는 스팬).
 in = out + Σdropped 이 채널마다·전체 닫힌다.
@@ -33,7 +34,11 @@ CHANCE_OPEN = 0.0
 #: 강화학습 채널에서만 빠지는 이름
 RL_ONLY = D.RL_DROPS + QT.QA_RL_DROPS
 #: 장부 dropped 의 이름(고정 순서 — 값 0 도 「재어 보니 0」으로 적음)
-DROP_NAMES = B.BOUNDARY_DROPS + D.JUDGE_DROPS + QT.QA_DROPS + RL_ONLY + QT.PAIR_DROPS
+DROP_NAMES = (
+    B.BOUNDARY_DROPS + D.JUDGE_DROPS + QT.QA_DROPS + RL_ONLY + QT.PAIR_DROPS + QT.REVIEW_DROPS
+)
+#: 사람 검수 관문 상태 → 빠지는 이름(passed 는 빠지지 않음)
+REVIEW_DROP_OF = {"pending": "review_pending", "failed": "review_failed"}
 #: 답 없음 실행 몫(계약 §6.3)이 함께 보는 MRC 강화학습 과제
 MRC_RL = ("mrc_span", "mrc_choice", "mrc_unanswerable")
 PAIR = QT.PAIR_TASK
@@ -242,11 +247,11 @@ def pref_record(c: D.Cand, pair: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def set_chance(expected: list[list[str]]) -> float:
-    """집합 과제의 우연 정답률 — 「가장 흔한 집합을 늘 답함」 전략의 기대 F1(계약 §6.3). 같은 수면 열쇠 글 순으로 앞."""
+def set_chance(expected: list[list[str]], item: str = "article") -> float:
+    """집합 과제의 우연 정답률 — 「가장 흔한 집합을 늘 답함」 전략의 기대 F1(계약 §6.3). 같은 수면 열쇠 글 순으로 앞. item = 검증기 인수(article·label·charge)."""
     if not expected:
         return 0.0
-    keysets = [frozenset(VN.item_keys(e, "article")) for e in expected]
+    keysets = [frozenset(VN.item_keys(e, item)) for e in expected]
     cnt = Counter(keysets)
     top = min(cnt, key=lambda s: (-cnt[s], sorted(s)))
     return round(sum(VN.f1(set(top), set(s)) for s in keysets) / len(keysets), 6)
@@ -348,13 +353,22 @@ def build(
     limit: int | None,
     input_is_sample: bool,
     qa: QaIn | None = None,
+    review: Mapping[str, str] | None = None,
 ) -> Built:
     """docs = 학습 뷰 문서(prepview train=True — 표시로 빠진 문서는 labels.exclude_reason 이 참). orig_excluded = 원 정제 산출의 제외 사유 표.
-    qa = QA 재료(QA 과제가 있는 원천만)."""
+    qa = QA 재료(QA 과제가 있는 원천만). review = 사람 검수 관문이 걸린 과제 → 상태(passed·pending·failed — 계약 §5.9). 관문 과제가 표에 없으면 pending."""
     o = Built()
     want = set(tasks)
     doc_tasks = want & set(D.TASKS)
     qa_tasks = want - set(D.TASKS)
+    if (
+        qa is not None
+        and "reference_articles" in want
+        and any(r.get("source") == QT.P019 for r in qa.records[:1])
+    ):
+        qa_tasks.add(
+            "reference_articles"
+        )  # 019 참조조문(T8)은 QA 기록의 원천 칸 relateLaword 에서 — 문서 과제(판례)가 아님
     docs = sorted(docs, key=lambda d: d["id"])
     excl = dict(orig_excluded)
     view_out = {
@@ -374,6 +388,7 @@ def build(
             sorted(qa.records, key=lambda r: str(r["id"])), limit, input_is_sample
         )
         o.ran |= {t for t in QT.QA_TASKS if QT.requested(t) in qa_tasks}
+        o.ran |= qa_tasks & {"reference_articles"}
         cands.append(_qa_candidates(qa, recs, docs, qa_tasks, seed, bd, o))
         doc_list = docs
     else:
@@ -395,7 +410,12 @@ def build(
         if excl.get(c.doc_id) is not None:
             why = "excluded_upstream"
         else:
-            why = bd.by_unit(c.doc_id, c.unit_key, wrong, c.qa_id, c.also_docs) or c.reason
+            why = bd.by_unit(c.doc_id, c.unit_key, wrong, c.qa_id, c.also_docs)
+            for rid in (
+                c.also_records
+            ):  # T12 — 같은 문서를 가리키는 다른 기록이 보존이면 그 문서의 과제도(보수 쪽)
+                why = why or bd.by_unit(c.doc_id, c.unit_key, wrong, rid, c.also_docs)
+            why = why or c.reason
         if why is None:
             why, how, kept = bd.by_text(
                 c.question, c.answer, c.title, c.options, task=c.task, owner_doc=c.doc_id
@@ -409,6 +429,9 @@ def build(
         if why is None and (c.marked or (c.doc_id in view_out and not c.passage_dup)):
             why = "marked"
             o.marked_why[c.task][c.marked or "doc_view_out"] += 1
+        if why is None and c.task in QT.REVIEW_TASKS:
+            # 사람 검수 관문(계약 §5.9) — 다른 판정을 다 지난 후보에 마지막으로. 통과 전에는 그 과제 전체 보류(산출 0)
+            why = REVIEW_DROP_OF.get((review or {}).get(c.task, "pending"))
         if why is None and c.passage_dup:
             o.passage_dup_kept[c.task] += 1
         if why is not None:
@@ -441,7 +464,7 @@ def build(
         if task in MRC_RL:
             chance = mrc_chance
         elif ref == "set-f1-1":
-            chance = set_chance([c.rl_expected for c in cs])
+            chance = set_chance([c.rl_expected for c in cs], str(rl_ref_args(cs[0])[1].get("item")))
         elif ref == "issue-1":
             chance = issue_chance([c.rl_expected for c in cs])
         else:
@@ -656,6 +679,17 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
         for t in ran
         if "sft" in channels(t)
     }
+    # T5 — 정답 죄명이 사실 글(지문 embedded)에 하나라도 그대로 있는 지시학습 수(계약 §5 T5 「SFT: 셈만」 — 강화학습은 rl_answer_in_prompt 로 뺌)
+    for t in ran:
+        if t == "charge_names":
+            aip[t] = sum(
+                1
+                for r in o.sft
+                if r["task_name"] == t
+                and QT.charge_in_prompt(
+                    QT.charge_items(r["meta"]["qa"]["answer"]), r["meta"]["qa"]["question"]
+                )
+            )
     ev_tasks = [t for t in ran if t in ("aihub_115_issue", "aihub_115_criminal_issue")]
     evidence = (
         {

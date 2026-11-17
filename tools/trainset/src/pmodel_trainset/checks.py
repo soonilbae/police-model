@@ -2,7 +2,8 @@
 # ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·B·T·TC·BD·BL·D·NH·V·VP)
 """trainset 시작 전 검사(precheck)·사후 검사(postcheck) — docs/tools/trainset.md §7·§8, 공통 §A5.
 
-구현 회차 2·3: `verifiers`·`build`(문서 과제 T6·T7·T8 판례·T9·T10 · QA 과제 T1·T2·T3·T11·T13 · 선호 쌍 T3′ + 경계 B1~B7 + 강화학습 문턱·답 없음 몫). `sheet` 는 `params.implemented` 가 거부.
+구현 회차 2·3: `verifiers`·`build`(문서 과제 T6·T7·T8 판례·T9·T10 · QA 과제 T1·T2·T3·T11·T13 · 선호 쌍 T3′ + 경계 B1~B7 + 강화학습 문턱·답 없음 몫).
+구현 회차 4: 019 T4·T5·T8 · 해석례 극성 T12 · 사람 검수 관문(inputs.review_passed — review.py) · `sheet`(interp_polarity 틀 — sheetcmd.py).
 build 의 시작 전 검사는 전수(입력 재검사 포함)이고, 사후 검사는 자기 checks + 하류 requires 전수(D2-0048) — 통과해야 manifest 를 쓴다.
 """
 
@@ -19,10 +20,13 @@ from . import _frame as F
 from . import boundary as BD
 from . import build as BL
 from . import bundle as B
+from . import disposal as DP
 from . import doctasks as D
 from . import nearhash as NH
 from . import prepview as VP
 from . import qatasks as QT
+from . import review as RV
+from . import sheetcmd as SC
 from . import trainchecks as T
 from . import typechecks as TC
 from ._vendor import manifest as M
@@ -43,14 +47,13 @@ from .params import (
     TASKS_IMPLEMENTED,
     UNKNOWN_ORIGIN_IMPLEMENTED,
     BuildParams,
+    SheetParams,
 )
 
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 OUT_TYPE = {"build": "sft_jsonl", "verifiers": "verifier", "sheet": "audit_sheet"}
 BUILD_TYPES = {"sft": "sft_jsonl", "rl": "rl_tasks", "pref": "preference_jsonl"}
-NOT_YET = {
-    "sheet": "구현 회차 4(interp_polarity 틀)·5(rule_table 틀)",
-}
+NOT_YET: dict[str, str] = {}
 #: 이 도구가 강화학습 보상에 쓰는 검증기(입력 묶음의 sha 가 도구 안 사본과 같아야 함 — inputs.verifiers_match)
 USED_VERIFIERS = ("exact-1", "set-f1-1", "issue-1", "mrc-1")
 
@@ -106,6 +109,7 @@ class Loaded:
     blocklist_gen: F.Input | None
     qa: F.Input | None
     statute: F.Input | None
+    interp_sheet: F.Input | None
     units: list[dict[str, Any]]
     units_final: list[dict[str, Any]]
     bundle: dict[str, Any]
@@ -113,7 +117,11 @@ class Loaded:
     def all(self) -> list[F.Input]:
         xs = [self.clean, self.marks, self.registry, self.registry_final, self.blocklist]
         xs += [self.near_index, self.verifiers]
-        return xs + [x for x in (self.blocklist_gen, self.qa, self.statute) if x is not None]
+        return xs + [
+            x
+            for x in (self.blocklist_gen, self.qa, self.statute, self.interp_sheet)
+            if x is not None
+        ]
 
 
 def load(p: BuildParams, out: Path) -> tuple[Loaded | None, list[F.Finding]]:
@@ -132,6 +140,7 @@ def load(p: BuildParams, out: Path) -> tuple[Loaded | None, list[F.Finding]]:
         "blocklist_gen": "blocklist",
         "qa": "qa_jsonl",
         "statute": "clean_text_jsonl",
+        "interp_sheet": "audit_sheet",
     }
     for role, typ in want.items():
         ref = getattr(p, role)
@@ -166,6 +175,7 @@ def load(p: BuildParams, out: Path) -> tuple[Loaded | None, list[F.Finding]]:
             blocklist_gen=got["blocklist_gen"],
             qa=got["qa"],
             statute=got["statute"],
+            interp_sheet=got["interp_sheet"],
             units=list(F.iter_shards(reg.dir / "units")),
             units_final=list(F.iter_shards(regf.dir / "units")),
             bundle=bundle,
@@ -352,38 +362,12 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
                 f"정제 문서 {ld.clean.ref} 를 만들 때의 보존 ID 판 {sorted(pc)} ≠ 이 실행의 registry {ld.registry.content_id}",
             )
         )
-    bad_c = BD.contains_problems(ld.units, ld.units_final)
-    if bad_c:
-        f.append(
-            F.Finding(
-                "inputs.registry_final_contains",
-                "input_invalid",
-                f"보존 목록 v0.1 이 v0 를 품지 않습니다({len(bad_c)} 단위) — {bad_c[:3]}",
-            )
-        )
-    for inp in (ld.blocklist, ld.blocklist_gen):
-        if inp is None:
-            continue
-        try:
-            nv = F.read_json(inp.dir / "blocklist.json").get("norm_version")
-        except (OSError, ValueError, AttributeError) as e:
-            nv = f"읽지 못함 {e}"
-        if nv != NH.NORM_VERSION:
-            f.append(
-                F.Finding(
-                    "inputs.blocklist_norm",
-                    "input_invalid",
-                    f"차단목록 {inp.ref} 의 정규화 판 {nv!r} ≠ 이 도구의 열쇠 규칙 {NH.NORM_VERSION}",
-                )
-            )
-    try:
-        _idx, rules = near_index(ld.near_index)
-        for x in NH.rules_problems(rules):
-            f.append(F.Finding("inputs.near_rules_known", "input_invalid", x))
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        f.append(
-            F.Finding("inputs.near_rules_known", "input_invalid", f"근접 색인을 읽지 못함: {e}")
-        )
+    f += shared_boundary_prechecks(ld)
+    if "interp_polarity" in p.tasks:
+        if ld.interp_sheet is not None:
+            for x in RV.sheet_fields(ld.interp_sheet.dir):
+                f.append(F.Finding("inputs.boundary_recheck", "input_invalid", f"검수 시트: {x}"))
+        f += RV.interp_gate(p.interp_polarity_gate, ld.interp_sheet).findings
     try:
         marks = read_marks(ld)
         view_docs(ld, marks)
@@ -489,6 +473,61 @@ def _build_precheck(p: BuildParams, out: Path) -> list[F.Finding]:
     return f
 
 
+def shared_boundary_prechecks(ld: Any) -> list[F.Finding]:
+    """build·sheet 가 같이 쓰는 경계 재료 검사 — v0.1 ⊇ v0 · 차단목록 정규화 판 · 근접 색인 규칙 판(ld = Loaded | SheetIn — 같은 칸 이름)."""
+    f: list[F.Finding] = []
+    bad_c = BD.contains_problems(ld.units, ld.units_final)
+    if bad_c:
+        f.append(
+            F.Finding(
+                "inputs.registry_final_contains",
+                "input_invalid",
+                f"보존 목록 v0.1 이 v0 를 품지 않습니다({len(bad_c)} 단위) — {bad_c[:3]}",
+            )
+        )
+    for inp in (ld.blocklist, ld.blocklist_gen):
+        if inp is None:
+            continue
+        try:
+            nv = F.read_json(inp.dir / "blocklist.json").get("norm_version")
+        except (OSError, ValueError, AttributeError) as e:
+            nv = f"읽지 못함 {e}"
+        if nv != NH.NORM_VERSION:
+            f.append(
+                F.Finding(
+                    "inputs.blocklist_norm",
+                    "input_invalid",
+                    f"차단목록 {inp.ref} 의 정규화 판 {nv!r} ≠ 이 도구의 열쇠 규칙 {NH.NORM_VERSION}",
+                )
+            )
+    try:
+        _idx, rules = near_index(ld.near_index)
+        for x in NH.rules_problems(rules):
+            f.append(F.Finding("inputs.near_rules_known", "input_invalid", x))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        f.append(
+            F.Finding("inputs.near_rules_known", "input_invalid", f"근접 색인을 읽지 못함: {e}")
+        )
+    return f
+
+
+def sheet_held_problems(keys: Sequence[Mapping[str, Any]], si: SC.SheetIn) -> list[str]:
+    """trainset.sheet_no_held_out — 시트 행의 기록·문서가 보존 단위(v0·v0.1)·차단목록 id 층에 없음(계약 §7 「시트 표집 전에도 B1~B5」를 독립으로 다시 봄)."""
+    views = [
+        BD.HeldView.of_units(si.units),
+        BD.HeldView.of_units(si.units_final),
+        _block(si.blocklist)[0],
+    ]
+    if si.blocklist_gen is not None:
+        views.append(_block(si.blocklist_gen)[0])
+    out = []
+    for k in keys:
+        qa_id, did = str(k.get("qa_id")), str(k.get("doc_id"))
+        if any(v.qa_held(qa_id, [did]) or v.unit_held(did, None) for v in views):
+            out.append(f"{k.get('row_id')}: 보존·차단 단위의 기록 {qa_id} 또는 문서 {did}")
+    return out
+
+
 def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     f: list[F.Finding] = []
     if command not in COMMANDS_IMPLEMENTED:
@@ -500,10 +539,20 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                 f"구현된 명령: {', '.join(COMMANDS_IMPLEMENTED)}",
             )
         )
+    if command == "sheet" and raw.get("frame") in ("rule_table",):
+        f.append(
+            F.Finding(
+                "params.implemented",
+                "param_value_not_implemented",
+                f"frame = {raw.get('frame')} 은 이 판에서 구현되지 않았습니다(rule_table 틀은 구현 회차 5) — 구현된 값: ['interp_polarity']",
+            )
+        )
     p, more = validate(command, raw)
     f += more
     if command == "build" and p is not None and not f:
         f += _build_precheck(p, Path(out))
+    if command == "sheet" and p is not None and not f:
+        f += SC.precheck(p, Path(out))
     why = F.output_writable_problem(Path(out))
     if why:
         f.append(F.Finding("output.dir_writable", "output_not_writable", why))
@@ -578,6 +627,9 @@ class BuildCtx:
     qa: BL.QaIn | None = None
     marks: VP.Marks | None = None
     rebuilt: BL.Built | None = None
+    #: 사람 검수 관문 — 과제 → 상태(passed·pending·failed) · measure trainset.review 값
+    review: dict[str, str] | None = None
+    review_info: dict[str, Any] | None = None
 
 
 def build_of(ctx: BuildCtx) -> BL.Built:
@@ -591,6 +643,7 @@ def build_of(ctx: BuildCtx) -> BL.Built:
         limit=ctx.p.limit,
         input_is_sample=ctx.input_is_sample,
         qa=ctx.qa,
+        review=ctx.review,
     )
 
 
@@ -664,6 +717,7 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
         add("task.enums", T.task_enums(rows, ctx.p.share_tags_known))
         add("trainset.sections_cut", sections_cut_problems(rows))
     if role == "rl":
+        add("trainset.sections_cut", sections_cut_problems(rows))
         add("messages.prompt_roles", T.prompt_roles(rows))
         add(
             "reward.fields",
@@ -758,6 +812,16 @@ def post_build(d: Path, out: Path, role: str, ctx: BuildCtx) -> list[F.Finding]:
             ):
                 marked.append(f"{r['id']}: 표시 겹이 학습에서 뺀 QA 기록 {ref.get('qa_id')}")
     add("trainset.marks_recheck", marked)
+    # 사람 검수 관문(계약 §5.9) — 통과 전에는 관문 과제의 레코드가 하나도 없어야 함(다시 짓기와 별도로 직접 봄)
+    shut = [t for t in QT.REVIEW_TASKS if (ctx.review or {}).get(t) != "passed"]
+    add(
+        "trainset.rederive",
+        [
+            f"{r['id']}: 검수 관문을 통과하지 않은 과제의 레코드"
+            for r in rows
+            if r.get("task_name") in shut
+        ],
+    )
     if role != "pref":
         add("trainset.calc_prompt_unique", T.calc_prompt_unique(rows))
     meas = F.read_json(d / M.MEASURES_NAME)
@@ -782,11 +846,18 @@ def near_relaxed_row(r: Mapping[str, Any], bd: BD.Boundary) -> bool:
 
 
 def sections_cut_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """trainset.sections_cut — 115 지시학습 지문에 정답이 든 구간이 남았나: 헤딩 줄 `## 참조조문`·`## 판결요지`·`## 재결요지`(D2-0505 ⑤·D2-0510 ②)와
+    """trainset.sections_cut — 019 주문 라벨(T4) 프롬프트에 문서 머리·주문 구간이 남았나(지시학습·강화학습) · 115 지시학습 지문에 정답이 든 구간이 남았나: 헤딩 줄 `## 참조조문`·`## 판결요지`·`## 재결요지`(D2-0505 ⑤·D2-0510 ②)와
     재결문 `## 이유` 안 「관계법령」 소절(D2-0510 ②) — 뺀 글에 같은 판정을 다시 대어 더 뺄 것이 남지 않았는지 봄."""
     heads = {f"## {n}" for n in QT.ANSWER_SECTIONS}
     out = []
     for r in rows:
+        if (
+            r.get("task_name") == "disposition_labels"
+        ):  # 019 T4 — 문서 머리·주문 구간을 지웠나(TS-13)
+            why = DP.cut_problem(str(r["messages"][0]["content"]))
+            if why:
+                out.append(f"{r['id']}: {why}")
+            continue
         if not str(r.get("task_name", "")).startswith("aihub_115"):
             continue
         user = str(r["messages"][0]["content"])
@@ -858,6 +929,19 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
             ),
             statute_excluded=TC.doc_exclusion(ld.statute.dir) if ld.statute is not None else {},
         )
+    review: dict[str, str] = {}
+    review_info: dict[str, Any] | None = None
+    if "interp_polarity" in p.tasks:
+        gate = RV.interp_gate(p.interp_polarity_gate, ld.interp_sheet)
+        if gate.findings:
+            raise F.Fail(
+                gate.findings[0].error,
+                gate.findings[0].message,
+                gate.findings[0].item,
+                findings=gate.findings,
+            )
+        review["interp_polarity"] = gate.status
+        review_info = {"interp_polarity": gate.info}
     return BuildCtx(
         p=p,
         ld=ld,
@@ -868,6 +952,8 @@ def build_ctx(p: BuildParams, out: Path) -> BuildCtx:
         input_is_sample=M.is_sample_artifact(ld.clean.manifest, ld.clean.dir),
         qa=qa,
         marks=marks,
+        review=review,
+        review_info=review_info,
     )
 
 
@@ -891,6 +977,9 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         ctx = build_ctx(p, out)
         ctx.built = build_of(ctx)
         return post_build(d, out, str(body["role"]), ctx)
+    if command == "sheet":
+        sp = SheetParams.model_validate(body["params"])
+        return SC.post_sheet(d, out, SC.build_ctx(sp, out), MEASURE_NAMES)
     return [
         F.Finding(
             "params.implemented",
