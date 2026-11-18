@@ -849,6 +849,21 @@ def test_no_secrets_in_outputs_and_negative_control(tmp_path):
     assert "gen.no_secrets" in {x.item for x in CK.postcheck(d, out=out)}
 
 
+def test_no_secrets_ignores_english_reasoning_words(tmp_path):
+    """gc-12 — 판정 모델의 영어 추론 「bearer securities」(2026-11-18 논문 시범 실패)는 안 잡고, 숫자 섞인 토큰을 단 Bearer 는 잡는다."""
+    out, rc, _, log, _ = go(tmp_path, n=1, forms=ONE_FORM)
+    assert rc == 0, log
+    d, _, _, calls = units_of(out)
+    calls[0]["response"]["reasoning_note"] = (
+        "(What is commonly distributed in the form of registered or bearer securities?)"
+    )
+    F.write_sharded(d / "calls", calls)
+    assert "gen.no_secrets" not in {x.item for x in CK.postcheck(d, out=out)}
+    calls[0]["response"]["reasoning_note"] = "Bearer sk-proj-AbCd1234EfGh5678"
+    F.write_sharded(d / "calls", calls)
+    assert "gen.no_secrets" in {x.item for x in CK.postcheck(d, out=out)}
+
+
 def test_reuse_must_be_same_model_and_same_tool(tmp_path):
     out, rc, _, log, (c, r, b) = go(tmp_path, n=1, forms=ONE_FORM)
     assert rc == 0, log

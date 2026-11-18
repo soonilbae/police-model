@@ -17,7 +17,9 @@ from typing import Any
 #: 보존 목록 줄 넘기기(`GenTool.held_units` — 문서째·조항 단위 보존을 가른 `HeldUnits` 를 `prepare` 에, 기본 꺼짐이라 옛 도구 동작 같음 — D2-0494) = gc-10.
 #: 대량 생성(사람 결정 D2-0498) — `scope = all` 구현(gen.use = train · 생성 모델 라이선스 검사)·생성 범위 고르기(`selection` — 해시 몫 `part`·원천별 부분 몫 `subsets`·
 #: 경찰 소관 거름 `police_ministries`·원천 필드 거름 `src_filters`, 공통 파라미터 — 기본값이면 옛 동작)·동시 단위 수 파라미터 `concurrency` = gc-11.
-GENCORE_VERSION = "gc-11"
+#: 인증 머리 검사(`gen.no_secrets`)를 실제 머리·토큰 꼴로 좁힘 — 옛 `Bearer\s+…{8,}`(대소문자 무관)가 판정 모델의 영어 추론에 나온 「bearer securities」를 잡아
+#: 논문 대량 시범이 사후 검사에서 실패(2026-11-18) = gc-12(요청 바이트·호출 열쇠 불변, 사후 검사만).
+GENCORE_VERSION = "gc-12"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")
