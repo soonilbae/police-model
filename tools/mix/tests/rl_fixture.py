@@ -26,12 +26,14 @@ RL_VALUES: dict[str, Any] = {
     "rl.external_preference.thinking_span_in_loss": False,
     "mix.seed": "mix-rl-1",
     "mix.excluded_sources": ["web_x"],
+    "rl.mix.max_tasks_per_exposure_key": 30,
 }
 WIRING = {
     "external_preference_max_share": "rl.external_preference.max_share",
     "thinking_span_in_loss": "rl.external_preference.thinking_span_in_loss",
     "excluded_sources": "mix.excluded_sources",
     "seed": "mix.seed",
+    "max_tasks_per_exposure_key": "rl.mix.max_tasks_per_exposure_key",
 }
 #: 검증기 묶음(trainset verifiers 의 verifiers.json 꼴 — 실산출 d69f9a41842a 를 보고 맞춤)
 REFS = {

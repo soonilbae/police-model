@@ -88,3 +88,4 @@
 - [project-mix-v7-m2-blend.md](project-mix-v7-m2-blend.md) — mix M2 blend: produces 역할 중복이 레시피 전체를 깸·exclude_doc 제곱 비용·목록 읽기 30GB·실 차단목록 v0.1 parent 가 v0
 - [project-mix-v7-m3-rl.md](project-mix-v7-m3-rl.md) — mix M3 rl: 산출 둘 한 명령·계보 색인이 시간 거의 전부(캐시+고정 외삽)·src 편집이 시험 digest 를 바꿈·status 읽기 전용 공간
 - [project-gen-nosecrets-gc12.md](project-gen-nosecrets-gc12.md) — 엔진 gc-12 no_secrets 오탐: 판정 모델 영어 reasoning·_partial 이름 엇갈림·코드 고치면 이어 받기 무효·정규식 속도
+- [project-mix-scale-d2-0532.md](project-mix-scale-d2-0532.md) — mix 실규모 구조(D2-0532): 가벼운 계획 칸+다시 읽기로 바이트 같게·줄 범위 교체 사고·rl 노출 상한 실측

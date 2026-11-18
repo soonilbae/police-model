@@ -282,7 +282,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
 [config_reads]
 owned = ["mix", "replay", "sft.mix", "sft.general_*", "cpt.replay_ratio*", "cpt.epochs_*", "cpt.instruction_mix_*", "cpt.anneal_share", "cpt.budget_tokens",
          "cpt.kci_gate", "cpt.precedent_low_relevance_*", "cpt.qa_type_caps", "cpt.qa_answer_render", "synth.rephrase_*", "synth.qa_share_unit",
-         "synth.domain_doc_qa.cpt_forms_*", "synth.domain_doc_qa.explanatory_max_share", "rl.external_preference", "qa.context_to_cpt",
+         "synth.domain_doc_qa.cpt_forms_*", "synth.domain_doc_qa.explanatory_max_share", "rl.external_preference", "rl.mix", "qa.context_to_cpt",
          "qa.knowledge_dialog_reference_loss", "experiments.arm_params"]
 views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cpt", cfg_synth = "synth", cfg_rl = "rl", cfg_qa = "qa", cfg_experiments = "experiments" }
 
@@ -354,6 +354,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 # ── rl(M3 — 읽음) ──
 "rl.external_preference.max_share" = { read = "rl:external_preference_max_share" }   # D1
 "rl.external_preference.thinking_span_in_loss" = { read = "rl:thinking_span_in_loss" }   # D2
+"rl.mix.max_tasks_per_exposure_key" = { read = "rl:max_tasks_per_exposure_key" }   # D4 — 노출 열쇠당 과제 상한(D2-0532 ①)
 # ── qa ──
 "qa.context_to_cpt" = { read = ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"] }   # E6
 "qa.knowledge_dialog_reference_loss" = { read = "sft:knowledge_dialog_reference_loss" }   # C16 — 생산자 기록값 대조
@@ -451,6 +452,7 @@ pairs_external = { type = "array", items = "object", fields = { ref = "string", 
 verifier = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(rl) 검증기 묶음(verifier — trainset verifiers) — 과제의 (verifier_ref, verifier_sha256) 가 묶음에 있는지 다시 대조(혼합은 검증기를 실행하지 않음)" }
 external_preference_max_share = { type = "float", required = false, nullable = true, doc = "(rl) config rl.external_preference.max_share — 선호 쌍 안 외부 쌍 몫 상한(Q2-087). pending 이면 외부 쌍 입력을 준 실행은 param_value_missing, 안 준 실행은 몫 0" }
 thinking_span_in_loss = { type = "bool", required = false, nullable = true, doc = "(rl) config rl.external_preference.thinking_span_in_loss — false 면 생각 구간은 학습 신호에서 뺌(마스킹은 학습 도구 rl). 혼합은 쌍 글의 <think> 표시가 짝이 맞는지만 검사" }
+max_tasks_per_exposure_key = { type = "int", required = false, nullable = true, doc = "(rl) config rl.mix.max_tasks_per_exposure_key — 노출 열쇠(같은 조문·규칙·QA) 하나에서 나온 강화학습 과제 수 상한(D2-0532 ①). 넘으면 그 열쇠의 과제를 sha256(seed:입력␟id) 순 끝에서 덜어냄(장부 exposure_cap). null 이면 param_value_missing" }
 
 # 결과 수치의 뜻(logs/measures_meaning.json 에 기계적으로 옮김). null = 재지 않음(표본 실행이 아님 등) — 0 과 다름.
 [measures]
@@ -474,7 +476,7 @@ names = [
   "mix.count_workers",         # (count) {workers, tasks} — 실제로 쓴 일꾼 수·작업(샤드) 수. 산출물 정체성 밖(결과는 일꾼 수와 무관)
   "mix.test_knobs",           # {PMODEL_MIX_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부
   # ── 판 7 sft(mix.md §19.5 — 지시학습 혼합). 위 이름 가운데 sft 도 내는 것: mix.sample·mix.extrapolated_full·mix.wall_seconds·mix.peak_rss_mb·mix.test_knobs ──
-  "mix.shares",                # (sft) {<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records, numerator, denominator, ok}} — nominal = 받은 설정값 그대로, realized = 산출을 센 값(분모 0 이면 null). 규칙: total(총 건수 — 허용 = 상대 budget_rel × 명목)·general(안전 포함 일반 몫)·safety·safety_refuse(안전 안 거절)·police_in_domain(하한)·generated_in_domain·reading_in_domain·admin_reading_in_domain·explanatory_in_generated(상한 — 오차 0)·general_source.<원천>(상한 — 설정에 있을 때만). ok = 상한 realized ≤ nominal, 하한 realized ≥ nominal − 허용, 목표 |realized − nominal| ≤ 허용. (rl) 쌍 산출만 규칙 `external_pairs`(rl.external_preference.max_share — 외부 쌍 수 ÷ 선호 쌍 수, 상한 오차 0, nominal 이 pending 이면 외부 쌍 0 이어야 ok), 과제 산출은 빈 객체
+  "mix.shares",                # (sft) {<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records, numerator, denominator, ok}} — nominal = 받은 설정값 그대로, realized = 산출을 센 값(분모 0 이면 null). 규칙: total(총 건수 — 허용 = 상대 budget_rel × 명목)·general(안전 포함 일반 몫)·safety·safety_refuse(안전 안 거절)·police_in_domain(하한)·generated_in_domain·reading_in_domain·admin_reading_in_domain·explanatory_in_generated(상한 — 오차 0)·general_source.<원천>(상한 — 설정에 있을 때만). ok = 상한 realized ≤ nominal, 하한 realized ≥ nominal − 허용, 목표 |realized − nominal| ≤ 허용. (rl) 쌍 산출은 규칙 `external_pairs`(rl.external_preference.max_share — 외부 쌍 수 ÷ 규칙 선호 쌍 수(D2-0532 ②), 상한 오차 0, nominal 이 pending 이면 외부 쌍 0 이어야 ok), 과제 산출은 규칙 `tasks_per_exposure_key`(rl.mix.max_tasks_per_exposure_key — 노출 열쇠 하나의 과제 수 최댓값, basis records_per_exposure_key, denominator null, 상한 오차 0, 덧칸 keys_over(상한을 넘어 덜어낸 열쇠 수)·dropped(덜어낸 과제 수 = mix.rl_ledger.dropped.exposure_cap) — D2-0532 ①)
   "mix.sft_buckets",           # (sft) {domain|general|safety: {records(반복 포함 산출 수), unique(서로 다른 입력 레코드), repeated(반복으로 더한 수), police, generated, reading}} — 갈래 = 원천 행 이름이 든 닫힌 목록(일반·안전·도메인)
   "mix.sft_capacity",          # (sft) {max_total_records, limited_by} — 지금 재료·반복 상한(mix.sft_max_repeats)으로 모든 몫 규칙을 지킬 수 있는 가장 큰 총 건수(같은 계획 함수로 찾음)와 그때 먼저 모자라는 규칙. 총 건수 설정이 null 이면 이 값을 알리고 멈춤(param_value_missing)
   "mix.dropped_by_cap",        # (sft) {<상한 규칙>: n} — 상한을 넘어 순서 끝에서 덜어낸 레코드 수(sha256("<seed>:<레코드 id>") 순 — 결정적)
@@ -501,7 +503,7 @@ names = [
   "mix.blocklist_dropped_by_source", # (sft·rl) {blocklist, add} — 차단목록 파생 층 적중으로 뺀 레코드 수를 먼저 걸린 출처로(blocklist → add). 합 = mix.sft_ledger.dropped.blocklist(rl 은 mix.rl_ledger.dropped.blocklist)
   # ── 판 7 rl(§19.4.3·§19.5 — M3). rl 은 산출 둘(과제·쌍)에 같은 이름 집합을 적고, 그 쪽에 해당하지 않는 칸은 null. 위 이름 가운데 rl 도 내는 것: mix.shares·mix.config_reads·mix.exposure·
   #    mix.eval_marked_residual(null)·mix.eval_similar(null)·mix.v01·mix.blocklist_dropped_by_source·mix.sample·mix.extrapolated_full·mix.wall_seconds·mix.peak_rss_mb·mix.test_knobs ──
-  "mix.rl_ledger",             # (rl) 단위 = 입력 레코드(산출마다 그 쪽 입력만) — {in, out, dropped{excluded_source, exclude_doc_v01, registered_unit_v01, blocklist, external_cap}, by_input{<입력 키>: {in, out, dropped{…}}}}. in = out + Σ dropped(입력마다도 같은 식). external_cap = 외부 쌍 상한을 넘어 순서 끝에서 덜어낸 수(쌍 산출만, 과제 산출은 0)
+  "mix.rl_ledger",             # (rl) 단위 = 입력 레코드(산출마다 그 쪽 입력만) — {in, out, dropped{excluded_source, exclude_doc_v01, registered_unit_v01, blocklist, exposure_cap, external_cap}, by_input{<입력 키>: {in, out, dropped{…}}}}. in = out + Σ dropped(입력마다도 같은 식). exposure_cap = 노출 열쇠당 과제 상한(rl.mix.max_tasks_per_exposure_key)을 넘어 그 열쇠의 순서 끝에서 덜어낸 수(과제 산출만, 쌍 산출은 0). external_cap = 외부 쌍 상한을 넘어 순서 끝에서 덜어낸 수(쌍 산출만, 과제 산출은 0)
   "mix.rl_tasks",              # (rl, 과제 산출만 — 쌍 산출은 null) {records, by_family, by_form, by_source, by_reward_family, by_verifier_ref, chance{max, threshold(trainset 계약 상수 0.25), over_threshold(0 이어야 함)}, verifier{content_id, verify_version, tree_digest, verifiers, aliases}} — 산출 과제를 센 값. 혼합은 검증기를 실행하지 않고 (verifier_ref, verifier_sha256) 가 묶음에 있고 별칭표(보상 갈래 → 검증기)와 맞는지만 대조
   "mix.rl_pairs",              # (rl, 쌍 산출만 — 과제 산출은 null) {records, by_kind{<pair.kind>: n}, by_bucket{rule, external}, by_source, thinking{pairs_with_think_tag, unbalanced(config rl.external_preference.thinking_span_in_loss 가 false 일 때 0 이어야 함)}} — 산출 쌍을 센 값
   "mix.rl_abstention",         # (rl) {tasks, pairs} — 기권률 보고용 표지를 산출에서 센 값(이 산출 쪽만 채우고 다른 쪽은 null). tasks = {reading(독해 갈래 과제 수), unanswerable(form = unanswerable 수), unanswerable_share}, pairs = {abstain_preferred, answer_preferred, other, abstain_share}. 분모 0 이면 몫은 null(0 이 아님)

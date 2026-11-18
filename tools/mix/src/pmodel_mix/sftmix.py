@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import heapq
+import itertools
 import json
 import math
+import shutil
 import sys
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -39,7 +42,7 @@ from ._vendor import manifest as M
 from .errors import Fail, recovery
 from .meaning import MEASURES_MEANING
 from .params import SFT_CACHE_IGNORE, VIEW_PARAMS, SftParams
-from .shards import iter_shards, write_jsonl_zst
+from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_zst
 from .typechecks import (
     TRAIN_META_KEYS,
     blocklist_problems,
@@ -108,12 +111,13 @@ class In:
         return str(self.manifest.get("name"))
 
 
-@dataclass
+@dataclass(slots=True)
 class Rec:
+    """계획 재료 — 레코드 본문은 들고 있지 않는다(실규모 구조, D2-0532 ③): id·열쇠·셈 칸만. 본문은 쓰기·사후 검사가 입력을 다시 흘려 읽음."""
+
     rid: str
     inp: str
     role: str
-    rec: dict[str, Any]
     source: str
     bucket: str | None
     police: bool
@@ -123,6 +127,10 @@ class Rec:
     explanatory: bool
     safety: str | None
     order: str
+    ekey: str = ""  # meta.exposure_key
+    flags: tuple[
+        str, ...
+    ] = ()  # 생성분 meta.gen.flags 가운데 eval_similar 로 시작하는 것(mix.eval_similar)
     why: str | None = None
     block_from: str | None = None
     resp_tokens: int | None = None
@@ -398,7 +406,6 @@ def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
         rid=rec["id"],
         inp=inp,
         role=role,
-        rec=rec,
         source=src,
         bucket=hits[0] if len(hits) == 1 else None,
         police=bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
@@ -408,6 +415,14 @@ def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
         explanatory=role == "generated" and task.get("form") == "explanatory",
         safety=task.get("safety") if src in p.general_safety_sources else None,
         order=_order(p.seed or "", f"{inp}\x1f{rec['id']}"),
+        ekey=str(meta["exposure_key"]),
+        flags=tuple(
+            str(fl)
+            for fl in ((meta.get("gen") or {}).get("flags") or [])
+            if str(fl).startswith("eval_similar")
+        )
+        if role == "generated"
+        else (),
     )
 
 
@@ -926,6 +941,39 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
                 )
 
 
+def sample_rows(x: In, limit: int | None) -> Iterator[dict[str, Any]]:
+    """입력 레코드를 흘려 읽음 — 표본 실행(limit)이고 입력이 전체 산출이면 id 해시 순 앞 N 만(먼저 id 만 한 번 훑음). 실규모 구조(D2-0532 ③)."""
+    if limit is None or A.is_sample(x.manifest, x.dir):
+        yield from iter_shards(x.dir / "records")
+        return
+    keep = set(
+        sorted(
+            (r.get("id", "") for r in iter_shards(x.dir / "records")),
+            key=lambda i: hashlib.sha256(i.encode()).hexdigest(),
+        )[:limit]
+    )
+    for r in iter_shards(x.dir / "records"):
+        if r.get("id") in keep:
+            yield r
+
+
+def drop_reason(
+    r: Mapping[str, Any], source: str, p: Any, v01: Mapping[str, Any], ctx: Ctx
+) -> tuple[str | None, str | None]:
+    """거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나: (사유, 차단목록 출처)."""
+    if source in p.excluded_sources:
+        return "excluded_source", None
+    if (h := unit_hit(r, v01)) is not None:
+        return (
+            "exclude_doc_v01"
+            if h[1].get("train_policy") == "exclude_doc"
+            else "registered_unit_v01"
+        ), None
+    if (b := block_source(r, ctx.block, ctx.block_ids)) is not None:
+        return "blocklist", b
+    return None, None
+
+
 def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
     """입력 레코드 전수 — 꼴·id 순서·보존 단위 v0(split.* — 어기면 입력 결함)·계보(record.lineage)·생성분 gen.* 를 소비자로서 다시 보고(§19.4.4),
     판 6 거름(v0.1 추가 단위·차단목록)·원천 목록 배정을 레코드마다 적는다."""
@@ -971,15 +1019,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 )
             )
             docs, chunks = {}, {}
-        rows = list(iter_shards(x.dir / "records"))
-        if p.limit is not None and not A.is_sample(x.manifest, x.dir):
-            keep = set(
-                sorted(
-                    (r.get("id", "") for r in rows),
-                    key=lambda i: hashlib.sha256(i.encode()).hexdigest(),
-                )[: p.limit]
-            )
-            rows = [r for r in rows if r.get("id") in keep]
+        rows = sample_rows(x, p.limit)
         bad: Counter[str] = Counter()
         example: dict[str, str] = {}
         prev = None
@@ -1030,6 +1070,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     "safety.label",
                     f"{r['id']}: 안전 레코드의 거절·수행 라벨(meta.task.safety ∈ {list(SAFETY_LABELS)})이 없음",
                 )
+            rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx)
             ctx.recs.append(rec)
         if x.role == "generated" and len(gens) > 1:
             bad["gen.single_model"] += 1
@@ -1056,21 +1097,6 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 f"record.id_unique: 같은 입력 안 같은 id {len(dup)} — {dup[:3]}",
             )
         )
-    # 거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나
-    for rec in ctx.recs:
-        r = rec.rec
-        if rec.source in p.excluded_sources:
-            rec.why = "excluded_source"
-            continue
-        if (h := unit_hit(r, v01)) is not None:
-            rec.why = (
-                "exclude_doc_v01"
-                if h[1].get("train_policy") == "exclude_doc"
-                else "registered_unit_v01"
-            )
-            continue
-        if (b := block_source(r, ctx.block, ctx.block_ids)) is not None:
-            rec.why, rec.block_from = "blocklist", b
     unknown = sorted({r.source for r in ctx.recs if r.why is None and r.bucket is None})
     for s in unknown:
         f.append(
@@ -1083,22 +1109,36 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
 
 
 def long_response_filter(ctx: Ctx) -> None:
-    """긴 응답(C11): 정수 상한이면 응답 토큰(입력 tokenizer)이 넘는 레코드를 뺌. none 은 상한 없음."""
+    """긴 응답(C11): 정수 상한이면 응답 토큰(입력 tokenizer)이 넘는 레코드를 뺌. none 은 상한 없음.
+    거름을 통과한 레코드의 응답 글은 입력을 다시 흘려 읽어 256 개씩 토큰화(본문을 목록에 올리지 않음 — 실규모 구조)."""
     p = ctx.params
     assert p is not None
     if not isinstance(p.long_response_max_tokens, int):
         return
-    todo = [r for r in ctx.recs if r.why is None]
-    for i in range(0, len(todo), 256):
-        batch = todo[i : i + 256]
-        for r, enc in zip(
+    todo = {(r.inp, r.rid): r for r in ctx.recs if r.why is None}
+    batch: list[tuple[Rec, str]] = []
+
+    def flush() -> None:
+        for (r, _t), enc in zip(
             batch,
-            ctx.tok.encode_batch([response_text(x.rec) for x in batch], add_special_tokens=False),
+            ctx.tok.encode_batch([t for _r, t in batch], add_special_tokens=False),
             strict=True,
         ):
             r.resp_tokens = len(enc.ids)
-            if r.resp_tokens > p.long_response_max_tokens:
+            if r.resp_tokens > p.long_response_max_tokens:  # type: ignore[operator]
                 r.why = "long_response"
+        batch.clear()
+
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        for rec in sample_rows(x, p.limit):
+            r = todo.get((x.key, rec.get("id")))  # type: ignore[arg-type]
+            if r is None:
+                continue
+            batch.append((r, response_text(rec)))
+            if len(batch) >= 256:
+                flush()
+    if batch:
+        flush()
 
 
 def precheck(
@@ -1249,22 +1289,99 @@ def out_id(rid: str, k: int) -> str:
     return rid if k == 0 else f"{rid}~r{k}"
 
 
-def output_rows(pl: Plan) -> list[dict[str, Any]]:
-    rows = []
+#: 바깥 정렬 한 판(메모리에 올리는 산출 레코드 수 상한) — 반복 사본 id(`~r<k>`)가 입력 id 순서를 깨므로 산출을 id 순으로 내려면 정렬이 필요함.
+#: 산출이 이 수 이하면 메모리에서 정렬, 넘으면 정렬된 판을 부분 산출 폴더(_partial)에 내려 두고 합침. 바이트에는 영향 없음(정렬 결과가 같음).
+SPOOL_ROWS = 20_000
+
+
+class _Sorter:
+    """id 순 바깥 정렬 — 판마다 정렬해 zstd JSONL 로 내려 두고(shards.write_jsonl_zst — 같은 직렬화) heapq.merge 로 합침. 산출 id 는 서로 다름."""
+
+    def __init__(self, tmp: Path | None, run_rows: int) -> None:
+        self.tmp, self.run_rows = tmp, run_rows
+        self.buf: list[dict[str, Any]] = []
+        self.runs: list[Path] = []
+
+    def add(self, o: dict[str, Any]) -> None:
+        self.buf.append(o)
+        if len(self.buf) >= self.run_rows and self.tmp is not None:
+            self._flush()
+
+    def _flush(self) -> None:
+        assert self.tmp is not None
+        self.buf.sort(key=lambda o: o["id"])
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        path = self.tmp / f"run_{len(self.runs):06d}.jsonl.zst"
+        write_jsonl_zst(path, self.buf)
+        self.runs.append(path)
+        self.buf = []
+
+    def result(self) -> Iterator[dict[str, Any]]:
+        if not self.runs:
+            self.buf.sort(key=lambda o: o["id"])
+            out, self.buf = self.buf, []
+            return iter(out)
+        if self.buf:
+            self._flush()
+        return heapq.merge(*(read_jsonl_zst(r) for r in self.runs), key=lambda o: o["id"])
+
+
+def with_mix(rec: Mapping[str, Any], r: Rec, k: int) -> dict[str, Any]:
+    o = copy.deepcopy(dict(rec))
+    o["id"] = out_id(r.rid, k)
+    o["meta"]["mix"] = {
+        "bucket": r.bucket,
+        "police": r.police,
+        "generated": r.generated,
+        "reading": r.reading,
+        "repeat": k,
+        "input": r.inp,
+    }
+    return o
+
+
+def sft_outputs(
+    ctx: Ctx, pl: Plan, spool: Path | None
+) -> tuple[dict[str, int], Iterator[dict[str, Any]] | None]:
+    """입력을 한 번 다시 흘려 읽어 ① 고른 레코드의 응답·근거 토큰을 세고(mix.evidence_tokens — 반복 포함) ② spool 이 있으면 산출 레코드
+    (반복 사본 포함)를 바깥 정렬에 넣어 id 순 흐름을 돌려줌. 본문은 정렬 한 판(SPOOL_ROWS) 넘게 메모리에 두지 않음."""
+    p = ctx.params
+    assert p is not None
+    picks: dict[tuple[str, str], list[tuple[Rec, int]]] = {}
     for r, k in pl.picks:
-        o = copy.deepcopy(r.rec)
-        o["id"] = out_id(r.rid, k)
-        o["meta"]["mix"] = {
-            "bucket": r.bucket,
-            "police": r.police,
-            "generated": r.generated,
-            "reading": r.reading,
-            "repeat": k,
-            "input": r.inp,
-        }
-        rows.append(o)
-    rows.sort(key=lambda o: o["id"])
-    return rows
+        picks.setdefault((r.inp, r.rid), []).append((r, k))
+    sorter = _Sorter(spool, SPOOL_ROWS) if spool is not None else None
+    resp = ev = 0
+    batch: list[tuple[int, str, str]] = []
+
+    def flush() -> None:
+        nonlocal resp, ev
+        a = ctx.tok.encode_batch([t for _n, t, _s in batch], add_special_tokens=False)
+        b = ctx.tok.encode_batch([s for _n, _t, s in batch], add_special_tokens=False)
+        for (n, _t, sp), ea, eb in zip(batch, a, b, strict=True):
+            resp += len(ea.ids) * n
+            ev += (len(eb.ids) if sp else 0) * n
+        batch.clear()
+
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        for rec in sample_rows(x, p.limit):
+            ks = picks.get((x.key, rec.get("id")))  # type: ignore[arg-type]
+            if ks is None:
+                continue
+            t = response_text(rec)
+            sp = (rec["meta"].get("task") or {}).get("evidence_span")
+            batch.append(
+                (len(ks), t, t[sp[0] : sp[1]] if isinstance(sp, list) and len(sp) == 2 else "")
+            )
+            if len(batch) >= 256:
+                flush()
+            if sorter is not None:
+                for r, k in ks:
+                    sorter.add(with_mix(rec, r, k))
+    if batch:
+        flush()
+    evid = {"response_tokens": resp, "evidence_tokens": ev, "without_evidence": resp - ev}
+    return evid, (sorter.result() if sorter is not None else None)
 
 
 def sft_meaning() -> dict[str, Any]:
@@ -1274,28 +1391,8 @@ def sft_meaning() -> dict[str, Any]:
     }
 
 
-def evidence_tokens(ctx: Ctx, pl: Plan) -> dict[str, int]:
-    resp = ev = 0
-    occ = Counter(f"{r.inp}\x1f{r.rid}" for r, _k in pl.picks)
-    seen: dict[str, Rec] = {f"{r.inp}\x1f{r.rid}": r for r, _k in pl.picks}
-    items = sorted(seen.items())
-    for i in range(0, len(items), 256):
-        batch = items[i : i + 256]
-        texts = [response_text(r.rec) for _k, r in batch]
-        spans = []
-        for (_k, r), t in zip(batch, texts, strict=True):
-            sp = (r.rec["meta"].get("task") or {}).get("evidence_span")
-            spans.append(t[sp[0] : sp[1]] if isinstance(sp, list) and len(sp) == 2 else "")
-        a = ctx.tok.encode_batch(texts, add_special_tokens=False)
-        b = ctx.tok.encode_batch(spans, add_special_tokens=False)
-        for (k, _r), ea, eb, sp in zip(batch, a, b, spans, strict=True):
-            resp += len(ea.ids) * occ[k]
-            ev += (len(eb.ids) if sp else 0) * occ[k]
-    return {"response_tokens": resp, "evidence_tokens": ev, "without_evidence": resp - ev}
-
-
-def exposure_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    c = Counter(o["meta"]["exposure_key"] for o in rows)
+def exposure_rows(ekeys: Iterable[str]) -> list[dict[str, Any]]:
+    c = Counter(ekeys)
     return [{"exposure_key": k, "count": n, "by_channel": {"sft": n}} for k, n in sorted(c.items())]
 
 
@@ -1354,42 +1451,57 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
     if ctx.hit is not None and knobs is None:
         K.record(out, ctx.key, ctx.hit)
         return {ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
-    rows = output_rows(pl)
     part = P.Partial(out, ctx.key, STAGE)
     crash_after = _crash_after(knobs)
     written = 0
     files: list[str] = []
-    for c in range(0, max(1, -(-len(rows) // PER_SHARD))):
-        chunk = rows[c * PER_SHARD : (c + 1) * PER_SHARD]
-        if not chunk:
-            break
+    # 샤드 경계·서명은 계획의 산출 id 만으로(옛 판과 같은 경계) — 본문은 입력을 다시 흘려 읽어 바깥 정렬로 id 순에 맞춤(실규모 구조)
+    ids = sorted(out_id(r.rid, k) for r, k in pl.picks)
+    plan_chunks = [
+        ids[c * PER_SHARD : (c + 1) * PER_SHARD] for c in range(-(-len(ids) // PER_SHARD))
+    ]
+    sigs = [
+        "sha256:"
+        + hashlib.sha256(
+            (ctx.key + "\n" + f"records.c{c:06d}" + "\n" + "\n".join(cids)).encode()
+        ).hexdigest()
+        for c, cids in enumerate(plan_chunks)
+    ]
+    todo = {c for c in range(len(plan_chunks)) if part.done(f"records.c{c:06d}", sigs[c]) is None}
+    spool = part.root / "spool"
+    shutil.rmtree(spool, ignore_errors=True)
+    evid, stream = sft_outputs(ctx, pl, spool if todo else None)
+    for c, cids in enumerate(plan_chunks):
         rname = f"records.c{c:06d}"
         fname = f"shard_{c:06d}.jsonl.zst"
-        sig = (
-            "sha256:"
-            + hashlib.sha256(
-                (ctx.key + "\n" + rname + "\n" + "\n".join(o["id"] for o in chunk)).encode()
-            ).hexdigest()
-        )
-        if part.done(rname, sig) is None:
-            part.claim(rname, sig)
+        chunk = list(itertools.islice(stream, len(cids))) if stream is not None else []
+        if c in todo:
+            if [o["id"] for o in chunk] != cids:
+                raise Fail(
+                    "postcheck_failed",
+                    f"샤드 {c}: 입력을 다시 읽은 레코드 id 가 계획과 다름(입력이 실행 중에 바뀜?)",
+                )
+            part.claim(rname, sigs[c])
             tmp = part.dir / (fname + ".w")
             write_jsonl_zst(tmp, chunk)
             part.write_file(fname, tmp.read_bytes())
             tmp.unlink()
-            part.complete(rname, sig, {"records": len(chunk)}, [fname])
+            part.complete(rname, sigs[c], {"records": len(chunk)}, [fname])
             written += 1
             if crash_after and written >= crash_after:
                 print(f"{TOOL}: 시험용 중단({BREAK_ENV}={knobs})", file=sys.stderr, flush=True)
                 import os  # noqa: PLC0415
 
                 os._exit(CRASH_EXIT)
+        del chunk
         files.append(fname)
+    shutil.rmtree(spool, ignore_errors=True)
     w = M.ArtifactWriter(out, tool=TOOL, name=name)
     (w.path / "records").mkdir()
     for fname in files:
-        (w.path / "records" / fname).write_bytes((part.dir / fname).read_bytes())
-    expo = exposure_rows(rows)
+        with open(part.dir / fname, "rb") as src, open(w.path / "records" / fname, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    expo = exposure_rows(r.ekey for r, _k in pl.picks)
     write_jsonl_zst(w.path / "exposure.jsonl.zst", expo)
     M.write_resolved_config(w.path, body=ctx.body)
     led = ledger(ctx, pl)
@@ -1422,7 +1534,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
             "max_tokens": p.long_response_max_tokens,
             "dropped": led["dropped"]["long_response"],
         },
-        "mix.evidence_tokens": evidence_tokens(ctx, pl),
+        "mix.evidence_tokens": evid,
         "mix.sft_ledger": led,
         "mix.config_reads": ctx.config_counts,
         "mix.exposure": {
@@ -1432,15 +1544,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         },
         "mix.eval_marked_residual": None,
         "mix.eval_similar": dict(
-            sorted(
-                Counter(
-                    fl
-                    for r, _k in pl.picks
-                    if r.generated
-                    for fl in ((r.rec["meta"].get("gen") or {}).get("flags") or [])
-                    if str(fl).startswith("eval_similar")
-                ).items()
-            )
+            sorted(Counter(fl for r, _k in pl.picks if r.generated for fl in r.flags).items())
         ),
         "mix.v01": {
             "added_units": len(v01_add),
@@ -1549,6 +1653,14 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
 # ───────────────────────────── postcheck(산출 파일만 읽어 독립으로 다시 셈) ─────────────────────────────
 
 
+def _digest(o: Mapping[str, Any], base_id: str | None) -> bytes:
+    """레코드 지문 — 정규 JSON(shards.dumps: 열쇠 정렬)의 sha256. meta.mix 를 빼고, base_id 가 있으면 id 를 입력 id 로 되돌림(산출 → 입력 꼴)."""
+    o2 = {**o, "meta": {k: v for k, v in (o.get("meta") or {}).items() if k != "mix"}}
+    if base_id is not None:
+        o2["id"] = base_id
+    return hashlib.sha256(dumps(o2).encode("utf-8")).digest()
+
+
 def _mixrec_problem(o: Mapping[str, Any]) -> str | None:
     mx = (o.get("meta") or {}).get("mix")
     if not isinstance(mx, Mapping) or set(mx) != set(MIX_KEYS):
@@ -1618,34 +1730,7 @@ def postcheck(
             *probs,
             ("record.required_fields", f"입력을 다시 읽지 못함: {[x.message for x in f][:3]}"),
         ]
-    rows: list[dict[str, Any]] = []
-    try:
-        for line in iter_shards(d / "records"):
-            rows.append(line)
-    except (OSError, ValueError) as e:
-        return [*probs, ("jsonl.parse_utf8", str(e))]
-    prev = None
-    seen: set[str] = set()
-    for o in rows:
-        why = record_problems(o)
-        if why is not None:
-            probs.append((why, str(o.get("id"))[:80]))
-            continue
-        if o["id"] in seen:
-            probs.append(("record.id_unique", o["id"]))
-        seen.add(o["id"])
-        if prev is not None and not prev < o["id"]:
-            probs.append(("record.order_by_id", f"{prev} ≥ {o['id']}"))
-        prev = o["id"]
-        if not nfc_ok(o) or not all(
-            unicodedata.is_normalized("NFC", m["content"]) for m in o["messages"]
-        ):
-            probs.append(("text.nfc", o["id"]))
-        if (mp := _mixrec_problem(o)) is not None:
-            probs.append(("mixrec.fields", f"{o['id']}: {mp}"))
-    if any(n in ("record.required_fields", "mixrec.fields") for n, _m in probs):
-        return probs
-    # 입력과 대조(mixrec.fields — 출력 = 입력 그대로 + meta.mix, 반복 사본 id 규칙)·보존·차단·계보
+    # 보존·차단·계보 재료(id·열쇠만)
     v0, v1 = (
         registry_problems(ctx.one("registry").dir)[2],
         registry_problems(ctx.one("registry_v01").dir)[2],
@@ -1660,93 +1745,152 @@ def postcheck(
     for x in ctx.of("blocklist_add"):
         block["add"] |= {str(r["key"]) for r in blocklist_problems(x.dir, N.KNOWN_NORMS)[2]}
     ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(ctx.one("blocklist").dir / "ids")}
-    src_recs: dict[tuple[str, str], dict[str, Any]] = {}
     lineage: dict[str, dict[str, str | None] | None] = {}
     for x in [*ctx.of("human"), *ctx.of("generated")]:
-        for r in iter_shards(x.dir / "records"):
-            src_recs[(x.key, r["id"])] = r
         lineage[x.key] = lineage_index(out, x.manifest)[0]
+    # 산출을 한 번 흘려 읽음(실규모 구조 — 레코드를 목록에 올리지 않음): 꼴 검사(first)와 대조 검사(second)를 함께 모으고,
+    # 꼴이 깨진 레코드가 있으면 옛 판처럼 꼴 검사 결과만 돌려줌. 입력과의 대조는 레코드 지문(meta.mix 를 빼고 id 를 입력 id 로 되돌린
+    # 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
+    first: list[tuple[str, str]] = []
+    second: list[tuple[str, str]] = []
+    prev = None
+    seen: set[str] = set()
+    digests: dict[tuple[str, str], bytes] = {}
     occ: Counter[tuple[str, str]] = Counter()
+    want: Counter[str] = Counter()
     rows6 = []
-    for o in rows:
-        mx = o["meta"]["mix"]
-        k = mx["repeat"]
-        base_id = o["id"][: -len(f"~r{k}")] if k else o["id"]
-        if k and not o["id"].endswith(f"~r{k}"):
-            probs.append(
-                ("mixrec.fields", f"{o['id']}: 반복 번호 {k} 인데 id 가 ~r{k} 로 끝나지 않음")
-            )
-        src = src_recs.get((mx["input"], base_id))
-        strip = copy.deepcopy(o)
-        strip["id"] = base_id
-        del strip["meta"]["mix"]
-        if src is None or strip != src:
-            probs.append(
-                (
-                    "mixrec.fields",
-                    f"{o['id']}: 입력 {mx['input']} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지)",
+    n_rows = 0
+    try:
+        for o in iter_shards(d / "records"):
+            n_rows += 1
+            why = record_problems(o)
+            if why is not None:
+                first.append((why, str(o.get("id"))[:80]))
+                continue
+            if o["id"] in seen:
+                first.append(("record.id_unique", o["id"]))
+            seen.add(o["id"])
+            if prev is not None and not prev < o["id"]:
+                first.append(("record.order_by_id", f"{prev} ≥ {o['id']}"))
+            prev = o["id"]
+            if not nfc_ok(o) or not all(
+                unicodedata.is_normalized("NFC", m["content"]) for m in o["messages"]
+            ):
+                first.append(("text.nfc", o["id"]))
+            if (mp := _mixrec_problem(o)) is not None:
+                first.append(("mixrec.fields", f"{o['id']}: {mp}"))
+                continue
+            # 입력과 대조(mixrec.fields — 출력 = 입력 그대로 + meta.mix, 반복 사본 id 규칙)·보존·차단·계보
+            mx = o["meta"]["mix"]
+            k = mx["repeat"]
+            base_id = o["id"][: -len(f"~r{k}")] if k else o["id"]
+            if k and not o["id"].endswith(f"~r{k}"):
+                second.append(
+                    ("mixrec.fields", f"{o['id']}: 반복 번호 {k} 인데 id 가 ~r{k} 로 끝나지 않음")
                 )
-            )
-            continue
-        occ[(mx["input"], base_id)] += 1
-        meta = o["meta"]
-        if unit_hit(o, allu) is not None:
-            name = (
-                "split.no_registered_records"
-                if (meta.get("qa_ref") or {}).get("qa_id") in allu["record"]
-                else (
-                    "split.no_registered_docs"
-                    if meta.get("source_doc_id") in allu["doc"]
-                    else "split.no_registered_units"
+            key = (str(mx["input"]), base_id)
+            dg = _digest(o, base_id)
+            if digests.setdefault(key, dg) != dg:
+                second.append(
+                    (
+                        "mixrec.fields",
+                        f"{o['id']}: 같은 입력 레코드의 반복 사본끼리 다름(meta.mix 를 뺀 나머지)",
+                    )
                 )
-            )
-            probs.append((name, f"{o['id']}: 보존 단위(v0·v0.1)에 걸림"))
-            if "gen" in meta:
-                probs.append(("gen.no_held_out", f"{o['id']}: 생성 레코드가 보존 단위에 걸림"))
-        if block_source(o, block, ids) is not None:
-            probs.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
-        lin = lineage.get(mx["input"])
-        if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
-            probs.append(
-                (
-                    "record.lineage",
-                    f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
+                continue
+            occ[key] += 1
+            want[o["meta"]["exposure_key"]] += 1
+            meta = o["meta"]
+            if unit_hit(o, allu) is not None:
+                name = (
+                    "split.no_registered_records"
+                    if (meta.get("qa_ref") or {}).get("qa_id") in allu["record"]
+                    else (
+                        "split.no_registered_docs"
+                        if meta.get("source_doc_id") in allu["doc"]
+                        else "split.no_registered_units"
+                    )
                 )
+                second.append((name, f"{o['id']}: 보존 단위(v0·v0.1)에 걸림"))
+                if "gen" in meta:
+                    second.append(("gen.no_held_out", f"{o['id']}: 생성 레코드가 보존 단위에 걸림"))
+            if block_source(o, block, ids) is not None:
+                second.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
+            lin = lineage.get(mx["input"])
+            if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
+                second.append(
+                    (
+                        "record.lineage",
+                        f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
+                    )
+                )
+            # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ 목록
+            task = meta.get("task") or {}
+            srcn = meta["source"]
+            bl = [
+                b
+                for b, v in (
+                    ("safety", p.general_safety_sources),
+                    ("general", p.general_sources),
+                    ("domain", p.domain_sources or []),
+                )
+                if srcn in v
+            ]
+            gen = "gen" in meta
+            rd = task.get("family") == "reading"
+            row = (
+                bl[0] if len(bl) == 1 else None,
+                bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
+                gen,
+                rd,
+                rd and srcn in ADMIN_DOC_READING_SOURCES,
+                gen and task.get("form") == "explanatory",
+                task.get("safety") if srcn in p.general_safety_sources else None,
+                srcn,
             )
-        # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ 목록
-        task = meta.get("task") or {}
-        srcn = meta["source"]
-        bl = [
-            b
-            for b, v in (
-                ("safety", p.general_safety_sources),
-                ("general", p.general_sources),
-                ("domain", p.domain_sources or []),
-            )
-            if srcn in v
-        ]
-        gen = "gen" in meta
-        rd = task.get("family") == "reading"
-        row = (
-            bl[0] if len(bl) == 1 else None,
-            bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
-            gen,
-            rd,
-            rd and srcn in ADMIN_DOC_READING_SOURCES,
-            gen and task.get("form") == "explanatory",
-            task.get("safety") if srcn in p.general_safety_sources else None,
-            srcn,
+            if (row[0], row[1], row[2], row[3]) != (
+                mx["bucket"],
+                mx["police"],
+                mx["generated"],
+                mx["reading"],
+            ):
+                second.append(
+                    (
+                        "mix.shares_recount",
+                        f"{o['id']}: meta.mix {dict(mx)} ≠ 다시 판정한 값 {row[:4]}",
+                    )
+                )
+            rows6.append(row)
+    except (OSError, ValueError) as e:
+        return [*probs, ("jsonl.parse_utf8", str(e))]
+    probs += first
+    if any(n in ("record.required_fields", "mixrec.fields") for n, _m in first):
+        return probs
+    found: set[tuple[str, str]] = set()
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        for r in iter_shards(x.dir / "records"):
+            key = (x.key, str(r.get("id")))
+            dg = digests.get(key)
+            if dg is None:
+                continue
+            found.add(key)
+            if _digest(r, None) != dg:
+                second.insert(
+                    0,
+                    (
+                        "mixrec.fields",
+                        f"{key[1]}: 입력 {key[0]} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지)",
+                    ),
+                )
+    for key in sorted(set(digests) - found):
+        second.insert(
+            0,
+            (
+                "mixrec.fields",
+                f"{key[1]}: 입력 {key[0]} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지 — 입력에 없음)",
+            ),
         )
-        if (row[0], row[1], row[2], row[3]) != (
-            mx["bucket"],
-            mx["police"],
-            mx["generated"],
-            mx["reading"],
-        ):
-            probs.append(
-                ("mix.shares_recount", f"{o['id']}: meta.mix {dict(mx)} ≠ 다시 판정한 값 {row[:4]}")
-            )
-        rows6.append(row)
+    probs += second
     if over := [k for k, n in occ.items() if n > p.sft_max_repeats]:
         probs.append(
             (
@@ -1793,7 +1937,6 @@ def postcheck(
     except (OSError, ValueError) as e:
         expo = []
         probs.append(("mix.exposure_closure", f"exposure.jsonl.zst 를 읽지 못함: {e}"))
-    want = Counter(o["meta"]["exposure_key"] for o in rows)
     got = {e.get("exposure_key"): e for e in expo}
     keys = [e.get("exposure_key") for e in expo]
     if keys != sorted(want):
@@ -1833,11 +1976,11 @@ def postcheck(
                     f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(REASONS)}",
                 )
             )
-        if led["out"] != len(rows) or led["selected"] != len(occ):
+        if led["out"] != n_rows or led["selected"] != len(occ):
             probs.append(
                 (
                     "mix.sft_ledger_closure",
-                    f"out {led['out']}·selected {led['selected']} ≠ 산출 {len(rows)}·서로 다른 입력 레코드 {len(occ)}",
+                    f"out {led['out']}·selected {led['selected']} ≠ 산출 {n_rows}·서로 다른 입력 레코드 {len(occ)}",
                 )
             )
         for k, v in led["by_input"].items():

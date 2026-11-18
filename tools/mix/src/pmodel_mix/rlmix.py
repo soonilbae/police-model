@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import heapq
+import itertools
 import json
 import re
+import shutil
 import sys
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,7 +43,7 @@ from ._vendor import manifest as M
 from .errors import Fail, recovery
 from .meaning import MEASURES_MEANING
 from .params import RL_CACHE_IGNORE, VIEW_PARAMS, RlParams
-from .shards import iter_shards, read_jsonl_zst, write_jsonl_zst
+from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_zst
 from .typechecks import (
     TRAIN_META_KEYS,
     blocklist_problems,
@@ -67,7 +70,14 @@ RL_CHANCE_MAX = 0.25
 PAIR_KINDS = ("abstain_preferred", "answer_preferred")
 BUCKET_RULE, BUCKET_EXTERNAL = "rule", "external"
 MIX_KEYS = ("bucket", "repeat", "input")
-REASONS = ("excluded_source", "exclude_doc_v01", "registered_unit_v01", "blocklist", "external_cap")
+REASONS = (
+    "excluded_source",
+    "exclude_doc_v01",
+    "registered_unit_v01",
+    "blocklist",
+    "exposure_cap",
+    "external_cap",
+)
 TYPES = {
     "tasks": "rl_tasks",
     "pairs": "preference_jsonl",
@@ -105,15 +115,18 @@ def _order(seed: str, key: str) -> str:
     return hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()
 
 
-@dataclass
+@dataclass(slots=True)
 class Rec:
+    """계획 재료 — 레코드 본문은 들고 있지 않는다(실규모 구조, D2-0532 ③): id·열쇠·셈 칸만. 본문은 쓰기·사후 검사가 입력을 다시 흘려 읽음."""
+
     rid: str
     inp: str  # 입력 키(tasks[0] · pairs[1] · pairs_external[0])
     role: str  # tasks | pairs | pairs_external
-    rec: dict[str, Any]
     source: str
     bucket: str
     order: str
+    ekey: str  # meta.exposure_key
+    fact: tuple[Any, ...]  # 내용 measure 재료(과제 = task_fact, 쌍 = pair_fact)
     why: str | None = None
     block_from: str | None = None
 
@@ -395,20 +408,36 @@ def blk_rec(rec: Mapping[str, Any]) -> Mapping[str, Any]:
     return {"meta": {**meta, "qa": {"question": q, "answer": a}}}
 
 
+def task_fact(r: Mapping[str, Any]) -> tuple[Any, ...]:
+    """과제 내용 measure 재료 — (갈래, 꼴, 원천, 보상 갈래, 검증기, 우연 정답률). 계획(입력)과 사후 재셈(산출)이 같은 함수를 씀."""
+    m = r["meta"]
+    t, rw = m["task"], m["reward"]
+    return (t["family"], t["form"], m["source"], rw["family"], rw["verifier_ref"], t["chance"])
+
+
+def pair_fact(r: Mapping[str, Any], bucket: str) -> tuple[Any, ...]:
+    """쌍 내용 measure 재료 — (pair.kind, 갈래 rule|external, 원천, <think> 표시 있음, 짝 어긋남)."""
+    th = has_think(r)
+    return (r["meta"]["pair"]["kind"], bucket, r["meta"]["source"], th, th and think_unbalanced(r))
+
+
 def classify(rec: dict[str, Any], role: str, inp: str, seed: str) -> Rec:
     meta = rec["meta"]
     if role == "tasks":
         bucket = str(meta["task"]["family"])
+        fact = task_fact(rec)
     else:
         bucket = BUCKET_EXTERNAL if role == "pairs_external" else BUCKET_RULE
+        fact = pair_fact(rec, bucket)
     return Rec(
         rid=rec["id"],
         inp=inp,
         role=role,
-        rec=rec,
         source=str(meta["source"]),
         bucket=bucket,
         order=_order(seed, f"{inp}\x1f{rec['id']}"),
+        ekey=str(meta["exposure_key"]),
+        fact=fact,
     )
 
 
@@ -489,6 +518,15 @@ def _value_findings(p: RlParams) -> list[checks.Finding]:
                 "params.values_present",
                 "param_value_missing",
                 "설정 `mix.seed` 가 아직 정해지지 않았습니다(None) — 기본값으로 대신하지 않음",
+            )
+        )
+    if p.max_tasks_per_exposure_key is None:
+        f.append(
+            checks.Finding(
+                "params.values_present",
+                "param_value_missing",
+                "설정 `rl.mix.max_tasks_per_exposure_key` 가 아직 정해지지 않았습니다(None) — 노출 열쇠당 과제 상한은 사람이 정하는 값이라 "
+                "기본값으로 대신하지 않음(D2-0532 ①). config.local.yaml 에 적고 다시 실행합니다",
             )
         )
     if mx == "pending" and p.pairs_external:
@@ -598,15 +636,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     )
                 )
                 docs = {}
-        rows = list(iter_shards(x.dir / "records"))
-        if p.limit is not None and not A.is_sample(x.manifest, x.dir):
-            keep = set(
-                sorted(
-                    (r.get("id", "") for r in rows),
-                    key=lambda i: hashlib.sha256(i.encode()).hexdigest(),
-                )[: p.limit]
-            )
-            rows = [r for r in rows if r.get("id") in keep]
+        rows = sample_rows(x, p.limit)
         bad: Counter[str] = Counter()
         example: dict[str, str] = {}
         prev = None
@@ -650,7 +680,9 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     example.setdefault(
                         "record.lineage", f"{r['id']}: 원천 문서가 제외 라벨({docs[sd]})"
                     )
-            ctx.recs.append(classify(r, x.role, x.key, p.seed or ""))  # type: ignore[arg-type]
+            rec = classify(r, x.role, x.key, p.seed or "")  # type: ignore[arg-type]
+            rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx)
+            ctx.recs.append(rec)
         for k, n in sorted(bad.items()):
             f.append(
                 checks.Finding(
@@ -669,44 +701,56 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     f"record.id_unique: {grp} 입력들 사이에 같은 id {len(dup)} — {dup[:3]}(산출은 id 하나에 레코드 하나)",
                 )
             )
-    # 거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나
-    for rec in ctx.recs:
-        r = rec.rec
-        if rec.source in p.excluded_sources:
-            rec.why = "excluded_source"
-            continue
-        if (h := S.unit_hit(r, v01)) is not None:
-            rec.why = (
-                "exclude_doc_v01"
-                if h[1].get("train_policy") == "exclude_doc"
-                else "registered_unit_v01"
-            )
-            continue
-        if (b := S.block_source(blk_rec(r), ctx.block, ctx.block_ids)) is not None:  # type: ignore[arg-type]
-            rec.why, rec.block_from = "blocklist", b
+
+
+def drop_reason(
+    r: Mapping[str, Any], source: str, p: RlParams, v01: Mapping[str, Any], ctx: Ctx
+) -> tuple[str | None, str | None]:
+    """거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나: (사유, 차단목록 출처)."""
+    if source in p.excluded_sources:
+        return "excluded_source", None
+    if (h := S.unit_hit(r, v01)) is not None:
+        return (
+            "exclude_doc_v01"
+            if h[1].get("train_policy") == "exclude_doc"
+            else "registered_unit_v01"
+        ), None
+    if (b := S.block_source(blk_rec(r), ctx.block, ctx.block_ids)) is not None:  # type: ignore[arg-type]
+        return "blocklist", b
+    return None, None
+
+
+def sample_rows(x: S.In, limit: int | None) -> Iterator[dict[str, Any]]:
+    """입력 레코드를 흘려 읽음 — 표본 실행(limit)이고 입력이 전체 산출이면 id 해시 순 앞 N 만(먼저 id 만 한 번 훑음)."""
+    if limit is None or A.is_sample(x.manifest, x.dir):
+        yield from iter_shards(x.dir / "records")
+        return
+    keep = set(
+        sorted(
+            (r.get("id", "") for r in iter_shards(x.dir / "records")),
+            key=lambda i: hashlib.sha256(i.encode()).hexdigest(),
+        )[:limit]
+    )
+    for r in iter_shards(x.dir / "records"):
+        if r.get("id") in keep:
+            yield r
 
 
 # ───────────────────────────── 계획(외부 쌍 상한) ─────────────────────────────
 
 
 def ext_allowed(share: float | str, rule: int, ext: int) -> int:
-    """외부 쌍 몫 ≤ share 가 되는 외부 쌍 최대 수: ext / (ext + rule) ≤ share ⇔ ext ≤ share × rule / (1 − share)."""
+    """외부 쌍 몫(외부 ÷ 규칙 쌍 — D2-0532 ②, D2-0116 ⑪ 「규칙 파생 쌍 대비」) ≤ share 가 되는 외부 쌍 최대 수: ext ≤ share × rule."""
     if share == "pending":
         return 0
-    s = float(share)
-    if s >= 1:
-        return ext
-    return min(ext, int(s * rule / (1 - s) + 1e-9))
+    return min(ext, int(float(share) * rule + 1e-9))
 
 
-def shares_of_pairs(p: RlParams, ext_n: int, total: int) -> dict[str, dict[str, Any]]:
-    """mix.shares(쌍 산출) — rl `external_pairs`: 외부 쌍 수 ÷ 선호 쌍 수(상한, 오차 0). pending 이면 외부 쌍 0 이어야 함(명목은 받은 글 그대로)."""
+def shares_of_pairs(p: RlParams, ext_n: int, rule_n: int) -> dict[str, dict[str, Any]]:
+    """mix.shares(쌍 산출) — rl `external_pairs`: 외부 쌍 수 ÷ 규칙 선호 쌍 수(상한, 오차 0 — D2-0532 ②). pending 이면 외부 쌍 0 이어야 함(명목은 받은 글 그대로)."""
     nominal = p.external_preference_max_share
-    real = (ext_n / total) if total else None
-    if nominal == "pending":
-        ok = ext_n == 0
-    else:
-        ok = real is None or ext_n <= float(nominal) * total + 1e-9
+    real = (ext_n / rule_n) if rule_n else None
+    ok = ext_n == 0 if nominal == "pending" else ext_n <= float(nominal) * rule_n + 1e-9
     return {
         "external_pairs": {
             "key": "rl.external_preference.max_share",
@@ -714,21 +758,61 @@ def shares_of_pairs(p: RlParams, ext_n: int, total: int) -> dict[str, dict[str, 
             "nominal": nominal,
             "realized": real,
             "tolerance": 0.0,
-            "granularity": (0.5 / total) if total else None,
+            "granularity": (0.5 / rule_n) if rule_n else None,
             "basis": "records",
             "numerator": ext_n,
-            "denominator": total,
+            "denominator": rule_n,
             "ok": bool(ok),
         }
     }
 
 
+def shares_of_tasks(
+    p: RlParams, counts: Mapping[str, int], keys_over: int | None, dropped: int | None
+) -> dict[str, dict[str, Any]]:
+    """mix.shares(과제 산출) — rl `tasks_per_exposure_key`: 노출 열쇠 하나에서 나온 과제 수의 최댓값(상한 rl.mix.max_tasks_per_exposure_key, 오차 0 —
+    D2-0532 ①). 몫이 아니라 열쇠당 건수라 분모는 null. keys_over·dropped = 계획이 상한으로 덜어낸 열쇠 수·과제 수(산출만으로는 셀 수 없음 —
+    사후 검사는 장부 dropped.exposure_cap 과 대조)."""
+    cap = p.max_tasks_per_exposure_key
+    mx = max(counts.values(), default=0)
+    return {
+        "tasks_per_exposure_key": {
+            "key": "rl.mix.max_tasks_per_exposure_key",
+            "kind": "cap",
+            "nominal": cap,
+            "realized": mx,
+            "tolerance": 0.0,
+            "granularity": None,
+            "basis": "records_per_exposure_key",
+            "numerator": mx,
+            "denominator": None,
+            "keys_over": keys_over,
+            "dropped": dropped,
+            "ok": cap is not None and mx <= cap,
+        }
+    }
+
+
 def plan(ctx: Ctx) -> None:
-    """외부 쌍이 상한을 넘으면 넘는 쪽을 순서(sha256) 끝에서 덜어냄. 과제·규칙 쌍은 거름을 통과한 것 전부."""
+    """과제: 노출 열쇠당 상한(rl.mix.max_tasks_per_exposure_key)을 넘으면 그 열쇠의 과제를 순서(sha256(seed:입력␟id)) 끝에서 덜어냄.
+    쌍: 외부 쌍이 상한을 넘으면 넘는 쪽을 순서 끝에서 덜어냄. 나머지는 거름을 통과한 것 전부."""
     p = ctx.params
     assert p is not None
     el = [r for r in ctx.recs if r.why is None]
-    tasks = [r for r in el if r.role == "tasks"]
+    cap = p.max_tasks_per_exposure_key
+    by_key: dict[str, list[Rec]] = {}
+    for r in el:
+        if r.role == "tasks":
+            by_key.setdefault(r.ekey, []).append(r)
+    keys_over = dropped = 0
+    for rs in by_key.values():
+        if cap is not None and len(rs) > cap:
+            keys_over += 1
+            rs.sort(key=lambda r: r.order)
+            for r in rs[cap:]:
+                r.why = "exposure_cap"
+                dropped += 1
+    tasks = [r for r in el if r.role == "tasks" and r.why is None]
     rule = [r for r in el if r.role == "pairs"]
     ext = sorted((r for r in el if r.role == "pairs_external"), key=lambda r: r.order)
     keep = ext_allowed(p.external_preference_max_share, len(rule), len(ext))
@@ -737,8 +821,8 @@ def plan(ctx: Ctx) -> None:
     pairs = [*rule, *ext[:keep]]
     ctx.sel = {ROLE_TASKS: tasks, ROLE_PAIRS: pairs}
     ctx.shares = {
-        ROLE_TASKS: {},
-        ROLE_PAIRS: shares_of_pairs(p, len(ext[:keep]), len(pairs)),
+        ROLE_TASKS: shares_of_tasks(p, Counter(r.ekey for r in tasks), keys_over, dropped),
+        ROLE_PAIRS: shares_of_pairs(p, len(ext[:keep]), len(rule)),
     }
 
 
@@ -912,14 +996,32 @@ def body_and_key(p: RlParams, role: str) -> tuple[dict[str, Any], str]:
     return body, key
 
 
-def output_rows(recs: Iterable[Rec]) -> list[dict[str, Any]]:
-    rows = []
-    for r in recs:
-        o = copy.deepcopy(r.rec)
-        o["meta"]["mix"] = {"bucket": r.bucket, "repeat": 0, "input": r.inp}
-        rows.append(o)
-    rows.sort(key=lambda o: o["id"])
-    return rows
+def with_mix(r: Mapping[str, Any], rec: Rec) -> dict[str, Any]:
+    o = copy.deepcopy(dict(r))
+    o["meta"]["mix"] = {"bucket": rec.bucket, "repeat": 0, "input": rec.inp}
+    return o
+
+
+def output_stream(ctx: Ctx, role: str) -> Iterator[dict[str, Any]]:
+    """산출 레코드를 id 순으로 흘려 냄 — 입력마다 다시 흘려 읽고(입력은 id 오름차순 — precheck record.order_by_id) 고른 것만 meta.mix 를 붙여
+    id 로 합침(heapq.merge). 산출은 id 하나에 레코드 하나(record.id_unique)라 합친 순서 = id 정렬 순서(옛 판의 목록 정렬과 같은 바이트)."""
+    p = ctx.params
+    assert p is not None
+    picked: dict[str, dict[str, Rec]] = {}
+    for r in ctx.sel[role]:
+        picked.setdefault(r.inp, {})[r.rid] = r
+
+    def one(x: S.In) -> Iterator[dict[str, Any]]:
+        want = picked.get(x.key) or {}
+        if not want:
+            return
+        for r in sample_rows(x, p.limit):
+            rec = want.get(r.get("id"))  # type: ignore[arg-type]
+            if rec is not None:
+                yield with_mix(r, rec)
+
+    streams = [one(x) for rr in GROUP[role] for x in ctx.of(rr)]
+    yield from heapq.merge(*streams, key=lambda o: o["id"])
 
 
 def rl_meaning() -> dict[str, Any]:
@@ -929,8 +1031,8 @@ def rl_meaning() -> dict[str, Any]:
     }
 
 
-def exposure_rows(rows: list[dict[str, Any]], role: str) -> list[dict[str, Any]]:
-    c = Counter(o["meta"]["exposure_key"] for o in rows)
+def exposure_rows(ekeys: Iterable[str], role: str) -> list[dict[str, Any]]:
+    c = Counter(ekeys)
     ch = CHANNEL[role]
     return [{"exposure_key": k, "count": n, "by_channel": {ch: n}} for k, n in sorted(c.items())]
 
@@ -962,20 +1064,16 @@ def ledger(ctx: Ctx, role: str) -> dict[str, Any]:
     return {**tot, "by_input": dict(sorted(by.items()))}
 
 
-def tasks_content(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """mix.rl_tasks — 산출 과제를 센 값(갈래·꼴·원천·보상 갈래·검증기·우연 정답률). 계획과 사후 재셈이 같은 정의를 씀."""
-    chances = [r["meta"]["task"]["chance"] for r in rows]
+def tasks_content(facts: list[tuple[Any, ...]]) -> dict[str, Any]:
+    """mix.rl_tasks — 산출 과제를 센 값(갈래·꼴·원천·보상 갈래·검증기·우연 정답률). 재료 = task_fact — 계획과 사후 재셈이 같은 정의를 씀."""
+    chances = [f[5] for f in facts]
     return {
-        "records": len(rows),
-        "by_family": dict(sorted(Counter(r["meta"]["task"]["family"] for r in rows).items())),
-        "by_form": dict(sorted(Counter(r["meta"]["task"]["form"] for r in rows).items())),
-        "by_source": dict(sorted(Counter(r["meta"]["source"] for r in rows).items())),
-        "by_reward_family": dict(
-            sorted(Counter(r["meta"]["reward"]["family"] for r in rows).items())
-        ),
-        "by_verifier_ref": dict(
-            sorted(Counter(r["meta"]["reward"]["verifier_ref"] for r in rows).items())
-        ),
+        "records": len(facts),
+        "by_family": dict(sorted(Counter(f[0] for f in facts).items())),
+        "by_form": dict(sorted(Counter(f[1] for f in facts).items())),
+        "by_source": dict(sorted(Counter(f[2] for f in facts).items())),
+        "by_reward_family": dict(sorted(Counter(f[3] for f in facts).items())),
+        "by_verifier_ref": dict(sorted(Counter(f[4] for f in facts).items())),
         "chance": {
             "max": max(chances) if chances else None,
             "threshold": RL_CHANCE_MAX,
@@ -984,26 +1082,26 @@ def tasks_content(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def pairs_content(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    thinks = [r for r in rows if has_think(r)]
+def pairs_content(facts: list[tuple[Any, ...]]) -> dict[str, Any]:
+    """mix.rl_pairs — 재료 = pair_fact."""
     return {
-        "records": len(rows),
-        "by_kind": dict(sorted(Counter(r["meta"]["pair"]["kind"] for r in rows).items())),
-        "by_bucket": dict(sorted(Counter(r["meta"]["mix"]["bucket"] for r in rows).items())),
-        "by_source": dict(sorted(Counter(r["meta"]["source"] for r in rows).items())),
+        "records": len(facts),
+        "by_kind": dict(sorted(Counter(f[0] for f in facts).items())),
+        "by_bucket": dict(sorted(Counter(f[1] for f in facts).items())),
+        "by_source": dict(sorted(Counter(f[2] for f in facts).items())),
         "thinking": {
-            "pairs_with_think_tag": len(thinks),
-            "unbalanced": sum(1 for r in thinks if think_unbalanced(r)),
+            "pairs_with_think_tag": sum(1 for f in facts if f[3]),
+            "unbalanced": sum(1 for f in facts if f[4]),
         },
     }
 
 
-def abstention(role: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+def abstention(role: str, facts: list[tuple[Any, ...]]) -> dict[str, Any]:
     """mix.rl_abstention — 기권률 보고용 표지를 산출에서 센 값(이 산출 쪽만, 다른 쪽은 null). 과제: 독해 갈래에서 답 없음 꼴(form = unanswerable)의 몫.
     쌍: pair.kind 별 수와 기권 선호 몫."""
     if role == ROLE_TASKS:
-        read = [r for r in rows if r["meta"]["task"]["family"] == "reading"]
-        un = sum(1 for r in read if r["meta"]["task"]["form"] == "unanswerable")
+        read = [f for f in facts if f[0] == "reading"]
+        un = sum(1 for f in read if f[1] == "unanswerable")
         return {
             "tasks": {
                 "reading": len(read),
@@ -1012,7 +1110,7 @@ def abstention(role: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
             },
             "pairs": None,
         }
-    c = Counter(r["meta"]["pair"]["kind"] for r in rows)
+    c = Counter(f[0] for f in facts)
     n = sum(c.values())
     return {
         "tasks": None,
@@ -1035,7 +1133,7 @@ def exposure_measure(expo: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def measures_of(
-    ctx: Ctx, role: str, rows: list[dict[str, Any]], expo: list[dict[str, Any]], knobs: Any
+    ctx: Ctx, role: str, facts: list[tuple[Any, ...]], expo: list[dict[str, Any]], knobs: Any
 ) -> dict[str, Any]:
     p = ctx.params
     assert p is not None
@@ -1056,11 +1154,11 @@ def measures_of(
     return {
         "mix.shares": ctx.shares[role],
         "mix.rl_ledger": led,
-        "mix.rl_tasks": {**tasks_content(rows), "verifier": bundle_summary(ctx)}
+        "mix.rl_tasks": {**tasks_content(facts), "verifier": bundle_summary(ctx)}
         if role == ROLE_TASKS
         else None,
-        "mix.rl_pairs": pairs_content(rows) if role == ROLE_PAIRS else None,
-        "mix.rl_abstention": abstention(role, rows),
+        "mix.rl_pairs": pairs_content(facts) if role == ROLE_PAIRS else None,
+        "mix.rl_abstention": abstention(role, facts),
         "mix.config_reads": ctx.config_counts,
         "mix.exposure": exposure_measure(expo),
         "mix.eval_marked_residual": None,
@@ -1131,52 +1229,65 @@ def _run_rl(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
     written = 0
     parts: dict[str, P.Partial] = {}
     files: dict[str, list[str]] = {}
-    rows_of: dict[str, list[dict[str, Any]]] = {}
     for role in ROLES:
-        rows = output_rows(ctx.sel[role])
-        rows_of[role] = rows
+        # 샤드 경계·서명은 계획의 id 만으로(옛 판과 같은 경계) — 본문은 아직 안 끝난 샤드가 있을 때만 입력을 다시 흘려 읽어 채움
+        ids = sorted(r.rid for r in ctx.sel[role])
         part = parts[role] = P.Partial(out, ctx.keys[role], STAGE[role])
         files[role] = []
-        for c in range(0, max(1, -(-len(rows) // PER_SHARD))):
-            chunk = rows[c * PER_SHARD : (c + 1) * PER_SHARD]
-            if not chunk:
-                break
+        plan_chunks = [
+            ids[c * PER_SHARD : (c + 1) * PER_SHARD] for c in range(-(-len(ids) // PER_SHARD))
+        ]
+        sigs = [
+            "sha256:"
+            + hashlib.sha256(
+                (ctx.keys[role] + "\n" + f"records.c{c:06d}" + "\n" + "\n".join(cids)).encode()
+            ).hexdigest()
+            for c, cids in enumerate(plan_chunks)
+        ]
+        todo = {
+            c for c in range(len(plan_chunks)) if part.done(f"records.c{c:06d}", sigs[c]) is None
+        }
+        stream = output_stream(ctx, role) if todo else None
+        for c, cids in enumerate(plan_chunks):
             rname = f"records.c{c:06d}"
             fname = f"shard_{c:06d}.jsonl.zst"
-            sig = (
-                "sha256:"
-                + hashlib.sha256(
-                    (
-                        ctx.keys[role] + "\n" + rname + "\n" + "\n".join(o["id"] for o in chunk)
-                    ).encode()
-                ).hexdigest()
-            )
-            if part.done(rname, sig) is None:
-                part.claim(rname, sig)
+            assert stream is not None or c not in todo
+            chunk = list(itertools.islice(stream, len(cids))) if stream is not None else []
+            if c in todo:
+                if [o["id"] for o in chunk] != cids:
+                    raise Fail(
+                        "postcheck_failed",
+                        f"{OUT_TYPE[role]} 샤드 {c}: 입력을 다시 읽은 레코드 id 가 계획과 다름(입력이 실행 중에 바뀜?)",
+                    )
+                part.claim(rname, sigs[c])
                 tmp = part.dir / (fname + ".w")
                 write_jsonl_zst(tmp, chunk)
                 part.write_file(fname, tmp.read_bytes())
                 tmp.unlink()
-                part.complete(rname, sig, {"records": len(chunk)}, [fname])
+                part.complete(rname, sigs[c], {"records": len(chunk)}, [fname])
                 written += 1
                 if crash_after and written >= crash_after:
                     print(f"{TOOL}: 시험용 중단({BREAK_ENV}={knobs})", file=sys.stderr, flush=True)
                     import os  # noqa: PLC0415
 
                     os._exit(CRASH_EXIT)
+            del chunk
             files[role].append(fname)
     finals: dict[str, Path] = {}
     walls: dict[str, float] = {}
     for role in ROLES:
-        rows = rows_of[role]
         w = M.ArtifactWriter(out, tool=TOOL, name=names[role])
         (w.path / "records").mkdir()
         for fname in files[role]:
-            (w.path / "records" / fname).write_bytes((parts[role].dir / fname).read_bytes())
-        expo = exposure_rows(rows, role)
+            with (
+                open(parts[role].dir / fname, "rb") as src,
+                open(w.path / "records" / fname, "wb") as dst,
+            ):
+                shutil.copyfileobj(src, dst)
+        expo = exposure_rows((r.ekey for r in ctx.sel[role]), role)
         write_jsonl_zst(w.path / "exposure.jsonl.zst", expo)
         M.write_resolved_config(w.path, body=ctx.bodies[role])
-        meas = measures_of(ctx, role, rows, expo, knobs)
+        meas = measures_of(ctx, role, [r.fact for r in ctx.sel[role]], expo, knobs)
         probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.bodies[role]["params"])
         if probs:
             raise Fail(
@@ -1358,45 +1469,7 @@ def postcheck(
         ctx.aliases = {
             str(k): [str(x) for x in v] for k, v in (bundle.get("aliases") or {}).items()
         }
-    rows: list[dict[str, Any]] = []
-    try:
-        for line in iter_shards(d / "records"):
-            rows.append(line)
-    except (OSError, ValueError) as e:
-        return [*probs, ("jsonl.parse_utf8", str(e))]
     think_checked = p.thinking_span_in_loss is False
-    prev = None
-    seen: set[str] = set()
-    for o in rows:
-        shape = (
-            task_problems(o) if role == ROLE_TASKS else pair_problems(o, external=_is_ext_row(o))
-        )
-        if shape is not None:
-            probs.append((shape, str(o.get("id"))[:80]))
-            continue
-        if o["id"] in seen:
-            probs.append(("record.id_unique", o["id"]))
-        seen.add(o["id"])
-        if prev is not None and not prev < o["id"]:
-            probs.append(("record.order_by_id", f"{prev} ≥ {o['id']}"))
-        prev = o["id"]
-        if not nfc_ok(o):
-            probs.append(("text.nfc", o["id"]))
-        if (mp := _mixrec_problem(o, role)) is not None:
-            probs.append(("mixrec.fields", f"{o['id']}: {mp}"))
-    if any(
-        n
-        in (
-            "record.required_fields",
-            "mixrec.fields",
-            "reward.fields",
-            "pair.roles",
-            "pair.enums",
-            "messages.prompt_roles",
-        )
-        for n, _m in probs
-    ):
-        return probs
     v0, v1 = (
         registry_problems(ctx.one("registry").dir)[2],
         registry_problems(ctx.one("registry_v01").dir)[2],
@@ -1411,82 +1484,152 @@ def postcheck(
     for x in ctx.of("blocklist_add"):
         block["add"] |= {str(r["key"]) for r in blocklist_problems(x.dir, N.KNOWN_NORMS)[2]}
     ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(ctx.one("blocklist").dir / "ids")}
-    src_recs: dict[tuple[str, str], dict[str, Any]] = {}
     lineage: dict[str, dict[str, str | None] | None] = {}
     for rr in GROUP[role]:
         for x in ctx.of(rr):
-            for r in iter_shards(x.dir / "records"):
-                src_recs[(x.key, r["id"])] = r
             lineage[x.key] = None if rr == "pairs_external" else lineage_of(out, x)
-    ext_n = 0
-    for o in rows:
-        mx = o["meta"]["mix"]
-        src = src_recs.get((mx["input"], o["id"]))
-        strip = copy.deepcopy(o)
-        del strip["meta"]["mix"]
-        if src is None or strip != src:
-            probs.append(
-                (
-                    "mixrec.fields",
-                    f"{o['id']}: 입력 {mx['input']} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지)",
-                )
+    # 산출을 한 번 흘려 읽음(실규모 구조 — 레코드를 목록에 올리지 않음): 꼴 검사(first)와 대조 검사(second)를 함께 모으고,
+    # 꼴이 깨진 레코드가 있으면 옛 판처럼 꼴 검사 결과만 돌려줌. 입력과의 대조는 레코드 지문(meta.mix 를 뺀 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
+    structural = (
+        "record.required_fields",
+        "mixrec.fields",
+        "reward.fields",
+        "pair.roles",
+        "pair.enums",
+        "messages.prompt_roles",
+    )
+    first: list[tuple[str, str]] = []
+    second: list[tuple[str, str]] = []
+    prev = None
+    seen: set[str] = set()
+    digests: dict[tuple[str, str], bytes] = {}
+    facts: list[tuple[Any, ...]] = []
+    want_c: Counter[str] = Counter()
+    n_in_out: Counter[str] = Counter()
+    n_rows = ext_n = 0
+    try:
+        for o in iter_shards(d / "records"):
+            n_rows += 1
+            shape = (
+                task_problems(o)
+                if role == ROLE_TASKS
+                else pair_problems(o, external=_is_ext_row(o))
             )
-            continue
-        meta = o["meta"]
-        ext = mx["input"].startswith("pairs_external[")
-        if role == ROLE_TASKS:
-            want_bucket = str(meta["task"]["family"])
-        else:
-            want_bucket = BUCKET_EXTERNAL if ext else BUCKET_RULE
-        if mx["bucket"] != want_bucket:
-            probs.append(
-                (
-                    "mix.shares_recount",
-                    f"{o['id']}: meta.mix.bucket {mx['bucket']!r} ≠ 다시 판정한 값 {want_bucket!r}",
-                )
-            )
-        ext_n += ext
-        if S.unit_hit(o, allu) is not None:
-            name = (
-                "split.no_registered_records"
-                if (meta.get("qa_ref") or {}).get("qa_id") in allu["record"]
-                else (
-                    "split.no_registered_docs"
-                    if meta.get("source_doc_id") in allu["doc"]
-                    else "split.no_registered_units"
-                )
-            )
-            probs.append((name, f"{o['id']}: 보존 단위(v0·v0.1)에 걸림"))
-        if S.block_source(blk_rec(o), block, ids) is not None:  # type: ignore[arg-type]
-            probs.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
-        if not ext:
-            lin = lineage.get(mx["input"])
-            if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
-                probs.append(
+            if shape is not None:
+                first.append((shape, str(o.get("id"))[:80]))
+                if shape in structural:
+                    continue
+            else:
+                if o["id"] in seen:
+                    first.append(("record.id_unique", o["id"]))
+                seen.add(o["id"])
+                if prev is not None and not prev < o["id"]:
+                    first.append(("record.order_by_id", f"{prev} ≥ {o['id']}"))
+                prev = o["id"]
+                if not nfc_ok(o):
+                    first.append(("text.nfc", o["id"]))
+                if (mp := _mixrec_problem(o, role)) is not None:
+                    first.append(("mixrec.fields", f"{o['id']}: {mp}"))
+                    continue
+            meta = o["meta"]
+            mx = meta.get("mix")
+            if not isinstance(mx, Mapping) or _mixrec_problem(o, role) is not None:
+                continue
+            digests[(str(mx["input"]), o["id"])] = _digest(o)
+            ext = mx["input"].startswith("pairs_external[")
+            if role == ROLE_TASKS:
+                want_bucket = str(meta["task"]["family"])
+                facts.append(task_fact(o))
+            else:
+                want_bucket = BUCKET_EXTERNAL if ext else BUCKET_RULE
+                facts.append(pair_fact(o, mx["bucket"]))
+            want_c[meta["exposure_key"]] += 1
+            n_in_out[mx["input"]] += 1
+            if mx["bucket"] != want_bucket:
+                second.append(
                     (
-                        "record.lineage",
-                        f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
+                        "mix.shares_recount",
+                        f"{o['id']}: meta.mix.bucket {mx['bucket']!r} ≠ 다시 판정한 값 {want_bucket!r}",
                     )
                 )
-        if role == ROLE_TASKS:
-            for k in row_problems(o, "tasks", ctx, think_checked):
-                probs.append(
-                    (
-                        "reward.verifier_in_bundle"
-                        if k == "reward.verifier_in_bundle"
-                        else "reward.fields",
-                        f"{o['id']}: {k}"
-                        + (
-                            f"(chance {meta['task']['chance']} ≥ {RL_CHANCE_MAX})"
-                            if k == "rl.chance"
-                            else ""
+            ext_n += ext
+            if S.unit_hit(o, allu) is not None:
+                name = (
+                    "split.no_registered_records"
+                    if (meta.get("qa_ref") or {}).get("qa_id") in allu["record"]
+                    else (
+                        "split.no_registered_docs"
+                        if meta.get("source_doc_id") in allu["doc"]
+                        else "split.no_registered_units"
+                    )
+                )
+                second.append((name, f"{o['id']}: 보존 단위(v0·v0.1)에 걸림"))
+            if S.block_source(blk_rec(o), block, ids) is not None:  # type: ignore[arg-type]
+                second.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
+            if not ext:
+                lin = lineage.get(mx["input"])
+                if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
+                    second.append(
+                        (
+                            "record.lineage",
+                            f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
+                        )
+                    )
+            if role == ROLE_TASKS:
+                for k in row_problems(o, "tasks", ctx, think_checked):
+                    second.append(
+                        (
+                            "reward.verifier_in_bundle"
+                            if k == "reward.verifier_in_bundle"
+                            else "reward.fields",
+                            f"{o['id']}: {k}"
+                            + (
+                                f"(chance {meta['task']['chance']} ≥ {RL_CHANCE_MAX})"
+                                if k == "rl.chance"
+                                else ""
+                            ),
+                        )
+                    )
+            elif think_checked and think_unbalanced(o):
+                second.append(("pair.enums", f"{o['id']}: <think> 표시가 짝이 맞지 않음"))
+    except (OSError, ValueError) as e:
+        return [*probs, ("jsonl.parse_utf8", str(e))]
+    probs += first
+    if any(n in structural for n, _m in first):
+        return probs
+    # 입력 대조(mixrec.fields — 산출 = 입력 그대로 + meta.mix): 입력을 다시 흘려 읽어 지문 비교
+    found: set[tuple[str, str]] = set()
+    for rr in GROUP[role]:
+        for x in ctx.of(rr):
+            for r in iter_shards(x.dir / "records"):
+                k = (x.key, str(r.get("id")))
+                dg = digests.get(k)
+                if dg is None:
+                    continue
+                found.add(k)
+                if _digest(r, strip=False) != dg:
+                    second.insert(
+                        0,
+                        (
+                            "mixrec.fields",
+                            f"{k[1]}: 입력 {k[0]} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지)",
                         ),
                     )
-                )
-        elif think_checked and think_unbalanced(o):
-            probs.append(("pair.enums", f"{o['id']}: <think> 표시가 짝이 맞지 않음"))
-    # 몫(mix.shares_recount) — 쌍 산출만 규칙이 있음
-    re_sh = shares_of_pairs(p, ext_n, len(rows)) if role == ROLE_PAIRS else {}
+    for k in sorted(set(digests) - found):
+        second.insert(
+            0,
+            (
+                "mixrec.fields",
+                f"{k[1]}: 입력 {k[0]} 의 레코드와 같지 않음(meta.mix 를 뺀 나머지 — 입력에 없음)",
+            ),
+        )
+    probs += second
+    # 몫(mix.shares_recount) — 과제: 노출 열쇠당 과제 수 상한, 쌍: 외부 쌍 몫
+    if role == ROLE_PAIRS:
+        re_sh = shares_of_pairs(p, ext_n, n_rows - ext_n)
+    else:
+        m_t = (meas.get("mix.shares") or {}).get("tasks_per_exposure_key") or {}
+        re_sh = shares_of_tasks(p, want_c, m_t.get("keys_over"), m_t.get("dropped"))
     m_sh = meas.get("mix.shares")
     if not isinstance(m_sh, Mapping) or set(re_sh) != set(m_sh):
         probs.append(("mix.shares_recount", f"규칙 이름 {m_sh!r} ≠ 다시 센 {sorted(re_sh)}"))
@@ -1511,7 +1654,9 @@ def postcheck(
     # 내용 measure 재셈(mix.rl_tasks · mix.rl_pairs · mix.rl_abstention)
     if role == ROLE_TASKS:
         want = (
-            {**tasks_content(rows), "verifier": bundle_summary(ctx)} if bundle is not None else None
+            {**tasks_content(facts), "verifier": bundle_summary(ctx)}
+            if bundle is not None
+            else None
         )
         if meas.get("mix.rl_pairs") is not None:
             probs.append(("mix.shares_recount", "mix.rl_pairs 는 과제 산출에서 null 이어야 함"))
@@ -1520,9 +1665,9 @@ def postcheck(
     else:
         if meas.get("mix.rl_tasks") is not None:
             probs.append(("mix.shares_recount", "mix.rl_tasks 는 쌍 산출에서 null 이어야 함"))
-        if meas.get("mix.rl_pairs") != pairs_content(rows):
+        if meas.get("mix.rl_pairs") != pairs_content(facts):
             probs.append(("mix.shares_recount", "mix.rl_pairs ≠ 산출을 다시 센 값"))
-    if meas.get("mix.rl_abstention") != abstention(role, rows):
+    if meas.get("mix.rl_abstention") != abstention(role, facts):
         probs.append(("mix.shares_recount", "mix.rl_abstention ≠ 산출을 다시 센 값"))
     # 노출 장부(mix.exposure_closure)
     try:
@@ -1530,7 +1675,6 @@ def postcheck(
     except (OSError, ValueError) as e:
         expo = []
         probs.append(("mix.exposure_closure", f"exposure.jsonl.zst 를 읽지 못함: {e}"))
-    want_c = Counter(o["meta"]["exposure_key"] for o in rows)
     got_e = {e.get("exposure_key"): e for e in expo}
     keys = [e.get("exposure_key") for e in expo]
     if keys != sorted(want_c):
@@ -1566,8 +1710,8 @@ def postcheck(
                     f"dropped 사유 {sorted(led['dropped'])} ≠ 닫힌 목록 {list(REASONS)}",
                 )
             )
-        if led["out"] != len(rows):
-            probs.append(("mix.rl_ledger_closure", f"out {led['out']} ≠ 산출 {len(rows)}"))
+        if led["out"] != n_rows:
+            probs.append(("mix.rl_ledger_closure", f"out {led['out']} ≠ 산출 {n_rows}"))
         want_in = {x.key for rr in GROUP[role] for x in ctx.of(rr)}
         if set(led["by_input"]) != want_in:
             probs.append(("mix.rl_ledger_closure", "by_input 이 입력 역할과 맞지 않음"))
@@ -1579,7 +1723,17 @@ def postcheck(
                 probs.append(("mix.rl_ledger_closure", f"Σ by_input.{k} ≠ {k}"))
         if role == ROLE_TASKS and led["dropped"]["external_cap"] != 0:
             probs.append(("mix.rl_ledger_closure", "과제 산출에 external_cap 으로 뺀 수가 있음"))
-        n_in_out = Counter(o["meta"]["mix"]["input"] for o in rows)
+        if role == ROLE_PAIRS and led["dropped"]["exposure_cap"] != 0:
+            probs.append(("mix.rl_ledger_closure", "쌍 산출에 exposure_cap 으로 뺀 수가 있음"))
+        if role == ROLE_TASKS:
+            st = (meas.get("mix.shares") or {}).get("tasks_per_exposure_key") or {}
+            if st.get("dropped") != led["dropped"]["exposure_cap"]:
+                probs.append(
+                    (
+                        "mix.rl_ledger_closure",
+                        f"mix.shares.tasks_per_exposure_key.dropped {st.get('dropped')} ≠ dropped.exposure_cap {led['dropped']['exposure_cap']}",
+                    )
+                )
         if any(led["by_input"].get(k, {}).get("out") != n for k, n in n_in_out.items()):
             probs.append(
                 (
@@ -1602,6 +1756,13 @@ def postcheck(
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.rl_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
     return probs
+
+
+def _digest(o: Mapping[str, Any], *, strip: bool = True) -> bytes:
+    """레코드 지문 — 정규 JSON(shards.dumps: 열쇠 정렬)의 sha256. strip 이면 meta.mix 를 뺀 나머지(산출 → 입력 꼴)."""
+    if strip:
+        o = {**o, "meta": {k: v for k, v in (o.get("meta") or {}).items() if k != "mix"}}
+    return hashlib.sha256(dumps(o).encode("utf-8")).digest()
 
 
 def _is_ext_row(o: Mapping[str, Any]) -> bool:

@@ -200,6 +200,7 @@ CONFIG_READS: dict[str, Any] = {
         "synth.domain_doc_qa.cpt_forms_*",
         "synth.domain_doc_qa.explanatory_max_share",
         "rl.external_preference",
+        "rl.mix",
         "qa.context_to_cpt",
         "qa.knowledge_dialog_reference_loss",
         "experiments.arm_params",
@@ -302,6 +303,7 @@ CONFIG_READS: dict[str, Any] = {
         "synth.qa_share_unit": {"read": "blend:qa_share_unit"},
         "rl.external_preference.max_share": {"read": "rl:external_preference_max_share"},
         "rl.external_preference.thinking_span_in_loss": {"read": "rl:thinking_span_in_loss"},
+        "rl.mix.max_tasks_per_exposure_key": {"read": "rl:max_tasks_per_exposure_key"},
         "qa.context_to_cpt": {
             "read": ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"]
         },
