@@ -204,7 +204,6 @@ CONFIG_READS: dict[str, Any] = {
         "qa.knowledge_dialog_reference_loss",
         "experiments.arm_params",
     ],
-    "planned_commands": ["rl"],
     "views": {
         "cfg_mix": "mix",
         "cfg_replay": "replay",
@@ -222,6 +221,7 @@ CONFIG_READS: dict[str, Any] = {
                 "count:excluded_sources",
                 "sft:excluded_sources",
                 "blend:excluded_sources",
+                "rl:excluded_sources",
             ]
         },
         "mix.title_answer_alert_share": {"read": "cpt:title_answer_alert_share"},
@@ -230,7 +230,7 @@ CONFIG_READS: dict[str, Any] = {
         "mix.share_tolerance": {"read": ["sft:share_tolerance", "blend:share_tolerance"]},
         "mix.sft_total_records": {"read": "sft:sft_total_records"},
         "mix.sft_max_repeats": {"read": "sft:sft_max_repeats"},
-        "mix.seed": {"read": ["sft:seed", "blend:seed"]},
+        "mix.seed": {"read": ["sft:seed", "blend:seed", "rl:seed"]},
         "replay.ccl_train_allowed": {"elsewhere": "prep"},
         "replay.augmentation_types_allowed": {"elsewhere": "ingest"},
         "replay.channel_ratio": {"read": "blend:channel_ratio"},

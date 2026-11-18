@@ -608,11 +608,114 @@ BLEND_IMPLEMENTED = {
     "rephrase_replace_repeat_share": [0.0],
 }
 
+RL_CACHE_IGNORE = ("log_level", *VIEW_PARAMS)
+
+
+class RlParams(BaseModel):
+    """rl 명령(강화학습 과제·선호 쌍 혼합, 판 7 §19.4.3)의 파라미터(실행 검증용). 값은 레시피가 설정 키에서 넘김(리터럴 금지 — §19.3 ③).
+    tokenizer 는 받지 않는다(§19.2 — 보존·차단 넷만): 레코드를 토큰으로 세는 규칙이 없음."""
+
+    model_config = _STRICT
+    tasks: list[ArtRef] = Field(
+        min_length=1,
+        json_schema_extra=_d(
+            "(rl) 강화학습 과제(rl_tasks — trainset build 의 원천별 산출) 참조 목록 — 역할 하나에 여러 산출"
+        ),
+    )
+    pairs: list[ArtRef] = Field(
+        min_length=1,
+        json_schema_extra=_d(
+            "(rl) 규칙 선호 쌍(preference_jsonl — trainset build 의 MRC 답 없음 쌍) 참조 목록"
+        ),
+    )
+    pairs_external: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(rl) 외부 선호 쌍(preference_jsonl — smoltalk2 tulu 변환분, 변환기는 아직 없음) 참조 목록. 주면 외부 쌍 몫 상한이 정해져 있어야 함(pending 이면 param_value_missing)"
+        ),
+    )
+    verifier: ArtRef = Field(
+        json_schema_extra=_d(
+            "(rl) 검증기 묶음(verifier — trainset verifiers) — 과제의 (verifier_ref, verifier_sha256) 가 묶음에 있는지 다시 대조(혼합은 검증기를 실행하지 않음)"
+        )
+    )
+    registry: ArtRef = Field(json_schema_extra=_d("보존 ID v0(id_registry)"))
+    registry_v01: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(rl) 보존 목록 v0.1(pbench final 의 id_registry) — 판 6 §18. 본 학습 명령(rl)은 필수(precheck 가 확인)"
+        ),
+    )
+    blocklist: ArtRef | None = Field(default=None, json_schema_extra=_d("차단목록(blocklist)"))
+    blocklist_add: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(rl) 덧붙는 차단목록(판 6 §18 — 파생 층만). 본 학습 명령(rl)은 하나 이상 필수"
+        ),
+    )
+    excluded_sources: list[str] = Field(
+        default=[], json_schema_extra=_d("config mix.excluded_sources")
+    )
+    external_preference_max_share: float | Literal["pending"] = Field(
+        json_schema_extra=_d(
+            "(rl) config rl.external_preference.max_share — 선호 쌍 안 외부 쌍 몫 상한(Q2-087). pending 이면 외부 쌍 입력을 준 실행은 param_value_missing, 안 준 실행은 몫 0"
+        ),
+    )
+    thinking_span_in_loss: bool = Field(
+        json_schema_extra=_d(
+            "(rl) config rl.external_preference.thinking_span_in_loss — false 면 생각 구간은 학습 신호에서 뺌(마스킹은 학습 도구 rl). 혼합은 쌍 글의 <think> 표시가 짝이 맞는지만 검사"
+        )
+    )
+    seed: str | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(rl) config mix.seed — 외부 쌍 상한을 넘을 때 덜어내는 순서의 결정적 seed(null 이면 param_value_missing)"
+        ),
+    )
+    limit: int | None = Field(
+        default=None, ge=1, json_schema_extra=_d("표본 실행: 입력마다 레코드 id 해시 순 앞 N")
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+    cfg_mix: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 mix 부분 트리 보기(cache_ignore)")
+    )
+    cfg_replay: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 replay 부분 트리 보기(cache_ignore)")
+    )
+    cfg_sft: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 sft 부분 트리 보기(cache_ignore)")
+    )
+    cfg_cpt: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 cpt 부분 트리 보기(cache_ignore)")
+    )
+    cfg_synth: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 synth 부분 트리 보기(cache_ignore)")
+    )
+    cfg_rl: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 rl 부분 트리 보기(cache_ignore)")
+    )
+    cfg_qa: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 qa 부분 트리 보기(cache_ignore)")
+    )
+    cfg_experiments: dict | None = Field(
+        default=None, json_schema_extra=_d("(rl) 설정 experiments 부분 트리 보기(cache_ignore)")
+    )
+
+
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]
 _BLEND_ONLY = [
     k
     for k in BlendParams.model_fields
     if k not in MixParams.model_fields and k not in SftParams.model_fields
+]
+_RL_ONLY = [
+    k
+    for k in RlParams.model_fields
+    if k not in MixParams.model_fields
+    and k not in SftParams.model_fields
+    and k not in BlendParams.model_fields
 ]
 
 
@@ -647,4 +750,5 @@ MixToolParams = create_model(
     __base__=_UnionBase,
     **{k: _union_field(k) for k in _SFT_ONLY},
     **{k: _union_field(k, BlendParams) for k in _BLEND_ONLY},
+    **{k: _union_field(k, RlParams) for k in _RL_ONLY},
 )

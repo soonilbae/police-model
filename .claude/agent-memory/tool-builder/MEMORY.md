@@ -86,3 +86,4 @@
 - [project-trainset-r5-calc.md](project-trainset-r5-calc.md) — trainset 회차 5: 근거 조 B1′ 이 제66조를 삼킴(fixture 함정)·공휴일 표 해마다·평일 기산 7일 연장 드묾·판정 JSONL 관문
 - [project-mix-v7-sft-configreads.md](project-mix-v7-sft-configreads.md) — mix 판 7 M0·M1: 동결 명령은 판 5 를 적어 바이트 유지·합집합 파라미터 모델·자리표시 타입 check_prefixes·정수 눈금 허용
 - [project-mix-v7-m2-blend.md](project-mix-v7-m2-blend.md) — mix M2 blend: produces 역할 중복이 레시피 전체를 깸·exclude_doc 제곱 비용·목록 읽기 30GB·실 차단목록 v0.1 parent 가 v0
+- [project-mix-v7-m3-rl.md](project-mix-v7-m3-rl.md) — mix M3 rl: 산출 둘 한 명령·계보 색인이 시간 거의 전부(캐시+고정 외삽)·src 편집이 시험 digest 를 바꿈·status 읽기 전용 공간

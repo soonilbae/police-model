@@ -125,10 +125,17 @@ BLEND_MEASURES = BLEND_ONLY_MEASURES | {
     "mix.blocklist_dropped_by_source",
     *SFT_SHARED_MEASURES,
 }
+#: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
+RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
 CPT_MEASURES = (
-    frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES - SFT_ONLY_MEASURES - BLEND_ONLY_MEASURES
+    frozenset(MEASURES_MEANING["names"])
+    - COUNT_ONLY_MEASURES
+    - SFT_ONLY_MEASURES
+    - BLEND_ONLY_MEASURES
+    - RL_ONLY_MEASURES
 )
 BLEND = "blend"
+RL = "rl"
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -467,6 +474,10 @@ def precheck(
         from . import blendmix  # noqa: PLC0415 — blendmix 가 이 모듈을 불러옴(순환 방지)
 
         return blendmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+    if command == RL:
+        from . import rlmix  # noqa: PLC0415 — rlmix 가 이 모듈을 불러옴(순환 방지)
+
+        return rlmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -836,9 +847,18 @@ def postcheck(
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
+    if mf is not None and mf.get("type") in (
+        "mixed_rl_tasks",
+        "mixed_preference_jsonl",
+    ):  # 판 7 rl 산출물 둘
+        from . import rlmix  # noqa: PLC0415 — 순환 방지
+
+        return rlmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
-        if body.get("command") == BLEND:  # 판 7 blend 산출물(같은 binidx 타입 — 본문 command 로 가름)
+        if (
+            body.get("command") == BLEND
+        ):  # 판 7 blend 산출물(같은 binidx 타입 — 본문 command 로 가름)
             from . import blendmix  # noqa: PLC0415 — 순환 방지
 
             return blendmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)

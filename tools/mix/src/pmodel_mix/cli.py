@@ -580,6 +580,11 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = blendmix.run_blend(bundle, out, t0)
             role = blendmix.ROLE
+        elif a.command == checks.RL:
+            from . import rlmix  # noqa: PLC0415 — rl 에서만(순환 방지)
+
+            res = rlmix.run_rl(bundle, out, t0)
+            role = rlmix.ROLE
         else:
             res = run_cpt(bundle, out, t0)
             role = checks.ROLE
@@ -724,6 +729,15 @@ def main(argv: list[str] | None = None) -> int:
     bl.add_argument("--run-dir", required=True)
     bl.add_argument("--precheck-only", action="store_true")
     bl.set_defaults(func=cmd_run)
+    rl = sub.add_parser(
+        "rl",
+        help="강화학습 과제·선호 쌍(trainset) → 보존·차단을 다시 거른 mixed_rl_tasks + mixed_preference_jsonl + 노출 장부(판 7, mix.md §19.4.3)",
+    )
+    rl.add_argument("--params", required=True)
+    rl.add_argument("--out", required=True)
+    rl.add_argument("--run-dir", required=True)
+    rl.add_argument("--precheck-only", action="store_true")
+    rl.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument("artifact_pos", nargs="?", metavar="artifact")
     pc.add_argument("--artifact")
