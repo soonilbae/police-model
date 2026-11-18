@@ -23,14 +23,14 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
     sample_n: 100              #   판정 시트 표본 크기(trainset_sheet_interp_polarity 가 읽음)
     reviewers: 2               #   판정자 수 — 두 에이전트(서로 다른 모델 — D2-0524 선례)
     max_error_rate: 0.05       #   판정자마다 규칙 판정과 다른 비율의 상한(「불명」도 다름으로 셈). 못 넘으면 시작어 목록을 한 번 고쳐 새 시트로, 그래도면 과제 보류(Q2-170 ③)
-    filled_path: null          #   【이 기계의 config.local.yaml 에 적음】 두 에이전트 판정 JSONL — recipes/police/reviews/trainset/interp_polarity-<시트 id 앞 12>.jsonl
-    filled_sha256: null        #   null 이면 해석례 극성 과제는 전부 보류(review_pending). 경로·sha 한쪽만 적으면 review_mismatch
+    filled_path: recipes/police/reviews/trainset/interp_polarity-2a55bb98545a.jsonl   # D2-0527·D2-0528 ⑤ — 저장소에 실음. 두 에이전트 판정 JSONL — recipes/police/reviews/trainset/interp_polarity-<시트 id 앞 12>.jsonl
+    filled_sha256: 8528c44631d06108f41df64722b57781283372be31c6fc3aa3ce624b051a14c9   # null 이면 해석례 극성 과제는 전부 보류(review_pending). 경로·sha 한쪽만 적으면 review_mismatch
                                #   ★ 이 덩이는 모든 trainset_build_<원천> run 과 해석례 시트 run 이 통째로 받음(도구 파라미터 모델) — 판정 경로를 적으면 그 run 들이 「낡음: 설정 변경」.
                                #     그래서 전체 build 는 판정 경로를 적은 뒤에 돌림(계약 §9 실행 순서)
   rule_calc:                   # 규칙 계산(기간·기한) 과제 T14 — D2-0489 [1]·[4], 계약 §5.8·§5.9
     per_rule_max: 100          #   규칙 하나당 과제 상한(지시학습·강화학습 각각) = 강화학습 소량 파일럿의 크기. 추천값(계약 §11 · D2-0524 조율자 기록 「RL 파일럿 크기 per_rule_max」).
                                #     사람 값 — 결정 번호 없이 추천으로 넣음(사람 확인 대상 Q2-180). 늘릴지는 rl 계약·파일럿 결과로
     reviewers: 2               #   규칙표 판정자 수 — 두 에이전트(D2-0520 ②, 첫 적용 D2-0524: claude-opus-5-5 · claude-sonnet-5-5). 틀림 허용 0 은 계약 상수(규칙 단위 채택)
-    filled_path: null          #   【이 기계의 config.local.yaml 에 적음】 판정 파일이 recipes/police/reviews/ 에 있어 .gitignore 로 저장소에 실리지 않음(eval item_forms.judgments_path 선례 — 실을지는 Q2-181)
-    filled_sha256: null        #   null 이면 규칙 계산 과제는 전부 보류(review_pending)
+    filled_path: recipes/police/reviews/trainset/rule_table-9c7bc0ea2a72.jsonl   # D2-0524·D2-0528 ⑤ — 저장소에 실음(두 에이전트 판정, 규칙 15 채택)
+    filled_sha256: fec6841b1c63b511004284fa8b4ec542cce33d6e4ab5ab12a0c82d6c75914e09
   sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_* 단계가 frame 으로 읽음

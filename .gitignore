@@ -24,6 +24,8 @@ output/
 work/
 dsm/
 reviews/
+!recipes/police/reviews/
+# ↑ 2026-11-18 사람 결정 D2-0528 ⑤(Q2-181): 에이전트 판정 파일(학습 과제 재현에 필요, 시험 본문 없음)은 저장소에 싣는다
 pmodel.toml
 config.local.yaml
 .env
