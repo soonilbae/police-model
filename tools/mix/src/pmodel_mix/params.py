@@ -339,12 +339,286 @@ class SftParams(BaseModel):
     )
 
 
+class Per1k(BaseModel):
+    """config cpt.instruction_mix_per_1k_source_tokens — 붙는 글 1,000 토큰당 문답 토큰(구간별, D2-0212 ③)."""
+
+    model_config = _STRICT
+    main: float = Field(ge=0)
+    anneal: float = Field(ge=0)
+
+
+class QaTypeCaps(BaseModel):
+    """config cpt.qa_type_caps(D2-0213 — 셈 단위 건수 D2-0523): 원천 갈래별 풀 안 꼴 몫 상한."""
+
+    model_config = _STRICT
+    per_form_max: float = Field(ge=0, le=1)
+    judged_task_like_max: float = Field(ge=0, le=1)
+    structural_2hop_max: float = Field(ge=0, le=1)
+    model_generated_max: float = Field(ge=0, le=1)
+
+
+class EnglishChannel(BaseModel):
+    """config replay.english_channel(D2-0082 ②·D2-0119 ③)."""
+
+    model_config = _STRICT
+    primary: str
+    gutenberg_max_share: float = Field(ge=0, le=1)
+
+
+BLEND_CACHE_IGNORE = ("log_level", *VIEW_PARAMS)
+
+
+class BlendParams(BaseModel):
+    """blend 명령(본 학습 CPT, 판 7 §19.4.1)의 파라미터(실행 검증용). 값은 모두 레시피가 설정 키에서 넘김(리터럴 금지 — §19.3 ③)."""
+
+    model_config = _STRICT
+    corpus: list[ArtRef] = Field(
+        min_length=1,
+        json_schema_extra=_d(
+            "정제 문서(clean_text_jsonl) 참조 목록 — 도메인·되새김(원천 배정은 cpt.epochs_group·replay.channel_sources)"
+        ),
+    )
+    marks: ArtRef | None = Field(default=None, json_schema_extra=_d("prep cross clean_marks"))
+    chunks: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) 조각(source_chunks) 참조 목록 — 문답 입력의 조상 조각 산출(조각 잇기 열쇠). 문답을 받으면 필수"
+        ),
+    )
+    qa: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) 생성 문답(synthetic_jsonl — qagen 재거름·판 3.7 이상 산출) 참조 목록"
+        ),
+    )
+    derived: list[ArtRef] = Field(
+        default=[], json_schema_extra=_d("파생 학습 과제(training_jsonl) 참조 목록")
+    )
+    rephrase: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) 재서술(synthetic_text_jsonl) — 재서술 몫 0 인 동안 주면 거부(rephrase_not_allowed)"
+        ),
+    )
+    registry: ArtRef = Field(json_schema_extra=_d("보존 ID v0(id_registry)"))
+    registry_v01: ArtRef | None = Field(default=None, json_schema_extra=_d("보존 목록 v0.1"))
+    blocklist: ArtRef | None = Field(default=None, json_schema_extra=_d("차단목록(blocklist)"))
+    blocklist_add: list[ArtRef] = Field(default=[], json_schema_extra=_d("덧붙는 차단목록"))
+    tokenizer: ArtRef = Field(json_schema_extra=_d("tokenizer_line 산출물(ckpt)"))
+    excluded_sources: list[str] = Field(
+        default=[], json_schema_extra=_d("config mix.excluded_sources")
+    )
+    context_to_cpt: bool = Field(json_schema_extra=_d("config qa.context_to_cpt"))
+    exclude_surrogate: bool = Field(
+        default=False, json_schema_extra=_d("가상 값 문서 제외 비교 분기")
+    )
+    budget_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra=_d(
+            "(blend) config cpt.budget_tokens — 본 CPT 예산(실현 총 토큰 대조, 자동 조정 없음). null 이면 param_value_missing"
+        ),
+    )
+    replay_ratio: float = Field(
+        default=0.0,
+        ge=0,
+        lt=1,
+        json_schema_extra=_d("(blend) config cpt.replay_ratio — 되새김 명목 비율"),
+    )
+    epochs_max: dict[str, int] = Field(
+        default={}, json_schema_extra=_d("(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수")
+    )
+    epochs_group: dict[str, list[str]] | None = Field(
+        default=None,
+        json_schema_extra=_d("(blend) config cpt.epochs_group — 반복 그룹 → 원천 목록"),
+    )
+    instruction_mix_status: str | None = Field(
+        default=None,
+        json_schema_extra=_d("(blend) config cpt.instruction_mix_status — measure 에 그대로"),
+    )
+    instruction_mix_placement: Literal["every_occurrence", "anneal_only"] = Field(
+        default="every_occurrence",
+        json_schema_extra=_d("(blend) config cpt.instruction_mix_placement — 문답을 붙이는 자리"),
+    )
+    instruction_mix_per_1k: Per1k | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend) config cpt.instruction_mix_per_1k_source_tokens — 구간별 붙는 글 1,000 토큰당 문답 토큰(상한)"
+        ),
+    )
+    instruction_mix_distinct_per_occurrence: bool = Field(
+        default=True,
+        json_schema_extra=_d("(blend) config cpt.instruction_mix_distinct_per_occurrence"),
+    )
+    instruction_mix_max_repeats: int = Field(
+        default=1,
+        ge=1,
+        json_schema_extra=_d(
+            "(blend) config cpt.instruction_mix_max_repeats — 같은 문항 등장 상한"
+        ),
+    )
+    instruction_mix_attach_to_rephrase: bool = Field(
+        default=True,
+        json_schema_extra=_d(
+            "(blend) config cpt.instruction_mix_attach_to_rephrase — 재서술 0 이라 값 검사만"
+        ),
+    )
+    instruction_mix_denominator: str = Field(
+        default="attached_text_tokens",
+        json_schema_extra=_d(
+            "(blend) config cpt.instruction_mix_denominator — 구현 값 attached_text_tokens 하나"
+        ),
+    )
+    anneal_share: float = Field(
+        default=0.2,
+        gt=0,
+        lt=1,
+        json_schema_extra=_d("(blend) config cpt.anneal_share — 감쇠 구간 = 토큰의 마지막 몫"),
+    )
+    kci_gate: str = Field(
+        default="always", json_schema_extra=_d("(blend) config cpt.kci_gate — 구현 값 always·never")
+    )
+    qa_answer_render: Literal["span", "span_sentence"] = Field(
+        default="span_sentence", json_schema_extra=_d("(blend) config cpt.qa_answer_render — 답 꼴")
+    )
+    qa_type_caps: QaTypeCaps | None = Field(
+        default=None,
+        json_schema_extra=_d("(blend) config cpt.qa_type_caps — 원천 갈래별 꼴 몫 상한(건수)"),
+    )
+    precedent_low_relevance_max_share: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        json_schema_extra=_d(
+            "(blend) config cpt.precedent_low_relevance_max_share — 판례 그룹 원문 토큰 안 저관련 판례 상한"
+        ),
+    )
+    rephrase_replace_repeat_share: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        json_schema_extra=_d(
+            "(blend) config synth.rephrase_replace_repeat_share.core — 구현 값 0 하나"
+        ),
+    )
+    rephrase_epoch_assignment: str | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend) config synth.rephrase_epoch_assignment — 재서술 0 이라 값 검사만"
+        ),
+    )
+    rephrase_min_original_occurrences: int = Field(
+        default=1,
+        ge=1,
+        json_schema_extra=_d(
+            "(blend) config synth.rephrase_min_original_occurrences — ≤ 반복 상한 검사만"
+        ),
+    )
+    cpt_forms_removed: list[str] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) config synth.domain_doc_qa.cpt_forms_removed — 꼴 대응표로 집행"
+        ),
+    )
+    cpt_forms_start_share_zero: list[str] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) config synth.domain_doc_qa.cpt_forms_start_share_zero — 꼴 대응표로 집행"
+        ),
+    )
+    qa_share_unit: str = Field(
+        default="items",
+        json_schema_extra=_d("(blend) config synth.qa_share_unit — 구현 값 items 하나(D2-0523)"),
+    )
+    channel_ratio: dict[str, float] = Field(
+        default={}, json_schema_extra=_d("(blend) config replay.channel_ratio — 채널 비율")
+    )
+    empty_channel: str = Field(
+        default="shrink_total",
+        json_schema_extra=_d("(blend) config replay.empty_channel — 구현 값 shrink_total 하나"),
+    )
+    genre_caps: dict[str, float] = Field(
+        default={},
+        json_schema_extra=_d(
+            "(blend) config replay.genre_caps — 장르 판정 표(원천 칸)가 생기기 전에는 한국어 되새김이 있으면 거부"
+        ),
+    )
+    council_max_share: float | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend) config replay.aihub121_council_max_share — 판정 표가 생기기 전에는 121 말뭉치가 있으면 거부"
+        ),
+    )
+    english_channel: EnglishChannel | None = Field(
+        default=None,
+        json_schema_extra=_d("(blend) config replay.english_channel — 1순위 원천·Gutenberg 상한"),
+    )
+    channel_sources: dict[str, list[str]] | None = Field(
+        default=None,
+        json_schema_extra=_d("(blend) config replay.channel_sources — 되새김 채널 → 원천 목록"),
+    )
+    share_tolerance: ShareTolerance | None = Field(
+        default=None, json_schema_extra=_d("config mix.share_tolerance — 허용 오차(Q2-177)")
+    )
+    seed: str | None = Field(default=None, json_schema_extra=_d("config mix.seed"))
+    arm: str | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend) 대리 갈래 이름(§19.3 ⑤) — 갈래 덮어쓰기는 다음 회차(값을 주면 param_value_not_implemented)"
+        ),
+    )
+    limit: int | None = Field(
+        default=None, ge=1, json_schema_extra=_d("표본 실행: 입력마다 문서·레코드 id 해시 순 앞 N")
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+    cfg_mix: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 mix 부분 트리 보기(cache_ignore)")
+    )
+    cfg_replay: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 replay 부분 트리 보기(cache_ignore)")
+    )
+    cfg_sft: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 sft 부분 트리 보기(cache_ignore)")
+    )
+    cfg_cpt: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 cpt 부분 트리 보기(cache_ignore)")
+    )
+    cfg_synth: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 synth 부분 트리 보기(cache_ignore)")
+    )
+    cfg_rl: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 rl 부분 트리 보기(cache_ignore)")
+    )
+    cfg_qa: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 qa 부분 트리 보기(cache_ignore)")
+    )
+    cfg_experiments: dict | None = Field(
+        default=None, json_schema_extra=_d("설정 experiments 부분 트리 보기(cache_ignore)")
+    )
+
+
+#: blend 에서 구현된 값(params.implemented — 다른 값은 param_value_not_implemented)
+BLEND_IMPLEMENTED = {
+    "instruction_mix_denominator": ["attached_text_tokens"],
+    "kci_gate": ["always", "never"],
+    "qa_share_unit": ["items"],
+    "empty_channel": ["shrink_total"],
+    "rephrase_replace_repeat_share": [0.0],
+}
+
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]
+_BLEND_ONLY = [
+    k
+    for k in BlendParams.model_fields
+    if k not in MixParams.model_fields and k not in SftParams.model_fields
+]
 
 
-def _union_field(name: str) -> Any:
-    """합집합 모델의 sft 전용 칸 — 기본값이 없는 칸은 null 허용 선택 칸으로(cpt·count 는 받지 않음)."""
-    f = SftParams.model_fields[name]
+def _union_field(name: str, model: Any = None) -> Any:
+    """합집합 모델의 sft·blend 전용 칸 — 기본값이 없는 칸은 null 허용 선택 칸으로(cpt·count 는 받지 않음)."""
+    f = (model or SftParams).model_fields[name]
     if f.is_required():
         return (f.annotation | None, Field(default=None, json_schema_extra=f.json_schema_extra))
     return (f.annotation, Field(default=f.default, json_schema_extra=f.json_schema_extra))
@@ -372,4 +646,5 @@ MixToolParams = create_model(
     "MixToolParams",
     __base__=_UnionBase,
     **{k: _union_field(k) for k in _SFT_ONLY},
+    **{k: _union_field(k, BlendParams) for k in _BLEND_ONLY},
 )

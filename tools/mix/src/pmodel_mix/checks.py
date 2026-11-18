@@ -101,7 +101,34 @@ SFT_SHARED_MEASURES = frozenset(
     {"mix.sample", "mix.extrapolated_full", "mix.wall_seconds", "mix.peak_rss_mb", "mix.test_knobs"}
 )
 SFT_MEASURES = SFT_ONLY_MEASURES | SFT_SHARED_MEASURES
-CPT_MEASURES = frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES - SFT_ONLY_MEASURES
+#: blend 만 내는 measure(판 7 §19.5 — M2)
+BLEND_ONLY_MEASURES = frozenset(
+    {
+        "mix.blend_ledger",
+        "mix.domain_epochs",
+        "mix.qa_attach",
+        "mix.replay_plan",
+        "mix.phases",
+        "mix.instruction_mix_status",
+        "mix.rephrase",
+    }
+)
+BLEND_MEASURES = BLEND_ONLY_MEASURES | {
+    "mix.datasets",
+    "mix.tokens_total",
+    "mix.shares",
+    "mix.config_reads",
+    "mix.exposure",
+    "mix.eval_marked_residual",
+    "mix.eval_similar",
+    "mix.v01",
+    "mix.blocklist_dropped_by_source",
+    *SFT_SHARED_MEASURES,
+}
+CPT_MEASURES = (
+    frozenset(MEASURES_MEANING["names"]) - COUNT_ONLY_MEASURES - SFT_ONLY_MEASURES - BLEND_ONLY_MEASURES
+)
+BLEND = "blend"
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -436,6 +463,10 @@ def precheck(
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+    if command == BLEND:
+        from . import blendmix  # noqa: PLC0415 — blendmix 가 이 모듈을 불러옴(순환 방지)
+
+        return blendmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -807,6 +838,10 @@ def postcheck(
         return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
+        if body.get("command") == BLEND:  # 판 7 blend 산출물(같은 binidx 타입 — 본문 command 로 가름)
+            from . import blendmix  # noqa: PLC0415 — 순환 방지
+
+            return blendmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
         rc = M.check_resolved_body(body)
         if body.get("tool") != TOOL or body.get("role") != ROLE:
             rc.append(f"본문 tool·role = {body.get('tool')}·{body.get('role')}")
