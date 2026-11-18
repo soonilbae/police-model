@@ -28,6 +28,7 @@ from . import build as BL
 from . import calctasks as CT
 from . import datecalc as DC
 from . import doctasks as D
+from . import frozen as FZ
 from . import holidays as HD
 from . import interp as IP
 from . import prepview as VP
@@ -662,6 +663,7 @@ def post_sheet(d: Path, out: Path, ctx: SheetCtx, measure_names: list[str]) -> l
     return f + F.common_postcheck(d, measure_names)
 
 
+@FZ.frozen  # 판 1 명령 — 산출에 계약 판 1(§19.10)
 def run_sheet(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:

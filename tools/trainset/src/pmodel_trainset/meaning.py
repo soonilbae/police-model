@@ -62,5 +62,6 @@ MEASURES_MEANING: dict[str, Any] = {
         "trainset.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB)",
         "trainset.probes": "verifiers: 검증기 이름-판 → 갈래(correct·wrong·boundary·adversarial) → {n, pass}(사전 검증 셋 결과 — verifiers.json 의 probes 와 같은 값)",
         "trainset.sheet_rows": "sheet: 시트 행 수",
+        "trainset.cpt": "cpt: {rule_version, template, forms, by_form{꼴: {candidates, kept, dropped{이름: 수}}}, records, judged_task_like(판정 과제 꼴 레코드 수), structural_2hop(구조 2-hop 레코드 수), nonjudged_forms_with_records(레코드가 있는 비판정 꼴 수), nonjudged_forms, nonjudged_forms_at_least_4(이 갈래가 꼴 몫 상한 안에서 붙일 수 있나 — 비판정 꼴 넷 이상, §19.8), docs_read(꼴 규칙을 읽은 조 구조 문서 수 — 표본이면 표본 안), chunks_missing_docs(학습 뷰에 남았는데 조각이 없는 문서 수), view_cut_docs(학습 뷰가 구간을 잘라 낸 문서 수 — 입력 전체), view_cut_fallback_docs(그 가운데 지운 구간을 다시 모아도 뷰 글과 맞지 않아 원문·뷰 글 차이로 이음매를 센 문서 수 — 0 이 정상), answer_chars·question_chars{n, p50, p90, max}}. cpt 의 trainset.ledger 는 단위 = 꼴 후보(by_input 열쇠 = 꼴), trainset.boundary 의 by_task 열쇠 = 꼴",
     },
 }  # GENERATED

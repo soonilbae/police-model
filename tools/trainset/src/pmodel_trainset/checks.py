@@ -48,11 +48,17 @@ from .params import (
     TASKS_IMPLEMENTED,
     UNKNOWN_ORIGIN_IMPLEMENTED,
     BuildParams,
+    CptParams,
     SheetParams,
 )
 
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
-OUT_TYPE = {"build": "sft_jsonl", "verifiers": "verifier", "sheet": "audit_sheet"}
+OUT_TYPE = {
+    "build": "sft_jsonl",
+    "verifiers": "verifier",
+    "sheet": "audit_sheet",
+    "cpt": "cpt_qa_jsonl",
+}
 BUILD_TYPES = {"sft": "sft_jsonl", "rl": "rl_tasks", "pref": "preference_jsonl"}
 NOT_YET: dict[str, str] = {}
 #: 이 도구가 강화학습 보상에 쓰는 검증기(입력 묶음의 sha 가 도구 안 사본과 같아야 함 — inputs.verifiers_match)
@@ -584,6 +590,10 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         f += _build_precheck(p, Path(out))
     if command == "sheet" and p is not None and not f:
         f += SC.precheck(p, Path(out))
+    if command == "cpt" and p is not None and not f:
+        from . import cptcmd  # noqa: PLC0415 — cptcmd 가 이 모듈을 import(순환 피함)
+
+        f += cptcmd.precheck(p, Path(out))
     why = F.output_writable_problem(Path(out))
     if why:
         f.append(F.Finding("output.dir_writable", "output_not_writable", why))
@@ -1059,6 +1069,13 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     if command == "sheet":
         sp = SheetParams.model_validate(body["params"])
         return SC.post_sheet(d, out, SC.build_ctx(sp, out), MEASURE_NAMES)
+    if command == "cpt":
+        from . import cptcmd  # noqa: PLC0415
+
+        cp = CptParams.model_validate(body["params"])
+        cctx = cptcmd.build_ctx(cp, out)
+        cctx.built = cptcmd.build_of(cctx)
+        return cptcmd.post_cpt(d, out, cctx)
     return [
         F.Finding(
             "params.implemented",

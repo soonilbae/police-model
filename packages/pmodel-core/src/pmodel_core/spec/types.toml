@@ -705,6 +705,26 @@ requires = ["split.no_registered_units", "record.lineage", "split.no_registered_
 [types.preference_jsonl.enums]
 pair_kind = ["abstain_preferred", "answer_preferred"]
 
+[types.cpt_qa_jsonl]
+status = "v1-draft"   # 생산자 trainset cpt 계약 판 2(docs/tools/trainset.md §19)
+provenance_class = "derived"
+summary = "원문 바로 뒤에 붙이는 CPT 규칙 문답 — 정답은 원천 칸·문서 구조·원문 문자열, 붙일 조각과 꼴 표지를 레코드가 가짐. 지시학습 대화가 아님(training_jsonl 의 자식이 아님)"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, qa{form, question, answer, options?, key?, evidence{text, start, end}, target?{start, end}}, flags{judged_task_like, structural_2hop, model_generated}, attach{doc_id, chunk_id, chunk_sha256, at}, meta{source, source_doc_id, unit_key, group_id, split, rule_version, exposure_key, fact_key, qa{question, answer, title?}}}"
+# qa.form = 생산자 계약의 꼴 id(닫힌 목록은 생산자 도구 상수 — 타입 사전에 두지 않음). options = 보기 목록(보기 꼴만), key = 보기 안 정답 자리. 그 밖 꼴은 키 없음.
+# evidence = 정답의 근거 원문 — text 는 정제 문서 학습 쪽 보기 글의 [start, end) 코드포인트 구간과 바이트 같음(NFC). 문장 단위 꼴은 근거 = 그 문장 하나.
+# target = evidence 안에서 정답·바꾼 자리가 되는 구간(문서 좌표 — 빈칸·참거짓 꼴만). id 의 자리 열쇠에 들어감.
+# attach.at = evidence.end(그 자리를 담은 조각 = chunk_id). 붙이는 순서·양·렌더는 소비자 몫.
+# flags = 생산자 꼴 표의 칸 그대로(꼴마다 고정). model_generated 는 언제나 false.
+# id = "cpt:<form>:<source_doc_id>:<unit_key 또는 ''>:<자리 열쇠>" — 자리 열쇠 = evidence.start·end·(target 이 있으면) target.start·end·(진술 판이 있으면) t|f 에서 파생(순번 없음).
+# exposure_key = "<source_doc_id>#<unit_key 또는 ''>"(sft_jsonl 과 같은 문법). fact_key = "<source_doc_id>|" + norm-1(사실 문자열) — 사실 문자열 = 진술 판이 있는 꼴은 evidence.text, 그 밖은 answer.
+# meta.qa = 차단목록 파생 층 열쇠(question·question_answer·title_answer)를 다시 짓는 재료. title = 단위 제목이 있는 꼴의 제목(제목 열쇠의 정답 자리 = unit_key).
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "cptqa.fields"]   # flags 세 칸이 불리언·model_generated = false, options·key 짝, evidence·target 구간이 비지 않고 target ⊆ evidence, attach.at = evidence.end
+requires = ["split.no_registered_units", "record.lineage", "split.no_registered_docs", "split.no_blocklist_hit",   # sft_jsonl 과 같은 뜻(기록 단위 요구 없음 — QA 기록을 쓰지 않음)
+            "cptqa.attach_lineage",       # 소비자: attach.chunk_id 가 parent source_chunks 의 레코드, chunk_sha256 이 같고, 그 조각의 [start, end) 가 attach.at 을 담음
+            "cptqa.evidence_in_parent"]   # 소비자: evidence.text 가 parent 정제 문서 글의 [start, end) 와 같음(구간 대조만 — 정답 다시 짓기는 생산자 고유 사후 검사)
+
 [types.verifier]   # 자리표시를 채움 — 엔진 설계 §E10 Q-E3 추천 (가)
 status = "v1-draft"
 summary = "검증기 묶음 — 검증기 패키지 판·검증기 이름-판·소스 sha·보상 갈래 별칭·사전 검증 셋 결과"

@@ -76,14 +76,16 @@ def test_toolspec_generated_and_copies_equal():
     assert toolspec.copies_diff() == []
 
 
-def test_errors_sixteen():
+def test_errors_seventeen():
+    """판 1 의 16 + 판 2(cpt) 의 param_value_missing(꼴 목록이 비었음 — 계약 §19.9·§19.10)."""
     errs = tomllib.loads((TOOL / "tool.toml").read_text(encoding="utf-8"))["errors"]
-    assert len(errs) == 16
+    assert len(errs) == 17
     assert {
         "source_not_allowed",
         "share_tag_unknown",
         "verifier_mismatch",
         "review_mismatch",
+        "param_value_missing",
     } <= set(errs)
 
 
