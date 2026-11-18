@@ -575,6 +575,11 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = sftmix.run_sft(bundle, out, t0)
             role = sftmix.ROLE
+        elif a.command == checks.BLEND:
+            from . import blendmix  # noqa: PLC0415 — blend 에서만(순환 방지)
+
+            res = blendmix.run_blend(bundle, out, t0)
+            role = blendmix.ROLE
         else:
             res = run_cpt(bundle, out, t0)
             role = checks.ROLE
@@ -710,6 +715,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--run-dir", required=True)
     s.add_argument("--precheck-only", action="store_true")
     s.set_defaults(func=cmd_run)
+    bl = sub.add_parser(
+        "blend",
+        help="본 학습 CPT — 도메인 원문(반복 그룹별 등장)·조각마다 붙인 문답·되새김(채널 표) → binidx 구간 둘(판 7, mix.md §19.4.1)",
+    )
+    bl.add_argument("--params", required=True)
+    bl.add_argument("--out", required=True)
+    bl.add_argument("--run-dir", required=True)
+    bl.add_argument("--precheck-only", action="store_true")
+    bl.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument("artifact_pos", nargs="?", metavar="artifact")
     pc.add_argument("--artifact")

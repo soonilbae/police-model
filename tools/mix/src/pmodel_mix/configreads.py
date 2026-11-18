@@ -204,7 +204,7 @@ CONFIG_READS: dict[str, Any] = {
         "qa.knowledge_dialog_reference_loss",
         "experiments.arm_params",
     ],
-    "planned_commands": ["blend", "rl"],
+    "planned_commands": ["rl"],
     "views": {
         "cfg_mix": "mix",
         "cfg_replay": "replay",
@@ -217,15 +217,20 @@ CONFIG_READS: dict[str, Any] = {
     },
     "leaves": {
         "mix.excluded_sources": {
-            "read": ["cpt:excluded_sources", "count:excluded_sources", "sft:excluded_sources"]
+            "read": [
+                "cpt:excluded_sources",
+                "count:excluded_sources",
+                "sft:excluded_sources",
+                "blend:excluded_sources",
+            ]
         },
         "mix.title_answer_alert_share": {"read": "cpt:title_answer_alert_share"},
         "mix.compare_doc_sample_share": {"other": "cpt"},
         "mix.compare_doc_sample_seed": {"other": "cpt"},
-        "mix.share_tolerance": {"read": "sft:share_tolerance"},
+        "mix.share_tolerance": {"read": ["sft:share_tolerance", "blend:share_tolerance"]},
         "mix.sft_total_records": {"read": "sft:sft_total_records"},
         "mix.sft_max_repeats": {"read": "sft:sft_max_repeats"},
-        "mix.seed": {"read": "sft:seed"},
+        "mix.seed": {"read": ["sft:seed", "blend:seed"]},
         "replay.ccl_train_allowed": {"elsewhere": "prep"},
         "replay.augmentation_types_allowed": {"elsewhere": "ingest"},
         "replay.channel_ratio": {"read": "blend:channel_ratio"},
@@ -297,7 +302,9 @@ CONFIG_READS: dict[str, Any] = {
         "synth.qa_share_unit": {"read": "blend:qa_share_unit"},
         "rl.external_preference.max_share": {"read": "rl:external_preference_max_share"},
         "rl.external_preference.thinking_span_in_loss": {"read": "rl:thinking_span_in_loss"},
-        "qa.context_to_cpt": {"read": ["cpt:context_to_cpt", "count:context_to_cpt"]},
+        "qa.context_to_cpt": {
+            "read": ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"]
+        },
         "qa.knowledge_dialog_reference_loss": {"read": "sft:knowledge_dialog_reference_loss"},
         "experiments.arm_params": {
             "grid": "갈래 덮어쓰기 자리(§19.3 ⑤) — 갈래 run 이 파라미터 arm 과 함께 그 잎을 파라미터로 배선(blend, M2)"

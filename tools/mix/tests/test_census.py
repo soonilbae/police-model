@@ -641,8 +641,9 @@ def test_cpt_bytes_unchanged_by_count(cw):
 def test_measure_names_declared_in_tool_toml():
     names = set(MEASURES_MEANING["names"])
     assert (
-        names == checks.CPT_MEASURES | checks.COUNT_MEASURES | checks.SFT_MEASURES
-    )  # 판 7: sft 명령의 measure 가 더해짐
+        names
+        == checks.CPT_MEASURES | checks.COUNT_MEASURES | checks.SFT_MEASURES | checks.BLEND_MEASURES
+    )  # 판 7: sft(M1)·blend(M2) 명령의 measure 가 더해짐
     assert names >= checks.COUNT_ONLY_MEASURES and not (
         checks.COUNT_ONLY_MEASURES & checks.CPT_MEASURES
     )

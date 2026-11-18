@@ -63,7 +63,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "mix.shares": "(sft) {<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records, numerator, denominator, ok}} — nominal = 받은 설정값 그대로, realized = 산출을 센 값(분모 0 이면 null). 규칙: total(총 건수 — 허용 = 상대 budget_rel × 명목)·general(안전 포함 일반 몫)·safety·safety_refuse(안전 안 거절)·police_in_domain(하한)·generated_in_domain·reading_in_domain·admin_reading_in_domain·explanatory_in_generated(상한 — 오차 0)·general_source.<원천>(상한 — 설정에 있을 때만). ok = 상한 realized ≤ nominal, 하한 realized ≥ nominal − 허용, 목표 |realized − nominal| ≤ 허용",
         "mix.sft_buckets": "(sft) {domain|general|safety: {records(반복 포함 산출 수), unique(서로 다른 입력 레코드), repeated(반복으로 더한 수), police, generated, reading}} — 갈래 = 원천 행 이름이 든 닫힌 목록(일반·안전·도메인)",
         "mix.sft_capacity": "(sft) {max_total_records, limited_by} — 지금 재료·반복 상한(mix.sft_max_repeats)으로 모든 몫 규칙을 지킬 수 있는 가장 큰 총 건수(같은 계획 함수로 찾음)와 그때 먼저 모자라는 규칙. 총 건수 설정이 null 이면 이 값을 알리고 멈춤(param_value_missing)",
-        "mix.dropped_by_cap": "(sft) {<상한 규칙>: n} — 상한을 넘어 순서 끝에서 덜어낸 레코드 수(sha256(\"<seed>:<레코드 id>\") 순 — 결정적)",
+        "mix.dropped_by_cap": '(sft) {<상한 규칙>: n} — 상한을 넘어 순서 끝에서 덜어낸 레코드 수(sha256("<seed>:<레코드 id>") 순 — 결정적)',
         "mix.long_response": "(sft) {max_tokens(설정값 그대로 — none = 상한 없음), dropped(응답 토큰이 상한을 넘어 뺀 입력 레코드 수 — 상한 없음이면 0)}",
         "mix.evidence_tokens": "(sft) {response_tokens(산출 레코드 마지막 assistant 글의 토큰 합 — 반복 포함), evidence_tokens(그 안 task.evidence_span 구간의 토큰 합), without_evidence(차)} — 115 근거 요약 분량을 빼고 본 응답 분량(C17 — 몫 계산에는 안 씀)",
         "mix.sft_ledger": "(sft) 단위 = 입력 레코드 — {in, eligible, selected, not_selected, out, dropped{excluded_source, blocklist, exclude_doc_v01, registered_unit_v01, long_response}, by_input{<역할>[<i>]: {in, eligible, selected, dropped{…}}}}. in = selected + not_selected + Σ dropped, out = selected + 반복으로 더한 수",
@@ -72,6 +72,13 @@ MEASURES_MEANING: dict[str, Any] = {
         "mix.eval_marked_residual": "(sft) null = 재지 않음 — sft 는 표시(clean_marks) 입력을 받지 않아 학습 쪽 평가 문항 표시를 셀 재료가 없음(계약 질문 — 회차 메모). 0 이 아님",
         "mix.eval_similar": "(sft) {<표지>: n} — 산출 생성분 레코드의 meta.gen.flags 가운데 eval_similar 로 시작하는 표지별 수(붙이되 셈해 보고 — Q2-157). 생성분이 없으면 빈 객체",
         "mix.v01": "(sft) {added_units, by_policy{exclude_doc, exclude_item}, dropped_docs, dropped_dup_cluster, dropped_records} — 보존 목록 v0.1 에서 더해진 단위와 그 단위로 뺀 수(판 6 §18.3). sft 는 표시 입력이 없어 dropped_dup_cluster 는 null(재지 않음)",
-        "mix.blocklist_dropped_by_source": "(sft) {blocklist, add} — 차단목록 파생 층 적중으로 뺀 레코드 수를 먼저 걸린 출처로(blocklist → add). 합 = mix.sft_ledger.dropped.blocklist"
-    }
+        "mix.blend_ledger": "(blend) {docs{in, out, dropped{excluded_upstream, doc_role, exclude_doc, exclude_doc_v01, kci_gate, low_relevance}, by_input}, qa{in, attachable, dropped{no_doc, no_chunk, chunk_sha, form_removed, blocklist, registered_unit_v01, exclude_doc_v01, dup_rule}, rule_qa_doc_end, by_input}, units{domain_occurrences, replay_docs}} — 문서·문항 손실 장부(in = out + Σ dropped; 원천 배정이 없는 문서는 시작 거부라 장부에 없음)",
+        "mix.domain_epochs": "(blend) {<반복 그룹>: {cap, docs, occurrences}} — 그룹 반복 상한·문서 수·원문 등장 수(= docs × cap)",
+        "mix.qa_attach": "(blend) {main|anneal: {attached, items, pool_short_chunks, repeats{<등장 수>: 문항 수}}, total{pool_items, attached, distinct, max_repeats, dropped_by_cap(꼴 몫 상한으로 뺀 문항 수), by_source{<원천>: {pool, attached, attached_without_caps}}}}",
+        "mix.replay_plan": "(blend) {<채널>: {planned, eligible, realized, lost}} — 되새김 채널별 계획(명목 토큰)·적격(입력의 그 채널 토큰)·실현·손실(계획 − 실현, 반복으로 메우지 않음 — D2-0522 Q2-175 ⑦)",
+        "mix.phases": "(blend) {main|anneal: {tokens, docs, token_share}} — 구간 둘(blend.json phases 와 같은 값)",
+        "mix.instruction_mix_status": "(blend) config cpt.instruction_mix_status 그대로(provisional = 잠정 문답 값으로 만든 자료)",
+        "mix.rephrase": "(blend) {share, records: 0} — 재서술 몫(D2-0511 ① — 0)과 받은 재서술 레코드 수",
+        "mix.blocklist_dropped_by_source": "(sft) {blocklist, add} — 차단목록 파생 층 적중으로 뺀 레코드 수를 먼저 걸린 출처로(blocklist → add). 합 = mix.sft_ledger.dropped.blocklist",
+    },
 }  # GENERATED

@@ -97,6 +97,21 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "그 원천의 지시학습 레코드가 일반·안전·도메인 원천 목록(sft.general_sources · sft.general_safety_sources · sft.mix.domain_sources) 어디에도 없거나 둘 이상에 있습니다. 목록은 닫힌 목록이라 넣지 않습니다 — 레시피 입력에서 빼거나, 넣기로 했다면 사람 결정으로 한 목록에만 더합니다",
     },
+    "source_unassigned": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "그 원천이 도메인 반복 그룹(cpt.epochs_group)에도 되새김 채널(replay.channel_sources)에도 없거나 둘 다에 있습니다. 한 곳에만 적고(사람 결정) 다시 실행합니다 — 조용히 넣거나 빼지 않습니다",
+    },
+    "input_not_refiltered": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "문답 입력이 사후 정답 검사(재거름)를 거치지 않은 산출입니다. 재거름 산출(qagen-bulk-refilter-<원천>) 또는 판 3.7 이상 qagen 산출을 승인해 입력으로 씁니다",
+    },
+    "rephrase_not_allowed": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "재서술 몫이 0 인데(D2-0511) 재서술 입력이 들어왔습니다. 레시피의 blend 단계에서 그 입력을 뺍니다",
+    },
     "producer_config_mismatch": {
         "class": "input",
         "exit": 2,
