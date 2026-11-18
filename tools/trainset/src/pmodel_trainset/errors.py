@@ -12,6 +12,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/trainset.md §8.1). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
     },
+    "param_value_missing": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "사람이 정할 값이 비어 있습니다(메시지의 키 — cpt 의 꼴 목록 forms = config trainset.cpt.forms.<원천>). 이 값은 어떤 꼴을 학습에 낼지 정하는 기준이라 기본값으로 대신하지 않습니다(계약 §19.9). docs/tools/trainset.md §19.4 의 원천별 꼴 칸에서 고른 목록을 config 에 적은 뒤 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+    },
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,

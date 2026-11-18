@@ -2,11 +2,12 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·M·C·B), 명령 줄 도구의 사람용 줄
 """trainset 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_trainset {build|verifiers|sheet} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_trainset {build|verifiers|sheet|cpt} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_trainset postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
 구현 회차 3: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10 + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′).
 구현 회차 4: build 의 019 T4·T5·T8·해석례 극성 T12(사람 검수 관문) · sheet(interp_polarity 틀 — rule_table 틀은 precheck 가 거부).
+구현 회차 7(계약 판 2): cpt(CPT 규칙 문답 — cptcmd.py). 판 1 명령 셋은 frozen 으로 산출에 계약 판 1 을 적음(§19.10).
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from . import _frame as F
 from . import build as BL
 from . import bundle as B
 from . import checks as C
+from . import cptcmd as CC
+from . import frozen as FZ
 from . import prepview as V
 from . import sheetcmd as SC
 from . import toolspec
@@ -31,6 +34,7 @@ ROLE = "bundle"
 NAME = "trainset-verifiers"
 
 
+@FZ.frozen  # 판 1 명령 — 산출에 계약 판 1(§19.10)
 def run_verifiers(
     *,
     raw: dict[str, Any],
@@ -88,6 +92,7 @@ def _name(bundle: dict[str, Any], role: str, src: str) -> str:
     )
 
 
+@FZ.frozen  # 판 1 명령 — 산출에 계약 판 1(§19.10)
 def run_build(
     *,
     raw: dict[str, Any],
@@ -201,7 +206,12 @@ def _dev_postcheck(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"build": run_build, "verifiers": run_verifiers, "sheet": SC.run_sheet},
+        commands={
+            "build": run_build,
+            "verifiers": run_verifiers,
+            "sheet": SC.run_sheet,
+            "cpt": CC.run_cpt,
+        },
         precheck=C.precheck,
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},

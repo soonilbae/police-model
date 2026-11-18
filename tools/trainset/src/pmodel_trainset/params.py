@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """trainset 파라미터 — docs/tools/trainset.md §8.1 표가 문안. 기본값은 이 모델에만.
 
-`TrainsetParams` = 세 명령의 합집합(tool.toml [parameters] 생성용 — 명령마다 필수인 값도 여기서는 선택). 실행 검증은 명령별 모델(`MODELS`).
+`TrainsetParams` = 네 명령의 합집합(tool.toml [parameters] 생성용 — 명령마다 필수인 값도 여기서는 선택). 실행 검증은 명령별 모델(`MODELS`).
 구현 회차 1: `verifiers` 명령만 구현 · 회차 2·3: `build` · 회차 4: `sheet`(interp_polarity 틀)·019 과제·해석례 극성 · 회차 5: 규칙 계산 T14·`sheet`(rule_table 틀).
+구현 회차 7(계약 판 2 — §19): `cpt`(CPT 규칙 문답 — 법령·행정규칙 꼴). 판 1 명령(build·verifiers·sheet)의 모델은 그대로(산출 params 바이트 불변 — §19.11).
 """
 
 from __future__ import annotations
@@ -54,7 +55,26 @@ QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
 }
 FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity", "rule_table")
-COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet")
+COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt")
+#: CPT 규칙 문답 꼴 id(계약 상수 `CPT_FORMS_V1` 의 열쇠 — cptforms.py 가 정본, 이 목록은 파라미터 검증용 같은 값)
+CptForm = Literal[
+    "article_title",
+    "definition",
+    "definition_reverse",
+    "value_cloze",
+    "value_truefalse",
+    "proviso",
+    "list_items",
+    "cross_ref",
+    "cross_ref_title",
+    "article_number",
+    "cited_article",
+    "cited_article_truefalse",
+    "case_name",
+    "holding_polarity",
+    "gloss",
+]
+CPT_FORM_NAMES: tuple[str, ...] = get_args(CptForm)
 #: interp_polarity 틀이 받는 원천(계약 §3.3 — 형사·행정 해석례)
 INTERP_SOURCES: tuple[str, ...] = ("aihub_criminal", "aihub_admin")
 #: 과제 → 받는 원천(계약 §10 trainset.tasks 의 배선 — 원천에 맞지 않는 과제면 param_invalid). 판례 참조조문은 019 도(회차 4)
@@ -259,6 +279,14 @@ D_SEED = _doc(
     "build·sheet — 보기 섞기·표집 시드(sha256 규칙). 보존 조의 오답 보기 씨앗(계약 상수 0)과 무관"
 )
 D_LIMIT = _doc("build·sheet — 표본 실행: 원천 기록·문서 해시 순 앞 N(공통 §A3)")
+D_CHUNKS = _doc(
+    "cpt — 같은 원천의 조각 산출 source_chunks(chunk split — 조상 정제 문서 = clean, 제어 parent). 문답을 붙일 조각(근거 끝자리를 담은 조각). cpt 필수"
+)
+D_FORMS = _doc(
+    "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing",
+    implemented=["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso",
+                 "list_items", "cross_ref", "cross_ref_title", "article_number"],
+)  # fmt: skip
 D_LOG = _doc("로그 수준(cache_ignore)")
 D_WORKERS = _doc("작업자 수(cache_ignore — 결과는 워커 수와 무관)")
 
@@ -271,7 +299,7 @@ Frame = Literal["interp_polarity", "rule_table"]
 
 
 class TrainsetParams(BaseModel):
-    """세 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
+    """네 명령의 합집합(tool.toml [parameters] 생성용). 실행 검증은 명령별 모델."""
 
     model_config = _STRICT
     clean: ArtRef | None = Field(default=None, json_schema_extra=D_CLEAN)
@@ -309,6 +337,8 @@ class TrainsetParams(BaseModel):
     police_ministries: list[str] | None = Field(default=None, json_schema_extra=D_MINISTRIES)
     near_dup: NearDup | None = Field(default=None, json_schema_extra=D_NEAR)
     frame: Frame | None = Field(default=None, json_schema_extra=D_FRAME)
+    chunks: ArtRef | None = Field(default=None, json_schema_extra=D_CHUNKS)
+    forms: list[CptForm] | None = Field(default=None, json_schema_extra=D_FORMS)
     template: Literal["tmpl-1"] = Field(default="tmpl-1", json_schema_extra=D_TEMPLATE)
     seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
     limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
@@ -386,11 +416,33 @@ class SheetParams(BaseModel):
     num_workers: int = Field(default=0, ge=0)
 
 
+class CptParams(BaseModel):
+    """cpt — 원천 하나 → 그 원천의 CPT 규칙 문답(계약 판 2 §19.1). 경계 재료는 build 와 같은 역할 · 붙일 자리는 조각 산출(chunks)."""
+
+    model_config = _STRICT
+    clean: ArtRef
+    chunks: ArtRef
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    statute: ArtRef | None = None
+    forms: list[CptForm] | None = None
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
 PARAMS_MODEL = TrainsetParams  # tool.toml [tool].params_model
 MODELS: dict[str, type[BaseModel]] = {
     "build": BuildParams,
     "verifiers": VerifiersParams,
     "sheet": SheetParams,
+    "cpt": CptParams,
 }
 #: 명령 → 그 명령이 받는 키(다른 명령의 키를 쓰면 어느 명령의 키인지 알려 줌)
 COMMAND_KEYS: dict[str, tuple[str, ...]] = {c: tuple(m.model_fields) for c, m in MODELS.items()}

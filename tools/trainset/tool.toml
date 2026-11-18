@@ -1,4 +1,5 @@
-# tools/trainset/tool.toml — 계약 판 1(docs/tools/trainset.md 판 1.1 §8 초안 — 구현 회차 1). 결정적 학습 과제 변환과 검증기 묶음.
+# tools/trainset/tool.toml — 계약 판 2(docs/tools/trainset.md §19 — 구현 회차 7: 새 명령 cpt). 판 1 명령(build·verifiers·sheet)의 출력 규칙은 판 1.1 §8 그대로([compat]).
+# 결정적 학습 과제 변환과 검증기 묶음.
 # [parameters] 는 pmodel_trainset.params:TrainsetParams(세 명령의 합집합)에서 생성(`python -m pmodel_trainset toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 구현 회차 2 = verifiers + build(문서 과제 T6·T7·T8 판례·T9·T10, 경계 B1~B7, 강화학습 문턱).
@@ -6,6 +7,8 @@
 # 구현 회차 4 = build 의 019 T4·T5·T8·해석례 극성 T12(사람 검수 관문 inputs.review_passed) · sheet(interp_polarity 틀).
 # 구현 회차 5 = build 의 규칙 계산 T14(규칙표 rule-calc-1·datecalc-1·holidays-1·tmpl-calc-1, inputs.rule_articles_present) · sheet(rule_table 틀 — 입력 statute) ·
 #   검수 관문이 에이전트 판정 JSONL(D2-0520 ①②)도 받음 · 019 T5·T8 의 중복 지문 표시 풂·주문 라벨 우연 정답률 = 최선 상수 집합(D2-0520 ④).
+# 구현 회차 7 = 계약 판 2 — cpt(CPT 규칙 문답 cpt_qa_jsonl, 법령·행정규칙 꼴 — §19.4 첫 표). 입력 chunks(조각 산출) 더함 · 경계 재료 역할을 cpt 와 같이 씀.
+#   판 1 명령 셋은 산출 본문·manifest·도구 키에 계약 판 1 을 계속 적음(pmodel_trainset.FROZEN_CONTRACT_VERSION — frozen.py, GE188).
 # 계약 초안과 다른 곳(구현 회차 1 보고 — 계약 판 문안 갱신은 contract-designer 몫):
 #   ① sheet 의 여럿 입력 역할 이름 sheet_qa·sheet_clean(초안 qa·clean) — spine·계약 시험이 [[consumes]] 역할 중복을 거부(spec.py 「명령마다 다른 입력은 한 항목의 commands·action 표로」)하고,
 #      build 의 qa·clean 은 하나짜리라 many 를 함께 둘 수 없음
@@ -16,7 +19,7 @@
 [tool]
 name = "trainset"
 version = "0.1.0"
-contract_version = 1
+contract_version = 2
 determinism = "deterministic"
 seeded = false                     # 섞기는 sha256 규칙(seed 파라미터는 규칙의 입력)
 image = "pmodel/data-cpu"
@@ -24,13 +27,20 @@ entry = "pmodel_trainset.cli:main"
 precheck = "pmodel_trainset.checks:precheck"
 postcheck = "pmodel_trainset.checks:postcheck"
 params_model = "pmodel_trainset.params:TrainsetParams"
-commands = ["build", "verifiers", "sheet"]
+commands = ["build", "verifiers", "sheet", "cpt"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers"]
 
 [run]
 protocol = 1
+
+[compat]
+compatible_from = 1
+commands = ["build", "verifiers", "sheet"]
+# spine.md §5.21 ⑦(D2-0271, 명령 제한 D2-0422): 판 2 는 새 명령 cpt 만 더하고 세 명령의 출력 규칙을 바꾸지 않음(계약 §19.11) — 세 명령의 run 에만 호환을 둔다.
+#   증거: ① 세 명령은 산출 본문·manifest·도구 키에 판 1 을 그대로 적음(frozen.py — 다시 돌려도 같은 바이트·content_id) ② 판 1 fixture 의 산출 content_id 가
+#   판 2 코드에서 같음(tests/test_trainset_cpt.py 의 판 1 회귀 — TS-27) ③ BuildParams·VerifiersParams·SheetParams 는 그대로(파라미터 합집합에만 chunks·forms 더함).
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
@@ -45,7 +55,7 @@ role = "clean"
 required = true
 carries_rights = true
 action = "train"
-commands = ["build"]
+commands = ["build", "cpt"]
 
 [[consumes]]
 type = "qa_jsonl"
@@ -60,50 +70,50 @@ type = "clean_marks"
 role = "marks"
 required = true
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
 required = true
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry_final"
 required = true
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist"
 required = true
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "overlap_index"
 role = "near_index"
 required = true
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist_gen"
 required = false
 carries_rights = false
-commands = ["build", "sheet"]
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "clean_text_jsonl"
 role = "statute"
 required = false
 carries_rights = true
-action = { build = "train", sheet = "train" }   # sheet 도 train 으로 봄(검수가 학습 재료를 고르는 관문 — 보수 쪽)
-commands = ["build", "sheet"]
+action = { build = "train", sheet = "train", cpt = "train" }   # sheet 도 train 으로 봄(검수가 학습 재료를 고르는 관문 — 보수 쪽). cpt 는 판례 원천의 참조조문 참거짓 꼴만(회차 8)
+commands = ["build", "sheet", "cpt"]
 
 [[consumes]]
 type = "verifier"
@@ -125,6 +135,14 @@ role = "calc_sheet"
 required = false
 carries_rights = false
 commands = ["build"]
+
+# ── cpt 입력(계약 §19.1) — 붙일 자리. 조상 정제 문서 = clean(precheck inputs.chunks_of_clean) ──
+[[consumes]]
+type = "source_chunks"
+role = "chunks"
+required = true
+carries_rights = false
+commands = ["cpt"]
 
 # ── sheet 입력(계약 §3.3 — interp_polarity 틀). 역할 이름은 머리 주석 ① ──
 [[consumes]]
@@ -209,11 +227,27 @@ parents = [{ role = "sheet_qa", from = "sheet_qa", carries_rights = false, optio
            { role = "statute", from = "statute", carries_rights = false, optional = true }]
 postcheck = ["sheet.fields", "trainset.sheet_no_held_out", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "cpt_qa_jsonl"
+role = "cptqa"
+commands = ["cpt"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "chunks", from = "chunks", carries_rights = false },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }]   # build 의 sft 산출 선언과 같은 꼴(GE193) — registry_final·near_index 는 부모 아님
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "cptqa.fields", "split.no_registered_units", "split.no_registered_docs", "split.no_blocklist_hit", "record.lineage",
+             "cptqa.attach_lineage", "cptqa.evidence_in_parent",
+             "trainset.cpt_rederive", "trainset.cpt_flags", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure",
+             "trainset.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.share_tags_known", "inputs.manifest", "inputs.not_sample",
          "inputs.boundary_recheck", "inputs.registry_same", "inputs.registry_final_contains", "inputs.blocklist_norm", "inputs.near_rules_known",
          "inputs.qa_clean_same_source", "inputs.marks_cover", "inputs.statute_is_law", "inputs.sources_allowed", "inputs.verifiers_match",
-         "inputs.rule_articles_present", "inputs.review_passed",
+         "inputs.rule_articles_present", "inputs.review_passed", "inputs.chunks_of_clean",
          "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -246,6 +280,8 @@ share_tags_known = { type = "array", required = false, nullable = true, items = 
 police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 소관 부처 목록(config synth.generation.pilot.police_ministries — sftgen 과 같은 키)" }
 near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int?", jaccard_from_chars = "int?", jaccard = "float?", short_min_words = "int?", answer_token_vocab = "array[string]?" }, doc = "build·sheet — 질문 근접 중복 경계값(config holdout.near_dup — 짧은 글 규칙)" }
 frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = ["interp_polarity", "rule_table"] }
+chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "cpt — 같은 원천의 조각 산출 source_chunks(chunk split — 조상 정제 문서 = clean, 제어 parent). 문답을 붙일 조각(근거 끝자리를 담은 조각). cpt 필수" }
+forms = { type = "array", required = false, nullable = true, items = "string", doc = "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing", implemented = ["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso", "list_items", "cross_ref", "cross_ref_title", "article_number"] }
 template = { type = "string", default = "tmpl-1", doc = "build — 틀 문구 판(계약 상수)" }
 seed = { type = "int", minimum = 0, default = 0, doc = "build·sheet — 보기 섞기·표집 시드(sha256 규칙). 보존 조의 오답 보기 씨앗(계약 상수 0)과 무관" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "build·sheet — 표본 실행: 원천 기록·문서 해시 순 앞 N(공통 §A3)" }
@@ -275,11 +311,13 @@ names = [
   "trainset.peak_rss_mb",        # 이 프로세스의 최대 상주 메모리(MB)
   "trainset.probes",             # verifiers: 검증기 이름-판 → 갈래(correct·wrong·boundary·adversarial) → {n, pass}(사전 검증 셋 결과 — verifiers.json 의 probes 와 같은 값)
   "trainset.sheet_rows",         # sheet: 시트 행 수
+  "trainset.cpt",                # cpt: {rule_version, template, forms, by_form{꼴: {candidates, kept, dropped{이름: 수}}}, records, judged_task_like(판정 과제 꼴 레코드 수), structural_2hop(구조 2-hop 레코드 수), nonjudged_forms_with_records(레코드가 있는 비판정 꼴 수), nonjudged_forms, nonjudged_forms_at_least_4(이 갈래가 꼴 몫 상한 안에서 붙일 수 있나 — 비판정 꼴 넷 이상, §19.8), docs_read(꼴 규칙을 읽은 조 구조 문서 수 — 표본이면 표본 안), chunks_missing_docs(학습 뷰에 남았는데 조각이 없는 문서 수), view_cut_docs(학습 뷰가 구간을 잘라 낸 문서 수 — 입력 전체), view_cut_fallback_docs(그 가운데 지운 구간을 다시 모아도 뷰 글과 맞지 않아 원문·뷰 글 차이로 이음매를 센 문서 수 — 0 이 정상), answer_chars·question_chars{n, p50, p90, max}}. cpt 의 trainset.ledger 는 단위 = 꼴 후보(by_input 열쇠 = 꼴), trainset.boundary 의 by_task 열쇠 = 꼴
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
 [errors]
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/trainset.md §8.1). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 키 — cpt 의 꼴 목록 forms = config trainset.cpt.forms.<원천>). 이 값은 어떤 꼴을 학습에 낼지 정하는 기준이라 기본값으로 대신하지 않습니다(계약 §19.9). docs/tools/trainset.md §19.4 의 원천별 꼴 칸에서 고른 목록을 config 에 적은 뒤 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값이나 명령은 이 판에서 구현되지 않았습니다(메시지에 구현된 값). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꾸거나, 그 명령의 run 을 레시피에서 빼고 구현 회차를 기다립니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(clean = prep clean, marks = prep cross, registry·registry_final·blocklist·near_index = pbench, qa = ingest, verifiers = trainset verifiers)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }

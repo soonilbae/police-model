@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""pmodel_trainset — 결정적 학습 과제 변환(사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍)과 검증기 묶음. 계약: docs/tools/trainset.md(판 1.1).
+"""pmodel_trainset — 결정적 학습 과제 변환(사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍)과 검증기 묶음. 계약: docs/tools/trainset.md(판 2 — 판 1 명령은 판 1 그대로).
 
 spine(pmodel-core)·다른 도구를 import 하지 않는다(설계 §2.3 규칙 1·5) — manifest·keyindex·검증기 정본은 _vendor 사본,
 실행 틀(_frame)·학습 뷰(prepview)는 derive·pbench·chunk 와 바이트 같은 사본.
-구현 회차 1: `verifiers` 명령만(검증기 묶음). `build`·`sheet` 는 파라미터 모델만 있고 precheck `params.implemented` 가 거부.
+명령: verifiers(회차 1) · build(회차 2~5) · sheet(회차 4·5) — 계약 판 1 · cpt(회차 7 — 계약 판 2 §19, CPT 규칙 문답).
 """
 
 TOOL = "trainset"
@@ -11,4 +11,8 @@ __version__ = (
     "0.1.0"  # 글자 그대로(계약 시험이 설치 전에도 읽음 — tool.toml·pyproject·uv.lock 과 같아야 함)
 )
 TOOL_VERSION = __version__
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
+#: 판 1 명령(build·verifiers·sheet)이 산출 본문·manifest·도구 키에 적는 계약 판 — 판 2 는 새 명령 cpt 만 더하고 세 명령의 출력 규칙을 바꾸지 않음
+#: (계약 §19.10 〔GE188〕, tool.toml [compat]). 올리면 같은 바이트의 산출 content_id 가 바뀌어 승인 산출·시트 판정 파일 이름(시트 content_id 앞 12자)이 끊김.
+#: 실행 틀(_frame — derive·pbench·chunk 와 바이트 같은 사본)은 CONTRACT_VERSION 을 읽으므로 세 명령은 frozen.frozen 으로 감싸 이 값을 쓰게 함.
+FROZEN_CONTRACT_VERSION = 1
