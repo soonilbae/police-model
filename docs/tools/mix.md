@@ -853,6 +853,62 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 - 가져온 것: ① 문답 표기 「물음: / 답:」(v1 사람 결정 D-0361)과 근거 한 줄(D-0559) ② 꼴마다 읽는 칸이 달라 「못 읽는 꼴이 조용히 사라지는」 사고 → 꼴 대응표에 없는 꼴은 세어 거부 ③ 몫별로 따로 채우고 못 채우면 멈춤(v1 D-0538 — 앞에서 자르면 되새김 몫이 코퍼스 순서에 달림) → 예산은 멈춤, 되새김 재료 부족은 사람 결정대로 보고(Q2-175 ⑦).
 - 버린 것: 「총량 배수」로만 쓰는 비율(§19 머리), 문서 순서 앞에서 자르기, 조각마다 다시 렌더하지 않는 「본문 + 다르게쓰기 + 확인문제」 한 덩어리(재서술 몫 0 — 조각 뒤에 바로 문답).
 
+## 22. 구현 절 — 판 7 회차 M3 `rl`(2026-11-18, tool-builder) — 계약 문안은 §19.4.3 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 만든 것: 명령 `rl`(→ `mixed_rl_tasks` + `mixed_preference_jsonl` — 한 실행에서 산출 둘, 각각 열쇠·manifest·measures·`exposure.jsonl.zst`), 코드 `tools/mix/src/pmodel_mix/rlmix.py`·`params.py`(`RlParams` — 합집합 `MixToolParams` 에 더함)·`checks.py`(measure 집합·명령 분기)·`cli.py`. 시험 `tools/mix/tests/{rl_fixture,test_rl_mix}.py`(25건 — 정상 경로·결정성·재사용·끊고 재개·외부 쌍 상한·음성 대조·선언 대조). `cpt`·`count`(동결)·`sft`·`blend` 의 동작·산출 바이트는 그대로.
+
+### 22.1 입력·출력의 구현 꼴
+
+- 소비 역할: `tasks`(rl_tasks, 여럿, 필수) · `pairs`(preference_jsonl, 여럿, 필수) · `pairs_external`(preference_jsonl, 여럿, 선택) · `verifier`(검증기 묶음, 필수) · `registry` · `registry_v01` · `blocklist` · `blocklist_add`(하나 이상 — §19.4.4). tokenizer 는 받지 않는다(§19.2 「보존·차단 넷」 — 레코드를 토큰으로 셀 규칙이 없음).
+- 산출 역할: `tasks_mixed`(`mixed_rl_tasks`) · `pairs_mixed`(`mixed_preference_jsonl`). status.json 에 둘 다 적고, 「재사용」은 둘 다 이미 있을 때만(하나만 있으면 둘 다 다시 씀 — 같은 내용이면 같은 완성본으로 합쳐짐). 산출마다 열쇠(본문 role 이 다름)·`exposure.jsonl.zst`(과제 = `by_channel.rl`, 쌍 = `by_channel.pref`)·measures 를 따로 가진다.
+- 산출 레코드 = 입력 레코드 그대로 + `meta.mix{bucket, repeat, input}`. 과제 bucket = `task.family`, 쌍 bucket = `rule`(trainset 규칙 쌍) | `external`(외부 쌍), `repeat` 은 늘 0(rl 은 반복하지 않음 — §19.4.3 에 반복 규칙이 없음), `input` = 입력 키(`tasks[0]`·`pairs_external[1]` …). 사후 검사가 `meta.mix` 를 뺀 나머지가 입력과 같은지 대조한다.
+
+### 22.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **우연 정답률 문턱 = 코드 상수 0.25**(`RL_CHANCE_MAX`): trainset 계약 상수(trainset.md §6.3 · `tools/trainset/src/pmodel_trainset/build.py` 의 `CHANCE_MAX`)와 같은 값이고 config 에는 두지 않는다(`rl.rlvr_rewards` 주석 「두 곳 기재 금지」). 두 곳이 어긋나지 않게 시험이 대조한다(`test_chance_threshold_matches_trainset`). 넘는 과제가 하나라도 있으면 **입력 결함으로 거부**(`input_invalid`, 검사 `inputs.rl_chance`) — 몫을 맞추려고 넘는 과제를 빼 주지 않는다(trainset 이 이미 걸렀어야 하는 것이라 그 틈이 보여야 함). 경계: 0.249 는 받고 0.25 는 거부(시험).
+2. **「결정적 과제만」의 판정**: 과제의 `(verifier_ref, verifier_sha256)` 가 받은 묶음의 검증기에 있고, 그 `ref` 가 별칭표의 `reward.family` 항목에 들어 있어야 한다(보상 갈래와 검증기가 어긋난 과제·형식 보상 `format-1` 처럼 별칭이 없는 검증기를 가리키는 과제는 거부). 묶음 모든 검증기의 사전 검증 셋 통과율이 1 이어야 한다(types.toml `verifier` requires). 혼합은 검증기를 실행하지 않고 `reward.gold_passes` 도 다시 돌리지 않는다(소비자 rl 몫 — §19.4.3·§19.8). 입력 검사 `inputs.verifier_in_bundle`, 산출 사후 검사 `reward.verifier_in_bundle`.
+3. **외부 쌍 몫의 정의와 집행**: 몫 = 외부 쌍 수 ÷ (규칙 쌍 + 외부 쌍)(「선호 학습 안」 몫 — 계약 글자 그대로), 상한은 오차 0. 넘으면 허용 수 ⌊s × 규칙 쌍 ÷ (1 − s)⌋ 만 남기고 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어낸다(장부 사유 `external_cap`). D2-0116 ⑪ 의 「규칙 파생 쌍 대비」(외부 ÷ 규칙)와 분모가 다르다 — 계약 물음 ①. 상한이 `pending` 이면 외부 쌍을 준 실행은 `param_value_missing`, 주지 않은 실행은 외부 0 건으로 적는다(`mix.shares.external_pairs` 의 `nominal` 은 받은 글 그대로 `"pending"`, `ok` 는 외부 0 일 때 참).
+4. **외부 쌍 입력은 계보를 요구하지 않는다**: 변환기·계약이 없어(§19.2 「변환기는 아직 없음」) 코퍼스 parent 도 `meta.source_doc_id` 도 `meta.qa` 도 없을 수 있다고 보고, `record.lineage`·parent registry 대조에서 뺀다. 보존 단위(v0 어김은 입력 결함, v0.1 추가 단위는 거름)·차단목록·원천 제외는 외부 쌍에도 건다 — 차단 열쇠는 `meta.qa` 가 없으면 마지막 user 턴(질문)·chosen 글(답)로 만든다. `pair.kind` 는 규칙 쌍에서는 enum(`abstain_preferred`·`answer_preferred`), 외부 쌍에서는 비지 않은 글(계약 물음 ②).
+5. **생각 구간 검사**(`rl.external_preference.thinking_span_in_loss` = false 일 때만): 쌍의 턴마다 `<think>`·`</think>` 가 열고 닫는 짝이 맞는지만 본다(어긋나면 `inputs.thinking_span`, 값이 true 면 검사 없음 — 시험이 양쪽을 대조). 마스킹은 학습 도구 rl 몫이고, 짝이 맞는 구간을 가진 쌍의 수는 `mix.rl_pairs.thinking` 에 센다.
+6. **기권률 보고용 표지**: 입력 레코드를 그대로 두고(`pair.kind`·`task.form = unanswerable`) 산출에서 센 값을 `mix.rl_abstention` 으로 적는다 — 과제 = {독해 갈래 수, 답 없음 수, 몫}, 쌍 = {기권 선호·답 선호·그 밖·기권 선호 몫}. 분모 0 이면 몫은 null. config `rl.report_abstention_rate` 는 보고 쪽 값이라 혼합이 읽지 않는다(처분 표 owned 밖).
+7. **산출 0 건은 실패**: 거름·상한 뒤 과제 또는 쌍이 0 건이면 시작을 거부한다(`input_invalid`, 상한이 원인이면 `share_unmet` — 검사 `inputs.shares_feasible`). 입력 하나가 0 건인 것(예: 민사 과제 0 건)은 허용하고 장부 `by_input` 에 `in 0` 으로 남긴다.
+8. **id 겹침**: 과제 입력들 사이, 쌍 입력들 사이에 같은 `id` 가 있으면 입력 결함(산출은 id 하나에 레코드 하나, `record.id_unique`).
+9. **장부·노출**: `mix.rl_ledger` = 입력 레코드 단위, `in = out + Σ dropped`(사유 `excluded_source`·`exclude_doc_v01`·`registered_unit_v01`·`blocklist`·`external_cap`) 가 총합·입력별·산출별로 닫힌다. 노출 장부는 산출마다 따로이고 CPT·SFT·RL·선호 합산은 하지 않는다(§19.5 — 합산은 보고 쪽).
+10. **표본 실행(`limit`)**: sft 와 같다(표본 입력은 전부, 전체 입력은 id 해시 순 앞 N). 외삽은 고정 몫(입력 적재·보존·차단·검증기 묶음·정제 문서 계보 색인)에 비율을 곱하지 않는다(`fixed_seconds`·`fixed_rss_mb`) — 정제 문서 전체를 읽는 계보 색인이 실행 시간의 거의 전부라 이것을 고정 몫으로 잡지 않으면 외삽이 수백 배 부풀려진다(첫 건조 실행에서 보고 고침). 같은 실행 안에서 계보 색인은 입력마다 한 번만 읽고 사후 검사가 다시 쓴다(입력은 content_id 로 못 박힌 불변이라 같은 바이트 — 단독 `postcheck` 는 항상 다시 읽음).
+11. **선언 변화**: `tool.toml` — 명령 `rl`·소비 넷(`tasks`·`pairs`·`pairs_external`·`verifier`)·산출 둘·`registry_v01`/`blocklist`/`blocklist_add` 의 명령 목록에 `rl` 더함·precheck 항목 셋(`inputs.rl_chance`·`inputs.verifier_in_bundle`·`inputs.thinking_span`)·`check_prefixes` 에 `reward`·`pair` 임시 선언(types.toml 의 `mixed_rl_tasks`·`mixed_preference_jsonl` 이 아직 자리표시)·`[config_reads]` 에서 `planned_commands` 를 지우고 처분 `rl` 읽음 4(`excluded_sources`·`seed`·`external_preference_max_share`·`thinking_span_in_loss`)·measure 이름 넷(`mix.rl_ledger`·`mix.rl_tasks`·`mix.rl_pairs`·`mix.rl_abstention`) 신설. 공용 measure 일곱(`mix.shares` 등)의 뜻은 「(sft·rl)」 로 넓힘. `tests/test_census.py::test_measure_names_declared_in_tool_toml` 가 rl 의 이름 집합을 합집합에 더하게 한 줄 고침(test-engineer 확인 요청).
+
+### 22.3 실데이터 건조 실행(㉠ 2026-11-18, 그림자 출력 루트 — output/ 에 쓰지 않음)
+
+입력: trainset 원천별 실산출 표본(`--limit 200` — 과제 8,459·10개, 쌍 10개), 검증기 묶음 `trainset/trainset-verifiers/d69f9a41842a`(vf-3), 보존 v0 `8b1408a33847`·v0.1 `a2c512702d56`, 차단목록 `blocklist-v01/b73ea20ab176`(같은 파일, parent 를 v0.1 로 다시 맨 사본 — §21.4 ①), 덧붙는 차단목록은 빈 파생 층 하나. 설정은 저장소 config 그대로(`rl.external_preference.max_share = pending` → 외부 쌍 없음).
+
+| 실행 | 결과 | 시간 · 최대 메모리 |
+|---|---|---|
+| 저장소 config 그대로(`limit` 200 — 입력이 표본이라 소비도 표본 실행) | **끝남**, 사후 검사 통과(산출 둘 + 단독 `postcheck`). 과제 8,459 → 8,459(거름 0) · 쌍 32 → 32(규칙 쌍 — 기권 선호 16·답 선호 16, 외부 쌍 0 = 상한 pending 이라 몫 0 으로 기록) · 우연 정답률 최대 0.196(문턱 0.25 — 문턱 넘는 과제 0) · 검증기 소속 위반 0 · 처분 표 읽지 않는 잎 0(읽음 78·격자 3·다른 명령 2·다른 도구 2) | 166초 · 최대 1.1 GB(첫 판은 사후 검사가 정제 문서 계보 색인을 셋 더 읽어 425초 — 캐시로 고침, 산출 content_id 는 두 판이 같음) |
+
+- 과제 구성: 갈래 norm 6,104 · calc 1,500 · reading 520 · case 290 · label 45, 꼴 mcq 4,724 · date 1,500 · cloze 1,272 · span 480 · set 238 · open 132 · polarity 97 · unanswerable 16, 원천 law 7,472 · 그 밖 9 원천 987, 검증기 exact-1 7,604 · mrc-1 520 · set-f1-1 238 · issue-1 97. 독해 과제 520 가운데 답 없음 16(3.1%) — 쌍 쪽 기권 선호는 50%(trainset 이 쌍을 1:1 로 짓는 규칙).
+- **거름 경로는 실데이터로 보지 못했다**: 표본에서 보존 목록 v0.1 이 v0 에 더한 단위 0 · 차단목록 적중 0 이라 `excluded_source`·`exclude_doc_v01`·`registered_unit_v01`·`blocklist` 가 모두 0 — 합성 시험(손 셈 거름 표본)으로만 확인했다.
+- **독립 자**: 입력 과제·쌍 레코드를 원천 산출에서 직접 센 값(8,459·32)이 산출 수와 같고, 입력 id 전부가 산출에 있다(data-engineer 가 전수로 재계산해 통과: 누락·추가·중복·바이트 차이 0, 검증기 sha·별칭 위반 0, 쌍 1:1·chosen ≠ rejected·「답 없음」이 기권 쪽, 기한 계산 정답 3건 손 확인 맞음).
+- **외삽·메모리**: 산출 measure 의 외삽(약 4.4 시간·메모리 813 GB)은 상류 최대 비율(MRC 1,853 배)을 모든 입력에 곱한 보수적 상한이라 믿지 않는다. 직접 잰 값(㉠): 입력 과제 8,459 행 적재 52.7 MB(행당 6.4 KB), 깊은 복사 +16 MB, 계보 색인 적재 후 677 MB(고정 몫), 시간 중 144초가 정제 문서 계보 색인(고정 몫). 전체 규모 어림(㉡ 표본 과제 수 ÷ 200 × trainset 원천별 전체 단위 수 — 법령 5,628 단위 → 약 21만, 독해 셋 각 약 30만·실선형 가정): **과제 약 131만·쌍 약 5.9만**. 지금 구조는 입력·산출·사후 검사에 레코드 사본을 모두 들고 있어(행당 약 26 KB — 입력 한 벌 + 산출 복사 + 사후 검사 둘) 전체 과제에 약 35 GB — 실규모 전에 「계획은 키·id 만, 쓰기·사후 검사는 입력을 흘려 읽음」으로 바꾸는 회차가 필요(§21.4 ⑤ 와 같은 문제, 계약 물음 ⑧).
+
+### 22.4 계약 물음·어긋남(contract-designer — 고르지 않음)
+
+1. **외부 쌍 몫의 분모**: §19.4.3 「외부 선호 쌍 몫 ≤ max_share」(선호 학습 안 몫)와 D2-0116 ⑪·config 주석 「규칙 파생 쌍 대비」(외부 ÷ 규칙)가 다르다. 구현은 글자 그대로 전자. 선택지: (a) 그대로(외부 ÷ 전체) (b) 외부 ÷ 규칙으로 계약을 고침(같은 상한 값이면 (a) 가 외부 쌍을 더 많이 허용: s = 0.3 이면 (a) 외부는 규칙 쌍의 43%(전체의 30%)까지, (b) 는 규칙 쌍의 30%(전체의 23%)까지).
+2. **외부 쌍 레코드 꼴**: 변환기 계약이 없어 `meta.source_doc_id`·`meta.qa`·`pair.kind` 의 값 집합을 정할 수 없다(types.toml `preference_jsonl` 은 규칙 쌍 전용 enum). 지금 구현은 4번 결정처럼 최소 칸만 요구. 외부 변환기 계약(trainset 판 2 일반 원천 회차)이 정해지면 이 검사를 그 꼴로 좁힌다.
+3. **생각 구간 표시의 기록 자리**: 「구간 경계는 4d 어댑터가 기록」(config 주석 D2-0117 ⑬)인데 쌍 레코드 칸에 그 자리가 없다. 구현은 글 안 `<think>` 짝만 본다. 선택지: (a) 그대로 (b) 쌍 레코드에 `meta.pair.thinking_spans` 같은 칸을 계약에 더하고 그 칸을 검사.
+4. **과제 몫 키(D3)**: 판 7 은 몫을 정하지 않고 갈래별 수를 `mix.rl_tasks` 로만 센다(구현 그대로). 실표본(아래) 에서는 법령 과제(조 번호·빈칸·기한 계산)가 88%(법령 7,472 / 8,459) 로 다수 — 갈래 몫 키가 필요한지는 사람 판단.
+5. **노출 집중 관찰**: 법령 한 조문(`exposure_key` = `law:<문서>#제N조`)에 기한 계산·조 번호 과제가 100~201 건씩 몰린다 — 노출 50 건 이상 열쇠 13 개가 과제 1,501 건(18%), `mix.exposure.max_count` 201. 노출 장부는 이를 드러내기만 하고 혼합은 거르지 않는다(과제 몫·노출 상한 키가 없음 — D3). data-engineer 확인: 열쇠 하나에 한 조문의 기한 규칙 하나가 12개 문장 틀 가운데 붙고 날짜만 바꿔 100건씩 찍어낸 변형이며(완전히 같은 문제는 아님 — 날짜를 가리면 930가지), 형사소송법 한 법이 7개 조에 700건. 열쇠 5,810 개 중 13 개가 과제의 17.7%. 선택지: (a) 그대로(보고만) (b) 노출 열쇠 단위 과제 수 상한 키를 계약에 더함 (c) trainset 쪽에서 조문당 변형 수를 줄임(trainset 계약 안건). 추천 (b) 또는 (c) — 같은 규칙·조문이 100~200번 반복되면 보상 평균이 그 조문에 쏠리고 날짜만 바뀐 문항은 정보량이 거의 늘지 않는다.
+6. **`eval_marked_residual`·`eval_similar`**: sft 와 같이 rl 입력에도 표시(clean_marks)·`meta.gen.flags` 가 없어 null(재지 않음). 선택지는 §20.3 의 (a)(b)(c) 와 같다.
+7. **types.toml 자리표시**: `mixed_rl_tasks`·`mixed_preference_jsonl` 을 §19.8 제안(검사 이름 — 위 선언 11)으로 채우면 `check_prefixes` 의 `reward`·`pair` 를 지운다(contract-designer·test-engineer).
+8. **실규모 구조**(설계 범위 — 다음 회차): 지금은 입력 레코드·산출 사본·사후 검사의 입력 대조 사본을 모두 메모리에 둔다(위 건조 실행 — 전체 과제에 약 35 GB 어림). 전체 규모 전에 계획을 id·열쇠만으로 세우고 쓰기·사후 검사는 입력을 흘려 읽게 바꾸는 회차가 필요하다(blend §21.4 ⑤ 와 같은 문제).
+9. **차단목록 parent**: §21.4 ① 이 rl 에도 그대로다 — 실산출 `pbench/blocklist-v01` 의 parent 가 v0 라 rl 도 실데이터에서 `inputs.blocklist_parent` 로 거부한다(건조 실행은 같은 파일을 v0.1 에 다시 맨 그림자 사본). 선택지는 §21.4 ① 과 같다.
+
+10. **과제 꼴 이름**(trainset 몫 — 보고): 법령 `article_number` 4,700 건은 `task.form = mcq` 인데 프롬프트에 보기가 없는 주관식 회상 문항이다(data-engineer 확인 — 우연 정답률은 0.0 이라 점수에는 영향 없음, 이름만 어긋남). 혼합은 꼴 이름으로 거르지 않아 영향 없음. 선택지: trainset 계약에서 꼴 이름을 실제와 맞춤.
+
+### 22.5 v1 에서 가져온 것·버린 것(D2-0054 — v1 `pipeline/stages/s12_reinforce/run.py` 의 프롬프트 풀·RL 사슬 부분을 읽음)
+
+- 가져온 것: ① 프롬프트 풀을 **기록 단위**로 가른다(`_record_holdout` — 같은 기록의 과제가 양쪽에 갈리지 않게) → rl 은 노출 열쇠(`exposure_key` — 같은 원천 단위·QA)별 노출 횟수를 장부로 남기고 보존 단위·차단목록을 레코드·원천 문서 단위로 다시 건다. ② 선호 쌍은 `{prompt, chosen, rejected}` 한 꼴로 모은다(`rlaif` 의 preference_pairs) → 산출도 그 세 칸을 그대로 둠.
+- 버린 것: 정책 모델로 굴려 보고 난이도로 거르는 필터(`_difficulty_filter` — 모델 실행이 필요해 결정적 혼합에 둘 수 없음; 우연 정답률 문턱은 trainset 이 규칙으로 계산한 값으로 대신), 단위마다 평면 보상·판정 모델을 정하는 실행 코드(보상은 검증기 묶음이 갖고 혼합은 소속만 확인).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
