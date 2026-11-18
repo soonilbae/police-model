@@ -293,7 +293,6 @@ def _rec(rid: str, src: str, bucket: str, *, gen: bool = False, order: str = "")
         rid=rid,
         inp="generated[0]" if gen else "human[0]",
         role="generated" if gen else "human",
-        rec={},
         source=src,
         bucket=bucket,
         police=False,

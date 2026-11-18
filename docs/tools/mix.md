@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -571,9 +571,10 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 | # | 설정 키 | 뜻 | 결정 | 지금 | 판 7 |
 |---|---|---|---|---|---|
-| D1 | `rl.external_preference.max_share` | 선호 학습 안 외부 쌍 상한(`pending`) | Q2-087(열림) · D2-0501 ① | 없음 | rl — `pending` 이면 거부 |
+| D1 | `rl.external_preference.max_share` | 선호 학습 안 외부 쌍 상한(`pending`) — 몫 = 외부 쌍 ÷ **규칙 선호 쌍**(D2-0532 ② — D2-0116 ⑪ 「규칙 파생 쌍 대비」) | Q2-087(열림) · D2-0501 ① · D2-0532 ② | 읽음(rl) | rl — `pending` 이면 외부 쌍을 준 run 거부 |
 | D2 | `rl.external_preference.thinking_span_in_loss` | 생각 구간은 학습 신호에서 뺌 | D2-0117 ⑬ | 없음 | rl — 혼합은 구간 표시가 기록에 있는지만 검사, 마스킹은 rl 도구(rl 계약) |
 | D3 | 강화학습 과제 몫 | 결정적 과제만 — 과제 목록 키는 rl 계약 회차 | D2-0501 ① · trainset.md §15 「rl」 | — | rl — 판 7 은 합침·검사·노출 기록만, 몫 키가 생기면 판 올림 |
+| D4 | `rl.mix.max_tasks_per_exposure_key` | 노출 열쇠(같은 조문·규칙·QA — 과제의 `meta.exposure_key`) 하나에서 나온 강화학습 과제 수 상한 **30**(SFT 는 trainset `per_rule_max` 100 그대로) | D2-0532 ① | 읽음(rl — 2026-11-18) | rl — 넘으면 그 열쇠의 과제를 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어냄(장부 `exposure_cap`), null 이면 거부 |
 
 **E. 공통 — 평가 보존·차단·생성물**
 
@@ -660,7 +661,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 #### 19.4.3 `rl`
 
-과제·선호 쌍을 합치고 보존·차단을 다시 거른 뒤 노출 장부를 쓴다. 외부 선호 쌍 몫 ≤ `rl.external_preference.max_share`(`pending` 이면 `pairs_external` 을 준 run 은 `param_value_missing`, 주지 않은 run 은 몫 0 으로 기록). 과제 몫 키는 rl 계약 회차가 정함 — 판 7 은 몫을 정하지 않고 과제 갈래별 수를 measure 로만. **혼합은 검증기를 실행하지 않는다**(감사 MV7): 과제의 `(verifier_ref, verifier_sha256)` 가 받은 `verifier` 묶음에 있는지만 대조하고, 정답 통과(`reward.gold_passes`)는 입력 생산자가 이미 본 사실(입력 manifest 검사 기록)을 확인 — 다시 돌리는 일은 소비자 rl 몫(§19.8).
+과제·선호 쌍을 합치고 보존·차단을 다시 거른 뒤 노출 장부를 쓴다. 외부 선호 쌍 몫 ≤ `rl.external_preference.max_share` — **몫 = 외부 쌍 수 ÷ 규칙 선호 쌍 수**(사람 결정 D2-0532 ② — D2-0116 ⑪·config 주석 「규칙 파생 쌍 대비」; 2026-11-18 이전 문안의 「외부 ÷ 전체」를 고침, 더 보수적), 넘으면 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어냄(`pending` 이면 `pairs_external` 을 준 run 은 `param_value_missing`, 주지 않은 run 은 몫 0 으로 기록). **노출 열쇠당 과제 상한**(D2-0532 ①): 같은 `meta.exposure_key` 에서 나온 과제가 `rl.mix.max_tasks_per_exposure_key` 를 넘으면 그 열쇠의 과제를 같은 순서 끝에서 덜어냄(장부 사유 `exposure_cap`, measure `mix.shares.tasks_per_exposure_key` — 사후 검사가 산출에서 열쇠당 최댓값을 다시 셈). 과제 몫 키는 rl 계약 회차가 정함 — 판 7 은 몫을 정하지 않고 과제 갈래별 수를 measure 로만. **혼합은 검증기를 실행하지 않는다**(감사 MV7): 과제의 `(verifier_ref, verifier_sha256)` 가 받은 `verifier` 묶음에 있는지만 대조하고, 정답 통과(`reward.gold_passes`)는 입력 생산자가 이미 본 사실(입력 manifest 검사 기록)을 확인 — 다시 돌리는 일은 소비자 rl 몫(§19.8).
 
 #### 19.4.4 공통(세 명령)
 
@@ -673,7 +674,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 ### 19.5 measures — 명목과 실현을 나란히
 
-- **`mix.shares`**(세 명령 공통 꼴): `{<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records | tokens | items, numerator, denominator, ok}}` — `nominal` 은 받은 설정값 그대로, `realized` 는 산출을 센 값. 규칙 이름: blend `replay`·`channel.<채널>`·`genre.<장르>`·`council`·`gutenberg`·`qa_per_1k.<구간>`·`qa_type.<갈래>`·`anneal_tokens`·`budget` / sft `general`·`safety`·`safety_refuse`·`police_in_domain`·`generated_in_domain`·`reading_in_domain`·`explanatory_in_generated` / rl `external_pairs`.
+- **`mix.shares`**(세 명령 공통 꼴): `{<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records | tokens | items, numerator, denominator, ok}}` — `nominal` 은 받은 설정값 그대로, `realized` 는 산출을 센 값. 규칙 이름: blend `replay`·`channel.<채널>`·`genre.<장르>`·`council`·`gutenberg`·`qa_per_1k.<구간>`·`qa_type.<갈래>`·`anneal_tokens`·`budget` / sft `general`·`safety`·`safety_refuse`·`police_in_domain`·`generated_in_domain`·`reading_in_domain`·`explanatory_in_generated` / rl `external_pairs`(쌍 — 외부 ÷ 규칙 쌍)·`tasks_per_exposure_key`(과제 — 열쇠당 과제 수 최댓값, 분모 null).
 - blend: `mix.domain_epochs{<그룹>: {cap, docs, occurrences}}` · `mix.qa_attach{<구간>: {pool_short_chunks, repeats{1: n, 2: n, …}, unmatched_by_reason}}` · `mix.replay_plan{<채널>: {planned, eligible, realized, lost}}`(Q2-085) · `mix.instruction_mix_status`(A11 그대로) · `mix.rephrase{share, records: 0}`.
 - sft: `mix.sft_buckets{<갈래>: {records, repeated}}` · `mix.dropped_by_cap{<규칙>: n}` · `mix.long_response{max_tokens, dropped}` · `mix.evidence_tokens`.
 - 공통: `mix.config_reads{read, grid, other, unread: 0}` · `mix.exposure{keys, max_count, hist}` · `mix.eval_marked_residual` · `mix.eval_similar{<표지>: n}` · §18 의 `mix.v01`·`mix.blocklist_dropped_by_source`.
@@ -902,7 +903,7 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 
 1. **우연 정답률 문턱 = 코드 상수 0.25**(`RL_CHANCE_MAX`): trainset 계약 상수(trainset.md §6.3 · `tools/trainset/src/pmodel_trainset/build.py` 의 `CHANCE_MAX`)와 같은 값이고 config 에는 두지 않는다(`rl.rlvr_rewards` 주석 「두 곳 기재 금지」). 두 곳이 어긋나지 않게 시험이 대조한다(`test_chance_threshold_matches_trainset`). 넘는 과제가 하나라도 있으면 **입력 결함으로 거부**(`input_invalid`, 검사 `inputs.rl_chance`) — 몫을 맞추려고 넘는 과제를 빼 주지 않는다(trainset 이 이미 걸렀어야 하는 것이라 그 틈이 보여야 함). 경계: 0.249 는 받고 0.25 는 거부(시험).
 2. **「결정적 과제만」의 판정**: 과제의 `(verifier_ref, verifier_sha256)` 가 받은 묶음의 검증기에 있고, 그 `ref` 가 별칭표의 `reward.family` 항목에 들어 있어야 한다(보상 갈래와 검증기가 어긋난 과제·형식 보상 `format-1` 처럼 별칭이 없는 검증기를 가리키는 과제는 거부). 묶음 모든 검증기의 사전 검증 셋 통과율이 1 이어야 한다(types.toml `verifier` requires). 혼합은 검증기를 실행하지 않고 `reward.gold_passes` 도 다시 돌리지 않는다(소비자 rl 몫 — §19.4.3·§19.8). 입력 검사 `inputs.verifier_in_bundle`, 산출 사후 검사 `reward.verifier_in_bundle`.
-3. **외부 쌍 몫의 정의와 집행**: 몫 = 외부 쌍 수 ÷ (규칙 쌍 + 외부 쌍)(「선호 학습 안」 몫 — 계약 글자 그대로), 상한은 오차 0. 넘으면 허용 수 ⌊s × 규칙 쌍 ÷ (1 − s)⌋ 만 남기고 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어낸다(장부 사유 `external_cap`). D2-0116 ⑪ 의 「규칙 파생 쌍 대비」(외부 ÷ 규칙)와 분모가 다르다 — 계약 물음 ①. 상한이 `pending` 이면 외부 쌍을 준 실행은 `param_value_missing`, 주지 않은 실행은 외부 0 건으로 적는다(`mix.shares.external_pairs` 의 `nominal` 은 받은 글 그대로 `"pending"`, `ok` 는 외부 0 일 때 참).
+3. **외부 쌍 몫의 정의와 집행**: 몫 = 외부 쌍 수 ÷ (규칙 쌍 + 외부 쌍)(「선호 학습 안」 몫 — 계약 글자 그대로), 상한은 오차 0. 넘으면 허용 수 ⌊s × 규칙 쌍 ÷ (1 − s)⌋ 만 남기고 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어낸다(장부 사유 `external_cap`). D2-0116 ⑪ 의 「규칙 파생 쌍 대비」(외부 ÷ 규칙)와 분모가 다르다 — 계약 물음 ①. **→ 2026-11-18 사람 결정 D2-0532 ② 로 바뀜: 몫 = 외부 ÷ 규칙 쌍, 허용 수 ⌊s × 규칙 쌍⌋(§25.1).** 상한이 `pending` 이면 외부 쌍을 준 실행은 `param_value_missing`, 주지 않은 실행은 외부 0 건으로 적는다(`mix.shares.external_pairs` 의 `nominal` 은 받은 글 그대로 `"pending"`, `ok` 는 외부 0 일 때 참).
 4. **외부 쌍 입력은 계보를 요구하지 않는다**: 변환기·계약이 없어(§19.2 「변환기는 아직 없음」) 코퍼스 parent 도 `meta.source_doc_id` 도 `meta.qa` 도 없을 수 있다고 보고, `record.lineage`·parent registry 대조에서 뺀다. 보존 단위(v0 어김은 입력 결함, v0.1 추가 단위는 거름)·차단목록·원천 제외는 외부 쌍에도 건다 — 차단 열쇠는 `meta.qa` 가 없으면 마지막 user 턴(질문)·chosen 글(답)로 만든다. `pair.kind` 는 규칙 쌍에서는 enum(`abstain_preferred`·`answer_preferred`), 외부 쌍에서는 비지 않은 글(계약 물음 ②).
 5. **생각 구간 검사**(`rl.external_preference.thinking_span_in_loss` = false 일 때만): 쌍의 턴마다 `<think>`·`</think>` 가 열고 닫는 짝이 맞는지만 본다(어긋나면 `inputs.thinking_span`, 값이 true 면 검사 없음 — 시험이 양쪽을 대조). 마스킹은 학습 도구 rl 몫이고, 짝이 맞는 구간을 가진 쌍의 수는 `mix.rl_pairs.thinking` 에 센다.
 6. **기권률 보고용 표지**: 입력 레코드를 그대로 두고(`pair.kind`·`task.form = unanswerable`) 산출에서 센 값을 `mix.rl_abstention` 으로 적는다 — 과제 = {독해 갈래 수, 답 없음 수, 몫}, 쌍 = {기권 선호·답 선호·그 밖·기권 선호 몫}. 분모 0 이면 몫은 null. config `rl.report_abstention_rate` 는 보고 쪽 값이라 혼합이 읽지 않는다(처분 표 owned 밖).
@@ -927,14 +928,14 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 
 ### 24.4 계약 물음·어긋남(contract-designer — 고르지 않음)
 
-1. **외부 쌍 몫의 분모**: §19.4.3 「외부 선호 쌍 몫 ≤ max_share」(선호 학습 안 몫)와 D2-0116 ⑪·config 주석 「규칙 파생 쌍 대비」(외부 ÷ 규칙)가 다르다. 구현은 글자 그대로 전자. 선택지: (a) 그대로(외부 ÷ 전체) (b) 외부 ÷ 규칙으로 계약을 고침(같은 상한 값이면 (a) 가 외부 쌍을 더 많이 허용: s = 0.3 이면 (a) 외부는 규칙 쌍의 43%(전체의 30%)까지, (b) 는 규칙 쌍의 30%(전체의 23%)까지).
+1. **외부 쌍 몫의 분모**: §19.4.3 「외부 선호 쌍 몫 ≤ max_share」(선호 학습 안 몫)와 D2-0116 ⑪·config 주석 「규칙 파생 쌍 대비」(외부 ÷ 규칙)가 다르다. 구현은 글자 그대로 전자. 선택지: (a) 그대로(외부 ÷ 전체) (b) 외부 ÷ 규칙으로 계약을 고침(같은 상한 값이면 (a) 가 외부 쌍을 더 많이 허용: s = 0.3 이면 (a) 외부는 규칙 쌍의 43%(전체의 30%)까지, (b) 는 규칙 쌍의 30%(전체의 23%)까지). **→ 닫힘: D2-0532 ② (b)(§19.4.3·§25.1).**
 2. **외부 쌍 레코드 꼴**: 변환기 계약이 없어 `meta.source_doc_id`·`meta.qa`·`pair.kind` 의 값 집합을 정할 수 없다(types.toml `preference_jsonl` 은 규칙 쌍 전용 enum). 지금 구현은 4번 결정처럼 최소 칸만 요구. 외부 변환기 계약(trainset 판 2 일반 원천 회차)이 정해지면 이 검사를 그 꼴로 좁힌다.
 3. **생각 구간 표시의 기록 자리**: 「구간 경계는 4d 어댑터가 기록」(config 주석 D2-0117 ⑬)인데 쌍 레코드 칸에 그 자리가 없다. 구현은 글 안 `<think>` 짝만 본다. 선택지: (a) 그대로 (b) 쌍 레코드에 `meta.pair.thinking_spans` 같은 칸을 계약에 더하고 그 칸을 검사.
 4. **과제 몫 키(D3)**: 판 7 은 몫을 정하지 않고 갈래별 수를 `mix.rl_tasks` 로만 센다(구현 그대로). 실표본(아래) 에서는 법령 과제(조 번호·빈칸·기한 계산)가 88%(법령 7,472 / 8,459) 로 다수 — 갈래 몫 키가 필요한지는 사람 판단.
-5. **노출 집중 관찰**: 법령 한 조문(`exposure_key` = `law:<문서>#제N조`)에 기한 계산·조 번호 과제가 100~201 건씩 몰린다 — 노출 50 건 이상 열쇠 13 개가 과제 1,501 건(18%), `mix.exposure.max_count` 201. 노출 장부는 이를 드러내기만 하고 혼합은 거르지 않는다(과제 몫·노출 상한 키가 없음 — D3). data-engineer 확인: 열쇠 하나에 한 조문의 기한 규칙 하나가 12개 문장 틀 가운데 붙고 날짜만 바꿔 100건씩 찍어낸 변형이며(완전히 같은 문제는 아님 — 날짜를 가리면 930가지), 형사소송법 한 법이 7개 조에 700건. 열쇠 5,810 개 중 13 개가 과제의 17.7%. 선택지: (a) 그대로(보고만) (b) 노출 열쇠 단위 과제 수 상한 키를 계약에 더함 (c) trainset 쪽에서 조문당 변형 수를 줄임(trainset 계약 안건). 추천 (b) 또는 (c) — 같은 규칙·조문이 100~200번 반복되면 보상 평균이 그 조문에 쏠리고 날짜만 바뀐 문항은 정보량이 거의 늘지 않는다.
+5. **노출 집중 관찰**: 법령 한 조문(`exposure_key` = `law:<문서>#제N조`)에 기한 계산·조 번호 과제가 100~201 건씩 몰린다 — 노출 50 건 이상 열쇠 13 개가 과제 1,501 건(18%), `mix.exposure.max_count` 201. 노출 장부는 이를 드러내기만 하고 혼합은 거르지 않는다(과제 몫·노출 상한 키가 없음 — D3). data-engineer 확인: 열쇠 하나에 한 조문의 기한 규칙 하나가 12개 문장 틀 가운데 붙고 날짜만 바꿔 100건씩 찍어낸 변형이며(완전히 같은 문제는 아님 — 날짜를 가리면 930가지), 형사소송법 한 법이 7개 조에 700건. 열쇠 5,810 개 중 13 개가 과제의 17.7%. 선택지: (a) 그대로(보고만) (b) 노출 열쇠 단위 과제 수 상한 키를 계약에 더함 (c) trainset 쪽에서 조문당 변형 수를 줄임(trainset 계약 안건). 추천 (b) 또는 (c) — 같은 규칙·조문이 100~200번 반복되면 보상 평균이 그 조문에 쏠리고 날짜만 바뀐 문항은 정보량이 거의 늘지 않는다. **→ 닫힘: D2-0532 ① (b) 상한 30(§19.1 D4·§25.1).**
 6. **`eval_marked_residual`·`eval_similar`**: sft 와 같이 rl 입력에도 표시(clean_marks)·`meta.gen.flags` 가 없어 null(재지 않음). 선택지는 §20.3 의 (a)(b)(c) 와 같다.
 7. **types.toml 자리표시**: `mixed_rl_tasks`·`mixed_preference_jsonl` 을 §19.8 제안(검사 이름 — 위 선언 11)으로 채우면 `check_prefixes` 의 `reward`·`pair` 를 지운다(contract-designer·test-engineer).
-8. **실규모 구조**(설계 범위 — 다음 회차): 지금은 입력 레코드·산출 사본·사후 검사의 입력 대조 사본을 모두 메모리에 둔다(위 건조 실행 — 전체 과제에 약 35 GB 어림). 전체 규모 전에 계획을 id·열쇠만으로 세우고 쓰기·사후 검사는 입력을 흘려 읽게 바꾸는 회차가 필요하다(blend §21.4 ⑤ 와 같은 문제).
+8. **실규모 구조**(설계 범위 — 다음 회차): 지금은 입력 레코드·산출 사본·사후 검사의 입력 대조 사본을 모두 메모리에 둔다(위 건조 실행 — 전체 과제에 약 35 GB 어림). 전체 규모 전에 계획을 id·열쇠만으로 세우고 쓰기·사후 검사는 입력을 흘려 읽게 바꾸는 회차가 필요하다(blend §21.4 ⑤ 와 같은 문제). **→ 이 회차가 함(D2-0532 ③ — §25.2).**
 9. **차단목록 parent**: §21.4 ① 이 rl 에도 그대로다 — 실산출 `pbench/blocklist-v01` 의 parent 가 v0 라 rl 도 실데이터에서 `inputs.blocklist_parent` 로 거부한다(건조 실행은 같은 파일을 v0.1 에 다시 맨 그림자 사본). 선택지는 §21.4 ① 과 같다.
 
 10. **과제 꼴 이름**(trainset 몫 — 보고): 법령 `article_number` 4,700 건은 `task.form = mcq` 인데 프롬프트에 보기가 없는 주관식 회상 문항이다(data-engineer 확인 — 우연 정답률은 0.0 이라 점수에는 영향 없음, 이름만 어긋남). 혼합은 꼴 이름으로 거르지 않아 영향 없음. 선택지: trainset 계약에서 꼴 이름을 실제와 맞춤.
@@ -943,6 +944,82 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 
 - 가져온 것: ① 프롬프트 풀을 **기록 단위**로 가른다(`_record_holdout` — 같은 기록의 과제가 양쪽에 갈리지 않게) → rl 은 노출 열쇠(`exposure_key` — 같은 원천 단위·QA)별 노출 횟수를 장부로 남기고 보존 단위·차단목록을 레코드·원천 문서 단위로 다시 건다. ② 선호 쌍은 `{prompt, chosen, rejected}` 한 꼴로 모은다(`rlaif` 의 preference_pairs) → 산출도 그 세 칸을 그대로 둠.
 - 버린 것: 정책 모델로 굴려 보고 난이도로 거르는 필터(`_difficulty_filter` — 모델 실행이 필요해 결정적 혼합에 둘 수 없음; 우연 정답률 문턱은 trainset 이 규칙으로 계산한 값으로 대신), 단위마다 평면 보상·판정 모델을 정하는 실행 코드(보상은 검증기 묶음이 갖고 혼합은 소속만 확인).
+
+## 25. 구현 절 — 판 7 M3 후속(사람 결정 D2-0532 ①②③, 2026-11-18, tool-builder) — 계약 문안은 §19.1 D1·D4·§19.4.3 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 만든 것: ① rl 노출 열쇠당 과제 상한 ② rl 외부 쌍 몫의 분모 = 규칙 쌍 ③ sft·blend·rl 실규모 구조(계획은 id·열쇠·토큰 수만, 쓰기·사후 검사는 입력을 다시 흘려 읽음). 코드 `rlmix.py`·`sftmix.py`·`blendmix.py`·`params.py`(`RlParams.max_tasks_per_exposure_key`)·`shards.py`(`write_jsonl_lines_zst` — 같은 바이트), 선언 `tool.toml`(`[config_reads]` owned `rl.mix`·처분 D4·파라미터·measure 뜻 문안), config `recipes/police/config/rl.yaml`(`rl.mix.max_tasks_per_exposure_key: 30`), cf1 선언(`packages/pmodel-testing/tests/test_p1_close_te.py` NEW_KEYS_SINCE_BASE 한 줄), 시험 `tests/test_rl_mix.py`(상한·분모)·`tests/test_scale_golden.py`(전/후 바이트 골든·바깥 정렬). **cpt·count 는 손대지 않음**(동결 — 바이트·「끝남(호환)」 유지).
+
+### 25.1 rl 후속 ①②(D2-0532 ①②)
+
+1. **노출 열쇠당 과제 상한**: 설정 `rl.mix.max_tasks_per_exposure_key`(값 30 — D2-0532 ①, 설정 자리는 sft 의 `sft.mix.*` 와 같은 꼴로 `rl.mix.*` 를 새로 둠 → `[config_reads].owned` 에 `rl.mix` 더함, 처분 `rl:max_tasks_per_exposure_key` — §19.1 D4). 파라미터는 1 이상 정수, null 이면 `param_value_missing`(기본값으로 대신하지 않음). 집행: 거름(원천 제외·v0.1·차단) 뒤 남은 과제를 `meta.exposure_key` 별로 모아 상한을 넘는 열쇠는 sha256(`<mix.seed>:<입력 키>␟<id>`) 순 끝에서 덜어냄(장부 사유 **`exposure_cap`** — `REASONS` 에 더함, 쌍 산출은 늘 0). measure 는 새 이름을 만들지 않고 `mix.shares` 의 과제 규칙 **`tasks_per_exposure_key`**{nominal, realized = 열쇠당 과제 수 최댓값, numerator = 같은 값, denominator null(몫이 아니라 건수), tolerance 0, keys_over(상한으로 덜어낸 열쇠 수), dropped(덜어낸 과제 수), ok}로 둠(§19.5 「명목과 실현을 나란히」). 사후 검사는 산출만 읽어 열쇠당 최댓값을 다시 세고 measure 와 대조·상한 넘음을 거부하며, `dropped` 를 장부 `dropped.exposure_cap` 과 대조(산출만으로는 덜어낸 수를 셀 수 없음).
+2. **외부 쌍 몫의 분모 = 규칙 선호 쌍**(D2-0532 ②): 몫 = 외부 ÷ 규칙 쌍, 허용 수 = ⌊s × 규칙 쌍⌋(옛 판 ⌊s × 규칙 ÷ (1 − s)⌋), `granularity` = 0.5 ÷ 규칙 쌍. §19.4.3·§19.1 D1·tool.toml `mix.shares` 뜻 문안을 고침. fixture(규칙 12·외부 4, s = 0.3) 에서 외부 4 → 3(덜어냄 1 — 옛 분모면 4 모두).
+3. **음성 대조**(시험 `test_exposure_key_cap_drops_from_order_end`): 같은 조문 과제 5 개에 상한 30 → 덜어냄 0 · 2 → 순서 앞 2 개만 남고 3 개 `exposure_cap` · null → 시작 거부 · measure 명목을 1 로 고쳐 사후 검사에 넘기면 `mix.shares_recount` 로 잡음. 분모는 `test_external_cap_drops_from_order_end`(s = 0.1 → 외부 1)·종단 시험(s = 0.3 → 외부 3).
+4. **실데이터**(㉠ 2026-11-18, 아래 §25.4 그림자 실행): 상한 30 이 **13 열쇠·과제 1,111 개**를 덜어냄(8,459 → 7,348), 노출 최댓값 201 → 30. D2-0532 ① 의 「13 열쇠에 과제 1,501」과 맞음(13 × 30 = 390 남김 → 1,501 − 390 = 1,111).
+
+### 25.2 실규모 구조 ③(D2-0532 ③ · §21.4 ⑤ · §24.4 ⑧)
+
+| 명령 | 계획이 들고 있는 것(옛 판 → 이 판) | 쓰기 | 사후 검사 |
+|---|---|---|---|
+| rl | 입력 레코드 사전 전부 + 산출 깊은 복사 → **가벼운 Rec**(id·입력·원천·갈래·순서·노출 열쇠·내용 셈 칸 6 개) | 샤드 경계·서명은 계획 id 로 미리 셈, 본문은 입력마다 다시 흘려 읽어 고른 것만 `meta.mix` 를 붙이고 id 로 합침(heapq.merge — 입력은 id 오름차순, 산출 id 는 서로 다름) | 산출을 한 번 흘려 읽으며 꼴·보존·차단·계보·몫을 셈, 입력 대조는 레코드 지문(`meta.mix` 를 뺀 정규 JSON sha256)으로 — 입력을 다시 흘려 읽어 맞춤 |
+| sft | 같음(가벼운 Rec — 노출 열쇠·`eval_similar` 표지 칸 더함) | 반복 사본 id(`~r<k>`)가 입력 id 순서를 깨므로 **바깥 정렬**(판 `SPOOL_ROWS` = 2만 줄 — 넘으면 정렬된 판을 부분 산출 폴더 `spool/` 에 내렸다 합침). 긴 응답 토큰·근거 토큰(`mix.evidence_tokens`)도 다시 흘려 읽으며 셈 | rl 과 같음(반복 사본은 같은 입력 레코드 지문을 공유 — 사본끼리 다르면 잡음) |
+| blend | 문서 글 + 조각별 토큰 배열(4 바이트/토큰) + 문항 글·토큰 → **조각 경계·끝 두 글자·조각별 토큰 수·법령 조 머리 위치**·문항의 앞 이음별 토큰 수 | 입력을 다시 흘려 읽어 계획에 든 문서(조각별)·붙인 문항(쓰이는 앞 이음별)만 토큰화해 부분 산출 폴더의 임시 저장(`spool/tokens.i32`)에 쓰고, 등장(계획 순서)은 거기서 읽어 이음(같은 문서의 반복 등장은 한 벌). 문서 목록 줄은 사전 대신 dumps 한 글로 | `docs.jsonl.zst` 을 한 번 흘려 읽어 셈만 모으고, bin 은 mmap 으로 문서 경계만 읽음(재토큰화 검사는 구간마다 앞 8 등장 — 그 글만 쓰기 때 붙잡아 둠) |
+
+- **바이트가 같은 까닭**: 산출 직렬화가 열쇠 정렬(`shards.dumps`)이라 사전 열쇠 순서와 무관하고, 정렬 결과·토큰열이 같음(토큰화는 글마다 같은 결과 — encode_batch 묶음 크기와 무관). 조각 덮음 검사는 「조각 글 = 문서 글[start:end]」를 글 지문(sha256)으로 같게 봄. 문항 앞 이음은 조각 끝 두 글자로 정해지고(첫 문항) 그 뒤는 늘 「」(앞 문항이 「\n\n」 으로 끝남) — 옛 판의 `_lead(prev)` 와 같은 값.
+- **쓰기 때 다시 읽은 토큰 수가 계획과 다르면 멈춤**(`postcheck_failed` — 입력이 실행 중에 바뀐 경우): rl·sft 는 샤드의 id 목록, blend 는 조각·문항 토큰 수를 계획 값과 대조.
+- **실패 때 문제 목록**: 통과하는 실행의 산출은 같지만, 실패하는 실행의 문제 목록 순서·개수는 옛 판과 다를 수 있음(사후 검사가 한 번 훑기로 모으고 입력 대조를 뒤에 붙임 — 같은 검사 이름은 다 나옴).
+
+### 25.3 전/후 바이트 동등(㉠ 2026-11-18)
+
+- **fixture 골든**(`tests/test_scale_golden.py`): 같은 fixture 입력으로 기준 소스(커밋 3287b92 의 `tools/mix/src`)를 돌린 content_id — sft 기본·sft 200 건(반복 사본 섞임)·blend(예산 맞춤) — 와 rl 레코드·노출 파일 sha256(외부 쌍 몫 0.5 — 두 분모 모두 외부 4 개를 받는 값)을 박제. 새 소스가 모두 같음.
+- **작은 경계 대조**(개발 스크립트 — 기준·작업 소스를 같은 입력으로, 경계 상수만 작게): sft 샤드 7 줄·바깥 정렬 판 5 줄(200 건 → 29 샤드·판 40 개), blend 조각 3 문서, rl 샤드 5 줄 — 산출 파일 전부 같음. measures 도 같음(다른 것은 `mix.config_reads.read` +1 — 새 처분 잎 `rl.mix.max_tasks_per_exposure_key` 를 읽음으로 셈, rl 은 새 규칙·장부 칸).
+- **실데이터 rl**(그림자 루트, 상한을 사실상 끔): 과제·쌍 레코드와 노출 장부 바이트가 기준 소스와 같음.
+
+### 25.4 실데이터 건조 실행 — 전/후 메모리·시간(㉠ 2026-11-18, 그림자 출력 루트 `work/mxs/shadow` — output/ 에 쓰지 않음, 토큰화 스레드 16)
+
+입력: rl·sft = trainset 원천별 실산출 표본 10 개(과제 8,459·규칙 쌍 32 / 지시학습 9,326 — `limit` 200), blend = 정제 법령·판례·논문·경찰 매뉴얼 + 도서·peS2o·FineMath(입력마다 문서 id 해시 순 앞 2,000 — `limit` 2000), 표시 판 `clean-marks/9cb2b5758314`, 조각 `law-chunks/4a3203caaaef`, 문답 `qagen-bulk-refilter-law/88afc2627b42`, 보존 v0 `8b1408a33847`·v0.1 `a2c512702d56`, 차단목록 `blocklist-v01/c071258a33a6`(같은 파일을 v0.1 에 다시 맨 그림자 사본 — §21.4 ①), 토크나이저 Qwen3.5-9B. 그림자 덮어쓰기(사람 값 아님 — 경로를 끝까지 지나게): sft 는 일반·안전 몫 0·경찰 몫 하한 0·긴 응답 상한 8192·도메인 목록 = 표본 원천(017 뉴스 MRC 빼고)·총 건수 18,626(같은 실행이 알린 최대), blend 는 장르·회의록 표 비움·꼴 몫 상한 1·예산 64,770,763(같은 실행이 알린 실현 총 토큰). 시간·최대 메모리는 `/usr/bin/time -v`(한 프로세스).
+
+| 명령 | 기준 소스(HEAD) | 이 판 | 산출 바이트 |
+|---|---|---|---|
+| rl(상한 사실상 끔 — 바이트 대조용) | 166.5 초 · 1,143 MB | 168.9 초 · 1,010 MB | 레코드·노출 파일 같음 |
+| rl(저장소 config — 상한 30) | — | 167.6 초 · 1,009 MB | 과제 8,459 → 7,348(13 열쇠·1,111 덜어냄), 쌍 32 그대로 |
+| sft(총 18,626 — 반복 사본 섞임) | 241.5 초 · 1,307 MB | 243.5 초 · 1,109 MB | content_id 같음(산출 18,254 줄) |
+| blend(계획만 — 예산 null) | (§21.3 첫 판 16 분 · 11.2 GB — 다른 날 다른 설정) | 809 초 · 7.17 GB | — |
+| blend(예산 맞춤 — 쓰기·사후 검사까지) | 812.7 초 · 8.72 GB | 1,380 초 · 7.87 GB | content_id 같음(bin 2억 5,908만 바이트 — main·anneal) |
+
+- 표본 규모에서는 메모리가 거의 다 고정 몫이다(rl·sft = 정제 문서 계보 색인 약 0.7 GB, blend = 표시 판 적재 약 4 GB + 보존·차단 집합). 줄어든 몫(rl 133 MB · sft 198 MB · blend 0.85 GB)은 레코드·문서 본문 사본이 빠진 만큼이다.
+- **시간은 blend 만 늘었다(+70%)**: 쓰기 때 정제 입력의 표시 뷰를 한 번 더 흘려 읽기 때문(표본 실행이어도 입력 전체를 읽음 — 계획 때 두 번 · 쓰기 때 한 번). rl·sft 는 같음(입력이 작음).
+- 레코드당·문서당 메모리(㉠ tracemalloc — 같은 표본): rl 과제 레코드 사전 5.8 KB/건 → 가벼운 Rec 0.32 KB/건, sft 6.0 KB → 0.28 KB. blend 문서(입력마다 앞 300 문서 — 무작위 표본 아님): 옛(글 + 토큰 배열) 법령 53.4 KB · 판례 9.5 KB · 논문 113 KB · 경찰 매뉴얼 119 KB · 도서 0.8 KB · peS2o 5.7 KB · FineMath 16.1 KB → 새(가벼운 Doc) 0.29~0.42 KB(조각이 있으면 조각마다 약 0.5 KB 더함).
+
+### 25.5 전체 규모 메모리 어림
+
+어림(㉠ 위 문서당·레코드당 측정 × 규모 — 규모의 출처는 칸마다 적음). 고정 몫(표시 판·계보 색인·보존·차단)은 옛 판과 같아 빼고 본다.
+
+| 명령 | 규모 | 옛 판(본문을 메모리에) | 이 판 |
+|---|---|---|---|
+| blend | 정제 입력 「in」 문서 수(㉠ 각 산출 measures `prep.flow_docs.in` — 제외 전 상한): 법령 51,584 · 판례 121,708 · 논문 24,343 · 경찰 매뉴얼 1,351 · 도서 4,578,002 · peS2o 299,366 · FineMath 669,964 | 글 + 토큰 약 23 GB(법령 2.8 · 판례 1.2 · 논문 2.8 · 매뉴얼 0.2 · 도서 3.7 · peS2o 1.7 · FineMath 10.8) + 고정 | 가벼운 Doc 약 2.0 GB(도서 1.5 — 문서 수가 많음) + 법령 조각 83,637 × 0.5 KB ≈ 0.04 GB + 쓰기 때 문서 목록 줄 약 1 GB(등장 수 비례) + 고정. 토큰 임시 저장은 디스크(계획에 든 문서·문항 토큰 × 4 바이트 — 예산 10억 토큰이면 약 4 GB, 부분 산출 폴더) |
+| rl | 과제 N 건(전체 규모 N 은 §24.3 어림 약 131만 — ㉢ 앞 회차 값, 직접 확인 필요) | N × 약 16~23 KB(입력 사본 + 산출 깊은 복사 + 사후 검사 사본 둘 — 표본 실측 줄어든 몫 15.7 KB/건) → 131만이면 20~30 GB | N × 약 0.5 KB(가벼운 Rec + 사후 검사 지문·id) → 131만이면 약 0.7 GB |
+| sft | 산출 M 줄(반복 포함) | M × 약 18~24 KB | 입력 레코드 × 0.3 KB + 바깥 정렬 한 판(2만 줄 × 약 6 KB ≈ 0.12 GB) |
+
+- 남는 큰 몫: blend 의 표시 판 적재(약 4 GB — 정제 산출 전체의 표시라 입력 크기에 비례, 이 회차 범위 밖)와 되새김 문서 수에 비례하는 가벼운 Doc(도서 457만 문서). **시간**은 되새김 전부 토큰화(§25.7 ①)와 표시 뷰 두 번 읽기가 대부분.
+
+### 25.6 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. 노출 열쇠당 상한의 measure 를 새 이름 대신 `mix.shares` 의 과제 규칙 `tasks_per_exposure_key`(분모 null)로 둠 — measure 이름 집합·계약 시험의 이름 합집합을 바꾸지 않으려고.
+2. 설정 자리 `rl.mix.*` 신설(sft 의 `sft.mix.*` 와 같은 꼴), 값은 사람 결정 30.
+3. 사후 검사의 입력 대조를 「사전 동치」에서 「정규 JSON sha256 동치」로 — 둘 다 JSON 에서 읽은 값이라 뜻이 같음(1 과 1.0 은 JSON 글이 달라 원래도 다른 레코드).
+4. sft 바깥 정렬 판 2만 줄, 임시 판·토큰 저장은 부분 산출 폴더(`_partial/<열쇠>/spool`) 안 — 끝나면 지우고 `P.cleanup` 이 폴더째 지움.
+5. blend 쓰기 때 문서는 거름 판정·표본 id 훑기를 다시 하지 않고 표시 뷰만 흘려 읽어 계획에 든 문서 id 로 고름(계획에 든 문서는 이미 거름을 통과한 것).
+
+### 25.7 남은 일·계약 물음(contract-designer — 고르지 않음)
+
+1. **되새김은 채널 몫만큼만 토큰화**(§21.4 ⑤ 둘째 문장): 이 판은 메모리만 줄였고 되새김 문서는 여전히 **전부** 토큰화함(옛 판과 같음 — 시간은 입력 크기에 비례). 몫만큼만 토큰화하면 `mix.replay_plan.<채널>.eligible`(채널 전체 토큰)을 셀 수 없음 → 선택지: (a) 그대로(전부 토큰화) (b) `eligible` 을 「글자 수 어림」 또는 null(재지 않음)로 바꾸는 계약 고침 뒤 몫만큼만 토큰화 (c) 표본으로 어림. 실규모(도서 457만 문서 등 — §25.5)에서는 (b)·(c) 가 아니면 되새김 토큰화가 실행 시간의 대부분.
+2. `mix.long_doc_tokens`(§21.4 ④ — 「blend 실규모 회차와 같이」)는 이 회차 범위 밖이라 아직 없음(measures 가 바뀌어 별도 회차 — 산출 바이트는 안 바뀜).
+3. cpt·count 의 같은 성능 결함(§21.4 ⑥)은 동결이라 그대로.
+4. test-engineer: 바뀐 시험(rl 기대값·`Rec` 생성 도움 함수의 `rec=` 칸 제거)과 새 골든을 계약·변이 시험 쪽에서 확인 요청.
+
+### 25.8 v1 에서 가져온 것·버린 것(D2-0054)
+
+- v1 `pipeline/stages/s12_reinforce/run.py` 의 프롬프트 풀은 기록 단위로 가르기만 하고 같은 기록·조문에서 나온 과제 수는 제한하지 않았다(§24.5) → 이 판은 노출 열쇠 단위 상한을 더함(가져온 것: 기록 단위 묶음의 생각 — 버린 것: 상한 없는 풀). v1 s06_assemble 은 조립본을 메모리에 다 올려 arrow 로 썼다(§21.5) → 이 판은 계획과 쓰기를 갈라 쓰기를 흘려 읽기로(v1 의 16.6 GPU-h 손실 사고와 같은 「메모리에만 두기」를 피함).
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

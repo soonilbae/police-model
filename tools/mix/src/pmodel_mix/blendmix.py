@@ -17,6 +17,7 @@ import functools
 import hashlib
 import json
 import re
+import shutil
 import sys
 import time
 from array import array
@@ -43,7 +44,7 @@ from ._vendor import manifest as M
 from .errors import Fail, recovery
 from .meaning import MEASURES_MEANING
 from .params import BLEND_CACHE_IGNORE, BLEND_IMPLEMENTED, VIEW_PARAMS, BlendParams
-from .shards import iter_shards, read_jsonl_zst, write_jsonl_zst
+from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_lines_zst, write_jsonl_zst
 
 BLEND = "blend"
 ROLE = "binidx"
@@ -125,22 +126,27 @@ def _h(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-@dataclass
+@dataclass(slots=True)
 class Doc:
+    """계획 재료 — 글·토큰은 들고 있지 않는다(실규모 구조, D2-0532 ③): 조각 경계·끝 두 글자(tail — 문답 앞 이음 판정)·조각별 토큰 수·법령 조 머리 위치만.
+    글과 토큰은 쓰기 때 입력을 다시 흘려 읽어 토큰화한다."""
+
     id: str
     source: str
     inp: str
-    text: str
     kind: str  # domain | replay
     group: str | None
     channel: str | None
     low: bool = False
-    chunks: list[dict[str, Any]] = field(default_factory=list)  # [{id, start, end, sha}]
-    piece_ids: list[list[int]] = field(default_factory=list)  # 조각별(없으면 문서 전체 하나) 토큰
+    chunks: list[dict[str, Any]] = field(default_factory=list)  # [{id, start, end, sha, tail}]
+    piece_lens: list[int] = field(default_factory=list)  # 조각별(없으면 문서 전체 하나) 토큰 수
     tokens_text: int = 0
+    heads: dict[tuple[str, str | None], int] | None = (
+        None  # 법령 조 머리(제N조[의M]) → 그 조 글이 끝나는 자리(_rule_chunk)
+    )
 
 
-@dataclass
+@dataclass(slots=True)
 class Item:
     id: str
     kind: str  # gen | rule
@@ -151,10 +157,14 @@ class Item:
     judged: bool
     two_hop: bool
     exposure_key: str
-    text: str
     order: str = ""
     flags: tuple[str, ...] = ()
-    ids: dict[str, list[int]] = field(default_factory=dict)  # 앞 이음 → 토큰
+    lens: dict[str, int] = field(
+        default_factory=dict
+    )  # 앞 이음 → 토큰 수(글·토큰은 쓰기 때 다시 읽음)
+    inp: str = ""  # 입력 키(qa[0] · derived[1] …)
+    pos: int = -1  # 그 입력 레코드 흐름에서의 순번(쓰기 때 같은 레코드를 다시 찾음)
+    ans_key: str = ""  # (생성) 같은 사실 열쇠 norm(답) — 규칙이 이김(§19.4.1 ④)
 
 
 @dataclass
@@ -407,6 +417,19 @@ def _assign(p: BlendParams) -> tuple[dict[str, str], dict[str, str], list[checks
 # ───────────────────────────── 문서·조각·문답 읽기 ─────────────────────────────
 
 
+def doc_source(x: S.In, cctx: checks.Ctx, p: BlendParams) -> Any:
+    """정제 입력 하나의 문서 흐름 — 표시 판이 있거나 대리 문자 제외면 표시 뷰(train), 아니면 원본 샤드. corpus_items·쓰기(materialize)가 같이 씀."""
+    if cctx.marks is not None or p.exclude_surrogate:
+        return V.documents(
+            x.dir,
+            x.manifest["content_id"],
+            cctx.marks,
+            train=True,
+            exclude_surrogate=p.exclude_surrogate,
+        )
+    return iter_shards(x.dir / "documents")
+
+
 def corpus_items(x: S.In, cctx: checks.Ctx, p: BlendParams, cnt: list[int]) -> Any:
     """정제 입력 하나 → (문서 id, 거름 사유 | None, 보기 글, 원천, metadata) 를 차례로 — `checks.dataset_items` 의 corpus 갈래와 같은 규칙
     (표시 뷰 전 원본 사유가 이김 → 뷰 문서의 corpus_drop; 표본은 문서 id 해시 순 앞 N)이되 **흘려 읽음**(문서 전부를 목록에 올리지 않음 —
@@ -429,19 +452,8 @@ def corpus_items(x: S.In, cctx: checks.Ctx, p: BlendParams, cnt: list[int]) -> A
             cnt[0] = len(ids)
             orig = {k: v for k, v in orig.items() if k in keep}
         del ids
-    docs = (
-        V.documents(
-            x.dir,
-            x.manifest["content_id"],
-            cctx.marks,
-            train=True,
-            exclude_surrogate=p.exclude_surrogate,
-        )
-        if use_view
-        else iter_shards(x.dir / "documents")
-    )
     n = 0
-    for r in docs:
+    for r in doc_source(x, cctx, p):
         n += 1
         if keep is not None and r["id"] not in keep:
             continue
@@ -453,12 +465,127 @@ def corpus_items(x: S.In, cctx: checks.Ctx, p: BlendParams, cnt: list[int]) -> A
         cnt[0] = n
 
 
-def read_docs(ctx: Ctx, grp: dict[str, str], chan: dict[str, str], f: list[checks.Finding]) -> None:
-    """정제 문서를 cpt 와 같은 표시 뷰·거름(판 1~6)으로 읽고, 남은 문서를 반복 그룹·채널에 배정한다."""
+class _Enc:
+    """글을 ENCODE_BATCH 개씩 모아 encode_batch 로 토큰화하고 글마다 콜백에 토큰 id 를 넘김(하나씩 encode 한 것과 같은 결과) — 본문을 한꺼번에 올리지 않음."""
+
+    def __init__(self, tok: Any) -> None:
+        self.tok = tok
+        self.buf: list[tuple[str, Any]] = []
+
+    def add(self, text: str, cb: Any) -> None:
+        self.buf.append((text, cb))
+        if len(self.buf) >= ENCODE_BATCH:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.buf:
+            return
+        encs = self.tok.encode_batch([t for t, _cb in self.buf], add_special_tokens=False)
+        for (_t, cb), enc in zip(self.buf, encs, strict=True):
+            cb(enc.ids)
+        self.buf = []
+
+
+_HEAD = re.compile(r"## 제(\d+)조(?:의(\d+))?(?![0-9의])")
+
+
+def article_heads(text: str) -> dict[tuple[str, str | None], int] | None:
+    """법령 조 머리(`## 제N조` · `## 제N조의M` — 뒤에 숫자·「의」가 붙지 않음)마다 처음 나온 자리에서 그 조 글이 끝나는 자리
+    (다음 `\\n## ` 앞 글자, 없으면 글 끝 글자) — _rule_chunk 가 쓰는 값을 읽을 때 한 번 셈(글을 들고 있지 않으려고)."""
+    out: dict[tuple[str, str | None], int] = {}
+    for mm in _HEAD.finditer(text):
+        k = (mm.group(1), mm.group(2))
+        if k in out:
+            continue
+        nxt = text.find("\n## ", mm.start() + 1)
+        out[k] = (nxt if nxt >= 0 else len(text)) - 1
+    return out or None
+
+
+def read_chunk_metas(
+    ctx: Ctx,
+) -> tuple[dict[str, list[tuple[Any, ...]]], list[checks.Finding]]:
+    """조각 산출 → 문서 id 별 조각 머리 [(n, start, end, id, sha, 글 sha256)] — 글은 지문만(덮음 검사는 문서를 읽을 때 문서 글로).
+    조각 산출의 조상 clean 이 corpus 에 있고 표시 판(marks)이 같아야 함(chunk.lineage — 검사 결과는 옛 판과 같은 자리에서 알림)."""
+    corpus_cids = {x.manifest["content_id"] for x in ctx.of("corpus")}
+    marks = ctx.params.marks.content_id if ctx.params and ctx.params.marks else None
+    per_doc: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
+    fl: list[checks.Finding] = []
+    for x in ctx.of("chunks"):
+        par = {pp["role"]: pp["content_id"] for pp in x.manifest.get("parents") or []}
+        if par.get("clean") not in corpus_cids:
+            fl.append(
+                checks.Finding(
+                    "inputs.chunk_lineage",
+                    "input_invalid",
+                    f"{x.key}({x.name}): 조상 정제 산출 {str(par.get('clean'))[:26]} 가 corpus 입력에 없음",
+                )
+            )
+            continue
+        if par.get("marks") != marks:
+            fl.append(
+                checks.Finding(
+                    "inputs.chunk_lineage",
+                    "input_invalid",
+                    f"{x.key}({x.name}): 조각의 표시 판 {str(par.get('marks'))[:26]} ≠ 이 실행의 marks {str(marks)[:26]}",
+                )
+            )
+            continue
+        for r in iter_shards(x.dir / "documents"):
+            c = (r.get("metadata") or {}).get("chunk") or {}
+            t = r.get("text", "")
+            per_doc[c.get("doc_id")].append(
+                (
+                    c.get("n"),
+                    c.get("start"),
+                    c.get("end"),
+                    r["id"],
+                    c.get("sha256"),
+                    hashlib.sha256(t.encode("utf-8")).digest(),
+                )
+            )
+    return per_doc, fl
+
+
+def _cover(d: Doc, text: str, rows: list[tuple[Any, ...]]) -> bool:
+    """조각을 이은 글 = 문서의 표시 뷰 글(덮음) — 옛 판의 「조각 글 = 문서 글[start:end]」를 글 지문으로 같게 봄. 맞으면 d.chunks 를 채움."""
+    rows.sort(key=lambda r: r[0])
+    pos = 0
+    for _n, start, end, _cid, _sha, tsha in rows:
+        if start != pos or hashlib.sha256(text[start:end].encode("utf-8")).digest() != tsha:
+            return False
+        pos = end
+    if pos != len(text):
+        return False
+    d.chunks = [
+        {"id": cid, "start": s, "end": e, "sha": sha, "tail": text[max(s, e - 2) : e]}
+        for _n, s, e, cid, sha, _t in rows
+    ]
+    return True
+
+
+def read_docs(
+    ctx: Ctx,
+    grp: dict[str, str],
+    chan: dict[str, str],
+    f: list[checks.Finding],
+    per_doc: dict[str, list[tuple[Any, ...]]],
+) -> list[str]:
+    """정제 문서를 cpt 와 같은 표시 뷰·거름(판 1~6)으로 흘려 읽고, 남은 문서를 반복 그룹·채널에 배정한다. 읽는 김에 조각 덮음을 보고
+    조각별(조각이 없으면 문서 하나) 토큰 수를 셈 — 글·토큰은 남기지 않음(실규모 구조). 반환 = 덮음이 깨진 문서 id."""
     p = ctx.params
     assert p is not None and ctx.cctx is not None and ctx.sx is not None
     v01 = S.unit_index(S.added_units(ctx.sx.v0_units, ctx.sx.v01_units))
     unassigned: Counter[str] = Counter()
+    enc = _Enc(ctx.tok)
+    bad: list[str] = []
+
+    def piece_cb(d: Doc, i: int) -> Any:
+        def cb(ids: list[int]) -> None:
+            d.piece_lens[i] = len(ids)
+
+        return cb
+
     for x in ctx.of("corpus"):
         cnt = [0]
         led = {"in": 0, "out": 0, "dropped": dict.fromkeys(DOC_DROPS, 0)}
@@ -479,10 +606,23 @@ def read_docs(ctx: Ctx, grp: dict[str, str], chan: dict[str, str], f: list[check
             if g == PRECEDENT_GROUP:
                 s = md.get("src") or {}
                 low = any(str(s.get(k)) in vals for k, vals in LOW_RELEVANCE.items())
-            ctx.docs[did] = Doc(did, str(src), x.key, text, "domain" if g else "replay", g, c, low)
+            d = Doc(did, str(src), x.key, "domain" if g else "replay", g, c, low)
+            ctx.docs[did] = d
+            rows = per_doc.get(did)
+            if rows and not _cover(d, text, rows):
+                bad.append(did)
+            if d.chunks:
+                d.heads = article_heads(text)
+            pieces = [text[ch["start"] : ch["end"]] for ch in d.chunks] if d.chunks else [text]
+            d.piece_lens = [0] * len(pieces)
+            for i, t in enumerate(pieces):
+                enc.add(t, piece_cb(d, i))
             led["out"] += 1
         ctx.doc_ledger[x.key] = led
         ctx.sample_in += cnt[0]
+    enc.flush()
+    for d in ctx.docs.values():
+        d.tokens_text = sum(d.piece_lens)
     for s, n in sorted(unassigned.items()):
         f.append(
             checks.Finding(
@@ -516,78 +656,22 @@ def read_docs(ctx: Ctx, grp: dict[str, str], chan: dict[str, str], f: list[check
                 f"replay.aihub121_council_max_share 의 회의록 판정 표(원천 칸)가 아직 없음 — {COUNCIL_SOURCE} 문서를 상한 없이 넣지 않음",
             )
         )
+    return bad
 
 
-def read_chunks(ctx: Ctx, f: list[checks.Finding]) -> dict[str, dict[str, Any]]:
-    """조각 산출 → {조각 id: 조각}. 조각 산출의 조상 clean 이 corpus 에 있고 표시 판(marks)이 같아야 함(chunk.lineage).
-    문서마다 조각을 이은 글 = 표시 뷰 글(덮음 — 다르면 거부)."""
-    corpus_cids = {x.manifest["content_id"] for x in ctx.of("corpus")}
-    marks = ctx.params.marks.content_id if ctx.params and ctx.params.marks else None
-    by_id: dict[str, dict[str, Any]] = {}
-    per_doc: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for x in ctx.of("chunks"):
-        par = {pp["role"]: pp["content_id"] for pp in x.manifest.get("parents") or []}
-        if par.get("clean") not in corpus_cids:
-            f.append(
-                checks.Finding(
-                    "inputs.chunk_lineage",
-                    "input_invalid",
-                    f"{x.key}({x.name}): 조상 정제 산출 {str(par.get('clean'))[:26]} 가 corpus 입력에 없음",
-                )
-            )
-            continue
-        if par.get("marks") != marks:
-            f.append(
-                checks.Finding(
-                    "inputs.chunk_lineage",
-                    "input_invalid",
-                    f"{x.key}({x.name}): 조각의 표시 판 {str(par.get('marks'))[:26]} ≠ 이 실행의 marks {str(marks)[:26]}",
-                )
-            )
-            continue
-        for r in iter_shards(x.dir / "documents"):
-            c = (r.get("metadata") or {}).get("chunk") or {}
-            did = c.get("doc_id")
-            if did not in ctx.docs:
-                continue
-            row = {
-                "id": r["id"],
-                "doc": did,
-                "n": c.get("n"),
-                "start": c.get("start"),
-                "end": c.get("end"),
-                "sha": c.get("sha256"),
-                "text": r.get("text", ""),
-            }
-            by_id[r["id"]] = row
-            per_doc[did].append(row)
-    bad: list[str] = []
-    for did, rows in per_doc.items():
-        rows.sort(key=lambda r: r["n"])
-        d = ctx.docs[did]
-        pos, ok = 0, True
-        for r in rows:
-            if r["start"] != pos or d.text[r["start"] : r["end"]] != r["text"]:
-                ok = False
-                break
-            pos = r["end"]
-        if not ok or pos != len(d.text):
-            bad.append(did)
-            continue
-        d.chunks = [
-            {"id": r["id"], "start": r["start"], "end": r["end"], "sha": r["sha"]} for r in rows
-        ]
+def chunk_index(
+    ctx: Ctx, per_doc: dict[str, list[tuple[Any, ...]]], bad: list[str], fl: list[checks.Finding]
+) -> dict[str, tuple[str, Any]]:
+    """옛 read_chunks 의 자리 — 조각 계보 검사(read_chunk_metas 가 모은 것)·덮음 깨짐을 알리고 {조각 id: (문서 id, 조각 sha)} 를 돌려줌(남은 문서의 조각만)."""
     if bad:
-        f.append(
+        fl.append(
             checks.Finding(
                 "inputs.chunk_lineage",
                 "input_invalid",
                 f"조각을 이은 글이 문서의 표시 뷰 글과 다름(덮음 깨짐) {len(bad)} 문서 — 예 {bad[:3]}(조각과 정제·표시 판을 맞춰 다시 만듦)",
             )
         )
-    for r in by_id.values():
-        r.pop("text", None)
-    return by_id
+    return {r[3]: (did, r[4]) for did, rows in per_doc.items() if did in ctx.docs for r in rows}
 
 
 def _qa_text(rec: Mapping[str, Any], mode: str) -> str:
@@ -607,22 +691,35 @@ def _rule_chunk(d: Doc, unit_key: Any) -> tuple[str | None, bool]:
         return None, True
     m = LAW_ARTICLE.match(str(unit_key or ""))
     if m:
-        head = f"## 제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "")
-        at = -1
-        for mm in re.finditer(re.escape(head) + r"(?![0-9의])", d.text):
-            at = mm.start()
-            break
-        if at >= 0:
-            nxt = d.text.find("\n## ", at + 1)
-            end = (nxt if nxt >= 0 else len(d.text)) - 1
+        end = (d.heads or {}).get((m.group(1), m.group(2)))
+        if end is not None:
             for c in d.chunks:
                 if c["start"] <= end < c["end"]:
                     return c["id"], False
     return d.chunks[-1]["id"], True
 
 
-def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Finding]) -> None:
-    """생성 문답(qa)·규칙 문답(derived)을 읽어 조각에 잇고 거른다. 입력 보증(split.*·gen.*)을 소비자로서 다시 본다(§19.4.4)."""
+def item_text(rec: Mapping[str, Any], gen: bool, mode: str) -> str:
+    return _qa_text(rec, mode) if gen else R.plain_render(rec)
+
+
+def _chunk_tail(ctx: Ctx, doc: str, chunk: str | None) -> str:
+    d = ctx.docs.get(doc)
+    for c in d.chunks if d is not None else ():
+        if c["id"] == chunk:
+            return str(c["tail"])
+    return ""
+
+
+def item_leads(ctx: Ctx, it: Item) -> list[str]:
+    """문항이 붙을 때 쓰일 수 있는 앞 이음 — 조각의 첫 문항은 조각 끝 글자로(_lead), 그 뒤 문항은 앞 문항이 「\\n\\n」 으로 끝나 늘 「」."""
+    a = _lead(_chunk_tail(ctx, it.doc, it.chunk))
+    return [a] if a == "" else [a, ""]
+
+
+def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Finding]) -> None:
+    """생성 문답(qa)·규칙 문답(derived)을 흘려 읽어 조각에 잇고 거른다. 입력 보증(split.*·gen.*)을 소비자로서 다시 본다(§19.4.4).
+    문항 글은 앞 이음별 토큰 수만 남김(쓰기 때 같은 레코드를 다시 읽음)."""
     p = ctx.params
     assert p is not None and ctx.sx is not None
     v0 = S.unit_index(ctx.sx.v0_units)
@@ -630,6 +727,14 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
     removed = set(p.cpt_forms_removed) | set(p.cpt_forms_start_share_zero)
     rule_keys: set[tuple[str, str]] = set()
     pending_gen: list[tuple[Item, str]] = []
+    enc = _Enc(ctx.tok)
+
+    def lens_cb(it: Item, lead: str) -> Any:
+        def cb(ids: list[int]) -> None:
+            it.lens[lead] = len(ids)
+
+        return cb
+
     for x in [*ctx.of("derived"), *ctx.of("qa")]:
         gen = x.role == "qa"
         led = {
@@ -649,12 +754,12 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
                     )
                 )
                 continue
-        rows = list(iter_shards(x.dir / "records"))
-        if p.limit is not None and not A.is_sample(x.manifest, x.dir):
-            rows = [r for r in rows if r.get("meta", {}).get("source_doc_id") in ctx.docs]
+        sampled = p.limit is not None and not A.is_sample(x.manifest, x.dir)
         bad: Counter[str] = Counter()
         gens: set[str] = set()
-        for r in rows:
+        for pos, r in enumerate(iter_shards(x.dir / "records")):
+            if sampled and r.get("meta", {}).get("source_doc_id") not in ctx.docs:
+                continue
             led["in"] += 1
             meta = r.get("meta") or {}
             sd = str(meta.get("source_doc_id"))
@@ -691,12 +796,12 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
             if why is None and gen:
                 g = meta.get("gen") or {}
                 c = chunk_by_id.get(str(g.get("unit_id")))
-                if c is None or c["doc"] != sd:
+                if c is None or c[0] != sd:
                     why = "no_chunk"
-                elif c["sha"] != g.get("chunk_sha256"):
+                elif c[1] != g.get("chunk_sha256"):
                     why = "chunk_sha"
                 else:
-                    chunk = c["id"]
+                    chunk = str(g.get("unit_id"))
             elif why is None:
                 assert d is not None
                 chunk, at_end = _rule_chunk(d, meta.get("unit_key"))
@@ -707,6 +812,7 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
                 led["dropped"][why] += 1
                 continue
             ans = str((meta.get("qa") or {}).get("answer") or r["messages"][-1]["content"])
+            text = item_text(r, gen, p.qa_answer_render)
             it = Item(
                 id=str(r["id"]),
                 kind="gen" if gen else "rule",
@@ -717,14 +823,23 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
                 judged=bool(tbl["judged"]),
                 two_hop=bool(tbl["two_hop"]),
                 exposure_key=f"{sd}#{meta.get('unit_key') or ''}",
-                text=_qa_text(r, p.qa_answer_render) if gen else R.plain_render(r),
                 flags=tuple(
                     str(x)
                     for x in (meta.get("gen") or {}).get("flags") or []
                     if str(x).startswith("eval_similar")
                 ),
+                inp=x.key,
+                pos=pos,
             )
+            for lead in item_leads(ctx, it):
+                enc.add(qa_piece_text(text, lead), lens_cb(it, lead))
             if gen:
+                # 같은 사실 열쇠의 답 = 렌더 글의 「답: 」 뒤(근거 줄 앞) — 옛 판과 같은 자름
+                it.ans_key = N.norm(
+                    text.split(f"\n{QA_A}", 1)[1].split(f"\n{QA_E}", 1)[0]
+                    if f"\n{QA_A}" in text
+                    else ""
+                )
                 pending_gen.append((it, x.key))
             else:
                 rule_keys.add((sd, N.norm(ans)))
@@ -743,58 +858,30 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, dict[str, Any]], f: list[checks.Fin
                 )
             )
         ctx.qa_ledger[x.key] = led
+    enc.flush()
     for (
         it,
         key,
     ) in (
         pending_gen
     ):  # 같은 사실이 두 생산자에서 오면 생성 쪽을 버림(qagen 「덮음」 열쇠 — §19.4.1 ④)
-        ans = (
-            it.text.split(f"\n{QA_A}", 1)[1].split(f"\n{QA_E}", 1)[0]
-            if f"\n{QA_A}" in it.text
-            else ""
-        )
-        if (it.doc, N.norm(ans)) in rule_keys:
+        if (it.doc, it.ans_key) in rule_keys:
             ctx.qa_ledger[key]["dropped"]["dup_rule"] += 1
             continue
         ctx.items.append(it)
         ctx.qa_ledger[key]["attachable"] += 1
 
 
-def tokenize(ctx: Ctx) -> None:
-    """도메인 문서는 조각별(조각이 없으면 문서 하나), 되새김은 문서 하나로 토큰화. 문서 토큰열 = 접두 + 조각·문답 토큰을 차례로 이음 + EOS."""
-    tok = ctx.tok
-    work: list[tuple[Doc, list[str]]] = []
-    for d in ctx.docs.values():
-        texts = [d.text[c["start"] : c["end"]] for c in d.chunks] if d.chunks else [d.text]
-        work.append((d, texts))
-    flat = [(d, i, t) for d, ts in work for i, t in enumerate(ts)]
-    for b in range(0, len(flat), ENCODE_BATCH):
-        batch = flat[b : b + ENCODE_BATCH]
-        for (d, i, _t), enc in zip(
-            batch,
-            tok.encode_batch([t for _d, _i, t in batch], add_special_tokens=False),
-            strict=True,
-        ):
-            if i == 0:
-                d.piece_ids = []
-            d.piece_ids.append(array("i", enc.ids))  # 4 바이트/토큰(파이썬 목록은 약 36)
-    for d in ctx.docs.values():
-        d.tokens_text = sum(len(x) for x in d.piece_ids)
-
-
 def _lead(prev: str) -> str:
     return "" if prev.endswith("\n\n") else ("\n" if prev.endswith("\n") else "\n\n")
 
 
-def qa_piece(it: Item, lead: str) -> str:
-    return lead + it.text + "\n\n"
+def qa_piece_text(text: str, lead: str) -> str:
+    return lead + text + "\n\n"
 
 
-def item_ids(ctx: Ctx, it: Item, lead: str) -> list[int]:
-    if lead not in it.ids:
-        it.ids[lead] = ctx.tok.encode(qa_piece(it, lead), add_special_tokens=False).ids
-    return it.ids[lead]
+def item_len(it: Item, lead: str) -> int:
+    return it.lens[lead]
 
 
 # ───────────────────────────── 계획 ─────────────────────────────
@@ -865,7 +952,7 @@ def _select(ctx: Ctx, units: list[Unit], pools: dict[str, list[Item]], banned: s
     used: Counter[str] = Counter()
     for u in units:
         d = ctx.docs[u.doc]
-        u.qa = [[] for _ in d.piece_ids]
+        u.qa = [[] for _ in d.piece_lens]
         if d.kind != "domain" or not d.chunks:
             continue
         rate = (
@@ -881,21 +968,21 @@ def _select(ctx: Ctx, units: list[Unit], pools: dict[str, list[Item]], banned: s
             pool = [it for it in pools.get(c["id"], ()) if it.id not in banned]
             if not pool:
                 continue
-            budget = rate * len(d.piece_ids[ci]) / 1000.0
+            budget = rate * d.piece_lens[ci] / 1000.0
             cand = sorted(pool, key=lambda it: _h(f"{p.seed}:{c['id']}:{u.occ}:{it.id}"))
             if p.instruction_mix_distinct_per_occurrence:
                 cand = sorted(
                     cand, key=lambda it: used[it.id]
                 )  # 안정 정렬 — 덜 쓴 문항 먼저, 같은 수 안은 sha 순
-            acc, prev = 0, d.text[c["start"] : c["end"]]
+            acc, lead = 0, _lead(c["tail"])  # 붙인 문항 뒤는 늘 「\n\n」 으로 끝나 앞 이음 「」
             for it in cand:
                 if used[it.id] >= p.instruction_mix_max_repeats:
                     continue
-                n = len(item_ids(ctx, it, _lead(prev)))
+                n = item_len(it, lead)
                 if acc + n > budget:
                     continue
                 acc += n
-                prev = qa_piece(it, _lead(prev))
+                lead = ""
                 u.qa[ci].append(it.id)
                 used[it.id] += 1
     return used
@@ -905,11 +992,12 @@ def _unit_tokens(ctx: Ctx, u: Unit, items: dict[str, Item], extra: int) -> None:
     d = ctx.docs[u.doc]
     qa = 0
     for ci, ids in enumerate(u.qa):
-        prev = d.text[d.chunks[ci]["start"] : d.chunks[ci]["end"]] if d.chunks else d.text
+        lead = (
+            _lead(d.chunks[ci]["tail"]) if d.chunks else ""
+        )  # 조각 없는 문서에는 문항이 붙지 않음
         for qid in ids:
-            it = items[qid]
-            qa += len(item_ids(ctx, it, _lead(prev)))
-            prev = qa_piece(it, _lead(prev))
+            qa += item_len(items[qid], lead)
+            lead = ""
     u.text_tokens, u.qa_tokens = d.tokens_text, qa
     u.tokens = extra + d.tokens_text + qa
 
@@ -1386,18 +1474,21 @@ def precheck(
         doc_sample_seed=R.DOC_SAMPLE_SEED,
     )
     ctx.cctx = _CCtx(params=shim, reg_units=list(ctx.sx.v0_units), marks=marks)  # type: ignore[arg-type]
-    read_docs(ctx, grp, chan, f)
-    if f:
-        return f, ctx
-    chunk_by_id = read_chunks(ctx, f)
-    read_qa(ctx, chunk_by_id, f)
-    if f:
-        return f, ctx
     from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리
 
     assert tctx.tok_dir is not None and tctx.audit is not None
     ctx.tok = Tokenizer.from_file(str(tctx.tok_dir / "tokenizer.json"))
-    tokenize(ctx)
+    # 실규모 구조(D2-0532 ③): 조각 머리를 먼저 모으고(글은 지문만), 문서를 한 번 흘려 읽으며 덮음 검사·조각별 토큰 수를 셈 — 글·토큰은 남기지 않음
+    per_doc, chunk_f = read_chunk_metas(ctx)
+    bad = read_docs(ctx, grp, chan, f, per_doc)
+    if f:
+        return f, ctx
+    f += chunk_f
+    chunk_by_id = chunk_index(ctx, per_doc, bad, f)
+    del per_doc
+    read_qa(ctx, chunk_by_id, f)
+    if f:
+        return f, ctx
     ctx.plan = plan(ctx, len(tctx.bos_prefix or []))
     ctx._prefix = list(tctx.bos_prefix or [])  # type: ignore[attr-defined]
     ctx._eos = int(tctx.audit["doc_sep_id"])  # type: ignore[attr-defined]
@@ -1500,32 +1591,171 @@ def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, 
     return body, key
 
 
-def unit_tokens(ctx: Ctx, u: Unit, prefix: list[int], eos: int) -> list[int]:
+@dataclass
+class Toks:
+    """쓰기 때 다시 토큰화한 토큰의 임시 저장(부분 산출 폴더의 spool/tokens.i32 — 기계 바이트 순서 int32) — 문서는 조각을 차례로 이어 한 자리,
+    문항은 (문항, 앞 이음) 마다 한 자리. 등장은 계획 순서(sha256)라 입력 순서와 달라 임시 저장이 필요함(같은 문서의 반복 등장은 한 벌만)."""
+
+    path: Path
+    doc_off: dict[str, int] = field(default_factory=dict)
+    item_off: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
+    doc_text: dict[str, str] = field(
+        default_factory=dict
+    )  # 재토큰화 검사(mix.retokenize)용 — 구간마다 앞 8 등장의 문서만
+    item_text: dict[str, str] = field(default_factory=dict)
+    mm: Any = None
+
+    def get(self, off: int, n: int) -> bytes:
+        return self.mm[off * 4 : (off + n) * 4] if n else b""
+
+    def close(self) -> None:
+        if self.mm is not None:
+            self.mm.close()
+            self.mm = None
+
+
+def retok_units(pl: Plan) -> list[Unit]:
+    """사후 검사 mix.retokenize 가 보는 등장 — 구간마다 쓰는 순서(sha256) 앞 8."""
+    out: list[Unit] = []
+    for ph in PHASES:
+        out += sorted((u for u in pl.units if u.phase == ph), key=lambda u: u.order)[:8]
+    return out
+
+
+def materialize(ctx: Ctx, pl: Plan, spool: Path) -> Toks:
+    """쓰기 때 입력을 다시 흘려 읽어 계획에 든 문서(조각별)·붙인 문항(쓰이는 앞 이음별)만 토큰화해 임시 저장에 씀.
+    토큰 수가 계획 때 센 값과 다르면 입력이 실행 중에 바뀐 것이라 멈춤."""
+    import mmap  # noqa: PLC0415
+
+    p = ctx.params
+    assert p is not None and ctx.cctx is not None
+    shutil.rmtree(spool, ignore_errors=True)
+    spool.mkdir(parents=True)
+    toks = Toks(spool / "tokens.i32")
+    items = _items_by_id(ctx)
+    need_docs = {u.doc for u in pl.units}
+    need: dict[str, set[str]] = defaultdict(set)
+    for u in pl.units:
+        d = ctx.docs[u.doc]
+        for ci, ids in enumerate(u.qa):
+            lead = _lead(d.chunks[ci]["tail"]) if d.chunks else ""
+            for q in ids:
+                need[q].add(lead)
+                lead = ""
+    rt = retok_units(pl)
+    rt_docs = {u.doc for u in rt}
+    rt_items = {q for u in rt for ids in u.qa for q in ids}
+    off = 0
+    bad: list[str] = []
+    fh = open(toks.path, "wb")  # noqa: SIM115 — 콜백이 차례로 덧붙임
+
+    def put(ids: list[int]) -> tuple[int, int]:
+        nonlocal off
+        a = array("i", ids)
+        fh.write(a.tobytes())
+        at, off = off, off + len(a)
+        return at, len(a)
+
+    def doc_cb(d: Doc, i: int) -> Any:
+        def cb(ids: list[int]) -> None:
+            at, n = put(ids)
+            if i == 0:
+                toks.doc_off[d.id] = at
+            if n != d.piece_lens[i]:
+                bad.append(f"문서 {d.id} 조각 {i}: 토큰 {n} ≠ 계획 {d.piece_lens[i]}")
+
+        return cb
+
+    def item_cb(it: Item, lead: str) -> Any:
+        def cb(ids: list[int]) -> None:
+            at, n = put(ids)
+            toks.item_off[(it.id, lead)] = (at, n)
+            if n != it.lens.get(lead):
+                bad.append(f"문항 {it.id}: 토큰 {n} ≠ 계획 {it.lens.get(lead)}")
+
+        return cb
+
+    enc = _Enc(ctx.tok)
+    try:
+        for x in ctx.of("corpus"):
+            # 계획에 든 문서는 이미 거름을 통과한 것 — 표본 id 훑기·거름 판정은 다시 하지 않음
+            for r in doc_source(x, ctx.cctx, p):
+                did, text = r["id"], r["text"]
+                if did not in need_docs:
+                    continue
+                d = ctx.docs[did]
+                if d.inp != x.key:
+                    continue
+                pieces = [text[c["start"] : c["end"]] for c in d.chunks] if d.chunks else [text]
+                if len(pieces) != len(d.piece_lens):
+                    bad.append(f"문서 {did}: 조각 수 {len(pieces)} ≠ 계획 {len(d.piece_lens)}")
+                    continue
+                for i, t in enumerate(pieces):
+                    enc.add(t, doc_cb(d, i))
+                if did in rt_docs:
+                    toks.doc_text[did] = text
+        enc.flush()
+        want: dict[str, dict[int, Item]] = defaultdict(dict)
+        for q in need:
+            want[items[q].inp][items[q].pos] = items[q]
+        for x in [*ctx.of("derived"), *ctx.of("qa")]:
+            wp = want.get(x.key)
+            if not wp:
+                continue
+            for pos, r in enumerate(iter_shards(x.dir / "records")):
+                it = wp.get(pos)
+                if it is None:
+                    continue
+                text = item_text(r, x.role == "qa", p.qa_answer_render)
+                for lead in sorted(need[it.id]):
+                    enc.add(qa_piece_text(text, lead), item_cb(it, lead))
+                if it.id in rt_items:
+                    toks.item_text[it.id] = text
+        enc.flush()
+    finally:
+        fh.close()
+    missing = len(need_docs - set(toks.doc_off)) + sum(
+        1 for q, leads in need.items() for lead in leads if (q, lead) not in toks.item_off
+    )
+    if bad or missing:
+        raise Fail(
+            "postcheck_failed",
+            f"쓰기 때 입력을 다시 읽은 토큰이 계획과 다름(입력이 실행 중에 바뀜?) — 어긋남 {len(bad)}·빠짐 {missing}: {bad[:3]}",
+        )
+    if off:
+        with open(toks.path, "rb") as f:
+            toks.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    return toks
+
+
+def unit_tokens(ctx: Ctx, u: Unit, prefix: list[int], eos: int, toks: Toks) -> array:
     """한 등장의 토큰열 = 접두 + (조각 → 그 조각에 붙인 문답)… + EOS — 문서 머리 BOS·끝 EOS 는 등장마다 한 번(판 5)."""
     d = ctx.docs[u.doc]
-    items = _items_by_id(ctx)
-    seq = list(prefix)
-    for ci, ids in enumerate(d.piece_ids):
-        seq += ids
-        prev = d.text[d.chunks[ci]["start"] : d.chunks[ci]["end"]] if d.chunks else d.text
+    seq = array("i", prefix)
+    off = toks.doc_off[u.doc]
+    for ci, n in enumerate(d.piece_lens):
+        seq.frombytes(toks.get(off, n))
+        off += n
+        lead = _lead(d.chunks[ci]["tail"]) if d.chunks else ""
         for q in u.qa[ci] if ci < len(u.qa) else []:
-            it = items[q]
-            seq += item_ids(ctx, it, _lead(prev))
-            prev = qa_piece(it, _lead(prev))
+            o, m = toks.item_off[(q, lead)]
+            seq.frombytes(toks.get(o, m))
+            lead = ""
     seq.append(eos)
     return seq
 
 
 def unit_text(ctx: Ctx, u: Unit) -> list[str]:
-    """한 등장의 글 조각들(재토큰화 검사용) — 조각 글과 문답 조각을 차례로."""
+    """한 등장의 글 조각들(재토큰화 검사용) — 조각 글과 문답 조각을 차례로(쓰기 때 다시 읽은 글로)."""
     d = ctx.docs[u.doc]
-    items = _items_by_id(ctx)
+    toks: Toks = ctx._toks  # type: ignore[attr-defined]
+    text = toks.doc_text[u.doc]
     parts: list[str] = []
-    for ci in range(len(d.piece_ids)):
-        prev = d.text[d.chunks[ci]["start"] : d.chunks[ci]["end"]] if d.chunks else d.text
+    for ci in range(len(d.piece_lens)):
+        prev = text[d.chunks[ci]["start"] : d.chunks[ci]["end"]] if d.chunks else text
         parts.append(prev)
         for q in u.qa[ci] if ci < len(u.qa) else []:
-            piece = qa_piece(items[q], _lead(prev))
+            piece = qa_piece_text(toks.item_text[q], _lead(prev))
             parts.append(piece)
             prev = piece
     return parts
@@ -1578,8 +1808,14 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
     crash_after = _crash_after(knobs)
     written = 0
     datasets: list[dict[str, Any]] = []
-    rows: list[dict[str, Any]] = []
+    lines: list[str] = []  # docs.jsonl.zst 줄 — 사전 대신 dumps 한 글로(실규모 구조)
+    used: Counter[str] = Counter()
     items = _items_by_id(ctx)
+    spool = part.root / "spool"
+    toks = materialize(
+        ctx, pl, spool
+    )  # 입력을 다시 흘려 읽어 계획에 든 문서·문항만 토큰화(D2-0532 ③)
+    ctx._toks = toks  # type: ignore[attr-defined]
     for ph in PHASES:
         us = sorted((u for u in pl.units if u.phase == ph), key=lambda u: u.order)
         lengths: list[int] = []
@@ -1603,10 +1839,10 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             r = part.done(rname, sig)
             if r is None:
                 part.claim(rname, sig)
-                ids: list[int] = []
+                ids = array("i")
                 ln: list[int] = []
                 for u in chunk:
-                    seq = unit_tokens(ctx, u, prefix, eos)
+                    seq = unit_tokens(ctx, u, prefix, eos, toks)
                     ids += seq
                     ln.append(len(seq))
                 part.write_file(fname, B.tokens_bytes(ids))
@@ -1622,25 +1858,29 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             lengths += r["lengths"]
             for k, u in enumerate(chunk):
                 d = ctx.docs[u.doc]
-                rows.append(
-                    {
-                        "dataset": ph,
-                        "index": base + k,
-                        "doc_id": u.doc,
-                        "tokens": r["lengths"][k],
-                        "doc_role": "corpus",
-                        "phase": ph,
-                        "occurrence": u.occ,
-                        "kind": d.kind,
-                        "source": d.source,
-                        "group": d.group,
-                        "channel": d.channel,
-                        "low_relevance": d.low,
-                        "chunked": bool(d.chunks),
-                        "text_tokens": u.text_tokens,
-                        "qa_tokens": u.qa_tokens,
-                        "qa_ids": [q for ids in u.qa for q in ids],
-                    }
+                qids = [q for ids_ in u.qa for q in ids_]
+                used.update(qids)
+                lines.append(
+                    dumps(
+                        {
+                            "dataset": ph,
+                            "index": base + k,
+                            "doc_id": u.doc,
+                            "tokens": r["lengths"][k],
+                            "doc_role": "corpus",
+                            "phase": ph,
+                            "occurrence": u.occ,
+                            "kind": d.kind,
+                            "source": d.source,
+                            "group": d.group,
+                            "channel": d.channel,
+                            "low_relevance": d.low,
+                            "chunked": bool(d.chunks),
+                            "text_tokens": u.text_tokens,
+                            "qa_tokens": u.qa_tokens,
+                            "qa_ids": qids,
+                        }
+                    )
                 )
         datasets.append(
             {
@@ -1658,10 +1898,12 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
     for ds in datasets:
         with open(w.path / f"{ds['path']}.bin", "wb") as fh:
             for fname in ds["_files"]:
-                fh.write((part.dir / fname).read_bytes())
+                with open(part.dir / fname, "rb") as src:
+                    shutil.copyfileobj(src, fh)
         (w.path / f"{ds['path']}.idx").write_bytes(B.index_bytes(ds["_lengths"]))
-    write_jsonl_zst(w.path / "docs.jsonl.zst", rows)
-    used = Counter(q for rw in rows for q in rw["qa_ids"])
+    toks.close()
+    write_jsonl_lines_zst(w.path / "docs.jsonl.zst", lines)
+    del lines
     qa_rows = [
         {
             "id": q,
@@ -1878,6 +2120,42 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
 # ───────────────────────────── postcheck(산출 파일만 읽어 다시 셈) ─────────────────────────────
 
 
+class _BinView:
+    """bin 을 통째로 올리지 않고 int32(리틀 엔디언 — binidx 꼴) 자리를 읽음(mmap) — 사후 검사가 산출 크기에 비례하는 메모리를 쓰지 않게."""
+
+    def __init__(self, p: Path) -> None:
+        self.p = p
+        self.f: Any = None
+        self.mm: Any = None
+
+    def __enter__(self) -> _BinView:
+        import mmap  # noqa: PLC0415
+
+        self.f = open(self.p, "rb")  # noqa: SIM115 — __exit__ 가 닫음
+        if self.p.stat().st_size:
+            self.mm = mmap.mmap(self.f.fileno(), 0, access=mmap.ACCESS_READ)
+        return self
+
+    def __exit__(self, *_a: Any) -> None:
+        if self.mm is not None:
+            self.mm.close()
+        self.f.close()
+
+    def span(self, i: int, n: int) -> list[int]:
+        if n <= 0 or self.mm is None or i < 0:
+            return []
+        a = array("i")
+        b = self.mm[i * 4 : (i + n) * 4]
+        a.frombytes(b[: len(b) - len(b) % 4])
+        if sys.byteorder != "little":
+            a.byteswap()
+        return a.tolist()
+
+    def at(self, i: int) -> int | None:
+        v = self.span(i, 1)
+        return v[0] if v else None
+
+
 def postcheck(
     artifact_dir: Path,
     *,
@@ -1919,15 +2197,65 @@ def postcheck(
             probs.append(("manifest.files_sha256", "manifest.files 의 sha256 이 파일과 다름"))
     try:
         bl = json.loads((d / "blend.json").read_text(encoding="utf-8"))
-        rows = list(read_jsonl_zst(d / "docs.jsonl.zst"))
         qrows = {r["id"]: r for r in read_jsonl_zst(d / "qa_items.jsonl.zst")}
         expo = list(read_jsonl_zst(d / "exposure.jsonl.zst"))
     except (OSError, ValueError, KeyError) as e:
         return [*probs, ("binidx.layout", f"blend.json·docs·qa_items·exposure 를 읽지 못함: {e}")]
     prefix, eos = list(bl.get("bos_prefix_ids") or []), bl.get("doc_sep_id")
-    by_ds: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in rows:
-        by_ds[r["dataset"]].append(r)
+    # docs.jsonl 을 한 번 흘려 읽어 셈만 모음(실규모 구조 — 줄을 목록에 올리지 않음)
+    names = {ds["name"] for ph in bl.get("phases") or [] for ds in ph.get("datasets") or []}
+    tok_at: dict[str, dict[int, int]] = {n: {} for n in names}
+    head: dict[str, list[dict[str, Any]]] = {n: [] for n in names}  # 재토큰화 검사용 앞 8 줄
+    nrows: Counter[str] = Counter()
+    big = 0
+    rep = 0
+    rep_ch: Counter[str] = Counter()
+    qa_ph: Counter[str] = Counter()
+    txt_ph: Counter[str] = Counter()
+    cnt: dict[str, Counter] = defaultdict(Counter)
+    occ: Counter[str] = Counter()
+    grp_of: dict[str, str] = {}
+    used: Counter[str] = Counter()
+    try:
+        for r in read_jsonl_zst(d / "docs.jsonl.zst"):
+            ds = r["dataset"]
+            tok_at.setdefault(ds, {})[r["index"]] = r["tokens"]
+            nrows[ds] += 1
+            if r["index"] < 8:
+                head.setdefault(ds, []).append(r)
+            big = max(big, r["tokens"])
+            if r["kind"] == "replay":
+                rep += r["tokens"]
+                rep_ch[r["channel"]] += r["tokens"]
+            if r["kind"] == "domain":
+                qa_ph[r["phase"]] += r["qa_tokens"]
+                if r["chunked"]:
+                    txt_ph[r["phase"]] += r["text_tokens"]
+                occ[r["doc_id"]] += 1
+                grp_of[r["doc_id"]] = r["group"]
+            for q in r["qa_ids"]:
+                used[q] += 1
+                qr = qrows.get(q)
+                if qr is None:
+                    probs.append(
+                        (
+                            "mix.qa_attach_recount",
+                            f"{r['doc_id']}: 붙은 문항 {q} 가 qa_items 에 없음",
+                        )
+                    )
+                    continue
+                if qr["doc"] != r["doc_id"]:
+                    probs.append(
+                        (
+                            "mix.qa_attach_recount",
+                            f"문항 {q} 의 문서 {qr['doc']} ≠ 붙은 문서 {r['doc_id']}",
+                        )
+                    )
+                for k in qr["cats"]:
+                    cnt[qr["source"]][k] += 1
+                cnt[qr["source"]]["_total"] += 1
+    except (OSError, ValueError, KeyError) as e:
+        return [*probs, ("binidx.layout", f"docs.jsonl.zst 를 읽지 못함: {e}")]
     total = 0
     tok_by_phase: dict[str, int] = {}
     for ph in bl.get("phases") or []:
@@ -1943,60 +2271,60 @@ def postcheck(
                 probs.append(
                     ("binidx.index_consistent", f"{ds['name']}: bin 크기 ≠ 길이 합 × {B.ITEMSIZE}")
                 )
-            rr = sorted(by_ds.get(ds["name"], []), key=lambda r: r["index"])
-            if [r["tokens"] for r in rr] != ln:
+            at = tok_at.get(ds["name"], {})
+            if nrows[ds["name"]] != len(ln) or [at.get(i) for i in range(len(at))] != ln:
                 probs.append(
                     ("binidx.docs_listed", f"{ds['name']}: docs.jsonl 의 토큰 수 ≠ idx 길이")
                 )
-            from array import array  # noqa: PLC0415
-
-            a = array("i")
-            a.frombytes(bp.read_bytes())
-            if sys.byteorder != "little":
-                a.byteswap()
+            del at
+            # bin 은 통째로 올리지 않고 문서 경계만 읽음(mmap)
             pos, bad_e, bad_b = 0, 0, 0
-            for n in ln:
-                if n < len(prefix) + 1 or a[pos + n - 1] != eos:
-                    bad_e += 1
-                if list(a[pos : pos + len(prefix)]) != prefix:
-                    bad_b += 1
-                pos += n
-            if bad_e:
-                probs.append(
-                    ("binidx.eos_terminated", f"{ds['name']}: EOS 로 끝나지 않는 문서 {bad_e}")
-                )
-            if bad_b:
-                probs.append(
-                    ("binidx.bos_prefixed", f"{ds['name']}: BOS 접두로 시작하지 않는 문서 {bad_b}")
-                )
-            tok_by_phase[ph["name"]] = sum(ln)
-            total += sum(ln)
-            if (
-                ctx is not None
-            ):  # mix.retokenize — 앞 8 문서를 계획 글로 다시 토큰화해 대조(조각·문답을 차례로 이음)
-                um = {(u.doc, u.occ, u.phase): u for u in ctx.plan.units} if ctx.plan else {}
-                for r in rr[:8]:
-                    u = um.get((r["doc_id"], r["occurrence"], r["phase"]))
-                    if u is None:
-                        probs.append(("mix.retokenize", f"{r['doc_id']}: 계획에 없는 문서"))
-                        continue
-                    seq = list(prefix)
-                    for t in unit_text(ctx, u):
-                        seq += ctx.tok.encode(t, add_special_tokens=False).ids
-                    seq.append(eos)
-                    s0 = sum(x["tokens"] for x in rr[: r["index"]])
-                    if list(a[s0 : s0 + r["tokens"]]) != seq:
-                        probs.append(
-                            (
-                                "mix.retokenize",
-                                f"{ds['name']}[{r['index']}] {r['doc_id']}: bin 토큰 ≠ 다시 토큰화",
-                            )
+            with _BinView(bp) as a:
+                for n in ln:
+                    if n < len(prefix) + 1 or a.at(pos + n - 1) != eos:
+                        bad_e += 1
+                    if a.span(pos, len(prefix)) != prefix:
+                        bad_b += 1
+                    pos += n
+                if bad_e:
+                    probs.append(
+                        ("binidx.eos_terminated", f"{ds['name']}: EOS 로 끝나지 않는 문서 {bad_e}")
+                    )
+                if bad_b:
+                    probs.append(
+                        (
+                            "binidx.bos_prefixed",
+                            f"{ds['name']}: BOS 접두로 시작하지 않는 문서 {bad_b}",
                         )
+                    )
+                tok_by_phase[ph["name"]] = sum(ln)
+                total += sum(ln)
+                if (
+                    ctx is not None
+                ):  # mix.retokenize — 앞 8 문서를 계획 글로 다시 토큰화해 대조(조각·문답을 차례로 이음)
+                    um = {(u.doc, u.occ, u.phase): u for u in ctx.plan.units} if ctx.plan else {}
+                    rr = sorted(head.get(ds["name"], []), key=lambda r: r["index"])
+                    for r in rr[:8]:
+                        u = um.get((r["doc_id"], r["occurrence"], r["phase"]))
+                        if u is None:
+                            probs.append(("mix.retokenize", f"{r['doc_id']}: 계획에 없는 문서"))
+                            continue
+                        seq = list(prefix)
+                        for t in unit_text(ctx, u):
+                            seq += ctx.tok.encode(t, add_special_tokens=False).ids
+                        seq.append(eos)
+                        s0 = sum(ln[: r["index"]])
+                        if a.span(s0, r["tokens"]) != seq:
+                            probs.append(
+                                (
+                                    "mix.retokenize",
+                                    f"{ds['name']}[{r['index']}] {r['doc_id']}: bin 토큰 ≠ 다시 토큰화",
+                                )
+                            )
     # binidx.phases — 구간 토큰 몫 합 = 1, 감쇠 몫 = anneal_share ± 1 문서
     shs = [ph.get("token_share") for ph in bl.get("phases") or []]
     if total and abs(sum(shs) - 1.0) > 1e-9:
         probs.append(("binidx.phases", f"구간 토큰 몫 합 {sum(shs)} ≠ 1"))
-    big = max((r["tokens"] for r in rows), default=0)
     if (
         total
         and abs(tok_by_phase.get("anneal", 0) / total - float(raw.get("anneal_share", 0)))
@@ -2010,45 +2338,15 @@ def postcheck(
         )
     # mix.shares_recount — 산출 파일만으로 실현 값을 다시 셈(계획 값과 같아야)
     sh = meas.get("mix.shares") or {}
-    rep = sum(r["tokens"] for r in rows if r["kind"] == "replay")
     chk = {
         "replay": (rep, total),
         "anneal_tokens": (tok_by_phase.get("anneal", 0), total),
         "budget": (total, raw.get("budget_tokens") or 0),
     }
     for ch in raw.get("channel_ratio") or {}:
-        chk[f"channel.{ch}"] = (
-            sum(r["tokens"] for r in rows if r["kind"] == "replay" and r["channel"] == ch),
-            rep,
-        )
+        chk[f"channel.{ch}"] = (rep_ch.get(ch, 0), rep)
     for ph in PHASES:
-        chk[f"qa_per_1k.{ph}"] = (
-            sum(r["qa_tokens"] for r in rows if r["phase"] == ph and r["kind"] == "domain"),
-            sum(
-                r["text_tokens"]
-                for r in rows
-                if r["phase"] == ph and r["kind"] == "domain" and r["chunked"]
-            ),
-        )
-    cnt: dict[str, Counter] = defaultdict(Counter)
-    for r in rows:
-        for q in r["qa_ids"]:
-            qr = qrows.get(q)
-            if qr is None:
-                probs.append(
-                    ("mix.qa_attach_recount", f"{r['doc_id']}: 붙은 문항 {q} 가 qa_items 에 없음")
-                )
-                continue
-            if qr["doc"] != r["doc_id"]:
-                probs.append(
-                    (
-                        "mix.qa_attach_recount",
-                        f"문항 {q} 의 문서 {qr['doc']} ≠ 붙은 문서 {r['doc_id']}",
-                    )
-                )
-            for k in qr["cats"]:
-                cnt[qr["source"]][k] += 1
-            cnt[qr["source"]]["_total"] += 1
+        chk[f"qa_per_1k.{ph}"] = (qa_ph.get(ph, 0), txt_ph.get(ph, 0))
     for br, c in cnt.items():
         for k, n in c.items():
             if k != "_total":
@@ -2070,19 +2368,12 @@ def postcheck(
             probs.append(("mix.shares_recount", f"{k}: 상한 {s['nominal']} 을 넘음({num}/{den})"))
     # mix.epochs_recount — 도메인 문서마다 원문 등장 수 = 그룹 상한
     em = raw.get("epochs_max") or {}
-    occ: Counter[str] = Counter()
-    grp_of: dict[str, str] = {}
-    for r in rows:
-        if r["kind"] == "domain":
-            occ[r["doc_id"]] += 1
-            grp_of[r["doc_id"]] = r["group"]
     bad = [dd for dd, n in occ.items() if n != em.get(grp_of[dd])]
     if bad:
         probs.append(
             ("mix.epochs_recount", f"원문 등장 수 ≠ 그룹 상한 {len(bad)} 문서 — 예 {bad[:3]}")
         )
     # mix.qa_attach_recount — 문항 반복 ≤ 상한
-    used = Counter(q for r in rows for q in r["qa_ids"])
     mx = int(raw.get("instruction_mix_max_repeats") or 1)
     over = [q for q, n in used.items() if n > mx]
     if over:

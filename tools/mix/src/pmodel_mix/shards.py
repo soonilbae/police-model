@@ -48,6 +48,27 @@ def write_jsonl_zst(path: Path, rows: Iterable[Any]) -> int:
     return n
 
 
+def write_jsonl_lines_zst(path: Path, lines: Iterable[str]) -> int:
+    """write_jsonl_zst 와 같은 바이트 — 줄을 이미 dumps 한 글로 받음(줄마다 사전을 들고 있지 않으려고 — mix blend 의 문서 목록)."""
+    buf = io.StringIO()
+    n = 0
+    for line in lines:
+        buf.write(line)
+        buf.write("\n")
+        n += 1
+    data = zstandard.ZstdCompressor(
+        level=ZSTD_LEVEL, threads=0, write_checksum=True, write_content_size=True
+    ).compress(buf.getvalue().encode("utf-8"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    return n
+
+
 def read_jsonl_zst(path: Path) -> Iterator[dict[str, Any]]:
     with open(path, "rb") as f:
         reader = zstandard.ZstdDecompressor().stream_reader(f)

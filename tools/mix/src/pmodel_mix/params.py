@@ -669,7 +669,15 @@ class RlParams(BaseModel):
     seed: str | None = Field(
         default=None,
         json_schema_extra=_d(
-            "(rl) config mix.seed — 외부 쌍 상한을 넘을 때 덜어내는 순서의 결정적 seed(null 이면 param_value_missing)"
+            "(rl) config mix.seed — 외부 쌍 상한·노출 열쇠당 과제 상한을 넘을 때 덜어내는 순서의 결정적 seed(null 이면 param_value_missing)"
+        ),
+    )
+    max_tasks_per_exposure_key: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra=_d(
+            "(rl) config rl.mix.max_tasks_per_exposure_key — 노출 열쇠(같은 조문·규칙·QA) 하나에서 나온 강화학습 과제 수 상한(D2-0532 ①). "
+            "넘으면 그 열쇠의 과제를 sha256(seed:입력␟id) 순 끝에서 덜어냄(장부 exposure_cap). null 이면 param_value_missing"
         ),
     )
     limit: int | None = Field(

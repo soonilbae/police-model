@@ -56,6 +56,7 @@ def test_end_to_end_ledgers_and_shares(base: dict[str, Path]) -> None:
     t, p = base[rlmix.ROLE_TASKS], base[rlmix.ROLE_PAIRS]
     mt, mp = _meas(t), _meas(p)
     # 손 셈 — 과제: 입력 둘(법령 26 = 정상 20 + 거름 6 · 독해·라벨 21), 쌍: 규칙 13(차단 1) + 외부 4
+    # 외부 쌍 몫 = 외부 ÷ 규칙 쌍(D2-0532 ②) ≤ 0.3 → 규칙 12 에 외부 ⌊0.3 × 12⌋ = 3(1 은 순서 끝에서 덜어냄)
     led = mt["mix.rl_ledger"]
     assert led["in"] == 47 and led["out"] == 41
     assert led["dropped"] == {
@@ -63,21 +64,30 @@ def test_end_to_end_ledgers_and_shares(base: dict[str, Path]) -> None:
         "exclude_doc_v01": 1,
         "registered_unit_v01": 2,
         "blocklist": 2,
+        "exposure_cap": 0,
         "external_cap": 0,
     }
     assert mt["mix.blocklist_dropped_by_source"] == {"blocklist": 1, "add": 1}
-    assert mt["mix.shares"] == {} and mt["mix.rl_pairs"] is None
+    st = mt["mix.shares"]["tasks_per_exposure_key"]
+    assert (st["nominal"], st["realized"], st["keys_over"], st["dropped"], st["ok"]) == (
+        30,
+        1,
+        0,
+        0,
+        True,
+    )
+    assert set(mt["mix.shares"]) == {"tasks_per_exposure_key"} and mt["mix.rl_pairs"] is None
     lp = mp["mix.rl_ledger"]
-    assert lp["in"] == 17 and lp["out"] == 16 and lp["dropped"]["blocklist"] == 1
+    assert lp["in"] == 17 and lp["out"] == 15 and lp["dropped"]["blocklist"] == 1
     assert lp["by_input"]["pairs_external[0]"] == {
         "in": 4,
-        "out": 4,
-        "dropped": dict.fromkeys(rlmix.REASONS, 0),
+        "out": 3,
+        "dropped": {**dict.fromkeys(rlmix.REASONS, 0), "external_cap": 1},
     }
     sh = mp["mix.shares"]["external_pairs"]
-    assert (sh["numerator"], sh["denominator"], sh["nominal"], sh["ok"]) == (4, 16, 0.3, True)
+    assert (sh["numerator"], sh["denominator"], sh["nominal"], sh["ok"]) == (3, 12, 0.3, True)
     assert mp["mix.rl_tasks"] is None and mp["mix.rl_pairs"]["by_bucket"] == {
-        "external": 4,
+        "external": 3,
         "rule": 12,
     }
     # 과제 내용 셈 — 갈래·꼴·검증기·우연 정답률(문턱 0.25 미만 — 가장 큰 값은 019 라벨 0.2)
@@ -86,7 +96,7 @@ def test_end_to_end_ledgers_and_shares(base: dict[str, Path]) -> None:
     assert c["by_form"]["unanswerable"] == 3
     assert c["chance"] == {"max": 0.2, "threshold": 0.25, "over_threshold": 0}
     assert c["by_verifier_ref"] == {"exact-1": 20, "mrc-1": 18, "set-f1-1": 3}
-    # 기권률 보고용 표지 — 과제(독해 18 가운데 답 없음 3)·쌍(기권 선호 6 / 답 선호 10)
+    # 기권률 보고용 표지 — 과제(독해 18 가운데 답 없음 3)·쌍(기권 선호 6 / 답 선호 9 — 규칙 6 + 외부 3)
     assert mt["mix.rl_abstention"]["tasks"] == {
         "reading": 18,
         "unanswerable": 3,
@@ -95,13 +105,13 @@ def test_end_to_end_ledgers_and_shares(base: dict[str, Path]) -> None:
     assert mt["mix.rl_abstention"]["pairs"] is None
     assert mp["mix.rl_abstention"]["pairs"] == {
         "abstain_preferred": 6,
-        "answer_preferred": 10,
+        "answer_preferred": 9,
         "other": 0,
-        "abstain_share": 6 / 16,
+        "abstain_share": 6 / 15,
     }
     assert mt["mix.config_reads"]["unread"] == 0 and mt["mix.eval_marked_residual"] is None
     assert rlmix.postcheck(t) == [] and rlmix.postcheck(p) == []
-    for d, n in ((t, 41), (p, 16)):
+    for d, n in ((t, 41), (p, 15)):
         rows = _rows(d)
         assert len(rows) == n and [r["id"] for r in rows] == sorted(r["id"] for r in rows)
 
@@ -126,7 +136,7 @@ def test_exposure_ledgers_per_channel(base: dict[str, Path]) -> None:
     et = list(read_jsonl_zst(base[rlmix.ROLE_TASKS] / "exposure.jsonl.zst"))
     ep = list(read_jsonl_zst(base[rlmix.ROLE_PAIRS] / "exposure.jsonl.zst"))
     assert all(set(e["by_channel"]) == {"rl"} for e in et) and sum(e["count"] for e in et) == 41
-    assert all(set(e["by_channel"]) == {"pref"} for e in ep) and sum(e["count"] for e in ep) == 16
+    assert all(set(e["by_channel"]) == {"pref"} for e in ep) and sum(e["count"] for e in ep) == 15
     # 같은 QA 가 과제와 쌍에 같은 열쇠로 노출됨(합산은 보고 쪽 — 혼합은 합치지 않음)
     assert {e["exposure_key"] for e in et} & {e["exposure_key"] for e in ep} >= {"qa:qa-mrc-00"}
 
@@ -158,7 +168,7 @@ def test_rerun_reuses_complete_outputs(world: R.RlWorld, base: dict[str, Path]) 
 
 
 def test_external_cap_drops_from_order_end(world: R.RlWorld) -> None:
-    """외부 쌍 상한을 0.1 로 — 규칙 쌍 12 에 허용 floor(0.1×12/0.9) = 1 개. 덜어내는 것은 sha256 순 끝(남는 하나 = 순서 맨 앞)."""
+    """외부 쌍 상한을 0.1 로 — 몫 = 외부 ÷ 규칙 쌍(D2-0532 ②)이라 규칙 쌍 12 에 허용 floor(0.1×12) = 1 개. 덜어내는 것은 sha256 순 끝(남는 하나 = 순서 맨 앞)."""
     v = R.config_views({"rl.external_preference.max_share": 0.1})
     rc, st, err = R.run_rl(world, world.root / "run-cap", world.params(v), name="rl-cap")
     assert rc == 0, err
@@ -177,7 +187,56 @@ def test_external_cap_drops_from_order_end(world: R.RlWorld) -> None:
     )
     assert kept == order[:1]
     assert rlmix.postcheck(d) == []
-    print("음성 대조[상한 없음] 0.3 → 외부 4 전부 · 0.1 → 외부 1(덜어냄 3)")  # noqa: T201 — 보고에 붙임
+    print("음성 대조[상한] 0.3 → 외부 3(덜어냄 1) · 0.1 → 외부 1(덜어냄 3)")  # noqa: T201 — 보고에 붙임
+
+
+def test_exposure_key_cap_drops_from_order_end(tmp_path: Path) -> None:
+    """노출 열쇠당 과제 상한(D2-0532 ①) — 같은 조문(law:0005#제3조)에서 나온 과제 5 개에 상한 2 → 순서(sha256(seed:입력␟id)) 앞 2 개만 남고
+    3 개는 장부 exposure_cap. 음성 대조: 상한 30(저장소 값)이면 덜어냄 0 · 상한 null 이면 시작 거부 · 사후 재셈이 상한 변조를 잡음."""
+    same = [R.task_record("law", 300 + n, doc="law:0005", unit_key="제3조") for n in range(5)]
+    w = R.RlWorld(tmp_path / "w", task_extra=same)
+    rc, st, err = R.run_rl(w, w.root / "run30", w.params())
+    assert rc == 0, err
+    m30 = _meas(w.out / st[rlmix.ROLE_TASKS])
+    s30 = m30["mix.shares"]["tasks_per_exposure_key"]
+    assert (s30["realized"], s30["keys_over"], s30["dropped"]) == (5, 0, 0)
+    assert m30["mix.rl_ledger"]["dropped"]["exposure_cap"] == 0
+    v = R.config_views({"rl.mix.max_tasks_per_exposure_key": 2})
+    rc, st, err = R.run_rl(w, w.root / "run2", w.params(v), name="rl-cap2")
+    assert rc == 0, err
+    d = w.out / st[rlmix.ROLE_TASKS]
+    m = _meas(d)
+    sh = m["mix.shares"]["tasks_per_exposure_key"]
+    assert (sh["nominal"], sh["realized"], sh["keys_over"], sh["dropped"], sh["ok"]) == (
+        2,
+        2,
+        1,
+        3,
+        True,
+    )
+    assert m["mix.rl_ledger"]["dropped"]["exposure_cap"] == 3
+    assert m["mix.rl_ledger"]["by_input"]["tasks[1]"]["dropped"]["exposure_cap"] == 3
+    order = sorted(
+        (r["id"] for r in same),
+        key=lambda i: hashlib.sha256(f"mix-rl-1:tasks[1]\x1f{i}".encode()).hexdigest(),
+    )
+    kept = sorted(r["id"] for r in _rows(d) if r["meta"]["exposure_key"] == "law:0005#제3조")
+    assert kept == sorted(order[:2])
+    assert m["mix.exposure"]["max_count"] == 2
+    assert rlmix.postcheck(d) == []
+    # 사후 재셈 음성 대조 — measure 의 상한 값을 넘게 고친 꼴(명목 1)이면 잡음
+    meas = copy.deepcopy(m)
+    meas["mix.shares"]["tasks_per_exposure_key"]["nominal"] = 1
+    params = json.loads((w.root / "run2" / "params.json").read_text())["params"]
+    params["max_tasks_per_exposure_key"] = 1
+    probs = rlmix.postcheck(d, measures=meas, params_raw=params)
+    assert any(n == "mix.shares_recount" for n, _m in probs), probs
+    msg = "음성 대조[노출 열쇠 상한] 30 → 덜어냄 0 · 2 → 덜어냄 3 · 명목 1 로 고친 measure →"
+    print(msg, probs[:2])  # noqa: T201
+    v = R.config_views({"rl.mix.max_tasks_per_exposure_key": None})
+    rc, st, _e = R.run_rl(w, w.root / "run-null", w.params(v), name="rl-capnull")
+    err, items = _fail(st)
+    assert rc == 2 and err == "param_value_missing" and "params.values_present" in items
 
 
 def test_pending_without_external_is_share_zero(world: R.RlWorld) -> None:
@@ -415,6 +474,7 @@ def test_every_rl_read_parameter_is_declared() -> None:
         "external_preference_max_share",
         "thinking_span_in_loss",
         "seed",
+        "max_tasks_per_exposure_key",
     }
     assert reads <= set(RlParams.model_fields)
     assert "planned_commands" not in CR.CONFIG_READS

@@ -193,6 +193,7 @@ NEW_KEYS_SINCE_BASE = (
         "synth.qa_share_unit",  # D2-0523 Q2-158 (가): 꼴 몫 상한의 셈 단위 items
         "trainset",  # trainset 구현 회차 6 배선(2026-11-18 — 계약 docs/tools/trainset.md §10): 학습 과제 변환 설정 덩이(config/trainset.yaml — 잎 전부 한 키). trainset_build_<원천>·trainset_sheet_* run 이 읽음(READ_NEW_KEYS)
         "mix.seed",  # D2-0525 후속(mix 판 7 §19.1 A21b): 혼합 순서의 결정적 seed(설계 범위 값) — 어느 run 도 안 읽음(배선 회차 전)
+        "rl.mix.max_tasks_per_exposure_key",  # D2-0532 ①(mix 판 7 §19.1 D4): 노출 열쇠당 강화학습 과제 상한 30 — mix rl 이 읽음, 레시피 rl run 은 아직 없음(어느 run 도 안 읽음)
         "sft.mix.domain_sources",  # D2-0522 Q2-176 ⑥·D2-0525 ③: 도메인 닫힌 목록 — 값 null(trainset 실산출 뒤 정함) — 어느 run 도 안 읽음
         "sft.mix.general_source_caps",  # D2-0525 ④(Q2-179): Magpie-Ko ≤ 일반 몫 0.5 — 잎 전부 한 키, 어느 run 도 안 읽음
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
