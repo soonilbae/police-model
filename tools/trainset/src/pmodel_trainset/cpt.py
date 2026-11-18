@@ -19,6 +19,7 @@ from typing import Any
 
 from . import boundary as B
 from . import build as BL
+from . import cptdocs as CD
 from . import cptforms as CF
 from . import doctasks as D
 from . import nearhash as NH
@@ -27,6 +28,39 @@ from . import nearhash as NH
 DROP_NAMES: tuple[str, ...] = B.BOUNDARY_DROPS + CF.RULE_DROPS
 #: 꼴 규칙이 읽는 문서 종류(조 구조 — 법령·행정규칙 본문). 부칙·별표 문서는 이 판의 꼴을 내지 않음
 LAW_KINDS = frozenset(CF.NAME_FIELD)
+
+
+def rule_kind(doc: Mapping[str, Any]) -> str | None:
+    """문서 → 꼴 규칙 갈래 — "law"(조 구조 본문) · "prec"(판례) · "doc"(구조 적은 원천 — 행정규칙 첨부 포함) · "judgment"(AI Hub 판결류) · None(이 판의 꼴 없음:
+    법령·행정규칙의 부칙·별표 문서, 판례 원천의 판례 아닌 문서)."""
+    kind = (doc.get("metadata") or {}).get("doc_kind")
+    src = str(doc.get("source"))
+    if kind in LAW_KINDS:
+        return "law"
+    if src == "precedent":
+        return "prec" if kind == "precedent" else None
+    if src in ("law", "admrul"):
+        # 행정규칙 첨부(hwp) — 문서 종류 칸 없음(㉠ admrul-hwp-md-clean). 부칙·별표 문서는 꼴 없음
+        return "doc" if kind is None else None
+    if src in CF.JUDGMENT_SOURCES:
+        return "judgment"
+    if src in CF.DOC_SOURCES:
+        return "doc"
+    return None
+
+
+def doc_cands(
+    doc: Mapping[str, Any], forms: set[str], seed: int, statute: Any
+) -> list[CF.Cand] | None:
+    """문서 하나 → 꼴 후보(갈래별 규칙). 이 판의 꼴이 없는 문서는 None."""
+    rk = rule_kind(doc)
+    if rk == "law":
+        return list(CF.law_doc_cands(doc, forms, seed))
+    if rk == "prec":
+        return list(CD.prec_doc_cands(doc, forms, seed, statute))
+    if rk in ("doc", "judgment"):
+        return list(CD.doc_doc_cands(doc, forms, seed, judgment=rk == "judgment"))
+    return None
 
 
 def sha(s: str) -> str:
@@ -51,6 +85,8 @@ class CptIn:
     cuts: Mapping[str, list[int]] = field(default_factory=dict)
     #: 지운 구간을 다시 모아도 뷰 글과 바이트가 맞지 않아 원문·뷰 글 차이로 이음매를 센 문서 수(0 이 정상 — prepview 모음 규칙이 갈리면 늘어남)
     cut_fallback_docs: int = 0
+    #: 판례 참조조문 참거짓의 거짓 값 대조 — statute(법령 정제 문서 학습 뷰)의 법령 색인(qatasks.StatuteIndex). 없으면 그 진술을 버림
+    statute: Any = None
 
 
 @dataclass
@@ -159,7 +195,8 @@ def _cap(cands: list[CF.Cand], why: dict[str, str | None]) -> None:
     groups: dict[tuple[str, str | None, str], list[CF.Cand]] = defaultdict(list)
     for c in cands:
         if why[c.rid] is None:
-            groups[(c.doc_id, c.unit_key, c.form)].append(c)
+            unit = c.cap_unit if c.cap_unit is not None else c.unit_key
+            groups[(c.doc_id, unit, c.form)].append(c)
     for cs in groups.values():
         for c in sorted(cs, key=lambda c: sha(f"cap:{c.rid}"))[CF.PER_UNIT_MAX :]:
             why[c.rid] = "per_unit_cap"
@@ -181,16 +218,16 @@ def build(
     docs = sorted(cin.docs, key=lambda d: d["id"])
     docs, o.sample = BL.sample_docs(docs, limit, input_is_sample)
     for doc in docs:
-        kind = str((doc.get("metadata") or {}).get("doc_kind"))
-        if kind not in LAW_KINDS:
+        got = doc_cands(doc, want, seed, cin.statute)
+        if got is None:
             continue
+        cands = got
         did, text = str(doc["id"]), str(doc.get("text") or "")
         out_of_view = (doc.get("labels") or {}).get("exclude_reason") is not None
         o.docs_read += 1
         chs = list(cin.chunks.get(did) or [])
         if not chs and not out_of_view:
             o.chunks_missing_docs += 1
-        cands = list(CF.law_doc_cands(doc, want, seed))
         held = bd.held.held_items_of(did)
         wrong = D.held_wrong_of(did, text, held) if held else set()
         why: dict[str, str | None] = {}

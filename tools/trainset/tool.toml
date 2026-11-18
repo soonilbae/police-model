@@ -9,6 +9,8 @@
 #   검수 관문이 에이전트 판정 JSONL(D2-0520 ①②)도 받음 · 019 T5·T8 의 중복 지문 표시 풂·주문 라벨 우연 정답률 = 최선 상수 집합(D2-0520 ④).
 # 구현 회차 7 = 계약 판 2 — cpt(CPT 규칙 문답 cpt_qa_jsonl, 법령·행정규칙 꼴 — §19.4 첫 표). 입력 chunks(조각 산출) 더함 · 경계 재료 역할을 cpt 와 같이 씀.
 #   판 1 명령 셋은 산출 본문·manifest·도구 키에 계약 판 1 을 계속 적음(pmodel_trainset.FROZEN_CONTRACT_VERSION — frozen.py, GE188).
+# 구현 회차 8 = cpt 의 판례 꼴(§19.4 둘째 표 — statute 로 참조조문 참거짓 대조)·구조 필드가 적은 원천 꼴(셋째 표 — 매뉴얼·교재·학술지·논문·행정규칙 첨부·AI Hub 판결류).
+#   선언 변경 없음(입력 statute 는 회차 7 에 이미 cpt 명령 목록에 있음) — 원천 표는 cptforms.SOURCE_FORMS.
 # 계약 초안과 다른 곳(구현 회차 1 보고 — 계약 판 문안 갱신은 contract-designer 몫):
 #   ① sheet 의 여럿 입력 역할 이름 sheet_qa·sheet_clean(초안 qa·clean) — spine·계약 시험이 [[consumes]] 역할 중복을 거부(spec.py 「명령마다 다른 입력은 한 항목의 commands·action 표로」)하고,
 #      build 의 qa·clean 은 하나짜리라 many 를 함께 둘 수 없음
