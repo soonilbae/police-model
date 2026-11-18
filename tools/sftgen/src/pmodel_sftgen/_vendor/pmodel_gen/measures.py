@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/measures.py
-# sha256: 65a76331975104fc6999fa90cae0d51acaf15454d6ec7bc97ee2f1123f5ccfc6
+# sha256: dcaf215ddfa60fdaea34cebe6fb3eb6df5ae7f323ac902d88d784d2d1f1f8e47
 # SPDX-License-Identifier: Apache-2.0
 """측정 — 칸별 호출·토큰·지연, 상태·손실 장부, 비밀 검사, 분위수(§E2.2 `measures`)."""
 
@@ -185,6 +185,18 @@ def gen_measures(
 # ───────────────────────────── 산출 쓰기 ─────────────────────────────
 
 
+#: 토큰 꼴 — 글자와 숫자가 함께 든 16자 이상 덩어리(뒤 `=` 채움 허용). 「bearer securities」 같은 영어 낱말은 숫자가 없어 안 걸린다(gc-12).
+_TOKEN = r"(?=[A-Za-z0-9._~+/\-]*[0-9])(?=[A-Za-z0-9._~+/\-]*[A-Za-z])[A-Za-z0-9._~+/\-]{16,}=*"
+#: 인증 머리 꼴(gc-12 — 옛 `Bearer\s+…{8,}`(re.I)는 판정 모델의 영어 추론(reasoning)에 나온 「bearer securities」(무기명 증권)를 잡아 논문 대량 시범이 끝에서 실패):
+#: ① `Authorization` 머리(따옴표·`:`·`=` 뒤 인증 방식 + 값 — 값 길이 무관, 머리 이름·방식은 대소문자 무관)
+#: ② 대소문자 그대로 `Bearer` + 토큰 꼴 ③ `api_key`/`api-key`/`apikey` + `:`·`=` + 토큰 꼴. 실제 키 값·끝점 주소는 needles 로 따로 대조.
+_AUTH_RE = re.compile(  # 머리 이름은 글자 묶음으로 대소문자 무관(`re.I`·`\b` 보다 3배 빠름 — 대량 calls 수 GB 를 훑음)
+    r"[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][\"']?\s*[:=]\s*[\"']?\s*(?i:bearer|basic|token|digest|apikey)\s+[A-Za-z0-9._~+/=\-]+"
+    rf"|Bearer\s+{_TOKEN}"
+    rf"|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy][\"']?\s*[:=]\s*[\"']?\s*{_TOKEN}"
+)
+
+
 def secrets_problems(
     texts: Iterable[tuple[str, str]], *, key_values: Sequence[str] = (), urls: Sequence[str] = ()
 ) -> list[str]:
@@ -192,9 +204,7 @@ def secrets_problems(
     probs: list[str] = []
     needles = [k for k in key_values if k and len(k) >= 6] + [u for u in urls if u]
     for name, t in texts:
-        if re.search(
-            r"Authorization\s*[\":=]|Bearer\s+[A-Za-z0-9._\-]{8,}|api[_-]?key\s*[\":=]", t, re.I
-        ):
+        if _AUTH_RE.search(t):
             probs.append(f"{name}: 인증 머리 꼴이 있습니다")
         for n in needles:
             if n in t:
