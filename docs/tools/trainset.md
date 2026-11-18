@@ -1,5 +1,7 @@
 # trainset — 결정적 학습 과제 변환(사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍) — 계약 판 1.1(문안)
 
+> **상태(2026-11-18 — 구현 회차 6 배선)**: 도구·types.toml·검증기는 구현 회차 1~5 로 들어왔고(§18), 회차 6 에서 config `recipes/police/config/trainset.yaml`(실키)·레시피 단계 열셋(`trainset_verifiers`·`trainset_sheet_interp_polarity`·`trainset_sheet_rule_table`·원천별 `trainset_build_<원천>` 열 — §9)·흐름 uses 를 배선했다. 회차 3~5 가 「문안 갱신은 contract-designer」로 남긴 곳(§3.3·§5·§5.1·§5.2·§5.8·§5.9·§7·§8.3·§9·§10·§11·§14·§15)을 이 판에 맞췄다 — 맞춘 곳은 문장 끝 〔회차 6〕. 아래 줄부터는 판 1.1 문안 때의 머리(이력 보존).
+>
 > **상태(2026-11-15)**: 계약 **판 1.1 문안** — 판 1(커밋 `36ae7b8`·`aa13e39`)에 감사 [`docs/reviews/2026-11-15_trainset-contract-audit.md`](../reviews/2026-11-15_trainset-contract-audit.md)(GE144~GE171)와 사람 결정 **D2-0489**(trainset 부분 재개 — 규칙 계산(기간·기한) 과제·MRC 「답 없음」 쌍 포함, 강화학습 기간 계산 소량 파일럿, Q2-169·170·171 잠정값)·**D2-0490**(derive 동결 기록)을 반영했다. 판 1 에서 바뀐 곳은 문장 끝에 〔GE번호〕·〔D2-0489〕로 적고, 처리표는 §16, D2-0489 반영 자리 표는 §17. 코드·`tools/trainset/`·tool.toml·types.toml·config·레시피는 **아직 없음** — 이 문서의 표·초안을 구현 회차가 옮긴다(§15).
 >
 > **이력**: 판 1(2026-11-14, D2-0480 ② 「P4a 병행 시작」) → **보류**(2026-11-15 D2-0482 — 사람 「sft 용 QA 는 잠시 보류」) → **부분 재개**(2026-11-15 D2-0489 [1] — 사람 「추천대로 진행해」) → 판 1.1(이 문서).
@@ -85,10 +87,14 @@
 
 | 틀 | 역할 | 타입 | 무엇 |
 |---|---|---|---|
-| `interp_polarity` | `qa`(여럿) · `clean`(여럿) | qa_jsonl · clean_text_jsonl(형사·행정 원천) | 해석례 문답과 그 지문(`## 회답` 구간) — 규칙 판정을 정답 열쇠로, 사람에게는 질의요지·회답 첫 문장만 |
-| `rule_table` | `statute` | clean_text_jsonl(`law-clean`) | 규칙표의 근거 조 글 — 사람에게는 규칙 행·근거 조 글·풀이 예시(§5.9) |
+| `interp_polarity` | `sheet_qa`(여럿) · `sheet_clean`(여럿) 〔회차 6〕 | qa_jsonl · clean_text_jsonl(형사·행정 원천) | 해석례 문답과 그 지문(`## 회답` 구간) — 규칙 판정을 정답 열쇠로, 판정자에게는 질의요지·회답 첫 문장만 |
+| `rule_table` | `statute` | clean_text_jsonl(`law-clean`) | 규칙표의 근거 조 글 — 판정자에게는 규칙 행·근거 조 글·풀이 예시·공휴일 행(§5.9) |
+| (두 틀 공통) 〔회차 6〕 | `marks` · `registry` · `registry_final` · `blocklist` · `near_index` · (`blocklist_gen`) | build 와 같은 경계 재료(§3.1) | §7 「시트 표집 전에도 B1~B5」를 지키는 재료(구현 회차 4 ★7). 시트에는 `qa.llm_generated_policy` 파라미터가 없어 B6 기록 단위 출처 규칙은 기본값(허용 값을 모르는 모델 생성 기록은 뺌 — 보수 쪽). 사후 검사 `trainset.sheet_no_held_out` 이 시트 행의 기록·문서가 보존 단위(v0·v0.1)·차단목록 id 층에 없음을 다시 봄 |
 
-권리 행위는 rephrase·qagen `sheet` 와 같은 값(시트는 사람 검수용 — 학습 재료가 아님), 보존 단위의 글은 시트에 넣지 않음(§7 B1 을 시트 표집 전에 적용).
+- **역할 이름** 〔회차 6〕: 여럿 입력은 `sheet_qa`·`sheet_clean` — build 의 `qa`·`clean`(하나짜리)과 같은 이름을 둘 수 없음(spine 로더가 `[[consumes]]` 역할 중복을 거부 — 구현 회차 1 ①).
+- **권리 행위** 〔회차 6〕: 시트 입력은 `train` 으로 봄(`tool.toml` `statute` 의 `action = { build = "train", sheet = "train" }` — 판정이 학습 재료를 고르는 관문이라 보수 쪽, 선례 없음 — 구현 회차 1 ③). 판 1.1 의 「rephrase·qagen `sheet` 와 같은 값」 문구를 대체.
+- **틀 고르기**: run 에 리터럴 자리가 없어 `frame` 은 config `trainset.sheet_frames.<틀>`(배선 값)로 받음 — 틀마다 레시피 단계 하나(§9).
+- 보존 단위의 글은 시트에 넣지 않음(§7 B1 을 시트 표집 전에 적용). rule_table 틀에서는 보존·차단 조에 기대는 규칙을 시트에 싣지 않고 장부 `rules_skipped` 로 셈(지금 도로교통법 제94조 보존 → 운전면허 이의신청 규칙 1 개 — §18.8 표 ㉢ 직접 확인은 그 표의 시트).
 
 ---
 
@@ -192,16 +198,16 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 | T3 | `mrc_span` · `mrc_boolean` · `mrc_choice` · `mrc_unanswerable` | 016 행정문서 MRC · 151 기계독해 · 017 뉴스 MRC(일반 몫 — config `sft.mix.news_mrc_share`) | `answer.spans`·`answer.label`·`answer.choice_index`·`answer.unanswerable` | 지문(embedded) + 질문 → 답(답 없음은 고정 문구 `abstain-1` — §5.10) | span → `mrc-1` · 「답 없음」은 **실행 몫 규칙**(§6.3 — 「늘 답 없음」 전략의 기대 보상 < 0.25 가 되게 몫을 자름) 〔GE153〕 · boolean·choice 는 RL 넣지 않음, 단 choice 의 정답 글이 지문 스팬이면 보기를 빼 span 과제로 | 원천 표시(`triage.exclude_reason`) · 답 없음 몫 초과(`unanswerable_over_share`, RL 만) | 016: 370,646(답 없음 18,450) · 151: 358,606 · 017: 359,934(답 없음 18,000) ㉠ | 016 만 1,202 | 약 108만(혼합 상한 `domain_reading_max` 는 mix 가 집행) |
 | T3′ | `mrc_unanswerable_pair` | 016 · 017(§5.10 추천) | `answer.unanswerable` + `answer.plausible_spans` | (선호 쌍 — `pref` 산출) | — | 그럴듯한 스팬 없음(`no_plausible_span`) | 016 18,450 · 017 18,000 — 모두 그럴듯한 스팬 있음 ㉠ | 016 의 보존 기록 | 답 없음 쌍 ≈ 3.6만 + 반대 쌍 같은 수(§5.10) |
 | T4 | `disposition_labels` | 019 판결문(`kind label`) | **주문 문구** `src.disposalcontent`(원천 코드 `disposalform` 은 정답으로 쓰지 않음) → 닫힌 라벨 표(§5.4) | 판결문(머리·주문 구간을 뺀 글) → 라벨 목록 | `set-f1-1`(label) | `disposal_unmapped` · `disposal_unlocated` · `doc_ref_unresolved` | 9,000(doc_ref 미해결 240) | 752 | 표본이 셈 |
-| T5 | `charge_names` | 019 형사(`src.caseField = 2`) | 사건명 `src.caseNm` 을 쉼표로 가른 죄명 | **사실 구간만**(문서 머리·사건명 줄·주문 구간을 뺌) → 죄명 목록 〔GE171〕 | `set-f1-1`(charge) | RL: 정답 죄명 가운데 **하나라도** 프롬프트에 그대로 있으면 뺌(`answer_in_prompt` — 죄명 수와 무관) · SFT: 셈만(measure `trainset.answer_in_prompt`) 〔GE171〕 · 사실 구간을 못 찾음(`facts_unlocated`) | 2,626 ㉠(형사 caseField = 2) | 위에 포함 | ≤ 2,626 |
+| T5 | `charge_names` | 019 형사(`src.caseField = 2`) | 사건명 `src.caseNm` 을 쉼표로 가른 죄명 | **사실 구간만** — 원천 기초사실 칸 `facts.bsisFacts`(문장을 줄바꿈으로 이음, `context.mode = embedded`) → 죄명 목록 〔GE171〕〔회차 6 — 구현 회차 4 ★2: 판결 원문 자르기 대신 원천 칸, eval 「실제 사건 적용」과 같은 재료〕 | `set-f1-1`(charge) | RL: 정답 죄명 가운데 **하나라도** 프롬프트에 그대로 있으면 뺌(`answer_in_prompt` — 죄명 수와 무관) · SFT: 셈만(measure `trainset.answer_in_prompt`) 〔GE171〕 · 사실 구간을 못 찾음(`facts_unlocated`) | 2,626 ㉠(형사 caseField = 2) | 위에 포함 | ≤ 2,626 |
 | T6 | `holding_to_summary` | 판례 정제 문서 | `## 판시사항` → `## 판결요지` 구간 | 판시사항 → 판결요지 | 넣지 않음(자유 글) | `section_missing` | 63,691(판시사항 74,077 · 판결요지 66,345 · 정제 제외 973 뺀 뒤) | 판례 문서 4,542 — **문서째**(§7 B1 ①) 〔GE150〕 | ≤ 6.4만 문서 |
 | T7 | `holding_polarity` | 판례 | 판시사항 항목 끝 표지 `(적극)`·`(소극)` — **derive §3.2 와 같은 판정**(TS-02) | 쟁점 → 「적극/소극」 | 넣지 않음(우연 50%) | derive 의 탈락 이름 그대로 | (derive 표본 기준) | 위와 같음(문서째) | 표본이 셈 |
-| T8 | `reference_articles` | 판례 `## 참조조문` · 019 `relateLaword`(115 는 T1 이 맡음) 〔GE159〕 | 원천 참조조문 글을 조 단위 열쇠로 정규화(§5.5) | 판시사항 → 참조조문 목록 | `set-f1-1`(article) | `reference_unparsed` | 판례 73,127 문서 · 019 9,000 | 판례 4,542(문서째) · 019 752 | 표본이 셈 |
+| T8 | `reference_articles` | 판례 `## 참조조문` · 019 `relateLaword`(115 는 T1 이 맡음) 〔GE159〕 | 원천 참조조문 글을 조 단위 열쇠로 정규화(§5.5) | 판례: 판시사항 → 참조조문 목록 · **019: 기초사실(T5 와 같은 칸) → 참조조문**(019 에 판시사항이 없음 — 019 실행에서는 QA 경로로 지음) 〔회차 6 — 구현 회차 4 ★3〕 | `set-f1-1`(article) | `reference_unparsed`(RL 만) · 019 `relateLaword` 빈 기록 `answer_missing` | 판례 73,127 문서 · 019 9,000 | 판례 4,542(문서째) · 019 752 | 표본이 셈 |
 | T9 | `article_number` | 법령 본문 | **derive §3.1 과 같은 판정**(TS-01) | 4지(derive 와 같은 틀 — 평가 틀과 같아 근접 적중을 파일럿에서 과제별로 잼, §14) 〔GE167〕 · **근접 적중은 걸린 봉인 항목의 법령이 후보 법령과 같을 때만 뺌**(§7 B4 〔D2-0505 ④〕) — 단 주인을 되짚지 못한 항목이라도 같은 법령 보존 조와 밴드가 크게 겹치면 같은 법령 의심으로 뺌 〔D2-0510 ③〕 | 보기 없는 꼴 「「법」에서 「제목」을 정한 조는?」 → `exact-1`(article), **지문 없음** | derive 의 탈락 이름 그대로 | 법령 조 헤딩 205,785(부칙 조 포함) | 5,585 조 + 그 오답 보기 조 | 표본이 셈 |
 | T10 | `article_cloze` | 법령 본문 | 조 본문의 **숫자 + 단위 토큰** 하나를 가림 | 가린 조 → 빈칸 값 | `exact-1`(number) | `no_number` · `ambiguous_slot` | 205,785 조 | 5,585 조 | 표본이 셈 |
 | T11 | `judgment_qa` · `judgment_sum` · `decision_qa` · `decision_sum` · `interp_qa` · `interp_sum` 〔GE159〕 | 형사법·행정법 `prec_qa`·`prec_sum`·`decision_*`·`interp_*` | 사람 답·요약 | 질문(+`doc_ref` 문서) → 답·요약 | 넣지 않음(자유 글) | `instruction_only` · 답 길이 상한 초과(config `qa.quality.max_answer_chars_sft`) | prec_qa 22,406 · decision_qa 11,915 · interp_qa 4,662 · prec_sum 51,247 · decision_sum 11,080 · interp_sum 3,572 | 형사 1,017 기록 | 표본이 셈 |
-| T12 | `interp_polarity` | 형사·행정 해석례(`doc_ref` 의 `## 회답` 구간) | 회답 첫 문장 끝말의 **극성 시작어 목록**(원천 표본으로 정함) | 질의요지 → 「된다/안 된다 + 회답」 | 넣지 않음(우연 50%) | `polarity_undetermined` — **사람 검수 통과 전 과제 전체 보류**(Q2-170 잠정값 — §5.9) | 문답 기준 약 0.8만(형사 120 · 행정 8,114 ㉠) | — | 표본이 셈 |
+| T12 | `interp_polarity` | 형사·행정 해석례(`doc_ref` 의 `## 회답` 구간) | 회답 첫 문장 끝말의 **극성 시작어 목록**(원천 표본으로 정함) | 질의요지 → 「된다/안 된다 + 회답」 | 넣지 않음(우연 50%) | `polarity_undetermined` — **검수 통과 전 과제 전체 보류**(관문 앞까지 지난 후보 전부 `review_pending`, 기준 미달 `review_failed` — §5.9). 검수자 = **두 에이전트 판정 파일**(사람 결정 D2-0520 ② — Q2-170 대체) 〔회차 6〕 | 문답 기준 약 0.8만(형사 120 · 행정 8,114 ㉠) | — | 표본이 셈 |
 | T13 | `civil_judgment_qa` | 민사법 QA(`aihub_civil`) **판결 문답 하위만** — 용도 config `qa.civil_qa_uses`(sft·fewshot) | 답이 인용한 조가 **법령 원문에 있음**(config `qa.civil_prec_qa`) · 지시 유형 「법조문 제시」 제외 | 질문(+지문 embedded) → 답 | 넣지 않음(용도에 rl 없음) | `cited_article_missing` · `instruction_type_excluded` · 판결 문답 밖 하위(`subset_out_of_scope` — 판 2 안건) 〔GE159〕 | 90,118 = 판결 문답 82,200 + 그 밖 7,918(결정 문답 2,568 · 결정 요약 1,240 · 판결 요약 3,620 · 해석 문답 296 · 해석 요약 180 · 법령 문답 14) ㉠ | 없음(보존 목록 qa_domain 밖) | ≤ 8.2만 |
-| T14 | `deadline_calc` 〔D2-0489〕 | 계약 상수 규칙표 `rule-calc-1`(§5.8) + 법령 정제 문서(근거 조 글) | **규칙표 + 날짜 계산기 `datecalc-1` + 공휴일 표 `holidays-1`** — 원천 필드가 아니라 계약 상수(사람 검수 통과분)가 판정자 | 상황(코드 틀) → 풀이(기산일·초일 처리·만료일·휴일 연장·근거 조) + 「답: <날짜>」 | **강화학습 소량 파일럿**(D2-0489 [4]): 같은 상황 → `exact-1`(norm date) | 검수 통과 전 전체 보류(`review_pending`) · 근거 조 글이 규칙표의 지문과 다름(`rule_article_changed` — 시작 전 거부 `input_invalid`) · 공휴일 표 범위 밖 날짜(만들지 않음) | 규칙 10~20 행(D2-0489 [4](가)) | — | 규칙당 상한 × 규칙 수(config — §10) |
+| T14 | `deadline_calc` 〔D2-0489〕 | 계약 상수 규칙표 `rule-calc-1`(§5.8) + 법령 정제 문서(근거 조 글) | **규칙표 + 날짜 계산기 `datecalc-1` + 공휴일 표 `holidays-1`** — 원천 필드가 아니라 계약 상수(두 에이전트 판정 통과분 — D2-0520 ② 〔회차 6〕)가 판정자 | 상황(코드 틀) → 풀이(기산일·초일 처리·만료일·휴일 연장·근거 조) + 「답: <날짜>」 | **강화학습 소량 파일럿**(D2-0489 [4]): 같은 상황 → `exact-1`(norm date) | 판정 파일 전 전체 보류(`review_pending`) · **채택되지 않은 규칙만** 보류(`review_failed` — 규칙 단위 채택, §5.9 〔회차 6〕) · 보존·차단 조에 기대는 규칙(`held_out` — 계산 근거 조까지 대조, §7 B1 ②) · 근거 조 글이 규칙표의 지문과 다름(`rule_article_changed` — 시작 전 거부 `input_invalid`) · 공휴일 표 범위 밖 날짜(만들지 않음) | 규칙 10~20 행(D2-0489 [4](가)) | — | 규칙당 상한 × 규칙 수(config — §10) |
 
 **넣지 않는 원천**(precheck `inputs.sources_allowed` → `source_not_allowed`) 〔GE163〕: 신뢰성 벤치(평가 전용 — D2-0095), RAG 문답(생성 출처 불명 — config `qa.unknown_origin = register_only`), RLHF(D2-0082 ①), 외부 벤치·경찰시험 기출(평가 원천), 115 `other_qa`(지문 없는 자유 문답 20,160 ㉠ — 판 2 안건), 민사 민원(`aihub-civil-complaint` — 이 판 과제 목록 밖).
 
@@ -212,11 +218,12 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 - SFT: `messages = [{user: <틀 판 tmpl-1 의 지시 + (지문) + 질문>}, {assistant: <정답 꼴>}]`. 원천이 지시 글(`prompt.instruction`)을 배포했으면 그대로 앞에 둠(라벨러 지시 표시가 있는 것은 정제 표시대로 뺌).
 - RL: SFT 의 사용자 턴과 **같은 틀**이되 지문 붙임은 과제 표의 RL 칸을 따름(T2·T9 는 `none` — 〔GE154〕) + 끝에 답 꼴 지시 「마지막 줄에 `답: …` 으로 적으세요」. assistant 턴 없음.
 - 보기 섞기: derive §3.4 의 sha256 규칙(`shuffle:<seed>:<id>:<보기>`), 정답 자리 분포를 measure 로. 원천 보기 자리(`src_pos`)는 `meta.qa` 에 보존.
-- `answer_key_not_in_prompt`(v1 교훈 L6): RL 과제는 정규화한 정답 글이 프롬프트에 있으면 뺌(`answer_in_prompt`). SFT 는 지문 과제(T3·T11)에서 정답이 지문에 있는 것이 정상이라 검사하지 않음 — 지문 없는 SFT 꼴과 T5 만 셈.
+- `answer_key_not_in_prompt`(v1 교훈 L6): RL 과제는 정규화한 정답 글이 프롬프트에 있으면 뺌(`answer_in_prompt`). SFT 는 지문 과제(T3·T11)에서 정답이 지문에 있는 것이 정상이라 검사하지 않음 — 지문 없는 SFT 꼴과 T5 만 셈. **지문 과제(`context.mode` = `embedded`·`doc`)의 RL 대조는 질문만**(글자 그대로 지문까지 대조하면 MRC 스팬 RL 이 전부 빠져 §6.3 의 a = 0 이 됨 — 구현 회차 3 ★2; 사후 검사 `trainset.answer_not_in_prompt` 도 같은 규칙). T1·T5 의 RL 몫 이름은 `rl_answer_in_prompt`(지시학습은 셈만) 〔회차 6〕.
+- **T2 의 지문 문서** 〔회차 6 — 구현 회차 3 ★1〕: `source_doc_id` = 근거 조가 든 **법령 문서**(statute), `unit_key` = 조 열쇠 — §4.1 주석 「QA 과제는 doc_ref.doc_id」의 예외. 조 단위 보존(§7 B1 ②)이 (문서, 조)로 그대로 걸리고 `record.lineage` 가 statute 부모로 닫힘. 기록의 `doc_ref` 문서(원천 안 법령 글)는 문서째 보존 대조에만 씀(학습 뷰 빠짐은 보지 않음 — law-clean 과 중복이라 prep 이 중복으로 빼 거짓 B5 가 됨).
 
 ### 5.2 지문 붙이기(`context.mode`)
 
-`embedded`(MRC·민사 — 기록 안 지문), `doc`(판결·결정·해석례 문답 — `doc_ref` 문서 전체, 정제 표시의 학습 뷰 구간을 뺀 글), `unit`(법령 문답 SFT — 근거 조 하나의 글, Q2-171 잠정 (가) · 규칙 계산 SFT — 근거 조 글, §5.8) 〔GE144〕, `none`. 이 도구는 글자 수만 기록(`context.chars`) — 자르지 않음(자르면 정답 근거가 잘릴 수 있어 그 판단은 mix·sft). **예외 — 115 쟁점(T1)의 지시학습 지문은 `## 참조조문`·`## 판결요지`·`## 재결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지)과 재결문 `## 이유` 안 「관계법령」 소절을 뺀 글**(정답 참조조문 44% 가 지문에 그대로 있어 베끼기를 가르침 — 사람 결정 D2-0505 ⑤, 재결문의 `## 재결요지`(결론)·`## 이유` 의 관계법령 소절은 D2-0510 ②). 「관계법령」 소절 = `## 이유` 안에서 번호 표지(`4.`·전각 `４.`) 또는 한글 표지(`가.`)로 시작하는 40자 이하의 줄에 「관계법령」(띄어 쓴 「관계 법령」 포함)이 든 것부터, 같은 종류의 표지로 시작하는 다음 줄(`5. 인정사실`·`나. 판 단`; 한글 표지 소절은 번호 표지 줄 `5. 결 론` 에서도)이나 법 조문 인용이 아닌 `(1) …` 줄(인정사실·판단이 표지 없이 이어진 문서)이나 다음 `## ` 헤딩 앞까지(번호 표지 소절 안의 `가.` 목록은 소절의 일부 — 한글 표지 소절 안의 `1)` 줄도). `context.chars` 는 뺀 뒤의 글자 수, 뺀 몫은 measure `trainset.evidence_chars.<과제>.sections_cut{n, chars}`, 사후 검사 `trainset.sections_cut` 이 헤딩 줄이 남지 않았는지, 뺀 글에 같은 판정을 다시 대어 더 뺄 소절이 남지 않았는지 다시 봄. 강화학습 프롬프트는 처음부터 질문만(지문 없음)이라 이 구간이 없음.
+`embedded`(MRC·민사 — 기록 안 지문), `doc`(판결·결정·해석례 문답 — `doc_ref` 문서 전체, 정제 표시의 학습 뷰 구간을 뺀 글), `unit`(법령 문답 SFT — 근거 조 하나의 글, Q2-171 (가) — D2-0523 으로 확정 · 규칙 계산 SFT — 「참고 조문」 = 규칙 행이 인용한 **항**의 글(편·장·절 제목 줄은 뗌), §5.8) 〔GE144〕〔회차 6〕, `none`. 019 죄명·참조조문(T5·T8)은 원천 기초사실 칸을 `embedded` 로 붙임(판결문 자르기가 아님 — §5 표) 〔회차 6〕. 이 도구는 글자 수만 기록(`context.chars`) — 자르지 않음(자르면 정답 근거가 잘릴 수 있어 그 판단은 mix·sft). **예외 — 115 쟁점(T1)의 지시학습 지문은 `## 참조조문`·`## 판결요지`·`## 재결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지)과 재결문 `## 이유` 안 「관계법령」 소절을 뺀 글**(정답 참조조문 44% 가 지문에 그대로 있어 베끼기를 가르침 — 사람 결정 D2-0505 ⑤, 재결문의 `## 재결요지`(결론)·`## 이유` 의 관계법령 소절은 D2-0510 ②). 「관계법령」 소절 = `## 이유` 안에서 번호 표지(`4.`·전각 `４.`) 또는 한글 표지(`가.`)로 시작하는 40자 이하의 줄에 「관계법령」(띄어 쓴 「관계 법령」 포함)이 든 것부터, 같은 종류의 표지로 시작하는 다음 줄(`5. 인정사실`·`나. 판 단`; 한글 표지 소절은 번호 표지 줄 `5. 결 론` 에서도)이나 법 조문 인용이 아닌 `(1) …` 줄(인정사실·판단이 표지 없이 이어진 문서)이나 다음 `## ` 헤딩 앞까지(번호 표지 소절 안의 `가.` 목록은 소절의 일부 — 한글 표지 소절 안의 `1)` 줄도). `context.chars` 는 뺀 뒤의 글자 수, 뺀 몫은 measure `trainset.evidence_chars.<과제>.sections_cut{n, chars}`, 사후 검사 `trainset.sections_cut` 이 헤딩 줄이 남지 않았는지, 뺀 글에 같은 판정을 다시 대어 더 뺄 소절이 남지 않았는지 다시 봄. 강화학습 프롬프트는 처음부터 질문만(지문 없음)이라 이 구간이 없음.
 
 ### 5.3 경찰 몫 표지 — 사람 결정 D2-0491 ② 「sftgen 과 같게」(GE162 결정됨)
 
@@ -252,33 +259,40 @@ T1 SFT 의 assistant 글 안 「근거: <발췌>」 부분의 구간을 `meta.ta
 
 ### 5.8 규칙 계산(기간·기한) 과제 T14 〔D2-0489 [1]·[4]〕
 
-v1 은 이 꼴(날짜 계산)을 가장 많이 만들었지만 합성 사건 시간표 위라 사건 자체가 틀렸다(㉡ `docs/research/2026-11-15_v1-data-plan-comparison.md` §3 후보 A). 이 판은 **규칙표가 틀리면 전 과제가 틀린다**는 전제로 규칙표를 계약 상수 + 사람 검수 관문으로 묶는다. v1 의 대응 모듈 `dsm/pipeline/stages/s03_augment/_s03lib/procedure.py`(읽기만 — D2-0054)는 공휴일 표 없이 「초일 1일 산정·공휴일 산입」 규칙만 썼다 — 구현자는 그 처리와 이 계약의 차이를 회차 메모에 적는다.
+v1 은 이 꼴(날짜 계산)을 가장 많이 만들었지만 합성 사건 시간표 위라 사건 자체가 틀렸다(㉡ `docs/research/2026-11-15_v1-data-plan-comparison.md` §3 후보 A). 이 판은 **규칙표가 틀리면 전 과제가 틀린다**는 전제로 규칙표를 계약 상수 + 검수 관문으로 묶는다(검수자 = 두 에이전트의 독립 판정 파일 — 사람 결정 D2-0520 ①②, 첫 적용 D2-0524 〔회차 6〕). v1 의 대응 모듈 `dsm/pipeline/stages/s03_augment/_s03lib/procedure.py`(읽기만 — D2-0054)는 공휴일 표 없이 「초일 1일 산정·공휴일 산입」 규칙만 썼다 — 구현자는 그 처리와 이 계약의 차이를 회차 메모에 적는다.
 
 | 부품 | 계약 | 판 |
 |---|---|---|
-| **규칙표** | 데이터 모듈 `tools/trainset/src/pmodel_trainset/rules_calc.py`(계약 상수). 행 **10~20 개**(D2-0489 [4](가)). 행마다 `{rule_id, 법령 이름, 기간 조 열쇠(article-1), 기간 값·단위(일·월·년만 — 시간 단위 규칙은 이 판 밖), 기산점 종류, 초일 산입 여부, 말일 휴일 처리(연장/불연장), 계산 근거 조 열쇠 목록, 근거 조 글 sha256, 틀 id 목록(≥ 4)}`. 후보 갈래(값은 회차 5 에서 법령 정제 문서를 읽어 채움 — **이 문서에 기간 값을 적지 않음**): 수사·구속 기간, 상소·항고 제기 기간, 공소시효, 행정심판·행정소송 제기 기간, 과태료·범칙금 납부 기한. 계산 근거 조 후보: 민법의 기간 계산 조(초일 불산입·만료점·역에 의한 계산·말일 공휴일), 형사소송법의 기간 계산 조(시효·구속기간 초일 산입 예외·말일 공휴일·토요일), 형법의 기간 계산·형기 기산 조 | `rule-calc-1` — 행 하나라도 바꾸면 새 판(`rule-calc-2`)이고 검수 시트를 다시 |
+| **규칙표** | 데이터 모듈 `tools/trainset/src/pmodel_trainset/rules_calc.py`(계약 상수). 행 **10~20 개**(D2-0489 [4](가)). 행마다 `{rule_id, 법령 이름, 기간 조 열쇠(article-1), 기간 값·단위(일·월·년만 — 시간 단위 규칙은 이 판 밖), 기산점 종류, 초일 산입 여부, 말일 휴일 처리(연장/불연장), 계산 근거 조 열쇠 목록, 근거 조 글 sha256, 틀 id 목록(≥ 4)}`. 후보 갈래(값은 회차 5 에서 법령 정제 문서를 읽어 채움 — **이 문서에 기간 값을 적지 않음**): 수사·구속 기간, 상소·항고 제기 기간, 공소시효, 행정심판·행정소송 제기 기간, 과태료·범칙금 납부 기한. 계산 근거 조 후보: 민법의 기간 계산 조(초일 불산입·만료점·역에 의한 계산·말일 공휴일), 형사소송법의 기간 계산 조(시효·구속기간 초일 산입 예외·말일 공휴일·토요일), 형법의 기간 계산·형기 기산 조. **회차 5 결과** 〔회차 6〕: 행 목록의 정본은 `rules_calc.py`(행·인용 조 수와 넣지 않은 갈래의 까닭 — 구속기간·공소시효 등 — 은 그 모듈 머리와 §18.8 ①). 이 문서는 값을 다시 적지 않음 | `rule-calc-1` — 행 하나라도 바꾸면 새 판(`rule-calc-2`)이고 검수 시트를 다시 |
 | **날짜 계산기** | `datecalc.py` — 순수 함수(표준 라이브러리 `datetime` 만). 입력 = 규칙 행 + 기산일 → 만료일 + 풀이 단계 목록(초일 처리·역 계산·휴일 연장 여부). 월·년 기간은 역에 따라(해당 일 없으면 그 달 말일 — 근거 조는 규칙 행에) | `datecalc-1` |
-| **공휴일 표** | 데이터 모듈 `holidays.py` — `{연도: [날짜, 이름, 출처]}`. 출처 = 「관공서의 공휴일에 관한 규정」(대통령령 — 고정 공휴일·대체공휴일 규칙)과 그 개정·임시공휴일 지정(관보), 음력 공휴일의 양력 날짜는 같은 규정의 해마다 날짜. **권리**: 법령·관보 원문과 날짜 사실이라 학습 사용 제약은 없을 것으로 보지만, 원문 확인과 출처 표기는 **researcher 조사 요청(조율자 경유 — 비차단)**. 표 범위 연도 밖의 기산일·만료일은 만들지 않음(시작 전 상수 검사) | `holidays-1` |
-| **상황 문장** | **코드 틀만**(모델 생성 0 — 원칙 9). 틀 = `{역할 일반명, 사건 종류, 기산일}` 자리를 가진 고정 문장(사람 이름·가공 인명 없음 — v1 교훈). 기산일은 sha256(`calc:<seed>:<rule_id>:<틀 id>:<k>`) 순으로 표 범위 안에서 결정적으로 고름 | `tmpl-calc-1` |
+| **공휴일 표** | 데이터 모듈 `holidays.py` — `{연도: [날짜, 이름, 출처]}`. 출처 = 「관공서의 공휴일에 관한 규정」(대통령령 — 고정 공휴일·대체공휴일 규칙)과 그 개정·임시공휴일 지정(관보), 음력 공휴일의 양력 날짜는 같은 규정의 해마다 날짜. **권리**: 법령·관보 원문과 날짜 사실이라 학습 사용 제약은 없을 것으로 보지만, 원문 확인과 출처 표기는 **researcher 조사 요청(조율자 경유 — 비차단)**. 표 범위 연도 밖의 기산일·만료일은 만들지 않음(시작 전 상수 검사). **범위 = 2021~2024 년**(계약 상수 — 임시공휴일·선거일·대체공휴일 규칙이 해마다 바뀌어 지난해 날짜를 지금 규정으로 다시 계산할 수 없으므로 해마다 날짜를 적은 표; 음력 공휴일 원문 대조는 researcher 요청 그대로 — 비차단, 판정 시트의 공휴일 행을 두 에이전트가 판정) 〔회차 6 — §18.8 ②〕 | `holidays-1` |
+| **상황 문장** | **코드 틀만**(모델 생성 0 — 원칙 9). 틀 = `{역할 일반명, 사건 종류, 기산일}` 자리를 가진 고정 문장(사람 이름·가공 인명 없음 — v1 교훈). 기산일은 **창 2021-04-01~2023-10-31 의 평일**(토·일·공휴일 제외 — 행정기본법 시행 뒤라 행정 기간 계산 근거가 그날에 있었고, 1 년 + 휴일 연장도 표 끝 안에 듦; 선고·통지가 휴일인 상황을 만들지 않음. 그 결과 7 일 규칙은 말일 연장이 드묾) 가운데 sha256(`calc:<seed>:<rule_id>:<틀 id>:<날짜>`) 순으로 결정적으로 고름(판 1.1 의 `<k>` 대신 **날짜를 열쇠로** — 같은 틀·같은 날짜가 두 번 나오지 않음). 틀은 모든 규칙 공통 다섯 〔회차 6 — §18.8 ③④〕 | `tmpl-calc-1` |
 | **틀 반복 상한**(v1 「같은 질문 31,364 회」 교훈 ㉡ 위 조사 문서) | 계약 상수: 규칙마다 틀 ≥ 4 · 틀마다 과제 수 ≤ ⌈규칙당 상한 / 틀 수⌉ · **같은 프롬프트 글 0 쌍**(postcheck `trainset.calc_prompt_unique`). measure `trainset.rule_calc`(규칙 → 틀 → 수, 휴일 연장이 일어난 수, 같은 질문 줄기 최대 반복 수) | — |
-| **사람 검수 관문** | `sheet --frame rule_table` → 사람 검수 → 채운 양식을 저장소에 두고 config 가 가리킴(§5.9). 통과 기준 = 계약 상수 「**규칙 행 전수가 맞고 풀이 예시 전수가 맞음(틀림 0)**」 — 규칙 하나가 틀리면 그 규칙의 과제 전부가 틀리므로 허용 오차를 두지 않음. 검수자 수는 config(사람 값 — §10). 통과 전 T14 는 전부 `review_pending` | — |
+| **검수 관문** 〔회차 6〕 | `sheet --frame rule_table` → **두 에이전트가 따로 판정**(D2-0520 ②) → 판정 파일(JSONL — §5.9)을 config 가 가리킴. 기준 = 계약 상수 「틀림 0」을 **규칙 단위로**: 공휴일 행 전부 「맞음」 + 그 규칙의 규칙 행·풀이 예시 행이 판정자 모두에게 「맞음」인 규칙만 채택 — 한 행이라도 틀림·모름이면 **그 규칙의 과제만** `review_failed`(다른 규칙은 그대로), 채택 0 이면 관문 상태 failed. 공휴일 행이 하나라도 「맞음」이 아니면 T14 전부 보류. 판정자 수는 config `trainset.rule_calc.reviewers`. 판정 파일이 없으면(경로·sha null) T14 후보 전부 `review_pending` — 「후보 전부」= 경계·과제 판정을 다 지난 후보(관문은 마지막에 붙음 — 장부가 「검수만 통과하면 나올 수」를 보여 줌, 구현 회차 4 ⑤) | — |
 | **강화학습 소량 파일럿** | 같은 상황의 RL 과제를 `exact-1(norm = date)` 로. 크기는 config `trainset.rule_calc.per_rule_max`(사람 값 — §10). rl 쪽 과제 목록 등록은 **rl 계약 안건**(지금 `recipes/police/config/rl.yaml` 에 과제 목록 키가 없음) | — |
-| **시작 전 검사** | `inputs.rule_articles_present`: 규칙 행의 기간 조·계산 근거 조가 입력 `statute`(law-clean)에 있고 그 조 글 sha256 이 규칙 행의 값과 같음 — 다르면(법령 개정·정제 판 변경) `input_invalid`(규칙표 새 판·재검수 안내) | — |
+| **시작 전 검사** | `inputs.rule_articles_present`: 규칙 행의 기간 조·계산 근거 조가 입력 법령 정제 문서(law 실행의 `clean` = law-clean, 주면 `statute` 도 — 〔회차 6〕)에 있고 그 조 글 sha256 이 규칙 행의 값과 같음 — 다르면(법령 개정·정제 판 변경) `input_invalid`(규칙표 새 판·재검수 안내) | — |
 
-꼴: SFT 사용자 턴 = 틀 상황 + 「<사건 종류>의 <기간 이름>이 끝나는 날은?」(+ 근거 조 글 `unit`), assistant = 풀이 단계(기산일 → 초일 처리 → 만료일 → 휴일이면 연장 → 근거 조) + 「답: YYYY-MM-DD」. RL 사용자 턴 = 같은 상황(근거 조 글 없음) + 답 꼴 지시. 우연 정답률 ≈ 0(열린 날짜). family `calc`, form `date`, `source_doc_id` = 기간 조가 든 법령 문서 id, `unit_key` = 기간 조 열쇠 — 그래서 §7 B1 의 법령 조 보존(5,585 조)과 B1′ 이 그대로 걸림(보존 조에 기대는 규칙 행은 과제를 내지 않고 `held_out` 으로 셈).
+꼴: SFT 사용자 턴 = 틀 상황 + 「<사건 종류>의 <기간 이름>이 끝나는 날은?」(+ 근거 조 글 `unit`), assistant = 풀이 단계(기산일 → 초일 처리 → 만료일 → 휴일이면 연장 → 근거 조) + 「답: YYYY-MM-DD」. RL 사용자 턴 = 같은 상황(근거 조 글 없음) + 답 꼴 지시. 우연 정답률 ≈ 0(열린 날짜). family `calc`, form `date`, `source_doc_id` = 기간 조가 든 법령 문서 id, `unit_key` = 기간 조 열쇠 — 그래서 §7 B1 의 법령 조 보존(5,585 조)과 B1′ 이 그대로 걸림(보존 조에 기대는 규칙 행은 과제를 내지 않고 `held_out` 으로 셈). **계산 근거 조(다른 법령 문서의 조 포함)도 보존·차단 대조**(구현 칸 `also_units` — 보수 쪽) 〔회차 6 — §18.8 ⑤〕. 레코드 id = `deadline_calc:<문서>:<조>:<규칙>:<틀>:<기산일>`, `group_id` = `calc:<규칙>`.
 
-### 5.9 사람 검수 — 해석례 극성(T12)·규칙표(T14) 〔GE157〕
+### 5.9 검수 관문 — 해석례 극성(T12)·규칙표(T14) 〔GE157〕〔회차 6 — 두 에이전트 판정 파일, D2-0520 ①②〕
+
+사람 결정 D2-0520 ①: 에이전트 판정은 **고정 데이터 파일**(판정·모델·시각·지시문 해시)로 남기면 검수에 쓸 수 있다 — 실행 단계는 그 파일만 읽고(실행 때 에이전트 없음 원칙 유지), 두 에이전트의 독립 판정이 기본. ② 규칙표·해석례 극성 100 둘 다 두 에이전트로. 판 1.1 의 「사람 검수」는 이 관문의 한 꼴(사람 TSV)로 남는다.
 
 | | 해석례 극성 | 규칙표 |
 |---|---|---|
-| 시트 | `sheet --frame interp_polarity` — 형사·행정 해석례 문답에서 sha256(`sheet:<seed>:<기록 id>`) 순 앞 **`sample_n`** 개(config). rows = 질의요지·회답 첫 문장, key = 규칙 판정(시작어·극성) | `sheet --frame rule_table` — rows = 규칙 행 전부 + 행마다 풀이 예시 3 개(휴일 연장 1 개 이상 포함), 근거 조 글 · key = 계산기 결과 |
-| `audit_sheet` 칸 | `sheet.json.frame` = 틀 이름, `model` = null(규칙 판정 — `sheet.fields` 가 null 을 받지 않으면 `"rule:<판>"` 문자열로, 회차 4 에서 확인), `counts.accepted` = 행 수 · 나머지 셋 = 0(생성 칸 — 타입 정의는 바꾸지 않음) | 같음 |
-| 채운 양식 | 사람이 `form/judgments.tsv` 를 채워 **`recipes/police/reviews/trainset/<틀>-<시트 content_id 앞 12>.tsv`** 로 저장(사람이 만든 결정 기록 — git) | 같음 |
-| config | `trainset.interp_polarity_gate = {sample_n, reviewers, max_error_rate, filled_path, filled_sha256}` — 앞 셋은 Q2-170 잠정값(D2-0489), 뒤 둘은 검수 뒤 사람이 적음(그 전 null → T12 전부 보류) | `trainset.rule_calc.review = {reviewers, filled_path, filled_sha256}` — 틀림 허용 0 은 계약 상수 |
-| 시작 전 검사 | `inputs.review_passed`: 양식 sha256 = config 값 · 양식의 row_id 집합 = 입력 시트(`interp_sheet`)의 row_id 집합 · 검수자 이름 수 ≥ `reviewers` · 검수자마다 key 와 다른 판정 비율 ≤ `max_error_rate` — 하나라도 어긋나면 T12 만 보류(`review_failed`, 실행은 계속) | 같은 검사, 기준 = 틀림 0 · 입력 `calc_sheet` 의 규칙표 판 = 이 도구의 `rule-calc` 판 |
-| 못 넘으면 | Q2-170 잠정 ③ — 시작어 목록을 한 번 고쳐(새 판) 새 시트로 다시, 그래도 넘으면 과제 보류로 보고 | 틀린 행을 고쳐 새 판 → 새 시트 → 재검수(행을 빼는 것도 새 판) |
+| 시트 | `sheet --frame interp_polarity` — 형사·행정 해석례 기록에서 sha256(`sheet:<seed>:<기록 id>`) 순 앞 **`sample_n`** 개(config). rows = 질의요지 본문·회답 첫 문장, key = 규칙 판정(시작어·극성·판정 판) | `sheet --frame rule_table` — rows = 공휴일 해마다 1 행 · 규칙 행(기간·기산점·준용·초일·역 계산·말일 처리·상황 문장, 근거 = 인용 조마다 법령 정제 산출물 content_id·문서 id·조 글 sha256·인용 항·조 글 전문) · 규칙마다 풀이 예시 3(연장 규칙은 연장이 일어난 예 먼저) · key = 기산일·계산기 결과·판(rule·datecalc·holidays·templates) |
+| `audit_sheet` 칸 | `sheet.json.model` = **null**(규칙 판정 — 이 도구의 `sheet.fields` 가 받음, 회차 4 확인), `counts.accepted` = 행 수 · 나머지 셋 = 0. row_id = `r<순번 5자리>-<기록 id 지문 6자>`(다른 시트의 양식이 조용히 맞아 들지 않게) | 같음 |
+| 판정 파일 | **에이전트 판정 JSONL**(파일 첫 글자가 `{`): 줄마다 닫힌 키 `{row_id, verdict, basis, judge, model, judged_at, prompt_sha256}` — verdict ∈ 된다·안 된다·불명, 판정자(`judge`)마다 시트 모든 행 한 줄씩(두 판정자면 행 수 × 2 줄을 한 파일에). 사람 TSV(머리 줄 `row_id·verdict·error_kind·reviewer`)도 그대로 받음 | **에이전트 판정 JSONL 만**: 같은 닫힌 키, verdict ∈ 맞음·틀림·모름, basis 비지 않음 |
+| 파일 자리 | `recipes/police/reviews/trainset/<틀>-<시트 content_id 앞 12>.jsonl`(+ 판정 지시문 사본 `.prompt.txt`). **지금 `.gitignore` 의 `reviews/` 에 걸려 이 기계에만 있음** — 그래서 경로·sha 는 `config.local.yaml` 에 적고 `config.yaml` 은 null(eval `item_forms.judgments_path` 선례). 저장소에 실어 재현할지는 사람 확인(§11) | 같음 |
+| config | `trainset.interp_polarity_gate = {sample_n, reviewers, max_error_rate, filled_path, filled_sha256}` — 앞 셋은 Q2-170 잠정값(D2-0489 → D2-0520 ② 로 검수자 = 두 에이전트, 「2」를 두 판정자로 읽음 — D2-0523 정리), 뒤 둘은 판정 뒤 적음(그 전 null → T12 전부 보류) | `trainset.rule_calc = {per_rule_max, reviewers, filled_path, filled_sha256}` — 틀림 허용 0 은 계약 상수(판 1.1 의 `rule_calc.review` 묶음은 없음 — 평평한 네 잎) |
+| 시작 전 검사(`inputs.review_passed`) — **맞물림 오류**: `review_mismatch`(exit 2, 실행 멈춤) | 경로·sha 한쪽만 적음 · 양식 sha256 ≠ config · 양식이 있는데 입력 시트(`interp_sheet`) 없음 · 시트 틀이 다름 · 시트를 지은 판정 판(key 의 `rule`) ≠ 이 도구 `pol-1` · 줄·머리 꼴 · 판정자마다 행 집합 ≠ 시트 · 판정자 수 < `reviewers` | 같은 맞물림 + 시트를 지은 판(rule·datecalc·holidays·templates) ≠ 지금 · **시트 열쇠 `expected` 를 지금 표로 다시 계산해 다름**(판을 올리지 않고 표를 고친 것) |
+| **기준 판정**: 맞물림이 맞으면 실행은 계속 | 판정자 가운데 한 사람이라도 규칙 판정과 다른 비율(「불명」도 다름으로 셈) > `max_error_rate` → T12 만 `review_failed`. D2-0520 ① 의 「두 판정 일치분만 채택」은 이 틀에서 **판정자마다 상한을 따로 지킴**으로 읽음(두 판정자가 서로 다른 행은 적어도 한 판정자의 다른 비율에 들어가므로 더 엄격) — 행을 고르는 관문이 아니라 규칙 전체의 통과 관문이라서 〔회차 6 — 감사 GE173〕 | 규칙 단위 채택(§5.8) — 채택 안 된 규칙의 과제만 `review_failed` |
+| 못 넘으면 | Q2-170 ③(D2-0520 ② 뒤에도 그대로) — 시작어 목록을 한 번 고쳐(새 판) 새 시트로 다시, 그래도 넘으면 과제 보류로 보고 | 틀린 행을 고쳐 새 판 → 새 시트 → 재판정(행을 빼는 것도 새 판) |
+| measure `trainset.review.<과제>` | {status, sheet, rule, sample_n, reviewers_required, max_error_rate, reviewers, error_rate{판정자: 비율}, rows, form, judges{판정자: {lines, verdicts, model[], prompt_sha256[], judged_at{min, max}}}, passed?, why?} | {status, sheet, rule·datecalc·holidays, reviewers_required, reviewers, rows, form, judges, rules_adopted[], rules_rejected{규칙: 행[]}, holidays_ok, passed?, why?} |
 
-양식 경로·sha 가 config 에 들어가므로 검수가 바뀌면 이 단계의 실행 열쇠가 바뀐다(앞 단계는 낡지 않음 — 설계 §2.3 규칙 10).
+- **판 1.1 문안의 부딪힘 정리** 〔회차 6 — 구현 회차 4 ★6〕: 판 1.1 의 이 표는 「하나라도 어긋나면 T12 만 보류(실행 계속)」라 적었고 §8.3·TS-21 은 「sha·행 집합·검수자 수가 어긋나면 `review_mismatch`(exit 2), 기준 미달은 그 과제만 보류」라 적었다. **§8.3·TS-21 을 따른다** — 위 표의 「맞물림 오류」와 「기준 판정」 두 줄이 그 경계. 이유: 맞물림이 틀린 것은 config·파일 손질의 실수라 조용히 보류하면 원인이 가려지고, 기준 미달은 정상적인 검수 결과다.
+- 상대 경로는 실행 위치(저장소 뿌리) 기준(eval formcheck 선례).
+- **실행 열쇠** 〔회차 6〕: 판정 파일 경로·sha 가 config 에 들어가므로 판정이 바뀌면 이 단계의 실행 열쇠가 바뀐다(앞 단계는 낡지 않음 — 설계 §2.3 규칙 10). 단 지금 파라미터 모델은 **build 의 모든 원천 run 이 관문 두 덩이(`interp_polarity_gate`·`rule_calc`)를 필수로 받으므로**(규칙 계산·해석례 극성 과제가 없는 원천도), 판정 경로를 적는 순간 build run 열 개가 모두 「낡음: 설정 변경」이 되고, 해석례 시트 run 도 `interp_polarity_gate` 덩이(표본 크기를 읽음)를 통째로 받아 함께 낡는다. → build 는 실행 순서로 피함(§9.1 — 판정 파일을 config 에 적은 **뒤** 전체 build). **해석례 시트는 피할 수 없음**(판정은 시트가 나온 뒤라): 판정 경로를 적은 뒤 시트를 한 번 다시 돌려 승인함(행·row_id 는 같아 관문은 그대로 통과 — §9.1 ③′) 〔감사 GE172〕. 구조 고침은 구현 안건(§15 회차 6 행 ②).
 
 ### 5.10 MRC 「답 없음」 쌍(T3′ — `preference_jsonl`) 〔D2-0489 [1]·GE147〕
 
@@ -320,7 +334,7 @@ v1 은 이 꼴(날짜 계산)을 가장 많이 만들었지만 합성 사건 시
 ### 6.3 우연 정답률과 보상 노리기
 
 - `task.chance` = 정답 분포만 아는 전략의 기대 보상 — 이진 0.5, n지 1/n, 집합 과제는 「가장 흔한 집합을 늘 답함」의 기대 F1(과제 산출에서 계산). **단 주문 라벨(T4 — 닫힌 라벨 28 개)은 「최선 상수 집합」 — 늘 같은 라벨 집합을 답할 때 기대 F1 의 최대**(사람 결정 D2-0520 ④ — 가장 흔한 집합 하나보다 흔한 라벨 몇 개를 늘 함께 답하는 쪽이 F1 이 높음. 정확한 최대는 부분집합 전수라 「가장 흔한 집합 · 탐욕 더하기 · 한 항목 더하기·빼기·바꾸기 국소 탐색」 가운데 큰 값 — 참 최대의 아래 한계라 문턱 판정이 너그러운 쪽으로 틀리지 않음). 019 실측 0.384 ≥ 0.25 → T4 는 RL 에서 빠지고(`chance_too_high`) 지시학습만. 죄명(T5)·참조조문(T8)은 첫 정의 그대로. **chance ≥ 0.25 인 과제는 RL 산출에 넣지 않음**(config `rl.rlvr_rewards` 주석 「우연 정답률 낮은 보상만」을 수치로 옮긴 계약 상수 — 이진·4지가 걸리고 열린 답은 통과). 바꾸려면 계약 판.
-- **「답 없음」(T3)은 실행 단위로 계산** 〔GE153〕: 판 1 은 ①(0.25 문턱)과 ②(답 없음 허용)가 부딪혔다 — 「늘 답 없음」 출력은 그 과제 하나에서는 보상 1 이라 문턱이 전부 뺀다. 판 1.1 의 정의: 한 run 의 MRC RL 과제(스팬 + 답 없음) 가운데 답 없음 과제 수를 u, 답 있는 스팬 과제 수를 a 라 하면 「늘 답 없음」 전략의 기대 보상 = u / (u + a). 이것이 **0.25 미만**(3u < a)이 되게 답 없음 과제를 sha256 순으로 자르고(넘친 것은 RL 에서만 `unanswerable_over_share`, SFT·선호 쌍은 그대로), 그 run 의 답 없음 과제와 스팬 과제 모두의 `task.chance` 에 그 값을 적음. 그래서 TS-06(모든 RL 과제 chance < 0.25)이 그대로 성립. 016 은 a 가 u 보다 훨씬 커서(㉠ 370,646 중 18,450) 자를 일이 거의 없다.
+- **「답 없음」(T3)은 실행 단위로 계산** 〔GE153〕: 판 1 은 ①(0.25 문턱)과 ②(답 없음 허용)가 부딪혔다 — 「늘 답 없음」 출력은 그 과제 하나에서는 보상 1 이라 문턱이 전부 뺀다. 판 1.1 의 정의: 한 run 의 MRC RL 과제(스팬 + 답 없음) 가운데 답 없음 과제 수를 u, 답 있는 스팬 과제 수를 a(= 답 있는 스팬 + 보기 과제에서 보기를 빼 스팬으로 바꾼 것 〔회차 6 — 구현 회차 3 ④〕)라 하면 「늘 답 없음」 전략의 기대 보상 = u / (u + a). 이것이 **0.25 미만**(3u < a)이 되게 답 없음 과제를 sha256(`unans:<seed>:<id>`) 순으로 자르고(u 의 상한 ⌊(a − 1)/3⌋)(넘친 것은 RL 에서만 `unanswerable_over_share`, SFT·선호 쌍은 그대로), 그 run 의 답 없음 과제와 스팬 과제 모두의 `task.chance` 에 그 값을 적음. 그래서 TS-06(모든 RL 과제 chance < 0.25)이 그대로 성립. 016 은 a 가 u 보다 훨씬 커서(㉠ 370,646 중 18,450) 자를 일이 거의 없다.
 - 집합 과제: 항목을 많이 쓰면 재현율이 오르므로 F1(정밀도 포함)만 씀 — 사전 검증 셋의 「적대」 항목이 이를 잡음(§6.4).
 
 ### 6.4 보상 함수 사전 검증 셋(정답·오답·경계·적대)
@@ -333,20 +347,20 @@ v1 은 이 꼴(날짜 계산)을 가장 많이 만들었지만 합성 사건 시
 
 ## 7. 경계 검사 — 보존분·평가 문항이 학습 과제에 들어가지 않게
 
-순서대로 적용하고, 어느 단계에서 빠졌는지 손실 장부에 이름으로 셈(`dropped.<이름>`). 시트(`sheet`)의 표집 전에도 B1~B5 를 같은 규칙으로 적용.
+순서대로 적용하고, 어느 단계에서 빠졌는지 손실 장부에 이름으로 셈(`dropped.<이름>`). 시트(`sheet`)의 표집 전에도 B1~B5 를 같은 규칙으로 적용 — 그래서 시트도 경계 재료를 받음(§3.3 〔회차 6〕).
 
 **보존 목록 단위의 꼴 ㉠**(`id-registry-study-v0` 승인 판 `8b1408a33847` 의 units 를 kind·정책·항목 열쇠 유무로 셈): 판례 문서 단위 4,542 = `exclude_doc` 1,304 + **`exclude_item` 이면서 항목 열쇠가 빈 값 3,238** · 법령 조 단위 5,585(`exclude_item`, 항목 열쇠 「제N조」) · 기록 단위 — 115 2,233(`exclude_doc` 1 + `exclude_item` 2,232) · 형사 1,017(3 + 1,014) · 019 752 · 016 1,202 · 신뢰성 벤치 83,000. 기록 단위는 `doc_id` 자리에 **기록 id**, 항목 열쇠는 빈 값(`docs/tools/pbench.md` §16.2 「단위」).
 
 | # | 검사 | 판정 | 빠지는 이름 | 다시 확인(postcheck) |
 |---|---|---|---|---|
 | B1 ① | 문서 단위 보존 〔GE150〕 | 단위의 **항목 열쇠가 빈 값이면 정책(`exclude_doc`·`exclude_item`)과 무관하게 문서째**: 그 문서에서 나온 모든 과제, 그 문서를 `doc_ref` 로 가리키는 모든 QA 기록의 과제. derive 판 3 이 「보존 문서면 전부 뺌」(`tools/derive/src/pmodel_derive/tasks.py:283` `reg.any_doc`)으로 한 것과 같은 뜻 — 판 1 문구로는 판례 3,238 문서에서 나온 T6·T7·T8 이 새고, 넘겨받은 사후 검사(문서·항목 열쇠 짝 대조 — `typechecks.py:1066~1080`)는 항목 열쇠가 「판시사항#k」라 못 잡았다 | `held_out` | `split.no_registered_docs` · `split.no_registered_units` |
-| B1 ② | 조 단위 보존 | 항목 열쇠가 있는 단위(법령 조): 그 조에서 나온 과제(T9·T10·T14 — `unit_key` 대조) · 그 조를 근거로 한 법령 문답(T2 — 원천 법령 이름·조를 `article-1` 열쇠로 바꿔 보존 조 열쇠와 대조, 문서 id 가 원천마다 달라서) | `held_out` | `split.no_registered_units` · `trainset.rederive` |
+| B1 ② | 조 단위 보존 | 항목 열쇠가 있는 단위(법령 조): 그 조에서 나온 과제(T9·T10·T14 — `unit_key` 대조; **T14 는 계산 근거 조(다른 법령 문서 포함)까지** 〔회차 6〕) · 그 조를 근거로 한 법령 문답(T2 — 원천 법령 이름·조를 `article-1` 열쇠로 바꿔 보존 조 열쇠와 대조, 문서 id 가 원천마다 달라서) | `held_out` | `split.no_registered_units` · `trainset.rederive` |
 | B1 ③ | 기록 단위 보존 〔GE151〕 | `kind = record` 단위의 `doc_id`(= 기록 id)와 **QA 기록 id** 를 대조 — 맞으면 그 기록의 모든 과제(SFT·RL·선호 쌍)를 뺌. 정책이 `exclude_doc` 인 기록 단위(115 1·형사 3)는 그 기록의 **지문 문서까지** 문서째 뺌(보수 쪽). 레코드의 `source_doc_id`(지문 문서)로는 대조하지 않음 — 기록 단위를 못 잡기 때문 | `held_out` | `split.no_registered_records` |
 | B1′ | 보존 조의 오답 보기 | 보존 조문 문항의 오답으로 쓰인 조(derive §3.1 의 소거 단서 규칙)에서 나온 법령 과제(T2·T9·T10·T14). 오답 조를 다시 고르는 씨앗은 derive 평가 후보 실행의 씨앗(**0** ㉠ `output/derive/law-bench-candidates-study/fb063396edd2/resolved_config.yaml` 24행)과 같은 **계약 상수 `B1P_SEED = 0`** — 이 도구의 `seed` 파라미터와 무관(바꿔도 갈라지지 않음) 〔GE170〕 | `distractor_of_held_out` | `trainset.rederive` |
 | B2 | 보존 목록 v0.1 | precheck: v0.1 이 v0 를 품음(pbench `contains_prior` 와 같은 판정) · B1 을 v0.1 단위로 한 번 더 | `held_out_v01` | 같음 |
 | B3 | 차단목록 v0.1 | id 층 단위 · 파생 층 — `meta.qa` 의 질문·질문+정답·제목+정답을 `norm-1`(pbench.md §4.3 사본)로 해시해 대조 | `blocklist` | `split.no_blocklist_hit`(독립 재계산) |
 | B4 | 봉인 문항 근접 색인 〔GE152〕 | **pbench 생성 문항 쪽 규칙(`tools/pbench/src/pmodel_pbench/gen.py:111~143` `near_human`) 그대로** — sftgen 계약 판 1.1 의 처리(감사 GE130·GE131)와 같은 규칙·같은 사본 출처: ① 대조 글 = 과제의 질문 + 보기(보기 없는 과제는 질문만; 정답은 넣지 않음) ② 정확 열쇠 — 틀을 안 뗀 글·색인의 틀 조각을 뗀 글 둘 다 색인 `exact` 와 대조 ③ 짧은 글 규칙(config `holdout.near_dup` 의 `short_min_words`·`answer_token_vocab` — pbench `skip_reason`)에 걸리면 밴드 대조를 하지 않음 ④ 그 밖은 변형마다 밴드 열쇠 **3 개 이상** 겹치고 길이 비 **0.5 이상**이면 근접(pbench 코드 상수 `GEN_MIN_BAND_HITS`·`GEN_LEN_RATIO` — 사본으로 같은 값). 색인에는 글이 없고 길이·정확 열쇠·밴드 16 개만 있어(㉠ 감사 — 2,414 문항) config 의 Jaccard 값은 이 검사에서 계산하지 않음. 보존 목록 v0.1 의 근접 간선은 5 개 원천의 QA 만 대조했으므로 행정법·151·017·민사 QA 는 여기서 처음 대조됨. **T9(`article_number`)만 완화**〔D2-0505 ④〕: 근접 규칙은 그대로 두고, 걸린 봉인 항목(공개 재료 — 보존 조·법령 글에서 평가 후보를 다시 지어 되짚은 그 항목의 법령 문서)이 **후보의 법령과 같을 때만** 뺌. 다른 법령 항목·조문 문항이 아닌 항목(주인을 못 되짚음)에 걸린 것은 남기고(B7 은 그대로 이어서 대조), 되짚을 재료(법령 문서)가 없으면 완화하지 않음. 다른 과제는 근접 그대로 뺌. **주인을 되짚지 못한 항목 중 같은 법령 의심은 완화하지 않고 뺌**〔D2-0510 ③〕: 걸린 항목이 완전 일치 열쇠로 주인을 되짚지 못한 변형(색인 2,414 중 1,446 ㉠)이어도, 그 항목의 밴드 열쇠(16 개)가 **후보와 같은 법령 문서의 보존 조(질문만 꼴 틀 글)와 `SUSPECT_BAND_OVERLAP` = 6 개 이상** 겹치면 같은 법령 항목의 변형으로 의심해 뺌(주인 나눔 이름 `suspect_same_law`). 임계 6 의 근거는 §18.6. 사후 검사 `trainset.near_recheck` 도 같은 판정(`Boundary.near_relaxed`)으로 — 같은 법령에 걸린 행은 여전히 오류 | `eval_similar` | `trainset.near_recheck`(전수) |
-| B5 | 정제 표시 겹 | 평가 겹침 표시(`item`·`item_answer`)·위생 실패(`hygiene_fail`)·가림 표지 남음(`mask_tag`)인 QA 기록, 학습 뷰에서 지운 구간에 걸친 지문·정답. **예외 — MRC(016·151·017) 의 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠진 경우는 B5 로 보지 않고 다시 넣음**〔D2-0505 ⑥ — 017 뉴스 MRC 포함은 사람 결정 D2-0510 ① 로 결정됨〕: 기록 자체는 중복이 아니고 같은 글이 대표 문서로 남아 있음. 「중복만」= 문서 사건에 `duplicate`(대표가 아닌 문서)만 있고, 문서 표시에서 중복을 지워 보아도 평가 겹침·위생 실패·가림 표지가 없을 때(prep 은 사유를 하나만 사건으로 남겨 중복 뒤에 평가 겹침이 가려질 수 있음). 보존 문서의 중복(`reserved_duplicate`)·표시를 못 읽는 경우는 그대로 뺌. 평가와 겹치는 중복은 B1~B4(문서째 보존·차단목록·근접)가 따로 뺌. 기록 자체의 표시(중복·평가 겹침·위생·가림 표지) 판정은 그대로. 사후 검사 `trainset.marks_recheck` 도 같은 판정으로 | `marked` | `trainset.marks_recheck` |
+| B5 | 정제 표시 겹 | 평가 겹침 표시(`item`·`item_answer`)·위생 실패(`hygiene_fail`)·가림 표지 남음(`mask_tag`)인 QA 기록, 학습 뷰에서 지운 구간에 걸친 지문·정답. **예외 — MRC(016·151·017) 의 지문 문서가 prep 의 중복 표시로만 학습 뷰에서 빠진 경우는 B5 로 보지 않고 다시 넣음**〔D2-0505 ⑥ — 017 뉴스 MRC 포함은 사람 결정 D2-0510 ① 로 결정됨〕: 기록 자체는 중복이 아니고 같은 글이 대표 문서로 남아 있음. 「중복만」= 문서 사건에 `duplicate`(대표가 아닌 문서)만 있고, 문서 표시에서 중복을 지워 보아도 평가 겹침·위생 실패·가림 표지가 없을 때(prep 은 사유를 하나만 사건으로 남겨 중복 뒤에 평가 겹침이 가려질 수 있음). 보존 문서의 중복(`reserved_duplicate`)·표시를 못 읽는 경우는 그대로 뺌. **019 죄명·참조조문(T5·T8)도 중복 표시를 풂 — 대표 문서가 019 밖일 때만**(프롬프트가 기초사실 칸이라 판결문 지문을 쓰지 않음; 대표가 019 안이면 같은 판결의 라벨이 이미 나옴 — 사람 결정 D2-0520 ④). 판결문을 프롬프트에 쓰는 주문 라벨(T4)·판결·결정·해석례 문답(T11)은 그대로 B5 〔회차 6 — §18.8 ⑨〕. 평가와 겹치는 중복은 B1~B4(문서째 보존·차단목록·근접)가 따로 뺌. 기록 자체의 표시(중복·평가 겹침·위생·가림 표지) 판정은 그대로. 사후 검사 `trainset.marks_recheck` 도 같은 판정으로 | `marked` | `trainset.marks_recheck` |
 | B6 | 원천 용도 | 원천의 용도 규칙(§5 「넣지 않는 원천」 + config `qa.llm_generated_policy`·`qa.civil_qa_uses`)이 그 산출(sft·rl·선호)을 허용하지 않으면 시작 전 거부(`source_not_allowed`), 기록 단위 `origin_method` 가 금지 계열이면 그 기록만 뺌 | (precheck) · `origin_excluded` | — |
 | B7 | 생성 갈래 차단목록 | `blocklist_gen` 이 주어지면 B3 과 같은 대조 | `blocklist_gen` | 같음 |
 
@@ -473,7 +487,7 @@ network = false
 
 ### 8.2 measures
 
-`trainset.items`(과제 → {candidates, sft, rl, pref, held{이름: n}}) · `trainset.ledger`(단위 = 입력 기록·문서 항목·규칙 상황, in = out + Σdropped — 이름은 §5·§7 의 보류·제외 이름) · `trainset.polarity` · `trainset.chance`(과제 → 기대 보상, 답 없음은 run 값) · `trainset.answer_position` · `trainset.share_tags`(이름 → 레코드 수) · `trainset.context`(mode → 수·글자 수 분위) · `trainset.boundary`(B1~B7 → 뺀 수, `by_task`) · `trainset.verifiers`(ref → 과제 수) · `trainset.evidence_chars` · `trainset.answer_in_prompt`(과제 → SFT 에서 센 수) · `trainset.rule_calc`(§5.8) · `trainset.pairs`(kind → 수, 원천별) · `trainset.review`(틀 → {검수자 수, 검수자별 다른 판정 비율, 통과 여부}) · `trainset.sample`·`trainset.extrapolated_full`(derive 판 2 의 외삽과 같은 식) · `trainset.wall_seconds` · `trainset.peak_rss_mb`. `verifiers`: `verifier.probes`(ref → kind → {n, pass}). `sheet`: `sheet.rows`.
+`trainset.items`(과제 → {candidates, sft, rl, pref, held{이름: n}}) · `trainset.ledger`(단위 = 입력 기록·문서 항목·규칙 상황, in = out + Σdropped — 이름은 §5·§7 의 보류·제외 이름) · `trainset.polarity` · `trainset.chance`(과제 → 기대 보상, 답 없음은 run 값) · `trainset.answer_position` · `trainset.share_tags`(이름 → 레코드 수) · `trainset.context`(mode → 수·글자 수 분위) · `trainset.boundary`(B1~B7 → 뺀 수, `by_task`) · `trainset.verifiers`(ref → 과제 수) · `trainset.evidence_chars` · `trainset.answer_in_prompt`(과제 → SFT 에서 센 수) · `trainset.rule_calc`(§5.8) · `trainset.pairs`(kind → 수, 원천별) · `trainset.review`(틀 → {검수자 수, 검수자별 다른 판정 비율, 통과 여부}) · `trainset.sample`·`trainset.extrapolated_full`(derive 판 2 의 외삽과 같은 식) · `trainset.wall_seconds` · `trainset.peak_rss_mb`. `verifiers`: `trainset.probes`(ref → kind → {n, pass}). `sheet`: `trainset.sheet_rows` — 판 1.1 의 `verifier.probes`·`sheet.rows` 는 계약 시험 「measure 이름 앞머리 = 도구 이름」에 걸려 이름을 바꿈(구현 회차 1 ②) 〔회차 6〕. 칸의 정본은 `tool.toml` `[measures]` 줄 주석.
 
 ### 8.3 오류(회복 재료 — 무엇이 / 왜 / 어떻게)
 
@@ -483,99 +497,58 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 - `share_tag_unknown`(class config, exit 2): 「이 도구가 쓰는 경찰 몫 이름 <이름> 이 config `sft.mix.police_share_targets` 에 없습니다. 몫 이름이 없으면 혼합 단계가 경찰 몫을 잘못 셉니다(D2-0487 ⑦). 그 목록에 메시지의 이름을 더하거나(사람 값), 이름을 바꾸려면 이 도구 계약과 함께 바꿉니다」
 - `verifier_mismatch`(class contract, exit 2): 「입력 검증기 묶음(<content_id 앞 12>)의 <ref> sha 가 이 도구 안 사본과 다릅니다 — 검증기 패키지 판이 갈렸습니다. `pmodel run trainset_verifiers` 로 묶음을 지금 판으로 다시 만들고 승인한 뒤 이 단계를 다시 돌립니다」
 - `review_mismatch`(class config, exit 2): 「config 의 검수 양식(<경로>)이 sha·행 집합·검수자 수 가운데 <항목> 에서 입력 시트(<content_id 앞 12>)와 맞지 않습니다. 시트를 다시 만들었으면 새 시트로 검수를 다시 받고 양식 경로·sha 를 config 에 적습니다 — 검수 기준을 못 넘은 것은 이 오류가 아니라 그 과제만 보류로 셉니다(`trainset.review`)」
+  - 〔회차 6〕 맞물림 항목의 전수는 §5.9 표 「맞물림 오류」 줄(경로·sha 한쪽만 · 시트 없음·틀 다름 · 시트를 지은 판 ≠ 지금 · 규칙표 열쇠 재계산 다름 · 줄 꼴 · 판정자의 행 집합 · 판정자 수). 「그 과제만 보류」의 단위 = 해석례 극성은 과제 전체, 규칙 계산은 **채택 안 된 규칙**(§5.8). 「검수 양식」은 에이전트 판정 JSONL 을 포함(D2-0520 ①) — 문구 사본(`tool.toml` `[errors]`)은 고치지 않음(뜻이 같음).
 
 ### 8.4 smoke 예산 — 사람 결정 D2-0491 ①(GE148 결정됨)
 
 - 결정: smoke 합 상한 = **도구당 30초 × 도구 수**(옛 고정 600초 대체). trainset `[smoke] max_seconds = 30`(sftgen·derive 와 같음). 시험은 조율자가 고침(`packages/pmodel-testing/tests/test_contract_tools.py:21~22`, 커밋 `c762294`).
 - 사실 ㉠(`tools/*/tool.toml` 의 `[smoke].max_seconds` 를 더함): 지금 도구 열넷의 합 **570초** = 30초 아홉(prep·mix·chunk·pbench·qagen·rephrase·ckpt·ingest·derive) + 60초 다섯(hwp2md·pdf2md·cpt·eval·verdict). sftgen(구현 회차 1 진행 중) 30초 + trainset 30초가 들어오면 **630초**.
+- 〔회차 6 — 감사 GE183〕 **아래 「남은 어긋남」은 닫힘**: 조율자 정정(2026-11-15)으로 시험 식은 `30 × 도구 수 + 180`(`packages/pmodel-testing/tests/test_contract_tools.py:22` ㉡) — 아래 추천 ① 과 같음. 이력으로 남김.
 - **남은 어긋남(조율자 확인 — 회차 1 전)**: 고친 시험은 `SMOKE_BUDGET_SECONDS = 30 × max(도구 수, 20)` ㉡ — 도구 16개면 600초라 630 이 넘는다. 「30 × 도구 수」를 글자 그대로 쓰면 16개에서 480초라 지금 합 570 부터 넘으므로 바닥 20 을 둔 것으로 보이는데, 그 바닥이 결국 옛 600 고정과 같은 상한이 된다. 고칠 길(시험 상수 — test-engineer 몫, 결정의 뜻 「도구가 늘면 상한도 는다」를 지키는 것): ① `30 × 도구 수 + 180`(60초 smoke 도구 여섯 자리 몫 — 16개면 660) ② `max(600, 30 × 도구 수) + 30 × (도구 수 − 14)`(지금 열넷 기준에서 늘어난 도구마다 30초). 추천 ① — 식 하나로 도구마다 30초가 더해지고, 60초 도구가 늘 때만 다시 볼 일이 생긴다.
 - trainset smoke 범위(회차 1) = `verifiers` 명령(사본 사전 검증 셋 전부 — 표준 라이브러리 계산이라 수 초). `build` 합성 fixture smoke 는 회차 2 의 단위 시험으로 두고, 벽시계를 measure 로 잰 뒤 smoke 에 넣을지 다시 봄.
 
 ---
 
-## 9. 레시피 배선 초안(구현 회차 6 — 지금 recipe.yaml 은 고치지 않음)
+## 9. 레시피 배선(구현 회차 6 — 2026-11-18, 정본 = `recipes/police/recipe.yaml`)
 
-```yaml
-  trainset_verifiers:
-    tool: trainset
-    command: verifiers
-    runs:
-      - id: vf2
-        outputs: { bundle: trainset-verifiers }          # 산출 역할 bundle(GE145)
+판 1.1 의 초안(단계 셋 — `trainset` 한 단계에 원천 run 열)을 아래처럼 바꿔 배선했다(설계 범위 안의 결정 〔회차 6〕).
 
-  trainset_sheet:                 # 검수 시트 — 틀마다 run
-    tool: trainset
-    command: sheet
-    runs:
-      - id: interp_polarity
-        consumes: { qa: ["art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-admin-qa@approved"],
-                    clean: ["art://prep/aihub-criminal-clean@approved", "art://prep/aihub-admin-clean@approved"] }
-        params_from_config: { frame: trainset.sheet_frames.interp_polarity, interp_polarity_gate: trainset.interp_polarity_gate, near_dup: holdout.near_dup }
-        outputs: { sheet: trainset-sheet-interp }
-      # rule_table: consumes { statute: law-clean } · outputs { sheet: trainset-sheet-calc }
+| 단계 | 명령 | run · 입력 | 산출 이름 |
+|---|---|---|---|
+| `trainset_verifiers` | verifiers | `bundle` — 입력 없음 | `trainset-verifiers`(역할 `bundle` — GE145) |
+| `trainset_sheet_interp_polarity` | sheet | `interp_polarity` — `sheet_qa` = 형사·행정 QA, `sheet_clean` = 형사·행정 정제 문서, 경계 재료 다섯 · config `frame`(=`trainset.sheet_frames.interp_polarity`)·`interp_polarity_gate`·`near_dup` | `trainset-interp-polarity-sheet` |
+| `trainset_sheet_rule_table` | sheet | `rule_table` — `statute` = `law-clean`, 경계 재료 다섯 · config `frame` 만(`rule_calc`·`near_dup` 은 이 틀이 읽지 않아 주지 않음 — 판정 경로를 적어도 이 시트는 낡지 않음) | `trainset-rule-table-sheet` |
+| `trainset_build_<원천>` 열 | build | 원천 하나 = run 하나(run id = 원천 키, `enabled_by: sources.use.<원천>`) — `clean`·(`qa`)·경계 재료 다섯·`verifiers` + 원천별 선택 입력: `statute`(형사·행정·민사) · `interp_sheet`(형사·행정) · `calc_sheet`(법령) | 원천 키의 `_`→`-` + `-sft`·`-rl`·`-pref`(예 `aihub-115-sft` — 셋 다 언제나 생김, 해당 과제가 없으면 빈 산출) |
 
-  trainset:                       # P4a — 원천마다 run 하나. 새 산출 이름(기존 승인 별칭을 옮기지 않음)
-    tool: trainset
-    command: build
-    runs:
-      - id: aihub_115
-        enabled_by: sources.use.aihub_115
-        consumes:
-          clean: "art://prep/aihub-115-clean@approved"
-          qa: "art://ingest/aihub-115-qa@approved"
-          marks: "art://prep/clean-marks@approved"
-          registry: "art://pbench/id-registry-study-v0@approved"
-          registry_final: "art://pbench/id-registry-v01@approved"
-          blocklist: "art://pbench/blocklist-v01@approved"
-          near_index: "art://pbench/near-index-v01@approved"
-          verifiers: "art://trainset/trainset-verifiers@approved"
-        params_from_config: { tasks: trainset.tasks.aihub_115, polarity_balance: trainset.polarity_balance, share_tags_known: sft.mix.police_share_targets,
-                              police_ministries: synth.generation.pilot.police_ministries, near_dup: holdout.near_dup, qa_quality: qa.quality }
-        outputs: { sft: aihub-115-sft, rl: aihub-115-rl, pref: aihub-115-pref }
-      # law(statute: law-clean, calc_sheet) · precedent · aihub_criminal·aihub_admin(statute, interp_sheet) · aihub_019 · aihub_mrc016 · aihub_mrc151 · aihub_news_mrc · aihub_civil(statute) — 같은 꼴
-```
+원천 열 = `law`·`precedent`·`aihub_115`·`aihub_criminal`·`aihub_admin`·`aihub_civil`·`aihub_019`·`aihub_mrc016`·`aihub_mrc151`·`aihub_news_mrc`(과제 목록은 config `trainset.tasks` — §10). 해석례(T11·T12)는 형사·행정 run 안.
 
-- 흐름: `research.yaml` 의 uses 에 세 단계를 더함(회차 6). `holdout_*`·`derive_*` 단계와 간선을 잇지 않으므로 단계 3 상태는 바뀌지 않음(배선 전후 `pmodel status --json` 의 단계별 상태·run_key 대조를 수용 시험에 — TS-12).
-- **다른 흐름 파일의 `derive_train`(제안 — 회차 6 배선 때)** 〔GE164〕: `recipes/police/flows/sft_only.yaml`·`sft_then_rl.yaml`·`instruct_then_rl.yaml`·`cpt_then_sft.yaml`·`cpt_sft_rl.yaml` 의 uses 에 있는 `derive_train`(옛 v0 배선 단계 — research 흐름은 D2-0461 에서 이미 뺌)을 `trainset_verifiers`·`trainset` 으로 바꿈. 지금은 고치지 않음(이 회차는 문서만).
-- `near-index-v01`·`blocklist-v01` 은 봉인 단계의 **산출**을 읽기만 함 — 봉인 tier 를 여는 일이 아님. precheck 가 입력 tier 를 확인해 봉인 묶음(eval_suite final_*)을 받으면 거부(spine `sealed_stage_mismatch` 가 이미 막음).
+- **원천마다 단계를 나눈 까닭**(설계 범위 안의 결정): `pmodel run <단계>` 를 run 지정 없이 내면 단계의 run 을 함께 계획하므로 승인 전 시트 입력(`calc_sheet`·`interp_sheet`) 하나가 무관한 원천의 명령까지 멈추고, 단계 상태(`pmodel status` 의 한 줄)·승인(`pmodel decide`)도 원천마다 갈리지 않는다. `--run <원천>` 으로 하나씩 돌릴 수는 있지만(spine 이 run 하나만 계획) 운영자가 매번 run 이름을 알아야 한다 — 단계 이름 하나 = 원천 하나가 안내·승인이 쉽다. **비용**: `params_from_config` 열네 줄이 열 벌 복사됨 — 파라미터를 하나 더하면 열 곳을 고침(레시피에 묶음 문법이 없음). 시트도 틀마다 단계(입력이 다름) 〔감사 GE175〕.
+- **경계 재료의 판**: `id-registry-study-v0`(정제 문서의 부모 판과 같아야 함 — `inputs.registry_same`)·`clean-marks` 는 `@approved`. v0.1 셋 `id-registry-v01`·`blocklist-v01`·`near-index-v01` 은 **`@v2` 고정** — 생성 도구 셋(rephrase·qagen·sftgen 대량)이 고정한 판과 같게 두어, v0.1 을 다시 승인해도 trainset 만 새 판으로 넘어가 혼합 단계에서 경계 판이 갈리는 일이 없게(지금 `@v2` = 승인 판 ㉠ `_aliases.json`) 〔감사 GE179〕. 봉인 단계의 **산출을 읽기만** 함 — 봉인 tier 를 여는 일이 아님(봉인 묶음 `eval_suite final_*` 은 받지 않음 — spine `sealed_stage_mismatch`).
+- **법령 run 에 `statute` 를 주지 않음**: T14 의 규칙표 근거 조 대조는 `clean`(law-clean) 문서로 충분(도구가 `clean`·`statute` 둘 다 법령 문서로 봄). 같은 산출물을 두 역할로 넣지 않아 계보가 단순.
+- **흐름**: `research.yaml` uses 에 열셋을 더함. 다른 흐름 다섯에는 열셋과 함께 경계 재료의 생산 단계 `holdout_v01` 을 더함(이 흐름들은 은퇴한 v0 사슬 위라 mix·rl 배선 때 다시 씀 — 감사 GE174). 〔GE164〕: `sft_only`·`sft_then_rl`·`instruct_then_rl` 은 `derive_train` 을 이 열셋으로 **바꿈**. `cpt_then_sft`·`cpt_sft_rl` 은 `derive_train` 이 `tiny_mix`(CPT 혼합)의 `derived` 입력(문서 과제의 CPT 재료)이라 **그대로 두고 열셋을 더함** — trainset 의 지시학습 타입은 CPT 입력이 될 수 없음(§1.3 ④). 판 1.1 의 「다섯 흐름 모두 바꿈」 문구와 다른 곳.
+- **단계 3 이 trainset 을 읽지 않음**(TS-12 — 상류 간선은 있음: trainset 이 `holdout_ids`·`holdout_v01` 산출을 읽음): 어느 기존 단계도 trainset 산출을 읽지 않고, 기존 run 이 읽는 config 키도 바뀌지 않음(새 덩이 `trainset` 과 `config/ingest.yaml` 의 주석만) — 배선 전후 `pmodel status --json` 의 단계별 상태·run 수 대조 결과는 회차 6 보고(조율자 장부).
+- **승인 별칭**: 하류(mix·rl — 각 계약 안건)는 `art://trainset/<원천>-sft@approved` 꼴로 읽음. 시트 둘은 「판정 대상 확정」 뜻으로 승인(eval 표지 확인 단계 선례 — 승인 = 확인 대상으로).
+
+### 9.1 실행 순서(사람·조율자가 내는 명령 — 표본 먼저)
+
+1. `pmodel run trainset_verifiers` → 사전 검증 결과(`trainset.probes`) 확인 → `pmodel decide` 승인.
+2. `pmodel run trainset_sheet_rule_table` → 시트의 `rows/` 가 판정한 건조 실행 시트(`work/rule-table-review/sheet` — content_id `9c7bc0ea2a72`)와 **바이트까지 같은지** 확인(입력·seed 가 같으면 결정적 — §18.8 ⑧; content_id 는 참조 글이 달라 다를 수 있고, 관문은 시트 content_id 를 보지 않으므로 이 확인이 「판정한 시트 = 쓰는 시트」의 유일한 담보 〔감사 GE180〕) → 승인. 같으면 이미 받은 두 에이전트 판정 파일(D2-0524)을 그대로 씀. 다르면 새 시트로 다시 판정.
+3. `pmodel run trainset_sheet_interp_polarity` → 승인 → 두 에이전트가 시트 행 전부를 따로 판정(D2-0520 ② — 규칙표와 같은 지시문 꼴) → `recipes/police/reviews/trainset/interp_polarity-<시트 id 앞 12>.jsonl` → 이 기계 `config.local.yaml` 의 `trainset.interp_polarity_gate.filled_path`·`filled_sha256`.
+   3′. 판정 경로를 적으면 해석례 시트 run 이 「낡음: 설정 변경」이 됨(덩이를 통째로 받음 — §5.9) → `pmodel run trainset_sheet_interp_polarity` 를 다시 돌려 `rows/` 가 같음을 확인하고 승인(판정 파일은 그대로 맞음) 〔감사 GE172〕.
+4. 표본: 원천마다 `pmodel run trainset_build_<원천> --limit 200`(§14 ②) — 3 의 판정을 기다리지 않아도 됨(표본은 승인 대상이 아님). 법령 표본은 2 의 승인 뒤, 형사·행정 표본은 3 의 시트 승인 뒤(입력 `@approved`).
+5. 사람 보고(§14 ④) → 「진행」 뒤 전체: 원천마다 `pmodel run trainset_build_<원천>` — **3·3′ 뒤에**(§5.9 「실행 열쇠」 — 먼저 돌리면 판정을 적는 순간 build 열 run 이 모두 낡음).
+6. 완료 확인: `pmodel decide` 대기 0 · `pmodel status` 낡음 0. 늘 빈 산출(선호 쌍은 016·017 밖 여덟 원천, 강화학습은 민사·판결 문답만 하는 원천 등)도 승인 대기에 오르므로 「빈 산출 = 정상」을 승인 때 확인 〔감사 GE181〕.
 
 ---
 
-## 10. config 제안(값은 사람 — 이 회차는 고치지 않음)
+## 10. config — `recipes/police/config/trainset.yaml`(구현 회차 6 실키 — 값과 주석의 정본은 그 파일)
 
-새 파일 `recipes/police/config/trainset.yaml`(구현 회차 6 까지는 **주석만** — 실키는 cf1 시험과 함께):
+판 1.1 의 주석 제안을 실키로 옮김. 이 문서에 값을 다시 적지 않는다. 키: `trainset.tasks.<원천>`(배선 값) · `law_qa_context`(Q2-171 — D2-0523 확정) · `polarity_balance`(Q2-169 — D2-0523 확정) · `interp_polarity_gate{sample_n, reviewers, max_error_rate, filled_path, filled_sha256}`(Q2-170 값, 검수자 = 두 에이전트 — D2-0520 ②) · `rule_calc{per_rule_max, reviewers, filled_path, filled_sha256}`(사람 값 — §11) · `sheet_frames`(배선 값).
 
-```yaml
-# trainset:
-#   tasks:                      # 원천 → 과제 목록. 사람 값이 아닌 배선 값(계획 §P4a 의 과제 목록을 원천에 나눈 것)
-#     aihub_115: [aihub_115_issue]            # 형사 분류는 도구가 aihub_115_criminal_issue 로 이름을 가름. 115 참조조문은 이 과제 안(GE159)
-#     aihub_criminal: [criminal_statute_qa, judgment_qa, judgment_sum, decision_qa, decision_sum, interp_qa, interp_sum, interp_polarity]
-#     aihub_admin: [admin_statute_qa, judgment_qa, judgment_sum, decision_qa, decision_sum, interp_qa, interp_sum, interp_polarity]
-#     law: [article_number, article_cloze, deadline_calc]
-#     precedent: [holding_polarity, holding_to_summary, reference_articles]
-#     aihub_019: [disposition_labels, charge_names, reference_articles]
-#     aihub_mrc016: [mrc_span, mrc_boolean, mrc_choice, mrc_unanswerable, mrc_unanswerable_pair]
-#     aihub_mrc151: [mrc_span, mrc_boolean, mrc_choice]
-#     aihub_news_mrc: [mrc_span, mrc_boolean, mrc_unanswerable, mrc_unanswerable_pair]   # 017 쌍 포함 — 계약 §5.10 추천
-#     aihub_civil: [civil_judgment_qa]
-#   law_qa_context: unit         # Q2-171 — 잠정(D2-0489) unit(근거 조 글을 SFT 에 붙임, RL 에는 붙이지 않음). 대안 none | both
-#   polarity_balance: natural    # Q2-169 — 잠정(D2-0489) natural(원천 비율 그대로 + 기록). 대안 downsample | upsample
-#   interp_polarity_gate:        # Q2-170 — 잠정(D2-0489)
-#     sample_n: 100              #   검수 표본 크기
-#     reviewers: 2               #   검수자 수(각자)
-#     max_error_rate: 0.05       #   검수자마다 규칙 판정과 다른 비율 상한
-#     filled_path: null          #   검수 뒤 사람이 적음 — recipes/police/reviews/trainset/interp_polarity-<시트 12>.tsv
-#     filled_sha256: null        #   null 이면 해석례 극성 과제는 전부 보류
-#   rule_calc:                   # 규칙 계산(기간·기한) 과제 — D2-0489 [1]·[4]
-#     per_rule_max: <사람 값>    #   규칙 하나당 과제 상한(SFT·RL 각각) = 강화학습 소량 파일럿의 크기. 추천 100(규칙 10~20 이면 1,000~2,000 — 선행 연구의 RL 문항 규모는
-#                                #   docs/research/2026-11-15_v1-data-plan-comparison.md §7 [4] 선행 연구 칸을 직접 확인; 파일럿은 그보다 작게)
-#     reviewers: <사람 값>       #   규칙표 검수자 수. 추천 2(규칙 하나가 틀리면 그 규칙 과제 전부가 틀림 — 두 사람이 따로 봄). 틀림 허용 0 은 계약 상수
-#     filled_path: null
-#     filled_sha256: null        #   null 이면 규칙 계산 과제는 전부 보류
-#   sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값(레시피에 리터럴 자리가 없어 키로)
-```
-
-기존 키의 **주석만** 고치는 제안(값 불변): `ingest.yaml` 의 `qa.quality`·`unknown_origin`·`tech_multisession_exception`·`llm_generated_policy`·`civil_prec_qa`·`civil_qa_uses`·`rlhf_preference`·`knowledge_dialog_reference_loss` 의 「읽는 쪽: prep·derive」 → 「읽는 쪽: trainset(D2-0480·D2-0489 — prep 은 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1)」. **`qa.mrc_unanswerable_pairs`** 주석 「포함 여부는 … derive 계약에서 정함(지금 값의 범위는 016). 읽는 쪽: derive」 → 「범위 016·017(trainset 계약 판 1.1 §5.10). 읽는 쪽: trainset(preference_jsonl)」. `sft.yaml` `sft.mix` 머리의 「과제 이름은 derive·mix 계약을 지을 때 그대로 씀」 → 「trainset·mix」. 경찰 몫(§5.3, D2-0491 ②): `sft.mix.police_share_targets` 에 `admin_statute_qa_police` 를 더함(회차 3 전 — 조율자).
+- **판정 파일 자리** 〔회차 6〕: `filled_path`·`filled_sha256` 는 `config.yaml` 쪽이 null 이고, 판정 파일이 있는 기계의 `config.local.yaml` 에 적는다 — 판정 파일이 `recipes/police/reviews/`(`.gitignore` 의 `reviews/`)에 있어 저장소에 실리지 않으므로, 공용 값에 경로를 적으면 파일이 없는 다른 기계의 build 가 `review_mismatch` 로 멈춘다(eval `item_forms.judgments_path` 선례). 지금 이 기계: `rule_calc` 만 적음(D2-0524 판정 파일), `interp_polarity_gate` 는 판정 전이라 null.
+- **다른 파일의 키를 그대로 읽음**(한 곳): `qa.quality`·`qa.llm_generated_policy`·`qa.unknown_origin`·`qa.civil_prec_qa`·`qa.civil_qa_uses`·`qa.mrc_unanswerable_pairs`(`config/ingest.yaml`) · `sft.mix.police_share_targets`(`config/sft.yaml` — `admin_statute_qa_police` 는 이미 있음) · `synth.generation.pilot.police_ministries`(`config/synth.yaml`) · `holdout.near_dup`(`config/holdout.yaml`).
+- **주석만 고친 곳**(값 불변): `config/ingest.yaml` 의 위 여섯 qa 키에 「읽는 쪽: trainset build(회차 6 배선)」 한 줄. 판 1.1 이 함께 적은 `rlhf_preference`·`tech_multisession_exception`·`knowledge_dialog_reference_loss` 는 trainset 이 **읽지 않으므로**(파라미터 없음) 고치지 않음 — 「읽는 쪽: trainset」이라 적으면 틀린 안내. `sft.yaml` 의 `sft.mix` 머리 주석(「derive·mix 계약」 → 「trainset·mix」)은 mix 구현 회차가 그 덩이를 고치는 중이라 그쪽 몫으로 넘김.
+- 시험 선언: `packages/pmodel-testing/tests/test_p1_close_te.py` 의 `NEW_KEYS_SINCE_BASE` 에 `trainset`(잎 전부 한 키) · `READ_NEW_KEYS` 에 run 이 읽는 대표 잎.
 
 ---
 
@@ -583,14 +556,15 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 
 | 번호 | 물음 | 상태 | 추천 | 이유 한 줄 |
 |---|---|---|---|---|
-| Q2-171 | 법령 문답 지시학습에 근거 조 글을 붙일까 | **잠정 진행 (가)**(D2-0489 — 사람 재확인 가능) | (가) 붙임(SFT 만) | 모르는 사실을 지문 없이 외워 답하게 가르치면 지어내기가 늚 — 외우기는 강화학습의 조문 과제가 맡음 |
-| Q2-169 | 긍정/부정 과제의 두 답 비율 | **잠정 진행 (가)**(D2-0489) | (가) 원천 비율 그대로 + 기록 | 61:39 로 차이가 작고 줄이면 사람 저작 1.4만 건을 버림 |
-| Q2-170 | 해석례 극성 규칙의 사람 검수 | **잠정 진행**(D2-0489) | 100 문항·2인·틀림 5% 이하, 못 넘으면 한 번 고치고 그래도면 보류 | 과제가 작아 사람 시간 약 2인 × 1시간으로 막음 |
+| Q2-171 | 법령 문답 지시학습에 근거 조 글을 붙일까 | **닫힘 (가)**(D2-0489 잠정 → D2-0523 확정 — config 실키 회차 6) | (가) 붙임(SFT 만) | 모르는 사실을 지문 없이 외워 답하게 가르치면 지어내기가 늚 — 외우기는 강화학습의 조문 과제가 맡음 |
+| Q2-169 | 긍정/부정 과제의 두 답 비율 | **닫힘 (가)**(D2-0489 잠정 → D2-0523 확정 — config 실키 회차 6) | (가) 원천 비율 그대로 + 기록 | 61:39 로 차이가 작고 줄이면 사람 저작 1.4만 건을 버림 |
+| Q2-170 | 해석례 극성 규칙의 사람 검수 | **대체**(D2-0520 ② — 검수자 = 두 에이전트 독립 판정, D2-0523 정리) | 값은 config `trainset.interp_polarity_gate`(Q2-170 값 그대로), 못 넘으면 한 번 고치고 그래도면 보류 | 검수자만 바뀜(§5.9) |
 | (닫힘 — smoke) | 계약 시험의 smoke 전체 예산 | **결정 D2-0491 ①** — 도구당 30초 × 도구 수 | — | 시험 식의 바닥 20 때문에 남은 어긋남은 조율자 확인(§8.4) |
 | (닫힘 — 경찰 몫) | 행정 법령 문답 중 경찰청 소관을 경찰 몫으로 셀까 | **결정 D2-0491 ②** — sftgen 과 같은 기준으로 셈 | — | §5.3 |
-| (새 — 규칙 계산 값) | 규칙당 과제 상한·규칙표 검수자 수 | 사람 값 — 회차 5 전 | 100 · 2 | 소량 파일럿(D2-0489 [4])·규칙 하나의 오류가 그 과제 전부를 틀리게 함(§10) |
+| (새 — 규칙 계산 값) | 규칙당 과제 상한·규칙표 검수자 수 | **추천값으로 config 에 넣음(회차 6)** — 판정자 수 2 는 D2-0520 ② 로 정해짐, 상한 100 은 D2-0524(조율자 기록)에 적힌 값이고 Q2 번호·사람 결정 번호가 없음 → **사람 확인 남음 → Q2-180** | config `trainset.rule_calc` 의 지금 값 | 소량 파일럿(D2-0489 [4]) · 규칙 하나의 오류가 그 과제 전부를 틀리게 함 |
+| (새 — 회차 6) | 판정 파일(`recipes/police/reviews/`)을 저장소에 실을까 | 사람 확인 → **Q2-181** — 지금 `.gitignore` 의 `reviews/` 에 걸려 이 기계에만 있음 | **실음**(`.gitignore` 에 `!recipes/police/reviews/` 예외) | 판정 파일은 실행이 읽는 고정 데이터(D2-0520 ①)라 내려받은 사람이 같은 결과를 내려면 필요 — 실은 뒤에는 경로·sha 를 `config.yaml` 로 옮겨 기계마다 적지 않아도 됨 |
 
-정본 문안은 `docs/decisions/open.md` 의 같은 번호(Q2-169~171 은 잠정 표시를 붙였음). 남은 「새」 하나(규칙 계산 값)는 회차 5 전에 조율자가 Q2 번호를 매겨 올릴 일(이 회차는 번호를 잡지 않음 — 보고에 추천).
+정본 문안은 `docs/decisions/open.md` 의 같은 번호(Q2-169·171 닫힘, Q2-170 대체 — D2-0523). 「새」 둘은 Q2-180·Q2-181 로 등록(회차 6 — 감사 GE176).
 
 ---
 
@@ -643,10 +617,10 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 ## 14. 표본 실행 계획(파일럿 먼저)
 
 1. `pmodel run trainset_verifiers` → 사전 검증 결과 확인 → 승인.
-2. 원천마다 `pmodel run trainset --limit 200`(문서·기록 해시 순 앞 200) — 보는 것: 장부 닫힘, 보류 이름별 비율(특히 T2 `article_unlocated`·T4 `disposal_unmapped`·T8 `reference_unparsed`), 경계 B1~B7 의 뺀 수와 **과제별 근접 적중**(T9 틀 노출 — GE167), `gold_passes` 100%, 과제별 표본 레코드 10 건을 `pmodel show` 로 읽어 꼴 확인, 외삽 시간·메모리.
+2. 원천마다 `pmodel run trainset_build_<원천> --limit 200`(문서·기록 해시 순 앞 200 — 단계 이름은 §9 〔회차 6〕; T14 는 표본도 규칙표 전부 — 규칙이 단위) — 보는 것: 장부 닫힘, 보류 이름별 비율(특히 T2 `article_unlocated`·T4 `disposal_unmapped`·T8 `reference_unparsed`), 경계 B1~B7 의 뺀 수와 **과제별 근접 적중**(T9 틀 노출 — GE167), `gold_passes` 100%, 과제별 표본 레코드 10 건을 `pmodel show` 로 읽어 꼴 확인, 외삽 시간·메모리.
 3. **보류율 0.30 을 넘는 과제** — 계약 상수 「파일럿 보고 표시 문턱」(게이트가 아님 — 넘으면 규칙 표를 원천 표본으로 고치는 회차를 한 번 더 하고, 그래도 넘으면 그 과제를 보류로 보고; 생성으로 넘기지 않음) 〔GE168〕.
 4. 사람에게 보고: 과제별 건수·보류율·경계 뺀 수·외삽 → 「진행」 뒤 전체 실행.
-5. 해석례 극성(T12)·규칙 계산(T14)은 시트 → 사람 검수 → 양식 경로·sha 를 config 에 적은 뒤에만 산출. T14 는 강화학습 소량 파일럿(규칙당 상한)까지만 — 늘릴지는 rl 계약·파일럿 결과로.
+5. 해석례 극성(T12)·규칙 계산(T14)은 시트 → 두 에이전트 판정(D2-0520 ②) → 판정 파일 경로·sha 를 config(이 기계는 `config.local.yaml` — §10)에 적은 뒤에만 산출. 실행 순서 전체는 §9.1 〔회차 6〕. T14 는 강화학습 소량 파일럿(규칙당 상한)까지만 — 늘릴지는 rl 계약·파일럿 결과로.
 
 ---
 
@@ -661,8 +635,9 @@ derive 의 열두 오류를 같은 이름·같은 class·exit 로 둠(`param_inv
 | 2 | tool-builder · test-engineer | `build` 골격 · 입력 해석 · 경계 B1~B7(GE150·GE151·GE152 규칙 — 근접 해시 사본) · prepview 사본 · 문서 과제 T6·T7·T8(판례)·T9·T10 · RL 문턱 | TS-01~03·TS-06(문턱)·TS-08·TS-14·TS-15(문서 단위)·TS-20 · 합성 fixture |
 | 3 | tool-builder · test-engineer | QA 과제 T1(근거 구간 표시 포함)·T2·T3(답 없음 몫)·T11·T13 · **선호 쌍 T3′** · QA 품질 기준 읽기 · 경찰 몫 이름(§5.3 — D2-0491 ②) | TS-04·TS-06(답 없음)·TS-09·TS-13·TS-15(기록 단위)·TS-17 |
 | 4 | tool-builder · test-engineer | T4·T5(019 라벨 표 — 원천 표본으로 확정, 사실 구간)·T12(시작어 목록 — 원천 표본) · **`sheet` 명령(`interp_polarity` 틀)**·검수 관문 precheck | TS-07·TS-10(T12)·TS-21 |
-| 5 | contract-designer(규칙표 값 채움 — 법령 정제 문서에서 읽고 근거 조 sha 기록) → tool-builder · test-engineer | **T14 규칙 계산**: 규칙표 `rule-calc-1`·날짜 계산기·공휴일 표(researcher 출처 확인 결과 반영)·코드 틀 · `sheet`(`rule_table` 틀) · 강화학습 소량 파일럿 크기 | TS-10(T14)·TS-13(T14)·TS-18·TS-19 · 규칙표 검수 시트를 사람에게 넘김 |
+| 5 | tool-builder(규칙표 초안 — 조율자 지시) → 두 에이전트 판정(D2-0520 ② — D2-0524) · test-engineer 〔회차 6 — 판 1.1 의 「contract-designer 가 규칙표 값을 채움」에서 바뀜〕 | **T14 규칙 계산**: 규칙표 `rule-calc-1`·날짜 계산기·공휴일 표(researcher 출처 확인 결과 반영)·코드 틀 · `sheet`(`rule_table` 틀) · 강화학습 소량 파일럿 크기 | TS-10(T14)·TS-13(T14)·TS-18·TS-19 · 규칙표 검수 시트를 사람에게 넘김 |
 | 6 | contract-designer(배선) → 조율자 | config `trainset.yaml` 실키(cf1 선언 동반 — test-engineer) · recipe 단계 셋 · research 흐름 uses · 다른 흐름의 `derive_train` 바꿈 · 파일럿(§14) · 사람 보고 → 전체 | 장부 닫힘 · `pmodel status` 낡음 0 · 결정 대기 0 · TS-12 |
+| 6 결과(2026-11-18) | contract-designer | **배선 끝**: config 실키(`trainset.yaml` + 이 기계 `config.local.yaml` 의 규칙표 판정 경로·sha) · 단계 열셋(§9 — 판 1.1 의 「셋」을 원천별로 나눔) · 흐름 여섯(§9) · `ingest.yaml` 주석 · cf1 선언(`NEW_KEYS_SINCE_BASE`·`READ_NEW_KEYS`) · 계약 문안(회차 3~5 의 ★). **남은 것**(조율자): §9.1 실행 순서(표본 먼저) · 해석례 극성 두 에이전트 판정 · 사람 보고 → 전체 · 장부에 회차 6 설계 범위 결정(원천별 단계·cpt 흐름 derive_train 유지·판정 경로 config.local·v0.1 `@v2` 고정) 기록 · 열린 결정 Q2-180(규칙당 상한)·Q2-181(판정 파일 저장소 수록). **다음 도구 판 거리**(감사 GE184): `params.py`·`tool.toml` 의 파라미터 설명 「Q2-169·171 잠정」 → 확정, types.toml `sft_jsonl` 주석에 T2 예외(§5.1). **구현 안건**(tool-builder — 회차 6 이 찾음): ① build 파라미터 모델이 `interp_polarity_gate`·`rule_calc` 를 모든 원천에 필수로 받아 판정 경로를 적으면 무관한 원천 run 까지 낡음 — 그 과제가 `tasks` 에 없으면 선택(없음 허용)으로 ② sheet 의 `interp_polarity_gate` 도 표본 크기만 읽는데 덩이를 통째 받음 — 같은 이유. 둘 다 계약 판 올림 거리(파라미터 꼴이 바뀜) | 이 행의 TS-12 대조 결과는 회차 보고 |
 
 **회차가 따로 없는 일(조율자가 순서를 정함)**: CPT 규칙 QA 경로(§1.3 ④ — trainset 판 2 `cpt` 추천) · 선행 연구 원문 확인과 공휴일 표 출처(§12 — researcher) · 엔진 설계 §E10 Q-E3·Q-E4 닫기와 장부 기록(GE165) · mix·rl 계약 안건(아래).
 

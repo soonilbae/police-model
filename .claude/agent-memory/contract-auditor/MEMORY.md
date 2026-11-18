@@ -23,7 +23,7 @@
 - [D2-0428 계약 회차 감사](project_d2_0428_audit.md) — 2026-11-11 FA1~FA13(FA1 봉인 1회=run_key 하나라 최종 평가 모델 둘 이상 불가·FA3 장비 값이 cpt 정체에 듦), 다음 FA14
 - [D2-0432 계약 회차 감사](project_d2_0432_audit.md) — 2026-11-11 BQ1~BQ14(BQ1 gate 배정 재현 불가·BQ2 겹침 정의 불일치 main/easy 실측 5), 다음 BQ15
 - [생성 엔진 설계 감사](project_generation_engine_audit.md) — 판 1~4.1 GE1~83 · 판정 비교 GE84~97 · sftgen 판 1 GE98~127 · 판 1.1 GE128~143(GE128 sheet 명령 엔진 자리 없음), 다음 GE144(trainset 은 별도 파일)
-- [trainset 계약 감사](project_trainset_audit.md) — 2026-11-15 판 1 문안 GE144~GE171(GE145 verifiers 역할 겹침·GE146 probes 사본 밖·GE150 판례 doc exclude_item), 다음 GE172
+- [trainset 감사 지적](project_trainset_audit.md) — 판 1 GE144~171 · 회차 6 배선 GE172~185(GE172 해석례 시트 필연 낡음·GE174 흐름 holdout_v01 빠짐), 다음 GE186
 - [D2-0501 선언 반영 감사](project_d2_0501_config_audit.md) — 2026-11-16 DC1~DC9(DC1 기출 먼저 1판 묶음 Wilson 이 오류 0 요구·DC2 325 대 355행), 다음 DC10
 - [D2-0506 배선·실제 사건 적용 감사](project_d2_0506_wiring_audit.md) — 2026-11-16 eval §20 EW1~EW16(EW1 판마다 양식 값 바꿔 1판 영구 낡음·EW3 qa 역할 겹침), 다음 EW17
 - [mix 판 7 문안 감사](project_mix_v7_audit.md) — 2026-11-17 §19 blend·sft·rl·설정 읽기 장치 MV1~MV30(MV1 다른 도구 키로 장치 첫 실행 거부·MV4 재거름 판정 근거 없음), 다음 MV31

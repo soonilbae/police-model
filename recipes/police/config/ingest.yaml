@@ -91,12 +91,14 @@ qa:
                                #   생성 데이터의 효과 판정(사람 저작만 vs 생성 추가)은 human 원천 문항만으로 합니다.
                                #   값은 아래 qa.llm_generated_policy, 기록의 review 필드와 pbench 금지 규칙은 계약 판 7.
   quality:                     # prep 이 라벨로 확정(clean_qa_jsonl 의 quality_flags·exclude_reason), derive 가 따름. 근거 D2-0061 ⑤, v1 교훈 L2·L4. 읽는 쪽: prep(계약을 지을 때 파라미터 이름 확정)
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 qa_quality(통째로)(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
     context_dependent: attach_or_drop   # 맥락 의존 질문: 지문을 붙일 수 있으면(doc_ref 해결) 허용, 아니면 제외. 대안 drop
     instruction_only: drop              # 원문 없는 「요약하시오」 류 지시는 제외
     answer_not_in_context: drop         # 지문이 있는데 답 문자열이 지문에 없으면 제외
     question_echo_top1: drop            # 선호 1위 답이 질문을 되풀이하면 제외(RLHF — 옛 Validation 사본 8.1%, 71748 전체판 7.1% = 2,121/29,709, D2-0080 ⑥)
     max_answer_chars_sft: 1500          # 섞인 긴 요약 제거
   unknown_origin: register_only # (D2-0089 정정 — 대상 = 사람 검토가 없는 llm_assisted. 이름의 unknown 은 origin_method = unknown 이 아님. 검토 여부는 계약 판 7 의 review 필드로 가르므로
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 unknown_origin(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
                                #   그 전에는 대상을 가를 도구가 없고, 지금은 이 값을 읽는 도구도 없습니다. 아래 「지금 효과」 줄은 D2-0089 전의 효과입니다.)
                                # 생성 출처 불명(RAG 합성 QA 등)은 등록만, 학습·평가 제외. 예외는 아래 둘 — tech_multisession_exception(SFT 만)·trustbench_exception(평가 전용)(RLHF RM 선호 학습 예외는 사람 결정 D2-0082 ① 로 거둠 — 아래 rlhf_preference). 근거 D2-0061 ⑦. 대안 train.
                                #   ※ 키 이름은 「unknown」이지만 대상은 origin_method = llm_assisted 하나입니다(unknown·llm_permitted·human 은 대상 아님).
@@ -136,6 +138,7 @@ qa:
     sources: [aihub_trustbench]   # 이 예외가 덮는 원천 — 키 이름과 사람 결정 D2-0095 가 이미 정한 대상을 기계가 읽게 적은 것(새 기준 아님). 연구용 보존 목록이 이 원천의 기록 전부를 평가 전용으로 떼어 둠(사유 eval_use).
                                   #   정본은 여기 한 곳(holdout 설정에 다시 적지 않음). 읽는 쪽: pbench 판 4(run study — 파라미터 eval_use_sources)
   mrc_unanswerable_pairs: true # 행정문서 MRC 「답 없음」 1.8만 → 환각 억제 선호 쌍. 뉴스 MRC(017) 응답불가도 같은 꼴(plausible_spans)로 들어오나 포함 여부는 계약 판 7·derive 계약에서 정함(지금 값의 범위는 016). 읽는 쪽: derive(preference_jsonl — QA 기록의 answer.plausible_spans 가 rejected 재료)
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 mrc_unanswerable_pairs(016·017 「답 없음」 선호 쌍 — 범위는 계약 §5.10)(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
   knowledge_dialog_reference_text: include   # (aihub_knowledge_dialog 만) 045 지식검색 대화의 참조문(reference_text — 전문가 발화가 인용한 언론 기사·위키 문장 원문)을 기록에 싣고 학습 **입력**으로 쓸지.
                                #   사람 결정 D2-0097(Q2-072 닫힘): 참조문도 AI Hub 공개 데이터의 일부 → 같은 약관으로 관리, include(옛 값·옛 추천 exclude_until_rights_confirmed — 발화는 작업자 저작이나 참조문은 제3자 기사 문장 그대로라는 우려, D2-0088 ③).
                                #   쓰는 방식은 아래 knowledge_dialog_reference_loss(D2-0102 ⑦ — 입력에만, 손실은 전문가 발화만). 값: include | exclude_until_rights_confirmed. 발화·검색어·URL·참조 날짜는 값과 무관하게 씀.
@@ -146,6 +149,7 @@ qa:
                                #   사람 결정 D2-0102 ⑦(D2-0097 보완). 값: expert_utterances_only | all_assistant_turns. 참조문을 CPT 문서로 내지 않는다는 뜻도 포함 [해석 — 「입력에만」].
                                #   ★ 지금 읽는 도구 없음. 읽는 쪽: derive/mix(SFT 손실 마스킹 — 파라미터 이름은 그 계약에서). ingest 는 참조문을 기록 안 필드로 싣고 화자 role 을 보존하는 것으로 충분(판 7 — 참조문을 qa_context 문서로 내지 않는 쪽의 근거)
   llm_generated_policy:        # LLM 생성이 섞인 QA 의 용도 = 「출처 × 사람 검토 수준」(사람 결정 D2-0089, 2026-10-17 — Q2-065/D2-0084 의 조건부 예외).
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 llm_generated_policy(통째로)(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
                                #   출처 = sources.toml origin_method, 검토 수준 = QA 기록의 review {level: none|sampled|full, by: expert|crowd|unknown}(설명서에서 채움 — 계약 판 7).
                                #   검토가 없는 미상 LLM 생성(RAG 합성 QA 등)은 위 unknown_origin 대로 등록만. RLHF 제외(D2-0082 ①)는 개별 결정이라 이 정책과 무관하게 유지.
                                #   ★ 무엇이 앞서나: 원천별 개별 결정이 이 정책보다 앞섭니다 — 신뢰성 벤치(학습 금지, D2-0095)·RLHF(D2-0082 ①)는 reviewed_llm_train: allow 여도 학습에 들어가지 않고,
@@ -162,6 +166,7 @@ qa:
                                      #   값 = 생성 모델 계열 이름(소문자). 대조 대상은 원천 항목에 적힌 생성 모델 이름(sources.toml origin_model — 지금은 llm_permitted 행에만 있음; 미상 원천이
                                      #   금지 모델로 밝혀졌을 때 그 이름·근거를 적을 자리와 대조 방식(대소문자·부분 일치 — 예: Gemma 는 gemini 와 다른 계열이라 허용, D2-0068 ③)은 계약 판 7).
   civil_prec_qa: cited_article_must_exist_in_statute   # 민사법 판결 QA(aihub_civil 의 판결 하위)를 SFT 에 쓰는 조건. 사람 결정 D2-0099 ⑦(Q2-055 닫힘): 답이 인용한 조문이 **실제 법령에 있는 것만**,
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 civil_prec_qa(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
                                #   그리고 지시 유형이 「법조문 제시」인 기록은 제외(인용 조문 61% 가 원문에 없고 눈 검토 오답 7/14 — docs/research/2026-10-16_qa-utilization.md §3·§8).
                                #   판정자 = 원천이 적어 둔 필드: 인용 조문은 답 문자열의 조문 인용(법령명 + 조·항)을 법령 정본(sources.toml law)과 대조, 지시 유형은 원천의 지시 유형 필드 값
                                #   ※ 이 대조는 「지문에 조문이 있나」(scripts/research/2026-10-16_qa_quality/rules.py 의 article_cited_in)와 다른 검사 — 법령 실재 대조는 새 함수.
@@ -170,6 +175,7 @@ qa:
                                #   값: cited_article_must_exist_in_statute(지금 결정) | all(대조 없이 전부 — 결정과 어긋남) | none(민사 판결 QA 를 SFT 에서 뺌). 민사 심결례 QA 는 이 키의 대상이 아님.
                                #   ★ 지금 읽는 도구 없음(prep 판 1 에 이 대조 없음 — 판 2 계약 전, aihub_civil 어댑터는 ingest 계약 판 7). 근거 D2-0099 ⑦
   civil_qa_uses: [sft, fewshot]   # 민사법 QA(aihub_civil — 판결·심결례, LLM 초안 + 사람 검토) 의 허용 용도. 사람 결정 D2-0102 ⑥: 검토 수준 = **표본 검수(sampled)** 로 보고
+                               #   【2026-11-18 읽는 쪽: trainset build — 레시피 trainset_build_<원천> 의 파라미터 civil_qa_uses(계약 docs/tools/trainset.md §10, 회차 6 배선 — 정제 판 2 는 clean_qa_jsonl 을 내지 않음, prep.md §17.7.1). 이 줄 위아래의 옛 「읽는 쪽: prep·derive」 문구보다 이것이 지금】
                                #   평가 후보에서 뺌(D2-0089 ② 「전문가 전수 검토 → tier main 후보」 적용 대상이 아님), 학습(SFT)·few-shot 예시는 유지.
                                #   검토 수준 값의 정본은 sources.toml aihub_civil(지금 basis_note, 계약 판 7 의 원천 항목 review 키) — 여기에 두 번 적지 않음. 이 목록은 그 값에서 나오는 용도를 명시해 둔 것
                                #   (qa.llm_generated_policy 만으로는 few-shot 이 학습인지 평가인지 갈리지 않아 적음). 값 어휘: sft | fewshot | bench.

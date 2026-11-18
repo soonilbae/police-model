@@ -1,0 +1,36 @@
+# police-model 설정 — trainset(사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍의 결정적 과제 변환). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
+#
+# 계약 docs/tools/trainset.md §10(판 1.1 의 주석 제안을 구현 회차 6 — 2026-11-18 — 에 실키로). 읽는 쪽 = 레시피 trainset_build_<원천>·trainset_sheet_* 단계(recipe.yaml).
+# 다른 파일의 키를 그대로 읽고 여기 다시 두지 않습니다(같은 값은 한 곳): QA 품질·용도 규칙 = config/ingest.yaml 의 qa.quality·qa.llm_generated_policy·qa.unknown_origin·qa.civil_prec_qa·qa.civil_qa_uses·qa.mrc_unanswerable_pairs ·
+#   경찰 몫 이름 = config/sft.yaml 의 sft.mix.police_share_targets(D2-0491 ②) · 경찰 소관 부처 = config/synth.yaml 의 synth.generation.pilot.police_ministries(sftgen 과 같은 키 — D2-0491 ②) ·
+#   근접 대조 짧은 글 규칙 = config/holdout.yaml 의 holdout.near_dup. 우연 정답률 문턱(0.25)·틀림 허용 0·공휴일 표 범위는 계약 상수(여기 두지 않음).
+#
+trainset:                      # 실키(구현 회차 6 — 2026-11-18)
+  tasks:                       # 원천 → 지을 과제 목록. 사람 값이 아닌 배선 값(계획 §P4a 의 과제 목록을 원천에 나눈 것 — 계약 §5 표·§10). 원천에 맞지 않는 과제를 적으면 도구가 param_invalid
+    law: [article_number, article_cloze, deadline_calc]            # 조문 번호(T9)·숫자 빈칸(T10)·기한 계산(T14 — 아래 rule_calc 관문)
+    precedent: [holding_polarity, holding_to_summary, reference_articles]
+    aihub_115: [aihub_115_issue]                                   # 형사 분류는 도구가 aihub_115_criminal_issue 로 이름을 가름. 115 참조조문은 이 과제 안(GE159)
+    aihub_criminal: [criminal_statute_qa, judgment_qa, judgment_sum, decision_qa, decision_sum, interp_qa, interp_sum, interp_polarity]
+    aihub_admin: [admin_statute_qa, judgment_qa, judgment_sum, decision_qa, decision_sum, interp_qa, interp_sum, interp_polarity]
+    aihub_civil: [civil_judgment_qa]
+    aihub_019: [disposition_labels, charge_names, reference_articles]
+    aihub_mrc016: [mrc_span, mrc_boolean, mrc_choice, mrc_unanswerable, mrc_unanswerable_pair]
+    aihub_mrc151: [mrc_span, mrc_boolean, mrc_choice]
+    aihub_news_mrc: [mrc_span, mrc_boolean, mrc_unanswerable, mrc_unanswerable_pair]   # 017 「답 없음」 쌍 포함 — 계약 §5.10(범위 해석)
+  law_qa_context: unit         # 법령 문답 지시학습에 근거 조 글을 붙임(강화학습 문제에는 어느 값이든 붙이지 않음). 사람 결정 Q2-171 (가) — D2-0489 잠정 → D2-0523 확정. 대안 none | both
+  polarity_balance: natural    # 긍정/부정 과제의 두 답 비율 = 원천 비율 그대로 + 기록(measure trainset.polarity). 사람 결정 Q2-169 (가) — D2-0489 잠정 → D2-0523 확정. 대안 downsample | upsample
+  interp_polarity_gate:        # 해석례 「된다/안 된다」(T12) 검수 관문 — Q2-170 값(D2-0489), 검수자 = 두 에이전트의 독립 판정(사람 결정 D2-0520 ② — D2-0523 정리). 계약 §5.9
+    sample_n: 100              #   판정 시트 표본 크기(trainset_sheet_interp_polarity 가 읽음)
+    reviewers: 2               #   판정자 수 — 두 에이전트(서로 다른 모델 — D2-0524 선례)
+    max_error_rate: 0.05       #   판정자마다 규칙 판정과 다른 비율의 상한(「불명」도 다름으로 셈). 못 넘으면 시작어 목록을 한 번 고쳐 새 시트로, 그래도면 과제 보류(Q2-170 ③)
+    filled_path: null          #   【이 기계의 config.local.yaml 에 적음】 두 에이전트 판정 JSONL — recipes/police/reviews/trainset/interp_polarity-<시트 id 앞 12>.jsonl
+    filled_sha256: null        #   null 이면 해석례 극성 과제는 전부 보류(review_pending). 경로·sha 한쪽만 적으면 review_mismatch
+                               #   ★ 이 덩이는 모든 trainset_build_<원천> run 과 해석례 시트 run 이 통째로 받음(도구 파라미터 모델) — 판정 경로를 적으면 그 run 들이 「낡음: 설정 변경」.
+                               #     그래서 전체 build 는 판정 경로를 적은 뒤에 돌림(계약 §9 실행 순서)
+  rule_calc:                   # 규칙 계산(기간·기한) 과제 T14 — D2-0489 [1]·[4], 계약 §5.8·§5.9
+    per_rule_max: 100          #   규칙 하나당 과제 상한(지시학습·강화학습 각각) = 강화학습 소량 파일럿의 크기. 추천값(계약 §11 · D2-0524 조율자 기록 「RL 파일럿 크기 per_rule_max」).
+                               #     사람 값 — 결정 번호 없이 추천으로 넣음(사람 확인 대상 Q2-180). 늘릴지는 rl 계약·파일럿 결과로
+    reviewers: 2               #   규칙표 판정자 수 — 두 에이전트(D2-0520 ②, 첫 적용 D2-0524: claude-opus-5-5 · claude-sonnet-5-5). 틀림 허용 0 은 계약 상수(규칙 단위 채택)
+    filled_path: null          #   【이 기계의 config.local.yaml 에 적음】 판정 파일이 recipes/police/reviews/ 에 있어 .gitignore 로 저장소에 실리지 않음(eval item_forms.judgments_path 선례 — 실을지는 Q2-181)
+    filled_sha256: null        #   null 이면 규칙 계산 과제는 전부 보류(review_pending)
+  sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_* 단계가 frame 으로 읽음

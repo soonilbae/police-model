@@ -14,3 +14,7 @@ metadata:
 5. 봉인 판정은 입력 폴더의 `access.json`(recipe.py `access.read_tier`) — id_registry·qa_jsonl 은 없음 → 봉인 열기 무관.
 
 **How to apply:** 확인·검수 단계를 레시피에 이을 때, 그리고 019·판결 사실 과제를 설계할 때. 관련 [[feedback-wiring-new-run-pitfalls]] [[feedback-closure-edge-and-wiring-traps]] [[feedback-eval-item-marks-without-sealed]]
+
+6. **(2026-11-18 trainset 회차 6 배선)** 도구 파라미터 모델이 관문 덩이(`interp_polarity_gate`·`rule_calc`)를 **모든 원천 build 에 필수**로 받으면, 판정 경로를 적는 순간 무관한 원천 run 까지 전부 「설정 변경」 → 실행 순서(판정 경로 먼저, 전체 build 뒤)로 피하고 「그 과제가 없으면 선택으로」를 구현 안건으로. 덩이를 안 읽는 틀(rule_table 시트)엔 아예 주지 않음.
+7. 승인 전 `@approved` 선택 입력(시트)이 있는 run 을 다른 원천 run 과 한 단계에 두면 단계 전체가 막힘 → **원천마다 단계**로 나눔. 판정 파일이 `.gitignore`(`reviews/`) 안이면 경로·sha 는 config.local.yaml(eval judgments_path 선례), 공용 config 는 null.
+8. 배선 전후 `pmodel status --json` 비교에서 기존 단계의 차이가 `next`(다음 명령 안내)에 새 단계가 붙는 것뿐이면 정상 — `next` 를 빼고 비교. run_key 는 `git archive --format=tar HEAD recipes tools packages` 를 /tmp 에 풀고 output_dir 절대경로 pmodel.toml + 편집 전 config.local 로 plan_stage 전수(약 3분씩).

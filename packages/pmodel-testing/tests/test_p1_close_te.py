@@ -191,6 +191,7 @@ NEW_KEYS_SINCE_BASE = (
         "sft.mix.safety_refuse_share",  # D2-0522 Q2-176 ④: 거절:무해 1:1(D2-0068 ④)을 키로
         "sft.mix.admin_doc_reading_max",  # D2-0523 Q2-077 ②: 도메인 독해 안 행정문서 ≤0.15
         "synth.qa_share_unit",  # D2-0523 Q2-158 (가): 꼴 몫 상한의 셈 단위 items
+        "trainset",  # trainset 구현 회차 6 배선(2026-11-18 — 계약 docs/tools/trainset.md §10): 학습 과제 변환 설정 덩이(config/trainset.yaml — 잎 전부 한 키). trainset_build_<원천>·trainset_sheet_* run 이 읽음(READ_NEW_KEYS)
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
@@ -281,6 +282,14 @@ READ_NEW_KEYS = {
     "rephrase.exclude_addenda",  # rephrase_bulk_* 의 exclude_addenda(D2-0498 ② — 부칙 조각 제외)
     "rephrase.held_granularity",  # rephrase_bulk_* 의 held_granularity(D2-0498 ② — 조항 단위 보존)
     "sftgen.bulk_enabled",  # sftgen_bulk_* 의 enabled_by(배포 값 false)
+    # trainset 구현 회차 6 배선(2026-11-18 — 계약 docs/tools/trainset.md §9·§10): trainset 덩이의 대표 잎이 실제로 읽힘
+    "trainset.tasks.law",  # trainset_build_law 의 tasks(원천마다 같은 꼴)
+    "trainset.law_qa_context",  # trainset_build_* 의 law_qa_context
+    "trainset.polarity_balance",  # trainset_build_* 의 polarity_balance
+    "trainset.interp_polarity_gate",  # trainset_build_*·trainset_sheet_interp_polarity 의 interp_polarity_gate(덩이 통째)
+    "trainset.rule_calc",  # trainset_build_* 의 rule_calc(덩이 통째)
+    "trainset.sheet_frames.rule_table",  # trainset_sheet_rule_table 의 frame
+    "trainset.sheet_frames.interp_polarity",  # trainset_sheet_interp_polarity 의 frame
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

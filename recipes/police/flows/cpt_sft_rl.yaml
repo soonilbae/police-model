@@ -15,7 +15,21 @@ uses:
   - derive_bench
   - holdout
   - tiny_init
-  - derive_train
+  - derive_train   # tiny_mix(CPT 혼합)의 derived 입력이라 남김 — 지시학습 과제는 아래 trainset(계약 §9, 회차 6)
+  - holdout_v01   # trainset 경계 재료(보존 목록·차단목록·근접 색인 v0.1)의 생산자 — 이 흐름은 은퇴한 v0 사슬 위라 mix·rl 배선 때 다시 씀(trainset 계약 §9, 감사 GE174)
+  - trainset_verifiers
+  - trainset_sheet_rule_table
+  - trainset_sheet_interp_polarity
+  - trainset_build_law
+  - trainset_build_precedent
+  - trainset_build_aihub_115
+  - trainset_build_aihub_criminal
+  - trainset_build_aihub_admin
+  - trainset_build_aihub_civil
+  - trainset_build_aihub_019
+  - trainset_build_aihub_mrc016
+  - trainset_build_aihub_mrc151
+  - trainset_build_aihub_news_mrc
   - tiny_mix
   - tiny_cpt
   - tiny_track

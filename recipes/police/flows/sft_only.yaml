@@ -14,7 +14,20 @@ uses:
   - clean_cross
   - derive_bench
   - holdout
-  - derive_train
+  - holdout_v01   # trainset 경계 재료(보존 목록·차단목록·근접 색인 v0.1)의 생산자 — 이 흐름은 은퇴한 v0 사슬 위라 mix·rl 배선 때 다시 씀(trainset 계약 §9, 감사 GE174)
+  - trainset_verifiers   # 옛 derive_train(v0 배선) 자리 — trainset 계약 §9(GE164, 회차 6)
+  - trainset_sheet_rule_table
+  - trainset_sheet_interp_polarity
+  - trainset_build_law
+  - trainset_build_precedent
+  - trainset_build_aihub_115
+  - trainset_build_aihub_criminal
+  - trainset_build_aihub_admin
+  - trainset_build_aihub_civil
+  - trainset_build_aihub_019
+  - trainset_build_aihub_mrc016
+  - trainset_build_aihub_mrc151
+  - trainset_build_aihub_news_mrc
   - tiny_init
 planned: [sft, eval, report]
 overrides: {}

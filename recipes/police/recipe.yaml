@@ -5120,6 +5120,413 @@ stages:
         outputs:
           form_check: form-check-round1
 
+  # ══ 학습 과제 변환 trainset(P4a — 계약 docs/tools/trainset.md §9·§10, 구현 회차 6 배선 2026-11-18) ══
+  #   사람 저작 QA·정제 문서 → 지시학습(sft_jsonl)·강화학습(rl_tasks)·선호 쌍(preference_jsonl)의 결정적 변환(모델 호출 없음). 값은 config/trainset.yaml.
+  #   원천마다 단계 하나(trainset_build_<원천>): 승인 전 @approved 입력(시트) 하나가 그 단계 전체를 「막힘」으로 계획하므로 막힘이 그 원천에만 걸리게 나눔(§9).
+  #   경계 재료(보존 목록 v0·v0.1·차단목록·근접 색인·표시 겹)는 봉인 단계의 산출을 읽기만 — 단계 3(holdout_*·derive_*)은 trainset 을 읽지 않아 그 상태는 바뀌지 않음(TS-12).
+  #   v0.1 셋(id-registry-v01·blocklist-v01·near-index-v01)은 @v2 고정 — 생성 도구 셋(rephrase·qagen·sftgen 대량)과 같은 판(혼합 단계에서 경계 판이 갈리지 않게, 감사 GE179).
+  #   생성 갈래 차단목록(blocklist_gen — 선택 입력)은 그 산출이 아직 없어 잇지 않음 — 생기면 build·sheet run 모두에 blocklist_gen 을 더할 것(안 더하면 B7 검사가 꺼진 채 남음, 감사 GE185).
+  #   차례(§9.1 — 표본 먼저): trainset_verifiers → 승인 · trainset_sheet_rule_table → 승인(두 에이전트 판정 파일 D2-0524 — config.local.yaml) ·
+  #     trainset_sheet_interp_polarity → 승인 → 두 에이전트 판정 → config.local.yaml 에 경로·sha · 원천마다 --limit 200 표본 → 사람 보고 → 전체(판정 경로를 적은 뒤).
+  trainset_verifiers:                       # 검증기 묶음(pmodel-verify 도구 안 사본 — 사전 검증 셋 전부 통과해야 산출). 강화학습 과제의 보상 함수 정본
+    tool: trainset
+    command: verifiers
+    runs:
+      - id: bundle
+        outputs:
+          bundle: trainset-verifiers          # 산출 역할 bundle(소비 역할 verifiers 와 갈라 둠 — GE145)
+
+  trainset_sheet_rule_table:                # 기한 계산 규칙표 판정 시트(공휴일 행·규칙 행·풀이 예시) — 두 에이전트가 따로 판정(D2-0520 ②). rule_calc·near_dup 은 이 틀이 읽지 않아 주지 않음
+    tool: trainset
+    command: sheet
+    runs:
+      - id: rule_table
+        consumes:
+          statute: "art://prep/law-clean@approved"          # 규칙표 근거 조 글(조 글 sha 를 시트 근거 칸에)
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.rule_table
+        outputs:
+          sheet: trainset-rule-table-sheet
+
+  trainset_sheet_interp_polarity:           # 해석례 「된다/안 된다」 판정 시트(표본 sample_n) — 두 에이전트가 따로 판정(D2-0520 ② — Q2-170 대체). 판정 경로를 config 에 적으면 이 run 도 「설정 변경」으로 보임(관문 덩이를 통째 받음 — §5.9)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: interp_polarity
+        consumes:
+          sheet_qa: ["art://ingest/aihub-criminal-qa@approved", "art://ingest/aihub-admin-qa@approved"]
+          sheet_clean: ["art://prep/aihub-criminal-clean@approved", "art://prep/aihub-admin-clean@approved"]
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.interp_polarity
+          interp_polarity_gate: trainset.interp_polarity_gate
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-interp-polarity-sheet
+
+  trainset_build_law:                               # 조문 번호(T9)·빈칸(T10)·기한 계산(T14 — 규칙표 판정 파일 관문, calc_sheet). clean = law-clean 이 규칙표 근거 조 글의 재료(statute 따로 안 줌)
+    tool: trainset
+    command: build
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+          calc_sheet: "art://trainset/trainset-rule-table-sheet@approved"
+        params_from_config:
+          tasks: trainset.tasks.law
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: law-sft
+          rl: law-rl
+          pref: law-pref
+
+  trainset_build_precedent:                         # 판결요지(T6)·판시 극성(T7)·참조조문(T8)
+    tool: trainset
+    command: build
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.precedent
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: precedent-sft
+          rl: precedent-rl
+          pref: precedent-pref
+
+  trainset_build_aihub_115:                         # 115 쟁점(T1 — 형사 분류는 aihub_115_criminal_issue 로 경찰 몫)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_115
+        enabled_by: sources.use.aihub_115
+        consumes:
+          clean: "art://prep/aihub-115-clean@approved"
+          qa: "art://ingest/aihub-115-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_115
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-115-sft
+          rl: aihub-115-rl
+          pref: aihub-115-pref
+
+  trainset_build_aihub_criminal:                    # 형사 법령 문답(T2 — 경찰 몫)·판결/결정/해석례 문답·요약(T11)·해석례 극성(T12 — 판정 파일 관문, interp_sheet)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_criminal
+        enabled_by: sources.use.aihub_criminal
+        consumes:
+          clean: "art://prep/aihub-criminal-clean@approved"
+          qa: "art://ingest/aihub-criminal-qa@approved"
+          statute: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+          interp_sheet: "art://trainset/trainset-interp-polarity-sheet@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_criminal
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-criminal-sft
+          rl: aihub-criminal-rl
+          pref: aihub-criminal-pref
+
+  trainset_build_aihub_admin:                       # 행정 법령 문답(T2 — 경찰청 소관만 경찰 몫)·T11·T12
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_admin
+        enabled_by: sources.use.aihub_admin
+        consumes:
+          clean: "art://prep/aihub-admin-clean@approved"
+          qa: "art://ingest/aihub-admin-qa@approved"
+          statute: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+          interp_sheet: "art://trainset/trainset-interp-polarity-sheet@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_admin
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-admin-sft
+          rl: aihub-admin-rl
+          pref: aihub-admin-pref
+
+  trainset_build_aihub_civil:                       # 민사 판결 문답(T13 — 인용 조 실재 대조에 statute)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_civil
+        enabled_by: sources.use.aihub_civil
+        consumes:
+          clean: "art://prep/aihub-civil-clean@approved"
+          qa: "art://ingest/aihub-civil-qa@approved"
+          statute: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_civil
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-civil-sft
+          rl: aihub-civil-rl
+          pref: aihub-civil-pref
+
+  trainset_build_aihub_019:                         # 019 주문 라벨(T4)·죄명(T5)·참조조문(T8 — QA 경로, 기초사실 칸)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_019
+        enabled_by: sources.use.aihub_019
+        consumes:
+          clean: "art://prep/aihub-019-clean@approved"
+          qa: "art://ingest/aihub-019-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_019
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-019-sft
+          rl: aihub-019-rl
+          pref: aihub-019-pref
+
+  trainset_build_aihub_mrc016:                      # 016 독해(T3)·답 없음 선호 쌍(T3′)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_mrc016
+        enabled_by: sources.use.aihub_mrc016
+        consumes:
+          clean: "art://prep/aihub-mrc016-clean@approved"
+          qa: "art://ingest/aihub-mrc016-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_mrc016
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-mrc016-sft
+          rl: aihub-mrc016-rl
+          pref: aihub-mrc016-pref
+
+  trainset_build_aihub_mrc151:                      # 151 독해(T3 — 답 없음 없음)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_mrc151
+        enabled_by: sources.use.aihub_mrc151
+        consumes:
+          clean: "art://prep/aihub-mrc151-clean@approved"
+          qa: "art://ingest/aihub-mrc151-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_mrc151
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-mrc151-sft
+          rl: aihub-mrc151-rl
+          pref: aihub-mrc151-pref
+
+  trainset_build_aihub_news_mrc:                    # 017 뉴스 독해(T3 — 일반 몫)·답 없음 선호 쌍(T3′)
+    tool: trainset
+    command: build
+    runs:
+      - id: aihub_news_mrc
+        enabled_by: sources.use.aihub_news_mrc
+        consumes:
+          clean: "art://prep/aihub-news-mrc-clean@approved"
+          qa: "art://ingest/aihub-news-mrc-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          verifiers: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          tasks: trainset.tasks.aihub_news_mrc
+          law_qa_context: trainset.law_qa_context
+          polarity_balance: trainset.polarity_balance
+          interp_polarity_gate: trainset.interp_polarity_gate
+          rule_calc: trainset.rule_calc
+          mrc_unanswerable_pairs: qa.mrc_unanswerable_pairs
+          qa_quality: qa.quality
+          civil_prec_qa: qa.civil_prec_qa
+          civil_qa_uses: qa.civil_qa_uses
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          share_tags_known: sft.mix.police_share_targets
+          police_ministries: synth.generation.pilot.police_ministries
+          near_dup: holdout.near_dup
+        outputs:
+          sft: aihub-news-mrc-sft
+          rl: aihub-news-mrc-rl
+          pref: aihub-news-mrc-pref
+
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).
   #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.

@@ -1,14 +1,16 @@
 ---
 name: project-trainset-audit
-description: trainset(기존 QA → SFT·RL 결정적 변환) 계약 판 1 문안 감사 2026-11-15 — GE144~GE171 지적 번호와 확인한 사실
+description: trainset 감사 — 계약 판 1 문안 GE144~GE171(2026-11-15) · 구현 회차 6 배선 GE172~GE185(2026-11-17), 다음 GE186
 metadata:
   type: project
 ---
 
-trainset 계약 판 1 문안(36ae7b8·aa13e39, D2-0480·0482·0489) 감사 (2026-11-15). 번호는 생성 엔진 감사(GE)에 이어 매김 — [[project-generation-engine-audit]].
+## 판 1 문안 감사 (2026-11-15) GE144~GE171
+- 막음: GE144 금지 어휘 · GE145 역할 verifiers 겹침 · GE146 probes 사본 밖 · GE147 D2-0489 미반영 · GE148 smoke 630>600.
+- 고쳐야 함 GE149~GE161, 권고 GE162~GE171. (대부분 회차 1~5 에서 처리 — 계약 §16 처리표)
 
-- 막음(회차 1 전): GE144 types 문안 금지 어휘 ㉠ 3건(statute·article·police_share_targets 주석) · GE145 역할 `verifiers` 가 consumes·produces 둘 — spec._check_lineage 는 from 을 produces 먼저 찾아(spec.py:503~508) 로드 실패 · GE146 probes 가 사본 밖(gen_vendor.source_files = src 의 *.py 만) · GE147 D2-0489 미반영(규칙 계산 과제·날짜 검증기·답 없음 쌍 preference_jsonl) · GE148 smoke 570+sftgen30+trainset30 = 630 > 600.
-- 고쳐야 함: GE149 tool.toml 초안에 parents·measures·smoke·errors 없음, Params 전체 회차 1 · GE150 판례 doc 단위 exclude_item 3,238(item_key null) — derive 는 any_doc, 상속 판정은 못 잡음 · GE151 QA 레코드 보존 대조 열쇠(기록 단위 doc_id = 기록 id) · GE152 B4 = GE130 같은 쟁점(색인은 밴드만) · GE153 chance≥0.25 vs 답 없음 RL · GE154 Q2-171 (가) 근거 조 글이 RL 프롬프트에 → 정답 노출 · GE155 CPT 규칙 QA 경로(derive 대기 안건·D2-0210/0211/0213) 공백, sft_jsonl is_a training_jsonl 이라 mix cpt derived·qagen covered 가 받음 · GE156 115 근거 요약 몫(D2-0284 ②) 칸 없음 · GE157 해석례 검수 시트 명령 없음·100/2 값 자리 없음 · GE158 검증기 sha 가 정의 파일만 · GE159 tasks 표 비대칭 · GE160 verifier.vendored_same stray · GE161 registry 부모 둘.
-- 권고 GE162~GE171(경찰청 소관 행정 법령 문답 738 비대칭, 이름 정합 sftgen, 문서 갈라짐 open.md·계획·architecture·flows, Q-E3/E4, 선행 연구 문서 없음, T9 틀 = 평가 틀, 30% 상수, prepview 시험, B1′ seed, T5 사건명).
-㉠ 재현: 115 issue 63,998·38,076/24,162/1,760·형사 11,821·참조 63,074, law_qa 39,285/35,833, MRC 370,646/358,606/359,934, 답 없음 016 18,450·017 18,000, 판례 판시 74,077·요지 66,345·둘 63,691·참조 73,127, 법령 조 205,785, 보존 2,233/1,017/1,202/752/5,585/4,542, 019 미해결 240·형사 2,626. 다음 GE172.
-**How to apply:** 재감사는 바뀐 축만. 판 1.1 이 오면 GE144~148 먼저.
+## 구현 회차 6 배선 감사 (2026-11-17, 커밋 전 작업 트리) GE172~GE185 — 막음 없음
+- 고쳐야 함: GE172 해석례 시트 run 이 관문 덩이 통째 → 판정 경로 적으면 시트 반드시 낡음, §5.9 「실행 순서로 피함」·§9.1⑥ 낡음 0 불성립 · GE173 D2-0520① 「일치분만 채택」↔ §5.9 해석례 판정자별 오류율(대응 설명 없음) · GE174 다섯 흐름 uses 에 holdout_v01 없음(spine 은 uses 폐포 검사 안 함 flows.py:75), 그 흐름들은 D2-0461 은퇴 v0 사슬 · GE175 §9 「원천별 단계 까닭」 사실 오류(`pmodel run --run`, D2-0414 run 별 계획 있음) · GE176 회차 6 장부 행 없음, per_rule_max 100·판정 파일 저장소 싣기 Q2 미등록.
+- 권고: GE177 config 주석 「§10 추천」→ §11 · GE178 §9.1·§11 수치 복제(64·100·5%) · GE179 경계 재료 @approved vs 생성 도구 @v2 · GE180 규칙표 row_id 시트 독립(관문이 시트 content_id 안 봄) · GE181 늘 빈 산출 9(pref 8·civil rl) · GE182 「단계 3 과 간선 없음」 문구 · GE183 §8.4·§11 smoke 옛 식 · GE184 params 「잠정」·types.toml:663 T2 예외 · GE185 blocklist_gen 미배선 주석.
+- ㉠ 확인: 파라미터 모델 12 run 실인스턴스 통과, TASK_SOURCES=config tasks, 판정 파일 sha fec6841b… 일치, 건조 시트 입력 content_id = 지금 승인 판. pmodel status --json 은 300초 안에 안 끝남(쓰지 말 것 — 스크립트로).
+**How to apply:** 재감사는 GE172~176 먼저. 다음 번호 GE186.
