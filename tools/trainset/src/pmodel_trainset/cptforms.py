@@ -76,10 +76,29 @@ DOC_FORMS: tuple[str, ...] = (
     "list_items",
     "gloss",
 )
-#: 원천 → 그 원천의 꼴 칸(§19.4 의 원천 칸 — `forms` 파라미터가 이 안이어야 함, 밖이면 param_invalid). 이 판(회차 7)에 구현된 원천은 `SOURCES_IMPLEMENTED`
-SOURCE_FORMS: Mapping[str, tuple[str, ...]] = {"law": LAW_FORMS, "admrul": LAW_FORMS}
-#: 회차 8 의 원천(판례·구조 적은 원천) — 원천 칸은 정해졌으나 꼴 규칙이 아직 없음(param_value_not_implemented)
-SOURCES_NEXT: Mapping[str, tuple[str, ...]] = {"precedent": PREC_FORMS}
+#: AI Hub 판결류 — 수치 꼴(빈칸·참거짓)을 내지 않음(사건 고유 날짜·금액 — D2-0464 ②, §19.4 셋째 표)
+JUDGMENT_FORMS: tuple[str, ...] = tuple(f for f in DOC_FORMS if not f.startswith("value_"))
+#: 구조 필드가 적은 원천(원천 이름 = 정제 문서의 source 칸 ㉠ 2026-11-18 승인 정제 산출)
+DOC_SOURCES: tuple[str, ...] = (
+    "police_manual",
+    "police_textbook",
+    "police_investigation_textbook",
+    "police_journal",
+    "police_offense_directive",
+    "kci",
+)
+JUDGMENT_SOURCES: tuple[str, ...] = ("aihub_criminal", "aihub_admin", "aihub_019", "aihub_115")
+#: 원천 → 그 원천의 꼴 칸(§19.4 의 원천 칸 — `forms` 파라미터가 이 안이어야 함, 밖이면 param_invalid).
+#: 행정규칙(admrul)은 본문(조 구조 — 첫 표)과 첨부(hwp — 원천 이름이 같은 admrul, 문서 종류 없음 — 셋째 표)가 한 갈래라 두 표의 꼴을 합침(GE192)
+SOURCE_FORMS: Mapping[str, tuple[str, ...]] = {
+    "law": LAW_FORMS,
+    "admrul": (*LAW_FORMS, "gloss"),
+    "precedent": PREC_FORMS,
+    **dict.fromkeys(DOC_SOURCES, DOC_FORMS),
+    **dict.fromkeys(JUDGMENT_SOURCES, JUDGMENT_FORMS),
+}
+#: 원천 칸은 정해졌으나 꼴 규칙이 아직 없는 원천(param_value_not_implemented) — 구현 회차 8 로 비었음
+SOURCES_NEXT: Mapping[str, tuple[str, ...]] = {}
 #: 문서 종류 → 단위 이름 칸(질문 머리의 「이름」 — §19.4 공통)
 NAME_FIELD = {"law_main": "법령명_한글", "admrul_main": "행정규칙명"}
 #: 진술 판이 있는 꼴(사실 열쇠 = 근거 글 · 정답은 판정 낱말이라 「정답이 질문에 있나」 대조 밖)
@@ -115,6 +134,14 @@ RULE_DROPS: tuple[str, ...] = (
     "duplicate_qa",  # ★ 같은 문서 안 같은 질문·같은 정답(근거 자리만 다름) — 앞 하나만
     "list_inline",  # ★ 호가 줄 머리가 아니라 머리 문장 뒤에 붙어 렌더됨(행정규칙) — 붙은 호를 목록으로 읽지 않음(번호·본문 숫자가 섞일 위험)
     "delegated_term",  # ★ 정의 용어가 위임 문구(「대통령령으로 정하는 …」) — 자리표시 풀이
+    # ── 구현 회차 8(판례·구조 적은 원천) ──
+    "section_missing",  # 판례 구간·칸이 없음(참조조문 구간·사건명 칸 — 판 1 의 같은 뜻 이름)
+    "no_marker",  # 판시사항 극성 표지 없음(판 1 T7 이름 그대로 — holding_polarity)
+    "multi_marker",  # 판시사항 한 항목에 극성 표지 둘 이상(판 1 T7)
+    "ref_count",  # ★ 참조조문의 조 수(「제N조」 셈)가 1~3 밖(§19.4 둘째 표)
+    "not_normative",  # ★ 구조 적은 원천의 수치 문장에 규범어(하여야·할 수 있·하여서는·아니 된다·한다.)가 없음 — 통계·연혁 문장(§19.4 셋째 표)
+    "no_context",  # ★ 구조 적은 원천의 「다만,」 문장 앞에 같은 줄의 본문 문장이 없음 — 질문에 줄 예외의 바탕 규정이 없음
+    "line_wrapped",  # ★ 구조 적은 원천의 문장이 쪽 줄바꿈에서 잘림(문장 끝 표지 없이 끝나거나 앞 문장이 그렇게 끝남 — PDF 줄이 문단으로 렌더된 판결문)
     "per_unit_cap",
 )
 
@@ -215,6 +242,8 @@ class Cand:
     near_opts: list[str] = field(default_factory=list)
     #: 정의 꼴의 (용어, 정의 구절) — 문서 안 모호성 판정
     defn: tuple[str, str] | None = None
+    #: 단위당 상한의 단위(None = unit_key — 법령 조·판례 문서). 구조 적은 원천은 근거 문장(§19.5 「한 문장」 — 구현 회차 8)
+    cap_unit: str | None = None
 
     @property
     def place(self) -> str:
@@ -300,7 +329,12 @@ def sentences(text: str, body: tuple[int, int]) -> list[Sent]:
                 depth += 1
             elif ch in CLOSE:
                 depth = max(0, depth - 1)
-            elif depth == 0 and i > s and (im := INLINE_ITEM.match(text, i, le)) is not None:
+            elif (
+                depth == 0
+                and i > s
+                and "0" <= ch <= "9"
+                and (im := INLINE_ITEM.match(text, i, le)) is not None
+            ):
                 # 문장에 붙은 호 표지(「…한다.1. 제목2. 관련…」 — 행정규칙 렌더): 호 앞에서 문장을 끊고 표지는 뗌
                 if text[s:i].strip():
                     out.append(_sent(text, s, i, ln, para))
@@ -392,8 +426,10 @@ class Val:
 
 def values_in(text: str, s: int, e: int) -> list[Val]:
     """문장 [s, e) 안 경계어가 붙은 수치. 조문 번호(앞 「제」)·네 자리 연도·날짜(「M월 D일」·「YYYY. M. D.」)는 뺌."""
-    out = []
+    out: list[Val] = []
     seg = text[s:e]
+    if not any(bw in seg for bw in BOUND_WORDS):
+        return out  # 경계어가 없는 문장 — 정규식을 돌리지 않음(같은 결과, 속도)
     for m in VALUE.finditer(seg):
         a = s + m.start()
         before = text[max(0, a - 6) : a]

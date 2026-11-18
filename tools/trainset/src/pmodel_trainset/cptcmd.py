@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·C·CF·CP·NH·T·TC·V)
-"""`cpt` 명령 — 원천 하나 → 그 원천의 CPT 규칙 문답 `cpt_qa_jsonl`(docs/tools/trainset.md §19 — 계약 판 2, 구현 회차 7: 법령·행정규칙 꼴).
+# ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·C·CF·CP·NH·QT·T·TC·V)
+"""`cpt` 명령 — 원천 하나 → 그 원천의 CPT 규칙 문답 `cpt_qa_jsonl`(docs/tools/trainset.md §19 — 계약 판 2, 구현 회차 7: 법령·행정규칙 꼴 · 회차 8: 판례·구조 적은 원천 꼴).
 
 시작 전 검사(전수): 파라미터(꼴 목록 — 원천 칸 안·비지 않음) · 입력 manifest·표본 · 입력 경계 재검사(build 와 같음) · 조각 산출이 정제 문서의 자손이고
 같은 학습 뷰(표시 겹)로 잘렸으며 조각 글이 뷰 글의 그 구간과 같음(`inputs.chunks_of_clean`) · 원천 용도(B6) · 철회 · 권리.
@@ -23,6 +23,7 @@ from . import cpt as CP
 from . import cptforms as CF
 from . import nearhash as NH
 from . import prepview as VP
+from . import qatasks as QT
 from . import trainchecks as T
 from . import typechecks as TC
 from ._vendor import manifest as M
@@ -401,12 +402,14 @@ def build_ctx(p: CptParams, out: Path) -> CptCtx:
     chunks, _raw = chunk_index(ld.chunks.dir)
     law_docs = [d for d in docs if (d.get("metadata") or {}).get("doc_kind") == "law_main"]
     cuts, fallback = cuts_of(ld, docs)
+    sdocs = C.statute_docs(ld, marks) if ld.statute is not None else []  # type: ignore[arg-type]
     cin = CP.CptIn(
         docs=docs,
         orig_excluded=TC.doc_exclusion(ld.clean.dir),
         chunks=chunks,
         cuts=cuts,
         cut_fallback_docs=fallback,
+        statute=QT.StatuteIndex.of_docs(sdocs) if sdocs else None,
     )
     return CptCtx(
         p=p,

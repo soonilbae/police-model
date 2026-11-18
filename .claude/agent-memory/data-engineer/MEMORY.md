@@ -43,3 +43,4 @@
 - [trainset 회차 3 QA 검증 2026-11-16](project_trainset_r3_qa_check.md) — 수지·독립 대조 일치, 115 근거 60% 재서술·지문 중복 MRC 17% 손실·경찰 몫 781→388·T9 다른 법령 82%
 - [trainset 회차 4 검증 2026-11-17](project_trainset_r4_check.md) — 수지·B1·시트 100/100 일치, 019 중복 표시=판례 대표라 1,421 손실, T4 우연 정답률 정의 과소(0.22 대 0.38)
 - [trainset 회차 7 cpt 검증 2026-11-18](project_trainset_r7_cpt_check.md) — 구조 통과·품질 4종(행정규칙 호 붙음·정의 위임 문구 52%·괄호 잘림·준용 내지), /tmp/cpt7de
+- [trainset 회차 8 cpt 검증 2026-11-18](project_trainset_r8_cpt_check.md) — 판례 통과(삭제 조 4.2%)·019 단서 85% 잘림·admrul 첨부 16문서·이름 머리 ID/#·115 killed, /tmp/cpt8de
