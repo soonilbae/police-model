@@ -106,6 +106,14 @@ HELD_FOREIGN = (
     "law_train",
     "statute",
     "prec",
+    "issue_qa",
+    "passage",
+    "exclude_suite",
+    "calc_sft",
+    "calc_rl",
+    "calc_sheet",
+    "deadline",
+    "rule_calc",
 )
 COMMON_FOREIGN_SEED = ("fewshot_seed",)
 COMMON_TOP = {"manifest.json", "measures.json", "resolved_config.yaml"}

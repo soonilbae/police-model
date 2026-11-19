@@ -322,8 +322,10 @@ def test_params_consistency(world):
     assert st["error_type"] == "param_invalid"
     st, _ = fails(w, {**w["law"], "bootstrap_n": 1000}, "foreign")
     assert st["error_type"] == "param_invalid"
-    st, _ = fails(w, {"task": "issue", "registry": w["case"]["registry"]}, "impl")
-    assert st["error_type"] == "param_value_not_implemented"
+    st, _ = fails(w, {"task": "issue", "registry": w["case"]["registry"]}, "noseed")
+    assert (
+        st["error_type"] == "param_invalid"
+    )  # H2 부터 여섯 과제 모두 구현 — 표본 과제에 seed·size·strata 가 없으면 param_invalid
 
 
 def test_sample_run_cuts_lines_but_selection_is_full(world):
@@ -432,6 +434,62 @@ def _segments(path: Path, names) -> dict[str, str]:
                 "_facts",
                 "charge_items",
                 "charge_in_prompt",
+                "ISSUE_ANSWER",
+                "ANSWER_SECTIONS",
+                "REASON_SECTION",
+                "LAW_SUBSECTION_KEY",
+                "LAW_SUBSECTION_MAX",
+                "_NUM_MARK",
+                "_HAN_MARK",
+                "_PAREN_ITEM",
+                "_CITE",
+                "_mark_class",
+                "cut_answer_sections",
+            ],
+        ),
+        (
+            "calctasks.py",
+            "calctasks.py",
+            [
+                "START_MIN",
+                "START_MAX",
+                "TEMPLATES",
+                "WEEKDAY_TEMPLATES",
+                "RL_TAIL",
+                "CONTEXT_HEAD",
+                "UNIT_KO",
+                "josa",
+                "cite_label",
+                "LawDocs",
+                "article_problems",
+                "holiday_digest",
+                "expected_of",
+            ],
+        ),
+        (
+            "heldsrc_review.py",
+            "review.py",
+            [
+                "FRAME",
+                "CALC_FRAME",
+                "JUDGMENT_COLUMNS",
+                "UNSURE",
+                "VERDICTS",
+                "CALC_OK",
+                "CALC_VERDICTS",
+                "VERDICTS_OF",
+                "AGENT_KEYS",
+                "ITEM",
+                "_HEX64",
+                "Gate",
+                "parse_judgments",
+                "parse_agent",
+                "parse_any",
+                "judges_info",
+                "_read_form",
+                "_coverage",
+                "read_sheet",
+                "calc_gate",
             ],
         ),
         (
@@ -460,12 +518,11 @@ def test_trainset_copies_identical(mine, origin, names):
     assert {k: a[k] for k in names} == {k: b[k] for k in names}
 
 
-def test_articles_module_byte_identical_with_trainset():
-    ev = TOOLS / "eval" / "src" / "pmodel_eval" / "articles.py"
-    assert (
-        ev.read_bytes()
-        == (TOOLS / "trainset" / "src" / "pmodel_trainset" / "articles.py").read_bytes()
-    )
+@pytest.mark.parametrize("name", ["articles.py", "datecalc.py", "holidays.py", "rules_calc.py"])
+def test_modules_byte_identical_with_trainset(name):
+    """articles(조 판정)·기한 계산 규칙 부품 셋(규칙표·날짜 계산기·공휴일 표 — eval.md §21.3.2 ⑥)은 trainset 과 바이트 같은 사본."""
+    ev = TOOLS / "eval" / "src" / "pmodel_eval" / name
+    assert ev.read_bytes() == (TOOLS / "trainset" / "src" / "pmodel_trainset" / name).read_bytes()
 
 
 def test_prec_answer_in_prompt_catches_prose_mentions():

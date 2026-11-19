@@ -1,0 +1,33 @@
+{
+  "rule": "hs-issue-1",
+  "task": "issue",
+  "doc": "115 쟁점 판단(eval.md §21.3.2 ③) — 보존 목록 v0.1 의 115 기록 단위 ∧ 쟁점 문답 하위(issue_qa). 프롬프트 = 지문(115 정제 지문 문서에서 정답 구간을 뺀 글 — trainset T1 과 같은 함수의 사본) + 질문, 정답 = 원천 극성 + 참조조문(reference_rules) article-1 열쇠 집합. 층 = 형사(class_name 이 「형사」로 시작) → 그 밖, 앞 층부터 채움(사람 결정 D2-0545 ① Q2-188).",
+  "source": "aihub_115",
+  "subset": "issue_qa",
+  "strata": [
+    "criminal",
+    "other"
+  ],
+  "line_tasks": {
+    "issue": {
+      "instruction": "다음 글을 읽고 질문의 쟁점에 대한 판단(긍정 또는 부정)과 참조조문을 적으세요. 마지막 줄에 판단: 긍정|부정 / 참조조문: <법령 이름> 제<n>조, … 꼴로 씁니다.",
+      "verifier": {
+        "ref": "issue-1",
+        "args": {}
+      },
+      "excluded": [
+        "source_excluded",
+        "prompt_missing",
+        "passage_unresolved",
+        "polarity_unknown",
+        "reference_missing"
+      ]
+    }
+  },
+  "passage": "doc_ref 가 가리키는 115 정제 지문 문서에서 ## 참조조문·## 판결요지·## 재결요지 구간과 재결문 ## 이유 안 「관계법령」 소절을 뺀 글(trainset qatasks.cut_answer_sections 사본)의 NFC",
+  "answer_in_prompt": "지문 또는 질문에 정답 조가 듦 — article_keys 와 정답 열쇠가 겹치거나 공백을 뺀 글에 「<정답 열쇠의 법령 이름>제N조」가 글자 그대로(뒤에 「의M」 없이) — 판례 참조조문과 같은 판정. 빼지 않고 표시만(열린 책 읽기와 기억을 가르는 참고 열)",
+  "expected": "「판단: 긍정|부정 / 참조조문: <법령 이름> 제N조, …」 글 하나(issue-1 이 같은 꼴로 읽음)",
+  "chance": "최빈 극성의 몫 × 최빈 참조조문 집합의 기대 F1(계약 「최빈 극성 × 최빈 집합 기대 F1」)",
+  "exposure": "보존 목록 단위의 train_policy = exclude_doc 이면 held_out(지문째 학습에서 빠짐), exclude_item 이면 in_cpt(지문 문서는 학습 쪽에 남음)",
+  "block_view_rule": "question = 원천 질문 칸(prompt.question) · answer = 정답 글 「판단: 긍정|부정 / 참조조문: <법령 이름> 제N조, …」"
+}

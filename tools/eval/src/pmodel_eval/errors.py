@@ -50,7 +50,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "engine_missing": {
         "class": "environment",
         "exit": 2,
-        "recovery": "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images.\"pmodel/train-hf\"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)",
+        "recovery": 'GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 — scripts/setup/train_hf_env.sh 를 돌리고, pmodel.toml 에 [images."pmodel/train-hf"] 줄을 켠 뒤, 같은 명령을 --precheck-only 로 다시 돌립니다(이 도구가 확인하는 의존: torch·transformers·tokenizers·safetensors·accelerate·huggingface_hub·zstandard — 판은 containers/train-hf/uv.lock)',
     },
     "gpu_unavailable": {
         "class": "environment",
@@ -115,7 +115,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "held_input_mismatch": {
         "class": "input",
         "exit": 2,
-        "recovery": "떼어 둔 몫 묶음의 입력 판이 맞지 않습니다 — 019 반입 기록이 보존 목록을 지은 판이 아니거나, 법령 문답 반입마다 그 반입으로 학습 자료를 지은 trainset 산출(law_train)이 정확히 하나가 아니거나, 그 산출이 쓴 보존 목록 판(resolved_config 의 registry_final)이 이 묶음의 보존 목록과 다릅니다(메시지의 content_id 앞 12자). 레시피 입력 참조를 같은 판(@v<N>)으로 맞춥니다",
+        "recovery": "떼어 둔 몫 묶음의 입력 판이 맞지 않습니다 — 019·115 반입 기록이 보존 목록을 지은 판이 아니거나, 법령 문답 반입마다 그 반입으로 학습 자료를 지은 trainset 산출(law_train)이 정확히 하나가 아니거나 그 산출이 쓴 보존 목록 판(resolved_config 의 registry_final)이 이 묶음의 보존 목록과 다르거나, 근거 충실성의 제외 묶음(exclude_suite)이 같은 보존 목록·115 반입으로 지은 쟁점 판단 묶음이 아니거나, 기한 계산의 학습 산출(calc_sft·calc_rl)이 쓴 판정 시트(resolved_config 의 calc_sheet)가 입력 판정 시트와 다르거나 규칙표 판정 파일(config trainset.rule_calc)이 시트와 맞지 않습니다(메시지의 항목·content_id 앞 12자). 레시피 입력 참조를 같은 판(@v<N>)으로, 판정 파일 자리는 trainset 과 같은 값으로 맞춥니다",
     },
     "held_empty": {
         "class": "input",

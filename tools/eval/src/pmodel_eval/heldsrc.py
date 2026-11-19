@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, E501 — 모듈 한 글자 별칭(D·VN); 원본 줄 그대로
-"""trainset `qatasks.py` 의 원천 칸 읽기·법령 색인·노출 표시 함수 **기계 사본**(docs/tools/eval.md §20.4·§21.3.2 ② — trainset 코드는 고치지 않음).
+"""trainset `qatasks.py` 의 원천 칸 읽기·법령 색인·노출 표시·115 지문 구간 빼기 함수 **기계 사본**(docs/tools/eval.md §20.4·§21.3.2 ②③④ — trainset 코드는 고치지 않음).
 
 아래 이름의 소스는 `tools/trainset/src/pmodel_trainset/qatasks.py` 의 같은 이름 정의와 글자 하나 다르지 않다(시험
 `tests/test_eval_heldsuite.py::test_trainset_copies_identical` 이 대조). `articles.py` 는 trainset·pbench·derive 와 바이트 같은 사본.
-사본 이름: SMCLASS · ITEM_SPLIT · Statute · compact · vn_law · StatuteIndex · article_key · _facts · charge_items · charge_in_prompt.
+사본 이름: SMCLASS · ITEM_SPLIT · Statute · compact · vn_law · StatuteIndex · article_key · _facts · charge_items · charge_in_prompt · ISSUE_ANSWER · ANSWER_SECTIONS · REASON_SECTION · LAW_SUBSECTION_KEY · LAW_SUBSECTION_MAX · _NUM_MARK · _HAN_MARK · _PAREN_ITEM · _CITE · _mark_class · cut_answer_sections.
 """
 
 from __future__ import annotations
@@ -103,3 +103,82 @@ def charge_in_prompt(items: list[str], text: str) -> bool:
     """정답 죄명 열쇠 가운데 하나라도 글(공백을 뺀)에 그대로 있나 — eval 「실제 사건 적용」의 노출 표시와 같은 규칙(죄명 수와 무관)."""
     t = VN.key_norm(text)
     return any(k and k in t for k in (VN.key_norm(x) for x in items))
+
+
+ISSUE_ANSWER = {"yes": "긍정", "no": "부정"}
+
+
+ANSWER_SECTIONS = ("참조조문", "판결요지", "재결요지")
+
+
+REASON_SECTION = "이유"
+
+
+LAW_SUBSECTION_KEY = re.compile(
+    r"관계\s*법령"
+)  # 「관계 법령」 띄어쓰기 표기도(data-engineer 검증 — 213 문서)
+
+
+LAW_SUBSECTION_MAX = 40
+
+
+_NUM_MARK = re.compile(r"^[0-9\uff10-\uff19]+\s*\.")
+
+
+_HAN_MARK = re.compile(r"^[가-하]\s*\.")
+
+
+_PAREN_ITEM = re.compile(r"^\(\d+\)\s")
+
+
+_CITE = re.compile(r"제\s*\d+\s*조|「")
+
+
+def _mark_class(line: str) -> str | None:
+    """줄머리 표지의 종류 — `n`(번호 `4.`·전각 숫자 포함)·`h`(한글 `가.`)·없으면 None."""
+    t = line.strip()
+    if _NUM_MARK.match(t) or (
+        t.isdigit() and len(t) <= 3
+    ):  # 번호만 한 줄에 있고 `. 인정사실` 이 다음 줄로 쪼개진 꼴도 번호 표지
+        return "n"
+    if _HAN_MARK.match(t):
+        return "h"
+    return None
+
+
+def cut_answer_sections(text: str) -> tuple[str, int]:
+    """지문에서 정답이 든 구간을 뺀 (글, 뺀 글자 수): ① `## 참조조문`·`## 판결요지`·`## 재결요지` 구간(헤딩 줄부터 다음 `## ` 헤딩 앞까지) ② `## 이유` 안 「관계법령」 소절
+    (머리 줄 = 번호·한글 표지로 시작하고 40자 이하이며 「관계법령」(띄어 쓴 「관계 법령」 포함)이 든 줄 — 같은 종류의 표지로 시작하는 다음 줄(한글 표지 소절은 번호 표지 줄에서도)이나 다음 `## ` 헤딩 앞까지. 번호 표지 소절 안의 `가.` 목록은 소절의 일부).
+    뺀 자리의 빈 줄은 하나로 합침. 구간이 없으면 (원문 그대로, 0)."""
+    lines = text.split("\n")
+    keep: list[str] = []
+    skipping = False
+    section = ""
+    sub_class: str | None = None  # 지금 빼는 관계법령 소절의 표지 종류(없으면 None)
+    for ln in lines:
+        if ln.startswith("## "):
+            section = ln[3:].strip()
+            skipping = section in ANSWER_SECTIONS
+            sub_class = None
+        elif section == REASON_SECTION and not skipping:
+            mc = _mark_class(ln)
+            if sub_class is not None and _PAREN_ITEM.match(ln.strip()) and not _CITE.search(ln):
+                sub_class = None
+            if sub_class is not None and (mc == sub_class or (mc == "n" and sub_class == "h")):
+                sub_class = None  # 같은 종류의 다음 표지 — 소절 끝(한글 표지 소절은 위 단계 번호 표지 `5. 결 론` 에서도 끝남)
+            if (
+                sub_class is None
+                and mc is not None
+                and LAW_SUBSECTION_KEY.search(ln)
+                and len(ln.strip()) <= LAW_SUBSECTION_MAX
+            ):
+                sub_class = mc
+        if not skipping and sub_class is None:
+            keep.append(ln)
+    out = "\n".join(keep)
+    if len(out) == len(text):
+        return text, 0
+    while "\n\n\n" in out:
+        out = out.replace("\n\n\n", "\n\n")
+    out = out.rstrip("\n") + ("\n" if text.endswith("\n") else "")
+    return out, len(text) - len(out)
