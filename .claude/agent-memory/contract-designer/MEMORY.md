@@ -87,3 +87,4 @@
 - [feedback_pin_check_material_parents_vs_resolved_config.md](feedback_pin_check_material_parents_vs_resolved_config.md) — 판 고정 검사 재료: 제어 입력은 부모 아님 → resolved_config params.<역할>.content_id 로(S19)
 - [feedback_agent_authored_eval_intake.md](feedback_agent_authored_eval_intake.md) — 에이전트 저작 평가 파일 반입: ingest 평가 전용 행·판정 파일 글 금지·학습 쌍은 D2-0068 ② 충돌·역할 이름 겹침·FL-04 is_a
 - [feedback_shared_type_claims_vs_tool_validators.md](feedback_shared_type_claims_vs_tool_validators.md) — 「코드 무변경으로 받음」 쓰기 전 소비자 도구 자기 검사 grep: mix 정확 타입 일치·held_suite 줄 검사·상속 requires
+- [feedback_addon_key_and_shared_checker_fit.md](feedback_addon_key_and_shared_checker_fit.md) — 여러 단계가 받는 목록 넓히기=형제 덧붙임 키(mix 소유 접두·기록값 대조 함정), 공용 검사엔 생산자 머리 값을 맞춤
