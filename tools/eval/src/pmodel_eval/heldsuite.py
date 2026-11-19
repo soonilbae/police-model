@@ -2,7 +2,7 @@
 # ruff: noqa: N812 — 모듈 한두 글자 별칭(H·D·VN·V)
 """떼어 둔 몫 평가 묶음 `held_suite` 짓기 — 순수 함수(docs/tools/eval.md §21.3 · §20.3~20.4).
 
-구현 회차 H1 의 과제 셋 — `case`(실제 사건 적용, 규칙 `rc-1`) · `law_basis`(법령 근거 찾기, `hs-law-1`) · `prec_articles`(판례 참조조문 — H2 에서 `hs-prec-2`) ·
+구현 회차 H1 의 과제 셋 — `case`(실제 사건 적용, 규칙 `rc-1`) · `law_basis`(법령 근거 찾기, `hs-law-1`) · `prec_articles`(판례 참조조문 — H2 에서 `hs-prec-2`, D2-0557 ① 에서 `hs-prec-3`) ·
 H2 의 셋 — `issue`·`grounding`(`heldissue`)·`deadline`(`heldcalc`)은 짓기를 따로 두고 여기서 공용 표본·셈·경계 검사를 씀. 재료는 이미 학습에서 빠진 몫만(보존 목록 판 고정) — 새로 떼지 않는다.
 판정자는 원천이 적어 둔 칸(형사 여부·정답·구간). 표본은 층 순서대로, 층 안은 sha256(`held:<과제>:<seed>:<문항 id>`) 오름차순.
 원천 칸 읽기·법령 색인·노출 표시·구간·열쇠 함수는 trainset 의 기계 사본(`heldsrc`·`heldsrc_doc`)과 검증기 정본 사본(`_vendor/pmodel_verify`).
@@ -25,6 +25,7 @@ from . import heldsrc_doc as D
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_verify import norms as VN
 from ._vendor.pmodel_verify.exact import NORMS as EXACT_NORMS
+from .precleak import prec_answer_in_prompt
 from .runtime import Fail
 
 TASKS_ALL = ("case", "law_basis", "issue", "grounding", "prec_articles", "deadline")
@@ -506,21 +507,8 @@ def build_law(
     )
 
 
-# ═══════════════════════════ prec_articles — 판례 참조조문(hs-prec-1) ═══════════════════════════
-
-
-def prec_answer_in_prompt(keys: Sequence[str], holding: str) -> bool:
-    """판시사항에 정답 조가 듦 — ① article_keys(판시사항) 와 열쇠가 겹침 또는 ② 공백을 뺀 판시사항에 「<열쇠의 법령 이름><제N조>」가
-    글자 그대로(뒤에 「의M」 없이). ② 가 필요한 까닭: 줄글에서 article_keys 는 조 앞 낱말을 통째로 법령 이름에 붙여(「위와같은기재는민사소송법|제402조의3」)
-    ① 만으로는 노출을 놓침(건조 실행 data-engineer 점검 — 고른 500 가운데 240 이 정답 조를 글자 그대로 담고 있었음)."""
-    if set(keys) & set(VN.article_keys(holding)):
-        return True
-    c = H.compact(holding)
-    for k in keys:
-        law, _, art = k.partition("|")
-        if law and art and re.search(re.escape(law + art) + r"(?!의\d)", c):
-            return True
-    return False
+# ═══════════════════════════ prec_articles — 판례 참조조문(hs-prec-3) ═══════════════════════════
+# 노출 판정 `prec_answer_in_prompt` = `precleak.py`(정본 — trainset 이 바이트 같은 사본을 씀, 규칙 판 prec-leak-2 · 사람 결정 D2-0557 ①)
 
 
 def build_prec(

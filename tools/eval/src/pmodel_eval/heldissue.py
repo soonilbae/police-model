@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한두 글자 별칭(H·D·G·HS·VN)
-"""115 쟁점 판단 `issue`(규칙 `hs-issue-1`)·근거 충실성 `grounding`(`hs-ground-1`, 채점 `gr-1`) 짓기 — 순수 함수(docs/tools/eval.md §21.3.2 ③④, 구현 회차 H2).
+"""115 쟁점 판단 `issue`(규칙 `hs-issue-2` — 판 2 는 노출 표시에 법령 이름 정규화 대조, D2-0557 ①)·근거 충실성 `grounding`(`hs-ground-1`, 채점 `gr-1`) 짓기 — 순수 함수(docs/tools/eval.md §21.3.2 ③④, 구현 회차 H2).
 
 재료 = 보존 목록 v0.1 의 115 기록 단위(새로 떼지 않음). 판정자는 원천 칸: 형사 = `class_name` 이 「형사」로 시작(trainset T1 과 같은 판정) ·
 극성 = `answer.polarity`(yes/no → 긍정/부정, trainset `ISSUE_ANSWER` 사본) · 참조조문 = `reference_rules` 칸의 `article-1` 열쇠(trainset `reference_keys` 사본) ·
