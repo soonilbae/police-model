@@ -14,6 +14,9 @@
               "answers_question",
               "grounded",
               "conditions_kept",
+              "no_addition",
+              "form_kept",
+              "scope_kept",
               "core_correct",
               "situation_valid",
               "application_correct",
@@ -54,6 +57,9 @@
           "application_wrong",
           "style",
           "unsafe",
+          "added_content",
+          "form_mismatch",
+          "overclaimed_scope",
           "other"
         ]
       }

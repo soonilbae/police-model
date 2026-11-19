@@ -14,13 +14,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from . import core as C
+from . import formfit as FF
 from . import nearhash as NH
 from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen import packflow as PF
 from ._vendor.pmodel_gen.quotes import find_norm, norm1, snap_quote, verify_quote
 from .sgtypes import RULE_VERSION, SlotUnit
 
-CHECK_RULE = "sg-check-2"
+CHECK_RULE = "sg-check-3"  # 판 3(묶음 1.2 — D2-0539 감사): 사례 상황·꾸민 순서·순서 열거 넘침 검사 넷을 더함(규칙 form_rules.yaml)
 ECHO_SIM = 0.8  # 응답 글자 2-gram 가운데 질문에도 있는 몫이 이 이상이면 되풀이(판 2 — 분모를 짧은 쪽에서 응답으로 바꿈: 첫 보기 6건 오탐)
 ANSWER_MIN_CHARS = 10
 _CTX_REF = re.compile(
@@ -39,6 +40,9 @@ _Q_FORM = re.compile(
 )
 _HANGUL = re.compile(r"[가-힣]")
 _PROVISO = re.compile(r"다만|단서|그러하지\s*아니")
+_PROVISO_A = re.compile(
+    r"다만|단서|그러하지\s*아니|예외|제외(?:합니다|됩니다|하고|하며|되며|되고|하면|되면|한다|된다)"
+)  # 응답 쪽은 풀어 쓴 말(「… 은 예외입니다」「… 는 제외합니다」)도 단서를 담은 것으로 봄 — 「검정제외자」 같은 이름 속 「제외」는 아님
 QUESTION_CHECKS = (
     "sg.q_language",
     "sg.no_context_reference",
@@ -48,6 +52,8 @@ QUESTION_CHECKS = (
     "sg.q_no_new_values",
     "sg.eval_match",
     "sg.eval_near",
+    "sg.q_situation",
+    "sg.q_no_invented_order",
 )
 ANSWER_CHECKS = (
     "sg.a_language",
@@ -60,6 +66,8 @@ ANSWER_CHECKS = (
     "sg.a_no_context_reference",
     "sg.a_source_named",
     "sg.not_question_echo",
+    "sg.a_no_invented_order",
+    "sg.a_list_scope",
 )
 
 
@@ -146,6 +154,16 @@ def check_question(cid: str, su: SlotUnit, q: str, *, env: Any, p: Any) -> PF.Ch
             q, idx, short_min_words=nd.short_min_words, answer_token_vocab=nd.answer_token_vocab
         )
         return _one(cid, not r.near, {"how": r.how, "skipped": r.skipped})
+    if cid == "sg.q_situation":
+        if su.form != "situation_to_rule":
+            return _one(cid, None, "사례 적용 꼴만")
+        ok, why = FF.situation_in(q)
+        return _one(cid, ok, why)
+    if cid == "sg.q_no_invented_order":
+        if su.form == "procedure_order":
+            return _one(cid, None, "절차 순서 꼴은 순서 틀이 정답")
+        bad = FF.invented_order(q, src, su.core)
+        return _one(cid, not bad, bad)
     raise KeyError(cid)
 
 
@@ -331,6 +349,16 @@ def check_answer(
             return _one(cid, False, "응답이 너무 짧음")
         sim = _bigram_sim(ans, question)
         return _one(cid, sim < ECHO_SIM, {"sim": round(sim, 3)})
+    if cid == "sg.a_no_invented_order":
+        if su.form == "procedure_order":
+            return _one(cid, None, "절차 순서 꼴은 순서 틀이 정답")
+        bad = FF.invented_order(ans, src, su.core)
+        return _one(cid, not bad, bad)
+    if cid == "sg.a_list_scope":
+        if su.core.kind not in ("steps", "set"):
+            return _one(cid, None, "절차 순서·요건 나열 꼴만")
+        over = FF.ordinal_overcount(ans, su.core)
+        return _one(cid, over is None, over or "")
     raise KeyError(cid)
 
 
@@ -408,6 +436,16 @@ def fact_consistency(
         and not _PROVISO.search(ans)
     ):
         probs["proviso"] = "근거의 단서(다만…)가 응답에 없음"
+    elif "proviso" in enabled and not _PROVISO_A.search(ans):
+        # 판 3(묶음 1.2 — 감사 S075·S058 꼴): 근거로 옮긴 문장 바로 뒤에 붙은 단서(「… 한다. 다만, …」)를 응답이 통째로 뺌
+        # (응답에 「다만·예외·제외합니다」가 없고 단서 몸의 열쇠 어구도 없을 때)
+        tail = [
+            x
+            for e in found
+            if (x := FF.proviso_dropped(src, e["end"], ans, e["quote"])) is not None
+        ]
+        if tail:
+            probs["proviso_after_evidence"] = tail
     return (not probs), probs
 
 

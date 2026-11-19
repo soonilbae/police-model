@@ -22,6 +22,7 @@ from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
 from . import checks as CK
 from . import fakesg as FS
+from . import formfit as FF
 from . import gencore as G
 from . import heldmap as HM
 from . import nearhash as NH
@@ -277,6 +278,24 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "chunks": sum(ad_by.values()),
         "by_stratum": dict(sorted(ad_by.items())),
         "present_in_input": sum(1 for pl in plan.plans.values() if T.is_addenda(pl.chunk.row)),
+    }
+    # 꼴 맞춤·잘린 조각 거름(묶음 1.2 — D2-0539 감사): 자리를 짓지 않은 핵심 후보를 이유·꼴별로(이 run 범위 안 조각의 계획에서)
+    ff: Counter[str] = Counter()
+    ff_by: dict[str, Counter[str]] = {}
+    ff_chunks = 0
+    for pl in plan.plans.values():
+        uf = pl.stats.get("unfit") or {}
+        for k, v in uf.items():
+            form, why = k.split(":", 1)
+            ff[why] += v
+            ff_by.setdefault(form, Counter())[why] += v
+        if uf and pl.skip == "no_slot":
+            ff_chunks += 1
+    m[f"{pre}.form_fit"] = {
+        "rules": FF.rules().version,
+        "dropped": dict(sorted(ff.items())),
+        "by_form": {f: dict(sorted(c.items())) for f, c in sorted(ff_by.items())},
+        "chunks_no_slot": ff_chunks,
     }
     # 보존 대조(§11 B1 — D2-0494): 입력 조각 전부의 계획에서, 판정별(문서째·보존 조항에 걸침·대응 불확실) 조각 수와
     # 보존 조항이 있는 문서에서 남은 조각 수

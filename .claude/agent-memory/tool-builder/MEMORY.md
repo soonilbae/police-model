@@ -91,3 +91,4 @@
 - [project-trainset-r7-cpt.md](project-trainset-r7-cpt.md) — trainset 회차 7 cpt: 공유 _frame 판 고정 frozen·compat 음성 대조·B5 이음매 difflib 멈춤·괄호 안 마침표·겹친 조 열쇠·pkill -f 자기 죽임
 - [project-mix-scale-d2-0532.md](project-mix-scale-d2-0532.md) — mix 실규모 구조(D2-0532): 가벼운 계획 칸+다시 읽기로 바이트 같게·줄 범위 교체 사고·rl 노출 상한 실측
 - [project-trainset-r8-cpt-docs.md](project-trainset-r8-cpt-docs.md) — trainset 회차 8: 약어 정밀도 50→86%·판결류 인라인 조문·[가-하] 함정·ROOT 사본 꼴·pgrep 대기 자기 매칭·진행 중 run 상태
+- [project-sftgen-v12-audit28-fixes.md](project-sftgen-v12-audit28-fixes.md) — sftgen 묶음 1.2 감사 고침: 시범 채택분 재생 틀·잘린 조각은 이웃 조각으로·규칙 yaml 지문 박기·py.sh 상대 경로 사고

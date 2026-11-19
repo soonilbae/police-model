@@ -614,6 +614,12 @@ def applies(cid: str, su: T.SlotUnit) -> bool:
         return su.core.kind != "none"
     if cid == "sg.answer_not_in_question":
         return su.core.kind in ("term", "set", "rule")
+    if cid == "sg.q_situation":
+        return su.form == "situation_to_rule"
+    if cid in ("sg.q_no_invented_order", "sg.a_no_invented_order"):
+        return su.form != "procedure_order"
+    if cid == "sg.a_list_scope":
+        return su.core.kind in ("steps", "set")
     return True
 
 

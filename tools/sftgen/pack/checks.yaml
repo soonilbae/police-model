@@ -1,4 +1,4 @@
-# SFT 문답 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/sftgen.md §8(판 1.1).
+# SFT 문답 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/sftgen.md §8(판 1.1) · §25(묶음 1.2 — 검사 넷 더함).
 # 모두 탈락 검사(always) — 「기록만」 모드는 판 1.1 에 없다. sg.a_fact_consistency 안의 켜는 갈래(수치+경계어·부정·양태·단서)만 파라미터 fact_checks 가 정한다.
 # 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다. 검사 id 는 단계를 통틀어 하나씩만(GE122).
 # 같은 run 안 질문 일치 중복(sg.dedup)은 이 목록이 아니라 run 끝 훅(GenTool.after_run)이 본다(GE101).
@@ -12,6 +12,8 @@ checks:
   - {name: sg.q_no_new_values, step: question, always: true}
   - {name: sg.eval_match, step: question, always: true}
   - {name: sg.eval_near, step: question, always: true}
+  - {name: sg.q_situation, step: question, always: true}            # 묶음 1.2: 사례 적용 질문에 구체 상황(서술문·「… 한 경우」·「… 해당하는지」) — 배경·성격 질문 탈락
+  - {name: sg.q_no_invented_order, step: question, always: true}    # 묶음 1.2: 절차 순서 꼴이 아닌 질문이 원문에 없는 「단계별·순서대로」 틀을 씌움
   - {name: sg.a_language, step: answer, always: true}
   - {name: sg.evidence_in_source, step: answer, always: true}
   - {name: sg.core_present, step: answer, always: true}
@@ -22,3 +24,5 @@ checks:
   - {name: sg.a_no_context_reference, step: answer, always: true}
   - {name: sg.a_source_named, step: answer, always: true}
   - {name: sg.not_question_echo, step: answer, always: true}
+  - {name: sg.a_no_invented_order, step: answer, always: true}      # 묶음 1.2: 같은 검사의 응답 쪽(병렬 항목을 단계·순서로 꾸밈)
+  - {name: sg.a_list_scope, step: answer, always: true}             # 묶음 1.2: 응답의 순서 열거(첫째…)가 핵심 목록 원소보다 많음
