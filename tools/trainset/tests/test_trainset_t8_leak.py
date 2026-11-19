@@ -76,6 +76,9 @@ def test_leak_judge_normalized_names():
     assert hit(k, "가나다라법 제2조 제1항, 제5조 의 관계")  # 이음만 — 앞 이름 이어받음
     assert hit(k, "가나다라법이 제5조 에서 정한 것")  # 이름 뒤 조사 하나
     assert hit(["가나다라법시행령|제5조"], "가나다라법 제2조, 같은 법 시행령 제5조")
+    assert hit(k, "가나다라법 5조 1항 의 의미")  # 「제」 없는 조 표기
+    assert not hit(k, "공사대금 5조 원의 지급 여부")  # 앞이 법령 이름이 아닌 수+조
+    assert hit(k, "가나다라법 제2조 제2의7호, 제5조 의 관계")  # 「제N의M호」 이음 뒤 이어받음
     # 경계 — 다른 조·다른 법령·부칙·시행령은 맞지 않음
     assert not hit(k, "구 가나다라법 제5조의2 의 의미")
     assert not hit(k, "가나다라법 시행령 제5조 의 의미")

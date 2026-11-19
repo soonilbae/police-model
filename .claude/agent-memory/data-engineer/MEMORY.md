@@ -46,3 +46,4 @@
 - [trainset 회차 8 cpt 검증 2026-11-18](project_trainset_r8_cpt_check.md) — 판례 통과(삭제 조 4.2%)·019 단서 85% 잘림·admrul 첨부 16문서·이름 머리 ID/#·115 killed, /tmp/cpt8de
 - [heldsuite H1 건조 점검 2026-11-19](project_heldsuite_h1_check.md) — 수지·보존 몫 통과, prec 정답 노출 탐지 무력 240/500·잡음 꼴 211/500, case 묶음 249 원인
 - [heldsuite H2 건조 점검 2026-11-19](project_heldsuite_h2_check.md) — 수지·적격·만료일 독립 일치, issue 깨진 열쇠 126/500·노출 놓침 29, 스크립트 위치
+- [T8 노출 정규화 검증 2026-11-19](project_t8b_leak_norm_check.md) — 수지·재현 일치, 오탐 0/54, 남는 노출 0.8%(제 없는 조 표기 301), t8b/de
