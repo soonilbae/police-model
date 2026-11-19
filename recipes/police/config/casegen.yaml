@@ -1,0 +1,13 @@
+# police-model 설정 — casegen(판례 사안 적용 학습 자료 생성). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만). 바꿀 값은 config.local.yaml 에.
+#
+# 계약 문안 docs/tools/casegen.md §9(2026-11-19 — 구현 대기). 지금은 **주석 제안만**(읽는 도구 없음 — 실키 전환은 구현 회차 1 이 시험 선언 집합과 함께).
+# 공통 값(모델 한 쌍·샘플링·호출 상한·멈출 기준)은 config/synth.yaml 의 기존 생성 공통 키, 공용 기준(보기 길이·기록 근거·옮김 상한·실존 인물 차단 목록)은
+# config/synth.yaml 의 synth.generated_mcq·synth.case_application(주석 제안) — 여기 다시 두지 않습니다.
+#
+# casegen:
+#   min_facts_chars: 250             # 범죄사실 절이 이보다 짧은 판결은 생성 전에 뺌(시범 조사 §4.4 ④ — 250자 이상 1,800 ㉡)
+#   questions_per_case: {min: 3, max: 5}
+#   forms: {}                        # 꼴 켬·끔 표(빈 표 = cg-forms-1 전부 켬 — 계약 §6.2)
+#   offense_table_review: {filled_path: null, filled_sha256: null, judges: 2}   # 죄명 표 두 에이전트 판정 파일(D2-0520 ① — trainset 규칙표 선례). null 이면 모든 자리가 offense_not_adopted
+#   first_look_units: 20             # 첫 보기 자리 수(D2-0554 ① 「파일럿 20」)
+#   bulk_enabled: false              # 대량 단계 켜짐 — 감사 통과 뒤 사람이 켬

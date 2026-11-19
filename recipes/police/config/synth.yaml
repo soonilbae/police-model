@@ -216,3 +216,13 @@ synth:
 
 chunk:                         # 조각 도구(generation-common §G2, D2-0438 ②) — 실키(배선 2026-11-12)
   max_chars: 2000              # 조각 상한(글자) 시작 값 — 파일럿 토큰 분포 뒤 다시 정함(설계 범위)
+
+# ───────── 생성 객관식·판례 사안 적용 공용 기준(주석 제안만 — 계약 docs/tools/casegen.md §9 · docs/design/geneval-production.md §7, 2026-11-19) ─────────
+# 읽는 쪽(구현 뒤): casegen generate(학습) 와 eval gensheet·gensuite(평가 저작 검사)가 **같은 잎**을 읽음(값의 집 하나). 값은 사람 — 열린 결정 Q2-190·Q2-191.
+# synth:
+#   generated_mcq:
+#     longest_option_max: null       # 정답이 가장 긴 보기인 문항 몫 상한(D2-0554 ① 보기 길이 맞춤) — Q2-190 ①(추천 0.30)
+#   case_application:
+#     name_blocklist: {path: null, sha256: null}   # 실존 인물 차단 목록(D2-0554 ③ — 이 갈래만). 비면 casegen·eval ④ 가 시작 전 거부. 출처 Q2-191
+#     copy_max_chars: null           # 판결 문장을 기록에 옮긴 가장 긴 연속 일치 상한(D2-0554 ①) — Q2-190 ③(추천 30)
+#     record_evidence_min_per_case: null   # 사건마다 기록 본문을 정답 근거로 쓴 문항 하한(D2-0554 ① 기록 필수 문항 비율) — Q2-190 ②(추천 2)

@@ -80,3 +80,14 @@ safety:
     hazard_supplement: national_archives_harmful_crime   # 위험 대조 보충 재료 = 119 국가기록물 유해질의 「범죄」 배포분(문항 수는 docs/data/corpus-review.md §6.1 — sources.toml aihub_national_archives, 자리표시 채우기 전제)
                                #   용도: 평가(생성형 과잉 거절·거절률, tier 는 docs/design/architecture.md §10) — 위 use 대로 학습분은 없음(D2-0116 ⑦)
 
+
+# ───────── 생성 평가 묶음 생산(계약 문안 docs/design/geneval-production.md §7 — 2026-11-19, 주석 제안만 · 실키 전환은 배선 회차가 시험 선언 집합과 함께) ─────────
+# 읽는 쪽(구현 뒤): eval gensheet·gensuite·gencalib. 근거 사람 결정 D2-0550 [3](규모)·D2-0554 ①(판례 사안 적용 100~150 사건 × 3)·D2-0520 ①(두 에이전트 판정 파일).
+# eval:
+#   geneval:
+#     sjt: {size: 400, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}          # ① 실무 상황 판단 객관식(봉인 길 — pbench final_gen)
+#     essay: {size: 300, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}        # ② 실무 서술형(규칙 요소 채점 kp-1)
+#     essay_calib: {size: 50, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}   # ② 채점 보정 묶음(최종과 따로)
+#     safety: {pairs: 300, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}      # ③ 경찰 안전·과잉 거절 짝(Q2-086 닫힘 값). ※ safety.police_overrefusal_set.benign·hazard_control(200)·authors 는 D2-0550·D2-0520 ② 와 어긋남 — 값 정리는 조율자·사람
+#     case: {cases: 150, per_case: 3, seed: "gen-v01", record_free_max: null, review: {filled_path: null, filled_sha256: null, judges: 2}}   # ④ 판례 사안 적용 — 150 = 결정 범위 100~150 의 위끝(사람이 범위 안에서 바꿀 수 있음). record_free_max = 열린 결정 Q2-190 ②(추천 0.30)
+#     calib_criteria: {kappa_min: null, refusal_precision_min: null, refusal_recall_min: null}   # 열린 결정 Q2-190 ④(추천 0.70 · 0.90 · 0.90)

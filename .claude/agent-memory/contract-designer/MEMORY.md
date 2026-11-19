@@ -44,7 +44,7 @@
 - [feedback_decision_rollout_cascade.md](feedback_decision_rollout_cascade.md) — 결정 반영 중 후속 결정 연쇄·결정 행이 인용한 하위 번호 오기(D2-0167 ②↔①) 처리, 같은 양 두 표현 금지
 - [feedback_key_impact_analysis.md](feedback_key_impact_analysis.md) — 키·정체성 안 분석: 규칙 판=전 산출물 무효, manifest 사본=전 도구 재계산, resolved_config 머리도 content, derivation_key 에 engine 칸 있음
 - [feedback_rule_vs_human_value_scope.md](feedback_rule_vs_human_value_scope.md) — 새 규칙이 사람 기준값과 맞닿을 때 사례를 사람 규칙 표시로 교차 집계해 그 범위만 Q2 로, 나머지는 계약에
-- [feedback_platform_flows_and_common_forms.md](feedback_platform_flows_and_common_forms.md) — 흐름 비강제·꼴 통일 선언: next --stage 가 이미 흐름, 뿌리 타입 이름 유지+is_a, spine 입력 타입 대조 없음
+- [feedback_platform_flows_and_common_forms.md](feedback_platform_flows_and_common_forms.md) — 흐름 비강제·꼴 통일 선언: next --stage 가 이미 흐름, 뿌리 타입 이름 유지+is_a, spine 입력 타입 대조는 이제 FL-04(is_a 하위 허용)
 - [feedback_sample_param_and_hf_adapters.md](feedback_sample_param_and_hf_adapters.md) — 표본 축 추가는 sample 안 키로(spine --limit 안내 우선순위 함정), HF jsonl NaN 리터럴, 주석 열 설명 실측, 표본 단계 신설 비용
 - [feedback_run_end_screen_and_record_filters.md](feedback_run_end_screen_and_record_filters.md) — 끝 화면 문구=cli_ko [screen.run]+<도구>.sample 규약, ingest 운영 명령은 shim, 레코드 거름=등록만 확장, 외삽 단계별 식
 - [feedback_approval_lock_and_postcheck_timing.md](feedback_approval_lock_and_postcheck_timing.md) — 표본 전용 승인 잠금(어댑터 집합·기존 이름)·후검사 시간은 상태 파일·보정 순환 검증 피하기·결정 결과 먼저 재기
@@ -85,3 +85,4 @@
 - [feedback_extra_blocklist_and_open_suites.md](feedback_extra_blocklist_and_open_suites.md) — 봉인 못 고칠 때 차단 넓히기=새 생산자+mix blocklist_add, 문서 쪽은 Q2, 폐포 시험, 잎 단위 읽기, Edit 잘린 줄 함정
 - [feedback_block_material_and_near_keys.md](feedback_block_material_and_near_keys.md) — 차단 전부 집행: mix 는 meta.qa 만 대조(rl 만 대체)·질문 null 꼴·근접은 학습 쪽 열쇠로 얹기·공통 검사 예외 과제
 - [feedback_pin_check_material_parents_vs_resolved_config.md](feedback_pin_check_material_parents_vs_resolved_config.md) — 판 고정 검사 재료: 제어 입력은 부모 아님 → resolved_config params.<역할>.content_id 로(S19)
+- [feedback_agent_authored_eval_intake.md](feedback_agent_authored_eval_intake.md) — 에이전트 저작 평가 파일 반입: ingest 평가 전용 행·판정 파일 글 금지·학습 쌍은 D2-0068 ② 충돌·역할 이름 겹침·FL-04 is_a

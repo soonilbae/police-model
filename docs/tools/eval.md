@@ -866,6 +866,8 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval(〔D2-0552〕 HAE-RAE 도 같음)은 정제
 
 3. **보고**: 생성 평가 묶음은 주 결과(기출 1,414)와 섞지 않고 **별도 갈래**로 보고한다(D2-0546 — 21.5 의 「생성 갈래」 줄).
 
+〔생산 계약 연결 — 2026-11-19, `docs/design/geneval-production.md`(정본) · D2-0550 · D2-0554〕 위 자리를 이렇게 채운다(이 절의 다른 문장은 그대로): (가) 생성 평가 묶음 타입 = **`held_suite`**(②③ 과 ④ 판례 사안 적용 — eval 새 명령 `gensuite` 가 생산) → `trainblock` 의 **`gen_suites` 역할은 두지 않고 `suites` 로 받는다**(21.2.3 표의 단서대로 — 한 역할 한 타입). 저작 문항 반입(ingest `bench_items` 모양 `authored_items`)은 평가 전용 원천 행이라 21.2.3 ⑨ 폐포 시험이 `bench_qa` 에도 자동으로 요구한다(정확 일치 열쇠가 두 길로 겹쳐 지어짐 — 무해). (나) 경찰 안전·과잉 거절 묶음은 정답 글이 없어 `block_view.answer = null` — 21.2.3 ③ 「묶음 문항은 모두 두 열쇠」의 예외로 `question` 열쇠만 짓는다. (다) `gennear` 의 `gen` = `held_suite`(②③④), 그리고 ① 실무 상황 판단 객관식의 근접 대조 자리(재감사 S27)는 **새 역할 `gen_mcq`: bench_candidates**(`gensuite` 의 봉인 전 열린 산출 — 봉인 묶음을 열린 단계가 읽지 않음). (라) 고정 전 근접 대조(평가 → 학습)는 생산 명령 `gensheet` 가 같은 함수·같은 값(`holdout.near_dup`)으로 하고 근접 문항을 시트에서 바로 빼므로, **21.6 의 `eval_gennear_pre` run 은 쓰지 않는다**(`near_items` 를 생산 쪽 입력으로 되먹일 자리가 필요 없음).
+
 ### 21.3 떼어 둔 몫 평가 묶음 — `heldsuite`
 
 #### 21.3.1 공통 규칙
