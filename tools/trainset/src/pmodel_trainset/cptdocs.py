@@ -592,6 +592,106 @@ def headings(text: str) -> tuple[str, list[tuple[int, str]]]:
     return first, heads
 
 
+# ── AI Hub 판결류의 이름(사람 결정 D2-0536 ② — 회차 9) ──
+#: 문서 첫 `# ` 머리줄은 이 원천들에서 「판례 316312」·「법령 009374」·「[사건번호]」 같은 번호라 이름이 아님 → 문서 안 사건명 칸만 씀. 칸이 없으면 이름 없음(no_title)
+#: 019 판결문 머리: 「<사건명> (판례, <사건번호>)」 줄(긴 이름은 「...」 로 잘림)
+_J019_SHORT = re.compile(r'^"?(?P<name>.+?)"?\s*\(판례,\s*(?P<no>.+?)\)\s*$')
+_J_DATE = re.compile(r"\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.")
+#: 헌법재판소 결정례 「## 전문」 머리: 「<사건명> ⏎ (전원재판부 …」 또는 「사 건 <헌재 사건번호>[, …] <사건명>」
+_JDEC_PANEL = re.compile(r"^\(\s*(?:전원재판부|지정재판부|제\s*\d\s*지정재판부)")
+_JDEC_NO = r"\d{2,4}\s*헌\s*[가-힣]{1,2}\s*\d+"
+#: 사건번호 열(「2019헌바47, 386, 2019헌바81(병합)」 — 같은 앞자리를 줄인 번호·병합 표지 포함) 뒤가 사건명
+_JDEC_CASE = re.compile(
+    rf"^사\s*건\s+{_JDEC_NO}(?:\s*[,·]\s*(?:\d{{2,4}}\s*헌\s*[가-힣]{{1,2}}\s*)?\d+)*(?:\s*\(병합\))?\s*[,·]?\s*(?P<name>[^\d\s,·].*)$"
+)
+_HANGUL = re.compile(r"[가-힣]")
+
+
+def _nz(s: str) -> str:
+    return re.sub(r"\s", "", s)
+
+
+def _first_lines(text: str, start: int, k: int) -> list[str]:
+    out: list[str] = []
+    for ln in text[start:].split("\n"):
+        if ln.strip():
+            out.append(ln.strip())
+            if len(out) >= k:
+                break
+    return out
+
+
+def _text_name(s: str) -> str:
+    """본문에서 뽑은 사건명 후보 → 이름(따옴표 뗌 · 한글이 있고 NAME_MAX 자 이하 · 머리 칸 글자가 섞이지 않음). 못 쓰면 빈 글."""
+    nm = unicodedata.normalize("NFC", s.strip().strip('"“”').strip().rstrip(",·").strip())
+    return nm if nm and _HANGUL.search(nm) and len(nm) <= NAME_MAX and "(판례," not in nm else ""
+
+
+def _name_019(text: str, stem: str) -> str:
+    """019 판결문(PDF 렌더) 머리의 사건명 칸: 법원 줄(법원·선고일·사건번호 — 사건번호 = 원천 칸 file_stem) 바로 앞 줄이 사건명 칸의 시작이면 그 줄
+    (앞앞 줄이 문서 머리·「법제처 …」 줄·「(판례, 사건번호)」 줄 — 아니면 여러 줄로 감긴 이름이라 줄 하나로 못 씀), 아니면 「<사건명> (판례, <사건번호>)」 줄의 이름
+    (「...」 로 잘렸으면 없음)."""
+    ls = _first_lines(text, 0, 9)
+    ls = ls[1:] if ls and ls[0].startswith("#") else ls
+    no = _nz(stem)
+    if not no:
+        return ""
+    court = next(
+        (
+            i
+            for i, x in enumerate(ls)
+            if no in _nz(x).rstrip("]") and _J_DATE.search(x) and "," in x
+        ),
+        None,
+    )
+    short = next(
+        (i for i, x in enumerate(ls) if (m := _J019_SHORT.match(x)) and _nz(m.group("no")) == no),
+        None,
+    )
+    if court is not None and court >= 1:
+        prev2 = ls[court - 2] if court >= 2 else None
+        if prev2 is None or prev2.startswith("법제처") or short == court - 2:
+            return _text_name(ls[court - 1])
+    if short is not None:
+        m = _J019_SHORT.match(ls[short])
+        s = m.group("name").strip() if m else ""
+        return "" if s.endswith("...") else _text_name(s)
+    return ""
+
+
+def _name_decision(text: str) -> str:
+    """헌법재판소 결정례(형사·행정 lawqa_decision) 「## 전문」 머리의 사건명 칸."""
+    i = text.find("\n## 전문\n")
+    if i < 0:
+        return ""
+    ls = _first_lines(text, i + len("\n## 전문\n"), 6)
+    if len(ls) >= 2 and _JDEC_PANEL.match(ls[1]) and not ls[0].startswith(("【", "(", "#")):
+        return _text_name(ls[0])
+    for x in ls:
+        m = _JDEC_CASE.match(x)
+        if m:
+            return _text_name(m.group("name"))
+    return ""
+
+
+def judgment_name(doc: Mapping[str, Any]) -> str:
+    """AI Hub 판결류 문서 → 질문 머리의 이름(§19.4 공통 — D2-0536 ②). 115 = 원천 칸 `metadata.src.사건명`(그대로 — 길이 상한 없음) ·
+    019 = 판결문 머리의 사건명 칸 · 형사·행정 결정례 = 「## 전문」 머리의 사건명 칸 · 형사·행정의 판례·법령·해석례 = 문서 안에 사건명·법령명 칸이 없음 → 빈 글(no_title)."""
+    md = doc.get("metadata") or {}
+    src = md.get("src") or {}
+    text = str(doc.get("text") or "")
+    if "사건명" in src:
+        v = src.get("사건명")
+        s = unicodedata.normalize("NFC", str(v).strip()) if v is not None else ""
+        return "" if s in ("", "None") else s
+    kind = md.get("doc_kind")
+    if kind == "p019_judgment":
+        return _name_019(text, str(src.get("file_stem") or ""))
+    if kind == "lawqa_decision":
+        return _name_decision(text)
+    return ""
+
+
 #: 마침표 바로 뒤에 붙은 항 표지(「…결정한다.② 결정은 …」) — AI Hub 판결류가 인용 조문을 한 줄로 이어 씀(실데이터 표본: 단서 답에 다음 항이 섞임)
 _CIRCLED_JOIN = re.compile(r"\.(?=[①-⑳])")
 
@@ -618,8 +718,11 @@ def doc_doc_cands(
     did, src, text = str(doc["id"]), str(doc.get("source")), str(doc.get("text") or "")
     first, heads = headings(text)
     hpos = [p for p, _t in heads]
+    jname = judgment_name(doc) if judgment else ""
 
     def name_at(pos: int) -> str:
+        if judgment:  # 머리줄은 번호·절 이름(「판례내용」·「이유」)이라 쓰지 않음 — 문서 안 사건명 칸만(D2-0536 ②)
+            return jname
         if first:
             return first
         i = next((k for k in range(len(hpos) - 1, -1, -1) if hpos[k] < pos), None)

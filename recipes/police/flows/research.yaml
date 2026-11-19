@@ -110,6 +110,20 @@ uses:
   - trainset_build_aihub_mrc016
   - trainset_build_aihub_mrc151
   - trainset_build_aihub_news_mrc
+  - chunk_cpt   # trainset 판 2 CPT 규칙 문답 배선(회차 9 — trainset 계약 §19, D2-0528 ①·D2-0530·D2-0536): 조각 산출이 없던 원천 다섯의 조각
+  - trainset_cpt_law
+  - trainset_cpt_admrul
+  - trainset_cpt_admrul_hwp_md
+  - trainset_cpt_precedent
+  - trainset_cpt_police_manual
+  - trainset_cpt_police_textbook
+  - trainset_cpt_police_investigation_textbook
+  - trainset_cpt_kci
+  - trainset_cpt_police_journal
+  - trainset_cpt_aihub_criminal
+  - trainset_cpt_aihub_admin
+  - trainset_cpt_aihub_019
+  - trainset_cpt_aihub_115
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 planned: [screen, probe, integrate, select, pilot, sft, rl, safety, report]
