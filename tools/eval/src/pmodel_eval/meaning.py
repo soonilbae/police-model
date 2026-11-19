@@ -61,6 +61,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "eval.forms.unmarked_items": "evaluate(표지 입력이 있을 때만): 표지를 못 단 채점 문항 수(표지 줄이 없거나 unmarked) — 하위 점수 n 합 + 이 수 = 채점 문항 수",
         "eval.forms_counts": "forms(item_forms 산출): {rows, by_source{원천: {case, other, unmarked, src_type{유형|null: {case, other}}}}, unmarked} — 표지 줄 수와 원천별 셈",
         "eval.sheet_strata": "forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}",
+        "eval.held_suite": "heldsuite(held_suite 산출): {task, rule, selected_ids_sha256, counts{eligible, selected, scored{줄 과제: n}, unexposed{줄 과제: 노출 제외 열의 n}, answer_in_prompt{줄 과제: n}, groups(묶음 수 — 묶음 붓스트랩 단위), group_max, groups_multi, by_stratum, exposure{held_out, in_cpt, unknown}}, excluded{사유: n}, chance{줄 과제: {set, count, n, f1}}, prompt_chars{min, q1, median, q3, max}, answer_chars_max, detail{과제별 재료 셈}, sample{limit, selected_full}|null}",
         "eval.formcheck_summary": "formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}"
     }
 }  # GENERATED

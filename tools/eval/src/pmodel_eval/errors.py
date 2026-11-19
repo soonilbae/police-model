@@ -10,7 +10,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_invalid": {
         "class": "config",
         "exit": 2,
-        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다. heldsuite 는 task 와 그 과제의 입력·seed·size·strata(config eval.held_suites)만 받습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
     },
     "param_value_not_implemented": {
         "class": "config",
@@ -111,6 +111,21 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "human",
         "exit": 2,
         "recovery": "양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 judgments_sha256 을 새 값(메시지에 적음)으로 바꿉니다",
+    },
+    "held_input_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "떼어 둔 몫 묶음의 입력 판이 맞지 않습니다 — 019 반입 기록이 보존 목록을 지은 판이 아니거나, 법령 문답 반입마다 그 반입으로 학습 자료를 지은 trainset 산출(law_train)이 정확히 하나가 아니거나, 그 산출이 쓴 보존 목록 판(resolved_config 의 registry_final)이 이 묶음의 보존 목록과 다릅니다(메시지의 content_id 앞 12자). 레시피 입력 참조를 같은 판(@v<N>)으로 맞춥니다",
+    },
+    "held_empty": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "고른 문항이 0 입니다 — 보존 목록 판과 원천 이름을 확인합니다(`pmodel show <보존 목록 단계>`)",
+    },
+    "held_short": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "적격 문항이 규모보다 적습니다(메시지의 수/규모) — 조용히 적게 내지 않습니다. 층 순서·제외 사유 measure 를 보고 사람이 규모(config eval.held_suites.size)를 정합니다",
     },
     "oom": {
         "class": "resource",

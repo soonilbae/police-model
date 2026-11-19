@@ -4,6 +4,7 @@
 
     python -m pmodel_eval evaluate --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_eval forms|formcheck --params … --out … --run-dir … [--precheck-only]   (문항 꼴 표지 — docs/tools/eval.md §18)
+    python -m pmodel_eval heldsuite --params … --out … --run-dir … [--precheck-only]   (떼어 둔 몫 평가 묶음 — docs/tools/eval.md §21.3)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -467,6 +468,14 @@ def main(argv: list[str] | None = None) -> int:
     fc.add_argument("--run-dir", required=True)
     fc.add_argument("--corpus-dir")
     fc.add_argument("--precheck-only", action="store_true")
+    hs = sub.add_parser(
+        "heldsuite", help="보존 목록 + 재료 → held_suite(떼어 둔 몫 평가 묶음, 과제 하나)"
+    )
+    hs.add_argument("--params", required=True)
+    hs.add_argument("--out", required=True)
+    hs.add_argument("--run-dir", required=True)
+    hs.add_argument("--corpus-dir")
+    hs.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -477,6 +486,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_evaluate(a, argv)
     if a.cmd in FF.COMMANDS:
         return FF.cmd_run(a.cmd, a, argv)
+    if a.cmd == "heldsuite":
+        from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return heldflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

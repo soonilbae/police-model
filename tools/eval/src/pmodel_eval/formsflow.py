@@ -94,6 +94,19 @@ FOREIGN = {
         "bootstrap_n",
     ),
 }
+#: heldsuite 전용 칸(eval.md §21.3) — forms·formcheck 에 값이 있으면 param_invalid
+HELD_FOREIGN = (
+    "task",
+    "seed",
+    "size",
+    "strata",
+    "registry",
+    "case_qa",
+    "law_qa",
+    "law_train",
+    "statute",
+    "prec",
+)
 COMMON_FOREIGN_SEED = ("fewshot_seed",)
 COMMON_TOP = {"manifest.json", "measures.json", "resolved_config.yaml"}
 FORMS_TOP = {"forms.json", *COMMON_TOP}
@@ -408,7 +421,7 @@ def sheet_boundary(
 
 
 def _foreign_problems(raw: Mapping[str, Any], command: str, plan: FormsPlan) -> None:
-    bad = [k for k in FOREIGN[command] if raw.get(k) is not None]
+    bad = [k for k in (*FOREIGN[command], *HELD_FOREIGN) if raw.get(k) is not None]
     if command == "formcheck" and raw.get("forms_seed") not in (None, 0):
         bad.append("forms_seed")
     if raw.get("fewshot_seed") is not None:

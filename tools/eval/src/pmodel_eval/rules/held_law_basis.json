@@ -1,0 +1,32 @@
+{
+  "rule": "hs-law-1",
+  "task": "law_basis",
+  "doc": "법령 근거 찾기(eval.md §21.3.2 ②) — 법령 문답 하위(law_qa) ∧ 정답 조(원천 칸 title + smClass, trainset 과 같은 함수)가 보존 목록 v0.1 의 법령 조 단위(법령 정제 문서 + 조 열쇠). 층 순서대로 앞에서부터 채움.",
+  "subset": "law_qa",
+  "strata": [
+    "aihub_criminal",
+    "aihub_admin"
+  ],
+  "line_tasks": {
+    "law_basis": {
+      "instruction": "다음 질문의 근거가 되는 법령 이름과 조를 적으세요. 법령 이름은 줄이지 않고 씁니다. 마지막 줄에 답: <법령 이름> 제<n>조 꼴로 씁니다.",
+      "verifier": {
+        "ref": "exact-1",
+        "args": {
+          "norm": "article"
+        }
+      },
+      "excluded": [
+        "source_excluded",
+        "prompt_missing",
+        "article_unparsed",
+        "article_unlocated",
+        "answer_in_prompt"
+      ]
+    }
+  },
+  "answer_in_prompt": "질문에 정답 조 열쇠가 듦 — article_keys(질문, 법령 이름 이어받음) ∋ 정답 열쇠 또는 질문(공백 뺌)에 「제N조」(뒤에 「의M」 없이)가 그대로(trainset T2 강화학습 거름과 같은 판정). 고르기 전에 뺌",
+  "exposure": "in_cpt(질문은 학습에서 빠지고 법령 원문은 CPT 에 남음 — keep_in_cpt)",
+  "group": "law:<정답 조 열쇠(article-1)>",
+  "block_view_rule": "question = 원천 질문 칸(prompt.question) · answer = 정답 「<법령 이름> 제N조」"
+}

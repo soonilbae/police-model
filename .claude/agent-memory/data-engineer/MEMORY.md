@@ -44,3 +44,4 @@
 - [trainset 회차 4 검증 2026-11-17](project_trainset_r4_check.md) — 수지·B1·시트 100/100 일치, 019 중복 표시=판례 대표라 1,421 손실, T4 우연 정답률 정의 과소(0.22 대 0.38)
 - [trainset 회차 7 cpt 검증 2026-11-18](project_trainset_r7_cpt_check.md) — 구조 통과·품질 4종(행정규칙 호 붙음·정의 위임 문구 52%·괄호 잘림·준용 내지), /tmp/cpt7de
 - [trainset 회차 8 cpt 검증 2026-11-18](project_trainset_r8_cpt_check.md) — 판례 통과(삭제 조 4.2%)·019 단서 85% 잘림·admrul 첨부 16문서·이름 머리 ID/#·115 killed, /tmp/cpt8de
+- [heldsuite H1 건조 점검 2026-11-19](project_heldsuite_h1_check.md) — 수지·보존 몫 통과, prec 정답 노출 탐지 무력 240/500·잡음 꼴 211/500, case 묶음 249 원인

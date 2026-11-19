@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""eval 파라미터(계약 판 1 — docs/tools/eval.md §4 · 문항 꼴 표지 §18.4). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
+"""eval 파라미터(계약 판 1 — docs/tools/eval.md §4 · 문항 꼴 표지 §18.4 · 떼어 둔 몫 평가 묶음 §21.3). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
-세 명령(evaluate·forms·formcheck)의 합집합 한 모델이다. 명령마다 필요한 칸은 precheck 가 검사한다(필수 칸도 모델 위에서는
+네 명령(evaluate·forms·formcheck·heldsuite)의 합집합 한 모델이다. 명령마다 필요한 칸은 precheck 가 검사한다(필수 칸도 모델 위에서는
 선택 — verdict·trainset 의 선례). 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다.
 """
 
@@ -156,11 +156,77 @@ class EvalParams(BaseModel):
             "doc": "forms 의 시트 뽑기 시드(도구 기본값 0 — 바꾸면 새 시트, eval.md §18.4). evaluate·formcheck 에는 주지 않음"
         },
     )
+    task: Literal["case", "law_basis", "issue", "grounding", "prec_articles", "deadline"] | None = (
+        Field(
+            default=None,
+            json_schema_extra={
+                "doc": "heldsuite 의 과제(config eval.held_suites.task_ids 의 배선 값, eval.md §21.3.2) — heldsuite 필수. 과제마다 받는 입력 역할이 정해져 있음(precheck inputs.task_roles)",
+                "implemented": ["case", "law_basis", "prec_articles"],
+            },
+        )
+    )
+    seed: int | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "heldsuite 표본 씨앗(config eval.held_suites.seed) — 층 안 순서 = sha256(held:<과제>:<seed>:<문항 id>). 표본을 고르는 과제(law_basis·prec_articles)는 필수, case 는 주지 않음(288 전부)"
+        },
+    )
+    size: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "heldsuite 규모(config eval.held_suites.size) — 적격 문항이 이보다 적으면 held_short(조용히 적게 내지 않음). 표본을 고르는 과제는 필수, case 는 주지 않음"
+        },
+    )
+    strata: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "heldsuite 층 순서(config eval.held_suites.strata.<과제>) — 앞 층부터 채움. 그 과제의 층 이름 전부를 한 번씩(law_basis: aihub_criminal·aihub_admin, prec_articles: time_split·other). case 는 주지 않음"
+        },
+    )
+    registry: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite 의 보존 목록 id_registry 참조(판 고정 @v<N> — eval.md §21.3.1). 레코드·문서 재료를 고르는 기준(제어 — 권리 싣지 않음)"
+        },
+    )
+    case_qa: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite case 의 019 반입 qa_jsonl 참조 — 보존 목록을 지은 판이어야 함(inputs.registry_qa_lineage)"
+        },
+    )
+    law_qa: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite law_basis 의 법령 문답 반입 qa_jsonl 참조들(형사법·행정법 — 입력마다 원천 하나)"
+        },
+    )
+    law_train: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite law_basis 의 trainset 지시학습 산출 sft_jsonl 참조들(제어 — law_qa 마다 그 반입을 qa 부모로 가진 산출 하나, resolved_config 의 registry_final 이 이 보존 목록 판: inputs.law_train_pin)"
+        },
+    )
+    statute: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite law_basis 의 법령 정제 clean_text_jsonl 참조 — 보존 조 단위의 문서 id 를 법령 이름으로 읽고 정답 조를 찾는 재료"
+        },
+    )
+    prec: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite prec_articles 의 판례 정제 clean_text_jsonl 참조 — 보존 문서 단위의 판시사항·참조조문 구간"
+        },
+    )
     limit: int | None = Field(
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시"
+            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만"
         },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(

@@ -1,0 +1,30 @@
+{
+  "rule": "hs-prec-1",
+  "task": "prec_articles",
+  "doc": "판례 참조조문(eval.md §21.3.2 ⑤) — 보존 목록 v0.1 의 판례 문서 단위. 프롬프트 = 판시사항 구간, 정답 = 참조조문 구간의 article-1 열쇠 집합(trainset 과 같은 구간·열쇠 함수). 층 = 시점 분리 → 그 밖.",
+  "source": "precedent",
+  "strata": [
+    "time_split",
+    "other"
+  ],
+  "line_tasks": {
+    "prec_articles": {
+      "instruction": "이 판시사항과 관련된 법령 조문을 모두 적으세요. 마지막 줄에 답: <법령 이름> 제<n>조, … 꼴로 씁니다.",
+      "verifier": {
+        "ref": "set-f1-1",
+        "args": {
+          "item": "article"
+        }
+      },
+      "excluded": [
+        "doc_missing",
+        "section_missing",
+        "reference_missing",
+        "answer_in_prompt"
+      ]
+    }
+  },
+  "answer_in_prompt": "판시사항 구간의 article_keys 와 정답 조 열쇠 집합이 하나라도 겹치거나, 공백을 뺀 판시사항에 「<정답 열쇠의 법령 이름>제N조」가 글자 그대로(뒤에 「의M」 없이) 있음. 고르기 전에 뺌",
+  "exposure": "보존 목록 단위의 train_policy = exclude_doc 이면 held_out(원문째 학습에서 빠짐), exclude_item 이면 in_cpt(문서는 학습 쪽에 남음)",
+  "block_view_rule": "question = 판시사항 구간 글 · answer = 정답 조 열쇠를 「<법령 이름> 제N조」로 렌더해 「, 」로 이음"
+}
