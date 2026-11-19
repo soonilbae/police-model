@@ -1,7 +1,7 @@
-# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/sftgen.md §6.1(판 1.1). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/sftgen.md §6.1(판 1.1) · §25(묶음 1.2 — 대량 시범 감사 D2-0539 고침). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐(GE10).
 schema: pack-1
 id: sft-qa
-version: "1.1"                       # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+version: "1.2"                       # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
 purpose: sft
 output: {type: synthetic_sft_jsonl, role: items}     # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-9}                  # 여러 단계 묶음의 앞 단계 글 되살리기(망침 칸·판정 다시 하기 — 계약 §6.3)가 든 엔진 판
@@ -21,7 +21,7 @@ compose:                             # skill 이어 붙이기 — {축} = assign
 prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}. 호출 칸 이름 gen.question·gen.answer·judge·probe 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않음
   gen.question: {id: sgq-2, user: prompts/question.user.txt}
   gen.answer: {id: sga-1, user: prompts/answer.user.txt}
-  judge: {id: sj-1, user: prompts/judge.user.txt}
+  judge: {id: sj-2, user: prompts/judge.user.txt}
 flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔(solve·verify·filter·select 없음 — 자유 응답, 엔진 카드 ③)
   generate:
     steps:

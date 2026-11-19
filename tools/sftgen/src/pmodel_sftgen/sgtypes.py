@@ -13,11 +13,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import core as C
+from . import formfit as FF
 from . import heldmap as HM
 from ._vendor.pmodel_gen import factcheck as FC
 from ._vendor.pmodel_gen import selection as SEL
@@ -247,8 +249,15 @@ def default_span(p: SftgenParams) -> SpanFn:
     )
 
 
-def chunk_slots(p: SftgenParams, ch: Chunk, span: SpanFn | None = None) -> list[SlotUnit]:
-    """한 조각의 자리 — 허용 꼴마다 핵심 후보를 찾고(span 플러그인), 순위로 꼴을 돌아가며 조각당 상한까지(설명형은 다른 꼴 뒤)."""
+def chunk_slots(
+    p: SftgenParams,
+    ch: Chunk,
+    span: SpanFn | None = None,
+    unfit_out: Counter[str] | None = None,
+    edges: FF.Edges | None = None,
+) -> list[SlotUnit]:
+    """한 조각의 자리 — 허용 꼴마다 핵심 후보를 찾고(span 플러그인), 꼴에 맞지 않거나 잘린 조각에 기댄 후보를 거른 뒤(`formfit.unfit` — 묶음 1.2),
+    순위로 꼴을 돌아가며 조각당 상한까지(설명형은 다른 꼴 뒤). 거른 후보는 `unfit_out[<꼴>:<이유>]` 로 셈."""
     span = span or default_span(p)
     by_form: dict[str, list[SlotUnit]] = {}
     for form in forms_of(p, ch.stratum):
@@ -258,6 +267,11 @@ def chunk_slots(p: SftgenParams, ch: Chunk, span: SpanFn | None = None) -> list[
             if (core.start, core.end) in seen:
                 continue
             seen.add((core.start, core.end))
+            why = FF.unfit(ch.text, ch.row, form, core, edges)
+            if why is not None:
+                if unfit_out is not None:
+                    unfit_out[f"{form}:{why}"] += 1
+                continue
             sid = slot_id(ch.id, form, core)
             cands.append(
                 SlotUnit(
@@ -357,13 +371,19 @@ def plan_slots(
     """`held` = 엔진 보존 자리(gc-10 `HeldUnits`) 또는 옛 문서 id 집합(전부 문서째) — 보존 판정은 heldmap(D2-0494)."""
     hv = HM.held_view(held, chunks)
     plans: dict[str, ChunkPlan] = {}
-    for ch in chunks:
+    edges = FF.edges_of(
+        [c.row for c in chunks], [c.text for c in chunks]
+    )  # 잘린 조각 판정의 이웃 끝자락(묶음 1.2)
+    for ch, eg in zip(chunks, edges, strict=True):
         why = _chunk_skip(p, ch, hv)
         if why is not None:
             hk, hkeys = hv.verdict(ch) if why == "held_out" else (None, frozenset())
             plans[ch.id] = ChunkPlan(ch, why, [], held=hk, held_keys=tuple(sorted(hkeys)))
             continue
-        plans[ch.id] = ChunkPlan(ch, None, chunk_slots(p, ch, span))
+        uf: Counter[str] = Counter()
+        plans[ch.id] = ChunkPlan(ch, None, chunk_slots(p, ch, span, uf, eg))
+        if uf:
+            plans[ch.id].stats["unfit"] = dict(uf)
     # 설명형 몫 상한(계획에서 지킴)
     all_slots = [s for pl in plans.values() for s in pl.slots]
     expl = sorted((s for s in all_slots if s.form == "explanatory"), key=lambda s: (s.rank, s.id))

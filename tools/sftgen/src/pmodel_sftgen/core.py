@@ -10,7 +10,8 @@
 - `two_span_compare` → `pair`: 같은 조각 안 같은 종류 두 구간(이웃한 두 조 머리 또는 같은 깊이 이웃 두 마크다운 머리)
 - `explanatory` → `none`: 핵심 없음(조각 전체 — 근거 대조만)
 
-목록 앞 머리가 「순서」를 뜻하는지 같은 내용 낱말 표지는 **기록만**(`lead_order_word` — 파일럿에서 발동·적중을 재고 정함, D2-0468 ⑤).
+목록 앞 머리가 「순서」를 뜻하는지 같은 내용 낱말 표지는 `lead_order_word` 로 기록하고, 판 3(묶음 1.2 — D2-0539 감사)부터 자리 계획이
+`formfit.unfit` 으로 꼴에 맞지 않는 핵심(순서 표지 없는 절차 목록·잘린 조각에 기댄 핵심)을 거른다(규칙 파일 `form_rules.yaml`).
 상수(`STEP_MIN`·`KEY_WORDS`·길이 범위)는 사람 값이 아니라 검사 정의다(계약 §8 끝) — `CORE_RULE` 판 이름이 검사 쪽 지문에 든다.
 """
 
@@ -23,7 +24,7 @@ from typing import Any
 
 from ._vendor.pmodel_gen import factcheck as FC
 
-CORE_RULE = "sg-core-2"
+CORE_RULE = "sg-core-3"  # 판 3(묶음 1.2): 핵심 후보를 formfit 규칙(form_rules.yaml sg-fit-1)으로 거름 — 절차 순서 표지·잘린 조각
 STEP_MIN = 3  # 절차 순서 원소 하한
 SET_MIN = 2  # 요건 원소 하한
 KEY_WORDS = 2  # 원소 열쇠 어구 = 앞쪽 내용 낱말 이만큼
@@ -243,7 +244,11 @@ def _list_core(form: str, kind: str, text: str, block: ListBlock, n_min: int) ->
         None,
         els,
         keys,
-        {"style": block.style, "lead_order_word": bool(_ORDER_WORD.search(block.lead))},
+        {
+            "style": block.style,
+            "lead_order_word": bool(_ORDER_WORD.search(block.lead)),
+            "lead": block.lead,  # 목록 앞 줄(절차 순서 꼴 배정 — formfit.order_evidence)
+        },
     )
 
 

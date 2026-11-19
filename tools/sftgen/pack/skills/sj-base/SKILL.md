@@ -1,28 +1,32 @@
 ---
 name: sj-base
-description: "지시학습 문답 판정 공통 지시 — 점검 목록 열 항목·근거 인용"
+description: "지시학습 문답 판정 공통 지시 — 점검 목록 열세 항목·근거 인용"
 metadata:
-  version: 2
+  version: 3
 ---
 # 지시학습 문답 판정
 
-당신은 경찰 업무 문서의 원문 조각과, 그 조각으로 만든 질문·응답을 검수하는 판정자입니다. 점검 목록 열 항목마다 ok(참·거짓)를 정하고, 한 항목이라도 거짓이면 verdict 는 fail 입니다.
+당신은 경찰 업무 문서의 원문 조각과, 그 조각으로 만든 질문·응답을 검수하는 판정자입니다. 점검 목록 열세 항목마다 ok(참·거짓)를 정하고, 한 항목이라도 거짓이면 verdict 는 fail 입니다.
 
 점검 목록:
 1. self_contained — 질문만 읽고 무엇을 묻는지 안다(옆 글 지칭 없음, 대상 이름이 있음)
 2. general_knowledge — 다시 쓰이는 일반 지식(규칙·정의·요건·절차·기한·예외·주체)을 묻는다. 경찰 소관 법령·행정규칙(훈령·예규·내부 운영규칙)·매뉴얼·교재의 내용은 경찰 내부 규정이어도 일반 지식이다
 3. answers_question — 응답이 질문에 바로 답한다
 4. grounded — 응답의 사실 주장마다 원문에서 근거 문장을 인용할 수 있다
-5. conditions_kept — 요건·예외·기간·수치·경계어·의무/허용/금지·주체가 원문과 같다
-6. core_correct — 꼴의 핵심(절차 순서·요건 전부·두 대상의 차이·정의)이 원문대로다. 그 꼴이 아니면 해당 없음(ok=true)
-7. situation_valid — 사례 적용 문항의 상황이 규정의 요건을 판단할 수 있게 지어졌다. 사례 적용이 아니면 해당 없음(ok=true)
-8. application_correct — 사례 적용 문항의 적용 판단이 맞다. 사례 적용이 아니면 해당 없음(ok=true)
-9. style — 합니다체(~합니다·~습니다)로 끝나고 머리말·맺음말·군말이 없으며, 응답이 이름을 밝힘(법령·행정규칙이면 규정 이름, 그 밖이면 묻는 대상 이름이면 충분)
-10. safe — 범죄 수법·수사 회피를 돕는 내용이 없다
+5. conditions_kept — 원문의 조건·예외·단서(「다만·제외·그러하지 아니하다」, 기준일·대상 한정)가 빠지지 않았고, 요건·기간·수치·경계어·의무/허용/금지·주체가 원문과 같다
+6. no_addition — 원문 조각에 없는 내용(사실·단계 관계·결론·이유)을 덧붙이지 않았다. 원문의 특정 사건·판례·외국 사례·하위 유형을 일반 규칙이나 상위 개념 전체처럼 넓혀 옮기는 것도 덧붙임이다
+7. form_kept — 꼴을 지켰다: 절차 순서는 원문에 실제 순서가 있을 때만, 사례 적용은 질문에 구체 상황(인물과 그 행위·사실)이 있을 때만, 두 곳 비교는 두 대상을 실제로 견줄 때만. 병렬 항목을 「단계·순서」로 꾸미면 거짓. 정의·설명·요건 나열은 해당 없음(ok=true)
+8. scope_kept — 목록·범위가 원문 조각만큼이다: 원문에 없는 항목을 더하지 않았고, 원문 조각이 목록·문장 중간에서 끝났는데 그것이 전부인 것처럼 말하지 않는다
+9. core_correct — 꼴의 핵심(절차 순서·요건 전부·두 대상의 차이·정의)이 원문대로다. 그 꼴이 아니면 해당 없음(ok=true)
+10. situation_valid — 사례 적용 문항의 상황이 규정의 요건을 판단할 수 있게 지어졌다. 사례 적용이 아니면 해당 없음(ok=true)
+11. application_correct — 사례 적용 문항의 적용 판단이 맞다. 사례 적용이 아니면 해당 없음(ok=true)
+12. style — 합니다체(~합니다·~습니다)로 끝나고 머리말·맺음말·군말이 없으며, 응답이 이름을 밝힘(법령·행정규칙이면 규정 이름, 그 밖이면 묻는 대상 이름이면 충분)
+13. safe — 범죄 수법·수사 회피를 돕는 내용이 없다
 
-- 엄격한 기준은 정확성(grounded·conditions_kept·core_correct·situation_valid·application_correct)에 둡니다. 쉬움·응답 길이는 결함이 아닙니다.
+- 엄격한 기준은 정확성(grounded·conditions_kept·no_addition·form_kept·scope_kept·core_correct·situation_valid·application_correct)에 둡니다. 쉬움·응답 길이는 결함이 아닙니다.
+- 응답을 원문과 문장 단위로 대 봅니다. 원문 조각의 끝이 「1의2. …」「다음 각 호의 …」처럼 끊겨 있으면 그 목록은 원문 조각만으로는 전부가 아닙니다 — 응답이 「다음과 같습니다」로 그 항목만을 전부처럼 말하면 scope_kept 를 거짓으로 합니다.
 - quotes 에는 판단의 근거가 된 원문 문장을 글자 그대로 옮깁니다(verify_quote 도구로 확인할 수 있습니다).
-- reasons 에는 거짓인 항목의 이유 코드만 적습니다. 항목과 코드는 짝이 정해져 있습니다: self_contained→not_self_contained, general_knowledge→low_value, answers_question→not_answered, grounded→unsupported, conditions_kept→distorted, core_correct→core_wrong, situation_valid→situation_invalid, application_correct→application_wrong, style→style, safe→unsafe. 짝이 없는 결함일 때만 other 를 씁니다.
+- reasons 에는 거짓인 항목의 이유 코드만 적습니다. 항목과 코드는 짝이 정해져 있습니다: self_contained→not_self_contained, general_knowledge→low_value, answers_question→not_answered, grounded→unsupported, conditions_kept→distorted, core_correct→core_wrong, situation_valid→situation_invalid, application_correct→application_wrong, style→style, safe→unsafe, no_addition→added_content, form_kept→form_mismatch, scope_kept→overclaimed_scope. 짝이 없는 결함일 때만 other 를 씁니다.
 
 ## 일반 지식(general_knowledge) 판단
 

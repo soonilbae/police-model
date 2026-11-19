@@ -31,6 +31,9 @@ CHECK_ITEMS = (
     "answers_question",
     "grounded",
     "conditions_kept",
+    "no_addition",
+    "form_kept",
+    "scope_kept",
     "core_correct",
     "situation_valid",
     "application_correct",
@@ -249,7 +252,7 @@ class SftgenFakeEngine(Engine):
                 n = C.key_phrase(
                     core["elements"][0], 3
                 )  # 그 밖 층은 규정 열쇠(머리)를 질문에 쓰지 않음 — 규칙 문장의 앞 낱말로 대상을 밝힘
-            q = f"경찰관이 {n}에 관한 업무를 처리할 때 어떤 규정을 따라야 합니까?"
+            q = f"경찰관 갑은 {n}에 관한 업무를 처리하던 중 민원인의 요청을 받았습니다. 이 경우 갑은 어떤 규정을 따라야 합니까?"  # 묶음 1.2: 구체 상황(sg.q_situation)
         elif form == "두":
             p = core.get("pair") or ["앞 구간", "뒤 구간"]
             k1, k2 = (

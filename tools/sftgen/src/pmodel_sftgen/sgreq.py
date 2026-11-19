@@ -41,7 +41,9 @@ ASKER_LABEL = {
     "citizen": "시민",
 }
 #: 판정 이유 가운데 질문 쪽(응답을 고쳐도 안 풀림 — 고쳐 쓰지 않음, 계약 §6·§9)
-QUESTION_SIDE_REASONS = frozenset({"not_self_contained", "low_value", "situation_invalid"})
+QUESTION_SIDE_REASONS = frozenset(
+    {"not_self_contained", "low_value", "situation_invalid", "form_mismatch"}
+)  # form_mismatch(묶음 1.2): 꼴 어긋남은 질문이 정한 것이라 응답만 고쳐서는 안 풀림 — 탈락
 
 
 def gen_skill_names(su: SlotUnit) -> list[str]:
@@ -203,6 +205,22 @@ FIX = {
         "「「법령 이름」 제N조에 따르면」 꼴로 쓰십시오",
     ),
     "sg.not_question_echo": ("응답이 질문을 되풀이합니다", "질문에 바로 답하는 내용을 쓰십시오"),
+    "sg.q_situation": (
+        "사례 적용 질문에 구체 상황이 없습니다",
+        "인물과 그가 한 행위·사실을 한두 문장으로 쓰고(「경찰관 갑은 …했습니다.」) 그 상황에 규정이 어떻게 적용되는지 물으십시오. 제도의 배경·의미·성격만 묻지 마십시오",
+    ),
+    "sg.q_no_invented_order": (
+        "원문에 없는 단계·순서 틀을 씌웠습니다",
+        "원문 항목은 순서 없는 나열입니다 — 「단계별」「순서대로」를 빼고 무엇이 있는지 물으십시오",
+    ),
+    "sg.a_no_invented_order": (
+        "원문에 없는 단계·순서 틀을 씌웠습니다",
+        "원문 항목은 순서 없는 나열입니다 — 「단계」「순서」라는 말 없이 항목을 그대로 밝히십시오",
+    ),
+    "sg.a_list_scope": (
+        "원문 목록보다 항목을 많이 셌습니다",
+        "<핵심> 목록의 항목만, 그 수만큼 담으십시오",
+    ),
 }
 
 
