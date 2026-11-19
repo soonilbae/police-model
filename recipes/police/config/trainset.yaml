@@ -1,6 +1,6 @@
 # police-model 설정 — trainset(사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍의 결정적 과제 변환). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만 — 겹치면 config_duplicate_key). 바꿀 값은 config.local.yaml 에.
 #
-# 계약 docs/tools/trainset.md §10(판 1.1 의 주석 제안을 구현 회차 6 — 2026-11-18 — 에 실키로). 읽는 쪽 = 레시피 trainset_build_<원천>·trainset_sheet_* 단계(recipe.yaml).
+# 계약 docs/tools/trainset.md §10(판 1.1 의 주석 제안을 구현 회차 6 — 2026-11-18 — 에 실키로). 읽는 쪽 = 레시피 trainset_build_<원천>·trainset_sheet_*·trainset_cpt_<원천>(판 2 — 회차 9) 단계(recipe.yaml).
 # 다른 파일의 키를 그대로 읽고 여기 다시 두지 않습니다(같은 값은 한 곳): QA 품질·용도 규칙 = config/ingest.yaml 의 qa.quality·qa.llm_generated_policy·qa.unknown_origin·qa.civil_prec_qa·qa.civil_qa_uses·qa.mrc_unanswerable_pairs ·
 #   경찰 몫 이름 = config/sft.yaml 의 sft.mix.police_share_targets(D2-0491 ②) · 경찰 소관 부처 = config/synth.yaml 의 synth.generation.pilot.police_ministries(sftgen 과 같은 키 — D2-0491 ②) ·
 #   근접 대조 짧은 글 규칙 = config/holdout.yaml 의 holdout.near_dup. 우연 정답률 문턱(0.25)·틀림 허용 0·공휴일 표 범위는 계약 상수(여기 두지 않음).
@@ -34,3 +34,19 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
     filled_path: recipes/police/reviews/trainset/rule_table-9c7bc0ea2a72.jsonl   # D2-0524·D2-0528 ⑤ — 저장소에 실음(두 에이전트 판정, 규칙 15 채택)
     filled_sha256: fec6841b1c63b511004284fa8b4ec542cce33d6e4ab5ab12a0c82d6c75914e09
   sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_* 단계가 frame 으로 읽음
+  cpt:                         # CPT 규칙 문답(계약 판 2 `cpt` — §19.9, 회차 9 배선 2026-11-19). 읽는 쪽 = 레시피 trainset_cpt_<원천> 단계(파라미터 forms)
+    forms:                     #   원천 → 낼 꼴 id 목록. 배선 값(사람 값 아님 — 회차 7·8 의 원천 표 cptforms.SOURCE_FORMS 그대로, 계약 §19.4 표의 원천 칸). 칸 밖 꼴이면 param_invalid, 빈 목록이면 param_value_missing
+                               #   꼴 몫 상한(한 꼴 ≤ 0.25 · 판정 과제 꼴 ≤ 0.15 · 2-hop ≤ 0.15 · 생성 ≤ 0.30)은 여기 두지 않음 — 정본은 config/cpt.yaml 의 cpt.qa_type_caps(mix blend 가 읽음, 이 도구는 꼴 표지만 적음 — 계약 §19.9)
+      law: [article_title, definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, cross_ref, cross_ref_title, article_number]
+      admrul: [article_title, definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, cross_ref, cross_ref_title, article_number, gloss]   # 본문(조 구조)과 첨부(hwp) 두 run 이 같이 읽음(원천 이름 admrul 하나 — GE192)
+      precedent: [cited_article, cited_article_truefalse, case_name, proviso, definition, holding_polarity]   # 사건 종류 꼴은 넣지 않음(사람 결정 D2-0530 — Q2-182)
+      police_manual: [definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, gloss]
+      police_textbook: [definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, gloss]
+      police_investigation_textbook: [definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, gloss]
+      police_journal: [definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, gloss]
+      kci: [definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, gloss]
+      aihub_criminal: [definition, definition_reverse, proviso, list_items, gloss]   # AI Hub 판결류 — 수치 꼴(빈칸·참거짓)은 내지 않음(사건 고유 날짜·금액 — D2-0464 ②, 칸 밖이면 param_invalid)
+      aihub_admin: [definition, definition_reverse, proviso, list_items, gloss]
+      aihub_019: [definition, definition_reverse, proviso, list_items, gloss]
+      aihub_115: [definition, definition_reverse, proviso, list_items, gloss]
+                               #   죄명 예규(police_offense_directive)는 잇지 않음 — 문서 8 개·규칙 꼴 0(회차 8 실측) → 비판정 꼴 넷 미만 갈래는 blend 에 잇지 않는 배선 규칙(계약 §19.8 읽는 법 1)

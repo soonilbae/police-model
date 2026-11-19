@@ -299,6 +299,8 @@ READ_NEW_KEYS = {
     "trainset.rule_calc",  # trainset_build_* 의 rule_calc(덩이 통째)
     "trainset.sheet_frames.rule_table",  # trainset_sheet_rule_table 의 frame
     "trainset.sheet_frames.interp_polarity",  # trainset_sheet_interp_polarity 의 frame
+    # trainset 판 2 회차 9 배선(2026-11-19 — 계약 docs/tools/trainset.md §19.9): CPT 규칙 문답 꼴 목록(trainset 덩이 안의 새 잎 — 선언 집합은 trainset 한 키로 접힘)
+    "trainset.cpt.forms.law",  # trainset_cpt_law 의 forms(원천마다 같은 꼴)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

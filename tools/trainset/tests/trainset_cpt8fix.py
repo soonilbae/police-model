@@ -109,9 +109,15 @@ M1_TEXT = "\n".join(
 )
 J1_TEXT = "\n".join(
     [
-        "# 판례 9001",
+        "# 결정례 9001",
         "",
         "## 전문",
+        "",
+        "기소유예처분취소",
+        "",
+        "(전원재판부 2020.9.1.",
+        "",
+        "2020헌마9001)",
         "",
         "피고인은 2020. 3. 1. 피해자에게 300만원 이상을 지급하여야 한다는 약정을 하였다.",
         "",
@@ -131,11 +137,11 @@ def doc_docs() -> list[dict[str, Any]]:
 def judgment_docs() -> list[dict[str, Any]]:
     return [
         L._doc(
-            "aihub_criminal:prec:9001",
+            "aihub_criminal:decision:9001",
             "aihub_criminal",
-            "lawqa_prec",
+            "lawqa_decision",
             J1_TEXT,
-            {"판례일련번호": "9001"},
+            {"결정례일련번호": "9001"},
         )
     ]  # noqa: SLF001
 

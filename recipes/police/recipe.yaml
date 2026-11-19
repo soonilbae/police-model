@@ -5527,6 +5527,330 @@ stages:
           rl: aihub-news-mrc-rl
           pref: aihub-news-mrc-pref
 
+  # ══ CPT 규칙 문답 trainset cpt(판 2 — 계약 docs/tools/trainset.md §19, 회차 9 배선 2026-11-19 · 사람 결정 D2-0528 ①·D2-0530·D2-0536) ══
+  #   원천 하나 → 그 원천의 CPT 규칙 문답(cpt_qa_jsonl — 정답은 원천 칸·조 구조·원문 문자열, 모델 호출 0 · 원격 0 → compute.network_stages 에 넣지 않음). 값은 config/trainset.yaml 의 trainset.cpt.forms.<원천>.
+  #   붙일 자리 = 그 원천의 조각 산출(chunks — 정제 산출의 자손이어야 함: precheck inputs.chunks_of_clean). 조각 판은 qagen_bulk_core_<원천> 과 같은 @v3(= 지금 승인판)로 고정.
+  #   경계 재료(보존 목록 v0·v0.1·차단목록·근접 색인·표시 겹)는 trainset_build_<원천> 과 같은 판 — 보존 조·문서·봉인 문항 근접은 산출에 없음(B1~B7).
+  #   조각 산출이 없던 원천(경찰 학술지·AI Hub 형사·행정·019·115)은 chunk_cpt 가 먼저 조각을 냄(chunk 단계와 같은 설정 — min 800·max 2000).
+  #   죄명 예규(police_offense_directive)는 잇지 않음(문서 8·규칙 꼴 0 — 계약 §19.8 읽는 법 1).
+  #   받는 쪽: mix blend 의 rule_qa(mix.md §23 — 구현 대기, 지금 레시피에 blend 단계 없음).
+  #   차례(표본 먼저): chunk_cpt → 승인 · 원천마다 `pmodel run trainset_cpt_<원천> --limit 200` → 사람 보고 → 전체.
+  chunk_cpt:                                # 조각 산출이 없던 원천의 조각(chunk split — chunk 단계와 같은 꼴·같은 설정). 산출은 trainset_cpt_<원천> 의 붙일 자리
+    tool: chunk
+    command: split
+    runs:
+      - id: police_journal_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: police-journal-md-chunks
+      - id: aihub_criminal
+        enabled_by: clean.open_groups.aihub
+        consumes:
+          clean: "art://prep/aihub-criminal-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: aihub-criminal-chunks
+      - id: aihub_admin
+        enabled_by: clean.open_groups.aihub
+        consumes:
+          clean: "art://prep/aihub-admin-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: aihub-admin-chunks
+      - id: aihub_019
+        enabled_by: clean.open_groups.aihub
+        consumes:
+          clean: "art://prep/aihub-019-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: aihub-019-chunks
+      - id: aihub_115
+        enabled_by: clean.open_groups.aihub
+        consumes:
+          clean: "art://prep/aihub-115-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+        params_from_config:
+          min_chars: synth.rephrase.min_chars
+          max_chars: chunk.max_chars
+        outputs:
+          out: aihub-115-chunks
+
+  trainset_cpt_law:                     # 법령 조 구조 꼴 10(조 제목·정의 양방향·수치 빈칸/참거짓·단서·각 호·준용·준용 대상 제목·조문 번호 4지)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          chunks: "art://chunk/law-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.law
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: law-cptqa
+
+  trainset_cpt_admrul:                  # 행정규칙 본문 — 법령 꼴 10(+ 약어는 첨부만)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: admrul
+        enabled_by: sources.use.admrul
+        consumes:
+          clean: "art://prep/admrul-clean@approved"
+          chunks: "art://chunk/admrul-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.admrul
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: admrul-cptqa
+
+  trainset_cpt_admrul_hwp_md:           # 행정규칙 첨부(hwp → md) — 구조 적은 원천 꼴(원천 이름이 admrul 이라 꼴 목록은 본문과 같은 키). 이름(머리줄) 없는 문서가 거의 전부 — 그대로 둠(사람 결정 D2-0536 ①)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: admrul_hwp_md
+        enabled_by: sources.use.admrul
+        consumes:
+          clean: "art://prep/admrul-hwp-md-clean@approved"
+          chunks: "art://chunk/admrul-hwp-md-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.admrul
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: admrul-hwp-md-cptqa
+
+  trainset_cpt_precedent:               # 판례 꼴 6(참조조문·그 참거짓·사건명·판결요지 단서·정의·판시 극성). statute = 참조조문 거짓 진술의 「같은 법령 다른 조」 실재 대조
+    tool: trainset
+    command: cpt
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          chunks: "art://chunk/precedent-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+        params_from_config:
+          forms: trainset.cpt.forms.precedent
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: precedent-cptqa
+
+  trainset_cpt_police_manual:           # 경찰 매뉴얼 — 구조 적은 원천 꼴 7
+    tool: trainset
+    command: cpt
+    runs:
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-manual-md-clean@approved"
+          chunks: "art://chunk/police-manual-md-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.police_manual
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: police-manual-md-cptqa
+
+  trainset_cpt_police_textbook:         # 경찰 교재 — 구조 적은 원천 꼴 7
+    tool: trainset
+    command: cpt
+    runs:
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-textbook-md-clean@approved"
+          chunks: "art://chunk/police-textbook-md-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.police_textbook
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: police-textbook-md-cptqa
+
+  trainset_cpt_police_investigation_textbook: # 수사 교재 — 구조 적은 원천 꼴 7
+    tool: trainset
+    command: cpt
+    runs:
+      - id: police_investigation_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-investigation-textbook-md-clean@approved"
+          chunks: "art://chunk/police-investigation-textbook-md-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.police_investigation_textbook
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: police-investigation-textbook-md-cptqa
+
+  trainset_cpt_kci:                     # 학술논문(KCI) — 구조 적은 원천 꼴 7. 학습 권리 poc_only(배포용 목적이면 spine 이 막음 — 조각·정제와 같음)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: kci_md
+        enabled_by: sources.use.kci
+        consumes:
+          clean: "art://prep/kci-md-clean@approved"
+          chunks: "art://chunk/kci-md-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.kci
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: kci-md-cptqa
+
+  trainset_cpt_police_journal:          # 경찰 학술지 — 구조 적은 원천 꼴 7. 조각은 chunk_cpt 가 새로 냄(승인 뒤)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: police_journal_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-journal-md-clean@approved"
+          chunks: "art://chunk/police-journal-md-chunks@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.police_journal
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: police-journal-md-cptqa
+
+  trainset_cpt_aihub_criminal:          # AI Hub 형사 — 판결류 꼴 5(수치 꼴 없음). 이름 = 문서 안 사건명 칸(결정례만 있음 — 판례·법령·해석례는 칸이 없어 no_title, D2-0536 ②)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: aihub_criminal
+        enabled_by: sources.use.aihub_criminal
+        consumes:
+          clean: "art://prep/aihub-criminal-clean@approved"
+          chunks: "art://chunk/aihub-criminal-chunks@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.aihub_criminal
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: aihub-criminal-cptqa
+
+  trainset_cpt_aihub_admin:             # AI Hub 행정 — 판결류 꼴 5. 이름 규칙은 형사와 같음
+    tool: trainset
+    command: cpt
+    runs:
+      - id: aihub_admin
+        enabled_by: sources.use.aihub_admin
+        consumes:
+          clean: "art://prep/aihub-admin-clean@approved"
+          chunks: "art://chunk/aihub-admin-chunks@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.aihub_admin
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: aihub-admin-cptqa
+
+  trainset_cpt_aihub_019:               # AI Hub 019 판결서 — 판결류 꼴 5. 이름 = 판결문 머리의 사건명 칸
+    tool: trainset
+    command: cpt
+    runs:
+      - id: aihub_019
+        enabled_by: sources.use.aihub_019
+        consumes:
+          clean: "art://prep/aihub-019-clean@approved"
+          chunks: "art://chunk/aihub-019-chunks@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.aihub_019
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: aihub-019-cptqa
+
+  trainset_cpt_aihub_115:               # AI Hub 115 판례·재결례 — 판결류 꼴 5. 이름 = 원천 칸 사건명
+    tool: trainset
+    command: cpt
+    runs:
+      - id: aihub_115
+        enabled_by: sources.use.aihub_115
+        consumes:
+          clean: "art://prep/aihub-115-clean@approved"
+          chunks: "art://chunk/aihub-115-chunks@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.forms.aihub_115
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: aihub-115-cptqa
+
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).
   #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.

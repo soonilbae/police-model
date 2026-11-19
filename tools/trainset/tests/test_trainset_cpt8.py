@@ -341,3 +341,68 @@ def test_doc_list_order_and_inline():
         assert c.reason == why, (body, c.reason)
         if ans is not None:
             assert c.answer == ans
+
+
+def test_judgment_name_from_case_fields_r9():
+    """회차 9(사람 결정 D2-0536 ②): AI Hub 판결류의 질문 머리 이름 = 문서 안 사건명 칸 — 첫 `# ` 머리줄의 번호(「판례 316312」·「[사건번호]」)는 쓰지 않음.
+    115 = 원천 칸 사건명 · 019 = 판결문 머리(법원 줄 앞 줄 / 「(판례, 사건번호)」 줄) · 결정례 = 「사 건 …」 줄·「(전원재판부 …」 앞 줄 · 판례·법령·해석례 = 칸 없음."""
+    d115 = L._doc(
+        "aihub_115:prec:1",
+        "aihub_115",
+        "p115_precedent",
+        "# 증여세부과처분취소 [84누613]\n\n본문.",
+        {"사건명": "증여세부과처분취소"},
+    )  # noqa: SLF001
+    d019a = L._doc(  # noqa: SLF001
+        "aihub_019:judgment:2014나1411", "aihub_019", "p019_judgment",
+        "# [2014나1411]\n\n법제처 1 국가법령정보센터\n\n손해배상(기) (판례, 2014나1411)\n\n손해배상(기)\n\n광주고등법원, 2015. 2. 5., 2014나1411\n\n전문",
+        {"file_stem": "2014나1411"},
+    )  # fmt: skip
+    d019b = L._doc(  # noqa: SLF001  여러 줄로 감긴 이름 + 잘린 「...」 → 이름 없음
+        "aihub_019:judgment:2006노1833", "aihub_019", "p019_judgment",
+        "# [2006노1833]\n\n법제처 1 국가법령정보센터\n\n특정범죄가중처벌등에관한법률위반(뇌물)... (판례, 2006노1833)\n\n특정범죄가중처벌등에관한법률위반(뇌물),특정경제범죄가중처벌등에관\n\n한법률위반(사기)\n\n서울고등법원, 2006. 12. 29., 2006노1833",
+        {"file_stem": "2006노1833"},
+    )  # fmt: skip
+    ddec = L._doc(
+        "aihub_admin:decision:1",
+        "aihub_admin",
+        "lawqa_decision",
+        "# 결정례 1\n\n## 전문\n\n기소유예처분취소\n\n(전원재판부 2001.9.27.\n\n2001헌마373)\n\n【당 사 자】",
+        {},
+    )  # noqa: SLF001
+    dprec = L._doc(
+        "aihub_admin:prec:1",
+        "aihub_admin",
+        "lawqa_prec",
+        "# 판례 102486\n\n## 판시사항\n\n가지급금 …",
+        {"판례일련번호": "102486"},
+    )  # noqa: SLF001
+    got = {d["id"]: CD.judgment_name(d) for d in (d115, d019a, d019b, ddec, dprec)}
+    assert got == {
+        "aihub_115:prec:1": "증여세부과처분취소",
+        "aihub_019:judgment:2014나1411": "손해배상(기)",
+        "aihub_019:judgment:2006노1833": "",
+        "aihub_admin:decision:1": "기소유예처분취소",
+        "aihub_admin:prec:1": "",
+    }, got
+    # 이름 없는 판결류 문서의 꼴은 모두 no_title — 머리줄 번호(「판례 102486」)를 이름으로 쓰던 회차 8 규칙이 아님
+    body = "# 판례 102486\n\n## 판례내용\n\n기망이란 상대방을 착오에 빠뜨리는 모든 행위를 말한다.\n"
+    dp = L._doc("aihub_criminal:prec:2", "aihub_criminal", "lawqa_prec", body, {})  # noqa: SLF001
+    cs = list(CD.doc_doc_cands(dp, {"definition"}, 0, judgment=True))
+    assert [c.reason for c in cs] == ["no_title"], [(c.reason, c.question) for c in cs]
+    # 음성 대조: 같은 문서를 판결류가 아니라고 하면 머리줄 번호가 이름이 됨(고친 규칙이 막는 것을 보임)
+    cs2 = list(CD.doc_doc_cands(dp, {"definition"}, 0, judgment=False))
+    print("음성 대조(판결류 이름 규칙 끔):", [c.question for c in cs2])
+    assert cs2[0].reason is None and "「판례 102486」" in cs2[0].question
+
+
+def test_judgment_name_more_header_forms_r9():
+    """회차 9 data-engineer 검증 뒤: 019 「사 건 ⏎ <번호> <사건명>」·「<사건명>, 미간행」 꼴 · 결정례 사건명 뒤 같은 줄 당사자 칸 뗌 · 숫자로 시작하는 사건명."""
+    t1 = "# [2009가단69278]\n\n부산지방법원 2010.5.13.선고 2009가단69278 판결\n\n건물철거등\n\n사 건\n\n2009가단69278 건물철거 등"
+    t2 = "# [2005나48392]\n\n서울고등법원 2006. 3. 15. 선고 2005나48392 판결\n\n손해배상(지), 미간행\n\n전문"
+    assert CD._name_019(t1, "2009가단69278") == "건물철거 등"  # noqa: SLF001
+    assert CD._name_019(t2, "2005나48392") == "손해배상(지)"  # noqa: SLF001
+    d1 = "# 결정례 1\n\n## 전문\n\n사 건 2003헌마1 산지관리법 시행령 제1조 위헌확인 청 구 인 이 ○ 자\n"
+    d2 = "# 결정례 2\n\n## 전문\n\n사건 89헌마281 1980년해직공무원의보상등에관한특별조치법에 대한 헌법소원\n"
+    assert CD._name_decision(d1) == "산지관리법 시행령 제1조 위헌확인"  # noqa: SLF001
+    assert CD._name_decision(d2) == "1980년해직공무원의보상등에관한특별조치법에 대한 헌법소원"  # noqa: SLF001
