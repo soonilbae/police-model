@@ -80,6 +80,18 @@ FORMS_ONLY_KEYS = (
     "item_forms",
     "forms_seed",
 )  # forms·formcheck 명령 전용 칸 — evaluate 의 정체성(resolved params 본문)에서 늘 빠짐
+HELD_ONLY_KEYS = (
+    "task",
+    "seed",
+    "size",
+    "strata",
+    "registry",
+    "case_qa",
+    "law_qa",
+    "law_train",
+    "statute",
+    "prec",
+)  # heldsuite 명령 전용 칸(eval.md §21.3) — evaluate 의 정체성에서 늘 빠짐(바이트 불변 — EV-20·EV-44)
 FORMS_MEASURES = (
     "eval.subscores",
     "eval.forms.unmarked_items",
@@ -201,6 +213,8 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     else:  # condition 은 도구가 정함(§16.2)
         d["condition"] = "fewshot"
     for k in FORMS_ONLY_KEYS:  # forms·formcheck 전용 칸 — evaluate 정체성에 없음
+        d.pop(k, None)
+    for k in HELD_ONLY_KEYS:  # heldsuite 전용 칸 — evaluate 정체성에 없음
         d.pop(k, None)
     if p.forms is None:  # 표지 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §18.6)
         d.pop("forms", None)
@@ -381,6 +395,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "params.schema",
             "param_invalid",
             f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(forms·formcheck 명령의 입력·설정입니다)",
+        )
+        return plan
+    foreign = [k for k in HELD_ONLY_KEYS if raw_params.get(k) is not None]
+    if foreign:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(heldsuite 명령의 입력·설정입니다)",
         )
         return plan
     for k, allowed in IMPLEMENTED.items():
@@ -1084,6 +1106,10 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
+        if body.get("role") == "held_suite":  # heldsuite 명령의 산출(eval.md §21.3)
+            from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return heldflow.postcheck(art, body["params"], root)
         if (
             body.get("role") != ROLE
         ):  # forms·formcheck 명령의 산출(item_forms·form_sheet·form_check)

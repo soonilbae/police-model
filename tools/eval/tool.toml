@@ -6,6 +6,13 @@
 #   ① 산출 역할 이름 item_forms·form_sheet·form_check(초안 forms·sheet·check) — 입력 역할 forms·sheet 와 같으면 spec 이 산출 쪽을 먼저 읽어 거부(pdf2md md_in 선례)
 #   ② form_sheet 는 forms 명령이 pool 을 받았을 때만 만드는데 [[produces]].optional 은 어댑터 조건(when.adapter_in)뿐이라 optional 로 선언하지 못함 — 선언은 평범한 [[produces]], pool 이 없으면 도구가 시트를 만들지 않음
 #   ③ measure 이름 eval.forms_counts·eval.sheet_strata·eval.formcheck_summary 는 새 산출 셋의 칸(계약에 없던 이름)
+# 떼어 둔 몫 평가 묶음 회차 H1(docs/tools/eval.md §21.3 · §21.8 H1 — D2-0543~D2-0552): 명령 heldsuite 와 산출 타입 held_suite(과제 case·law_basis·prec_articles).
+#   계약 문안(§21.3.3)과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 입력 역할은 H1 과제가 쓰는 여섯만(registry·case_qa·law_qa·law_train·statute·prec) — issue_qa·passage·exclude_suite·calc_sft·calc_rl·calc_sheet 는 H2 가 더함
+#   ② 묶음 머리에 block_view_rule(감사 S15 — 과제별 block_view 정의 문자열)을 더함(types held_suite record 에 반영)
+#   ③ 도구 고유 검사 eval.held_recompute(입력에서 다시 지어 줄·머리·measure 대조)·eval.held_gold_passes(정답을 검증기 정답 꼴로 렌더하면 만점)
+#   ④ 실패 사유 이름 더함: case 의 charges_missing(caseNm 이 빈 기록 — 계약 표에 없던 경우), law_basis 의 prompt_missing(질문 칸이 빈 기록), prec_articles 의 doc_missing(보존 문서가 정제 산출에 없음)
+#   ⑤ held_results 타입은 types.toml 에만(생산자 heldeval 은 H4)
 
 [tool]
 name = "eval"
@@ -18,7 +25,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck"]   # forms·formcheck = 문항 꼴 표지(eval.md §18, CPU·엔진 없음). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3) — 셋 다 CPU·엔진 없음. serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -33,6 +40,8 @@ protocol = 1
 #   2026-11-17 사람 결정 D2-0523(감사 EW2 — D2-0507): 표지 두 명령(forms·formcheck)도 호환 범위에 더함 — 그 뒤 eval 소스가 바뀌어도(실제 사건 적용 C1·C2 등)
 #   eval_item_forms·eval_item_forms_check 가 「끝남」 유지. 조건: 소스를 바꾸는 회차는 표지·시트·확인 산출이 고치기 전과 바이트 같음을 시험으로 보임 —
 #   못 보이면 그 회차가 commands 에서 forms·formcheck 를 뺌(compatible_from 은 evaluate 와 같이 쓰므로 올리지 않음 — 올리면 기준점 여덟도 낡음; eval.md §20 ⑧).
+#   H1(heldsuite 추가 — eval.md §21.8): forms·formcheck 산출 바이트 같음은 tools/eval/tests/test_eval_held_compat.py(골든 = 고치기 전 코드에서 잼),
+#   evaluate 바이트 같음은 EV-20(test_eval_forms). heldsuite 는 처음 판이라 호환 선언이 필요 없음(이 줄에 넣지 않음).
 compatible_from = 1
 commands = ["evaluate", "forms", "formcheck"]
 
@@ -108,6 +117,55 @@ required = true
 carries_rights = false
 commands = ["formcheck"]
 
+# ── 떼어 둔 몫 평가 묶음(eval.md §21.3) — 모두 선택, 과제마다 필요한 역할은 precheck inputs.task_roles ──
+[[consumes]]
+type = "id_registry"
+role = "registry"                      # 보존 목록(판 고정 @v<N> — §21.3.1). 고르는 기준이라 권리를 싣지 않음
+required = false
+carries_rights = false
+commands = ["heldsuite"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "case_qa"                       # case: 019 반입 하나 — 보존 목록을 지은 판(inputs.registry_qa_lineage)
+required = false
+carries_rights = true
+action = "evaluate"
+commands = ["heldsuite"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "law_qa"                        # law_basis: 형사법·행정법 반입(입력마다 원천 하나)
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["heldsuite"]
+
+[[consumes]]
+type = "sft_jsonl"
+role = "law_train"                     # law_basis: trainset 지시학습 산출(제어 — 증거 입력, inputs.law_train_pin)
+required = false
+many = true
+carries_rights = false
+commands = ["heldsuite"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "statute"                       # law_basis: 법령 정제(보존 조 단위의 문서 → 법령 이름 · 정답 조 찾기)
+required = false
+carries_rights = true
+action = "evaluate"
+commands = ["heldsuite"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "prec"                          # prec_articles: 판례 정제(판시사항·참조조문 구간)
+required = false
+carries_rights = true
+action = "evaluate"
+commands = ["heldsuite"]
+
 [[produces]]
 type = "eval_results"
 role = "results"
@@ -152,12 +210,28 @@ parents = [{ role = "forms", from = "forms", carries_rights = false },
 postcheck = ["check.fields", "eval.formcheck_recompute", "eval.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "held_suite"
+role = "held_suite"                    # 떼어 둔 몫 평가 묶음(과제 하나) — 프롬프트 글을 실어 재료 입력의 권리를 내림
+commands = ["heldsuite"]
+provenance_class = "derived"
+parents = [{ role = "registry", from = "registry", carries_rights = false, optional = true },
+           { role = "case_qa", from = "case_qa", carries_rights = true, optional = true },
+           { role = "law_qa", from = "law_qa", carries_rights = true, optional = true },
+           { role = "law_train", from = "law_train", carries_rights = false, optional = true },
+           { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "prec", from = "prec", carries_rights = true, optional = true }]
+postcheck = ["layout.held_shards", "jsonl.parse_utf8", "held.required_fields", "held.order_by_id", "held.header", "held.prompt_no_expected", "held.verifier_known",
+             "eval.held_recompute", "eval.held_gold_passes", "eval.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "inputs.one_model", "access.sealed_token", "tokenizer.probes_match", "upstream.revoked", "rights.evaluate_allowed",
          "fewshot.params_consistent", "fewshot.pool_tier", "fewshot.pool_disjoint", "fewshot.pool_covers_tasks",
          "forms.params_consistent", "forms.rule_known", "forms.covers_suite", "forms.source_mapped", "sheet.pool_open",
          "judgments.pinned", "judgments.matches_sheet", "judgments.filled",
+         "held.params_consistent", "inputs.task_roles", "inputs.registry_version", "inputs.registry_qa_lineage", "inputs.law_train_pin", "inputs.one_source_each",
          "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -179,7 +253,17 @@ pool = { type = "array", required = false, nullable = true, items = "object", fi
 sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수" }
 item_forms = { type = "object", required = false, nullable = true, fields = { sheet_per_stratum = { case = "int", other = "int" }, sheet_per_task = "int", criteria = { nullable = true, fields = { pooled_precision_wilson_lo_min = "float?", precision_min = "float?", miss_max = "float?" } }, polqa_first = "bool", judgments_path = "string?", judgments_sha256 = "string?" }, doc = "문항 꼴 표지 설정(config eval.item_forms) — forms 는 시트 층 크기(sheet_per_stratum·sheet_per_task), formcheck 는 통과 기준·양식 자리(criteria·polqa_first·judgments_path·judgments_sha256)를 읽음" }
 forms_seed = { type = "int", minimum = 0, default = 0, doc = "forms 의 시트 뽑기 시드(도구 기본값 0 — 바꾸면 새 시트, eval.md §18.4). evaluate·formcheck 에는 주지 않음" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시" }
+task = { type = "string", required = false, nullable = true, enum = ["case", "law_basis", "issue", "grounding", "prec_articles", "deadline"], doc = "heldsuite 의 과제(config eval.held_suites.task_ids 의 배선 값, eval.md §21.3.2) — heldsuite 필수. 과제마다 받는 입력 역할이 정해져 있음(precheck inputs.task_roles)", implemented = ["case", "law_basis", "prec_articles"] }
+seed = { type = "int", required = false, nullable = true, minimum = 0, doc = "heldsuite 표본 씨앗(config eval.held_suites.seed) — 층 안 순서 = sha256(held:<과제>:<seed>:<문항 id>). 표본을 고르는 과제(law_basis·prec_articles)는 필수, case 는 주지 않음(288 전부)" }
+size = { type = "int", required = false, nullable = true, minimum = 1, doc = "heldsuite 규모(config eval.held_suites.size) — 적격 문항이 이보다 적으면 held_short(조용히 적게 내지 않음). 표본을 고르는 과제는 필수, case 는 주지 않음" }
+strata = { type = "array", required = false, nullable = true, items = "string", doc = "heldsuite 층 순서(config eval.held_suites.strata.<과제>) — 앞 층부터 채움. 그 과제의 층 이름 전부를 한 번씩(law_basis: aihub_criminal·aihub_admin, prec_articles: time_split·other). case 는 주지 않음" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite 의 보존 목록 id_registry 참조(판 고정 @v<N> — eval.md §21.3.1). 레코드·문서 재료를 고르는 기준(제어 — 권리 싣지 않음)" }
+case_qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite case 의 019 반입 qa_jsonl 참조 — 보존 목록을 지은 판이어야 함(inputs.registry_qa_lineage)" }
+law_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite law_basis 의 법령 문답 반입 qa_jsonl 참조들(형사법·행정법 — 입력마다 원천 하나)" }
+law_train = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite law_basis 의 trainset 지시학습 산출 sft_jsonl 참조들(제어 — law_qa 마다 그 반입을 qa 부모로 가진 산출 하나, resolved_config 의 registry_final 이 이 보존 목록 판: inputs.law_train_pin)" }
+statute = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite law_basis 의 법령 정제 clean_text_jsonl 참조 — 보존 조 단위의 문서 id 를 법령 이름으로 읽고 정답 조를 찾는 재료" }
+prec = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite prec_articles 의 판례 정제 clean_text_jsonl 참조 — 보존 문서 단위의 판시사항·참조조문 구간" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
 [measures]
@@ -207,11 +291,12 @@ names = [
   "eval.forms.unmarked_items",         # evaluate(표지 입력이 있을 때만): 표지를 못 단 채점 문항 수(표지 줄이 없거나 unmarked) — 하위 점수 n 합 + 이 수 = 채점 문항 수
   "eval.forms_counts",                 # forms(item_forms 산출): {rows, by_source{원천: {case, other, unmarked, src_type{유형|null: {case, other}}}}, unmarked} — 표지 줄 수와 원천별 셈
   "eval.sheet_strata",                 # forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}
+  "eval.held_suite",                   # heldsuite(held_suite 산출): {task, rule, selected_ids_sha256, counts{eligible, selected, scored{줄 과제: n}, unexposed{줄 과제: 노출 제외 열의 n}, answer_in_prompt{줄 과제: n}, groups(묶음 수 — 묶음 붓스트랩 단위), group_max, groups_multi, by_stratum, exposure{held_out, in_cpt, unknown}}, excluded{사유: n}, chance{줄 과제: {set, count, n, f1}}, prompt_chars{min, q1, median, q3, max}, answer_chars_max, detail{과제별 재료 셈}, sample{limit, selected_full}|null}
   "eval.formcheck_summary",            # formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}
 ]
 
 [errors]
-param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다. heldsuite 는 task 와 그 과제의 입력·seed·size·strata(config eval.held_suites)만 받습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
 param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물(평가 묶음·체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(pbench holdout·ckpt import·cpt train)를 먼저 돌리고 레시피 참조를 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
@@ -232,6 +317,9 @@ forms_incomplete = { class = "input", exit = 2, recovery = "표지 산출이 이
 judgments_unfilled = { class = "human", exit = 2, recovery = "확인 양식에 빈 판정 칸이 있습니다(행 수) — 채우거나 `모름` 으로 적은 뒤 다시 들입니다" }
 judgments_mismatch = { class = "input", exit = 2, recovery = "양식의 행이 시트와 다릅니다 — 이 시트(content_id 앞 12자)에서 나온 양식인지, 판정 칸 값이 허용 값(사례·아님·모름 / 맞음·아님·모름)인지 확인합니다" }
 judgments_pin_mismatch = { class = "human", exit = 2, recovery = "양식 파일의 sha256 이 설정에 적은 값과 다릅니다 — 양식을 고쳤다면 설정의 judgments_sha256 을 새 값(메시지에 적음)으로 바꿉니다" }
+held_input_mismatch = { class = "input", exit = 2, recovery = "떼어 둔 몫 묶음의 입력 판이 맞지 않습니다 — 019 반입 기록이 보존 목록을 지은 판이 아니거나, 법령 문답 반입마다 그 반입으로 학습 자료를 지은 trainset 산출(law_train)이 정확히 하나가 아니거나, 그 산출이 쓴 보존 목록 판(resolved_config 의 registry_final)이 이 묶음의 보존 목록과 다릅니다(메시지의 content_id 앞 12자). 레시피 입력 참조를 같은 판(@v<N>)으로 맞춥니다" }
+held_empty = { class = "input", exit = 2, recovery = "고른 문항이 0 입니다 — 보존 목록 판과 원천 이름을 확인합니다(`pmodel show <보존 목록 단계>`)" }
+held_short = { class = "input", exit = 2, recovery = "적격 문항이 규모보다 적습니다(메시지의 수/규모) — 조용히 적게 내지 않습니다. 층 순서·제외 사유 measure 를 보고 사람이 규모(config eval.held_suites.size)를 정합니다" }
 oom = { class = "resource", exit = 1, recovery = "같은 명령을 다시 — 배치는 도구가 절반으로 줄여 다시 하지 않음(자동 재시도 없음, D2-0043); 문항이 너무 긴 과제는 limit 로 먼저 확인" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }

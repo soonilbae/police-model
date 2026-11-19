@@ -993,6 +993,49 @@ checks = [
   "check.fields",                 # check.json 의 키가 정확히 위 칸, 분모(행 수 − 모름)·추정·Wilson 이 다시 셈과 같음, judgments 의 row_id 가 시트 행과 같음
 ]
 
+[types.held_suite]
+status = "v1-draft"   # 생산자(eval heldsuite) 계약 §21.3.3(D2-0543·D2-0544, 구현 회차 H1 — §20.8 의 case_suite 를 이 타입으로 합침). 과제 하나 = 산출물 하나
+summary = "떼어 둔 몫 평가 묶음 — 이미 학습에서 빠진 몫(보존 목록 판 고정)에서 원천 칸으로 고른 생성형 문항. 줄마다 프롬프트·정답·검증기(이름·인수·지문)·노출 표시·차단용 질문/정답 글"
+provenance_class = "derived"
+files = ["held_suite.json", "items/shard_{idx:06d}.jsonl.zst"]
+record = "held_suite.json = {task, rule, rule_sha256, block_view_rule, verifier{ref, version, sha256}, seed, size, strata[], selected_ids_sha256, inputs[{role, content_id}], counts{eligible, selected, by_stratum{}, scored{<줄 과제>: n}}, excluded{<사유>: n}, chance{<줄 과제>: {set[], count, n, f1}}} · 줄 = {id, task, group_id, stratum, reason, prompt{text}, context{text}|null, expected[], gold{}, verifier{ref, args, sha256}, answer_in_prompt, exposure{source_text}, block_view{question, answer}, src{}}"
+# 과제(머리 task)와 줄 과제(줄 task)의 닫힌 목록·지시문·제외 사유 이름의 정본 = 생산자 도구 안 규칙 파일(과제마다 하나, 그 sha256 = rule_sha256 — 한 이름의 뜻은 바꾸지 않음).
+#   한 과제에 줄 과제가 둘 이상일 수 있음(같은 문항 id 에 줄 과제마다 한 줄 — 줄 순서 = (id, task)). 지시문은 줄에 싣지 않고 규칙 파일에(소비자가 렌더 때 붙임).
+# 표본 = 제외 사유를 다 뺀 적격 문항을 strata 순서대로, 층 안은 sha256(held:<task>:<seed>:<id>) 오름차순 앞에서부터 size 까지. 적격 < size 면 생산자가 거부(조용히 적게 내지 않음).
+#   전부를 쓰는 과제는 seed·size = null, strata = []. selected_ids_sha256 = 줄의 문항 id(중복 없음·정렬·줄바꿈 이음)의 sha256 — 분석 계획 고정 문서가 적는 값.
+#   counts.selected = 줄의 문항 id 수(채점할 줄이 하나도 없는 문항은 eligible 에만 듦), scored = 줄 과제별 줄 수, excluded = 사유별 (문항, 줄 과제) 수 또는 고르기 전에 뺀 문항 수(사유 이름의 뜻은 규칙 파일).
+# group_id = 묶음 붓스트랩 단위(보존 목록 묶음 · 보존 목록 단위가 아닌 재료는 규칙 파일이 정한 열쇠 꼴). exposure.source_text ∈ {held_out(원문째 학습에서 빠짐), in_cpt(원문은 CPT 에 남음), unknown}.
+#   answer_in_prompt = 정답 열쇠가 프롬프트에 그대로 듦(규칙 파일의 판정) — 표시만 하는 과제는 두 열(전체·노출 제외)로 보고, 고르기 전에 빼는 과제는 늘 false.
+# block_view = 학습 차단 열쇠 재료(평가 쪽 질문 글과 정답 글 — 소비자 eval trainblock 이 읽음), block_view_rule = 과제별 그 정의 문자열. chance = 「가장 흔한 정답 집합을 늘 답함」의 기대 F1(분모 = 그 줄 과제의 줄).
+# 권리: 프롬프트 글을 실어 재료 입력의 권리를 내림(carries) — 보존 목록·제어 입력은 기록만.
+checks = [
+  "layout.held_shards",           # held_suite.json 과 items/shard_{idx:06d}.jsonl.zst 만, idx 연속(줄이 0 이면 샤드 0 개)
+  "jsonl.parse_utf8",
+  "held.required_fields",         # 줄의 키가 정확히 위 열네 칸, prompt.text·expected·block_view 가 비지 않음, exposure 닫힌 목록, task 가 규칙 파일의 줄 과제
+  "held.order_by_id",             # (id, task) 코드포인트 오름차순, 중복 없음
+  "held.header",                  # held_suite.json 의 키가 정확히 위 칸, counts·chance 가 줄에서 다시 센 값과 같음, selected_ids_sha256 다시 셈, rule·rule_sha256·block_view_rule 이 규칙 파일과 같음
+  "held.prompt_no_expected",      # 노출 표시 다시 셈 — 고르기 전에 빼는 과제는 정답 열쇠가 프롬프트에 0, 표시만 하는 과제는 줄의 표시 = 다시 셈
+]
+requires = [
+  "held.verifier_known",          # 소비자(eval heldeval): 머리·줄의 검증기 이름·판(VERIFY_VERSION)·sha256 이 소비자가 가진 검증기 사본과 같음(모르면 verifier_unknown)
+]
+
+[types.held_results]
+status = "v1-draft"   # 생산자(eval heldeval — 구현 회차 H4) 계약 §21.3.4 = §20.8 case_results 의 일반형. 이 판은 선언만(생산자 없음)
+summary = "떼어 둔 몫 평가 결과 — 묶음 문항마다 모델 생성 답과 규칙 채점, 과제별 두 열(전체·노출 제외) 점수와 구간"
+provenance_class = "derived"
+files = ["results.jsonl", "bundle.json"]
+record = "줄 = {item_id, task, prompt_hash, render, model_output, extracted, score, match, reason(null|no_answer_line|truncated), answer_in_prompt, detail{}} · bundle.json = {derivation_key, held_suite_content_id, model_content_id, harness_version, render{id, chat_template_sha256, thinking}, decoding, verifier_version, scores{<줄 과제>: {all: 칸, unexposed?: 칸}}, rows{}, chance, dropped_items[]}"
+# 칸 = {n, mean_score, mean_score_ci[lo, hi], exact, exact_wilson[lo, hi], no_answer_line, truncated} + 근거 인용 과제의 칸 {polarity_acc, faithful, faithful_wilson, hit, hit_wilson, evidence_f1, evidence_f1_ci}.
+#   평균 점수 구간 = 묶음 붓스트랩(묶음 = 묶음 줄의 group_id), 0/1 비율 = Wilson. detail = 근거 인용 과제의 문항 칸(그 밖 과제는 빈 객체). rows = 하위 행(규칙 파일의 src 칸별).
+checks = [
+  "jsonl.parse_utf8",
+  "results.required_fields",      # 줄의 키가 모두 있음
+  "results.order",                # 줄 순서 = (item_id, task) 오름차순, 중복 없음
+  "held_results.items_match",     # (문항 id, 줄 과제) 집합 = parent held_suite 의 줄 − bundle.json dropped_items
+  "held_results.bundle",          # bundle.json 의 키가 모두 있고 scores 가 줄에서 다시 셈과 같음
+]
+
 [types.contam_report]
 status = "v1-draft"   # 생산자(pbench final) 계약 판 6(docs/tools/pbench.md §20.3 ⑧·§20.13 ③, D2-0446·D2-0448) — 자리표시에서 올림. 문항 글·보기·정답 없음(eval_ref 해시·id 만)
 summary = "봉인·채점형 문항마다 학습 자료 겹침 보고 + 개발 묶음 충돌 목록 + KMMLU↔기출 적중(재료는 prep 표시 겹을 모은 것 — 재지 않음)"
