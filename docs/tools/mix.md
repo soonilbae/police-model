@@ -553,6 +553,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | C5 | `sft.mix.denominator` | 몫의 분모 = 건수 | D2-0116 ⑩ | 없음 | sft — 구현 값 `records` 하나 |
 | C6 | `sft.mix.police_share_min` | 도메인 안 경찰 몫 하한 — 사람 저작 먼저 | **D2-0487 ⑦ · D2-0501 ①** | 없음 | sft — 하한, 모자라면 거부 |
 | C7 | `sft.mix.police_share_targets` | 경찰 몫으로 세는 몫 이름 | D2-0487 ⑦ | trainset·sftgen 이 이름 목록으로만 읽음 | sft — 판정자 = 레코드 `task.share_tags`. 생산자가 받은 목록과 같은지 대조 |
+| C7a | (제안 — 회차 MX) `sft.mix.police_share_extra_targets` | 경찰 몫으로 **더** 세는 몫 이름(기존 C7 목록을 받는 생성·변환 단계를 낡게 하지 않으려고 따로 둔 목록 — 지금 `[casegen]`) | **D2-0557 ②**(Q2-193 닫힘) | 없음 — 실키는 이 판이 잎 표 처분 `read` 를 선언한 뒤(소유 접두 `sft.mix` — `config_key_unread`) | sft — 경찰 판정 = `task.share_tags` ∩ (C7 ∪ C7a) · 두 목록 겹침 0(`params.police_share_lists_disjoint`) · 생산자 기록값 대조에 casegen 파라미터 `police_share_extra` 짝. 설계 `docs/tools/casegen.md` §10.1 |
 | C8 | `sft.mix.generated_share_max` | 도메인 안 생성분 상한 | **D2-0501 ① · D2-0504 ②** | 없음 | sft — 상한, 넘으면 덜어냄 |
 | C9 | `sft.mix.domain_reading_max` | 도메인 안 문서 독해 상한 | D2-0116 ⑩ | 없음 | sft — 상한. 그 안 행정문서 하위 상한은 C9a. 일반 비율 실험 범위는 `sft.general_ratio` 주석(**D2-0523 — Q2-077 ① 닫힘**, 대리 갈래 점은 실험 계획) |
 | C9a | `sft.mix.admin_doc_reading_max`(실키 2026-11-17) | 도메인 독해 안 행정문서 상한(도메인 지시 건수 기준) | **D2-0523 — Q2-077 ②** | 없음 | sft(**M1 이 읽음** — 처분 「읽음」) — 상한, 넘으면 덜어냄. 판정자 = 입력 레코드의 원천 행 이름(행정문서 독해 원천 목록은 M1 이 실제 입력을 세어 회차 메모에 적음 — 제목 휴리스틱 금지) |

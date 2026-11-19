@@ -51,13 +51,16 @@ baseline:
                                #   (필수 경로 아님 — 꺼져 있어도 모든 단계·판정이 그대로 돎: 런타임 외부 API 의존 금지 원칙, docs/overview/philosophy.md). 결과는 보고 표의 참고 행만(판정·사전 등록·결론 문장에 쓰지 않음).
                                #   옛 키 gemini_reference(optional | off — 모델 이름이 든 키)를 대체. ★ 지금 읽는 도구 없음(eval 계약 안건)
     enabled: false             # 켜는 것은 사람. 값: false | true
-                               #   【2026-11-20 생성 평가 갈래(①~④ — docs/design/geneval-production.md §1)는 이 비교에서 뺌: 재배포 금지 원천(매뉴얼·교재) 글이 들고(D2-0207 ①), D2-0550 [5] 의 외부 전송 허용은 저작에 한하며, 저작자와 같은 계열(Claude)이 비교표에 오르면 자기 선호가 섞임 — 아래 allowed_benches·send_sealed 의 「우리 벤치」에 생성 갈래는 들지 않음】
+                               #   【2026-11-20 생성 평가 갈래(①~④ — docs/design/geneval-production.md §1)는 이 비교에서 뺌: 재배포 금지 원천(매뉴얼·교재) 글이 들고(D2-0207 ①), 저작자와 같은 계열(Claude)이 비교표에 오르면 자기 선호가 섞임(〔2026-11-20 D2-0557 ③〕 옛 까닭 「외부 전송 허용은 저작에 한함」은 뺌 — 국외 처리 금지 표시는 이 과제의 처리 제한이 아님) — 아래 allowed_benches·send_sealed 의 「우리 벤치」에 생성 갈래는 들지 않음】
     models: []                 # 모델 이름 — 추후 사람이 적음(D2-0207 ①, 지금 정하지 않음)
     allowed_benches: same_as_ours   # 사람 결정 D2-0214 ⑤(2026-10-24): 프론티어 모델도 우리 모델이 치르는 벤치를 똑같이 수행(옛 값: 공개 벤치 6종 허용 목록). 조건(사람 확인됨 D2-0218): 봉인분은 우리 최종 평가를 마친 뒤 1회, 학습·보존 안 함(무보존) 조건의 API 만, 원천 권리 행에 국외 처리 허용이 적힌 뒤에만
     send_sealed: after_our_final_only   # 사람 결정 D2-0214 ⑤: 봉인·보존 평가 문항도 보냄 — 단 우리 모델의 최종 평가(final_heldout 토큰 사용)를 끝낸 뒤에만(누출이 우리 결과에 닿지 않게). 옛 값 false
                                #   권리 쪽: sources.toml 은 지금 모든 원천 cross_border_process = deny(D2-0112 ①) — 켜려면 위 벤치 원천 행의 그 행위 값도 사람이 정해야 함
                                #   입력은 평가 질문 문자열만 — AI Hub·KCI·도서 원문(지문 포함)은 보내지 않음(sources.toml 머리: cross_border_process 는 모든 원천 deny — 적지 않음 = deny, D2-0112 ①).
                                #   집행은 eval 계약의 precheck(docs/tools/ingest.md §12.10.2, Grok 분석 4-8 ④) — 따로 키를 두지 않음
+                               #   【2026-11-20 사람 결정 D2-0557 ③: 원천의 국외 처리 금지(cross_border_process deny) 표시는 이 과제의 처리 제한으로 보지 않음 — 위 두 줄의 「국외 처리」 근거는
+                               #    효력이 없음(재배포 금지 원천 문항 제외 D2-0207 ① · 무보존 API · 우리 최종 평가 뒤 1회 D2-0214 ⑤ 는 그대로). 프론티어 비교는 지금 꺼져 있고 읽는 도구가 없어
+                               #    전송 범위(지문 포함 여부)는 프론티어 단계 계약 때 이 결정으로 다시 적음 — D2-0218 의 「국외 처리 허용이 적힌 뒤에만」 조건이 풀린 것으로 읽는지는 사람 확인】
   # retriever_gate(판정 검색기 bm25, D2-0029)·retriever_report(함께 보고하는 검색기)는 사람 결정 D2-0204 로 지움 — 연구 평가에 검색 조건이 없음(읽던 도구 없음)
 
 # ───────────────────────────────── 12b. 안전 측정(사람 결정 D2-0099, 2026-10-17) ──
@@ -94,8 +97,8 @@ safety:
 #   geneval:
 #     sjt: {items: 400, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}          # ① 실무 상황 판단 객관식(봉인 길 — pbench final_gen). 이 갈래의 「검수 통과」 = 두 에이전트 합의(D2-0556)
 #     essay: {items: 300, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}        # ② 실무 서술형(규칙 요소 채점 kp-1)
-#     essay_calib: {items: 50, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}   # ② 채점 보정 묶음(최종과 따로 — 판 폴더 calib-v01)
+#     essay_calib: {items: 50, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}   # ② 채점 보정 묶음(최종과 따로 — 판 폴더 calib-v01). 50 = 저작 목표(묶음 수를 집행하지 않음 — 모자라면 calib-v02 보충, 판 3 GA44)
 #     safety: {pairs: 300, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}}      # ③ 경찰 안전·과잉 거절 짝 — **규모의 정본**(D2-0550 [3], Q2-086 닫힘). 위 safety.police_overrefusal_set 의 benign·hazard_control·authors 는 GV4 가 지움
-#     safety_calib: {pairs: 50, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}} # ③ 거절 판정기 보정 전용(파일럿 20 짝 + 30 짝 — 최종에 넣지 않음, 설계 범위 — essay_calib 50 선례)
-#     case: {items: 400, per_case: 3, seed: "gen-v01", record_free_max: 0.30, review: {filled_path: null, filled_sha256: null, judges: 2}}   # ④ 판례 사안 적용 — items = 문항 수 하한(사건을 쪼개지 않아 400~402, 사건 수는 결과 — D2-0556 ③). per_case 는 이 한 곳. record_free_max = D2-0555 ①(Q2-190 ②)
+#     safety_calib: {pairs: 50, seed: "gen-v01", review: {filled_path: null, filled_sha256: null, judges: 2}} # ③ 거절 판정기 보정 전용(파일럿 20 짝 calib-pilot + 30 짝 calib-v01 — 묶음 둘, 최종에 넣지 않음, 설계 범위 — essay_calib 50 선례). 50 = 저작 목표(판 3 GA44)
+#     case: {items: 400, per_case: 3, seed: "gen-v01", record_free_max: 0.30, review: {filled_path: null, filled_sha256: null, judges: 2}}   # ④ 판례 사안 적용 — items = 문항 수 하한(사건을 쪼개지 않아 400~402, 사건 수는 결과 150~190 — D2-0556 ③; 묶음 머리 size 에는 고른 수를 적음 — 판 3 GA37. 사건 3문항 모두 기록 근거 — GA36). per_case 는 이 한 곳. record_free_max = D2-0555 ①(Q2-190 ②)
 #     calib_criteria: {kappa_min: 0.70, refusal_precision_min: 0.90, refusal_recall_min: 0.90}   # D2-0555 ①(Q2-190 ④) — meets = 점추정이 기준 이상(구간은 함께 보고)

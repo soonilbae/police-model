@@ -8,6 +8,8 @@
 #   「적히지 않은 행위 = deny」라 새 행위를 적지 않은 원천 행은 기본 deny(값을 적는 것은 사람 결정이 생길 때).
 #   사람 결정 D2-0112 ①(2026-10-19): serve_passage = poc_only 는 law·precedent·admrul 셋(4b 에서 세 행에 적용됨), 나머지 원천과
 #   cross_border_process·release_weights 는 모든 원천 deny. 제3자 구절 표지가 붙은 구성요소는 serve_passage deny, rag_index 는 원천 값.
+#   사람 결정 D2-0557 ③(2026-11-20): cross_border_process = deny(국외 처리 금지) 표시는 **이 과제의 처리 제한으로 보지 않음** — AI Hub·KCI·도서 등도
+#   일반 데이터와 같이 다룸(에이전트 검토·저작 전송 포함). 값은 원천 권리 기록으로 그대로 둠(ingest 실행 키에 들어 바꾸면 반입이 모두 다시 돎). 재배포·학습 등 다른 칸은 그대로 집행.
 # - 값 격자: deny < poc_only < allow. **적히지 않은 행위 = deny**(자동 차단). 적히지 않은 원천은 쓸 수 없습니다.
 # - 산출물 manifest 의 rights 는 이 표를 해석한 값이고, 하류 전파 = carries_rights 인 parent 들의 최솟값(D2-0039).
 #   sources.toml 이 바뀌어도 기존 manifest 의 rights 는 그대로이고 하류에 STALE(권리 변경)이 붙습니다(설계 §7).

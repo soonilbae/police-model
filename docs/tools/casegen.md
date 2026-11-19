@@ -1,8 +1,10 @@
-# casegen — 판례 사안 적용 학습 자료 생성 도구 계약 (판 1 문안 2026-11-19 · 보완 2026-11-20 — 구현 대기)
+# casegen — 판례 사안 적용 학습 자료 생성 도구 계약 (판 1 문안 2026-11-19 · 보완·보완 2 2026-11-20 — 구현 대기)
 
 > 근거: 장부 D2-0554 ①(합성 수사기록 → 「판례 사안 적용」 갈래, 학습용 = pmodel 새 생성 도구(가칭 casegen) — 학습 몫 형사 판결 2,475 에서 뼈대, Qwen 서류·질문, 결정적 검사, gpt-oss 판정, 파일럿 20 → 감사 → 본 생산; 대량 전 규칙 넷)·③(실존 인물 차단 목록은 이 갈래만)·D2-0553(시범 감사 — 틀린 지식 0, 공통 약점 넷)·D2-0551 ②·D2-0547(평가 갈래의 짝 학습 데이터)·D2-0546. 조사 `docs/research/2026-11-19_casesynth-v2-trial.md`(이하 「시범 조사」), 시범 검사기 `work/casesynth-trial/check.py`(git 밖 — 읽기만, 이 계약이 검사 항목을 옮김). 생성 엔진 `docs/design/generation-engine.md`(이하 「엔진」)·생성 공통 `docs/design/generation-common.md` — 꼴은 기존 생성 도구 sftgen(`docs/tools/sftgen.md`)을 따른다. 평가 쪽 짝(에이전트 저작 ④ 판례 사안 적용 평가)은 `docs/design/geneval-production.md`.
 >
 > **보완(2026-11-20)**: 감사 `docs/reviews/2026-11-20_geneval-contract-audit.md`(GA3·GA13~GA16·GA18·GA23)와 사람 결정 **D2-0555**(Q2-190·191 닫힘 — 기준값 넷·차단 목록 출처)·**D2-0556**(멈출 기준 5)을 반영 — 바뀐 자리에 〔보완 — GA<n>〕, 끝 §16 고침 목록.
+>
+> **보완 2(2026-11-20)**: 재감사 `docs/reviews/2026-11-20_geneval-contract-reaudit.md`(GA35·GA39·GA47)와 사람 결정 **D2-0557 ②**(casegen 학습 레코드는 경찰 몫 — 기존 `sft.mix.police_share_targets` 는 그대로 두고 mix·casegen 만 읽는 덧붙임 키, Q2-193 닫힘)를 반영 — 바뀐 자리에 〔보완 2 — GA<n>〕, 끝 §17 고침 목록.
 >
 > 이 문서는 **계약 문안**이다. tool.toml·`[parameters]`·코드·묶음(`pack/`)·types.toml·레시피·config 실키는 구현·배선 회차가 한 커밋씩 넣는다(§14). 수치: ㉠ = 이 회차가 셈 · ㉡ = 조사·계약 원문에서 읽음(구현 회차 measure 가 정본).
 
@@ -173,7 +175,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 - `is_a = "synthetic_sft_jsonl"` — spine 입력 타입 대조(FL-04 — consumes 타입 또는 그 `is_a` 하위, `pmodel_core/flows.py`)는 하위 타입을 받는다. **그러나 mix 는 자기 시작 전 검사에서 역할 타입을 정확 일치로 다시 대조한다**(`tools/mix/src/pmodel_mix/sftmix.py` 의 `m.get("type") != TYPES[role]`, `TYPES["generated"] = "synthetic_sft_jsonl"` ㉡) — 그대로면 `case_sft_jsonl` 은 `input_missing` 으로 거부된다. 〔보완 — GA3 — 판 1 의 「mix 코드 무변경」은 틀림〕 → **mix 고침이 필요**: 역할 타입 대조를 「같은 타입 또는 타입 사전의 `is_a` 사슬 하위」로(작은 코드 변경 + 기존 산출 바이트 같음 시험 — mix 호환 선언 범위 `cpt`·`count` 밖인 `sft`·`rl` 명령에 닿으므로 판 올림과 호환 선언을 함께). 회차 = geneval-production.md §9.1 **MX**(casegen 산출을 처음 섞기 전). eval `gennear` 의 `near_sftgen` 역할도 같은 하위 타입 수용을 계약에 둔다(eval.md §21.2.7 연결 문단 — 회차 GV3).
 - 레코드 = 부모 꼴 그대로(`messages` 두 턴 — user = `<기록>` + 빈 줄 + 질문(+ 보기 `①~④`) + 답 꼴 지시 한 줄, assistant = §6.1) + 덧칸 `meta.case{case_id, source_doc_id, form, answer_kind, record_needed, record_chars, facts_changed[], evidence[{source(judgment|law|record), doc_id, start, end, quote}], offense[], old_law[], revised_since[]}`.
-- 부모 칸의 뜻 고정: `meta.task.family = "case"`(types 부모 주석의 닫힌 목록 `{regulation, knowledge}` 에 `case` 를 더하는 주석 한 줄. 〔보완 — GA3〕 그 닫힌 목록을 코드로 쥔 곳은 sftgen 의 `FAMILIES`(`checks.py`·`sgtypes.py`) 뿐이고 sftgen 은 casegen 레코드를 읽지 않으므로 그대로 둔다 ㉠ grep — mix 는 지시학습 family 를 검사하지 않음, 강화학습 쪽은 과제 bucket 이 `task.family` 라 `case` bucket 이 새로 생김 → MX 회차가 rl 몫 설정에 `case` 를 받는지 확인) · `meta.task.share_tags = ["casegen"]`(몫 이름은 mix 계약 — config `sft.mix.police_share_targets` 에 넣을지는 mix 회차) · **`meta.context = {doc_id: null, chunk_id: null, mode: "none", chars: 0}`** — 판결 원문을 근거로 붙이면 정답(판결 결론)이 프롬프트에 새므로 mix 가 근거를 붙이지 못하게 비움 · `meta.gen.evidence = []`(근거는 `meta.case.evidence` — 세 원천이라 조각 구간 꼴이 아님). 〔보완 — GA3〕 부모 requires `sftrec.evidence_rechecked` 는 상속되므로 이 도구 postcheck 가 **같은 id 로** 집행하되 뜻을 `family = case` 에 맞춰 정한다: 「`meta.gen.evidence` 는 빈 목록이어야 하고, `meta.case.evidence` 가 비지 않으며 원소마다 원천 `[start, end)` = `quote`」(types `synthetic_sft_jsonl` 의 그 check 주석에 「family = case 는 `meta.case.evidence` 로 대신」 한 줄 — 구현 회차 1, types 커밋). sftgen 구현(`checks.py` — 빈 근거를 실패로 셈)은 자기 레코드만 보므로 바꾸지 않는다 · `exposure_key = "case:<source_doc_id>"`(같은 판결의 문항 여럿을 mix 가 한 노출 단위로 셈) · `group_id` = 판례 정제 문서의 묶음.
+- 부모 칸의 뜻 고정: `meta.task.family = "case"`(types 부모 주석의 닫힌 목록 `{regulation, knowledge}` 에 `case` 를 더하는 주석 한 줄. 〔보완 — GA3〕 그 닫힌 목록을 코드로 쥔 곳은 sftgen 의 `FAMILIES`(`checks.py`·`sgtypes.py`) 뿐이고 sftgen 은 casegen 레코드를 읽지 않으므로 그대로 둔다 ㉠ grep — mix 는 지시학습 family 를 검사하지 않음, 강화학습 쪽은 과제 bucket 이 `task.family` 라 `case` bucket 이 새로 생김 → MX 회차가 rl 몫 설정에 `case` 를 받는지 확인) · `meta.task.share_tags = ["casegen"]`(〔보완 2 — D2-0557 ②〕 경찰 몫으로 셈 — 이름은 기존 목록이 아니라 덧붙임 키 `sft.mix.police_share_extra_targets` 에 둠, §10.1) · **`meta.context = {doc_id: null, chunk_id: null, mode: "none", chars: 0}`** — 판결 원문을 근거로 붙이면 정답(판결 결론)이 프롬프트에 새므로 mix 가 근거를 붙이지 못하게 비움 · `meta.gen.evidence = []`(근거는 `meta.case.evidence` — 세 원천이라 조각 구간 꼴이 아님). 〔보완 — GA3〕 부모 requires `sftrec.evidence_rechecked` 는 상속되므로 이 도구 postcheck 가 **같은 id 로** 집행하되 뜻을 `family = case` 에 맞춰 정한다: 「`meta.gen.evidence` 는 빈 목록이어야 하고, `meta.case.evidence` 가 비지 않으며 원소마다 원천 `[start, end)` = `quote`」(types `synthetic_sft_jsonl` 의 그 check 주석에 「family = case 는 `meta.case.evidence` 로 대신」 한 줄 — 구현 회차 1, types 커밋). sftgen 구현(`checks.py` — 빈 근거를 실패로 셈)은 자기 레코드만 보므로 바꾸지 않는다 · `exposure_key = "case:<source_doc_id>"`(같은 판결의 문항 여럿을 mix 가 한 노출 단위로 셈) · `group_id` = 판례 정제 문서의 묶음.
 - checks(부모 상속 + 새): `case.shape`(user 글이 기록 + 질문 꼴, `meta.case` 칸·닫힌 목록) · requires 새: `case.evidence_rechecked`(소비자 감사: `meta.case.evidence` 글 = 원천 `[start, end)` — 생산자 postcheck 가 다시 셈).
 
 ### 8.2 강화학습 과제(`rl` — 기존 타입 `rl_tasks`)
@@ -196,7 +198,8 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | `name_blocklist` | `synth.case_application.name_blocklist = {path, sha256}` — **eval `gensheet` ④ 와 같은 잎** | D2-0554 ③ · 출처 D2-0555 ①(Q2-191 닫힘) |
 | `copy_max_chars` · `record_evidence_min` | `synth.case_application.*` = **30 · `{min: 2, of: 3}`** — eval ④ 와 같은 잎 | D2-0554 ① · D2-0555 ①(Q2-190 ②③ 닫힘) |
 | `longest_option_max` | `synth.generated_mcq.longest_option_max` = **0.30** — eval ①④ 와 같은 잎 | D2-0554 ① · D2-0555 ①(Q2-190 ① 닫힘) |
-| 멈출 기준 ① | `synth.generation.quality_target.defect_max_pct.casegen` = **5** | D2-0556 ②(〔보완 — GA16〕 qagen·sftgen 과 같음 — 지금 실키 `{qagen: 5, rephrase: 10, sftgen: 5}` 에 칸을 더하는 것은 CG3 배선 커밋, 이번엔 설정 주석) |
+| 멈출 기준 ① | `casegen.defect_max_pct` = **5**(casegen 자기 잎) | D2-0556 ② · 〔보완 2 — GA39〕 공용 객체 `synth.generation.quality_target.defect_max_pct`(지금 `{qagen: 5, rephrase: 10, sftgen: 5}`)에 칸을 더하지 않는다 — 그 객체를 통째 파라미터로 받는 끝난 판정 비교 두 단계(`qagen_judge_compare`·`rephrase_judge_compare` — cache_ignore 아님 ㉡ 재감사)가 「낡음: 설정 변경」이 됨. 값 5 는 그대로. 이 값을 읽는 casegen 명령은 지금 계약에 없음(멈출 기준은 감사 보고가 적용 — sftgen 과 같은 사람 절차) → 읽는 명령이 생기기 전까지는 `config/casegen.yaml` 의 **주석 결정값**(`synth.generation.judge_compare` 의 「읽는 도구가 없는 결정 값은 실키로 두지 않음」 선례 GE95 — 설계 범위 안의 결정), casegen 에 판정 비교 같은 명령이 생기면 그 명령이 이 잎을 실키로 읽음. 어느 쪽이든 공용 객체는 그대로 |
+| `police_share_extra` | `sft.mix.police_share_extra_targets` = `[casegen]`(〔보완 2 — D2-0557 ②〕 mix·casegen 만 읽는 덧붙임 키 — §10.1) | Q2-193 닫힘 |
 | `surrogate_tables` | `{names: {path, sha256}, regions: {path, sha256}}` — 정제 가상 표 | 정제와 같은 파일(바꾸지 않음) |
 | `first_look_units` · `bulk_enabled` | `casegen.first_look_units` = 20 · `casegen.bulk_enabled` = false | D2-0554 ① 「파일럿 20」 · 대량은 감사 통과 뒤 사람 |
 | `full_run_approval` | spine 잠금 규약 | 표본 먼저 |
@@ -205,10 +208,26 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 ## 10. 시작 전 · 종료 검사 · measure · 오류
 
-- **precheck**: 엔진 공통(`params.*`·`inputs.manifest`·`upstream.revoked`·`rights.train_allowed`·`output.*`) · `inputs.registry_v01`(보존 목록 판 v0.1) · `inputs.offense_phrases_present`(§4.3) · `inputs.offense_review`(경로·sha 맞물림 — 한쪽만이면 `review_mismatch`) · `params.name_blocklist_set`(비면 `param_value_missing` — D2-0554 ③) · `params.share_tags_known`(sftgen 과 같은 규칙 — 레코드의 몫 이름 `casegen` 이 config `sft.mix.police_share_targets` 에 있어야 함. 〔보완 — GA16〕 지금 그 목록에 `casegen` 이 없어 이 검사가 첫 실행을 막는다 → 몫 이름을 경찰 몫 목록에 넣을지는 경찰 몫 정의(사람 결정 D2-0487 ⑦)를 넓히는 일이라 **열린 결정 Q2-193** 으로 올림, CG3 배선 전에 닫아야 함) · `inputs.not_sample`.
+- **precheck**: 엔진 공통(`params.*`·`inputs.manifest`·`upstream.revoked`·`rights.train_allowed`·`output.*`) · `inputs.registry_v01`(보존 목록 판 v0.1) · `inputs.offense_phrases_present`(§4.3) · `inputs.offense_review`(경로·sha 맞물림 — 한쪽만이면 `review_mismatch`) · `params.name_blocklist_set`(비면 `param_value_missing` — D2-0554 ③) · `params.share_tags_known`(〔보완 2 — D2-0557 ②〕 레코드의 몫 이름 `casegen` 이 파라미터 `police_share_extra`(← 덧붙임 키 `sft.mix.police_share_extra_targets`)에 있어야 함 — 없으면 `share_tag_unknown`. 기존 목록 `sft.mix.police_share_targets` 는 **받지 않는다**(§10.1). 판 1 보완의 「Q2-193 — CG3 전 닫아야 함」은 D2-0557 ② 로 닫힘) · `inputs.not_sample`.
 - **postcheck**: 엔진 공통 `gen.*`·`calls.*` · 타입 checks(`case.shape` 포함) · `cg.recheck`(채택 레코드마다 §5 검사 다시 셈) · `case.evidence_rechecked` · `cg.no_held`(source_doc_id ∉ 보존 목록 문서·묶음 — 독립 재셈) · `rl`: `reward.gold_passes`·`reward.verifier_in_bundle`.
 - **measure**: `casegen.skipped{<사유>: n}` · `casegen.offense_coverage{candidates, covered, by_offense{}}` · `casegen.forms{<꼴>: n}`·`top_form_share` · `casegen.checks{<검사>: {fired, failed}}`(검사별 발동·탈락 — 상수 조정 재료, D2-0468 ⑤ 방식) · `casegen.longest_option_share`(균형 전·후) · `casegen.record_needed_share` · `casegen.facts_changed{<kind>: n}` · `casegen.copy_max_seen` · `casegen.judge{pass, fail{<이유>: n}}` · `casegen.answer_position{}` · `rl`: `casegen.rl{tasks, by_kind{}, chance{}}`.
-- **오류**(recovery 재료 — 무엇이 / 왜 / 어떻게): `review_mismatch`(config, 2) 「죄명 표 판정 파일(<경로>)이 시트와 <항목> 에서 맞지 않습니다 — 시트를 다시 지었으면 새 시트로 두 판정을 받고 경로·sha 를 설정에 적습니다」 · `param_value_missing`(config, 2) 「실존 인물 차단 목록이 비었습니다 — 이 도구는 목록 없이 돌지 않습니다(사람 결정 D2-0554 ③)」 · `offense_phrase_missing`(input, 2) 「죄명 표 <죄명> 의 법정형 구절이 현행 <법령> <조> 본문에 없습니다 — 법이 바뀌었을 수 있습니다. 표 행을 고쳐 다시 판정받습니다」 · 엔진 공통 오류 그대로.
+- **오류**(recovery 재료 — 무엇이 / 왜 / 어떻게): `share_tag_unknown`(config, 2) 「이 도구의 경찰 몫 이름 `casegen` 이 config `sft.mix.police_share_extra_targets`(경찰 몫 덧붙임 목록)에 없습니다 — 이름이 없으면 혼합 단계가 이 레코드를 경찰 몫으로 세지 않습니다(사람 결정 D2-0557 ②). 그 목록에 `casegen` 을 적습니다. 기존 목록 `sft.mix.police_share_targets` 에 넣지 않습니다(그 목록을 받는 끝난 생성·변환 단계가 낡음)」 · `review_mismatch`(config, 2) 「죄명 표 판정 파일(<경로>)이 시트와 <항목> 에서 맞지 않습니다 — 시트를 다시 지었으면 새 시트로 두 판정을 받고 경로·sha 를 설정에 적습니다」 · `param_value_missing`(config, 2) 「실존 인물 차단 목록이 비었습니다 — 이 도구는 목록 없이 돌지 않습니다(사람 결정 D2-0554 ③)」 · `offense_phrase_missing`(input, 2) 「죄명 표 <죄명> 의 법정형 구절이 현행 <법령> <조> 본문에 없습니다 — 법이 바뀌었을 수 있습니다. 표 행을 고쳐 다시 판정받습니다」 · 엔진 공통 오류 그대로.
+
+
+### 10.1 경찰 몫 덧붙임 키 — 설계(〔보완 2 — 재감사 GA35 · 사람 결정 D2-0557 ②〕)
+
+**결정**: casegen 지시학습 레코드(몫 이름 `casegen`)를 지시학습 도메인 몫 안 **경찰 몫**으로 센다. 단 기존 목록 `sft.mix.police_share_targets` 는 그대로 둔다.
+
+| 칸 | 값 |
+|---|---|
+| 키(이름·자리) | **`sft.mix.police_share_extra_targets`** — `recipes/police/config/sft.yaml` 의 `sft.mix` 덩이, 기존 `police_share_targets` 바로 아래. 값 `[casegen]`. 뜻: 「경찰 몫으로 **더** 세는 몫 이름(기존 목록을 받는 단계에 닿지 않게 따로 둔 목록)」. 이름이 기존 잎 이름의 앞머리가 되거나 앞머리를 갖지 않게 고름(`police_share_targets` ↔ `police_share_extra_targets` — 서로 접두 아님) |
+| 읽는 도구 | **mix 와 casegen 둘뿐**. mix = 경찰 판정 집합 = 기존 목록 ∪ 덧붙임 목록(레코드 `task.share_tags` 와 교집합이 있으면 경찰). casegen = 시작 전 검사 `params.share_tags_known` 이 `casegen` ∈ 덧붙임 목록을 확인 |
+| 기존 단계 실행 키에 들지 않는 근거 | ① 지금 레시피에서 경찰 몫 목록을 받는 단계는 21 개(sftgen 11 · trainset 10 ㉡ 재감사 GA35)이고 모두 **잎 하나** `share_tags_known: sft.mix.police_share_targets` 로 받는다 ㉠ `grep` — 레시피 `params_from_config` 는 「파라미터 이름 → config 점 경로 하나」라 같은 덩이에 형제 잎을 더해도 그 파라미터 값(목록)은 그대로 → 실행 키(`recipe.key_params`) 불변. ② 레시피에 `sft` 나 `sft.mix` 덩이를 통째로 받는 단계가 없다 ㉠ `grep`(`: sft`·`: sft.mix` 0 건). ③ mix 는 `sft` 덩이를 보기 파라미터 `cfg_sft` 로 통째 받지만 보기 파라미터는 모두 `cache_ignore` ㉡ `tools/mix/tool.toml` `[config_reads] views` 주석 — 그리고 지금 mix `sft`·`rl` 산출은 0(재감사 GA47)이라 낡을 것도 없다. ④ 기존 목록에 `casegen` 을 넣는 길(옛 Q2-193 (가))은 ① 의 21 단계 파라미터를 바꿔 「낡음: 설정 변경」을 부른다 — 그래서 쓰지 않음 |
+| mix 쪽(회차 MX — geneval-production.md §9.1) | ⓐ `[config_reads.leaves]` 에 `"sft.mix.police_share_extra_targets" = { read = "sft:police_share_extra" }`(rl 혼합이 경찰 몫을 세면 `rl` 도) — mix 는 `sft.mix` 를 **소유 접두**로 쥐어, 처분 없는 잎이 생기면 시작 전 검사 `config.owned_keys_read` 가 `config_key_unread` 로 모든 mix run 을 막는다 ㉡ `configreads.py` → **실키는 이 잎 표 선언과 같은 커밋이나 그 뒤에만** 넣는다 ⓑ 파라미터 `police_share_extra: list[str]`(기본 `[]`) ⓒ 경찰 판정(`sftmix.py` 의 계획 쪽 `police=` 와 사후 독립 재셈 두 곳)을 합집합으로 ⓓ 시작 전 검사 새 id `params.police_share_lists_disjoint`(두 목록 겹침 0 — 같은 이름이 두 집에 있으면 `param_invalid`; 값의 집 하나 원칙 D2-0049) ⓔ 생산자 기록값 대조(`inputs.producer_config_same`)에 짝 `("police_share_extra", "sft.mix.police_share_extra_targets", p.police_share_extra)` 를 더함 — casegen 산출의 resolved_config 에 이 파라미터가 있으므로 대조되고, sftgen·trainset 산출에는 없어 건너뜀(기존 짝 `share_tags_known` ↔ 기존 목록 대조는 그대로 — casegen 은 `share_tags_known` 파라미터를 두지 않아 그 짝에 걸리지 않음) ⓕ mix 계약 `docs/tools/mix.md` 설정 표 C7a 행 |
+| casegen 쪽(CG1·CG3) | 파라미터 이름 **`police_share_extra`**(sftgen·trainset 의 `share_tags_known` 과 다른 이름 — 위 ⓔ 의 기존 짝이 이 도구 산출을 기존 목록과 대조하지 않게). 레시피 `police_share_extra: sft.mix.police_share_extra_targets` |
+| 몫 상한 | 모델 생성분이라 도메인 안 생성분 상한(config `sft.mix.generated_share_max`)과 경찰 몫 하한(`sft.mix.police_share_min`)의 셈이 그대로 걸린다 — 사람 저작이 먼저 채우는 규칙(D2-0501 ①)은 mix 가 그대로 집행 |
+| 실키 넣는 때 | MX(mix 잎 표) 와 같은 커밋 또는 그 뒤 · CG3 전. 설정 나누기 시험의 새 키 선언 집합(`test_p1_close_te.py` NEW_KEYS)에 함께 |
+| 되돌리기 | casegen 을 경찰 몫에서 빼려면 덧붙임 목록과 이 도구의 몫 이름 검사(계약)를 함께 바꿈 — mix·casegen 만 다시(목록만 바꾸면 casegen 은 `share_tag_unknown`, mix 는 casegen 산출의 기록값과 달라 `producer_config_mismatch` 로 알림). 기존 생성·변환 21 단계는 어느 쪽이든 닿지 않음 |
 
 ---
 
@@ -235,7 +254,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 - `compute.network_stages` 에 `casegen_first_look`·`casegen_bulk` — 우리 끝점만 쓰는 생성·판정 단계라 사람 상시 승인 범위(기억 2026-11-14)이고 배선 회차가 장부에 적음.
 - **파일럿 순서**(D2-0554 ①): 죄명 표 시트 → 두 에이전트 판정 → `casegen_first_look`(20 사건) → 사람이 첫 보기 시트를 읽음 → 고침 → 두 감사자 판정(새 표본 — 시범 조사 §7 점검 항목) → 보고 → 사람 결정 → 대량.
-- **멈출 기준**(대량 생성의 문 — sftgen §15.3 과 같은 셋, D2-0473 ②): ① 판정 통과분 새 표본 두 감사자 일치 「틀린 지식」 결함 ≤ **5%**(사람 결정 D2-0556 ② — 값 자리 config `synth.generation.quality_target.defect_max_pct.casegen`, 〔보완 — GA16〕 지금 그 칸이 없어 CG3 배선이 더함) ② 정답 감사 ③ 검사기 보정(망침 탐지). 이 갈래 덧붙임(보고만 — 새 문턱 아님): 「모호(정답 둘·기록 부족)」 일치 몫, 정답 최장 보기 몫, 기록 필요 꼴 몫.
+- **멈출 기준**(대량 생성의 문 — sftgen §15.3 과 같은 셋, D2-0473 ②): ① 판정 통과분 새 표본 두 감사자 일치 「틀린 지식」 결함 ≤ **5%**(사람 결정 D2-0556 ② — 〔보완 2 — GA39〕 값 자리 = casegen 자기 잎 `casegen.defect_max_pct`(§9), 공용 객체 `synth.generation.quality_target.defect_max_pct` 에는 더하지 않음 — 끝난 판정 비교 두 단계 보호) ② 정답 감사 ③ 검사기 보정(망침 탐지). 이 갈래 덧붙임(보고만 — 새 문턱 아님): 「모호(정답 둘·기록 부족)」 일치 몫, 정답 최장 보기 몫, 기록 필요 꼴 몫.
 
 ---
 
@@ -244,7 +263,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 - ~~Q2-190~~ 닫힘(D2-0555 ①) — 정답 최장 보기 몫 ≤ 0.30 · 기록 근거 문항 「3 중 2」 · 판결 문장 옮김 ≤ 30자(④ 평가 보정 기준은 평가 쪽).
 - ~~Q2-191~~ 닫힘(D2-0555 ①) — 역대 국회의원 공공데이터 + 위키데이터(CC0) 한국 유명 인물.
 - 멈출 기준 ① 값 = 5(D2-0556 ②).
-- **Q2-193**(새로 엶 — 〔보완 — GA16〕) 이 도구 지시학습 레코드(몫 이름 `casegen`)를 **경찰 몫**(config `sft.mix.police_share_targets`)으로 셀까 — 시작 전 검사 `params.share_tags_known` 이 그 목록을 요구하므로 CG3 배선 전.
+- ~~Q2-193~~ 닫힘(〔보완 2〕 D2-0557 ②) — 이 도구 지시학습 레코드는 **경찰 몫**으로 셈. 방법 = 기존 목록 `sft.mix.police_share_targets` 는 그대로, mix·casegen 만 읽는 덧붙임 키 `sft.mix.police_share_extra_targets`(설계 §10.1 — 재감사 GA35: 기존 목록에 넣으면 끝난·진행 중 생성·변환 21 단계가 낡음).
 - 나머지(꼴 목록·뼈대 규칙·가상화 방법·판정 점검표·검사 상수)는 설계 범위 안의 결정 — 파일럿 장부로 발동·적중을 재서 조정.
 
 ---
@@ -258,8 +277,8 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | CG0 | contract-designer(이 회차) | 이 문안 |
 | CG1 | tool-builder casegen(opus) + test-engineer | 도구 폴더(엔진 §E4.6 14 파일)·`units`·`skeleton`·`assign`·검사 모듈 `casecheck`(§5 — 좌표 꼴 `CaseView` 입력, GA18)·죄명 표·`sheet --frame offense_table`·타입 `case_sft_jsonl`(types.toml + 시험 한 커밋)·`synthetic_sft_jsonl` 주석 둘(family 에 `case` · `sftrec.evidence_rechecked` 의 `family = case` 뜻 — GA3)·꼴 표지 `answer_fixed_by`(GA23)·가짜 끝점 종단 시험·음성 시험(§5.5 — 범죄사실 절 기준 옮김·비율 기록 근거 넷 포함) |
 | CG2 | 같음 | `generate` 두 단계 묶음·판정 점검표·`after_run` 둘·`sheet --frame first_look`·`rl`(`answer_fixed_by = skeleton` 만 · `cg.rl_gold_from_skeleton` — GA23) |
-| CG3 | contract-designer | 배선(§12) · config 실키(`casegen.*`·`synth.case_application.*`·`synth.generated_mcq.*` — eval GV4 와 같은 잎이므로 먼저 오는 쪽이 넣음 · `quality_target.defect_max_pct.casegen: 5` — D2-0556 ②) · Q2-193 결과대로 `sft.mix.police_share_targets` · sources 변경 없음(원천은 기존 판례·법령 정제) |
-| MX | tool-builder mix + test-engineer | mix 역할 타입 대조의 하위 타입 허용(§8.1 — GA3) · 호환 시험 · rl `case` bucket 확인 — 회차 정의는 geneval-production.md §9.1 |
+| CG3 | contract-designer | 배선(§12) · config 실키(`casegen.*`·`synth.case_application.*`·`synth.generated_mcq.*` — eval GV4 와 같은 잎이므로 먼저 오는 쪽이 넣음 · 멈출 기준 5 는 casegen 자기 잎 `casegen.defect_max_pct`(〔보완 2 — GA39〕 공용 객체 `synth.generation.quality_target` 은 건드리지 않음 — §9) · 〔보완 2 — D2-0557 ②〕 덧붙임 키 `sft.mix.police_share_extra_targets: [casegen]`(MX 의 mix 잎 표 선언과 같은 커밋 또는 그 뒤 — §10.1; 기존 `sft.mix.police_share_targets` 는 그대로) · sources 변경 없음(원천은 기존 판례·법령 정제) |
+| MX | tool-builder mix + test-engineer | mix 역할 타입 대조의 하위 타입 허용(§8.1 — GA3) · 호환 시험 · rl `case` bucket 확인 · 〔보완 2 — D2-0557 ②〕 덧붙임 키 읽기(§10.1 mix 쪽 ⓐ~ⓕ) — 회차 정의는 geneval-production.md §9.1. 〔보완 2 — GA47〕 때 = **첫 지시학습 혼합 전**(지금 mix `sft`·`rl` 산출 0 — 그 전이면 호환 선언 없이 끝남) |
 | BL | 조율자 | 실존 인물 차단 목록 파일(D2-0555 ① 출처) 짓기·sha 고정 — 첫 보기 전 |
 | — | 사람·조율자 | 죄명 표 판정 → 파일럿 20 → 감사 → 대량 |
 
@@ -267,7 +286,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 - **types.toml**: 새 타입 `case_sft_jsonl` · `synthetic_sft_jsonl` 주석(family 에 `case`) — 구현 회차 1.
 - **eval**: `gensheet` ④ 가 `casecheck` 의 기계 사본을 받음(geneval-production.md §4.2) · `gennear` 는 `near_sftgen`(하위 타입)·`near_rl` 로 이 도구 산출을 받음(역할 그대로 — FL-04 확인 시험).
-- **mix**: 〔보완 — GA3〕 **코드 고침 필요**(회차 MX) — `sft`·`rl` 의 역할 타입 대조가 정확 일치라 하위 타입 `case_sft_jsonl` 을 거부함 ㉡ `sftmix.py`. 고친 뒤 `meta.context` 가 빈 꼴(`mode: none`)인 레코드에 근거를 붙이지 않는지 종단 시험. 몫 이름 `casegen` 은 Q2-193.
+- **mix**: 〔보완 — GA3〕 **코드 고침 필요**(회차 MX) — `sft`·`rl` 의 역할 타입 대조가 정확 일치라 하위 타입 `case_sft_jsonl` 을 거부함 ㉡ `sftmix.py`. 고친 뒤 `meta.context` 가 빈 꼴(`mode: none`)인 레코드에 근거를 붙이지 않는지 종단 시험. 몫 이름 `casegen` 은 〔보완 2 — D2-0557 ②〕 덧붙임 키로 경찰 몫(§10.1 — mix 가 새 잎을 읽음).
 - **sftgen·qagen·rephrase·trainset·pbench**: 바꾸지 않음.
 
 ### 14.3 엔진 공백(구현 회차가 확인 — 엔진 §E9.9 후보)
@@ -296,3 +315,10 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | GA18 | 검사 사본 경계 `CaseView` · 죄명 표 사본·같은 판정 잎 | §5 |
 | GA23 | 꼴 표지 `answer_fixed_by` · 강화학습은 코드 계산 정답만 | §6.2·§8.2 |
 
+## 17. 보완 2 고침 목록(2026-11-20 — 재감사 GA35·GA39·GA47 · D2-0557 ②)
+
+| 지적·결정 | 처리 | 절 |
+|---|---|---|
+| GA35 · D2-0557 ② | 경찰 몫 = 덧붙임 키 `sft.mix.police_share_extra_targets`(기존 목록 그대로 — 21 단계 낡음 없음), casegen 파라미터 `police_share_extra`, mix 쪽 ⓐ~ⓕ, Q2-193 닫힘 | §8.1·§9·§10·§10.1·§13·§14 |
+| GA39 | 멈출 기준 5 의 집 = `casegen.defect_max_pct`(공용 객체에 칸을 더하지 않음 — 끝난 판정 비교 두 단계 보호) | §9·§12·§14 |
+| GA47 | MX = 첫 지시학습 혼합 전 | §14.1 |
