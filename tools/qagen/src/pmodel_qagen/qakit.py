@@ -18,7 +18,8 @@ import unicodedata
 from array import array
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -1520,7 +1521,59 @@ def sibling_item_reference(text: str, pos: int) -> bool:
     return bool(_ITEM_HEAD.match(line) and _SIBLING_ITEM_REF.search(line))
 
 
+#: 후보 뽑기 기억(`candidate_memo` 안에서만 켜짐) — (글, 경계어, 갈래) → (후보들, 거른 이유 수, 기록만 규칙 수)
+_MemoKey = tuple[str, tuple[str, ...], str]
+_MemoVal = tuple[tuple[Cand, ...], dict[str, int], dict[str, int]]
+_CAND_MEMO: dict[_MemoKey, _MemoVal] | None = None
+
+
+@contextmanager
+def candidate_memo() -> Iterator[None]:
+    """이 안에서는 같은 (글, 경계어, 갈래)의 `extract_candidates` 를 한 번만 셈 — 계획 단계가 같은 조각의 후보를 문서 풀 짓기(`build_doc_pool`)와
+    자리 배정(`assign_slots`)에서 두 번 뽑던 것(논문 전체 조각 약 36만 — 계획 시간의 절반). 후보 뽑기는 글·인수만의 결정적 함수이고 `Cand` 는 바뀌지 않는 값이라
+    결과가 같다(거른 이유·기록만 규칙 수도 처음 셀 때 따로 모아 두었다가 부른 쪽 사전에 같은 순서로 더함). 벗어나면 기억을 버림(메모리)."""
+    global _CAND_MEMO
+    prev = _CAND_MEMO
+    if prev is None:
+        _CAND_MEMO = {}
+    try:
+        yield
+    finally:
+        _CAND_MEMO = prev
+
+
 def extract_candidates(
+    text: str,
+    *,
+    boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,
+    stratum: str = "",
+    drops: dict[str, int] | None = None,
+    recorded: dict[str, int] | None = None,
+) -> list[Cand]:
+    """`_extract_candidates` 그대로(설명은 그쪽) — `candidate_memo` 안이면 같은 인수의 결과를 다시 씀."""
+    memo = _CAND_MEMO
+    if memo is None:
+        return _extract_candidates(
+            text, boundary_terms=boundary_terms, stratum=stratum, drops=drops, recorded=recorded
+        )
+    terms = tuple(boundary_terms)
+    key = (text, terms, stratum)
+    hit = memo.get(key)
+    if hit is None:
+        d: dict[str, int] = {}
+        r: dict[str, int] = {}
+        cands = _extract_candidates(
+            text, boundary_terms=terms, stratum=stratum, drops=d, recorded=r
+        )
+        hit = memo[key] = (tuple(cands), d, r)
+    for src, dst in ((hit[1], drops), (hit[2], recorded)):
+        if dst is not None:
+            for k, v in src.items():
+                dst[k] = dst.get(k, 0) + v
+    return list(hit[0])
+
+
+def _extract_candidates(
     text: str,
     *,
     boundary_terms: Iterable[str] = FC.DEFAULT_BOUNDARY_TERMS,

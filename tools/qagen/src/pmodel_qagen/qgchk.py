@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -349,24 +350,51 @@ def dedup_pass(
 ) -> dict[str, dict[str, Any]]:
     """같은 실행 안 질문 근접 중복(qagen.md §5 `qg.dedup`) — 8-그램 자카드 ≥ 0.8. 같은 조각 안은 질문만, 다른 조각끼리는 질문 + 정답. 슬롯 id 순으로 먼저 온 쪽을 남기고
     나중 쪽을 `check_failed{c1, qg.dedup}` 로 내림(재시도하지 않음 — 다시 써도 같은 자리). 반환 = {탈락 슬롯 id: {of, jaccard}}."""
-    kept: list[tuple[str, str, set[str], set[str], str]] = []
-    dropped: dict[str, dict[str, Any]] = {}
+    # 판정은 「남긴 것 가운데 슬롯 id 순으로 처음 문턱을 넘는 것」 — 옛 코드는 남긴 것 전부와 짝을 지어 자리 수의 제곱(논문 전체 채택 약 9만이면
+    # 수십억 짝·한 코어 몇 시간)이었다. 결과가 같게 후보만 셈: 같은 조각은 그 조각의 남긴 것만(질문끼리), 다른 조각은 질문 + 정답 8-그램 역색인에서
+    # 접두 거름(자카드 ≥ t 이면 두 집합이 한 집합의 「드문 낱말 순 앞 ⌊(1−t)|A|⌋+1 개」 안에서 반드시 겹침)으로 고른 것만 옛 식 그대로 잰다.
+    entries: list[tuple[G.UnitOutcome, SlotUnit, set[str], set[str]]] = []
+    df: Counter[str] = Counter()
     for o in sorted(outcomes, key=lambda x: x.unit_id):
         if o.status != "generated" or not o.text:
             continue
         su = units[o.unit_id]
         q = final_text(su, o.text)
-        sq = K.shingles(q)
         sqa = K.shingles(q + " ⟂ " + su.expected_answer)
-        hit = None
-        for kid, kchunk, kq, kqa, kfact in kept:
-            if kfact == su.fact_id:
-                continue  # 같은 사실의 다른 꼴(역방향·참거짓·응용)은 일부러 같은 사실을 다시 말하므로 중복으로 보지 않음(D2-0464)
-            a, b = (sq, kq) if kchunk == su.chunk.id else (sqa, kqa)
-            j = K.jaccard(a, b)
-            if j >= K.DEDUP_JACCARD:
-                hit = (kid, round(j, 3))
-                break
+        entries.append((o, su, K.shingles(q), sqa))
+        df.update(sqa)
+    kept: list[tuple[str, str, set[str], set[str], str]] = []
+    by_chunk: dict[str, list[int]] = {}
+    inv: dict[str, list[int]] = {}
+    dropped: dict[str, dict[str, Any]] = {}
+    for o, su, sq, sqa in entries:
+        cid, fid = su.chunk.id, su.fact_id
+        hit_i, hit = len(kept), None
+
+        def consider(i: int, a: set[str], b: set[str], kid: str) -> None:
+            nonlocal hit_i, hit
+            if i < hit_i:
+                j = K.jaccard(a, b)
+                if j >= K.DEDUP_JACCARD:
+                    hit_i, hit = i, (kid, round(j, 3))
+
+        for i in by_chunk.get(cid, ()):
+            kid, _kc, kq, _kqa, kfact = kept[i]
+            # 같은 사실의 다른 꼴(역방향·참거짓·응용)은 일부러 같은 사실을 다시 말하므로 중복으로 보지 않음(D2-0464)
+            if kfact != fid:
+                consider(i, sq, kq, kid)
+        # 크기 거름(자카드 ≥ 0.8 이면 크기 비 ≥ 0.8 — 여유를 둠)
+        lo, hi = 0.75 * len(sqa), len(sqa) / 0.75
+        pre = sorted(sqa, key=lambda t: (df[t], t))[: int(len(sqa) * 0.25) + 2]
+        seen: set[int] = set()
+        for t in pre:
+            for i in inv.get(t, ()):
+                if i in seen or i >= hit_i:
+                    continue
+                seen.add(i)
+                kid, kc, _kq, kqa, kfact = kept[i]
+                if kc != cid and kfact != fid and lo <= len(kqa) <= hi:
+                    consider(i, sqa, kqa, kid)
         if hit:
             dropped[o.unit_id] = {"of": hit[0], "jaccard": hit[1]}
             o.status, o.stage, o.reasons = "check_failed", "c1", ["qg.dedup"]
@@ -379,7 +407,11 @@ def dedup_pass(
                 o.attempts[-1]["c1"]["qg.dedup"] = "fail"
             o.extra["dedup"] = dropped[o.unit_id]
         else:
-            kept.append((o.unit_id, su.chunk.id, sq, sqa, su.fact_id))
+            k = len(kept)
+            kept.append((o.unit_id, cid, sq, sqa, fid))
+            by_chunk.setdefault(cid, []).append(k)
+            for t in sqa:
+                inv.setdefault(t, []).append(k)
     return dropped
 
 

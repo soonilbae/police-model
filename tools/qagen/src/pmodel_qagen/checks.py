@@ -314,10 +314,6 @@ class Inputs:
         self.bm25 = (
             K.build_bm25((c.id, c.text) for c in self.all_chunks) if p.bm25_k is not None else None
         )
-        self.pool = K.build_doc_pool(
-            [(c.doc_id, c.text, c.stratum or "") for c in self.all_chunks if c.stratum],
-            boundary_terms=tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),
-        )
         cov_inputs = [
             F.load_input(
                 out,
@@ -336,13 +332,33 @@ class Inputs:
             return read_covered(cov_inputs, {c.doc_id for c in cs})[0]
 
         # 생성 때와 같은 함수 — 해시 몫(part·subsets)·표본(limit)으로 이 run 의 조각을 정함(엔진 gc-11)
-        taken, self.plans, self.selection = U.plan_run(
-            p, self.all_chunks, self.held_view, covered_of, self.pool
-        )
+        # 문서 풀과 자리 배정이 같은 조각의 후보를 한 번만 뽑음(생성 준비와 같음 — 결과 같음)
+        with K.candidate_memo():
+            self.pool = K.build_doc_pool(
+                [(c.doc_id, c.text, c.stratum or "") for c in self.all_chunks if c.stratum],
+                boundary_terms=tuple(p.boundary_terms or FC.DEFAULT_BOUNDARY_TERMS),
+            )
+            taken, self.plans, self.selection = U.plan_run(
+                p, self.all_chunks, self.held_view, covered_of, self.pool
+            )
         self.covered, self.covered_stats = read_covered(cov_inputs, {c.doc_id for c in taken})
         self.slot_by_id = {su.id: su for pl in self.plans.values() for su in pl.slots}
         self.ctx = U.check_ctx(p, self.bm25, self.keys, self.law_names)
         self.taken_ids = [c.id for c in taken]
+
+
+#: 같은 프로세스에서 산출물 둘(문항·단위 장부)의 postcheck 가 같은 입력을 두 번 처음부터 짓던 것(큰 원천에서 조각 전부 읽기·풀·자리 계획 — 논문 전체 수십 분)을 한 번으로.
+#: 열쇠 = (출력 루트, 파라미터 전부) — 입력 산출물은 content_id 로 고정된 불변이라 같은 열쇠면 같은 결과. 마지막 하나만 둠.
+_INPUTS_MEMO: dict[tuple[str, str], Inputs] = {}
+
+
+def inputs_of(out: Path, p: QagenParams) -> Inputs:
+    key = (str(Path(out).resolve()), p.model_dump_json())
+    hit = _INPUTS_MEMO.get(key)
+    if hit is None:
+        _INPUTS_MEMO.clear()
+        hit = _INPUTS_MEMO[key] = Inputs(out, p)
+    return hit
 
 
 def post_items(
@@ -350,7 +366,7 @@ def post_items(
 ) -> list[F.Finding]:
     f: list[F.Finding] = []
     rows = RC.read_records(d, f)
-    inp = Inputs(out, p)
+    inp = inputs_of(out, p)
     f += RC.record_checks(
         rows,
         held_docs={u for u in inp.held_docs},
@@ -656,7 +672,7 @@ def post_units(
         if bad is not None:
             f.append(bad)
     f += GK.calls_problems(calls, uj)
-    inp = Inputs(out, p)
+    inp = inputs_of(out, p)
     cids = sorted(inp.taken_ids)
     if sorted(ln["unit_id"] for ln in chunk_lines) != cids:
         f.append(
