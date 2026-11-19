@@ -15,6 +15,7 @@ in = out + Σdropped 이 채널마다·전체 닫힌다.
 from __future__ import annotations
 
 import hashlib
+import re
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
@@ -25,6 +26,7 @@ from . import boundary as B
 from . import calctasks as CT
 from . import doctasks as D
 from . import nearhash as NH
+from . import precleak as PL
 from . import qatasks as QT
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_verify import norms as VN
@@ -39,6 +41,13 @@ RL_ONLY = D.RL_DROPS + QT.QA_RL_DROPS
 DROP_NAMES = (
     B.BOUNDARY_DROPS + D.JUDGE_DROPS + QT.QA_DROPS + RL_ONLY + QT.PAIR_DROPS + QT.REVIEW_DROPS
 )
+#: 판례 참조조문(T8)만 빠지는 이름 — 정답 조 하나라도 지문(판시사항)에 드러남(사람 결정 D2-0555 ③, 판정 = `precleak.prec_answer_in_prompt`).
+#: 장부에는 판례 T8 이 돈 실행에서만 적음(다른 과제·원천은 이 판정을 하지 않음 — 「0」이 「재어 보니 0」이 아니라서, 그리고 다른 원천 산출이 그대로이게)
+PREC_REF_DROPS = ("reference_in_holding",)
+#: 판례 참조조문(T8) 레코드의 규칙 판(D2-0555 ③ — 이 과제만 올림. 나머지 과제는 `doctasks.RULE_VERSION`)
+PREC_REF_RULE_VERSION = "trainset-1.1"
+#: 참조조문 글 전체 일치의 뒤 경계 — 바로 뒤가 숫자·「의<숫자>」면 다른 조(「제4조」 ⊂ 「제4조의2」·「제4」 ⊂ 「제40」)
+REF_TAIL = re.compile(r"의?\d")
 #: 사람 검수 관문 상태 → 빠지는 이름(passed 는 빠지지 않음)
 REVIEW_DROP_OF = {"pending": "review_pending", "failed": "review_failed"}
 #: 답 없음 실행 몫(계약 §6.3)이 함께 보는 MRC 강화학습 과제
@@ -165,6 +174,8 @@ class Built:
     passage_dup_kept: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     #: MRC 밖에서 중복 지문을 다시 쓰는 과제(019 실행의 T5·T8 — D2-0520 ④). measure passage_dup_kept 의 키(0 도 「재어 보니 0」)
     dup_passage_tasks: set[str] = field(default_factory=set)
+    #: 판례 참조조문(T8 — 문서 과제)이 이 실행에서 돌았나(장부의 `reference_in_holding` 칸을 이 실행에만 — D2-0555 ③)
+    prec_ref_ran: bool = False
     #: 과제 → [지시학습 레코드 수, 지문에서 뺀 글자 수] — 정답이 든 구간(`## 참조조문`·`## 판결요지`)을 지문에서 뺀 몫(D2-0505 ⑤ — 115 만)
     sections_cut: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
     #: 과제 → B5(marked) 사유 → 수(QA: record:·passage:·span_cut, 문서 과제: doc_view_out)
@@ -178,6 +189,35 @@ class Built:
     unanswerable_share: dict[str, Any] | None = None
     #: 규칙 계산 후보 전부(T14 measure — 관문 앞 기준)
     calc_found: list[D.Cand] = field(default_factory=list)
+
+
+def is_prec_ref(c: D.Cand) -> bool:
+    """판례 문서 과제의 참조조문(T8) 후보 — 019 의 같은 이름 과제(QA 기록 경로, `qa_id` 있음)는 아님."""
+    return c.task == "reference_articles" and c.qa_id is None
+
+
+def rule_version(c: D.Cand) -> str:
+    return PREC_REF_RULE_VERSION if is_prec_ref(c) else D.RULE_VERSION
+
+
+def prec_ref_exposed(c: D.Cand, holding: str | None) -> bool:
+    """판례 참조조문(T8): 정답 조(참조조문 글의 `article-1` 열쇠 — 강화학습 보류 `reference_unparsed` 인 글도 읽힌 열쇠 전부) 가운데
+    하나라도 판시사항에 드러나면 참(eval 떼어 둔 몫 판례 참조조문의 노출 판정과 같은 함수 — 계약 §5 T8, D2-0555 ③).
+    더해 참조조문 글 전체가 판시사항에 그대로(`whole_in_holding`)여도 참: 괄호 연혁이 든 옛 이름은 `article_keys` 가 「제N호」를 떼어
+    열쇠 이름이 판시사항 글과 어긋나고, 줄글은 앞 낱말이 이름에 붙어 ①② 가 놓침(건조 실행 실측 지시학습 118 — §18.12)."""
+    if holding is None:
+        return False
+    keys, _why = D.reference_keys(c.answer)
+    return (bool(keys) and PL.prec_answer_in_prompt(keys, holding)) or whole_in_holding(
+        c.answer, holding
+    )
+
+
+def whole_in_holding(answer: str, holding: str) -> bool:
+    """정규화(norm-1 — §5.1 `answer_in_prompt` 와 같은 정규화)한 참조조문 글 전체가 정규화한 판시사항 안에 있고, 그 바로 뒤가
+    숫자·「의<숫자>」가 아님(「가상법 제4조」 가 「가상법 제4조의2」 안에 든 것은 다른 조 — 정본 판정 ② 와 같은 경계)."""
+    a, h = NH.norm(answer), NH.norm(holding)
+    return bool(a) and any(not REF_TAIL.match(h, m.end()) for m in re.finditer(re.escape(a), h))
 
 
 def _meta(c: D.Cand, task_extra: Mapping[str, Any]) -> dict[str, Any]:
@@ -199,7 +239,7 @@ def _meta(c: D.Cand, task_extra: Mapping[str, Any]) -> dict[str, Any]:
         "unit_key": c.unit_key,
         "group_id": c.group_id or f"doc:{c.doc_id}",
         "split": "train",
-        "rule_version": D.RULE_VERSION,
+        "rule_version": rule_version(c),
         "qa": qa,
         "task": task,
         "qa_ref": {"qa_id": c.qa_id, "source": c.source} if c.qa_id is not None else None,
@@ -374,7 +414,13 @@ def candidates(
     for doc in docs:
         kind = (doc.get("metadata") or {}).get("doc_kind")
         if kind == "precedent":
+            holding: str | None = None
             for c in D.precedent_cands(doc, tasks):
+                if is_prec_ref(c) and c.reason is None:
+                    if holding is None:
+                        holding = D.section(str(doc.get("text") or ""), "판시사항")
+                    if prec_ref_exposed(c, holding):
+                        c.reason = PREC_REF_DROPS[0]
                 yield c, set()
         elif kind == "law_main":
             did = str(doc["id"])
@@ -480,6 +526,7 @@ def build(
         doc_list, o.sample = sample_docs(docs, limit, input_is_sample)
     kinds = {str((d.get("metadata") or {}).get("doc_kind")) for d in doc_list}
     o.ran |= {t for t in doc_tasks if D.TASKS[t]["kind"] in kinds}
+    o.prec_ref_ran = "reference_articles" in doc_tasks and "precedent" in kinds
     if doc_tasks:
         cands.insert(0, candidates(doc_list, doc_tasks, seed, bd))
     text_of = {str(d["id"]): str(d.get("text") or "") for d in docs}
@@ -673,6 +720,7 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
     order = [t for t in tasks if t in o.ran]
     order += sorted(t for t in o.ran if t not in order)  # 요청 이름과 다른 산출 이름(115 형사)
     ran = order
+    names = DROP_NAMES + (PREC_REF_DROPS if o.prec_ref_ran else ())
     out_of = {"sft": o.sft, "sft_mcq": o.sft, "rl": o.rl, "pref": o.pref, "pref_answer": o.pref}
     by_input = {}
     for t in ran:
@@ -692,7 +740,10 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
             by_input[f"{t}.{ch}"] = {
                 "in": int(o.found.get((t, ch), 0)),
                 "out": n_out,
-                "dropped": {n: int(drop.get(n, 0)) for n in DROP_NAMES},
+                "dropped": {
+                    n: int(drop.get(n, 0))
+                    for n in (names if t == "reference_articles" else DROP_NAMES)
+                },
             }
     total_drop: Counter[str] = Counter()
     for v in by_input.values():
@@ -700,7 +751,7 @@ def measures(o: Built, tasks: list[str], verifier_refs: Iterable[str]) -> dict[s
     ledger: dict[str, Any] = {
         "in": sum(v["in"] for v in by_input.values()),
         "out": sum(v["out"] for v in by_input.values()),
-        "dropped": {n: int(total_drop.get(n, 0)) for n in DROP_NAMES},
+        "dropped": {n: int(total_drop.get(n, 0)) for n in names},
         "by_input": by_input,
     }
     if o.qa_records is not None:

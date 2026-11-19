@@ -39,10 +39,14 @@ protocol = 1
 
 [compat]
 compatible_from = 1
-commands = ["build", "verifiers", "sheet"]
+commands = ["build", "verifiers", "sheet", "cpt"]
 # spine.md §5.21 ⑦(D2-0271, 명령 제한 D2-0422): 판 2 는 새 명령 cpt 만 더하고 세 명령의 출력 규칙을 바꾸지 않음(계약 §19.11) — 세 명령의 run 에만 호환을 둔다.
 #   증거: ① 세 명령은 산출 본문·manifest·도구 키에 판 1 을 그대로 적음(frozen.py — 다시 돌려도 같은 바이트·content_id) ② 판 1 fixture 의 산출 content_id 가
 #   판 2 코드에서 같음(tests/test_trainset_cpt.py 의 판 1 회귀 — TS-27) ③ BuildParams·VerifiersParams·SheetParams 는 그대로(파라미터 합집합에만 chunks·forms 더함).
+# 계약 §18.12(사람 결정 D2-0555 ③ — 판례 참조조문 T8 정답 노출 제외, 규칙 판 trainset-1.1 은 이 과제만): cpt 를 더함 — cpt 의 출력 규칙은 이 고침으로 바뀌지 않음
+#   (cpt 는 build.py 에서 sample_docs 만 부름 — T8 판정 경로 밖). build 의 **판례 run 하나만** 출력 규칙이 바뀜(T8 레코드 제외·규칙 판 — 019·MRC 016 건조 실행은 승인 산출과 content_id 같음) —
+#   spine 의 호환은 명령 단위라 그 run 도 「끝남(호환)」으로 보이므로, 판례 run 은 `pmodel run trainset_build_precedent --run precedent --rebuild-compatible` 로
+#   다시 짓는다(spine.md §5.20 ②). 다른 원천 build·verifiers·sheet 의 산출은 바이트 같음(T8 판정은 판례 문서 과제에서만 돎).
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
