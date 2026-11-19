@@ -20,6 +20,8 @@
 #   ② inputs.review_pin 의 실패 이름 = held_input_mismatch(관문 함수 사본의 review_mismatch 메시지를 실음 — eval 에 review_mismatch 오류가 없어 일반형으로)
 #   ③ 제외 사유 더함: issue·grounding 의 source_excluded·prompt_missing(0건 예상), grounding 의 evidence_unscorable(사람 근거를 정답 꼴로 적어도 gr-1 만점이 안 되는 문항)
 #   ④ deadline 은 seed 만(size·strata 없음 — 규모 = 채택 규칙 수 × deadline.per_rule), 줄 stratum = 규칙 id, group_id = calc:<rule_id>
+# 사람 결정 D2-0557 ①(eval.md §23.1): 판례 정답 노출 판정을 새 모듈 precleak.py(정본 — trainset 이 바이트 같은 사본)로 옮기고 법령 이름 정규화 대조를 더함(판 prec-leak-2) —
+#   규칙 hs-prec-2 → hs-prec-3 · hs-issue-1 → hs-issue-2(노출 표시). heldsuite 산출은 아직 없음(낡을 run 없음). evaluate·forms·formcheck 경로 밖 — [compat] 그대로.
 
 [tool]
 name = "eval"

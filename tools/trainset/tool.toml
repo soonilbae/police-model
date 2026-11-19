@@ -47,6 +47,8 @@ commands = ["build", "verifiers", "sheet", "cpt"]
 #   (cpt 는 build.py 에서 sample_docs 만 부름 — T8 판정 경로 밖). build 의 **판례 run 하나만** 출력 규칙이 바뀜(T8 레코드 제외·규칙 판 — 019·MRC 016 건조 실행은 승인 산출과 content_id 같음) —
 #   spine 의 호환은 명령 단위라 그 run 도 「끝남(호환)」으로 보이므로, 판례 run 은 `pmodel run trainset_build_precedent --run precedent --rebuild-compatible` 로
 #   다시 짓는다(spine.md §5.20 ②). 다른 원천 build·verifiers·sheet 의 산출은 바이트 같음(T8 판정은 판례 문서 과제에서만 돎).
+# 계약 §18.13(사람 결정 D2-0557 ① — T8 노출 판정에 법령 이름 정규화 대조, 판정 사본 precleak.py = eval 정본과 바이트 같음, 규칙 판 trainset-1.2 은 이 과제만):
+#   같은 까닭으로 commands 그대로 — 판례 build run 하나만 출력이 바뀌고(건조 실행 §18.13) 019·MRC 016 산출은 승인 산출과 content_id 같음. 판례 run 은 위와 같이 다시 짓는다.
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함

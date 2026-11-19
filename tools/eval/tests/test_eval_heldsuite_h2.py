@@ -220,7 +220,7 @@ def test_prec_excludes_broken_reference_names(tmp_path):
     assert res.returncode == 0, res.stderr
     h, lines = HSP.read_suite(out / st["held_suite"])
     assert sorted(ln["id"] for ln in lines) == ["prec:1", "prec:4"]
-    assert h["excluded"] == {"reference_unparsed": 2} and h["rule"] == "hs-prec-2"
+    assert h["excluded"] == {"reference_unparsed": 2} and h["rule"] == "hs-prec-3"
 
 
 # ═══════════════════════════ 기한 계산 — 순수 함수 ═══════════════════════════

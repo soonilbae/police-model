@@ -44,8 +44,9 @@ DROP_NAMES = (
 #: 판례 참조조문(T8)만 빠지는 이름 — 정답 조 하나라도 지문(판시사항)에 드러남(사람 결정 D2-0555 ③, 판정 = `precleak.prec_answer_in_prompt`).
 #: 장부에는 판례 T8 이 돈 실행에서만 적음(다른 과제·원천은 이 판정을 하지 않음 — 「0」이 「재어 보니 0」이 아니라서, 그리고 다른 원천 산출이 그대로이게)
 PREC_REF_DROPS = ("reference_in_holding",)
-#: 판례 참조조문(T8) 레코드의 규칙 판(D2-0555 ③ — 이 과제만 올림. 나머지 과제는 `doctasks.RULE_VERSION`)
-PREC_REF_RULE_VERSION = "trainset-1.1"
+#: 판례 참조조문(T8) 레코드의 규칙 판(D2-0555 ③ — 이 과제만 올림. 나머지 과제는 `doctasks.RULE_VERSION`).
+#: 1.2 = 노출 판정 규칙 판 `precleak.LEAK_RULE`(prec-leak-2 — 법령 이름 정규화 대조, 사람 결정 D2-0557 ①) + 정답 쪽 열쇠에 `ref_leak_keys` 를 합침
+PREC_REF_RULE_VERSION = "trainset-1.2"
 #: 참조조문 글 전체 일치의 뒤 경계 — 바로 뒤가 숫자·「의<숫자>」면 다른 조(「제4조」 ⊂ 「제4조의2」·「제4」 ⊂ 「제40」)
 REF_TAIL = re.compile(r"의?\d")
 #: 사람 검수 관문 상태 → 빠지는 이름(passed 는 빠지지 않음)
@@ -204,10 +205,13 @@ def prec_ref_exposed(c: D.Cand, holding: str | None) -> bool:
     """판례 참조조문(T8): 정답 조(참조조문 글의 `article-1` 열쇠 — 강화학습 보류 `reference_unparsed` 인 글도 읽힌 열쇠 전부) 가운데
     하나라도 판시사항에 드러나면 참(eval 떼어 둔 몫 판례 참조조문의 노출 판정과 같은 함수 — 계약 §5 T8, D2-0555 ③).
     더해 참조조문 글 전체가 판시사항에 그대로(`whole_in_holding`)여도 참: 괄호 연혁이 든 옛 이름은 `article_keys` 가 「제N호」를 떼어
-    열쇠 이름이 판시사항 글과 어긋나고, 줄글은 앞 낱말이 이름에 붙어 ①② 가 놓침(건조 실행 실측 지시학습 118 — §18.12)."""
+    열쇠 이름이 판시사항 글과 어긋나고, 줄글은 앞 낱말이 이름에 붙어 ①② 가 놓침(건조 실행 실측 지시학습 118 — §18.12).
+    판 1.2(사람 결정 D2-0557 ① — §18.13): 정답 열쇠에 참조조문 글을 정규화 규칙으로 읽은 열쇠(`ref_leak_keys` — 괄호 연혁이 깨뜨린 이름·「같은 법」·
+    부칙 조)를 합치고, 판정 함수에 정규화 대조 ③(공백 없는 법령 이름 꼴 — `precleak` 머리말)이 더해짐."""
     if holding is None:
         return False
     keys, _why = D.reference_keys(c.answer)
+    keys = sorted(set(keys) | set(PL.ref_leak_keys(c.answer)))
     return (bool(keys) and PL.prec_answer_in_prompt(keys, holding)) or whole_in_holding(
         c.answer, holding
     )
