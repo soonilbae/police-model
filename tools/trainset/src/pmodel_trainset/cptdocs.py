@@ -602,8 +602,13 @@ _JDEC_PANEL = re.compile(r"^\(\s*(?:전원재판부|지정재판부|제\s*\d\s*�
 _JDEC_NO = r"\d{2,4}\s*헌\s*[가-힣]{1,2}\s*\d+"
 #: 사건번호 열(「2019헌바47, 386, 2019헌바81(병합)」 — 같은 앞자리를 줄인 번호·병합 표지 포함) 뒤가 사건명
 _JDEC_CASE = re.compile(
-    rf"^사\s*건\s+{_JDEC_NO}(?:\s*[,·]\s*(?:\d{{2,4}}\s*헌\s*[가-힣]{{1,2}}\s*)?\d+)*(?:\s*\(병합\))?\s*[,·]?\s*(?P<name>[^\d\s,·].*)$"
+    rf"^사\s*건\s+{_JDEC_NO}(?:\s*[,·]\s*(?:\d{{2,4}}\s*헌\s*[가-힣]{{1,2}}\s*)?\d+)*(?:\s*\(병합\))?\s*[,·]?\s*(?P<name>[^\s,·].*)$"
 )
+#: 결정례 사건명 뒤 같은 줄에 붙은 당사자 칸(「… 위헌확인 청 구 인 이 ○ 자」 — data-engineer 회차 9 검증)
+_JDEC_PARTY = re.compile(r"\s*(?:피\s*)?청\s*구\s*인\b.*$|\s*제\s*청\s*법\s*원.*$")
+#: 019 판결문 머리의 다른 꼴 — 「사 건 [⏎] <사건번호> <사건명>」 · 「<사건명>, 미간행|각공…|공…」(법원 공보 표기 앞)
+_J019_CASE = re.compile(r"^사\s*건\s*(?P<rest>.*)$")
+_J019_PUB = re.compile(r"^(?P<name>.+?)\s*,\s*(?:미간행|각공|공\d)")
 _HANGUL = re.compile(r"[가-힣]")
 
 
@@ -651,11 +656,33 @@ def _name_019(text: str, stem: str) -> str:
     if court is not None and court >= 1:
         prev2 = ls[court - 2] if court >= 2 else None
         if prev2 is None or prev2.startswith("법제처") or short == court - 2:
-            return _text_name(ls[court - 1])
+            got = _text_name(ls[court - 1])
+            if got:
+                return got
     if short is not None:
         m = _J019_SHORT.match(ls[short])
         s = m.group("name").strip() if m else ""
-        return "" if s.endswith("...") else _text_name(s)
+        got = "" if s.endswith("...") else _text_name(s)
+        if got:
+            return got
+    # 「사 건 <사건번호> <사건명>」(같은 줄 또는 「사 건」 다음 줄) — 사건번호 조각이 원천 칸 file_stem 의 앞부분일 때만
+    for i, x in enumerate(ls):
+        m = _J019_CASE.match(x)
+        if m is None:
+            continue
+        rest = m.group("rest").strip() or (ls[i + 1] if i + 1 < len(ls) else "")
+        mm = re.match(r"^(\S*\d\S*)\s+(.+)$", rest)
+        if mm and _nz(mm.group(1)) and no.startswith(_nz(mm.group(1)).rstrip(",")):
+            got = _text_name(mm.group(2))
+            if got:
+                return got
+    # 「<사건명>, 미간행」·「<사건명>, 각공2009상,612」(법원 공보 표기 앞 글)
+    for x in ls:
+        m = _J019_PUB.match(x)
+        if m and not _J_DATE.search(m.group("name")) and no not in _nz(m.group("name")):
+            got = _text_name(m.group("name"))
+            if got:
+                return got
     return ""
 
 
@@ -670,7 +697,7 @@ def _name_decision(text: str) -> str:
     for x in ls:
         m = _JDEC_CASE.match(x)
         if m:
-            return _text_name(m.group("name"))
+            return _text_name(_JDEC_PARTY.sub("", m.group("name")))
     return ""
 
 

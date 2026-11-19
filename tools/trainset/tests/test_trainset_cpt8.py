@@ -394,3 +394,15 @@ def test_judgment_name_from_case_fields_r9():
     cs2 = list(CD.doc_doc_cands(dp, {"definition"}, 0, judgment=False))
     print("음성 대조(판결류 이름 규칙 끔):", [c.question for c in cs2])
     assert cs2[0].reason is None and "「판례 102486」" in cs2[0].question
+
+
+def test_judgment_name_more_header_forms_r9():
+    """회차 9 data-engineer 검증 뒤: 019 「사 건 ⏎ <번호> <사건명>」·「<사건명>, 미간행」 꼴 · 결정례 사건명 뒤 같은 줄 당사자 칸 뗌 · 숫자로 시작하는 사건명."""
+    t1 = "# [2009가단69278]\n\n부산지방법원 2010.5.13.선고 2009가단69278 판결\n\n건물철거등\n\n사 건\n\n2009가단69278 건물철거 등"
+    t2 = "# [2005나48392]\n\n서울고등법원 2006. 3. 15. 선고 2005나48392 판결\n\n손해배상(지), 미간행\n\n전문"
+    assert CD._name_019(t1, "2009가단69278") == "건물철거 등"  # noqa: SLF001
+    assert CD._name_019(t2, "2005나48392") == "손해배상(지)"  # noqa: SLF001
+    d1 = "# 결정례 1\n\n## 전문\n\n사 건 2003헌마1 산지관리법 시행령 제1조 위헌확인 청 구 인 이 ○ 자\n"
+    d2 = "# 결정례 2\n\n## 전문\n\n사건 89헌마281 1980년해직공무원의보상등에관한특별조치법에 대한 헌법소원\n"
+    assert CD._name_decision(d1) == "산지관리법 시행령 제1조 위헌확인"  # noqa: SLF001
+    assert CD._name_decision(d2) == "1980년해직공무원의보상등에관한특별조치법에 대한 헌법소원"  # noqa: SLF001
