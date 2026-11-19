@@ -458,7 +458,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | 역할 | 타입 | 뜻 |
 |---|---|---|
 | `registry_v01` | id_registry, 선택, 제어 | pbench `final` 의 보존 목록 v0.1(`id-registry-v01`). 주면 v0.1 이 `registry`(정제·marks·학습 과제의 부모 판 — 연구용 v0)보다 **더한** 단위를 학습 재료에서 뺌 |
-| `blocklist_add` | blocklist, **여럿**, 선택, 제어 | 덧붙는 차단목록 — 지금은 생성 갈래의 문항 단위 차단목록(`blocklist-gen-v01`, D2-0446 ②). **파생 층만**(id 층이 0줄이 아니면 거부) |
+| `blocklist_add` | blocklist, **여럿**, 선택, 제어 | 덧붙는 차단목록 — 지금은 생성 갈래의 문항 단위 차단목록(`blocklist-gen-v01`, D2-0446 ②). **파생 층만**(id 층이 0줄이 아니면 거부). 〔2026-11-19 사람 결정 D2-0544 ⑤ — 생산자 계약 eval.md §21.2〕 **외부 벤치·떼어 둔 몫 평가 묶음 차단목록**(eval `trainblock` → `blocklist-ext-v01`, 파생 층만)도 이 역할로 받음 — 규칙·검사·판은 그대로(§18.2 ③ 합집합) |
 
 - `registry` 는 그대로 정제 문서·학습 과제의 부모 판(연구용 v0)이어야 함(`inputs.registry_same` 그대로 — 정제를 다시 돌리지 않으므로 v0.1 을 `registry` 자리에 줄 수 없음, D2-0294).
 - `blocklist` 의 부모 보존 판: ~~`registry_v01` 이 있으면 **그 판**(차단목록 v0.1 은 v0.1 에 매달림 — H-f (가)), 없으면 지금처럼 `registry`~~ → **사람 결정 D2-0528 ②(2026-11-18)**: `registry_v01` 이 있으면 **「같은 pbench `final` 실행의 v0 또는 v0.1」** — 판정(precheck `inputs.blocklist_parent`): ① `blocklist` manifest 의 parent 가운데 type 이 id_registry 이고 역할이 `registry` 인 것의 content_id ∈ {이 실행의 `registry`(v0), `registry_v01`} ② 「같은 실행」 = `blocklist.json.inputs` 목록이 `registry_v01` 의 `registry.json.inputs` 목록과 **같음**(역할·content_id 짝 전부 — pbench `final` 이 두 산출을 같은 입력으로 냄). 둘 중 하나라도 어긋나면 `input_invalid`(recovery 는 §18.3 그대로). `registry_v01` 이 없으면 지금처럼 parent = `registry`. 근거 ㉠(2026-11-18 이 회차 실측 — 승인 산출 `pbench/blocklist-v01/c071258a33a6` 의 parent registry = v0 `8b1408a33847`, 그 `blocklist.json.inputs` 와 `pbench/id-registry-v01/a2c512702d56` 의 `registry.json.inputs` 가 목록째 같음 · 두 manifest 의 `parents` 도 같음, `derivation_key` 는 산출마다 다름 — 그래서 대조 열쇠로 쓰지 않음). 옛 문장대로면 실산출이 sft·blend 모두에서 거부됐다(§21.4 ①).
@@ -480,7 +480,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 ### 18.4 판·호환
 
 - `contract_version` 5 → 6. `[compat] compatible_from = 5` 유지(commands 제한 없음): 새 역할을 주지 않는 run(`token_census`·`compare_mix`·`tiny_mix`)은 params·입력·산출 바이트가 판 5 와 같음 — 증거 = 회귀 시험(새 역할 없는 fixture 산출 바이트 동일 — 시험 번호는 구현 회차). 그래서 census·비교 학습 자료가 낡지 않음.
-- 레시피: 본 학습 mix run(P5·P6 — 아직 없음)이 `registry_v01: "art://pbench/id-registry-v01@approved"`·`blocklist: "art://pbench/blocklist-v01@approved"`·`blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]` 로 받음. 기존 run 에는 더하지 않음(별칭 이동·「낡음」 방지). 학습 과제(`derived`)는 연구용 v0 를 부모로 한 derive train 산출(derive 다음 판 — pbench.md §20.17 회차 D)이어야 `inputs.registry_same` 을 통과.
+- 레시피: 본 학습 mix run(P5·P6 — 아직 없음)이 `registry_v01: "art://pbench/id-registry-v01@approved"`·`blocklist: "art://pbench/blocklist-v01@approved"`·`blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]` 로 받음〔2026-11-19 D2-0544 ⑤: `blocklist_add` 에 `"art://eval/blocklist-ext-v01@approved"` 를 더함 — eval.md §21.2.4〕. 기존 run 에는 더하지 않음(별칭 이동·「낡음」 방지). 학습 과제(`derived`)는 연구용 v0 를 부모로 한 derive train 산출(derive 다음 판 — pbench.md §20.17 회차 D)이어야 `inputs.registry_same` 을 통과.
 
 ### 18.5 구현 회차가 할 일(tool-builder mix + test-engineer — 이 회차는 코드 없음)
 

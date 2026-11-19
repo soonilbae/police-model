@@ -23,6 +23,20 @@ eval:
     polqa_first: true          # 기출을 먼저 확인·승인(KBL·KCL 열린 평가 묶음이 늦으면 기출만으로 승인하고 KBL·KCL 하위 점수 칸에 「표지 확인 전」). 값: true | false
     judgments_path: null       # 【사람이 적는 값】 채운 확인 양식의 자리(작업 폴더 기준 상대 경로 — qagen audit_dir 선례). null 이면 formcheck 가 들일 양식이 없음
     judgments_sha256: null     # 【사람이 적는 값】 그 양식의 sha256(다르면 judgments_pin_mismatch). 지금은 1판 값만 적음 — 2판 값을 이 칸에 덮어 적으면 1판 결과가 낡음이 되므로 2판 전에 판별 키로 가름(eval.md §20.1 ⑦)
+  # ── 제안(주석만 — 실키 아님, 2026-11-19 계약 문안 docs/tools/eval.md §21.7 · 사람 결정 D2-0543·D2-0544) ──
+  #   떼어 둔 몫 평가 묶음(eval heldsuite — 실제 사건 적용·법령 근거 찾기·기한 계산·115 쟁점 판단·근거 충실성·판례 참조조문).
+  #   ★ 지금 읽는 도구 없음(구현 전). 배선 회차가 주석을 풀어 실키로 바꾸고 시험 선언 집합(test_p1_close_te.py)을 함께 고침.
+  # held_suites:
+  #   seed: 0                    # 표본 해시 씨앗 — 층 안 순서 sha256(held:<과제>:<seed>:<문항 id>). 바꾸면 묶음이 바뀜(분석 계획 고정 뒤 바꾸지 않음)
+  #   size: 500                  # 과제마다 문항 수 — 사람 결정 D2-0544 ④(법령 근거 찾기·쟁점 판단·근거 충실성·판례 참조조문). 실제 사건 적용은 288 전부(D2-0506 ②)
+  #   strata:                    # 「앞 층부터 채움」 순서 — 조사 docs/research/2026-11-19_final-eval-expansion.md §5(「형사 우선」의 뜻은 열린 결정 Q2-188)
+  #     law_basis: [aihub_criminal, aihub_admin]   # 원천 이름(sources.toml 원천 키)
+  #     issue: [criminal, other]                   # 115 원천 분류 칸 class_name 이 형사A·형사B 면 criminal(쟁점 판단·근거 충실성 함께)
+  #     prec_articles: [time_split, other]         # 보존 목록 v0.1 단위 사유 time_split(원문도 학습에서 빠진 판례) 먼저
+  #   deadline:                  # 기한 계산 평가 몫 — D2-0544 ⑥ 「학습 기산일 창 밖 날짜·학습에 안 쓴 틀로 강화학습 전 고정」
+  #     base_window: {from: "2023-11-01", to: "2024-12-31"}   # 학습 창 2021-04-01~2023-10-31(trainset 계약 상수) 바로 뒤 ~ 공휴일 표 holidays-1 끝. 만료일이 표 밖이면 그 날짜는 뺌
+  #     per_rule: 40             # 규칙마다 문항 수 — 결정 범위 30~40(480~640) 안의 큰 쪽(16 규칙 × 40 = 640)
+  #   task_ids: {case: case, law_basis: law_basis, issue: issue, grounding: grounding, prec_articles: prec_articles, deadline: deadline}   # 배선 값(사람 값 아님 — 레시피 run 에 리터럴 자리가 없어 키로)
 
 # ───────────────────────────────── 6. 비교 대상(기준점) ───────────────────────
 baseline:
