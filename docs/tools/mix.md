@@ -1042,10 +1042,10 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 ### 26.2 규칙 `bm-1` — 차단 재료 읽기(sft·blend·rl 공통, 생산자 eval `gennear` 도 같은 함수의 기계 사본)
 
 1. 기록의 `meta.qa.question` 이 비지 않은 문자열이면 **지금 그대로**(판 2 의 세 열쇠 `question`·`question_answer`·`title_answer` — 재료 `meta.qa.{question, answer, title}`). 이 경우 산출은 판 7 과 바이트 같다.
-2. 아니면 대화에서 짓는다. 대화 = sft 기록의 `messages`, rl 과제의 `prompt`, 선호 쌍의 `prompt` + `chosen`. **질문 글 = 사용자(user) 발화마다**(첫 사용자 발화가 첫 대상 — 벤치 문항이 한 턴짜리 질문으로 들어오는 꼴; 여러 턴이면 사용자 발화 모두 — rl 의 지금 규칙 「마지막 user 턴」을 포함하는 상위 집합이라 rl 대체 함수 `blk_rec` 는 이 규칙으로 바뀜). **정답 글 = 그 사용자 발화 바로 뒤 assistant 발화**(선호 쌍은 chosen 의 첫 assistant 글, 없으면 정답 열쇠 없음). 사용자 발화마다 `question` 열쇠, 뒤 assistant 가 있으면 `question_answer` 열쇠. `title_answer` 는 짓지 않음(제목 재료 없음). system 발화는 재료가 아님.
+2. 아니면 대화에서 짓는다. 대화 = sft 기록의 `messages`, rl 과제의 `messages`(types `rl_tasks` — 〔재감사 S24 ①〕 처음 문안 「`prompt`」를 고침), 선호 쌍의 `prompt` + `chosen`. **질문 글 = 사용자(user) 발화마다**(첫 사용자 발화가 첫 대상 — 벤치 문항이 한 턴짜리 질문으로 들어오는 꼴; 여러 턴이면 사용자 발화 모두 — rl 의 지금 규칙 「마지막 user 턴」을 포함하는 상위 집합이라 rl 대체 함수 `blk_rec` 는 이 규칙으로 바뀜). **정답 글 = 그 사용자 발화 바로 뒤 assistant 발화**(선호 쌍은 chosen 의 첫 assistant 글, 없으면 정답 열쇠 없음). 사용자 발화마다 `question` 열쇠, 뒤 assistant 가 있으면 `question_answer` 열쇠. `title_answer` 는 짓지 않음(제목 재료 없음). system 발화는 재료가 아님.
 3. 1·2 둘 다로도 질문 글을 하나도 못 지으면(사용자 발화가 없거나 모두 빈 글) **넣지 않고 거부**한다 — 시작 전 검사 `inputs.block_material`(오류 `input_invalid`, recovery 「학습 기록 <id> 에서 차단 대조용 질문 글을 지을 수 없습니다(`meta.qa` 도 사용자 발화도 없음) — 그 생산자 산출을 확인합니다」). 조용히 대조를 건너뛰지 않는다(v1 교훈 「차단이 조용히 0」).
 4. 정규화 = `norm-1`(판 1 사본 그대로). 사후 재대조 `mix.blocklist_residual`(0 이어야 함)도 같은 함수로.
-5. **한계(고정 문구 — eval.md §21.5 보고와 같은 뜻)**: 정확 일치라서 벤치 문항이 사용자 발화의 **일부**로만 든 경우(앞뒤에 지시를 덧붙임·한 턴에 여러 문항)는 못 잡는다. 생성 평가 문항에는 근접 대조(`gennear`)가 따로 있고, 외부 사람 저작 벤치에는 근접 대조를 하지 않는다.
+5. **한계(고정 문구 — eval.md §21.5 보고와 같은 뜻)**: 정확 일치라서 벤치 문항이 사용자 발화의 **일부**로만 든 경우(앞뒤에 지시를 덧붙임·한 턴에 여러 문항)는 못 잡는다. 생성 평가 문항에는 근접 대조(`gennear`)가 따로 있고, 외부 사람 저작 벤치에는 근접 대조를 하지 않는다. 〔재감사 S22〕 그 틈이 가장 큰 형식 제약 학습 자료는 그 계약이 지시 따르기 벤치 지시문과의 근접 대조 0 을 전제로 가진다(eval.md §21.5 고정 문구).
 
 ### 26.3 사전 검사 더함
 
@@ -1056,7 +1056,7 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 ### 26.4 measure 더함
 
 - **`mix.block_material`** = `{<입력 역할>[<i>]: {meta_qa, from_messages, user_turns}}` — 재료 출처별 기록 수(사람이 봄, 문턱 없음).
-- **`mix.blocklist_dropped_by_input_source`**(감사 S10 — 과잉 차단 감시) = `{<학습 기록 meta.source>: {blocklist, add}}` — 원천별로 몇 건이 빠졌는지. 한 원천의 탈락 몫이 튀면 사람이 생산자 `trainblock` 의 `generic_question_keys`·질문 길이 분포(eval.md §21.2.3 ②)와 맞대 본다(판정 없음 — 표본 단계에서 확인). 합 = `mix.blocklist_dropped_by_source` 의 합.
+- **`mix.blocklist_dropped_by_input_source`**(감사 S10 — 과잉 차단 감시) = `{<학습 기록 meta.source>: {blocklist, add}}` — 원천별로 몇 건이 빠졌는지(sft·blend·rl 모두). 한 원천의 탈락 몫이 튀면 사람이 생산자 `trainblock` 의 `generic_question_keys`·질문 길이 분포(eval.md §21.2.3 ②)와 맞대 본다(판정 없음 — 표본 단계에서 확인). 합 = sft·rl 은 `mix.blocklist_dropped_by_source` 의 합, blend 는 `mix.blend_ledger.qa.dropped.blocklist`(〔재감사 S24 ③〕 앞 measure 는 sft·rl 전용 — tools/mix/tool.toml). 〔재감사 S24 ② — H4b〕 blend 의 `bm-1` 적용 범위(문답 입력 `qa`·`rule_qa`·`derived` 만, `rephrase`·`corpus` 는 문서 거름)와 S23(근접 대조 빠짐 막기 목록 하나로)은 구현 회차가 맞춤 — eval.md §21.8 끝 표.
 
 ### 26.5 시험(test-engineer — 문안)
 
