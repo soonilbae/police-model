@@ -28,3 +28,4 @@
 - [D2-0506 배선·실제 사건 적용 감사](project_d2_0506_wiring_audit.md) — 2026-11-16 eval §20 EW1~EW16(EW1 판마다 양식 값 바꿔 1판 영구 낡음·EW3 qa 역할 겹침), 다음 EW17
 - [mix 판 7 문안 감사](project_mix_v7_audit.md) — 2026-11-17 §19 blend·sft·rl·설정 읽기 장치 MV1~MV30(MV1 다른 도구 키로 장치 첫 실행 거부·MV4 재거름 판정 근거 없음), 다음 MV31
 - [D2-0523 열린 결정 일괄 감사](project_d2_0523_audit.md) — 2026-11-17 OQ1~OQ18(OQ1 admin_doc 소유 접두 충돌·OQ2 저관련 판례 키 무소유·OQ3 compat 낡음 처리 불가), 다음 OQ19
+- [eval §21 최종 평가 넓히기 감사](project_eval_s21_audit.md) — 2026-11-19 S1~S18 · 재감사 S19~S27(S19 판 고정 검사가 trainset 의 없는 부모를 봄), 다음 S28 · docs/reviews 는 gitignore

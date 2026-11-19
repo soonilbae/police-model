@@ -82,3 +82,6 @@
 - [feedback_unread_config_guard_design.md](feedback_unread_config_guard_design.md) — 읽지 않는 키 거부 장치: 접두 안 남의 키·갈래 덮어쓰기·cache_ignore 낡음 틈·판정자는 실제 산출에서·mixed_* 뿌리 타입
 - [feedback_bulk_q2_closure_mechanics.md](feedback_bulk_q2_closure_mechanics.md) — Q2 일괄 닫기: open.md 표기 꼴·검사기 규칙(오류 있으면 요약 안 씀), 실키 전환 cf1 세 집합, 백그라운드 status 중 stash 금지
 - [feedback_share_caps_feasibility.md](feedback_share_caps_feasibility.md) — 비율 상한 여럿 걸린 혼합에 꼴 설계: 상한 합 ≥ 1(비판정 꼴 넷) 조건, 원천별 실현 T 계산, 낮은 가치 꼴은 Q2
+- [feedback_extra_blocklist_and_open_suites.md](feedback_extra_blocklist_and_open_suites.md) — 봉인 못 고칠 때 차단 넓히기=새 생산자+mix blocklist_add, 문서 쪽은 Q2, 폐포 시험, 잎 단위 읽기, Edit 잘린 줄 함정
+- [feedback_block_material_and_near_keys.md](feedback_block_material_and_near_keys.md) — 차단 전부 집행: mix 는 meta.qa 만 대조(rl 만 대체)·질문 null 꼴·근접은 학습 쪽 열쇠로 얹기·공통 검사 예외 과제
+- [feedback_pin_check_material_parents_vs_resolved_config.md](feedback_pin_check_material_parents_vs_resolved_config.md) — 판 고정 검사 재료: 제어 입력은 부모 아님 → resolved_config params.<역할>.content_id 로(S19)
