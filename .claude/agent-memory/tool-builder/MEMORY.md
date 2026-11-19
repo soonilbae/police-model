@@ -96,3 +96,4 @@
 - [project-trainset-r9-wiring.md](project-trainset-r9-wiring.md) — trainset 회차 9 배선: 결정 전제(칸 존재)를 원천마다 먼저 세라·새 단계는 흐름에도·status 전후 틀
 - [project-eval-heldsuite-h1.md](project-eval-heldsuite-h1.md) — eval heldsuite H1: 새 칸 evaluate 정체성 누수·types 영문 낱말·article_keys 줄글 노출 구멍·계약 시험 20분+
 - [project-eval-heldsuite-h2.md](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 388<500·관문 사본 모듈 이름·절대 경로 판정 파일 거부·H2 칸 정체성
+- [project-trainset-t8-leak-d2-0555.md](project-trainset-t8-leak-d2-0555.md) — T8 노출 고침: 호환은 명령 단위라 한 run 만 낡음 불가·src 고치면 [compat] 에 cpt·판시사항만 판정·승인 params.json 건조 실행
