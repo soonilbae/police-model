@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, T201 — 모듈 한두 글자 별칭(M·FF·FM·HS), 명령 줄 출력
-"""`heldsuite` 명령 — 시작 전 검사·산출·종료 검사·명령 줄(docs/tools/eval.md §21.3 · 구현 회차 H1).
+"""`heldsuite` 명령 — 시작 전 검사·산출·종료 검사·명령 줄(docs/tools/eval.md §21.3 · 구현 회차 H1·H2).
 
 보존 목록(판 고정) + 재료 입력 → 떼어 둔 몫 평가 묶음 `held_suite`(과제 하나). CPU·엔진 없음·결정적(seed 는 표본 규칙의 입력).
 실패는 status.json + 끝 코드(데이터 실패 held_empty·held_short·held_input_mismatch 는 끝 코드 2, manifest 없음).
@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import sys
 import time
@@ -19,9 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import calctasks as CT
 from . import forms as FM
 from . import formsflow as FF
+from . import heldcalc as HC
+from . import heldissue as HI
 from . import heldsrc as H
+from . import heldsrc_review as RV
 from . import heldsuite as HS
 from ._vendor import keyindex
 from ._vendor import manifest as M
@@ -66,7 +71,7 @@ FOREIGN = (
     "sheet",
     "item_forms",
 )
-HELD_KEYS = ("task", "seed", "size", "strata", *HS.ROLE_TYPES)
+HELD_KEYS = ("task", "seed", "size", "strata", *HS.ROLE_TYPES, "deadline", "rule_calc")
 REGISTRY_VERSIONS = ("v0.1", "v1")
 
 
@@ -89,9 +94,29 @@ class HeldPlan:
 # ═══════════════════════════ 정체성 ═══════════════════════════
 
 
+#: H2 가 더한 칸 — 값이 있을 때만 정체성에 듦(H1 과제 case·law_basis·prec_articles 의 resolved params 본문은 H1 과 같은 키)
+H2_KEYS = (
+    "issue_qa",
+    "passage",
+    "exclude_suite",
+    "calc_sft",
+    "calc_rl",
+    "calc_sheet",
+    "deadline",
+    "rule_calc",
+)
+
+
 def identity_params(raw: Mapping[str, Any]) -> dict[str, Any]:
-    """resolved params 본문 — heldsuite 칸과 limit 만(evaluate·forms 칸이 바뀌어도 이 산출의 정체성은 그대로)."""
-    return {k: raw.get(k) for k in (*HELD_KEYS, "limit")}
+    """resolved params 본문 — heldsuite 칸과 limit 만(evaluate·forms 칸이 바뀌어도 이 산출의 정체성은 그대로).
+    rule_calc.per_rule_max(trainset 의 학습 과제 상한 — 이 도구는 쓰지 않음)는 뺌: trainset 상한을 바꿔도 평가 묶음 정체성은 그대로."""
+    out = {
+        k: raw.get(k) for k in (*HELD_KEYS, "limit") if k not in H2_KEYS or raw.get(k) is not None
+    }
+    rc = out.get("rule_calc")
+    if isinstance(rc, Mapping):
+        out["rule_calc"] = {k: v for k, v in rc.items() if k != "per_rule_max"}
+    return out
 
 
 def resolved_body(p: EvalParams) -> dict[str, Any]:
@@ -202,7 +227,18 @@ def _params_consistent(raw: Mapping[str, Any], p: EvalParams, plan: HeldPlan) ->
         )
         return False
     trio = {"seed": p.seed, "size": p.size, "strata": p.strata}
-    if p.task in HS.SAMPLED:
+    calc = {"deadline": p.deadline, "rule_calc": p.rule_calc}
+    if p.task != "deadline":
+        given = [k for k, v in calc.items() if v is not None]
+        if given:
+            plan.fail(
+                "held.params_consistent",
+                "param_invalid",
+                f"task = {p.task} 에는 기한 계산 칸 {given} 를 주지 않습니다(deadline 과제만)",
+            )
+    if p.task == "deadline":
+        _deadline_params(p, plan)
+    elif p.task in HS.SAMPLED:
         miss = [k for k, v in trio.items() if v is None]
         if miss:
             plan.fail(
@@ -225,6 +261,37 @@ def _params_consistent(raw: Mapping[str, Any], p: EvalParams, plan: HeldPlan) ->
                 f"task = {p.task} 은 표본을 고르지 않습니다(전부) — {given} 를 주지 않습니다",
             )
     return True
+
+
+def window_of(p: EvalParams) -> tuple[_dt.date, _dt.date]:
+    assert p.deadline is not None
+    w = p.deadline.base_window
+    return _dt.date.fromisoformat(w.date_from), _dt.date.fromisoformat(w.date_to)
+
+
+def _deadline_params(p: EvalParams, plan: HeldPlan) -> None:
+    """deadline — seed·deadline·rule_calc(판정 파일 자리 셋) 필수, size·strata 는 주지 않음, 평가 창은 학습 창 밖·공휴일 표 안."""
+    bad = []
+    if p.seed is None:
+        bad.append("seed 가 필요합니다(config eval.held_suites.seed)")
+    if p.size is not None or p.strata is not None:
+        bad.append("size·strata 를 주지 않습니다(규모 = 채택 규칙 수 × deadline.per_rule)")
+    if p.deadline is None:
+        bad.append("deadline(config eval.held_suites.deadline — base_window·per_rule)이 필요합니다")
+    else:
+        try:
+            lo, hi = window_of(p)
+        except ValueError as e:
+            bad.append(f"deadline.base_window 날짜를 읽지 못함 — {e}")
+        else:
+            bad += HC.window_problems(lo, hi)
+    rc = p.rule_calc
+    if rc is None or rc.filled_path is None or rc.filled_sha256 is None or rc.reviewers is None:
+        bad.append(
+            "rule_calc(config trainset.rule_calc — filled_path·filled_sha256·reviewers)가 모두 있어야 합니다(판정 파일이 없으면 채택 규칙이 없음)"
+        )
+    for b in bad:
+        plan.fail("held.params_consistent", "param_invalid", f"task = deadline: {b}")
 
 
 def _task_roles(p: EvalParams, plan: HeldPlan) -> bool:
@@ -285,14 +352,15 @@ def _registry_checks(plan: HeldPlan, p: EvalParams) -> None:
             f"보존 목록 판 {head.get('version')!r} 은 받지 않습니다 — v0.1 이상(이름이 아니라 registry.json 의 version 으로 가름)",
         )
     parents = {str(x.get("content_id")) for x in rm.get("parents") or []}
-    for cid, _d, m in (
-        plan.inputs.get("case_qa") or []
-    ):  # 보존 단위 재료 역할에만(S6 — 법령 문답 반입은 보존 목록 부모가 아님)
+    for cid, _d, m in [
+        *(plan.inputs.get("case_qa") or []),
+        *(plan.inputs.get("issue_qa") or []),
+    ]:  # 보존 단위 재료 역할에만(S6 — 법령 문답 반입은 보존 목록 부모가 아님)
         if cid not in parents:
             plan.fail(
                 "inputs.registry_qa_lineage",
                 "held_input_mismatch",
-                f"019 반입 기록 `{m.get('name')}`({cid[14:26]}) 의 판이 보존 목록을 지은 판과 다릅니다(보존 목록 parents 에 없음) — 레시피의 반입 기록 참조를 그 판으로 맞춥니다",
+                f"반입 기록 `{m.get('name')}`({cid[14:26]}) 의 판이 보존 목록을 지은 판과 다릅니다(보존 목록 parents 에 없음) — 레시피의 반입 기록 참조를 그 판으로 맞춥니다",
             )
     # inputs.law_train_pin(S6·S19) — 판정 재료는 law_train 산출 resolved_config 의 입력 참조(부모 목록이 아님)
     trains = plan.inputs.get("law_train") or []
@@ -327,6 +395,90 @@ def _registry_checks(plan: HeldPlan, p: EvalParams) -> None:
                 "inputs.law_train_pin",
                 "held_input_mismatch",
                 f"law_train `{tm.get('name')}`({tcid[14:26]}) 의 resolved_config 입력 참조 registry_final 이 {str(rf)[14:26] if rf else 'null'} 입니다 — 이 묶음의 보존 목록({rcid[14:26]})과 같은 판이어야 합니다",
+            )
+
+
+def _exclude_suite_check(plan: HeldPlan) -> None:
+    """inputs.exclude_suite_match — grounding 의 exclude_suite 가 같은 보존 목록·같은 115 반입으로 지은 쟁점 판단(issue) 묶음."""
+    ex = _one(plan, "exclude_suite")
+    if ex is None:
+        return
+    _c, d, m = ex
+    try:
+        head = json.loads((d / "held_suite.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        plan.fail(
+            "inputs.exclude_suite_match",
+            "input_invalid",
+            f"exclude_suite 의 held_suite.json 을 읽지 못함 — {e}",
+        )
+        return
+    ins = {str(i.get("role")): str(i.get("content_id")) for i in head.get("inputs") or []}
+    want = {role: (_one(plan, role) or ("",))[0] for role in ("registry", "issue_qa")}
+    bad = [role for role, cid in want.items() if ins.get(role) != cid]
+    if head.get("task") != "issue" or bad:
+        plan.fail(
+            "inputs.exclude_suite_match",
+            "held_input_mismatch",
+            f"exclude_suite `{m.get('name')}` 는 같은 보존 목록·115 반입으로 지은 쟁점 판단(issue) 묶음이어야 합니다 — 과제 {head.get('task')!r}, 다른 입력 {bad}",
+        )
+
+
+def _calc_checks(plan: HeldPlan, p: EvalParams, root: Path) -> None:
+    """deadline — inputs.calc_sheet_pin(S4·S19) · inputs.review_pin(관문 함수 사본) · inputs.rule_articles_present · held.calc_templates(평가 전용 틀 상수)."""
+    for why in HC.template_problems():
+        plan.fail(
+            "held.calc_templates",
+            "internal_error",
+            f"평가 전용 틀 {HC.EVAL_TEMPLATE_VERSION}: {why}",
+        )
+    sheet = _one(plan, "calc_sheet")
+    if sheet is not None:
+        scid, sd, _sm = sheet
+        for role in ("calc_sft", "calc_rl"):
+            for tcid, td, tm in plan.inputs.get(role) or []:
+                try:
+                    got = (resolved_input_params(td).get("calc_sheet") or {}).get("content_id")
+                except M.ManifestError as e:
+                    plan.fail(
+                        "inputs.calc_sheet_pin",
+                        "held_input_mismatch",
+                        f"{role} `{tm.get('name')}` 의 resolved_config 를 읽지 못함 — {e}",
+                    )
+                    continue
+                if got != scid:
+                    plan.fail(
+                        "inputs.calc_sheet_pin",
+                        "held_input_mismatch",
+                        f"{role} `{tm.get('name')}`({tcid[14:26]}) 의 resolved_config 입력 참조 calc_sheet 가 {str(got)[14:26] if got else 'null'} 입니다 — 이 묶음의 판정 시트({scid[14:26]})와 같은 판이어야 합니다(학습이 쓴 판정 시트로 채택을 봄)",
+                    )
+        if p.rule_calc is not None and p.rule_calc.filled_path is not None:
+            g = RV.calc_gate(p.rule_calc, RV.Input(scid, sd))
+            for f in g.findings:
+                plan.fail(
+                    "inputs.review_pin",
+                    "held_input_mismatch",
+                    f"규칙표 판정 관문(trainset 과 같은 함수): {f.message}",
+                )
+            if not g.findings and g.status not in ("passed", "failed"):
+                plan.fail(
+                    "inputs.review_pin",
+                    "held_input_mismatch",
+                    f"규칙표 판정 관문 상태 {g.status} — {g.info.get('why')}",
+                )
+    st = _one(plan, "statute")
+    if st is not None:
+        try:
+            ld = CT.LawDocs.of_docs(iter_rows(st[1], "documents"))
+        except Fail as e:
+            plan.fail("inputs.rule_articles_present", e.error_type, e.message)
+            return
+        probs = CT.article_problems(ld)
+        if probs:
+            plan.fail(
+                "inputs.rule_articles_present",
+                "input_invalid",
+                f"규칙표 {HC.R.RULE_VERSION} 의 조 글이 입력 법령 정제 문서와 맞지 않습니다 — {'; '.join(probs[:3])}",
             )
 
 
@@ -376,6 +528,10 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         _registry_checks(plan, p)
         if p.task == "law_basis":
             _law_sources(plan, p)
+        elif p.task == "grounding":
+            _exclude_suite_check(plan)
+        elif p.task == "deadline" and not plan.failures:
+            _calc_checks(plan, p, root)
         cids = [c for xs in plan.inputs.values() for c, _d, _m in xs]
         rv = revoked_problems(root, cids)
         if rv:
@@ -414,13 +570,16 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
 
 def build(p: EvalParams, root: Path) -> tuple[HS.Rule, HS.Built, list[dict[str, str]]]:
     """입력을 읽어 과제 하나를 짓는다(산출·postcheck 다시 셈이 같이 씀). 반환 = (규칙, 결과, 머리 inputs)."""
-    assert p.task is not None and p.registry is not None
+    assert p.task is not None
     r = HS.rule(p.task)
 
     def d_of(role: str, ref: Any) -> Path:
         d, _m = read_input(root, role, ref, (HS.ROLE_TYPES[role],))
         return d
 
+    if p.task == "deadline":
+        return r, build_deadline(p, r, d_of), parents_of(p)
+    assert p.registry is not None
     _head, units = read_registry(d_of("registry", p.registry))
     if p.task == "case":
         assert p.case_qa is not None
@@ -448,6 +607,42 @@ def build(p: EvalParams, root: Path) -> tuple[HS.Rule, HS.Built, list[dict[str, 
             src = str(recs[0]["source"]) if recs else first_source(d_of("law_qa", ref)) or ""
             ins.append((src, recs))
         b = HS.build_law(units, ins, st, r, seed=p.seed, size=p.size, strata=p.strata or [])
+    elif p.task in ("issue", "grounding"):
+        assert p.issue_qa is not None and p.passage is not None
+        assert p.seed is not None and p.size is not None
+        want = {str(u["doc_id"]) for u in HI.units_115(units)}
+        recs = {
+            str(x["id"]): x
+            for x in iter_rows(d_of("issue_qa", p.issue_qa), "records")
+            if str(x["id"]) in want
+        }
+        dids = {
+            str((x.get("doc_ref") or {}).get("doc_id"))
+            for x in recs.values()
+            if (x.get("doc_ref") or {}).get("resolved")
+        }
+        docs = {
+            str(x["id"]): x
+            for x in iter_rows(d_of("passage", p.passage), "documents")
+            if str(x["id"]) in dids
+        }
+        if p.task == "issue":
+            b = HI.build_issue(
+                units, recs, docs, r, seed=p.seed, size=p.size, strata=p.strata or []
+            )
+        else:
+            assert p.exclude_suite is not None
+            ex_lines, _sp = FM.read_sharded(d_of("exclude_suite", p.exclude_suite), "items")
+            b = HI.build_grounding(
+                units,
+                recs,
+                docs,
+                {str(ln["id"]) for ln in ex_lines},
+                r,
+                seed=p.seed,
+                size=p.size,
+                strata=p.strata or [],
+            )
     else:
         assert p.prec is not None and p.seed is not None and p.size is not None
         want = {
@@ -463,6 +658,36 @@ def build(p: EvalParams, root: Path) -> tuple[HS.Rule, HS.Built, list[dict[str, 
         b = HS.build_prec(units, docs, r, seed=p.seed, size=p.size, strata=p.strata or [])
     inputs = parents_of(p)
     return r, b, inputs
+
+
+def build_deadline(p: EvalParams, r: HS.Rule, d_of: Any) -> HS.Built:
+    """기한 계산 — 관문 함수 사본으로 채택 규칙을 읽고(시작 전 검사가 판정 파일·시트 판을 이미 봄), 평가 창·평가 전용 틀로 짓고,
+    학습 산출과의 겹침을 셈(measure detail.train_disjoint — postcheck eval.calc_disjoint_from_train 이 0 인지 다시 셈)."""
+    assert p.calc_sheet is not None and p.rule_calc is not None and p.deadline is not None
+    assert p.calc_sft is not None and p.calc_rl is not None and p.seed is not None
+    sd = d_of("calc_sheet", p.calc_sheet)
+    g = RV.calc_gate(p.rule_calc, RV.Input(p.calc_sheet.content_id, sd))
+    if g.findings:
+        raise Fail(
+            "held_input_mismatch",
+            "; ".join(f.message for f in g.findings),
+            item="inputs.review_pin",
+        )
+    lo, hi = window_of(p)
+    b = HC.build_deadline(
+        list(g.info.get("rules_adopted") or []),
+        r,
+        seed=p.seed,
+        per_rule=p.deadline.per_rule,
+        lo=lo,
+        hi=hi,
+        gate_info=g.info,
+    )
+    train: list[tuple[str, str, str]] = []
+    for role, ref in (("calc_sft", p.calc_sft), ("calc_rl", p.calc_rl)):
+        train += HC.train_rows(iter_rows(d_of(role, ref), "records"))
+    b.extra["train_disjoint"] = HC.disjoint(b.lines, train, lo.isoformat(), hi.isoformat())
+    return b
 
 
 def output_lines(b: HS.Built, limit: int | None) -> list[dict[str, Any]]:
@@ -534,6 +759,11 @@ def postcheck(art: Path, params: Mapping[str, Any], root: Path | None = None) ->
     probs += [f"held.prompt_no_expected: {s}" for s in HS.prompt_problems(header, lines)]
     probs += [f"held.verifier_known: {s}" for s in HS.verifier_known_problems(header, lines)]
     probs += [f"eval.held_gold_passes: {s}" for s in HS.gold_problems(lines)]
+    if header.get("task") == "deadline":
+        probs += [
+            f"eval.calc_disjoint_from_train: {s}"
+            for s in calc_disjoint_problems(params, root, lines)
+        ]
     try:
         p = EvalParams.model_validate(dict(params))
         h2, l2, m2 = make_docs(p, root)
@@ -557,6 +787,24 @@ def postcheck(art: Path, params: Mapping[str, Any], root: Path | None = None) ->
             pass  # artifact.measures_present 가 잡음
     probs += absolute_path_problems(art, machine_roots(root), check="eval.no_absolute_paths")
     return probs + common_artifact_problems(art, MEASURES)
+
+
+def calc_disjoint_problems(
+    params: Mapping[str, Any], root: Path, lines: list[dict[str, Any]]
+) -> list[str]:
+    """eval.calc_disjoint_from_train — 묶음 프롬프트 가운데 학습(calc_sft·calc_rl) 질문 글과 같은 것 0 · (규칙, 기산일) 짝 겹침 0 · 학습 기산일이 모두 평가 창 밖."""
+    try:
+        p = EvalParams.model_validate(dict(params))
+        lo, hi = window_of(p)
+        train: list[tuple[str, str, str]] = []
+        for role in ("calc_sft", "calc_rl"):
+            d, _m = read_input(root, role, getattr(p, role), (HS.ROLE_TYPES[role],))
+            train += HC.train_rows(iter_rows(d, "records"))
+    except Exception as e:  # noqa: BLE001 — 읽기 실패도 검사 실패로 남김
+        return [f"학습 산출을 읽지 못함 — {type(e).__name__}: {e}"]
+    got = HC.disjoint(lines, train, lo.isoformat(), hi.isoformat())
+    bad = {k: v for k, v in got.items() if k != "train_pairs" and v}
+    return [f"학습 산출과 겹침 {bad}(학습 (규칙, 기산일) {got['train_pairs']})"] if bad else []
 
 
 # ═══════════════════════════ 산출 ═══════════════════════════

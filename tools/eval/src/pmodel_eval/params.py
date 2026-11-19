@@ -36,6 +36,38 @@ class FormsCriteria(BaseModel):
     miss_max: float | None = Field(default=None, ge=0, le=1)
 
 
+class BaseWindow(BaseModel):
+    """기한 계산 평가 창(config eval.held_suites.deadline.base_window) — 날짜 글 YYYY-MM-DD. 키 이름이 from·to 라 파이썬 이름에 별칭."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        validate_by_name=True,
+        validate_by_alias=True,
+        serialize_by_alias=True,
+    )
+    date_from: str = Field(alias="from", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date_to: str = Field(alias="to", pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class HeldDeadline(BaseModel):
+    """config eval.held_suites.deadline 사본(docs/tools/eval.md §21.7)."""
+
+    model_config = _STRICT
+    base_window: BaseWindow
+    per_rule: int = Field(ge=1)
+
+
+class HeldRuleCalc(BaseModel):
+    """config trainset.rule_calc 사본(값의 집 하나 — eval.md §21.3.2 ⑥). per_rule_max 는 trainset 의 학습 과제 상한이라 이 도구는 쓰지 않음(받기만 — 정체성에서 뺌)."""
+
+    model_config = _STRICT
+    per_rule_max: int | None = Field(default=None, ge=1)
+    reviewers: int | None = Field(default=None, ge=1)
+    filled_path: str | None = None
+    filled_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class ItemFormsConfig(BaseModel):
     """config eval.item_forms 사본(docs/tools/eval.md §18.12 — 사람 결정 D2-0501 ②)."""
 
@@ -161,7 +193,14 @@ class EvalParams(BaseModel):
             default=None,
             json_schema_extra={
                 "doc": "heldsuite 의 과제(config eval.held_suites.task_ids 의 배선 값, eval.md §21.3.2) — heldsuite 필수. 과제마다 받는 입력 역할이 정해져 있음(precheck inputs.task_roles)",
-                "implemented": ["case", "law_basis", "prec_articles"],
+                "implemented": [
+                    "case",
+                    "law_basis",
+                    "issue",
+                    "grounding",
+                    "prec_articles",
+                    "deadline",
+                ],
             },
         )
     )
@@ -169,21 +208,21 @@ class EvalParams(BaseModel):
         default=None,
         ge=0,
         json_schema_extra={
-            "doc": "heldsuite 표본 씨앗(config eval.held_suites.seed) — 층 안 순서 = sha256(held:<과제>:<seed>:<문항 id>). 표본을 고르는 과제(law_basis·prec_articles)는 필수, case 는 주지 않음(288 전부)"
+            "doc": "heldsuite 표본 씨앗(config eval.held_suites.seed) — 층 안 순서 = sha256(held:<과제>:<seed>:<문항 id>). 표본을 고르는 과제(law_basis·issue·grounding·prec_articles)와 deadline(후보 순서 sha256(calc-eval:<seed>:…))은 필수, case 는 주지 않음(288 전부)"
         },
     )
     size: int | None = Field(
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "heldsuite 규모(config eval.held_suites.size) — 적격 문항이 이보다 적으면 held_short(조용히 적게 내지 않음). 표본을 고르는 과제는 필수, case 는 주지 않음"
+            "doc": "heldsuite 규모(config eval.held_suites.size) — 적격 문항이 이보다 적으면 held_short(조용히 적게 내지 않음). 표본을 고르는 과제는 필수, case·deadline 은 주지 않음(deadline 규모 = 채택 규칙 수 × deadline.per_rule)"
         },
     )
     strata: list[str] | None = Field(
         default=None,
         min_length=1,
         json_schema_extra={
-            "doc": "heldsuite 층 순서(config eval.held_suites.strata.<과제>) — 앞 층부터 채움. 그 과제의 층 이름 전부를 한 번씩(law_basis: aihub_criminal·aihub_admin, prec_articles: time_split·other). case 는 주지 않음"
+            "doc": "heldsuite 층 순서(config eval.held_suites.strata.<과제>) — 앞 층부터 채움. 그 과제의 층 이름 전부를 한 번씩(law_basis: aihub_criminal·aihub_admin, issue·grounding: criminal·other, prec_articles: time_split·other). case·deadline 은 주지 않음"
         },
     )
     registry: ArtRef | None = Field(
@@ -220,6 +259,54 @@ class EvalParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "heldsuite prec_articles 의 판례 정제 clean_text_jsonl 참조 — 보존 문서 단위의 판시사항·참조조문 구간"
+        },
+    )
+    issue_qa: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite issue·grounding 의 115 반입 qa_jsonl 참조 — 보존 목록을 지은 판이어야 함(inputs.registry_qa_lineage)"
+        },
+    )
+    passage: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite issue·grounding 의 115 정제 clean_text_jsonl 참조 — 지문 문서(정답 구간을 뺀 글이 프롬프트의 지문)"
+        },
+    )
+    exclude_suite: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite grounding 의 쟁점 판단 묶음 held_suite 참조(제어 — 같은 기록을 두 과제에 쓰지 않음, 같은 보존 목록·115 반입으로 지은 issue 묶음: inputs.exclude_suite_match)"
+        },
+    )
+    calc_sft: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite deadline 의 trainset 법령 run 지시학습 산출 sft_jsonl 참조(제어 — 판 고정, 학습 프롬프트·(규칙, 기산일)과 겹치지 않음을 셈)"
+        },
+    )
+    calc_rl: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite deadline 의 같은 run 강화학습 산출 rl_tasks 참조(제어 — 판 고정)"
+        },
+    )
+    calc_sheet: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite deadline 의 trainset 규칙표 판정 시트 audit_sheet 참조(제어 — calc_sft·calc_rl 의 resolved_config 입력 참조 calc_sheet 와 같은 판: inputs.calc_sheet_pin)"
+        },
+    )
+    deadline: HeldDeadline | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite deadline 설정(config eval.held_suites.deadline — base_window{from, to}·per_rule). deadline 필수, 다른 과제는 주지 않음"
+        },
+    )
+    rule_calc: HeldRuleCalc | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "heldsuite deadline 의 규칙 채택 판정 파일(config trainset.rule_calc 그대로 — filled_path·filled_sha256·reviewers; per_rule_max 는 받기만 하고 정체성에서 뺌). deadline 필수"
         },
     )
     limit: int | None = Field(

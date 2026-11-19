@@ -2,8 +2,8 @@
 # ruff: noqa: N812 — 모듈 한두 글자 별칭(H·D·VN·V)
 """떼어 둔 몫 평가 묶음 `held_suite` 짓기 — 순수 함수(docs/tools/eval.md §21.3 · §20.3~20.4).
 
-이 판(구현 회차 H1)은 과제 셋 — `case`(실제 사건 적용, 규칙 `rc-1`) · `law_basis`(법령 근거 찾기, `hs-law-1`) ·
-`prec_articles`(판례 참조조문, `hs-prec-1`). 재료는 이미 학습에서 빠진 몫만(보존 목록 판 고정) — 새로 떼지 않는다.
+구현 회차 H1 의 과제 셋 — `case`(실제 사건 적용, 규칙 `rc-1`) · `law_basis`(법령 근거 찾기, `hs-law-1`) · `prec_articles`(판례 참조조문 — H2 에서 `hs-prec-2`) ·
+H2 의 셋 — `issue`·`grounding`(`heldissue`)·`deadline`(`heldcalc`)은 짓기를 따로 두고 여기서 공용 표본·셈·경계 검사를 씀. 재료는 이미 학습에서 빠진 몫만(보존 목록 판 고정) — 새로 떼지 않는다.
 판정자는 원천이 적어 둔 칸(형사 여부·정답·구간). 표본은 층 순서대로, 층 안은 sha256(`held:<과제>:<seed>:<문항 id>`) 오름차순.
 원천 칸 읽기·법령 색인·노출 표시·구간·열쇠 함수는 trainset 의 기계 사본(`heldsrc`·`heldsrc_doc`)과 검증기 정본 사본(`_vendor/pmodel_verify`).
 """
@@ -19,19 +19,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import grounding as G
 from . import heldsrc as H
 from . import heldsrc_doc as D
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_verify import norms as VN
+from ._vendor.pmodel_verify.exact import NORMS as EXACT_NORMS
 from .runtime import Fail
 
 TASKS_ALL = ("case", "law_basis", "issue", "grounding", "prec_articles", "deadline")
-TASKS_IMPLEMENTED = ("case", "law_basis", "prec_articles")
+TASKS_IMPLEMENTED = TASKS_ALL
 RULES_DIR = Path(__file__).resolve().parent / "rules"
 RULE_FILES = {
     "case": "held_case.json",
     "law_basis": "held_law_basis.json",
     "prec_articles": "held_prec_articles.json",
+    "issue": "held_issue.json",
+    "grounding": "held_grounding.json",
+    "deadline": "held_deadline.json",
 }
 #: 과제 → (필수 역할, 허용 역할) — precheck inputs.task_roles. 표 밖 역할이 오거나 필수가 없으면 input_invalid
 TASK_ROLES: Mapping[str, tuple[frozenset[str], frozenset[str]]] = {
@@ -41,6 +46,18 @@ TASK_ROLES: Mapping[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"registry", "law_qa", "law_train", "statute"}),
     ),
     "prec_articles": (frozenset({"registry", "prec"}), frozenset({"registry", "prec"})),
+    "issue": (
+        frozenset({"registry", "issue_qa", "passage"}),
+        frozenset({"registry", "issue_qa", "passage"}),
+    ),
+    "grounding": (
+        frozenset({"registry", "issue_qa", "passage", "exclude_suite"}),
+        frozenset({"registry", "issue_qa", "passage", "exclude_suite"}),
+    ),
+    "deadline": (
+        frozenset({"statute", "calc_sft", "calc_rl", "calc_sheet"}),
+        frozenset({"statute", "calc_sft", "calc_rl", "calc_sheet"}),
+    ),
 }
 #: heldsuite 의 입력 역할(파라미터 이름 = 역할 이름) → 받는 타입
 ROLE_TYPES = {
@@ -50,14 +67,22 @@ ROLE_TYPES = {
     "law_train": "sft_jsonl",
     "statute": "clean_text_jsonl",
     "prec": "clean_text_jsonl",
+    "issue_qa": "qa_jsonl",
+    "passage": "clean_text_jsonl",
+    "exclude_suite": "held_suite",
+    "calc_sft": "sft_jsonl",
+    "calc_rl": "rl_tasks",
+    "calc_sheet": "audit_sheet",
 }
 MANY_ROLES = ("law_qa", "law_train")
 #: 재료 역할(글을 실음 — 권리를 싣고 내림) / 제어 역할(기록만)
-CARRY_ROLES = ("case_qa", "law_qa", "statute", "prec")
+CARRY_ROLES = ("case_qa", "law_qa", "statute", "prec", "issue_qa", "passage")
 #: 표본을 고르는 과제(seed·size·strata 필수)와 그 층 이름(닫힌 목록 — 층 순서는 파라미터)
 SAMPLED: Mapping[str, tuple[str, ...]] = {
     "law_basis": ("aihub_criminal", "aihub_admin"),
     "prec_articles": ("time_split", "other"),
+    "issue": ("criminal", "other"),
+    "grounding": ("criminal", "other"),
 }
 LINE_KEYS = (
     "id",
@@ -121,20 +146,30 @@ def rule(task: str) -> Rule:
     return Rule(task, str(doc["rule"]), hashlib.sha256(raw).hexdigest(), doc)
 
 
+def known_verifier(ref: str) -> tuple[str, str] | None:
+    """검증기 이름 → (판, 지문 sha256) — 검증기 정본 사본(`pmodel-verify`)과 eval 규칙 `gr-1`(근거 충실성). 모르면 None."""
+    if ref == G.NAME:
+        return G.VERSION, G.source_sha256()
+    info = V.REGISTRY.get(ref)
+    return None if info is None else (V.VERIFY_VERSION, info.source_sha256)
+
+
 def verifier_of(ref: str, args: Mapping[str, Any]) -> dict[str, Any]:
-    return {"ref": ref, "args": dict(args), "sha256": V.REGISTRY[ref].source_sha256}
+    k = known_verifier(ref)
+    if k is None:
+        raise KeyError(ref)
+    return {"ref": ref, "args": dict(args), "sha256": k[1]}
 
 
 def header_verifier(r: Rule) -> dict[str, Any]:
-    """묶음 머리의 검증기 {ref, version, sha256} — 과제의 줄 과제가 모두 같은 검증기(이 판의 셋 모두)."""
+    """묶음 머리의 검증기 {ref, version, sha256} — 과제의 줄 과제가 모두 같은 검증기(여섯 과제 모두)."""
     refs = sorted({str(t["verifier"]["ref"]) for t in r.line_tasks().values()})
     if len(refs) != 1:
         raise ValueError(f"과제 {r.task} 의 줄 과제가 검증기 {refs} 를 섞음")
-    return {
-        "ref": refs[0],
-        "version": V.VERIFY_VERSION,
-        "sha256": V.REGISTRY[refs[0]].source_sha256,
-    }
+    k = known_verifier(refs[0])
+    if k is None:
+        raise KeyError(refs[0])
+    return {"ref": refs[0], "version": k[0], "sha256": k[1]}
 
 
 # ═══════════════════════════ 공용 ═══════════════════════════
@@ -173,31 +208,53 @@ def pick(
     return out
 
 
+def issue_parts(expected: str) -> tuple[str, frozenset[str]]:
+    """issue-1 기대 값 글 「판단: 긍정 / 참조조문: …」 → (극성, 참조조문 열쇠 집합)."""
+    head, _, refs = str(expected).partition(" / 참조조문: ")
+    return head.removeprefix("판단: ").strip(), frozenset(VN.item_keys(refs, "article"))
+
+
 def item_set(expected: Sequence[str], verifier: Mapping[str, Any]) -> frozenset[str]:
-    """정답 → 검증기가 대조하는 열쇠 집합(우연 수준·다시 셈의 재료)."""
+    """정답 → 검증기가 대조하는 열쇠 집합(우연 수준·다시 셈의 재료). issue-1 은 참조조문 열쇠, gr-1 은 극성 하나."""
     args = verifier["args"]
-    if verifier["ref"] == "set-f1-1":
+    ref = verifier["ref"]
+    if ref == "set-f1-1":
         return frozenset(VN.item_keys(list(expected), str(args["item"])))
-    k = VN.article_norm(str(expected[0])) if args.get("norm") == "article" else None
+    if ref == "issue-1":
+        return issue_parts(str(expected[0]))[1]
+    if ref == G.NAME:
+        return frozenset({str(expected[0])})
+    k = (
+        EXACT_NORMS[str(args.get("norm"))](str(expected[0]))
+        if args.get("norm") in EXACT_NORMS
+        else None
+    )
     return frozenset({k}) if k else frozenset()
 
 
 def chance_of(lines: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """줄 과제마다 「가장 흔한 정답 집합을 늘 답함」의 기대 F1(분모 = 그 줄 과제의 채점 문항 — eval.md §20.6). 동률은 정렬 목록이 앞선 것."""
+    """줄 과제마다 「가장 흔한 정답 집합을 늘 답함」의 기대 F1(분모 = 그 줄 과제의 채점 문항 — eval.md §20.6). 동률은 정렬 목록이 앞선 것.
+    issue-1 은 계약 §21.3.2 ③ 「최빈 극성 × 최빈 집합 기대 F1」 — 최빈 극성의 몫 × 최빈 참조조문 집합의 기대 F1(set·count 는 참조조문 집합).
+    gr-1 은 판단(극성) 정답률의 우연 = 최빈 극성의 몫, exact-1 은 최빈 정답의 몫."""
     out: dict[str, Any] = {}
     by: dict[str, list[frozenset[str]]] = {}
+    pols: dict[str, Counter[str]] = {}
     for ln in lines:
         by.setdefault(ln["task"], []).append(item_set(ln["expected"], ln["verifier"]))
+        if ln["verifier"]["ref"] == "issue-1":
+            pols.setdefault(ln["task"], Counter())[issue_parts(str(ln["expected"][0]))[0]] += 1
     for t in sorted(by):
         sets = by[t]
         cnt = Counter(sets)
         mc = min(cnt, key=lambda s: (-cnt[s], sorted(s)))
         f1 = sum(VN.f1(set(mc), set(s)) for s in sets) / len(sets)
+        if t in pols:
+            f1 *= max(pols[t].values()) / len(sets)
         out[t] = {"set": sorted(mc), "count": cnt[mc], "n": len(sets), "f1": round(f1, 6)}
     return out
 
 
-def _line(
+def line(
     *,
     id_: str,
     task: str,
@@ -211,6 +268,7 @@ def _line(
     exposure: str,
     answer: str,
     src: dict[str, Any],
+    context: str | None = None,
 ) -> dict[str, Any]:
     return {
         "id": id_,
@@ -219,7 +277,7 @@ def _line(
         "stratum": stratum,
         "reason": reason,
         "prompt": {"text": text},
-        "context": None,
+        "context": None if context is None else {"text": context},
         "expected": expected,
         "gold": {},
         "verifier": verifier,
@@ -242,7 +300,7 @@ class Built:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def _sorted(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def sort_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(lines, key=lambda ln: (ln["id"], ln["task"]))
 
 
@@ -311,7 +369,7 @@ def build_case(
                 continue
             v = lt[t]["verifier"]
             lines.append(
-                _line(
+                line(
                     id_=str(rec["id"]),
                     task=t,
                     group_id=str(u["group_id"]),
@@ -334,7 +392,7 @@ def build_case(
         )
     ids = [str(u["doc_id"]) for u in chosen]
     return Built(
-        _sorted(lines),
+        sort_lines(lines),
         ids,
         len(chosen),
         dict(sorted(Counter(str(u["reason"]) for u in chosen).items())),
@@ -417,7 +475,7 @@ def build_law(
                 excluded["answer_in_prompt"] += 1
                 continue
             rid = str(rec["id"])
-            cands[rid] = _line(
+            cands[rid] = line(
                 id_=rid,
                 task="law_basis",
                 group_id=f"law:{gk}",
@@ -433,7 +491,7 @@ def build_law(
             )
             elig.append((rid, source))
     ids = pick("law_basis", seed, size, strata, elig)
-    lines = _sorted([cands[i] for i in ids])
+    lines = sort_lines([cands[i] for i in ids])
     return Built(
         lines,
         ids,
@@ -480,8 +538,6 @@ def build_prec(
     excluded: Counter[str] = Counter()
     cands: dict[str, dict[str, Any]] = {}
     elig: list[tuple[str, str]] = []
-    unparsed_kept = 0
-    unparsed_ids: set[str] = set()
     roundtrip_bad = 0
     regs = sorted(
         (u for u in units if u.get("source") == PREC_SOURCE and u.get("kind") == "doc"),
@@ -503,17 +559,19 @@ def build_prec(
         if not keys:
             excluded["reference_missing"] += 1
             continue
+        if why is not None:
+            # 열쇠는 있으나 이름이 깨진 꼴(「구…(…개정되기 전의 것」 미완·「현행 제N조」·「및」·「또는」에서 잘린 이름 등) — trainset 이 강화학습 정답으로
+            # 쓰지 않는 꼴과 같은 판정(`reference_keys` 사본의 보류 사유). 사람 결정 D2-0554 ④(선택 b) — 정답 F1 상한이 낮아지는 문항을 적격에서 뺌(규칙 hs-prec-2)
+            excluded["reference_unparsed"] += 1
+            continue
         if prec_answer_in_prompt(keys, holding):
             excluded["answer_in_prompt"] += 1
             continue
-        if why is not None:
-            unparsed_kept += 1  # 열쇠는 있으나 trainset 이 강화학습 정답으로 쓰지 않는 이름 꼴 — 계약대로 넣고 셈만
-            unparsed_ids.add(did)
         stratum = "time_split" if u["reason"] == "time_split" else "other"
         exp = D.render_keys(keys)
         if item_set(exp, v) != frozenset(keys):
             roundtrip_bad += 1  # 렌더한 정답을 검증기가 같은 열쇠로 다시 읽지 못함(셈 — postcheck eval.held_gold_passes 가 줄마다 봄)
-        cands[did] = _line(
+        cands[did] = line(
             id_=did,
             task="prec_articles",
             group_id=str(u["group_id"]),
@@ -529,7 +587,7 @@ def build_prec(
         )
         elig.append((did, stratum))
     ids = pick("prec_articles", seed, size, strata, elig)
-    lines = _sorted([cands[i] for i in ids])
+    lines = sort_lines([cands[i] for i in ids])
     return Built(
         lines,
         ids,
@@ -539,8 +597,6 @@ def build_prec(
         {
             "registry_docs": len(regs),
             "eligible_by_stratum": dict(sorted(Counter(s for _i, s in elig).items())),
-            "reference_unparsed_eligible": unparsed_kept,
-            "reference_unparsed_selected": sum(1 for i in ids if i in unparsed_ids),
             "expected_roundtrip_mismatch_eligible": roundtrip_bad,
         },
     )
@@ -749,19 +805,15 @@ def verifier_known_problems(h: Mapping[str, Any], lines: Sequence[Mapping[str, A
     """held.verifier_known — 묶음·줄의 검증기 판·sha256 이 이 도구(소비자 heldeval 과 같은 사본)가 아는 것."""
     probs = []
     hv = h.get("verifier") or {}
-    info = V.REGISTRY.get(str(hv.get("ref")))
-    if (
-        info is None
-        or hv.get("version") != V.VERIFY_VERSION
-        or hv.get("sha256") != info.source_sha256
-    ):
+    info = known_verifier(str(hv.get("ref")))
+    if info is None or hv.get("version") != info[0] or hv.get("sha256") != info[1]:
         probs.append(
-            f"묶음 검증기 {hv.get('ref')}·{hv.get('version')}·{str(hv.get('sha256'))[:12]} 를 모름(이 도구: {V.VERIFY_VERSION})"
+            f"묶음 검증기 {hv.get('ref')}·{hv.get('version')}·{str(hv.get('sha256'))[:12]} 를 모름(이 도구: {V.VERIFY_VERSION}·{G.VERSION})"
         )
     for ln in lines:
         v = ln["verifier"]
-        inf = V.REGISTRY.get(str(v.get("ref")))
-        if inf is None or v.get("sha256") != inf.source_sha256 or v.get("ref") != hv.get("ref"):
+        inf = known_verifier(str(v.get("ref")))
+        if inf is None or v.get("sha256") != inf[1] or v.get("ref") != hv.get("ref"):
             probs.append(
                 f"{ln['id']} 의 검증기 {v.get('ref')}·{str(v.get('sha256'))[:12]} 를 모르거나 머리와 다름"
             )
@@ -774,18 +826,30 @@ def ideal_answer(expected: Sequence[str]) -> str:
     return "답: " + ", ".join(" ".join(str(x).split()) for x in expected)
 
 
+def verifier_expected(ln: Mapping[str, Any]) -> Any:
+    """검증기에 넘기는 기대 값 — set-f1-1 은 항목 목록, 정답이 하나인 검증기(exact-1·issue-1)는 그 글(목록의 repr 를 넘기지 않음)."""
+    return ln["expected"] if ln["verifier"]["ref"] == "set-f1-1" else ln["expected"][0]
+
+
 def gold_problems(lines: Sequence[Mapping[str, Any]]) -> list[str]:
-    """eval.held_gold_passes — 정답을 한 줄 답(ideal_answer)으로 적어 그 검증기로 채점하면 만점(정답이 채점 가능한 꼴인지 — 줄마다)."""
+    """eval.held_gold_passes — 정답을 한 줄 답(ideal_answer)으로 적어 그 검증기로 채점하면 만점(정답이 채점 가능한 꼴인지 — 줄마다).
+    gr-1(근거 충실성)은 사람 근거를 정답 꼴(grounding.ideal_answer)로 적어 지문에 대어 판단·충실·적중·글자 F1 이 모두 만점."""
     bad = []
     for ln in lines:
         v = ln["verifier"]
-        info = V.REGISTRY.get(str(v.get("ref")))
         try:
-            ok = (
-                info is not None
-                and info.fn(ideal_answer(ln["expected"]), ln["expected"], v["args"]).match
-            )
-        except (ValueError, KeyError, TypeError):
+            if v.get("ref") == G.NAME:
+                ctx = str((ln.get("context") or {}).get("text") or "")
+                ok = G.full_marks(G.score(G.ideal_answer(ln["gold"]), ctx, ln["gold"]))
+            else:
+                info = V.REGISTRY.get(str(v.get("ref")))
+                ok = (
+                    info is not None
+                    and info.fn(
+                        ideal_answer(ln["expected"]), verifier_expected(ln), v["args"]
+                    ).match
+                )
+        except (ValueError, KeyError, TypeError, AttributeError):
             ok = False
         if not ok:
             bad.append(f"{ln['id']}·{ln['task']}")
@@ -826,4 +890,39 @@ def prompt_problems(h: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) ->
             if ln["answer_in_prompt"] or prec_answer_in_prompt(keys, text):
                 probs.append(f"{ln['id']} 의 판시사항에 정답 조 열쇠가 듦")
                 break
+        elif task == "issue":
+            keys = sorted(item_set(ln["expected"], ln["verifier"]))
+            ctx = str((ln.get("context") or {}).get("text") or "")
+            want = prec_answer_in_prompt(keys, ctx) or prec_answer_in_prompt(keys, text)
+            if want != ln["answer_in_prompt"]:
+                probs.append(
+                    f"{ln['id']} 의 answer_in_prompt {ln['answer_in_prompt']} ≠ 다시 셈 {want}(지문·질문에 정답 조)"
+                )
+                break
+        elif task == "grounding":
+            ctx = str((ln.get("context") or {}).get("text") or "")
+            g = ln.get("gold") or {}
+            spans = g.get("evidence_spans") or []
+            evs = g.get("evidence") or []
+            if (
+                ln["answer_in_prompt"]
+                or not spans
+                or len(spans) != len(evs)
+                or any(ctx[s:e] != ev for (s, e), ev in zip(spans, evs, strict=False))
+                or str(ln["expected"][0]) != g.get("polarity")
+            ):
+                probs.append(
+                    f"{ln['id']} 의 사람 근거 구간이 지문의 그 글과 다르거나 정답 극성과 gold 가 다름"
+                )
+                break
+        elif task == "deadline":
+            end = str(ln["expected"][0])
+            if ln["answer_in_prompt"] or end in text or _kdate_iso(end) in text:
+                probs.append(f"{ln['id']} 의 프롬프트에 정답 날짜가 듦")
+                break
     return probs
+
+
+def _kdate_iso(iso: str) -> str:
+    y, m, d = (int(x) for x in iso.split("-"))
+    return f"{y}년 {m}월 {d}일"

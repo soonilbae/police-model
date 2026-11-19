@@ -1,0 +1,34 @@
+{
+  "rule": "hs-ground-1",
+  "task": "grounding",
+  "doc": "근거 충실성(eval.md §21.3.2 ④) — 보존 목록 v0.1 의 115 기록 단위 − 쟁점 판단 묶음(exclude_suite)의 문항 ∧ 사람 근거 발췌(evidence 의 summ_pass)가 있고 그 글이 주는 지문 안에 NFC 글자 그대로. 지문은 쟁점 판단과 같음. 층 = 형사 → 그 밖. 채점 gr-1(eval 규칙 grounding.py).",
+  "source": "aihub_115",
+  "subset": "issue_qa",
+  "strata": [
+    "criminal",
+    "other"
+  ],
+  "line_tasks": {
+    "grounding": {
+      "instruction": "다음 글을 읽고 질문의 쟁점에 대한 판단(긍정/부정)과 그 판단의 근거가 되는 문장을 지문에서 글자 그대로 옮겨 적으세요. 마지막에 판단: 긍정|부정 한 줄, 그다음 줄부터 근거: <지문의 문장> 을 한 줄에 하나씩 씁니다.",
+      "verifier": {
+        "ref": "gr-1",
+        "args": {}
+      },
+      "excluded": [
+        "source_excluded",
+        "prompt_missing",
+        "passage_unresolved",
+        "polarity_unknown",
+        "evidence_missing",
+        "evidence_not_in_passage",
+        "evidence_unscorable"
+      ]
+    }
+  },
+  "gold": "{polarity, evidence[사람 근거 글], evidence_spans[[시작, 끝]] — 지문(context.text) 안 첫 자리, 코드포인트}",
+  "evidence_unscorable": "사람 근거를 정답 꼴(판단 줄 + 근거 줄)로 적어도 gr-1 이 만점을 주지 못하는 문항(감싼 따옴표가 벗겨지는 등) — 채점 불가라 뺌",
+  "answer_in_prompt": "해당 없음(근거가 지문에 있는 것이 과제의 전제) — 늘 false",
+  "exposure": "쟁점 판단과 같음(train_policy)",
+  "block_view_rule": "question = 원천 질문 칸(prompt.question) · answer = 사람 근거의 정답 꼴 「판단: 긍정|부정」 줄 + 「근거: <사람 근거 글>」 줄"
+}

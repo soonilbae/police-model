@@ -95,3 +95,4 @@
 - [project-qagen-kci-speed-2.md](project-qagen-kci-speed-2.md) — qagen 논문 속도 점검 2: 실행 중 CPU 17%(판정 지연이 막음)·dedup 제곱 폭탄·실 흐름 replay 재생 법
 - [project-trainset-r9-wiring.md](project-trainset-r9-wiring.md) — trainset 회차 9 배선: 결정 전제(칸 존재)를 원천마다 먼저 세라·새 단계는 흐름에도·status 전후 틀
 - [project-eval-heldsuite-h1.md](project-eval-heldsuite-h1.md) — eval heldsuite H1: 새 칸 evaluate 정체성 누수·types 영문 낱말·article_keys 줄글 노출 구멍·계약 시험 20분+
+- [project-eval-heldsuite-h2.md](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 388<500·관문 사본 모듈 이름·절대 경로 판정 파일 거부·H2 칸 정체성

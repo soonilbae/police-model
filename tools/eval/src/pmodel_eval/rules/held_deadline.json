@@ -1,0 +1,27 @@
+{
+  "rule": "hs-calc-1",
+  "task": "deadline",
+  "doc": "기한 계산(eval.md §21.3.2 ⑥) — trainset 규칙표 rule-calc-1·날짜 계산기 datecalc-1·공휴일 표 holidays-1 의 기계 사본, 규칙 채택 = trainset 과 같은 판정 파일·같은 관문 함수 사본. 기산일 = 평가 창(학습 창 밖)의 평일, 틀 = 평가 전용 tmpl-calc-eval-1(heldcalc.EVAL_TEMPLATES). 규칙마다 per_rule 개 — 후보 (틀, 기산일)을 sha256(calc-eval:<seed>:<rule_id>:<틀>:<날짜>) 순으로, 틀마다 ⌈per_rule ÷ 틀 수⌉ 이하, 틀을 돌아가며 채움.",
+  "line_tasks": {
+    "deadline": {
+      "instruction": "다음 상황에서 물음에 답하세요. 마지막 줄에 답: YYYY-MM-DD 꼴로 씁니다.",
+      "verifier": {
+        "ref": "exact-1",
+        "args": {
+          "norm": "date"
+        }
+      },
+      "excluded": [
+        "rule_not_adopted",
+        "beyond_holiday_table",
+        "answer_in_prompt"
+      ]
+    }
+  },
+  "excluded_units": "rule_not_adopted = 규칙 수(판정 시트에 없거나 채택되지 않은 규칙) · beyond_holiday_table = (규칙, 기산일) 수(만료일이 공휴일 표 밖) · answer_in_prompt = (규칙, 틀, 기산일) 수",
+  "prompt": "틀 상황 문장 + 줄바꿈 + 「<사건 종류>의 <기간 이름>이 끝나는 날은?」(근거 조 글 없음 — 학습 강화학습 꼴과 같은 닫힌 책)",
+  "answer_in_prompt": "정답 날짜(ISO 또는 「YYYY년 M월 D일」)가 프롬프트에 그대로 — 고르기 전에 뺌",
+  "exposure": "in_cpt(규칙의 근거 조 원문은 CPT 에 남음, 평가 날짜·틀은 새것)",
+  "group": "calc:<rule_id>",
+  "block_view_rule": "question = 틀 상황 + 물음 문장(답 꼴 지시 뺌 — prompt.text) · answer = 만료일 YYYY-MM-DD"
+}

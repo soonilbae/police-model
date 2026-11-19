@@ -91,6 +91,14 @@ HELD_ONLY_KEYS = (
     "law_train",
     "statute",
     "prec",
+    "issue_qa",
+    "passage",
+    "exclude_suite",
+    "calc_sft",
+    "calc_rl",
+    "calc_sheet",
+    "deadline",
+    "rule_calc",
 )  # heldsuite 명령 전용 칸(eval.md §21.3) — evaluate 의 정체성에서 늘 빠짐(바이트 불변 — EV-20·EV-44)
 FORMS_MEASURES = (
     "eval.subscores",
