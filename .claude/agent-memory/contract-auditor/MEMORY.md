@@ -29,3 +29,5 @@
 - [mix 판 7 문안 감사](project_mix_v7_audit.md) — 2026-11-17 §19 blend·sft·rl·설정 읽기 장치 MV1~MV30(MV1 다른 도구 키로 장치 첫 실행 거부·MV4 재거름 판정 근거 없음), 다음 MV31
 - [D2-0523 열린 결정 일괄 감사](project_d2_0523_audit.md) — 2026-11-17 OQ1~OQ18(OQ1 admin_doc 소유 접두 충돌·OQ2 저관련 판례 키 무소유·OQ3 compat 낡음 처리 불가), 다음 OQ19
 - [eval §21 최종 평가 넓히기 감사](project_eval_s21_audit.md) — 2026-11-19 S1~S18 · 재감사 S19~S27(S19 판 고정 검사가 trainset 의 없는 부모를 봄), 다음 S28 · docs/reviews 는 gitignore
+- [생성 갈래 생산 계약 감사](project_geneval_contract_audit.md) — GA1~GA34 · 판 2 재감사 GA35~GA47(GA35 Q2-193 이 sftgen·trainset 21 단계 낡게 함·GA36 ④ 묶음 거부), 다음 GA48
+- [설정 변경의 낡음 세기](feedback_config_change_staleness.md) — 설정 목록·사전에 칸 더함 예고 시 그 키를 받는 단계·cache_ignore 대조(Q2-193 21 단계 사례)
