@@ -86,3 +86,4 @@
 - [feedback_block_material_and_near_keys.md](feedback_block_material_and_near_keys.md) — 차단 전부 집행: mix 는 meta.qa 만 대조(rl 만 대체)·질문 null 꼴·근접은 학습 쪽 열쇠로 얹기·공통 검사 예외 과제
 - [feedback_pin_check_material_parents_vs_resolved_config.md](feedback_pin_check_material_parents_vs_resolved_config.md) — 판 고정 검사 재료: 제어 입력은 부모 아님 → resolved_config params.<역할>.content_id 로(S19)
 - [feedback_agent_authored_eval_intake.md](feedback_agent_authored_eval_intake.md) — 에이전트 저작 평가 파일 반입: ingest 평가 전용 행·판정 파일 글 금지·학습 쌍은 D2-0068 ② 충돌·역할 이름 겹침·FL-04 is_a
+- [feedback_shared_type_claims_vs_tool_validators.md](feedback_shared_type_claims_vs_tool_validators.md) — 「코드 무변경으로 받음」 쓰기 전 소비자 도구 자기 검사 grep: mix 정확 타입 일치·held_suite 줄 검사·상속 requires

@@ -76,6 +76,7 @@ qa:
                                #   읽는 쪽: mix(CPT blend 의 doc_role 허용 목록 — false 면 corpus 만, types.toml binidx.doc_role_allowed). ingest 의 doc_role 배정은 값과 무관
                                #   Q2-047(뉴스 MRC 017 지문·국회 회의록 023 context·RAG 청크를 corpus 로 쓰는 예외)은 사람 결정 D2-0099 ① 로 닫힘 — **예외 없음**: 값 변경 없음, doc_role 규칙(QA 레코드 안 지문 = qa_context) 그대로
   bench_use: main_and_final    # 현재 규칙 요약(정본 = 아래 정정 단락·qa.llm_generated_policy, tier 정의 = docs/design/architecture.md §10): 사람 저작 QA = main·final_heldout(이 값) / 전문가 전수 검토 LLM 초안 = main 만 / 신뢰성 벤치 = qa.trustbench_exception(main) / 그 밖의 LLM 생성·합성·unknown = 평가 금지.
+                               #   【2026-11-20: 「그 밖의 LLM 생성 = 평가 금지」의 예외 — 생성 평가 갈래(D2-0546·D2-0550 [1]·D2-0554, 에이전트 저작 + 두 에이전트 판정)는 주 결과와 섞지 않는 별도 보고 갈래로 평가에 씀(docs/design/geneval-production.md · eval.md §21.5). 이 키의 tier 값과는 무관】
                                # 사람 저작 QA 를 평가 문항 후보로(tier main·final_heldout). ※ [D2-0420: 중단 규칙(판정 시험 gate_once)이 빠져 이 예외의 「gate_once 에도 들어감」은 현행이 아님 — 채점형 2과제의 1,000씩은 D2-0427 로 최종 보조 후보 봉인 유지(final_aux), 아래 값은 그대로] 예외(사람 결정 D2-0096 ①): 중단 규칙 G1 의 채점형 과제(D2-0102 ① 로 2과제 — 115 쟁점 극성·법령 QA 조문번호; 행정문서 MRC 는 보조로 빠짐 — 사람 저작 QA 를 derive 가 규칙으로 바꾼 것)는 gate_once 에도 들어감 —
                                #   그 지정은 stop_rule.g1_tasks 가 갖고 이 값은 그 밖의 사람 저작 QA 의 tier 입니다(값 어휘에 「gate 일부」 자리를 둘지는 pbench 계약에서 — 값은 그대로). D2-0089 로 「전문가 전수 검토를 거친 LLM 초안」도 후보가 되나 그 문항은 **tier main 만**(final_heldout·final_aux 제외 — 옛 이름 gate_once, D2-0428 · D2-0091 ①, 아래 정정). final_aux(옛 gate_once)는 D2-0037(derived·검수) 유지. 대안 none | all_tiers. 근거 D2-0061 ③.
                                #   읽는 쪽: pbench release(사람 저작 QA 문항의 tier 허용), derive --split bench(후보를 낼지)
@@ -163,6 +164,8 @@ qa:
     eval_audit_max_error_rate: 0.05  # 평가 후보 강등 기준 — LLM 초안 + 전문가 검토 문항만: 표본 감사(100문항) 오류율이 이 값을 넘으면 평가 후보에서 강등. 추천 0.05. 근거 D2-0089 ②.
                                      #   사람 저작 원천의 기준(10%, D2-0089 ②)은 이 키가 아니며 평가 계약에서 자리를 정함. 학습 예외의 감사 상한 qa.tech_multisession_exception.max_error_rate 와는 별개
     prohibited_models: [gpt, claude, gemini, llama]   # 출력이 이 계열로 밝혀진 데이터는 검토가 있어도 제외(학습·평가). 추천 이 넷. 근거 D2-0089 ③·D2-0068 ②③ — 「추정」은 밝혀진 것이 아님(RLHF 는 D2-0082 ① 개별 결정)
+                                     #   【2026-11-20 예외 한 줄: 이 정책은 원천이 배포한 데이터에 대한 것. 사람 결정 D2-0550 [1] 의 **에이전트 저작 평가 갈래**(sources 행 geneval_* — origin_method = llm_prohibited, train deny · evaluate allow)는 평가에 씀 —
+                                     #    평가 쪽이 이 정책을 구현할 때 geneval_* 행을 예외로 둠(docs/design/geneval-production.md §3). 학습 쪽(trainset)은 그 행을 받지 않으므로 값·동작은 그대로】
                                      #   값 = 생성 모델 계열 이름(소문자). 대조 대상은 원천 항목에 적힌 생성 모델 이름(sources.toml origin_model — 지금은 llm_permitted 행에만 있음; 미상 원천이
                                      #   금지 모델로 밝혀졌을 때 그 이름·근거를 적을 자리와 대조 방식(대소문자·부분 일치 — 예: Gemma 는 gemini 와 다른 계열이라 허용, D2-0068 ③)은 계약 판 7).
   civil_prec_qa: cited_article_must_exist_in_statute   # 민사법 판결 QA(aihub_civil 의 판결 하위)를 SFT 에 쓰는 조건. 사람 결정 D2-0099 ⑦(Q2-055 닫힘): 답이 인용한 조문이 **실제 법령에 있는 것만**,

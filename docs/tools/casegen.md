@@ -1,6 +1,8 @@
-# casegen — 판례 사안 적용 학습 자료 생성 도구 계약 (판 1 문안 2026-11-19 — 구현 대기)
+# casegen — 판례 사안 적용 학습 자료 생성 도구 계약 (판 1 문안 2026-11-19 · 보완 2026-11-20 — 구현 대기)
 
 > 근거: 장부 D2-0554 ①(합성 수사기록 → 「판례 사안 적용」 갈래, 학습용 = pmodel 새 생성 도구(가칭 casegen) — 학습 몫 형사 판결 2,475 에서 뼈대, Qwen 서류·질문, 결정적 검사, gpt-oss 판정, 파일럿 20 → 감사 → 본 생산; 대량 전 규칙 넷)·③(실존 인물 차단 목록은 이 갈래만)·D2-0553(시범 감사 — 틀린 지식 0, 공통 약점 넷)·D2-0551 ②·D2-0547(평가 갈래의 짝 학습 데이터)·D2-0546. 조사 `docs/research/2026-11-19_casesynth-v2-trial.md`(이하 「시범 조사」), 시범 검사기 `work/casesynth-trial/check.py`(git 밖 — 읽기만, 이 계약이 검사 항목을 옮김). 생성 엔진 `docs/design/generation-engine.md`(이하 「엔진」)·생성 공통 `docs/design/generation-common.md` — 꼴은 기존 생성 도구 sftgen(`docs/tools/sftgen.md`)을 따른다. 평가 쪽 짝(에이전트 저작 ④ 판례 사안 적용 평가)은 `docs/design/geneval-production.md`.
+>
+> **보완(2026-11-20)**: 감사 `docs/reviews/2026-11-20_geneval-contract-audit.md`(GA3·GA13~GA16·GA18·GA23)와 사람 결정 **D2-0555**(Q2-190·191 닫힘 — 기준값 넷·차단 목록 출처)·**D2-0556**(멈출 기준 5)을 반영 — 바뀐 자리에 〔보완 — GA<n>〕, 끝 §16 고침 목록.
 >
 > 이 문서는 **계약 문안**이다. tool.toml·`[parameters]`·코드·묶음(`pack/`)·types.toml·레시피·config 실키는 구현·배선 회차가 한 커밋씩 넣는다(§14). 수치: ㉠ = 이 회차가 셈 · ㉡ = 조사·계약 원문에서 읽음(구현 회차 measure 가 정본).
 
@@ -69,8 +71,8 @@
 
 - 판결에서 뽑음: 죄명 목록 · 적용 조문 목록(`article-1` 열쇠 — trainset 함수의 기계 사본) · 죄수(상상적·실체적 경합 표지) · 소추조건 표지(반의사불벌·친고) · 무죄·공소기각 부분(쓰지 않을 사실) · 범죄사실 안 날짜·금액(값 집합).
 - 죄명 표 대조로 붙임: 피해자 종류(개인·법인·국가·없음)·재산범죄 여부·법정형 장기(현행 조문 본문에서 다시 확인한 구절)·결론 민감 칸(§5.3).
-- **가상화를 도구가 먼저 정함**(모델은 고르지 않음): 인물 = 정제 가상 이름 표(`recipes/police/clean_tables/surrogate_names.tsv`)의 성·이름 조합을 sha256(`cg:<seed>:<doc_id>:<역할>`) 순으로 고르되 **실존 인물 차단 목록**(설정 `synth.case_application.name_blocklist` — D2-0554 ③, 출처는 열린 결정 Q2-191)·원천 판결에 나오는 이름·같은 사건 안 겹침을 건넘. 원천의 「공소외 1」·「피고인 2」는 역할 표지로 읽음. 장소 = 가상 지명 표(`surrogate_regions.tsv`)에서 원천과 다른 시·군·구 + 업종 일반명(도로명·번지 없음), 기관은 없는 이름. 날짜 = 사건 안 간격을 지키는 **해 단위 이동**(결과가 2023~2025 안 — 시범 조사 §3.2).
-- 꼴 배정 `cg.assign`: 꼴 목록(`cg-forms-1` — §6.2)에서 사건마다 서로 다른 꼴 3~5(설정 `casegen.questions_per_case`), 「기록 한 줄 찾기」 꼴 ≤ 1, **기록이 있어야 풀리는 꼴 ≥ 하한**(설정 `synth.case_application.record_evidence_min_per_case` — D2-0554 ①, 값 Q2-190 ②), 뼈대에 재료가 없는 꼴은 배정하지 않음(예: 소추조건 표지 없음 → 소추조건 꼴 없음, 구법·개정 뒤 조문 → 법정형 꼴 없음 §5.4). 순환·sha256 순위로 결정적.
+- **가상화를 도구가 먼저 정함**(모델은 고르지 않음): 인물 = 정제 가상 이름 표(`recipes/police/clean_tables/surrogate_names.tsv`)의 성·이름 조합을 sha256(`cg:<seed>:<doc_id>:<역할>`) 순으로 고르되 **실존 인물 차단 목록**(설정 `synth.case_application.name_blocklist` — D2-0554 ③, 출처 D2-0555 ①: 역대 국회의원 공공데이터 + 위키데이터(CC0) 한국 유명 인물 — 지명표와 맞대 지명 제외·3 글자 이름만, 받은 파일 sha256 고정)·원천 판결에 나오는 이름·같은 사건 안 겹침을 건넘. 원천의 「공소외 1」·「피고인 2」는 역할 표지로 읽음. 장소 = 가상 지명 표(`surrogate_regions.tsv`)에서 원천과 다른 시·군·구 + 업종 일반명(도로명·번지 없음), 기관은 없는 이름. 날짜 = 사건 안 간격을 지키는 **해 단위 이동**(결과가 2023~2025 안 — 시범 조사 §3.2).
+- 꼴 배정 `cg.assign`: 꼴 목록(`cg-forms-1` — §6.2)에서 사건마다 서로 다른 꼴 3~5(설정 `casegen.questions_per_case`), 「기록 한 줄 찾기」 꼴 ≤ 1, **기록이 있어야 풀리는 꼴 ≥ 올림(그 사건 문항 수 × 2/3)**(설정 `synth.case_application.record_evidence_min = {min: 2, of: 3}` — D2-0554 ①·D2-0555 ① 「3 중 2」; 〔보완 — GA15〕 절대 수 2 로 두면 5문항 사건에서 40% 가 되어 결정의 「비율」과 어긋남 → 3문항 2 · 4문항 3 · 5문항 4), 뼈대에 재료가 없는 꼴은 배정하지 않음(예: 소추조건 표지 없음 → 소추조건 꼴 없음, 구법·개정 뒤 조문 → 법정형 꼴 없음 §5.4). 순환·sha256 순위로 결정적.
 
 ### 4.3 죄명 표 `offense-1`(계약 상수 + 두 에이전트 판정 — trainset 규칙표 선례 D2-0520 ①·D2-0524)
 
@@ -82,7 +84,7 @@
 
 ## 5. 결정적 검사 — 시범 검사기 이식 + D2-0554 ① 규칙 넷(전부 탈락 검사)
 
-검사 모듈 정본 = 이 도구 `src/pmodel_casegen/casecheck.py`(순수 함수). eval `gensheet` ④ 가 **기계 사본**을 받고 바이트 같음을 시험으로 고정한다(eval 이 trainset 함수를 사본으로 받는 선례). 같은 함수를 학습 생성과 평가 저작 검사가 함께 쓰므로 두 쪽 기준이 갈리지 않는다.
+검사 모듈 정본 = 이 도구 `src/pmodel_casegen/casecheck.py`(순수 함수). eval `gensheet` ④ 가 **기계 사본**을 받고 바이트 같음을 시험으로 고정한다(eval 이 trainset 함수를 사본으로 받는 선례). 같은 함수를 학습 생성과 평가 저작 검사가 함께 쓰므로 두 쪽 기준이 갈리지 않는다. 〔보완 — GA18〕 **사본의 경계**: `casecheck.py` 의 함수는 **좌표 꼴 입력**(`CaseView` = 서류 `{name, text}` 목록 · 근거 `{source(judgment|law|record), doc_id, start, end, quote}` · 뼈대 표지 · 바꾼 사실 목록)만 받는다. 이 도구는 모델이 낸 문장 번호를 좌표로 바꾼 **뒤**(`record` 쪽 플러그인 — 사본 밖) 부르고, eval 은 저작 줄에서 `CaseView` 를 짓는 자기 어댑터를 둔다. K3 가 읽는 죄명 표 데이터 모듈 `offense_table.py` 도 같은 사본 묶음에 들고, 채택 행은 두 도구 모두 같은 설정 잎 `casegen.offense_table_review` 의 판정 파일로 정한다.
 
 ### 5.1 사건 층(`render` 단계 뒤 — 서류를 본 뒤)
 
@@ -91,7 +93,7 @@
 | `cg.k0_shape` | 서류 3~5 · 서류마다 이름·본문 · 「적용법조」·「죄명:」 칸 없음 | K0 · K3 끝 |
 | `cg.k1_names` | 기록 속 사람 이름 ⊆ 뼈대가 정한 가상 이름(+ 역할명) · 실존 인물 차단 목록 이름 0 · 원천 판결에 나오는 이름 0 · 판사·검사·변호인 이름 0 | K1 |
 | `cg.k2_source_ids` | 사건번호·원천 지명·원천 상호·도로명·번지 0 | K2 |
-| `cg.k2_copy` | **판결 전문과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ 상한** — 설정 `synth.case_application.copy_max_chars`(D2-0554 ① 「판결 문장 옮김 길이 상한」, 값 Q2-190 ③ — 시범은 범죄사실과 80자로 쟀고 최대 34자 C08 이 감사자 한 명에게 「길게 옮김」으로 걸림 ㉡) | K2 · D2-0553 |
+| `cg.k2_copy` | **판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ 30자** — 설정 `synth.case_application.copy_max_chars`(D2-0554 ① 「판결 문장 옮김 길이 상한」, 값 D2-0555 ① = 30). 〔보완 — GA14〕 기준 글 = **범죄사실 절**(30자의 근거가 범죄사실 대비 실측 — 시범 최대 34자 C08 이 감사자 한 명에게 걸림, 나머지 14~20자 ㉡). 판결 전문 대비 값은 상투 문구가 섞여 measure `casegen.copy_max_seen_full` 로 보고만 | K2 · D2-0553 |
 | `cg.k3_consistency` | 죄명–피해 일관성: 피해금액은 재산범죄만 · 고소장은 살아 있는 개인·법인 피해자만 · 피해자 없는 죄에 피해자 인물·고소장 없음 · 사망 피해자 진술·고소 없음 · 긴급체포는 법정형 장기 3년 이상만(현행 조문 구절) | K3 |
 | `cg.k8_changes` | **바꾼 사실 목록 필수와 결론 영향**(§5.3) | D2-0554 ① |
 | `cg.no_meta_phrase` | 「가상의」·「예시」·「(가명)」 같은 꾸밈 표지 0 | D2-0553 C09 |
@@ -105,11 +107,11 @@
 | `cg.k5_held_article` | 근거 조문이 보존 목록의 법령 조 단위(`item_sample`)가 아님(학습이 보존 조를 가르치면 법령 근거 찾기 2차 결과가 오염 — eval.md §21.3.2 ②) | K5 |
 | `cg.k6_leak` | 법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 없음 · 모든 꼴에서 정답 글이 질문·기록에 그대로 없음 | K6 |
 | `cg.options` | 객관식 보기 4·서로 다름·포함 관계 없음·정답 한 번 · 「모두 옳다」·부정 발문 금지 | K5 객관식 |
-| `cg.record_needed` | 배정에서 「기록 필요」로 표시한 꼴은 정답 근거에 기록 문장이 ≥ 1 | D2-0554 ① |
+| `cg.record_needed` | 배정에서 「기록 필요」로 표시한 꼴은 정답 근거에 기록 문장이 ≥ 1 · 사건의 **채택 문항** 가운데 기록 근거 문항 ≥ 올림(채택 문항 수 × 2/3)(문항이 탈락해 비율이 깨지면 그 사건의 나머지도 탈락 — `dropped{record_ratio}`) | D2-0554 ① · D2-0555 ① |
 | `cg.forms_distinct` | 사건 안 꼴 겹침 0 · 기록 찾기 꼴 ≤ 1 | K4 |
 | `cg.eval_match` · `cg.eval_near` | 질문·질문+정답 `norm-1` 열쇠가 `blocklist` 파생 층에 없음 · `near_index` 근접 아님(sftgen `sg.eval_match`·`sg.eval_near` 와 같은 규칙 — 함수는 이 도구에서 다시 짓고 시험으로 고정, 다른 도구 import 금지) | 외부 겹침 |
 | `cg.dedup`(run 끝 `after_run` 훅) | 같은 run 안 정규화 질문 같음 0 · 숫자·이름 가린 틀 같음 0 | K4 |
-| `cg.length_balance`(run 끝 `after_run` 훅) | **보기 길이 맞춤**: 채택된 객관식 가운데 정답이 가장 긴 보기인 몫 ≤ 상한(설정 `synth.generated_mcq.longest_option_max` — eval 생성 평가와 같은 잎, 값 Q2-190 ①). 넘으면 정답이 가장 긴 문항을 자리 id 의 sha256 역순으로 내려(`dropped{length_balance}`) 상한 안으로 — 결정적. 정답 위치는 레코드를 지을 때 seed 로 섞음 | D2-0554 ① · D2-0553 「정답이 가장 긴 보기 20/28」 |
+| `cg.length_balance`(run 끝 `after_run` 훅) | **보기 길이 맞춤**: 채택된 객관식 가운데 정답이 가장 긴 보기인 몫 ≤ 상한(설정 `synth.generated_mcq.longest_option_max` — eval 생성 평가와 같은 잎, 값 D2-0555 ① = 0.30). 넘으면 정답이 가장 긴 문항을 자리 id 의 sha256 역순으로 내려(`dropped{length_balance}`) 상한 안으로 — 결정적. 정답 위치는 레코드를 지을 때 seed 로 섞음 | D2-0554 ① · D2-0553 「정답이 가장 긴 보기 20/28」 |
 
 ### 5.3 바꾼 사실 목록과 결론 영향(`cg.k8_changes`)
 
@@ -155,7 +157,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 ### 6.2 꼴 목록 `cg-forms-1`(닫힌 목록 — 시범 19꼴 ㉡ 시범 조사 §3.3 을 옮김)
 
-법 적용(죄명 고르기·조문 고르기) · 소추조건 · 체포 요건 · 누범 날짜 계산 · 죄수 · 구성요건 요소 ↔ 기록 사실 · 증거 평가 · 금액 계산 · 금액의 뜻 · 주장에 대한 판단 · 몰수·추징 · 자백 감면 특례 · 피해자 특정 · 미수 · 공동정범 · 인과·결과 귀속 · 사고 후 조치 의무 · 금액 찾기(기록 찾기 꼴 — 사건당 ≤ 1). 꼴마다 `record_needed`(기록이 있어야 풀림)·`answer_kind`(choice·short·set·date·amount) 표지 — 정본은 도구 데이터 모듈. 평가 저작(④)은 같은 꼴 목록을 쓰되 문장은 따로(D2-0547 「같은 능력, 다른 틀」 — 문항 틀 겹침은 eval `gennear`·`trainblock` 이 막음).
+법 적용(죄명 고르기·조문 고르기) · 소추조건 · 체포 요건 · 누범 날짜 계산 · 죄수 · 구성요건 요소 ↔ 기록 사실 · 증거 평가 · 금액 계산 · 금액의 뜻 · 주장에 대한 판단 · 몰수·추징 · 자백 감면 특례 · 피해자 특정 · 미수 · 공동정범 · 인과·결과 귀속 · 사고 후 조치 의무 · 금액 찾기(기록 찾기 꼴 — 사건당 ≤ 1). 꼴마다 `record_needed`(기록이 있어야 풀림)·`answer_kind`(choice·short·set·date·amount)·〔보완 — GA23〕 **`answer_fixed_by`** 표지 — 정본은 도구 데이터 모듈. `answer_fixed_by` = `skeleton`(정답을 **코드가 뼈대에서 계산** — 죄명·조문 고르기·소추조건·체포 요건(법정형 구절)·누범 날짜 계산·금액 계산·금액 찾기·몰수·추징 대상 조문) · `judgment`(정답을 모델이 쓰고 판정 칸만 확인 — 증거 평가·주장에 대한 판단·인과·결과 귀속·구성요건 요소 ↔ 기록 사실·공동정범·미수·피해자 특정·자백 감면 특례·사고 후 조치 의무). `skeleton` 꼴은 레코드를 지을 때 정답 = 뼈대 계산값인지 결정적으로 확인(`cg.answer_from_skeleton` — 다르면 탈락), `judgment` 꼴은 지시학습에만 쓰고 measure `casegen.forms_by_fixed{}` 로 몫을 보고(원칙 9 ① — 정답이 규칙·원문으로 고정되는 꼴이 기본, `judgment` 꼴은 판정 칸 통과분만). 평가 저작(④)은 같은 꼴 목록을 쓰되 문장은 따로(D2-0547 「같은 능력, 다른 틀」 — 문항 틀 겹침은 eval `gennear`·`trainblock` 이 막음).
 
 ---
 
@@ -169,16 +171,16 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 ### 8.1 타입 제안 — `case_sft_jsonl`(types.toml 반영은 구현 회차 1 — 시험과 한 커밋)
 
-- `is_a = "synthetic_sft_jsonl"` — mix `sft` 의 `generated` 역할(synthetic_sft_jsonl)이 spine 입력 타입 대조(FL-04 — consumes 타입 또는 그 `is_a` 하위)로 **mix 코드 무변경**으로 받는다(`checkpoint_native → checkpoint_hf` 선례). 구현 회차가 mix `generated` 에 이 타입을 넣는 종단 시험으로 확인.
+- `is_a = "synthetic_sft_jsonl"` — spine 입력 타입 대조(FL-04 — consumes 타입 또는 그 `is_a` 하위, `pmodel_core/flows.py`)는 하위 타입을 받는다. **그러나 mix 는 자기 시작 전 검사에서 역할 타입을 정확 일치로 다시 대조한다**(`tools/mix/src/pmodel_mix/sftmix.py` 의 `m.get("type") != TYPES[role]`, `TYPES["generated"] = "synthetic_sft_jsonl"` ㉡) — 그대로면 `case_sft_jsonl` 은 `input_missing` 으로 거부된다. 〔보완 — GA3 — 판 1 의 「mix 코드 무변경」은 틀림〕 → **mix 고침이 필요**: 역할 타입 대조를 「같은 타입 또는 타입 사전의 `is_a` 사슬 하위」로(작은 코드 변경 + 기존 산출 바이트 같음 시험 — mix 호환 선언 범위 `cpt`·`count` 밖인 `sft`·`rl` 명령에 닿으므로 판 올림과 호환 선언을 함께). 회차 = geneval-production.md §9.1 **MX**(casegen 산출을 처음 섞기 전). eval `gennear` 의 `near_sftgen` 역할도 같은 하위 타입 수용을 계약에 둔다(eval.md §21.2.7 연결 문단 — 회차 GV3).
 - 레코드 = 부모 꼴 그대로(`messages` 두 턴 — user = `<기록>` + 빈 줄 + 질문(+ 보기 `①~④`) + 답 꼴 지시 한 줄, assistant = §6.1) + 덧칸 `meta.case{case_id, source_doc_id, form, answer_kind, record_needed, record_chars, facts_changed[], evidence[{source(judgment|law|record), doc_id, start, end, quote}], offense[], old_law[], revised_since[]}`.
-- 부모 칸의 뜻 고정: `meta.task.family = "case"`(부모 주석의 닫힌 목록 `{regulation, knowledge}` 에 `case` 를 더하는 주석 한 줄 — sftgen 코드는 자기 레코드에 `case` 를 쓰지 않으므로 그대로) · `meta.task.share_tags = ["casegen"]`(몫 이름은 mix 계약 — config `sft.mix.police_share_targets` 에 넣을지는 mix 회차) · **`meta.context = {doc_id: null, chunk_id: null, mode: "none", chars: 0}`** — 판결 원문을 근거로 붙이면 정답(판결 결론)이 프롬프트에 새므로 mix 가 근거를 붙이지 못하게 비움 · `meta.gen.evidence = []`(근거는 `meta.case.evidence` — 세 원천이라 조각 구간 꼴이 아님; 부모 requires `sftrec.evidence_rechecked` 는 빈 목록이라 해당 없음) · `exposure_key = "case:<source_doc_id>"`(같은 판결의 문항 여럿을 mix 가 한 노출 단위로 셈) · `group_id` = 판례 정제 문서의 묶음.
+- 부모 칸의 뜻 고정: `meta.task.family = "case"`(types 부모 주석의 닫힌 목록 `{regulation, knowledge}` 에 `case` 를 더하는 주석 한 줄. 〔보완 — GA3〕 그 닫힌 목록을 코드로 쥔 곳은 sftgen 의 `FAMILIES`(`checks.py`·`sgtypes.py`) 뿐이고 sftgen 은 casegen 레코드를 읽지 않으므로 그대로 둔다 ㉠ grep — mix 는 지시학습 family 를 검사하지 않음, 강화학습 쪽은 과제 bucket 이 `task.family` 라 `case` bucket 이 새로 생김 → MX 회차가 rl 몫 설정에 `case` 를 받는지 확인) · `meta.task.share_tags = ["casegen"]`(몫 이름은 mix 계약 — config `sft.mix.police_share_targets` 에 넣을지는 mix 회차) · **`meta.context = {doc_id: null, chunk_id: null, mode: "none", chars: 0}`** — 판결 원문을 근거로 붙이면 정답(판결 결론)이 프롬프트에 새므로 mix 가 근거를 붙이지 못하게 비움 · `meta.gen.evidence = []`(근거는 `meta.case.evidence` — 세 원천이라 조각 구간 꼴이 아님). 〔보완 — GA3〕 부모 requires `sftrec.evidence_rechecked` 는 상속되므로 이 도구 postcheck 가 **같은 id 로** 집행하되 뜻을 `family = case` 에 맞춰 정한다: 「`meta.gen.evidence` 는 빈 목록이어야 하고, `meta.case.evidence` 가 비지 않으며 원소마다 원천 `[start, end)` = `quote`」(types `synthetic_sft_jsonl` 의 그 check 주석에 「family = case 는 `meta.case.evidence` 로 대신」 한 줄 — 구현 회차 1, types 커밋). sftgen 구현(`checks.py` — 빈 근거를 실패로 셈)은 자기 레코드만 보므로 바꾸지 않는다 · `exposure_key = "case:<source_doc_id>"`(같은 판결의 문항 여럿을 mix 가 한 노출 단위로 셈) · `group_id` = 판례 정제 문서의 묶음.
 - checks(부모 상속 + 새): `case.shape`(user 글이 기록 + 질문 꼴, `meta.case` 칸·닫힌 목록) · requires 새: `case.evidence_rechecked`(소비자 감사: `meta.case.evidence` 글 = 원천 `[start, end)` — 생산자 postcheck 가 다시 셈).
 
 ### 8.2 강화학습 과제(`rl` — 기존 타입 `rl_tasks`)
 
-- 대상: `answer_kind ∈ {short, set, date, amount}` 문항만(객관식 4지는 우연 정답률 0.25 가 mix 강화학습 문턱 「< 0.25」에 걸려 지시학습만 — mix `tasks` 주석 · D2-0520 ④ 와 같은 셈법).
+- 대상: `answer_kind ∈ {short, set, date, amount}` **∧ `answer_fixed_by = skeleton`**(〔보완 — GA23〕 정답을 코드가 뼈대에서 계산한 문항만 — 모델이 쓴 날짜·금액을 보상 정답으로 쓰지 않음) 문항만(객관식 4지는 우연 정답률 0.25 가 mix 강화학습 문턱 「< 0.25」에 걸려 지시학습만 — mix `tasks` 주석 · D2-0520 ④ 와 같은 셈법).
 - 프롬프트 = user 턴 그대로, `meta.reward = {verifier_ref, verifier_sha256, family, expected, args}` — 조문 집합 `set-f1-1`(article) · 날짜 `exact-1`(date) · 금액 `exact-1`(norm amount) · 단답 `exact-1`(검증기 묶음의 정규화 — 죄명 단답은 표기 흔들림이 커서 넣지 않고 지시학습만; 설계 범위 안의 결정, 첫 run 의 셈으로 다시 봄). `task.chance` = 최선 상수 전략 기대 보상(규칙으로 셈 — trainset §6.3 식의 기계 사본), `task.family = "case"`.
-- postcheck `reward.gold_passes`(정답을 답 꼴로 렌더한 글이 그 검증기에서 맞음)·`reward.verifier_in_bundle`(rl_tasks requires 그대로).
+- postcheck `reward.gold_passes`(정답을 답 꼴로 렌더한 글이 그 검증기에서 맞음)·`reward.verifier_in_bundle`(rl_tasks requires 그대로) · `cg.rl_gold_from_skeleton`(〔보완 — GA23〕 `expected` = 뼈대에서 다시 계산한 값 — `gold_passes` 는 렌더만 보므로 따로).
 
 ---
 
@@ -191,9 +193,10 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | `questions_per_case` | `casegen.questions_per_case` = `{min: 3, max: 5}` | 시범 조사 §3 |
 | `forms` | `casegen.forms`(꼴 켬·끔 표 — 기본 전부 켬) | §6.2 |
 | `offense_table_review` | `casegen.offense_table_review = {filled_path: null, filled_sha256: null, judges: 2}` | §4.3 |
-| `name_blocklist` | `synth.case_application.name_blocklist = {path, sha256}` — **eval `gensheet` ④ 와 같은 잎** | D2-0554 ③ · Q2-191 |
-| `copy_max_chars` · `record_evidence_min_per_case` | `synth.case_application.*` — eval ④ 와 같은 잎 | D2-0554 ① · Q2-190 ②③ |
-| `longest_option_max` | `synth.generated_mcq.longest_option_max` — eval ①④ 와 같은 잎 | D2-0554 ① · Q2-190 ① |
+| `name_blocklist` | `synth.case_application.name_blocklist = {path, sha256}` — **eval `gensheet` ④ 와 같은 잎** | D2-0554 ③ · 출처 D2-0555 ①(Q2-191 닫힘) |
+| `copy_max_chars` · `record_evidence_min` | `synth.case_application.*` = **30 · `{min: 2, of: 3}`** — eval ④ 와 같은 잎 | D2-0554 ① · D2-0555 ①(Q2-190 ②③ 닫힘) |
+| `longest_option_max` | `synth.generated_mcq.longest_option_max` = **0.30** — eval ①④ 와 같은 잎 | D2-0554 ① · D2-0555 ①(Q2-190 ① 닫힘) |
+| 멈출 기준 ① | `synth.generation.quality_target.defect_max_pct.casegen` = **5** | D2-0556 ②(〔보완 — GA16〕 qagen·sftgen 과 같음 — 지금 실키 `{qagen: 5, rephrase: 10, sftgen: 5}` 에 칸을 더하는 것은 CG3 배선 커밋, 이번엔 설정 주석) |
 | `surrogate_tables` | `{names: {path, sha256}, regions: {path, sha256}}` — 정제 가상 표 | 정제와 같은 파일(바꾸지 않음) |
 | `first_look_units` · `bulk_enabled` | `casegen.first_look_units` = 20 · `casegen.bulk_enabled` = false | D2-0554 ① 「파일럿 20」 · 대량은 감사 통과 뒤 사람 |
 | `full_run_approval` | spine 잠금 규약 | 표본 먼저 |
@@ -202,7 +205,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 ## 10. 시작 전 · 종료 검사 · measure · 오류
 
-- **precheck**: 엔진 공통(`params.*`·`inputs.manifest`·`upstream.revoked`·`rights.train_allowed`·`output.*`) · `inputs.registry_v01`(보존 목록 판 v0.1) · `inputs.offense_phrases_present`(§4.3) · `inputs.offense_review`(경로·sha 맞물림 — 한쪽만이면 `review_mismatch`) · `params.name_blocklist_set`(비면 `param_value_missing` — D2-0554 ③) · `params.share_tags_known`(sftgen 과 같은 규칙) · `inputs.not_sample`.
+- **precheck**: 엔진 공통(`params.*`·`inputs.manifest`·`upstream.revoked`·`rights.train_allowed`·`output.*`) · `inputs.registry_v01`(보존 목록 판 v0.1) · `inputs.offense_phrases_present`(§4.3) · `inputs.offense_review`(경로·sha 맞물림 — 한쪽만이면 `review_mismatch`) · `params.name_blocklist_set`(비면 `param_value_missing` — D2-0554 ③) · `params.share_tags_known`(sftgen 과 같은 규칙 — 레코드의 몫 이름 `casegen` 이 config `sft.mix.police_share_targets` 에 있어야 함. 〔보완 — GA16〕 지금 그 목록에 `casegen` 이 없어 이 검사가 첫 실행을 막는다 → 몫 이름을 경찰 몫 목록에 넣을지는 경찰 몫 정의(사람 결정 D2-0487 ⑦)를 넓히는 일이라 **열린 결정 Q2-193** 으로 올림, CG3 배선 전에 닫아야 함) · `inputs.not_sample`.
 - **postcheck**: 엔진 공통 `gen.*`·`calls.*` · 타입 checks(`case.shape` 포함) · `cg.recheck`(채택 레코드마다 §5 검사 다시 셈) · `case.evidence_rechecked` · `cg.no_held`(source_doc_id ∉ 보존 목록 문서·묶음 — 독립 재셈) · `rl`: `reward.gold_passes`·`reward.verifier_in_bundle`.
 - **measure**: `casegen.skipped{<사유>: n}` · `casegen.offense_coverage{candidates, covered, by_offense{}}` · `casegen.forms{<꼴>: n}`·`top_form_share` · `casegen.checks{<검사>: {fired, failed}}`(검사별 발동·탈락 — 상수 조정 재료, D2-0468 ⑤ 방식) · `casegen.longest_option_share`(균형 전·후) · `casegen.record_needed_share` · `casegen.facts_changed{<kind>: n}` · `casegen.copy_max_seen` · `casegen.judge{pass, fail{<이유>: n}}` · `casegen.answer_position{}` · `rl`: `casegen.rl{tasks, by_kind{}, chance{}}`.
 - **오류**(recovery 재료 — 무엇이 / 왜 / 어떻게): `review_mismatch`(config, 2) 「죄명 표 판정 파일(<경로>)이 시트와 <항목> 에서 맞지 않습니다 — 시트를 다시 지었으면 새 시트로 두 판정을 받고 경로·sha 를 설정에 적습니다」 · `param_value_missing`(config, 2) 「실존 인물 차단 목록이 비었습니다 — 이 도구는 목록 없이 돌지 않습니다(사람 결정 D2-0554 ③)」 · `offense_phrase_missing`(input, 2) 「죄명 표 <죄명> 의 법정형 구절이 현행 <법령> <조> 본문에 없습니다 — 법이 바뀌었을 수 있습니다. 표 행을 고쳐 다시 판정받습니다」 · 엔진 공통 오류 그대로.
@@ -216,7 +219,7 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | B1 | 보존 목록 판결(평가 ④ 의 원천 453 ㉡ 포함)·그 묶음 | `cg.units` `held_out` + postcheck `cg.no_held` + 타입 requires `split.no_registered_units`·`gen.no_held_out`(상속) |
 | B2 | 보존 목록 법령 조를 근거로 가르침 | `cg.k5_held_article` |
 | B3 | 봉인 사람 저작 문항(기출 포함)과 같은 질문 | `cg.eval_match`·`cg.eval_near` |
-| B4 | 생성 평가 문항(① ~ ④)과 근접 | 생성 시점엔 평가 묶음이 아직 없을 수 있음 → **eval `gennear`**(고정 뒤 학습 → 평가 — `case_sft_jsonl` 은 `synthetic_sft_jsonl` 의 하위라 `near_sftgen` 역할로, `rl_tasks` 는 `near_rl` 로 들어감)가 근접 학습 기록의 질문 열쇠를 덧붙는 차단 목록에 넣고 mix 가 뺀다. 평가 저작 때(고정 전)는 eval `gensheet` `gv.near_train` 이 그 시점 casegen 산출을 대조 |
+| B4 | 생성 평가 문항(① ~ ④)과 근접 | 〔보완 — GA13〕 ④ 평가 문항의 대조 글 = **기록 + 발문**(geneval-production.md §4.2 끝) — 이 도구 레코드의 대조 글(mix `bm-1` — 사용자 발화 = 기록 + 질문)과 같은 꼴이라 근접 대조가 뜻을 가진다(판 1 처럼 발문만 대조하면 사실상 0). 생성 시점엔 평가 묶음이 아직 없을 수 있음 → **eval `gennear`**(고정 뒤 학습 → 평가 — `case_sft_jsonl` 은 `synthetic_sft_jsonl` 의 하위라 `near_sftgen` 역할로, `rl_tasks` 는 `near_rl` 로 들어감)가 근접 학습 기록의 질문 열쇠를 덧붙는 차단 목록에 넣고 mix 가 뺀다. 평가 저작 때(고정 전)는 eval `gensheet` `gv.near_train` 이 그 시점 casegen 산출을 대조 |
 | B5 | 학습 ↔ 평가 같은 틀 | 원천 판결이 갈림(학습 몫 ↔ 보존 목록 — D2-0554 ②) · 꼴은 같되 문장은 따로 · 위 B4 |
 
 ---
@@ -232,14 +235,16 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 - `compute.network_stages` 에 `casegen_first_look`·`casegen_bulk` — 우리 끝점만 쓰는 생성·판정 단계라 사람 상시 승인 범위(기억 2026-11-14)이고 배선 회차가 장부에 적음.
 - **파일럿 순서**(D2-0554 ①): 죄명 표 시트 → 두 에이전트 판정 → `casegen_first_look`(20 사건) → 사람이 첫 보기 시트를 읽음 → 고침 → 두 감사자 판정(새 표본 — 시범 조사 §7 점검 항목) → 보고 → 사람 결정 → 대량.
-- **멈출 기준**(대량 생성의 문 — sftgen §15.3 과 같은 셋, D2-0473 ②): ① 판정 통과분 새 표본 두 감사자 일치 「틀린 지식」 결함 ≤ 5%(값 config `synth.generation.quality_target` — 기존 사람 값) ② 정답 감사 ③ 검사기 보정(망침 탐지). 이 갈래 덧붙임(보고만 — 새 문턱 아님): 「모호(정답 둘·기록 부족)」 일치 몫, 정답 최장 보기 몫, 기록 필요 꼴 몫.
+- **멈출 기준**(대량 생성의 문 — sftgen §15.3 과 같은 셋, D2-0473 ②): ① 판정 통과분 새 표본 두 감사자 일치 「틀린 지식」 결함 ≤ **5%**(사람 결정 D2-0556 ② — 값 자리 config `synth.generation.quality_target.defect_max_pct.casegen`, 〔보완 — GA16〕 지금 그 칸이 없어 CG3 배선이 더함) ② 정답 감사 ③ 검사기 보정(망침 탐지). 이 갈래 덧붙임(보고만 — 새 문턱 아님): 「모호(정답 둘·기록 부족)」 일치 몫, 정답 최장 보기 몫, 기록 필요 꼴 몫.
 
 ---
 
 ## 13. 사람이 정할 것(열린 결정 `docs/decisions/open.md`)
 
-- **Q2-190** 생성 객관식·사안 적용 검사 기준값 — ① 정답 최장 보기 몫 상한 ② 사건당 기록 근거 문항 하한 ③ 판결 문장 옮김 길이 상한 (④ 는 평가 보정 기준 — 평가 쪽).
-- **Q2-191** 실존 인물 차단 목록의 출처·정제 규칙.
+- ~~Q2-190~~ 닫힘(D2-0555 ①) — 정답 최장 보기 몫 ≤ 0.30 · 기록 근거 문항 「3 중 2」 · 판결 문장 옮김 ≤ 30자(④ 평가 보정 기준은 평가 쪽).
+- ~~Q2-191~~ 닫힘(D2-0555 ①) — 역대 국회의원 공공데이터 + 위키데이터(CC0) 한국 유명 인물.
+- 멈출 기준 ① 값 = 5(D2-0556 ②).
+- **Q2-193**(새로 엶 — 〔보완 — GA16〕) 이 도구 지시학습 레코드(몫 이름 `casegen`)를 **경찰 몫**(config `sft.mix.police_share_targets`)으로 셀까 — 시작 전 검사 `params.share_tags_known` 이 그 목록을 요구하므로 CG3 배선 전.
 - 나머지(꼴 목록·뼈대 규칙·가상화 방법·판정 점검표·검사 상수)는 설계 범위 안의 결정 — 파일럿 장부로 발동·적중을 재서 조정.
 
 ---
@@ -251,16 +256,18 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 | 회차 | 담당 | 내용 |
 |---|---|---|
 | CG0 | contract-designer(이 회차) | 이 문안 |
-| CG1 | tool-builder casegen(opus) + test-engineer | 도구 폴더(엔진 §E4.6 14 파일)·`units`·`skeleton`·`assign`·검사 모듈 `casecheck`(§5)·죄명 표·`sheet --frame offense_table`·타입 `case_sft_jsonl`(types.toml + 시험 한 커밋)·`synthetic_sft_jsonl` family 주석·가짜 끝점 종단 시험·음성 시험(§5.5) |
-| CG2 | 같음 | `generate` 두 단계 묶음·판정 점검표·`after_run` 둘·`sheet --frame first_look`·`rl` |
-| CG3 | contract-designer | 배선(§12) · config 실키 · sources 변경 없음(원천은 기존 판례·법령 정제) |
+| CG1 | tool-builder casegen(opus) + test-engineer | 도구 폴더(엔진 §E4.6 14 파일)·`units`·`skeleton`·`assign`·검사 모듈 `casecheck`(§5 — 좌표 꼴 `CaseView` 입력, GA18)·죄명 표·`sheet --frame offense_table`·타입 `case_sft_jsonl`(types.toml + 시험 한 커밋)·`synthetic_sft_jsonl` 주석 둘(family 에 `case` · `sftrec.evidence_rechecked` 의 `family = case` 뜻 — GA3)·꼴 표지 `answer_fixed_by`(GA23)·가짜 끝점 종단 시험·음성 시험(§5.5 — 범죄사실 절 기준 옮김·비율 기록 근거 넷 포함) |
+| CG2 | 같음 | `generate` 두 단계 묶음·판정 점검표·`after_run` 둘·`sheet --frame first_look`·`rl`(`answer_fixed_by = skeleton` 만 · `cg.rl_gold_from_skeleton` — GA23) |
+| CG3 | contract-designer | 배선(§12) · config 실키(`casegen.*`·`synth.case_application.*`·`synth.generated_mcq.*` — eval GV4 와 같은 잎이므로 먼저 오는 쪽이 넣음 · `quality_target.defect_max_pct.casegen: 5` — D2-0556 ②) · Q2-193 결과대로 `sft.mix.police_share_targets` · sources 변경 없음(원천은 기존 판례·법령 정제) |
+| MX | tool-builder mix + test-engineer | mix 역할 타입 대조의 하위 타입 허용(§8.1 — GA3) · 호환 시험 · rl `case` bucket 확인 — 회차 정의는 geneval-production.md §9.1 |
+| BL | 조율자 | 실존 인물 차단 목록 파일(D2-0555 ① 출처) 짓기·sha 고정 — 첫 보기 전 |
 | — | 사람·조율자 | 죄명 표 판정 → 파일럿 20 → 감사 → 대량 |
 
 ### 14.2 영향받는 것
 
 - **types.toml**: 새 타입 `case_sft_jsonl` · `synthetic_sft_jsonl` 주석(family 에 `case`) — 구현 회차 1.
 - **eval**: `gensheet` ④ 가 `casecheck` 의 기계 사본을 받음(geneval-production.md §4.2) · `gennear` 는 `near_sftgen`(하위 타입)·`near_rl` 로 이 도구 산출을 받음(역할 그대로 — FL-04 확인 시험).
-- **mix**: 코드 무변경 목표 — `generated` 역할이 하위 타입을 받는지·`meta.context = null 꼴` 레코드에 근거를 붙이지 않는지 종단 시험(구현 회차), 몫 이름 `casegen` 은 mix 회차.
+- **mix**: 〔보완 — GA3〕 **코드 고침 필요**(회차 MX) — `sft`·`rl` 의 역할 타입 대조가 정확 일치라 하위 타입 `case_sft_jsonl` 을 거부함 ㉡ `sftmix.py`. 고친 뒤 `meta.context` 가 빈 꼴(`mode: none`)인 레코드에 근거를 붙이지 않는지 종단 시험. 몫 이름 `casegen` 은 Q2-193.
 - **sftgen·qagen·rephrase·trainset·pbench**: 바꾸지 않음.
 
 ### 14.3 엔진 공백(구현 회차가 확인 — 엔진 §E9.9 후보)
@@ -273,3 +280,19 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
 
 - **v1(읽기만 — 시범 조사 §2·§12 가 읽은 자리)**: `dsm/pipeline/stages/s03_augment/_s03lib/casesynth.py`(슬롯 독립 생성·무작위 경합 33~48, 116~188 행대 ㉡) · 프롬프트 `f_statute_apply.yaml`·`f_fact_lookup.yaml`·`f_multihop.yaml`·`f_procedure_legality.yaml`. 가져온 것: 꼴 이름 일부(법 적용·절차 적법성), 「기록에 법조 칸」 결함을 뒤집은 정답 노출 검사. 버린 것: 사실을 지어내는 슬롯 합성(결함 73% ㉡ 시범 조사 §5)·무작위 경합·학습/평가 같은 틀·이름 무작위 조합(실존 공인 이름 11,202 ㉡).
 - **선행 연구**(시범 조사 §8 인용 — 다시 조사하지 않음): CaseGen(arXiv 2502.17943 — 실제 판결 500건·전문가 주석, 문서 생성 과제) · LBOX OPEN(arXiv 2206.05224 — 실제 사실관계 → 법령 예측). 판결을 뼈대로 한 한국어 합성 기록의 결함률은 선행 연구 없음 — 이 도구의 멈출 기준 감사가 처음 잰다.
+
+---
+
+## 16. 보완 고침 목록(2026-11-20)
+
+| 지적·결정 | 처리 | 절 |
+|---|---|---|
+| GA2 · D2-0555 | Q2-190·191 닫힘 — 값 30%·「3 중 2」·30자·차단 목록 출처 | §4.2·§5·§9·§13 |
+| GA3 | mix 무변경 주장 바로잡음(회차 MX) · 빈 `meta.gen.evidence` 와 상속 requires 의 뜻 · family `case` 를 코드로 쥔 곳 | §8.1·§14 |
+| GA13 | ④ 평가 대조 글 = 기록 + 발문 → B4 근접이 뜻을 가짐 | §11 |
+| GA14 | 옮김 상한 기준 글 = 범죄사실 절 | §5.1 |
+| GA15 | 기록 근거 하한 = 올림(문항 수 × 2/3) | §4.2·§5.2 |
+| GA16 · D2-0556 ② | 멈출 기준 5 · 몫 이름 순서 → Q2-193 | §9·§10·§12·§13 |
+| GA18 | 검사 사본 경계 `CaseView` · 죄명 표 사본·같은 판정 잎 | §5 |
+| GA23 | 꼴 표지 `answer_fixed_by` · 강화학습은 코드 계산 정답만 | §6.2·§8.2 |
+

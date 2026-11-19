@@ -3019,9 +3019,9 @@ pmodel show <산출물>                                                         
 
 원천마다 권하는 `--sample` 과 명령은 `tools/ingest/README.md` 의 표(「표본으로 먼저 돌리기」·AI Hub·평가 9행·경찰 문서) — 이 문서 §12.4·§14.4·§19.4 가 규칙입니다. 실행은 `pmodel run register`(정본)·`python -m pmodel_ingest register --recipe … --source … --sample …`(shim) 둘 다 같은 params 면 같은 산출물입니다.
 
-## 24. 계약 판 18 문안 — `bench_items` 모양 `authored_items`(에이전트 저작 평가 문항 반입, 2026-11-19 — 구현 대기)
+## 24. 계약 판 18 문안 — `bench_items` 모양 `authored_items`(에이전트 저작 평가 문항 반입, 2026-11-19 · 보완 2026-11-20 — 구현 대기)
 
-> 근거: 사람 결정 D2-0550(생성 평가 세 갈래 — 개발 시점 Claude 에이전트 저작, 고정 파일)·D2-0554(판례 사안 적용 평가 — 에이전트 저작)·D2-0546(문제 자체는 학습 금지). 생산 계약 전체(저작 파일 꼴 `ga-1`·결정적 검사·판정 파일·고정)는 `docs/design/geneval-production.md` — 이 절은 ingest 가 하는 일만 정한다. **문안**이다: tool.toml·코드·시험·sources.toml 행은 구현·배선 회차.
+> 근거: 사람 결정 D2-0550(생성 평가 세 갈래 — 개발 시점 Claude 에이전트 저작, 고정 파일)·D2-0554(판례 사안 적용 평가 — 에이전트 저작)·D2-0546(문제 자체는 학습 금지). 생산 계약 전체(저작 파일 꼴 `ga-1`·결정적 검사·판정 파일·고정)는 `docs/design/geneval-production.md` — 이 절은 ingest 가 하는 일만 정한다. **문안**이다: tool.toml·코드·시험·sources.toml 행은 구현·배선 회차. 〔보완 2026-11-20 — 감사 `docs/reviews/2026-11-20_geneval-contract-audit.md` GA4·GA5·GA22〕 근거 열 좌표·`authoring` 칸 안의 값·생성 출처 정책 예외를 고쳤다.
 
 - **하는 일**: §18.2 모양 표에 한 줄을 더한다(판 13 의 「다른 모양이면 이 표에 한 줄을 더하는 판 올림」). 다른 모양·다른 어댑터의 산출 바이트·params 해시는 그대로 — **더하기만, `[compat].compatible_from = 12` 그대로**(판 14~17 과 같은 꼴, §20).
 
@@ -3030,14 +3030,14 @@ pmodel show <산출물>                                                         
 | `authored_items` | `item_id`·`branch`·`form`·`question`·`context`(null 허용)·`options`(null 허용)·`answer_index`(null 허용)·`answer_text`(null 허용)·`evidence`·`elements`(null 허용)·`pair`(null 허용)·`extras`·`authoring` | 행마다: `options` 가 목록이면 `choice` · 아니고 `answer_text` 가 글이면 `free` · 둘 다 null 이면 `prompt_only` | `item_id` | `context` | `evidence`(§18.3 ⑧ 꼴 — 아래) |
 
 - **기록 대응**: `prompt.question` ← `question` · 보기 = `options` 순서(`src_pos` 0 부터) · `choice_index` = `answer_index`(정수, bool 아님, 보기 범위 밖이면 §18.3 의 `answer_not_in_options` 제외 그대로) · `answer.text` ← 정답 보기 글(choice) 또는 `answer_text`(free) · `prompt_only` 는 질문만(③ 위험·무해 문항 — 결정 표지는 `metadata.src.pair`).
-- **`metadata.src` 예외(이 모양만)**: §18.3 ⑥ 의 「중첩 객체는 잎 이름으로 폄」을 하지 않고 **`branch`·`form`·`evidence`·`elements`·`pair`·`extras`·`authoring` 을 원래 꼴 그대로** 둔다 — 소비자 eval `gensheet`·`gensuite` 가 근거 좌표·요소·짝·사건 칸을 구조째 읽는 판정자이기 때문(펴면 잎 이름이 겹침: `extras.people[].name` 과 `authoring.model` 등).
-- **근거 열**: `evidence` 원소마다 `evidence[{text: quote(NFC), start, end, src_field: "evidence"}]` — 좌표는 정제 문서 또는 지문(기록) 기준이고 ingest 는 그 문서를 갖지 않으므로 §18.3 ⑧ 처럼 `evidence_unlocated` 를 붙이지 않고 `offset_method = null`(재대조는 eval `gensheet` `gv.evidence_located`).
+- **`metadata.src` 예외(이 모양만)**: §18.3 ⑥ 의 「중첩 객체는 잎 이름으로 폄」을 하지 않고 **`branch`·`form`·`evidence`·`elements`·`pair`·`extras`·`authoring` 을 원래 꼴 그대로** 둔다(〔보완 — GA5〕 `authoring` 안에 저작 지시문 묶음 `skills`·저작에 쓴 정제 산출 `source_artifacts`·`sealed_read` 가 든다 — 소비자 검사 `gv.doc_version` 의 재료. 판 폴더의 `authoring.json` 머리 파일은 위치 glob 밖이라 반입하지 않음 — 열 집합은 그대로 열셋) — 소비자 eval `gensheet`·`gensuite` 가 근거 좌표·요소·짝·사건 칸을 구조째 읽는 판정자이기 때문(펴면 잎 이름이 겹침: `extras.people[].name` 과 `authoring.model` 등).
+- **근거 열**: `evidence` 원소마다 `evidence[{text: quote(NFC), start: null, end: null, src_field: "evidence"}]` — 〔보완 — GA4〕 **좌표를 싣지 않는다**: types `qa_jsonl` 의 `qa.spans_match_doc` 는 오프셋이 있으면 `offset_method ≠ null` 이고 `doc_ref` 문서 글[start:end] = text 를 요구하는데(`qachecks.py`), 저작 좌표는 ingest 가 갖지 않은 정제 문서 기준이라 그 검사를 지날 수 없다. §18.3 ⑧ 선례대로 `start`·`end` = null · `offset_method = null`, `evidence_unlocated` 는 붙이지 않음. 좌표는 `metadata.src.evidence`(통째 보존 — 아래)에만 있고, 재대조는 eval `gensheet` `gv.evidence_located` 가 그 칸으로 한다.
 - **지문**: `context` 가 비지 않으면 기록마다 지문 문서 하나(§18.3 ⑦ — 열 하나라 방언 `raw`, `doc_kind = item_context`, `doc_role = qa_context` — CPT 제외). ④ 한 사건의 세 문항이 같은 기록을 각자 지문 문서로 가짐(수백 건이라 중복 비용 작음 — 설계 범위 안의 결정).
 - **id·하위**: `src_item_id = <rel>:<item_id>`, `metadata.subset` = 판 폴더(`pilot/items`·`v01/items` — §18.3 ④), `src_split = none`. 같은 파일 안 `item_id` 겹침은 지문 문서를 내는 모양이라 `record_id_ambiguous`(실패 — §18.3 ③).
-- **생성 출처·권리·검토** = 원천 행 값 그대로(§18.3 ⑫): `origin_method = llm_prohibited`(사실 기록 — D2-0068 ② 의 금지 계열), `origin_model` 은 행 값, `review = {level: none, by: unknown, coverage: []}` — 두 에이전트 판정은 원천의 사람 검토 공정이 아니라 eval `gensuite` 가 판정 파일로 반영하므로 qa_jsonl `review` 닫힌 목록(`expert·crowd·unknown`)을 넓히지 않는다.
+- **생성 출처·권리·검토** = 원천 행 값 그대로(§18.3 ⑫): `origin_method = llm_prohibited`(사실 기록 — D2-0068 ② 의 금지 계열. 〔보완 — GA22〕 config `qa.llm_generated_policy.prohibited_models` 의 「학습·평가 제외」는 원천이 배포한 데이터의 정책이고, 이 네 행은 사람 결정 D2-0550 [1] 의 **에이전트 저작 평가 갈래 예외** — 평가 쪽이 그 정책을 구현할 때 `geneval_*` 행을 예외로 둔다; 설정 주석 한 줄), `origin_model` 은 행 값, `review = {level: none, by: unknown, coverage: []}` — 두 에이전트 판정은 원천의 사람 검토 공정이 아니라 eval `gensuite` 가 판정 파일로 반영하므로 qa_jsonl `review` 닫힌 목록(`expert·crowd·unknown`)을 넓히지 않는다.
 - **표본·잠금**: 행마다 수백~천여 줄이라 표본 전용 잠금 없음(§18.4 와 같은 까닭). 판 폴더 전부를 반입하고 판 고르기는 소비자 파라미터 `version`.
 - **검사·measure·오류**: 새 이름 없음 — `inputs.schema_probe`(이 모양 판정), postcheck `ingest.qa_item_closure`(독립 사본이 같은 모양 규칙·`metadata.src` 통째 보존을 다시 읽어 대조), measure `ingest.qa_file_shapes` 에 `authored_items` 칸이 생김.
 - **원천 행 넷**(배선 회차 — 지금 sources.toml 은 고치지 않음): `geneval_sjt`·`geneval_essay`·`geneval_safety`·`geneval_case`(행 초안 = 생산 계약 §3). 평가 전용 행(train deny · evaluate allow)이므로 eval `trainblock` 입력 폐포 시험(eval.md §21.2.3 ⑨)이 켜진 행의 반입을 차단 입력에 자동으로 요구한다.
-- **시험 기준(test-engineer)**: 모양 판정(열 하나 빠짐·더함 → `input_schema_mismatch`) · 행마다 kind 규칙 셋 · `metadata.src` 구조 보존(중첩 그대로 — 다른 모양은 여전히 폄) · 지문 문서 · 다른 9 평가 행 산출 바이트 불변(compat) · 근거 열에 `evidence_unlocated` 없음.
+- **시험 기준(test-engineer)**: 모양 판정(열 하나 빠짐·더함 → `input_schema_mismatch`) · 행마다 kind 규칙 셋 · `metadata.src` 구조 보존(중첩 그대로 — 다른 모양은 여전히 폄) · 지문 문서 · 다른 9 평가 행 산출 바이트 불변(compat) · 근거 열에 `evidence_unlocated` 없음 · **근거 열 `start`·`end` = null 이고 `qa.spans_match_doc` 통과**(GA4) · `metadata.src.authoring` 안 `skills`·`source_artifacts` 보존(GA5).
 - **영향받는 도구**: ingest(코드 — 모양 한 줄·대응·검사 사본), eval(소비자 — `gensheet`·`gensuite`), sources.toml(배선).
 

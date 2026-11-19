@@ -3,11 +3,13 @@
 # 계약 문안 docs/tools/casegen.md §9(2026-11-19 — 구현 대기). 지금은 **주석 제안만**(읽는 도구 없음 — 실키 전환은 구현 회차 1 이 시험 선언 집합과 함께).
 # 공통 값(모델 한 쌍·샘플링·호출 상한·멈출 기준)은 config/synth.yaml 의 기존 생성 공통 키, 공용 기준(보기 길이·기록 근거·옮김 상한·실존 인물 차단 목록)은
 # config/synth.yaml 의 synth.generated_mcq·synth.case_application(주석 제안) — 여기 다시 두지 않습니다.
+# 【2026-11-20 보완】 공용 기준 값은 사람 결정 D2-0555 ①(0.30 · 「3 중 2」 · 30자 · 차단 목록 출처), 멈출 기준은 D2-0556 ②(synth.generation.quality_target.defect_max_pct 의 casegen 칸 = 5).
+#   몫 이름 casegen 을 sft.mix.police_share_targets 에 넣을지는 열린 결정 Q2-193(시작 전 검사 share_tags_known 이 요구 — 배선 CG3 전).
 #
 # casegen:
 #   min_facts_chars: 250             # 범죄사실 절이 이보다 짧은 판결은 생성 전에 뺌(시범 조사 §4.4 ④ — 250자 이상 1,800 ㉡)
 #   questions_per_case: {min: 3, max: 5}
 #   forms: {}                        # 꼴 켬·끔 표(빈 표 = cg-forms-1 전부 켬 — 계약 §6.2)
-#   offense_table_review: {filled_path: null, filled_sha256: null, judges: 2}   # 죄명 표 두 에이전트 판정 파일(D2-0520 ① — trainset 규칙표 선례). null 이면 모든 자리가 offense_not_adopted
+#   offense_table_review: {filled_path: null, filled_sha256: null, judges: 2}   # 죄명 표 두 에이전트 판정 파일(D2-0520 ① — trainset 규칙표 선례). null 이면 모든 자리가 offense_not_adopted. eval gensheet ④ 도 이 잎을 읽음(K3 사본 — 판정 파일 없으면 ④ 시트를 짓지 않음)
 #   first_look_units: 20             # 첫 보기 자리 수(D2-0554 ① 「파일럿 20」)
 #   bulk_enabled: false              # 대량 단계 켜짐 — 감사 통과 뒤 사람이 켬

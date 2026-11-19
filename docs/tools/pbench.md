@@ -1088,6 +1088,7 @@ D2-0337에 따라 새 코드의 연구·평가 표본→허용된 전체를 재�
 
 **⑩ 생성 갈래(`final_gen`)** — 사람 지시 ①~③·D2-0446:
 - **받는 문항**: `item_origin = generated` 이고 `gen.purpose = bench` · `gen.review.status = passed`(사람 전수 검수 통과 — D2-0446 ③)인 문항만. 하나라도 아니면 입력째 거부(`input_invalid` — 「검수 통과 표지가 없는 생성 문항」, 조용히 거르지 않음: 전수 검수가 규칙이라 빠진 것은 생성 도구 쪽 사고). 검수 시트·판정 기록 자체는 받지 않음(생성 도구의 감사 시트·검수 결과 산출이 정본 — `gen.review.sheet_content_id` 로 가리킴).
+  - 〔문서 주석 2026-11-20 — 도구 파일은 고치지 않음〕 **생성 평가 ① 실무 상황 판단 갈래**(eval `gensuite` 가 내는 문항 — `docs/design/geneval-production.md`)에서는 `gen.review.status = passed` = **두 에이전트 합의 판정 통과**(D2-0520 — 사람 결정 D2-0550 [1][2]) — 이 갈래에 한해 「사람 전수 검수」(D2-0446 ③)를 대체한다(조율자 기록 D2-0556). 문항의 `gen.review.reviewers` 에 두 판정 모델이 적혀 있어 구분된다. 받는 조건·코드 동작은 그대로.
 - **원문 제한 없음**(D2-0446 ②): 문항의 `source_doc_id` 는 학습 문서여도 됨 → 이 갈래에는 types `item.units_registered`(문항의 단위가 registry 에 있어야 함)를 적용하지 않음(§20.13 — requires 를 `item_origin ≠ generated` 로 좁힘).
 - **근접 대조**: ③ 규칙으로 생성 문항끼리 묶고(묶음 = 연결 성분 — 묶음 bootstrap 의 단위), `near_index` 와 대조해 사람 저작 봉인 문항과 한 성분이 되는 생성 문항은 **싣지 않고 셈**(`pbench.gen.dropped.near_human_sealed`) — 출처별 점수(생성만 vs 사람만)가 같은 문항을 두 번 세지 않게. `blocklist_human` 열쇠와 완전 일치도 같은 사유.
 - **봉인과 tier**: 산출 묶음 하나, tier `final_heldout`(최종 평가 때 사람 저작 `final_heldout` 과 같은 열기 결정의 `eval_suites` 목록에 함께 들어감 — spine §5.7 그대로, tier 닫힌 목록 무변경). 새 tier(가칭 `final_gen`)를 두지 않은 까닭: 열기 규칙이 같고, 닫힌 목록을 바꾸면 spine·types·eval·cli 문구 사본이 함께 바뀜(§18.13 ⑦ 의 규모) — 출처 구분은 tier 가 아니라 문항 `item_origin`·`suite.json.origins` 로.
