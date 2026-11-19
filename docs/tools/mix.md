@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)·**판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료·추가 차단 목록과의 보존 목록 대조·근접 대조 빠짐 막기(§26 — 2026-11-19, 구현 대기)**
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -458,7 +458,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | 역할 | 타입 | 뜻 |
 |---|---|---|
 | `registry_v01` | id_registry, 선택, 제어 | pbench `final` 의 보존 목록 v0.1(`id-registry-v01`). 주면 v0.1 이 `registry`(정제·marks·학습 과제의 부모 판 — 연구용 v0)보다 **더한** 단위를 학습 재료에서 뺌 |
-| `blocklist_add` | blocklist, **여럿**, 선택, 제어 | 덧붙는 차단목록 — 지금은 생성 갈래의 문항 단위 차단목록(`blocklist-gen-v01`, D2-0446 ②). **파생 층만**(id 층이 0줄이 아니면 거부). 〔2026-11-19 사람 결정 D2-0544 ⑤ — 생산자 계약 eval.md §21.2〕 **외부 벤치·떼어 둔 몫 평가 묶음 차단목록**(eval `trainblock` → `blocklist-ext-v01`, 파생 층만)도 이 역할로 받음 — 규칙·검사·판은 그대로(§18.2 ③ 합집합) |
+| `blocklist_add` | blocklist, **여럿**, 선택, 제어 | 덧붙는 차단목록 — 지금은 생성 갈래의 문항 단위 차단목록(`blocklist-gen-v01`, D2-0446 ②). **파생 층만**(id 층이 0줄이 아니면 거부). 〔2026-11-19 사람 결정 D2-0544 ⑤ — 생산자 계약 eval.md §21.2〕 **외부 벤치·떼어 둔 몫 평가 묶음 차단목록**(eval `trainblock` → `blocklist-ext-v01`, 파생 층만)도 이 역할로 받음 — 규칙·검사·판은 그대로(§18.2 ③ 합집합). 〔2026-11-19 D2-0546 — eval.md §21.2.7〕 생성 평가 문항과 근접한 **학습 기록의 질문 열쇠** 목록(eval `gennear` → `blocklist-near-v01`, 파생 층만)도 같은 역할. 〔같은 날 감사 S3〕 이 차단이 `meta.qa` 없는 기록에도 닿게 하는 판 8 문안은 §26 |
 
 - `registry` 는 그대로 정제 문서·학습 과제의 부모 판(연구용 v0)이어야 함(`inputs.registry_same` 그대로 — 정제를 다시 돌리지 않으므로 v0.1 을 `registry` 자리에 줄 수 없음, D2-0294).
 - `blocklist` 의 부모 보존 판: ~~`registry_v01` 이 있으면 **그 판**(차단목록 v0.1 은 v0.1 에 매달림 — H-f (가)), 없으면 지금처럼 `registry`~~ → **사람 결정 D2-0528 ②(2026-11-18)**: `registry_v01` 이 있으면 **「같은 pbench `final` 실행의 v0 또는 v0.1」** — 판정(precheck `inputs.blocklist_parent`): ① `blocklist` manifest 의 parent 가운데 type 이 id_registry 이고 역할이 `registry` 인 것의 content_id ∈ {이 실행의 `registry`(v0), `registry_v01`} ② 「같은 실행」 = `blocklist.json.inputs` 목록이 `registry_v01` 의 `registry.json.inputs` 목록과 **같음**(역할·content_id 짝 전부 — pbench `final` 이 두 산출을 같은 입력으로 냄). 둘 중 하나라도 어긋나면 `input_invalid`(recovery 는 §18.3 그대로). `registry_v01` 이 없으면 지금처럼 parent = `registry`. 근거 ㉠(2026-11-18 이 회차 실측 — 승인 산출 `pbench/blocklist-v01/c071258a33a6` 의 parent registry = v0 `8b1408a33847`, 그 `blocklist.json.inputs` 와 `pbench/id-registry-v01/a2c512702d56` 의 `registry.json.inputs` 가 목록째 같음 · 두 manifest 의 `parents` 도 같음, `derivation_key` 는 산출마다 다름 — 그래서 대조 열쇠로 쓰지 않음). 옛 문장대로면 실산출이 sft·blend 모두에서 거부됐다(§21.4 ①).
@@ -1030,6 +1030,43 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 ### 25.8 v1 에서 가져온 것·버린 것(D2-0054)
 
 - v1 `pipeline/stages/s12_reinforce/run.py` 의 프롬프트 풀은 기록 단위로 가르기만 하고 같은 기록·조문에서 나온 과제 수는 제한하지 않았다(§24.5) → 이 판은 노출 열쇠 단위 상한을 더함(가져온 것: 기록 단위 묶음의 생각 — 버린 것: 상한 없는 풀). v1 s06_assemble 은 조립본을 메모리에 다 올려 arrow 로 썼다(§21.5) → 이 판은 계획과 쓰기를 갈라 쓰기를 흘려 읽기로(v1 의 16.6 GPU-h 손실 사고와 같은 「메모리에만 두기」를 피함).
+
+## 26. 판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료 · 추가 차단 목록과의 보존 목록 대조 · 근접 대조 빠짐 막기(사람 결정 D2-0544 ⑤ · D2-0546, 감사 `docs/reviews/2026-11-19_eval-s21-audit.md` S3·S9·S10, 계약 문안 2026-11-19 — 구현 대기)
+
+> 생산자 계약 `docs/tools/eval.md` §21.2(`trainblock`)·§21.2.7(`gennear`). 본 학습 mix run(blend·sft·rl)은 아직 레시피에 없어(㉠ 2026-11-19 recipe.yaml 의 mix run 은 `cpt` 둘·`count` 하나) 이 판으로 **낡는 단계가 없다**. 동결된 `cpt`·`count` 의 출력 규칙은 바꾸지 않는다(아래 ⑥).
+
+### 26.1 왜 — 「외부 벤치 전부 차단」이 `meta.qa` 있는 기록에만 닿음
+
+㉠ 지금 구현: sft·blend 의 차단 대조 재료는 학습 기록의 `meta.qa.{question, answer, title}` 뿐이다(`tools/mix/src/pmodel_mix/rules.py` `block_hit_kind` · `sftmix.py` `block_source` — `meta.qa` 가 없으면 빈 글로 열쇠를 지어 사실상 대조되지 않음). rl 만 외부 선호 쌍에 「`meta.qa` 가 없으면 마지막 user 턴·chosen 글」 대체를 둔다(`rlmix.py` `blk_rec` · §24 ④). 그런데 외부 벤치 문항(HRM8K 수학 번역·MMLU-Pro·지시 따르기 벤치)이 섞여 들어올 가능성이 가장 큰 곳이 **일반 지시학습·선호 자료**이고, 그 변환기 계약은 아직 없어(trainset.md §1 「일반 지시 원천은 판 2 안건」·§24 계약 물음 ②) 기록에 `meta.qa` 가 있으리라는 보장이 없다. 그래서 감사 S3 의 두 안 가운데 **(가) 혼합이 사용자 발화로 열쇠를 짓는 안**을 택한다 — 변환기마다 `meta.qa` 를 의무로 지우는 (나)는 아직 없는 계약에 기대고, 소비자가 한 곳에서 지키는 쪽이 빠짐이 없다(설계 범위 안의 결정 — 사람 확인 불필요: 결정 D2-0544 ⑤ 의 뜻을 바꾸지 않고 집행 범위를 결정 문구에 맞춤).
+
+### 26.2 규칙 `bm-1` — 차단 재료 읽기(sft·blend·rl 공통, 생산자 eval `gennear` 도 같은 함수의 기계 사본)
+
+1. 기록의 `meta.qa.question` 이 비지 않은 문자열이면 **지금 그대로**(판 2 의 세 열쇠 `question`·`question_answer`·`title_answer` — 재료 `meta.qa.{question, answer, title}`). 이 경우 산출은 판 7 과 바이트 같다.
+2. 아니면 대화에서 짓는다. 대화 = sft 기록의 `messages`, rl 과제의 `prompt`, 선호 쌍의 `prompt` + `chosen`. **질문 글 = 사용자(user) 발화마다**(첫 사용자 발화가 첫 대상 — 벤치 문항이 한 턴짜리 질문으로 들어오는 꼴; 여러 턴이면 사용자 발화 모두 — rl 의 지금 규칙 「마지막 user 턴」을 포함하는 상위 집합이라 rl 대체 함수 `blk_rec` 는 이 규칙으로 바뀜). **정답 글 = 그 사용자 발화 바로 뒤 assistant 발화**(선호 쌍은 chosen 의 첫 assistant 글, 없으면 정답 열쇠 없음). 사용자 발화마다 `question` 열쇠, 뒤 assistant 가 있으면 `question_answer` 열쇠. `title_answer` 는 짓지 않음(제목 재료 없음). system 발화는 재료가 아님.
+3. 1·2 둘 다로도 질문 글을 하나도 못 지으면(사용자 발화가 없거나 모두 빈 글) **넣지 않고 거부**한다 — 시작 전 검사 `inputs.block_material`(오류 `input_invalid`, recovery 「학습 기록 <id> 에서 차단 대조용 질문 글을 지을 수 없습니다(`meta.qa` 도 사용자 발화도 없음) — 그 생산자 산출을 확인합니다」). 조용히 대조를 건너뛰지 않는다(v1 교훈 「차단이 조용히 0」).
+4. 정규화 = `norm-1`(판 1 사본 그대로). 사후 재대조 `mix.blocklist_residual`(0 이어야 함)도 같은 함수로.
+5. **한계(고정 문구 — eval.md §21.5 보고와 같은 뜻)**: 정확 일치라서 벤치 문항이 사용자 발화의 **일부**로만 든 경우(앞뒤에 지시를 덧붙임·한 턴에 여러 문항)는 못 잡는다. 생성 평가 문항에는 근접 대조(`gennear`)가 따로 있고, 외부 사람 저작 벤치에는 근접 대조를 하지 않는다.
+
+### 26.3 사전 검사 더함
+
+- **`inputs.block_material`**(위 3).
+- **`inputs.registry_v01_matches_ext`**(감사 S9): `blocklist_add` 가운데 eval `trainblock` 산출(measure `eval.trainblock.registry` 가 null 이 아님)은 그 값 = 이 혼합의 `registry_v01` content_id 여야 함 — 떼어 둔 몫 평가 묶음이 쓴 보존 목록과 혼합이 거르는 보존 목록이 갈라지지 않게. 아니면 `input_invalid`(recovery 「평가 묶음이 쓴 보존 목록(<id>)과 혼합의 보존 목록(<id>)이 다릅니다 — 두 run 의 `@v<N>` 을 같은 판으로 맞춥니다」). 판정 재료 = 입력 manifest 의 measures(이름이 아니라 기록 — §19.4.4 재거름 판정과 같은 방식).
+- **`inputs.near_covered`**(D2-0546 — eval.md §21.2.7): `blocklist_add` 에 eval `gennear` 산출이 있으면, 이 혼합이 받는 학습 입력(sft `human`·`generated` · rl `tasks`·`pairs`·`pairs_external` · blend `qa`·`rule_qa`)의 content_id 가 **모두** 그 산출의 학습 입력 parents 에 있어야 함 — 근접 대조 뒤 새로 생긴 학습 산출이 대조 없이 섞이지 않게. 아니면 `input_invalid`(recovery 「학습 입력 <id> 가 근접 대조(<gennear 산출>)를 거치지 않았습니다 — `eval_gennear` 를 그 입력까지 넣어 다시 돌린 뒤 혼합합니다」). `gennear` 산출이 없으면 이 검사는 건너뜀(생성 평가 묶음이 없을 때).
+
+### 26.4 measure 더함
+
+- **`mix.block_material`** = `{<입력 역할>[<i>]: {meta_qa, from_messages, user_turns}}` — 재료 출처별 기록 수(사람이 봄, 문턱 없음).
+- **`mix.blocklist_dropped_by_input_source`**(감사 S10 — 과잉 차단 감시) = `{<학습 기록 meta.source>: {blocklist, add}}` — 원천별로 몇 건이 빠졌는지. 한 원천의 탈락 몫이 튀면 사람이 생산자 `trainblock` 의 `generic_question_keys`·질문 길이 분포(eval.md §21.2.3 ②)와 맞대 본다(판정 없음 — 표본 단계에서 확인). 합 = `mix.blocklist_dropped_by_source` 의 합.
+
+### 26.5 시험(test-engineer — 문안)
+
+MX-B1 `meta.qa` 없는 sft 기록의 첫 사용자 발화가 차단 목록 `question` 열쇠와 같으면 빠지고 `mix.blocklist_residual` = 0(음성 대조: 판 7 함수로 돌리면 남아 `blocklist_residual` ≥ 1) · MX-B2 여러 턴 기록의 둘째 사용자 발화 + 뒤 assistant 가 `question_answer` 열쇠와 같으면 빠짐 · MX-B3 `meta.qa` 가 있는 기록만 든 입력은 판 7 과 산출 바이트 같음 · MX-B4 사용자 발화 없는 기록 → `input_invalid`, 아무것도 쓰지 않음 · MX-B5 `trainblock` measure 의 보존 목록이 `registry_v01` 과 다르면 거부 · MX-B6 `gennear` parents 에 없는 학습 입력을 주면 거부 · MX-B7 `bm-1` 사본 둘(mix·eval)이 같은 합성 기록 묶음에서 같은 열쇠 · MX-B8 동결 `cpt`·`count` 골든 그대로(`[compat]`).
+
+### 26.6 판·호환·영향
+
+- `contract_version` 7 → **8**. `[compat]` 은 그대로 `commands = ["cpt", "count"]` — `bm-1` 은 sft·blend·rl 에만 쓰고 동결 `cpt` 는 판 1 함수(`rules.block_hit`)를 그대로 쓴다(구현이 함수를 갈라 둠 — 바꾸면 `cpt` 의 `derived` 대조가 달라질 수 있어 호환 증거가 깨짐). sft·blend·rl 산출은 아직 레시피에 없어 낡는 것 없음.
+- tool.toml: precheck 셋 · measure 둘 · rl `blk_rec` 대체. `[config_reads]` 변화 없음(새 설정 키 없음).
+- **영향받는 도구**: mix(코드) · eval(`gennear` 가 `bm-1` 사본을 떠 감 — 원본이 바뀌면 사본 시험 MX-B7·EV-42 가 실패해 알림) · 생산자(trainset·sftgen·qagen) 영향 없음.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

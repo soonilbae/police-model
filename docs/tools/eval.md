@@ -754,6 +754,8 @@ eval 에 명령 둘을 더한다 — **`cases`**(보존 레지스트리 + 019 �
 
 ### 20.10 수용 시험(EV-22~EV-29 — test-engineer 몫)
 
+> 〔2026-11-19 §21 보완 — 감사 S13〕 이 절의 옛 이름은 §21.11 머리의 대응대로 읽는다(`case_suite` → `held_suite`, `cases_input_mismatch` → `held_input_mismatch`). 새 시험은 EV-30~ (§21.11).
+
 EV-22 고르기: 합성 레지스트리 + 합성 019 기록(형사·민사·행정, 사유 셋)에서 형사·019 만 뽑히고 사유가 실림 · EV-23 프롬프트 = `bsisFacts` 이음만(합성 기록의 `caseNm`·`relateLaword`·`dcss`·`disposalcontent` 고유 문자열이 프롬프트에 없음) · EV-24 정답 = 검증기 함수 결과와 같음(괄호 속 쉼표 합성 예 포함) · EV-25 노출 표시 양성(사실 칸에 죄명 하나) · 음성(없음) · 조문 열쇠 겹침 · EV-26 채점할 수 없는 셋(`facts_missing`·`articles_missing`·`articles_unparsed`)이 `excluded` 에 사유와 함께, 줄 수 + excluded = 고른 수 × 과제 · EV-27 `caseeval` — 가짜 모델 출력(정답 그대로·일부·답 줄 없음·생각 구간)으로 F1·match·`no_answer_line` 손계산 대조, 두 열의 n, 묶음 붓스트랩이 같은 시드에서 같은 바이트 · EV-28 반입 판이 레지스트리 parents 에 없으면 `cases_input_mismatch`, 아무것도 쓰지 않음 · EV-29 evaluate 바이트 불변(EV-20 과 같은 골든).
 
 ### 20.11 구현 회차와 영향받는 도구
@@ -777,13 +779,15 @@ EV-22 고르기: 합성 레지스트리 + 합성 019 기록(형사·민사·행�
 
 최종 평가에 사람 저작 문항과 생성 문항(사람 전수 검수 통과분 — 별도 봉인 묶음)이 함께 들어감(D2-0445·D2-0446, 생산자 계약 `docs/tools/pbench.md` §20.3 ⑩·§20.4). eval·report 다음 판이 지을 것 — 목록의 정본은 pbench.md §20.18 「eval 쪽 안건」(여기 옮기지 않음): 표마다 **사람 저작만 · 생성만 · 혼합** 세 행을 늘 함께, 문항 `item_origin` 의 보고 갈래(`human`·`derived` = 사람 저작, `generated` = 생성), 생성 모델(판)별 하위 행, 묶음 bootstrap 의 묶음 = 문항 `group_id`, 개발 묶음 결과에서 봉인 성분과 충돌한 문항(`contam.dev_conflicts`)을 뺀 열.
 
-## 21. 최종 평가 넓히기 — 학습 차단 목록 확장 · 떼어 둔 몫 평가 묶음 · 보고 체계(사람 결정 D2-0543 · D2-0544, 계약 문안 2026-11-19 — 구현 대기)
+## 21. 최종 평가 넓히기 — 학습 차단 목록 확장 · 떼어 둔 몫 평가 묶음 · 보고 체계(사람 결정 D2-0543 · D2-0544 · D2-0545~D2-0549, 계약 문안 2026-11-19 · 보완 회차 2026-11-19 — 구현 대기)
 
 > 근거: 장부 D2-0543(기출 1,414 주 분석 · 「보조 1,000 포함 여부」 닫힘 · 새 갈래는 따로 추가하고 봉인 묶음은 그대로)·D2-0544 ①~⑦, 조사 문서 `docs/research/2026-11-19_final-eval-expansion.md`. 봉인 도구 pbench·derive 의 코드·tool.toml 은 고치지 않는다. 2026 기출 문항 내용은 옮기지 않는다. 수치 표기: ㉠ = 이 회차가 승인 산출물을 읽기만 해서 셈(2026-11-19 — 보존 목록 v0.1 `a2c512702d56` 단위, 차단 목록 v0.1 `c071258a33a6` 머리) · ㉡ = 조사 문서·계약 원문에서 읽음(구현 회차의 measure 가 다시 셈 — 다르면 measure 가 정본).
+>
+> **보완 회차(2026-11-19 — 감사 `docs/reviews/2026-11-19_eval-s21-audit.md` S1~S18 · 사람 결정 D2-0545~D2-0549 반영)**: 열린 결정 Q2-185~188 은 D2-0545 ① 로 추천대로 닫혔다(§21.10). 고친 곳 — 질문 칸 읽기와 원천별 0 금지(S2 → 21.2.3) · `meta.qa` 없는 학습 기록의 차단 재료(S3 → mix.md §26) · 기한 계산 판정 시트·학습 산출 두 역할·15 규칙(S4·S5·S7 → 21.3.2 ⑥) · 계보 검사 범위(S6 → 21.3.3) · 법령 근거 찾기 묶음 번호(S8) · 재료 판 고정(S9 → 21.3.1) · 흔한 질문 열쇠 줄임(S10) · 묶음 여섯 폐포 시험(S11) · 생성 평가 묶음 자리와 양방향 근접 대조(D2-0546 → 21.2.7) · 갈래별 짝 학습 데이터 열과 망각 감시 층(D2-0547·0548·0549 → 21.5) · 수용 시험 문안(S13 → 21.11). 구현 회차로 넘긴 것은 21.8 끝 목록(S14~S18).
 
 ### 21.1 한 줄 요약
 
-eval 에 명령 셋을 더한다 — **`trainblock`**(외부 벤치 문항과 새 평가 묶음 문항 → **덧붙는 학습 차단 목록**, 파생 층만) · **`heldsuite`**(이미 학습에서 빠진 몫 → 규칙 채점 생성형 평가 묶음 `held_suite`, 과제 여섯) · **`heldeval`**(묶음 → 모델 생성·규칙 채점 결과 `held_results`). §20 의 `cases`·`caseeval` 은 구현 전이라 이 둘로 합친다(§20.2 머리 표시). mix 는 고치지 않는다 — 본 학습 혼합의 `blocklist_add` 목록에 새 차단 목록을 더할 뿐(mix.md §18.1).
+eval 에 명령 셋을 더한다 — **`trainblock`**(외부 벤치 문항과 새 평가 묶음 문항 → **덧붙는 학습 차단 목록**, 파생 층만) · **`heldsuite`**(이미 학습에서 빠진 몫 → 규칙 채점 생성형 평가 묶음 `held_suite`, 과제 여섯) · **`heldeval`**(묶음 → 모델 생성·규칙 채점 결과 `held_results`). §20 의 `cases`·`caseeval` 은 구현 전이라 이 둘로 합친다(§20.2 머리 표시). 〔보완 2026-11-19〕 넷째 명령 **`gennear`**(사람 결정 D2-0546 — 생성 평가 문항과 학습 문답의 근접 대조 → 근접한 학습 기록을 빼는 덧붙는 차단 목록, 21.2.7)를 더한다. 본 학습 혼합은 `blocklist_add` 목록에 새 차단 목록 둘을 더하고(mix.md §18.1), **`meta.qa` 가 없는 학습 기록도 대조되게 차단 재료 읽기를 넓힌다**(mix 판 8 문안 — mix.md §26, 감사 S3; 처음 문안의 「mix 는 고치지 않는다」를 이것으로 바꿈 — 본 학습 mix run 이 아직 배선 전이라 낡는 단계 없음).
 
 ### 21.2 학습 차단 목록 확장(D2-0544 ⑤)
 
@@ -801,42 +805,69 @@ eval 에 명령 셋을 더한다 — **`trainblock`**(외부 벤치 문항과 �
 | 막히는 까닭 | ① 실행 열쇠가 바뀌어 봉인 단계 `holdout_v01` 이 「낡음」 — 다시 돌리면 산출 일곱(보존 목록 v0.1 · 봉인 묶음 둘 · 채점형 묶음 · 차단 목록 · 겹침 보고 · 근접 색인)이 모두 새 판이 되어 봉인 묶음 계보가 바뀜(D2-0543 「봉인 묶음 그대로」와 충돌) ② `final` 은 외부 원천의 `metadata.subset` 에서 시행 연도를 읽을 수 있으면 2022~2025 기출 갈래로 보고 gate 목록을 다시 구한다(pbench.md §20.21) — `subset` 에 연도가 적힌 벤치(시행 연도가 붙은 시험 기반 벤치라면 — 원천마다 확인 필요)를 넣으면 고정 기록 대조(`inputs.gate_ids_fixed`)에서 시작 전 거부되고, 연도가 없는 원천도 근접 중복 성분에 섞여 봉인 묶음의 성분·겹침 보고가 달라질 수 있음 ③ 벤치를 새로 들일 때마다 봉인 단계를 다시 돌려야 함 ④ 새 판을 승인하면 `@approved` 로 받는 `holdout_v01_gen` 이 낡고, `@v2` 로 판을 고정한 trainset·생성 도구와 mix 가 받을 v0.1 이 서로 다른 실행이 되어 mix `inputs.blocklist_parent`(같은 final 실행)와 어긋남 | ① `holdout_dev` 의 차단 목록은 id 층이 있어 mix `inputs.blocklist_add_derived_only` 가 거부 ② 「holdout_dev 의 차단 목록은 학습 차단 정본이 아님」(2026-11-11 거부 기록 — pbench.md §19.5·§20.21) ③ 새 벤치는 평가 목록(`id-registry-eval-v0`)에 단위가 없어 `inputs.external_registered` 거부 ④ 쓰지 않을 개발 묶음 둘(`suite_main`·`suite_pool`)이 따라 나옴 | 막히는 것 없음 |
 | 낡는 단계 | `holdout_v01` 과 그 하류 | (쓸 수 없음) | **없음** — 새 단계·새 출력 이름(`blocklist-ext-v01`). 본 학습 mix 단계는 아직 배선 전. eval 소스가 바뀌어도 `evaluate`·`forms`·`formcheck` 는 `[compat]` commands 로 「끝남」 유지(구현 회차가 전후 `pmodel status` 로 확인 — §20.8 과 같은 조건). 지금 도는 생성(qagen_bulk_core_kci · sftgen_bulk_core_*)·규칙 문답 표본(trainset_cpt_*)은 입력이 그대로라 영향 없음 — 그 산출은 본 혼합에서 걸러짐 |
 
-**추천 = (b)**. 봉인 산출을 하나도 건드리지 않고, 학습 자료가 반드시 지나는 본 혼합(blend·sft·rl — mix.md §19.4.4 에서 `blocklist_add` 는 이미 필수·여럿·파생 층만)에서 집행된다. 생성 도구·trainset 의 차단 입력(`blocklist-v01@v2`)은 그대로 둔다(바꾸면 진행 중 단계가 낡음) — 그 산출이 외부 벤치 질문을 다시 내도 혼합이 뺀다.
+**추천 = (b)**(사람 결정 D2-0545 ① 「학습 차단 확장 = eval 새 명령」로 확정). 봉인 산출을 하나도 건드리지 않고, 학습 자료가 반드시 지나는 본 혼합(blend·sft·rl — mix.md §19.4.4 에서 `blocklist_add` 는 이미 필수·여럿·파생 층만)에서 집행된다. 〔보완 — 감사 S3〕 「전부 집행」은 혼합이 학습 기록마다 열쇠를 지을 수 있어야 성립한다 — 지금 mix 구현은 `meta.qa` 가 있는 기록만 열쇠를 지어(rl 의 외부 쌍만 예외), 일반 지시학습·선호 자료처럼 `meta.qa` 가 없는 기록은 대조되지 않는다. 그래서 mix 판 8 문안(mix.md §26 — 규칙 `bm-1`)이 `meta.qa` 가 없으면 대화의 사용자 발화로 열쇠를 짓고, 열쇠를 못 지은 기록은 넣지 않고 거부한다. 생성 도구·trainset 의 차단 입력(`blocklist-v01@v2`)은 그대로 둔다(바꾸면 진행 중 단계가 낡음) — 그 산출이 외부 벤치 질문을 다시 내도 혼합이 뺀다.
 
 #### 21.2.3 `trainblock` 계약(규칙 `tb-1`)
 
 | 칸 | 값 |
 |---|---|
-| 소비 | `bench_qa`: qa_jsonl, **여럿, 필수(≥ 1)**, 권리 싣지 않음(산출에 글이 없음 — 해시만), 행위 evaluate · `suites`: held_suite, 여럿, 선택, 제어 |
+| 소비 | `bench_qa`: qa_jsonl, **여럿, 필수(≥ 1)**, 권리 싣지 않음(산출에 글이 없음 — 해시만), 행위 evaluate · `suites`: held_suite, 여럿, 선택, 제어 · 〔보완 — D2-0546〕 `gen_suites`: **생성 평가 묶음**, 여럿, 선택, 제어 — **자리만**(타입은 생성 평가 묶음 생산 계약이 정함 — 조사 `docs/research/2026-11-19_generated-eval-design.md` 진행 중; 그 계약이 `block_view{question, answer}` 를 가진 `held_suite` 꼴로 내면 이 역할은 지우고 `suites` 로 받음 — 한 역할 한 타입, spine FL-04) |
 | 산출 | `blocklist`: blocklist(기존 타입 — 생산자 하나 더), provenance derived, parents 모두 `carries_rights = false`. **id 층 0 줄**(샤드 0 개), 파생 층만 |
 
 1. **열쇠**: pbench.md §4.3 의 `question`(sha256(norm(질문)))·`question_answer`(sha256(norm(질문) + "␞" + norm(정답 글))) 그대로, 정규화 `norm-1`. eval 은 그 함수의 **기계 사본**을 갖고, pbench·mix 사본과 결과가 같음을 시험이 본다(v1 교훈: 쓰는 쪽과 읽는 쪽의 정규화가 한 글자 갈리면 차단이 조용히 0 — `dsm/pipeline/dsm_core/blocklist.py` 머리말). `title_answer` 는 만들지 않는다(이 입력에는 생산자가 따로 적은 제목 칸이 없음) — `key_rule` 은 앞 두 열쇠 글만.
-2. **벤치 문항**: 입력 반입 산출의 **모든 기록**(평가에 쓰는 표본만이 아니라 원천 전부 — 예 KoBBQ 는 평가 표본 2,280 이 아니라 반입 기록 전부 ㉡; 원천 제외 표시가 있는 기록도 넣음 — 보수 쪽). 질문 = 기록의 질문 칸, 정답 글 = 기록의 정답 칸(보기 꼴이면 정답 보기 글 — pbench `final` 이 외부 문항에서 파생 줄을 짓는 읽기와 같은 읽기). 질문이 빈 기록은 열쇠 없이 `no_question` 으로 셈. 정답 글이 없는 꼴(지시 따르기 등)은 `question` 열쇠만 짓고 `no_answer` 로 셈.
-3. **묶음 문항**: `held_suite` 줄의 `block_view{question, answer}`(21.3.1)로 같은 열쇠. 기록이 이미 보존 목록 단위로 빠져 있어도 넣는다 — 같은 질문을 다른 생산자(생성·규칙 문답·지시학습 예시)가 다시 내는 것을 막고, 보존 단위가 아닌 법령 근거 찾기 재료(21.3.2 ②)도 덮는다.
+2. **벤치 문항**: 입력 반입 산출의 **모든 기록**(평가에 쓰는 표본만이 아니라 원천 전부 — 예 KoBBQ 는 평가 표본 2,280 이 아니라 반입 기록 전부 ㉡; 원천 제외 표시가 있는 기록도 넣음 — 보수 쪽). 정답 글 = 기록의 정답 칸(보기 꼴이면 정답 보기 글 — pbench `final` 이 외부 문항에서 파생 줄을 짓는 읽기와 같은 읽기). 정답 글이 없는 꼴(지시 따르기 등)은 `question` 열쇠만 짓고 `no_answer` 로 셈.
+   - **질문 글 읽기(보완 — 감사 S2)**: 질문 글 = `prompt.question` 이 비지 않은 문자열이면 그것, 아니면 **`prompt.instruction`**(지시문 칸 — 지시 따르기 벤치처럼 `kind = prompt_only` 이고 질문 칸이 빈 기록; ㉡ 감사: 승인된 `bench-koifeval-qa` 342 기록 모두 질문 칸 null·글은 지시문 칸), `kind = dialogue` 는 첫 사용자 발화(mix.md §26 규칙 `bm-1` 과 같은 읽기). 둘 다 비면 열쇠 없이 셈 — 원천 제외 표시가 없는 기록은 `no_question`, 있는 기록은 `no_question_excluded`(qa_jsonl 규약상 제외 없는 기록은 둘 중 하나가 비지 않음 — types `qa_jsonl` 머리 주석). mix 쪽도 학습 기록의 같은 자리(사용자 발화)를 읽어야 대조가 성립한다 — mix.md §26.
+   - **흔한 질문은 질문 열쇠를 짓지 않음(보완 — 감사 S10)**: 한 원천 안에서 같은 정규화 질문 글이 **정답 글이 다른 기록 둘 이상**에 나오면(보기 문제의 흔한 줄기 — ㉡ 감사: KoBBQ 기록 78,848 에 고유 질문 518, KBL 한 과제는 같은 줄기 100 번) 그 질문은 `question` 열쇠를 짓지 않고 `question_answer` 열쇠만 짓는다 — 질문만으로 막으면 문항이 달라도 같은 줄기의 학습 기록이 빠지기 때문(과잉 차단). 정답 글이 없는 꼴은 이 규칙 밖(질문 열쇠가 유일한 열쇠 — 되풀이되어도 지음). 셈은 measure `generic_question_keys`(원천별 — 줄인 질문 열쇠 수)와 질문 글 길이 분포(정규화 뒤 글자 수 사분위 — 판정 없음, 표본 단계에서 사람이 봄). 혼합 쪽 짝 감시는 mix.md §26 의 원천별 탈락 수.
+3. **묶음 문항**: `held_suite` 줄의 `block_view{question, answer}`(21.3.1)로 같은 열쇠(흔한 질문 규칙은 벤치 기록에만 — 묶음 문항은 모두 두 열쇠). `gen_suites` 도 같은 읽기(타입이 정해지면 그 계약의 질문·정답 칸). 기록이 이미 보존 목록 단위로 빠져 있어도 넣는다 — 같은 질문을 다른 생산자(생성·규칙 문답·지시학습 예시)가 다시 내는 것을 막고, 보존 단위가 아닌 법령 근거 찾기 재료(21.3.2 ②)도 덮는다.
 4. 같은 열쇠는 한 줄(item_id 가 가장 작은 것 — item_id = 기록 id 또는 묶음 문항 id), 겹친 수 `key_collisions`. `blocklist.json` = `{norm_version: "norm-1", key_rule, layers{ids: 0, derived: n}, inputs[{role, content_id}]}`(types 그대로).
-5. **precheck**: `params.outdated` · `params.schema` · `inputs.manifest` · **`inputs.bench_eval_only`**(`bench_qa` 마다 manifest 권리 train = deny ∧ evaluate ≠ deny — 학습 원천을 잘못 넣어 학습 문답을 통째로 거르는 일을 막음; 아니면 `input_invalid`) · `inputs.one_source_each`(입력마다 원천 하나, 같은 원천 두 번 없음) · `inputs.not_sample`(표본 산출물 입력은 `--limit` 실행에서만) · `upstream.revoked` · `rights.evaluate_allowed` · `output.dir_writable` · `output.by_key`.
-6. **postcheck**: blocklist 타입 checks(`layout.blocklist_shards`·`jsonl.parse_utf8`·`entry.required_fields`·`entry.order_by_key`·`blocklist.header`) · `blocklist.norm_declared` · **`eval.trainblock_covers`**(입력을 다시 읽어 지은 열쇠 집합 = 산출 파생 층 — 독립 재셈) · `eval.trainblock_ids_empty` · `eval.no_eval_text`(산출에 문항 글 없음) · `artifact.measures_present`·`artifact.resolved_config`·`artifact.files_listed`.
-7. **measure** `eval.trainblock` = `{by_source{<원천>: {records, keys{question, question_answer}, no_question, no_answer}}, by_suite{<과제>: {items, keys{…}}}, key_collisions, derived_total}`.
-8. **오류**(recovery 재료): `input_invalid`(input, 2) 「학습에 쓰는 원천을 차단 입력에 넣었습니다 — 평가 전용 반입 산출(sources.toml 권리 train = deny)만 넣습니다」 · `trainblock_empty`(input, 2) 「열쇠가 0 입니다 — 입력 반입 산출의 질문 칸을 확인합니다(`pmodel show <반입 단계>`)」.
+5. **precheck**: `params.outdated` · `params.schema` · `inputs.manifest` · **`inputs.bench_eval_only`**(`bench_qa` 마다 manifest 권리 train = deny ∧ evaluate ≠ deny — 학습 원천을 잘못 넣어 학습 문답을 통째로 거르는 일을 막음; 아니면 `input_invalid`) · `inputs.one_source_each`(입력마다 원천 하나, 같은 원천 두 번 없음) · 〔보완 — S9〕 `inputs.suites_one_registry`(`suites` 가운데 보존 목록을 입력으로 받은 묶음들(기한 계산 묶음은 받지 않음)의 보존 목록 content_id 가 모두 같음 — 다르면 `input_invalid`; 그 값을 measure `registry` 로 적어 mix 가 대조, mix.md §26) · `inputs.not_sample`(표본 산출물 입력은 `--limit` 실행에서만) · `upstream.revoked` · `rights.evaluate_allowed` · `output.dir_writable` · `output.by_key`.
+6. **postcheck**: blocklist 타입 checks(`layout.blocklist_shards`·`jsonl.parse_utf8`·`entry.required_fields`·`entry.order_by_key`·`blocklist.header`) · `blocklist.norm_declared` · **`eval.trainblock_covers`**(입력을 다시 읽어 지은 열쇠 집합 = 산출 파생 층 — 독립 재셈) · **`eval.trainblock_source_nonzero`**(보완 — 감사 S2: `bench_qa` 원천마다 열쇠 합 > 0 이고 `no_question` = 0, `suites`·`gen_suites` 묶음마다 열쇠 > 0 — 아니면 `trainblock_source_empty`. 전체 합만 보던 `trainblock_empty` 로는 한 원천이 통째 0 인 것을 못 잡음 — `covers` 는 양쪽이 0 이면 통과하므로 이 검사가 따로 있어야 함) · `eval.trainblock_ids_empty` · `eval.no_eval_text`(산출에 문항 글 없음) · `artifact.measures_present`·`artifact.resolved_config`·`artifact.files_listed`.
+7. **measure** `eval.trainblock` = `{by_source{<원천>: {records, keys{question, question_answer}, question_from{question, instruction, dialogue}, no_question, no_question_excluded, no_answer, generic_question_keys, question_chars_quartiles[4]}}, by_suite{<과제>: {items, keys{…}}}, by_gen_suite{…}, registry, key_collisions, derived_total}`(`registry` = `suites` 의 보존 목록 content_id, `suites` 가 없으면 null).
+8. **오류**(recovery 재료): `input_invalid`(input, 2) 「학습에 쓰는 원천을 차단 입력에 넣었습니다 — 평가 전용 반입 산출(sources.toml 권리 train = deny)만 넣습니다」 · `trainblock_empty`(input, 2) 「열쇠가 0 입니다 — 입력 반입 산출의 질문 칸을 확인합니다(`pmodel show <반입 단계>`)」 · 〔보완〕 `trainblock_source_empty`(input, 2) 「<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다 — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다」.
 9. **입력 목록이 빠짐없는지 — 폐포 시험**(도구가 아니라 계약 시험, test-engineer 몫 `packages/pmodel-testing`): 레시피 `eval_trainblock` run 의 `bench_qa` 목록 ⊇ sources.toml 의 평가 전용 행(권리 train = deny ∧ evaluate ≠ deny) 가운데 `sources.use` 로 켜진 원천의 반입 qa 산출. 기출 둘은 v0.1 에 이미 있어 넣어도 무해(합집합). 새 벤치를 반입해 행·켜기 키가 생기는 순간 이 시험이 실패해 run 목록에 더하게 한다 — 조용히 빠지지 않음. 설정에 벤치 목록을 따로 두지 않는다(정본 = sources.toml 원천 행 — 값의 집 하나).
+10. **묶음 여섯이 빠짐없는지 — 폐포 시험(보완 — 감사 S11, test-engineer 몫)**: 레시피의 `heldsuite` run 출력 이름 전부 ⊆ `eval_trainblock` run 의 `suites` 가 가리키는 출력 이름(판 번호를 뗀 이름). 생성 평가 묶음 단계가 배선되면 같은 꼴로 그 출력 전부 ⊆ `gen_suites`(또는 `suites`). D2-0543 「새 갈래의 떼어 둘 몫은 섞기 전에 차단 목록 반영」을 문안의 순서가 아니라 시험으로 지킨다 — 묶음 단계를 하나 더하고 차단 입력에 안 넣으면 이 시험이 실패.
 
 #### 21.2.4 mix 쪽 맞춤
 
-mix.md §18.1 표의 `blocklist_add` 뜻에 이 산출을 더했다(문안 한 줄 — 규칙·검사·판 그대로: 이미 여럿·파생 층만 — §18.2 ③·§18.3). 본 학습 mix run(blend·sft·rl) 배선 때 `blocklist_add: ["art://pbench/blocklist-gen-v01@approved", "art://eval/blocklist-ext-v01@approved"]`. 동결된 `cpt` 명령은 `blocklist_add` 를 받지 않는다 — 본 학습 CPT 는 `blend`.
+mix.md §18.1 표의 `blocklist_add` 뜻에 이 산출을 더했다(문안 한 줄 — 규칙·검사·판 그대로: 이미 여럿·파생 층만 — §18.2 ③·§18.3). 본 학습 mix run(blend·sft·rl) 배선 때 `blocklist_add: ["art://pbench/blocklist-gen-v01@approved", "art://eval/blocklist-ext-v01@approved"]`. 동결된 `cpt` 명령은 `blocklist_add` 를 받지 않는다 — 본 학습 CPT 는 `blend`. 〔보완〕 생성 평가 묶음이 생기면 `"art://eval/blocklist-near-v01@approved"`(21.2.7)도 더한다. 차단 재료를 `meta.qa` 없는 기록까지 넓히는 규칙 `bm-1`, `trainblock` 이 적은 보존 목록과 혼합의 보존 목록이 같은지 보는 검사, 원천별 탈락 수 measure 는 **mix 판 8 문안(mix.md §26)** — 본 학습 mix 배선(H8) 전에 구현돼야 한다.
 
 #### 21.2.5 남는 공백 — 새로 들일 벤치의 문서 쪽 대조
 
-HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`id-registry-eval-v0` 의 입력 그대로 — precheck `inputs.eval_qa_matches_list`)에 없어 **문서(웹 말뭉치 등) 쪽 겹침 표시가 없다**. 목록에 더하려면 평가 목록 새 판(봉인 도구 pbench)과 `clean-marks` 재실행이 필요하고, 그러면 정제 표시를 받는 모든 하류(조각·지금 도는 생성 포함)가 낡는다. 처리는 사람이 고른다 → **Q2-186**.
+HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`id-registry-eval-v0` 의 입력 그대로 — precheck `inputs.eval_qa_matches_list`)에 없어 **문서(웹 말뭉치 등) 쪽 겹침 표시가 없다**. 목록에 더하려면 평가 목록 새 판(봉인 도구 pbench)과 `clean-marks` 재실행이 필요하고, 그러면 정제 표시를 받는 모든 하류(조각·지금 도는 생성 포함)가 낡는다. ~~처리는 사람이 고른다 → Q2-186~~ → **사람 결정 D2-0545 ①(Q2-186 (가) 닫힘)**: 문답 쪽 차단만 한다(이 절의 `trainblock`). 정제 표시는 다시 돌리지 않는다. 최종 보고의 그 벤치 결과 옆에 **고정 각주**를 단다 — 「HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 학습 문서(웹 말뭉치 등) 쪽 겹침을 대조하지 않았습니다(문답 쪽 차단만)」(21.5). 겹침 수치가 꼭 필요해지면 섞은 뒤 재기만 하는 단계를 나중에 더할 수 있다(Q2-186 (다) — 학습 자료 그대로).
 
 #### 21.2.6 순서
 
-새 벤치 반입(사람 승인 네트워크 1회 — ingest·sources.toml 평가 전용 행·켜기 키) → `heldsuite` 묶음 승인(21.3) → `trainblock` 표본 → 전체 → 승인 → 본 학습 mix. 섞은 뒤에 벤치를 더 들이면 `trainblock` 새 판 → mix 다시(그때의 「낡음」은 맞는 동작).
+새 벤치 반입(사람 승인 네트워크 1회 — ingest·sources.toml 평가 전용 행·켜기 키) → `heldsuite` 묶음 승인(21.3) → `trainblock` 표본 → 전체 → 승인 → (생성 평가 묶음이 있으면) 학습 생성 전체가 끝난 뒤 `gennear`(21.2.7) → 본 학습 mix. 섞은 뒤에 벤치를 더 들이면 `trainblock` 새 판 → mix 다시(그때의 「낡음」은 맞는 동작).
+
+#### 21.2.7 생성 평가 묶음 — 차단 자리와 학습 문답과의 양방향 근접 대조(사람 결정 D2-0546 — 계약 자리, 생성 평가 묶음의 생산 계약은 조사 중)
+
+> D2-0546: 생성 평가 문항은 학습 원천(법령·매뉴얼·교재 등)에서 만들어도 된다. 막는 것은 **문제 자체** — 질문·질문 + 정답이 학습 자료에 들어가는 것과 학습 문답과의 근접 중복. 생성 평가 묶음의 생산 계약(생성기·문제 틀·두 에이전트 검토 고정 파일·규모)은 조사 `docs/research/2026-11-19_generated-eval-design.md` 뒤 계약 회차 몫이고, 이 절은 차단과 근접 대조의 **자리**만 정한다.
+
+1. **정확 일치 차단**: 생성 평가 묶음 문항의 질문·질문 + 정답 열쇠는 `trainblock` 이 받는다(21.2.3 `gen_suites` 자리 — 그 계약이 `held_suite` 꼴로 내면 `suites`). 객관식이 pbench `final_gen`(봉인 생성 갈래) 길로 가면 그쪽 문항 단위 차단 목록(`blocklist-gen-v01`)이 이미 맡는다.
+2. **근접 대조 명령 `gennear`(규칙 `gn-1`, 새 명령 — 구현 회차)**:
+
+| 칸 | 값 |
+|---|---|
+| 소비 | `gen`: 생성 평가 묶음(타입은 생산 계약 — 21.2.3 의 `gen_suites` 와 같은 타입), 여럿, 필수, 제어 · 학습 문답(한 역할 한 타입 — spine FL-04): `near_qagen`(synthetic_jsonl 여럿) · `near_sftgen`(synthetic_sft_jsonl 여럿) · `near_sft`(sft_jsonl 여럿 — trainset) · `near_rl`(rl_tasks 여럿) · `near_pref`(preference_jsonl 여럿) · `near_cptqa`(cpt_qa_jsonl 여럿) — 모두 선택이지만 합쳐 하나 이상, 권리 싣지 않음(산출에 글이 없음) |
+| 산출 | `blocklist`(기존 타입 — 생산자 하나 더), **id 층 0 줄**, 파생 층 = **근접한 학습 기록의 질문 열쇠**(`question` — sha256(norm-1(학습 기록의 질문 글)), `item_id` = 그 학습 기록과 근접한 평가 문항 id). 닫힌 목록 `derived_kind` 는 그대로(새 kind 없음 — 판 올림 피함) |
+| 학습 기록의 질문 글 | mix 가 차단 대조에 쓰는 것과 **같은 읽기**(mix.md §26 규칙 `bm-1` — `meta.qa.question`, 없으면 사용자 발화; 함수 기계 사본 + mix 사본과 결과 같음 시험). 그래서 산출 열쇠가 mix 의 대조 열쇠와 글자 하나 다르지 않다 |
+| 근접 판정 | **기존 사람 값 `holdout.near_dup`**(D2-0459 — 정규화·틀 문구 제거 뒤 20자 이하 완전 일치 · 60자부터 글자 5-그램 Jaccard 0.8 · 사이 선형 · 짧은 글 어절 하한·답 토큰 어휘 그대로)를 평가 문항 질문 ↔ 학습 기록 질문 쌍에 적용. 함수 = trainset 근접 대조가 쓰는 함수의 기계 사본(같은 값을 읽음 — 새 문턱 없음). 쌍 전수 비교는 하지 않고 글자 5-그램 색인으로 후보만 비교(qagen 63c3f81 의 제곱 계산 제거 선례 — 방식은 구현 회차) |
+| 양방향 | **① 평가 → 학습(묶음 고정 전)**: 근접한 학습 기록이 있는 평가 문항 id 목록을 measure `near_items` 로 낸다 — 생성 평가 묶음 생산 계약이 고정 전에 그 문항을 뺄지 정함(조사 §6.2 추천 = 뺌). **② 학습 → 평가(고정 뒤, 섞기 직전)**: 묶음은 고정 뒤 바꾸지 않고, 그 뒤 생긴 학습 문답 가운데 근접한 기록의 질문 열쇠를 이 산출 파생 층에 넣어 **학습 쪽에서 뺀다**(mix `blocklist_add` — 설계 범위 안의 결정: 평가 묶음 고정의 증거 `selected_ids_sha256` 를 지키는 쪽) |
+| 빠짐 막기 | mix 판 8 사전 검사 `inputs.near_covered`(mix.md §26): 이 산출을 `blocklist_add` 로 받은 혼합은, 자기가 받는 학습 입력(sft `human`·`generated`, rl `tasks`·`pairs`, blend `qa`·`rule_qa`)의 content_id 가 모두 이 산출의 학습 입력 parents 에 있어야 함 — 근접 대조 뒤에 새로 생긴 학습 산출이 대조 없이 섞이지 않음(학습 생성이 더 돌면 `gennear` 새 판 → 혼합) |
+| precheck | `params.outdated` · `params.schema` · `inputs.manifest` · `inputs.near_some_train`(학습 역할 합 ≥ 1) · `inputs.not_sample` · `upstream.revoked` · `output.dir_writable` · `output.by_key` |
+| postcheck | blocklist 타입 checks · `blocklist.norm_declared` · `eval.gennear_covers`(입력에서 다시 지은 근접 쌍의 학습 열쇠 집합 = 산출 파생 층) · `eval.trainblock_ids_empty`(같은 검사 — id 층 0) · `eval.no_eval_text` · `artifact.*` |
+| measure | `eval.gennear` = `{by_input{<역할>[<i>]: {records, questions, pairs_compared, hits}}, near_items[<평가 문항 id>], hits_by_item{<id>: n}, dropped_keys, near_rule{ref: "holdout.near_dup", sha256}}` |
+| 오류 | `input_invalid`(input, 2) — 학습 역할 없음 · 학습 기록에서 질문 글을 지을 수 없음(recovery 「학습 기록 <id> 에서 질문 글을 지을 수 없습니다 — `meta.qa` 도 사용자 발화도 없습니다. 그 생산자 산출을 확인합니다」 — mix `inputs.block_material` 과 같은 이름·같은 문구) |
+| 한계(고정 문구) | 의미 근접(바꿔 쓴 같은 문제)은 글자 근접이 못 잡는다 — 조사 §6.2 의 「두 에이전트 의미 판정」은 개발 시점 고정 파일로 생산 계약이 맡는다(실행 시점 에이전트 없음 — D2-0021). 외부 벤치(사람 저작) 문항에는 근접 대조를 하지 않는다(정확 일치만 — 21.2.3) |
+
+3. **보고**: 생성 평가 묶음은 주 결과(기출 1,414)와 섞지 않고 **별도 갈래**로 보고한다(D2-0546 — 21.5 의 「생성 갈래」 줄).
 
 ### 21.3 떼어 둔 몫 평가 묶음 — `heldsuite`
 
 #### 21.3.1 공통 규칙
 
 - **재료는 이미 학습에서 빠진 몫만**(새로 떼지 않음 — 기한 계산만 새 날짜·새 틀을 규칙으로 지음). 보존 목록 = `art://pbench/id-registry-v01@v2`(`a2c512702d56` — §20.3 과 같은 판 고정, 승인 별칭이 옮겨 가도 묶음은 그대로). ㉠ 이 판의 단위: 019 기록 752(case_reserve 500 · group_closure 236 · follows_doc 16) · 115 기록 2,233(1,501 · 465 · 267) · 형사법 기록 1,017 · 016 기록 1,202 · 법령 조 5,585(item_sample) · 판례 문서 4,542(time_split 986 · group_closure 3,254 · duty_precedent 302) · 신뢰성 벤치 83,000(eval_use).
+- **재료 판 고정(보완 — 감사 S9)**: 보존 목록만이 아니라 **`heldsuite`·`trainblock`·`gennear`·`heldeval` run 의 모든 입력을 불변 판 `@v<N>` 으로** 배선한다(재료 반입·정제 문서·판정 시트·학습 산출·묶음 — 배선 회차가 그 시점 승인 판 번호를 적음). 까닭: 분석 계획 고정 문서가 `selected_ids_sha256` 를 적은 뒤 `@approved` 별칭이 옮겨 가면 묶음이 「낡음」이 되고, 다시 지으면 고른 문항이 바뀔 수 있다. 판을 올리는 것은 사람이 분석 계획 고정 **전에만**(고정 뒤 바꾸면 사후 선택 — 21.5). 지키는 장치 둘: ① 계약 시험(test-engineer — 레시피의 이 네 명령 run 입력에 `@approved` 가 없음) ② 본 학습 혼합 사전 검사 — `trainblock` 이 measure 에 적은 보존 목록 content_id = 혼합의 `registry_v01` content_id(mix.md §26 `inputs.registry_v01_matches_ext` — 묶음이 쓴 보존 목록과 혼합이 거르는 보존 목록이 갈라지지 않게; ㉠ 지금은 둘 다 `a2c512702d56`).
 - **판정자는 원천이 적어 둔 칸**(제목·본문 휴리스틱 금지 — 형사 여부·정답·근거 발췌 모두 원천 칸).
 - **표본 고정**: 제외 사유를 다 뺀 적격 문항을 **층 순서대로**, 층 안은 sha256(`held:<과제>:<seed>:<문항 id>`) 오름차순으로 앞에서부터 규모까지. seed·규모·층 순서 = config(21.7). 고른 id 목록(정렬, 줄바꿈 이음)의 sha256 = `selected_ids_sha256` 를 묶음 머리와 measure 에 — **분석 계획 고정 문서가 이 값을 적는다**(섞기·강화학습 전에 고정했다는 증거).
 - **노출 표시**: 실제 사건 적용은 §20.4 그대로(빼지 않고 두 열 — D2-0506 ②). 법령 근거 찾기·판례 참조조문은 정답이 프롬프트에 그대로 든 문항을 **고르기 전에 뺀다**(사유 `answer_in_prompt` 로 셈 — 재료가 규모보다 커서 「노출 없음」으로 채울 수 있고, 2차 결과의 n 이 줄지 않게; 설계 범위 안의 결정).
@@ -847,20 +878,21 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 
 #### 21.3.2 과제 여섯
 
-**① `case` — 실제 사건 적용(2차 결과)**: §20.3~20.6 그대로(규칙 `rc-1`). 입력 `registry` · `case_qa`(019 반입). 과제 `case_charges`·`case_articles`, 288 전부(표본 없음 — D2-0506 ②), 두 열(전체·노출 제외). 2차 결과로 쓸 **주 지표 하나**는 사람이 고른다 → **Q2-185**.
+**① `case` — 실제 사건 적용(2차 결과)**: §20.3~20.6 그대로(규칙 `rc-1`). 입력 `registry` · `case_qa`(019 반입). 과제 `case_charges`·`case_articles`, 288 전부(표본 없음 — D2-0506 ②), 두 열(전체·노출 제외). 2차 결과로 쓸 **주 지표 하나 = 적용 조문(`case_articles`) · 노출 제외 열 · 평균 F1**(사람 결정 D2-0545 ① — Q2-185 (가) 닫힘; ㉡ open.md: 노출로 빠지는 문항 3/278 — n 은 묶음 measure 가 정본). 죄명 과제·전체 열·정확 일치는 같은 표에 서술로(검정·보정 없음).
 
 **② `law_basis` — 법령 근거 찾기 500(2차 결과, 규칙 `hs-law-1`)**
 
 | 칸 | 값 |
 |---|---|
-| 입력 | `registry`(v0.1 @v2) · `law_qa`(형사법·행정법 반입 둘 — 여럿) · `statute`(법령 정제 `law-clean` — 보존 조 단위의 문서 id 를 법령 이름으로 읽는 재료) |
+| 입력 | `registry`(v0.1 @v2) · `law_qa`(형사법·행정법 반입 둘 — 여럿) · `statute`(법령 정제 `law-clean` — 보존 조 단위의 문서 id 를 법령 이름으로 읽는 재료) · 〔보완 — 감사 S6〕 `law_train`(sft_jsonl 여럿, 제어 — trainset 형사·행정 run 의 지시학습 산출 `aihub-criminal-sft`·`aihub-admin-sft` 를 `@v<N>` 으로: 이 재료가 「trainset 이 같은 반입 판·같은 보존 목록 판으로 학습에서 뺀 몫」임을 보이는 증거 입력) |
 | 고르기 | 반입 기록 가운데 법령 문답 하위 ∧ 정답 조 열쇠(`article-1` — 원천 칸 근거 법령 `src.title` + 조 `src.smClass`, trainset §5.5 와 같은 함수) ∈ 보존 조 열쇠(v0.1 의 법령 item 단위 5,585 ㉠ → 문서의 법령 이름 + 조). 이 기록들은 보존 목록 단위가 아니라 trainset 이 같은 조 대조로 학습에서 뺀 몫(조사 §5 T2 — ㉡ 2,011 = 형사 799 + 행정 1,212). 정답 조가 보존 조의 오답 보기 조인 기록은 고르지 않음(그 기록도 학습에서는 빠짐 — 남겨 둠) |
 | 제외(셈) | `article_unparsed` · `article_unlocated`(법령 문서에서 그 조를 못 찾음) · `answer_in_prompt`(질문에 정답 조 열쇠가 듦) · `source_excluded`(원천 제외 표시) |
-| 층·규모 | 형사법 → 행정법(「형사 우선」 — 조사 §5 표, 해석은 **Q2-188**), 500 |
+| 층·규모 | 형사법 → 행정법(앞 층부터 채움 — 조사 §5 표의 층 순서 그대로, 계약 처음 설계), 500. 〔보완〕 사람 결정 D2-0545 ① 의 「형사부터 채움」(Q2-188)은 결정 문구대로 **115 쟁점 판단에만** 적용된 것이고, 이 과제의 층 순서는 그 결정이 아니라 이 계약의 처음 설계(설계 범위 안의 결정)다 — 순서를 바꾸는 일은 분석 계획 고정 전 설정의 층 순서만 고치면 됨 |
 | 프롬프트 | 질문만(지문 없음 — trainset T2 강화학습 꼴과 같음) + 지시문(규칙 파일에 바이트 고정) 「다음 질문의 근거가 되는 법령 이름과 조를 적으세요. 법령 이름은 줄이지 않고 씁니다. 마지막 줄에 `답: <법령 이름> 제<n>조` 꼴로 씁니다.」 |
 | 정답 · 채점 | 정답 조 열쇠 하나 · `exact-1`(norm article) · 우연 ≈ 0 |
 | 노출 | 질문은 학습에서 빠짐, 법령 원문은 CPT 에 남음(`in_cpt`) — 「보지 않은 질문에 대한 법령 근거 기억」을 잼(꼴 일반화는 기출이 맡음 — 조사 §5) |
 | 하위 행 | 원천(형사법·행정법) |
+| 묶음 번호(보완 — 감사 S8) | `group_id` = `law:<정답 조 열쇠>`(`article-1` 열쇠 글) — 같은 조를 묻는 문항은 같은 기억에 기대 서로 상관되므로 한 묶음(묶음 붓스트랩 단위). 반입 기록의 `group_id` 는 원천마다 뜻이 달라 쓰지 않는다(설계 범위 안의 결정). 묶음 수는 measure `counts.groups` |
 | 대조 | 고른 재료 집합이 trainset 법령 문답의 보존 빠짐(`held_out`) 기록과 같은지 data-engineer 가 확인(조사 §15 「확인 못 함」 둘째 — 생성 도구 예시로 쓰였는지도) |
 
 **③ `issue` — 115 쟁점 판단 500(3차, 규칙 `hs-issue-1`)**
@@ -870,7 +902,7 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 | 입력 | `registry` · `issue_qa`(115 반입) · `passage`(115 정제 `aihub-115-clean` — 지문 문서) |
 | 고르기 | v0.1 의 115 기록 단위(2,233 ㉠) ∧ 쟁점 문답 꼴 |
 | 제외 | `polarity_unknown` · `reference_missing`(참조조문 열쇠 0 — `issue-1` 은 열쇠가 있어야 채점) · `passage_unresolved` |
-| 층·규모 | 형사(원천 분류 칸 `class_name` ∈ 형사A·형사B — trainset T1 과 같은 판정) → 그 밖, 500(㉡ 형사 768) |
+| 층·규모 | 형사(원천 분류 칸 `class_name` ∈ 형사A·형사B — trainset T1 과 같은 판정) → 그 밖, 500(㉡ 형사 768). **형사부터 채움 — 사실상 형사 500, 형사가 제외 뒤 500 보다 모자라면 그 밖에서 채움**(사람 결정 D2-0545 ① — Q2-188 (가) 닫힘) |
 | 프롬프트 | trainset T1 과 같은 지문(지문 문서에서 `## 참조조문`·`## 판결요지`·`## 재결요지` 구간과 재결문 `## 이유` 안 「관계법령」 소절을 뺀 글 — **trainset 함수의 기계 사본**, trainset 코드는 고치지 않음) + 질문 + 지시문 「… 마지막 줄에 `판단: 긍정|부정 / 참조조문: <법령 이름> 제<n>조, …` 꼴로 씁니다.」(`issue-1` 의 답 꼴) |
 | 정답 · 채점 | 원천 극성 + 참조조문 열쇠 집합 · `issue-1`(극성이 틀리면 0, 맞으면 집합 F1) · 우연 = 최빈 극성 × 최빈 집합 기대 F1(묶음 안 값 — measure) |
 | 노출 | 지문 문서는 정제에서 보존 표시(㉡ 조사 §5 — 표시 구간이 문서 전체인지 구현 회차가 셈) |
@@ -907,26 +939,26 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 
 | 칸 | 값 |
 |---|---|
-| 입력 | `statute`(법령 정제 `law-clean` — 규칙 행의 기간 조·계산 근거 조 글 sha256 대조, trainset `inputs.rule_articles_present` 와 같은 검사) · `calc_train`(trainset 법령 run 의 지시학습·강화학습 산출 — **불변 판 `@v<N>`** 으로 고정, 제어: 학습 프롬프트·(규칙, 기산일) 짝과 겹치지 않음을 셈) |
+| 입력 | `statute`(법령 정제 `law-clean` — 규칙 행의 기간 조·계산 근거 조 글 sha256 대조, trainset `inputs.rule_articles_present` 와 같은 검사) · 〔보완 — 감사 S7〕 학습 산출은 타입마다 역할 하나(spine FL-04 — 한 역할 한 타입, `rl_tasks` 는 `sft_jsonl` 의 하위가 아님 ㉡ 감사): **`calc_sft`**(sft_jsonl — trainset 법령 run 의 지시학습 산출 `law-sft`) · **`calc_rl`**(rl_tasks — 같은 run 의 강화학습 산출 `law-rl`) — 둘 다 **불변 판 `@v<N>`**, 제어: 학습 프롬프트·(규칙, 기산일) 짝과 겹치지 않음을 셈 · 〔보완 — 감사 S4〕 **`calc_sheet`**(audit_sheet, 제어 — trainset 규칙표 판정 시트 `trainset-rule-table-sheet`, **`trainset_build_law` 가 쓴 것과 같은 판 `@v<N>`**: 관문 함수 `calc_gate` 는 시트가 없으면 `review_mismatch`, 시트 키의 판 넷(규칙표·날짜 계산기·공휴일 표·틀)이 지금 판과 같아야 통과 ㉡ 감사 — `tools/trainset/src/pmodel_trainset/review.py` 320~389행) |
 | 규칙 부품 | trainset 의 규칙표 `rule-calc-1`·날짜 계산기 `datecalc-1`·공휴일 표 `holidays-1` 의 **기계 사본**(바이트 같음을 시험 — trainset 코드는 고치지 않음). 규칙 채택 = trainset 과 **같은 판정 파일**(config `trainset.rule_calc.filled_path`·`filled_sha256`·`reviewers` 를 그대로 읽음 — 값의 집 하나)과 같은 관문 함수(사본) |
-| 대상 규칙 | 채택된 규칙 전부 — 보존 조에 기대 학습에서 통째 빠진 규칙도 채택돼 있으면 넣음(㉡ 조사 §5: 채택 15 + 보존 1). 채택이 아니면 `rule_not_adopted` 로 셈 |
+| 대상 규칙 | 판정 시트에 오른 규칙 가운데 채택된 것 전부. 채택이 아니면 `rule_not_adopted` 로 셈. 〔보완 — 감사 S5〕 처음 문안의 「보존 조에 기대 학습에서 통째 빠진 규칙도 채택돼 있으면 넣음(채택 15 + 보존 1)」은 **일어날 수 없어 지운다** — ㉡ 감사: 규칙표 16 행 가운데 보존 조에 기대는 규칙 하나(`license_objection_60d`)는 판정 시트에서 빠져(시트의 규칙 행 15) 채택될 수 없다. 그 규칙을 넣으려면 새 시트·재판정이 필요하고, 새 시트가 승인 별칭을 옮기면 `trainset_build_law`(`calc_sheet` 를 `@approved` 로 받음)가 낡는다(뒤 단계가 앞 단계를 낡게 하지 않는 원칙과 충돌). 그래서 **대상 = 15 규칙**(실제 수는 묶음 measure `counts.rules` 가 정본) |
 | 기산일 | config 창(21.7 — 학습 창 2021-04-01~2023-10-31 밖, 공휴일 표 끝 안)의 평일. 만료일(휴일 연장 포함)이 공휴일 표 밖이면 그 날짜는 후보에서 뺌(`beyond_holiday_table`) |
 | 틀 | **평가 전용 틀 `tmpl-calc-eval-1`**(코드 상수, 4 개 이상 — 자리는 학습 틀과 같은 뜻의 {역할 일반명, 사건 종류, 기산일}만, 기산점·기간 이름은 규칙 행에서 가져옴, 사람 이름 없음, 자리 밖 고정 글이 학습 틀 다섯 어느 것과도 같지 않음 — 시작 전 상수 검사) |
-| 고르기·규모 | 규칙마다 `per_rule` 개(config): 후보 (틀, 기산일)를 sha256(`calc-eval:<seed>:<rule_id>:<틀 id>:<날짜>`) 순으로, 틀마다 ⌈per_rule ÷ 틀 수⌉ 이하. 결정 범위 480~640(16 규칙 × 30~40 — D2-0544 ①) |
+| 고르기·규모 | 규칙마다 `per_rule` 개(config): 후보 (틀, 기산일)를 sha256(`calc-eval:<seed>:<rule_id>:<틀 id>:<날짜>`) 순으로, 틀마다 ⌈per_rule ÷ 틀 수⌉ 이하. **15 규칙 × 40 = 600**(결정 범위 480~640 안 — D2-0544 ①; 처음 문안의 「16 규칙 × 40 = 640」은 S5 로 고침 — 사람 결정 필요 없음) |
 | 프롬프트 | 틀 상황 + 「<사건 종류>의 <기간 이름>이 끝나는 날은?」 + 답 꼴 지시 「마지막 줄에 `답: YYYY-MM-DD`」 — 근거 조 글 없음(학습 강화학습 꼴과 같은 닫힌 책) |
 | 정답 · 채점 | 날짜 계산기의 만료일 · `exact-1`(norm date) · 우연 ≈ 0 |
-| 사후 검사 | `eval.calc_disjoint_from_train` — 묶음 프롬프트 가운데 `calc_train` 프롬프트와 글이 같은 것 0 · (규칙, 기산일) 짝 겹침 0 · 학습 기산일이 모두 config 창 밖 |
-| 하위 행 | 학습에 나온 규칙 / 보존 규칙 · 휴일 연장이 일어난 문항 · 규칙 |
-| 한계(고정 문구) | 규칙표가 틀리면 학습과 평가가 함께 틀려 평가가 잡지 못함 — 규칙표 정확성은 두 에이전트 판정 파일(D2-0520)에 기댐. 기간 단위는 일·월·년만 |
+| 사후 검사 | `eval.calc_disjoint_from_train` — 묶음 프롬프트 가운데 `calc_sft`·`calc_rl` 프롬프트와 글이 같은 것 0 · (규칙, 기산일) 짝 겹침 0 · 학습 기산일이 모두 config 창 밖 |
+| 하위 행 | 휴일 연장이 일어난 문항 · 규칙(처음 문안의 「학습에 나온 규칙 / 보존 규칙」 행은 보존 규칙이 늘 0 이라 지움 — S5) |
+| 한계(고정 문구) | 규칙표가 틀리면 학습과 평가가 함께 틀려 평가가 잡지 못함 — 규칙표 정확성은 두 에이전트 판정 파일(D2-0520)에 기댐. 기간 단위는 일·월·년만. 학습에서 빠진 규칙(보존 조에 기댄 규칙)은 재지 않음 — 이 묶음은 「학습한 규칙을 보지 않은 날짜·틀에 적용」만 잰다 |
 | 고정 시점 | 「강화학습 전 고정」(D2-0544 ⑥): 이 묶음은 rl 혼합 전에 승인하고 `selected_ids_sha256` 를 분석 계획 고정 문서에 적음 |
 
 #### 21.3.3 타입 초안 — `held_suite`(types.toml 반영은 구현 회차 — record 문자열은 시험 오라클이 파싱하므로 시험과 한 커밋)
 
-- files `held_suite.json`, `items/shard_{idx:06d}.jsonl.zst`. 줄 = `{id, task, group_id, stratum, reason, prompt{text}, context{text} | null, expected[], gold{}, verifier{ref, args, sha256}, answer_in_prompt, exposure{source_text}, block_view{question, answer}, src{}}` — `gold` = 과제별 덧정답(근거 충실성: 극성·사람 근거 글 목록 · 실제 사건 적용: 없음), `group_id` = 보존 목록 묶음(기한 계산은 `calc:<rule_id>`), `src` = 하위 행 칸(심급·연도·원천·분류·사유).
+- files `held_suite.json`, `items/shard_{idx:06d}.jsonl.zst`. 줄 = `{id, task, group_id, stratum, reason, prompt{text}, context{text} | null, expected[], gold{}, verifier{ref, args, sha256}, answer_in_prompt, exposure{source_text}, block_view{question, answer}, src{}}` — `gold` = 과제별 덧정답(근거 충실성: 극성·사람 근거 글 목록 · 실제 사건 적용: 없음), `group_id` = 보존 목록 묶음(기한 계산은 `calc:<rule_id>`, 법령 근거 찾기는 `law:<정답 조 열쇠>` — 보존 목록 단위가 아니라서, S8), `src` = 하위 행 칸(심급·연도·원천·분류·사유).
 - `held_suite.json` = `{task, rule, rule_sha256, verifier{ref, version, sha256}, seed, size, strata[], selected_ids_sha256, inputs[{role, content_id}], counts{eligible, selected, by_stratum{}, scored}, excluded{<사유>: n}, chance{}}`.
 - checks: `layout.held_shards` · `jsonl.parse_utf8` · `held.required_fields` · `held.order_by_id` · `held.header`(셈 = 줄 수, `selected_ids_sha256` 다시 셈) · `held.prompt_no_expected`(노출을 고르기 전에 빼는 과제는 정답 열쇠가 프롬프트에 0 — 다시 셈). requires: `held.verifier_known`(소비자 `heldeval` 이 아는 검증기 판·sha256).
 - `case_suite`(§20.8)는 이 타입으로 합침 — 줄 `prompt{facts}` → `prompt.text`, `src{trailField, 연도}` 그대로.
-- **`heldsuite` 선언 초안**(tool.toml 은 구현 회차): 소비 — `registry`(id_registry, 제어) · `case_qa`(qa_jsonl 하나) · `law_qa`(qa_jsonl 여럿) · `statute`(clean_text_jsonl) · `issue_qa`(qa_jsonl 하나) · `passage`(clean_text_jsonl) · `exclude_suite`(held_suite, 제어) · `prec`(clean_text_jsonl) · `calc_train`(sft_jsonl·rl_tasks 여럿, 제어) — 모두 `required = false`, 과제마다 필요한 역할은 precheck **`inputs.task_roles`**(과제 → 필수·허용 역할 표, 표 밖 역할이 오거나 필수가 없으면 `input_invalid`). 산출 — `held_suite`(held_suite, provenance derived, 재료 역할은 carries, 제어 역할은 carries 아님). 그 밖 precheck: `params.outdated`·`params.schema`·`inputs.manifest`·`inputs.registry_qa_lineage`(§20.8 — 반입 기록 판이 보존 목록 parents 에 있음; 아니면 `held_input_mismatch` ← §20 `cases_input_mismatch` 의 일반형)·`inputs.registry_version`·`inputs.rule_articles_present`(기한 계산)·`inputs.review_pin`(기한 계산 — 판정 파일 sha256)·`upstream.revoked`·`rights.evaluate_allowed`·`output.dir_writable`·`output.by_key`. 오류 더함: `held_empty`(input, 2 — 「고른 문항이 0 입니다 — 보존 목록 판과 원천 이름을 확인합니다」)·`held_short`(input, 2 — 「적격 문항이 규모보다 적습니다(<n>/<규모>) — 층 순서·제외 사유 measure 를 보고 사람이 규모를 정합니다」, 조용히 적게 내지 않음).
+- **`heldsuite` 선언 초안**(tool.toml 은 구현 회차 — 〔보완〕 역할 셋 더하고 하나를 둘로 나눔): 소비 — `registry`(id_registry, 제어) · `case_qa`(qa_jsonl 하나) · `law_qa`(qa_jsonl 여럿) · `law_train`(sft_jsonl 여럿, 제어 — S6) · `statute`(clean_text_jsonl) · `issue_qa`(qa_jsonl 하나) · `passage`(clean_text_jsonl) · `exclude_suite`(held_suite, 제어) · `prec`(clean_text_jsonl) · `calc_sft`(sft_jsonl 하나, 제어) · `calc_rl`(rl_tasks 하나, 제어 — S7: 옛 `calc_train` 을 나눔) · `calc_sheet`(audit_sheet 하나, 제어 — S4) — 모두 `required = false`, 과제마다 필요한 역할은 precheck **`inputs.task_roles`**(과제 → 필수·허용 역할 표, 표 밖 역할이 오거나 필수가 없으면 `input_invalid`). 산출 — `held_suite`(held_suite, provenance derived, 재료 역할은 carries, 제어 역할은 carries 아님). 그 밖 precheck: `params.outdated`·`params.schema`·`inputs.manifest`·`inputs.registry_qa_lineage`(§20.8 — 반입 기록 판이 보존 목록 parents 에 있음; 아니면 `held_input_mismatch` ← §20 `cases_input_mismatch` 의 일반형. 〔보완 — 감사 S6〕 **보존 단위 재료 역할 `case_qa`·`issue_qa` 에만** 건다 — ㉡ 감사: 보존 목록 v0.1 의 부모 반입은 019·115·형사법·016·신뢰성 벤치 다섯이고 행정법 반입은 없어, 일반형으로 걸면 법령 근거 찾기의 행정법 입력이 거부됨) · **`inputs.law_train_pin`**(S6 — `law_qa` 마다 그 content_id 를 `qa` 역할 부모로 가진 `law_train` 산출이 정확히 하나 있고, 그 산출의 `registry_final` 부모 = `registry` content_id; 아니면 `held_input_mismatch` — 「trainset 이 같은 반입 판·같은 보존 목록 판으로 뺀 몫」의 증거) · **`inputs.calc_sheet_pin`**(S4 — `calc_sheet` content_id = `calc_sft`·`calc_rl` 산출의 `calc_sheet` 부모; 아니면 `held_input_mismatch` — 학습이 쓴 판정 시트와 같은 판으로 채택을 봄)·`inputs.registry_version`·`inputs.rule_articles_present`(기한 계산)·`inputs.review_pin`(기한 계산 — 판정 파일 sha256)·`upstream.revoked`·`rights.evaluate_allowed`·`output.dir_writable`·`output.by_key`. 오류 더함: `held_empty`(input, 2 — 「고른 문항이 0 입니다 — 보존 목록 판과 원천 이름을 확인합니다」)·`held_short`(input, 2 — 「적격 문항이 규모보다 적습니다(<n>/<규모>) — 층 순서·제외 사유 measure 를 보고 사람이 규모를 정합니다」, 조용히 적게 내지 않음).
 
 #### 21.3.4 `heldeval`(§20 `caseeval` 의 일반형)
 
@@ -945,14 +977,21 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 
 분석 계획 고정(장부 P6 행 — 학습 단계 시작 직전, 사람 서명)의 칸 초안이다. 문서 틀·서명 장치는 verdict `prereg` 재정의(verdict.md §12) 몫이고, 새 통계 판 이름(아래 `cbp-1`·`holm-1`)은 그 회차가 verdict 통계 정의(§2)에 고정한다.
 
-| 층 | 무엇 | 효과 · 검정 | 하위 보고(서술 — 검정·보정 없음) |
-|---|---|---|---|
-| **주 결과** | **기출 1,414**(봉인) = `suite-final-heldout-v01`(2026, 418 — tier final_heldout) + `suite-final-aux-v01`(2022~2025, 996 — final_aux) ㉡ | B1 − B0(같은 SFT 아래 — config `eval.final_margin` 주석) 정답률 차. 문항 정오 0/1(학습 시드가 여럿이면 시드 평균 — verdict §2 자료 꼴). 구간·검정 = `cb-1`(층 = 묶음 둘 2026·2022~2025, 묶음 = `group_id`) · `ci-1`, 민감도 `mn-1` | 연도(2022~2026) · 묶음(2026 / 2022~2025) · 시험 종류(공채·승진 — 원천 칸) · 과목(config `holdout.polqa_subject_subscores`) · 「사례 적용」 꼴(§18) · 학습 문서 적중 문항을 뺀 민감도 열(pbench `contam` — 적중 수는 산출 measure 가 정본) |
-| **2차 결과(사전 등록, 셋)** | 실제 사건 적용 288(주 지표 하나 — Q2-185) · 법령 근거 찾기 500(정확 일치) · 기한 계산(정확 일치) | 결과마다 효과·구간(`cb-1` — 묶음 = `group_id`) + 양측 p(`cbp-1` 초안: 같은 재표본 Δ* 에서 p = min(1, 2·min(#{Δ* ≤ 0} + 1, #{Δ* ≥ 0} + 1) ÷ (B + 1))) → **Holm**(`holm-1` — 셋, α = 0.05 = `ci-1` 의 α). **종합 점수 없음**, 주 결과와 합치지 않음. 민감도 `mn-1`(정확 일치 · F1 = 1) | 실제 사건 적용: 과제 둘 × 두 열 · 사유 · 심급 / 법령 근거 찾기: 원천 / 기한 계산: 학습 규칙·보존 규칙 · 휴일 연장 · 규칙 |
-| **3차(서술)** | 115 쟁점 판단 500(`issue-1`) · 판례 참조조문 500(`set-f1-1`) · 근거 충실성 500(`gr-1` 지표 넷) | 결과마다 구간만(검정·보정 없음). 근거 충실성은 「근거를 주는 진단」이라 닫힌 책 결과와 **따로 표** | 형사 / 그 밖 · 시점 분리 / 그 밖 |
-| **보조(서술)** | 기계독해(016 보존 span — 묶음 대기) · 조문 번호(보기 없는 꼴 — 묶음 대기) · 지시 따르기(koifeval + KITE, SNU 는 Q2-187) · 안전·과잉 거절(경찰 과잉 거절셋 — 저작 뒤 · 신뢰성 벤치 회피형 거절률 · KoBBQ) · 일반 능력(KMMLU-Redux · KMMLU-Pro 전체/법률/비법률 · kosimpleqa · HRM8K · MMLU-Pro 법 밖/법) · KBL · KCL | 구간만. 망각 한계 등 기존 설정 그대로(config `safety.*`·`holdout.external_benchmarks` 주석) | 벤치별 기존 하위 점수 |
+〔보완 2026-11-19 — 사람 결정 D2-0547(최종 평가 갈래는 점수를 올릴 학습 데이터를 확보할 수 있는 것만) · D2-0548(일반 능력 벤치는 망각 감시로 반드시, 따로 보고) · D2-0549(지시 따르기 벤치 셋 + 형식 제약 학습 자료) · D2-0546(생성 갈래는 별도 보고)〕 표에 **「짝이 되는 학습 데이터」 열**을 더하고 보조 줄에서 **망각 감시 층**을 떼었다. 짝 열은 조율자 점검(D2-0547 「갈래 구성은 이 원칙으로 다시 점검」)의 갈래별 결과를 옮긴 것이고, 정본 점검표는 조율자 보고 — 이 열과 다르면 점검표가 이김.
 
-- 「보조 1,000 포함 여부」(장부 P6 행 · verdict.md §12 의 칸)는 **D2-0543 ① 로 닫혔다** — 2022~2025 봉인 묶음(실제 996 — 1,000 에서 봉인 제외 등을 뺀 수, `pbench.ledger`)을 주 분석에 포함. 개발용 기출(805)·2022 이전 기출은 넣지 않는다(D2-0544 ②③).
+| 층 | 무엇 | 효과 · 검정 | 하위 보고(서술 — 검정·보정 없음) | 짝이 되는 학습 데이터(D2-0547 — 갈래별) |
+|---|---|---|---|---|
+| **주 결과** | **기출 1,414**(봉인) = `suite-final-heldout-v01`(2026, 418 — tier final_heldout) + `suite-final-aux-v01`(2022~2025, 996 — final_aux) ㉡ | B1 − B0(같은 SFT 아래 — config `eval.final_margin` 주석) 정답률 차. 문항 정오 0/1(학습 시드가 여럿이면 시드 평균 — verdict §2 자료 꼴). 구간·검정 = `cb-1`(층 = 묶음 둘 2026·2022~2025, 묶음 = `group_id`) · `ci-1`, 민감도 `mn-1` | 연도(2022~2026) · 묶음(2026 / 2022~2025) · 시험 종류(공채·승진 — 원천 칸) · 과목(config `holdout.polqa_subject_subscores`) · 「사례 적용」 꼴(§18) · 학습 문서 적중 문항을 뺀 민감도 열(pbench `contam` — 적중 수는 산출 measure 가 정본) | 기출: 원천 원문(본 학습 CPT) · 문답 생성(qagen) · 규칙 문답(trainset CPT 규칙 문답) — 확보 |
+| **2차 결과(사전 등록, 셋)** | 실제 사건 적용 288(**주 지표 = 적용 조문 · 노출 제외 · 평균 F1** — D2-0545 ①, Q2-185 닫힘) · 법령 근거 찾기 500(정확 일치) · 기한 계산 600(15 규칙 × 40 — 정확 일치) | 결과마다 효과·구간(`cb-1` — 묶음 = `group_id`) + 양측 p(`cbp-1` 초안: 같은 재표본 Δ* 에서 p = min(1, 2·min(#{Δ* ≤ 0} + 1, #{Δ* ≥ 0} + 1) ÷ (B + 1))) → **Holm**(`holm-1` — 셋, α = 0.05 = `ci-1` 의 α). **종합 점수 없음**, 주 결과와 합치지 않음. 민감도 `mn-1`(정확 일치 · F1 = 1) | 실제 사건 적용: 주 지표 밖의 셋(죄명 두 열 · 적용 조문 전체 열) · 사유 · 심급 / 법령 근거 찾기: 원천 / 기한 계산: 휴일 연장 · 규칙 | 실제 사건 적용: 형사 판결 변환(trainset 019 학습 몫 — 죄명·참조조문 과제) · 판례 규칙 문답 / 법령 근거 찾기: 학습 몫 형사법·행정법 문답(trainset 법령 문답 과제) · 법령 규칙 문답 / 기한 계산: trainset 기한 계산 과제(T14) — 모두 확보 |
+| **3차(서술)** | 115 쟁점 판단 500(`issue-1`) · 판례 참조조문 500(`set-f1-1`) · 근거 충실성 500(`gr-1` 지표 넷) | 결과마다 구간만(검정·보정 없음). 근거 충실성은 「근거를 주는 진단」이라 닫힌 책 결과와 **따로 표** | 형사 / 그 밖 · 시점 분리 / 그 밖 | 115: 115 학습 몫 변환(trainset) / 근거 충실성: 지시학습 생성(sftgen — 근거 구간) · 115 근거 발췌(trainset) / 판례 참조조문: 판례 규칙 문답(참조조문) — 확보 |
+| **보조(서술)** | 기계독해(016 보존 span — 묶음 대기) · 조문 번호(보기 없는 꼴 — 묶음 대기) · **지시 따르기(koifeval + KITE + SNU Ko-IFEval** — D2-0545 ①·D2-0549, Q2-187 닫힘) · 안전·과잉 거절(경찰 과잉 거절셋 — 저작 뒤 · 신뢰성 벤치 회피형 거절률) · KBL · KCL | 구간만. 망각 한계 등 기존 설정 그대로(config `safety.*`·`holdout.external_benchmarks` 주석) | 벤치별 기존 하위 점수 | 기계독해: 학습 몫 독해 변환(AI Hub 독해 원천 — 조율자 점검표에서 확인) / 조문 번호: trainset 조문 번호 과제 / 지시 따르기: **형식 제약 지시 학습·강화학습 자료 — 새로 만듦**(D2-0549: 기존 지시학습 문답에 형식 조건을 붙이고 규칙 검증기로 확인, 검증기 = 강화학습 보상; 담당·도구는 그 계약 회차 — trainset 새 과제 추천; 벤치 문항·틀은 학습에 쓰지 않음 — 추가 차단 목록) / 안전·과잉 거절: SQuARe·안전 자료(config `sft.general_safety_sources`) + **경찰 과잉 거절 학습 쌍 — 새로 만듦, 조건부**(조율자 점검표의 조건) / KBL·KCL: **조율자 점검 대기**(후보 = 법령·판례 규칙 문답·문답 생성 — 짝이 확인되기 전에는 채택 보류, D2-0547) |
+| **망각 감시(서술 — D2-0548, 반드시 포함·따로 보고)** | KMMLU-Redux · KMMLU-Pro(전체/법률/비법률) · HAE-RAE(반입 여부는 조율자 확인 — D2-0548 의 예시, D2-0549 반입 대기 목록에는 없음) · kosimpleqa · KoBBQ · HRM8K · MMLU-Pro(법 밖/법) | 구간만. 기준점(학습 전)과의 차를 「떨어지지 않았는가」로 읽음 — 참고 선은 기존 설정(config `stop_rule.forgetting_limits` — D2-0420 으로 판정 문턱이 아닌 참고 선). 다른 층과 한 표에 섞지 않고 **「망각 감시」 표로 따로** | 벤치별 기존 하위 점수(KMMLU-Pro·MMLU-Pro 의 법률 하위는 도메인 효과가 섞일 수 있어 법 밖 하위를 망각 판단의 주 읽기로 — sources.toml KMMLU-Pro 행 주석 그대로, MMLU-Pro 는 반입 때 같은 꼴) | **해당 없음 — D2-0547 의 예외**(D2-0548: 점수를 올리는 대상이 아니라 도메인 학습으로 일반 능력이 떨어지지 않았는지 보는 감시) |
+| **생성 갈래(별도 — D2-0546, 자리)** | 생성 평가 묶음(조사 `docs/research/2026-11-19_generated-eval-design.md` — 생산 계약 회차 뒤 확정) | 구간만. 주 결과(사람 저작 기출)와 섞지 않음 · 봉인 생성 갈래(final_gen)도 이 층 | 그 계약이 정함 | 조사 문서 §3 갈래 표의 짝 열(갈래마다 — 짝이 없는 갈래는 D2-0547 로 넣지 않음) |
+
+- 「보조 1,000 포함 여부」(장부 P6 행 · verdict.md §12 의 칸 — 두 곳에도 닫힘을 적음, 보완 회차 S12)는 **D2-0543 ① 로 닫혔다** — 2022~2025 봉인 묶음(실제 996 — 1,000 에서 봉인 제외 등을 뺀 수, `pbench.ledger`)을 주 분석에 포함. 개발용 기출(805)·2022 이전 기출은 넣지 않는다(D2-0544 ②③).
+- **고정 각주(D2-0545 ① — Q2-186 (가))**: 지시 따르기·망각 감시 표의 HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 결과 옆에 「학습 문서(웹 말뭉치 등) 쪽 겹침을 대조하지 않았습니다 — 문답 쪽 차단만(21.2.5)」. 문서 쪽 대조가 있는 다른 벤치와 구분해 읽게 한다.
+- **고정 각주(감사 S18 — 한계)**: 신뢰성 벤치(aihub_trustbench)는 권리상 학습이 허용된 원천이라 추가 차단 목록 입력(평가 전용 원천만)과 폐포 시험 밖이다 — 보존 목록 id 층으로만 막히고 질문 열쇠 차단은 없음. 회피형 거절률은 이 한계를 적고 보조로만 읽는다.
+- **짝 학습 데이터 규칙(D2-0547)**: 새 갈래를 더할 때마다 이 표의 짝 열을 함께 채운다. 짝 열이 「점검 대기」인 갈래는 분석 계획 고정 문서에 넣지 않는다(조율자 점검표가 짝을 확인하면 넣음). 망각 감시 층만 예외(D2-0548).
 - 표 순서·고정 문구: 첫 줄 = 사람 저작만(config `eval.main_table_first_row`) — 생성 문항 봉인 묶음(final_gen)은 그 아래 보조 줄. 열린 묶음은 조회 기록 줄(21.4)을 함께. 계획 밖 분석은 「탐색적」 표시. 2차 결과 셋의 묶음 `selected_ids_sha256` 와 묶음 content_id 를 문서에 적는다.
 - 검정력 참고(조사 §2.3·§5 — ㉡): 기출 1,414 의 최소 검출 차이 약 3.3~4.1%p(엇갈림 0.20~0.30), 과제 500 은 약 5.6~6.9%p. 부록에만 적고 사후 검정력은 보고하지 않는다(verdict §2 「채택하지 않음」).
 
@@ -960,17 +999,19 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 
 | 단계 · run | 명령 | 입력 | 설정(params_from_config) | 출력 |
 |---|---|---|---|---|
-| `eval_held_case` · `v01` | heldsuite | `registry` = `art://pbench/id-registry-v01@v2` · `case_qa` = `art://ingest/aihub-019-qa@approved` | `task` ← `eval.held_suites.task_ids.case` | `held_suite` → `held-suite-case-v01` |
-| `eval_held_law` · `v01` | heldsuite | `registry` · `law_qa` = [`aihub-criminal-qa@approved`, `aihub-admin-qa@approved`] · `statute` = `art://prep/law-clean@approved` | `task` ← `…task_ids.law_basis` · `seed` · `size` · `strata` ← `eval.held_suites.strata.law_basis` | `held-suite-law-v01` |
-| `eval_held_issue` · `v01` | heldsuite | `registry` · `issue_qa` = `aihub-115-qa@approved` · `passage` = `art://prep/aihub-115-clean@approved` | `task` · `seed` · `size` · `strata` ← `…strata.issue` | `held-suite-issue-v01` |
-| `eval_held_grounding` · `v01` | heldsuite | ③ 과 같음 + `exclude_suite` = `art://eval/held-suite-issue-v01@approved` | `task` · `seed` · `size` · `strata` ← `…strata.issue` | `held-suite-grounding-v01` |
-| `eval_held_prec` · `v01` | heldsuite | `registry` · `prec` = `art://prep/precedent-clean@approved` | `task` · `seed` · `size` · `strata` ← `…strata.prec_articles` | `held-suite-prec-v01` |
-| `eval_held_calc` · `v01` | heldsuite | `statute` = `law-clean@approved` · `calc_train` = [`art://trainset/law-sft@v<N>`, `art://trainset/law-rl@v<N>`](배선 때 승인 판 번호) | `task` · `seed` · `deadline` ← `eval.held_suites.deadline` · `review_path` ← `trainset.rule_calc.filled_path` · `review_sha256` ← `trainset.rule_calc.filled_sha256` · `reviewers` ← `trainset.rule_calc.reviewers`(잎 셋만 — `trainset.rule_calc` 덩이째 읽으면 학습 쪽 값 `per_rule_max` 가 바뀔 때 고정한 평가 묶음이 낡음) | `held-suite-calc-v01` |
-| `eval_trainblock` · `v01` | trainblock | `bench_qa` = 평가 전용 반입 산출 전부(지금 `polqa-v1-qa`·`polqa-v1-heldout-qa`·`bench-kbl-qa`·`bench-kcl-qa`·`bench-kobbq-qa`·`bench-kosimpleqa-qa`·`bench-kmmlu-redux-qa`·`bench-kmmlu-pro-qa`·`bench-koifeval-qa` + 새 반입) · `suites` = 위 여섯 `@approved` | — | `blocklist` → `blocklist-ext-v01` |
-| `eval_held_baseline_<과제>` · `eval_held_final_<과제>` | heldeval | `held` = 그 묶음 `@approved` · `model`(기준점: `each_model`, 최종: 분석 계획에 적은 모델) | `bootstrap_n` ← `eval.bootstrap_n` | `held-baseline-<과제>` · `held-final-<과제>` |
+| `eval_held_case` · `v01` | heldsuite | `registry` = `art://pbench/id-registry-v01@v2` · `case_qa` = `art://ingest/aihub-019-qa@v<N>` | `task` ← `eval.held_suites.task_ids.case` | `held_suite` → `held-suite-case-v01` |
+| `eval_held_law` · `v01` | heldsuite | `registry` · `law_qa` = [`aihub-criminal-qa@v<N>`, `aihub-admin-qa@v<N>`] · `law_train` = [`art://trainset/aihub-criminal-sft@v<N>`, `art://trainset/aihub-admin-sft@v<N>`] · `statute` = `art://prep/law-clean@v<N>` | `task` ← `…task_ids.law_basis` · `seed` · `size` · `strata` ← `eval.held_suites.strata.law_basis` | `held-suite-law-v01` |
+| `eval_held_issue` · `v01` | heldsuite | `registry` · `issue_qa` = `aihub-115-qa@v<N>` · `passage` = `art://prep/aihub-115-clean@v<N>` | `task` · `seed` · `size` · `strata` ← `…strata.issue` | `held-suite-issue-v01` |
+| `eval_held_grounding` · `v01` | heldsuite | ③ 과 같음 + `exclude_suite` = `art://eval/held-suite-issue-v01@v<N>` | `task` · `seed` · `size` · `strata` ← `…strata.issue` | `held-suite-grounding-v01` |
+| `eval_held_prec` · `v01` | heldsuite | `registry` · `prec` = `art://prep/precedent-clean@v<N>` | `task` · `seed` · `size` · `strata` ← `…strata.prec_articles` | `held-suite-prec-v01` |
+| `eval_held_calc` · `v01` | heldsuite | `statute` = `law-clean@v<N>` · `calc_sft` = `art://trainset/law-sft@v<N>` · `calc_rl` = `art://trainset/law-rl@v<N>` · `calc_sheet` = `art://trainset/trainset-rule-table-sheet@v<N>`(셋 모두 `trainset_build_law` 의 같은 실행이 쓴 판 — precheck `inputs.calc_sheet_pin`) | `task` · `seed` · `deadline` ← `eval.held_suites.deadline` · `review_path` ← `trainset.rule_calc.filled_path` · `review_sha256` ← `trainset.rule_calc.filled_sha256` · `reviewers` ← `trainset.rule_calc.reviewers`(잎 셋만 — `trainset.rule_calc` 덩이째 읽으면 학습 쪽 값 `per_rule_max` 가 바뀔 때 고정한 평가 묶음이 낡음) | `held-suite-calc-v01` |
+| `eval_trainblock` · `v01` | trainblock | `bench_qa` = 평가 전용 반입 산출 전부(지금 `polqa-v1-qa`·`polqa-v1-heldout-qa`·`bench-kbl-qa`·`bench-kcl-qa`·`bench-kobbq-qa`·`bench-kosimpleqa-qa`·`bench-kmmlu-redux-qa`·`bench-kmmlu-pro-qa`·`bench-koifeval-qa` + 새 반입 KITE·SNU Ko-IFEval·HRM8K·MMLU-Pro — 모두 `@v<N>`) · `suites` = 위 여섯 `@v<N>`(폐포 시험 21.2.3 ⑩) · `gen_suites` = 생성 평가 묶음(그 계약 뒤) | — | `blocklist` → `blocklist-ext-v01` |
+| `eval_gennear` · `v01`(생성 평가 묶음이 생긴 뒤) | gennear | `gen` = 생성 평가 묶음 `@v<N>` · `near_qagen`·`near_sftgen`·`near_sft`·`near_rl`·`near_pref`·`near_cptqa` = 본 학습 혼합이 받을 학습 산출 전부 `@v<N>`(mix `inputs.near_covered` 가 대조) | `near_dup` ← `holdout.near_dup`(잎 하나 — 기존 사람 값) | `blocklist` → `blocklist-near-v01` |
+| `eval_held_baseline_<과제>` · `eval_held_final_<과제>` | heldeval | `held` = 그 묶음 `@v<N>` · `model`(기준점: `each_model`, 최종: 분석 계획에 적은 모델) | `bootstrap_n` ← `eval.bootstrap_n` | `held-baseline-<과제>` · `held-final-<과제>` |
 
 - `task` 는 레시피에 리터럴 자리가 없어 config 의 배선 값으로 준다(trainset `sheet_frames` 와 같은 꼴). 소비 역할 이름 = 파라미터 이름(spine). 같은 명령의 소비 역할은 과제마다 필요한 것만 주고, 빠진 역할은 precheck `inputs.task_roles` 가 거부(조용히 다른 과제로 돌지 않음).
-- 표본 먼저: 단계마다 `pmodel run <단계> --limit 50` → `pmodel show` → 전체 → 사람 승인. 순서 = 묶음 여섯(③ → ④) → `eval_trainblock` → 본 학습 mix 배선(`blocklist_add` 에 `blocklist-ext-v01`).
+- 표본 먼저: 단계마다 `pmodel run <단계> --limit 50` → `pmodel show` → 전체 → 사람 승인. 순서 = 묶음 여섯(③ → ④) → `eval_trainblock` → (생성 평가 묶음이 있으면 학습 생성 전체가 끝난 뒤) `eval_gennear` → 본 학습 mix 배선(`blocklist_add` 에 `blocklist-ext-v01`·`blocklist-near-v01`).
+- 〔보완 — S9〕 위 표의 `@v<N>` 은 배선 회차가 그 시점 승인 판 번호로 적는다(`@approved` 금지 — 계약 시험). 앞 묶음(예: ③)을 새 판으로 승인하면 뒤 run 의 `@v<N>` 을 사람이 고쳐야 따라온다 — 분석 계획 고정 뒤에는 고치지 않는다.
 
 ### 21.7 새 설정 키(제안 — `recipes/police/config/eval.yaml` 끝에 **주석으로만** 적음, 실키 전환은 배선 회차가 시험 선언 집합과 함께)
 
@@ -978,33 +1019,55 @@ HRM8K·MMLU-Pro·KITE·SNU Ko-IFEval 은 정제 교차 단계의 평가 목록(`
 |---|---|---|
 | `eval.held_suites.seed` | 0 | 표본 해시 씨앗(다른 보존 도구 기본값과 같은 꼴) — 바꾸면 묶음이 바뀜 |
 | `eval.held_suites.size` | 500 | D2-0544 ④ 「과제마다 500」 — 법령 근거 찾기·쟁점 판단·근거 충실성·판례 참조조문(실제 사건 적용은 288 전부, 기한 계산은 아래) |
-| `eval.held_suites.strata` | `law_basis: [aihub_criminal, aihub_admin]` · `issue: [criminal, other]` · `prec_articles: [time_split, other]` | 「앞 층부터 채움」 순서 — 조사 §5 의 「형사 우선」·「시점 분리 우선」(형사 우선의 뜻은 Q2-188) |
+| `eval.held_suites.strata` | `law_basis: [aihub_criminal, aihub_admin]` · `issue: [criminal, other]` · `prec_articles: [time_split, other]` | 「앞 층부터 채움」 순서 — 조사 §5 의 「형사 우선」·「시점 분리 우선」. 115 쟁점 판단(근거 충실성도 같은 층)의 「형사부터 채움」은 사람 결정 D2-0545 ①(Q2-188 닫힘), 법령 근거 찾기의 층 순서는 계약 처음 설계(21.3.2 ②) |
 | `eval.held_suites.deadline.base_window` | `{from: "2023-11-01", to: "2024-12-31"}` | 학습 창(2021-04-01~2023-10-31 — trainset §5.8 계약 상수) 바로 뒤부터 공휴일 표 `holidays-1` 끝까지. 2025 이후는 공휴일 표 새 판과 재판정이 필요해 넣지 않음 |
-| `eval.held_suites.deadline.per_rule` | 40 | 결정 범위 30~40(D2-0544 ① 480~640) 안 — 큰 쪽(짧은 생성이라 비용 작음). 실현 가능 ㉠: 규칙표 16 행(`rules_calc.py` — 읽기만) 가운데 가장 긴 기간은 1년 하나, 그 규칙도 만료일이 2024 안에 드는 기산일(2023-11-01~12-29 평일) 42 × 틀 4 이상 = 168 후보. 16 × 40 = 640 |
+| `eval.held_suites.deadline.per_rule` | 40 | 결정 범위 30~40(D2-0544 ① 480~640) 안 — 큰 쪽(짧은 생성이라 비용 작음). 실현 가능 ㉠: 규칙표 16 행(`rules_calc.py` — 읽기만) 가운데 가장 긴 기간은 1년 하나, 그 규칙도 만료일이 2024 안에 드는 기산일(2023-11-01~12-29 평일) 42 × 틀 4 이상 = 168 후보. 〔보완 — 감사 S5〕 대상 = 판정 시트의 채택 규칙 15(보존 조에 기댄 규칙 하나는 시트에 없음 — 21.3.2 ⑥) → **15 × 40 = 600**(처음 문안 「16 × 40 = 640」을 고침) |
 | `eval.held_suites.task_ids` | `{case: case, law_basis: law_basis, issue: issue, grounding: grounding, prec_articles: prec_articles, deadline: deadline}` | 배선 값(사람 값 아님) |
 
 ### 21.8 구현 회차 순서와 영향받는 도구
 
 | 회차 | 담당 | 할 일 |
 |---|---|---|
-| H0 | 사람 · 조율자 | Q2-185~188 결정. 새 벤치 반입(KITE·HRM8K·MMLU-Pro, Q2-187 이면 SNU) — sources.toml 평가 전용 행·켜기 키·사람 승인 네트워크 1회(`docs/data/external-intake-procedure.md`). 섞기 전에 끝나야 함 |
-| H1 | tool-builder eval · test-engineer | 타입 `held_suite`·`held_results`(types.toml·tool.toml 한 커밋 — §20.8 의 두 타입 대신), `heldsuite` 의 `case`·`law_basis`·`prec_articles`(기계 사본: `_vendor/pmodel_verify` + trainset 조 열쇠·구간 함수). eval `[compat]` 전후 `pmodel status` 대조 |
-| H2 | 같음 | `issue`·`grounding`(지문 함수 사본 · 규칙 `gr-1`) · `deadline`(규칙표·날짜 계산기·공휴일 표·관문 함수 사본 + 평가 전용 틀 `tmpl-calc-eval-1`) |
-| H3 | 같음 | `trainblock`(`norm-1` 사본 + pbench·mix 사본과 결과 같음 시험) + 계약 시험(21.2.3 ⑨ 입력 목록 폐포 — `packages/pmodel-testing`) |
+| H0 | 사람 · 조율자 | ~~Q2-185~188 결정~~ → D2-0545 ① 로 닫힘. 새 벤치 반입(KITE·SNU Ko-IFEval·HRM8K·MMLU-Pro — D2-0545 ①·D2-0549; HAE-RAE 는 조율자 확인) — sources.toml 평가 전용 행·켜기 키·사람 승인 네트워크 1회(`docs/data/external-intake-procedure.md`). 섞기 전에 끝나야 함. D2-0547 갈래 점검표(KBL·KCL·기계독해 짝 확인) |
+| H1 | tool-builder eval · test-engineer | 타입 `held_suite`·`held_results`(types.toml·tool.toml 한 커밋 — §20.8 의 두 타입 대신), `heldsuite` 의 `case`·`law_basis`·`prec_articles`(기계 사본: `_vendor/pmodel_verify` + trainset 조 열쇠·구간 함수), precheck `inputs.registry_qa_lineage`(보존 단위 역할만)·`inputs.law_train_pin`. eval `[compat]` 조건 = 전후 `pmodel status` 대조 **와** `forms`·`formcheck` 산출(표지·시트·확인)이 고치기 전과 바이트 같음 시험(tools/eval/tool.toml `[compat]` 주석의 조건 — 감사 S13; 못 보이면 그 회차가 commands 에서 둘을 뺌) + EV-20 evaluate 바이트 불변 |
+| H2 | 같음 | `issue`·`grounding`(지문 함수 사본 · 규칙 `gr-1`) · `deadline`(규칙표·날짜 계산기·공휴일 표·관문 함수 사본 + 평가 전용 틀 `tmpl-calc-eval-1` · 역할 `calc_sft`·`calc_rl`·`calc_sheet` · precheck `inputs.calc_sheet_pin`) |
+| H3 | 같음 | `trainblock`(`norm-1` 사본 + pbench·mix 사본과 결과 같음 시험 · 질문 글 읽기와 흔한 질문 규칙 · `eval.trainblock_source_nonzero` · `gen_suites` 자리는 생산 계약 뒤) + 계약 시험(21.2.3 ⑨ 입력 목록 폐포 · ⑩ 묶음 폐포 · 21.3.1 `@approved` 금지 — `packages/pmodel-testing`) |
 | H4 | 같음 | `heldeval`(§20 C2 의 일반형 — 렌더·`gr-1` 채점·구간) |
+| H4b | tool-builder mix · test-engineer | **mix 판 8**(mix.md §26 — 차단 재료 `bm-1`·`inputs.registry_v01_matches_ext`·`inputs.near_covered`·원천별 탈락 measure). 본 학습 mix 배선(H8) 전 |
+| H4c | tool-builder eval · test-engineer | `gennear`(21.2.7) — 생성 평가 묶음 생산 계약이 정해진 뒤. 근접 함수·`bm-1` 기계 사본, types `blocklist` 주석에 「eval `gennear` 의 파생 층 열쇠는 평가 문항이 아니라 근접한 학습 기록의 질문 글 해시」 한 줄(record 문자열은 그대로) |
 | H5 | contract-designer | 레시피 배선(21.6) · config 실키(21.7 — 시험 선언 집합 동반) |
 | H6 | 사람 | 표본 → 전체 → 승인: 묶음 여섯 → `eval_trainblock`. 산출마다 data-engineer 검증(법령 근거 찾기 재료 = trainset 보존 빠짐 기록 · 2,011 이 생성 도구 예시에 쓰였는지 · 근거 발췌가 지문에 있는 비율) |
 | H7 | verdict 재정의 회차 | `cbp-1`·`holm-1` 통계 판 · 보고 표 · 분석 계획 고정 문서(21.5 를 칸으로) |
-| H8 | contract-designer | 본 학습 mix 배선 때 `blocklist_add` 에 `blocklist-ext-v01` |
+| H8 | contract-designer | 본 학습 mix 배선 때 `blocklist_add` 에 `blocklist-ext-v01`(생성 평가 묶음이 있으면 `blocklist-near-v01` 도) |
 
-**영향받는 도구 목록**: ① **eval** — 명령 셋·타입 둘·규칙 파일 넷(`rc-1`·`hs-*`·`gr-1`·`tb-1`)·기계 사본(검증기·trainset 함수·`norm-1`) ② **mix** — 문안 한 줄(mix.md §18.1), 코드 없음, 배선 때 목록 ③ **verdict** — 재정의 회차(통계 판 이름·보고 표) ④ **ingest** — 새 벤치 반입(어댑터 `bench_items` 를 쓸 수 있는지는 그 회차) ⑤ **pmodel-testing** — 입력 목록 폐포 시험 ⑥ **trainset** — 영향 없음(코드·산출 그대로 — 사본만 떠 감, 원본이 바뀌면 eval 의 사본 시험이 실패해 알림) ⑦ **pbench·derive** — 영향 없음(봉인 그대로) ⑧ **prep** — 영향 없음(Q2-186 (나)를 고르면 그때) ⑨ **pmodel-verify** — 고치지 않음(`gr-1` 은 eval 규칙).
+**영향받는 도구 목록**(〔보완〕 고친 곳 굵게): ① **eval** — 명령 ~~셋~~ **넷(`gennear` 더함)**·타입 둘·규칙 파일 ~~넷~~ **다섯**(`rc-1`·`hs-*`·`gr-1`·`tb-1`·**`gn-1`**)·기계 사본(검증기·trainset 함수·`norm-1`·**mix `bm-1`·근접 함수**) ② **mix** — ~~문안 한 줄(mix.md §18.1), 코드 없음~~ **판 8 문안(mix.md §26 — 코드 고침: sft·blend·rl 의 차단 재료 읽기·사전 검사 둘·measure 하나; 동결 `cpt`·`count` 는 그대로 `[compat]`)**, 배선 때 목록 ③ **verdict** — 재정의 회차(통계 판 이름·보고 표) ④ **ingest** — 새 벤치 반입(어댑터 `bench_items` 를 쓸 수 있는지는 그 회차) ⑤ **pmodel-testing** — 입력 목록 폐포 시험 ⑥ **trainset** — 영향 없음(코드·산출 그대로 — 사본만 떠 감, 원본이 바뀌면 eval 의 사본 시험이 실패해 알림) ⑦ **pbench·derive** — 영향 없음(봉인 그대로) ⑧ **prep** — 영향 없음(Q2-186 (나)를 고르면 그때) ⑨ **pmodel-verify** — 고치지 않음(`gr-1` 은 eval 규칙).
+
+**구현 회차로 넘긴 것(보완 회차 — 감사 S14~S18, 문안만 정함)**:
+
+| 감사 | 무엇 | 담당 · 회차 |
+|---|---|---|
+| S14 | 단계 격리 시험의 소유표 — `test_fx_stage_isolation_te.py` 의 `OWNER_STAGES["eval.yaml"]`: `eval.held_suites` 를 실키로 바꾸면 eval.yaml 이 (추가 차단 목록을 거쳐) 본 학습 mix 의 상류가 됨. 21.7 의 `test_p1_close_te.py` 선언 집합과 함께 고침 | test-engineer · H5 |
+| S15 | 과제마다 `block_view.question` 의 정의 — 실제 사건 적용(사실 칸 이음 프롬프트에서 지시문을 뺀 글) · 판례 참조조문(판시사항 구간) · 기한 계산(틀 상황 + 물음 문장, 답 꼴 지시 뺌) · 법령 근거 찾기·쟁점 판단·근거 충실성(원천 질문 칸). 구현이 이 정의로 짓고 묶음 머리에 과제별 `block_view_rule` 문자열을 적음 | tool-builder eval · H1·H2 |
+| S16 | 기한 계산 규칙 15 개가 평가 날짜 창(2023-11~2024-12)에 시행 중이었는지 — 규칙표에 시행일 칸이 없음 ㉡. data-engineer 가 근거 조 개정 이력을 확인해 measure 로 적고, 창 안 개정이 있는 규칙은 사람에게 보고. 묶음이 규칙 15 개라 규칙 묶음 붓스트랩 구간이 불안정할 수 있음 — verdict 재정의 회차(H7)가 구간 방식을 정함 | data-engineer · H6 / verdict · H7 |
+| S17 | 조사 문서 `docs/research/2026-11-19_final-eval-expansion.md` 의 삭제된 「공개 14일 규칙」 잔존(192·364·386행) — 이 회차가 정정 표시를 붙임(본문은 그대로) | 끝남(보완 회차) |
+| S18 | 신뢰성 벤치는 권리상 학습 허용이라 추가 차단 목록 밖 — 한계 각주로 둠(21.5) | 끝남(문안) |
 
 ### 21.9 v1 에서 가져온 것 · 버린 것(D2-0054)
 
 - 읽은 곳(읽기만): `dsm/pipeline/dsm_core/blocklist.py`(머리말 — 「쓰는 쪽과 읽는 쪽이 정규화를 나눠 가져 한 글자 갈리면 차단이 조용히 0」, 그래서 규칙을 한 곳에) · `dsm/pipeline/dsm_core/contam_score.py`(이름만).
 - 가져온 것: 교훈 — 정규화 사본은 시험으로 묶고, 산출 열쇠는 입력에서 다시 지어 대조(`eval.trainblock_covers`).
-- 버린 것: v1 의 n-어절 슁글 근접 대조 — v2 차단 목록은 정규화 문자열 일치만(근접 대조는 뒤로 — types `blocklist` 주석). 생성 답의 인용 검사·Holm 은 v1 에 없음(새로 정함).
+- 버린 것: v1 의 n-어절 슁글 근접 대조 — v2 차단 목록은 정규화 문자열 일치만(근접 대조는 뒤로 — types `blocklist` 주석). 〔보완 — D2-0546〕 생성 평가 문항에 한해 근접 대조를 더하되 v1 슁글이 아니라 기존 사람 값 `holdout.near_dup`(길이 적응 글자 5-그램)을 쓰고, 결과는 학습 쪽 질문 열쇠로 정확 일치 차단에 얹는다(21.2.7 — 소비자 mix 의 대조 방식은 그대로). 생성 답의 인용 검사·Holm 은 v1 에 없음(새로 정함).
 
-### 21.10 사람이 정할 것 → `docs/decisions/open.md` Q2-185 ~ Q2-188
+### 21.10 ~~사람이 정할 것 → `docs/decisions/open.md` Q2-185 ~ Q2-188~~ → 사람 결정 D2-0545 ① 로 넷 모두 추천대로 닫힘(2026-11-19)
 
-Q2-185 실제 사건 적용(2차 결과)의 주 지표 하나 · Q2-186 새로 들일 벤치의 문서 쪽 대조 · Q2-187 SNU Ko-IFEval 반입 · Q2-188 「형사 우선」의 뜻(법령 근거 찾기·쟁점 판단).
+- Q2-185 실제 사건 적용(2차 결과)의 주 지표 = **적용 조문 · 노출 제외 · 평균 F1**(21.3.2 ①·21.5).
+- Q2-186 새로 들일 벤치의 문서 쪽 대조 = **문답 쪽 차단만 · 보고 각주**(21.2.5·21.5).
+- Q2-187 SNU Ko-IFEval = **들임**(지시 따르기 보조 · 추가 차단 목록 입력 — 21.5·21.6).
+- Q2-188 = **115 쟁점 판단은 형사부터 채움**(결정 문구 그대로 — 21.3.2 ③). 법령 근거 찾기의 층 순서는 이 결정이 아니라 계약 처음 설계(21.3.2 ②).
+- 이 보완 회차가 새로 연 사람 결정은 없다. 생성 평가 묶음의 생산 계약·D2-0547 갈래 점검표(조율자)·형식 제약 학습 자료의 담당 도구(D2-0549)는 각 회차 몫.
+
+### 21.11 수용 시험(EV-30 ~ EV-44 — test-engineer 몫, 감사 S13 · 문안)
+
+§20.10 의 EV-22~29 는 이 절의 이름으로 읽는다(`case_suite` → `held_suite`, `cases_input_mismatch` → `held_input_mismatch`, `cases`·`caseeval` → `heldsuite`·`heldeval` — §21.1).
+
+EV-30 `trainblock` 이 학습 원천(권리 train ≠ deny) 반입을 받으면 `input_invalid`, 아무것도 쓰지 않음(음성 대조) · EV-31 질문 칸이 빈 `prompt_only` 합성 기록 → 지시문 칸으로 열쇠가 지어짐 · 두 칸이 다 빈 비제외 기록이 있는 원천 → `trainblock_source_empty`(전체 합이 0 이 아니어도) · EV-32 같은 줄기가 정답이 다른 두 기록에 나오면 `question` 열쇠 없이 `question_answer` 만, `generic_question_keys` = 1 · 정답 없는 꼴은 되풀이돼도 `question` 열쇠 · EV-33 정규화 사본 셋(eval·pbench·mix)이 같은 합성 글 묶음(NFC·전각·공백·문장 부호 경계 사례)에서 같은 열쇠 · EV-34 `eval.trainblock_covers` — 산출에서 열쇠 하나를 지운 사본을 넣으면 실패 · EV-35 `suites` 의 보존 목록이 둘로 갈리면 `input_invalid` · EV-36 `heldsuite` 과제별 역할 표 — 과제 밖 역할이 오거나 필수 역할이 없으면 `input_invalid`(조용히 다른 과제로 돌지 않음) · EV-37 `inputs.registry_qa_lineage` 는 `case_qa`·`issue_qa` 에만 — 보존 목록 부모에 없는 행정법 반입을 `law_qa` 로 주면 통과, `issue_qa` 로 주면 `held_input_mismatch` · `law_train` 의 `registry_final` 이 다른 판이면 `held_input_mismatch` · EV-38 기한 계산 — `calc_sheet` 가 없거나 `calc_sft` 의 부모 시트와 다르면 거부 · 학습 프롬프트와 같은 글·같은 (규칙, 기산일) 짝을 심은 합성 학습 산출 → `eval.calc_disjoint_from_train` 실패 · 평가 전용 틀 상수가 학습 틀과 고정 글이 같으면 시작 전 거부 · EV-39 적격 문항 < 규모 → `held_short`(조용히 적게 내지 않음), 0 → `held_empty` · EV-40 `held.prompt_no_expected` — 정답 조 열쇠를 프롬프트에 심은 사본 → 실패, 노출을 고르기 전에 빼는 과제는 그 문항이 `answer_in_prompt` 로 셈 · EV-41 `selected_ids_sha256` 가 같은 입력·seed 에서 같은 바이트, seed 를 바꾸면 달라짐 · EV-42 `gennear` — 근접 문턱 경계(20자 완전 일치 · 60자 Jaccard 0.8) 합성 쌍으로 걸림/안 걸림, 산출 열쇠 = mix `bm-1` 으로 지은 학습 기록 열쇠(mix 사본과 같음) · EV-43 레시피 폐포 셋 — 평가 전용 켜진 원천 ⊆ `bench_qa`, `heldsuite` 출력 ⊆ `suites`, 네 명령 run 입력에 `@approved` 없음 — 각각 하나를 빼거나 바꾼 레시피 사본에서 실패 · EV-44 eval `[compat]` — `evaluate`(EV-20 골든)·`forms`·`formcheck` 산출(표지·시트·확인)이 고치기 전 코드와 바이트 같음, 전후 `pmodel status` 의 그 단계들 「끝남(호환)」.

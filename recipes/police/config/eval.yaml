@@ -29,13 +29,13 @@ eval:
   # held_suites:
   #   seed: 0                    # 표본 해시 씨앗 — 층 안 순서 sha256(held:<과제>:<seed>:<문항 id>). 바꾸면 묶음이 바뀜(분석 계획 고정 뒤 바꾸지 않음)
   #   size: 500                  # 과제마다 문항 수 — 사람 결정 D2-0544 ④(법령 근거 찾기·쟁점 판단·근거 충실성·판례 참조조문). 실제 사건 적용은 288 전부(D2-0506 ②)
-  #   strata:                    # 「앞 층부터 채움」 순서 — 조사 docs/research/2026-11-19_final-eval-expansion.md §5(「형사 우선」의 뜻은 열린 결정 Q2-188)
+  #   strata:                    # 「앞 층부터 채움」 순서 — 조사 docs/research/2026-11-19_final-eval-expansion.md §5. 115 쟁점 판단의 「형사부터 채움」은 사람 결정 D2-0545 ①(Q2-188 닫힘), 법령 근거 찾기 순서는 계약 처음 설계(eval.md §21.3.2 ②)
   #     law_basis: [aihub_criminal, aihub_admin]   # 원천 이름(sources.toml 원천 키)
   #     issue: [criminal, other]                   # 115 원천 분류 칸 class_name 이 형사A·형사B 면 criminal(쟁점 판단·근거 충실성 함께)
   #     prec_articles: [time_split, other]         # 보존 목록 v0.1 단위 사유 time_split(원문도 학습에서 빠진 판례) 먼저
   #   deadline:                  # 기한 계산 평가 몫 — D2-0544 ⑥ 「학습 기산일 창 밖 날짜·학습에 안 쓴 틀로 강화학습 전 고정」
   #     base_window: {from: "2023-11-01", to: "2024-12-31"}   # 학습 창 2021-04-01~2023-10-31(trainset 계약 상수) 바로 뒤 ~ 공휴일 표 holidays-1 끝. 만료일이 표 밖이면 그 날짜는 뺌
-  #     per_rule: 40             # 규칙마다 문항 수 — 결정 범위 30~40(480~640) 안의 큰 쪽(16 규칙 × 40 = 640)
+  #     per_rule: 40             # 규칙마다 문항 수 — 결정 범위 30~40(480~640) 안의 큰 쪽(15 규칙 × 40 = 600 — 판정 시트의 채택 규칙 15, 감사 S5 로 「16 × 40 = 640」을 고침)
   #   task_ids: {case: case, law_basis: law_basis, issue: issue, grounding: grounding, prec_articles: prec_articles, deadline: deadline}   # 배선 값(사람 값 아님 — 레시피 run 에 리터럴 자리가 없어 키로)
 
 # ───────────────────────────────── 6. 비교 대상(기준점) ───────────────────────
