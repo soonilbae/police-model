@@ -1,0 +1,761 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(OT)
+"""결정적 검사 모듈 — 시범 검사기 K0~K7 이식 + D2-0554 ① 규칙 넷 + 현행 법령 시점(docs/tools/casegen.md §5). **순수 함수**(표준 라이브러리 + 죄명 표 데이터 모듈만).
+
+정본 = 이 파일. eval `gensheet` ④ 가 `offense_table.py` 와 함께 **기계 사본**으로 받는다(바이트 같음 — 계약 §5 〔GA18〕). 그래서 이 모듈은 이 도구의 다른 모듈을 import 하지 않는다.
+입력은 **좌표 꼴**(`CaseView`) 뿐 — 서류 `{name, text}` 목록 · 문항(근거 `{source, doc_id, start, end, quote}`) · 뼈대 표지(`marks` 사전) · 바꾼 사실 목록.
+모델이 낸 문장 번호를 좌표로 바꾸는 일은 사본 밖(이 도구 `cgreq`·eval 의 저작 어댑터)이 한다.
+
+검사 id(계약 §5.1·§5.2): cg.k0_shape · cg.k1_names · cg.k2_source_ids · cg.k2_copy · cg.k3_consistency · cg.k8_changes · cg.no_meta_phrase ·
+cg.k5_basis · cg.k5_old_law · cg.k5_held_article · cg.k6_leak · cg.options · cg.record_needed · cg.forms_distinct · cg.k9_law_time · cg.answer_from_skeleton ·
+cg.a_no_new_values · cg.a_no_new_names(응답 쪽) · cg.length_balance(run 끝 — `length_balance_drop`).
+반환 = `Hit(check, detail, qid)` 목록(빈 목록 = 통과).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import offense_table as OT
+
+CHECK_RULE = "cg-check-1"
+SOURCES = ("judgment", "law", "record")
+TOOL_KINDS = ("name", "place", "org", "date_shift")
+MODEL_KINDS = (
+    "narrative",
+    "amount",
+    "age",
+    "time_of_day",
+    "relation",
+    "count",
+    "injury",
+    "weapon",
+    "status",
+)
+CHANGE_KINDS = (*TOOL_KINDS, *MODEL_KINDS)
+CIRCLED = "①②③④"
+
+
+@dataclass(frozen=True)
+class Hit:
+    check: str
+    detail: str
+    qid: str | None = None
+
+
+@dataclass(frozen=True)
+class Evidence:
+    source: str  #: judgment | law | record
+    doc_id: str
+    start: int
+    end: int
+    quote: str
+    key: str | None = (
+        None  #: 법령 근거면 조 열쇠(`법령|제N조`) — 구법·개정·보존 조 대조용(좌표 짓는 쪽이 채움)
+    )
+
+
+@dataclass(frozen=True)
+class Question:
+    qid: str
+    form: str
+    question: str
+    options: tuple[str, ...]  #: 객관식 4지(그 밖 빈 묶음)
+    answer: str  #: 객관식 = 보기 번호 「1」~「4」, 그 밖 = 답 글
+    evidence: tuple[Evidence, ...]
+    rationale: str = ""
+    record_needed: bool = False
+    answer_kind: str = "choice"
+    fixed_by: str = "judgment"
+    lookup: bool = False
+
+
+@dataclass(frozen=True)
+class CaseView:
+    documents: tuple[tuple[str, str], ...]  #: (서류 이름, 본문)
+    facts_changed: tuple[Mapping[str, Any], ...] | None  #: None = 칸 없음(필수 — 탈락)
+    additions: tuple[str, ...] | None
+    questions: tuple[Question, ...] = ()
+    marks: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def record(self) -> str:
+        return "\n".join(t for _n, t in self.documents)
+
+
+# ───────────────────────────── 정규화·값 ─────────────────────────────
+
+
+def nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s or "")
+
+
+def ws(s: str) -> str:
+    """공백 정규화 — NFC · 공백 하나로 · 앞뒤 공백 뗌."""
+    return re.sub(r"\s+", " ", nfc(s)).strip()
+
+
+def tight(s: str) -> str:
+    return re.sub(r"[\s,·ㆍ「」『』\"'“”‘’()\-—.]", "", nfc(s))
+
+
+_DATE = re.compile(
+    r"(?<!\d)((?:19|20)\d{2})\s*(?:\.|년)\s*(\d{1,2})\s*(?:\.|월)(?:\s*(\d{1,2})\s*(?:\.|일)?)?(?!\d)"
+)
+#: 금액(judgment.AMOUNT 와 같은 규칙 — 판결 값 집합과 기록 값 집합을 같은 자로 잼)
+_AMOUNT = re.compile(
+    r"(?<![\d,])(\d[\d,]*(?:\.\d+)?(?:[ ]?(?:조|천억|백억|억|천만|백만|만|천)(?:[ ]?\d[\d,]*(?:\.\d+)?)?)*)[ ]?원(?![가-힣]*(?:장|칙|래)(?![가-힣]))"
+)
+_UNIT = {
+    "조": 10**12,
+    "천억": 10**11,
+    "백억": 10**10,
+    "억": 10**8,
+    "천만": 10**7,
+    "백만": 10**6,
+    "만": 10**4,
+    "천": 10**3,
+}
+_ART = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+
+
+def dates(text: str) -> list[tuple[int, int, int | None]]:
+    out = []
+    for m in _DATE.finditer(nfc(text)):
+        y, mo = int(m.group(1)), int(m.group(2))
+        d = int(m.group(3)) if m.group(3) else None
+        if 1 <= mo <= 12 and (d is None or 1 <= d <= 31):
+            out.append((y, mo, d))
+    return out
+
+
+def amount_value(s: str) -> int | None:
+    t = re.sub(r"\s+", "", nfc(s)).replace(",", "")
+    if not t:
+        return None
+    total, pos, seen = 0, 0, False
+    for m in re.finditer(r"(\d+(?:\.\d+)?)(조|천억|백억|억|천만|백만|만|천)?", t):
+        if m.start() != pos:
+            return None
+        total += int(round(float(m.group(1)) * _UNIT.get(m.group(2) or "", 1)))
+        pos, seen = m.end(), True
+    return total if seen and pos == len(t) else None
+
+
+def amounts(text: str) -> list[int]:
+    out = []
+    for m in _AMOUNT.finditer(nfc(text)):
+        v = amount_value(m.group(1))
+        if v:
+            out.append(v)
+    return out
+
+
+def articles(text: str) -> set[str]:
+    return {f"제{int(a)}조" + (f"의{int(b)}" if b else "") for a, b in _ART.findall(nfc(text))}
+
+
+def iso_tuple(iso: str) -> tuple[int, int, int | None]:
+    p = iso.split("-")
+    return int(p[0]), int(p[1]), (int(p[2]) if len(p) > 2 else None)
+
+
+def _date_in(
+    d: tuple[int, int, int | None], allowed: Iterable[tuple[int, int, int | None]]
+) -> bool:
+    for a in allowed:
+        if (a[0], a[1]) == (d[0], d[1]) and (a[2] is None or d[2] is None or a[2] == d[2]):
+            return True
+    return False
+
+
+def longest_common(a: str, b: str) -> int:
+    """공백 정규화한 두 글의 가장 긴 공통 부분 문자열 길이 — n-글자 집합 이분 탐색(O((|a|+|b|) log L))."""
+    a, b = ws(a), ws(b)
+    if not a or not b:
+        return 0
+    lo, hi = 0, min(len(a), len(b))
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        grams = {b[i : i + mid] for i in range(len(b) - mid + 1)}
+        if any(a[i : i + mid] in grams for i in range(len(a) - mid + 1)):
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+# ───────────────────────────── 사건 층(서류를 본 뒤 — §5.1) ─────────────────────────────
+
+_FIELD_LEAK = re.compile(r"적용\s*법\s*조|죄\s*명\s*[:：]")
+_BLANK = re.compile(r"미기재")
+_META = re.compile(r"가상의|가상 인물|\(가명\)|가명으로|예시로|예시 사건|허구의|지어낸")
+_NAME_SLOT = re.compile(r"(?:성\s*명|이\s*름)\s*[:：]\s*([가-힣]{2,4})(?=[\s,.()（）]|$)")
+_ROAD_NO = re.compile(r"[가-힣0-9]{2,12}(?:로|길)\s*\d{1,4}(?:-\d{1,4})?(?:\s|,|번|$)")
+_LOT_NO = re.compile(r"\d{1,5}(?:-\d{1,5})?\s*번지")
+
+
+def k0_shape(v: CaseView) -> list[Hit]:
+    """서류 3~5 · 서류마다 이름·본문 · 「적용법조」·「죄명:」 칸 없음 · 「미기재」 3번 이상인 빈 서식 없음(v1 사고 D-0650)."""
+    h: list[Hit] = []
+    n = len(v.documents)
+    if not 3 <= n <= 5:
+        h.append(Hit("cg.k0_shape", f"서류 {n}개(3~5 여야 함)"))
+    for i, (name, text) in enumerate(v.documents, 1):
+        if not name.strip() or not text.strip():
+            h.append(Hit("cg.k0_shape", f"서류 {i}: 이름·본문이 비었음"))
+        if _FIELD_LEAK.search(text) or _FIELD_LEAK.search(name):
+            h.append(Hit("cg.k0_shape", f"서류 {i}({name}): 「적용법조」·「죄명:」 칸"))
+        if len(_BLANK.findall(text)) >= 3:
+            h.append(
+                Hit(
+                    "cg.k0_shape",
+                    f"서류 {i}({name}): 「미기재」 {len(_BLANK.findall(text))}곳 — 빈 서식",
+                )
+            )
+    return h
+
+
+def record_names(text: str, surnames: Iterable[str] = (), givens: Iterable[str] = ()) -> list[str]:
+    """기록 속 사람 이름 — ① 「성명:」·「이름:」 칸 뒤 2~4 글자 ② 가상 이름 표의 성 + 이름 꼴(성 한 글자 + 표의 이름 두 글자)이 붙어 나온 곳.
+    흔한 말을 이름으로 잘못 잡지 않게 역할 낱말 뒤 아무 낱말은 보지 않는다(정해 준 이름 밖 이름을 잡는 것이 목적)."""
+    t = nfc(text)
+    out = [m.group(1) for m in _NAME_SLOT.finditer(t)]
+    gs = set(givens)
+    sur = "".join(sorted({x for x in surnames if len(x) == 1}))
+    if sur and gs:
+        for m in re.finditer(f"(?<![가-힣])([{re.escape(sur)}])([가-힣]{{2}})(?![가-힣]{{2}})", t):
+            if m.group(2) in gs:
+                out.append(m.group(1) + m.group(2))
+    return out
+
+
+def k1_names(v: CaseView, blocklist: Iterable[str]) -> list[Hit]:
+    """기록 속 사람 이름 ⊆ 뼈대가 정한 가상 이름 · 실존 인물 차단 목록 이름 0 · 원천 판결 관여자 이름 0."""
+    m = v.marks
+    rec = v.record
+    cast = set(m.get("cast_names") or [])
+    parts = m.get("name_parts") or {}
+    h: list[Hit] = []
+    for n in sorted(set(record_names(rec, parts.get("surnames") or (), parts.get("givens") or ()))):
+        if (
+            n in cast
+            or any(n.startswith(c) and len(n) - len(c) <= 1 for c in cast)
+            or any(c[1:] == n for c in cast)
+        ):
+            continue
+        h.append(Hit("cg.k1_names", f"정해 준 가상 이름 밖 이름 「{n}」"))
+    blk = sorted({b for b in blocklist if len(b) >= 2 and b in rec})
+    if blk:
+        h.append(Hit("cg.k1_names", f"실존 인물 차단 목록 이름 {blk[:5]}"))
+    src = sorted({n for n in (m.get("source_names") or []) if n and n in rec})
+    if src:
+        h.append(Hit("cg.k1_names", f"원천 판결 관여자 이름 {src[:5]}"))
+    return h
+
+
+def k2_source_ids(v: CaseView) -> list[Hit]:
+    """사건번호·원천 지명·원천 상호·도로명·번지 0."""
+    rec = v.record
+    h: list[Hit] = []
+    toks = sorted(
+        {
+            t
+            for t in (v.marks.get("source_tokens") or [])
+            if t and re.search(r"(?<![가-힣])" + re.escape(t), rec)
+        }
+    )
+    if toks:
+        h.append(Hit("cg.k2_source_ids", f"원천 지명·상호·사건번호 {toks[:5]}"))
+    road = _ROAD_NO.search(rec)
+    if road:
+        h.append(Hit("cg.k2_source_ids", f"도로명 주소 「{road.group(0).strip()}」"))
+    lot = _LOT_NO.search(rec)
+    if lot:
+        h.append(Hit("cg.k2_source_ids", f"번지 「{lot.group(0)}」"))
+    return h
+
+
+def k2_copy(v: CaseView, facts_text: str, max_chars: int) -> tuple[list[Hit], int]:
+    """판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ max_chars(설정 synth.case_application.copy_max_chars — 〔GA14〕 기준 글 = 범죄사실 절)."""
+    n = longest_common(v.record, facts_text)
+    return (
+        [Hit("cg.k2_copy", f"판결 범죄사실과 {n}자 연속 일치(> {max_chars})")]
+        if n > max_chars
+        else []
+    ), n
+
+
+_DAMAGE = re.compile(r"피해\s*금액|피해액|편취액|편취\s*금액|피해\s*액수")
+_COMPLAINT_DOC = re.compile(r"고소장")
+_VICTIM_STMT = re.compile(r"피해자.*진술|진술.*피해자")
+_EMERGENCY = re.compile(r"긴급\s*체포")
+
+
+def k3_consistency(v: CaseView) -> list[Hit]:
+    """죄명–피해 일관성(K3): 피해금액은 재산범죄만 · 고소장은 살아 있는 개인·법인 피해자만 · 피해자 없는 죄에 피해자 인물·고소장 없음 ·
+    사망 피해자 진술·고소 없음 · 긴급체포는 법정형 장기 3년 이상만(현행 조문 구절 — 장기를 모르면 확인 못 함 = 탈락)."""
+    m = v.marks
+    rec = v.record
+    h: list[Hit] = []
+    vk = str(m.get("victim_kind") or "none")
+    dead = bool(m.get("victim_dead"))
+    complaint_docs = [n for n, _t in v.documents if _COMPLAINT_DOC.search(n) and "증거" not in n]
+    if _DAMAGE.search(rec) and not m.get("property"):
+        h.append(Hit("cg.k3_consistency", "재산범죄가 아닌데 피해금액 칸"))
+    if complaint_docs and (vk not in ("individual", "org") or dead):
+        h.append(
+            Hit("cg.k3_consistency", f"고소장({complaint_docs[0]}) — 피해자 종류 {vk}·사망 {dead}")
+        )
+    if vk == "none" and "피해자" in rec:
+        h.append(Hit("cg.k3_consistency", "피해자 없는 죄에 피해자 인물"))
+    if dead and any(_VICTIM_STMT.search(n) for n, _t in v.documents):
+        h.append(Hit("cg.k3_consistency", "사망 피해자의 진술 서류"))
+    if _EMERGENCY.search(rec):
+        mx = m.get("max_years")
+        if mx is None:
+            h.append(
+                Hit("cg.k3_consistency", "긴급체포 — 법정형 장기를 현행 조문으로 확인하지 못함")
+            )
+        elif int(mx) < 3:
+            h.append(Hit("cg.k3_consistency", f"긴급체포 요건(장기 3년 이상) 불충족 — 장기 {mx}년"))
+    return h
+
+
+def k8_changes(v: CaseView) -> list[Hit]:
+    """바꾼 사실 목록 필수와 결론 영향(§5.3): ① 칸 필수·kind 닫힌 목록 ② 모델 몫 바꿈(narrative 밖)은 affects_conclusion = false,
+    결론 민감 칸에 닿으면 탈락(fact_change_sensitive) ③ 선언하지 않은 바꿈 — 기록의 금액·날짜 ⊆ (범죄사실 값 + 해 이동) ∪ 목록 to ∪ additions 값(undeclared_change)."""
+    m = v.marks
+    h: list[Hit] = []
+    if v.facts_changed is None or v.additions is None:
+        return [Hit("cg.k8_changes", "facts_changed·additions 칸이 없음(필수)")]
+    sens = set(m.get("sensitive") or [])
+    to_texts: list[str] = []
+    for i, c in enumerate(v.facts_changed, 1):
+        kind = str(c.get("kind") or "")
+        if kind not in CHANGE_KINDS:
+            h.append(Hit("cg.k8_changes", f"바꾼 사실 {i}: kind {kind!r} 이 닫힌 목록 밖"))
+            continue
+        to_texts.append(str(c.get("to") or ""))
+        if kind in TOOL_KINDS:
+            continue
+        if kind != "narrative" and c.get("affects_conclusion") is not False:
+            h.append(
+                Hit(
+                    "cg.k8_changes",
+                    f"바꾼 사실 {i}({kind}): 결론에 영향(affects_conclusion ≠ false)",
+                )
+            )
+        if kind in sens:
+            h.append(
+                Hit("cg.k8_changes", f"fact_change_sensitive — 결론 민감 칸 {kind} 을(를) 바꿈")
+            )
+    shift = int(m.get("year_shift") or 0)
+    allowed_dates = [
+        (y + shift, mo, d) for y, mo, d in (iso_tuple(x) for x in m.get("fact_dates") or [])
+    ]
+    extra = "\n".join([*to_texts, *v.additions])
+    allowed_dates += dates(extra)
+    for x in m.get("allowed_dates") or []:
+        allowed_dates.append(iso_tuple(x))
+    allowed_amounts = set(m.get("fact_amounts") or []) | set(amounts(extra))
+    rec = v.record
+    bad_d = [d for d in dates(rec) if not _date_in(d, allowed_dates)]
+    bad_a = sorted({a for a in amounts(rec) if a not in allowed_amounts})
+    if bad_d:
+        h.append(
+            Hit(
+                "cg.k8_changes",
+                f"undeclared_change — 날짜 {[f'{y}.{mo}.{d or ""}' for y, mo, d in bad_d[:3]]}",
+            )
+        )
+    if bad_a:
+        h.append(Hit("cg.k8_changes", f"undeclared_change — 금액 {bad_a[:3]}"))
+    return h
+
+
+def no_meta_phrase(v: CaseView) -> list[Hit]:
+    """「가상의」·「예시」·「(가명)」 같은 꾸밈 표지 0(시범 C09)."""
+    m = _META.search(v.record)
+    return [Hit("cg.no_meta_phrase", f"꾸밈 표지 「{m.group(0)}」")] if m else []
+
+
+def case_checks(
+    v: CaseView, *, blocklist: Iterable[str], facts_text: str, copy_max: int
+) -> tuple[list[Hit], int]:
+    """사건 층 검사 전부(§5.1 순서) → (지적, 범죄사실과 가장 긴 연속 일치 길이)."""
+    h = k0_shape(v) + k1_names(v, blocklist) + k2_source_ids(v)
+    ch, n = k2_copy(v, facts_text, copy_max)
+    h += ch + k3_consistency(v) + k8_changes(v) + no_meta_phrase(v)
+    return h, n
+
+
+# ───────────────────────────── 문항 층(§5.2) ─────────────────────────────
+
+_NEG = re.compile(
+    r"옳지\s*않은|틀린\s*것|아닌\s*것은|적절하지\s*않은|해당하지\s*않는\s*것은|잘못된\s*것은"
+)
+_ALL = re.compile(r"모두\s*(?:옳|맞|틀|정답|해당)|모두\s*고르|위\s*보기\s*모두")
+_OLD_QUOTE = re.compile(r"(?:^|[\s(「])구\s+[가-힣]|개정되기\s*전")
+
+
+def k5_basis(v: CaseView, q: Question, sources: Mapping[str, str] | None = None) -> list[Hit]:
+    """근거가 모두 실제 문장(원천 좌표가 맞고 글이 같음) · 정답 근거 ≥ 1. 인용 글은 도구가 잘라 붙임(모델이 옮겨 적지 않음)."""
+    h: list[Hit] = []
+    if not q.evidence:
+        return [Hit("cg.k5_basis", "근거가 없음", q.qid)]
+    docs = dict(enumerate((t for _n, t in v.documents), 1))
+    for e in q.evidence:
+        if e.source not in SOURCES or e.start < 0 or e.end <= e.start or not e.quote:
+            h.append(Hit("cg.k5_basis", f"근거 좌표가 없거나 틀림({e.source} {e.doc_id})", q.qid))
+            continue
+        hay = None
+        if e.source == "record":
+            k = (
+                int(str(e.doc_id).rsplit(":", 1)[-1])
+                if str(e.doc_id).rsplit(":", 1)[-1].isdigit()
+                else -1
+            )
+            hay = docs.get(k)
+        elif sources is not None:
+            hay = sources.get(e.doc_id)
+        if hay is not None and hay[e.start : e.end] != e.quote:
+            h.append(
+                Hit(
+                    "cg.k5_basis",
+                    f"근거 인용이 원천 [{e.start}, {e.end}) 과 다름({e.source} {e.doc_id})",
+                    q.qid,
+                )
+            )
+    return h
+
+
+def k5_old_law(v: CaseView, q: Question) -> list[Hit]:
+    """판결의 「구 ○○법」 문장·구법 조·개정 뒤 바뀐 조를 법정형·소추조건·구성요건의 근거로 쓰지 않음(§5.4)."""
+    old = set(v.marks.get("old_law") or [])
+    rev = set(v.marks.get("revised_since") or [])
+    h: list[Hit] = []
+    for e in q.evidence:
+        if e.source == "judgment" and _OLD_QUOTE.search(e.quote):
+            h.append(
+                Hit("cg.k5_old_law", f"판결의 구법 문장을 근거로 씀 — 「{e.quote[:30]}」", q.qid)
+            )
+        if e.source == "law" and e.key in old:
+            h.append(
+                Hit("cg.k5_old_law", f"판결이 구법으로 적용한 조 {e.key} 를 현행 근거로 씀", q.qid)
+            )
+        if e.source == "law" and e.key in rev and q.form in ("arrest", "prosecution"):
+            h.append(
+                Hit("cg.k5_old_law", f"선고 뒤 개정된 조 {e.key} 로 법정형·소추조건을 답함", q.qid)
+            )
+    return h
+
+
+def k5_held_article(v: CaseView, q: Question) -> list[Hit]:
+    """근거 조문이 보존 목록의 법령 조 단위가 아님(eval.md §21.3.2 ②)."""
+    held = set(v.marks.get("held_articles") or [])
+    return [
+        Hit("cg.k5_held_article", f"근거 조 {e.key} 가 보존 목록 조 단위", q.qid)
+        for e in q.evidence
+        if e.source == "law" and e.key in held
+    ]
+
+
+def answer_text(q: Question) -> str:
+    if (
+        q.answer_kind == "choice"
+        and q.answer.strip().isdigit()
+        and 1 <= int(q.answer.strip()) <= len(q.options)
+    ):
+        return q.options[int(q.answer.strip()) - 1]
+    return q.answer
+
+
+def k6_leak(v: CaseView, q: Question) -> list[Hit]:
+    """법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 없음 · 모든 꼴에서 정답 글(6자 이상)이 질문·기록에 그대로 없음(기록 찾기 꼴은 기록 허용)."""
+    rec = v.record
+    h: list[Hit] = []
+    ans = answer_text(q)
+    if q.form in ("apply_offense", "apply_article"):
+        toks = set(articles(ans)) if q.form == "apply_article" else set()
+        for o in v.marks.get("offenses") or []:
+            core = re.sub(r"(?:죄|위반)$", "", re.sub(r"\(.*?\)", "", str(o)))
+            if len(core) >= 2 and core in ans:
+                toks.add(core)
+        for t in sorted(toks):
+            if t in rec:
+                h.append(Hit("cg.k6_leak", f"법 적용 정답 「{t}」이 기록에 있음", q.qid))
+    a = ws(ans)
+    if len(a) >= 6:
+        if a in ws(q.question):
+            h.append(Hit("cg.k6_leak", "정답 글이 질문에 그대로 있음", q.qid))
+        if not q.lookup and a in ws(rec):
+            h.append(Hit("cg.k6_leak", "정답 글이 기록에 그대로 있음", q.qid))
+    return h
+
+
+def options_check(q: Question) -> list[Hit]:
+    """객관식 보기 4·서로 다름·포함 관계 없음·정답 번호 하나 · 「모두 옳다」·부정 발문 금지."""
+    h: list[Hit] = []
+    if _NEG.search(q.question):
+        h.append(Hit("cg.options", "부정 발문(옳지 않은 것·틀린 것)", q.qid))
+    if q.answer_kind != "choice":
+        if q.options:
+            h.append(Hit("cg.options", "객관식이 아닌 꼴에 보기가 있음", q.qid))
+        return h
+    o = [ws(x) for x in q.options]
+    if len(o) != 4 or len(set(o)) != 4 or any(not x for x in o):
+        h.append(Hit("cg.options", f"보기 {len(o)}개·서로 다름이 아님", q.qid))
+    for i, a in enumerate(o):
+        for j, b in enumerate(o):
+            if i != j and a and b and a in b:
+                h.append(Hit("cg.options", f"보기 {i + 1} 이 보기 {j + 1} 에 포함됨", q.qid))
+                break
+    if any(_ALL.search(x) for x in o):
+        h.append(Hit("cg.options", "「모두 옳다」류 보기", q.qid))
+    if not (q.answer.strip().isdigit() and 1 <= int(q.answer.strip()) <= max(1, len(o))):
+        h.append(Hit("cg.options", f"정답 번호 {q.answer!r} 가 보기 번호가 아님", q.qid))
+    return h
+
+
+def record_needed(v: CaseView, mn: int = 2, of: int = 3) -> list[Hit]:
+    """기록 필요 꼴은 정답 근거에 기록 문장 ≥ 1 · 사건의 (채택) 문항 가운데 기록 근거 문항 ≥ 올림(n × mn / of)(설정 record_evidence_min — 〔GA15〕)."""
+    h: list[Hit] = []
+    with_rec = 0
+    for q in v.questions:
+        has = any(e.source == "record" for e in q.evidence)
+        with_rec += has
+        if q.record_needed and not has:
+            h.append(Hit("cg.record_needed", "기록이 있어야 풀리는 꼴인데 기록 근거가 없음", q.qid))
+    n = len(v.questions)
+    need = -(-n * mn // of)
+    if n and with_rec < need:
+        h.append(
+            Hit("cg.record_needed", f"기록 근거 문항 {with_rec}/{n} < 올림({n}×{mn}/{of}) = {need}")
+        )
+    return h
+
+
+def forms_distinct(v: CaseView) -> list[Hit]:
+    """사건 안 꼴 겹침 0 · 기록 찾기 꼴 ≤ 1 · 문항 꼴 = 배정한 꼴(순서까지)."""
+    fs = [q.form for q in v.questions]
+    h: list[Hit] = []
+    if len(set(fs)) != len(fs):
+        h.append(Hit("cg.forms_distinct", f"사건 안 꼴 겹침 {fs}"))
+    if sum(q.lookup for q in v.questions) > 1:
+        h.append(Hit("cg.forms_distinct", "기록 찾기 꼴이 둘 이상"))
+    plan = list(v.marks.get("forms") or [])
+    if plan and fs != plan:
+        h.append(Hit("cg.forms_distinct", f"문항 꼴 {fs} ≠ 배정 {plan}"))
+    return h
+
+
+def k9_law_time(v: CaseView, q: Question) -> list[Hit]:
+    """현행 법령 시점(§5.4): 법정형·소추조건 꼴의 근거에 현행 조문 문장이 있어야 함(판결 당시 법정형을 정답 근거로 쓰지 않음)."""
+    if q.form not in ("arrest", "prosecution"):
+        return []
+    if not any(e.source == "law" for e in q.evidence):
+        return [Hit("cg.k9_law_time", "법정형·소추조건 꼴인데 현행 조문 근거가 없음", q.qid)]
+    return []
+
+
+def answer_from_skeleton(v: CaseView, q: Question) -> list[Hit]:
+    """정답 = 뼈대 계산값(skeleton 꼴만 — 〔GA23〕). marks.gold[꼴] = {kind, value(s)} — 객관식은 정답 보기가 표지 글을 담고 다른 보기는 담지 않음,
+    날짜·금액은 값 같음, 조문 집합은 열쇠 집합 같음."""
+    if q.fixed_by != "skeleton":
+        return []
+    gold = (v.marks.get("gold") or {}).get(q.form)
+    if not gold:
+        return [Hit("cg.answer_from_skeleton", "뼈대 정답이 없는 꼴", q.qid)]
+    kind = gold.get("kind")
+    ans = answer_text(q)
+    bad = False
+    if kind == "tokens":
+        toks = [tight(t) for t in gold.get("any") or []]
+        hit_ans = any(t and t in tight(ans) for t in toks)
+        others = [o for i, o in enumerate(q.options, 1) if str(i) != q.answer.strip()]
+        hit_other = any(t and t in tight(o) for o in others for t in toks)
+        bad = not hit_ans or hit_other
+    elif kind == "date":
+        got = dates(ans)
+        bad = not got or (got[0][0], got[0][1], got[0][2]) != iso_tuple(str(gold["value"]))
+    elif kind == "amount":
+        got = amounts(ans)
+        bad = not got or got[0] != int(gold["value"])
+    elif kind == "articles":
+        want = {str(x).split("|", 1)[1] for x in gold.get("keys") or []}
+        bad = articles(ans) != want
+    return (
+        [Hit("cg.answer_from_skeleton", f"정답이 뼈대 계산값({gold})과 다름", q.qid)] if bad else []
+    )
+
+
+def a_no_new_values(v: CaseView, q: Question) -> list[Hit]:
+    """풀이 속 날짜·금액·조문이 근거 ∪ 기록 ∪ 질문(·보기) 안에만(§6.1 — sftgen 같은 규칙을 이 도구 id 로)."""
+    base = "\n".join([*(e.quote for e in q.evidence), v.record, q.question, *q.options])
+    bd, ba, bart = dates(base), set(amounts(base)), articles(base)
+    h: list[Hit] = []
+    nd = [d for d in dates(q.rationale) if not _date_in(d, bd)]
+    na = sorted({a for a in amounts(q.rationale) if a not in ba})
+    nart = sorted(articles(q.rationale) - bart)
+    if nd or na or nart:
+        h.append(
+            Hit(
+                "cg.a_no_new_values",
+                f"풀이에 근거·기록에 없는 값 — 날짜 {nd[:2]} 금액 {na[:2]} 조문 {nart[:3]}",
+                q.qid,
+            )
+        )
+    return h
+
+
+_LAW_NAME = re.compile(
+    r"「([^」]{2,40}(?:법|법률|령|규칙))」|([가-힣ㆍ·]{2,30}(?:법률|특례법|처벌법|관리법|단속법))"
+)
+
+
+def a_no_new_names(v: CaseView, q: Question) -> list[Hit]:
+    """풀이 속 법령 이름·사람 이름이 근거 ∪ 기록 ∪ 질문 안에만."""
+    base = tight(
+        "\n".join(
+            [
+                *(e.quote for e in q.evidence),
+                v.record,
+                q.question,
+                *q.options,
+                *(v.marks.get("law_names") or []),
+            ]
+        )
+    )
+    h: list[Hit] = []
+    for m in _LAW_NAME.finditer(nfc(q.rationale)):
+        nm = m.group(1) or m.group(2)
+        if nm and tight(nm) not in base:
+            h.append(Hit("cg.a_no_new_names", f"풀이에 근거에 없는 법령 이름 「{nm}」", q.qid))
+            break
+    cast = set(v.marks.get("cast_names") or [])
+    parts = v.marks.get("name_parts") or {}
+    for n in record_names(q.rationale, parts.get("surnames") or (), parts.get("givens") or ()):
+        if n not in cast and n not in base:
+            h.append(Hit("cg.a_no_new_names", f"풀이에 기록에 없는 사람 이름 「{n}」", q.qid))
+            break
+    return h
+
+
+def question_checks(
+    v: CaseView, *, sources: Mapping[str, str] | None = None, mn: int = 2, of: int = 3
+) -> list[Hit]:
+    """문항 층 검사 전부(§5.2 순서 — 문항마다 + 사건 단위)."""
+    h: list[Hit] = []
+    for q in v.questions:
+        h += (
+            k5_basis(v, q, sources)
+            + k5_old_law(v, q)
+            + k5_held_article(v, q)
+            + k6_leak(v, q)
+            + options_check(q)
+        )
+        h += (
+            k9_law_time(v, q)
+            + answer_from_skeleton(v, q)
+            + a_no_new_values(v, q)
+            + a_no_new_names(v, q)
+        )
+    h += record_needed(v, mn, of) + forms_distinct(v)
+    return h
+
+
+# ───────────────────────────── run 층(§5.2 끝 — after_run) ─────────────────────────────
+
+
+def longest_is_answer(options: Sequence[str], answer: str) -> bool:
+    """정답 보기가 (유일하게) 가장 긴 보기인가 — 공백 정규화 길이."""
+    if not (answer.strip().isdigit() and 1 <= int(answer.strip()) <= len(options)):
+        return False
+    lens = [len(ws(o)) for o in options]
+    i = int(answer.strip()) - 1
+    return lens[i] == max(lens) and lens.count(max(lens)) == 1
+
+
+def length_balance_drop(
+    items: Sequence[tuple[str, Sequence[str], str]], max_share: float, order_key: Any
+) -> tuple[list[str], dict[str, Any]]:
+    """보기 길이 맞춤(cg.length_balance — D2-0554 ①·D2-0555 ① 0.30): 채택된 객관식 가운데 정답이 가장 긴 보기인 몫 ≤ max_share.
+    넘으면 정답이 가장 긴 문항을 `order_key(qid)` 의 역순(자리 id sha256 역순)으로 내려 상한 안으로 — 결정적. 반환 = (내릴 qid, {before, after, n})."""
+    longest = [qid for qid, opts, ans in items if longest_is_answer(opts, ans)]
+    n = len(items)
+    before = (len(longest) / n) if n else None
+    drop: list[str] = []
+    k, tot = len(longest), n
+    for qid in sorted(longest, key=order_key, reverse=True):
+        if tot == 0 or k / tot <= max_share:
+            break
+        drop.append(qid)
+        k -= 1
+        tot -= 1
+    after = (k / tot) if tot else None
+    return drop, {
+        "n": n,
+        "longest": len(longest),
+        "before": before,
+        "after": after,
+        "dropped": len(drop),
+    }
+
+
+def norm_question(q: str) -> str:
+    """같은 질문 판정 열쇠 — NFC·공백 접기·끝 문장부호 뗌."""
+    return re.sub(r"[\s?.!。]+$", "", ws(q))
+
+
+def masked_template(q: str, names: Iterable[str] = ()) -> str:
+    """숫자·이름을 가린 틀(K4)."""
+    t = re.sub(r"\d[\d,.]*", "#", norm_question(q))
+    for n in sorted(set(names), key=len, reverse=True):
+        if n:
+            t = t.replace(n, "@")
+    return t
+
+
+def officials(offense: str) -> Mapping[str, Any] | None:
+    """죄명 → 죄명 표 행(사건명 열쇠 대조)."""
+    return OT.by_case_name().get(OT.name_key(offense))
+
+
+__all__ = [
+    "CHANGE_KINDS",
+    "CHECK_RULE",
+    "CaseView",
+    "Evidence",
+    "Hit",
+    "Question",
+    "a_no_new_names",
+    "a_no_new_values",
+    "answer_from_skeleton",
+    "case_checks",
+    "forms_distinct",
+    "k0_shape",
+    "k1_names",
+    "k2_copy",
+    "k2_source_ids",
+    "k3_consistency",
+    "k5_basis",
+    "k5_held_article",
+    "k5_old_law",
+    "k6_leak",
+    "k8_changes",
+    "k9_law_time",
+    "length_balance_drop",
+    "longest_common",
+    "longest_is_answer",
+    "masked_template",
+    "no_meta_phrase",
+    "norm_question",
+    "options_check",
+    "question_checks",
+    "record_needed",
+]

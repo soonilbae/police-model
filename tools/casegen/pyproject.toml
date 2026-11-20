@@ -1,0 +1,20 @@
+[project]
+name = "pmodel-casegen"
+version = "0.1.0"
+description = "police-model casegen (docs/tools/casegen.md)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# pmodel-core 를 의존하지 않는다(설계 §2.3 규칙 1). 의존은 qagen·rephrase·sftgen 과 같은 셋 — 새 패키지 의존 없음.
+dependencies = [
+    "pydantic>=2.6,<3",
+    "zstandard>=0.22",
+    "pyyaml>=6",
+]
+# 생성 엔진 의존은 이미지 pmodel/gen-agent(envs/gen-agent)에만 — 정본 containers/gen-agent/requirements.lock(rephrase·qagen·sftgen 선례)
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_casegen"]

@@ -1,0 +1,25 @@
+# 판례 사안 적용 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/casegen.md §5(판 3). 모두 탈락 검사(always).
+# 몸은 검사 모듈 src/pmodel_casegen/casecheck.py(순수 함수 — eval gensheet ④ 가 기계 사본으로 받음) + 외부 대조(cg.eval_match·cg.eval_near — 도구 쪽).
+# 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다. 이 목록의 순서 = 탈락 이유가 쌓이는 순서.
+# run 끝 검사(cg.dedup·cg.length_balance·기록 근거 비율 재셈)는 이 목록이 아니라 도구 훅(GenTool.after_run)이 본다.
+checks:
+  - {name: cg.k0_shape, step: render, always: true}            # 서류 3~5·이름·본문·「적용법조」「죄명:」 칸 없음·「미기재」 빈 서식 없음(K0·v1 D-0650)
+  - {name: cg.k1_names, step: render, always: true}            # 정해 준 가상 이름 밖 이름·실존 인물 차단 목록·원천 관여자 이름 0(K1)
+  - {name: cg.k2_source_ids, step: render, always: true}       # 사건번호·원천 지명·상호·도로명·번지 0(K2)
+  - {name: cg.k2_copy, step: render, always: true}             # 범죄사실 절과 가장 긴 공통 부분 문자열 ≤ copy_max_chars(K2 · D2-0555 ① 30)
+  - {name: cg.k3_consistency, step: render, always: true}      # 죄명–피해 일관성(K3)
+  - {name: cg.k8_changes, step: render, always: true}          # 바꾼 사실 목록 필수와 결론 영향(§5.3)
+  - {name: cg.no_meta_phrase, step: render, always: true}      # 꾸밈 표지 0(시범 C09)
+  - {name: cg.k5_basis, step: questions, always: true}         # 근거 번호가 실제 문장·정답 근거 ≥ 1(K5)
+  - {name: cg.k5_old_law, step: questions, always: true}       # 구법·개정 뒤 조를 법정형·소추조건·구성요건 근거로 쓰지 않음(§5.4)
+  - {name: cg.k5_held_article, step: questions, always: true}  # 근거 조가 보존 목록 조 단위가 아님
+  - {name: cg.k6_leak, step: questions, always: true}          # 정답 노출(K6)
+  - {name: cg.options, step: questions, always: true}          # 객관식 보기 4·서로 다름·포함 없음·정답 번호 하나·부정 발문·「모두 옳다」 금지
+  - {name: cg.record_needed, step: questions, always: true}    # 기록 필요 꼴의 기록 근거·사건의 기록 근거 비율(D2-0554 ① 「3 중 2」)
+  - {name: cg.forms_distinct, step: questions, always: true}   # 꼴 겹침 0·기록 찾기 ≤ 1·배정 꼴 그대로(K4)
+  - {name: cg.k9_law_time, step: questions, always: true}      # 법정형·소추조건 꼴의 근거에 현행 조문(§5.4)
+  - {name: cg.answer_from_skeleton, step: questions, always: true}   # skeleton 꼴 정답 = 뼈대 계산값(〔GA23〕)
+  - {name: cg.a_no_new_values, step: questions, always: true}  # 풀이의 값이 근거·기록·질문 안(§6.1)
+  - {name: cg.a_no_new_names, step: questions, always: true}   # 풀이의 이름이 근거·기록·질문 안(§6.1)
+  - {name: cg.eval_match, step: questions, always: true}       # 질문·질문+정답 norm-1 열쇠가 차단목록 파생 층에 없음(§11 B3)
+  - {name: cg.eval_near, step: questions, always: true}        # 봉인 문항 근접 색인과 근접 아님(§11 B3)

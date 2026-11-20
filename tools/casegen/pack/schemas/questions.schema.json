@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "enum": [
+              "apply_offense",
+              "apply_article",
+              "prosecution",
+              "arrest",
+              "repeat_date",
+              "concurrence",
+              "element_fact",
+              "evidence_eval",
+              "amount_calc",
+              "amount_meaning",
+              "claim_judgment",
+              "confiscation",
+              "confession",
+              "victim_identify",
+              "attempt",
+              "co_principal",
+              "causation",
+              "post_accident",
+              "amount_lookup"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "answer": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rationale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "question",
+          "options",
+          "answer",
+          "basis",
+          "rationale"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "questions"
+  ],
+  "additionalProperties": false
+}

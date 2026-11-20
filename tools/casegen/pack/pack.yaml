@@ -1,0 +1,36 @@
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/casegen.md §6(판 3). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
+schema: pack-1
+id: sft-case
+version: "1"                         # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+purpose: sft
+output: {type: case_sft_jsonl, role: items}     # tool.toml produces 와 같아야 함(precheck pack.output_matches)
+engine: {min: gc-13}                 # 문서 입력(GenTool.main_input)·목록 글 칸(steps[].text_json)이 든 엔진 판(계약 §14.3 ①)
+plugins:                             # 코드 플러그인 이름 — 등록표에 없으면 시작 전 거부(plugin_unknown)
+  units: [cg.units]
+  span: [cg.skeleton]
+  assign: [cg.assign]
+  context: [cg.context]
+  feedback: [cg.c1_feedback, cg.c2_feedback]
+  breaker: [cg.break_answer]
+  record: [cg.record]
+  llm_tool: [read_source, verify_quote, get_c1_results]
+compose:                             # skill 이어 붙이기 — 축은 층 하나(precedent). 꼴·가상화는 프롬프트 자리(context 플러그인)로
+  gen.render: [cg-base, cg-render]
+  gen.questions: [cg-base, cg-questions]
+  judge: [cj-base]
+prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}. 호출 칸 이름 gen.render·gen.questions·judge·probe 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않음(계약 §6)
+  gen.render: {id: cgr-1, user: prompts/render.user.txt}
+  gen.questions: {id: cgq-1, user: prompts/questions.user.txt}
+  judge: {id: cj-1, user: prompts/judge.user.txt}
+flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔(solve·verify·filter·select 없음)
+  generate:
+    steps:
+      - {name: render, schema: schemas/render.schema.json, final_tool: RenderOut, text_field: record, text_json: true}
+      - {name: questions, schema: schemas/questions.schema.json, final_tool: QuestionsOut, text_field: questions, text_json: true}
+  check: {bundle: checks.yaml}
+  rewrite: {after_c1: 1, after_c2: {param: c2_retry}, c1_feedback: cg.c1_feedback, c2_feedback: cg.c2_feedback}   # C1 재시도 한 번(계약 상수). 판정 탈락 고쳐 쓰기는 마지막 단계(문항)만 — 서류 쪽 이유는 c2 피드백이 None 을 내 고쳐 쓰지 않음
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true}
+  probe: {breaker: cg.break_answer, n: {param: judge_probes}}
+loop:                                # 판정 칸만 도구 반복(D2-0486 ② — sftgen 과 같은 근거). gen.* 칸 열쇠 없음 = 단일 호출
+  judge: {tools: [read_source, verify_quote, get_c1_results], call_limit: {param: judge_max_model_calls}}
+record: record.yaml

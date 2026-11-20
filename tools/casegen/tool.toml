@@ -1,0 +1,283 @@
+# tools/casegen/tool.toml — 도구 계약 판 1(docs/tools/casegen.md 판 3 §3·§10; contract_version = 1). 구현 회차 CG1 = generate(서류·문항 두 단계 + 판정) · sheet(offense_table 틀).
+# sheet 의 first_look·new·calibration 틀과 rl 명령은 구현 회차 CG2(계약 §14.1) — 그 틀은 시작 전 param_value_not_implemented, rl 은 아직 명령 목록에 없음.
+# [parameters] 는 pmodel_casegen.params:CasegenParams 에서 생성(`python -m pmodel_casegen toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, 생성 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic) — qagen·rephrase·sftgen 과 같은 이미지.
+
+[tool]
+name = "casegen"
+version = "0.1.0"
+contract_version = 1
+determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(engine = replay)
+seeded = true
+image = "pmodel/gen-agent"
+entry = "pmodel_casegen.cli:main"
+precheck = "pmodel_casegen.checks:precheck"
+postcheck = "pmodel_casegen.checks:postcheck"
+params_model = "pmodel_casegen.params:CasegenParams"
+commands = ["generate", "sheet"]     # sheet 는 CG1 에서 offense_table 틀만(계약 §3). rl 은 CG2
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["log_level"]
+check_prefixes = ["cg", "sftrec", "case", "sheet"]   # 도구 고유 검사 cg.* · 공용 타입 검사 sftrec.*(부모 synthetic_sft_jsonl)·case.*(case_sft_jsonl)·sheet.*(audit_sheet)
+generation_engine = true             # 생성 엔진 공통 postcheck 범위(packages/pmodel-gen scope.py 정본)를 씀
+
+[commands.generate]
+network = true                       # 끝점만(생성 공통 §G5.4) — 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗음
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/casegen/src", "tools/casegen/pack"]   # 생성기 묶음(skill·프롬프트·스키마·점검표·검사 목록)을 고치면 run_key 가 바뀜(엔진 설계 §E4.1·§E7.3)
+
+[engines.openai_http]
+image = "pmodel/gen-agent"
+[engines.fake]
+image = "pmodel/gen-agent"
+[engines.replay]
+image = "pmodel/gen-agent"          # 장부 재생(엔진 설계 §E2.5) — reuse 필수, 모델·네트워크 호출 0
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "prec"             # 판례 정제(precedent-clean) — 학습 몫 형사 판결이 자리(엔진 gc-13 GenTool.main_input)
+commands = ["generate"]
+required = true
+carries_rights = true
+action = { generate = "train" }
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "statute"          # 법령 정제(law-clean) — 현행 조문·법정형·개정 꼬리표(metadata.amend_tags), 죄명 표 시트의 근거 조 글
+commands = ["generate", "sheet"]
+required = true
+carries_rights = true
+action = { generate = "train", sheet = "train" }
+
+[[consumes]]
+type = "id_registry"
+role = "registry"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "blocklist"
+role = "blocklist"
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "overlap_index"
+role = "near_index"       # 봉인 문항 근접 색인(pbench near-index-v01) — 질문 근접 대조(계약 §11 B3)
+commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "generation_units"
+role = "reuse"
+commands = ["generate"]
+required = false          # 같은 도구·같은 모델(precheck reuse.same_model). engine = replay 면 필수
+carries_rights = false
+
+[[produces]]
+type = "case_sft_jsonl"
+role = "items"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "prec", from = "prec", carries_rights = true }, { role = "statute", from = "statute", carries_rights = true },
+           { role = "registry", from = "registry", carries_rights = false }, { role = "blocklist", from = "blocklist", carries_rights = false },
+           { role = "near_index", from = "near_index", carries_rights = false }, { role = "reuse", from = "reuse", carries_rights = false, optional = true }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "sftrec.shape", "sftrec.enums", "case.shape", "split.no_registered_units", "record.lineage", "gen.fields",
+             "gen.unit_lineage", "gen.no_held_out", "gen.single_model", "gen.use_matches_scope", "split.no_blocklist_hit", "sftrec.evidence_rechecked",
+             "case.evidence_rechecked", "cg.recheck", "cg.no_held", "cg.ledger_matches", "casegen.no_absolute_paths", "artifact.measures_present",
+             "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "generation_units"
+role = "units"
+commands = ["generate"]
+provenance_class = "synthetic"
+parents = [{ role = "prec", from = "prec", carries_rights = true }]
+postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields", "calls.keys_resolve", "units.covers_input", "gen.no_secrets",
+             "calls.single_model", "calls.paired_routing", "replay.sent_zero", "cg.assign_matches_plan", "cg.checks_ran", "cg.ledger_matches",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "audit_sheet"
+role = "sheet"
+commands = ["sheet"]
+provenance_class = "derived"
+parents = [{ role = "statute", from = "statute", carries_rights = true }]
+postcheck = ["sheet.fields", "casegen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.not_accepted", "params.name_blocklist_set",
+         "params.share_tags_known", "params.surrogate_tables", "judge.paired", "inputs.manifest", "inputs.not_sample", "inputs.registry_v01",
+         "inputs.offense_phrases_present", "inputs.offense_review", "inputs.near_rules_known", "inputs.sealed_same_run", "upstream.revoked",
+         "rights.train_allowed", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable", "endpoint.model_matches",
+         "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
+         "skills.present", "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered",
+         "generator.license_allowed", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles",
+         "output.dir_writable", "output.by_key"]
+
+[parameters]
+chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 보존 ID id_registry 참조(제어) — 보존 문서의 조각은 생성 전에 뺌" }
+blocklist = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 차단목록 blocklist 참조(제어) — 출력 쪽 「같음」 대조" }
+eval_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 평가 대조 색인 ngram_index(생산자 pbench 안건). 없으면 「닮음」 표지는 null" }
+reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "선택 — 같은 도구·같은 모델의 앞선 단위 장부(generation_units). 그 호출 기록을 캐시로 읽음" }
+model = { type = "object", required = false, nullable = true, fields = { name = "string", use = "string", repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string", license = "string", thinking = "object?", chat_template_kwargs = "object", instruct_pair = "string?", request_fields = "object?", reasoning_channel = "string?" }, doc = "generate 의 생성 모델 — spine each_model 이 넣는 등록부 항목(한 run = 한 모델)" }
+paired_models = { type = "object", required = false, nullable = true, doc = "교차 판정(판 2.5) — 생성 모델 등록부 이름 → 판정 모델 등록부 이름. 이 run 의 모델 이름이 열쇠이면 2차 판정·왕복·망침 표본 칸 전부를 판정 모델 끝점(env PMODEL_PAIRED_ENDPOINT)으로 보내고 생성·1차 재시도는 생성 모델에 남김. 없으면(null) 옛 동작 = 같은 모델이 판정" }
+paired_model_specs = { type = "object", required = false, nullable = true, doc = "paired_models 가 가리키는 판정 모델의 등록부 항목(이름 → 항목 — 생성 모델 항목과 같은 꼴, request_fields·thinking.reasoning_channel 포함). paired_models 의 모든 값이 여기 있어야 함" }
+purpose = { type = "string", default = "sft", doc = "용도 — 엔진 어휘(cpt·sft·rl·bench) 가운데 이 도구 묶음이 하는 용도(sft)만 허용 — 어휘 밖은 param_invalid, 어휘 안이어도 sft 가 아니면 param_value_not_implemented", implemented = ["sft"] }
+scope = { type = "string", enum = ["pilot", "all"], default = "pilot", doc = "pilot = 입력 표본 조각 전부(gen.use = pilot_only — 학습·혼합으로 못 넘어감) · all = 대량 생성(gen.use = train — 학습 재료. 생성 모델 라이선스가 training_licenses 밖이면 시작 전 거부). 시범 몫은 all + part", implemented = ["pilot", "all"] }
+harness = { type = "string", enum = ["agent", "single_call"], default = "single_call", doc = "생성 칸 꼴 — 이 도구는 single_call 만(생성 두 단계는 단일 호출, 계약 §6). 판정 칸은 언제나 도구 반복" }
+loop_runner = { type = "string", default = "own", doc = "도구 반복 구현(닫힌 목록 — 지금은 own 하나, 엔진 설계 §E3.4). 이름·판이 열쇠의 harness 에 듦. 이 환경에 없는 구현은 시작 전 거부" }
+agent_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 칸 attempt 하나의 모델 호출 상한(Q2-162 — null 이면 시작 전 검사가 거부)" }
+judge_max_model_calls = { type = "int", required = false, nullable = true, minimum = 1, doc = "판정 에이전트의 모델 호출 상한(Q2-162 — null 이면 거부)" }
+judge_max_tokens = { type = "int", required = false, nullable = true, minimum = 256, doc = "2차 판정·왕복·망침 표본 칸(C2)의 출력 토큰 상한(요청 max_tokens) — null 이면 계약 상수 2048(옛 동작, 정체성·열쇠 그대로). 값을 주면 요청 몸통·호출 열쇠·단위 열쇠에 들어감(생성 칸·끝점 검사는 그대로). 추론 몫이 큰 판정 모델(gpt-oss)용" }
+http_retries = { type = "int", minimum = 0, default = 3, doc = "전송 오류에 같은 호출을 다시 보내는 최대 수(대기 2·4·8초 — attempt 로 세지 않음)" }
+abort_after_consecutive_failures = { type = "int", minimum = 1, default = 20, doc = "연속 전송 실패가 이만큼이면 run 을 멈춤(endpoint_unavailable)" }
+judge_probes = { type = "int", minimum = 0, default = 64, doc = "판정 감도를 재는 망친 표본 수(0 이면 안 잼 — measure judge_probe 는 null)" }
+sampling = { type = "object", required = false, nullable = true, doc = "생성 칸 샘플링 — 등록부 이름 → {temperature, top_p, top_k, presence_penalty, max_tokens_ratio}. model.name 항목이 없으면 거부" }
+strata = { type = "object", required = false, nullable = true, doc = "원천 갈래 표(config synth.generation.pilot.strata) — 조각에 pilot 층 표지가 없을 때 source 로 갈래를 정함" }
+boundary_terms = { type = "array", items = "string", default = ["이상", "이하", "초과", "미만", "이내", "내지"], doc = "「수치 + 경계어」 짝 검사의 경계어(config synth.legal_boundary_terms). 빈 목록이면 검사 skip" }
+min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 조각은 생성 전에 뺌(config synth.rephrase.min_chars)" }
+training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
+seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
+engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 생성 자리(판결) N(자리 id sha256 순 앞 N — 법원·연도가 몰리지 않게). 첫 보기 = config casegen.first_look_units(20)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+audits = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare(·rephrase compare)의 입력 — 개발 묶음 gen_audit(many). judge_compare 는 필수(GE94). generate 는 받지 않음(audit.forbidden_in_pilot)" }
+base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare 의 입력 — 기준 단위 장부 generation_units(판 고정 @vN). rejudge 는 이것을 언제나 replay 로 재생해 판정 입력을 뽑음" }
+judge_reuse = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge 의 선택 입력 — 앞선 갈래(current)의 judge_rerun. 그 호출 기록을 캐시로 읽음(문답 왕복·망침 결과를 갈래 사이 같게)" }
+judge_arms = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, min_items = 1, doc = "judge_compare 의 입력 — 판정 갈래마다 judge_rerun(many)" }
+origin_units = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 단위 장부 generation_units(many). 장부 위치·재구성 칸·표집 모집단의 출처" }
+origin_texts = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "audit_import 의 선택 입력 — 감사 원본 통과분 산출(many — 글 sha·단위 열쇠로 원본을 찾음)" }
+rounds = { type = "array", required = false, nullable = true, items = "string", doc = "audit_import 의 감사 판 목록(config synth.generation.dev_bundle.<도구>) — 감사 폴더 아래 하위 폴더 이름" }
+audit_dir = { type = "string", required = false, nullable = true, doc = "audit_import 의 감사 폴더(config synth.generation.dev_bundle.dir — 작업 폴더 기준 상대 경로, Q-E19). 저장 뒤에는 산출만 씀" }
+audit_pins = { type = "object", required = false, nullable = true, doc = "audit_import 의 파일 고정 목록 {판: {파일 이름: sha256}}(config synth.generation.dev_bundle.pins — GE63). 비어 있으면 첫 실행 오류가 계산한 목록을 메시지로 냄" }
+judge_arm = { type = "object", required = false, nullable = true, fields = { mode = "string", kind = "string", tools = "array[string]?" }, doc = "rejudge 의 판정 갈래 {mode, kind, tools?}(config synth.generation.judge_compare.arms.<이름>) — current(지금 판정 에이전트 반복)·single(한 번 호출)·aligned(문장 맞대기 — 다르게쓰기만)" }
+acceptance_drop_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 채택률(단위)이 이만큼(%p)까지 떨어져도 비열등(짝 부트스트랩 95% 구간 아래 끝으로 봄, 모든 갈래)" }
+defect_rise_max_pp = { type = "float", required = false, nullable = true, minimum = 0, doc = "judge_compare 채택 기준 — 판정 통과분 결함률이 이만큼(%p)까지 올라도 비열등(비용 절감 갈래만)" }
+require_cost_reduction = { type = "bool", required = false, nullable = true, doc = "judge_compare 채택 기준 — 비용 절감 갈래는 채택 1건당 토큰(생성 + 판정)이 기준보다 작아야 채택(D2-0479 ①)" }
+quality_cost_cap = { type = "float", required = false, nullable = true, doc = "judge_compare 채택 기준 — 품질 개선 갈래의 채택 1건당 토큰 상한(기준 갈래 값의 배수, 사람 값 D2-0483 — 1.5)" }
+defect_decide_on = { type = "string", required = false, nullable = true, doc = "judge_compare — 결함률 판정 방식(D2-0478 ④): 점 추정 + 새 통과분 두 끝(낙관·보수), 사이면 라벨 더" }
+new_pass_topup_max = { type = "int", required = false, nullable = true, minimum = 1, doc = "judge_compare — 새 통과분이 이 수 이하면 전부, 넘으면 이 수만 두 감사자 추가 라벨(D2-0478 ②, 도구·갈래마다)" }
+quality_target = { type = "object", required = false, nullable = true, fields = { defect_max_pct = "object", sample_size = "array[int]", c1_rejected_layer = "array[int]" }, doc = "judge_compare 가 나란히 적는 멈출 기준(config synth.generation.quality_target — D2-0468 ①). 「참고 — 개발 묶음 추정」으로만 표시" }
+num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(동시성은 끝점 표의 max_concurrency — 비결정 도구라 cache_ignore 아님)" }
+part = { type = "object", required = false, nullable = true, fields = { of = "int", take = "array[int]", by = "string" }, doc = "해시 몫 {of, take, by: chunk|doc} — 조각 id(또는 문서 id) sha256 의 몫 번호가 take 안인 조각만(시범 = 몫 일부, null = 전부). 시드와 무관해 시범 자리 = 전체 run 의 같은 자리(같은 요청 바이트 — 전체 run 이 시범 장부를 reuse 로 읽으면 캐시로 다시 나옴). 빠진 조각은 장부에 줄을 남기지 않음" }
+subsets = { type = "object", required = false, nullable = true, doc = "원천별 부분 몫 — 층 이름 → {of, take, by}(예 논문 다르게쓰기 10% = 조각 id, 형사 판례 문서 절반 = by doc). 층마다 소금이 달라 시범 몫과 독립. 빠진 조각은 장부에 줄을 남기지 않음" }
+police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "경찰 소관 거름(config synth.generation.pilot.police_ministries) — 법령 층 metadata.src.소관부처 · 행정규칙 층 metadata.src.소관부처명(쉼표로 나눈 값)이 이 안인 문서만. 밖이거나 비면 skipped(ministry). null 이면 거르지 않음" }
+src_filters = { type = "object", required = false, nullable = true, doc = "원천 필드 거름 — 층 이름 → {metadata.src 필드: 허용 값}(예 precedent: {사건종류명: [형사]}). 그 층 조각은 필드 값(쉼표로 나눈 값 하나라도)이 목록 안이어야 남음. 밖이거나 비면 skipped(src_field). null 이면 거르지 않음" }
+concurrency = { type = "int", required = false, nullable = true, minimum = 1, doc = "동시에 돌리는 단위 수(config synth.generation.bulk.concurrency). null 이면 끝점 표 max_concurrency(pmodel.toml). 요청 바이트는 바뀌지 않음" }
+prec = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate·sheet(first_look) 의 입력 — 판례 정제 문서 clean_text_jsonl(권리 전달, action train)" }
+statute = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate·sheet 의 입력 — 법령 정제 문서 clean_text_jsonl(현행 조문·법정형·개정 꼬리표 확인)" }
+near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 봉인 문항 근접 색인 overlap_index 참조(필수 — pbench near-index-v01). 질문이 봉인 문항과 가까우면 1차 탈락(cg.eval_near)" }
+frame = { type = "string", required = false, nullable = true, enum = ["first_look", "new", "calibration", "offense_table"], doc = "sheet 의 틀(계약 §3) — 판 1 회차 CG1 은 offense_table(죄명 표 행마다 현행 근거 조 글)만 구현, 나머지는 CG2" }
+min_facts_chars = { type = "int", minimum = 1, default = 250, doc = "범죄사실 절이 이보다 짧은 판결은 자리에서 뺌(skipped facts_short — config casegen.min_facts_chars, 시범 조사 §4.4 ④)" }
+questions_per_case = { type = "object", required = false, fields = { min = "int", max = "int" }, doc = "사건당 문항 수 {min, max}(config casegen.questions_per_case — 3~5)" }
+forms = { type = "array", required = false, items = "string", doc = "켠 꼴(config casegen.forms — 꼴 목록 cg-forms-1 의 이름, 기본 전부)" }
+offense_table_review = { type = "object", required = false, fields = { filled_path = "string?", filled_sha256 = "string?", judges = "int" }, doc = "죄명 표 두 에이전트 판정 파일 {filled_path, filled_sha256, judges}(config casegen.offense_table_review — 계약 §4.3)" }
+name_blocklist = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string?" }, doc = "실존 인물 차단 목록 {path, sha256}(config synth.case_application.name_blocklist — D2-0554 ③, 출처 D2-0555 ①). 비면 시작 전 param_value_missing" }
+surrogate_names = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string?" }, doc = "정제 가상 이름 표 {path, sha256}(정제 config clean.tables.surrogate_names 와 같은 파일) — 가상 이름을 도구가 먼저 정함(계약 §4.2)" }
+surrogate_regions = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string?" }, doc = "정제 가상 지명 표 {path, sha256}(정제 config clean.tables.surrogate_regions 와 같은 파일) — 원천과 다른 시·군·구를 도구가 정함" }
+copy_max_chars = { type = "int", minimum = 1, default = 30, doc = "판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열 상한(config synth.case_application.copy_max_chars — D2-0555 ① 30)" }
+record_evidence_min = { type = "object", required = false, fields = { min = "int", of = "int" }, doc = "기록 근거 문항 하한 {min, of}(config synth.case_application.record_evidence_min — D2-0555 ① 「3 중 2」)" }
+longest_option_max = { type = "float", minimum = 0, default = 0.3, doc = "채택 객관식 가운데 정답이 가장 긴 보기인 몫 상한(config synth.generated_mcq.longest_option_max — D2-0555 ① 0.30)" }
+police_share_extra = { type = "array", items = "string", default = [], doc = "config sft.mix.police_share_extra_targets(경찰 몫 덧붙임 목록 — D2-0557 ②) — 이 도구의 몫 이름 casegen 이 있어야 함(없으면 시작 전 share_tag_unknown). 기존 목록 police_share_targets 는 받지 않음" }
+near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int", jaccard_from_chars = "int", jaccard = "float", short_min_words = "int", answer_token_vocab = "array[string]" }, doc = "근접 대조의 짧은 글 규칙(config holdout.near_dup — 한 곳). generate 는 필수" }
+c2_retry = { type = "bool", default = false, doc = "판정 탈락에 문항 단계를 판정 피드백으로 한 번 다시 생성(config synth.generation.c2_retry). 서류 쪽 판정 이유(record_invalid·fact_change_affects·statement_missing)는 다시 쓰지 않음" }
+
+[measures]
+names = [
+  "casegen.status",                    # 자리(판결) 상태 개수 {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{<이유>: n}} — 장부에 줄이 있는 자리(표본이면 고른 자리만)
+  "casegen.ledger",                    # 자리 장부 보존식 {in = 자리 줄 수, out = 채택, dropped{c1_<검사>, c2, gen_failed, skipped_<이유>}} — in = out + Σ dropped
+  "casegen.skipped",                   # 입력 판결 전부의 생성 전 제외 사유 {<이유>: n}(계약 §4.1 닫힌 목록 — not_criminal·held_out·facts_missing·facts_short·facts_by_reference·application_missing·old_law_only·offense_unknown·offense_not_adopted). 표본 실행이어도 입력 전부에서 셈
+  "casegen.offense_coverage",          # 죄명 표 덮음 {candidates = 범죄사실·법령의 적용이 있고 구법만이 아닌 판결, covered = 판결 죄명(사건명 낱말)이 모두 표에 있고 그 조가 해당 법조에 있는 판결, by_offense{<표 죄명>: 판결 수}, unknown_top{<표에 없는 죄명>: 판결 수}(상위 30), review{adopted_rows = 두 판정 채택 행 수 — 판정 파일이 없으면 null}}
+  "casegen.forms",                     # 꼴별 문항 수 {planned = 배정한 꼴(장부 자리), accepted = 채택 레코드}
+  "casegen.top_form_share",            # 채택 레코드 가운데 가장 많은 꼴의 몫 — 채택이 없으면 null
+  "casegen.forms_by_fixed",            # 채택 레코드의 정답 고정 갈래 {skeleton = 코드가 뼈대에서 계산, judgment = 판정 칸만 확인}(〔GA23〕 원칙 9 ①)
+  "casegen.longest_option_share",      # 정답이 가장 긴 보기인 몫 {before = run 끝 균형 전, after = 채택 객관식에서 다시 셈, n_before, n_after, dropped = 균형으로 내린 문항 수, max = 상한 longest_option_max}
+  "casegen.record_needed_share",       # 채택 레코드 가운데 근거에 기록 문장이 있는 몫 {n, with_record_evidence, share}
+  "casegen.facts_changed",             # 채택 사건의 바꾼 사실 kind → 수(도구 몫 name·place·date_shift 포함 — 사건마다 한 번)
+  "casegen.copy_max_seen",             # 채택 사건 기록과 판결 범죄사실 절의 가장 긴 공통 부분 문자열 최댓값(공백 정규화 — 상한 copy_max_chars 의 기준 글). 채택이 없으면 null
+  "casegen.copy_max_seen_full",        # 같은 값을 판결 전문 대비로(상투 문구가 섞여 보고만 — 〔GA14〕)
+  "casegen.judge",                     # 판정 결과 {pass = 판정 통과 자리, fail{<이유 코드 또는 엔진 판정 결과>: n}}(마지막 판정 기준)
+  "casegen.answer_position",           # 채택 객관식 정답 번호 → 수
+  "casegen.after_run",                 # run 끝 훅이 내린 수 {dedup = 같은 질문·같은 틀 문항, record_ratio = 기록 근거 비율이 깨져 나머지까지 내린 사건} — 보기 길이 맞춤은 longest_option_share.dropped
+  "casegen.date_span_over",            # 해 이동 뒤 날짜가 2023~2025 밖으로 나간 자리 수(날짜 폭이 2년을 넘는 사건 — 가장 이른 날짜를 2023 으로 맞춤)
+  "casegen.sheet_rows",                # sheet: {rows, frame, table = 죄명 표 판, table_sha256, missing_article = 현행 조문을 찾지 못한 행} — generate 는 null
+  "casegen.c1_pass_first",             # 첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(서류·문항 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null
+  "casegen.retry_recovery",            # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}
+  "casegen.c2_pass",                   # 판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}
+  "casegen.accept_rate",               # 생성이 돈 자리 가운데 generated 몫 {n, generated, rate}
+  "casegen.reasons",                   # 탈락 이유 분포(엔진 공통 셈) {c1{<검사 id>: 시도 수}, c2{<판정 결과>: 자리 수}}
+  "casegen.refusal_empty_rate",        # 거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null
+  "casegen.think_leak_rate",           # 생각 샘 시도 몫(전체 시도 대비)
+  "casegen.call_limit_rate",           # 호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 자리 대비}
+  "casegen.throughput",                # 실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계
+  "casegen.latency_ms",                # 요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초
+  "casegen.calls_per_unit",            # 자리당 생성 칸 모델 호출 수(서류·문항 두 단계 합) {p50, p90, max}
+  "casegen.self_check_calls",          # 자리당 생성 칸 자기 점검 도구 호출 수 — 이 도구는 생성 칸 도구가 없어 늘 0
+  "casegen.tokens",                    # 끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수}
+  "casegen.tokens_by_cell",            # 칸별 토큰 {gen(서류·문항 단계 합), judge, roundtrip, probe}{in, out}
+  "casegen.calls",                     # 칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial, cached_reuse}
+  "casegen.judge_probe",               # 판정 망침 표본 감도 {n, caught, sensitivity, unbreakable, by_kind·caught_by_kind} — judge_probes = 0 이면 null
+  "casegen.chunk_tokens",              # 각 사건 첫 생성 호출(서류 단계)의 prompt_tokens 분포 {p50, p90, max, basis} — 틀 토큰을 빼지 않음
+  "casegen.cleanup",                   # 정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}
+  "casegen.models_used",               # 호출 기록에 나온 모델 수(교차 판정이면 생성 + 판정 = 2)
+  "casegen.pack",                      # 쓴 생성기 묶음 {id, version, request_digest, check_digest}
+  "casegen.judge_model",               # 판정(망침 표본 포함)을 맡은 모델 {paired = 교차 판정 여부, name, served_model}
+  "casegen.endpoint",                  # 끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}
+  "casegen.checks",                    # 검사 id → {run = 이 검사가 돈 시도 수(계약 §10 의 fired), failed} (skip 은 run 에 안 셈 — 엔진 공통 셈)
+  "casegen.eval",                      # 출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수, similar_flagged = null, index}
+  "casegen.held_out_overlap",          # 채택분의 보존 겹침 {doc = 보존 목록 판결에서 나온 채택 수, eval_match = 차단목록 열쇠와 같은 채택 수}
+  "casegen.held_out_overlap_total",    # 위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴)
+  "casegen.sample",                    # 표본 실행 표지 {limit = 자리 N, units_in = 입력 판결 수, units_taken = 장부 줄 수} — 전체 실행이면 null
+  "casegen.extrapolated_full",         # 표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null
+  "casegen.wall_seconds",              # 실행 벽시계 초
+  "casegen.peak_rss_mb",               # 최대 메모리(MB)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/casegen.md §9). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값(용도·sheet 틀)은 아직 구현되지 않았습니다 — 메시지의 구현된 값으로 바꾸거나, 그 값을 구현하는 회차(CG2)를 기다립니다" }
+param_value_missing = { class = "config", exit = 2, recovery = "실존 인물 차단 목록이 비었습니다 — 이 도구는 목록 없이 돌지 않습니다(사람 결정 D2-0554 ③). config synth.case_application.name_blocklist 에 목록 파일의 경로와 sha256 을 적은 뒤 같은 명령(목록 짓기는 조율자 회차 BL). 가상 표가 비었다는 메시지면 정제 config 의 같은 표 경로·sha256 을 적습니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(prec = prep precedent-clean, statute = prep law-clean, registry·blocklist·near_index = pbench 봉인 묶음 0.1판 — 한 실행의 셋)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력 산출물·파일이 계약 검사를 통과하지 못했거나 reuse 가 같은 도구·같은 모델의 장부가 아닙니다(메시지에 검사 이름). 앞 단계를 고친 판으로 다시 돌리거나, 가상 표·차단 목록 파일의 sha256 을 설정과 맞춥니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 단계를 다시 돌립니다(위험을 알고 쓰려면 `pmodel decide` 의 accept-risk)" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다 — 그 원천을 이 단계에서 빼거나, 권리 결정을 사람에게 올립니다(`pmodel decide`)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로) 같은 명령을 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김). status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘기고 고친 판으로 다시 돌립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다" }
+endpoint_not_declared = { class = "config", exit = 2, recovery = "이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints.\"<등록부 이름>\"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령" }
+endpoint_key_missing = { class = "environment", exit = 2, recovery = "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다" }
+endpoint_unavailable = { class = "environment", exit = 1, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
+endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
+endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
+endpoint_no_tool_calls = { class = "environment", exit = 2, recovery = "끝점이 도구 호출을 돌려주지 않습니다(서버가 도구 호출 파서 없이 뜸) — 서버 기동 인자를 확인합니다(판정 칸은 도구 반복)" }
+thinking_not_off = { class = "config", exit = 2, recovery = "생각 끄기 요청에도 끝점이 추론 글을 돌려줍니다 — 등록부 항목의 chat_template_kwargs 를 모델 카드·서버 틀에 맞게 고친 뒤 같은 명령" }
+params_undecided = { class = "human", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 키 — 열린 결정 Q2-162 등) — config.local.yaml 에 값을 적은 뒤 같은 명령" }
+skill_version_not_bumped = { class = "config", exit = 2, recovery = "skill 의 본문이 바뀌었는데 metadata.version 이 그대로입니다 — 판 번호를 올린 뒤 같은 명령" }
+generator_license_denied = { class = "rights", exit = 2, recovery = "이 생성 모델의 라이선스가 학습 허용 목록 밖입니다 — 파일럿(측정)만 되고 대량 생성은 안 됩니다. 다른 모델을 고르거나 사람 결정(Q2-161)" }
+replay_needs_reuse = { class = "input", exit = 2, recovery = "장부 재생(engine = replay)에는 재생할 기준 단위 장부(reuse)가 필요하고, 그 units.json 에 끝점 사실(endpoint·model.served_model·judge_model)이 있어야 합니다 — reuse 에 이 판 이후로 만든 장부를 넣은 뒤 같은 명령" }
+pack_invalid = { class = "config", exit = 2, recovery = "생성기 묶음(tools/casegen/pack)의 선언이 잘못됐습니다 — 메시지가 가리키는 파일·키(pack.yaml 꼴·가리키는 파일·skill 머리·스키마·파라미터 참조)를 고친 뒤 같은 명령" }
+pack_version_not_bumped = { class = "config", exit = 2, recovery = "묶음의 요청 쪽 파일(skill·프롬프트·스키마·점검표·pack.yaml 선언)이 직전 승인 산출과 다른데 pack.yaml 의 version 이 그대로입니다 — version 을 올린 뒤 같은 명령" }
+plugin_unknown = { class = "config", exit = 2, recovery = "묶음이나 설정이 고른 플러그인·검증기 이름이 등록표에 없습니다 — 이름을 바로잡거나 도구 plugins 에 등록한 뒤 같은 명령" }
+replay_miss = { class = "contract", exit = 1, recovery = "재생 중 기준 장부에 없는 호출이 나왔습니다(요청 본문이 기준과 달라짐 — 보낸 호출은 0). 메시지의 call_key·칸·단위·차례가 첫 차이입니다 — 코드·묶음·검사기가 기준 장부를 만든 판과 같은지 확인하고, 다르면 기준 장부를 다시 고르십시오" }
+role_model_not_allowed = { class = "config", exit = 2, recovery = "한 run 안 모델 역할이 허용 범위를 넘었습니다 — 생성 모델은 하나, 판정 모델은 짝 하나까지만 됩니다(D2-0442·D2-0453). 모델 목록(model·paired_models)을 줄인 뒤 같은 명령" }
+share_tag_unknown = { class = "config", exit = 2, recovery = "이 도구의 경찰 몫 이름 `casegen` 이 config `sft.mix.police_share_extra_targets`(경찰 몫 덧붙임 목록)에 없습니다 — 이름이 없으면 혼합 단계가 이 레코드를 경찰 몫으로 세지 않습니다(사람 결정 D2-0557 ②). 그 목록에 `casegen` 을 적습니다. 기존 목록 `sft.mix.police_share_targets` 에 넣지 않습니다(그 목록을 받는 끝난 생성·변환 단계가 낡음)" }
+review_mismatch = { class = "config", exit = 2, recovery = "죄명 표 판정 파일(<경로>)이 시트와 맞지 않습니다 — 시트를 다시 지었으면 새 시트로 두 판정을 받고 경로·sha 를 설정(casegen.offense_table_review)에 적습니다. 경로와 sha256 은 함께 적습니다" }
+offense_phrase_missing = { class = "input", exit = 2, recovery = "죄명 표 <죄명> 의 법정형 구절이 현행 <법령> <조> 본문에 없습니다 — 법이 바뀌었을 수 있습니다. 표 행(src/pmodel_casegen/offense_table.py)을 고쳐 다시 판정받습니다" }
+
+[smoke]
+max_seconds = 30           # 도구 smoke 상한(sftgen 과 같은 값 — 계약 시험 smoke 전체 예산 안)
+network = false            # engine = fake
