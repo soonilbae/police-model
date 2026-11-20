@@ -127,6 +127,21 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "적격 문항이 규모보다 적습니다(메시지의 수/규모) — 조용히 적게 내지 않습니다. 층 순서·제외 사유 measure 를 보고 사람이 규모(config eval.held_suites.size)를 정합니다",
     },
+    "review_mismatch": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "설정의 판정 파일이 시트와 맞지 않습니다(메시지의 경로·시트 12자·항목). 시트를 다시 만들었으면 새 시트로 두 판정을 다시 받고 경로·sha 를 설정(eval.final_qc.review)에 적습니다(봉인 범위는 다시 열 수 없으니 시트 판을 바꾸지 않습니다)",
+    },
+    "review_text_found": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "판정 파일·지시문 사본·열람 장부의 메시지의 파일·줄에 문항 글과 같은 20자 이상이 있습니다(또는 봉인 범위의 근거 칸이 비지 않았거나 근거가 200자를 넘습니다) — 그 줄의 근거를 코드로 바꾸고 sha 를 다시 적습니다",
+    },
+    "review_pending": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "판정 파일 경로가 비었습니다 — 판정 전에는 이 단계를 돌리지 않습니다(두 판정과 열람 장부가 끝나면 조율자가 설정 eval.final_qc.review.<범위> 에 경로·sha256 을 적습니다)",
+    },
     "oom": {
         "class": "resource",
         "exit": 1,

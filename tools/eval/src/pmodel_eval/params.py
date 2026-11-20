@@ -1,17 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
-"""eval 파라미터(계약 판 1 — docs/tools/eval.md §4 · 문항 꼴 표지 §18.4 · 떼어 둔 몫 평가 묶음 §21.3). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
+"""eval 파라미터(계약 판 1 — docs/tools/eval.md §4 · 문항 꼴 표지 §18.4 · 떼어 둔 몫 평가 묶음 §21.3 · 최종 평가 품질 확인 §24). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
-네 명령(evaluate·forms·formcheck·heldsuite)의 합집합 한 모델이다. 명령마다 필요한 칸은 precheck 가 검사한다(필수 칸도 모델 위에서는
+여섯 명령(evaluate·forms·formcheck·heldsuite·qcsheet·qcapply)의 합집합 한 모델이다. 명령마다 필요한 칸은 precheck 가 검사한다(필수 칸도 모델 위에서는
 선택 — verdict·trainset 의 선례). 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+
+
+#: qcsheet·qcapply 전용 칸(eval.md §24) — 다른 명령의 정체성·입력에 들지 않음(evaluate params_for_identity 가 뺌, 다른 명령은 주면 param_invalid)
+QC_SHEET_KEYS = (
+    "scope",
+    "qc_seed",
+    "exam_qa",
+    "exam_text",
+    "law_ref",
+    "gate_ids",
+    "gate_ids_sha256",
+    "final_heldout_sources",
+    "held",
+    "bench_qa",
+    "bench_text",
+    "units",
+    "calc_sample_per_rule",
+)
+QC_APPLY_KEYS = ("judged_sheet", "held", "review", "bench")
+QC_ONLY_KEYS = tuple(dict.fromkeys((*QC_SHEET_KEYS, *QC_APPLY_KEYS)))
 
 
 class ArtRef(BaseModel):
@@ -78,6 +98,38 @@ class ItemFormsConfig(BaseModel):
     polqa_first: bool = True
     judgments_path: str | None = None
     judgments_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class QcUnit(BaseModel):
+    """config eval.final_qc.bench.units.<벤치> 의 원소 하나(docs/tools/eval.md §24.7 ② — 판정 단위).
+    subsets = 이 단위에 드는 반입 하위 칸(metadata.subset) 값 목록 — null 이면 그 원천의 모든 기록(그때 단위는 하나뿐)."""
+
+    model_config = _STRICT
+    unit: str = Field(min_length=1, pattern=r"^[a-z0-9_]+$")
+    mode: Literal["sample", "full"]
+    n: int | None = Field(default=None, ge=1)
+    stratified_n: int | None = Field(default=None, ge=1)
+    subsets: list[str] | None = Field(default=None, min_length=1)
+
+
+class QcReview(BaseModel):
+    """config eval.final_qc.review.<범위 키>(§24.13) — 두 판정 파일·열람 장부의 자리와 sha256. 경로는 정체성 밖(sha 가 고정)."""
+
+    model_config = _STRICT
+    filled_path: str | None = None
+    filled_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    access_path: str | None = None
+    access_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    judges: int = Field(default=2, ge=2, le=2)
+
+
+class QcBench(BaseModel):
+    """config eval.final_qc.bench 의 단위 판정 칸(§24.4.5 ④) — bench 범위 qcapply 만."""
+
+    model_config = _STRICT
+    defect_upper_max: float = Field(gt=0, le=1)
+    defect_rule: Literal["agreed", "not_adopted"]
+    stages: list[int] = Field(min_length=1)
 
 
 class EvalParams(BaseModel):
@@ -309,11 +361,113 @@ class EvalParams(BaseModel):
             "doc": "heldsuite deadline 의 규칙 채택 판정 파일(config trainset.rule_calc 그대로 — filled_path·filled_sha256·reviewers; per_rule_max 는 받기만 하고 정체성에서 뺌). deadline 필수"
         },
     )
+    scope: Literal["polqa", "held", "bench"] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet 의 범위(config eval.final_qc.scope_ids 의 배선 값, eval.md §24.7) — qcsheet 필수. 범위마다 받는 입력 역할이 정해져 있음(precheck inputs.scope_roles)",
+            "implemented": ["polqa", "held", "bench"],
+        },
+    )
+    qc_seed: str | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸)"
+        },
+    )
+    exam_qa: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet polqa 의 기출 반입 qa_jsonl 참조들(2022~2025 반입·2026 반입 — 판 고정 @v<N>, 글을 실음)"
+        },
+    )
+    exam_text: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet polqa 의 기출 반입 글 text_jsonl 참조들(지문 문항의 지문 — doc_ref 문서)"
+        },
+    )
+    law_ref: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet 의 현행 법령 대조 기준(제어 — prep 법령·판례 정제 clean_text_jsonl 참조들, 시트 머리에 content_id·만든 날을 기록만). polqa·held 필수, bench 선택"
+        },
+    )
+    gate_ids: dict[str, Any] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet polqa 의 고정 gate 목록 — 승인된 pbench suite-tune-v0 의 measure pbench.dev 통째(params_from_art). exam_split.gate_ids 를 읽고 그 sha256 을 gate_ids_sha256 과 대조(inputs.gate_ids_fixed)"
+        },
+    )
+    gate_ids_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        json_schema_extra={
+            "doc": "qcsheet polqa 의 gate 목록 고정 기록(config holdout.final_aux_gate_ids_sha256 — 정렬한 id 를 개행으로 이은 글의 sha256)"
+        },
+    )
+    final_heldout_sources: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "qcsheet polqa 의 2026 원천 이름들(config holdout.final_heldout_sources) — 이 원천의 반입 기록은 전부 시트 행"
+        },
+    )
+    held: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet held·qcapply(held 범위) 의 떼어 둔 몫 평가 묶음 held_suite 참조(판 고정 @v<N> — qcapply 는 시트를 지은 같은 판: inputs.sheet_suite_match)"
+        },
+    )
+    bench_qa: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet bench 의 평가 전용 반입 qa_jsonl 참조 하나(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only)"
+        },
+    )
+    bench_text: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcsheet bench 의 선택 입력 — 같은 반입의 글 text_jsonl 참조들(지문 문항이 있는 벤치만 — 지문이 필요한 기록이 있는데 없으면 input_invalid)"
+        },
+    )
+    units: list[QcUnit] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "qcsheet bench 의 판정 단위(config eval.final_qc.bench.units.<벤치>) — 단위마다 {unit, mode(sample|full), n, stratified_n, subsets}. 한 벤치의 단위는 모두 sample 이거나 모두 full"
+        },
+    )
+    calc_sample_per_rule: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "qcsheet held(기한 계산 묶음)의 규칙마다 끝에서 끝까지 확인할 문항 수(config eval.final_qc.deadline.sample_per_rule). 기한 계산 묶음일 때만 필수"
+        },
+    )
+    judged_sheet: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcapply 의 입력 — 두 판정자가 판정한 qc_sheet 참조(판 고정 @v<N> — 판정 파일 이름의 12자 = 이 content_id 앞 12). qcapply 필수"
+        },
+    )
+    review: QcReview | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcapply 의 판정 파일·열람 장부 자리(config eval.final_qc.review.<범위 키> — filled_path·filled_sha256·access_path·access_sha256·judges). 경로가 null 이면 review_pending"
+        },
+    )
+    bench: QcBench | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "qcapply bench 범위의 단위 판정(config eval.final_qc.bench — defect_upper_max·defect_rule·stages). bench 범위만 필수, 다른 범위는 주지 않음"
+        },
+    )
     limit: int | None = Field(
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만"
+            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용"
         },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
