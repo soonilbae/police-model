@@ -2,8 +2,11 @@
 
 # ───────────────────────────────── 8. 추가 사전학습(CPT) 레시피 ───────────────
 cpt:
-  budget_tokens: null          # **미정**(사람 결정 2026-10-15, D2-0050). 실제 추출·정제·파생을 끝내고 고유 토큰을 실측한 뒤 결정. 참고 범위는 docs/data/training-volume.md §3(계획값 — 재서술 배수 k = 0 — 2.1~2.6B 토큰 통과(같은 토큰을 epoch 만큼 여러 번 센 양), 상한 2.6~4.0B, D2-0094 ⑥ — [2026-10-24: 문답이 늘어 약 2.5~2.8B 근사(training-volume §3)가 되어 일반 데이터 25% 와 함께 계획값을 다시 정할지는 사람 결정 대기, 계획 점검 2차 E1]; 옛 「1.2~2.4B」는 파일럿 정의의 전제였고 그 정의는 D2-0096 ③ 으로 폐기 — 파일럿은 max(stop_rule.pilot_tokens, 이 값 × stop_rule.pilot_budget_share), D2-0102 ②)
-  budget_decide_after: [convert, clean, derive]   # 이 단계들이 끝나면 pmodel decide 에 「본 CPT 예산」 결정이 올라옴
+  budget_tokens: null          # 【사람 결정 D2-0562(2026-11-20) — 고정 상한 아님】 본 CPT 토큰 예산을 미리 정하지 않음(D2-0425 「약 30억」도 상한이 아님). 원천별 반복(epochs_max)·되새김 비율·문답 붙이기 규칙으로
+                               #   mix blend 가 **필요 토큰**을 계산하고 적정성 점검표(원천 몫 쏠림·반복·망각 위험 지표 — docs/tools/mix.md §27)를 내며, 장비 소요 시간은 cpt 출발 전 점검(docs/tools/cpt.md §15.9)이 대상 장비에서 잼 →
+                               #   사람이 두 산출을 pmodel decide 로 승인하는 것이 「확인」. 확정된 필요 토큰의 정본은 승인된 blend 산출의 measure(mix.adequacy.required_tokens) — 여기 옮겨 적지 않음(수치 이중 기재 금지).
+                               #   값을 적으면 blend 가 점검표에 「참고값 대비 배수」로만 보임(거부·자동 조정 없음 — mix.md §27.1). 옛 서술(역사): **미정**(사람 결정 2026-10-15, D2-0050). 실제 추출·정제·파생을 끝내고 고유 토큰을 실측한 뒤 결정. 참고 범위는 docs/data/training-volume.md §3(계획값 — 재서술 배수 k = 0 — 2.1~2.6B 토큰 통과(같은 토큰을 epoch 만큼 여러 번 센 양), 상한 2.6~4.0B, D2-0094 ⑥ — [2026-10-24: 문답이 늘어 약 2.5~2.8B 근사(training-volume §3)가 되어 일반 데이터 25% 와 함께 계획값을 다시 정할지는 사람 결정 대기, 계획 점검 2차 E1]; 옛 「1.2~2.4B」는 파일럿 정의의 전제였고 그 정의는 D2-0096 ③ 으로 폐기 — 파일럿은 max(stop_rule.pilot_tokens, 이 값 × stop_rule.pilot_budget_share), D2-0102 ②)
+  budget_decide_after: [convert, clean, derive]   # 이 단계들이 끝나면 pmodel decide 에 「본 CPT 예산」 결정이 올라옴 〔D2-0562 뒤: 예산 확인은 blend 산출 승인으로 — 이 키는 읽는 곳이 없음(값 그대로, 다음 설정 정리 때 지움 — cf1 지운 키 선언 동반)〕
   replay_ratio: 0.25           # 일반 데이터 비율(토큰 기준). 추천 0.25. probe 로 0.15·0.30 비교 → **탐침 점 0.15·0.25·0.30·0.50**(사람 결정 D2-0489 [5] — v1 이 가장 좋았던 0.50 을 더함, 값 그대로). 근거 D2-0029
                                #   계획 총량 기준의 **명목** 비율 — 빈 채널(code)을 비우면 실현 비율은 22.58%(replay.empty_channel, D2-0116 ⑨). 둘을 함께 기록
   epochs_max:                  # 원천별 반복 상한. 블록 매핑으로 씀 — config.local.yaml 이 흐름 매핑 {…} 의 하위 키를 덮지 못하는 결함(게시판 17번) 때문(D2-0166 ④, 값은 그대로)
@@ -13,9 +16,13 @@ cpt:
     kci: 1
     police_docs: 1             # 경찰 매뉴얼·교재·죄명 예규·경찰 학술지의 KCI 와 겹치지 않는 몫(뒤 둘은 2026-10-23 반입. 경찰백서는 학습하지 않음 — 사람 결정 D2-0199 ②·D2-0207 ③) — 사람 결정 D2-0162 ⑤ 로 CPT 에 넣음,
                                #   값 1 은 조율자 보수 기본값(D2-0165 ⑥ — P2 실측 뒤 probe, 올리는 것은 사람)
+    # admrul_attachment: 1     # 【사람 결정 D2-0563 ①(2026-11-20) — 주석 제안, 실키 = mix 판 9 구현 회차 M4(docs/tools/mix.md §27.4·§27.8 ③)】 행정규칙 첨부(서식·별표 — hwp 를 바꾼 문서) 반복 1회, 본문(admrul)은 4 그대로, 판례 2 유지.
+                               #   근거: 지금 값대로면 행정규칙(첨부 포함)이 도메인 원문 통과량의 절반이 됨(docs/research/2026-11-20_v1-cpt-analysis.md §0 ①·§11)
     synthetic: 1               # 재서술(모델 생성) — B1 의 CPT 레시피에 들어감(사람 결정 D2-0210 ① — 옛 「+생성 갈래에서만」 D2-0162 ② 를 대체). 원문 반복분을 대신하므로 통과 예산은 늘지 않음
-  lr_peak_candidates: [1.0e-5, 2.0e-5, 5.0e-5]   # 8B 에서 probe. 추천 2.0e-5 부터
-  decay_floor: probe           # 감쇠 바닥. probe(0·정점의 1%·정점의 10% 시험 뒤 선택) | zero | hundredth | tenth. 근거 D2-0029. 1% 후보는 조율자가 더함(D2-0130 ④ — Nemotron 이어 학습에서 1% 가 0·10% 보다 나음, docs/research/2026-10-22_cpt-qa-mixing.md)
+  lr_peak_candidates: [2.0e-5, 5.0e-5, 1.0e-4]   # 【사람 결정 D2-0563 ③(2026-11-20, 계획 초안 [4] (나))】 본 크기 학습률 탐침 점 — 같은 토큰(cpt.training.lr_probe_tokens)에서 도메인 개발 이득과 망각 감시 하락을 함께 보고
+                               #   사람이 고름 → cpt.training.lr_peak. 모델마다 같은 격자·같은 기준(분석 §6 — v1 은 학습률 8배 차가 모델 비교에 섞임). 옛 값 [1.0e-5, 2.0e-5, 5.0e-5](「2.0e-5 부터」)는 v1 이 실제로 잘 학습한 범위(9e-5~1.8e-4)에 닿지 않았음.
+                               #   ★ 읽는 도구 없음 — 탐침 갈래 run 이 점마다 갈래 덮어쓰기로 넘김(docs/tools/cpt.md §15.10, 배선 회차)
+  decay_floor: probe           # 〔D2-0563 ④: 학습률 일정 = 예열 → 일정 유지 → 마지막 anneal_share 구간 감쇠 → 이 바닥(cpt.training.schedule.decay: wsd — docs/tools/cpt.md §15.4). 바닥 탐침은 파일럿의 감쇠 시작 상태에서 갈라 짧게(§15.10). probe 인 채로는 본 학습 run 이 시작하지 않음(param_value_missing)〕 감쇠 바닥. probe(0·정점의 1%·정점의 10% 시험 뒤 선택) | zero | hundredth | tenth. 근거 D2-0029. 1% 후보는 조율자가 더함(D2-0130 ④ — Nemotron 이어 학습에서 1% 가 0·10% 보다 나음, docs/research/2026-10-22_cpt-qa-mixing.md)
   # ── CPT QA(사람 결정 D2-0210·D2-0211·D2-0212). ★ 지금 읽는 도구 없음 — 붙이는 일은 mix 계약 안건(docs/tools/mix.md §1), 값은 모두 **잠정**(대리 모델 탐침으로 정함)
   #    QA = 규칙 파생 유형(시작 세트 = 사람 결정 D2-0213 — 옛 「8유형」 D2-0210 ③ 대체; derive — 지금 판 1 은 2유형, 나머지는 다음 derive 판) + 정답 감사를 통과한 모델 생성 QA(synth — open_slots 의 police_statute_qa·domain_doc_qa). 규칙 : 생성 몫은 생성량을 본 뒤 mix 계약에서(Q2-121)
   instruction_mix_status: provisional   # 아래 QA 값(instruction_mix_per_1k_source_tokens·instruction_mix_probe)은 잠정 — 대리 탐침 뒤 사람이 확정(D2-0211·D2-0212). 값: provisional | confirmed
@@ -45,11 +52,11 @@ cpt:
     - main: 200
       anneal: 200
   instruction_mix_denominator: attached_text_tokens   # QA 양의 분모 = 붙는 글(도메인 원문·재서술) 토큰(D2-0212 — 옛 anneal_phase(D2-0130 ①) → total_cpt_tokens(D2-0211)). 값: attached_text_tokens | total_cpt_tokens | anneal_phase
-  anneal_share: 0.20           # 학습률 감쇠 구간 = CPT 토큰의 마지막 몫. 조율자 추천 기본값 — probe 로 바꿀 수 있음. 이 구간에서 붙는 QA 를 늘림(instruction_mix_per_1k_source_tokens.anneal — D2-0212 ③), 감쇠 구간 자체는 그대로(D2-0211)
+  anneal_share: 0.20           # 〔D2-0563 ④ 「마지막 20% 감쇠」와 같은 값 — blend 가 이 몫으로 학습 자료를 main·anneal 두 구간으로 나누고, cpt 는 그 구간 경계를 자료에서 읽어 감쇠를 시작(cpt 가 이 키를 따로 받지 않음 — 두 곳에서 갈라지지 않게)〕 학습률 감쇠 구간 = CPT 토큰의 마지막 몫. 조율자 추천 기본값 — probe 로 바꿀 수 있음. 이 구간에서 붙는 QA 를 늘림(instruction_mix_per_1k_source_tokens.anneal — D2-0212 ③), 감쇠 구간 자체는 그대로(D2-0211)
   # (지움 2026-11-17 — 사람 결정 D2-0522 Q2-175 ④: 옛 long_doc_ratio 0.10 「긴 문서 비율」은 뜻이 정해진 적이 없어 키를 지우고 긴 문서 토큰 몫은 혼합 보고(measure)로만 봄. 읽는 도구 없었음)
   kci_gate: always             # KCI 를 예산에 넣는 조건. pilot50(50건 파일럿 실측 통과 뒤) | always | never. 사람 결정 D2-0122(2026-10-21): always — 도메인 고유 토큰을 v1 보다 줄이지 않는 방향. 옛 값 pilot50(D2-0029). 50건 추출 파일럿은 변환 설정·각주·잔존률 점검으로 하고, 결과가 학습에 못 쓸 수준이면 사람에게 다시 올림
   probe_proxy: qwen3-1.7b      # 데이터 혼합 순위만 작은 모델로. LR·감쇠는 본 크기에서. 근거 D2-0029. CPT QA 몫 탐침(instruction_mix_probe)·QA 위치 탐침도 이 모델(D2-0165 ②·D2-0211)
-  merge: last_k_average        # 체크포인트 병합. last_k_average | none
+  merge: last_k_average        # 체크포인트 병합. last_k_average | none 〔D2-0563: 감쇠 구간 안 같은 간격 체크포인트 3개의 평균(마지막 = 끝 걸음) — docs/tools/cpt.md §15.7. 병합 전후를 같은 개발 평가로 보고, 어느 쪽을 넘길지는 사람〕
   merge_k: 3
   # ══ 혼합 판 7 값(2026-11-17 — 계약 docs/tools/mix.md §19.1·§19.4.1, 값 = 사람 결정 D2-0522 Q2-175 ②⑤·D2-0523 Q2-158). ★ 읽는 도구 없음(mix blend — 판 7 구현 회차 M2 가 읽음, 그 전에는 어느 run 도 안 읽음) ══
   epochs_group:                # 원천(sources.toml 키) → 위 epochs_max 그룹. 표에 없는 도메인 원천은 blend 가 거부(source_unassigned). 사람 결정 D2-0522 Q2-175 ② — 계약 추천 표 그대로
@@ -58,6 +65,8 @@ cpt:
     precedent: [precedent, aihub_criminal, aihub_admin, aihub_019, aihub_115]   # AI Hub 판결서·원천 CSV·재결례를 판례 그룹으로(같은 판결 글이라 같은 반복)
     kci: [kci]
     police_docs: [police_manual, police_textbook, police_investigation_textbook, police_offense_directive, police_journal]   # epochs_max.police_docs 주석의 범위 그대로
+    # admrul_attachment: [{source: admrul, field: metadata.extractor.tool, equals: hwp2md}]   # 【D2-0563 ① — 주석 제안, 실키 = mix M4】 본문·첨부가 같은 원천 키(admrul)라 원천이 적어 둔 칸으로 가름:
+                               #   첨부를 바꾼 변환 도구가 적는 metadata.extractor.tool = hwp2md(㉠ 2026-11-20 승인 정제 산출 표본 각 6,000 — 본문 칸 없음·첨부 전부 hwp2md). 이 원소에 맞는 문서는 이 그룹, 나머지 admrul 문서는 위 admrul 그룹
   qa_answer_render: span_sentence   # CPT 문답의 답 꼴 — span(구절만) | span_sentence(구절 + 그 구절이 든 원문 문장). 사람 결정 D2-0522 Q2-175 ⑤(탐침 전 기본 — 대리 탐침 결과로 바꿀 수 있음)
   # replay_ratio_probe: [0.15, 0.25, 0.30, 0.50]   # [제안 — 주석만] 되새김 탐침 점(사람 결정 D2-0489 [5] — 지금은 위 replay_ratio 주석에만 있음). 레시피 대리 run 이 한 점씩 넘김. 실키 전환 = mix 판 7 배선 회차
   qa_type_caps:                # 붙인 CPT 문답의 꼴 몫 상한(사람 결정 D2-0213 — 값 그대로). 셈 단위 = **건수**(사람 결정 D2-0523 — Q2-158 (가) 닫힘; 셈 자리 synth.qa_share_unit).
@@ -68,6 +77,41 @@ cpt:
     model_generated_max: 0.30  # 모델 생성
   precedent_low_relevance_max_share: 0.10   # 경찰 관련성이 낮은 판례(근로복지 산재·세무·특허)를 합쳐 판례 그룹 토큰의 이 몫 이하로(잠정 — 최종은 대리 탐침). 사람 결정 D2-0523(Q2-008 추천대로 닫힘).
                                #   ★ 읽는 도구 없음(mix blend — 판정자는 원천이 적어 둔 칸(사건 종류·법원 등 — 제목 휴리스틱 금지)으로, 구현 회차가 실측해 정함)
+  # ══ 본 크기 학습 값 — 학습률 탐침·출발 전 점검(1/50)·파일럿·본 CPT 공통(사람 결정 D2-0562·D2-0563, 계약 docs/tools/cpt.md §15). ★ 읽는 도구 없음(cpt 판 3 구현 회차 C1~C5 가 읽음) ══
+  #   [설계 범위] 표시는 사람 값이 아니라 계약·계획 초안(docs/plan/2026-11-20_cpt-plan-draft.md §7)의 설계 값 — 바꾸면 장부에 「설계 범위 안의 결정」으로
+  training:
+    schedule:                  # cpt 파라미터 schedule 의 본 크기 값(tiny_wiring 과 같은 꼴 + 판 3 칸). 레시피가 덩이째 실음. 정점 학습률은 이 덩이에 두지 않음(아래 lr_peak — cpt.md §15.12)
+      budget_tokens: null      # null = 승인된 학습 자료(blend 산출) 한 바퀴 전부 — 고정 상한 없음(D2-0562). 탐침 run 은 갈래 덮어쓰기로 lr_probe_tokens 를 넘김
+      seq_len: 8192            # 【D2-0563 ②】 학습 길이
+      micro_batch: 1           # [설계 범위] 장이 한 번에 돌리는 시퀀스 수 — 출발 전 점검(메모리)에서 확인
+      grad_accum: 64           # [설계 범위] 걸음당 64 시퀀스 × 8,192 = 524,288 토큰(v1 파일럿과 같은 걸음 크기 — 분석 §4). compute.gpus 가 64 를 나누어야 함(cpt.md §13.2)
+      warmup_share: 0.01       # [설계 범위] 예열 = 전체 걸음의 1%
+      warmup_min_steps: 20     # [설계 범위] 예열 최소 걸음
+      decay: wsd               # 【D2-0563 ④】 예열 → 일정 유지 → 학습 자료의 감쇠 구간(cpt.anneal_share)에서 선형 감쇠 → 바닥(cpt.decay_floor). 0 까지 내린 뒤 다시 올리지 않음(재가열 금지 검사)
+      seed: 0                  # 데이터 순서 시드(파일럿 B1 의 둘째 시드는 그 단계의 갈래 덮어쓰기)
+      dtype: bf16              # 계산 bf16, 주 가중치·Adam 상태 fp32(cpt.md §13.3)
+    lr_peak: null              # 【D2-0563 ③】 정점 학습률 — 탐침(cpt.lr_peak_candidates)에서 도메인 이득·망각을 함께 보고 사람이 고름. null 이면 탐침 밖 학습 run 은 시작하지 않음(param_value_missing)
+    lr_probe_tokens: 50000000  # 탐침 한 점의 학습 토큰(계획 초안 [4] (나) 「같은 토큰(약 50M)」 — D2-0563 ③ 이 그 안을 고름)
+    doc_boundary_mask: true    # 【D2-0563 ②】 문서 경계 마스킹(문서 = blend 의 등장 하나 — 원문 조각과 그 문답은 한 문서). 출발 전 점검 ⑦ 의 처리량 손실이 아래 문턱을 넘으면 사람이 false 로(마스킹 없는 8,192)
+    seq_start_bos: null        # 문서 중간에서 시작하는 시퀀스 머리에 문서 접두(BOS)를 붙일지(none | doc_prefix). 미결(cpt.md §12 판 2) → 출발 전 점검 ⑧ 이 재고 설계 범위로 적음. 접두가 빈 모델(Qwen 계열)은 값과 무관하게 none
+    memory:                    # 【D2-0563 ⑥】 정확 계산인 메모리 절감만(D2-0167 금지에서 뺌 — 동일성 시험 통과 조건, cpt.md §15.6). 옵티마이저 8비트·CPU 내리기 금지는 그대로(compute.optimizer_memory_saving)
+      fused_loss: true         # [설계 범위] 융합 손실(로짓 소프트캡 포함) — 이 서버 A100 ×2 에서 8B·8,192 의 로짓 메모리 때문(계획 초안 §2.1)
+      activation_checkpointing: true   # [설계 범위] 활성값 재계산
+    checkpoints:               # [설계 범위] 계획 초안 §2.5·§3.1
+      resume_every_tokens: 100000000   # 재개 상태 저장 간격(부분 산출 폴더 — 산출 정체 밖)
+      eval_points_tokens: [25000000, 50000000, 100000000, 250000000]   # 평가 지점 내보내기(촘촘한 앞부분 — v1 은 이득 절반·망각 정점이 첫 0.027B 에 있었음, 분석 §5.3)
+      eval_every_tokens_after: 500000000   # 위 목록 뒤로는 이 간격 + 감쇠 시작·끝·병합 지점
+    forgetting_alarm:          # 【D2-0563 ⑤ — 계획 초안 [6] (나)】 학습 중 일반 능력 하락 경보 — 산출 정체 밖(cache_ignore — cpt.md §15.8)
+      enabled: true
+      after_tokens: 100000000  # 첫 0.1B 이후(0.1B 지점은 보고만)
+      drop_pp: 2.0             # 망각 감시 개발 부분집합 평균이 학습 전보다 이 %p 넘게 떨어지고
+      ci_excludes_zero: true   #   그 하락의 95% 구간이 0 을 덮지 않으면 멈추고 사람 확인(기계가 학습을 끝내거나 설정을 바꾸지 않음)
+      acknowledged_until_tokens: null   # 사람이 경보를 보고 계속하기로 했을 때 그 지점 토큰을 config.local.yaml 에 적음 — 같은 명령이 그 지점까지 경보 없이 이어 감
+    preflight:                 # 출발 전 점검(계획 초안 §2.7 의 여섯 + 마스킹·BOS — cpt.md §15.9). 하나라도 어긋나면 출발하지 않음
+      share: 0.02              # 본 학습 걸음의 1/50 을 같은 설정으로 실제 학습
+      lr_peak: 5.0e-5          # [설계 범위] 점검용 정점 학습률(탐침 격자 가운데 — 정점 값을 고르기 전이라)
+      mfu_min: 0.25            # 계획 초안 §2.7 ⑥ 「25% 미만이면 원인 확인 뒤 출발」 · 【D2-0563 ⑧】 Gemma 는 이 값 이상일 때만 비교 학습
+      doc_mask_max_throughput_loss: 0.10   # 【D2-0563 ②】 마스킹 처리량 손실 문턱 — 넘으면 마스킹 없는 8,192
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)

@@ -29,7 +29,7 @@ compute:
   #          train_memory_headroom_share: <여유 몫 0 이상 1 미만 — 사람이 정하는 값이라 바꾸기 전에 결정을 받음>
   #   2) 확인: `pmodel show config` 로 값이 합쳐졌는지 봅니다. 적은 뒤 다시 계산되는 것은 학습 후보 관문(model_gate — `pmodel run model_gate`)과, 학습 단계의 시작 전 메모리 점검입니다(이미 끝난 학습 결과는 그대로 — 장비 값은 결과 자체를 바꾸지 않음).
   #   3) 학습을 다른 기계에서 돌린다면(Q2-110) external_gpu 의 enabled·host·stages 도 채우고 호스트 주소는 pmodel.toml 의 [hosts.<이름>] 에 적습니다 — 단 external_gpu.gpus·gpu_memory_gb 는 읽는 곳이 없으니 장비 값은 위 compute 쪽에 적습니다.
-  #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
+  #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음) + gpu_peak_bf16_tflops(cpt 판 3 의 출발 전 점검 MFU — 구현 전). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
   # ───────────────────────────────────────────────────────────
   # ★ 사람 지시 D2-0429(2026-11-11): 장비 값은 **이 절 한 곳에서만** 정합니다 — 코드 상수·레시피 숫자에서 정하지 않음. H200 2장(D2-0426)은 검토 중인 후보일 뿐 **확정이 아님**(Q2-110 열림) — 아래 값은 지금 이 서버(A100 80GB ×2) 기준이고, 후보 장비의 값은 확정된 뒤에 같은 키에 적습니다.
   #   평가(eval)·자료 처리는 장비 값을 선언으로 읽지 않고 실행 때 장치에서 직접 읽음(docs/tools/eval.md §5) — 「이 서버 평가 장비」를 따로 적는 키는 없음. 지금은 학습도 이 서버라 같은 값이고 학습 기계가 정해지면 위 키를 그 기계 기준으로 바꿉니다.
@@ -38,6 +38,8 @@ compute:
   this_server_scope: all_stages   # 모든 단계(수집~본 학습·평가)를 이 서버에서. 사람 결정 2026-10-22(D2-0147 ① — 외부 GPU 를 쓰지 않음; D2-0050 ② 「본 학습 전까지」를 대체)
   main_training_site: undecided   # [사람 결정 D2-0172: 본 학습 인프라 미정 — 이 서버가 아닐 수 있음, Q2-110] 옛 값 this_server  # 본 CPT·SFT·RL 도 이 기계. D2-0147 ①(옛 external_tbd, Q2-001 닫힘)
   gpu_memory_gb: 80            # 학습 장비 GPU 한 장의 메모리(GB, 10⁹ 바이트로 셈) — 지금 이 서버 A100 80GB. 읽는 쪽: cpt 의 메모리 사전 검사·ckpt gate ⑤(위 머리 주석)
+  gpu_peak_bf16_tflops: 312    # 학습 장비 GPU 한 장의 bf16 밀집 연산 최대치(TFLOPS — 제조사 표기) — 지금 이 서버 A100(312). 읽는 쪽: cpt 출발 전 점검의 MFU(docs/tools/cpt.md §15.9 ⑥ — 장비 값이라 산출 정체 밖).
+                               #   ★ 읽는 도구 없음(cpt 판 3 구현 회차 C4). 장비를 바꾸면 위 값들과 함께 고침(머리 주석의 목록)
   train_memory_headroom_share: 0.10   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 전체 파라미터 학습 메모리 식에서 활성값·조각 여유로 남겨 두는 몫(0 이상 1 미만 — 바꿀 때는 config.local.yaml 에 같은 키로).
                                #   후보 관문 ⑤ 장비 칸이 읽음 — 식의 정본은 docs/tools/ckpt.md §13.4 ⑤(학습 상태가 장비 용량에서 이 몫을 뺀 것 안에 들면 통과).
                                #   null 이면 그 칸은 「기준 미정」(판단 불가 — 후보를 통과시키지도 떨어뜨리지도 않음). 대안 0(상태만 비교 — 활성값을 못 봄) · 0.20(긴 문맥·큰 어휘에 안전, 8~9B 가 지금 장비에서 빠짐).
@@ -47,6 +49,7 @@ compute:
                                #   (옛 값일 때) GPU 없는 단계(PDF 변환의 GPU 없는 등급 — convert.pdf_tier, 수집·정제·파생)는 창 밖에서도 돔.
                                #   ★ 지금 읽는 도구 없음 — 실행 전 하드웨어 점검(pmodel check)이 「다른 프로세스가 GPU 를 쓰는 중」을 막고 안내하는 것은 spine 회차 안건(게시판 25번)
   optimizer_memory_saving: none   # 옵티마이저 상태 8비트·CPU 내리기 등 쓰지 않음 — 사람 결정 D2-0167 ②(Q2-109 닫힘). ~~9B 가 첫 창 실측에서 안 들어가면 주 모델 8B~~ → D2-0383 ①(고정 크기 없음 — 들어가는지는 후보 관문이 위 장비 값으로 판단). 활성값 재계산은 별개(기본 가정)
+                               #   〔사람 결정 D2-0563 ⑥(2026-11-20)〕 정확 계산인 메모리 절감(융합 손실·활성값 재계산)은 이 금지에서 뺌 — 같은 값을 다른 순서로 계산할 뿐이라 시험으로 동일성을 확인한 뒤 씀(값 none 은 그대로: 근사·내리기 금지는 유지). 쓰는 자리 cpt.training.memory · docs/tools/cpt.md §15.6
   # [사람 결정 D2-0172: 아래 첫 창 실측은 하지 않음 — 본 학습 인프라 미정(Q2-110). 키는 인프라가 정해지면 다시 씀]
   first_window_measure: [qwen3-8b-base, qwen3.5-9b-base]   # 첫 GPU 창에서 전체 파라미터 학습의 최대 메모리·처리량을 각 1시간 실측할 모델(base_model.models 의 이름). 사람 결정 D2-0162 ①.
                                #   결과로 주 모델 크기 후보를 좁힘(~~9B 는 160GB 경계~~ → D2-0383 ①: 크기 경계를 미리 두지 않고 후보 관문이 장비 값으로 판단 — 아래 external_gpu 주석의 메모리 식). 실측값은 docs/plan/compute-budget.md 에 적음. ★ 지금 읽는 도구 없음
@@ -228,6 +231,8 @@ sources:
 # ───────────────────────────────── 7. 베이스 모델·토크나이저 ──────────────────
 base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **추후 확정** — 플랫폼은 여러 모델을 지원하고, 실제로 쓰는 모델은 이 절에 적힌 것. 모든 도구는 모델 이름을 코드에 두지 않고 여기서 읽음
   primary: null                # 주 실험 모델(아래 models 의 이름). **미정** — 정해지면 적음. null 이면 학습·평가 도구가 실행 전에 거부
+                               #   〔사람 결정 D2-0563 ⑦(2026-11-20)〕 기한 2026-12-04(조율자 제안 — 사람이 바꿀 수 있음)까지 더 좋은 장비가 없으면 이 서버 A100 ×2 + Qwen3-8B(qwen3-8b-base)로 진행 — 그날 조율자가 이 값을 적음(open.md Q2-110)
+                               #   〔사람 결정 D2-0563 ⑧〕 Gemma(gemma-4-12b)는 손실을 고친 엔진으로 학습률 탐침을 다시 하고 대상 장비 MFU ≥ cpt.training.preflight.mfu_min 일 때만 비교 학습(docs/tools/cpt.md §15.11)
   replication: []              # 경향 재현용 추가 모델(models 의 이름 목록 — 등록부를 이름으로 가리킴). 재현 모델은 experiments.replication_arms 만. 다른 계열 재현은 주 모델과 다른 계열 후보(cross-family-1 자리 —
                                #   screen 에서 고름, 사람 결정 D2-0162 ⑧). ~~9B 이하·12B 이상은 학습하지 않고 기준점 비교만~~ → D2-0383 ①②: 크기·계열을 미리 정하지 않음 — 학습 가능 여부는 후보 관문(설정된 장비로 판단)
   training_method: full        # 학습 방식. full(전체 파라미터)만 허용 — 사람 결정 D2-0127: **LoRA 등 부분 파라미터 학습은 쓰지 않음**(학습 방식이 섞이면 모델 간 비교가 깨짐, Biderman et al. TMLR 2024). 값: full

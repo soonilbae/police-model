@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)·**판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료·추가 차단 목록과의 보존 목록 대조·근접 대조 빠짐 막기(§26 — 2026-11-19, 구현 대기)**
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)·**판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료·추가 차단 목록과의 보존 목록 대조·근접 대조 빠짐 막기(§26 — 2026-11-19, 구현 대기)**·**판 9 문안 — 필요 토큰 계산과 적정성 점검표·행정규칙 첨부 반복 그룹·문서 경계 단위(§27 — 사람 결정 D2-0562·D2-0563, 2026-11-20, 구현 대기)**
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -501,9 +501,9 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 | # | 설정 키 | 뜻 | 결정 | 지금 | 판 7 |
 |---|---|---|---|---|---|
-| A1 | `cpt.budget_tokens` | 본 CPT 예산(미정) | D2-0050·D2-0094 ⑥ | 없음 | blend — 값이면 실현 총 토큰 대조(자동 조정 없음 — Q2-175 ③), null 이면 본 학습 run 거부 |
+| A1 | `cpt.budget_tokens` | 본 CPT 예산(미정) | D2-0050·D2-0094 ⑥ | 없음 | blend — 값이면 실현 총 토큰 대조(자동 조정 없음 — Q2-175 ③), null 이면 본 학습 run 거부 〔2026-11-20 → §27(D2-0562)〕 대조·거부를 지움 — 필요 토큰과 적정성 점검표를 내고 사람이 산출 승인으로 확인, 값은 참고값 |
 | A2 | `cpt.epochs_max.*` | 원천 그룹별 원문 반복 상한 | D2-0166 ④·D2-0162 ⑤·D2-0165 ⑥·D2-0210 ① | 없음 | blend — 문서마다 원문 등장 수 = 그룹 값, 재셈 |
-| A3 | (키 없음 → 제안 `cpt.epochs_group`) | 원천 → 반복 그룹 표 — AI Hub 판결류(형사·행정·019)·115 재결례가 어느 그룹인지 config 에 없음(죄명 예규·경찰 학술지는 `epochs_max.police_docs` 주석에 적혀 있으나 기계가 읽는 표가 아님) | 공백(Q2-175 ②) | — | blend — 표에 없는 도메인 원천은 거부 |
+| A3 | (키 없음 → 제안 `cpt.epochs_group`) | 원천 → 반복 그룹 표 — AI Hub 판결류(형사·행정·019)·115 재결례가 어느 그룹인지 config 에 없음(죄명 예규·경찰 학술지는 `epochs_max.police_docs` 주석에 적혀 있으나 기계가 읽는 표가 아님) | 공백(Q2-175 ②) | — | blend — 표에 없는 도메인 원천은 거부 〔2026-11-20 → §27.4(D2-0563 ①)〕 원소에 `{source, field, equals}` 꼴을 더해 행정규칙 첨부를 따로 그룹으로 |
 | A4 | `synth.rephrase_replace_repeat_share.core` | 반복 자리를 재서술로 대신하는 몫(지금 0 — 반복 자리는 원문) | **D2-0511 ①** | 없음 | blend — 0 이면 재서술 입력을 받지 않음(오면 거부). 구현 값은 0 하나(다시 넣는 조건 D2-0511 ② 충족 뒤 판 올림) |
 | A5 | `synth.rephrase_epoch_assignment` · `synth.rephrase_min_original_occurrences` | 어느 바퀴를 재서술로 · 문서마다 원문 최소 횟수 | D2-0212 ① | 없음 | blend — 몫 0 에서는 집행할 것 없음(값 검사만 — 원문 최소 횟수 ≤ 반복 상한) |
 | A6 | `cpt.instruction_mix_placement` | 원문(조각)이 나올 때마다 그 글의 문답을 바로 뒤에 | D2-0210 ②·D2-0211·D2-0212 ② | 없음 | blend — 구현 값 `every_occurrence`·`anneal_only`(대리 갈래) |
@@ -648,7 +648,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 4. **문답 고르기**: 조각의 풀 = 그 조각에 이어진 생성·규칙 문답 − 빼는 꼴(A14 — 대응표 ⑧) − 차단·보존 적중. **같은 사실이 두 생산자에서 오면 생성 쪽을 버림** — 열쇠 = `(원천 문서 id, norm-1(정답 문자열))`(qagen 의 「덮음」 판정과 같은 열쇠 — qagen.md §4 「덮음 빼기」; 규칙 문답에 답 구간 좌표가 없으므로 구간이 아니라 정답 문자열). 양 = 그 등장의 구간 값(A7) × 조각 토큰 ÷ 1,000 을 넘지 않는 데까지, 문항 순서 = `sha256("<seed>:<조각 id>:<등장 번호>:<문항 id>")` 순(seed = `mix.seed`). 같은 조각의 다음 등장에는 아직 안 쓴 문항 먼저, 다 쓰면 같은 문항을 반복 상한까지(A8). 렌더 = 평문 틀(특수 토큰 없음 — D2-0052, 새 렌더 판 이름과 틀 문구는 구현 회차 golden 으로 고정), 답 꼴 = `qa_answer_render`.
 5. **구간**: 등장 목록을 `sha256("<seed>:<문서 id>:<등장 번호>")` 순으로 늘어놓고, 끝에서부터 문답을 포함한 토큰이 전체의 `cpt.anneal_share` 가 되는 첫 자리를 경계로(누적이 단조라 한 자리로 정해짐) 뒤쪽 = 감쇠 구간. 문답 양은 구간 값으로 다시 셈. 되새김은 두 구간에 같은 비율로 나눔. binidx 의 구간 둘(§19.8)로 내고 cpt 가 구간 안에서 시드로 섞는다.
 6. **되새김**: 명목 총량 = 도메인 토큰(문답 포함) ÷ (1 − `cpt.replay_ratio`). 채널 몫 = 되새김 명목 × 채널 비율. 원천 없는 채널은 `replay.empty_channel` 대로 버리고 총량을 줄임(계획·적격·실현·손실 기록). 채널 안 문서는 `sha256("<seed>:<문서 id>")` 순으로 앞에서부터. **되새김 문서의 반복은 이 판에서 하지 않는다 — 결정된 적이 없는 새 기준이라 Q2-175 ⑦ 로 올림**(그 전에는 모자라면 `share_unmet`). 장르 상한·회의록 몫·영어 채널 구성(1순위 원천 먼저, 고어체 원천 상한)은 넘는 몫을 순서 끝에서 덜어냄. 장르 판정자는 **원천이 적어 둔 필드만**(029 KDC 분류 등 — ~~판정 표는 구현 회차 전 data-engineer 가 실측해 계약에 붙임~~ → **계약 표 §22**(사람 결정 D2-0528 ③, 2026-11-18), 제목·내용 휴리스틱 금지).
-7. **예산**(D2-0212 ④ 「늘어난 문답 토큰은 예산 안에서 되새김·반복을 조정해 맞춤」 — 감사 MV11): 이 판은 그 조정을 **혼합이 자동으로 하지 않고** 실현 총 토큰을 `cpt.budget_tokens` ± 허용과 대조만 한다(밖이면 `share_unmet`, 사람이 반복·비율·예산을 고침). 이는 D2-0212 ④ 의 「누가 조정하나」를 바꾸는 일이라 **일탈로 세우고 Q2-175 ③ 에서 사람이 고름**(추천은 그 항목). 예산이 null 이면 본 학습 run 은 `param_value_missing`. 대리·탐침 run 은 갈래 덮어쓰기 `total_tokens_fixed`(§19.3 ⑤ — `experiments.replay_compare_fixed = total_tokens`)로 총량을 고정 — 도메인 쪽이 고정 총량 × (1 − 되새김 비율)을 넘으면 **덮어쓰지 않은 그룹들의** 반복 바퀴를 비례로 뒤에서부터 덜어 맞추고(덮어쓴 그룹은 덜지 않음 — §19.12), 모자라면(늘려야 맞으면) `share_unmet`(반복을 상한 위로 늘리지 않음).
+7. 〔2026-11-20 — 이 항목의 예산 대조는 **§27 이 대체**(D2-0562): 예산 null·값과 무관하게 진행하고 필요 토큰·점검표를 냄, 갈래 고정 총량 문장만 남음〕 **예산**(D2-0212 ④ 「늘어난 문답 토큰은 예산 안에서 되새김·반복을 조정해 맞춤」 — 감사 MV11): 이 판은 그 조정을 **혼합이 자동으로 하지 않고** 실현 총 토큰을 `cpt.budget_tokens` ± 허용과 대조만 한다(밖이면 `share_unmet`, 사람이 반복·비율·예산을 고침). 이는 D2-0212 ④ 의 「누가 조정하나」를 바꾸는 일이라 **일탈로 세우고 Q2-175 ③ 에서 사람이 고름**(추천은 그 항목). 예산이 null 이면 본 학습 run 은 `param_value_missing`. 대리·탐침 run 은 갈래 덮어쓰기 `total_tokens_fixed`(§19.3 ⑤ — `experiments.replay_compare_fixed = total_tokens`)로 총량을 고정 — 도메인 쪽이 고정 총량 × (1 − 되새김 비율)을 넘으면 **덮어쓰지 않은 그룹들의** 반복 바퀴를 비례로 뒤에서부터 덜어 맞추고(덮어쓴 그룹은 덜지 않음 — §19.12), 모자라면(늘려야 맞으면) `share_unmet`(반복을 상한 위로 늘리지 않음).
 8. **꼴 몫 상한**(A15·A16): **원천 갈래별 풀 안에서**(생성 + 규칙 두 생산자 합) 꼴 갈래별 몫 ≤ 상한. 넘으면 그 갈래의 문항을 순서 끝에서 빼고 **상한 안에서만** 다른 꼴로 다시 채움(결정적 — 바퀴 한도는 구현 회차, 장부 D2-0528 「남은 일 — 꼴 몫 다시 채움」; 지금 구현은 붙인 쓰임 단위로 빼기만 — §21.2 ③), 문답 풀이 있는 갈래가 하나도 못 붙이면 `share_unmet`. 상한을 지킬 수 있는 조건(원천 갈래마다 비판정 규칙 꼴이 넷 이상 — 상한 합)과 갈래별 실현 어림은 `docs/tools/trainset.md` §19.8. **꼴 대응표**(설계 범위 — M2 에 계약 표로 붙임): qagen 꼴 id(`span_question`·`value_question`·`list_question`·`reverse_question`·`application`·…)와 derive 규칙 꼴 id 를 → 「D2-0213 의 유형」·「판정 과제와 같은 꼴」·「구조 2-hop」·「모델 생성」 표지와 synth 꼴 이름(`cpt_forms_*` 대조용)으로 옮김. qagen `application` 은 D2-0464 ②·D2-0465 로 CPT 에 열린 꼴이라 `cpt_forms_start_share_zero` 의 `situation_to_rule` 과 대응시키지 않음(뒤 결정이 이김 — 표에 근거 적음).
 
 #### 19.4.2 `sft`
@@ -675,7 +675,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 ### 19.5 measures — 명목과 실현을 나란히
 
-- **`mix.shares`**(세 명령 공통 꼴): `{<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records | tokens | items, numerator, denominator, ok}}` — `nominal` 은 받은 설정값 그대로, `realized` 는 산출을 센 값. 규칙 이름: blend `replay`·`channel.<채널>`·`genre.<장르>`·`council`·`gutenberg`·`qa_per_1k.<구간>`·`qa_type.<갈래>`·`anneal_tokens`·`budget` / sft `general`·`safety`·`safety_refuse`·`police_in_domain`·`generated_in_domain`·`reading_in_domain`·`explanatory_in_generated` / rl `external_pairs`(쌍 — 외부 ÷ 규칙 쌍)·`tasks_per_exposure_key`(과제 — 열쇠당 과제 수 최댓값, 분모 null).
+- **`mix.shares`**(세 명령 공통 꼴): `{<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records | tokens | items, numerator, denominator, ok}}` — `nominal` 은 받은 설정값 그대로, `realized` 는 산출을 센 값. 규칙 이름: blend `replay`·`channel.<채널>`·`genre.<장르>`·`council`·`gutenberg`·`qa_per_1k.<구간>`·`qa_type.<갈래>`·`anneal_tokens`·`budget`(〔§27 — 갈래 run 의 `total_fixed` 로 바뀜, 본 학습 run 에는 없음〕) / sft `general`·`safety`·`safety_refuse`·`police_in_domain`·`generated_in_domain`·`reading_in_domain`·`explanatory_in_generated` / rl `external_pairs`(쌍 — 외부 ÷ 규칙 쌍)·`tasks_per_exposure_key`(과제 — 열쇠당 과제 수 최댓값, 분모 null).
 - blend: `mix.domain_epochs{<그룹>: {cap, docs, occurrences}}` · `mix.qa_attach{<구간>: {pool_short_chunks, repeats{1: n, 2: n, …}, unmatched_by_reason}}` · `mix.replay_plan{<채널>: {planned, eligible, realized, lost}}`(Q2-085) · `mix.instruction_mix_status`(A11 그대로) · `mix.rephrase{share, records: 0}`.
 - sft: `mix.sft_buckets{<갈래>: {records, repeated}}` · `mix.dropped_by_cap{<규칙>: n}` · `mix.long_response{max_tokens, dropped}` · `mix.evidence_tokens`.
 - 공통: `mix.config_reads{read, grid, other, unread: 0}` · `mix.exposure{keys, max_count, hist}` · `mix.eval_marked_residual` · `mix.eval_similar{<표지>: n}` · §18 의 `mix.v01`·`mix.blocklist_dropped_by_source`.
@@ -683,7 +683,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 
 ### 19.6 실현 몫 검사와 허용 오차
 
-- **계획 때**(쓰기 전): 규칙마다 실현 값을 미리 셈 → 상한은 넘으면 덜어냄, 하한·목표·예산이 허용 밖이면 **`share_unmet`**(시작 거부 — 끝 코드 2, 사람이 값이나 재료를 고칠 일이라 「도구 결함」이 아님).
+- **계획 때**(쓰기 전): 규칙마다 실현 값을 미리 셈 → 상한은 넘으면 덜어냄, 하한·목표·예산(〔§27 — blend 본 학습 run 은 예산 대조 없음, 갈래 고정 총량만〕)이 허용 밖이면 **`share_unmet`**(시작 거부 — 끝 코드 2, 사람이 값이나 재료를 고칠 일이라 「도구 결함」이 아님).
 - **사후 검사**(쓴 뒤): **`mix.shares_recount`** — 산출 파일만 읽어 `mix.shares` 의 실현 값을 독립으로 다시 세고 계획 값과 같은지(다르면 결함 — `postcheck_failed`). 함께 `mix.epochs_recount`(문서별 원문 등장 ≤ 상한) · `mix.qa_attach_recount`(문항 반복 ≤ 상한, 붙은 조각이 맞음) · `mix.exposure_closure`(노출 장부 합 = 산출 레코드·문답 수).
 - **허용 오차**: 사람 값 `mix.share_tolerance`(Q2-177). 상한은 오차 없이(넘으면 실패), 하한·목표·예산에만 오차를 씀.
 
@@ -820,7 +820,7 @@ Q2-175(CPT 쪽 일곱 — 원천 갈래별 모델 생성 문답 상한(Q2-121 �
 4. **문답 양**: 조각마다 `구간 값 × 조각 원문 토큰 ÷ 1000` 을 넘지 않게, 고르기 순서대로 들어가는 문항만(넘는 문항은 건너뛰고 다음 문항). 같은 등장 안 문항은 안 쓴 것 먼저(`instruction_mix_distinct_per_occurrence`), 문항 반복 ≤ `instruction_mix_max_repeats`. `anneal_only` 는 주 구간 값을 0 으로.
 5. **구간**: 고르기 ↔ 구간 경계를 최대 7번 되풀이(구간 값이 고르기를 바꾸므로 경계가 멈출 때까지). 감쇠 몫 허용 = max(`share_abs`, 가장 큰 등장 한 개의 토큰 몫)(§19.8 「± 1 문서」). 되새김은 도메인 감쇠 몫과 같은 몫에서 자름.
 6. **되새김**: 반복 없음(D2-0522 Q2-175 ⑦), 채널 안 `sha256(seed:문서)` 순, 영어는 1순위(`pes2o` → 원천 `aihub_pes2o`) 먼저, Gutenberg 는 **실현 채널 토큰 대비** 상한(들일 때마다 `gut + n ≤ 상한 × (채널 + n)` — 재료가 모자라 채널이 덜 차도 몫을 넘지 않음). 재료 부족 몫(`replay`·`channel.*`)은 `enforced: false`(보고만 — Q2-175 ⑦), `mix.replay_plan` 에 계획·적격·실현·손실.
-7. **예산**: 실현 총 토큰 ÷ `cpt.budget_tokens` 가 1 ± `budget_rel` 밖이면 `share_unmet`(자동 조정 없음 — Q2-175 ③). null 이면 **지금 재료로 낸 실현 총 토큰(도메인·되새김)을 알리고 멈춤**(`param_value_missing` — sft 의 총 건수 null 과 같은 꼴).
+7. 〔2026-11-20 → §27 — M4 가 지움〕 **예산**: 실현 총 토큰 ÷ `cpt.budget_tokens` 가 1 ± `budget_rel` 밖이면 `share_unmet`(자동 조정 없음 — Q2-175 ③). null 이면 **지금 재료로 낸 실현 총 토큰(도메인·되새김)을 알리고 멈춤**(`param_value_missing` — sft 의 총 건수 null 과 같은 꼴).
 8. **저관련 판례 판정자**(A23 — 원천이 적은 칸): `src.데이터출처명` ∈ {근로복지공단산재판례, 지방세법령정보시스템} 또는 `src.사건종류명` ∈ {세무, 특허}(㉠ 2026-11-18 precedent-clean 한 판 앞 문서 실측에서 칸 이름·값을 봄 — 전수 분포는 data-engineer 확인 요청). AI Hub 판결류(형사·행정·019·115)는 이 칸이 없어 저관련 아님. 분모 = 판례 그룹 원문 토큰 × 반복(문답 제외), 넘으면 저관련 문서를 `sha256(seed:문서)` 순 끝에서 통째로 뺌(`dropped.low_relevance`).
 9. **문답 렌더 `cpt-qa-plain-1`**(특수 토큰 없음 — D2-0052): 생성 = `물음: <질문>\n답: <답>`, `span_sentence` 면 `\n근거: <원문 문장>`(답에 그 문장이 이미 들어 있으면 생략) — 표기는 v1 사람 결정(D-0361 「물음:」·「답:」)과 v1 근거 줄을 따름. 규칙 = plain-1(messages 를 `\n` 으로 — 보기·「답:」 그대로). 조각 뒤 이음 = 빈 줄 하나가 되게 앞을 맞추고 끝에 빈 줄. 등장 토큰열 = 접두 + (조각 → 그 조각 문답)… + EOS(조각·문답을 따로 토큰화해 이음 — 재토큰화 검사도 같은 정의).
 10. **규칙 문답 잇기**(§19.4.1 ③): 법령 `unit_key = 제N조[의M]` → 문서 글에서 `## 제N조` 머리부터 다음 `## ` 앞까지가 끝나는 자리를 담은 조각, 못 찾거나 판례(문서 전체 단위)면 문서 끝 조각(`rule_qa_doc_end` 로 셈). 같은 사실 열쇠 `(원천 문서, norm-1(답))` 이 규칙에 있으면 생성을 버림(`dup_rule`). 〔2026-11-18 — §23: blend 는 `derived` 대신 `rule_qa` 를 받고 생산자가 적은 조각에 잇게 되어, 이 규칙은 구현 회차가 blend 에서 지움〕
@@ -1068,6 +1068,107 @@ MX-B1 `meta.qa` 없는 sft 기록의 첫 사용자 발화가 차단 목록 `ques
 - `contract_version` 7 → **8**. `[compat]` 은 그대로 `commands = ["cpt", "count"]` — `bm-1` 은 sft·blend·rl 에만 쓰고 동결 `cpt` 는 판 1 함수(`rules.block_hit`)를 그대로 쓴다(구현이 함수를 갈라 둠 — 바꾸면 `cpt` 의 `derived` 대조가 달라질 수 있어 호환 증거가 깨짐). sft·blend·rl 산출은 아직 레시피에 없어 낡는 것 없음.
 - tool.toml: precheck 셋 · measure 둘 · rl `blk_rec` 대체. `[config_reads]` 변화 없음(새 설정 키 없음).
 - **영향받는 도구**: mix(코드) · eval(`gennear` 가 `bm-1` 사본을 떠 감 — 원본이 바뀌면 사본 시험 MX-B7·EV-42 가 실패해 알림) · 생산자(trainset·sftgen·qagen) 영향 없음.
+
+## 27. 판 9 문안 — 필요 토큰 계산과 적정성 점검표(D2-0562 — D2-0522 ③ 대체) · 행정규칙 첨부 반복 그룹(D2-0563 ①) · 문서 경계 단위(D2-0563 ②)(계약 문안 2026-11-20 — 구현 대기)
+
+> **왜**: 사람 결정 D2-0562 — 「사전학습 예산은 30억 토큰을 넘어도 돼. 40억 토큰으로 미리 제한하지 말고, 필요한 토큰을 계산해서 적정한지 점검하는 방식으로」. 지금 blend 는 실현 총 토큰을 `cpt.budget_tokens` ± `budget_rel` 과 대조해 밖이면 `share_unmet`, 예산이 null 이면 총 토큰을 알리고 `param_value_missing` 으로 멈춘다(§19.4.1 ⑦ · §21.2 ⑦ — D2-0522 Q2-175 ③). 이 판은 **예산 대조를 지우고, 규칙(반복·되새김·문답 붙이기)의 결과인 필요 토큰과 적정성 점검표를 산출에 실어 사람이 산출 승인(`pmodel decide`)으로 확인**하게 바꾼다. 같은 회차에 사람 값 D2-0563 ①(행정규칙 첨부 반복 1회 — 판례 2회 유지)과 ②(학습 쪽 문서 경계 마스킹의 경계 정보)를 받는다.
+> **범위**: 문안만. 코드·tool.toml·types.toml·config 실키는 구현 회차 M4(§27.8). 동결 명령 `cpt`·`count` 는 그대로(산출 바이트·「끝남(호환)」 유지). sft·rl 규칙은 바뀌지 않음.
+> **겹치면 이 절이 이김**: §19.1 A1·A3, §19.4.1 ⑦, §19.5 의 blend `budget` 규칙, §19.6 의 「예산이 허용 밖이면 `share_unmet`」, §21.2 ⑦.
+
+### 27.1 무엇이 바뀌나 — 예산 대조 → 필요 토큰 + 점검표 + 사람 확인
+
+| | 판 7(지금 구현) | 판 9 |
+|---|---|---|
+| `cpt.budget_tokens` null | `param_value_missing`(실현 총 토큰을 알리고 멈춤) | **정상** — 고정 상한이 없는 것이 기본(D2-0562) |
+| `cpt.budget_tokens` 값 | 실현 ÷ 값이 1 ± `budget_rel` 밖이면 `share_unmet` | **참고값** — 점검표에 「참고값 대비 배수」 한 줄로만(거부하지 않음, 값을 무시하지도 않음 — 조용히 버려지는 설정이 없게) |
+| 산출 | 예산 안일 때만 | 다른 규칙(꼴 몫·저관련 판례·재료·보존·차단·구간)을 지나면 언제나 — **필요 토큰과 점검표 `mix.adequacy` 를 measures 에** |
+| 사람 확인 | 예산 값을 config 에 적어 다시 돌림 | blend 산출에는 blocking 게이트를 두지 않으므로 자동 승격되지 않고 **`pmodel decide` 승인**을 기다림 → 하류(cpt `preflight`·`train`)는 `@approved` 만 읽음. 거절하면 사람이 반복·비율·재료 설정을 고쳐 다시 돌림(혼합은 여전히 스스로 비율을 바꾸지 않음 — D2-0522 ③ 의 「자동 조정 없음」은 남음) |
+| 대리·탐침 갈래의 고정 총량(`total_tokens_fixed` — Q2-178 같은 연산량) | §19.4.1 ⑦ 끝 문장 | **그대로**(예산이 아니라 비교 조건 — 덮어쓰지 않은 그룹의 반복 바퀴를 비례로 덜어 맞춤, 모자라면 `share_unmet`). `mix.shares` 의 규칙 이름은 `budget` 대신 **`total_fixed`**(갈래 run 에만) |
+
+- **장비 쪽은 여기서 재지 않는다**: D2-0562 의 점검 항목 가운데 「장비 소요 시간」은 모델·장비에 달려 있다(토큰당 시간 = 모델 크기 × 장비 처리량). 혼합 산출은 토크나이저까지만 알고, 장비 값(`compute.*`)이나 처리량 가정을 혼합의 파라미터로 받으면 **장비를 바꿀 때마다 학습 자료가 「낡음」** 이 된다(뒤 단계 값이 앞 단계를 낡게 함). 그래서 장비 쪽 점검표는 학습 도구의 출발 전 점검(cpt `preflight` — `docs/tools/cpt.md` §15.9)이 대상 장비에서 실측으로 내고, 이 점검표 요약을 그 보고에 옮겨 적어 사람이 한 화면에서 본다. 점검표의 `device_time` 칸은 null 고정(「cpt preflight 에서」 표시).
+
+### 27.2 필요 토큰 — 규칙의 결과를 그대로 센 값
+
+계산 순서는 §19.4.1 ①~⑥ 그대로이고 예산이 개입하지 않는다:
+1. 도메인 원문 = 그룹별 반복(`cpt.epochs_max` — §27.4 의 행정규칙 첨부 그룹 포함) × 거름 뒤 문서 토큰(접두·EOS 포함).
+2. 문답 = 구간별 붙는 글 1,000 토큰당 값(`cpt.instruction_mix_per_1k_source_tokens`)을 상한으로, 풀·꼴 몫 상한·반복 상한이 허락하는 만큼(§19.4.1 ④⑧) — 재료가 모자란 원천은 모자란 그대로(D2-0530 — Q2-183).
+3. 되새김 = 도메인(문답 포함) ÷ (1 − `cpt.replay_ratio`) × 채널 비율, 빈 채널은 총량에서 뺌(`replay.empty_channel`), 재료 부족 채널은 반복하지 않고 모자란 그대로(D2-0522 ⑦).
+4. **필요 토큰** = 1 + 2 + 3 의 실현 값(= 산출 binidx 의 총 토큰, 구간별). 다시 셈 `mix.adequacy_recount`(사후 검사 — 산출 파일에서 독립으로 셈, `mix.shares_recount` 와 같은 자리).
+
+### 27.3 문서 경계 단위 — 마스킹용 경계 정보(D2-0563 ②)
+
+- blend 의 binidx **문서 하나 = 등장 하나**(도메인: 접두 + (원문 조각 → 그 조각의 문답)… + EOS — §19.4.1 ③·§21.2 ⑨, 되새김: 접두 + 문서 + EOS). 학습 도구가 문서 경계 마스킹을 켜면 문답은 자기 원문 조각을 보고(「원문 바로 뒤」 국소성 — D2-0210 ②), 짧은 되새김 문서끼리는 서로 보지 않는다(분석 §12 — 도서 문서 평균 약 72 토큰).
+- 새 칸: `blend.json.doc_unit = "occurrence"`(뜻 선언 — 학습 도구가 마스킹 단위를 이 값으로 확인) · 검사 `binidx.doc_index`(구간·데이터셋마다 `.idx` 의 문서 수 = `docs.jsonl.zst` 의 그 데이터셋 줄 수, 문서마다 `doc_sep_id` 로 끝남 — 기존 EOS 종결 검사를 구간별로). 경계 자체는 Megatron 색인에 이미 있으므로 새 파일은 없다.
+- 조각·문답 사이 경계는 마스킹하지 않는다(한 문서 안 — 의도). 조각 경계 정보가 필요하면 `docs.jsonl.zst` 의 `chunked`·`text_tokens`·`qa_tokens` 로 셈(이미 있음).
+
+### 27.4 행정규칙 첨부 반복 그룹(D2-0563 ① — 첨부 1회, 본문 4회 그대로, 판례 2회 유지)
+
+- **문제**: 행정규칙 본문(`admrul-clean`)과 첨부(서식·별표 — hwp 를 md 로 바꾼 `admrul-hwp-md-clean`)는 **같은 원천 키 `admrul`** 이다(sources.toml 행 하나 — 첨부는 같은 행의 `attachments`). 그룹 표 `cpt.epochs_group` 은 원천 키를 그룹에 매므로 지금 꼴로는 둘을 가를 수 없다.
+- **판정자 = 원천 쪽이 이미 적어 둔 칸**(제목·내용 휴리스틱 금지 — v1 교훈): 정제 문서의 `metadata.extractor.tool` — 첨부를 바꾼 변환 도구가 적는 칸(값 `hwp2md`). ㉠ 2026-11-20 승인 정제 산출 표본(각 산출 앞 두 샤드 3,000 문서씩, `python3 -I`·읽기만): `admrul-clean/ea10b932f22e` 6,000 문서 전부 칸 없음 · `admrul-hwp-md-clean/1579b4eacc61` 6,000 문서 전부 `hwp2md`(문서 id 머리 `md:`). 전수 분포는 구현 회차 전 data-engineer 확인 요청.
+- **그룹 표 문법 넓힘**(config 제안 — 실키는 M4, 지금 `cpt.yaml` 에 주석): 그룹의 원소는 원천 키(문자열 — 그 원천의 문서 전부) **또는** `{source, field, equals}`(그 원천에서 칸 값이 같은 문서만). 
+  ```yaml
+  epochs_max:
+    admrul_attachment: 1        # D2-0563 ①
+  epochs_group:
+    admrul: [admrul]            # 본문 — 아래 원소에 걸리지 않은 admrul 문서
+    admrul_attachment: [{source: admrul, field: metadata.extractor.tool, equals: hwp2md}]
+  ```
+  - 문서의 그룹 = 그 문서에 맞는 `{…}` 원소의 그룹이 있으면 그것, 없으면 원천 키 원소의 그룹(구체적인 쪽이 이김). `{…}` 원소 둘에 맞는 문서·원천 키가 두 그룹에 있는 경우 = `source_unassigned`(지금과 같은 오류). `field` 는 정제 문서의 점 경로, 칸이 없는 문서는 「맞지 않음」(본문 문서는 이 칸이 없는 것이 정상 — 되새김 장르 표 §22 의 「키 없음 = 거부」와 다른 까닭: 거기는 모든 문서가 칸을 가져야 하는 원천).
+  - 이 표는 사람이 정한 포함 기준이라 config 한 곳(§22 `replay.genre_rules` 와 같은 꼴 — 코드는 칸 이름·비교 방식만 앎).
+- **문답 풀은 그대로**: 꼴 몫을 세는 풀은 레코드 `meta.source`(= `admrul`)라 본문·첨부가 한 풀(§23.1 ① — GE192). 반복 그룹만 갈림.
+- **양**(참고 — 정본은 blend 산출): 분석 §11 표의 안 B(첨부만 1 — Qwen3.5 토크나이저 어림). 동결 `count`(census)는 원천·입력 단위로만 세므로 그룹 단위 몫은 blend 점검표가 처음 낸다.
+
+### 27.5 적정성 점검표 `mix.adequacy`(measure — blend 만)
+
+```
+mix.adequacy {
+  required_tokens: {total, domain_text, domain_qa, replay, by_phase: {main, anneal}},
+  budget_reference: {value, ratio} | null,                 # cpt.budget_tokens 가 값일 때만(§27.1)
+  sources: [{group, source, member, unique_tokens, epochs, pass_tokens, share_of_domain, share_of_total, natural_share}],   # 원천 몫 쏠림 — natural_share = 반복 전 고유 토큰 몫
+  concentration: {top_group: {name, share_of_domain}, top_source: {name, share_of_domain}, multiplier_max: {name, share_of_domain ÷ natural_share}},
+  repeats: {groups: {<그룹>: {cap, docs, occurrences_max, docs_at_cap}}, qa_item_repeat_max, qa_item_repeat_cap, replay_repeat: 0},
+  forgetting_risk: {replay_nominal, replay_realized, by_phase: {main, anneal}, channels: {<채널>: {planned, realized, lost}}, domain_share},
+  qa: {per_1k: {main: {nominal, realized}, anneal: {nominal, realized}}, generated_share, sources_below_nominal: [..]},
+  long_doc_tokens: (mix.long_doc_tokens 와 같은 값 — §21.4 ④),
+  device_time: null,                                       # 장비 쪽 = cpt preflight(cpt.md §15.9)
+  tokenizer_line
+}
+```
+
+- **문턱을 두지 않는다**: 쏠림·반복·망각 위험 칸에 「경고」 기준을 기계가 정하지 않는다 — D2-0562 는 「점검해 보고한 뒤 사람이 확인」이고, 쏠림 문턱 같은 값은 정한 적 없는 새 기준이다(정하면 사람 값 — 그때 Q2). 이미 정해진 규칙(반복 상한·문답 반복 상한·저관련 판례 상한·꼴 몫 상한·되새김 명목 비율 ± `share_abs`)은 지금처럼 `mix.shares` 에서 집행하고 점검표는 그 결과를 한데 모아 보인다.
+- 망각 위험 칸의 「되새김이 첫 걸음부터 섞이는지」는 혼합이 아니라 학습 쪽 순서의 일이다 — 혼합은 두 구간에 같은 비율로 나누는 것(§19.4.1 ⑤)까지 보이고, 앞 1% 걸음의 실현 몫은 cpt 출발 전 점검 ③ 이 잰다.
+- 사람이 읽는 길: `pmodel show <blend 단계>`(measures) — `pmodel decide` 화면에 요약을 띄우는 것은 spine·ux 안건(cpt.md §15.16).
+
+### 27.6 설정 읽기 장치(§19.3)·오류의 변화
+
+- `[config_reads]`: `cpt.budget_tokens` 처분은 `read = "blend:budget_tokens"` 그대로(뜻만 「참고값 — 대조 거부 없음」). `cpt.epochs_group` 의 원소 꼴이 넓어지므로 `params.py` 의 `epochs_group` 검사(원소 = 문자열 또는 `{source, field, equals}` — 그 밖 꼴은 `param_invalid`)를 고침. 새 잎 없음(`epochs_max.admrul_attachment`·`epochs_group.admrul_attachment` 는 기존 처분 `cpt.epochs_max`·`cpt.epochs_group` 의 아래 잎 — 처분은 가장 가까운 마디).
+- 오류: `share_unmet` 은 예산 사유로는 더는 나지 않음(갈래 고정 총량·하한·목표·꼴 몫 사유는 그대로). blend 의 `param_value_missing` 은 예산 null 사유가 없어짐(다른 사유 — 문답 양 null 등 — 그대로). recovery 문구는 바꾸지 않음(예산을 언급하지 않는 일반 문구 — ㉠ `tools/mix/tool.toml` `[errors]` 의 두 줄).
+
+### 27.7 판 · 호환 · 레시피
+
+- `contract_version`: §26(판 8)과 **같은 구현 회차면 8 하나로**, 따로면 9. 어느 쪽이든 `[compat] compatible_from = 5, commands = ["cpt", "count"]` 그대로 — 승인된 `compare-binidx.*`·`token-census.*`·`cpt-tiny-binidx` 는 「끝남(호환)」(㉠ 2026-11-20 `output/mix/` 에 blend·sft·rl 산출 없음 — 판 올림으로 낡는 승인 산출 없음).
+- blend 산출 바이트가 바뀜(`blend.json.doc_unit`·그룹 표 넓힘·measures) — blend 는 레시피 단계가 아직 없고 승인 산출이 없어 낡는 것 없음.
+- 레시피: 본 학습 `blend_main`(모델 토크나이저마다) 배선 회차에서 — 그 단계는 blocking 게이트를 두지 않음(사람 승인이 확인 자리). 배선 회차 전에 이 판의 config 실키(§27.4)를 넣음.
+
+### 27.8 구현 회차 M4(tool-builder mix + test-engineer — 이 회차는 코드 없음)
+
+| # | 바꿀 곳 | 시험(음성 대조) |
+|---|---|---|
+| 1 | `blendmix.py` 예산 대조 지움(null·값 모두 진행) → 참고값 한 줄 · `total_tokens_fixed` 갈래 규칙 이름 `total_fixed` | 예산 null 로 끝까지 감 · 예산을 작은 값으로 줘도 거부 없음, 점검표 배수 칸에 나옴(옛 판 — 거부 — 을 음성 대조로) |
+| 2 | `mix.adequacy` measure + `mix.adequacy_recount` 사후 검사 | 점검표 total 을 고친 measures → 사후 검사가 잡음 |
+| 3 | 그룹 표 원소 `{source, field, equals}`·우선순위·충돌 오류 · config 실키 `cpt.epochs_max.admrul_attachment: 1`·`cpt.epochs_group.admrul_attachment`(cf1 `NEW_KEYS_SINCE_BASE` 에 둘 — test-engineer) | 첨부 문서가 1회·본문이 4회 · 칸 없는 본문 문서가 첨부로 세이지 않음 · 같은 문서가 원소 둘에 맞으면 `source_unassigned` |
+| 4 | `blend.json.doc_unit` · `binidx.doc_index` 검사(구간별) | 문서 하나를 둘로 쪼갠 색인 → 잡힘 |
+| 5 | `mix.long_doc_tokens`(§21.4 ④ — 실규모 회차 몫을 함께) | — |
+| 6 | `tool.toml` measure 뜻·`[parameters]` 재생성·판 올림 | `cpt`·`count` 산출 바이트 불변(호환 증거) |
+
+- 어림 1 실작업일. 선행: data-engineer 의 첨부 판정 칸 전수 확인(§27.4). cpt 판 3 C1(구간 읽기)과 같은 주.
+
+### 27.9 영향받는 도구
+
+- **cpt** — `preflight` 가 `mix.adequacy` 요약을 보고에 옮겨 적음 · `blend.json.doc_unit` 로 마스킹 단위 확인(cpt.md §15.5·§15.9).
+- **verdict·파일럿** — 파일럿 크기 식의 「본 예산」은 승인된 blend 산출의 `required_tokens.total`(cpt.md §15.16).
+- **data-engineer** — 첨부 판정 칸 전수 분포, blend 실규모 표본 검증 때 점검표 값 대사.
+- **trainset·qagen·chunk** — 변경 없음.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

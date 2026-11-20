@@ -196,6 +196,9 @@ NEW_KEYS_SINCE_BASE = (
         "rl.mix.max_tasks_per_exposure_key",  # D2-0532 ①(mix 판 7 §19.1 D4): 노출 열쇠당 강화학습 과제 상한 30 — mix rl 이 읽음, 레시피 rl run 은 아직 없음(어느 run 도 안 읽음)
         "sft.mix.domain_sources",  # D2-0522 Q2-176 ⑥·D2-0525 ③: 도메인 닫힌 목록 — 값 null(trainset 실산출 뒤 정함) — 어느 run 도 안 읽음
         "sft.mix.general_source_caps",  # D2-0525 ④(Q2-179): Magpie-Ko ≤ 일반 몫 0.5 — 잎 전부 한 키, 어느 run 도 안 읽음
+        # 2026-11-20 사전학습 계획(사람 결정 D2-0562·D2-0563 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(cpt 판 3 구현 회차)
+        "cpt.training",  # D2-0563 ②~⑥: 본 크기 학습 값(일정·길이·마스킹·메모리·체크포인트·망각 경보·출발 전 점검) — 잎 전부 한 키, docs/tools/cpt.md §15
+        "compute.gpu_peak_bf16_tflops",  # cpt 판 3 출발 전 점검의 MFU(장비 값 — D2-0429 한 곳), docs/tools/cpt.md §15.9 ⑥
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
     }
     | CLEAN_V2_KEYS
@@ -216,6 +219,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
     "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
     "sft.mix.long_response_max_tokens",  # D2-0522 Q2-176 ③: pending → none(「상한 없음」을 사람이 고름 — 숫자 값은 Q2-088, P6 뒤) — 어느 run 도 안 읽음
+    "cpt.lr_peak_candidates",  # D2-0563 ③: 학습률 탐침 점 [1e-5, 2e-5, 5e-5] → [2e-5, 5e-5, 1e-4] — 어느 run 도 안 읽음(탐침 배선 회차)
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {

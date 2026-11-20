@@ -1,10 +1,12 @@
-# cpt — 추가 사전학습(`train`) — 계약 판 1(세로 한 줄 몫: tiny CPT)
+# cpt — 추가 사전학습(`train`) — 계약 판 1(세로 한 줄 몫: tiny CPT)·판 2(§12)·분할 학습(§13)·장비 값(§14)·**판 3 문안 — 본 크기 학습(§15 — 사람 결정 D2-0562·D2-0563, 구현 대기)**
 
 > 설계 [`architecture.md`](../design/architecture.md) §4(cpt 행)·§6.2(tool.toml 예시)·§6.4·§9·§9.x·§11, 결정 D2-0029(예산 단위 = 토큰)·D2-0031(비결정 도구는 시드 필수)·D2-0127(모델은 config, 전체 파라미터 학습만)·D2-0147·D2-0171(이 서버 GPU, 이 과제 전용)·D2-0172·Q2-110(본 학습 인프라 미정)·D2-0177. 공통 규약 [`docs/design/vertical-slice.md`](../design/vertical-slice.md)(「공통 §A…」).
 >
 > **정본의 갈래**: `tools/cpt/tool.toml`(구현됨 — 처음 초안은 §8), types.toml `checkpoint_native`·`train_trace`(판 1)·`binidx`(입력 요구). 값은 config `cpt.tiny_wiring`(배선용 tiny 값 — 사람 결정 값 아님)·`compute.*`·`base_model.training_method`. **상태(2026-10-23 계약 되돌림 3회차 뒤)**: 계약 판 1 — **구현됨**(`tools/cpt/`, 이 문서 끝의 구현 절), 합성 fixture 시험 `tests/vslice/`, 실제 원천 표본 실행(파일럿) 전 — GPU 단계 환경 준비(vertical-slice §A2.1) 뒤. 바뀐 결정은 `docs/design/vertical-slice.md` §A12.1·§A12.2.
 
 ## 1. 하는 일 — 판 1 과 뒤로
+
+> 〔2026-11-20 — §15〕 아래 「뒤로」 칸의 phase(감쇠·바닥 탐침)·구간 안 섞기·중간 체크포인트·문서 간 마스킹·재개·본 예산은 **§15 판 3 문안**이 정한다(겹치면 §15 가 이김). Automodel·Megatron 엔진·Easy-BPB measure·국외 실행기 대조는 그대로 뒤로.
 
 | 판 1(지금) | 뒤로(설계의 나머지) |
 |---|---|
@@ -325,3 +327,188 @@ network = false
 | `docs/tools/cpt.md` §13.6 | 「더하기만」 문단에 `headroom_share`(cache_ignore) 한 줄 |
 | `recipes/police/recipe.yaml` | `tiny_cpt` 의 `params_from_config` 에 `headroom_share: compute.train_memory_headroom_share` 를 풂(주석 블록 준비됨) + 전후 `plan_stage` 의 `run_key` 같음 대조 |
 | `packages/pmodel-testing/tests/` | §14.3 폐포 시험 ㉮㉯㉰ |
+
+## 15. 판 3 문안 — 본 크기 학습: 학습률 일정·문서 경계·재개·망각 경보·출발 전 점검(사람 결정 D2-0562·D2-0563, 계약 문안 2026-11-20 — 구현 대기)
+
+> **왜**: 판 1·2 는 tiny 배선용이다 — 일정은 선형 감쇠 하나, 중간 체크포인트·재개·문서 경계 마스킹이 없고, 학습 자료의 구간(mix `blend` 의 main·anneal — mix.md §19.4.1 ⑤)을 읽지 않는다. 사람이 사전학습 계획 초안(`docs/plan/2026-11-20_cpt-plan-draft.md` — 이하 「계획 초안」)의 값을 추천대로 정했으므로(D2-0563) 그 값을 지키는 학습 계약을 짓는다. 근거 분석은 `docs/research/2026-11-20_v1-cpt-analysis.md`(이하 「분석」).
+> **범위**: 이 회차는 문안만. `tools/cpt/tool.toml`(판 2 그대로 — `contract_version` 은 실행 열쇠에 들어 지금 올리면 승인된 `cpt-tiny` 가 「낡음」이 됨)·types.toml·레시피는 구현 회차(§15.15). 값은 config `cpt.training.*`·`cpt.lr_peak_candidates`·`cpt.decay_floor`·`cpt.merge*`·`compute.*` 한 곳(D2-0049) — 이 절은 키 이름만 적는다. 배선용 tiny(`cpt.tiny_wiring`)의 길은 바꾸지 않는다(§15.13 호환).
+> **겹치면 이 절이 이김**: §1 「뒤로」 칸의 phase·중간 체크포인트·문서 간 마스킹·재개, §12 판 2 의 「시퀀스 첫 BOS 미결」.
+
+### 15.1 결정 → 계약 대응
+
+| 결정 | 내용 | 계약 자리 | config |
+|---|---|---|---|
+| D2-0562 | 예산은 고정 상한 아님 — 필요 토큰을 계산하고 적정성을 점검해 사람이 확인 | 학습 자료 쪽 점검표는 mix `blend`(mix.md §27), **장비 쪽(소요 시간·메모리·처리량)은 이 도구의 출발 전 점검 `preflight`**(§15.9) — 둘 다 산출을 사람이 `pmodel decide` 로 승인해야 다음 단계가 읽음. 학습은 승인된 자료를 **한 바퀴 전부** 학습(`budget_tokens: null`) | `cpt.budget_tokens`(null — 고정 상한 아님) · `cpt.training.schedule.budget_tokens`(null) |
+| D2-0563 ② | 학습 길이 8,192 + 문서 경계 마스킹, 처리량 손실 10% 초과면 마스킹 없음 | §15.5 · 점검 ⑦(§15.9) | `cpt.training.schedule.seq_len` · `cpt.training.doc_boundary_mask` · `cpt.training.preflight.doc_mask_max_throughput_loss` |
+| D2-0563 ③ | 학습률 탐침 [2e-5, 5e-5, 1e-4] — 도메인 이득·망각을 함께 보고 사람이 고름 | §15.10 | `cpt.lr_peak_candidates` · `cpt.training.lr_probe_tokens` · `cpt.training.lr_peak`(null — 탐침 뒤 사람) |
+| D2-0563 ④ | 예열 → 일정 유지 → 마지막 20% 감쇠, 0 까지 내린 뒤 다시 올리지 않음 | §15.4(`decay = wsd`, 재가열 금지 검사) | `cpt.training.schedule.decay` · `cpt.anneal_share`(학습 자료 구간과 같은 값 — 학습은 구간 경계를 자료에서 읽음) · `cpt.decay_floor` |
+| D2-0563 ⑤ | 첫 0.1B 이후 일반 능력 2%p 초과 하락이면 멈추고 사람 확인 | §15.8 | `cpt.training.forgetting_alarm.*` |
+| D2-0563 ⑥ | 정확 계산 메모리 절감(융합 손실·활성값 재계산)은 금지에서 뺌 — 시험으로 동일성 확인 | §15.6 · 점검 ①(§15.9) | `cpt.training.memory.*` · `compute.optimizer_memory_saving`(none 그대로 — 근사·내리기 금지는 유지) |
+| D2-0563 ⑦ | 기한(2026-12-04)까지 더 좋은 장비가 없으면 A100 ×2 + Qwen3-8B | §15.11(도구 규칙 아님 — 값 자리만) | `compute.*`·`base_model.primary`(기한에 조율자가 적음 — open.md Q2-110) |
+| D2-0563 ⑧ | Gemma 는 손실 고친 상태로 학습률 다시 재고 MFU 25% 이상일 때만 비교 학습 | §15.11 · 점검 ⑥ | `cpt.training.preflight.mfu_min` |
+| D2-0563 (함께) | 되새김은 첫 걸음부터 섞음 · 감쇠 구간 체크포인트 3개 평균 | §15.3 · §15.7 | `cpt.merge`·`cpt.merge_k` |
+| 계획 초안 §2.7 | 출발 전 1/50 점검 여섯 항목 | §15.9 | `cpt.training.preflight.*` |
+
+### 15.2 명령 · 입력 · 출력
+
+명령 셋 — `train`(넓힘: 산출 역할은 판 2 그대로), **`pretrain`**(새: 파일럿·본 CPT — 평가 지점·병합·재개 상태를 함께 냄), **`preflight`**(새: 출발 전 점검). 셋 다 같은 엔진·같은 파라미터 꼴을 쓴다(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로).
+
+| 명령 | 쓰임 | 입력(역할: 타입) | 산출(역할: 타입) |
+|---|---|---|---|
+| `train` | tiny 배선(판 1·2 그대로) · 학습률 탐침 · 감쇠 바닥 탐침 | `train`: binidx · `init`: checkpoint_hf(is_a 하위 포함) · **`preflight`: cpt_preflight**(선택 — 아래 규칙으로 필수) · **`resume_from`: cpt_train_state**(선택 — 감쇠 바닥 탐침) | `final`: checkpoint_native · `trace`: train_trace(**판 2 와 같은 두 역할**) |
+| `pretrain` | 파일럿(P7.5)·본 CPT(P8) | `train` · `init` · **`preflight`**(필수) · **`probe`: forgetting_probe**(필수 — 망각 경보 계기) | `final` · `trace` · **`points`: checkpoint_series**(평가 지점 내보내기) · **`merged`: checkpoint_native**(감쇠 구간 k 평균) · **`state`: cpt_train_state**(감쇠 시작 직전의 재개 상태 하나) |
+| `preflight` | 출발 전 점검(1/50)·학습 계획 | `train` · `init` | `report`: cpt_preflight(점검 + 측정 + 학습 계획 — §15.9) |
+
+- **명령을 나눈 까닭**: spine 의 선택 산출은 `when = {adapter_in = …}`(어댑터 이름) 하나뿐이라(㉠ `packages/pmodel-core/src/pmodel_core/spec.py` 의 `when` 검사) 「파라미터가 켤 때만 내는 역할」을 선언할 수 없다. 대신 명령별 산출(`[[produces]].commands` — 이미 있음)로 가른다: `train` 의 역할 집합을 판 2 그대로 두어 승인된 `tiny_cpt` 의 레시피 `outputs`·상태가 바뀌지 않게 하고, 새 역할은 새 명령 `pretrain` 에서 **언제나** 낸다(그래서 `pretrain` 은 감쇠 구간이 있는 `wsd` 와 `merge = last_k_average` 만 받음 — 아니면 `param_invalid`).
+- **`preflight` 입력이 필수인 경우**: `pretrain` 은 언제나, `train` 은 받은 binidx 에 구간이 있고(`blend.json.phases` — blend 산출) `limit` 이 없으면. 그 점검 산출이 같은 binidx·init·학습 파라미터(정체에 드는 것 가운데 일정의 꼴·길이·마스킹·메모리·장 수·걸음 크기 — 정점 학습률·`budget_tokens` 는 빼고 대조, 탐침은 값만 다르므로)로 만들어졌는지 precheck `edges.preflight_same`(다르면 `preflight_mismatch`). 그래서 **승인된(사람이 확인한) 점검 없이는 본 크기 학습이 시작하지 않는다** — D2-0562 「사람 확인」의 장비 쪽 자리.
+- 산출 parents·권리: 새 산출 셋은 `final` 과 같은 parents(train·init, carries) — 권리 최솟값 전파 그대로. `preflight`·`probe` 는 제어·재료 입력이라 권리 전파에서 뺌. `resume_from` 은 학습 상태라 parents 에 넣음(이어 학습한 가중치의 조상).
+
+### 15.3 데이터 순서 — 구간별 섞기, 한 바퀴
+
+1. 구간이 있는 binidx: 구간마다(`main` 다음 `anneal`) 열쇠 `<구간>:<dataset>:<index>` 를 `sha256("order:<seed>:<열쇠>")` 오름차순으로 놓고 이어 붙인 열을 구간마다 `seq_len` 으로 자른다(구간 끝 모자란 조각은 버림 — `cpt.tail_tokens_dropped` 에 구간별로). `order_rule = "sha256-doc-phase-1"`. 구간이 없는 binidx(판 1·2·동결 mix `cpt` 산출)는 판 1 규칙 그대로(`sha256-doc-1`).
+2. **되새김은 첫 걸음부터 섞인다**: blend 가 되새김을 두 구간에 같은 비율로 나누고(mix.md §19.4.1 ⑤) 이 도구가 구간 안에서 문서 단위로 섞으므로 별도 규칙이 필요 없다 — 대신 **점검 ③**(§15.9)이 앞 1% 걸음의 되새김 몫을 재서 구간 몫과 대조한다(v1 은 되새김 0.1% 로 첫 0.27억 토큰에서 일반 BPB 가 +0.10 튐 — 분석 §5.3).
+3. **한 바퀴**: `budget_tokens = null` 이면 걸음 수 = 구간별 `floor(구간 토큰 ÷ 걸음 토큰)` 의 합(걸음 토큰 = `seq_len × micro_batch × grad_accum`). 반복은 blend 가 이미 등장으로 펼쳤으므로(mix.md §19.4.1 ②) 학습은 자료를 한 번 지난다. 정수 값이면 판 1 처럼 앞에서부터 그 토큰까지(탐침·출발 점검). `null` 은 구간 있는 binidx 에서만 받음(아니면 `param_invalid`).
+4. 데이터 순서 기록 `data_order.json` 에 `phases[{name, sequences, first_step, steps, first_sha256}]` 를 더함(판 1 칸은 그대로).
+
+### 15.4 학습률 일정 — `decay = wsd`(D2-0563 ④)
+
+- 걸음 s(1부터), 전체 T, 예열 W = `max(warmup_min_steps, round(warmup_share × T))`, 감쇠 시작 A = main 구간 걸음 수 + 1(= anneal 구간 첫 걸음), 바닥 `lr_floor = lr_peak × {zero: 0, hundredth: 0.01, tenth: 0.1}`(파라미터 `decay_floor` ← config `cpt.decay_floor`).
+  - s ≤ W: `lr_peak × s ÷ W` · W < s < A: `lr_peak`(일정 유지) · A ≤ s ≤ T: `lr_floor + (lr_peak − lr_floor) × (T − s) ÷ (T − A)` — s = A 에서 정점, s = T 에서 바닥. 감쇠 꼴은 선형(설계 범위 — Hägele et al. 의 (1−√) 꼴은 고르지 않음: 사람 결정이 꼴을 정하지 않았고 판 1 엔진과 같은 꼴이 시험·비교가 쉬움. 바꾸려면 enum 값을 더하는 판 올림).
+  - 조건(`params.schema`): `W < A − 1`, `T − A ≥ 2`. 감쇠 구간 길이는 **학습 자료가 정한다** — 이 도구는 `cpt.anneal_share` 를 따로 받지 않는다(같은 값이 두 곳에서 갈라지지 않게). precheck `edges.anneal_phase`: `(T − A + 1) ÷ T` 가 `blend.json.anneal_share` 와 「한 걸음 + 가장 큰 등장 한 개」 안(mix.md §21.2 ⑤ 의 허용과 같은 뜻)인지 — 어긋나면 `input_invalid`.
+  - `decay_floor = probe` 는 탐침 밖 run 에서 `param_value_missing`(사람·탐침이 정할 값을 기본값으로 대신하지 않음).
+- **재가열 금지**(「0 까지 내린 뒤 다시 올리지 않음」 — v1 의 2단계 파일럿이 이것으로 2단계 토큰 27% 를 되찾는 데 씀, 분석 §5.2·§5.3): 산출 `checkpoint.json` 에 `schedule{decay, phase_at_end: warmup | stable | anneal, lr_end, steps, tokens_seen}` 를 적고, 다음 학습의 precheck `params.no_rewarm` 이 init 의 `phase_at_end = anneal` 인데 이 run 이 예열(`W > 0`)로 시작하면 `rewarm_forbidden`(config · 2). 이어 학습은 일정 유지 구간의 상태(`state` — §15.7)에서만 갈라 감.
+- `linear_to_zero` 는 그대로(판 1 식 — tiny). trace 줄 `lr` 는 판 1 그대로 걸음마다.
+
+### 15.5 문서 경계 마스킹 · 시퀀스 첫 BOS(D2-0563 ②)
+
+- **단위 = binidx 의 문서 하나**. blend 산출에서 문서 하나는 등장 하나(원문 조각들 + 그 조각에 붙은 문답 — mix.md §19.4.1 ③·§27.3)라 문답은 자기 원문 조각을 보고, 되새김의 짧은 문서끼리는 서로 보지 않는다. 경계는 `.idx` 의 문서 색인(Megatron 꼴)과 문서 끝 구분 토큰(`doc_sep_id`)에서 읽는다 — 새 칸 없음(precheck: 색인의 문서 수 = `docs.jsonl.zst` 줄 수, 문서마다 구분 토큰으로 끝남 — 기존 `binidx.eos_terminated` 와 같은 사실을 구간별로).
+- `doc_mask = true` 이면 ① 한 시퀀스 안에서 문서마다 따로 인과 마스크(블록 대각 — 구현은 길이 목록을 받는 어텐션 경로) ② 위치 번호를 문서 머리에서 0 으로 다시 셈(추론 때 문서가 0 에서 시작하는 것과 같게 — 설계 범위) ③ 문서 경계를 넘는 표지(앞 문서 끝 구분 토큰 → 다음 문서 첫 토큰)는 손실에서 뺌(앞 문서를 못 보는데 다음 문서 첫 토큰을 맞히라는 표지라 뜻이 없음). 뺀 표지 수를 `cpt.ledger.dropped.doc_boundary_labels`(토큰 장부 사유 — 닫힌 목록에 더함)로.
+- `doc_mask = false` 이면 판 1 그대로(구분 토큰만).
+- **끄는 규칙**(사람 값 `cpt.training.preflight.doc_mask_max_throughput_loss`): 출발 전 점검이 같은 걸음을 마스킹 켬·끔으로 재서 손실 몫 `1 − (켬 tok/s ÷ 끔 tok/s)` 를 내고(점검 ⑦), 이 값이 문턱을 넘는데 `doc_mask = true` 면 점검이 실패한다(`preflight_check_failed` — 회복 = config.local.yaml 에 `cpt.training.doc_boundary_mask: false`). **도구가 학습 설정을 스스로 바꾸지 않는다** — 사람이 정한 규칙의 결과를 사람이 설정에 적는다(값이 실행 열쇠에 남아 무엇으로 학습했는지가 산출에서 보임).
+- **시퀀스 첫 BOS**(판 2 의 미결 — 설계 범위로 닫는 자리): 마스킹을 켜면 문서 머리 시퀀스는 이미 문서 접두(`bos.prefix_ids`)로 시작하므로 물음이 「문서 중간에서 잘려 시작하는 시퀀스」로 줄어든다. 파라미터 `seq_start_bos`: `none`(판 1 그대로) | `doc_prefix`(문서 중간에서 시작하는 시퀀스 머리에 접두를 한 번 붙이고 그만큼 뒤를 밀어 `seq_len` 을 지킴). **init 의 접두가 비면(Qwen 계열) 값과 무관하게 `none` 으로 동작**하고 기록도 `none`. 접두가 있는 모델(Gemma)에서 값이 null 이면 `param_value_missing`. 정하는 법: 점검 ⑧(§15.9)이 init 모델로 「중간 시작 시퀀스」 표본의 앞 32 토큰 손실을 접두 유무로 짝지어 재고(묶음 bootstrap 95% 구간), **구간이 0 을 덮지 않고 접두 쪽이 낮으면 `doc_prefix`, 아니면 `none`** — 조율자가 그 결과를 config 에 적고 장부에 「설계 범위 안의 결정」으로 남김(도구는 추천만 냄).
+
+### 15.6 메모리 — 정확 계산 절감만(D2-0563 ⑥)
+
+- 허용: **융합 손실**(`fused_loss` — 로짓을 전부 만들지 않고 조각마다 손실·기울기를 계산; Gemma 의 로짓 소프트캡 `final_logit_softcapping` 을 조각 안에서 같은 식으로 적용) · **활성값 재계산**(`activation_checkpointing` — 판 2 §13.3 그대로). 둘 다 같은 값을 다른 순서·시점에 계산할 뿐이다.
+- 금지 그대로: 옵티마이저 상태 8비트·CPU 내리기 등 근사·내리기(`compute.optimizer_memory_saving: none` — D2-0167 ②).
+- **동일성 조건**(쓰기 전 통과해야 함): ① 단위 시험(CPU·작은 모델, fp32) — 융합 손실과 일반 손실의 손실·기울기 상대 차 ≤ 1e-5, 소프트캡 있는 모델 꼴 포함, 음성 대조(소프트캡을 빼먹은 사본 → 잡힘 — v1 사고) ② 점검 ①(§15.9) — 대상 모델·대상 장비에서 첫 걸음 손실이 융합/일반 사이 상대 2e-3(bf16) 안, 그리고 base 모델의 같은 글 손실(학습 전 순전파)과 같은 값. 하나라도 실패면 `fused_loss = true` 인 run 은 시작하지 않음(`preflight_check_failed`).
+- 메모리 사전 검사 식(§13.4)은 `fused_loss = true` 일 때 ③ 로짓 몫을 「조각 크기 × 어휘 × 12」로 바꿈(조각 크기 = 설계 범위 상수, 구현 회차가 실측해 적음). 후보 관문(ckpt gate ⑤)의 식은 바꾸지 않음 — 그쪽이 더 보수적이라 안전한 쪽(영향 도구 §15.16).
+
+### 15.7 체크포인트 · 재개 · 내보내기 · 병합
+
+- **재개 상태**(학습 안 — 산출 아님): 약 `checkpoints.resume_every_tokens` 마다 모델·옵티마이저·난수·데이터 위치 전체(분할 상태 그대로)를 부분 산출 폴더(`_partial/<열쇠>/state/`, 최근 둘만)에 쓴다. 같은 명령을 다시 돌리면 마지막 상태에서 이어 간다(spine 의 「끊고 재개」와 같은 자리 — 실행 열쇠가 같아야 이어 감). **재개 동일성**: 한 장 경로는 끊고 이은 학습의 가중치가 끊지 않은 학습과 바이트 같음, 여러 장은 손실 곡선 허용오차(§13.5) — 점검 ④·시험.
+- **평가 지점 내보내기**(`points` — checkpoint_series, `pretrain`): 토큰 위치 `checkpoints.eval_points_tokens` 의 각 점, 그 뒤 `eval_every_tokens_after` 마다, 감쇠 시작 걸음(A − 1 끝), 마지막 걸음의 HF 가중치(bf16, `final` 과 같은 꼴 — 각 점에 `checkpoint.json` 의 `schedule`·`tokens_seen`)를 한 산출 안의 하위 폴더 `points/<tokens_seen>/` 로. 0 지점은 init 그대로라 내보내지 않음(평가는 init 을 직접 읽음). 개발 평가·망각 감시는 이 산출을 eval 이 읽는다(eval 계약 안건 — §15.16).
+- **병합**(`merged` — `pretrain`, `cpt.merge = last_k_average`, `cpt.merge_k` = 3): 감쇠 구간 안 같은 간격의 k 지점 — 감쇠 구간 길이 L = T − A + 1 에서 걸음 `A − 1 + round(L × i ÷ k)`(i = 1…k, 마지막은 T) — 의 가중치를 fp32 로 산술 평균해 bf16 으로 저장. 병합 지점은 `points` 에도 들어감(병합 전후를 같은 개발 평가로 보고 — 계획 초안 §2.5). `pretrain` 은 `merge = none` 을 받지 않음(역할이 언제나 생기므로 — 병합 없는 학습이 필요하면 `train`). 어느 쪽을 SFT 로 넘길지는 평가 보고 뒤 사람(이 도구는 둘 다 냄).
+- **`state`**(cpt_train_state — `pretrain` 이 언제나 냄): 감쇠 시작 직전(A − 1 끝)의 재개 상태를 산출로 냄(감쇠 바닥 탐침의 출발점, 나중에 일정 유지 구간에서 이어 학습할 자리). 탐침 run 은 `resume_from` 으로 받아 감쇠 구간만 바닥 후보마다 돌림(§15.10). 이 상태의 `phase_at_end = stable` 이라 재가열 금지에 걸리지 않음.
+- 디스크: 8B 전체 상태 약 131GB(계획 초안 §2.5 ㉢ — 실측은 점검 ⑥) × (재개 둘 + `state` 하나) + 내보내기 지점 × 약 16GB. precheck `env.disk_free`(출력 루트의 여유가 그 어림의 1.2배 미만이면 `disk_insufficient` — resource · 2).
+
+### 15.8 망각 경보(D2-0563 ⑤ — 계획 초안 [6] (나) 그대로)
+
+- **계기**: 평가 지점마다 `probe` 입력(forgetting_probe — eval 이 만든 「망각 감시 개발 부분집합」의 미리 렌더한 보기 문자 우도 문항: 문항·순환마다 프롬프트 토큰 id·보기 문자 이어쓰기 토큰 id·정답 자리)을 지금 가중치로 채점한다. 채점은 eval main 의 보기 문자 우도·순환 평균(eval.md §3 ③)과 **같은 계산**이고 렌더는 eval 이 이미 했으므로 이 도구는 로그 확률 합만 셈 — 렌더 규칙을 두 도구에 두지 않음. 0 지점(init)의 점수도 같은 run 안에서 같은 코드로 잼(기준점).
+- **판정**: 지점의 토큰이 `forgetting_alarm.after_tokens` 를 **넘는** 지점부터(0.1B 지점 자체는 보고만 — 「이후」, 설계 범위), 묶음 평균(벤치별 정확도의 단순 평균) 하락 = 기준점 − 지금이 `drop_pp` 를 넘고, `ci_excludes_zero = true` 이면 문항 단위 짝 bootstrap 95% 구간(벤치 안에서 문항을 다시 뽑아 평균 — 반복 1,000·seed 고정, 설계 범위)이 0 을 덮지 않을 때 **경보**.
+- **경보 때 행동**: 그 지점까지의 재개 상태를 부분 산출 폴더에 쓰고 학습을 멈춤 → 오류 **`forgetting_alarm`**(class human · exit 2): 메시지에 지점·기준점·지금·하락·구간·벤치별 값. 사람이 보고 ① 계속: config.local.yaml 에 `cpt.training.forgetting_alarm.acknowledged_until_tokens: <그 지점 토큰>` 을 적고 같은 명령을 다시 돌림 — 그 지점까지는 경보를 다시 내지 않고 이어 감(다음 지점부터 다시 판정) ② 멈춤: 설정(학습률·되새김 등)을 바꿔 새 학습. **기계가 스스로 학습을 끝내거나 설정을 바꾸지 않는다**(D2-0420 — 판정은 사람).
+- **정체 밖**: `forgetting_alarm` 파라미터 전체는 `cache_ignore` — 경보는 학습을 멈출 뿐 산출 바이트를 바꾸지 않으므로(경보 없이 끝까지 간 학습과 「인정 뒤 이어 간」 학습의 산출이 같음 — 재개 동일성), 인정 값을 적어도 실행 열쇠가 그대로여서 부분 산출에서 이어 간다. 지점별 점수는 measure `cpt.forgetting_watch{points[{tokens, avg, drop_pp, ci, by_bench}], baseline}`(경보 여부와 무관하게 같은 값), 인정 기록은 logs 에만(measure 를 같게 두려고).
+- 경보는 `pretrain` 에만 있다(`probe` 필수 입력 — 비었으면 `input_invalid`). 탐침(`train`)은 망각을 eval 로 재서 보고할 뿐 멈추지 않음(§15.10).
+
+### 15.9 출발 전 점검 `preflight`(계획 초안 §2.7 — 「하나라도 어긋나면 출발하지 않는다」) — 장비 쪽 적정성 점검표
+
+대상 장비에서 본 학습과 **같은 파라미터**(장 수·길이·마스킹·메모리·일정)로 `preflight.share` × 전체 걸음(약 1/50)을 실제로 학습하고(가중치는 산출하지 않음 — 측정용), 아래를 재서 `report`(cpt_preflight)를 낸다. 정점 학습률은 아직 고르기 전이라 `preflight.lr_peak`(탐침 격자 가운데)로 돈다 — 일정의 꼴·걸음 위치만 본 학습과 같다.
+
+| # | 점검 | 통과 조건 | 실패 때 |
+|---|---|---|---|
+| ① | 첫 걸음 손실 = base 모델의 같은 글 손실(소프트캡·BOS·래퍼), 융합 손실이면 일반 손실과 허용오차 안(§15.6 ②) | 상대 2e-3(bf16) | 시작 안 함 |
+| ② | 학습률이 계약 일정대로(trace 의 걸음별 `lr` = §15.4 식, 본 학습 T 기준 앞부분) | 걸음마다 상대 1e-6 | 〃 |
+| ③ | 실현 몫(되새김·문답·반복)이 blend 보고(`mix.shares`·`mix.adequacy`)와 같음 — **앞 1% 걸음의 되새김 토큰 몫** 포함 | 앞 1% 되새김 몫과 main 구간 되새김 몫의 차 ≤ `early_window_tolerance`(← `mix.share_tolerance.share_abs` — Q2-177 의 같은 「몫 절대 오차」), 나머지는 같은 값 | 〃 |
+| ④ | 저장 → 재개 → 같은 손실(§15.7), 최종 저장에 토크나이저·선언(`declaration`·`bos`) 포함 | 한 장 바이트 같음 · 여러 장 §13.5 허용오차 | 〃 |
+| ⑤ | 평가 배선 — 내보낸 지점을 eval 이 읽는 꼴(`checkpoint.json`·렌더 선언 이어받음 — §12 판 2 ③)인지, `probe` 채점이 eval 의 같은 문항 점수와 같은지(init 에서) | 꼴 검사 통과 · 점수 차 0(같은 계산) | 〃 |
+| ⑥ | MFU · 장당 최대 메모리 · 결정 조건의 속도 비용(켬/끔 같은 걸음 시간 비) · 디스크 | MFU ≥ `preflight.mfu_min`(MFU = 6 × 매개변수 × tok/s ÷ (장 수 × `compute.gpu_peak_bf16_tflops` × 10¹²) — 분석 §5.4 와 같은 근사) · 메모리는 사전 검사 식과 ±30% | MFU 미달은 「원인 확인 뒤 출발」(계획 초안 §2.7 ⑥) — 사람이 원인을 보고 문턱을 바꾸려면 결정을 받음. 결정성 비용은 보고만(크면 사람에게 — 계획 초안 §2.3) |
+| ⑦ | 문서 경계 마스킹 처리량 손실(§15.5) | 손실 ≤ `preflight.doc_mask_max_throughput_loss` 이거나 `doc_mask = false` | `cpt.training.doc_boundary_mask: false` 로 |
+| ⑧ | 시퀀스 첫 BOS 측정(§15.5) — 접두 있는 모델만 | 보고(추천 값) — `seq_start_bos` 가 null 이면 ⑧ 결과를 보고 적을 때까지 학습 run 은 `param_value_missing` | — |
+
+- **처리량은 학습 경로의 걸음 시간으로만**(평가·저장 시간을 뺀 걸음 시간의 중앙값 — v1 은 기록 칸이 실제의 1.42배였음, 분석 §5.4). trace 줄에 `step_seconds`·`grad_norm`·`clipped`(자르기 걸림)·`eval_seconds`·`save_seconds` 를 더함(판 3 trace — 판 1 칸은 그대로).
+- **학습 계획**(같은 산출 `plan.json`): 전체 걸음 T·구간별 걸음·예열 W·감쇠 시작 A·바닥·평가 지점·병합 지점·재개 저장 간격·마스킹·`seq_start_bos`, 그리고 **예상 장비 시간** = 전체 학습 토큰 ÷ 실측 tok/s × (1 + 실측 평가·저장 몫) — 시간·일로. 학습 자료 쪽 점검표(blend `mix.adequacy` — 필요 토큰·원천 몫·반복·망각 위험 지표)를 요약해 같은 보고에 옮겨 적어 사람이 **한 화면**에서 「필요 토큰 × 장비 시간」을 보게 함(옮기는 값은 입력 manifest 의 값 그대로 — 다시 계산하지 않음).
+- 사람 확인: `report` 를 `pmodel decide` 로 승인 → 본 크기 `train` run 이 `preflight@approved` 를 받아야 시작(§15.2). 장비·모델·설정이 바뀌면 점검을 다시(입력 정체가 달라 `preflight_mismatch`).
+- 오류: 점검 실패는 **`preflight_check_failed`**(class human · exit 2 — 회복 = 메시지의 점검 번호별 행동, 위 표 끝 칸). 산출을 내지 않음(실패한 점검이 승인될 길이 없게).
+
+### 15.10 학습률 탐침 · 감쇠 바닥 탐침(D2-0563 ③ · config `cpt.decay_floor`)
+
+- **학습률**: `cpt.lr_peak_candidates` 의 점마다 `train` 한 run — 같은 binidx·같은 순서의 앞 `lr_probe_tokens` 토큰, 일정 = 예열 → 일정 유지(감쇠 없음 — 본 학습의 일정 유지 구간과 같은 조건), `points` 로 끝 지점을 내보내 eval 이 도메인 개발 평가·망각 감시로 잼. 고르는 일은 사람(「도메인 이득·망각 함께 보고 선택」) → config `cpt.training.lr_peak`. 레시피에 리터럴을 둘 수 없으므로 점마다 갈래 덮어쓰기 자리(`experiments.arm_params.lr_probe_<n>.lr_peak` — mix.md §19.3 ⑤ 와 같은 장치)로 넘김(배선 회차).
+- **모델마다 같은 격자·같은 기준**(분석 §6 — v1 은 학습률 8배 차가 모델 비교에 섞였음): 비교 학습 후보마다 같은 세 점. **Gemma** 는 판 3 엔진(소프트캡을 지키는 손실 — 점검 ①)으로 다시 잰 값만 씀(D2-0563 ⑧).
+- **감쇠 바닥**(`decay_floor = probe` → 0·1%·10%): 본 크기 학습의 `state`(감쇠 시작 직전) 하나에서 갈라, 바닥 후보마다 감쇠 구간만 짧게(`resume_from` + 감쇠 구간 자료) 돌리고 같은 개발 평가로 비교 — 사람이 고름 → `cpt.decay_floor` 값. 본 학습 전에 정해야 하므로 순서는 「파일럿의 일정 유지 구간 → `state` → 바닥 탐침 → 본 학습」(계획 초안 §2.6 의 「일정 유지 체크포인트에서 갈라 짧은 감쇠」).
+
+### 15.11 장비 기한 · 기본 경로 · Gemma 조건(D2-0563 ⑦⑧ — 도구 규칙이 아니라 값 자리)
+
+- 이 도구는 장비를 가정하지 않는다(§14 — `compute.*` 만 읽음). D2-0563 ⑦ 의 기본 경로(A100 ×2 + Qwen3-8B)는 config 값(`compute.gpus`·`gpu_memory_gb`·`gpu_peak_bf16_tflops`·`base_model.primary`)으로만 실현되고, 기한(2026-12-04)에 그 값을 적는 일은 조율자(open.md Q2-110 의 기한 항목). 이 서버 A100 ×2 에서 8B·8,192 가 메모리 사전 검사를 통과하려면 융합 손실·활성값 재계산이 필요할 수 있다(계획 초안 §2.1 — 추정, 점검 ⑥ 이 실측).
+- **Gemma 비교 학습 조건**(D2-0563 ⑧): ① 판 3 엔진으로 학습률 탐침을 다시 함(§15.10) ② 대상 장비 점검 ⑥ 의 MFU ≥ `preflight.mfu_min`(0.25 — 사람 값 「25% 이상」과 같은 키). 둘 다 산출로 확인됨(탐침 run 의 엔진 판·점검 보고) — 비교 학습 단계 배선 회차가 Gemma run 에 `preflight@approved` 를 필수로 두면 ② 는 자동으로 지켜짐(점검 ⑥ 실패 = 산출 없음).
+
+### 15.12 파라미터(계약 판 3 — 더하기만; 판 2 이름·뜻 그대로)
+
+| 이름 | 꼴 | 기본 | 출처(config) | 정체 |
+|---|---|---|---|---|
+| `schedule.budget_tokens` | int ≥ 1 \| null | (필수 칸) | `cpt.training.schedule.budget_tokens` | 안 — null = 한 바퀴(구간 있는 binidx 만) |
+| `schedule.decay` | enum `linear_to_zero`·**`wsd`** | — | `cpt.training.schedule.decay` | 안 |
+| `schedule.warmup_share` · `warmup_min_steps` | float(0, 0.5) · int ≥ 0 | 칸 없음(wsd 에서 필수 — `warmup_steps` 와 함께 주면 `param_invalid`) | `cpt.training.schedule.*` | 안 |
+| `decay_floor` | enum `zero`·`hundredth`·`tenth`·`probe` | 없음(wsd 에서 필수) | `cpt.decay_floor` | 안 |
+| `doc_mask` | bool | false | `cpt.training.doc_boundary_mask` | 안 |
+| `seq_start_bos` | enum `none`·`doc_prefix` \| null | `none` | `cpt.training.seq_start_bos` | 안 |
+| `fused_loss` | bool | false | `cpt.training.memory.fused_loss` | 안 |
+| `activation_checkpointing` | bool | false(판 2) | `cpt.training.memory.activation_checkpointing` | 안(판 2) |
+| `checkpoints` | `{resume_every_tokens, eval_points_tokens[], eval_every_tokens_after}` \| null | null(= 재개 저장·내보내기 없음 — 판 2 동작). `pretrain` 은 필수, `train` 은 `eval_points_*` 를 받지 않음(재개 간격만) | `cpt.training.checkpoints` | `resume_every_tokens` 만 **cache_ignore 꼴로 뺌**(재개 간격은 산출 바이트를 바꾸지 않음), 나머지 안 |
+| `merge` · `merge_k` | enum `last_k_average`·`none` · int ≥ 2 | `none` · 3 | `cpt.merge` · `cpt.merge_k` | 안 — `pretrain` 은 `last_k_average` 만 |
+| `forgetting_alarm` | `{enabled, after_tokens, drop_pp, ci_excludes_zero, acknowledged_until_tokens}` \| null | null(= 끔) — `pretrain` 에서만 받음 | `cpt.training.forgetting_alarm` | **cache_ignore**(§15.8) |
+| `lr_peak` | float > 0 \| null | 칸 없음(구 판은 `schedule.lr_peak`) | `cpt.training.lr_peak` | 안 — 아래 둘째 줄 |
+| `preflight` | `{share, lr_peak, mfu_min, doc_mask_max_throughput_loss}` | — | `cpt.training.preflight` | `preflight` 명령에서만 받음(train 이 받으면 `param_invalid`) |
+| `early_window_tolerance` | float ≥ 0 | — | `mix.share_tolerance.share_abs` | `preflight` 명령에서만 — 점검 ③ |
+| `gpu_peak_tflops` | float > 0 | — | `compute.gpu_peak_bf16_tflops` | **cache_ignore**(장비 값 — §14.2 와 같은 이유; `preflight` 의 MFU 계산에만) |
+
+- **판 2 산출 정체 보존**: 새 파라미터가 기본값이면 params 해시·resolved_config 에서 뺌(§13.6 의 `ADDED_PARAMS_OMIT_IF_DEFAULT` 목록에 더함). `schedule` 객체의 새 칸(`warmup_share`·`warmup_min_steps`)도 **없으면 없는 대로** 해시에 듦(pydantic 기본값을 채워 넣지 않음) — tiny run 의 `schedule`(config `cpt.tiny_wiring` 그대로)은 판 2 와 같은 해시. 구현 회차가 §13.6 과 같은 방식의 전/후 대조로 증명.
+- **정점 학습률 자리 둘**: 판 1 의 `schedule.lr_peak`(tiny — config `cpt.tiny_wiring.lr_peak`)와 판 3 의 독립 파라미터 `lr_peak`(본 크기 — `cpt.training.lr_peak`, 탐침 갈래는 덮어쓰기 자리). 본 크기 값을 `schedule` 안에 둘 수 없는 까닭: 레시피 `params_from_config` 는 덩이를 통째로 싣거나 잎 하나를 싣을 뿐 덩이에 잎을 끼워 넣지 못함(spine `cfg_get`), 그리고 탐침 갈래는 학습률만 바꿔야 함. 그래서 `schedule.lr_peak` 는 선택 칸이 되고, **둘 다 오거나 둘 다 없으면 `param_invalid`**(같은 값이 두 곳에 있지 않게). `cpt.training.schedule` 에는 `lr_peak` 칸을 두지 않음.
+
+### 15.13 precheck · postcheck · measures · 오류(더함)
+
+- precheck: `edges.anneal_phase`(§15.4) · `edges.preflight_same`(§15.2) · `edges.doc_index`(§15.5) · `params.no_rewarm`(§15.4) · `params.values_present`(lr_peak·decay_floor·seq_start_bos 가 필요한 run 에서 null·probe 면 거부) · `inputs.probe_shape`(망각 문항의 토큰 id 가 init 토크나이저 안, 기준 묶음 이름·문항 수 기록) · `env.disk_free`(§15.7).
+- postcheck: `final`·`merged` = 판 2 그대로 + `cpt.schedule_recompute`(trace 의 걸음별 lr = §15.4 식 다시 계산) · `cpt.merge_recompute`(병합 지점 목록·평균 식 재계산 — 가중치 sha 대조는 비용 때문에 첫 텐서 하나) · `points` = `cpt.points_listed`(지점 목록 = 계획 · 지점마다 `checkpoint.json` 의 tokens_seen) · `report` = `cpt.preflight_recompute`(표의 통과 판정을 측정값에서 다시 냄).
+- measures(더함): `cpt.phases{main, anneal: {steps, tokens, tail_dropped}}` · `cpt.schedule{decay, warmup_steps, anneal_start_step, floor, lr_end}` · `cpt.early_replay_share{window_steps, replay_share, phase_share}` · `cpt.forgetting_watch`(§15.8) · `cpt.throughput{step_seconds_median, tokens_per_s, mfu}` · `cpt.preflight{checks{①…⑧: pass|fail|report}, …}`(preflight 만) · `cpt.plan{…}`(preflight 만).
+- 오류(새): `rewarm_forbidden`(config · 2 — 「init 체크포인트는 학습률을 바닥까지 내린 뒤의 것입니다(phase_at_end = anneal). 다시 예열해 올리면 이득을 잃습니다(D2-0563 ④). 일정 유지 구간의 상태(state)에서 갈라 이어 가거나 처음부터 학습합니다」) · `preflight_mismatch`(input · 2 — 「승인된 출발 점검이 이 학습과 다른 자료·모델·설정으로 만들어졌습니다(메시지의 다른 칸). 같은 설정으로 `preflight` 를 다시 돌려 승인한 뒤 실행합니다」) · `preflight_check_failed`(human · 2 — 「출발 전 점검 <번호> 가 통과하지 못했습니다: <내용>. §15.9 표의 행동을 따르고 점검을 다시 돌립니다. 기준값을 바꾸려면 먼저 결정을 받습니다」) · `forgetting_alarm`(human · 2 — §15.8 문안) · `disk_insufficient`(resource · 2 — 「출력 자리의 여유 디스크가 재개 상태·내보내기 어림의 1.2배보다 적습니다(<필요>·<여유>). 자리를 비우거나 config `cpt.training.checkpoints` 의 내보내기 지점을 줄입니다(지점을 줄이는 것은 설계 범위 — 장부에 적음)」) · `param_value_missing`(config · 2 — 사람·탐침이 정할 값(정점 학습률·감쇠 바닥·시퀀스 첫 BOS)이 비었음, 기본값으로 대신하지 않음). 판 2 오류의 recovery 가운데 `cpt.tiny_wiring.micro_batch` 를 가리키는 둘(`gpu_memory_insufficient`·`oom`)은 「본 크기 run 이면 `cpt.training.schedule.micro_batch`」를 덧붙임(사본 `errors.py` 와 같은 커밋).
+
+### 15.14 타입 — types.toml 제안(구현 회차에 test-engineer 와 함께 — record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
+
+- `cpt_preflight`(뿌리 타입): `report.json{checks, measures, plan, inputs{train, init}, params_digest}` · checks `layout.files_present`·`cpt.preflight_shape` · requires 없음(소비자 `train` 이 `edges.preflight_same` 로 대조).
+- `checkpoint_series`(뿌리 타입 — `checkpoint_hf` 의 is_a 자식으로 두지 않음: 자식이면 spine 타입 대조가 하나짜리 체크포인트 자리에 묶음을 통과시킴): `points/<tokens_seen>/{model/, tokenizer/, tokenizer-audit.json, checkpoint.json}` + `series.json{points[{tokens_seen, step, phase, merged_member}]}` · checks = 지점마다 `checkpoint.files_present`·`checkpoint.meta_shape` + `series.listed`.
+- `cpt_train_state`(뿌리 타입): 분할 상태(모델·옵티마이저·난수·데이터 위치) + `state.json{step, tokens_seen, phase_at_end, schedule, num_gpus, params_digest}` — 같은 `num_gpus` 로만 이어 감(다르면 `param_invalid`).
+- `forgetting_probe`(생산자 eval — eval 계약 안건): 문항·순환 줄 `{bench, item_id, rotation, prompt_ids, option_ids[], gold}` + `probe.json{benches, tokenizer_line, render, items}`. requires `tokenizer.line_present`.
+- `checkpoint_native` 의 `checkpoint.json` 에 `schedule` 칸(§15.4) — 없으면(판 1·2 산출) 재가열 검사는 「알 수 없음 → 통과」(옛 tiny 산출은 감쇠 끝이지만 배선 시험 전용).
+- `binidx`: 새 칸 없음(구간·문서 색인은 mix 판 7 · mix.md §27.3 의 `doc_unit` 표시만 읽음).
+
+### 15.15 판 · 호환 · 레시피(구현 회차가 함)
+
+- `contract_version` 2 → **3**, `[compat] compatible_from = 1` 유지 — 근거: 구간 없는 binidx + `linear_to_zero` + 새 파라미터 기본값이면 학습 경로·산출 바이트가 판 2 와 같음(§15.12 첫 줄의 증명). 승인된 `cpt-tiny`·`cpt-tiny-trace` 는 「끝남(호환)」으로 남아야 함 — 구현 커밋 전후 `plan_stage` run_key 와 `pmodel status --json` 의 `tiny_cpt` 상태 대조(시험).
+- tool.toml: `commands = ["train", "pretrain", "preflight"]`, `[[consumes]]` 셋(`preflight` — `["train", "pretrain"]`·`probe` — `["pretrain"]`·`resume_from` — `["train"]`; 기존 `train`·`init` 은 세 명령 모두), `[[produces]]` — 기존 `final`·`trace` 에 `commands = ["train", "pretrain"]`, 새 `points`·`merged`·`state`(`["pretrain"]`)·`report`(`["preflight"]`), `cache_ignore` 에 `forgetting_alarm`·`gpu_peak_tflops`(+ `checkpoints.resume_every_tokens` 는 객체 안 칸이라 `params_for_identity` 가 뺌 — 계약 시험 「cache_ignore 는 최상위 이름」과 맞는지 구현 회차가 확인, 안 맞으면 `resume_every_tokens` 를 최상위 파라미터로 올림), `[measures]`·`[errors]` 더함, `[parameters]` 는 pydantic 에서 재생성.
+- 레시피(배선 회차 — 지금 없음): `blend_main` →(사람 승인) `preflight_main`(→ 사람 승인) → `lr_probe_<n>` ×3(`train`) → (사람이 `cpt.training.lr_peak`) → 파일럿 `pilot_b1_s<시드>`(`pretrain` — `state` 를 냄) → `floor_probe_<바닥>` ×3(`train` + `resume_from`) → (사람이 `cpt.decay_floor`) → `cpt_main`(`pretrain`). 감쇠 바닥이 파일럿 전에 필요하므로(파일럿도 `wsd`) 파일럿 시드 하나를 먼저 일정 유지 구간까지 돌려 `state` 를 얻는 순서는 배선 회차가 정함(설계 범위 — 계획 초안 §2.6). 장비 값 배선은 §14.4 그대로. eval 단계는 `points` 를 읽는 갈래로(eval 계약).
+
+### 15.16 영향받는 도구 · 문서
+
+- **mix** — blend 의 필요 토큰·적정성 점검표(mix.md §27 — 이 도구 `preflight` 가 요약을 옮겨 적음), 문서 단위 표시(`blend.json.doc_unit`).
+- **eval** — `forgetting_probe` 를 만드는 명령(망각 감시 개발 부분집합 — D2-0548 목록 중 학습 전 점수가 있는 보기형 벤치, 렌더 = 그 모델 렌더), `checkpoint_series` 의 지점을 평가하는 길, 점검 ⑤ 의 「같은 계산」 대조 값. eval 계약 회차.
+- **ckpt** — 산출 `checkpoint.json` 의 새 `schedule` 칸을 이어 적지 않음(학습 산출만 씀 — ckpt import 는 무관). 후보 관문 ⑤ 메모리 식은 그대로(보수적).
+- **verdict·파일럿(P7.5)** — 파일럿 크기 식의 「본 예산」(`stop_rule.pilot_budget_share` × 예산)은 고정 상한이 없어졌으므로(D2-0562) **승인된 blend 산출의 필요 토큰**(`mix.adequacy.required_tokens.total`)으로 읽음 — verdict 재정의 회차가 그 자리를 consumes 로 바꿈(지금 verdict 단계는 꺼져 있음 — 낡음 없음).
+- **spine** — 바꿀 것 없음(명령별 선택 산출·many 아닌 묶음 산출·cache_ignore 객체 파라미터는 기존 규칙). 확인 항목: `pmodel decide` 화면이 blend `mix.adequacy`·cpt `cpt.plan` 요약을 보여 주는지(없으면 `pmodel show` 로 읽음 — ux 안건).
+- **문서** — `docs/plan/compute-budget.md`(장비 소요 시간의 정본을 점검 보고로) · `docs/plan/rebuild-plan.md` P6~P8(조율자).
+
+### 15.17 구현 회차(tool-builder cpt · test-engineer 분리 — 이 회차는 코드 없음)
+
+| 회차 | 내용 | 선행 | 어림 |
+|---|---|---|---|
+| **C1** | 구간별 데이터 순서·한 바퀴(§15.3) · `wsd` 일정·바닥·재가열 금지·`checkpoint.json.schedule`(§15.4) · trace 새 칸(걸음 시간·기울기 노름·자르기) · 판 2 호환 증명 | mix M4(구간 있는 실산출 — 없으면 fixture) | 1 실작업일 |
+| **C2** | 엔진: 문서 경계 마스킹(블록 대각·위치 다시 셈·경계 표지 뺌) · 융합 손실(소프트캡 포함, 동일성 시험·음성 대조) · `seq_start_bos` · 메모리 식 고침 — 한 장·FSDP 두 경로 모두 | C1 | 1.5 실작업일 |
+| **C3** | `pretrain` 명령 · 재개 상태(부분 산출)·재개 동일성 · `points` 내보내기 · `merged`(감쇠 구간 k 평균) · `state` · `resume_from` · `env.disk_free` | C1 | 1.5 실작업일 |
+| **C4** | `preflight` 명령 — 점검 ①~⑧·측정·`plan.json`(장비 시간 + blend 점검표 요약) · `edges.preflight_same` | C1~C3 · mix M4 | 1.5 실작업일 |
+| **C5** | 망각 경보(`probe` 채점·판정·멈춤·인정 이어 가기) | C3 · eval 의 `forgetting_probe` 명령(eval 회차) | 1 실작업일 |
+
+- **순서와 기한**: 장비 기한 2026-12-04 뒤 주(계획 초안 §4 의 3주차 — 「대상 장비 1/50 점검 · 본 크기 학습률 탐침」)에 쓰려면 **M4(mix) → C1 → C2 → C4** 가 먼저(점검과 탐침에 필요), C3·C5 는 파일럿(5~6주차) 전. C5 는 eval 회차와 같은 주.
+- 시험(회차마다 test-engineer): 일정 식 재계산(음성 대조 — 감쇠 시작을 한 걸음 미룬 사본) · 재가열 거부 · 마스킹 켬에서 앞 문서 토큰을 바꿔도 뒤 문서 손실이 같음(끔에서는 달라짐 — 음성 대조) · 융합/일반 동일(소프트캡 뺀 사본 → 잡힘) · 끊고 이음 = 끊지 않음 · 병합 지점 목록 · 경보가 0.1B 지점에서는 안 울림 · 인정 값으로 이어 가면 산출 정체 같음 · 판 2 산출 바이트 불변.
+
+### 15.18 v1 에서 가져온 것 · 버린 것(D2-0054 — 분석 §8·§13·§15 경유, v1 코드 `dsm/pipeline/stages/s08_select/cpt_pilot.py`·`s09_pretrain/` 는 구현 회차가 직접 읽음)
+
+- 가져온 것: 기울기 자르기 1.0·예열·전체 매개변수(9억 토큰 발산 없이 완주 — 분석 §13) · 체크포인트를 held-out 으로 다시 재는 구조(→ `points` + eval) · 융합 손실(Liger — 단 소프트캡 포함을 시험으로 강제) · 52걸음마다 저장(→ 재개 간격).
+- 버린 것: 코사인 두 번(1단계 감쇠 → 2단계 재가열 — C2, 분석 §5.2) → `wsd` + 재가열 금지 · 「안정 상한의 절반」 학습률 규칙(분석 §15) → 이득·망각으로 사람이 고름 · 누적 토큰 ÷ 단계 시간 처리량(1.42배 과대 — C4) → 걸음 시간 중앙값 · 문서 경계 마스킹 없음(C5) → 켬(처리량 규칙 안에서) · 학습 중 BPB 를 채널당 8문서로(C6) → 개발 평가 지점은 eval 이, 경보는 망각 감시 부분집합 전체로 · 투입본 실측 없이 출발 → blend 점검표 + 출발 전 점검 승인.
