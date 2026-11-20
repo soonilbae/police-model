@@ -1126,3 +1126,266 @@ EV-30 `trainblock` 이 학습 원천(권리 train ≠ deny) 반입을 받으면 
 - **낡음**: heldsuite 산출은 아직 없음(실행 단계 배선 전) — 낡을 run 0. `evaluate`·`forms`·`formcheck` 경로 밖이라 `[compat]` 그대로(표지·시트·확인 산출 바이트 같음 시험 `test_eval_held_compat.py` 통과).
 - **시험**: eval 시험 전체 156 통과(+ 느린·GPU 21 통과) · `toolspec --check` 통과 · `test_eval_heldsuite_h2.py` 의 규칙 이름 기대값 `hs-prec-3` 으로. 정규화 대조의 경계 시험은 trainset `test_trainset_t8_leak.py`(같은 모듈 바이트) — eval 수용 시험(EV-30~44)의 판정 경계 보강은 test-engineer 몫.
 - **남은 것(조율자)**: 사람 결정 D2-0555 ②(115 쟁점 판단의 깨진 이름 정답 제외)는 이 회차 범위 밖 — 그 회차는 규칙 이름을 `hs-issue-3` 로 올려야 함(`hs-issue-2` = 이 회차의 노출 표시 판정).
+
+## 24. 최종 평가 품질 확인 — 두 에이전트 확인 · 「제외 목록」(사람 결정 D2-0564 ①②③ · D2-0566 · D2-0567 · D2-0520, 계약 문안 2026-11-20 — 구현 대기)
+
+> 근거: 장부 D2-0564(① 최종 평가의 모든 문항은 기계 검증 또는 두 에이전트 독립 확인을 통과해야 포함 · 엇갈림은 제외 · 사람 판정 없음 · 판정 고정 파일 · 사람은 제외율·사유 요약만 ② 외부 벤치 품질 직접 점검 ③ 봉인 2026 기출 확인용 1회 열람 — 판정 파일엔 번호·판정만, 열람 사실 기록) · D2-0566(① 외부 벤치 포함 기준 = 결함률 95% 구간 상한 5%, 벤치당 두 번째 에이전트 표본 80 ② MMLU-Pro 층화 2,000 두 에이전트 통과분 ③ KITE 한국어 고유 100 전수 · KITE 일반 427 제외 ⑥ KBL 2019 이전 문항 현행 법령 대조) · D2-0567(수능 출처 하위 제외 — 반입 회차) · D2-0520(에이전트 판정은 고정 데이터 파일 — 실행 단계는 그 파일만 읽음). 조사 `docs/research/2026-11-20_external-bench-qc.md` §4(두 에이전트 본 확인 설계) · `docs/research/2026-11-19_final-eval-expansion.md`. 선례: trainset 판정 시트·판정 파일(`recipes/police/reviews/trainset/*.jsonl`, config `trainset.interp_polarity_gate`·`trainset.rule_calc` 의 `filled_path`·`filled_sha256`) · §18 의 `forms`→`formcheck`(사람이 채운 양식 고정) · 생성 갈래 판정 꼴 `gv-review-1`(`docs/design/geneval-production.md` §5). **봉인 도구 pbench·derive 의 코드·tool.toml·봉인 묶음은 고치지 않는다. 2026 기출 문항 내용은 이 문서에 옮기지 않는다.** 수치 표기: ㉠ 이 회차가 셈 · ㉡ 계약·설정·조사 원문에서 읽음.
+
+### 24.1 한 줄 요약과 흐름
+
+eval 에 명령 둘 — **`qcsheet`**(확인할 문항을 원천 칸 그대로 시트로: 정답 모르고 풀 칸 `rows` 와 정답 열쇠 `key` 를 가름) · **`qcapply`**(두 에이전트 판정 파일을 읽어 채택 규칙으로 가른 **글 없는 「제외 목록」** `qc_exclusions`) — 을 더하고, 이미 있는 채점 명령 `evaluate`·(구현 전) `heldeval` 이 그 목록을 **선택 입력 `qc`** 로 받아 제외 문항을 `dropped_items`(사유 `qc_excluded`·`qc_unchecked`)로 뺀다. **「통과 묶음」은 따로 만들지 않는다** — 봉인 묶음은 고칠 수 없고(D2-0475), 열린 묶음(`held_suite`)도 같은 길로 빼면 묶음의 `selected_ids_sha256`·`trainblock` 폐포(§21.2.3 ⑩)·`heldsuite` 산출이 그대로이고 봉인·열린 묶음이 한 장치를 쓴다(설계 범위 안의 결정).
+
+```
+[실행 시점 — pmodel 명령만]                                    [개발 시점 — 조율자가 에이전트로, 결과 파일만 들어감]
+ 반입 기출(열린 ingest 산출) ─┐                                 
+ 떼어 둔 몫 묶음(held_suite @v) ├─▶ eval qcsheet ─▶ qc_sheet ──▶ 판정자 A(opus)·B(sonnet), 세션마다 「행 열기 → 정답 모르고 풀어 굳힘 → 열쇠 열기 → 판정」
+ 외부 벤치 반입(평가 전용) ───┘    (rows | key | 지문 대조용 지문)       → recipes/police/reviews/finalqc/<범위>-<시트 12>.jsonl (+ .prompt.txt · .access.jsonl)
+                                                                            → config eval.final_qc.review.<범위>{filled_path, filled_sha256, access_path, access_sha256}
+                                   eval qcapply ◀────────────────────────────┘
+                                     → qc_exclusions(글 없음: 문항 id · 통과/제외 · 사유 코드 · 벤치 단위 판정)
+ evaluate(봉인 기출 — report 단계) · heldeval(열린 묶음) ◀── 선택 입력 qc → 제외 문항은 dropped_items, 점수는 통과분만
+ 분석 계획 고정 문서 ◀── qc_exclusions content_id · passed_ids_sha256 (품질 확인 → 고정 순서)
+```
+
+### 24.2 대상과 방식
+
+| 범위(`scope`) | 대상 | 방식 | 문항 수 | 쓰는 쪽 |
+|---|---|---|---|---|
+| `polqa` | 기출 주 결과 1,414 ㉡(2026 `suite-final-heldout-v01` 418 + 2022~2025 `suite-final-aux-v01` 996) | (나) 두 에이전트 전수 + **현행 법령 대조** | 시트 = 2026 반입 기록 420 + 고정 gate 목록 1,000 = **1,420 행** ㉡(config `holdout.polqa_split`) — 봉인 묶음 ⊆ 시트(24.3) | `evaluate`(최종 평가 report 단계 둘) |
+| `held:case` | 실제 사건 적용 288 ㉡ | (나) 전수 | 288 | `heldeval` |
+| `held:law_basis` | 법령 근거 찾기 500 ㉡ | (나) 전수 + 현행 법령 대조 | 500 | `heldeval` |
+| `held:issue` | 115 쟁점 판단 500 ㉡ | (나) 전수 + 현행 법령 대조 | 500 | `heldeval` |
+| `held:prec_articles` | 판례 참조조문 500 ㉡ | (나) 전수 + 현행 법령 대조(참조 조가 지금도 같은 조인지) | 500 | `heldeval` |
+| `held:grounding` | 근거 충실성 500 ㉡ | (나) 전수(판단 극성·사람 근거 발췌가 판단을 뒷받침) + **채점 보정**(24.9.3 — 미달이면 「근거 적중」 지표는 최종 결과에서 빠짐) | 500 | `heldeval` |
+| `held:deadline` | 기한 계산 600 ㉡ | (가) 기계 검증 — 정답은 날짜 계산기가 계산, 규칙표는 이미 두 에이전트 판정(D2-0520 · `trainset.rule_calc.filled_path`) + 이 범위의 **규칙 시행 시점 확인**(규칙 15 행 — 평가 기산일 창(config `eval.held_suites.deadline.base_window` 주석 제안) 동안 그 기간·계산 근거가 시행 중이었나) + **문항 표본 30**(규칙마다 2 — 끝에서 끝까지 정답 모르고 계산) | 45 행 | `heldeval` |
+| `bench:<벤치>` | 외부 벤치(보조·망각 감시 — D2-0548·D2-0566) | (나) 표본 — 판정 단위마다 80(D2-0566 ①), 결함률 Wilson 95% 상한 ≤ 기준(config) 이면 단위 포함 | 단위 14 × 80 = 1,120(24.12) | `evaluate` |
+| `bench:<벤치>` 전수 | MMLU-Pro 층화 2,000(D2-0566 ②) · KITE 한국어 고유 100(D2-0566 ③) | (나) 전수 — 통과분만 평가 | 2,100 | `evaluate` |
+| 생성 갈래 ①~④ | 생성 평가(D2-0550·D2-0554) | **이 절 밖** — 이미 생산 계약의 두 에이전트 합의(`gv-review-1`)가 D2-0564 ① 「생성 갈래(설계대로)」를 채움. 다시 확인하지 않음(24.4.6) | — | 생산 계약 |
+
+- **② 서술형·근거 충실성이 「빠질 수 있음」의 뜻**: 문항 확인을 통과해도 **채점이 보장되지 않으면 그 지표를 최종 결과에서 뺀다** — ② 서술형은 생산 계약 `gencalib`(`meets = true` 일 때만 보고 — `docs/design/geneval-production.md` §6.4 그대로), 근거 충실성은 같은 명령의 새 종류 `ground`(24.9.3). 판단 정답률·인용 충실 비율(지어낸 인용 비율)은 규칙 채점이 글자 그대로 확인하므로 보정 대상이 아니다.
+- **외부 벤치 판정 단위(설계 범위 안의 결정 — 조사 §4.2)**: 표본 결함이 몰린 하위와 확인 항목이 다른 하위는 따로 80 — KBL(2019 이후 · **2019 이전**(현행 법령 대조 — D2-0566 ⑥)), KMMLU-Pro(비법률 — 망각 감시 주 읽기 · 법률 — 보조·현행 법령 대조), HRM8K(KSM 중 수능·경시 출처를 뺀 나머지(D2-0567) · 번역 수학). 나머지 하나씩: KCL·KMMLU-Redux·HAE-RAE 1.1(날짜 이해·가사 복원·수능 출처 하위는 반입에서 빠짐 — D2-0566·D2-0567)·KoSimpleQA·KoBBQ·koifeval·SNU Ko-IFEval(반입 뒤)·신뢰성 벤치. **KITE 일반 427 은 대상 아님**(D2-0566 ③ 제외).
+- **조사 표본 30(한 에이전트)은 다시 쓰지 않는다**(설계 범위 안의 결정): 그 판정은 「불일치만 정답을 보고 판정」·점검 항목 없음·뽑는 규칙이 다른 선별용이었다(조사 §1·§4 ①). 같은 판정 파일 안에 두 절차가 섞이지 않게 두 판정자 모두 새 시트의 80 을 처음부터 판정한다 — 비용 증가는 단위당 opus 50 행 정도(24.12).
+
+### 24.3 봉인 기출 — 봉인 묶음을 열지 않고 확인하는 길
+
+1. **봉인 묶음(`final_heldout`·`final_aux` tier 의 eval_suite)은 입력으로 받지 않는다**: 받으면 spine §5.7 이 그 단계에 `opens_sealed` 를 요구하고, 그 tier 를 여는 단계는 레시피에 하나(`kind: report`)뿐이라 확인 단계가 최종 평가의 1회 열기를 써 버린다.
+2. **대신 열린 반입 산출을 읽는다**: 2026 = `art://ingest/polqa-v1-heldout-qa@v<N>`(원천 `holdout.final_heldout_sources` — 전 기록 420 ㉡), 2022~2025 = `art://ingest/polqa-v1-qa@v<N>` 가운데 **고정 gate 목록 1,000**(pbench 개발 묶음이 고정한 id 목록 — 승인된 `suite-tune-v0` 의 measure `pbench.dev` 의 `exam_split.gate_ids`, sha256 = config `holdout.final_aux_gate_ids_sha256` 고정 기록과 같은지 시작 전 대조 — pbench `inputs.gate_ids_fixed` 와 같은 값의 집). 지문 문항은 반입 글 산출(`polqa-v1-text`·`polqa-v1-heldout-text`)의 지문을 행에 붙인다(봉인 생산 `holdout_v01` 의 `context` 와 같은 재료). 묶음 문항 id = 반입 기록 id 라(`qa:<원천>:<경로>:<n>`) 이음이 결정적이다. 시트(1,420) ⊇ 봉인 묶음(1,414 — 봉인 생산에서 빠진 6 은 판정은 받되 쓰이지 않음, `qc_exclusions` 에 `scope_extra` 로 셈).
+3. **반입 산출은 원래 열린 산출**이라 시트가 새 노출 길을 만들지는 않는다(봉인은 묶음 tier·접근 장부의 일). 막을 것은 ① **저장소·로그에 글이 남는 것**(24.6) ② **열람이 기록 없이 되풀이되는 것**(24.5). D2-0564 ③ 의 「1회」 = **판정자마다 한 회차**(round 1 — 한 판정자가 여러 세션에 나눠 읽는 것은 같은 회차, 회차를 닫은 뒤 다시 여는 길 없음).
+4. **2022~2025 gate 문항도 봉인(`final_aux`)이다** — D2-0564 ① 의 대상 「기출 1,414」에 들어 같은 확인을 받고, 열람 장부·글 금지 규칙을 2026 과 똑같이 적용한다(③ 은 2026 만 적었지만 같은 봉인이라 같은 규칙 — 설계 범위 안의 결정).
+5. **봉인 범위의 표본 실행**: `qcsheet` 의 `polqa` 범위는 `--limit` 실행에서 **행·열쇠를 쓰지 않고 셈(`sheet.json` 의 단위 수)만** 낸다 — 시범(파일럿)은 열린 범위(`held:*`·`bench:kbl`)로 지시문을 굳힌 뒤 봉인 범위는 전체 한 번(사람 원칙 「파일럿 먼저」와 봉인 1회의 맞춤, 설계 범위 안의 결정).
+
+### 24.4 판정 꼴 `fq-review-1` · 채택 규칙 `fq-1`
+
+#### 24.4.1 자리
+
+`recipes/police/reviews/finalqc/<범위>-<시트 content_id 앞 12>.jsonl`(범위의 `:` 은 `-` 로 — 예 `held-issue-…`) + 지시문 사본 `<같은 이름>.prompt.txt` + 열람 장부 `<같은 이름>.access.jsonl`. 저장소에 싣는다(D2-0528 ⑤ 선례). 설정 `eval.final_qc.review.<범위 키>`(24.13)가 경로·sha256 을 가리킨다 — **범위마다 키를 따로 두어** 한 범위의 판정을 적어도 다른 범위의 run 이 낡지 않는다.
+
+#### 24.4.2 줄 꼴(닫힌 열쇠)
+
+`{row_id, judge, model, session, judged_at, prompt_sha256, blind, gold_ok, checks, verdict, codes, basis}`
+
+| 열쇠 | 값 |
+|---|---|
+| `judge` | `agent-A` · `agent-B` — 판정자마다 시트 **모든 행** 한 줄씩(두 판정자 = 행 × 2 줄, 한 파일) |
+| `model` | A = `claude-opus-5-5` · B = `claude-sonnet-5-5`(D2-0524 선례 짝). 두 판정자의 모델은 달라야 함 |
+| `session` | 판정 세션 표지 — **한 세션은 한 판정자만**(같은 세션이 A·B 줄을 함께 내면 거부), 두 판정자의 세션 집합은 서로소 |
+| `prompt_sha256` | 지시문 사본 `.prompt.txt` 의 sha256(두 판정자 같은 지시문) |
+| `blind` | 정답 모르고 푼 결과를 **열쇠를 연 뒤 판정자가 스스로 대조한 값**: `match`·`partial`(집합·단답 꼴만)·`mismatch`·`abstain`(풀지 못함) · 규칙 행은 `null`. **보기 자리·답 글은 싣지 않는다**(문항 id + 보기 자리 = 정답표 — 봉인 범위에서는 그 자체가 누출) |
+| `gold_ok` | 열쇠를 본 뒤 「정답이 맞다」 판정 `true`·`false` |
+| `checks` | 점검 항목 → `true`·`false`·`null`(그 행 꼴에 해당 없음 — 해당 항목은 null 금지). 항목 이름·꼴별 해당 표 = 규칙 파일(24.4.3) |
+| `verdict` | `pass`·`fail` — **결정적 일관성**: `pass` ⇔ `gold_ok = true` ∧ 해당 점검 모두 `true`(어긋나면 `review_mismatch`) |
+| `codes` | 닫힌 사유 코드 목록(24.4.4) — `fail` 이면 하나 이상, `pass` 이면 `self_error`(정답 모르고 틀렸으나 정답이 맞음)만 허용 |
+| `basis` | **봉인 범위(`polqa`) = `null`**(자유 글 금지 — 코드만). 그 밖 = 200자 이하 한두 문장, 문항·열쇠 글과 20자 이상 연속 일치 0(24.6 ①) |
+
+#### 24.4.3 행 꼴과 점검 항목(규칙 파일 `rules/finalqc.json` — 그 sha256 = 시트·목록 머리 `rule_sha256`)
+
+| 꼴(`family`) | 대상 | 정답 모르고 풀기 | 해당 점검 |
+|---|---|---|---|
+| `mcq` | 기출 · KBL · KCL · KMMLU-Redux · KMMLU-Pro · HAE-RAE · KoBBQ · 신뢰성 벤치 · MMLU-Pro | 보기 하나 고름(작업 폴더 파일에만) | `single_answer` · `not_ambiguous` · `not_broken` · `law_current`(법 영역 단위만: 기출 · KBL · KMMLU-Pro 법률) · `translation_ok`(번역 벤치만: MMLU-Pro 제외 — 원문 영어) · `time_ok`(시점에 묶인 사실) |
+| `short` | 법령 근거 찾기 · HRM8K · KoSimpleQA | 답 적음 | `single_answer` · `not_ambiguous` · `not_broken` · `law_current`(법령 근거 찾기) · `translation_ok`(HRM8K 번역분) · `time_ok`(KoSimpleQA) |
+| `set` | 실제 사건 적용 · 115 쟁점 판단 · 판례 참조조문 | 집합(죄명·조·극성+조) 적음 | `answerable`(정답 원소 하나하나가 주어진 사실·판시사항·지문에서 도출됨 — 경합범·작량감경 같은 사실 밖 조가 정답에 있으면 false) · `law_current` · `not_broken` · `polarity_ok`(쟁점 판단만) |
+| `grounding` | 근거 충실성 | 극성 | `evidence_supports`(사람 근거 발췌가 그 판단을 뒷받침) · `not_ambiguous` · `law_current` · `not_broken` |
+| `ifeval` | koifeval · KITE 한국어 고유 · SNU Ko-IFEval | 지시문만 읽고 「검사돼야 할 제약·매개변수」 목록 적음 | `label_matches_instruction`(채점 표지 = 지시문이 요구하는 것) · `scorer_params_ok`(채점기가 받는 매개변수 꼴 — 조사 §0-1 의 KITE 결함 꼴) · `not_broken` · `translation_ok`(번역분) |
+| `rule` | 기한 계산 규칙 15 | 없음(`blind = null`) | `in_force_window`(평가 기산일 창 동안 기간·기산점·계산 근거 조가 시행 중) · `computation_ok`(계산기 규칙 행이 그 조대로) |
+| `calc` | 기한 계산 표본 30 | 만료일 계산 | `not_ambiguous`(상황이 규칙 하나로 정해짐) |
+
+- **`law_current` 의 기준 = 시트 머리에 적힌 법령 정제 산출**(`law_ref` 입력 — `art://prep/law-clean@v<N>`(+ 판례 문항은 `precedent-clean`)의 content_id 와 수집일). 판정자는 그 산출의 조문 글로 대조하고, 그 안에서 확인할 수 없으면 `law_current = false` + 코드 `law_unverifiable`(「보장할 수 없으면 포함 안 함」 — D2-0564). 판례 변경은 같은 항목에 코드 `precedent_changed`.
+- **정답을 고쳐 살리지 않는다**(v1 `benchgate.py` 의 「재라벨 금지」 그대로): 틀린 정답·개정으로 바뀐 정답은 제외만 한다.
+
+#### 24.4.4 사유 코드(닫힌 목록 — 규칙 파일)
+
+`gold_wrong` · `multi_answer` · `ambiguous` · `broken_text` · `law_changed` · `precedent_changed` · `law_unverifiable` · `time_bound` · `translation` · `not_answerable` · `evidence_weak` · `label_mismatch` · `scorer_params` · `rule_not_in_force` · `rule_wrong` · `self_error`(통과 행에만) — 그리고 `qcapply` 가 붙이는 것: `split`(두 판정자 엇갈림) · `scope_extra`(시트에만 있고 묶음에 없음 — 셈만) · `pre_<검사>`(24.7 ③ 기계 선거름).
+
+#### 24.4.5 채택 규칙 `fq-1`(결정적)
+
+1. **행 통과** ⇔ 두 판정자 모두 `verdict = pass`. 한쪽이라도 `fail` 이면 제외 — 사유 = 두 판정자 코드의 합집합, 엇갈리면 `split` 을 더함. **세 번째 판정자로 뒤집지 않는다**(사람 판정 없음 — D2-0564 ①, `gv-1` 과 같음).
+2. 결정 문구 「둘 다 정답과 같음 또는 둘 다 정답이 맞다고 판정」의 옮김: `blind = match` 인데 `gold_ok = false` 는 일관성 위반이 아니라 점검 항목의 결함(모호·정답 둘)이어야 하므로 그때는 `codes` 가 그 결함을 말해야 함(아니면 `review_mismatch`). `blind ≠ match` ∧ `gold_ok = true` 는 `self_error` 로 통과 가능 — **두 판정자가 모두 정답 모르고 틀리고도 열쇠를 본 뒤 맞다고 한 행**(열쇠에 끌림의 위험)은 막지 않고 measure `both_blind_miss` 로 셈·보고(결정 문구가 허용 — 사람은 요약을 봄).
+3. **기한 계산**: 규칙 행이 통과하지 않으면 그 규칙의 **문항 전부** 제외(`rule_not_in_force`·`rule_wrong` — 규칙 단위 결함은 모든 문항에 닿음); 표본 문항이 하나라도 제외되면 그 규칙 전부 제외(규칙표·계산기·틀 가운데 어디가 틀렸는지 문항 하나로 가를 수 없음 — 설계 범위 안의 결정). 표본에 들지 않은 문항은 규칙이 통과하면 통과(기계 검증 (가)).
+4. **외부 벤치 단위 판정**: 단위의 결함 수 = (24.16 의 Q2-203 이 정하는 셈법 — 추천 = 두 판정자가 모두 결함 코드로 `fail` 한 행), 표본 n = 단위 행 − 두 판정자 모두 `abstain` 인 행. **포함 ⇔ Wilson 95% 상한(결함, n) ≤ `eval.final_qc.bench.defect_upper_max`**(D2-0566 ① 값 0.05). 표본에서 제외된 문항은 단위가 포함돼도 개별로 뺀다. 표본 확대 단계는 Q2-204.
+5. 단위·범위별 **정책**(`qc_exclusions` 의 `sources.<원천>.policy`): `checked_only` = 시트에서 통과한 문항만 남기고 확인하지 않은 문항도 뺌(`qc_unchecked`) — `polqa`·`held:*`·전수 벤치(MMLU-Pro 2,000·KITE 고유 100) · `drop_failed` = 표본에서 제외된 문항만 뺌 — 표본 벤치.
+
+#### 24.4.6 생성 갈래 `gv-review-1` 과 통일할 수 있나 — **봉투만 같이, 꼴은 따로**
+
+- 같이 쓰는 것(구현 회차가 eval 안 공용 함수 하나로): 봉투 열쇠(`row_id·judge·model·session·judged_at·prompt_sha256·verdict·basis`) · 맞물림 검사(경로·sha·판정자 수·행 집합·모델 다름·세션 서로소) · `review.no_item_text` · 「세 번째 판정자 없음」.
+- 따로 두는 것과 이유: ① `gv-review-1` 의 `blind` 는 보기 자리(0~3)를 싣는다 — 저작 문항은 보기 글이 저장소에 없어 자리만으로는 정답이 드러나지 않지만, 기출은 시행 기관이 공개한 원 보기 순서가 있어 「문항 id + 자리」가 곧 정답표다 → 이 꼴은 `match`·`mismatch` 자기 대조만 ② `gv-review-1` 의 `near_same`(학습 문답과 같은 문제)·저작 점검(학습 틀 꼬리·근거 원문 일치)은 사람 저작 문항에 뜻이 없음 ③ 이 꼴의 `gold_ok`·`law_current` 는 저작 꼴에 없음(저작 문항은 저작 지시가 개정 시점을 이미 점검).
+- **생성 갈래를 이 절차로 다시 판정하지 않는다** — D2-0564 ① 이 「생성 갈래(설계대로)」라 적었고, `gv-1` 채택(두 판정자 채택 ∧ 정답 모르고 푼 답 = 정답 ∧ 점검 전부 예)은 `fq-1` 보다 엄격하다. 「통일」은 위 공용 함수까지.
+
+### 24.5 열람 장부와 「정답 모르고」의 기록
+
+판정 세션은 조율자가 띄우는 에이전트이고(실행 시점 에이전트 없음 — D2-0021), 그 절차는 **열람 장부** `.access.jsonl` 의 사건으로 남는다(모든 범위 같은 꼴 — 봉인 범위는 이것이 D2-0564 ③ 의 「열람 사실 기록」).
+
+| 사건 `event` | 칸 |
+|---|---|
+| `open_rows` | `{session, judge, model, at, rows: [첫 row_id, 끝 row_id]}` — 시트의 `rows` 만 염 |
+| `commit_blind` | `{session, at, blind_sha256}` — 정답 모르고 푼 답 파일(`work/finalqc/<범위>/<judge>/<session>.blind.jsonl`, git 밖)의 sha256. **열쇠를 열기 전에** 적음 |
+| `open_key` | `{session, at, rows}` — 같은 범위의 `key` 를 염 |
+| `close_session` | `{session, at, judged}` |
+| `close_round` | `{judge, at}` — 그 판정자의 회차 끝(봉인 범위에서는 이 뒤 같은 판정자의 사건이 있으면 거부 — 1회) |
+
+- `qcapply` 시작 전 검사 `inputs.access_ledger`: 세션마다 `open_rows` < `commit_blind` < `open_key`(시각 순), 판정 줄의 모든 행이 그 세션의 `open_rows`·`open_key` 범위 안, 판정 줄 `session` ⊆ 장부 세션, 봉인 범위는 판정자마다 `close_round` 가 하나 있고 그 뒤 사건 없음 — 어기면 `review_mismatch`. 장부 sha256 은 config `access_sha256` 로 고정.
+- 기계가 보는 것은 **순서와 범위**까지다. 판정자가 정말 열쇠를 안 보고 풀었는지는 개발 시점 절차(조율자 지시·세션 분리)가 맡는다 — 고정 문구로 보고에 적음.
+- 봉인 범위 열람이 끝나면 조율자가 장부(D2)에 「봉인 기출 확인용 열람 — 시트 content_id · 판정자·세션 수 · 기간」을 적는다(D2-0564 ③).
+
+### 24.6 글이 저장소·로그에 남지 않게 — 검사 다섯
+
+1. **`review.no_item_text`**(`qcapply` 시작 전 — 판정 파일·지시문 사본·열람 장부 셋): 봉인 범위 `basis = null`, 그 밖 `basis` ≤ 200자. 세 파일 어디에도 시트 `rows`·`key` 글과 **NFC·공백 지운 20자 이상 연속 일치 0**(생산 계약 `review.no_item_text` 와 같은 함수 — 공용).
+2. **`eval.no_eval_text`**(두 명령 종료 검사 — 기존 이름): `qc_exclusions` 의 모든 파일·measure·화면 출력에 문항 글 없음. `qcsheet` 은 measure·화면에 셈만(시트 파일 자체는 글을 싣지만 산출 자리 `output/` = git 밖).
+3. **저장소 지문 검사 `scripts/ci/check_sealed_text.py`**(구현 회차 QC5 — test-engineer): 봉인 범위 `qc_sheet` 가 함께 내는 지문 파일 `leak/fingerprint.bin`(행·열쇠 글의 20자 창 해시 — 8바이트 접두, 정렬; **`law_ref` 법령 글에 같은 창이 있는 것은 뺌** — 기출 보기가 조문을 그대로 옮긴 경우 거짓 양성이 되므로)을 읽어 `git ls-files`(추적) + 색인(staged) + 무시되지 않은 새 파일을 훑는다 — `.claude/agent-memory/**`(저장소에 실림)·`docs/**`·`recipes/**`·커밋 메시지 초안 포함. 적중이면 끝 코드 1, 경로·줄만 출력(글은 내지 않음). 조율자가 품질 확인 기간의 **모든 커밋 전** 돌리고, 계약 시험이 지문 파일이 이 기계에 있을 때만 돌림(없으면 건너뜀 — CI 에는 산출이 없음).
+4. **판정 세션 규칙**(지시문 사본에 고정 — `.prompt.txt`): 에이전트 기억(`.claude/agent-memory`)·문서·장부에 쓰지 않음, 작업 폴더 `work/finalqc/` 밖에 글을 두지 않음, 조율자에게는 셈·코드만 보고. 위반은 ③ 이 잡음.
+5. **pmodel 로그**: `qcsheet` 은 시트 글을 표준 출력·실행 로그·사건 장부에 쓰지 않음(②). **한계(고정 문구)**: 판정 에이전트의 대화 기록(Claude Code 세션 파일 — 저장소 밖 사용자 폴더)에는 읽은 글이 남는다 — 처리 = Q2-207.
+
+### 24.7 `qcsheet` 계약(규칙 `fq-1`)
+
+| 칸 | 값 |
+|---|---|
+| 소비(범위별 — 모두 **불변 판 `@v<N>`**, §21.3.1 과 같은 이유) | `polqa`: `exam_qa`(qa_jsonl 여럿 — 기출 두 반입) · `exam_text`(text_jsonl 여럿 — 지문) · `law_ref`(clean_text_jsonl 여럿, 제어 — 법령·판례 정제) · `params_from_art.gate_ids` ← `${art:pbench/suite-tune-v0@v<N>,measures.pbench.dev}` · `held`: `held`(held_suite 하나) · `law_ref` · `bench`: `bench_qa`(qa_jsonl 하나 — 평가 전용 반입) |
+| 파라미터 | `scope`(`polqa`·`held`·`bench` — 배선 값) · `seed` · `gate_ids_sha256` ← `holdout.final_aux_gate_ids_sha256`(polqa) · `final_heldout_sources` ← `holdout.final_heldout_sources`(polqa) · `units` ← `eval.final_qc.bench.units.<벤치>`(bench) · `calc_sample_per_rule` ← `eval.final_qc.deadline.sample_per_rule`(held:deadline) |
+| 산출 | `sheet`: **qc_sheet**(새 타입 — 24.10), provenance derived, 재료 역할은 carries(글을 실음), 제어 역할(`law_ref`)은 기록만 |
+
+1. **행 짓기**: 원천 칸 그대로 — 질문·보기·지문·지시문(`rows`), 정답 보기·정답 글·정답 집합·극성·사람 근거·채점 표지·날짜(`key`). 묶음 줄(`held_suite`)은 줄의 `prompt.text`·`context.text`·`expected`·`gold` 를 그대로(실제 사건 적용처럼 줄 과제가 둘인 문항은 한 행에 두 정답). 행 순서 = sha256(`fqc:<범위>:<seed>:<item_id>`) — 층이 섞이게. `row_id` = `r<5자리>-<item_id sha256 앞 6>`(trainset 시트 꼴).
+2. **표본·전수**: `polqa`·`held:*`(기한 계산의 문항 몫 제외) = 전수. 기한 계산 = 규칙 행(묶음 머리·줄 `group_id = calc:<rule_id>` 로 규칙 목록, 규칙 글은 eval 이 가진 규칙표 사본 `rule-calc-1`) + 규칙마다 `calc_sample_per_rule` 문항(규칙 안 sha256 순). `bench` = 단위마다 `mode`(`sample` — 층 = 원천 하위 칸, 층마다 비례·나머지 큰 순, 층 안 sha256 순 앞 n · `full` — 단위 전부; MMLU-Pro 는 `full` 단위의 재료를 `stratified_n: 2000`(분야 칸 비례 — 법 포함)으로 먼저 고정해 그 2,000 이 전수 대상).
+3. **기계 선거름**(제외만 — 문항을 살리는 규칙이 아니라 빼는 규칙이라 규칙 자체의 두 에이전트 판정은 두지 않음, 설계 범위 안의 결정; 뺀 수는 measure·목록에 `pre_<검사>`): `pre_dup_options`(정규화 뒤 같은 보기 둘 이상) · `pre_empty_option` · `pre_answer_outside`(정답이 보기 밖) · `pre_no_question`(질문·지시문 모두 빔). 표본 단위는 선거름 뒤 남은 문항에서 뽑고, 단위 결함률과 따로 **선거름 비율**을 보고. 판정자에게 도움이 되지만 정답을 드러내는 표시(MMLU-Pro 의 「정답 보기와 글자 근접한 보기」 쌍 — 조사 §4 ⑤)는 `rows` 가 아니라 `key.pre.near_option_pairs` 에(열쇠를 연 뒤에만 보임).
+4. **precheck**: `params.outdated` · `params.schema` · `inputs.manifest` · `inputs.scope_roles`(범위 → 필수·허용 역할 표, `heldsuite` 의 `inputs.task_roles` 꼴) · `inputs.gate_ids_fixed`(polqa — 받은 gate 목록 sha256 = 파라미터, 아니면 `input_invalid`; 문구는 pbench 와 같음) · `inputs.heldout_source_present`(polqa — `final_heldout_sources` 원천이 `exam_qa` 에 있음) · `inputs.bench_eval_only`(bench — §21.2.3 ⑤ 와 같은 판정·문구) · `inputs.units_known`(bench — 단위의 원천·하위 이름이 입력에 있음, 없으면 `param_invalid`) · `inputs.not_sample` · `upstream.revoked` · `rights.evaluate_allowed` · `output.dir_writable` · `output.by_key`.
+5. **postcheck**: qc_sheet 타입 checks · `qc.sheet_recheck`(입력에서 행 집합·열쇠를 다시 지어 같음 — 독립 구현) · `qc.covers_gate`(polqa — gate 1,000 + 2026 전 기록이 모두 행) · `eval.no_eval_text`(measure) · `artifact.*`.
+6. **measure** `eval.qcsheet = {scope, rows, by_unit{<단위>: {pool, pre_excluded{<검사>: n}, mode, requested, drawn}}, by_family{}, rule_rows, calc_rows, law_ref{content_id, collected}, sealed(true|false), fingerprint_windows|null}`.
+7. **오류**: `input_invalid`(input, 2) — gate 목록 불일치 · 학습 원천 · `param_invalid`(config, 2) 「<벤치> 단위의 하위 이름 <이름> 이 반입 산출에 없습니다 — 반입 하위 이름을 `pmodel show <반입 단계>` 로 보고 설정 `eval.final_qc.bench.units` 를 맞춥니다」.
+
+### 24.8 `qcapply` 계약
+
+| 칸 | 값 |
+|---|---|
+| 소비 | `sheet`: qc_sheet 하나(**불변 판 `@v<N>`** — 판정한 시트와 바이트로 같아야 함) · (held 범위) `held`: 그 시트를 지은 `held_suite`(같은 `@v<N>` — 목록이 묶음 id 와 맞물리는지 대조) |
+| 파라미터 | `review{filled_path, filled_sha256, access_path, access_sha256, judges}` ← `eval.final_qc.review.<범위 키>` · `bench{defect_upper_max, defect_rule, stages}` ← `eval.final_qc.bench`(bench 범위만) |
+| 산출 | `qc`: **qc_exclusions**(새 타입 — 24.10), provenance derived, 글 없음(parents 기록만 — carries 아님) |
+
+1. **precheck**: `params.outdated` · `params.schema` · `inputs.manifest` · **`inputs.review_matches`**(맞물림 — 경로·sha 한쪽만 · sha ≠ 파일 · 파일 이름의 12 ≠ 시트 content_id 앞 12 · 판정자 수 ≠ `judges` · 판정자마다 행 집합 ≠ 시트 · 두 모델 같음 · 세션이 두 판정자에 걸침 · 줄 열쇠·닫힌 이름·`verdict` 일관성 · `prompt_sha256` ≠ 사본 → `review_mismatch`, trainset §5.9·생산 계약 §6.5 와 같은 이름) · **`inputs.access_ledger`**(24.5) · **`review.no_item_text`**(24.6 ①) · `inputs.sheet_suite_match`(held — 시트 `inputs` 의 묶음 content_id = 이번 `held`) · `upstream.revoked` · `output.dir_writable` · `output.by_key`.
+2. **고르기 없음**: 채택 규칙 `fq-1` 만 돌린다(고르기·채움 없음 — 제외된 문항 자리를 다른 문항으로 채우지 않음: Q2-206).
+3. **postcheck**: qc_exclusions 타입 checks · **`qc.recheck`**(판정 파일에서 채택·사유·단위 판정을 **따로 구현한 코드**로 다시 셈 — `pbench.exam_split_recheck` 의 독립 구현 규칙) · `eval.no_eval_text` · `artifact.*`.
+4. **measure** `eval.qcapply = {scope, rows, passed, excluded, by_reason{<코드>: n}, by_unit{<단위>: {n, passed, defects, split, abstain_both, wilson_upper, threshold, meets, stage}}, agreement{verdict_rate, kappa}, judges{<judge>: {model, sessions, pass_rate, blind{match, partial, mismatch, abstain}, self_error}}, both_blind_miss, rules{adopted, excluded}|null, access{events, sessions, rounds_closed}, passed_ids_sha256}` — **사람이 보는 요약 = 이 measure 의 제외율·사유**(D2-0564 ① — `pmodel show` 끝 화면).
+5. **오류**(recovery 재료): `review_mismatch`(config, 2) 「설정의 판정 파일(<경로>)이 시트(<12>)와 <항목> 에서 맞지 않습니다. 시트를 다시 만들었으면 새 시트로 두 판정을 다시 받고 경로·sha 를 설정에 적습니다(봉인 범위는 다시 열 수 없으니 시트 판을 바꾸지 않습니다)」 · `review_text_found`(config, 2) 「판정 파일·지시문 사본·열람 장부의 <파일> <줄> 에 문항 글과 같은 20자 이상이 있습니다 — 그 줄의 근거를 코드로 바꾸고 sha 를 다시 적습니다」 · `review_pending`(config, 2) 「판정 파일 경로가 비었습니다 — 판정 전에는 이 단계를 돌리지 않습니다」.
+
+### 24.9 쓰는 쪽
+
+#### 24.9.1 `evaluate` · `heldeval` 의 선택 입력 `qc`
+
+- 소비 `qc`: qc_exclusions **여럿, 선택**(제어). 있으면 묶음 문항 가운데 그 목록 원천의 문항을 정책대로 뺀다 — `dropped_items[{item_id, reason}]`(기존 칸 — 사유 `qc_excluded`·`qc_unchecked`), 점수·구간은 남은 문항으로. `bundle.json` 에 선택 칸 `qc{content_ids[], dropped{excluded, unchecked}, units{<단위>: meets}}`(필수 키 목록 밖 — `forms` 선례). **없으면 결과·bundle·measure 가 고치기 전과 바이트 같음**(`[compat]` 의 `evaluate` 조건 — EV-20 과 같은 시험).
+- precheck `qc.related`: 목록 원천 ∩ 묶음 원천이 빈 목록을 받으면 `input_invalid`(엉뚱한 목록이 조용히 0 개를 빼지 않게) · `qc.scope_matches`(polqa 목록은 봉인 묶음 문항 id 가 모두 목록의 확인 행 안 — 아니면 `qc_unchecked` 로 빼고 수를 셈; 0 이 아니면 measure 경보).
+- 봉인 묶음의 최종 평가 report 단계 둘(§5.7 — `final_heldout`·`final_aux`)이 `qc: ["art://eval/qc-polqa-v01@v<N>"]` 를 받는다. 열린 묶음 `heldeval` 은 과제마다 그 과제의 목록. 외부 벤치 최종 평가 단계는 벤치 목록.
+- 단위 판정 `meets = false` 인 벤치는 도구가 막지 않는다(D2-0048 — 다른 단계 상태를 바꾸지 않음) — **분석 계획 고정 문서가 `meets = true` 인 단위만 최종 표에 넣는다**(24.9.4).
+
+#### 24.9.2 `trainblock` 과의 관계
+
+바뀌지 않는다 — 차단은 확인 전 묶음 전부(§21.2.3)로 넓게 막는 쪽이 안전하고, 제외 목록은 묶음보다 작다. 시트·목록은 `trainblock` 폐포(§21.2.3 ⑩)의 대상이 아니다(묶음 출력이 아님).
+
+#### 24.9.3 근거 충실성 채점 보정 — `gencalib` 새 종류 `ground`
+
+- 무엇을 보정하나: 규칙 채점의 「근거 적중」(`hit` — 인용 구간이 사람 근거 구간과 겹침)이 「인용이 정말 판단을 뒷받침함」의 대리로 믿을 만한가. 「판단 정답률」·「인용 충실 비율」은 규칙이 글자 그대로 확인하므로 대상 아님.
+- 재료: 품질 확인을 통과한 근거 충실성 문항에서 sha256 순으로 `eval.final_qc.ground_calib.items` 문항(Q2-205) — 기준점 모델 2~3 개의 `heldeval` 답(「기준점만」 사용 규칙 §21.4 안)의 인용마다 두 판정자가 `supports`·`not_supports` 독립 라벨(꼴 = 생산 계약 §6.4 의 `labels` 꼴 `{row_id, judge, model, session, judged_at, prompt_sha256, labels{supports}, basis}`).
+- 기준·판정: `gencalib` 의 규칙 그대로 — 두 판정자 일치 라벨만 기준, 「근거 적중」의 정밀도·재현율 + 판정자 사이 κ, `meets` = 점추정 ≥ 기준(Q2-205 — 추천 = 생성 갈래 값 재사용 κ ≥ 0.70 · 정밀도·재현율 ≥ 0.90, config `eval.geneval.calib_criteria`). **`meets = false` 면 「근거 적중」·「근거 겹침 F1」을 최종 결과에서 뺀다**(판단 정답률·인용 충실 비율은 남김) — 분석 계획 고정 문서 규칙.
+- 순서 문제 없음: 보정은 기준점 답으로만 하고, 묶음 문항이나 채점 규칙을 맞추지 않는다(규칙 `gr-1` 은 고정 — 측정만).
+
+#### 24.9.4 분석 계획 고정과의 순서(품질 확인 → 고정)
+
+1. `heldsuite` 묶음 여섯 승인(판 `@v<N>` 고정) → 2. `qcsheet`(열린 범위 시범 → 지시문 굳힘 → 전체) → 3. 두 판정 · 열람 장부 → 4. `qcapply` 표본(셈만) → 전체 → **사람이 제외율·사유 요약을 보고 승인**(D2-0564 ①) → 5. (근거 충실성) 기준점 `heldeval` → 보정 `gencalib ground` → 6. **분석 계획 고정** — 문서가 적는 것: 묶음마다 `selected_ids_sha256` + 그 묶음의 `qc_exclusions` content_id·`passed_ids_sha256`, 봉인 기출의 `qc_exclusions` content_id, 보고에 넣을 벤치 단위(`meets = true`)·지표(보정 `meets`). 고정 뒤 판정 파일·목록을 바꾸면 사후 선택이다(§21.5 와 같은 규칙).
+- **외부 벤치 확인은 고정 뒤에 끝나도 된다**(설계 범위 안의 결정 — 확인이 모델 답을 보지 않음): 반입이 늦는 벤치(HAE-RAE·HRM8K·MMLU-Pro·KITE·SNU — D2-0552)는 고정 문서가 절차(`fq-1`·기준값·단위 정의)를 적고, 결과는 **최종 평가 전**에 들인다. 기출·2·3차 묶음은 고정 전에 끝낸다.
+
+### 24.10 타입 초안(types.toml 반영은 구현 회차 — record 문자열은 시험 오라클이 파싱하므로 시험과 한 커밋)
+
+- **`qc_sheet`**(생산자 eval `qcsheet`, provenance derived): files `sheet.json`, `rows/shard_{idx:06d}.jsonl.zst`, `key/shard_{idx:06d}.jsonl.zst`, `leak/fingerprint.bin`(봉인 범위만 — 그 밖 없음). `sheet.json = {scope, rule, rule_sha256, seed, sealed, law_ref{content_ids[], collected}, units{<단위>: {source, mode, pool, pre_excluded{}, requested, drawn}}, rows, rule_rows, calc_rows, inputs[{role, content_id}]}` · rows 줄 = `{row_id, item_id, source, unit, family, checks[], prompt{question, options[], context, instruction}, meta{}}`(정답·표지 없음) · key 줄 = `{row_id, item_id, gold{}, pre{}}`. checks: `sheet.fields`(rows·key 같은 row_id 순서·집합, rows 에 정답 칸 없음, units 합 = 행 수) · `jsonl.parse_utf8` · `text.nfc`. requires: `qc.rule_known`(소비자 `qcapply`: rule·rule_sha256 이 자기 규칙 파일과 같음).
+- **`qc_exclusions`**(생산자 eval `qcapply`, provenance derived, 글 없음): files `qc.json`, `rows/shard_{idx:06d}.jsonl.zst`. `qc.json = {scope, rule, rule_sha256, sheet_content_id, review{path, sha256, access_path, access_sha256, prompt_sha256, judges[{judge, model}]}, sources{<원천>: {policy(checked_only|drop_failed), checked, passed, excluded}}, units{<단위>: {n, defects, wilson_upper, threshold, meets, stage}}|{}, checked_ids_sha256, passed_ids_sha256, counts{by_reason{}}}` · 줄 = `{item_id, source, unit, status(passed|excluded), reasons[], judges{agent-A: pass|fail, agent-B: pass|fail}}`(줄 순서 = item_id 코드포인트). checks: `qc.fields`(키·닫힌 이름·셈이 줄과 같음, 두 sha256 다시 셈) · `jsonl.parse_utf8` · `qc.no_text`(줄·머리에 64자 넘는 자유 글 칸 없음 — `reasons` 는 닫힌 코드). requires: `qc.policy_known`(소비자 `evaluate`·`heldeval`: rule·policy 를 앎).
+
+### 24.11 낡음 — 기존 단계를 낡게 하지 않는 방식
+
+- 새 명령 둘·새 단계·새 출력 이름(접두 `qc-`)뿐 — 기존 산출 이름의 승인 별칭을 옮기지 않는다.
+- `evaluate` 에 선택 입력 하나 — 없으면 바이트 같음 → `[compat] commands` 그대로(기준점 여덟·표지 단계 「끝남(호환)」 유지). eval 소스가 바뀌므로 `forms`·`formcheck` 바이트 같음 시험(`test_eval_held_compat.py`)을 그 회차가 다시 보임 — 못 보이면 그 회차가 보고. `heldsuite` 는 GV2 가 `[compat]` 에 더하는 조건(생산 계약 §6.2 호환 선언)과 같은 시험.
+- 입력은 모두 `@v<N>` — 반입·묶음 별칭이 옮겨 가도 시트가 낡지 않고, 시트 판이 바뀌지 않으니 판정이 그대로 맞물린다.
+- config 는 새 덩이 `eval.final_qc`(24.13)만 — 기존 run 의 `params_from_config` 가 읽는 키에 닿지 않음. 범위마다 판정 키를 따로 둬서 한 범위를 적어도 다른 범위가 낡지 않음. **이 회차는 주석만**(실키 전환은 배선 회차가 시험 선언 집합과 함께 — `pmodel status` 바이트 같음).
+- 봉인 단계 `holdout_v01`·`holdout_v01_gen`, 진행 중 생성·trainset 단계: 입력·코드·설정 모두 그대로.
+
+### 24.12 규모·비용(가정을 밝힌 추정 ㉠ — 실제는 시범 뒤 measure 로)
+
+| 범위 | 행 | 세션당 행(가정) | 세션(판정자 하나) |
+|---|---|---|---|
+| 기출 `polqa` | 1,420 | 40(법령 대조·지문) | 36 |
+| 실제 사건 적용 | 288 | 30(사실관계 1~2천 자) | 10 |
+| 법령 근거 찾기 | 500 | 60 | 9 |
+| 115 쟁점 판단 | 500 | 25(지문 김) | 20 |
+| 근거 충실성 | 500 | 25 | 20 |
+| 판례 참조조문 | 500 | 50 | 10 |
+| 기한 계산(규칙 15 + 표본 30) | 45 | 45 | 1 |
+| 외부 벤치 표본(단위 14 × 80) | 1,120 | 80 | 14 |
+| KITE 한국어 고유(전수) | 100 | 50 | 2 |
+| MMLU-Pro 층화(전수) | 2,000 | 80 | 25 |
+| **합** | **6,973** | | **147**(두 판정자 **294 세션 · 판정 13,946 줄**) |
+
+- 토큰: 세션당 약 20만(읽기 + 풀이 + 판정 — 가정)이면 약 **5,900만 토큰**(opus·sonnet 반씩). 시간: 세션 25분(가정)이면 판정자마다 약 61 시간 — 동시 자식 ≤ 2(두 판정자 한 줄씩)면 **달력 약 1주**(하루 10 시간 운용). 분석 계획 고정 앞 몫(기출 + 2·3차) = 5,753 행 · 106 세션/판정자 ≈ 44 시간.
+- 외부 벤치 표본 확대(Q2-204 (가))를 하면 최악 단위 14 × 202 = 2,828 행(+1,708 행 · 약 +22 세션/판정자).
+- 조율자의 몫(실행 시점 아님): 세션 띄우기·열람 장부 쓰기·판정 파일 합치기·sha256 적기·지문 검사. 결과 파일만 파이프라인에 들어감(D2-0021).
+
+### 24.13 설정(주석 제안 — `recipes/police/config/eval.yaml` 끝, 실키 전환은 배선 회차)
+
+키 덩이 `eval.final_qc` — `seed` · `deadline.sample_per_rule`(2 — 설계 범위) · `bench.defect_upper_max`(0.05 — D2-0566 ①) · `bench.defect_rule`(Q2-203) · `bench.stages`(Q2-204) · `bench.units.<벤치>`(단위 목록 — 하위 이름은 반입 회차 뒤 채움) · `ground_calib.items`·`criteria_ref`(Q2-205) · `refill`(Q2-206 — 읽는 도구 없이 결정 기록용이면 넣지 않음) · `review.<범위 키>{filled_path, filled_sha256, access_path, access_sha256, judges}`. 문안은 그 파일의 주석이 정본.
+
+### 24.14 레시피 문안(배선 회차 — 지금 recipe.yaml 은 고치지 않음)
+
+```
+eval_qc_sheet_polqa:  {tool: eval, command: qcsheet, runs: [{id: polqa, consumes: {exam_qa: [polqa-v1-qa@v<N>, polqa-v1-heldout-qa@v<N>], exam_text: [polqa-v1-text@v<N>, polqa-v1-heldout-text@v<N>], law_ref: [prep/law-clean@v<N>, prep/precedent-clean@v<N>]},
+                       params_from_art: {gate_ids: "${art:pbench/suite-tune-v0@v<N>,measures.pbench.dev}"}, params_from_config: {scope: eval.final_qc.scope_ids.polqa, gate_ids_sha256: holdout.final_aux_gate_ids_sha256, final_heldout_sources: holdout.final_heldout_sources, seed: eval.final_qc.seed}, outputs: {sheet: qc-sheet-polqa-v01}}]}
+eval_qc_sheet_held:   runs 여섯(case·law_basis·issue·grounding·prec_articles·deadline — held: held-<과제>-v01@v<N>, law_ref) → qc-sheet-<과제>-v01
+eval_qc_sheet_bench:  run 벤치마다(bench_qa: bench-<벤치>-qa@v<N>, units: eval.final_qc.bench.units.<벤치>) → qc-sheet-<벤치>-v01
+eval_qc_apply_<같은 셋>: sheet: qc-sheet-…@v<N>, review: eval.final_qc.review.<범위 키> → qc-<범위>-v01
+```
+- `scope` 같은 배선 값은 레시피에 리터럴 자리가 없어 config 키(`eval.final_qc.scope_ids`)로(§20 의 `task_ids` 선례). `params_from_art` 로 eval_suite(main tier) 의 measure 를 읽을 때 spine 이 그 묶음 조회 사건을 남기는지는 배선 회차가 확인 — 남으면 「개발 조회 수」에 품질 확인 1 회가 섞이므로 그 수를 보고 각주로 가름.
+
+### 24.15 구현 회차와 영향받는 도구(조율자가 구현자에게 통지)
+
+| 회차 | 무엇 | 담당 | 닿는 것 |
+|---|---|---|---|
+| **QC1** | 규칙 파일 `rules/finalqc.json`(꼴·점검·코드·채택 `fq-1`) · types `qc_sheet`·`qc_exclusions`(시험과 한 커밋) · `qcsheet` 의 `held`·`bench` 범위 · 공용 판정 봉투 함수(`gv-review-1` 과 공유 — GV2 와 같은 파일이면 순서는 조율자) · tool.toml 명령 둘 | tool-builder eval · test-engineer | eval · types.toml |
+| **QC2** | `qcsheet` `polqa` 범위(gate 목록 `params_from_art` · 표본 실행 셈만 · 지문 파일) · `qcapply`(맞물림·열람 장부·글 검사·채택·단위 판정·독립 재셈) | tool-builder eval | eval |
+| **QC3** | `evaluate` 선택 입력 `qc`(바이트 같음 시험 · `[compat]`) · `heldeval`(H4)에 같은 입력 — H4 와 같은 회차면 함께 | tool-builder eval · test-engineer | eval(evaluate 경로) |
+| **QC4** | `gencalib` 종류 `ground`(생산 계약 GV 회차 뒤) | tool-builder eval | eval |
+| **QC5** | 저장소 지문 검사 스크립트 · 계약 시험(① 레시피의 `qcsheet`·`qcapply` run 입력에 `@approved` 없음 ② 규칙 파일 코드 목록 = 이 절 24.4.4 ③ 최종 평가 report 단계가 `qc` 를 받음 — 배선 뒤) | test-engineer | scripts/ci · packages/pmodel-testing |
+| **QCW** | 레시피 배선 · config 실키(`test_p1_close_te.py` 선언 집합) | 조율자 · 배선 | recipe.yaml · config |
+| (개발 시점) | 시범(열린 범위 `held:law_basis` 40 · `bench:kbl` 40 행) → 지시문 굳힘 → 전체 판정 → 열람 장부 → 장부 D2 기록 | 조율자(에이전트 띄움) | reviews/finalqc |
+
+영향받는 도구: **eval**(새 명령 둘 · evaluate 선택 입력 · heldeval · gencalib) — 그 밖 도구(pbench·derive·ingest·trainset·mix) 코드 무변경. 평가 결과를 읽는 **verdict**(분석 계획 고정·최종 보고 — verdict.md §12 재정의 회차)는 「`qc` 통과분 점수 · 벤치 단위 `meets` · 보정 `meets`」를 고정 문서 칸으로 받는다(그 회차 몫).
+
+### 24.16 사람이 정할 것 → `docs/decisions/open.md` Q2-203 ~ Q2-207
+
+Q2-203(외부 벤치 「결함」 셈법) · Q2-204(표본 80 에서 결함 하나면 탈락 — 확대 단계) · Q2-205(근거 충실성 채점 보정 기준·규모) · Q2-206(제외된 자리를 채울지) · Q2-207(판정 대화 기록 처리). 문안·추천은 open.md 가 정본.
+
+### 24.17 폐포 검사(이 회차 — 선언 사이)
+
+| 검사 | 결과 |
+|---|---|
+| ① 쓰는 쪽이 요구하는 것에 생산자가 있나 | `evaluate`·`heldeval` 의 `qc` ← `qcapply` · `qcapply` 의 `sheet` ← `qcsheet` · `qcsheet` 의 gate 목록 ← pbench `suite-tune-v0` measure(있음 ㉡ config 주석) · 법령 기준 ← prep `law-clean`·`precedent-clean`(있음) · 열린 묶음 ← `heldsuite`(구현됨, 산출 0 — 묶음 실행이 먼저) · 보정 기준점 답 ← `heldeval`(H4 구현 전 — QC4 는 그 뒤) |
+| ② 요구 ⊆ 생산자 검사 | `qc.rule_known` ⊆ `qc_sheet` 머리(rule·rule_sha256) · `qc.policy_known` ⊆ `qc.fields` 의 닫힌 이름 · `held.verifier_known` 은 이 절과 무관(묶음 그대로) |
+| ③ 레시피 그래프가 타입으로 이어지나 | 반입 qa_jsonl·held_suite → qc_sheet → qc_exclusions → evaluate(eval_suite + qc)·heldeval(held_suite + qc) — 끊김 없음. 봉인 tier 입력 없음(§5.7 열기 요구 없음) |
+| ④ frozen 게이트가 요구하는 측정값 | 이 절은 게이트를 새로 두지 않는다(사람 승인 = 산출 승인 — 막는 게이트 없음, D2-0564 「사람은 요약만」) |
+| ⑤ 판정자(원천 칸 먼저 — v1 교훈) | 정답·극성·근거·채점 표지 = 원천 칸 그대로(`key`), 판정은 두 에이전트 · 기계 선거름은 보기 글·정답 칸만 — 제목·내용 휴리스틱 없음 |
+
+### 24.18 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+- 가져옴(`dsm/pipeline/stages/s03_augment/_s03lib/benchgate.py` 머리말): 결정론 검사가 먼저 · 판정은 만장일치(과반은 너그러운 판정자 하나가 통과시킴) · **재라벨 금지 — 정답을 고쳐 살리지 않음** · 표(판정)를 문항에 남김.
+- 버림: 그 「에이전트 2차 평가」는 도구 안에서 표를 내고 결과를 사람이 옮겼다 — 여기서는 판정을 고정 파일로만 들이고(D2-0520) 도구는 그 파일만 읽는다(실행 시점 에이전트 없음). v1 의 3모델 패널(실행 시점 모델 호출)은 쓰지 않는다.
