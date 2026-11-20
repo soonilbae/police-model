@@ -67,7 +67,7 @@ sources:
   record_filters:              # 【판 19 — 원천 칸 거름, ingest 파라미터 record_filters — docs/tools/ingest.md §25】 하위의 원천 열 값으로 기록을 뺌(장부 declared — measure 로 셈)
     bench_hrm8k:               # 사람 결정 D2-0567 — KSM 의 수능·경시 출처 제외. 값 = KSM 원천 칸 category 다섯 중 넷(카드 출처 KMO·KJMO·CSAT·KMS — 허브 통계 ㉡ 2026-11-20: KMO 730·KJMO 62·KMS 82·수능/모의고사 210)
                                #   남는 값 = 전공수학 344(카드 출처 TQ = 교원임용경쟁시험 — 「수능·경시」 밖이라 결정 글자대로 남김; 빼려면 사람 결정)
-      - {subset: ksm_test, field: category, values: [KMO, KJMO, KMS, "수능/모의고사"], reason: out_of_scope_origin, decision: D2-0567}
+      - {subset: ksm_test, field: category, values: [KMO, KJMO, KMS, "수능/모의고사", "전공수학"], reason: out_of_scope_origin, decision: D2-0577}   # 2026-11-20 사람 결정 D2-0577: 전공수학(교원임용시험 — 평가원 출제) 344 도 뺌 → KSM 전부 제외
   full_run_approval:           # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 일반 분야 학습 데이터 13원천의 **전체 실행 승인**(사람 결정 D2-0254 (가)·(마)).
                                #   13원천은 「표본 전용」으로 잠겨 있음 — 값이 null 이면 --sample 없는 실행을 도구가 거부(full_run_not_approved). 표본 결과를 사람에게 보고하고 사람이 「진행」을 정하면
                                #   「결정 번호@승인한 표본의 원본 목록(raw) 산출물 id 앞 12자」(꼴 D2-NNNN@<id 12자>)를 원천마다 적음 — 한글·PDF 변환의 *_full_run_approval 과 같은 꼴·같은 자리.
