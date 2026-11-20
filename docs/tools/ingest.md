@@ -3019,7 +3019,7 @@ pmodel show <산출물>                                                         
 
 원천마다 권하는 `--sample` 과 명령은 `tools/ingest/README.md` 의 표(「표본으로 먼저 돌리기」·AI Hub·평가 9행·경찰 문서) — 이 문서 §12.4·§14.4·§19.4 가 규칙입니다. 실행은 `pmodel run register`(정본)·`python -m pmodel_ingest register --recipe … --source … --sample …`(shim) 둘 다 같은 params 면 같은 산출물입니다.
 
-## 24. 계약 판 18 문안 — `bench_items` 모양 `authored_items`(에이전트 저작 평가 문항 반입, 2026-11-19 · 보완 2026-11-20 — 구현 대기)
+## 24. 계약 판 18 문안 — `bench_items` 모양 `authored_items`(에이전트 저작 평가 문항 반입, 2026-11-19 · 보완 2026-11-20 — 구현됨 2026-11-20, §24.1)
 
 > 근거: 사람 결정 D2-0550(생성 평가 세 갈래 — 개발 시점 Claude 에이전트 저작, 고정 파일)·D2-0554(판례 사안 적용 평가 — 에이전트 저작)·D2-0546(문제 자체는 학습 금지). 생산 계약 전체(저작 파일 꼴 `ga-1`·결정적 검사·판정 파일·고정)는 `docs/design/geneval-production.md` — 이 절은 ingest 가 하는 일만 정한다. **문안**이다: tool.toml·코드·시험·sources.toml 행은 구현·배선 회차. 〔보완 2026-11-20 — 감사 `docs/reviews/2026-11-20_geneval-contract-audit.md` GA4·GA5·GA22〕 근거 열 좌표·`authoring` 칸 안의 값·생성 출처 정책 예외를 고쳤다.
 
@@ -3041,3 +3041,14 @@ pmodel show <산출물>                                                         
 - **시험 기준(test-engineer)**: 모양 판정(열 하나 빠짐·더함 → `input_schema_mismatch`) · 행마다 kind 규칙 셋 · `metadata.src` 구조 보존(중첩 그대로 — 다른 모양은 여전히 폄) · 지문 문서 · 다른 9 평가 행 산출 바이트 불변(compat) · 근거 열에 `evidence_unlocated` 없음 · **근거 열 `start`·`end` = null 이고 `qa.spans_match_doc` 통과**(GA4) · `metadata.src.authoring` 안 `skills`·`source_artifacts` 보존(GA5).
 - **영향받는 도구**: ingest(코드 — 모양 한 줄·대응·검사 사본), eval(소비자 — `gensheet`·`gensuite`), sources.toml(배선).
 
+
+### 24.1 구현 메모 — GV1(2026-11-20, 계약 판 18 구현됨)
+
+- **구현 자리**: `adapters/benchitems.py`(`AUTHORED` 모양·`build_authored`·`check_authored_row`·`authored_src`) · `benchchecks.py`(독립 사본 `_authored` — 계약 문안에서 다시 지음) · `qaflow.py`·`qachecks.py`(좌표 없는 근거 `NO_COORD_EVIDENCE` 에 `evidence` 더함, `prompt_only` 의 `answer_missing` 면제 = authored 꼴 src 한정) · `register.py`·`tool.toml`(`contract_version` 18, `[compat].compatible_from = 12` 그대로, 새 파라미터·measure·오류 이름 없음).
+- **`metadata.src`(이 모양만)**: 소비한 열만 뺌 — `question`, 지문 문서로 옮긴 `context`, 쓰인 `options`·`answer_index`(choice)·`answer_text`(free). 못 쓴 열(범위 밖 `answer_index` 등)과 null 칸은 src 에 그대로 남고, `item_id`·`branch`·`form`·`evidence`·`elements`·`pair`·`extras`·`authoring` 은 중첩 그대로(펴지 않음).
+- **줄 형 검사**: 열 집합은 파일 합집합으로 맞는데 한 줄에 열이 없거나 칸 형이 닫힌 모양 밖(`authoring`·`extras` 가 객체 아님, `options` 가 글 목록 아님, `answer_index` 가 정수 아님, `evidence` 원소에 `quote` 없음 등)이면 그 줄만 `records_parse_error`(기존 오류 이름 — 새 이름 없음).
+- **`gv.authoring_uniform`(GA5)은 ingest 가 하지 않는다**: §24 는 「새 이름 없음」이고 설계 §4.2 가 그 검사를 `gensheet`(GV2)에 둠. ingest 는 줄마다 `authoring`(`skills`·`source_artifacts` 포함)을 `metadata.src.authoring` 에 통째 싣는 것까지(자기 시험이 판 안 값이 달라도 줄마다 그대로 실림을 확인).
+- **`src_split` = none**: 파일 이름이 아니라 모양이 정함(`file_facts`). 판 폴더 이름이 `train` 같은 낱말이어도 split 이 아님.
+- **글 하나 안 바꾼 것**: 파일 단위 오류 글 「모양 일곱(ingest.md §18.2) 중」은 raw 장부에 실려 산출 바이트가 되므로 판 13 글 그대로 둠(판 18 은 더하기만).
+- **사후 검사 강화**: 독립 사본의 기록 digest 에 근거의 `start`·`end`·`src_field` 와 `offset_method` 를 더해(모든 모양) 좌표가 실리면 `ingest.qa_item_closure` 가 잡는다(GA4 의 두 번째 줄 — `qa.spans_match_doc` 와 별도).
+- **시험**: `tools/ingest/tests/test_v18_authored_items.py`(자기 시험 8 — 모양·kind 셋·지문·좌표 null·src 통째·authoring 줄마다 보존·음성 대조 4: 열 빠짐/더함, 줄 형 어김, 좌표 실림, 출처 표지 지움).

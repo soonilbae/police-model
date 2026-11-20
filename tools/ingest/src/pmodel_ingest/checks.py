@@ -865,7 +865,7 @@ def record_exclusion_problems(params: RegisterParams, corpus: Path) -> list[str]
 
 
 def bench_schema_probe(files: list[tuple[str, Path]]) -> Problems:
-    """판 13(§18.2) inputs.schema_probe — 모든 문항 파일의 열 집합(JSON·jsonl 은 모든 원소 키의 합집합)이 모양 일곱 중 정확히 하나와 맞음(0 개·둘 이상 → 거부)."""
+    """판 13(§18.2) inputs.schema_probe — 모든 문항 파일의 열 집합(JSON·jsonl 은 모든 원소 키의 합집합)이 모양 여덟 중 정확히 하나와 맞음(0 개·둘 이상 → 거부)."""
     from .adapters import benchitems as B
 
     probs: Problems = []
@@ -877,7 +877,7 @@ def bench_schema_probe(files: list[tuple[str, Path]]) -> Problems:
         if cols is None:
             probs.append(f"inputs.schema_probe: {rel} 의 열 집합을 읽지 못했다 (input_schema_mismatch)")
         elif len(hits) != 1:
-            probs.append(f"inputs.schema_probe: {rel} 의 열 집합 {sorted(cols)} 이 bench_items 의 모양 일곱(ingest.md §18.2) 중 "
+            probs.append(f"inputs.schema_probe: {rel} 의 열 집합 {sorted(cols)} 이 bench_items 의 모양 여덟(ingest.md §18.2·§24) 중 "
                          f"{'어느 것과도 맞지 않는다' if not hits else f'{len(hits)}개와 맞는다({hits})'} — 열 하나 더·빠짐도 거부 (input_schema_mismatch)")
     return probs
 

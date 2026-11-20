@@ -709,11 +709,12 @@ def _triage_recheck(params: Any, raw: dict[str, dict[str, Any]], docs: dict[str,
                 fl.add("answer_missing")
             elif a["text"] not in [o["text"] for o in p["options"]]:
                 fl.add("answer_not_in_options")
-        if k == "prompt_only" and params.adapter == "bench_items" and not a["labels"]:   # 판 13: 채점 재료(루브릭·제약 이름)가 비면
+        if (k == "prompt_only" and params.adapter == "bench_items" and not a["labels"]   # 판 13: 채점 재료(루브릭·제약 이름)가 비면
+                and not BC.is_authored_src(r["metadata"]["src"])):   # 판 18(§24): authored_items 의 prompt_only(③ 위험·무해 문항)는 질문만이 정상
             fl.add("answer_missing")
         if k == "unanswerable" and r["metadata"]["src"].get("answer_start") is not None and not a["plausible_spans"]:
             fl.add("span_relocate_failed")
-        if any(e.get("start") is None and not (params.adapter == "bench_items" and e.get("src_field") == "supporting_precedents") for e in r["evidence"]):
+        if any(e.get("start") is None and not (params.adapter == "bench_items" and e.get("src_field") in BC.NO_COORD_EVIDENCE) for e in r["evidence"]):
             fl.add("evidence_unlocated")   # 판 13(§18.3 ⑧): 문항과 함께 배포된 근거(찾을 지문 문서가 없음)는 표식을 붙이지 않음
         if dr is not None:
             if not dr["resolved"]:

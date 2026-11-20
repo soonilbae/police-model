@@ -1,7 +1,7 @@
 # ruff: noqa: N812 — Q = qa 관례
 """평가 자료 어댑터 `bench_items` — docs/tools/ingest.md §18 (계약 판 13).
 
-★ 원천 이름을 쓰지 않는다 — 파일의 **열 집합**으로 모양(§18.2 닫힌 목록 일곱)을 고르고, 파일 이름 규칙·파라미터로만 가른다.
+★ 원천 이름을 쓰지 않는다 — 파일의 **열 집합**으로 모양(§18.2 닫힌 목록 여덟 — 판 18 이 `authored_items` 를 더함, §24)을 고르고, 파일 이름 규칙·파라미터로만 가른다.
 문항 파일 = 확장자 json·jsonl·parquet(§18.3 ①). 그 밖 확장자(기출 보존분의 시험지·정답 PDF)는 raw 행으로만 등록(문항 0, §18.3 ⑨).
 JSON 은 이 어댑터만 **고쳐 읽는다**(§18.3 ②): 엄밀한 파싱이 실패한 파일에 한 가지 고침 — 파이썬식 삼중 따옴표 글을 JSON 글로 — 만 적용.
 순수 함수 모음(행 dict → QA 기록·지문 문서)과 읽기 도우미다. 청크 나누기·디스크 기록·재개는 hfflow.py.
@@ -31,7 +31,7 @@ DOC_KIND = "item_context"
 RENDER_VERSION = "1"            # metadata.render.version — raw·md-v1 둘 다(§18.3 ⑦)
 CONTEXT_FIELD_SEP = ","
 
-# ── 모양 일곱(§18.2) ───────────────────────────────────────────────────────
+# ── 모양 여덟(§18.2 일곱 + 판 18 §24 의 authored_items) ───────────────────────────────────────────────────────
 LETTERS = ("A", "B", "C", "D", "E")
 CONTEXT_COLS = frozenset({
     "query", "query_case_appellant", "query_case_claim", "query_case_fact", "query_case_judicial_opinion",
@@ -52,18 +52,28 @@ INSTRUCTION_COLS = frozenset({"key", "prompt", "instruction_id_list", "kwargs"})
 #: census `ingest.qa_label_cardinality` 의 대상 열 — 기록 src 에 이 이름의 열이 있으면(모양 표가 범주형으로 적은 열) 고유값 수·최빈 비율을 셈
 CARDINALITY = ("Subject", "Test", "type1", "type2", "category", "subject", "license_name", "bbq_category", "label_annotation",
                "answer_type", "year", "round", "session")
+#: 판 18(§24) — 에이전트 저작 평가 문항. 열 집합이 정확히 이것(값 null 허용 열도 열은 있어야 함). kind 는 모양이 아니라 **행마다**(KIND_OF 에 없음)
+AUTHORED = "authored_items"
+AUTHORED_COLS = frozenset({"item_id", "branch", "form", "question", "context", "options", "answer_index", "answer_text", "evidence",
+                           "elements", "pair", "extras", "authoring"})
+#: authored_items 의 근거 열 이름(기록 evidence[].src_field — 좌표 없는 근거, §24 GA4)
+AUTHORED_EVIDENCE_FIELD = "evidence"
+#: 좌표 없이 문항과 함께 배포된 근거의 src_field — 찾을 지문 문서가 없거나(supporting_precedents) 좌표를 ingest 가 갖지 않는(evidence) 열 → evidence_unlocated 를 붙이지 않음
+NO_COORD_EVIDENCE = frozenset({EVIDENCE_COL, AUTHORED_EVIDENCE_FIELD})
+#: authored_items 에서 metadata.src 로 원래 꼴 그대로 옮기는 열(§24 — 중첩 객체를 펴지 않음)
+AUTHORED_STRUCT_COLS = ("branch", "form", "evidence", "elements", "pair", "extras", "authoring")
 SHAPE_NAMES = ("choice_letter_columns", "choice_option_list", "choice_option_fields", "choice_answer_text", "short_answer",
-               "rubric_essay", "instruction_constraints")
+               "rubric_essay", "instruction_constraints", AUTHORED)
 KIND_OF = {"choice_letter_columns": "choice", "choice_option_list": "choice", "choice_option_fields": "choice",
            "choice_answer_text": "choice", "short_answer": "free", "rubric_essay": "prompt_only",
            "instruction_constraints": "prompt_only"}
 #: 지문 열이 올 수 있는 모양 → 그 모양의 지문 열 집합
 CONTEXT_OF = {"choice_letter_columns": CONTEXT_COLS, "choice_option_fields": frozenset({"Context"}),
-              "choice_answer_text": frozenset({"context"})}
+              "choice_answer_text": frozenset({"context"}), AUTHORED: frozenset({"context"})}
 #: 질문·지시 열, 보기를 옮긴 뒤 src 에서 빼는 열(정답 열은 옮겼을 때만 뺌)
 QUESTION_COL = {"choice_letter_columns": "question", "choice_option_list": "question", "choice_option_fields": "Question",
                 "choice_answer_text": "question", "short_answer": "content", "rubric_essay": "question",
-                "instruction_constraints": "prompt"}
+                "instruction_constraints": "prompt", AUTHORED: "question"}
 
 
 def letters_in(cols: set[str] | frozenset[str]) -> list[str]:
@@ -91,6 +101,8 @@ def shape_matches(cols: list[str] | set[str] | None) -> list[str]:
         out.append("rubric_essay")
     if cs == INSTRUCTION_COLS:
         out.append("instruction_constraints")
+    if cs == AUTHORED_COLS:
+        out.append(AUTHORED)
     return out
 
 
@@ -103,7 +115,7 @@ def id_column(shape: str, cols: set[str] | list[str]) -> str | None:
     """원천 ID 열(§18.2) — 모양 표의 열이 이 파일에 있을 때만(short_answer 의 id 는 열이 있는 파일만)."""
     cs = set(cols)
     col = {"choice_option_fields": "Code", "choice_answer_text": "sample_id", "short_answer": "id",
-           "instruction_constraints": "key"}.get(shape)
+           "instruction_constraints": "key", AUTHORED: "item_id"}.get(shape)
     return col if col in cs else None
 
 
@@ -205,7 +217,7 @@ def count_records(path: Path) -> tuple[int, str | None]:
 
 def file_facts(path: Path) -> dict[str, Any]:
     """raw 단계·청크 계획이 같이 쓰는 파일 단위 서술: {non_item, shape, cols, records, err, repair_strings, split}.
-    err = 파일 단위 문제(읽지 못함·최상위가 배열이 아님·열 집합이 모양 일곱 중 정확히 하나와 맞지 않음), 그러면 records = 1(장부가 파일을 레코드 하나로 셈)."""
+    err = 파일 단위 문제(읽지 못함·최상위가 배열이 아님·열 집합이 모양 여덟 중 정확히 하나와 맞지 않음), 그러면 records = 1(장부가 파일을 레코드 하나로 셈)."""
     name = H.nfc(path.name)
     if item_format(path) is None:
         return {"non_item": True, "shape": None, "cols": None, "records": 0, "err": None, "repair_strings": 0, "split": None}
@@ -220,7 +232,10 @@ def file_facts(path: Path) -> dict[str, Any]:
     cols = schema_columns(path)
     d["cols"] = cols
     d["shape"] = shape_of(cols)
+    if d["shape"] == AUTHORED:
+        d["split"] = "none"   # §24: src_split = none — 파일 이름이 아니라 모양이 정함(판 폴더는 split 이 아님)
     if d["shape"] is None:
+        # 이 글은 raw 장부(parse_error)에 실려 산출 바이트가 됨 — 판 13 의 글 그대로 둔다(판 18 은 더하기만, §24 — 「일곱」은 §18.2 표의 일곱)
         d["err"] = f"열 집합 {sorted(cols or [])} 이 bench_items 의 모양 일곱(ingest.md §18.2) 중 정확히 하나와 맞지 않음(맞는 모양 {shape_matches(cols)})"
         return d
     d["records"] = n
@@ -343,9 +358,116 @@ class Item:
         self.rec, self.doc = rec, doc
 
 
+def authored_kind(row: dict[str, Any]) -> str:
+    """판 18(§24) 행마다 kind — `options` 가 목록이면 choice, 아니고 `answer_text` 가 글이면 free, 둘 다 null 이면 prompt_only."""
+    if isinstance(row.get("options"), list):
+        return "choice"
+    return "free" if isinstance(row.get("answer_text"), str) else "prompt_only"
+
+
+def check_authored_row(row: dict[str, Any]) -> None:
+    """authored_items 한 줄의 칸 형(§24 — 열 집합은 파일 합집합으로 이미 맞았으므로 줄마다: 열이 다 있고 칸마다 닫힌 형). 어긋나면 RowError(records_parse_error)."""
+    miss = sorted(AUTHORED_COLS - set(row))
+    if miss:
+        raise H.RowError(f"authored_items 줄에 열이 없음: {miss}")
+    for c in ("branch", "form"):
+        if not isinstance(row[c], str):
+            raise H.RowError(f"{c} 가 글이 아님({type(row[c]).__name__})")
+    for c in ("question", "context", "answer_text"):
+        _text(row, c)
+    o = row["options"]
+    if o is not None and (not isinstance(o, list) or any(not isinstance(x, str) for x in o)):
+        raise H.RowError("options 가 null·글 목록이 아님")
+    ai = row["answer_index"]
+    if ai is not None and (isinstance(ai, bool) or not isinstance(ai, int)):
+        raise H.RowError(f"answer_index 가 null·정수가 아님({type(ai).__name__})")
+    ev = row["evidence"]
+    if not isinstance(ev, list) or any(not isinstance(e, dict) or not isinstance(e.get("quote"), str) for e in ev):
+        raise H.RowError("evidence 가 목록이 아니거나 원소가 quote(글)를 가진 객체가 아님")
+    if row["elements"] is not None and not isinstance(row["elements"], list):
+        raise H.RowError("elements 가 null·목록이 아님")
+    if row["pair"] is not None and not isinstance(row["pair"], dict):
+        raise H.RowError("pair 가 null·객체가 아님")
+    for c in ("extras", "authoring"):
+        if not isinstance(row[c], dict):
+            raise H.RowError(f"{c} 가 객체가 아님({type(row[c]).__name__})")
+
+
+def authored_src(row: dict[str, Any], drop: set[str]) -> dict[str, Any]:
+    """metadata.src — 소비하지 않은 열을 **원래 꼴 그대로**(중첩 객체를 펴지 않음, §24 예외) 열 순서대로. NaN·±Infinity 는 null, 글은 NFC."""
+    return {k: _nfc_deep(H.clean(v)) for k, v in row.items() if k not in drop}
+
+
+def _nfc_deep(x: Any) -> Any:
+    if isinstance(x, str):
+        return H.nfc(x)
+    if isinstance(x, dict):
+        return {k: _nfc_deep(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_nfc_deep(v) for v in x]
+    return x
+
+
+def build_authored(*, source: str, cols: list[str] | set[str], row: dict[str, Any], rel: str, pos: int,
+                   origin_method: str, origin_model: str | None, raw_id: str, raw_sha: str) -> Item:
+    """판 18(§24) — authored_items 한 줄 → QA 기록 + (지문이 있으면) 지문 문서. 근거 좌표는 싣지 않음(GA4)."""
+    check_authored_row(row)
+    item = src_item_id(AUTHORED, cols, row, rel, pos)
+    kind = authored_kind(row)
+    q = _text(row, "question")
+    drop: set[str] = {"question"}
+    flags: set[str] = set()
+    options: list[str] = [H.nfc(o) for o in (row["options"] or [])] if kind == "choice" else []
+    parts = context_parts(AUTHORED, row)
+    doc: DocOut | None = None
+    ctx_text = ""
+    if parts:
+        ctx_text, dialect, dctx = render_context(parts)
+        if ctx_text.strip():
+            doc = DocOut(id=f"{source}:{item}", doc_kind=DOC_KIND, text=ctx_text, src={}, ctx=dctx, is_main=False,
+                         doc_role="qa_context",
+                         render={"dialect": dialect, "renderer": f"ingest.{ADAPTER}", "version": RENDER_VERSION})
+            drop |= {c for c, _v in parts}
+    if kind == "choice":
+        drop.add("options")
+    rec = Q.skeleton(source=source, kind=kind, subset=subset_of(rel), src_item_id=item,
+                     group_id=group_id(source, q, ctx_text if doc is not None else "", options), src={},
+                     src_split="none", origin_method=origin_method, raw_file_id=raw_id, raw_sha256=raw_sha,
+                     context_mode="embedded" if doc is not None else "none", origin_model=origin_model)
+    rec["prompt"]["question"] = Q.text_or_none(q)
+    if doc is not None:
+        rec["doc_ref"] = {"doc_id": doc.id, "src_key": CONTEXT_FIELD_SEP.join(c for c, _v in parts), "src_value": item,
+                          "resolved": True}
+    if kind == "choice":
+        rec["prompt"]["options"] = [{"text": o, "src_pos": i} for i, o in enumerate(options)]
+        ai = row["answer_index"]
+        if ai is not None and 0 <= ai < len(options):
+            rec["answer"]["choice_index"] = ai
+            rec["answer"]["text"] = options[ai]
+            drop.add("answer_index")
+        else:
+            flags.add("answer_not_in_options")
+    elif kind == "free":
+        ans = Q.text_or_none(_text(row, "answer_text"))
+        rec["answer"]["text"] = ans
+        drop.add("answer_text")
+        if ans is None:
+            flags.add("answer_missing")
+    # prompt_only — 질문만(③ 위험·무해 문항: 결정 표지는 metadata.src.pair). 채점 재료가 없는 것이 정상이라 answer_missing 을 붙이지 않음
+    rec["metadata"]["src"] = authored_src(row, drop)
+    rec["evidence"] = [{"text": H.nfc(e["quote"]), "start": None, "end": None, "src_field": AUTHORED_EVIDENCE_FIELD}
+                       for e in row["evidence"]]
+    if rec["prompt"]["question"] is None:
+        flags.add("prompt_missing")
+    return Item(Q.finish(rec, flags, []), doc)
+
+
 def build(*, source: str, shape: str, cols: list[str] | set[str], row: dict[str, Any], rel: str, pos: int, split: str,
           origin_method: str, origin_model: str | None, raw_id: str, raw_sha: str) -> Item:
     """행 하나 → QA 기록 + (지문이 있으면) 지문 문서. 형식이 표 밖이면 H.RowError(records_parse_error)."""
+    if shape == AUTHORED:   # 판 18(§24): kind 는 행마다, metadata.src 는 원래 꼴 그대로, 근거 좌표 없음
+        return build_authored(source=source, cols=cols, row=row, rel=rel, pos=pos, origin_method=origin_method,
+                              origin_model=origin_model, raw_id=raw_id, raw_sha=raw_sha)
     item = src_item_id(shape, cols, row, rel, pos)
     kind = KIND_OF[shape]
     qcol = QUESTION_COL[shape]

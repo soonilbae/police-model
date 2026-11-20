@@ -510,8 +510,9 @@ def qa_measures(recs: list[dict[str, Any]], receipts: list[dict[str, Any]], mst:
         "ingest.qa_offsets_by_method": {"mapped": side["m_mapped"], "searched": side["m_searched"]},
         "ingest.qa_span_relocate_failed": side["span_failed"],
         "ingest.qa_evidence_located": sum(1 for e in ev if e["start"] is not None),
-        # 판 13(§18.3 ⑧): 문항과 함께 배포된 근거(bench_items 의 supporting_precedents — 찾을 지문 문서가 없음)는 찾다 못 찾은 것이 아니라 located·unlocated 에 넣지 않음
-        "ingest.qa_evidence_unlocated": sum(1 for e in ev if e["start"] is None and not (adapter == benchitems.ADAPTER and e["src_field"] == benchitems.EVIDENCE_COL)),
+        # 판 13(§18.3 ⑧): 문항과 함께 배포된 근거(bench_items 의 supporting_precedents — 찾을 지문 문서가 없음)는 찾다 못 찾은 것이 아니라 located·unlocated 에 넣지 않음.
+        # 판 18(§24 GA4): authored_items 의 evidence 도 같음 — 좌표는 ingest 가 갖지 않은 정제 문서 기준이라 싣지 않고(start·end = null), 재대조는 소비자 몫
+        "ingest.qa_evidence_unlocated": sum(1 for e in ev if e["start"] is None and not (adapter == benchitems.ADAPTER and e["src_field"] in benchitems.NO_COORD_EVIDENCE)),
         "ingest.qa_answer_position_hist": {k: dict(sorted(v.items(), key=lambda x: int(x[0]))) for k, v in pos_hist.items()},
         "ingest.qa_label_cardinality": {f: Q.cardinality(v) for f, v in by_field.items()},
         "ingest.qa_question_chars": Q.pct([len(r["prompt"]["question"] or r["prompt"]["instruction"] or "") for r in recs
