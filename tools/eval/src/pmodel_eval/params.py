@@ -209,6 +209,12 @@ class EvalParams(BaseModel):
             "doc": "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수"
         },
     )
+    qc: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. 다른 명령에는 주지 않음"
+        },
+    )
     qa: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={

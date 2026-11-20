@@ -774,16 +774,33 @@ SHEET_KEYS = (
     "calc_rows",
     "inputs",
 )
-ROW_KEYS = ("row_id", "item_id", "source", "unit", "family", "checks", "prompt", "meta")
+ROW_KEYS = (
+    "row_id",
+    "source",
+    "unit",
+    "family",
+    "checks",
+    "prompt",
+    "meta",
+)  # 원 문항 id 없음(D2-0571 ② — 대응은 key 에만)
 PROMPT_KEYS = ("question", "options", "context", "instruction")
 KEY_KEYS = ("row_id", "item_id", "gold", "pre")
 UNIT_KEYS = ("source", "mode", "pool", "pre_excluded", "requested", "drawn")
+#: rows.meta 의 닫힌 키 집합(벤치 · 떼어 둔 몫 묶음 · 기한 계산 규칙 행) — 정답에서 파생된 표지가 rows 로 새지 않게(D2-0571 ②)
+META_KEYS = (
+    frozenset({"subset", "kind"}),
+    frozenset({"line_tasks"}),
+    frozenset({"rule_id", "base_window", "items"}),
+)
 
 
 def sheet_boundary(
     d: Path,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
-    """qc_sheet checks(sheet.fields·jsonl.parse_utf8·text.nfc) — (머리, rows, key, 문제)."""
+    """qc_sheet checks(sheet.fields·jsonl.parse_utf8·text.nfc) — (머리, rows, key, 문제).
+
+    디스크의 rows 줄에는 원 문항 id 가 없다(D2-0571 ②). 돌려주는 rows 는 key 의 item_id 를 이어 붙인 **메모리 보기**(rows·key 의 row_id 순서가
+    같을 때만 — 채택·다시 셈 코드가 행의 문항 id 를 씀). 디스크 꼴과 대조할 때는 `disk_rows` 로 그 칸을 뗀다."""
     import re  # noqa: PLC0415
     import unicodedata  # noqa: PLC0415
 
@@ -820,14 +837,20 @@ def sheet_boundary(
         if not pat.match(str(x["row_id"])) or int(str(x["row_id"])[1:6]) != i:
             probs.append(f"sheet.fields: rows {i}번 row_id 꼴")
             break
+        if not isinstance(x.get("meta"), dict) or frozenset(x["meta"]) not in META_KEYS:
+            probs.append(
+                f"sheet.fields: rows {i}번 meta 열쇠 {sorted(x.get('meta') or {})} 가 닫힌 꼴 밖"
+                "({subset, kind} · {line_tasks} · {rule_id, base_window, items})"
+            )
+            break
     for x in keys:
         if set(x) != set(KEY_KEYS):
             probs.append(f"sheet.fields: key 줄 열쇠가 {list(KEY_KEYS)} 와 다름")
             break
-    if [(x.get("row_id"), x.get("item_id")) for x in rows] != [
-        (k.get("row_id"), k.get("item_id")) for k in keys
-    ]:
-        probs.append("sheet.fields: rows·key 의 (row_id, 문항 id) 순서·집합이 다름")
+    if [x.get("row_id") for x in rows] != [k.get("row_id") for k in keys]:
+        probs.append("sheet.fields: rows·key 의 row_id 순서·집합이 다름")
+    else:
+        rows = [{**x, "item_id": k.get("item_id")} for x, k in zip(rows, keys, strict=True)]
     units = header.get("units") or {}
     if any(set(u) != set(UNIT_KEYS) for u in units.values()):
         probs.append("sheet.fields: units 칸이 다름")
@@ -1074,6 +1097,11 @@ def postcheck(
     return probs + common_artifact_problems(art, (MEASURE[role],))
 
 
+def disk_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """sheet_boundary 가 이어 붙인 item_id 를 뗀 디스크 꼴 rows."""
+    return [{k: v for k, v in x.items() if k != "item_id"} for x in rows]
+
+
 def rule_items_of(lines: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
     out: dict[str, set[str]] = {}
     for ln in lines:
@@ -1093,7 +1121,7 @@ def sheet_recheck(
     import hashlib  # noqa: PLC0415
 
     probs: list[str] = []
-    if list(again["rows"]) != list(rows) or list(again["keys"]) != list(keys):
+    if list(again["rows"]) != disk_rows(rows) or list(again["keys"]) != list(keys):
         probs.append(
             f"eval.qc_sheet_recheck: 다시 지은 행·열쇠가 산출과 다름(다시 {len(again['rows'])} · 산출 {len(rows)})"
         )

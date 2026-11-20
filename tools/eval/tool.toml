@@ -33,6 +33,10 @@
 #   ⑥ 사유 코드 하나 더함: rule_sample_failed(기한 계산 표본이 제외돼 같은 규칙의 나머지 문항을 뺄 때 — 계약 §24.4.5 ③ 의 사유 이름이 없었음)
 #   ⑦ 기계 선거름은 bench 범위만(polqa 는 eval.qc_covers_gate 가 2026 전 기록·gate 전부를 행으로 요구, held 는 이미 고른 묶음)
 #   ⑧ 도구 고유 종료 검사 이름에 도구 접두(계약 qc.sheet_recheck·qc.covers_gate·qc.recheck → eval.qc_sheet_recheck·eval.qc_covers_gate·eval.qc_recheck — 계약 시험의 이름 규칙)
+# 품질 확인 회차 QC3 + 사람 결정 D2-0571(docs/tools/eval.md §24.9.1 · §26): evaluate 의 선택 입력 qc(qc_exclusions 여럿) — 목록 원천 문항을 정책대로 bundle dropped_items
+#   (qc_excluded·qc_unchecked)로 빼고 bundle qc 칸·measure eval.qc·장부 dropped 두 칸을 더함, 종료 검사 eval.qc_recompute. 입력이 없으면 결과·bundle·measures 바이트 그대로
+#   (EV-20 골든 — [compat] evaluate 유지). heldeval 은 아직 없음(H4) — 같은 입력은 그 회차. 시트 rows 에서 원 문항 id 를 뺌(D2-0571 ② — row_id ↔ 문항 id 대응은 key 에만),
+#   떼어 둔 몫 행의 묶음 표지(group_id·stratum — 법령 근거 찾기는 정답 조가 group_id 에 듦)도 key.pre 로 옮김. 규칙 fq-1 → fq-2(KCL 에 law_current — D2-0571 ④).
 
 [tool]
 name = "eval"
@@ -129,6 +133,14 @@ role = "forms"                         # evaluate 는 선택(승인된 표지 �
 required = false
 carries_rights = false
 commands = ["evaluate", "formcheck"]
+
+[[consumes]]
+type = "qc_exclusions"
+role = "qc"                            # evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록(여럿, 판 고정 @v<N> — eval.md §24.9.1). 글 없는 id 목록이라 권리를 내리지 않음
+required = false
+many = true
+carries_rights = false
+commands = ["evaluate"]
 
 [[consumes]]
 type = "form_sheet"
@@ -298,9 +310,10 @@ parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "model", from = "model", carries_rights = true, optional = true },
            { role = "model_native", from = "model_native", carries_rights = true, optional = true },
            { role = "shots", from = "shots", carries_rights = true, optional = true },
-           { role = "forms", from = "forms", carries_rights = false, optional = true }]
+           { role = "forms", from = "forms", carries_rights = false, optional = true },
+           { role = "qc", from = "qc", carries_rights = false, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
-             "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute",
+             "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute", "eval.qc_recompute",
              "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -388,6 +401,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "inputs.exclude_suite_match", "inputs.calc_sheet_pin", "inputs.review_pin", "inputs.rule_articles_present", "held.calc_templates",
          "qc.params_consistent", "inputs.scope_roles", "inputs.gate_ids_fixed", "inputs.heldout_source_present", "inputs.bench_eval_only", "inputs.units_known",
          "inputs.context_present", "qc.rule_known", "inputs.sheet_suite_match", "inputs.review_matches", "inputs.access_ledger", "review.no_item_text",
+         "qc.policy_known", "qc.related", "qc.scope_matches",
          "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -404,6 +418,7 @@ fewshot_seed = { type = "int", minimum = 0, default = 0, doc = "few-shot 예시 
 bootstrap_n = { type = "int", required = false, nullable = true, minimum = 100, doc = "부트스트랩 반복 수(config eval.bootstrap_n). evaluate 필수" }
 ci_seed = { type = "int", minimum = 0, default = 0, doc = "부트스트랩 시드" }
 forms = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수" }
+qc = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. 다른 명령에는 주지 않음" }
 qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수" }
 pool = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 선택 입력 — 확인 시트 후보가 될 열린(easy·main) 평가 묶음 eval_suite 참조들. 봉인 tier 를 주면 sheet_pool_sealed. 없으면 시트를 만들지 않음" }
 sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수" }
@@ -460,7 +475,7 @@ names = [
   "eval.chance",                       # 우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상
   "eval.determinism",                  # 결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok}
   "eval.peak_gpu_mb",                  # torch.cuda.max_memory_allocated(MiB)
-  "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long}} — in = out + Σ dropped
+  "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped
   "eval.fewshot",                      # few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)
   "eval.test_knobs",                   # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
   "eval.sample",                       # 표본 실행 {limit, units_in, units_taken, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null
@@ -469,6 +484,7 @@ names = [
   "eval.peak_rss_mb",                  # 이 프로세스의 최대 상주 메모리(MB, getrusage)
   "eval.subscores",                    # evaluate(표지 입력 forms 가 있을 때만 — 없으면 이 이름은 measures 에 없음): 「사례 적용」 하위 점수 {by_source{원천: {case, other}}, by_task{과제: {case, other}}, src_type{원천: {유형|null: {case, other}}}} — 칸 = main {n, accuracy(순환 평균), accuracy_strict, strict_wilson[lo, hi], strict_jeffreys[lo, hi], chance}, easy {n, bpb}, 문항 없는 칸은 n = 0 에 나머지 null
   "eval.forms.unmarked_items",         # evaluate(표지 입력이 있을 때만): 표지를 못 단 채점 문항 수(표지 줄이 없거나 unmarked) — 하위 점수 n 합 + 이 수 = 채점 문항 수
+  "eval.qc",                           # evaluate(제외 목록 입력 qc 가 있을 때만 — 없으면 이 이름은 measures 에 없음): {content_ids[](받은 목록 순), dropped{excluded, unchecked}, units{<판정 단위>: meets(true|false|null)}, by_source{<원천>: {policy(checked_only|drop_failed), items(묶음 문항), kept, qc_excluded, qc_unchecked}}, alerts[polqa_unchecked(봉인 기출 목록이 묶음 문항을 다 덮지 못함)]} — bundle.json qc 칸 + 원천별 셈·경보
   "eval.forms_counts",                 # forms(item_forms 산출): {rows, by_source{원천: {case, other, unmarked, src_type{유형|null: {case, other}}}}, unmarked} — 표지 줄 수와 원천별 셈
   "eval.sheet_strata",                 # forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}
   "eval.held_suite",                   # heldsuite(held_suite 산출): {task, rule, selected_ids_sha256, counts{eligible, selected, scored{줄 과제: n}, unexposed{줄 과제: 노출 제외 열의 n}, answer_in_prompt{줄 과제: n}, groups(묶음 수 — 묶음 붓스트랩 단위), group_max, groups_multi, by_stratum, exposure{held_out, in_cpt, unknown}}, excluded{사유: n}, chance{줄 과제: {set, count, n, f1}}, prompt_chars{min, q1, median, q3, max}, answer_chars_max, detail{과제별 재료 셈}, sample{limit, selected_full}|null}

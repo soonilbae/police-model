@@ -400,13 +400,23 @@ def run(
 
 
 def read_sheet(d: Path) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """(머리, rows, key) — rows 는 key 의 item_id 를 이어 붙인 보기(디스크 rows 에는 원 문항 id 가 없음 — D2-0571 ②). 디스크 꼴은 read_disk_rows."""
     from pmodel_eval import forms as FM  # noqa: PLC0415
 
+    keys = FM.read_sharded(d, "key")[0]
+    rows = FM.read_sharded(d, "rows")[0]
+    assert [x["row_id"] for x in rows] == [k["row_id"] for k in keys]
     return (
         json.loads((d / "sheet.json").read_text(encoding="utf-8")),
-        FM.read_sharded(d, "rows")[0],
-        FM.read_sharded(d, "key")[0],
+        [{**x, "item_id": k["item_id"]} for x, k in zip(rows, keys, strict=True)],
+        keys,
     )
+
+
+def read_disk_rows(d: Path) -> list[dict[str, Any]]:
+    from pmodel_eval import forms as FM  # noqa: PLC0415
+
+    return FM.read_sharded(d, "rows")[0]
 
 
 def read_qc(d: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:

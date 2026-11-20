@@ -9,6 +9,8 @@
   resolved params 본문·parents·bundle 에서 빠져 바이트가 이 판 전과 같다.
 - 문항 꼴 표지(eval.md §18.6): 선택 입력 `forms`(승인된 item_forms)가 있을 때만 결과 줄 metadata.item_form·bundle forms·subscores·measure 둘이 생긴다.
   표지가 없으면 본문·parents·bundle·measures 모두 이 판 전과 같은 바이트(forms 칸과 forms 명령 전용 칸은 resolved params 본문에서 빠짐).
+- 품질 확인 제외 목록(eval.md §24.9.1 — QC3): 선택 입력 `qc`(qc_exclusions 여럿)가 있을 때만 목록 원천 문항을 정책대로 빼고(bundle dropped_items 사유
+  qc_excluded·qc_unchecked) bundle qc·measure eval.qc·장부 dropped 두 칸이 생긴다. 없으면 본문·parents·bundle·measures 모두 이 판 전과 같은 바이트.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, knobs
 from . import fewshot as FS
 from . import formrules as FR
 from . import formsflow as FF
+from . import qcuse as QU
 from . import scoring as S
 from . import subscores as SUB
 from . import suitecheck as SC
@@ -104,6 +107,7 @@ FORMS_MEASURES = (
     "eval.subscores",
     "eval.forms.unmarked_items",
 )  # forms 입력이 있을 때만 measures 에 더해짐
+QC_MEASURES = (QU.MEASURE,)  # qc 입력이 있을 때만 measures 에 더해짐(eval.md §24.9.1)
 FEWSHOT_TIERS = ("easy", "main")  # 예시 묶음으로 받는 tier — 봉인 tier 는 예시로도 쓰지 않음(§16.4)
 OUTDATED: dict[str, str] = {}
 MEASURES = (
@@ -178,6 +182,12 @@ class Plan:
     forms_m: dict[str, Any] = field(default_factory=dict)
     forms_header: dict[str, Any] = field(default_factory=dict)
     forms_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # 품질 확인 제외 목록(eval.md §24.9.1) — 선택 입력 qc. 없으면 qc_plan 은 None, items_pool = items_all
+    qc_inputs: list[tuple[str, Path, dict[str, Any]]] = field(default_factory=list)
+    qc_plan: QU.QcPlan | None = None
+    items_pool: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # 목록으로 뺀 뒤 남은 문항(limit 전)
     # few-shot(eval.md §16) — fewshot_on = fewshot_k·shots 가 둘 다 있음(닫힌 책이면 아래 칸은 모두 비어 있음)
     fewshot_on: bool = False
     shots_dir: Path | None = None
@@ -230,6 +240,8 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
         d.pop(k, None)
     if p.forms is None:  # 표지 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §18.6)
         d.pop("forms", None)
+    if p.qc is None:  # 제외 목록 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §24.9.1)
+        d.pop("qc", None)
     return d
 
 
@@ -259,6 +271,8 @@ def parents_of(p: EvalParams) -> list[dict[str, str]]:
         out.append({"role": "shots", "content_id": p.shots.content_id})
     if p.forms is not None:  # 표지는 글이 아니라 id → 꼴 표지라 권리가 내려가지 않음(carries 아님)
         out.append({"role": "forms", "content_id": p.forms.content_id})
+    for r in p.qc or []:  # 제외 목록은 글이 없는 id 목록이라 권리가 내려가지 않음(carries 아님)
+        out.append({"role": "qc", "content_id": r.content_id})
     return out
 
 
@@ -377,6 +391,36 @@ def _forms_precheck(plan: Plan, p: EvalParams) -> None:
         )
 
 
+def _qc_precheck(plan: Plan, p: EvalParams) -> None:
+    """qc 입력(선택 — eval.md §24.9.1): 목록 경계 재검사·qc.policy_known·qc.related(·qc.scope_matches 는 measure 경보) → plan.items_pool.
+    묶음을 못 읽었거나 목록을 못 읽었으면 적용하지 않음(실패가 이미 보고됨)."""
+    lists: list[QU.QcList] = []
+    for cid, d, _m in plan.qc_inputs:
+        ql, probs = QU.load(cid, d)
+        for item, msg in probs:
+            plan.fail(item, "input_invalid", msg)
+        if ql is not None:
+            lists.append(ql)
+    if len(lists) != len(plan.qc_inputs) or len(plan.qc_inputs) != len(p.qc or []):
+        return
+    if not plan.suite_ok:
+        return
+    qp = QU.plan(lists, plan.items_all)
+    for item, msg in qp.problems:
+        plan.fail(item, "input_invalid", msg)
+    if qp.problems:
+        return
+    plan.qc_plan = qp
+    plan.items_pool = [it for it in plan.items_all if it["id"] not in qp.drops]
+    plan.notes.append(
+        f"제외 목록 {len(lists)}개 — 뺀 문항 {qp.bundle['dropped']['excluded']}(제외)·{qp.bundle['dropped']['unchecked']}(확인 안 됨), 남은 문항 {len(plan.items_pool)}"
+    )
+    if qp.measure["alerts"]:
+        plan.notes.append(
+            f"경보 {qp.measure['alerts']} — 봉인 기출 목록이 묶음 문항을 다 덮지 못해 확인 안 된 문항을 뺐습니다(수는 measure eval.qc)"
+        )
+
+
 def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415 — 가벼운 의존
 
@@ -485,6 +529,12 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             plan.forms_dir, plan.forms_m = read_input(root, "forms", p.forms, ("item_forms",))
         except Fail as e:
             plan.fail("inputs.manifest", e.error_type, e.message)
+    for r in p.qc or []:
+        try:
+            qd, qm = read_input(root, "qc", r, ("qc_exclusions",))
+            plan.qc_inputs.append((r.content_id, qd, qm))
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
     roles = [
         ("suite", plan.suite_dir, plan.suite_m),
         (plan.model_role, plan.model_dir, plan.model_m),
@@ -493,6 +543,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         roles.append(("shots", plan.shots_dir, plan.shots_m))
     if plan.forms_dir is not None:
         roles.append(("forms", plan.forms_dir, plan.forms_m))
+    roles += [("qc", d, m) for _c, d, m in plan.qc_inputs]
     for role, d, m in roles:
         try:
             why = sample_problem(m, d, consumer_is_sample=is_sample)
@@ -574,7 +625,10 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "param_value_not_implemented",
                 f"shots = few-shot 은 채팅 틀이 없는 체크포인트(chat_template = none)에만 구현됐습니다(이 체크포인트: {chat}) — 채팅 틀 렌더와의 조합 fs-2 는 이 판 밖",
             )
-    plan.items = plan.items_all[: p.limit] if p.limit is not None else list(plan.items_all)
+    plan.items_pool = list(plan.items_all)
+    if p.qc is not None:
+        _qc_precheck(plan, p)
+    plan.items = plan.items_pool[: p.limit] if p.limit is not None else list(plan.items_pool)
     # access.sealed_token
     try:
         plan.tier = A.read_tier(plan.suite_dir)
@@ -610,7 +664,8 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         root,
         [p.suite.content_id, plan.model_ref.content_id]
         + ([p.shots.content_id] if plan.fewshot_on and p.shots is not None else [])
-        + ([p.forms.content_id] if p.forms is not None else []),
+        + ([p.forms.content_id] if p.forms is not None else [])
+        + [r.content_id for r in p.qc or []],
     )
     if rv:
         plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
@@ -738,6 +793,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "input_invalid",
                 f"길이 검사에 쓸 모델 파일을 읽지 못함 — {e}",
             )
+    if plan.qc_plan is not None:  # 목록으로 뺀 문항도 같은 칸(문항 id 순 — eval.md §24.9.1)
+        plan.dropped = sorted(
+            plan.dropped + [{"item_id": i, "reason": w} for i, w in plan.qc_plan.drops.items()],
+            key=lambda x: x["item_id"],
+        )
     try:
         Path(out).mkdir(parents=True, exist_ok=True)
         probe = Path(out) / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
@@ -1026,7 +1086,11 @@ def fewshot_expect(
     return sel, []
 
 
-LEDGER_REASONS = ("beyond_limit", "prompt_too_long")
+LEDGER_REASONS = (
+    "beyond_limit",
+    "prompt_too_long",
+    *QU.REASONS,
+)  # qc 두 사유는 qc 입력이 있을 때만 칸이 생김
 
 
 def forms_problems(
@@ -1092,7 +1156,8 @@ def forms_problems(
 
 
 def ledger_closure_problems(art: Path) -> list[str]:
-    """eval.ledger_closure — 문항 장부 in = out + Σ dropped(사유 닫힌 목록), dropped.prompt_too_long = bundle.dropped_items 수."""
+    """eval.ledger_closure — 문항 장부 in = out + Σ dropped(사유 닫힌 목록), 사유마다 dropped 수 = bundle.dropped_items 의 그 사유 수
+    (prompt_too_long · qc 입력이 있으면 qc_excluded·qc_unchecked)."""
     try:
         led = _json(art / M.MEASURES_NAME).get("eval.ledger")
         bundle = _json(art / "bundle.json")
@@ -1107,8 +1172,77 @@ def ledger_closure_problems(art: Path) -> list[str]:
         )
     if led.get("in") != led.get("out", 0) + sum(led["dropped"].values()):
         probs.append(f"eval.ledger_closure: in {led.get('in')} ≠ out {led.get('out')} + Σ dropped")
-    if led["dropped"].get("prompt_too_long", 0) != len(bundle.get("dropped_items") or []):
-        probs.append("eval.ledger_closure: dropped.prompt_too_long ≠ bundle.dropped_items 수")
+    got: dict[str, int] = {}
+    for d in bundle.get("dropped_items") or []:
+        got[str(d.get("reason"))] = got.get(str(d.get("reason")), 0) + 1
+    if set(got) - {"prompt_too_long", *QU.REASONS}:
+        probs.append(
+            f"eval.ledger_closure: bundle.dropped_items 에 닫힌 목록 밖 사유 {sorted(set(got) - {'prompt_too_long', *QU.REASONS})}"
+        )
+    for why in ("prompt_too_long", *QU.REASONS):
+        if led["dropped"].get(why, 0) != got.get(why, 0):
+            probs.append(f"eval.ledger_closure: dropped.{why} ≠ bundle.dropped_items 의 {why} 수")
+    return probs
+
+
+def qc_expect(
+    params: EvalParams, root: Path, items_all: list[dict[str, Any]]
+) -> tuple[QU.QcPlan | None, list[str]]:
+    """제외 목록을 출력 루트에서 **처음부터 다시 읽어** 다시 적용(eval.qc_recompute 재료) → (계획, 문제)."""
+    tag = "eval.qc_recompute"
+    lists: list[QU.QcList] = []
+    for r in params.qc or []:
+        d = _find_dir(root, r.content_id)
+        if d is None:
+            return None, [
+                f"{tag}: 제외 목록 {r.content_id} 를 출력 루트에서 찾지 못해 다시 셈하지 못함"
+            ]
+        ql, probs = QU.load(r.content_id, d)
+        if probs:
+            return None, [f"{tag}: {m}" for _i, m in probs]
+        assert ql is not None
+        lists.append(ql)
+    qp = QU.plan(lists, items_all)
+    if qp.problems:
+        return None, [f"{tag}: {m}" for _i, m in qp.problems]
+    return qp, []
+
+
+def qc_problems(art: Path, params: EvalParams, qp: QU.QcPlan | None) -> list[str]:
+    """eval.qc_recompute(eval.md §24.9.1) — 목록 입력이 없으면 새 칸·사유가 하나도 없음, 있으면 bundle.qc·dropped_items 의 qc 사유·measure eval.qc·
+    장부 두 칸이 목록에서 다시 적용한 것과 같음."""
+    tag = "eval.qc_recompute"
+    try:
+        bundle = _json(art / "bundle.json")
+        meas = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"{tag}: bundle·measures 를 읽지 못함 — {e}"]
+    led = (meas.get("eval.ledger") or {}).get("dropped") or {}
+    got = {
+        str(d.get("item_id")): str(d.get("reason"))
+        for d in bundle.get("dropped_items") or []
+        if d.get("reason") in QU.REASONS
+    }
+    if params.qc is None:
+        probs = []
+        if "qc" in bundle or got:
+            probs.append(f"{tag}: 제외 목록 입력이 없는데 bundle.json 에 qc 칸·qc 사유가 있음")
+        if any(k in meas for k in QC_MEASURES) or any(k in led for k in QU.REASONS):
+            probs.append(f"{tag}: 제외 목록 입력이 없는데 measures 에 eval.qc·장부 qc 칸이 있음")
+        return probs
+    if qp is None:
+        return []  # 다시 셈 실패는 qc_expect 가 알림
+    probs = []
+    if bundle.get("qc") != qp.bundle:
+        probs.append(f"{tag}: bundle.qc 가 목록에서 다시 적용한 것과 다름")
+    if got != qp.drops:
+        n = len(set(got.items()) ^ set(qp.drops.items()))
+        probs.append(f"{tag}: bundle.dropped_items 의 qc 사유 문항이 다시 적용한 것과 {n}건 다름")
+    if meas.get(QU.MEASURE) != qp.measure:
+        probs.append(f"{tag}: measure {QU.MEASURE} 가 다시 적용한 것과 다름")
+    for why in QU.REASONS:
+        if led.get(why) != sum(1 for v in qp.drops.values() if v == why):
+            probs.append(f"{tag}: 장부 dropped.{why} 가 다시 적용한 수와 다름")
     return probs
 
 
@@ -1142,15 +1276,21 @@ def postcheck(
         ):  # forms·formcheck 명령의 산출(item_forms·form_sheet·form_check)
             return FF.postcheck(art, body["role"], body["params"], root)
         params = EvalParams.model_validate(body["params"])
-    if suite_items is None or tier is None:
-        sd = _find_dir(
-            root if root is not None else input_root(art.parents[2]), params.suite.content_id
-        )
+    qp: QU.QcPlan | None = None
+    qprobs: list[str] = []
+    if suite_items is None or tier is None or params.qc is not None:
+        rt = root if root is not None else input_root(art.parents[2])
+        sd = _find_dir(rt, params.suite.content_id)
         if sd is None:
             return ["results.items_match_suite: parent 평가 묶음을 출력 루트에서 찾지 못함"]
         allx = SC.load_items(sd)
-        suite_items = allx[: params.limit] if params.limit is not None else allx
-        tier = A.read_tier(sd)
+        if params.qc is not None:  # 목록을 다시 적용한 남은 문항이 채점 대상(eval.qc_recompute)
+            qp, qprobs = qc_expect(params, rt, allx)
+            if qp is not None:
+                allx = [it for it in allx if it["id"] not in qp.drops]
+        if suite_items is None or tier is None:
+            suite_items = allx[: params.limit] if params.limit is not None else allx
+            tier = A.read_tier(sd)
     sel = None
     if params.fewshot_k is not None and params.shots is not None:  # eval.fewshot_recompute
         sel, fprobs = fewshot_expect(
@@ -1171,8 +1311,12 @@ def postcheck(
     probs += forms_problems(
         art, params, suite_items, tier, root if root is not None else input_root(art.parents[2])
     )
+    probs += qprobs + qc_problems(art, params, qp)
     probs += absolute_path_problems(art, machine_roots(), check="eval.no_absolute_paths")
     probs += common_artifact_problems(
-        art, MEASURES + (FORMS_MEASURES if params.forms is not None else ())
+        art,
+        MEASURES
+        + (FORMS_MEASURES if params.forms is not None else ())
+        + (QC_MEASURES if params.qc is not None else ()),
     )
     return probs

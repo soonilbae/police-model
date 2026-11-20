@@ -113,11 +113,12 @@ safety:
 #     deadline: {sample_per_rule: 2}     # 기한 계산 규칙마다 끝에서 끝까지 확인할 문항 수(15 규칙 × 2 = 30 — 설계 범위)
 #     bench:
 #       defect_upper_max: 0.05           # 사람 결정 D2-0566 ① — 판정 단위의 결함률 Wilson 95% 상한이 이 값 이하면 포함
-#       defect_rule: agreed              # 【사람 확인 대기 Q2-203】 agreed = 두 판정자가 모두 결함 코드로 fail 한 행만 결함(엇갈림은 따로 셈·문항은 제외) | not_adopted = 통과 못 한 행 전부
-#       stages: [80, 110, 142, 173, 202] # 【사람 확인 대기 Q2-204】 결함 k 개가 나오면 다음 단계 크기까지 늘림(각 크기 = 결함 k 에서 상한 ≤ 5% 가 되는 최소 n ㉠). [80] 이면 확대 없음
+#       defect_rule: agreed              # 사람 결정 D2-0569 ①(Q2-203 (가)) — agreed = 두 판정자가 모두 결함 코드로 fail 한 행만 결함(엇갈림은 따로 셈·문항은 제외) | not_adopted = 통과 못 한 행 전부
+#       stages: [80, 110, 142, 173, 202] # 사람 결정 D2-0569 ②(Q2-204 (가)) — 결함 k 개가 나오면 다음 단계 크기까지 늘림(각 크기 = 결함 k 에서 상한 ≤ 5% 가 되는 최소 n ㉠). [80] 이면 확대 없음
 #       units:                           # 판정 단위(80 = D2-0566 ①; 하위 단위 나눔은 조사 §4.2 — 설계 범위). 하위 이름은 반입 산출의 하위 칸 값으로 반입 회차 뒤 채움
 #         kbl: [{unit: kbl_2019on, mode: sample, n: 80}, {unit: kbl_pre2019, mode: sample, n: 80}]      # 2019 이전 = 현행 법령 대조(D2-0566 ⑥)
-#         kcl: [{unit: kcl, mode: sample, n: 80}]
+#                                        # 연도 없는 지식·추론 하위(798 — eval.md §25)는 별도 단위 — 하위 이름·단위는 벤치 반입 회차(D2-0571 ③). KMMLU-Pro 법률/비법률은 분야 칸으로 가름(같은 회차)
+#         kcl: [{unit: kcl, mode: sample, n: 80}]                  # 현행 법령 대조 대상(D2-0571 ④ — 규칙 fq-2)
 #         kmmlu_redux: [{unit: kmmlu_redux, mode: sample, n: 80}]
 #         kmmlu_pro: [{unit: kmmlu_pro_nonlaw, mode: sample, n: 80}, {unit: kmmlu_pro_law, mode: sample, n: 80}]
 #         haerae: [{unit: haerae, mode: sample, n: 80}]            # 날짜 이해·가사 복원·수능 출처 하위는 반입에서 빠짐(D2-0566·D2-0567)
@@ -126,10 +127,10 @@ safety:
 #         kobbq: [{unit: kobbq, mode: sample, n: 80}]
 #         koifeval: [{unit: koifeval, mode: sample, n: 80}]
 #         snu_koifeval: [{unit: snu_koifeval, mode: sample, n: 80}]   # 반입(사람 동의 게이트) 뒤
-#         trustbench: [{unit: trustbench, mode: sample, n: 80}]
+#         # 신뢰성 벤치(AI Hub — 학습 허용 원천)는 품질 확인·최종 평가 대상 아님(사람 결정 D2-0571 ①)
 #         kite: [{unit: kite_native, mode: full}]                  # 한국어 고유 100 전수(D2-0566 ③) — KITE 일반 427 은 대상 아님
 #         mmlu_pro: [{unit: mmlu_pro, mode: full, stratified_n: 2000}]   # 분야 칸 비례 층화 2,000 전수, 통과분만 평가(D2-0566 ②)
-#     ground_calib: {items: 100, criteria_ref: eval.geneval.calib_criteria}   # 【사람 확인 대기 Q2-205】 근거 충실성 「근거 적중」 채점 보정 — 문항 수·기준(추천 = 생성 갈래 기준 재사용)
+#     ground_calib: {items: 100, criteria_ref: eval.geneval.calib_criteria}   # 사람 결정 D2-0569 ③(Q2-205 (가)) — 근거 충실성 「근거 적중」 채점 보정 — 문항 수·기준(추천 = 생성 갈래 기준 재사용)
 #     review:                            # 【조율자가 적는 값 — 두 판정이 끝난 뒤】 범위마다 {filled_path, filled_sha256, access_path, access_sha256, judges: 2}. null 이면 qcapply 가 review_pending
 #       polqa: {filled_path: null, filled_sha256: null, access_path: null, access_sha256: null, judges: 2}
 #       held_case: {filled_path: null, filled_sha256: null, access_path: null, access_sha256: null, judges: 2}

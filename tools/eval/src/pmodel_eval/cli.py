@@ -82,6 +82,8 @@ def _measures(
     n_in: int,
     n_taken: int,
     n_too_long: int,
+    n_pool: int | None = None,
+    qc_counts: dict[str, int] | None = None,
     fewshot: dict[str, Any] | None,
     limit: int | None,
     test_knobs: dict[str, str] | None,
@@ -90,6 +92,14 @@ def _measures(
 ) -> dict[str, Any]:
     o = agg["overall"]
     easy = tier == "easy"
+    pool = (
+        n_in if n_pool is None else n_pool
+    )  # 제외 목록(qc)으로 뺀 뒤 남은 문항 — 목록이 없으면 묶음 문항 그대로
+    dropped: dict[str, int] = {"beyond_limit": pool - n_taken, "prompt_too_long": n_too_long}
+    if (
+        qc_counts is not None
+    ):  # qc 입력이 있을 때만 두 칸(없으면 장부 바이트 그대로 — eval.md §24.9.1)
+        dropped.update(qc_counts)
     return {
         "eval.n": o["n"],
         "eval.accuracy": None if easy else o["accuracy"],
@@ -107,11 +117,11 @@ def _measures(
             "unit": "문항",
             "in": n_in,
             "out": n_taken - n_too_long,
-            "dropped": {"beyond_limit": n_in - n_taken, "prompt_too_long": n_too_long},
+            "dropped": dropped,
         },
         "eval.fewshot": fewshot,  # 닫힌 책이면 null(0 과 구분 — eval.md §16.5)
         "eval.test_knobs": test_knobs,
-        "eval.sample": {"limit": limit, "units_in": n_in, "units_taken": n_taken}
+        "eval.sample": {"limit": limit, "units_in": pool, "units_taken": n_taken}
         if limit is not None
         else None,
         "eval.extrapolated_full": None,  # 표본 실행이면 run_evaluate 가 extrap.extrapolate 로 채움
@@ -213,6 +223,9 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         sel is not None
     ):  # 닫힌 책은 새 칸 없음(바이트 불변) — few-shot 만 condition 칸이 생김(eval.md §16.5)
         bundle_doc["condition"] = FS.condition_doc(sel)
+    qcp = plan.qc_plan  # 제외 목록 입력이 있을 때만 새 칸(eval.md §24.9.1)
+    if qcp is not None:
+        bundle_doc["qc"] = qcp.bundle
     sub_doc: dict[str, Any] | None = None
     n_unmarked = 0
     if forms_on:  # 표지 입력이 있을 때만 새 칸(eval.md §18.6)
@@ -249,7 +262,13 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         peak=peak,
         n_in=len(plan.items_all),
         n_taken=len(plan.items),
-        n_too_long=len(plan.dropped),
+        n_too_long=sum(1 for d in plan.dropped if d["reason"] == "prompt_too_long"),
+        n_pool=None if qcp is None else len(plan.items_pool),
+        qc_counts=None
+        if qcp is None
+        else {
+            w: sum(1 for v in qcp.drops.values() if v == w) for w in ("qc_excluded", "qc_unchecked")
+        },
         fewshot=None
         if sel is None
         else {
@@ -271,12 +290,15 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     if forms_on:
         measures["eval.subscores"] = sub_doc
         measures["eval.forms.unmarked_items"] = n_unmarked
+    if qcp is not None:
+        measures["eval.qc"] = qcp.measure
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
         if plan.shots_dir is not None:
             ins.append((plan.shots_m, plan.shots_dir))
         if plan.forms_dir is not None:
             ins.append((plan.forms_m, plan.forms_dir))
+        ins += [(m, d) for _c, d, m in plan.qc_inputs]
         up = extrap.upstream_basis(ins)
         measures["eval.extrapolated_full"] = extrap.extrapolate(
             measures["eval.sample"],
