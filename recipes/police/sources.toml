@@ -1758,3 +1758,108 @@ basis_note = "allganize/IFEval-Ko @54199e3801116897697babf341865741dcd06fc8(2025
 origin_method = "llm_assisted"                     # 사실: 프롬프트 = GPT-4o 번역 + 사람 수정. hf_yisang_hq 와 같은 관례로 지금은 llm_assisted, 계약 판 7(4d) 뒤 llm_prohibited + origin_model = "GPT-4o(번역)"
 review = { level = "none", by = "unknown", coverage = [] }   # spine R5(llm_assisted QA 원천은 필수) — 카드에 사람 검토 범위 기재 없음(_intake/README_Ko.md 「원본 IFEval 대비 수정 사항」: 번역 오류 문항 제거만). 평가 사용 예외는 eval 계약(D2-0169 ②)
 qa_id_fields = [{ subset = "all", field = "key", nullable = false }]   # 원천 문항 번호(342 유일 ㉠)
+
+# ───────────────── 외부 평가 벤치 넷(2026-11-20 — 사람 결정 D2-0572 외부 내려받기 승인 · D2-0566·D2-0567·D2-0548·D2-0549·D2-0574) ─────────────────
+# 반입 = 레시피 단계 intake_bench(ingest register + fetch 파라미터 — 계약 판 19, docs/tools/ingest.md §25). 내려받기는 그 단계 안에서 **한 번만**: 고정 판(40자 커밋)의
+#   명세 파일만 받아 corpus/eval/<이름>/ 에 둠(크기·내용 고정값이 맞아야 자리에 놓임, 읽기 전용), 이미 있으면 받지 않음(네트워크 0). 명세(판·파일·고정값·라이선스 원문 주소)는
+#   config sources.fetch.<원천>(recipes/police/config/ingest.yaml) — 이 파일에는 원천 키를 더 둘 수 없어서(spine 원천 키 목록). 받은 기록 corpus/eval/<이름>/_intake/fetch_<명세 sha 12>.json.
+# 권리(D2-0169 ① 과 같은 평가 전용 꼴 + D2-0572): download·store·evaluate = allow, train·rag_index·serve_output·distribute = deny(적지 않은 행위도 deny).
+#   terms_sha256 = 반입 자리 _intake/LICENSE.<SPDX>.txt 의 sha256(SPDX license-list-data @31ba1a50 원문 — 기존 평가 벤치 _intake 사본과 같은 바이트 ㉠ 2026-11-20).
+# 하위 선택(반입 범위) — 명세에 없는 파일은 받지 않고, 자리에 있으면 시작 전 검사가 거부(inputs.fetch_covers):
+#   HAE-RAE 1.1 = 13 하위 중 일곱(2,202 ㉡ 카드 표) — 수능 출처 넷(csat_law·csat_geo·csat_socio + reading_comprehension — 카드 「sourced from the CSAT」, 1,601) 제외(D2-0567),
+#     날짜 이해(475 — 74% 깨짐 ㉢ 조사 docs/research/2026-11-20_external-bench-qc.md §3.4)·가사 복원(622 — 저작권 글) 제외(D2-0566).
+#   HRM8K = 파일 다섯 모두 받고 KSM 의 수능·경시 출처 행을 원천 칸 category 로 거름(config sources.record_filters.bench_hrm8k — D2-0567).
+#   MMLU-Pro = test 12,032 + validation 70 전체(층화 2,000 은 eval 몫 — D2-0566 ②). 법 분야는 원천 칸 category 그대로(metadata.src).
+#   KITE = 한국어 고유 100(넷 × 25)만 — 일반 427(translated_and_filtered)·합본(culturally_aware_all — 넷과 같은 100) 은 받지 않음(D2-0566 ③).
+#   SNU Ko-IFEval 은 이번 최종 평가에서 뺌(사람 결정 D2-0574) — 행을 두지 않음.
+
+[bench_haerae]                                     # HAE-RAE Bench 1.1 — 한국어 어휘·상식·역사(망각 감시). 하위 일곱 2,202문항(위 머리 주석)
+adapter = "bench_items"                            # 판 19 모양 choice_query_literal(query·options·answer — 보기 목록이면 choice, 속담 복원처럼 "nan" 이면 free)
+location = ["eval/HAE-RAE-1.1/data/*.parquet"]     # 7파일(받는 명세 = config sources.fetch.bench_haerae)
+format = "parquet"
+download = "allow"                                 # 사람 결정 D2-0572(반입 단계 안에서 한 번만)
+store = "allow"
+evaluate = "allow"
+train = "deny"
+rag_index = "deny"
+serve_output = "deny"
+distribute = "deny"                                # CC BY-NC-ND 4.0 — 재배포·변형본 배포 안 함
+retention = "poc_end"
+pending_human_decision = false                     # 사람 결정 D2-0566·D2-0567·D2-0572
+basis = ["D2-0572", "D2-0567", "D2-0566", "D2-0564", "D2-0548", "D2-0169"]
+license = "cc-by-nc-nd-4.0"
+terms_url = "https://huggingface.co/datasets/HAERAE-HUB/HAE_RAE_BENCH_1.1"
+terms_sha256 = "4f3c4a321eb0c73182eee7afa3fe0111e24dec193f2d6febcf4207f26af26839"   # eval/HAE-RAE-1.1/_intake/LICENSE.CC-BY-NC-ND-4.0.txt(SPDX 원문 — 카드 태그 cc-by-nc-nd-4.0, 저장소에 LICENSE 없음)
+cutoff = "hf-revision"
+basis_note = "HAERAE-HUB/HAE_RAE_BENCH_1.1 @b480e81024913f27783d2b05d2f0b10089db19ad(2024-03-30 커밋, 14일 규칙 통과). 카드: 13 과제 4,900 문항, 1.0 의 독해 하위를 저작권 때문에 빼고 수능 독해로 바꿈. 카드에 접근 양식 머리(extra_gated_prompt)가 있으나 저장소는 게이트가 아님(허브 API gated = false ㉠ 2026-11-20). 논문 Son et al., arXiv 2309.02706. 생성 출처: 사람 저작(국립국어원 사전·상식·역사 문항 — 카드). 열 query(지시 + 보기 글을 담은 프롬프트 전체)·options(파이썬 리터럴 목록 글 또는 \"nan\")·answer(\"(B)\" 꼴 또는 속담 글). 쓰임: 평가 전용(망각 감시 — D2-0548). 법률 자문 아님"
+origin_method = "human"
+qa_id_fields = []                                  # 원천 ID 열 없음 — 기록 id = 경로:행 번호
+
+[bench_hrm8k]                                      # HRM8K — 한국어 수학 추론(망각 감시 수학 축). 번역 넷 6,583 + KSM 중 교원임용 전공수학 344(수능·경시 출처 1,084 행은 거름)
+adapter = "bench_items"                            # 판 19 모양 question_answer_original(csv — question·answer·original + KSM original_answer·category·difficulty, MATH question-initial·level·type, OMNI difficulty, MMMLU subject)
+location = ["eval/HRM8K/HRM8K/*.csv"]              # 5파일(받는 명세 = config sources.fetch.bench_hrm8k)
+format = "csv"
+download = "allow"                                 # 사람 결정 D2-0572
+store = "allow"
+evaluate = "allow"
+train = "deny"
+rag_index = "deny"
+serve_output = "deny"
+distribute = "deny"                                # MIT 이나 평가 전용 원천 관례(재배포 안 함 — D2-0169 ① 꼴)
+retention = "poc_end"
+pending_human_decision = false                     # 사람 결정 D2-0567·D2-0572
+basis = ["D2-0572", "D2-0567", "D2-0566", "D2-0548", "D2-0489", "D2-0169", "D2-0068"]
+license = "mit"
+terms_url = "https://huggingface.co/datasets/HAERAE-HUB/HRM8K"
+terms_sha256 = "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"   # eval/HRM8K/_intake/LICENSE.MIT.txt(SPDX 원문 — 카드 태그 mit, 저장소에 LICENSE 없음)
+cutoff = "hf-revision"
+basis_note = "HAERAE-HUB/HRM8K @c360cabf8d733a82455565358b3dc965aab9ba8d(2025-02-14 커밋, 14일 규칙 통과). 논문 Ko et al., arXiv 2501.02448. 카드: KSM 1,428(KMO·KJMO·CSAT·KMS·TQ 출처) + 영어 벤치 번역 6,583(GSM8K·MATH·Omni-MATH·MMMLU), 모두 GPT-4o 번역 뒤 사람 검토(부정확 항목 제거), KSM 은 GPT-4 OCR 뒤 확인. KSM 원천 칸 category 값 다섯 ㉡(허브 통계 2026-11-20): KMO 730·수능/모의고사 210·전공수학 344·KMS 82·KJMO 62 — 수능·경시 출처(KMO·KJMO·KMS·수능/모의고사 = 1,084)는 거름(D2-0567), 전공수학(카드의 TQ = 교원임용경쟁시험)은 남음. 쓰임: 평가 전용(망각 감시 수학 — D2-0489 [3]·D2-0548). GPT-4o 번역이라 D2-0068 ② 범위는 koifeval 과 같은 평가 전용 사용(D2-0169 ②). 법률 자문 아님"
+origin_method = "llm_assisted"                     # 사실: 문항 = GPT-4o 번역(+ KSM 은 GPT-4 OCR) + 사람 검토. koifeval 과 같은 관례
+review = { level = "full", by = "unknown", coverage = ["번역 문항 사람 검토·부정확 항목 제거(카드 Benchmark Formulation)", "KSM OCR 결과 확인(같은 절)"] }   # spine R5(llm_assisted 는 필수)
+qa_id_fields = []                                  # 원천 ID 열 없음 — 기록 id = 경로:행 번호
+
+[bench_mmlu_pro]                                   # MMLU-Pro — 영어 일반(망각 감시 영어 축). test 12,032 + validation 70(5샷 예시)
+adapter = "bench_items"                            # 판 19 모양 choice_option_index(question·options·answer_index + question_id·answer·cot_content·category·src). 법 분야 = 원천 칸 category(law)
+location = ["eval/MMLU-Pro/data/*.parquet"]        # 2파일(받는 명세 = config sources.fetch.bench_mmlu_pro — 실행 스크립트 run_*.py 는 받지 않음)
+format = "parquet"
+download = "allow"                                 # 사람 결정 D2-0572
+store = "allow"
+evaluate = "allow"
+train = "deny"
+rag_index = "deny"
+serve_output = "deny"
+distribute = "deny"                                # MIT 이나 평가 전용 원천 관례(재배포 안 함 — D2-0169 ① 꼴)
+retention = "poc_end"
+pending_human_decision = false                     # 사람 결정 D2-0566 ②·D2-0572
+basis = ["D2-0572", "D2-0566", "D2-0564", "D2-0548", "D2-0489", "D2-0169"]
+license = "mit"
+terms_url = "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro"
+terms_sha256 = "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"   # eval/MMLU-Pro/_intake/LICENSE.MIT.txt(SPDX 원문 — 카드 태그 mit, 저장소에 LICENSE 없음)
+cutoff = "hf-revision"
+basis_note = "TIGER-Lab/MMLU-Pro @b189ec765aa7ed75c8acfea42df31fdae71f97be(2026-05-02 커밋 — test 파일은 2026-01-19 보기 앞 공백 수정판, 14일 규칙 통과). 논문 Wang et al., arXiv 2406.01574. 카드: 원 MMLU 에서 거른 문항 + STEM 웹·TheoremQA·SciBench 문항, GPT-4 로 보기를 넷에서 열로 늘린 뒤 전문가 10인 이상 검토, 카드의 정오 이력(2024-07~2026-01). 표본 결함 23% ㉢(조사 docs/research/2026-11-20_external-bench-qc.md §3.6) — 층화 2,000 두 에이전트 통과분만 평가(D2-0566 ②, eval 몫). 쓰임: 평가 전용(망각 감시 영어 — D2-0489 [3]·D2-0548). 법률 자문 아님"
+origin_method = "llm_assisted"                     # 사실: 보기 = GPT-4 생성(덧붙인 오답 보기) + 전문가 검토
+review = { level = "full", by = "expert", coverage = ["문항·보기 전문가 10인 이상 검토(카드 Expert Review)"] }   # spine R5(llm_assisted 는 필수)
+qa_id_fields = [{ subset = "test-00000-of-00001", field = "question_id", nullable = false },
+                { subset = "validation-00000-of-00001", field = "question_id", nullable = false }]   # 원천 문항 번호(하위마다 — §18.3 ⑤)
+
+[bench_kite]                                       # KITE 한국어 고유 100 — 한국어 고유 형식 지시(삼행시·높임말·숫자 체계·조사 — 넷 × 25)
+adapter = "bench_items"                            # 판 19 모양 instruction_kwargs(instruction·instruction_id_list·kwargs + key·source_kwargs·source_prompt — 모두 null) — 원천 ID 없음(카드 key 비어 있음 ㉢ 조사 §3.10)
+location = ["eval/KITE/culturally_aware_*/test-*.parquet"]   # 4파일(받는 명세 = config sources.fetch.bench_kite — 일반 427·합본은 받지 않음)
+format = "parquet"
+download = "allow"                                 # 사람 결정 D2-0572
+store = "allow"
+evaluate = "allow"
+train = "deny"
+rag_index = "deny"
+serve_output = "deny"
+distribute = "deny"
+retention = "poc_end"
+pending_human_decision = false                     # 사람 결정 D2-0566 ③·D2-0572
+basis = ["D2-0572", "D2-0566", "D2-0549", "D2-0564", "D2-0169"]
+license = "apache-2.0"
+terms_url = "https://huggingface.co/datasets/junkim100/KITE"
+terms_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"   # eval/KITE/_intake/LICENSE.Apache-2.0.txt(SPDX 원문 — 카드 태그 apache-2.0)
+cutoff = "hf-revision"
+basis_note = "junkim100/KITE @b02c5cf191a1fd2691b7154875fef46e2aeedc95(2025-10-23 커밋, 14일 규칙 통과). 논문 arXiv 2510.15558. 카드: KITE Korean 100 = 「created from scratch」(사람 저작), KITE General 427 = IFEval 번역(받지 않음 — D2-0566 ③). 채점 코드 github.com/junkim100/KITE(받지 않음 — eval 몫). 한국어 고유 100 은 전수 두 에이전트 확인 대상(D2-0566 ③). 쓰임: 평가 전용(지시 따르기 보조 — D2-0549). 법률 자문 아님"
+origin_method = "human"
+qa_id_fields = []                                  # 원천 ID 없음 — 기록 id = 경로:행 번호(지시문 sha256 id 는 eval 이 지을 일)

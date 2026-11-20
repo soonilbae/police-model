@@ -9,6 +9,7 @@ JSON 은 이 어댑터만 **고쳐 읽는다**(§18.3 ②): 엄밀한 파싱이 
 from __future__ import annotations
 
 import ast
+import csv
 import hashlib
 import json
 import os
@@ -62,18 +63,29 @@ AUTHORED_EVIDENCE_FIELD = "evidence"
 NO_COORD_EVIDENCE = frozenset({EVIDENCE_COL, AUTHORED_EVIDENCE_FIELD})
 #: authored_items 에서 metadata.src 로 원래 꼴 그대로 옮기는 열(§24 — 중첩 객체를 펴지 않음)
 AUTHORED_STRUCT_COLS = ("branch", "form", "evidence", "elements", "pair", "extras", "authoring")
+# 판 19(§25) — 외부 벤치 넷의 열 모양. 이름은 열의 뜻으로(원천 이름 없음)
+QUERY_LITERAL = "choice_query_literal"         # {query, options(파이썬 리터럴 글 목록 또는 "nan"), answer("(B)" 꼴 또는 글)} — kind 는 행마다(보기 목록이면 choice, "nan"·null 이면 free)
+QUERY_LITERAL_COLS = frozenset({"query", "options", "answer"})
+ANSWER_ORIGINAL = "question_answer_original"   # {question, answer, original(+ 허용 열)} — 번역 문항 + 원문, 답은 글(csv)
+ANSWER_ORIGINAL_ALLOWED = frozenset({"original_answer", "category", "difficulty", "subject", "level", "type", "question-initial"})
+OPTION_INDEX = "choice_option_index"           # {question, options(글 목록), answer_index(0 부터 정수)(+ 허용 열)} — answer(보기 글자)가 있으면 자리와 맞아야 함
+OPTION_INDEX_ALLOWED = frozenset({"question_id", "answer", "cot_content", "category", "src"})
+INSTRUCTION_KWARGS = "instruction_kwargs"      # {instruction, instruction_id_list, kwargs(+ 허용 열)} — 원천 ID 열 없음(위치)
+INSTRUCTION_KWARGS_ALLOWED = frozenset({"key", "source_kwargs", "source_prompt"})
+OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 SHAPE_NAMES = ("choice_letter_columns", "choice_option_list", "choice_option_fields", "choice_answer_text", "short_answer",
-               "rubric_essay", "instruction_constraints", AUTHORED)
+               "rubric_essay", "instruction_constraints", AUTHORED, QUERY_LITERAL, ANSWER_ORIGINAL, OPTION_INDEX, INSTRUCTION_KWARGS)
 KIND_OF = {"choice_letter_columns": "choice", "choice_option_list": "choice", "choice_option_fields": "choice",
            "choice_answer_text": "choice", "short_answer": "free", "rubric_essay": "prompt_only",
-           "instruction_constraints": "prompt_only"}
+           "instruction_constraints": "prompt_only", ANSWER_ORIGINAL: "free", OPTION_INDEX: "choice", INSTRUCTION_KWARGS: "prompt_only"}
 #: 지문 열이 올 수 있는 모양 → 그 모양의 지문 열 집합
 CONTEXT_OF = {"choice_letter_columns": CONTEXT_COLS, "choice_option_fields": frozenset({"Context"}),
               "choice_answer_text": frozenset({"context"}), AUTHORED: frozenset({"context"})}
 #: 질문·지시 열, 보기를 옮긴 뒤 src 에서 빼는 열(정답 열은 옮겼을 때만 뺌)
 QUESTION_COL = {"choice_letter_columns": "question", "choice_option_list": "question", "choice_option_fields": "Question",
                 "choice_answer_text": "question", "short_answer": "content", "rubric_essay": "question",
-                "instruction_constraints": "prompt", AUTHORED: "question"}
+                "instruction_constraints": "prompt", AUTHORED: "question", QUERY_LITERAL: "query", ANSWER_ORIGINAL: "question",
+                OPTION_INDEX: "question", INSTRUCTION_KWARGS: "instruction"}
 
 
 def letters_in(cols: set[str] | frozenset[str]) -> list[str]:
@@ -103,6 +115,14 @@ def shape_matches(cols: list[str] | set[str] | None) -> list[str]:
         out.append("instruction_constraints")
     if cs == AUTHORED_COLS:
         out.append(AUTHORED)
+    if cs == QUERY_LITERAL_COLS:   # 판 19
+        out.append(QUERY_LITERAL)
+    if {"question", "answer", "original"} <= cs and cs <= {"question", "answer", "original", *ANSWER_ORIGINAL_ALLOWED}:
+        out.append(ANSWER_ORIGINAL)
+    if {"question", "options", "answer_index"} <= cs and cs <= {"question", "options", "answer_index", *OPTION_INDEX_ALLOWED}:
+        out.append(OPTION_INDEX)
+    if {"instruction", "instruction_id_list", "kwargs"} <= cs and cs <= {"instruction", "instruction_id_list", "kwargs", *INSTRUCTION_KWARGS_ALLOWED}:
+        out.append(INSTRUCTION_KWARGS)
     return out
 
 
@@ -115,7 +135,7 @@ def id_column(shape: str, cols: set[str] | list[str]) -> str | None:
     """원천 ID 열(§18.2) — 모양 표의 열이 이 파일에 있을 때만(short_answer 의 id 는 열이 있는 파일만)."""
     cs = set(cols)
     col = {"choice_option_fields": "Code", "choice_answer_text": "sample_id", "short_answer": "id",
-           "instruction_constraints": "key", AUTHORED: "item_id"}.get(shape)
+           "instruction_constraints": "key", AUTHORED: "item_id", OPTION_INDEX: "question_id"}.get(shape)
     return col if col in cs else None
 
 
@@ -165,15 +185,58 @@ def load_json(path: Path) -> tuple[Any, int]:
 
 
 def item_format(path: str | Path) -> str | None:
-    """문항 파일 확장자(json·jsonl·parquet) 또는 None(문항 파일이 아님 — §18.3 ⑨)."""
+    """문항 파일 확장자(json·jsonl·parquet·csv — csv 는 판 19 §25) 또는 None(문항 파일이 아님 — §18.3 ⑨)."""
+    if Path(str(path)).suffix.lower() == ".csv":
+        return "csv"
     f = H.fmt_of(path)
     return f if f in ("json", "jsonl", "parquet") else None
+
+
+# ── csv(판 19 §25) — 머리줄 = 열 이름, 칸은 모두 글(빈 칸 = 빈 글), 따옴표 안 줄바꿈 허용. 머리줄과 칸 수가 다른 줄은 그 레코드의 형식 오류 ──
+CSV_FIELD_LIMIT = 1 << 26
+
+
+def _csv_rows(path: Path) -> Iterator[list[str]]:
+    csv.field_size_limit(CSV_FIELD_LIMIT)
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        yield from csv.reader(fh, strict=True)
+
+
+def csv_header(path: Path) -> list[str]:
+    """머리줄(열 이름 — NFC 하지 않음, 원천 그대로). 비었거나 겹친 이름이면 ValueError."""
+    head = next(iter(_csv_rows(path)), None)
+    if not head:
+        raise ValueError("csv 머리줄이 없음")
+    if len(set(head)) != len(head) or any(not h for h in head):
+        raise ValueError(f"csv 머리줄의 열 이름이 비었거나 겹침: {head}")
+    return head
+
+
+def csv_count(path: Path) -> int:
+    it = _csv_rows(path)
+    next(it, None)
+    return sum(1 for _r in it)
+
+
+def csv_slice(path: Path, start: int, stop: int | None) -> Iterator[tuple[int, Any]]:
+    head = csv_header(path)
+    it = _csv_rows(path)
+    next(it, None)
+    for i, r in enumerate(it):
+        if stop is not None and i >= stop:
+            return
+        if i < start:
+            continue
+        yield i + 1, (dict(zip(head, r, strict=True)) if len(r) == len(head)
+                      else H.BadRecord(f"csv 칸 수 {len(r)} ≠ 머리줄 {len(head)}"))
 
 
 def schema_columns(path: Path) -> list[str] | None:
     """파일의 열 집합 — parquet = 꼬리의 스키마, jsonl·JSON = **모든 원소 키의 합집합**(§18.2). 읽지 못하면 None."""
     f = item_format(path)
     try:
+        if f == "csv":
+            return csv_header(path)
         if f == "parquet":
             return list(pq.read_schema(path).names)
         keys: dict[str, None] = {}
@@ -196,7 +259,7 @@ def schema_columns(path: Path) -> list[str] | None:
                 if isinstance(x, dict):
                     keys.update(dict.fromkeys(x))
             return list(keys) or None
-    except (OSError, ValueError):
+    except (OSError, ValueError, csv.Error, UnicodeDecodeError):
         return None
     return None
 
@@ -206,6 +269,12 @@ def count_records(path: Path) -> tuple[int, str | None]:
     f = item_format(path)
     if f is None:
         return 0, None
+    if f == "csv":
+        try:
+            csv_header(path)
+            return csv_count(path), None
+        except Exception as e:  # noqa: BLE001 — 깨진 파일은 표시할 일
+            return 1, f"{type(e).__name__}: {str(e)[:200]}"
     if f == "json":
         try:
             d, _n = load_json(path)
@@ -250,6 +319,12 @@ def describe_file(path: Path, rel: str) -> dict[str, Any]:
 
 def read_slice(path: Path, start: int, stop: int | None, columns: list[str] | None = None) -> Iterator[tuple[int, Any]]:
     """원천 순서의 레코드 [start, stop)(0 부터)를 (위치(1 부터), 행 dict | BadRecord) 로 — hfdata.read_slice 와 같은 약속, JSON 만 고쳐 읽음."""
+    if item_format(path) == "csv":
+        try:
+            yield from csv_slice(path, start, stop)
+        except (OSError, ValueError, csv.Error, UnicodeDecodeError) as e:
+            raise InputReadError(f"{path}: {type(e).__name__}: {str(e)[:150]}") from e
+        return
     if item_format(path) != "json":
         yield from H.read_slice(path, start, stop, columns)
         return
@@ -468,6 +543,9 @@ def build(*, source: str, shape: str, cols: list[str] | set[str], row: dict[str,
     if shape == AUTHORED:   # 판 18(§24): kind 는 행마다, metadata.src 는 원래 꼴 그대로, 근거 좌표 없음
         return build_authored(source=source, cols=cols, row=row, rel=rel, pos=pos, origin_method=origin_method,
                               origin_model=origin_model, raw_id=raw_id, raw_sha=raw_sha)
+    if shape in V19_SHAPES:   # 판 19(§25): 외부 벤치 넷의 열 모양
+        return build_v19(source=source, shape=shape, cols=cols, row=row, rel=rel, pos=pos, split=split, origin_method=origin_method,
+                         origin_model=origin_model, raw_id=raw_id, raw_sha=raw_sha)
     item = src_item_id(shape, cols, row, rel, pos)
     kind = KIND_OF[shape]
     qcol = QUESTION_COL[shape]
@@ -574,6 +652,118 @@ def build(*, source: str, shape: str, cols: list[str] | set[str], row: dict[str,
     if rec["prompt"]["question"] is None and rec["prompt"]["instruction"] is None:
         flags.add("prompt_missing")
     return Item(Q.finish(rec, flags, []), doc)
+
+
+# ── 판 19(§25) 모양 넷 ───────────────────────────────────────────────────────
+V19_SHAPES = frozenset({QUERY_LITERAL, ANSWER_ORIGINAL, OPTION_INDEX, INSTRUCTION_KWARGS})
+_PAREN_LETTER = re.compile(r"^\(([A-Z])\)$")
+
+
+def literal_options(v: Any) -> list[str] | None:
+    """choice_query_literal 의 `options` — 파이썬 리터럴 글 목록이면 그 목록, 글 "nan"(앞뒤 공백 뺌)·null 이면 None(보기 없는 문항 → free).
+    그 밖(리터럴이 아님·목록이 아님·원소가 글이 아님·빈 목록)은 RowError. 리터럴만 읽고 코드를 실행하지 않음."""
+    if v is None or (isinstance(v, str) and v.strip() == "nan"):
+        return None
+    if not isinstance(v, str):
+        raise H.RowError(f"options 가 글이 아님({type(v).__name__})")
+    try:
+        lit = ast.literal_eval(v.strip())
+    except (ValueError, SyntaxError, MemoryError, RecursionError, TypeError) as e:
+        raise H.RowError(f"options 를 파이썬 리터럴로 읽지 못함({type(e).__name__})") from e
+    if not isinstance(lit, list) or not lit or any(not isinstance(x, str) for x in lit):
+        raise H.RowError("options 가 비지 않은 글 목록이 아님")
+    return lit
+
+
+def v19_kind(shape: str, row: dict[str, Any]) -> str:
+    if shape == QUERY_LITERAL:
+        return "free" if literal_options(row.get("options")) is None else "choice"
+    return KIND_OF[shape]
+
+
+def build_v19(*, source: str, shape: str, cols: list[str] | set[str], row: dict[str, Any], rel: str, pos: int, split: str,
+              origin_method: str, origin_model: str | None, raw_id: str, raw_sha: str) -> Item:
+    """판 19(§25) 행 하나 → QA 기록(지문 문서 없음 — 네 모양 모두 지문 열이 없음). 형식이 표 밖이면 RowError."""
+    item = src_item_id(shape, cols, row, rel, pos)
+    qcol = QUESTION_COL[shape]
+    q = _text(row, qcol)
+    drop: set[str] = {qcol}
+    flags: set[str] = set()
+    labels: list[dict[str, Any]] = []
+    options: list[str] = []
+    idx: int | None = None
+    ans_text: str | None = None
+    kind = v19_kind(shape, row)
+    if shape == QUERY_LITERAL:
+        lit = literal_options(row.get("options"))
+        drop.add("options")
+        a = _text(row, "answer")
+        if lit is not None:
+            options = lit
+            m = _PAREN_LETTER.match(a or "")
+            k = OPTION_LETTERS.index(m.group(1)) if m else -1
+            if 0 <= k < len(options):
+                idx = k
+                drop.add("answer")
+        else:
+            ans_text = Q.text_or_none(a)
+            drop.add("answer")
+    elif shape == ANSWER_ORIGINAL:
+        ans_text = Q.text_or_none(_text(row, "answer"))
+        drop.add("answer")
+    elif shape == OPTION_INDEX:
+        options = _strings(row, "options")
+        drop.add("options")
+        ai = row.get("answer_index")
+        letter = row.get("answer") if "answer" in set(cols) else None
+        if letter is not None and not isinstance(letter, str):
+            raise H.RowError(f"answer 가 글이 아님({type(letter).__name__})")
+        if (type(ai) is int and 0 <= ai < len(options) and ai < len(OPTION_LETTERS)
+                and (letter is None or letter == OPTION_LETTERS[ai])):
+            idx = ai
+            drop |= {"answer_index"} | ({"answer"} if "answer" in set(cols) else set())
+    else:   # INSTRUCTION_KWARGS
+        labels = [{"field": "instruction_id_list", "value": H.nfc(x)} for x in _strings(row, "instruction_id_list")]
+        drop.add("instruction_id_list")
+    opts = [H.nfc(o) for o in options]
+    rec = Q.skeleton(source=source, kind=kind, subset=subset_of(rel), src_item_id=item, group_id=group_id(source, q, "", opts),
+                     src=H.flatten_src(row, drop), src_split=split, origin_method=origin_method, raw_file_id=raw_id, raw_sha256=raw_sha,
+                     context_mode="none", origin_model=origin_model)
+    if shape == INSTRUCTION_KWARGS:
+        rec["prompt"]["instruction"] = Q.text_or_none(q)
+    else:
+        rec["prompt"]["question"] = Q.text_or_none(q)
+    if kind == "choice":
+        rec["prompt"]["options"] = [{"text": o, "src_pos": i} for i, o in enumerate(opts)]
+        if idx is not None:
+            rec["answer"]["choice_index"] = idx
+            rec["answer"]["text"] = opts[idx]
+        else:
+            flags.add("answer_not_in_options")
+    elif kind == "free":
+        rec["answer"]["text"] = ans_text
+        if ans_text is None:
+            flags.add("answer_missing")
+    else:
+        rec["answer"]["labels"] = labels
+        if not labels:
+            flags.add("answer_missing")
+    rec["evidence"] = []
+    if rec["prompt"]["question"] is None and rec["prompt"]["instruction"] is None:
+        flags.add("prompt_missing")
+    return Item(Q.finish(rec, flags, []), None)
+
+
+def filter_hit(filters: list[Any], subset: str, row: dict[str, Any]) -> int | None:
+    """판 19(§25) record_filters — 이 하위 레코드의 원천 열 값(글, NFC)이 어느 규칙의 values 안이면 그 규칙 번호(0 부터), 아니면 None."""
+    for k, f in enumerate(filters):
+        fs, fld, vals = (f.subset, f.field, f.values) if hasattr(f, "subset") else (f["subset"], f["field"], f["values"])
+        if fs != subset:
+            continue
+        v = row.get(fld)
+        if isinstance(v, str) and H.nfc(v) in {H.nfc(x) for x in vals}:
+            return k
+    return None
 
 
 # ── census 보조(제품 쪽): 파일 모양 셈 ─────────────────────────────────────

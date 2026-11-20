@@ -63,7 +63,7 @@ from .shards import (
 )
 
 TOOL = "ingest"
-CONTRACT_VERSION = 18          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
+CONTRACT_VERSION = 19          # tool.toml [tool].contract_version 과 같아야 함(계약 시험이 대조)
 ENGINE = "builtin"
 BOX_THRESHOLD = 0.9          # 괘선 표 열 일치 임계(v1 사람 결정 2026-08-30 값). config.yaml 후보로 보고
 JSON_FILES_PER_CHUNK = 250
@@ -1313,7 +1313,7 @@ def run(params: RegisterParams, env: Env) -> Result:
         meas = raw_measures(entries, facts, dup_groups, params=params)
         meas.update(records_measures(facts["records"], params))
         meas["ingest.json_repairs"] = facts["json_repairs"]   # 판 13(both): bench_items 만 값, 그 밖은 null
-        meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, [])   # 판 15(both): raw 는 0 값 dict, 목록이 비면 null
+        meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, [], params.record_filters)   # 판 15(both): raw 는 0 값 dict, 목록이 비면 null
         meas["ingest.ledger"] = ledger.build(
             ledger.file_fields(located=facts["files_located"], registered=facts["input_files"], junk=record_junk(entries)),
             meas, record_stubs(entries), emitted=None, units={})
@@ -1451,7 +1451,8 @@ def _text_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[st
     wall_text = time.time() - t1   # 외삽에는 반올림 전 값
     meas = text_measures(receipts, mst, raw_entries, raw_meas, wall_text, params)
     declared_ids = [i for r in receipts for i in r.get("declared_ids", [])]   # 판 15
-    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids)
+    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids, params.record_filters,
+                                                                       {k: v for r in receipts for k, v in (r.get("filtered") or {}).items()})
     meas["ingest.ledger"] = ledger.build(
         {k: raw_meas["ingest.ledger"][k] for k in ledger.FILE_FIELDS}, meas, record_stubs(raw_entries.values()),
         emitted=sum(int(r.get("with_output", 0)) for r in receipts), units={"documents": meas["ingest.documents"]},
@@ -1527,7 +1528,8 @@ def _qa_stage(params: RegisterParams, env: Env, raw_entries: dict[str, dict[str,
                                       if params.languages_allowed is not None else None))
     meas.update(qaflow.qa_measures(recs, receipts, mst, params.adapter))
     declared_ids = [i for r in receipts for i in r.get("declared_ids", [])]   # 판 15
-    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids)
+    meas["ingest.records_declared_excluded"] = ledger.declared_measure(params.record_exclusions, declared_ids, params.record_filters,
+                                                                       {k: v for r in receipts for k, v in (r.get("filtered") or {}).items()})
     if params.adapter == benchitems.ADAPTER:   # 판 13(qa_side): 문항을 읽은 파일의 모양별 파일 수·레코드 수
         meas["ingest.qa_file_shapes"] = benchitems.shapes_measure(qa_plan)
     if params.language_index is not None:   # 판 11: 색인 셈 + 대상 하위 레코드의 판정 합(청크 receipt 합)

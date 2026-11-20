@@ -541,7 +541,7 @@ def _closures(params: Any, corpus: Path, raw: dict[str, dict[str, Any]], docs: d
     wo = meas.get("ingest.qa_records_without_output")
     lang = meas.get("ingest.records_language_register_only")
     declared = len(census.get("declared_ids", []))   # 판 15(§21.2): 선언한 기록 제외 — 원천을 다시 읽어 센 수
-    want_decl = ledger.declared_measure(params.record_exclusions, census.get("declared_ids", []))
+    want_decl = ledger.declared_measure(params.record_exclusions, census.get("declared_ids", []), params.record_filters, census.get("filtered"))
     if meas.get("ingest.records_declared_excluded") != want_decl:
         probs.append(f"ingest.qa_record_closure: records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ 원천에서 다시 센 값 {want_decl!r}")
     lang_want = census.get("language_excluded", 0) if params.languages_allowed is not None else None

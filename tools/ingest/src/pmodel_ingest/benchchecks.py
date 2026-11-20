@@ -7,6 +7,7 @@ parquet 읽기(pyarrow), 레코드 구조 뼈대의 키 이름(qa.KIND_SHAPE 같
 from __future__ import annotations
 
 import ast
+import csv
 import hashlib
 import json
 import math
@@ -38,6 +39,14 @@ def load(path: Path) -> tuple[list[dict[str, Any]], int]:
     ext = path.suffix.lower()
     if ext == ".parquet":
         return pq.read_table(path).to_pylist(), 0
+    if ext == ".csv":   # 판 19(§25): 머리줄 = 열, 칸 수가 다른 줄은 None(형식 오류 하나)
+        csv.field_size_limit(1 << 26)
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.reader(fh, strict=True))
+        if not rows or not rows[0] or len(set(rows[0])) != len(rows[0]) or any(not h for h in rows[0]):
+            raise ValueError("csv 머리줄")
+        head = rows[0]
+        return [dict(zip(head, r, strict=True)) if len(r) == len(head) else None for r in rows[1:]], 0
     if ext == ".jsonl":
         out: list[Any] = []
         for ln in path.read_bytes().split(b"\n"):
@@ -63,7 +72,7 @@ def load(path: Path) -> tuple[list[dict[str, Any]], int]:
 
 
 def is_item_file(path: Path) -> bool:
-    return path.suffix.lower() in (".json", ".jsonl", ".parquet")
+    return path.suffix.lower() in (".json", ".jsonl", ".parquet", ".csv")
 
 
 def count(path: Path) -> int:
@@ -95,6 +104,15 @@ _EXACT = {
     # 판 18(§24) — 에이전트 저작 평가 문항(열 집합 정확히 이것)
     "authored_items": {"item_id", "branch", "form", "question", "context", "options", "answer_index", "answer_text", "evidence",
                        "elements", "pair", "extras", "authoring"},
+    # 판 19(§25)
+    "choice_query_literal": {"query", "options", "answer"},
+}
+#: 판 19(§25) — (필수 열, 허용 열) 모양 셋
+_RANGED = {
+    "question_answer_original": ({"question", "answer", "original"},
+                                 {"original_answer", "category", "difficulty", "subject", "level", "type", "question-initial"}),
+    "choice_option_index": ({"question", "options", "answer_index"}, {"question_id", "answer", "cot_content", "category", "src"}),
+    "instruction_kwargs": ({"instruction", "instruction_id_list", "kwargs"}, {"key", "source_kwargs", "source_prompt"}),
 }
 #: 좌표 없이 실리는 근거의 src_field(판 13 supporting_precedents · 판 18 evidence) — evidence_unlocated 를 붙이지 않음
 NO_COORD_EVIDENCE = frozenset({"supporting_precedents", "evidence"})
@@ -120,6 +138,7 @@ def shapes(cols: set[str]) -> list[str]:
     if {"content", "answer"} <= cols and not (cols - {"content", "answer", "category", "url_0", "url_1", "url_2", "url_3", "url_4",
                                                        "id", "answer_type", "translated_content", "translated_answer"}):
         out.append("short_answer")
+    out += [n for n, (need, extra) in _RANGED.items() if need <= cols and not (cols - need - extra)]
     return out
 
 
@@ -273,10 +292,105 @@ def _authored(cols: set[str], row: dict[str, Any], rel: str, pos: int, source: s
     }
 
 
+def _v19(shape: str, cols: set[str], row: dict[str, Any], rel: str, pos: int, source: str) -> dict[str, Any]:
+    """판 19(§25) 모양 넷의 기대 기록 — 계약 문안에서 다시 지음(제품 benchitems.build_v19 를 부르지 않음). 지문 문서 없음."""
+    ident = str(pos)
+    if shape == "choice_option_index" and "question_id" in cols:
+        v = row.get("question_id")
+        if isinstance(v, bool) or v is None:
+            raise Bad("원천 ID 가 비었음")
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+        if isinstance(v, int):
+            ident = str(v)
+        elif isinstance(v, str) and v.strip():
+            ident = N(v)
+        else:
+            raise Bad("원천 ID 형")
+    item = f"{rel}:{ident}"
+    qcol = {"choice_query_literal": "query", "question_answer_original": "question", "choice_option_index": "question",
+            "instruction_kwargs": "instruction"}[shape]
+    q = _s(row.get(qcol), "질문")
+    moved = {qcol}
+    opts: list[str] = []
+    cidx: int | None = None
+    ans: str | None = None
+    labels: list[tuple[str, Any]] = []
+    if shape == "choice_query_literal":
+        ov = row.get("options")
+        moved.add("options")
+        a = _s(row.get("answer"), "answer")
+        if ov is None or (isinstance(ov, str) and ov.strip() == "nan"):
+            kind = "free"
+            ans = None if _blank(a) else N(a)
+            moved.add("answer")
+        else:
+            if not isinstance(ov, str):
+                raise Bad("options")
+            try:
+                lit = ast.literal_eval(ov.strip())
+            except (ValueError, SyntaxError, MemoryError, RecursionError, TypeError) as e:
+                raise Bad("options 리터럴") from e
+            if not isinstance(lit, list) or not lit or not all(isinstance(x, str) for x in lit):
+                raise Bad("options 목록")
+            kind, opts = "choice", lit
+            m = re.fullmatch(r"\(([A-Z])\)", a or "")
+            if m and ord(m.group(1)) - 65 < len(opts):
+                cidx = ord(m.group(1)) - 65
+                moved.add("answer")
+    elif shape == "question_answer_original":
+        kind = "free"
+        a = _s(row.get("answer"), "answer")
+        ans = None if _blank(a) else N(a)
+        moved.add("answer")
+    elif shape == "choice_option_index":
+        kind = "choice"
+        opts = _list(row.get("options"), "options")
+        moved.add("options")
+        ai, letter = row.get("answer_index"), row.get("answer")
+        if letter is not None and not isinstance(letter, str):
+            raise Bad("answer")
+        if type(ai) is int and 0 <= ai < min(len(opts), 26) and (letter is None or letter == chr(65 + ai)):
+            cidx = ai
+            moved |= {"answer_index", "answer"} & cols | {"answer_index"}
+    else:
+        kind = "prompt_only"
+        labels = [("instruction_id_list", N(x)) for x in _list(row.get("instruction_id_list"), "instruction_id_list")]
+        moved.add("instruction_id_list")
+    qtext = None if _blank(q) else N(q)
+    flags: set[str] = set()
+    if kind == "choice" and cidx is None:
+        flags.add("answer_not_in_options")
+    if kind == "free" and ans is None:
+        flags.add("answer_missing")
+    if kind == "prompt_only" and not labels:
+        flags.add("answer_missing")
+    if qtext is None:
+        flags.add("prompt_missing")
+    excl = next((x for x in ("prompt_missing", "answer_missing", "answer_not_in_options") if x in flags), None)
+
+    def w(x: Any) -> str:
+        return "".join(ch for ch in N(x if isinstance(x, str) else "") if not ch.isspace())
+
+    body = w(q) + "\n" + "\n" + "\n".join(sorted(w(o) for o in opts))
+    return {
+        "item": item, "kind": kind, "subset": rel.rsplit(".", 1)[0] if "." in rel.rsplit("/", 1)[-1] else rel,
+        "question": qtext if shape != "instruction_kwargs" else None,
+        "instruction": qtext if shape == "instruction_kwargs" else None,
+        "options": [N(o) for o in opts], "choice_index": cidx,
+        "answer_text": N(opts[cidx]) if (kind == "choice" and cidx is not None) else (ans if kind == "free" else None),
+        "labels": labels, "evidence": [], "ev_field": "supporting_precedents", "flags": sorted(flags), "exclude": excl,
+        "doc": None, "group": f"{source}:q:{hashlib.sha256(body.encode('utf-8')).hexdigest()[:16]}",
+        "src": _leaf_src(row, moved),
+    }
+
+
 def expect(shape: str, cols: set[str], row: dict[str, Any], rel: str, pos: int, source: str) -> dict[str, Any]:
     """기록의 기대 모양. 형식이 표 밖이면 Bad."""
     if shape == "authored_items":
         return _authored(cols, row, rel, pos, source)
+    if shape in ("choice_query_literal", "question_answer_original", "choice_option_index", "instruction_kwargs"):   # 판 19
+        return _v19(shape, cols, row, rel, pos, source)
     idc = _IDCOL.get(shape)
     if idc in cols:
         v = row.get(idc)
@@ -425,7 +539,8 @@ def rec_digest(r: dict[str, Any]) -> str:
                 dr["src_key"] if dr else None, r["triage"]["flags"], r["triage"]["exclude_reason"], r["group_id"], m["src_split"], m["src"]])
 
 
-def scan(path: Path, rel: str, raw_id: str, source: str, n_read: int, declared: frozenset[str] = frozenset()) -> dict[str, Any]:
+def scan(path: Path, rel: str, raw_id: str, source: str, n_read: int, declared: frozenset[str] = frozenset(),
+         filters: list[tuple[str, str, tuple[str, ...]]] | None = None) -> dict[str, Any]:
     """문항 파일 하나(앞 n_read 레코드)를 다시 읽어 센다: shape·repairs·errors·items·exp(Counter[(raw_id, 기록 키, digest)])·docs(Counter[(raw_id, 문서 id, 방언, text sha)])·declared(선언한 기록 제외로 뺀 src_item_id 목록, 판 15)·
     chars(질문·지시·보기·답 글자 수)·labels(Counter)·ctx_docs(문서를 내는 레코드 수)·ctx_chars(raw 문서 글자)."""
     rows, repairs = load(path)
@@ -436,7 +551,7 @@ def scan(path: Path, rel: str, raw_id: str, source: str, n_read: int, declared: 
     cand = shapes(cols)
     out: dict[str, Any] = {"shape": cand[0] if len(cand) == 1 else None, "repairs": repairs, "errors": 0, "items": 0, "chars": 0,
                            "labels": Counter(), "exp": Counter(), "docs": Counter(), "ctx_docs": 0, "ctx_chars_raw": 0, "n": len(rows),
-                           "declared": []}
+                           "declared": [], "filtered": {}}
     if out["shape"] is None:
         return out
     split = "none" if out["shape"] == "authored_items" else split_token(path.name)   # 판 18(§24): src_split = none
@@ -451,6 +566,12 @@ def scan(path: Path, rel: str, raw_id: str, source: str, n_read: int, declared: 
             continue
         if e["item"] in declared:   # 판 15(§21.2): 선언한 기록 제외 — 기록도 지문 문서도 내지 않음(읽은 레코드에는 들고 문항 수에는 안 듦)
             out["declared"].append(e["item"])
+            continue
+        hit = next((k for k, (fs, fld, vals) in enumerate(filters or []) if fs == e["subset"] and isinstance(row.get(fld), str)
+                    and N(row[fld]) in {N(v) for v in vals}), None)   # 판 19(§25): 원천 칸 거름(규칙 번호)
+        if hit is not None:
+            out["declared"].append(e["item"])
+            out["filtered"][e["item"]] = hit
             continue
         out["items"] += 1
         out["exp"][(raw_id, e["item"], expect_digest(e, split))] += 1

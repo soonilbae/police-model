@@ -144,6 +144,8 @@ def jobs_for(stage: str, params: Any, files: list[dict[str, Any]], chunk_dir: Pa
             "prefix": prefix, "id_fields": _id_fields(params), "doc_kind": _doc_kind(params),
             "languages": list(params.languages_allowed) if params.languages_allowed is not None else None,
             "declared": sorted(x.id for x in params.record_exclusions) if params.adapter == B.ADAPTER else []}   # 판 15(§21.2)
+    if params.adapter == B.ADAPTER and params.record_filters:   # 판 19(§25): 원천 칸 거름 — 있을 때만 청크에 실음(없는 run 의 청크 서명 불변)
+        base["filters"] = [x.model_dump(mode="json") for x in params.record_filters]
     out: list[tuple[str, dict[str, Any]]] = []
     if params.adapter == J.ADAPTER:   # 판 14: 청크 = 파일 하나(JSON 은 통째 파싱), 레코드 구간 [0, 행 상한)
         base = {**base, "id_fields_nullable": [[f.field, f.nullable] for f in params.id_fields], "title_scope": params.title_case_scope}
@@ -226,6 +228,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
           "with_output": 0, "without_output": 0, "language_excluded": 0}
     tbox: list[float | None] = [None]   # 판 15(§21.4): 이 청크가 첫 레코드를 처리하기 시작한 시각(time.monotonic) — 영수증 t_first
     declared_ids: list[str] = []   # 판 15: 이 청크에서 선언한 기록 제외로 뺀 src_item_id
+    filtered: dict[str, int] = {}   # 판 19: 그중 원천 칸 거름으로 뺀 것 → 규칙 번호
     langs = job.get("languages")
     li_st: Counter = Counter()   # 판 11 qa_language_index 의 청크 몫
     sc_st: Counter = Counter()   # 판 12 qa_language_script 의 청크 몫
@@ -279,6 +282,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
     elif adapter == B.ADAPTER:   # 판 13(§18.3): 행 하나 → QA 기록 + (지문이 있으면) 지문 문서. text 단계도 기록 전체를 검증해 문서는 기록이 서는 행에서만 냄(고아 지문 방지)
         seen_docs: set[str] = set()
         decl = set(job.get("declared") or ())
+        filters = job.get("filters") or []
         for pos, row in _mark(B.read_slice(path, start, stop, None), tbox):
             st["records"] += 1
             if isinstance(row, H.BadRecord):
@@ -292,6 +296,10 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
                 continue
             if item.rec["metadata"]["src_item_id"] in decl:   # 판 15(§21.2): 선언한 기록 제외 — 기록도 지문 문서도 안 냄, 장부 declared
                 declared_ids.append(item.rec["metadata"]["src_item_id"])
+                continue
+            if filters and (fk := B.filter_hit(filters, subset, row)) is not None:   # 판 19(§25): 원천 칸 거름 — 장부 declared(규칙 번호를 함께)
+                declared_ids.append(item.rec["metadata"]["src_item_id"])
+                filtered[item.rec["metadata"]["src_item_id"]] = fk
                 continue
             if stage == "text":
                 if item.doc is None:
@@ -403,7 +411,8 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
                 "hashes": hashes, "current_ids": [], "join_missing": 0, "join_empty": {}, "join_used": False,
                 "roles": dict(roles), "embedded": st["embedded"], "embedded_without_items": 0,
                 "with_output": st["with_output"], "without_output": st["without_output"],
-                "language_excluded": st["language_excluded"], "declared_ids": declared_ids, "parse_s": _prelude(t_chunk, tbox), "t_first": tbox[0]}
+                "language_excluded": st["language_excluded"], "declared_ids": declared_ids, "parse_s": _prelude(t_chunk, tbox), "t_first": tbox[0],
+                **({"filtered": filtered} if filtered else {})}
     om = job.get("origin") or {}
     third = om.get("third_party_excerpt") or []
     for r in recs:
@@ -417,6 +426,7 @@ def process_hf_chunk(job: dict[str, Any]) -> dict[str, Any]:
     return {"records": st["records"], "parse_errors": parse_errors, "qa_records": len(recs),
             "items_read": st["items_read"], "with_output": st["with_output"], "without_output": st["without_output"],
             "language_excluded": st["language_excluded"], "declared_ids": declared_ids, "parse_s": _prelude(t_chunk, tbox), "t_first": tbox[0],
+            **({"filtered": filtered} if filtered else {}),
             "side": dict.fromkeys(QA_SIDE, 0),
             "lang_index": {k: li_st.get(k, 0) for k in LANG_INDEX_COUNTS},
             "lang_script": {k: sc_st.get(k, 0) for k in LANG_SCRIPT_COUNTS}}
@@ -445,6 +455,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
     read = {f["raw_id"]: f["n_read"] for f in files}
     bench: dict[str, Any] = {"exp": Counter(), "docs": Counter(), "repairs": [0, 0], "shapes": {}}   # 판 13
     declared_all: list[str] = []   # 판 15: 선언한 기록 제외로 빠진 src_item_id
+    filtered_all: dict[str, int] = {}   # 판 19: 그중 원천 칸 거름 → 규칙 번호
     for f in files:
         p = Path(f["disk"])
         n = f["n_read"]
@@ -483,8 +494,10 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
             with_out += k
         elif ad == B.ADAPTER:   # 판 13: 원천을 독립 사본(benchchecks)으로 다시 읽어 기록·문서의 기대값을 지음
             sc = BC.scan(p, H.rel_of(f["rel"], H.common_prefix(params.inputs)), f["raw_id"], params.source, n,
-                         frozenset(x.id for x in params.record_exclusions))
+                         frozenset(x.id for x in params.record_exclusions),
+                         [(x.subset, x.field, tuple(x.values)) for x in params.record_filters])
             declared_all.extend(sc["declared"])
+            filtered_all.update(sc["filtered"])
             items[f["raw_id"]] = sc["items"]
             with_out += sc["items"]
             errors += sc["errors"]
@@ -555,7 +568,7 @@ def census(params: Any, corpus: Path, raw: dict[str, dict[str, Any]]) -> dict[st
             "embedded": embedded, "embedded_without_items": 0, "errors": errors, "read": read, "chars": chars,
             "context_chars": context_chars, "labels": labels, "language_excluded": lang_out,
             "docs_records": docs_rec,
-            "bench": bench if ad == B.ADAPTER else None, "declared_ids": sorted(declared_all),
+            "bench": bench if ad == B.ADAPTER else None, "declared_ids": sorted(declared_all), "filtered": filtered_all,
             "script": ({"records_judged": scr_count["judged"], "no_letters": scr_count["no_letters"], "below_ratio": scr_count["below_ratio"],
                         "emitted": scr_count["emitted"]} if (ad == "hf_sft_chat" and params.language_script_subsets) else None),
             "script_want": scr_want,

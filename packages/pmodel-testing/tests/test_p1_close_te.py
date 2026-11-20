@@ -200,6 +200,13 @@ NEW_KEYS_SINCE_BASE = (
         "cpt.training",  # D2-0563 ②~⑥: 본 크기 학습 값(일정·길이·마스킹·메모리·체크포인트·망각 경보·출발 전 점검) — 잎 전부 한 키, docs/tools/cpt.md §15
         "compute.gpu_peak_bf16_tflops",  # cpt 판 3 출발 전 점검의 MFU(장비 값 — D2-0429 한 곳), docs/tools/cpt.md §15.9 ⑥
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
+        # 2026-11-20 외부 평가 벤치 반입(사람 결정 D2-0572 — ingest 판 19 §25, 단계 intake_bench): 켜기 넷(enabled_by)·내려받기 명세·원천 칸 거름(params_from_config — 잎 전부 한 키)
+        "sources.use.bench_haerae",
+        "sources.use.bench_hrm8k",
+        "sources.use.bench_mmlu_pro",
+        "sources.use.bench_kite",
+        "sources.fetch",
+        "sources.record_filters",
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -241,6 +248,15 @@ UNREAD_NEW_KEYS = {
 }
 # 2026-11-06 단계 3 레시피 연결로 레시피 run 이 읽게 된 새 키 — (params_from_config 또는 enabled_by) 로 실제 읽힌다는 것을 아래 시험이 같이 확인(읽는 줄이 사라지면 실패)
 READ_NEW_KEYS = {
+    "sources.use.bench_haerae",  # intake_bench run bench_haerae 의 enabled_by(D2-0572 — ingest 판 19 §25)
+    "sources.use.bench_hrm8k",  # intake_bench run bench_hrm8k 의 enabled_by
+    "sources.use.bench_mmlu_pro",  # intake_bench run bench_mmlu_pro 의 enabled_by
+    "sources.use.bench_kite",  # intake_bench run bench_kite 의 enabled_by
+    "sources.fetch.bench_haerae",  # intake_bench run 의 fetch(선언 집합은 sources.fetch 한 키로 접힘)
+    "sources.fetch.bench_hrm8k",
+    "sources.fetch.bench_mmlu_pro",
+    "sources.fetch.bench_kite",
+    "sources.record_filters.bench_hrm8k",  # intake_bench run bench_hrm8k 의 record_filters
     "base_model.training_licenses",  # model_gate run 의 allowed_licenses
     "compute.train_memory_headroom_share",  # model_gate run 의 headroom_share
     "stop_rule.trend_rule",  # prereg_oc·prereg run 의 trend_rule
@@ -500,7 +516,7 @@ def test_cf2_a_mapping_spanning_two_files_with_disjoint_keys_is_accepted_and_ign
     real,
 ):
     base = R.read_base_config(real / "recipes/police")
-    assert {"use", "languages_allowed", "full_run_approval", "kci_train"} == set(base["sources"]), (
+    assert {"use", "languages_allowed", "full_run_approval", "kci_train", "fetch", "record_filters"} == set(base["sources"]), (   # fetch·record_filters = 판 19(D2-0572)
         "sources 가 나눈 두 파일에 걸쳐 있음(키 집합이 안 겹침)"
     )
     (real / "recipes/police/extra.yaml").write_text(

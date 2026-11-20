@@ -238,6 +238,15 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
         if getattr(params, name) is not None and ad != only:
             fail.append(Finding("params.adapter_applicability", "param_not_applicable",
                                 f"{name} 는 {only} 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
+    # 계약 판 19(§25): fetch·record_filters 는 bench_items 만, fetch 는 권리 download = allow
+    for name in ("fetch", "record_filters"):
+        if getattr(params, name) and ad != "bench_items":
+            fail.append(Finding("params.adapter_applicability", "param_not_applicable",
+                                f"{name} 는 bench_items 만 — 지금 {ad}. recipe.yaml 의 그 run 에서 줄을 지운다"))
+    if params.fetch is not None and params.rights.download != "allow":
+        fail.append(Finding("rights.download_allowed", "rights_download_denied",
+                            f"원천 {params.source} 에 내려받기 명세(fetch)가 있는데 권리 download = {params.rights.download} — "
+                            "sources.toml 의 그 원천 행에 download = \"allow\" 와 근거 결정(basis)을 적는다"))
     # 계약 판 15(§21.2): record_exclusions 는 bench_items 만
     if params.record_exclusions and ad != "bench_items":
         fail.append(Finding("params.adapter_applicability", "param_not_applicable",
@@ -354,7 +363,11 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
         for g in params.inputs:
             if not [p for p in glob.glob(str(corpus / g)) if Path(p).is_file()]:
                 fail.append(Finding("inputs.globs_resolve", "input_missing",
-                                    f"glob 에 맞는 파일이 없다: {g} (corpus_dir {corpus} 아래)"))
+                                    f"glob 에 맞는 파일이 없다: {g} (corpus_dir {corpus} 아래)"
+                                    + (" — 이 원천은 내려받기 명세(fetch)가 있어 --precheck-only 없이 돌리면 실행 첫머리에 받음"
+                                       if params.fetch is not None else "")))
+        if params.fetch is not None:   # 판 19(§25) inputs.fetch_covers — location 이 찾는(또는 찾을) 파일은 모두 내려받기 명세 안
+            fail += [Finding("inputs.fetch_covers", "input_schema_mismatch", m) for m in fetch_cover_problems(params, corpus)]
         if params.attachments is not None:
             a = params.attachments
             for nm, rel, kind in (("index", a.index, "file"), ("base", a.base, "dir"), ("scan", a.scan, "dir")):
@@ -397,6 +410,8 @@ def precheck(raw_params: dict[str, Any], corpus: Path, out: Path, *, raw_name: s
             fail += [Finding("params.adapter_applicability", "param_not_applicable", m) for m in bench_id_problems(params, corpus)]
         if ad == "bench_items" and params.record_exclusions:   # 판 15(§21.2 ②~④): 목록이 지금 원천과 맞는지 — 표본 실행에서도 전수
             fail += [Finding("params.record_exclusions", "record_exclusion_unmatched", m) for m in record_exclusion_problems(params, corpus)]
+        if ad == "bench_items" and params.record_filters:   # 판 19(§25): 거름의 하위·열·값이 지금 원천에 있는지 — 표본 실행에서도 전수
+            fail += [Finding("params.record_filters", "record_exclusion_unmatched", m) for m in record_filter_problems(params, corpus)]
     # params.full_run_approved(계약 판 11, §16.2) — 판 9 어댑터 여섯에서 표본이 아닌 실행은 승인 값이 맞아야 함(도구 단독 명령에서도 같음)
     # 계약 판 12(§17.3 ⑥): 표본 꼴이어도 고른 파일이 모든 파일이고 행 상한이 없거나 가장 긴 파일 이상이면 실질 전체 실행 — 같은 승인 판정
     full_like = ad in LOCKED_ADAPTERS and params.sample is not None and corpus.is_dir() and _sample_is_full(params, corpus)
@@ -790,6 +805,84 @@ def bench_subsets(params: RegisterParams, corpus: Path) -> tuple[str, ...]:
     if not corpus.is_dir():
         return ()
     return tuple(sorted({B.subset_of(r) for _rel, r, _p in bench_files(params, corpus)}))
+
+
+def glob_regex(g: str) -> re.Pattern[str]:
+    """glob(corpus_dir 기준 상대) → 정규식 — `*`·`?`·`[...]` 는 `/` 를 넘지 않음(glob.glob 과 같은 뜻, `**` 는 쓰지 않음)."""
+    out, i = [], 0
+    while i < len(g):
+        c = g[i]
+        if c == "*":
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]")
+        elif c == "[":
+            j = g.find("]", i + 1)
+            if j < 0:
+                out.append(re.escape(c))
+            else:
+                body = g[i + 1:j]
+                out.append("[" + ("^" + body[1:] if body.startswith("!") else body).replace("\\", "\\\\") + "]")
+                i = j
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def fetch_cover_problems(params: RegisterParams, corpus: Path) -> list[str]:
+    """판 19(§25) inputs.fetch_covers — ① glob 마다 내려받기 명세의 파일(dest/path)이 하나 이상 맞음(받기 전에도 판정 가능)
+    ② 지금 디스크에서 glob 이 찾는 파일은 모두 명세 안(명세 밖 파일 — 예: 반입에서 뺀 하위 — 이 자리에 있으면 거부, 조용히 들이지 않음)."""
+    f = params.fetch
+    assert f is not None
+    want = {unicodedata.normalize("NFC", f"{f.dest}/{x.path}") for x in f.files}
+    probs = []
+    for g in params.inputs:
+        rx = glob_regex(unicodedata.normalize("NFC", g))
+        if not any(rx.match(w) for w in want):
+            probs.append(f"location {g} 에 맞는 파일이 내려받기 명세(fetch.files, dest {f.dest})에 없다 — 명세와 location 을 맞춘다")
+        for p in glob.glob(str(corpus / g)):
+            if Path(p).is_file() and (rel := rawfiles.rel_nfc(Path(p), corpus)) not in want:
+                probs.append(f"location {g} 가 찾은 {rel} 은 내려받기 명세 밖의 파일 — 반입에서 뺀 하위일 수 있다. "
+                             "그 파일을 corpus 에서 치우거나(사람 확인) location 을 좁힌다")
+    return probs
+
+
+def record_filter_problems(params: RegisterParams, corpus: Path) -> list[str]:
+    """판 19(§25) precheck params.record_filters — 규칙마다 subset 이 이 원천의 하위이고, field 가 그 하위 문항 파일의 열이며, values 가 모두 그 열에
+    한 번 이상 나옴(오타·원천 변경으로 거름이 조용히 0 이 되지 않게). 독립 사본(benchchecks.load)으로 그 하위 파일만 다시 읽음."""
+    from . import benchchecks as BC
+    from .adapters import benchitems as B
+
+    by_sub: dict[str, list[Path]] = {}
+    for _rel, r, p in bench_files(params, corpus):
+        by_sub.setdefault(B.subset_of(r), []).append(p)
+    probs = []
+    for k, x in enumerate(params.record_filters):
+        paths = by_sub.get(x.subset)
+        if not paths:
+            probs.append(f"record_filters[{k}] 의 subset {x.subset!r} 가 이 원천의 하위가 아니다 — 하위: {', '.join(sorted(by_sub)) or '없음'}")
+            continue
+        seen: set[str] = set()
+        has_col = False
+        for p in paths:
+            try:
+                rows, _n = BC.load(p)
+            except Exception as e:  # noqa: BLE001
+                probs.append(f"record_filters[{k}]: {p.name} 를 읽지 못했다({type(e).__name__})")
+                continue
+            for r in rows:
+                if r is not None and x.field in r:
+                    has_col = True
+                    if isinstance(r[x.field], str):
+                        seen.add(unicodedata.normalize("NFC", r[x.field]))
+        if not has_col:
+            probs.append(f"record_filters[{k}] 의 field {x.field!r} 가 하위 {x.subset} 의 열이 아니다")
+            continue
+        miss = [v for v in x.values if unicodedata.normalize("NFC", v) not in seen]
+        if miss:
+            probs.append(f"record_filters[{k}] 의 values {miss[:5]} 가 하위 {x.subset} 의 {x.field} 열에 없다 — 오타이거나 원천이 바뀌었다")
+    return probs
 
 
 def record_exclusion_problems(params: RegisterParams, corpus: Path) -> list[str]:
@@ -1434,7 +1527,7 @@ def postcheck_raw(d: Path, *, params: RegisterParams, corpus: Path, expected_par
     probs += sample_rows_problems(meas, params, corpus)
     probs += language_measure_problems(meas, params)
     probs += json_repairs_problems(meas, params, corpus)
-    if meas.get("ingest.records_declared_excluded") != ledger.declared_measure(params.record_exclusions, []):   # 판 15(§21.2): raw 는 0 값 dict, 목록이 비면 null
+    if meas.get("ingest.records_declared_excluded") != ledger.declared_measure(params.record_exclusions, [], params.record_filters):   # 판 15(§21.2): raw 는 0 값 dict, 목록이 비면 null
         probs.append(f"ingest.ledger_closure: ③ records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ raw 의 값(0 값 dict 또는 null)")
     got = manifest_provenance(d, expected_provenance)
     if got not in (None, "human"):
@@ -2091,7 +2184,7 @@ def postcheck_text(d: Path, *, params: RegisterParams, corpus: Path, raw_dir: Pa
         census = census_cache.get("c") or source_census(params, corpus, raw)
         emitted = census["docs_records"]   # 판 10(§12.5): text 장부의 records_emitted = 문서를 낸 레코드(qa 단계 셈을 빌리지 않음)
         declared_ids = list(census.get("declared_ids", []))   # 판 15(§21.2)
-        want_decl = ledger.declared_measure(params.record_exclusions, declared_ids)
+        want_decl = ledger.declared_measure(params.record_exclusions, declared_ids, params.record_filters, census.get("filtered"))
         if meas.get("ingest.records_declared_excluded") != want_decl:
             probs.append(f"ingest.ledger_closure: ③ records_declared_excluded {meas.get('ingest.records_declared_excluded')!r} ≠ 원천에서 다시 센 값 {want_decl!r}")
         lang_want = census.get("language_excluded", 0) if params.languages_allowed is not None else None

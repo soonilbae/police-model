@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator, model_validator
 
 #: tool.toml [adapters] 의 사본(implemented + reserved 순서). 개발 시험·toolspec --check 가 tool.toml 과 같은지 본다.
 ADAPTERS = ("law", "precedent", "admrul", "p115", "mrc016", "aihub_criminal", "aihub_admin", "p019", "trustbench",
@@ -91,7 +91,8 @@ IMPLEMENTED: dict[str, tuple[str, ...]] = {
 CACHE_IGNORE = ("log_level", "num_workers", "full_run_approval")
 #: 계약 판이 **더하기만**일 때(ingest.md §20.3) 새로 더한 파라미터 — 값이 기본값이면 params 해시에서 뺀다(옛 판 run 과 params 가 같게). 판 13 은 새 파라미터가 없어 비어 있음.
 #: 더할 때: 이름을 여기 적고 같은 판에서 tool.toml [compat].compatible_from 의 증거(회귀 시험)를 갖춘다
-ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("augmentation_types_allowed", "record_exclusions", "reference_text", "empty_message", "title_case_scope", "drop_duplicate_records")   # 판 14(§19.2): 기본값 null 이면 옛 run 과 params 가 같음
+ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("augmentation_types_allowed", "record_exclusions", "reference_text", "empty_message", "title_case_scope", "drop_duplicate_records", "fetch", "record_filters")   # 판 19(ingest.md §25): 내려받기·원천 칸 거름 — 기본값(null·빈 목록)이면 해시에서 빠짐
+#   판 14(§19.2): 기본값 null 이면 옛 run 과 params 가 같음
 #: 오프라인 실행 env(spine pmodel_core.config.OFFLINE_ENV 와 같은 값 — 도구는 spine 을 import 하지 않으므로 사본).
 #: ingest 는 네트워크를 쓰지 않지만 실행 중 이 값을 켜 하위 프로세스까지 오프라인으로 돈다(env.offline).
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "UV_OFFLINE": "1",
@@ -143,6 +144,100 @@ class RecordExclusion(BaseModel):
     reason: Literal["answer_conflict", "duplicate_item"]
     decision: str = Field(pattern=r"^D2-[0-9]{4}$")
     pair: str = Field(min_length=1)
+
+
+def rel_path_problem(v: str) -> str | None:
+    """corpus_dir·저장소 기준 상대 POSIX 경로인가 — 절대경로·'.'·'..' 조각·빈 조각·역빗금·NUL 이면 사유(판 19 §25)."""
+    if not v or v.startswith("/") or "\\" in v or "\x00" in v:
+        return f"상대 POSIX 경로가 아님: {v!r}"
+    if any(part in ("", ".", "..") for part in v.split("/")):
+        return f"경로 조각에 빈 것·'.'·'..' 이 있음: {v!r}"
+    return None
+
+
+def _rel(v: str) -> str:
+    if (why := rel_path_problem(v)) is not None:
+        raise ValueError(why)
+    return v
+
+
+class FetchFile(BaseModel):
+    """내려받을 파일 하나(판 19 §25) — 저장소 안 경로·크기·내용 고정값. 고정값은 정확히 하나: sha256(LFS 파일 — 허브가 알리는 내용 sha256) 또는 git_oid(LFS 가 아닌 파일 — git blob sha1)."""
+
+    model_config = _STRICT
+    path: str = Field(min_length=1)
+    size: int = Field(ge=0)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    git_oid: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+
+    @field_validator("path")
+    @classmethod
+    def _path_ok(cls, v: str) -> str:
+        return _rel(v)
+
+    @model_validator(mode="after")
+    def _one_pin(self) -> FetchFile:
+        if (self.sha256 is None) == (self.git_oid is None):
+            raise ValueError(f"files[{self.path}] 는 sha256·git_oid 중 정확히 하나를 적는다(LFS 파일은 sha256, 아니면 git_oid)")
+        return self
+
+
+class FetchExtra(BaseModel):
+    """저장소 밖 동봉 파일 하나(판 19 §25 — 라이선스 원문 사본 등) — https 주소·자리(dest 아래 _intake/)·크기·sha256 고정."""
+
+    model_config = _STRICT
+    url: str = Field(pattern=r"^https://[^\s]+$")
+    path: str = Field(min_length=1, pattern=r"^_intake/[^/\\\x00]+$")
+    size: int = Field(ge=0)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+#: 중첩 모델 목록의 JSON 스키마를 「객체 목록」으로 적음 — spine·도구의 [parameters] 생성기가 칸 형을 array[object] 로 읽게(검증은 모델 그대로)
+_OBJ_LIST = WithJsonSchema({"type": "array", "items": {"type": "object"}})
+
+
+class Fetch(BaseModel):
+    """내려받기 명세(판 19 §25) — 허브 데이터셋 저장소의 고정 판(40자 커밋)에서 files 만 받아 corpus_dir/<dest>/<path> 에 둠(이미 있고 고정값이 맞으면 받지 않음)."""
+
+    model_config = _STRICT
+    hub: Literal["huggingface_dataset"]
+    repo: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    dest: str = Field(min_length=1)
+    files: Annotated[list[FetchFile], _OBJ_LIST] = Field(min_length=1)
+    extras: Annotated[list[FetchExtra], _OBJ_LIST]   # 동봉 파일(라이선스 원문 사본 등) — 없으면 빈 목록을 적음
+
+    @field_validator("dest")
+    @classmethod
+    def _dest_ok(cls, v: str) -> str:
+        return _rel(v)
+
+    @model_validator(mode="after")
+    def _unique(self) -> Fetch:
+        paths = [f.path for f in self.files] + [x.path for x in self.extras]
+        dup = sorted({x for x in paths if paths.count(x) > 1})
+        if dup:
+            raise ValueError(f"fetch 의 파일 자리가 겹친다: {dup[:3]}")
+        if any(f.path == "_intake" or f.path.startswith("_intake/") for f in self.files):
+            raise ValueError("fetch.files 는 _intake/ 아래를 쓰지 않는다(그 자리는 extras·내려받기 기록 몫)")
+        if any(x.path.startswith(FETCH_RECORD_PREFIX) for x in self.extras):
+            raise ValueError(f"fetch.extras 는 {FETCH_RECORD_PREFIX}* 를 쓰지 않는다(내려받기 기록 자리)")
+        return self
+
+
+#: 내려받기 기록 파일 이름 앞머리(dest 기준 — 뒤는 명세 sha256 앞 12자, pmodel_ingest.fetch.record_name, 판 19 §25)
+FETCH_RECORD_PREFIX = "_intake/fetch_"
+
+
+class RecordFilter(BaseModel):
+    """원천 칸 값으로 기록을 빼는 규칙 한 줄(판 19 §25) — subset 의 레코드 중 원천 열 field 의 값(글, NFC)이 values 안이면 QA 기록·지문 문서를 내지 않음(장부 declared)."""
+
+    model_config = _STRICT
+    subset: str = Field(min_length=1)
+    field: str = Field(min_length=1)
+    values: list[str] = Field(min_length=1)
+    reason: Literal["out_of_scope_origin"]
+    decision: str = Field(pattern=r"^D2-[0-9]{4}$")
 
 
 class Rights(BaseModel):
@@ -349,6 +444,22 @@ class RegisterParams(BaseModel):
                            "doc": "선언한 기록 제외 [{id, reason, decision, pair}] — 목록의 기록은 QA 기록도 지문 문서도 내지 않음(장부 records_excluded.declared, measure ingest.records_declared_excluded). "
                                   "id·pair = 기록 src_item_id(<경로>:<파일 안 위치 1부터>), reason = answer_conflict(같은 문항 정답 다름 — 두 기록 모두 목록에) | duplicate_item(같은 문항 같은 정답 — 늦은 쪽만, pair = 남는 쪽), "
                                   "decision = 장부 번호 D2-NNNN. precheck 가 원천과 대조(record_exclusion_unmatched). 기본 빈 목록 = params 해시에서 빠짐. sources.toml 원천 행 record_exclusions, 계약 판 15 §21.1"},
+    )
+    record_filters: list[RecordFilter] = Field(
+        default=[],
+        json_schema_extra={"adapters": ["bench_items"],
+                           "doc": "원천 칸 거름 [{subset, field, values, reason, decision}] — 그 하위 레코드 중 원천 열 field 의 값(글, NFC 비교)이 values 안이면 QA 기록·지문 문서를 내지 않음"
+                                  "(장부 records_excluded.declared, measure ingest.records_declared_excluded 의 by_reason.out_of_scope_origin). reason = out_of_scope_origin(원천 출처가 쓰임 범위 밖), "
+                                  "decision = 장부 번호 D2-NNNN. precheck 가 하위·열·값이 지금 원천에 있는지 대조(record_exclusion_unmatched). 기본 빈 목록 = params 해시에서 빠짐. "
+                                  "config sources.record_filters.<원천>, 계약 판 19 §25"},
+    )
+    fetch: Fetch | None = Field(
+        default=None,
+        json_schema_extra={"adapters": ["bench_items"],
+                           "doc": "내려받기 명세 {hub, repo, revision, dest, files[{path, size, sha256|git_oid}], extras[{url, path, size, sha256}]} — 실행 첫머리에 허브 데이터셋 저장소의 고정 판에서 "
+                                  "files 를 corpus_dir/<dest>/<path> 로, extras(라이선스 원문 사본 등)를 corpus_dir/<dest>/<path> 로 받음. 이미 있고 크기·고정값이 맞으면 받지 않음(네트워크 0 — 한 번만), "
+                                  "어긋나면 덮어쓰지 않고 실패(fetch_mismatch). 받을 것이 남았는데 오프라인이면 fetch_offline. location(inputs)이 찾는 파일은 모두 files 안이어야 함. "
+                                  "rights.download = allow 필요. config sources.fetch.<원천>, 계약 판 19 §25"},
     )
     reference_text: Literal["include", "exclude_until_rights_confirmed"] | None = Field(
         default=None,
