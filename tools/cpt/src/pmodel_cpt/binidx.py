@@ -34,10 +34,19 @@ BLEND_KEYS = (
     "phase",
     "datasets",
 )
+#: 구간 있는 blend(mix 판 7·8 blend — mix.md §19.4.1 ⑪·§27.3): datasets·phase 대신 phases[{name, token_share, datasets[…]}]
+PHASED_BLEND_KEYS = ("format", "dtype", "tokenizer_line", "doc_sep_id", "seq_len_hint", "phases")
+PHASE_KEYS = ("name", "token_share", "datasets")
+#: 구간 이름과 학습 순서(main 다음 anneal — cpt.md §15.3 ①)
+PHASE_ORDER = ("main", "anneal")
 DATASET_KEYS = ("name", "path", "weight", "docs", "tokens", "parent_role", "doc_role")
 DOC_KEYS = ("dataset", "index", "doc_id", "tokens", "doc_role")
 ORDER_RULE = "sha256-doc-1"
+#: 구간별 순서 규칙(cpt.md §15.3 ① — 열쇠 `<구간>:<dataset>:<index>`, 구간마다 따로 섞고 main 다음 anneal)
+ORDER_RULE_PHASED = "sha256-doc-phase-1"
 STD_TOP = {M.MANIFEST_NAME, M.MEASURES_NAME, M.RESOLVED_CONFIG_NAME, "blend.json", "docs.jsonl.zst"}
+#: 구간 있는 blend 가 더 내는 사후 재셈 재료(mix.md §19.4.1 ⑪) — 학습은 읽지 않음
+PHASED_EXTRA_TOP = {"qa_items.jsonl.zst", "exposure.jsonl.zst"}
 
 
 @dataclass
@@ -82,20 +91,45 @@ def read_tokens(bin_path: Path, code: int) -> array:
     return arr
 
 
+def is_phased(blend: dict[str, Any]) -> bool:
+    """구간 있는 binidx(blend.json 에 phases 칸 — mix blend)인가. 판 1·2·동결 mix cpt 산출은 phases 가 없다."""
+    return "phases" in blend
+
+
+def all_datasets(blend: dict[str, Any]) -> list[dict[str, Any]]:
+    """bin 순서의 datasets — 구간 있는 blend 는 phases 순서대로 펼침(각 항목에 `_phase`), 아니면 datasets 그대로."""
+    if is_phased(blend):
+        return [
+            {**ds, "_phase": ph.get("name")}
+            for ph in blend.get("phases") or []
+            for ds in ph.get("datasets") or []
+        ]
+    return list(blend.get("datasets") or [])
+
+
 def _datasets(d: Path) -> tuple[dict[str, Any], list[str]]:
     try:
         blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         return {}, [f"binidx.blend_json: blend.json 을 읽지 못함 — {e}"]
     probs = []
-    miss = [k for k in BLEND_KEYS if k not in blend]
+    phased = is_phased(blend)
+    miss = [k for k in (PHASED_BLEND_KEYS if phased else BLEND_KEYS) if k not in blend]
     if miss:
         probs.append(f"binidx.blend_json: 키 없음 {miss}")
-    for i, ds in enumerate(blend.get("datasets") or []):
+    if phased:
+        names = [ph.get("name") for ph in blend.get("phases") or []]
+        if names != list(PHASE_ORDER):
+            probs.append(f"binidx.blend_json: phases 이름·순서 {names} ≠ {list(PHASE_ORDER)}")
+        for i, ph in enumerate(blend.get("phases") or []):
+            pm = [k for k in PHASE_KEYS if k not in ph]
+            if pm:
+                probs.append(f"binidx.blend_json: phases[{i}] 키 없음 {pm}")
+    for i, ds in enumerate(all_datasets(blend)):
         dm = [k for k in DATASET_KEYS if k not in ds]
         if dm:
             probs.append(f"binidx.blend_json: datasets[{i}] 키 없음 {dm}")
-    if not blend.get("datasets"):
+    if not all_datasets(blend):
         probs.append("binidx.blend_json: datasets 가 비었음")
     return blend, probs
 
@@ -131,13 +165,13 @@ def boundary_problems(
     if bp and not blend:
         return probs
     # binidx.layout
-    allowed = set(STD_TOP)
-    for ds in blend.get("datasets") or []:
+    allowed = set(STD_TOP) | (PHASED_EXTRA_TOP if is_phased(blend) else set())
+    for ds in all_datasets(blend):
         allowed |= {_prefix(ds) + ".bin", _prefix(ds) + ".idx"}
     for rel, _p in M.content_files(d):
         if rel not in allowed:
             probs.append(f"binidx.layout: 선언 밖 파일 {rel}")
-    for ds in blend.get("datasets") or []:
+    for ds in all_datasets(blend):
         for ext in (".bin", ".idx"):
             if not (d / (_prefix(ds) + ext)).is_file():
                 probs.append(f"binidx.layout: {_prefix(ds)}{ext} 없음")
@@ -155,7 +189,7 @@ def boundary_problems(
     # binidx.index_consistent · eos_terminated
     eos = blend.get("doc_sep_id")  # 문서 끝 = 문서 구분 토큰(대화 끝 eos 와 따로 — D2-0189 ⑩)
     lens: dict[str, list[int]] = {}
-    for ds in blend["datasets"]:
+    for ds in all_datasets(blend):
         name, pre = ds["name"], _prefix(ds)
         try:
             ix = read_idx(d / (pre + ".idx"))
@@ -212,13 +246,22 @@ def boundary_problems(
     except (OSError, ValueError) as e:
         return [*probs, f"binidx.docs_listed: docs.jsonl.zst 를 읽지 못함 — {e}"]
     want = [
-        (ds["name"], i) for ds in blend["datasets"] for i in range(len(lens.get(ds["name"], [])))
+        (ds["name"], i) for ds in all_datasets(blend) for i in range(len(lens.get(ds["name"], [])))
     ]
     got = [(r.get("dataset"), r.get("index")) for r in rows]
     if got != want:
         probs.append(
             f"binidx.docs_listed: docs.jsonl.zst 의 (dataset, index) 순서가 bin 순서와 다름(줄 {len(got)} vs 문서 {len(want)})"
         )
+    if is_phased(
+        blend
+    ):  # 구간 있는 blend — 줄의 phase 칸이 그 dataset 의 구간과 같음(mix.md §19.4.1 ⑪)
+        ph_of = {ds["name"]: ds["_phase"] for ds in all_datasets(blend)}
+        bad_ph = [r for r in rows if r.get("phase") != ph_of.get(r.get("dataset"))]
+        if bad_ph:
+            probs.append(
+                f"binidx.docs_listed: phase 칸이 dataset 의 구간과 다른 줄 {len(bad_ph)}개(첫째 {bad_ph[0].get('doc_id')})"
+            )
     for r in rows:
         if not r.get("doc_id") or any(k not in r for k in DOC_KEYS):
             probs.append(f"binidx.docs_listed: 키가 빠졌거나 doc_id 가 빈 줄 {r!r:.120}")
@@ -341,6 +384,91 @@ def assemble(d: Path, seed: int, seq_len: int) -> dict[str, Any]:
         "tail": len(stream) - n_seq * seq_len,
         "order_sha256": hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest(),
         "first_sha256": chunk_sha256(stream, 0, seq_len) if n_seq else None,
+    }
+
+
+def phase_tokens(d: Path, blend: dict[str, Any] | None = None) -> dict[str, int]:
+    """구간별 토큰 수를 `.idx` 길이에서 다시 셈(cpt.md §15.4 edges.anneal_phase — mix 기록값 대조의 재료)."""
+    blend = (
+        blend if blend is not None else json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    )
+    out: dict[str, int] = {}
+    for ds in all_datasets(blend):
+        out[ds["_phase"]] = out.get(ds["_phase"], 0) + sum(
+            read_idx(d / (_prefix(ds) + ".idx")).lengths
+        )
+    return out
+
+
+def phase_order_keys(phase: str, rows: list[dict[str, Any]], seed: int) -> list[str]:
+    """구간 하나의 열쇠 `<구간>:<dataset>:<index>` 를 sha256("order:<seed>:<열쇠>") 오름차순으로(cpt.md §15.3 ①)."""
+    keys = [f"{phase}:{r['dataset']}:{r['index']}" for r in rows]
+    return sorted(keys, key=lambda k: hashlib.sha256(f"order:{seed}:{k}".encode()).hexdigest())
+
+
+def assemble_phased(d: Path, seed: int, seq_len: int, per_step: int) -> dict[str, Any]:
+    """구간 있는 binidx 의 학습 열(cpt.md §15.3) — 구간마다(main 다음 anneal) 섞어 잇고 구간마다 seq_len 으로 자른 뒤(구간 끝 모자란 조각 버림)
+    구간마다 걸음 단위(seq_len × per_step)로 맞춰 이어 붙인다. 그래서 걸음 1…A−1 은 main, A…T 는 anneal(A = main 걸음 + 1)이고
+    한 걸음이 두 구간에 걸치지 않는다. 구간 끝에 한 걸음을 못 채운 시퀀스는 학습하지 않는다(cpt.phases.tail_dropped).
+
+    반환: stream(걸음 정렬 열) · keys(main 다음 anneal) · steps_available(= 구간별 floor(구간 토큰 ÷ 걸음 토큰) 의 합) · anneal_start ·
+    phases[{name, tokens, sequences, steps, tail, first_step, first_sha256}] · tokens_in · tail(구간 seq 꼬리 합) · order_sha256 · first_sha256.
+    """
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    rows = docs_rows(d)
+    dsets = all_datasets(blend)
+    data: dict[str, tuple[Index, array]] = {}
+    phase_of: dict[str, str] = {}
+    for ds in dsets:
+        ix = read_idx(d / (_prefix(ds) + ".idx"))
+        data[ds["name"]] = (ix, read_tokens(d / (_prefix(ds) + ".bin"), ix.dtype_code))
+        phase_of[ds["name"]] = ds["_phase"]
+    code = next(iter(data.values()))[0].dtype_code
+    stream = array(DTYPES[code][1])
+    keys_all: list[str] = []
+    phases: list[dict[str, Any]] = []
+    tokens_in = tail_all = 0
+    step_tok = seq_len * per_step
+    for ph in PHASE_ORDER:
+        keys = phase_order_keys(ph, [r for r in rows if phase_of.get(r["dataset"]) == ph], seed)
+        keys_all += keys
+        part = array(DTYPES[code][1])
+        for k in keys:
+            _ph, name, idx = k.split(":", 2)
+            ix, toks = data[name]
+            i = int(idx)
+            start = ix.pointers[i] // toks.itemsize
+            part.extend(toks[start : start + ix.lengths[i]])
+        n_seq = len(part) // seq_len
+        steps = len(part) // step_tok
+        first_step = len(stream) // step_tok + 1
+        phases.append(
+            {
+                "name": ph,
+                "tokens": len(part),
+                "sequences": n_seq,
+                "steps": steps,
+                "tail": len(part) - n_seq * seq_len,
+                "first_step": first_step,
+                "first_sha256": chunk_sha256(part, 0, seq_len) if n_seq else None,
+            }
+        )
+        tokens_in += len(part)
+        tail_all += len(part) - n_seq * seq_len
+        stream.extend(part[: steps * step_tok])
+        del part
+    n_steps = sum(p["steps"] for p in phases)
+    return {
+        "stream": stream,
+        "keys": keys_all,
+        "steps_available": n_steps,
+        "sequences_available": sum(p["sequences"] for p in phases),
+        "anneal_start": phases[0]["steps"] + 1,
+        "phases": phases,
+        "tokens_in": tokens_in,
+        "tail": tail_all,
+        "order_sha256": hashlib.sha256("\n".join(keys_all).encode("utf-8")).hexdigest(),
+        "first_sha256": chunk_sha256(stream, 0, seq_len) if n_steps else None,
     }
 
 

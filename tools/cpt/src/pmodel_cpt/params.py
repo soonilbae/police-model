@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""cpt train 파라미터(계약 판 1 — docs/tools/cpt.md §4). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
+"""cpt train 파라미터(계약 판 1 — docs/tools/cpt.md §4, 판 3 넓힘 — §15.12). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. `num_workers` 는 비결정 도구라 두지 않는다(설계 §6.2).
 
@@ -15,8 +15,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
-#: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(tool.toml [compat] 근거, docs/tools/cpt.md §13.6)
-ADDED_PARAMS_OMIT_IF_DEFAULT = ("num_gpus", "activation_checkpointing")
+#: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(tool.toml [compat] 근거, docs/tools/cpt.md §13.6·§15.12)
+ADDED_PARAMS_OMIT_IF_DEFAULT = ("num_gpus", "activation_checkpointing", "lr_peak", "decay_floor")
 
 
 class ArtRef(BaseModel):
@@ -27,16 +27,41 @@ class ArtRef(BaseModel):
 
 
 class Schedule(BaseModel):
+    """학습 일정. 판 3(docs/tools/cpt.md §15.12)이 넓힌 칸: budget_tokens null(= 한 바퀴, 구간 있는 binidx 만) · lr_peak 선택(본 크기는 최상위 lr_peak) ·
+    decay wsd·warmup_stable · warmup_share·warmup_min_steps(wsd·warmup_stable 에서 필수 — warmup_steps 와 함께 주면 거부).
+    새 칸은 **준 것만** 정체에 든다(checks.params_for_identity 가 exclude_unset 으로 덤프 — 판 2 tiny 일정의 해시 그대로)."""
+
     model_config = _STRICT
-    budget_tokens: int = Field(ge=1)
+    budget_tokens: int | None = Field(ge=1)
     seq_len: int = Field(ge=8)
     micro_batch: int = Field(ge=1)
     grad_accum: int = Field(ge=1)
-    lr_peak: float = Field(gt=0)
-    warmup_steps: int = Field(ge=0)
-    decay: Literal["linear_to_zero"]
+    lr_peak: float | None = Field(default=None, gt=0)
+    warmup_steps: int | None = Field(default=None, ge=0)
+    warmup_share: float | None = Field(default=None, gt=0, lt=0.5)
+    warmup_min_steps: int | None = Field(default=None, ge=0)
+    decay: Literal["linear_to_zero", "wsd", "warmup_stable"]
     seed: int = Field(ge=0)
     dtype: Literal["bf16", "fp32"]
+
+    @model_validator(mode="after")
+    def _warmup_fields_fit(self) -> Schedule:
+        """예열 칸은 꼴마다 하나 — linear_to_zero 는 warmup_steps, wsd·warmup_stable 은 warmup_share + warmup_min_steps(§15.12)."""
+        if self.decay == "linear_to_zero":
+            if self.warmup_steps is None:
+                raise ValueError("decay = linear_to_zero 는 warmup_steps 가 필요함")
+            if self.warmup_share is not None or self.warmup_min_steps is not None:
+                raise ValueError(
+                    "decay = linear_to_zero 는 warmup_share·warmup_min_steps 를 받지 않음(warmup_steps 만)"
+                )
+        else:
+            if self.warmup_steps is not None:
+                raise ValueError(
+                    f"decay = {self.decay} 는 warmup_steps 를 받지 않음(warmup_share·warmup_min_steps 로 예열 걸음을 셈)"
+                )
+            if self.warmup_share is None or self.warmup_min_steps is None:
+                raise ValueError(f"decay = {self.decay} 는 warmup_share·warmup_min_steps 가 필요함")
+        return self
 
 
 class TrainParams(BaseModel):
@@ -51,7 +76,9 @@ class TrainParams(BaseModel):
         default="hf", json_schema_extra={"doc": "학습 엔진", "implemented": ["hf"]}
     )
     schedule: Schedule = Field(
-        json_schema_extra={"doc": "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값)"}
+        json_schema_extra={
+            "doc": "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값, 본 크기는 cpt.training.schedule — 판 3 꼴 wsd·warmup_stable·budget_tokens null, docs/tools/cpt.md §15.12)"
+        }
     )
     training_method: Literal["full", "lora"] = Field(
         json_schema_extra={
@@ -87,6 +114,19 @@ class TrainParams(BaseModel):
         default=False,
         json_schema_extra={
             "doc": "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐"
+        },
+    )
+    lr_peak: float | None = Field(
+        default=None,
+        gt=0,
+        json_schema_extra={
+            "doc": "본 크기 정점 학습률(config cpt.training.lr_peak — 학습률 탐침 갈래는 덮어쓰기 자리). schedule.lr_peak(tiny)와 둘 중 하나만 — 둘 다 오거나 둘 다 없으면 param_invalid, 이 칸이 null 로 오면 param_value_missing(사람·탐침이 정할 값). 기본값(없음)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.12)"
+        },
+    )
+    decay_floor: Literal["zero", "hundredth", "tenth", "probe"] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "감쇠 바닥 = lr_peak × {zero 0, hundredth 0.01, tenth 0.1}(config cpt.decay_floor — 바닥 탐침은 갈래 덮어쓰기). decay = wsd 에서 필수(probe 면 param_value_missing), linear_to_zero·warmup_stable 은 받지 않음(param_invalid — 실행 열쇠에 바닥이 들지 않게). 기본값(없음)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.4)"
         },
     )
     limit: int | None = Field(

@@ -18,6 +18,7 @@ from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import binidx as BX
+from . import schedule as SC
 from . import tokline as TL
 from ._vendor import keyindex
 from ._vendor import manifest as M
@@ -56,6 +57,8 @@ CACHE_IGNORE = (
 )  # headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2)
 OUTDATED: dict[str, str] = {}
 ROLES = {"final": "checkpoint_native", "trace": "train_trace"}
+#: init 이 받는 타입 — types.toml 의 checkpoint_hf 와 is_a 하위(checkpoint_native)
+INIT_TYPES = ("checkpoint_hf", "checkpoint_native")
 MEASURES = (
     "cpt.tokens_seen",
     "cpt.steps",
@@ -72,9 +75,18 @@ MEASURES = (
     "cpt.test_knobs",
     "cpt.wall_seconds",
     "cpt.peak_rss_mb",
+    "cpt.phases",
+    "cpt.schedule",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
+#: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음
+TRACE_KEYS_V3 = ("step_seconds", "clipped")
 ORDER_KEYS = ("seed", "order_rule", "sequences", "first_sha256", "order_sha256")
+ORDER_PHASE_KEYS = ("name", "sequences", "first_step", "steps", "first_sha256")
+#: 기울기 자르기 문턱 — engines/hf.py OPT_V1["clip_grad_norm"] 과 같은 값(단위 시험이 대조). trace clipped = grad_norm > 이 값
+CLIP_GRAD_NORM = 1.0
+#: 감쇠 바닥을 받는 일정 꼴(cpt.md §15.4 〔PT1〕 — train 명령에서는 wsd 만)
+FLOOR_DECAYS = ("wsd",)
 
 
 @dataclass
@@ -94,6 +106,10 @@ class Plan:
     tokens_in: int = 0
     tail: int = 0
     memory_estimate_gb: float | None = None
+    phased: bool = False
+    legacy: bool = True
+    phases: list[dict[str, Any]] = field(default_factory=list)
+    schedule: SC.SchedulePlan | None = None
     keys: dict[str, str] = field(default_factory=dict)
     hits: dict[str, Path] = field(default_factory=dict)
 
@@ -103,6 +119,8 @@ class Plan:
 
 def params_for_identity(p: TrainParams) -> dict[str, Any]:
     d = p.model_dump(mode="json")
+    # schedule 은 준 칸만(cpt.md §15.12 — 판 3 의 새 칸 lr_peak·warmup_*·없음 값을 채워 넣지 않아 판 2 tiny 일정과 같은 해시·resolved_config)
+    d["schedule"] = p.schedule.model_dump(mode="json", exclude_unset=True)
     for k in CACHE_IGNORE:
         d.pop(k, None)
     for k in (
@@ -225,6 +243,175 @@ def _json(p: Path) -> Any:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def lr_peak_of(p: TrainParams) -> float | None:
+    """정점 학습률 — 최상위 lr_peak(본 크기 — 판 3)가 있으면 그것, 아니면 schedule.lr_peak(tiny — 판 1). 자리 둘의 하나만 오는지는 precheck params.schema."""
+    return p.lr_peak if p.lr_peak is not None else p.schedule.lr_peak
+
+
+def is_legacy(p: TrainParams, phased: bool) -> bool:
+    """판 2 경로 — 구간 없는 binidx + linear_to_zero. 이 경로는 학습·산출 바이트가 판 2 와 같다(trace 판 3 칸·checkpoint.json schedule 칸을 쓰지 않음 — cpt.md §15.15)."""
+    return not phased and p.schedule.decay == "linear_to_zero"
+
+
+def lr_param_problems(p: TrainParams) -> tuple[list[str], list[str]]:
+    """(params.schema 문제, params.values_present 문제) — 정점 학습률 자리 둘(cpt.md §15.12): 둘 다 오거나 둘 다 없으면 param_invalid,
+    최상위 lr_peak 가 null 로 오면 param_value_missing(사람·탐침이 정할 값 — 기본값으로 대신하지 않음)."""
+    top_given = "lr_peak" in p.model_fields_set
+    sch = p.schedule.lr_peak is not None
+    if top_given and sch:
+        return [
+            "정점 학습률이 두 자리에 옴(lr_peak 와 schedule.lr_peak) — 하나만 둡니다(cpt.md §15.12)"
+        ], []
+    if not top_given and not sch:
+        return [
+            "정점 학습률이 없음 — tiny 는 schedule.lr_peak, 본 크기는 lr_peak(config cpt.training.lr_peak)"
+        ], []
+    if top_given and p.lr_peak is None:
+        return [], [
+            "lr_peak 가 비었습니다(config cpt.training.lr_peak = null) — 학습률 탐침 뒤 사람이 고른 값을 적습니다(cpt.md §15.10)"
+        ]
+    return [], []
+
+
+def command_fit_problems(p: TrainParams) -> list[str]:
+    """params.command_fit — 이 명령·일정 꼴이 받지 않는 파라미터(cpt.md §15.4 〔PT1〕·§15.13). train: 감쇠 바닥은 wsd 만."""
+    probs = []
+    if p.decay_floor is not None and p.schedule.decay not in FLOOR_DECAYS:
+        probs.append(
+            f"decay = {p.schedule.decay} 는 감쇠 바닥(decay_floor = {p.decay_floor})을 받지 않습니다 — 감쇠 구간에 닿는 wsd 만 받음"
+            "(실행 열쇠에 바닥이 들지 않게; warmup_stable 은 감쇠 없음, linear_to_zero 는 0 까지 — cpt.md §15.4)"
+        )
+    return probs
+
+
+def floor_values_problems(p: TrainParams) -> tuple[list[str], list[str]]:
+    """(params.schema, params.values_present) — wsd 는 decay_floor 필수(없으면 param_invalid), 값이 probe 면 param_value_missing."""
+    if p.schedule.decay not in FLOOR_DECAYS:
+        return [], []
+    if p.decay_floor is None:
+        return [
+            f"decay = {p.schedule.decay} 는 decay_floor 가 필요합니다(config cpt.decay_floor)"
+        ], []
+    if p.decay_floor == "probe":
+        return [], [
+            "decay_floor = probe — 감쇠 바닥은 파일럿 안 바닥 탐침 뒤 사람이 정합니다(config cpt.decay_floor, cpt.md §15.10). 기본값으로 대신하지 않음"
+        ]
+    return [], []
+
+
+def anneal_phase_problems(train_dir: Path, blend: dict[str, Any]) -> list[str]:
+    """edges.anneal_phase(cpt.md §15.4 〔PT6〕) — `.idx` 에서 다시 센 감쇠 구간 토큰 몫이 입력 measure `mix.shares.anneal_tokens.realized` 와 같고
+    그 행이 ok = true 인지(허용 = mix 가 그 행에 적은 tolerance — 식은 mix 한 곳, 이 도구는 허용을 따로 두지 않음)."""
+    try:
+        tok = BX.phase_tokens(train_dir, blend)
+    except (OSError, ValueError) as e:
+        return [f"구간 있는 binidx 의 색인을 읽지 못함 — {e}"]
+    total = sum(tok.values())
+    if not total or not tok.get("anneal"):
+        return [
+            f"감쇠 구간(anneal) 토큰이 없음(구간 토큰 {tok}) — 감쇠 구간이 빈 학습 자료로는 학습률 일정을 세우지 못함"
+        ]
+    share = tok["anneal"] / total
+    try:
+        meas = _json(train_dir / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"입력 measures.json 을 읽지 못함 — {e}"]
+    row = (meas.get("mix.shares") or {}).get("anneal_tokens")
+    if not isinstance(row, dict) or not all(
+        k in row for k in ("nominal", "realized", "tolerance", "ok")
+    ):
+        return [
+            f"입력 measure mix.shares.anneal_tokens(감쇠 구간 몫의 mix 기록 — nominal·realized·tolerance·ok)가 없거나 꼴이 아님: {row!r:.200}"
+        ]
+    probs = []
+    real = row["realized"]
+    if not isinstance(real, (int, float)) or abs(share - real) > 1e-12:
+        probs.append(
+            f"감쇠 구간 토큰 몫을 .idx 에서 다시 세면 {share!r}(anneal {tok['anneal']} ÷ 전체 {total}) ≠ mix 기록 realized {real!r}"
+        )
+    if row["ok"] is not True:
+        probs.append(
+            f"mix 기록 mix.shares.anneal_tokens.ok = {row['ok']!r} — 감쇠 구간 몫이 mix 의 허용 밖"
+        )
+    try:
+        if (
+            row["ok"] is True
+            and abs(float(real) - float(row["nominal"])) > float(row["tolerance"]) + 1e-12
+        ):
+            probs.append(
+                f"감쇠 구간 몫 {real!r} 가 목표 {row['nominal']!r} ± 허용 {row['tolerance']!r}(mix 기록) 밖 — ok 칸과 값이 어긋남"
+            )
+    except (TypeError, ValueError):
+        probs.append(f"mix.shares.anneal_tokens 의 nominal·tolerance 가 수가 아님: {row!r:.200}")
+    return probs
+
+
+def rewarm_problem(init_meta: dict[str, Any], sched: SC.SchedulePlan) -> str | None:
+    """params.no_rewarm(cpt.md §15.4) — init checkpoint.json 의 schedule.phase_at_end = anneal 인데 이 run 이 예열(W > 0)로 시작하면 거부.
+    schedule 칸이 없는 init(판 1·2 산출·ckpt import)은 「알 수 없음 → 통과」(§15.14)."""
+    rec = init_meta.get("schedule")
+    if not isinstance(rec, dict) or rec.get("phase_at_end") != "anneal" or sched.warmup <= 0:
+        return None
+    return (
+        f"init 체크포인트는 학습률을 바닥까지 내린 뒤의 것입니다(checkpoint.json schedule.phase_at_end = anneal, lr_end {rec.get('lr_end')!r}) — "
+        f"이 run 은 예열 {sched.warmup} 걸음으로 다시 올립니다(decay = {sched.decay})"
+    )
+
+
+def phase_layout(train_dir: Path, seq_len: int, per_step: int) -> dict[str, Any]:
+    """`.idx` 길이만으로 구간별 토큰·걸음(토큰을 읽지 않음 — 사후 검사의 일정 재계산용). 구간 없는 binidx 면 phased = false 와 전체 토큰."""
+    blend = _json(train_dir / "blend.json")
+    if not BX.is_phased(blend):
+        total = sum(
+            sum(BX.read_idx(train_dir / (BX._prefix(ds) + ".idx")).lengths)
+            for ds in BX.all_datasets(blend)
+        )
+        return {"phased": False, "tokens": total}
+    step_tok = seq_len * per_step
+    tok = BX.phase_tokens(train_dir, blend)
+    phases = [
+        {"name": ph, "tokens": tok.get(ph, 0), "steps": tok.get(ph, 0) // step_tok}
+        for ph in BX.PHASE_ORDER
+    ]
+    return {
+        "phased": True,
+        "phases": phases,
+        "steps_available": sum(x["steps"] for x in phases),
+        "anneal_start": phases[0]["steps"] + 1,
+    }
+
+
+def build_schedule(
+    p: TrainParams, *, steps_total: int, anneal_start: int | None
+) -> SC.SchedulePlan:
+    """이 run 의 학습률 일정(cpt.md §15.4). steps_total = 일정 전체 T(표본 limit 은 앞부분만 돎)."""
+    s = p.schedule
+    peak = lr_peak_of(p)
+    assert peak is not None
+    if s.decay == "linear_to_zero":
+        assert s.warmup_steps is not None
+        return SC.SchedulePlan("linear_to_zero", steps_total, s.warmup_steps, peak)
+    assert s.warmup_share is not None and s.warmup_min_steps is not None
+    w = SC.warmup_steps_of(s.warmup_share, s.warmup_min_steps, steps_total)
+    if s.decay == "warmup_stable":
+        return SC.SchedulePlan("warmup_stable", steps_total, w, peak)
+    return SC.SchedulePlan(
+        "wsd", steps_total, w, peak, anneal_start=anneal_start, floor_name=p.decay_floor
+    )
+
+
+def phased_steps(p: TrainParams, steps_available: int, limit: int | None) -> tuple[int, int, bool]:
+    """구간 있는 binidx 의 (일정 전체 T, 이번에 돌 걸음, 데이터 모자람) — budget null = 한 바퀴(§15.3 ③), 정수 = 앞에서부터 그 토큰까지."""
+    s = p.schedule
+    if s.budget_tokens is None:
+        total, short = steps_available, False
+    else:
+        want = s.budget_tokens // (s.seq_len * s.micro_batch * s.grad_accum)
+        total, short = min(want, steps_available), steps_available < want
+    run = min(total, limit) if limit is not None else total
+    return total, run, short
+
+
 def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | None = None) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415 — 가벼운 의존(이 모듈 import 를 싸게)
 
@@ -241,6 +428,16 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
         plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {errs}")
         return plan
     plan.params = p
+    # params.schema(자리 둘·필수 바닥) · params.command_fit · params.values_present — 판 3(cpt.md §15.12·§15.13)
+    lr_bad, lr_missing = lr_param_problems(p)
+    fl_bad, fl_missing = floor_values_problems(p)
+    for m in lr_bad + fl_bad:
+        plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {m}")
+    for m in command_fit_problems(p):
+        plan.fail("params.command_fit", "param_invalid", m)
+    for m in lr_missing + fl_missing:
+        plan.fail("params.values_present", "param_value_missing", m)
+    sched_ok = not (lr_bad or fl_bad or lr_missing or fl_missing)
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
             plan.fail(
@@ -254,7 +451,8 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
     # inputs.manifest
     try:
         plan.train_dir, plan.train_m = read_input(root, "train", p.train, ("binidx",))
-        plan.init_dir, plan.init_m = read_input(root, "init", p.init, ("checkpoint_hf",))
+        # init = checkpoint_hf 와 그 is_a 하위(checkpoint_native — 앞 학습의 산출, cpt.md §15.2 표). 재가열 금지(params.no_rewarm)가 뜻을 가지는 자리
+        plan.init_dir, plan.init_m = read_input(root, "init", p.init, INIT_TYPES)
     except Fail as e:
         plan.fail("inputs.manifest", e.error_type, e.message)
         return plan
@@ -334,6 +532,12 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"학습 데이터의 문서 머리 BOS 접두 {blend.get('bos_prefix_ids', '(칸 없음 = 빈 접두)')!r} ≠ "
             f"init 체크포인트 checkpoint.json bos.prefix_ids {ck_prefix!r}",
         )
+    # edges.anneal_phase — 감쇠 구간 토큰 몫을 .idx 에서 다시 세어 mix 기록값(mix.shares.anneal_tokens)과 대조(cpt.md §15.4 〔PT6〕)
+    plan.phased = BX.is_phased(blend)
+    plan.legacy = is_legacy(p, plan.phased)
+    if plan.phased and not bprobs:
+        for m in anneal_phase_problems(plan.train_dir, blend):
+            plan.fail("edges.anneal_phase", "input_invalid", m)
     # edges.seq_len
     try:
         cfg = _json(plan.init_dir / "model" / "config.json")
@@ -352,7 +556,35 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             "input_invalid",
             f"schedule.seq_len {p.schedule.seq_len} > init 의 max_position_embeddings {cfg.get('max_position_embeddings')}",
         )
-    if not bprobs and plan.train_dir is not None:
+    if p.schedule.budget_tokens is None and not plan.phased:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            "파라미터가 스키마에 맞지 않습니다 — schedule.budget_tokens = null(한 바퀴)은 구간(main·anneal)이 있는 학습 자료에서만 받습니다(cpt.md §15.3 ③)",
+        )
+    elif not bprobs and plan.train_dir is not None and plan.phased:
+        try:
+            per = p.schedule.micro_batch * p.schedule.grad_accum
+            lay = phase_layout(plan.train_dir, p.schedule.seq_len, per)
+            plan.phases = lay["phases"]
+            plan.tokens_in = sum(x["tokens"] for x in lay["phases"])
+            plan.steps_total, plan.steps_run, _ = phased_steps(p, lay["steps_available"], p.limit)
+            if plan.steps_run < 1:
+                plan.fail(
+                    "edges.seq_len",
+                    "input_invalid",
+                    f"학습할 걸음이 0 — 구간마다 한 걸음(seq_len × micro_batch × grad_accum = {p.schedule.seq_len * per} 토큰)을 못 채우거나 budget_tokens 가 작음"
+                    f"(구간 토큰 {[(x['name'], x['tokens']) for x in lay['phases']]})",
+                )
+            elif sched_ok:
+                plan.schedule = build_schedule(
+                    p, steps_total=plan.steps_total, anneal_start=lay["anneal_start"]
+                )
+        except (OSError, ValueError) as e:
+            plan.fail(
+                "edges.seq_len", "input_invalid", f"구간 있는 binidx 의 색인을 읽지 못함 — {e}"
+            )
+    elif not bprobs and plan.train_dir is not None:
         try:
             asm = BX.assemble(plan.train_dir, p.schedule.seed, p.schedule.seq_len)
             plan.sequences_available, plan.tokens_in, plan.tail = (
@@ -375,8 +607,20 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
                     f"학습할 스텝이 0 — binidx {plan.tokens_in} 토큰이 한 스텝(seq_len × micro_batch × grad_accum = "
                     f"{p.schedule.seq_len * p.schedule.micro_batch * p.schedule.grad_accum})보다 적거나 budget_tokens 가 작음",
                 )
+            if plan.steps_run >= 1 and sched_ok:
+                plan.schedule = build_schedule(p, steps_total=plan.steps_total, anneal_start=None)
         except Fail as e:
             plan.fail("edges.seq_len", e.error_type, e.message)
+    if (
+        plan.schedule is not None
+    ):  # params.schema 의 일정 조건(§15.4 — W < A − 1 · T − A ≥ 2 · W < T)
+        for m in plan.schedule.problems():
+            plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {m}")
+    # params.no_rewarm — 바닥까지 내린 체크포인트(phase_at_end = anneal)에서 다시 예열해 올리지 않음(D2-0563 ④, cpt.md §15.4)
+    if plan.schedule is not None:
+        why = rewarm_problem(meta, plan.schedule)
+        if why:
+            plan.fail("params.no_rewarm", "rewarm_forbidden", why)
     # tokenizer.probes_match
     try:
         audit = _json(plan.init_dir / "tokenizer-audit.json")
@@ -489,8 +733,10 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
 # ══════════════════════════ 종료 검사 ══════════════════════════
 
 
-def trace_problems(art: Path, *, per_step: int | None = None) -> list[str]:
-    """types train_trace checks: trace.shape · trace.data_order."""
+def trace_problems(
+    art: Path, *, per_step: int | None = None, v3: bool = False, phased: bool = False
+) -> list[str]:
+    """types train_trace checks: trace.shape · trace.data_order. v3 = 판 3 경로(줄마다 step_seconds·clipped), phased = data_order.json phases."""
     probs: list[str] = []
     try:
         rows = [
@@ -512,6 +758,28 @@ def trace_problems(art: Path, *, per_step: int | None = None) -> list[str]:
         if not (isinstance(r["loss"], (int, float)) and math.isfinite(r["loss"])):
             probs.append(f"trace.shape: 줄 {i} 의 loss 가 유한한 수가 아님")
             break
+        if v3:
+            if any(k not in r for k in TRACE_KEYS_V3):
+                probs.append(f"trace.shape: 줄 {i} 에 판 3 칸 {list(TRACE_KEYS_V3)} 가 빠짐")
+                break
+            st = r["step_seconds"]
+            if type(r["clipped"]) is not bool or not (
+                isinstance(st, (int, float)) and math.isfinite(st) and st >= 0
+            ):
+                probs.append(
+                    f"trace.shape: 줄 {i} 의 step_seconds {st!r}(0 이상 유한) · clipped {r['clipped']!r}(참·거짓) 꼴이 아님"
+                )
+                break
+            if r["clipped"] != (r["grad_norm"] > CLIP_GRAD_NORM):
+                probs.append(
+                    f"trace.shape: 줄 {i} 의 clipped {r['clipped']} 가 grad_norm {r['grad_norm']} > 자르기 문턱 {CLIP_GRAD_NORM} 과 다름"
+                )
+                break
+        elif any(k in r for k in TRACE_KEYS_V3):
+            probs.append(
+                f"trace.shape: 줄 {i} 에 판 3 칸이 있음 — 판 2 경로(구간 없는 binidx + linear_to_zero)는 판 2 줄 그대로"
+            )
+            break
     try:
         do = _json(art / "data_order.json")
     except (OSError, ValueError) as e:
@@ -523,12 +791,69 @@ def trace_problems(art: Path, *, per_step: int | None = None) -> list[str]:
         probs.append(
             f"trace.data_order: sequences {do['sequences']} ≠ 마지막 step × 스텝당 시퀀스 {rows[-1]['step']} × {per_step}"
         )
+    if phased:  # 판 3 — phases[{name, sequences, first_step, steps, first_sha256}](cpt.md §15.3 ④)
+        phs = do.get("phases")
+        if not isinstance(phs, list) or [x.get("name") for x in phs if isinstance(x, dict)] != list(
+            BX.PHASE_ORDER
+        ):
+            probs.append(
+                f"trace.data_order: phases 가 {list(BX.PHASE_ORDER)} 순서의 목록이 아님: {phs!r:.200}"
+            )
+        elif any(any(k not in x for k in ORDER_PHASE_KEYS) for x in phs):
+            probs.append(
+                f"trace.data_order: phases 항목에 키가 빠짐(필요 {list(ORDER_PHASE_KEYS)})"
+            )
+        elif rows and sum(x["steps"] for x in phs) != rows[-1]["step"]:
+            probs.append(
+                f"trace.data_order: phases 걸음 합 {sum(x['steps'] for x in phs)} ≠ trace 마지막 step {rows[-1]['step']}"
+            )
+    elif "phases" in do:
+        probs.append("trace.data_order: 구간 없는 binidx 인데 phases 칸이 있음")
     return probs
 
 
-def order_recompute_problems(art: Path, train_dir: Path, seed: int, seq_len: int) -> list[str]:
-    """cpt.order_recompute — binidx 에서 순서를 다시 계산해 order_sha256·first_sha256 이 같음."""
+def order_phases(asm: dict[str, Any], steps_run: int, per_step: int) -> list[dict[str, Any]]:
+    """data_order.json phases — 구간마다 이 run 이 실제로 돈 걸음·시퀀스(limit 이면 앞부분만), 구간 첫 걸음 번호, 구간 첫 조각 sha256."""
+    out = []
+    for ph in asm["phases"]:
+        steps = max(0, min(ph["steps"], steps_run - ph["first_step"] + 1))
+        out.append(
+            {
+                "name": ph["name"],
+                "sequences": steps * per_step,
+                "first_step": ph["first_step"],
+                "steps": steps,
+                "first_sha256": ph["first_sha256"],
+            }
+        )
+    return out
+
+
+def order_recompute_problems(
+    art: Path, train_dir: Path, seed: int, seq_len: int, per_step: int | None = None
+) -> list[str]:
+    """cpt.order_recompute — binidx 에서 순서를 다시 계산해 order_sha256·first_sha256 이 같음(구간 있는 binidx 는 phases 까지 — §15.3)."""
     do = _json(art / "data_order.json")
+    if BX.is_phased(_json(train_dir / "blend.json")):
+        assert per_step is not None
+        asm = BX.assemble_phased(train_dir, seed, seq_len, per_step)
+        probs = []
+        if asm["order_sha256"] != do.get("order_sha256"):
+            probs.append(
+                "cpt.order_recompute: binidx 에서 구간별로 다시 계산한 order_sha256 이 data_order.json 과 다름"
+            )
+        if asm["first_sha256"] != do.get("first_sha256"):
+            probs.append("cpt.order_recompute: 첫 조각 first_sha256 이 다시 계산한 값과 다름")
+        if do.get("order_rule") != BX.ORDER_RULE_PHASED or do.get("seed") != seed:
+            probs.append(
+                f"cpt.order_recompute: order_rule·seed 가 {BX.ORDER_RULE_PHASED}·{seed} 가 아님"
+            )
+        want = order_phases(asm, int(do.get("sequences", 0)) // per_step, per_step)
+        if do.get("phases") != want:
+            probs.append(
+                f"cpt.order_recompute: phases {do.get('phases')!r:.300} ≠ 다시 계산한 {want!r:.300}"
+            )
+        return probs
     asm = BX.assemble(train_dir, seed, seq_len)
     probs = []
     if asm["order_sha256"] != do.get("order_sha256"):
@@ -576,6 +901,89 @@ def trace_matches_problems(final: Path, trace: Path) -> list[str]:
             f"trace 마지막 줄 (step {last.get('step')}, tokens {last.get('tokens')})"
         ]
     return []
+
+
+def _trace_rows(trace: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(x)
+        for x in (trace / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if x.strip()
+    ]
+
+
+def recompute_schedule(p: TrainParams, train_dir: Path) -> SC.SchedulePlan:
+    """파라미터와 학습 자료(.idx 만)에서 일정을 다시 세움 — precheck 와 같은 함수(build_schedule)를 쓰되 걸음 수는 색인에서 다시 셈."""
+    per = p.schedule.micro_batch * p.schedule.grad_accum
+    lay = phase_layout(train_dir, p.schedule.seq_len, per)
+    if lay["phased"]:
+        total, _run, _ = phased_steps(p, lay["steps_available"], None)
+        return build_schedule(p, steps_total=total, anneal_start=lay["anneal_start"])
+    s = p.schedule
+    assert s.budget_tokens is not None
+    total, _run, _ = plan_steps(
+        s.budget_tokens, s.seq_len, s.micro_batch, s.grad_accum, lay["tokens"] // s.seq_len, None
+    )
+    return build_schedule(p, steps_total=total, anneal_start=None)
+
+
+def schedule_recompute_problems(
+    final: Path, trace: Path, p: TrainParams, train_dir: Path
+) -> list[str]:
+    """cpt.schedule_recompute(cpt.md §15.13) — trace 의 걸음별 lr = §15.4 식으로 다시 계산한 값, 그리고 꼴마다의 불변식
+    (warmup_stable: 예열 뒤 정점에서 내려가지 않음 · wsd: A 전까지 정점 아래로 안 내려감·T 에서 바닥), 산출 checkpoint.json schedule 칸 = 다시 센 기록
+    (판 2 경로는 칸 없음)."""
+    try:
+        sched = recompute_schedule(p, train_dir)
+        rows = _trace_rows(trace)
+        meta = _json(final / "checkpoint.json")
+    except (OSError, ValueError, KeyError, AssertionError) as e:
+        return [f"cpt.schedule_recompute: 일정을 다시 세우지 못함 — {type(e).__name__}: {e}"]
+    probs: list[str] = []
+    bad = [
+        (r["step"], r["lr"], sched.lr(r["step"]))
+        for r in rows
+        if not math.isclose(r["lr"], sched.lr(r["step"]), rel_tol=1e-12, abs_tol=1e-18)
+    ]
+    if bad:
+        st, got, want = bad[0]
+        probs.append(
+            f"cpt.schedule_recompute: trace lr 가 §15.4 식({sched.decay}, T {sched.total}, W {sched.warmup}, A {sched.anneal_start})과 다른 걸음 {len(bad)}개 — 첫째 걸음 {st}: {got!r} ≠ {want!r}"
+        )
+    lrs = [r["lr"] for r in rows]
+    peak = sched.lr_peak
+    if sched.decay == "warmup_stable":
+        after = lrs[sched.warmup :]
+        if any(b < a for a, b in zip(lrs, lrs[1:], strict=False)) or any(x != peak for x in after):
+            probs.append(
+                "cpt.schedule_recompute: warmup_stable 인데 학습률이 내려감(감쇠 없음이어야 — 예열 뒤 정점 그대로)"
+            )
+    elif sched.decay == "wsd":
+        a = sched.anneal_start or 0
+        if any(x != peak for x in lrs[sched.warmup : a - 1]):
+            probs.append(
+                f"cpt.schedule_recompute: wsd 일정 유지 구간(걸음 {sched.warmup + 1}…{a - 1})에 정점이 아닌 학습률이 있음"
+            )
+        if (
+            len(lrs) == sched.total
+            and sched.lr_floor is not None
+            and not math.isclose(lrs[-1], sched.lr_floor, rel_tol=1e-12, abs_tol=1e-18)
+        ):
+            probs.append(
+                f"cpt.schedule_recompute: wsd 마지막 걸음 학습률 {lrs[-1]!r} ≠ 바닥 {sched.lr_floor!r}"
+            )
+    legacy = is_legacy(p, BX.is_phased(_json(train_dir / "blend.json")))
+    if legacy:
+        if "schedule" in meta:
+            probs.append(
+                "cpt.schedule_recompute: 판 2 경로인데 checkpoint.json 에 schedule 칸이 있음(판 2 산출 바이트가 바뀜)"
+            )
+    elif rows:
+        want = sched.record(rows[-1]["step"], rows[-1]["tokens"])
+        if meta.get("schedule") != want:
+            probs.append(
+                f"cpt.schedule_recompute: checkpoint.json schedule {meta.get('schedule')!r} ≠ 다시 센 {want!r}"
+            )
+    return probs
 
 
 #: init 의 checkpoint.json 에서 cpt 산출 checkpoint.json 으로 값 그대로 이어 싣는 칸(ckpt.md §12.1·D2-0419). source·text_body·roundtrip 은 반입 때의 출처·측정이라 학습한 가중치에는 낡은 주장이 되어 잇지 않음(init.from_content_id 가 계보)
@@ -637,6 +1045,11 @@ def postcheck(
         manifest_line = m.get("tokenizer_line")
     root = input_root(art.parents[2])
     per_step = params.schedule.micro_batch * params.schedule.grad_accum
+    td_in = train_dir or _find_dir(root, params.train.content_id)
+    try:
+        phased = td_in is not None and BX.is_phased(_json(td_in / "blend.json"))
+    except (OSError, ValueError):
+        phased = False
     if role == "final":
         probs = checkpoint_problems(art, manifest_line=manifest_line, native=True)
         try:
@@ -663,18 +1076,23 @@ def postcheck(
             probs.append("cpt.trace_matches: 짝 train_trace 산출물을 찾지 못함")
         else:
             probs += trace_matches_problems(art, td)
+        if td_in is None:
+            probs.append("cpt.schedule_recompute: 입력 binidx 를 출력 루트에서 찾지 못함")
+        elif td is not None:
+            probs += schedule_recompute_problems(art, td, params, td_in)
         probs += ledger_closure_problems(art)
         from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
         probs += hf.finite_problems(art / "model")
     elif role == "trace":
-        probs = trace_problems(art, per_step=per_step)
-        td = train_dir or _find_dir(root, params.train.content_id)
-        if td is None:
+        probs = trace_problems(
+            art, per_step=per_step, v3=not is_legacy(params, phased), phased=phased
+        )
+        if td_in is None:
             probs.append("cpt.order_recompute: 입력 binidx 를 출력 루트에서 찾지 못함")
         elif not probs:
             probs += order_recompute_problems(
-                art, td, params.schedule.seed, params.schedule.seq_len
+                art, td_in, params.schedule.seed, params.schedule.seq_len, per_step
             )
     else:
         return [f"모르는 역할 {role!r}"]

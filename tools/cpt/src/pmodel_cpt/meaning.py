@@ -43,7 +43,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "cpt.loss_first": "첫 스텝 손실(grad_accum 평균, 자연로그)",
         "cpt.loss_final": "마지막 스텝 손실 — 배선 확인일 뿐 품질 주장 아님",
         "cpt.data_exhausted": "true = binidx 조각이 budget_tokens 를 다 채우지 못함(반복 epoch 없음)",
-        "cpt.tail_tokens_dropped": "이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수",
+        "cpt.tail_tokens_dropped": "이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수 — 구간 있는 binidx 는 구간별 {main, anneal}(판 3 — 구간마다 따로 자름)",
         "cpt.memory_estimate_gb": "GPU 한 장의 필요 메모리 추정(GB = 10^9 바이트) — num_gpus 1·체크포인팅 끔이면 판 1 식, 아니면 분할 학습 식 — docs/tools/cpt.md §3 ⑤·§13.3",
         "cpt.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB) — 분할 학습이면 장 가운데 최댓값",
         "cpt.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, ok}",
@@ -53,5 +53,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "cpt.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_CPT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
         "cpt.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
         "cpt.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+        "cpt.phases": "(판 3) 구간별 {main|anneal: {steps(구간 걸음 = floor(구간 토큰 ÷ 걸음 토큰)), tokens(구간 토큰), tail_dropped(구간 끝 한 걸음 미만이라 학습하지 않은 토큰)}} — 구간 없는 binidx 는 null(구간 없음 — 0 이 아님)",
+        "cpt.schedule": "(판 3) 학습률 일정 {decay, warmup_steps, anneal_start_step(wsd 만 — 아니면 null), floor{name, lr}(wsd 바닥 · linear_to_zero 는 zero · warmup_stable 은 null = 바닥 없음), lr_end(마지막 걸음 학습률)}",
     }
 }  # GENERATED

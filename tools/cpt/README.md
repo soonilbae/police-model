@@ -12,6 +12,7 @@ PYTHONPATH=tools/cpt/src envs/train-hf/bin/python -m pmodel_cpt train ... --prec
 PYTHONPATH=tools/cpt/src envs/train-hf/bin/python -m pmodel_cpt postcheck output/cpt/<이름>/<id12>
 ```
 
+- **판 3(본 크기 학습 — docs/tools/cpt.md §15, 구현 회차 C1)**: 구간(main·anneal)이 있는 학습 자료(mix `blend`)는 구간마다 섞어 main 다음 anneal 로 한 바퀴(`schedule.budget_tokens: null`) 학습합니다. 학습률 일정 `wsd`(예열 → 일정 유지 → 감쇠 구간 첫 걸음부터 선형 감쇠 → 바닥 `decay_floor`)·학습률 탐침용 `warmup_stable`(감쇠 없음), 정점은 `lr_peak`(본 크기)·`schedule.lr_peak`(tiny) 가운데 하나. 바닥까지 내린 체크포인트에서 다시 예열하면 실행 전에 막습니다(`rewarm_forbidden`). 정점·바닥이 비었거나 탐침 대기(`probe`)면 기본값으로 대신하지 않고 막습니다(`param_value_missing`). 구간 없는 학습 자료 + `linear_to_zero`(tiny 배선)는 판 2 와 같은 산출입니다.
 - 표본 실행: params 의 `limit = N` → 앞 N 스텝, `status.sample.json`, 산출물은 승격·전체 실행의 입력이 되지 않음(`cpt.extrapolated_full` 에 전체 외삽).
 - 시험 손잡이 `PMODEL_CPT_BREAK=nondeterministic`(결정 조건 끔 — 음성 대조 전용): 산출물에 `cpt.test_knobs` 표지가 붙고 캐시 포인터에 오르지 않음. 정상 실행에는 쓰지 않습니다.
-- 결과: `measures.json`(스텝·토큰·손실 처음/끝·최대 GPU 메모리·결정 조건·토큰 장부), `trace.jsonl`·`data_order.json`.
+- 결과: `measures.json`(스텝·토큰·손실 처음/끝·최대 GPU 메모리·결정 조건·토큰 장부·판 3 은 구간별 걸음과 학습률 일정), `trace.jsonl`(판 3 은 걸음 시간·자르기 칸 더함)·`data_order.json`(판 3 은 구간별 칸), 판 3 체크포인트의 `checkpoint.json` 에 일정 기록(`schedule` — 다음 학습의 재가열 검사가 읽음).

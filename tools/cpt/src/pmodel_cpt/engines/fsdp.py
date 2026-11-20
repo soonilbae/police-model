@@ -102,6 +102,8 @@ def train_sharded(
     activation_checkpointing: bool,
     scratch_dir: Path,
     device: str = "cuda",
+    lrs: list[float] | None = None,
+    trace_v3: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
@@ -136,6 +138,8 @@ def train_sharded(
         "activation_checkpointing": activation_checkpointing,
         "device": device,
         "scratch": str(scratch_dir),
+        "lrs": lrs,
+        "trace_v3": trace_v3,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -341,8 +345,14 @@ def _worker(spec: dict[str, Any]) -> None:
         torch.cuda.synchronize(dev)
     t0 = time.monotonic()
     t1 = None
+    lrs = spec.get("lrs")
     for s in range(1, steps_run + 1):
-        lr = lr_at(s, steps_total, spec["warmup_steps"], spec["lr_peak"])
+        ts = time.monotonic()
+        lr = (
+            lr_at(s, steps_total, spec["warmup_steps"], spec["lr_peak"])
+            if lrs is None
+            else lrs[s - 1]
+        )
         for g in opt.param_groups:
             g["lr"] = lr
         mine = tokens[s - 1, rank * local : (rank + 1) * local]  # 이 순위 몫(연속한 시퀀스)
@@ -361,15 +371,19 @@ def _worker(spec: dict[str, Any]) -> None:
         opt.zero_grad(set_to_none=True)
         if not math.isfinite(mean):
             raise EngineFailure("nan_loss", f"스텝 {s} 의 손실이 유한한 수가 아님({mean})")
-        trace.append(
-            {
-                "step": s,
-                "tokens": s * per_step * seq,
-                "loss": mean,
-                "lr": lr,
-                "grad_norm": gn_f,
-            }
-        )
+        row = {
+            "step": s,
+            "tokens": s * per_step * seq,
+            "loss": mean,
+            "lr": lr,
+            "grad_norm": gn_f,
+        }
+        if spec.get("trace_v3"):  # 판 3 칸(cpt.md §15.9) — 판 2 경로는 줄 바이트 그대로
+            if device_type == "cuda":
+                torch.cuda.synchronize(dev)
+            row["step_seconds"] = round(time.monotonic() - ts, 6)
+            row["clipped"] = gn_f > OPT_V1["clip_grad_norm"]
+        trace.append(row)
         if s == 1:
             if device_type == "cuda":
                 torch.cuda.synchronize(dev)

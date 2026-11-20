@@ -10,12 +10,22 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_invalid": {
         "class": "config",
         "exit": 2,
-        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 cpt.tiny_wiring·compute·base_model.training_method 를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
+        "recovery": "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 cpt.tiny_wiring(본 크기 run 은 cpt.training·cpt.decay_floor)·compute·base_model.training_method 를 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다",
     },
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
         "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, training_method = full). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
+    },
+    "param_value_missing": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "사람·탐침이 정할 값(정점 학습률 cpt.training.lr_peak · 감쇠 바닥 cpt.decay_floor)이 비었거나 probe 입니다. 도구는 기본값으로 대신하지 않습니다 — 탐침 결과를 보고 사람이 고른 값을 config.local.yaml 에 적은 뒤 같은 명령을 --precheck-only 로 다시 돌립니다",
+    },
+    "rewarm_forbidden": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "init 체크포인트는 학습률을 바닥까지 내린 뒤의 것입니다(phase_at_end = anneal). 다시 예열해 올리면 이득을 잃습니다(D2-0563 ④). 일정 유지 구간의 상태(state)에서 갈라 이어 가거나 처음부터 학습합니다",
     },
     "input_missing": {
         "class": "input",
@@ -60,12 +70,12 @@ ERRORS: dict[str, dict[str, object]] = {
     "gpu_memory_insufficient": {
         "class": "resource",
         "exit": 2,
-        "recovery": "장당 필요 메모리 추정이 GPU 한 장 메모리에서 여유 몫을 뺀 값(지금 gpu_memory_gb 의 {N}%)을 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. 여유 몫(`compute.train_memory_headroom_share`)은 사람이 정한 값이라 이 오류를 피하려고 낮추지 말고, 바꾸려면 먼저 결정을 받습니다. config.yaml 의 추천값은 바꾸지 않습니다",
+        "recovery": "장당 필요 메모리 추정이 GPU 한 장 메모리에서 여유 몫을 뺀 값(지금 gpu_memory_gb 의 {N}%)을 넘습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <더 작은 값>`(또는 `cpt.tiny_wiring.seq_len: <더 작은 값>` — 본 크기 run 이면 `cpt.training.schedule.micro_batch`)을 적고 같은 명령을 --precheck-only 로 다시 돌립니다 — 여러 장이 있으면 num_gpus 를 늘리거나 activation_checkpointing 을 켜도 장당 메모리가 줄어듭니다. 여유 몫(`compute.train_memory_headroom_share`)은 사람이 정한 값이라 이 오류를 피하려고 낮추지 말고, 바꾸려면 먼저 결정을 받습니다. config.yaml 의 추천값은 바꾸지 않습니다",
     },
     "oom": {
         "class": "resource",
         "exit": 1,
-        "recovery": "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>` 을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다",
+        "recovery": "학습 중 GPU 메모리가 모자랐습니다. config.local.yaml 에 `cpt.tiny_wiring.micro_batch: <지금 값의 절반>`(본 크기 run 이면 `cpt.training.schedule.micro_batch`)을 적고 같은 명령을 다시 돌립니다(자동 재시도 없음) — config.yaml 의 추천값은 바꾸지 않습니다",
     },
     "nan_loss": {
         "class": "data",

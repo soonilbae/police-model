@@ -157,7 +157,13 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
     s = p.schedule
-    asm = BX.assemble(plan.train_dir, s.seed, s.seq_len)
+    per_step = s.micro_batch * s.grad_accum
+    sched = plan.schedule
+    assert sched is not None
+    if plan.phased:  # 구간별 순서·한 바퀴(cpt.md §15.3) — 걸음 정렬 열(걸음 1…A−1 main, A…T anneal)
+        asm = BX.assemble_phased(plan.train_dir, s.seed, s.seq_len, per_step)
+    else:
+        asm = BX.assemble(plan.train_dir, s.seed, s.seq_len)
     w_final = M.ArtifactWriter(out, tool=TOOL, name=names["final"])
     w_trace = M.ArtifactWriter(out, tool=TOOL, name=names["trace"])
     # 분할 학습의 임시 자리(토큰 파일·순위 결과) — 출력 루트 안 `_tmp-` 접두(ArtifactWriter 임시와 같은 규약, 목록·색인에서 빠짐). 끝나면 지움
@@ -171,7 +177,7 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             grad_accum=s.grad_accum,
             steps_total=plan.steps_total,
             steps_run=plan.steps_run,
-            lr_peak=s.lr_peak,
+            lr_peak=checks.lr_peak_of(p),
             warmup_steps=s.warmup_steps,
             seed=s.seed,
             dtype=s.dtype,
@@ -180,13 +186,15 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             num_gpus=p.num_gpus,
             activation_checkpointing=p.activation_checkpointing,
             scratch_dir=scratch,
+            # 판 2 경로는 엔진이 판 1 식을 그대로 계산(lrs = None — 바이트 보존), 판 3 은 일정 목록을 넘김
+            lrs=None if plan.legacy else sched.lrs(plan.steps_run),
+            trace_v3=not plan.legacy,
         )
     except hf.EngineFailure as e:
         raise Fail(e.kind, e.message, item="train") from e
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     trace = res["trace"]
-    per_step = s.micro_batch * s.grad_accum
     used_seq = plan.steps_run * per_step
     tokens_seen = trace[-1]["tokens"]
     # ── trace ──
@@ -194,16 +202,16 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         "".join(json.dumps(r, sort_keys=True, allow_nan=False) + "\n" for r in trace),
         encoding="utf-8",
     )
-    write_json(
-        w_trace.path / "data_order.json",
-        {
-            "seed": s.seed,
-            "order_rule": BX.ORDER_RULE,
-            "sequences": used_seq,
-            "first_sha256": asm["first_sha256"],
-            "order_sha256": asm["order_sha256"],
-        },
-    )
+    order = {
+        "seed": s.seed,
+        "order_rule": BX.ORDER_RULE_PHASED if plan.phased else BX.ORDER_RULE,
+        "sequences": used_seq,
+        "first_sha256": asm["first_sha256"],
+        "order_sha256": asm["order_sha256"],
+    }
+    if plan.phased:  # 판 3(§15.3 ④) — 판 1 칸은 그대로, 구간 없는 binidx 는 칸 없음
+        order["phases"] = checks.order_phases(asm, plan.steps_run, per_step)
+    write_json(w_trace.path / "data_order.json", order)
     # ── final ──
     for name in ("tokenizer-audit.json",):
         (w_final.path / name).write_bytes((plan.init_dir / name).read_bytes())
@@ -226,12 +234,14 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             # init 의 선언·BOS 접두를 값 그대로 이어 적음(ckpt.md §12.1 「cpt 가 낸 체크포인트는 init 의 선언을 그대로 이어받음」, D2-0419) —
             # 학습 뒤 체크포인트를 읽는 eval 이 같은 접두를 쓰고 다음 학습의 precheck 가 접두를 대조할 수 있게(init 에 없으면 칸도 없음). 검사 cpt.declaration_inherited
             **checks.inherited_of(init_meta),
+            # 판 3(§15.4 재가열 금지 장치) — 다음 학습의 precheck params.no_rewarm 이 읽음. 판 2 경로는 칸 없음(판 2 바이트 그대로)
+            **({} if plan.legacy else {"schedule": sched.record(plan.steps_run, tokens_seen)}),
         },
     )
     # ── measures ──
     wall = round(time.monotonic() - t0, 3)
     rss = peak_rss_mb()
-    beyond = asm["sequences_available"] * s.seq_len - tokens_seen
+    beyond = asm["tokens_in"] - asm["tail"] - tokens_seen
     sample = (
         {"limit": p.limit, "units_in": plan.steps_total, "units_taken": plan.steps_run}
         if p.limit is not None
@@ -242,15 +252,22 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         "cpt.steps": plan.steps_run,
         "cpt.loss_first": trace[0]["loss"],
         "cpt.loss_final": trace[-1]["loss"],
-        "cpt.data_exhausted": checks.plan_steps(
-            s.budget_tokens,
-            s.seq_len,
-            s.micro_batch,
-            s.grad_accum,
-            asm["sequences_available"],
-            None,
-        )[2],
-        "cpt.tail_tokens_dropped": asm["tail"],
+        "cpt.data_exhausted": (
+            checks.phased_steps(p, asm["steps_available"], None)[2]
+            if plan.phased
+            else checks.plan_steps(
+                s.budget_tokens,
+                s.seq_len,
+                s.micro_batch,
+                s.grad_accum,
+                asm["sequences_available"],
+                None,
+            )[2]
+        ),
+        # 구간 있는 binidx 는 구간별(§15.3 ① — {main, anneal}), 아니면 판 1 그대로 정수
+        "cpt.tail_tokens_dropped": (
+            {ph["name"]: ph["tail"] for ph in asm["phases"]} if plan.phased else asm["tail"]
+        ),
         "cpt.memory_estimate_gb": plan.memory_estimate_gb,
         "cpt.peak_gpu_mb": res["peak_gpu_mb"],
         "cpt.determinism": res["determinism"],
@@ -265,6 +282,20 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         "cpt.test_knobs": test_knobs,
         "cpt.wall_seconds": wall,
         "cpt.peak_rss_mb": rss,
+        # 판 3(§15.13) — 구간 없는 binidx 는 null(구간이 없음 — 0 이 아님)
+        "cpt.phases": (
+            {
+                ph["name"]: {
+                    "steps": ph["steps"],
+                    "tokens": ph["tokens"],
+                    "tail_dropped": ph["tokens"] - ph["steps"] * per_step * s.seq_len,
+                }
+                for ph in asm["phases"]
+            }
+            if plan.phased
+            else None
+        ),
+        "cpt.schedule": sched.measure(plan.steps_run),
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]
@@ -293,6 +324,7 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         params=p,
         manifest_line=line,
         trace_dir=w_trace.path,
+        train_dir=plan.train_dir,
         init_dir=plan.init_dir,
     )
     if probs:

@@ -76,6 +76,7 @@ def test_added_params_default_keeps_identity(tmp_path):
     }
     for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
         old.pop(k)
+    old["schedule"] = raw["schedule"]  # 판 3(cpt.md §15.12): schedule 새 칸(lr_peak 선택·warmup_*)은 준 것만 — tiny 일정 9칸 그대로
     assert ident == old  # 판 변경 전의 모양(로그 수준·여유 몫만 빠진 모든 칸)
     assert checks.resolved_body(p, "final")["params"] == old
     # 기본값을 명시해도 같은 정체
@@ -179,7 +180,7 @@ def test_toolspec_lists_new_params():
     t = tomllib.loads((HERE.parent / "tool.toml").read_text(encoding="utf-8"))
     assert t["parameters"]["num_gpus"]["default"] == 1
     assert t["parameters"]["activation_checkpointing"]["default"] is False
-    assert t["compat"]["compatible_from"] == 1 and t["tool"]["contract_version"] == 2
+    assert t["compat"]["compatible_from"] == 1 and t["tool"]["contract_version"] == 3  # 판 3(§15.15) — 판 1 산출 호환 유지
 
 
 # ───────────────────────────── B. CPU gloo 묶음 ─────────────────────────────

@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..schedule import lr_at  # noqa: F401 — 판 1 식(fsdp 가 이 이름으로 import)
+
 #: AdamW 상수(cpt.md §3 ② — 도구 상수 OPT_V1)
 OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.1, "clip_grad_norm": 1.0}
 ATTN_IMPLEMENTATION = (
@@ -30,13 +32,6 @@ class EngineFailure(Exception):
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
         self.kind, self.message = kind, message
-
-
-def lr_at(step: int, total: int, warmup: int, peak: float) -> float:
-    """스텝 step(1부터)의 학습률 — 선형 예열 → 선형 감쇠(마지막 스텝에서 0). 같은 설정의 앞 N 스텝(limit)도 같은 값."""
-    if warmup > 0 and step <= warmup:
-        return peak * step / warmup
-    return peak * max(0, total - step) / max(1, total - warmup)
 
 
 def gpu_status() -> tuple[bool, int, str | None]:
@@ -83,12 +78,16 @@ def train(
     num_gpus: int = 1,
     activation_checkpointing: bool = False,
     scratch_dir: Path | None = None,
+    lrs: list[float] | None = None,
+    trace_v3: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
 
     num_gpus ≥ 2 면 순위 프로세스를 띄워 FSDP2 로 학습(scratch_dir = 토큰 임시 파일·순위 결과 자리, 끝나면 호출자가 지움).
     num_gpus = 1 이면 아래 단일 프로세스 경로 — activation_checkpointing 이 꺼져 있으면 이 파일의 이전 판과 같은 동작.
+    lrs = 걸음별 학습률(판 3 일정 — schedule.SchedulePlan.lrs). None 이면 판 1 식 lr_at(steps_total, warmup_steps, lr_peak) — 판 2 경로 그대로.
+    trace_v3 = trace 줄에 판 3 칸(step_seconds·clipped — cpt.md §15.9)을 더함. 판 2 경로(False)는 줄 바이트가 판 2 와 같음.
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -112,6 +111,8 @@ def train(
             num_gpus=num_gpus,
             activation_checkpointing=activation_checkpointing,
             scratch_dir=scratch_dir,
+            lrs=lrs,
+            trace_v3=trace_v3,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -147,7 +148,8 @@ def train(
     t1 = None
     try:
         for s in range(1, steps_run + 1):
-            lr = lr_at(s, steps_total, warmup_steps, lr_peak)
+            ts = time.monotonic()
+            lr = lr_at(s, steps_total, warmup_steps, lr_peak) if lrs is None else lrs[s - 1]
             for g in opt.param_groups:
                 g["lr"] = lr
             total = 0.0
@@ -163,15 +165,20 @@ def train(
             mean = total / grad_accum
             if not math.isfinite(mean):
                 raise EngineFailure("nan_loss", f"스텝 {s} 의 손실이 유한한 수가 아님({mean})")
-            trace.append(
-                {
-                    "step": s,
-                    "tokens": s * per_step * seq_len,
-                    "loss": mean,
-                    "lr": lr,
-                    "grad_norm": float(gn),
-                }
-            )
+            row = {
+                "step": s,
+                "tokens": s * per_step * seq_len,
+                "loss": mean,
+                "lr": lr,
+                "grad_norm": float(gn),
+            }
+            if (
+                trace_v3
+            ):  # 판 3 칸 — 걸음 시간(평가·저장 제외 학습 경로만)·자르기 걸림(cpt.md §15.9)
+                torch.cuda.synchronize(dev)
+                row["step_seconds"] = round(time.monotonic() - ts, 6)
+                row["clipped"] = row["grad_norm"] > OPT_V1["clip_grad_norm"]
+            trace.append(row)
             if s == 1:
                 torch.cuda.synchronize(dev)
                 t1 = time.monotonic()

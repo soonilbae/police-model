@@ -1,0 +1,14 @@
+{
+ "hashes": {
+  "final/checkpoint.json": "f52a90371f8e104a3fe56d55a74326b4140557d3d0177583eb67083a4f89117c",
+  "final/model/config.json": "b30474c61d9fe23939451c303ab8d4165c5736d90e2ff24cbc1c4db82c4370ae",
+  "final/model/model.safetensors": "1c335ef3c217bbc25fcdcf1369b2b1a2e4e4dc537ed550a9228c7763c76534ff",
+  "final/params_hash": "sha256:0589792c44e6ffc6aff285491e1fe83e642db8466a2434ffb9065bea3826a59d",
+  "trace/data_order.json": "a786e9f8f7cfa504f6b6e88c5ed6c87ae57c20eb420cc950c7447377cee78fe2",
+  "trace/params_hash": "sha256:0589792c44e6ffc6aff285491e1fe83e642db8466a2434ffb9065bea3826a59d",
+  "trace/trace.jsonl": "de1c9d7a44f578c3048eaf74e4ab780cd17c30a5b0daa60903bbaeca7d78a9ea"
+ },
+ "how": "git archive -o head.tar 2a00908 tools/cpt/src → 풀어서 python tools/cpt/tests/test_cpt_c1.py <풀린 tools/cpt/src> <작업 폴더> (CPU 구동기 tests/cpu_cli_driver.py, OMP_NUM_THREADS=2, train-hf). 같은 기계에서 두 번 잼 — 같음",
+ "scope": "resolved_config·manifest 는 계약 판(2→3)이 들어 대조 밖. measures 는 content_id 밖",
+ "what": "판 2 경로(구간 없는 binidx + linear_to_zero, tiny 일정 꼴) 학습 산출 파일 sha256·params 해시 — cpt 판 2 코드(커밋 2a00908 의 tools/cpt/src)로 잰 값"
+}
