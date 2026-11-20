@@ -1,0 +1,17 @@
+{
+  "name": "read_source",
+  "description": "원문 조각 글(또는 start~end 코드포인트 구간)을 돌려줍니다.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "start": {
+        "type": "integer"
+      },
+      "end": {
+        "type": "integer"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  }
+}

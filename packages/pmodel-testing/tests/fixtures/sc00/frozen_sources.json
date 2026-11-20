@@ -1,6 +1,7 @@
 {
  "packages/pmodel-core/src/pmodel_core/manifest.py": "2f0b2201b2736ceedd8e92901b976689371242cb65d89884f04b259f094818d0",
  "packages/pmodel-core/src/pmodel_core/keyindex.py": "2f56987209de5539f2dcc4fbc8beaf7c33ba7ceff8cd16a837846a93f393416a",
+ "tools/casegen/src/pmodel_casegen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/chunk/src/pmodel_chunk/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/ckpt/src/pmodel_ckpt/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/cpt/src/pmodel_cpt/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
@@ -17,6 +18,7 @@
  "tools/sftgen/src/pmodel_sftgen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/trainset/src/pmodel_trainset/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/verdict/src/pmodel_verdict/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
+ "tools/casegen/src/pmodel_casegen/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/chunk/src/pmodel_chunk/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/ckpt/src/pmodel_ckpt/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/cpt/src/pmodel_cpt/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",

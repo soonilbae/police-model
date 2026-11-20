@@ -53,6 +53,9 @@
 # - 2026-11-15(D2-0489·D2-0490·D2-0491 — docs/tools/trainset.md 판 1.1 §4.1, 구현 회차 1): 새 타입 sft_jsonl(is_a training_jsonl), 자리표시이던 rl_tasks·preference_jsonl·verifier 를 v1-draft 로 채움
 #   (생산자 trainset build·verifiers). 새 검사 이름 task.enums·messages.prompt_roles·reward.*·pair.*·verifier.*·split.no_registered_docs·split.no_registered_records.
 #   영향: 기존 산출물 무효 아님 — 새 타입 하나와 생산자가 없던 자리표시 셋만 채움, training_jsonl 의 checks·requires 는 하나도 안 바뀜(sft_jsonl 이 덧붙이기만).
+# - 2026-11-20(D2-0554 ①·D2-0557 — docs/tools/casegen.md 판 3 §8.1, 구현 회차 CG1): 새 타입 case_sft_jsonl(is_a synthetic_sft_jsonl — 사안 적용 지시학습, 생산자 casegen generate).
+#   새 검사 이름 case.shape·case.evidence_rechecked. synthetic_sft_jsonl 은 주석 두 줄만(task.family 에 case · sftrec.evidence_rechecked 의 family = case 뜻 — 〔GA3〕).
+#   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 synthetic_sft_jsonl 의 checks·requires 이름·뜻은 sftgen 레코드(family regulation·knowledge)에 대해 그대로.
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -637,6 +640,7 @@ summary = "생성 지시학습 대화 — 사용자 질문 한 턴 + 근거 인�
 files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}, task{family, form, share_tags[]}, context{doc_id, chunk_id, mode, chars}, exposure_key, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, judge{model, outcome, items[], quotes[]}, form, stratum, asker, core{kind, spans[{start, end}], key?, elements?[]}, evidence[{quote, start, end}], attempts, flags[]}}}"
 # task.family ∈ {regulation, knowledge} — regulation = 규범 문서 층, knowledge = 그 밖 문서 층(층 → family 표는 생산자 계약 §5.3. trainset 의 family 목록과 합치는 일은 mix 계약 안건)
+# task.family = case — 하위 타입 case_sft_jsonl(casegen — 사안 적용)만 씀(casegen.md §8.1 〔GA3〕). 그 레코드의 form·core·stratum·asker 는 생산자 계약의 목록(casegen 꼴 cg-forms-1, core.kind = none)
 # task.form = gen.form(생산자 계약 §5 꼴 id). context.mode = "none"(messages 는 근거 없는 꼴 — 근거 붙인 꼴은 소비자 mix 가 meta.context 로 지음)
 # core.kind ∈ {term, steps, set, rule, pair, none} — none = 코드 고정 핵심이 없는 꼴(근거 대조만). spans = 조각 글 기준 코드포인트 반열린 구간
 # gen.use = pilot_only(scope pilot) | train(scope all). gen.judge.outcome = pass(채택분만 — 판정 탈락은 단위 장부에만). share_tags = 레코드를 지을 때 config 몫 이름 가운데 이 레코드가 세는 것(없으면 빈 목록)
@@ -648,6 +652,21 @@ requires = ["split.no_registered_units", "record.lineage",   # training_jsonl �
             "gen.unit_lineage", "gen.no_held_out", "gen.single_model",   # synthetic_jsonl 과 같은 뜻(생성 공통)
             "split.no_blocklist_hit",       # 소비자(mix): meta.qa 의 norm-1 열쇠가 parent blocklist 파생 층에 없음
             "sftrec.evidence_rechecked"]    # 소비자(mix·감사): evidence 인용이 조각 글의 [start, end) 와 코드포인트 단위로 같음 — 생산자 postcheck 가 다시 셈
+                                            # family = case 는 meta.case.evidence 로 대신(meta.gen.evidence = 빈 목록 · meta.case.evidence 비지 않음 · 원소마다 원천 [start, end) = quote — casegen.md §8.1 〔GA3〕)
+
+[types.case_sft_jsonl]
+status = "v1-draft"   # 생산자 casegen generate 계약 판 3(docs/tools/casegen.md §8.1 — 구현 회차 CG1)
+is_a = "synthetic_sft_jsonl"   # spine 입력 타입 대조(FL-04)는 하위 타입을 받음. mix 의 역할 타입 정확 일치 대조는 회차 MX 가 하위 타입 허용으로 고침(casegen.md §8.1 〔GA3〕)
+provenance_class = "synthetic"
+summary = "사안 적용 지시학습 대화 — 원천 문서 뼈대로 쓴 짧은 기록(서류 3~5) + 질문 한 턴, 근거(원천 문서·기록 좌표)를 도구가 잘라 붙인 풀이 + 답 줄. 문항마다 레코드 하나, 채택분만"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}, task{family, form, share_tags[]}, context{doc_id, chunk_id, mode, chars}, exposure_key, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, judge{model, outcome, items[], quotes[]}, form, stratum, asker, core{kind, spans[]}, evidence[], attempts, flags[]}, case{<생산자 계약 칸 — casegen.md §8.1>, evidence[{source, doc_id, start, end, quote}], documents[{name, text}]}}}"
+# 부모 꼴 그대로 + meta.case(칸 목록의 정본 = 생산자 계약 casegen.md §8.1). task.family = case · task.share_tags = 생산자 계약의 몫 이름(쓰임은 사람 결정 전 — D2-0561) ·
+# context = {doc_id: null, chunk_id: null, mode: none, chars: 0}(원천 문서를 근거로 붙이면 정답이 새므로 소비자가 근거를 붙이지 못하게)
+# meta.gen.evidence = 빈 목록(근거는 meta.case.evidence — 원천 셋) · gen.chunk_sha256 = 원천 문서 본문 sha256 · gen.core = {kind: none, spans: []}
+# exposure_key = "case:<source_doc_id>"(같은 원천 문서의 문항 여럿을 한 노출 단위로 셈). case.evidence 의 기록 좌표 = case.documents[k-1].text 기준(doc_id = "record:<k>")
+checks = ["case.shape"]            # user 글이 「<기록>…</기록>」 + 질문(+ 보기) 꼴 · meta.case 칸이 생산자 계약 목록과 맞음 · context 빈 꼴 · exposure_key · share_tags · 답 줄
+requires = ["case.evidence_rechecked"]   # 소비자 감사: meta.case.evidence 글 = 원천 문서·기록 서류의 [start, end) — 생산자 postcheck 가 다시 셈
 
 [types.sft_jsonl]
 status = "v1-draft"   # 생산자 trainset build 계약 판 1.1(docs/tools/trainset.md §4)

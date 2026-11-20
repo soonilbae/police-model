@@ -222,6 +222,12 @@ class GenTool:
     judge_candidate_of: Callable[..., Any] | None = None
     #: 보존 목록 줄을 `prepare` 에 넘김(gc-10) — 참이면 `prepare` 의 셋째 인자가 `HeldUnits`(문서째·항목 단위를 가름), 거짓(기본)이면 옛 문서 id 집합
     held_units: bool = False
+    #: 주 입력(gc-13 — 자리가 조각이 아니라 문서인 생성기, casegen 계약 §14.3 ①): (역할 = 파라미터 이름, 산출 타입). 기본은 옛 동작(조각 `chunks`: source_chunks)
+    main_input: tuple[str, str] = ("chunks", "source_chunks")
+    #: 주 입력이 조각 산출이면 시작 전 검사 `inputs.chunks_lineage`(chunks.json 의 rule_digest)를 봄 — 문서 입력 생성기는 거짓
+    main_lineage: bool = True
+    #: 표본 measure 의 단위 이름(`sample_measures(by=…)`) — 기본 「조각」
+    input_label: str = "조각"
 
 
 # ───────────────────────────── 공통 보조 ─────────────────────────────
@@ -423,6 +429,7 @@ def units_header(
         "log_level",
         "num_workers",
         "chunks",
+        tool.main_input[0],
         "registry",
         "blocklist",
         "eval_index",
@@ -585,12 +592,14 @@ def run_generate(
     t0: float,
 ) -> dict[str, Any]:
     p = tool.params_cls.model_validate(raw)
-    assert p.model is not None and p.chunks is not None
+    main_role, main_type = tool.main_input
+    main_ref = getattr(p, main_role)
+    assert p.model is not None and main_ref is not None
     eng = p.engine
     params = tool.params_for(p, "generate", eng)
     s = p.limit is not None
     chunks = F.load_input(
-        out, "chunks", p.chunks.model_dump(), expect_type="source_chunks", consumer_is_sample=s
+        out, main_role, main_ref.model_dump(), expect_type=main_type, consumer_is_sample=s
     )
     reg = (
         F.load_input(
@@ -626,14 +635,14 @@ def run_generate(
         if p.reuse
         else None
     )
-    base_parents: list[tuple[str, Any]] = [("chunks", chunks)] + [
+    base_parents: list[tuple[str, Any]] = [(main_role, chunks)] + [
         (r, i) for r, i in (("registry", reg), ("blocklist", blk)) if i is not None
     ]
     base_parents += extras
     if reuse is not None:
         base_parents.append(("reuse", reuse))
     parents_p = [{"role": r, "content_id": i.content_id} for r, i in base_parents]
-    parents_u = [{"role": "chunks", "content_id": chunks.content_id}]
+    parents_u = [{"role": main_role, "content_id": chunks.content_id}]
     body_p = F.resolved_body(
         role=tool.out_role, command="generate", params=params, cache_ignore=tool.cache_ignore
     )
@@ -866,7 +875,7 @@ def run_generate(
             prefix=tool.name,
             sample=sample,
             inputs=[chunks],
-            by="조각",
+            by=tool.input_label,
             memory_rule="holds_units",
             t0=t0,
             fixed_seconds=round(t_read - t0, 3),
@@ -878,7 +887,7 @@ def run_generate(
 
     skills_used = {n: env.skill(n) for u in units for n in tool.gen_skill_names(u)}
     jskills_used = {n: env.skill(n) for u in units for n in tool.judge_skill_names(u)}
-    inputs_doc = [{"role": "chunks", "content_id": chunks.content_id}] + [
+    inputs_doc = [{"role": main_role, "content_id": chunks.content_id}] + [
         {"role": r, "content_id": i.content_id}
         for r, i in (("registry", reg), ("blocklist", blk))
         if i is not None

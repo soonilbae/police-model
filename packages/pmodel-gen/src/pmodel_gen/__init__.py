@@ -19,7 +19,9 @@ from typing import Any
 #: 경찰 소관 거름 `police_ministries`·원천 필드 거름 `src_filters`, 공통 파라미터 — 기본값이면 옛 동작)·동시 단위 수 파라미터 `concurrency` = gc-11.
 #: 인증 머리 검사(`gen.no_secrets`)를 실제 머리·토큰 꼴로 좁힘 — 옛 `Bearer\s+…{8,}`(대소문자 무관)가 판정 모델의 영어 추론에 나온 「bearer securities」를 잡아
 #: 논문 대량 시범이 사후 검사에서 실패(2026-11-18) = gc-12(요청 바이트·호출 열쇠 불변, 사후 검사만).
-GENCORE_VERSION = "gc-12"
+#: 주 입력 일반화(`GenTool.main_input`·`main_lineage`·`input_label` — 자리가 문서인 생성기, casegen 계약 §14.3 ①)·목록 글 칸(`steps[].text_json`) = gc-13
+#: (기본값이면 옛 동작 — 요청 바이트·호출 열쇠·산출 불변, 옛 판 사본을 쥔 도구는 그대로).
+GENCORE_VERSION = "gc-13"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")

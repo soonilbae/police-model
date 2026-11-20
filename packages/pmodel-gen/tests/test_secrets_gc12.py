@@ -31,7 +31,8 @@ NOT_CAUGHT = [
 
 
 def test_version():
-    assert GENCORE_VERSION == "gc-12"
+    """gc-12 의 좁힌 인증 머리 규칙이 든 판 이상(gc-13 은 이 규칙을 그대로 두고 문서 입력·목록 글 칸만 더함)."""
+    assert int(GENCORE_VERSION.split("-")[1]) >= 12
 
 
 @pytest.mark.parametrize("t", CAUGHT)

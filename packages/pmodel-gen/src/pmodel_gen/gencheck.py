@@ -436,12 +436,14 @@ def generate_precheck(tool: Any, p: Any, out: Path, f: list[Any]) -> list[Any]:
     ins: list[Any] = []
     try:
         s = p.limit is not None
-        assert p.chunks and p.registry and p.blocklist
+        main_role, main_type = getattr(tool, "main_input", ("chunks", "source_chunks"))
+        main_ref = getattr(p, main_role)
+        assert main_ref and p.registry and p.blocklist
         chunks = F.load_input(
             out,
-            "chunks",
-            p.chunks.model_dump(),
-            expect_type="source_chunks",
+            main_role,
+            main_ref.model_dump(),
+            expect_type=main_type,
             consumer_is_sample=s,
         )
         ins = [
@@ -478,7 +480,8 @@ def generate_precheck(tool: Any, p: Any, out: Path, f: list[Any]) -> list[Any]:
             if (chunks.dir / "chunks.json").is_file()
             else {}
         )
-        if not cm.get("rule_digest"):
+        # 문서 입력 생성기(gc-13 — GenTool.main_lineage 거짓)는 조각 계보 검사가 없음
+        if getattr(tool, "main_lineage", True) and not cm.get("rule_digest"):
             f.append(
                 F.Finding(
                     "inputs.chunks_lineage",

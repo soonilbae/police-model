@@ -98,3 +98,4 @@
 - [project-eval-heldsuite-h2.md](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 388<500·관문 사본 모듈 이름·절대 경로 판정 파일 거부·H2 칸 정체성
 - [project-trainset-t8-leak-d2-0555.md](project-trainset-t8-leak-d2-0555.md) — T8 노출 고침: 호환은 명령 단위라 한 run 만 낡음 불가·src 고치면 [compat] 에 cpt·판시사항만 판정·승인 params.json 건조 실행
 - [project-trainset-t8-leak-d2-0557.md](project-trainset-t8-leak-d2-0557.md) — T8·eval 노출 판정 정규화: 정본 모듈째 바이트 사본·기출은 공백 꼴 대부분·초안은 남은 레코드+독립 자 피클로·하네스 eval 글자 git 거부
+- [project-casegen-cg1.md](project-casegen-cg1.md) — casegen CG1: 엔진 chunks 고정→gc-13 main_input·text_json·bind 직접·toolspec 중첩 불가·형제 장부 이름·그림자 루트·amend_tags

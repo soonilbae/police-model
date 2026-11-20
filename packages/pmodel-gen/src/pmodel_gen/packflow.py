@@ -524,6 +524,17 @@ async def _gen_call(
         if isinstance(structured, dict) and isinstance(structured.get(tf), str)
         else None
     )
+    if (
+        text is None
+        and step.get("text_json")
+        and isinstance(structured, dict)
+        and isinstance(structured.get(tf), (list, dict))
+        and structured.get(tf)
+    ):
+        # gc-13: 글 칸이 목록·객체인 단계(`text_json: true` — casegen 문항 목록)는 그 값을 JSON 글로(키 순서는 응답 그대로 — 결정적). 선언 안 한 단계는 옛 동작
+        import json  # noqa: PLC0415
+
+        text = json.dumps(structured[tf], ensure_ascii=False)
     if text is not None:
         text = unicodedata.normalize("NFC", fix_fullwidth(text))
     form_error = None

@@ -1,0 +1,10 @@
+{
+  "name": "get_c1_results",
+  "description": "이 후보의 결정적 1차 검사 결과(검사 id 별 pass/skip/fail)를 돌려줍니다 — 기계가 이미 본 것을 다시 보지 않고 뜻에 집중하게.",
+  "parameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

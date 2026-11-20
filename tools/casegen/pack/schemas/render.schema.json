@@ -1,0 +1,95 @@
+{
+  "type": "object",
+  "properties": {
+    "record": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "facts_changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "name",
+                  "place",
+                  "org",
+                  "date_shift",
+                  "narrative",
+                  "amount",
+                  "age",
+                  "time_of_day",
+                  "relation",
+                  "count",
+                  "injury",
+                  "weapon",
+                  "status"
+                ]
+              },
+              "what": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "affects_conclusion": {
+                "type": "boolean"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "what",
+              "from",
+              "to",
+              "affects_conclusion",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "documents",
+        "facts_changed",
+        "additions"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "record"
+  ],
+  "additionalProperties": false
+}
