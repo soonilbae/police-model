@@ -92,7 +92,18 @@ _EXACT = {
                            "bbq_id", "bbq_category", "prediction"},
     "rubric_essay": {"meta", "question", "rubrics", "score", "supporting_precedents"},
     "instruction_constraints": {"key", "prompt", "instruction_id_list", "kwargs"},
+    # 판 18(§24) — 에이전트 저작 평가 문항(열 집합 정확히 이것)
+    "authored_items": {"item_id", "branch", "form", "question", "context", "options", "answer_index", "answer_text", "evidence",
+                       "elements", "pair", "extras", "authoring"},
 }
+#: 좌표 없이 실리는 근거의 src_field(판 13 supporting_precedents · 판 18 evidence) — evidence_unlocated 를 붙이지 않음
+NO_COORD_EVIDENCE = frozenset({"supporting_precedents", "evidence"})
+_AUTHORED_STRUCT = ("item_id", "branch", "form", "evidence", "elements", "pair", "extras", "authoring")
+
+
+def is_authored_src(src: dict[str, Any]) -> bool:
+    """기록의 metadata.src 가 authored_items 꼴인가 — 다른 모양의 src 에는 `authoring`·`extras` 같은 열이 없다."""
+    return all(k in src for k in _AUTHORED_STRUCT)
 
 
 def shapes(cols: set[str]) -> list[str]:
@@ -119,10 +130,13 @@ def split_token(name: str) -> str:
 
 
 # ── 행 → 기대값 ────────────────────────────────────────────────────────────
-_IDCOL = {"choice_option_fields": "Code", "choice_answer_text": "sample_id", "short_answer": "id", "instruction_constraints": "key"}
+_IDCOL = {"choice_option_fields": "Code", "choice_answer_text": "sample_id", "short_answer": "id", "instruction_constraints": "key",
+          "authored_items": "item_id"}
 _QCOL = {"choice_letter_columns": "question", "choice_option_list": "question", "choice_option_fields": "Question",
-         "choice_answer_text": "question", "short_answer": "content", "rubric_essay": "question", "instruction_constraints": "prompt"}
-_CTXCOLS = {"choice_letter_columns": _CTX, "choice_option_fields": {"Context"}, "choice_answer_text": {"context"}}
+         "choice_answer_text": "question", "short_answer": "content", "rubric_essay": "question", "instruction_constraints": "prompt",
+         "authored_items": "question"}
+_CTXCOLS = {"choice_letter_columns": _CTX, "choice_option_fields": {"Context"}, "choice_answer_text": {"context"},
+            "authored_items": {"context"}}
 
 
 def _s(v: Any, what: str) -> str | None:
@@ -183,8 +197,86 @@ def render_ctx(parts: list[tuple[str, str]]) -> tuple[str, str]:
     return "\n\n".join(blocks), "md-v1"
 
 
+def _nfc_deep(x: Any) -> Any:
+    if isinstance(x, str):
+        return N(x)
+    if isinstance(x, dict):
+        return {k: _nfc_deep(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_nfc_deep(v) for v in x]
+    return x
+
+
+def _authored(cols: set[str], row: dict[str, Any], rel: str, pos: int, source: str) -> dict[str, Any]:
+    """판 18(§24): authored_items 한 줄의 기대 기록 — 계약 문안에서 다시 지음(제품 benchitems.build_authored 를 부르지 않음)."""
+    if set(row) < cols:
+        raise Bad("열이 빠진 줄")
+    for c in ("branch", "form"):
+        if not isinstance(row[c], str):
+            raise Bad(c)
+    q, ctx, atext = _s(row["question"], "질문"), _s(row["context"], "context"), _s(row["answer_text"], "answer_text")
+    opts, aidx, ev = row["options"], row["answer_index"], row["evidence"]
+    if opts is not None and not (isinstance(opts, list) and all(isinstance(x, str) for x in opts)):
+        raise Bad("options")
+    if aidx is not None and (isinstance(aidx, bool) or not isinstance(aidx, int)):
+        raise Bad("answer_index")
+    if not (isinstance(ev, list) and all(isinstance(e, dict) and isinstance(e.get("quote"), str) for e in ev)):
+        raise Bad("evidence")
+    if row["elements"] is not None and not isinstance(row["elements"], list):
+        raise Bad("elements")
+    if row["pair"] is not None and not isinstance(row["pair"], dict):
+        raise Bad("pair")
+    if not isinstance(row["extras"], dict) or not isinstance(row["authoring"], dict):
+        raise Bad("extras·authoring")
+    iv = row["item_id"]
+    if isinstance(iv, bool) or iv is None or not (isinstance(iv, int) or (isinstance(iv, str) and iv.strip()) or (isinstance(iv, float) and iv.is_integer())):
+        raise Bad("item_id")
+    item = f"{rel}:{int(iv) if isinstance(iv, float) else (N(iv) if isinstance(iv, str) else iv)}"
+    kind = "choice" if isinstance(opts, list) else ("free" if isinstance(atext, str) else "prompt_only")
+    moved = {"question"}
+    options = [N(o) for o in opts] if kind == "choice" else []
+    doc_text = N(ctx) if (ctx is not None and ctx.strip()) else ""   # 열 하나 → 방언 raw(NFC 그대로)
+    if doc_text:
+        moved.add("context")
+    flags: set[str] = set()
+    cidx = None
+    ans = None
+    if kind == "choice":
+        moved.add("options")
+        if aidx is not None and 0 <= aidx < len(options):
+            cidx = aidx
+            ans = options[aidx]
+            moved.add("answer_index")
+        else:
+            flags.add("answer_not_in_options")
+    elif kind == "free":
+        moved.add("answer_text")
+        ans = N(atext) if atext.strip() else None
+        if ans is None:
+            flags.add("answer_missing")
+    qtext = None if _blank(q) else N(q)
+    if qtext is None:
+        flags.add("prompt_missing")
+    excl = next((x for x in ("prompt_missing", "answer_missing", "answer_not_in_options") if x in flags), None)
+
+    def w(x: Any) -> str:
+        return "".join(ch for ch in N(x if isinstance(x, str) else "") if not ch.isspace())
+
+    body = w(q) + "\n" + (w(doc_text) if doc_text else "") + "\n" + "\n".join(sorted(w(o) for o in options))
+    return {
+        "item": item, "kind": kind, "subset": rel.rsplit(".", 1)[0] if "." in rel.rsplit("/", 1)[-1] else rel,
+        "question": qtext, "instruction": None, "options": options, "choice_index": cidx, "answer_text": ans,
+        "labels": [], "evidence": [N(e["quote"]) for e in ev], "ev_field": "evidence", "flags": sorted(flags), "exclude": excl,
+        "doc": ({"id": f"{source}:{item}", "text": doc_text, "dialect": "raw", "cols": ["context"]} if doc_text else None),
+        "group": f"{source}:q:{hashlib.sha256(body.encode('utf-8')).hexdigest()[:16]}",
+        "src": {k: _nfc_deep(_clean_value(v)) for k, v in row.items() if k not in moved},
+    }
+
+
 def expect(shape: str, cols: set[str], row: dict[str, Any], rel: str, pos: int, source: str) -> dict[str, Any]:
     """기록의 기대 모양. 형식이 표 밖이면 Bad."""
+    if shape == "authored_items":
+        return _authored(cols, row, rel, pos, source)
     idc = _IDCOL.get(shape)
     if idc in cols:
         v = row.get(idc)
@@ -306,7 +398,7 @@ def expect(shape: str, cols: set[str], row: dict[str, Any], rel: str, pos: int, 
         "instruction": qtext if shape == "instruction_constraints" else None,
         "options": [N(o) for o in opts], "choice_index": cidx,
         "answer_text": N(opts[cidx]) if (kind == "choice" and cidx is not None) else (ans_text if kind == "free" else None),
-        "labels": labels, "evidence": [N(t) for t in evid], "flags": sorted(flags), "exclude": excl,
+        "labels": labels, "evidence": [N(t) for t in evid], "ev_field": "supporting_precedents", "flags": sorted(flags), "exclude": excl,
         "doc": ({"id": f"{source}:{item}", "text": doc_text, "dialect": dialect, "cols": [c for c, _v in parts]} if has_doc else None),
         "group": f"{source}:q:{hashlib.sha256(body.encode('utf-8')).hexdigest()[:16]}",
         "src": _leaf_src(row, moved),
@@ -321,14 +413,15 @@ def expect_digest(e: dict[str, Any], split: str) -> str:
     """기록 digest — rec_digest 와 같은 칸."""
     d = e["doc"]
     return _dg([e["kind"], e["subset"], e["question"], e["instruction"], e["options"], e["choice_index"], e["answer_text"],
-                [list(x) for x in e["labels"]], e["evidence"], d["id"] if d else None, ",".join(d["cols"]) if d else None,
-                e["flags"], e["exclude"], e["group"], split, e["src"]])
+                [list(x) for x in e["labels"]], [[t, None, None, e["ev_field"]] for t in e["evidence"]], None,   # 근거: (글, start, end, src_field) — 좌표 null(판 18 GA4)·offset_method null
+                d["id"] if d else None, ",".join(d["cols"]) if d else None, e["flags"], e["exclude"], e["group"], split, e["src"]])
 
 
 def rec_digest(r: dict[str, Any]) -> str:
     a, p, dr, m = r["answer"], r["prompt"], r.get("doc_ref"), r["metadata"]
     return _dg([r["kind"], m["subset"], p["question"], p["instruction"], [o["text"] for o in p["options"]], a["choice_index"], a["text"],
-                [[x["field"], x["value"]] for x in a["labels"]], [x["text"] for x in r["evidence"]], dr["doc_id"] if dr else None,
+                [[x["field"], x["value"]] for x in a["labels"]], [[x["text"], x["start"], x["end"], x["src_field"]] for x in r["evidence"]],
+                m["offset_method"], dr["doc_id"] if dr else None,
                 dr["src_key"] if dr else None, r["triage"]["flags"], r["triage"]["exclude_reason"], r["group_id"], m["src_split"], m["src"]])
 
 
@@ -346,7 +439,7 @@ def scan(path: Path, rel: str, raw_id: str, source: str, n_read: int, declared: 
                            "declared": []}
     if out["shape"] is None:
         return out
-    split = split_token(path.name)
+    split = "none" if out["shape"] == "authored_items" else split_token(path.name)   # 판 18(§24): src_split = none
     for pos, row in enumerate(rows[:n_read], start=1):
         if row is None:
             out["errors"] += 1

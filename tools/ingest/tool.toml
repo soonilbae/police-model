@@ -16,7 +16,11 @@
 [tool]
 name = "ingest"
 version = "0.1.0"
-contract_version = 17                 # 출력 모양·규칙을 바꾸면 올림(derivation_key 에 들어감, §6.3). 구현 상수(register.py)가 같은 값이어야 함
+contract_version = 18                 # 출력 모양·규칙을 바꾸면 올림(derivation_key 에 들어감, §6.3). 구현 상수(register.py)가 같은 값이어야 함
+# v18(2026-11-20, ingest.md §24 — 에이전트 저작 평가 문항 반입 GV1, 문안 D2-0550·D2-0555·D2-0556 · 구현됨 2026-11-20): bench_items 의 새 모양 authored_items(열 집합 정확히 열셋 — item_id·branch·form·question·context·options·answer_index·
+#   answer_text·evidence·elements·pair·extras·authoring; kind 는 모양이 아니라 행마다 — options 가 목록이면 choice·answer_text 가 글이면 free·둘 다 null 이면 prompt_only; metadata.src 는 이 모양만 중첩을 펴지 않고 원래 꼴 그대로(authoring 의
+#   skills·source_artifacts 포함); 근거 start·end = null·offset_method = null·evidence_unlocated 안 붙임(GA4); src_split = none; 지문 = context 하나 raw). 새 파라미터·새 measure·새 오류 이름 없음(inputs.schema_probe·ingest.qa_item_closure 가 이 모양까지 봄,
+#   ingest.qa_file_shapes 에 authored_items 칸). 더하기만: 판 17 이하 어댑터의 산출 파일 바이트·params 해시 같음 — [compat].compatible_from = 12 그대로. types.toml 은 그대로. 원천 행(sources.toml)·레시피 배선은 GV4.
 # v17(2026-10-31, ingest.md §22 — P1 마무리 묶음 코드 회차, 문안 D2-0285 · 구현됨 2026-10-31): [run].protocol = 1(`pmodel run register` 가 띄움 — `--params`·`--run-dir`, status 의 산출물 경로는 출력 루트 기준 상대경로,
 #   shim 도 남김 — 같은 params 면 같은 키·content_id), run 디렉터리의 덧붙이기 전용 `by_key.jsonl`(승인 대조 ⓓ 가 읽음 — 같은 내용 표본을 코드만 바꿔 다시 돌려도 승인 유지, manifest·산출물 불변, `_vendor/manifest.py` 사본 불변),
 #   shim 설정 로더 = config.yaml ⊕ config/*.yaml ⊕ config.local(spine 과 같은 규칙, 같은 키 두 파일이면 거부), 새 파라미터 셋 empty_message(dialogue_records)·title_case_scope(json_records)·drop_duplicate_records(mrc_paragraphs) — 기본값 null = 지금 동작이라
@@ -377,7 +381,7 @@ items = [
                                       #   판 10(§15.5 ⑤): square·nemotron_safety·hf_sft_pairs 의 jsonl 은 **모든 파일**(첫·끝만 보던 판 5 규칙은 파일이 수천인 원천의 비용 때문 —
                                       #   이 원천들은 파일 3~8개). languages_allowed 가 있으면 어댑터 표의 언어 열이 있어야 함(없으면 param_not_applicable)
                                       #   판 13(§18.2·§18.5): bench_items = **모든 문항 파일**(확장자 json·jsonl·parquet — PDF 등 그 밖은 등록 전용이라 보지 않음)의 열 집합(JSON·jsonl 은 모든 원소 키의 합집합)이
-                                      #   모양 일곱 중 정확히 하나와 맞음(열 하나 더·빠짐·둘 이상과 맞음 → input_schema_mismatch)
+                                      #   모양 여덟(판 18 이 authored_items 를 더함) 중 정확히 하나와 맞음(열 하나 더·빠짐·둘 이상과 맞음 → input_schema_mismatch)
   "rights.store_allowed",             # ④ rights.store ∈ {allow, poc_only}. 키 없음 = deny(D2-0034). download 는 collect 의 일이라 보지 않음.
                                       #   poc_only 가 지금 과제 목적(config project.purpose)에서 허용되는지는 도구가 판단하지 않음 —
                                       #   공용 설정을 읽지 않으므로(§2.3 규칙 2) spine 이 레시피 해석 때 막음(purpose = deploy 면 poc_only 원천을 실행하지 않음)
@@ -568,7 +572,7 @@ names = [
   "ingest.qa_language_script",        # 판 12(§17.5): {records_judged, no_letters, below_ratio, emitted} — language_script_subsets 하위의 글자 판정 셈(records_judged = 판정한 레코드,
                                       #   no_letters = 글자 없음, below_ratio = 허용 글자 비율 < 0.5, emitted = 낸 기록; records_judged − emitted 가 records_language_register_only 의 그 하위 몫).
                                       #   null ⇔ language_script_subsets 가 빔(닫힌 목록 ⑪)
-  "ingest.qa_file_shapes",            # 판 13: {모양: {files, records}} — 문항을 읽은 파일의 모양(ingest.md §18.2 닫힌 목록 일곱)별 파일 수·읽은 레코드 수(표본이면 앞 rows_per_file 개까지).
+  "ingest.qa_file_shapes",            # 판 13: {모양: {files, records}} — 문항을 읽은 파일의 모양(ingest.md §18.2 닫힌 목록 일곱 + 판 18 authored_items = 여덟)별 파일 수·읽은 레코드 수(표본이면 앞 rows_per_file 개까지).
                                       #   null ⇔ 어댑터가 bench_items 가 아님(닫힌 목록 ⑫)
   "ingest.ledger",                    # 판 7(both): 손실 장부의 ingest 몫 {files_located, files_sampled_out, files_registered, files_excluded{junk_file}, files_read,
                                       #   records_read, records_excluded{parse_error, response_stub, noncurrent_version, out_of_scope, register_only, register_only_language, duplicate_record, declared}, records_emitted,
