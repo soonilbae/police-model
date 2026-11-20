@@ -146,17 +146,18 @@ def test_genre_caps_without_judge_table_refused(world: BF.World) -> None:
     assert rc == 2 and err == "param_value_not_implemented" and "장르 판정 표" in msg
 
 
-def test_budget_null_reports_total_and_mismatch_refuses(world: BF.World) -> None:
-    rc, st, _e = BF.run_blend(world, world.root / "neg-budget-null", world.params())
-    err, _i, msg = _fail(st)
-    assert rc == 2 and err == "param_value_missing" and "실현 총 토큰" in msg
-    v, _p = world.with_budget()
-    total = v["cfg_cpt"]["budget_tokens"]
+def test_budget_is_reference_not_gate(world: BF.World) -> None:
+    """판 8(§27.1 — D2-0562): 예산 null 이 정상이고, 10% 엇갈린 값도 거부하지 않고 점검표 배수 칸에만(판 7 은 param_value_missing·share_unmet)."""
+    rc, st, err = BF.run_blend(world, world.root / "budget-null", world.params(), name="blend-null")
+    assert rc == 0, err[-1500:]
+    m = json.loads((world.out / st["binidx"] / "measures.json").read_text(encoding="utf-8"))
+    total = m["mix.adequacy"]["required_tokens"]["total"]
+    assert m["mix.adequacy"]["budget_reference"] is None and "budget" not in m["mix.shares"]
     v2 = BF.config_views({"cpt.budget_tokens": int(total * 1.1)})
-    rc, st, _e = BF.run_blend(world, world.root / "neg-budget", world.params(v2))
-    err, _i, msg = _fail(st)
-    assert rc == 2 and err == "share_unmet" and "budget" in msg
-    print("음성 대조[예산 10% 엇갈림] →", msg[:200])  # noqa: T201
+    rc, st, err = BF.run_blend(world, world.root / "budget-off", world.params(v2), name="blend-off")
+    assert rc == 0, err[-1500:]
+    m2 = json.loads((world.out / st["binidx"] / "measures.json").read_text(encoding="utf-8"))
+    assert m2["mix.adequacy"]["budget_reference"]["ratio"] == total / int(total * 1.1)
 
 
 def test_not_refiltered_qa_refused(world: BF.World) -> None:

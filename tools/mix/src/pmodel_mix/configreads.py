@@ -248,6 +248,7 @@ CONFIG_READS: dict[str, Any] = {
         "sft.mix.long_response_max_tokens": {"read": "sft:long_response_max_tokens"},
         "sft.mix.police_share_min": {"read": "sft:police_share_min"},
         "sft.mix.police_share_targets": {"read": "sft:police_share_targets"},
+        "sft.mix.police_share_extra_targets": {"read": "sft:police_share_extra"},
         "sft.mix.generated_share_max": {"read": "sft:generated_share_max"},
         "sft.mix.domain_reading_max": {"read": "sft:domain_reading_max"},
         "sft.mix.admin_doc_reading_max": {"read": "sft:admin_doc_reading_max"},

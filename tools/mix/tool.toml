@@ -10,7 +10,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 7                   # 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
+contract_version = 8                   # 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -40,6 +40,7 @@ commands = ["cpt", "count"]
 #   census·BOS 골든이 판 7 코드에서 그대로 통과 ② cpt·count 는 산출 본문·manifest 에 출력 규칙의 판 5 를 그대로 적음(cli.FROZEN_CONTRACT_VERSION — 다시 돌려도 같은 바이트·content_id;
 #   올리면 정제 판 사고처럼 같은 바이트의 산출 content_id 가 바뀜, prep tool.toml 주석) ③ 판 7 이 cpt 에 더한 것은 지시학습 타입 입력 거부(inputs.instruction_types_excluded)뿐 — 정상 입력의 산출은 그대로.
 #   그래서 판 5 의 완료 산출(token_census 3 모델·compare_mix 등)은 「끝남(호환)」. 출력 규칙을 바꾸는 판에서는 이 절을 지우거나 commands 를 좁힌다(D2-0418·D2-0422 교훈).
+#   판 8(§26.6·§27.7): cpt·count 의 출력 규칙은 그대로 — 동결 cpt 는 판 1 차단 함수(rules.block_hit)를 그대로 쓰고 bm-1 은 sft·blend·rl 에만, 새 measure 넷은 cpt·count 집합 밖.
 
 [source]
 include = ["tools/mix/src"]
@@ -108,7 +109,7 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["sft"]                     # sftgen 생성 지시학습 문답(없으면 생성 몫 0 — 경찰 몫·도메인 몫은 사람 저작으로만)
+commands = ["sft"]                     # sftgen 생성 지시학습 문답(없으면 생성 몫 0 — 경찰 몫·도메인 몫은 사람 저작으로만). 판 8 회차 MX: is_a 하위(casegen case_sft_jsonl)도 받음
 
 [[consumes]]
 type = "id_registry"
@@ -200,7 +201,8 @@ postcheck = ["binidx.layout", "binidx.index_consistent", "binidx.docs_listed", "
              "binidx.eos_terminated", "binidx.bos_prefixed", "manifest.files_sha256", "binidx.doc_role_allowed", "binidx.exclusions_applied",
              "mix.retokenize", "mix.ledger_closure", "mix.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
-             "binidx.phases", "mix.shares_recount", "mix.epochs_recount", "mix.qa_attach_recount", "mix.exposure_closure"]   # 끝 다섯 = blend(§19.6)
+             "binidx.phases", "mix.shares_recount", "mix.epochs_recount", "mix.qa_attach_recount", "mix.exposure_closure",
+             "binidx.doc_index", "mix.adequacy_recount"]   # 끝 일곱 = blend(§19.6 다섯 + 판 8 §27.3 문서 경계·§27.2 점검표 다시 셈)
 
 [[produces]]
 type = "token_census"
@@ -271,7 +273,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          # 판 7 blend(M2): 재거름 산출만·조각 덮음·논문 조건·재서술 몫 0·갈래 덮어쓰기(다음 회차 — 값이 있으면 거부)
          "inputs.refiltered", "inputs.chunk_lineage", "inputs.kci_gate", "inputs.rephrase_allowed", "params.arm_overrides",
          # 판 7 rl(M3): 과제 우연 정답률 재확인·검증기 묶음 소속·생각 구간 짝(외부 쌍 몫 상한이 pending 이면 params.values_present 가 막음)
-         "inputs.rl_chance", "inputs.verifier_in_bundle", "inputs.thinking_span"]
+         "inputs.rl_chance", "inputs.verifier_in_bundle", "inputs.thinking_span",
+         # 판 8(§26.3 — M4): 차단 재료 없음 거부·평가 묶음 보존 목록 짝·근접 대조 빠짐 막기(sft·blend·rl) · 경찰 몫 두 목록 겹침(회차 MX — sft)
+         "inputs.block_material", "inputs.registry_v01_matches_ext", "inputs.near_covered", "params.police_share_lists_disjoint"]
 
 # 설정 읽기 장치(mix.md §19.3 ①, 판 7 M1) — 혼합이 맡은 설정 자리(owned 접두 — `*` 는 한 마디 이름 안 글자)의 **잎마다** 처분 하나.
 #   read = "<명령>:<파라미터>"(목록 가능 — 여러 명령이 같은 값을 읽음) · grid = 실험 격자(갈래 run 이 덮어쓰기 자리로 한 점씩) · other = mix 의 다른 명령 전용 ·
@@ -314,6 +318,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "sft.mix.long_response_max_tokens" = { read = "sft:long_response_max_tokens" }   # C11
 "sft.mix.police_share_min" = { read = "sft:police_share_min" }               # C6
 "sft.mix.police_share_targets" = { read = "sft:police_share_targets" }       # C7
+"sft.mix.police_share_extra_targets" = { read = "sft:police_share_extra" }   # C7a — 경찰 몫 덧붙임 목록(판 8 회차 MX — casegen.md §10.1, D2-0557 ②). 실키는 casegen 쓰임 결정(D2-0561) 뒤 — 키가 없으면 빈 목록
 "sft.mix.generated_share_max" = { read = "sft:generated_share_max" }         # C8
 "sft.mix.domain_reading_max" = { read = "sft:domain_reading_max" }           # C9
 "sft.mix.admin_doc_reading_max" = { read = "sft:admin_doc_reading_max" }     # C9a
@@ -323,7 +328,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "sft.mix.domain_sources" = { read = "sft:domain_sources" }                   # C2 도메인 닫힌 목록 — 실키 값 null(D2-0525 ③ — trainset 실산출 뒤 정함). null 이면 sft 는 param_value_missing
 "sft.mix.general_source_caps" = { read = "sft:general_source_caps" }         # C9b — 실키 Magpie-Ko 0.5(D2-0525 ④, Q2-179 닫힘)
 # ── cpt(본 학습 CPT — blend, M2) ──
-"cpt.budget_tokens" = { read = "blend:budget_tokens" }                       # A1
+"cpt.budget_tokens" = { read = "blend:budget_tokens" }                       # A1 — 판 8(§27.1, D2-0562): 참고값(점검표 한 줄 — 대조 거부 없음)
 "cpt.replay_ratio" = { read = "blend:replay_ratio" }                         # B1
 "cpt.replay_ratio_probe" = { grid = "B2 되새김 비율 탐침 — 갈래 run 이 experiments.arm_params 로 replay_ratio 에 한 점씩" }
 "cpt.epochs_max" = { read = "blend:epochs_max" }                             # A2
@@ -374,7 +379,7 @@ tokenizer = { type = "object", required = true, fields = { ref = "string", conte
 context_to_cpt = { type = "bool", required = false, nullable = true, doc = "(cpt·count) config qa.context_to_cpt — false 면 doc_role corpus 만, true 면 corpus·qa_context. cpt·count 는 필수" }
 tier_filter = { type = "string", enum = ["none", "by_source_config"], default = "none", doc = "관련성 등급 거름(판 1 은 none — 입력 등급이 U 라 켤 수 없음)", implemented = ["none"] }
 blend_rule = { type = "string", enum = ["natural", "phase_budget"], default = "natural", doc = "데이터셋 무게 규칙(판 1 은 natural — 실제 토큰 몫)", implemented = ["natural"] }
-doc_sample_share = { type = "float", exclusive_minimum = 0, default = 1.0, doc = "문서 표집 몫(cpt 만 — count 는 1.0 만 받음). 정제 문서마다 sha256(\"<doc_sample_seed>:<문서 id>\") 앞 8바이트 ÷ 2^64 가 이 값 미만이면 남김. 토크나이저·순서·일꾼 수와 무관해 같은 seed 면 모델이 달라도 같은 문서 집합. 제외 규칙을 먼저 적용한 뒤 표집. 학습 과제(derived)는 표집하지 않음. 기본 1.0 = 표집 없음(산출물 바이트 그대로)" }
+doc_sample_share = { type = "float", exclusive_minimum = 0, default = 1.0, doc = "문서 표집 몫(cpt·blend — count 는 1.0 만 받음, blend 는 도메인 문서에만 — 판 8 §27.10). 정제 문서마다 sha256(\"<doc_sample_seed>:<문서 id>\") 앞 8바이트 ÷ 2^64 가 이 값 미만이면 남김. 토크나이저·순서·일꾼 수와 무관해 같은 seed 면 모델이 달라도 같은 문서 집합. 제외 규칙을 먼저 적용한 뒤 표집. 학습 과제(derived)는 표집하지 않음. 기본 1.0 = 표집 없음(산출물 바이트 그대로)" }
 doc_sample_seed = { type = "string", default = "mix-sample-1", doc = "문서 표집 seed(doc_sample_share 가 1 미만일 때만 뜻이 있음 — 1.0 이면 산출물에 남지 않음)" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행: 입력이 표본이면 전부, 전체면 입력마다 문서 해시 순 앞 N(공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "진행 줄의 자세함(cache_ignore)" }
@@ -392,6 +397,7 @@ denominator = { type = "string", required = false, nullable = true, doc = "(sft)
 long_response_max_tokens = { type = "int", required = false, nullable = true, doc = "(sft) config sft.mix.long_response_max_tokens — 응답 토큰 상한(정수) · none(사람이 고른 「상한 없음」) · pending(거부 — param_value_missing)" }
 police_share_min = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.police_share_min — 도메인 안 경찰 몫 하한" }
 police_share_targets = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.mix.police_share_targets — 경찰 몫으로 세는 몫 이름(판정자 = 레코드 task.share_tags)" }
+police_share_extra = { type = "array", items = "string", default = [], doc = "(sft) config sft.mix.police_share_extra_targets — 경찰 몫으로 더 세는 몫 이름(덧붙임 목록 — 사람 결정 D2-0557 ②, casegen.md §10.1). 경찰 판정 = 레코드 몫 이름 ∩ (기존 목록 ∪ 이 목록), 두 목록이 겹치면 param_invalid. 설정에 키가 없으면 빈 목록" }
 generated_share_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.generated_share_max — 도메인 안 생성분 상한" }
 domain_reading_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.domain_reading_max — 도메인 안 문서 독해 상한" }
 admin_doc_reading_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.admin_doc_reading_max — 도메인 안 행정문서 독해 상한(도메인 건수 기준)" }
@@ -417,10 +423,10 @@ cfg_experiments = { type = "object", required = false, nullable = true, doc = "(
 chunks = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(blend) 조각(source_chunks) 참조 목록 — 문답 입력의 조상 조각 산출(조각 잇기 열쇠). 문답을 받으면 필수" }
 qa = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(blend) 생성 문답(synthetic_jsonl — qagen 재거름·판 3.7 이상 산출) 참조 목록" }
 rephrase = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(blend) 재서술(synthetic_text_jsonl) — 재서술 몫 0 인 동안 주면 거부(rephrase_not_allowed)" }
-budget_tokens = { type = "int", required = false, nullable = true, doc = "(blend) config cpt.budget_tokens — 본 CPT 예산(실현 총 토큰 대조, 자동 조정 없음). null 이면 param_value_missing" }
+budget_tokens = { type = "int", required = false, nullable = true, doc = "(blend) config cpt.budget_tokens — 참고값(판 8 §27.1 — D2-0562: 고정 상한 아님). 값이 있으면 점검표 mix.adequacy.budget_reference 에 「필요 토큰 ÷ 값」 한 줄만, 거부하지 않음. null 이 정상" }
 replay_ratio = { type = "float", default = 0.0, doc = "(blend) config cpt.replay_ratio — 되새김 명목 비율" }
 epochs_max = { type = "object", default = {  }, doc = "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수" }
-epochs_group = { type = "object", required = false, nullable = true, doc = "(blend) config cpt.epochs_group — 반복 그룹 → 원천 목록" }
+epochs_group = { type = "object", required = false, nullable = true, doc = "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4)" }
 instruction_mix_status = { type = "string", required = false, nullable = true, doc = "(blend) config cpt.instruction_mix_status — measure 에 그대로" }
 instruction_mix_placement = { type = "string", enum = ["every_occurrence", "anneal_only"], default = "every_occurrence", doc = "(blend) config cpt.instruction_mix_placement — 문답을 붙이는 자리" }
 instruction_mix_per_1k = { type = "object", required = false, nullable = true, fields = { main = "float", anneal = "float" }, doc = "(blend) config cpt.instruction_mix_per_1k_source_tokens — 구간별 붙는 글 1,000 토큰당 문답 토큰(상한)" }
@@ -490,10 +496,10 @@ names = [
   "mix.v01",                   # (sft·rl) {added_units, by_policy{exclude_doc, exclude_item}, dropped_docs, dropped_dup_cluster, dropped_records} — 보존 목록 v0.1 에서 더해진 단위와 그 단위로 뺀 수(판 6 §18.3). sft·rl 은 표시 입력이 없어 dropped_dup_cluster 는 null(재지 않음)
   # ── 판 7 blend(§19.5 — M2). 위 이름 가운데 blend 도 내는 것: mix.datasets(chars = null — 등장마다 글이 달라 세지 않음)·mix.tokens_total·mix.shares·mix.config_reads·mix.exposure·
   #    mix.eval_marked_residual(null)·mix.eval_similar·mix.v01·mix.blocklist_dropped_by_source·mix.sample·mix.extrapolated_full(null — 표본 실측)·mix.wall_seconds·mix.peak_rss_mb·mix.test_knobs.
-  #    blend 의 mix.shares 규칙: budget(실현 총 토큰 ÷ cpt.budget_tokens, 목표 1 ± budget_rel)·replay(목표, 재료 부족은 enforced false — D2-0522 Q2-175 ⑦)·channel.<채널>(같음)·
-  #    gutenberg(상한)·anneal_tokens(목표 ± max(share_abs, 가장 큰 등장 한 개 몫))·qa_per_1k.<구간>(상한 — 붙인 문답 토큰 ÷ 조각 있는 문서의 원문 토큰)·qa_type.<원천>.<꼴 갈래>(상한, 건수)·
+  #    blend 의 mix.shares 규칙(판 8 — budget 행 없음, §27.1): replay(목표, 재료 부족은 enforced false — D2-0522 Q2-175 ⑦)·channel.<채널>(같음)·
+  #    gutenberg(상한)·anneal_tokens(목표 ± tolerance = max(share_abs, 가장 큰 등장 한 개 몫) — 허용 식 한 곳, cpt edges.anneal_phase 가 이 칸을 그대로 읽음)·qa_per_1k.<구간>(상한 — 붙인 문답 토큰 ÷ 조각 있는 문서의 원문 토큰)·qa_type.<원천>.<꼴 갈래>(상한, 건수)·
   #    qa_type.<원천>.attachable(상한 때문에 하나도 못 붙인 갈래 — 실패)·precedent_low_relevance(상한, 판례 그룹 원문 토큰 × 반복). 칸 enforced = 거부 판단에 쓰는지
-  "mix.blend_ledger",          # (blend) {docs{in, out, dropped{excluded_upstream, doc_role, exclude_doc, exclude_doc_v01, kci_gate, low_relevance}, by_input}, qa{in, attachable, dropped{no_doc, no_chunk, chunk_sha, form_removed, blocklist, registered_unit_v01, exclude_doc_v01, dup_rule}, rule_qa_doc_end, by_input}, units{domain_occurrences, replay_docs}} — 문서·문항 손실 장부(in = out + Σ dropped; 원천 배정이 없는 문서는 시작 거부라 장부에 없음)
+  "mix.blend_ledger",          # (blend) {docs{in, out, dropped{excluded_upstream, doc_role, exclude_doc, exclude_doc_v01, kci_gate, low_relevance}, by_input}, qa{in, attachable, dropped{no_doc, no_chunk, chunk_sha, form_removed, blocklist, registered_unit_v01, exclude_doc_v01, dup_rule}, rule_qa_doc_end, by_input}, units{domain_occurrences, replay_docs}} — 문서·문항 손실 장부(in = out + Σ dropped; 원천 배정이 없는 문서는 시작 거부라 장부에 없음). 판 8 문서 표집(doc_sample_share < 1 — §27.10)을 켠 실행만 docs.dropped 에 doc_sample·qa.dropped 에 doc_not_sampled(표집으로 뺀 문서의 문답)·docs 옆 doc_sample{share, seed} 가 더해짐(꺼진 실행은 칸 없음)
   "mix.domain_epochs",         # (blend) {<반복 그룹>: {cap, docs, occurrences}} — 그룹 반복 상한·문서 수·원문 등장 수(= docs × cap)
   "mix.qa_attach",             # (blend) {main|anneal: {attached, items, pool_short_chunks, repeats{<등장 수>: 문항 수}}, total{pool_items, attached, distinct, max_repeats, dropped_by_cap(꼴 몫 상한으로 뺀 문항 수), by_source{<원천>: {pool, attached, attached_without_caps}}}}
   "mix.replay_plan",           # (blend) {<채널>: {planned, eligible, realized, lost}} — 되새김 채널별 계획(명목 토큰)·적격(입력의 그 채널 토큰)·실현·손실(계획 − 실현, 반복으로 메우지 않음 — D2-0522 Q2-175 ⑦)
@@ -506,6 +512,11 @@ names = [
   "mix.rl_ledger",             # (rl) 단위 = 입력 레코드(산출마다 그 쪽 입력만) — {in, out, dropped{excluded_source, exclude_doc_v01, registered_unit_v01, blocklist, exposure_cap, external_cap}, by_input{<입력 키>: {in, out, dropped{…}}}}. in = out + Σ dropped(입력마다도 같은 식). exposure_cap = 노출 열쇠당 과제 상한(rl.mix.max_tasks_per_exposure_key)을 넘어 그 열쇠의 순서 끝에서 덜어낸 수(과제 산출만, 쌍 산출은 0). external_cap = 외부 쌍 상한을 넘어 순서 끝에서 덜어낸 수(쌍 산출만, 과제 산출은 0)
   "mix.rl_tasks",              # (rl, 과제 산출만 — 쌍 산출은 null) {records, by_family, by_form, by_source, by_reward_family, by_verifier_ref, chance{max, threshold(trainset 계약 상수 0.25), over_threshold(0 이어야 함)}, verifier{content_id, verify_version, tree_digest, verifiers, aliases}} — 산출 과제를 센 값. 혼합은 검증기를 실행하지 않고 (verifier_ref, verifier_sha256) 가 묶음에 있고 별칭표(보상 갈래 → 검증기)와 맞는지만 대조
   "mix.rl_pairs",              # (rl, 쌍 산출만 — 과제 산출은 null) {records, by_kind{<pair.kind>: n}, by_bucket{rule, external}, by_source, thinking{pairs_with_think_tag, unbalanced(config rl.external_preference.thinking_span_in_loss 가 false 일 때 0 이어야 함)}} — 산출 쌍을 센 값
+  # ── 판 8(§26.4·§27.5 — M4). 앞 둘은 sft·blend·rl, 뒤 둘은 blend 만 ──
+  "mix.block_material",        # (sft·blend·rl) {<입력 역할>[<i>]: {meta_qa, from_messages, user_turns}} — 차단 대조에 닿은 학습 기록의 재료 출처별 수(규칙 bm-1: meta.qa.question 이 있으면 meta_qa, 없으면 사용자 발화마다 열쇠를 지은 from_messages)와 재료로 쓴 사용자 발화 수. 앞 거름(원천 제외·보존 목록·문서 없음 등)으로 빠진 기록은 세지 않음. 문턱 없음(사람이 봄)
+  "mix.blocklist_dropped_by_input_source", # (sft·blend·rl) {<학습 기록 meta.source>: {blocklist, add}} — 원천별 차단 탈락 수(과잉 차단 감시 — 감사 S10). 합 = sft·rl 은 mix.blocklist_dropped_by_source, blend 는 mix.blend_ledger.qa.dropped.blocklist. meta.source 가 없으면 「(meta.source 없음)」
+  "mix.adequacy",              # (blend) 필요 토큰·적정성 점검표(§27.5, D2-0562 — 문턱 없음, 사람이 산출 승인 때 봄): {required_tokens{total, domain_text(도메인 원문 — 접두·EOS 포함), domain_qa, replay, by_phase{main, anneal}}, budget_reference{value, ratio = 필요 토큰 ÷ 참고값} | null, sources[{group, source, member, unique_tokens(반복 전 — 첫 등장의 원문 토큰), epochs, pass_tokens(등장 전부의 원문 토큰), share_of_domain(÷ 도메인 원문), share_of_total, natural_share(고유 토큰 몫)}](되새김 원천은 group·share_of_domain·natural_share null), concentration{top_group, top_source{name, share_of_domain}, multiplier_max{names(같은 값 모두), value = share_of_domain ÷ natural_share}}, repeats{groups{<그룹>: {cap, docs, occurrences_max, docs_at_cap}}, qa_item_repeat_max, qa_item_repeat_cap, replay_repeat: 0}, forgetting_risk{replay_nominal, replay_nominal_after_empty(빈 채널을 총량에서 뺀 뒤의 명목 몫), replay_realized, by_phase{main, anneal}, channels{<채널>: {planned, realized, lost, empty(재료 0 — 총량에서 뺌)}}, domain_share}, qa{per_1k{main|anneal: {nominal, realized}}, generated_share(붙인 문답 쓰임 가운데 생성 몫 — 건수), by_source{<문서 원천>: {text_tokens, qa_tokens, nominal, realized, pool_items, pool_unreachable(조각 예산보다 길어 닿지 못하는 문항), pool_exhausted}}, sources_below_nominal[실현 < 명목이고 아직 붙일 수 있는 문항이 없는(반복 상한까지 쓰였거나 닿지 못함) 원천 — 재료 부족]}, long_doc_tokens(mix.long_doc_tokens 와 같은 값), device_time: null(장비 쪽 = cpt preflight), tokenizer_line, doc_sample{share, seed}(표집 켠 실행만)}
+  "mix.long_doc_tokens",       # (blend) {domain|replay: {le_2k|2k_8k|8k_32k|gt_32k: {docs, tokens}}} — 등장 하나의 토큰(접두·EOS·문답 포함) 분포(구간 경계 2,048·8,192·32,768 — 계약 상수 §21.4 ④). 판정·거부에 쓰지 않음(보고만)
   "mix.rl_abstention",         # (rl) {tasks, pairs} — 기권률 보고용 표지를 산출에서 센 값(이 산출 쪽만 채우고 다른 쪽은 null). tasks = {reading(독해 갈래 과제 수), unanswerable(form = unanswerable 수), unanswerable_share}, pairs = {abstain_preferred, answer_preferred, other, abstain_share}. 분모 0 이면 몫은 null(0 이 아님)
 ]
 

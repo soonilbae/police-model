@@ -34,6 +34,7 @@ from pydantic import ValidationError
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
+from . import blockmat as BM
 from . import configreads as CR
 from . import norm as N
 from . import partial as P
@@ -49,6 +50,7 @@ from .typechecks import (
     nfc_ok,
     registry_problems,
     shard_layout,
+    type_is_a,
 )
 
 SFT = "sft"
@@ -144,6 +146,7 @@ class Ctx:
     v01_units: list[dict[str, Any]] = field(default_factory=list)
     block: dict[str, set[str]] = field(default_factory=dict)  # 출처(blocklist|add) → 파생 층 열쇠
     block_ids: set[tuple[str, Any]] = field(default_factory=set)
+    bm: Any = field(default_factory=lambda: BlockTally())  # 규칙 bm-1 셈(판 8 §26)
     recs: list[Rec] = field(default_factory=list)
     plan: Plan | None = None
     capacity: dict[str, Any] | None = None
@@ -204,15 +207,116 @@ def added_units(v0: list[dict[str, Any]], v01: list[dict[str, Any]]) -> list[dic
     return [u for u in v01 if u["unit_id"] not in have]
 
 
+@dataclass
+class BlockTally:
+    """규칙 bm-1(§26) 의 셈 — 입력별 재료 출처(meta_qa·from_messages·user_turns)·재료 없는 기록·원천별 차단 탈락."""
+
+    material: dict[str, Counter] = field(default_factory=dict)
+    missing: dict[str, list[str]] = field(default_factory=dict)
+    by_source: dict[str, Counter] = field(default_factory=dict)
+
+    def start(self, inp: str) -> None:
+        self.material.setdefault(inp, Counter())
+        self.missing.setdefault(inp, [])
+
+    def note(self, inp: str, rec: Mapping[str, Any], kind: str | None, turns: int) -> None:
+        self.start(inp)
+        if kind is None:
+            self.missing[inp].append(str(rec.get("id")))
+            return
+        self.material[inp][kind] += 1
+        self.material[inp]["user_turns"] += turns
+
+    def dropped(self, source: str, b: str) -> None:
+        self.by_source.setdefault(source, Counter())[b] += 1
+
+    def measure(self) -> dict[str, Any]:
+        """mix.block_material — {<입력 역할>[<i>]: {meta_qa, from_messages, user_turns}}(차단 대조에 닿은 기록만 — 앞 거름으로 빠진 기록은 세지 않음)."""
+        return {
+            k: {n: int(c.get(n, 0)) for n in (BM.META_QA, BM.FROM_MESSAGES, "user_turns")}
+            for k, c in sorted(self.material.items())
+        }
+
+    def by_source_measure(self) -> dict[str, Any]:
+        """mix.blocklist_dropped_by_input_source — {<기록 meta.source>: {blocklist, add}}."""
+        return {
+            s: {b: int(c.get(b, 0)) for b in ("blocklist", "add")}
+            for s, c in sorted(self.by_source.items())
+        }
+
+    def findings(self, names: Mapping[str, str]) -> list[checks.Finding]:
+        """inputs.block_material(§26.2 ③) — 질문 글을 하나도 못 지은 기록이 있는 입력마다 하나."""
+        return [
+            checks.Finding(
+                "inputs.block_material",
+                "input_invalid",
+                f"학습 기록 {ids[0]} 에서 차단 대조용 질문 글을 지을 수 없습니다(`meta.qa` 도 사용자 발화도 없음) — 그 생산자 산출을 확인합니다"
+                f"({inp}({names.get(inp, '')}) 에서 {len(ids)} 건 — 예 {ids[:3]})",
+            )
+            for inp, ids in sorted(self.missing.items())
+            if ids
+        ]
+
+
+def record_source(rec: Mapping[str, Any]) -> str:
+    """원천별 탈락 셈(mix.blocklist_dropped_by_input_source)의 원천 = 기록 meta.source(없으면 「(meta.source 없음)」 — 0 과 가름)."""
+    meta = rec.get("meta") or {}
+    s = meta.get("source") if isinstance(meta, Mapping) else None
+    return str(s) if s is not None else "(meta.source 없음)"
+
+
+def ext_findings(ctx: Ctx, learning: list[In]) -> list[checks.Finding]:
+    """판 8 시작 전 검사 둘(§26.3) — 덧붙는 차단목록 가운데 eval 산출과 이 혼합의 짝(판정 재료 = 입력 manifest 의 measures).
+    inputs.registry_v01_matches_ext: `eval.trainblock.registry` 가 null 이 아니면 = 이 혼합의 registry_v01 content_id.
+    inputs.near_covered: `eval.gennear` 산출이 있으면 이 혼합의 학습 입력 content_id 가 모두 그 산출의 학습 입력 parents(역할 near_*)에 있음."""
+    f: list[checks.Finding] = []
+    reg01 = ctx.one("registry_v01").manifest["content_id"]
+    for x in ctx.of("blocklist_add"):
+        meas = A.read_measures(x.dir) or {}
+        tb = meas.get("eval.trainblock")
+        reg = tb.get("registry") if isinstance(tb, Mapping) else None
+        if reg is not None and reg != reg01:
+            f.append(
+                checks.Finding(
+                    "inputs.registry_v01_matches_ext",
+                    "input_invalid",
+                    f"평가 묶음이 쓴 보존 목록({str(reg)[:26]})과 혼합의 보존 목록({reg01[:26]})이 다릅니다 — 두 run 의 `@v<N>` 을 같은 판으로 맞춥니다({x.key}({x.name}))",
+                )
+            )
+        if "eval.gennear" not in meas:
+            continue
+        near = {
+            pp.get("content_id")
+            for pp in x.manifest.get("parents") or []
+            if str(pp.get("role") or "").startswith("near_")
+        }
+        for y in learning:
+            if y.manifest["content_id"] not in near:
+                f.append(
+                    checks.Finding(
+                        "inputs.near_covered",
+                        "input_invalid",
+                        f"학습 입력 {y.key}({y.name}) 가 근접 대조({x.name})를 거치지 않았습니다 — `eval_gennear` 를 그 입력까지 넣어 다시 돌린 뒤 혼합합니다",
+                    )
+                )
+    return f
+
+
 def block_source(
-    rec: Mapping[str, Any], block: Mapping[str, set[str]], ids: set[tuple[str, Any]]
+    rec: Mapping[str, Any],
+    block: Mapping[str, set[str]],
+    ids: set[tuple[str, Any]],
+    tally: BlockTally | None = None,
+    inp: str = "",
 ) -> str | None:
-    """차단목록 적중의 출처 — blocklist(파생 층 열쇠 또는 id 층 (source_doc_id, unit_key)) → add(덧붙는 파생 층). 없으면 None."""
-    qa = rec["meta"].get("qa") or {}
-    keys = set(
-        N.keys(str(qa.get("question") or ""), str(qa.get("answer") or ""), qa.get("title")).values()
-    )
-    meta = rec["meta"]
+    """차단목록 적중의 출처 — blocklist(파생 층 열쇠 또는 id 층 (source_doc_id, unit_key)) → add(덧붙는 파생 층). 없으면 None.
+    파생 층 열쇠는 규칙 bm-1(blockmat — `meta.qa.question` 이 없으면 사용자 발화마다, 판 8). 재료가 없는 기록은 tally 에 적혀 시작 전 거부되고
+    여기서는 파생 층 적중 없음으로 셈(사후 검사는 재료 없음을 따로 실패로)."""
+    kind, keys_, turns = BM.material(rec)
+    if tally is not None:
+        tally.note(inp, rec, kind, turns)
+    keys = set(keys_)
+    meta = rec.get("meta") or {}
     if (
         keys & block.get("blocklist", set())
         or (meta.get("source_doc_id"), meta.get("unit_key")) in ids
@@ -251,12 +355,14 @@ def _load(out: Path, role: str, index: int | None, ref: Any, f: list[checks.Find
             )
         )
         return None
-    if m.get("type") != TYPES[role]:
+    if not type_is_a(
+        m.get("type"), TYPES[role]
+    ):  # 판 8 회차 MX — 같은 타입 또는 is_a 하위(casegen case_sft_jsonl)
         f.append(
             checks.Finding(
                 "inputs.manifest",
                 "input_missing",
-                f"{label}: 타입 {m.get('type')!r} ≠ 선언 {TYPES[role]!r}",
+                f"{label}: 타입 {m.get('type')!r} ≠ 선언 {TYPES[role]!r}(그 하위 타입도 아님)",
             )
         )
         return None
@@ -391,6 +497,11 @@ def response_text(rec: Mapping[str, Any]) -> str:
     return next(m["content"] for m in reversed(rec["messages"]) if m.get("role") == "assistant")
 
 
+def police_names(p: Any) -> set[str]:
+    """경찰 몫 판정의 몫 이름 = 기존 목록 ∪ 덧붙임 목록(판 8 회차 MX — casegen.md §10.1 ⓒ, 사람 결정 D2-0557 ②)."""
+    return set(p.police_share_targets) | set(getattr(p, "police_share_extra", None) or [])
+
+
 def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
     meta = rec["meta"]
     task = meta.get("task") or {}
@@ -408,7 +519,7 @@ def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
         role=role,
         source=src,
         bucket=hits[0] if len(hits) == 1 else None,
-        police=bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
+        police=bool(set(task.get("share_tags") or []) & police_names(p)),
         generated=role == "generated",
         reading=reading,
         admin_reading=reading and src in ADMIN_DOC_READING_SOURCES,
@@ -812,6 +923,14 @@ def _list_findings(p: SftParams) -> list[checks.Finding]:
                 f"sft.mix.news_mrc_share = general 인데 017 뉴스 MRC(`{NEWS_MRC_SOURCE}`)가 일반 목록에 없거나 도메인 목록에 있음",
             )
         )
+    if both := sorted(set(p.police_share_targets) & set(p.police_share_extra)):
+        f.append(
+            checks.Finding(
+                "params.police_share_lists_disjoint",
+                "param_invalid",
+                f"몫 이름 {both} 이 경찰 몫 기존 목록(sft.mix.police_share_targets)과 덧붙임 목록(sft.mix.police_share_extra_targets) 둘 다에 있음 — 값의 집은 하나(D2-0049)",
+            )
+        )
     return f
 
 
@@ -906,6 +1025,11 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
     pairs = (
         ("share_tags_known", "sft.mix.police_share_targets", p.police_share_targets),
         (
+            "police_share_extra",
+            "sft.mix.police_share_extra_targets",
+            p.police_share_extra,
+        ),  # 판 8 회차 MX(casegen.md §10.1 ⓔ) — casegen 산출의 resolved_config 에만 있음
+        (
             "explanatory_max_share",
             "synth.domain_doc_qa.explanatory_max_share",
             p.explanatory_max_share,
@@ -958,9 +1082,9 @@ def sample_rows(x: In, limit: int | None) -> Iterator[dict[str, Any]]:
 
 
 def drop_reason(
-    r: Mapping[str, Any], source: str, p: Any, v01: Mapping[str, Any], ctx: Ctx
+    r: Mapping[str, Any], source: str, p: Any, v01: Mapping[str, Any], ctx: Ctx, inp: str = ""
 ) -> tuple[str | None, str | None]:
-    """거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나: (사유, 차단목록 출처)."""
+    """거름(판 6 · 원천 · 차단) — 사유는 앞에서부터 하나: (사유, 차단목록 출처). 차단 대조에 닿은 기록은 bm-1 셈(ctx.bm)에 적힘."""
     if source in p.excluded_sources:
         return "excluded_source", None
     if (h := unit_hit(r, v01)) is not None:
@@ -969,7 +1093,8 @@ def drop_reason(
             if h[1].get("train_policy") == "exclude_doc"
             else "registered_unit_v01"
         ), None
-    if (b := block_source(r, ctx.block, ctx.block_ids)) is not None:
+    if (b := block_source(r, ctx.block, ctx.block_ids, ctx.bm, inp)) is not None:
+        ctx.bm.dropped(record_source(r), b)
         return "blocklist", b
     return None, None
 
@@ -983,6 +1108,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
     add = added_units(ctx.v0_units, ctx.v01_units)
     v01 = unit_index(add)
     for x in [*ctx.of("human"), *ctx.of("generated")]:
+        ctx.bm.start(x.key)
         regs = {
             pp["content_id"]
             for pp in x.manifest.get("parents") or []
@@ -1070,7 +1196,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     "safety.label",
                     f"{r['id']}: 안전 레코드의 거절·수행 라벨(meta.task.safety ∈ {list(SAFETY_LABELS)})이 없음",
                 )
-            rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx)
+            rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx, x.key)
             ctx.recs.append(rec)
         if x.role == "generated" and len(gens) > 1:
             bad["gen.single_model"] += 1
@@ -1088,6 +1214,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     f"{x.key}({x.name}) {k}: {n} 건 — 예 {example.get(k, '')}",
                 )
             )
+    f += ctx.bm.findings({x.key: x.name for x in ctx.inputs})  # inputs.block_material(판 8 §26.2 ③)
     ids = Counter((r.inp, r.rid) for r in ctx.recs)
     if dup := [k for k, n in ids.items() if n > 1]:
         f.append(
@@ -1183,6 +1310,7 @@ def precheck(
     checks._tokenizer_findings(tctx, f)
     ctx.tokenizer_line = tctx.tokenizer_line
     _producer_findings(ctx, f)
+    f += ext_findings(ctx, [*ctx.of("human"), *ctx.of("generated")])  # 판 8 §26.3
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
     for x in [*ctx.of("human"), *ctx.of("generated")]:
@@ -1560,6 +1688,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
             s: sum(1 for r in ctx.recs if r.why == "blocklist" and r.block_from == s)
             for s in ("blocklist", "add")
         },
+        "mix.block_material": ctx.bm.measure(),
+        "mix.blocklist_dropped_by_input_source": ctx.bm.by_source_measure(),
         "mix.sample": sample,
         "mix.extrapolated_full": None,
         "mix.wall_seconds": None,
@@ -1816,6 +1946,10 @@ def postcheck(
                     second.append(("gen.no_held_out", f"{o['id']}: 생성 레코드가 보존 단위에 걸림"))
             if block_source(o, block, ids) is not None:
                 second.append(("split.no_blocklist_hit", f"{o['id']}: 차단목록 적중"))
+            elif (
+                BM.material(o)[0] is None
+            ):  # 판 8 bm-1 — 재료 없는 기록은 대조되지 않았으므로 「적중 0」이 아님
+                second.append(("split.no_blocklist_hit", f"{o['id']}: 차단 대조 재료 없음(bm-1)"))
             lin = lineage.get(mx["input"])
             if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
                 second.append(
@@ -1824,7 +1958,7 @@ def postcheck(
                         f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
                     )
                 )
-            # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ 목록
+            # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ (기존 ∪ 덧붙임 목록)
             task = meta.get("task") or {}
             srcn = meta["source"]
             bl = [
@@ -1840,7 +1974,10 @@ def postcheck(
             rd = task.get("family") == "reading"
             row = (
                 bl[0] if len(bl) == 1 else None,
-                bool(set(task.get("share_tags") or []) & set(p.police_share_targets)),
+                bool(
+                    set(task.get("share_tags") or [])
+                    & (set(p.police_share_targets) | set(p.police_share_extra))
+                ),
                 gen,
                 rd,
                 rd and srcn in ADMIN_DOC_READING_SOURCES,
@@ -2009,6 +2146,25 @@ def postcheck(
                 f"mix.blocklist_dropped_by_source 합 ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
             )
         )
+    probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
     return probs
+
+
+def bm_closure(meas: Mapping[str, Any], dropped_total: Any = None) -> list[str]:
+    """판 8 §26.4 — 원천별 탈락 합 = 출처별 탈락 합(sft·rl: mix.blocklist_dropped_by_source, blend: 호출자가 dropped_total 로 줌)."""
+    bis = meas.get("mix.blocklist_dropped_by_input_source")
+    if not isinstance(bis, Mapping):
+        return ["mix.blocklist_dropped_by_input_source 가 없음"]
+    by = {b: sum(int(v.get(b, 0)) for v in bis.values()) for b in ("blocklist", "add")}
+    if dropped_total is None:
+        bds = meas.get("mix.blocklist_dropped_by_source") or {}
+        want = {b: bds.get(b) for b in ("blocklist", "add")}
+    else:
+        want = dropped_total
+    return (
+        []
+        if (by == want if isinstance(want, Mapping) else sum(by.values()) == want)
+        else [f"mix.blocklist_dropped_by_input_source 합 {by} ≠ 출처별 탈락 {want}"]
+    )

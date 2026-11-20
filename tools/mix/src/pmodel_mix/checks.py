@@ -100,7 +100,14 @@ SFT_ONLY_MEASURES = frozenset(
 SFT_SHARED_MEASURES = frozenset(
     {"mix.sample", "mix.extrapolated_full", "mix.wall_seconds", "mix.peak_rss_mb", "mix.test_knobs"}
 )
-SFT_MEASURES = SFT_ONLY_MEASURES | SFT_SHARED_MEASURES
+SFT_MEASURES = (
+    SFT_ONLY_MEASURES
+    | SFT_SHARED_MEASURES
+    | {
+        "mix.block_material",
+        "mix.blocklist_dropped_by_input_source",
+    }
+)  # 끝 둘 = 판 8 §26.4(BM1_MEASURES — 아래 정의와 같은 이름)
 #: blend 만 내는 measure(판 7 §19.5 — M2)
 BLEND_ONLY_MEASURES = frozenset(
     {
@@ -111,8 +118,12 @@ BLEND_ONLY_MEASURES = frozenset(
         "mix.phases",
         "mix.instruction_mix_status",
         "mix.rephrase",
+        "mix.adequacy",  # 판 8 §27.5
+        "mix.long_doc_tokens",  # 판 8 §27.8 ⑤(§21.4 ④)
     }
 )
+#: 판 8 §26.4 — 차단 재료(bm-1) measure 둘: sft·blend·rl 이 냄(동결 cpt·count 는 내지 않음)
+BM1_MEASURES = frozenset({"mix.block_material", "mix.blocklist_dropped_by_input_source"})
 BLEND_MEASURES = BLEND_ONLY_MEASURES | {
     "mix.datasets",
     "mix.tokens_total",
@@ -123,6 +134,7 @@ BLEND_MEASURES = BLEND_ONLY_MEASURES | {
     "mix.eval_similar",
     "mix.v01",
     "mix.blocklist_dropped_by_source",
+    *BM1_MEASURES,
     *SFT_SHARED_MEASURES,
 }
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
@@ -133,6 +145,7 @@ CPT_MEASURES = (
     - SFT_ONLY_MEASURES
     - BLEND_ONLY_MEASURES
     - RL_ONLY_MEASURES
+    - BM1_MEASURES
 )
 BLEND = "blend"
 RL = "rl"

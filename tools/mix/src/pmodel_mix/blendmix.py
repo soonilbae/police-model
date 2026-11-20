@@ -4,8 +4,10 @@
 구간 둘(main·anneal)의 binidx 로 낸다.
 
 이 판이 하는 일과 하지 않는 일(회차 메모 mix.md §21):
-- 값을 대신 정하지 않는다: 예산·seed·반복 그룹 표·채널 표가 비었으면 param_value_missing, 예산이 실현 총 토큰과 맞지 않으면 share_unmet
-  (자동 조정 없음 — D2-0522 Q2-175 ③). 되새김 재료 부족은 반복으로 메우지 않고 실현 비율을 보고(D2-0522 Q2-175 ⑦).
+- 값을 대신 정하지 않는다: seed·반복 그룹 표·채널 표가 비었으면 param_value_missing. 되새김 재료 부족은 반복으로 메우지 않고 실현 비율을 보고(D2-0522 Q2-175 ⑦).
+- 판 8(§27 — D2-0562): 예산 대조를 지웠다. 규칙(반복·문답·되새김)의 결과인 **필요 토큰**과 적정성 점검표 `mix.adequacy` 를 measures 에 싣고, 사람이
+  산출 승인(pmodel decide)으로 확인한다. `cpt.budget_tokens` 는 참고값(점검표 한 줄 — 거부 없음). 행정규칙 첨부는 그룹 원소 {source, field, equals} 로
+  가르고(§27.4), 문서 하나 = 등장 하나(`blend.json.doc_unit`, §27.3), 파일럿 자료는 도메인 문서 표집(§27.10). 차단 재료는 규칙 bm-1(§26).
 - 꼴 몫 상한(D2-0213 — 원천 갈래별, 건수)은 넘는 꼴의 문항을 순서 끝에서 빼고 남은 풀로 다시 채운다. 문답 풀이 있는 갈래가 상한 때문에
   문항을 하나도 붙이지 못하면 share_unmet(규칙 문답이 없는 갈래의 「모델 생성 ≤ 30%」 — D2-0522 Q2-175 ①).
 - 재서술은 몫 0(D2-0511 ①) — 입력으로 오면 거부. 갈래 덮어쓰기(arm)·장르 판정 표·회의록 판정 표는 다음 회차(값이 있으면 거부).
@@ -100,6 +102,10 @@ LOW_RELEVANCE = {
     "사건종류명": frozenset({"세무", "특허"}),
 }
 PRECEDENT_GROUP = "precedent"
+#: 문서 경계 단위(판 8 §27.3 — D2-0563 ②): binidx 문서 하나 = 등장 하나(도메인: 접두 + (조각 → 그 조각의 문답)… + EOS, 되새김: 접두 + 문서 + EOS)
+DOC_UNIT = "occurrence"
+#: 긴 문서 토큰 분포 구간 경계(계약 상수 — §21.4 ④): 등장 하나의 토큰(접두·EOS·문답 포함)
+LONG_DOC_BINS = (("le_2k", 2048), ("2k_8k", 8192), ("8k_32k", 32768), ("gt_32k", None))
 KCI_SOURCE = "kci"
 LAW_ARTICLE = re.compile(r"^제(\d+)조(?:의(\d+))?$")
 DOC_DROPS = (
@@ -110,6 +116,18 @@ DOC_DROPS = (
     "kci_gate",
     "low_relevance",
 )
+
+
+def doc_drops(p: Any) -> tuple[str, ...]:
+    """문서 장부의 닫힌 사유 목록 — 문서 표집(doc_sample_share < 1)이 켜졌을 때만 doc_sample 이 더해짐(꺼진 실행은 칸 없음 — §16.2·§27.10)."""
+    return (*DOC_DROPS, R.DOC_SAMPLE) if p.doc_sample_share < 1.0 else DOC_DROPS
+
+
+def qa_drops(p: Any) -> tuple[str, ...]:
+    """문항 장부의 닫힌 사유 목록 — 표집이 켜졌을 때만 doc_not_sampled(표집으로 뺀 문서의 문답 — 붙을 자리 없음)."""
+    return (*QA_DROPS, "doc_not_sampled") if p.doc_sample_share < 1.0 else QA_DROPS
+
+
 QA_DROPS = (
     "no_doc",
     "no_chunk",
@@ -138,6 +156,9 @@ class Doc:
     group: str | None
     channel: str | None
     low: bool = False
+    member: str | None = (
+        None  # 반복 그룹 원소(원천 키 또는 "<field>=<equals>" — 점검표 sources 줄, §27.4)
+    )
     chunks: list[dict[str, Any]] = field(default_factory=list)  # [{id, start, end, sha, tail}]
     piece_lens: list[int] = field(default_factory=list)  # 조각별(없으면 문서 전체 하나) 토큰 수
     tokens_text: int = 0
@@ -178,6 +199,9 @@ class Ctx:
     items: list[Item] = field(default_factory=list)
     qa_ledger: dict[str, dict[str, Any]] = field(default_factory=dict)
     block_from: Counter = field(default_factory=Counter)
+    sampled_out: set[str] = field(
+        default_factory=set
+    )  # 문서 표집(§27.10)으로 뺀 도메인 문서 id — 그 문서의 문답 = doc_not_sampled
     config_counts: dict[str, int] | None = None
     tok: Any = None
     tokenizer_line: str | None = None
@@ -399,19 +423,72 @@ def _value_findings(p: BlendParams) -> list[checks.Finding]:
     return f
 
 
-def _assign(p: BlendParams) -> tuple[dict[str, str], dict[str, str], list[checks.Finding]]:
-    """원천 → 반복 그룹, 원천 → 되새김 채널. 두 표에 다 있으면 거부(어디에도 없는 원천은 문서를 읽은 뒤 판정)."""
-    grp = {s: g for g, ss in (p.epochs_group or {}).items() for s in ss}
+Member = tuple[str, str, Any, str]  # (원천, 점 경로, 값, 그룹)
+
+
+def _assign(
+    p: BlendParams,
+) -> tuple[dict[str, str], dict[str, str], list[Member], list[checks.Finding]]:
+    """원천 → 반복 그룹(원천 키 원소), 칸 원소 [(원천, 점 경로, 값, 그룹)], 원천 → 되새김 채널. 원천 키가 두 그룹에 있거나 그룹·채널 둘 다에
+    있으면 거부(어디에도 없는 원천·칸 원소 둘에 맞는 문서는 문서를 읽은 뒤 판정 — §27.4)."""
+    grp: dict[str, str] = {}
+    members: list[Member] = []
+    f: list[checks.Finding] = []
+    for g, ss in (p.epochs_group or {}).items():
+        for s in ss:
+            if isinstance(s, str):
+                if s in grp and grp[s] != g:
+                    f.append(
+                        checks.Finding(
+                            "inputs.sources_assigned",
+                            "source_unassigned",
+                            f"원천 `{s}` 가 반복 그룹 둘(`cpt.epochs_group` {grp[s]}·{g})에 있음 — 한 그룹에만",
+                        )
+                    )
+                grp[s] = g
+            else:
+                members.append((s.source, s.field, s.equals, g))
     chan = {s: c for c, ss in (p.channel_sources or {}).items() for s in ss}
-    f = [
+    dom = set(grp) | {m[0] for m in members}
+    f += [
         checks.Finding(
             "inputs.sources_assigned",
             "source_unassigned",
-            f"원천 `{s}` 가 도메인 반복 그룹(`cpt.epochs_group` {grp[s]})과 되새김 채널(`replay.channel_sources` {chan[s]}) 둘 다에 있음 — 한 곳에만",
+            f"원천 `{s}` 가 도메인 반복 그룹(`cpt.epochs_group` {grp.get(s) or [m[3] for m in members if m[0] == s]})과 되새김 채널(`replay.channel_sources` {chan[s]}) 둘 다에 있음 — 한 곳에만",
         )
-        for s in sorted(set(grp) & set(chan))
+        for s in sorted(dom & set(chan))
     ]
-    return grp, chan, f
+    return grp, chan, members, f
+
+
+def field_value(rec: Mapping[str, Any], dotted: str) -> tuple[bool, Any]:
+    """정제 문서의 점 경로 값 — (있음, 값). 중간이 사전이 아니거나 칸이 없으면 (False, None)(「맞지 않음」 — §27.4)."""
+    cur: Any = rec
+    for k in dotted.split("."):
+        if not isinstance(cur, Mapping) or k not in cur:
+            return False, None
+        cur = cur[k]
+    return True, cur
+
+
+def group_of(
+    rec: Mapping[str, Any], src: str, grp: Mapping[str, str], members: list[Member]
+) -> tuple[str | None, str | None, list[str]]:
+    """문서 하나의 (그룹, 원소 이름, 맞은 칸 원소 그룹들) — 칸 원소에 하나 맞으면 그것(구체적인 쪽이 이김), 둘 이상이면 그룹 None(호출자가
+    source_unassigned), 없으면 원천 키 원소의 그룹."""
+    hit = []
+    for ms, fld, eq, g in members:
+        if ms != src:
+            continue
+        ok, v = field_value(rec, fld)
+        if ok and type(v) is type(eq) and v == eq:
+            hit.append((g, f"{fld}={eq}"))
+    if len(hit) == 1:
+        return hit[0][0], hit[0][1], [hit[0][0]]
+    if len(hit) > 1:
+        return None, None, [h[0] for h in hit]
+    g = grp.get(src)
+    return g, (src if g is not None else None), []
 
 
 # ───────────────────────────── 문서·조각·문답 읽기 ─────────────────────────────
@@ -460,7 +537,7 @@ def corpus_items(x: S.In, cctx: checks.Ctx, p: BlendParams, cnt: list[int]) -> A
         why = R.corpus_reason(
             r, orig.get(r["id"]), allowed, cctx.exclude_doc, excluded_sources=p.excluded_sources
         )
-        yield r["id"], why, r["text"], r.get("source"), r.get("metadata") or {}
+        yield r["id"], why, r["text"], r.get("source"), r.get("metadata") or {}, r
     if keep is None:
         cnt[0] = n
 
@@ -570,6 +647,7 @@ def read_docs(
     chan: dict[str, str],
     f: list[checks.Finding],
     per_doc: dict[str, list[tuple[Any, ...]]],
+    members: list[Member] | None = None,
 ) -> list[str]:
     """정제 문서를 cpt 와 같은 표시 뷰·거름(판 1~6)으로 흘려 읽고, 남은 문서를 반복 그룹·채널에 배정한다. 읽는 김에 조각 덮음을 보고
     조각별(조각이 없으면 문서 하나) 토큰 수를 셈 — 글·토큰은 남기지 않음(실규모 구조). 반환 = 덮음이 깨진 문서 id."""
@@ -577,6 +655,10 @@ def read_docs(
     assert p is not None and ctx.cctx is not None and ctx.sx is not None
     v01 = S.unit_index(S.added_units(ctx.sx.v0_units, ctx.sx.v01_units))
     unassigned: Counter[str] = Counter()
+    both: Counter[tuple[str, tuple[str, ...]]] = (
+        Counter()
+    )  # 칸 원소 둘 이상에 맞은 문서(원천, 그룹들) — source_unassigned
+    sampling = p.doc_sample_share < 1.0
     enc = _Enc(ctx.tok)
     bad: list[str] = []
 
@@ -588,8 +670,8 @@ def read_docs(
 
     for x in ctx.of("corpus"):
         cnt = [0]
-        led = {"in": 0, "out": 0, "dropped": dict.fromkeys(DOC_DROPS, 0)}
-        for did, why, text, src, md in corpus_items(x, ctx.cctx, p, cnt):
+        led = {"in": 0, "out": 0, "dropped": dict.fromkeys(doc_drops(p), 0)}
+        for did, why, text, src, md, rec in corpus_items(x, ctx.cctx, p, cnt):
             led["in"] += 1
             if why is None and (v01["doc"].get(did) is not None):
                 why = "exclude_doc_v01"
@@ -598,15 +680,28 @@ def read_docs(
             if why is not None:
                 led["dropped"][why] += 1
                 continue
-            g, c = grp.get(str(src)), chan.get(str(src))
+            g, mem, hits = group_of(rec, str(src), grp, members or [])
+            c = chan.get(str(src))
+            if len(hits) > 1:
+                both[(str(src), tuple(sorted(hits)))] += 1
+                continue
             if g is None and c is None:
                 unassigned[str(src)] += 1
+                continue
+            # 문서 표집(§27.10 — §16.1 과 같은 해시·같은 적용 순서): 거름을 모두 통과한 **도메인** 문서에만. 되새김은 「도메인 ÷ (1 − 비율)」로 따라 줄어듦
+            if (
+                g is not None
+                and sampling
+                and R.doc_sampled_out(p.doc_sample_share, p.doc_sample_seed, did)
+            ):
+                led["dropped"][R.DOC_SAMPLE] += 1
+                ctx.sampled_out.add(did)
                 continue
             low = False
             if g == PRECEDENT_GROUP:
                 s = md.get("src") or {}
                 low = any(str(s.get(k)) in vals for k, vals in LOW_RELEVANCE.items())
-            d = Doc(did, str(src), x.key, "domain" if g else "replay", g, c, low)
+            d = Doc(did, str(src), x.key, "domain" if g else "replay", g, c, low, mem)
             ctx.docs[did] = d
             rows = per_doc.get(did)
             if rows and not _cover(d, text, rows):
@@ -629,6 +724,14 @@ def read_docs(
                 "inputs.sources_assigned",
                 "source_unassigned",
                 f"원천 `{s}`(남은 문서 {n})가 도메인 반복 그룹(`cpt.epochs_group`)에도 되새김 채널(`replay.channel_sources`)에도 없음",
+            )
+        )
+    for (s, gs), n in sorted(both.items()):
+        f.append(
+            checks.Finding(
+                "inputs.sources_assigned",
+                "source_unassigned",
+                f"원천 `{s}` 의 문서 {n} 이 반복 그룹 표(`cpt.epochs_group`)의 칸 원소 둘 이상(그룹 {list(gs)})에 맞음 — 한 원소에만 맞게 표를 고칩니다(§27.4)",
             )
         )
     if p.kci_gate == "always" and not any(d.source == KCI_SOURCE for d in ctx.docs.values()):
@@ -737,10 +840,11 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
 
     for x in [*ctx.of("derived"), *ctx.of("qa")]:
         gen = x.role == "qa"
+        ctx.sx.bm.start(x.key)
         led = {
             "in": 0,
             "attachable": 0,
-            "dropped": dict.fromkeys(QA_DROPS, 0),
+            "dropped": dict.fromkeys(qa_drops(p), 0),
             "rule_qa_doc_end": 0,
         }
         if gen:
@@ -785,13 +889,19 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
                     if h[1].get("train_policy") == "exclude_doc"
                     else "registered_unit_v01"
                 )
+            elif d is None and sd in ctx.sampled_out:
+                why = "doc_not_sampled"  # 문서 표집(§27.10)으로 뺀 문서의 문답 — 붙을 자리가 없음
             elif d is None or d.kind != "domain":
                 why = "no_doc"
             elif tbl["synth"] in removed:
                 why = "form_removed"
-            elif (b := S.block_source(r, ctx.sx.block, ctx.sx.block_ids)) is not None:
+            elif (
+                (b := S.block_source(r, ctx.sx.block, ctx.sx.block_ids, ctx.sx.bm, x.key))
+                is not None
+            ):  # 차단 재료 = 규칙 bm-1(판 8 §26 — 문답 입력 qa·derived 만, 정제 문서는 문서 거름)
                 why = "blocklist"
                 ctx.block_from[b] += 1
+                ctx.sx.bm.dropped(S.record_source(r), b)
             chunk = None
             if why is None and gen:
                 g = meta.get("gen") or {}
@@ -859,6 +969,9 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
             )
         ctx.qa_ledger[x.key] = led
     enc.flush()
+    f += ctx.sx.bm.findings(
+        {x.key: x.name for x in ctx.inputs}
+    )  # inputs.block_material(판 8 §26.2 ③)
     for (
         it,
         key,
@@ -1077,6 +1190,12 @@ def _cap_of(caps: Any, k: str) -> float:
     return float(getattr(caps, f"{k}_max"))
 
 
+def anneal_tolerance(share_abs: float, biggest: int, total: int) -> float:
+    """감쇠 구간 토큰 몫의 허용 — **한 곳**(mix.md §21.2 ⑤): max(`share_abs`, 가장 큰 등장 한 개의 토큰 몫). 계획(mix.shares.anneal_tokens 의
+    tolerance)·사후 검사(binidx.phases)·cpt 의 edges.anneal_phase(그 행의 tolerance 를 그대로 읽음 — cpt.md §15.4 〔PT6〕)가 같은 값."""
+    return max(share_abs, (biggest / total) if total else 0.0)
+
+
 def _boundary(units: list[Unit], share: float) -> int:
     """끝에서부터 누적 토큰이 전체의 share 이상이 되는 첫 자리(뒤쪽 = 감쇠 구간)."""
     total = sum(u.tokens for u in units)
@@ -1247,16 +1366,14 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
         acc += u.tokens
     units = dom + rep_units
     anneal_t = sum(u.tokens for u in units if u.phase == "anneal")
-    big = max((u.tokens for u in units), default=0)
     shares["anneal_tokens"] = _rule(
         "cpt.anneal_share",
         "target",
         p.anneal_share,
         anneal_t,
         total,
-        tol.share_abs,
+        anneal_tolerance(tol.share_abs, max((u.tokens for u in units), default=0), total),
         "tokens",
-        slack=max(tol.share_abs, (big / total) if total else 0.0),
     )
     shares["replay"] = _rule(
         "cpt.replay_ratio", "target", r, rep_t, total, tol.share_abs, "tokens", enforced=False
@@ -1287,10 +1404,7 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
             0.0,
             "tokens",
         )
-    budget = p.budget_tokens
-    shares["budget"] = _rule(
-        "cpt.budget_tokens", "target", 1.0, total, budget or 0, tol.budget_rel, "tokens"
-    )
+    # 판 8(§27.1 — D2-0562): 예산 대조 없음 — cpt.budget_tokens 는 점검표 mix.adequacy.budget_reference 의 참고값 한 줄(규칙 행이 아님)
     for k, s in shares.items():
         if s["enforced"] and not s["ok"] and k not in fail:
             fail.append(k)
@@ -1381,7 +1495,7 @@ def precheck(
     )
     f += [checks.Finding(x.item, x.error, x.message) for x in cf]
     f += _value_findings(p)
-    grp, chan, fa = _assign(p)
+    grp, chan, members, fa = _assign(p)
     f += fa
     if p.rephrase:
         f.append(
@@ -1419,6 +1533,8 @@ def precheck(
     )
     S._registry_findings(ctx.sx, f)
     S._blocklist_findings(ctx.sx, f)
+    # 판 8 §26.3 — 학습 입력 = 문답 입력(qa·derived; 규칙 문답 rule_qa 역할은 §23 구현 뒤 — 재감사 S23·S24 ②)
+    f += S.ext_findings(ctx.sx, [*ctx.of("qa"), *ctx.of("derived")])
     tctx = checks.Ctx(
         inputs=[
             checks.Input(x.role, x.index, x.ref, x.dir, x.manifest) for x in ctx.of("tokenizer")
@@ -1480,7 +1596,7 @@ def precheck(
     ctx.tok = Tokenizer.from_file(str(tctx.tok_dir / "tokenizer.json"))
     # 실규모 구조(D2-0532 ③): 조각 머리를 먼저 모으고(글은 지문만), 문서를 한 번 흘려 읽으며 덮음 검사·조각별 토큰 수를 셈 — 글·토큰은 남기지 않음
     per_doc, chunk_f = read_chunk_metas(ctx)
-    bad = read_docs(ctx, grp, chan, f, per_doc)
+    bad = read_docs(ctx, grp, chan, f, per_doc, members)
     if f:
         return f, ctx
     f += chunk_f
@@ -1492,17 +1608,6 @@ def precheck(
     ctx.plan = plan(ctx, len(tctx.bos_prefix or []))
     ctx._prefix = list(tctx.bos_prefix or [])  # type: ignore[attr-defined]
     ctx._eos = int(tctx.audit["doc_sep_id"])  # type: ignore[attr-defined]
-    total = sum(u.tokens for u in ctx.plan.units)
-    if p.budget_tokens is None:
-        f.append(
-            checks.Finding(
-                "params.values_present",
-                "param_value_missing",
-                f"설정 `cpt.budget_tokens` 가 아직 정해지지 않았습니다(None). 지금 재료·설정으로 실현 총 토큰 = {total:,}"
-                f"(도메인 {sum(u.tokens for u in ctx.plan.units if ctx.docs[u.doc].kind == 'domain'):,} · 되새김 {sum(u.tokens for u in ctx.plan.units if ctx.docs[u.doc].kind == 'replay'):,}) — 사람이 값을 정해 config.local.yaml 에 적습니다",
-            )
-        )
-        return f, ctx
     for k in ctx.plan.failing:
         s = ctx.plan.shares.get(k)
         if s is None:
@@ -1563,6 +1668,9 @@ def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, 
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — 순환 방지
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in BLEND_CACHE_IGNORE}
+    if p.doc_sample_share >= 1.0:
+        params.pop("doc_sample_share")
+        params.pop("doc_sample_seed")
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
@@ -1769,6 +1877,221 @@ def _items_by_id(ctx: Ctx) -> dict[str, Item]:
     return m
 
 
+# ───────────────────────────── 적정성 점검표(판 8 §27.5) ─────────────────────────────
+
+
+def long_doc_bins(tokens: Any) -> dict[str, dict[str, int]]:
+    """mix.long_doc_tokens 의 한 갈래 — 등장 토큰(접두·EOS·문답 포함)을 계약 상수 구간에(문턱 없음 — 보고만, §21.4 ④)."""
+    out = {name: {"docs": 0, "tokens": 0} for name, _hi in LONG_DOC_BINS}
+    for t in tokens:
+        name = next(n for n, hi in LONG_DOC_BINS if hi is None or t <= hi)
+        out[name]["docs"] += 1
+        out[name]["tokens"] += t
+    return out
+
+
+def _ratio(a: float, b: float) -> float | None:
+    return (a / b) if b else None
+
+
+def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
+    """mix.adequacy — 필요 토큰(규칙의 결과 그대로)과 적정성 점검표(문턱 없음 — 사람이 산출 승인 때 봄, D2-0562). 계획 등장에서 셈;
+    사후 검사 mix.adequacy_recount 가 산출 파일(docs.jsonl·qa_items)에서 따로 다시 셈."""
+    p = ctx.params
+    assert p is not None
+    dom = [u for u in pl.units if ctx.docs[u.doc].kind == "domain"]
+    rep = [u for u in pl.units if ctx.docs[u.doc].kind == "replay"]
+    dom_text = sum(u.tokens - u.qa_tokens for u in dom)
+    dom_qa = sum(u.qa_tokens for u in dom)
+    rep_t = sum(u.tokens for u in rep)
+    total = dom_text + dom_qa + rep_t
+    ph_tok = {ph: sum(u.tokens for u in pl.units if u.phase == ph) for ph in PHASES}
+    # 원천 몫 — 도메인: (그룹, 원천, 원소) 줄마다 고유(첫 등장의 원문 토큰 — 접두·EOS 포함, 문답 뺌)·통과(등장 전부)
+    acc: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for u in [*dom, *rep]:
+        d = ctx.docs[u.doc]
+        k = (d.group, d.source, d.member) if d.kind == "domain" else (None, d.source, None)
+        r = acc.setdefault(k, {"unique": 0, "pass": 0})
+        t = u.tokens - u.qa_tokens
+        r["pass"] += t
+        if u.occ == 0:
+            r["unique"] += t
+    uniq_dom = sum(v["unique"] for k, v in acc.items() if k[0] is not None)
+    sources = []
+    for (g, src, mem), v in sorted(acc.items(), key=lambda kv: (kv[0][0] is None, str(kv[0]))):
+        sources.append(
+            {
+                "group": g,
+                "source": src,
+                "member": mem,
+                "unique_tokens": v["unique"],
+                "epochs": p.epochs_max[g] if g is not None else 1,
+                "pass_tokens": v["pass"],
+                "share_of_domain": _ratio(v["pass"], dom_text) if g is not None else None,
+                "share_of_total": _ratio(v["pass"], total),
+                "natural_share": _ratio(v["unique"], uniq_dom) if g is not None else None,
+            }
+        )
+    dsrc = [r for r in sources if r["group"] is not None]
+    by_g: Counter[str] = Counter()
+    by_s: Counter[str] = Counter()
+    for r in dsrc:
+        by_g[r["group"]] += r["pass_tokens"]
+        by_s[r["source"]] += r["pass_tokens"]
+    top_g = max(sorted(by_g), key=lambda k: by_g[k], default=None)
+    top_s = max(sorted(by_s), key=lambda k: by_s[k], default=None)
+    mult = [
+        (
+            f"{r['group']}/{r['source']}"
+            + (f"[{r['member']}]" if r["member"] != r["source"] else ""),
+            r["share_of_domain"] / r["natural_share"],
+        )
+        for r in dsrc
+        if r["natural_share"]
+    ]
+    top_m = max((v for _n, v in mult), default=None)
+    mx = (
+        (sorted(n for n, v in mult if abs(v - top_m) <= 1e-12 * max(1.0, top_m)), top_m)
+        if top_m is not None
+        else None
+    )  # 같은 값(반복 수가 같은 그룹 — 고유 몫에 반복을 곱하면 배수가 같음)은 모두 이름에
+    # 반복
+    occ = Counter(u.doc for u in dom)
+    groups = {}
+    for g in sorted({ctx.docs[d].group for d in occ}):
+        ns = [n for d, n in occ.items() if ctx.docs[d].group == g]
+        groups[g] = {
+            "cap": p.epochs_max[g],
+            "docs": len(ns),
+            "occurrences_max": max(ns, default=0),
+            "docs_at_cap": sum(1 for n in ns if n == p.epochs_max[g]),
+        }
+    used = Counter(q for u in dom for ids in u.qa for q in ids)
+    # 문답 — 구간별 명목·실현(붙는 글 1,000 토큰당), 생성 몫(건수), 재료가 모자란 원천(문서 원천별: 실현 < 명목이고 그 원천 조각의 풀이 반복 상한까지 다 쓰임)
+    per_1k = {
+        ph: {
+            "nominal": pl.shares[f"qa_per_1k.{ph}"]["nominal"] * 1000.0,
+            "realized": (pl.shares[f"qa_per_1k.{ph}"]["realized"] or 0.0) * 1000.0
+            if pl.shares[f"qa_per_1k.{ph}"]["realized"] is not None
+            else None,
+        }
+        for ph in PHASES
+    }
+    items = _items_by_id(ctx)
+    gen_uses = sum(n for q, n in used.items() if items[q].kind == "gen")
+    pool_of: dict[str, list[str]] = defaultdict(list)
+    unreach: set[str] = (
+        set()
+    )  # 그 조각의 한 등장 예산(가장 큰 구간 값 × 조각 토큰 ÷ 1000)보다 길어 붙을 수 없는 문항
+    rmax = max(per_1k[ph]["nominal"] for ph in PHASES)
+    for it in items.values():
+        if it.chunk is not None and it.doc in ctx.docs:
+            d = ctx.docs[it.doc]
+            pool_of[d.source].append(it.id)
+            ci = next((i for i, c in enumerate(d.chunks) if c["id"] == it.chunk), None)
+            if ci is None or min(it.lens.values(), default=0) > rmax * d.piece_lens[ci] / 1000.0:
+                unreach.add(it.id)
+    qa_src: dict[str, dict[str, Any]] = {}
+    for u in dom:
+        d = ctx.docs[u.doc]
+        if not d.chunks:
+            continue
+        r = qa_src.setdefault(d.source, {"text": 0.0, "qa": 0, "nom": 0.0})
+        r["text"] += u.text_tokens
+        r["qa"] += u.qa_tokens
+        r["nom"] += per_1k[u.phase]["nominal"] * u.text_tokens
+    by_source = {}
+    for src, r in sorted(qa_src.items()):
+        pool = pool_of.get(src, [])
+        by_source[src] = {
+            "text_tokens": int(r["text"]),
+            "qa_tokens": r["qa"],
+            "nominal": _ratio(r["nom"], r["text"]),
+            "realized": _ratio(r["qa"] * 1000.0, r["text"]),
+            "pool_items": len(pool),
+            "pool_unreachable": sum(1 for q in pool if q in unreach),
+            # 재료 부족 = 아직 붙일 수 있는 문항이 남지 않음(반복 상한까지 쓰였거나 조각 예산보다 길어 닿지 못함). 꼴 몫 상한으로 빠진 문항은
+            # 닿을 수 있는 문항이라 「부족」이 아님(상한 탓 — mix.qa_attach.total.dropped_by_cap)
+            "pool_exhausted": all(
+                q in unreach or used.get(q, 0) >= p.instruction_mix_max_repeats for q in pool
+            ),
+        }
+    below = [
+        s_
+        for s_, r in by_source.items()
+        if r["realized"] is not None
+        and r["nominal"] is not None
+        and r["realized"] < r["nominal"]
+        and r["pool_exhausted"]
+    ]
+    ch = {
+        c: {**{k: v[k] for k in ("planned", "realized", "lost")}, "empty": v["eligible"] == 0}
+        for c, v in sorted(pl.replay_plan.items())
+    }  # empty = 재료가 0 인 채널 — 총량에서 뺌(replay.empty_channel = shrink_total), planned·lost 는 계획 값 그대로
+    tr = sum(p.channel_ratio.values()) or 1.0
+    e = sum(p.channel_ratio[c] for c, v in pl.replay_plan.items() if v["eligible"] == 0) / tr
+    r_ = p.replay_ratio
+    eff = r_ * (1 - e) / (1 - r_ * e) if r_ * e < 1 else None  # 빈 채널을 뺀 뒤의 명목 되새김 몫
+    out: dict[str, Any] = {
+        "required_tokens": {
+            "total": total,
+            "domain_text": dom_text,
+            "domain_qa": dom_qa,
+            "replay": rep_t,
+            "by_phase": ph_tok,
+        },
+        "budget_reference": {"value": p.budget_tokens, "ratio": _ratio(total, p.budget_tokens)}
+        if p.budget_tokens is not None
+        else None,
+        "sources": sources,
+        "concentration": {
+            "top_group": {"name": top_g, "share_of_domain": _ratio(by_g[top_g], dom_text)}
+            if top_g is not None
+            else None,
+            "top_source": {"name": top_s, "share_of_domain": _ratio(by_s[top_s], dom_text)}
+            if top_s is not None
+            else None,
+            "multiplier_max": {"names": mx[0], "value": mx[1]} if mx is not None else None,
+        },
+        "repeats": {
+            "groups": groups,
+            "qa_item_repeat_max": max(used.values(), default=0),
+            "qa_item_repeat_cap": p.instruction_mix_max_repeats,
+            "replay_repeat": 0,
+        },
+        "forgetting_risk": {
+            "replay_nominal": p.replay_ratio,
+            "replay_nominal_after_empty": eff,
+            "replay_realized": _ratio(rep_t, total),
+            "by_phase": {
+                ph: _ratio(sum(u.tokens for u in rep if u.phase == ph), ph_tok[ph]) for ph in PHASES
+            },
+            "channels": ch,
+            "domain_share": _ratio(dom_text + dom_qa, total),
+        },
+        "qa": {
+            "per_1k": per_1k,
+            "generated_share": _ratio(gen_uses, sum(used.values())),
+            "by_source": by_source,
+            "sources_below_nominal": below,
+        },
+        "long_doc_tokens": long_docs(ctx, pl),
+        "device_time": None,
+        "tokenizer_line": ctx.tokenizer_line,
+    }
+    if p.doc_sample_share < 1.0:
+        out["doc_sample"] = {"share": p.doc_sample_share, "seed": p.doc_sample_seed}
+    return out
+
+
+def long_docs(ctx: Ctx, pl: Plan) -> dict[str, Any]:
+    """mix.long_doc_tokens — {domain|replay: {le_2k|2k_8k|8k_32k|gt_32k: {docs, tokens}}}(등장 단위)."""
+    return {
+        k: long_doc_bins(u.tokens for u in pl.units if ctx.docs[u.doc].kind == k)
+        for k in ("domain", "replay")
+    }
+
+
 def blend_meaning() -> dict[str, Any]:
     return {
         **MEASURES_MEANING,
@@ -1935,6 +2258,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         "bos_prefix_ids": prefix,
         "seq_len_hint": None,
         "render": RENDER,
+        "doc_unit": DOC_UNIT,
         "qa_answer_render": p.qa_answer_render,
         "phases": [
             {
@@ -1956,13 +2280,15 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         ],
         "anneal_share": p.anneal_share,
     }
+    if p.doc_sample_share < 1.0:  # 표집이 꺼진 실행은 칸 자체가 없음(§16.2 와 같은 규칙)
+        blend["doc_sample"] = {"share": p.doc_sample_share, "seed": p.doc_sample_seed}
     (w.path / "blend.json").write_text(
         json.dumps(blend, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     M.write_resolved_config(w.path, body=ctx.body)
     v01_add = S.added_units(ctx.sx.v0_units, ctx.sx.v01_units) if ctx.sx else []
-    doc_drop = {k: sum(v["dropped"][k] for v in ctx.doc_ledger.values()) for k in DOC_DROPS}
-    qa_drop = {k: sum(v["dropped"][k] for v in ctx.qa_ledger.values()) for k in QA_DROPS}
+    doc_drop = {k: sum(v["dropped"][k] for v in ctx.doc_ledger.values()) for k in doc_drops(p)}
+    qa_drop = {k: sum(v["dropped"][k] for v in ctx.qa_ledger.values()) for k in qa_drops(p)}
     sample = None
     if p.limit is not None:
         sample = {
@@ -2002,6 +2328,11 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
                 "domain_occurrences": sum(1 for u in pl.units if ctx.docs[u.doc].kind == "domain"),
                 "replay_docs": sum(1 for u in pl.units if ctx.docs[u.doc].kind == "replay"),
             },
+            **(
+                {"doc_sample": {"share": p.doc_sample_share, "seed": p.doc_sample_seed}}
+                if p.doc_sample_share < 1.0
+                else {}
+            ),
         },
         "mix.domain_epochs": pl.epochs,
         "mix.qa_attach": pl.qa_attach,
@@ -2036,6 +2367,10 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         "mix.blocklist_dropped_by_source": {
             s: ctx.block_from.get(s, 0) for s in ("blocklist", "add")
         },
+        "mix.block_material": ctx.sx.bm.measure() if ctx.sx else {},
+        "mix.blocklist_dropped_by_input_source": ctx.sx.bm.by_source_measure() if ctx.sx else {},
+        "mix.adequacy": adequacy(ctx, pl),
+        "mix.long_doc_tokens": long_docs(ctx, pl),
         "mix.sample": sample,
         "mix.extrapolated_full": None,
         "mix.wall_seconds": None,
@@ -2164,7 +2499,8 @@ def postcheck(
     params_raw: Mapping[str, Any] | None = None,
     ctx: Ctx | None = None,
 ) -> list[tuple[str, str]]:
-    """binidx(구간 둘) 꼴 + 사후 재셈(mix.shares_recount·epochs_recount·qa_attach_recount·exposure_closure) + retokenize(실행 중에만 — 계획 글로)."""
+    """binidx(구간 둘) 꼴 + 문서 경계(binidx.doc_index — 판 8 §27.3) + 사후 재셈(mix.shares_recount·epochs_recount·qa_attach_recount·exposure_closure·
+    adequacy_recount — 판 8 §27.2) + retokenize(실행 중에만 — 계획 글로)."""
     d = Path(artifact_dir)
     probs: list[tuple[str, str]] = []
     mf = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
@@ -2216,11 +2552,30 @@ def postcheck(
     occ: Counter[str] = Counter()
     grp_of: dict[str, str] = {}
     used: Counter[str] = Counter()
+    req: Counter[str] = Counter()  # mix.adequacy_recount 재료(판 8 §27.2)
+    src_pass: Counter[tuple[Any, str]] = Counter()
+    src_uniq: Counter[tuple[Any, str]] = Counter()
+    ld: dict[str, list[int]] = {"domain": [], "replay": []}
+    dom_docs: set[str] = set()
     try:
         for r in read_jsonl_zst(d / "docs.jsonl.zst"):
             ds = r["dataset"]
             tok_at.setdefault(ds, {})[r["index"]] = r["tokens"]
             nrows[ds] += 1
+            t_txt = r["tokens"] - r["qa_tokens"]
+            req[r["phase"]] += r["tokens"]
+            ld.setdefault(r["kind"], []).append(r["tokens"])
+            if r["kind"] == "domain":
+                req["domain_text"] += t_txt
+                req["domain_qa"] += r["qa_tokens"]
+                src_pass[(r["group"], r["source"])] += t_txt
+                if r["occurrence"] == 0:
+                    src_uniq[(r["group"], r["source"])] += t_txt
+                dom_docs.add(r["doc_id"])
+            else:
+                req["replay"] += r["tokens"]
+                src_pass[(None, r["source"])] += r["tokens"]
+                src_uniq[(None, r["source"])] += r["tokens"]
             if r["index"] < 8:
                 head.setdefault(ds, []).append(r)
             big = max(big, r["tokens"])
@@ -2290,6 +2645,19 @@ def postcheck(
                     probs.append(
                         ("binidx.eos_terminated", f"{ds['name']}: EOS 로 끝나지 않는 문서 {bad_e}")
                     )
+                    probs.append(
+                        (
+                            "binidx.doc_index",
+                            f"{ph['name']}/{ds['name']}: 문서(등장) 경계가 doc_sep_id 로 끝나지 않는 자리 {bad_e} — 등장 하나가 문서 하나가 아님",
+                        )
+                    )
+                if nrows[ds["name"]] != len(ln):
+                    probs.append(
+                        (
+                            "binidx.doc_index",
+                            f"{ph['name']}/{ds['name']}: .idx 문서 수 {len(ln)} ≠ docs.jsonl 줄 수 {nrows[ds['name']]}",
+                        )
+                    )
                 if bad_b:
                     probs.append(
                         (
@@ -2321,14 +2689,21 @@ def postcheck(
                                     f"{ds['name']}[{r['index']}] {r['doc_id']}: bin 토큰 ≠ 다시 토큰화",
                                 )
                             )
-    # binidx.phases — 구간 토큰 몫 합 = 1, 감쇠 몫 = anneal_share ± 1 문서
+    if bl.get("doc_unit") != DOC_UNIT:
+        probs.append(
+            ("binidx.doc_index", f"blend.json doc_unit {bl.get('doc_unit')!r} ≠ {DOC_UNIT!r}")
+        )
+    # binidx.phases — 구간 토큰 몫 합 = 1, 감쇠 몫 = anneal_share ± 허용(한 곳 — anneal_tolerance)
     shs = [ph.get("token_share") for ph in bl.get("phases") or []]
     if total and abs(sum(shs) - 1.0) > 1e-9:
         probs.append(("binidx.phases", f"구간 토큰 몫 합 {sum(shs)} ≠ 1"))
+    tol_a = anneal_tolerance(
+        float((raw.get("share_tolerance") or {}).get("share_abs", 0)), big, total
+    )
     if (
         total
         and abs(tok_by_phase.get("anneal", 0) / total - float(raw.get("anneal_share", 0)))
-        > max(big / total, float((raw.get("share_tolerance") or {}).get("share_abs", 0))) + 1e-12
+        > tol_a + 1e-12
     ):
         probs.append(
             (
@@ -2341,8 +2716,19 @@ def postcheck(
     chk = {
         "replay": (rep, total),
         "anneal_tokens": (tok_by_phase.get("anneal", 0), total),
-        "budget": (total, raw.get("budget_tokens") or 0),
     }
+    if "budget" in sh:  # 판 8(§27.1): 본 학습 run 에는 예산 규칙 행이 없음
+        probs.append(
+            ("mix.shares_recount", "mix.shares 에 budget 행이 있음(판 8 — 예산 대조 없음)")
+        )
+    at = sh.get("anneal_tokens") or {}
+    if at and abs(float(at.get("tolerance", -1)) - tol_a) > 1e-12:
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"anneal_tokens.tolerance {at.get('tolerance')} ≠ 산출로 다시 잰 허용 {tol_a}(max(share_abs, 가장 큰 등장 몫))",
+            )
+        )
     for ch in raw.get("channel_ratio") or {}:
         chk[f"channel.{ch}"] = (rep_ch.get(ch, 0), rep)
     for ph in PHASES:
@@ -2392,8 +2778,121 @@ def postcheck(
                 f"노출 장부 합 {sum(e['count'] for e in expo)} ≠ 붙인 문항 {sum(used.values())}",
             )
         )
+    # mix.adequacy_recount(판 8 §27.2 ④) — 점검표의 숫자를 산출 파일만으로 다시 셈
+    probs += [
+        ("mix.adequacy_recount", x)
+        for x in adequacy_recount(
+            meas, raw, req, src_pass, src_uniq, ld, occ, grp_of, qrows, total, dom_docs, bl
+        )
+    ]
+    led = (meas.get("mix.blend_ledger") or {}).get("qa") or {}
+    probs += [
+        ("mix.ledger_closure", x)
+        for x in S.bm_closure(meas, int((led.get("dropped") or {}).get("blocklist", 0)))
+    ]
     # mix.no_absolute_paths
     for p_ in ("blend.json", M.RESOLVED_CONFIG_NAME):
         if checks._ABS.search((d / p_).read_text(encoding="utf-8")):
             probs.append(("mix.no_absolute_paths", f"{p_} 에 절대 경로"))
     return probs
+
+
+def adequacy_recount(
+    meas: Mapping[str, Any],
+    raw: Mapping[str, Any],
+    req: Mapping[str, int],
+    src_pass: Mapping[tuple[Any, str], int],
+    src_uniq: Mapping[tuple[Any, str], int],
+    ld: Mapping[str, list[int]],
+    occ: Mapping[str, int],
+    grp_of: Mapping[str, str],
+    qrows: Mapping[str, Any],
+    total: int,
+    dom_docs: set[str],
+    bl: Mapping[str, Any],
+) -> list[str]:
+    """점검표(mix.adequacy)·긴 문서 분포(mix.long_doc_tokens)·표집 칸을 산출 파일(docs·qa_items·blend.json·idx 합)에서 따로 다시 셈."""
+    out: list[str] = []
+    a = meas.get("mix.adequacy")
+    if not isinstance(a, Mapping):
+        return ["mix.adequacy 가 없음"]
+    rt = a.get("required_tokens") or {}
+    want = {
+        "total": total,
+        "domain_text": req.get("domain_text", 0),
+        "domain_qa": req.get("domain_qa", 0),
+        "replay": req.get("replay", 0),
+        "by_phase": {ph: req.get(ph, 0) for ph in PHASES},
+    }
+    if dict(rt) != want:
+        out.append(f"required_tokens {dict(rt)} ≠ 산출 {want}")
+    if rt.get("total") != (meas.get("mix.tokens_total")):
+        out.append(
+            f"required_tokens.total {rt.get('total')} ≠ mix.tokens_total {meas.get('mix.tokens_total')}"
+        )
+    bv = raw.get("budget_tokens")
+    br = a.get("budget_reference")
+    if (bv is None) != (br is None) or (
+        bv is not None
+        and (br.get("value") != bv or abs(float(br.get("ratio")) - total / bv) > 1e-9)
+    ):
+        out.append(f"budget_reference {br} ≠ 참고값 {bv}(필요 토큰 ÷ 값)")
+    got_p: Counter[tuple[Any, str]] = Counter()
+    got_u: Counter[tuple[Any, str]] = Counter()
+    for r in a.get("sources") or []:
+        got_p[(r["group"], r["source"])] += r["pass_tokens"]
+        got_u[(r["group"], r["source"])] += r["unique_tokens"]
+        em = (raw.get("epochs_max") or {}).get(r["group"], 1) if r["group"] is not None else 1
+        if r["epochs"] != em:
+            out.append(f"sources {r['group']}/{r['source']}: epochs {r['epochs']} ≠ 반복 상한 {em}")
+    if dict(got_p) != dict(src_pass) or dict(got_u) != dict(src_uniq):
+        bad = sorted(
+            str(k)
+            for k in set(got_p) | set(src_pass)
+            if got_p.get(k) != src_pass.get(k) or got_u.get(k) != src_uniq.get(k)
+        )
+        out.append(f"sources 의 통과·고유 토큰 ≠ 산출(그룹·원천) — 예 {bad[:3]}")
+    em = raw.get("epochs_max") or {}
+    groups: dict[str, dict[str, int]] = {}
+    for dd, n in occ.items():
+        g = grp_of[dd]
+        e = groups.setdefault(
+            g, {"cap": em.get(g), "docs": 0, "occurrences_max": 0, "docs_at_cap": 0}
+        )
+        e["docs"] += 1
+        e["occurrences_max"] = max(e["occurrences_max"], n)
+        e["docs_at_cap"] += int(n == em.get(g))
+    rp = a.get("repeats") or {}
+    if dict(rp.get("groups") or {}) != groups:
+        out.append(f"repeats.groups {rp.get('groups')} ≠ 산출 {groups}")
+    qmax = max((int(q["count"]) for q in qrows.values()), default=0)
+    if rp.get("qa_item_repeat_max") != qmax or rp.get("qa_item_repeat_cap") != int(
+        raw.get("instruction_mix_max_repeats") or 1
+    ):
+        out.append(f"repeats.qa_item_repeat_max·cap ≠ 산출(최댓값 {qmax})")
+    want_ld = {k: long_doc_bins(v) for k, v in sorted(ld.items()) if k in ("domain", "replay")}
+    for k in ("domain", "replay"):
+        want_ld.setdefault(k, long_doc_bins([]))
+    if meas.get("mix.long_doc_tokens") != want_ld or a.get("long_doc_tokens") != want_ld:
+        out.append("mix.long_doc_tokens(또는 점검표 사본) ≠ 산출 등장 토큰 분포")
+    # 문서 표집(§27.10) — blend.json·점검표 칸이 파라미터와 같고, 넣은 도메인 문서는 모두 해시 값 < share(rules 를 거치지 않고 다시 셈)
+    share = float(raw.get("doc_sample_share", 1.0))
+    want_ds = {"share": share, "seed": raw.get("doc_sample_seed")} if share < 1.0 else None
+    if bl.get("doc_sample") != want_ds or a.get("doc_sample") != want_ds:
+        out.append(
+            f"doc_sample 칸 {bl.get('doc_sample')}·{a.get('doc_sample')} ≠ 표집 설정 {want_ds}"
+        )
+    if want_ds is not None:
+        seed = str(want_ds["seed"])
+        over = [
+            i
+            for i in sorted(dom_docs)
+            if not int.from_bytes(hashlib.sha256(f"{seed}:{i}".encode()).digest()[:8], "big")
+            / 2**64
+            < share
+        ]
+        if over:
+            out.append(
+                f"표집 몫 밖(해시 ≥ {share})인 도메인 문서 {len(over)} 가 들어감 — 예 {over[:3]}"
+            )
+    return out

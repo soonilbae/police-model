@@ -95,6 +95,31 @@ _DUP = re.compile(r"^sha256:[0-9a-f]{64}$")
 #: 차단목록 파생 층 kind 의 닫힌 목록 — types.toml `blocklist.enums.derived_kind` 의 사본(판 2, D2-0230; 시험 MX-10)
 DERIVED_KINDS = ("question", "question_answer", "title_answer")
 MAX_SAMPLES = 5
+#: types.toml 의 `is_a` 사슬 사본(타입 → 바로 위 타입, 판 8 회차 MX — casegen.md §8.1 〔GA3〕). 도구는 pmodel-core 를 의존하지 않으므로
+#: 사본으로 들고, 같은지는 단위 시험(tests/test_mix_v8.py)이 types.toml 을 읽어 대조한다.
+IS_A = {
+    "clean_text_jsonl": "text_jsonl",
+    "synthetic_text_jsonl": "text_jsonl",
+    "source_chunks": "text_jsonl",
+    "clean_qa_jsonl": "qa_jsonl",
+    "synthetic_jsonl": "training_jsonl",
+    "synthetic_sft_jsonl": "training_jsonl",
+    "case_sft_jsonl": "synthetic_sft_jsonl",
+    "sft_jsonl": "training_jsonl",
+    "checkpoint_native": "checkpoint_hf",
+}
+
+
+def type_is_a(actual: Any, declared: str) -> bool:
+    """`actual` 이 `declared` 와 같거나 그 `is_a` 사슬 아래인가(spine FL-04 와 같은 뜻 — 하위 타입 허용)."""
+    seen: set[str] = set()
+    t = actual if isinstance(actual, str) else None
+    while t is not None and t not in seen:
+        if t == declared:
+            return True
+        seen.add(t)
+        t = IS_A.get(t)
+    return False
 
 
 def nfc_ok(x: Any) -> bool:

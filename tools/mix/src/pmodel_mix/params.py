@@ -99,7 +99,7 @@ class MixParams(BaseModel):
         gt=0,
         le=1,
         json_schema_extra={
-            "doc": '문서 표집 몫(cpt 만 — count 는 1.0 만 받음). 정제 문서마다 sha256("<doc_sample_seed>:<문서 id>") 앞 8바이트 ÷ 2^64 가 이 값 미만이면 남김. 토크나이저·순서·일꾼 수와 무관해 같은 seed 면 모델이 달라도 같은 문서 집합. 제외 규칙을 먼저 적용한 뒤 표집. 학습 과제(derived)는 표집하지 않음. 기본 1.0 = 표집 없음(산출물 바이트 그대로)'
+            "doc": '문서 표집 몫(cpt·blend — count 는 1.0 만 받음, blend 는 도메인 문서에만 — 판 8 §27.10). 정제 문서마다 sha256("<doc_sample_seed>:<문서 id>") 앞 8바이트 ÷ 2^64 가 이 값 미만이면 남김. 토크나이저·순서·일꾼 수와 무관해 같은 seed 면 모델이 달라도 같은 문서 집합. 제외 규칙을 먼저 적용한 뒤 표집. 학습 과제(derived)는 표집하지 않음. 기본 1.0 = 표집 없음(산출물 바이트 그대로)'
         },
     )
     doc_sample_seed: str = Field(
@@ -230,6 +230,13 @@ class SftParams(BaseModel):
             "(sft) config sft.mix.police_share_targets — 경찰 몫으로 세는 몫 이름(판정자 = 레코드 task.share_tags)"
         )
     )
+    police_share_extra: list[str] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(sft) config sft.mix.police_share_extra_targets — 경찰 몫으로 더 세는 몫 이름(덧붙임 목록 — 사람 결정 D2-0557 ②, casegen.md §10.1). "
+            "경찰 판정 = 레코드 몫 이름 ∩ (기존 목록 ∪ 이 목록), 두 목록이 겹치면 param_invalid. 설정에 키가 없으면 빈 목록"
+        ),
+    )
     generated_share_max: float = Field(
         ge=0,
         le=1,
@@ -357,6 +364,16 @@ class QaTypeCaps(BaseModel):
     model_generated_max: float = Field(ge=0, le=1)
 
 
+class GroupMember(BaseModel):
+    """반복 그룹 표 원소의 둘째 꼴(판 8 — mix.md §27.4, D2-0563 ①): 원천 `source` 의 문서 가운데 정제 문서의 점 경로 `field` 값이 `equals` 와 같은 것만.
+    칸이 없는 문서는 「맞지 않음」. 문자열 원소(원천 키 — 그 원천의 문서 전부)보다 구체적이라 이김."""
+
+    model_config = _STRICT
+    source: str = Field(min_length=1)
+    field: str = Field(min_length=1)
+    equals: str | int | float | bool
+
+
 class EnglishChannel(BaseModel):
     """config replay.english_channel(D2-0082 ②·D2-0119 ③)."""
 
@@ -416,7 +433,7 @@ class BlendParams(BaseModel):
         default=None,
         ge=1,
         json_schema_extra=_d(
-            "(blend) config cpt.budget_tokens — 본 CPT 예산(실현 총 토큰 대조, 자동 조정 없음). null 이면 param_value_missing"
+            "(blend) config cpt.budget_tokens — 참고값(판 8 §27.1 — D2-0562: 고정 상한 아님). 값이 있으면 점검표 mix.adequacy.budget_reference 에 「필요 토큰 ÷ 값」 한 줄만, 거부하지 않음. null 이 정상"
         ),
     )
     replay_ratio: float = Field(
@@ -428,9 +445,11 @@ class BlendParams(BaseModel):
     epochs_max: dict[str, int] = Field(
         default={}, json_schema_extra=_d("(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수")
     )
-    epochs_group: dict[str, list[str]] | None = Field(
+    epochs_group: dict[str, list[str | GroupMember]] | None = Field(
         default=None,
-        json_schema_extra=_d("(blend) config cpt.epochs_group — 반복 그룹 → 원천 목록"),
+        json_schema_extra=_d(
+            "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4)"
+        ),
     )
     instruction_mix_status: str | None = Field(
         default=None,
@@ -566,6 +585,19 @@ class BlendParams(BaseModel):
         json_schema_extra=_d(
             "(blend) 대리 갈래 이름(§19.3 ⑤) — 갈래 덮어쓰기는 다음 회차(값을 주면 param_value_not_implemented)"
         ),
+    )
+    doc_sample_share: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        json_schema_extra=_d(
+            "문서 표집 몫(cpt·blend — blend 는 도메인 문서에만, 판 8 §27.10). 1.0 = 표집 없음(params 본문에서 빠짐)"
+        ),
+    )
+    doc_sample_seed: str = Field(
+        default="mix-sample-1",
+        min_length=1,
+        json_schema_extra=_d("문서 표집 seed(doc_sample_share 가 1 미만일 때만 뜻이 있음)"),
     )
     limit: int | None = Field(
         default=None, ge=1, json_schema_extra=_d("표본 실행: 입력마다 문서·레코드 id 해시 순 앞 N")

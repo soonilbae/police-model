@@ -6,6 +6,10 @@
 `max_tasks_per_exposure_key` 가 resolved_config 본문에 들어가 content_id 는 바뀜, 레코드·노출 장부 바이트만 대조)이다.
 샤드·조각 경계를 작게 한 전/후 대조(sft 샤드 7·바깥 정렬 판 5, blend 조각 3 문서, rl 샤드 5)는 개발 스크립트로 같음을 확인했다(회차 메모 mix.md §25).
 fixture·tool_version·계약 판이 바뀌면 이 골든은 다시 떠야 한다(그때도 「전/후 같음」을 먼저 확인).
+판 8(M4 — mix.md §26·§27): 판이 올라 resolved_config(contract_version·sft 새 파라미터 police_share_extra·blend 본문)이 바뀌어 sft·blend 의
+content_id 는 바뀜 → 골든을 **산출 파일 sha256** 으로 바꿈. 값은 판 7 기준 소스(HEAD 7eee2d8 의 tools/mix/src)와 이 판 소스를 같은 fixture 로
+돌려 같음을 확인한 것(㉠ 2026-11-20 — meta.qa 가 있는 기록만 든 입력은 판 7 과 레코드·bin·idx·docs·qa_items·노출 장부 바이트 같음 — MX-B3).
+blend.json 은 doc_unit 한 칸만 더해짐(그 칸을 뺀 나머지는 같음).
 """
 
 from __future__ import annotations
@@ -34,17 +38,25 @@ def test_sft_bytes_unchanged(tmp_path: Path) -> None:
     w = S.World(tmp_path / "sft")
     rc, st, err = S.run_sft(w, w.root / "run", w.params())
     assert rc == 0, err
-    assert (
-        _cid(w.out / st["mixed"])
-        == "merkle:sha256:67b7de4c5c7964e39dfd20dd742c8ce36634419d95b4c7baedf87c0e2043f7c6"
-    )
+    d = w.out / st["mixed"]
+    assert {
+        "records": _sha(d / "records/shard_000000.jsonl.zst"),
+        "exposure": _sha(d / "exposure.jsonl.zst"),
+    } == {
+        "records": "9c8b75138b8ab52555542a1095a7e46a0d5bce1f3bafcb9a97335021f168742b",
+        "exposure": "5b7d9e1d4ff1e45730c70defe896d334231b5776910218847d54ba088b3de934",
+    }
     v = S.config_views({"mix.sft_total_records": 200})  # 반복 사본(~r1)이 섞여 바깥 정렬을 거침
     rc, st, err = S.run_sft(w, w.root / "run200", w.params(v), name="sft-two-hundred")
     assert rc == 0, err
-    assert (
-        _cid(w.out / st["mixed"])
-        == "merkle:sha256:b4acdea73eeac959e3b12ad20843718045b4ab5d1852e9634e00abc8c90d79ab"
-    )
+    d = w.out / st["mixed"]
+    assert {
+        "records": _sha(d / "records/shard_000000.jsonl.zst"),
+        "exposure": _sha(d / "exposure.jsonl.zst"),
+    } == {
+        "records": "062f67acbc3001f575601b13f4562408b5ace1b3c7785168af1e3b9935321138",
+        "exposure": "12d3205bcbe1443fbe3dfb9f4ca283e4065610757a4728c61e9b4da6ac487266",
+    }
 
 
 def test_blend_bytes_unchanged(tmp_path: Path) -> None:
@@ -52,9 +64,26 @@ def test_blend_bytes_unchanged(tmp_path: Path) -> None:
     _v, p = w.with_budget()
     rc, st, err = BF.run_blend(w, w.root / "run", p)
     assert rc == 0, err
+    d = w.out / st["binidx"]
+    got = {
+        x.relative_to(d).as_posix(): _sha(x)
+        for x in sorted(d.rglob("*"))
+        if x.is_file() and (x.suffix in (".bin", ".idx") or x.name.endswith(".jsonl.zst"))
+    }
+    assert got == {
+        "data/anneal.bin": "83435016fb3408c66533cfe90a320211bb2c133ac5ee77508b2e14052a0621ce",
+        "data/anneal.idx": "55f7d8d3a8f29500bde0fec49e40ae40527cd2c385385b6210a69a99a406e5a7",
+        "data/main.bin": "41d6761c5162e260ba8f603cdd923b916a2b1737ac8c6a45118478bb9571a5e4",
+        "data/main.idx": "3aedf4615a37f03c241d61b1228791316a3fc4c20be5ea287a5dfdde6129ce1c",
+        "docs.jsonl.zst": "50d23749f40408f652c93d6f3b7c3ae6050e3fcb1cf6fbcb355044fd8f9ba611",
+        "exposure.jsonl.zst": "7559a46de313a75ce0d63d13645760a157081d4e3dd124b03c0964615f34acf3",
+        "qa_items.jsonl.zst": "8b407bfe5170b811dc2a79ddd0dd7b7e1320e854a91c978504b84dd0f5d7f3ec",
+    }
+    bl = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    assert bl.pop("doc_unit") == "occurrence"
     assert (
-        _cid(w.out / st["binidx"])
-        == "merkle:sha256:59d4d0af77d831b0f2e4fae66f7ff07ed1a1fae1f0719d521a5fae48b167ba15"
+        hashlib.sha256(json.dumps(bl, sort_keys=True).encode()).hexdigest()
+        == "a78ab7ce1e57f98157779716502cd617bdf2febaa8a200f171e025e470aec0e1"
     )
 
 
