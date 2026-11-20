@@ -3,7 +3,7 @@
 
 - 도메인: 법령 8(조 셋 — 조각 = 조 하나씩, 문서 하나는 v0.1 exclude_doc)·판례 6(저관련 2 — src.데이터출처명)·학술논문 2.
 - 되새김: ko(aihub_books)·en(aihub_pes2o 1순위·hf_fineweb_edu_10bt·aihub_gutenberg)·math(hf_finemath_4plus)·code(원천 없음 — 빈 채널).
-- 문답: qagen 꼴(value_question·application·reverse_question) 생성 문항 — 법령 조각마다 셋 + 규칙 문답(derive article_number) 법령 문서마다 하나.
+- 문답: qagen 꼴(value_question·application·reverse_question) 생성 문항 — 법령 조각마다 셋 + 규칙 문답(trainset cpt_qa_jsonl — 조 제목·조문 번호 4지·기간 빈칸·기간 참거짓) 법령 조마다 셋(판 8 §23 — 회차 M5).
 - 설정 보기: 저장소 config 의 혼합 소유 부분 트리를 그대로 읽고 blend 값 몇 개만 덮는다(장르·회의록 판정 표가 없어 비움, 꼴 몫 상한을 풀어
   정상 경로를 봄 — 저장소 값 그대로의 결과는 음성 대조 시험이 봄).
 """
@@ -20,6 +20,7 @@ import census_fixture as CF
 import mix_fixture as X
 import sft_fixture as S
 from pmodel_core import manifest as mf
+from pmodel_mix import norm as N
 from pmodel_mix.shards import write_sharded
 
 PAD = CF.PAD_TEXT
@@ -255,41 +256,163 @@ def make_qa(
     )
 
 
-def make_derived(out: Path, clean: Path, reg: Path) -> Path:
+def _rule_rec(
+    did: str,
+    form: str,
+    unit_key: str | None,
+    ev: tuple[int, int, str],
+    chunk: dict[str, Any],
+    q: str,
+    a: str,
+    **extra: Any,
+) -> dict[str, Any]:
+    """trainset cpt_qa_jsonl 레코드 하나(생산자 계약 trainset.md §19 — 타입 사전 cpt_qa_jsonl 의 record 모양)."""
+    s_, e_, t_ = ev
+    tf = form.endswith("_truefalse")
+    fact = t_ if tf else a
+    judged, two_hop = {"article_number": (True, False), "cross_ref_title": (False, True)}.get(
+        form, (False, False)
+    )
+    pos = f"{s_}-{e_}" + (
+        f":{extra['target']['start']}-{extra['target']['end']}:{'t' if a == '참' else 'f'}"
+        if tf
+        else ""
+    )
+    qa: dict[str, Any] = {
+        "form": form,
+        "question": q,
+        "answer": a,
+        "evidence": {"start": s_, "end": e_, "text": t_},
+    }
+    qa.update(extra)
+    return {
+        "id": f"cpt:{form}:{did}:{unit_key or ''}:{pos}",
+        "qa": qa,
+        "flags": {"judged_task_like": judged, "structural_2hop": two_hop, "model_generated": False},
+        "attach": {
+            "doc_id": did,
+            "chunk_id": chunk["id"],
+            "chunk_sha256": chunk["metadata"]["chunk"]["sha256"],
+            "at": e_,
+        },
+        "meta": {
+            "source": "law",
+            "source_doc_id": did,
+            "unit_key": unit_key,
+            "group_id": f"doc:{did}",
+            "split": "train",
+            "rule_version": "cpt-rule-1",
+            "exposure_key": f"{did}#{unit_key or ''}",
+            "fact_key": f"{did}|" + N.norm(fact),
+            "qa": {
+                "question": q,
+                "answer": a,
+                **({"title": extra["title_"]} if "title_" in extra else {}),
+            },
+        },
+    }
+
+
+def rule_rows(per: dict[str, list[dict[str, Any]]], texts: dict[str, str]) -> list[dict[str, Any]]:
+    """법령 문서마다 규칙 문답 — 조 제목(제1·3조)·조문 번호 4지(제2조, 판정 과제 꼴)·기간 빈칸·기간 참거짓(거짓 진술, 근거 줄 늘)."""
     rows = []
-    for n in range(LAW_N):
-        did = f"law:{n:04d}"
-        q = f"「경찰법령{n}」에서 「조문2」을(를) 정한 조문은 무엇입니까?\nA. 제2조\nB. 제1조\nC. 제3조\nD. 제9조\n답:"
-        rows.append(
-            {
-                "id": f"article_number:{did}:제2조",
-                "task_name": "article_number",
-                "messages": [
-                    {"role": "user", "content": q},
-                    {"role": "assistant", "content": "A. 제2조"},
-                ],
-                "meta": {
-                    "source": "law",
-                    "source_doc_id": did,
-                    "unit_key": "제2조",
-                    "group_id": f"doc:{did}",
-                    "split": "train",
-                    "rule_version": "derive-1",
-                    "qa": {"question": q.split("\n")[0], "answer": "제2조", "title": "조문2"},
-                },
-            }
-        )
+    for did, cs in sorted(per.items()):
+        text = texts[did]
+        n = int(did.split(":")[1])
+
+        def at_chunk(e: int, cs: list[dict[str, Any]] = cs) -> dict[str, Any]:
+            return next(
+                x
+                for x in cs
+                if x["metadata"]["chunk"]["start"] < e <= x["metadata"]["chunk"]["end"]
+            )
+
+        for k in range(1, len(cs) + 1):
+            head = f"제{k}조(조문{k})"
+            hs = text.index(head)
+            ev_h = (hs, hs + len(head), head)
+            if k == 2:
+                rows.append(
+                    _rule_rec(
+                        did,
+                        "article_number",
+                        f"제{k}조",
+                        ev_h,
+                        at_chunk(ev_h[1]),
+                        f"「경찰법령{n}」에서 「조문{k}」을(를) 정한 조문은 무엇입니까?",
+                        f"제{k}조",
+                        options=["제1조", f"제{k}조", "제3조", "제9조"],
+                        key="B",
+                    )
+                )
+            else:
+                rows.append(
+                    _rule_rec(
+                        did,
+                        "article_title",
+                        f"제{k}조",
+                        ev_h,
+                        at_chunk(ev_h[1]),
+                        f"「경찰법령{n}」 제{k}조의 제목은 무엇입니까?",
+                        f"조문{k}",
+                    )
+                )
+            sent = f"제{k}조의 기간은 {k + n}일 이내로 한다."
+            ss = text.index(sent)
+            ev_s = (ss, ss + len(sent), sent)
+            vs = ss + sent.index(f"{k + n}일")
+            rows.append(
+                _rule_rec(
+                    did,
+                    "value_cloze",
+                    f"제{k}조",
+                    ev_s,
+                    at_chunk(ev_s[1]),
+                    f"「경찰법령{n}」의 다음 문장에서 빈칸에 들어갈 말은 무엇입니까?\n제{k}조의 기간은 ___ 이내로 한다.",
+                    f"{k + n}일",
+                    target={"start": vs, "end": vs + len(f"{k + n}일")},
+                )
+            )
+            rows.append(
+                _rule_rec(
+                    did,
+                    "value_truefalse",
+                    f"제{k}조",
+                    ev_s,
+                    at_chunk(ev_s[1]),
+                    f"「경찰법령{n}」에 따르면 다음 진술이 맞습니까?\n제{k}조의 기간은 {k + n + 30}일 이내로 한다.",
+                    "거짓",
+                    target={"start": vs, "end": vs + len(f"{k + n}일")},
+                )
+            )
+    rows.sort(key=lambda r: r["id"])
+    return rows
+
+
+def make_rule_qa(
+    out: Path,
+    clean: Path,
+    chunks: Path,
+    reg: Path,
+    per: dict[str, list[dict[str, Any]]],
+    texts: dict[str, str],
+    *,
+    rows: list[dict[str, Any]] | None = None,
+    name: str = "blend-cptqa",
+) -> Path:
+    rows = rule_rows(per, texts) if rows is None else rows
     return CF.commit_art(
         out,
-        tool="derive",
-        name="blend-derive",
-        type_="training_jsonl",
+        tool="trainset",
+        name=name,
+        type_="cpt_qa_jsonl",
         parents=[
             {"role": "clean", "content_id": mf.read_manifest(clean)["content_id"]},
+            {"role": "chunks", "content_id": mf.read_manifest(chunks)["content_id"]},
             {"role": "registry", "content_id": mf.read_manifest(reg)["content_id"]},
         ],
         write=lambda p: write_sharded(p / "records", rows, 40),
-        params={"refs": [X.ref(out, clean, "c"), X.ref(out, reg, "r")]},
+        params={"refs": [X.ref(out, clean, "c"), X.ref(out, chunks, "k"), X.ref(out, reg, "r")]},
     )
 
 
@@ -321,7 +444,10 @@ class World:
         self.domain, self.chunks, self.per = make_domain(self.out, self.reg0)
         self.replay = make_replay(self.out, self.reg0)
         self.qa = make_qa(self.out, self.chunks, self.reg01, self.per)
-        self.derived = make_derived(self.out, self.domain, self.reg0)
+        self.texts = {did: "".join(c["text"] for c in cs) for did, cs in self.per.items()}
+        self.rule_qa = make_rule_qa(
+            self.out, self.domain, self.chunks, self.reg0, self.per, self.texts
+        )
 
     def ref(self, d: Path) -> dict[str, str]:
         return X.ref(self.out, d, "a")
@@ -332,7 +458,7 @@ class World:
             "corpus": [self.ref(self.domain), self.ref(self.replay)],
             "chunks": [self.ref(self.chunks)],
             "qa": [self.ref(self.qa)],
-            "derived": [self.ref(self.derived)],
+            "rule_qa": [self.ref(self.rule_qa)],
             "registry": self.ref(self.reg0),
             "registry_v01": self.ref(self.reg01),
             "blocklist": self.ref(self.blocklist),

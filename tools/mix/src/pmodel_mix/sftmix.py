@@ -969,7 +969,7 @@ def _registry_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
 
 def _blocklist_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
     bl = ctx.one("blocklist")
-    probs, _head, rows = blocklist_problems(bl.dir, N.KNOWN_NORMS)
+    probs, bhead, rows = blocklist_problems(bl.dir, N.KNOWN_NORMS)
     for n, m in probs:
         f.append(
             checks.Finding(
@@ -985,13 +985,30 @@ def _blocklist_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
     regs = [
         pp["content_id"] for pp in bl.manifest.get("parents") or [] if pp.get("role") == "registry"
     ]
-    v1 = ctx.one("registry_v01").manifest["content_id"]
-    if regs != [v1]:
+    # 사람 결정 D2-0528 ②(mix.md §18.1 끝): 차단목록의 부모 보존 판 = 「같은 pbench final 실행의 v0 또는 v0.1」 —
+    # ① parent registry ∈ {이 실행의 registry(v0), registry_v01} ② blocklist.json.inputs = registry_v01 의 registry.json.inputs(목록째 같음)
+    v1x = ctx.one("registry_v01")
+    v1 = v1x.manifest["content_id"]
+    v0 = ctx.one("registry").manifest["content_id"]
+    try:
+        rin = json.loads((v1x.dir / "registry.json").read_text(encoding="utf-8")).get("inputs")
+    except (OSError, ValueError, AttributeError):
+        rin = None
+    bin_ = (bhead or {}).get("inputs") if isinstance(bhead, Mapping) else None
+    if len(regs) != 1 or regs[0] not in (v0, v1):
         f.append(
             checks.Finding(
                 "inputs.blocklist_parent",
                 "input_invalid",
-                f"blocklist: parent registry {regs} ≠ 이 실행의 registry_v01 {v1[:19]} — 차단목록 v0.1 은 v0.1 에 매달림(§18.1)",
+                f"blocklist: parent registry {[str(r)[:26] for r in regs]} 가 이 실행의 registry(v0) {v0[:26]}·registry_v01 {v1[:26]} 가운데 하나가 아님(§18.1 — D2-0528 ②)",
+            )
+        )
+    elif not isinstance(rin, list) or bin_ != rin:
+        f.append(
+            checks.Finding(
+                "inputs.blocklist_parent",
+                "input_invalid",
+                "blocklist: blocklist.json.inputs 가 registry_v01 의 registry.json.inputs 와 다름 — 같은 pbench final 실행의 두 산출이 아님(§18.1 — D2-0528 ②)",
             )
         )
     ctx.block["add"] = set()

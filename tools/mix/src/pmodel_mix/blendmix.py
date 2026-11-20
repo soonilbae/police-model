@@ -18,7 +18,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import re
 import shutil
 import sys
 import time
@@ -55,14 +54,17 @@ STAGE = "blend"
 PHASES = ("main", "anneal")
 DOCS_PER_PIECE = 10_000
 ENCODE_BATCH = 256
-RENDER = "cpt-qa-plain-1"  # 문답 렌더 판 — 생성: 「물음: …\n답: …[\n근거: <원문 문장>]」, 규칙: plain-1(messages 를 \n 으로)
+RENDER = "cpt-qa-plain-1"  # 문답 렌더 판 — 「물음: …\n답: …[\n근거: <원문 문장·구절>]」(생성 문답, 보기 없는 규칙 문답)
+#: 렌더 판 2(판 8 §23 ④·§29): 판 1 + 보기가 있는 규칙 문답(qa.options) — 물음 다음 줄부터 「A. …」 보기 줄, 답 = 「<문자>. <정답>」.
+#: blend.json.render 는 붙은 문항 가운데 규칙 문답이 하나라도 있으면 판 2(생성 문항만이면 판 1 — 글이 판 1 과 같음)
+RENDER_V2 = "cpt-qa-plain-2"
 QA_Q, QA_A, QA_E = "물음: ", "답: ", "근거: "
 TYPES = {
     "corpus": "clean_text_jsonl",
     "marks": "clean_marks",
     "chunks": "source_chunks",
     "qa": "synthetic_jsonl",
-    "derived": "training_jsonl",
+    "rule_qa": "cpt_qa_jsonl",
     "rephrase": "synthetic_text_jsonl",
     "registry": "id_registry",
     "registry_v01": "id_registry",
@@ -85,11 +87,31 @@ GEN_FORMS: dict[str, dict[str, Any]] = {
         "two_hop": False,
     },  # 보기 넷 — 판정 과제(객관식)와 같은 꼴
 }
-#: 규칙(derive) 과제 → 판정 과제와 같은 꼴인가. 조문 번호 4지·판시사항 극성은 벤치 후보를 같은 과제로 만듦(D2-0213 「조문 번호 4지와 같은 꼴」)
-RULE_FORMS: dict[str, dict[str, Any]] = {
-    "article_number": {"synth": "article_number", "judged": True, "two_hop": False},
-    "holding_polarity": {"synth": "holding_polarity", "judged": True, "two_hop": False},
+#: 규칙 문답 꼴 표 — 생산자 trainset 계약 상수 `CPT_FORMS_V1`(trainset.md §19.4 — 정본 tools/trainset/src/pmodel_trainset/cptforms.py)의
+#: **사본**(판 8 §23 ③). 꼴 → (판정 과제와 같은 꼴, 구조 2-hop). 레코드 flags 가 이 표와 다르거나 표에 없는 꼴이면 input_invalid
+#: (생산자·소비자 표가 갈라진 것). 두 표가 같은지는 시험(TS-22 짝)이 대조. synth 이름 = 꼴 id(빼는 꼴 대조용 — cpt_forms_* 목록에 없음)
+CPT_FORMS_V1: dict[str, tuple[bool, bool]] = {
+    "article_title": (False, False),
+    "definition": (False, False),
+    "definition_reverse": (False, False),
+    "value_cloze": (False, False),
+    "value_truefalse": (False, False),
+    "proviso": (False, False),
+    "list_items": (False, False),
+    "cross_ref": (False, False),
+    "cross_ref_title": (False, True),
+    "article_number": (True, False),
+    "cited_article": (False, False),
+    "cited_article_truefalse": (False, False),
+    "case_name": (False, False),
+    "holding_polarity": (True, False),
+    "gloss": (False, False),
 }
+RULE_FORMS: dict[str, dict[str, Any]] = {
+    k: {"synth": k, "judged": j, "two_hop": t} for k, (j, t) in CPT_FORMS_V1.items()
+}
+#: 진술 판이 있는 꼴(답 = 참·거짓) — 근거 줄을 답 꼴 설정과 무관하게 늘 냄(§23 ④ 〔GE200〕)
+TRUEFALSE_SUFFIX = "_truefalse"
 #: 영어 채널 1순위 값 → 원천 행(config replay.english_channel.primary 주석 「pes2o = sources.toml 원천 aihub_pes2o」)
 ENGLISH_PRIMARY = {"pes2o": "aihub_pes2o"}
 GUTENBERG = "aihub_gutenberg"
@@ -107,7 +129,8 @@ DOC_UNIT = "occurrence"
 #: 긴 문서 토큰 분포 구간 경계(계약 상수 — §21.4 ④): 등장 하나의 토큰(접두·EOS·문답 포함)
 LONG_DOC_BINS = (("le_2k", 2048), ("2k_8k", 8192), ("8k_32k", 32768), ("gt_32k", None))
 KCI_SOURCE = "kci"
-LAW_ARTICLE = re.compile(r"^제(\d+)조(?:의(\d+))?$")
+#: 반복 상한 0 인 그룹의 문서 = 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29). 그런 그룹이 있을 때만 문서 장부 사유에 더해짐
+EXCLUDED_GROUP = "excluded_group"
 DOC_DROPS = (
     "excluded_upstream",
     "doc_role",
@@ -119,13 +142,23 @@ DOC_DROPS = (
 
 
 def doc_drops(p: Any) -> tuple[str, ...]:
-    """문서 장부의 닫힌 사유 목록 — 문서 표집(doc_sample_share < 1)이 켜졌을 때만 doc_sample 이 더해짐(꺼진 실행은 칸 없음 — §16.2·§27.10)."""
-    return (*DOC_DROPS, R.DOC_SAMPLE) if p.doc_sample_share < 1.0 else DOC_DROPS
+    """문서 장부의 닫힌 사유 목록 — 문서 표집(doc_sample_share < 1)이 켜졌을 때만 doc_sample 이, 반복 상한 0 인 그룹이 있을 때만
+    excluded_group 이 더해짐(꺼진 실행은 칸 없음 — §16.2·§27.10·§29)."""
+    out = DOC_DROPS
+    if excluded_groups(p):
+        out = (*out, EXCLUDED_GROUP)
+    return (*out, R.DOC_SAMPLE) if p.doc_sample_share < 1.0 else out
+
+
+def excluded_groups(p: Any) -> list[str]:
+    """반복 상한 0 인 그룹(그 그룹 문서를 학습에서 뺌 — D2-0575, mix.md §29)."""
+    return sorted(g for g, n in (getattr(p, "epochs_max", None) or {}).items() if n == 0)
 
 
 def qa_drops(p: Any) -> tuple[str, ...]:
     """문항 장부의 닫힌 사유 목록 — 표집이 켜졌을 때만 doc_not_sampled(표집으로 뺀 문서의 문답 — 붙을 자리 없음)."""
-    return (*QA_DROPS, "doc_not_sampled") if p.doc_sample_share < 1.0 else QA_DROPS
+    out = (*QA_DROPS, EXCLUDED_GROUP) if excluded_groups(p) else QA_DROPS
+    return (*out, "doc_not_sampled") if p.doc_sample_share < 1.0 else out
 
 
 QA_DROPS = (
@@ -162,9 +195,6 @@ class Doc:
     chunks: list[dict[str, Any]] = field(default_factory=list)  # [{id, start, end, sha, tail}]
     piece_lens: list[int] = field(default_factory=list)  # 조각별(없으면 문서 전체 하나) 토큰 수
     tokens_text: int = 0
-    heads: dict[tuple[str, str | None], int] | None = (
-        None  # 법령 조 머리(제N조[의M]) → 그 조 글이 끝나는 자리(_rule_chunk)
-    )
 
 
 @dataclass(slots=True)
@@ -183,7 +213,7 @@ class Item:
     lens: dict[str, int] = field(
         default_factory=dict
     )  # 앞 이음 → 토큰 수(글·토큰은 쓰기 때 다시 읽음)
-    inp: str = ""  # 입력 키(qa[0] · derived[1] …)
+    inp: str = ""  # 입력 키(qa[0] · rule_qa[1] …)
     pos: int = -1  # 그 입력 레코드 흐름에서의 순번(쓰기 때 같은 레코드를 다시 찾음)
     ans_key: str = ""  # (생성) 같은 사실 열쇠 norm(답) — 규칙이 이김(§19.4.1 ④)
 
@@ -202,6 +232,9 @@ class Ctx:
     sampled_out: set[str] = field(
         default_factory=set
     )  # 문서 표집(§27.10)으로 뺀 도메인 문서 id — 그 문서의 문답 = doc_not_sampled
+    excluded_docs: set[str] = field(
+        default_factory=set
+    )  # 반복 상한 0 인 그룹(§29 — D2-0575)으로 뺀 문서 id — 그 문서의 문답 = excluded_group
     config_counts: dict[str, int] | None = None
     tok: Any = None
     tokenizer_line: str | None = None
@@ -281,7 +314,7 @@ def _load(
         )
         return None
     t = m.get("type")
-    if role in ("qa", "derived") and t in checks.INSTRUCTION_TYPES:
+    if role in ("qa", "rule_qa") and t in checks.INSTRUCTION_TYPES:
         f.append(
             checks.Finding(
                 "inputs.instruction_types_excluded",
@@ -310,7 +343,7 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> C
         ("registry_v01", p.registry_v01 is None),
         ("blocklist", p.blocklist is None),
         ("blocklist_add", not p.blocklist_add),
-        ("chunks", bool(p.qa or p.derived) and not p.chunks),
+        ("chunks", bool(p.qa or p.rule_qa) and not p.chunks),
     ):
         if need:
             f.append(
@@ -322,7 +355,7 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> C
             )
     if f:
         return ctx
-    for role in ("corpus", "chunks", "qa", "derived", "rephrase", "blocklist_add"):
+    for role in ("corpus", "chunks", "qa", "rule_qa", "rephrase", "blocklist_add"):
         for i, ref in enumerate(getattr(p, role)):
             if (x := _load(out, role, i, ref, f)) is not None:
                 ctx.inputs.append(x)
@@ -394,7 +427,16 @@ def _value_findings(p: BlendParams) -> list[checks.Finding]:
                         f"반복 그룹 `{g}`(cpt.epochs_group)의 반복 상한이 cpt.epochs_max 에 없음",
                     )
                 )
-            elif p.rephrase_min_original_occurrences > p.epochs_max[g]:
+            elif p.epochs_max[g] < 0:
+                f.append(
+                    checks.Finding(
+                        "params.values_present",
+                        "param_invalid",
+                        f"반복 그룹 `{g}` 반복 상한 {p.epochs_max[g]} < 0 — 0(학습에서 뺌) 이상",
+                    )
+                )
+            elif 0 < p.epochs_max[g] < p.rephrase_min_original_occurrences:
+                # 반복 0 = 그 그룹 문서를 학습에서 뺌(D2-0575 — §29): 넣는 문서가 없으니 「문서마다 원문 최소 횟수」(D2-0212 ①)가 걸리지 않음
                 f.append(
                     checks.Finding(
                         "params.values_present",
@@ -563,22 +605,6 @@ class _Enc:
         self.buf = []
 
 
-_HEAD = re.compile(r"## 제(\d+)조(?:의(\d+))?(?![0-9의])")
-
-
-def article_heads(text: str) -> dict[tuple[str, str | None], int] | None:
-    """법령 조 머리(`## 제N조` · `## 제N조의M` — 뒤에 숫자·「의」가 붙지 않음)마다 처음 나온 자리에서 그 조 글이 끝나는 자리
-    (다음 `\\n## ` 앞 글자, 없으면 글 끝 글자) — _rule_chunk 가 쓰는 값을 읽을 때 한 번 셈(글을 들고 있지 않으려고)."""
-    out: dict[tuple[str, str | None], int] = {}
-    for mm in _HEAD.finditer(text):
-        k = (mm.group(1), mm.group(2))
-        if k in out:
-            continue
-        nxt = text.find("\n## ", mm.start() + 1)
-        out[k] = (nxt if nxt >= 0 else len(text)) - 1
-    return out or None
-
-
 def read_chunk_metas(
     ctx: Ctx,
 ) -> tuple[dict[str, list[tuple[Any, ...]]], list[checks.Finding]]:
@@ -648,6 +674,7 @@ def read_docs(
     f: list[checks.Finding],
     per_doc: dict[str, list[tuple[Any, ...]]],
     members: list[Member] | None = None,
+    spans: dict[str, list[tuple[int, int, bytes, str]]] | None = None,
 ) -> list[str]:
     """정제 문서를 cpt 와 같은 표시 뷰·거름(판 1~6)으로 흘려 읽고, 남은 문서를 반복 그룹·채널에 배정한다. 읽는 김에 조각 덮음을 보고
     조각별(조각이 없으면 문서 하나) 토큰 수를 셈 — 글·토큰은 남기지 않음(실규모 구조). 반환 = 덮음이 깨진 문서 id."""
@@ -659,8 +686,10 @@ def read_docs(
         Counter()
     )  # 칸 원소 둘 이상에 맞은 문서(원천, 그룹들) — source_unassigned
     sampling = p.doc_sample_share < 1.0
+    excl = set(excluded_groups(p))
     enc = _Enc(ctx.tok)
     bad: list[str] = []
+    ev_bad: list[str] = []
 
     def piece_cb(d: Doc, i: int) -> Any:
         def cb(ids: list[int]) -> None:
@@ -688,6 +717,11 @@ def read_docs(
             if g is None and c is None:
                 unassigned[str(src)] += 1
                 continue
+            if g is not None and g in excl:
+                # 반복 상한 0 인 그룹(§29 — D2-0575 행정규칙 첨부): 학습에서 뺌(표집보다 먼저 — 표집 몫이 이 문서로 흔들리지 않게)
+                led["dropped"][EXCLUDED_GROUP] += 1
+                ctx.excluded_docs.add(did)
+                continue
             # 문서 표집(§27.10 — §16.1 과 같은 해시·같은 적용 순서): 거름을 모두 통과한 **도메인** 문서에만. 되새김은 「도메인 ÷ (1 − 비율)」로 따라 줄어듦
             if (
                 g is not None
@@ -706,8 +740,10 @@ def read_docs(
             rows = per_doc.get(did)
             if rows and not _cover(d, text, rows):
                 bad.append(did)
-            if d.chunks:
-                d.heads = article_heads(text)
+            for s_, e_, h_, rid in (spans or {}).pop(did, ()):
+                # cptqa.evidence_in_parent(소비자 재확인 — §23 ⑤): 근거 글 = 이 문서 학습 쪽 보기 글의 [start, end)
+                if hashlib.sha256(text[s_:e_].encode("utf-8")).digest()[:16] != h_:
+                    ev_bad.append(rid)
             pieces = [text[ch["start"] : ch["end"]] for ch in d.chunks] if d.chunks else [text]
             d.piece_lens = [0] * len(pieces)
             for i, t in enumerate(pieces):
@@ -718,6 +754,14 @@ def read_docs(
     enc.flush()
     for d in ctx.docs.values():
         d.tokens_text = sum(d.piece_lens)
+    if ev_bad:
+        f.append(
+            checks.Finding(
+                "inputs.boundary_recheck",
+                "input_invalid",
+                f"규칙 문답 근거 글이 정제 문서 학습 쪽 보기 글의 [start, end) 와 다름(cptqa.evidence_in_parent) {len(ev_bad)} 건 — 예 {sorted(ev_bad)[:3]}",
+            )
+        )
     for s, n in sorted(unassigned.items()):
         f.append(
             checks.Finding(
@@ -764,8 +808,8 @@ def read_docs(
 
 def chunk_index(
     ctx: Ctx, per_doc: dict[str, list[tuple[Any, ...]]], bad: list[str], fl: list[checks.Finding]
-) -> dict[str, tuple[str, Any]]:
-    """옛 read_chunks 의 자리 — 조각 계보 검사(read_chunk_metas 가 모은 것)·덮음 깨짐을 알리고 {조각 id: (문서 id, 조각 sha)} 를 돌려줌(남은 문서의 조각만)."""
+) -> dict[str, tuple[str, Any, int, int]]:
+    """옛 read_chunks 의 자리 — 조각 계보 검사(read_chunk_metas 가 모은 것)·덮음 깨짐을 알리고 {조각 id: (문서 id, 조각 sha, start, end)} 를 돌려줌(남은 문서의 조각만)."""
     if bad:
         fl.append(
             checks.Finding(
@@ -774,7 +818,12 @@ def chunk_index(
                 f"조각을 이은 글이 문서의 표시 뷰 글과 다름(덮음 깨짐) {len(bad)} 문서 — 예 {bad[:3]}(조각과 정제·표시 판을 맞춰 다시 만듦)",
             )
         )
-    return {r[3]: (did, r[4]) for did, rows in per_doc.items() if did in ctx.docs for r in rows}
+    return {
+        r[3]: (did, r[4], r[1], r[2])
+        for did, rows in per_doc.items()
+        if did in ctx.docs
+        for r in rows
+    }
 
 
 def _qa_text(rec: Mapping[str, Any], mode: str) -> str:
@@ -788,25 +837,79 @@ def _qa_text(rec: Mapping[str, Any], mode: str) -> str:
     return s
 
 
-def _rule_chunk(d: Doc, unit_key: Any) -> tuple[str | None, bool]:
-    """규칙 문답이 붙을 조각 — 법령 조(`제N조`)는 그 조 글이 끝나는 자리를 담은 조각, 그 밖은 문서 끝 조각(rule_qa_doc_end)."""
-    if not d.chunks:
-        return None, True
-    m = LAW_ARTICLE.match(str(unit_key or ""))
-    if m:
-        end = (d.heads or {}).get((m.group(1), m.group(2)))
-        if end is not None:
-            for c in d.chunks:
-                if c["start"] <= end < c["end"]:
-                    return c["id"], False
-    return d.chunks[-1]["id"], True
+def _rule_text(rec: Mapping[str, Any], mode: str) -> str:
+    """규칙 문답 렌더(판 8 §23 ④ — 생성 문답과 같은 틀): 「물음: <질문>[\nA. <보기>…]\n답: [<문자>. ]<정답>[\n근거: <근거 글>]」.
+    보기 꼴(qa.options)은 물음 다음 줄부터 보기 줄, 답 = 「<문자>. <정답>」(렌더 판 2). 근거 줄 = qa.evidence.text — 진술 판이 있는 꼴(*_truefalse)은
+    답 꼴 설정과 무관하게 늘, 그 밖은 span_sentence 일 때만, 답에 그 글이 이미 들어 있으면 생략."""
+    qa = rec["qa"]
+    q, a = str(qa["question"]), str(qa["answer"])
+    opts = qa.get("options")
+    if opts:
+        q += "".join(f"\n{chr(65 + i)}. {o}" for i, o in enumerate(opts))
+        a = f"{qa['key']}. {a}"
+    s = f"{QA_Q}{q}\n{QA_A}{a}"
+    ev = str((qa.get("evidence") or {}).get("text") or "")
+    tf = str(qa.get("form")).endswith(TRUEFALSE_SUFFIX)
+    if ev and (tf or mode == "span_sentence") and N.norm(ev) not in N.norm(a):
+        s += f"\n{QA_E}{ev}"
+    return s
 
 
 def item_text(rec: Mapping[str, Any], gen: bool, mode: str) -> str:
-    return _qa_text(rec, mode) if gen else R.plain_render(rec)
+    return _qa_text(rec, mode) if gen else _rule_text(rec, mode)
+
+
+def read_rule_spans(ctx: Ctx) -> dict[str, list[tuple[int, int, bytes, str]]]:
+    """규칙 문답 근거 구간을 문서 id 별로 미리 모음(글은 지문 16 바이트만) — read_docs 가 문서 글을 읽는 김에 cptqa.evidence_in_parent 를 봄
+    (문서 글을 들고 있지 않는 실규모 구조라 따로 읽지 않으려고). 꼴이 틀린 근거는 read_qa 가 거부."""
+    out: dict[str, list[tuple[int, int, bytes, str]]] = defaultdict(list)
+    for x in ctx.of("rule_qa"):
+        for r in iter_shards(x.dir / "records"):
+            ev = (r.get("qa") or {}).get("evidence") or {}
+            s_, e_, t_ = ev.get("start"), ev.get("end"), ev.get("text")
+            if type(s_) is int and type(e_) is int and isinstance(t_, str):
+                out[str((r.get("meta") or {}).get("source_doc_id"))].append(
+                    (s_, e_, hashlib.sha256(t_.encode("utf-8")).digest()[:16], str(r.get("id")))
+                )
+    return out
+
+
+def _rule_problem(r: Mapping[str, Any]) -> str | None:
+    """규칙 문답 레코드의 꼴 표지·보기 짝(소비자 대조 — §23 ③): 꼴이 사본 표에 없거나 flags 가 표와 다르거나 model_generated 가 거짓이 아니면 사유."""
+    qa = r.get("qa") or {}
+    form = str(qa.get("form"))
+    want = CPT_FORMS_V1.get(form)
+    if want is None:
+        return f"꼴 표(CPT_FORMS_V1 사본)에 없는 꼴 {form}"
+    fl = r.get("flags") or {}
+    got = (fl.get("judged_task_like"), fl.get("structural_2hop"))
+    if any(type(v) is not bool for v in got) or got != want:
+        return f"꼴 {form} 의 표지가 계약 표와 다름"
+    if fl.get("model_generated") is not False:
+        return "규칙 문답의 model_generated 가 거짓이 아님"
+    opts = qa.get("options")
+    if opts is not None:
+        k = qa.get("key")
+        i = ord(k) - 65 if isinstance(k, str) and len(k) == 1 else -1
+        if not isinstance(opts, list) or not 0 <= i < len(opts) or opts[i] != qa.get("answer"):
+            return f"꼴 {form} 의 보기·정답 자리(options·key)가 정답과 맞지 않음"
+    meta = r.get("meta") or {}
+    if not isinstance(meta.get("fact_key"), str) or not isinstance(meta.get("exposure_key"), str):
+        return "meta.fact_key·exposure_key 가 없음"
+    ev = qa.get("evidence") or {}
+    if (
+        type(ev.get("start")) is not int
+        or type(ev.get("end")) is not int
+        or not isinstance(ev.get("text"), str)
+    ):
+        return "qa.evidence{start, end, text} 꼴이 아님"
+    return None
 
 
 def _chunk_tail(ctx: Ctx, doc: str, chunk: str | None) -> str:
+    tails = getattr(ctx, "_tails", None)
+    if tails is not None:
+        return str(tails.get(chunk, ""))
     d = ctx.docs.get(doc)
     for c in d.chunks if d is not None else ():
         if c["id"] == chunk:
@@ -820,17 +923,24 @@ def item_leads(ctx: Ctx, it: Item) -> list[str]:
     return [a] if a == "" else [a, ""]
 
 
-def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Finding]) -> None:
-    """생성 문답(qa)·규칙 문답(derived)을 흘려 읽어 조각에 잇고 거른다. 입력 보증(split.*·gen.*)을 소비자로서 다시 본다(§19.4.4).
-    문항 글은 앞 이음별 토큰 수만 남김(쓰기 때 같은 레코드를 다시 읽음)."""
+def read_qa(
+    ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any, int, int]], f: list[checks.Finding]
+) -> None:
+    """생성 문답(qa)·규칙 문답(rule_qa — trainset cpt_qa_jsonl)을 흘려 읽어 조각에 잇고 거른다. 입력 보증(split.*·gen.*·cptqa.*)을
+    소비자로서 다시 본다(§19.4.4·§23 ⑤). 문항 글은 앞 이음별 토큰 수만 남김(쓰기 때 같은 레코드를 다시 읽음).
+    규칙 문답 잇기 = 레코드 attach{chunk_id, chunk_sha256} 가 받은 조각과 맞아야(생성 문답과 같은 규칙 — 어긋나면 no_chunk·chunk_sha),
+    그 조각이 근거 끝자리를 담음(start < at ≤ end — 생산자 판정과 같음, trainset.md §19 구현 절 ★1). 같은 사실 열쇠 = 레코드 meta.fact_key 그대로."""
     p = ctx.params
     assert p is not None and ctx.sx is not None
     v0 = S.unit_index(ctx.sx.v0_units)
     v01 = S.unit_index(S.added_units(ctx.sx.v0_units, ctx.sx.v01_units))
     removed = set(p.cpt_forms_removed) | set(p.cpt_forms_start_share_zero)
-    rule_keys: set[tuple[str, str]] = set()
+    rule_keys: dict[
+        str, str
+    ] = {}  # fact_key → 그 열쇠를 가진 규칙 꼴(사전순 가장 앞 — dup_rule_by_form 셈)
     pending_gen: list[tuple[Item, str]] = []
     enc = _Enc(ctx.tok)
+    ctx._tails = {c["id"]: c["tail"] for d in ctx.docs.values() for c in d.chunks}  # type: ignore[attr-defined]
 
     def lens_cb(it: Item, lead: str) -> Any:
         def cb(ids: list[int]) -> None:
@@ -838,14 +948,13 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
 
         return cb
 
-    for x in [*ctx.of("derived"), *ctx.of("qa")]:
+    for x in [*ctx.of("rule_qa"), *ctx.of("qa")]:
         gen = x.role == "qa"
         ctx.sx.bm.start(x.key)
         led = {
             "in": 0,
             "attachable": 0,
             "dropped": dict.fromkeys(qa_drops(p), 0),
-            "rule_qa_doc_end": 0,
         }
         if gen:
             ash = (A.read_measures(x.dir) or {}).get("qagen.answer_shape")
@@ -875,12 +984,18 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
                 gens.add(str((g.get("generator") or {}).get("name")))
                 form = str(g.get("form"))
                 tbl = GEN_FORMS.get(form)
+                if tbl is None:
+                    bad[f"꼴 대응표에 없는 꼴 {form}"] += 1
+                    continue
             else:
-                form = str(r.get("task_name"))
-                tbl = RULE_FORMS.get(form)
-            if tbl is None:
-                bad[f"꼴 대응표에 없는 꼴 {form}"] += 1
-                continue
+                if (why0 := _rule_problem(r)) is not None:
+                    bad[why0] += 1
+                    continue
+                form = str(r["qa"]["form"])
+                tbl = RULE_FORMS[form]
+                if str((r.get("attach") or {}).get("doc_id")) != sd:
+                    bad["cptqa.attach_lineage(attach.doc_id ≠ meta.source_doc_id)"] += 1
+                    continue
             why = None
             d = ctx.docs.get(sd)
             if (h := S.unit_hit(r, v01)) is not None:
@@ -889,6 +1004,8 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
                     if h[1].get("train_policy") == "exclude_doc"
                     else "registered_unit_v01"
                 )
+            elif d is None and sd in ctx.excluded_docs:
+                why = EXCLUDED_GROUP  # 반복 상한 0 인 그룹(§29 — D2-0575)으로 뺀 문서의 문답
             elif d is None and sd in ctx.sampled_out:
                 why = "doc_not_sampled"  # 문서 표집(§27.10)으로 뺀 문서의 문답 — 붙을 자리가 없음
             elif d is None or d.kind != "domain":
@@ -898,30 +1015,34 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
             elif (
                 (b := S.block_source(r, ctx.sx.block, ctx.sx.block_ids, ctx.sx.bm, x.key))
                 is not None
-            ):  # 차단 재료 = 규칙 bm-1(판 8 §26 — 문답 입력 qa·derived 만, 정제 문서는 문서 거름)
+            ):  # 차단 재료 = 규칙 bm-1(판 8 §26 — 문답 입력 qa·rule_qa 만, 정제 문서는 문서 거름)
                 why = "blocklist"
                 ctx.block_from[b] += 1
                 ctx.sx.bm.dropped(S.record_source(r), b)
             chunk = None
-            if why is None and gen:
-                g = meta.get("gen") or {}
-                c = chunk_by_id.get(str(g.get("unit_id")))
+            if why is None:
+                if gen:
+                    g = meta.get("gen") or {}
+                    cid, csha = str(g.get("unit_id")), g.get("chunk_sha256")
+                else:
+                    att = r.get("attach") or {}
+                    cid, csha = str(att.get("chunk_id")), att.get("chunk_sha256")
+                c = chunk_by_id.get(cid)
                 if c is None or c[0] != sd:
                     why = "no_chunk"
-                elif c[1] != g.get("chunk_sha256"):
+                elif c[1] != csha:
                     why = "chunk_sha"
                 else:
-                    chunk = str(g.get("unit_id"))
-            elif why is None:
-                assert d is not None
-                chunk, at_end = _rule_chunk(d, meta.get("unit_key"))
-                if chunk is None:
-                    why = "no_chunk"
-                led["rule_qa_doc_end"] += int(at_end and chunk is not None)
+                    chunk = cid
+                    at = (r.get("attach") or {}).get("at")
+                    if not gen and not (type(at) is int and c[2] < at <= c[3]):
+                        bad[
+                            "cptqa.attach_lineage(조각이 근거 끝자리를 담지 않음 — start < at ≤ end)"
+                        ] += 1
+                        continue
             if why is not None:
                 led["dropped"][why] += 1
                 continue
-            ans = str((meta.get("qa") or {}).get("answer") or r["messages"][-1]["content"])
             text = item_text(r, gen, p.qa_answer_render)
             it = Item(
                 id=str(r["id"]),
@@ -932,7 +1053,9 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
                 form=form,
                 judged=bool(tbl["judged"]),
                 two_hop=bool(tbl["two_hop"]),
-                exposure_key=f"{sd}#{meta.get('unit_key') or ''}",
+                exposure_key=f"{sd}#{meta.get('unit_key') or ''}"
+                if gen
+                else str(meta["exposure_key"]),
                 flags=tuple(
                     str(x)
                     for x in (meta.get("gen") or {}).get("flags") or []
@@ -944,7 +1067,7 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
             for lead in item_leads(ctx, it):
                 enc.add(qa_piece_text(text, lead), lens_cb(it, lead))
             if gen:
-                # 같은 사실 열쇠의 답 = 렌더 글의 「답: 」 뒤(근거 줄 앞) — 옛 판과 같은 자름
+                # 같은 사실 열쇠의 답 = 렌더 글의 「답: 」 뒤(근거 줄 앞) — 옛 판과 같은 자름. 규칙 쪽 열쇠(fact_key)와 같은 문법 「<문서>|<norm-1(답)>」
                 it.ans_key = N.norm(
                     text.split(f"\n{QA_A}", 1)[1].split(f"\n{QA_E}", 1)[0]
                     if f"\n{QA_A}" in text
@@ -952,7 +1075,9 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
                 )
                 pending_gen.append((it, x.key))
             else:
-                rule_keys.add((sd, N.norm(ans)))
+                fk = str(meta["fact_key"])
+                if fk not in rule_keys or form < rule_keys[fk]:
+                    rule_keys[fk] = form
                 ctx.items.append(it)
                 led["attachable"] += 1
         if gen and len(gens) > 1:
@@ -969,20 +1094,23 @@ def read_qa(ctx: Ctx, chunk_by_id: dict[str, tuple[str, Any]], f: list[checks.Fi
             )
         ctx.qa_ledger[x.key] = led
     enc.flush()
+    del ctx._tails  # type: ignore[attr-defined]
     f += ctx.sx.bm.findings(
         {x.key: x.name for x in ctx.inputs}
     )  # inputs.block_material(판 8 §26.2 ③)
+    dup_by_form: Counter[str] = Counter()
     for (
         it,
         key,
-    ) in (
-        pending_gen
-    ):  # 같은 사실이 두 생산자에서 오면 생성 쪽을 버림(qagen 「덮음」 열쇠 — §19.4.1 ④)
-        if (it.doc, it.ans_key) in rule_keys:
+    ) in pending_gen:  # 같은 사실이 두 생산자에서 오면 생성 쪽을 버림(qagen 「덮음」 열쇠 — §19.4.1 ④, 규칙 쪽 = 레코드 meta.fact_key — §23 ⑤)
+        rf = rule_keys.get(f"{it.doc}|{it.ans_key}")
+        if rf is not None:
             ctx.qa_ledger[key]["dropped"]["dup_rule"] += 1
+            dup_by_form[rf] += 1
             continue
         ctx.items.append(it)
         ctx.qa_ledger[key]["attachable"] += 1
+    ctx.dup_rule_by_form = dict(sorted(dup_by_form.items()))  # type: ignore[attr-defined]
 
 
 def _lead(prev: str) -> str:
@@ -1184,6 +1312,77 @@ def _caps_violations(
     return counts, removed
 
 
+#: 꼴 몫 다시 채움의 바퀴 한도(§19.4.1 ⑧ — 「상한 안에서만 다시 채움(바퀴 한도는 구현 회차)」, D2-0528 남은 일)
+REFILL_PASSES = 1
+
+
+def _refill(
+    ctx: Ctx,
+    units: list[Unit],
+    pools: dict[str, list[Item]],
+    items: dict[str, Item],
+    counts: dict[str, Counter],
+    removed: Counter[str],
+) -> Counter[str]:
+    """꼴 몫 상한 안에서만 다시 채움(§19.4.1 ⑧ — 판 8 §29): 빼기(_caps_violations)를 마친 뒤 상한 때문에 뺀 것이 있는 갈래의 조각만, 등장 순서
+    (계획 순서)대로 남은 예산에 고르기 순서(sha256(seed:조각:등장:문항), 덜 쓴 문항 먼저)로 문항을 더한다 — 더한 뒤에도 그 갈래의 꼴 몫이 모두
+    상한 안일 때만(c[k] + 1 ≤ 상한 × (t + 1); 그 문항의 꼴만 보면 됨 — 다른 꼴은 분모만 커져 느슨해짐). 같은 등장·조각에 같은 문항 두 번 없음,
+    문항 반복 ≤ 상한. 더할수록 분모가 커지는 단조이고 바퀴 한도가 있어 결정적으로 끝남. counts 를 그 자리에서 고침. 반환 = 갈래별 더한 쓰임 수."""
+    p = ctx.params
+    assert p is not None and p.instruction_mix_per_1k is not None and p.qa_type_caps is not None
+    caps = p.qa_type_caps
+    need = {br for br, n in removed.items() if n > 0}
+    added: Counter[str] = Counter()
+    if not need:
+        return added
+    used = Counter(q for u in units for ids in u.qa for q in ids)
+    for _pass in range(REFILL_PASSES):
+        for u in units:
+            d = ctx.docs[u.doc]
+            if d.kind != "domain" or not d.chunks:
+                continue
+            rate = (
+                p.instruction_mix_per_1k.anneal
+                if u.phase == "anneal"
+                else p.instruction_mix_per_1k.main
+            )
+            if p.instruction_mix_placement == "anneal_only" and u.phase != "anneal":
+                rate = 0.0
+            if rate <= 0:
+                continue
+            for ci, c in enumerate(d.chunks):
+                pool = pools.get(c["id"])
+                if not pool or not any(it.source in need for it in pool):
+                    continue
+                budget = rate * d.piece_lens[ci] / 1000.0
+                cur = u.qa[ci]
+                lead0 = _lead(c["tail"])
+                acc = sum(item_len(items[q], lead0 if j == 0 else "") for j, q in enumerate(cur))
+                have = set(cur)
+                cand = sorted(pool, key=lambda it: _h(f"{p.seed}:{c['id']}:{u.occ}:{it.id}"))
+                if p.instruction_mix_distinct_per_occurrence:
+                    cand = sorted(cand, key=lambda it: used[it.id])
+                for it in cand:
+                    if it.id in have or used[it.id] >= p.instruction_mix_max_repeats:
+                        continue
+                    n = item_len(it, lead0 if not cur else "")
+                    if acc + n > budget:
+                        continue
+                    cb = counts.setdefault(it.source, Counter())
+                    t = cb.get("_total", 0)
+                    if any(cb.get(k, 0) + 1 > _cap_of(caps, k) * (t + 1) + 1e-9 for k in _cats(it)):
+                        continue
+                    cur.append(it.id)
+                    have.add(it.id)
+                    used[it.id] += 1
+                    acc += n
+                    for k in _cats(it):
+                        cb[k] += 1
+                    cb["_total"] = t + 1
+                    added[it.source] += 1
+    return added
+
+
 def _cats(it: Item) -> list[str]:
     out = [f"form.{it.form}"]
     if it.judged:
@@ -1268,10 +1467,12 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     b_prev = None
     counts: dict[str, Counter] = {}
     removed: Counter[str] = Counter()
+    refilled: Counter[str] = Counter()
     used_free: Counter[str] = Counter()
     for it_n in range(7):
         used_free = _select(ctx, dom, pools, set())
         counts, removed = _caps_violations(ctx, dom, items)
+        refilled = _refill(ctx, dom, pools, items, counts, removed)
         for u in dom:
             _unit_tokens(ctx, u, items, extra)
         if it_n == 6:
@@ -1458,16 +1659,25 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
         "distinct": len(used),
         "max_repeats": max(used.values(), default=0),
         "dropped_by_cap": sum(removed.values()),
+        "refilled_within_caps": sum(refilled.values()),
         "by_source": {
             br: {
                 "pool": pool_by_br[br],
+                "pool_rule": sum(
+                    1
+                    for it in items.values()
+                    if it.chunk is not None and it.source == br and it.kind == "rule"
+                ),
                 "attached": used_by_br.get(br, 0),
                 "attached_without_caps": free_by_br.get(br, 0),
                 "dropped_by_cap": removed.get(br, 0),
+                "refilled_within_caps": refilled.get(br, 0),
             }
             for br in sorted(pool_by_br)
         },
     }
+    # 같은 사실 열쇠로 지운 생성 문답 수 — 그 열쇠를 가진 규칙 꼴별(§23 ⑤ 〔GE201〕 — 열쇠를 좁힐지는 이 수를 보고 정함)
+    qa_attach["dup_rule_by_form"] = dict(getattr(ctx, "dup_rule_by_form", {}) or {})
     phases = {
         ph: {
             "tokens": sum(u.tokens for u in units if u.phase == ph),
@@ -1520,7 +1730,7 @@ def precheck(
         len(p.corpus)
         + len(p.chunks)
         + len(p.qa)
-        + len(p.derived)
+        + len(p.rule_qa)
         + len(p.rephrase)
         + len(p.blocklist_add)
         + 4
@@ -1544,8 +1754,8 @@ def precheck(
     )
     S._registry_findings(ctx.sx, f)
     S._blocklist_findings(ctx.sx, f)
-    # 판 8 §26.3 — 학습 입력 = 문답 입력(qa·derived; 규칙 문답 rule_qa 역할은 §23 구현 뒤 — 재감사 S23·S24 ②)
-    f += S.ext_findings(ctx.sx, [*ctx.of("qa"), *ctx.of("derived")])
+    # 판 8 §26.3 — 학습 입력 = 문답 입력(qa·rule_qa — §23, 재감사 S23·S24 ②)
+    f += S.ext_findings(ctx.sx, [*ctx.of("qa"), *ctx.of("rule_qa")])
     tctx = checks.Ctx(
         inputs=[
             checks.Input(x.role, x.index, x.ref, x.dir, x.manifest) for x in ctx.of("tokenizer")
@@ -1555,7 +1765,7 @@ def precheck(
     ctx.tokenizer_line = tctx.tokenizer_line
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
-    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("derived")]:
+    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("rule_qa")]:
         if (x.manifest.get("rights") or {}).get("train", "deny") == "deny":
             f.append(
                 checks.Finding(
@@ -1566,7 +1776,7 @@ def precheck(
             )
     reg = ctx.one("registry").manifest["content_id"]
     allowed = {reg, ctx.one("registry_v01").manifest["content_id"]}
-    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("derived")]:
+    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("rule_qa")]:
         regs = {
             pp["content_id"]
             for pp in x.manifest.get("parents") or []
@@ -1578,6 +1788,22 @@ def precheck(
                     "inputs.registry_same",
                     "input_invalid",
                     f"{x.key}({x.name}): parent registry 가 이 실행의 registry·registry_v01 가 아님",
+                )
+            )
+    # inputs.rule_qa_chunks_same(§23 ②): 규칙 문답 산출의 parent 조각(역할 chunks) content_id ∈ 이 실행의 chunks 입력
+    chunk_cids = {x.manifest["content_id"] for x in ctx.of("chunks")}
+    for x in ctx.of("rule_qa"):
+        pc = [
+            pp.get("content_id")
+            for pp in x.manifest.get("parents") or []
+            if pp.get("role") == "chunks"
+        ]
+        if not pc or not set(pc) <= chunk_cids:
+            f.append(
+                checks.Finding(
+                    "inputs.rule_qa_chunks_same",
+                    "input_invalid",
+                    f"{x.key}({x.name}): 규칙 문답이 쓴 조각 산출 {[str(c)[:26] for c in pc]} 가 이 실행의 chunks 입력에 없음 — 같은 판의 조각을 chunks 에 넣습니다",
                 )
             )
     if f:
@@ -1607,7 +1833,9 @@ def precheck(
     ctx.tok = Tokenizer.from_file(str(tctx.tok_dir / "tokenizer.json"))
     # 실규모 구조(D2-0532 ③): 조각 머리를 먼저 모으고(글은 지문만), 문서를 한 번 흘려 읽으며 덮음 검사·조각별 토큰 수를 셈 — 글·토큰은 남기지 않음
     per_doc, chunk_f = read_chunk_metas(ctx)
-    bad = read_docs(ctx, grp, chan, f, per_doc, members)
+    spans = read_rule_spans(ctx)
+    bad = read_docs(ctx, grp, chan, f, per_doc, members, spans)
+    del spans
     if f:
         return f, ctx
     f += chunk_f
@@ -1662,7 +1890,7 @@ def _pool_mix(ctx: Ctx, br: str) -> dict[str, int]:
 
 def parents_of(p: BlendParams) -> list[dict[str, str]]:
     out = [{"role": "corpus", "content_id": r.content_id} for r in p.corpus]
-    for role in ("chunks", "qa", "derived"):
+    for role in ("chunks", "qa", "rule_qa"):
         out += [{"role": role, "content_id": r.content_id} for r in getattr(p, role)]
     out += [
         {"role": k, "content_id": getattr(p, k).content_id}
@@ -1722,6 +1950,7 @@ class Toks:
         default_factory=dict
     )  # 재토큰화 검사(mix.retokenize)용 — 구간마다 앞 8 등장의 문서만
     item_text: dict[str, str] = field(default_factory=dict)
+    block_residual: int = 0  # 붙인 문항을 쓰기 때 다시 읽어 차단목록과 다시 대조한 남은 적중 수(mix.blocklist_residual — 0 이어야 함)
     mm: Any = None
 
     def get(self, off: int, n: int) -> bytes:
@@ -1817,7 +2046,7 @@ def materialize(ctx: Ctx, pl: Plan, spool: Path) -> Toks:
         want: dict[str, dict[int, Item]] = defaultdict(dict)
         for q in need:
             want[items[q].inp][items[q].pos] = items[q]
-        for x in [*ctx.of("derived"), *ctx.of("qa")]:
+        for x in [*ctx.of("rule_qa"), *ctx.of("qa")]:
             wp = want.get(x.key)
             if not wp:
                 continue
@@ -1825,6 +2054,8 @@ def materialize(ctx: Ctx, pl: Plan, spool: Path) -> Toks:
                 it = wp.get(pos)
                 if it is None:
                     continue
+                if S.block_source(r, ctx.sx.block, ctx.sx.block_ids) is not None:
+                    toks.block_residual += 1  # binidx.exclusions_applied 재료(types.toml — 생산자 measure blocklist_residual)
                 text = item_text(r, x.role == "qa", p.qa_answer_render)
                 for lead in sorted(need[it.id]):
                     enc.add(qa_piece_text(text, lead), item_cb(it, lead))
@@ -2272,7 +2503,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         "doc_sep_id": eos,
         "bos_prefix_ids": prefix,
         "seq_len_hint": None,
-        "render": RENDER,
+        "render": RENDER_V2 if any(items[q].kind == "rule" for q in used) else RENDER,
         "doc_unit": DOC_UNIT,
         "qa_answer_render": p.qa_answer_render,
         "phases": [
@@ -2324,6 +2555,12 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             for ds in datasets
         },
         "mix.tokens_total": total,
+        # binidx.exclusions_applied(types.toml — 소비자 cpt 가 읽음, D2-0576 ①): 붙인 문답 문항을 차단목록(파생·id 층 + 덧붙는 차단목록)과
+        # 다시 대조한 남은 적중 수(0 이어야 함)와 뺀 수(= mix.blend_ledger.qa.dropped.blocklist)
+        "mix.blocklist_residual": toks.block_residual,
+        "mix.blocklist_dropped": sum(
+            v["dropped"].get("blocklist", 0) for v in ctx.qa_ledger.values()
+        ),
         "mix.shares": pl.shares,
         "mix.blend_ledger": {
             "docs": {
@@ -2336,7 +2573,6 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
                 "in": sum(v["in"] for v in ctx.qa_ledger.values()),
                 "attachable": sum(v["attachable"] for v in ctx.qa_ledger.values()),
                 "dropped": qa_drop,
-                "rule_qa_doc_end": sum(v["rule_qa_doc_end"] for v in ctx.qa_ledger.values()),
                 "by_input": ctx.qa_ledger,
             },
             "units": {
@@ -2452,7 +2688,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             "rights": A.rights_min(
                 [
                     x.manifest.get("rights") or {}
-                    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("derived")]
+                    for x in [*ctx.of("corpus"), *ctx.of("qa"), *ctx.of("rule_qa")]
                 ]
             ),
             "measures": M.MEASURES_NAME,
@@ -2572,11 +2808,13 @@ def postcheck(
     src_uniq: Counter[tuple[Any, str]] = Counter()
     ld: dict[str, list[int]] = {"domain": [], "replay": []}
     dom_docs: set[str] = set()
+    all_docs: set[str] = set()
     try:
         for r in read_jsonl_zst(d / "docs.jsonl.zst"):
             ds = r["dataset"]
             tok_at.setdefault(ds, {})[r["index"]] = r["tokens"]
             nrows[ds] += 1
+            all_docs.add(r["doc_id"])
             t_txt = r["tokens"] - r["qa_tokens"]
             req[r["phase"]] += r["tokens"]
             ld.setdefault(r["kind"], []).append(r["tokens"])
@@ -2805,10 +3043,86 @@ def postcheck(
         ("mix.ledger_closure", x)
         for x in S.bm_closure(meas, int((led.get("dropped") or {}).get("blocklist", 0)))
     ]
+    # binidx.exclusions_applied(types.toml — D2-0576 ①): 산출 파일 + 입력을 다시 읽어 셈
+    probs += [
+        ("binidx.exclusions_applied", x)
+        for x in exclusions_recount(
+            d,
+            out,
+            raw,
+            mf,
+            meas,
+            set(qrows),
+            all_docs,
+            int((led.get("dropped") or {}).get("blocklist", 0)),
+        )
+    ]
     # mix.no_absolute_paths
     for p_ in ("blend.json", M.RESOLVED_CONFIG_NAME):
         if checks._ABS.search((d / p_).read_text(encoding="utf-8")):
             probs.append(("mix.no_absolute_paths", f"{p_} 에 절대 경로"))
+    return probs
+
+
+def exclusions_recount(
+    d: Path,
+    out: Path | None,
+    raw: Mapping[str, Any],
+    mf: Mapping[str, Any] | None,
+    meas: Mapping[str, Any],
+    qa_ids: set[str],
+    doc_ids: set[str],
+    dropped: int,
+) -> list[str]:
+    """binidx.exclusions_applied(타입 사전 binidx 요구 — 소비자 cpt 가 생산자 measure 를 읽음): ① manifest parents 에 registry·blocklist
+    ② 넣은 문서가 보존 목록(v0·v0.1)의 exclude_doc 단위가 아님 ③ 붙인 문답 문항(qa_items)을 입력에서 다시 읽어 차단목록(파생·id 층 +
+    덧붙는 차단목록)과 다시 대조한 남은 적중 = 0 이고 measure mix.blocklist_residual = 그 값 = 0 ④ mix.blocklist_dropped = 장부의 차단 탈락."""
+    probs: list[str] = []
+    if mf is not None and not (
+        {"registry", "blocklist"} <= {pp.get("role") for pp in mf.get("parents") or []}
+    ):
+        probs.append("manifest parents 에 id_registry·blocklist 가 없음")
+    if meas.get("mix.blocklist_dropped") != dropped:
+        probs.append(
+            f"mix.blocklist_dropped {meas.get('mix.blocklist_dropped')!r} ≠ 장부 차단 탈락 {dropped}"
+        )
+    root = Path(out) if out is not None else d.parents[2]
+
+    def adir(ref: Any) -> Path:
+        return A.art_dir(root, ref["path"])
+
+    try:
+        excl: set[str] = set()
+        for k in ("registry", "registry_v01"):
+            if raw.get(k):
+                excl |= {
+                    str(u.get("doc_id"))
+                    for u in S.registry_problems(adir(raw[k]))[2]
+                    if u.get("train_policy") == "exclude_doc"
+                }
+        block = {"blocklist": set(), "add": set()}
+        ids: set[tuple[str, Any]] = set()
+        if raw.get("blocklist"):
+            bd = adir(raw["blocklist"])
+            block["blocklist"] = {str(r["key"]) for r in S.blocklist_problems(bd, N.KNOWN_NORMS)[2]}
+            ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(bd / "ids")}
+        for ref in raw.get("blocklist_add") or []:
+            block["add"] |= {
+                str(r["key"]) for r in S.blocklist_problems(adir(ref), N.KNOWN_NORMS)[2]
+            }
+        resid = 0
+        for ref in [*(raw.get("rule_qa") or []), *(raw.get("qa") or [])]:
+            for r in iter_shards(adir(ref) / "records"):
+                if str(r.get("id")) in qa_ids and S.block_source(r, block, ids) is not None:
+                    resid += 1
+    except (OSError, ValueError, KeyError, TypeError, M.ManifestError) as e:
+        return [*probs, f"입력(보존 목록·차단목록·문답)을 다시 읽지 못함: {e}"]
+    if leak := sorted(doc_ids & excl):
+        probs.append(f"시점 분리 보존 문서(exclude_doc)가 들어감 {len(leak)} — 예 {leak[:3]}")
+    if resid or meas.get("mix.blocklist_residual") != resid:
+        probs.append(
+            f"차단목록 남은 적중 {resid}(measure mix.blocklist_residual {meas.get('mix.blocklist_residual')!r}) — 0 이어야 함"
+        )
     return probs
 
 

@@ -10,6 +10,11 @@ fixture·tool_version·계약 판이 바뀌면 이 골든은 다시 떠야 한�
 content_id 는 바뀜 → 골든을 **산출 파일 sha256** 으로 바꿈. 값은 판 7 기준 소스(HEAD 7eee2d8 의 tools/mix/src)와 이 판 소스를 같은 fixture 로
 돌려 같음을 확인한 것(㉠ 2026-11-20 — meta.qa 가 있는 기록만 든 입력은 판 7 과 레코드·bin·idx·docs·qa_items·노출 장부 바이트 같음 — MX-B3).
 blend.json 은 doc_unit 한 칸만 더해짐(그 칸을 뺀 나머지는 같음).
+판 8 회차 M5(mix.md §29 — §23 규칙 문답 rule_qa): fixture 의 규칙 문답이 derive training_jsonl(조 머리 잇기) → trainset cpt_qa_jsonl(attach 조각)로
+바뀌어 blend 골든을 다시 뜸. 「생성 문답만 든 입력은 바뀌지 않음」은 기준 소스(e81969a 의 tools/mix/src)와 이 판 소스를 같은 fixture(규칙 문답 없음 —
+꼴 몫 상한·구간 값은 기준 소스가 끝까지 가는 값으로 덮음)로 돌려 bin·idx·docs·qa_items·노출 장부·blend.json 바이트가 같음을 먼저 확인함
+(㉠ 2026-11-20 work/m5/genonly_cmp.py — measures 는 장부 칸 rule_qa_doc_end 지움·mix.qa_attach 새 칸만 다름). blend.json.render 는 규칙 문항이
+붙어 cpt-qa-plain-2.
 """
 
 from __future__ import annotations
@@ -71,19 +76,19 @@ def test_blend_bytes_unchanged(tmp_path: Path) -> None:
         if x.is_file() and (x.suffix in (".bin", ".idx") or x.name.endswith(".jsonl.zst"))
     }
     assert got == {
-        "data/anneal.bin": "83435016fb3408c66533cfe90a320211bb2c133ac5ee77508b2e14052a0621ce",
-        "data/anneal.idx": "55f7d8d3a8f29500bde0fec49e40ae40527cd2c385385b6210a69a99a406e5a7",
-        "data/main.bin": "41d6761c5162e260ba8f603cdd923b916a2b1737ac8c6a45118478bb9571a5e4",
-        "data/main.idx": "3aedf4615a37f03c241d61b1228791316a3fc4c20be5ea287a5dfdde6129ce1c",
-        "docs.jsonl.zst": "50d23749f40408f652c93d6f3b7c3ae6050e3fcb1cf6fbcb355044fd8f9ba611",
-        "exposure.jsonl.zst": "7559a46de313a75ce0d63d13645760a157081d4e3dd124b03c0964615f34acf3",
-        "qa_items.jsonl.zst": "8b407bfe5170b811dc2a79ddd0dd7b7e1320e854a91c978504b84dd0f5d7f3ec",
+        "data/anneal.bin": "68e13edd658424cf3b58b45d3446f3fd69013c8b6652fc96b27ed3711047c96d",
+        "data/anneal.idx": "4ed6f8e2640eb7184ed9f081096149d5ffd43ba0a9e9000acc08bba0ac97e111",
+        "data/main.bin": "b6f6ed81b0ace1f6ec12b4ded6bffd81389bbb1f8c837bd23f5cd7a828e5f394",
+        "data/main.idx": "b6db8205c6b94a684d034da61c7c6ee1a8aa1372a7448960c6af74a8be3af53e",
+        "docs.jsonl.zst": "c3dd796e19b7bbc7472c2e899e81cc4f643ef87816021db17c5799e829d1b108",
+        "exposure.jsonl.zst": "68b00e72917985fb5c8cc51d269729a1e2f226853ce83ba1592ffd65fb28523d",
+        "qa_items.jsonl.zst": "0f2efc7bfffff6544f72c6b5269e8da1861af09aef14931d1a370f15e7d7d75c",
     }
     bl = json.loads((d / "blend.json").read_text(encoding="utf-8"))
     assert bl.pop("doc_unit") == "occurrence"
     assert (
         hashlib.sha256(json.dumps(bl, sort_keys=True).encode()).hexdigest()
-        == "a78ab7ce1e57f98157779716502cd617bdf2febaa8a200f171e025e470aec0e1"
+        == "12acaf04eb8444694ad749bf4b6f4b875457c4ff22a63dac487bb2997e5aafb8"
     )
 
 

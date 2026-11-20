@@ -52,3 +52,4 @@
 - [qcsheet 건조 실행 검증 2026-11-20](project_qcsheet_dry_check.md) — 7벤치·case 전부 일치, KoBBQ id 누출·koifeval kwargs 없음·KCL law_current 없음
 - [qcsheet QC3 점검 2026-11-20](project_qc3_sheet_check.md) — rows id 없음 통과·meta 칸은 recheck 만 잡음·시험 빈틈(장부 checked_only·길이초과 혼합)
 - [mix 판 8 blend 건조 검증 2026-11-20](project_mix_v8_blend_dry_check.md) — 수지·경계·첨부 가름 일치, sources_below_nominal 놓침·표본 편중·전체 37.3억 검산
+- [mix M5 규칙 문답 점검 2026-11-20](project_mix_m5_rule_qa_check.md) — 수지·배치·꼴 몫·차단 독립 일치, dup_rule 56% 다른 사실, 공급 분해·어림 검산, de/

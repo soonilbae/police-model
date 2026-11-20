@@ -351,7 +351,16 @@ def test_budget_null_runs_and_reference_is_not_a_gate(bw: BF.World, b8: Path) ->
     assert a["qa"]["sources_below_nominal"] == want
 
 
-def test_admrul_attachment_group_one_pass(b8: Path) -> None:
+def test_admrul_attachment_group_one_pass(bw: BF.World) -> None:
+    """그룹 원소 가름(§27.4) — 반복 상한을 1 로 덮어 본 경우(옛 D2-0563 ①). 저장소 값 0(D2-0575 — 제외)은 test_mix_m5 가 봄."""
+    from pmodel_core.recipe import read_base_config  # noqa: PLC0415
+
+    em = {**read_base_config(S.RECIPE)["cpt"]["epochs_max"], "admrul_attachment": 1}
+    rc, st, err = BF.run_blend(
+        bw, bw.root / "run-att1", _bparams(bw, {"cpt.epochs_max": em}), name="blend-att1"
+    )
+    assert rc == 0, (st, err[-2000:])
+    b8 = bw.out / st["binidx"]
     rows = [r for r in read_jsonl_zst(b8 / "docs.jsonl.zst") if r["source"] == "admrul"]
     occ: dict[str, int] = {}
     grp: dict[str, str] = {}

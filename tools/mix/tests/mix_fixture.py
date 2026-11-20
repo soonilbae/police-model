@@ -307,13 +307,22 @@ def make_blocklist(
         key=lambda r: r["unit_id"],
     )
     reg_cid = mf.read_manifest(reg_dir)["content_id"]
+    # 보존 목록 v0.1 에 매단 차단목록은 pbench final 이 두 산출을 같은 입력으로 냄 — blocklist.json.inputs = registry.json.inputs
+    # (mix.md §18.1 끝 D2-0528 ② 「같은 실행」 판정 재료, 회차 M5 — 실산출 pbench/blocklist-v01·id-registry-v01 과 같은 모양)
+    rj = reg_dir / "registry.json"
+    rhead = json.loads(rj.read_text(encoding="utf-8")) if rj.is_file() else {}
+    inputs = (
+        rhead["inputs"]
+        if rhead.get("version") == "v0.1"
+        else [{"role": "registry", "content_id": reg_cid}]
+    )
 
     def write(p: Path) -> None:
         head = {
             "norm_version": norm_version,
             "key_rule": "sha256(norm(question)) · sha256(norm(question) + ␞ + norm(answer))",
             "layers": {"ids": len(ids), "derived": len(derived)},
-            "inputs": [{"role": "registry", "content_id": reg_cid}],
+            "inputs": inputs,
         }
         (p / "blocklist.json").write_text(
             json.dumps(head, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
