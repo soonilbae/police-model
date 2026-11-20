@@ -37,8 +37,9 @@ CONFIG_ENV = "PMODEL_CONFIG"
 PATH_KEYS = {"corpus_dir": ("PMODEL_CORPUS", "corpus"), "output_dir": ("PMODEL_OUTPUT", "output"),
              "work_dir": ("PMODEL_WORK", "work")}
 KNOWN_KEYS = frozenset(PATH_KEYS) | {"recipe"}
-# spine 이 받는 키 중 shim 이 처리하지 않는 것 — 없어도 되고, 있어도 오류가 아님(config.py OTHER_KEYS + 실행기 키)
-_SPINE_TOLERATED_KEYS = frozenset({"images", "hosts"})
+# spine 이 받는 키 중 shim 이 처리하지 않는 것 — 없어도 되고, 있어도 오류가 아님(spine config.py OTHER_KEYS 에서 recipe 만 뺀 것).
+# spine 과 같은 집합인지는 tests/test_ingest_pmodel_toml_keys.py 가 spine 상수와 대조해 고정한다.
+_SPINE_TOLERATED_KEYS = frozenset({"images", "hosts", "endpoints", "env_file"})
 
 
 class CliError(Exception):
