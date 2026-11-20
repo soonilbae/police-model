@@ -103,3 +103,4 @@
 - [project-ingest-v19-bench-fetch.md](project-ingest-v19-bench-fetch.md) — 판 19 벤치 반입: 받기 = register fetch 파라미터·명세는 config(원천 행 키 불가)·허브 API 고정값·폐포 시험 선언 셋·하네스 거부 글자
 - [project-eval-finalqc-qc1-qc2.md](project-eval-finalqc-qc1-qc2.md) — eval 품질 확인 qcsheet·qcapply: 역할·씨앗 이름 충돌·규칙 id 누출 거짓 양성·벤치 권리/하위 칸 충돌·지문 창 속도
 - [project-eval-qc3-d2-0571.md](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 뺌: 묶음 group_id 가 정답 조·meta 닫힘·fq-2·보기 수 섞인 fixture 함정·status 전후 법
+- [project-mix-v8-m4.md](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전부 링크·sft 꼴 검사가 재료 검사보다 먼저·status 전후 법·실규모 어림은 census

@@ -51,3 +51,4 @@
 - [casegen CG1 건조 점검 2026-11-20](project_casegen_cg1_check.md) — 누범 기준일·인용형 누락 11·구법 부풀림·합계 금액·토큰 오탐, cg1_rules.py
 - [qcsheet 건조 실행 검증 2026-11-20](project_qcsheet_dry_check.md) — 7벤치·case 전부 일치, KoBBQ id 누출·koifeval kwargs 없음·KCL law_current 없음
 - [qcsheet QC3 점검 2026-11-20](project_qc3_sheet_check.md) — rows id 없음 통과·meta 칸은 recheck 만 잡음·시험 빈틈(장부 checked_only·길이초과 혼합)
+- [mix 판 8 blend 건조 검증 2026-11-20](project_mix_v8_blend_dry_check.md) — 수지·경계·첨부 가름 일치, sources_below_nominal 놓침·표본 편중·전체 37.3억 검산

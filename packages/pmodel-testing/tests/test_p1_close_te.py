@@ -199,6 +199,7 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-20 사전학습 계획(사람 결정 D2-0562·D2-0563 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(cpt 판 3 구현 회차)
         "cpt.training",  # D2-0563 ②~⑥: 본 크기 학습 값(일정·길이·마스킹·메모리·체크포인트·망각 경보·출발 전 점검) — 잎 전부 한 키, docs/tools/cpt.md §15
         "compute.gpu_peak_bf16_tflops",  # cpt 판 3 출발 전 점검의 MFU(장비 값 — D2-0429 한 곳), docs/tools/cpt.md §15.9 ⑥
+        "cpt.epochs_max.admrul_attachment",  # D2-0563 ①(mix 판 8 M4 — mix.md §27.4·§27.8 ③): 행정규칙 첨부 반복 1회 — mix blend 가 읽음, 레시피 blend run 은 아직 없음(어느 run 도 안 읽음). 짝 그룹 원소 cpt.epochs_group.admrul_attachment 는 위 cpt.epochs_group 한 키에 접힘
         "stop_rule.prereg_enabled",  # 단계 3 레시피 연결(D2-0395): 사전 등록 두 단계(prereg_oc·prereg)의 켜짐 스위치(배포 값 false) — enabled_by 로 읽힘(건너뜀 이유 문구에 값이 들어가므로 옛 사본에도 같은 값)
         # 2026-11-20 외부 평가 벤치 반입(사람 결정 D2-0572 — ingest 판 19 §25, 단계 intake_bench): 켜기 넷(enabled_by)·내려받기 명세·원천 칸 거름(params_from_config — 잎 전부 한 키)
         "sources.use.bench_haerae",

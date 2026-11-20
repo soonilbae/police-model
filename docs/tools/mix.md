@@ -1180,6 +1180,82 @@ mix.adequacy {
 - **값**: 표집 몫 = max(`stop_rule.pilot_tokens` ÷ 필요 토큰, `stop_rule.pilot_budget_share`) — 필요 토큰이 20억을 넘으면 0.25(㉠). 조율자가 승인된 본 blend 의 `mix.adequacy.required_tokens.total` 로 계산해 파일럿 갈래 덮어쓰기 자리(`experiments.arm_params.pilot.doc_sample_share` — 이름은 배선 회차)에 적음(사람 값의 식을 옮기는 일 — 새 기준 아님). 1.0(기본)이면 표집 없음 — 산출·params 바이트가 표집 도입 전과 같음(§16.4 와 같은 증명).
 - **한계(보고)**: 문서 단위 표집이라 실현 토큰은 몫 × 필요 토큰과 정확히 같지 않음(긴 문서 몇 개의 운) — 파일럿 크기 식은 하한 의미(D2-0102 ②)라 넘쳐도 되고, 모자라면 점검표에 그 비를 보임(멈추지 않음 — 사람이 승인 때 봄).
 
+## 28. 구현 절 — 판 8 회차 M4(§26 + §27 + §27.10) · 회차 MX(casegen.md §8.1·§10.1)(2026-11-20, tool-builder) — 계약 문안은 §26·§27 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 코드: `tools/mix/src/pmodel_mix/{blockmat.py(새 — bm-1), sftmix.py, rlmix.py, blendmix.py, params.py, checks.py, typechecks.py}` · `tool.toml`(판 8 · precheck 넷 · measure 넷 · postcheck 둘 · `[config_reads]` 잎 하나 · `[parameters]` 재생성) · 자기 시험 `tests/test_mix_v8.py`(14) · 바뀐 시험 `test_blend_mix.py`(예산 시험 → 「참고값은 막지 않음」)·`test_scale_golden.py`(sft·blend 골든을 content_id → 산출 파일 sha256). config 실키 `cpt.epochs_max.admrul_attachment: 1`·`cpt.epochs_group.admrul_attachment`(cf1 선언 `cpt.epochs_max.admrul_attachment` — 그룹 원소는 `cpt.epochs_group` 한 키에 접힘).
+
+### 28.1 구현한 것
+
+| # | 계약 | 구현 |
+|---|---|---|
+| ① | §26.2 `bm-1` | `blockmat.material(rec)` → (재료 출처 `meta_qa`·`from_messages`·None, 열쇠, 사용자 발화 수). 대화 = `messages`(sft·rl 과제) 또는 `prompt` + `chosen`(선호 쌍 — 프롬프트 마지막 사용자 발화의 정답 = chosen 첫 assistant). 모듈은 `norm` 밖에 기대지 않음(eval `gennear` 기계 사본용). sft·blend·rl 의 `block_source` 가 이 함수를 씀, rl `blk_rec` 지움. 동결 `cpt` 는 판 1 `rules.block_hit` 그대로 |
+| ② | §26.3 사전 검사 셋 | `inputs.block_material`(셈 `BlockTally` — 재료 없는 기록이 있는 입력마다 한 줄) · `inputs.registry_v01_matches_ext`·`inputs.near_covered`(`sftmix.ext_findings` — 판정 재료 = 덧붙는 차단목록 manifest 옆 measures 의 `eval.trainblock.registry`·`eval.gennear` 있음, 근접 산출의 학습 입력 = parents 가운데 역할 `near_*`) |
+| ③ | §26.4 measure 둘 | `mix.block_material`(입력별 — 차단 대조에 닿은 기록만) · `mix.blocklist_dropped_by_input_source`(기록 `meta.source` 별 — 사후 검사가 합 = 출처별 탈락을 대조: sft·rl `mix.*_ledger_closure`, blend `mix.ledger_closure`) |
+| ④ | §27.1 예산 | blend 의 예산 null 멈춤·`budget` 규칙 행 지움 → 점검표 `budget_reference{value, ratio}`(값이 있을 때만) |
+| ⑤ | §27.2·§27.5 | `mix.adequacy`(계획 등장에서 셈) + 사후 검사 `mix.adequacy_recount`(docs·qa_items·idx 합에서 따로 다시 셈 — 필요 토큰·원천 줄의 통과·고유 토큰(그룹·원천 단위)·반복 표·긴 문서 분포·참고값 배수·표집 칸) |
+| ⑥ | §27.4 그룹 원소 | `GroupMember{source, field, equals}`(strict — 다른 꼴은 `param_invalid`) · 칸 원소가 원천 키 원소를 이김 · 칸 원소 둘에 맞는 문서·원천 키가 두 그룹 = `source_unassigned` · 칸 없는 문서 = 「맞지 않음」 · 값 비교는 타입까지 같아야 함 |
+| ⑦ | §27.3 | `blend.json.doc_unit = "occurrence"` · 사후 검사 `binidx.doc_index`(구간·데이터셋마다 `.idx` 문서 수 = docs 줄 수, 문서 끝 = `doc_sep_id`, `doc_unit` 값) |
+| ⑧ | §27.8 ⑤ | `mix.long_doc_tokens{domain|replay: {le_2k, 2k_8k, 8k_32k, gt_32k: {docs, tokens}}}`(등장 단위) — 점검표에 같은 값 |
+| ⑨ | §27.10 표집 | `BlendParams.doc_sample_share·seed`(§16.1 같은 해시 `rules.doc_sampled_out`) — 거름을 모두 지난 **도메인** 문서에만, 표집으로 뺀 문서의 문답 = `qa.dropped.doc_not_sampled`, 문서 장부 `dropped.doc_sample`·`doc_sample{share, seed}`(켠 실행만 — 꺼지면 칸도 params 본문 두 키도 없음) |
+| ⑩ | 〔PT6〕 감쇠 허용 한 곳 | `anneal_tolerance()` = max(`share_abs`, 가장 큰 등장 몫) — `mix.shares.anneal_tokens.tolerance` 에 **실제로 쓴 허용**을 적음(판 7 은 `share_abs` 를 적고 판정은 넓은 값으로 했음 — cpt 가 그 칸을 읽으면 좁은 값으로 읽혔을 것). 사후 검사 `binidx.phases` 도 같은 함수, `mix.shares_recount` 가 기록된 tolerance = 다시 잰 값인지 봄 |
+| ⑪ | MX | `typechecks.IS_A`(types.toml `is_a` 사본 — 단위 시험이 대조)·`type_is_a` 로 sft·rl 역할 타입 대조를 하위 타입 허용으로(blend 는 계약 범위 밖이라 정확 일치 그대로) · 파라미터 `police_share_extra`(기본 []) · `[config_reads]` `sft.mix.police_share_extra_targets → sft:police_share_extra` · 경찰 판정(계획 `classify`·사후 독립 재셈) = 기존 ∪ 덧붙임 · `params.police_share_lists_disjoint` · 생산자 기록값 대조 짝. **실키는 넣지 않음**(casegen 쓰임 결정 D2-0561 전 — 키가 없으면 빈 목록이 기본값 대조를 통과). rl 과제 bucket = `task.family` 라 닫힌 목록이 없어 `case` 를 그대로 받음(㉠ 코드) |
+
+**호환(㉠ 2026-11-20)**: `pmodel status --json` 을 기준(HEAD 7eee2d8)·이 판 두 트리에서 같은 출력 루트 읽기 전용 사본으로 돌려 대조 — 다른 곳은 동결 산출 셋(`compare-binidx`·`token-census`·`cpt-tiny-binidx` 계열 6 단계)의 사유 문구 「끝남(호환 — 계약 판 5 산출물, 지금 판 **7 → 8** 와 같은 출력 규칙)」 뿐, 상태·낡음 수는 같음(낡는 단계 0 — 기존 「낡음」 70 은 전후 같음). sft·blend 의 fixture 산출은 판 7 기준 소스와 레코드·bin·idx·docs·qa_items·노출 장부 바이트 같음(blend.json 은 `doc_unit` 한 칸만 더해짐), rl 레코드 골든은 그대로 통과.
+
+### 28.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. 「비지 않은 문자열」은 글자 그대로 `""` 아님(공백만 있는 발화도 재료) — eval 사본과 같은 읽기가 되게.
+2. `mix.block_material` 은 차단 대조까지 온 기록만 셈(원천 제외·보존 목록 v0.1·문서 없음 등 앞 거름으로 빠진 기록은 셈하지 않음 — 넣지 않는 기록을 거부하지 않으려고. `inputs.block_material` 도 같은 범위).
+3. 점검표 `sources` 의 고유·통과 토큰은 **원문 토큰(접두·EOS 포함, 붙인 문답 뺌)**, `share_of_domain` 분모 = 도메인 원문(문답 뺌) — 문답은 `required_tokens.domain_qa` 에 따로. 되새김 원천 줄은 group·share_of_domain·natural_share null. `concentration.multiplier_max.name` = `<그룹>/<원천>[<원소>]`.
+4. `qa.sources_below_nominal`(문턱 없음): 문서 원천별 실현 < 명목이고 **고르기 시작 때 붙일 수 있는 문항이 하나도 없던 조각 × 등장**(풀 없음 · 모두 반복 상한 · 모두 그 등장 예산보다 김)이 하나라도 있는 원천 = 재료 부족(D2-0530). 수는 원천별 줄 `qa.by_source{chunk_occurrences, short_chunk_occurrences, text_tokens, qa_tokens, nominal, realized, pool_items, pool_unreachable, pool_exhausted}` 로 보임(셈만 — 고르기는 그대로라 산출 바이트 같음). 꼴 몫 상한으로 덜어낸 몫은 상한 탓(`mix.qa_attach.total.dropped_by_cap`). 〔data-engineer 검증 2026-11-20: 첫 정의(「풀이 반복 상한까지 다 쓰임」)는 문항이 없는 조각을 보지 못해 법령(실현 0.39 대 명목 243)·매뉴얼(45.7 대 239)을 놓침 → 조각 × 등장 단위로 고침〕
+4a. 점검표 표시 둘(같은 검증): 빈 채널은 `forgetting_risk.channels.<채널>.empty = true`(planned·lost 는 계획 값 그대로 — 총량에서 뺀 몫)와 `replay_nominal_after_empty`(빈 채널을 뺀 뒤 명목 몫 = r(1−e)/(1−r·e), 지금 값 0.2258)를 더함. `concentration.multiplier_max` 는 같은 값의 이름을 모두 `names` 목록으로(반복 4 회 그룹 법령·행정규칙 본문이 같은 배수).
+5. 표집 장부 칸은 blend 의 장부 `mix.blend_ledger.docs.dropped.doc_sample`·`mix.blend_ledger.doc_sample`(계약 문안의 `mix.ledger` 는 cpt 장부 이름 — blend 는 판 7 부터 `mix.blend_ledger`).
+6. blend 의 `inputs.near_covered` 학습 입력 = `qa`·`derived`(§23 `rule_qa` 역할이 아직 없음 — 재감사 S23·S24 ②).
+7. sft·blend 골든(test_scale_golden)은 content_id 대신 산출 파일 sha256 — 판이 올라 content_id 는 바뀌고 레코드·bin 은 판 7 과 같음을 기준 소스와 대조해 박음.
+
+### 28.3 실데이터 건조 실행·전체 규모 어림(㉠ 2026-11-20 — 그림자 출력 루트, output/ 에 쓰지 않음)
+
+**표본 실행**(입력마다 문서 id 해시 순 앞 2,000 — `limit` 2000): 정제 도메인 14(법령·행정규칙 본문·행정규칙 첨부·판례·AI Hub 판결서 넷·논문·경찰 문서 다섯) + 되새김 7(121 말뭉치·도서·국가기록원·peS2o·FineWeb-Edu·Gutenberg·FineMath), 표시 판 `clean-marks/9cb2b5758314`, 조각 3(법령·행정규칙·경찰 매뉴얼), 문답 = 승인 qagen 재거름 셋(법령 496·행정규칙 368·매뉴얼 8,509), 보존 v0 `8b1408a33847`·v0.1 `a2c512702d56`, 차단목록 = 승인 `blocklist-v01` 을 v0.1 에 다시 맨 그림자 사본, 덧붙는 차단목록 = 빈 파생 층(실산출 없음), 토크나이저 Qwen3.5-9B(`7bb9ecaf2045`). 그림자 덮어쓰기(사람 값 아님): 장르·회의록 판정 표 비움, 꼴 몫 상한 1(규칙 문답 경로가 아직 없어 저장소 값이면 생성 문답 갈래가 `share_unmet` — §21.3 과 같음). 규칙 문답(derive)은 §28.4 ③ 때문에 뺌.
+
+- 결과: 끝남(산출 `mix/blend-dry/b5e896225381`), 단독 사후 검사 통과. **41분 54초 · 최대 메모리 31.4 GB**(`/usr/bin/time` — 입력이 §25.4 의 7 개에서 21 개로 늘어 표시 판 뷰·되새김 Doc 이 커짐). data-engineer 검증(㉡ 같은 날): 점검표·첨부 가름(전수 — 본문 125,100 문서 칸 없음·첨부 127,999 문서 전부 `hwp2md`, id 겹침 0)·문서 경계(문서 안 `doc_sep_id` 0 건)·눈 검사 통과, 점검표 표시 셋을 고친 뒤(§28.2 ④·④a) 새 출력 이름 `mix/blend-dry3` 으로 다시 돌려 bin·idx 바이트 같음·점검표만 바뀜을 확인(43분 34초 · 31.3 GB — measures 는 content_id 밖이라 같은 이름으로 다시 돌리면 옛 판이 남음).
+- 필요 토큰(표본) 1억 6,333만 = 도메인 원문 1억 3,270만 + 문답 66.5만 + 되새김 2,996만, 구간 main 1억 3,073만 · anneal 3,260만(몫 0.1996, 허용 0.01 = max(share_abs, 가장 큰 등장 몫)).
+- 첨부 가름: 행정규칙 본문 901 문서 × 4 등장, 첨부 1,603 문서 × 1 등장(그룹 `admrul_attachment`, 원소 `metadata.extractor.tool=hwp2md`) — docs 장부와 점검표 반복 표가 같음.
+- 점검표 쏠림(표본): 가장 큰 그룹 판례 0.439, 가장 큰 원천 논문 0.182(표본은 입력마다 2,000 문서라 원천 몫이 실규모와 다름 — 아래 어림이 정본에 가까움), 반복 배수 최대 2.72 — 법령·행정규칙 본문 둘(둘 다 4 회라 같은 값, `names` 둘).
+- 되새김 실현 18.3%(명목 25%) — 표본이라 en·math 재료가 모자라 손실(en 641만·math 258만) + code 빈 채널(556만 — `empty: true`, 빈 채널을 뺀 명목 몫 0.2258). 반복으로 메우지 않음.
+- 문답: 붙는 글 1,000 토큰당 명목 main 200 · anneal 400 에 실현 19.0 · 26.6 — 풀이 작음(법령 표본 18 문항, 행정규칙 0 — 표본 문서에 맞는 문답이 없음, 매뉴얼 8,509). 재료 부족 원천 = 행정규칙(조각×등장 7,088 전부 붙일 문항 없음)·법령(15,183/15,220)·매뉴얼(9,173/14,370). 생성 몫 1.0(규칙 문답 없음).
+- 긴 문서(등장 토큰): 도메인 32 k 넘는 등장 352 개가 3,362만 토큰(도메인의 25%), 되새김 32 k 넘는 213 개가 1,524만(되새김의 51%).
+- bm-1: 문답 입력 셋 모두 `meta_qa`(대화 재료 0), 차단 적중 0.
+
+**전체 규모 필요 토큰 어림**(계산만 — 쓰기 없음; `work/m4/fullcalc.py` — 승인 토큰 셈 `token-census.qwen3-5-9b-base/6847391d6eda` 의 입력별 남긴 토큰 × 저장소 config 반복·되새김·채널 비율, 저관련 판례 덜어냄은 판정자 칸 전수 글자 몫으로 어림):
+
+| 그룹 | 고유 토큰 | 반복 | 통과 토큰 | 도메인 원문 몫 | 반복 전 몫 |
+|---|---:|---:|---:|---:|---:|
+| 판례(판례·AI Hub 판결서 넷 — 저관련 덜어낸 뒤) | 7억 4,648만 | 2 | 14억 9,297만 | 0.518 | 0.443 |
+| 행정규칙 첨부 | 4억 7,769만 | 1 | 4억 7,769만 | 0.166 | 0.283 |
+| 행정규칙 본문 | 7,774만 | 4 | 3억 1,095만 | 0.108 | 0.046 |
+| 법령 | 7,318만 | 4 | 2억 9,270만 | 0.101 | 0.043 |
+| 논문 | 2억 8,354만 | 1 | 2억 8,354만 | 0.098 | 0.168 |
+| 경찰 문서 | 2,645만 | 1 | 2,645만 | 0.009 | 0.016 |
+
+- 도메인 원문 28억 8,431만 + 문답 위끝 270만(풀 89.9만 토큰 × 반복 상한 3) → 되새김 명목 9억 6,233만(ko 4억 8,117만 · en 2억 4,058만 · math 1억 2,029만 · code 0 — 빈 채널) = 실현 8억 4,204만(재료는 ko 20.3억·en 12.9억·math 10.1억으로 충분).
+- **필요 토큰 약 37억 2,904만**(되새김 실현 몫 22.58% — config 주석의 값과 같음). 첨부를 본문처럼 4 회로 두었다면 약 55억 8,011만 — 사람 결정 D2-0563 ① 로 약 18.5억 줄어듦.
+- 파일럿 표집 몫(§27.10 식) = max(5억 ÷ 37.3억, 0.25) = **0.25**.
+- 한계: 판례 저관련 몫은 원본 글자(표시 뷰 전)로 어림(판례 정제 32%·115 8.9% → 그룹 14.6%, 상한 0.10 까지 4,223만 토큰/회 덜어냄). 문답은 지금 승인된 생성 문답만(규칙 문답 `cpt_qa_jsonl` 은 §23 `rule_qa` 역할 구현 전이라 셈에 없음 — 들어오면 도메인 문답·되새김이 그만큼 늘어남). 정본은 승인될 본 blend 산출의 `mix.adequacy.required_tokens.total`.
+
+### 28.4 계약 물음·남은 일(contract-designer·test-engineer — 고르지 않음)
+
+1. **`inputs.block_material` 이 sft·rl 에서 먼저 닿지 않음**: sft·rl 의 꼴 검사(`messages.roles` — 첫 비시스템 발화 user, 선호 쌍 `pair_problems`)가 사용자 발화 없는 기록을 먼저 `inputs.boundary_recheck` 로 거부한다(오류 이름은 같은 `input_invalid`). 그래서 MX-B4 는 「거부·아무것도 안 씀」은 맞지만 검사 이름이 다름 — 시험 문안(MX-B4)이 이름까지 요구하면 (가) 꼴 검사보다 앞에 재료 검사를 둠 (나) MX-B4 를 「input_invalid · 쓰지 않음」으로 읽음 (다) 재료 검사를 꼴 검사가 없는 입력(외부 변환기 산출) 방어선으로 문안에 명시.
+2. **표집 + 감쇠 몫 허용**: 합성 fixture(도메인 등장 수십)에서 표집 0.5 는 감쇠 몫이 허용(가장 큰 등장 몫 ≈ 5%)을 0.3%p 넘어 `share_unmet`(시험은 0.7 로 둠). 실규모(등장 수백만)에서는 일어나지 않지만, 파일럿 자료가 작은 갈래(대리 탐침)에서 표집 몫을 낮추면 걸릴 수 있음 — 허용 식(§21.2 ⑤)을 그대로 둘지.
+3. **승인 derive 산출이 지금 정제와 짝이 안 맞음**: `derive/law-train@approved`(17a444cd5dab)의 parent registry 는 v0 `1407d7d087c2`, 정제 산출 전부는 `8b1408a33847`(id-registry-study-v0) — blend `inputs.registry_same` 이 거부하므로 건조 실행에서 규칙 문답(derived)을 뺐다. 본 학습 배선 전에 둘 중 하나로 맞춰야 함(data·배선 회차).
+4. 차단목록 v0.1(`blocklist-v01@approved` c071258a33a6)의 parent registry 가 여전히 v0(§21.4 ①과 같음) — 건조 실행은 v0.1 에 다시 맨 그림자 사본.
+6. **어림의 빈칸(data-engineer 검증 ㉡)**: ① 장르·회의록 상한은 판정 표가 없어 그림자에서 비움 — 표를 넣으면 ko 되새김 가용분(20.3억, 필요 4.8억)이 줄 수 있음 ② v0.1 보존 제외는 표본에서 0 이라 전체 효과 모름 ③ 문답 위끝은 매뉴얼도 × 3 으로 쳐 약 160만 과대(총량의 0.04%) ④ **행정규칙 첨부 4.78억 토큰의 글자 56% 가 표, 이웃 같은 칸 되풀이(병합 칸 복제) 21%**(표본 1,603 문서) — 첨부 1 회 몫의 약 5분의 1 이 되풀이 칸일 수 있음(판단은 사람 — prep·hwp2md 안건 후보) ⑤ 표본(입력마다 2,000 문서)은 원천 몫·문답 밀도·저관련 판례 덜어냄을 대표하지 못함(저관련 덜어냄 경로는 실규모에서 처음 돎). 전체 규모의 문답 밀도는 법령·행정규칙 원문이 분모에 들어와 약 1.6/1k(명목 200·400 의 1% 미만)로 어림.
+5. test-engineer: MX-B1~B8·§27.8 시험 문안을 계약 시험으로(자기 시험은 `test_mix_v8.py` — 하위 타입·덧붙임 경찰 몫·평가 쪽 차단목록 짝·첨부 그룹·문서 경계 변조·점검표 변조·표집·예산 참고값). MX-B7(`bm-1` 사본 동치)은 eval 구현 회차(H4c) 뒤.
+
+### 28.5 v1 에서 가져온 것·버린 것(D2-0054 — v1 `pipeline/stages/s06_assemble/run.py` 의 `pilot/v0` 조립 부분 ㉠ 직접 읽음)
+
+- **가져온 것**: 「파일럿 자료는 본 학습과 채널·되새김 비율을 같게」(v1 ★ `pilot/v0`) — 이 판의 표집은 도메인 문서만 줄이고 되새김은 같은 비율로 따라 줄어듦.
+- **버린 것**: v1 은 파일럿 몫을 「앞에서부터 토큰 예산까지 채움」(몫별 상한 `want_v0`)으로 잘랐다 — 감쇠 구간이 빠지고 코퍼스 순서에 몫이 달림(v1 사후 감사 G2). 이 판은 문서 id 해시 표집(§16.1)이라 순서·토크나이저와 무관하고, 등장 계획·구간 나누기가 본 자료와 같은 규칙으로 돈다. 또 v1 의 「예산 수」 대조(토큰 예산에 맞춰 자름)는 D2-0562 로 버리고 필요 토큰을 규칙의 결과로 셈.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
