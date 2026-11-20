@@ -88,3 +88,4 @@
 - [feedback_agent_authored_eval_intake.md](feedback_agent_authored_eval_intake.md) — 에이전트 저작 평가 파일 반입: ingest 평가 전용 행·판정 파일 글 금지·학습 쌍은 D2-0068 ② 충돌·역할 이름 겹침·FL-04 is_a
 - [feedback_shared_type_claims_vs_tool_validators.md](feedback_shared_type_claims_vs_tool_validators.md) — 「코드 무변경으로 받음」 쓰기 전 소비자 도구 자기 검사 grep: mix 정확 타입 일치·held_suite 줄 검사·상속 requires
 - [feedback_addon_key_and_shared_checker_fit.md](feedback_addon_key_and_shared_checker_fit.md) — 여러 단계가 받는 목록 넓히기=형제 덧붙임 키(mix 소유 접두·기록값 대조 함정), 공용 검사엔 생산자 머리 값을 맞춤
+- [feedback_budget_to_adequacy_and_train_contract.md](feedback_budget_to_adequacy_and_train_contract.md) — 고정 예산→필요 토큰·점검표: 장비 쪽은 학습 점검으로, 사람 확인=산출 승인, 같은 원천 안 칸 판정, 경보 cache_ignore
