@@ -603,6 +603,59 @@ stages:
           text: bench-koifeval-text
           qa: bench-koifeval-qa
 
+  # ── intake_bench: 외부 평가 벤치 넷 반입(사람 결정 D2-0572 외부 내려받기 승인 · D2-0566·D2-0567·D2-0548·D2-0549 · ingest 계약 판 19 docs/tools/ingest.md §25) ──
+  # 네트워크 단계(config compute.network_stages): run 마다 실행 첫머리에 config sources.fetch.<원천> 의 고정 판 파일만 corpus/eval/<이름>/ 로 받고(이미 있고 고정값이 맞으면
+  # 받지 않음 — 한 번만), 이어서 register 와 같은 등록(bench_items). 뒤 단계(평가)는 산출물만 읽음 — 이 단계는 기존 register 단계의 입력·설정을 바꾸지 않음.
+  # 표본 먼저(사람 규칙): pmodel run intake_bench --sample rows:50 → 데이터 검증 → 전체. 표본 실행도 파일은 모두 받음(받기는 표본과 무관 — 파일 단위 고정).
+  intake_bench:
+    tool: ingest
+    command: register
+    runs:
+      - id: bench_haerae
+        enabled_by: sources.use.bench_haerae
+        source_entry: bench_haerae
+        params_from_config:
+          qa_extract: qa.collect
+          fetch: sources.fetch.bench_haerae
+        outputs:
+          raw: bench-haerae-raw
+          text: bench-haerae-text
+          qa: bench-haerae-qa
+
+      - id: bench_hrm8k
+        enabled_by: sources.use.bench_hrm8k
+        source_entry: bench_hrm8k
+        params_from_config:
+          qa_extract: qa.collect
+          fetch: sources.fetch.bench_hrm8k
+          record_filters: sources.record_filters.bench_hrm8k
+        outputs:
+          raw: bench-hrm8k-raw
+          text: bench-hrm8k-text
+          qa: bench-hrm8k-qa
+
+      - id: bench_mmlu_pro
+        enabled_by: sources.use.bench_mmlu_pro
+        source_entry: bench_mmlu_pro
+        params_from_config:
+          qa_extract: qa.collect
+          fetch: sources.fetch.bench_mmlu_pro
+        outputs:
+          raw: bench-mmlu-pro-raw
+          text: bench-mmlu-pro-text
+          qa: bench-mmlu-pro-qa
+
+      - id: bench_kite
+        enabled_by: sources.use.bench_kite
+        source_entry: bench_kite
+        params_from_config:
+          qa_extract: qa.collect
+          fetch: sources.fetch.bench_kite
+        outputs:
+          raw: bench-kite-raw
+          text: bench-kite-text
+          qa: bench-kite-qa
+
   # ── convert: 한글 문서 변환(hwp2md 계약 판 1 — docs/tools/hwp2md.md §0, D2-0173·D2-0187 ⑪). 표본 실행이 아닌 실행은 사람 승인(config convert.hwp_full_run_approval)이 있어야 돎 ──
   # 경로 배정(ingest route_assignment)이 생기기 전까지 config convert.hwp_input_select = ingest_format(임시 고르기 — 입력에 경로 배정이 생기면 도구가 거부, 그때 그 키와 이 줄을 지움).
   # text 는 표본 실행의 층별 고르기(convert.hwp_pilot.strata 의 text.·text_rule. 필드)에만 읽음. 파일럿 = pmodel run convert --sample files:<층 몫의 합 — config 주석> → 보고 → 멈춤(원칙 10).

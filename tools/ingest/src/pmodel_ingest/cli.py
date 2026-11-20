@@ -608,6 +608,47 @@ def _argv(args: argparse.Namespace) -> list[str]:
     return head + list(getattr(args, "_argv", []) or [])
 
 
+def _fetch_first(raw_params: dict[str, Any], corpus: Path, out: Path, src: str, st_name: str, run_dir: Path | None,
+                 params_file: str | None) -> tuple[dict[str, Any] | None, int]:
+    """판 19(§25) — 내려받기 명세가 있는 실행의 첫머리: 명세·권리·location 대조를 먼저 보고(받기 전에 멈출 것은 멈춤) 파일을 갖춘다.
+    반환 (보고 | None, 끝 코드 — 0 이면 이어서 시작 전 검사). 파라미터 형식 오류는 여기서 멈추지 않고 시작 전 검사가 한꺼번에 알림."""
+    from pydantic import ValidationError
+
+    from . import checks, fetch
+    from .params import RegisterParams
+
+    try:
+        p = RegisterParams.model_validate(raw_params)
+    except ValidationError:
+        return None, 0
+    if p.fetch is None:
+        return None, 0
+    probs: list[tuple[str, str, str]] = []
+    if p.adapter != "bench_items":
+        probs.append(("params.adapter_applicability", "param_not_applicable", f"fetch 는 bench_items 만 — 지금 {p.adapter}"))
+    if p.rights.download != "allow":
+        probs.append(("rights.download_allowed", "rights_download_denied",
+                      f"원천 {p.source} 에 내려받기 명세(fetch)가 있는데 권리 download = {p.rights.download}"))
+    probs += [("inputs.fetch_covers", "input_schema_mismatch", m) for m in checks.fetch_cover_problems(p, corpus)]
+    if probs:
+        print("내려받기 전 검사 실패 — 받지 않는다:", *[f"  - [{i}] {m}" for i, _n, m in probs], sep="\n", file=sys.stderr)
+        print(f"  → {recovery_for(probs[0][1], params_file)}", file=sys.stderr)
+        doc = failure_doc("precheck_failed", [{"item": i, "error": n, "message": m, "recovery": recovery_for(n, params_file)} for i, n, m in probs])
+        write_status(out, src, doc, st_name, run_dir)
+        return None, int(doc["exit_code"])
+    try:
+        rep = fetch.ensure(p.fetch, corpus)
+    except fetch.FetchError as e:
+        print(f"실패({e.name}): {e.what}", *[f"  - {x}" for x in e.details[:20]], sep="\n", file=sys.stderr)
+        print(f"  → {recovery(e.name)}", file=sys.stderr)
+        write_status(out, src, {"state": "failed", "error_type": e.name, "exit_code": exit_code(e.name), "message": e.what,
+                                "failures": e.details, "recovery": recovery(e.name)}, st_name, run_dir)
+        return None, exit_code(e.name)
+    print(f"   내려받기: {rep['repo']}@{rep['revision'][:12]} → corpus_dir/{rep['dest']} — 파일 {rep['files']} 중 받음 {rep['downloaded']}"
+          f"({rep['bytes']:,} 바이트) · 이미 있음 {rep['reused']} · 기록 {rep['record']}", flush=True)
+    return rep, 0
+
+
 def cmd_register(args: argparse.Namespace) -> int:
     from . import checks, register
 
@@ -659,6 +700,12 @@ def cmd_register(args: argparse.Namespace) -> int:
         qa_name = args.qa_name or out_qa or f"{stem}-qa"
         print(f"== ingest register: {src}", flush=True)
         t0 = time.time()
+        fetched: dict[str, Any] | None = None
+        if isinstance(raw_params, dict) and raw_params.get("fetch") and not args.precheck_only:   # 판 19(§25): 내려받기는 실행 첫머리(시작 전 검사가 파일을 읽으므로)
+            fetched, frc = _fetch_first(raw_params, corpus, out, src, st_name, run_dir, params_file)
+            if frc:
+                rc = max(rc, frc)
+                continue
         params, fail, info = checks.precheck(
             raw_params if isinstance(raw_params, dict) else {}, corpus, out, raw_name=raw_name, text_name=text_name,
             qa_name=qa_name,
@@ -724,7 +771,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         secs = time.time() - t0
         tm, extrap = run_timings(res, env.timings, round(secs, 1), bool(params.sample))
         done = {"state": "completed", "error_type": None, "exit_code": 0, **status_roles, "cached": cached, "seconds": round(secs, 1),
-                "timings": tm, **({"run_estimate": extrap} if extrap is not None else {})}
+                "timings": tm, **({"run_estimate": extrap} if extrap is not None else {}), **({"fetch": fetched} if fetched is not None else {})}
         write_status(out, src, done, st_name, run_dir)
         print(completion_line(src, roles, cached, res.how, secs))
         for ln in end_screen_lines(params, res.raw_dir, (run_dir if run_dir is not None else out / "_runs" / "register" / src) / st_name, args.sample,

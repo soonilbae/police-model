@@ -100,5 +100,6 @@
 - [project-trainset-t8-leak-d2-0557.md](project-trainset-t8-leak-d2-0557.md) — T8·eval 노출 판정 정규화: 정본 모듈째 바이트 사본·기출은 공백 꼴 대부분·초안은 남은 레코드+독립 자 피클로·하네스 eval 글자 git 거부
 - [project-casegen-cg1.md](project-casegen-cg1.md) — casegen CG1: 엔진 chunks 고정→gc-13 main_input·text_json·bind 직접·toolspec 중첩 불가·형제 장부 이름·그림자 루트·amend_tags
 - [project-ingest-v18-authored-items.md](project-ingest-v18-authored-items.md) — ingest 판 18 authored_items(GV1): authoring_uniform 은 gensheet 몫·prompt_only 면제·status 전후 비교법(git archive+pmodel.toml)
+- [project-ingest-v19-bench-fetch.md](project-ingest-v19-bench-fetch.md) — 판 19 벤치 반입: 받기 = register fetch 파라미터·명세는 config(원천 행 키 불가)·허브 API 고정값·폐포 시험 선언 셋·하네스 거부 글자
 - [project-eval-finalqc-qc1-qc2.md](project-eval-finalqc-qc1-qc2.md) — eval 품질 확인 qcsheet·qcapply: 역할·씨앗 이름 충돌·규칙 id 누출 거짓 양성·벤치 권리/하위 칸 충돌·지문 창 속도
 - [project-eval-qc3-d2-0571.md](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 뺌: 묶음 group_id 가 정답 조·meta 닫힘·fq-2·보기 수 섞인 fixture 함정·status 전후 법

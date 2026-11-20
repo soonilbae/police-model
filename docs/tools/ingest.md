@@ -3052,3 +3052,59 @@ pmodel show <산출물>                                                         
 - **글 하나 안 바꾼 것**: 파일 단위 오류 글 「모양 일곱(ingest.md §18.2) 중」은 raw 장부에 실려 산출 바이트가 되므로 판 13 글 그대로 둠(판 18 은 더하기만).
 - **사후 검사 강화**: 독립 사본의 기록 digest 에 근거의 `start`·`end`·`src_field` 와 `offset_method` 를 더해(모든 모양) 좌표가 실리면 `ingest.qa_item_closure` 가 잡는다(GA4 의 두 번째 줄 — `qa.spans_match_doc` 와 별도).
 - **시험**: `tools/ingest/tests/test_v18_authored_items.py`(자기 시험 8 — 모양·kind 셋·지문·좌표 null·src 통째·authoring 줄마다 보존·음성 대조 4: 열 빠짐/더함, 줄 형 어김, 좌표 실림, 출처 표지 지움).
+
+
+## 25. 계약 판 19 — 외부 평가 벤치 넷 반입(내려받기 한 번 · 새 모양 넷 · 원천 칸 거름) — 구현 회차 기록(tool-builder, 2026-11-20)
+
+> 근거: 사람 결정 **D2-0572**(외부 내려받기 승인 — 반입 단계 안에서 한 번만, 판·sha256 고정, 라이선스 원문 동봉, 그 단계를 `compute.network_stages` 에) · D2-0566(①~③ — HAE-RAE 1.1·날짜 이해 제외·MMLU-Pro 층화·KITE 고유 100) · D2-0567(수능 출처 제외) · D2-0571 ③(KBL 연도 없는 하위·KMMLU-Pro 분야 칸) · D2-0574(SNU Ko-IFEval 이번 최종 평가에서 뺌) · D2-0548·D2-0549. 조사 `docs/research/2026-11-20_external-bench-qc.md`.
+> **이 절은 구현이 먼저 선 기록이다** — 계약 문안(모양 표 §18.2 의 줄 더하기·새 파라미터 둘·새 검사·오류 이름)은 구현대로 받을지 contract-designer 가 확인한다(판 13 §18.8a 와 같은 길).
+
+### 25.1 무엇을 더했나
+
+| 자리 | 더한 것 |
+|---|---|
+| 파라미터 `fetch`(bench_items 만, 기본 null — 해시 제외) | `{hub: huggingface_dataset, repo, revision(40자 커밋), dest(corpus_dir 기준), files[{path, size, sha256 \| git_oid}], extras[{url(https), path(_intake/…), size, sha256}]}`. 실행(`--precheck-only` 아님) **첫머리**에 ① 명세·권리(`download = allow`)·location 대조(`inputs.fetch_covers`)를 먼저 보고 ② 자리에 없는 파일만 `https://huggingface.co/datasets/<repo>/resolve/<revision>/<path>` 에서 받아 `<dest>/.fetch_partial/` 에 쓰고 크기·고정값(LFS = 내용 sha256, 그 밖 = git blob sha1, extras = sha256)이 맞을 때만 자리로 옮겨 0444 로 둠 ③ 기록 `<dest>/_intake/fetch_<명세 sha256 앞 12>.json`(명세 그대로 — 시각 없음). 이미 있고 맞으면 받지 않음(네트워크 0 — **한 번만**), 있는데 다르면 덮어쓰지 않고 `fetch_mismatch`, 남았는데 오프라인(`HF_HUB_OFFLINE=1`)이면 `fetch_offline`, 닿지 못하면 `network_unavailable`(4xx 는 다시 하지 않음, 5xx·연결 오류는 세 번). 그다음 보통의 시작 전 검사·등록. 받은 파일의 내용 sha256 정본은 raw 산출물(파일마다 sha256) |
+| 파라미터 `record_filters`(bench_items 만, 기본 빈 목록 — 해시 제외) | `[{subset, field, values, reason: out_of_scope_origin, decision: D2-NNNN}]` — 그 하위 레코드의 원천 열 값(글, NFC)이 values 안이면 QA 기록·지문 문서를 내지 않음. 장부 `records_excluded.declared` 에 셈(선언한 제외와 같은 칸), measure `ingest.records_declared_excluded` 의 `by_reason` 에 `out_of_scope_origin` 칸(거름이 있는 run 만 — 없는 run 은 판 15 모양 그대로), `ids` 에 뺀 기록. 독립 재셈(`benchchecks.scan`)이 같은 규칙으로 다시 셈 |
+| bench_items 모양 넷(§18.2 에 줄 더하기 — 원천 이름 없이 열 집합으로) | `choice_query_literal` = 열 정확히 `{query, options, answer}` — `options` 가 파이썬 리터럴 글 목록이면 choice(정답 = `answer` 의 `(X)` 글자 자리, 밖이면 `answer_not_in_options`·`answer` 는 src 에 남음), 글 `nan`·null 이면 free(정답 글 = `answer`), 그 밖은 형식 오류(리터럴만 읽음 — 실행 안 함). kind 가 **행마다**(판 18 authored_items 선례) · `question_answer_original` = 필수 `{question, answer, original}` + 허용 `original_answer·category·difficulty·subject·level·type·question-initial`, kind free(답 = 글 그대로, 빈 글 → `answer_missing`) · `choice_option_index` = 필수 `{question, options, answer_index}` + 허용 `question_id(원천 ID)·answer·cot_content·category·src`, 정답 = `answer_index`(0 부터 정수, bool 아님) — `answer` 글자가 있으면 그 자리 글자와 같아야 함(다르면 제외) · `instruction_kwargs` = 필수 `{instruction, instruction_id_list, kwargs}` + 허용 `key·source_kwargs·source_prompt`, kind prompt_only(labels = `instruction_id_list`, `kwargs` 는 src 그대로), 원천 ID 없음(위치). 네 모양 모두 지문 문서 없음 |
+| 문항 파일 확장자 csv | 머리줄 = 열 이름(비었거나 겹치면 파일 오류), 칸은 모두 글(빈 칸 = 빈 글), 따옴표 안 줄바꿈 허용, 칸 수가 머리줄과 다른 줄 = 그 레코드의 형식 오류. raw format = `csv`(types 닫힌 목록 안) |
+| tool.toml | `contract_version` 19, `[commands.register] network = true`(spine 은 단계가 `compute.network_stages` 에 있을 때만 오프라인 env 를 벗김 — 기존 `register` 단계는 그대로 오프라인), precheck 새 항목 `rights.download_allowed`·`inputs.fetch_covers`·`params.record_filters`, 오류 넷(옛 판 3 위생 시험이 `network_required` 이름을 금지해 내려받기 오프라인 오류는 `fetch_offline`) `rights_download_denied`(rights, 2)·`fetch_mismatch`(data, 1)·`fetch_offline`(environment, 2)·`network_unavailable`(environment, 1). **새 measure 없음**, `[compat].compatible_from = 12` 그대로(더하기만 — 판 18 이하 산출 바이트·params 해시 불변을 기존 시험이 봄) |
+
+### 25.2 배선(레시피·설정·원천 행)
+
+- **원천 행 넷**(`sources.toml` 끝 블록): `bench_haerae`·`bench_hrm8k`·`bench_mmlu_pro`·`bench_kite` — 평가 전용(`download`·`store`·`evaluate` = allow, `train`·`rag_index`·`serve_output`·`distribute` = deny), `terms_sha256` = SPDX license-list-data @31ba1a50 원문(기존 평가 벤치 `_intake` 사본과 같은 바이트 ㉠). 원천 행에는 키를 더 둘 수 없어서(spine 원천 키 목록) 내려받기 명세·거름은 config 에.
+- **config**: `config.yaml` `sources.use.bench_{haerae,hrm8k,mmlu_pro,kite}: true` · `compute.network_stages` 끝에 `intake_bench`(D2-0572 주석) · `config/ingest.yaml` `sources.fetch.<원천>`(판·파일·고정값 — 허브 API ㉡ 2026-11-20) · `sources.record_filters.bench_hrm8k`.
+- **레시피**: 새 단계 `intake_bench`(tool ingest, command register, run 넷 — 출력 `bench-<이름>-raw|text|qa`), 흐름 `research.yaml` 의 `uses` 에 더함. 기존 단계·run 의 입력·설정은 그대로. shim(`pmodel-ingest register --recipe`)은 `stages.register` 만 읽으므로 이 단계는 `pmodel run intake_bench` 로만.
+- **하위 선택과 근거**:
+
+| 벤치 | 받음 | 받지 않음(= 반입 제외) | 근거 |
+|---|---|---|---|
+| HAE-RAE 1.1 | 하위 일곱 2,202(standard_nomenclature 153·loan_words 169·rare_words 405·general_knowledge 176·history 188·proverbs_denoising 672·correct_definition_matching 439 ㉡ 카드 표) | csat_law 217·csat_geo 150·csat_socio 298·**reading_comprehension 936**(카드 「sourced from the CSAT」 — 수능 출처) · date_understanding 475 · lyrics_denoising 622 | D2-0567(수능 출처 하위 — 결정 글의 「csat_*」 에 카드가 수능 출처라 적은 독해 하위를 더함, 합 1,601 = 조사 §3.4 의 「수능 출처 1,601」) · D2-0566 |
+| HRM8K | csv 다섯 모두 — KSM 은 원천 칸 `category` 로 행 거름 | KSM 의 `category ∈ {KMO, KJMO, KMS, 수능/모의고사}` 1,084 행(허브 통계 ㉡: KMO 730·KJMO 62·KMS 82·수능/모의고사 210) | D2-0567 · 카드 KSM 출처(KMO·KJMO·CSAT·KMS·TQ). 남는 KSM = 전공수학 344(TQ = 교원임용경쟁시험 — 「수능·경시」 밖, 결정 글자대로 남김) |
+| MMLU-Pro | test 12,032 + validation 70 | 실행 스크립트(run_*.py)·eval.yaml | D2-0566 ② — 층화 2,000 은 eval 몫. 법 분야 = 원천 칸 `category`(src 에 보존) |
+| KITE | 한국어 고유 넷 × 25 = 100(culturally_aware_acrostic·honorifics·numbers·postposition) | translated_and_filtered 427 · culturally_aware_all(넷과 같은 100 — 겹쳐 받지 않음) | D2-0566 ③ |
+| SNU Ko-IFEval | — | 행 없음 | D2-0574 |
+
+- **D2-0571 ③ 의 두 하위(기존 반입은 고치지 않음 — 낡음 0)**: ① KBL 연도 없는 지식·추론 798 은 **이미 하위 이름이 따로** 있다 — `metadata.subset` = `knowledge/<과제>`(7 — 510) · `reasoning/<과제>`(4 — 288) ㉠(변호사시험은 `bar_exam/<분야>/<분야><연도>`). 별도 단위는 eval 설정 `units` 의 `subsets` 에 그 11 이름을 적는 일(ingest 변경 없음). ② KMMLU-Pro 법률/비법률 은 원천 칸 두 개가 `metadata.src` 에 그대로 있다 — `license_name`(자격 14) 기준이면 변호사·법무사·변리사·공인노무사 = **696**(조사 §2 의 「법률 696」과 같음 ㉠), `subject`(과목 61) 기준 「과목 이름에 법」이면 25 과목 1,174 ㉠. 어느 칸으로 가를지는 eval 단위 정의(조율자·contract-designer) — ingest 는 두 칸을 다 보존하므로 반입을 다시 하지 않는다.
+
+### 25.3 음성 대조(자기 시험이 보이는 것)
+
+- 반입에서 뺀 하위 파일(예: `csat_law…parquet`)이 반입 자리에 놓이면 받기 전에 멈춤(`inputs.fetch_covers` → `input_schema_mismatch`) — 명세가 허용 목록.
+- 거름의 값·열·하위가 원천에 없으면(오타·원천 변경) 시작 전에 멈춤(`record_exclusion_unmatched`) — 거름이 조용히 0 이 되지 않음(v1 `items_excluded` 대조의 교훈).
+- 자리의 파일이 바뀌었거나 받은 바이트가 고정값과 다르면 덮어쓰지 않고 멈춤(`fetch_mismatch`), 받을 것이 남았는데 오프라인이면 `fetch_offline`, 권리 download 가 allow 가 아니면 `rights_download_denied`.
+- 받는 도중 끊긴 뒤 다시 돌면 받은 파일은 두고 남은 것만 받음(남은 조각은 버림).
+
+### 25.4 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s04_evalset/run.py`)
+
+- **가져온 것**: HAE-RAE 의 `options` 가 파이썬 리스트 표기 글이고 정답이 `(B)` 꼴이라는 실측(v1 `_haerae_opts`, 2026-08-23 — 우리 모양 `choice_query_literal` 의 규칙; v1 이 따로 다룬 「 | 」 구분 꼴은 csat_* 셋뿐이라 반입하지 않음) · 선언한 제외가 실제로 걸렸는지 대조하는 규칙(v1 `items_excluded` 의 「never·stayed」 → `params.record_filters` 의 값 대조) · MMLU-Pro 의 test·validation 두 파일(v1 은 validation 을 범주별 5샷 예시로 씀 — eval 몫).
+- **버린 것**: 평가 단계 안에서 실행할 때마다 `hf_hub_download` 로 받던 것(판만 고정, 파일 sha 고정 없음, 네트워크가 평가 실행에 묶임) → 반입 단계에서 한 번, 파일마다 고정값 · 하위 제외를 평가 단계 설정(`subtasks_excluded`)으로 하던 것 → 반입 명세(받지 않음)와 원천 칸 거름 · id `haerae-<subtask>-<i:04d>` 직접 짓기 → 경로 + 위치(§18.3 ③).
+
+### 25.5 조율자가 돌릴 순서(실행은 pmodel 로만)
+
+1. `pmodel run intake_bench --sample rows:50` — 네 run 이 파일을 **모두 받고**(10,018,060 바이트 ㉠ 명세 크기 합) 표본 등록. 받은 뒤에는 같은 단계를 다시 돌려도 받지 않음.
+2. data-engineer 표본 검증(문항 글은 보고서에 싣지 않음 — 셈·id·해시) → 3. `pmodel run intake_bench`(전체) → 4. `pmodel decide` 승인 → 평가 배선(QCW 등)이 `bench-<이름>-qa@v<N>` 을 읽음.
+
+### 25.6 남은 것(보고)
+
+- 계약 문안 받기(contract-designer): §18.2 모양 표 넷 줄 · 파라미터 둘 · 새 검사·오류 이름 · types.toml 은 그대로.
+- eval 쪽(조율자): `eval.final_qc.bench.units` 의 하위 이름(위 표의 하위 = 파일 이름 줄기, 예 `history-00000-of-00001-9ad551d475d58413`·`ksm_test`·`test-00000-of-00001`·`culturally_aware_honorifics/test-00000-of-00001`), `snu_koifeval` 줄 지우기(D2-0574), KMMLU-Pro 가름 칸 고르기(25.2).
+- 실존 인물 차단 목록(casegen BL)은 계약이 **조율자 몫**(casegen.md §14.1 회차 표의 「BL | 조율자 | 실존 인물 차단 목록 파일 짓기·sha 고정」, 설정 `synth.case_application.name_blocklist = {path, sha256}`)이라 ingest 에 넣지 않음.

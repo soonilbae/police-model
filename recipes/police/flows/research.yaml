@@ -11,6 +11,7 @@ ends: [holdout_v01, holdout_v01_gen, rephrase_judge_compare, qagen_judge_compare
 #   fetch_models·model_import·model_gate 는 뺄 수 없음 — 기준점 단계(baseline_*)·compare_mix·token_census 가 model_import 산출을 입력으로 씀. baseline_main_fs·baseline_easy_fs 는 옛 holdout v0 의 승인된 묶음을 그대로 읽음(승인 산출물 보존).
 uses:
   - register
+  - intake_bench   # D2-0572 외부 평가 벤치 넷 반입(네트워크 단계 — 받기 한 번만) — ingest.md §25
   - convert
   - convert_pdf
   - convert_digits

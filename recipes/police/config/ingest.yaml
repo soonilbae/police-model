@@ -7,6 +7,67 @@ sources:
                                #   판 11(사람 결정 D2-0254 (라)): hf_smoltalk2_qwen3 run 도 **hf_aya 의 값을 그대로 가리킴**(Aya 의 언어를 물려받으므로 값은 이 한 곳 — 따로 키를 두지 않음, §16.4)
     hf_aya: [kor, eng]         # Aya 칸 language_code(ISO 639-3) — 한국어 361·영어 4,194 / 204,112건(실측 2026-10-29). 근거 D2-0250 (가)
     hf_oasst2: [ko, en]        # oasst2 칸 lang — 대화 경로의 **모든 발화**가 목록 안이어야 함(앞 발화가 다른 언어면 그 대화는 등록만). 남는 대화 40,501 / 85,318(실측 2026-10-29). 근거 D2-0250 (가)
+  fetch:                       # 【판 19 — 외부 평가 벤치 내려받기 명세, 사람 결정 D2-0572】 레시피 단계 intake_bench 가 읽음(ingest 파라미터 fetch — docs/tools/ingest.md §25).
+                               #   고정 판(40자 커밋)·파일마다 크기와 고정값(LFS = sha256, 그 밖 = git blob sha1 — 허브 API ㉡ 2026-11-20 조회)·라이선스 원문(SPDX license-list-data @31ba1a50, sha256 ㉠).
+                               #   명세에 없는 파일은 받지 않음(= 반입에서 뺀 하위). 값을 바꾸면 그 반입 run 만 새로 돎. 사람이 정한 범위를 옮긴 값 — 범위를 바꾸는 것은 사람 결정
+    bench_haerae:      # 하위 일곱 + 카드. 받지 않음(D2-0566·D2-0567): csat_law·csat_geo·csat_socio·reading_comprehension(수능 출처)·date_understanding·lyrics_denoising
+      hub: huggingface_dataset
+      repo: HAERAE-HUB/HAE_RAE_BENCH_1.1
+      revision: "b480e81024913f27783d2b05d2f0b10089db19ad"
+      dest: eval/HAE-RAE-1.1
+      files:
+        - {path: "README.md", size: 5193, git_oid: "f2a63c248c0a312d22f1e176669cdc78dd688003"}
+        - {path: "data/correct_definition_matching-00000-of-00001-65122a307e90d70a.parquet", size: 309258, sha256: "334ca9ecc7b0d18a924361ff2945e24a23f6de3a9fbb4f8592f0ba73a0bf6beb"}
+        - {path: "data/general_knowledge-00000-of-00001-7418d1a0b8c4a615.parquet", size: 46626, sha256: "b5155502f663bfdbaf55a2a67a2e04d7846d041e6621a9ff8641f44ea6044fbf"}
+        - {path: "data/history-00000-of-00001-9ad551d475d58413.parquet", size: 33500, sha256: "a56622cecfed13edef92e6277ebc84ec226f3351d26013fdcc321f5c19dde869"}
+        - {path: "data/loan_words-00000-of-00001-96ed08632b9a2ae8.parquet", size: 20826, sha256: "d79286b4136958e55bb48a462d051ce5120464261e4a542ed5725fcf16338abd"}
+        - {path: "data/proverbs_denoising-00000-of-00001-f274ad136676b2e3.parquet", size: 121192, sha256: "c337acf6331974c1f1520e2ad8d825a9f3d543abb398c39449a41a411c4b10fd"}
+        - {path: "data/rare_words-00000-of-00001-4f34314c09209524.parquet", size: 60088, sha256: "e39aa46cf120920642fac7e2e0fc1a812923dc465a65a88c681d751de99bed70"}
+        - {path: "data/standard_nomenclature-00000-of-00001-52814989a6843328.parquet", size: 21377, sha256: "c126dfa96bb551f5aad444bd1e9212535340f99907359b6bf169ebb366ce5e06"}
+      extras:
+        - {url: "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/CC-BY-NC-ND-4.0.txt", path: "_intake/LICENSE.CC-BY-NC-ND-4.0.txt", size: 17452, sha256: "4f3c4a321eb0c73182eee7afa3fe0111e24dec193f2d6febcf4207f26af26839"}
+    bench_hrm8k:       # csv 다섯 + 카드(LFS 아님 — git blob sha1 고정). KSM 의 수능·경시 행은 아래 record_filters 가 거름
+      hub: huggingface_dataset
+      repo: HAERAE-HUB/HRM8K
+      revision: "c360cabf8d733a82455565358b3dc965aab9ba8d"
+      dest: eval/HRM8K
+      files:
+        - {path: "HRM8K/gsm8k_test.csv", size: 721743, git_oid: "2901693b31b6aa471c09019b17634fbb1973ccb4"}
+        - {path: "HRM8K/ksm_test.csv", size: 956761, git_oid: "5b48ca85f563cc417291da558a5b539df26ca4f6"}
+        - {path: "HRM8K/math_do_test.csv", size: 1666846, git_oid: "87ea7feb39f46e9c74a71da94936a9aac51afe9a"}
+        - {path: "HRM8K/mmmlu_test.csv", size: 208216, git_oid: "c1224200ea8ebc95c258b615d5f75aa61fbb1b78"}
+        - {path: "HRM8K/omni-math_do_test.csv", size: 1559982, git_oid: "16f8652037fa342d62711896d5f96714d2aec0c9"}
+        - {path: "README.md", size: 4376, git_oid: "4dc8a0fa5a7c9ad7ba117cfd6972546b7fcfd8a4"}
+      extras:
+        - {url: "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt", path: "_intake/LICENSE.MIT.txt", size: 1078, sha256: "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"}
+    bench_mmlu_pro:    # test·validation + 카드. 받지 않음: run_*.py·eval.yaml(실행 코드·설정)
+      hub: huggingface_dataset
+      repo: TIGER-Lab/MMLU-Pro
+      revision: "b189ec765aa7ed75c8acfea42df31fdae71f97be"
+      dest: eval/MMLU-Pro
+      files:
+        - {path: "README.md", size: 11723, git_oid: "29e49a8b4c80bb3701e56f69acd89197f0eea371"}
+        - {path: "data/test-00000-of-00001.parquet", size: 4144185, sha256: "0e24a191921c2f453518a537a8b2117bd137e7714d4ef1565e9ba06c1ecb9ad8"}
+        - {path: "data/validation-00000-of-00001.parquet", size: 42857, sha256: "139423c23722e480c807ac4a191409a710cfce4eba744c1d641cf88e730e2078"}
+      extras:
+        - {url: "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt", path: "_intake/LICENSE.MIT.txt", size: 1078, sha256: "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"}
+    bench_kite:        # 한국어 고유 넷 + 카드. 받지 않음(D2-0566 ③): translated_and_filtered(일반 427)·culturally_aware_all(넷과 같은 100)
+      hub: huggingface_dataset
+      repo: junkim100/KITE
+      revision: "b02c5cf191a1fd2691b7154875fef46e2aeedc95"
+      dest: eval/KITE
+      files:
+        - {path: "README.md", size: 8069, git_oid: "ffc7359d3de8bd0737118c8c80f44d5ae37c4fad"}
+        - {path: "culturally_aware_acrostic/test-00000-of-00001.parquet", size: 12606, sha256: "2016e20eb37a434427e55d19831f0676777e217b523f833de857a627402d5c57"}
+        - {path: "culturally_aware_honorifics/test-00000-of-00001.parquet", size: 9142, sha256: "eb5ac69a4c4d61a7e05d9534fd7ed4c5b337ebd3c8bb0eec75373de295036f58"}
+        - {path: "culturally_aware_numbers/test-00000-of-00001.parquet", size: 8531, sha256: "7fbadd9d57f1c94058a57d021448f5794fafb61acc18f9d831659df399045d6f"}
+        - {path: "culturally_aware_postposition/test-00000-of-00001.parquet", size: 15075, sha256: "526b60ad83a30d0936a766937bf7b739af6330c181193dfe478d969ed9311f31"}
+      extras:
+        - {url: "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Apache-2.0.txt", path: "_intake/LICENSE.Apache-2.0.txt", size: 10280, sha256: "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"}
+  record_filters:              # 【판 19 — 원천 칸 거름, ingest 파라미터 record_filters — docs/tools/ingest.md §25】 하위의 원천 열 값으로 기록을 뺌(장부 declared — measure 로 셈)
+    bench_hrm8k:               # 사람 결정 D2-0567 — KSM 의 수능·경시 출처 제외. 값 = KSM 원천 칸 category 다섯 중 넷(카드 출처 KMO·KJMO·CSAT·KMS — 허브 통계 ㉡ 2026-11-20: KMO 730·KJMO 62·KMS 82·수능/모의고사 210)
+                               #   남는 값 = 전공수학 344(카드 출처 TQ = 교원임용경쟁시험 — 「수능·경시」 밖이라 결정 글자대로 남김; 빼려면 사람 결정)
+      - {subset: ksm_test, field: category, values: [KMO, KJMO, KMS, "수능/모의고사"], reason: out_of_scope_origin, decision: D2-0567}
   full_run_approval:           # 【사람이 적는 값 — 이 기계의 config.local.yaml 에 적음, 배포 값은 null】 일반 분야 학습 데이터 13원천의 **전체 실행 승인**(사람 결정 D2-0254 (가)·(마)).
                                #   13원천은 「표본 전용」으로 잠겨 있음 — 값이 null 이면 --sample 없는 실행을 도구가 거부(full_run_not_approved). 표본 결과를 사람에게 보고하고 사람이 「진행」을 정하면
                                #   「결정 번호@승인한 표본의 원본 목록(raw) 산출물 id 앞 12자」(꼴 D2-NNNN@<id 12자>)를 원천마다 적음 — 한글·PDF 변환의 *_full_run_approval 과 같은 꼴·같은 자리.

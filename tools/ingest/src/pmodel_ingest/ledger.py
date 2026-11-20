@@ -57,17 +57,20 @@ def extrapolate(sample: Mapping[str, Any] | None, wall: float, *, stage: str, fi
             "wall_seconds": round(fixed + parse_s * read_mult + build_s * build_mult, 1)}
 
 
-def declared_measure(exclusions: Any, hit_ids: Any) -> dict[str, Any] | None:
+def declared_measure(exclusions: Any, hit_ids: Any, filters: Any = (), filtered: Any = None) -> dict[str, Any] | None:
     """measure ingest.records_declared_excluded(판 15 §21.2) = {total, by_reason{answer_conflict, duplicate_item}, by_decision{<D2-NNNN>: n}, ids[]}.
-    exclusions = 파라미터 record_exclusions(비면 null), hit_ids = 이 단계가 실제로 뺀 src_item_id(raw 는 빈 목록 — 0 값 dict). 정렬은 코드포인트 순."""
-    if not exclusions:
+    exclusions = 파라미터 record_exclusions, hit_ids = 이 단계가 실제로 뺀 src_item_id(raw 는 빈 목록 — 0 값 dict). 정렬은 코드포인트 순.
+    판 19(§25): filters = 파라미터 record_filters, filtered = hit_ids 가운데 원천 칸 거름으로 뺀 것 → 규칙 번호 — 거름이 있으면 by_reason 에
+    out_of_scope_origin 칸이 더해짐(거름이 없는 run 은 판 15 모양 그대로). 둘 다 비면 null."""
+    if not exclusions and not filters:
         return None
     by = {(x.id if hasattr(x, "id") else x["id"]): x for x in exclusions}
+    flt = dict(filtered or {})
     ids = sorted(set(hit_ids))
-    br = dict.fromkeys(("answer_conflict", "duplicate_item"), 0)
+    br = dict.fromkeys(("answer_conflict", "duplicate_item", *(("out_of_scope_origin",) if filters else ())), 0)
     bd: dict[str, int] = {}
     for i in ids:
-        x = by[i]
+        x = by[i] if i in by else filters[flt[i]]
         reason = x.reason if hasattr(x, "reason") else x["reason"]
         dec = x.decision if hasattr(x, "decision") else x["decision"]
         br[reason] += 1
