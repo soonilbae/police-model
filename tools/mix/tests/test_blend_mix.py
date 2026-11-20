@@ -68,8 +68,8 @@ def test_end_to_end_shares_epochs_and_ledgers(base: Path) -> None:
     assert led["in"] == led["out"] + sum(led["dropped"].values())
     qa = m["mix.blend_ledger"]["qa"]
     assert (
-        qa["in"] == 8 + 72 and qa["dropped"]["exclude_doc_v01"] == 1 + 9
-    )  # 규칙 1 + 생성 3 조각 × 3 꼴(law:0007)
+        qa["in"] == 72 + 72 and qa["dropped"]["exclude_doc_v01"] == 9 + 9
+    )  # 규칙(판 8 §23 — rule_qa) 3 조 × 3 꼴 + 생성 3 조각 × 3 꼴(law:0007)
     # 꼴 몫 상한(풀어 둔 값)은 지켜지고, 붙인 문답이 있음
     assert m["mix.qa_attach"]["total"]["attached"] > 0
     assert sh["qa_type.law.model_generated"]["realized"] <= 0.7 + 1e-9
@@ -127,9 +127,10 @@ def _repo_caps() -> dict[str, Any]:
 
 
 def test_repo_qa_type_caps_refuse_generated_only_branch(world: BF.World) -> None:
-    """저장소 값(판정 과제 꼴 ≤ 0.15 · 모델 생성 ≤ 0.30)은 합이 1 이 안 돼 법령 갈래에 문답을 붙일 수 없음 → share_unmet(D2-0522 Q2-175 ①)."""
+    """저장소 값(판정 과제 꼴 ≤ 0.15 · 모델 생성 ≤ 0.30)은 합이 1 이 안 돼 규칙 문답이 없는 법령 갈래에 문답을 붙일 수 없음 → share_unmet
+    (D2-0522 Q2-175 ①). 판 8 §23(회차 M5) 뒤: 규칙 문답(rule_qa)을 주면 같은 상한으로 붙음 — 이 시험은 rule_qa 를 뺀 음성 대조."""
     v = BF.config_views({"cpt.qa_type_caps": _repo_caps(), "cpt.budget_tokens": 1})
-    rc, st, _e = BF.run_blend(world, world.root / "neg-caps", world.params(v))
+    rc, st, _e = BF.run_blend(world, world.root / "neg-caps", world.params(v, rule_qa=[]))
     err, items, msg = _fail(st)
     assert rc == 2 and err == "share_unmet" and "inputs.shares_feasible" in items
     assert "law" in msg and "하나도 붙일 수 없습니다" in msg

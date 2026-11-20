@@ -105,3 +105,4 @@
 - [project-eval-qc3-d2-0571.md](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 뺌: 묶음 group_id 가 정답 조·meta 닫힘·fq-2·보기 수 섞인 fixture 함정·status 전후 법
 - [project-mix-v8-m4.md](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전부 링크·sft 꼴 검사가 재료 검사보다 먼저·status 전후 법·실규모 어림은 census
 - [project-cpt-c1-schedule.md](project-cpt-c1-schedule.md) — cpt C1: CPU 구동기로 cli 전 경로·옛 코드 골든 대조, 진짜 blend 에 blocklist_residual 없음, init native 거부 결함
+- [project-mix-m5-ruleqa.md](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 0 무너짐(표본 건조 함정)·python -I 는 PYTHONPATH 무시·차단목록 부모 구현 누락·blocklist_residual

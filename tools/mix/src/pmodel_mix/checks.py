@@ -124,19 +124,24 @@ BLEND_ONLY_MEASURES = frozenset(
 )
 #: 판 8 §26.4 — 차단 재료(bm-1) measure 둘: sft·blend·rl 이 냄(동결 cpt·count 는 내지 않음)
 BM1_MEASURES = frozenset({"mix.block_material", "mix.blocklist_dropped_by_input_source"})
-BLEND_MEASURES = BLEND_ONLY_MEASURES | {
-    "mix.datasets",
-    "mix.tokens_total",
-    "mix.shares",
-    "mix.config_reads",
-    "mix.exposure",
-    "mix.eval_marked_residual",
-    "mix.eval_similar",
-    "mix.v01",
-    "mix.blocklist_dropped_by_source",
-    *BM1_MEASURES,
-    *SFT_SHARED_MEASURES,
-}
+BLEND_MEASURES = (
+    BLEND_ONLY_MEASURES
+    | {
+        "mix.datasets",
+        "mix.tokens_total",
+        "mix.shares",
+        "mix.config_reads",
+        "mix.exposure",
+        "mix.eval_marked_residual",
+        "mix.eval_similar",
+        "mix.v01",
+        "mix.blocklist_dropped_by_source",
+        "mix.blocklist_residual",  # binidx.exclusions_applied(types.toml — 소비자 cpt, D2-0576 ① — 회차 M5)
+        "mix.blocklist_dropped",
+        *BM1_MEASURES,
+        *SFT_SHARED_MEASURES,
+    }
+)
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
 RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
 CPT_MEASURES = (

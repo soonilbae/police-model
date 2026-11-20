@@ -408,8 +408,11 @@ class BlendParams(BaseModel):
             "(blend) 생성 문답(synthetic_jsonl — qagen 재거름·판 3.7 이상 산출) 참조 목록"
         ),
     )
-    derived: list[ArtRef] = Field(
-        default=[], json_schema_extra=_d("파생 학습 과제(training_jsonl) 참조 목록")
+    rule_qa: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(blend) CPT 규칙 문답(cpt_qa_jsonl — trainset cpt, 원천마다 하나) 참조 목록 — 레코드 attach 의 조각 뒤에 붙임(판 8 §23·§29)"
+        ),
     )
     rephrase: list[ArtRef] = Field(
         default=[],
@@ -443,7 +446,10 @@ class BlendParams(BaseModel):
         json_schema_extra=_d("(blend) config cpt.replay_ratio — 되새김 명목 비율"),
     )
     epochs_max: dict[str, int] = Field(
-        default={}, json_schema_extra=_d("(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수")
+        default={},
+        json_schema_extra=_d(
+            "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수. 0 = 그 그룹 문서를 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29)"
+        ),
     )
     epochs_group: dict[str, list[str | GroupMember]] | None = Field(
         default=None,
