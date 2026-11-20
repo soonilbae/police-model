@@ -1,7 +1,7 @@
 {
-  "rule": "fq-1",
+  "rule": "fq-2",
   "review_form": "fq-review-1",
-  "doc": "최종 평가 품질 확인(docs/tools/eval.md §24). 이 파일의 바이트 sha256 = 시트·제외 목록 머리 rule_sha256. 한 이름(fq-1)의 뜻은 바꾸지 않음 — 고치면 이름을 올림(fq-2).",
+  "doc": "최종 평가 품질 확인(docs/tools/eval.md §24). 이 파일의 바이트 sha256 = 시트·제외 목록 머리 rule_sha256. 한 이름의 뜻은 바꾸지 않음 — 고치면 이름을 올림. fq-2 = fq-1 + KCL(민법) 단위에 law_current(사람 결정 D2-0571 ④).",
   "families": {
     "mcq": {"blind": ["match", "mismatch", "abstain"], "checks": ["single_answer", "not_ambiguous", "not_broken", "time_ok"]},
     "short": {"blind": ["match", "partial", "mismatch", "abstain"], "checks": ["single_answer", "not_ambiguous", "not_broken"]},
@@ -27,6 +27,7 @@
     "kbl_2019on": ["law_current"],
     "kbl_pre2019": ["law_current"],
     "kmmlu_pro_law": ["law_current"],
+    "kcl": ["law_current"],
     "hrm8k_translated": ["translation_ok"],
     "koifeval": ["translation_ok"],
     "kosimpleqa": ["time_ok"]

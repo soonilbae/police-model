@@ -384,15 +384,13 @@ def build_held(
                 "context": "\n\n".join(ctxs) if ctxs else None,
                 "instruction": "\n".join(i for i in ins if i) or None,
             },
-            {
-                "line_tasks": [str(x["task"]) for x in lns],
-                "group_id": lns[0].get("group_id"),
-                "stratum": lns[0].get("stratum"),
-            },
+            {"line_tasks": [str(x["task"]) for x in lns]},
             {
                 "expected": {str(x["task"]): x.get("expected") for x in lns},
                 "gold": {str(x["task"]): x.get("gold") for x in lns},
             },
+            # 묶음 표지는 열쇠 쪽에만 — 법령 근거 찾기의 group_id 는 정답 조(law:<법령 조>), 기한 계산은 규칙 id(D2-0571 ② 와 같은 이유)
+            {"group_id": lns[0].get("group_id"), "stratum": lns[0].get("stratum")},
         )
 
     if task != "deadline":
@@ -582,7 +580,8 @@ def stratified(
 
 
 def finish(b: Built, seed: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(rows, key) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>)."""
+    """(rows, key) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). rows 에는 원 문항 id 가 없다(사람 결정 D2-0571 ② — 원천 id 가 정답을
+    드러내는 벤치가 있음: KoBBQ 의 -amb-·-dis-). row_id ↔ 문항 id 대응은 열쇠(key)에만."""
     ents = sorted(b.entries, key=lambda e: (order_key(b.scope, seed, e["item_id"]), e["item_id"]))
     rows, keys = [], []
     for i, e in enumerate(ents, 1):
@@ -590,7 +589,6 @@ def finish(b: Built, seed: str) -> tuple[list[dict[str, Any]], list[dict[str, An
         rows.append(
             {
                 "row_id": rid,
-                "item_id": e["item_id"],
                 "source": e["source"],
                 "unit": e["unit"],
                 "family": e["family"],

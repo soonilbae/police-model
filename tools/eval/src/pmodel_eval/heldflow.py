@@ -66,6 +66,7 @@ FOREIGN = (
     "position",
     "bootstrap_n",
     "forms",
+    "qc",
     "qa",
     "pool",
     "sheet",
