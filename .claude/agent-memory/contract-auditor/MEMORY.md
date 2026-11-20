@@ -31,3 +31,4 @@
 - [eval §21 최종 평가 넓히기 감사](project_eval_s21_audit.md) — 2026-11-19 S1~S18 · 재감사 S19~S27(S19 판 고정 검사가 trainset 의 없는 부모를 봄), 다음 S28 · docs/reviews 는 gitignore
 - [생성 갈래 생산 계약 감사](project_geneval_contract_audit.md) — GA1~GA34 · 판 2 재감사 GA35~GA47(GA35 Q2-193 이 sftgen·trainset 21 단계 낡게 함·GA36 ④ 묶음 거부), 다음 GA48
 - [설정 변경의 낡음 세기](feedback_config_change_staleness.md) — 설정 목록·사전에 칸 더함 예고 시 그 키를 받는 단계·cache_ignore 대조(Q2-193 21 단계 사례)
+- [사전학습 계획 계약 감사](project_cpt_mix_plan_audit.md) — 2026-11-20 b6c2007 mix §27·cpt §15: PT1~PT16(PT1 감쇠 바닥 순환·PT3 망각 경보 벤치 D2-0566 어긋남), 다음 PT17
