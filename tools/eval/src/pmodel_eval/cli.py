@@ -5,6 +5,7 @@
     python -m pmodel_eval evaluate --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_eval forms|formcheck --params … --out … --run-dir … [--precheck-only]   (문항 꼴 표지 — docs/tools/eval.md §18)
     python -m pmodel_eval heldsuite --params … --out … --run-dir … [--precheck-only]   (떼어 둔 몫 평가 묶음 — docs/tools/eval.md §21.3)
+    python -m pmodel_eval qcsheet|qcapply --params … --out … --run-dir … [--precheck-only]   (최종 평가 품질 확인 — docs/tools/eval.md §24)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -476,6 +477,16 @@ def main(argv: list[str] | None = None) -> int:
     hs.add_argument("--run-dir", required=True)
     hs.add_argument("--corpus-dir")
     hs.add_argument("--precheck-only", action="store_true")
+    for qn, qh in (
+        ("qcsheet", "확인할 문항 → qc_sheet(판정 시트 — 정답 모르고 풀 칸 rows · 열쇠 key)"),
+        ("qcapply", "판정한 시트 + 두 판정 파일·열람 장부 → qc_exclusions(글 없는 제외 목록)"),
+    ):
+        q = sub.add_parser(qn, help=qh)
+        q.add_argument("--params", required=True)
+        q.add_argument("--out", required=True)
+        q.add_argument("--run-dir", required=True)
+        q.add_argument("--corpus-dir")
+        q.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -490,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return heldflow.cmd_run(a, argv)
+    if a.cmd in ("qcsheet", "qcapply"):
+        from . import qcflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return qcflow.cmd_run(a.cmd, a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

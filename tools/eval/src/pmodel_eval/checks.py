@@ -33,7 +33,7 @@ from ._vendor import access as A
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
-from .params import EvalParams
+from .params import QC_ONLY_KEYS, EvalParams
 from .runtime import (
     Fail,
     Finding,
@@ -224,6 +224,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
         d.pop(k, None)
     for k in HELD_ONLY_KEYS:  # heldsuite 전용 칸 — evaluate 정체성에 없음
         d.pop(k, None)
+    for (
+        k
+    ) in QC_ONLY_KEYS:  # qcsheet·qcapply 전용 칸(eval.md §24) — evaluate 정체성에 없음(바이트 불변)
+        d.pop(k, None)
     if p.forms is None:  # 표지 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §18.6)
         d.pop("forms", None)
     return d
@@ -411,6 +415,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "params.schema",
             "param_invalid",
             f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(heldsuite 명령의 입력·설정입니다)",
+        )
+        return plan
+    foreign = [k for k in QC_ONLY_KEYS if raw_params.get(k) is not None]
+    if foreign:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(qcsheet·qcapply 명령의 입력·설정입니다)",
         )
         return plan
     for k, allowed in IMPLEMENTED.items():
@@ -1114,6 +1126,13 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
+        if body.get("role") in (
+            "qc_sheet",
+            "qc_exclusions",
+        ):  # qcsheet·qcapply 명령의 산출(eval.md §24)
+            from . import qcflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return qcflow.postcheck(art, body["role"], body["params"], root)
         if body.get("role") == "held_suite":  # heldsuite 명령의 산출(eval.md §21.3)
             from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 

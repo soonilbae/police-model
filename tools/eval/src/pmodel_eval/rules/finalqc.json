@@ -1,0 +1,54 @@
+{
+  "rule": "fq-1",
+  "review_form": "fq-review-1",
+  "doc": "최종 평가 품질 확인(docs/tools/eval.md §24). 이 파일의 바이트 sha256 = 시트·제외 목록 머리 rule_sha256. 한 이름(fq-1)의 뜻은 바꾸지 않음 — 고치면 이름을 올림(fq-2).",
+  "families": {
+    "mcq": {"blind": ["match", "mismatch", "abstain"], "checks": ["single_answer", "not_ambiguous", "not_broken", "time_ok"]},
+    "short": {"blind": ["match", "partial", "mismatch", "abstain"], "checks": ["single_answer", "not_ambiguous", "not_broken"]},
+    "set": {"blind": ["match", "partial", "mismatch", "abstain"], "checks": ["answerable", "law_current", "not_broken"]},
+    "grounding": {"blind": ["match", "mismatch", "abstain"], "checks": ["evidence_supports", "not_ambiguous", "law_current", "not_broken"]},
+    "ifeval": {"blind": ["match", "mismatch", "abstain"], "checks": ["label_matches_instruction", "scorer_params_ok", "not_broken"]},
+    "rule": {"blind": null, "checks": ["in_force_window", "computation_ok"]},
+    "calc": {"blind": ["match", "mismatch", "abstain"], "checks": ["not_ambiguous"]}
+  },
+  "check_names": ["single_answer", "not_ambiguous", "not_broken", "time_ok", "law_current", "translation_ok", "answerable", "polarity_ok", "evidence_supports", "label_matches_instruction", "scorer_params_ok", "in_force_window", "computation_ok"],
+  "polqa": {"family": "mcq", "extra_checks": ["law_current"]},
+  "held_tasks": {
+    "case": {"family": "set", "extra_checks": []},
+    "law_basis": {"family": "short", "extra_checks": ["law_current"]},
+    "issue": {"family": "set", "extra_checks": ["polarity_ok"]},
+    "grounding": {"family": "grounding", "extra_checks": []},
+    "prec_articles": {"family": "set", "extra_checks": []},
+    "deadline": {"family": "calc", "rule_family": "rule", "extra_checks": []}
+  },
+  "bench_kind_family": {"choice": "mcq", "graded": "mcq", "boolean": "mcq", "free": "short", "prompt_only": "ifeval"},
+  "bench_family_override": {"bench_kcl": {"prompt_only": null}},
+  "unit_extra_checks": {
+    "kbl_2019on": ["law_current"],
+    "kbl_pre2019": ["law_current"],
+    "kmmlu_pro_law": ["law_current"],
+    "hrm8k_translated": ["translation_ok"],
+    "koifeval": ["translation_ok"],
+    "kosimpleqa": ["time_ok"]
+  },
+  "codes": {
+    "fail": ["gold_wrong", "multi_answer", "ambiguous", "broken_text", "law_changed", "precedent_changed", "law_unverifiable", "time_bound", "translation", "not_answerable", "evidence_weak", "label_mismatch", "scorer_params", "rule_not_in_force", "rule_wrong"],
+    "pass": ["self_error"],
+    "apply": ["split", "scope_extra", "rule_sample_failed"],
+    "pre": ["pre_dup_options", "pre_empty_option", "pre_answer_outside", "pre_no_question"]
+  },
+  "pre_order": ["pre_no_question", "pre_empty_option", "pre_dup_options", "pre_answer_outside"],
+  "judges": ["agent-A", "agent-B"],
+  "basis_max_chars": 200,
+  "leak_window": 20,
+  "fingerprint_prefix_bytes": 8,
+  "near_option_ratio": 0.9,
+  "row_order": "sha256(fqc:<scope>:<seed>:<item_id>)",
+  "row_id": "r<5자리 순번>-<sha256(item_id) 앞 6>",
+  "policy": {"polqa": "checked_only", "held": "checked_only", "bench_full": "checked_only", "bench_sample": "drop_failed"},
+  "adoption": {
+    "row_pass": "두 판정자 모두 verdict = pass. 한쪽이라도 fail 이면 제외 — 사유 = 두 판정자 코드(self_error 뺌)의 합집합, 엇갈리면 split 을 더함. 세 번째 판정자 없음",
+    "deadline": "규칙 행이 통과하지 않으면 그 규칙 문항 전부 제외(규칙 행 사유). 표본 문항이 하나라도 제외되면 그 규칙의 나머지 문항도 제외(rule_sample_failed). 표본에 들지 않은 문항은 규칙과 표본이 통과하면 통과",
+    "bench_unit": "n = 단위 행 − 두 판정자 모두 abstain 인 행 · 결함 = defect_rule(agreed: 두 판정자 모두 fail · not_adopted: 통과 못 한 행) · 포함 ⇔ Wilson 95% 상한(결함, n) ≤ defect_upper_max(n = 0 이면 포함 아님)"
+  }
+}

@@ -49,3 +49,4 @@
 - [T8 노출 정규화 검증 2026-11-19](project_t8b_leak_norm_check.md) — 수지·재현 일치, 오탐 0/54, 남는 노출 0.8%(제 없는 조 표기 301), t8b/de
 - [T8 최종 산출 검증 2026-11-20](project_t8c_leak2_final_check.md) — 통과·남는 노출 엄격 17(0.04%)·변이 포함 약 0.2%·5조의3 1항 공백 결함 2건, t8c/de
 - [casegen CG1 건조 점검 2026-11-20](project_casegen_cg1_check.md) — 누범 기준일·인용형 누락 11·구법 부풀림·합계 금액·토큰 오탐, cg1_rules.py
+- [qcsheet 건조 실행 검증 2026-11-20](project_qcsheet_dry_check.md) — 7벤치·case 전부 일치, KoBBQ id 누출·koifeval kwargs 없음·KCL law_current 없음

@@ -32,7 +32,7 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
-from .params import EvalParams
+from .params import QC_ONLY_KEYS, EvalParams
 from .runtime import (
     ALL_ALLOW,
     Fail,
@@ -429,7 +429,7 @@ def sheet_boundary(
 
 
 def _foreign_problems(raw: Mapping[str, Any], command: str, plan: FormsPlan) -> None:
-    bad = [k for k in (*FOREIGN[command], *HELD_FOREIGN) if raw.get(k) is not None]
+    bad = [k for k in (*FOREIGN[command], *HELD_FOREIGN, *QC_ONLY_KEYS) if raw.get(k) is not None]
     if command == "formcheck" and raw.get("forms_seed") not in (None, 0):
         bad.append("forms_seed")
     if raw.get("fewshot_seed") is not None:

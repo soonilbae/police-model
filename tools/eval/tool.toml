@@ -22,6 +22,17 @@
 #   ④ deadline 은 seed 만(size·strata 없음 — 규모 = 채택 규칙 수 × deadline.per_rule), 줄 stratum = 규칙 id, group_id = calc:<rule_id>
 # 사람 결정 D2-0557 ①(eval.md §23.1): 판례 정답 노출 판정을 새 모듈 precleak.py(정본 — trainset 이 바이트 같은 사본)로 옮기고 법령 이름 정규화 대조를 더함(판 prec-leak-2) —
 #   규칙 hs-prec-2 → hs-prec-3 · hs-issue-1 → hs-issue-2(노출 표시). heldsuite 산출은 아직 없음(낡을 run 없음). evaluate·forms·formcheck 경로 밖 — [compat] 그대로.
+# 최종 평가 품질 확인 회차 QC1·QC2(docs/tools/eval.md §24 — D2-0564·D2-0566·D2-0567·D2-0569): 명령 qcsheet·qcapply, 산출 타입 qc_sheet·qc_exclusions, 규칙 fq-1(rules/finalqc.json).
+#   계약 문안(§24.7·§24.8·§24.10)과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 산출 역할 이름 qc_sheet·qc_exclusions(계약 sheet·qc) — sheet 는 formcheck 입력 역할, qc 는 QC3 의 evaluate 입력 역할과 겹침(pdf2md md_in 선례).
+#      qcapply 의 시트 입력 역할 = judged_sheet(계약 sheet — 같은 이유)
+#   ② 씨앗 칸 qc_seed(글 — config eval.final_qc.seed = "fqc-v01") — 계약의 seed 는 heldsuite 의 정수 seed 칸과 이름이 겹침
+#   ③ bench 의 선택 입력 bench_text(지문 문서 — KBL 288·KoBBQ 전부가 doc_ref 지문 문항이라 계약의 bench_qa 하나로는 지문이 빠짐)
+#   ④ 시트 머리의 법령 기준 칸 이름 ref_texts(계약 law_ref — 공용 타입 사전의 분야 어휘 규칙) · 선거름으로 뺀 문항 id 목록 pre_excluded_items(qcapply 가 pre_<검사> 줄을 내려면 id 가 필요)
+#   ⑤ units 원소에 subsets(단위에 드는 반입 하위 이름 — 계약 주석의 「하위 이름은 반입 회차 뒤 채움」의 자리)
+#   ⑥ 사유 코드 하나 더함: rule_sample_failed(기한 계산 표본이 제외돼 같은 규칙의 나머지 문항을 뺄 때 — 계약 §24.4.5 ③ 의 사유 이름이 없었음)
+#   ⑦ 기계 선거름은 bench 범위만(polqa 는 eval.qc_covers_gate 가 2026 전 기록·gate 전부를 행으로 요구, held 는 이미 고른 묶음)
+#   ⑧ 도구 고유 종료 검사 이름에 도구 접두(계약 qc.sheet_recheck·qc.covers_gate·qc.recheck → eval.qc_sheet_recheck·eval.qc_covers_gate·eval.qc_recheck — 계약 시험의 이름 규칙)
 
 [tool]
 name = "eval"
@@ -34,7 +45,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3) — 셋 다 CPU·엔진 없음. serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -219,6 +230,65 @@ required = false
 carries_rights = false
 commands = ["heldsuite"]
 
+# ── 최종 평가 품질 확인(eval.md §24) — 모두 선택, 범위마다 필요한 역할은 precheck inputs.scope_roles. 봉인 묶음(eval_suite)은 받지 않음(§24.3 ①) ──
+[[consumes]]
+type = "qa_jsonl"
+role = "exam_qa"                       # qcsheet polqa: 기출 두 반입(2022~2025·2026 — 판 고정 @v<N>). 시트에 글을 실음
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["qcsheet"]
+
+[[consumes]]
+type = "text_jsonl"
+role = "exam_text"                     # qcsheet polqa: 기출 반입 글(지문 문항의 지문)
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["qcsheet"]
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "law_ref"                       # qcsheet: 현행 법령 대조 기준(prep 법령·판례 정제) — 제어, 시트 머리에 기록만(봉인 범위 지문 파일에서 이 글과 같은 창을 뺌)
+required = false
+many = true
+carries_rights = false
+commands = ["qcsheet"]
+
+[[consumes]]
+type = "held_suite"
+role = "held"                          # qcsheet held: 떼어 둔 몫 묶음 하나(판 고정) · qcapply held 범위: 시트를 지은 같은 판(inputs.sheet_suite_match)
+required = false
+carries_rights = true
+action = "evaluate"
+commands = ["qcsheet", "qcapply"]
+
+[[consumes]]
+type = "qa_jsonl"
+role = "bench_qa"                      # qcsheet bench: 평가 전용 반입 하나(rights.train = deny ∧ evaluate ≠ deny — inputs.bench_eval_only)
+required = false
+carries_rights = true
+action = "evaluate"
+commands = ["qcsheet"]
+
+[[consumes]]
+type = "text_jsonl"
+role = "bench_text"                    # qcsheet bench 의 선택 입력: 같은 반입의 글(지문 문항이 있는 벤치 — 머리 주석 ③)
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["qcsheet"]
+
+[[consumes]]
+type = "qc_sheet"
+role = "judged_sheet"                  # qcapply: 두 판정자가 판정한 시트(판 고정 — 판정 파일 이름의 12자 = 이 content_id 앞 12)
+required = false
+carries_rights = false
+commands = ["qcapply"]
+
 [[produces]]
 type = "eval_results"
 role = "results"
@@ -284,6 +354,30 @@ postcheck = ["layout.held_shards", "jsonl.parse_utf8", "held.required_fields", "
              "eval.held_recompute", "eval.held_gold_passes", "eval.calc_disjoint_from_train", "eval.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "qc_sheet"
+role = "qc_sheet"                      # 판정 시트(정답 모르고 풀 칸 rows · 열쇠 key · 봉인 범위는 leak/fingerprint.bin) — 글을 실어 재료 입력의 권리를 내림
+commands = ["qcsheet"]
+provenance_class = "derived"
+parents = [{ role = "exam_qa", from = "exam_qa", carries_rights = true, optional = true },
+           { role = "exam_text", from = "exam_text", carries_rights = true, optional = true },
+           { role = "law_ref", from = "law_ref", carries_rights = false, optional = true },
+           { role = "held", from = "held", carries_rights = true, optional = true },
+           { role = "bench_qa", from = "bench_qa", carries_rights = true, optional = true },
+           { role = "bench_text", from = "bench_text", carries_rights = true, optional = true }]
+postcheck = ["sheet.fields", "jsonl.parse_utf8", "text.nfc", "qc.rule_known", "eval.qc_sheet_recheck", "eval.qc_covers_gate", "eval.no_eval_text", "eval.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "qc_exclusions"
+role = "qc_exclusions"                 # 글 없는 제외 목록(문항 id · 통과/제외 · 사유 코드 · 벤치 단위 판정)
+commands = ["qcapply"]
+provenance_class = "derived"
+parents = [{ role = "judged_sheet", from = "judged_sheet", carries_rights = false },
+           { role = "held", from = "held", carries_rights = false, optional = true }]
+postcheck = ["qc.fields", "jsonl.parse_utf8", "qc.no_text", "qc.policy_known", "eval.qc_recheck", "eval.no_eval_text", "eval.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "inputs.one_model", "access.sealed_token", "tokenizer.probes_match", "upstream.revoked", "rights.evaluate_allowed",
@@ -292,6 +386,8 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "judgments.pinned", "judgments.matches_sheet", "judgments.filled",
          "held.params_consistent", "inputs.task_roles", "inputs.registry_version", "inputs.registry_qa_lineage", "inputs.law_train_pin", "inputs.one_source_each",
          "inputs.exclude_suite_match", "inputs.calc_sheet_pin", "inputs.review_pin", "inputs.rule_articles_present", "held.calc_templates",
+         "qc.params_consistent", "inputs.scope_roles", "inputs.gate_ids_fixed", "inputs.heldout_source_present", "inputs.bench_eval_only", "inputs.units_known",
+         "inputs.context_present", "qc.rule_known", "inputs.sheet_suite_match", "inputs.review_matches", "inputs.access_ledger", "review.no_item_text",
          "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -331,7 +427,23 @@ calc_rl = { type = "object", required = false, nullable = true, fields = { ref =
 calc_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "heldsuite deadline 의 trainset 규칙표 판정 시트 audit_sheet 참조(제어 — calc_sft·calc_rl 의 resolved_config 입력 참조 calc_sheet 와 같은 판: inputs.calc_sheet_pin)" }
 deadline = { type = "object", required = false, nullable = true, fields = { base_window = { from = "string", to = "string" }, per_rule = "int" }, doc = "heldsuite deadline 설정(config eval.held_suites.deadline — base_window{from, to}·per_rule). deadline 필수, 다른 과제는 주지 않음" }
 rule_calc = { type = "object", required = false, nullable = true, fields = { per_rule_max = "int?", reviewers = "int?", filled_path = "string?", filled_sha256 = "string?" }, doc = "heldsuite deadline 의 규칙 채택 판정 파일(config trainset.rule_calc 그대로 — filled_path·filled_sha256·reviewers; per_rule_max 는 받기만 하고 정체성에서 뺌). deadline 필수" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만" }
+scope = { type = "string", required = false, nullable = true, enum = ["polqa", "held", "bench"], doc = "qcsheet 의 범위(config eval.final_qc.scope_ids 의 배선 값, eval.md §24.7) — qcsheet 필수. 범위마다 받는 입력 역할이 정해져 있음(precheck inputs.scope_roles)", implemented = ["polqa", "held", "bench"] }
+qc_seed = { type = "string", required = false, nullable = true, min_length = 1, doc = "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸)" }
+exam_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet polqa 의 기출 반입 qa_jsonl 참조들(2022~2025 반입·2026 반입 — 판 고정 @v<N>, 글을 실음)" }
+exam_text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet polqa 의 기출 반입 글 text_jsonl 참조들(지문 문항의 지문 — doc_ref 문서)" }
+law_ref = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet 의 현행 법령 대조 기준(제어 — prep 법령·판례 정제 clean_text_jsonl 참조들, 시트 머리에 content_id·만든 날을 기록만). polqa·held 필수, bench 선택" }
+gate_ids = { type = "object", required = false, nullable = true, doc = "qcsheet polqa 의 고정 gate 목록 — 승인된 pbench suite-tune-v0 의 measure pbench.dev 통째(params_from_art). exam_split.gate_ids 를 읽고 그 sha256 을 gate_ids_sha256 과 대조(inputs.gate_ids_fixed)" }
+gate_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^[0-9a-f]{64}$", doc = "qcsheet polqa 의 gate 목록 고정 기록(config holdout.final_aux_gate_ids_sha256 — 정렬한 id 를 개행으로 이은 글의 sha256)" }
+final_heldout_sources = { type = "array", required = false, nullable = true, items = "string", doc = "qcsheet polqa 의 2026 원천 이름들(config holdout.final_heldout_sources) — 이 원천의 반입 기록은 전부 시트 행" }
+held = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet held·qcapply(held 범위) 의 떼어 둔 몫 평가 묶음 held_suite 참조(판 고정 @v<N> — qcapply 는 시트를 지은 같은 판: inputs.sheet_suite_match)" }
+bench_qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet bench 의 평가 전용 반입 qa_jsonl 참조 하나(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only)" }
+bench_text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet bench 의 선택 입력 — 같은 반입의 글 text_jsonl 참조들(지문 문항이 있는 벤치만 — 지문이 필요한 기록이 있는데 없으면 input_invalid)" }
+units = { type = "array", required = false, nullable = true, items = "object", fields = { unit = "string", mode = "enum(sample|full)", n = "int?", stratified_n = "int?", subsets = "array[string]?" }, doc = "qcsheet bench 의 판정 단위(config eval.final_qc.bench.units.<벤치>) — 단위마다 {unit, mode(sample|full), n, stratified_n, subsets}. 한 벤치의 단위는 모두 sample 이거나 모두 full" }
+calc_sample_per_rule = { type = "int", required = false, nullable = true, minimum = 1, doc = "qcsheet held(기한 계산 묶음)의 규칙마다 끝에서 끝까지 확인할 문항 수(config eval.final_qc.deadline.sample_per_rule). 기한 계산 묶음일 때만 필수" }
+judged_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcapply 의 입력 — 두 판정자가 판정한 qc_sheet 참조(판 고정 @v<N> — 판정 파일 이름의 12자 = 이 content_id 앞 12). qcapply 필수" }
+review = { type = "object", required = false, nullable = true, fields = { filled_path = "string?", filled_sha256 = "string?", access_path = "string?", access_sha256 = "string?", judges = "int" }, doc = "qcapply 의 판정 파일·열람 장부 자리(config eval.final_qc.review.<범위 키> — filled_path·filled_sha256·access_path·access_sha256·judges). 경로가 null 이면 review_pending" }
+bench = { type = "object", required = false, nullable = true, fields = { defect_upper_max = "float", defect_rule = "enum(agreed|not_adopted)", stages = "array[int]" }, doc = "qcapply bench 범위의 단위 판정(config eval.final_qc.bench — defect_upper_max·defect_rule·stages). bench 범위만 필수, 다른 범위는 주지 않음" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
 [measures]
@@ -361,6 +473,8 @@ names = [
   "eval.sheet_strata",                 # forms(form_sheet 산출): {rows, strata{층: {pool, requested, drawn}}, short_strata[drawn < requested 인 층 — 조용히 채우지 않음], counted{pool_no_line, pool_no_layer, pool_source_mismatch}}
   "eval.held_suite",                   # heldsuite(held_suite 산출): {task, rule, selected_ids_sha256, counts{eligible, selected, scored{줄 과제: n}, unexposed{줄 과제: 노출 제외 열의 n}, answer_in_prompt{줄 과제: n}, groups(묶음 수 — 묶음 붓스트랩 단위), group_max, groups_multi, by_stratum, exposure{held_out, in_cpt, unknown}}, excluded{사유: n}, chance{줄 과제: {set, count, n, f1}}, prompt_chars{min, q1, median, q3, max}, answer_chars_max, detail{과제별 재료 셈}, sample{limit, selected_full}|null}
   "eval.formcheck_summary",            # formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}
+  "eval.qcsheet",                      # qcsheet(qc_sheet 산출): {scope, rows, by_unit{<단위>: {pool, pre_excluded{<검사>: n}, mode, requested, drawn}}, by_family{<꼴>: n}, rule_rows, calc_rows, law_ref{content_ids[], collected[](만든 날)}, sealed, fingerprint_windows(봉인 범위 지문 창 수)|null, bench_pool{unassigned{<하위>: n}, family_unmapped{<기록 꼴>: n}, triage_excluded}|null(bench 만), sample{limit, rows_full}|null} — 셈만(문항 글 없음)
+  "eval.qcapply",                      # qcapply(qc_exclusions 산출): {scope, rows, passed, excluded, by_reason{<코드>: n}, by_unit{<단위>: {n(두 판정자 모두 abstain 뺀 행), passed, defects, split, abstain_both, wilson_upper, threshold, meets, stage}}(defects·wilson_upper·threshold·meets·stage 는 bench 만, 그 밖 null), agreement{verdict_rate, kappa}, judges{<판정자>: {model, sessions, pass_rate, blind{match, partial, mismatch, abstain}, self_error}}, both_blind_miss, rules{adopted[], excluded[]}|null(기한 계산만), access{events, sessions, rounds_closed}, passed_ids_sha256, sample{limit, rows_full}|null} — 사람이 보는 요약(제외율·사유)
 ]
 
 [errors]
@@ -388,6 +502,9 @@ judgments_pin_mismatch = { class = "human", exit = 2, recovery = "양식 파일�
 held_input_mismatch = { class = "input", exit = 2, recovery = "떼어 둔 몫 묶음의 입력 판이 맞지 않습니다 — 019·115 반입 기록이 보존 목록을 지은 판이 아니거나, 법령 문답 반입마다 그 반입으로 학습 자료를 지은 trainset 산출(law_train)이 정확히 하나가 아니거나 그 산출이 쓴 보존 목록 판(resolved_config 의 registry_final)이 이 묶음의 보존 목록과 다르거나, 근거 충실성의 제외 묶음(exclude_suite)이 같은 보존 목록·115 반입으로 지은 쟁점 판단 묶음이 아니거나, 기한 계산의 학습 산출(calc_sft·calc_rl)이 쓴 판정 시트(resolved_config 의 calc_sheet)가 입력 판정 시트와 다르거나 규칙표 판정 파일(config trainset.rule_calc)이 시트와 맞지 않습니다(메시지의 항목·content_id 앞 12자). 레시피 입력 참조를 같은 판(@v<N>)으로, 판정 파일 자리는 trainset 과 같은 값으로 맞춥니다" }
 held_empty = { class = "input", exit = 2, recovery = "고른 문항이 0 입니다 — 보존 목록 판과 원천 이름을 확인합니다(`pmodel show <보존 목록 단계>`)" }
 held_short = { class = "input", exit = 2, recovery = "적격 문항이 규모보다 적습니다(메시지의 수/규모) — 조용히 적게 내지 않습니다. 층 순서·제외 사유 measure 를 보고 사람이 규모(config eval.held_suites.size)를 정합니다" }
+review_mismatch = { class = "config", exit = 2, recovery = "설정의 판정 파일이 시트와 맞지 않습니다(메시지의 경로·시트 12자·항목). 시트를 다시 만들었으면 새 시트로 두 판정을 다시 받고 경로·sha 를 설정(eval.final_qc.review)에 적습니다(봉인 범위는 다시 열 수 없으니 시트 판을 바꾸지 않습니다)" }
+review_text_found = { class = "config", exit = 2, recovery = "판정 파일·지시문 사본·열람 장부의 메시지의 파일·줄에 문항 글과 같은 20자 이상이 있습니다(또는 봉인 범위의 근거 칸이 비지 않았거나 근거가 200자를 넘습니다) — 그 줄의 근거를 코드로 바꾸고 sha 를 다시 적습니다" }
+review_pending = { class = "config", exit = 2, recovery = "판정 파일 경로가 비었습니다 — 판정 전에는 이 단계를 돌리지 않습니다(두 판정과 열람 장부가 끝나면 조율자가 설정 eval.final_qc.review.<범위> 에 경로·sha256 을 적습니다)" }
 oom = { class = "resource", exit = 1, recovery = "같은 명령을 다시 — 배치는 도구가 절반으로 줄여 다시 하지 않음(자동 재시도 없음, D2-0043); 문항이 너무 긴 과제는 limit 로 먼저 확인" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
