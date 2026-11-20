@@ -1063,6 +1063,10 @@ def _select(ctx: Ctx, units: list[Unit], pools: dict[str, list[Item]], banned: s
     p = ctx.params
     assert p is not None and p.instruction_mix_per_1k is not None
     used: Counter[str] = Counter()
+    # 점검표 qa.by_source 재료(셈만 — 고르기를 바꾸지 않음): 문서 원천별 (조각×등장 수, 그 가운데 고르기 시작 때 붙일 수 있는 문항이
+    # 하나도 없던 수 — 풀 없음·모두 반복 상한·모두 예산보다 김)
+    short: dict[str, Counter] = defaultdict(Counter)
+    ctx._qa_short = short  # type: ignore[attr-defined]
     for u in units:
         d = ctx.docs[u.doc]
         u.qa = [[] for _ in d.piece_lens]
@@ -1079,9 +1083,16 @@ def _select(ctx: Ctx, units: list[Unit], pools: dict[str, list[Item]], banned: s
             continue
         for ci, c in enumerate(d.chunks):
             pool = [it for it in pools.get(c["id"], ()) if it.id not in banned]
+            budget = rate * d.piece_lens[ci] / 1000.0
+            short[d.source]["chunk_occurrences"] += 1
+            lead0 = _lead(c["tail"])
+            if not any(
+                used[it.id] < p.instruction_mix_max_repeats and item_len(it, lead0) <= budget
+                for it in pool
+            ):
+                short[d.source]["short"] += 1
             if not pool:
                 continue
-            budget = rate * d.piece_lens[ci] / 1000.0
             cand = sorted(pool, key=lambda it: _h(f"{p.seed}:{c['id']}:{u.occ}:{it.id}"))
             if p.instruction_mix_distinct_per_occurrence:
                 cand = sorted(
@@ -2001,9 +2012,13 @@ def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
         r["qa"] += u.qa_tokens
         r["nom"] += per_1k[u.phase]["nominal"] * u.text_tokens
     by_source = {}
+    qshort: dict[str, Counter] = getattr(ctx, "_qa_short", {})
     for src, r in sorted(qa_src.items()):
         pool = pool_of.get(src, [])
+        sh_ = qshort.get(src, Counter())
         by_source[src] = {
+            "chunk_occurrences": int(sh_.get("chunk_occurrences", 0)),
+            "short_chunk_occurrences": int(sh_.get("short", 0)),
             "text_tokens": int(r["text"]),
             "qa_tokens": r["qa"],
             "nominal": _ratio(r["nom"], r["text"]),
@@ -2022,7 +2037,7 @@ def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
         if r["realized"] is not None
         and r["nominal"] is not None
         and r["realized"] < r["nominal"]
-        and r["pool_exhausted"]
+        and r["short_chunk_occurrences"] > 0
     ]
     ch = {
         c: {**{k: v[k] for k in ("planned", "realized", "lost")}, "empty": v["eligible"] == 0}

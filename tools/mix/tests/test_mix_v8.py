@@ -341,6 +341,14 @@ def test_budget_null_runs_and_reference_is_not_a_gate(bw: BF.World, b8: Path) ->
     # 재료 부족 판정: 조각 예산보다 길어 닿지 못하는 문항은 「남은 문항」으로 세지 않음
     for r in a["qa"]["by_source"].values():
         assert 0 <= r["pool_unreachable"] <= r["pool_items"]
+        assert 0 <= r["short_chunk_occurrences"] <= r["chunk_occurrences"]
+    # 법령 조각 일부에만 문답이 있음(fixture: 조각마다 셋이나 v0.1 제외 문서 등) — 붙일 문항이 없던 조각×등장이 있으면 재료 부족 원천
+    want = sorted(
+        s_
+        for s_, r in a["qa"]["by_source"].items()
+        if r["realized"] < r["nominal"] and r["short_chunk_occurrences"] > 0
+    )
+    assert a["qa"]["sources_below_nominal"] == want
 
 
 def test_admrul_attachment_group_one_pass(b8: Path) -> None:
