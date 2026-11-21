@@ -14,7 +14,7 @@ import casegen_testlib as L
 import pytest
 from pmodel_casegen import casecheck as CC
 
-BLK = frozenset({"홍길순", "이용하", "유지하", "이상의", "김일성"})
+BLK = frozenset({"홍길순", "이용하", "유지하", "이상의", "김일성", "이양하"})
 
 
 @pytest.mark.parametrize(
@@ -29,6 +29,10 @@ BLK = frozenset({"홍길순", "이용하", "유지하", "이상의", "김일성"
         "홍길순에게서",
         "홍길순으로부터",
         "홍길순이라는 사람",
+        "피고인은 홍길순이었다",
+        "홍길순이었으며",
+        "홍길순이므로",
+        "홍길순인지",
         "홍길순과 함께",
         "(홍길순)",
         "홍길순, 임꺽정",
@@ -49,6 +53,7 @@ def test_name_at_word_boundary_with_particle_is_caught(text: str) -> None:
         "이를 이용하여 편취하였다",  # 용언 어간 꼴 이름 + 어미(「-여」)
         "상태를 유지하였다",  # 「-였다」 는 꼬리가 아님
         "이용하고",
+        "이양하였다",  # 모음 끝 「-였다」 는 꼬리가 아님(어간 꼴 이름)
         "홍길",  # 이름보다 짧음
     ],
 )
