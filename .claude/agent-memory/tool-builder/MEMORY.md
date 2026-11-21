@@ -109,3 +109,4 @@
 - [project-mix-m6-floor-samefact.md](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은 사실 근거 포함·같은 이름 함수가 아래서 덮어씀·시험 중 src 편집 거짓 실패
 - [project-cpt-c2-engine.md](project-cpt-c2-engine.md) — cpt C2: 묶인 시퀀스 마스크는 캐시 켜지면 조용히 꺼짐·재계산은 forward 훅 안 거침·Qwen3.5 마스킹 불가·FSDP 뿌리=감싼 모듈
 - [project-respgen-r1.md](project-respgen-r1.md) — respgen R1: 실데이터 정답 꼴 함정(보기 덩이·여러 줄 스팬·「제」 없는 조)·infer-vllm 오프라인 잠금·kill 손잡이는 판에서 뺌
+- [project-cpt-c3-resume.md](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cache_ignore 최상위만(resume_every_tokens)·RSS 는 mmap 포함(RssAnon)·2 순위 DCP 재개 바이트 같음

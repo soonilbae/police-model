@@ -38,9 +38,9 @@ def from_tool_toml(text: str) -> dict[str, Any]:
 # 아래는 생성물(tool.toml [measures] → 사본). 고칠 때는 tool.toml 을 고치고 다시 옮긴다.
 MEASURES_MEANING: dict[str, Any] = {
     "names": {
-        "cpt.tokens_seen": "학습한 토큰 수 = 스텝 × micro_batch × grad_accum × seq_len(trace 마지막 줄 tokens 와 같음)",
-        "cpt.steps": "이번에 돈 옵티마이저 스텝 수(limit 이면 그 값까지)",
-        "cpt.loss_first": "첫 스텝 손실(grad_accum 평균, 자연로그)",
+        "cpt.tokens_seen": "학습한 토큰 수 = 마지막 스텝 번호 × micro_batch × grad_accum × seq_len(trace 마지막 줄 tokens 와 같음 — resume_from 으로 이은 pretrain 은 같은 학습의 누적 1…T)",
+        "cpt.steps": "이번 실행이 돈 옵티마이저 스텝 수(limit 이면 그 값까지 — resume_from 으로 이은 pretrain 은 감쇠 구간 T − A + 1 만, 누적 아님)",
+        "cpt.loss_first": "이번 실행 첫 스텝의 손실(grad_accum 평균, 자연로그 — 이은 pretrain 은 걸음 A 의 손실)",
         "cpt.loss_final": "마지막 스텝 손실 — 배선 확인일 뿐 품질 주장 아님",
         "cpt.data_exhausted": "true = binidx 조각이 budget_tokens 를 다 채우지 못함(반복 epoch 없음)",
         "cpt.tail_tokens_dropped": "이어 붙인 열을 seq_len 조각으로 자를 때 버린 마지막 모자란 조각의 토큰 수 — 구간 있는 binidx 는 구간별 {main, anneal}(판 3 — 구간마다 따로 자름)",
@@ -57,6 +57,9 @@ MEASURES_MEANING: dict[str, Any] = {
         "cpt.throughput": "(판 3 C2) 처리량 {step_seconds_median(둘째 걸음부터 학습 경로 걸음 시간 중앙값 — 평가·저장 제외), tokens_per_s(걸음 토큰 ÷ 중앙값), mfu·mfu_below_report(학습 명령은 장비 최대치가 없어 null — 출발 전 점검이 셈), steps_measured, why_null} — 걸음별 시간은 trace 가 아니라 trace 산출의 logs/step_seconds.json(D2-0576 ②)",
         "cpt.doc_mask": "(판 3 C2) 문서 경계 {enabled, unit(blend.json doc_unit), boundaries_in_trained(학습한 시퀀스 안 위치 ≥ 1 의 문서 머리 수 — 마스킹과 무관하게 셈), labels_dropped(마스킹 켬이면 = 경계 수, 끔이면 0), engine_labels_dropped(엔진이 실제로 뺀 수 — 끔이면 null), selfcheck{tokens, masked_change, unmasked_change, ok}(학습 전 마스킹 자기 점검 — 끔이면 null), seq_start_bos(실제 동작 — 접두가 비면 none), prefix_tokens_inserted(시퀀스 첫 BOS 로 붙인 토큰 수)}",
         "cpt.loss_path": "(판 3 C2) 손실 경로 {mode(hf_mean = transformers 평균 — 판 2·C1 | label_sum_over_step = 표지 손실 합 ÷ 걸음 유효 표지 수), fused_loss, fused_chunk_tokens(융합 손실 조각 길이 — 끔이면 null), doc_mask, activation_checkpointing}",
+        "cpt.points": "(판 3 C3) 평가 지점 {count, steps, tokens_seen[]} — 지점 = eval_points_tokens 의 각 위치 · 그 뒤 eval_every_tokens_after 의 배수 · 감쇠 시작 직전(A − 1) · 마지막 걸음·병합 지점(pretrain) 을 처음 넘는 걸음 끝(이 run 범위 안) — points 를 내지 않는 명령(train)은 null(해당 없음)",
+        "cpt.merge": "(판 3 C3) 병합 {rule, k, planned_steps(감쇠 구간 A…T 의 같은 간격 k 걸음), member_steps(실제로 평균한 지점 — 표본이 못 닿으면 닿은 것만·없으면 마지막 걸음), sample_cut, mean, tensors} — pretrain 만, 아니면 null",
+        "cpt.disk": "(판 3 C3) 디스크 어림 {estimate_bytes(매개변수 × (16 × 재개 상태 수 + 2 × 내보내기 수)), free_bytes(출력 루트 여유 — 못 재면 null), margin(1.2), rule} — env.disk_free 의 재료",
         "cpt.schedule": "(판 3) 학습률 일정 {decay, warmup_steps, anneal_start_step(wsd 만 — 아니면 null), floor{name, lr}(wsd 바닥 · linear_to_zero 는 zero · warmup_stable 은 null = 바닥 없음), lr_end(마지막 걸음 학습률)}",
     }
 }  # GENERATED

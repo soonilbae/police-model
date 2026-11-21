@@ -288,17 +288,35 @@ def machine_roots(*extra: Path | str | None) -> list[str]:
 def absolute_path_problems(art: Path, roots: Sequence[str], *, check: str) -> list[str]:
     """산출물 파일(가중치는 머리만) 안에 이 기계 경로가 있으면 문제. logs/ 는 정체성 밖이라 보지 않는다."""
     probs = []
+    keys = [r.encode("utf-8") for r in roots]
     for rel, p in M.content_files(art):
         if p.suffix == ".safetensors":
             with open(p, "rb") as f:
                 n = int.from_bytes(f.read(8), "little")
                 data = f.read(min(n, 1 << 26))
+            hits = {k for k in keys if k in data}
         else:
-            data = p.read_bytes()
+            hits = _scan_file(p, keys)
         for r in roots:
-            if r.encode("utf-8") in data:
+            if r.encode("utf-8") in hits:
                 probs.append(f"{check}: {rel} 에 이 기계 경로 {r!r} 가 있음")
     return probs
+
+
+def _scan_file(p: Path, keys: Sequence[bytes], chunk: int = 1 << 26) -> set[bytes]:
+    """파일을 덩이로 읽으며 바이트열을 찾음(겹침 = 가장 긴 열쇠 − 1 — 재개 상태처럼 큰 파일을 통째로 메모리에 올리지 않음, 구현 회차 C3)."""
+    found: set[bytes] = set()
+    tail = b""
+    keep = max((len(k) for k in keys), default=1) - 1
+    with open(p, "rb") as f:
+        while True:
+            buf = f.read(chunk)
+            if not buf:
+                break
+            data = tail + buf
+            found.update(k for k in keys if k in data)
+            tail = data[-keep:] if keep else b""
+    return found
 
 
 def safetensors_header(path: Path) -> dict[str, Any]:

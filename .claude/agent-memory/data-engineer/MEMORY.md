@@ -54,3 +54,4 @@
 - [mix 판 8 blend 건조 검증 2026-11-20](project_mix_v8_blend_dry_check.md) — 수지·경계·첨부 가름 일치, sources_below_nominal 놓침·표본 편중·전체 37.3억 검산
 - [mix M5 규칙 문답 점검 2026-11-20](project_mix_m5_rule_qa_check.md) — 수지·배치·꼴 몫·차단 독립 일치, dup_rule 56% 다른 사실, 공급 분해·어림 검산, de/
 - [mix M6 같은 사실·바닥 검증 2026-11-21](project_mix_m6_samefact_floor_check.md) — 전부 독립 재현 일치, 남김 풀 근거 문장 42% 잘림, 격리 환경 복합 명령 거부
+- [cpt C3 검증 2026-11-21](project_cpt_c3_check.md) — 81항목 78 통과·이은 학습 measures 혼합 누적·죽인 뒤 _tmp- 잔재, c3check.py

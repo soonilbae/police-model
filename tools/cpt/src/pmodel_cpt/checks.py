@@ -19,6 +19,7 @@ from typing import Any
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import binidx as BX
 from . import schedule as SC
+from . import series as SR
 from . import tokline as TL
 from ._vendor import keyindex
 from ._vendor import manifest as M
@@ -42,7 +43,9 @@ from .runtime import (
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[4]
-COMMAND = "train"
+COMMAND = (
+    "train"  # 기본 명령(판 1·2 — train). 명령별 역할은 COMMAND_ROLES(cpt.md §15.2 — 구현 회차 C3)
+)
 ENGINE_DISTS = (
     "torch",
     "transformers",
@@ -55,9 +58,28 @@ IMPLEMENTED = {"engine": ["hf"], "training_method": ["full"]}
 CACHE_IGNORE = (
     "log_level",
     "headroom_share",
-)  # headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2)
+    "resume_every_tokens",
+)  # headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
 OUTDATED: dict[str, str] = {}
-ROLES = {"final": "checkpoint_native", "trace": "train_trace"}
+#: 역할 → 산출 타입(cpt.md §15.2·§15.14). points·state 의 타입(checkpoint_series·cpt_train_state)은 types.toml 에 아직 없음 — 선언은 배선 때(tool.toml 주석)
+ROLES = {
+    "final": "checkpoint_native",
+    "trace": "train_trace",
+    "points": "checkpoint_series",
+    "merged": "checkpoint_native",
+    "state": "cpt_train_state",
+}
+#: 명령별 산출 역할(§15.2 표 — train 은 판 2 그대로)
+COMMAND_ROLES = {
+    "train": ("final", "trace"),
+    "stable": ("trace", "points", "state"),
+    "pretrain": ("final", "trace", "points", "merged"),
+}
+#: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조는 preflight = 회차 C4, probe = 회차 C5
+CONTROL_INPUTS = {"preflight": ("cpt_preflight",), "probe": ("forgetting_probe",)}
+STATE_TYPES = ("cpt_train_state",)
+#: 평가 지점·병합·이어 학습 명령(구간 있는 학습 자료 + wsd 만)
+SERIES_COMMANDS = ("stable", "pretrain")
 #: init 이 받는 타입 — types.toml 의 checkpoint_hf 와 is_a 하위(checkpoint_native)
 INIT_TYPES = ("checkpoint_hf", "checkpoint_native")
 MEASURES = (
@@ -81,6 +103,9 @@ MEASURES = (
     "cpt.throughput",
     "cpt.doc_mask",
     "cpt.loss_path",
+    "cpt.points",
+    "cpt.merge",
+    "cpt.disk",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 #: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
@@ -124,6 +149,18 @@ class Plan:
     seq_prefix: list[int] = field(default_factory=list)
     keys: dict[str, str] = field(default_factory=dict)
     hits: dict[str, Path] = field(default_factory=dict)
+    #: 명령·역할(cpt.md §15.2 — 구현 회차 C3)
+    command: str = COMMAND
+    roles: tuple[str, ...] = COMMAND_ROLES[COMMAND]
+    #: 이번 run 의 걸음 범위(series.RunSpan — 이어 학습이면 A…T) · 평가 지점 걸음 · 병합 계획
+    span: SR.RunSpan | None = None
+    point_steps: list[int] = field(default_factory=list)
+    merge: dict[str, Any] | None = None
+    #: 제어 입력 디렉터리(preflight·probe) · 이어 학습 상태(resume_from)
+    control_dirs: dict[str, Path] = field(default_factory=dict)
+    state_dir: Path | None = None
+    state_meta: dict[str, Any] = field(default_factory=dict)
+    disk: dict[str, Any] | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -143,12 +180,12 @@ def params_for_identity(p: TrainParams) -> dict[str, Any]:
     return d
 
 
-def resolved_body(p: TrainParams, role: str) -> dict[str, Any]:
+def resolved_body(p: TrainParams, role: str, command: str = COMMAND) -> dict[str, Any]:
     return {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": role,
-        "command": COMMAND,
+        "command": command,
         "contract_version": CONTRACT_VERSION,
         "params": params_for_identity(p),
         "params_hash_excludes": list(CACHE_IGNORE),
@@ -157,16 +194,25 @@ def resolved_body(p: TrainParams, role: str) -> dict[str, Any]:
 
 
 def parents_of(p: TrainParams) -> list[dict[str, str]]:
-    return [
+    """산출 parents — train·init, 이어 학습이면 resume_from(학습 상태 — 이어 학습한 가중치의 조상, §15.2). preflight·probe 는 제어 입력이라 뺌."""
+    out = [
         {"role": "train", "content_id": p.train.content_id},
         {"role": "init", "content_id": p.init.content_id},
     ]
+    if p.resume_from is not None:
+        out.append({"role": "resume_from", "content_id": p.resume_from.content_id})
+    return out
 
 
 def derivation_key(
-    p: TrainParams, role: str, *, line: str | None, engine_versions: dict[str, str]
+    p: TrainParams,
+    role: str,
+    *,
+    line: str | None,
+    engine_versions: dict[str, str],
+    command: str = COMMAND,
 ) -> str:
-    body = resolved_body(p, role)
+    body = resolved_body(p, role, command)
     return M.derivation_key(
         parents=parents_of(p),
         params_hash=M.params_hash(body["params"]),
@@ -335,10 +381,51 @@ def lr_param_problems(p: TrainParams) -> tuple[list[str], list[str]]:
     return [], []
 
 
-def command_fit_problems(p: TrainParams) -> list[str]:
-    """params.command_fit — 이 명령·일정 꼴이 받지 않는 파라미터(cpt.md §15.4 〔PT1〕·§15.13). train: 감쇠 바닥은 wsd 만."""
+def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
+    """params.command_fit — 이 명령·일정 꼴이 받지 않는 파라미터(cpt.md §15.4 〔PT1〕·§15.12·§15.13).
+    train: 감쇠 바닥은 wsd 만 · 평가 지점·병합·이어 학습·망각 문항을 받지 않음(재개 간격만).
+    stable: 바닥·병합·이어 학습을 받지 않음 · wsd 와 평가 지점 필수. pretrain: wsd·평가 지점·last_k_average 필수."""
     probs = []
-    if p.decay_floor is not None and p.schedule.decay not in FLOOR_DECAYS:
+    given = p.model_fields_set
+    if command in SERIES_COMMANDS:
+        if p.schedule.decay != "wsd":
+            probs.append(
+                f"{command} 는 decay = wsd 만 받습니다(지금 {p.schedule.decay}) — 일정 유지 끝(감쇠 시작 직전)과 감쇠 구간이 있어야 함(cpt.md §15.2)"
+            )
+        if p.checkpoints is None:
+            probs.append(
+                f"{command} 는 평가 지점 checkpoints{{eval_points_tokens, eval_every_tokens_after}} 가 필요합니다(config cpt.training.checkpoints — cpt.md §15.7)"
+            )
+    else:
+        if p.checkpoints is not None:
+            probs.append(
+                "train 은 평가 지점(checkpoints)을 받지 않습니다 — 재개 간격(resume_every_tokens)만(cpt.md §15.12). 평가 지점이 필요하면 pretrain"
+            )
+        for k in ("probe", "resume_from"):
+            if getattr(p, k) is not None:
+                probs.append(
+                    f"train 은 {k} 를 받지 않습니다(stable·pretrain 의 입력 — cpt.md §15.2)"
+                )
+    if command in ("train", "stable"):
+        bad = sorted({"merge", "merge_k"} & given)
+        if bad:
+            probs.append(
+                f"{command} 는 병합 파라미터 {bad} 를 받지 않습니다(병합은 pretrain 만 — cpt.md §15.7)"
+            )
+    if command == "stable":
+        if p.decay_floor is not None:
+            probs.append(
+                f"stable 은 감쇠 바닥(decay_floor = {p.decay_floor})을 받지 않습니다 — 감쇠 구간에 닿지 않으므로 실행 열쇠에 바닥이 들지 않게(cpt.md §15.4 〔PT1〕)"
+            )
+        if p.resume_from is not None:
+            probs.append(
+                "stable 은 resume_from 을 받지 않습니다(이어 학습은 pretrain — cpt.md §15.7)"
+            )
+    if command == "pretrain" and p.merge != "last_k_average":
+        probs.append(
+            f"pretrain 은 merge = last_k_average 만 받습니다(지금 {p.merge}) — merged 역할이 언제나 생기므로. 병합 없는 학습은 train(cpt.md §15.7)"
+        )
+    if command != "stable" and p.decay_floor is not None and p.schedule.decay not in FLOOR_DECAYS:
         probs.append(
             f"decay = {p.schedule.decay} 는 감쇠 바닥(decay_floor = {p.decay_floor})을 받지 않습니다 — 감쇠 구간에 닿는 wsd 만 받음"
             "(실행 열쇠에 바닥이 들지 않게; warmup_stable 은 감쇠 없음, linear_to_zero 는 0 까지 — cpt.md §15.4)"
@@ -346,9 +433,10 @@ def command_fit_problems(p: TrainParams) -> list[str]:
     return probs
 
 
-def floor_values_problems(p: TrainParams) -> tuple[list[str], list[str]]:
-    """(params.schema, params.values_present) — wsd 는 decay_floor 필수(없으면 param_invalid), 값이 probe 면 param_value_missing."""
-    if p.schedule.decay not in FLOOR_DECAYS:
+def floor_values_problems(p: TrainParams, command: str = COMMAND) -> tuple[list[str], list[str]]:
+    """(params.schema, params.values_present) — wsd 는 decay_floor 필수(없으면 param_invalid), 값이 probe 면 param_value_missing.
+    stable 은 바닥을 받지 않으므로 요구하지 않음(받으면 params.command_fit 이 거부)."""
+    if p.schedule.decay not in FLOOR_DECAYS or command == "stable":
         return [], []
     if p.decay_floor is None:
         return [
@@ -490,10 +578,103 @@ def phased_steps(p: TrainParams, steps_available: int, limit: int | None) -> tup
     return total, run, short
 
 
-def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | None = None) -> Plan:
+def resume_same_problems(plan: Plan, p: TrainParams) -> tuple[list[str], list[str]]:
+    """edges.resume_same(cpt.md §15.7 〔PT1·PT14〕) — (input_invalid 문제, param_invalid 문제). 이어 받을 상태의 state.json 이
+    같은 학습 자료·같은 init·같은 대조 열쇠(params_digest — 감쇠 구간 전용 칸 뺀 정체 파라미터)이고, phase_at_end = stable · step = A − 1 ·
+    tokens_seen = (A − 1) × 걸음 토큰인지. 장 수가 다르면 param_invalid(같은 num_gpus 로만 — §15.14)."""
+    meta = plan.state_meta
+    span = plan.span
+    assert span is not None
+    want_step = span.first - 1
+    bad: list[str] = []
+    if meta.get("binidx") != p.train.content_id:
+        bad.append(
+            f"상태의 학습 자료 {meta.get('binidx')} ≠ 이 run 의 {p.train.content_id} — 다른 학습 자료로 잇는 길은 없습니다(파일럿 자료 → 본 자료 금지, §15.7)"
+        )
+    if meta.get("init") != p.init.content_id:
+        bad.append(f"상태의 init {meta.get('init')} ≠ 이 run 의 {p.init.content_id}")
+    digest = SR.resume_digest(params_for_identity(p))
+    if meta.get("params_digest") != digest:
+        bad.append(
+            f"상태의 대조 열쇠 params_digest {meta.get('params_digest')} ≠ 이 run 의 {digest} — 정점 학습률·데이터 순서 시드·장비 쪽 설정·평가 지점 등 "
+            f"감쇠 구간 전용({', '.join(SR.RESUME_DIGEST_EXCLUDE[:3])}) 밖의 파라미터가 달라짐"
+        )
+    if meta.get("phase_at_end") != "stable":
+        bad.append(
+            f"상태의 phase_at_end = {meta.get('phase_at_end')!r} — 일정 유지 끝(stable)의 상태에서만 잇습니다"
+        )
+    if meta.get("step") != want_step:
+        bad.append(
+            f"상태의 걸음 {meta.get('step')} ≠ 감쇠 시작 직전 A − 1 = {want_step}(이 run 이 학습 자료에서 다시 센 값)"
+        )
+    if meta.get("tokens_seen") != want_step * span.step_tokens:
+        bad.append(
+            f"상태의 tokens_seen {meta.get('tokens_seen')} ≠ (A − 1) × 걸음 토큰 = {want_step * span.step_tokens}"
+        )
+    sd = plan.state_dir
+    if sd is not None and not (sd / "state" / "progress.json").is_file():
+        bad.append("상태 산출에 state/progress.json 이 없음(다 쓴 재개 상태가 아님)")
+    gpus = (
+        []
+        if meta.get("num_gpus") == p.num_gpus
+        else [
+            f"상태의 num_gpus {meta.get('num_gpus')} ≠ 이 run 의 {p.num_gpus} — 분할 상태는 같은 장 수로만 이어 갑니다(cpt.md §15.14)"
+        ]
+    )
+    return bad, gpus
+
+
+def series_plan(plan: Plan, p: TrainParams) -> None:
+    """이번 run 의 걸음 범위·평가 지점·병합 계획(cpt.md §15.7)과 이어 학습 대조. plan.steps_run 을 이번 run 의 마지막 걸음 번호로 맞춤."""
+    s = p.schedule
+    sched = plan.schedule
+    assert sched is not None
+    step_tok = s.seq_len * s.micro_batch * s.grad_accum
+    resumed = plan.command == "pretrain" and p.resume_from is not None
+    if plan.command in SERIES_COMMANDS and sched.anneal_start is None:
+        return
+    span = SR.plan_span(
+        plan.command,
+        total=plan.steps_total,
+        anneal_start=sched.anneal_start,
+        step_tokens=step_tok,
+        resumed=resumed,
+        limit=p.limit,
+    )
+    plan.span = span
+    plan.steps_run = span.last
+    if span.last < span.first:
+        plan.fail(
+            "edges.seq_len",
+            "input_invalid",
+            f"이번 run 이 돌 걸음이 없음(걸음 {span.first}…{span.last})",
+        )
+        return
+    if plan.command in SERIES_COMMANDS and p.checkpoints is not None:
+        mk = p.merge_k if plan.command == "pretrain" else None
+        plan.point_steps = SR.point_steps(
+            span, p.checkpoints.eval_points_tokens, p.checkpoints.eval_every_tokens_after, mk
+        )
+        if plan.command == "pretrain":
+            plan.merge = SR.merge_members(span, p.merge_k)
+    if resumed and plan.state_meta:
+        bad, gpus = resume_same_problems(plan, p)
+        for m in bad:
+            plan.fail("edges.resume_same", "input_invalid", m)
+        for m in gpus:
+            plan.fail("edges.resume_same", "param_invalid", m)
+
+
+def precheck(
+    raw_params: dict[str, Any],
+    out: Path,
+    *,
+    names: dict[str, str] | None = None,
+    command: str = COMMAND,
+) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415 — 가벼운 의존(이 모듈 import 를 싸게)
 
-    plan = Plan()
+    plan = Plan(command=command, roles=COMMAND_ROLES[command])
     for k in sorted(set(raw_params) & set(OUTDATED)):
         plan.fail("params.outdated", "param_invalid", f"없어진 키 `{k}` — {OUTDATED[k]}")
     try:
@@ -508,14 +689,21 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
     plan.params = p
     # params.schema(자리 둘·필수 바닥) · params.command_fit · params.values_present — 판 3(cpt.md §15.12·§15.13)
     lr_bad, lr_missing = lr_param_problems(p)
-    fl_bad, fl_missing = floor_values_problems(p)
+    fl_bad, fl_missing = floor_values_problems(p, command)
     for m in lr_bad + fl_bad:
         plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {m}")
-    for m in command_fit_problems(p):
+    fit = command_fit_problems(p, command)
+    for m in fit:
         plan.fail("params.command_fit", "param_invalid", m)
     for m in lr_missing + fl_missing:
         plan.fail("params.values_present", "param_value_missing", m)
-    sched_ok = not (lr_bad or fl_bad or lr_missing or fl_missing)
+    sched_ok = not (lr_bad or fl_bad or lr_missing or fl_missing or fit)
+    if command == "train" and p.preflight is not None:
+        plan.fail(
+            "params.implemented",
+            "param_value_not_implemented",
+            "train 의 preflight 입력(출발 점검 대조 edges.preflight_same)은 회차 C4 에서 구현합니다 — 지금은 받지 않음(cpt.md §15.17)",
+        )
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
             plan.fail(
@@ -534,10 +722,46 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
     except Fail as e:
         plan.fail("inputs.manifest", e.error_type, e.message)
         return plan
+    # inputs.manifest — 제어 입력(stable·pretrain 필수 — §15.2)·이어 학습 상태(pretrain 선택). 내용 대조: preflight = C4, probe = C5
+    extra_in: list[tuple[str, Path, dict[str, Any]]] = []
+    if command in SERIES_COMMANDS:
+        for role, types in CONTROL_INPUTS.items():
+            ref = getattr(p, role)
+            if ref is None:
+                plan.fail(
+                    "inputs.manifest",
+                    "input_missing",
+                    f"{command} 의 필수 입력 `{role}`({types[0]})이 없습니다 — 레시피 단계의 inputs 에 승인된 산출을 잇습니다(cpt.md §15.2)",
+                )
+                continue
+            try:
+                d, m = read_input(root, role, ref, types)
+            except Fail as e:
+                plan.fail("inputs.manifest", e.error_type, e.message)
+                continue
+            plan.control_dirs[role] = d
+            extra_in.append((role, d, m))
+        plan.notes.append(
+            "preflight·probe 는 있음·타입만 확인(내용 대조 — 출발 점검 edges.preflight_same 은 회차 C4, 망각 채점은 회차 C5)"
+        )
+    if p.resume_from is not None and command == "pretrain":
+        try:
+            plan.state_dir, sm = read_input(root, "resume_from", p.resume_from, STATE_TYPES)
+            extra_in.append(("resume_from", plan.state_dir, sm))
+            plan.state_meta = _json(plan.state_dir / "state.json")
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
+        except (OSError, ValueError) as e:
+            plan.fail(
+                "edges.resume_same",
+                "input_invalid",
+                f"이어 학습 상태의 state.json 을 읽지 못함 — {e}",
+            )
     # inputs.not_sample
     for role, d, m in (
         ("train", plan.train_dir, plan.train_m),
         ("init", plan.init_dir, plan.init_m),
+        *extra_in,
     ):
         try:
             why = sample_problem(m, d, consumer_is_sample=is_sample)
@@ -723,6 +947,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
     ):  # params.schema 의 일정 조건(§15.4 — W < A − 1 · T − A ≥ 2 · W < T)
         for m in plan.schedule.problems():
             plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {m}")
+    # 걸음 범위·평가 지점·병합 계획(§15.7 — stable·pretrain) · edges.resume_same(이어 학습)
+    if plan.schedule is not None and plan.steps_total >= 1:
+        series_plan(plan, p)
     # params.no_rewarm — 바닥까지 내린 체크포인트(phase_at_end = anneal)에서 다시 예열해 올리지 않음(D2-0563 ④, cpt.md §15.4)
     if plan.schedule is not None:
         why = rewarm_problem(meta, plan.schedule)
@@ -747,7 +974,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"init 의 tokenizer-audit.json 을 읽지 못함 — {e}",
         )
     # upstream.revoked
-    rv = revoked_problems(root, [p.train.content_id, p.init.content_id])
+    rv = revoked_problems(
+        root,
+        [p.train.content_id, p.init.content_id]
+        + [r.content_id for r in (p.preflight, p.probe, p.resume_from) if r is not None],
+    )
     if rv:
         plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
     # rights.train_allowed
@@ -804,6 +1035,36 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             "gpu_memory_insufficient",
             f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {round((1 - p.headroom_share) * 100)}%",
         )
+    # env.disk_free — 재개 상태·state·내보내기 어림의 1.2배(§15.7)
+    if plan.span is not None:
+        n_par = int(meta.get("params") or 0)
+        need = SR.disk_estimate(
+            params=n_par,
+            n_points=len(plan.point_steps),
+            resume=p.resume_every_tokens is not None,
+            state_out="state" in plan.roles,
+            final="final" in plan.roles,
+            merged="merged" in plan.roles,
+        )
+        try:
+            import shutil  # noqa: PLC0415
+
+            Path(out).mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(out).free
+        except OSError:
+            free = None
+        plan.disk = {
+            "estimate_bytes": need,
+            "free_bytes": free,
+            "margin": SR.DISK_MARGIN,
+            "rule": "매개변수 × (16 바이트 × 재개 상태(최근 둘 + 쓰는 중 하나) + state 하나 + 2 바이트 × 내보내기(지점·final·merged))",
+        }
+        if free is not None and free < SR.DISK_MARGIN * need:
+            plan.fail(
+                "env.disk_free",
+                "disk_insufficient",
+                f"출력 자리의 여유 디스크 {free / 1e9:.1f} GB 가 재개 상태·내보내기 어림 {need / 1e9:.1f} GB 의 {SR.DISK_MARGIN}배보다 적습니다",
+            )
     # output.dir_writable
     try:
         Path(out).mkdir(parents=True, exist_ok=True)
@@ -818,9 +1079,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
         return plan
     # output.by_key
     names = names or {}
-    for role in ROLES:
+    for role in plan.roles:
         plan.keys[role] = derivation_key(
-            p, role, line=init_line, engine_versions=plan.engine_versions
+            p, role, line=init_line, engine_versions=plan.engine_versions, command=command
         )
         if names.get(role):
             hit, why = keyindex.lookup(Path(out), plan.keys[role], tool=TOOL, name=names[role])
@@ -950,7 +1211,8 @@ def order_recompute_problems(
     do = _json(art / "data_order.json")
     if BX.is_phased(_json(train_dir / "blend.json")):
         assert per_step is not None
-        asm = BX.assemble_phased(train_dir, seed, seq_len, per_step, prefix=prefix)
+        # 학습 열을 쓰지 않고 기록값만 다시 셈(구현 회차 C3 — 토큰 전부를 메모리에 올리지 않음)
+        asm = BX.assemble_phased_file(train_dir, seed, seq_len, per_step, prefix=prefix, path=None)
         probs = []
         if asm["order_sha256"] != do.get("order_sha256"):
             probs.append(
@@ -1056,7 +1318,12 @@ def schedule_recompute_problems(
     try:
         sched = recompute_schedule(p, train_dir)
         rows = _trace_rows(trace)
-        meta = _json(final / "checkpoint.json")
+        # final·merged = checkpoint.json, state(stable) = state.json 의 schedule 칸
+        meta = (
+            _json(final / "checkpoint.json")
+            if (final / "checkpoint.json").is_file()
+            else _json(final / "state.json")
+        )
     except (OSError, ValueError, KeyError, AssertionError) as e:
         return [f"cpt.schedule_recompute: 일정을 다시 세우지 못함 — {type(e).__name__}: {e}"]
     probs: list[str] = []
@@ -1100,7 +1367,14 @@ def schedule_recompute_problems(
                 "cpt.schedule_recompute: 판 2 경로인데 checkpoint.json 에 schedule 칸이 있음(판 2 산출 바이트가 바뀜)"
             )
     elif rows:
-        want = sched.record(rows[-1]["step"], rows[-1]["tokens"])
+        # 기록은 그 산출의 걸음에서(final·state = trace 마지막 걸음 — cpt.trace_matches·cpt.state_shape 가 따로 봄, merged = 마지막 병합 지점)
+        st = meta.get("step") if isinstance(meta.get("step"), int) else rows[-1]["step"]
+        tk = (
+            meta.get("tokens_seen")
+            if isinstance(meta.get("tokens_seen"), int)
+            else rows[-1]["tokens"]
+        )
+        want = sched.record(st, tk)
         if meta.get("schedule") != want:
             probs.append(
                 f"cpt.schedule_recompute: checkpoint.json schedule {meta.get('schedule')!r} ≠ 다시 센 {want!r}"
@@ -1235,18 +1509,276 @@ def inherited_problems(final: Path, init_dir: Path) -> list[str]:
     return probs
 
 
-def _sibling_trace(final: Path) -> Path | None:
-    """단독 재검사: 같은 parents·같은 params 로 만든 train_trace 산출물(같은 실행의 짝)."""
-    out = final.parents[2]
-    mf = M.read_manifest(final) or {}
-    body = M.read_resolved_config(final / M.RESOLVED_CONFIG_NAME)["body"]
+def _sibling(art: Path, role: str) -> Path | None:
+    """단독 재검사: 같은 parents·같은 params·같은 명령으로 만든 다른 역할의 산출물(같은 실행의 짝)."""
+    out = art.parents[2]
+    mf = M.read_manifest(art) or {}
+    body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
     for mp in sorted(out.glob(f"{TOOL}/*/*/{M.MANIFEST_NAME}")):
         m = M.read_manifest(mp.parent) or {}
-        if m.get("type") == "train_trace" and m.get("parents") == mf.get("parents"):
-            b = M.read_resolved_config(mp.parent / M.RESOLVED_CONFIG_NAME)["body"]
-            if b["params"] == body["params"]:
-                return mp.parent
+        if m.get("parents") != mf.get("parents") or m.get("type") != ROLES[role]:
+            continue
+        b = M.read_resolved_config(mp.parent / M.RESOLVED_CONFIG_NAME)["body"]
+        if (
+            b.get("role") == role
+            and b["params"] == body["params"]
+            and b.get("command", COMMAND) == body.get("command", COMMAND)
+        ):
+            return mp.parent
     return None
+
+
+def _sibling_trace(final: Path) -> Path | None:
+    """단독 재검사: 같은 parents·같은 params 로 만든 train_trace 산출물(같은 실행의 짝)."""
+    return _sibling(final, "trace")
+
+
+def recompute_span(
+    p: TrainParams, command: str, train_dir: Path
+) -> tuple[SC.SchedulePlan, SR.RunSpan]:
+    """파라미터·학습 자료(.idx)에서 일정과 이번 run 의 걸음 범위를 다시 셈(precheck 와 같은 함수)."""
+    sched = recompute_schedule(p, train_dir)
+    s = p.schedule
+    span = SR.plan_span(
+        command,
+        total=sched.total,
+        anneal_start=sched.anneal_start,
+        step_tokens=s.seq_len * s.micro_batch * s.grad_accum,
+        resumed=command == "pretrain" and p.resume_from is not None,
+        limit=p.limit,
+    )
+    return sched, span
+
+
+def _point_meta_problems(
+    d: Path,
+    step: int,
+    tokens: int,
+    sched: SC.SchedulePlan,
+    p: TrainParams,
+    manifest_line: str | None,
+    label: str,
+) -> list[str]:
+    probs = [
+        f"{label}: {x}" for x in checkpoint_problems(d, manifest_line=manifest_line, native=True)
+    ]
+    try:
+        meta = _json(d / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        return [*probs, f"{label}: checkpoint.json 을 읽지 못함 — {e}"]
+    if (meta.get("step"), meta.get("tokens_seen")) != (step, tokens):
+        probs.append(
+            f"{label}: checkpoint.json (step {meta.get('step')}, tokens_seen {meta.get('tokens_seen')}) ≠ 계획 ({step}, {tokens})"
+        )
+    init = meta.get("init") or {}
+    if init.get("mode") != "continued" or init.get("from_content_id") != p.init.content_id:
+        probs.append(f"{label}: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}")
+    want = sched.record(step, tokens)
+    if meta.get("schedule") != want:
+        probs.append(
+            f"{label}: checkpoint.json schedule {meta.get('schedule')!r} ≠ 다시 센 {want!r}"
+        )
+    return probs
+
+
+def points_listed_problems(
+    art: Path,
+    p: TrainParams,
+    command: str,
+    train_dir: Path,
+    init_dir: Path | None,
+    manifest_line: str | None,
+) -> list[str]:
+    """cpt.points_listed(cpt.md §15.13) — series.json 지점 목록 = 다시 센 계획(stable 은 A − 1 끝 포함, 이은 pretrain 은 A 뒤만)이고
+    points/ 아래 디렉터리가 정확히 그 지점들이며, 지점마다 체크포인트 경계 검사(checkpoint_hf 와 같은 규칙)·checkpoint.json 의 걸음·토큰·일정 기록·
+    끝 토큰 보존(cpt.eos_preserved)을 통과."""
+    try:
+        sched, span = recompute_span(p, command, train_dir)
+        series = _json(art / "series.json")
+    except (OSError, ValueError, KeyError, AssertionError) as e:
+        return [f"cpt.points_listed: 계획을 다시 세우지 못함 — {type(e).__name__}: {e}"]
+    if p.checkpoints is None:
+        return ["cpt.points_listed: 파라미터에 checkpoints 가 없음"]
+    steps = SR.point_steps(
+        span,
+        p.checkpoints.eval_points_tokens,
+        p.checkpoints.eval_every_tokens_after,
+        p.merge_k if command == "pretrain" else None,
+    )
+    members = SR.merge_members(span, p.merge_k)["member_steps"] if command == "pretrain" else []
+    want = [
+        {
+            "tokens_seen": st * span.step_tokens,
+            "step": st,
+            "phase": sched.phase_at(st),
+            "merged_member": st in members,
+        }
+        for st in steps
+    ]
+    probs = []
+    if series.get("points") != want or series.get("step_tokens") != span.step_tokens:
+        probs.append(
+            f"cpt.points_listed: series.json {series.get('points')!r:.300} ≠ 다시 센 계획 {want!r:.300}"
+        )
+    have = sorted(x.name for x in (art / "points").iterdir()) if (art / "points").is_dir() else []
+    if have != sorted(str(w["tokens_seen"]) for w in want):
+        probs.append(
+            f"cpt.points_listed: points/ 아래 {have} ≠ 계획 지점 {[w['tokens_seen'] for w in want]}"
+        )
+        return probs
+    for w in want:
+        d = art / "points" / str(w["tokens_seen"])
+        probs += _point_meta_problems(
+            d,
+            w["step"],
+            w["tokens_seen"],
+            sched,
+            p,
+            manifest_line,
+            f"cpt.points_listed[{w['tokens_seen']}]",
+        )
+        if init_dir is not None:
+            from .merge import eos_problems  # noqa: PLC0415
+
+            probs += eos_problems(d / "model", init_dir / "model")
+    return probs
+
+
+def merge_recompute_problems(
+    art: Path, p: TrainParams, command: str, train_dir: Path, points_dir: Path | None
+) -> list[str]:
+    """cpt.merge_recompute(cpt.md §15.13) — 병합 지점 목록(감쇠 구간 같은 간격 k 지점)과 평균 식을 다시 셈: checkpoint.json merge.member_steps =
+    다시 센 지점 · measure cpt.merge 와 같음 · 이름순 첫 텐서를 짝 points 산출의 지점 가중치로 다시 평균해 바이트 같음(비용 때문에 텐서 하나)."""
+    from . import merge as MG  # noqa: PLC0415
+
+    try:
+        _sched, span = recompute_span(p, command, train_dir)
+        meta = _json(art / "checkpoint.json")
+        meas = _json(art / M.MEASURES_NAME).get("cpt.merge") or {}
+    except (OSError, ValueError, KeyError, AssertionError) as e:
+        return [f"cpt.merge_recompute: 계획을 다시 세우지 못함 — {type(e).__name__}: {e}"]
+    plan = SR.merge_members(span, p.merge_k)
+    got = (meta.get("merge") or {}).get("member_steps")
+    probs = []
+    if got != plan["member_steps"] or meas.get("member_steps") != plan["member_steps"]:
+        probs.append(
+            f"cpt.merge_recompute: 병합 지점 checkpoint.json {got} · measure {meas.get('member_steps')} ≠ 다시 센 {plan['member_steps']}"
+            f"(감쇠 구간 A {span.anneal_start}…T {span.total}, k {p.merge_k})"
+        )
+    last = max(plan["member_steps"])
+    if (meta.get("step"), meta.get("tokens_seen")) != (last, last * span.step_tokens):
+        probs.append(
+            f"cpt.merge_recompute: checkpoint.json step·tokens_seen ≠ 마지막 병합 지점 ({last}, {last * span.step_tokens})"
+        )
+    if points_dir is None:
+        return [*probs, "cpt.merge_recompute: 짝 points 산출물을 찾지 못함(평균을 다시 셀 재료)"]
+    members = [
+        points_dir / "points" / str(st * span.step_tokens) / "model" for st in plan["member_steps"]
+    ]
+    miss = [m for m in members if not m.is_dir()]
+    if miss:
+        return [
+            *probs,
+            f"cpt.merge_recompute: 짝 points 에 병합 지점이 없음 {[m.parent.name for m in miss]}",
+        ]
+    try:
+        bad = MG.recompute_first(art / "model", members)
+    except (OSError, ValueError, KeyError) as e:
+        bad = f"다시 셈 실패 — {type(e).__name__}: {e}"
+    if bad:
+        probs.append(f"cpt.merge_recompute: {bad}")
+    return probs
+
+
+STATE_KEYS = (
+    "step",
+    "tokens_seen",
+    "phase_at_end",
+    "schedule",
+    "num_gpus",
+    "binidx",
+    "init",
+    "params_digest",
+    "format",
+)
+
+
+def state_shape_problems(art: Path, p: TrainParams, command: str, train_dir: Path) -> list[str]:
+    """cpt.state_shape(cpt.md §15.13) — state.json 의 키가 모두 있고 step = 이번 run 마지막 걸음(전체 run 이면 A − 1)·phase_at_end = 그 걸음의
+    일정 마디(전체 run 이면 stable)·tokens_seen·schedule 기록·params_digest(이어 학습 대조 열쇠)·입력 content_id·장 수가 다시 센 값과 같고,
+    state/progress.json 이 같은 걸음의 다 쓴 상태이며 그 trace 줄이 1…step."""
+    try:
+        sched, span = recompute_span(p, command, train_dir)
+        meta = _json(art / "state.json")
+    except (OSError, ValueError, KeyError, AssertionError) as e:
+        return [f"cpt.state_shape: 다시 세우지 못함 — {type(e).__name__}: {e}"]
+    miss = [k for k in STATE_KEYS if k not in meta]
+    if miss:
+        return [f"cpt.state_shape: state.json 키 없음 {miss}"]
+    step = span.last
+    want = {
+        "step": step,
+        "tokens_seen": step * span.step_tokens,
+        "phase_at_end": sched.phase_at(step),
+        "schedule": sched.record(step, step * span.step_tokens),
+        "num_gpus": p.num_gpus,
+        "binidx": p.train.content_id,
+        "init": p.init.content_id,
+        "params_digest": SR.resume_digest(params_for_identity(p)),
+    }
+    probs = [
+        f"cpt.state_shape: state.json {k} = {meta.get(k)!r} ≠ 다시 센 {v!r}"
+        for k, v in want.items()
+        if meta.get(k) != v
+    ]
+    if not span.sample and (
+        step != (span.anneal_start or 0) - 1 or meta.get("phase_at_end") != "stable"
+    ):
+        probs.append(
+            f"cpt.state_shape: 전체 run 의 상태는 감쇠 시작 직전 A − 1 = {(span.anneal_start or 0) - 1}·phase_at_end = stable 이어야 함(지금 {step}·{meta.get('phase_at_end')})"
+        )
+    if meta.get("format") not in ("torch_save", "dcp"):
+        probs.append(f"cpt.state_shape: format {meta.get('format')!r} ∉ {{torch_save, dcp}}")
+    try:
+        prog = _json(art / "state" / "progress.json")
+        rows = prog.get("trace") or []
+        if prog.get("step") != step or [r.get("step") for r in rows] != list(range(1, step + 1)):
+            probs.append(
+                f"cpt.state_shape: state/progress.json 걸음 {prog.get('step')}·trace 줄이 1…{step} 가 아님"
+            )
+        if prog.get("world") != p.num_gpus:
+            probs.append(
+                f"cpt.state_shape: state/progress.json world {prog.get('world')} ≠ num_gpus {p.num_gpus}"
+            )
+    except (OSError, ValueError) as e:
+        probs.append(f"cpt.state_shape: state/progress.json 을 읽지 못함 — {e}")
+    if not any((art / "state").glob("rng_rank*.pt")):
+        probs.append("cpt.state_shape: state/ 에 난수 상태(rng_rank*.pt)가 없음")
+    return probs
+
+
+def _checkpoint_role_problems(
+    art: Path, p: TrainParams, manifest_line: str | None, idir: Path | None
+) -> list[str]:
+    """final·merged 공통 — 체크포인트 경계 검사 · init 이음 · 선언 이어받음 · 끝 토큰 보존 · 유한 가중치."""
+    probs = checkpoint_problems(art, manifest_line=manifest_line, native=True)
+    try:
+        meta = _json(art / "checkpoint.json")
+        init = meta.get("init") or {}
+        if init.get("mode") != "continued" or init.get("from_content_id") != p.init.content_id:
+            probs.append(
+                f"checkpoint.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
+            )
+    except (OSError, ValueError):
+        pass
+    if idir is None:
+        probs.append("cpt.declaration_inherited: 입력 init 체크포인트를 출력 루트에서 찾지 못함")
+    else:
+        from .merge import eos_problems  # noqa: PLC0415
+
+        probs += inherited_problems(art, idir)
+        probs += eos_problems(art / "model", idir / "model")
+    return probs
 
 
 def postcheck(
@@ -1258,8 +1790,10 @@ def postcheck(
     trace_dir: Path | None = None,
     train_dir: Path | None = None,
     init_dir: Path | None = None,
+    command: str | None = None,
+    points_dir: Path | None = None,
 ) -> list[str]:
-    """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
+    """산출물 하나의 종료 검사. 단독 재검사는 role·params·명령·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
     art = Path(art)
     if role is None or params is None:
         m = M.read_manifest(art)
@@ -1267,7 +1801,9 @@ def postcheck(
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
         role, params = body["role"], TrainParams.model_validate(body["params"])
+        command = body.get("command", COMMAND)
         manifest_line = m.get("tokenizer_line")
+    command = command or COMMAND
     root = input_root(art.parents[2])
     per_step = params.schedule.micro_batch * params.schedule.grad_accum
     td_in = train_dir or _find_dir(root, params.train.content_id)
@@ -1277,39 +1813,27 @@ def postcheck(
         blend_in = {}
     phased = BX.is_phased(blend_in)
     data_prefix = BX.bos_prefix(blend_in)
-    if role == "final":
-        probs = checkpoint_problems(art, manifest_line=manifest_line, native=True)
-        try:
-            meta = _json(art / "checkpoint.json")
-            init = meta.get("init") or {}
-            if (
-                init.get("mode") != "continued"
-                or init.get("from_content_id") != params.init.content_id
-            ):
-                probs.append(
-                    f"checkpoint.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
-                )
-        except (OSError, ValueError):
-            pass
-        idir = init_dir or _find_dir(root, params.init.content_id)
-        if idir is None:
-            probs.append(
-                "cpt.declaration_inherited: 입력 init 체크포인트를 출력 루트에서 찾지 못함"
-            )
-        else:
-            probs += inherited_problems(art, idir)
-        td = trace_dir or _sibling_trace(art)
+    idir = init_dir or _find_dir(root, params.init.content_id)
+    if role in ("final", "merged"):
+        probs = _checkpoint_role_problems(art, params, manifest_line, idir)
+        td = trace_dir or _sibling(art, "trace")
         if td is None:
             probs.append("cpt.trace_matches: 짝 train_trace 산출물을 찾지 못함")
-        else:
+        elif role == "final":
             probs += trace_matches_problems(art, td)
         if td_in is None:
             probs.append("cpt.schedule_recompute: 입력 binidx 를 출력 루트에서 찾지 못함")
         elif td is not None:
             probs += schedule_recompute_problems(art, td, params, td_in)
         probs += ledger_closure_problems(art)
-        if td_in is not None:
+        if td_in is not None and role == "final":
             probs += doc_mask_recount_problems(art, params, td_in)
+        if role == "merged":
+            if td_in is None:
+                probs.append("cpt.merge_recompute: 입력 binidx 를 출력 루트에서 찾지 못함")
+            else:
+                pd = points_dir or _sibling(art, "points")
+                probs += merge_recompute_problems(art, params, command, td_in, pd)
         from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
         probs += hf.finite_problems(art / "model")
@@ -1328,6 +1852,21 @@ def postcheck(
                 per_step,
                 prefix=seq_prefix_of(params, data_prefix),
             )
+    elif role == "points":
+        if td_in is None:
+            probs = ["cpt.points_listed: 입력 binidx 를 출력 루트에서 찾지 못함"]
+        else:
+            probs = points_listed_problems(art, params, command, td_in, idir, manifest_line)
+    elif role == "state":
+        if td_in is None:
+            probs = ["cpt.state_shape: 입력 binidx 를 출력 루트에서 찾지 못함"]
+        else:
+            probs = state_shape_problems(art, params, command, td_in)
+            td = trace_dir or _sibling(art, "trace")
+            if td is None:
+                probs.append("cpt.schedule_recompute: 짝 train_trace 산출물을 찾지 못함")
+            else:
+                probs += schedule_recompute_problems(art, td, params, td_in)
     else:
         return [f"모르는 역할 {role!r}"]
     probs += absolute_path_problems(art, machine_roots(), check="cpt.no_absolute_paths")
