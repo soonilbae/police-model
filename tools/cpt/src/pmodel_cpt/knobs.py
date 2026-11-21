@@ -23,5 +23,18 @@ def nondeterministic() -> bool:
     return read().get(BREAK_ENV) == "nondeterministic"
 
 
+def kill_after_state() -> int | None:
+    """`PMODEL_CPT_BREAK=kill_after_state:<걸음>` — 그 걸음의 재개 상태를 쓴 뒤 도구 프로세스를 SIGKILL(끊고 재개 시험 — 구현 회차 C3)."""
+    v = read().get(BREAK_ENV, "")
+    if v.startswith("kill_after_state:"):
+        return int(v.split(":", 1)[1])
+    return None
+
+
+def drop_eos() -> bool:
+    """`PMODEL_CPT_BREAK=drop_eos` — 내보낸 generation_config.json 의 끝 토큰을 비움(사후 검사 cpt.eos_preserved 음성 대조 — 구현 회차 C3)."""
+    return read().get(BREAK_ENV) == "drop_eos"
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

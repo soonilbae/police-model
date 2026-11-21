@@ -73,7 +73,15 @@ class SchedulePlan:
             return lr_at(step, self.total, self.warmup, self.lr_peak)
         if self.decay == "warmup_stable":
             return warmup_stable_lr(step, self.warmup, self.lr_peak)
-        assert self.anneal_start is not None and self.lr_floor is not None
+        assert self.anneal_start is not None
+        if (
+            self.lr_floor is None
+        ):  # stable(바닥을 받지 않음 — §15.4 〔PT1〕): 감쇠 구간 앞 걸음만 셈
+            if step >= self.anneal_start:
+                raise ValueError(
+                    f"바닥 없는 wsd 일정(stable)은 감쇠 구간 걸음 {step} 의 학습률을 모름"
+                )
+            return wsd_lr(step, self.total, self.warmup, self.anneal_start, self.lr_peak, 0.0)
         return wsd_lr(step, self.total, self.warmup, self.anneal_start, self.lr_peak, self.lr_floor)
 
     def lrs(self, steps_run: int) -> list[float]:
@@ -133,7 +141,11 @@ class SchedulePlan:
             "warmup_steps": self.warmup,
             "anneal_start_step": self.anneal_start,
             "floor": (
-                {"name": self.floor_name, "lr": self.lr_floor}
+                (
+                    {"name": self.floor_name, "lr": self.lr_floor}
+                    if self.floor_name is not None
+                    else None
+                )
                 if self.decay == "wsd"
                 else ({"name": "zero", "lr": 0.0} if self.decay == "linear_to_zero" else None)
             ),

@@ -24,7 +24,15 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "doc_mask",
     "seq_start_bos",
     "fused_loss",
+    "checkpoints",
+    "merge",
+    "merge_k",
+    "preflight",
+    "probe",
+    "resume_from",
 )
+#: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴. preflight 는 회차 C4
+COMMANDS = ("train", "stable", "pretrain")
 
 
 class ArtRef(BaseModel):
@@ -69,6 +77,22 @@ class Schedule(BaseModel):
                 )
             if self.warmup_share is None or self.warmup_min_steps is None:
                 raise ValueError(f"decay = {self.decay} 는 warmup_share·warmup_min_steps 가 필요함")
+        return self
+
+
+class Checkpoints(BaseModel):
+    """평가 지점 내보내기(cpt.md §15.7·§15.12 — `stable`·`pretrain` 에서 필수, `train` 은 받지 않음). 재개 간격은 이 객체가 아니라
+    최상위 `resume_every_tokens`(cache_ignore — 계약 시험 「cache_ignore 는 최상위 이름」, §15.15 의 「안 맞으면 최상위로 올림」)."""
+
+    model_config = _STRICT
+    eval_points_tokens: list[int] = Field(min_length=1)
+    eval_every_tokens_after: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _increasing(self) -> Checkpoints:
+        xs = self.eval_points_tokens
+        if any(x < 1 for x in xs) or any(b <= a for a, b in zip(xs, xs[1:], strict=False)):
+            raise ValueError(f"eval_points_tokens 는 1 이상이고 엄격히 오름차순이어야 함: {xs}")
         return self
 
 
@@ -153,6 +177,50 @@ class TrainParams(BaseModel):
         default=False,
         json_schema_extra={
             "doc": "융합 손실(config cpt.training.memory.fused_loss — D2-0563 ⑥). 로짓을 시퀀스 전체로 만들지 않고 조각(engines/lossfn.FUSED_LOSS_CHUNK_TOKENS 토큰)마다 lm_head·로짓 소프트캡(final_logit_softcapping)·교차 엔트로피를 계산하고 역전파 때 다시 계산함 — 같은 값을 다른 시점에 계산하는 정확 계산(동일성 시험 통과 조건). 검증한 구조(model_type)만 받음. 기본값(false)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.6)"
+        },
+    )
+    preflight: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "출발 전 점검 cpt_preflight 참조 — stable·pretrain 필수(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 내용 대조(edges.preflight_same)는 회차 C4 — 지금은 있음·타입만 확인. train 에서는 C4 전까지 받지 않음(cpt.md §15.2)"
+        },
+    )
+    probe: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "망각 문항 forgetting_probe 참조 — stable·pretrain 필수(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 채점·경보는 회차 C5 — 지금은 있음·타입만 확인(cpt.md §15.8)"
+        },
+    )
+    resume_from: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "이어 학습 상태 cpt_train_state 참조 — pretrain 만(선택). 주면 그 상태(감쇠 시작 직전 A − 1 끝)에서 감쇠 구간 A…T 만 학습. parents 에 듦(edges.resume_same — cpt.md §15.7)"
+        },
+    )
+    checkpoints: Checkpoints | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "평가 지점 {eval_points_tokens[], eval_every_tokens_after}(config cpt.training.checkpoints 의 두 칸) — stable·pretrain 필수, train 은 받지 않음. 지점 = 목록의 각 토큰 위치, 목록 마지막보다 큰 eval_every_tokens_after 의 배수, 감쇠 시작 직전(A − 1 끝), 마지막 걸음(pretrain), 병합 지점(pretrain) — 그 위치를 처음 넘는 걸음 끝(cpt.md §15.7)"
+        },
+    )
+    resume_every_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "재개 상태 저장 간격(토큰 — config cpt.training.checkpoints.resume_every_tokens). 그 토큰을 넘는 걸음 끝마다 모델·옵티마이저·난수·데이터 위치를 부분 산출 폴더(_partial/<열쇠>/state/, 최근 둘)에 씀 — 같은 명령을 다시 돌리면 마지막 상태에서 이어 감. 산출 바이트를 바꾸지 않아 cache_ignore. null = 저장 없음(cpt.md §15.7)"
+        },
+    )
+    merge: Literal["last_k_average", "none"] = Field(
+        default="none",
+        json_schema_extra={
+            "doc": "병합(config cpt.merge). last_k_average = 감쇠 구간 안 같은 간격 merge_k 지점의 bf16 가중치를 fp32 로 평균해 bf16 으로(merged 산출). pretrain 은 last_k_average 만, train·stable 은 받지 않음. 기본값이면 params 해시에서 빠짐(cpt.md §15.7)"
+        },
+    )
+    merge_k: int = Field(
+        default=3,
+        ge=2,
+        json_schema_extra={
+            "doc": "병합 지점 수(config cpt.merge_k) — 감쇠 길이 L = T − A + 1 에서 걸음 A − 1 + round(L × i ÷ k), i = 1…k(마지막 = T). 기본값이면 params 해시에서 빠짐"
         },
     )
     limit: int | None = Field(

@@ -97,7 +97,7 @@ def train_sharded(
     seed: int,
     dtype: str,
     deterministic: bool,
-    out_model_dir: Path,
+    out_model_dir: Path | None,
     num_gpus: int,
     activation_checkpointing: bool,
     scratch_dir: Path,
@@ -106,23 +106,30 @@ def train_sharded(
     trace_v3: bool = False,
     doc_starts: array | None = None,
     fused_loss: bool = False,
+    ck: dict[str, Any] | None = None,
+    tokens_path: str | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
 
     device = "cuda"(nccl, 순위 r = cuda:r) | "cpu"(gloo — 시험 전용, 작은 가짜 모델).
     doc_starts·fused_loss = 판 3 손실 경로(engines/lossfn — hf.train 과 같은 뜻). 문서 머리는 임시 파일로 내려 순위가 mmap 으로 읽음.
+    ck·tokens_path = hf.train 과 같은 뜻(구현 회차 C3 — 재개 상태는 DCP 분할 파일, 학습 열 파일이 있으면 내리지 않고 그대로 mmap).
+    out_model_dir = None 이면 마지막 가중치를 쓰지 않음(stable).
     """
     per_step = micro_batch * grad_accum
     if per_step % num_gpus:
         raise ValueError(f"micro_batch × grad_accum = {per_step} 가 num_gpus {num_gpus} 로 안 나뉨")
     n_tok = steps_run * per_step * seq_len
     scratch_dir.mkdir(parents=True, exist_ok=True)
-    tok_path = scratch_dir / "tokens.i32"
-    tok = stream[:n_tok] if stream.typecode == "i" else array("i", stream[:n_tok])
-    with open(tok_path, "wb") as f:
-        tok.tofile(f)
-    del tok
+    if tokens_path is not None:
+        tok_path = Path(tokens_path)
+    else:
+        tok_path = scratch_dir / "tokens.i32"
+        tok = stream[:n_tok] if stream.typecode == "i" else array("i", stream[:n_tok])
+        with open(tok_path, "wb") as f:
+            tok.tofile(f)
+        del tok
     starts_path = None
     if doc_starts is not None:
         starts_path = scratch_dir / "doc_starts.i64"
@@ -142,7 +149,7 @@ def train_sharded(
         "seed": seed,
         "dtype": dtype,
         "deterministic": deterministic,
-        "out_model_dir": str(out_model_dir),
+        "out_model_dir": str(out_model_dir) if out_model_dir is not None else None,
         "num_gpus": num_gpus,
         "activation_checkpointing": activation_checkpointing,
         "device": device,
@@ -152,6 +159,7 @@ def train_sharded(
         "doc_starts": str(starts_path) if starts_path is not None else None,
         "n_doc_starts": len(doc_starts) if doc_starts is not None else 0,
         "fused_loss": fused_loss,
+        "ck": ck,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -376,16 +384,30 @@ def _worker(spec: dict[str, Any]) -> None:
             from .hf import lossfn_mask_message  # noqa: PLC0415
 
             raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
-    trace: list[dict[str, Any]] = []
-    step_secs: list[float] = []
-    dropped_total = 0
+    from .state import Checkpointer  # noqa: PLC0415
+
+    ckp = Checkpointer(
+        spec.get("ck"),
+        sharded=True,
+        rank=rank,
+        world=world,
+        cuda=device_type == "cuda",
+        init_model_dir=spec["init_model_dir"],
+        attn=ATTN_IMPLEMENTATION,
+        log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
+    )
+    st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음(구현 회차 C3)
+    trace: list[dict[str, Any]] = st0["trace"]
+    step_secs: list[float] = st0["step_seconds"]
+    dropped_total = st0["labels_dropped"]
+    first = st0["start"]
     if device_type == "cuda":
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
     t0 = time.monotonic()
     t1 = None
     lrs = spec.get("lrs")
-    for s in range(1, steps_run + 1):
+    for s in range(first, steps_run + 1):
         ts = time.monotonic()
         lr = (
             lr_at(s, steps_total, spec["warmup_steps"], spec["lr_peak"])
@@ -445,10 +467,13 @@ def _worker(spec: dict[str, Any]) -> None:
             torch.cuda.synchronize(dev)
         step_secs.append(round(time.monotonic() - ts, 6))  # 학습 경로만(평가·저장 제외)
         trace.append(row)
-        if s == 1:
+        if s == first:
             t1 = time.monotonic()
-        if rank == 0 and (s == 1 or s % 50 == 0 or s == steps_run):
+        if rank == 0 and (s in (first, steps_run) or s % 50 == 0):
             print(f"cpt: 스텝 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}", flush=True)
+        ckp.after_step(
+            s, model, opt, trace, step_secs, dropped_total
+        )  # 평가 지점·재개 상태(모든 순위 — 집합 연산)
     if device_type == "cuda":
         torch.cuda.synchronize(dev)
     t_end = time.monotonic()
@@ -457,22 +482,23 @@ def _worker(spec: dict[str, Any]) -> None:
         peak.fill_(torch.cuda.max_memory_allocated(dev) / 2**20)
     dist.all_reduce(peak, op=dist.ReduceOp.MAX)  # 장 가운데 최대
     # ── 저장: 분할 상태를 모아(모든 순위 참여) 순위 0 만 HF 형식으로 쓴다 ──
-    full = _full_bf16_state(model, rank)
+    save_final = spec.get("out_model_dir") is not None  # stable 은 final 을 내지 않음
+    full = _full_bf16_state(model, rank) if save_final else {}
     del opt, lm
     if rank == 0:
-        ref = transformers.AutoModelForCausalLM.from_pretrained(
-            spec["init_model_dir"], dtype=torch.bfloat16, attn_implementation=ATTN_IMPLEMENTATION
-        )
-        ref.load_state_dict(full, strict=True)
-        ref.config.dtype = "bfloat16"
-        out_dir = Path(spec["out_model_dir"])
-        ref.save_pretrained(str(out_dir), safe_serialization=True)
-        _share_mode(out_dir)
-        sps = (
-            (steps_run - 1) / (t_end - t1)
-            if t1 is not None and steps_run > 1 and t_end > t1
-            else None
-        )
+        if save_final:
+            ref = ckp._ref or transformers.AutoModelForCausalLM.from_pretrained(
+                spec["init_model_dir"],
+                dtype=torch.bfloat16,
+                attn_implementation=ATTN_IMPLEMENTATION,
+            )
+            ref.load_state_dict(full, strict=True)
+            ref.config.dtype = "bfloat16"
+            out_dir = Path(spec["out_model_dir"])
+            ref.save_pretrained(str(out_dir), safe_serialization=True)
+            _share_mode(out_dir)
+        n_run = steps_run - first + 1
+        sps = (n_run - 1) / (t_end - t1) if t1 is not None and n_run > 1 and t_end > t1 else None
         res = {
             "trace": trace,
             "determinism": det,
@@ -483,6 +509,7 @@ def _worker(spec: dict[str, Any]) -> None:
             "step_seconds": step_secs,
             "doc_mask_check": mask_check,
             "labels_dropped": dropped_total if v3_loss else None,
+            **({"checkpointing": ckp.summary()} if spec.get("ck") is not None else {}),
         }
         tmp = scratch / (RESULT_NAME + ".tmp")
         tmp.write_text(json.dumps(res, allow_nan=False), encoding="utf-8")

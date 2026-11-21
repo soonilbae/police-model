@@ -83,6 +83,38 @@ def read_idx(p: Path) -> Index:
     return Index(code, lengths, pointers, doc_index)
 
 
+def read_idx_arrays(p: Path) -> Index:
+    """read_idx 와 같은 검사·같은 값이되 길이·포인터를 array(i·q)로(파이썬 int 목록을 만들지 않음 — 스트리밍 조립의 문서 수 비례 메모리, 구현 회차 C3).
+    doc_index 는 비움(조립에 쓰지 않음 — 경계 검사는 read_idx)."""
+    data = p.read_bytes()
+    ix = read_idx_header(p, data)
+    off, n_seq = ix
+    lengths = array("i")
+    lengths.frombytes(data[off : off + 4 * n_seq])
+    pointers = array("q")
+    pointers.frombytes(data[off + 4 * n_seq : off + 12 * n_seq])
+    if sys.byteorder != "little":
+        lengths.byteswap()
+        pointers.byteswap()
+    return Index(data[len(MAGIC) + 8], lengths, pointers, [])  # type: ignore[arg-type]
+
+
+def read_idx_header(p: Path, data: bytes) -> tuple[int, int]:
+    """MMIDIDX 머리 검사 → (길이 표 시작, 시퀀스 수)."""
+    if not data.startswith(MAGIC):
+        raise ValueError(f"{p.name}: 머리가 MMIDIDX 가 아님")
+    off = len(MAGIC)
+    (ver,) = struct.unpack_from("<Q", data, off)
+    (code,) = struct.unpack_from("<B", data, off + 8)
+    n_seq, n_doc = struct.unpack_from("<QQ", data, off + 9)
+    off += 25
+    if ver != 1 or code not in DTYPES:
+        raise ValueError(f"{p.name}: MMIDIDX 판 {ver}·dtype 코드 {code} 를 모름")
+    if len(data) != off + 12 * n_seq + 8 * n_doc:
+        raise ValueError(f"{p.name}: 크기 {len(data)} 가 머리와 다름")
+    return off, n_seq
+
+
 def read_tokens(bin_path: Path, code: int) -> array:
     arr = array(DTYPES[code][1])
     arr.frombytes(bin_path.read_bytes())
@@ -220,22 +252,26 @@ def boundary_problems(
             probs.append(f"binidx.index_consistent: {name} 길이 0 문서")
             continue
         lens[name] = ix.lengths
-        toks = read_tokens(d / (pre + ".bin"), ix.dtype_code)
-        bad = [
-            i
-            for i, (pt, n) in enumerate(zip(ix.pointers, ix.lengths, strict=True))
-            if toks[pt // item + n - 1] != eos
-        ]
+        # 문서 끝·머리 토큰만 mmap 에서 읽음(구현 회차 C3 — .bin 전체를 메모리에 올리지 않음)
+        tm = TokenMap(d / (pre + ".bin"), ix.dtype_code)
+        try:
+            bad = [
+                i
+                for i, (pt, n) in enumerate(zip(ix.pointers, ix.lengths, strict=True))
+                if tm.last(pt, n) != eos
+            ]
+            k = len(pfx)
+            bad_head = [
+                i
+                for i, (pt, n) in enumerate(zip(ix.pointers, ix.lengths, strict=True))
+                if n < k + 1 or (k and list(tm.read(pt, k)) != pfx)
+            ]
+        finally:
+            tm.close()
         if bad:
             probs.append(
                 f"binidx.eos_terminated: {name} 문서 {len(bad)}개가 EOS({eos})로 끝나지 않음(첫째 index {bad[0]})"
             )
-        k = len(pfx)
-        bad_head = [
-            i
-            for i, (pt, n) in enumerate(zip(ix.pointers, ix.lengths, strict=True))
-            if n < k + 1 or list(toks[pt // item : pt // item + k]) != pfx
-        ]
         if bad_head:
             probs.append(
                 f"binidx.bos_prefixed: {name} 문서 {len(bad_head)}개가 BOS 접두 {pfx} 로 시작하지 않음(첫째 index {bad_head[0]})"
@@ -690,3 +726,248 @@ def chunk_sha256(stream: array, i: int, seq_len: int) -> str:
 def iter_chunks(stream: array, n: int, seq_len: int) -> Iterator[list[int]]:
     for i in range(n):
         yield list(stream[i * seq_len : (i + 1) * seq_len])
+
+
+# ── 스트리밍 조립(cpt.md §15.3 — 구현 회차 C3: 실규모 약 32억 토큰을 메모리에 올리지 않음) ──────────────────────
+
+
+class TokenMap:
+    """데이터셋 `.bin` 하나를 mmap 으로 열어 문서 조각을 int32 로 읽음(파일 전체를 메모리에 올리지 않음 — 페이지는 운영체제가 필요할 때만)."""
+
+    def __init__(self, path: Path, code: int) -> None:
+        import mmap  # noqa: PLC0415
+
+        self.tc = DTYPES[code][1]
+        self.item = array(self.tc).itemsize
+        self._f = open(path, "rb")  # noqa: SIM115 — close() 에서 닫음
+        size = path.stat().st_size
+        self._mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ) if size else None
+
+    def read(self, ptr_bytes: int, n: int) -> array:
+        """바이트 포인터에서 토큰 n 개 → array('i')(int32, 토박이 바이트 순서)."""
+        out = array(self.tc)
+        if n > 0 and self._mm is not None:
+            out.frombytes(self._mm[ptr_bytes : ptr_bytes + n * self.item])
+            if sys.byteorder != "little":
+                out.byteswap()
+        return out if self.tc == "i" else array("i", out)
+
+    def last(self, ptr_bytes: int, n: int) -> int:
+        """문서 마지막 토큰(경계 검사 eos_terminated — 한 토큰만 읽음)."""
+        return self.read(ptr_bytes + (n - 1) * self.item, 1)[0]
+
+    def close(self) -> None:
+        if self._mm is not None:
+            self._mm.close()
+        self._f.close()
+
+
+class _I32Writer:
+    """int32 little-endian 열을 파일로(또는 path = None 이면 쓰지 않고 셈만). 첫 seq_len 토큰을 따로 모음(first_sha256)."""
+
+    def __init__(self, path: Path | None, seq_len: int) -> None:
+        self._f = open(path, "wb") if path is not None else None  # noqa: SIM115 — close() 에서 닫음
+        self.n = 0
+        self.seq_len = seq_len
+        self.head = array("i")
+        self._buf = bytearray()
+
+    def write(self, part: array) -> None:
+        if len(self.head) < self.seq_len:
+            self.head.extend(part[: self.seq_len - len(self.head)])
+        self.n += len(part)
+        if self._f is None:
+            return
+        if sys.byteorder != "little":
+            part = array("i", part)
+            part.byteswap()
+        self._buf += part.tobytes()
+        if len(self._buf) >= 1 << 26:
+            self._f.write(self._buf)
+            self._buf.clear()
+
+    def close(self) -> None:
+        if self._f is not None:
+            self._f.write(self._buf)
+            self._buf.clear()
+            self._f.flush()
+            self._f.close()
+
+    def first_sha256(self) -> str | None:
+        return chunk_sha256(self.head, 0, self.seq_len) if len(self.head) >= self.seq_len else None
+
+
+class _PhaseReader:
+    """한 구간의 이은 원 열(문서 열쇠 순서)을 좌표 [a, b) 로 읽음 — 문서 머리 표로 문서를 찾아 mmap 에서 조각만 읽는다.
+    문서마다 파이썬 객체를 두지 않고 배열 셋(데이터셋 번호·바이트 포인터·길이)으로 — 메모리 = 문서 수 × 약 20 바이트."""
+
+    def __init__(self, maps: list[TokenMap], ds: array, ptrs: array, lens: array) -> None:
+        self.maps, self.ds, self.ptrs, self.lens = maps, ds, ptrs, lens
+        self.heads = doc_heads(lens)
+        self.d = 0
+
+    def read(self, a: int, b: int) -> array:
+        import bisect  # noqa: PLC0415
+
+        out = array("i")
+        if b <= a:
+            return out
+        if not (self.heads[self.d] <= a < self.heads[self.d] + self.lens[self.d]):
+            self.d = bisect.bisect_right(self.heads, a) - 1
+        d, pos = self.d, a
+        while pos < b:
+            mp, n = self.maps[self.ds[d]], self.lens[d]
+            off = pos - self.heads[d]
+            take = min(n - off, b - pos)
+            out.extend(mp.read(self.ptrs[d] + off * mp.item, take))
+            pos += take
+            if pos >= self.heads[d] + n:
+                d += 1
+        self.d = min(d, len(self.lens) - 1)
+        return out
+
+
+def _phase_docs(
+    d: Path, phase_of: dict[str, str], ds_id: dict[str, int], seed: int
+) -> dict[str, list[tuple[bytes, int, int]]]:
+    """docs.jsonl.zst 를 흘려 읽어 구간마다 (순서 열쇠 digest, 데이터셋 번호, index) — 줄 dict 를 쌓지 않음.
+    digest = sha256("order:<seed>:<구간>:<dataset>:<index>") 원 바이트(16진 글자의 사전순 = 바이트 사전순이라 phase_order_keys 와 같은 순서)."""
+    names = {i: n for n, i in ds_id.items()}
+    out: dict[str, list[tuple[bytes, int, int]]] = {ph: [] for ph in PHASE_ORDER}
+    for r in iter_jsonl_zst(d / "docs.jsonl.zst"):
+        ph = phase_of.get(r["dataset"])
+        if ph is None:
+            continue
+        i = ds_id[r["dataset"]]
+        idx = int(r["index"])
+        out[ph].append((hashlib.sha256(f"order:{seed}:{ph}:{names[i]}:{idx}".encode()).digest(), i, idx))
+    for v in out.values():
+        v.sort()
+    return out
+
+
+def assemble_phased_file(
+    d: Path,
+    seed: int,
+    seq_len: int,
+    per_step: int,
+    prefix: list[int] | None = None,
+    path: Path | None = None,
+) -> dict[str, Any]:
+    """`assemble_phased` 와 같은 학습 열을 **파일로 흘려 씀**(int32 little-endian — 엔진이 mmap 으로 읽음, cpt.md §15.3 — 구현 회차 C3).
+    `.bin` 은 mmap 으로 문서 조각만 읽어 토큰 전부를 메모리에 올리지 않는다(메모리 = 문서 색인·열쇠·문서 머리 — 토큰 수가 아니라 문서 수에 비례).
+    path = None 이면 쓰지 않고 기록값만 셈(사후 검사 cpt.order_recompute). 반환은 assemble_phased 와 같은 칸에서 stream·keys 대신
+    path · n_tokens(학습 열 토큰 = steps_available × 걸음 토큰). 같은 입력이면 파일 바이트 = assemble_phased 의 stream(int32 LE) — 시험이 대조."""
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    idx: list[Index] = []
+    maps: list[TokenMap] = []
+    phase_of: dict[str, str] = {}
+    ds_id: dict[str, int] = {}
+    w = _I32Writer(path, seq_len)
+    order = hashlib.sha256()
+    n_keys = 0
+    starts_all = array("q")
+    phases: list[dict[str, Any]] = []
+    tokens_in = tail_all = inserted = 0
+    step_tok = seq_len * per_step
+    pre = array("i", prefix or [])
+    k = len(pre)
+    try:
+        for ds in all_datasets(blend):
+            ix = read_idx_arrays(d / (_prefix(ds) + ".idx"))
+            ds_id[ds["name"]] = len(idx)
+            idx.append(ix)
+            maps.append(TokenMap(d / (_prefix(ds) + ".bin"), ix.dtype_code))
+            phase_of[ds["name"]] = ds["_phase"]
+        names = list(ds_id)
+        by_phase = _phase_docs(d, phase_of, ds_id, seed)
+        for ph in PHASE_ORDER:
+            ent = by_phase.pop(ph)
+            dsa, ptrs, lens = array("H"), array("q"), array("q")
+            for _dg, i, j in ent:
+                order.update((("\n" if n_keys else "") + f"{ph}:{names[i]}:{j}").encode("utf-8"))
+                n_keys += 1
+                dsa.append(i)
+                ptrs.append(idx[i].pointers[j])
+                lens.append(idx[i].lengths[j])
+            del ent
+            n_tok = sum(lens)
+            heads = doc_heads(lens)
+            rd = _PhaseReader(maps, dsa, ptrs, lens) if lens else None
+            base = w.n
+            first_step = base // step_tok + 1
+            first: array | None = None
+            if not k:
+                n_seq = n_tok // seq_len
+                steps = n_seq // per_step
+                keep = steps * step_tok
+                if rd is not None and n_seq:
+                    first = rd.read(0, seq_len)
+                pos = 0
+                while pos < keep:  # 덩이(4M 토큰)로 흘려 씀 — 마지막은 keep 에서 자름
+                    nxt = min(keep, pos + (1 << 22))
+                    assert rd is not None
+                    w.write(rd.read(pos, nxt))
+                    pos = nxt
+                cover_end = None
+                cover_steps = keep
+                tail = n_tok - n_seq * seq_len
+                starts: Iterator[int] = (h for h in heads if h < keep)
+            else:
+                seqs = pack_layout(lens, seq_len, k)
+                n_seq = len(seqs)
+                steps = n_seq // per_step
+                keep = steps * step_tok
+                cover_end = array("q", (take + n for _pos, take, n, _ins in seqs))
+                for j, (_pos, take, n, ins) in enumerate(seqs):
+                    if j >= steps * per_step and first is not None:
+                        break
+                    assert rd is not None
+                    piece = array("i")
+                    if ins:
+                        piece.extend(pre)
+                    piece.extend(rd.read(take, take + n))
+                    if first is None:
+                        first = piece
+                    if j < steps * per_step:
+                        w.write(piece)
+                cover_steps = covered(cover_end, steps * per_step, seq_len)
+                tail = n_tok - (cover_end[-1] if cover_end else 0)
+                starts = (h for h in packed_heads(heads, seqs, seq_len, k) if h < keep)
+                inserted += keep - cover_steps
+            starts_all.extend(base + h for h in starts)
+            phases.append(
+                {
+                    "name": ph,
+                    "tokens": n_tok,
+                    "sequences": n_seq,
+                    "steps": steps,
+                    "tail": tail,
+                    "first_step": first_step,
+                    "first_sha256": chunk_sha256(first, 0, seq_len) if first is not None else None,
+                    "cover_steps": cover_steps,
+                    "cover_end": cover_end,
+                }
+            )
+            tokens_in += n_tok
+            tail_all += tail
+            del dsa, ptrs, lens, heads, rd
+    finally:
+        w.close()
+        for mp in maps:
+            mp.close()
+    n_steps = sum(p["steps"] for p in phases)
+    return {
+        "path": path,
+        "n_tokens": w.n,
+        "steps_available": n_steps,
+        "sequences_available": sum(p["sequences"] for p in phases),
+        "anneal_start": phases[0]["steps"] + 1,
+        "phases": phases,
+        "tokens_in": tokens_in,
+        "tail": tail_all,
+        "order_sha256": order.hexdigest(),
+        "first_sha256": w.first_sha256() if n_steps else None,
+        "doc_starts": starts_all,
+        "prefix_inserted": inserted,
+    }

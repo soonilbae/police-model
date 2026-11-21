@@ -102,6 +102,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다",
     },
+    "disk_insufficient": {
+        "class": "resource",
+        "exit": 2,
+        "recovery": "출력 자리의 여유 디스크가 재개 상태·내보내기 어림의 1.2배보다 적습니다(메시지의 필요·여유). 자리를 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다. config cpt.training.checkpoints 의 내보내기 지점을 줄이는 것은 설계 범위 — 줄이면 장부에 적습니다",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

@@ -108,3 +108,4 @@
 - [project-mix-m5-ruleqa.md](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 0 무너짐(표본 건조 함정)·python -I 는 PYTHONPATH 무시·차단목록 부모 구현 누락·blocklist_residual
 - [project-mix-m6-floor-samefact.md](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은 사실 근거 포함·같은 이름 함수가 아래서 덮어씀·시험 중 src 편집 거짓 실패
 - [project-cpt-c2-engine.md](project-cpt-c2-engine.md) — cpt C2: 묶인 시퀀스 마스크는 캐시 켜지면 조용히 꺼짐·재계산은 forward 훅 안 거침·Qwen3.5 마스킹 불가·FSDP 뿌리=감싼 모듈
+- [project-cpt-c3-resume.md](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cache_ignore 최상위만(resume_every_tokens)·RSS 는 mmap 포함(RssAnon)·2 순위 DCP 재개 바이트 같음

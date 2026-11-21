@@ -74,7 +74,7 @@ def train(
     seed: int,
     dtype: str,
     deterministic: bool,
-    out_model_dir: Path,
+    out_model_dir: Path | None,
     num_gpus: int = 1,
     activation_checkpointing: bool = False,
     scratch_dir: Path | None = None,
@@ -83,6 +83,8 @@ def train(
     doc_starts: array | None = None,
     fused_loss: bool = False,
     device: str = "cuda",
+    ck: dict[str, Any] | None = None,
+    tokens_path: str | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
@@ -95,6 +97,9 @@ def train(
     doc_starts = 문서 경계 마스킹(학습 열 좌표의 문서 머리 — None 이면 끔), fused_loss = 융합 손실(engines/lossfn — cpt.md §15.5·§15.6).
     둘 중 하나라도 켜면 판 3 손실 경로(걸음 표지 합 ÷ 걸음 유효 표지 수), 둘 다 끄면 이 파일의 이전 판 경로 그대로.
     device = "cuda"(기본 — 한 장) | "cpu"(시험 전용 — 작은 가짜 모델로 같은 경로를 GPU 없이 돎). num_gpus ≥ 2 면 분할 경로에 그대로 넘김.
+    ck = 재개 상태·평가 지점·이어 학습(engines/state.Checkpointer — 구현 회차 C3). None 이면 이전 판 경로 그대로(걸음 1…steps_run).
+    steps_run = 이번 run 의 마지막 걸음 번호(이어 학습이면 첫 걸음은 ck.first_step). lrs 는 걸음 1 부터의 목록(첫 걸음이 1 이 아니어도 걸음 번호로 찾음).
+    tokens_path = 학습 열 파일(int32 little-endian — binidx.assemble_phased_file). 주면 stream 대신 mmap 으로 읽음(실규모에서 열 전체를 메모리에 올리지 않음).
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -123,6 +128,8 @@ def train(
             doc_starts=doc_starts,
             fused_loss=fused_loss,
             device=device,
+            ck=ck,
+            tokens_path=tokens_path,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -157,8 +164,23 @@ def train(
     )
     per_step = micro_batch * grad_accum
     n_tok = steps_run * per_step * seq_len
-    data = torch.tensor(stream[:n_tok], dtype=torch.long).view(
-        steps_run, grad_accum, micro_batch, seq_len
+    if tokens_path is not None:  # 학습 열 파일을 mmap 으로(구현 회차 C3) — 조각마다 long 으로
+        data = torch.from_file(tokens_path, shared=False, size=n_tok, dtype=torch.int32).view(
+            steps_run, grad_accum, micro_batch, seq_len
+        )
+    else:
+        data = torch.tensor(stream[:n_tok], dtype=torch.long).view(
+            steps_run, grad_accum, micro_batch, seq_len
+        )
+    from .state import Checkpointer  # noqa: PLC0415
+
+    ckp = Checkpointer(
+        ck,
+        sharded=False,
+        cuda=cuda,
+        init_model_dir=init_model_dir,
+        attn=ATTN_IMPLEMENTATION,
+        log=log,
     )
     starts_t = torch.tensor(doc_starts, dtype=torch.long) if doc_starts is not None else None
     # 마스킹이 실제로 걸리는지 학습 전에(같은 몸통 호출) — 안 걸리는 구조면 학습하지 않음
@@ -169,16 +191,18 @@ def train(
         if not mask_check["ok"]:
             raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
     autocast = dtype == "bf16"
-    trace: list[dict[str, Any]] = []
-    step_secs: list[float] = []
-    dropped_total = 0
+    st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음
+    trace: list[dict[str, Any]] = st0["trace"]
+    step_secs: list[float] = st0["step_seconds"]
+    dropped_total = st0["labels_dropped"]
+    first = st0["start"]
     if cuda:
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
     t0 = time.monotonic()
     t1 = None
     try:
-        for s in range(1, steps_run + 1):
+        for s in range(first, steps_run + 1):
             ts = time.monotonic()
             lr = lr_at(s, steps_total, warmup_steps, lr_peak) if lrs is None else lrs[s - 1]
             for g in opt.param_groups:
@@ -186,7 +210,7 @@ def train(
             if not v3_loss:
                 total = 0.0
                 for k in range(grad_accum):
-                    x = data[s - 1, k].to(dev)
+                    x = data[s - 1, k].to(dev, dtype=torch.long)
                     with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
                         loss = model(input_ids=x, labels=x).loss
                     (loss / grad_accum).backward()
@@ -197,7 +221,7 @@ def train(
                 batches = []
                 n_valid = 0
                 for k in range(grad_accum):
-                    x = data[s - 1, k]
+                    x = data[s - 1, k].to(dtype=torch.long)
                     idx = (s - 1) * per_step + k * micro_batch + torch.arange(micro_batch)
                     lab, pos, nv = lossfn.seq_inputs(x, starts_t, idx, seq_len)
                     batches.append((x.to(dev), lab.to(dev), None if pos is None else pos.to(dev)))
@@ -228,26 +252,29 @@ def train(
                 torch.cuda.synchronize(dev)
             step_secs.append(round(time.monotonic() - ts, 6))  # 학습 경로만(평가·저장 제외)
             trace.append(row)
-            if s == 1:
+            if s == first:
                 t1 = time.monotonic()
-            if s == 1 or s % 50 == 0 or s == steps_run:
+            if s in (first, steps_run) or s % 50 == 0:
                 log(f"cpt: 스텝 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
+            ckp.after_step(
+                s, model, opt, trace, step_secs, dropped_total
+            )  # 평가 지점·재개 상태(구현 회차 C3)
     except torch.cuda.OutOfMemoryError as e:
         raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
     if cuda:
         torch.cuda.synchronize(dev)
     t_end = time.monotonic()
     peak_mb = round(torch.cuda.max_memory_allocated(dev) / 2**20, 1) if cuda else 0.0
-    model.to(torch.bfloat16)
-    model.config.dtype = "bfloat16"
-    model.save_pretrained(str(out_model_dir), safe_serialization=True)
-    _share_mode(out_model_dir)
+    n_run = steps_run - first + 1
+    if out_model_dir is not None:  # stable 은 final 을 내지 않음(state·points 만)
+        model.to(torch.bfloat16)
+        model.config.dtype = "bfloat16"
+        model.save_pretrained(str(out_model_dir), safe_serialization=True)
+        _share_mode(out_model_dir)
     del model, opt, data, lm
     if cuda:
         torch.cuda.empty_cache()
-    sps = (
-        (steps_run - 1) / (t_end - t1) if t1 is not None and steps_run > 1 and t_end > t1 else None
-    )
+    sps = (n_run - 1) / (t_end - t1) if t1 is not None and n_run > 1 and t_end > t1 else None
     return {
         "trace": trace,
         "determinism": det,
@@ -258,6 +285,7 @@ def train(
         "step_seconds": step_secs,
         "doc_mask_check": mask_check,
         "labels_dropped": dropped_total if v3_loss else None,
+        **({"checkpointing": ckp.summary()} if ck is not None else {}),
     }
 
 
