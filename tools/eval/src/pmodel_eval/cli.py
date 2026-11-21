@@ -7,6 +7,7 @@
     python -m pmodel_eval heldsuite --params … --out … --run-dir … [--precheck-only]   (떼어 둔 몫 평가 묶음 — docs/tools/eval.md §21.3)
     python -m pmodel_eval qcsheet|qcapply --params … --out … --run-dir … [--precheck-only]   (최종 평가 품질 확인 — docs/tools/eval.md §24)
     python -m pmodel_eval validity --params … --out … --run-dir … [--precheck-only]   (하네스 타당성 관문 — docs/tools/eval.md §27.3)
+    python -m pmodel_eval probe --params … --out … --run-dir … [--precheck-only]   (학습 중 망각 문항 — docs/tools/eval.md §30)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap, knobs
+from . import chatlik as CL
 from . import fewshot as FS
 from . import formrules as FR
 from . import formsflow as FF
@@ -196,6 +198,7 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         prefix=hf.bos_prefix(plan.model_dir),
         fewshot_prefix=sel.prefixes if sel else None,
         condition=FS.row_condition(sel.k, sel.seed) if sel else None,
+        chat=plan.chat,
     )
     forms_on = (
         plan.forms_dir is not None
@@ -217,8 +220,9 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         "derivation_key": plan.key,
         "eval_suite_content_id": p.suite.content_id,
         "model_content_id": plan.model_ref.content_id,
-        "harness_version": S.HARNESS_VERSION,
-        "render": {"id": S.render_id(tier)},  # D2-0428 ② — main = render-1, easy = render-2
+        "harness_version": S.HARNESS_VERSION if plan.chat is None else CL.HARNESS_VERSION_CHAT,
+        # D2-0428 ② — main = render-1, easy = render-2 · 채팅 틀 선언 체크포인트의 main = render-3(eval.md §29 ②)
+        "render": {"id": S.render_id(tier)} if plan.chat is None else plan.chat.bundle_render(),
         "seeds": [p.ci_seed],
         "scores": agg["scores"],
         "chance": agg["chance"],
@@ -523,6 +527,15 @@ def main(argv: list[str] | None = None) -> int:
     vd.add_argument("--run-dir", required=True)
     vd.add_argument("--corpus-dir")
     vd.add_argument("--precheck-only", action="store_true")
+    pr = sub.add_parser(
+        "probe",
+        help="init 체크포인트 + 감시 벤치·개발 기출 → forgetting_probe(학습 중 망각 문항 — eval.md §30)",
+    )
+    pr.add_argument("--params", required=True)
+    pr.add_argument("--out", required=True)
+    pr.add_argument("--run-dir", required=True)
+    pr.add_argument("--corpus-dir")
+    pr.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -545,6 +558,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import validflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return validflow.cmd_run(a, argv)
+    if a.cmd == "probe":
+        from . import probeflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return probeflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

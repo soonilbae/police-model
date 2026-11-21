@@ -34,6 +34,8 @@ QC_APPLY_KEYS = ("judged_sheet", "held", "review", "bench")
 QC_ONLY_KEYS = tuple(dict.fromkeys((*QC_SHEET_KEYS, *QC_APPLY_KEYS)))
 #: validity 전용 칸(eval.md §27.3) — 다른 명령의 정체성·입력에 들지 않음(evaluate params_for_identity 가 뺌, 다른 명령은 주면 param_invalid)
 VALIDITY_ONLY_KEYS = ("likelihood", "generation", "validity", "row")
+#: probe 전용 칸(망각 문항 — eval.md §30) — 다른 명령의 정체성·입력에 들지 않음(evaluate params_for_identity 가 뺌, 다른 명령은 주면 param_invalid)
+PROBE_ONLY_KEYS = ("watch", "dev")
 
 
 class ArtRef(BaseModel):
@@ -526,6 +528,18 @@ class EvalParams(BaseModel):
         min_length=1,
         json_schema_extra={
             "doc": "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름"
+        },
+    )
+    watch: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given)"
+        },
+    )
+    dev: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "probe 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — part domain_watch, eval.md §27.5). 봉인 tier 는 거부. 없으면 domain_watch 부분 없음(excluded_benches)"
         },
     )
     limit: int | None = Field(

@@ -48,6 +48,15 @@
 #   ⑤ validity 는 결과 묶음 말고 model(checkpoint_hf) 도 받음(기준점/학습한 행 판정 = checkpoint.json init.mode · 채팅 틀 선언) · 새 precheck inputs.one_per_suite ·
 #      표 행 이름 파라미터 row · 종료 검사 eval.validity_recompute. 산출 타입 baseline_validity 가 types.toml 에 없어 선언은 아래 주석(cpt C3 선례)
 #   ⑥ 새 오류 model_declaration_missing·thinking_cannot_be_disabled(계약 §14.1 이름)·engine_version_mismatch·engine_network_open(respgen 과 같은 이름)·validity_inputs_mismatch
+# 망각 문항·render-3 회차 E-fp/E-fp+(docs/tools/eval.md §30 — cpt.md §15.8·§15.8a · 사람 결정 D2-0569 ⑦·D2-0577 ④·D2-0579 [4]·D2-0585): 명령 probe(산출 forgetting_probe —
+#   일반 능력 감시 forgetting_watch + 개발 기출 감시 domain_watch, 규칙 fp-1 = rules/probe.json) · evaluate 의 우도 채점이 채팅 틀 선언 from_tokenizer 체크포인트(main)를
+#   render-3(채팅 틀 보기 우도 — 이어쓰기 = 앞 공백 없는 보기 문자, harness_version eval-3)으로 잼(그 밖 체크포인트는 render-1/2 바이트 그대로) · validity 선언 배선(주석 풂).
+#   계약 문안과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 명령 이름 probe · 역할 watch(qa_jsonl 여럿)·dev(eval_suite 여럿)·qc(제외 목록 — evaluate 와 같은 역할) — 계약(cpt.md §15.16)은 「eval 계약이 정함」, eval 계약 절이 없어 구현이 정함
+#   ② 「개발 부분집합」 크기 = 규칙 fp-1 의 벤치 조건을 지난 문항 전부(따로 줄이지 않음 — MMLU-Pro 만 품질 확인 시트와 같은 층화 2,000) · 법률 하위는 따로 벤치(in_alarm_avg = false)
+#   ③ 도구 고유 검사 eval.probe_recompute(입력에서 줄·probe.json·measure 다시 짓기)·eval.probe_law_outside_avg(경보 평균 벤치 줄을 원천 법 경계로 다시 셈) ·
+#      새 precheck probe.params_consistent·inputs.source_known·inputs.dev_open·inputs.dev_disjoint·probe.parts_present
+#   ④ 기준 점수(문항별 init 우도)는 줄의 ref_logprobs, 벤치별 기준 정확도는 measure eval.probe.baseline(probe.json 키는 types 그대로 일곱)
 
 [tool]
 name = "eval"
@@ -60,7 +69,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -111,10 +120,10 @@ commands = ["evaluate"]
 
 [[consumes]]
 type = "checkpoint_hf"
-role = "model"
+role = "model"                         # evaluate: 평가할 모델 · validity: 관문 행의 모델(계보·등록부 선언 — 숫자만 읽음) · probe: 학습의 init(토크나이저·렌더 선언·기준 점수)
 required = false
 carries_rights = true
-commands = ["evaluate"]
+commands = ["evaluate", "validity", "probe"]
 
 [[consumes]]
 type = "checkpoint_native"
@@ -151,11 +160,30 @@ commands = ["evaluate", "formcheck"]
 
 [[consumes]]
 type = "qc_exclusions"
-role = "qc"                            # evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록(여럿, 판 고정 @v<N> — eval.md §24.9.1). 글 없는 id 목록이라 권리를 내리지 않음
+role = "qc"                            # evaluate·probe 의 선택 입력 — 최종 평가 품질 확인 제외 목록(여럿, 판 고정 @v<N> — eval.md §24.9.1). 글 없는 id 목록이라 권리를 내리지 않음
 required = false
 many = true
 carries_rights = false
-commands = ["evaluate"]
+commands = ["evaluate", "probe"]
+
+# ── 망각 문항(eval.md §30) ──
+[[consumes]]
+type = "qa_jsonl"
+role = "watch"                         # probe: 일반 능력 감시 벤치 반입(원천마다 하나 — 규칙 fp-1 이 원천 이름으로 벤치를 정함). 문항 글을 토큰으로 실어 권리가 내려감
+required = false                       # probe 필수(precheck probe.params_consistent)
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["probe"]
+
+[[consumes]]
+type = "eval_suite"
+role = "dev"                           # probe: 개발 기출 열린 개발 묶음(봉인 tier 거부 — inputs.dev_open). 없으면 domain_watch 부분 없음
+required = false
+many = true
+carries_rights = true
+action = "evaluate"
+commands = ["probe"]
 
 [[consumes]]
 type = "form_sheet"
@@ -331,31 +359,44 @@ postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "re
              "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute", "eval.qc_recompute",
              "eval.extract_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
-# ── 배선 대기(구현 회차 V2 — 코드·CPU 시험은 있음): 명령 validity(eval.md §27.3) 의 선언. 산출 타입 baseline_validity 가 types.toml 에 없어
-#    load_tool(strict) 가 거부하므로 주석으로 둔다(타입이 생기면 풀고 [tool].commands 에 "validity" 를 더하고 checkpoint_hf 소비 역할 model 의 commands 에 "validity" 를 더함).
-# [[consumes]]
-# type = "eval_results"
-# role = "likelihood"                  # 같은 모델의 보기 문자 우도 결과(큰 벤치마다 하나 — 기본·CPT 는 render-1, 지시·지시학습 뒤는 render-3). 숫자만 읽음
-# required = false
-# many = true
-# carries_rights = false
-# commands = ["validity"]
-# [[consumes]]
-# type = "eval_results"
-# role = "generation"                  # 같은 모델의 생성 채점 결과(render-7 — 채팅 틀 선언 from_tokenizer 모델만)
-# required = false
-# many = true
-# carries_rights = false
-# commands = ["validity"]
-# [[produces]]
-# type = "baseline_validity"
-# role = "validity"
-# commands = ["validity"]
-# provenance_class = "derived"
-# parents = [{ role = "model", from = "model", carries_rights = false },
-#            { role = "likelihood", from = "likelihood", carries_rights = false, optional = true },
-#            { role = "generation", from = "generation", carries_rights = false, optional = true }]
-# postcheck = ["validity.fields", "eval.validity_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# ── 하네스 타당성 관문 validity(eval.md §27.3 — 구현 V2, 선언 배선 E-fp 회차: types.toml baseline_validity 가 생겨 주석을 풂) ──
+[[consumes]]
+type = "eval_results"
+role = "likelihood"                    # 같은 모델의 보기 문자 우도 결과(큰 벤치마다 하나 — 기본·CPT 는 render-1, 지시·지시학습 뒤는 render-3). 숫자만 읽음
+required = false
+many = true
+carries_rights = false
+commands = ["validity"]
+
+[[consumes]]
+type = "eval_results"
+role = "generation"                    # 같은 모델의 생성 채점 결과(render-7 — 채팅 틀 선언 from_tokenizer 모델만)
+required = false
+many = true
+carries_rights = false
+commands = ["validity"]
+
+[[produces]]
+type = "baseline_validity"
+role = "validity"
+commands = ["validity"]
+provenance_class = "derived"
+parents = [{ role = "model", from = "model", carries_rights = false },
+           { role = "likelihood", from = "likelihood", carries_rights = false, optional = true },
+           { role = "generation", from = "generation", carries_rights = false, optional = true }]
+postcheck = ["validity.fields", "eval.validity_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "forgetting_probe"
+role = "probe"                         # 망각 문항(미리 렌더한 보기 문자 우도 줄 + init 기준 로그 확률) — 문항 글을 토큰으로 실어 재료 입력의 권리를 내림
+commands = ["probe"]
+provenance_class = "derived"
+parents = [{ role = "model", from = "model", carries_rights = true },
+           { role = "watch", from = "watch", carries_rights = true },
+           { role = "dev", from = "dev", carries_rights = true, optional = true },
+           { role = "qc", from = "qc", carries_rights = false, optional = true }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "probe.shape", "probe.tokenizer_line_matches",
+             "eval.probe_recompute", "eval.probe_law_outside_avg", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "item_forms"
@@ -445,6 +486,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "qc.policy_known", "qc.related", "qc.scope_matches",
          "model.render_declared", "render.fits_model", "model.thinking_off", "model.chat_template_present", "render.ans_inst_same",
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
+         "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -506,6 +548,8 @@ likelihood = { type = "array", required = false, nullable = true, items = "objec
 generation = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "validity 의 입력 — 같은 모델의 생성 채점 결과 eval_results 참조들(render-7 — 채팅 틀 선언 from_tokenizer 모델만)" }
 validity = { type = "object", required = false, nullable = true, fields = { chance_margin_pp = "float", position_margin_pp = "float", render_gap_pp = "float", denominator = "enum(all_items)", public_reference = "array[{'model': 'string', 'bench': 'string', 'value': 'float', 'condition': 'object', 'source': 'string'}]" }, doc = "validity 의 관문 값(config eval.validity — chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference). validity 필수" }
 row = { type = "string", required = false, nullable = true, min_length = 1, doc = "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름" }
+watch = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given)" }
+dev = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — part domain_watch, eval.md §27.5). 봉인 tier 는 거부. 없으면 domain_watch 부분 없음(excluded_benches)" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
@@ -541,6 +585,7 @@ names = [
   "eval.qcapply",                      # qcapply(qc_exclusions 산출): {scope, rows, passed, excluded, by_reason{<코드>: n}, by_unit{<단위>: {n(두 판정자 모두 abstain 뺀 행), passed, defects, split, abstain_both, wilson_upper, threshold, meets, stage}}(defects·wilson_upper·threshold·meets·stage 는 bench 만, 그 밖 null), agreement{verdict_rate, kappa}, judges{<판정자>: {model, sessions, pass_rate, blind{match, partial, mismatch, abstain}, self_error}}, both_blind_miss, rules{adopted[], excluded[]}|null(기한 계산만), access{events, sessions, rounds_closed}, passed_ids_sha256, sample{limit, rows_full}|null} — 사람이 보는 요약(제외율·사유)
   "eval.generation",                   # evaluate(생성 채점 묶음만 — 우도 묶음에는 이 이름이 없음): {render(render-7), extract(extract-2), thinking(off|on), max_tokens, denominator(all_items), overall{n, extract_fail_rate(표지 없음), multi_rate(표지 둘 이상 — 오답), abstain_rate(기권 낱말), fallback_rate(답 줄 없어 extract-1), truncated_rate(출력 상한 잘림)}, by_task{과제: 같은 칸}, engine{name, 판}, batch, chunks{chunks, reused(재개 때 다시 쓴 부분 산출 묶음)}}
   "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
+  "eval.probe",                        # probe(forgetting_probe 산출): {rule(fp-1), rule_sha256, render(render-1|render-3), parts{forgetting_watch|domain_watch: {benches[], questions, lines}}, baseline{by_bench{벤치: {questions, accuracy(init 순환 평균), accuracy_strict}}, forgetting_watch_avg(경보 평균 — in_alarm_avg 벤치 정확도의 단순 평균), forgetting_watch_benches[], domain_watch_accuracy}, ledger{unit: 문항, in(후보 기록), out(줄로 만든 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, prompt_too_long, beyond_limit}}, by_source{원천|dev: {records, 사유: n}}, qc{content_ids[], applied}, partial{chunks, reused, chunk_lines}} — in = out + Σ dropped
 ]
 
 [errors]
