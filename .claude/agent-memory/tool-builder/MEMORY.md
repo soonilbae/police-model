@@ -120,3 +120,4 @@
 - [project-casegen-cg4.md](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정 칸은 범죄사실 번호 없이 유지·전후 건조 대조(clean_tables 도 풀기)·판단 절 원천 날짜(질문 M)
 - [project-casegen-bl-m.md](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는 전체 내려받기·위키데이터 429·차단 목록 부분 문자열 오탐 31.8%·상호 꼴 일반 낱말
 - [project-cpt-clora.md](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → autocast 밖 자료형 충돌(PEFT 꼴 훅)·DCP ignore_frozen 불러올 때 strict 끔·커밋 전 RELEASES 판 다시 기록
+- [project-casegen-bl-p.md](project-casegen-bl-p.md) — casegen 질문 P(b): 법령 본문=일반 낱말 음성 말뭉치·판례 전문은 대법관 이름·용언 어미 꼬리 금지·남은 4.5%는 실명

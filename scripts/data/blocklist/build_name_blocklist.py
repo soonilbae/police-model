@@ -8,7 +8,9 @@
   ① 이름은 NFC 로 바꾸고 앞뒤 공백을 뺀다. 위키데이터 이름표 끝의 「 (…)」 풀이 괄호는 뗀다.
   ② 한글 완성형 정확히 3 글자(`^[가-힣]{3}$`)만 남긴다 — 2 글자·4 글자 이상·한자·로마자 이름은 뺀다(셈은 남김).
   ③ 가상 지명 표(surrogate_regions.tsv)의 시·도·시·군·구 이름과 같으면 뺀다(시범의 「이천시」 오염 사고).
-  ④ 두 출처 합집합, 코드포인트 순 정렬, 한 줄에 하나. 맨 앞 `#` 줄은 출처·규칙·셈(casegen 은 `#` 줄을 읽지 않음).
+  ④ 두 출처 합집합에서 「일반 낱말인 이름 빼기 표」(name_blocklist_common_words.tsv — 두 에이전트 판정, D2-0610 질문 P (b))의 이름을 뺀다.
+     표의 이름이 합집합에 없으면 멈춘다(표가 다른 판 목록을 보고 지어졌다는 뜻).
+  ⑤ 코드포인트 순 정렬, 한 줄에 하나. 맨 앞 `#` 줄은 출처·규칙·셈(casegen 은 `#` 줄을 읽지 않음).
 
 쓰기: python3 -I scripts/data/blocklist/build_name_blocklist.py <원천 폴더> <저장소 뿌리> [--out 경로]
   원천 폴더 = work/blocklist/raw (assembly/·wikidata/ 하위). 산출 = recipes/police/clean_tables/name_blocklist.txt + 옆의 .provenance.json.
@@ -53,8 +55,9 @@ SOURCES["wikidata"]["sha256"] = PIN_WIKIDATA
 
 REGIONS = "recipes/police/clean_tables/surrogate_regions.tsv"
 NAMES = "recipes/police/clean_tables/surrogate_names.tsv"
+EXCLUDE = "recipes/police/clean_tables/name_blocklist_common_words.tsv"
 OUT = "recipes/police/clean_tables/name_blocklist.txt"
-RULE = "name-blocklist-1"
+RULE = "name-blocklist-2"  # 2 = 일반 낱말인 이름 빼기 표 적용(D2-0610 질문 P (b))
 HANGUL3 = re.compile(r"^[가-힣]{3}$")
 TRAIL_PAREN = re.compile(r"\s*[(（][^()（）]*[)）]\s*$")
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -136,6 +139,29 @@ def region_names(text: str) -> set[str]:
     return out
 
 
+def exclusion_names(text: str) -> list[str]:
+    """빼기 표(TSV — `#` 머리 줄 + 열 머리 `이름\t…` + 한 줄에 이름 하나)의 이름 열. 같은 이름 두 번·3 글자 한글 아님은 멈춤."""
+    rows = data_lines(text)
+    if not rows or rows[0].split("\t")[0] != "이름":
+        raise SystemExit("빼기 표 첫 줄(열 머리)이 「이름」으로 시작하지 않음")
+    names = [nfc(r.split("\t")[0]) for r in rows[1:]]
+    bad = sorted(n for n in names if not HANGUL3.match(n))
+    dup = sorted(n for n, c in Counter(names).items() if c > 1)
+    if bad or dup:
+        raise SystemExit(f"빼기 표 이름 결함 — 한글 3 글자 아님 {bad[:5]} · 겹침 {dup[:5]}")
+    return names
+
+
+def apply_exclusions(names: set[str], excl: list[str]) -> tuple[list[str], list[str]]:
+    """(남은 이름 — 코드포인트 순, 뺀 이름 — 코드포인트 순). 표의 이름이 `names` 에 없으면 멈춤."""
+    stale = sorted(set(excl) - names)
+    if stale:
+        raise SystemExit(
+            f"빼기 표의 이름 {len(stale)} 이 목록 합집합에 없음(표가 다른 판을 보고 지어짐): {stale[:5]}"
+        )
+    return sorted(names - set(excl)), sorted(excl)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("raw", type=Path)
@@ -180,7 +206,9 @@ def main() -> int:
         else:
             keep_w.add(n)
     per["wikidata"] = keep_w
-    names = sorted(keep_a | keep_w)
+    excl_text = (a.repo / EXCLUDE).read_text(encoding="utf-8")
+    names, removed = apply_exclusions(keep_a | keep_w, exclusion_names(excl_text))
+    drop["common_word_excluded"] = len(removed)
     # 가상 이름 표와 겹침(보고용 — 목록에서 빼지 않음: 가상 이름 고르기가 차단 목록을 건넘)
     nt = data_lines((a.repo / NAMES).read_text(encoding="utf-8"))[1:]
     sur = [nfc(ln.split("\t")[1]) for ln in nt if ln.split("\t")[0] == "surname"]
@@ -206,13 +234,20 @@ def main() -> int:
             "givens": len(giv),
         },
         "region_names_compared": len(regions),
+        "union_before_exclusion": len(keep_a | keep_w),
+        "common_word_excluded": {
+            "names": len(removed),
+            "assembly": len(set(removed) & keep_a),
+            "wikidata": len(set(removed) & keep_w),
+        },
     }
     head = [
         f"# 실존 인물 차단 목록 {RULE} — casegen·eval gensheet ④ 가 읽음(설정 synth.case_application.name_blocklist = {{path, sha256}}). 사람 결정 D2-0555 ①·D2-0572.",
-        "# 이 파일은 scripts/data/blocklist/build_name_blocklist.py 가 지음 — 손으로 고치지 않음. 규칙: NFC · 한글 3 글자만 · 가상 지명 표(surrogate_regions.tsv) 이름 제외 · 두 출처 합집합 · 코드포인트 순.",
+        "# 이 파일은 scripts/data/blocklist/build_name_blocklist.py 가 지음 — 손으로 고치지 않음. 규칙: NFC · 한글 3 글자만 · 가상 지명 표(surrogate_regions.tsv) 이름 제외 · 두 출처 합집합 − 일반 낱말 빼기 표 · 코드포인트 순.",
         f"# 출처 1: {SOURCES['assembly']['title']} — {SOURCES['assembly']['license']} · 받은 날 {SOURCES['assembly']['fetched']} · sha256 {SOURCES['assembly']['sha256']}",
         f"# 출처 2: {SOURCES['wikidata']['title']} — {SOURCES['wikidata']['license']} · 받은 날 {SOURCES['wikidata']['fetched']} · sha256 {SOURCES['wikidata']['sha256']}",
-        f"# 이름 {len(names)} (국회 {len(keep_a)} · 위키데이터 {len(keep_w)} · 겹침 {len(keep_a & keep_w)}) · 가상 지명 표 sha256 {sha256_file(a.repo / REGIONS)}",
+        f"# 빼기 표: {EXCLUDE}(일반 낱말인 이름 — 두 에이전트 판정, D2-0610 질문 P (b)) {len(removed)} 이름 · sha256 {sha256_file(a.repo / EXCLUDE)}",
+        f"# 이름 {len(names)} (국회 {len(keep_a)} · 위키데이터 {len(keep_w)} · 겹침 {len(keep_a & keep_w)} · 합집합 {len(keep_a | keep_w)} − 빼기 표 {len(removed)}) · 가상 지명 표 sha256 {sha256_file(a.repo / REGIONS)}",
     ]
     body = "\n".join(head + names) + "\n"
     out = a.repo / a.out
@@ -224,8 +259,14 @@ def main() -> int:
         "sources": files,
         "regions_table": {"path": REGIONS, "sha256": sha256_file(a.repo / REGIONS)},
         "names_table": {"path": NAMES, "sha256": sha256_file(a.repo / NAMES)},
+        "exclusion_table": {
+            "path": EXCLUDE,
+            "sha256": sha256_file(a.repo / EXCLUDE),
+            "names": len(removed),
+            "decision": "D2-0610 질문 P (b) — 두 에이전트 독립 판정, 둘 다 「일반 낱말」일 때만 뺌",
+        },
         "stats": stats,
-        "decisions": ["D2-0555 ①", "D2-0572"],
+        "decisions": ["D2-0555 ①", "D2-0572", "D2-0610"],
     }
     Path(str(out) + ".provenance.json").write_text(
         json.dumps(prov, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
