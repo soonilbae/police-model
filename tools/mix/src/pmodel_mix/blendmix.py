@@ -837,6 +837,40 @@ def _qa_text(rec: Mapping[str, Any], mode: str) -> str:
     return s
 
 
+def _gen_ans_key(text: str) -> str:
+    """생성 문답의 같은 사실 열쇠 답 부분 = 렌더 글의 「답: 」 뒤(근거 줄 앞)의 norm-1 — 옛 판과 같은 자름."""
+    return N.norm(
+        text.split(f"\n{QA_A}", 1)[1].split(f"\n{QA_E}", 1)[0] if f"\n{QA_A}" in text else ""
+    )
+
+
+def _gen_sentence(rec: Mapping[str, Any]) -> str:
+    """생성 문답의 근거 문장(meta.gen.answer.sentence — 렌더 근거 줄과 같은 칸)."""
+    g = (rec.get("meta") or {}).get("gen") or {}
+    return str((g.get("answer") or {}).get("sentence") or "")
+
+
+def same_fact(gen_sentence: str, rule_evidence: Any) -> bool:
+    """같은 사실 판정(사람 결정 D2-0578 ② — 판 8 §30): 열쇠(문서|norm-1(답))가 같은 규칙 문항 가운데 근거 글이 생성 문항의 근거 문장과 norm-1
+    뒤 서로 포함(한쪽이 다른 쪽을 담음)인 것이 하나라도 있어야 같은 사실. 규칙 근거는 문장 또는 구절(조 머리·괄호 안 글)이라 「같음」 대신 「서로 포함」.
+    생성 근거 문장이 비면 같은 사실로 보지 않음(지우지 않음 — 확인할 수 없는 것을 지우지 않는다). rule_evidence = norm-1 을 마친 글 모음."""
+    sn = N.norm(gen_sentence)
+    return bool(sn) and any(e and (sn in e or e in sn) for e in rule_evidence)
+
+
+def _gen_fact_keys(ctx: Ctx) -> set[str]:
+    """생성 문답 입력의 같은 사실 열쇠 모음(미리 훑기 — 규칙 근거 글은 이 열쇠를 가진 규칙 문항 것만 들고 있으려고: 규칙 문항은 실규모 130만 건,
+    생성은 수만 건). 거르기 전 전부라 read_qa 의 열쇠를 모두 덮음."""
+    p = ctx.params
+    assert p is not None
+    out: set[str] = set()
+    for x in ctx.of("qa"):
+        for r in iter_shards(x.dir / "records"):
+            sd = str((r.get("meta") or {}).get("source_doc_id"))
+            out.add(f"{sd}|{_gen_ans_key(_qa_text(r, p.qa_answer_render))}")
+    return out
+
+
 def _rule_text(rec: Mapping[str, Any], mode: str) -> str:
     """규칙 문답 렌더(판 8 §23 ④ — 생성 문답과 같은 틀): 「물음: <질문>[\nA. <보기>…]\n답: [<문자>. ]<정답>[\n근거: <근거 글>]」.
     보기 꼴(qa.options)은 물음 다음 줄부터 보기 줄, 답 = 「<문자>. <정답>」(렌더 판 2). 근거 줄 = qa.evidence.text — 진술 판이 있는 꼴(*_truefalse)은
@@ -938,7 +972,10 @@ def read_qa(
     rule_keys: dict[
         str, str
     ] = {}  # fact_key → 그 열쇠를 가진 규칙 꼴(사전순 가장 앞 — dup_rule_by_form 셈)
-    pending_gen: list[tuple[Item, str]] = []
+    # 같은 사실 판정 재료(D2-0578 ②): 생성 열쇠와 겹치는 fact_key 만 규칙 근거 글(norm-1)을 모음
+    gen_keys = _gen_fact_keys(ctx) if ctx.of("rule_qa") else set()
+    rule_evs: dict[str, set[str]] = defaultdict(set)
+    pending_gen: list[tuple[Item, str, str]] = []
     enc = _Enc(ctx.tok)
     ctx._tails = {c["id"]: c["tail"] for d in ctx.docs.values() for c in d.chunks}  # type: ignore[attr-defined]
 
@@ -1068,16 +1105,14 @@ def read_qa(
                 enc.add(qa_piece_text(text, lead), lens_cb(it, lead))
             if gen:
                 # 같은 사실 열쇠의 답 = 렌더 글의 「답: 」 뒤(근거 줄 앞) — 옛 판과 같은 자름. 규칙 쪽 열쇠(fact_key)와 같은 문법 「<문서>|<norm-1(답)>」
-                it.ans_key = N.norm(
-                    text.split(f"\n{QA_A}", 1)[1].split(f"\n{QA_E}", 1)[0]
-                    if f"\n{QA_A}" in text
-                    else ""
-                )
-                pending_gen.append((it, x.key))
+                it.ans_key = _gen_ans_key(text)
+                pending_gen.append((it, x.key, _gen_sentence(r)))
             else:
                 fk = str(meta["fact_key"])
                 if fk not in rule_keys or form < rule_keys[fk]:
                     rule_keys[fk] = form
+                if fk in gen_keys:
+                    rule_evs[fk].add(N.norm(str(r["qa"]["evidence"]["text"])))
                 ctx.items.append(it)
                 led["attachable"] += 1
         if gen and len(gens) > 1:
@@ -1099,18 +1134,22 @@ def read_qa(
         {x.key: x.name for x in ctx.inputs}
     )  # inputs.block_material(판 8 §26.2 ③)
     dup_by_form: Counter[str] = Counter()
-    for (
-        it,
-        key,
-    ) in pending_gen:  # 같은 사실이 두 생산자에서 오면 생성 쪽을 버림(qagen 「덮음」 열쇠 — §19.4.1 ④, 규칙 쪽 = 레코드 meta.fact_key — §23 ⑤)
-        rf = rule_keys.get(f"{it.doc}|{it.ans_key}")
-        if rf is not None:
+    kept_by_form: Counter[str] = Counter()
+    # 같은 사실이 두 생산자에서 오면 생성 쪽을 버림(qagen 「덮음」 열쇠 — §19.4.1 ④, 규칙 쪽 = 레코드 meta.fact_key — §23 ⑤) — 열쇠가 같고 근거 문장까지
+    # 같을 때만(D2-0578 ② — 열쇠 「문서|답」 만으로는 흔한 값 「24시간」·「5년」이 같은 문서의 다른 문장끼리 겹침). 열쇠만 같고 근거가 다른 것은 남기고 셈.
+    for it, key, sent in pending_gen:
+        fk = f"{it.doc}|{it.ans_key}"
+        rf = rule_keys.get(fk)
+        if rf is not None and same_fact(sent, rule_evs.get(fk, ())):
             ctx.qa_ledger[key]["dropped"]["dup_rule"] += 1
             dup_by_form[rf] += 1
             continue
+        if rf is not None:
+            kept_by_form[rf] += 1
         ctx.items.append(it)
         ctx.qa_ledger[key]["attachable"] += 1
     ctx.dup_rule_by_form = dict(sorted(dup_by_form.items()))  # type: ignore[attr-defined]
+    ctx.dup_key_kept_by_form = dict(sorted(kept_by_form.items()))  # type: ignore[attr-defined]
 
 
 def _lead(prev: str) -> str:
@@ -1163,10 +1202,11 @@ def _rule(
     *,
     enforced: bool = True,
     slack: float | None = None,
+    floor: int | None = None,
 ) -> dict[str, Any]:
     real = (num / den) if den else None
     if kind == "cap":
-        ok = real is None or num <= nominal * den + 1e-9
+        ok = real is None or num <= max(nominal * den, floor or 0) + 1e-9
     elif real is None:
         ok = False
     else:
@@ -1182,6 +1222,7 @@ def _rule(
         "denominator": den,
         "enforced": enforced,
         "ok": bool(ok),
+        **({"floor_items": floor} if floor is not None else {}),
     }
 
 
@@ -1258,7 +1299,8 @@ def _caps_violations(
     ctx: Ctx, units: list[Unit], items: dict[str, Item]
 ) -> tuple[dict[str, Counter], set[str]]:
     """원천 갈래별 꼴 몫을 붙인 쓰임(등장·조각·문항) 단위로 덜어 맞춤 — 넘는 꼴 가운데 가장 많이 넘은 꼴의 쓰임을 순서 끝(마지막 등장)부터 하나씩 뺌.
-    뺄수록 분모도 줄므로 매번 다시 잼(단조 감소라 끝남). 반환 = (갈래별 꼴 수, 뺀 쓰임 수 — 갈래별). 뺀 자리를 다른 꼴로 다시 채우지는 않음(회차 메모)."""
+    뺄수록 분모도 줄므로 매번 다시 잼(단조 감소라 끝남). 넘음 = 건수 − max(상한 × 분모, 바닥 — _cap_allow, D2-0578 ③). 반환 = (갈래별 꼴 수,
+    뺀 쓰임 수 — 갈래별). 뺀 자리는 _refill 이 상한 안에서만 다시 채움."""
     p = ctx.params
     assert p is not None and p.qa_type_caps is not None
     caps = p.qa_type_caps
@@ -1291,7 +1333,7 @@ def _caps_violations(
         while t > 0:
             worst, excess = None, 0.0
             for k, n in c.items():
-                ex = n - _cap_of(caps, k) * t
+                ex = n - _cap_allow(caps, k, t)
                 if ex > excess + 1e-9:
                     worst, excess = k, ex
             if worst is None:
@@ -1370,7 +1412,7 @@ def _refill(
                         continue
                     cb = counts.setdefault(it.source, Counter())
                     t = cb.get("_total", 0)
-                    if any(cb.get(k, 0) + 1 > _cap_of(caps, k) * (t + 1) + 1e-9 for k in _cats(it)):
+                    if any(cb.get(k, 0) + 1 > _cap_allow(caps, k, t + 1) + 1e-9 for k in _cats(it)):
                         continue
                     cur.append(it.id)
                     have.add(it.id)
@@ -1398,6 +1440,30 @@ def _cap_of(caps: Any, k: str) -> float:
     if k.startswith("form."):
         return float(caps.per_form_max)
     return float(getattr(caps, f"{k}_max"))
+
+
+#: 꼴 몫 상한의 정수 눈금 바닥(사람 결정 D2-0578 ③ — 작은 갈래에서 상한을 느슨하게, 판 8 §30): 꼴·판정 과제 꼴·구조 2-hop 갈래는 한 원천 갈래에서
+#: 「상한 × 붙인 쓰임 수」가 1 보다 작아도 한 쓰임까지 허용(쓰임은 한 건씩이라 그보다 가까이 맞출 수 없음 — sft 「반 건」·감쇠 몫 「한 등장」과 같은 정수
+#: 눈금 생각). 상한 × 쓰임 ≥ 1 이면(꼴 0.25 는 쓰임 4 이상, 0.15 는 7 이상) 바닥이 상한보다 작아 아무것도 바뀌지 않음 — 작은 갈래에서만 갈림.
+#: 모델 생성 몫(model_generated)은 바닥 없음: 규칙 문답이 없는 갈래는 크기와 무관하게 몫이 100% 라 「한 건도 못 붙임 → share_unmet」(D2-0522 Q2-175 ①) 그대로.
+CAP_FLOOR_ITEMS = 1
+CAP_FLOOR_EXEMPT = frozenset({"model_generated"})
+
+
+def _cap_floor(k: str) -> int:
+    return 0 if k in CAP_FLOOR_EXEMPT else CAP_FLOOR_ITEMS
+
+
+def _realized_ratio(realized: float | None, nominal: float) -> float | None:
+    """qa_per_1k 행의 realized_ratio = 실현 ÷ 명목(소수 여섯째 자리 반올림 — 계획·사후 검사가 같은 식). 명목 0·실현 null 이면 null."""
+    if realized is None or not nominal:
+        return None
+    return round(realized / nominal, 6)
+
+
+def _cap_allow(caps: Any, k: str, t: int) -> float:
+    """꼴 갈래 k 가 붙인 쓰임 t 개인 원천 갈래에서 가질 수 있는 쓰임 수 = max(상한 × t, 바닥)."""
+    return max(_cap_of(caps, k) * t, float(_cap_floor(k)))
 
 
 def anneal_tolerance(share_abs: float, biggest: int, total: int) -> float:
@@ -1502,6 +1568,9 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
                 t,
                 0.0,
                 "items",
+                floor=_cap_floor(
+                    k
+                ),  # 정수 눈금 바닥(D2-0578 ③ — 판 8 §30): ok = 건수 ≤ max(상한 × 분모, floor_items)
             )
         if t == 0 and free_by_br.get(br, 0) > 0:
             shares[f"qa_type.{br}.attachable"] = {
@@ -1616,6 +1685,9 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
             0.0,
             "tokens",
         )
+        # 실현 ÷ 명목(판 8 §30 — §29.4 ⑩): 상한 종류라 실현이 명목의 1/10 이어도 ok 가 참 — 모자람을 이 칸이 드러냄(명목 0·분모 0 이면 null)
+        row = shares[f"qa_per_1k.{ph}"]
+        row["realized_ratio"] = _realized_ratio(row["realized"], row["nominal"])
     # 판 8(§27.1 — D2-0562): 예산 대조 없음 — cpt.budget_tokens 는 점검표 mix.adequacy.budget_reference 의 참고값 한 줄(규칙 행이 아님)
     for k, s in shares.items():
         if s["enforced"] and not s["ok"] and k not in fail:
@@ -1678,6 +1750,8 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     }
     # 같은 사실 열쇠로 지운 생성 문답 수 — 그 열쇠를 가진 규칙 꼴별(§23 ⑤ 〔GE201〕 — 열쇠를 좁힐지는 이 수를 보고 정함)
     qa_attach["dup_rule_by_form"] = dict(getattr(ctx, "dup_rule_by_form", {}) or {})
+    # 열쇠는 같으나 근거 문장이 달라 남긴 생성 문항 수 — 그 열쇠를 가진 규칙 꼴별(D2-0578 ② — 판 8 §30: 좁히기 전이면 지워졌을 수)
+    qa_attach["dup_key_kept_by_form"] = dict(getattr(ctx, "dup_key_kept_by_form", {}) or {})
     phases = {
         ph: {
             "tokens": sum(u.tokens for u in units if u.phase == ph),
@@ -2596,6 +2670,12 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             "keys": len(expo_rows),
             "max_count": max(expo.values(), default=0),
             "hist": {str(k): v for k, v in sorted(hist.items())},
+            # 단위 열쇠 없는 열쇠(「<문서>#」 — 매뉴얼·교재·학술지 규칙 문답 등, 생산자 문법 그대로): 이 열쇠의 노출은 문서 단위로 쌓임(판 8 §30 — §29.4 ⑨)
+            "doc_level_keys": {
+                "keys": sum(1 for k in expo if k.endswith("#")),
+                "count": sum(n for k, n in expo.items() if k.endswith("#")),
+                "max_count": max((n for k, n in expo.items() if k.endswith("#")), default=0),
+            },
         },
         "mix.eval_marked_residual": None,
         "mix.eval_similar": dict(
@@ -3003,8 +3083,26 @@ def postcheck(
                     f"{k}: measure {s['numerator']}/{s['denominator']} ≠ 산출 {num}/{den}",
                 )
             )
-        if s.get("kind") == "cap" and den and num > s["nominal"] * den + 1e-9:
+        # 꼴 몫 행의 정수 눈금 바닥은 measure 칸을 믿지 않고 규칙으로 다시 정함(D2-0578 ③ — 판 8 §30)
+        fl = _cap_floor(k.split(".", 2)[2]) if k.startswith("qa_type.") else 0
+        if k.startswith("qa_type.") and s.get("floor_items") != fl:
+            probs.append(
+                (
+                    "mix.shares_recount",
+                    f"{k}: floor_items {s.get('floor_items')!r} ≠ 규칙의 정수 눈금 바닥 {fl}",
+                )
+            )
+        if s.get("kind") == "cap" and den and num > max(s["nominal"] * den, fl) + 1e-9:
             probs.append(("mix.shares_recount", f"{k}: 상한 {s['nominal']} 을 넘음({num}/{den})"))
+        if k.startswith("qa_per_1k.") and s.get("realized_ratio") != _realized_ratio(
+            (num / den) if den else None, s["nominal"]
+        ):
+            probs.append(
+                (
+                    "mix.shares_recount",
+                    f"{k}: realized_ratio {s.get('realized_ratio')!r} ≠ 산출로 다시 잰 실현 ÷ 명목",
+                )
+            )
     # mix.epochs_recount — 도메인 문서마다 원문 등장 수 = 그룹 상한
     em = raw.get("epochs_max") or {}
     bad = [dd for dd, n in occ.items() if n != em.get(grp_of[dd])]
