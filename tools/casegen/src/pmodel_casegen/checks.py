@@ -697,7 +697,11 @@ def post_items(
                 )
         v = _view_of_records(u, recs, inp.env)
         hits, _n = CC.case_checks(
-            v, blocklist=inp.inp.tables.blocklist, facts_text=u.facts, copy_max=p.copy_max_chars
+            v,
+            blocklist=inp.inp.tables.blocklist,
+            facts_text=u.facts,
+            copy_max=p.copy_max_chars,
+            facts_also=(V.shifted_facts(u), V.shown_facts(u, inp.inp.tables.regions)),
         )
         hits += [
             h

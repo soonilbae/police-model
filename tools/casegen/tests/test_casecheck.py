@@ -213,7 +213,7 @@ NEGATIVE_NEW = {
                     "kind": "amount",
                     "what": "금액",
                     "from": "1,500,000원",
-                    "to": "1,500,000원",
+                    "to": "1,700,000원",  # cg-check-3: 값이 같은 항목은 바꿈이 아님(restates_tool_change) — 실제로 바꾼 값
                     "affects_conclusion": False,
                     "why": "x",
                 },

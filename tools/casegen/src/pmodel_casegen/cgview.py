@@ -145,6 +145,51 @@ class Built:
     error: str | None = None
 
 
+def shifted_facts(unit: T.CaseUnit) -> str:
+    """서류 단계에 보이는 범죄사실 — 날짜의 해를 도구가 정한 만큼 옮긴 글(날짜 이동은 도구 몫 — 계약 §5.3. 모델이 옮기다 원래 날짜를 남기는 결함을 막음).
+    날짜 꼴은 검사의 날짜 자(`casecheck.dates` — 뼈대 `fact_dates` 와 같은 규칙)와 같고, 윤년 아닌 해의 2월 29일은 28일로(뼈대 `shift_iso` 와 같음). 해 이동 0 이면 원문 그대로."""
+    sk = unit.sk
+    shift = sk.year_shift if sk is not None else 0
+    text = unit.facts or ""
+    if not shift:
+        return text
+    out: list[str] = []
+    pos = 0
+    for m in CC._DATE.finditer(text):
+        y, mo = int(m.group(1)), int(m.group(2))
+        d = int(m.group(3)) if m.group(3) else None
+        if not 1 <= mo <= 12 or (d is not None and not 1 <= d <= 31):
+            continue
+        ny = y + shift
+        out.append(text[pos : m.start(1)] + f"{ny:04d}")
+        pos = m.end(1)
+        if mo == 2 and d == 29 and SK.shift_iso(f"{y:04d}-02-29", shift).endswith("-28"):
+            out.append(text[pos : m.start(3)] + "28")
+            pos = m.end(3)
+    out.append(text[pos:])
+    return "".join(out)
+
+
+PLACE_MASK = "○○"
+
+
+def shown_facts(unit: T.CaseUnit, regions: Sequence[tuple[str, str]]) -> str:
+    """서류 단계(`gen.render`)에 보이는 범죄사실 — `shifted_facts`(날짜 옮김) 위에 원천 지명·기관 이름(`skeleton.place_org_tokens` —
+    시·도·시·군·구·하위 구역·경찰서·법원·은행 꼴, 상호 꼴·사건번호 없음)을 「○○」 로 가림(〔cg-check-3〕 시범 실생성에서 서류가 범죄사실의 지명·은행·법원 이름을
+    그대로 옮긴 시도 8/35 — 보이지 않으면 옮길 수 없음). 「…로」·「…길」 꼴 조각은 가리지 않음(「공동명의로」 같은 일반 낱말이 섞임 — 도로명은 `cg.k2_source_ids` 가 번호로 잡음).
+    판정 칸은 원문 범죄사실을 그대로 봄(인용 재대조 원천)."""
+    text = shifted_facts(unit)
+    sk = unit.sk
+    if sk is None:
+        return text
+    toks = [
+        t for t in SK.place_org_tokens(sk.source_tokens, regions) if not t.endswith(("로", "길"))
+    ]
+    for t in sorted(toks, key=lambda x: (-len(x), x)):
+        text = re.sub(r"(?<![가-힣])" + re.escape(t), PLACE_MASK, text)
+    return text
+
+
 def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
     sk = unit.sk
     assert sk is not None
@@ -156,6 +201,9 @@ def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
         "max_years": sk.max_years,
         "sensitive": list(sk.sensitive),
         "cast_names": [n for _r, n in sk.cast],
+        # 바꾼 사실 항목이 도구 몫(가상 이름·지명)을 되풀이했는지 대 볼 때 쓰는 도구 값(cg-check-3 — casecheck.restates_tool_change)
+        "cast_roles": [r for r, _n in sk.cast],
+        "region_tokens": [x for x in sk.region if x],
         "name_parts": {"surnames": list(env.tables.surnames), "givens": list(env.tables.givens)},
         "source_names": list(sk.source_names),
         "source_tokens": list(sk.source_tokens),
@@ -237,5 +285,7 @@ __all__ = [
     "render_record",
     "resolve",
     "sents_index",
+    "shifted_facts",
+    "shown_facts",
     "to_question",
 ]
