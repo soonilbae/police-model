@@ -83,15 +83,34 @@ def _trim(text: str, s: int, e: int) -> tuple[int, int]:
     return s, e
 
 
+def facts_span(view: J.JudgmentView) -> tuple[int, int] | None:
+    """판결 범죄사실 절의 원천 구간 [start, end) — 번호를 주지 않고 근거로도 받지 않는 구간(사람 결정 D2-0602 · 계약 §6 인용 좌표)."""
+    return (view.facts.start, view.facts.end) if view.facts is not None else None
+
+
+def in_facts(span: tuple[int, int] | None, start: int, end: int) -> bool:
+    """구간 [start, end) 이 범죄사실 절과 한 글자라도 겹치는가."""
+    return span is not None and start < span[1] and end > span[0]
+
+
 def judgment_sents(view: J.JudgmentView) -> list[Sent]:
-    """판결 절(범죄사실·법령의 적용·판단 — 문서 순서)의 문장에 `[J<n>]`."""
-    secs = [s for s in (view.facts, view.application, *view.judge) if s is not None]
+    """판결 절 가운데 **법령의 적용·판단**(문서 순서)의 문장에 `[J<n>]`.
+
+    〔CG4 · 사람 결정 D2-0602〕 범죄사실 절 문장에는 번호를 주지 않는다 — 원천 날짜·지명·회사명이 가상화한 기록 옆에 실리지 않게.
+    사실 근거는 가상화한 기록 `[R…]` 로만. 판단 절이 범죄사실 절 안에 겹쳐 잡혀도 겹친 문장은 뺀다.
+    """
+    fs = facts_span(view)
+    secs = [s for s in (view.application, *view.judge) if s is not None]
     secs = sorted(secs, key=lambda s: s.start)
     out: list[Sent] = []
+    seen: set[tuple[int, int]] = set()
     for s in secs:
         for a, b in split_spans(view.text, s.start, s.end):
             if J.is_signature(view.text[a:b]):
                 continue  # 판사 서명 줄은 싣지 않음(관여자 실명)
+            if in_facts(fs, a, b) or (a, b) in seen:
+                continue
+            seen.add((a, b))
             out.append(Sent(f"J{len(out) + 1}", "judgment", view.doc_id, a, b, view.text[a:b]))
     return out
 
@@ -162,6 +181,8 @@ class CaseUnit:
     sk: SK.Skeleton | None = None
     sents: tuple[Sent, ...] = ()
     facts: str = ""
+    #: 범죄사실 절의 판결 원천 구간 [start, end)(cg.k5_basis 가 이 구간의 judgment 근거를 탈락으로 — D2-0602)
+    facts_span: tuple[int, int] | None = None
     judgment_sha256: str = ""
     group_id: str = ""
     gold: Mapping[str, Any] = field(default_factory=dict)
@@ -262,7 +283,9 @@ def make_unit(
     js = judgment_sents(view)
     ls = law_sents(statute, law_keys_for(sk), held_items)
     sents = tuple(js + ls)
-    text = "\n".join(s.text for s in sents)
+    facts = view.body(view.facts)
+    # 원천 글 = 범죄사실(번호 없음 — 판정 칸 대조·인용 재대조용) + 번호 붙는 문장. 문항 칸에는 번호 붙은 문장만 감(cgreq.source_block)
+    text = "\n".join([*([facts] if facts else []), *(s.text for s in sents)])
     gold = gold_of(sk, statute)
     assignment = json.dumps(
         {
@@ -286,7 +309,8 @@ def make_unit(
         assignment=assignment,
         sk=sk,
         sents=sents,
-        facts=view.body(view.facts),
+        facts=facts,
+        facts_span=facts_span(view),
         judgment_sha256=sha(view.text),
         group_id=view.doc_id,
         gold=gold,
@@ -303,7 +327,9 @@ __all__ = [
     "STRATUM",
     "Sent",
     "TOOL",
+    "facts_span",
     "gold_of",
+    "in_facts",
     "judgment_sents",
     "law_heads",
     "law_keys_for",

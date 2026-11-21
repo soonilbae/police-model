@@ -404,14 +404,31 @@ _OLD_QUOTE = re.compile(r"(?:^|[\s(「])구\s+[가-힣]|개정되기\s*전")
 
 
 def k5_basis(v: CaseView, q: Question, sources: Mapping[str, str] | None = None) -> list[Hit]:
-    """근거가 모두 실제 문장(원천 좌표가 맞고 글이 같음) · 정답 근거 ≥ 1. 인용 글은 도구가 잘라 붙임(모델이 옮겨 적지 않음)."""
+    """근거가 모두 실제 문장(원천 좌표가 맞고 글이 같음) · 정답 근거 ≥ 1 · 판결 근거는 범죄사실 절 밖(D2-0602 — marks.facts_span). 인용 글은 도구가 잘라 붙임(모델이 옮겨 적지 않음)."""
     h: list[Hit] = []
     if not q.evidence:
         return [Hit("cg.k5_basis", "근거가 없음", q.qid)]
     docs = dict(enumerate((t for _n, t in v.documents), 1))
+    fs = v.marks.get("facts_span") or None
     for e in q.evidence:
         if e.source not in SOURCES or e.start < 0 or e.end <= e.start or not e.quote:
             h.append(Hit("cg.k5_basis", f"근거 좌표가 없거나 틀림({e.source} {e.doc_id})", q.qid))
+            continue
+        if (
+            e.source == "judgment"
+            and fs is not None
+            and str(e.doc_id) == str(fs["doc_id"])
+            and e.start < int(fs["end"])
+            and e.end > int(fs["start"])
+        ):
+            # 〔CG4 · 사람 결정 D2-0602〕 판결 범죄사실은 응답에 인용하지 않음 — 사실 근거는 가상화한 기록 [R…] 로만
+            h.append(
+                Hit(
+                    "cg.k5_basis",
+                    f"판결 범죄사실 절 문장을 근거로 씀([{e.start}, {e.end}) — 사실 근거는 기록 문장 R… 로만)",
+                    q.qid,
+                )
+            )
             continue
         hay = None
         if e.source == "record":

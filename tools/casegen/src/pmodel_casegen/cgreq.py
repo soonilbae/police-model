@@ -3,8 +3,9 @@
 """요청 쪽 플러그인의 몸 — assign·context·feedback·llm_tool(docs/tools/casegen.md §6). 결정적(시각·난수·파일·네트워크 없음).
 
 - `cg.context` 는 칸마다 자리를 준다: 서류 칸(`gen.render`) = 뼈대 요약·가상화 표·꼴 계획이 기록에 요구하는 재료·범죄사실 글 /
-  문항 칸(`gen.questions`) = 꼴 계획(코드가 정한 정답 포함)·번호 붙인 원천(판결 절·현행 조문)·번호 붙인 기록 /
-  판정·망침 칸 = 번호 붙인 원천·기록·문항(근거 번호를 도구가 자른 글로 풀어 보임)·바꾼 사실 목록. 판정·망침 칸의 기록은 앞 단계 글(`steps["render"]`).
+  문항 칸(`gen.questions`) = 꼴 계획(코드가 정한 정답 포함)·번호 붙인 원천(판결의 법령의 적용·판단 절·현행 조문)·번호 붙인 기록 /
+  판정·망침 칸 = 범죄사실(번호 없음 — 바꾼 사실 대조용)·번호 붙인 원천·기록·문항(근거 번호를 도구가 자른 글로 풀어 보임)·바꾼 사실 목록. 판정·망침 칸의 기록은 앞 단계 글(`steps["render"]`).
+  〔CG4 · 사람 결정 D2-0602〕 범죄사실 절 문장에는 번호를 주지 않는다(`cgtypes.judgment_sents`) — 문항 칸은 범죄사실을 보지 않고 기록 R 번호로 사실을 인용한다.
 """
 
 from __future__ import annotations
@@ -201,6 +202,7 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
     if cell in ("judge", "probe"):
         r = V.parse_render(steps.get("render"))
         return {
+            "facts": u.facts or "(범죄사실 절 없음)",
             "source_numbered": source_block(u),
             "record_numbered": V.numbered_record(r.documents)
             if not r.error
@@ -250,7 +252,7 @@ FIX = {
     ),
     "cg.k5_basis": (
         "근거 번호가 틀렸습니다",
-        "basis 에는 실제 문장 번호(J…·L…·R…)만 쓰고, 정답 근거를 하나 이상 고르십시오",
+        "basis 에는 실제 문장 번호(J…·L…·R…)만 쓰고, 정답 근거를 하나 이상 고르십시오. 사건의 사실은 기록 문장(R…)으로만 가리키십시오(판결 범죄사실은 번호가 없고 근거로 쓸 수 없음)",
     ),
     "cg.k5_old_law": (
         "구법·개정 뒤 조문을 근거로 썼습니다",
