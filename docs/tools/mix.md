@@ -1374,7 +1374,7 @@ mix.adequacy {
 
 ### 30.4 계약 물음·남은 일(고르지 않음)
 
-1. **contract-designer**: 타입 사전 `cpt_qa_jsonl` 의 `cptqa.attach_lineage` 주석(types.toml · trainset.md §19 의 사본 줄) 「그 조각의 [start, end) 가 attach.at 을 담음」 → 생산자·소비자 구현 「start < at ≤ end(근거 마지막 글자 at − 1 을 담음)」로 고침 — §29.4 ① (가) 안. 이 회차는 types.toml 수정 권한이 없어 고치지 않음.
+1. **contract-designer**: 타입 사전 `cpt_qa_jsonl` 의 `cptqa.attach_lineage` 주석(types.toml · trainset.md §19 의 사본 줄) 「그 조각의 [start, end) 가 attach.at 을 담음」 → 생산자·소비자 구현 「start < at ≤ end(근거 마지막 글자 at − 1 을 담음)」로 고침 — §29.4 ① (가) 안. 이 회차는 types.toml 수정 권한이 없어 고치지 않음. 〔2026-11-21 처리됨 — contract-designer 가 types.toml·trainset.md §19.3 사본 줄을 (가) 안대로 고침〕
 2. **spine·ux**: `pmodel show` 요약에 `qa_per_1k.*.realized_ratio`(또는 `mix.adequacy.qa.sources_below_nominal`)를 띄울지 — 이 회차는 measure 칸만 더함.
 3. **trainset·계약**: 매뉴얼·교재·학술지 규칙 문답의 단위 열쇠(노출 열쇠 「<문서>#」) — 채우면 `doc_level_keys` 가 0 으로 감.
 4. **test-engineer**: `test_mix_m6.py` 의 바닥·같은 사실 좁힘·`realized_ratio`·`doc_level_keys` 를 계약 시험으로(§19.4.1 ⑧ 〔〕 문안 — 작은 갈래가 멈추지 않음, 생성뿐 갈래는 멈춤).

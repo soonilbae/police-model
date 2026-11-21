@@ -1493,3 +1493,23 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 - **data-engineer 점검(2026-11-21 — 합성 산출 전수 독립 재계산, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/v1v2/de/`)**: 생성 결과 줄·분모·추출·비율·관문 (a)~(d)·판정 모두 일치. 지은 답 글 82개 가운데 어긋남 셋 — ① 보기 글만 적은 답의 끝 숫자를 표지로 읽음(고침) ② 답 줄에 해설을 붙여 다른 글자가 들면 multi(보수적 해석 — 실모델 첫 측정의 multi_rate 로 판단) ③ 답 줄이 없을 때 단독 보기 줄을 받음(extract-1 그대로 — fallback_rate 로 감시). 전각 「Ｂ」는 표지 아님.
 - **GPU 대기**: vLLM 실모델 1회 시험(작업 프로세스 렌더·토큰 수·생성·BOS 접두·배치 불변 모드 확인) — GPU·모델 금지 회차라 가짜 엔진으로만 종단 시험.
 - **v1 에서 가져온 것·버린 것(D2-0054 — `dsm/tools/harness/generation.py` `extract_answer` 직접 읽음)**: 가져옴 — 생각 구간을 지운 뒤 추출 · 「정답(은/는) X」 문장 · 단독 보기 줄 · 본문 속 숫자를 줍지 않음(→ 숫자 표지의 앞뒤 경계) · 보기 본문으로 답한 경우(→ 「표지 + 그 보기 글」만 받음, 본문만으로는 고르지 않음). 버림 — 표식 `[정답]:`(우리는 학습·보상과 같은 `답:` 줄) · OpenAI 호환·외부 API 생성기 · 추출 실패를 분모에서 빼는 집계.
+
+## 29. 계약 정리(2026-11-21 — contract-designer · §28 「계약 문안과 다른 곳」·「남은 것」의 처분, 이 절이 §14.7·§27 과 겹치면 이김)
+
+**① 구현과 다르게 된 곳을 계약으로 받음**
+
+| §28 | 계약(이 절이 정본) | 까닭 |
+|---|---|---|
+| ① 판 | **`contract_version` 1 그대로**(§27.7 의 「판 올림」을 대체). 생성 묶음은 `harness_version` `eval-3` 로 갈리고, 한 표·한 비교는 같은 `harness_version`·`render.id` 끼리(§15 규칙 그대로) | 우도 결과는 칸 하나도 안 바뀌고, 판을 올리면 resolved_config 본문이 바뀌어 이미 승인된 우도·표지 산출의 바이트 같음 증명이 깨짐. 생성 칸은 새 묶음에만 생기는 선택 칸이라 옛 묶음의 해석이 바뀌지 않음 |
+| ② 답 꼴 지시 대조 | `render.ans_inst_same` = 도구 안 사본 글의 sha256 을 도구 안 고정 기록과 대조 · 세 도구(trainset 정본 · respgen · eval) 글이 같은지는 계약 시험 `test_ans_inst_matches_trainset_and_respgen` | 실행 중인 도구가 남의 도구 소스를 읽지 않게(respgen 계약 §5 와 같은 방식) |
+| ③ `validity` 입력 | `validity` 는 결과 묶음(`likelihood`·`generation`) 말고 **`model`(checkpoint_hf — 부모, 권리 전파 없음)도 받음**: 기준점·학습한 행 판정(`checkpoint.json init.mode` — 기준점 = `pretrained`·`random`, 그 밖 = 학습한 행)과 채팅 틀 선언을 결과 묶음이 아니라 체크포인트에서 읽음. 새 precheck `inputs.one_per_suite`(같은 묶음의 결과가 둘 이상이면 거부)·`validity.params_consistent`(받지 않는 칸·빠진 칸) · 종료 검사 `validity.fields`(타입 검사 — types.toml `baseline_validity`)·`eval.validity_recompute`(입력에서 판정 다시 셈) · 표 행 이름 파라미터 `row` | 결과 묶음의 `model_content_id` 만으로는 계보(학습 여부)를 알 수 없음 |
+| 설계 범위 ① | **생성 채점은 보기 순환 없음** — 문항당 한 줄(`repeat = 0`), suite 배치 그대로. 위치 쏠림은 관문 (b) 가 고른 자리 몫을 정답 자리 몫과 견주어 잡음 | 생성은 순환마다 한 번씩 생성해야 해 비용이 순환 수배이고, 쏠림은 (b) 로 따로 봄 |
+| ⑤ 새 오류 다섯 | `model_declaration_missing`(human · 2)·`thinking_cannot_be_disabled`(human · 2 — §14.1 의 이름) · `engine_version_mismatch`(environment · 2)·`engine_network_open`(environment · 2 — respgen 과 같은 이름·같은 문안) · `validity_inputs_mismatch`(input · 2 — §27.3 문안). recovery 정본 = tool.toml `[errors]` | 같은 뜻은 도구 사이 같은 이름 |
+
+**② render-3(채팅 틀 보기 우도) — 조율자 선택 (a): 다음 eval 회차에 구현.** 그때까지 지시 모델(`chat_template = from_tokenizer`)의 우도 결과는 만들지 않고(`inputs.render_fit` 이 render-1 우도를 거부 — 지금 동작 그대로), 관문 (c) 는 render-3 결과가 들어오는 회차부터 잰다. 그 회차의 할 일: evaluate 에 render-3(§14.7 ① — 채팅 틀로 감싼 보기 글자 우도, 순환 그대로) · validity 의 (c) 재료 · 우도 묶음 바이트 불변(render-1 골든 그대로). 그 전 지시 모델 관문은 생성 결과의 (a)·(b)·(d) 만으로 판정하고 `checks.c = null`(재지 않음 — 실패가 아님)으로 둔다.
+
+**③ 타입**(types.toml — 이 회차가 더함): 새 타입 **`baseline_validity`**(`validity.json` 열세 칸 — `rule, row, model_content_id, lineage, baseline, chat_template, values, inputs, checks{a, b, c, d}, verdict, failed, reasons, public_reference` — types.toml 에는 판정 칸 이름을 자리표시로 적음(spine 어휘 시험), 검사 `validity.fields`, 닫힌 목록 `validity_result`) · `eval_results` 주석에 생성 묶음 칸(bundle `render` 넓힘·`extract_ref`·`gen_config`, 줄 `chat_line`·`gen_config`·`model_output`·`scoring_details{extract, truncated}`, 길이 초과 = `dropped_items` 사유 `prompt_too_long`) — 필수 키 목록·검사 이름은 바꾸지 않음(생성 묶음만의 선택 키). `forgetting_probe` 의 `part`·`group_id`(§27.7)는 같은 날 cpt 정리(cpt.md §15.22 ①)에서 타입에 들어감.
+
+**④ 다음 eval 회차가 할 일**(배선 — 계약은 여기서 끝남): tool.toml 의 `validity` 주석 블록을 풀고 `[tool].commands` 에 `validity`, `checkpoint_hf` 소비 역할 `model` 의 `commands` 에 `validity` · render-3(②) · 레시피 배선(기준점 단계 뒤 모델마다 validity run — §27.3 「레시피」).
+
+**⑤ 설계 범위 안의 결정**(장부 기록 요청): (가) 판 1 유지·생성 묶음만 `eval-3` (나) validity 의 `model` 입력과 새 검사 넷 (다) 생성 채점 순환 없음 (라) 오류 다섯을 다른 도구와 같은 이름으로 (마) render-3 전 지시 모델 관문은 (c) 를 null 로 두고 (a)·(b)·(d) 만 — (마)는 조율자 선택 (a) 의 귀결.

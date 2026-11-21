@@ -59,6 +59,10 @@
 # - 2026-11-21(D2-0579 [2]·D2-0584 ③④ — docs/tools/respgen.md 판 1 §9, 구현 회차 R1): 새 타입 sft_rewritten_jsonl(is_a sft_jsonl — 응답 재작성, 생산자 respgen rewrite)·
 #   respgen_report(재작성 장부 — 글 없음). 새 검사 이름 rewrite.*(일곱)·messages.no_think·report.shape·report.ledger_matches_records.
 #   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 sft_jsonl 의 checks·requires 이름·뜻은 그대로(받는 쪽 mix 는 MX-rw 회차가 하위 타입 허용으로 고침).
+# - 2026-11-21(D2-0584 뒤 계약 정리 — docs/tools/cpt.md §15.22·respgen.md §16.6·mix.md §29.4 ①): 새 타입 checkpoint_series·cpt_train_state(cpt stable·pretrain 이 냄 — 선언 배선 C4)·
+#   cpt_preflight(cpt preflight — C4)·forgetting_probe(eval — E-fp). 새 검사 이름 series.listed·state.shape·preflight.shape·probe.shape·probe.tokenizer_line_matches·checkpoint.eos_preserved
+#   (checkpoint_native 의 requires 줄은 cpt 가 도구 범위 이름에서 옮기는 커밋에 주석을 풂). respgen_report 에 닫힌 목록 rewrite_drop_reason(gold_unverifiable 포함), cpt_qa_jsonl 의
+#   cptqa.attach_lineage 주석을 두 구현의 판정(start < at ≤ end)으로, 새 타입 baseline_validity(eval validity — 검사 validity.fields)와 eval_results 의 생성 채점 묶음 칸 주석(eval.md §29). 영향: 기존 산출물 무효 아님 — 새 타입만 더하고 기존 타입의 checks·requires 이름·뜻은 그대로(주석 문안만 구현 뜻으로).
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -726,11 +730,14 @@ summary = "응답 재작성 장부 — 기록 id·사유 코드·과제별 셈·
 files = ["report.json", "dropped.jsonl.zst"]
 # report.json = {source, counts{in, in_scope, rewritten, passed_through, dropped{<사유>: n}}, by_task{<task_name>: {in_scope, passed, pass_rate, len_tokens{p50, p90, max}}},
 #                gap{sample_n, nll_old, nll_new}, citation_unverified_rate, think_leak, engine{name, version, batch, max_new_tokens, batch_invariant}}
-# dropped.jsonl.zst 줄 = {id, task_name, reason} — reason 닫힌 목록 = 생산자 계약 §6 ④(option_markers·no_answer_line·answer_mismatch·too_long·lang) + R1 의 gold_unverifiable(계약 질문)
+# dropped.jsonl.zst 줄 = {id, task_name, reason} — reason 닫힌 목록 = [enums].rewrite_drop_reason(생산자 계약 §6 ④ — gold_unverifiable 은 2026-11-21 계약 정리에서 목록에 올림, respgen.md §16.6 ①)
 # parents = 같은 실행의 sft_rewritten_jsonl 산출(역할 rewritten)
 checks = ["report.shape",                    # 두 파일만, report.json 키·counts·by_task·gap 꼴이 위와 같음, dropped 줄에 글 칸 없음·사유 닫힌 목록
           "report.ledger_matches_records"]   # counts·by_task 가 같은 실행의 기록 산출 + dropped + 입력(표본이면 고른 기록)을 다시 센 값과 같음, id 집합 = 입력
 requires = []
+
+[types.respgen_report.enums]
+rewrite_drop_reason = ["option_markers", "gold_unverifiable", "no_answer_line", "answer_mismatch", "too_long", "lang"]   # 처음 걸린 하나(이 순서 — respgen.md §6 ④). 생산자 상수 DROP_REASONS 는 사본. 값을 늘리면 생산자 contract_version 을 올림
 
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
@@ -779,7 +786,7 @@ record = "{id, qa{form, question, answer, options?, key?, evidence{text, start, 
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
           "cptqa.fields"]   # flags 세 칸이 불리언·model_generated = false, options·key 짝, evidence·target 구간이 비지 않고 target ⊆ evidence, attach.at = evidence.end
 requires = ["split.no_registered_units", "record.lineage", "split.no_registered_docs", "split.no_blocklist_hit",   # sft_jsonl 과 같은 뜻(기록 단위 요구 없음 — QA 기록을 쓰지 않음)
-            "cptqa.attach_lineage",       # 소비자: attach.chunk_id 가 parent source_chunks 의 레코드, chunk_sha256 이 같고, 그 조각의 [start, end) 가 attach.at 을 담음
+            "cptqa.attach_lineage",       # 소비자: attach.chunk_id 가 parent source_chunks 의 레코드, chunk_sha256 이 같고, 그 조각이 근거 마지막 글자(at − 1)를 담음 — 판정 start < at ≤ end(문서 끝에서 끝나는 근거도 붙고, 조각 끝에서 끝나는 근거가 다음 조각에 붙지 않음 — trainset.md §19 ★1·mix.md §29.2 ③)
             "cptqa.evidence_in_parent"]   # 소비자: evidence.text 가 parent 정제 문서 글의 [start, end) 와 같음(구간 대조만 — 정답 다시 짓기는 생산자 고유 사후 검사)
 
 [types.verifier]   # 자리표시를 채움 — 엔진 설계 §E10 Q-E3 추천 (가)
@@ -1003,6 +1010,31 @@ checks = [
   "results.items_match_suite",    # item_id 집합 = parent eval_suite 의 문항 id 집합(limit 이면 그 앞 N 개) − bundle.json dropped_items(문항마다 사유 — 예: 프롬프트가 모델 최대 길이를 넘음)
   "results.bundle",               # bundle.json 의 키가 모두 있고 Σ scores.n × (그 과제의 repeat 수) = results 줄 수(보기 순환이면 문항 하나에 repeat k 줄)
 ]
+# 생성 채점 묶음(2026-11-21 — docs/tools/eval.md §27.2·§28·§29, 생산자 eval 판 1 그대로 — 판을 올리지 않음): evaluate 가 scoring = generate_parse 로 돈 묶음만 아래 칸이 있고, 우도 묶음은 이 판 전과 같은 바이트.
+#   bundle.json: harness_version = eval-3 · render = {id: render-7, chat_template_sha256, thinking{mode(off|on), method, value}, ans_inst(답 꼴 지시 id), ans_inst_sha256} · extract_ref(추출 규칙 id — extract-2) ·
+#   gen_config{temperature = 0, max_tokens(끔 2048 · 켬 4096), seed}. scores 칸은 우도와 같은 꼴(분모 = 채점 대상 문항 전체 — 추출 실패·기권도 분모에 들고 오답).
+#   results 줄: repeat = 0 하나(보기 순환 없음 — 문항당 한 줄) · chat_line(chat_line 타입의 line 식) · gen_config = 위와 같음 · model_output = [{continuation = 생성 글, sum_logits = null, num_tokens, is_greedy = true}] ·
+#   scoring_details{extract{path, reason}(답 줄 · 되돌림 extract-1 · 실패 사유), truncated(출력 상한에서 잘림)}. 길이 초과 문항은 줄 없이 dropped_items(사유 prompt_too_long).
+#   이 칸들은 results.required_fields·results.bundle 의 필수 키 목록에 넣지 않음(생성 묶음만의 선택 키 — 모양은 생산자 고유 사후 검사가 봄, 새 타입 검사 이름 없음).
+
+[types.baseline_validity]
+status = "v1-draft"   # 생산자 eval validity(역할 validity — 구현 회차 V2, 선언 배선은 다음 eval 회차가 tool.toml 주석을 풂). docs/tools/eval.md §27.3·§28·§29
+provenance_class = "derived"
+summary = "한 모델의 학습 전 하네스 관문 판정 — 우도·생성 결과 묶음에서 다시 셀 수 있는 숫자와 판정만(문항 글 없음)"
+files = ["validity.json"]
+# validity.json = {rule, row, model_content_id, lineage, baseline, chat_template, values, inputs[{role, content_id, …}], checks{a, b, c, d}, <판정 칸>, failed[], reasons[], public_reference}.
+#   rule = 판정 규칙 id(validity-1) · row = 표 행 이름 · lineage = 체크포인트 checkpoint.json init.mode · baseline = 기준점 행인가(init.mode ∈ {pretrained, random} — 그 밖은 학습한 행) ·
+#   chat_template = 등록부 선언 그대로 · values = 받은 관문 기준값(사람 값 — config 정본) · inputs = 받은 결과 묶음(역할 likelihood | generation · content_id · 렌더 · 조건) ·
+#   checks = 관문 넷((a) 우연 대비 95% 하한 · (b) 고른 자리 쏠림 ≤ 정답 자리 쏠림 + 여유 · (c) 지시 모델의 우도 렌더 대 생성 정확도 차(재료 없으면 null) · (d) 생성 결과의 분모 = 채점 대상 전체 — 벤치·채점마다 {…, pass}) ·
+#   <판정 칸> ∈ [enums].validity_result(칸의 실제 키 이름은 생산자 계약 eval.md §27.3 — spine 어휘 시험이 그 낱말을 막아 이 파일엔 자리표시) · failed = 실패한 검사(「a|b|d:<벤치>:<채점>」·「c」) · reasons = 사람이 읽는 까닭 · public_reference = 공개 점수 재현 비교(보고만 — 판정에 들지 않음).
+#   판정은 이 산출의 measure(eval.validity)로만 — 다른 단계의 상태를 바꾸지 않음(D2-0048). 판정을 입력에서 다시 세는 일은 생산자 고유 사후 검사(eval.validity_recompute).
+checks = [
+  "validity.fields",              # 한 파일만, validity.json 키 집합이 위와 정확히 같고 <판정 칸> 닫힌 값, failed 원소가 checks 의 실패 검사와 같은 이름 꼴, baseline 불리언, inputs 비지 않음
+]
+requires = []                     # 소비자(판정 통계·보고)는 measure 와 이 파일을 읽기만 함 — 더 요구할 칸 없음
+
+[types.baseline_validity.enums]
+validity_result = ["pass", "exclude_row", "exclude_likelihood", "flag_trained"]   # 통과 · 그 행을 표에서 뺌 · 우도 결과만 뺌(생성 결과로 비교) · 학습한 행 표시(뺄지는 사람). 값을 늘리면 생산자 contract_version 을 올림
 
 [types.item_forms]
 status = "v1-draft"   # 생산자(eval forms) 계약 §18.4(D2-0500·D2-0501 ②, 구현 회차 F1) — 글 없음. 문항 id 에 꼴 표지(사례 꼴 cf-1 + 과제표 tm-1)와 기출 원천 유형을 붙임
@@ -1295,7 +1327,54 @@ checks = [
 ]
 requires = [
   "checkpoint.tokenizer_line_matches",   # 소비자(eval·ckpt): checkpoint_hf 와 같은 규칙
+  # "checkpoint.eos_preserved",          # 【확정 2026-11-21 · 주석은 cpt 회차 C4 가 푼다】 뜻은 아래 checkpoint_series 의 같은 이름. 지금 cpt 의 final·merged postcheck 는 도구 범위 이름
+  #                                      #   cpt.eos_preserved 를 쓰므로 여기서 먼저 풀면 생산자 시험(requires ⊆ postcheck)이 깨짐 → cpt 가 이름을 옮기는 커밋에서 이 줄을 함께 풂(docs/tools/cpt.md §15.22 ①).
+  #                                      #   checkpoint_hf 에 두지 않는 까닭: 생산자 ckpt import 는 이어 학습한 부모가 없어 대조할 「앞 체크포인트」가 없고(무작위·외부 반입), 봉인 단계 도구라 postcheck 를 고칠 수 없음.
 ]
+
+# checkpoint_series·cpt_train_state(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정, 생산자 cpt 판 3 의 stable·pretrain — 구현 C3, 선언 배선은 C4).
+[types.checkpoint_series]
+status = "v1-draft"   # 생산자 cpt stable·pretrain(역할 points) — checkpoint_hf 의 is_a 자식으로 두지 않음: 자식이면 spine 입력 타입 대조가 체크포인트 하나를 받는 자리에 묶음을 통과시킴
+provenance_class = "derived"
+summary = "한 학습의 평가 지점 묶음 — 지점마다 checkpoint_native 와 같은 파일 꼴(points/<tokens_seen>/) + 지점 목록 series.json"
+files = ["series.json", "points/<tokens_seen>/model/config.json", "points/<tokens_seen>/model/<weights>.safetensors",
+         "points/<tokens_seen>/tokenizer/<file>", "points/<tokens_seen>/tokenizer-audit.json", "points/<tokens_seen>/checkpoint.json"]
+# series.json = {step_tokens, points[{tokens_seen, step, phase, merged_member, why[]}]} — 걸음 오름차순, tokens_seen = step × step_tokens = 디렉터리 이름(10진 정수), phase ∈ [enums].series_phase
+#   (그 걸음의 학습률 마디 — warmup·stable·anneal), merged_member = 같은 run 의 병합 재료인지(stable 은 언제나 false), why = 그 지점이 생긴 까닭(비지 않은 목록, [enums].series_point_why
+#   의 순서 — 한 걸음에 둘 이상 겹치면 모두. 2026-11-21 데이터 검증 지적 「지점마다 까닭 칸 없음」을 받아 더함 — cpt.md §15.22 ①, 구현 C4).
+# 지점의 model/generation_config.json 은 앞 체크포인트에 있을 때 있음(checkpoint.eos_preserved). 지점의 checkpoint.json = checkpoint_native 와 같은 꼴(init.mode = continued · step · tokens_seen · schedule · 이어받은 declaration·bos). 0 지점(init 그대로)은 내보내지 않음.
+# 지점을 고르는 규칙(평가 지점 목록·간격·감쇠 시작 직전·마지막·병합 지점)은 생산자 파라미터의 함수라 생산자 고유 사후 검사(cpt.points_listed)가 다시 셈 — 이 타입의 검사는 파일만으로 성립하는 것만.
+checks = [
+  "series.listed",                # series.json 키가 모두 있고 points 가 비지 않으며 걸음 오름차순·중복 없음, tokens_seen = step × step_tokens, phase 닫힌 값, merged_member 불리언,
+                                  #   why 가 비지 않은 닫힌 값 목록(merged_member = true ⇔ why 에 merge), points/ 아래 디렉터리 이름 집합 = series 의 tokens_seen 집합, 지점 checkpoint.json 의 step·tokens_seen = 그 행
+  "checkpoint.files_present",     # 지점마다 checkpoint_hf 와 같은 규칙(model/ 의 safetensors 가 config 의 매개변수를 모두 담음)
+  "checkpoint.meta_shape",        # 지점마다 checkpoint_native 와 같은 규칙(키 모두·format = hf·init.mode 닫힌 값·step·tokens_seen 0 이상 정수)
+]
+requires = [
+  "checkpoint.tokenizer_line_matches",   # 소비자(eval): 지점마다 checkpoint.json.tokenizer_line = manifest.tokenizer_line = 지점의 tokenizer-audit.json line
+  "checkpoint.eos_preserved",            # 소비자(eval·sft): 지점마다 model/generation_config.json 의 eos_token_id 목록이 이어 학습한 앞 체크포인트(checkpoint.json init.from_content_id — 부모 init)
+                                         #   의 목록을 모두 포함(정수 하나는 [그것]으로 읽음). 앞 체크포인트에 생성 설정이 없으면 대조할 것 없음(통과), 있는데 지점에 없으면 실패 —
+                                         #   v1 저장이 끝 토큰을 토크나이저 값으로 덮어쓴 경고의 자리(cpt.md §15.8b). 학습 산출을 내는 다른 도구(sft)도 같은 이름을 씀
+]
+
+[types.checkpoint_series.enums]
+series_phase = ["warmup", "stable", "anneal"]   # 학습률 마디(생산자 계약 cpt.md §15.4 — 예열 · 일정 유지 · 감쇠). 값을 늘리면 생산자 contract_version 을 올림
+series_point_why = ["listed", "every", "anneal_start", "last", "merge", "sample_last"]   # 평가 지점 목록의 한 점 · 목록 뒤 간격의 배수 · 감쇠 시작 직전(A − 1) · 마지막 걸음 · 병합 재료 · 표본 run 의 마지막 걸음(cpt.md §15.7·§15.21 ②)
+
+[types.cpt_train_state]
+status = "v1-draft"   # 생산자 cpt stable(역할 state) · 소비자 cpt pretrain(역할 resume_from) — 같은 도구 안 이음 자리라 다른 소비자 없음
+provenance_class = "derived"
+summary = "감쇠 시작 직전(일정 유지 끝)의 재개 상태 하나 — 모델·옵티마이저·난수·데이터 위치 + state.json"
+files = ["state.json", "state/progress.json", "state/<file>"]
+# state.json = {step, tokens_seen, phase_at_end, schedule, num_gpus, binidx, init, params_digest, format}.
+#   phase_at_end ∈ [types.checkpoint_series.enums].series_phase(전체 run 이면 stable) · binidx·init = 받은 입력의 content_id · params_digest = 생산자의 이어 학습 대조 열쇠(sha256 16진 64자 —
+#   계산 규칙은 생산자 계약 cpt.md §15.21 ⑥) · format ∈ {torch_save, dcp}(한 장 = model.pt·optim.pt·rng_rank0.pt / 분할 = 분할 파일 + rng_rank<r>.pt — 같은 num_gpus 로만 이어 감).
+# state/progress.json 은 상태 파일을 모두 쓰고 fsync 한 뒤 마지막에 쓰는 완료 표지(다 쓴 상태인지의 판정자) — {step, world, …}(나머지 칸은 생산자 계약).
+checks = [
+  "state.shape",                  # state.json 키가 모두 있고 phase_at_end 닫힌 값·format 닫힌 값·num_gpus ≥ 1·params_digest 64자 16진, state/progress.json 이 있고 step = state.json step·
+                                  #   world = num_gpus, state/ 에 rng_rank*.pt 가 하나 이상
+]
+requires = []                     # 이음 대조(같은 학습 자료·init·대조 열쇠·감쇠 시작 걸음)는 소비자 precheck edges.resume_same — 생산자에게 요구할 칸이 아님
 
 [types.checkpoint_lora]
 status = "placeholder"
@@ -1337,6 +1416,47 @@ checks = [
   "trace.shape",                  # 줄마다 키가 모두 있고 step 이 1 부터 빈틈없이 오름차순, loss 가 유한한 수
   "trace.data_order",             # data_order.json 의 키가 모두 있고 sequences = 마지막 줄의 step × 스텝당 시퀀스 수
 ]
+
+# cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
+[types.cpt_preflight]
+status = "v1-draft"   # 생산자 cpt preflight(역할 report — 회차 C4). 소비자 cpt train·stable·pretrain 의 제어 입력 preflight(권리·parents 밖)
+provenance_class = "derived"
+summary = "출발 전 점검 — 본 학습과 같은 설정의 짧은 학습으로 잰 점검표·측정·학습 계획(가중치 없음). 사람이 승인해야 본 크기 학습이 읽음"
+files = ["report.json", "plan.json"]
+# report.json = {checks{<점검 번호>: pass | report}, measures, inputs{train, init}(content_id), params_digest, equipment{<생산자가 대조하는 장비 쪽 칸>}} — 점검 번호·장비 칸의 정본은 생산자 계약(cpt.md §15.2·§15.9).
+#   fail 값은 없음: 점검이 하나라도 실패하면 생산자는 산출을 내지 않는다(실패한 점검이 승인될 길이 없게 — cpt.md §15.9 「오류」). report = 판정이 아니라 사람이 보는 표시(MFU 미달 등).
+# plan.json = 학습 계획(전체 걸음·구간별 걸음·예열·감쇠 시작·평가 지점·병합 지점·재개 저장 간격·예상 장비 시간 …) — 칸의 정본은 생산자 계약 §15.9 「학습 계획」.
+checks = [
+  "preflight.shape",              # 두 파일만, report.json·plan.json 키가 위와 같고 inputs 의 두 값이 content_id 꼴, checks 값 ∈ {pass, report}(fail 없음)
+]
+requires = []                     # 같은 자료·같은 init·같은 장비 쪽 설정으로 만들었는지는 소비자 precheck edges.preflight_same
+
+[types.forgetting_probe]
+status = "v1-draft"   # 생산자 eval(망각 문항 명령 — 회차 E-fp, eval 계약이 이름·명령을 정함). 소비자 cpt stable·pretrain·preflight 의 제어 입력 probe(권리·parents 밖)
+provenance_class = "derived"
+summary = "학습 중 감시 문항 — 이미 렌더한 보기 문자 우도 문항(토큰 id)과 init 으로 잰 보기별 기준 로그 확률. 받는 도구는 렌더하지 않고 로그 확률만 셈"
+files = ["probe.json", "records/shard_{idx:06d}.jsonl.zst"]
+# 줄 = {id, part, bench, subset, item_id, group_id, rotation, prompt_ids[], option_ids[[]], gold, ref_logprobs[]} — part ∈ [enums].probe_part(일반 능력 감시 | 개발 묶음 감시),
+#   option_ids = 보기마다 이어쓰기 토큰 id 목록, gold = 정답 보기의 자리(0 부터), ref_logprobs = 생산자가 init 으로 잰 보기별 로그 확률(길이 = option_ids — 받는 쪽 점검의 대조 값),
+#   group_id = 묶음 bootstrap 단위(개발 묶음 감시 부분의 짝 비교 — 일반 능력 감시 부분은 item_id 와 같아도 됨). id = 「<bench>:<item_id>:<rotation>」, id 순.
+# probe.json = {benches[{name, part, subset_rule, items, in_alarm_avg, qc_ref}], excluded_benches[{name, reason}], tokenizer_line, render, init, batch, items}
+#   — in_alarm_avg = false 는 경보 평균 밖 하위(보고만), qc_ref = 그 벤치가 지난 품질 확인 산출의 content_id, init = 기준 점수를 잰 체크포인트 content_id, render = 렌더 규칙 id,
+#   batch = 기준 점수를 잰 배치 구성(받는 쪽이 같은 구성을 따름 — cpt.md §15.9 ⑤b). 벤치 이름·묶음 구성은 생산자(eval)가 정하고 받는 쪽은 이름을 코드에 두지 않음.
+checks = [
+  "layout.records_shards",
+  "jsonl.parse_utf8",
+  "record.required_fields",
+  "record.id_unique",
+  "record.order_by_id",
+  "probe.shape",                  # part 닫힌 값, prompt_ids 가 비지 않은 0 이상 정수 목록, option_ids 가 둘 이상이고 원소마다 비지 않음, 0 ≤ gold < 보기 수, ref_logprobs 길이 = 보기 수·유한한 수,
+                                  #   probe.json 키가 모두 있고 items = 줄 수 = benches 의 items 합, 줄의 (bench, part) 가 benches 에 있음
+]
+requires = [
+  "probe.tokenizer_line_matches",       # 소비자(cpt): probe.json.tokenizer_line = manifest.tokenizer_line, 모든 토큰 id < 그 토크나이저의 vocab_size(받는 쪽이 init 토크나이저와 대조 — inputs.probe_shape)
+]
+
+[types.forgetting_probe.enums]
+probe_part = ["forgetting_watch", "domain_watch"]   # 일반 능력 감시(cpt.md §15.8) · 개발 묶음 감시(§15.8a). 값을 늘리면 생산자 contract_version 을 올림
 
 [types.rollouts]
 status = "placeholder"

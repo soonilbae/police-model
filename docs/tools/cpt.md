@@ -402,7 +402,7 @@ network = false
 
 ### 15.7 체크포인트 · 재개 · 내보내기 · 병합
 
-- **재개 상태**(학습 안 — 산출 아님): 약 `checkpoints.resume_every_tokens` 마다 모델·옵티마이저·난수·데이터 위치 전체(분할 상태 그대로)를 부분 산출 폴더(`_partial/<열쇠>/state/`, 최근 둘만)에 쓴다. 같은 명령을 다시 돌리면 마지막 상태에서 이어 간다(spine 의 「끊고 재개」와 같은 자리 — 실행 열쇠가 같아야 이어 감). **재개 동일성**: 한 장 경로는 끊고 이은 학습의 가중치가 끊지 않은 학습과 바이트 같음, 여러 장은 손실 곡선 허용오차(§13.5) — 점검 ④·시험.
+- **재개 상태**(학습 안 — 산출 아님): 약 `resume_every_tokens`(config `cpt.training.resume_every_tokens` — 2026-11-21 `checkpoints` 덩이 밖으로, §15.22 ②) 마다 모델·옵티마이저·난수·데이터 위치 전체(분할 상태 그대로)를 부분 산출 폴더(`_partial/<열쇠>/state/`, 최근 둘만)에 쓴다. 같은 명령을 다시 돌리면 마지막 상태에서 이어 간다(spine 의 「끊고 재개」와 같은 자리 — 실행 열쇠가 같아야 이어 감). **재개 동일성**: 한 장 경로는 끊고 이은 학습의 가중치가 끊지 않은 학습과 바이트 같음, 여러 장은 손실 곡선 허용오차(§13.5) — 점검 ④·시험.
 - **평가 지점 내보내기**(`points` — checkpoint_series, `stable`·`pretrain`): 토큰 위치 `checkpoints.eval_points_tokens` 의 각 점, 그 뒤 `eval_every_tokens_after` 마다, 감쇠 시작 걸음(A − 1 끝), 마지막 걸음의 HF 가중치(`stable` 은 A − 1 끝까지의 지점, `resume_from` 으로 이은 `pretrain` 은 A 뒤 지점만 — 같은 학습의 두 산출을 이어 읽으면 끊지 않은 `pretrain` 의 지점 목록과 같음)(bf16, `final` 과 같은 꼴 — 각 점에 `checkpoint.json` 의 `schedule`·`tokens_seen`)를 한 산출 안의 하위 폴더 `points/<tokens_seen>/` 로. 0 지점은 init 그대로라 내보내지 않음(평가는 init 을 직접 읽음). 개발 평가·망각 감시는 이 산출을 eval 이 읽는다(eval 계약 안건 — §15.16).
 - **병합**(`merged` — `pretrain`, `cpt.merge = last_k_average`, `cpt.merge_k` = 3): 감쇠 구간 안 같은 간격의 k 지점 — 감쇠 구간 길이 L = T − A + 1 에서 걸음 `A − 1 + round(L × i ÷ k)`(i = 1…k, 마지막은 T) — 의 가중치를 fp32 로 산술 평균해 bf16 으로 저장. 병합 지점은 `points` 에도 들어감(병합 전후를 같은 개발 평가로 보고 — 계획 초안 §2.5). `pretrain` 은 `merge = none` 을 받지 않음(역할이 언제나 생기므로 — 병합 없는 학습이 필요하면 `train`). 어느 쪽을 SFT 로 넘길지는 평가 보고 뒤 사람(이 도구는 둘 다 냄).
 - **`state`**(cpt_train_state — `stable` 이 언제나 냄 〔PT1〕): 감쇠 시작 직전(A − 1 끝)의 재개 상태를 산출로 냄(감쇠 바닥 탐침의 출발점 · 본 CPT 를 둘로 나눠 돌릴 때의 이음 자리). `phase_at_end = stable` 이라 재가열 금지에 걸리지 않음.
@@ -544,6 +544,8 @@ network = false
 
 ### 15.14 타입 — types.toml 제안(구현 회차에 test-engineer 와 함께 — record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
 
+> 〔2026-11-21〕 아래 제안은 **§15.22 ① 에서 types.toml 에 확정**(달라진 점은 그 표). 끝 토큰 검사 자리(§15.8b 의 「checkpoint_hf 쪽」)도 §15.22 ① 이 이김.
+
 - `cpt_preflight`(뿌리 타입): `report.json{checks, measures, plan, inputs{train, init}, params_digest}` · checks `layout.files_present`·`cpt.preflight_shape` · requires 없음(소비자 `train` 이 `edges.preflight_same` 로 대조).
 - `checkpoint_series`(뿌리 타입 — `checkpoint_hf` 의 is_a 자식으로 두지 않음: 자식이면 spine 타입 대조가 하나짜리 체크포인트 자리에 묶음을 통과시킴): `points/<tokens_seen>/{model/, tokenizer/, tokenizer-audit.json, checkpoint.json}` + `series.json{points[{tokens_seen, step, phase, merged_member}]}` · checks = 지점마다 `checkpoint.files_present`·`checkpoint.meta_shape` + `series.listed`.
 - `cpt_train_state`(뿌리 타입 — 생산 `stable`, 소비 `pretrain` 의 `resume_from`): 분할 상태(모델·옵티마이저·난수·데이터 위치) + `state.json{step, tokens_seen, phase_at_end, schedule, num_gpus, binidx, init, params_digest}` — 같은 `num_gpus` 로만 이어 감(다르면 `param_invalid`). checks `cpt.state_shape`.
@@ -646,3 +648,33 @@ network = false
 - **데이터 검증**(data-engineer, 독립 구현 81항목 — 제품 코드 import 없이 `.idx` 에서 계약 문장대로 다시 셈 ㉡ 그 보고): 일정·걸음(A 50·T 61·lr 바이트 같음)·평가 지점 목록(「배수」 해석은 §15.8a 의 0.5B·1.0B 와만 맞음 — 다른 해석이면 산출과 갈림)·병합 지점 [53, 57, 61]·병합 텐서 13개 바이트 같음(음성 대조 넷 모두 잡음)·이어 학습/재개 동일성(세 경로 바이트 같음)·state.json 아홉 칸·끝 토큰 36 파일·장부 닫힘·manifest 대 디스크 1,068 파일 수지 통과. 실패 1종 = 죽인 run 의 `_tmp-` 찌꺼기(학습 열 파일 포함) → 위 ⑪ 로 고치고 재개 시험에 「`_tmp-` 없음」 단정을 더함. 지적(계약·ux 로 올림): 이은 pretrain 의 measures 에 누적(tokens_seen·장부·throughput)과 이번 실행 몫(steps·loss_first·wall)이 섞임 — 뜻 글을 밝혔으나(tool.toml measures 주석) 통일할지는 계약 결정 · stable 의 `beyond_budget` 에 아직 안 돈 감쇠 구간이 듦(이름이 오해를 부름) · `logs/resume.json` 의 `resume_from`(이은 상태)과 `resumed_from_step`(중간 재시작) 이름이 비슷 · 지점마다 생긴 까닭 칸 없음 · 시험 빈틈(평가 지점 위치가 모두 걸음 토큰의 정수배라 올림 경로 미시험, 이은 학습 2 순위 미시험, 끝 토큰 목록이 하나뿐인 init).
 - **GPU 시험 대기**: ① 한 장 경로·분할 경로의 재개 동일성을 GPU(bf16·cuda 난수)에서 — CPU 로는 같은 코드가 바이트 같음 ② 8B 재개 상태 저장·불러오기 시간·크기 실측(디스크 어림 16 바이트/매개변수의 근거 — 점검 ⑥) ③ 8장 FSDP 의 DCP 저장(CPU 는 2 순위까지) ④ 평가 지점 내보내기 시간(8B bf16 16GB × 지점 수 — 걸음 시간 밖, 처리량 측정에서 빠지는지).
 - **v1 에서 가져온 것/버린 것**(읽은 v1: `dsm/tools/train/run.py` — `CheckpointKeeper`(본 토큰 수로 저장·마일스톤은 개수 제한 밖)·HF Trainer `save_steps`·`save_total_limit`, `trainer.train()` 을 재개 인자 없이 부름): 가져옴 — 저장 시점을 걸음이 아니라 **본 토큰 수**로 정함(평가 지점·재개 간격 모두 토큰 단위 파라미터), 마일스톤(평가 지점)은 개수 제한 밖에 두고 재개 상태만 최근 둘. 버림 — 재개 인자 없는 학습 호출(중간 저장은 있었으나 끊기면 처음부터 — v1 16.6 GPU-h 손실의 구조) → 같은 명령을 다시 돌리면 부분 산출 상태에서 이어 가고 그 동일성을 일부러 죽였다 잇는 시험으로 강제, 출력 폴더 안 manifest 없는 체크포인트 디렉터리 → 부분 산출(정체 밖)과 commit 한 산출(points·state)을 가름, 토크나이저를 체크포인트에 다시 저장하던 것(끝 토큰 덮어씀 경고의 자리) → init 토크나이저 파일을 바이트 그대로 복사 + `cpt.eos_preserved`.
+
+### 15.22 계약 정리(2026-11-21 — contract-designer · C1~C3 보고의 처분, 이 절이 §15.7·§15.13·§15.14 와 겹치면 이김)
+
+**① 타입 넷 확정**(types.toml — 정본은 그쪽, 여기는 §15.14 제안과 달라진 점만)
+
+| 타입 | 확정 꼴 | §15.14 제안과 다른 점 · 까닭 |
+|---|---|---|
+| `checkpoint_series` | `series.json{step_tokens, points[{tokens_seen, step, phase, merged_member, why[]}]}` + 지점마다 `points/<tokens_seen>/` · checks `series.listed`·`checkpoint.files_present`·`checkpoint.meta_shape` · requires `checkpoint.tokenizer_line_matches`·`checkpoint.eos_preserved` | `why[]`(지점이 생긴 까닭 — 닫힌 목록 `series_point_why`)를 더함: 데이터 검증 지적 「지점마다 까닭 칸 없음」, eval 이 감쇠 시작 직전·병합 재료를 phase 로 짐작하지 않게. 지점 고르기 규칙(파라미터 함수)은 타입 검사가 아니라 도구 고유 `cpt.points_listed` 에 남김 |
+| `cpt_train_state` | `state.json` 아홉 칸(C3 그대로) + `state/progress.json`(완료 표지) · checks `state.shape` | 제안의 `cpt.state_shape` 는 도구 범위 이름이라 타입 검사로 쓰지 않음 — 파일만으로 서는 것(키·닫힌 값·progress 걸음 = state 걸음·장 수·난수 파일)을 `state.shape` 로, 「A − 1 다시 셈」은 `cpt.state_shape` 에 남김 |
+| `cpt_preflight` | `report.json{checks{번호: pass\|report}, measures, inputs{train, init}, params_digest, equipment}` + `plan.json` · checks `preflight.shape` | `plan.json` 을 파일 목록에(§15.9 「학습 계획(같은 산출 plan.json)」), checks 값에 fail 없음(실패하면 산출을 내지 않으므로 — §15.9 오류). `layout.files_present` 는 타입 사전에 없는 이름이라 `preflight.shape` 하나로 |
+| `forgetting_probe` | `records/` 샤드 줄 `{id, part, bench, subset, item_id, group_id, rotation, prompt_ids, option_ids, gold, ref_logprobs}` + `probe.json{benches[{…, part}], excluded_benches, tokenizer_line, render, init, batch, items}` · requires `probe.tokenizer_line_matches` | `part`(일반 능력 감시 `forgetting_watch` · 개발 묶음 감시 `domain_watch` — §15.8a)·`group_id`(묶음 bootstrap 단위)·`batch`(점검 ⑤b 의 배치 구성)를 더함. 제안의 `tokenizer.line_present` 는 없는 이름이라 새 요구 이름으로. 생산자(eval)의 명령·이름은 eval 계약(E-fp)이 정함 — eval.md 는 이 회차에 쓰지 않음 |
+
+- **끝 토큰 검사 이름 `checkpoint.eos_preserved`**(§15.8b): `checkpoint_series` 의 requires 에 지금 넣고, `checkpoint_native` 의 requires 줄은 **주석으로 확정**(cpt 가 도구 범위 이름 `cpt.eos_preserved` 를 옮기는 커밋에서 그 주석을 함께 풂 — 먼저 풀면 생산자 시험 「requires ⊆ postcheck」가 깨짐). §15.8b 의 「`checkpoint_hf` 쪽」은 따르지 않음: `checkpoint_hf` 의 생산자 ckpt import 는 이어 학습한 앞 체크포인트가 없어 대조 대상이 없고, 봉인 단계 도구라 postcheck 를 고칠 수 없다. 뜻: 산출 `model/generation_config.json` 의 `eos_token_id` 목록 ⊇ 앞 체크포인트(`checkpoint.json init.from_content_id` = 부모 init)의 목록, 앞에 생성 설정이 없으면 통과.
+- **구현 회차 C4 가 할 일**(선언 배선 — 계약은 여기서 끝남): tool.toml 주석 블록을 풀고 `[tool].commands` 에 `stable`·`pretrain` · `points` postcheck 에 `series.listed`·`checkpoint.files_present`·`checkpoint.meta_shape`·`checkpoint.tokenizer_line_matches`·`checkpoint.eos_preserved`(지점마다 — `cpt.points_listed` 는 계획 대조로 남김) · `state` postcheck 에 `state.shape` · `final`·`merged` 의 `cpt.eos_preserved` → `checkpoint.eos_preserved` + types.toml `checkpoint_native` 의 주석 줄 풀기(한 커밋) · `series.json` 의 `why` 칸 · `checks.py` 의 「타입이 아직 없음」 주석 정리.
+
+**② 재개 간격 키 자리**(C3 보고 — 설정 덩이 충돌): config `cpt.training.checkpoints.resume_every_tokens` → **`cpt.training.resume_every_tokens`**(덩이 밖, 값 그대로 1억). 도구는 `resume_every_tokens` 를 최상위 파라미터(cache_ignore — spine 은 최상위 이름만 정체에서 뺌)로, `checkpoints` 를 두 칸 객체로 받으므로 배선은 `checkpoints: cpt.training.checkpoints`(덩이째) + `resume_every_tokens: cpt.training.resume_every_tokens`. 지금 이 키를 읽는 run 이 없어 실행 열쇠·단계 상태 불변(㉠ `pmodel status --json` 전후), 설정 나누기 시험은 `cpt.training` 한 키로 접혀 선언 집합 변경 없음. 옛 값은 `work/backup/2026-11-21_contract/cpt.yaml.bak`. tool.toml `[parameters]`·`params.py` 의 doc 글(옛 키 경로)은 C4 가 고침.
+
+**③ 이은 `pretrain`(`resume_from`)의 measures 뜻**(C3 보고 — 데이터 검증 추천 그대로): **장부와 학습 위치는 같은 학습의 누적(1…T), 나머지는 이번 실행**. 「이번 실행」 = 이 run 이 맡은 걸음 범위(이은 `pretrain` 은 A…T) — 같은 run 이 끊겼다 같은 명령으로 이어 간 것은 한 실행(산출 정체가 끊지 않은 run 과 같아야 하므로).
+
+| 묶음 | measures | 이은 `pretrain` 에서 |
+|---|---|---|
+| 누적(1…T) | `cpt.tokens_seen` · `cpt.ledger` · `cpt.doc_mask`(뺀 경계 표지가 장부의 한 칸이라 장부와 같은 범위) · trace 파일·`data_order.json` | 끊지 않은 `pretrain` 과 같은 값 |
+| 계획 값(실행과 무관) | `cpt.phases` · `cpt.tail_tokens_dropped` · `cpt.data_exhausted` · `cpt.schedule`(`lr_end` = 마지막 걸음) | 같은 값 |
+| 이번 실행 | `cpt.steps`(T − A + 1) · `cpt.loss_first`(걸음 A) · `cpt.loss_final` · **`cpt.throughput`(이번 실행이 잰 걸음 시간만 — 이어 받은 앞 run 의 걸음 시간은 다른 실행에서 잰 값이라 섞지 않음)** · `cpt.wall_seconds` · `cpt.peak_rss_mb` · `cpt.peak_gpu_mb` · `cpt.memory_estimate_gb` · `cpt.determinism` · `cpt.sample` · `cpt.extrapolated_full` · `cpt.points`·`cpt.merge`(이 run 범위의 지점) · `cpt.disk` · `cpt.test_knobs` · `cpt.forgetting_watch`·`cpt.domain_watch`(§15.8 — 기준점은 init 으로 다시 잼) | 이번 실행 몫 |
+
+- C3 와 다른 곳 하나: `cpt.throughput` — 지금 코드는 상태에서 이어 받은 앞 run 의 걸음 시간까지 넣어 중앙값을 셈 → C4 가 이번 실행 걸음만으로(`logs/step_seconds.json` 은 trace 와 줄을 맞춘 1…T 그대로 두어도 됨). 나머지는 C3 가 이미 위 뜻(tool.toml measures 주석).
+- **`stable` 의 장부**: 지금 `beyond_budget` 에 이 명령이 맡지 않는 감쇠 구간 토큰이 듦(데이터 검증 지적 — 이름이 「예산 밖」을 뜻해 오해). 닫힌 사유에 **`deferred_anneal`**(전체 `stable` run 에서 감쇠 구간 토큰 — 이은 `pretrain` 의 장부가 셈)을 더하고 `beyond_budget` 은 예산·`limit` 밖만(C4 — `cpt.ledger_closure` 의 닫힌 목록과 tool.toml 주석).
+- `logs/resume.json` 이름(정체 밖 — 판 영향 없음): `resume_from`(이은 상태 산출) → `resumed_from_state`, `resumed_from_step`(끊긴 같은 run 재시작) → `restarted_at_step` 으로(C4 — 두 이름이 비슷해 읽는 사람이 헷갈림).
+
+**④ 설계 범위 안의 결정**(장부 기록 요청): (가) 끝 토큰 검사를 `checkpoint_hf` 가 아니라 `checkpoint_native`·`checkpoint_series` 의 요구로 (나) 타입 검사 이름은 타입 범위(`series.*`·`state.*`·`preflight.*`·`probe.*`), 파라미터를 다시 세는 검사는 도구 범위(`cpt.*`)로 가름 (다) 지점 까닭 칸 `why[]` (라) `resume_every_tokens` 설정 자리 이동 (마) 이은 학습 measures 의 세 묶음 (바) `stable` 장부 사유 `deferred_anneal` · `logs/resume.json` 이름.

@@ -617,7 +617,6 @@
 | `cpt.tiny_wiring.warmup_steps` | `20` |
 | `cpt.training.checkpoints.eval_every_tokens_after` | `500000000` |
 | `cpt.training.checkpoints.eval_points_tokens` | `[25000000,50000000,100000000,250000000]` |
-| `cpt.training.checkpoints.resume_every_tokens` | `100000000` |
 | `cpt.training.doc_boundary_mask` | `true` |
 | `cpt.training.domain_alarm.acknowledged_until_tokens` | `null` |
 | `cpt.training.domain_alarm.after_tokens` | `300000000` |
@@ -638,6 +637,7 @@
 | `cpt.training.preflight.lr_peak` | `5e-05` |
 | `cpt.training.preflight.mfu_report_below` | `0.25` |
 | `cpt.training.preflight.share` | `0.02` |
+| `cpt.training.resume_every_tokens` | `100000000` |
 | `cpt.training.schedule.budget_tokens` | `null` |
 | `cpt.training.schedule.decay` | `"wsd"` |
 | `cpt.training.schedule.dtype` | `"bf16"` |

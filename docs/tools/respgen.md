@@ -40,9 +40,10 @@
 | consumes `model` | `checkpoint_hf`(하나 — 재작성 모델의 `model_import` 산출) | 예 | 부모 | 재작성 모델. 이름·판·선언은 `checkpoint.json` 의 `declaration`·`source` 에서 읽음 |
 | consumes `verifier` | `verifier`(trainset `verifiers` 명령의 산출 역할 `bundle` — 이름·판·sha256) | 예 | 제어(부모 아님) | 과제별 정답 대조 |
 | consumes `evidence` | `clean_text_jsonl`(여럿, 선택) | 아니오 | 제어(부모 아님) | 기록 안에 근거 글이 없는 과제(지문 없는 조문 과제)의 조 글을 `meta.source_doc_id`·`unit_key` 로 찾는 재료 |
-| produces `records` | **`sft_rewritten_jsonl`**(새 타입 — `sft_jsonl` 의 하위, is_a) | — | — | 입력 기록 전부의 처분: 대상·통과 = 새 응답 · 대상 밖 = 그대로(`meta.rewrite.applied = false`) · 대상·실패 = 내지 않음(장부에 사유) |
+| produces `rewritten` | **`sft_rewritten_jsonl`**(새 타입 — `sft_jsonl` 의 하위, is_a) | — | — | 입력 기록 전부의 처분: 대상·통과 = 새 응답 · 대상 밖 = 그대로(`meta.rewrite.applied = false`) · 대상·실패 = 내지 않음(장부에 사유) |
 | produces `report` | `respgen_report`(새 타입 — 글 없음) | — | — | 기록 id·사유 코드·과제별 셈·분포 격차 표본 값(문항 글·응답 글 없음) |
 
+- 산출 역할 이름은 `rewritten`(〔2026-11-21 §16.6 ②〕 — 처음 문안의 `records` 는 소비 역할과 같은 이름이라 spine 로더가 「자기 자신을 가리킴」으로 거부함). 레시피 배선(R2)은 `outputs.rewritten`.
 - **원천 하나에 run 하나**(`inputs.single_source`): 원천을 섞지 않아 권리·노출·낡음이 원천별로 갈린다(원천별 산출 원칙).
 - 역할 이름 `verifier` 는 trainset 의 소비 역할(`verifiers`)과 같은 뜻이지만 이 도구 안 이름이다 — spine 은 consumes 역할 이름을 파라미터 이름으로 쓰므로 R1 이 파라미터 이름과 맞춘다.
 
@@ -68,9 +69,10 @@
 ## 6. 재작성 절차(기록마다)
 
 1. **사용자 턴 규칙**(`rw-user-1`): 원 사용자 턴 끝의 빈 답 줄(`답:` 만 있는 마지막 줄 — 우도 꼴 trainset 과제 일부)을 지우고, 그 과제의 답 꼴 꼬리(§5)를 붙인다. 보기 줄머리가 `A.`~ 꼴이 아니면(판 2 casegen 의 `①~④` 등) 줄머리와 정답을 글자로 바꾸고, 바꿀 수 없으면 대상 실패 `option_markers`. 이 새 사용자 턴이 **학습 기록의 사용자 턴**이 된다(평가 `render-7` 과 같은 꼴 — 학습·평가·보상이 한 답 줄).
+1b. **정답 확인**(생성 전 — 〔2026-11-21 §16.6 ①〕): 원 정답을 그 과제의 표 규칙(§5)으로 읽어 정규 꼴을 짓고, 그 정규 꼴이 같은 검증기에서 원 정답과 맞는지 본다. 읽지 못하거나 맞지 않으면 대상 실패 **`gold_unverifiable`**(모델을 부르지 않음 — 「정답 일치」를 잴 수 없는 기록을 거르지 않고 세어 격리; 시작 전 거부로 원천 run 전체를 세우지 않음). 집합 과제에서 원 정답 항목 일부만 검증기가 읽는 경우의 처분은 열린 결정 Q2-217(결정 전에는 R1 동작 그대로 — 읽히는 항목만으로 대조).
 2. **재작성 프롬프트**(`rw-1` — 계약 상수, 판 고정): 「주어진 정답과 근거만으로 1~3문장의 짧은 근거를 쓰고 마지막 줄에 `답: <정답>` 을 그대로 적으세요. 근거에 없는 조문·판례를 새로 들지 마세요」 + 새 사용자 턴(보기 포함) + 정답 꼴 + 근거. 근거 우선순위: ① 기록 안 근거(trainset `task.evidence_span` 이 가리키는 원 응답 발췌 · `context.mode` 가 `embedded`·`unit`·`doc` 면 사용자 턴 안 지문) ② `evidence` 입력에서 `source_doc_id`·`unit_key` 로 찾은 조 글(지문 없는 조문 과제 — article_number·article_cloze 등) ③ 없으면 「근거 없음 — 문제 안의 사실로만」. 재작성 프롬프트는 재작성 모델의 채팅 틀(`chat_template = from_tokenizer`)로 렌더한다.
 3. **생성**: 생각 끔(등록부 선언의 끄는 법 — Qwen3 는 틀 인자 `enable_thinking = false`), 탐욕 1회(온도 0), 출력 상한 계약 상수 `RW_MAX_NEW_V1 = 384` 토큰.
-4. **채택**(이 순서로, 처음 걸린 사유 하나):
+4. **채택**(이 순서로, 처음 걸린 사유 하나 — 기록 전체의 사유 순서는 ① 단계의 `option_markers` → 1b 의 `gold_unverifiable` → 아래 넷, 닫힌 목록 정본 = types.toml `respgen_report` 의 `rewrite_drop_reason`):
    - ① 생각 구간 지움(남아 있던 몫은 measure `think_leak` — 사유 아님) → **`answer-line-1`**(`pmodel-verify` — eval `extract-2` 의 ①② 와 같은 규칙)로 마지막 `답:` 줄을 뽑음. 없으면 `no_answer_line`. **`extract-1` 로 되돌아가지 않는다**(평가와 다른 점 — 학습 표적은 답 줄이 반드시 있어야 함).
    - ② 그 과제의 검증기(§5)로 정답과 대조 — 아니면 `answer_mismatch`.
    - ③ 답 줄 앞 근거 문장 수 > 계약 상수 `RW_MAX_SENTENCES_V1 = 3` 이거나 출력 상한에서 잘림 → `too_long`.
@@ -84,6 +86,7 @@
 - **주장 범위**: 같은 GPU 종류·같은 엔진 판·같은 `batch` 에서 바이트 같음(eval.md §14.2 와 같은 범위). 다른 장비·장 수에서는 응답 글이 갈릴 수 있음 — 그래서 tool.toml `determinism = "nondeterministic"`, `seeded = true`(cpt 와 같은 표기). 엔진이 배치 불변 계산 모드를 제공하면 켜고(켰는지·엔진 판을 measure `respgen.engine` 에), 그때 주장 범위를 넓힐지는 R1 이 시험으로 보고 정함.
 - **정체(derivation_key)**: 입력 `records` content_id · 재작성 모델 content_id · 검증기 묶음 sha256 · `evidence` content_id 목록 · 계약 상수 판(`RW_SCOPE_V1`·`rw-1`·`rw-user-1`·`ANS_TAIL_V1`·상한 셋) · 엔진 판 · `batch` · `seed` · `form`·`keep`.
 - **표본 먼저**(원칙 10 · 「pilot first」): spine 표본 실행으로 원천마다 기록 **1,000**(sha256(`rw:<seed>:<id>`) 순 앞 — 대상 꼴 몫이 원천 비율대로 들어감) → 과제별 통과율·길이·인용 미확인 몫·분포 격차를 사람에게 보고 → 전체. 통과율이 계약 상수 `LOW_PASS_FLAG_V1 = 0.5` 미만인 과제는 보고 표에 표시만(그 과제는 프롬프트 판을 고쳐 다시 시범 — 기계가 멈추지 않음, D2-0048).
+- **시범에서 꼭 볼 것**(〔2026-11-21 §16.6 ③〕 — 사람 보고 표에 따로 줄): ① **출력 상한 384 토큰에서 잘림**: 과제별 `too_long` 가운데 출력 상한에 닿아 잘린 몫 — 특히 답 줄이 긴 과제(115 쟁점: 답 줄만 700자 넘는 기록 264·400자 넘는 기록 1,545 · 참조조문: 102·621 · 스팬 400자 넘음 15 ㉠ R1 전수, §16.4). 잘린 몫이 그 과제 대상의 5% 를 넘으면 상한을 올릴지 계약 상수 판(`RW_MAX_NEW_V1` — 정체에 듦, 새 판 = 재작성 산출 다시 냄)을 사람 보고와 함께 올림 — 기계가 상한을 스스로 바꾸지 않음. 5% 는 보고 표시 문턱(설계 범위), 판정 아님 ② `gold_unverifiable` 과제별 수(㉡ R1 전수 보고 §16.2 — 239: 019 참조조문 103 · 판례 참조조문 130 · 151 보기 글 안 줄바꿈 6, 그 밖에 보기 줄머리를 못 바꾼 151 의 4 는 `option_markers` — 합 243) ③ 집합 과제에서 원 정답 항목 일부를 검증기가 못 읽은 채 통과한 기록 수(Q2-217 의 재료 — 다음 respgen 구현 회차가 measure `respgen.set_partial_read{by_task}` 로 셈: 정답 글을 집합 검증기와 같은 규칙으로 나눈 항목 수 > 검증기가 읽은 항목 수).
 
 ## 8. 시작 전 검사(precheck — 전수)
 
@@ -100,7 +103,7 @@
 | `model.output_use_allowed` | 등록부 계열·`declaration.license` 가 금지 목록(`qa.llm_generated_policy.prohibited_models`)에 걸리지 않음 | `model_output_not_allowed` |
 | `verifier.covers_scope` | 이 run 의 대상 과제가 쓰는 검증기가 묶음에 모두 있고 판이 `RW_SCOPE_V1` 이 적은 판과 같음(지금 승인된 검증기 묶음의 판을 R1 이 확인해 상수로 적음 — trainset §6 은 vf-2 목록, 그 뒤 vf-3 이 더해짐) | `verifier_missing` |
 | `evidence.covers` | 지문 없는 조문 과제가 대상에 있으면 `evidence` 가 있고 그 원천의 정제 산출임(없으면 그 과제 기록은 ③ 「근거 없음」으로 가지 않고 거부 — 근거 없는 조문 근거는 지어내기 쉬움) | `input_invalid` |
-| `env.gpu` | GPU 있음 · 장당 메모리 ≥ 모델 bf16 크기 × 계약 상수 여유(1.3) | `env_gpu_unavailable`(공통) |
+| `env.gpu` | GPU 있음 · 장당 메모리 ≥ 모델 bf16 크기 × 계약 상수 여유(1.3) | `gpu_unavailable`(다른 도구와 같은 이름 — §16.6 ②) |
 | `env.engine_pins` | 설치된 vllm·torch·transformers 판 = 이미지 잠금 파일(`containers/infer-vllm/uv.lock` — R1 이 만듦, eval V1 의 생성 엔진과 같은 이미지) | `engine_version_mismatch` |
 | `env.engine_offline` | `HF_HUB_OFFLINE=1` · 엔진 프로세스 이름공간에 루프백 말고 망 장치 없음(pdf2md `env.engine_offline` 과 같은 짜임) | `engine_network_open` |
 | `env.disk_free` · `output.*` | 공통 | 공통 |
@@ -114,7 +117,7 @@
 
 ## 10. measures
 
-`respgen.counts{in, in_scope, rewritten, passed_through, dropped{answer_mismatch, no_answer_line, too_long, lang, option_markers}}`(과제별) · `respgen.pass_rate{by_task}` · `respgen.low_pass_tasks[]`(< `LOW_PASS_FLAG_V1` — 표시만) · `respgen.len_tokens{p50, p90, max}`(새 응답) · `respgen.citation_unverified_rate`(새 응답의 조문 인용 가운데 근거·질문에 없는 것의 몫 — **보고만**) · `respgen.gap{sample_n, nll_old, nll_new}`(고정 표본 sha256 순 앞 2,000 기록에서 재작성 모델이 원 응답·새 응답의 assistant 토큰에 매기는 평균 음의 로그 우도 — 분포 격차, v1 비교 자리 1.59·1.16 ㉡ 분석 §3.3 S3) · `respgen.think_leak` · `respgen.engine{name, version, batch, max_new_tokens, batch_invariant}`.
+`respgen.counts{in, in_scope, rewritten, passed_through, dropped{option_markers, gold_unverifiable, no_answer_line, answer_mismatch, too_long, lang}}`(과제별 — 사유 목록 정본은 types.toml `rewrite_drop_reason`) · `respgen.pass_rate{by_task}` · `respgen.low_pass_tasks[]`(< `LOW_PASS_FLAG_V1` — 표시만) · `respgen.len_tokens{p50, p90, max}`(새 응답) · `respgen.citation_unverified_rate`(새 응답의 조문 인용 가운데 근거·질문에 없는 것의 몫 — **보고만**) · `respgen.gap{sample_n, nll_old, nll_new}`(고정 표본 sha256 순 앞 2,000 기록에서 재작성 모델이 원 응답·새 응답의 assistant 토큰에 매기는 평균 음의 로그 우도 — 분포 격차, v1 비교 자리 1.59·1.16 ㉡ 분석 §3.3 S3) · `respgen.think_leak` · `respgen.engine{name, version, batch, max_new_tokens, batch_invariant}`.
 
 ## 11. 오류(recovery 재료 — tool.toml `[errors]` 는 R1)
 
@@ -189,3 +192,18 @@
 
 - 가져온 것: 모의 생성기 `_MockThinkGen`(12건에 1건 닫는 태그 없는 생각 구간 · 8건에 1건 영어 섞기) → 가짜 엔진 고장 꼴 think_open·english(음성 대조) · `_cites_ok`(조문 인용 해석기) → `citation_unverified_rate`(근거·질문 대조, 보고만) · `_render` 의 D-0592(정답키를 응답으로 쓴 사고) → 정답은 과제별 원천 칸 규칙으로 읽고 자기 검증기로 확인.
 - 버린 것: OpenAI 호환 끝점 호출(로컬 오프라인 엔진만) · 모의 생성기가 프롬프트에 `[gold]` 를 끼워 정답을 받던 길(가짜 엔진도 실모델과 같은 rw-1 프롬프트만 읽음) · 원 응답 그대로 학습(재작성 없음 — v1 S3·S4 의 두 실패).
+
+### 16.6 계약 질문 처분(2026-11-21 — contract-designer · §16.4 에 답함, 이 절이 앞 절과 겹치면 이김)
+
+| §16.4 | 처분 |
+|---|---|
+| ① 원 정답이 검증기와 안 맞는 대상 기록 | **계약에 올림** — 사유 `gold_unverifiable` 을 닫힌 목록에(순서 `option_markers` → `gold_unverifiable` → `no_answer_line` → `answer_mismatch` → `too_long` → `lang`). 정본 = types.toml `respgen_report` 의 `[enums].rewrite_drop_reason`(도구 상수 `DROP_REASONS` 는 사본 — 둘이 같은지는 계약 시험이 대조하도록 test-engineer 에게). §6 1b · §10 반영 |
+| ② 역할 이름 `rewritten` · 오류 이름 `gpu_unavailable` | **R1 그대로 계약에 반영**(§4 · §8). `rewritten` 은 소비 역할 `records` 와 이름이 겹치지 않게, `gpu_unavailable` 은 다른 도구의 공통 이름 |
+| ③ 극성 회답 글이 근거 「없음」으로 감 | 계약 글자 그대로가 맞음(근거 우선순위 §6 2) — 바꾸지 않음. 시범 보고의 과제별 통과율로 봄 |
+| ④ 답 줄·꼬리 정본이 아직 eval 에 없음 | 그대로(사본 대조는 eval V1 회차가 사본을 둘 때 계약 시험으로) |
+| ⑤ `model` 역할 이름 ↔ spine each_model 파라미터 `model` | R2 배선이 each_model 을 쓰면 그때 역할 이름을 바꿈(지금은 단계마다 원천 하나·모델 하나라 each_model 이 필요 없음 — R2 가 고름) |
+| ⑥ 등록부 통째 파라미터 → 다른 항목 수정에도 낡음 | R2 배선에서 짝·배포 출발 두 항목만 넘기는 쪽을 추천(등록부 항목 = run 파라미터 — 반입 끝난 항목은 불변이므로 낡음이 실제로 생기는 일은 드묾). R2 에서 정함 |
+| ⑦ 집합 검증기가 목록 안 못 읽는 항목을 조용히 뺌 | **열린 결정 Q2-217**(포함·제외 기준이라 사람 몫 — 추천: 정답 항목이 하나라도 안 읽히면 `gold_unverifiable` 로 빼고, 시범에서 빠지는 수를 봄). 결정 전 동작은 R1 그대로. 강화학습 과제의 같은 검증기 보상도 같은 빈틈(읽히는 항목만 맞히면 보상)이라 **trainset 쪽에 알림** — 검증기 새 판(그런 항목을 읽거나 못 읽은 항목 수를 돌려줌)은 trainset 계약 회차 몫 |
+| 출력 상한 384 위험 | **시범 확인 항목**(§7 「시범에서 꼭 볼 것」 ①) — 상한은 계약 상수라 지금 바꾸지 않음. 잘린 몫이 과제 대상의 5% 를 넘으면 사람 보고와 함께 상수 판 올림을 제안 |
+
+- **설계 범위 안의 결정**(장부 기록 요청): (가) `gold_unverifiable` 을 닫힌 사유로(생성 전 거름 — 원천 run 을 세우지 않고 세어 격리) (나) 닫힌 사유 목록의 정본을 types.toml 로 (다) 역할 `rewritten`·오류 `gpu_unavailable` (라) 시범 확인 항목 셋과 출력 상한 보고 표시 문턱 5%.
