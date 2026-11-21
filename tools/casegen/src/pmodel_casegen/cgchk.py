@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import casecheck as CC
+from . import cgtypes as T
 from . import cgview as V
 from . import forms as FM
 from . import nearhash as NH
@@ -318,7 +319,17 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
                             "model": judge_name or p.model.name,
                             "outcome": "pass",
                             "items": list(c2.get("checklist") or []),
-                            "quotes": list(c2.get("quotes") or []),
+                            # 판정 인용 가운데 범죄사실 절 글은 레코드에 싣지 않음(D2-0602 — 판정 칸은 범죄사실을 보지만 원천 날짜·지명이 레코드에 실리지 않게)
+                            "quotes": [
+                                x
+                                for x in (c2.get("quotes") or [])
+                                if not T.quote_in_facts(
+                                    u.facts,
+                                    str((x or {}).get("quote") or "")
+                                    if isinstance(x, dict)
+                                    else str(x),
+                                )
+                            ],
                         },
                         "form": q.form,
                         "stratum": "precedent",

@@ -16,6 +16,7 @@ from typing import Any
 
 from . import _frame as F
 from . import casecheck as CC
+from . import cgtypes as T
 from . import cgview as V
 from . import forms as FM
 from . import nearhash as NH
@@ -674,6 +675,19 @@ def post_items(
             )
         for r in recs:
             c = r["meta"]["case"]
+            jq = ((r["meta"].get("gen") or {}).get("judge") or {}).get("quotes") or []
+            if any(
+                T.quote_in_facts(
+                    u.facts, str(x.get("quote") or "") if isinstance(x, dict) else str(x)
+                )
+                for x in jq
+            ):
+                f.append(
+                    _f(
+                        "cg.recheck",
+                        f"{r['id']}: meta.gen.judge.quotes 에 판결 범죄사실 절 글이 실림(D2-0602 — 레코드에 싣지 않음)",
+                    )
+                )
             if c["gold"] != u.gold.get(c["form"]):
                 f.append(
                     _f(

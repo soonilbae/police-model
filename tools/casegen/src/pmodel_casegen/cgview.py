@@ -172,6 +172,12 @@ def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
         "forms": list(sk.forms),
         "gold": dict(unit.gold),
         "law_names": sorted({s.key.split("|", 1)[0] for s in unit.sents if s.key}),
+        # 판결 범죄사실 절 구간 — 이 구간의 judgment 근거는 cg.k5_basis 탈락(D2-0602). 범죄사실 절이 없으면 None
+        "facts_span": (
+            {"doc_id": unit.id, "start": unit.facts_span[0], "end": unit.facts_span[1]}
+            if unit.facts_span is not None
+            else None
+        ),
     }
 
 

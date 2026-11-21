@@ -2,7 +2,7 @@
 name: cj-base
 description: "판례 사안 적용 판정 공통 지시 — 점검 목록 아홉 항목·원천 인용"
 metadata:
-  version: 2
+  version: 3
 ---
 # 판례 사안 적용 판정
 
@@ -20,4 +20,5 @@ metadata:
 9. record_used — 「기록 필요」 표시 문항은 기록을 읽어야 풀린다(질문·보기만으로 풀리면 거짓)
 
 - reasons 에는 거짓인 항목의 이유 코드만 적습니다: legal_valid→record_invalid, single_answer→answer_not_unique, distractors_founded→distractor_unfounded, changes_harmless→fact_change_affects, statements_complete→statement_missing, labels_ok→label_misread, rationale_ok→rationale_wrong, no_meta→meta_phrase, record_used→record_not_needed.
-- quotes 에는 판단의 근거가 된 원천(판결 절·현행 조문) 문장을 번호 없이 글자 그대로 옮깁니다(verify_quote 도구로 확인할 수 있습니다). 기록 문장은 인용 재대조 원천이 아닙니다.
+- 판결 범죄사실(번호 없음)은 바꾼 사실·판결 표기 대조용입니다. 문항의 근거·풀이는 범죄사실을 인용하지 않고 기록(R)으로 사실을 가리킵니다.
+- quotes 에는 판단의 근거가 된 원천(판결 범죄사실·법령의 적용·판단 절·현행 조문) 문장을 번호 없이 글자 그대로 옮깁니다(verify_quote 도구로 확인할 수 있습니다). 기록 문장은 인용 재대조 원천이 아닙니다.
