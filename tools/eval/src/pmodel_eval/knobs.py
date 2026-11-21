@@ -11,7 +11,8 @@ import os
 
 BREAK_ENV = "PMODEL_EVAL_BREAK"
 ENGINE_ENV = "PMODEL_EVAL_ENGINE"
-NAMES = (BREAK_ENV, ENGINE_ENV)
+FAKE_GEN_ENV = "PMODEL_EVAL_FAKE_GEN"  # 가짜 생성 엔진 행동(engines/fakegen.py — 위치 쏠림·답 줄 없음 등 음성 대조)
+NAMES = (BREAK_ENV, ENGINE_ENV, FAKE_GEN_ENV)
 
 
 def read() -> dict[str, str]:

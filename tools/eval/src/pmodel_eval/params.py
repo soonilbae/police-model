@@ -32,6 +32,8 @@ QC_SHEET_KEYS = (
 )
 QC_APPLY_KEYS = ("judged_sheet", "held", "review", "bench")
 QC_ONLY_KEYS = tuple(dict.fromkeys((*QC_SHEET_KEYS, *QC_APPLY_KEYS)))
+#: validity 전용 칸(eval.md §27.3) — 다른 명령의 정체성·입력에 들지 않음(evaluate params_for_identity 가 뺌, 다른 명령은 주면 param_invalid)
+VALIDITY_ONLY_KEYS = ("likelihood", "generation", "validity", "row")
 
 
 class ArtRef(BaseModel):
@@ -132,6 +134,28 @@ class QcBench(BaseModel):
     stages: list[int] = Field(min_length=1)
 
 
+class PublicRef(BaseModel):
+    """config eval.validity.public_reference 의 항목(§27.4) — 원문(기술 보고서·카드)에서 직접 읽은 공개 점수. 보고만(관문 아님)."""
+
+    model_config = _STRICT
+    model: str = Field(min_length=1)
+    bench: str = Field(min_length=1)
+    value: float = Field(ge=0, le=1)
+    condition: dict[str, Any]
+    source: str = Field(min_length=1)
+
+
+class ValidityConfig(BaseModel):
+    """config eval.validity(§27.3 — 사람 결정 D2-0579 [3]) — 하네스 타당성 관문의 값."""
+
+    model_config = _STRICT
+    chance_margin_pp: float = Field(ge=0)
+    position_margin_pp: float = Field(ge=0)
+    render_gap_pp: float = Field(ge=0)
+    denominator: Literal["all_items"]
+    public_reference: list[PublicRef] = Field(default_factory=list)
+
+
 class EvalParams(BaseModel):
     model_config = _STRICT
     suite: ArtRef | None = Field(
@@ -153,14 +177,18 @@ class EvalParams(BaseModel):
         },
     )
     engine: Literal["hf", "vllm"] = Field(
-        default="hf", json_schema_extra={"doc": "추론 엔진", "implemented": ["hf"]}
+        default="hf",
+        json_schema_extra={
+            "doc": "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm)",
+            "implemented": ["hf", "vllm"],
+        },
     )
     scoring: list[Literal["letter_likelihood", "generate_parse"]] = Field(
         default=["letter_likelihood"],
         min_length=1,
         json_schema_extra={
-            "doc": "채점 형식(사전 등록 형식 가운데)",
-            "implemented": ["letter_likelihood"],
+            "doc": "채점 형식(사전 등록 형식 가운데) — 실행 하나에 하나: letter_likelihood(보기 문자 우도 — render-1·render-2) 또는 generate_parse(채팅 틀 생성 + 마지막 「답:」 줄 — render-7·extract-2, 채팅 틀 선언 from_tokenizer 체크포인트만, eval.md §27.2)",
+            "implemented": ["letter_likelihood", "generate_parse"],
         },
     )
     position: Literal["balanced_cyclic", "random_once", "pride"] | None = Field(
@@ -175,6 +203,12 @@ class EvalParams(BaseModel):
         json_schema_extra={
             "doc": "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)",
             "implemented": ["closed", "fewshot"],
+        },
+    )
+    thinking: Literal["off", "on"] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "생성 채점의 생각 모드 — null·off = 끔(주 채점, D2-0579 [6]), on = 켬(보조 표 — 출력 상한 GEN_MAX_THINK_V1, eval.md §27.6). 우도 채점에는 주지 않음. null·off 면 resolved params 본문에서 빠짐"
         },
     )
     shots: ArtRef | None = Field(
@@ -467,6 +501,31 @@ class EvalParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "qcapply bench 범위의 단위 판정(config eval.final_qc.bench — defect_upper_max·defect_rule·stages). bench 범위만 필수, 다른 범위는 주지 않음"
+        },
+    )
+    likelihood: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "validity 의 입력 — 같은 모델의 보기 문자 우도 결과 eval_results 참조들(큰 벤치마다 하나 — 기본·CPT 는 render-1, 지시·지시학습 뒤는 render-3). likelihood·generation 가운데 하나 이상"
+        },
+    )
+    generation: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "validity 의 입력 — 같은 모델의 생성 채점 결과 eval_results 참조들(render-7 — 채팅 틀 선언 from_tokenizer 모델만)"
+        },
+    )
+    validity: ValidityConfig | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "validity 의 관문 값(config eval.validity — chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference). validity 필수"
+        },
+    )
+    row: str | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름"
         },
     )
     limit: int | None = Field(

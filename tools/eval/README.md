@@ -31,3 +31,14 @@ PYTHONPATH=tools/eval/src envs/train-hf/bin/python -m pmodel_eval postcheck outp
 PYTHONPATH=tools/eval/src python -m pmodel_eval forms --params params.json --out output --run-dir output/_dev_runs/eval.forms
 PYTHONPATH=tools/eval/src python -m pmodel_eval formcheck --params params.json --out output --run-dir output/_dev_runs/eval.formcheck
 ```
+
+## 생성 채점 `render-7` · 하네스 관문 `validity`(docs/tools/eval.md §27·§28)
+
+- **생성 채점**(`evaluate` 에 `scoring = ["generate_parse"]`·`engine = vllm` — 채팅 틀 선언 `from_tokenizer` 체크포인트만): 체크포인트 토크나이저의 채팅 틀로 사용자 턴(지시 + 질문 + 보기 「A. …」 + 「마지막 줄에 「답: …」 꼴로 답을 적으십시오.」)을 만들고 생각 끔(등록부 선언대로)·탐욕 1회·출력 상한 2048 토큰으로 생성합니다. 마지막 `답:` 줄에서 보기 표지를 읽고(`extract-2`), 답 줄이 없으면 「정답은 X」 문장·단독 보기 줄로 되돌아갑니다. **정확도의 분모는 채점 대상 전체**(못 뽑은 문항 = 오답)이고 추출 실패·되돌림·잘림 비율을 `eval.generation` 에 적습니다. 생각 켬(`thinking = on` — 보조 표)은 상한 4096. 환경 = infer-vllm 이미지(`containers/infer-vllm`), 엔진은 네트워크 없는 이름공간의 작업 프로세스. 생성 결과는 512 문항 묶음마다 디스크에 쓰고 다시 돌리면 다 쓴 묶음을 건너뜁니다.
+- **관문**(`validity` — 한 모델의 우도·생성 결과 묶음 → `validity.json`): 벤치·채점마다 (a) 95% 하한 > 우연 + 5%p (b) 고른 보기 자리 최대 몫 ≤ 정답 자리 최대 몫 + 15%p (c) 지시 모델의 채팅 틀 우도와 생성 채점 차 ≤ 10%p (d) 생성 결과의 분모 = 전체 문항. 학습 전 모델 행이 (a)(b)(d) 에 걸리면 `exclude_row`, (c) 만이면 `exclude_likelihood`, 학습한 모델 행은 빼지 않고 `flag_trained`(「하네스 경보」). 값은 config `eval.validity`. 산출 타입이 공용 타입 사전에 아직 없어 레시피 배선 전입니다(명령은 직접 실행만).
+- 시험 손잡이 `PMODEL_EVAL_FAKE_GEN`(가짜 생성 엔진 행동 — 늘 A·늘 틀림·답 줄 없음 등 음성 대조, `PMODEL_EVAL_ENGINE=fake` 와 함께). 시험: `tests/test_eval_gen.py`·`tests/test_eval_validity.py`(합성 문항만).
+
+```bash
+PYTHONPATH=tools/eval/src envs/<infer-vllm>/bin/python -m pmodel_eval evaluate --params params.json --out output --run-dir output/_dev_runs/eval.gen
+PYTHONPATH=tools/eval/src python -m pmodel_eval validity --params params.json --out output --run-dir output/_dev_runs/eval.validity
+```

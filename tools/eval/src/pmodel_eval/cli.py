@@ -6,6 +6,7 @@
     python -m pmodel_eval forms|formcheck --params … --out … --run-dir … [--precheck-only]   (문항 꼴 표지 — docs/tools/eval.md §18)
     python -m pmodel_eval heldsuite --params … --out … --run-dir … [--precheck-only]   (떼어 둔 몫 평가 묶음 — docs/tools/eval.md §21.3)
     python -m pmodel_eval qcsheet|qcapply --params … --out … --run-dir … [--precheck-only]   (최종 평가 품질 확인 — docs/tools/eval.md §24)
+    python -m pmodel_eval validity --params … --out … --run-dir … [--precheck-only]   (하네스 타당성 관문 — docs/tools/eval.md §27.3)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -161,6 +162,10 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
             ) from e
     if plan.hit is not None and test_knobs is None:
         return {checks.ROLE: plan.hit.relative_to(out).as_posix(), "cached": {checks.ROLE: True}}
+    if plan.gen:  # 생성 채점(eval.md §27.2) — 우도 갈래(아래)는 바이트 그대로
+        from . import genflow  # noqa: PLC0415
+
+        return genflow.run_generate(bundle, out, argv, t0, plan, name)
     from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
     if knobs.fake_engine():
@@ -509,6 +514,15 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--run-dir", required=True)
         q.add_argument("--corpus-dir")
         q.add_argument("--precheck-only", action="store_true")
+    vd = sub.add_parser(
+        "validity",
+        help="한 모델의 우도·생성 결과 묶음 → baseline_validity(하네스 타당성 관문 — eval.md §27.3)",
+    )
+    vd.add_argument("--params", required=True)
+    vd.add_argument("--out", required=True)
+    vd.add_argument("--run-dir", required=True)
+    vd.add_argument("--corpus-dir")
+    vd.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -527,6 +541,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import qcflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return qcflow.cmd_run(a.cmd, a, argv)
+    if a.cmd == "validity":
+        from . import validflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return validflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

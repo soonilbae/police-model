@@ -36,7 +36,7 @@ from ._vendor import access as A
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
-from .params import QC_ONLY_KEYS, EvalParams
+from .params import QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
 from .runtime import (
     Fail,
     Finding,
@@ -65,8 +65,8 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {
-    "engine": ["hf"],
-    "scoring": ["letter_likelihood"],
+    "engine": ["hf", "vllm"],
+    "scoring": ["letter_likelihood", "generate_parse"],
     "position": ["balanced_cyclic"],
     "condition": ["closed", "fewshot"],
 }
@@ -209,6 +209,11 @@ class Plan:
     # 외삽 고정 몫(eval.md §13) — 둘레 시간(초), 산출물에는 쓰지 않음: 문항 읽기(suite 전체 경계 검사)·거름(고른 문항마다 토큰화하는 길이 점검)
     read_seconds: float = 0.0
     filter_seconds: float = 0.0
+    # 생성 채점(eval.md §27.2 — scoring = generate_parse). 우도 채점이면 gen = False 이고 아래 칸은 비어 있음
+    gen: bool = False
+    gen_thinking: Any = None  # genscore.Thinking
+    gen_template: str | None = None  # 체크포인트 토크나이저 파일의 채팅 틀 글
+    gen_max_tokens: int = 0
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -238,6 +243,15 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
         k
     ) in QC_ONLY_KEYS:  # qcsheet·qcapply 전용 칸(eval.md §24) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
+    for k in (
+        VALIDITY_ONLY_KEYS
+    ):  # validity 전용 칸(eval.md §27.3) — evaluate 정체성에 없음(바이트 불변)
+        d.pop(k, None)
+    if p.thinking in (
+        None,
+        "off",
+    ):  # 생각 끔(주 채점)은 칸 자체가 없음 — 우도 채점 본문은 이 판 전과 같은 바이트
+        d.pop("thinking", None)
     if p.forms is None:  # 표지 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §18.6)
         d.pop("forms", None)
     if p.qc is None:  # 제외 목록 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §24.9.1)
@@ -469,6 +483,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(qcsheet·qcapply 명령의 입력·설정입니다)",
         )
         return plan
+    foreign = [k for k in VALIDITY_ONLY_KEYS if raw_params.get(k) is not None]
+    if foreign:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(validity 명령의 입력·설정입니다)",
+        )
+        return plan
     for k, allowed in IMPLEMENTED.items():
         v = getattr(p, k)
         bad = [x for x in (v if isinstance(v, list) else [v]) if x not in allowed]
@@ -478,6 +500,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "param_value_not_implemented",
                 f"{k} = {bad} 는 이 판에서 구현되지 않았습니다(구현: {', '.join(allowed)})",
             )
+    plan.gen = p.scoring == ["generate_parse"]
+    if not plan.failures:
+        from . import genflow  # noqa: PLC0415 — 생성 채점 갈래(우도 경로는 읽지 않음)
+
+        genflow.params_findings(plan, p)
     # fewshot.params_consistent(eval.md §16.4) — 조건은 fewshot_k·shots 가 정함(condition 은 도구가 정함)
     k_on, shots_on = p.fewshot_k is not None, p.shots is not None
     if k_on != shots_on:
@@ -625,6 +652,10 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "param_value_not_implemented",
                 f"shots = few-shot 은 채팅 틀이 없는 체크포인트(chat_template = none)에만 구현됐습니다(이 체크포인트: {chat}) — 채팅 틀 렌더와의 조합 fs-2 는 이 판 밖",
             )
+    if plan.gen:  # 생성 채점 — 등록부 선언·채팅 틀·생각 끄기·답 꼴 지시(eval.md §27.2)
+        from . import genflow  # noqa: PLC0415
+
+        genflow.model_findings(plan, p)
     plan.items_pool = list(plan.items_all)
     if p.qc is not None:
         _qc_precheck(plan, p)
@@ -683,7 +714,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"예시 묶음 `{plan.shots_m.get('name')}` 의 rights.evaluate = deny",
         )
     # env.*
-    if knobs.fake_engine():
+    if plan.gen:  # 생성 채점의 엔진·GPU·잠금 판·오프라인 검사(길이 초과 판정은 실행 때 — 채팅 틀 렌더가 엔진에 있음)
+        from . import genflow  # noqa: PLC0415
+
+        eprobs = genflow.env_findings(plan, p)
+    elif knobs.fake_engine():
         plan.engine_versions, eprobs = engine_status(("tokenizers",))
         if eprobs:
             plan.fail(
@@ -696,7 +731,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         )
     else:
         plan.engine_versions, eprobs = engine_status(ENGINE_DISTS)
-    if eprobs or knobs.fake_engine():
+    if plan.gen:
+        pass
+    elif eprobs or knobs.fake_engine():
         if eprobs and not knobs.fake_engine():
             plan.fail(
                 "env.engine_present", "engine_missing", "엔진 확인 실패: " + "; ".join(eprobs)
@@ -763,7 +800,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             )
     # 길이 초과(eval.md §3 ⑧, D2-0189 ⑲): 렌더한 프롬프트 + 이어쓰기 토큰 수 > 모델 max_position_embeddings 인 문항은 빼고 셈
     plan.kept = list(plan.items)
-    if not eprobs and plan.model_dir is not None:
+    if not eprobs and plan.model_dir is not None and not plan.gen:
         try:
             from .engines import hf  # noqa: PLC0415 — encoder 는 tokenizers 만 씀
 
@@ -1267,6 +1304,10 @@ def postcheck(
             from . import qcflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return qcflow.postcheck(art, body["role"], body["params"], root)
+        if body.get("role") == "validity":  # validity 명령의 산출(eval.md §27.3)
+            from . import validflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return validflow.postcheck(art, body["params"], root)
         if body.get("role") == "held_suite":  # heldsuite 명령의 산출(eval.md §21.3)
             from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
@@ -1298,14 +1339,22 @@ def postcheck(
         )
         if fprobs:
             return fprobs
-    probs = results_problems(
-        art,
-        suite_items,
-        tier=tier,
-        bootstrap_n=params.bootstrap_n,
-        ci_seed=params.ci_seed,
-        fewshot=sel,
-    )
+    gen = params.scoring == ["generate_parse"]
+    if gen:  # 생성 채점 묶음(eval.md §27.2) — 문항당 한 줄·render-7·extract-2·분모 전체
+        from . import genflow  # noqa: PLC0415
+
+        probs = genflow.results_problems(
+            art, suite_items, tier=tier, bootstrap_n=params.bootstrap_n, ci_seed=params.ci_seed
+        )
+    else:
+        probs = results_problems(
+            art,
+            suite_items,
+            tier=tier,
+            bootstrap_n=params.bootstrap_n,
+            ci_seed=params.ci_seed,
+            fewshot=sel,
+        )
     probs += fewshot_measure_problems(art, sel)
     probs += ledger_closure_problems(art)
     probs += forms_problems(
@@ -1316,6 +1365,7 @@ def postcheck(
     probs += common_artifact_problems(
         art,
         MEASURES
+        + (("eval.generation",) if gen else ())
         + (FORMS_MEASURES if params.forms is not None else ())
         + (QC_MEASURES if params.qc is not None else ()),
     )

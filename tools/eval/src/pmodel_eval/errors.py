@@ -15,7 +15,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
+        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf(우도)·vllm(생성), scoring = letter_likelihood 또는 generate_parse(실행 하나에 하나 — 생성은 engine = vllm·0샷만), position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
     },
     "input_missing": {
         "class": "input",
@@ -141,6 +141,31 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "config",
         "exit": 2,
         "recovery": "판정 파일 경로가 비었습니다 — 판정 전에는 이 단계를 돌리지 않습니다(두 판정과 열람 장부가 끝나면 조율자가 설정 eval.final_qc.review.<범위> 에 경로·sha256 을 적습니다)",
+    },
+    "model_declaration_missing": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "체크포인트의 등록부 선언(chat_template·thinking)에 빈 항목이 있습니다(메시지의 항목). config base_model.models.<이름> 에 적고 ckpt import 부터 다시 — 학습한 체크포인트라면 선언을 실은 init 으로 다시 학습해야 하므로 조율자에게 먼저 알립니다",
+    },
+    "thinking_cannot_be_disabled": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "이 모델은 생각 모드가 기본으로 켜져 있고 끄는 법이 선언되지 않았습니다. 모델 카드에서 끄는 법을 찾아 config base_model.models.<이름>.thinking 의 off_method·off_value 를 적거나, 이 행을 baseline.matrix 에서 뺍니다",
+    },
+    "engine_version_mismatch": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": '설치된 생성 엔진(vllm·torch·transformers) 판이 이미지 잠금 파일 containers/infer-vllm/uv.lock 과 다릅니다(메시지의 판). 그 잠금 파일로 이미지를 다시 만들고 pmodel.toml 의 [images."pmodel/infer-vllm"] 가 그 환경을 가리키는지 확인합니다',
+    },
+    "engine_network_open": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "생성 엔진을 루프백만 있는 네트워크 이름공간에서 띄울 수 없습니다(망 장치가 있고 unshare -rn 이 안 됨). 네트워크 없는 이름공간·컨테이너에서 돌리거나 사용자 이름공간을 허용한 뒤 같은 명령을 --precheck-only 로 다시 확인합니다",
+    },
+    "validity_inputs_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "관문 입력의 결과 묶음이 서로 다른 모델에서 왔습니다(메시지의 id 목록). 한 모델의 우도·생성 결과만 넣습니다 — 레시피 validity 단계의 likelihood·generation 이 model 과 같은 체크포인트의 평가 run 을 가리키는지 확인합니다",
     },
     "oom": {
         "class": "resource",

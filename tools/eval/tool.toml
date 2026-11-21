@@ -37,6 +37,17 @@
 #   (qc_excluded·qc_unchecked)로 빼고 bundle qc 칸·measure eval.qc·장부 dropped 두 칸을 더함, 종료 검사 eval.qc_recompute. 입력이 없으면 결과·bundle·measures 바이트 그대로
 #   (EV-20 골든 — [compat] evaluate 유지). heldeval 은 아직 없음(H4) — 같은 입력은 그 회차. 시트 rows 에서 원 문항 id 를 뺌(D2-0571 ② — row_id ↔ 문항 id 대응은 key 에만),
 #   떼어 둔 몫 행의 묶음 표지(group_id·stratum — 법령 근거 찾기는 정답 조가 group_id 에 듦)도 key.pre 로 옮김. 규칙 fq-1 → fq-2(KCL 에 law_current — D2-0571 ④).
+# 생성 채점·하네스 관문 회차 V1·V2(docs/tools/eval.md §27 — 사람 결정 D2-0579 [3]·[6]·D2-0584): evaluate 에 생성 채점(scoring = generate_parse · engine = vllm —
+#   render-7 채팅 틀 생성 + ans-inst-1 · 생각 끔 주/켬 보조(파라미터 thinking) · 탐욕 1회 · 출력 상한 2048/4096 · extract-2 · 분모 = 채점 대상 전체)과 명령 validity.
+#   계약 문안(§27.2·§27.3·§27.7)과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① contract_version 은 1 그대로(계약 §27.7 은 올림) — 올리면 resolved_config 본문이 바뀌어 표지 사슬 바이트 같음 골든(test_eval_held_compat)이 깨지고
+#      우도 결과(eval-2)는 칸이 하나도 안 바뀜. harness_version eval-3 은 생성 채점 묶음에만(§15 ③ 선례 — 같은 판 안의 렌더 판 올림)
+#   ② render.ans_inst_same 은 사본 글의 sha256 을 도구 안 고정 기록과 대조(실행 중에 trainset 소스를 읽지 않음 — respgen 판 2 와 같은 방식). 세 도구 글 대조는 계약 시험
+#   ③ 생성 채점은 보기 순환 없음(문항당 한 줄, suite 배치 그대로) · 길이 초과(프롬프트 토큰 + 출력 상한 > 모델 최대 길이)는 실행 때 판정(채팅 틀 렌더가 엔진에 있음)
+#   ④ 생성 결과 묶음 단위 부분 산출 <output>/_partial/<key>/generate/(재개 — v1 16.6 GPU-h 사고) · 새 measure eval.generation · 새 종료 검사 eval.extract_recompute
+#   ⑤ validity 는 결과 묶음 말고 model(checkpoint_hf) 도 받음(기준점/학습한 행 판정 = checkpoint.json init.mode · 채팅 틀 선언) · 새 precheck inputs.one_per_suite ·
+#      표 행 이름 파라미터 row · 종료 검사 eval.validity_recompute. 산출 타입 baseline_validity 가 types.toml 에 없어 선언은 아래 주석(cpt C3 선례)
+#   ⑥ 새 오류 model_declaration_missing·thinking_cannot_be_disabled(계약 §14.1 이름)·engine_version_mismatch·engine_network_open(respgen 과 같은 이름)·validity_inputs_mismatch
 
 [tool]
 name = "eval"
@@ -74,6 +85,10 @@ include = ["tools/eval/src"]
 
 [engines.hf]
 image = "pmodel/train-hf"
+
+[engines.vllm]
+image = "pmodel/infer-vllm"            # 생성 채점(render-7) — respgen 과 같은 이미지(containers/infer-vllm). 엔진은 루프백만 있는 이름공간의 작업 프로세스
+pins_from = ["containers/infer-vllm/uv.lock"]
 
 [resources]
 gpus = 1
@@ -314,7 +329,33 @@ parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "qc", from = "qc", carries_rights = false, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
              "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute", "eval.qc_recompute",
-             "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "eval.extract_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+# ── 배선 대기(구현 회차 V2 — 코드·CPU 시험은 있음): 명령 validity(eval.md §27.3) 의 선언. 산출 타입 baseline_validity 가 types.toml 에 없어
+#    load_tool(strict) 가 거부하므로 주석으로 둔다(타입이 생기면 풀고 [tool].commands 에 "validity" 를 더하고 checkpoint_hf 소비 역할 model 의 commands 에 "validity" 를 더함).
+# [[consumes]]
+# type = "eval_results"
+# role = "likelihood"                  # 같은 모델의 보기 문자 우도 결과(큰 벤치마다 하나 — 기본·CPT 는 render-1, 지시·지시학습 뒤는 render-3). 숫자만 읽음
+# required = false
+# many = true
+# carries_rights = false
+# commands = ["validity"]
+# [[consumes]]
+# type = "eval_results"
+# role = "generation"                  # 같은 모델의 생성 채점 결과(render-7 — 채팅 틀 선언 from_tokenizer 모델만)
+# required = false
+# many = true
+# carries_rights = false
+# commands = ["validity"]
+# [[produces]]
+# type = "baseline_validity"
+# role = "validity"
+# commands = ["validity"]
+# provenance_class = "derived"
+# parents = [{ role = "model", from = "model", carries_rights = false },
+#            { role = "likelihood", from = "likelihood", carries_rights = false, optional = true },
+#            { role = "generation", from = "generation", carries_rights = false, optional = true }]
+# postcheck = ["validity.fields", "eval.validity_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "item_forms"
@@ -402,16 +443,19 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "qc.params_consistent", "inputs.scope_roles", "inputs.gate_ids_fixed", "inputs.heldout_source_present", "inputs.bench_eval_only", "inputs.units_known",
          "inputs.context_present", "qc.rule_known", "inputs.sheet_suite_match", "inputs.review_matches", "inputs.access_ledger", "review.no_item_text",
          "qc.policy_known", "qc.related", "qc.scope_matches",
-         "env.engine_present", "env.gpu", "env.memory_estimate", "output.dir_writable", "output.by_key"]
+         "model.render_declared", "render.fits_model", "model.thinking_off", "model.chat_template_present", "render.ans_inst_same",
+         "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
+         "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
 suite = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음" }
 model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나" }
 model_native = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_native(꼴 hf) 참조 — model·model_native 가운데 정확히 하나" }
-engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진", implemented = ["hf"] }
-scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데)", implemented = ["letter_likelihood"] }
+engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm)", implemented = ["hf", "vllm"] }
+scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데) — 실행 하나에 하나: letter_likelihood(보기 문자 우도 — render-1·render-2) 또는 generate_parse(채팅 틀 생성 + 마지막 「답:」 줄 — render-7·extract-2, 채팅 틀 선언 from_tokenizer 체크포인트만, eval.md §27.2)", implemented = ["letter_likelihood", "generate_parse"] }
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }
+thinking = { type = "string", required = false, nullable = true, enum = ["off", "on"], doc = "생성 채점의 생각 모드 — null·off = 끔(주 채점, D2-0579 [6]), on = 켬(보조 표 — 출력 상한 GEN_MAX_THINK_V1, eval.md §27.6). 우도 채점에는 주지 않음. null·off 면 resolved params 본문에서 빠짐" }
 shots = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "few-shot 예시 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음(선택, fewshot_k 와 함께). 시험 묶음과 다른 산출물·tier easy·main 만. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "few-shot 예시 수(config bench.fewshot.mcq) — null = 닫힌 책. shots 와 함께 줄 때만 뜻이 있음. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_seed = { type = "int", minimum = 0, default = 0, doc = "few-shot 예시 고르기·순서·보기 자리의 시드(config bench.fewshot.seed) — 한 실행 = 시드 하나. 닫힌 책에 주면 param_invalid, 닫힌 책이면 resolved params 본문에서 빠짐" }
@@ -458,6 +502,10 @@ calc_sample_per_rule = { type = "int", required = false, nullable = true, minimu
 judged_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcapply 의 입력 — 두 판정자가 판정한 qc_sheet 참조(판 고정 @v<N> — 판정 파일 이름의 12자 = 이 content_id 앞 12). qcapply 필수" }
 review = { type = "object", required = false, nullable = true, fields = { filled_path = "string?", filled_sha256 = "string?", access_path = "string?", access_sha256 = "string?", judges = "int" }, doc = "qcapply 의 판정 파일·열람 장부 자리(config eval.final_qc.review.<범위 키> — filled_path·filled_sha256·access_path·access_sha256·judges). 경로가 null 이면 review_pending" }
 bench = { type = "object", required = false, nullable = true, fields = { defect_upper_max = "float", defect_rule = "enum(agreed|not_adopted)", stages = "array[int]" }, doc = "qcapply bench 범위의 단위 판정(config eval.final_qc.bench — defect_upper_max·defect_rule·stages). bench 범위만 필수, 다른 범위는 주지 않음" }
+likelihood = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "validity 의 입력 — 같은 모델의 보기 문자 우도 결과 eval_results 참조들(큰 벤치마다 하나 — 기본·CPT 는 render-1, 지시·지시학습 뒤는 render-3). likelihood·generation 가운데 하나 이상" }
+generation = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "validity 의 입력 — 같은 모델의 생성 채점 결과 eval_results 참조들(render-7 — 채팅 틀 선언 from_tokenizer 모델만)" }
+validity = { type = "object", required = false, nullable = true, fields = { chance_margin_pp = "float", position_margin_pp = "float", render_gap_pp = "float", denominator = "enum(all_items)", public_reference = "array[{'model': 'string', 'bench': 'string', 'value': 'float', 'condition': 'object', 'source': 'string'}]" }, doc = "validity 의 관문 값(config eval.validity — chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference). validity 필수" }
+row = { type = "string", required = false, nullable = true, min_length = 1, doc = "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
@@ -477,7 +525,7 @@ names = [
   "eval.peak_gpu_mb",                  # torch.cuda.max_memory_allocated(MiB)
   "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped
   "eval.fewshot",                      # few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)
-  "eval.test_knobs",                   # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
+  "eval.test_knobs",                   # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE·PMODEL_EVAL_FAKE_GEN) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
   "eval.sample",                       # 표본 실행 {limit, units_in, units_taken, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null
   "eval.extrapolated_full",            # 표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null
   "eval.wall_seconds",                 # 이 실행의 벽시계 초
@@ -491,11 +539,13 @@ names = [
   "eval.formcheck_summary",            # formcheck(form_check 산출): {rows, meets(true|false|null — 기준 미정·재료 부족이면 null), precision{원천|_pooled: 추정|null}, miss{원천: 추정|null}}
   "eval.qcsheet",                      # qcsheet(qc_sheet 산출): {scope, rows, by_unit{<단위>: {pool, pre_excluded{<검사>: n}, mode, requested, drawn}}, by_family{<꼴>: n}, rule_rows, calc_rows, law_ref{content_ids[], collected[](만든 날)}, sealed, fingerprint_windows(봉인 범위 지문 창 수)|null, bench_pool{unassigned{<하위>: n}, family_unmapped{<기록 꼴>: n}, triage_excluded}|null(bench 만), sample{limit, rows_full}|null} — 셈만(문항 글 없음)
   "eval.qcapply",                      # qcapply(qc_exclusions 산출): {scope, rows, passed, excluded, by_reason{<코드>: n}, by_unit{<단위>: {n(두 판정자 모두 abstain 뺀 행), passed, defects, split, abstain_both, wilson_upper, threshold, meets, stage}}(defects·wilson_upper·threshold·meets·stage 는 bench 만, 그 밖 null), agreement{verdict_rate, kappa}, judges{<판정자>: {model, sessions, pass_rate, blind{match, partial, mismatch, abstain}, self_error}}, both_blind_miss, rules{adopted[], excluded[]}|null(기한 계산만), access{events, sessions, rounds_closed}, passed_ids_sha256, sample{limit, rows_full}|null} — 사람이 보는 요약(제외율·사유)
+  "eval.generation",                   # evaluate(생성 채점 묶음만 — 우도 묶음에는 이 이름이 없음): {render(render-7), extract(extract-2), thinking(off|on), max_tokens, denominator(all_items), overall{n, extract_fail_rate(표지 없음), multi_rate(표지 둘 이상 — 오답), abstain_rate(기권 낱말), fallback_rate(답 줄 없어 extract-1), truncated_rate(출력 상한 잘림)}, by_task{과제: 같은 칸}, engine{name, 판}, batch, chunks{chunks, reused(재개 때 다시 쓴 부분 산출 묶음)}}
+  "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
 ]
 
 [errors]
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 bench.mcq_position·eval.bootstrap_n·bench.fewshot·eval.item_forms 와 레시피 단계를 고칩니다(few-shot 은 예시 묶음 입력 shots 와 fewshot_k 를 둘 다 주거나 둘 다 주지 않습니다 — 닫힌 책에는 fewshot_seed 도 주지 않습니다. forms·formcheck 명령에는 평가 칸(suite·model 등)을, evaluate 에는 표지 명령 칸(qa·pool·sheet·item_forms)을 주지 않습니다. heldsuite 는 task 와 그 과제의 입력·seed·size·strata(config eval.held_suites)만 받습니다). 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
-param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, scoring = letter_likelihood, position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf(우도)·vllm(생성), scoring = letter_likelihood 또는 generate_parse(실행 하나에 하나 — 생성은 engine = vllm·0샷만), position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물(평가 묶음·체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(pbench holdout·ckpt import·cpt train)를 먼저 돌리고 레시피 참조를 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
 input_invalid = { class = "input", exit = 2, recovery = "입력이 타입 경계 검사를 통과하지 못했거나 model·model_native 를 둘 다(또는 하나도) 주지 않았습니다. 메시지의 검사 이름을 보고 레시피의 consumes 와 그 입력을 만든 단계를 고칩니다" }
@@ -521,6 +571,11 @@ held_short = { class = "input", exit = 2, recovery = "적격 문항이 규모보
 review_mismatch = { class = "config", exit = 2, recovery = "설정의 판정 파일이 시트와 맞지 않습니다(메시지의 경로·시트 12자·항목). 시트를 다시 만들었으면 새 시트로 두 판정을 다시 받고 경로·sha 를 설정(eval.final_qc.review)에 적습니다(봉인 범위는 다시 열 수 없으니 시트 판을 바꾸지 않습니다)" }
 review_text_found = { class = "config", exit = 2, recovery = "판정 파일·지시문 사본·열람 장부의 메시지의 파일·줄에 문항 글과 같은 20자 이상이 있습니다(또는 봉인 범위의 근거 칸이 비지 않았거나 근거가 200자를 넘습니다) — 그 줄의 근거를 코드로 바꾸고 sha 를 다시 적습니다" }
 review_pending = { class = "config", exit = 2, recovery = "판정 파일 경로가 비었습니다 — 판정 전에는 이 단계를 돌리지 않습니다(두 판정과 열람 장부가 끝나면 조율자가 설정 eval.final_qc.review.<범위> 에 경로·sha256 을 적습니다)" }
+model_declaration_missing = { class = "human", exit = 2, recovery = "체크포인트의 등록부 선언(chat_template·thinking)에 빈 항목이 있습니다(메시지의 항목). config base_model.models.<이름> 에 적고 ckpt import 부터 다시 — 학습한 체크포인트라면 선언을 실은 init 으로 다시 학습해야 하므로 조율자에게 먼저 알립니다" }
+thinking_cannot_be_disabled = { class = "human", exit = 2, recovery = "이 모델은 생각 모드가 기본으로 켜져 있고 끄는 법이 선언되지 않았습니다. 모델 카드에서 끄는 법을 찾아 config base_model.models.<이름>.thinking 의 off_method·off_value 를 적거나, 이 행을 baseline.matrix 에서 뺍니다" }
+engine_version_mismatch = { class = "environment", exit = 2, recovery = "설치된 생성 엔진(vllm·torch·transformers) 판이 이미지 잠금 파일 containers/infer-vllm/uv.lock 과 다릅니다(메시지의 판). 그 잠금 파일로 이미지를 다시 만들고 pmodel.toml 의 [images.\"pmodel/infer-vllm\"] 가 그 환경을 가리키는지 확인합니다" }
+engine_network_open = { class = "environment", exit = 2, recovery = "생성 엔진을 루프백만 있는 네트워크 이름공간에서 띄울 수 없습니다(망 장치가 있고 unshare -rn 이 안 됨). 네트워크 없는 이름공간·컨테이너에서 돌리거나 사용자 이름공간을 허용한 뒤 같은 명령을 --precheck-only 로 다시 확인합니다" }
+validity_inputs_mismatch = { class = "input", exit = 2, recovery = "관문 입력의 결과 묶음이 서로 다른 모델에서 왔습니다(메시지의 id 목록). 한 모델의 우도·생성 결과만 넣습니다 — 레시피 validity 단계의 likelihood·generation 이 model 과 같은 체크포인트의 평가 run 을 가리키는지 확인합니다" }
 oom = { class = "resource", exit = 1, recovery = "같은 명령을 다시 — 배치는 도구가 절반으로 줄여 다시 하지 않음(자동 재시도 없음, D2-0043); 문항이 너무 긴 과제는 limit 로 먼저 확인" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
