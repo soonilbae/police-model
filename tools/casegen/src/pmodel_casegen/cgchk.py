@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -56,6 +58,35 @@ ANSWER_LINE = {
     "amount": "답은 마지막 줄에 「답: 금액(원)」 꼴로 쓰십시오.",
 }
 CIRCLED = "①②③④"
+#: 풀이가 보기를 숫자(「보기 2」·「3번」)·순서 낱말(「두 번째 보기」·「둘째」·「마지막 보기」)·「(2)」·조 뒤 원문자(「제347조①」)로 가리키면
+#: 정답 위치를 섞지 않음 — 번호 옮김을 장담 못 함(data-engineer CG2 검증 ★2)
+_OPT_NUM_REF = re.compile(
+    r"보기\s*[1-4]|(?<![0-9])[1-4]\s*번|조\s*[①②③④]|(?:첫|두|세|네|둘|셋|넷)\s*(?:번\s*)?째|마지막\s*보기|\(\s*[1-4]\s*\)"
+)
+
+
+def shuffle_choice(
+    q: CC.Question, raw_rationale: str, idx: Mapping[str, Any], *, seed: int, unit_id: str, qi: int
+) -> CC.Question:
+    """정답 위치 섞기(계약 §5.2 `cg.length_balance` 행 「정답 위치는 레코드를 지을 때 seed 로 섞음」) — 객관식 4지만. 결정적(sha256 순).
+    풀이의 원문자 ①~④ 는 **번호를 풀기 전** 모델 글에서 옮긴 뒤 근거 번호를 다시 푼다(도구가 자른 법령 인용 속 항 번호 ①② 는 건드리지 않음)."""
+    if q.answer_kind != "choice" or len(q.options) != 4 or not q.answer.strip().isdigit():
+        return q
+    a = int(q.answer.strip()) - 1
+    if not 0 <= a < 4 or _OPT_NUM_REF.search(CC.nfc(raw_rationale)):
+        return q
+    order = sorted(range(4), key=lambda i: sha(f"cg-pos:{seed}:{unit_id}:{qi}:{i}"))
+    new_pos = {old: k for k, old in enumerate(order)}
+    moved = re.sub(
+        "[①②③④]", lambda m: CIRCLED[new_pos[CIRCLED.index(m.group(0))]], CC.nfc(raw_rationale)
+    )
+    rationale, _bad = V.fill_rationale(moved, idx)
+    return dataclasses.replace(
+        q,
+        options=tuple(q.options[i] for i in order),
+        answer=str(new_pos[a] + 1),
+        rationale=rationale,
+    )
 
 
 def sha(s: str) -> str:
@@ -245,7 +276,11 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
     changes = tool_changes + [dict(x) for x in (v.facts_changed or ())]
     recs: list[dict[str, Any]] = []
     record_chars = sum(len(t) for _n, t in v.documents)
-    for i, q in enumerate(v.questions, 1):
+    raw_qs, _err = V.parse_questions(outcome.text)
+    idx = V.sents_index(u, v.documents)
+    for i, q0 in enumerate(v.questions, 1):
+        raw_rat = str((raw_qs[i - 1] if i - 1 < len(raw_qs) else {}).get("rationale") or "")
+        q = shuffle_choice(q0, raw_rat, idx, seed=p.seed, unit_id=u.id, qi=i)
         user = user_turn(v.documents, q)
         asst = (q.rationale.strip() + "\n" + answer_line(q)).strip()
         rid = f"casegen:{u.id}#{i:02d}-{q.form}"
@@ -319,6 +354,7 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
                         "documents": [{"name": n, "text": t} for n, t in v.documents],
                         "answer": q.answer,
                         "options": list(q.options),
+                        "gold": (dict(u.gold[q.form]) if q.form in u.gold else None),
                     },
                 },
             }

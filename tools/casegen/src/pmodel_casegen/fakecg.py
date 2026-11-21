@@ -5,7 +5,7 @@
 칸은 요청 몸통으로 가른다 — 구조 출력 이름 `RenderOut`(서류 단계)·`QuestionsOut`(문항 단계)·도구 목록의 `JudgeOut`(판정·망침 칸 — 도구 반복).
 손잡이(엔진 `FakeKnobs` 그대로): gen = faithful(기본 — 모든 결정 검사를 지나는 기록·문항) · 서류 단계 망침 `r:field_leak`·`r:real_name`·`r:no_changes`·
 `r:copy`·`r:damage`·`r:emergency`·`r:meta`·`r:place`·`r:undeclared` · 문항 단계 망침 `q:longest`(정답 보기가 늘 가장 긺)·`q:no_record`·`q:bad_basis`·`q:leak` ·
-두 단계 공통 refuse·bad_json. judge = judge-follows(기본 — 정답 보기 번호가 질문 계획의 정답과 맞으면 pass) · pass · fail · fail_record(서류 쪽 이유) · incomplete.
+두 단계 공통 refuse·bad_json. judge = judge-follows(기본 — 정답 보기 번호가 질문 계획의 정답과 맞으면 pass) · pass · fail · fail_record(서류 쪽 이유) · fail_no_record(문항 쪽 — 기록 없이 풀림) · incomplete.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ CHECK_ITEMS = (
     "labels_ok",
     "rationale_ok",
     "no_meta",
+    "record_used",
 )
 #: 망침 시험용 실존 인물 대역(시험 차단 목록에 넣는 지어낸 이름 — 실존 인물 이름을 시험에 넣지 않음)
 FAKE_BLOCKED = "홍길순"
@@ -405,6 +406,8 @@ class CasegenFakeEngine(Engine):
             reason = "answer_not_unique"
         elif mode == "fail_record":
             reason = "record_invalid"
+        elif mode == "fail_no_record":
+            reason = "record_not_needed"  # 문항 쪽(기록 없이 풀림 — 판 2 점검 항목 record_used) — 고쳐 쓰기 대상
         elif mode == "judge-follows":
             reason = self._follows(user)
         item_of = {
@@ -420,6 +423,7 @@ class CasegenFakeEngine(Engine):
                     "label_misread",
                     "rationale_wrong",
                     "meta_phrase",
+                    "record_not_needed",
                 ),
                 strict=True,
             )

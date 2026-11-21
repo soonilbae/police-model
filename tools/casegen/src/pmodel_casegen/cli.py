@@ -4,12 +4,13 @@
 
 python -m pmodel_casegen generate --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_casegen sheet    --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_casegen rl       --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_casegen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_casegen toolspec [--check|--write|--sync-copies]
 
 `generate` 의 틀(입력 읽기·열쇠·끝점 0번 검사·실행·장부·measure 조립·단위 장부 머리·산출 확정·precheck)은 **엔진 `gencli`**(엔진 설계 §E2.3 — gc-13 의 문서 입력
 `GenTool.main_input = (prec, clean_text_jsonl)`)가 갖고, 이 파일은 판례 사안 적용 고유 몫(입력 더 읽기·자리 계획·단위 장부 줄·고유 measure·run 끝 훅)만 둔다.
-`sheet` 는 엔진 틀 밖의 도구 고유 명령(같은 실행 규약 `_frame.run_protocol` 위 — 엔진에 도구 고유 명령 훅이 없음).
+`sheet`·`rl` 은 엔진 틀 밖의 도구 고유 명령(같은 실행 규약 `_frame.run_protocol` 위 — 엔진에 도구 고유 명령 훅이 없음).
 """
 
 from __future__ import annotations
@@ -378,14 +379,19 @@ def run_generate(**kw: Any) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """도구 진입점 — 엔진 틀의 `generate` 에 도구 고유 `sheet` 를 더한 실행 규약(엔진 `gencli.main` 과 같은 순서: 추적 끔 → run_protocol)."""
+    """도구 진입점 — 엔진 틀의 `generate` 에 도구 고유 `sheet`·`rl` 을 더한 실행 규약(엔진 `gencli.main` 과 같은 순서: 추적 끔 → run_protocol)."""
+    from . import rltasks as RL  # noqa: PLC0415
     from . import sheet as SH  # noqa: PLC0415
 
     for k in GC.TRACING_VARS:
         os.environ.pop(k, None)  # 추적 끔 — 끝점 밖으로 아무것도 보내지 않음(생성 공통 §G4.3)
     return F.run_protocol(  # type: ignore[no-any-return]
         argv,
-        commands={"generate": lambda **kw: GC.run_generate(GENTOOL, **kw), "sheet": SH.run_sheet},
+        commands={
+            "generate": lambda **kw: GC.run_generate(GENTOOL, **kw),
+            "sheet": SH.run_sheet,
+            "rl": RL.run_rl,
+        },
         precheck=lambda command, raw, out: CK.precheck(command, raw, out),
         errors=ERRORS,
         dev={"postcheck": lambda a: GC.dev_postcheck(GENTOOL, a), "toolspec": toolspec.main},

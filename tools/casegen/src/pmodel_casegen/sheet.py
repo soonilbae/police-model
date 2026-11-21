@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·OT·PL·RV)
-"""`sheet` 명령 — 감사 시트(docs/tools/casegen.md §3·§4.3). 구현 회차 CG1 = `frame = offense_table` 만(죄명 표 행마다 현행 근거 조 글 — 두 에이전트 판정용).
-first_look·new·calibration 틀은 CG2(그 틀을 주면 시작 전 param_value_not_implemented).
+"""`sheet` 명령 — 감사 시트(docs/tools/casegen.md §3·§4.3). 틀 `offense_table`(죄명 표 행마다 현행 근거 조 글 — 두 에이전트 판정용, CG1) ·
+`first_look`(첫 보기 — 채택·탈락 전부와 탈락 이유, CG2 — 몸은 firstlook.py). new·calibration 틀은 시작 전 param_value_not_implemented(파일럿 감사 회차).
 
 시트 = sheet.json(stage·seed·frame·model·counts) · rows(판정자에게 보이는 칸: row_id·kind·offense·claim·evidence) ·
 key(row_id·offense·law_doc·article·phrase·prosecution·table·table_sha256·statute) · form/judgments.jsonl(빈 판정 줄 — trainset 판정 파일 꼴, 열쇠 일곱).
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _frame as F
+from . import firstlook as FL
 from . import offense_table as OT
 from . import plan as PL
 from . import review as RV
@@ -62,10 +63,12 @@ def precheck(raw: dict[str, Any], out: Path) -> list[F.Finding]:
             F.Finding(
                 "params.implemented",
                 "param_value_not_implemented",
-                f"sheet 틀 {p.frame!r} 는 아직 구현되지 않았습니다(구현 회차 CG2) — 지금은 {', '.join(FRAMES_IMPLEMENTED)} 만",
+                f"sheet 틀 {p.frame!r} 는 아직 구현되지 않았습니다(파일럿 감사 회차) — 지금은 {', '.join(FRAMES_IMPLEMENTED)} 만",
             )
         )
         return f
+    if p.frame == FL.FRAME:
+        return f + _precheck_first_look(p, out)
     try:
         st = F.load_input(
             out,
@@ -81,6 +84,26 @@ def precheck(raw: dict[str, Any], out: Path) -> list[F.Finding]:
     from . import checks as C  # noqa: PLC0415
 
     f += C.phrase_findings(st)
+    why = F.output_writable_problem(out)
+    if why:
+        f.append(F.Finding("output.dir_writable", "output_not_writable", why))
+    return f
+
+
+def _precheck_first_look(p: CasegenParams, out: Path) -> list[F.Finding]:
+    """first_look 시작 전 — 입력 넷·한 run 맞물림·철회·generate 설정 파일(가상 표·차단 목록·판정 파일 — 자리를 다시 짓는 재료)·출력."""
+    from . import checks as C  # noqa: PLC0415
+
+    try:
+        fl = FL.load(out, p)
+    except F.Fail as e:
+        return e.findings
+    f: list[F.Finding] = []
+    for why in F.revoked_problems(
+        out, [fl.rec.content_id, fl.ledger.content_id, fl.prec.content_id, fl.statute.content_id]
+    ):
+        f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+    f += C.table_findings(fl.gp, RV.files_root())
     why = F.output_writable_problem(out)
     if why:
         f.append(F.Finding("output.dir_writable", "output_not_writable", why))
@@ -140,20 +163,26 @@ def build(statute_in: F.Input) -> tuple[list[dict[str, Any]], list[dict[str, Any
     return rows, keys
 
 
-def header(p: CasegenParams, n: int) -> dict[str, Any]:
+def header(
+    p: CasegenParams, n: int, counts: dict[str, int] | None = None, model: str | None = None
+) -> dict[str, Any]:
     return {
         "stage": "casegen.sheet",
         "seed": p.seed,
         "frame": p.frame,
-        "model": None,
-        "counts": {"accepted": n, "rejected_c1": 0, "rejected_c2": 0, "corrupted": 0},
+        "model": model,
+        "counts": counts or {"accepted": n, "rejected_c1": 0, "rejected_c2": 0, "corrupted": 0},
     }
 
 
 def write(
-    d: Path, p: CasegenParams, rows: list[dict[str, Any]], keys: list[dict[str, Any]]
+    d: Path,
+    p: CasegenParams,
+    rows: list[dict[str, Any]],
+    keys: list[dict[str, Any]],
+    head: dict[str, Any] | None = None,
 ) -> None:
-    F.write_json(d / "sheet.json", header(p, len(rows)))
+    F.write_json(d / "sheet.json", head or header(p, len(rows)))
     F.write_sharded(d / "rows", rows)
     F.write_sharded(d / "key", keys)
     (d / "form").mkdir(parents=True, exist_ok=True)
@@ -191,9 +220,8 @@ def sheet_fields(d: Path) -> list[str]:
     counts = head.get("counts") or {}
     if sorted(counts) != sorted(COUNT_KEYS) or sum(int(counts[k]) for k in COUNT_KEYS) != len(rows):
         out.append("counts 합이 행 수와 다름")
-    if any(sorted(r) != sorted(ROW_KEYS) for r in rows) or any(
-        sorted(k) != sorted(KEY_KEYS) for k in keys
-    ):
+    rk, kk = (FL.ROW_KEYS, FL.KEY_KEYS) if head.get("frame") == FL.FRAME else (ROW_KEYS, KEY_KEYS)
+    if any(sorted(r) != sorted(rk) for r in rows) or any(sorted(k) != sorted(kk) for k in keys):
         out.append("rows·key 의 키가 닫힌 목록과 다름")
     if [r["row_id"] for r in rows] != [k["row_id"] for k in keys]:
         out.append("rows 와 key 의 row_id 가 다름")
@@ -215,7 +243,16 @@ def post_sheet(
 
     f: list[F.Finding] = []
     probs = sheet_fields(d)
-    if not probs:
+    if not probs and p.frame == FL.FRAME:
+        if want is None:
+            fl = FL.load(out, p)
+            r_, k_, _info = FL.build(fl, RV.files_root())
+            want = (r_, k_)
+        if list(F.iter_shards(d / "rows")) != want[0] or list(F.iter_shards(d / "key")) != want[1]:
+            probs.append("입력에서 다시 지은 첫 보기 행·열쇠가 산출과 다릅니다")
+        elif F.read_json(d / "sheet.json").get("counts") != FL.counts(want[0]):
+            probs.append("sheet.json counts 가 행 종류 셈과 다릅니다")
+    elif not probs:
         if want is None:
             st = F.load_input(
                 out,
@@ -241,6 +278,8 @@ def run_sheet(
     from .meaning import MEASURES_MEANING  # noqa: PLC0415
 
     p = CasegenParams.model_validate(raw)
+    if p.frame == FL.FRAME:
+        return run_first_look(p=p, raw=raw, out=out, bundle=bundle, argv=argv, t0=t0)
     params = {
         k: v
         for k, v in p.model_dump(mode="json").items()
@@ -307,4 +346,96 @@ def run_sheet(
     return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
 
 
-__all__ = ["FORM_FILE", "NAME", "build", "post_sheet", "precheck", "run_sheet", "sheet_fields"]
+#: first_look 이 정체성에 넣는 파라미터(limit = 표본 표지 — 행을 줄이지 않음. 표본 generate 산출을 읽으려면 붙임)
+FIRST_LOOK_USED = ("records", "ledger", "prec", "statute", "frame", "seed", "limit", "log_level")
+
+
+def run_first_look(
+    *,
+    p: CasegenParams,
+    raw: dict[str, Any],
+    out: Path,
+    bundle: dict[str, Any],
+    argv: list[str],
+    t0: float,
+) -> dict[str, Any]:
+    from . import checks as C  # noqa: PLC0415
+    from .meaning import MEASURES_MEANING  # noqa: PLC0415
+
+    params = {k: v for k, v in p.model_dump(mode="json").items() if k in FIRST_LOOK_USED}
+    t_read, rss_read = time.monotonic(), F.peak_rss_mb()
+    fl = FL.load(out, p)
+    parents = [
+        {"role": "records", "content_id": fl.rec.content_id},
+        {"role": "ledger", "content_id": fl.ledger.content_id},
+        {"role": "prec", "content_id": fl.prec.content_id},
+        {"role": "statute", "content_id": fl.statute.content_id},
+    ]
+    body = F.resolved_body(role=ROLE, command="sheet", params=params, cache_ignore=CACHE_IGNORE)
+    key = F.derivation_key(body, parents)
+    name = str((bundle.get("outputs") or {}).get(ROLE) or NAME[FL.FRAME])
+    hit = F.cached(out, key, name)
+    if hit is not None:
+        return {ROLE: hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
+    rows, keys, info = FL.build(fl, RV.files_root())
+    head = header(p, len(rows), FL.counts(rows), info.get("model"))
+    m: dict[str, Any] = dict.fromkeys(C.MEASURE_NAMES)
+    m["casegen.sheet_rows"] = {
+        "rows": len(rows),
+        "frame": FL.FRAME,
+        "by_kind": info["by_kind"],
+        "cases": info["cases"],
+        "gen_failed": info["gen_failed"],
+        "skipped": info["skipped"],
+    }
+    m.update(
+        F.sample_measures(
+            prefix="casegen",
+            sample=(
+                {"limit": p.limit, "units_in": info["cases"], "units_taken": info["cases"]}
+                if p.limit is not None
+                else None
+            ),
+            inputs=[fl.rec, fl.ledger],
+            by="행",
+            memory_rule="holds_units",
+            t0=t0,
+            fixed_seconds=round(t_read - t0, 3),
+            fixed_rss_mb=rss_read,
+            by_from_upstream=True,
+        )
+    )
+    oc = F.Outcome(
+        ROLE,
+        "audit_sheet",
+        name,
+        body,
+        parents,
+        F.rights_min([fl.rec.manifest, fl.prec.manifest, fl.statute.manifest]),
+        lambda d: write(d, p, rows, keys, head),
+        lambda d: post_sheet(d, out, p, (rows, keys)),
+        key=key,
+    )
+    final = F.commit(
+        out,
+        oc,
+        measures=m,
+        meaning=MEASURES_MEANING,
+        argv=argv,
+        bundle=bundle,
+        command="sheet",
+        ignored={k: raw[k] for k in CACHE_IGNORE if k in raw},
+    )
+    return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
+
+
+__all__ = [
+    "FORM_FILE",
+    "NAME",
+    "build",
+    "post_sheet",
+    "precheck",
+    "run_first_look",
+    "run_sheet",
+    "sheet_fields",
+]

@@ -406,3 +406,69 @@ units(cg.units) → span(cg.skeleton) → assign(cg.assign) → context(cg.conte
   입력 판결 121,708 → 형사 아님 100,608 · 범죄사실 없음 16,643 · 보존 1,923 · 짧음 703 · 인용 244 · 법령의 적용 없음 42 · 구법만 26 · 표에 없는 죄 1,329 → **자리 190**(죄명 표 「전부 채택」 흉내 — 실제 채택은 두 판정 회차; §18.2a 고침 뒤).
   자리당 꼴 3·4·5 = 72·63·55, 꼴 19 모두 배정됨(증거 평가 119 … 자백 감면 1). `generate --limit 20`(가짜 엔진, §18.2a 고침·약칭 시·도 회피 뒤): 20 가운데 19 채택(1 은 가짜 응답의 보기 포함 관계로 `cg.options`), 레코드 75, 사후 검사 통과, 생성 약 50 초·최대 메모리 약 300 MB(자리 계획에 판례 정제 전부를 한 번 흘려 읽음 — 사후 검사가 산출 둘에서 다시 지어 전체 약 160 초). 고치는 중 건조 실행이 잡은 결함 하나: 원천이 「서울 마포구」처럼 약칭으로 적으면 가상 지명에 서울특별시가 골라져 K2 에 걸림 → 약칭 시·도 회피.
 
+
+---
+
+## 19. 구현 회차 CG2 — 구현 절(2026-11-21, tool-builder · 설계 범위 안의 결정은 장부 기록 대기)
+
+> 계약 §1~§17 문안은 고치지 않는다(질문은 §19.4). 사람 결정 D2-0561 그대로 — 이 회차는 구현만, 대량 생산·섞기 편입 없음. 수치: ㉠ = 이 회차가 잼.
+
+### 19.1 만든 것
+
+- **`sheet --frame first_look`**(`src/pmodel_casegen/firstlook.py`·`sheet.py`): 입력 `records`(generate 산출 하나)·`ledger`(같은 run 단위 장부)·`prec`·`statute`. 행 종류 넷 — `accepted`(채택 문항 = 레코드 하나)·`dropped`(판정 통과 뒤 run 끝에 내린 문항 — `cg.dedup`·`cg.length_balance`·`cg.record_ratio`)·`rejected_c1`·`rejected_c2`(사건째 탈락). 행마다 판결 범죄사실·법령의 적용 원문(판사 서명 줄 뺌)·기록·질문·응답·바꾼 사실(도구 몫·모델 몫)·탈락 이유. 열쇠(`key`)는 단위 상태·마지막 시도 C1·판정 결과·뼈대 정답·모델 정답. 양식은 죄명 표 시트와 같은 판정 줄(열쇠 일곱).
+- **`rl`**(`src/pmodel_casegen/rltasks.py`): 판정 통과 레코드(여럿) → `rl_tasks`. 대상 = `answer_fixed_by = skeleton` ∧ 답 꼴 short·set·date·amount(지금 꼴 목록에선 조문 집합 둘·날짜 하나·금액 둘). postcheck = 타입 checks·requires 전수 + `cg.rl_gold_from_skeleton`·`cg.rl_chance_below`·`cg.rl_from_records`.
+- **판정 점검표 판 2**(묶음 `sft-case` 판 2 · `cj-base` skill 판 2): 아홉째 항목 `record_used`(「기록 필요」 문항이 질문·보기만으로 풀리면 거짓) + 이유 코드 `record_not_needed`(문항 쪽 — C2 고쳐 쓰기 대상). 판정 칸 문항 보기에 「(기록 필요)」 표지.
+- **정답 위치 섞기**(`cgchk.shuffle_choice` — 계약 §5.2 `cg.length_balance` 행 「정답 위치는 레코드를 지을 때 seed 로 섞음」이 CG1 에서 빠져 있었음): 객관식 4지의 보기 순서를 sha256(`cg-pos:<seed>:<사건>:<문항>:<보기>`) 순으로, 풀이의 원문자 ①~④ 를 **번호를 풀기 전** 모델 글에서 옮긴 뒤 근거 번호를 다시 품(도구가 자른 법령 인용 속 항 번호 ①② 는 그대로). 풀이가 「보기 2」·「3번」·「제N조①」처럼 숫자로 보기를 가리키면 섞지 않음. 문항 skill(`cg-questions` 판 2)에 「보기는 ①~④ 로만 가리킴」 지시.
+- **레코드 칸 `meta.case.gold`**: skeleton 꼴 = 자리 계획의 뼈대 정답(`{kind, …}`), judgment 꼴 = null. generate 사후 검사 `cg.recheck` 가 입력에서 다시 지은 뼈대 정답과 대조.
+- tool.toml: 명령 `rl` · 소비 역할 `records`(many)·`ledger`·`verifier` · 산출 역할 `tasks`(rl_tasks) · 시트 parents 에 `records`·`ledger`·`prec`(선택) · precheck 항목 넷(`inputs.same_run`·`inputs.ledger_plan`·`inputs.verifier_bundle`·`inputs.records_use`) · measure `casegen.rl` · check_prefixes `reward`.
+
+### 19.2 설계 범위 안의 결정(장부 기록 대기)
+
+1. **첫 보기 행 단위**: 채택·내림은 문항마다, 사건째 탈락은 사건마다 한 행. `counts` 대응 — accepted → accepted, dropped·rejected_c1 → rejected_c1(결정 검사 몫), rejected_c2 → rejected_c2, corrupted = 0. 생성 실패(gen_failed — 글 없음)·건너뜀 자리는 행 없이 measure `casegen.sheet_rows{gen_failed, skipped}` 로 셈.
+2. **탈락 사건의 글** = 장부 그 단계 마지막 시도의 호출 기록 응답(구조 출력 `record`·`questions` 칸)에서 다시 읽음. **자리**(뼈대·문장 번호)는 records 의 resolved_config(그 generate 파라미터)로 장부의 판결만 다시 지어 장부 배정 지문(`assignment_sha256`)과 맞춤 — 다르면 `inputs.ledger_plan`(설정 파일·입력이 그 run 과 다름).
+3. **한 run 맞물림** `inputs.same_run`: prec·statute content_id = records 의 parent · ledger 의 prec parent 같음 · ledger 이름 = records 이름 + 「-units」(엔진 형제 장부 규칙) · 장부 generated piece_ids = 레코드 id. 보존 목록은 역할을 더하지 않고 records 의 parent 를 출력 루트에서 찾음.
+4. **시트의 `limit`** = 표본 표지(행을 줄이지 않음 — 표본 generate 산출을 읽으려면 붙임, offense_table 틀은 CG1 그대로 limit 을 정체성에 넣지 않음).
+5. **rl 보상 정답** `expected` = `meta.case.gold` 를 검증기 꼴로 — 조문 집합 `set-f1-1{item: article}`(「법령 이름 제N조」 목록) · 날짜 `exact-1{norm: date}`(ISO) · 금액 `exact-1{norm: number}`(「N원」 — 단위 없는 「1,500,000」은 검증기가 다르게 읽음 ㉠). 모델 답(`meta.case.answer`)은 쓰지 않음.
+6. **우연 정답률**: 조문 집합 = 「가장 흔한 집합을 늘 답함」 기대 F1(trainset `set_chance` 의 기계 사본 — 꼴마다 한 값), 날짜·금액 = **기록 베끼기 확률**(과제마다 — 정답 값이 기록에 있으면 1 ÷ 기록 속 서로 다른 그 꼴 값 수, 없으면 0. 상수 전략 몫은 trainset `CHANCE_OPEN` = 0 이지만 금액 찾기처럼 기록에 후보가 한둘뿐이면 베끼기만으로 맞음 — data-engineer 검증 ★3). **chance ≥ 0.25 면 뺌**(`dropped{chance_too_high}` — 조문 집합은 꼴째, 날짜·금액은 과제마다) — mix 는 넘는 과제를 입력 결함으로 거부(`rlmix.RL_CHANCE_MAX`)하므로.
+7. **법령 이름에 「및」·「또는」이 든 조문 집합 과제는 뺌**(`dropped{verifier_law_name}`) — 검증기 `article-1` 이 띄어 쓴 「정보통신망 이용촉진 및 정보보호 …」를 「및」에서 잘라 맞게 답해도 F1 0.5 ㉠.
+8. **시범분 막기** `inputs.records_use`: 레코드가 `gen.use = pilot_only` 면 rl 도 `--limit`(표본)으로만 — 표본 산출은 전체 실행의 입력이 못 되므로 시범분이 혼합 강화학습으로 넘어가지 않음. rl `limit` = 대상 과제 sha256(`cg-rl:<seed>:<id>`) 순 앞 N.
+9. **rl 의 split.* 재셈 재료** = records 의 parent 보존 목록·차단목록(출력 루트에서 찾음 — 역할을 더하지 않음). 차단목록 대조는 질문 줄기와 사용자 턴 전체 둘 다.
+10. **정답 위치 섞기·판정 항목 record_used** — §19.1. 섞지 않는 풀이 = 「보기 N」·「N번」·순서 낱말(「두 번째」·「둘째」·「마지막 보기」)·「(N)」·「제N조①」(data-engineer 검증 ★2 로 순서 낱말·괄호 숫자를 더함).
+11. **섞기 정합 사후 검사**(data-engineer 검증 ★1 — 정답 보기 글 맞바꿈·답 줄 원문자 바꿈이 content_id 를 맞춘 사본에서 통과했음): `cg.recheck` 가 장부 마지막 문항 시도의 모델 응답(보기·정답 번호·풀이)에서 정답 위치 섞기·근거 풀이·답 줄까지 다시 지어 레코드 user·assistant 글·`meta.case.options`·`answer` 와 대조. 두 변조 모두 이제 FAIL ㉠.
+
+### 19.3 v1 결함·시범 약점 반영 확인(시범 조사 §2·§4.4·§7 대조)
+
+| 결함·약점 | 장치(결정 검사 · 판정) | 상태 |
+|---|---|---|
+| v1 ① 슬롯 독립(재산범죄 아닌 피해금액·피해자 없는 고소장·요건 안 되는 긴급체포) | `cg.k3_consistency` · 판정 `legal_valid` | CG1 |
+| v1 ② 무작위 경합 | 뼈대 죄수 = 판결 「법령의 적용」 · 꼴 `concurrence` 정답 skeleton | CG1 |
+| v1 ③ 지어낸 사실·자기 확인 | 근거 = 원천 좌표(도구가 자름) `cg.k5_basis` · `cg.k8_changes` · 판정 `rationale_ok` | CG1 |
+| v1 ④ 학습·평가 틀 공유 | `cg.forms_distinct`·`cg.dedup`·`cg.eval_match`·`cg.eval_near` · 원천 판결 가름 | CG1 |
+| v1 ⑤ 실존 인명 | 차단 목록 `cg.k1_names`(BL 회차 파일) | CG1 |
+| v1 덧 적용법조 칸 | `cg.k0_shape`·`cg.k6_leak` | CG1 |
+| 시범 「정답이 가장 긴 보기」 20/28 | `cg.length_balance`(≤ 0.30) + **정답 위치 섞기**(CG1 에서 빠짐 → 이 회차) | CG2 보완 |
+| 시범 「기록 없이 풀림」(B5) | `cg.record_needed`(근거에 기록 문장 — 형식) + **판정 `record_used`**(뜻 — 이 회차) | CG2 보완 |
+| 시범 「원천과 다른 사실 변경 미표시」(C07) | `cg.k8_changes` 선언 없는 값 바꿈 · 판정 `changes_harmless` | CG1 |
+
+### 19.4 계약 질문(보고 — 고치지 않음)
+
+- **H.** §7 판정 이유 닫힌 목록에 `record_not_needed`(점검 항목 `record_used`)를 더함 — 계약 문안에 반영할지.
+- **I.** §8.1 `meta.case` 칸 목록 밖 칸: 이 회차 `gold`, CG1 의 `answer_fixed_by`·`additions`·`documents`·`answer`·`options`. 계약 목록을 구현 칸에 맞출지.
+- **J.** §3 `rl` 의 소비 역할에 보존 목록·차단목록이 없어 rl_tasks requires(`split.*`)를 records 의 parent 에서 찾아 셈 — 역할로 둘지.
+- **K.** §8.2 에 없는 규칙 셋: chance ≥ 0.25 빼기(mix 문턱), 「및」 법령 이름 빼기(검증기 한계), 날짜·금액 chance = 기록 베끼기 확률(§8.2 는 「최선 상수 전략」 — 베끼기는 상수 전략이 아니나 보상 문턱을 피하는 구멍이라 더 보수 쪽으로 셈). 계약 §5.2 에 섞기 정합 재계산 규칙이 없음(19.2 11).
+- **L.** tool.toml `prec`·`records` 는 `required = false`(명령마다 필수가 달라 precheck 가 집행) — 소비 선언에 명령별 필수 표지가 없음.
+- **A(CG1 질문 그대로 — 더 무거워짐).** 풀이 인용이 판결 범죄사실 원문(원천 날짜·지명·「공소외 1 주식회사」)을 학습 레코드 응답에 그대로 싣는다 ㉠ 건조 실행 표본. 첫 보기 전에 정할 것을 추천 — 추천 (가) J 번호를 법령의 적용·판단 절에만 붙이고 범죄사실은 기록(R)으로만 인용(이유: 가상화한 기록과 실명 원천이 한 레코드에 같이 실리면 가상화가 무너짐).
+
+### 19.5 죄명 표 확장 제안(제안만 — 표는 고치지 않음 · 스크립트 `scripts/research/2026-11-21_casegen_cg2/offense_expand.py`, 출력 `work/research/2026-11-21_casegen_cg2/`)
+
+㉠ 판례 정제 202ba460530d · 법령 정제 5d7fc3014a2d · 보존 목록 a2c512702d56, CG1 자리 고르기와 같은 함수:
+- 후보 판결 1,521(형사·보존 아님·범죄사실 250자 이상·인용만 아님·법령의 적용 있음·구법만 아님) 가운데 **지금 표 40 행이 덮는 판결 192(12.6%)**. 죄명 낱말이 둘 이상인 판결이 844(55%) — 판결의 모든 낱말이 표에 있어야 덮이므로 행을 늘려도 덮음이 천천히 오름.
+- 탐욕 확장(제외 범주 유지): +10 행 255 · +20 행 293 · +40 행 346 · +60 행 385(25.3%). 제외 범주 해제: +40 행 389 · +60 행 435(28.6%). 제외 범주 표 밖 낱말 빈도: 성범죄 195 · 선거 110 · 조세 108 · 증권 70 · 아동 60.
+- **시범 20 사건의 다양성**(자리 id sha256 순 앞 20 — generate `--limit` 규칙 흉내): 지금 표 = 죄명 낱말 22 · 조 18 · 최다 「사기」 5/20 · 재산범죄 몫 0.60. 경찰 실무 16 행 더함 = 24 · 20 · 4/20 · 0.55. +40 행 = 25 · 21 · 3/20 · 0.50. **지금 표로도 20 사건의 다양성은 충분**하고, 넓힘의 이득은 대량 생산의 자리 수(192 → 258~346)에 있음.
+- 사본 시트 `offense_table_proposal.jsonl` — 탐욕 순서 앞 40 행(제외 범주 유지): 죄명·제안 조(그 낱말 하나만 있는 판결에서 가장 흔한 해당 조 — 「X법위반」은 X법 조만, 형법 죄명은 각칙 조만)·현행 조 글·법정형 구절 후보(「N년 이하의 징역」 첫 구절 — 18 행은 후보 없음, 6 행은 현행 조를 못 찾음)·빈도·새로 덮는 수·tier(A = 경찰 실무 16 행). 피해자 종류·재산범죄·결론 민감 칸·소추조건은 비움(두 판정자가 현행 조문과 대조해 채움).
+
+### 19.6 시험 · 건조 실행(㉠)
+
+- data-engineer 독립 검증(스크립트 `scripts/research/2026-11-21_casegen_cg2/de_*.py`, 출력 `work/research/2026-11-21_casegen_cg2/de/`): 첫 보기 대사·탈락 행·서명 줄·섞기 순열(62/62 독립 재계산 일치)·rl 수지(75 = 과제 6 + 뺀 69) PASS, 음성 대조 13 가운데 11 FAIL 포착 → 못 잡은 둘(섞기 정합)은 19.2 11 로 고쳐 FAIL ㉠. 못 본 것: dropped·rejected_c2·gen_failed 경로(건조 실행에 없음 — 가짜 끝점 시험으로만).
+- 도구 시험 85 통과(CG1 76 + 이 회차 9 — 첫 보기 종단·내림 행·run 맞물림 거부·rl 종단과 음성 대조(expected 를 바꾸면 `cg.rl_gold_from_skeleton`·`cg.rl_from_records`)·시범분 rl 거부·우연 정답률/법령 이름 빼기·정답 위치 섞기·판정 `record_not_needed` 고쳐 쓰기 갈래). CG1 시험 하나(`frame = first_look` 이 미구현이라던 시험)는 `new` 틀로 바꿈. 계약 시험(도구·타입·구조) 164 통과.
+- 건조 실행(실데이터 읽기만 — 그림자 출력 루트, 가짜 엔진, 원격 0, 차단 목록은 지어낸 이름 둘·죄명 표 판정은 「전부 채택」 흉내): `generate --limit 20` 142 초 → 채택 19 사건·레코드 75 · `sheet --frame first_look` 20 초 → 행 76(accepted 75 · rejected_c1 1) · `rl --limit` 3 초 → 과제 3(금액 찾기 2 · 누범 날짜 1). 조문 집합 꼴 apply_article 7 과제는 chance 0.357 ≥ 0.25 로 빠짐(사기 조가 몰림), 금액 찾기 5 가운데 3 은 기록 속 금액이 1~2 개라 베끼기 확률 ≥ 0.25 로 빠짐(19.2 6 — 고치기 전엔 6 과제). 정답 위치 분포 ①20 ②17 ③15 ④10(가짜 엔진 응답 위에서).

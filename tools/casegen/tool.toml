@@ -1,5 +1,5 @@
 # tools/casegen/tool.toml — 도구 계약 판 1(docs/tools/casegen.md 판 3 §3·§10; contract_version = 1). 구현 회차 CG1 = generate(서류·문항 두 단계 + 판정) · sheet(offense_table 틀).
-# sheet 의 first_look·new·calibration 틀과 rl 명령은 구현 회차 CG2(계약 §14.1) — 그 틀은 시작 전 param_value_not_implemented, rl 은 아직 명령 목록에 없음.
+# 구현 회차 CG2 = sheet first_look 틀(첫 보기 — 채택·탈락 전부와 탈락 이유) · rl(answer_fixed_by = skeleton 문항만 강화학습 과제로). sheet 의 new·calibration 틀은 시작 전 param_value_not_implemented.
 # [parameters] 는 pmodel_casegen.params:CasegenParams 에서 생성(`python -m pmodel_casegen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 이미지 pmodel/gen-agent = envs/gen-agent(python 3.12, 생성 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic) — qagen·rephrase·sftgen 과 같은 이미지.
@@ -15,11 +15,11 @@ entry = "pmodel_casegen.cli:main"
 precheck = "pmodel_casegen.checks:precheck"
 postcheck = "pmodel_casegen.checks:postcheck"
 params_model = "pmodel_casegen.params:CasegenParams"
-commands = ["generate", "sheet"]     # sheet 는 CG1 에서 offense_table 틀만(계약 §3). rl 은 CG2
+commands = ["generate", "sheet", "rl"]   # sheet = offense_table(CG1)·first_look(CG2) 틀 · rl(CG2 — 계약 §8.2)
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
-check_prefixes = ["cg", "sftrec", "case", "sheet"]   # 도구 고유 검사 cg.* · 공용 타입 검사 sftrec.*(부모 synthetic_sft_jsonl)·case.*(case_sft_jsonl)·sheet.*(audit_sheet)
+check_prefixes = ["cg", "sftrec", "case", "sheet", "reward"]   # 도구 고유 검사 cg.* · 공용 타입 검사 sftrec.*(부모 synthetic_sft_jsonl)·case.*(case_sft_jsonl)·sheet.*(audit_sheet)·reward.*(rl_tasks)
 generation_engine = true             # 생성 엔진 공통 postcheck 범위(packages/pmodel-gen scope.py 정본)를 씀
 
 [commands.generate]
@@ -40,15 +40,15 @@ image = "pmodel/gen-agent"          # 장부 재생(엔진 설계 §E2.5) — re
 
 [[consumes]]
 type = "clean_text_jsonl"
-role = "prec"             # 판례 정제(precedent-clean) — 학습 몫 형사 판결이 자리(엔진 gc-13 GenTool.main_input)
-commands = ["generate"]
-required = true
+role = "prec"             # 판례 정제(precedent-clean) — 학습 몫 형사 판결이 자리(엔진 gc-13 GenTool.main_input) · sheet first_look 은 판결 범죄사실·법령의 적용 원문(원천 대조)
+commands = ["generate", "sheet"]
+required = false          # generate 는 필수(precheck params.schema), sheet 는 first_look 틀만
 carries_rights = true
-action = { generate = "train" }
+action = { generate = "train", sheet = "train" }
 
 [[consumes]]
 type = "clean_text_jsonl"
-role = "statute"          # 법령 정제(law-clean) — 현행 조문·법정형·개정 꼬리표(metadata.amend_tags), 죄명 표 시트의 근거 조 글
+role = "statute"          # 법령 정제(law-clean) — 현행 조문·법정형·개정 꼬리표(metadata.amend_tags), 죄명 표 시트의 근거 조 글 · first_look 은 자리(문장 번호)를 다시 짓는 재료
 commands = ["generate", "sheet"]
 required = true
 carries_rights = true
@@ -72,6 +72,29 @@ carries_rights = false
 type = "overlap_index"
 role = "near_index"       # 봉인 문항 근접 색인(pbench near-index-v01) — 질문 근접 대조(계약 §11 B3)
 commands = ["generate"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "case_sft_jsonl"
+role = "records"          # sheet first_look: 첫 보기할 generate 산출 하나 · rl: 판정 통과분 여럿(계약 §3·§8.2)
+commands = ["sheet", "rl"]
+required = false          # rl 은 필수(precheck params.schema), sheet 는 first_look 틀만(하나)
+many = true
+carries_rights = true
+action = { sheet = "train", rl = "train" }
+
+[[consumes]]
+type = "generation_units"
+role = "ledger"           # sheet first_look: 같은 generate run 의 단위 장부(형제 산출 — 이름 = records 이름 + 「-units」) — 탈락 사건의 글·이유
+commands = ["sheet"]
+required = false
+carries_rights = false
+
+[[consumes]]
+type = "verifier"
+role = "verifier"         # rl: 검증기 묶음(trainset verifiers 산출) — 쓰는 검증기(exact-1·set-f1-1)가 같은 지문으로 있고 사전 검증 셋 전부 통과(precheck inputs.verifier_bundle)
+commands = ["rl"]
 required = true
 carries_rights = false
 
@@ -111,8 +134,22 @@ type = "audit_sheet"
 role = "sheet"
 commands = ["sheet"]
 provenance_class = "derived"
-parents = [{ role = "statute", from = "statute", carries_rights = true }]
+parents = [{ role = "statute", from = "statute", carries_rights = true },
+           { role = "records", from = "records", carries_rights = true, optional = true }, { role = "ledger", from = "ledger", carries_rights = false, optional = true },
+           { role = "prec", from = "prec", carries_rights = true, optional = true }]   # first_look 만 records·ledger·prec
 postcheck = ["sheet.fields", "casegen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "rl_tasks"
+role = "tasks"
+commands = ["rl"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "verifier", from = "verifier", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.prompt_roles", "reward.fields", "split.no_registered_units", "record.lineage", "split.no_registered_docs",
+             "split.no_registered_records", "split.no_blocklist_hit", "reward.gold_passes", "reward.verifier_in_bundle",
+             "cg.rl_gold_from_skeleton", "cg.rl_chance_below", "cg.rl_from_records", "casegen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.not_accepted", "params.name_blocklist_set",
@@ -122,7 +159,8 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens", "network.endpoint_only",
          "skills.present", "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches", "plugins.registered",
          "generator.license_allowed", "audit.forbidden_in_pilot", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles",
-         "output.dir_writable", "output.by_key"]
+         "output.dir_writable", "output.by_key",
+         "inputs.same_run", "inputs.ledger_plan", "inputs.verifier_bundle", "inputs.records_use"]   # 뒤 넷 = sheet first_look(한 run 맞물림·자리 다시 짓기) · rl(검증기 묶음·시범분 막기)
 
 [parameters]
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
@@ -178,7 +216,10 @@ concurrency = { type = "int", required = false, nullable = true, minimum = 1, do
 prec = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate·sheet(first_look) 의 입력 — 판례 정제 문서 clean_text_jsonl(권리 전달, action train)" }
 statute = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate·sheet 의 입력 — 법령 정제 문서 clean_text_jsonl(현행 조문·법정형·개정 꼬리표 확인)" }
 near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 봉인 문항 근접 색인 overlap_index 참조(필수 — pbench near-index-v01). 질문이 봉인 문항과 가까우면 1차 탈락(cg.eval_near)" }
-frame = { type = "string", required = false, nullable = true, enum = ["first_look", "new", "calibration", "offense_table"], doc = "sheet 의 틀(계약 §3) — 판 1 회차 CG1 은 offense_table(죄명 표 행마다 현행 근거 조 글)만 구현, 나머지는 CG2" }
+records = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(first_look) 의 입력 — generate 산출 case_sft_jsonl 하나 · rl 의 입력 — 판정 통과분 case_sft_jsonl 여럿(계약 §3)" }
+ledger = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "sheet(first_look) 의 입력 — 같은 generate run 의 단위 장부 generation_units(채택·탈락 전부와 탈락 이유)" }
+verifier = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rl 의 입력 — 검증기 묶음 verifier(trainset verifiers 산출 — 보상 검증기 이름·sha 와 사전 검증 결과)" }
+frame = { type = "string", required = false, nullable = true, enum = ["first_look", "new", "calibration", "offense_table"], doc = "sheet 의 틀(계약 §3) — offense_table(죄명 표 행마다 현행 근거 조 글 — CG1) · first_look(첫 보기 — 채택·탈락 전부와 탈락 이유, CG2). new·calibration 은 아직 구현 안 됨" }
 min_facts_chars = { type = "int", minimum = 1, default = 250, doc = "범죄사실 절이 이보다 짧은 판결은 자리에서 뺌(skipped facts_short — config casegen.min_facts_chars, 시범 조사 §4.4 ④)" }
 questions_per_case = { type = "object", required = false, fields = { min = "int", max = "int" }, doc = "사건당 문항 수 {min, max}(config casegen.questions_per_case — 3~5)" }
 forms = { type = "array", required = false, items = "string", doc = "켠 꼴(config casegen.forms — 꼴 목록 cg-forms-1 의 이름, 기본 전부)" }
@@ -211,7 +252,8 @@ names = [
   "casegen.answer_position",           # 채택 객관식 정답 번호 → 수
   "casegen.after_run",                 # run 끝 훅이 내린 수 {dedup = 같은 질문·같은 틀 문항, record_ratio = 기록 근거 비율이 깨져 나머지까지 내린 사건} — 보기 길이 맞춤은 longest_option_share.dropped
   "casegen.date_span_over",            # 해 이동 뒤 날짜가 2023~2025 밖으로 나간 자리 수(날짜 폭이 2년을 넘는 사건 — 가장 이른 날짜를 2023 으로 맞춤)
-  "casegen.sheet_rows",                # sheet: {rows, frame, table = 죄명 표 판, table_sha256, missing_article = 현행 조문을 찾지 못한 행} — generate 는 null
+  "casegen.sheet_rows",                # sheet: offense_table = {rows, frame, table = 죄명 표 판, table_sha256, missing_article = 현행 조문을 찾지 못한 행} · first_look = {rows, frame, by_kind{accepted, dropped, rejected_c1, rejected_c2}, cases = 장부 자리(건너뜀 뺌), gen_failed = 글 없어 행이 없는 자리, skipped} — generate·rl 은 null
+  "casegen.rl",                        # rl: {records_in, tasks, by_form{}, by_kind{set·date·amount}, chance{<꼴>: 우연 정답률 — 조문 집합 = 꼴 값, 날짜·금액 = 과제별 기록 베끼기 확률의 최댓값(뺀 과제 포함)}, chance_max = 0.25(mix 문턱), dropped{<꼴>: {not_rl_form·no_gold·verifier_law_name·chance_too_high: n}}} — generate·sheet 는 null
   "casegen.c1_pass_first",             # 첫 시도 1차(결정적) 검사 통과율 {n = 생성이 돈 시도 단위, pass, rate}(서류·문항 두 단계의 첫 시도를 함께 셈). n = 0 이면 rate 는 null
   "casegen.retry_recovery",            # 1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}
   "casegen.c2_pass",                   # 판정(교차 판정 모델 — 도구 반복)에 들어간 자리 가운데 통과 몫 {n, pass, rate}
@@ -246,7 +288,7 @@ names = [
 
 [errors]
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나 이 명령이 받지 않는 키를 씁니다(docs/tools/casegen.md §9). 메시지의 키 이름대로 config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only 를 붙여 다시 확인합니다" }
-param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값(용도·sheet 틀)은 아직 구현되지 않았습니다 — 메시지의 구현된 값으로 바꾸거나, 그 값을 구현하는 회차(CG2)를 기다립니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "그 값(용도·sheet 틀)은 아직 구현되지 않았습니다 — 메시지의 구현된 값으로 바꾸거나, 그 값을 구현하는 회차(sheet 의 new·calibration 틀은 파일럿 감사 회차)를 기다립니다" }
 param_value_missing = { class = "config", exit = 2, recovery = "실존 인물 차단 목록이 비었습니다 — 이 도구는 목록 없이 돌지 않습니다(사람 결정 D2-0554 ③). config synth.case_application.name_blocklist 에 목록 파일의 경로와 sha256 을 적은 뒤 같은 명령(목록 짓기는 조율자 회차 BL). 가상 표가 비었다는 메시지면 정제 config 의 같은 표 경로·sha256 을 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id·타입이 다릅니다. 앞 단계(prec = prep precedent-clean, statute = prep law-clean, registry·blocklist·near_index = pbench 봉인 묶음 0.1판 — 한 실행의 셋)를 먼저 돌리거나, 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }

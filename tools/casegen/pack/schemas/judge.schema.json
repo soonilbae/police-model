@@ -16,7 +16,8 @@
               "statements_complete",
               "labels_ok",
               "rationale_ok",
-              "no_meta"
+              "no_meta",
+              "record_used"
             ]
           },
           "ok": {
@@ -49,7 +50,8 @@
           "statement_missing",
           "label_misread",
           "rationale_wrong",
-          "meta_phrase"
+          "meta_phrase",
+          "record_not_needed"
         ]
       }
     },

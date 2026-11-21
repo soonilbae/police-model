@@ -92,6 +92,7 @@ CASE_KEYS = {
     "documents",
     "answer",
     "options",
+    "gold",  #: skeleton 꼴 = 뼈대 계산 정답(자리 계획 gold — 강화학습 rl 이 보상 정답으로 씀, 〔GA23〕) · judgment 꼴 = null
 }
 #: 이 도구 레코드의 task.family(types synthetic_sft_jsonl 주석 — family = case 는 casegen, 근거는 meta.case.evidence)
 FAMILIES = ("case",)
@@ -189,6 +190,7 @@ def validate(raw: dict[str, Any], command: str) -> tuple[CasegenParams | None, l
         need={
             "generate": ["prec", "statute", "registry", "blocklist", "near_index", "model"],
             "sheet": ["statute", "frame"],
+            "rl": ["records", "verifier"],
         },
         after_required=_after_required,
         undecided_keys=("judge_max_model_calls",),
@@ -388,6 +390,11 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         from . import sheet as SH  # noqa: PLC0415
 
         return SH.precheck(raw, out)
+    if command == "rl":
+        from . import rltasks as RL  # noqa: PLC0415
+
+        p, f = validate(raw, "rl")
+        return f if p is None else f + RL.precheck(p, out)
     return GC.precheck(GENTOOL, command, raw, out)  # type: ignore[no-any-return]
 
 
@@ -665,6 +672,15 @@ def post_items(
                     f"{sd}: 레코드 꼴이 다시 지은 배정 {list(u.forms)} 의 부분 순서가 아님",
                 )
             )
+        for r in recs:
+            c = r["meta"]["case"]
+            if c["gold"] != u.gold.get(c["form"]):
+                f.append(
+                    _f(
+                        "cg.recheck",
+                        f"{r['id']}: meta.case.gold 가 입력에서 다시 지은 뼈대 정답과 다름(skeleton 꼴은 뼈대 계산값, judgment 꼴은 null)",
+                    )
+                )
         v = _view_of_records(u, recs, inp.env)
         hits, _n = CC.case_checks(
             v, blocklist=inp.inp.tables.blocklist, facts_text=u.facts, copy_max=p.copy_max_chars
@@ -710,11 +726,63 @@ def post_items(
             )
         if rows and uj["model"]["name"] not in models:
             f.append(_f("gen.single_model", "산출의 생성 모델이 단위 장부의 모델과 다릅니다"))
+        f += _rebuild_from_ledger(rows, lines, GK.read_calls(ud), inp, p)
     for x in F.ledger_closure_problems(ms.get("casegen.ledger")):
         f.append(_f("cg.ledger_matches", f"casegen.ledger: {x}"))
     for x in F.no_absolute_paths_problems(d, out):
         f.append(_f("casegen.no_absolute_paths", x))
     return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def _rebuild_from_ledger(
+    rows: list[dict[str, Any]],
+    lines: list[dict[str, Any]],
+    calls: dict[str, dict[str, Any]],
+    inp: Inputs,
+    p: CasegenParams,
+) -> list[F.Finding]:
+    """`cg.recheck` 의 레코드 글 재구성 — 장부 마지막 문항 시도의 모델 응답(보기·정답 번호·풀이)에서 정답 위치 섞기·근거 풀이·답 줄까지 다시 지어
+    레코드 user·assistant 글·meta.case.options·answer 와 대조(data-engineer CG2 검증 ★1 — 정답 보기 글 맞바꿈·답 줄 원문자 바꿈을 잡음)."""
+    from . import cgchk as SC  # noqa: PLC0415
+    from . import firstlook as FLK  # noqa: PLC0415
+
+    f: list[F.Finding] = []
+    by_unit = {str(ln["unit_id"]): ln for ln in lines}
+    raw_of: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        sd = str(r["meta"]["source_doc_id"])
+        u, ln = inp.unit_by_id.get(sd), by_unit.get(sd)
+        if u is None or ln is None:
+            continue  # 다른 검사(cg.recheck·cg.ledger_matches)가 이미 잡음
+        if sd not in raw_of:
+            raw_of[sd] = V.parse_questions(FLK.last_text(ln, calls, "questions"))[0]
+        c = r["meta"]["case"]
+        docs = tuple((str(x["name"]), str(x["text"])) for x in c["documents"])
+        n = int(str(r["id"]).rsplit("#", 1)[1].split("-", 1)[0])
+        raw = raw_of[sd][n - 1] if 0 < n <= len(raw_of[sd]) else None
+        if raw is None:
+            f.append(_f("cg.recheck", f"{r['id']}: 장부 마지막 문항 응답에 {n} 번째 문항이 없음"))
+            continue
+        idx = V.sents_index(u, docs)
+        q0, _bad = V.to_question(n, raw, idx)
+        q = SC.shuffle_choice(
+            q0, str(raw.get("rationale") or ""), idx, seed=p.seed, unit_id=u.id, qi=n
+        )
+        want_user = SC.user_turn(docs, q)
+        want_asst = (q.rationale.strip() + "\n" + SC.answer_line(q)).strip()
+        if (
+            r["messages"][0]["content"] != want_user
+            or r["messages"][1]["content"] != want_asst
+            or list(c["options"]) != list(q.options)
+            or str(c["answer"]) != q.answer
+        ):
+            f.append(
+                _f(
+                    "cg.recheck",
+                    f"{r['id']}: 레코드 글이 장부 모델 응답에서 다시 지은 글(보기 순서·정답 번호·풀이·답 줄)과 다름",
+                )
+            )
+    return f
 
 
 def post_units(
@@ -831,6 +899,10 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         from . import sheet as SH  # noqa: PLC0415
 
         return SH.post_sheet(d, out, p)
+    if m["type"] == "rl_tasks":
+        from . import rltasks as RL  # noqa: PLC0415
+
+        return RL.post_tasks(d, out, p)
     if m["type"] == "case_sft_jsonl":
         return post_items(d, out, p)
     return post_units(d, out, p)

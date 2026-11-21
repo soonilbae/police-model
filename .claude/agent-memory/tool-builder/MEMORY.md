@@ -114,3 +114,4 @@
 - [project-cpt-c4-preflight.md](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부)·역할=파라미터 이름 겹침·음성 대조 결함 크기·py.sh GPU 막기
 - [project-eval-probe-efp.md](project-eval-probe-efp.md) — eval E-fp(probe·render-3): S.score 호출 바꾸면 EV-10·fewshot 시험·QC 층화는 파일 분할·실데이터 수
 - [project-cpt-c5-alarms.md](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손잡이 기준점 고정·cache_ignore 객체 model_dump·scratch 먼저 지워짐
+- [project-casegen-cg2.md](project-casegen-cg2.md) — casegen CG2: 단독 postcheck 엔진 bind·toolspec 같은 프로세스 비교·정답 위치 섞기 누락·rl 사기 조 몰림·검증기 「및」
