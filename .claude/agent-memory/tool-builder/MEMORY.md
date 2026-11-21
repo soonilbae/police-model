@@ -114,3 +114,4 @@
 - [project-cpt-c4-preflight.md](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부)·역할=파라미터 이름 겹침·음성 대조 결함 크기·py.sh GPU 막기
 - [project-eval-probe-efp.md](project-eval-probe-efp.md) — eval E-fp(probe·render-3): S.score 호출 바꾸면 EV-10·fewshot 시험·QC 층화는 파일 분할·실데이터 수
 - [project-cpt-c5-alarms.md](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손잡이 기준점 고정·cache_ignore 객체 model_dump·scratch 먼저 지워짐
+- [project-sft-s1-build.md](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰 다름·손실 비교 점검은 누수 못 잡음(은닉 비율 점검)·jinja 표시 경계·pmodel-train 사본 법

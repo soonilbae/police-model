@@ -1,0 +1,152 @@
+# tools/sft/tool.toml — 계약 선언(정본 문안 docs/tools/sft.md 판 2, 공통 docs/design/vertical-slice.md). 구현 회차 S1(2026-11-21)이 패키지와 함께 만듦.
+# [parameters] 는 pmodel_sft.params:SftParams 에서 생성한 것(`python -m pmodel_sft toolspec --write`) — 손으로 고치지 않는다.
+# [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
+# S1 범위: train 명령의 전체 학습 경로. preflight(S2)·LoRA(S3)·train-part·경보·파일럿·init_points(S4)는 그 회차가 시험과 한 커밋씩 더한다(sft.md §19).
+
+[tool]
+name = "sft"
+version = "0.1.0"
+contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기)
+determinism = "nondeterministic"       # 다른 GPU·드라이버에서는 비트가 갈릴 수 있음. 같은 기계·이미지에서는 결정 조건으로 content_id 같음(공통 §A6)
+seeded = true
+image = "pmodel/train-hf"
+entry = "pmodel_sft.cli:main"
+precheck = "pmodel_sft.checks:precheck"
+postcheck = "pmodel_sft.checks:postcheck"
+params_model = "pmodel_sft.params:SftParams"
+commands = ["train"]
+dev_commands = ["postcheck", "toolspec"]
+network = false
+cache_ignore = ["headroom_share", "resume_every_steps"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 — 산출 바이트를 바꾸지 않음(sft.md §9·§12)
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/sft/src"]
+
+[engines.hf]
+image = "pmodel/train-hf"
+
+[resources]
+gpus = 1
+
+[[consumes]]
+type = "mixed_training_jsonl"
+role = "records"
+required = true
+carries_rights = true
+action = "train"                       # 하나만(혼합은 mix 한 곳 — sft.md §3). 다른 타입(sft_jsonl·sft_rewritten_jsonl 직접)은 precheck inputs.types 가 input_invalid
+
+[[consumes]]
+type = "checkpoint_hf"
+role = "init"
+required = true
+carries_rights = true                  # is_a 하위(checkpoint_native — cpt final·merged, sft final) 포함
+
+[[consumes]]
+type = "checkpoint_hf"
+role = "chat_source"
+required = false                       # 기반 출발이면 precheck edges.chat_source_required 가 필수로 봄, 지시 출발이면 받으면 input_invalid(sft.md §4.1)
+carries_rights = true                  # 토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상(sft.md §3)
+
+[[produces]]
+type = "checkpoint_native"
+role = "final"
+commands = ["train"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true },
+           { role = "chat_source", from = "chat_source", carries_rights = true, optional = true }]
+postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
+             "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute",
+             "sft.ledger_balanced", "sft.finite_weights", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "sft_trace"
+role = "trace"
+commands = ["train"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true },
+           { role = "chat_source", from = "chat_source", carries_rights = true, optional = true }]
+postcheck = ["trace.sft_shape", "trace.sft_order", "sft.order_recompute", "sft.schedule_recompute", "sft.ledger_balanced", "sft.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.values", "params.implemented", "inputs.manifest", "inputs.types", "inputs.not_sample", "inputs.records_requires",
+         "init.shape", "init.declaration_present", "edges.chat_source_required", "edges.chat_source_vocab", "template.marked_known", "template.thinking_off_supported",
+         "template.turn_end_eos", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
+         "template.prefix_consistent", "template.mask_agrees", "params.schedule", "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit",
+         "env.disk_free", "output.dir_writable", "output.by_key"]
+
+[parameters]
+records = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "지시학습 혼합 mixed_training_jsonl 참조 {ref, content_id, path} — spine 이 넣음(하나만)" }
+init = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "출발 체크포인트 checkpoint_hf(is_a 하위 포함) 참조 — spine 이 넣음" }
+chat_source = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "틀 출처 — 기반 출발이면 짝 공식 지시 모델의 반입 산출(checkpoint_hf), 지시 출발이면 없음(sft.md §4.1)" }
+engine = { type = "string", default = "hf", doc = "학습 엔진(판 1 = hf)" }
+training_method = { type = "string", enum = ["full", "lora"], default = "full", doc = "학습 방식 — full(전체 매개변수, 기본 D2-0127 ②) | lora(2×2·C — sft.md §6.2, 구현 회차 S3)", implemented = ["full"] }
+lora = { type = "object", required = false, nullable = true, fields = { r = "int", alpha = "float", targets = "enum(all_linear|attention|qv)", dropout = "float" }, doc = "LoRA 설정 — training_method = lora 일 때만(⇔)" }
+lr = { type = "float", required = true, nullable = true, exclusive_minimum = 0, doc = "정점 학습률 — null 이면 시작하지 않음(param_value_missing)" }
+epochs = { type = "int", required = true, minimum = 1, doc = "바퀴 수" }
+records_per_step = { type = "int", required = true, nullable = true, minimum = 1, doc = "걸음당 기록 수 R(장 수 num_gpus 의 배수) — null 이면 시작하지 않음(param_value_missing)" }
+schedule = { type = "object", required = true, fields = { warmup_share = "float", decay = "enum(linear|cosine)", floor_share = "float" }, doc = "학습률 일정 {warmup_share, decay, floor_share}" }
+seq_len = { type = "int", required = true, minimum = 8, doc = "시퀀스 길이 — 기록 하나가 한 시퀀스 안에 다 들어가야 함(넘는 기록은 빼고 셈)" }
+seed = { type = "int", required = true, minimum = 0, doc = "데이터 순서·표집 시드(갈래 덩이 잎 — CPT 시드와 짝)" }
+records_share = { type = "float", exclusive_minimum = 0, maximum = 1, default = 1.0, doc = "몫 표집(sha256 순 앞 ⌈share × N⌉ — 기반 출발 파일럿 0.05·시범 짧은 지시학습 0.10)" }
+generation_template_required = { type = "bool", default = true, doc = "D2-0045 표시 틀 필수 — false 는 판 1 미구현(param_value_not_implemented)", implemented = [true] }
+num_gpus = { type = "int", minimum = 1, default = 1, doc = "장 수(≥ 2 = FSDP2 분할 학습)" }
+gpu_memory_gb = { type = "float", required = true, exclusive_minimum = 0, doc = "GPU 한 장 메모리(GB) — 사전 메모리 검사" }
+headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "장당 메모리 여유 몫(compute.train_memory_headroom_share — 사전 검사에만, cache_ignore)" }
+memory = { type = "object", required = false, fields = { activation_checkpointing = "bool", fused_loss = "bool" }, doc = "정확 계산 절감 {activation_checkpointing, fused_loss}" }
+resume_every_steps = { type = "int", required = false, nullable = true, minimum = 1, doc = "재개 상태 간격(걸음 — 최근 둘만 둠). null = 쓰지 않음 · cache_ignore(산출 바이트 불변)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit" }
+
+[measures]
+names = [
+  "sft.records",                       # 기록 장부 {in(혼합 기록 수), picked(몫 표집 안 — records_share 1.0 이면 in), too_long(표집 안에서 seq_len 을 넘어 뺀 수), used(쓴 기록 = picked − too_long),
+                                       #   dropped_tail[바퀴마다 끝의 걸음당 기록 미만 나머지 수 — 바퀴마다 순서가 달라 버린 기록도 다름], bucket_share{domain, general, safety}(쓴 기록의 meta.mix.bucket 실현 몫 — 갈래 칸 없음은 셈 밖, 쓴 기록 0 이면 null)}
+  "sft.records.render_trimmed",        # 쓴 기록 가운데 렌더된 응답 글이 기록 글과 다른 수(틀이 마지막 응답 앞 줄바꿈을 지움 — 손실 표적은 렌더된 글, sft.md §4.3)
+  "sft.tokens",                        # 토큰 {total(학습한 걸음 기록 토큰 합 — 채움 제외·프롬프트 포함 = final checkpoint.json tokens_seen), loss(손실 대상 토큰 합 — 응답 글 + 턴 끝), response_share(loss ÷ total),
+                                       #   per_record{p50, p90, max}(쓴 기록 토큰 수 분포), pack_fill(학습한 걸음의 토큰 ÷ (장 안 이어 붙인 시퀀스 수 × seq_len))}
+  "sft.tokens.boundary_straddle",      # 쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)
+  "sft.steps",                         # 걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}
+  "sft.loss",                          # 손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}
+  "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)
+  "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
+  "sft.throughput",                    # 처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}
+  "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
+  "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null
+  "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
+  "sft.wall_seconds",                  # 이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)
+  "sft.peak_rss_mb",                   # 이 프로세스의 최대 상주 메모리(MB, getrusage)
+]
+
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 sft.training·sft.lora_arm·sft.instruct_start·compute 를 고친 뒤 같은 명령을 --precheck-only 로 다시 확인합니다" }
+param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값(학습률 sft.training.lr · 걸음당 기록 sft.training.records_per_step — LoRA 는 sft.lora_arm.grad_accum)이 비었습니다. 도구는 기본값으로 대신하지 않습니다 — 정한 값을 config.local.yaml 에 적은 뒤 --precheck-only 로 다시 돌립니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(메시지의 구현된 값 — 판 1 S1: training_method = full · generation_template_required = true · 생각 끄는 법 template_kwarg·none · fused_loss 는 동일성 시험을 통과한 구조만 · 기록 경계 주의 차단이 걸리는 모델 구조만). config.local.yaml 에 구현된 값을 적거나 그 값을 구현하는 도구 판을 기다립니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물(지시학습 혼합·출발 체크포인트·틀 출처)이 없거나 content_id 가 다릅니다 — 앞 단계(mix sft·ckpt import·cpt)를 먼저 돌리고 레시피 참조를 확인합니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 단계를 다시 돌립니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력이 경계 검사(타입·mix 의 요구 검사·체크포인트 꼴·기록 꼴·생각 표지·자리표 표지·응답 비어 있음)를 통과하지 못했습니다. 메시지의 검사 이름과 기록 id 로 그 입력을 만든 단계(mix·respgen·ckpt)를 고쳐 다시 돌립니다" }
+model_declaration_missing = { class = "input", exit = 2, recovery = "틀 출처(chat_source)의 checkpoint.json 에 등록부 선언(declaration)이 없습니다. 등록부(config base_model.models)의 선언을 실어 ckpt import 를 다시 돌린 산출을 묶습니다" }
+chat_source_required = { class = "input", exit = 2, recovery = "출발 체크포인트에 채팅 틀 선언이 없습니다(기반 모델). 단계에 chat_source 입력으로 짝 공식 지시 모델의 반입 산출을 묶습니다(config base_model.instruct_pairs)" }
+chat_source_mismatch = { class = "input", exit = 2, recovery = "틀 출처의 어휘(토큰 → id·vocab_size)·계열·구조가 출발 체크포인트와 다릅니다(메시지의 다른 칸). 같은 계열의 짝 지시 모델을 묶습니다" }
+template_unmarked = { class = "config", exit = 2, recovery = "채팅 틀(sha256 앞 12자는 메시지)의 응답 표시 사본이 도구 표 TPL_MARKS_V1 에 없습니다. 새 모델 틀이면 표에 표시 사본을 더하는 도구 판 올림이 필요합니다(sft.md §4.3)" }
+template_not_prefix = { class = "input", exit = 2, recovery = "기록에서 학습 렌더의 손실 밖 머리가 평가 render-7 의 생성 직전 프롬프트와 다릅니다(id 목록은 메시지). 마지막 사용자 턴이 도구 응답 꼴인 기록이거나 틀 표의 사본이 공식 틀과 다른 것입니다 — 그 기록을 만든 단계에서 빼거나 표를 고칩니다" }
+mask_mismatch = { class = "input", exit = 2, recovery = "기록에서 응답 구간 두 판정(표시 틀 · 자리표 차분)이 어긋났습니다(id 목록은 메시지). 틀 표의 사본이 공식 틀과 같은지 확인합니다 — 표를 고치는 일은 도구 판 올림입니다" }
+records_too_long = { class = "input", exit = 2, recovery = "seq_len 을 넘는 기록의 몫이 상한 0.5% 를 넘습니다(메시지의 몫). config sft.training.seq_len 을 늘리거나 mix 의 sft.mix.long_response_max_tokens 로 혼합에서 거릅니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회됐습니다. `pmodel show` 로 철회 이유를 보고, 상류를 다시 만들거나 `pmodel decide` 로 위험 감수를 결정합니다" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "학습 자료의 rights.train 이 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 원천을 혼합에서 뺍니다" }
+engine_missing = { class = "environment", exit = 2, recovery = "GPU 단계 환경(train-hf)이 없거나 지금 인터프리터가 그 환경이 아닙니다. docs/design/vertical-slice.md §A2.1 순서대로 scripts/setup/train_hf_env.sh 를 돌린 뒤 다시 돌립니다" }
+gpu_unavailable = { class = "environment", exit = 2, recovery = "torch 가 GPU 를 보지 못하거나 num_gpus 보다 적게 봅니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)를 확인하고, 다른 프로세스가 GPU 를 쓰고 있지 않은지 봅니다" }
+memory_insufficient = { class = "resource", exit = 2, recovery = "장당 필요 메모리 추정이 GPU 한 장 메모리에서 여유 몫을 뺀 값을 넘습니다(메시지의 추정). num_gpus 를 늘리거나 config.local.yaml 에 sft.training.memory.activation_checkpointing: true 를 적습니다 — 여유 몫(compute.train_memory_headroom_share)은 사람이 정한 값이라 이 오류를 피하려고 낮추지 않습니다" }
+disk_insufficient = { class = "resource", exit = 2, recovery = "출력 자리의 여유 디스크가 내보내기·재개 상태 어림의 1.2배보다 적습니다(메시지의 필요·여유). 자리를 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+oom = { class = "resource", exit = 1, recovery = "학습 중 GPU 메모리가 모자랐습니다. num_gpus 를 늘리거나 config.local.yaml 에 sft.training.memory.activation_checkpointing: true(또는 fused_loss: true)를 적고 같은 명령을 다시 돌립니다 — 재개 상태가 있으면 거기서 이어 갑니다" }
+nan_loss = { class = "data", exit = 1, recovery = "손실이 NaN 입니다 — 학습률(sft.training.lr)이 너무 큰지 보고, 같은 명령을 --limit 1 로 돌려 첫 걸음을 봅니다(trace·logs/selfcheck.json)" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출을 지우고 다시 만들지 사람이 정합니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
+
+[smoke]
+max_seconds = 60                       # smoke = CPU·합성 혼합·작은 가짜 모델(Qwen3 토크나이저·틀 — HF 캐시에 있을 때만, 없으면 건너뜀 표시)
+network = false

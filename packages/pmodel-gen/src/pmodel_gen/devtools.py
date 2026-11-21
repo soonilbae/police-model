@@ -36,7 +36,7 @@ class Pkg:
     origin: str  # 저장소 기준 정본 src 경로
     releases: str  # 저장소 기준 판별 바이트 기록
     version_var: str  # __init__.py 의 판 상수 이름
-    prefix: str  # 판 이름 접두(gc | vf)
+    prefix: str  # 판 이름 접두(gc | vf | tr)
 
     @property
     def version_re(self) -> re.Pattern[str]:
@@ -63,6 +63,15 @@ PACKAGES = {
         "packages/pmodel-verify/RELEASES.json",
         "VERIFY_VERSION",
         "vf",
+    ),
+    # 공용 학습 엔진(docs/tools/sft.md §17 — 첫 판 tr-1, sft 구현 회차 S1). 같은 사본 규칙(머리 두 줄 + 원본 바이트 · VENDORED.json · RELEASES.json)
+    "train": Pkg(
+        "train",
+        "pmodel_train",
+        "packages/pmodel-train/src/pmodel_train",
+        "packages/pmodel-train/RELEASES.json",
+        "TRAIN_VERSION",
+        "tr",
     ),
 }
 ORIGIN_REL = PACKAGES["gen"].origin

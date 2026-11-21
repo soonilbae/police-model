@@ -63,6 +63,9 @@
 #   cpt_preflight(cpt preflight — C4)·forgetting_probe(eval — E-fp). 새 검사 이름 series.listed·state.shape·preflight.shape·probe.shape·probe.tokenizer_line_matches·checkpoint.eos_preserved
 #   (checkpoint_native 의 requires 줄은 cpt 가 도구 범위 이름에서 옮기는 커밋에 주석을 풂). respgen_report 에 닫힌 목록 rewrite_drop_reason(gold_unverifiable 포함), cpt_qa_jsonl 의
 #   cptqa.attach_lineage 주석을 두 구현의 판정(start < at ≤ end)으로, 새 타입 baseline_validity(eval validity — 검사 validity.fields)와 eval_results 의 생성 채점 묶음 칸 주석(eval.md §29). 영향: 기존 산출물 무효 아님 — 새 타입만 더하고 기존 타입의 checks·requires 이름·뜻은 그대로(주석 문안만 구현 뜻으로).
+# - 2026-11-21(D2-0596·D2-0597·D2-0600 — docs/tools/sft.md 판 2 §14, 구현 회차 S1): 새 타입 sft_trace(지시학습 걸음 기록 — 생산자 sft train). 새 검사 이름 trace.sft_shape·trace.sft_order.
+#   checkpoint_hf 의 선택 키 주석에 training{kind: "sft", …}(sft 산출 checkpoint_native 가 실음 — 옛 산출은 칸 없음 = 통과) · checkpoint_lora 에 「쓰지 않음」 주석(sft.md §14 TC13).
+#   영향: 기존 산출물 무효 아님 — 새 타입 하나·주석만, 기존 타입의 checks·requires 이름·뜻은 하나도 안 바뀜.
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -1304,6 +1307,8 @@ files = ["model/config.json", "model/<weights>.safetensors", "tokenizer/<file>",
 #   declaration{arch, chat_template, thinking{default, off_method, off_value}, released, license} — 등록부 선언을 그대로 실어 하류(cpt·sft·eval)가 config 를 다시 읽지 않게. 닫힌 값 = [enums]
 #   source{repo, revision, receipt}(영수증 content_id) · text_body{adapter, params_total, params_text, params_dropped, dropped_patterns, renamed} · bos{prefix_ids, add_bos_token, conflict}
 #   roundtrip{probes, tol_ref, max_ref_diff, reload_exact, nll_ratio}(반입 왕복 시험 기록). 키가 있으면 모양이 맞아야 하고(checkpoint.meta_shape), 없으면 그 키를 읽는 소비자만 거부한다.
+#   training(2026-11-21 — 생산자 sft 판 1, docs/tools/sft.md §14) = {kind: "sft", method: full|lora, lora?, scale?, adapter_sha256?, records, records_share, chat_source(content_id | null),
+#     template{official_sha256, marks_ref}, params_digest, pilot_digest, segment_key?, until_share?} — 지시학습 산출이 실음(content_id 들 · 대조 열쇠 16진 64자). 선택 폴더 adapter/(LoRA — S3).
 checks = [
   "checkpoint.files_present",     # files 의 자리가 있고 model/ 의 safetensors 가 config 의 매개변수를 모두 담음(이름·모양 대조)
   "checkpoint.meta_shape",        # checkpoint.json 의 키가 모두 있고 format·init.mode 가 닫힌 값
@@ -1378,6 +1383,7 @@ requires = []                     # 이음 대조(같은 학습 자료·init·�
 [types.checkpoint_lora]
 status = "placeholder"
 convert_to = "checkpoint_hf"
+# 쓰지 않음(2026-11-21 — LoRA 산출 = checkpoint_native + adapter/ — 병합 가중치에 어댑터 폴더를 곁들임, docs/tools/sft.md §6.2·§14 TC13 · cpt.md §15.24 ⑤).
 
 [types.model_receipt]
 status = "v1-draft"   # 생산자(ckpt fetch) 계약 판 3(docs/tools/ckpt.md §13.2, D2-0391 ①) — 구현 전. 권리 내용 없음(rights evaluate·store 만 allow)
@@ -1415,6 +1421,22 @@ checks = [
   "trace.shape",                  # 줄마다 키가 모두 있고 step 이 1 부터 빈틈없이 오름차순, loss 가 유한한 수
   "trace.data_order",             # data_order.json 의 키가 모두 있고 sequences = 마지막 줄의 step × 스텝당 시퀀스 수
 ]
+
+[types.sft_trace]
+status = "v1-draft"   # 생산자 sft train(역할 trace — docs/tools/sft.md §14, 구현 회차 S1). train_trace 를 다시 쓰지 않는 까닭: 그 타입의 sequences = step × 스텝당 시퀀스 수 검사는 걸음이 시퀀스 수로 고정된 사전학습 꼴
+provenance_class = "derived"
+summary = "지시학습 걸음 기록 — 걸음마다 기록·토큰·손실 대상 토큰·손실·학습률 + 데이터 순서(표집·바퀴 순서 sha·버린 나머지)"
+files = ["trace.jsonl", "data_order.json"]
+# trace.jsonl 줄 = {step, epoch, records, tokens, loss_tokens, loss, lr, grad_norm, clipped} — 걸음마다 — epoch 0 부터 · records = 걸음당 기록 수 R · tokens = 그 걸음 기록 토큰 합(채움 제외·프롬프트 포함) · loss_tokens = 손실 대상 토큰 수 ·
+#   loss = 손실 대상 토큰 NLL 합 ÷ loss_tokens(자연로그) · clipped = grad_norm > 자르기 문턱. 걸음 시간은 trace 밖(logs/step_seconds.json — 실행마다 달라 바이트 결정성을 깸, D2-0576 ② 와 같은 규칙).
+# data_order.json = {seed, order_rule: "sft-order-1", records_used, records_share, epochs, records_per_step, steps, dropped_tail[바퀴마다], too_long, epoch_order_sha256[바퀴마다]}
+#   (+ 선택 sample_steps = 표본 실행의 마지막 걸음 · until_share = 지점 조각의 끝 몫 — 생산자 계약 sft.md §14). 순서 규칙의 재계산(표집·바퀴 순서)은 생산자 고유 사후 검사(sft.order_recompute).
+checks = [
+  "trace.sft_shape",              # 줄마다 키가 모두 있고 step 이 1 부터 빈틈없이 오름차순, loss 가 유한한 수, 줄마다 records = data_order.records_per_step
+  "trace.sft_order",              # data_order.json 의 키가 모두 있고 steps = epochs × ⌊records_used ÷ records_per_step⌋, 마지막 줄 step = steps(표본이면 sample_steps · 지점 조각이면 round(until_share × steps)),
+                                  #   바퀴별 칸(epoch_order_sha256·dropped_tail) 수 = epochs
+]
+requires = []
 
 # cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
 [types.cpt_preflight]

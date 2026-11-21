@@ -1,0 +1,12 @@
+{
+  "files": {
+    "__init__.py": "fcdbf4e42d0e0286742eeb7765f5c9f70017c9d15f3a9427d79bc52c5278bf3c",
+    "determinism.py": "938f28aa55230153f36254f917d4f3a80c43f597cacbb3617447fd5f504a843b",
+    "fsdp.py": "4d63b8ececcc289b2a2dda6fc081b5ef0552fe99954a544a42673e2097ce3f47",
+    "lossfn.py": "ba6a6dd348536594205149198c22935361406e49fda9eac1a5064c83d65c3339",
+    "state.py": "337479b5d57240564126bff69eb55b76ce96b9755b9b8628f13bc418586a06c6"
+  },
+  "origin": "packages/pmodel-train/src/pmodel_train",
+  "tree_digest": "2cf5e16b0356789d562a55fd27d676c983234ce7efa1b36d009848a43d32b949",
+  "version": "tr-1"
+}

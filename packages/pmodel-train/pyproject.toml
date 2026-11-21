@@ -1,0 +1,16 @@
+[project]
+name = "pmodel-train"
+version = "0.1.0"
+description = "police-model 공용 학습 엔진 정본(docs/tools/sft.md §17) — 학습 도구(cpt·sft)가 바이트 같은 사본(_vendor/pmodel_train)으로 쓰는 공통 코드"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# 엔진 의존 = 표준 라이브러리. torch·transformers·safetensors 는 train-hf 이미지에만 있어 함수 안에서만 import 한다(설계 vertical-slice §A2).
+dependencies = []
+# 이 패키지는 pmodel-core 를 의존하지 않는다(도구 사본이 도구 프로세스에서 돌기 때문 — pmodel-gen 과 같은 규칙).
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pmodel_train"]

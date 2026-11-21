@@ -57,3 +57,4 @@
 - [cpt C3 검증 2026-11-21](project_cpt_c3_check.md) — 81항목 78 통과·이은 학습 measures 혼합 누적·죽인 뒤 _tmp- 잔재, c3check.py
 - [cpt C4 검증 2026-11-21](project_cpt_c4_check.md) — preflight·사슬 독립 재계산 FAIL 1(④ 재개 2걸음 대 문안 3), beyond_budget 16 정체, c4a/c4b 스크립트
 - [cpt C5 검증 2026-11-21](project_cpt_c5_check.md) — 망각·개발 기출 경보·⑤b 독립 재현 일치, 문구·world 1 한계·preflight 낭비, de1~de9 스크립트
+- [sft S1 검증 2026-11-21](project_sft_s1_check.md) — 수지·가림·접두·재개 독립 일치, 특수 토큰 글자 미거름·마지막 걸음 lr 0, de1~de6
