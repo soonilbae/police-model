@@ -1,0 +1,160 @@
+# tools/respgen/tool.toml — 계약 판 1(docs/tools/respgen.md R0 → 구현 회차 R1, 2026-11-21). 사람 결정 D2-0579 [2]·D2-0584 ③④.
+# [parameters] 는 pmodel_respgen.params:RespgenParams 에서 생성(`python -m pmodel_respgen toolspec --write`) — 손으로 고치지 않는다.
+# [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
+# 산출 역할 이름: 계약 §4 는 산출 역할도 records 로 적었으나 소비 역할 records 와 같은 이름이면 spine 로더(load_tool strict)가 거부 →
+#   산출 역할 = rewritten(R1 — 계약 질문으로 보고). 레시피 배선(R2)은 outputs.rewritten 으로 이름을 줌.
+
+[tool]
+name = "respgen"
+version = "0.1.0"
+contract_version = 1
+determinism = "nondeterministic"       # 같은 GPU 종류·같은 엔진 판·같은 batch 에서 바이트 같음(eval.md §14.2 와 같은 범위 — §7). 가짜 엔진은 결정적
+seeded = true
+image = "pmodel/infer-vllm"            # 도구 본체 + 엔진 작업 프로세스(containers/infer-vllm — eval V1 생성 엔진과 같은 이미지)
+entry = "pmodel_respgen.cli:main"
+precheck = "pmodel_respgen.checks:precheck"
+postcheck = "pmodel_respgen.checks:postcheck"
+params_model = "pmodel_respgen.params:RespgenParams"
+commands = ["rewrite"]
+dev_commands = ["postcheck", "toolspec"]
+network = false                        # 원격 끝점을 부르지 않음(compute.network_stages 에 넣지 않음 — §1). 엔진은 루프백만 있는 이름공간
+check_prefixes = ["rewrite", "report"]
+cache_ignore = ["log_level"]
+
+[run]
+protocol = 1
+
+[source]
+include = ["tools/respgen/src"]
+
+[engines.vllm]
+image = "pmodel/infer-vllm"
+pins_from = ["containers/infer-vllm/uv.lock"]
+
+[engines.fake]
+image = "pmodel/data-cpu"              # 시험·배선 점검용 결정적 가짜 엔진(§13 R1). 산출 engine.name = "fake" 로 언제나 갈림
+
+[resources]
+gpus = 1                               # 실엔진(vllm) — 장 하나에 엔진 하나(텐서 병렬 1). 가짜 엔진은 GPU 를 쓰지 않음
+
+# ───────────────────────────── 입력 ─────────────────────────────
+[[consumes]]
+type = "sft_jsonl"
+role = "records"                       # trainset build 의 원천 하나 산출(승인) — 원천 하나에 run 하나(§4)
+required = true
+carries_rights = true
+action = "train"
+
+[[consumes]]
+type = "checkpoint_hf"
+role = "model"                         # 재작성 모델(ckpt import 산출) — 부모. 출력 권리는 시작 전 검사 model.output_use_allowed 가 등록부·라이선스로 봄
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "verifier"
+role = "verifier"                      # trainset verifiers 의 산출 bundle — 제어 입력(부모 아님)
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "clean_text_jsonl"
+role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님)
+required = false
+carries_rights = false
+many = true
+
+# ───────────────────────────── 산출 ─────────────────────────────
+[[produces]]
+type = "sft_rewritten_jsonl"
+role = "rewritten"
+commands = ["rewrite"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "model", from = "model", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "task.enums",
+             "rewrite.ledger_balanced", "rewrite.ids_preserved", "rewrite.meta_unchanged", "rewrite.answer_line_last", "rewrite.reverified",
+             "rewrite.user_turn_rule", "rewrite.passthrough_bytes", "messages.no_think",
+             "split.no_registered_units", "record.lineage", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit",
+             "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "respgen_report"
+role = "report"
+commands = ["rewrite"]
+provenance_class = "derived"
+parents = [{ role = "rewritten", from = "rewritten", carries_rights = false }]
+postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[precheck]
+items = ["params.outdated", "params.schema", "params.values_present", "params.form_known",
+         "inputs.manifest", "inputs.not_sample", "inputs.types", "inputs.single_source", "inputs.scope_known",
+         "upstream.revoked", "rights.train_allowed",
+         "model.is_pair", "model.instruct_declared", "model.revision_pinned", "model.output_use_allowed",
+         "verifier.covers_scope", "evidence.covers",
+         "env.gpu", "env.engine_pins", "env.engine_offline", "env.disk_free", "output.dir_writable", "output.by_key"]
+
+[parameters]
+records = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "다시 쓸 기록 — trainset build 의 sft_jsonl 승인 산출 하나(원천 하나). spine 이 consumes.records 를 해석해 넣음" }
+model = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "재작성 모델 — checkpoint_hf(ckpt import 산출). 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음" }
+verifier = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)" }
+evidence = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료" }
+pairs = { type = "object", required = true, doc = "기반 모델 → 짝 공식 지시 모델(config base_model.instruct_pairs — 값 = 등록부 이름)" }
+primary = { type = "string", required = false, nullable = true, doc = "주 모델(config base_model.primary — 사람 값). null 이면 param_value_missing" }
+deploy_start = { type = "string", required = false, nullable = true, doc = "배포 후보 갈래 출발 모델(config base_model.deploy_start — null = pairs[primary])" }
+models = { type = "object", required = true, doc = "모델 등록부(config base_model.models) — 받은 체크포인트의 등록부 이름(repo·revision 대조)·계열·라이선스" }
+prohibited_models = { type = "array", required = true, items = "string", doc = "출력 학습 금지 계열(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)" }
+form = { type = "string", required = true, doc = "응답 꼴(config sft.response_form.form — 사람 결정 값)", implemented = ["rationale_then_answer_line"] }
+keep = { type = "string", required = true, doc = "채택 규칙(config sft.response_form.keep — 사람 결정 값)", implemented = ["answer_match_only"] }
+engine = { type = "string", enum = ["vllm", "fake"], default = "vllm", doc = "생성 엔진 — vllm(실엔진) | fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)" }
+batch = { type = "int", required = true, minimum = 1, doc = "엔진 동시 처리 수 상한(config sft.respgen.batch — 기계 값). 배치 구성이 비트를 바꿀 수 있어 실행 열쇠에 듦(§7)" }
+seed = { type = "int", minimum = 0, default = 0, doc = "엔진 표집 씨앗 자리·표본 순서 sha256(rw:<seed>:<id>)·분포 격차 표본 순서의 씨앗" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행(원칙 10) — 기록 sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부)" }
+log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
+
+# 값의 뜻 — 0 은 「재어 보니 0」, null 은 「재지 않음·잴 것이 없음」(옆 칸에 까닭). 단위 = 입력 기록(표본이면 고른 기록). 대상 = 대상 표 RW_SCOPE_V1 의 꼴·과제.
+# 가짜 엔진(engine.name = fake) 산출의 길이(글자를 토큰으로 셈)·분포 격차(sha 에서 나온 뜻 없는 값)는 배선 점검용 — 실엔진 값과 비교하지 않음.
+[measures]
+names = [
+  "respgen.counts",                    # {in = 입력 기록, in_scope = 대상, rewritten = 대상·통과(새 응답), passed_through = 대상 밖(그대로), dropped{option_markers, gold_unverifiable, no_answer_line, answer_mismatch, too_long, lang} = 대상·실패(내지 않음), by_task{과제: 같은 꼴 — 대상 과제만}}. in = rewritten + passed_through + Σdropped
+  "respgen.pass_rate",                 # {by_task{과제: rewritten / in_scope}} — 대상이 0 인 과제는 키 없음
+  "respgen.low_pass_tasks",            # 통과율 < LOW_PASS_FLAG_V1(0.5)인 과제 목록 — 보고 표시만(기계가 멈추지 않음, §7)
+  "respgen.len_tokens",                # 새 응답(정규 꼴 답 줄 포함)의 토큰 수 {p50, p90, max} — 통과가 0 이면 셋 다 null
+  "respgen.citation_unverified_rate",  # 새 응답 근거 글(답 줄 제외)의 조문 인용 가운데 근거·새 사용자 턴·정답 꼴 어디에도 없는 몫 — 보고만(채택에 쓰지 않음). 인용이 0 이면 null
+  "respgen.gap",                       # 분포 격차 {sample_n, nll_old, nll_new} — 통과 기록 sha256(rw:<seed>:<id>) 순 앞 2,000 에서 재작성 모델이 원 응답·새 응답(각자의 사용자 턴)의 assistant 토큰에 매기는 평균 음의 로그 우도. 통과가 0 이면 sample_n 0 · 둘 다 null
+  "respgen.think_leak",                # 생성 출력 가운데 생각 구간 표지(<think>·</think>)가 남았던 수(채택 전에 지움 — 사유 아님)
+  "respgen.engine",                    # {name = vllm | fake, version, batch, max_new_tokens, batch_invariant = 엔진의 배치 불변 계산 모드를 켰는지(모르면 null)}
+  "respgen.sample",                    # 표본 실행 {limit, units_in = 입력 기록 전부, units_taken = 고른 기록, no_extrapolation?} — 표본이 아니면 null
+  "respgen.extrapolated_full",         # 표본 실행의 전체 외삽(공통 §A3) {basis{by = 기록, ratio, inherited}, wall_seconds, fixed_seconds = 입력을 고르기 전까지, peak_rss_mb(memory_rule = streaming — 표본 peak 그대로), base_rss_mb} — 표본이 아니면 null
+  "respgen.wall_seconds",              # 이 실행의 벽시계 초
+  "respgen.peak_rss_mb",               # 이 프로세스의 최대 상주 메모리(MB — 엔진 작업 프로세스는 빠짐)
+]
+
+# 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
+[errors]
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나(메시지의 키 이름) 사람 결정 값 밖입니다(form = rationale_then_answer_line · keep = answer_match_only — config sft.response_form). config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only" }
+param_value_missing = { class = "config", exit = 2, recovery = "config base_model.primary 가 비어 있거나 그 짝이 base_model.instruct_pairs 에 없어 재작성 모델을 정할 수 없습니다 — 모델 고르기(D2-0584 ⑧: 지시 모델 후보 생성 채점 뒤 사람이 적음)가 먼저입니다" }
+input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id 가 다릅니다. 앞 단계(records = trainset build, model = ckpt import, verifier = trainset verifiers, evidence = prep clean)를 먼저 돌리거나 레시피의 참조(art://…)를 고칩니다" }
+input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력이 계약에 맞지 않습니다(메시지의 검사 이름 — inputs.types: 역할 타입 · inputs.single_source: 원천 하나 · inputs.scope_known: 대상 표 RW_SCOPE_V1 밖 과제 · model.revision_pinned: 40 자리 판 · evidence.covers: 조 글 근거). 원천별 run 으로 나누거나, 새 과제는 대상 표 판을 올리는 계약 회차가 먼저입니다" }
+upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 명령을 다시 돌립니다" }
+rights_action_denied = { class = "rights", exit = 2, recovery = "입력 기록의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다" }
+rewriter_not_pair = { class = "config", exit = 2, recovery = "재작성 모델이 주 모델의 짝(config base_model.instruct_pairs)도, 배포 출발(config base_model.deploy_start)도 아닙니다(메시지에 받은 이름·짝 이름). 단계의 model 입력을 짝 모델(또는 배포 출발 모델)의 반입 산출로 바꿉니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only" }
+model_declaration_missing = { class = "config", exit = 2, recovery = "재작성 모델의 체크포인트 선언에 chat_template = from_tokenizer 가 없습니다. 등록부 base_model.models.<이름> 의 chat_template·thinking 선언을 채우고 ckpt import 를 다시 돌린 뒤 같은 명령" }
+thinking_cannot_be_disabled = { class = "config", exit = 2, recovery = "재작성 모델의 체크포인트 선언에 생각 끄는 법(thinking.off_method ≠ none 또는 default = off)이 없습니다. 등록부 base_model.models.<이름> 의 thinking 선언을 채우고 ckpt import 를 다시 돌린 뒤 같은 명령" }
+model_output_not_allowed = { class = "rights", exit = 2, recovery = "재작성 모델의 계열·라이선스가 출력 학습 금지 목록(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)에 걸립니다. 짝·배포 출발 모델을 허용 계열로 고르는 일은 사람 결정입니다" }
+verifier_missing = { class = "input", exit = 2, recovery = "대상 과제가 쓰는 검증기가 검증기 묶음에 없거나 판·sha 가 대상 표(RW_SCOPE_V1 — vf-3)와 다릅니다(메시지에 이름·판). trainset verifiers 를 새 판으로 다시 내고 승인한 뒤 같은 명령 — 묶음 판이 올라갔으면 대상 표 판을 올리는 구현 회차가 먼저입니다" }
+gpu_unavailable = { class = "environment", exit = 2, recovery = "보이는 GPU 가 없거나 장당 메모리가 모델 bf16 크기 × 1.3 보다 작습니다. CUDA_VISIBLE_DEVICES·드라이버(nvidia-smi)와 다른 프로세스의 GPU 사용을 확인합니다. 배선 점검은 engine = fake 로 GPU 없이 돕니다" }
+engine_version_mismatch = { class = "environment", exit = 2, recovery = "설치된 vllm·torch·transformers 판이 이미지 잠금 파일(containers/infer-vllm/uv.lock)과 다르거나 잠금 파일이 없습니다(메시지에 패키지·판). containers/infer-vllm 의 잠금대로 환경을 다시 맞춘 뒤 같은 명령" }
+engine_network_open = { class = "environment", exit = 2, recovery = "엔진을 루프백만 있는 네트워크 이름공간에서 띄울 수 없습니다(지금 이름공간에 망 장치가 있고 `unshare -rn` 이 안 됨). 망 없는 컨테이너·이름공간에서 다시 실행합니다(엔진 작업 프로세스는 HF_HUB_OFFLINE=1 로 뜸)" }
+disk_full = { class = "resource", exit = 1, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮긴 뒤 같은 명령을 다시 돌립니다(다 쓴 샤드의 생성 결과는 부분 산출에 남아 이어 받음)" }
+output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }
+artifact_check_failed = { class = "contract", exit = 1, recovery = "재사용하려던 같은 계보 키의 완성본이 manifest 와 다릅니다(손으로 고쳤거나 깨짐). 산출물은 고치지 않습니다 — 메시지의 그 디렉터리를 관리자에게 알리고, 철회한 뒤 다시 돌립니다" }
+postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김 — 생성 결과는 부분 산출에 남음). 도구 결함이므로 메시지(검사 이름)를 붙여 도구 관리자에게 알립니다" }
+internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다. 다 쓴 샤드의 생성 결과는 부분 산출에 남아 같은 명령이 이어 받습니다" }
+
+[smoke]
+max_seconds = 30
+network = false

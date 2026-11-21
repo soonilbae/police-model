@@ -56,6 +56,9 @@
 # - 2026-11-20(D2-0554 ①·D2-0557 — docs/tools/casegen.md 판 3 §8.1, 구현 회차 CG1): 새 타입 case_sft_jsonl(is_a synthetic_sft_jsonl — 사안 적용 지시학습, 생산자 casegen generate).
 #   새 검사 이름 case.shape·case.evidence_rechecked. synthetic_sft_jsonl 은 주석 두 줄만(task.family 에 case · sftrec.evidence_rechecked 의 family = case 뜻 — 〔GA3〕).
 #   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 synthetic_sft_jsonl 의 checks·requires 이름·뜻은 sftgen 레코드(family regulation·knowledge)에 대해 그대로.
+# - 2026-11-21(D2-0579 [2]·D2-0584 ③④ — docs/tools/respgen.md 판 1 §9, 구현 회차 R1): 새 타입 sft_rewritten_jsonl(is_a sft_jsonl — 응답 재작성, 생산자 respgen rewrite)·
+#   respgen_report(재작성 장부 — 글 없음). 새 검사 이름 rewrite.*(일곱)·messages.no_think·report.shape·report.ledger_matches_records.
+#   영향: 기존 산출물 무효 아님 — 새 타입만 더하고 sft_jsonl 의 checks·requires 이름·뜻은 그대로(받는 쪽 mix 는 MX-rw 회차가 하위 타입 허용으로 고침).
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -693,6 +696,41 @@ requires = ["split.no_registered_units", "record.lineage",   # training_jsonl �
 family = ["norm", "case", "reading", "interpretation", "label", "calc"]
 form = ["mcq", "open", "polarity", "span", "summary", "cloze", "set", "unanswerable", "date"]
 context_mode = ["none", "unit", "doc", "embedded"]
+
+[types.sft_rewritten_jsonl]
+status = "v1-draft"   # 생산자 respgen rewrite 계약 판 1(docs/tools/respgen.md §9 — 구현 회차 R1)
+is_a = "sft_jsonl"    # spine 입력 타입 대조(FL-04)는 하위 타입을 받음. mix 의 역할 타입 정확 일치 대조는 회차 MX-rw 가 하위 타입 허용으로 고침(설계 two-lines §2.6)
+provenance_class = "derived"
+summary = "sft_jsonl 기록의 같은 id·같은 meta 다른 렌더 — 대상(객관식·단답)이고 정답 일치한 기록은 「짧은 근거 + 마지막 줄 답: <정규 꼴>」 새 응답, 대상 밖은 그대로, 대상·실패는 내지 않음"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer, title?}, task{family, form, share_tags[], polarity?, evidence_span?}, qa_ref{qa_id, source} | null, context{doc_id, mode, chars} | null, exposure_key, rewrite{applied, model{name, repo, revision, content_id}?, prompt_ref?, user_rule_ref?, ans_tail_ref?, verifier{name, version, sha256}?, original_sha256?, engine{name, version, batch}?}}}"
+# meta = 입력 sft_jsonl 기록의 meta 그대로 + rewrite. applied = false(대상 밖) 면 rewrite 칸은 applied 하나이고 messages 는 입력과 같음.
+# applied = true 면 messages = [새 사용자 턴(rw-user-1 — 빈 답 줄 지우고 답 꼴 꼬리 ANS_TAIL_V1), 새 assistant] · meta.task.evidence_span = null(원 응답 좌표라 새 응답에 맞지 않음).
+# rewrite.model = 재작성 모델(등록부 이름·repo·revision·체크포인트 content_id — D2-0068 ① 생성 모델 이름) · verifier = {이름-판, 검증기 패키지 판, sha256} · original_sha256 = 원 assistant 글 sha256 ·
+# engine = {name = vllm | fake, version, batch}. 산출 id ⊆ 입력 id(새 id·파생 기록 없음), 순서는 입력과 같은 id 순.
+checks = ["rewrite.ledger_balanced",    # 입력 기록 수 = 통과 + 대상 밖 + 대상 실패(과제별) — measures respgen.counts 와 산출 기록이 같음
+          "rewrite.ids_preserved",      # 산출 id ⊆ 입력 id(표본이면 고른 기록), 중복 없음
+          "rewrite.meta_unchanged",     # meta 가 rewrite·task.evidence_span 밖으로 입력과 같음(대상 밖은 rewrite 밖으로 같음)
+          "rewrite.answer_line_last",   # applied 기록의 마지막 줄 = 입력에서 다시 지은 정규 꼴 「답: …」
+          "rewrite.reverified",         # 저장한 응답을 같은 검증기(입력에서 다시 지은 정답)로 다시 대조 — 모두 통과
+          "rewrite.user_turn_rule",     # 새 사용자 턴 = rw-user-1(원 사용자 턴) 재계산
+          "rewrite.passthrough_bytes",  # 대상 밖 꼴 기록은 그대로 통과(messages 가 입력과 같음), 대상 꼴 기록은 그대로 통과하지 않음
+          "messages.no_think"]          # 어떤 턴에도 생각 구간 표지(<think>·</think>)가 없음
+requires = []                           # sft_jsonl 에서 상속(split.no_registered_units·record.lineage·split.no_registered_docs·split.no_registered_records·split.no_blocklist_hit) —
+                                        # meta·id 의 함수라 입력에서 성립하면 부분집합에서도 성립(생산자 postcheck 는 meta 불변 + 입력 산출물의 계보로 보임). 새 요구 없음
+
+[types.respgen_report]
+status = "v1-draft"   # 생산자 respgen rewrite 계약 판 1(docs/tools/respgen.md §9)
+provenance_class = "derived"
+summary = "응답 재작성 장부 — 기록 id·사유 코드·과제별 셈·분포 격차 표본 값(문항 글·응답 글 없음)"
+files = ["report.json", "dropped.jsonl.zst"]
+# report.json = {source, counts{in, in_scope, rewritten, passed_through, dropped{<사유>: n}}, by_task{<task_name>: {in_scope, passed, pass_rate, len_tokens{p50, p90, max}}},
+#                gap{sample_n, nll_old, nll_new}, citation_unverified_rate, think_leak, engine{name, version, batch, max_new_tokens, batch_invariant}}
+# dropped.jsonl.zst 줄 = {id, task_name, reason} — reason 닫힌 목록 = 생산자 계약 §6 ④(option_markers·no_answer_line·answer_mismatch·too_long·lang) + R1 의 gold_unverifiable(계약 질문)
+# parents = 같은 실행의 sft_rewritten_jsonl 산출(역할 rewritten)
+checks = ["report.shape",                    # 두 파일만, report.json 키·counts·by_task·gap 꼴이 위와 같음, dropped 줄에 글 칸 없음·사유 닫힌 목록
+          "report.ledger_matches_records"]   # counts·by_task 가 같은 실행의 기록 산출 + dropped + 입력(표본이면 고른 기록)을 다시 센 값과 같음, id 집합 = 입력
+requires = []
 
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"

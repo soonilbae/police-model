@@ -1,0 +1,19 @@
+# infer-vllm 이미지 실행 환경 — 로컬 GPU 오프라인 생성 엔진(respgen rewrite · eval V1 생성 채점이 함께 씀 — docs/tools/respgen.md §8 env.engine_pins).
+# 판 근거: extract-gpu 이미지(pdf2md)가 이미 잠근 vllm 0.28.0 · torch 2.13.0 · transformers 5.19.0 을 그대로 씀(같은 기계에서 시험된 조합 —
+#   공급망 규칙 「공개 2주 미만 판 금지」를 새로 어기지 않음). 도구 본체 의존(pydantic·zstandard)도 이 환경에 둠(도구가 이 인터프리터로 뜸 — pmodel.toml images).
+[project]
+name = "infer-vllm-env"
+version = "0.0.0"
+requires-python = "==3.12.14"
+dependencies = [
+    "vllm==0.28.0",
+    "torch==2.13.0",
+    "transformers==5.19.0",
+    "pydantic>=2.6,<3",
+    "zstandard>=0.22",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-10-12T00:00:00Z"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

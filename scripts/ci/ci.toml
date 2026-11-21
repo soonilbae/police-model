@@ -149,6 +149,14 @@ glob = "tools/trainset/src/pmodel_trainset/_vendor/keyindex.py"
 reason = "manifest.py 사본과 같음"
 
 [[license_header.known_gap]]
+glob = "tools/respgen/src/pmodel_respgen/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(respgen 구현 회차 R1 — derive 행과 같은 사유)"
+
+[[license_header.known_gap]]
+glob = "tools/respgen/src/pmodel_respgen/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
 glob = "tools/rephrase/src/pmodel_rephrase/_vendor/manifest.py"
 reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 넣지 못함(rephrase 도구, 생성 엔진 단계 2 사전 CI 정리)"
 
@@ -260,6 +268,11 @@ reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(�
 glob = "tools/trainset/src/pmodel_trainset/_vendor/*.py"
 rule = "format"
 reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(trainset, derive 행과 같은 사유)"
+
+[[ruff.known_gap]]
+glob = "tools/respgen/src/pmodel_respgen/_vendor/*.py"
+rule = "format"
+reason = "pmodel-core manifest.py·keyindex.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3, 계약 시험이 원본과 대조) — 포맷하면 원본과 달라짐(respgen, derive 행과 같은 사유)"
 
 [[ruff.known_gap]]
 glob = "tools/mix/src/pmodel_mix/_vendor/*.py"

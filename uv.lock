@@ -20,6 +20,7 @@ members = [
     "pmodel-prep",
     "pmodel-qagen",
     "pmodel-rephrase",
+    "pmodel-respgen",
     "pmodel-sftgen",
     "pmodel-testing",
     "pmodel-trainset",
@@ -537,6 +538,21 @@ dependencies = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.6,<3" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-respgen"
+version = "0.1.0"
+source = { editable = "tools/respgen" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
 

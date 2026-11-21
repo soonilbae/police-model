@@ -157,3 +157,35 @@
 
 - v1(분석 `docs/research/2026-11-20_v1-final-results-analysis.md` §3.3 S1~S4 ㉡): 다른 계열 큰 모델이 쓴 짧은 답(평균 약 85 토큰)을 따라간 지시학습이 공식 지시 모델 위에서도 일반 능력을 크게 깎았고, 답 줄을 못 지켜 KMMLU 추출 실패 25% — 이 도구가 막으려는 두 실패. v1 에는 같은 일을 하는 모듈이 없다(재작성 없이 원 답 그대로 학습) — 구현 회차가 v1 의 지시학습 자료 빌더(`dsm/` 의 SFT 데이터 단계)를 읽고 「가져온 것·버린 것」을 적는다(D2-0054).
 - 자기 재작성(SDFT — 모델 자신이 정답을 보고 자기 꼴로 다시 쓴 응답으로 학습하면 분포 격차가 줄어 망각이 덜함)과 정답 일치 거름(STaR 계열의 정답 맞은 근거만 남기기)은 분석 §6 ② 가 조사한 방향이다 — 출처·수치는 그 문서를 직접 확인.
+
+---
+
+## 16. 구현 회차 R1 — 구현 절(2026-11-21, tool-builder · 이 절은 구현자가 씀)
+
+### 16.1 만든 것
+
+- `tools/respgen/`: pyproject·tool.toml(`[parameters]` 는 `RespgenParams` 생성물)·src `pmodel_respgen`(consts·rewrite·inputs·checks·typechecks·run·cli·engines{fake, vllm})·`_frame.py`(trainset 과 바이트 같은 사본)·`articles.py`(derive 와 바이트 같은 사본)·`_vendor/{manifest, keyindex, pmodel_verify(vf-3)}`.
+- types.toml 새 타입 `sft_rewritten_jsonl`(is_a sft_jsonl)·`respgen_report`. `containers/infer-vllm/{pyproject.toml, uv.lock}`(vllm 0.28.0·torch 2.13.0·transformers 5.19.0 — extract-gpu 이미지가 이미 잠근 판, `uv lock --offline` ㉠).
+- 엔진: 가짜 엔진(결정적 — 프롬프트의 [정답] 줄만 읽음, 고장 손잡이 `PMODEL_RESPGEN_FAKE_FAULT`)·vLLM 감싸개(작업 프로세스를 루프백만 있는 이름공간에서 띄움 — **GPU·모델 없이 작성, 실모델 1회 시험은 「GPU/모델 대기」**: 이 기계 캐시에 작은 공개 지시 모델이 없음 ㉠ — 가장 작은 것이 Qwen3-8B).
+- 생성 결과는 입력 샤드마다 `<output>/_partial/<key hex>/rewrite/gen_*.jsonl.zst` 에 원자적으로 쓰고 재개 때 건너뜀(시험: 두 번째 샤드 중 SIGKILL → 재개 결과 content_id 가 한 번에 돈 것과 같음).
+
+### 16.2 대상 표 확정(㉠ trainset 승인 산출 10개 전수, 2026-11-21)
+
+- 대상 꼴 과제 이름 = 계약 §5 표 그대로(16개 — `reference_articles` 는 승인 산출에 019 몫 7,236 과 판례 47,423 둘 다 있음). 표에 없는 대상 꼴 과제 0.
+- 근거 종류(§6 ②): span 57,954(115) · turn(사용자 턴 안 지문) 1,138,261 · lookup(정제 문서 조 글) 205,367(article_number·형사·행정 4지) · none 77,171(holding_polarity·interp_polarity·판례 reference_articles) — 017 뉴스 MRC(배선 전) 포함 셈. lookup 143,580 조 모두 law-clean 승인 판에서 찾음(빠짐 0).
+- 원 정답을 표 규칙으로 읽지 못하는 대상 기록 **239**(019 참조조문 103 · 판례 참조조문 130 — 「시행령 61조」처럼 「제」 없는 조 표기라 set-f1-1 이 못 읽음 · 151 MRC 보기 6 — 보기 글 안 줄바꿈) + 보기 줄머리를 못 바꾸는 151 MRC 4. → 기록 단위로 빼고 사유 `gold_unverifiable`·`option_markers` 로 셈(§16.4 ①).
+
+### 16.3 설계 범위 안의 결정(장부 기록 요청)
+
+① 산출 역할 이름 `rewritten`(계약 §4 의 `records` 는 소비 역할과 같아 spine 로더가 「자기 자신을 가리킴」으로 거부 ㉠) ② 극성 과제(115 밖)의 검증기 = `exact-1`(norm text — 「극성 일치」를 등록된 검증기로) ③ 근거 우선순위는 §6 ② 글자 그대로(span → turn → lookup → none) — article_cloze 는 사용자 턴에 조 글(빈칸)이 있어 turn ④ 여러 줄 정답: 스팬은 공백 하나로 접어, 목록은 줄을 항목으로 「, 」 이어 정규 꼴(검증기가 원 정답과 일치를 확인) ⑤ 객관식 보기 = 사용자 턴 **끝**의 「A.」 줄 덩이만(지문 안 「I. 개요」 같은 줄을 보기로 읽던 첫 구현이 016·151 에서 208건을 잘못 거부 ㉠) ⑥ 답 줄 뒤에 글이 남으면 `too_long`(꼴 「근거 + 마지막 줄 답」을 벗어남) · 근거가 0 문장이면 통과(규칙 없음 — 한글 몫은 null) ⑦ 문장 끝 = 글자·닫는 괄호 뒤 `.?!。` + 공백(「2021. 7. 12.」 날짜는 끝 아님) ⑧ 한글 몫 = 유니코드 문자 범주 L 가운데 한글 ⑨ 하류 요구(split.*·record.lineage)는 meta 불변 + id 부분집합 + 입력 산출물 계보(보존 ID·차단목록·문서 산출물)로 보임 ⑩ `meta.rewrite.verifier.version` = 검증기 패키지 판(vf-3) ⑪ 부모 = records·model(model 은 carries_rights false — 출력 권리는 `model.output_use_allowed`) ⑫ 계약 상수 판은 소스 digest 로 열쇠에 듦(params 에 넣지 않음 — resolved_config 로 다시 돌릴 수 있게), logs/contract_constants.json 에 기록 ⑬ 표본 실행 파라미터 이름 `limit`(공통 §A3) ⑭ 등록부 이름 = 체크포인트 source.repo·revision 과 같은 등록부 항목.
+
+### 16.4 계약 질문(contract-designer 에 보고)
+
+① 대상 기록인데 원 정답이 검증기와 맞지 않는 경우(위 239건 + 보기 줄머리 4건)의 처분이 계약에 없음 — R1 은 새 사유 `gold_unverifiable` 로 빼고 셈(닫힌 목록 §10 에 더할지) ② 오류 이름 `env_gpu_unavailable`(§8)은 다른 도구의 공통 이름이 `gpu_unavailable` 이라 그것을 씀 ③ interp_polarity 원 응답의 회답 글(근거 재료)이 evidence_span 이 없어 근거 ③ 「근거 없음」으로 감(§6 ② 글자 그대로) ④ eval `extract-2`·`ans-inst-1` 정본이 아직 없음 — 답 줄은 `answer-line-1`(vf-3) 사본, 꼬리는 trainset 정본과 같은 글(도구 단위 시험 대조), eval V1 회차가 사본을 두면 계약 시험이 셋을 대조 ⑤ `model` 역할 이름과 spine each_model 이 넣는 파라미터 `model` 이 겹침 — R2 가 each_model 을 쓰면 역할 이름을 바꿔야 함 ⑥ `models`(등록부 통째)를 파라미터로 받으므로 등록부 다른 항목을 고쳐도 run 이 낡음 — R2 배선이 짝·배포 출발 두 항목만 넘길지 결정. ⑦ (data-engineer 건조 실행 점검) set-f1-1(vf-3)은 목록 안 읽히지 않는 항목(「제」 없는 조·법령 이름만)을 조용히 빼고 읽히는 항목만으로 대조 — 그래서 같은 꼴이 섞인 정답은 통과(019 표본 31건), 읽히는 항목이 하나도 없으면 gold_unverifiable(019 표본 30건 — 법령 이름만 24·「제」 없는 조 5·괄호 안 줄바꿈 1). 검증기 판(trainset 정본) 문제라 respgen 은 그대로 따름 — 대상 표에서 읽히지 않는 항목이 있는 기록을 뺄지는 계약 결정.
+
+- 출력 상한 위험(㉠ 정규 꼴 답 줄 글자 수 전수): 답 줄만 700자를 넘는 대상 기록 115 쟁점 264 · 참조조문 102 · 그 밖 0(400자 초과는 115 1,545 · 참조조문 621 · 스팬 15) — 출력 상한 384 토큰에서 `too_long` 으로 몰릴 수 있음. 시범 measure 로 확인할 자리.
+
+### 16.5 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s11_finetune/run.py` 직접 읽음)
+
+- 가져온 것: 모의 생성기 `_MockThinkGen`(12건에 1건 닫는 태그 없는 생각 구간 · 8건에 1건 영어 섞기) → 가짜 엔진 고장 꼴 think_open·english(음성 대조) · `_cites_ok`(조문 인용 해석기) → `citation_unverified_rate`(근거·질문 대조, 보고만) · `_render` 의 D-0592(정답키를 응답으로 쓴 사고) → 정답은 과제별 원천 칸 규칙으로 읽고 자기 검증기로 확인.
+- 버린 것: OpenAI 호환 끝점 호출(로컬 오프라인 엔진만) · 모의 생성기가 프롬프트에 `[gold]` 를 끼워 정답을 받던 길(가짜 엔진도 실모델과 같은 rw-1 프롬프트만 읽음) · 원 응답 그대로 학습(재작성 없음 — v1 S3·S4 의 두 실패).
