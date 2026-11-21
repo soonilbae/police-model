@@ -32,7 +32,7 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
-from .params import QC_ONLY_KEYS, EvalParams
+from .params import PROBE_ONLY_KEYS, QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
 from .runtime import (
     Fail,
     Finding,
@@ -204,7 +204,11 @@ def first_source(d: Path) -> str | None:
 
 
 def _params_consistent(raw: Mapping[str, Any], p: EvalParams, plan: HeldPlan) -> bool:
-    bad = [k for k in (*FOREIGN, *QC_ONLY_KEYS) if raw.get(k) is not None]
+    bad = [
+        k
+        for k in (*FOREIGN, *QC_ONLY_KEYS, *VALIDITY_ONLY_KEYS, *PROBE_ONLY_KEYS)
+        if raw.get(k) is not None
+    ]
     if raw.get("fewshot_seed") is not None:
         bad.append("fewshot_seed")
     if raw.get("forms_seed") not in (None, 0):

@@ -1,0 +1,57 @@
+{
+  "rule": "fp-1",
+  "doc": "망각 문항(forgetting_probe) 구성 규칙 — docs/tools/eval.md §30 · cpt.md §15.8 · §15.8a. 경보 벤치 = 사람 결정 D2-0569 ⑦(객관식만 — KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE(제외 하위 뺌) · MMLU-Pro 층화 통과분(법 밖), HRM8K 는 평가 지점 보고만), KMMLU-Pro 법 경계 = D2-0577 ④(과목 이름에 「법」 든 1,174 를 평균에서 넓게 뺌 · 따로 보고하는 법률 = 자격 4종 ∩ 법 과목 586), HAE-RAE 제외 하위 = D2-0566 ⑥ · D2-0567, MMLU-Pro 층화 2,000 = D2-0566 ②, 개발 기출 = D2-0579 [4](봉인 아닌 열린 개발 몫). 뜻을 바꾸면 이름을 올림(fp-2).",
+  "base_filter": "kind = choice · 보기 둘 이상 · 정답 자리가 보기 안 · triage.exclude_reason 없음 — 못 지나면 dropped 사유(not_choice · triage_excluded)로 셈",
+  "watch": [
+    {
+      "source": "bench_kmmlu_redux",
+      "subset_field": "metadata.src.category",
+      "benches": [
+        {"name": "kmmlu_redux", "qc_unit": "kmmlu_redux", "in_alarm_avg": true, "when": [],
+         "subset_rule": "KMMLU-Redux 전부(객관식)"}
+      ]
+    },
+    {
+      "source": "bench_kmmlu_pro",
+      "subset_field": "metadata.src.subject",
+      "law_guard": [{"field": "metadata.src.subject", "op": "contains", "value": "법"}],
+      "benches": [
+        {"name": "kmmlu_pro_nonlaw", "qc_unit": "kmmlu_pro_nonlaw", "in_alarm_avg": true,
+         "when": [{"field": "metadata.src.subject", "op": "not_contains", "value": "법"}],
+         "subset_rule": "KMMLU-Pro 가운데 과목 이름에 「법」이 없는 문항(D2-0577 ④)"},
+        {"name": "kmmlu_pro_law", "qc_unit": "kmmlu_pro_law", "in_alarm_avg": false,
+         "when": [{"field": "metadata.src.subject", "op": "contains", "value": "법"},
+                  {"field": "metadata.src.license_name", "op": "in", "value": ["변호사", "법무사", "변리사", "공인노무사"]}],
+         "subset_rule": "KMMLU-Pro 법률 하위 = 자격 4종(변호사·법무사·변리사·공인노무사) ∩ 과목 이름에 「법」(D2-0577 ④) — 경보 평균 밖, 보고만. 「법」 과목이지만 4종 밖인 문항은 어느 벤치에도 넣지 않음(dropped unassigned)"}
+      ]
+    },
+    {
+      "source": "bench_haerae",
+      "subset_field": "metadata.subset",
+      "benches": [
+        {"name": "haerae", "qc_unit": "haerae", "in_alarm_avg": true,
+         "when": [{"field": "metadata.subset", "op": "prefix_not_in", "value": ["csat_", "date_understanding", "lyrics_denoising"]}],
+         "subset_rule": "HAE-RAE 1.1 객관식 — 수능 출처(csat_*)·날짜 이해·가사 복원 하위 제외(D2-0566 ⑥ · D2-0567, 반입에서 이미 빠짐 — 여기서 한 번 더 거름)"}
+      ]
+    },
+    {
+      "source": "bench_mmlu_pro",
+      "subset_field": "metadata.src.category",
+      "stratified": {"unit": "mmlu_pro", "mode": "full", "stratified_n": 2000},
+      "law_guard": [{"field": "metadata.src.category", "op": "eq", "value": "law"}],
+      "benches": [
+        {"name": "mmlu_pro_nonlaw", "qc_unit": "mmlu_pro", "in_alarm_avg": true,
+         "when": [{"field": "metadata.src.category", "op": "ne", "value": "law"}],
+         "subset_rule": "MMLU-Pro 층화 2,000(품질 확인 시트와 같은 고르기 — finalqc.build_bench, 씨앗 qc_seed; 제외 목록이 전수 정책이면 그 통과분) 가운데 법(law) 밖"},
+        {"name": "mmlu_pro_law", "qc_unit": "mmlu_pro", "in_alarm_avg": false,
+         "when": [{"field": "metadata.src.category", "op": "eq", "value": "law"}],
+         "subset_rule": "MMLU-Pro 층화분 가운데 법(law) — 경보 평균 밖, 보고만"}
+      ]
+    }
+  ],
+  "dev": {"name": "polqa_dev", "part": "domain_watch", "in_alarm_avg": true,
+          "subset_rule": "개발 기출 — 승인된 열린 개발 묶음(suite-tune-v0 + suite-tune-pool-v0) 전부(D2-0579 [4] · eval.md §27.5). 봉인 tier(final_aux·final_heldout)는 받지 않음"},
+  "not_included": [
+    {"name": "hrm8k", "reason": "generation_scored_report_only — 수치 답 생성 채점이라 보기 우도로 셀 수 없음, 평가 지점 보고만(D2-0569 ⑦)"}
+  ]
+}

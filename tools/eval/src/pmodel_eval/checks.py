@@ -36,7 +36,7 @@ from ._vendor import access as A
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
-from .params import QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
+from .params import PROBE_ONLY_KEYS, QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
 from .runtime import (
     Fail,
     Finding,
@@ -214,6 +214,8 @@ class Plan:
     gen_thinking: Any = None  # genscore.Thinking
     gen_template: str | None = None  # 체크포인트 토크나이저 파일의 채팅 틀 글
     gen_max_tokens: int = 0
+    # 우도 채점의 채팅 틀 렌더 render-3(eval.md §29 ② — 등록부 선언 from_tokenizer 체크포인트의 main). 그 밖이면 None(render-1/2 그대로)
+    chat: Any = None  # chatlik.ChatLik
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -246,6 +248,8 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     for k in (
         VALIDITY_ONLY_KEYS
     ):  # validity 전용 칸(eval.md §27.3) — evaluate 정체성에 없음(바이트 불변)
+        d.pop(k, None)
+    for k in PROBE_ONLY_KEYS:  # probe 전용 칸(eval.md §30) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
     if p.thinking in (
         None,
@@ -491,6 +495,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(validity 명령의 입력·설정입니다)",
         )
         return plan
+    foreign = [k for k in PROBE_ONLY_KEYS if raw_params.get(k) is not None]
+    if foreign:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(probe 명령의 입력입니다)",
+        )
+        return plan
     for k, allowed in IMPLEMENTED.items():
         v = getattr(p, k)
         bad = [x for x in (v if isinstance(v, list) else [v]) if x not in allowed]
@@ -669,6 +681,12 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         plan.notes.append(
             f"봉인 문항({plan.tier}) 확인은 실제 실행 때 합니다(시작 전 검사는 토큰을 쓰지 않음)"
         )
+    if (
+        not plan.gen and not plan.failures
+    ):  # 우도 채점 — 채팅 틀 선언 체크포인트면 render-3(eval.md §29 ②), 아니면 그대로
+        from . import genflow  # noqa: PLC0415
+
+        genflow.lik_chat_findings(plan, p)
     _fewshot_precheck(plan, p)
     _forms_precheck(plan, p)
     # tokenizer.probes_match
@@ -757,15 +775,27 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             t_est = time.monotonic()
             longest = max(
                 (
-                    len(
-                        enc(
-                            (plan.fewshot.prefixes[it["task"]] if plan.fewshot else "")
-                            + (
-                                S.render_easy(it["prompt"]["question"])
-                                if plan.tier == "easy"
-                                else S.render(
+                    (
+                        len(
+                            plan.chat.ids(
+                                enc,
+                                plan.chat.prompt(
                                     it["prompt"]["question"],
                                     [o["text"] for o in it["prompt"]["options"]],
+                                ),
+                            )
+                        )
+                        if plan.chat is not None
+                        else len(
+                            enc(
+                                (plan.fewshot.prefixes[it["task"]] if plan.fewshot else "")
+                                + (
+                                    S.render_easy(it["prompt"]["question"])
+                                    if plan.tier == "easy"
+                                    else S.render(
+                                        it["prompt"]["question"],
+                                        [o["text"] for o in it["prompt"]["options"]],
+                                    )
                                 )
                             )
                         )
@@ -816,6 +846,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 max_len,
                 hf.bos_prefix(plan.model_dir),
                 plan.fewshot.prefixes if plan.fewshot else None,
+                chat=plan.chat,
             )
             plan.filter_seconds += time.monotonic() - t_long
             plan.kept = [it for it in plan.items if it["id"] not in long_ids]
@@ -874,13 +905,19 @@ def render_problems(
     suite_items: list[dict[str, Any]] | None,
     tier: str | None,
     prefixes: dict[str, str] | None = None,
+    chat: dict[str, Any] | None = None,
 ) -> list[str]:
     """eval.render_matches_tier(D2-0428 ②, eval.md §15) — 줄마다 prompt 가 문항 글에서 다시 렌더한 것과 같음.
+    `chat`(chat_expect — 채팅 틀 선언 체크포인트의 main)이면 render-3 대조: bundle render 칸이 체크포인트 틀·생각 끄기·지시 글과 같고,
+    줄마다 prompt 에 render-3 사용자 턴(순환 r 의 보기)이 들고 chat_line 이 같고 이어쓰기가 앞 공백 없는 보기 문자(틀 렌더 자체는 엔진 몫 —
+    표준 postcheck 는 transformers 없이 돌아야 해서 사용자 턴 글·틀 sha·chat_line 으로 대조).
     few-shot 이면(`prefixes` = 다시 고른 과제별 예시 덩어리) 줄 = 예시 덩어리 + 시험 렌더(eval.md §16.4).
 
     easy = render-2(`질문: …\\n답:` — 보기 줄 없음), 그 밖(main·봉인 tier) = render-1(순환 r 로 돌린 보기 목록).
     bundle.json render.id 도 tier 의 렌더 이름과 같아야 함. 문항 글과 대조 — suite 를 못 읽었으면(suite_items None) 줄 대조는 건너뜀.
     """
+    if chat is not None:
+        return chat_render_problems(rows, bundle, suite_items, chat)
     probs: list[str] = []
     want_id = S.render_id(tier)
     got = bundle.get("render")
@@ -920,6 +957,94 @@ def render_problems(
     return probs
 
 
+def chat_expect(params: EvalParams, root: Path, tier: str | None) -> dict[str, Any] | None:
+    """render-3 기대값 — 체크포인트 등록부 선언이 from_tokenizer 이고 tier 가 easy 가 아니면 {template_sha256, line, thinking, inst_sha256},
+    아니면 None(render-1/2). 체크포인트를 출력 루트에서 못 찾으면 {error}."""
+    from . import chatlik as CL  # noqa: PLC0415
+    from . import genflow  # noqa: PLC0415
+    from . import genscore as G  # noqa: PLC0415
+
+    ref = params.model if params.model is not None else params.model_native
+    if ref is None:
+        return None
+    d = _find_dir(root, ref.content_id)
+    if d is None:
+        return {"error": "체크포인트를 출력 루트에서 찾지 못해 렌더 선언을 대조하지 못함"}
+    try:
+        decl = _json(d / "checkpoint.json").get("declaration") or {}
+    except (OSError, ValueError, AttributeError):
+        decl = {}
+    if (
+        not isinstance(decl, dict)
+        or decl.get("chat_template") != "from_tokenizer"
+        or tier == "easy"
+    ):
+        return None
+    template = genflow.chat_template_text(d / "tokenizer")
+    th, _why = G.thinking_plan(decl, "off")
+    if template is None or th is None:
+        return {"error": "채팅 틀 선언 체크포인트의 틀 글·생각 끄기 선언을 읽지 못함"}
+    return {
+        "template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+        "line": G.chat_line(template, th),
+        "thinking": th.doc(),
+        "inst_sha256": CL.inst_sha256(),
+    }
+
+
+def chat_render_problems(
+    rows: list[dict[str, Any]],
+    bundle: dict[str, Any],
+    suite_items: list[dict[str, Any]] | None,
+    chat: dict[str, Any],
+) -> list[str]:
+    """eval.render_matches_tier 의 render-3 몫(eval.md §29 ②)."""
+    from . import chatlik as CL  # noqa: PLC0415
+
+    tag = "eval.render_matches_tier"
+    if "error" in chat:
+        return [f"{tag}: {chat['error']}"]
+    probs: list[str] = []
+    want = {
+        "id": CL.RENDER_CHAT,
+        "chat_template_sha256": chat["template_sha256"],
+        "thinking": chat["thinking"],
+        "inst_sha256": chat["inst_sha256"],
+    }
+    if bundle.get("render") != want or bundle.get("harness_version") != CL.HARNESS_VERSION_CHAT:
+        probs.append(
+            f"{tag}: 채팅 틀 선언 체크포인트의 우도 묶음인데 bundle render·harness_version 이 render-3·{CL.HARNESS_VERSION_CHAT}·체크포인트 틀과 다름"
+            f"(받음 render.id {(bundle.get('render') or {}).get('id')!r})"
+        )
+    by_id = {it["id"]: it for it in suite_items or []}
+    for r in rows:
+        if r.get("chat_line") != chat["line"]:
+            probs.append(
+                f"{tag}: {r['item_id']} 순환 {r['repeat']} 의 chat_line 이 체크포인트 틀·생각 끄기와 다름"
+            )
+            break
+        k = len(r["model_output"])
+        if [o["continuation"] for o in r["model_output"]] != CL.letters(k):
+            probs.append(
+                f"{tag}: {r['item_id']} 의 이어쓰기가 앞 공백 없는 보기 문자(render-3)가 아님"
+            )
+            break
+        it = by_id.get(r["item_id"])
+        if it is None:
+            continue
+        opts = [o["text"] for o in it["prompt"]["options"]]
+        turn = CL.user_turn(it["prompt"]["question"], S.rotate(opts, int(r["repeat"])))
+        if turn not in r["prompt"]:
+            probs.append(
+                f"{tag}: {r['item_id']} 순환 {r['repeat']} 의 prompt 에 render-3 사용자 턴(지시 + 질문 + 순환한 보기)이 없음"
+            )
+            break
+        if r["prompt_hash"] != hashlib.sha256(r["prompt"].encode("utf-8")).hexdigest():
+            probs.append(f"{tag}: {r['item_id']} 의 prompt_hash 가 prompt 와 다름")
+            break
+    return probs
+
+
 def results_problems(
     art: Path,
     suite_items: list[dict[str, Any]] | None,
@@ -928,6 +1053,7 @@ def results_problems(
     bootstrap_n: int,
     ci_seed: int,
     fewshot: FS.Selection | None = None,
+    chat: dict[str, Any] | None = None,
 ) -> list[str]:
     """`fewshot` = 다시 고른 예시(few-shot 실행) — 없으면 닫힌 책(bundle 에 condition 칸이 없고 줄 condition = closed)."""
     probs: list[str] = []
@@ -988,7 +1114,7 @@ def results_problems(
             probs.append(f"eval.rotations_complete: 문항 {idx} 의 순환 {sorted(rr)} ≠ {want}")
             break
     probs += render_problems(
-        rows, bundle, suite_items, tier, None if fewshot is None else fewshot.prefixes
+        rows, bundle, suite_items, tier, None if fewshot is None else fewshot.prefixes, chat
     )
     probs += fewshot_problems(rows, bundle, fewshot)
     # eval.rescore
@@ -1308,6 +1434,10 @@ def postcheck(
             from . import validflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return validflow.postcheck(art, body["params"], root)
+        if body.get("role") == "probe":  # probe 명령의 산출(eval.md §30)
+            from . import probeflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return probeflow.postcheck(art, body["params"], root)
         if body.get("role") == "held_suite":  # heldsuite 명령의 산출(eval.md §21.3)
             from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
@@ -1354,6 +1484,9 @@ def postcheck(
             bootstrap_n=params.bootstrap_n,
             ci_seed=params.ci_seed,
             fewshot=sel,
+            chat=chat_expect(
+                params, root if root is not None else input_root(art.parents[2]), tier
+            ),
         )
     probs += fewshot_measure_problems(art, sel)
     probs += ledger_closure_problems(art)

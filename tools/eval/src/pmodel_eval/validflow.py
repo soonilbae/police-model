@@ -6,7 +6,7 @@
 
 입력: model(checkpoint_hf — 계보·등록부 선언) + 같은 모델의 결과 묶음 likelihood(우도 — 여럿) · generation(생성 — 여럿). 산출: baseline_validity
 (validity.json — 글 없음, 숫자·판정만) · measure eval.validity{verdict, failed[]}. 판정은 이 산출의 measure 로만 — 다른 단계의 상태를 바꾸지 않음(D2-0048).
-★ 산출 타입 baseline_validity 가 공용 타입 사전(types.toml)에 아직 없어 tool.toml 의 이 명령 선언은 주석(타입이 생기면 풀고 [tool].commands 에 더함).
+선언 배선: types.toml baseline_validity 가 생겨 tool.toml 의 이 명령 선언을 풂(E-fp 회차 — eval.md §30) — 레시피 배선(기준점 단계 뒤 모델마다 run)은 따로.
 """
 
 from __future__ import annotations

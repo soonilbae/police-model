@@ -78,6 +78,7 @@ def _row(
     metric: str,
     ci_seed: int,
     condition: Mapping[str, Any] | None = None,
+    chat_line: str | None = None,
 ) -> dict[str, Any]:
     return {
         "problem_idx": idx,
@@ -88,7 +89,7 @@ def _row(
         "task": item["task"],
         "prompt": prompt,
         "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-        "chat_line": None,
+        "chat_line": chat_line,
         "gen_config": {"temperature": None, "top_p": None, "max_tokens": 0, "seed": ci_seed},
         "condition": dict(condition) if condition is not None else {"mode": "closed"},
         "model_output": outs,
@@ -109,10 +110,13 @@ def score(
     prefix: Sequence[int] = (),
     fewshot_prefix: Mapping[str, str] | None = None,
     condition: Mapping[str, Any] | None = None,
+    chat: Any = None,
 ) -> list[dict[str, Any]]:
     """문항(id 순) → results 줄((problem_idx, repeat) 순). tier easy = BPB, 그 밖 = 보기 문자 우도 + 순환.
 
     `fewshot_prefix` = 과제 → 예시 덩어리 글(few-shot 일 때만 — 없으면 닫힌 책), `condition` = results 줄의 condition 칸.
+    `chat` = chatlik.ChatLik(render-3 — 채팅 틀 보기 우도, main 만): 있으면 프롬프트 = 틀 렌더, 이어쓰기 = 앞 공백 없는 보기 문자,
+    줄 chat_line 칸이 차고 BOS 접두는 틀 글이 이미 가졌으면 다시 붙이지 않음. 없으면 render-1/2 — 바이트 그대로.
     """
     reqs: list[tuple[list[int], list[int]]] = []
     plan: list[
@@ -127,6 +131,11 @@ def score(
             prompt = lead + render_easy(it["prompt"]["question"])
             conts = [" " + it["answer"]["text"]]
             plan.append((idx, 0, prompt, conts, it["answer"]["text"]))
+        elif chat is not None:  # render-3(채팅 틀 보기 우도) — 이어쓰기 = 앞 공백 없는 보기 문자
+            for r in range(k):
+                prompt = chat.prompt(it["prompt"]["question"], rotate(opts, r))
+                conts = [LETTERS[j] for j in range(k)]
+                plan.append((idx, r, prompt, conts, LETTERS[(c + r) % k]))
         else:
             for r in range(k):
                 prompt = lead + render(it["prompt"]["question"], rotate(opts, r))
@@ -134,9 +143,10 @@ def score(
                 plan.append((idx, r, prompt, conts, LETTERS[(c + r) % k]))
         for _i, _r, prompt, conts, _e in plan[-(1 if tier == "easy" else k) :]:
             # BOS 접두(checkpoint.json bos.prefix_ids — 프롬프트 머리에 한 번, D2-0418)
-            p_ids = [*prefix, *encode(prompt)]
+            p_ids = chat.ids(encode, prompt) if chat is not None else [*prefix, *encode(prompt)]
             reqs += [(p_ids, encode(cont)) for cont in conts]
     res = scorer.logprobs(reqs)
+    line = chat.line() if chat is not None else None
     rows, pos = [], 0
     for idx, r, prompt, conts, expected in plan:
         got = res[pos : pos + len(conts)]
@@ -177,6 +187,7 @@ def score(
                     "accuracy",
                     ci_seed,
                     condition,
+                    line,
                 )
             )
     return rows
@@ -189,14 +200,25 @@ def too_long_ids(
     max_len: int,
     prefix: Sequence[int] = (),
     fewshot_prefix: Mapping[str, str] | None = None,
+    chat: Any = None,
 ) -> set[str]:
     """렌더한 프롬프트(few-shot 이면 예시 덩어리 포함) + 이어쓰기 토큰 수가 max_len 을 넘는 순환이 하나라도 있는 문항 id
-    (자르지 않고 뺌 — eval.md §3 ⑧·§16.3 6)."""
+    (자르지 않고 뺌 — eval.md §3 ⑧·§16.3 6). `chat`(render-3)이면 틀 렌더 프롬프트·앞 공백 없는 보기 문자로 셈."""
     out: set[str] = set()
     for it in items:
         lead = "" if fewshot_prefix is None else fewshot_prefix[it["task"]]
         opts = [o["text"] for o in it["prompt"]["options"]]
         k = len(opts)
+        if chat is not None and tier != "easy":
+            q = it["prompt"]["question"]
+            if any(
+                len(chat.ids(encode, chat.prompt(q, rotate(opts, r)))) + len(encode(LETTERS[j]))
+                > max_len
+                for r in range(k)
+                for j in range(k)
+            ):
+                out.add(it["id"])
+            continue
         if tier == "easy":
             pairs = [(lead + render_easy(it["prompt"]["question"]), [" " + it["answer"]["text"]])]
         else:

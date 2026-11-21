@@ -157,7 +157,7 @@ def test_ev10_scoring_delay_is_outside_fixed_and_multiplied(ch, py, base):
 @pytest.mark.slow
 def test_ev10_negative_fixed_end_after_score_is_caught(ch, py, base, tmp_path):
     """음성 대조: 고정 끝을 `S.score` 뒤로 잡은 사본 → 채점 지연이 고정에 들어가 잡힘."""
-    old = (  # D2-0418 로 prefix 인자가, D2-0433 ② few-shot 으로 fewshot_prefix·condition 인자가 붙음 — 현재 cli.py 의 모양 그대로
+    old = (  # D2-0418 로 prefix 인자가, D2-0433 ② few-shot 으로 fewshot_prefix·condition 인자가, render-3(eval.md §29 ②)으로 chat 인자가 붙음 — 현재 cli.py 의 모양 그대로
         "    rows = S.score(\n"
         "        plan.kept,\n"
         "        tier,\n"
@@ -167,6 +167,7 @@ def test_ev10_negative_fixed_end_after_score_is_caught(ch, py, base, tmp_path):
         "        prefix=hf.bos_prefix(plan.model_dir),\n"
         "        fewshot_prefix=sel.prefixes if sel else None,\n"
         "        condition=FS.row_condition(sel.k, sel.seed) if sel else None,\n"
+        "        chat=plan.chat,\n"
         "    )\n"
     )
     new = (

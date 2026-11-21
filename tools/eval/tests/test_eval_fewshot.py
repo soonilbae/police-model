@@ -526,7 +526,10 @@ def test_precheck_chat_template_checkpoint_not_implemented(tmp_path, fake_engine
     p = FSUP.eval_params(out, suite, init, shots=pool, fewshot_k=5)
     assert fails(checks.precheck(p, out)) == {"params.implemented": "param_value_not_implemented"}
     closed = {k: v for k, v in p.items() if k not in ("shots", "fewshot_k")}
-    assert checks.precheck(closed, out).failures == []  # 닫힌 책은 그대로
+    # 닫힌 책은 render-3(채팅 틀 보기 우도 — eval.md §29 ②·§30)으로 잼 — 이 재료는 생각 모드 선언이 빠져 안전망이 거부(§14.1)
+    assert fails(checks.precheck(closed, out)) == {
+        "model.render_declared": "model_declaration_missing"
+    }
     out, suite, pool, init = world(
         tmp_path / "none", meta_extra={"declaration": {"chat_template": "none"}}
     )

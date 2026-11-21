@@ -163,6 +163,69 @@ def model_findings(plan: checks.Plan, p: Any) -> None:
         )
 
 
+def lik_chat_findings(plan: checks.Plan, p: Any) -> None:
+    """우도 채점의 채팅 틀 렌더 render-3(eval.md §14.1 · §29 ②) — 등록부 선언 chat_template = from_tokenizer 체크포인트만.
+
+    선언이 none·없음이면 아무것도 안 함(render-1/2 그대로 — 바이트 불변). from_tokenizer 면 model.render_declared · model.thinking_off ·
+    model.chat_template_present 를 보고 plan.chat(chatlik.ChatLik)을 채움. easy(정답 BPB)의 채팅 틀 렌더(render-4)는 정하지 않아 거부."""
+    from . import chatlik as CL  # noqa: PLC0415 — 채팅 틀 렌더 갈래에서만
+
+    decl = _decl(plan)
+    if decl.get("chat_template") != "from_tokenizer":
+        return
+    if plan.tier == "easy":
+        plan.fail(
+            "params.implemented",
+            "param_value_not_implemented",
+            "채팅 틀 선언 from_tokenizer 체크포인트의 easy(정답 BPB)는 채팅 틀 렌더가 정해지지 않았습니다(render-4 — eval.md §14.1) — main 묶음만 render-3 으로 잽니다",
+        )
+        return
+    th = decl.get("thinking")
+    miss = [k for k in ("thinking",) if decl.get(k) in (None, "")]
+    if isinstance(th, dict):
+        miss += [f"thinking.{k}" for k in ("default", "off_method") if th.get(k) in (None, "")]
+    if miss:
+        plan.fail(
+            "model.render_declared",
+            "model_declaration_missing",
+            f"체크포인트의 등록부 선언에서 빈 항목: {miss}",
+        )
+        return
+    thinking, why = G.thinking_plan(decl, "off")
+    if why == "thinking_cannot_be_disabled" or thinking is None:
+        plan.fail(
+            "model.thinking_off",
+            "thinking_cannot_be_disabled",
+            "생각 모드가 기본으로 켜져 있고(thinking.default = on) 끄는 법이 선언되지 않았습니다(off_method = none)",
+        )
+        return
+    assert plan.model_dir is not None
+    template = chat_template_text(plan.model_dir / "tokenizer")
+    if template is None:
+        plan.fail(
+            "model.chat_template_present",
+            "input_invalid",
+            "채팅 틀 선언이 from_tokenizer 인데 체크포인트 토크나이저 파일에 틀이 없습니다(chat_template.jinja·tokenizer_config.json chat_template)",
+        )
+        return
+    from .engines import hf  # noqa: PLC0415 — bos_prefix 는 파일만 읽음
+
+    try:
+        plan.chat = CL.make(
+            plan.model_dir,
+            template,
+            thinking,
+            hf.bos_prefix(plan.model_dir),
+            fake=knobs.fake_engine(),
+        )
+    except ImportError as e:
+        plan.fail(
+            "env.engine_present",
+            "engine_missing",
+            f"채팅 틀 렌더(render-3)에 쓸 transformers 를 불러오지 못함 — {e}",
+        )
+
+
 def lock_versions(root: Path = checks.REPO_ROOT) -> dict[str, str] | None:
     p = root / LOCK
     if not p.is_file():
