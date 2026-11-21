@@ -17,9 +17,9 @@ from .forms import FORM_IDS
 
 #: 이 도구 레코드의 경찰 몫 이름(D2-0557 ② — 덧붙임 목록 sft.mix.police_share_extra_targets 에 있어야 함)
 SHARE_TAG = "casegen"
-#: sheet 틀(계약 §3 — CG1 은 offense_table 만 구현, 나머지는 CG2)
+#: sheet 틀(계약 §3 — CG1 은 offense_table, CG2 는 first_look. new·calibration 은 파일럿 감사 회차)
 FRAMES = ("first_look", "new", "calibration", "offense_table")
-FRAMES_IMPLEMENTED = ("offense_table",)
+FRAMES_IMPLEMENTED = ("offense_table", "first_look")
 #: 받지 않는 공통 칸 — null 만(판정 방식 비교 명령 셋·생성 범위 고르기는 이 도구 계약에 없음)
 UNACCEPTED = (
     "agent_max_model_calls",
@@ -133,10 +133,28 @@ class CasegenParams(GenParamsBase):
             "doc": "generate 의 봉인 문항 근접 색인 overlap_index 참조(필수 — pbench near-index-v01). 질문이 봉인 문항과 가까우면 1차 탈락(cg.eval_near)"
         },
     )
+    records: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "sheet(first_look) 의 입력 — generate 산출 case_sft_jsonl 하나 · rl 의 입력 — 판정 통과분 case_sft_jsonl 여럿(계약 §3)"
+        },
+    )
+    ledger: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "sheet(first_look) 의 입력 — 같은 generate run 의 단위 장부 generation_units(채택·탈락 전부와 탈락 이유)"
+        },
+    )
+    verifier: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rl 의 입력 — 검증기 묶음 verifier(trainset verifiers 산출 — 보상 검증기 이름·sha 와 사전 검증 결과)"
+        },
+    )
     frame: Literal["first_look", "new", "calibration", "offense_table"] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "sheet 의 틀(계약 §3) — 판 1 회차 CG1 은 offense_table(죄명 표 행마다 현행 근거 조 글)만 구현, 나머지는 CG2"
+            "doc": "sheet 의 틀(계약 §3) — offense_table(죄명 표 행마다 현행 근거 조 글 — CG1) · first_look(첫 보기 — 채택·탈락 전부와 탈락 이유, CG2). new·calibration 은 아직 구현 안 됨"
         },
     )
     purpose: str = Field(
@@ -244,13 +262,20 @@ class CasegenParams(GenParamsBase):
 
 
 PARAMS_MODEL = CasegenParams
-MODELS: dict[str, type[BaseModel]] = {"generate": CasegenParams, "sheet": CasegenParams}
+MODELS: dict[str, type[BaseModel]] = {
+    "generate": CasegenParams,
+    "sheet": CasegenParams,
+    "rl": CasegenParams,
+}
 #: 파라미터 칸마다 열쇠 쪽 표지(엔진 설계 §E7.3) — 공통 칸은 엔진 keys.COMMON_KEY_SIDE, 여기에는 이 도구 고유 칸과 뜻을 덮은 칸만.
 KEY_SIDE: dict[str, str] = {
     "prec": "run",  # 입력 산출 — 내용 정체는 unit_key.input(자리 글 sha)이 잡음
     "statute": "run",
     "near_index": "run",
     "frame": "run",
+    "records": "run",
+    "ledger": "run",
+    "verifier": "run",
     "purpose": "run",
     "min_facts_chars": "run",  # 자리 유무만 바꿈
     "questions_per_case": "run",  # 꼴 배정은 assignment(자리 글)에 직접 듦

@@ -147,7 +147,9 @@ def questions_view(u: CaseUnit, render_text: str | None, text: str | None) -> st
     lines: list[str] = []
     for i, q in enumerate(raw, 1):
         cq, bad = V.to_question(i, q, idx)
-        lines.append(f"Q{i} [{cq.form}] {cq.question}")
+        lines.append(
+            f"Q{i} [{cq.form}]" + (" (기록 필요)" if cq.record_needed else "") + f" {cq.question}"
+        )
         for k, o in enumerate(cq.options, 1):
             lines.append(f"  {'①②③④'[k - 1] if k <= 4 else k} {o}")
         lines.append(f"  정답: {cq.answer}")

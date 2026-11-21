@@ -15,7 +15,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "그 값(용도·sheet 틀)은 아직 구현되지 않았습니다 — 메시지의 구현된 값으로 바꾸거나, 그 값을 구현하는 회차(CG2)를 기다립니다",
+        "recovery": "그 값(용도·sheet 틀)은 아직 구현되지 않았습니다 — 메시지의 구현된 값으로 바꾸거나, 그 값을 구현하는 회차(sheet 의 new·calibration 틀은 파일럿 감사 회차)를 기다립니다",
     },
     "param_value_missing": {
         "class": "config",

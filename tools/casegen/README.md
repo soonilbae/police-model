@@ -15,7 +15,8 @@
 | 명령 | 하는 일 |
 |---|---|
 | `pmodel run casegen_offense_sheet` | 죄명 표 검수 시트(`sheet`, 틀 `offense_table`) — 표의 행마다 현행 조문 글. 두 에이전트가 판정해 판정 파일을 만듦 |
-| `pmodel run casegen_first_look` | 첫 보기 20 사건(`generate --limit`) — 판정 파일·실존 인물 차단 목록이 설정에 있어야 함 |
+| `pmodel run casegen_first_look` | 첫 보기 20 사건(`generate --limit`) + 첫 보기 시트(`sheet`, 틀 `first_look`) — 채택 문항·탈락 사건 전부와 탈락 이유를 판결 원문 옆에 보임. 판정 파일·실존 인물 차단 목록이 설정에 있어야 함 |
+| (`rl`) | 판정을 통과한 문항 가운데 정답을 코드가 계산한 조문·날짜·금액 문항만 강화학습 과제로. 시범분은 표본(`--limit`)으로만 — 쓰임이 정해진 뒤 배선 |
 
 (레시피 배선·설정 값은 시범 생성에 필요한 만큼만, 배선 회차에서 들어옵니다.)
 

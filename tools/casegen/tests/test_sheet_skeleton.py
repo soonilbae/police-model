@@ -49,7 +49,7 @@ def test_offense_sheet_rows_match_table_and_postcheck(tmp_path, monkeypatch):
     assert CK.postcheck(d, out=out) == []
     rc2, _st, log2 = L.run(
         "sheet",
-        {"statute": st, "frame": "first_look", "seed": 7},
+        {"statute": st, "frame": "new", "seed": 7},
         out,
         tmp_path / "run2",
         cwd=tmp_path,
