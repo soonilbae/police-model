@@ -1,0 +1,1137 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, N806 — 모듈 한두 글자 별칭·계약 기호 R(걸음당 기록 수)
+"""sft 시작 전·종료 검사(docs/tools/sft.md §10·§13·§14, 공통 §A5, D2-0048) — 구현 회차 S1.
+
+- `precheck(raw_params, out, names, tok_root)` — 시작 전 전수 조사(tool.toml [precheck].items). 실패를 한 번에 모은다. 기록은 **전수**로 렌더·이중 대조·
+  접두·길이를 본다(승인 뒤 틀이 바뀌는 길을 막음 — sft.md §13). tok_root 를 주면 쓰는 기록의 토큰·가림을 `<tok_root>/<캐시 서명 앞 16자>/` 에 캐시로 씀
+  (학습이 읽음 — 같은 서명의 완료 캐시가 있으면 다시 쓰지 않음, 검사는 언제나 전수).
+- `postcheck(art, role, …)` — 산출물 하나의 종료 검사(types checks ∪ requires + 도구 검사 + 공통 셋). 통과해야 manifest 를 쓴다.
+S1 범위 밖 줄(경보·파일럿·점검 대조 — S2·S4)은 선언·코드에 아직 없다. 엔진이 없어도 import 된다(엔진이 필요한 항목만 engine_missing).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import chat as C
+from . import data as D
+from . import schedule as SC
+from ._vendor import keyindex
+from ._vendor import manifest as M
+from ._vendor.pmodel_train.lossfn import FUSED_LOSS_CHUNK_TOKENS, FUSED_LOSS_MODEL_TYPES
+from .ckcheck import checkpoint_problems
+from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, SftParams
+from .runtime import (
+    Fail,
+    Finding,
+    _find_dir,
+    absolute_path_problems,
+    common_artifact_problems,
+    engine_status,
+    input_root,
+    machine_roots,
+    resolve_ref_path,
+    revoked_problems,
+    rights_of,
+    sample_problem,
+)
+
+SRC_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[4]
+COMMAND = "train"
+ENGINE_DISTS = (
+    "torch",
+    "transformers",
+    "tokenizers",
+    "safetensors",
+    "accelerate",
+    "huggingface-hub",
+)
+IMPLEMENTED = {"training_method": ["full"], "generation_template_required": [True]}
+#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격
+CACHE_IGNORE = ("headroom_share", "resume_every_steps")
+OUTDATED: dict[str, str] = {}
+ROLES = {"final": "checkpoint_native", "trace": "sft_trace"}
+COMMAND_ROLES = {"train": ("final", "trace")}
+RECORDS_TYPE = "mixed_training_jsonl"
+INIT_TYPES = ("checkpoint_hf", "checkpoint_native")
+#: inputs.records_requires — mix 의 사후 검사가 내는 mixed_training_jsonl requires(mix.md §19.8 · mix tool.toml [[produces]] mixed). manifest 는 사후 검사가
+#: 모두 통과해야만 쓰이므로(D2-0048) 생산자가 이 이름들을 postcheck 로 선언한 mix 이고 measure mix.shares 가 모두 ok 인지로 확인한다.
+RECORDS_REQUIRES = (
+    "split.no_registered_units",
+    "split.no_registered_docs",
+    "split.no_registered_records",
+    "split.no_blocklist_hit",
+    "record.lineage",
+    "gen.no_held_out",
+    "mix.shares_recount",
+)
+RECORDS_PRODUCER = "mix"
+MEASURES = (
+    "sft.records",
+    "sft.records.render_trimmed",
+    "sft.tokens",
+    "sft.tokens.boundary_straddle",
+    "sft.steps",
+    "sft.loss",
+    "sft.lora",
+    "sft.engine",
+    "sft.throughput",
+    "sft.sample",
+    "sft.extrapolated_full",
+    "sft.test_knobs",
+    "sft.wall_seconds",
+    "sft.peak_rss_mb",
+)
+TRACE_KEYS = (
+    "step",
+    "epoch",
+    "records",
+    "tokens",
+    "loss_tokens",
+    "loss",
+    "lr",
+    "grad_norm",
+    "clipped",
+)
+ORDER_KEYS = (
+    "seed",
+    "order_rule",
+    "records_used",
+    "records_share",
+    "epochs",
+    "records_per_step",
+    "steps",
+    "dropped_tail",
+    "too_long",
+    "epoch_order_sha256",
+)
+TRAINING_KEYS = (
+    "kind",
+    "method",
+    "records",
+    "records_share",
+    "chat_source",
+    "template",
+    "params_digest",
+    "pilot_digest",
+)
+#: 디스크 어림 여유 배수(cpt §15.7 과 같은 값)
+DISK_MARGIN = 1.2
+#: 토큰 캐시 규칙(렌더·가림·토큰화가 바뀌면 올림 — 캐시 서명에 듦)
+TOKENIZE_RULE = "sft-tok-1"
+
+
+@dataclass
+class Plan:
+    params: SftParams | None = None
+    failures: list[Finding] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    root: Path | None = None
+    records_dir: Path | None = None
+    init_dir: Path | None = None
+    src_dir: Path | None = None  # 틀 출처(기반 출발 = chat_source, 지시 출발 = init)
+    records_m: dict[str, Any] = field(default_factory=dict)
+    init_m: dict[str, Any] = field(default_factory=dict)
+    src_m: dict[str, Any] = field(default_factory=dict)
+    init_meta: dict[str, Any] = field(default_factory=dict)
+    src_meta: dict[str, Any] = field(default_factory=dict)
+    instruct_start: bool = False
+    official_sha: str | None = None
+    entry: dict[str, Any] | None = None
+    survey: D.Survey | None = None
+    steps_total: int = 0
+    steps_run: int = 0
+    warmup: int = 0
+    pack: dict[str, Any] | None = None
+    memory_estimate_gb: float | None = None
+    disk: dict[str, Any] | None = None
+    engine_versions: dict[str, str] = field(default_factory=dict)
+    keys: dict[str, str] = field(default_factory=dict)
+    hits: dict[str, Path] = field(default_factory=dict)
+    tok_sig: str | None = None
+    tok_dir: Path | None = None
+    turn_end_id: int | None = None
+
+    def fail(self, item: str, error: str, message: str) -> None:
+        self.failures.append(Finding(item, error, message))
+
+    def records_blocked(self) -> bool:
+        """기록·틀 검사가 하나라도 실패했나(걸음 계획을 세우지 않음)."""
+        return any(f.item.startswith(("records.", "template.")) for f in self.failures)
+
+
+def _json(p: Path) -> Any:
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def params_for_identity(p: SftParams) -> dict[str, Any]:
+    d = p.model_dump(mode="json")
+    for k in CACHE_IGNORE:
+        d.pop(k, None)
+    for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
+        if d.get(k) == SftParams.model_fields[k].default:
+            d.pop(k, None)
+    return d
+
+
+def _digest(d: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def params_digest(p: SftParams) -> str:
+    """이음 대조 열쇠(sft.md §12) — 실행 열쇠 파라미터 전부(cache_ignore 만 뺌, 표본 상한 limit 도 뺌 — 같은 학습의 앞부분)의 sha256 16진."""
+    d = params_for_identity(p)
+    d.pop("limit", None)
+    return _digest(d)
+
+
+def pilot_digest(p: SftParams) -> str:
+    """파일럿 대조 열쇠(sft.md §8.2 판 2) — params_digest 에서 records_share·seed 를 더 뺌."""
+    d = params_for_identity(p)
+    for k in ("limit", "records_share", "seed"):
+        d.pop(k, None)
+    return _digest(d)
+
+
+def resolved_body(p: SftParams, role: str, command: str = COMMAND) -> dict[str, Any]:
+    return {
+        "tool": TOOL,
+        "tool_version": TOOL_VERSION,
+        "role": role,
+        "command": command,
+        "contract_version": CONTRACT_VERSION,
+        "params": params_for_identity(p),
+        "params_hash_excludes": list(CACHE_IGNORE),
+        "parents_in_run": {},
+    }
+
+
+def parents_of(p: SftParams) -> list[dict[str, str]]:
+    """산출 parents — records·init·chat_source(토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상, sft.md §3)."""
+    out = [
+        {"role": "records", "content_id": p.records.content_id},
+        {"role": "init", "content_id": p.init.content_id},
+    ]
+    if p.chat_source is not None:
+        out.append({"role": "chat_source", "content_id": p.chat_source.content_id})
+    return out
+
+
+def derivation_key(
+    p: SftParams, role: str, *, line: str | None, engine_versions: dict[str, str]
+) -> str:
+    body = resolved_body(p, role)
+    return M.derivation_key(
+        parents=parents_of(p),
+        params_hash=M.params_hash(body["params"]),
+        resolved_config_sha256=M.resolved_config_sha256(body=body),
+        tool=TOOL,
+        tool_version=TOOL_VERSION,
+        engine=p.engine,
+        engine_versions=engine_versions,
+        contract_version=CONTRACT_VERSION,
+        source_digest=M.tree_digest([SRC_DIR], REPO_ROOT),
+        image_digest=None,
+        tokenizer_line=line,
+        chat_line=None,
+        seed=p.seed,
+    )
+
+
+def text_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    inner = cfg.get("text_config")
+    return inner if isinstance(inner, dict) and inner else cfg
+
+
+def memory_estimate_bytes(
+    *,
+    params: int,
+    vocab: int,
+    hidden: int,
+    layers: int,
+    seq_len: int,
+    num_gpus: int,
+    activation_checkpointing: bool,
+    tie_embeddings: bool,
+    fused_loss: bool,
+) -> int:
+    """장당 필요 바이트(cpt §13.4 식의 사본 — 시퀀스 하나씩 돌리므로 micro_batch = 1, 로짓·활성값은 seq_len 으로 — sft.md §13 env.memory_fit)."""
+    tokens = seq_len
+    logits = (min(FUSED_LOSS_CHUNK_TOKENS, tokens) if fused_loss else tokens) * vocab * 4 * 3
+    acts = (
+        tokens * hidden * layers * 2 + tokens * hidden * 34
+        if activation_checkpointing
+        else tokens * hidden * layers * 34
+    )
+    if num_gpus <= 1:
+        return params * 16 + logits + acts
+    root = vocab * hidden * (1 if tie_embeddings else 2)
+    layer = max(0, params - root) // max(1, layers)
+    gather = (root + 2 * layer) * (2 + 4)
+    return params * 16 // num_gpus + gather + logits + acts
+
+
+def vocab_map(tok_dir: Path) -> tuple[dict[str, int], list[str]]:
+    """tokenizer.json 의 토큰 → id(일반 어휘 + 추가 토큰). 읽지 못하면 문제."""
+    try:
+        tj = _json(tok_dir / "tokenizer.json")
+    except (OSError, ValueError) as e:
+        return {}, [f"tokenizer.json 을 읽지 못함 — {e}"]
+    v = dict((tj.get("model") or {}).get("vocab") or {})
+    for a in tj.get("added_tokens") or []:
+        v[str(a.get("content"))] = int(a.get("id"))
+    return v, []
+
+
+def eos_list(gen_cfg: Path) -> list[int] | None:
+    """generation_config.json 의 eos_token_id 목록(정수 하나는 [그것]). 파일이 없으면 None."""
+    if not gen_cfg.is_file():
+        return None
+    v = _json(gen_cfg).get("eos_token_id")
+    if v is None:
+        return []
+    return [int(v)] if isinstance(v, int) else [int(x) for x in v]
+
+
+def tok_signature(p: SftParams, official_sha: str, src_cid: str) -> str:
+    """토큰 캐시 서명 — 자료·틀 출처·틀·표·몫·시드·seq_len·도구 소스(렌더·가림 코드)."""
+    return _digest(
+        {
+            "rule": TOKENIZE_RULE,
+            "records": p.records.content_id,
+            "src": src_cid,
+            "template": official_sha,
+            "marks": C.marks_ref(),
+            "share": p.records_share,
+            "seed": p.seed,
+            "seq_len": p.seq_len,
+            "source": M.tree_digest([SRC_DIR], REPO_ROOT),
+        }
+    )
+
+
+def _ids_msg(ids: list[str]) -> str:
+    head = ids[: D.REPORT_IDS]
+    return (
+        f"{len(ids)}건(id 앞 {len(head)}: {', '.join(head)}{' …' if len(ids) > len(head) else ''})"
+    )
+
+
+def _read_any(root: Path, role: str, ref: Any) -> tuple[Path, dict[str, Any]]:
+    d = resolve_ref_path(root, ref.path)
+    try:
+        m = M.read_manifest(d) if d.is_dir() else None
+    except (M.ManifestError, ValueError) as e:
+        raise Fail(
+            "input_missing", f"입력 `{role}` 의 manifest 를 읽지 못합니다: {ref.path} — {e}"
+        ) from e
+    if m is None:
+        raise Fail(
+            "input_missing",
+            f"입력 `{role}` 산출물이 없습니다(manifest 없음): {ref.path} — 앞 단계를 먼저 돌립니다",
+        )
+    if m.get("content_id") != ref.content_id:
+        raise Fail(
+            "input_missing",
+            f"입력 `{role}` 의 content_id 가 파라미터와 다릅니다: manifest {m.get('content_id')} ≠ 파라미터 {ref.content_id}",
+        )
+    return d, m
+
+
+def precheck(
+    raw_params: dict[str, Any],
+    out: Path,
+    *,
+    names: dict[str, str] | None = None,
+    tok_root: Path | None = None,
+    command: str = COMMAND,
+) -> Plan:
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    plan = Plan()
+    for k in sorted(set(raw_params) & set(OUTDATED)):
+        plan.fail("params.outdated", "param_invalid", f"없어진 키 `{k}` — {OUTDATED[k]}")
+    try:
+        p = SftParams.model_validate(raw_params)
+    except ValidationError as e:
+        errs = "; ".join(
+            f"{'.'.join(str(x) for x in er['loc'])}: {er['msg']}"
+            for er in e.errors(include_url=False)
+        )
+        plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {errs}")
+        return plan
+    plan.params = p
+    # params.values
+    if p.lr is None:
+        plan.fail(
+            "params.values",
+            "param_value_missing",
+            "lr 가 비었습니다(config sft.training.lr — 사람 결정 값). 도구는 기본값으로 대신하지 않습니다",
+        )
+    if p.records_per_step is None:
+        plan.fail(
+            "params.values",
+            "param_value_missing",
+            "records_per_step 가 비었습니다(config sft.training.records_per_step · LoRA 는 sft.lora_arm.grad_accum — 뜻 = 걸음당 기록 수)",
+        )
+    elif p.records_per_step % p.num_gpus:
+        plan.fail(
+            "params.values",
+            "param_invalid",
+            f"records_per_step {p.records_per_step} 가 num_gpus {p.num_gpus} 의 배수가 아닙니다(배선이 ⌈R ÷ G⌉ × G 로 올려 적음 — sft.md §5)",
+        )
+    if (p.training_method == "lora") != (p.lora is not None):
+        plan.fail(
+            "params.values",
+            "param_invalid",
+            "training_method = lora ⇔ lora 설정이 있어야 합니다(sft.md §6.2)",
+        )
+    # params.implemented
+    for k, allowed in IMPLEMENTED.items():
+        if getattr(p, k) not in allowed:
+            plan.fail(
+                "params.implemented",
+                "param_value_not_implemented",
+                f"{k} = {getattr(p, k)!r} 는 이 판에서 구현되지 않았습니다(구현: {', '.join(map(str, allowed))})",
+            )
+    root = input_root(out)
+    plan.root = root
+    is_sample = p.limit is not None
+    # inputs.manifest · inputs.types
+    refs = [("records", p.records), ("init", p.init)] + (
+        [("chat_source", p.chat_source)] if p.chat_source else []
+    )
+    got: dict[str, tuple[Path, dict[str, Any]]] = {}
+    for role, ref in refs:
+        try:
+            got[role] = _read_any(root, role, ref)
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
+    if len(got) != len(refs):
+        return plan
+    plan.records_dir, plan.records_m = got["records"]
+    plan.init_dir, plan.init_m = got["init"]
+    if plan.records_m.get("type") != RECORDS_TYPE:
+        plan.fail(
+            "inputs.types",
+            "input_invalid",
+            f"records 의 타입이 {plan.records_m.get('type')!r} 입니다 — 지시학습은 mix 가 낸 {RECORDS_TYPE} 만 받습니다(차단·몫 대조를 거친 자료 — sft.md §3)",
+        )
+    for role in ("init", "chat_source"):
+        if role in got and got[role][1].get("type") not in INIT_TYPES:
+            plan.fail(
+                "inputs.types",
+                "input_invalid",
+                f"{role} 의 타입이 {got[role][1].get('type')!r} 입니다 — 받는 타입: {', '.join(INIT_TYPES)}",
+            )
+    # inputs.not_sample
+    for role, (d, m) in got.items():
+        try:
+            why = sample_problem(m, d, consumer_is_sample=is_sample)
+        except M.ManifestError as e:
+            why = f"입력 `{role}` 의 resolved_config 를 읽지 못해 표본 여부를 모릅니다 — {e}"
+        if why:
+            plan.fail("inputs.not_sample", "input_is_sample", why)
+    # inputs.records_requires
+    if plan.records_m.get("type") == RECORDS_TYPE:
+        prod = (plan.records_m.get("producer") or {}).get("tool")
+        try:
+            shares = _json(plan.records_dir / M.MEASURES_NAME).get("mix.shares")
+        except (OSError, ValueError):
+            shares = None
+        if prod != RECORDS_PRODUCER:
+            plan.fail(
+                "inputs.records_requires",
+                "input_invalid",
+                f"records 의 생산자가 {prod!r} 입니다 — 요구 검사({', '.join(RECORDS_REQUIRES)})를 사후 검사로 내는 생산자는 {RECORDS_PRODUCER} 입니다",
+            )
+        bad = (
+            [
+                k
+                for k, v in (shares or {}).items()
+                if not (isinstance(v, dict) and v.get("ok") is True)
+            ]
+            if isinstance(shares, dict)
+            else None
+        )
+        if bad is None or not shares:
+            plan.fail(
+                "inputs.records_requires",
+                "input_invalid",
+                "records 의 measure mix.shares 가 없습니다(몫 규칙 결과 — mix.md §19.8)",
+            )
+        elif bad:
+            plan.fail(
+                "inputs.records_requires",
+                "input_invalid",
+                f"records 의 몫 규칙이 ok 가 아닙니다: {bad[:5]}",
+            )
+    # init.shape · init.declaration_present
+    for role in ("init", "chat_source"):
+        if role not in got:
+            continue
+        d, m = got[role]
+        probs = checkpoint_problems(d, manifest_line=m.get("tokenizer_line"))
+        eng = [c for c in probs if "엔진이 없어" in c]
+        if eng:
+            plan.fail("init.shape", "engine_missing", f"{role} 경계 검사: {eng[0]}")
+        other = [c for c in probs if c not in eng]
+        if other:
+            plan.fail(
+                "init.shape",
+                "input_invalid",
+                f"{role}(checkpoint_hf) 경계 검사 실패: " + "; ".join(other[:5]),
+            )
+    try:
+        plan.init_meta = _json(plan.init_dir / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        plan.fail("init.shape", "input_invalid", f"init 의 checkpoint.json 을 읽지 못함 — {e}")
+        return plan
+    decl = plan.init_meta.get("declaration")
+    plan.instruct_start = isinstance(decl, dict) and decl.get("chat_template") == "from_tokenizer"
+    # edges.chat_source_required — 틀은 한 곳에서만(sft.md §4.1)
+    if plan.instruct_start and p.chat_source is not None:
+        plan.fail(
+            "edges.chat_source_required",
+            "input_invalid",
+            "출발 체크포인트가 공식 지시 모델(채팅 틀 선언 from_tokenizer)인데 chat_source 도 받았습니다 — 틀이 두 곳에서 오지 않게 chat_source 를 뺍니다",
+        )
+    if not plan.instruct_start and p.chat_source is None:
+        plan.fail(
+            "edges.chat_source_required",
+            "chat_source_required",
+            "출발 체크포인트에 채팅 틀 선언이 없습니다(기반 모델) — chat_source 로 짝 공식 지시 모델의 반입 산출을 묶습니다",
+        )
+        return plan
+    if plan.instruct_start:
+        plan.src_dir, plan.src_m, plan.src_meta = plan.init_dir, plan.init_m, plan.init_meta
+    else:
+        plan.src_dir, plan.src_m = got["chat_source"]
+        try:
+            plan.src_meta = _json(plan.src_dir / "checkpoint.json")
+        except (OSError, ValueError) as e:
+            plan.fail(
+                "init.shape", "input_invalid", f"chat_source 의 checkpoint.json 을 읽지 못함 — {e}"
+            )
+            return plan
+        sdecl = plan.src_meta.get("declaration")
+        if not isinstance(sdecl, dict):
+            plan.fail(
+                "init.declaration_present",
+                "model_declaration_missing",
+                "chat_source 의 checkpoint.json 에 선언(declaration)이 없습니다 — 등록부 선언을 실어 반입한 짝 공식 지시 모델이어야 합니다",
+            )
+            return plan
+        if sdecl.get("chat_template") != "from_tokenizer":
+            plan.fail(
+                "edges.chat_source_required",
+                "input_invalid",
+                f"chat_source 의 채팅 틀 선언이 {sdecl.get('chat_template')!r} 입니다 — 공식 지시 모델(from_tokenizer)이어야 합니다",
+            )
+            return plan
+        # edges.chat_source_vocab — 토큰 → id(일반·추가) · vocab_size · model_family · declaration.arch(sft.md §4.1)
+        va, pa = vocab_map(plan.init_dir / "tokenizer")
+        vb, pb = vocab_map(plan.src_dir / "tokenizer")
+        diff = (
+            len({k for k in set(va) | set(vb) if va.get(k) != vb.get(k)})
+            if not (pa or pb)
+            else None
+        )
+        try:
+            ca = text_config(_json(plan.init_dir / "model" / "config.json")).get("vocab_size")
+            cb = text_config(_json(plan.src_dir / "model" / "config.json")).get("vocab_size")
+        except (OSError, ValueError):
+            ca = cb = None
+        why = []
+        if pa or pb:
+            why += pa + pb
+        elif diff:
+            why.append(f"다른 id {diff}개")
+        if ca is None or ca != cb:
+            why.append(f"config vocab_size {ca} ≠ {cb}")
+        if plan.init_meta.get("model_family") != plan.src_meta.get("model_family"):
+            why.append(
+                f"model_family {plan.init_meta.get('model_family')!r} ≠ {plan.src_meta.get('model_family')!r}"
+            )
+        ia = (decl or {}).get("arch") if isinstance(decl, dict) else plan.init_meta.get("arch")
+        if ia != sdecl.get("arch"):
+            why.append(f"declaration.arch {ia!r} ≠ {sdecl.get('arch')!r}")
+        if why:
+            plan.fail(
+                "edges.chat_source_vocab",
+                "chat_source_mismatch",
+                f"틀 출처 {plan.src_m.get('name')} 의 어휘가 출발 체크포인트와 다릅니다({'; '.join(why)}) — 같은 계열의 짝 지시 모델을 묶습니다",
+            )
+    sdecl = plan.src_meta.get("declaration") or {}
+    # template.marked_known
+    official = C.official_template(plan.src_dir / "tokenizer")
+    if official is None:
+        plan.fail(
+            "template.marked_known",
+            "template_unmarked",
+            "틀 출처 토크나이저에 채팅 틀(문자열)이 없습니다",
+        )
+    else:
+        plan.official_sha = C.sha256_text(official)
+        try:
+            table = C.marks_table()
+        except (OSError, ValueError, KeyError) as e:
+            plan.fail(
+                "template.marked_known", "internal_error", f"TPL_MARKS_V1 표를 읽지 못함 — {e}"
+            )
+            table = {"entries": {}}
+        plan.entry = table["entries"].get(plan.official_sha)
+        if plan.entry is None:
+            plan.fail(
+                "template.marked_known",
+                "template_unmarked",
+                f"채팅 틀(sha256 {plan.official_sha[:12]})의 응답 표시 사본이 도구 표 TPL_MARKS_V1 에 없습니다",
+            )
+    # template.thinking_off_supported
+    if C.thinking_kwargs(sdecl.get("thinking")) is None:
+        plan.fail(
+            "template.thinking_off_supported",
+            "param_value_not_implemented",
+            f"생각 끄는 법 {(sdecl.get('thinking') or {}).get('off_method')!r} 는 판 1 에서 구현되지 않았습니다(구현: template_kwarg · none)",
+        )
+    # template.turn_end_eos — 내보낼 생성 설정(틀 출처의 model/generation_config.json 바이트)의 끝 목록에 턴 끝 토큰이 있어야 생성이 멈춤(sft.md §4.4·§10 ③).
+    #   사후 검사 sft.turn_end_eos 와 같은 조건을 학습 전에 — 긴 학습 뒤에 발견하지 않게(설계 범위 안 더함)
+    vm, _ = vocab_map(plan.src_dir / "tokenizer")
+    if plan.entry is not None:
+        plan.turn_end_id = vm.get(str(plan.entry["turn_end"]))
+        try:
+            el = eos_list(plan.src_dir / "model" / "generation_config.json")
+        except (OSError, ValueError):
+            el = None
+        if plan.turn_end_id is None or el is None or plan.turn_end_id not in el:
+            plan.fail(
+                "template.turn_end_eos",
+                "input_invalid",
+                f"틀 출처 {plan.src_m.get('name')} 의 model/generation_config.json 끝 토큰 목록 {el} 에 턴 끝 토큰 {plan.entry['turn_end']}"
+                f"(id {plan.turn_end_id})이 없습니다 — 내보낸 모델의 생성이 멈추지 않습니다(sft.md §4.4)",
+            )
+    # env.engine_present — 렌더(transformers·jinja2)·학습에 필요
+    plan.engine_versions, eprobs = engine_status(ENGINE_DISTS)
+    if eprobs:
+        plan.fail("env.engine_present", "engine_missing", "엔진 확인 실패: " + "; ".join(eprobs))
+    # records.* · template.prefix_consistent · template.mask_agrees — 전수
+    if (
+        plan.entry is not None
+        and not eprobs
+        and C.thinking_kwargs(sdecl.get("thinking")) is not None
+        and plan.records_m.get("type") == RECORDS_TYPE
+    ):
+        try:
+            rnd = C.Renderer(plan.src_dir / "tokenizer", sdecl.get("thinking"), plan.entry)
+        except (OSError, ValueError) as e:
+            plan.fail(
+                "template.marked_known", "template_unmarked", f"표시 틀을 준비하지 못함 — {e}"
+            )
+            rnd = None
+        if rnd is not None:
+            plan.tok_sig = tok_signature(
+                p, plan.official_sha or "", plan.src_m.get("content_id", "")
+            )
+            plan.tok_dir = tok_root / plan.tok_sig[:16] if tok_root is not None else None
+            sv = D.survey(
+                plan.records_dir,
+                rnd,
+                seq_len=p.seq_len,
+                share=p.records_share,
+                seed=p.seed,
+                sink=plan.tok_dir,
+                sink_sig=plan.tok_sig,
+            )
+            plan.survey = sv
+            _survey_findings(plan, sv, p)
+    # params.schedule — 걸음·예열·표본 범위
+    sv = plan.survey
+    if sv is not None and p.records_per_step and not plan.records_blocked():
+        per = p.records_per_step
+        plan.steps_total = p.epochs * (len(sv.used) // per)
+        if plan.steps_total < 1:
+            plan.fail(
+                "params.schedule",
+                "param_invalid",
+                f"쓰는 기록 {len(sv.used)}건이 걸음 하나(records_per_step {per})를 채우지 못합니다(records_share {p.records_share})",
+            )
+        else:
+            plan.steps_run = min(plan.steps_total, p.limit) if p.limit else plan.steps_total
+            plan.warmup = SC.warmup_steps(plan.steps_total, p.schedule.warmup_share)
+            sp = D.StepPlan(sv.used, p.epochs, per, p.seed)
+            plan.pack = D.pack_stats(sp, sv.lengths, p.seq_len, p.num_gpus, plan.steps_run)
+    # upstream.revoked
+    rv = revoked_problems(root, [c["content_id"] for c in parents_of(p)])
+    if rv:
+        plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
+    # rights.train_allowed
+    for role in ("records", "init", "chat_source"):
+        if role in got and rights_of(got[role][1])["train"] == "deny" and role == "records":
+            plan.fail(
+                "rights.train_allowed",
+                "rights_action_denied",
+                f"학습 자료 `{got[role][1].get('name')}` 의 rights.train = deny",
+            )
+    # env.gpu
+    if not eprobs:
+        from . import engine as E  # noqa: PLC0415
+
+        ok, n, name = E.gpu_status()
+        if not ok or n < 1:
+            plan.fail(
+                "env.gpu",
+                "gpu_unavailable",
+                "torch.cuda 가 GPU 를 보지 못합니다(CUDA_VISIBLE_DEVICES·드라이버 확인)",
+            )
+        elif n < p.num_gpus:
+            plan.fail(
+                "env.gpu",
+                "gpu_unavailable",
+                f"num_gpus = {p.num_gpus} 인데 torch.cuda 가 보는 GPU 는 {n}장입니다",
+            )
+        else:
+            plan.notes.append(f"GPU: {name} (보이는 장치 {n}, 앞 {p.num_gpus}장)")
+    # env.memory_fit
+    try:
+        cfg_full = _json(plan.init_dir / "model" / "config.json")
+    except (OSError, ValueError):
+        cfg_full = {}
+    cfg = text_config(cfg_full)
+    if p.memory.fused_loss and cfg_full.get("model_type") not in FUSED_LOSS_MODEL_TYPES:
+        plan.fail(
+            "params.implemented",
+            "param_value_not_implemented",
+            f"memory.fused_loss = true 는 이 모델 구조(model_type {cfg_full.get('model_type')!r})에서 구현되지 않았습니다(구현: {', '.join(FUSED_LOSS_MODEL_TYPES)})",
+        )
+    if p.seq_len > int(cfg.get("max_position_embeddings", 0) or 0):
+        plan.fail(
+            "params.values",
+            "param_invalid",
+            f"seq_len {p.seq_len} > init 의 max_position_embeddings {cfg.get('max_position_embeddings')}",
+        )
+    n_par = int(plan.init_meta.get("params") or 0)
+    est = memory_estimate_bytes(
+        params=n_par,
+        vocab=int(cfg.get("vocab_size", 0) or 0),
+        hidden=int(cfg.get("hidden_size", 0) or 0),
+        layers=int(cfg.get("num_hidden_layers", 0) or 0),
+        seq_len=p.seq_len,
+        num_gpus=p.num_gpus,
+        activation_checkpointing=p.memory.activation_checkpointing,
+        tie_embeddings=bool(cfg.get("tie_word_embeddings", True)),
+        fused_loss=p.memory.fused_loss,
+    )
+    plan.memory_estimate_gb = round(est / 1e9, 3)
+    if est > (1 - p.headroom_share) * p.gpu_memory_gb * 1e9:
+        plan.fail(
+            "env.memory_fit",
+            "memory_insufficient",
+            f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {round((1 - p.headroom_share) * 100)}%",
+        )
+    # env.disk_free — 내보내기(bf16) + 재개 상태 둘(fp32 가중치·Adam) × 1.2
+    need = n_par * 2 + (n_par * 16 * 2 if p.resume_every_steps else 0)
+    try:
+        import shutil  # noqa: PLC0415
+
+        Path(out).mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(out).free
+    except OSError:
+        free = None
+    plan.disk = {"estimate_bytes": need, "free_bytes": free, "margin": DISK_MARGIN}
+    if free is not None and free < DISK_MARGIN * need:
+        plan.fail(
+            "env.disk_free",
+            "disk_insufficient",
+            f"출력 자리의 여유 디스크 {free / 1e9:.1f} GB 가 내보내기·재개 상태 어림 {need / 1e9:.1f} GB 의 {DISK_MARGIN}배보다 적습니다",
+        )
+    # output.dir_writable
+    try:
+        probe = Path(out) / f"{M.TMP_DIR_PREFIX}{uuid.uuid4().hex}"
+        probe.mkdir()
+        probe.rmdir()
+    except OSError as e:
+        plan.fail(
+            "output.dir_writable", "output_not_writable", f"출력 루트에 쓸 수 없습니다: {out} — {e}"
+        )
+    if plan.failures:
+        return plan
+    # output.by_key
+    names = names or {}
+    line = plan.src_m.get("tokenizer_line")
+    for role in COMMAND_ROLES[command]:
+        plan.keys[role] = derivation_key(p, role, line=line, engine_versions=plan.engine_versions)
+        if names.get(role):
+            hit, why = keyindex.lookup(Path(out), plan.keys[role], tool=TOOL, name=names[role])
+            if hit is not None:
+                vp = M.verify_dir(hit)
+                if vp:
+                    plan.fail(
+                        "output.by_key",
+                        "artifact_check_failed",
+                        f"재사용하려던 {role} 완성본 {hit} 이 manifest 와 다릅니다: {vp[0]}",
+                    )
+                else:
+                    plan.hits[role] = hit
+                    plan.notes.append(f"{role}: 같은 derivation_key 의 완성본을 재사용({why})")
+    return plan
+
+
+def _survey_findings(plan: Plan, sv: D.Survey, p: SftParams) -> None:
+    if sv.unreadable:
+        plan.fail("records.roles", "input_invalid", f"records 샤드를 읽지 못함 — {sv.unreadable}")
+        return
+    if sv.duplicate_ids:
+        plan.fail(
+            "records.roles",
+            "input_invalid",
+            f"records 의 id 가 겹칩니다 — {_ids_msg(sv.duplicate_ids)}",
+        )
+    if sv.n_in == 0:
+        plan.fail("records.roles", "input_invalid", "records 에 기록이 없습니다")
+    words = {
+        "records.roles": "messages 꼴(system 은 맨 앞 · user/assistant 번갈아 · 마지막 assistant · 칸 = role·content 만)이 아님",
+        "records.no_think": "생각 구간 표지(<think>·</think>)가 있음(설계 §5)",
+        "records.no_special_tokens": "틀 출처 토크나이저의 특수 토큰 글(<|im_end|> 등)이 있음 — 진짜 특수 토큰으로 토큰화돼 응답 중간 턴 끝·턴 주입이 됨",
+        "records.response_nonempty": "응답 글이 비었거나 손실 대상 토큰이 0",
+        "template.prefix_consistent": "학습 렌더의 손실 밖 머리가 평가 render-7 의 생성 직전 프롬프트와 다름",
+        "template.mask_agrees": "응답 구간 두 판정(표시 틀·자리표 차분)이 어긋나거나 기록 글에 자리표 표지(U+E000·U+E001)가 있음",
+    }
+    for (item, err), ids in sorted(sv.problems.items()):
+        plan.fail(
+            item,
+            err,
+            f"기록 {_ids_msg(ids)}에서 {words.get(item, item)} — 글은 싣지 않음(id 로 원천 확인)",
+        )
+    picked = len(sv.picked)
+    if picked and len(sv.too_long) / picked > D.TOO_LONG_MAX_V1:
+        plan.fail(
+            "records.too_long_share",
+            "records_too_long",
+            f"seq_len {p.seq_len} 를 넘는 기록이 {len(sv.too_long)}/{picked} = {100 * len(sv.too_long) / picked:.3f}% 로 상한 {100 * D.TOO_LONG_MAX_V1}% 를 넘습니다",
+        )
+
+
+# ─────────────────────────────── 사후 검사 ───────────────────────────────
+
+
+def trace_rows(trace_dir: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(ln)
+        for ln in (trace_dir / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+
+
+def trace_problems(art: Path, per_step: int | None = None) -> list[str]:
+    """types sft_trace checks — trace.sft_shape · trace.sft_order(파일만으로 성립하는 것)."""
+    probs: list[str] = []
+    try:
+        rows = trace_rows(art)
+    except (OSError, ValueError) as e:
+        return [f"trace.sft_shape: trace.jsonl 을 읽지 못함 — {e}"]
+    if not rows:
+        probs.append("trace.sft_shape: 줄이 없음")
+    for i, r in enumerate(rows, 1):
+        miss = [k for k in TRACE_KEYS if k not in r]
+        if miss:
+            probs.append(f"trace.sft_shape: {i} 번째 줄 키 없음 {miss}")
+            break
+        if r["step"] != i:
+            probs.append(
+                f"trace.sft_shape: step 이 1 부터 빈틈없이 오르지 않음({i} 번째 줄 step {r['step']})"
+            )
+            break
+        if not (isinstance(r["loss"], (int, float)) and math.isfinite(r["loss"])):
+            probs.append(f"trace.sft_shape: 걸음 {i} loss 가 유한한 수가 아님")
+            break
+    try:
+        order = _json(art / "data_order.json")
+    except (OSError, ValueError) as e:
+        return [*probs, f"trace.sft_order: data_order.json 을 읽지 못함 — {e}"]
+    miss = [k for k in ORDER_KEYS if k not in order]
+    if miss:
+        return [*probs, f"trace.sft_order: data_order.json 키 없음 {miss}"]
+    R = order["records_per_step"]
+    if rows and any(r.get("records") != R for r in rows):
+        probs.append(f"trace.sft_shape: 줄의 records 가 걸음당 기록 {R} 와 다름")
+    want = order["epochs"] * (order["records_used"] // R) if R else None
+    if order["steps"] != want:
+        probs.append(
+            f"trace.sft_order: steps {order['steps']} ≠ epochs × ⌊records_used ÷ R⌋ = {want}"
+        )
+    last = rows[-1]["step"] if rows else None
+    until = order.get("until_share")
+    end = order["steps"] if until is None else round(until * order["steps"])
+    sample_end = order.get("sample_steps")
+    if last != (sample_end if sample_end is not None else end):
+        probs.append(
+            f"trace.sft_order: 마지막 줄 step {last} ≠ {sample_end if sample_end is not None else end}"
+        )
+    if (
+        len(order["epoch_order_sha256"]) != order["epochs"]
+        or len(order["dropped_tail"]) != order["epochs"]
+    ):
+        probs.append(
+            "trace.sft_order: 바퀴별 칸(epoch_order_sha256·dropped_tail) 수가 epochs 와 다름"
+        )
+    return probs
+
+
+def order_recompute_problems(
+    art: Path, p: SftParams, records_dir: Path, used: list[str] | None = None
+) -> list[str]:
+    """sft.order_recompute — 기록 id 를 다시 읽어 표집 수를 재계산(표집 − 길이 초과 = records_used). 실행 중 사후 검사는 쓴 기록 목록(used —
+    시작 전 검사의 전수 조사)을 받아 바퀴 순서 sha·버린 나머지까지 다시 셈. 단독 재검사는 길이 초과 목록이 없어 수만 대조."""
+    order = _json(art / "data_order.json")
+    ids = [str(r.get("id")) for r in D.iter_records(records_dir)]
+    pick = D.pick_ids(ids, p.records_share, p.seed)
+    picked = [i for i in ids if i in pick]
+    probs = []
+    if len(picked) - order["too_long"] != order["records_used"]:
+        probs.append(
+            f"sft.order_recompute: 표집 {len(picked)} − 길이 초과 {order['too_long']} ≠ records_used {order['records_used']}"
+        )
+    if used is not None:
+        if not set(used) <= pick or len(used) != order["records_used"]:
+            probs.append("sft.order_recompute: 쓴 기록 목록이 표집 안이 아니거나 수가 다름")
+        sp = D.StepPlan(used, p.epochs, int(order["records_per_step"]), p.seed)
+        want = [D.order_sha(o) for o in sp.orders]
+        if (
+            want != order["epoch_order_sha256"]
+            or sp.dropped_tail != order["dropped_tail"]
+            or sp.total != order["steps"]
+        ):
+            probs.append(
+                "sft.order_recompute: 바퀴 순서 sha·버린 나머지·걸음 수가 규칙 sft-order-1 재계산과 다름"
+            )
+    return probs
+
+
+def schedule_recompute_problems(trace_dir: Path, p: SftParams) -> list[str]:
+    """sft.schedule_recompute — trace 의 걸음별 lr = 일정 식(sft.md §6.1)."""
+    order = _json(trace_dir / "data_order.json")
+    total = int(order["steps"])
+    bad = []
+    for r in trace_rows(trace_dir):
+        want = SC.lr_at(int(r["step"]), total, float(p.lr or 0), p.schedule.model_dump())
+        if not math.isclose(float(r["lr"]), want, rel_tol=1e-12, abs_tol=1e-15):
+            bad.append(int(r["step"]))
+    return [f"sft.schedule_recompute: 일정 식과 다른 걸음 lr {bad[:5]}"] if bad else []
+
+
+def ledger_problems(art: Path) -> list[str]:
+    """sft.ledger_balanced — measure sft.records: in = 표집 밖 + 길이 초과 + 쓴 기록 · 바퀴별 버린 나머지 = 쓴 기록 − 바퀴 걸음 × R."""
+    try:
+        ms = _json(art / M.MEASURES_NAME)
+        rec = ms["sft.records"]
+        st = ms["sft.steps"]
+    except (OSError, ValueError, KeyError) as e:
+        return [f"sft.ledger_balanced: measures 의 sft.records·sft.steps 를 읽지 못함 — {e}"]
+    probs = []
+    if (
+        rec["in"] != (rec["in"] - rec["picked"]) + rec["too_long"] + rec["used"]
+        or rec["picked"] != rec["too_long"] + rec["used"]
+    ):
+        probs.append(
+            f"sft.ledger_balanced: in {rec['in']} · picked {rec['picked']} ≠ 표집 밖 + 길이 초과 {rec['too_long']} + 쓴 {rec['used']}"
+        )
+    R = st["records_per_step"]
+    spe = rec["used"] // R if R else 0
+    if any(x != rec["used"] - spe * R for x in rec["dropped_tail"]):
+        probs.append(
+            f"sft.ledger_balanced: 바퀴별 버린 나머지 {rec['dropped_tail']} ≠ {rec['used'] - spe * R}"
+        )
+    return probs
+
+
+def trace_matches_problems(final: Path, trace: Path) -> list[str]:
+    """sft.trace_matches — final checkpoint.json 의 step·tokens_seen = trace 마지막 줄 걸음 · 토큰 합."""
+    try:
+        meta = _json(final / "checkpoint.json")
+        rows = trace_rows(trace)
+    except (OSError, ValueError) as e:
+        return [f"sft.trace_matches: 읽지 못함 — {e}"]
+    if (
+        not rows
+        or meta.get("step") != rows[-1]["step"]
+        or meta.get("tokens_seen") != sum(r["tokens"] for r in rows)
+    ):
+        return [
+            f"sft.trace_matches: checkpoint.json step·tokens_seen({meta.get('step')}·{meta.get('tokens_seen')}) ≠ trace"
+        ]
+    return []
+
+
+def final_problems(
+    art: Path, p: SftParams, manifest_line: str | None, init_dir: Path | None, src_dir: Path | None
+) -> list[str]:
+    """final 의 checkpoint 검사 · 끝 토큰 · 턴 끝 · 모델 설정 토큰 · 틀 이어 받음(sft.md §10)."""
+    probs = checkpoint_problems(art, manifest_line=manifest_line, native=True)
+    try:
+        meta = _json(art / "checkpoint.json")
+    except (OSError, ValueError):
+        return probs
+    init = meta.get("init") or {}
+    if init.get("mode") != "continued" or init.get("from_content_id") != p.init.content_id:
+        probs.append(
+            f"checkpoint.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
+        )
+    tr = meta.get("training")
+    if (
+        not isinstance(tr, dict)
+        or [k for k in TRAINING_KEYS if k not in tr]
+        or tr.get("kind") != "sft"
+    ):
+        probs.append(f"checkpoint.meta_shape: training 칸이 sft 꼴이 아님(키 {TRAINING_KEYS})")
+    if init_dir is None or src_dir is None:
+        probs.append("sft.template_carried: 입력 init·틀 출처를 출력 루트에서 찾지 못함")
+        return probs
+    model = art / "model"
+    # checkpoint.eos_preserved — 앞 체크포인트(init, 기반 출발이면 chat_source 도)의 끝 목록을 모두 포함
+    got = eos_list(model / "generation_config.json")
+    for name, d in (("init", init_dir), ("chat_source", src_dir if src_dir != init_dir else None)):
+        if d is None:
+            continue
+        want = eos_list(d / "model" / "generation_config.json")
+        if want is None:
+            continue
+        if got is None:
+            probs.append(
+                f"checkpoint.eos_preserved: {name} 에는 generation_config.json 이 있는데 산출 model/ 에 없음(끝 토큰 {want})"
+            )
+        elif [x for x in want if x not in got]:
+            probs.append(
+                f"checkpoint.eos_preserved: 산출 끝 토큰 {got} 에 {name} 의 {[x for x in want if x not in got]} 가 빠짐"
+            )
+    # sft.turn_end_eos — 렌더에서 다시 센 턴 끝 토큰이 끝 목록에
+    try:
+        entry = C.marks_table()["entries"].get(
+            C.sha256_text(C.official_template(art / "tokenizer") or "")
+        )
+        te = vocab_map(art / "tokenizer")[0].get(str(entry["turn_end"])) if entry else None
+    except (OSError, ValueError, KeyError):
+        te = None
+    if te is None or got is None or te not in got:
+        probs.append(
+            f"sft.turn_end_eos: 턴 끝 토큰(id {te})이 산출 generation_config.json 끝 목록 {got} 에 없음"
+        )
+    # sft.config_tokens_unchanged
+    try:
+        a = text_config(_json(model / "config.json"))
+        b = text_config(_json(init_dir / "model" / "config.json"))
+        diff = [
+            k
+            for k in ("eos_token_id", "bos_token_id", "pad_token_id", "vocab_size")
+            if a.get(k) != b.get(k)
+        ]
+    except (OSError, ValueError) as e:
+        diff = [f"읽지 못함 — {e}"]
+    if diff:
+        probs.append(f"sft.config_tokens_unchanged: model/config.json 의 {diff} 가 init 과 다름")
+    # sft.template_carried — tokenizer/ 바이트 = 틀 출처 · 선언
+    sa = (
+        {f.name: f.read_bytes() for f in sorted((art / "tokenizer").iterdir())}
+        if (art / "tokenizer").is_dir()
+        else {}
+    )
+    sb = {f.name: f.read_bytes() for f in sorted((src_dir / "tokenizer").iterdir())}
+    if sa != sb:
+        probs.append("sft.template_carried: tokenizer/ 파일 바이트가 틀 출처와 다름")
+    try:
+        imeta = _json(init_dir / "checkpoint.json")
+        smeta = _json(src_dir / "checkpoint.json")
+    except (OSError, ValueError):
+        imeta, smeta = {}, {}
+    d_out = meta.get("declaration") or {}
+    d_in = imeta.get("declaration") or {}
+    d_src = smeta.get("declaration") or {}
+    if d_out.get("chat_template") != "from_tokenizer" or d_out.get("thinking") != d_src.get(
+        "thinking"
+    ):
+        probs.append(
+            "sft.template_carried: 선언 chat_template·thinking 이 틀 출처의 것(from_tokenizer)이 아님"
+        )
+    for k in ("arch", "released", "license"):
+        if k in d_in and d_out.get(k) != d_in.get(k):
+            probs.append(f"sft.template_carried: 선언 {k} 가 init 과 다름")
+    if meta.get("bos") != imeta.get("bos"):
+        probs.append("sft.template_carried: bos 가 init 과 다름")
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+
+    probs += DT.finite_problems(model, check="sft.finite_weights")
+    return probs
+
+
+def _sibling(art: Path, role: str) -> Path | None:
+    """단독 재검사: 같은 parents·같은 params 로 만든 다른 역할의 산출물(같은 실행의 짝 — cpt checks._sibling 과 같은 규칙)."""
+    out = art.parents[2]
+    mf = M.read_manifest(art) or {}
+    body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
+    for mp in sorted(out.glob(f"{TOOL}/*/*/{M.MANIFEST_NAME}")):
+        m = M.read_manifest(mp.parent) or {}
+        if m.get("parents") != mf.get("parents") or m.get("type") != ROLES[role]:
+            continue
+        b = M.read_resolved_config(mp.parent / M.RESOLVED_CONFIG_NAME)["body"]
+        if b.get("role") == role and b["params"] == body["params"]:
+            return mp.parent
+    return None
+
+
+def postcheck(
+    art: Path,
+    role: str | None = None,
+    *,
+    params: SftParams | None = None,
+    manifest_line: str | None = None,
+    trace_dir: Path | None = None,
+    records_dir: Path | None = None,
+    init_dir: Path | None = None,
+    src_dir: Path | None = None,
+    used: list[str] | None = None,
+) -> list[str]:
+    """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
+    art = Path(art)
+    if role is None or params is None:
+        m = M.read_manifest(art)
+        if m is None:
+            return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
+        body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
+        role, params = body["role"], SftParams.model_validate(body["params"])
+        manifest_line = m.get("tokenizer_line")
+    root = input_root(art.parents[2])
+    rd = records_dir or _find_dir(root, params.records.content_id)
+    idir = init_dir or _find_dir(root, params.init.content_id)
+    sdir = src_dir or (
+        _find_dir(root, params.chat_source.content_id) if params.chat_source else idir
+    )
+    if role == "final":
+        probs = final_problems(art, params, manifest_line, idir, sdir)
+        td = trace_dir or _sibling(art, "trace")
+        if td is None:
+            probs.append("sft.trace_matches: 짝 sft_trace 산출물을 찾지 못함")
+        else:
+            probs += trace_matches_problems(art, td)
+            probs += schedule_recompute_problems(td, params)
+        probs += ledger_problems(art)
+    elif role == "trace":
+        probs = trace_problems(art)
+        if not probs:
+            probs += schedule_recompute_problems(art, params)
+            if rd is None:
+                probs.append("sft.order_recompute: 입력 records 를 출력 루트에서 찾지 못함")
+            else:
+                probs += order_recompute_problems(art, params, rd, used)
+        probs += ledger_problems(art)
+    else:
+        return [f"모르는 역할 {role!r}"]
+    probs += absolute_path_problems(art, machine_roots(), check="sft.no_absolute_paths")
+    probs += common_artifact_problems(art, MEASURES)
+    return probs

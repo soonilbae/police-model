@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+"""시험 손잡이 — 음성 대조·시험 전용 env 를 읽는 **한 자리**(docs/design/vertical-slice.md §A6 「시험 손잡이」).
+
+켜진 실행은 measure `sft.test_knobs = {env 이름: 값}`(꺼져 있으면 null)를 남기고, spine 이 그 산출물의 승격·하류 해석을 거부(S6).
+캐시 포인터에도 올리지 않는다(정상 실행이 시험 산출물을 재사용하지 않게). 값은 쉼표로 여럿.
+"""
+
+from __future__ import annotations
+
+import os
+
+BREAK_ENV = "PMODEL_SFT_BREAK"
+NAMES = (BREAK_ENV,)
+
+
+def read() -> dict[str, str]:
+    """켜진 시험 손잡이 {env 이름: 값} — 빈 값은 꺼진 것."""
+    return {k: os.environ[k] for k in NAMES if os.environ.get(k)}
+
+
+def _items() -> list[str]:
+    return [x.strip() for x in read().get(BREAK_ENV, "").split(",") if x.strip()]
+
+
+def nondeterministic() -> bool:
+    """`nondeterministic` — 결정 조건을 켜지 않음(음성 대조)."""
+    return "nondeterministic" in _items()
+
+
+def kill_after_state() -> int | None:
+    """`kill_after_state:<걸음>` — 그 걸음의 재개 상태를 쓴 뒤 도구 프로세스를 SIGKILL(끊고 재개 시험)."""
+    for v in _items():
+        if v.startswith("kill_after_state:"):
+            return int(v.split(":", 1)[1])
+    return None
+
+
+def drop_eos() -> bool:
+    """`drop_eos` — 내보낸 generation_config.json 의 끝 토큰을 비움(checkpoint.eos_preserved·sft.turn_end_eos 음성 대조)."""
+    return "drop_eos" in _items()
+
+
+def skip_optim_resume() -> bool:
+    """`skip_optim_resume` — 재개 상태에서 옵티마이저 상태를 불러오지 않음(재개 결함 음성 대조)."""
+    return "skip_optim_resume" in _items()
+
+
+def no_record_mask() -> bool:
+    """`no_record_mask` — 패킹한 시퀀스에서 기록마다 위치 번호를 다시 세지 않음(경계 주의가 샘 — 엔진 패킹 점검이 잡아야 함, 음성 대조)."""
+    return "no_record_mask" in _items()
+
+
+def config_token() -> bool:
+    """`config_token` — 내보낸 model/config.json 의 eos_token_id 를 바꿈(sft.config_tokens_unchanged 음성 대조)."""
+    return "config_token" in _items()
+
+
+def measure() -> dict[str, str] | None:
+    return read() or None

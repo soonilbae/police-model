@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, N818, T201 — 모듈 별칭·계약 오류 이름·순위 0 진행 출력
+"""엔진 hf — 지시학습 학습 루프(docs/tools/sft.md §5·§6.1·§9 — 구현 회차 S1). 공용 학습 엔진 사본(`_vendor/pmodel_train`)의 손실 경로·재개 상태·분할 조각을 쓴다.
+
+- **한 루프 두 길**: num_gpus = 1 이면 도구 프로세스 안에서(fp32 주 가중치 + bf16 autocast), ≥ 2 면 순위 프로세스 `python -m pmodel_sft.engine <spec>` 를
+  띄워 FSDP2(MixedPrecisionPolicy bf16 계산 · fp32 줄이기)로. 두 길이 같은 `_loop` 를 부름 — 손실 정의·순서·패킹이 갈라지지 않게.
+- 걸음 s: 기록 R 개(StepPlan) → 장 r 몫 R ÷ G 를 seq_len 까지 이어 붙여(기록 경계 주의 차단 — 위치 번호 기록마다 0 부터) 시퀀스마다 순전파.
+  걸음 손실 = Σ 손실 대상 토큰 NLL ÷ 그 걸음의 손실 대상 토큰 수(장 사이 전역 — sft.md §4.3). 분할 경로는 장마다 시퀀스 수가 다를 수 있어
+  모자란 장은 표지 없는 빈 순전파로 채움(집합 연산 수를 맞춤 — 기울기 0).
+- 첫 걸음 전 자기 점검(init 가중치): 패킹 동일성(이어 붙인 손실 = 기록별 손실 합, 상대 2e-3 — 경계 주의가 새면 학습하지 않음, sft.md §11 ④ 의 같은 식).
+- 옵티마이저 계약 상수 SFT_OPT_V1 = AdamW(β 0.9·0.95 · ε 1e-8 · 감쇠 0.0) · 기울기 자르기 1.0(sft.md §6.1).
+torch·transformers 는 함수 안에서만 import 한다(공통 §A2).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+import time
+import traceback
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+SFT_OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.0, "clip_grad_norm": 1.0}
+#: 순위 실패 가운데 계약 오류 이름으로 옮기는 것
+FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented")
+
+
+class EngineFailure(Exception):
+    """학습 중 실패 — kind 는 tool.toml [errors] 이름(oom·nan_loss·param_value_not_implemented)."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind, self.message = kind, message
+
+
+def gpu_status() -> tuple[bool, int, str | None]:
+    import torch  # noqa: PLC0415
+
+    ok = torch.cuda.is_available()
+    n = torch.cuda.device_count() if ok else 0
+    return ok, n, (torch.cuda.get_device_name(0) if n else None)
+
+
+def train(
+    spec: dict[str, Any], *, num_gpus: int, log: Callable[[str], None] = print
+) -> dict[str, Any]:
+    """학습하고 spec["out_model_dir"] 에 bf16 safetensors 로 저장. 반환: trace·걸음 시간·결정 조건·자기 점검·메모리·재개 기록.
+
+    spec = {init_model_dir, tok_dir, seed, epochs, per_step, seq_len, steps_total, steps_run, lrs[T], deterministic, out_model_dir,
+            activation_checkpointing, fused_loss, restart_positions, device("cuda"|"cpu" — cpu 는 시험 전용), scratch, ck}"""
+    if num_gpus <= 1:
+        return _loop(spec, rank=0, world=1, dev_type=spec["device"], log=log)
+    from ._vendor.pmodel_train import fsdp as FS  # noqa: PLC0415
+
+    scratch = Path(spec["scratch"])
+    env = (
+        {"CUBLAS_WORKSPACE_CONFIG": os.environ["CUBLAS_WORKSPACE_CONFIG"]}
+        if os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+        else {}
+    )
+    log(
+        f"sft: 분할 학습 — 순위 {num_gpus}개({spec['device']}), 장당 한 걸음 기록 {spec['per_step'] // num_gpus}"
+    )
+    codes = FS.launch_ranks(
+        module="pmodel_sft.engine",
+        spec=spec,
+        scratch=scratch,
+        num_ranks=num_gpus,
+        env_extra=env,
+        log=log,
+    )
+    if any(c != 0 for c in codes):
+        try:
+            FS.raise_worker_failure(scratch, codes, kinds=FAILURE_KINDS)
+        except FS.WorkerFailure as e:
+            if e.kind is not None:
+                raise EngineFailure(e.kind, e.message) from e
+            raise RuntimeError(e.message) from e
+    return json.loads((scratch / FS.RESULT_NAME).read_text(encoding="utf-8"))
+
+
+def _loop(
+    spec: dict[str, Any], *, rank: int, world: int, dev_type: str, log: Callable[[str], None]
+) -> dict[str, Any]:
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from . import data as D  # noqa: PLC0415
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+    from ._vendor.pmodel_train.state import Checkpointer  # noqa: PLC0415
+
+    sharded = world > 1
+    dist = None
+    if sharded:
+        import torch.distributed as dist  # noqa: PLC0415
+
+        from ._vendor.pmodel_train import fsdp as FS  # noqa: PLC0415
+
+        rank, world, dev = FS.init_dist(Path(spec["scratch"]), dev_type)
+    else:
+        dev = torch.device("cuda:0") if dev_type == "cuda" else torch.device("cpu")
+    cuda = dev_type == "cuda"
+    torch.manual_seed(int(spec["seed"]))
+    if cuda:
+        torch.cuda.manual_seed_all(int(spec["seed"]))
+    det = DT.determinism_setup(bool(spec["deterministic"]), single_device=not sharded)
+    model, info = transformers.AutoModelForCausalLM.from_pretrained(
+        spec["init_model_dir"],
+        dtype=torch.float32,
+        attn_implementation=DT.ATTN_IMPLEMENTATION,
+        output_loading_info=True,
+    )
+    missing = list(info.get("missing_keys") or ())
+    if (
+        missing and rank == 0
+    ):  # 체크포인트에 없는 가중치는 조용히 난수 초기화됨(v1 gemma4 사고) — 크게 알림
+        log(
+            f"sft: 경고 — init 체크포인트에 없는 가중치 {len(missing)}개는 난수 초기화됨: {missing[:5]}"
+        )
+    if not sharded:
+        model.to(dev)
+    model.train()
+    if spec["activation_checkpointing"]:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    lm = LF.make_lm(model, fused=bool(spec["fused_loss"]), softcap=LF.softcap_of(model))
+    if sharded:
+        FS.shard_model(model, dev_type, world, True, root=lm)
+    autocast = not sharded  # 분할 경로는 혼합 정밀 정책(param_dtype bf16)이 맡음
+    opt = torch.optim.AdamW(
+        model.parameters(),
+        lr=float(spec["lrs"][0]) if spec["lrs"] else 0.0,
+        betas=SFT_OPT_V1["betas"],
+        eps=SFT_OPT_V1["eps"],
+        weight_decay=SFT_OPT_V1["weight_decay"],
+    )
+    cache = D.TokCache(Path(spec["tok_dir"]))
+    used = list(cache.where)
+    lengths = {r: v[1] for r, v in cache.where.items()}
+    n_loss = {r: v[2] for r, v in cache.where.items()}
+    sp = D.StepPlan(used, int(spec["epochs"]), int(spec["per_step"]), int(spec["seed"]))
+    seq_len = int(spec["seq_len"])
+    restart = bool(spec["restart_positions"])
+    if sp.total != int(spec["steps_total"]):
+        raise RuntimeError(f"걸음 계획 T {sp.total} ≠ 시작 전 검사의 {spec['steps_total']}")
+    # 자기 점검 — 패킹 동일성(init 가중치, 첫 걸음 전 · 모든 순위가 같은 입력): 걸음 1 기록 가운데 앞 둘 이상을 이어 붙임
+    first_recs = sp.step_records(1)
+    probe_ids = D.pack(first_recs, lengths, seq_len)[0] if first_recs else []
+    if len(probe_ids) < 2:
+        probe_ids = first_recs[:2]
+    probe_recs = [cache.get(r) for r in probe_ids]
+    vocab = int(model.config.get_text_config().vocab_size)
+    mchk = LF.record_mask_selfcheck(lm, probe_recs, dev, vocab, restart_positions=restart)
+    chk = LF.pack_selfcheck(lm, probe_recs, dev, autocast=autocast, restart_positions=restart)
+    chk = {**chk, "mask": mchk}
+    if mchk["ok"] is False:
+        raise EngineFailure(
+            "param_value_not_implemented",
+            f"기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다 — 앞 기록 토큰을 바꾸자 뒤 기록 은닉 상태가 {mchk['masked_change']:.3g} 만큼 바뀜"
+            f"(경계 없음 {mchk['unmasked_change']:.3g} 의 {mchk['masked_change'] / max(mchk['unmasked_change'], 1e-30):.3g} 배 — 허용 {LF.SELFCHECK_RATIO} 배 이하). "
+            "위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
+        )
+    if chk["ok"] is False:
+        raise EngineFailure(
+            "param_value_not_implemented",
+            f"기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다 — 이어 붙인 시퀀스의 손실 합 {chk['packed']:.6g} ≠ 기록별 합 "
+            f"{chk['separate']:.6g}(상대 {chk['rel']:.3g} > {LF.PACK_SELFCHECK_REL}). 위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
+        )
+    ckp = Checkpointer(
+        spec.get("ck"),
+        sharded=sharded,
+        rank=rank,
+        world=world,
+        cuda=cuda,
+        init_model_dir=spec["init_model_dir"],
+        attn=DT.ATTN_IMPLEMENTATION,
+        log=log if rank == 0 else (lambda m: None),
+    )
+    st0 = ckp.restore(model, opt)
+    trace: list[dict[str, Any]] = st0["trace"]
+    step_secs: list[float] = st0["step_seconds"]
+    first = st0["start"]
+    steps_run = int(spec["steps_run"])
+    lrs = spec["lrs"]
+    if cuda:
+        torch.cuda.reset_peak_memory_stats(dev)
+        torch.cuda.synchronize(dev)
+    t0 = time.monotonic()
+    t1 = None
+    try:
+        for s in range(first, steps_run + 1):
+            ts = time.monotonic()
+            lr = float(lrs[s - 1])
+            for g in opt.param_groups:
+                g["lr"] = lr
+            recs = sp.step_records(s)
+            n_step = sum(n_loss[r] for r in recs)
+            seqs = D.pack(D.rank_slice(recs, rank, world), lengths, seq_len)
+            n_iter = len(seqs)
+            if sharded:
+                t = torch.tensor([n_iter], dtype=torch.long, device=dev)
+                dist.all_reduce(t, op=dist.ReduceOp.MAX)
+                n_iter = int(t)
+            acc = torch.zeros((), dtype=torch.float32, device=dev)
+            for i in range(n_iter):
+                if i < len(seqs):
+                    x, lab, pos, _nl = LF.packed_inputs(
+                        [cache.get(r) for r in seqs[i]], restart_positions=restart
+                    )
+                else:  # 채움 순전파(분할 경로 — 이 장의 시퀀스가 모자람): 표지 없음 → 손실·기울기 0
+                    x, lab, pos, _nl = LF.packed_inputs(
+                        [cache.get(recs[0])], restart_positions=restart
+                    )
+                    lab.fill_(LF.IGNORE)
+                pd = None if pos is None else pos.to(dev)
+                with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                    ls = lm(x.to(dev), labels=lab.to(dev), pos=pd)
+                (
+                    ls * world / n_step
+                ).backward()  # FSDP 가 장 사이 기울기를 평균으로 줄이므로 × world → 전역 토큰 평균
+                acc += ls.detach().float()
+            if sharded:
+                dist.all_reduce(acc)
+            mean = float(acc) / n_step
+            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), SFT_OPT_V1["clip_grad_norm"])
+            opt.step()
+            opt.zero_grad(set_to_none=True)
+            if not math.isfinite(mean):
+                raise EngineFailure("nan_loss", f"걸음 {s} 의 손실이 유한한 수가 아님({mean})")
+            gn_f = float(gn.full_tensor() if hasattr(gn, "full_tensor") else gn)
+            row = {
+                "step": s,
+                "epoch": sp.epoch_of(s),
+                "records": len(recs),
+                "tokens": sum(lengths[r] for r in recs),
+                "loss_tokens": n_step,
+                "loss": mean,
+                "lr": lr,
+                "grad_norm": gn_f,
+                "clipped": gn_f > SFT_OPT_V1["clip_grad_norm"],
+            }
+            if cuda:
+                torch.cuda.synchronize(dev)
+            step_secs.append(round(time.monotonic() - ts, 6))
+            trace.append(row)
+            if s == first:
+                t1 = time.monotonic()
+            if rank == 0 and (s in (first, steps_run) or s % 50 == 0):
+                log(f"sft: 걸음 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
+            ckp.after_step(s, model, opt, trace, step_secs, 0)
+    except torch.cuda.OutOfMemoryError as e:
+        raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
+    if cuda:
+        torch.cuda.synchronize(dev)
+    t_end = time.monotonic()
+    peak = torch.cuda.max_memory_allocated(dev) / 2**20 if cuda else 0.0
+    if sharded:
+        pk = torch.tensor([peak], dtype=torch.float64, device=dev)
+        dist.all_reduce(pk, op=dist.ReduceOp.MAX)
+        peak = float(pk)
+    out_dir = spec.get("out_model_dir")
+    if out_dir:
+        if sharded:
+            full = FS.full_bf16_state(model, rank)
+            if rank == 0:
+                ref = ckp._ref or transformers.AutoModelForCausalLM.from_pretrained(
+                    spec["init_model_dir"],
+                    dtype=torch.bfloat16,
+                    attn_implementation=DT.ATTN_IMPLEMENTATION,
+                )
+                ref.load_state_dict(full, strict=True)
+                ref.config.dtype = "bfloat16"
+                ref.save_pretrained(str(out_dir), safe_serialization=True)
+                DT.share_mode(Path(out_dir))
+        else:
+            model.to(torch.bfloat16)
+            model.config.dtype = "bfloat16"
+            model.save_pretrained(str(out_dir), safe_serialization=True)
+            DT.share_mode(Path(out_dir))
+    n_run = steps_run - first + 1
+    sps = (n_run - 1) / (t_end - t1) if t1 is not None and n_run > 1 and t_end > t1 else None
+    res = {
+        "trace": trace,
+        "step_seconds": step_secs,
+        "determinism": det,
+        "pack_check": chk,
+        "peak_gpu_mb": round(float(peak), 1),
+        "train_seconds": round(t_end - t0, 3),
+        "first_step_seconds": round(t1 - t0, 3) if t1 is not None else None,
+        "steps_per_second": round(sps, 3) if sps else None,
+        "device": dev_type,
+        "checkpointing": ckp.summary(),
+    }
+    if sharded:
+        if rank == 0:
+            scratch = Path(spec["scratch"])
+            tmp = scratch / "result.json.tmp"
+            tmp.write_text(json.dumps(res, allow_nan=False), encoding="utf-8")
+            os.replace(tmp, scratch / "result.json")
+        dist.barrier()
+        dist.destroy_process_group()
+    return res
+
+
+def main(argv: list[str] | None = None) -> int:
+    """순위 프로세스 진입점(분할 학습 — train 이 띄움)."""
+    spec_path = Path((argv if argv is not None else sys.argv[1:])[0])
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    rank = int(os.environ.get("RANK", "0"))
+    scratch = Path(spec["scratch"])
+    from ._vendor.pmodel_train import fsdp as FS  # noqa: PLC0415
+
+    try:
+        _loop(
+            spec,
+            rank=rank,
+            world=int(os.environ["WORLD_SIZE"]),
+            dev_type=spec["device"],
+            log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
+        )
+        return 0
+    except BaseException as e:  # noqa: BLE001 — 순위마다 실패 이유를 파일로 남기고 비정상 종료(부모가 나머지를 정리)
+        kind = e.kind if isinstance(e, EngineFailure) else None
+        msg = e.message if isinstance(e, EngineFailure) else f"{type(e).__name__}: {e}"
+        FS.write_error(scratch, rank, kind, msg, traceback.format_exc())
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

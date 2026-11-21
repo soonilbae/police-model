@@ -1,0 +1,12 @@
+{
+  "rule": "tpl-marks-1",
+  "doc": "TPL_MARKS_V1 — 계약 상수 표(docs/tools/sft.md §4.3, D2-0045). 열쇠 = 공식 채팅 틀 글(UTF-8)의 sha256, 값 = 그 틀에 {% generation %}…{% endgeneration %} 를 응답 글·턴 끝 토큰 둘레에 넣은 표시 틀 파일. 모델 이름을 열쇠로 쓰지 않는다. 줄을 더하는 일 = 도구 판 올림.",
+  "entries": {
+    "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8": {
+      "marked_file": "tpl_marks_v1-a55ee1b1.jinja",
+      "marked_sha256": "822f3d46ed9ae8e37e2f1ae588702aeccf8210f79a5732b0c5e9b3fa907e9267",
+      "turn_end": "<|im_end|>",
+      "covers": "Qwen3 지시 판 셋의 tokenizer_config.json chat_template — 4B@1cfa9a72 · 8B@b968826d · 14B@40c06982(바이트 같음, 2026-11-21 캐시 대조). 표시 = 마지막 질문 뒤 빈 생각 구간 가지 · 생각 구간 없는 가지 · 도구 호출 가지 모두에서 응답 글(+도구 호출)·<|im_end|> 둘레, 빈 생각 구간과 턴 끝 뒤 줄바꿈은 표시 밖. 만든 법: 공식 틀의 assistant 가지에서 머리만 내고 응답 글을 gen_content 로 옮겨 한 표시 구간 안에서 냄(첫 가지는 공식 틀처럼 lstrip('\\n')) — 글이 바뀌지 않음은 기록마다 이중 대조 ① 이 확인"
+    }
+  }
+}

@@ -371,3 +371,50 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 - **가져옴**: 고정 묶음 + 바퀴마다 순서만 섞기(`data.py` 「fixed_pack_shuffled_each_epoch」 — 이 계약은 기록 순서를 바퀴마다 sha 로 섞음) · 학습률 탐침 표를 사람이 보고 값을 적는 흐름(`sft_pilot` 의 lr_sweep — 「train.lr 은 사람이 적는다」) · 응답에만 손실(v1 본 지시학습 37.2% ㉡ — 원인 아님으로 판정, 분석 §3.3 S9).
 - **버림**: 채팅 틀 없이 `질문\n답` + eos 로 묶은 파일럿 렌더(`_pack_sft`) · 경계 마스킹 없는 묶음(`boundary_masking: false` — 분석 S10 「확인 못 함」) · 저장 때 생성 설정·모델 설정 토큰 값 덮어쓰기(분석 §3.5) · 멈춤 기준 없는 긴 지시학습(공식 지시 위 1e-5·2바퀴 −6~−12%p ㉡ S7) · 기반·지시 출발을 같은 학습률로.
 - **선행 연구 비교(원칙 11 — 숫자는 옮기지 않고 관행만)**: Tülu 3 의 지시학습(응답만 손실 · 묶음 · 손실 합 정규화를 장 수 무관하게 — 이 계약의 전역 토큰 평균과 같은 동기) · TRL 의 `assistant_only_loss`(`{% generation %}` 표시 틀로 응답 구간을 얻음 — D2-0045 와 같은 방식, 이 계약은 접두 차분으로 한 번 더 대조) · 「LoRA Without Regret」(LoRA 의 알맞은 학습률은 전체 학습보다 크다 — Q2-221·Q2-226 의 근거 문단에 씀, 수치는 researcher 확인 대상) · SDFT·RL's Razor(출발 분포와의 격차가 클수록 잊음 — 분포 격차 기록 §8.3 의 까닭).
+
+
+## 26. 구현 회차 S1(2026-11-21 · tool-builder) — 구현 절
+
+> 범위: `tools/sft/`(tool.toml·생성 `[parameters]`·pyproject·README) · 공용 엔진 `packages/pmodel-train` 첫 사본(판 tr-1 — cpt 엔진을 읽어 복사, **cpt 소스 불변**) · `train` 전체 학습 경로 · 틀 옮기기 · 생각 끔 렌더 · 손실 가림(표 `TPL_MARKS_V1` + 자리표 차분 이중 대조) · 기록 경계 주의 차단 패킹 · 넘는 기록 빼고 셈 · 재개 · 내보내기(§10 1~5·7) · types.toml `sft_trace`·`training` 칸 주석·`checkpoint_lora` 「쓰지 않음」. 경보·파일럿·점검·LoRA·`train-part`·`init_points` 는 S2~S4.
+
+### 26.1 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s11_finetune/run.py`·`dsm/tools/train/{data,run}.py` 직접 읽음)
+
+| 갈래 | v1 의 것 | 이 도구 |
+|---|---|---|
+| 가져옴 ① | 고정 묶음 + 바퀴마다 순서만 섞기(`data.py` fixed_pack_shuffled_each_epoch — `random.Random(f"{seed}:{epoch}")`) | 바퀴 순서 `sha256("<seed>:<e>:<id>")`(규칙 sft-order-1 — 파이썬 난수 구현에 달리지 않게) |
+| 가져옴 ② | 학습률은 사람이 적음(`lr is None` → 멈춤 — D-0525) | `lr`·`records_per_step` null → `param_value_missing`(기본값으로 대신하지 않음) |
+| 가져옴 ③ | 토큰 회계 = 실제 input_ids 길이 합(시퀀스 × seq_len 아님) | `sft.tokens.total`·`tokens_seen` = 학습한 걸음 기록 토큰 합(채움 제외) |
+| 버림 ① 〔사고〕 | `_pack_sft`: 채팅 틀 없이 `f"{q}\n{a}" + eos` | 틀 출처의 공식 틀 렌더(생각 끔) — 평가 render-7 과 같은 프롬프트(§4.2 검사) |
+| 버림 ② 〔사고〕 | `ids = ids[:seq_len]` — 넘는 기록을 **말없이 잘라** 답 줄 없는 표적 | 넘는 기록은 빼고 셈(`sft.records.too_long`) · 몫 0.5% 넘으면 `records_too_long` |
+| 버림 ③ 〔사고〕 | `labels = input_ids` 전부(응답만 손실 아님) · `tok.pad_token = tok.eos_token` 뒤 `attention_mask = (ids != pad_id)` — **문서 끝 eos 자리를 패딩으로 가림**(eos 가 주의에서 빠짐) | 손실 = 표시 구간(응답 + 턴 끝)만 · 가림·주의를 패딩 id 비교로 만들지 않음(시퀀스 하나씩, 채움 없음 — 위치 번호로 기록 경계) |
+| 버림 ④ 〔사고〕 | `boundary_masking: false`(묶음 안 예제 사이 주의 차단 없음 — 분석 S10 「확인 못 함」) | 기록 경계 주의 차단 + 학습 전 자기 점검 둘(어긋나면 학습하지 않음 — `param_value_not_implemented`): **경계 차단 비율**(앞 기록 토큰을 바꿨을 때 뒤 기록 은닉 상태 변화 ≤ 1e-3 × 경계 없음 변화 — 크기와 무관한 자) · **패킹 동일성**(이어 붙인 손실 = 기록별 합, 상대 2e-3). 손실 비교만 두면 무작위 작은 모델에서 위치 번호를 다시 세지 않는 누수 사본이 통과함(음성 대조로 확인 — 로짓이 평평해 차가 문턱 아래) |
+| 버림 ⑤ | `trainer.save_model` + `tok.save_pretrained`(생성 설정·모델 설정 토큰 값을 토크나이저 값으로 덮어쓴 경고 — 분석 §3.5) | 틀 출처의 `generation_config.json`·`tokenizer/` 바이트 복사 · 사후 검사 `checkpoint.eos_preserved`·`sft.turn_end_eos`·`sft.config_tokens_unchanged` |
+| 버림 ⑥ | 공용 계약·상태 전이·`Path(__file__)` 기준 실제 루트·모래상자 lr 덮어쓰기 env | 입력은 파라미터 참조만 · 시험 손잡이는 knobs.py 한 자리(`sft.test_knobs` 표지) |
+
+v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 기계가 판정할 수 없다」(`dsm/.claude/agent-memory/stage-designer/feedback_stop_rule_design.md` — §8.1 조각 사슬이 판정 재료를 입력으로 받는 까닭과 같음) · gemma4 래퍼를 Causal LM 으로 열면 **오류 없이 난수 초기화**(`dsm/tools/train/run.py` 주석 — 이 도구는 `output_loading_info` 의 빠진 가중치를 크게 알림, cpt 와 같음).
+
+### 26.2 설계 범위 안의 결정(S1 — 장부 「설계 범위 안의 결정」 재료)
+
+1. **표시 틀 만드는 법**: 공식 틀의 assistant 가지에서 머리만 내고 응답 글을 `gen_content` 로 옮겨 **한 생성 표시 구간**(응답 글 + 도구 호출 + `<|im_end|>`) 안에서 냄 — jinja 표시는 제어문 경계를 넘지 못하므로. 첫 가지(마지막 질문 뒤 빈 생각 구간)는 공식 틀처럼 `lstrip('\n')`. 글이 바뀌지 않음은 기록마다 이중 대조 ① 이 확인. 파일 `rules/tpl_marks_v1-a55ee1b1.jinja`(sha 822f3d46…) · 표 `rules/tpl_marks_v1.json`(열쇠 a55ee1b1…, 턴 끝 글 `<|im_end|>`).
+2. **렌더 둘**: 공식 렌더 = transformers `apply_chat_template`(평가 eval 과 같은 함수) · 표시 틀 렌더 = 이 도구 안의 판 고정 jinja 샌드박스(transformers 와 같은 설정 — trim_blocks·lstrip_blocks·loopcontrols·tojson·raise_exception, 표시 구간 기록 확장은 이 도구의 사본). 두 렌더가 갈라지면 ① 이 잡음.
+3. **검사 순서(기록마다)**: 꼴(roles·생각 표지·자리표 표지·빈 응답) → ① 표시 글 = 공식 글 · 구간 수 = assistant 턴 수 · 구간 끝 = 턴 끝 글 → §4.2 접두(G ⊑ R 이고 **표시 틀의** 마지막 응답 시작 = len(G)) → ② 자리표 차분 = 표시 구간 → 토큰 가림. 그래서 표시 **시작**을 옮긴 사본·빈 생각 구간을 표시 안에 넣은 사본은 `template_not_prefix`, 표시 **끝**을 턴 끝 앞으로 옮긴 사본은 `mask_mismatch`(§19 시험 문안 「표시 하나를 옮긴 사본 → mask_mismatch」는 끝 표시를 옮긴 경우에 해당 — 시작 표시를 옮기면 접두 검사가 먼저 잡음).
+4. **기록 꼴 넓힘**: messages 의 칸은 role·content 만(그 밖 칸 — `reasoning_content`·`tool_calls` — 은 렌더를 바꾸므로 `records.roles` 로 거부). 자리표 표지(U+E000·U+E001)는 `template.mask_agrees` 줄의 `input_invalid`.
+5. **시작 전 검사 한 줄 더함 `template.turn_end_eos`**: 틀 출처 `model/generation_config.json` 끝 목록에 턴 끝 토큰이 없으면 시작 전에 `input_invalid`(사후 검사 `sft.turn_end_eos` 와 같은 조건 — 긴 학습 뒤에 발견하지 않게).
+6. **`inputs.records_requires` 의 판정**: manifest 에 사후 검사 결과 목록이 없으므로(사후 검사가 모두 통과해야만 manifest 를 씀 — D2-0048) 「생산자 = mix(그 requires 일곱을 postcheck 로 선언한 도구)이고 measure `mix.shares` 가 모두 ok」로 확인.
+7. **길이 초과 몫의 분모 = 몫 표집 안 기록**(표집 밖은 학습 대상이 아님). `limit` = 걸음 상한(일정은 전체 T 기준).
+8. **토큰 캐시**: 시작 전 검사의 전수 렌더·가림이 쓰는 기록의 토큰·가림을 부분 산출 폴더 `_partial/sft-tok/<서명 16자>/`(ids.i32 · mask.u8 · index.json, 완료 표지)에 씀 — 학습(순위마다)은 mmap 으로 읽음. commit 뒤 지움.
+9. **분할 경로**: 한 루프(`engine._loop`)를 한 장·순위 프로세스가 같이 부름. 장마다 시퀀스 수가 다르면 모자란 장은 표지 없는 채움 순전파(집합 연산 수를 맞춤 — 기울기 0). 걸음 손실·기울기 = 걸음 손실 대상 토큰 수로 나눔(× world — FSDP 가 장 사이 평균).
+10. **걸음 시간은 trace 밖**(`logs/step_seconds.json`) — §14 의 trace 줄 칸 목록에 `step_seconds` 가 있으나 실행마다 달라 trace 바이트 결정성·재개 바이트 같음을 깸(D2-0576 ② 와 같은 규칙, 계약 질문 ②).
+11. **장비 파라미터 이름 `headroom_share`**(cpt 와 같은 이름·같은 배선 — config `compute.train_memory_headroom_share`). `params_digest` 는 `limit` 도 뺌(같은 학습의 앞부분).
+13. **기록 검사 한 줄 더함 `records.no_special_tokens`**(data-engineer 독립 검증 지적 — 2026-11-21): 기록 글(모든 턴)에 틀 출처 토크나이저의 특수 토큰 글(special 추가 토큰 — `<|im_end|>`·`<|im_start|>`·`<|endoftext|>` …)이 있으면 `input_invalid`. 글자 그대로 두면 진짜 특수 토큰으로 토큰화돼 응답 중간 턴 끝을 손실로 가르치거나 사용자 글이 턴을 주입함(가림 대조는 문자 구간 위라 이 길을 못 봄). 생각 표지 `<think>` 는 `records.no_think`, 비특수 추가 토큰 `<tool_response>` 는 틀이 따로 다룸(§4.3 — 접두 검사).
+12. **공통 measure 다섯**(`sft.sample`·`sft.extrapolated_full`·`sft.test_knobs`·`sft.wall_seconds`·`sft.peak_rss_mb` — spine 이 읽는 공통 이름, §15 목록 밖).
+
+### 26.3 실측(㉠ 2026-11-21 — HF 캐시 판 고정 토크나이저 파일)
+
+- **기반·지시 짝의 어휘가 같지 않다**: Qwen3 4B·8B·14B 세 짝 모두 지시 판 `tokenizer.json` 에 추가 토큰 넷(`<tool_response>` 151665 · `</tool_response>` 151666 · `<think>` 151667 · `</think>` 151668)이 더 있고 기반 판에는 없다(`config.json` vocab_size 는 둘 다 151,936 — 그 id 의 임베딩 행은 기반에도 있음). §4.1 「짝은 이 조건을 만족한다」는 사실과 다르고, `edges.chat_source_vocab` 를 글자 그대로 구현하면 실제 B0·B1·2×2·학습 곡선이 모두 `chat_source_mismatch`(다른 id 4개)로 멈춘다 — 계약 질문 ①(시험 `test_real_pair_vocab_differs` 가 이 사실을 고정). S1 의 종단 시험은 기반 fixture 의 `tokenizer.json` 을 지시 판 바이트로 맞춘 합성본으로 돈다.
+- 렌더(지시 8B 틀): 다섯 턴 기록에서 앞 assistant 턴 응답 + `<|im_end|>` 가 손실, 사용자·시스템 턴의 `<|im_end|>` 는 손실 밖 · 마지막 응답 앞 줄바꿈은 틀이 지움(`render_trimmed`) · 앞 턴 응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰(`\n\n`)으로 묶여 경계 걸친 토큰 1 · 마지막 사용자 글이 `<tool_response>…</tool_response>` 면 `template_not_prefix` · 판 1 ② 규칙 사본은 한 턴에서 맞고 다턴에서 어긋남.
+- CPU 작은 모델(어휘 151,936 · hidden 16 · 층 2, 기록 40 · R 4 · 2바퀴 = 20걸음): 첫 손실 11.930(= ln 151,936) · 패킹 동일성 상대 4.7e-7 · 경계 차단 비율 점검 켬 0.0 · 끔 0.164(누수 사본은 켬 = 끔 0.164 → 거부) · 응답 토큰 몫 0.382 · 채움률 0.706(seq_len 256) · 벽시계 약 20초.
+
+### 26.4 GPU 시험 대기(장비 확정·GPU 허용 회차)
+
+실모델(Qwen3 8B) 한 장 bf16 학습 몇 걸음 · 두 번 돌려 가중치 sha 같음(CUBLAS 결정 조건 포함 — CPU 시험은 결정 조건 ① 이 뜻 없음) · 재개 바이트 같음(한 장) · 분할 8장 손실 곡선 허용오차 · 패킹 동일성 점검이 실제 Qwen3 의 sdpa·flash 경로에서 통과하는지 · 처리량(작은 R 에서 MFU — §18) · 메모리 식 ±30%(preflight ⑦ 은 S2).

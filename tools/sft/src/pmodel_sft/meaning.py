@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` — tool.toml `[measures]` 줄 주석의 기계적 사본(정본은 tool.toml, 공통 §A1).
+
+도구는 실행 때 tool.toml 을 읽지 않으므로(설치본에 없을 수 있음) 사본을 박아 두고, 같은지는 `toolspec --check` 와
+단위 시험이 본다. 손으로 쓴 설명을 더하지 않는다.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    """tool.toml 본문 → {names: {이름: 줄 주석}} (이어지는 주석 줄은 줄바꿈으로 붙임)."""
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names"))
+    names: dict[str, str] = {}
+    last: str | None = None
+    j += 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            last = m.group(1)
+            names[last] = (m.group(2) or "").rstrip()
+        else:
+            c = _COMMENT.match(lines[j])
+            if c and last is not None:
+                names[last] = (names[last] + "\n" + c.group(1).strip()).strip("\n")
+        j += 1
+    return {"names": names}
+
+
+# 아래는 생성물(tool.toml [measures] → 사본). 고칠 때는 tool.toml 을 고치고 다시 옮긴다.
+MEASURES_MEANING: dict[str, Any] = {
+    "names": {
+        "sft.records": "기록 장부 {in(혼합 기록 수), picked(몫 표집 안 — records_share 1.0 이면 in), too_long(표집 안에서 seq_len 을 넘어 뺀 수), used(쓴 기록 = picked − too_long),\ndropped_tail[바퀴마다 끝의 걸음당 기록 미만 나머지 수 — 바퀴마다 순서가 달라 버린 기록도 다름], bucket_share{domain, general, safety}(쓴 기록의 meta.mix.bucket 실현 몫 — 갈래 칸 없음은 셈 밖, 쓴 기록 0 이면 null)}",
+        "sft.records.render_trimmed": "쓴 기록 가운데 렌더된 응답 글이 기록 글과 다른 수(틀이 마지막 응답 앞 줄바꿈을 지움 — 손실 표적은 렌더된 글, sft.md §4.3)",
+        "sft.tokens": "토큰 {total(학습한 걸음 기록 토큰 합 — 채움 제외·프롬프트 포함 = final checkpoint.json tokens_seen), loss(손실 대상 토큰 합 — 응답 글 + 턴 끝), response_share(loss ÷ total),\nper_record{p50, p90, max}(쓴 기록 토큰 수 분포), pack_fill(학습한 걸음의 토큰 ÷ (장 안 이어 붙인 시퀀스 수 × seq_len))}",
+        "sft.tokens.boundary_straddle": "쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)",
+        "sft.steps": "걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}",
+        "sft.loss": "손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}",
+        "sft.lora": "LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)",
+        "sft.engine": "엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}",
+        "sft.throughput": "처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}",
+        "sft.sample": "표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null",
+        "sft.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null",
+        "sft.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
+        "sft.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
+        "sft.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+    }
+}  # GENERATED

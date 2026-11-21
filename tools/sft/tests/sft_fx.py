@@ -1,0 +1,398 @@
+# SPDX-License-Identifier: Apache-2.0
+"""sft 시험 fixture — 계약 타입 꼴(mixed_training_jsonl · checkpoint_hf)의 합성 산출물을 spine API(pmodel_core.manifest)로 쓴다.
+
+- 토크나이저·채팅 틀 = HF 캐시의 Qwen3 판 고정 사본(지시 8B@b968826d — 틀 sha a55ee1b1…, 기반 8B@49e3418f)에서 **토크나이저 파일만** 읽어 복사.
+  캐시가 없으면 이 fixture 를 쓰는 시험은 건너뜀. 가중치는 읽지 않는다.
+- 모델 = 작은 무작위 Qwen3(어휘는 Qwen3 그대로 151,936 · hidden 16 · 층 2) — train-hf 하위 프로세스(tiny_model.py)가 시드로 만듦.
+- 기록 글은 지어낸 것(원천 발췌 없음 · 기출 내용 없음). 같은 인자 → 같은 바이트(content_id).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import zstandard
+from pmodel_core import manifest as mf  # noqa: N812
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+TRAIN_PY = Path(
+    os.environ.get("PMODEL_TRAIN_HF_PYTHON") or ROOT / "envs" / "train-hf" / "bin" / "python"
+)
+HF_HUB = Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache" / "huggingface" / "hub")
+INSTRUCT_SNAP = (
+    HF_HUB / "models--Qwen--Qwen3-8B" / "snapshots" / "b968826d9c46dd6066d109eabc6255188de91218"
+)
+BASE_SNAP = (
+    HF_HUB
+    / "models--Qwen--Qwen3-8B-Base"
+    / "snapshots"
+    / "49e3418fbbbca6ecbdf9608b4d22e5a407081db4"
+)
+TOK_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt")
+QWEN3_TEMPLATE_SHA = "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+ALLOW = {a: "allow" for a in mf.RIGHT_ACTIONS}
+INSTRUCT_DECL = {
+    "arch": "qwen3",
+    "chat_template": "from_tokenizer",
+    "license": "Apache-2.0",
+    "released": "2025-04-29",
+    "thinking": {"default": "on", "off_method": "template_kwarg", "off_value": "enable_thinking"},
+}
+BASE_DECL = {
+    "arch": "qwen3",
+    "chat_template": "none",
+    "license": "Apache-2.0",
+    "released": "2025-04-29",
+    "thinking": {"default": "none", "off_method": "none", "off_value": None},
+}
+
+
+def have_assets() -> bool:
+    return (
+        TRAIN_PY.exists()
+        and all((INSTRUCT_SNAP / f).is_file() for f in TOK_FILES)
+        and all((BASE_SNAP / f).is_file() for f in TOK_FILES)
+    )
+
+
+def ref(out: Path, art: Path) -> dict[str, str]:
+    m = mf.read_manifest(art)
+    return {
+        "ref": f"art://{art.parts[-3]}/{art.parts[-2]}@test",
+        "content_id": m["content_id"],
+        "path": "<output>/" + art.relative_to(out).as_posix(),
+    }
+
+
+def commit(
+    out: Path,
+    *,
+    tool: str,
+    name: str,
+    type_: str,
+    params: dict[str, Any],
+    write,
+    parents: list[dict[str, str]] | None = None,
+    measures: dict[str, Any] | None = None,
+    tokenizer_line: str | None = None,
+    rights: dict[str, str] | None = None,
+) -> Path:
+    w = mf.ArtifactWriter(out, tool=tool, name=name)
+    write(w.path)
+    body = {
+        "tool": tool,
+        "tool_version": "0.1.0",
+        "role": "x",
+        "command": "make",
+        "contract_version": 1,
+        "params": params,
+        "params_hash_excludes": [],
+        "parents_in_run": {},
+    }
+    mf.write_resolved_config(w.path, body=body)
+    (w.path / mf.MEASURES_NAME).write_text(
+        json.dumps(measures or {}, sort_keys=True), encoding="utf-8"
+    )
+    return w.commit(
+        {
+            "contract_version": 1,
+            "resumed_from": None,
+            "derivation_key": mf.KEY_PREFIX
+            + hashlib.sha256((name + json.dumps(params, sort_keys=True)).encode()).hexdigest(),
+            "name": name,
+            "type": type_,
+            "provenance_class": "derived",
+            "parents": parents or [],
+            "producer": {
+                "tool": tool,
+                "tool_version": "0.1.0",
+                "engine": None,
+                "engine_versions": None,
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": mf.params_hash(params),
+            "resolved_config": mf.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": tokenizer_line,
+            "chat_line": None,
+            "rights": rights or ALLOW,
+            "measures": mf.MEASURES_NAME,
+        }
+    )
+
+
+def _zst(rows: list[dict[str, Any]]) -> bytes:
+    data = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode(
+        "utf-8"
+    )
+    return zstandard.ZstdCompressor(level=3, write_content_size=True).compress(data)
+
+
+def record(
+    i: int, *, turns: int = 1, system: bool = False, long: int = 0, bucket: str = "domain"
+) -> dict[str, Any]:
+    """지어낸 지시학습 기록 하나(마지막 줄 「답: …」 꼴 응답). turns = assistant 턴 수, long = 응답에 덧붙일 문장 반복 수."""
+    msgs: list[dict[str, str]] = []
+    if system:
+        msgs.append({"role": "system", "content": "당신은 법령 문답 도우미입니다."})
+    for t in range(turns):
+        msgs.append(
+            {
+                "role": "user",
+                "content": f"시험 질문 {i}-{t}: 가상의 규정 제{i % 7 + 1}조의 요건은 무엇인가?",
+            }
+        )
+        body = (
+            f"가상의 규정 제{i % 7 + 1}조는 요건 {t + 1}개를 둡니다." + " 덧붙임 문장입니다." * long
+        )
+        msgs.append({"role": "assistant", "content": f"{body}\n답: {'ABCD'[(i + t) % 4]}"})
+    return {
+        "id": f"rec-{i:05d}",
+        "task_name": "fx",
+        "messages": msgs,
+        "meta": {
+            "mix": {
+                "bucket": bucket,
+                "police": True,
+                "generated": False,
+                "reading": False,
+                "repeat": 0,
+                "input": "fx",
+            }
+        },
+    }
+
+
+def default_records(n: int = 40) -> list[dict[str, Any]]:
+    out = []
+    for i in range(n):
+        out.append(
+            record(
+                i,
+                turns=1 + (i % 3 == 0),
+                system=i % 5 == 0,
+                bucket=("domain", "general", "safety")[i % 3],
+            )
+        )
+    return out
+
+
+def make_records(
+    out: Path,
+    rows: list[dict[str, Any]],
+    *,
+    name: str = "mix-sft",
+    shares_ok: bool = True,
+    tool: str = "mix",
+    type_: str = "mixed_training_jsonl",
+) -> Path:
+    rows = sorted(rows, key=lambda r: r["id"])
+
+    def write(p: Path) -> None:
+        (p / "records").mkdir()
+        (p / "records" / "shard_000000.jsonl.zst").write_bytes(_zst(rows))
+
+    return commit(
+        out,
+        tool=tool,
+        name=name,
+        type_=type_,
+        params={
+            "fx": name,
+            "n": len(rows),
+            "h": hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest(),
+        },
+        write=write,
+        measures={
+            "mix.shares": {"total": {"ok": shares_ok, "nominal": len(rows), "realized": len(rows)}}
+        },
+    )
+
+
+def make_tiny_model(
+    dst: Path, *, seed: int = 0, gen_config: dict[str, Any] | None = None, vocab: int = 151936
+) -> None:
+    """작은 무작위 Qwen3 를 dst(model/ 자리)에 — train-hf 하위 프로세스."""
+    r = subprocess.run(
+        [
+            str(TRAIN_PY),
+            "-I",
+            str(HERE / "tiny_model.py"),
+            str(dst),
+            str(seed),
+            str(vocab),
+            json.dumps(gen_config),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+
+
+def _line(tok_dir: Path) -> str:
+    return "sha256:" + hashlib.sha256((tok_dir / "tokenizer.json").read_bytes()).hexdigest()
+
+
+def make_ckpt(
+    out: Path,
+    *,
+    name: str,
+    model_src: Path,
+    tok_src: Path,
+    declaration: dict[str, Any] | None,
+    gen_config_src: Path | None = None,
+    params_n: int = 0,
+    family: str = "qwen",
+    tok_overrides: dict[str, bytes] | None = None,
+) -> Path:
+    """checkpoint_hf 꼴(ckpt import 가 내는 칸) — model/ 은 model_src 복사, tokenizer/ 는 tok_src 의 네 파일 복사(덮어쓸 파일은 tok_overrides)."""
+
+    def write(p: Path) -> None:
+        shutil.copytree(model_src, p / "model")
+        g = p / "model" / "generation_config.json"
+        if g.exists():
+            g.unlink()
+        if gen_config_src is not None:
+            shutil.copy2(gen_config_src, g)
+        (p / "tokenizer").mkdir()
+        for f in TOK_FILES:
+            (p / "tokenizer" / f).write_bytes(
+                (tok_overrides or {}).get(f) or (tok_src / f).read_bytes()
+            )
+        line = (
+            "sha256:"
+            + hashlib.sha256((p / "tokenizer" / "tokenizer.json").read_bytes()).hexdigest()
+        )
+        (p / "tokenizer-audit.json").write_text(
+            json.dumps({"line": line, "probes": []}), encoding="utf-8"
+        )
+        meta = {
+            "format": "hf",
+            "arch": "qwen3",
+            "model_family": family,
+            "params": params_n,
+            "dtype": "bf16",
+            "init": {"mode": "pretrained", "repo": "fx/tiny", "revision": "0" * 40},
+            "tokenizer_line": line,
+            "step": 0,
+            "tokens_seen": 0,
+            "bos": {"add_bos_token": False, "conflict": False, "prefix_ids": []},
+        }
+        if declaration is not None:
+            meta["declaration"] = declaration
+        (p / "checkpoint.json").write_text(json.dumps(meta, sort_keys=True), encoding="utf-8")
+
+    tok_line = (
+        "sha256:"
+        + hashlib.sha256(
+            (tok_overrides or {}).get("tokenizer.json") or (tok_src / "tokenizer.json").read_bytes()
+        ).hexdigest()
+    )
+    return commit(
+        out,
+        tool="ckpt",
+        name=name,
+        type_="checkpoint_hf",
+        params={
+            "fx": name,
+            "decl": declaration,
+            "gen": gen_config_src is not None,
+            "fam": family,
+            "ov": sorted(tok_overrides or {}),
+        },
+        write=write,
+        tokenizer_line=tok_line,
+    )
+
+
+def bundle(
+    out: Path,
+    records: Path,
+    init: Path,
+    chat_source: Path | None,
+    *,
+    names: dict[str, str] | None = None,
+    **over: Any,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "records": ref(out, records),
+        "init": ref(out, init),
+        "chat_source": ref(out, chat_source) if chat_source is not None else None,
+        "lr": 3e-3,
+        "epochs": 2,
+        "records_per_step": 4,
+        "schedule": {"warmup_share": 0.1, "decay": "linear", "floor_share": 0.0},
+        "seq_len": 256,
+        "seed": 0,
+        "gpu_memory_gb": 80,
+    }
+    params.update(over)
+    return {
+        "bundle_version": 1,
+        "origin": {},
+        "recipe": None,
+        "outputs": names or {"final": "fx-sft", "trace": "fx-sft-trace"},
+        "params": params,
+    }
+
+
+def run_cli(
+    out: Path,
+    run_dir: Path,
+    b: dict[str, Any],
+    *,
+    env: dict[str, str] | None = None,
+    extra: list[str] | None = None,
+    timeout: int = 1800,
+) -> subprocess.CompletedProcess:
+    """CPU 구동기(cpu_cli_driver.py)로 cli 전 경로 — GPU 없이(device cpu)."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    pfile = run_dir.parent / f"{run_dir.name}.params.json"
+    pfile.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+    e = {k: v for k, v in os.environ.items() if not k.startswith("PMODEL_")}
+    e.update(
+        {
+            "PYTHONPATH": str(ROOT / "tools" / "sft" / "src"),
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+            "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+            "CUDA_VISIBLE_DEVICES": "",
+            "OMP_NUM_THREADS": "2",
+            "TOKENIZERS_PARALLELISM": "false",
+        }
+    )
+    e.update(env or {})
+    argv = [
+        str(TRAIN_PY),
+        str(HERE / "cpu_cli_driver.py"),
+        "train",
+        "--params",
+        str(pfile),
+        "--out",
+        str(out),
+        "--run-dir",
+        str(run_dir),
+        *(extra or []),
+    ]
+    return subprocess.run(
+        argv,
+        cwd=str(out.parent),
+        env=e,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def status(run_dir: Path) -> dict[str, Any]:
+    return json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
