@@ -38,7 +38,7 @@ sft:
     instruct_start_police_share_min: 0.80   # 〔사람 결정 D2-0603 ② · D2-0608〕 C 갈래(공식 지시 출발 가벼운 지시학습 — sft.instruct_start)의 혼합 S_C 에서
     #   경찰 몫 하한 **0.80 이상 — 전체 기준**(D2-0608; 옛 문구 「도메인 몫 안」 대체). S 의 police_share_min 0.60 과 다른 값 — 공식 지시 모델은 일반 지시 능력을 이미 갖춤.
     #   읽는 쪽: mix 명령 sft-instruct-start(docs/tools/mix.md §31.4 · §19.1 표 C6b) — 실키는 mix 판 9 구현 회차 MX-rw(처분 [config_reads] 와 한 커밋). 지금 이 값을 받는 레시피 단계는 없음(배선 회차 — 조율자)
-    instruct_start_general_ratio: 0.10   # 【Q2-230 사람 확인 대기 — 추천값 0.10 을 넣음(구현 회차 MX-rw), 사람이 다른 값을 고르면 고침】 S_C 의 일반 지시 몫(안전 포함 — general_ratio 의 S_C 판).
+    instruct_start_general_ratio: 0.10   # 【Q2-230 사람 확정(D2-0625) — 추천값 0.10 을 넣음(구현 회차 MX-rw), 사람이 다른 값을 고르면 고침】 S_C 의 일반 지시 몫(안전 포함 — general_ratio 의 S_C 판).
     #   경찰 ≥ 0.80(전체)이면 0.20 이하라 S 의 0.30 을 쓸 수 없음. pending 으로 두면 sft-instruct-start 가 param_value_missing 으로 멈춤. 0.10 이면 경찰 밖 도메인 ≤ 0.10(1 − 0.10 − 0.80) — 안전 0.03 은 이 안의 몫.
     #   그 밖 몫 규칙(안전 0.03·생성분·독해 상한 등)은 S 와 같은 키(mix.md §31.4 · §19.1 표 C6c). 지금 이 값을 받는 레시피 단계는 없음(배선 회차 — 조율자)
     # 【2026-11-20 사람 결정 D2-0557 ②(Q2-193 닫힘): casegen(판례 사안 적용 학습 자료)도 경찰 몫 — 단 아래 목록에 넣지 않고 덧붙임 키 police_share_extra_targets: [casegen] 를
