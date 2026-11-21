@@ -33,6 +33,7 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "preflight_check",
     "early_window_tolerance",
     "mfu_min_required",
+    "lora",
 )
 #: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로)
 COMMANDS = ("train", "stable", "pretrain", "preflight")
@@ -134,6 +135,17 @@ class DomainAlarm(BaseModel):
     acknowledged_until_tokens: int | None = Field(default=None, ge=0)
 
 
+class Lora(BaseModel):
+    """LoRA 설정(cpt.md §15.24 ② — config `cpt.lora_arm.adapter` 덩이째, 구현 회차 C-lora). `training_method = lora` ⇔ 이 칸이 있음(params.lora_fit).
+    dropout 은 0 만 구현(D2-0597 — 결정적 학습 경로), targets 는 셋 모두 구현(공용 엔진 pmodel_train.lora 의 이름 규칙)."""
+
+    model_config = _STRICT
+    r: int = Field(ge=1)
+    alpha: float = Field(gt=0)
+    targets: Literal["all_linear", "attention", "qv"]
+    dropout: float = Field(ge=0, lt=1)
+
+
 class TrainParams(BaseModel):
     model_config = _STRICT
     train: ArtRef = Field(
@@ -152,9 +164,15 @@ class TrainParams(BaseModel):
     )
     training_method: Literal["full", "lora"] = Field(
         json_schema_extra={
-            "doc": "학습 방식(config base_model.training_method)",
-            "implemented": ["full"],
+            "doc": "학습 방식(전체 학습 run 은 config base_model.training_method, LoRA 갈래 run 은 cpt.lora_arm.training_method — cpt.md §15.24 ②). lora 면 파라미터 lora 가 있어야 함",
+            "implemented": ["full", "lora"],
         }
+    )
+    lora: Lora | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config cpt.lora_arm.adapter 덩이째 — cpt.md §15.24 ②). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 기반) 학습, 산출 final·points 는 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴). 기본값(없음)이면 params 해시에서 빠짐"
+        },
     )
     gpus: int = Field(
         ge=1,

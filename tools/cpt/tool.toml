@@ -48,6 +48,13 @@ protocol = 1
 #   파라미터 forgetting_alarm·domain_alarm(stable·pretrain 만 · cache_ignore — 경보는 산출 바이트를 바꾸지 않음) · precheck inputs.probe_shape · preflight 의 probe 입력
 #   (점검 ⑤b — C4 의 「받지 않음」을 풂) · measures cpt.forgetting_watch·cpt.domain_watch(train·preflight 는 null) · 오류 forgetting_alarm·domain_alarm. train 의 학습 경로·
 #   산출 바이트는 그대로(C1·C2 골든 — measures.json 에 null 두 칸이 더해짐, cache_ignore 두 이름으로 resolved_config 의 params_hash_excludes 한 줄이 달라짐)
+#   판 3 보강(구현 회차 C-lora — §15.24, D2-0587·0590·0597·0600): training_method = lora 구현 · 파라미터 lora(기본 null 이면 params 해시에서 빠짐) · 공용 엔진
+#   packages/pmodel-train(tr-3) 의 기계 사본 _vendor/pmodel_train 을 실음(LoRA 모듈 — 소스 지문이 바뀜) · precheck params.lora_fit · edges.preflight_same 대조 칸 둘
+#   (training_method·lora — 칸 없는 옛 점검은 full·null 로 읽음) · postcheck cpt.lora_merged·cpt.lora_adapter_shape(전체 학습 산출은 training 칸·adapter/ 가 없는지만) ·
+#   cpt.merge_recompute 가 LoRA 면 대상 층 텐서 하나를 더 셈 · measures cpt.lora(전체 학습은 null) · 점검 ⑨(LoRA 점검만 — 전체 학습 점검의 checks 열쇠는 그대로) ·
+#   〔D2-0595〕 measure cpt.domain_watch 의 판정 칸(judged·low·alarm_at·ci_level)을 trace logs/domain_judgment.json 으로 옮기고 지점 구간을 ci95(계약 상수 95%)로.
+#   전체 학습(training_method = full · lora 없음) 경로는 학습·가중치·trace·checkpoint.json·state.json 바이트 그대로(C1·C2 골든) — measures.json 에 null 한 칸
+#   (cpt.lora)이 더해지고 stable·pretrain 의 cpt.domain_watch 꼴이 바뀜(끝난 stable·pretrain 산출 없음 — output/cpt 는 train 산출 둘뿐, 2026-11-21 확인)
 compatible_from = 1
 
 [source]
@@ -100,7 +107,11 @@ commands = ["train", "pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved", "cpt.declaration_inherited", "cpt.trace_matches",
-             "cpt.schedule_recompute", "cpt.ledger_closure", "cpt.doc_mask_recount", "cpt.finite_weights", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "cpt.schedule_recompute", "cpt.ledger_closure", "cpt.doc_mask_recount", "cpt.finite_weights", "cpt.lora_merged", "cpt.lora_adapter_shape",
+             "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# cpt.lora_merged·cpt.lora_adapter_shape(구현 회차 C-lora — §15.24 ⑨ 의 계약 이름 checkpoint.lora_merged 는 types.toml 에 없어 도구 범위 이름 — 계약 질문):
+#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = 기반 + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
+#   어댑터 층·모양 = lora 파라미터. 전체 학습 산출이면 training 칸·adapter/ 가 없는지
 
 [[produces]]
 type = "checkpoint_series"
@@ -109,7 +120,7 @@ commands = ["stable", "pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["series.listed", "checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
-             "cpt.points_listed", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "cpt.points_listed", "cpt.lora_merged", "cpt.lora_adapter_shape", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "checkpoint_native"
@@ -118,7 +129,7 @@ commands = ["pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved", "cpt.declaration_inherited", "cpt.schedule_recompute",
-             "cpt.merge_recompute", "cpt.ledger_closure", "cpt.finite_weights", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "cpt.merge_recompute", "cpt.ledger_closure", "cpt.finite_weights", "cpt.lora_merged", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "cpt_train_state"
@@ -146,7 +157,7 @@ postcheck = ["trace.shape", "trace.data_order", "cpt.order_recompute", "cpt.no_a
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
-items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
+items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.implemented", "params.lora_fit", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "edges.tokenizer_line", "edges.doc_sep", "edges.bos_prefix", "edges.preflight_same", "edges.preflight_mfu", "edges.doc_index", "edges.anneal_phase", "edges.seq_len", "edges.resume_same", "params.no_rewarm", "tokenizer.probes_match", "inputs.probe_shape", "upstream.revoked", "rights.train_allowed",
          "env.engine_present", "env.gpu", "env.memory_estimate", "env.disk_free", "output.dir_writable", "output.by_key"]
 
@@ -155,7 +166,8 @@ train = { type = "object", required = true, fields = { ref = "string", content_i
 init = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "시작 체크포인트 checkpoint_hf 참조 — spine 이 넣음" }
 engine = { type = "string", enum = ["hf", "automodel", "megatron"], default = "hf", doc = "학습 엔진", implemented = ["hf"] }
 schedule = { type = "object", required = true, fields = { budget_tokens = "int?", seq_len = "int", micro_batch = "int", grad_accum = "int", lr_peak = "float?", warmup_steps = "int?", warmup_share = "float?", warmup_min_steps = "int?", decay = "enum(linear_to_zero|wsd|warmup_stable)", seed = "int", dtype = "enum(bf16|fp32)" }, doc = "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값, 본 크기는 cpt.training.schedule — 판 3 꼴 wsd·warmup_stable·budget_tokens null, docs/tools/cpt.md §15.12)" }
-training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(config base_model.training_method)", implemented = ["full"] }
+training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(전체 학습 run 은 config base_model.training_method, LoRA 갈래 run 은 cpt.lora_arm.training_method — cpt.md §15.24 ②). lora 면 파라미터 lora 가 있어야 함", implemented = ["full", "lora"] }
+lora = { type = "object", required = false, nullable = true, fields = { r = "int", alpha = "float", targets = "enum(all_linear|attention|qv)", dropout = "float" }, doc = "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config cpt.lora_arm.adapter 덩이째 — cpt.md §15.24 ②). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 기반) 학습, 산출 final·points 는 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴). 기본값(없음)이면 params 해시에서 빠짐" }
 gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)" }
 gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB)" }
 headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "config compute.train_memory_headroom_share — 활성값·조각 여유 몫(0 이상 1 미만). 장당 필요 추정이 (1 − 이 값) × gpu_memory_gb 를 넘으면 gpu_memory_insufficient. 기본 0.10 은 옛 상수 0.9 와 같은 판정을 하는 호환용(레시피 run 은 config 값을 실음). 사전 검사에만 쓰여 산출 바이트를 바꾸지 않으므로 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.2)" }
@@ -210,7 +222,8 @@ names = [
   "cpt.plan",                          # (판 3 C4 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {steps_total, step_tokens, tokens_total, phases, warmup_steps, anneal_start_step, eval_points, merge_points, resume_every_tokens, doc_mask, seq_start_bos, device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule}, blend_adequacy(blend 점검표 값 그대로 — 없으면 null), preflight{steps, share}}
   "cpt.schedule",                      # (판 3) 학습률 일정 {decay, warmup_steps, anneal_start_step(wsd 만 — 아니면 null), floor{name, lr}(wsd 바닥 · linear_to_zero 는 zero · warmup_stable 은 null = 바닥 없음), lr_end(마지막 걸음 학습률)}
   "cpt.forgetting_watch",              # (판 3 C5 — stable·pretrain 만, train·preflight 는 null) 일반 능력 망각 감시 {points[{tokens, avg(경보 평균 — part = forgetting_watch · in_alarm_avg 벤치 정확도의 단순 평균), drop_pp(기준점 평균 − 지금, %p), ci(문항 단위 짝 재표집 95% — 벤치 안에서 문항을 다시 뽑음, 반복 1,000·씨앗 고정), by_bench{벤치: {acc, base, diff_pp, questions, in_alarm_avg}}}], baseline{avg, by_bench, benches_in_avg, probe_vs_eval(점검 ⑤b — 줄 단위 고른 보기 일치율·경보 평균 차·개발 기출 차·동점 줄 수)}, ci_level, boot_reps} — 기준점 = 첫 걸음 전 init 을 이 도구가 잰 값. 경보·인정과 무관하게 같은 값(인정 기록은 logs/alarm_ack.json)
-  "cpt.domain_watch",                  # (판 3 C5 — stable·pretrain 만, train·preflight 는 null) 개발 기출 감시 {part_present(망각 문항에 domain_watch 줄이 있나 — 없으면 points 빈 목록·baseline null), points[{tokens, acc, diff_pp(문항 짝지은 차 지금 − init 의 평균, %p), ci(묶음 = group_id 재표집, 수준 = domain_alarm.ci_level — 경보 설정이 없으면 0.95), judged(토큰 > domain_alarm.after_tokens), low(judged 이고 구간 상한 < 0)}], baseline{acc, questions, groups}, alarm_at(인정과 무관하게 연속 consecutive 번 「뚜렷이 낮음」이 처음 닿은 지점 토큰 — 없으면 null), ci_level, boot_reps} — judged·low·alarm_at 은 경보 설정(domain_alarm)이 없으면 null
+  "cpt.domain_watch",                  # (판 3 C5 — stable·pretrain 만, train·preflight 는 null) 개발 기출 감시 {part_present(망각 문항에 domain_watch 줄이 있나 — 없으면 points 빈 목록·baseline null), points[{tokens, acc, diff_pp(문항 짝지은 차 지금 − init 의 평균, %p), ci95(묶음 = group_id 재표집 95% 구간 — 수준은 계약 상수, 경보 설정과 무관)}], baseline{acc, questions, groups}, boot_reps} — 경보 설정·인정과 무관하게 같은 값. 〔C-lora — D2-0595〕 판정 칸(judged·low·alarm_at — 경보 설정 domain_alarm 의 after_tokens·consecutive·ci_level 로 셈)은 measure 가 아니라 trace logs/domain_judgment.json
+  "cpt.lora",                          # (판 3 C-lora — §15.24 ⑨) LoRA {r, alpha, targets, dropout, scale(alpha ÷ r), target_layers(대상 선형 층 수), trainable_params(어댑터 매개변수 수 P_a = Σ r × (in + out)), trainable_share(P_a ÷ init 매개변수)} — 전체 학습(training_method = full)이면 null(재지 않음)
 ]
 
 [errors]

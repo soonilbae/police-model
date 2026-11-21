@@ -209,6 +209,20 @@ def _ckpt_meta(
     }
 
 
+def _lora_extra(p: Any, d: Path) -> dict[str, Any]:
+    """LoRA 체크포인트 한 벌의 checkpoint.json training 칸(adapter_sha256 = d/adapter/ 파일 sha256 — cpt.md §15.24 ⑤). 전체 학습은 칸 없음."""
+    if p.lora is None:
+        return {}
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    sha = LR.file_sha256(d / "adapter" / LR.ADAPTER_WEIGHTS)
+    if (
+        knobs.lora_break() == "adapter_sha"
+    ):  # 시험 손잡이 — 적은 sha 를 틀리게(cpt.lora_merged 음성 대조)
+        sha = "0" * 64
+    return {"training": checks.training_meta(p, sha)}
+
+
 def _drop_eos(model_dir: Path) -> None:
     """시험 손잡이 drop_eos — 내보낸 생성 설정의 끝 토큰을 비움(사후 검사 cpt.eos_preserved 음성 대조)."""
     g = model_dir / "generation_config.json"
@@ -268,8 +282,13 @@ def watch_spec(
     }
 
 
-def watch_measures(plan: checks.Plan, w: dict[str, Any]) -> dict[str, Any]:
-    """부분 산출 폴더의 기준점·지점 고른 보기 → measure cpt.forgetting_watch·cpt.domain_watch(경보·인정과 무관하게 같은 값 — §15.8)."""
+def watch_measures(
+    plan: checks.Plan, w: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """부분 산출 폴더의 기준점·지점 고른 보기 → (measure cpt.forgetting_watch·cpt.domain_watch, 개발 기출 판정 logs 문서 | None).
+    measure 는 경보·인정·경보 설정과 무관하게 같은 값(§15.8 · §15.8a 〔D2-0595 — 처분 (b)〕): 개발 기출 지점 = {tokens, acc, diff_pp, ci95}(구간 수준은 계약 상수
+    95% — ci_level 은 판정에만). 판정 칸(judged·low·alarm_at — 실행 열쇠 밖 설정 domain_alarm 의 after_tokens·consecutive·ci_level 로 셈)은 trace 산출
+    logs/domain_judgment.json 으로(설정이 없거나 개발 기출 부분이 없으면 None)."""
     from . import forget as FG  # noqa: PLC0415
     from .engines import watch as W  # noqa: PLC0415
 
@@ -279,25 +298,60 @@ def watch_measures(plan: checks.Plan, w: dict[str, Any]) -> dict[str, Any]:
     if base is None:
         raise Fail("internal_error", "망각 문항 기준점 결과가 부분 산출 폴더에 없음", item="watch")
     meta = json.loads(Path(w["meta"]).read_text(encoding="utf-8"))
-    book = FG.Book(
-        meta["lines"],
-        meta["benches"],
-        base["picks"],
-        float(w["domain_level"] or FG.FORGET_CI_LEVEL),
-    )
-    for st in w["points"]:
-        tok = st * w["step_tokens"]
-        if tok not in pts:
-            raise Fail(
-                "internal_error", f"평가 지점 {tok} 토큰의 망각 채점 결과가 없음", item="watch"
-            )
-        book.add(tok, pts[tok])
-    return FG.measures_of(
-        book,
-        p.forgetting_alarm.model_dump() if p.forgetting_alarm else None,
-        p.domain_alarm.model_dump() if p.domain_alarm else None,
-        base["check"],
-    )
+
+    def book_at(level: float) -> Any:
+        bk = FG.Book(meta["lines"], meta["benches"], base["picks"], level)
+        for st in w["points"]:
+            tok = st * w["step_tokens"]
+            if tok not in pts:
+                raise Fail(
+                    "internal_error",
+                    f"평가 지점 {tok} 토큰의 망각 채점 결과가 없음",
+                    item="watch",
+                )
+            bk.add(tok, pts[tok])
+        return bk
+
+    fa = p.forgetting_alarm.model_dump() if p.forgetting_alarm else None
+    book95 = book_at(FG.FORGET_CI_LEVEL)
+    out = FG.measures_of(book95, fa, None, base["check"])
+    dw = out["cpt.domain_watch"]
+    if dw.get("part_present"):
+        out["cpt.domain_watch"] = {
+            "part_present": True,
+            "points": [
+                {
+                    "tokens": pt["tokens"],
+                    "acc": pt["acc"],
+                    "diff_pp": pt["diff_pp"],
+                    "ci95": pt["ci"],
+                }
+                for pt in dw["points"]
+            ],
+            "baseline": dw["baseline"],
+            "boot_reps": dw["boot_reps"],
+        }
+    else:
+        out["cpt.domain_watch"] = {"part_present": False, "points": [], "baseline": None}
+    da = p.domain_alarm.model_dump() if p.domain_alarm else None
+    judgment = None
+    if da is not None and dw.get("part_present"):
+        level = float(da["ci_level"])
+        bk = book95 if level == FG.FORGET_CI_LEVEL else book_at(level)
+        dpts = bk.dpoints()
+        flags = FG.domain_flags(dpts, da)
+        judgment = {
+            "ci_level": level,
+            "after_tokens": da["after_tokens"],
+            "consecutive": da["consecutive"],
+            "points": [
+                {"tokens": pt["tokens"], "ci": pt["ci"], "judged": f["judged"], "low": f["low"]}
+                for pt, f in zip(dpts, flags, strict=True)
+            ],
+            "alarm_at": FG.domain_alarm_at(dpts, da, None),
+            "note": "개발 기출 경보 판정(경보 설정 domain_alarm 으로 셈 — 실행 열쇠 밖이라 measure 가 아니라 logs, cpt.md §15.8a 〔D2-0595〕). alarm_at = 인정과 무관하게 연속 consecutive 번 「뚜렷이 낮음」이 처음 닿은 지점",
+        }
+    return out, judgment
 
 
 def run_train(
@@ -333,7 +387,8 @@ def run_train(
     partial = out / PARTIAL_DIR / plan.keys["trace"].split(":")[-1]
     scratch = partial / "scratch"
     final_model = partial / "final_model"
-    for d in (scratch, final_model):
+    final_adapter = partial / "final_adapter"
+    for d in (scratch, final_model, final_adapter):
         shutil.rmtree(d, ignore_errors=True)
     resumed_from_state = p.resume_from is not None and command == "pretrain"
     ck = None
@@ -354,6 +409,17 @@ def run_train(
             "kill_after_state": knobs.kill_after_state(),
         }
     watch = None
+    # LoRA(cpt.md §15.24 — 구현 회차 C-lora): 어댑터 설정·A 초기값 씨앗(schedule.seed 에서 따로 흐름)·final 의 adapter/ 자리
+    lora = (
+        {
+            "spec": p.lora.model_dump(mode="json"),
+            "seed": s.seed,
+            "base_ref": p.init.content_id,
+            "adapter_out": str(final_adapter),
+        }
+        if p.lora is not None
+        else None
+    )
     try:
         # 망각 문항 채점·경보·점검 ⑤b(stable·pretrain — cpt.md §15.8·§15.8a·§15.9 ⑤b, 구현 회차 C5)
         if command in checks.SERIES_COMMANDS:
@@ -408,15 +474,28 @@ def run_train(
                 **({"ck": ck} if ck is not None else {}),
                 **({"tokens_path": tokens_path} if tokens_path is not None else {}),
                 **({"watch": watch} if watch is not None else {}),
+                **({"lora": lora} if lora is not None else {}),
             )
         except hf.EngineFailure as e:
             raise Fail(e.kind, e.message, item="train") from e
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     # 산출 쓰기 자리는 학습이 끝난 뒤에 만듦(학습 중 죽으면 출력 루트에 빈 `_tmp-` 가 남지 않게)
+    if (
+        lora is not None
+    ):  # 엔진이 단 어댑터 매개변수 수 = 시작 전 검사가 init 가중치 머리에서 센 P_a(대상 층 고르기 규칙이 두 자리에서 같은지)
+        got = (res.get("lora") or {}).get("trainable_params")
+        if got != plan.lora_params:
+            raise Fail(
+                "internal_error",
+                f"LoRA 학습 매개변수 수 {got} ≠ 시작 전 검사가 센 {plan.lora_params}(대상 층 고르기가 엔진과 다름)",
+                item="train",
+            )
     writers = {r: M.ArtifactWriter(out, tool=TOOL, name=names[r]) for r in roles}
     if "final" in roles:
         _link_tree(final_model, writers["final"].path / "model")
+        if lora is not None:
+            _link_tree(final_adapter, writers["final"].path / "adapter")
     trace = res["trace"]
     used_seq = plan.steps_run * per_step
     tokens_seen = trace[-1]["tokens"]
@@ -458,6 +537,15 @@ def run_train(
                 "last_step": span.last,
             },
         )
+    watch_m, judgment = (
+        watch_measures(plan, watch)
+        if watch is not None
+        else ({"cpt.forgetting_watch": None, "cpt.domain_watch": None}, None)
+    )
+    if (
+        judgment is not None
+    ):  # 개발 기출 판정 칸(경보 설정으로 셈 — 정체 밖 logs, §15.8a 〔D2-0595〕)
+        write_json(w_trace.path / M.LOGS_DIR / "domain_judgment.json", judgment)
     if (
         watch is not None
     ):  # 채점 시간·재사용(logs/ — 정체 밖) · 사람 인정 기록은 logs 에만(measure 를 같게 두려고 — §15.8)
@@ -481,7 +569,7 @@ def run_train(
         _copy_tokenizer(plan.init_dir, w_final.path)
         write_json(
             w_final.path / "checkpoint.json",
-            _ckpt_meta(plan, init_meta, plan.steps_run, tokens_seen, {}),
+            _ckpt_meta(plan, init_meta, plan.steps_run, tokens_seen, _lora_extra(p, w_final.path)),
         )
         if knobs.drop_eos():
             _drop_eos(w_final.path / "model")
@@ -506,7 +594,10 @@ def run_train(
             if knobs.drop_eos():
                 _drop_eos(dst / "model")
             _copy_tokenizer(plan.init_dir, dst)
-            write_json(dst / "checkpoint.json", _ckpt_meta(plan, init_meta, st, tok, {}))
+            write_json(
+                dst / "checkpoint.json",
+                _ckpt_meta(plan, init_meta, st, tok, _lora_extra(p, dst)),
+            )
             series.append(
                 {
                     "tokens_seen": tok,
@@ -543,7 +634,15 @@ def run_train(
                 init_meta,
                 last_m,
                 last_m * step_tok,
-                {"merge": {k: merge_info[k] for k in ("rule", "k", "member_steps", "mean")}},
+                {
+                    "merge": {k: merge_info[k] for k in ("rule", "k", "member_steps", "mean")},
+                    # LoRA — 병합 가중치끼리의 평균(어댑터를 따로 평균하지 않음 — cpt.md §15.24 ⑤), 어댑터 파일 없음
+                    **(
+                        {"training": checks.training_meta(p, None, merged=True)}
+                        if p.lora is not None
+                        else {}
+                    ),
+                },
             ),
         )
         if knobs.drop_eos():
@@ -566,6 +665,12 @@ def run_train(
                 "params_digest": SR.resume_digest(checks.params_for_identity(p)),
                 # 상태 꼴 — 한 장 경로 torch.save(model.pt·optim.pt) | 분할 경로 DCP 분할 파일(같은 장 수로만 이어 감 — §15.14)
                 "format": "torch_save" if (w_st.path / "state" / "model.pt").is_file() else "dcp",
+                # LoRA 상태(어댑터·그 옵티마이저 상태만 — cpt.md §15.24 ⑤). 전체 학습 상태는 칸 없음(없으면 full — 판 3 바이트 그대로)
+                **(
+                    {"training_method": "lora", "lora": p.lora.model_dump(mode="json")}
+                    if p.lora is not None
+                    else {}
+                ),
             },
         )
     # ── measures ──
@@ -678,11 +783,9 @@ def run_train(
         "cpt.preflight": None,
         "cpt.plan": None,
         # 학습 중 망각·개발 기출 감시(stable·pretrain — §15.8·§15.8a). train 은 null(감시하지 않는 명령)
-        **(
-            watch_measures(plan, watch)
-            if watch is not None
-            else {"cpt.forgetting_watch": None, "cpt.domain_watch": None}
-        ),
+        **watch_m,
+        # LoRA(cpt.md §15.24 ⑨) — 전체 학습이면 null(재지 않음)
+        "cpt.lora": checks.lora_measure(plan, p, int(init_meta.get("params") or 0)),
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]

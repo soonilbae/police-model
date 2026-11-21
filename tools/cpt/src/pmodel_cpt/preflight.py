@@ -12,6 +12,8 @@
   3 회 — 같은 걸음 결정 조건 끔(⑥ 결정 비용 — 보고)
   4 회 — 같은 걸음 마스킹 끔(⑦ — doc_mask = true 일 때만)
 ⑧ 은 접두 있는 학습 자료만 init 모델 추론(엔진 prefix_probe). 판정은 `judge` 한 곳 — 사후 검사 `cpt.preflight_recompute` 가 같은 함수로 measure 에서 다시 냄.
+⑨(LoRA 만 — cpt.md §15.24 ⑦, 구현 회차 C-lora): 1 회 마지막 걸음 뒤 어댑터를 단 모델의 한 묶음 손실(엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 같은 묶음 손실
+(엔진 merged_probe_loss) — 상대 LORA_MERGE_REL_TOL 안. 전체 학습 점검의 checks 에는 ⑨ 열쇠가 없음(판 3 꼴 그대로).
 """
 
 from __future__ import annotations
@@ -33,6 +35,10 @@ from .runtime import Fail, Finding, iter_jsonl_zst, peak_rss_mb, rights_min, rig
 
 #: 점검 번호(report.json checks · measure cpt.preflight.checks 의 열쇠 — cpt.md §15.13 「①…④, ⑤a, ⑤b, ⑥…⑧」)
 CHECK_IDS = ("①", "②", "③", "④", "⑤a", "⑤b", "⑥", "⑦", "⑧")
+#: LoRA 점검만 더하는 번호(cpt.md §15.24 ⑦ — 병합 동일성)
+LORA_CHECK_IDS = ("⑨",)
+#: ⑨ 어댑터 단 모델 대 병합 가중치 모델의 같은 묶음 손실 — 상대 허용(bf16, cpt.md §15.24 ⑦)
+LORA_MERGE_REL_TOL = 2e-3
 #: ① 첫 걸음 손실 대 모델 자신의 손실 — 상대 허용(bf16, cpt.md §15.6 ②)
 FIRST_LOSS_REL_TOL = 2e-3
 #: ② 걸음별 학습률 대 §15.4 식 — 상대 허용
@@ -353,7 +359,21 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
         )
     else:
         res["⑧"] = "pass"
-    return {k: res[k] for k in CHECK_IDS}, why
+    ids = CHECK_IDS
+    if "⑨" in m:  # LoRA 점검(cpt.md §15.24 ⑦) — 병합 동일성
+        ids = CHECK_IDS + LORA_CHECK_IDS
+        c9 = m.get("⑨") or {}
+        if c9.get("rel_diff") is not None and c9["rel_diff"] <= c9.get(
+            "tolerance", LORA_MERGE_REL_TOL
+        ):
+            res["⑨"] = "pass"
+        else:
+            res["⑨"] = "fail"
+            why["⑨"] = (
+                f"어댑터를 단 모델의 손실 {c9.get('loss_adapter')} 과 내보낸 병합 가중치 모델의 같은 묶음 손실 {c9.get('loss_merged')} 이 "
+                f"상대 {c9.get('rel_diff')} 만큼 다름(허용 {c9.get('tolerance', LORA_MERGE_REL_TOL)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
+            )
+    return {k: res[k] for k in ids}, why
 
 
 # ══════════════════════════ 실행 ══════════════════════════
@@ -433,18 +453,38 @@ def _probe_seqs(tokens_path: Path, doc_starts: Any, n_seq: int, seq_len: int) ->
     return out
 
 
+def _step_seqs(
+    tokens_path: Path, step: int, per_step: int, seq_len: int, k: int
+) -> list[list[int]]:
+    """걸음 step 의 첫 k 시퀀스(학습 열 파일 — ⑨ 묶음)."""
+    import array as _arr  # noqa: PLC0415
+
+    out: list[list[int]] = []
+    with open(tokens_path, "rb") as f:
+        for i in range(k):
+            f.seek(((step - 1) * per_step + i) * seq_len * 4)
+            a = _arr.array("i")
+            a.frombytes(f.read(seq_len * 4))
+            out.append(list(a))
+    return out
+
+
 def _point_dir_problems(
     pt: Path, plan: checks.Plan, init_meta: dict[str, Any], step: int, tok: int
 ) -> tuple[list[str], list[str]]:
     """⑤a 내보낸 지점의 꼴(checkpoint_series 지점 — checkpoint.files_present·meta_shape) · ④ 뒤 칸(토크나이저·선언 이어받음)."""
     from .ckcheck import checkpoint_problems  # noqa: PLC0415
-    from .cli import _ckpt_meta, _copy_tokenizer  # noqa: PLC0415
+    from .cli import _ckpt_meta, _copy_tokenizer, _lora_extra  # noqa: PLC0415
 
+    assert plan.params is not None
     pt.mkdir(parents=True, exist_ok=True)
     # 실패 뒤 같은 명령을 다시 돌리면 앞 run 이 복사한 것이 남아 있음
     shutil.rmtree(pt / "tokenizer", ignore_errors=True)
     _copy_tokenizer(plan.init_dir, pt)
-    write_json(pt / "checkpoint.json", _ckpt_meta(plan, init_meta, step, tok, {}))
+    write_json(
+        pt / "checkpoint.json",
+        _ckpt_meta(plan, init_meta, step, tok, _lora_extra(plan.params, pt)),
+    )
     shape = [
         x
         for x in checkpoint_problems(
@@ -452,6 +492,8 @@ def _point_dir_problems(
         )
         if x.startswith(("checkpoint.files_present", "checkpoint.meta_shape"))
     ]
+    # LoRA 지점(cpt.md §15.24 ⑦ ⑤a) — 병합 가중치 꼴·어댑터 모양·병합 = 기반 + 배율 · B · A
+    shape += checks.lora_artifact_problems(pt, plan.params, plan.init_dir)
     inh = checks.inherited_problems(pt, plan.init_dir)
     tok_files = (
         []
@@ -535,6 +577,19 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "tokens_path": str(asm["path"]),
             "out_model_dir": None,
         }
+        # LoRA(cpt.md §15.24 — 같은 설정으로 짧게): 엔진 네 회 모두 어댑터 학습, 1 회만 ⑨ (가) 손실을 잼
+        lora = (
+            {
+                "spec": p.lora.model_dump(mode="json"),
+                "seed": s.seed,
+                "base_ref": p.init.content_id,
+                "adapter_out": None,
+            }
+            if p.lora is not None
+            else None
+        )
+        if lora is not None:
+            common["lora"] = lora
         starts = asm["doc_starts"] if p.doc_mask else None
         key = plan.keys["report"]
         # 점검 ⑤b — probe 를 받으면 1 회의 첫 걸음 전(init 가중치)에 채점해 eval 기준 점수와 대조(판정은 judge — 산출 전에, 구현 회차 C5)
@@ -591,6 +646,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                     kill_after_state=knobs.kill_after_state(),
                 ),
                 **({"watch": wspec} if wspec is not None else {}),
+                **({"lora": {**lora, "merge_probe": True}} if lora is not None else {}),
             )
         except Fail as e:  # 점검 ⑤b 가 어긋나면 엔진이 1 회 첫 걸음 전에 멈춤 — 짧은 학습을 하지 않고 점검 번호로 알림(산출 없음)
             if e.error_type != "preflight_check_failed":
@@ -664,6 +720,32 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         # ⑤a·④ 뒤 칸 — 내보낸 지점(작업 자리, 산출 아님)
         pt = partial / "points" / str(n * step_tok)
         shape, tail = _point_dir_problems(pt, plan, init_meta, n, n * step_tok)
+        # ⑨ (나) — 내보낸 병합 가중치를 새로 올려 (가) 와 같은 묶음(마지막 걸음 첫 시퀀스들)의 손실(LoRA 만)
+        c9 = None
+        if lora is not None:
+            lp = (r1.get("lora") or {}).get("merge_probe") or {}
+            k9 = int(lp.get("sequences") or 0)
+            seqs = _step_seqs(Path(asm["path"]), n, per_step, s.seq_len, k9)
+            lm9 = (
+                hf.merged_probe_loss(
+                    model_dir=pt / "model",
+                    tokens=seqs,
+                    dtype=s.dtype,
+                    device=r1.get("device") or "cuda",
+                )
+                if seqs
+                else None
+            )
+            la9 = lp.get("loss")
+            c9 = {
+                "step": n,
+                "sequences": k9,
+                "loss_adapter": la9,
+                "loss_merged": lm9,
+                "rel_diff": _rel(lm9, la9) if la9 is not None and lm9 is not None else None,
+                "tolerance": LORA_MERGE_REL_TOL,
+                "rule": "마지막 걸음 첫 시퀀스 묶음 — 어댑터를 단 모델(학습 엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 모델 자신의 손실(표지 = 다음 토큰, 마스킹 없음)",
+            }
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -722,12 +804,18 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     peak_tf = p.gpu_peak_tflops
     assert peak_tf is not None
     tps = thr.get("tokens_per_s")
-    mfu = (6 * n_par * tps / (p.num_gpus * peak_tf * 1e12)) if tps and n_par else None
+    if plan.lora_params is None:
+        flops_tok = 6 * n_par
+        rule = "6 × 매개변수 × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — 분석 §5.4 근사"
+    else:  # LoRA 근사(cpt.md §15.24 ⑧ — 동결 가중치의 기울기를 셈하지 않음)
+        flops_tok = 4 * n_par + 6 * plan.lora_params
+        rule = "LoRA 근사: (4 × 매개변수 + 6 × 어댑터 매개변수) × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — cpt.md §15.24 ⑧"
+    mfu = (flops_tok * tps / (p.num_gpus * peak_tf * 1e12)) if tps and n_par else None
     thr.update(
         {
             "mfu": mfu,
             "mfu_below_report": (mfu < pc.mfu_report_below) if mfu is not None else None,
-            "mfu_rule": "6 × 매개변수 × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — 분석 §5.4 근사",
+            "mfu_rule": rule,
             "why_null": None
             if mfu is not None
             else "걸음 시간 또는 매개변수 수가 없어 MFU 를 셈하지 못함",
@@ -765,6 +853,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         state_out=False,
         final=True,
         merged=merge_pts is not None,
+        lora_params=plan.lora_params,
     )
     try:
         free = shutil.disk_usage(out).free
@@ -797,8 +886,10 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "rule": "1 − (켬 tok/s ÷ 끔 tok/s) = 1 − 끔 걸음 시간 ÷ 켬 걸음 시간(같은 걸음 — 상태 k 에서)",
     }
     detail = {"①": c1, "②": c2, "③": c3, "④": c4, "⑤a": c5a, "⑤b": c5b, "⑥": c6, "⑦": c7, "⑧": c8}
+    if c9 is not None:
+        detail["⑨"] = c9
     verdict, why = judge(detail)
-    failed = [c for c in CHECK_IDS if verdict[c] == "fail"]
+    failed = [c for c in verdict if verdict[c] == "fail"]
     if failed:
         # 산출을 내지 않음(실패한 점검이 승인될 길이 없게 — §15.9 오류). 부분 산출은 남김(원인 조사 재료 — 같은 열쇠로 다시 돌리면 비움)
         raise _PrecheckFailed(
@@ -914,6 +1005,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "cpt.disk": plan.disk,
             "cpt.preflight": pf_measure,
             "cpt.plan": plan_doc,
+            "cpt.lora": checks.lora_measure(plan, p, n_par),
         }
     )
     if sample is not None:
@@ -1100,7 +1192,9 @@ def shape_problems(art: Path) -> list[str]:
         probs.append(f"preflight.shape: inputs {ins!r} 가 {{train, init}} content_id 꼴이 아님")
     chk = rep.get("checks") or {}
     bad = {k: v for k, v in chk.items() if v not in ("pass", "report")}
-    if bad or sorted(chk) != sorted(CHECK_IDS):
+    lora_eq = (rep.get("equipment") or {}).get("training_method") == "lora"
+    ids = CHECK_IDS + LORA_CHECK_IDS if lora_eq else CHECK_IDS
+    if bad or sorted(chk) != sorted(ids):
         probs.append(
             f"preflight.shape: checks 열쇠·값이 계약과 다름(값은 pass | report — fail 은 산출이 없음): {chk!r}"
         )

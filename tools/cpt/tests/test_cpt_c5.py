@@ -656,8 +656,12 @@ def test_domain_alarm_single_low_continues_two_consecutive_stop(c5_world):
         knob="watch_flip:domain_watch:640:640",
     )
     C3._ok(r)
-    dw = _measures(root, _status(rd))["cpt.domain_watch"]
-    assert [p["low"] for p in dw["points"] if p["judged"]] == [True, False, False] and dw[
+    st1 = _status(rd)
+    dw = _measures(root, st1)["cpt.domain_watch"]
+    # 〔C-lora — D2-0595〕 판정 칸은 measure 가 아니라 trace logs/domain_judgment.json(measure 는 ci95 만 — 경보 설정과 무관)
+    assert all(set(p) == {"tokens", "acc", "diff_pp", "ci95"} for p in dw["points"]), dw
+    dj = json.loads((root / st1["trace"] / "logs" / "domain_judgment.json").read_text())
+    assert [p["low"] for p in dj["points"] if p["judged"]] == [True, False, False] and dj[
         "alarm_at"
     ] is None
     root2, rd2, r2 = _alarm_run(

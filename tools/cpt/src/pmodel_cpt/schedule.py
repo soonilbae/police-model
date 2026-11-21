@@ -151,3 +151,24 @@ class SchedulePlan:
             ),
             "lr_end": self.lr(steps_run) if steps_run >= 1 else None,
         }
+
+
+#: 사전 파일럿(사람 — Qwen3-4B LoRA R16-4)의 CPT 배치(시퀀스 수 — cpt.md §15.24 ③)
+PILOT_BATCH_SEQS = 16
+
+
+def lora_step_conversion(pilot_seq_len: int, seq_len: int, gpus: int) -> dict[str, Any]:
+    """LoRA 걸음 크기 환산(cpt.md §15.24 ③): 목표 걸음 토큰 B* = 16 × L_p, micro_batch 1 에서 grad_accum = ⌈B* ÷ S ÷ G⌉ × G(장 수의 배수로 올림),
+    환산 비 = 실제 걸음 토큰 ÷ B*. 학습률은 바꾸지 않음(「출발 설정 그대로」). 사람 결정 D2-0597(Q2-218 ① (나))은 L_p 를 몰라 이 환산을 쓰지 않고
+    다른 갈래와 같은 걸음(config cpt.lora_arm.grad_accum)을 적었으므로 도구는 이 함수를 부르지 않는다 — L_p 가 정해지면 배선이 이 식으로 값을 셈."""
+    if pilot_seq_len < 1 or seq_len < 1 or gpus < 1:
+        raise ValueError("pilot_seq_len·seq_len·gpus 는 1 이상")
+    target = PILOT_BATCH_SEQS * pilot_seq_len
+    seqs = -(-target // seq_len)
+    ga = -(-seqs // gpus) * gpus
+    return {
+        "target_step_tokens": target,
+        "grad_accum": ga,
+        "step_tokens": ga * seq_len,
+        "ratio": ga * seq_len / target,
+    }
