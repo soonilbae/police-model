@@ -106,3 +106,4 @@
 - [project-mix-v8-m4.md](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전부 링크·sft 꼴 검사가 재료 검사보다 먼저·status 전후 법·실규모 어림은 census
 - [project-cpt-c1-schedule.md](project-cpt-c1-schedule.md) — cpt C1: CPU 구동기로 cli 전 경로·옛 코드 골든 대조, 진짜 blend 에 blocklist_residual 없음, init native 거부 결함
 - [project-mix-m5-ruleqa.md](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 0 무너짐(표본 건조 함정)·python -I 는 PYTHONPATH 무시·차단목록 부모 구현 누락·blocklist_residual
+- [project-mix-m6-floor-samefact.md](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은 사실 근거 포함·같은 이름 함수가 아래서 덮어씀·시험 중 src 편집 거짓 실패
