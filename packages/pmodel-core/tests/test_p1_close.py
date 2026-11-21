@@ -157,15 +157,72 @@ def test_read_base_config_matches_loader(tmp_path):
     assert R.read_base_config(smoke.recipe_dir(root)) == _bundle(root).config
 
 
+def _docs_per_file(rd: Path) -> dict[str, dict]:
+    """config.yaml + config/*.yaml(이름 순) 파일마다의 문서 — 파일을 직접 읽는다(로더를 거치지 않음)."""
+    out: dict[str, dict] = {}
+    for p in [rd / "config.yaml", *sorted((rd / "config").glob("*.yaml"))]:
+        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        assert isinstance(doc, dict), f"{p.name}: 최상위가 매핑이 아님"
+        out[p.name] = doc
+    return out
+
+
+def _leaf_paths(v, at: str):
+    """매핑은 안으로 들어가고, 그 밖(스칼라·목록·빈 매핑)은 잎 — 로더(combine_config)의 겹침 기준과 같은 정의."""
+    if isinstance(v, dict) and v:
+        for k, x in v.items():
+            yield from _leaf_paths(x, f"{at}.{k}" if at else str(k))
+    else:
+        yield at
+
+
+def _overlaps(docs: dict[str, dict]) -> list[tuple[str, str, str]]:
+    """두 파일이 같은 잎(또는 한쪽이 잎·다른 쪽이 매핑인 같은 자리)을 가지면 겹침. 최상위 키만 같은 것(절을 나눠 쓴 것)은 겹침이 아니다(CF2)."""
+    seen: dict[str, str] = {}
+    dups = []
+    for name, doc in docs.items():
+        for leaf in sorted(_leaf_paths(doc, "")):
+            clash = next((w for q, w in seen.items() if q == leaf or q.startswith(leaf + ".") or leaf.startswith(q + ".")), None)
+            if clash is not None and clash != name:
+                dups.append((leaf, clash, name))
+            else:
+                seen.setdefault(leaf, name)
+    return dups
+
+
 def test_real_police_recipe_splits_into_disjoint_files():
-    """저장소 레시피: 나눈 파일들이 서로 겹치지 않고 합치면 25 개 최상위 절(§22.1 표) — 값 동일성은 scripts 의 CF1 대조가 본다."""
+    """저장소 레시피: 합친 설정의 최상위 키 = 파일별 최상위 키의 합집합(수 고정 없음)이고, 파일들이 같은 값을 두 번 갖지 않는다
+    (겹침 = 같은 잎. 한 절을 여러 파일에 나눠 쓰는 것은 로더가 허용 — CF2). 값 동일성은 scripts 의 CF1 대조가 본다."""
     rd = Path(__file__).resolve().parents[3] / "recipes" / "police"
     if not (rd / "config").is_dir():
         pytest.skip("저장소 밖 사본")
+    docs = _docs_per_file(rd)
+    assert _overlaps(docs) == []
+    union = set().union(*(set(d) for d in docs.values()))
+    assert union, "설정 파일에서 최상위 키를 하나도 못 읽음"
     cfg = R.read_base_config(rd)
-    assert len(cfg) == 26 and {"sources", "convert", "compute", "stop_rule", "serve", "mix"} <= set(cfg)
-    assert set(cfg["sources"]) == {"use", "languages_allowed", "full_run_approval", "kci_train"}
+    assert set(cfg) == union
+    assert {"sources", "convert", "compute", "stop_rule", "serve", "mix"} <= set(cfg)
+    # sources 절도 같은 방식: 합친 값의 하위 키 = 파일들이 가진 sources 하위 키의 합집합(목록 고정 없음)
+    assert set(cfg["sources"]) == set().union(*(set(d["sources"]) for d in docs.values() if "sources" in d))
+    assert {"use", "languages_allowed", "full_run_approval", "kci_train"} <= set(cfg["sources"])
     assert cfg["compute"]["jobs_memory_floor_gb"] == 32
+
+
+def test_overlap_check_catches_same_key_in_two_files(tmp_path):
+    """음성 대조: 두 파일에 같은 키가 있으면 겹침 검사와 로더가 모두 잡는다. 최상위 키만 같고 안쪽이 다르면 겹침이 아니다."""
+    rd = tmp_path / "rec"
+    (rd / "config").mkdir(parents=True)
+    (rd / "config.yaml").write_text("alpha: {x: 1}\nbeta: 2\n", encoding="utf-8")
+    (rd / "config" / "one.yaml").write_text("alpha: {y: 2}\ngamma: 3\n", encoding="utf-8")  # alpha 절 나눠 씀 = 허용
+    assert _overlaps(_docs_per_file(rd)) == []
+    assert set(R.read_base_config(rd)) == {"alpha", "beta", "gamma"}
+    (rd / "config" / "two.yaml").write_text("gamma: 4\n", encoding="utf-8")  # 일부러 같은 최상위 키·같은 잎
+    assert _overlaps(_docs_per_file(rd)) == [("gamma", "one.yaml", "two.yaml")]
+    with pytest.raises(Exception, match="gamma"):  # 로더도 거부
+        R.read_base_config(rd)
+    (rd / "config" / "two.yaml").write_text("alpha: {x: 9}\n", encoding="utf-8")  # 안쪽 잎이 겹침
+    assert [d[0] for d in _overlaps(_docs_per_file(rd))] == ["alpha.x"]
 
 
 # ── --jobs(JB1) ────────────────────────────────────────────────────────────────
