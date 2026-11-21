@@ -94,3 +94,4 @@
 - [feedback_registry_entry_is_run_param.md](feedback_registry_entry_is_run_param.md) — 등록부 항목 = each_model run 의 model 파라미터 통째(ckpt·eval cache_ignore 아님) → 반입 끝난 항목 불변, 관계는 등록부 밖 키; mix 소유 접두; HF 캐시로 모델 크기
 - [feedback_respgen_merge_contract_traps.md](feedback_respgen_merge_contract_traps.md) — 새 명령 자리=봉인 도구(ckpt) 피함·답 꼴 꼬리 과제마다 여럿·vLLM 은 extract-gpu 에만·cf1 새 키 아래 값 자유
 - [feedback_relation_check_on_sealed_parent_type.md](feedback_relation_check_on_sealed_parent_type.md) — 대조형 검사는 봉인 생산자 상위 타입 말고 하위·새 타입에, 도구 범위 이름이면 requires 주석 확정 · pmodel-core 최상위 키 수 시험
+- [feedback_method_arms_and_decision_churn.md](feedback_method_arms_and_decision_churn.md) — 방식 비교 갈래(LoRA): 원칙 예외는 새 키로·CPT 산출 공유·검증기 새 판 [compat]·반영 중 결정 번복 대응

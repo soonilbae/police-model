@@ -231,6 +231,17 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-21 D2-0584 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(새 도구 명령·측정 단계가 생길 때 읽음)
         "base_model.model_choice",  # D2-0584 ⑧: 두 갈래 모델 고르는 법(지시 모델 후보 생성 채점 → 개발 기출 최고) — primary·deploy_start 는 측정 뒤 사람이 적음
         "cpt.chatvec",  # D2-0584 ①: 학습 없는 병합 진단 시험 값(계수 0.5·1.0 · 이른 지점 0.5B) — cpt 새 명령 chatvec(C-mg)이 읽음
+        # 2026-11-21 D2-0587·D2-0588·D2-0590·D2-0592 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): 모두 어느 run 도 안 읽음(cpt C-lora · sft S0 · 파일럿 배선 회차)
+        "base_model.models.qwen3-14b-base",  # D2-0593: 이번 주기 후보 Qwen3-14B 기본 — 새 등록부 항목(반입 때 고정 · each_model 목록에 없어 run 없음) — 잎 전부 한 키
+        "cpt.lora_arm",  # D2-0587 ③·D2-0590: 시범 2×2 의 LoRA 사전학습 값(사전 파일럿 R16-4 출발 — r 256·alpha 512·정점 1e-4, 걸음 크기 Q2-218) — 잎 전부 한 키
+        "sft.lora_arm",  # D2-0590: 시범 2×2 의 LoRA 지시학습 값(R16-4 — 학습률 2e-5·2바퀴) — 잎 전부 한 키
+        "experiments.arms.lora_cpt_lora_sft_replay0",  # D2-0590·D2-0592 (2)
+        "experiments.arms.lora_cpt_full_sft_replay0",  # D2-0590·D2-0592 (3)
+        "experiments.arms.full_cpt_lora_sft_replay0",  # D2-0590·D2-0592 (4)
+        "experiments.arm_changes.cpt_then_sft_replay0",  # D2-0579·D2-0590 (1): 바꾸는 요인 — 잎 전부 한 키
+        "experiments.arm_changes.lora_cpt_lora_sft_replay0",  # D2-0590: 새 요인 cpt_method·sft_method — 잎 전부 한 키
+        "experiments.arm_changes.lora_cpt_full_sft_replay0",
+        "experiments.arm_changes.full_cpt_lora_sft_replay0",
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)

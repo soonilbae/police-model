@@ -75,6 +75,14 @@ experiments:
     cpt_then_sft_replay0: true   # 〔D2-0579 성공 기준 · 2026-11-21〕 B1 레시피에서 **되새김(민간 일반 글) 0** 만 바꾼 갈래 — 같은 SFT. 「도메인 성능이 현저히 오르지 않으면 의미가 없다」 → 도메인 이득을 우선 지표로 되새김 비율을 고르려고
                                #   대리 탐침(cpt.replay_ratio_probe 의 0.0 점)과 **주 모델 크기 파일럿(시드 하나)** 에서 비교. 같은 총 CPT 토큰(experiments.replay_compare_fixed = total_tokens — 되새김 몫만큼 도메인이 늘어남).
                                #   primary_size_arms 에 넣는 일은 파일럿 배선 회차(같은 커밋에 시험 선언) — 지금 값 목록은 그대로. 비용 = 파일럿 CPT 한 벌 더(㉠ 어림 — A100 80GB ×8 약 0.55일 · H200 ×2 약 0.7일, D2-0580 장비 — cpt.md §15.11a·설계 §8)
+                               #   〔사람 결정 D2-0590·D2-0592(2026-11-21) — 시범 학습 방식 비교 2×2 네 갈래, D2-0588 의 구성을 대체 · 두 갈래로 줄인 D2-0591 은 철회〕 이 갈래 = **(1) 전체 CPT + 전체 SFT**(되새김 0). 시드 둘(stop_rule.pilot_seeds).
+                               #   파일럿의 「전체 + 전체 + 되새김 약 23%」(B1 레시피 그대로) 갈래·4B 크기는 넣지 않음(결과를 보고 필요하면 더함 — D2-0592). 대리 탐침의 0.0 점은 옛 그대로(대리는 혼합 순위용 — 시드 하나, D2-0029). 설계 §7.1a
+    lora_cpt_lora_sft_replay0: true   # 〔D2-0590·D2-0592 (2)〕 LoRA CPT + LoRA SFT — 사람 사전 파일럿 재현(R16-4 출발 — 값 cpt.lora_arm · sft.lora_arm). 주 모델 크기 파일럿, 시드 둘. 학습 자료 = (1) 과 같은 되새김 0 blend
+    lora_cpt_full_sft_replay0: true   # 〔D2-0590·D2-0592 (3)〕 LoRA CPT(= (2) 의 CPT 산출을 같이 씀) + 전체 SFT(= (1) 과 같은 고정 지시학습)
+    full_cpt_lora_sft_replay0: true   # 〔D2-0590·D2-0592 (4)〕 전체 CPT(= (1) 의 CPT 산출을 같이 씀) + LoRA SFT(= (2) 와 같은 지시학습 값)
+                               #   네 갈래인 까닭(D2-0592): 두 갈래만으로는 차이가 사전학습에서 왔는지 지시학습에서 왔는지 나눌 수 없음. 공통: 되새김 0(사람 파일럿과 같은 조건) · 시드 둘 · 비교 행 B0(sft_only)·A0(instruct_reference)
+                               #   — B0 를 지시학습 방식별 둘로 둘지는 열린 결정 Q2-220. CPT 는 두 벌(전체 · LoRA) × 시드 둘, SFT 는 네 벌 × 시드 둘. 전체 파라미터 원칙(D2-0127 ②)의 예외는 LoRA 를 쓰는 학습뿐(D2-0587 ③·D2-0590) — 결과의 쓰임은 열린 결정 Q2-219.
+                               #   설계 docs/design/two-lines-post-training.md §7.1a·§7.1b · 계약 docs/tools/cpt.md §15.24. primary_size_arms 에 넣는 일은 파일럿 배선 회차(지금 값 목록은 그대로). ★ 지금 읽는 도구 없음
     learning_curve: true       # B1 경로의 사전 지정 체크포인트마다 같은 짧은 SFT — 판정 근거(사람 결정 D2-0128 ①, stop_rule.judgement_basis). 【D2-0420: 판정 근거가 아니라 결과 보고의 학습 곡선(B1 대 B0 의 지점별 차이) — 판정 시험(gate_once) 없음, 지점 전부 최종 보존·main 에서 보고】 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서,
                                #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
@@ -96,7 +104,7 @@ experiments:
                                #   견주는 상대는 늘 같은 모델 크기의 갈래입니다 — 작은 대리 모델로 도는 갈래는 같은 대리 모델로 돈 갈래(기준 proxy_reference_arms)와 견줍니다. changes 에 적지 않은 것은 — 고정 목록 밖의 CPT 혼합 구성까지 — 모두 기준 갈래와 같습니다.
                                #   compare_to 의 특별값 same_model_closed_book = 같은 모델을 근거 없이(닫힌 책) 평가한 결과와 견줌.
                                #   fixed_across_arms 의 항목(sft_data 등)이 changes 에 오르면 그 갈래만의 예외. 기준 자체인 instruct_reference(A0)·sft_only(B0)는 항목 없음.
-                               #   요인: cpt_stage(CPT 단계 유무) · cpt_mix(CPT 혼합 구성 — 도메인 몫의 원문 : 재서술 : QA(규칙·생성) 와 원천 구성) · cpt_qa_placement(QA 를 둔 구간 — D2-0210 ④) · cpt_tokens_seen(학습 곡선 지점) ·
+                               #   요인: cpt_stage(CPT 단계 유무) · cpt_mix(CPT 혼합 구성 — 도메인 몫의 원문 : 재서술 : QA(규칙·생성) 와 원천 구성) · cpt_qa_placement(QA 를 둔 구간 — D2-0210 ④) · cpt_tokens_seen(학습 곡선 지점) · cpt_method(CPT 학습 방식 묶음 — LoRA 와 그 출발 설정의 정점 학습률·걸음 크기, 〔D2-0587 ③·D2-0590〕 cpt.lora_arm) · sft_method(SFT 학습 방식 묶음 — 같은 뜻, sft.lora_arm) ·
                                #   sft_data · sft_update_budget · eval_condition(닫힌 책·근거 제공 — RAG 는 D2-0204 로 뺌). 예산 단위: cpt_tokens(CPT 토큰 통과) · sft_updates(SFT 업데이트 수) · gpu_hours · none(학습 추가 없음).
                                #   조율자 결정 D2-0166 ①(감사 N2 — 설계 범위: 갈래의 뜻은 그대로 두고 차이를 적기만 함). ★ 지금 읽는 도구 없음 — 갈래를 돌리는 도구가 생기면 이 선언 밖의 차이를 거부하는 쪽으로 읽음
     cpt_then_sft:              # B1
@@ -137,6 +145,22 @@ experiments:
     #   compare_to: cpt_then_sft
     #   changes: [cpt_mix]
     #   same_budget: [cpt_tokens, sft_updates]
+    cpt_then_sft_replay0:      # 〔D2-0579 성공 기준 — 2026-11-21 D2-0588 반영 때 적음〕 되새김(민간 일반 글) 0 — 같은 총 CPT 토큰(experiments.replay_compare_fixed)이라 되새김 몫만큼 도메인이 늘어남
+      compare_to: cpt_then_sft
+      changes: [cpt_mix]
+      same_budget: [cpt_tokens, sft_updates]
+    lora_cpt_lora_sft_replay0: # 〔D2-0590·D2-0592 (2)〕 (1) cpt_then_sft_replay0 과 같은 학습 자료 · 같은 지시학습 자료·바퀴 — 사전학습·지시학습 방식 둘 다 LoRA
+      compare_to: cpt_then_sft_replay0
+      changes: [cpt_method, sft_method]
+      same_budget: [cpt_tokens]
+    lora_cpt_full_sft_replay0: # 〔D2-0590·D2-0592 (3)〕 사전학습만 LoRA
+      compare_to: cpt_then_sft_replay0
+      changes: [cpt_method]
+      same_budget: [cpt_tokens, sft_updates]
+    full_cpt_lora_sft_replay0: # 〔D2-0590·D2-0592 (4)〕 지시학습만 LoRA(지시학습 걸음 크기가 R16-4 환산이라 업데이트 수는 (1) 과 다를 수 있음 — 같은 자료·같은 바퀴)
+      compare_to: cpt_then_sft_replay0
+      changes: [sft_method]
+      same_budget: [cpt_tokens]
     oracle_evidence_eval:      # 근거 제공 진단
       compare_to: same_model_closed_book
       changes: [eval_condition]
@@ -158,7 +182,9 @@ experiments:
                                #   배포 후보 고르기(아래 deploy_candidates)에서는 기준 = 공식 지시 모델 A0(B1 의 출발인 기본 모델은 생성 채점으로 잴 수 없음 — 설계 §7.2a, 사람 확인 Q2-215)
     deploy_candidates: [cpt_then_sft, instruct_light_sft_rl]   # 〔사람 결정 D2-0584 ②〕 배포 후보 = B1(기본+CPT+지시학습)과 C(공식 지시 출발) 가운데 나은 쪽 — 개발 기출 804 생성 채점으로 고름(최종 기출로 고르지 않음),
                                #   제약 위 forgetting_max_pp, 최소 검출 차이 안이면 망각 작은 쪽 → C. 규칙 꼴 설계 §7.2a(sel-1 6~10). 값 = experiments.arms 의 갈래 이름
-    # deploy_b1_rl: null       # [제안 — 주석만] B1 에도 같은 강화학습을 한 뒤 견줄지 — 열린 결정 Q2-215(추천 true). 결정 전 읽기 = 결정 문구 그대로(B1 은 강화학습 없음)
-                               #   ★ 지금 읽는 도구 없음(분석 계획 고정 — verdict 재정의 회차)
+    deploy_b1_rl: true         # 〔사람 결정 D2-0588 ①(2026-11-21 — Q2-215 ① (가) 추천대로 닫힘)〕 B1 에도 C 와 **같은 과제·같은 예산의 강화학습**을 한 뒤 견줌(연구 흐름 cpt_sft_rl — 설계 §7.2a 10).
+                               #   한쪽만 강화학습을 하면 「어느 출발이 나은가」가 아니라 「강화학습을 했나」를 고르게 되므로. ★ 지금 읽는 도구 없음(분석 계획 고정 — verdict 재정의 회차)
+    deploy_forgetting_reference: instruct_reference   # 〔D2-0588 ①(Q2-215 ② (가))〕 배포 후보 고르기의 망각 기준 = 두 후보 모두 공식 지시 모델 A0(B1 의 출발인 기본 모델은 생성 채점으로 잴 수 없음).
+                               #   값 = experiments.arms 의 갈래 이름. 위 forgetting_max_pp(5%p) 넘게 A0 보다 낮은 후보는 고르지 않음
   replay_compare_fixed: total_tokens   # replay 비율 비교에서 고정하는 양. total_tokens(추천 — 총 예산 고정) | domain_tokens
 
