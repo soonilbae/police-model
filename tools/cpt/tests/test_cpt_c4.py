@@ -338,7 +338,8 @@ def test_preflight_command_params(tmp_path):
         "no_peak": ({"gpu_peak_tflops": None}, ("params.command_fit", "param_invalid")),
         "mfu_req": ({"mfu_min_required": 0.3}, ("params.command_fit", "param_invalid")),
         "share_big": ({"preflight_check": {**ok["preflight_check"], "share": 0.95}}, ("params.schema", "param_invalid")),
-        "probe": ({"probe": ok["train"]}, ("params.implemented", "param_value_not_implemented")),
+        # probe 입력은 C5 에서 받음(점검 ⑤b) — 다른 타입 산출을 잇면 입력 타입 검사가 거부
+        "probe": ({"probe": ok["train"]}, ("inputs.manifest", "input_missing")),
     }
     for name, (over, want) in cases.items():
         got = _pf_fails(checks.precheck({**ok, **over}, out, command="preflight"))

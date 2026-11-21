@@ -113,3 +113,4 @@
 - [project-eval-gen-v1v2.md](project-eval-gen-v1v2.md) — eval V1·V2 생성 채점·validity: render-3 없어 (c) 공회전·contract_version 올리면 표지 골든 깨짐·가짜 엔진 kill 은 묶음 하나 덜
 - [project-cpt-c4-preflight.md](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부)·역할=파라미터 이름 겹침·음성 대조 결함 크기·py.sh GPU 막기
 - [project-eval-probe-efp.md](project-eval-probe-efp.md) — eval E-fp(probe·render-3): S.score 호출 바꾸면 EV-10·fewshot 시험·QC 층화는 파일 분할·실데이터 수
+- [project-cpt-c5-alarms.md](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손잡이 기준점 고정·cache_ignore 객체 model_dump·scratch 먼저 지워짐

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 BREAK_ENV = "PMODEL_CPT_BREAK"
 NAMES = (BREAK_ENV,)
@@ -39,6 +40,16 @@ def drop_eos() -> bool:
 def skip_optim_resume() -> bool:
     """`PMODEL_CPT_BREAK=skip_optim_resume` — 재개 상태에서 옵티마이저 상태를 불러오지 않음(재개 결함 음성 대조 — 출발 점검 ④·재개 시험, 구현 회차 C4)."""
     return read().get(BREAK_ENV) == "skip_optim_resume"
+
+
+def watch_flip() -> list[Any] | None:
+    """`PMODEL_CPT_BREAK=watch_flip:<part>:<lo>:<hi>` — 평가 지점의 고른 보기를 기준점 그대로 적되 토큰 lo…hi 지점에서는 그 부분(forgetting_watch |
+    domain_watch) 줄을 오답 자리로 바꿈(망각·개발 기출 하락 주입 — 경보 음성 대조 전용, 구현 회차 C5 · engines/watch.flip)."""
+    v = read().get(BREAK_ENV, "")
+    if v.startswith("watch_flip:"):
+        part, lo, hi = v.split(":")[1:4]
+        return [part, int(lo), int(hi)]
+    return None
 
 
 def measure() -> dict[str, str] | None:

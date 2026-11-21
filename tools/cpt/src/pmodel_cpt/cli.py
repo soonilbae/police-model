@@ -218,6 +218,88 @@ def _drop_eos(model_dir: Path) -> None:
         g.write_text(json.dumps(d), encoding="utf-8")
 
 
+def watch_spec(
+    plan: checks.Plan,
+    partial: Path,
+    step_tok: int,
+    sig: str,
+    *,
+    points: list[int],
+    enforce_5b: bool,
+) -> dict[str, Any]:
+    """망각 문항 채점 계획(engines/watch.Watcher 의 w — 구현 회차 C5): 묶음 계획·이은 토큰·판정 칸을 부분 산출 폴더 probe_plan/ 에 파일로
+    (순위 프로세스가 읽고 measures 가 다시 읽음 — 실행마다 새로 씀). 결과 자리 = 부분 산출 폴더 probe/(같은 서명이면 다시 돌릴 때 재사용)."""
+    from array import array  # noqa: PLC0415
+
+    from . import forget as FG  # noqa: PLC0415
+
+    p = plan.params
+    assert p is not None and plan.probe_doc is not None and plan.probe_batch is not None
+    lines = plan.probe_lines
+    bp = FG.build_batches(lines, **plan.probe_batch)
+    toks = array("i", bp.pop("tokens"))
+    scratch = partial / "probe_plan"
+    scratch.mkdir(parents=True, exist_ok=True)
+    with open(scratch / "probe_tokens.i32", "wb") as f:
+        toks.tofile(f)
+    bp["n_tokens"] = len(toks)
+    write_json(scratch / "probe_rows.json", bp)
+    write_json(
+        scratch / "probe_meta.json",
+        {
+            "lines": FG.line_meta(lines),
+            "benches": FG.bench_meta(plan.probe_doc),
+            "ref": [ln["ref_logprobs"] for ln in lines],
+        },
+    )
+    return {
+        "dir": str(partial / "probe"),
+        "sig": sig,
+        "rows": str(scratch / "probe_rows.json"),
+        "tokens": str(scratch / "probe_tokens.i32"),
+        "meta": str(scratch / "probe_meta.json"),
+        "step_tokens": step_tok,
+        "points": points,
+        "forgetting": p.forgetting_alarm.model_dump() if p.forgetting_alarm else None,
+        "domain": p.domain_alarm.model_dump() if p.domain_alarm else None,
+        "domain_level": p.domain_alarm.ci_level if p.domain_alarm else None,
+        "enforce_5b": enforce_5b,
+        "flip": knobs.watch_flip(),
+    }
+
+
+def watch_measures(plan: checks.Plan, w: dict[str, Any]) -> dict[str, Any]:
+    """부분 산출 폴더의 기준점·지점 고른 보기 → measure cpt.forgetting_watch·cpt.domain_watch(경보·인정과 무관하게 같은 값 — §15.8)."""
+    from . import forget as FG  # noqa: PLC0415
+    from .engines import watch as W  # noqa: PLC0415
+
+    p = plan.params
+    assert p is not None
+    base, pts = W.read_results(Path(w["dir"]), w["sig"])
+    if base is None:
+        raise Fail("internal_error", "망각 문항 기준점 결과가 부분 산출 폴더에 없음", item="watch")
+    meta = json.loads(Path(w["meta"]).read_text(encoding="utf-8"))
+    book = FG.Book(
+        meta["lines"],
+        meta["benches"],
+        base["picks"],
+        float(w["domain_level"] or FG.FORGET_CI_LEVEL),
+    )
+    for st in w["points"]:
+        tok = st * w["step_tokens"]
+        if tok not in pts:
+            raise Fail(
+                "internal_error", f"평가 지점 {tok} 토큰의 망각 채점 결과가 없음", item="watch"
+            )
+        book.add(tok, pts[tok])
+    return FG.measures_of(
+        book,
+        p.forgetting_alarm.model_dump() if p.forgetting_alarm else None,
+        p.domain_alarm.model_dump() if p.domain_alarm else None,
+        base["check"],
+    )
+
+
 def run_train(
     bundle: dict[str, Any], out: Path, argv: list[str], t0: float, command: str = checks.COMMAND
 ) -> dict[str, Any]:
@@ -271,10 +353,22 @@ def run_train(
             else None,
             "kill_after_state": knobs.kill_after_state(),
         }
+    watch = None
     try:
+        # 망각 문항 채점·경보·점검 ⑤b(stable·pretrain — cpt.md §15.8·§15.8a·§15.9 ⑤b, 구현 회차 C5)
+        if command in checks.SERIES_COMMANDS:
+            assert p.probe is not None
+            watch = watch_spec(
+                plan,
+                partial,
+                step_tok,
+                f"{plan.keys['trace']}|{p.probe.content_id}",
+                points=list(plan.point_steps),
+                enforce_5b=True,
+            )
         # 시퀀스 첫 BOS 접두(plan.seq_prefix — cpt.md §15.5). 구간 있는 학습 자료는 학습 열을 파일로 흘려 씀(구현 회차 C3 — 실규모 메모리)
         if plan.phased:
-            scratch.mkdir(parents=True)
+            scratch.mkdir(parents=True, exist_ok=True)
             asm = BX.assemble_phased_file(
                 plan.train_dir,
                 s.seed,
@@ -313,6 +407,7 @@ def run_train(
                 fused_loss=p.fused_loss,
                 **({"ck": ck} if ck is not None else {}),
                 **({"tokens_path": tokens_path} if tokens_path is not None else {}),
+                **({"watch": watch} if watch is not None else {}),
             )
         except hf.EngineFailure as e:
             raise Fail(e.kind, e.message, item="train") from e
@@ -363,6 +458,23 @@ def run_train(
                 "last_step": span.last,
             },
         )
+    if (
+        watch is not None
+    ):  # 채점 시간·재사용(logs/ — 정체 밖) · 사람 인정 기록은 logs 에만(measure 를 같게 두려고 — §15.8)
+        write_json(w_trace.path / M.LOGS_DIR / "watch.json", res.get("watch"))
+        acks = {
+            k: getattr(p, k).acknowledged_until_tokens
+            for k in ("forgetting_alarm", "domain_alarm")
+            if getattr(p, k) is not None and getattr(p, k).acknowledged_until_tokens is not None
+        }
+        if acks:
+            write_json(
+                w_trace.path / M.LOGS_DIR / "alarm_ack.json",
+                {
+                    "acknowledged_until_tokens": acks,
+                    "note": "사람이 경보를 보고 계속하기로 한 지점 — 그 토큰까지는 경보를 다시 내지 않고 이어 감(measure 는 인정과 무관)",
+                },
+            )
     # ── final ──
     if "final" in roles:
         w_final = writers["final"]
@@ -565,6 +677,12 @@ def run_train(
         # 출발 전 점검·학습 계획은 preflight 명령만(§15.13) — 학습 명령은 null(해당 없음)
         "cpt.preflight": None,
         "cpt.plan": None,
+        # 학습 중 망각·개발 기출 감시(stable·pretrain — §15.8·§15.8a). train 은 null(감시하지 않는 명령)
+        **(
+            watch_measures(plan, watch)
+            if watch is not None
+            else {"cpt.forgetting_watch": None, "cpt.domain_watch": None}
+        ),
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]
@@ -581,7 +699,7 @@ def run_train(
     rights = rights_min(rights_of(plan.train_m), rights_of(plan.init_m))
     if plan.state_dir is not None:  # 이어 학습 상태도 조상(권리 최솟값 — §15.2)
         rights = rights_min(rights, rights_of(M.read_manifest(plan.state_dir) or {}))
-    ignored = {k: getattr(p, k) for k in checks.CACHE_IGNORE}
+    ignored = {k: v for k, v in p.model_dump(mode="json").items() if k in checks.CACHE_IGNORE}
     bodies = {r: checks.resolved_body(p, r, command) for r in roles}
     for r in roles:
         _write_common(writers[r].path, bodies[r], measures, bundle, argv, out, ignored, command)

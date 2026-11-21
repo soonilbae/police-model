@@ -115,7 +115,17 @@ ERRORS: dict[str, dict[str, object]] = {
     "preflight_check_failed": {
         "class": "human",
         "exit": 2,
-        "recovery": "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용). docs/tools/cpt.md §15.9 표의 그 번호 행동을 따르고(예: ⑦ 마스킹 처리량 손실이 문턱을 넘으면 config.local.yaml 에 cpt.training.doc_boundary_mask: false) 점검을 다시 돌립니다. 기준값을 바꾸려면 먼저 결정을 받습니다",
+        "recovery": "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용). docs/tools/cpt.md §15.9 표의 그 번호 행동을 따르고(예: ⑦ 마스킹 처리량 손실이 문턱을 넘으면 config.local.yaml 에 cpt.training.doc_boundary_mask: false) 점검을 다시 돌립니다. 학습 run 의 첫 걸음 전 ⑤b(망각 채점 = eval 채점 대조) 실패면 망각 문항(forgetting_probe)이 이 init 으로 만들어졌는지·두 도구의 배치 구성이 같은지 확인합니다. 기준값을 바꾸려면 먼저 결정을 받습니다",
+    },
+    "forgetting_alarm": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "학습 중 일반 능력 망각 경보로 멈췄습니다(메시지의 지점·기준점·지금·하락·95% 구간·벤치별 값). 그 지점까지의 재개 상태는 부분 산출 폴더에 있습니다. 사람이 보고 ① 계속: config.local.yaml 에 cpt.training.forgetting_alarm.acknowledged_until_tokens: <그 지점 토큰> 을 적고 같은 명령을 다시 돌림 — 그 지점까지는 경보를 다시 내지 않고 이어 감(다음 지점부터 다시 판정) ② 멈춤: 설정(학습률·되새김 등)을 바꿔 새 학습. 기계는 학습을 끝내거나 설정을 바꾸지 않습니다",
+    },
+    "domain_alarm": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "학습 중 개발 기출 정확도가 학습 전보다 뚜렷이 낮은 지점이 연속으로 나와 멈췄습니다(메시지의 지점별 차·95% 구간). 그 지점까지의 재개 상태는 부분 산출 폴더에 있습니다. 사람이 보고 ① 계속: config.local.yaml 에 cpt.training.domain_alarm.acknowledged_until_tokens: <그 지점 토큰> 을 적고 같은 명령 — 연속 셈은 그 지점 뒤부터 새로 ② 멈춤: 학습률·되새김 비율 등을 바꿔 새 학습. 기계는 학습을 끝내거나 설정을 바꾸지 않습니다",
     },
     "mfu_below_required": {
         "class": "config",
