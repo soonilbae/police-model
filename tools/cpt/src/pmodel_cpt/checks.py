@@ -60,7 +60,9 @@ CACHE_IGNORE = (
     "headroom_share",
     "resume_every_tokens",
     "gpu_peak_tflops",
-)  # headroom_share·gpu_peak_tflops: 사전 검사·점검 ⑥ MFU 에만 쓰는 장비 값(cpt.md §14.2·§15.12) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
+    "forgetting_alarm",
+    "domain_alarm",
+)  # forgetting_alarm·domain_alarm: 경보는 학습을 멈출 뿐 산출 바이트를 바꾸지 않음(cpt.md §15.8·§15.8a — 인정 값을 적어도 같은 열쇠로 이어 감) · headroom_share·gpu_peak_tflops: 사전 검사·점검 ⑥ MFU 에만 쓰는 장비 값(cpt.md §14.2·§15.12) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
 OUTDATED: dict[str, str] = {}
 #: 역할 → 산출 타입(cpt.md §15.2·§15.22 ① — types.toml 정본)
 ROLES = {
@@ -78,7 +80,7 @@ COMMAND_ROLES = {
     "pretrain": ("final", "trace", "points", "merged"),
     "preflight": ("report",),
 }
-#: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조: preflight = edges.preflight_same(회차 C4), probe = 회차 C5
+#: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조: preflight = edges.preflight_same(회차 C4), probe = inputs.probe_shape(회차 C5)
 CONTROL_INPUTS = {"preflight": ("cpt_preflight",), "probe": ("forgetting_probe",)}
 STATE_TYPES = ("cpt_train_state",)
 #: 평가 지점·병합·이어 학습 명령(구간 있는 학습 자료 + wsd 만)
@@ -111,6 +113,8 @@ MEASURES = (
     "cpt.disk",
     "cpt.preflight",
     "cpt.plan",
+    "cpt.forgetting_watch",
+    "cpt.domain_watch",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 #: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
@@ -167,6 +171,10 @@ class Plan:
     state_dir: Path | None = None
     state_meta: dict[str, Any] = field(default_factory=dict)
     disk: dict[str, Any] | None = None
+    #: 망각 문항(probe.json · 줄) — inputs.probe_shape 가 읽어 둔 것(엔진 묶음 계획의 재료, 구현 회차 C5)
+    probe_doc: dict[str, Any] | None = None
+    probe_lines: list[dict[str, Any]] = field(default_factory=list)
+    probe_batch: dict[str, int] | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -399,6 +407,8 @@ def lr_param_problems(p: TrainParams, command: str = COMMAND) -> tuple[list[str]
 PREFLIGHT_ONLY = ("preflight_check", "early_window_tolerance", "gpu_peak_tflops")
 #: 학습 명령만 받는 파라미터(preflight 가 받으면 param_invalid)
 TRAINING_ONLY = ("preflight", "resume_from", "mfu_min_required", "decay_floor")
+#: stable·pretrain 만 받는 파라미터(학습 중 경보 — cpt.md §15.8·§15.8a, 회차 C5)
+SERIES_ONLY = ("forgetting_alarm", "domain_alarm")
 
 
 def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
@@ -409,6 +419,12 @@ def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
     (평가 지점·병합·재개 간격은 학습 계획 plan.json 의 재료로 선택). 점검 설정 셋은 다른 명령이 받지 않음."""
     probs = []
     given = p.model_fields_set
+    if command not in SERIES_COMMANDS:
+        bad = [k for k in SERIES_ONLY if getattr(p, k) is not None]
+        if bad:
+            probs.append(
+                f"{command} 는 학습 중 경보 {bad} 를 받지 않습니다(stable·pretrain 만 — 탐침·점검은 망각을 eval 로 재서 보고할 뿐 멈추지 않음, cpt.md §15.8·§15.8a)"
+            )
     if command == "preflight":
         if p.schedule.decay != "wsd":
             probs.append(
@@ -871,12 +887,6 @@ def precheck(
     for m in lr_missing + fl_missing:
         plan.fail("params.values_present", "param_value_missing", m)
     sched_ok = not (lr_bad or fl_bad or lr_missing or fl_missing or fit)
-    if command == "preflight" and p.probe is not None:
-        plan.fail(
-            "params.implemented",
-            "param_value_not_implemented",
-            "preflight 의 probe 입력(점검 ⑤b — 망각 채점 = eval 채점 대조)은 회차 C5 에서 구현합니다 — 지금은 받지 않음. probe 없이 돌리면 ⑤b 는 「보고 — 학습 run 첫 걸음 전에 함」(cpt.md §15.9·§15.17)",
-        )
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
             plan.fail(
@@ -902,6 +912,8 @@ def precheck(
         if command in SERIES_COMMANDS
         else {"preflight": CONTROL_INPUTS["preflight"]}
         if command == "train" and p.preflight is not None
+        else {"probe": CONTROL_INPUTS["probe"]}
+        if command == "preflight" and p.probe is not None
         else {}
     )
     if wanted:
@@ -921,8 +933,6 @@ def precheck(
                 continue
             plan.control_dirs[role] = d
             extra_in.append((role, d, m))
-        if "probe" in wanted:
-            plan.notes.append("probe 는 있음·타입만 확인(망각 채점·점검 ⑤b 는 회차 C5)")
     if p.resume_from is not None and command == "pretrain":
         try:
             plan.state_dir, sm = read_input(root, "resume_from", p.resume_from, STATE_TYPES)
@@ -1161,6 +1171,9 @@ def precheck(
             "input_invalid",
             f"init 의 tokenizer-audit.json 을 읽지 못함 — {e}",
         )
+    # inputs.probe_shape — 망각 문항의 꼴·토크나이저 계보(probe.tokenizer_line_matches)·probe.json.init = init·배치 구성·경보에 필요한 부분(cpt.md §15.13 — 회차 C5)
+    if "probe" in plan.control_dirs:
+        probe_shape_check(plan, p)
     # upstream.revoked
     rv = revoked_problems(
         root,
@@ -1285,6 +1298,72 @@ def precheck(
                     plan.hits[role] = hit
                     plan.notes.append(f"{role}: 같은 derivation_key 의 완성본을 재사용({why})")
     return plan
+
+
+def probe_shape_check(plan: Plan, p: TrainParams) -> None:
+    """inputs.probe_shape(§15.13) — 꼴(받는 쪽이 쓰는 칸) · probe.tokenizer_line_matches(types 요구 — 토크나이저 계보 셋·init content_id·어휘 안)
+    · 배치 구성(이 도구가 따를 수 있는 꼴) · 켜진 경보에 필요한 부분(일반 능력 경보 = 평균에 드는 벤치, 개발 기출 경보 = domain_watch 줄).
+    통과하면 plan.probe_* 에 읽어 둠(엔진 묶음 계획 재료) · 알림에 벤치 이름·문항 수."""
+    from . import forget as FG  # noqa: PLC0415
+
+    d = plan.control_dirs["probe"]
+    assert plan.init_dir is not None
+    try:
+        doc, lines = FG.read_probe(d)
+    except Fail as e:
+        plan.fail("inputs.probe_shape", e.error_type, f"망각 문항을 읽지 못함 — {e.message}")
+        return
+    except (OSError, ValueError) as e:
+        plan.fail("inputs.probe_shape", "input_invalid", f"망각 문항을 읽지 못함 — {e}")
+        return
+    shape = FG.shape_problems(doc, lines)
+    if shape:
+        plan.fail("inputs.probe_shape", "input_invalid", "망각 문항 꼴: " + "; ".join(shape[:5]))
+        return
+    tok = FG.tokenizer_line_problems(doc, lines, M.read_manifest(d), plan.init_dir, plan.init_m)
+    line_probs = [t for t in tok if "content_id" not in t]
+    if line_probs:
+        plan.fail("inputs.probe_shape", "edges_tokenizer_mismatch", "; ".join(line_probs))
+    if len(line_probs) != len(tok):
+        plan.fail(
+            "inputs.probe_shape",
+            "input_invalid",
+            "망각 문항(probe.json.init)이 이 학습의 init 이 아닌 체크포인트로 잰 기준 점수입니다 — 같은 init 으로 eval 망각 문항을 다시 내고 승인합니다(cpt.md §15.8 〔PT5〕)",
+        )
+    batch, bprobs = FG.batch_of(doc)
+    if bprobs:
+        plan.fail(
+            "inputs.probe_shape", "input_invalid", "망각 문항 배치 구성: " + "; ".join(bprobs)
+        )
+    benches = FG.bench_meta(doc)
+    parts = {ln["part"] for ln in lines}
+    in_avg = [b for b, v in benches.items() if v["part"] == FG.PART_FORGET and v["in_alarm_avg"]]
+    if p.forgetting_alarm is not None and p.forgetting_alarm.enabled and not in_avg:
+        plan.fail(
+            "inputs.probe_shape",
+            "input_invalid",
+            "망각 문항에 경보 평균에 드는 일반 능력 벤치(part = forgetting_watch · in_alarm_avg = true)가 없습니다 — 망각 경보를 켠 학습은 시작하지 않습니다",
+        )
+    if p.domain_alarm is not None and p.domain_alarm.enabled and FG.PART_DOMAIN not in parts:
+        plan.fail(
+            "inputs.probe_shape",
+            "input_invalid",
+            "망각 문항에 개발 기출 부분이 없습니다. eval forgetting_probe 를 새 판으로 다시 내고 승인합니다(cpt.md §15.8a)",
+        )
+    if any(f.item == "inputs.probe_shape" for f in plan.failures):
+        return
+    plan.probe_doc, plan.probe_lines, plan.probe_batch = doc, lines, batch
+    per: dict[str, int] = {}
+    for ln in lines:
+        per[ln["bench"]] = per.get(ln["bench"], 0) + 1
+    plan.notes.append(
+        "망각 문항 "
+        + " · ".join(
+            f"{b}({benches[b]['part']}{'' if benches[b]['in_alarm_avg'] or benches[b]['part'] != FG.PART_FORGET else ' — 평균 밖'}) {n}줄"
+            for b, n in sorted(per.items())
+        )
+        + f" — 경보 평균 벤치 {sorted(in_avg)}"
+    )
 
 
 # ══════════════════════════ 종료 검사 ══════════════════════════

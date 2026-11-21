@@ -240,9 +240,8 @@ class Checkpointer:
             return empty
         root = Path(self.ck["resume_root"]) if self.ck.get("resume_root") else None
         hit = latest_state(root, self.ck["sig"]) if root is not None else None
-        if hit is not None and hit[0] < self.ck["last_step"] + (
-            1 if self.ck.get("save_last") else 0
-        ):
+        # 마지막 걸음의 상태는 stable(save_last) 과 경보 멈춤(save_now — 마지막 지점에서 울린 경보, 구현 회차 C5)만 씀 — 그 상태에서 이으면 학습할 걸음이 없음
+        if hit is not None and hit[0] <= self.ck["last_step"]:
             step, d, prog = hit
             if prog.get("world") != self.world:
                 raise RuntimeError(
@@ -306,6 +305,28 @@ class Checkpointer:
                 prune(root, 2, protect={ck["last_step"]} if ck.get("save_last") else set())
             if ck.get("kill_after_state") == s:
                 self._die()
+
+    def save_now(
+        self,
+        s: int,
+        model: Any,
+        opt: Any,
+        trace: list[dict[str, Any]],
+        step_seconds: list[float],
+        labels_dropped: int,
+    ) -> None:
+        """경보 멈춤(cpt.md §15.8 — 구현 회차 C5): 걸음 s 의 재개 상태를 (아직 안 썼으면) 씀 — 사람이 인정하고 같은 명령을 다시 돌리면 여기서 이어 감.
+        모든 순위가 부름(분할 경로는 DCP 집합 연산). 재개 상태 자리가 없는 run(ck 없음)은 아무것도 하지 않음."""
+        if not self.on or not self.ck.get("resume_root") or s in self.states_saved:
+            return
+        root = Path(self.ck["resume_root"])
+        prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+        t = time.monotonic()
+        self._save(root, s, model, opt, prog)
+        self.save_seconds.append(round(time.monotonic() - t, 3))
+        self.states_saved.append(s)
+        if self.rank == 0:
+            prune(root, 2, protect={self.ck["last_step"]} if self.ck.get("save_last") else set())
 
     def _die(self) -> None:  # pragma: no cover — 시험 손잡이(프로세스가 죽음)
         self.log("cpt: 시험 손잡이 — 걸음 상태를 쓴 뒤 도구 프로세스를 죽임(SIGKILL)")

@@ -75,9 +75,11 @@ def test_resume_digest_ignores_anneal_only_params():
     assert SR.resume_digest({**b, "lr_peak": 2e-4}) != SR.resume_digest(b)
 
 
-def _ctrl(out: Path, b: Path, init: Path, gpus: int = 1) -> dict[str, dict[str, str]]:
+def _ctrl(
+    out: Path, b: Path, init: Path, gpus: int = 1, refs: list[list[float]] | None = None
+) -> dict[str, dict[str, str]]:
     """제어 입력 대역(cpt_preflight·forgetting_probe). 점검 report.json 은 C4 의 edges.preflight_same 이 읽는 칸만(같은 학습 자료·init·장비 쪽 칸 —
-    series_bundle 의 기본 설정), 망각 문항은 manifest 타입만(채점은 C5)."""
+    series_bundle 의 기본 설정), 망각 문항은 합성 문항(C5 — refs = init 으로 잰 기준 로그 확률, 없으면 가짜 값이라 precheck 시험에만)."""
     eq = checks.equipment_of(
         TrainParams.model_validate(
             {**C1.wsd_bundle(out, b, init, floor=None)["params"], "num_gpus": gpus, "gpus": gpus}
@@ -101,15 +103,7 @@ def _ctrl(out: Path, b: Path, init: Path, gpus: int = 1) -> dict[str, dict[str, 
     )
     if gpus != 1:  # 장 수가 다른 점검(분할 순위 둘 — 재개 시험 fsdp_n)
         return {"preflight": FX.ref(out, pf)}
-    pr = FX.commit(
-        out,
-        tool="eval",
-        name="c3-probe",
-        type_="forgetting_probe",
-        params={"k": "pr"},
-        write=lambda d: (d / "probe.json").write_text("{}"),
-        parents=[],
-    )
+    pr = FX.make_probe(out, init, name="c3-probe", refs=refs)
     return {"preflight": FX.ref(out, pf), "probe": FX.ref(out, pr)}
 
 
@@ -373,7 +367,8 @@ def c3_world(tmp_path_factory):
         main=C1._docs(11, 120, eos=sep, mean_len=12),
         anneal=C1._docs(12, 30, eos=sep, mean_len=12),
     )
-    ctrl = _ctrl(out, b, init)
+    refs = FX.model_refs(init, FX.probe_lines(), dtype="bf16", tmp=w / "probe-ref")  # 학습 순전파와 같은 bf16(C5 점검 ⑤b 통과용)
+    ctrl = _ctrl(out, b, init, refs=refs)
     _ctrl(out, b, init, gpus=2)
     return w, out, init, b, ctrl
 

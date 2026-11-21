@@ -111,6 +111,29 @@ class PreflightCheck(BaseModel):
     doc_mask_max_throughput_loss: float = Field(ge=0, lt=1)
 
 
+class ForgettingAlarm(BaseModel):
+    """학습 중 일반 능력 망각 경보(cpt.md §15.8 — config `cpt.training.forgetting_alarm` 덩이째). stable·pretrain 만 받음 · cache_ignore(경보는 학습을
+    멈출 뿐 산출 바이트를 바꾸지 않음 — 인정 값을 적어도 실행 열쇠가 그대로여서 부분 산출에서 이어 감)."""
+
+    model_config = _STRICT
+    enabled: bool
+    after_tokens: int = Field(ge=0)
+    drop_pp: float = Field(gt=0)
+    ci_excludes_zero: bool
+    acknowledged_until_tokens: int | None = Field(default=None, ge=0)
+
+
+class DomainAlarm(BaseModel):
+    """학습 중 개발 기출 경보(cpt.md §15.8a — config `cpt.training.domain_alarm` 덩이째). stable·pretrain 만 받음 · cache_ignore(§15.8 과 같은 까닭)."""
+
+    model_config = _STRICT
+    enabled: bool
+    after_tokens: int = Field(ge=0)
+    consecutive: int = Field(ge=1)
+    ci_level: float = Field(gt=0, lt=1)
+    acknowledged_until_tokens: int | None = Field(default=None, ge=0)
+
+
 class TrainParams(BaseModel):
     model_config = _STRICT
     train: ArtRef = Field(
@@ -203,7 +226,7 @@ class TrainParams(BaseModel):
     probe: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "망각 문항 forgetting_probe 참조 — stable·pretrain 필수, preflight 선택(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 채점·경보·점검 ⑤b 는 회차 C5 — stable·pretrain 은 지금 있음·타입만 확인, preflight 는 C5 전까지 받지 않음(cpt.md §15.8·§15.9)"
+            "doc": "망각 문항 forgetting_probe 참조 — stable·pretrain 필수, preflight 선택(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. precheck inputs.probe_shape 가 꼴·토크나이저 계보·probe.json.init = init content_id·배치 구성을 대조. stable·pretrain 은 첫 걸음 전에 init 을 채점해 점검 ⑤b(probe 의 eval 기준 점수와 대조 — 어긋나면 preflight_check_failed), 평가 지점마다 채점해 measure cpt.forgetting_watch·cpt.domain_watch 와 경보 판정. preflight 는 점검 ⑤b 만(cpt.md §15.8·§15.8a·§15.9)"
         },
     )
     resume_from: ArtRef | None = Field(
@@ -264,6 +287,18 @@ class TrainParams(BaseModel):
         lt=1,
         json_schema_extra={
             "doc": "이 학습이 요구하는 출발 점검 실측 MFU 하한(Gemma 비교 학습 배선만 config cpt.training.gemma_compare_mfu_min 을 실음 — D2-0563 ⑧). 값이 있으면 precheck edges.preflight_mfu 가 받은 점검의 cpt.throughput.mfu 와 대조해 미달이면 mfu_below_required. train·stable·pretrain 만(preflight 입력 필요). null = 검사 없음 — 기본값이면 params 해시에서 빠짐(cpt.md §15.11)"
+        },
+    )
+    forgetting_alarm: ForgettingAlarm | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습 중 일반 능력 망각 경보 {enabled, after_tokens, drop_pp, ci_excludes_zero, acknowledged_until_tokens}(config cpt.training.forgetting_alarm 덩이째 — D2-0563 ⑤). 평가 지점마다 망각 문항(probe)을 채점해 토큰 > after_tokens 인 지점에서 경보 평균 하락(학습 전 − 지금)이 drop_pp(%p)를 넘고 (ci_excludes_zero 면) 문항 단위 짝 재표집 95% 구간이 0 을 덮지 않으면 그 지점 재개 상태를 쓰고 멈춤(forgetting_alarm). acknowledged_until_tokens = 사람이 경보를 보고 계속하기로 한 지점(config.local.yaml) — 그 토큰까지는 다시 울리지 않음. stable·pretrain 만 받음. null = 끔. 산출 바이트를 바꾸지 않아 cache_ignore(cpt.md §15.8)"
+        },
+    )
+    domain_alarm: DomainAlarm | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습 중 개발 기출 경보 {enabled, after_tokens, consecutive, ci_level, acknowledged_until_tokens}(config cpt.training.domain_alarm 덩이째 — D2-0579 [4]). 토큰 > after_tokens 인 평가 지점에서 개발 기출 문항 점수의 학습 전 대비 짝지은 차 평균의 묶음(group_id) 재표집 ci_level 구간 상한이 0 보다 작으면 「뚜렷이 낮음」, 그런 지점이 연속 consecutive 번이면 그 지점 재개 상태를 쓰고 멈춤(domain_alarm). 연속 셈은 인정 지점 뒤부터 새로. enabled = true 인데 망각 문항에 개발 기출 부분이 없으면 input_invalid. stable·pretrain 만 받음. null = 끔. cache_ignore(cpt.md §15.8a)"
         },
     )
     limit: int | None = Field(

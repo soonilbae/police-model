@@ -298,8 +298,20 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     else:
         res["⑤a"] = "fail"
         why["⑤a"] = "; ".join(c5.get("problems") or ["내보낸 지점을 검사하지 못함"])
-    res["⑤b"] = "report"
-    why["⑤b"] = (m.get("⑤b") or {}).get("why") or "망각 채점 대조는 학습 run 첫 걸음 전에 함"
+    c5b = m.get("⑤b") or {}
+    if (
+        c5b.get("status") == "run"
+    ):  # probe 를 받은 점검 — 망각 채점 = eval 채점(§15.9 ⑤b, 구현 회차 C5)
+        from . import forget as FG  # noqa: PLC0415
+
+        if FG.check_5b_pass(c5b):
+            res["⑤b"] = "pass"
+        else:
+            res["⑤b"] = "fail"
+            why["⑤b"] = FG.check_5b_message(c5b)
+    else:
+        res["⑤b"] = "report"
+        why["⑤b"] = c5b.get("why") or "망각 채점 대조는 학습 run 첫 걸음 전에 함"
     c6 = m.get("⑥") or {}
     mem = c6.get("memory") or {}
     flags = []
@@ -451,7 +463,13 @@ def _point_dir_problems(
 
 def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[str, Any]:
     """preflight 명령의 전 경로: 시작 전 검사 → 학습 열 조립 → 엔진 1~4 회 → ③·⑧ → 판정 → 실패면 preflight_check_failed(산출 없음) → report 쓰기 → 사후 검사 → manifest."""
-    from .cli import DEFAULT_OUTPUTS, PARTIAL_DIR, _commit, _PrecheckFailed, _write_common  # noqa: PLC0415
+    from .cli import (  # noqa: PLC0415
+        DEFAULT_OUTPUTS,
+        PARTIAL_DIR,
+        _commit,
+        _PrecheckFailed,
+        _write_common,
+    )
 
     names = {**DEFAULT_OUTPUTS, "report": "cpt-preflight", **(bundle.get("outputs") or {})}
     base_rss = extrap.rss_now_mb()
@@ -519,6 +537,19 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         }
         starts = asm["doc_starts"] if p.doc_mask else None
         key = plan.keys["report"]
+        # 점검 ⑤b — probe 를 받으면 1 회의 첫 걸음 전(init 가중치)에 채점해 eval 기준 점수와 대조(판정은 judge — 산출 전에, 구현 회차 C5)
+        wspec = None
+        if p.probe is not None:
+            from .cli import watch_spec  # noqa: PLC0415
+
+            wspec = watch_spec(
+                plan,
+                partial,
+                step_tok,
+                f"{key}|{p.probe.content_id}",
+                points=[],
+                enforce_5b=True,  # 어긋나면 1 회 첫 걸음 전에 멈춤(짧은 학습을 버리지 않게)
+            )
 
         def ck(tag: str, first: int, **kw: Any) -> dict[str, Any]:
             return {
@@ -545,20 +576,34 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 shutil.rmtree(scratch / "eng", ignore_errors=True)
 
         # 1 회 — 걸음 1…n(① 기준 손실 · 걸음 k 재개 상태 · 걸음 n 내보냄). 같은 명령을 다시 돌리면 부분 산출의 상태에서 이어 감
-        r1 = engine(
-            deterministic=deterministic,
-            doc_starts=starts,
-            ref_first=True,
-            ck=ck(
-                "run",
-                1,
-                resume_root=str(partial / "state"),
-                resume_every=k,
-                export_root=str(partial / "points"),
-                export_steps=[n],
-                kill_after_state=knobs.kill_after_state(),
-            ),
-        )
+        try:
+            r1 = engine(
+                deterministic=deterministic,
+                doc_starts=starts,
+                ref_first=True,
+                ck=ck(
+                    "run",
+                    1,
+                    resume_root=str(partial / "state"),
+                    resume_every=k,
+                    export_root=str(partial / "points"),
+                    export_steps=[n],
+                    kill_after_state=knobs.kill_after_state(),
+                ),
+                **({"watch": wspec} if wspec is not None else {}),
+            )
+        except Fail as e:  # 점검 ⑤b 가 어긋나면 엔진이 1 회 첫 걸음 전에 멈춤 — 짧은 학습을 하지 않고 점검 번호로 알림(산출 없음)
+            if e.error_type != "preflight_check_failed":
+                raise
+            raise _PrecheckFailed(
+                [
+                    Finding(
+                        "preflight.⑤b",
+                        "preflight_check_failed",
+                        f"출발 전 점검 ⑤b 가 통과하지 못했습니다: {e.message.removeprefix('점검 ⑤b: ')}",
+                    )
+                ]
+            ) from e
         state_k = partial / "state" / f"step-{k:09d}"
         # 2 회 — 상태 k 에서 k+1…n(④ — 결정 조건 켬) · 3 회 — 결정 조건 끔(⑥ 비용) · 4 회 — 마스킹 끔(⑦)
         r2 = engine(
@@ -658,10 +703,19 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     c4["problems"] = list(c4["problems"]) + tail
     c4["ok"] = not c4["problems"]
     c5a = {"point_tokens": n * step_tok, "problems": shape}
-    c5b = {
-        "status": "not_run",
-        "why": "probe 없는 점검 — 망각 채점 대조(⑤b)는 stable·pretrain 의 0 지점에서 첫 걸음 전에 함(회차 C5)",
-    }
+    wres = r1.get("watch") or {}
+    if p.probe is not None and (wres.get("baseline") or {}).get("check") is not None:
+        wb = wres["baseline"]
+        c5b = {
+            "status": "run",
+            **wb["check"],
+            "probe_seconds": None if wb.get("cached") else wb.get("seconds"),
+        }
+    else:
+        c5b = {
+            "status": "not_run",
+            "why": "망각 문항(probe) 없는 점검 — 망각 채점 대조(⑤b)는 stable·pretrain 의 0 지점에서 첫 걸음 전에 함",
+        }
     step_s = (r1.get("step_seconds") or [])[span.first - 1 : span.last]
     thr = checks.throughput_of(step_s, step_tok)
     n_par = int(init_meta.get("params") or 0)
@@ -760,7 +814,18 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     save_s = _median((r1.get("checkpointing") or {}).get("save_seconds") or [])
     exp_s = _median((r1.get("checkpointing") or {}).get("export_seconds") or [])
     plan_doc = _plan_doc(
-        p, plan, step_tok, thr, save_s, exp_s, eval_pts, merge_pts, n_points_main, blend_meas, n
+        p,
+        plan,
+        step_tok,
+        thr,
+        save_s,
+        exp_s,
+        eval_pts,
+        merge_pts,
+        n_points_main,
+        blend_meas,
+        n,
+        probe_s=c5b.get("probe_seconds"),
     )
     pf_measure = {
         "checks": verdict,
@@ -778,8 +843,22 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 "bound",
             )
         },
-        "probe_vs_eval": None,
-        "probe_vs_eval_why": c5b["why"],
+        "probe_vs_eval": (
+            {
+                kk: c5b.get(kk)
+                for kk in (
+                    "agree_share",
+                    "avg_diff_pp",
+                    "domain_diff_pp",
+                    "ties",
+                    "lines",
+                    "by_part",
+                )
+            }
+            if c5b["status"] == "run"
+            else None
+        ),
+        "probe_vs_eval_why": None if c5b["status"] == "run" else c5b["why"],
         "detail": detail,
         "steps": {"run": n, "resume_from_step": k, "planned": span.planned_last, "share": pc.share},
     }
@@ -925,6 +1004,7 @@ def _plan_doc(
     n_points: int,
     blend_meas: dict[str, Any],
     n_run: int,
+    probe_s: float | None = None,
 ) -> dict[str, Any]:
     """학습 계획 plan.json(cpt.md §15.9) — 본 학습의 걸음·구간·예열·감쇠 시작·지점·재개 간격과 예상 장비 시간 + blend 점검표 요약(값 그대로)."""
     sched = plan.schedule
@@ -937,8 +1017,14 @@ def _plan_doc(
     n_saves = ((total - 1) // every) if every else 0
     n_exports = n_points + 1 + (1 if merge_pts else 0)
     share = None
+    # 망각 문항 채점 = 평가 지점마다 + 기준점 한 번(점검 ⑤b 가 잰 init 채점 시간 — 학습 중 지점도 같은 문항·같은 계산, 구현 회차 C5)
+    n_probe = n_points + 1
     if med and save_s is not None and exp_s is not None:
-        share = (n_saves * save_s + n_exports * exp_s) / (total * med)
+        share = (
+            n_saves * save_s
+            + n_exports * exp_s
+            + (n_probe * probe_s if probe_s is not None else 0.0)
+        ) / (total * med)
     secs = (tokens / tps) * (1 + (share or 0.0)) if tps else None
     ad = blend_meas.get("mix.adequacy")
     return {
@@ -964,7 +1050,11 @@ def _plan_doc(
                 "save_seconds": save_s,
                 "exports": n_exports,
                 "export_seconds": exp_s,
-                "note": "학습 중 망각 경보 채점 시간은 회차 C5 뒤 더함",
+                "probe_points": n_probe,
+                "probe_seconds": probe_s,
+                "note": "망각 문항 채점 시간 = 점검 ⑤b 의 init 채점 시간 × (평가 지점 + 기준점)"
+                if probe_s is not None
+                else "망각 문항(probe) 없는 점검이라 채점 시간을 넣지 못함 — 학습 중 평가 지점마다 채점 시간이 더 듦",
             },
             "seconds": round(secs, 1) if secs is not None else None,
             "hours": round(secs / 3600, 2) if secs is not None else None,

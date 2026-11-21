@@ -157,7 +157,13 @@ def make_lm(
             pos: Any | None = None,
             probe: bool = False,
             ref: bool = False,
+            logits: bool = False,
+            keep: Any | None = None,
         ) -> Any:
+            if logits:  # 망각 문항 채점(engines/watch — 구현 회차 C5) — 모델 순전파 로짓(머리 처리·소프트캡 그대로), keep = logits_to_keep 위치
+                return self.lm(
+                    **_forward_kw(x, pos), **({} if keep is None else {"logits_to_keep": keep})
+                ).logits
             if probe:  # 마스킹 자기 점검 — 학습과 같은 몸통 호출(use_cache=False·위치 번호)로 마지막 은닉 상태
                 return self.lm.model(**_forward_kw(x, pos)).last_hidden_state
             if ref:  # 출발 점검 ① — 모델 자신의 손실(transformers 순전파 + 머리 처리·소프트캡 그대로, 표지 평균). 융합 손실을 거치지 않음

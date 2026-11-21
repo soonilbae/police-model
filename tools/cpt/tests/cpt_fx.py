@@ -515,3 +515,162 @@ def cpt_bundle(
             "limit": limit,
         },
     }
+
+
+# ───────────────────────── 망각 문항(forgetting_probe — 구현 회차 C5) ─────────────────────────
+
+#: 합성 벤치(이름은 지어낸 것 — 도구는 벤치 이름을 코드에 두지 않음): (이름, part, in_alarm_avg, 문항 수, 순환 수, 보기 수, 여러 토큰 보기 섞기)
+PROBE_BENCHES = (
+    ("syn_a", "forgetting_watch", True, 24, 2, 4, False),
+    ("syn_b", "forgetting_watch", True, 24, 2, 4, True),
+    ("syn_law", "forgetting_watch", False, 10, 2, 4, False),
+    ("syn_dev", "domain_watch", True, 24, 2, 4, False),
+)
+PROBE_BATCH = {
+    "engine": "hf",
+    "dtype": "float32",
+    "device": "single",
+    "rows_per_batch": 8,
+    "chunk_lines": 2048,
+    "order": "줄 id 순으로 chunk_lines 줄씩 한 묶음 → 묶음 안 요청(줄마다 보기 순) → 순전파 줄(한 토큰 이어쓰기는 같은 프롬프트끼리 한 줄) → (줄 길이, 첫 요청 번호) 순 → rows_per_batch 줄씩 오른쪽 채움",
+    "single_token_merge": True,
+}
+
+
+def probe_lines(*, seed: int = 5, benches=PROBE_BENCHES, parts=None) -> list[dict[str, Any]]:
+    """합성 망각 문항 줄(ref_logprobs 는 자리 채움 0 — make_probe 가 채움). 토큰은 바이트 토크나이저 안(10…250), id 순."""
+    rng = random.Random(seed)
+    out = []
+    for name, part, _avg, n_items, n_rot, k, multi in benches:
+        if parts is not None and part not in parts:
+            continue
+        for i in range(n_items):
+            prompt = [rng.randrange(10, 250) for _ in range(rng.randrange(5, 18))]
+            g0 = rng.randrange(k)
+            for r in range(n_rot):
+                opts = [[65 + j] for j in range(k)]
+                if multi and i % 2 == 0:
+                    opts = [[32, 65 + j] for j in range(k)]
+                out.append(
+                    {
+                        "id": f"{name}:{i:03d}:{r}",
+                        "part": part,
+                        "bench": name,
+                        "subset": "s",
+                        "item_id": f"{i:03d}",
+                        "group_id": f"g{i // 3:03d}" if part == "domain_watch" else f"{i:03d}",
+                        "rotation": r,
+                        "prompt_ids": [*prompt, 58 + r],
+                        "option_ids": opts,
+                        "gold": (g0 + r) % k,
+                        "ref_logprobs": [0.0] * k,
+                    }
+                )
+    out.sort(key=lambda ln: ln["id"])
+    return out
+
+
+def make_probe(
+    out: Path,
+    init: Path,
+    *,
+    name: str = "probe",
+    lines: list[dict[str, Any]] | None = None,
+    refs: list[list[float]] | None = None,
+    benches=PROBE_BENCHES,
+    init_cid: str | None = None,
+    line: str | None = None,
+    batch: dict[str, Any] | None = None,
+) -> Path:
+    """eval 망각 문항 산출 대역(types forgetting_probe 꼴). refs = 줄마다 init 의 보기 로그 확률(없으면 정답 자리를 앞세운 가짜 값 —
+    precheck 만 보는 빠른 시험용). init_cid·line 은 음성 대조(다른 init·다른 토크나이저)용 덮어쓰기."""
+    lines = [dict(ln) for ln in (lines if lines is not None else probe_lines(benches=benches))]
+    for i, ln in enumerate(lines):
+        k = len(ln["option_ids"])
+        ln["ref_logprobs"] = (
+            [float(x) for x in refs[i]]
+            if refs is not None
+            else [-1.0 - 0.1 * ((j - ln["gold"]) % k) for j in range(k)]
+        )
+    im = mf.read_manifest(init)
+    tl = line if line is not None else im["tokenizer_line"]
+    present = {ln["bench"] for ln in lines}
+    doc = {
+        "benches": [
+            {
+                "name": b[0],
+                "part": b[1],
+                "subset_rule": "synthetic",
+                "items": sum(1 for ln in lines if ln["bench"] == b[0]),
+                "in_alarm_avg": b[2],
+                "qc_ref": None,
+            }
+            for b in benches
+            if b[0] in present
+        ],
+        "excluded_benches": [],
+        "tokenizer_line": tl,
+        "render": "render-1",
+        "init": init_cid if init_cid is not None else im["content_id"],
+        "batch": batch if batch is not None else dict(PROBE_BATCH),
+        "items": len(lines),
+    }
+
+    def write(d: Path) -> None:
+        (d / "probe.json").write_text(
+            json.dumps(doc, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+        )
+        (d / "records").mkdir()
+        (d / "records" / "shard_000000.jsonl.zst").write_bytes(_zst(lines))
+
+    return commit(
+        out,
+        tool="eval",
+        name=name,
+        type_="forgetting_probe",
+        params={
+            "k": name,
+            "n": len(lines),
+            "h": hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:16],
+            "r": hashlib.sha256(
+                json.dumps([ln["ref_logprobs"] for ln in lines]).encode()
+            ).hexdigest()[:16],
+        },
+        write=write,
+        parents=[],
+        tokenizer_line=tl,
+        command="probe",
+    )
+
+
+def model_refs(
+    init: Path, lines: list[dict[str, Any]], *, dtype: str, tmp: Path
+) -> list[list[float]]:
+    """init 모델로 잰 보기 로그 확률(tests/probe_ref.py — 묶음·채움 없는 독립 구현, train-hf 하위 프로세스·CPU)."""
+    import os  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    from ckpt_fx import TRAIN_PY  # noqa: PLC0415
+
+    tmp.mkdir(parents=True, exist_ok=True)
+    src, dst = tmp / "probe_lines.json", tmp / "probe_refs.json"
+    src.write_text(json.dumps(lines), encoding="utf-8")
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "HF_HUB_OFFLINE": "1"}
+    r = subprocess.run(
+        [
+            str(TRAIN_PY),
+            "-P",
+            str(Path(__file__).resolve().parent / "probe_ref.py"),
+            str(init / "model"),
+            str(src),
+            str(dst),
+            dtype,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    return json.loads(dst.read_text(encoding="utf-8"))

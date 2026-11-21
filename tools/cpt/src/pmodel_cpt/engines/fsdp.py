@@ -110,6 +110,7 @@ def train_sharded(
     tokens_path: str | None = None,
     ref_first: bool = False,
     undo_determinism: bool = False,
+    watch: dict[str, Any] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
@@ -164,6 +165,7 @@ def train_sharded(
         "fused_loss": fused_loss,
         "ck": ck,
         "ref_first": ref_first,
+        "watch": watch,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -229,10 +231,21 @@ def _raise_worker_failure(
         if p.is_file():
             errs.append((r, json.loads(p.read_text(encoding="utf-8"))))
     # 계약 오류 이름으로 옮길 수 있는 것 먼저
-    for kind in ("oom", "nan_loss", "param_value_not_implemented"):
+    for kind in (
+        "oom",
+        "nan_loss",
+        "param_value_not_implemented",
+        "preflight_check_failed",
+        "forgetting_alarm",
+        "domain_alarm",
+    ):
         for r, e in errs:
             if e.get("kind") == kind:
-                raise EngineFailure(kind, f"순위 {r}: {e.get('message')}")
+                # 사람이 판단할 멈춤(점검·경보)은 모든 순위가 같은 판정이라 순위 이름을 붙이지 않음
+                human = kind in ("preflight_check_failed", "forgetting_alarm", "domain_alarm")
+                raise EngineFailure(
+                    kind, str(e.get("message")) if human else f"순위 {r}: {e.get('message')}"
+                )
     detail = ""
     # 한 순위가 죽으면 나머지는 「상대가 끊김」류 오류를 내므로 그런 것은 뒤로(원인이 앞에 오게)
     errs.sort(key=lambda re: any(w in str(re[1].get("message")) for w in _SECONDARY))
@@ -426,11 +439,29 @@ def _worker(spec: dict[str, Any]) -> None:
         red = torch.tensor([tot, float(cnt)], dtype=torch.float64, device=dev)
         dist.all_reduce(red)
         ref_loss = float(red[0] / red[1]) if float(red[1]) else None
+    from .watch import Watcher  # noqa: PLC0415
+
+    wt = Watcher(
+        spec.get("watch"),
+        rank=rank,
+        world=world,
+        sharded=True,
+        dev=dev,
+        autocast=False,  # 혼합 정밀은 FSDP 정책(param_dtype)이 맡음 — 학습 순전파와 같은 자료형
+        log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
+    )
+    root_m = lm if lm is not None else model
+    wt.baseline(
+        root_m, model
+    )  # 망각 문항 기준점·점검 ⑤b — 재개 전(init 가중치), 첫 걸음 전(구현 회차 C5 — 모든 순위)
     st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음(구현 회차 C3)
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
     dropped_total = st0["labels_dropped"]
     first = st0["start"]
+    al = wt.check_restart(first, root_m, model)
+    if al is not None:
+        raise EngineFailure(al["kind"], al["message"])
     if device_type == "cuda":
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
@@ -504,6 +535,12 @@ def _worker(spec: dict[str, Any]) -> None:
         ckp.after_step(
             s, model, opt, trace, step_secs, dropped_total
         )  # 평가 지점·재개 상태(모든 순위 — 집합 연산)
+        al = wt.at_point(
+            s, root_m, model
+        )  # 평가 지점 망각 채점·판정(모든 순위 — 판정은 순위 0 이 하고 알림)
+        if al is not None:
+            ckp.save_now(s, model, opt, trace, step_secs, dropped_total)
+            raise EngineFailure(al["kind"], al["message"])
     if device_type == "cuda":
         torch.cuda.synchronize(dev)
     t_end = time.monotonic()
@@ -540,6 +577,7 @@ def _worker(spec: dict[str, Any]) -> None:
             "doc_mask_check": mask_check,
             "labels_dropped": dropped_total if v3_loss else None,
             "ref_loss_first": ref_loss,
+            "watch": wt.summary(),
             "device": device_type,
             **({"checkpointing": ckp.summary()} if spec.get("ck") is not None else {}),
         }

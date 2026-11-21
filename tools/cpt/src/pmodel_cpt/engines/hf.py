@@ -97,6 +97,7 @@ def train(
     tokens_path: str | None = None,
     ref_first: bool = False,
     undo_determinism: bool = False,
+    watch: dict[str, Any] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
@@ -114,6 +115,8 @@ def train(
     tokens_path = 학습 열 파일(int32 little-endian — binidx.assemble_phased_file). 주면 stream 대신 mmap 으로 읽음(실규모에서 열 전체를 메모리에 올리지 않음).
     ref_first = 출발 점검 ① — 학습 전 모델로 첫 걸음 시퀀스의 모델 자신의 손실(lossfn.ref_loss_sums)을 재서 반환 `ref_loss_first` 에(재개 전, init 가중치로).
     undo_determinism = 출발 점검 ⑥ 결정 조건 속도 비용 — deterministic = False 와 함께, 같은 프로세스의 앞 run 이 켠 결정 조건을 끔(한 장 경로만 — 분할 경로는 새 순위 프로세스).
+    watch = 망각 문항 채점·경보·점검 ⑤b(engines/watch.Watcher — 구현 회차 C5). None 이면 이전 경로 그대로. 경보면 그 걸음 재개 상태를 쓰고
+    EngineFailure(forgetting_alarm | domain_alarm), 학습 run 의 ⑤b 가 어긋나면 첫 걸음 전에 EngineFailure(preflight_check_failed).
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -145,6 +148,7 @@ def train(
             ck=ck,
             tokens_path=tokens_path,
             ref_first=ref_first,
+            watch=watch,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -226,11 +230,23 @@ def train(
             autocast=autocast,
         )
         ref_loss = tot / cnt if cnt else None
+    from .watch import Watcher  # noqa: PLC0415
+
+    wt = Watcher(watch, dev=dev, autocast=autocast, log=log)
+    root_m = lm if lm is not None else model
+    wt.baseline(
+        root_m, model
+    )  # 망각 문항 기준점·점검 ⑤b — 재개 전(init 가중치), 첫 걸음 전(구현 회차 C5)
     st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
     dropped_total = st0["labels_dropped"]
     first = st0["start"]
+    al = wt.check_restart(
+        first, root_m, model
+    )  # 앞 run 이 멈춘 경보를 인정하지 않고 다시 돌리면 그대로 멈춤
+    if al is not None:
+        raise EngineFailure(al["kind"], al["message"])
     if cuda:
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
@@ -294,6 +310,12 @@ def train(
             ckp.after_step(
                 s, model, opt, trace, step_secs, dropped_total
             )  # 평가 지점·재개 상태(구현 회차 C3)
+            al = wt.at_point(s, root_m, model)  # 평가 지점 망각 채점·판정(구현 회차 C5)
+            if (
+                al is not None
+            ):  # 경보 — 그 걸음까지의 재개 상태를 쓰고 멈춤(사람 확인 — cpt.md §15.8·§15.8a)
+                ckp.save_now(s, model, opt, trace, step_secs, dropped_total)
+                raise EngineFailure(al["kind"], al["message"])
     except torch.cuda.OutOfMemoryError as e:
         raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
     if cuda:
@@ -321,6 +343,7 @@ def train(
         "doc_mask_check": mask_check,
         "labels_dropped": dropped_total if v3_loss else None,
         "ref_loss_first": ref_loss,
+        "watch": wt.summary(),
         "device": "cuda" if cuda else "cpu",
         **({"checkpointing": ckp.summary()} if ck is not None else {}),
     }
