@@ -99,3 +99,4 @@
 - [feedback_chat_template_multiturn_and_segment_stop.md](feedback_chat_template_multiturn_and_segment_stop.md) — Qwen3 틀 다턴 접두 차분 실패→자리표 차분(jinja2 는 /usr/bin/python3), 지점 eval 멈춤=조각 사슬, 막힌 등록부 채우기 cf1
 - [feedback_first_look_sheet_wiring.md](feedback_first_look_sheet_wiring.md) — 첫 보기+시트 배선: 단계=명령 하나, 표본 소비자는 CLI --limit 만(@v1 고정), many 역할은 목록, 주석 블록 실키화 들여쓰기
 - [feedback_ratio_phrase_vs_key_denominator.md](feedback_ratio_phrase_vs_key_denominator.md) — 결정 비율 문구(나머지 0.40)가 키 분모와 어긋나면 값만 옮기고 뜻은 Q2 · 규칙 비교 대상이 실험 갈래에 있나
+- [feedback_shared_check_name_across_producers.md](feedback_shared_check_name_across_producers.md) — 두 생산자 같은 뜻 검사 이름 통일: 모든 생산자+types 한 커밋, 꼴 다르면 공통 읽기 칸·파생 값 다시 셈
