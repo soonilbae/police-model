@@ -655,3 +655,62 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 **④ 사람에게 묻는 값**: 없음 — MFU 보고 문턱은 이미 있는 사람 값(cpt 의 같은 잎)을 함께 씀, 나머지는 문안·검사 이름·결정성 고침(설계 범위).
 
 **⑤ 설계 범위 안의 결정**(장부 기록 요청): (가) sft MFU 문턱 = cpt 잎 공유 · cache_ignore · logs 표시 (나) probe 는 공식 지시 출발만 (다) 토큰화 규칙 대조 ㉳ (라) 경보 평균 벤치 없는 probe 는 입력에서 거부(공용 판정 함수 불변) (마) LoRA 두 검사를 타입 사전 requires 로 — 이름 옮김은 한 커밋(LN) (바) `training` 두 꼴 유지 + 공통 칸 정의(배율은 다시 셈) (사) `params_digest` = 학습을 정하는 파라미터 (아) 공식 지시 출발 단계의 조각 사슬 배선은 레시피 시험이 확인 (자) 문턱 비교 여유 1e-9 %p 를 공용 엔진으로 — cpt 도 (차) 학습 상태 산출 결정성 고침을 공용 엔진 tr-5 → cpt C6.
+
+## 31. 구현 회차 S4b + 공용 엔진 tr-5(2026-11-22 · tool-builder) — 구현 절
+
+> 범위(§30 처분 표의 「S4b」·「tr-5」 줄): 파라미터 **`mfu_report_below`**(preflight 만 · cache_ignore · 표시는 `logs/preflight_flags.json`·끝 화면) · **probe 는 공식 지시 출발만**(기반·학습 곡선 출발이 받으면 `inputs.probe_for_instruct_start` → `input_invalid`, preflight·train·train-part 모두) · **경보 평균 벤치 없는 probe 거부**(`edges.probe_same` → `input_invalid`) · **`sft.lora` 여덟 칸**(`scale`·`target_layers` 더함) · **짝지을 문항 없음** = `edges.alarm_same` 의 `alarm_mismatch`(계약 문구) · 공용 엔진 **tr-5**(`packages/pmodel-train` — ① 완료 표지에서 걸음 시간 뺌 ② `determinism.seed_all` ③ `forget.over`) 와 sft 사본 tr-5. **㉳ 토큰화 규칙 대조는 구현하지 않음** — 실제 세 짝이 계약 문안 그대로의 대조를 통과하지 못함(§31.1, 계약 질문 1). 계약 본문·types.toml·레시피·cpt 소스는 고치지 않았다.
+
+### 31.1 ㉳ 실제 세 짝 확인(먼저 — 조율자 지시 「하나라도 다르면 구현을 멈추고 보고」)
+
+㉠ 2026-11-22 HF 캐시 판 고정 짝(`test_sft_s2.PAIRS` 와 같은 스냅숏 — 4B@906bfd4b/1cfa9a72 · 8B@49e3418f/b968826d · 14B@0b0bd373/40c06982), `tokenizer.json` JSON 값 비교:
+
+| 칸(§4.1 ㉳ 문안) | 4B | 8B | 14B |
+|---|---|---|---|
+| `model.type` | 같음(BPE) | 같음 | 같음 |
+| **`model.merges`** | **다름** | **다름** | **다름** |
+| `pre_tokenizer` | 같음 | 같음 | 같음 |
+| `normalizer` | 같음 | 같음 | 같음 |
+
+- 차이의 정체: **직렬화 꼴** — 기반 판은 merges 를 `"Ġ Ġ"`(공백으로 이은 문자열) 꼴, 지시 판은 `["Ġ", "Ġ"]`(두 칸 목록) 꼴로 싣는다(tokenizers 라이브러리 판의 저장 꼴 차이). 둘 다 151,387 줄이고 목록 꼴로 정규화하면 순서까지 같음 · 목록 꼴 안에 공백 든 조각 0 · 지시 판에만 `model.ignore_merges: false` 칸(기반 판은 칸 없음 — 기본값 false 와 같은 뜻, ㉳ 문안의 칸이 아님) · `merges.txt` 바이트 같음 · `model.vocab` 같음 · `decoder`·`post_processor` 같음.
+- 실제 토큰화: 한국어 문서 20만 자(저장소 docs — 한글 52,706자)를 세 짝 모두 기반·지시 판으로 인코딩 → 추가 토큰 넷의 글자(`<think>` 등)를 지운 뒤 **id 열 같음**(111,370 토큰). 지우지 않으면 다름(지시 판은 그 글자를 추가 토큰 하나로 자름 — 학습 기록에는 `records.no_think`·`records.no_special_tokens` 가 그 글자를 막음).
+- 결론: 「토큰화 규칙」의 뜻으로는 세 짝이 같지만, 문안 「`model.merges` 가 같음」을 JSON 값 그대로 구현하면 **실제 기반 출발 갈래(B0·B1·2×2·학습 곡선)가 모두 `chat_source_mismatch` 로 멈춘다**. 조율자 지시대로 ㉳ 는 구현하지 않고 계약 질문으로 되돌림(§31.5 1). S2 의 「`vocab.json`·`merges.txt` 바이트와 한국어 20만 자 id 열이 같다」(㉡ data-engineer)는 다시 재어 맞음 — 다만 `tokenizer.json` 안의 merges 는 파일이 달라 그 측정이 이 칸을 보지 않았다.
+
+### 31.2 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s11_finetune/run.py`·`dsm/tools/train/{run,data}.py` 다시 읽음)
+
+| 갈래 | v1 의 것 | 이 도구 |
+|---|---|---|
+| 가져옴 | HF Trainer `seed`(내부 `set_seed` — 파이썬 `random`·numpy·torch 를 함께 시드) | 공용 `determinism.seed_all`(torch + 파이썬 `random` — numpy 는 쓰지 않음). 재개 상태의 난수 파일까지 결정적 |
+| 버림 | 지시학습 토크나이저 = 기반 토크나이저 그대로(`_tokenizer(base_key)` — 채팅 틀 없음 · `f"{q}\n{a}"`) — 틀 출처와 출발의 토큰화 규칙을 대조할 일이 없었음 | 틀 출처(지시 판) 토크나이저로 렌더 · 어휘 포함 ㉮~㉲(㉳ 는 계약 질문) |
+| 버림 | MFU·처리량 보고 없음(HF Trainer 로그만) | 점검 ⑦ MFU 값 + 표시 문턱(logs) |
+
+### 31.3 설계 범위 안의 결정(S4b — 장부 「설계 범위 안의 결정」 재료)
+
+1. **걸음 시간 자리**(tr-5 ①): 재개 상태 뿌리의 형제 `logs/step_seconds/step-<걸음 9자리>.json`(부분 산출 폴더 안 — 산출 아님). 순위 0 이 **상태보다 먼저** 원자적으로 씀(상태가 다 써졌으면 기록도 있음) · `prune` 이 지운 상태의 기록도 지움 · 같은 run 이 끊겼다 이어 갈 때만 읽음(없으면 빈 목록 — 처리량 재료일 뿐). `init_state` 로 이어 받는 다음 run 은 걸음 시간을 이어 받지 않음(sft 는 S4 부터 그랬음 — 산출 사본에서 비웠던 것을 엔진이 처음부터 싣지 않게). sft `cli` 의 산출 사본 progress.json 다시 쓰기는 지움(하드 링크 그대로). **cpt 영향**: cpt `stable → pretrain` 은 지금 자기 `engines/state.py` 로 앞 run 걸음 시간을 이어 받음 — C6 에서 이 판으로 옮기면 이어 받은 run 의 걸음 시간이 이번 run 것만 됨(처리량 measure 범위가 바뀜 — C6 확인 거리).
+2. **시드 함수**(tr-5 ②): `determinism.seed_all(seed, cuda=)` = torch CPU → 파이썬 `random` → CUDA 순(S4 엔진 줄과 같은 순서 — 학습 바이트 불변, 골든 확인).
+3. **`forget.over`**(tr-5 ③): `OVER_EPS_PP = 1e-9`·`over` 를 공용 forget 으로 옮기고 sft `segment.over` 는 그 이름(같은 함수 객체). **공용 `forgetting_alarmed` 의 하락 비교도 `over` 로 바꿈** — cpt.md §15.27 C6 ③ 이 고칠 그 함수(cpt 는 tr-3 사본·자기 forget.py 를 써서 지금 영향 없음, C6 이 옮겨 타면 그대로 맞음). 그래서 S2 시험 `test_forget_copy_matches_cpt`(공용 forget 본문 = cpt forget.py 본문)를 「tr-5 차이만 허용」으로 갱신(빠진 줄 = 그 함수의 설명 첫 줄·비교 줄 둘, 더한 줄에 `over` 정의·`over` 비교).
+4. **MFU 표시**: 문턱 비교는 「작을 때만」(`mfu < 문턱`) · MFU 를 못 쟀으면 표시하지 않음(⑦ 의 「MFU 를 재지 못함」 보고가 따로) · `logs/preflight_flags.json = {mfu, mfu_report_below, flags[{check, kind: mfu_low, message}], note}`(문턱이 null 이어도 파일은 씀 — 비어 있는 표시도 기록) · 끝 화면 `sft: 알림 — 점검 ⑦ MFU … — 원인 확인 필요` 한 줄. **같은 실행 열쇠의 끝난 점검을 재사용할 때도** 지금 문턱으로 화면 표시만 다시 셈(산출·logs 는 그대로 — 문턱은 cache_ignore). S2 의 점검표 칸 `mfu_low_flag`·`mfu_low_flag_why`(「문턱이 계약에 없음」)는 뺌 — report.json·measure 에는 MFU 값만(§11 ⑦). 학습 명령이 문턱을 받으면 `params.command_fit` → `param_invalid`.
+5. **probe 거부 자리**: `inputs.probe_for_instruct_start` 를 명령 갈래 앞으로 옮겨 preflight 도 봄 · 그 거부가 있으면 `edges.probe_same` 대조는 돌리지 않음(받지 않을 입력의 둘째 거부 줄을 막음). 경보 평균 벤치(part = `forgetting_watch` · `in_alarm_avg = true` — `forget.forgetting_point` 의 평균 재료와 같은 조건) 없음 = `edges.probe_same` 의 `input_invalid` 한 줄(꼴·줄·렌더 검사 뒤 — 통과한 probe 만 계획에 실림). 공용 `check_5b` 는 그대로.
+6. **짝지을 문항 없음**: 항목 이름을 `alarm.drop` → **`edges.alarm_same`**(§13 의 그 줄) · 문구는 §16 그대로.
+7. **`sft.lora` 칸 순서** = cpt `cpt.lora` 와 같은 `{r, alpha, targets, dropout, scale, target_layers, trainable_params, trainable_share}` · `target_layers` = 시작 전 검사가 init 가중치 머리에서 고른 대상 선형 층 수(`params.lora_fit` 의 `plan.lora_shapes`).
+8. **산출 정체**: 새 파라미터는 cache_ignore 라 params 정체 불변이지만, `resolved_config.yaml` 의 `params_hash_excludes` 목록에 `mfu_report_below` 가 더해지고 소스 지문이 바뀌어 **모든 sft 산출의 content_id 가 바뀐다**(S2~S4 가 cache_ignore 칸을 더할 때와 같음). 끝난 sft run 없음(output/sft 없음 ㉠) — 낡는 단계 없음.
+
+### 31.4 실측(㉠ 2026-11-22 — CPU 작은 무작위 Qwen3 · 기록 40 · R 4 · 2바퀴 = T 20)
+
+- **골든(구현 전후)**: 기준 = `git archive HEAD`(364293d) 의 tools/sft·packages, 작업 = 이 회차 트리, 같은 fixture 로 ① 기반 출발 전체 학습 train ② 기반 출발 LoRA train(r 4 · alpha 8 · all_linear) ③ 공식 지시 출발 train-part 조각 1(probe · 경보 지점 0.10·0.25·0.50) ④ 공식 지시 출발 preflight(probe). **가중치(`model/`)·`adapter/`·`checkpoint.json`·`trace.jsonl`·`data_order.json`·generation_config·토크나이저 파일 바이트 같음**(①②③ 모두). 다른 것 = 예정된 차이뿐: manifest(소스 지문)·`resolved_config.yaml`(`params_hash_excludes` 한 줄)·measures(시간 칸 · LoRA 의 `sft.lora` 두 칸 `scale 2.0`·`target_layers 14`)·③ `train_state/state/progress.json`(`step_seconds` 칸 없음 · `sig` 는 소스 지문이 들어 바뀜 — 나머지 칸 같음)·④ report.json(`mfu_low_flag_why` 칸 없음 · 시간 칸)·plan.json(시간 칸).
+- **조각 상태 바이트 반복**: 같은 조각을 다른 프로세스로 다시(재개 간격 1 — 중간 상태도 씀) → `train_state/state/` 바이트 같음 · progress.json 에 걸음 시간 칸 없음 · 걸음 시간 기록은 부분 산출 `logs/step_seconds/` 에만.
+- **MFU 표시**: 문턱 1.0 → `logs/preflight_flags.json` 표시 하나 · 끝 화면 「원인 확인 필요」 · report.json·measures 에 문턱·표시 글자 없음 · `run_context.params_ignored.mfu_report_below = 1.0`. 문턱만 0.0 으로 다시 → 같은 산출 재사용(`cached: report`)·화면 표시 없음. train-part 가 문턱을 받으면 `params.command_fit`.
+- **probe 거부**: 기반 출발 train·preflight 에 probe → `inputs.probe_for_instruct_start` `input_invalid`(그 run 의 `edges.probe_same` 줄 없음) · 일반 능력 벤치를 모두 평균 밖으로 둔 probe → `edges.probe_same` `input_invalid`(「경보 평균」 문구).
+- **짝지을 문항 없음**: 지점 결과 item_id `p…` · 출발 결과 `r…`(같은 묶음) → `edges.alarm_same` `alarm_mismatch`, 계약 문구.
+- **`over`**: 0.50 − 0.48 → 하락 2.0000000000000018%p 가 문턱 2.0 을 넘지 않음(공용 `forgetting_alarmed` 도 — 여유 없는 `>` 면 경보로 읽히는 경계).
+- **음성 대조**(sft 사본 tr-5 를 일부러 되돌림 → 조각 상태 반복 시험): ① 완료 표지에 걸음 시간을 다시 실음 → `state/progress.json` 바이트 다름으로 실패 ② `seed_all` 에서 파이썬 `random` 시드를 뺌 → `state/rng_rank0.pt` 바이트 다름으로 실패(가중치·옵티마이저는 같음). 되돌린 뒤 사본 검사 문제 0.
+- **시험**: S4b 자기 시험 10(빠른 6 · CPU 종단 4 — 1분 37초) · S1~S4b 전체 96 통과(20분 51초 — 기존 시험 갱신 셋: S3 `sft.lora` 여덟 칸·사본 판 tr-5, S2 공용 forget = cpt forget 본문 대조를 「tr-5 차이만 허용」으로) · `pmodel status --json` 구현 전후(그림자 출력 루트 · 기준 = HEAD archive, 작업 = 바뀐 두 폴더 덮어씀) 단계 120 가운데 다른 것은 `casegen_first_look` 하나(두 실행 사이에 다른 작업의 실제 실행이 시작됨 — 실행 가능 → 실행 중, sft·cpt 와 무관) · 낡음 35 전후 같음 · 계약 시험(도구·타입·구조·사본·gen 사본·도메인 낱말·P1 닫힘·sc00 열쇠 골든) 396 통과(건너뜀 18) · 사본 검사(`vendor check --package train` — sft tr-5 · cpt tr-3) 문제 0 · `toolspec --check` 일치 · `spec.load_tool(strict=True)` 통과.
+
+### 31.5 계약 질문(contract-designer 몫 — 이 회차는 고치지 않음)
+
+1. **㉳ 「`model.merges` 가 같음」의 비교 방법**(§4.1 — §31.1): 실제 세 짝은 JSON 값으로 다름(직렬화 꼴 `"a b"` 대 `["a","b"]`), 뜻(병합 규칙 목록·순서)과 실제 인코딩은 같음. 선택지 (a) 「병합 규칙을 `[왼, 오]` 두 칸 목록으로 정규화해 순서까지 같음」으로 문안을 바꿈(문자열 꼴은 첫 공백에서 가름 — 조각 안 공백 0 확인) — 세 짝 통과, 같은 글을 다른 조각으로 자르는 사본은 여전히 잡음 (b) `merges.txt`·`vocab.json` 파일 바이트 대조로 바꿈(지금 반입 산출 `tokenizer/` 에 두 파일이 있음 — 없는 토크나이저도 있을 수 있어 조건부) (c) 대조를 「같은 글 묶음(고정 시험 글)의 id 열이 같음」으로(직접 재지만 고정 글이 계약 자료가 됨) (d) ㉳ 를 뺌(㉮~㉲ 만). 그리고 지시 판에만 있는 `model.ignore_merges: false`(기반 판은 칸 없음 — 기본값)를 「칸 없음 = 기본값」으로 볼지도 함께. 추천 (a) — 문안의 의도(규칙 대조)를 그대로 두고 실제 짝이 통과하며 구현이 작음.
+2. **`forgetting_alarmed` 를 tr-5 에서 이미 `over` 로 바꿈**(§31.3 3) — §19 tr-5 ③ 문안은 「`over` 를 forget 에」뿐이고 cpt.md §15.27 C6 ③ 이 그 함수를 고친다고 적음. 공용 판에서 미리 바꿨으니 C6 은 사본만 맞추면 됨 — C6 문안에 적을지.
+3. **cpt `stable → pretrain` 의 걸음 시간 이어 받기**(§31.3 1) — tr-5 공용 `Checkpointer` 는 `init_state` 에서 걸음 시간을 이어 받지 않는다. C6 이 옮겨 타면 cpt 이은 run 의 `cpt.throughput` 범위가 「이번 run」으로 바뀜(sft §15 의 「이번 실행」 범위와 같아짐) — cpt.md §15.22 ③ 범위 표와 맞는지 C6 이 확인.
+
+### 31.6 GPU 시험 대기
+
+실장비 preflight 의 MFU 표시(문턱 = config `cpt.training.preflight.mfu_report_below` 값 — 실값이 걸리는지는 장비·R·장 수에 달림, §18) · 나머지는 §29.5 그대로.

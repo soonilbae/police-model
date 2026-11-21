@@ -249,7 +249,19 @@ def test_forget_copy_matches_cpt():
     ).read_text(encoding="utf-8")
     c = body(src_c)
     no_read = c[: c.index("def read_probe(")] + c[c.index("def _int_list(") :]
-    assert no_read == body(src_t)
+    # 〔tr-5 — sft S4b〕 공용 판은 문턱 비교 over(부동소수 여유 1e-9 %p)를 더하고 forgetting_alarmed 가 그것을 씀 — cpt 는 C6 에서 옮겨 탐.
+    #   그 차이만 허용(빠진 줄 = forgetting_alarmed 의 설명 첫 줄·비교 줄 둘 · 더한 줄에 over 정의와 over 비교)
+    import difflib  # noqa: PLC0415
+
+    d = list(difflib.ndiff(no_read.splitlines(), body(src_t).splitlines()))
+    removed = [x[2:] for x in d if x.startswith("- ")]
+    added = [x[2:] for x in d if x.startswith("+ ")]
+    assert removed == [
+        '    """§15.8 판정 — 지점 토큰 > after_tokens 이고 하락 > drop_pp 이고(ci_excludes_zero 면) 구간이 0 을 덮지 않음. 인정 값은 여기서 보지 않음."""',
+        '    if not pt["drop_pp"] > alarm["drop_pp"]:',
+    ], removed
+    assert "def over(value: float | None, threshold: float) -> bool:" in added, added
+    assert '    if not over(pt["drop_pp"], float(alarm["drop_pp"])):' in added, added
 
 
 # ───────────────────────────── C. CPU 종단 ─────────────────────────────

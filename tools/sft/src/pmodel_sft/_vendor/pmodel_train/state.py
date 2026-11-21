@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/state.py
-# sha256: 0fe3d68495f93fdd80736661552263de1d4e6497dda54bd8c95488e277c524c4
+# sha256: 755fe28b115b86bcdb50d77b12c5afe22d62a503897b69ebe10b229f3a5a71fb
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N818, N812 — 계약 오류 이름 · lora 모듈 별칭(LR)
 """학습 상태 저장·불러오기 · 평가 지점 내보내기 — 공용 학습 엔진 첫 사본(tr-1, docs/tools/sft.md §17). 원본 = tools/cpt/src/pmodel_cpt/engines/state.py
@@ -9,6 +9,8 @@
 재개 상태 = 모델·옵티마이저·난수(순위마다)·데이터 위치(걸음 번호 — 학습 열은 결정적으로 다시 짬)·그때까지의 trace 줄. 자리는 부분 산출 폴더
 `<출력>/_partial/<열쇠>/state/step-<걸음 9자리>/`(spine.md §5.4 ③ 의 자리 — 산출 아님, 최근 RESUME_KEEP 개만). 쓰는 순서가 규약이다:
 `_tmp-` 디렉터리에 파일을 다 쓰고 fsync → **마지막에** progress.json → 디렉터리 이름을 바꿈. progress.json 이 없는 디렉터리는 미완성이라 읽지 않는다.
+tr-5(sft S4b — sft.md §19): progress.json 에 걸음 시간을 싣지 않는다 — 실행마다 달라 상태 디렉터리(학습 상태 산출로 넘어가는 바이트)가 갈리므로
+부분 산출 폴더의 `logs/step_seconds/step-<걸음>.json` 에 따로 둠(같은 run 이 끊겼다 이어 갈 때만 읽음 · 이어 받는 다른 run 은 걸음 시간을 이어 받지 않음).
 
 - 한 장: model.pt(fp32 상태) · optim.pt · rng_rank0.pt — torch.save.
 - 분할(FSDP2): torch.distributed.checkpoint(DCP) 의 분할 파일(순위마다 자기 몫) + rng_rank<r>.pt. **같은 장 수로만** 이어 감(state.json num_gpus — §15.14).
@@ -91,13 +93,45 @@ def latest_state(root: Path, sig: str) -> tuple[int, Path, dict[str, Any]] | Non
 
 
 def prune(root: Path, keep: int, protect: set[int] = frozenset()) -> None:
-    """최근 keep 개만 남김(protect 걸음은 지우지 않음 — 산출로 넘길 마지막 상태). 남은 _tmp- 도 지움."""
+    """최근 keep 개만 남김(protect 걸음은 지우지 않음 — 산출로 넘길 마지막 상태). 남은 _tmp- 도 지움 · 지운 상태의 걸음 시간 기록도(tr-5)."""
     states = complete_states(root)
     for step, p in states[:-keep] if keep else states:
         if step not in protect:
             shutil.rmtree(p, ignore_errors=True)
     for p in root.glob(TMP_PREFIX + "*") if root.is_dir() else ():
         shutil.rmtree(p, ignore_errors=True)
+    sd = step_seconds_dir(root)
+    if sd.is_dir():
+        live = {p.name for _s, p in complete_states(root)}
+        for f in sd.glob("step-*.json"):
+            if f.stem not in live:
+                f.unlink(missing_ok=True)
+
+
+def step_seconds_dir(root: Path) -> Path:
+    """걸음 시간 기록 자리(tr-5 — 완료 표지 progress.json 밖): 재개 상태 뿌리의 형제 `logs/step_seconds/`(부분 산출 폴더의 logs 쪽).
+    걸음 시간은 실행마다 달라 완료 표지에 두면 상태 디렉터리(학습 상태 산출로 넘어가는 바이트)가 실행마다 갈림(sft.md §19 tr-5 ①)."""
+    return root.parent / "logs" / "step_seconds"
+
+
+def write_step_seconds(root: Path, step: int, step_seconds: list[float]) -> None:
+    """그 걸음 상태까지의 걸음 시간(원자적 쓰기 — 상태보다 먼저 씀: 상태가 다 써졌으면 기록도 있음)."""
+    d = step_seconds_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / (STEP_DIR.format(step) + ".json")
+    tmp = d / (f.name + ".tmp")
+    tmp.write_text(json.dumps({"step": step, "step_seconds": step_seconds}), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def read_step_seconds(root: Path, step: int) -> list[float]:
+    """같은 run 이 끊겼다 이어 갈 때 그 걸음까지의 걸음 시간 — 기록이 없거나 읽지 못하면 빈 목록(처리량 보고 재료일 뿐 학습과 무관)."""
+    f = step_seconds_dir(root) / (STEP_DIR.format(step) + ".json")
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return list(d.get("step_seconds") or []) if d.get("step") == step else []
 
 
 def rng_get(cuda: bool) -> dict[str, Any]:
@@ -285,7 +319,7 @@ class Checkpointer:
             return {
                 "start": step + 1,
                 "trace": prog.get("trace", []),
-                "step_seconds": prog.get("step_seconds", []),
+                "step_seconds": read_step_seconds(root, step),
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
         if self.ck.get("init_state"):
@@ -297,11 +331,12 @@ class Checkpointer:
                 )
             self._load(d, model, opt)
             self.log(f"{self.prefix}: 이어 학습 상태(걸음 {prog.get('step')})에서 감쇠 구간을 시작")
-            # 앞 run(stable)의 trace 줄·걸음 시간·뺀 경계 표지를 이어 받음 — 이은 산출의 trace 가 끊지 않은 pretrain 과 같은 1…T(같은 학습)
+            # 앞 run(stable)의 trace 줄·뺀 경계 표지를 이어 받음 — 이은 산출의 trace 가 끊지 않은 pretrain 과 같은 1…T(같은 학습).
+            # 걸음 시간은 이어 받지 않음(tr-5 — 완료 표지 밖 logs 라 이어 받을 상태 산출에 없음 · 이번 run 걸음 시간만)
             return {
                 "start": self.ck["first_step"],
                 "trace": prog.get("trace", []),
-                "step_seconds": prog.get("step_seconds", []),
+                "step_seconds": [],
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
         return empty
@@ -328,7 +363,9 @@ class Checkpointer:
         due = (every and s % every == 0 and not last) or (last and ck.get("save_last"))
         if due and ck.get("resume_root"):
             root = Path(ck["resume_root"])
-            prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+            prog = {"trace": trace, "labels_dropped": labels_dropped}
+            if self.rank == 0:
+                write_step_seconds(root, s, step_seconds)
             t = time.monotonic()
             self._save(root, s, model, opt, prog)
             self.save_seconds.append(round(time.monotonic() - t, 3))
@@ -352,7 +389,9 @@ class Checkpointer:
         if not self.on or not self.ck.get("resume_root") or s in self.states_saved:
             return
         root = Path(self.ck["resume_root"])
-        prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+        prog = {"trace": trace, "labels_dropped": labels_dropped}
+        if self.rank == 0:
+            write_step_seconds(root, s, step_seconds)
         t = time.monotonic()
         self._save(root, s, model, opt, prog)
         self.save_seconds.append(round(time.monotonic() - t, 3))

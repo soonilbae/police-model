@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import random
 import sys
 import time
 import traceback
@@ -116,11 +115,8 @@ def _loop(
     else:
         dev = torch.device("cuda:0") if dev_type == "cuda" else torch.device("cpu")
     cuda = dev_type == "cuda"
-    torch.manual_seed(int(spec["seed"]))
-    # 파이썬 전역 난수도 시드로(S4 — 학습 계산은 쓰지 않으나 재개 상태 rng_rank*.pt 에 실려, 시드 없이는 프로세스마다 달라 train_state 산출 바이트가 갈림)
-    random.seed(int(spec["seed"]))
-    if cuda:
-        torch.cuda.manual_seed_all(int(spec["seed"]))
+    # torch + 파이썬 전역 난수(공용 엔진 tr-5 — 학습 계산은 파이썬 난수를 쓰지 않으나 재개 상태 rng_rank*.pt 에 실려, 시드 없이는 train_state 산출 바이트가 갈림)
+    DT.seed_all(int(spec["seed"]), cuda=cuda)
     det = DT.determinism_setup(bool(spec["deterministic"]), single_device=not sharded)
     model, info = transformers.AutoModelForCausalLM.from_pretrained(
         spec["init_model_dir"],

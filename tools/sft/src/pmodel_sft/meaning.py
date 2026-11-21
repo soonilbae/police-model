@@ -56,6 +56,6 @@ MEASURES_MEANING: dict[str, Any] = {
         "sft.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null",
         "sft.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
         "sft.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
-        "sft.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+        "sft.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)"
     }
 }  # GENERATED

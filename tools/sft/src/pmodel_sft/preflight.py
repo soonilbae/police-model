@@ -309,9 +309,17 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     test_knobs = knobs.measure()
     if test_knobs is None and "report" in plan.hits:
         shutil.rmtree(plan.tok_dir, ignore_errors=True)
+        # 같은 실행 열쇠의 끝난 점검 — 산출은 그대로, 화면 표시만 지금 문턱으로(문턱은 cache_ignore)
+        try:
+            hit_mfu = json.loads((plan.hits["report"] / "report.json").read_text(encoding="utf-8"))[
+                "measures"
+            ]["sft.throughput"]["mfu"]
+        except (OSError, ValueError, KeyError, TypeError):
+            hit_mfu = None
         return {
             "report": plan.hits["report"].relative_to(out).as_posix(),
             "cached": {"report": True},
+            "screen_notes": [f["message"] for f in mfu_flags(hit_mfu, p.mfu_report_below)["flags"]],
         }
     key = plan.keys["report"]
     T, n = plan.steps_total, plan.steps_run
@@ -523,8 +531,6 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "tok_s": tok_s,
         "mfu": mfu,
         "mfu_rule": mfu_rule,
-        "mfu_low_flag": None,
-        "mfu_low_flag_why": "「낮음」 표시 문턱이 계약에 없음 — 값만 보고(계약 질문)",
         "disk": {
             "main_run_estimate_bytes": disk_need,
             "free_bytes": free,
@@ -695,6 +701,8 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         w.path / M.LOGS_DIR / "step_seconds.json",
         {"scope": "1 회 학습 경로 걸음 시간(저장 제외)", "step_seconds": steps_secs},
     )
+    flags = mfu_flags(mfu, p.mfu_report_below)
+    write_json(w.path / M.LOGS_DIR / "preflight_flags.json", flags)
     body = checks.resolved_body(p, "report", "preflight")
     ignored = {kk: v for kk, v in p.model_dump(mode="json").items() if kk in checks.CACHE_IGNORE}
     _write_common(w.path, body, measures, bundle, argv, out, ignored, command="preflight")
@@ -711,7 +719,35 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         keyindex.record(out, key, final)
     shutil.rmtree(partial, ignore_errors=True)
     shutil.rmtree(plan.tok_dir, ignore_errors=True)
-    return {"report": final.relative_to(out).as_posix(), "cached": {"report": False}}
+    return {
+        "report": final.relative_to(out).as_posix(),
+        "cached": {"report": False},
+        "screen_notes": [f["message"] for f in flags["flags"]],
+    }
+
+
+def mfu_flags(mfu: float | None, below: float | None) -> dict[str, Any]:
+    """점검 ⑦ MFU 「낮음 — 원인 확인 필요」 표시(sft.md §11 ⑦ 〔판 4〕 — 판정 아님): 문턱 = 파라미터 mfu_report_below(cpt 와 같은 config 잎 · cache_ignore).
+    logs/preflight_flags.json 과 끝 화면 한 줄에만 — report.json·measure 에는 MFU 값만(문턱이 산출 바이트를 바꾸지 않음). 문턱이 없으면(null) 표시 없음 ·
+    MFU 를 재지 못했으면 표시하지 않음(⑦ 의 「MFU 를 재지 못함」 보고가 따로 있음)."""
+    low = mfu is not None and below is not None and mfu < below
+    return {
+        "mfu": mfu,
+        "mfu_report_below": below,
+        "flags": (
+            [
+                {
+                    "check": "⑦",
+                    "kind": "mfu_low",
+                    "message": f"점검 ⑦ MFU {mfu:.3f} 가 보고 문턱 {below} 보다 낮습니다 — 원인 확인 필요"
+                    "(작은 걸음 묶음에 장이 많으면 통신이 이김 — sft.md §18)",
+                }
+            ]
+            if low
+            else []
+        ),
+        "note": "표시일 뿐 판정이 아님 — 문턱은 실행 열쇠 밖(cache_ignore)이라 report.json·measure 가 아니라 logs(sft.md §11 ⑦)",
+    }
 
 
 def inputs_of(p: Any) -> dict[str, Any]:

@@ -229,14 +229,9 @@ def drop_point(
     }
 
 
-#: 문턱 비교의 부동소수 여유(%p) — 「넘으면」 판정이 문턱과 같은 값(예 0.50 − 0.48 = 0.020000000000000018)을 넘음으로 읽지 않게(sft.md §19 「하락 2.0 정확히 = 통과」·
-#: 「격차 5.0 정확히 = 통과」). 문항 수 수만 개에서도 실제 차이 1 문항 ≫ 1e-9 %p
-OVER_EPS_PP = 1e-9
-
-
-def over(value: float | None, threshold: float) -> bool:
-    """value > threshold(부동소수 여유 OVER_EPS_PP) — 값이 없으면 넘지 않음."""
-    return value is not None and value - threshold > OVER_EPS_PP
+#: 문턱 비교(부동소수 여유 1e-9 %p — sft.md §19 「하락 2.0 정확히 = 통과」·「격차 5.0 정확히 = 통과」)는 공용 엔진 forget.over(tr-5 — S4 의 이 자리 함수를 옮김)
+OVER_EPS_PP = FG.OVER_EPS_PP
+over = FG.over
 
 
 def alarmed(pt: Mapping[str, Any], judge: Mapping[str, Any]) -> bool:

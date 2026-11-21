@@ -3,6 +3,7 @@
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 모델은 입력 content_id 로 열쇠에 듦).
 S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. S3: LoRA(training_method = lora · lora).
+S4b(판 4): mfu_report_below(preflight 만, cache_ignore).
 S4: 명령 train-part · init_points/init_point_tokens(학습 곡선 출발) · 이음 넷(resume·alarm_model·alarm_results·alarm_reference) ·
 파일럿 셋(pilot_model·pilot_results·reference_results) · alarm_points(정체 안)·alarm_judge·pilot_gate(cache_ignore) · train 의 probe(조기 신호).
 (더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT. init 도 init_points 를 받는 run 에서는 null 이라 같은 규칙).
@@ -222,7 +223,7 @@ class SftParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "망각 문항 forgetting_probe 참조 — preflight 의 점검 ⑨(init 채점 = probe 의 eval 기준 점수) · train·train-part 의 조기 신호(sft.md §8.1 ③ — 보고만, "
-            "공식 지시 출발이면 필수 inputs.probe_for_instruct_start). 제어 입력이라 권리·parents 밖"
+            "공식 지시 출발이면 필수 inputs.probe_for_instruct_start · 그 밖(기반·학습 곡선 출발)이 받으면 input_invalid — 공식 지시 출발만 받음). 제어 입력이라 권리·parents 밖"
         },
     )
     resume: ArtRef | None = Field(
@@ -293,6 +294,15 @@ class SftParams(BaseModel):
         gt=0,
         json_schema_extra={
             "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU 보고용), 다른 명령은 받지 않음 · cache_ignore"
+        },
+    )
+    mfu_report_below: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        json_schema_extra={
+            "doc": "점검 ⑦ MFU 「낮음 — 원인 확인 필요」 표시 문턱(config cpt.training.preflight.mfu_report_below — cpt 와 같은 잎, sft 키를 따로 두지 않음). "
+            "preflight 만(다른 명령은 param_invalid) · cache_ignore · 표시는 logs/preflight_flags.json 과 끝 화면 한 줄에만(report.json·measure 에는 MFU 값만) · null 이면 표시 없음"
         },
     )
     limit: int | None = Field(
