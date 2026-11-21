@@ -216,6 +216,7 @@ requires = ["verifier.probes_all_pass"]   # 소비자(trainset build·rl·eval):
 ### 5.1 공통 꼴
 
 - SFT: `messages = [{user: <틀 판 tmpl-1 의 지시 + (지문) + 질문>}, {assistant: <정답 꼴>}]`. 원천이 지시 글(`prompt.instruction`)을 배포했으면 그대로 앞에 둠(라벨러 지시 표시가 있는 것은 정제 표시대로 뺌).
+  〔2026-11-21 사람 결정 D2-0579 [2] — 이 도구는 바뀌지 않음〕 이 꼴은 그대로 내고, 검증기가 있는 객관식·단답 과제의 응답은 다음 단계(응답 재작성 — `docs/design/two-lines-post-training.md` §2)가 「짧은 근거 + 마지막 줄 `답: …`」로 다시 쓴다(정답 일치분만). 아래 RL 사용자 턴의 답 꼴 지시 글은 그 단계·eval `render-7` 이 같은 글을 쓰는 **정본**이 됨 — 바꾸면 두 곳의 사본 대조가 거부.
 - RL: SFT 의 사용자 턴과 **같은 틀**이되 지문 붙임은 과제 표의 RL 칸을 따름(T2·T9 는 `none` — 〔GE154〕) + 끝에 답 꼴 지시 「마지막 줄에 `답: …` 으로 적으세요」. assistant 턴 없음.
 - 보기 섞기: derive §3.4 의 sha256 규칙(`shuffle:<seed>:<id>:<보기>`), 정답 자리 분포를 measure 로. 원천 보기 자리(`src_pos`)는 `meta.qa` 에 보존.
 - `answer_key_not_in_prompt`(v1 교훈 L6): RL 과제는 정규화한 정답 글이 프롬프트에 있으면 뺌(`answer_in_prompt`). SFT 는 지문 과제(T3·T11)에서 정답이 지문에 있는 것이 정상이라 검사하지 않음 — 지문 없는 SFT 꼴과 T5 만 셈. **지문 과제(`context.mode` = `embedded`·`doc`)의 RL 대조는 질문만**(글자 그대로 지문까지 대조하면 MRC 스팬 RL 이 전부 빠져 §6.3 의 a = 0 이 됨 — 구현 회차 3 ★2; 사후 검사 `trainset.answer_not_in_prompt` 도 같은 규칙). T1·T5 의 RL 몫 이름은 `rl_answer_in_prompt`(지시학습은 셈만) 〔회차 6〕.

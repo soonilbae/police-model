@@ -533,7 +533,7 @@ mix 의 입력 정합 검사 `inputs.registry_same` 은 정제 문서·학습 �
 | # | 설정 키 | 뜻 | 결정 | 지금 | 판 7 |
 |---|---|---|---|---|---|
 | B1 | `cpt.replay_ratio` | 일반 데이터 비율(명목) | D2-0029 · D2-0116 ⑨ | 없음 | blend — 명목·실현 둘 기록, 실현 = 빈 채널을 뺀 값 |
-| B2 | (주석에만 → 제안 `cpt.replay_ratio_probe`) | 탐침 점 넷 | **D2-0489 [5]** | 레시피(키 없음) | 레시피 — 갈래별 덮어쓰기 자리로 B1 에 한 점씩(총량 고정 `experiments.replay_compare_fixed`) |
+| B2 | (주석에만 → 제안 `cpt.replay_ratio_probe`) | 탐침 점 넷 + 〔2026-11-21 D2-0579 성공 기준〕 **0.0(「되새김 0」 — 다섯 점)**; 주 모델 크기 파일럿에도 되새김 0 갈래 `experiments.arms.cpt_then_sft_replay0`(시드 하나 — 같은 덮어쓰기 자리, 되새김 몫만큼 도메인이 늘어 반복 상한 안 실현을 점검표가 보임) | **D2-0489 [5]** · D2-0579 | 레시피(키 없음) | 레시피 — 갈래별 덮어쓰기 자리로 B1 에 한 점씩(총량 고정 `experiments.replay_compare_fixed`). 되새김 0 은 되새김 재료 입력 없이도 blend 가 돌아야 함(배선 회차 확인 — 갈래 설계 `docs/design/two-lines-post-training.md` §7.1) |
 | B3 | `replay.channel_ratio` | 채널 비율(한국어·영어·수학·코드) | D2-0082 ②·D2-0094 ④ | 없음 | blend |
 | B4 | `replay.empty_channel` | 원천 없는 채널 몫은 총량을 줄임 | D2-0116 ⑨ · D2-0103 ① | 없음 | blend — 계획·적격·실현·손실 토큰을 함께 기록(Q2-085 의 일부 — 원천 켜기 `sources.use.*` 와 채널 표의 관계는 「켜기가 꺼진 원천은 입력에 없음 → 그 채널의 적격 토큰이 줄어 기록됨, 1순위 원천이 꺼지면 다음 원천」, `ko_web`·`ko_general` 하위 채널은 이 판에서 나누지 않음) |
 | B5 | `replay.genre_caps` | 한국어 되새김 안 장르 상한 | D2-0116 ⑬ | 없음 | blend — 판정자는 원천이 적은 필드만(§19.4.1 ⑥) |

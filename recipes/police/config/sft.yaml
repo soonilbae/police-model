@@ -3,6 +3,9 @@
 # ───────────────────────────────── 11. 지시학습·증류·강화학습 ────────────────
 sft:
   arms: [A, B, C]              # A 기본 / B chat-vector 병합 / C Instruct 에 짧은 CPT. 근거 설계 §9
+                               #   〔사람 결정 D2-0579(2026-11-21) — 값 그대로, 뜻만 바뀜〕 A = 연구 갈래의 지시학습(기본 출발 — B0·B1 이 같은 자료) · B = 병합(chat vector) — **보류**(사람 결정 D2-0581 「넣는 것은 보류하자」 — 이번 설계에 병합 갈래를 넣지 않음, 목록 값은 그대로 두되 돌리지 않음; 병합을 할 경우의 조건 = 아래 merge_gate) ·
+                               #   C = **배포 후보 갈래**: 공식 지시 모델(base_model.deploy_start — null 이면 base_model.instruct_pairs 의 짝; 모델 선택 Q2-214) + 가벼운 지시학습(아래 instruct_start) + 강화학습(흐름 instruct_then_rl) — 옛 뜻 「Instruct 에 짧은 CPT + 짧은 SFT」의 짧은 CPT 는
+                               #   기본에서 뺌(분석 §6 ⑥ — v1 은 CPT 가 첫 측정점 전에 기출까지 깎음, 온정책 강화학습이 지시학습보다 덜 잊음). 설계 docs/design/two-lines-post-training.md §1
   epochs: 2
   general_ratio: 0.3           # SFT 혼합에서 **일반 지시 데이터** 비율(도메인 QA 70%). 비교 실험 범위 0.3~0.6(사람 결정 D2-0523 — Q2-077 ① 추천대로 닫힘; 옛 「probe 0.2~0.4」 대체, 점은 실험 계획 P6). 사람 결정 2026-10-16(D2-0067) — 도메인 QA 만으로는 일반 지시 이행·거절 행동·다턴 형식을 잃음
   general_sources: [hf_oasst2, hf_dolly15k, hf_aya, hf_smoltalk2_qwen3, hf_magpie_ko_reasoning, aihub_knowledge_dialog, aihub_news_mrc]   # 지시학습 **일반 지시 원천**(안전 제외) — 값 = sources.toml 행 이름.
@@ -50,7 +53,31 @@ sft:
       hf_magpie_ko_reasoning: 0.5   # Magpie-Ko 몫 ≤ 일반 몫의 0.5 — 사람 결정 D2-0525 ④(Q2-179 닫힘). aihub_knowledge_dialog(045)는 상한 없이 가진 만큼 먼저(반복 상한 mix.sft_max_repeats 안). 읽는 쪽: mix sft(mix.md §19 C9b)
     safety_refuse_share: 0.5   # 안전 몫 안 거절 응답의 몫(사람 결정 D2-0068 ④ 「거절:무해 수행 1:1」을 키로 — D2-0522 Q2-176 ④). 판정자 = 원천이 적은 라벨(SQuARe 수용/불가·Nemotron 안전 라벨 — 변환은 trainset 판 2).
                                #   ★ 읽는 도구 없음(mix sft — 판 7 M1)
-  forgetting_watch: external   # 혼합 비율 효과는 holdout.external_benchmarks(KMMLU-Redux·koifeval 등)로 감시
-  distill: off                 # 증류는 **지금 고려하지 않음**(사람 결정 2026-10-15, D2-0050)
+  forgetting_watch: external   # 혼합 비율 효과는 holdout.external_benchmarks(KMMLU-Redux·koifeval 등)로 감시 〔D2-0579 [5]: 감시만이던 것에 아래 alarm(멈춤 기준)을 더함 — 이 값은 그대로〕
+  # ══ 〔사람 결정 D2-0579(2026-11-21)〕 v1 최종 결과 반영 — 응답 꼴 [2]·배포 후보 갈래 [1]·멈춤 기준 [5]·병합 관문 [7]. 계약 docs/design/two-lines-post-training.md.
+  #    ★ 지금 읽는 도구 없음(sft 도구 미작성 — 응답 재작성 단계·sft 계약 회차가 읽음). 세부 구현값(근거 길이 상한·재작성 지시문)은 계약 상수(D2-0049) ══
+  response_form:               # 【D2-0579 [2]】 지시학습 **객관식·단답** 기록(정답을 검증기로 확인할 수 있는 과제)의 응답 꼴. 자유 글 과제(판시 요약·설명형)와 일반 지시 원천은 대상 밖(그대로)
+    form: rationale_then_answer_line   # 「짧은 근거 + 마지막 줄 `답: …`」 — 객관식은 `답: <보기 문자>`(A~ — 평가 렌더 render-1·render-7 과 trainset 보기 글자와 같음).
+                               #   답 줄은 평가 생성 채점(eval.md §27.2 extract-2)·강화학습 보상(answer-line-1)과 같은 줄. 값: rationale_then_answer_line(사람 결정 — 다른 값 없음)
+    rewriter: instruct_pair_of_primary   # 응답을 다시 쓰는 모델 = 주 모델의 짝 공식 지시 모델(base_model.instruct_pairs). 배포 후보 갈래(C)에는 출발 모델 자신(자기 재작성).
+                               #   기본 출발 갈래(B0·B1 — 기본 모델은 응답을 쓸 수 없음)에도 같은 재작성 자료를 쓸지는 열린 결정 Q2-209(추천: 같은 자료 — B0·B1 이 같은 지시학습 자료여야 함)
+    keep: answer_match_only    # 정답 일치 검사(answer-line-1 + 그 과제의 검증기 — trainset §6) 통과분만 씀. 실패 기록은 버림(규칙 꼴로 되돌리지 않음 — 통과율은 과제별로 보고)
+  instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
+    max_records: null          # 분량 상한(「수만 행 이하」 — 숫자는 열린 결정 Q2-212). null = 아직 정하지 않음 → 이 갈래의 지시학습은 시작하지 않음(기본값으로 대신하지 않음)
+    lr_probe: [1.0e-6, 3.0e-6, 1.0e-5]   # 학습률 탐침 점 — 1e-6 포함(D2-0579). 고르는 일은 사람(도메인 이득·망각 함께 보고 — cpt 탐침과 같은 방식)
+    epochs: 1                  # 1바퀴부터(분석 §6 ⑥). 연구 갈래의 위 epochs(2)와 따로
+  alarm:                       # 【D2-0579 [5]】 지시학습 멈춤 기준 — 경보는 멈추고 사람 확인일 뿐 기계가 학습을 끝내거나 설정을 바꾸지 않음(cpt 망각 경보와 같은 꼴)
+    instruct_start:            # 공식 지시 출발 갈래(C): 학습 중 지점마다 일반 능력(망각 감시 객관식 벤치 — 생성 채점·생각 끔) 평균이 출발점보다
+      eval_points_share: [0.10, 0.25, 0.50]   # 학습 진행 몫의 이 지점들에서 잼(분석 §9 [5] 추천 (가))
+      drop_pp: 2.0             # 이 %p 넘게 떨어지고
+      ci_excludes_zero: true   # 그 하락의 95% 구간이 0 을 덮지 않으면 멈춤(cpt.training.forgetting_alarm 과 같은 짜임 — [설계 범위])
+      acknowledged_until_share: null   # 사람이 보고 계속하기로 하면 그 지점 몫을 config.local.yaml 에
+    base_start_pilot:          # 기반 출발 갈래(B0·B1): 본 지시학습 전 짧은 파일럿
+      pilot_share: 0.05        # 지시학습 자료의 5% 로 먼저 학습
+      exam_gap_pp: 5.0         # 개발 기출(생성 채점·생각 끔)이 공식 지시 모델(A0)보다 이 %p 넘게 낮으면 본 지시학습 전에 사람 확인(연구 갈래는 B1 − B0 을 재야 하므로 멈춤이 아니라 확인 — 설계 §4.2)
+  merge_gate:                  # 【D2-0579 [7] — 문구 그대로 유지(D2-0581: 병합 갈래 자체는 보류)】 병합을 할 경우의 조건 — 병합 갈래(arms 의 B)는 둘 다 넘을 때만 비교 표·다음 단계에(못 넘으면 「관문 탈락」으로 이유와 함께 보고만)
+    extract_fail_max: 0.05     # 생성 채점 답 줄 추출 실패율 ≤ 5%(v1 병합 셋 76~100%)
+    exam_not_below: arm_A      # 개발 기출(생성 채점)이 같은 출발의 갈래 A 이상(점 추정)
+  distill: off                 # 증류는 **지금 고려하지 않음**(사람 결정 2026-10-15, D2-0050) 〔D2-0579 [2]: 위 response_form 의 재작성은 같은 계열·같은 크기 공식 지시 모델이 자기 꼴로 다시 쓰는 것이라 이 증류(더 큰 교사)와 별개로 기록 — 이 값 그대로〕
   distill_teacher: qwen3-30b-a3b-instruct   # (보류) 교사 상한 30B 대. 근거 D2-0029
   generation_template_required: true        # Qwen3 는 {% generation %} 템플릿 필수. 근거 D2-0045

@@ -208,6 +208,26 @@ NEW_KEYS_SINCE_BASE = (
         "sources.use.bench_kite",
         "sources.fetch",
         "sources.record_filters",
+        # 2026-11-21 v1 최종 결과 반영(사람 결정 D2-0579 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 모두 어느 run 도 안 읽음
+        #   (공식 지시 모델 항목은 each_model 기준점 run qwen3-8b-instruct 가 읽지만 그 run 은 등록 전 「모델 미정」으로 막혀 있었음 — 끝난 산출 없음; 짝 표는 등록부 밖 새 키라 qwen3-8b-base run 들의 열쇠 불변)
+        "base_model.models.qwen3-8b-instruct.arch",  # D2-0579 [1]: 공식 Qwen3-8B 지시 모델 판 고정 등록(평가·반입 선언 항목)
+        "base_model.models.qwen3-8b-instruct.chat_template",
+        "base_model.models.qwen3-8b-instruct.thinking",
+        "base_model.models.qwen3-8b-instruct.released",
+        "base_model.models.qwen3-8b-instruct.license",
+        "base_model.models.qwen3-8b-instruct.tokenizer",
+        "base_model.deploy_start",  # D2-0579 [1]·D2-0580: 배포 후보 갈래 출발 모델 자리(사람 값 Q2-214 — null)
+        "base_model.instruct_pairs",  # D2-0579 [1]: 기반 → 공식 지시 짝 표(등록부 칸 instruct_pair 대신 — 기존 run 열쇠를 바꾸지 않게)
+        "eval.validity",  # D2-0579 [3]: 학습 전 평가 하네스 관문(eval.md §27)
+        "sft.response_form",  # D2-0579 [2]: 짧은 근거 + 답 줄 · 재작성 모델 · 정답 일치분만
+        "sft.instruct_start",  # D2-0579 [1]: 배포 후보 갈래의 가벼운 지시학습(분량·학습률 탐침·바퀴)
+        "sft.alarm",  # D2-0579 [5]: 지시학습 멈춤 기준·기반 출발 짧은 파일럿
+        "sft.merge_gate",  # D2-0579 [7]: 병합 갈래 관문
+        "rl.report_thinking",  # D2-0579 [6]: 강화학습 보고 주 채점 생각 끔(D2-0565 ③ 갱신)
+        "experiments.arms.instruct_light_sft_rl",  # D2-0579 [1]: 배포 후보 갈래 C
+        "experiments.arms.cpt_then_sft_replay0",  # D2-0579 성공 기준: 되새김 0 갈래(파일럿 비교)
+        "experiments.success_criterion",  # D2-0579 성공 기준(사람 값 Q2-211 — null)
+        "experiments.selection",  # D2-0579 선택 규칙 sel-1 의 망각 허용 폭(사람 값 Q2-213 — null)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -228,6 +248,8 @@ CHANGED_VALUES_SINCE_BASE = {
     "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
     "sft.mix.long_response_max_tokens",  # D2-0522 Q2-176 ③: pending → none(「상한 없음」을 사람이 고름 — 숫자 값은 Q2-088, P6 뒤) — 어느 run 도 안 읽음
     "cpt.lr_peak_candidates",  # D2-0563 ③: 학습률 탐침 점 [1e-5, 2e-5, 5e-5] → [2e-5, 5e-5, 1e-4] — 어느 run 도 안 읽음(탐침 배선 회차)
+    "base_model.models.qwen3-8b-instruct.repo",  # D2-0579 [1]: null → Qwen/Qwen3-8B(공식 지시 모델 — 이 기계 HF 캐시 판)
+    "base_model.models.qwen3-8b-instruct.revision",  # D2-0579 [1]: null → b968826d…(판 고정)
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {

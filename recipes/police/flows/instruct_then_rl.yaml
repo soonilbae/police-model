@@ -2,6 +2,8 @@
 schema_version: 1
 name: instruct_then_rl
 description: 공개 Instruct 에 바로 강화학습. 강화학습 단계는 아직 레시피에 없음. 들여오기는 ckpt 판 2.
+# 〔사람 결정 D2-0579 [1](2026-11-21)〕 이 흐름 = **배포 후보 갈래**(experiments.arms.instruct_light_sft_rl — sft.arms 의 C): 공식 지시 모델(base_model.deploy_start — null 이면 base_model.instruct_pairs 의 짝) → 응답 재작성(respgen — 자기 재작성)
+#   → 가벼운 지시학습(sft.instruct_start · 멈춤 기준 sft.alarm.instruct_start) → 강화학습 → 같은 생성 채점 평가(A0 대비가 주 결과). 설계 docs/design/two-lines-post-training.md §1. 단계 이름은 구현 회차가 정함(planned 는 아직 없는 단계)
 ends: [tiny_init]
 uses:
   - register
@@ -29,5 +31,5 @@ uses:
   - trainset_build_aihub_mrc151
   - trainset_build_aihub_news_mrc
   - tiny_init
-planned: [rl, eval, report]
+planned: [respgen, sft, rl, eval, report]
 overrides: {}

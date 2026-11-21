@@ -1419,3 +1419,66 @@ Q2-203(외부 벤치 「결함」 셈법) · Q2-204(표본 80 에서 결함 하�
 - **계약·선언과 부딪힌 곳(contract-designer 에게 — 선택지만)**: ① 공용 타입 사전 `qc_sheet` record 의 rows 줄이 아직 `{row_id, item_id, …}` 이고 checks 주석이 「(row_id, item_id) 같은 순서」 — (a) rows 줄에서 `item_id` 를 빼고 「rows·key 같은 row_id 순서, rows 에 문항 id 없음」으로 (b) 그대로 두고 eval.md 만 정본으로. ② bench 범위는 `law_ref` 가 선택 입력이라, 법 단위(`law_current` — KBL·KCL·KMMLU-Pro 법률)가 있는 시트를 법령 기준 없이 지을 수 있음(판정자가 `law_unverifiable` 로 떨어뜨리게 됨) — (a) 그 단위가 있으면 `law_ref` 를 필수로 하는 시작 전 검사 (b) 배선 회차(QCW)가 레시피에서 늘 넣음 (c) 그대로.
 - **구현자 자기 시험** `tests/test_eval_qc3.py`(합성만): qcsheet → qcapply(두 판정자 모두 fail 한 행) → evaluate 종단(제외·선거름 줄만 빠지고 목록 밖 문항은 남음, 단독 사후 검사 통과) · checked_only 의 `qc_unchecked`·polqa 경보 · 표본은 목록 뒤 앞 N · 시작 전 거부 다섯(엉뚱한 원천·옛 규칙 판·같은 원천 목록 둘·줄 원천 ≠ 문항 원천·같은 판정 단위 목록 둘) · checked_only 장부 수지 · 음성 대조(bundle 의 qc 사유 문항 하나를 지우면 `eval.qc_recompute`·`eval.ledger_closure` 가 잡고 되돌리면 통과) · rows 에 문항 id 없음(id 에 `-amb-` 를 넣은 합성 기록으로) · 묶음 표지가 key.pre 에만 · rows.meta 에 표지를 되돌려 넣으면 `sheet.fields` 가 잡음(되돌리면 통과) · 규칙 `fq-2` 의 KCL.
 - **data-engineer 점검(2026-11-20 — KoBBQ·KCL 건조 시트 전수, 스크립트 `work/qc3/de/`)**: rows 바이트에 문항 id·id 조각(4자 이상)·`-amb-`/`-dis-` 0, rows·key row_id 순서 같음, key 로 되찾은 원천과 질문·보기·지시문·지문·정답 번호 불일치 0/80(두 벤치), meta = `{kind, subset}` 뿐(subset 은 원천 파일 이름 — 모호/명확 반반이라 단서 아님), KCL law_current 80/80·KoBBQ 0/80, 음성 대조(rows 에 item_id 되돌림 → `sheet.fields`, meta·질문에 넣음 → `eval.qc_sheet_recheck`) — 뒤의 것을 입력 없이도 잡게 meta 닫힘을 더함. 원천 성질로 남는 것(시트로 막을 수 없음): KoBBQ 는 지문 길이로 모호/명확이 갈림. 합성 묶음은 과제 안 보기 수를 같게(기존 `results.bundle` 의 「Σ n × 순환 수」가 과제마다 보기 수가 같다고 가정).
+
+## 27. 학습 전 하네스 관문 · 생성 채점 정본 · 개발 기출 망각 문항 · 생각 끔 주 채점(사람 결정 D2-0579 [1]·[3]·[4]·[6], 계약 문안 2026-11-21 — 구현 대기)
+
+> 근거: 장부 D2-0579 · 분석 `docs/research/2026-11-20_v1-final-results-analysis.md` §3.1·§6 ①③④⑤ · 갈래 설계 정본 `docs/design/two-lines-post-training.md`(§1.3 주 표 · §3 · §5). 값 = config `eval.validity`(새 키 — 읽는 도구는 아래 구현 회차). §14(판 2 안건 — 렌더·채점 원칙)는 그대로이고 이 절은 그 위에 더한다(겹치면 이 절이 이김). 2026 기출 내용은 싣지 않는다.
+
+### 27.1 한 줄 요약
+
+① 지시 모델·지시학습 뒤 모델의 **주 채점 = 채팅 틀 생성 + 마지막 `답:` 줄**(`render-7` · `extract-2`) — 생각 끔, 분모 = 채점 대상 전체(추출 실패 = 오답) ② 기준점(학습 전) 행마다 새 명령 **`validity`** 가 우연·위치 쏠림·렌더 차·분모를 기계로 확인하고, 실패한 기준점 행은 표에서 빠짐 ③ 공식 지시 모델의 공개 점수 재현은 **보고만** ④ 학습 중 망각 문항(`forgetting_probe`)에 **개발 기출** 부분을 더해 cpt 의 개발 기출 경보(cpt.md §15.8a)가 읽음 ⑤ 생각 켬 결과는 보조 표로만.
+
+### 27.2 생성 채점 정본 — `render-7` · `extract-2` · 분모
+
+- **`render-7`**(main 의 생성 채점 — `chat_template = from_tokenizer` 행: 공식 지시 모델·지시학습/강화학습 뒤 체크포인트): 체크포인트 토크나이저의 틀로 `사용자 턴(지시 + 질문 + 보기 「A. …」 + 답 꼴 지시 ans-inst-1) + 도움말 머리(+ 생각 끔 — 등록부 선언대로)`. 0샷. **탐욕 1회**, 출력 상한 = 계약 상수 `GEN_MAX_V1 = 2048` 토큰(v1: 512 에서 공식 지시 모델 MMLU-Pro 17.8% 잘림 → 2048 에서 3.2% ㉡ 분석 §3.1). 답 꼴 지시 `ans-inst-1` 은 trainset RL 사용자 턴의 「마지막 줄에 `답: …` 으로 적으세요」와 **같은 글**(정본 = trainset — 이 도구는 사본을 두고 시작 전 검사 `render.ans_inst_same` 이 대조; 다르면 `input_invalid`). 지시학습 자료의 답 꼴(갈래 설계 §2.1 — 「짧은 근거 + 마지막 줄 `답: <보기 문자>`」)과 같은 줄을 요구하는 렌더라 학습·평가·보상이 한 꼴.
+- **`extract-2`**(판 고정): ① 생각 구간 지움 ② `answer-line-1`(`pmodel-verify` — 마지막 `답:` 줄)로 답 줄을 뽑아 그 안에서만 보기 표지를 읽음 — 글자(A~J)·「③」·「3」·「(다)」·「㉢」(§14.3 `extract-1` 의 한국어 꼴 표를 답 줄 안에 적용, 보기 순서로 글자에 맞춤), 표지가 하나면 그 보기 ③ 답 줄이 없으면 `extract-1`(§14.3)로 되돌아감 — `scoring_details.extract.path = fallback` ④ 표지 둘 이상 = 오답(`multi` — 추출 실패와 구분) · 아무것도 없음 = 추출 실패(`none`). measures(과제마다): `extract_fail_rate`·`fallback_rate`·`truncated_rate`·`abstain_rate`.
+- **분모**(`eval.validity.denominator = all_items` — D2-0579 [3]): 정확도 = 맞힌 문항 ÷ **채점 대상 전체**(추출 실패·잘림 = 오답). 길이 초과로 채점하지 않은 문항(§3 ⑧ `prompt_too_long` — 모델 출력과 무관한 프롬프트 문제)만 따로 세어 보고. v1 은 추출 성공분만 분모로 삼아 실패가 많은 모델을 후하게 봤다(분석 §2.1·§3.1 — KMMLU 0.395 → 실패 = 오답이면 0.312 ㉠).
+- **같은 표의 모든 행이 같은 렌더·같은 상한·같은 추출**(갈래 설계 §1.3 — A0·B0·B1·C). 기본 모델·CPT 지점은 이 렌더로 재지 않는다(답 줄 추출 실패 99.5~100% — 층 A `render-1` 표로만).
+- 결과 꼴(판 올림 — 구현 회차): results `chat_line` · `gen_config{temperature: 0, max_tokens: 2048, seed}` · `extracted_answer` · `scoring_details.extract{path, reason}` · `bundle.json.render = {id: "render-7", chat_template_sha256, thinking, ans_inst_sha256}` · `extract_ref: "extract-2"`.
+
+### 27.3 하네스 타당성 관문 — 명령 `validity`(D2-0579 [3])
+
+- **언제**: 학습 전 기준점 측정마다(기준점 행렬 `baseline.matrix` 의 행, A0, 기본 모델) — 그리고 학습한 행에도 같은 검사를 돌려 표시만(아래 처리).
+- **입력**(`consumes` — 같은 모델 하나의 결과 묶음들): `likelihood`(여럿 — 기본·CPT 는 `render-1`, 지시·지시학습 뒤는 `render-3`) · `generation`(여럿 — `render-7`, 지시 모델·지시학습 뒤만) — **큰 벤치** 각각. 큰 벤치 = 학습 중 망각 경보와 같은 객관식 묶음(cpt.md §15.8 — KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE(제외 하위 뺌) · MMLU-Pro 통과분(법 밖)), 품질 확인(§24) 통과분만. 빠진 벤치는 빠졌다는 사실과 이유를 산출에 남기고 나머지로 판정.
+- **검사**(값 = `eval.validity`):
+  - (a) 벤치·채점 방식마다 정확도 95% 구간 하한(§3 ⑤ 부트스트랩 — 문항 단위, `eval.bootstrap_n`) **>** 우연 수준(`eval.chance` — 문항 1/k 의 평균) + `chance_margin_pp`.
+  - (b) 벤치·채점 방식마다 **고른 보기 자리의 최대 몫 ≤ 정답 자리의 최대 몫 + `position_margin_pp`**. 우도 채점의 순환(`balanced_cyclic`)은 (문항, 순환) 줄마다 자리를 셈. 생성 채점의 추출 실패는 자리 분포에서 빼고 (d) 쪽에서 셈. v1 공식 지시 모델 KMMLU 의 「1번 쏠림 57%」(㉢ 분석 §3.1 — v1 메모)가 이 검사의 표적.
+  - (c) 지시 모델(`chat_template = from_tokenizer`)만: 큰 벤치 평균에서 **|`render-3` 정확도 − `render-7` 정확도| ≤ `render_gap_pp`**. 넘으면 그 행은 생성 채점으로만 비교(우도 결과를 표에서 뺌).
+  - (d) 생성 결과의 분모가 채점 대상 전체인지(결과 줄 수 = 묶음 문항 수 − 길이 초과) — 아니면 그 결과 묶음은 실패(옛 판 결과·추출 성공분만 센 결과를 거름).
+- **처리**(판정은 이 산출의 measure 로만 — 다른 단계의 상태를 바꾸지 않음, D2-0048):
+  - **기준점 행**(체크포인트 계보에 학습이 없음 — `checkpoint.json` 의 계보 칸): (a)·(b)·(d) 가운데 하나라도 실패 → `verdict = exclude_row`(모든 비교 표에서 빠지고 이유가 표 아래 각주로). (c) 만 실패 → `exclude_likelihood`(우도 결과만 빠짐).
+  - **학습한 행**(계보에 cpt·sft·rl): 빼지 않는다 — `flag_trained`(「하네스 경보」와 실패한 검사를 그 행 옆에). 학습이 모델을 무너뜨린 것(예 v1 지시학습 모델의 추출 실패 21~25%)을 표에서 숨기지 않기 위해서다(설계 범위 안의 결정).
+  - 표에서 빼고 각주를 다는 일은 보고 쪽(verdict.md §13)이 이 산출을 읽어 함.
+- **산출**: `validity`: **`baseline_validity`**(새 타입 초안 — `{row, model_content_id, inputs[{role, content_id, render, suite}], checks{a{<bench>{<scoring>{ci_low, chance, margin, pass}}}, b{…{chosen_max, gold_max, pass}}, c{likelihood, generation, gap, pass} | null, d{…{n_rows, n_items, pass}}}, verdict: pass | exclude_row | exclude_likelihood | flag_trained, reasons[]}`) · measure `eval.validity{verdict, failed[]}`.
+- precheck: `inputs.same_model`(입력 결과가 모두 같은 모델 content_id — 아니면 `validity_inputs_mismatch`, input · 2: 「관문 입력의 결과 묶음이 서로 다른 모델(<id 목록>)에서 왔습니다. 한 모델의 우도·생성 결과만 넣습니다」) · `inputs.render_fit`(기본 모델에 `render-7` 결과가 오면 거부 — 답 줄을 낼 수 없는 모델) · 공통 output.
+- 레시피(배선 회차): 기준점 단계 뒤 모델마다 run 하나(each_model 은 단계당 배선 하나 — 우도·생성 결과 둘을 받는 별도 단계).
+
+### 27.4 공식 지시 모델 공개 점수 재현 — 보고만
+
+- `eval.validity.public_reference`(`{model, bench, value, condition, source}` 목록 — 원문(기술 보고서·카드)에서 직접 읽은 값 ㉡ 만, 채우는 일은 researcher)의 항목마다 **조건이 같은** 우리 결과(생각 끔·0샷·출력 상한 등 — 다르면 비교하지 않고 「조건 다름」)와의 차를 `validity` 보고에 적는다. |차| > 계약 상수 `PUBLIC_FLAG_PP_V1 = 5`%p 면 「재현 차 큼 — 렌더·생각 끄기·출력 상한 확인」 표시(설계 범위 — **표시만**, 관문 아님). 항목이 없으면 「비교 자료 없음」.
+- 제작사 공개 점수는 기준점 표에 옮기지 않는다(§14.4 그대로) — 하네스 검산으로만(v1: 층 B 로 잰 공식 지시 모델 MMLU-Pro 0.755 대 카드 77.2%(조건 미기재) ㉡ 분석 §3.1).
+
+### 27.5 개발 기출 망각 문항 — `forgetting_probe` 에 `domain_watch` 부분(cpt.md §15.8a 의 재료 — D2-0579 [4])
+
+- E-fp 의 `forgetting_probe` 산출에 부분 하나를 더한다: **개발 기출**(봉인 아닌 열린 개발 몫 — 승인된 `suite-tune-v0` + `suite-tune-pool-v0`, 804 ㉡ §19·§20.1 ⑥; 결정 문구의 「805」는 옛 판 수) 전부를 `render-1`(보기 문자 우도·순환)로 미리 렌더한 문항(프롬프트 토큰 id·보기 이어쓰기 토큰 id·정답 자리) + **init 으로 잰 문항별 기준 점수** + `group_id`(pbench 분할 연결 성분 — 짝 비교의 묶음 재표집 단위). 경보 벤치 부분과 같은 꼴, 부분 이름 `part = forgetting | domain_watch` 로 가름.
+- 최종 보존(`final_heldout`)·최종 보조(`final_aux`) 기출은 넣지 않는다(봉인 — 학습 중에 열지 않음).
+- 개발 기출을 학습 중 여러 번 보는 것은 평가일 뿐 학습 자료가 아니다(개발 묶음의 용도 그대로 — 조회 횟수는 spine 장부가 셈).
+
+### 27.6 생각 모드 — 주 채점 끔(D2-0579 [6], D2-0565 ③ 갱신)
+
+- 모든 주 표·지시학습 멈춤 기준(갈래 설계 §4)·하네스 관문 = **생각 끔**(등록부 선언대로 끔). 강화학습 효과 보고도 끔이 주(config `rl.report_thinking.main`).
+- 생각 켬 결과(`rl.report_thinking.aux`)는 **보조 표** — 같은 `render-7`, 생각 켬, 출력 상한 = 계약 상수 `GEN_MAX_THINK_V1 = 4096`(v1 켬 측정과 같은 상한 ㉡ 분석 §2.3), 추출 실패율 병기, 주 결과와 섞지 않음(§14.1).
+
+### 27.7 타입 · tool.toml · 판(초안 — 구현 회차에 시험과 한 커밋; types.toml record 문자열은 시험 오라클이 파싱)
+
+- `eval_results` 칸 더함(`scoring_details.extract`·`gen_config.max_tokens` 실값) → `contract_version` 올림·`harness_version` `eval-3`. 옛 결과(판 2 — 우도)는 `[compat]` 로 그대로 읽힘(우도 렌더·채점 불변).
+- 새 타입 `baseline_validity`(§27.3) · `forgetting_probe` 꼴에 `part`·`group_id`(E-fp 의 타입 초안에 더함).
+- 새 명령 `validity` · 새 오류 `validity_inputs_mismatch` · 새 precheck `render.ans_inst_same`·`inputs.same_model`·`inputs.render_fit`.
+
+### 27.8 구현 회차 · 영향(정본 목록 = 갈래 설계 §9)
+
+V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·공개 점수 재현 보고) · E-fp+(개발 기출 부분). 영향: cpt(C5+ — 개발 기출 경보가 `domain_watch` 부분을 읽음) · verdict(표에서 빼기·각주·하네스 경보 표시) · trainset(코드 변경 없음 — 답 꼴 지시 글이 정본이 됨). 기존 기준점 산출(판 1 우도 — 기본 모델 셋)은 그대로(낡지 않음 — 우도 렌더·채점 불변).
+
+### 27.9 v1 에서 가져온 것 · 버린 것(D2-0054 — 분석 문서 경유)
+
+가져옴: 층 B(채팅 틀 + 생성 + 답 줄 추출 · 0샷 · 온도 0 · 생각 끔)의 짜임과 출력 상한 2048 · 연쇄 평가 로그의 「추출실패」 병기. 버림: 지시 모델을 채팅 틀 없는 보기 우도로 잰 표(우연 미만 0.192 ㉡) · 추출 성공분만 분모 · 기반과 지시 모델을 다른 하네스로 잰 비교 · 답 줄 표지 「[정답]: 보기번호」(우리는 학습·보상과 같은 `답:` 줄).
