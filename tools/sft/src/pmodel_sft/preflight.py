@@ -739,7 +739,7 @@ def mfu_flags(mfu: float | None, below: float | None) -> dict[str, Any]:
                 {
                     "check": "⑦",
                     "kind": "mfu_low",
-                    "message": f"점검 ⑦ MFU {mfu:.3f} 가 보고 문턱 {below} 보다 낮습니다 — 원인 확인 필요"
+                    "message": f"점검 ⑦ MFU {mfu:.3g} 가 보고 문턱 {below} 보다 낮습니다 — 원인 확인 필요"
                     "(작은 걸음 묶음에 장이 많으면 통신이 이김 — sft.md §18)",
                 }
             ]

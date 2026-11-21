@@ -714,3 +714,5 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 ### 31.6 GPU 시험 대기
 
 실장비 preflight 의 MFU 표시(문턱 = config `cpt.training.preflight.mfu_report_below` 값 — 실값이 걸리는지는 장비·R·장 수에 달림, §18) · 나머지는 §29.5 그대로.
+
+- 〔S4b 데이터 검증 — data-engineer, ㉡ 그 보고〕 주장 여섯 항목 독립 재현과 일치(㉳ 세 짝: 새 한국어 글 370편·한글 80만 자에서도 기반·지시 id 열 같음, `tokenizer.json` 차이는 merges 직렬화 꼴·`ignore_merges`·`added_tokens` 뿐 · 골든 8 산출 53 파일 바이트 같음, 차이는 예정된 칸 + `logs/run_context.json` 의 경로·`params_ignored` · `sft.lora` 두 칸을 어댑터 텐서에서 다시 셈 · 바이트 대조 음성 대조 9종 모두 잡음). **지적 반영**: MFU 표시 문구가 `.3f` 라 작은 MFU 가 「0.000」으로 보이던 것 → 유효숫자 3자리(`7.67e-05`). 남긴 것(보고): `trainable_share` 분모는 선언 매개변수 수(실제 텐서 합과 약 3% 차 — S2 부터 같음).
