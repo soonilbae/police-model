@@ -60,6 +60,10 @@ protocol = 1
 #   preflight 가 경보 평균 벤치 없는 probe 를 거부 · postcheck 이름 cpt.lora_merged·cpt.lora_adapter_shape → checkpoint.lora_merged·checkpoint.lora_adapter_shape + cpt.lora_meta.
 #   학습·가중치·trace·checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 15 run 975 파일 — 차이는 시간·logs·manifest·train_state 의 progress.json·rng 뿐). 끝난 cpt 산출은
 #   train 명령 둘뿐(train_state·LoRA 칸 없음 — 닿지 않음) — compatible_from = 1 유지
+#   판 3 보강(공용 엔진 tr-6 — §15.29, D2-0621 ①②): 사본 tr-5 → tr-6(소스 지문이 바뀜) · checkpoint.lora_merged 의 병합 가중치 다시 셈을 대상 층 전부로(표본 층 셋이던 것 —
+#   통과하던 산출은 더 엄한 검사에서도 통과해야 함, 구현 전후 골든 LoRA run 모두 통과) · 분할 경로 train_state 의 DCP state/.metadata 에 무작위 save_id·부분 산출 절대 경로를 넣지 않음.
+#   학습·가중치·trace·checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 — 차이는 시간·logs·manifest·분할 .metadata 뿐). 끝난 cpt 산출은 train 명령 둘뿐
+#   (train_state·LoRA 칸 없음 — 닿지 않음) — compatible_from = 1 유지
 compatible_from = 1
 
 [source]

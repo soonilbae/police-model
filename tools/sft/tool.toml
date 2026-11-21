@@ -22,6 +22,8 @@
 #   progress.json 에 걸음 시간 없음 · 엔진 시드 seed_all · 문턱 비교 forget.over). 토큰화 규칙 대조 ㉳ 는 실제 세 짝에서 merges 직렬화 꼴이 달라 계약 질문(구현 안 함).
 # LN + ㉳(a)(2026-11-22 — sft.md §32, D2-0620 · cpt C6 과 한 커밋): postcheck sft.lora_merged·sft.lora_adapter_shape → checkpoint.lora_merged·checkpoint.lora_adapter_shape(타입 사전 —
 #   training 공통 칸만 읽음) + sft.lora_meta · precheck edges.chat_source_vocab 에 ㉳ 토큰화 규칙 대조(병합 규칙 두 칸 목록 정규화 · ignore_merges 칸 없음 = false). 끝난 sft run 없음.
+# 공용 엔진 tr-6(2026-11-22 — sft.md §33, D2-0621 ①②): 사본 tr-5 → tr-6(소스 지문이 바뀜 — 끝난 sft run 없음) · checkpoint.lora_merged 의 병합 가중치 다시 셈을 대상 층 전부로
+#   (표본 층 셋이던 것) · 분할 train-part 의 train_state DCP state/.metadata 에 무작위 save_id·절대 경로를 넣지 않음. 학습·가중치·trace 바이트 그대로(구현 전후 골든).
 
 [tool]
 name = "sft"

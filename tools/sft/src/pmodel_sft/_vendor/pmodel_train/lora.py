@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/lora.py
-# sha256: b742726bf85d290dd7ae7a957dcc057434db70de294700edadec3e946e03978a
+# sha256: 224abcf74ee950706d246197a25a8f16ba6770edae783bfe6af7e9ad55ef5c98
 # SPDX-License-Identifier: Apache-2.0
 """LoRA 모듈 — 감싼 선형 · 병합 · 어댑터 저장(docs/tools/cpt.md §15.24 ④⑤ · 설계 two-lines-post-training §7.1b, 사람 결정 D2-0597 TC5 — 공용 엔진에 한 벌).
 
@@ -447,64 +447,77 @@ def safetensors_shapes_file(f: Path) -> dict[str, list[int]]:
     return {k: list(v["shape"]) for k, v in head.items() if k != "__metadata__"}
 
 
-def sample_targets(names: list[str], k: int = 3) -> list[str]:
-    """표본 층(이름순 첫·가운데·끝 — 겹치면 하나로)."""
-    s = sorted(names)
-    if not s:
-        return []
-    idx = sorted({0, len(s) // 2, len(s) - 1})[:k]
-    return [s[i] for i in idx]
+#: 병합 가중치 다시 셈에서 층마다 문제 줄로 적는 최대 수(넘으면 「그 밖 N 층」 한 줄 — status.json 이 수백 줄로 넘치지 않게)
+MERGED_REPORT_MAX = 5
 
 
 def merged_problems(
     model_dir: Path, base_model_dir: Path, adapter_dir: Path, spec: LoraSpec, *, check: str
 ) -> list[str]:
-    """저장된 병합 가중치 = 기반 + 배율 · B · A(cpt.md §15.24 ⑨ cpt.lora_merged) — 표본 층 셋에서, 어댑터 파일(bf16)로 다시 셈한 값과 bf16 반올림 안.
-    허용 = 2⁻⁸ · |다시 셈| + 2⁻⁷ · 1.01 · 배율 · (|B| @ |A|) + 1e-6 · max|다시 셈| (병합본 bf16 반올림 + 어댑터 bf16 반올림 + fp32 누적)."""
+    """저장된 병합 가중치 = 기반 + 배율 · B · A(types.toml checkpoint.lora_merged · cpt.md §15.24 ⑨) — **대상 층 전부**(tr-6, D2-0621 ①)를
+    어댑터 파일(bf16)로 다시 셈한 값과 bf16 반올림 안. 대상 층 = 어댑터 파일의 lora_A 열쇠 전부(열쇠 집합 = init 에서 고른 대상 × {A, B} 는
+    adapter_shape_problems 가 먼저 봄). tr-5 까지는 표본 층 셋(이름순 첫·가운데·끝)이라 그 밖 층의 오염을 놓쳤다(데이터 검증 재현 — 대상 7 가운데 4).
+    허용 = 2⁻⁸ · |다시 셈| + 2⁻⁷ · 1.01 · 배율 · (|B| @ |A|) + 1e-6 · max|다시 셈| (병합본 bf16 반올림 + 어댑터 bf16 반올림 + fp32 누적).
+    문제 줄 = 어긋난 층 이름순 앞 MERGED_REPORT_MAX 개 + 나머지 수 한 줄. 파일은 한 번씩만 열고 층마다 텐서 넷(기반·병합·A·B)만 메모리에 둠."""
+    import contextlib  # noqa: PLC0415
+
     import torch  # noqa: PLC0415
     from safetensors import safe_open  # noqa: PLC0415
 
-    def files(d: Path) -> dict[str, Path]:
-        out: dict[str, Path] = {}
-        for f in sorted(Path(d).glob("*.safetensors")):
-            with safe_open(str(f), framework="pt") as h:
+    with contextlib.ExitStack() as stack:
+
+        def handles(d: Path) -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            for f in sorted(Path(d).glob("*.safetensors")):
+                h = stack.enter_context(safe_open(str(f), framework="pt"))
                 for kk in h.keys():  # noqa: SIM118
-                    out[kk] = f
-        return out
+                    out[kk] = h
+            return out
 
-    def get(fs: dict[str, Path], name: str) -> Any:
-        with safe_open(str(fs[name]), framework="pt") as h:
-            return h.get_tensor(name)
-
-    try:
-        mf, bf, af = files(model_dir), files(base_model_dir), files(adapter_dir)
-    except (OSError, ValueError) as e:
-        return [f"{check}: 가중치를 읽지 못함 — {e}"]
-    mods = sorted(k[len(PEFT_PREFIX) : -len(A_SUFFIX)] for k in af if k.endswith(A_SUFFIX))
-    if not mods:
-        return [f"{check}: 어댑터 파일에 lora_A 텐서가 없음"]
-    probs = []
-    worst = 0.0
-    for mod in sample_targets(mods):
-        wk = mod + ".weight"
-        if wk not in mf or wk not in bf:
-            probs.append(f"{check}: 병합본·기반에 {wk} 가 없음")
-            continue
-        w = get(bf, wk).to(torch.float32)
-        a = get(af, PEFT_PREFIX + mod + A_SUFFIX).to(torch.float32)
-        b = get(af, PEFT_PREFIX + mod + B_SUFFIX).to(torch.float32)
-        rec = w + spec.scale * (b @ a)
-        got = get(mf, wk).to(torch.float32)
-        tol = (
-            rec.abs() * 2.0**-8
-            + spec.scale * 1.01 * 2.0**-7 * (b.abs() @ a.abs())
-            + 1e-6 * float(rec.abs().max())
-        )
-        over = ((got - rec).abs() - tol).max()
-        worst = max(worst, float(over))
-        if float(over) > 0:
-            d = float((got - rec).abs().max())
-            probs.append(
-                f"{check}: {wk} 가 기반 + 배율 {spec.scale} · B · A 와 다름(최대 차 {d:.3g} — bf16 반올림 허용을 넘음)"
+        try:
+            mf, bf, af = handles(model_dir), handles(base_model_dir), handles(adapter_dir)
+        except (OSError, ValueError) as e:
+            return [f"{check}: 가중치를 읽지 못함 — {e}"]
+        mods = sorted(k[len(PEFT_PREFIX) : -len(A_SUFFIX)] for k in af if k.endswith(A_SUFFIX))
+        if not mods:
+            return [f"{check}: 어댑터 파일에 lora_A 텐서가 없음"]
+        missing: list[str] = []
+        bad: list[tuple[str, float]] = []
+        for mod in mods:
+            wk = mod + ".weight"
+            bk = PEFT_PREFIX + mod + B_SUFFIX
+            if wk not in mf or wk not in bf or bk not in af:
+                missing.append(wk)
+                continue
+            w = bf[wk].get_tensor(wk).to(torch.float32)
+            a = (
+                af[PEFT_PREFIX + mod + A_SUFFIX]
+                .get_tensor(PEFT_PREFIX + mod + A_SUFFIX)
+                .to(torch.float32)
             )
+            b = af[bk].get_tensor(bk).to(torch.float32)
+            rec = w + spec.scale * (b @ a)
+            del w
+            got = mf[wk].get_tensor(wk).to(torch.float32)
+            tol = (
+                rec.abs() * 2.0**-8
+                + spec.scale * 1.01 * 2.0**-7 * (b.abs() @ a.abs())
+                + 1e-6 * float(rec.abs().max())
+            )
+            diff = (got - rec).abs()
+            if float((diff - tol).max()) > 0:
+                bad.append((wk, float(diff.max())))
+    probs = []
+    if missing:
+        probs.append(
+            f"{check}: 병합본·기반·어댑터에 대상 층 {len(missing)} 개가 없음 — {missing[:MERGED_REPORT_MAX]}"
+        )
+    for wk, d in bad[:MERGED_REPORT_MAX]:
+        probs.append(
+            f"{check}: {wk} 가 기반 + 배율 {spec.scale} · B · A 와 다름(최대 차 {d:.3g} — bf16 반올림 허용을 넘음)"
+        )
+    if len(bad) > MERGED_REPORT_MAX:
+        probs.append(
+            f"{check}: 그 밖 {len(bad) - MERGED_REPORT_MAX} 층도 다름(대상 층 {len(mods)} 가운데 {len(bad)} 층)"
+        )
     return probs

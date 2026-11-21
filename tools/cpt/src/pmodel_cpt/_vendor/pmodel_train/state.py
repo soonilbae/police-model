@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/state.py
-# sha256: 755fe28b115b86bcdb50d77b12c5afe22d62a503897b69ebe10b229f3a5a71fb
+# sha256: f678ae230679523252dd78dac86e75393fe1b98c03afaf6ca4a9a56478a306b8
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N818, N812 — 계약 오류 이름 · lora 모듈 별칭(LR)
 """학습 상태 저장·불러오기 · 평가 지점 내보내기 — 공용 학습 엔진 첫 사본(tr-1, docs/tools/sft.md §17). 원본 = tools/cpt/src/pmodel_cpt/engines/state.py
@@ -14,6 +14,7 @@ tr-5(sft S4b — sft.md §19): progress.json 에 걸음 시간을 싣지 않는�
 
 - 한 장: model.pt(fp32 상태) · optim.pt · rng_rank0.pt — torch.save.
 - 분할(FSDP2): torch.distributed.checkpoint(DCP) 의 분할 파일(순위마다 자기 몫) + rng_rank<r>.pt. **같은 장 수로만** 이어 감(state.json num_gpus — §15.14).
+  tr-6: DCP `.metadata` 에 torch 기본 storage_meta(무작위 save_id · 절대 경로)를 넣지 않음(`dcp_writer`) — 같은 학습이면 분할 상태도 같은 바이트.
 
 내보내기(평가 지점) = 그 걸음의 bf16 HF 가중치(`final` 과 같은 꼴 — init 에서 만든 bf16 모델에 상태를 실어 save_pretrained).
 
@@ -134,6 +135,20 @@ def read_step_seconds(root: Path, step: int) -> list[float]:
     return list(d.get("step_seconds") or []) if d.get("step") == step else []
 
 
+def dcp_writer(path: Path) -> Any:
+    """분할 재개 상태의 DCP 쓰개(tr-6, D2-0621 ②) — torch 기본 FileSystemWriter 와 같은 꼴(순위마다 파일 하나 · fsync · 스레드 하나)에
+    `storage_meta()` 만 None 으로. 기본 쓰개는 `.metadata`(pickle)에 StorageMeta(checkpoint_id = 부분 산출 `_tmp-` 디렉터리의 **절대 경로** ·
+    save_id = 실행마다 새 **무작위 UUID**)를 넣어 같은 학습의 분할 train_state 가 실행마다 바이트·content_id 가 갈리고 산출 안에 경로가 남았다.
+    불러오기는 그 칸을 쓰지 않음(FileSystemReader 가 None 이면 빈 StorageMeta 로 채움 — tr-5 까지 쓴 상태도 그대로 읽힘)."""
+    from torch.distributed.checkpoint import FileSystemWriter  # noqa: PLC0415
+
+    class _Writer(FileSystemWriter):
+        def storage_meta(self) -> Any:
+            return None
+
+    return _Writer(str(path))
+
+
 def rng_get(cuda: bool) -> dict[str, Any]:
     import random  # noqa: PLC0415
 
@@ -214,7 +229,11 @@ class Checkpointer:
             dist.barrier()
             msd, osd = get_state_dict(model, opt, options=self._sd_options())
             msd = self._trainable_only(msd)
-            dcp.save({"model": msd, "optim": osd}, checkpoint_id=str(tmp))
+            dcp.save(
+                {"model": msd, "optim": osd},
+                checkpoint_id=str(tmp),
+                storage_writer=dcp_writer(tmp),
+            )
             torch.save(rng_get(self.cuda), tmp / f"rng_rank{self.rank}.pt")
             dist.barrier()
         else:

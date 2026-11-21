@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/__init__.py
-# sha256: 169a48c455636aaaebb9acf21bb2e12047f44319fbbeda06470952489c1493b1
+# sha256: 54a37e5d111bdf9f69124f886bf5be0eda1b5bcf916b66a6c5210c2187094425
 # SPDX-License-Identifier: Apache-2.0
 """pmodel_train — 공용 학습 엔진 정본(docs/tools/sft.md §17 · cpt.md §15.24 ④·⑪, D2-0597 TC5).
 
@@ -13,8 +13,10 @@ tr-4(sft S3) = 재개 상태·내보내기(state.Checkpointer)에 LoRA 칸(어�
 engines/state.py 의 같은 규칙을 읽어 옮김, cpt 소스 불변). lora 칸이 없으면 tr-3 와 같은 동작. cpt 사본은 tr-3 그대로(cpt 는 자기 engines/state.py 를 씀).
 tr-5(sft S4b — sft.md §19 tr-5 · §30) = 학습 상태 산출 결정성: ① state 의 완료 표지 progress.json 에서 걸음 시간을 뺌(부분 산출 logs/step_seconds/ 로)
 ② determinism.seed_all(torch + 파이썬 random) ③ forget.over(문턱 비교 부동소수 여유 1e-9 %p — forgetting_alarmed 도 씀). cpt 사본은 tr-3 그대로(C6 이 맞춤).
+tr-6(D2-0621 ①② — cpt.md §15.29 · sft.md §33) = ① lora.merged_problems 가 대상 층 전부를 다시 셈(tr-5 까지 표본 층 셋) ② 분할 재개 상태의
+DCP `.metadata` 에 무작위 save_id·부분 산출 절대 경로를 넣지 않음(state.dcp_writer — 분할 train_state 가 실행마다 같은 바이트). cpt·sft 사본 모두 이 판.
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-5"
+TRAIN_VERSION = "tr-6"
