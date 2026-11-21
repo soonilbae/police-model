@@ -31,7 +31,7 @@ import test_cpt_c1 as C1  # noqa: E402
 import test_cpt_c3 as C3  # noqa: E402
 import test_cpt_c4 as C4  # noqa: E402
 from pmodel_cpt import checks  # noqa: E402
-from pmodel_cpt import forget as FG  # noqa: E402, N812
+from pmodel_cpt._vendor.pmodel_train import forget as FG  # noqa: E402, N812 — C6: cpt forget.py 를 지우고 공용 엔진 사본
 
 needs_hf = C3.needs_hf
 
@@ -446,7 +446,7 @@ def test_engine_scoring_matches_independent(c5_world, tmp_path):
     script = tmp_path / "score.py"
     script.write_text(
         "import json, sys\nfrom array import array\nimport torch, transformers\n"
-        "from pmodel_cpt import forget as FG\nfrom pmodel_cpt.engines.watch import Watcher\n"
+        "from pmodel_cpt._vendor.pmodel_train import forget as FG\nfrom pmodel_cpt.engines.watch import Watcher\n"
         "d = sys.argv[1]\nlines = json.load(open(d + '/lines.json'))\nbp = json.load(open(d + '/rows.json'))\n"
         "m = transformers.AutoModelForCausalLM.from_pretrained(sys.argv[2], dtype=torch.float32, attn_implementation='sdpa')\n"
         "w = {'dir': d + '/res', 'sig': 's', 'rows': d + '/rows.json', 'tokens': d + '/tok.i32', 'meta': d + '/meta.json', 'step_tokens': 1, 'points': []}\n"

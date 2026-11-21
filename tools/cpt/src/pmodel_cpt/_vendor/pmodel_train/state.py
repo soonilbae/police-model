@@ -1,7 +1,7 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/state.py
-# sha256: 337479b5d57240564126bff69eb55b76ce96b9755b9b8628f13bc418586a06c6
+# sha256: 755fe28b115b86bcdb50d77b12c5afe22d62a503897b69ebe10b229f3a5a71fb
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N818 — 계약 오류 이름
+# ruff: noqa: N818, N812 — 계약 오류 이름 · lora 모듈 별칭(LR)
 """학습 상태 저장·불러오기 · 평가 지점 내보내기 — 공용 학습 엔진 첫 사본(tr-1, docs/tools/sft.md §17). 원본 = tools/cpt/src/pmodel_cpt/engines/state.py
 (cpt.md §15.7 — 구현 회차 C3)를 읽어 복사하고 도구 모듈 import 둘만 뺐다: 시험 손잡이 skip_optim_resume 은 ck 칸으로, 진행 문구 머리는 ck["log_prefix"] 로 받음.
 한 장 경로와 분할 경로가 같은 `Checkpointer` 를 쓴다.
@@ -9,11 +9,19 @@
 재개 상태 = 모델·옵티마이저·난수(순위마다)·데이터 위치(걸음 번호 — 학습 열은 결정적으로 다시 짬)·그때까지의 trace 줄. 자리는 부분 산출 폴더
 `<출력>/_partial/<열쇠>/state/step-<걸음 9자리>/`(spine.md §5.4 ③ 의 자리 — 산출 아님, 최근 RESUME_KEEP 개만). 쓰는 순서가 규약이다:
 `_tmp-` 디렉터리에 파일을 다 쓰고 fsync → **마지막에** progress.json → 디렉터리 이름을 바꿈. progress.json 이 없는 디렉터리는 미완성이라 읽지 않는다.
+tr-5(sft S4b — sft.md §19): progress.json 에 걸음 시간을 싣지 않는다 — 실행마다 달라 상태 디렉터리(학습 상태 산출로 넘어가는 바이트)가 갈리므로
+부분 산출 폴더의 `logs/step_seconds/step-<걸음>.json` 에 따로 둠(같은 run 이 끊겼다 이어 갈 때만 읽음 · 이어 받는 다른 run 은 걸음 시간을 이어 받지 않음).
 
 - 한 장: model.pt(fp32 상태) · optim.pt · rng_rank0.pt — torch.save.
 - 분할(FSDP2): torch.distributed.checkpoint(DCP) 의 분할 파일(순위마다 자기 몫) + rng_rank<r>.pt. **같은 장 수로만** 이어 감(state.json num_gpus — §15.14).
 
 내보내기(평가 지점) = 그 걸음의 bf16 HF 가중치(`final` 과 같은 꼴 — init 에서 만든 bf16 모델에 상태를 실어 save_pretrained).
+
+LoRA(tr-4 — sft S3, 원본 = cpt C-lora 의 tools/cpt/src/pmodel_cpt/engines/state.py 의 lora 칸 · cpt.md §15.24 ⑤ · sft.md §6.2 ④, lora 칸): 재개 상태 =
+**어댑터 A·B(fp32)·어댑터 옵티마이저 상태**·난수·데이터 위치만(기반 가중치는 저장하지 않음 — 입력 init 이 같다는 것은 서명이 지킴). 한 장 = model.pt 에 A·B 만,
+분할 = DCP `ignore_frozen_params` + A·B 열쇠만 다시 거름(묶인 임베딩의 둘째 이름 lm_head 가 남지 않게) · 불러올 때 strict 끔. 내보내기 = 병합 가중치(W + 배율 · B · A 를
+fp32 로 셈해 bf16)의 model/ + 어댑터 adapter/(PEFT 꼴 bf16) — 같은 패키지의 lora 모듈. lora = None 이면 전체 학습 경로 그대로(tr-3 와 같은 동작).
+lora = {spec{r, alpha, targets, dropout}, seed, base_ref, adapter_out?, merge_probe?, break_no_scale?}(break_no_scale = 시험 손잡이 — 병합만 배율 1 로).
 """
 
 from __future__ import annotations
@@ -85,13 +93,45 @@ def latest_state(root: Path, sig: str) -> tuple[int, Path, dict[str, Any]] | Non
 
 
 def prune(root: Path, keep: int, protect: set[int] = frozenset()) -> None:
-    """최근 keep 개만 남김(protect 걸음은 지우지 않음 — 산출로 넘길 마지막 상태). 남은 _tmp- 도 지움."""
+    """최근 keep 개만 남김(protect 걸음은 지우지 않음 — 산출로 넘길 마지막 상태). 남은 _tmp- 도 지움 · 지운 상태의 걸음 시간 기록도(tr-5)."""
     states = complete_states(root)
     for step, p in states[:-keep] if keep else states:
         if step not in protect:
             shutil.rmtree(p, ignore_errors=True)
     for p in root.glob(TMP_PREFIX + "*") if root.is_dir() else ():
         shutil.rmtree(p, ignore_errors=True)
+    sd = step_seconds_dir(root)
+    if sd.is_dir():
+        live = {p.name for _s, p in complete_states(root)}
+        for f in sd.glob("step-*.json"):
+            if f.stem not in live:
+                f.unlink(missing_ok=True)
+
+
+def step_seconds_dir(root: Path) -> Path:
+    """걸음 시간 기록 자리(tr-5 — 완료 표지 progress.json 밖): 재개 상태 뿌리의 형제 `logs/step_seconds/`(부분 산출 폴더의 logs 쪽).
+    걸음 시간은 실행마다 달라 완료 표지에 두면 상태 디렉터리(학습 상태 산출로 넘어가는 바이트)가 실행마다 갈림(sft.md §19 tr-5 ①)."""
+    return root.parent / "logs" / "step_seconds"
+
+
+def write_step_seconds(root: Path, step: int, step_seconds: list[float]) -> None:
+    """그 걸음 상태까지의 걸음 시간(원자적 쓰기 — 상태보다 먼저 씀: 상태가 다 써졌으면 기록도 있음)."""
+    d = step_seconds_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / (STEP_DIR.format(step) + ".json")
+    tmp = d / (f.name + ".tmp")
+    tmp.write_text(json.dumps({"step": step, "step_seconds": step_seconds}), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def read_step_seconds(root: Path, step: int) -> list[float]:
+    """같은 run 이 끊겼다 이어 갈 때 그 걸음까지의 걸음 시간 — 기록이 없거나 읽지 못하면 빈 목록(처리량 보고 재료일 뿐 학습과 무관)."""
+    f = step_seconds_dir(root) / (STEP_DIR.format(step) + ".json")
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return list(d.get("step_seconds") or []) if d.get("step") == step else []
 
 
 def rng_get(cuda: bool) -> dict[str, Any]:
@@ -136,8 +176,10 @@ class Checkpointer:
         cuda: bool = False,
         init_model_dir: str | Path = "",
         attn: str = "sdpa",
+        lora: dict[str, Any] | None = None,
         log: Callable[[str], None] = print,
     ) -> None:
+        self.lora = lora
         self.ck = ck or {}
         self.on = ck is not None
         self.prefix = str(self.ck.get("log_prefix") or "학습")
@@ -170,12 +212,13 @@ class Checkpointer:
             from torch.distributed.checkpoint.state_dict import get_state_dict  # noqa: PLC0415
 
             dist.barrier()
-            msd, osd = get_state_dict(model, opt)
+            msd, osd = get_state_dict(model, opt, options=self._sd_options())
+            msd = self._trainable_only(msd)
             dcp.save({"model": msd, "optim": osd}, checkpoint_id=str(tmp))
             torch.save(rng_get(self.cuda), tmp / f"rng_rank{self.rank}.pt")
             dist.barrier()
         else:
-            torch.save(model.state_dict(), tmp / "model.pt")
+            torch.save(self._model_state(model), tmp / "model.pt")
             torch.save(opt.state_dict(), tmp / "optim.pt")
             torch.save(rng_get(self.cuda), tmp / "rng_rank0.pt")
         if self.rank == 0:
@@ -205,7 +248,9 @@ class Checkpointer:
                 set_state_dict,
             )
 
-            msd, osd = get_state_dict(model, opt)
+            msd, osd = get_state_dict(model, opt, options=self._sd_options())
+            msd = self._trainable_only(msd)
+            opts = self._sd_options(load=True)
             if skip_optim:  # 시험 손잡이 — 옵티마이저 상태를 불러오지 않음(음성 대조)
                 from torch.distributed.checkpoint.state_dict import (  # noqa: PLC0415
                     set_model_state_dict,
@@ -213,15 +258,30 @@ class Checkpointer:
 
                 st = {"model": msd}
                 dcp.load(st, checkpoint_id=str(d))
-                set_model_state_dict(model, st["model"])
+                set_model_state_dict(model, st["model"], options=opts)
             else:
                 st = {"model": msd, "optim": osd}
                 dcp.load(st, checkpoint_id=str(d))
                 set_state_dict(
-                    model, opt, model_state_dict=st["model"], optim_state_dict=st["optim"]
+                    model,
+                    opt,
+                    model_state_dict=st["model"],
+                    optim_state_dict=st["optim"],
+                    options=opts,
                 )
         else:
-            model.load_state_dict(torch.load(d / "model.pt", map_location="cpu", weights_only=True))
+            sd = torch.load(d / "model.pt", map_location="cpu", weights_only=True)
+            if self.lora is None:
+                model.load_state_dict(sd)
+            else:  # 어댑터 A·B 만 — 열쇠 집합이 이 모델의 A·B 와 같아야 함(다른 대상 층·모양의 상태는 서명이 먼저 막지만 한 번 더)
+                from . import lora as LR  # noqa: PLC0415
+
+                want = set(LR.lora_names(model))
+                if set(sd) != want:
+                    raise RuntimeError(
+                        f"재개 상태 {d.name} 의 어댑터 열쇠가 이 모델의 LoRA 와 다름(빠짐 {sorted(want - set(sd))[:2]} · 남음 {sorted(set(sd) - want)[:2]})"
+                    )
+                model.load_state_dict(sd, strict=False)
             if not skip_optim:
                 opt.load_state_dict(
                     torch.load(d / "optim.pt", map_location="cpu", weights_only=True)
@@ -259,7 +319,7 @@ class Checkpointer:
             return {
                 "start": step + 1,
                 "trace": prog.get("trace", []),
-                "step_seconds": prog.get("step_seconds", []),
+                "step_seconds": read_step_seconds(root, step),
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
         if self.ck.get("init_state"):
@@ -271,11 +331,12 @@ class Checkpointer:
                 )
             self._load(d, model, opt)
             self.log(f"{self.prefix}: 이어 학습 상태(걸음 {prog.get('step')})에서 감쇠 구간을 시작")
-            # 앞 run(stable)의 trace 줄·걸음 시간·뺀 경계 표지를 이어 받음 — 이은 산출의 trace 가 끊지 않은 pretrain 과 같은 1…T(같은 학습)
+            # 앞 run(stable)의 trace 줄·뺀 경계 표지를 이어 받음 — 이은 산출의 trace 가 끊지 않은 pretrain 과 같은 1…T(같은 학습).
+            # 걸음 시간은 이어 받지 않음(tr-5 — 완료 표지 밖 logs 라 이어 받을 상태 산출에 없음 · 이번 run 걸음 시간만)
             return {
                 "start": self.ck["first_step"],
                 "trace": prog.get("trace", []),
-                "step_seconds": prog.get("step_seconds", []),
+                "step_seconds": [],
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
         return empty
@@ -302,7 +363,9 @@ class Checkpointer:
         due = (every and s % every == 0 and not last) or (last and ck.get("save_last"))
         if due and ck.get("resume_root"):
             root = Path(ck["resume_root"])
-            prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+            prog = {"trace": trace, "labels_dropped": labels_dropped}
+            if self.rank == 0:
+                write_step_seconds(root, s, step_seconds)
             t = time.monotonic()
             self._save(root, s, model, opt, prog)
             self.save_seconds.append(round(time.monotonic() - t, 3))
@@ -326,7 +389,9 @@ class Checkpointer:
         if not self.on or not self.ck.get("resume_root") or s in self.states_saved:
             return
         root = Path(self.ck["resume_root"])
-        prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+        prog = {"trace": trace, "labels_dropped": labels_dropped}
+        if self.rank == 0:
+            write_step_seconds(root, s, step_seconds)
         t = time.monotonic()
         self._save(root, s, model, opt, prog)
         self.save_seconds.append(round(time.monotonic() - t, 3))
@@ -351,34 +416,117 @@ class Checkpointer:
         if final.is_dir() and (final / "model").is_dir():
             return False
         import torch  # noqa: PLC0415
-        import transformers  # noqa: PLC0415
 
-        if self.sharded:
-            from .fsdp import _full_bf16_state  # noqa: PLC0415
-
-            full = _full_bf16_state(model, self.rank)  # 모든 순위가 참여
+        tmp = root / (TMP_PREFIX + name)
+        if self.lora is not None:  # 병합 가중치 + adapter/(모든 순위가 모으기에 참여)
+            if self.rank == 0:
+                root.mkdir(parents=True, exist_ok=True)
+                shutil.rmtree(tmp, ignore_errors=True)
+            self.write_lora(model, tmp / "model", tmp / "adapter", barrier=False)
+            if self.rank == 0:
+                fsync_tree(tmp)
+                os.replace(tmp, final)
         else:
-            full = {k: v.detach().to(torch.bfloat16).cpu() for k, v in model.state_dict().items()}
-        if self.rank == 0:
-            if self._ref is None:
-                self._ref = transformers.AutoModelForCausalLM.from_pretrained(
-                    self.init_model_dir, dtype=torch.bfloat16, attn_implementation=self.attn
-                )
-                self._ref.config.dtype = "bfloat16"
-            self._ref.load_state_dict(full, strict=True)
-            root.mkdir(parents=True, exist_ok=True)
-            tmp = root / (TMP_PREFIX + name)
-            shutil.rmtree(tmp, ignore_errors=True)
-            self._ref.save_pretrained(str(tmp / "model"), safe_serialization=True)
-            fsync_tree(tmp)
-            os.replace(tmp, final)
-        del full
+            if self.sharded:
+                from .fsdp import _full_bf16_state  # noqa: PLC0415
+
+                full = _full_bf16_state(model, self.rank)  # 모든 순위가 참여
+            else:
+                full = {
+                    k: v.detach().to(torch.bfloat16).cpu() for k, v in model.state_dict().items()
+                }
+            if self.rank == 0:
+                ref = self.ref_model()
+                ref.load_state_dict(full, strict=True)
+                root.mkdir(parents=True, exist_ok=True)
+                shutil.rmtree(tmp, ignore_errors=True)
+                ref.save_pretrained(str(tmp / "model"), safe_serialization=True)
+                fsync_tree(tmp)
+                os.replace(tmp, final)
+            del full
         if self.sharded:
             import torch.distributed as dist  # noqa: PLC0415
 
             dist.barrier()
         self.exported.append(s)
         return True
+
+    # ── LoRA(tr-4 — cpt.md §15.24 ⑤ · sft.md §6.2 ④) ──
+    def _sd_options(self, *, load: bool = False) -> Any:
+        """분할 상태 사전 선택 — LoRA 면 동결 매개변수(기반)를 빼고 어댑터·그 옵티마이저 상태만(None = 전체 학습 그대로).
+        불러올 때는 strict 를 끔(받는 사전에 동결 기반 열쇠가 없는 것이 정상 — 어댑터 열쇠를 파일에서 모두 채우지 못하면 dcp.load 가 먼저 실패함)."""
+        if self.lora is None:
+            return None
+        from torch.distributed.checkpoint.state_dict import StateDictOptions  # noqa: PLC0415
+
+        return StateDictOptions(ignore_frozen_params=True, strict=not load)
+
+    def _trainable_only(self, msd: dict[str, Any]) -> dict[str, Any]:
+        """LoRA 분할 상태 사전에서 A·B 밖 열쇠를 뺌 — torch 의 ignore_frozen_params 는 named_parameters(묶인 가중치는 한 번)로 거르므로
+        묶인 임베딩의 둘째 이름(lm_head.weight)이 동결인데도 남음(cpt C-lora 데이터 검증 지적). 전체 학습은 그대로."""
+        if self.lora is None:
+            return msd
+        from . import lora as LR  # noqa: PLC0415
+
+        return {k: v for k, v in msd.items() if LR.is_lora_key(k)}
+
+    def _model_state(self, model: Any) -> dict[str, Any]:
+        """한 장 재개 상태의 모델 몫 — 전체 학습은 state_dict 전체, LoRA 는 A·B 만."""
+        if self.lora is None:
+            return model.state_dict()
+        from . import lora as LR  # noqa: PLC0415
+
+        return LR.lora_state(model)
+
+    def ref_model(self) -> Any:
+        """init 에서 만든 bf16 모델(내보내기 틀 — 순위 0 이 한 번 만들어 재사용)."""
+        if self._ref is None:
+            import torch  # noqa: PLC0415
+            import transformers  # noqa: PLC0415
+
+            self._ref = transformers.AutoModelForCausalLM.from_pretrained(
+                self.init_model_dir, dtype=torch.bfloat16, attn_implementation=self.attn
+            )
+            self._ref.config.dtype = "bfloat16"
+        return self._ref
+
+    def write_lora(
+        self, model: Any, model_dir: Path, adapter_dir: Path, *, barrier: bool = True
+    ) -> str | None:
+        """LoRA 체크포인트 한 벌(final·지점): model_dir = 병합 가중치(fp32 로 셈해 bf16, init 틀에 실어 save_pretrained) · adapter_dir = 어댑터(PEFT 꼴).
+        분할이면 모든 순위가 모으기에 참여하고 순위 0 만 씀. 반환 = 어댑터 파일 sha256(순위 0 — 그 밖 순위는 None)."""
+        from . import lora as LR  # noqa: PLC0415
+        from .determinism import share_mode  # noqa: PLC0415
+
+        assert self.lora is not None
+        spec = LR.spec_of(self.lora["spec"])
+        mspec = spec
+        if self.lora.get(
+            "break_no_scale"
+        ):  # 시험 손잡이 — 병합만 배율 1 로(어댑터 파일·설정은 그대로 — 병합 동일성·병합 검사 음성 대조)
+            mspec = LR.LoraSpec(
+                r=spec.r, alpha=float(spec.r), targets=spec.targets, dropout=spec.dropout
+            )
+        if self.sharded:
+            merged = LR.gather_merged_state(model, mspec, self.rank)
+            ad = LR.gather_lora_state(model, self.rank)
+        else:
+            merged = LR.merged_state_dict(model.state_dict(), mspec)
+            ad = {k: v.detach().cpu() for k, v in LR.lora_state(model).items()}
+        sha = None
+        if self.rank == 0:
+            ref = self.ref_model()
+            ref.load_state_dict(merged, strict=True)
+            ref.save_pretrained(str(model_dir), safe_serialization=True)
+            share_mode(Path(model_dir))
+            sha = LR.save_adapter(Path(adapter_dir), ad, spec, str(self.lora["base_ref"]))
+            share_mode(Path(adapter_dir))
+        del merged, ad
+        if self.sharded and barrier:
+            import torch.distributed as dist  # noqa: PLC0415
+
+            dist.barrier()
+        return sha
 
     def summary(self) -> dict[str, Any]:
         return {

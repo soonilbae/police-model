@@ -108,6 +108,70 @@ def test_vocab_inclusion_negative_copies():
     ]  # vocab_size 를 모르면 더한 id 를 보증하지 못함
 
 
+@pytest.mark.parametrize("size", ["4B", "8B", "14B"])
+def test_tokenizer_rules_real_pairs(size):
+    """㉳(sft.md §4.1 — D2-0620 (a)): 실제 기반·지시 짝 세 크기 — 병합 규칙의 JSON 꼴은 다르지만(기반 「a b」 문자열 · 지시 [a, b] 목록 · 지시 판에만
+    ignore_merges: false) 두 칸 목록으로 정규화하면 순서까지 같고, model.type·pre_tokenizer·normalizer 는 그대로 같아 통과."""
+    bd, idd = _pair(size)
+    jb = json.loads((bd / "tokenizer.json").read_text(encoding="utf-8"))
+    ji = json.loads((idd / "tokenizer.json").read_text(encoding="utf-8"))
+    assert (
+        jb["model"]["merges"] != ji["model"]["merges"]
+    )  # 정규화 없이 비교하면 실제 짝이 모두 멈춤(§31.1)
+    assert isinstance(jb["model"]["merges"][0], str) and isinstance(ji["model"]["merges"][0], list)
+    assert "ignore_merges" not in jb["model"] and ji["model"]["ignore_merges"] is False
+    assert checks.tokenizer_rule_problems(bd, idd) == []
+    assert checks.tokenizer_rule_problems(idd, bd) == []
+
+
+def test_tokenizer_rules_negative_copies(tmp_path):
+    """어긋난 사본(음성 대조 — 지시 판 tokenizer.json 을 고친 사본): 병합 두 줄 순서 바꿈 · 한 줄을 다른 조각으로 가름 · 병합 한 줄 빠짐 ·
+    pre_tokenizer · normalizer · model.type · ignore_merges = true → 각각 그 칸 한 줄로 거부. 지시 판 병합을 문자열 꼴로 다시 쓴 사본은 통과(정규화)."""
+    bd, idd = _pair("8B")
+    ji = json.loads((idd / "tokenizer.json").read_text(encoding="utf-8"))
+
+    def copy(tag: str, fn) -> Path:
+        j = json.loads(json.dumps(ji))
+        fn(j)
+        d = tmp_path / tag
+        d.mkdir()
+        (d / "tokenizer.json").write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
+        return d
+
+    def swap(j):
+        m = j["model"]["merges"]
+        m[10], m[11] = m[11], m[10]
+
+    def resplit(j):  # 같은 글(왼+오)을 다른 자리에서 가름 — 어휘·id 는 그대로
+        a, b = j["model"]["merges"][500]
+        j["model"]["merges"][500] = [(a + b)[:-1], (a + b)[-1:]] if len(a + b) > 1 else [a, b + "x"]
+
+    cases = {
+        "swap": (swap, "model.merges"),
+        "resplit": (resplit, "model.merges"),
+        "drop": (lambda j: j["model"]["merges"].pop(), "model.merges"),
+        "pre": (lambda j: j.update(pre_tokenizer={"type": "Whitespace"}), "pre_tokenizer"),
+        "norm": (lambda j: j.update(normalizer={"type": "NFKC"}), "normalizer"),
+        "type": (lambda j: j["model"].update(type="WordPiece"), "model.type"),
+        "ignore": (lambda j: j["model"].update(ignore_merges=True), "model.ignore_merges"),
+    }
+    for tag, (fn, key) in cases.items():
+        probs = checks.tokenizer_rule_problems(bd, copy(tag, fn))
+        assert len(probs) == 1 and f"토큰화 규칙 {key} 가 다름" in probs[0], (tag, probs)
+    assert "첫 다른 줄 11:" in checks.tokenizer_rule_problems(bd, tmp_path / "swap")[0]
+    strform = copy(
+        "str", lambda j: j["model"].update(merges=[" ".join(x) for x in j["model"]["merges"]])
+    )
+    assert checks.tokenizer_rule_problems(bd, strform) == []
+    assert checks.merges_pairs(["a b", ["a", "b"], "ab", ["a", "b", "c"]]) == [
+        ["a", "b"],
+        ["a", "b"],
+        ["ab"],
+        ["a", "b", "c"],
+    ]
+    assert checks.merges_pairs(None) is None
+
+
 def test_vocab_inclusion_small():
     a = {"x": 0, "y": 1}
     assert checks.vocab_inclusion(a, dict(a), 4) == {"problems": [], "added": [], "added_ids": []}
@@ -211,19 +275,22 @@ def test_judge_mapping_and_boundaries():
     assert PF.judge(_detail(**{"⑨": bad9}))[0]["⑨"] == "fail"
 
 
+CPT_FORGET = (
+    HERE.parents[1] / "cpt" / "src" / "pmodel_cpt" / "_vendor" / "pmodel_train" / "forget.py"
+)
+
+
 def _cpt_forget():
-    src = HERE.parents[1] / "cpt" / "src" / "pmodel_cpt" / "forget.py"
-    spec = importlib.util.spec_from_file_location("_cpt_forget_for_test", src)
+    spec = importlib.util.spec_from_file_location("_cpt_forget_for_test", CPT_FORGET)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod  # dataclass 가 모듈을 찾음
-    spec.loader.exec_module(
-        mod
-    )  # 모듈 위 import 는 표준 라이브러리뿐(read_probe 만 도구 runtime — 부르지 않음)
+    spec.loader.exec_module(mod)  # 모듈 위 import 는 표준 라이브러리뿐
     return mod
 
 
 def test_forget_copy_matches_cpt():
-    """공용 엔진 사본 forget(tr-2) = cpt forget.py — read_probe 를 뺀 함수들의 식이 같음(묶음 계획·⑤b 판정을 같은 입력으로 대조)."""
+    """공용 엔진 forget = cpt 가 쓰는 forget — 〔cpt C6〕 cpt 는 자기 forget.py 를 지우고 공용 엔진 사본(tr-5 — over 포함)을 씀: 두 도구 사본 본문 = 정본,
+    같은 입력에 묶음 계획·⑤b 판정이 같음(두 도구의 같은 채점)."""
     cf = _cpt_forget()
     lines = FX.probe_lines()
     a = FG.build_batches(lines, rows_per_batch=8, chunk_lines=16)
@@ -240,28 +307,16 @@ def test_forget_copy_matches_cpt():
         {n: {"part": p, "in_alarm_avg": av, "items": 0} for n, p, av, *_ in FX.PROBE_BENCHES},
     )
     assert FG.check_5b(meta, tool, ref, benches) == cf.check_5b(meta, tool, ref, benches)
-    body = lambda t: t[t.index("PART_FORGET = ") :]  # noqa: E731
-    src_c = (HERE.parents[1] / "cpt" / "src" / "pmodel_cpt" / "forget.py").read_text(
-        encoding="utf-8"
-    )
-    src_t = (
-        HERE.parents[2] / "packages" / "pmodel-train" / "src" / "pmodel_train" / "forget.py"
-    ).read_text(encoding="utf-8")
-    c = body(src_c)
-    no_read = c[: c.index("def read_probe(")] + c[c.index("def _int_list(") :]
-    # 〔tr-5 — sft S4b〕 공용 판은 문턱 비교 over(부동소수 여유 1e-9 %p)를 더하고 forgetting_alarmed 가 그것을 씀 — cpt 는 C6 에서 옮겨 탐.
-    #   그 차이만 허용(빠진 줄 = forgetting_alarmed 의 설명 첫 줄·비교 줄 둘 · 더한 줄에 over 정의와 over 비교)
-    import difflib  # noqa: PLC0415
-
-    d = list(difflib.ndiff(no_read.splitlines(), body(src_t).splitlines()))
-    removed = [x[2:] for x in d if x.startswith("- ")]
-    added = [x[2:] for x in d if x.startswith("+ ")]
-    assert removed == [
-        '    """§15.8 판정 — 지점 토큰 > after_tokens 이고 하락 > drop_pp 이고(ci_excludes_zero 면) 구간이 0 을 덮지 않음. 인정 값은 여기서 보지 않음."""',
-        '    if not pt["drop_pp"] > alarm["drop_pp"]:',
-    ], removed
-    assert "def over(value: float | None, threshold: float) -> bool:" in added, added
-    assert '    if not over(pt["drop_pp"], float(alarm["drop_pp"])):' in added, added
+    body = lambda q: q.read_text(encoding="utf-8").split("\n", 2)[2]  # noqa: E731 — 머리 두 줄(사본 표지) 뺌
+    sft_copy = HERE.parent / "src" / "pmodel_sft" / "_vendor" / "pmodel_train" / "forget.py"
+    canon = HERE.parents[2] / "packages" / "pmodel-train" / "src" / "pmodel_train" / "forget.py"
+    assert body(CPT_FORGET) == body(sft_copy) == canon.read_text(encoding="utf-8")
+    assert not (
+        HERE.parents[1] / "cpt" / "src" / "pmodel_cpt" / "forget.py"
+    ).exists()  # 두 벌을 지움(cpt.md §15.27 ⑤ ①)
+    assert (
+        cf.over((0.50 - 0.48) * 100, 2.0) is False
+    )  # 경계 정확히 = 넘지 않음(cpt 도 같은 경계 읽기 — C6 ③)
 
 
 # ───────────────────────────── C. CPU 종단 ─────────────────────────────

@@ -40,8 +40,10 @@ from .hf import (
     OPT_V1,
     EngineFailure,
     _share_mode,
+    checkpointer,
     determinism_setup,
     lr_at,
+    seed_all,
 )
 
 #: 순위 프로세스가 서로를 기다리는 한도(분) — 한 순위가 멎으면 이 시간 뒤 모두 실패(부모는 죽은 순위를 먼저 알아채 정리)
@@ -339,9 +341,9 @@ def _worker(spec: dict[str, Any]) -> None:
     if device_type == "cuda":
         init_kw["device_id"] = dev
     dist.init_process_group(**init_kw)
-    torch.manual_seed(spec["seed"])
-    if device_type == "cuda":
-        torch.cuda.manual_seed_all(spec["seed"])
+    seed_all(
+        spec["seed"], cuda=device_type == "cuda"
+    )  # torch + 파이썬 random(tr-5 — 한 장 경로와 같은 순서)
     det = determinism_setup(bool(spec["deterministic"]))
     det["single_device"] = (
         world == 1
@@ -413,9 +415,7 @@ def _worker(spec: dict[str, Any]) -> None:
             from .hf import lossfn_mask_message  # noqa: PLC0415
 
             raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
-    from .state import Checkpointer  # noqa: PLC0415
-
-    ckp = Checkpointer(
+    ckp = checkpointer(
         spec.get("ck"),
         sharded=True,
         rank=rank,

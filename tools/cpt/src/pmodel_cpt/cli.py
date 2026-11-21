@@ -218,7 +218,7 @@ def _lora_extra(p: Any, d: Path) -> dict[str, Any]:
     sha = LR.file_sha256(d / "adapter" / LR.ADAPTER_WEIGHTS)
     if (
         knobs.lora_break() == "adapter_sha"
-    ):  # 시험 손잡이 — 적은 sha 를 틀리게(cpt.lora_merged 음성 대조)
+    ):  # 시험 손잡이 — 적은 sha 를 틀리게(cpt.lora_meta·checkpoint.lora_adapter_shape 음성 대조)
         sha = "0" * 64
     return {"training": checks.training_meta(p, sha)}
 
@@ -245,7 +245,7 @@ def watch_spec(
     (순위 프로세스가 읽고 measures 가 다시 읽음 — 실행마다 새로 씀). 결과 자리 = 부분 산출 폴더 probe/(같은 서명이면 다시 돌릴 때 재사용)."""
     from array import array  # noqa: PLC0415
 
-    from . import forget as FG  # noqa: PLC0415
+    from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
 
     p = plan.params
     assert p is not None and plan.probe_doc is not None and plan.probe_batch is not None
@@ -289,7 +289,7 @@ def watch_measures(
     measure 는 경보·인정·경보 설정과 무관하게 같은 값(§15.8 · §15.8a 〔D2-0595 — 처분 (b)〕): 개발 기출 지점 = {tokens, acc, diff_pp, ci95}(구간 수준은 계약 상수
     95% — ci_level 은 판정에만). 판정 칸(judged·low·alarm_at — 실행 열쇠 밖 설정 domain_alarm 의 after_tokens·consecutive·ci_level 로 셈)은 trace 산출
     logs/domain_judgment.json 으로(설정이 없거나 개발 기출 부분이 없으면 None)."""
-    from . import forget as FG  # noqa: PLC0415
+    from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
     from .engines import watch as W  # noqa: PLC0415
 
     p = plan.params
@@ -754,7 +754,7 @@ def run_train(
         "cpt.schedule": sched.measure(plan.steps_run),
         # 이번 실행이 잰 걸음만(이은 pretrain 은 A…T — 이어 받은 앞 run 의 걸음 시간은 다른 실행에서 잰 값이라 섞지 않음, §15.22 ③)
         "cpt.throughput": checks.throughput_of(
-            (res.get("step_seconds") or [])[span.first - 1 : span.last], step_tok
+            checks.run_steps(res.get("step_seconds"), span.first, span.last), step_tok
         ),
         "cpt.doc_mask": {
             "enabled": p.doc_mask,

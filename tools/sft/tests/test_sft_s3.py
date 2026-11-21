@@ -382,7 +382,11 @@ def test_lora_export_negative_controls(world, knob):
     )
     assert r.returncode == 1, r.stderr[-2000:]
     st = FX.status(run)
-    assert st["error_type"] == "postcheck_failed" and "sft.lora_merged" in st["message"], st
+    # 회차 LN — 타입 사전 이름(no_scale = 병합 가중치 다시 셈 · adapter_sha = 어댑터 sha 맞대기 · 파라미터 맞대기 sft.lora_meta)
+    word = "checkpoint.lora_merged" if knob.endswith("no_scale") else "checkpoint.lora_adapter_shape"
+    assert st["error_type"] == "postcheck_failed" and word in st["message"], st
+    if knob.endswith("adapter_sha"):
+        assert "sft.lora_meta" in st["message"], st
     assert not (out / "sft" / "lo-final").exists()
 
 

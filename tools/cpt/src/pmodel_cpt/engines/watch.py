@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .. import forget as FG  # noqa: N812
+from .._vendor.pmodel_train import forget as FG  # noqa: N812 — 공용 엔진 사본(C6 — cpt forget.py 를 지움)
 
 BASELINE = "baseline.json"
 

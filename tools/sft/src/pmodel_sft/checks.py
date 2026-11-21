@@ -428,6 +428,73 @@ def vocab_map(tok_dir: Path) -> tuple[dict[str, int], list[str]]:
     return v, []
 
 
+#: ㉳ 토큰화 규칙 칸(sft.md §4.1 — 〔D2-0620 (a)〕 병합 규칙은 두 칸 목록으로 정규화 · ignore_merges 는 칸 없음 = 기본값 false)
+TOKENIZER_RULE_KEYS = (
+    "model.type",
+    "model.merges",
+    "model.ignore_merges",
+    "pre_tokenizer",
+    "normalizer",
+)
+
+
+def merges_pairs(merges: Any) -> list[list[str]] | None:
+    """BPE 병합 규칙 목록을 [왼, 오] 두 칸 목록으로 정규화(㉳ — D2-0620 (a)): 문자열 꼴 「a b」 는 첫 공백에서 가름, 목록 꼴 [a, b] 는 그대로.
+    tokenizers 판에 따라 같은 규칙을 두 꼴로 저장함(Qwen3 기반 판 = 문자열 · 지시 판 = 목록 — sft.md §31.1). 칸이 없으면 None(병합 규칙 없는 모델).
+    꼴에 맞지 않는 줄(공백 없는 문자열 · 두 칸이 아닌 목록)은 그 값 그대로 한 칸 목록 — 다른 쪽과 같지 않으면 다름으로 읽힘."""
+    if merges is None:
+        return None
+    out: list[list[str]] = []
+    for m in merges if isinstance(merges, list) else [merges]:
+        if isinstance(m, str):
+            a, sep, b = m.partition(" ")
+            out.append([a, b] if sep else [m])
+        elif isinstance(m, list | tuple) and all(isinstance(x, str) for x in m):
+            out.append(list(m))
+        else:
+            out.append([repr(m)])
+    return out
+
+
+def tokenizer_rules(tj: dict[str, Any]) -> dict[str, Any]:
+    """tokenizer.json 의 토큰화 규칙(㉳ — TOKENIZER_RULE_KEYS): model.type · 정규화한 model.merges · model.ignore_merges(칸 없음 = false — tokenizers BPE 의
+    기본값, Qwen3 지시 판에만 false 가 적혀 있음) · pre_tokenizer · normalizer 는 JSON 값 그대로."""
+    m = tj.get("model") or {}
+    return {
+        "model.type": m.get("type"),
+        "model.merges": merges_pairs(m.get("merges")),
+        "model.ignore_merges": bool(m.get("ignore_merges", False)),
+        "pre_tokenizer": tj.get("pre_tokenizer"),
+        "normalizer": tj.get("normalizer"),
+    }
+
+
+def tokenizer_rule_problems(init_tok: Path, src_tok: Path) -> list[str]:
+    """㉳(sft.md §4.1 — 구현 C6/LN 회차, D2-0620 (a)): 출발·틀 출처 tokenizer.json 의 토큰화 규칙이 같음. 다르면 칸마다 한 줄(병합 규칙은 첫 다른 줄 번호)."""
+    try:
+        ra = tokenizer_rules(_json(init_tok / "tokenizer.json"))
+        rb = tokenizer_rules(_json(src_tok / "tokenizer.json"))
+    except (OSError, ValueError, AttributeError) as e:
+        return [f"tokenizer.json 을 읽지 못함 — {e}"]
+    probs = []
+    for k in TOKENIZER_RULE_KEYS:
+        if ra[k] == rb[k]:
+            continue
+        if k == "model.merges" and isinstance(ra[k], list) and isinstance(rb[k], list):
+            i = next(
+                (j for j, (x, y) in enumerate(zip(ra[k], rb[k], strict=False)) if x != y),
+                min(len(ra[k]), len(rb[k])),
+            )
+            xa = ra[k][i] if i < len(ra[k]) else "(끝)"
+            xb = rb[k][i] if i < len(rb[k]) else "(끝)"
+            probs.append(
+                f"토큰화 규칙 model.merges 가 다름(출발 {len(ra[k])}줄 · 틀 출처 {len(rb[k])}줄 — 첫 다른 줄 {i + 1}: {xa!r} ≠ {xb!r})"
+            )
+        else:
+            probs.append(f"토큰화 규칙 {k} 가 다름({str(ra[k])[:80]} ≠ {str(rb[k])[:80]})")
+    return probs
+
+
 def vocab_inclusion(
     init_vocab: dict[str, int], src_vocab: dict[str, int], init_vocab_size: int | None
 ) -> dict[str, Any]:
@@ -1242,7 +1309,7 @@ def precheck(
             )
             return plan
         # edges.chat_source_vocab — 어휘 포함(D2-0604 ① (a)): 틀 출처 어휘 ⊇ 출발 어휘 · 공통 토큰 같은 id · 더한 토큰 id < 출발 vocab_size,
-        #   그리고 config vocab_size · model_family · declaration.arch 같음(sft.md §4.1)
+        #   그리고 config vocab_size · model_family · declaration.arch 같음 · ㉳ 토큰화 규칙 같음(sft.md §4.1)
         va, pa = vocab_map(plan.init_dir / "tokenizer")
         vb, pb = vocab_map(plan.src_dir / "tokenizer")
         try:
@@ -1256,6 +1323,8 @@ def precheck(
         else:
             inc = vocab_inclusion(va, vb, ca)
             why += inc["problems"]
+            # ㉳ 토큰화 규칙(sft.md §4.1 — D2-0620 (a)): 어휘 포함은 토큰 → id 만 보아 같은 글을 다른 조각으로 자르는 사본도 지나므로
+            why += tokenizer_rule_problems(plan.init_dir / "tokenizer", plan.src_dir / "tokenizer")
             if inc["added"]:
                 plan.notes.append(
                     f"틀 출처 어휘가 출발 어휘에 토큰 {len(inc['added'])}개를 더함(id {inc['added_ids'][0]}~{inc['added_ids'][-1]} — "
@@ -1611,43 +1680,92 @@ def training_lora_meta(p: SftParams, adapter_sha256: str | None) -> dict[str, An
 
 
 def lora_artifact_problems(art: Path, p: SftParams, init_dir: Path | None) -> list[str]:
-    """sft.lora_merged · sft.lora_adapter_shape(sft.md §10 ⑥ — cpt §15.24 ⑨ 와 같은 뜻, 이름 앞머리만 도구 범위). 전체 학습 산출이면 training 의 LoRA 칸·adapter/ 가
-    없어야 함. LoRA 산출이면 training.lora·scale·adapter_sha256(= 어댑터 파일 sha256) · 어댑터 층·모양 = lora 파라미터 · 표본 층 셋의 병합 가중치 = init + 배율 · B · A."""
+    """LoRA 사후 검사(회차 LN — sft.md §10 6 · §30): 파라미터 맞대기 sft.lora_meta + 타입 사전 검사 checkpoint.lora_merged·checkpoint.lora_adapter_shape."""
+    return [*lora_meta_problems(art, p), *lora_type_problems(art, init_dir)]
+
+
+def lora_meta_problems(art: Path, p: SftParams) -> list[str]:
+    """sft.lora_meta(도구 범위 — 받은 lora 파라미터의 함수): 전체 학습 산출이면 training 에 LoRA 칸(lora·scale·adapter_sha256)이 없음 ·
+    LoRA 산출이면 training.lora·scale·adapter_sha256 = 파라미터 · alpha ÷ r · 어댑터 파일 sha256(sft.md §14)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
     try:
         tr = _json(art / "checkpoint.json").get("training") or {}
-    except (OSError, ValueError) as e:
-        return [f"sft.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+    except (OSError, ValueError, AttributeError) as e:
+        return [f"sft.lora_meta: checkpoint.json 을 읽지 못함 — {e}"]
     if p.lora is None:
-        probs = []
         extra = [k for k in TRAINING_LORA_KEYS if k in tr]
         if extra:
-            probs.append(
-                f"sft.lora_merged: 전체 학습 산출의 checkpoint.json training 에 LoRA 칸 {extra} 가 있음(LoRA 산출만 — sft.md §14)"
-            )
-        if (art / "adapter").exists():
-            probs.append("sft.lora_adapter_shape: 전체 학습 산출에 adapter/ 가 있음")
-        return probs
-    ad = art / "adapter"
-    if not (ad / LR.ADAPTER_WEIGHTS).is_file():
-        return [f"sft.lora_adapter_shape: adapter/{LR.ADAPTER_WEIGHTS} 가 없음"]
-    probs = []
-    want = training_lora_meta(p, LR.file_sha256(ad / LR.ADAPTER_WEIGHTS))
+            return [
+                f"sft.lora_meta: 전체 학습 산출의 checkpoint.json training 에 LoRA 칸 {extra} 가 있음(LoRA 산출만 — sft.md §14)"
+            ]
+        return []
+    f = art / "adapter" / LR.ADAPTER_WEIGHTS
+    want = training_lora_meta(p, LR.file_sha256(f) if f.is_file() else None)
     got = {k: tr.get(k) for k in TRAINING_LORA_KEYS}
     if got != want:
+        return [
+            f"sft.lora_meta: checkpoint.json training 의 LoRA 칸 {got!r} ≠ {want!r}(adapter_sha256 = 어댑터 파일 sha256)"
+        ]
+    return []
+
+
+def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
+    """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native requires — 회차 LN, cpt 와 같은 이름·같은 읽기). checkpoint.json training 의
+    공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 의 scale 칸은 읽지 않음).
+    training 없음 또는 method = full → adapter/ 가 없는지만 · adapter_sha256 = null → adapter/ 가 없는지만 · 그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 ·
+    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 표본 층 셋의 병합 가중치 = init + 배율 · B · A."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    try:
+        tr = _json(art / "checkpoint.json").get("training")
+    except (OSError, ValueError, AttributeError) as e:
+        return [f"checkpoint.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+    ad = art / "adapter"
+    method = tr.get("method") if isinstance(tr, dict) else None
+    if tr is None or method == "full":
+        return (
+            ["checkpoint.lora_adapter_shape: 전체 학습 산출에 adapter/ 가 있음"]
+            if ad.exists()
+            else []
+        )
+    if method != "lora":
+        return [
+            f"checkpoint.lora_merged: checkpoint.json training.method {method!r} 가 full·lora 가 아님"
+        ]
+    lo = tr.get("lora")
+    keys = ("r", "alpha", "targets", "dropout")
+    try:
+        assert isinstance(lo, dict) and all(k in lo for k in keys)
+        spec = LR.spec_of({k: lo[k] for k in keys})
+    except (AssertionError, KeyError, TypeError, ValueError):
+        return [
+            f"checkpoint.lora_merged: checkpoint.json training.lora 에 {list(keys)} 가 없거나 값이 꼴에 맞지 않음 — {lo!r}"
+        ]
+    sha = tr.get("adapter_sha256")
+    if sha is None:
+        return (
+            ["checkpoint.lora_adapter_shape: adapter_sha256 = null 인데 adapter/ 가 있음"]
+            if ad.exists()
+            else []
+        )
+    f = ad / LR.ADAPTER_WEIGHTS
+    if not f.is_file():
+        return [f"checkpoint.lora_adapter_shape: adapter/{LR.ADAPTER_WEIGHTS} 가 없음"]
+    probs = []
+    got = LR.file_sha256(f)
+    if got != sha:
         probs.append(
-            f"sft.lora_merged: checkpoint.json training 의 LoRA 칸 {got!r} ≠ {want!r}(adapter_sha256 = 어댑터 파일 sha256)"
+            f"checkpoint.lora_adapter_shape: 어댑터 파일 sha256 {got} ≠ checkpoint.json training.adapter_sha256 {sha}"
         )
     if init_dir is None:
-        return [*probs, "sft.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
-    spec = LR.spec_of(p.lora.model_dump())
+        return [*probs, "checkpoint.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
     base = init_dir / "model"
     probs += LR.adapter_shape_problems(
-        ad, spec, LR.safetensors_shapes(base), check="sft.lora_adapter_shape"
+        ad, spec, LR.safetensors_shapes(base), check="checkpoint.lora_adapter_shape"
     )
     if not probs:
-        probs += LR.merged_problems(art / "model", base, ad, spec, check="sft.lora_merged")
+        probs += LR.merged_problems(art / "model", base, ad, spec, check="checkpoint.lora_merged")
     return probs
 
 
@@ -1862,7 +1980,7 @@ def final_problems(
         probs.append(
             f"checkpoint.meta_shape: training 칸이 sft 꼴이 아님(키 {want_keys} · method = {p.training_method})"
         )
-    # sft.lora_merged · sft.lora_adapter_shape(sft.md §10 ⑥)
+    # checkpoint.lora_merged · checkpoint.lora_adapter_shape · sft.lora_meta(sft.md §10 6 — 회차 LN)
     probs += lora_artifact_problems(art, p, init_dir)
     if init_dir is None or src_dir is None:
         probs.append("sft.template_carried: 입력 init·틀 출처를 출력 루트에서 찾지 못함")

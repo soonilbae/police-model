@@ -1417,69 +1417,120 @@ def training_meta(
 def lora_artifact_problems(
     d: Path, p: TrainParams, idir: Path | None, *, merged: bool = False
 ) -> list[str]:
-    """cpt.lora_merged · cpt.lora_adapter_shape(cpt.md §15.24 ⑨ — 계약 이름 checkpoint.lora_merged 는 types.toml 에 없어 도구 범위 이름으로) +
-    checkpoint.json training 칸. d = 체크포인트 하나(final·지점·merged 의 폴더 — model/·adapter/·checkpoint.json). 전체 학습이면 training 칸·adapter/ 가 없어야 함."""
+    """LoRA 사후 검사(회차 LN — cpt.md §15.27 ①): 파라미터 맞대기 cpt.lora_meta + 타입 사전 검사 checkpoint.lora_merged·checkpoint.lora_adapter_shape.
+    d = 체크포인트 하나(final·지점·merged 의 폴더 — model/·adapter/·checkpoint.json)."""
+    return [*lora_meta_problems(d, p, merged=merged), *lora_type_problems(d, idir)]
+
+
+def lora_meta_problems(d: Path, p: TrainParams, *, merged: bool = False) -> list[str]:
+    """cpt.lora_meta(도구 범위 — 받은 lora 파라미터의 함수): checkpoint.json training = training_meta(파라미터, 어댑터 파일 sha256) ·
+    전체 학습 산출은 training 칸이 없음 · 병합 평균은 adapter_sha256 = null + merged_from_adapters(cpt.md §15.24 ⑤ · §15.27 ②)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
     try:
         meta = _json(d / "checkpoint.json")
     except (OSError, ValueError) as e:
-        return [f"cpt.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+        return [f"cpt.lora_meta: checkpoint.json 을 읽지 못함 — {e}"]
     if p.lora is None:
-        probs = []
         if "training" in meta:
-            probs.append(
-                "cpt.lora_merged: 전체 학습 산출의 checkpoint.json 에 training 칸이 있음(LoRA 산출만 — cpt.md §15.24 ⑤)"
-            )
-        if (d / "adapter").exists():
-            probs.append("cpt.lora_adapter_shape: 전체 학습 산출에 adapter/ 가 있음")
-        return probs
-    spec = LR.spec_of(p.lora.model_dump())
-    if merged:
-        want = training_meta(p, None, merged=True)
-        probs = (
-            []
-            if meta.get("training") == want
-            else [
-                f"cpt.lora_merged: merged checkpoint.json training {meta.get('training')!r} ≠ {want!r}"
+            return [
+                "cpt.lora_meta: 전체 학습 산출의 checkpoint.json 에 training 칸이 있음(LoRA 산출만 — cpt.md §15.24 ⑤)"
             ]
-        )
-        if (d / "adapter").exists():
-            probs.append(
-                "cpt.lora_adapter_shape: merged 에 adapter/ 가 있음(병합 평균은 전체 가중치만 — cpt.md §15.24 ⑤)"
-            )
-        return probs
-    ad = d / "adapter"
-    if not (ad / LR.ADAPTER_WEIGHTS).is_file():
-        return [f"cpt.lora_adapter_shape: {d.name}/adapter/{LR.ADAPTER_WEIGHTS} 가 없음"]
-    probs = []
-    sha = LR.file_sha256(ad / LR.ADAPTER_WEIGHTS)
-    want = training_meta(p, sha)
+        return []
+    f = d / "adapter" / LR.ADAPTER_WEIGHTS
+    sha = None if merged or not f.is_file() else LR.file_sha256(f)
+    want = training_meta(p, sha, merged=merged)
     if meta.get("training") != want:
+        return [
+            f"cpt.lora_meta: checkpoint.json training {meta.get('training')!r} ≠ {want!r}(adapter_sha256 = 어댑터 파일 sha256)"
+        ]
+    return []
+
+
+def lora_type_problems(d: Path, idir: Path | None) -> list[str]:
+    """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native·checkpoint_series requires — 회차 LN). checkpoint.json training 의
+    공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 꼴도 같은 읽기).
+    training 없음 또는 method = full → adapter/ 가 없는지만 · method = lora 이고 adapter_sha256 = null(병합 평균) → adapter/ 가 없는지만 ·
+    그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 · 열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 표본 층 셋의 병합 가중치 = init + 배율 · B · A."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    try:
+        tr = _json(d / "checkpoint.json").get("training")
+    except (OSError, ValueError, AttributeError) as e:
+        return [f"checkpoint.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+    ad = d / "adapter"
+    method = tr.get("method") if isinstance(tr, dict) else None
+    if tr is None or method == "full":
+        return (
+            ["checkpoint.lora_adapter_shape: 전체 학습 산출에 adapter/ 가 있음"]
+            if ad.exists()
+            else []
+        )
+    if method != "lora":
+        return [
+            f"checkpoint.lora_merged: checkpoint.json training.method {method!r} 가 full·lora 가 아님"
+        ]
+    lo = tr.get("lora")
+    keys = ("r", "alpha", "targets", "dropout")
+    try:
+        assert isinstance(lo, dict) and all(k in lo for k in keys)
+        spec = LR.spec_of({k: lo[k] for k in keys})
+    except (AssertionError, KeyError, TypeError, ValueError):
+        return [
+            f"checkpoint.lora_merged: checkpoint.json training.lora 에 {list(keys)} 가 없거나 값이 꼴에 맞지 않음 — {lo!r}"
+        ]
+    sha = tr.get("adapter_sha256")
+    if sha is None:  # 병합 평균(merged — 병합 가중치끼리의 평균, 어댑터 없음)
+        return (
+            ["checkpoint.lora_adapter_shape: adapter_sha256 = null(병합 평균)인데 adapter/ 가 있음"]
+            if ad.exists()
+            else []
+        )
+    f = ad / LR.ADAPTER_WEIGHTS
+    if not f.is_file():
+        return [f"checkpoint.lora_adapter_shape: {d.name}/adapter/{LR.ADAPTER_WEIGHTS} 가 없음"]
+    probs = []
+    got = LR.file_sha256(f)
+    if got != sha:
         probs.append(
-            f"cpt.lora_merged: checkpoint.json training {meta.get('training')!r} ≠ {want!r}(adapter_sha256 = 어댑터 파일 sha256)"
+            f"checkpoint.lora_adapter_shape: 어댑터 파일 sha256 {got} ≠ checkpoint.json training.adapter_sha256 {sha}"
         )
     if idir is None:
-        return [*probs, "cpt.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
+        return [*probs, "checkpoint.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
     base = idir / "model"
     probs += LR.adapter_shape_problems(
-        ad, spec, LR.safetensors_shapes(base), check="cpt.lora_adapter_shape"
+        ad, spec, LR.safetensors_shapes(base), check="checkpoint.lora_adapter_shape"
     )
     if not probs:
-        probs += LR.merged_problems(d / "model", base, ad, spec, check="cpt.lora_merged")
+        probs += LR.merged_problems(d / "model", base, ad, spec, check="checkpoint.lora_merged")
     return probs
+
+
+def read_probe(d: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """probe.json 과 records/ 샤드 줄(id 순 그대로). zstandard 가 없으면 Fail(engine_missing — runtime.iter_jsonl_zst).
+    C6: 지운 cpt forget.py 에서 옮김(채점·경보·⑤b 의 순수 계산은 공용 엔진 사본 _vendor/pmodel_train/forget — 그 사본은 도구 runtime 에 기대는 이 읽기만 뺐음)."""
+    from .runtime import iter_jsonl_zst, shard_files  # noqa: PLC0415
+
+    doc = json.loads((d / "probe.json").read_text(encoding="utf-8"))
+    files, probs = shard_files(d, "records")
+    if probs:
+        raise ValueError("; ".join(probs))
+    lines: list[dict[str, Any]] = []
+    for f in files:
+        lines.extend(iter_jsonl_zst(f))
+    return doc, lines
 
 
 def probe_shape_check(plan: Plan, p: TrainParams) -> None:
     """inputs.probe_shape(§15.13) — 꼴(받는 쪽이 쓰는 칸) · probe.tokenizer_line_matches(types 요구 — 토크나이저 계보 셋·init content_id·어휘 안)
     · 배치 구성(이 도구가 따를 수 있는 꼴) · 켜진 경보에 필요한 부분(일반 능력 경보 = 평균에 드는 벤치, 개발 기출 경보 = domain_watch 줄).
     통과하면 plan.probe_* 에 읽어 둠(엔진 묶음 계획 재료) · 알림에 벤치 이름·문항 수."""
-    from . import forget as FG  # noqa: PLC0415
+    from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
 
     d = plan.control_dirs["probe"]
     assert plan.init_dir is not None
     try:
-        doc, lines = FG.read_probe(d)
+        doc, lines = read_probe(d)
     except Fail as e:
         plan.fail("inputs.probe_shape", e.error_type, f"망각 문항을 읽지 못함 — {e.message}")
         return
@@ -1513,6 +1564,14 @@ def probe_shape_check(plan: Plan, p: TrainParams) -> None:
             "inputs.probe_shape",
             "input_invalid",
             "망각 문항에 경보 평균에 드는 일반 능력 벤치(part = forgetting_watch · in_alarm_avg = true)가 없습니다 — 망각 경보를 켠 학습은 시작하지 않습니다",
+        )
+    elif (
+        plan.command == "preflight" and not in_avg
+    ):  # C6 ④(cpt.md §15.27 ⑤ — sft §13 과 같은 짜임): 점검 ⑤b 가 일치율만으로 통과하지 않게 입력에서 막음
+        plan.fail(
+            "inputs.probe_shape",
+            "input_invalid",
+            "망각 문항에 경보 평균에 드는 일반 능력 벤치(part = forgetting_watch · in_alarm_avg = true)가 없습니다 — 점검 ⑤b 가 경보 평균 차를 잴 수 없어 출발 전 점검을 하지 않습니다",
         )
     if p.domain_alarm is not None and p.domain_alarm.enabled and FG.PART_DOMAIN not in parts:
         plan.fail(
@@ -1843,6 +1902,15 @@ def deferred_anneal_tokens(
         steps = max(0, min(ph["steps"], steps_total - ph["first_step"] + 1))
         total += BX.covered(ph.get("cover_end"), steps * per_step, seq_len)
     return total
+
+
+def run_steps(step_seconds: list[float] | None, first: int, last: int) -> list[float]:
+    """이번 실행이 잰 걸음 first…last 의 시간 = 엔진이 돌려준 목록의 끝 (last − first + 1) 개(구현 회차 C6).
+    공용 엔진 tr-5 의 재개는 이어 받는 run(이은 pretrain · 점검 2~4 회)에 앞 run 의 걸음 시간을 싣지 않아 목록이 이번 run 첫 걸음부터이고,
+    옛 cpt 엔진은 걸음 1 부터였음 — 어느 쪽이든 끝은 같은 걸음이라 끝에서 잼(같은 run 이 끊겼다 이을 때 기록이 없으면 짧은 목록 그대로)."""
+    xs = list(step_seconds or [])
+    m = last - first + 1
+    return xs[-m:] if m > 0 else []
 
 
 def throughput_of(step_seconds: list[float] | None, step_tokens: int) -> dict[str, Any]:

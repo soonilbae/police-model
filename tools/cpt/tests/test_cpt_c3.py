@@ -32,7 +32,7 @@ import test_cpt_c1 as C1  # noqa: E402
 from pmodel_cpt import binidx as BX  # noqa: E402
 from pmodel_cpt import checks  # noqa: E402
 from pmodel_cpt import series as SR  # noqa: E402
-from pmodel_cpt.engines import state as ST  # noqa: E402
+from pmodel_cpt._vendor.pmodel_train import state as ST  # noqa: E402 — C6: cpt 의 engines/state.py 를 지우고 공용 엔진 사본으로
 from pmodel_cpt.params import TrainParams  # noqa: E402
 
 LINE = C1.LINE

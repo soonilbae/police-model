@@ -308,7 +308,7 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     if (
         c5b.get("status") == "run"
     ):  # probe 를 받은 점검 — 망각 채점 = eval 채점(§15.9 ⑤b, 구현 회차 C5)
-        from . import forget as FG  # noqa: PLC0415
+        from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
 
         if FG.check_5b_pass(c5b):
             res["⑤b"] = "pass"
@@ -836,8 +836,9 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             else {"why": f"엔진 장치 {dev} — GPU 최대 메모리를 재지 못함(GPU 시험 대기)"}
         ),
     }
-    t_det = _median((r2.get("step_seconds") or [])[k + 1 : n])
-    t_nd = _median((r3.get("step_seconds") or [])[k + 1 : n])
+    # 재개 첫 걸음 k+1(적재 몫)을 뺀 k+2…n — 상태 k 에서 이은 run 의 목록은 공용 엔진 tr-5 부터 걸음 k+1 에서 시작(C6 — checks.run_steps)
+    t_det = _median(checks.run_steps(r2.get("step_seconds"), k + 2, n))
+    t_nd = _median(checks.run_steps(r3.get("step_seconds"), k + 2, n))
     det_cost = {
         "timed_steps": list(range(k + 2, n + 1)),  # 재개 첫 걸음(적재 몫이 섞임)은 뺌
         "det_step_seconds": t_det,
@@ -873,7 +874,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         },
     }
     if r4 is not None:
-        t_on, t_off = t_det, _median((r4.get("step_seconds") or [])[k + 1 : n])
+        t_on, t_off = t_det, _median(checks.run_steps(r4.get("step_seconds"), k + 2, n))
         loss7 = (1 - t_off / t_on) if t_on and t_off else None
     else:
         t_on = t_off = loss7 = None

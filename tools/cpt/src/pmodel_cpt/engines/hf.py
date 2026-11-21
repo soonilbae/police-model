@@ -111,7 +111,7 @@ def train(
     doc_starts = 문서 경계 마스킹(학습 열 좌표의 문서 머리 — None 이면 끔), fused_loss = 융합 손실(engines/lossfn — cpt.md §15.5·§15.6).
     둘 중 하나라도 켜면 판 3 손실 경로(걸음 표지 합 ÷ 걸음 유효 표지 수), 둘 다 끄면 이 파일의 이전 판 경로 그대로.
     device = "cuda"(기본 — 한 장) | "cpu"(시험 전용 — 작은 가짜 모델로 같은 경로를 GPU 없이 돎). num_gpus ≥ 2 면 분할 경로에 그대로 넘김.
-    ck = 재개 상태·평가 지점·이어 학습(engines/state.Checkpointer — 구현 회차 C3). None 이면 이전 판 경로 그대로(걸음 1…steps_run).
+    ck = 재개 상태·평가 지점·이어 학습(공용 엔진 사본 state.Checkpointer — 구현 회차 C3, C6 부터 공용 판). None 이면 이전 판 경로 그대로(걸음 1…steps_run).
     steps_run = 이번 run 의 마지막 걸음 번호(이어 학습이면 첫 걸음은 ck.first_step). lrs 는 걸음 1 부터의 목록(첫 걸음이 1 이 아니어도 걸음 번호로 찾음).
     tokens_path = 학습 열 파일(int32 little-endian — binidx.assemble_phased_file). 주면 stream 대신 mmap 으로 읽음(실규모에서 열 전체를 메모리에 올리지 않음).
     ref_first = 출발 점검 ① — 학습 전 모델로 첫 걸음 시퀀스의 모델 자신의 손실(lossfn.ref_loss_sums)을 재서 반환 `ref_loss_first` 에(재개 전, init 가중치로).
@@ -158,10 +158,10 @@ def train(
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
     import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
 
-    torch.manual_seed(seed)
     cuda = device == "cuda"
-    if cuda:
-        torch.cuda.manual_seed_all(seed)
+    seed_all(
+        seed, cuda=cuda
+    )  # torch + 파이썬 random(공용 엔진 tr-5 — 재개 상태의 난수 파일까지 결정적, cpt.md §15.27 ⑤ ②)
     if undo_determinism and not deterministic:
         determinism_off()
     det = determinism_setup(deterministic)
@@ -201,9 +201,7 @@ def train(
         data = torch.tensor(stream[:n_tok], dtype=torch.long).view(
             steps_run, grad_accum, micro_batch, seq_len
         )
-    from .state import Checkpointer  # noqa: PLC0415
-
-    ckp = Checkpointer(
+    ckp = checkpointer(
         ck,
         sharded=False,
         cuda=cuda,
@@ -381,6 +379,28 @@ def train(
             else {}
         ),
     }
+
+
+def seed_all(seed: int, *, cuda: bool) -> None:
+    """엔진 시드 — 공용 엔진 사본 determinism.seed_all(torch CPU → 파이썬 random → CUDA, tr-5). 학습 계산은 파이썬 난수를 쓰지 않아 학습 바이트 불변."""
+    from .._vendor.pmodel_train.determinism import seed_all as _seed_all  # noqa: PLC0415
+
+    _seed_all(seed, cuda=cuda)
+
+
+def checkpointer(ck: dict[str, Any] | None, *, lora: dict[str, Any] | None, **kw: Any) -> Any:
+    """재개 상태·내보내기 = 공용 엔진 사본 state.Checkpointer(tr-5 — 구현 회차 C6, cpt.md §15.27 ⑤ ①: cpt 의 engines/state.py 를 지우고 옮겨 탐).
+    도구 시험 손잡이 둘은 칸으로 넘김: skip_optim_resume(재개 결함 음성 대조) · lora_break:no_scale → lora.break_no_scale. 진행 문구 머리 = 「cpt」."""
+    from .. import knobs  # noqa: PLC0415
+    from .._vendor.pmodel_train.state import Checkpointer  # noqa: PLC0415
+
+    if (
+        ck is not None
+    ):  # None 이면 Checkpointer 가 아무것도 하지 않음(이전 판 경로) — 칸을 더하면 켜진 것으로 읽히므로 그대로 둠
+        ck = {**ck, "skip_optim_resume": knobs.skip_optim_resume(), "log_prefix": "cpt"}
+    if lora is not None and knobs.lora_break() == "no_scale":
+        lora = {**lora, "break_no_scale": True}
+    return Checkpointer(ck, lora=lora, **kw)
 
 
 def lora_attach(model: Any, lora: dict[str, Any] | None, dtype: str) -> Any:

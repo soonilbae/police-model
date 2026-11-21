@@ -54,7 +54,7 @@ def watch_flip() -> list[Any] | None:
 
 def lora_break() -> str | None:
     """`PMODEL_CPT_BREAK=lora_break:<무엇>` — LoRA 경로 음성 대조(구현 회차 C-lora): no_scale = 병합 배율(alpha ÷ r)을 빼고 W + B · A 로 내보냄
-    (출발 점검 ⑨·cpt.lora_merged 가 잡아야 함) · adapter_sha = checkpoint.json training.adapter_sha256 을 틀리게 적음(cpt.lora_merged)."""
+    (출발 점검 ⑨·checkpoint.lora_merged 가 잡아야 함) · adapter_sha = checkpoint.json training.adapter_sha256 을 틀리게 적음(cpt.lora_meta·checkpoint.lora_adapter_shape)."""
     v = read().get(BREAK_ENV, "")
     if v.startswith("lora_break:"):
         return v.split(":", 1)[1]

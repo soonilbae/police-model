@@ -490,7 +490,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "render": render,
         "checks": "sft.md §10 1~7"
         + (
-            "(6 LoRA — sft.lora_merged·sft.lora_adapter_shape 포함)"
+            "(6 LoRA — checkpoint.lora_merged·checkpoint.lora_adapter_shape·sft.lora_meta 포함)"
             if p.lora is not None
             else "(6 은 LoRA 칸·adapter/ 가 없는지만)"
         ),

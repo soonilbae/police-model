@@ -243,7 +243,7 @@ def _ckpt_meta(
     }
     if (
         p.lora is not None and knobs.lora_break() == "adapter_sha"
-    ):  # 시험 손잡이 — 어댑터 sha 를 틀리게(sft.lora_merged 음성 대조)
+    ):  # 시험 손잡이 — 어댑터 sha 를 틀리게(sft.lora_meta·checkpoint.lora_adapter_shape 음성 대조)
         meta["training"]["adapter_sha256"] = "0" * 64
     return meta
 

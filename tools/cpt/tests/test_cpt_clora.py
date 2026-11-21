@@ -337,7 +337,7 @@ def test_cpu_lora_first_loss_equals_full_fp32(lw):
 
 @needs_hf
 @pytest.mark.slow
-@pytest.mark.parametrize(("knob", "word"), [("lora_break:no_scale", "cpt.lora_merged"), ("lora_break:adapter_sha", "cpt.lora_merged")])
+@pytest.mark.parametrize(("knob", "word"), [("lora_break:no_scale", "checkpoint.lora_merged"), ("lora_break:adapter_sha", "checkpoint.lora_adapter_shape")])  # 회차 LN — 타입 사전 이름
 def test_cpu_lora_negative_knobs(lw, knob, word):
     w, out, init, b = lw
     root = _root(w, out, "neg")
@@ -411,7 +411,7 @@ def test_cpu_lora_preflight_check9(lw):
     r = C3.run_cmd("preflight", bd2, root, w / "runs-pf-bad", path="single", env={"PMODEL_CPT_BREAK": "lora_break:no_scale"})
     assert r.returncode == 2, (r.stderr[-3000:], r.stdout[-2000:])
     items = {f["item"] for f in json.loads((w / "runs-pf-bad" / "status.json").read_text())["failures"]}
-    assert {"preflight.⑨", "preflight.⑤a"} <= items, items  # ⑨ 병합 동일성 · ⑤a 내보낸 지점의 cpt.lora_merged 둘 다
+    assert {"preflight.⑨", "preflight.⑤a"} <= items, items  # ⑨ 병합 동일성 · ⑤a 내보낸 지점의 checkpoint.lora_merged 둘 다
 
 
 def _lora_ctrl(root: Path, b: Path, init: Path, refs: list[list[float]], gpus: int = 1) -> dict[str, Any]:

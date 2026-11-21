@@ -7,8 +7,8 @@
 #   measures sft.preflight·sft.plan(학습 명령은 null) · 오류 preflight_mismatch·preflight_check_failed · edges.chat_source_vocab 을 어휘 포함 검사로(D2-0604 ①).
 # S3(2026-11-21 — sft.md §6.2·§10 ⑥·§11 ⑧, D2-0597·0611): training_method = lora 구현 · 파라미터 lora(S1 부터 있던 칸 — 기본 null, 정체 불변) · 공용 엔진 사본
 #   _vendor/pmodel_train 을 tr-4 로(lora 모듈 + 재개 상태·내보내기의 LoRA 칸 — 소스 지문이 바뀜, 끝난 sft run 없음) · precheck params.lora_fit(짝 — 이전 params.values 줄을 옮김 ·
-#   dropout 0 만 · init 가중치 머리의 대상 층 · r ≤ min(in, out)) · LoRA 메모리·디스크 식 · postcheck sft.lora_merged·sft.lora_adapter_shape(전체 학습 산출은 training 의 LoRA 칸·
-#   adapter/ 가 없는지만) · final = 병합 가중치 + adapter/(PEFT 꼴) · measures sft.lora(전체 학습은 null) · 점검 ⑧ 병합 동일성(「S3 대기」 풂)·⑦ LoRA 근사 MFU(4P + 6P_a).
+#   dropout 0 만 · init 가중치 머리의 대상 층 · r ≤ min(in, out)) · LoRA 메모리·디스크 식 · postcheck sft.lora_merged·sft.lora_adapter_shape(회차 LN 에서 checkpoint.lora_merged·
+#   checkpoint.lora_adapter_shape + sft.lora_meta 로 옮김) · final = 병합 가중치 + adapter/(PEFT 꼴) · measures sft.lora(전체 학습은 null) · 점검 ⑧ 병합 동일성(「S3 대기」 풂)·⑦ LoRA 근사 MFU(4P + 6P_a).
 #   전체 학습(training_method = full · lora 없음) 경로는 학습·가중치·trace·checkpoint.json 바이트 그대로(구현 전후 골든 대조).
 # S4(2026-11-22 — sft.md §8·§9·§13·§14, D2-0597 Q2-225·감사 TC1·TC3·TC4): 명령 train-part(C 의 지점 조각 — 산출 point·train_state·trace) · 새 타입 sft_state ·
 #   train·train-part 의 이음 넷(resume·alarm_model·alarm_results·alarm_reference — edges.resume_same·edges.alarm_same·alarm.drop 정식 멈춤 판정) ·
@@ -20,6 +20,8 @@
 #   probe 는 공식 지시 출발만(기반·학습 곡선 출발이 받으면 inputs.probe_for_instruct_start → input_invalid) · 경보 평균 벤치 없는 probe 거부(edges.probe_same) ·
 #   짝지을 문항 없음 = edges.alarm_same 의 alarm_mismatch · measures sft.lora 에 scale·target_layers(cpt.lora 와 같은 여덟 칸) · 공용 엔진 사본 tr-5(학습 상태 산출의
 #   progress.json 에 걸음 시간 없음 · 엔진 시드 seed_all · 문턱 비교 forget.over). 토큰화 규칙 대조 ㉳ 는 실제 세 짝에서 merges 직렬화 꼴이 달라 계약 질문(구현 안 함).
+# LN + ㉳(a)(2026-11-22 — sft.md §32, D2-0620 · cpt C6 과 한 커밋): postcheck sft.lora_merged·sft.lora_adapter_shape → checkpoint.lora_merged·checkpoint.lora_adapter_shape(타입 사전 —
+#   training 공통 칸만 읽음) + sft.lora_meta · precheck edges.chat_source_vocab 에 ㉳ 토큰화 규칙 대조(병합 규칙 두 칸 목록 정규화 · ignore_merges 칸 없음 = false). 끝난 sft run 없음.
 
 [tool]
 name = "sft"
@@ -154,11 +156,12 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
            { role = "resume", from = "resume", carries_rights = true, optional = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
              "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute",
-             "sft.ledger_balanced", "sft.finite_weights", "sft.lora_merged", "sft.lora_adapter_shape", "sft.alarm_points_listed", "sft.no_absolute_paths",
+             "sft.ledger_balanced", "sft.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "sft.lora_meta", "sft.alarm_points_listed", "sft.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
-# sft.lora_merged·sft.lora_adapter_shape(구현 회차 S3 — sft.md §10 ⑥ 의 계약 이름 checkpoint.lora_merged 는 types.toml 에 없어 도구 범위 이름 — cpt 의 cpt.lora_merged 와 같은 꼴):
+# checkpoint.lora_merged·checkpoint.lora_adapter_shape(회차 LN — sft.md §10 6 · §30, 타입 사전 checkpoint_native 의 requires — 뜻의 정본은 types.toml 주석, cpt 와 같은 이름):
 #   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
-#   training.lora·scale = 파라미터 · 어댑터 층·모양 = lora 파라미터. 전체 학습 산출이면 training 의 LoRA 칸(lora·scale·adapter_sha256)·adapter/ 가 없는지
+#   어댑터 층·모양 = training.lora. 전체 학습 산출이면 adapter/ 가 없는지. 둘 다 training 의 공통 칸만 읽음.
+# sft.lora_meta(도구 범위 — 받은 lora 파라미터 ↔ training.lora·scale·adapter_sha256 · 전체 학습 산출은 training 의 LoRA 칸이 없는지)
 
 [[produces]]
 type = "checkpoint_native"
@@ -171,7 +174,7 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
            { role = "resume", from = "resume", carries_rights = true, optional = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
              "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute",
-             "sft.ledger_balanced", "sft.finite_weights", "sft.lora_merged", "sft.lora_adapter_shape", "sft.alarm_points_listed", "sft.no_absolute_paths",
+             "sft.ledger_balanced", "sft.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "sft.lora_meta", "sft.alarm_points_listed", "sft.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 # sft.alarm_points_listed(point): checkpoint.json training.segment_key = 다시 센 조각 열쇠 · until_share = 짝 trace data_order 의 끝 몫 · step = round(until_share × T) ·
 #   measure sft.forgetting_probe 의 지점 걸음(목록 지점 = round(몫 × T)). final·trace 도 같은 이름(final 은 조각 칸이 없어야)

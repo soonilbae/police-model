@@ -50,11 +50,16 @@ protocol = 1
 #   산출 바이트는 그대로(C1·C2 골든 — measures.json 에 null 두 칸이 더해짐, cache_ignore 두 이름으로 resolved_config 의 params_hash_excludes 한 줄이 달라짐)
 #   판 3 보강(구현 회차 C-lora — §15.24, D2-0587·0590·0597·0600): training_method = lora 구현 · 파라미터 lora(기본 null 이면 params 해시에서 빠짐) · 공용 엔진
 #   packages/pmodel-train(tr-3) 의 기계 사본 _vendor/pmodel_train 을 실음(LoRA 모듈 — 소스 지문이 바뀜) · precheck params.lora_fit · edges.preflight_same 대조 칸 둘
-#   (training_method·lora — 칸 없는 옛 점검은 full·null 로 읽음) · postcheck cpt.lora_merged·cpt.lora_adapter_shape(전체 학습 산출은 training 칸·adapter/ 가 없는지만) ·
+#   (training_method·lora — 칸 없는 옛 점검은 full·null 로 읽음) · postcheck cpt.lora_merged·cpt.lora_adapter_shape(회차 LN 에서 checkpoint.lora_merged·checkpoint.lora_adapter_shape + cpt.lora_meta 로 옮김) ·
 #   cpt.merge_recompute 가 LoRA 면 대상 층 텐서 하나를 더 셈 · measures cpt.lora(전체 학습은 null) · 점검 ⑨(LoRA 점검만 — 전체 학습 점검의 checks 열쇠는 그대로) ·
 #   〔D2-0595〕 measure cpt.domain_watch 의 판정 칸(judged·low·alarm_at·ci_level)을 trace logs/domain_judgment.json 으로 옮기고 지점 구간을 ci95(계약 상수 95%)로.
 #   전체 학습(training_method = full · lora 없음) 경로는 학습·가중치·trace·checkpoint.json·state.json 바이트 그대로(C1·C2 골든) — measures.json 에 null 한 칸
 #   (cpt.lora)이 더해지고 stable·pretrain 의 cpt.domain_watch 꼴이 바뀜(끝난 stable·pretrain 산출 없음 — output/cpt 는 train 산출 둘뿐, 2026-11-21 확인)
+#   판 3 보강(구현 회차 C6 + LN — §15.27 ⑤·①, §15.28): 공용 엔진 사본 tr-3 → tr-5(소스 지문이 바뀜) · cpt engines/state.py·forget.py 를 지우고 사본 state.Checkpointer·forget 을 씀 ·
+#   엔진 시드에 파이썬 random(학습 계산은 쓰지 않음) · train_state 의 progress.json 에서 걸음 시간 칸을 뺌(부분 산출 logs/step_seconds/) · 경보 하락 비교 forget.over(1e-9 %p) ·
+#   preflight 가 경보 평균 벤치 없는 probe 를 거부 · postcheck 이름 cpt.lora_merged·cpt.lora_adapter_shape → checkpoint.lora_merged·checkpoint.lora_adapter_shape + cpt.lora_meta.
+#   학습·가중치·trace·checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 15 run 975 파일 — 차이는 시간·logs·manifest·train_state 의 progress.json·rng 뿐). 끝난 cpt 산출은
+#   train 명령 둘뿐(train_state·LoRA 칸 없음 — 닿지 않음) — compatible_from = 1 유지
 compatible_from = 1
 
 [source]
@@ -107,11 +112,12 @@ commands = ["train", "pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved", "cpt.declaration_inherited", "cpt.trace_matches",
-             "cpt.schedule_recompute", "cpt.ledger_closure", "cpt.doc_mask_recount", "cpt.finite_weights", "cpt.lora_merged", "cpt.lora_adapter_shape",
+             "cpt.schedule_recompute", "cpt.ledger_closure", "cpt.doc_mask_recount", "cpt.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "cpt.lora_meta",
              "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
-# cpt.lora_merged·cpt.lora_adapter_shape(구현 회차 C-lora — §15.24 ⑨ 의 계약 이름 checkpoint.lora_merged 는 types.toml 에 없어 도구 범위 이름 — 계약 질문):
-#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = 기반 + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
-#   어댑터 층·모양 = lora 파라미터. 전체 학습 산출이면 training 칸·adapter/ 가 없는지
+# checkpoint.lora_merged·checkpoint.lora_adapter_shape(회차 LN — cpt.md §15.27 ①, 타입 사전 checkpoint_native·checkpoint_series 의 requires — 뜻의 정본은 types.toml 주석):
+#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
+#   어댑터 층·모양 = training.lora. 전체 학습·병합 평균(adapter_sha256 = null)이면 adapter/ 가 없는지. 둘 다 training 의 공통 칸만 읽음.
+# cpt.lora_meta(도구 범위 — 받은 lora 파라미터 ↔ checkpoint.json training 칸 · 전체 학습 산출은 training 칸이 없는지 · 병합 평균은 merged_from_adapters)
 
 [[produces]]
 type = "checkpoint_series"
@@ -120,7 +126,7 @@ commands = ["stable", "pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["series.listed", "checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
-             "cpt.points_listed", "cpt.lora_merged", "cpt.lora_adapter_shape", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "cpt.points_listed", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "cpt.lora_meta", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "checkpoint_native"
@@ -129,7 +135,7 @@ commands = ["pretrain"]
 provenance_class = "derived"
 parents = [{ role = "train", from = "train", carries_rights = true }, { role = "init", from = "init", carries_rights = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved", "cpt.declaration_inherited", "cpt.schedule_recompute",
-             "cpt.merge_recompute", "cpt.ledger_closure", "cpt.finite_weights", "cpt.lora_merged", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "cpt.merge_recompute", "cpt.ledger_closure", "cpt.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "cpt.lora_meta", "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
 type = "cpt_train_state"
