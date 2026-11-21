@@ -22,7 +22,7 @@ from typing import Any
 
 from . import offense_table as OT
 
-CHECK_RULE = "cg-check-3"  # 3 = 시범 실생성 오탐 고침(도구 몫 되풀이 항목·「…로 16,000,000원」 도로명 오탐·법령 근거 조 열쇠·옮긴 범죄사실 대비 옮김) · 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
+CHECK_RULE = "cg-check-4"  # 4 = 피해자 특정 꼴은 보기 넷이 모두 기록에 그대로 나올 때만 「정답 글이 기록에 그대로 없음」 면제(계약 질문 §24.4 (a), D2-0617) · 3 = 시범 실생성 오탐 고침(도구 몫 되풀이 항목·「…로 16,000,000원」 도로명 오탐·법령 근거 조 열쇠·옮긴 범죄사실 대비 옮김) · 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
 SOURCES = ("judgment", "law", "record")
 TOOL_KINDS = ("name", "place", "org", "date_shift")
 MODEL_KINDS = (
@@ -691,8 +691,27 @@ def answer_text(q: Question) -> str:
     return q.answer
 
 
+#: 「정답 글이 기록에 그대로 없음」 을 조건부로 면제하는 꼴 — 기록에서 피해자가 드러나야 하는 꼴(cg-check-4, 계약 질문 §24.4 (a) · D2-0617)
+RECORD_CHOICE_FORMS = frozenset({"victim_identify"})
+
+
+def options_all_in_record(q: Question, rec: str) -> bool:
+    """객관식 보기 넷이 서로 다르고 모두 기록에 그대로(공백 정규화) 나오는가 — 「보기 넷이 모두 기록 속 인물·기관」 의 결정적 판별.
+    정답만 기록에 있는 것이 아니어서 기록이 정답을 흘리지 않음. 하나라도 기록에 없거나 넷이 아니면 거짓(면제 없음)."""
+    o = [ws(x) for x in q.options]
+    r = ws(rec)
+    return (
+        q.answer_kind == "choice"
+        and len(o) == 4
+        and len(set(o)) == 4
+        and all(x and x in r for x in o)
+    )
+
+
 def k6_leak(v: CaseView, q: Question) -> list[Hit]:
-    """법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 없음 · 모든 꼴에서 정답 글(6자 이상)이 질문·기록에 그대로 없음(기록 찾기 꼴은 기록 허용)."""
+    """법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 없음 · 모든 꼴에서 정답 글(6자 이상)이 질문·기록에 그대로 없음.
+    기록 허용: 기록 찾기 꼴 · 피해자 특정 꼴 가운데 보기 넷이 모두 기록에 그대로 나오는 문항(`options_all_in_record` — 아니면 그대로 탈락).
+    질문 속 노출은 어느 꼴이든 막음."""
     rec = v.record
     h: list[Hit] = []
     ans = answer_text(q)
@@ -709,8 +728,17 @@ def k6_leak(v: CaseView, q: Question) -> list[Hit]:
     if len(a) >= 6:
         if a in ws(q.question):
             h.append(Hit("cg.k6_leak", "정답 글이 질문에 그대로 있음", q.qid))
-        if not q.lookup and a in ws(rec):
-            h.append(Hit("cg.k6_leak", "정답 글이 기록에 그대로 있음", q.qid))
+        exempt = q.lookup or (q.form in RECORD_CHOICE_FORMS and options_all_in_record(q, rec))
+        if not exempt and a in ws(rec):
+            h.append(
+                Hit(
+                    "cg.k6_leak",
+                    "피해자 특정 꼴 — 정답 글이 기록에 그대로 있는데 보기 넷이 모두 기록에 나오지 않음"
+                    if q.form in RECORD_CHOICE_FORMS
+                    else "정답 글이 기록에 그대로 있음",
+                    q.qid,
+                )
+            )
     return h
 
 
@@ -958,6 +986,7 @@ __all__ = [
     "CaseView",
     "Evidence",
     "Hit",
+    "RECORD_CHOICE_FORMS",
     "Question",
     "a_no_new_names",
     "a_no_new_values",
@@ -982,6 +1011,7 @@ __all__ = [
     "masked_template",
     "no_meta_phrase",
     "norm_question",
+    "options_all_in_record",
     "options_check",
     "question_checks",
     "record_needed",

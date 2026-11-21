@@ -124,3 +124,4 @@
 - [project-sft-s3-lora.md](project-sft-s3-lora.md) — sft S3: 공용 Checkpointer 에 LoRA 칸 없어 tr-4·「미구현」 고정 시험 두 줄·긴 heredoc 편집 거부·골든 대조법
 - [project-sft-s4-segments.md](project-sft-s4-segments.md) — sft S4: 대조 열쇠 문안 그대로면 사슬 불가·파이썬 난수·걸음 시간이 상태 바이트를 깸·2.0 경계 부동소수·probe 필수가 옛 시험 깸
 - [project-casegen-firstlook-fix.md](project-casegen-firstlook-fix.md) — casegen 시범 0/20: 도구 몫을 모델 kind 로 되풀이·따로 피해자·원문 날짜, 오프라인 재생(assignment 해시)·cwd 파일 사고
+- [project-casegen-k6-victim.md](project-casegen-k6-victim.md) — casegen cg-check-4 피해자 꼴 k6 면제: 조건=면제 전제로 읽음·재생 RUNTIME_SKELETON=1·FIX_DETAIL 머리 맞춤
