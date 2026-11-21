@@ -59,23 +59,26 @@ CACHE_IGNORE = (
     "log_level",
     "headroom_share",
     "resume_every_tokens",
-)  # headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
+    "gpu_peak_tflops",
+)  # headroom_share·gpu_peak_tflops: 사전 검사·점검 ⑥ MFU 에만 쓰는 장비 값(cpt.md §14.2·§15.12) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
 OUTDATED: dict[str, str] = {}
-#: 역할 → 산출 타입(cpt.md §15.2·§15.14). points·state 의 타입(checkpoint_series·cpt_train_state)은 types.toml 에 아직 없음 — 선언은 배선 때(tool.toml 주석)
+#: 역할 → 산출 타입(cpt.md §15.2·§15.22 ① — types.toml 정본)
 ROLES = {
     "final": "checkpoint_native",
     "trace": "train_trace",
     "points": "checkpoint_series",
     "merged": "checkpoint_native",
-    "state": "cpt_train_state",
+    "train_state": "cpt_train_state",
+    "report": "cpt_preflight",
 }
 #: 명령별 산출 역할(§15.2 표 — train 은 판 2 그대로)
 COMMAND_ROLES = {
     "train": ("final", "trace"),
-    "stable": ("trace", "points", "state"),
+    "stable": ("trace", "points", "train_state"),
     "pretrain": ("final", "trace", "points", "merged"),
+    "preflight": ("report",),
 }
-#: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조는 preflight = 회차 C4, probe = 회차 C5
+#: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조: preflight = edges.preflight_same(회차 C4), probe = 회차 C5
 CONTROL_INPUTS = {"preflight": ("cpt_preflight",), "probe": ("forgetting_probe",)}
 STATE_TYPES = ("cpt_train_state",)
 #: 평가 지점·병합·이어 학습 명령(구간 있는 학습 자료 + wsd 만)
@@ -106,14 +109,17 @@ MEASURES = (
     "cpt.points",
     "cpt.merge",
     "cpt.disk",
+    "cpt.preflight",
+    "cpt.plan",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 #: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
 #: 걸음 시간(step_seconds)은 trace 에 두지 않음 — 실행마다 달라 trace 바이트 결정성을 깨므로 logs/step_seconds.json·measure cpt.throughput 으로(D2-0576 ②)
 TRACE_KEYS_V3 = ("clipped",)
 TRACE_KEYS_NOT_IN = ("step_seconds",)
-#: 토큰 장부 사유(닫힌 목록 — cpt.md §6·§15.5). doc_boundary_labels = 문서 경계를 넘어 손실에서 뺀 표지(마스킹 켬 — 그 토큰은 입력으로는 학습에 들어감)
-LEDGER_REASONS = ("beyond_budget", "tail", "doc_boundary_labels")
+#: 토큰 장부 사유(닫힌 목록 — cpt.md §6·§15.5·§15.22 ③). doc_boundary_labels = 문서 경계를 넘어 손실에서 뺀 표지(마스킹 켬 — 그 토큰은 입력으로는 학습에 들어감) ·
+#: deferred_anneal = 전체 stable run 이 맡지 않는 감쇠 구간 토큰(이은 pretrain 의 장부가 셈) · beyond_budget = 예산·limit·출발 점검 몫 밖만
+LEDGER_REASONS = ("beyond_budget", "tail", "doc_boundary_labels", "deferred_anneal")
 #: blend.json doc_unit 의 마스킹 단위(mix.md §27.3 — 문서 하나 = 등장 하나)
 DOC_UNIT = "occurrence"
 ORDER_KEYS = ("seed", "order_rule", "sequences", "first_sha256", "order_sha256")
@@ -303,8 +309,13 @@ def _json(p: Path) -> Any:
 
 
 def lr_peak_of(p: TrainParams) -> float | None:
-    """정점 학습률 — 최상위 lr_peak(본 크기 — 판 3)가 있으면 그것, 아니면 schedule.lr_peak(tiny — 판 1). 자리 둘의 하나만 오는지는 precheck params.schema."""
-    return p.lr_peak if p.lr_peak is not None else p.schedule.lr_peak
+    """정점 학습률 — 최상위 lr_peak(본 크기 — 판 3)가 있으면 그것, 아니면 schedule.lr_peak(tiny — 판 1), 둘 다 없고 출발 점검 설정이 있으면
+    preflight_check.lr_peak(preflight 명령 — 정점을 고르기 전의 점검용, §15.12 〔PT13〕). 자리 하나만 오는지는 precheck params.schema·command_fit."""
+    if p.lr_peak is not None:
+        return p.lr_peak
+    if p.schedule.lr_peak is not None:
+        return p.schedule.lr_peak
+    return p.preflight_check.lr_peak if p.preflight_check is not None else None
 
 
 def is_legacy(p: TrainParams, phased: bool, prefix: list[int] | None = None) -> bool:
@@ -361,9 +372,12 @@ def doc_index_problems(train_dir: Path, blend: dict[str, Any]) -> list[str]:
     return probs
 
 
-def lr_param_problems(p: TrainParams) -> tuple[list[str], list[str]]:
+def lr_param_problems(p: TrainParams, command: str = COMMAND) -> tuple[list[str], list[str]]:
     """(params.schema 문제, params.values_present 문제) — 정점 학습률 자리 둘(cpt.md §15.12): 둘 다 오거나 둘 다 없으면 param_invalid,
-    최상위 lr_peak 가 null 로 오면 param_value_missing(사람·탐침이 정할 값 — 기본값으로 대신하지 않음)."""
+    최상위 lr_peak 가 null 로 오면 param_value_missing(사람·탐침이 정할 값 — 기본값으로 대신하지 않음).
+    preflight 명령은 두 자리를 다 받지 않고 preflight_check.lr_peak 로만 돈다(〔PT13〕 — 오면 params.command_fit 이 거부)."""
+    if command == "preflight":
+        return [], []
     top_given = "lr_peak" in p.model_fields_set
     sch = p.schedule.lr_peak is not None
     if top_given and sch:
@@ -381,12 +395,54 @@ def lr_param_problems(p: TrainParams) -> tuple[list[str], list[str]]:
     return [], []
 
 
+#: 출발 전 점검 명령만 받는 파라미터(cpt.md §15.12 — 다른 명령이 받으면 param_invalid)
+PREFLIGHT_ONLY = ("preflight_check", "early_window_tolerance", "gpu_peak_tflops")
+#: 학습 명령만 받는 파라미터(preflight 가 받으면 param_invalid)
+TRAINING_ONLY = ("preflight", "resume_from", "mfu_min_required", "decay_floor")
+
+
 def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
     """params.command_fit — 이 명령·일정 꼴이 받지 않는 파라미터(cpt.md §15.4 〔PT1〕·§15.12·§15.13).
     train: 감쇠 바닥은 wsd 만 · 평가 지점·병합·이어 학습·망각 문항을 받지 않음(재개 간격만).
-    stable: 바닥·병합·이어 학습을 받지 않음 · wsd 와 평가 지점 필수. pretrain: wsd·평가 지점·last_k_average 필수."""
+    stable: 바닥·병합·이어 학습을 받지 않음 · wsd 와 평가 지점 필수. pretrain: wsd·평가 지점·last_k_average 필수.
+    preflight: wsd · 점검 설정 셋(preflight_check·early_window_tolerance·gpu_peak_tflops) 필수 · 정점 학습률 자리 둘·바닥·이어 학습·점검 입력·MFU 하한을 받지 않음
+    (평가 지점·병합·재개 간격은 학습 계획 plan.json 의 재료로 선택). 점검 설정 셋은 다른 명령이 받지 않음."""
     probs = []
     given = p.model_fields_set
+    if command == "preflight":
+        if p.schedule.decay != "wsd":
+            probs.append(
+                f"preflight 는 decay = wsd 만 받습니다(지금 {p.schedule.decay}) — 본 학습과 같은 일정의 앞부분을 재므로(cpt.md §15.9)"
+            )
+        for k in PREFLIGHT_ONLY:
+            if getattr(p, k) is None:
+                probs.append(
+                    f"preflight 는 {k} 가 필요합니다(config — cpt.md §15.12: preflight_check ← cpt.training.preflight · "
+                    "early_window_tolerance ← mix.share_tolerance.share_abs · gpu_peak_tflops ← compute.gpu_peak_bf16_tflops)"
+                )
+        if "lr_peak" in given or p.schedule.lr_peak is not None:
+            probs.append(
+                "preflight 는 정점 학습률(lr_peak·schedule.lr_peak)을 받지 않습니다 — 정점을 고르기 전의 점검이라 preflight_check.lr_peak 로만 돎(cpt.md §15.12 〔PT13〕)"
+            )
+        bad = [k for k in TRAINING_ONLY if getattr(p, k) is not None]
+        if bad:
+            probs.append(
+                f"preflight 는 {bad} 를 받지 않습니다(학습 명령의 파라미터 — 감쇠 바닥은 점검 몫 밖, 점검 입력·MFU 하한은 점검을 받는 쪽 — cpt.md §15.12)"
+            )
+        if "merge" in given and p.merge != "last_k_average":
+            probs.append(
+                f"preflight 의 merge 는 학습 계획의 병합 지점 재료라 last_k_average 만 받습니다(지금 {p.merge}) — 병합 지점이 필요 없으면 칸을 두지 않음"
+            )
+        return probs
+    bad = [k for k in PREFLIGHT_ONLY if getattr(p, k) is not None]
+    if bad:
+        probs.append(
+            f"{command} 는 출발 전 점검 설정 {bad} 를 받지 않습니다(preflight 명령만 — cpt.md §15.12)"
+        )
+    if p.mfu_min_required is not None and p.preflight is None:
+        probs.append(
+            "mfu_min_required 는 승인된 출발 점검(preflight 입력)의 실측 MFU 와 대조하는 값이라 preflight 입력이 있어야 합니다(cpt.md §15.11)"
+        )
     if command in SERIES_COMMANDS:
         if p.schedule.decay != "wsd":
             probs.append(
@@ -436,7 +492,7 @@ def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
 def floor_values_problems(p: TrainParams, command: str = COMMAND) -> tuple[list[str], list[str]]:
     """(params.schema, params.values_present) — wsd 는 decay_floor 필수(없으면 param_invalid), 값이 probe 면 param_value_missing.
     stable 은 바닥을 받지 않으므로 요구하지 않음(받으면 params.command_fit 이 거부)."""
-    if p.schedule.decay not in FLOOR_DECAYS or command == "stable":
+    if p.schedule.decay not in FLOOR_DECAYS or command in ("stable", "preflight"):
         return [], []
     if p.decay_floor is None:
         return [
@@ -631,6 +687,9 @@ def series_plan(plan: Plan, p: TrainParams) -> None:
     assert sched is not None
     step_tok = s.seq_len * s.micro_batch * s.grad_accum
     resumed = plan.command == "pretrain" and p.resume_from is not None
+    if plan.command == "preflight":
+        preflight_span(plan, p, step_tok)
+        return
     if plan.command in SERIES_COMMANDS and sched.anneal_start is None:
         return
     span = SR.plan_span(
@@ -665,6 +724,120 @@ def series_plan(plan: Plan, p: TrainParams) -> None:
             plan.fail("edges.resume_same", "param_invalid", m)
 
 
+#: 출발 점검이 대조하는 장비 쪽 칸(cpt.md §15.2 — 일정 칸 decay·예열·lr_peak·budget_tokens·decay_floor 는 대조하지 않음 〔PT2〕)
+PREFLIGHT_EQUIPMENT = (
+    "seq_len",
+    "micro_batch",
+    "grad_accum",
+    "num_gpus",
+    "doc_mask",
+    "seq_start_bos",
+    "fused_loss",
+    "activation_checkpointing",
+    "dtype",
+)
+#: 점검 ④ 저장 → 재개로 다시 도는 걸음 수(마지막 이 걸음을 상태에서 다시 돌려 대조 — 설계 범위)
+PREFLIGHT_RESUME_STEPS = 3
+#: 출발 점검이 돌아야 하는 최소 걸음(④ 저장 → 재개 · 처리량 중앙값이 둘째 걸음부터)
+PREFLIGHT_MIN_STEPS = 3
+
+
+def equipment_of(p: TrainParams) -> dict[str, Any]:
+    """report.json equipment · edges.preflight_same 의 대조 칸(파라미터 값 그대로)."""
+    s = p.schedule
+    return {
+        "seq_len": s.seq_len,
+        "micro_batch": s.micro_batch,
+        "grad_accum": s.grad_accum,
+        "num_gpus": p.num_gpus,
+        "doc_mask": p.doc_mask,
+        "seq_start_bos": p.seq_start_bos,
+        "fused_loss": p.fused_loss,
+        "activation_checkpointing": p.activation_checkpointing,
+        "dtype": s.dtype,
+    }
+
+
+def preflight_same_problems(pdir: Path, p: TrainParams) -> list[str]:
+    """edges.preflight_same(cpt.md §15.2) — 승인된 점검 report.json 의 inputs{train, init} = 이 run 의 입력 content_id, equipment = 이 run 의 장비 쪽 칸.
+    다른 칸을 메시지에 모두 적음(회복 = 같은 설정으로 preflight 를 다시 돌려 승인)."""
+    try:
+        rep = _json(pdir / "report.json")
+    except (OSError, ValueError) as e:
+        return [f"출발 점검 report.json 을 읽지 못함 — {e}"]
+    probs = []
+    ins = rep.get("inputs") or {}
+    for role, ref in (("train", p.train), ("init", p.init)):
+        if ins.get(role) != ref.content_id:
+            probs.append(f"{role}: 점검 {str(ins.get(role))[:30]}… ≠ 이 run {ref.content_id[:30]}…")
+    eq = rep.get("equipment") or {}
+    mine = equipment_of(p)
+    diff = [
+        f"{k}: 점검 {eq.get(k)!r} ≠ 이 run {mine[k]!r}"
+        for k in PREFLIGHT_EQUIPMENT
+        if eq.get(k) != mine[k]
+    ]
+    if diff:
+        probs.append("장비 쪽 칸 — " + "; ".join(diff))
+    return probs
+
+
+def preflight_mfu_problem(pdir: Path, need: float) -> str | None:
+    """edges.preflight_mfu(cpt.md §15.11 〔PT9〕) — 받은 점검의 measure cpt.throughput.mfu ≥ mfu_min_required. 점검에 MFU 가 없으면(잴 수 없었음) 미달로 셈."""
+    try:
+        thr = _json(pdir / M.MEASURES_NAME).get("cpt.throughput") or {}
+    except (OSError, ValueError) as e:
+        return f"출발 점검의 measures.json 을 읽지 못함 — {e}"
+    mfu = thr.get("mfu")
+    if not isinstance(mfu, (int, float)) or isinstance(mfu, bool) or mfu < need:
+        return f"이 학습은 출발 점검의 MFU 가 {need} 이상일 때만 돕니다(실측 {mfu!r}). 사람 결정의 조건이므로 기준을 낮추려면 먼저 결정을 받습니다"
+    return None
+
+
+def preflight_steps_of(share: float, total: int) -> int:
+    """출발 점검이 학습할 걸음 = ceil(share × T)(cpt.md §15.9 — 「preflight.share × 전체 걸음」, 걸음은 정수라 올림 — 설계 범위)."""
+    return max(1, math.ceil(share * total - 1e-9))
+
+
+def preflight_span(plan: Plan, p: TrainParams, step_tok: int) -> None:
+    """preflight 명령의 걸음 범위 1…ceil(share × T)(limit 이면 그만큼) — 예열·일정 유지 안(A − 1 이하)이어야 하고(감쇠 바닥을 받지 않으므로),
+    점검 ④(저장 → 재개)·처리량 중앙값을 재려면 PREFLIGHT_MIN_STEPS 걸음 이상."""
+    sched = plan.schedule
+    assert sched is not None and p.preflight_check is not None
+    a = sched.anneal_start
+    if a is None:
+        return
+    planned = preflight_steps_of(p.preflight_check.share, plan.steps_total)
+    last = min(planned, p.limit) if p.limit is not None else planned
+    if planned > a - 1:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"파라미터가 스키마에 맞지 않습니다 — 출발 점검 걸음 ceil(share {p.preflight_check.share} × T {plan.steps_total}) = {planned} 가 "
+            f"일정 유지 끝 A − 1 = {a - 1} 을 넘음(점검은 예열·일정 유지 안에서만 — 감쇠 바닥을 받지 않음, cpt.md §15.9)",
+        )
+        return
+    if last < PREFLIGHT_MIN_STEPS:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"파라미터가 스키마에 맞지 않습니다 — 출발 점검 걸음 {last} < {PREFLIGHT_MIN_STEPS}(점검 ④ 저장 → 재개와 처리량 중앙값에 필요 — "
+            "share·limit 를 키우거나 더 큰 학습 자료로 점검)",
+        )
+        return
+    plan.span = SR.RunSpan(
+        "preflight",
+        1,
+        last,
+        plan.steps_total,
+        a,
+        step_tok,
+        sample=last < planned,
+        planned_last=planned,
+    )
+    plan.steps_run = last
+
+
 def precheck(
     raw_params: dict[str, Any],
     out: Path,
@@ -688,7 +861,7 @@ def precheck(
         return plan
     plan.params = p
     # params.schema(자리 둘·필수 바닥) · params.command_fit · params.values_present — 판 3(cpt.md §15.12·§15.13)
-    lr_bad, lr_missing = lr_param_problems(p)
+    lr_bad, lr_missing = lr_param_problems(p, command)
     fl_bad, fl_missing = floor_values_problems(p, command)
     for m in lr_bad + fl_bad:
         plan.fail("params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {m}")
@@ -698,11 +871,11 @@ def precheck(
     for m in lr_missing + fl_missing:
         plan.fail("params.values_present", "param_value_missing", m)
     sched_ok = not (lr_bad or fl_bad or lr_missing or fl_missing or fit)
-    if command == "train" and p.preflight is not None:
+    if command == "preflight" and p.probe is not None:
         plan.fail(
             "params.implemented",
             "param_value_not_implemented",
-            "train 의 preflight 입력(출발 점검 대조 edges.preflight_same)은 회차 C4 에서 구현합니다 — 지금은 받지 않음(cpt.md §15.17)",
+            "preflight 의 probe 입력(점검 ⑤b — 망각 채점 = eval 채점 대조)은 회차 C5 에서 구현합니다 — 지금은 받지 않음. probe 없이 돌리면 ⑤b 는 「보고 — 학습 run 첫 걸음 전에 함」(cpt.md §15.9·§15.17)",
         )
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
@@ -722,10 +895,17 @@ def precheck(
     except Fail as e:
         plan.fail("inputs.manifest", e.error_type, e.message)
         return plan
-    # inputs.manifest — 제어 입력(stable·pretrain 필수 — §15.2)·이어 학습 상태(pretrain 선택). 내용 대조: preflight = C4, probe = C5
+    # inputs.manifest — 제어 입력(stable·pretrain 필수, train 의 preflight 선택 — §15.2)·이어 학습 상태(pretrain 선택). 내용 대조: preflight = edges.preflight_same, probe = C5
     extra_in: list[tuple[str, Path, dict[str, Any]]] = []
-    if command in SERIES_COMMANDS:
-        for role, types in CONTROL_INPUTS.items():
+    wanted = (
+        CONTROL_INPUTS
+        if command in SERIES_COMMANDS
+        else {"preflight": CONTROL_INPUTS["preflight"]}
+        if command == "train" and p.preflight is not None
+        else {}
+    )
+    if wanted:
+        for role, types in wanted.items():
             ref = getattr(p, role)
             if ref is None:
                 plan.fail(
@@ -741,9 +921,8 @@ def precheck(
                 continue
             plan.control_dirs[role] = d
             extra_in.append((role, d, m))
-        plan.notes.append(
-            "preflight·probe 는 있음·타입만 확인(내용 대조 — 출발 점검 edges.preflight_same 은 회차 C4, 망각 채점은 회차 C5)"
-        )
+        if "probe" in wanted:
+            plan.notes.append("probe 는 있음·타입만 확인(망각 채점·점검 ⑤b 는 회차 C5)")
     if p.resume_from is not None and command == "pretrain":
         try:
             plan.state_dir, sm = read_input(root, "resume_from", p.resume_from, STATE_TYPES)
@@ -843,6 +1022,15 @@ def precheck(
             "(none | doc_prefix) 정해야 합니다. 출발 전 점검 ⑧ 의 추천을 보고 적습니다(cpt.md §15.5)",
         )
     plan.seq_prefix = seq_prefix_of(p, data_prefix)
+    # edges.preflight_same · edges.preflight_mfu — 받은 출발 점검이 같은 자료·init·장비 쪽 칸으로 만들어졌는지, MFU 하한(cpt.md §15.2·§15.11)
+    pdir = plan.control_dirs.get("preflight")
+    if pdir is not None:
+        for m in preflight_same_problems(pdir, p):
+            plan.fail("edges.preflight_same", "preflight_mismatch", m)
+        if p.mfu_min_required is not None:
+            why = preflight_mfu_problem(pdir, p.mfu_min_required)
+            if why:
+                plan.fail("edges.preflight_mfu", "mfu_below_required", why)
     # edges.doc_index — 문서 경계 마스킹의 단위·색인(cpt.md §15.5 — doc_mask = true 일 때만)
     if p.doc_mask and not bprobs:
         for m in doc_index_problems(plan.train_dir, blend):
@@ -1040,9 +1228,9 @@ def precheck(
         n_par = int(meta.get("params") or 0)
         need = SR.disk_estimate(
             params=n_par,
-            n_points=len(plan.point_steps),
-            resume=p.resume_every_tokens is not None,
-            state_out="state" in plan.roles,
+            n_points=1 if command == "preflight" else len(plan.point_steps),
+            resume=command == "preflight" or p.resume_every_tokens is not None,
+            state_out="train_state" in plan.roles,
             final="final" in plan.roles,
             merged="merged" in plan.roles,
         )
@@ -1395,6 +1583,19 @@ def covered_trained(
     return total
 
 
+def deferred_anneal_tokens(
+    asm: dict[str, Any], steps_total: int, per_step: int, seq_len: int
+) -> int:
+    """stable 장부의 deferred_anneal(§15.22 ③) — 일정 전체 T 안 감쇠 구간 걸음 A…T 가 덮는 원 열 토큰(이은 pretrain 이 학습할 몫). 구간 없으면 0."""
+    total = 0
+    for ph in asm.get("phases") or []:
+        if ph["name"] != "anneal":
+            continue
+        steps = max(0, min(ph["steps"], steps_total - ph["first_step"] + 1))
+        total += BX.covered(ph.get("cover_end"), steps * per_step, seq_len)
+    return total
+
+
 def throughput_of(step_seconds: list[float] | None, step_tokens: int) -> dict[str, Any]:
     """measure cpt.throughput(cpt.md §15.13 — 학습 경로 걸음 시간의 중앙값, v1 의 누적 토큰 ÷ 단계 시간 1.42배 과대를 버림).
     첫 걸음은 적재·컴파일 몫이 섞여 둘째 걸음부터. 걸음이 하나뿐이면 그 걸음. MFU 는 장비 최대치(gpu_peak_tflops — preflight 파라미터, 회차 C4)가 없어 null."""
@@ -1559,9 +1760,8 @@ def _point_meta_problems(
     manifest_line: str | None,
     label: str,
 ) -> list[str]:
-    probs = [
-        f"{label}: {x}" for x in checkpoint_problems(d, manifest_line=manifest_line, native=True)
-    ]
+    """지점 checkpoint.json 의 걸음·토큰·init 이음·일정 기록이 다시 센 계획과 같은지(경계 검사·끝 토큰은 타입 검사 series_listed_problems)."""
+    probs: list[str] = []
     try:
         meta = _json(d / "checkpoint.json")
     except (OSError, ValueError) as e:
@@ -1589,9 +1789,9 @@ def points_listed_problems(
     init_dir: Path | None,
     manifest_line: str | None,
 ) -> list[str]:
-    """cpt.points_listed(cpt.md §15.13) — series.json 지점 목록 = 다시 센 계획(stable 은 A − 1 끝 포함, 이은 pretrain 은 A 뒤만)이고
-    points/ 아래 디렉터리가 정확히 그 지점들이며, 지점마다 체크포인트 경계 검사(checkpoint_hf 와 같은 규칙)·checkpoint.json 의 걸음·토큰·일정 기록·
-    끝 토큰 보존(cpt.eos_preserved)을 통과."""
+    """cpt.points_listed(cpt.md §15.13·§15.22 ①) — series.json 지점 목록(까닭 why 포함) = 다시 센 계획(stable 은 A − 1 끝 포함, 이은 pretrain 은 A 뒤만)이고
+    points/ 아래 디렉터리가 정확히 그 지점들이며, 지점마다 checkpoint.json 의 걸음·토큰·init 이음·일정 기록이 계획과 같음
+    (파일만으로 서는 꼴·경계 검사·끝 토큰은 타입 검사 series.listed·checkpoint.*)."""
     try:
         sched, span = recompute_span(p, command, train_dir)
         series = _json(art / "series.json")
@@ -1606,12 +1806,20 @@ def points_listed_problems(
         p.merge_k if command == "pretrain" else None,
     )
     members = SR.merge_members(span, p.merge_k)["member_steps"] if command == "pretrain" else []
+    whys = SR.point_whys(
+        span,
+        p.checkpoints.eval_points_tokens,
+        p.checkpoints.eval_every_tokens_after,
+        p.merge_k if command == "pretrain" else None,
+        members,
+    )
     want = [
         {
             "tokens_seen": st * span.step_tokens,
             "step": st,
             "phase": sched.phase_at(st),
             "merged_member": st in members,
+            "why": whys[st],
         }
         for st in steps
     ]
@@ -1637,10 +1845,130 @@ def points_listed_problems(
             manifest_line,
             f"cpt.points_listed[{w['tokens_seen']}]",
         )
-        if init_dir is not None:
-            from .merge import eos_problems  # noqa: PLC0415
+    return probs
 
-            probs += eos_problems(d / "model", init_dir / "model")
+
+#: series.json 지점 칸(types.toml checkpoint_series) · 닫힌 값
+SERIES_POINT_KEYS = ("tokens_seen", "step", "phase", "merged_member", "why")
+SERIES_PHASES = ("warmup", "stable", "anneal")
+
+
+def series_listed_problems(
+    art: Path, manifest_line: str | None, init_dir: Path | None
+) -> list[str]:
+    """타입 검사(types.toml checkpoint_series — 파일만으로 서는 것): series.listed · 지점마다 checkpoint.files_present·meta_shape·tokenizer_line_matches ·
+    요구 checkpoint.eos_preserved(지점 끝 토큰 ⊇ 이어 학습한 앞 체크포인트 = 입력 init 의 목록 — init 을 못 찾으면 실패)."""
+    from .merge import eos_problems  # noqa: PLC0415
+
+    try:
+        series = _json(art / "series.json")
+    except (OSError, ValueError) as e:
+        return [f"series.listed: series.json 을 읽지 못함 — {e}"]
+    probs: list[str] = []
+    if not isinstance(series, dict) or sorted(series) != ["points", "step_tokens"]:
+        got = sorted(series) if isinstance(series, dict) else series
+        return [f"series.listed: series.json 키 {got!r} ≠ ['points', 'step_tokens']"]
+    st, pts = series["step_tokens"], series["points"]
+    if not (isinstance(st, int) and not isinstance(st, bool) and st >= 1):
+        return [f"series.listed: step_tokens {st!r} 가 1 이상 정수가 아님"]
+    if not isinstance(pts, list) or not pts:
+        return ["series.listed: points 가 비었거나 목록이 아님"]
+    prev = 0
+    for i, r in enumerate(pts):
+        lab = f"series.listed: points[{i}]"
+        if not isinstance(r, dict) or sorted(r) != sorted(SERIES_POINT_KEYS):
+            got = sorted(r) if isinstance(r, dict) else r
+            probs.append(f"{lab} 키 {got!r} ≠ {sorted(SERIES_POINT_KEYS)}")
+            continue
+        step = r["step"]
+        if not (isinstance(step, int) and not isinstance(step, bool) and step > prev):
+            probs.append(
+                f"{lab} step {step!r} 가 앞 지점 {prev} 보다 큰 정수가 아님(걸음 오름차순·중복 없음)"
+            )
+        else:
+            prev = step
+            if r["tokens_seen"] != step * st:
+                probs.append(
+                    f"{lab} tokens_seen {r['tokens_seen']!r} ≠ step × step_tokens {step * st}"
+                )
+        if r["phase"] not in SERIES_PHASES:
+            probs.append(f"{lab} phase {r['phase']!r} ∉ {SERIES_PHASES}")
+        if not isinstance(r["merged_member"], bool):
+            probs.append(f"{lab} merged_member 가 불리언이 아님")
+        why = r["why"]
+        if not (isinstance(why, list) and why and all(w in SR.POINT_WHY for w in why)):
+            probs.append(f"{lab} why {why!r} 가 닫힌 값 {SR.POINT_WHY} 의 비지 않은 목록이 아님")
+        elif r["merged_member"] is not ("merge" in why):
+            probs.append(
+                f"{lab} merged_member {r['merged_member']} 인데 why {why} — merged_member = true ⇔ why 에 merge"
+            )
+    if probs:
+        return probs
+    have = sorted(x.name for x in (art / "points").iterdir()) if (art / "points").is_dir() else []
+    want = sorted(str(r["tokens_seen"]) for r in pts)
+    if have != want:
+        return [f"series.listed: points/ 아래 디렉터리 {have} ≠ series 의 tokens_seen {want}"]
+    for r in pts:
+        d = art / "points" / str(r["tokens_seen"])
+        lab = f"[{r['tokens_seen']}]"
+        for x in checkpoint_problems(d, manifest_line=manifest_line, native=True):
+            name, rest = x.split(":", 1)
+            probs.append(f"{name}{lab}:{rest}")
+        try:
+            meta = _json(d / "checkpoint.json")
+            if (meta.get("step"), meta.get("tokens_seen")) != (r["step"], r["tokens_seen"]):
+                probs.append(
+                    f"series.listed{lab}: 지점 checkpoint.json (step {meta.get('step')}, tokens_seen {meta.get('tokens_seen')}) "
+                    f"≠ series 행 ({r['step']}, {r['tokens_seen']})"
+                )
+        except (OSError, ValueError):
+            pass  # checkpoint.meta_shape 가 이미 적음
+        if init_dir is None:
+            probs.append(
+                f"checkpoint.eos_preserved{lab}: 이어 학습한 앞 체크포인트(입력 init)를 출력 루트에서 찾지 못함"
+            )
+        else:
+            probs += [
+                x.replace("checkpoint.eos_preserved:", f"checkpoint.eos_preserved{lab}:", 1)
+                for x in eos_problems(d / "model", init_dir / "model")
+            ]
+    return probs
+
+
+def state_type_problems(art: Path) -> list[str]:
+    """state.shape(types.toml cpt_train_state — 파일만으로 서는 것): state.json 키 모두·phase_at_end·format 닫힌 값·num_gpus ≥ 1·params_digest 64자 16진,
+    state/progress.json 의 step = state.json step·world = num_gpus, state/ 에 rng_rank*.pt 하나 이상."""
+    import re  # noqa: PLC0415
+
+    try:
+        meta = _json(art / "state.json")
+    except (OSError, ValueError) as e:
+        return [f"state.shape: state.json 을 읽지 못함 — {e}"]
+    miss = [k for k in STATE_KEYS if k not in meta]
+    if miss:
+        return [f"state.shape: state.json 키 없음 {miss}"]
+    probs = []
+    if meta["phase_at_end"] not in SERIES_PHASES:
+        probs.append(f"state.shape: phase_at_end {meta['phase_at_end']!r} ∉ {SERIES_PHASES}")
+    if meta["format"] not in ("torch_save", "dcp"):
+        probs.append(f"state.shape: format {meta['format']!r} ∉ {{torch_save, dcp}}")
+    ng = meta["num_gpus"]
+    if not (isinstance(ng, int) and not isinstance(ng, bool) and ng >= 1):
+        probs.append(f"state.shape: num_gpus {ng!r} 가 1 이상 정수가 아님")
+    dg = meta["params_digest"]
+    if not (isinstance(dg, str) and re.fullmatch(r"[0-9a-f]{64}", dg)):
+        probs.append(f"state.shape: params_digest {dg!r} 가 16진 64자가 아님")
+    try:
+        prog = _json(art / "state" / "progress.json")
+        if prog.get("step") != meta["step"] or prog.get("world") != ng:
+            probs.append(
+                f"state.shape: state/progress.json (step {prog.get('step')}, world {prog.get('world')}) "
+                f"≠ state.json (step {meta['step']}, num_gpus {ng})"
+            )
+    except (OSError, ValueError) as e:
+        probs.append(f"state.shape: state/progress.json 을 읽지 못함 — {e}")
+    if not any((art / "state").glob("rng_rank*.pt")):
+        probs.append("state.shape: state/ 에 난수 상태(rng_rank*.pt)가 없음")
     return probs
 
 
@@ -1853,15 +2181,23 @@ def postcheck(
                 prefix=seq_prefix_of(params, data_prefix),
             )
     elif role == "points":
+        probs = series_listed_problems(art, manifest_line, idir)
         if td_in is None:
-            probs = ["cpt.points_listed: 입력 binidx 를 출력 루트에서 찾지 못함"]
+            probs.append("cpt.points_listed: 입력 binidx 를 출력 루트에서 찾지 못함")
         else:
-            probs = points_listed_problems(art, params, command, td_in, idir, manifest_line)
-    elif role == "state":
+            probs += points_listed_problems(art, params, command, td_in, idir, manifest_line)
+    elif role == "report":
+        from . import preflight as PF  # noqa: PLC0415
+
+        probs = PF.shape_problems(art)
+        if not probs:
+            probs += PF.recompute_problems(art, params)
+    elif role == "train_state":
+        probs = state_type_problems(art)
         if td_in is None:
-            probs = ["cpt.state_shape: 입력 binidx 를 출력 루트에서 찾지 못함"]
+            probs.append("cpt.state_shape: 입력 binidx 를 출력 루트에서 찾지 못함")
         else:
-            probs = state_shape_problems(art, params, command, td_in)
+            probs += state_shape_problems(art, params, command, td_in)
             td = trace_dir or _sibling(art, "trace")
             if td is None:
                 probs.append("cpt.schedule_recompute: 짝 train_trace 산출물을 찾지 못함")

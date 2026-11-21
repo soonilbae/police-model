@@ -59,7 +59,7 @@ def test_toolspec_and_copies_match_declaration():
     assert toolspec.copies_diff() == []
     # D2-0429: headroom_share 는 cache_ignore — 선언(tool.toml)과 코드(checks.CACHE_IGNORE)가 같은 목록, 범위·기본값도 선언에 있음
     t = tomllib.loads((Path(toolspec.TOOL_TOML)).read_text(encoding="utf-8"))
-    assert t["tool"]["cache_ignore"] == list(checks.CACHE_IGNORE) == ["log_level", "headroom_share", "resume_every_tokens"]  # C3: 재개 간격(cpt.md §15.12)
+    assert t["tool"]["cache_ignore"] == list(checks.CACHE_IGNORE) == ["log_level", "headroom_share", "resume_every_tokens", "gpu_peak_tflops"]  # C3: 재개 간격 · C4: 장비 최대 연산량(cpt.md §15.12)
     h = t["parameters"]["headroom_share"]
     assert h["type"] == "float" and h["default"] == 0.1 and h["minimum"] == 0
     assert h["exclusive_maximum"] == 1 and "required" not in h

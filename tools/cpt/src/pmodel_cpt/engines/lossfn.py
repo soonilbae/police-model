@@ -151,10 +151,17 @@ def make_lm(
             self.lm = model
 
         def forward(
-            self, x: Any, labels: Any | None = None, pos: Any | None = None, probe: bool = False
+            self,
+            x: Any,
+            labels: Any | None = None,
+            pos: Any | None = None,
+            probe: bool = False,
+            ref: bool = False,
         ) -> Any:
             if probe:  # 마스킹 자기 점검 — 학습과 같은 몸통 호출(use_cache=False·위치 번호)로 마지막 은닉 상태
                 return self.lm.model(**_forward_kw(x, pos)).last_hidden_state
+            if ref:  # 출발 점검 ① — 모델 자신의 손실(transformers 순전파 + 머리 처리·소프트캡 그대로, 표지 평균). 융합 손실을 거치지 않음
+                return self.lm(**_forward_kw(x, pos), labels=labels).loss
             return loss_sum(self.lm, x, labels, pos, fused=fused, softcap=softcap, chunk=chunk)
 
     return LossLM()
@@ -191,3 +198,40 @@ def doc_mask_selfcheck(lm: Any, tokens: Any, vocab: int) -> dict[str, Any]:
         "unmasked_change": leak,
         "ok": leak > 0 and masked <= SELFCHECK_RATIO * leak,
     }
+
+
+def ref_loss_sums(
+    root: Any,
+    chunks: list[tuple[Any, Any]],
+    starts: Any | None,
+    seq_len: int,
+    dev: Any,
+    *,
+    wrapped: bool,
+    autocast: bool,
+) -> tuple[float, int]:
+    """출발 점검 ①(cpt.md §15.9) — 첫 걸음 시퀀스를 학습 전 모델 **자신의** 손실(transformers 순전파 + labels, 머리 처리·소프트캡 그대로)로 재서
+    (표지 손실 합, 유효 표지 수). chunks = [(토큰 [b, L] long, 학습 열 시퀀스 번호 [b])]. 학습과 같은 표지·위치 번호(seq_inputs)를 쓰고,
+    융합 손실·표지 합 경로를 거치지 않으므로 학습 손실 경로가 모델의 정의와 같은 값을 내는지 대조할 기준이 된다.
+    eval 모드·기울기 없음(드롭아웃·난수 소비 없음 — 학습 결정성에 영향 없음). wrapped = root 가 make_lm 의 감싼 모듈(분할 경로의 FSDP 뿌리)."""
+    import torch  # noqa: PLC0415
+
+    was = root.training
+    root.eval()
+    tot, cnt = 0.0, 0
+    try:
+        with torch.no_grad():
+            for x, idx in chunks:
+                lab, pos, nv = seq_inputs(x, starts, idx, seq_len)
+                xd, ld = x.to(dev), lab.to(dev)
+                pd = None if pos is None else pos.to(dev)
+                with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                    if wrapped:
+                        loss = root(xd, labels=ld, pos=pd, ref=True)
+                    else:
+                        loss = root(**_forward_kw(xd, pd), labels=ld).loss
+                tot += float(loss.float()) * nv
+                cnt += nv
+    finally:
+        root.train(was)
+    return tot, cnt

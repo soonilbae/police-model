@@ -1327,9 +1327,8 @@ checks = [
 ]
 requires = [
   "checkpoint.tokenizer_line_matches",   # 소비자(eval·ckpt): checkpoint_hf 와 같은 규칙
-  # "checkpoint.eos_preserved",          # 【확정 2026-11-21 · 주석은 cpt 회차 C4 가 푼다】 뜻은 아래 checkpoint_series 의 같은 이름. 지금 cpt 의 final·merged postcheck 는 도구 범위 이름
-  #                                      #   cpt.eos_preserved 를 쓰므로 여기서 먼저 풀면 생산자 시험(requires ⊆ postcheck)이 깨짐 → cpt 가 이름을 옮기는 커밋에서 이 줄을 함께 풂(docs/tools/cpt.md §15.22 ①).
-  #                                      #   checkpoint_hf 에 두지 않는 까닭: 생산자 ckpt import 는 이어 학습한 부모가 없어 대조할 「앞 체크포인트」가 없고(무작위·외부 반입), 봉인 단계 도구라 postcheck 를 고칠 수 없음.
+  "checkpoint.eos_preserved",            # 【확정 2026-11-21 · cpt 회차 C4 가 풂 — cpt final·merged postcheck 의 도구 범위 이름 cpt.eos_preserved 를 이 이름으로 옮긴 커밋】 뜻은 아래 checkpoint_series 의 같은 이름(docs/tools/cpt.md §15.22 ①).
+                                         #   checkpoint_hf 에 두지 않는 까닭: 생산자 ckpt import 는 이어 학습한 부모가 없어 대조할 「앞 체크포인트」가 없고(무작위·외부 반입), 봉인 단계 도구라 postcheck 를 고칠 수 없음.
 ]
 
 # checkpoint_series·cpt_train_state(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정, 생산자 cpt 판 3 의 stable·pretrain — 구현 C3, 선언 배선은 C4).

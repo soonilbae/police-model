@@ -2,13 +2,13 @@
 # ruff: noqa: N812, N818, T201 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail); 명령 줄 출력
 """cpt 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
 
-    python -m pmodel_cpt train|stable|pretrain --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_cpt train|stable|pretrain|preflight --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_cpt postcheck <산출물 디렉터리>
     python -m pmodel_cpt toolspec [--check|--write]
 
 산출: train = final(checkpoint_native, 꼴 hf) · trace(train_trace). stable = trace · points(평가 지점) · state(일정 유지 끝 재개 상태),
-pretrain = final · trace · points · merged(감쇠 구간 k 평균) — cpt.md §15.2(구현 회차 C3). parents = train·init(이어 학습이면 + resume_from),
-rights = 그 입력들의 최솟값(공통 §A9). stable·pretrain 은 아직 tool.toml 에 선언하지 않음(새 타입이 types.toml 에 없음 — 배선 때).
+pretrain = final · trace · points · merged(감쇠 구간 k 평균) — cpt.md §15.2(구현 회차 C3), preflight = report(cpt_preflight — 점검표·측정·학습 계획,
+구현 회차 C4 — preflight.py). parents = train·init(이어 학습이면 + resume_from), rights = 그 입력들의 최솟값(공통 §A9).
 시험용 env `PMODEL_CPT_BREAK=nondeterministic` — 결정 조건을 켜지 않음 · `kill_after_state:<걸음>` — 그 걸음 재개 상태를 쓴 뒤 죽음 ·
 `drop_eos` — 내보낸 생성 설정의 끝 토큰을 비움(음성 대조 전용, knobs.py).
 """
@@ -49,7 +49,7 @@ DEFAULT_OUTPUTS = {
     "trace": "cpt-trace",
     "points": "cpt-points",
     "merged": "cpt-merged",
-    "state": "cpt-state",
+    "train_state": "cpt-state",
 }
 #: 부분 산출 폴더(spine.md §5.4 ③ — pmodel_core/partial.py 의 PARTIAL_DIR 와 같은 이름)
 PARTIAL_DIR = "_partial"
@@ -263,7 +263,7 @@ def run_train(
             "step_tokens": step_tok,
             "resume_root": str(partial / "state"),
             "resume_every": SR.every_steps(p.resume_every_tokens, step_tok),
-            "save_last": "state" in roles,
+            "save_last": "train_state" in roles,
             "export_root": str(partial / "points") if "points" in roles else None,
             "export_steps": plan.point_steps,
             "init_state": str(plan.state_dir / "state")
@@ -357,7 +357,8 @@ def run_train(
             w_trace.path / M.LOGS_DIR / "resume.json",
             {
                 **(res.get("checkpointing") or {}),
-                "resume_from": p.resume_from.content_id if p.resume_from else None,
+                # 이은 상태 산출(resume_from 입력 — cpt_train_state) · 끊긴 같은 run 의 재시작 걸음은 restarted_at_step(이름이 비슷해 헷갈리지 않게 — §15.22 ③)
+                "resumed_from_state": p.resume_from.content_id if p.resume_from else None,
                 "first_step": span.first,
                 "last_step": span.last,
             },
@@ -375,7 +376,15 @@ def run_train(
     # ── points(평가 지점 — §15.7) ──
     merge_steps = (plan.merge or {}).get("member_steps") or []
     if "points" in roles:
+        assert p.checkpoints is not None
         w_pts = writers["points"]
+        whys = SR.point_whys(
+            span,
+            p.checkpoints.eval_points_tokens,
+            p.checkpoints.eval_every_tokens_after,
+            p.merge_k if command == "pretrain" else None,
+            merge_steps,
+        )
         series = []
         for st in plan.point_steps:
             tok = st * step_tok
@@ -392,6 +401,7 @@ def run_train(
                     "step": st,
                     "phase": sched.phase_at(st),
                     "merged_member": st in merge_steps,
+                    "why": whys[st],
                 }
             )
         write_json(w_pts.path / "series.json", {"step_tokens": step_tok, "points": series})
@@ -427,8 +437,8 @@ def run_train(
         if knobs.drop_eos():
             _drop_eos(w_m.path / "model")
     # ── state(일정 유지 끝의 재개 상태 — §15.7, stable) ──
-    if "state" in roles:
-        w_st = writers["state"]
+    if "train_state" in roles:
+        w_st = writers["train_state"]
         src = partial / "state" / f"step-{plan.steps_run:09d}"
         _link_tree(src, w_st.path / "state")
         write_json(
@@ -451,6 +461,13 @@ def run_train(
     rss = peak_rss_mb()
     seen_src = checks.covered_trained(asm, plan.steps_run, per_step, s.seq_len, plan.phased)
     beyond = asm["tokens_in"] - asm["tail"] - seen_src
+    # stable 이 맡지 않는 감쇠 구간(A…T) 토큰은 「예산 밖」이 아니라 이은 pretrain 이 셈 — 사유 deferred_anneal(§15.22 ③)
+    deferred = (
+        checks.deferred_anneal_tokens(asm, plan.steps_total, per_step, s.seq_len)
+        if command == "stable"
+        else 0
+    )
+    beyond -= deferred
     n_bound = BX.boundary_labels(asm["doc_starts"], tokens_seen, s.seq_len)
     dropped_labels = n_bound if p.doc_mask else 0
     sample = (
@@ -496,6 +513,7 @@ def run_train(
                 "beyond_budget": beyond,
                 "tail": asm["tail"],
                 **({"doc_boundary_labels": dropped_labels} if p.doc_mask else {}),
+                **({"deferred_anneal": deferred} if command == "stable" else {}),
             },
         },
         "cpt.sample": sample,
@@ -517,7 +535,10 @@ def run_train(
             else None
         ),
         "cpt.schedule": sched.measure(plan.steps_run),
-        "cpt.throughput": checks.throughput_of(res.get("step_seconds"), step_tok),
+        # 이번 실행이 잰 걸음만(이은 pretrain 은 A…T — 이어 받은 앞 run 의 걸음 시간은 다른 실행에서 잰 값이라 섞지 않음, §15.22 ③)
+        "cpt.throughput": checks.throughput_of(
+            (res.get("step_seconds") or [])[span.first - 1 : span.last], step_tok
+        ),
         "cpt.doc_mask": {
             "enabled": p.doc_mask,
             "unit": _blend_doc_unit(plan.train_dir),
@@ -541,6 +562,9 @@ def run_train(
         ),
         "cpt.merge": merge_info,
         "cpt.disk": plan.disk,
+        # 출발 전 점검·학습 계획은 preflight 명령만(§15.13) — 학습 명령은 null(해당 없음)
+        "cpt.preflight": None,
+        "cpt.plan": None,
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]
@@ -577,7 +601,7 @@ def run_train(
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
     result: dict[str, Any] = {"cached": {}, "steps_per_second": res["steps_per_second"]}
-    resumed = (res.get("checkpointing") or {}).get("resumed_from_step")
+    resumed = (res.get("checkpointing") or {}).get("restarted_at_step")
     resumed_tag = (
         "sha256:" + hashlib.sha256(f"step-{resumed:09d}".encode()).hexdigest() if resumed else None
     )
@@ -651,7 +675,12 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     status = run_dir / ("status.sample.json" if raw.get("limit") is not None else "status.json")
     try:
-        res = run_train(bundle, out, argv, t0, a.cmd)
+        if a.cmd == "preflight":
+            from .preflight import run_preflight  # noqa: PLC0415
+
+            res = run_preflight(bundle, out, argv, t0)
+        else:
+            res = run_train(bundle, out, argv, t0, a.cmd)
         sps = res.pop("steps_per_second", None)
         write_json_atomic(
             status,
@@ -714,6 +743,7 @@ def main(argv: list[str] | None = None) -> int:
         "train": "binidx + checkpoint_hf → checkpoint_native + train_trace",
         "stable": "예열 → 일정 유지 끝(감쇠 시작 직전)까지 → train_trace + 평가 지점 + 재개 상태(cpt.md §15.2)",
         "pretrain": "처음부터 끝까지(또는 resume_from 상태에서 감쇠 구간만) → final + train_trace + 평가 지점 + 병합(cpt.md §15.2)",
+        "preflight": "출발 전 점검 — 본 학습과 같은 설정으로 앞 몫만 학습해 점검표·측정·학습 계획 → cpt_preflight(cpt.md §15.9)",
     }
     for cmd, h in helps.items():
         r = sub.add_parser(cmd, help=h)

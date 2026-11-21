@@ -108,6 +108,8 @@ def train_sharded(
     fused_loss: bool = False,
     ck: dict[str, Any] | None = None,
     tokens_path: str | None = None,
+    ref_first: bool = False,
+    undo_determinism: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
@@ -116,6 +118,7 @@ def train_sharded(
     doc_starts·fused_loss = 판 3 손실 경로(engines/lossfn — hf.train 과 같은 뜻). 문서 머리는 임시 파일로 내려 순위가 mmap 으로 읽음.
     ck·tokens_path = hf.train 과 같은 뜻(구현 회차 C3 — 재개 상태는 DCP 분할 파일, 학습 열 파일이 있으면 내리지 않고 그대로 mmap).
     out_model_dir = None 이면 마지막 가중치를 쓰지 않음(stable).
+    ref_first = 출발 점검 ① 기준 손실(hf.train 과 같은 뜻 — 순위마다 자기 몫을 재 합침). undo_determinism 은 받기만 함(순위 프로세스는 새로 떠 끌 것이 없음).
     """
     per_step = micro_batch * grad_accum
     if per_step % num_gpus:
@@ -160,6 +163,7 @@ def train_sharded(
         "n_doc_starts": len(doc_starts) if doc_starts is not None else 0,
         "fused_loss": fused_loss,
         "ck": ck,
+        "ref_first": ref_first,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -396,6 +400,32 @@ def _worker(spec: dict[str, Any]) -> None:
         attn=ATTN_IMPLEMENTATION,
         log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
     )
+    ref_loss = None
+    if spec.get(
+        "ref_first"
+    ):  # 출발 점검 ① — 재개 전(init 가중치), 첫 걸음의 이 순위 몫을 재 순위 합
+        from . import lossfn as lf  # noqa: PLC0415
+
+        mine0 = tokens[0, rank * local : (rank + 1) * local]
+        chunks = [
+            (
+                mine0[i : i + chunk].to(dtype=torch.long),
+                rank * local + i + torch.arange(min(chunk, local - i)),
+            )
+            for i in range(0, local, chunk)
+        ]
+        tot, cnt = lf.ref_loss_sums(
+            model if lm is None else lm,
+            chunks,
+            starts_t,
+            seq,
+            dev,
+            wrapped=lm is not None,
+            autocast=False,
+        )
+        red = torch.tensor([tot, float(cnt)], dtype=torch.float64, device=dev)
+        dist.all_reduce(red)
+        ref_loss = float(red[0] / red[1]) if float(red[1]) else None
     st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음(구현 회차 C3)
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
@@ -509,6 +539,8 @@ def _worker(spec: dict[str, Any]) -> None:
             "step_seconds": step_secs,
             "doc_mask_check": mask_check,
             "labels_dropped": dropped_total if v3_loss else None,
+            "ref_loss_first": ref_loss,
+            "device": device_type,
             **({"checkpointing": ckp.summary()} if spec.get("ck") is not None else {}),
         }
         tmp = scratch / (RESULT_NAME + ".tmp")

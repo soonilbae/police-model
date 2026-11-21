@@ -30,9 +30,12 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "preflight",
     "probe",
     "resume_from",
+    "preflight_check",
+    "early_window_tolerance",
+    "mfu_min_required",
 )
-#: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴. preflight 는 회차 C4
-COMMANDS = ("train", "stable", "pretrain")
+#: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로)
+COMMANDS = ("train", "stable", "pretrain", "preflight")
 
 
 class ArtRef(BaseModel):
@@ -94,6 +97,18 @@ class Checkpoints(BaseModel):
         if any(x < 1 for x in xs) or any(b <= a for a, b in zip(xs, xs[1:], strict=False)):
             raise ValueError(f"eval_points_tokens 는 1 이상이고 엄격히 오름차순이어야 함: {xs}")
         return self
+
+
+class PreflightCheck(BaseModel):
+    """출발 전 점검 설정(cpt.md §15.9·§15.12 — config `cpt.training.preflight` 덩이째). `preflight` 명령만 받음.
+    계약 표의 이름은 `preflight` 이나 그 이름은 train·stable·pretrain 의 제어 입력 역할(cpt_preflight 참조 — spine 이 역할 이름으로 넣음)과
+    겹쳐 한 파라미터 꼴에 둘 수 없으므로 `preflight_check` 로 받는다(설계 범위 — 계약 질문으로 보고)."""
+
+    model_config = _STRICT
+    share: float = Field(gt=0, le=1)
+    lr_peak: float = Field(gt=0)
+    mfu_report_below: float = Field(ge=0, le=1)
+    doc_mask_max_throughput_loss: float = Field(ge=0, lt=1)
 
 
 class TrainParams(BaseModel):
@@ -182,13 +197,13 @@ class TrainParams(BaseModel):
     preflight: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "출발 전 점검 cpt_preflight 참조 — stable·pretrain 필수(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 내용 대조(edges.preflight_same)는 회차 C4 — 지금은 있음·타입만 확인. train 에서는 C4 전까지 받지 않음(cpt.md §15.2)"
+            "doc": "승인된 출발 전 점검 cpt_preflight 참조 — stable·pretrain 필수, train 선택(학습률 탐침은 배선으로 필수 — spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 받으면 precheck edges.preflight_same 가 같은 학습 자료·init·장비 쪽 칸(seq_len·micro_batch·grad_accum·num_gpus·doc_mask·seq_start_bos·fused_loss·activation_checkpointing·dtype)인지 대조(다르면 preflight_mismatch — cpt.md §15.2). preflight 명령은 받지 않음"
         },
     )
     probe: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "망각 문항 forgetting_probe 참조 — stable·pretrain 필수(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 채점·경보는 회차 C5 — 지금은 있음·타입만 확인(cpt.md §15.8)"
+            "doc": "망각 문항 forgetting_probe 참조 — stable·pretrain 필수, preflight 선택(spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 채점·경보·점검 ⑤b 는 회차 C5 — stable·pretrain 은 지금 있음·타입만 확인, preflight 는 C5 전까지 받지 않음(cpt.md §15.8·§15.9)"
         },
     )
     resume_from: ArtRef | None = Field(
@@ -200,20 +215,20 @@ class TrainParams(BaseModel):
     checkpoints: Checkpoints | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "평가 지점 {eval_points_tokens[], eval_every_tokens_after}(config cpt.training.checkpoints 의 두 칸) — stable·pretrain 필수, train 은 받지 않음. 지점 = 목록의 각 토큰 위치, 목록 마지막보다 큰 eval_every_tokens_after 의 배수, 감쇠 시작 직전(A − 1 끝), 마지막 걸음(pretrain), 병합 지점(pretrain) — 그 위치를 처음 넘는 걸음 끝(cpt.md §15.7)"
+            "doc": "평가 지점 {eval_points_tokens[], eval_every_tokens_after}(config cpt.training.checkpoints 덩이째) — stable·pretrain 필수, preflight 선택(학습 계획 plan.json 의 평가 지점), train 은 받지 않음. 지점 = 목록의 각 토큰 위치, 목록 마지막보다 큰 eval_every_tokens_after 의 배수, 감쇠 시작 직전(A − 1 끝), 마지막 걸음(pretrain), 병합 지점(pretrain) — 그 위치를 처음 넘는 걸음 끝(cpt.md §15.7)"
         },
     )
     resume_every_tokens: int | None = Field(
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "재개 상태 저장 간격(토큰 — config cpt.training.checkpoints.resume_every_tokens). 그 토큰을 넘는 걸음 끝마다 모델·옵티마이저·난수·데이터 위치를 부분 산출 폴더(_partial/<열쇠>/state/, 최근 둘)에 씀 — 같은 명령을 다시 돌리면 마지막 상태에서 이어 감. 산출 바이트를 바꾸지 않아 cache_ignore. null = 저장 없음(cpt.md §15.7)"
+            "doc": "재개 상태 저장 간격(토큰 — config cpt.training.resume_every_tokens). 그 토큰을 넘는 걸음 끝마다 모델·옵티마이저·난수·데이터 위치를 부분 산출 폴더(_partial/<열쇠>/state/, 최근 둘)에 씀 — 같은 명령을 다시 돌리면 마지막 상태에서 이어 감. 산출 바이트를 바꾸지 않아 cache_ignore. null = 저장 없음(cpt.md §15.7)"
         },
     )
     merge: Literal["last_k_average", "none"] = Field(
         default="none",
         json_schema_extra={
-            "doc": "병합(config cpt.merge). last_k_average = 감쇠 구간 안 같은 간격 merge_k 지점의 bf16 가중치를 fp32 로 평균해 bf16 으로(merged 산출). pretrain 은 last_k_average 만, train·stable 은 받지 않음. 기본값이면 params 해시에서 빠짐(cpt.md §15.7)"
+            "doc": "병합(config cpt.merge). last_k_average = 감쇠 구간 안 같은 간격 merge_k 지점의 bf16 가중치를 fp32 로 평균해 bf16 으로(merged 산출). pretrain 은 last_k_average 만, preflight 는 선택(학습 계획의 병합 지점), train·stable 은 받지 않음. 기본값이면 params 해시에서 빠짐(cpt.md §15.7)"
         },
     )
     merge_k: int = Field(
@@ -221,6 +236,34 @@ class TrainParams(BaseModel):
         ge=2,
         json_schema_extra={
             "doc": "병합 지점 수(config cpt.merge_k) — 감쇠 길이 L = T − A + 1 에서 걸음 A − 1 + round(L × i ÷ k), i = 1…k(마지막 = T). 기본값이면 params 해시에서 빠짐"
+        },
+    )
+    preflight_check: PreflightCheck | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "출발 전 점검 설정 {share(본 학습 걸음 가운데 실제로 학습할 몫 — 걸음 = ceil(share × T)), lr_peak(점검용 정점 학습률 — 정점을 고르기 전), mfu_report_below(점검 ⑥ MFU 보고 문턱 — 판정 아님), doc_mask_max_throughput_loss(점검 ⑦ 마스킹 처리량 손실 문턱)}(config cpt.training.preflight 덩이째). preflight 명령 필수, 다른 명령은 받지 않음(param_invalid). 계약 표의 이름 preflight 는 제어 입력 역할과 겹쳐 이 이름(cpt.md §15.12). 기본값(없음)이면 params 해시에서 빠짐"
+        },
+    )
+    early_window_tolerance: float | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "점검 ③ 앞 1% 걸음 되새김 몫 허용 = max(이 값, 3σ̂)(config mix.share_tolerance.share_abs — cpt.md §15.9 〔PT12〕). preflight 명령 필수, 다른 명령은 받지 않음. 기본값(없음)이면 params 해시에서 빠짐"
+        },
+    )
+    gpu_peak_tflops: float | None = Field(
+        default=None,
+        gt=0,
+        json_schema_extra={
+            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops — D2-0580 후보: A100 312 · H200 989). 점검 ⑥ MFU = 6 × 매개변수 × tok/s ÷ (num_gpus × 이 값 × 10¹²). 장비 값이라 cache_ignore(cpt.md §14.2). preflight 명령 필수, 다른 명령은 받지 않음"
+        },
+    )
+    mfu_min_required: float | None = Field(
+        default=None,
+        gt=0,
+        lt=1,
+        json_schema_extra={
+            "doc": "이 학습이 요구하는 출발 점검 실측 MFU 하한(Gemma 비교 학습 배선만 config cpt.training.gemma_compare_mfu_min 을 실음 — D2-0563 ⑧). 값이 있으면 precheck edges.preflight_mfu 가 받은 점검의 cpt.throughput.mfu 와 대조해 미달이면 mfu_below_required. train·stable·pretrain 만(preflight 입력 필요). null = 검사 없음 — 기본값이면 params 해시에서 빠짐(cpt.md §15.11)"
         },
     )
     limit: int | None = Field(

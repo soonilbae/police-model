@@ -143,6 +143,9 @@ class Checkpointer:
         self.resumed_from_step: int | None = None
         self.states_saved: list[int] = []
         self.exported: list[int] = []
+        #: 저장·내보내기 벽시계 초(출발 점검의 「실측 평가·저장 몫」 재료 — cpt.md §15.9 학습 계획)
+        self.save_seconds: list[float] = []
+        self.export_seconds: list[float] = []
 
     # ── 저장 ──
     def _save(self, root: Path, step: int, model: Any, opt: Any, progress: dict[str, Any]) -> Path:
@@ -185,6 +188,10 @@ class Checkpointer:
     def _load(self, d: Path, model: Any, opt: Any) -> None:
         import torch  # noqa: PLC0415
 
+        from .. import knobs  # noqa: PLC0415
+
+        skip_optim = knobs.skip_optim_resume()
+
         if self.sharded:
             import torch.distributed.checkpoint as dcp  # noqa: PLC0415
             from torch.distributed.checkpoint.state_dict import (  # noqa: PLC0415
@@ -193,12 +200,26 @@ class Checkpointer:
             )
 
             msd, osd = get_state_dict(model, opt)
-            st = {"model": msd, "optim": osd}
-            dcp.load(st, checkpoint_id=str(d))
-            set_state_dict(model, opt, model_state_dict=st["model"], optim_state_dict=st["optim"])
+            if skip_optim:  # 시험 손잡이 — 옵티마이저 상태를 불러오지 않음(음성 대조)
+                from torch.distributed.checkpoint.state_dict import (  # noqa: PLC0415
+                    set_model_state_dict,
+                )
+
+                st = {"model": msd}
+                dcp.load(st, checkpoint_id=str(d))
+                set_model_state_dict(model, st["model"])
+            else:
+                st = {"model": msd, "optim": osd}
+                dcp.load(st, checkpoint_id=str(d))
+                set_state_dict(
+                    model, opt, model_state_dict=st["model"], optim_state_dict=st["optim"]
+                )
         else:
             model.load_state_dict(torch.load(d / "model.pt", map_location="cpu", weights_only=True))
-            opt.load_state_dict(torch.load(d / "optim.pt", map_location="cpu", weights_only=True))
+            if not skip_optim:
+                opt.load_state_dict(
+                    torch.load(d / "optim.pt", map_location="cpu", weights_only=True)
+                )
         rng = d / f"rng_rank{self.rank}.pt"
         if not rng.is_file():
             raise RuntimeError(
@@ -268,14 +289,18 @@ class Checkpointer:
             return
         ck = self.ck
         if s in set(ck.get("export_steps") or ()):
-            self._export(s, model)
+            t = time.monotonic()
+            if self._export(s, model):
+                self.export_seconds.append(round(time.monotonic() - t, 3))
         every = ck.get("resume_every")
         last = s == ck["last_step"]
         due = (every and s % every == 0 and not last) or (last and ck.get("save_last"))
         if due and ck.get("resume_root"):
             root = Path(ck["resume_root"])
             prog = {"trace": trace, "step_seconds": step_seconds, "labels_dropped": labels_dropped}
+            t = time.monotonic()
             self._save(root, s, model, opt, prog)
+            self.save_seconds.append(round(time.monotonic() - t, 3))
             self.states_saved.append(s)
             if self.rank == 0:
                 prune(root, 2, protect={ck["last_step"]} if ck.get("save_last") else set())
@@ -291,13 +316,13 @@ class Checkpointer:
         os.kill(os.getpid(), signal.SIGKILL)
 
     # ── 내보내기 ──
-    def _export(self, s: int, model: Any) -> None:
-        """평가 지점 — export_root/<tokens_seen>/model/ 에 bf16 HF 가중치(이미 있으면 건너뜀 — 끊긴 run 이 앞서 낸 것)."""
+    def _export(self, s: int, model: Any) -> bool:
+        """평가 지점 — export_root/<tokens_seen>/model/ 에 bf16 HF 가중치(이미 있으면 건너뜀 — 끊긴 run 이 앞서 낸 것). 반환 = 이번에 썼는지."""
         root = Path(self.ck["export_root"])
         name = str(s * self.ck["step_tokens"])
         final = root / name
         if final.is_dir() and (final / "model").is_dir():
-            return
+            return False
         import torch  # noqa: PLC0415
         import transformers  # noqa: PLC0415
 
@@ -326,10 +351,13 @@ class Checkpointer:
 
             dist.barrier()
         self.exported.append(s)
+        return True
 
     def summary(self) -> dict[str, Any]:
         return {
-            "resumed_from_step": self.resumed_from_step,
+            "restarted_at_step": self.resumed_from_step,
             "states_saved": self.states_saved,
             "exported_steps": self.exported,
+            "save_seconds": self.save_seconds,
+            "export_seconds": self.export_seconds,
         }

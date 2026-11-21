@@ -1,0 +1,1063 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, RUF001 — 모듈 한두 글자 별칭(M·BX·SC·SR) · 점검 번호(①…⑧) 글자
+"""출발 전 점검 `preflight`(docs/tools/cpt.md §15.9 — 구현 회차 C4). 산출 = report(cpt_preflight: report.json + plan.json).
+
+본 학습과 **같은 파라미터**(장 수·길이·마스킹·메모리·일정의 앞부분)로 `preflight_check.share × T` 걸음을 실제로 학습하고(가중치는 산출하지 않음),
+점검 ①~⑧ 을 재서 「하나라도 어긋나면 출발하지 않는다」 — 실패한 점검이 있으면 산출을 내지 않고 `preflight_check_failed`(human · 2).
+「보고」 항목(⑤b 미실행 · ⑥ MFU 보고 문턱 미달 · ⑧ 추천)은 산출을 막지 않는다(사람이 승인 화면에서 봄).
+
+엔진 호출(같은 학습 열·같은 엔진 경로 — 분할이면 분할):
+  1 회 — 걸음 1…n(n = ceil(share × T)): 첫 걸음 전 모델 자신의 손실(점검 ①) · 걸음 k(= n − 재개 걸음)에 재개 상태 · 걸음 n 을 작업 자리로 내보냄(⑤a)
+  2 회 — 상태 k 에서 k+1…n 다시(결정 조건 켬) → 1 회와 대조(④)
+  3 회 — 같은 걸음 결정 조건 끔(⑥ 결정 비용 — 보고)
+  4 회 — 같은 걸음 마스킹 끔(⑦ — doc_mask = true 일 때만)
+⑧ 은 접두 있는 학습 자료만 init 모델 추론(엔진 prefix_probe). 판정은 `judge` 한 곳 — 사후 검사 `cpt.preflight_recompute` 가 같은 함수로 measure 에서 다시 냄.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+from . import TOOL, checks, extrap, knobs
+from . import binidx as BX
+from . import series as SR
+from ._vendor import keyindex
+from ._vendor import manifest as M
+from .runtime import Fail, Finding, iter_jsonl_zst, peak_rss_mb, rights_min, rights_of, write_json
+
+#: 점검 번호(report.json checks · measure cpt.preflight.checks 의 열쇠 — cpt.md §15.13 「①…④, ⑤a, ⑤b, ⑥…⑧」)
+CHECK_IDS = ("①", "②", "③", "④", "⑤a", "⑤b", "⑥", "⑦", "⑧")
+#: ① 첫 걸음 손실 대 모델 자신의 손실 — 상대 허용(bf16, cpt.md §15.6 ②)
+FIRST_LOSS_REL_TOL = 2e-3
+#: ② 걸음별 학습률 대 §15.4 식 — 상대 허용
+LR_REL_TOL = 1e-6
+#: ④ 여러 장 재개 동일성의 손실 곡선 허용(§13.5 — fp32 1e-4 · bf16 2e-3). 한 장은 바이트 같음
+RESUME_REL_TOL = {"fp32": 1e-4, "bf16": 2e-3}
+#: ⑥ 장당 최대 메모리 실측 대 사전 검사 식 — 상대 ±30%
+MEMORY_REL_TOL = 0.30
+#: ③ 앞 창 = 전체 걸음의 이 몫(앞 1% — cpt.md §15.9 ③)
+EARLY_WINDOW_SHARE = 0.01
+#: ⑧ 표본 — 문서 중간에서 시작하는 시퀀스 최대 수 · 앞 토큰 수 · bootstrap 반복(설계 범위 — §15.5 「앞 32 토큰」)
+PREFIX_PROBE_SEQS = 64
+PREFIX_PROBE_TOKENS = 32
+PREFIX_PROBE_BOOT = 1000
+#: report.json · plan.json 칸(types.toml cpt_preflight — preflight.shape)
+REPORT_KEYS = ("checks", "measures", "inputs", "params_digest", "equipment")
+PLAN_KEYS = (
+    "steps_total",
+    "step_tokens",
+    "tokens_total",
+    "phases",
+    "warmup_steps",
+    "anneal_start_step",
+    "eval_points",
+    "merge_points",
+    "resume_every_tokens",
+    "doc_mask",
+    "seq_start_bos",
+    "device_time",
+    "blend_adequacy",
+    "preflight",
+)
+#: blend 점검표에서 옮겨 적는 칸(값 그대로 — 다시 계산하지 않음, §15.9 「학습 계획」)
+ADEQUACY_KEYS = (
+    "required_tokens",
+    "budget_reference",
+    "sources",
+    "concentration",
+    "repeats",
+    "forgetting_risk",
+)
+
+
+def _rel(a: float, b: float) -> float:
+    return abs(a - b) / max(abs(b), 1e-30)
+
+
+def _median(xs: list[float]) -> float | None:
+    s = sorted(xs)
+    n = len(s)
+    if not n:
+        return None
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+# ══════════════════════════ ③ 실현 몫 — 학습 자료만으로(GPU 없음) ══════════════════════════
+
+
+def early_window(
+    train_dir: Path,
+    *,
+    seed: int,
+    seq_len: int,
+    per_step: int,
+    prefix: list[int],
+    steps_total: int,
+    anneal_start: int,
+    tolerance: float,
+) -> dict[str, Any]:
+    """③ 앞 1% 걸음의 되새김 토큰 몫(cpt.md §15.9 〔PT12〕). 학습 순서(구간 main 의 sha256 순서 열쇠 — binidx 와 같은 함수)대로 문서를 놓고
+    앞 창(ceil(0.01 × T) 걸음, main 걸음 안)이 덮는 원 열 토큰 가운데 되새김(docs.jsonl kind = replay) 몫을 main 구간 되새김 몫 r 과 견줌.
+    창 가장자리에서 잘린 문서는 창 안 몫. σ̂ = √((1 − r)² Σ_되새김 t_d² + r² Σ_도메인 t_d²) ÷ W_창, 허용 = max(tolerance, 3σ̂)."""
+    blend = json.loads((train_dir / "blend.json").read_text(encoding="utf-8"))
+    dsets = BX.all_datasets(blend)
+    phase_of = {ds["name"]: ds["_phase"] for ds in dsets}
+    ds_id = {ds["name"]: i for i, ds in enumerate(dsets)}
+    lens = [BX.read_idx_arrays(train_dir / (BX._prefix(ds) + ".idx")).lengths for ds in dsets]
+    replay: set[tuple[int, int]] = set()
+    no_kind = 0
+    for r in iter_jsonl_zst(train_dir / "docs.jsonl.zst"):
+        if phase_of.get(r["dataset"]) != "main":
+            continue
+        k = r.get("kind")
+        if k is None:
+            no_kind += 1
+        elif k == "replay":
+            replay.add((ds_id[r["dataset"]], int(r["index"])))
+    window_steps = min(max(1, math.ceil(EARLY_WINDOW_SHARE * steps_total - 1e-9)), anneal_start - 1)
+    out: dict[str, Any] = {
+        "window_steps": window_steps,
+        "docs_without_kind": no_kind,
+    }
+    if no_kind:
+        return {
+            **out,
+            "ok": False,
+            "why": f"main 구간 문서 {no_kind} 개에 kind(domain|replay) 칸이 없음 — 되새김 몫을 셀 수 없음(blend 판 7 이전 산출?)",
+        }
+    order = BX._phase_docs(train_dir, phase_of, ds_id, seed)["main"]
+    ord_lens = [int(lens[i][j]) for _dg, i, j in order]
+    if prefix:
+        seqs = BX.pack_layout(ord_lens, seq_len, len(prefix))
+        cover_end = [take + n for _pos, take, n, _ins in seqs]
+        cover = BX.covered(cover_end, window_steps * per_step, seq_len)
+    else:
+        cover = window_steps * per_step * seq_len
+    total_main = sum(ord_lens)
+    rep_main = sum(n for (_dg, i, j), n in zip(order, ord_lens, strict=True) if (i, j) in replay)
+    r_share = rep_main / total_main if total_main else 0.0
+    pos = 0
+    rep_in = 0
+    ss_rep = ss_dom = 0.0
+    for (_dg, i, j), n in zip(order, ord_lens, strict=True):
+        if pos >= cover:
+            break
+        t = min(n, cover - pos)
+        if (i, j) in replay:
+            rep_in += t
+            ss_rep += t * t
+        else:
+            ss_dom += t * t
+        pos += t
+    w = pos
+    share = rep_in / w if w else 0.0
+    sigma = math.sqrt((1 - r_share) ** 2 * ss_rep + r_share**2 * ss_dom) / w if w else 0.0
+    bound = max(tolerance, 3 * sigma)
+    diff = share - r_share
+    return {
+        **out,
+        "window_tokens": w,
+        "replay_share": share,
+        "phase_share": r_share,
+        "diff": diff,
+        "sigma_hat": sigma,
+        "tolerance": tolerance,
+        "bound": bound,
+        "ok": abs(diff) <= bound + 1e-15,
+    }
+
+
+def blend_recount(train_dir: Path, measures: dict[str, Any]) -> dict[str, Any]:
+    """③ 「나머지는 같은 값」 — 학습 자료(docs.jsonl.zst)에서 다시 센 실현 몫·토큰이 blend 보고(mix.shares·mix.adequacy)와 같은지.
+    칸: required_tokens{total, domain_text, domain_qa, replay, by_phase} · shares.replay·shares.anneal_tokens 의 realized · repeats.groups[g].occurrences_max."""
+    ad = measures.get("mix.adequacy")
+    sh = measures.get("mix.shares") or {}
+    if not isinstance(ad, dict):
+        return {
+            "ok": False,
+            "why": "학습 자료 manifest 의 measures 에 blend 점검표 mix.adequacy 가 없음 — blend(mix 판 8) 산출만 받음",
+        }
+    req = {"total": 0, "domain_text": 0, "domain_qa": 0, "replay": 0, "main": 0, "anneal": 0}
+    occ: dict[str, int] = {}
+    grp: dict[str, str] = {}
+    for r in iter_jsonl_zst(train_dir / "docs.jsonl.zst"):
+        t, q = int(r["tokens"]), int(r.get("qa_tokens") or 0)
+        req["total"] += t
+        req[r["phase"]] = req.get(r["phase"], 0) + t
+        if r.get("kind") == "domain":
+            req["domain_text"] += t - q
+            req["domain_qa"] += q
+            occ[r["doc_id"]] = occ.get(r["doc_id"], 0) + 1
+            grp[r["doc_id"]] = r.get("group")
+        else:
+            req["replay"] += t
+    rows: dict[str, dict[str, Any]] = {}
+
+    def put(name: str, blend_v: Any, mine: Any, *, rel: bool = False) -> None:
+        if rel:
+            ok = (
+                isinstance(blend_v, (int, float))
+                and mine is not None
+                and abs(blend_v - mine) <= 1e-12
+            )
+        else:
+            ok = blend_v == mine
+        rows[name] = {"blend": blend_v, "recount": mine, "ok": bool(ok)}
+
+    rt = ad.get("required_tokens") or {}
+    for k in ("total", "domain_text", "domain_qa", "replay"):
+        put(f"required_tokens.{k}", rt.get(k), req[k])
+    for ph in BX.PHASE_ORDER:
+        put(f"required_tokens.by_phase.{ph}", (rt.get("by_phase") or {}).get(ph), req.get(ph, 0))
+    tot = req["total"]
+    put(
+        "shares.replay.realized",
+        (sh.get("replay") or {}).get("realized"),
+        req["replay"] / tot if tot else None,
+        rel=True,
+    )
+    put(
+        "shares.anneal_tokens.realized",
+        (sh.get("anneal_tokens") or {}).get("realized"),
+        req.get("anneal", 0) / tot if tot else None,
+        rel=True,
+    )
+    gmax: dict[str, int] = {}
+    for d, n in occ.items():
+        g = str(grp[d])
+        gmax[g] = max(gmax.get(g, 0), n)
+    want_g = ((ad.get("repeats") or {}).get("groups")) or {}
+    for g in sorted(set(gmax) | set(want_g)):
+        put(
+            f"repeats.groups.{g}.occurrences_max",
+            (want_g.get(g) or {}).get("occurrences_max"),
+            gmax.get(g),
+        )
+    return {"ok": all(v["ok"] for v in rows.values()), "fields": rows}
+
+
+# ══════════════════════════ 판정 — 한 곳(run 과 사후 검사가 같이 씀) ══════════════════════════
+
+
+def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """측정값 m(measure cpt.preflight 의 점검별 칸) → (점검 번호 → pass | fail | report, 점검 번호 → 실패·보고 까닭). §15.9 표의 통과 조건 그대로."""
+    res: dict[str, str] = {}
+    why: dict[str, str] = {}
+    c1 = m.get("①") or {}
+    if c1.get("rel_diff") is not None and c1["rel_diff"] <= c1.get("tolerance", FIRST_LOSS_REL_TOL):
+        res["①"] = "pass"
+    else:
+        res["①"] = "fail"
+        why["①"] = (
+            f"첫 걸음 손실 {c1.get('loss_first')} 이 학습 전 모델 자신의 손실 {c1.get('ref_loss')} 과 상대 {c1.get('rel_diff')} 만큼 다름"
+            f"(허용 {c1.get('tolerance', FIRST_LOSS_REL_TOL)}) — 손실 경로(융합 손실·소프트캡·BOS·래퍼)가 모델 정의와 다름"
+        )
+    c2 = m.get("②") or {}
+    if c2.get("max_rel_diff") is not None and c2["max_rel_diff"] <= c2.get("tolerance", LR_REL_TOL):
+        res["②"] = "pass"
+    else:
+        res["②"] = "fail"
+        why["②"] = (
+            f"걸음별 학습률이 계약 일정과 다름(최대 상대 차 {c2.get('max_rel_diff')}, 걸음 {c2.get('worst_step')})"
+        )
+    c3 = m.get("③") or {}
+    ew, rc = c3.get("early_window") or {}, c3.get("recount") or {}
+    if ew.get("ok") and rc.get("ok"):
+        res["③"] = "pass"
+    else:
+        res["③"] = "fail"
+        bad = [k for k, v in (rc.get("fields") or {}).items() if not v.get("ok")]
+        why["③"] = "; ".join(
+            x
+            for x in (
+                ew.get("why")
+                or (
+                    None
+                    if ew.get("ok")
+                    else f"앞 {ew.get('window_steps')} 걸음 되새김 몫 {ew.get('replay_share')} 과 main 구간 몫 {ew.get('phase_share')} 의 차 {ew.get('diff')} > 허용 {ew.get('bound')}"
+                ),
+                rc.get("why") or (f"blend 보고와 다른 칸 {bad}" if bad else None),
+            )
+            if x
+        )
+    c4 = m.get("④") or {}
+    if c4.get("ok"):
+        res["④"] = "pass"
+    else:
+        res["④"] = "fail"
+        why["④"] = "; ".join(c4.get("problems") or ["저장 → 재개 대조를 하지 못함"])
+    c5 = m.get("⑤a") or {}
+    if c5.get("problems") == []:
+        res["⑤a"] = "pass"
+    else:
+        res["⑤a"] = "fail"
+        why["⑤a"] = "; ".join(c5.get("problems") or ["내보낸 지점을 검사하지 못함"])
+    res["⑤b"] = "report"
+    why["⑤b"] = (m.get("⑤b") or {}).get("why") or "망각 채점 대조는 학습 run 첫 걸음 전에 함"
+    c6 = m.get("⑥") or {}
+    mem = c6.get("memory") or {}
+    flags = []
+    if mem.get("measured"):
+        if mem.get("rel_diff") is None or abs(mem["rel_diff"]) > mem.get(
+            "tolerance", MEMORY_REL_TOL
+        ):
+            res["⑥"] = "fail"
+            why["⑥"] = (
+                f"장당 최대 메모리 실측 {mem.get('measured_gb')} GB 가 사전 검사 식 {mem.get('estimate_gb')} GB 와 상대 {mem.get('rel_diff')} 만큼 다름"
+                f"(허용 ±{mem.get('tolerance', MEMORY_REL_TOL)}) — 메모리 식이 이 장비·모델에 맞지 않음"
+            )
+    else:
+        flags.append(f"메모리 실측 없음({mem.get('why') or 'GPU 장치가 아님'}) — 판정하지 않음")
+    if "⑥" not in res:
+        mfu = c6.get("mfu")
+        if mfu is None:
+            flags.append("MFU 를 재지 못함")
+        elif c6.get("mfu_below_report"):
+            flags.append(f"MFU {mfu:.3f} < 보고 문턱 {c6.get('mfu_report_below')} — 원인 확인 필요")
+        res["⑥"] = "report" if flags else "pass"
+        if flags:
+            why["⑥"] = "; ".join(flags)
+    c7 = m.get("⑦") or {}
+    if not c7.get("doc_mask") or (
+        c7.get("loss") is not None and c7["loss"] <= c7.get("threshold", 0.0)
+    ):
+        res["⑦"] = "pass"
+    else:
+        res["⑦"] = "fail"
+        why["⑦"] = (
+            f"문서 경계 마스킹 처리량 손실 {c7.get('loss')} > 문턱 {c7.get('threshold')} — config.local.yaml 에 cpt.training.doc_boundary_mask: false 를 적고 점검을 다시 돌림"
+        )
+    c8 = m.get("⑧") or {}
+    if c8.get("applicable"):
+        res["⑧"] = "report"
+        why["⑧"] = (
+            f"시퀀스 첫 BOS 추천 = {c8.get('recommend')}(접두 있음 − 없음 손실 차 평균 {c8.get('mean_diff')}, 95% 구간 {c8.get('ci')})"
+        )
+    else:
+        res["⑧"] = "pass"
+    return {k: res[k] for k in CHECK_IDS}, why
+
+
+# ══════════════════════════ 실행 ══════════════════════════
+
+
+def _lr_check(trace: list[dict[str, Any]], sched: Any) -> dict[str, Any]:
+    worst, ws = 0.0, None
+    for r in trace:
+        want = sched.lr(r["step"])
+        d = _rel(r["lr"], want) if want else abs(r["lr"])
+        if d > worst:
+            worst, ws = d, r["step"]
+    return {"steps": len(trace), "max_rel_diff": worst, "worst_step": ws, "tolerance": LR_REL_TOL}
+
+
+def _resume_check(
+    a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool, dtype: str
+) -> dict[str, Any]:
+    ra = {r["step"]: r for r in a}
+    rb = {r["step"]: r for r in b}
+    steps = list(range(k + 1, n + 1))
+    probs = []
+    worst = 0.0
+    for s in steps:
+        x, y = ra.get(s), rb.get(s)
+        if x is None or y is None:
+            probs.append(f"걸음 {s} 의 trace 줄이 없음")
+            continue
+        if exact:
+            if (x["loss"], x["grad_norm"], x["lr"]) != (y["loss"], y["grad_norm"], y["lr"]):
+                probs.append(
+                    f"걸음 {s}: 재개한 학습의 손실 {y['loss']!r} ≠ 끊지 않은 {x['loss']!r}(한 장은 바이트 같아야 함)"
+                )
+        else:
+            d = _rel(y["loss"], x["loss"])
+            worst = max(worst, d)
+    tol = RESUME_REL_TOL.get(dtype, RESUME_REL_TOL["bf16"])
+    if not exact and worst > tol:
+        probs.append(
+            f"재개한 학습의 손실이 끊지 않은 학습과 상대 {worst} 만큼 다름(여러 장 허용 {tol} — cpt.md §13.5)"
+        )
+    return {
+        "resume_step": k,
+        "steps_compared": steps,
+        "mode": "bytes" if exact else "tolerance",
+        "max_rel_diff": None if exact else worst,
+        "tolerance": None if exact else tol,
+        "problems": probs,
+    }
+
+
+def _bootstrap_ci(d: list[float], seed: int) -> list[float]:
+    rnd = random.Random(seed)
+    n = len(d)
+    means = sorted(sum(d[rnd.randrange(n)] for _ in range(n)) / n for _ in range(PREFIX_PROBE_BOOT))
+    lo = means[int(0.025 * PREFIX_PROBE_BOOT)]
+    hi = means[int(0.975 * PREFIX_PROBE_BOOT) - 1]
+    return [lo, hi]
+
+
+def _probe_seqs(tokens_path: Path, doc_starts: Any, n_seq: int, seq_len: int) -> list[list[int]]:
+    """⑧ 표본 — 학습 열 앞 n_seq 시퀀스 가운데 머리가 문서 머리가 아닌(문서 중간에서 시작하는) 것, 앞에서부터 PREFIX_PROBE_SEQS 개의 앞 토큰."""
+    import array as _arr  # noqa: PLC0415
+
+    heads = set(int(h) for h in doc_starts)
+    out: list[list[int]] = []
+    with open(tokens_path, "rb") as f:
+        for i in range(n_seq):
+            if i * seq_len in heads:
+                continue
+            f.seek(i * seq_len * 4)
+            a = _arr.array("i")
+            a.frombytes(f.read(PREFIX_PROBE_TOKENS * 4))
+            out.append(list(a))
+            if len(out) >= PREFIX_PROBE_SEQS:
+                break
+    return out
+
+
+def _point_dir_problems(
+    pt: Path, plan: checks.Plan, init_meta: dict[str, Any], step: int, tok: int
+) -> tuple[list[str], list[str]]:
+    """⑤a 내보낸 지점의 꼴(checkpoint_series 지점 — checkpoint.files_present·meta_shape) · ④ 뒤 칸(토크나이저·선언 이어받음)."""
+    from .ckcheck import checkpoint_problems  # noqa: PLC0415
+    from .cli import _ckpt_meta, _copy_tokenizer  # noqa: PLC0415
+
+    pt.mkdir(parents=True, exist_ok=True)
+    # 실패 뒤 같은 명령을 다시 돌리면 앞 run 이 복사한 것이 남아 있음
+    shutil.rmtree(pt / "tokenizer", ignore_errors=True)
+    _copy_tokenizer(plan.init_dir, pt)
+    write_json(pt / "checkpoint.json", _ckpt_meta(plan, init_meta, step, tok, {}))
+    shape = [
+        x
+        for x in checkpoint_problems(
+            pt, manifest_line=plan.init_m.get("tokenizer_line"), native=True
+        )
+        if x.startswith(("checkpoint.files_present", "checkpoint.meta_shape"))
+    ]
+    inh = checks.inherited_problems(pt, plan.init_dir)
+    tok_files = (
+        []
+        if (pt / "tokenizer").is_dir() and (pt / "tokenizer-audit.json").is_file()
+        else ["최종 저장에 토크나이저가 없음"]
+    )
+    return shape, inh + tok_files
+
+
+def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[str, Any]:
+    """preflight 명령의 전 경로: 시작 전 검사 → 학습 열 조립 → 엔진 1~4 회 → ③·⑧ → 판정 → 실패면 preflight_check_failed(산출 없음) → report 쓰기 → 사후 검사 → manifest."""
+    from .cli import DEFAULT_OUTPUTS, PARTIAL_DIR, _commit, _PrecheckFailed, _write_common  # noqa: PLC0415
+
+    names = {**DEFAULT_OUTPUTS, "report": "cpt-preflight", **(bundle.get("outputs") or {})}
+    base_rss = extrap.rss_now_mb()
+    plan = checks.precheck(bundle.get("params") or {}, out, names=names, command="preflight")
+    if plan.failures:
+        raise _PrecheckFailed(plan.failures)
+    p = plan.params
+    assert (
+        p is not None
+        and p.preflight_check is not None
+        and plan.train_dir is not None
+        and plan.init_dir is not None
+    )
+    pc = p.preflight_check
+    test_knobs = knobs.measure()
+    if test_knobs is None and "report" in plan.hits:
+        return {
+            "report": plan.hits["report"].relative_to(out).as_posix(),
+            "cached": {"report": True},
+        }
+    from .engines import hf  # noqa: PLC0415
+
+    s = p.schedule
+    per_step = s.micro_batch * s.grad_accum
+    step_tok = per_step * s.seq_len
+    sched, span = plan.schedule, plan.span
+    assert sched is not None and span is not None and sched.anneal_start is not None
+    n = span.last
+    k = n - min(checks.PREFLIGHT_RESUME_STEPS, n - 1)
+    partial = out / PARTIAL_DIR / plan.keys["report"].split(":")[-1]
+    scratch = partial / "scratch"
+    shutil.rmtree(scratch, ignore_errors=True)
+    scratch.mkdir(parents=True)
+    init_meta = json.loads((plan.init_dir / "checkpoint.json").read_text(encoding="utf-8"))
+    deterministic = not knobs.nondeterministic()
+    try:
+        asm = BX.assemble_phased_file(
+            plan.train_dir,
+            s.seed,
+            s.seq_len,
+            per_step,
+            prefix=plan.seq_prefix,
+            path=scratch / "tokens.i32",
+        )
+        common = {
+            "init_model_dir": plan.init_dir / "model",
+            "stream": None,
+            "seq_len": s.seq_len,
+            "micro_batch": s.micro_batch,
+            "grad_accum": s.grad_accum,
+            "steps_total": plan.steps_total,
+            "steps_run": n,
+            "lr_peak": pc.lr_peak,
+            "warmup_steps": sched.warmup,
+            "seed": s.seed,
+            "dtype": s.dtype,
+            "num_gpus": p.num_gpus,
+            "activation_checkpointing": p.activation_checkpointing,
+            "scratch_dir": scratch / "eng",
+            "lrs": sched.lrs(n),
+            "trace_v3": True,
+            "fused_loss": p.fused_loss,
+            "tokens_path": str(asm["path"]),
+            "out_model_dir": None,
+        }
+        starts = asm["doc_starts"] if p.doc_mask else None
+        key = plan.keys["report"]
+
+        def ck(tag: str, first: int, **kw: Any) -> dict[str, Any]:
+            return {
+                "sig": f"{key}:{tag}:{first}:{n}",
+                "first_step": first,
+                "last_step": n,
+                "step_tokens": step_tok,
+                "resume_root": None,
+                "resume_every": None,
+                "save_last": False,
+                "export_root": None,
+                "export_steps": [],
+                "init_state": None,
+                "kill_after_state": None,
+                **kw,
+            }
+
+        def engine(**kw: Any) -> dict[str, Any]:
+            try:
+                return hf.train(**{**common, **kw})
+            except hf.EngineFailure as e:
+                raise Fail(e.kind, e.message, item="preflight") from e
+            finally:
+                shutil.rmtree(scratch / "eng", ignore_errors=True)
+
+        # 1 회 — 걸음 1…n(① 기준 손실 · 걸음 k 재개 상태 · 걸음 n 내보냄). 같은 명령을 다시 돌리면 부분 산출의 상태에서 이어 감
+        r1 = engine(
+            deterministic=deterministic,
+            doc_starts=starts,
+            ref_first=True,
+            ck=ck(
+                "run",
+                1,
+                resume_root=str(partial / "state"),
+                resume_every=k,
+                export_root=str(partial / "points"),
+                export_steps=[n],
+                kill_after_state=knobs.kill_after_state(),
+            ),
+        )
+        state_k = partial / "state" / f"step-{k:09d}"
+        # 2 회 — 상태 k 에서 k+1…n(④ — 결정 조건 켬) · 3 회 — 결정 조건 끔(⑥ 비용) · 4 회 — 마스킹 끔(⑦)
+        r2 = engine(
+            deterministic=deterministic,
+            doc_starts=starts,
+            ck=ck("resume", k + 1, init_state=str(state_k)),
+        )
+        r3 = engine(
+            deterministic=False,
+            undo_determinism=True,
+            doc_starts=starts,
+            ck=ck("nondet", k + 1, init_state=str(state_k)),
+        )
+        r4 = (
+            engine(
+                deterministic=deterministic,
+                doc_starts=None,
+                ck=ck("nomask", k + 1, init_state=str(state_k)),
+            )
+            if p.doc_mask
+            else None
+        )
+        # ⑧ 시퀀스 첫 BOS — 접두 있는 학습 자료만(§15.5)
+        data_prefix = (
+            BX.bos_prefix(json.loads((plan.train_dir / "blend.json").read_text(encoding="utf-8")))
+            or []
+        )
+        c8: dict[str, Any] = {"applicable": bool(data_prefix)}
+        if data_prefix:
+            seqs = _probe_seqs(Path(asm["path"]), asm["doc_starts"], n * per_step, s.seq_len)
+            if len(seqs) >= 2:
+                pr = hf.prefix_probe(
+                    init_model_dir=plan.init_dir / "model",
+                    seqs=seqs,
+                    prefix=data_prefix,
+                    dtype=s.dtype,
+                )
+                d = [w - o for w, o in zip(pr["with"], pr["without"], strict=True)]
+                ci = _bootstrap_ci(d, s.seed)
+                c8.update(
+                    {
+                        "n": len(d),
+                        "tokens": PREFIX_PROBE_TOKENS,
+                        "mean_diff": sum(d) / len(d),
+                        "ci": ci,
+                        "recommend": "doc_prefix" if ci[1] < 0 else "none",
+                        "rule": "접두 있음 − 없음 손실 차의 묶음(시퀀스) bootstrap 95% 구간이 0 을 덮지 않고 접두 쪽이 낮으면 doc_prefix, 아니면 none(§15.5)",
+                    }
+                )
+            else:
+                c8.update(
+                    {
+                        "n": len(seqs),
+                        "recommend": None,
+                        "why": "문서 중간에서 시작하는 시퀀스가 2 개 미만 — 잴 수 없음",
+                    }
+                )
+        # ⑤a·④ 뒤 칸 — 내보낸 지점(작업 자리, 산출 아님)
+        pt = partial / "points" / str(n * step_tok)
+        shape, tail = _point_dir_problems(pt, plan, init_meta, n, n * step_tok)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+    # ── 측정 ──
+    tr1 = r1["trace"]
+    c1 = {
+        "loss_first": tr1[0]["loss"] if tr1 and tr1[0]["step"] == 1 else None,
+        "ref_loss": r1.get("ref_loss_first"),
+        "tolerance": FIRST_LOSS_REL_TOL,
+        "loss_path": checks.loss_path_of(p),
+    }
+    c1["rel_diff"] = (
+        _rel(c1["loss_first"], c1["ref_loss"])
+        if c1["loss_first"] is not None and c1["ref_loss"] is not None
+        else None
+    )
+    c2 = _lr_check(tr1, sched)
+    blend_meas = json.loads((plan.train_dir / M.MEASURES_NAME).read_text(encoding="utf-8"))
+    tol = p.early_window_tolerance
+    assert tol is not None
+    c3 = {
+        "early_window": early_window(
+            plan.train_dir,
+            seed=s.seed,
+            seq_len=s.seq_len,
+            per_step=per_step,
+            prefix=plan.seq_prefix,
+            steps_total=plan.steps_total,
+            anneal_start=sched.anneal_start,
+            tolerance=tol,
+        ),
+        "recount": blend_recount(plan.train_dir, blend_meas),
+    }
+    c4 = _resume_check(
+        tr1, r2["trace"], k, n, exact=p.num_gpus == 1 and deterministic, dtype=s.dtype
+    )
+    c4["problems"] = list(c4["problems"]) + tail
+    c4["ok"] = not c4["problems"]
+    c5a = {"point_tokens": n * step_tok, "problems": shape}
+    c5b = {
+        "status": "not_run",
+        "why": "probe 없는 점검 — 망각 채점 대조(⑤b)는 stable·pretrain 의 0 지점에서 첫 걸음 전에 함(회차 C5)",
+    }
+    step_s = (r1.get("step_seconds") or [])[span.first - 1 : span.last]
+    thr = checks.throughput_of(step_s, step_tok)
+    n_par = int(init_meta.get("params") or 0)
+    peak_tf = p.gpu_peak_tflops
+    assert peak_tf is not None
+    tps = thr.get("tokens_per_s")
+    mfu = (6 * n_par * tps / (p.num_gpus * peak_tf * 1e12)) if tps and n_par else None
+    thr.update(
+        {
+            "mfu": mfu,
+            "mfu_below_report": (mfu < pc.mfu_report_below) if mfu is not None else None,
+            "mfu_rule": "6 × 매개변수 × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — 분석 §5.4 근사",
+            "why_null": None
+            if mfu is not None
+            else "걸음 시간 또는 매개변수 수가 없어 MFU 를 셈하지 못함",
+        }
+    )
+    dev = r1.get("device") or "cuda"
+    est = plan.memory_estimate_gb
+    meas_gb = round(float(r1.get("peak_gpu_mb") or 0.0) * 2**20 / 1e9, 3) if dev == "cuda" else None
+    mem = {
+        "estimate_gb": est,
+        "measured_gb": meas_gb,
+        "measured": meas_gb is not None,
+        "rel_diff": ((meas_gb - est) / est) if (meas_gb is not None and est) else None,
+        "tolerance": MEMORY_REL_TOL,
+        **(
+            {}
+            if meas_gb is not None
+            else {"why": f"엔진 장치 {dev} — GPU 최대 메모리를 재지 못함(GPU 시험 대기)"}
+        ),
+    }
+    t_det = _median((r2.get("step_seconds") or [])[k + 1 : n])
+    t_nd = _median((r3.get("step_seconds") or [])[k + 1 : n])
+    det_cost = {
+        "timed_steps": list(range(k + 2, n + 1)),  # 재개 첫 걸음(적재 몫이 섞임)은 뺌
+        "det_step_seconds": t_det,
+        "nondet_step_seconds": t_nd,
+        "ratio": (t_det / t_nd) if t_det and t_nd else None,
+        "note": "결정 조건 ①(cuBLAS 작업 공간)은 프로세스 시작 때 정해져 끔 쪽에서도 켜져 있음 — 비용은 ②~④ 몫(보고만, 크면 사람에게 — 계획 초안 §2.3)",
+    }
+    n_points_main, merge_pts, eval_pts = _main_points(p, plan, step_tok)
+    disk_need = SR.disk_estimate(
+        params=n_par,
+        n_points=n_points_main,
+        resume=p.resume_every_tokens is not None,
+        state_out=False,
+        final=True,
+        merged=merge_pts is not None,
+    )
+    try:
+        free = shutil.disk_usage(out).free
+    except OSError:
+        free = None
+    c6 = {
+        "mfu": mfu,
+        "mfu_report_below": pc.mfu_report_below,
+        "mfu_below_report": thr["mfu_below_report"],
+        "memory": mem,
+        "determinism_cost": det_cost,
+        "disk": {
+            "main_run_estimate_bytes": disk_need,
+            "free_bytes": free,
+            "margin": SR.DISK_MARGIN,
+            "note": "보고만 — 본 학습 run 의 env.disk_free 가 판정",
+        },
+    }
+    if r4 is not None:
+        t_on, t_off = t_det, _median((r4.get("step_seconds") or [])[k + 1 : n])
+        loss7 = (1 - t_off / t_on) if t_on and t_off else None
+    else:
+        t_on = t_off = loss7 = None
+    c7 = {
+        "doc_mask": p.doc_mask,
+        "on_step_seconds": t_on,
+        "off_step_seconds": t_off,
+        "loss": loss7,
+        "threshold": pc.doc_mask_max_throughput_loss,
+        "rule": "1 − (켬 tok/s ÷ 끔 tok/s) = 1 − 끔 걸음 시간 ÷ 켬 걸음 시간(같은 걸음 — 상태 k 에서)",
+    }
+    detail = {"①": c1, "②": c2, "③": c3, "④": c4, "⑤a": c5a, "⑤b": c5b, "⑥": c6, "⑦": c7, "⑧": c8}
+    verdict, why = judge(detail)
+    failed = [c for c in CHECK_IDS if verdict[c] == "fail"]
+    if failed:
+        # 산출을 내지 않음(실패한 점검이 승인될 길이 없게 — §15.9 오류). 부분 산출은 남김(원인 조사 재료 — 같은 열쇠로 다시 돌리면 비움)
+        raise _PrecheckFailed(
+            [
+                Finding(
+                    f"preflight.{c}",
+                    "preflight_check_failed",
+                    f"출발 전 점검 {c} 가 통과하지 못했습니다: {why[c]}",
+                )
+                for c in failed
+            ]
+        )
+    save_s = _median((r1.get("checkpointing") or {}).get("save_seconds") or [])
+    exp_s = _median((r1.get("checkpointing") or {}).get("export_seconds") or [])
+    plan_doc = _plan_doc(
+        p, plan, step_tok, thr, save_s, exp_s, eval_pts, merge_pts, n_points_main, blend_meas, n
+    )
+    pf_measure = {
+        "checks": verdict,
+        "why": why,
+        "early_window": {
+            kk: c3["early_window"].get(kk)
+            for kk in (
+                "window_steps",
+                "window_tokens",
+                "replay_share",
+                "phase_share",
+                "diff",
+                "sigma_hat",
+                "tolerance",
+                "bound",
+            )
+        },
+        "probe_vs_eval": None,
+        "probe_vs_eval_why": c5b["why"],
+        "detail": detail,
+        "steps": {"run": n, "resume_from_step": k, "planned": span.planned_last, "share": pc.share},
+    }
+    # ── 산출 ──
+    wall = round(time.monotonic() - t0, 3)
+    rss = peak_rss_mb()
+    seen = checks.covered_trained(asm, n, per_step, s.seq_len, True)
+    sample = (
+        {"limit": p.limit, "units_in": span.planned_last, "units_taken": n} if span.sample else None
+    )
+    measures = {name: None for name in checks.MEASURES}
+    measures.update(
+        {
+            "cpt.tokens_seen": tr1[-1]["tokens"],
+            "cpt.steps": n,
+            "cpt.loss_first": c1["loss_first"],
+            "cpt.loss_final": tr1[-1]["loss"],
+            "cpt.data_exhausted": False,
+            "cpt.tail_tokens_dropped": {ph["name"]: ph["tail"] for ph in asm["phases"]},
+            "cpt.memory_estimate_gb": est,
+            "cpt.peak_gpu_mb": r1.get("peak_gpu_mb"),
+            "cpt.determinism": r1.get("determinism"),
+            # 장부: 점검이 학습한 원 열 토큰만 out, 나머지 본 학습 몫은 beyond_budget(출발 점검 몫 밖 — 사유 정의는 LEDGER_REASONS 주석)
+            "cpt.ledger": {
+                "unit": "토큰",
+                "in": asm["tokens_in"],
+                "out": seen,
+                "dropped": {
+                    "beyond_budget": asm["tokens_in"] - asm["tail"] - seen,
+                    "tail": asm["tail"],
+                },
+            },
+            "cpt.sample": sample,
+            "cpt.test_knobs": test_knobs,
+            "cpt.wall_seconds": wall,
+            "cpt.peak_rss_mb": rss,
+            "cpt.phases": {
+                ph["name"]: {
+                    "steps": ph["steps"],
+                    "tokens": ph["tokens"],
+                    "tail_dropped": ph["tokens"] - ph["cover_steps"],
+                }
+                for ph in asm["phases"]
+            },
+            "cpt.schedule": sched.measure(n),
+            "cpt.throughput": thr,
+            "cpt.doc_mask": {
+                "enabled": p.doc_mask,
+                "selfcheck": r1.get("doc_mask_check"),
+                "seq_start_bos": "doc_prefix" if plan.seq_prefix else "none",
+            },
+            "cpt.loss_path": checks.loss_path_of(p),
+            "cpt.disk": plan.disk,
+            "cpt.preflight": pf_measure,
+            "cpt.plan": plan_doc,
+        }
+    )
+    if sample is not None:
+        ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]
+        measures["cpt.extrapolated_full"] = extrap.extrapolate(
+            sample,
+            by="토큰",
+            wall=wall,
+            peak=rss,
+            base=base_rss,
+            inputs_sample=any(M.is_sample_artifact(m, d) for m, d in ins),
+            upstream=extrap.upstream_ratio(ins),
+            own_wall=round(wall * span.planned_last / max(1, n), 3),
+        )
+    w = M.ArtifactWriter(out, tool=TOOL, name=names["report"])
+    report = {
+        "checks": {c: v for c, v in verdict.items()},
+        "measures": {
+            "cpt.preflight": pf_measure,
+            "cpt.throughput": thr,
+            "cpt.memory_estimate_gb": est,
+        },
+        "inputs": {"train": p.train.content_id, "init": p.init.content_id},
+        "params_digest": SR.resume_digest(checks.params_for_identity(p)),
+        "equipment": checks.equipment_of(p),
+    }
+    write_json(w.path / "report.json", report)
+    write_json(w.path / "plan.json", plan_doc)
+    body = checks.resolved_body(p, "report", "preflight")
+    ignored = {kk: getattr(p, kk) for kk in checks.CACHE_IGNORE}
+    _write_common(w.path, body, measures, bundle, argv, out, ignored, "preflight")
+    probs = checks.postcheck(
+        w.path,
+        "report",
+        params=p,
+        manifest_line=plan.init_m.get("tokenizer_line"),
+        command="preflight",
+    )
+    if probs:
+        raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
+    rights = rights_min(rights_of(plan.train_m), rights_of(plan.init_m))
+    final = _commit(w, role="report", key=plan.keys["report"], body=body, plan=plan, rights=rights)
+    if test_knobs is None:
+        keyindex.record(out, plan.keys["report"], final)
+    shutil.rmtree(partial, ignore_errors=True)
+    return {"report": final.relative_to(out).as_posix(), "cached": {"report": False}}
+
+
+def _main_points(
+    p: Any, plan: checks.Plan, step_tok: int
+) -> tuple[int, list[int] | None, dict[str, Any] | None]:
+    """본 학습(pretrain 처음부터 끝까지)의 평가 지점·병합 지점 — 이 도구의 같은 함수(series)로. checkpoints 가 없으면 지점 없음."""
+    sched = plan.schedule
+    assert sched is not None and sched.anneal_start is not None
+    span = SR.plan_span(
+        "pretrain",
+        total=plan.steps_total,
+        anneal_start=sched.anneal_start,
+        step_tokens=step_tok,
+        resumed=False,
+        limit=None,
+    )
+    merge = (
+        SR.merge_steps(sched.anneal_start, plan.steps_total, p.merge_k)
+        if p.merge == "last_k_average"
+        else None
+    )
+    if p.checkpoints is None:
+        return 0, merge, None
+    steps = SR.point_steps(
+        span,
+        p.checkpoints.eval_points_tokens,
+        p.checkpoints.eval_every_tokens_after,
+        p.merge_k if merge else None,
+    )
+    return len(steps), merge, {"steps": steps, "tokens_seen": [x * step_tok for x in steps]}
+
+
+def _plan_doc(
+    p: Any,
+    plan: checks.Plan,
+    step_tok: int,
+    thr: dict[str, Any],
+    save_s: float | None,
+    exp_s: float | None,
+    eval_pts: dict[str, Any] | None,
+    merge_pts: list[int] | None,
+    n_points: int,
+    blend_meas: dict[str, Any],
+    n_run: int,
+) -> dict[str, Any]:
+    """학습 계획 plan.json(cpt.md §15.9) — 본 학습의 걸음·구간·예열·감쇠 시작·지점·재개 간격과 예상 장비 시간 + blend 점검표 요약(값 그대로)."""
+    sched = plan.schedule
+    assert sched is not None
+    total = plan.steps_total
+    tokens = total * step_tok
+    tps = thr.get("tokens_per_s")
+    med = thr.get("step_seconds_median")
+    every = SR.every_steps(p.resume_every_tokens, step_tok)
+    n_saves = ((total - 1) // every) if every else 0
+    n_exports = n_points + 1 + (1 if merge_pts else 0)
+    share = None
+    if med and save_s is not None and exp_s is not None:
+        share = (n_saves * save_s + n_exports * exp_s) / (total * med)
+    secs = (tokens / tps) * (1 + (share or 0.0)) if tps else None
+    ad = blend_meas.get("mix.adequacy")
+    return {
+        "steps_total": total,
+        "step_tokens": step_tok,
+        "tokens_total": tokens,
+        "phases": {
+            ph["name"]: {"steps": ph["steps"], "tokens": ph["tokens"]} for ph in plan.phases
+        },
+        "warmup_steps": sched.warmup,
+        "anneal_start_step": sched.anneal_start,
+        "eval_points": eval_pts,
+        "merge_points": merge_pts,
+        "resume_every_tokens": p.resume_every_tokens,
+        "doc_mask": p.doc_mask,
+        "seq_start_bos": p.seq_start_bos,
+        "device_time": {
+            "tokens": tokens,
+            "tokens_per_s": tps,
+            "eval_save_share": share,
+            "eval_save_basis": {
+                "saves": n_saves,
+                "save_seconds": save_s,
+                "exports": n_exports,
+                "export_seconds": exp_s,
+                "note": "학습 중 망각 경보 채점 시간은 회차 C5 뒤 더함",
+            },
+            "seconds": round(secs, 1) if secs is not None else None,
+            "hours": round(secs / 3600, 2) if secs is not None else None,
+            "days": round(secs / 86400, 2) if secs is not None else None,
+            "rule": "전체 학습 토큰 ÷ 실측 tok/s × (1 + 실측 평가·저장 몫) — tok/s 는 학습 경로 걸음 시간 중앙값(cpt.md §15.9)",
+        },
+        "blend_adequacy": {kk: ad.get(kk) for kk in ADEQUACY_KEYS}
+        if isinstance(ad, dict)
+        else None,
+        "preflight": {"steps": n_run, "share": p.preflight_check.share},
+    }
+
+
+# ══════════════════════════ 사후 검사 ══════════════════════════
+
+
+def shape_problems(art: Path) -> list[str]:
+    """preflight.shape(types.toml cpt_preflight) — 두 파일만(공통 파일 밖), report.json·plan.json 키, inputs 두 값이 content_id 꼴, checks 값 ∈ {pass, report}."""
+    import re  # noqa: PLC0415
+
+    probs = []
+    common = {M.MANIFEST_NAME, M.MEASURES_NAME, M.RESOLVED_CONFIG_NAME, M.LOGS_DIR}
+    extra = sorted(
+        x.name for x in art.iterdir() if x.name not in common | {"report.json", "plan.json"}
+    )
+    if extra:
+        probs.append(f"preflight.shape: 파일 목록 밖 {extra}")
+    try:
+        rep = json.loads((art / "report.json").read_text(encoding="utf-8"))
+        pl = json.loads((art / "plan.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [*probs, f"preflight.shape: report.json·plan.json 을 읽지 못함 — {e}"]
+    if not isinstance(rep, dict) or sorted(rep) != sorted(REPORT_KEYS):
+        probs.append(
+            f"preflight.shape: report.json 키 {sorted(rep) if isinstance(rep, dict) else rep!r} ≠ {sorted(REPORT_KEYS)}"
+        )
+        return probs
+    cid = re.compile(r"^merkle:sha256:[0-9a-f]{64}$")
+    ins = rep.get("inputs") or {}
+    if sorted(ins) != ["init", "train"] or not all(
+        isinstance(v, str) and cid.match(v) for v in ins.values()
+    ):
+        probs.append(f"preflight.shape: inputs {ins!r} 가 {{train, init}} content_id 꼴이 아님")
+    chk = rep.get("checks") or {}
+    bad = {k: v for k, v in chk.items() if v not in ("pass", "report")}
+    if bad or sorted(chk) != sorted(CHECK_IDS):
+        probs.append(
+            f"preflight.shape: checks 열쇠·값이 계약과 다름(값은 pass | report — fail 은 산출이 없음): {chk!r}"
+        )
+    if not isinstance(pl, dict) or sorted(pl) != sorted(PLAN_KEYS):
+        probs.append(
+            f"preflight.shape: plan.json 키 {sorted(pl) if isinstance(pl, dict) else pl!r} ≠ {sorted(PLAN_KEYS)}"
+        )
+    return probs
+
+
+def recompute_problems(art: Path, p: Any) -> list[str]:
+    """cpt.preflight_recompute(cpt.md §15.13) — measure cpt.preflight 의 점검별 측정값에서 판정을 judge 로 다시 내 report.json·measure 의 checks 와 같은지,
+    fail 이 없는지, inputs·equipment·params_digest 가 파라미터에서 다시 센 값과 같은지."""
+    try:
+        rep = json.loads((art / "report.json").read_text(encoding="utf-8"))
+        meas = json.loads((art / M.MEASURES_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [f"cpt.preflight_recompute: 읽지 못함 — {e}"]
+    pf = meas.get("cpt.preflight") or {}
+    detail = pf.get("detail")
+    if not isinstance(detail, dict):
+        return ["cpt.preflight_recompute: measure cpt.preflight.detail 이 없음"]
+    verdict, _why = judge(detail)
+    probs = []
+    if verdict != pf.get("checks") or verdict != rep.get("checks"):
+        probs.append(
+            f"cpt.preflight_recompute: 다시 낸 판정 {verdict} ≠ measure {pf.get('checks')} · report.json {rep.get('checks')}"
+        )
+    if "fail" in verdict.values():
+        probs.append(
+            f"cpt.preflight_recompute: 실패한 점검이 있는데 산출이 생김 {[k for k, v in verdict.items() if v == 'fail']}"
+        )
+    want = {
+        "inputs": {"train": p.train.content_id, "init": p.init.content_id},
+        "equipment": checks.equipment_of(p),
+        "params_digest": SR.resume_digest(checks.params_for_identity(p)),
+    }
+    for kk, v in want.items():
+        if rep.get(kk) != v:
+            probs.append(
+                f"cpt.preflight_recompute: report.json {kk} {rep.get(kk)!r} ≠ 다시 센 {v!r}"
+            )
+    pl = (
+        json.loads((art / "plan.json").read_text(encoding="utf-8"))
+        if (art / "plan.json").is_file()
+        else {}
+    )
+    if pl != meas.get("cpt.plan"):
+        probs.append("cpt.preflight_recompute: plan.json ≠ measure cpt.plan")
+    return probs

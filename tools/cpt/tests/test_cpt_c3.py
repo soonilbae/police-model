@@ -75,17 +75,32 @@ def test_resume_digest_ignores_anneal_only_params():
     assert SR.resume_digest({**b, "lr_peak": 2e-4}) != SR.resume_digest(b)
 
 
-def _ctrl(out: Path) -> dict[str, dict[str, str]]:
-    """제어 입력 대역(cpt_preflight·forgetting_probe — 내용 대조는 C4·C5 라 manifest 타입만)."""
+def _ctrl(out: Path, b: Path, init: Path, gpus: int = 1) -> dict[str, dict[str, str]]:
+    """제어 입력 대역(cpt_preflight·forgetting_probe). 점검 report.json 은 C4 의 edges.preflight_same 이 읽는 칸만(같은 학습 자료·init·장비 쪽 칸 —
+    series_bundle 의 기본 설정), 망각 문항은 manifest 타입만(채점은 C5)."""
+    eq = checks.equipment_of(
+        TrainParams.model_validate(
+            {**C1.wsd_bundle(out, b, init, floor=None)["params"], "num_gpus": gpus, "gpus": gpus}
+        )
+    )
+    rep = {
+        "inputs": {
+            "train": FX.ref(out, b)["content_id"],
+            "init": FX.ref(out, init)["content_id"],
+        },
+        "equipment": eq,
+    }
     pf = FX.commit(
         out,
         tool="cpt",
-        name="c3-preflight",
+        name="c3-preflight" if gpus == 1 else f"c3-preflight-g{gpus}",
         type_="cpt_preflight",
-        params={"k": "pf"},
-        write=lambda d: (d / "report.json").write_text("{}"),
+        params={"k": "pf", "gpus": gpus},
+        write=lambda d: (d / "report.json").write_text(json.dumps(rep)),
         parents=[],
     )
+    if gpus != 1:  # 장 수가 다른 점검(분할 순위 둘 — 재개 시험 fsdp_n)
+        return {"preflight": FX.ref(out, pf)}
     pr = FX.commit(
         out,
         tool="eval",
@@ -109,7 +124,7 @@ def series_bundle(
     floor: str | None = "hundredth",
     **over: Any,
 ) -> dict[str, Any]:
-    names = {r: f"c3-{tag}-{r}" for r in checks.COMMAND_ROLES[command]}
+    names = {r: f"c3-{tag}-{r.replace('_', '-')}" for r in checks.COMMAND_ROLES[command]}  # 산출물 이름에 밑줄 불가(역할 train_state)
     bd = C1.wsd_bundle(out, b, init, floor=floor if command != "stable" else None, names=names)
     p = bd["params"]
     p.update(ctrl)
@@ -132,7 +147,7 @@ def _fails(plan) -> set[tuple[str, str]]:
 def test_command_fit_and_control_inputs(tmp_path):
     out = tmp_path / "o"
     b, init = C1._phased_world(out)
-    ctrl = _ctrl(out)
+    ctrl = _ctrl(out, b, init)
     ok_st = series_bundle(out, b, init, "stable", "s", ctrl)["params"]
     ok_pt = series_bundle(out, b, init, "pretrain", "p", ctrl)["params"]
     assert not _fails(checks.precheck(ok_st, out, command="stable"))
@@ -229,7 +244,7 @@ def test_resume_same_rejects_tampered_state(tmp_path):
     """이어 학습 대조(edges.resume_same): 맞는 상태는 통과, 한 칸씩 바꾼 상태는 거부(장 수는 param_invalid)."""
     out = tmp_path / "o"
     b, init = C1._phased_world(out)
-    ctrl = _ctrl(out)
+    ctrl = _ctrl(out, b, init)
     raw = series_bundle(out, b, init, "pretrain", "r", ctrl)["params"]
     p = TrainParams.model_validate(raw)
     plan0 = checks.precheck(raw, out, command="pretrain")
@@ -245,7 +260,7 @@ def test_resume_same_rejects_tampered_state(tmp_path):
     }
     cases = {
         "good": (good, None),
-        "digest": ({**good, "params_digest": "sha256:" + "0" * 64}, "input_invalid"),
+        "digest": ({**good, "params_digest": "0" * 64}, "input_invalid"),
         "step": ({**good, "step": a - 2, "tokens_seen": (a - 2) * 32}, "input_invalid"),
         "binidx": ({**good, "binidx": "merkle:sha256:" + "1" * 64}, "input_invalid"),
         "phase": ({**good, "phase_at_end": "anneal"}, "input_invalid"),
@@ -358,7 +373,8 @@ def c3_world(tmp_path_factory):
         main=C1._docs(11, 120, eos=sep, mean_len=12),
         anneal=C1._docs(12, 30, eos=sep, mean_len=12),
     )
-    ctrl = _ctrl(out)
+    ctrl = _ctrl(out, b, init)
+    _ctrl(out, b, init, gpus=2)
     return w, out, init, b, ctrl
 
 
@@ -377,7 +393,7 @@ def _fresh_root(w: Path, tag: str) -> Path:
             for d in (
                 top.iterdir()
             ):  # cpt 아래는 제어 입력 대역(c3-preflight)만 — 학습 산출은 루트마다 새로
-                if d.name == "c3-preflight":
+                if d.name.startswith("c3-preflight"):
                     shutil.copytree(d, dst / "cpt" / d.name, symlinks=True)
     return dst
 
@@ -387,9 +403,10 @@ def _in(root: Path, art: Path) -> Path:
     return root / art.relative_to(art.parents[2])
 
 
-def _ctrl_in(root: Path, w: Path) -> dict[str, Any]:
+def _ctrl_in(root: Path, w: Path, gpus: int = 1) -> dict[str, Any]:
+    name = "c3-preflight" if gpus == 1 else f"c3-preflight-g{gpus}"
     return {
-        "preflight": FX.ref(root, next((root / "cpt" / "c3-preflight").iterdir())),
+        "preflight": FX.ref(root, next((root / "cpt" / name).iterdir())),
         "probe": FX.ref(root, next((root / "eval" / "c3-probe").iterdir())),
     }
 
@@ -419,7 +436,7 @@ def chain(request, c3_world):
     )
     _ok(rb)
     sa, sb = _status(runs / "a"), _status(runs / "b")
-    st = root / sb["state"]
+    st = root / sb["train_state"]
     rc = run_cmd(
         "pretrain",
         series_bundle(root, b, init, "pretrain", "c", ctrl, resume_from=FX.ref(root, st)),
@@ -446,7 +463,7 @@ def test_stable_then_resume_equals_uninterrupted(chain):
             root / sa["points"] / "points" / str(pt["tokens_seen"]) / "model"
         ) == _weights(src / "points" / str(pt["tokens_seen"]) / "model"), pt
     assert _weights(root / sa["merged"] / "model") == _weights(root / sc["merged"] / "model")
-    meta = json.loads((root / sb["state"] / "state.json").read_text())
+    meta = json.loads((root / sb["train_state"] / "state.json").read_text())
     assert meta["phase_at_end"] == "stable" and meta["format"] == (
         "torch_save" if path == "single" else "dcp"
     )
@@ -571,14 +588,14 @@ def test_kill_and_resume_equals_uninterrupted(c3_world, path, gpus):
         _in(ref_root, init),
         "pretrain",
         "k",
-        _ctrl_in(ref_root, w),
+        _ctrl_in(ref_root, w, gpus),
         **over,
     )
     _ok(run_cmd("pretrain", bd_ref, ref_root, rr, path=path))
     root = _fresh_root(w, f"kill-{path}")
     rk = w / f"runs-kill-{path}"
     bd = series_bundle(
-        root, _in(root, b), _in(root, init), "pretrain", "k", _ctrl_in(root, w), **over
+        root, _in(root, b), _in(root, init), "pretrain", "k", _ctrl_in(root, w, gpus), **over
     )
     r1 = run_cmd(
         "pretrain", bd, root, rk / "1", path=path, env={"PMODEL_CPT_BREAK": "kill_after_state:20"}
@@ -591,7 +608,7 @@ def test_kill_and_resume_equals_uninterrupted(c3_world, path, gpus):
     _ok(r2)
     s_ref, s2 = _status(rr), _status(rk / "2")
     res = json.loads((root / s2["trace"] / "logs" / "resume.json").read_text())
-    assert res["resumed_from_step"] == 20, res
+    assert res["restarted_at_step"] == 20, res  # C4: 끊긴 같은 run 의 재시작 걸음(옛 이름 resumed_from_step — cpt.md §15.22 ③)
     tr_ref = (ref_root / s_ref["trace"] / "trace.jsonl").read_text()
     tr2 = (root / s2["trace"] / "trace.jsonl").read_text()
     if gpus == 1:  # 한 장·한 순위 — 바이트 같음(§15.7)
@@ -636,7 +653,7 @@ def test_drop_eos_refused_and_rewarm_refused(c3_world, chain):
     )
     assert r.returncode == 1, r.stderr[-3000:]
     st = json.loads((rd / "status.sample.json").read_text())
-    assert st["error_type"] == "postcheck_failed" and "cpt.eos_preserved" in st["message"], st[
+    assert st["error_type"] == "postcheck_failed" and "checkpoint.eos_preserved" in st["message"], st[
         "message"
     ][:500]
     # 재가열 거부 유지 — 바닥까지 내린 final(phase_at_end = anneal)에서 pretrain 을 처음부터(예열) → rewarm_forbidden
