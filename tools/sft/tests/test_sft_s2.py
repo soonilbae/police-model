@@ -195,7 +195,11 @@ def test_judge_mapping_and_boundaries():
         PF.judge(_detail(**{"⑦": {"memory": {**m, "rel_diff": -0.31}, "mfu": 0.3}}))[0]["⑦"]
         == "fail"
     )
-    assert PF.judge(_detail(**{"⑧": {"applicable": True, "why": "S3 대기"}}))[0]["⑧"] == "report"
+    # ⑧ — S3 에서 「S3 대기」 보고를 풂: LoRA 인데 잰 값이 없으면 실패(없음 ≠ 통과), 상대 2e-3 정확히 통과
+    assert PF.judge(_detail(**{"⑧": {"applicable": True, "why": "S3 대기"}}))[0]["⑧"] == "fail"
+    l8 = {"applicable": True, "rel_diff": 2e-3, "tolerance": 2e-3}
+    assert PF.judge(_detail(**{"⑧": l8}))[0]["⑧"] == "pass"
+    assert PF.judge(_detail(**{"⑧": {**l8, "rel_diff": 2.1e-3}}))[0]["⑧"] == "fail"
     ok9 = {
         "status": "run",
         "by_part": {"forgetting_watch": {"agree_share": 0.99}},

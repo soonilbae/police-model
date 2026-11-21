@@ -604,12 +604,12 @@ def test_real_pair_vocab_inclusion_passes(world, init_kind):
         ("shares", {"rec_kw": {"shares_ok": False}}, "input_invalid"),
         ("unmarked", {"cs_kind": "unmarked"}, "template_unmarked"),
         ("lr_null", {"b_over": {"lr": None}}, "param_value_missing"),
-        (
+        (  # S3 에서 LoRA 경로가 구현됨 — 남은 미구현 값은 dropout ≠ 0(params.lora_fit, D2-0597)
             "lora",
             {
                 "b_over": {
                     "training_method": "lora",
-                    "lora": {"r": 8, "alpha": 16, "targets": "all_linear", "dropout": 0.0},
+                    "lora": {"r": 8, "alpha": 16, "targets": "all_linear", "dropout": 0.1},
                 }
             },
             "param_value_not_implemented",

@@ -68,5 +68,14 @@ def probe_rotate() -> bool:
     return "probe_rotate" in _items()
 
 
+def lora_break() -> str | None:
+    """`lora_break:<무엇>` — LoRA 경로 음성 대조(구현 회차 S3 — cpt C-lora 와 같은 이름): no_scale = 병합 배율(alpha ÷ r)을 빼고 W + B · A 로 내보냄
+    (출발 전 점검 ⑧·sft.lora_merged 가 잡아야 함 — 어댑터 파일·설정은 그대로) · adapter_sha = checkpoint.json training.adapter_sha256 을 틀리게 적음(sft.lora_merged)."""
+    for v in _items():
+        if v.startswith("lora_break:"):
+            return v.split(":", 1)[1]
+    return None
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

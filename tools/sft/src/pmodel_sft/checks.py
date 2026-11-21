@@ -54,7 +54,7 @@ ENGINE_DISTS = (
     "accelerate",
     "huggingface-hub",
 )
-IMPLEMENTED = {"training_method": ["full"], "generation_template_required": [True]}
+IMPLEMENTED = {"training_method": ["full", "lora"], "generation_template_required": [True]}
 #: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값
 CACHE_IGNORE = ("headroom_share", "resume_every_steps", "gpu_peak_tflops")
 OUTDATED: dict[str, str] = {}
@@ -133,6 +133,8 @@ ORDER_KEYS = (
     "too_long",
     "epoch_order_sha256",
 )
+#: checkpoint.json training 의 LoRA 칸(sft.md §14 — LoRA 산출만, 전체 학습 산출에는 없음)
+TRAINING_LORA_KEYS = ("lora", "scale", "adapter_sha256")
 TRAINING_KEYS = (
     "kind",
     "method",
@@ -184,6 +186,9 @@ class Plan:
     probe_doc: dict[str, Any] | None = None
     probe_lines: list[dict[str, Any]] = field(default_factory=list)
     probe_batch: dict[str, int] | None = None
+    #: LoRA(sft.md §6.2 — 구현 회차 S3): 대상 층 → (out, in) · 어댑터 매개변수 수 P_a(전체 학습이면 None)
+    lora_shapes: dict[str, tuple[int, int]] = field(default_factory=dict)
+    lora_params: int | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -292,8 +297,11 @@ def memory_estimate_bytes(
     activation_checkpointing: bool,
     tie_embeddings: bool,
     fused_loss: bool,
+    lora: dict[str, int] | None = None,
 ) -> int:
-    """장당 필요 바이트(cpt §13.4 식의 사본 — 시퀀스 하나씩 돌리므로 micro_batch = 1, 로짓·활성값은 seq_len 으로 — sft.md §13 env.memory_fit)."""
+    """장당 필요 바이트(cpt §13.4 식의 사본 — 시퀀스 하나씩 돌리므로 micro_batch = 1, 로짓·활성값은 seq_len 으로 — sft.md §13 env.memory_fit).
+    lora = {params(P_a), targets(대상 층 수), r} 이면 LoRA 식(cpt.md §15.24 ⑧ — 공용 엔진 lora.memory_bytes, sft.md §6.2 ⑤): ①′ (P × 2 + P_a × 16) ÷ N ·
+    ②′ (뿌리 + 층 2개) × 2(모은 동결 bf16 몫 — N = 1 이면 0) · 로짓·활성값 같음 · 어댑터 활성값 seq_len × r × 대상 수 × 2."""
     tokens = seq_len
     logits = (min(FUSED_LOSS_CHUNK_TOKENS, tokens) if fused_loss else tokens) * vocab * 4 * 3
     acts = (
@@ -301,10 +309,27 @@ def memory_estimate_bytes(
         if activation_checkpointing
         else tokens * hidden * layers * 34
     )
-    if num_gpus <= 1:
-        return params * 16 + logits + acts
     root = vocab * hidden * (1 if tie_embeddings else 2)
     layer = max(0, params - root) // max(1, layers)
+    if lora is not None:
+        from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+        part = LR.memory_bytes(
+            params=params,
+            lora_params=lora["params"],
+            n_targets=lora["targets"],
+            layers=layers,
+            root=root,
+            layer=layer,
+            tokens=tokens,
+            r=lora["r"],
+            num_gpus=num_gpus,
+            activation_checkpointing=activation_checkpointing,
+            frozen_bytes=2,  # 동결 기반 bf16(sft.md §6.2 ② — 계산 자료형 bf16 고정)
+        )
+        return part["state"] + part["gather"] + logits + acts + part["adapter_act"]
+    if num_gpus <= 1:
+        return params * 16 + logits + acts
     gather = (root + 2 * layer) * (2 + 4)
     return params * 16 // num_gpus + gather + logits + acts
 
@@ -536,12 +561,9 @@ def precheck(
             "param_invalid",
             f"records_per_step {p.records_per_step} 가 num_gpus {p.num_gpus} 의 배수가 아닙니다(배선이 ⌈R ÷ G⌉ × G 로 올려 적음 — sft.md §5)",
         )
-    if (p.training_method == "lora") != (p.lora is not None):
-        plan.fail(
-            "params.values",
-            "param_invalid",
-            "training_method = lora ⇔ lora 설정이 있어야 합니다(sft.md §6.2)",
-        )
+    why = lora_pair_problem(p)
+    if why:
+        plan.fail("params.lora_fit", "param_invalid", why)
     # params.implemented
     for k, allowed in IMPLEMENTED.items():
         if getattr(p, k) not in allowed:
@@ -892,6 +914,8 @@ def precheck(
             )
         else:
             plan.notes.append(f"GPU: {name} (보이는 장치 {n}, 앞 {p.num_gpus}장)")
+    # params.lora_fit(나머지 — init 가중치 머리에서 대상 층·r)
+    lora_mem = lora_fit_check(plan, p)
     # env.memory_fit
     try:
         cfg_full = _json(plan.init_dir / "model" / "config.json")
@@ -921,6 +945,7 @@ def precheck(
         activation_checkpointing=p.memory.activation_checkpointing,
         tie_embeddings=bool(cfg.get("tie_word_embeddings", True)),
         fused_loss=p.memory.fused_loss,
+        lora=lora_mem,
     )
     plan.memory_estimate_gb = round(est / 1e9, 3)
     if est > (1 - p.headroom_share) * p.gpu_memory_gb * 1e9:
@@ -929,10 +954,8 @@ def precheck(
             "memory_insufficient",
             f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {round((1 - p.headroom_share) * 100)}%",
         )
-    # env.disk_free — 내보내기(bf16) + 재개 상태 둘(fp32 가중치·Adam) × 1.2
-    need = n_par * 2 + (
-        n_par * 16 if command == "preflight" else (n_par * 16 * 2 if p.resume_every_steps else 0)
-    )
+    # env.disk_free — 내보내기(bf16) + 재개 상태 둘(fp32 가중치·Adam) × 1.2 · LoRA 는 내보내기 = 병합 가중치 + 어댑터, 재개 상태 = 어댑터 몫만
+    need = disk_need_bytes(n_par, plan.lora_params, command, p.resume_every_steps)
     try:
         import shutil  # noqa: PLC0415
 
@@ -979,6 +1002,136 @@ def precheck(
                     plan.hits[role] = hit
                     plan.notes.append(f"{role}: 같은 derivation_key 의 완성본을 재사용({why})")
     return plan
+
+
+DISK_RULE_FULL = "매개변수 × (2 바이트 내보내기 + 16 바이트 × 재개 상태 둘 — preflight 는 하나)"
+DISK_RULE_LORA = "LoRA(sft.md §6.2 ④): (매개변수 + 어댑터 매개변수) × 2 바이트 내보내기 + 어댑터 매개변수 × 16 바이트 × 재개 상태 둘(preflight 는 하나)"
+
+
+def disk_need_bytes(
+    n_par: int, lora_params: int | None, command: str, resume_every: int | None
+) -> int:
+    """env.disk_free 의 어림(× DISK_MARGIN 은 부르는 쪽) — 전체 학습은 판 1 식 그대로, LoRA 는 학습 상태가 어댑터 몫만."""
+    if lora_params is None:
+        return n_par * 2 + (
+            n_par * 16 if command == "preflight" else (n_par * 16 * 2 if resume_every else 0)
+        )
+    return (n_par + lora_params) * 2 + (
+        lora_params * 16
+        if command == "preflight"
+        else (lora_params * 16 * 2 if resume_every else 0)
+    )
+
+
+def lora_pair_problem(p: SftParams) -> str | None:
+    """training_method = lora ⇔ lora 가 있음(sft.md §6.2 ① — params.lora_fit 의 짝 검사)."""
+    if (p.training_method == "lora") != (p.lora is not None):
+        return (
+            f"training_method = {p.training_method} 인데 lora 설정이 {'없습니다' if p.lora is None else '있습니다'} — "
+            "training_method = lora ⇔ lora{r, alpha, targets, dropout} 가 있어야 합니다(config sft.lora_arm·sft.instruct_start — sft.md §6.2)"
+        )
+    return None
+
+
+def lora_fit_check(plan: Plan, p: SftParams) -> dict[str, int] | None:
+    """params.lora_fit(sft.md §13 — cpt §15.24 ⑨ 와 같음): dropout 구현(0 만 — D2-0597) · init 가중치(safetensors 머리)에서 고른 대상 층이 있고
+    r ≤ 대상 층의 min(in, out). 통과하면 메모리 식 재료 {params(P_a), targets, r} 를 돌려주고 plan.lora_shapes·lora_params 를 채움. 짝 어긋남은 앞에서 이미 적음."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    if lora_pair_problem(p) is not None or p.lora is None:
+        return None
+    if float(p.lora.dropout) not in LR.IMPLEMENTED_DROPOUT:
+        plan.fail(
+            "params.lora_fit",
+            "param_value_not_implemented",
+            f"lora.dropout = {p.lora.dropout} 는 이 판에서 구현되지 않았습니다(구현: 0 — 결정적 학습 경로, D2-0597). "
+            "config.local.yaml 에 sft.lora_arm.adapter.dropout: 0 을 적습니다",
+        )
+        return None
+    assert plan.init_dir is not None
+    try:
+        shapes = LR.target_shapes(LR.safetensors_shapes(plan.init_dir / "model"), p.lora.targets)
+    except (OSError, ValueError) as e:
+        plan.fail("params.lora_fit", "input_invalid", f"init 가중치 머리를 읽지 못함 — {e}")
+        return None
+    spec = LR.spec_of(p.lora.model_dump())
+    probs = LR.fit_problems(shapes, spec)
+    for m in probs:
+        plan.fail(
+            "params.lora_fit",
+            "param_value_not_implemented" if not shapes else "param_invalid",
+            f"LoRA 설정이 init 모델에 맞지 않습니다 — {m}",
+        )
+    if probs:
+        return None
+    plan.lora_shapes = shapes
+    plan.lora_params = LR.trainable_params(shapes, spec.r)
+    return {"params": plan.lora_params, "targets": len(shapes), "r": spec.r}
+
+
+def lora_measure(plan: Plan, p: SftParams) -> dict[str, Any] | None:
+    """measure sft.lora(sft.md §15 — {r, alpha, targets, dropout, trainable_params, trainable_share}) — 전체 학습이면 None(재지 않음).
+    trainable_share 의 분모 = init checkpoint.json params(전체 매개변수 — 0 이면 null)."""
+    if p.lora is None or plan.lora_params is None:
+        return None
+    total = int(plan.init_meta.get("params") or 0)
+    return {
+        **p.lora.model_dump(mode="json"),
+        "trainable_params": plan.lora_params,
+        "trainable_share": (plan.lora_params / total) if total else None,
+    }
+
+
+def training_lora_meta(p: SftParams, adapter_sha256: str | None) -> dict[str, Any]:
+    """checkpoint.json training 의 LoRA 칸(sft.md §14 — lora{r, alpha, targets, dropout} · scale = alpha ÷ r · adapter_sha256). 전체 학습은 빈 dict(칸 없음)."""
+    if p.lora is None:
+        return {}
+    return {
+        "lora": p.lora.model_dump(mode="json"),
+        "scale": p.lora.alpha / p.lora.r,
+        "adapter_sha256": adapter_sha256,
+    }
+
+
+def lora_artifact_problems(art: Path, p: SftParams, init_dir: Path | None) -> list[str]:
+    """sft.lora_merged · sft.lora_adapter_shape(sft.md §10 ⑥ — cpt §15.24 ⑨ 와 같은 뜻, 이름 앞머리만 도구 범위). 전체 학습 산출이면 training 의 LoRA 칸·adapter/ 가
+    없어야 함. LoRA 산출이면 training.lora·scale·adapter_sha256(= 어댑터 파일 sha256) · 어댑터 층·모양 = lora 파라미터 · 표본 층 셋의 병합 가중치 = init + 배율 · B · A."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    try:
+        tr = _json(art / "checkpoint.json").get("training") or {}
+    except (OSError, ValueError) as e:
+        return [f"sft.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+    if p.lora is None:
+        probs = []
+        extra = [k for k in TRAINING_LORA_KEYS if k in tr]
+        if extra:
+            probs.append(
+                f"sft.lora_merged: 전체 학습 산출의 checkpoint.json training 에 LoRA 칸 {extra} 가 있음(LoRA 산출만 — sft.md §14)"
+            )
+        if (art / "adapter").exists():
+            probs.append("sft.lora_adapter_shape: 전체 학습 산출에 adapter/ 가 있음")
+        return probs
+    ad = art / "adapter"
+    if not (ad / LR.ADAPTER_WEIGHTS).is_file():
+        return [f"sft.lora_adapter_shape: adapter/{LR.ADAPTER_WEIGHTS} 가 없음"]
+    probs = []
+    want = training_lora_meta(p, LR.file_sha256(ad / LR.ADAPTER_WEIGHTS))
+    got = {k: tr.get(k) for k in TRAINING_LORA_KEYS}
+    if got != want:
+        probs.append(
+            f"sft.lora_merged: checkpoint.json training 의 LoRA 칸 {got!r} ≠ {want!r}(adapter_sha256 = 어댑터 파일 sha256)"
+        )
+    if init_dir is None:
+        return [*probs, "sft.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
+    spec = LR.spec_of(p.lora.model_dump())
+    base = init_dir / "model"
+    probs += LR.adapter_shape_problems(
+        ad, spec, LR.safetensors_shapes(base), check="sft.lora_adapter_shape"
+    )
+    if not probs:
+        probs += LR.merged_problems(art / "model", base, ad, spec, check="sft.lora_merged")
+    return probs
 
 
 def _survey_findings(plan: Plan, sv: D.Survey, p: SftParams) -> None:
@@ -1182,12 +1335,18 @@ def final_problems(
             f"checkpoint.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
         )
     tr = meta.get("training")
+    want_keys = TRAINING_KEYS + (TRAINING_LORA_KEYS if p.lora is not None else ())
     if (
         not isinstance(tr, dict)
-        or [k for k in TRAINING_KEYS if k not in tr]
+        or [k for k in want_keys if k not in tr]
         or tr.get("kind") != "sft"
+        or tr.get("method") != p.training_method
     ):
-        probs.append(f"checkpoint.meta_shape: training 칸이 sft 꼴이 아님(키 {TRAINING_KEYS})")
+        probs.append(
+            f"checkpoint.meta_shape: training 칸이 sft 꼴이 아님(키 {want_keys} · method = {p.training_method})"
+        )
+    # sft.lora_merged · sft.lora_adapter_shape(sft.md §10 ⑥)
+    probs += lora_artifact_problems(art, p, init_dir)
     if init_dir is None or src_dir is None:
         probs.append("sft.template_carried: 입력 init·틀 출처를 출력 루트에서 찾지 못함")
         return probs

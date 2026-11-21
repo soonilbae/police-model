@@ -9,6 +9,8 @@
   1 회 — 첫 걸음 전 init 가중치로 ② 걸음 1 기록의 모델 자신의 손실 · ③ 분포 격차 표본 손실 · ⑨ 망각 문항 채점(받으면) → 걸음 1…n 학습 ·
          걸음 k 에 재개 상태 · 걸음 n 가중치를 작업 자리로 내보냄(⑥). 학습 전 자기 점검(기록 경계 — ④)은 엔진이 언제나 함.
   2 회 — 상태 k 에서 k+1…n 다시 → 1 회와 대조(⑤ — 한 장 바이트 같음 · 여러 장 손실 허용오차).
+  ⑧(LoRA 만 — 구현 회차 S3): 1 회 마지막 걸음 뒤 어댑터를 단 모델의 걸음 n 기록 손실(엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 같은 기록 손실
+  (engine.merged_probe_loss) — 상대 LORA_MERGE_REL_TOL 안. 전체 학습은 「해당 없음 → pass」.
 판정은 `judge` 한 곳 — 사후 검사 `sft.preflight_recompute` 가 같은 함수로 measure 에서 다시 낸다.
 """
 
@@ -34,6 +36,8 @@ CHECK_IDS = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨")
 FIRST_LOSS_REL_TOL = 2e-3
 #: ⑤ 여러 장 재개 동일성의 손실 곡선 허용(cpt §13.5 — bf16). 한 장은 바이트 같음
 RESUME_REL_TOL = 2e-3
+#: ⑧ 어댑터를 단 모델 대 병합 가중치 모델의 같은 기록 손실 — 상대 허용(bf16, sft.md §6.2 ⑤ · cpt §15.24 ⑦)
+LORA_MERGE_REL_TOL = 2e-3
 #: ⑦ 장당 최대 메모리 실측 대 사전 검사 식 — 상대 ±30%
 MEMORY_REL_TOL = 0.30
 #: ③ 분포 격차 고정 표본 — sha256("<seed>:gap:<id>") 순 앞 이만큼(sft.md §8.3)
@@ -175,11 +179,18 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
         if flags:
             why["⑦"] = "; ".join(flags)
     c8 = m.get("⑧") or {}
-    if c8.get("applicable"):
-        res["⑧"] = "report"
-        why["⑧"] = c8.get("why") or "LoRA 병합 동일성 — 구현 회차 S3 대기"
-    else:
+    if c8.get("applicable") is False:
+        res["⑧"] = "pass"  # 전체 학습 — 해당 없음
+    elif c8.get("rel_diff") is not None and c8["rel_diff"] <= c8.get(
+        "tolerance", LORA_MERGE_REL_TOL
+    ):
         res["⑧"] = "pass"
+    else:  # LoRA 인데 잰 값이 없음(없음 ≠ 통과) 또는 허용을 넘음
+        res["⑧"] = "fail"
+        why["⑧"] = (
+            f"어댑터를 단 모델의 손실 {c8.get('loss_adapter')} 과 내보낸 병합 가중치 모델의 같은 기록 손실 {c8.get('loss_merged')} 이 "
+            f"상대 {c8.get('rel_diff')} 만큼 다름(허용 {c8.get('tolerance', LORA_MERGE_REL_TOL)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
+        )
     c9 = m.get("⑨") or {}
     if c9.get("status") == "run":
         from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
@@ -274,6 +285,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         _copy_template_source,
         _PrecheckFailed,
         _write_common,
+        lora_spec,
     )
 
     names = {**DEFAULT_OUTPUTS, **(bundle.get("outputs") or {})}
@@ -333,6 +345,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "device": "cuda",
         "scratch": str(scratch),
         "loss_scale": knobs.loss_scale(),
+        "lora": lora_spec(p, None),
     }
 
     def ck(tag: str, first: int, **kw: Any) -> dict[str, Any]:
@@ -375,6 +388,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     r1 = engine(
         {
             "out_model_dir": str(export / "model"),
+            "lora": lora_spec(p, export / "adapter", merge_probe=True),
             "ref_first": True,
             "gap_records": gap,
             "probe": probe_spec,
@@ -405,9 +419,14 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     # ⑥ 내보낸 시험 체크포인트(작업 자리 — 산출 아님): 틀 출처 바이트·checkpoint.json → §10 검사 1~6 + 고정 문항 렌더
     tr1 = r1["trace"]
     tokens_n = sum(r["tokens"] for r in tr1)
+    adapter_sha = None
+    if p.lora is not None:
+        from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+        adapter_sha = LR.file_sha256(export / "adapter" / LR.ADAPTER_WEIGHTS)
     _copy_template_source(plan.src_dir, export)
     _break_exports(export / "model")
-    write_json(export / "checkpoint.json", _ckpt_meta(plan, n, tokens_n))
+    write_json(export / "checkpoint.json", _ckpt_meta(plan, n, tokens_n, adapter_sha))
     c6_probs = checks.final_problems(
         export, p, plan.src_m.get("tokenizer_line"), plan.init_dir, plan.src_dir
     )
@@ -458,17 +477,32 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     }
     exact = p.num_gpus == 1 and not knobs.nondeterministic()
     c5 = _resume_check(tr1, r2["trace"], k, n, exact=exact)
-    c6 = {"problems": c6_probs, "render": render, "checks": "sft.md §10 1~6(LoRA 6 은 해당 없음)"}
+    c6 = {
+        "problems": c6_probs,
+        "render": render,
+        "checks": "sft.md §10 1~7"
+        + (
+            "(6 LoRA — sft.lora_merged·sft.lora_adapter_shape 포함)"
+            if p.lora is not None
+            else "(6 은 LoRA 칸·adapter/ 가 없는지만)"
+        ),
+    }
     steps_secs = list(r1.get("step_seconds") or [])
     thr_secs = steps_secs[1:] if len(steps_secs) > 1 else steps_secs
     thr_toks = [r["tokens"] for r in (tr1[1:] if len(tr1) > 1 else tr1)]
     tok_s = round(sum(thr_toks) / sum(thr_secs), 1) if thr_secs and sum(thr_secs) else None
     n_par = int(plan.init_meta.get("params") or 0)
-    mfu = 6 * n_par * tok_s / (p.num_gpus * p.gpu_peak_tflops * 1e12) if tok_s and n_par else None
+    if plan.lora_params is None:
+        flops_tok = 6 * n_par
+        mfu_rule = "6 × 매개변수 × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — 전체 학습"
+    else:  # LoRA 근사(cpt §15.24 ⑧ — 동결 가중치의 기울기를 셈하지 않음)
+        flops_tok = 4 * n_par + 6 * plan.lora_params
+        mfu_rule = "LoRA 근사: (4 × 매개변수 + 6 × 어댑터 매개변수) × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — cpt.md §15.24 ⑧"
+    mfu = flops_tok * tok_s / (p.num_gpus * p.gpu_peak_tflops * 1e12) if tok_s and n_par else None
     dev = r1.get("device") or "cuda"
     est = plan.memory_estimate_gb
     meas_gb = round(float(r1.get("peak_gpu_mb") or 0.0) * 2**20 / 1e9, 3) if dev == "cuda" else None
-    disk_need = n_par * 2 + (n_par * 16 * 2 if p.resume_every_steps else 0)
+    disk_need = checks.disk_need_bytes(n_par, plan.lora_params, "train", p.resume_every_steps)
     try:
         free = shutil.disk_usage(out).free
     except OSError:
@@ -488,23 +522,46 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         },
         "tok_s": tok_s,
         "mfu": mfu,
-        "mfu_rule": "6 × 매개변수 × tok/s ÷ (num_gpus × gpu_peak_tflops × 10¹²) — 전체 학습(LoRA 4P + 6P_a 는 구현 회차 S3)",
+        "mfu_rule": mfu_rule,
         "mfu_low_flag": None,
         "mfu_low_flag_why": "「낮음」 표시 문턱이 계약에 없음 — 값만 보고(계약 질문)",
         "disk": {
             "main_run_estimate_bytes": disk_need,
             "free_bytes": free,
-            "rule": "내보내기 bf16 + 재개 상태 둘(fp32 가중치·Adam) — 보고만, 본 학습 run 의 env.disk_free 가 판정",
+            "rule": (checks.DISK_RULE_FULL if plan.lora_params is None else checks.DISK_RULE_LORA)
+            + " — 보고만, 본 학습 run 의 env.disk_free 가 판정",
         },
     }
-    c8 = {
-        "applicable": p.training_method == "lora",
-        "why": (
-            "LoRA 병합 동일성 — 구현 회차 S3 대기(training_method = lora 는 시작 전 검사가 거부)"
-            if p.training_method == "lora"
-            else "전체 학습 — LoRA 병합 동일성 해당 없음(LoRA 경로는 구현 회차 S3 대기)"
-        ),
-    }
+    if p.lora is None:
+        c8: dict[str, Any] = {
+            "applicable": False,
+            "why": "전체 학습 — LoRA 병합 동일성 해당 없음",
+        }
+    else:  # (가) 엔진 — 어댑터를 단 모델 · (나) 내보낸 병합 가중치를 새로 올린 모델, 같은 기록(걸음 n)
+        lp = (r1.get("lora") or {}).get("merge_probe") or {}
+        ids8 = list(lp.get("records") or [])
+        lm8 = (
+            E.merged_probe_loss(
+                model_dir=export / "model",
+                tok_dir=plan.tok_dir,
+                ids=ids8,
+                device=r1.get("device") or "cuda",
+            )
+            if ids8
+            else {}
+        )
+        la, lb = lp.get("loss"), lm8.get("loss")
+        c8 = {
+            "applicable": True,
+            "step": lp.get("step"),
+            "records": len(ids8),
+            "loss_tokens": lp.get("loss_tokens"),
+            "loss_adapter": la,
+            "loss_merged": lb,
+            "rel_diff": _rel(lb, la) if la is not None and lb is not None else None,
+            "tolerance": LORA_MERGE_REL_TOL,
+            "rule": "걸음 n 기록(기록마다 따로) — 어댑터를 단 모델(학습 엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 응답 토큰 손실",
+        }
     if probe_spec is not None and r1.get("probe_check") is not None:
         c9 = {"status": "run", **r1["probe_check"], "probe_seconds": r1.get("probe_seconds")}
     else:
@@ -582,7 +639,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 "last": tr1[-1]["loss"] if tr1 else None,
                 "start_response_nll": c3.get("nll"),
             },
-            "sft.lora": None,
+            "sft.lora": checks.lora_measure(plan, p),
             "sft.engine": {
                 "torch": vers.get("torch"),
                 "transformers": vers.get("transformers"),

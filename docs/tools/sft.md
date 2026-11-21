@@ -481,3 +481,52 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 ### 27.5 GPU 시험 대기
 
 실모델(주 모델 Qwen3 8B — 기반 출발 + 짝 지시 틀) preflight 한 번: ⑦ 장당 최대 메모리 실측 대 식 ±30% · tok/s·MFU(작은 R 에서 통신 몫 — §18) · ⑤ 한 장 바이트 같음(CUBLAS 결정 조건 포함) · 분할 8장 ⑤ 허용오차 · ② 가 실제 sdpa·flash 경로·융합 손실에서 상대 2e-3 안 · ⑨ 를 eval 이 낸 실제 forgetting_probe(render-3)와 대조 · 학습 계획의 예상 장비 시간 대 실제 본 학습.
+
+
+## 28. 구현 회차 S3 = S-lora(2026-11-21 · tool-builder) — 구현 절
+
+> 범위: `training_method = lora`(§6.2) · 파라미터 `lora`(S1 부터 있던 칸 — 기본 null, 정체 불변) · `final` = 병합 가중치 `model/` + `adapter/`(PEFT 꼴) · 재개 = 어댑터·옵티마이저·난수만 · 시작 전 `params.lora_fit`·LoRA 메모리·디스크 식 · 종료 `sft.lora_merged`·`sft.lora_adapter_shape`(§10 ⑥) · measure `sft.lora` · preflight ⑧ 병합 동일성(「S3 대기」 풂)·⑦ LoRA 근사 MFU · 공용 엔진 사본 tr-2 → **tr-4**. 계약 본문은 고치지 않았다.
+
+### 28.1 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s11_finetune/run.py`·`dsm/tools/train/` 와 `s08_select/stage.yaml` 다시 읽음)
+
+| 갈래 | v1 의 것 | 이 도구 |
+|---|---|---|
+| 가져옴 | 없음 — v1 지시학습에는 LoRA 경로가 없었다(`s11_finetune`·`tools/train` 에 lora·peft 없음 ㉠ grep). 사전학습 쪽 G-lora 갈래도 D-0259[7]·D-0265 로 뺐다(`s08_select/stage.yaml`) | 출발 설정은 사람 사전 파일럿(docs/research/2026-11-21_user-pilot-qwen3-4b-lora.md)·D2-0597 |
+| 버림 | 없음 | — |
+
+### 28.2 설계 범위 안의 결정(S3 — 장부 「설계 범위 안의 결정」 재료)
+
+1. **LoRA 모듈은 다시 짓지 않음(D2-0611)** — `lora.py` 는 cpt C-lora 가 지은 tr-3 본문 그대로(시험 `test_lora_module_is_the_shared_copy` — sft 사본 = cpt 사본 = 정본 바이트). 대상 층 규칙·A 초기값 흐름·B = 0·PEFT 꼴·병합 허용식·메모리 몫 식 모두 그 모듈.
+2. **공용 엔진 tr-4 = 재개 상태·내보내기(`state.Checkpointer`)에 LoRA 칸** — sft 는 S1 부터 공용 `Checkpointer` 를 쓰는데 tr-3 의 그것에는 LoRA 칸이 없었다(cpt 는 자기 `engines/state.py` 에 같은 규칙을 둠). cpt C-lora 의 `engines/state.py` LoRA 부분(한 장 model.pt 에 A·B 만 · DCP `ignore_frozen_params` + A·B 열쇠만 다시 거름 · 불러올 때 strict 끔 · `write_lora` 병합 + 어댑터 · 지점 내보내기 LoRA 갈래)을 읽어 옮김(cpt 소스 불변). `lora` 칸이 없으면 tr-3 와 같은 동작. 시험 손잡이(배율 빠짐)는 도구 env 를 읽지 않게 `lora.break_no_scale` 칸으로 받음. **cpt 사본은 tr-3 그대로**(cpt 는 이 `Checkpointer` 를 쓰지 않음 — 뒤처짐은 보고만).
+3. **동결 기반 = bf16 고정**(§6.2 ② 글자 그대로 — sft 는 계산 자료형 파라미터가 없음). 그래서 한 장 경로에서도 임베딩·정규화가 bf16 저장이라 **LoRA 의 첫 걸음 손실은 같은 run 의 기반 손실과 같지만(점검 ② 상대 2.1e-8 ㉠) 전체 학습 run(fp32 주 가중치)의 첫 손실과는 bf16 저장 반올림만큼 다름**(상대 7.2e-6 ㉠ — cpt C-lora (다) 와 같은 현상).
+4. **옵티마이저 상수** = `SFT_OPT_V1` 그대로 — 가중치 감쇠가 이미 0.0 이라 D2-0611 조율자 선택(LoRA 어댑터 감쇠 0)을 바꿀 것 없이 만족. 옵티마이저·기울기 자르기 대상 = 어댑터 매개변수만(전체 학습은 이전과 같은 목록 — 바이트 그대로).
+5. **분할 경로** — 어댑터는 `fully_shard` 전에 닮(모든 순위 같은 A). 층 묶음 하나에 동결 bf16·어댑터 fp32 가 섞여 분할됨(cpt 와 같음 — FSDP2 는 학습 매개변수 자료형만 맞으면 됨).
+6. **점검 ⑧ 의 묶음 = 걸음 n(마지막 걸음)의 기록 R 개, 기록마다 따로** — (가) 학습 엔진의 어댑터 단 모델 · (나) 내보낸 병합 가중치를 새로 올린 모델(매개변수 bf16 + autocast — 학습 쪽 동결 bf16 + autocast 와 같은 꼴), 둘 다 ② 와 같은 기준 함수(transformers 순전파 + labels — 응답 토큰만). 상대 `LORA_MERGE_REL_TOL = 2e-3`. 전체 학습은 「해당 없음 → pass」, LoRA 인데 잰 값이 없으면 **fail**(없음 ≠ 통과 — S2 의 「S3 대기 → report」 를 풂). checks 열쇠는 ①~⑨ 그대로(cpt 는 LoRA 만 ⑨ 를 더하지만 sft 는 계약 표에 ⑧ 이 처음부터 있음).
+7. **params.lora_fit** = 짝(이전 `params.values` 줄을 이 이름으로 옮김 — 계약 §13 표의 자리) · dropout 0 만(`param_value_not_implemented`) · init 가중치 머리에서 고른 대상 층이 있음(없으면 `param_value_not_implemented`) · r ≤ min(in, out)(`param_invalid`). 대상 셋(all_linear·attention·qv) 모두 받음(공용 모듈이 셋 다 구현 — cpt 와 같음). 엔진이 단 어댑터 매개변수 수 ≠ 시작 전 검사가 센 P_a 면 `internal_error`(대상 층 고르기가 두 자리에서 같은지).
+8. **산출 꼴** — `checkpoint.json.training` 에 `lora{r, alpha, targets, dropout}` · `scale`(alpha ÷ r) · `adapter_sha256`(어댑터 파일 sha256) — §14·types.toml 주석 글자대로(cpt 는 scale 을 lora 안에 둠 — 계약 질문 ②). 전체 학습 산출에는 세 칸이 없음(바이트 그대로). `adapter_config.json.base_model_name_or_path` = init content_id(절대 경로 없음).
+9. **measure `sft.lora`** = 계약 §15 의 여섯 칸 `{r, alpha, targets, dropout, trainable_params, trainable_share}`(분모 = init `checkpoint.json params` — 0 이면 null). cpt 의 `scale`·`target_layers` 는 더하지 않음(계약 질문 ③).
+10. **메모리 식** = cpt §15.24 ⑧ 의 LoRA 식(공용 `lora.memory_bytes` — 동결 바이트 2, 로짓·활성값은 `seq_len`) · **디스크** = (P + P_a) × 2 내보내기 + P_a × 16 × 재개 상태 둘(preflight 는 하나). 8B 모양 r 256 all_linear 의 P_a = 698,351,616(cpt 시험 0.698B 와 같음 ㉠).
+11. **시험 손잡이** `lora_break:no_scale`(병합만 배율 1 — 어댑터 파일·설정 그대로) · `lora_break:adapter_sha`(training.adapter_sha256 을 틀리게) — cpt 와 같은 이름.
+12. **기존 시험 두 줄 갱신**(구현이 뜻을 바꾼 자리): S1 `test_precheck_rejections[lora]` 는 「LoRA 미구현」 대신 dropout 0.1(남은 미구현 값)로 · S2 판정 시험의 「⑧ 적용 + 값 없음 → report」 를 「→ fail」 로(정확히 2e-3 통과 · 2.1e-3 실패 줄 더함).
+
+### 28.3 실측(㉠ 2026-11-21 — CPU 작은 무작위 Qwen3 · 기록 40 · R 4 · 2바퀴 = T 20 · LoRA r 8 · alpha 32 · all_linear · lr 1e-2)
+
+- 어댑터 매개변수 4,096(층 2 × 대상 7 — 몫 0.0016) · 병합 가중치의 대상 밖 텐서 = init 바이트 그대로, 대상 14 텐서는 바뀜 · 어댑터 텐서 28.
+- preflight 점검표 ① pass · ② pass(상대 2.1e-8) · ③ report · ④ pass · ⑤ pass(바이트) · ⑥ pass · ⑦ report(CPU) · **⑧ pass(어댑터 11.730480 대 병합 11.730484, 상대 4.1e-7)** · ⑨ report.
+- 음성 대조: `lora_break:no_scale` → train `postcheck_failed`(`sft.lora_merged` 표본 층 셋 최대 차 0.13~0.19) · preflight ⑥(같은 검사)·**⑧(상대 8.8e-3 > 2e-3)** 실패 산출 없음 · `lora_break:adapter_sha` → `sft.lora_merged`. 모듈 단위(train-hf): B = 0 로짓 바이트 같음 · 전역 난수 안 씀 · 기울기 28 개 모두 어댑터 · 동결 bf16 · 어댑터 fp32 · 병합 손실 상대 2.0e-6 · 배율 빠진 병합 6.5e-4. **⑧ 의 감도는 어댑터가 배운 크기에 달림**(위 단위 시험의 덜 배운 B 는 6.5e-4 < 2e-3 — cpt C-lora 의 ⑨ 와 같은 한계) → 실제 방어선은 ⑥·종료 검사의 가중치 다시 셈(`sft.lora_merged`).
+- 손실 가림·패킹·순서 = 전체 학습 경로: trace 의 걸음별 기록·토큰·손실 토큰·lr · `data_order.json` 바이트 · measure `sft.records`·`sft.tokens`·`sft.steps` 같음. 끊고 재개(걸음 9 에서 죽임 → 다시) = 끊지 않음(병합 가중치·어댑터·trace 바이트 · content_id 같음) · 재개 상태 model.pt = 어댑터 28 텐서 fp32 만. 분할 2 순위(CPU gloo): 한 장과 손실 상대 2e-3 안 · 끊고 재개(DCP 어댑터만) = 끊지 않은 분할 run 허용오차 안.
+- **전체 학습 경로 바이트 그대로**: 구현 전(HEAD git archive 트리)·후 같은 fixture 로 train + preflight — final 가중치·config·generation_config·checkpoint.json·trace.jsonl·data_order.json sha 와 preflight 점검표·equipment·손실 모두 같음.
+- 시험: S3 16 통과(4분 28초) · S1·S2 기존 시험 53 통과(7분 59초) · 계약 시험(도구·타입·구조·사본) 192 통과 · 공용 엔진 사본 검사 2건 문제 0 · `pmodel status --json` 구현 전후(git archive HEAD 트리 대 작업 트리, 같은 그림자 출력 루트) 단계 120 상태 차이 0(다른 칸은 paths.origin 글자 셋) — 끝난 sft run 없음(output/sft 없음)이라 소스 지문 변경의 호환 영향 없음.
+- **데이터 검증**(data-engineer — 제품 코드 import 없는 독립 구현 ㉡ 그 보고): 8 항 통과·결함 0. 어댑터 달린 final 셋의 대상 층 **전부**(14·14·8)를 init + 배율 · B · A 로 다시 셈 — 허용 위반 0(최대 차 1.2e-3·1.8e-3·5.6e-4) · 대상 밖 텐서 바이트 같음 · 어댑터 열쇠·모양·sha·adapter_config 일치 · 전체 학습 산출에 LoRA 칸·adapter/ 없음 · 기록 순서·손실 가림을 따로 구현해 20걸음 tokens·loss_tokens 일치 · 분할 대 한 장 손실 최대 상대 6.4e-5 · ⑧ loss_merged 를 산출 병합 가중치로 상대 1e-8 재현 · MFU 식 값 일치. 남긴 것: 어댑터 파일은 bf16(학습 상태 fp32 — 하류가 어댑터를 이어 쓸 땐 병합본이 정본) · fixture 의 선언 params(2,500,000)가 실제 원소 수(2,435,696)와 달라 trainable_share 가 fixture 에서만 2.6% 어긋남 · peft 로더로 실제로 읽어 보지 못함(열쇠 꼴만).
+
+### 28.4 계약 질문(contract-designer 몫 — 이 회차는 고치지 않음)
+
+1. **`checkpoint.lora_merged` 가 types.toml 에 없다**(cpt C-lora 질문 ① 과 같음) — `postcheck_coverage` 를 지나려고 도구 범위 `sft.lora_merged` 로 둠. 선택지 (a) 지금대로 (b) types.toml `checkpoint_native` 선택 검사로 올려 cpt·sft 가 같은 이름 (c) `[tool].check_prefixes`. 추천 (b) — 같은 뜻을 두 도구가 다른 이름으로 내지 않게.
+2. **`checkpoint.json.training` 꼴이 두 도구에서 다르다** — sft 는 §14 글자대로 `{kind: "sft", method, lora{r, alpha, targets, dropout}, scale, adapter_sha256, …}`, cpt 는 `{method, lora{…, scale}, adapter_sha256}`(kind 없음). 하류가 어댑터 배율을 읽을 때 자리가 갈림. 선택지 (a) 그대로 두고 types.toml 주석에 두 꼴 (b) cpt 를 sft 꼴로(산출 꼴 변경 — cpt 판 올림) (c) sft 를 cpt 꼴로. 추천 (a) — 지금 읽는 하류가 없고, 끝난 산출 꼴을 바꾸지 않음.
+3. **measure `sft.lora` 는 여섯 칸**(§15 글자) — cpt `cpt.lora` 는 `scale`·`target_layers` 둘이 더 있음. 맞출지(sft 에 더함 / cpt 에서 뺌 / 그대로). 추천: sft 에 더함(값이 이미 있고 보고에 쓸모).
+4. **⑧ 감도**(§28.3) — 덜 배운 어댑터에서는 배율 빠진 병합도 2e-3 안에 들 수 있음. 실제 방어선은 ⑥(종료 검사 가중치 다시 셈)이라 계약 문안에 「⑧ 은 손실 경로 대조, 가중치 대조는 ⑥」 이라고 적을지.
+5. **공용 엔진 tr-4 의 `Checkpointer` LoRA 칸과 cpt `engines/state.py` 가 같은 규칙의 두 벌** — cpt 가 공용 `Checkpointer` 로 옮겨 탈 시점(cpt 다음 판 올림)을 계약에 적을지.
+
+### 28.5 GPU 시험 대기
+
+실모델(Qwen3 8B 기반 출발 + 짝 지시 틀 · r 256 · alpha 512 · all_linear — 사람 사전 파일럿 R16-4 설정): 장당 최대 메모리 실측 대 LoRA 식 ±30%(⑦) · tok/s·MFU(4P + 6P_a 근사의 실제) · ⑧ 실측 차(bf16 실모델 — 감도 포함) · nccl 분할에서 동결 bf16 + 어댑터 fp32 한 묶음(CPU gloo 로만 봄) · DCP `ignore_frozen_params` 재개 · 한 장 끊고 재개 바이트 같음(CUBLAS 결정 조건 포함) · 14B LoRA 의 H200 ×2 메모리(§18 — 전체 학습 불가, LoRA 만).

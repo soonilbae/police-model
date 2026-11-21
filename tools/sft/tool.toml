@@ -5,11 +5,16 @@
 # S2(2026-11-21): 명령 preflight(산출 report — sft_preflight, 점검 ①~⑨ · 학습 계획) · train 의 선택 제어 입력 preflight(edges.preflight_same — 받지 않으면 이전과 같음) ·
 #   preflight 의 선택 제어 입력 probe(점검 ⑨ — edges.probe_same) · 파라미터 preflight·probe(기본 null 이면 params 해시에서 빠짐)·gpu_peak_tflops(preflight 만, cache_ignore) ·
 #   measures sft.preflight·sft.plan(학습 명령은 null) · 오류 preflight_mismatch·preflight_check_failed · edges.chat_source_vocab 을 어휘 포함 검사로(D2-0604 ①).
+# S3(2026-11-21 — sft.md §6.2·§10 ⑥·§11 ⑧, D2-0597·0611): training_method = lora 구현 · 파라미터 lora(S1 부터 있던 칸 — 기본 null, 정체 불변) · 공용 엔진 사본
+#   _vendor/pmodel_train 을 tr-4 로(lora 모듈 + 재개 상태·내보내기의 LoRA 칸 — 소스 지문이 바뀜, 끝난 sft run 없음) · precheck params.lora_fit(짝 — 이전 params.values 줄을 옮김 ·
+#   dropout 0 만 · init 가중치 머리의 대상 층 · r ≤ min(in, out)) · LoRA 메모리·디스크 식 · postcheck sft.lora_merged·sft.lora_adapter_shape(전체 학습 산출은 training 의 LoRA 칸·
+#   adapter/ 가 없는지만) · final = 병합 가중치 + adapter/(PEFT 꼴) · measures sft.lora(전체 학습은 null) · 점검 ⑧ 병합 동일성(「S3 대기」 풂)·⑦ LoRA 근사 MFU(4P + 6P_a).
+#   전체 학습(training_method = full · lora 없음) 경로는 학습·가중치·trace·checkpoint.json 바이트 그대로(구현 전후 골든 대조).
 
 [tool]
 name = "sft"
 version = "0.1.0"
-contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기 · S2: preflight)
+contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기 · S2: preflight · S3: LoRA)
 determinism = "nondeterministic"       # 다른 GPU·드라이버에서는 비트가 갈릴 수 있음. 같은 기계·이미지에서는 결정 조건으로 content_id 같음(공통 §A6)
 seeded = true
 image = "pmodel/train-hf"
@@ -76,7 +81,11 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
            { role = "chat_source", from = "chat_source", carries_rights = true, optional = true }]
 postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
              "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute",
-             "sft.ledger_balanced", "sft.finite_weights", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "sft.ledger_balanced", "sft.finite_weights", "sft.lora_merged", "sft.lora_adapter_shape", "sft.no_absolute_paths", "artifact.measures_present",
+             "artifact.resolved_config", "artifact.files_listed"]
+# sft.lora_merged·sft.lora_adapter_shape(구현 회차 S3 — sft.md §10 ⑥ 의 계약 이름 checkpoint.lora_merged 는 types.toml 에 없어 도구 범위 이름 — cpt 의 cpt.lora_merged 와 같은 꼴):
+#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
+#   training.lora·scale = 파라미터 · 어댑터 층·모양 = lora 파라미터. 전체 학습 산출이면 training 의 LoRA 칸(lora·scale·adapter_sha256)·adapter/ 가 없는지
 
 [[produces]]
 type = "sft_trace"
@@ -98,7 +107,7 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
 postcheck = ["preflight.shape", "sft.preflight_recompute", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
-items = ["params.outdated", "params.schema", "params.values", "params.implemented", "params.command_fit", "inputs.manifest", "inputs.types", "inputs.not_sample", "inputs.records_requires",
+items = ["params.outdated", "params.schema", "params.values", "params.lora_fit", "params.implemented", "params.command_fit", "inputs.manifest", "inputs.types", "inputs.not_sample", "inputs.records_requires",
          "init.shape", "init.declaration_present", "edges.chat_source_required", "edges.chat_source_vocab", "template.marked_known", "template.thinking_off_supported",
          "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
          "template.prefix_consistent", "template.mask_agrees", "params.schedule", "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit",
@@ -109,8 +118,8 @@ records = { type = "object", required = true, fields = { ref = "string", content
 init = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "출발 체크포인트 checkpoint_hf(is_a 하위 포함) 참조 — spine 이 넣음" }
 chat_source = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "틀 출처 — 기반 출발이면 짝 공식 지시 모델의 반입 산출(checkpoint_hf), 지시 출발이면 없음(sft.md §4.1)" }
 engine = { type = "string", default = "hf", doc = "학습 엔진(판 1 = hf)" }
-training_method = { type = "string", enum = ["full", "lora"], default = "full", doc = "학습 방식 — full(전체 매개변수, 기본 D2-0127 ②) | lora(2×2·C — sft.md §6.2, 구현 회차 S3)", implemented = ["full"] }
-lora = { type = "object", required = false, nullable = true, fields = { r = "int", alpha = "float", targets = "enum(all_linear|attention|qv)", dropout = "float" }, doc = "LoRA 설정 — training_method = lora 일 때만(⇔)" }
+training_method = { type = "string", enum = ["full", "lora"], default = "full", doc = "학습 방식 — full(전체 매개변수, 기본 D2-0127 ②) | lora(2×2·C — sft.md §6.2). lora 면 파라미터 lora 가 있어야 함", implemented = ["full", "lora"] }
+lora = { type = "object", required = false, nullable = true, fields = { r = "int", alpha = "float", targets = "enum(all_linear|attention|qv)", dropout = "float" }, doc = "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config sft.lora_arm.adapter · sft.instruct_start.adapter — sft.md §6.2). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 bf16 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 출발 모델) 학습, 산출 final 은 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴)" }
 lr = { type = "float", required = true, nullable = true, exclusive_minimum = 0, doc = "정점 학습률 — null 이면 시작하지 않음(param_value_missing)" }
 epochs = { type = "int", required = true, minimum = 1, doc = "바퀴 수" }
 records_per_step = { type = "int", required = true, nullable = true, minimum = 1, doc = "걸음당 기록 수 R(장 수 num_gpus 의 배수) — null 이면 시작하지 않음(param_value_missing)" }
@@ -139,7 +148,7 @@ names = [
   "sft.tokens.boundary_straddle",      # 쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)
   "sft.steps",                         # 걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}
   "sft.loss",                          # 손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}
-  "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)
+  "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params(어댑터 매개변수 수 P_a = Σ 대상 층 r × (in + out)), trainable_share(P_a ÷ init checkpoint.json params — 0 이면 null)} — 전체 학습(training_method = full)이면 null(재지 않음)
   "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
   "sft.throughput",                    # 처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}
   "sft.preflight",                     # (S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,
@@ -157,7 +166,7 @@ names = [
 [errors]
 param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않습니다(메시지의 키). config 의 sft.training·sft.lora_arm·sft.instruct_start·compute 를 고친 뒤 같은 명령을 --precheck-only 로 다시 확인합니다" }
 param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값(학습률 sft.training.lr · 걸음당 기록 sft.training.records_per_step — LoRA 는 sft.lora_arm.grad_accum)이 비었습니다. 도구는 기본값으로 대신하지 않습니다 — 정한 값을 config.local.yaml 에 적은 뒤 --precheck-only 로 다시 돌립니다" }
-param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(메시지의 구현된 값 — 판 1 S1: training_method = full · generation_template_required = true · 생각 끄는 법 template_kwarg·none · fused_loss 는 동일성 시험을 통과한 구조만 · 기록 경계 주의 차단이 걸리는 모델 구조만). config.local.yaml 에 구현된 값을 적거나 그 값을 구현하는 도구 판을 기다립니다" }
+param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(메시지의 구현된 값 — training_method = full·lora · lora.dropout = 0 · lora 대상 층이 init 가중치에 있음 · generation_template_required = true · 생각 끄는 법 template_kwarg·none · fused_loss 는 동일성 시험을 통과한 구조만 · 기록 경계 주의 차단이 걸리는 모델 구조만). config.local.yaml 에 구현된 값을 적거나 그 값을 구현하는 도구 판을 기다립니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물(지시학습 혼합·출발 체크포인트·틀 출처)이 없거나 content_id 가 다릅니다 — 앞 단계(mix sft·ckpt import·cpt)를 먼저 돌리고 레시피 참조를 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 단계를 다시 돌립니다" }
 input_invalid = { class = "input", exit = 2, recovery = "입력이 경계 검사(타입·mix 의 요구 검사·체크포인트 꼴·기록 꼴·생각 표지·자리표 표지·응답 비어 있음)를 통과하지 못했습니다. 메시지의 검사 이름과 기록 id 로 그 입력을 만든 단계(mix·respgen·ckpt)를 고쳐 다시 돌립니다" }

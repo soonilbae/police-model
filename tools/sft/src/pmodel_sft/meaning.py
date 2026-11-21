@@ -44,7 +44,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "sft.tokens.boundary_straddle": "쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)",
         "sft.steps": "걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}",
         "sft.loss": "손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}",
-        "sft.lora": "LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)",
+        "sft.lora": "LoRA {r, alpha, targets, dropout, trainable_params(어댑터 매개변수 수 P_a = Σ 대상 층 r × (in + out)), trainable_share(P_a ÷ init checkpoint.json params — 0 이면 null)} — 전체 학습(training_method = full)이면 null(재지 않음)",
         "sft.engine": "엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}",
         "sft.throughput": "처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}",
         "sft.preflight": "(S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,\nsft.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, T, rule}}",

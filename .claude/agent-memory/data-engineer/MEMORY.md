@@ -62,3 +62,4 @@
 - [sft S2 검증 2026-11-21](project_sft_s2_check.md) — 수지·⑨ 독립 일치, 어휘 포함 3짝 통과, 열린 문(① 칸 없음 pass·⑨ 차 None pass·merges 미비교), de/s2de1~9
 - [casegen BL·M(b) 검증 2026-11-21](project_casegen_bl_mb_check.md) — 차단 목록 재구성 일치·질문 P 31.7%/12.7% 재현·M(b) 9.4% 재현, 놓침 상대 날짜 173·연도만 629, py.sh -I 함정
 - [cpt C-lora 검증 2026-11-21](project_cpt_clora_check.md) — 병합·평균·이음 독립 일치, 분할 재개 상태에 동결 lm_head 섞임, ⑨ 가짜 모델 둔감, de_check/c1~c9
+- [sft S3 검증 2026-11-21](project_sft_s3_check.md) — LoRA 병합·어댑터·trace·⑧ 독립 일치 결함 없음, 어댑터 파일 bf16·declared params 한계, de_s3/c1~c9
