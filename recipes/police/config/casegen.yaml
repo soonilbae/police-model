@@ -15,7 +15,7 @@ casegen:
   questions_per_case: {min: 3, max: 5}   # 사건당 문항 수(시범 조사 §3)
   forms: [apply_offense, apply_article, prosecution, arrest, repeat_date, concurrence, element_fact, evidence_eval, amount_calc, amount_meaning,
           claim_judgment, confiscation, confession, victim_identify, attempt, co_principal, causation, post_accident, amount_lookup]   # 켠 꼴 = cg-forms-1 19꼴 전부(계약 §6.2). 끄려면 이름을 뺌
-  offense_table_review: {filled_path: null, filled_sha256: null, judges: 2}   # 죄명 표 두 에이전트 판정 파일(D2-0520 ① 선례 — 계약 §4.3). null 이면 모든 판결이 미채택(offense_not_adopted — 시작은 함).
+  offense_table_review: {filled_path: recipes/police/reviews/casegen/offense_table-ee161b2352d8.jsonl, filled_sha256: "sha256:2bd93d096e234b9365be7a1ae93ad5447e66a62b8b72dcb4b51baee251beb61b", judges: 2}   # 죄명 표 두 에이전트 판정 파일(D2-0520 ① 선례 — 계약 §4.3). null 이면 모든 판결이 미채택(offense_not_adopted — 시작은 함).
                                    #   시범은 지금 표 40 행으로 판정(사람 결정 D2-0602) — 경로·sha 는 config.local.yaml 에. eval gensheet ④ 도 이 잎을 읽음(K3 사본)
   first_look_units: 20             # 첫 보기 자리 수(D2-0554 ① 「파일럿 20」) — casegen_first_look 의 limit
   sheet_frames: {offense_table: offense_table, first_look: first_look}   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). casegen_offense_sheet·casegen_first_look_sheet 가 frame 으로 읽음
