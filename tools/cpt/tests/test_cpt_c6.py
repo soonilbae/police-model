@@ -33,7 +33,7 @@ def test_shared_engine_copy_tr5(monkeypatch):
     """cpt.md §15.27 ⑤ ①: cpt 쪽 두 벌(engines/state.py·forget.py)을 지우고 공용 엔진 사본 tr-5 를 씀. 시험 손잡이 둘은 칸으로 넘김."""
     assert not (SRC / "engines" / "state.py").exists() and not (SRC / "forget.py").exists()
     v = json.loads((SRC / "_vendor" / "pmodel_train" / "VENDORED.json").read_text(encoding="utf-8"))
-    assert v["version"] == "tr-5"
+    assert v["version"] == "tr-6"  # tr-6(D2-0621) — tr-5 위에 병합 검사 전 층 · 분할 상태 .metadata 고정
     from pmodel_cpt.engines import hf  # noqa: PLC0415 — torch 는 엔진 함수 안에서만
 
     monkeypatch.setenv("PMODEL_CPT_BREAK", "skip_optim_resume")

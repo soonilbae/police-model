@@ -131,8 +131,8 @@ def test_lora_module_is_the_shared_copy():
         ).read_text(encoding="utf-8")
     )
     assert (
-        v["version"] == "tr-5"
-    )  # 〔S4b〕 공용 엔진 tr-5(완료 표지 걸음 시간 · seed_all · forget.over) — lora.py 는 tr-3 와 같은 바이트
+        v["version"] == "tr-6"
+    )  # 〔tr-6 — D2-0621〕 공용 엔진 tr-6(병합 검사 대상 층 전부 · 분할 상태 .metadata 고정) — lora.py 는 정본과 같은 바이트(위)
 
 
 # ───────────────────────────── 보조 ─────────────────────────────

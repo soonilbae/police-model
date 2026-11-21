@@ -727,3 +727,14 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 - **시험**: S2 에 빠른 넷(실제 세 짝 · 어긋난 사본) · S2 `test_forget_copy_matches_cpt` 를 「cpt 사본 = sft 사본 = 정본 · cpt forget.py 없음」으로(cpt C6 이 cpt forget.py 를 지움) · S3 음성 손잡이 기대 이름(`no_scale` → `checkpoint.lora_merged` · `adapter_sha` → `checkpoint.lora_adapter_shape` + `sft.lora_meta`). 전체 sft 100 통과(21분 58초) · 계약 시험 결과·status 전후는 cpt.md §15.28 시험 줄.
 - **산출 정체**: 소스 지문이 바뀌어 모든 sft 산출의 content_id 가 바뀜 — 끝난 sft run 없음(`output/sft` 없음 ㉠) · 새 파라미터 없음 · `contract_version` 1 그대로.
 - **v1 에서 가져온 것/버린 것**(D2-0054 — 다시 읽은 v1 `dsm/tools/train/run.py`): v1 지시학습은 기반 토크나이저 그대로 렌더해(틀 출처 없음) 출발과 틀 출처의 토큰화 규칙을 대조할 일이 없었음 — 가져올 동작·골든 없음. 버림 — 토크나이저 동일성을 모델 이름으로 믿던 짜임 → 파일의 규칙 칸을 직접 대조.
+
+## 33. 구현 회차 공용 엔진 tr-6(2026-11-22 · tool-builder — cpt 와 한 커밋, D2-0621 조율자 선택 ①②) — 구현 절
+
+> 범위: 공용 엔진 사본 tr-5 → **tr-6**. 무엇을 바꿨는지·설계 범위 안의 결정·비용 어림·음성 대조의 정본은 `docs/tools/cpt.md` §15.29(같은 공용 코드) — 여기는 sft 몫만.
+
+- **sft 에 닿는 것**: ① `final`·`point` 의 `checkpoint.lora_merged` 가 **대상 층 전부**를 다시 셈(sft `checks.lora_type_problems` 는 그대로 — 공용 `lora.merged_problems` 가 바뀜) ② 분할 `train-part`(num_gpus ≥ 2)의 `train_state` DCP `state/.metadata` 에 무작위 `save_id`·부분 산출 절대 경로가 들지 않음 — 같은 조각을 두 번 돌리면 분할 상태도 같은 content_id. 한 장 경로는 tr-5 에서 이미 같은 바이트(S4b).
+- **골든 전후**(㉠ 2026-11-22, 기준 = `git archive HEAD`(159219e) · CPU 작은 무작위 Qwen3 · 기록 40): 8 run(지시 출발 전체 train · LoRA train · train-part 조각 1 전체·LoRA 한 장 · 전체 분할 2 순위 · 기반 출발(틀 출처) 전체·LoRA train · preflight) 220 파일 — 상태 같음, **가중치·adapter/·checkpoint.json·trace.jsonl·data_order.json·rng 바이트 같음**, 다른 71 파일 = 시간 칸·logs·manifest·`progress.json` `sig`(소스 지문)·분할 `.metadata` 하나(`storage_meta` 만 — 상태 사전·저장 자료 칸 같음). LoRA run 셋 모두 대상 층 전부 다시 셈에서 통과.
+- **반복 결정성**(㉠): 분할 2 순위(CPU gloo) `train-part` 조각 1 을 두 번(다른 출력 뿌리) → `train_state` 의 `state/` 전 파일 바이트·**content_id 같음** — 전체(`42b067f6…`)·LoRA(`99d1839f…`) 모두(다른 파일은 manifest `created`·measures 시간·run_context 뿐). 음성 대조 — 기준 트리(tr-5)로 같은 반복은 전체·LoRA 모두 `state/.metadata` 가 달라 content_id 다름.
+- **시험**: S3 판 고정 줄 `tr-5` → `tr-6`. 새 시험은 cpt `tests/test_cpt_tr6.py`(같은 공용 코드 — sft 사본은 정본과 같은 바이트임을 S3 `test_lora_module_is_the_shared_copy` 와 `vendor check` 가 봄). 전체 sft 100 통과(22분 10초) · 계약 시험은 cpt.md §15.29 시험 줄.
+- **산출 정체**: 소스 지문이 바뀌어 모든 sft 산출의 content_id 가 바뀜 — 끝난 sft run 없음(`output/sft` 없음 ㉠) · 새 파라미터 없음 · `contract_version` 1 그대로.
+- **v1 에서 가져온 것/버린 것**: cpt.md §15.29 와 같음(v1 지시학습도 같은 `dsm/tools/train/run.py` — LoRA·재개 상태 바이트 대조 없음).

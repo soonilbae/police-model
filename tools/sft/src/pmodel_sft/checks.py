@@ -1714,7 +1714,7 @@ def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
     """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native requires — 회차 LN, cpt 와 같은 이름·같은 읽기). checkpoint.json training 의
     공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 의 scale 칸은 읽지 않음).
     training 없음 또는 method = full → adapter/ 가 없는지만 · adapter_sha256 = null → adapter/ 가 없는지만 · 그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 ·
-    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 표본 층 셋의 병합 가중치 = init + 배율 · B · A."""
+    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
     try:
