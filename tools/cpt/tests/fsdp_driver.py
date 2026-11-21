@@ -5,7 +5,8 @@
     python fsdp_driver.py '<JSON 인자>'      →  표준출력 마지막 줄에 결과 JSON
 
 작은 가짜 모델(Qwen3 꼴, 수만 매개변수)을 만들어 같은 데이터로 학습한다. 모드:
-  legacy — hf.train(num_gpus=1)  (지금 경로, cuda 필요)
+  legacy — hf.train(num_gpus=1)  (한 장 경로 — device 기본 cuda, "cpu" 면 GPU 없이 같은 경로)
+  doc_lens·fused(판 3 C2) — 문서 경계 마스킹(학습 열을 이 길이의 문서로 되풀이해 나눔)·융합 손실을 켬
   fsdp   — fsdp.train_sharded(num_gpus=world, device=cpu|cuda)
 """
 
@@ -102,10 +103,23 @@ def main() -> None:
         "deterministic": bool(a.get("det", False)),
         "out_model_dir": work / "model",
     }
+    if a.get(
+        "doc_lens"
+    ):  # 판 3 C2 — 문서 경계 마스킹: 학습 열을 이 길이들의 문서로 나눔(되풀이) → 문서 머리 위치
+        heads, acc, i = array("q"), 0, 0
+        while acc < len(stream):
+            heads.append(acc)
+            acc += a["doc_lens"][i % len(a["doc_lens"])]
+            i += 1
+        kw["doc_starts"] = heads
+    if a.get("fused"):
+        kw["fused_loss"] = True
     if a["mode"] == "legacy":
         from pmodel_cpt.engines import hf
 
-        res = hf.train(**kw, activation_checkpointing=a.get("ac", False))
+        res = hf.train(
+            **kw, activation_checkpointing=a.get("ac", False), device=a.get("device", "cuda")
+        )
     else:
         from pmodel_cpt.engines import fsdp
 

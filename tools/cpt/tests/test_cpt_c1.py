@@ -71,9 +71,12 @@ def make_phased_binidx(
     realized: float | None = None,
     ok: bool | None = None,
     shares: bool = True,
+    bos_prefix: list[int] | None = None,
+    doc_unit: str | None = "occurrence",
 ) -> Path:
     """mix blend 산출 꼴(mix.md §19.4.1 ⑪·§27.3)을 손으로 지은 작은 구간 있는 binidx — 실제 mix 코드·실데이터를 쓰지 않음.
-    measures 의 mix.shares.anneal_tokens 는 기본으로 산출에서 센 값(정상 산출), 인자로 일부러 어긋나게 할 수 있음(음성 대조)."""
+    measures 의 mix.shares.anneal_tokens 는 기본으로 산출에서 센 값(정상 산출), 인자로 일부러 어긋나게 할 수 있음(음성 대조).
+    bos_prefix(판 3 C2 — 문서 접두 칸 값, 문서에는 호출자가 이미 붙여 줌)·doc_unit(None = 칸 없음 — 마스킹 단위 음성 대조)."""
     reg, blk = FX.make_registry(out, name=f"{name}-ids"), FX.make_blocklist(out, name=f"{name}-blk")
     t_main = sum(len(d) for d in main)
     t_ann = sum(len(d) for d in anneal)
@@ -123,10 +126,10 @@ def make_phased_binidx(
             "dtype": "int32",
             "tokenizer_line": line,
             "doc_sep_id": eos,
-            "bos_prefix_ids": [],
+            "bos_prefix_ids": list(bos_prefix or []),
             "seq_len_hint": None,
             "render": "test",
-            "doc_unit": "occurrence",
+            **({"doc_unit": doc_unit} if doc_unit is not None else {}),
             "phases": phases,
             "anneal_share": nominal,
         }
@@ -665,7 +668,9 @@ def test_cpu_wsd_run_then_rewarm_refused(hf_world):
     assert meta["schedule"]["phase_at_end"] == "anneal" and meta["schedule"]["steps"] == len(rows)
     assert sch["anneal_start_step"] == meas["cpt.phases"]["main"]["steps"] + 1
     assert rows[-1]["lr"] == pytest.approx(3e-3 * 0.01) and max(r["lr"] for r in rows) == 3e-3
-    assert all("step_seconds" in r and type(r["clipped"]) is bool for r in rows)
+    # 걸음 시간은 trace 밖(C2 — D2-0576 ②: trace 바이트 결정성) → trace 산출의 logs/step_seconds.json
+    assert all("step_seconds" not in r and type(r["clipped"]) is bool for r in rows)
+    assert len(_read(tr / "logs", "step_seconds.json")["step_seconds"]) == len(rows)
     do = _read(tr, "data_order.json")
     assert do["order_rule"] == "sha256-doc-phase-1" and [p["name"] for p in do["phases"]] == [
         "main",

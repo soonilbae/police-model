@@ -23,6 +23,7 @@ from . import tokline as TL
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
+from .engines.lossfn import FUSED_LOSS_CHUNK_TOKENS, FUSED_LOSS_MODEL_TYPES
 from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, TrainParams
 from .runtime import (
     Fail,
@@ -77,10 +78,19 @@ MEASURES = (
     "cpt.peak_rss_mb",
     "cpt.phases",
     "cpt.schedule",
+    "cpt.throughput",
+    "cpt.doc_mask",
+    "cpt.loss_path",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
-#: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음
-TRACE_KEYS_V3 = ("step_seconds", "clipped")
+#: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
+#: 걸음 시간(step_seconds)은 trace 에 두지 않음 — 실행마다 달라 trace 바이트 결정성을 깨므로 logs/step_seconds.json·measure cpt.throughput 으로(D2-0576 ②)
+TRACE_KEYS_V3 = ("clipped",)
+TRACE_KEYS_NOT_IN = ("step_seconds",)
+#: 토큰 장부 사유(닫힌 목록 — cpt.md §6·§15.5). doc_boundary_labels = 문서 경계를 넘어 손실에서 뺀 표지(마스킹 켬 — 그 토큰은 입력으로는 학습에 들어감)
+LEDGER_REASONS = ("beyond_budget", "tail", "doc_boundary_labels")
+#: blend.json doc_unit 의 마스킹 단위(mix.md §27.3 — 문서 하나 = 등장 하나)
+DOC_UNIT = "occurrence"
 ORDER_KEYS = ("seed", "order_rule", "sequences", "first_sha256", "order_sha256")
 ORDER_PHASE_KEYS = ("name", "sequences", "first_step", "steps", "first_sha256")
 #: 기울기 자르기 문턱 — engines/hf.py OPT_V1["clip_grad_norm"] 과 같은 값(단위 시험이 대조). trace clipped = grad_norm > 이 값
@@ -110,6 +120,8 @@ class Plan:
     legacy: bool = True
     phases: list[dict[str, Any]] = field(default_factory=list)
     schedule: SC.SchedulePlan | None = None
+    #: 시퀀스 첫 BOS 로 실제로 붙일 접두(seq_start_bos = doc_prefix 이고 학습 자료 접두가 있을 때만 — 아니면 빈 목록)
+    seq_prefix: list[int] = field(default_factory=list)
     keys: dict[str, str] = field(default_factory=dict)
     hits: dict[str, Path] = field(default_factory=dict)
 
@@ -190,6 +202,7 @@ def memory_estimate_bytes(
     activation_checkpointing: bool = False,
     tie_embeddings: bool = True,
     bf16: bool = True,
+    fused_loss: bool = False,
 ) -> int:
     """GPU **한 장**이 필요한 바이트(cpt.md §3 ⑤ · §13.3).
 
@@ -198,18 +211,18 @@ def memory_estimate_bytes(
       ① 분할 상태 = 매개변수 × 16 ÷ num_gpus (fp32 가중치 4 + fp32 기울기 4 + Adam 두 상태 8 을 장마다 몫으로)
       ② 모은 매개변수 순간 몫 = (뿌리 묶음 + 층 2개) × (모은 가중치 2|4 + 모은 기울기 4) — 뿌리 묶음 = 임베딩(+ 안 묶였으면 lm_head)·마지막 노름,
          층 2개 = 지금 층 + 미리 모으는 다음 층. 층 하나 = (매개변수 − 뿌리 묶음) ÷ 층 수. num_gpus = 1 이면 모을 일이 없어 0
-      ③ 로짓 몫 = seq × 배치 × 어휘 × 4 × 3 (판 1 과 같음)
+      ③ 로짓 몫 = seq × 배치 × 어휘 × 4 × 3 (판 1 과 같음) — 융합 손실(fused_loss)이면 조각 FUSED_LOSS_CHUNK_TOKENS × 어휘 × 12(cpt.md §15.6 — 조각마다 로짓을 만들고 버림)
       ④ 활성값 몫 = seq × 배치 × hidden × 층 × 34 — 체크포인팅 켜면 층 경계 입력 seq × 배치 × hidden × 층 × 2 + 한 층의 34 배
     micro_batch 는 이 장이 한 번에 돌리는 시퀀스 수(호출하는 쪽이 min(micro_batch, 한 걸음 시퀀스 ÷ num_gpus) 로 줌).
     """
     tokens = seq_len * micro_batch
-    logits = tokens * vocab * 4 * 3
+    logits = (min(FUSED_LOSS_CHUNK_TOKENS, tokens) if fused_loss else tokens) * vocab * 4 * 3
     if activation_checkpointing:
         acts = tokens * hidden * layers * 2 + tokens * hidden * 34
     else:
         acts = tokens * hidden * layers * 34
     if num_gpus <= 1:
-        return params * 16 + logits + acts
+        return params * 16 + logits + acts  # 판 1 식(fused_loss 끔이면 그대로)
     root = vocab * hidden * (1 if tie_embeddings else 2)
     layer = max(0, params - root) // max(1, layers)
     gather = (root + 2 * layer) * ((2 if bf16 else 4) + 4)
@@ -248,9 +261,58 @@ def lr_peak_of(p: TrainParams) -> float | None:
     return p.lr_peak if p.lr_peak is not None else p.schedule.lr_peak
 
 
-def is_legacy(p: TrainParams, phased: bool) -> bool:
-    """판 2 경로 — 구간 없는 binidx + linear_to_zero. 이 경로는 학습·산출 바이트가 판 2 와 같다(trace 판 3 칸·checkpoint.json schedule 칸을 쓰지 않음 — cpt.md §15.15)."""
-    return not phased and p.schedule.decay == "linear_to_zero"
+def is_legacy(p: TrainParams, phased: bool, prefix: list[int] | None = None) -> bool:
+    """판 2 경로 — 구간 없는 binidx + linear_to_zero + 판 3 엔진 손잡이 끔(doc_mask·fused_loss false, 시퀀스 첫 BOS 가 실제로 붙지 않음).
+    이 경로는 학습·산출 바이트가 판 2 와 같다(trace 판 3 칸·checkpoint.json schedule 칸을 쓰지 않음 — cpt.md §15.15).
+    prefix = 학습 자료의 문서 접두(blend.json bos_prefix_ids) — seq_start_bos = doc_prefix 라도 접두가 비면 none 으로 동작(§15.5)."""
+    return (
+        not phased
+        and p.schedule.decay == "linear_to_zero"
+        and not p.doc_mask
+        and not p.fused_loss
+        and not seq_prefix_of(p, prefix)
+    )
+
+
+def seq_prefix_of(p: TrainParams, prefix: list[int] | None) -> list[int]:
+    """시퀀스 첫 BOS 로 실제로 붙일 접두 — seq_start_bos = doc_prefix 이고 학습 자료 접두가 있을 때만, 아니면 빈 목록(= none 으로 동작)."""
+    return list(prefix or []) if p.seq_start_bos == "doc_prefix" else []
+
+
+def seq_start_bos_effective(p: TrainParams, prefix: list[int] | None) -> str:
+    """기록용 실제 동작 — 접두가 비면 값과 무관하게 none(§15.5 「기록도 none」)."""
+    return "doc_prefix" if seq_prefix_of(p, prefix) else "none"
+
+
+def doc_index_problems(train_dir: Path, blend: dict[str, Any]) -> list[str]:
+    """edges.doc_index(cpt.md §15.5 — doc_mask = true 일 때만): 마스킹 단위가 선언됐고(blend.json doc_unit = occurrence — mix.md §27.3)
+    데이터셋마다 `.idx` 문서 수 = docs.jsonl.zst 의 그 데이터셋 줄 수(구간 있는 binidx 는 구간·데이터셋마다). 문서 끝 구분 토큰은
+    inputs.boundary_recheck 의 binidx.eos_terminated 가 이미 전수로 봄(같은 사실 — 구간별 데이터셋마다)."""
+    probs = []
+    if blend.get("doc_unit") != DOC_UNIT:
+        probs.append(
+            f"blend.json doc_unit = {blend.get('doc_unit', '(칸 없음)')!r} — 문서 경계 마스킹은 문서 하나 = 등장 하나({DOC_UNIT!r})로 선언된 학습 자료만 받습니다(mix.md §27.3)"
+        )
+    try:
+        rows = BX.docs_rows(train_dir)
+    except (OSError, ValueError) as e:
+        return [*probs, f"docs.jsonl.zst 를 읽지 못함 — {e}"]
+    count: dict[tuple[Any, Any], int] = {}
+    for r in rows:
+        key = (r.get("phase"), r.get("dataset"))
+        count[key] = count.get(key, 0) + 1
+    for ds in BX.all_datasets(blend):
+        try:
+            n = len(BX.read_idx(train_dir / (BX._prefix(ds) + ".idx")).lengths)
+        except (OSError, ValueError) as e:
+            probs.append(f"{ds.get('name')} 색인을 읽지 못함 — {e}")
+            continue
+        got = count.get((ds.get("_phase"), ds.get("name")), 0)
+        if n != got:
+            probs.append(
+                f"{ds.get('_phase') or '-'}·{ds.get('name')}: .idx 문서 {n} ≠ docs.jsonl.zst 줄 {got}"
+            )
+    return probs
 
 
 def lr_param_problems(p: TrainParams) -> tuple[list[str], list[str]]:
@@ -358,8 +420,16 @@ def rewarm_problem(init_meta: dict[str, Any], sched: SC.SchedulePlan) -> str | N
     )
 
 
-def phase_layout(train_dir: Path, seq_len: int, per_step: int) -> dict[str, Any]:
-    """`.idx` 길이만으로 구간별 토큰·걸음(토큰을 읽지 않음 — 사후 검사의 일정 재계산용). 구간 없는 binidx 면 phased = false 와 전체 토큰."""
+def phase_layout(
+    train_dir: Path,
+    seq_len: int,
+    per_step: int,
+    *,
+    seed: int | None = None,
+    prefix: list[int] | None = None,
+) -> dict[str, Any]:
+    """`.idx` 길이만으로 구간별 토큰·걸음(토큰을 읽지 않음 — 사후 검사의 일정 재계산용). 구간 없는 binidx 면 phased = false 와 전체 토큰.
+    prefix(시퀀스 첫 BOS 로 실제로 붙일 접두)가 있으면 걸음 = 구간 시퀀스 수(문서 길이·순서로 짠 수 — binidx.phase_seq_counts) ÷ per_step(seed 필요)."""
     blend = _json(train_dir / "blend.json")
     if not BX.is_phased(blend):
         total = sum(
@@ -369,10 +439,18 @@ def phase_layout(train_dir: Path, seq_len: int, per_step: int) -> dict[str, Any]
         return {"phased": False, "tokens": total}
     step_tok = seq_len * per_step
     tok = BX.phase_tokens(train_dir, blend)
-    phases = [
-        {"name": ph, "tokens": tok.get(ph, 0), "steps": tok.get(ph, 0) // step_tok}
-        for ph in BX.PHASE_ORDER
-    ]
+    if prefix:
+        assert seed is not None
+        nseq = BX.phase_seq_counts(train_dir, seed, seq_len, prefix)
+        phases = [
+            {"name": ph, "tokens": tok.get(ph, 0), "steps": nseq.get(ph, 0) // per_step}
+            for ph in BX.PHASE_ORDER
+        ]
+    else:
+        phases = [
+            {"name": ph, "tokens": tok.get(ph, 0), "steps": tok.get(ph, 0) // step_tok}
+            for ph in BX.PHASE_ORDER
+        ]
     return {
         "phased": True,
         "phases": phases,
@@ -532,9 +610,22 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"학습 데이터의 문서 머리 BOS 접두 {blend.get('bos_prefix_ids', '(칸 없음 = 빈 접두)')!r} ≠ "
             f"init 체크포인트 checkpoint.json bos.prefix_ids {ck_prefix!r}",
         )
+    # params.values_present — 시퀀스 첫 BOS: 접두가 있는 학습 자료(Gemma 계열)에서 null 이면 사람·점검 ⑧ 이 정할 값이 빈 것(§15.5). 접두가 비면 값과 무관하게 none
+    if p.seq_start_bos is None and data_prefix:
+        plan.fail(
+            "params.values_present",
+            "param_value_missing",
+            f"seq_start_bos 가 비었습니다(config cpt.training.seq_start_bos = null) — 학습 자료의 문서 접두 {data_prefix} 가 있어 문서 중간에서 시작하는 시퀀스에 접두를 붙일지"
+            "(none | doc_prefix) 정해야 합니다. 출발 전 점검 ⑧ 의 추천을 보고 적습니다(cpt.md §15.5)",
+        )
+    plan.seq_prefix = seq_prefix_of(p, data_prefix)
+    # edges.doc_index — 문서 경계 마스킹의 단위·색인(cpt.md §15.5 — doc_mask = true 일 때만)
+    if p.doc_mask and not bprobs:
+        for m in doc_index_problems(plan.train_dir, blend):
+            plan.fail("edges.doc_index", "input_invalid", f"문서 경계 마스킹: {m}")
     # edges.anneal_phase — 감쇠 구간 토큰 몫을 .idx 에서 다시 세어 mix 기록값(mix.shares.anneal_tokens)과 대조(cpt.md §15.4 〔PT6〕)
     plan.phased = BX.is_phased(blend)
-    plan.legacy = is_legacy(p, plan.phased)
+    plan.legacy = is_legacy(p, plan.phased, data_prefix)
     if plan.phased and not bprobs:
         for m in anneal_phase_problems(plan.train_dir, blend):
             plan.fail("edges.anneal_phase", "input_invalid", m)
@@ -549,6 +640,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             f"init 의 config.json·checkpoint.json 을 읽지 못함 — {e}",
         )
         return plan
+    # params.implemented — 융합 손실은 동일성 시험을 통과한 구조(최상위 model_type)만(cpt.md §15.6 — 머리 쪽 처리를 빠뜨린 융합 손실 = v1 사고)
+    if p.fused_loss and cfg.get("model_type") not in FUSED_LOSS_MODEL_TYPES:
+        plan.fail(
+            "params.implemented",
+            "param_value_not_implemented",
+            f"fused_loss = true 는 이 모델 구조(model_type {cfg.get('model_type')!r})에서 구현되지 않았습니다(구현: {', '.join(FUSED_LOSS_MODEL_TYPES)} — "
+            "융합/일반 손실·기울기 동일성 시험을 통과한 구조만). config.local.yaml 에 cpt.training.memory.fused_loss: false 를 적습니다",
+        )
     cfg = text_config(cfg)
     if p.schedule.seq_len > int(cfg.get("max_position_embeddings", 0)):
         plan.fail(
@@ -565,7 +664,13 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
     elif not bprobs and plan.train_dir is not None and plan.phased:
         try:
             per = p.schedule.micro_batch * p.schedule.grad_accum
-            lay = phase_layout(plan.train_dir, p.schedule.seq_len, per)
+            lay = phase_layout(
+                plan.train_dir,
+                p.schedule.seq_len,
+                per,
+                seed=p.schedule.seed,
+                prefix=plan.seq_prefix,
+            )
             plan.phases = lay["phases"]
             plan.tokens_in = sum(x["tokens"] for x in lay["phases"])
             plan.steps_total, plan.steps_run, _ = phased_steps(p, lay["steps_available"], p.limit)
@@ -586,7 +691,9 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
             )
     elif not bprobs and plan.train_dir is not None:
         try:
-            asm = BX.assemble(plan.train_dir, p.schedule.seed, p.schedule.seq_len)
+            asm = BX.assemble(
+                plan.train_dir, p.schedule.seed, p.schedule.seq_len, prefix=plan.seq_prefix
+            )
             plan.sequences_available, plan.tokens_in, plan.tail = (
                 asm["sequences_available"],
                 asm["tokens_in"],
@@ -688,6 +795,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
         activation_checkpointing=p.activation_checkpointing,
         tie_embeddings=bool(cfg.get("tie_word_embeddings", True)),
         bf16=p.schedule.dtype == "bf16",
+        fused_loss=p.fused_loss,
     )
     plan.memory_estimate_gb = round(est / 1e9, 3)
     if est > memory_threshold_bytes(p):
@@ -736,7 +844,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, names: dict[str, str] | N
 def trace_problems(
     art: Path, *, per_step: int | None = None, v3: bool = False, phased: bool = False
 ) -> list[str]:
-    """types train_trace checks: trace.shape · trace.data_order. v3 = 판 3 경로(줄마다 step_seconds·clipped), phased = data_order.json phases."""
+    """types train_trace checks: trace.shape · trace.data_order. v3 = 판 3 경로(줄마다 clipped — 걸음 시간은 trace 밖, D2-0576 ②), phased = data_order.json phases."""
     probs: list[str] = []
     try:
         rows = [
@@ -758,17 +866,17 @@ def trace_problems(
         if not (isinstance(r["loss"], (int, float)) and math.isfinite(r["loss"])):
             probs.append(f"trace.shape: 줄 {i} 의 loss 가 유한한 수가 아님")
             break
+        if any(k in r for k in TRACE_KEYS_NOT_IN):
+            probs.append(
+                f"trace.shape: 줄 {i} 에 걸음 시간 칸 {list(TRACE_KEYS_NOT_IN)} 이 있음 — 실행마다 달라 trace 바이트 결정성을 깸(logs/step_seconds.json·measure cpt.throughput 으로 — D2-0576 ②)"
+            )
+            break
         if v3:
             if any(k not in r for k in TRACE_KEYS_V3):
                 probs.append(f"trace.shape: 줄 {i} 에 판 3 칸 {list(TRACE_KEYS_V3)} 가 빠짐")
                 break
-            st = r["step_seconds"]
-            if type(r["clipped"]) is not bool or not (
-                isinstance(st, (int, float)) and math.isfinite(st) and st >= 0
-            ):
-                probs.append(
-                    f"trace.shape: 줄 {i} 의 step_seconds {st!r}(0 이상 유한) · clipped {r['clipped']!r}(참·거짓) 꼴이 아님"
-                )
+            if type(r["clipped"]) is not bool:
+                probs.append(f"trace.shape: 줄 {i} 의 clipped {r['clipped']!r} 가 참·거짓이 아님")
                 break
             if r["clipped"] != (r["grad_norm"] > CLIP_GRAD_NORM):
                 probs.append(
@@ -830,13 +938,19 @@ def order_phases(asm: dict[str, Any], steps_run: int, per_step: int) -> list[dic
 
 
 def order_recompute_problems(
-    art: Path, train_dir: Path, seed: int, seq_len: int, per_step: int | None = None
+    art: Path,
+    train_dir: Path,
+    seed: int,
+    seq_len: int,
+    per_step: int | None = None,
+    prefix: list[int] | None = None,
 ) -> list[str]:
-    """cpt.order_recompute — binidx 에서 순서를 다시 계산해 order_sha256·first_sha256 이 같음(구간 있는 binidx 는 phases 까지 — §15.3)."""
+    """cpt.order_recompute — binidx 에서 순서를 다시 계산해 order_sha256·first_sha256 이 같음(구간 있는 binidx 는 phases 까지 — §15.3).
+    prefix = 시퀀스 첫 BOS 로 붙인 접두(학습 때와 같은 짜기로 다시 셈 — §15.5)."""
     do = _json(art / "data_order.json")
     if BX.is_phased(_json(train_dir / "blend.json")):
         assert per_step is not None
-        asm = BX.assemble_phased(train_dir, seed, seq_len, per_step)
+        asm = BX.assemble_phased(train_dir, seed, seq_len, per_step, prefix=prefix)
         probs = []
         if asm["order_sha256"] != do.get("order_sha256"):
             probs.append(
@@ -854,7 +968,7 @@ def order_recompute_problems(
                 f"cpt.order_recompute: phases {do.get('phases')!r:.300} ≠ 다시 계산한 {want!r:.300}"
             )
         return probs
-    asm = BX.assemble(train_dir, seed, seq_len)
+    asm = BX.assemble(train_dir, seed, seq_len, prefix=prefix)
     probs = []
     if asm["order_sha256"] != do.get("order_sha256"):
         probs.append(
@@ -868,16 +982,16 @@ def order_recompute_problems(
 
 
 def ledger_closure_problems(art: Path) -> list[str]:
-    """cpt.ledger_closure — 토큰 장부 in = out + Σ dropped(cpt.md §6, D2-0191 ③), 사유는 닫힌 목록 {beyond_budget, tail}."""
+    """cpt.ledger_closure — 토큰 장부 in = out + Σ dropped(cpt.md §6, D2-0191 ③), 사유는 닫힌 목록 {beyond_budget, tail, doc_boundary_labels(§15.5)}."""
     try:
         led = _json(art / M.MEASURES_NAME).get("cpt.ledger")
     except (OSError, ValueError) as e:
         return [f"cpt.ledger_closure: measures.json 을 읽지 못함 — {e}"]
     if not isinstance(led, dict) or not isinstance(led.get("dropped"), dict):
         return [f"cpt.ledger_closure: cpt.ledger 꼴이 아님: {led!r}"]
-    if set(led["dropped"]) - {"beyond_budget", "tail"}:
+    if set(led["dropped"]) - set(LEDGER_REASONS):
         return [
-            f"cpt.ledger_closure: 닫힌 목록 밖 사유 {sorted(set(led['dropped']) - {'beyond_budget', 'tail'})}"
+            f"cpt.ledger_closure: 닫힌 목록 밖 사유 {sorted(set(led['dropped']) - set(LEDGER_REASONS))}"
         ]
     if led.get("in") != led.get("out", 0) + sum(led["dropped"].values()):
         return [
@@ -912,16 +1026,23 @@ def _trace_rows(trace: Path) -> list[dict[str, Any]]:
 
 
 def recompute_schedule(p: TrainParams, train_dir: Path) -> SC.SchedulePlan:
-    """파라미터와 학습 자료(.idx 만)에서 일정을 다시 세움 — precheck 와 같은 함수(build_schedule)를 쓰되 걸음 수는 색인에서 다시 셈."""
+    """파라미터와 학습 자료(.idx 만)에서 일정을 다시 세움 — precheck 와 같은 함수(build_schedule)를 쓰되 걸음 수는 색인에서 다시 셈.
+    시퀀스 첫 BOS 접두를 붙이는 run 은 문서 길이·순서로 짠 시퀀스 수에서(§15.5)."""
     per = p.schedule.micro_batch * p.schedule.grad_accum
-    lay = phase_layout(train_dir, p.schedule.seq_len, per)
+    pfx = seq_prefix_of(p, BX.bos_prefix(_json(train_dir / "blend.json")))
+    lay = phase_layout(train_dir, p.schedule.seq_len, per, seed=p.schedule.seed, prefix=pfx)
     if lay["phased"]:
         total, _run, _ = phased_steps(p, lay["steps_available"], None)
         return build_schedule(p, steps_total=total, anneal_start=lay["anneal_start"])
     s = p.schedule
     assert s.budget_tokens is not None
+    n_seq = (
+        lay["tokens"] // s.seq_len
+        if not pfx
+        else BX.unphased_seq_count(train_dir, s.seed, s.seq_len, pfx)
+    )
     total, _run, _ = plan_steps(
-        s.budget_tokens, s.seq_len, s.micro_batch, s.grad_accum, lay["tokens"] // s.seq_len, None
+        s.budget_tokens, s.seq_len, s.micro_batch, s.grad_accum, n_seq, None
     )
     return build_schedule(p, steps_total=total, anneal_start=None)
 
@@ -971,7 +1092,8 @@ def schedule_recompute_problems(
             probs.append(
                 f"cpt.schedule_recompute: wsd 마지막 걸음 학습률 {lrs[-1]!r} ≠ 바닥 {sched.lr_floor!r}"
             )
-    legacy = is_legacy(p, BX.is_phased(_json(train_dir / "blend.json")))
+    blend = _json(train_dir / "blend.json")
+    legacy = is_legacy(p, BX.is_phased(blend), BX.bos_prefix(blend))
     if legacy:
         if "schedule" in meta:
             probs.append(
@@ -983,6 +1105,109 @@ def schedule_recompute_problems(
             probs.append(
                 f"cpt.schedule_recompute: checkpoint.json schedule {meta.get('schedule')!r} ≠ 다시 센 {want!r}"
             )
+    return probs
+
+
+def covered_trained(
+    asm: dict[str, Any], steps_run: int, per_step: int, seq_len: int, phased: bool
+) -> int:
+    """이번에 학습한 시퀀스가 덮은 원 열(binidx 토큰) 수 — 접두를 붙이지 않았으면 걸음 × 걸음 토큰과 같음(판 1 장부의 out 그대로)."""
+    if not phased:
+        return BX.covered(asm.get("cover_end"), steps_run * per_step, seq_len)
+    total = 0
+    for ph in asm["phases"]:
+        steps = max(0, min(ph["steps"], steps_run - ph["first_step"] + 1))
+        total += BX.covered(ph.get("cover_end"), steps * per_step, seq_len)
+    return total
+
+
+def throughput_of(step_seconds: list[float] | None, step_tokens: int) -> dict[str, Any]:
+    """measure cpt.throughput(cpt.md §15.13 — 학습 경로 걸음 시간의 중앙값, v1 의 누적 토큰 ÷ 단계 시간 1.42배 과대를 버림).
+    첫 걸음은 적재·컴파일 몫이 섞여 둘째 걸음부터. 걸음이 하나뿐이면 그 걸음. MFU 는 장비 최대치(gpu_peak_tflops — preflight 파라미터, 회차 C4)가 없어 null."""
+    xs = list(step_seconds or [])
+    body = xs[1:] if len(xs) > 1 else xs
+    if not body:
+        return {
+            "step_seconds_median": None,
+            "tokens_per_s": None,
+            "mfu": None,
+            "mfu_below_report": None,
+            "steps_measured": 0,
+            "why_null": "걸음 시간이 없음",
+        }
+    srt = sorted(body)
+    n = len(srt)
+    med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2
+    return {
+        "step_seconds_median": round(med, 6),
+        "tokens_per_s": round(step_tokens / med, 3) if med > 0 else None,
+        "mfu": None,
+        "mfu_below_report": None,
+        "steps_measured": n,
+        "why_null": "mfu 는 장비 최대 연산량(preflight 의 gpu_peak_tflops)이 있어야 셈 — 학습 명령은 받지 않음",
+    }
+
+
+def loss_path_of(p: TrainParams) -> dict[str, Any]:
+    """measure cpt.loss_path — 손실을 어느 경로로 셈했는지(판 2·C1 = transformers 평균 손실, 판 3 손잡이를 켜면 표지 합 ÷ 걸음 유효 표지 수)."""
+    v3 = p.doc_mask or p.fused_loss
+    return {
+        "mode": "label_sum_over_step" if v3 else "hf_mean",
+        "fused_loss": p.fused_loss,
+        "fused_chunk_tokens": FUSED_LOSS_CHUNK_TOKENS if p.fused_loss else None,
+        "doc_mask": p.doc_mask,
+        "activation_checkpointing": p.activation_checkpointing,
+    }
+
+
+def doc_mask_recount_problems(final: Path, p: TrainParams, train_dir: Path) -> list[str]:
+    """cpt.doc_mask_recount(판 3 C2 — 경계 마스크 수지): 학습한 시퀀스 안의 문서 경계 수를 색인(.idx 길이·docs 순서)만으로 다시 세어
+    measure cpt.doc_mask 와 대조. 마스킹 켬이면 뺀 표지 수 = 다시 센 경계 수 = 엔진이 실제로 뺀 수 = 장부 dropped.doc_boundary_labels."""
+    try:
+        meas = _json(final / M.MEASURES_NAME)
+        blend = _json(train_dir / "blend.json")
+    except (OSError, ValueError) as e:
+        return [f"cpt.doc_mask_recount: measures·blend.json 을 읽지 못함 — {e}"]
+    dm = meas.get("cpt.doc_mask")
+    led = (meas.get("cpt.ledger") or {}).get("dropped") or {}
+    if not isinstance(dm, dict):
+        return [f"cpt.doc_mask_recount: measure cpt.doc_mask 꼴이 아님: {dm!r:.200}"]
+    s = p.schedule
+    per = s.micro_batch * s.grad_accum
+    pfx = seq_prefix_of(p, BX.bos_prefix(blend))
+    try:
+        starts = BX.index_doc_starts(
+            train_dir, s.seed, s.seq_len, per if BX.is_phased(blend) else None, pfx
+        )
+    except (OSError, ValueError, KeyError) as e:
+        return [f"cpt.doc_mask_recount: 색인에서 문서 머리를 다시 세지 못함 — {e}"]
+    n_tok = int(meas.get("cpt.tokens_seen") or 0)
+    want = BX.boundary_labels(starts, n_tok, s.seq_len)
+    probs = []
+    if dm.get("boundaries_in_trained") != want:
+        probs.append(
+            f"cpt.doc_mask_recount: 학습한 시퀀스 안 문서 경계 {dm.get('boundaries_in_trained')!r} ≠ 색인에서 다시 센 {want}"
+        )
+    if dm.get("enabled") is not p.doc_mask:
+        probs.append(
+            f"cpt.doc_mask_recount: enabled {dm.get('enabled')!r} ≠ 파라미터 doc_mask {p.doc_mask}"
+        )
+    if p.doc_mask:
+        got = (
+            dm.get("labels_dropped"),
+            dm.get("engine_labels_dropped"),
+            led.get("doc_boundary_labels"),
+        )
+        if got != (want, want, want):
+            probs.append(
+                f"cpt.doc_mask_recount: 뺀 표지 수(measure·엔진·장부) {got} ≠ 다시 센 경계 {want}"
+            )
+    elif "doc_boundary_labels" in led or dm.get("labels_dropped") not in (0, None):
+        probs.append("cpt.doc_mask_recount: 마스킹 끔인데 뺀 표지가 있음")
+    if dm.get("seq_start_bos") != seq_start_bos_effective(p, BX.bos_prefix(blend)):
+        probs.append(
+            f"cpt.doc_mask_recount: seq_start_bos 기록 {dm.get('seq_start_bos')!r} ≠ 실제 동작 {seq_start_bos_effective(p, BX.bos_prefix(blend))!r}"
+        )
     return probs
 
 
@@ -1047,9 +1272,11 @@ def postcheck(
     per_step = params.schedule.micro_batch * params.schedule.grad_accum
     td_in = train_dir or _find_dir(root, params.train.content_id)
     try:
-        phased = td_in is not None and BX.is_phased(_json(td_in / "blend.json"))
+        blend_in = _json(td_in / "blend.json") if td_in is not None else {}
     except (OSError, ValueError):
-        phased = False
+        blend_in = {}
+    phased = BX.is_phased(blend_in)
+    data_prefix = BX.bos_prefix(blend_in)
     if role == "final":
         probs = checkpoint_problems(art, manifest_line=manifest_line, native=True)
         try:
@@ -1081,18 +1308,25 @@ def postcheck(
         elif td is not None:
             probs += schedule_recompute_problems(art, td, params, td_in)
         probs += ledger_closure_problems(art)
+        if td_in is not None:
+            probs += doc_mask_recount_problems(art, params, td_in)
         from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
         probs += hf.finite_problems(art / "model")
     elif role == "trace":
         probs = trace_problems(
-            art, per_step=per_step, v3=not is_legacy(params, phased), phased=phased
+            art, per_step=per_step, v3=not is_legacy(params, phased, data_prefix), phased=phased
         )
         if td_in is None:
             probs.append("cpt.order_recompute: 입력 binidx 를 출력 루트에서 찾지 못함")
         elif not probs:
             probs += order_recompute_problems(
-                art, td_in, params.schedule.seed, params.schedule.seq_len, per_step
+                art,
+                td_in,
+                params.schedule.seed,
+                params.schedule.seq_len,
+                per_step,
+                prefix=seq_prefix_of(params, data_prefix),
             )
     else:
         return [f"모르는 역할 {role!r}"]

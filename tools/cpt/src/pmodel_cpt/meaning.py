@@ -47,13 +47,16 @@ MEASURES_MEANING: dict[str, Any] = {
         "cpt.memory_estimate_gb": "GPU 한 장의 필요 메모리 추정(GB = 10^9 바이트) — num_gpus 1·체크포인팅 끔이면 판 1 식, 아니면 분할 학습 식 — docs/tools/cpt.md §3 ⑤·§13.3",
         "cpt.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB) — 분할 학습이면 장 가운데 최댓값",
         "cpt.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, ok}",
-        "cpt.ledger": "단위 = 토큰 — 장부 {unit, in = binidx 토큰, out = 학습한 토큰, dropped{beyond_budget(예산·limit 밖), tail}} — in = out + Σ dropped",
+        "cpt.ledger": "단위 = 토큰 — 장부 {unit, in = binidx 토큰, out = 학습한 토큰(시퀀스 첫 BOS 로 붙인 접두 제외 · 마스킹 켬이면 손실에서 뺀 경계 표지 제외), dropped{beyond_budget(예산·limit 밖), tail, doc_boundary_labels(마스킹 켬만 — 문서 경계를 넘는 표지, 그 토큰은 입력으로는 학습됨)}} — in = out + Σ dropped",
         "cpt.sample": "표본 실행 {limit, units_in = 전체 스텝, units_taken = 돈 스텝, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null",
         "cpt.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 토큰, ratio = 전체 스텝 ÷ 표본 스텝(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds(고정 몫 + 첫 스텝 초 + (전체 − 1) ÷ 초당 스텝 — 이어받으면 표본 시간 × ratio), peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null",
         "cpt.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_CPT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
         "cpt.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
         "cpt.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
         "cpt.phases": "(판 3) 구간별 {main|anneal: {steps(구간 걸음 = floor(구간 토큰 ÷ 걸음 토큰)), tokens(구간 토큰), tail_dropped(구간 끝 한 걸음 미만이라 학습하지 않은 토큰)}} — 구간 없는 binidx 는 null(구간 없음 — 0 이 아님)",
+        "cpt.throughput": "(판 3 C2) 처리량 {step_seconds_median(둘째 걸음부터 학습 경로 걸음 시간 중앙값 — 평가·저장 제외), tokens_per_s(걸음 토큰 ÷ 중앙값), mfu·mfu_below_report(학습 명령은 장비 최대치가 없어 null — 출발 전 점검이 셈), steps_measured, why_null} — 걸음별 시간은 trace 가 아니라 trace 산출의 logs/step_seconds.json(D2-0576 ②)",
+        "cpt.doc_mask": "(판 3 C2) 문서 경계 {enabled, unit(blend.json doc_unit), boundaries_in_trained(학습한 시퀀스 안 위치 ≥ 1 의 문서 머리 수 — 마스킹과 무관하게 셈), labels_dropped(마스킹 켬이면 = 경계 수, 끔이면 0), engine_labels_dropped(엔진이 실제로 뺀 수 — 끔이면 null), selfcheck{tokens, masked_change, unmasked_change, ok}(학습 전 마스킹 자기 점검 — 끔이면 null), seq_start_bos(실제 동작 — 접두가 비면 none), prefix_tokens_inserted(시퀀스 첫 BOS 로 붙인 토큰 수)}",
+        "cpt.loss_path": "(판 3 C2) 손실 경로 {mode(hf_mean = transformers 평균 — 판 2·C1 | label_sum_over_step = 표지 손실 합 ÷ 걸음 유효 표지 수), fused_loss, fused_chunk_tokens(융합 손실 조각 길이 — 끔이면 null), doc_mask, activation_checkpointing}",
         "cpt.schedule": "(판 3) 학습률 일정 {decay, warmup_steps, anneal_start_step(wsd 만 — 아니면 null), floor{name, lr}(wsd 바닥 · linear_to_zero 는 zero · warmup_stable 은 null = 바닥 없음), lr_end(마지막 걸음 학습률)}",
     }
 }  # GENERATED
