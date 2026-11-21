@@ -1,7 +1,7 @@
 # 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/casegen.md §6(판 3). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
 schema: pack-1
 id: sft-case
-version: "3"                         # 묶음 판(판 3 — 구현 회차 CG4: 판결 범죄사실 인용 막기 D2-0602 · 판 2 — CG2: 판정 점검표 record_used · 풀이의 보기 표지) — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+version: "4"                         # 묶음 판(판 4 — 계약 질문 M (b) D2-0609: 원천 날짜·지명·기관명을 다시 적은 판결 문장 근거 막기 · 판 3 — 구현 회차 CG4: 판결 범죄사실 인용 막기 D2-0602 · 판 2 — CG2: 판정 점검표 record_used · 풀이의 보기 표지) — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
 purpose: sft
 output: {type: case_sft_jsonl, role: items}     # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-13}                 # 문서 입력(GenTool.main_input)·목록 글 칸(steps[].text_json)이 든 엔진 판(계약 §14.3 ①)

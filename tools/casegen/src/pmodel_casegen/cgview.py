@@ -19,6 +19,7 @@ from typing import Any
 from . import casecheck as CC
 from . import cgtypes as T
 from . import forms as FM
+from . import skeleton as SK
 
 _LABEL = re.compile(r"\[?\s*([JLR]\d+(?:-\d+)?)\s*\]?")
 _LABEL_IN_TEXT = re.compile(r"\[([JLR]\d+(?:-\d+)?)\]")
@@ -158,6 +159,8 @@ def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
         "name_parts": {"surnames": list(env.tables.surnames), "givens": list(env.tables.givens)},
         "source_names": list(sk.source_names),
         "source_tokens": list(sk.source_tokens),
+        # 판단 절 문장 근거 막기의 지명·기관명 범위(D2-0609 — cg.k5_basis 가 J 근거 글에서 찾음). 상호 꼴·사건번호는 뺌
+        "source_places": SK.place_org_tokens(sk.source_tokens, env.tables.regions),
         "fact_dates": list(sk.fact_dates),
         "allowed_dates": [
             x

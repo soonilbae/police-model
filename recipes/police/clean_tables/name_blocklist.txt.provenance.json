@@ -1,0 +1,67 @@
+{
+  "decisions": [
+    "D2-0555 ①",
+    "D2-0572"
+  ],
+  "names_table": {
+    "path": "recipes/police/clean_tables/surrogate_names.tsv",
+    "sha256": "3e0194232e2a1bf2df9e993e9ab80e3ee8783c742b8f3d7711a9287315ffef52"
+  },
+  "output": "recipes/police/clean_tables/name_blocklist.txt",
+  "output_sha256": "sha256:3ec45e35e23cff8b4e72e89d8bed9909a69165ec3610761e60c1cda1e3e560f9",
+  "regions_table": {
+    "path": "recipes/police/clean_tables/surrogate_regions.tsv",
+    "sha256": "5b511b576aa719ffb4f5b5b2f9e8911f7a46e5ed8f45a76c263d4c8ed9f47a82"
+  },
+  "rule": "name-blocklist-1",
+  "sources": {
+    "assembly": {
+      "bytes": 441224,
+      "fetched": "2026-11-21",
+      "file": "assembly/assembly_members_history_OBL7NF0011935G18076.zip",
+      "license": "공공누리 제1유형(출처표시) — 출처: 국회사무처, 열린국회정보",
+      "sha256": "a87222d4af9f30667be890fb41e37377b74d11eb78b5b4670e8b76fc0689a0ca",
+      "title": "열린국회정보 「역대 국회의원 인적사항」(국회사무처, 데이터셋 OBL7NF0011935G18076) 전체 내려받기",
+      "url": "https://open.assembly.go.kr/portal/data/service/selectServicePage.do/OBL7NF0011935G18076"
+    },
+    "wikidata": {
+      "bytes": 4297590,
+      "fetched": "2026-11-21",
+      "file": "wikidata/wikidata_korean_people.tsv",
+      "license": "CC0 1.0(위키데이터 구조화 데이터)",
+      "sha256": "8293e265bcf90bcdde20b41416c519f323176b2ee82c7990598c8962842b3ad9",
+      "title": "위키데이터 SPARQL — 사람 ∧ 국적 대한민국·조선민주주의인민공화국 ∧ 한국어 위키백과 문서 있음, 한국어 이름표",
+      "url": "https://query.wikidata.org/sparql (질의 scripts/data/blocklist/wikidata_korean_people.rq)"
+    }
+  },
+  "stats": {
+    "by_source": {
+      "assembly": {
+        "distinct_kept": 2933,
+        "rows": 5761
+      },
+      "assembly_only": 44,
+      "both": 2889,
+      "wikidata": {
+        "distinct_kept": 29198,
+        "rows": 44396
+      },
+      "wikidata_only": 26309
+    },
+    "dropped": {
+      "assembly:not_hangul3": 134,
+      "wikidata:not_hangul3": 3678,
+      "wikidata:region_name": 2
+    },
+    "names": 29242,
+    "region_names_compared": 223,
+    "rule": "name-blocklist-1",
+    "surrogate_overlap": {
+      "combos_in_blocklist": 2308,
+      "givens": 207,
+      "share": 0.3717,
+      "surnames": 30,
+      "surrogate_combos": 6210
+    }
+  }
+}

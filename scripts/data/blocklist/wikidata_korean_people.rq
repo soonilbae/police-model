@@ -1,0 +1,10 @@
+# 실존 인물 차단 목록(casegen BL — D2-0555 ① · D2-0572) 위키데이터(CC0) 원천 질의.
+# 「한국 유명 인물」 = 사람(Q5) ∧ 국적(P27) 대한민국(Q884)·조선민주주의인민공화국(Q423) ∧ 한국어 위키백과 문서가 있음(유명도 대리 기준).
+# 한국어 이름표(rdfs:label @ko)만 받는다 — 3 글자 거름·지명 제외는 build_name_blocklist.py 가 오프라인으로.
+SELECT ?item ?label ?country WHERE {
+  VALUES ?country { wd:Q884 wd:Q423 }
+  ?item wdt:P27 ?country ; wdt:P31 wd:Q5 .
+  ?art schema:about ?item ; schema:isPartOf <https://ko.wikipedia.org/> .
+  ?item rdfs:label ?label . FILTER(LANG(?label) = "ko")
+}
+ORDER BY ?item ?country

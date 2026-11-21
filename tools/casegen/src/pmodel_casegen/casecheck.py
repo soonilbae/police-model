@@ -403,8 +403,25 @@ _ALL = re.compile(r"모두\s*(?:옳|맞|틀|정답|해당)|모두\s*고르|위\s
 _OLD_QUOTE = re.compile(r"(?:^|[\s(「])구\s+[가-힣]|개정되기\s*전")
 
 
+def source_fact_leak(text: str, marks: Mapping[str, Any]) -> list[str]:
+    """판결 문장(J)이 다시 적은 원천 사실 조각 — 범죄사실 원천 날짜(`marks.fact_dates`, 이동 전 · 연월만 맞아도)와
+    원천 지명·기관명(`marks.source_places` — 도구가 원천 조각에서 지명·기관 꼴만 고른 목록, 상호 꼴·사건번호 없음 · `cg.k2_source_ids` 와 같은 앞 경계).
+    빈 목록 = 없음."""
+    out: list[str] = []
+    fd = [iso_tuple(x) for x in marks.get("fact_dates") or []]
+    if fd:
+        for d in dates(text):
+            if _date_in(d, fd):
+                out.append(f"{d[0]}.{d[1]}." + (f"{d[2]}." if d[2] else ""))
+    t = nfc(text)
+    for tok in sorted(set(marks.get("source_places") or [])):
+        if tok and re.search(r"(?<![가-힣])" + re.escape(tok), t):
+            out.append(tok)
+    return sorted(set(out))
+
+
 def k5_basis(v: CaseView, q: Question, sources: Mapping[str, str] | None = None) -> list[Hit]:
-    """근거가 모두 실제 문장(원천 좌표가 맞고 글이 같음) · 정답 근거 ≥ 1 · 판결 근거는 범죄사실 절 밖(D2-0602 — marks.facts_span). 인용 글은 도구가 잘라 붙임(모델이 옮겨 적지 않음)."""
+    """근거가 모두 실제 문장(원천 좌표가 맞고 글이 같음) · 정답 근거 ≥ 1 · 판결 근거는 범죄사실 절 밖(D2-0602 — marks.facts_span) · 판결 근거 문장에 원천 날짜·지명·기관명 없음(D2-0609 — `source_fact_leak`). 인용 글은 도구가 잘라 붙임(모델이 옮겨 적지 않음)."""
     h: list[Hit] = []
     if not q.evidence:
         return [Hit("cg.k5_basis", "근거가 없음", q.qid)]
@@ -426,6 +443,17 @@ def k5_basis(v: CaseView, q: Question, sources: Mapping[str, str] | None = None)
                 Hit(
                     "cg.k5_basis",
                     f"판결 범죄사실 절 문장을 근거로 씀([{e.start}, {e.end}) — 사실 근거는 기록 문장 R… 로만)",
+                    q.qid,
+                )
+            )
+            continue
+        leak = source_fact_leak(e.quote, v.marks) if e.source == "judgment" else []
+        if leak:
+            # 〔D2-0609 · 계약 질문 M (b)〕 판단 절 문장이 원천 날짜·지명·기관명을 다시 적으면 그 문장은 근거로 쓰지 않음
+            h.append(
+                Hit(
+                    "cg.k5_basis",
+                    f"판결 문장이 원천 사실 조각 {leak[:3]} 을 다시 적음 — 이 문장은 근거로 쓰지 않음(사실 근거는 기록 문장 R… 로만)",
                     q.qid,
                 )
             )

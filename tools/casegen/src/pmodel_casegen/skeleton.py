@@ -340,6 +340,33 @@ def source_tokens(text: str, case_no: str, regions: Sequence[tuple[str, str]] = 
     return sorted(t for t in toks if not is_generic_token(t))
 
 
+#: 기관·시설 이름 꼴 전체 일치(`_ORG` 와 같은 접미 — 앞뒤 문맥 없이 조각 하나를 판정)
+_ORG_FULL = re.compile(
+    r"[가-힣0-9]{2,12}(?:경찰서|지구대|파출소|지방법원|고등법원|지원|검찰청|구청|시청|군청|도청|역|대학교|병원|은행|초등학교|중학교|고등학교)"
+)
+_SUB_FULL = re.compile(r"[가-힣0-9]{2,8}(?:구|동|읍|면|리|로|길)")
+#: 꼴은 맞지만 일반 낱말인 조각(㉠ 형사 2,000 건 J 문장에서 잰 상위 — 「방면으로」·「선거구」·「남부권역」·「피해은행」 등)
+_PLACE_GENERIC = re.compile(
+    r"(?:[사삼오육]거리|지역구|선거구|권역|으로|자로|(?:계열|피해|개설|거래|대출|해당|상대|지급|발행|수탁|매입|채권|각|위)은행)$"
+)
+
+
+def place_org_tokens(tokens: Iterable[str], regions: Sequence[tuple[str, str]]) -> list[str]:
+    """원천 조각 가운데 **지명·기관명**만(D2-0609 — 판단 절 문장 근거 막기의 범위 「원천 날짜·실재 기관명」).
+    가상 지명 표의 시·도·시·군·구 이름 · 시·도 약칭 · 기관·시설 이름 꼴 · 지명 뒤 하위 구역(3 글자 이상). 상호 꼴(`_FIRM` — 「주식」·「자금」 같은
+    일반 낱말이 섞임 ㉠ 형사 2,000 건 측정)·사건번호는 뺀다."""
+    names = {x for r in regions for x in r if x}
+    return sorted(
+        {
+            t
+            for t in tokens
+            if t in names
+            or t in _METRO
+            or ((_ORG_FULL.fullmatch(t) or _SUB_FULL.fullmatch(t)) and not _PLACE_GENERIC.search(t))
+        }
+    )
+
+
 def _markers(
     view: J.JudgmentView, keys: Sequence[str], offenses: Sequence[str], case_names: Sequence[str]
 ) -> list[str]:
@@ -740,6 +767,7 @@ __all__ = [
     "assign",
     "build",
     "materials",
+    "place_org_tokens",
     "select",
     "shift_iso",
     "source_tokens",
