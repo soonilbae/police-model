@@ -118,3 +118,4 @@
 - [project-sft-s1-build.md](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰 다름·손실 비교 점검은 누수 못 잡음(은닉 비율 점검)·jinja 표시 경계·pmodel-train 사본 법
 - [project-sft-s2-preflight.md](project-sft-s2-preflight.md) — sft S2 preflight: 엔진 첫 걸음 전 측정 훅·재개 걸음 k 정리 함정·forget 사본 대조·없음 칸 통과 결함
 - [project-casegen-cg4.md](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정 칸은 범죄사실 번호 없이 유지·전후 건조 대조(clean_tables 도 풀기)·판단 절 원천 날짜(질문 M)
+- [project-casegen-bl-m.md](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는 전체 내려받기·위키데이터 429·차단 목록 부분 문자열 오탐 31.8%·상호 꼴 일반 낱말
