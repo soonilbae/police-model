@@ -36,6 +36,8 @@ CHECK_ITEMS = (
 )
 #: 망침 시험용 실존 인물 대역(시험 차단 목록에 넣는 지어낸 이름 — 실존 인물 이름을 시험에 넣지 않음)
 FAKE_BLOCKED = "홍길순"
+#: 시험 판결 fixture(casegen_testlib)의 원천 지명 — 서류 칸에는 가려져 보이지 않아 `r:place` 손잡이가 이 값을 심음(cg-check-3)
+FAKE_SOURCE_PLACE = "서울특별시 서초구"
 
 
 def _between(s: str, a: str, b: str) -> str:
@@ -172,7 +174,10 @@ class CasegenFakeEngine(Engine):
             for ln in _between(user, "<등장인물>", "</등장인물>").split("\n")
             if ln.startswith("- ") and ": " in ln
         ]
-        dates = re.findall(r"\d{4}-\d{2}(?:-\d{2})? → (\d{4}-\d{2}(?:-\d{2})?)", brief)
+        # 옮긴 날짜 — 판 5 묶음(cg-check-3)부터 「범죄사실의 날짜: 2025-03-02, …」(옮긴 날짜만), 그 전 「2015-03-02 → 2025-03-02」
+        dates = re.findall(
+            r"\d{4}-\d{2}(?:-\d{2})? → (\d{4}-\d{2}(?:-\d{2})?)", brief
+        ) or re.findall(r"\d{4}-\d{2}(?:-\d{2})?", _between(brief, "범죄사실의 날짜:", ")"))
         amounts = [
             int(x.replace(",", ""))
             for x in re.findall(r"([\d,]+)원", _between(brief, "범죄사실의 금액(그대로 씀):", "\n"))
@@ -258,7 +263,8 @@ class CasegenFakeEngine(Engine):
             docs[-1]["text"] += " (가명)"
         elif mode == "place":
             m = re.search(r"([가-힣]+(?:특별시|광역시|도) [가-힣]+(?:시|군|구))", b["facts"])
-            docs[-1]["text"] += f" 사건 장소는 {m.group(1) if m else '원천 장소'}입니다."
+            # 판 5 묶음부터 서류 칸 범죄사실은 원천 지명을 「○○」 로 가려 보임 — 보이지 않으면 시험 판결 fixture 의 원천 지명(casegen_testlib)을 씀
+            docs[-1]["text"] += f" 사건 장소는 {m.group(1) if m else FAKE_SOURCE_PLACE}입니다."
         elif mode == "undeclared":
             docs[-1]["text"] += " 별도로 9,999,999원이 오갔습니다."
         rec: dict[str, Any] = {"documents": docs, "additions": additions}

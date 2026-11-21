@@ -26,6 +26,7 @@ from . import _frame as F
 from . import casecheck as CC
 from . import cgchk as SC
 from . import cgreq as RQ
+from . import cgview as V
 from . import checks as CK
 from . import fakecg as FS
 from . import forms as FM
@@ -276,7 +277,12 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         u = c.unit_by_id[sd]
         r0 = next(r for r in recs if r["meta"]["source_doc_id"] == sd)
         rec_text = "\n".join(str(d["text"]) for d in r0["meta"]["case"]["documents"])
-        copy_seen.append(CC.longest_common(rec_text, u.facts))
+        copy_seen.append(
+            max(
+                CC.longest_common(rec_text, t)
+                for t in (u.facts, V.shifted_facts(u), V.shown_facts(u, inp.tables.regions))
+            )
+        )
         copy_full.append(CC.longest_common(rec_text, plan.texts.get(sd, "")))
     m[f"{pre}.copy_max_seen"] = max(copy_seen) if copy_seen else None
     m[f"{pre}.copy_max_seen_full"] = max(copy_full) if copy_full else None

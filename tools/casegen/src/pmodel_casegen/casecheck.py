@@ -22,7 +22,7 @@ from typing import Any
 
 from . import offense_table as OT
 
-CHECK_RULE = "cg-check-2"  # 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
+CHECK_RULE = "cg-check-3"  # 3 = 시범 실생성 오탐 고침(도구 몫 되풀이 항목·「…로 16,000,000원」 도로명 오탐·법령 근거 조 열쇠·옮긴 범죄사실 대비 옮김) · 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
 SOURCES = ("judgment", "law", "record")
 TOOL_KINDS = ("name", "place", "org", "date_shift")
 MODEL_KINDS = (
@@ -195,7 +195,8 @@ _FIELD_LEAK = re.compile(r"적용\s*법\s*조|죄\s*명\s*[:：]")
 _BLANK = re.compile(r"미기재")
 _META = re.compile(r"가상의|가상 인물|\(가명\)|가명으로|예시로|예시 사건|허구의|지어낸")
 _NAME_SLOT = re.compile(r"(?:성\s*명|이\s*름)\s*[:：]\s*([가-힣]{2,4})(?=[\s,.()（）]|$)")
-_ROAD_NO = re.compile(r"[가-힣0-9]{2,12}(?:로|길)\s*\d{1,4}(?:-\d{1,4})?(?:\s|,|번|$)")
+#: 도로명 주소 「○○로 12」·「○○길 3-4」 — 번호 뒤 쉼표는 금액 자릿수가 아닐 때만(「명목으로 16,000,000원」 을 주소로 읽지 않음 — cg-check-3)
+_ROAD_NO = re.compile(r"[가-힣0-9]{2,12}(?:로|길)\s*\d{1,4}(?:-\d{1,4})?(?:\s|,(?!\d)|번|$)")
 _LOT_NO = re.compile(r"\d{1,5}(?:-\d{1,5})?\s*번지")
 
 
@@ -325,9 +326,12 @@ def k2_source_ids(v: CaseView) -> list[Hit]:
     return h
 
 
-def k2_copy(v: CaseView, facts_text: str, max_chars: int) -> tuple[list[Hit], int]:
-    """판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ max_chars(설정 synth.case_application.copy_max_chars — 〔GA14〕 기준 글 = 범죄사실 절)."""
-    n = longest_common(v.record, facts_text)
+def k2_copy(
+    v: CaseView, facts_text: str, max_chars: int, also: Sequence[str] = ()
+) -> tuple[list[Hit], int]:
+    """판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ max_chars(설정 synth.case_application.copy_max_chars — 〔GA14〕 기준 글 = 범죄사실 절).
+    `also` = 같은 범죄사실을 도구가 고쳐 보인 글(날짜를 옮긴 범죄사실 — cg-check-3) — 모델이 본 글 그대로 옮긴 것도 같은 상한으로 잼(가장 긴 쪽)."""
+    n = max([longest_common(v.record, facts_text), *(longest_common(v.record, t) for t in also)])
     return (
         [Hit("cg.k2_copy", f"판결 범죄사실과 {n}자 연속 일치(> {max_chars})")]
         if n > max_chars
@@ -371,6 +375,123 @@ def k3_consistency(v: CaseView) -> list[Hit]:
     return h
 
 
+#: 바꾼 사실 항목의 from·to 를 대 볼 때 지우는 꼴 — 익명 표지(공소외 N)·번호 붙은 역할(피고인 1)
+_ANON = re.compile(r"공소외\s*\d+(?:\s*[,，~]\s*\d+)*|공소외인|공소외")
+_ROLE_NO = re.compile(r"(피고인|피해자|피의자)\s*\d+")
+#: 역할 낱말(사람이 아니라 자리) — to 의 역할은 from 에 있거나(이름만 바꿈) 도구가 정한 등장인물 역할이어야 함
+ROLE_WORDS = (
+    "배상신청인",
+    "피고인",
+    "피해자",
+    "피의자",
+    "참고인",
+    "신고인",
+    "고소인",
+    "목격자",
+    "경찰관",
+)
+#: 설명 낱말(사실이 아님 — 「판결상 미상」·「등장인물 지정」·「관할 경찰서」 같은 바꾼 사실 칸의 군말)
+CHANGE_META = frozenset(
+    [
+        "없음",
+        "익명",
+        "익명의",
+        "판결",
+        "판결의",
+        "판결상",
+        "원판결",
+        "원래",
+        "원본",
+        "원천",
+        "기준",
+        "미상",
+        "불상",
+        "불상의",
+        "미기재",
+        "생략",
+        "등장인물",
+        "지정",
+        "지정된",
+        "적용",
+        "이동",
+        "명칭",
+        "이름",
+        "성명",
+        "등",
+        "및",
+        "외",
+        "다수",
+        "관할",
+        "소재",
+        "일반",
+        "업종",
+        "일반명",
+        "내",
+        "약",
+        "담당",
+        "년",
+    ]
+)
+_YEAR_TOK = re.compile(
+    r"(?<![\d,.])((?:19|20)\d{2})(?![\d,])(?!\s*(?:원|만|천|억|명|개|회|건|여|km|%|세|번|호|조|항))"
+)
+_DATE_TOK = re.compile(
+    r"(?<!\d)(\d{4})\s*(?:[.\-/]|년)\s*(\d{1,2})(?:\s*(?:[.\-/]|월)\s*(\d{1,2}))?\s*(?:\.|일)?"
+)
+
+
+def _change_tokens(s: str, m: Mapping[str, Any], shift: int) -> tuple[set[str], set[str]]:
+    """바꾼 사실 칸 글 → (역할 낱말 집합, 내용 낱말 집합). 도구가 정한 것(가상 이름·원천 이름·익명 표지·지명·날짜 이동)을 지우고
+    날짜는 (from 이면 해 이동을 더해) 「D년-월-일」, 금액은 「A값」 낱말로. 설명 낱말(CHANGE_META)·해 이동 수는 뺌."""
+    t = nfc(s)
+    if shift:
+        t = _YEAR_TOK.sub(lambda x: str(int(x.group(1)) + shift), t)
+    t = _AMOUNT.sub(lambda x: f" A{amount_value(x.group(1))} ", t)
+    t = _DATE_TOK.sub(
+        lambda x: f" D{int(x.group(1))}-{int(x.group(2))}-{int(x.group(3)) if x.group(3) else ''} ",
+        t,
+    )
+    for n in sorted({*(m.get("cast_names") or []), *(m.get("source_names") or [])}, key=len)[::-1]:
+        if len(n) >= 2:
+            t = t.replace(n, " ")
+    t = _ROLE_NO.sub(lambda x: f" {x.group(1)} ", _ANON.sub(" ", t))
+    for n in sorted({*(m.get("source_places") or []), *(m.get("region_tokens") or [])}, key=len)[
+        ::-1
+    ]:
+        if len(n) >= 2:
+            t = t.replace(n, " ")
+    shift_toks = {
+        str(abs(int(m.get("year_shift") or 0))),
+        f"{abs(int(m.get('year_shift') or 0))}년",
+    }
+    roles: set[str] = set()
+    content: set[str] = set()
+    for tok in re.findall(r"A\d+|D[\d\-]+|\d+[가-힣]{0,2}|[가-힣A-Za-z]+", t):
+        r = next((x for x in ROLE_WORDS if tok.startswith(x)), None)
+        if r is not None:
+            roles.add(r)
+        elif tok not in CHANGE_META and tok not in shift_toks:
+            content.add(tok)
+    return roles, content
+
+
+def restates_tool_change(c: Mapping[str, Any], m: Mapping[str, Any]) -> bool:
+    """모델이 바꾼 사실 목록에 **도구 몫**(가상 이름·지명·날짜 이동)을 모델 kind 로 되풀이한 항목인가(cg-check-3 — 계약 §5.3 「이름·지명·기관·날짜 이동은 도구가 목록에 넣는다」).
+    참 = 도구가 정한 것과 설명 낱말을 지운 뒤 from·to 의 내용 낱말(값·관계·신분 낱말 포함)이 같고, to 의 역할 낱말이 from 에 있음
+    (from 이 비어 있으면 — 「없음」·「불상의 참고인」 — 도구가 정한 등장인물 역할만). 값이 하나라도 다르거나 빠지거나 더해지면 거짓(모델 몫 바꿈)."""
+    if str(c.get("kind") or "") == "narrative":
+        return False
+    shift = int(m.get("year_shift") or 0)
+    rf, cf = _change_tokens(str(c.get("from") or ""), m, shift)
+    rt, ct = _change_tokens(str(c.get("to") or ""), m, 0)
+    if cf != ct:
+        return False
+    if rt <= rf:
+        return True
+    cast_roles = {r for x in (m.get("cast_roles") or []) for r in ROLE_WORDS if r in str(x)}
+    return not cf and not rf and rt <= cast_roles
+
+
 def k8_changes(v: CaseView) -> list[Hit]:
     """바꾼 사실 목록 필수와 결론 영향(§5.3): ① 칸 필수·kind 닫힌 목록 ② 모델 몫 바꿈(narrative 밖)은 affects_conclusion = false,
     결론 민감 칸에 닿으면 탈락(fact_change_sensitive) ③ 선언하지 않은 바꿈 — 기록의 금액·날짜 ⊆ (범죄사실 값 + 해 이동) ∪ 목록 to ∪ additions 값(undeclared_change)."""
@@ -386,7 +507,7 @@ def k8_changes(v: CaseView) -> list[Hit]:
             h.append(Hit("cg.k8_changes", f"바꾼 사실 {i}: kind {kind!r} 이 닫힌 목록 밖"))
             continue
         to_texts.append(str(c.get("to") or ""))
-        if kind in TOOL_KINDS:
+        if kind in TOOL_KINDS or restates_tool_change(c, m):
             continue
         if kind != "narrative" and c.get("affects_conclusion") is not False:
             h.append(
@@ -430,11 +551,16 @@ def no_meta_phrase(v: CaseView) -> list[Hit]:
 
 
 def case_checks(
-    v: CaseView, *, blocklist: Iterable[str], facts_text: str, copy_max: int
+    v: CaseView,
+    *,
+    blocklist: Iterable[str],
+    facts_text: str,
+    copy_max: int,
+    facts_also: Sequence[str] = (),
 ) -> tuple[list[Hit], int]:
-    """사건 층 검사 전부(§5.1 순서) → (지적, 범죄사실과 가장 긴 연속 일치 길이)."""
+    """사건 층 검사 전부(§5.1 순서) → (지적, 범죄사실과 가장 긴 연속 일치 길이). `facts_also` = 모델에게 보인 고친 범죄사실(날짜 옮김)."""
     h = k0_shape(v) + k1_names(v, blocklist) + k2_source_ids(v)
-    ch, n = k2_copy(v, facts_text, copy_max)
+    ch, n = k2_copy(v, facts_text, copy_max, facts_also)
     h += ch + k3_consistency(v) + k8_changes(v) + no_meta_phrase(v)
     return h, n
 
@@ -685,8 +811,17 @@ def answer_from_skeleton(v: CaseView, q: Question) -> list[Hit]:
 
 
 def a_no_new_values(v: CaseView, q: Question) -> list[Hit]:
-    """풀이 속 날짜·금액·조문이 근거 ∪ 기록 ∪ 질문(·보기) 안에만(§6.1 — sftgen 같은 규칙을 이 도구 id 로)."""
-    base = "\n".join([*(e.quote for e in q.evidence), v.record, q.question, *q.options])
+    """풀이 속 날짜·금액·조문이 근거 ∪ 기록 ∪ 질문(·보기) 안에만(§6.1 — sftgen 같은 규칙을 이 도구 id 로).
+    법령 근거의 조 번호는 그 근거 문장의 조 열쇠(`Evidence.key` — 「형법|제268조」)에서도 읽음: 조문 본문 문장에는 자기 조 번호가 없고 모델은 머리(번호 붙은 원천의 조 머리)로 봄(cg-check-3)."""
+    base = "\n".join(
+        [
+            *(e.quote for e in q.evidence),
+            *(e.key.split("|", 1)[-1] for e in q.evidence if e.source == "law" and e.key),
+            v.record,
+            q.question,
+            *q.options,
+        ]
+    )
     bd, ba, bart = dates(base), set(amounts(base)), articles(base)
     h: list[Hit] = []
     nd = [d for d in dates(q.rationale) if not _date_in(d, bd)]

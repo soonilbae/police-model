@@ -23,7 +23,7 @@ from . import judgment as J
 from . import offense_table as OT
 from .statute import StatuteIndex
 
-SKELETON_RULE = "cg-skeleton-1"
+SKELETON_RULE = "cg-skeleton-2"  # 2 = 범죄사실이 피해자를 「피해자 공소외 N」 으로 적으면 따로 「피해자」 인물을 두지 않음(시범 실생성 14/20 사건 — 없는 피해자 이름이 기록에 따로 사람으로 섞임)
 SKIP_REASONS = (
     "not_criminal",
     "held_out",
@@ -208,13 +208,30 @@ def _year_shift(doc_id: str, seed: int, dates: Sequence[J.DateVal]) -> int:
     return sorted(cands, key=lambda c: sha(f"cg-shift:{seed}:{doc_id}:{c}"))[0]
 
 
+#: 「피해자 공소외 1」·「피해자 공소외인」 — 범죄사실이 피해자를 익명 표지로 적은 자리(그 사건의 피해자 = 그 공소외 역할)
+_VICTIM_ANON = re.compile(r"피해자\s*공소외(?:\s*(\d{1,2})(?!\d)|인)")
+
+
+def victim_aliases(facts: str) -> list[str]:
+    """범죄사실이 「피해자 공소외 N」 으로 적은 피해자 역할(`_roles` 의 역할 이름 꼴 — 「공소외 1」·「공소외」), 나온 순."""
+    out: list[str] = []
+    for m in _VICTIM_ANON.finditer(facts):
+        r = f"공소외 {m.group(1)}" if m.group(1) else "공소외"
+        if r not in out:
+            out.append(r)
+    return out
+
+
 def _roles(facts: str) -> list[str]:
+    """범죄사실의 역할 표지 → 등장인물 역할. 피해자를 「피해자 공소외 N」 으로 적은 판결은 따로 「피해자」 역할을 두지 않음(그 「피해자」 는 공소외 N 을 가리키는 말 — 〔cg-skeleton-2〕)."""
     seen: list[str] = []
     for m in _ROLE.finditer(facts):
         tag = m.group(2) or m.group(3)
         r = m.group(1) + (f" {tag}" if tag else "")
         if r not in seen:
             seen.append(r)
+    if victim_aliases(facts) and "피해자" in seen:
+        seen.remove("피해자")
     if not any(r.startswith("피고인") for r in seen):
         seen.insert(0, "피고인")
     return seen
@@ -772,5 +789,6 @@ __all__ = [
     "shift_iso",
     "source_tokens",
     "split_case_name",
+    "victim_aliases",
     "virtualize",
 ]

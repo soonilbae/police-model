@@ -31,6 +31,13 @@ protocol = 1
 [source]
 include = ["tools/casegen/src", "tools/casegen/pack"]   # 생성기 묶음(skill·프롬프트·스키마·점검표·검사 목록)을 고치면 run_key 가 바뀜(엔진 설계 §E4.1·§E7.3)
 
+[compat]                              # spine.md §5.21 ⑦(D2-0271 장치, 명령 제한 D2-0422): 시범 실생성 고침 회차(casegen.md §24 — 검사 cg-check-3·뼈대 cg-skeleton-2·묶음 판 5)는
+                                      #   **sheet 명령**의 출력 규칙을 바꾸지 않음 — 죄명 표 틀(offense_table)은 offense_table.py·법령 정제만 읽고 이 회차가 고친 검사·뼈대·묶음을 거치지 않음.
+                                      #   증거(2026-11-21): 같은 fixture 로 기준 커밋(6960e40) 소스와 이 회차 소스의 `sheet --frame offense_table` 산출 id 가 같고(ab37b19a7112) 파일 바이트가 같음(경로가 든 logs/run_context.json 만 다름).
+                                      #   generate·rl 은 목록에 넣지 않음(출력이 바뀜 — 시범은 다시 돌림). first_look 틀은 같은 sheet 명령이지만 generate 산출을 입력으로 받아 입력이 바뀌면 호환이 아님(성분 비교)
+compatible_from = 1
+commands = ["sheet"]
+
 [engines.openai_http]
 image = "pmodel/gen-agent"
 [engines.fake]

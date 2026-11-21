@@ -120,6 +120,7 @@ def run_case_checks(ctx: Any, draft: Any) -> list[CC.Hit]:
                 blocklist=env.tables.blocklist,
                 facts_text=u.facts,
                 copy_max=p.copy_max_chars,
+                facts_also=(V.shifted_facts(u), V.shown_facts(u, env.tables.regions)),
             )
             memo[("cg_copy", draft.attempt)] = n
     else:

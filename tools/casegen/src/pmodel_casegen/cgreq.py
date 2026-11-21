@@ -17,6 +17,7 @@ from typing import Any
 from . import cgview as V
 from . import forms as FM
 from . import packdata as PK
+from . import skeleton as SK
 from ._vendor.pmodel_gen.cells.tool_loop import ToolSpec
 from ._vendor.pmodel_gen.pack import compose
 from ._vendor.pmodel_gen.quotes import snap_quote, verify_quote
@@ -50,18 +51,20 @@ def assign_axes(ctx: Any) -> dict[str, str]:
 
 
 def _cast(u: CaseUnit) -> str:
+    """등장인물 줄 — 범죄사실이 「피해자 공소외 N」 으로 적은 역할에는 「(피해자)」 를 붙임(따로 「피해자」 인물이 없음 — 〔cg-skeleton-2〕)."""
     assert u.sk is not None
-    return "\n".join(f"- {role}: {name}" for role, name in u.sk.cast)
+    victims = set(SK.victim_aliases(u.facts or ""))
+    return "\n".join(
+        f"- {role}{'(피해자)' if role in victims else ''}: {name}" for role, name in u.sk.cast
+    )
 
 
 def _brief(u: CaseUnit) -> str:
     sk = u.sk
     assert sk is not None
     shift = sk.year_shift
-    dates = (
-        ", ".join(f"{d} → {s}" for d, s in zip(sk.fact_dates, sk.shifted_dates, strict=True))
-        or "(없음)"
-    )
+    # 〔cg-check-3 시범 실생성 뒤〕 범죄사실 글의 날짜는 도구가 이미 옮겨 보임(V.shifted_facts) — 옮기기 전 날짜를 다시 보이지 않음(모델이 원래 날짜를 기록에 남긴 결함 5/35 시도)
+    dates = ", ".join(dict.fromkeys(sk.shifted_dates)) or "(없음)"
     lines = [
         f"판결 죄명: {', '.join(sk.offenses)}",
         f"피해자 종류: {VICTIM_LABEL.get(sk.victim_kind, sk.victim_kind)}"
@@ -74,8 +77,8 @@ def _brief(u: CaseUnit) -> str:
             if sk.max_years is not None and sk.max_years >= 3
             else "기록에 긴급체포를 쓰지 마십시오(장기 3년 미만이거나 현행 조문으로 확인되지 않음)"
         ),
-        f"장소: {' '.join(x for x in sk.region if x)} — 업종 일반명만(도로명·번지·실제 상호 금지), 기관은 이름 없이 「관할 경찰서」처럼",
-        f"날짜 옮기기: 모든 날짜를 {shift:+d}년(간격 그대로) — {dates}",
+        f"장소: {' '.join(x for x in sk.region if x)} — 업종 일반명만(도로명·번지·실제 상호 금지), 기관은 이름 없이 「관할 경찰서」·「관할 법원」·「○○은행」처럼. 범죄사실 글의 「{V.PLACE_MASK}」 는 도구가 가린 원래 지명·기관 이름입니다 — 정해 준 장소나 이름 없는 말로 쓰십시오",
+        f"날짜: 범죄사실 글의 날짜는 도구가 이미 {shift:+d}년 옮겨 적었습니다 — 그 날짜를 그대로 쓰십시오(범죄사실의 날짜: {dates}). 신고·조사 경위에 더한 날짜는 additions 에도 적습니다",
         f"범죄사실의 금액(그대로 씀): {', '.join(f'{a:,}원' for a in sk.fact_amounts) or '(없음)'}",
     ]
     if "amount_calc" in u.forms and sk.amount_total is not None:
@@ -162,13 +165,30 @@ def questions_view(u: CaseUnit, render_text: str | None, text: str | None) -> st
     return "\n".join(lines)
 
 
-def changes_view(render_text: str | None) -> str:
+def tool_changes_text(u: CaseUnit) -> str:
+    """도구가 정한 바꿈(가상 이름·지명·날짜 이동 — 계약 §5.3 「도구가 목록에 넣는다」). 판정 칸이 범죄사실과 기록의 이름·지명·날짜 차이를 모델 몫 바꿈으로 오인하지 않게."""
+    sk = u.sk
+    assert sk is not None
+    lines = [
+        "도구가 정한 바꿈(모델 몫 아님): 이름 — " + ", ".join(f"{r} → {n}" for r, n in sk.cast)
+    ]
+    if sk.region[0]:
+        lines.append(
+            f"도구가 정한 바꿈: 장소 → {' '.join(x for x in sk.region if x)}(도로명·번지·상호 없이)"
+        )
+    if sk.year_shift:
+        lines.append(f"도구가 정한 바꿈: 모든 날짜 {sk.year_shift:+d}년(간격 그대로)")
+    return "\n".join(lines)
+
+
+def changes_view(render_text: str | None, u: CaseUnit | None = None) -> str:
     r = V.parse_render(render_text)
     if r.error:
         return "(읽지 못함)"
     fc = json.dumps(list(r.facts_changed or []), ensure_ascii=False)
     ad = json.dumps(list(r.additions or []), ensure_ascii=False)
-    return f"바꾼 사실: {fc}\n더한 서술: {ad}"
+    head = tool_changes_text(u) + "\n" if u is not None and u.sk is not None else ""
+    return f"{head}모델이 바꾼 사실: {fc}\n더한 서술: {ad}"
 
 
 def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
@@ -180,7 +200,7 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
             "case_brief": _brief(u),
             "cast": _cast(u),
             "record_needs": _needs(u),
-            "facts": u.facts,
+            "facts": V.shown_facts(u, ctx.shared.tables.regions),
         }
     if cell == "gen.questions":
         r = V.parse_render(steps.get("render"))
@@ -208,7 +228,7 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
             if not r.error
             else "(기록을 읽지 못함)",
             "questions_view": questions_view(u, steps.get("render"), text),
-            "changes_view": changes_view(steps.get("render")),
+            "changes_view": changes_view(steps.get("render"), u),
         }
     return {}
 
@@ -244,7 +264,7 @@ FIX = {
     ),
     "cg.k8_changes": (
         "바꾼 사실 목록이 없거나 결론에 닿습니다",
-        "판결과 다르게 쓴 사실은 facts_changed 에 모두 적고, 결론(죄명·죄수·소추조건·체포 요건)을 바꾸는 사실은 바꾸지 마십시오",
+        "판결과 다르게 쓴 사실(도구가 정한 이름·장소·날짜 이동은 빼고)은 facts_changed 에 모두 적고, 결론(죄명·죄수·소추조건·체포 요건)을 바꾸는 사실은 바꾸지 마십시오",
     ),
     "cg.no_meta_phrase": (
         "꾸밈 표지가 있습니다",
@@ -301,8 +321,31 @@ def _cut(s: Any, n: int = 80) -> str:
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
+#: 같은 검사 안 지적 갈래(detail 머리) → 고치는 법(FIX 보다 앞섬 — 〔cg-check-3〕 시범 실생성에서 일반 안내가 같은 결함을 되풀이시킴:
+#: 「판결과 다르게 쓴 사실은 모두 적으라」 → 이름·날짜 이동을 다시 relation·time_of_day 로 적음)
+FIX_DETAIL = {
+    ("cg.k8_changes", "fact_change_sensitive"): (
+        "이름·장소·날짜 이동은 도구가 정한 것이라 facts_changed 에 적지 마십시오. 그 밖에 결론 민감 칸(금액·관계·신분·시각·상해·흉기·횟수)의 사실은 판결대로 두고 바꾸지 마십시오"
+    ),
+    ("cg.k8_changes", "undeclared_change"): (
+        "<범죄사실> 에 적힌(옮긴) 날짜·금액만 쓰십시오 — 옮기기 전 원래 연도를 쓰지 말고, 범죄사실에 없는 합계 금액을 새로 만들지 마십시오. 신고·조사 경위에 더한 날짜는 additions 에도 적으십시오"
+    ),
+    ("cg.k2_source_ids", "원천 지명·상호·사건번호"): (
+        "<범죄사실> 의 지명(시·군·구·동)·은행·회사·법원·경찰서 이름을 쓰지 말고, 정해 준 시·군·구와 「○○은행」·「관할 법원」·「관할 경찰서」처럼 이름 없는 말로 쓰십시오"
+    ),
+}
+
+
+def _fix_how(cid: str, detail: str) -> tuple[str, str]:
+    name, how = FIX.get(cid, (cid, "지시에 맞게 고치십시오"))
+    for (c, head), h in FIX_DETAIL.items():
+        if c == cid and detail.startswith(head):
+            return name, h
+    return name, how
+
+
 def c1_feedback(ctx: Any, report: Any, g: Any) -> str:
-    """`cg.c1_feedback` — C1 탈락 → 쉬운 한국어 고칠 점(이유·고치는 법)."""
+    """`cg.c1_feedback` — C1 탈락 → 쉬운 한국어 고칠 점(이유·고치는 법 — 지적 갈래별, FIX_DETAIL)."""
     lines = ["[재시도 피드백]", "다음을 고쳐 다시 쓰십시오:"]
     seen: set[str] = set()
     for f in report.failed:
@@ -311,7 +354,7 @@ def c1_feedback(ctx: Any, report: Any, g: Any) -> str:
         if key in seen:
             continue
         seen.add(key)
-        name, how = FIX.get(cid, (cid, "지시에 맞게 고치십시오"))
+        name, how = _fix_how(cid, str(f.get("detail", "")))
         lines.append(f"- {name}({_cut(f.get('detail', ''), 60)}) → {how}")
     return "\n".join(lines)
 
