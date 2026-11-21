@@ -5,7 +5,7 @@
 칸은 요청 몸통으로 가른다 — 구조 출력 이름 `RenderOut`(서류 단계)·`QuestionsOut`(문항 단계)·도구 목록의 `JudgeOut`(판정·망침 칸 — 도구 반복).
 손잡이(엔진 `FakeKnobs` 그대로): gen = faithful(기본 — 모든 결정 검사를 지나는 기록·문항) · 서류 단계 망침 `r:field_leak`·`r:real_name`·`r:no_changes`·
 `r:copy`·`r:damage`·`r:emergency`·`r:meta`·`r:place`·`r:undeclared` · 문항 단계 망침 `q:longest`(정답 보기가 늘 가장 긺)·`q:no_record`·`q:bad_basis`·`q:leak` ·
-두 단계 공통 refuse·bad_json. judge = judge-follows(기본 — 정답 보기 번호가 질문 계획의 정답과 맞으면 pass) · pass · fail · fail_record(서류 쪽 이유) · fail_no_record(문항 쪽 — 기록 없이 풀림) · incomplete.
+두 단계 공통 refuse·bad_json. judge = judge-follows(기본 — 정답 보기 번호가 질문 계획의 정답과 맞으면 pass) · pass · pass_quote_facts(통과 + 범죄사실 첫 줄 인용 — CG4) · fail · fail_record(서류 쪽 이유) · fail_no_record(문항 쪽 — 기록 없이 풀림) · incomplete.
 """
 
 from __future__ import annotations
@@ -435,6 +435,18 @@ class CasegenFakeEngine(Engine):
             "reasons": [reason] if reason else [],
             "quotes": [{"claim": "근거", "quote": first}],
         }
+        if (
+            mode == "pass_quote_facts"
+        ):  # 통과하되 판결 범죄사실 첫 줄도 인용(레코드 meta 에서 걸러지는지 — D2-0602)
+            fl = next(
+                (
+                    x
+                    for x in _between(user, "<판결 범죄사실>", "</판결 범죄사실>").split("\n")
+                    if x.strip()
+                ),
+                "",
+            )
+            out["quotes"] = [{"claim": "사실", "quote": fl.strip()}, *out["quotes"]]
         return _call("JudgeOut", out, n_tool), "tool_calls"
 
     @staticmethod

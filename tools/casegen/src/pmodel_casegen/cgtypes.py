@@ -93,6 +93,16 @@ def in_facts(span: tuple[int, int] | None, start: int, end: int) -> bool:
     return span is not None and start < span[1] and end > span[0]
 
 
+def _ws(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def quote_in_facts(facts: str, quote: str) -> bool:
+    """판정 인용 글이 범죄사실 절 글 안에 있는가(공백 정규화) — 레코드 meta 에 싣지 않을 인용(D2-0602)."""
+    q = _ws(quote)
+    return bool(q) and bool(facts) and q in _ws(facts)
+
+
 def judgment_sents(view: J.JudgmentView) -> list[Sent]:
     """판결 절 가운데 **법령의 적용·판단**(문서 순서)의 문장에 `[J<n>]`.
 
@@ -331,6 +341,7 @@ __all__ = [
     "gold_of",
     "in_facts",
     "judgment_sents",
+    "quote_in_facts",
     "law_heads",
     "law_keys_for",
     "law_sents",

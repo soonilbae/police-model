@@ -73,13 +73,13 @@ def test_k5_basis_rejects_facts_evidence_and_keeps_application():
     assert CC.k5_basis(_view(fs), _q(other), {"law:x": "가" * (b + 5)}) == []
 
 
-def _gen(tmp: Path):
+def _gen(tmp: Path, knobs=None):
     out = tmp / "out"
     out.mkdir(parents=True, exist_ok=True)
     files = L.make_files(tmp)
     ins = L.standard_inputs(out)
     p = L.params(*ins, files, min_facts_chars=120)
-    rc, _st, log = L.run("generate", p, out, tmp / "run", cwd=tmp)
+    rc, _st, log = L.run("generate", p, out, tmp / "run", cwd=tmp, knobs=knobs)
     assert rc == 0, log[-3000:]
     return out, L.art_dir(out, "casegen", "casegen-pilot")
 
@@ -139,3 +139,30 @@ def test_judge_sees_facts_unnumbered_but_questions_cell_does_not():
     first_fact = v.text[slice(*T.split_spans(v.text, *T.facts_span(v))[0])]  # type: ignore[misc]
     assert first_fact not in blk, "문항 칸 원천 블록에 범죄사실이 없음"
     assert first_fact in u.text, "판정 칸 인용 재대조 원천에는 범죄사실이 있음(번호 없이)"
+
+
+def test_judge_quotes_from_facts_are_not_carried_into_records(tmp_path, monkeypatch):
+    """판정 칸은 범죄사실을 보고 인용할 수 있지만, 그 인용은 레코드 meta.gen.judge.quotes 에 싣지 않음(data-engineer 검증 — CG4)."""
+    out, d = _gen(tmp_path, knobs={"judge": "pass_quote_facts"})
+    recs = L.rows(d, "records")
+    assert recs
+    views = {r["id"]: J.JudgmentView.of(r) for r in L.judgment_rows()}
+    kept = 0
+    for r in recs:
+        v = views[r["meta"]["case"]["source_doc_id"]]
+        for x in r["meta"]["gen"]["judge"]["quotes"]:
+            assert not T.quote_in_facts(v.body(v.facts), x["quote"]), (r["id"], x)
+            kept += 1
+    assert kept >= len(recs), "범죄사실 밖 인용(법령의 적용·조문)은 그대로 실림"
+    monkeypatch.chdir(tmp_path)
+    assert CK.postcheck(d, out=out) == []
+    # 음성 대조: 범죄사실 첫 문장을 판정 인용으로 끼워 넣으면 사후 검사가 잡음
+    tampered = [dict(r) for r in recs]
+    v = views[tampered[0]["meta"]["case"]["source_doc_id"]]
+    a, b = T.split_spans(v.text, *T.facts_span(v))[0]  # type: ignore[misc]
+    tampered[0]["meta"]["gen"]["judge"]["quotes"].append({"claim": "사실", "quote": v.text[a:b]})
+    for sh in F.shard_paths(d / "records"):
+        sh.unlink()
+    F.write_sharded(d / "records", tampered)
+    got = CK.postcheck(d, out=out)
+    assert any(x.item == "cg.recheck" and "judge.quotes" in x.message for x in got), got
