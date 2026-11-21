@@ -132,6 +132,36 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용 — sft.md §11). ① 틀 표·혼합 · ② 손실 계산 경로 · ④ 기록 경계 주의 차단 구현 · ⑤ 재개 · ⑥ 내보내기 · ⑦ 장 수·묶음·메모리 식 · ⑧ 병합 배율·대상 층 · ⑨ 망각 문항이 이 init 으로 만들어졌는지·배치 구성. 원인을 고친 뒤 점검을 다시 돌립니다 — 기준값을 바꾸려면 먼저 결정을 받습니다",
     },
+    "probe_required": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "공식 지시 모델에서 출발하는 지시학습은 망각 경보 문항(eval probe — 같은 출발 모델)이 필요합니다(D2-0579 [5]). 단계에 probe 입력으로 같은 출발 모델의 eval probe 산출을 묶습니다",
+    },
+    "resume_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "이어 받은 학습 상태가 이 단계와 다른 자료·출발·설정·장 수로 만든 것입니다(메시지의 칸). 같은 사슬의 앞 조각(train-part) 상태를 묶습니다",
+    },
+    "alarm_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "지점 평가 결과가 앞 조각의 지점 모델을 잰 것이 아니거나, 출발 모델의 같은 묶음·같은 채점(생성 채점·생각 끔)이 아닙니다(메시지의 어긋난 칸). 앞 조각의 point 를 eval 로 같은 묶음·같은 설정으로 다시 채점해 묶습니다",
+    },
+    "sft_forgetting_alarm": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "지점 모델의 일반 능력(생성 채점 평균)이 출발보다 기준 넘게 떨어져 다음 조각을 시작하지 않았습니다(메시지의 지점·하락·구간). 계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: <그 지점 몫> 을 적고 같은 단계를 다시, 멈추려면 학습률 등을 바꿔 새로 돌립니다",
+    },
+    "pilot_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "파일럿 입력이 이 run 과 같은 자료·출발·설정으로 만든 것이 아니거나, 비교 결과가 짝 공식 지시 모델의 같은 채점이 아닙니다(메시지의 어긋난 칸). 같은 레시피의 파일럿과 그 채점을 묶습니다",
+    },
+    "sft_pilot_gap": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "5% 파일럿의 개발 기출이 공식 지시 모델보다 기준 넘게 낮습니다(메시지의 격차). 레시피를 바꿀지 그대로 갈지 정한 뒤, 그대로 가려면 config.local.yaml 에 sft.alarm.base_start_pilot.acknowledged_pilot: <메시지의 파일럿 id 앞 12자> 를 적고 같은 단계를 다시 돌립니다",
+    },
     "postcheck_failed": {
         "class": "contract",
         "exit": 1,

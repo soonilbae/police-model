@@ -718,7 +718,7 @@ def inputs_of(p: Any) -> dict[str, Any]:
     """report.json inputs — records·init·chat_source content_id(지시 출발이면 chat_source = null)."""
     return {
         "records": p.records.content_id,
-        "init": p.init.content_id,
+        "init": checks.init_cid(p),
         "chat_source": p.chat_source.content_id if p.chat_source is not None else None,
     }
 
@@ -753,7 +753,12 @@ def _plan_doc(
         "warmup_steps": plan.warmup,
         "decay_steps": T - plan.warmup,
         "schedule": {"lr": p.lr, **p.schedule.model_dump(mode="json")},
-        "alarm_points": None,
+        # 경보 지점(S4 — C 만): [{share, step = round(몫 × T)}] · 받지 않은 갈래는 null
+        "alarm_points": (
+            [{"share": x, "step": round(x * T)} for x in p.alarm_points]
+            if p.alarm_points is not None
+            else None
+        ),
         "resume_every_steps": p.resume_every_steps,
         "resume_saves": saves,
         "tokens": {

@@ -63,3 +63,4 @@
 - [casegen BL·M(b) 검증 2026-11-21](project_casegen_bl_mb_check.md) — 차단 목록 재구성 일치·질문 P 31.7%/12.7% 재현·M(b) 9.4% 재현, 놓침 상대 날짜 173·연도만 629, py.sh -I 함정
 - [cpt C-lora 검증 2026-11-21](project_cpt_clora_check.md) — 병합·평균·이음 독립 일치, 분할 재개 상태에 동결 lm_head 섞임, ⑨ 가짜 모델 둔감, de_check/c1~c9
 - [sft S3 검증 2026-11-21](project_sft_s3_check.md) — LoRA 병합·어댑터·trace·⑧ 독립 일치 결함 없음, 어댑터 파일 bf16·declared params 한계, de_s3/c1~c9
+- [sft S4 검증 2026-11-21](project_sft_s4_check.md) — 사슬=한 장 바이트 같음·판정·probe 독립 일치, 결함 1(이어 받은 조각 tok_s 2~2.7배 과대), de/c1~c7·p1

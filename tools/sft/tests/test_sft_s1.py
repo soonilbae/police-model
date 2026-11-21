@@ -638,7 +638,15 @@ def test_instruct_start_no_chat_source(world):
         gen_config_src=FX.INSTRUCT_SNAP / "generation_config.json",
         params_n=2_500_000,
     )
-    r = FX.run_cli(out, world["base"] / "inst" / "run", FX.bundle(out, recs, init, None, epochs=1))
+    # S4: 공식 지시 출발(init.mode = pretrained)은 망각 문항 probe 가 필수(inputs.probe_for_instruct_start — 조기 신호)
+    lines = FX.probe_lines()
+    refs = FX.model_refs(world["base"] / "m0", lines, world["base"] / "inst" / "refs")
+    pr = FX.make_probe(out, init, refs, lines)
+    r = FX.run_cli(
+        out,
+        world["base"] / "inst" / "run",
+        FX.bundle(out, recs, init, None, epochs=1, probe=FX.ref(out, pr)),
+    )
     assert r.returncode == 0, r.stderr[-3000:]
     fin, _ = _arts(out)
     meta = json.loads((fin / "checkpoint.json").read_text(encoding="utf-8"))

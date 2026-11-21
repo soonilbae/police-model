@@ -12,6 +12,10 @@
 - LoRA(sft.md §6.2 — 구현 회차 S3, spec["lora"]): 공용 엔진 사본 lora 로 대상 선형마다 A(kaiming 균등 — seed 에서 파생한 따로 흐름)·B(0) 를 달고 기반을 동결 bf16 으로,
   옵티마이저·기울기 자르기는 어댑터만. 재개 상태 = 어댑터·옵티마이저·난수(state.Checkpointer lora 칸) · 내보내기 = 병합 가중치 + adapter/. 분할 경로는 분할 전에 닮(모든 순위 같은 A).
   merge_probe 면 마지막 걸음 뒤 어댑터를 단 모델의 걸음 n 기록 손실(출발 전 점검 ⑧ (가) — (나) 는 merged_probe_loss).
+- 조기 신호(sft.md §8.1 ③ — 구현 회차 S4, spec["watch"]): 지점 걸음(이번 run 의 시작 − 1 · 구간 안 경보 지점 · 마지막)에서 망각 문항 보기 로그 확률을 채점해
+  고른 보기를 `<watch.dir>/step-<걸음>.json` 에 씀(순위 0 · 다 쓴 뒤 이름 바꿈 — 끊고 이으면 이미 쓴 지점은 다시 채점하지 않음). 채점은 eval 모드·기울기 없음·
+  난수 소비 없음이라 학습 바이트에 영향 없음. 걸음 0(init)은 eval 기준 점수와 대조(점검 ⑨ 와 같은 forget.check_5b) — 어긋나면 첫 걸음 전에 preflight_check_failed.
+  지점 s 의 채점은 그 걸음의 재개 상태 저장(after_step)보다 먼저 — 상태를 쓴 직후 끊겨도 그 지점 결과가 이미 디스크에 있음(cpt C5 교훈).
 torch·transformers 는 함수 안에서만 import 한다(공통 §A2).
 """
 
@@ -20,6 +24,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import random
 import sys
 import time
 import traceback
@@ -29,7 +34,7 @@ from typing import Any
 
 SFT_OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.0, "clip_grad_norm": 1.0}
 #: 순위 실패 가운데 계약 오류 이름으로 옮기는 것
-FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented")
+FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented", "preflight_check_failed")
 #: 학습 전 자기 점검(기록 경계 주의 차단) 실패 문구 머리 — 출발 전 점검이 점검 ④ 실패로 옮겨 적을 때 알아봄
 PACK_FAIL_PREFIX = "기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다"
 
@@ -112,6 +117,8 @@ def _loop(
         dev = torch.device("cuda:0") if dev_type == "cuda" else torch.device("cpu")
     cuda = dev_type == "cuda"
     torch.manual_seed(int(spec["seed"]))
+    # 파이썬 전역 난수도 시드로(S4 — 학습 계산은 쓰지 않으나 재개 상태 rng_rank*.pt 에 실려, 시드 없이는 프로세스마다 달라 train_state 산출 바이트가 갈림)
+    random.seed(int(spec["seed"]))
     if cuda:
         torch.cuda.manual_seed_all(int(spec["seed"]))
     det = DT.determinism_setup(bool(spec["deterministic"]), single_device=not sharded)
@@ -196,6 +203,15 @@ def _loop(
         log=log if rank == 0 else (lambda m: None),
     )
     st0 = ckp.restore(model, opt)
+    wsc = (
+        _Watch(spec["watch"], lm, model, dev, autocast, rank, world, sharded, log)
+        if spec.get("watch")
+        else None
+    )
+    if (
+        wsc is not None
+    ):  # 시작 지점(이번 run 첫 걸음 − 1) · 끊고 이은 걸음이 지점인데 결과가 없으면 그 자리에서
+        wsc.at(int(st0["start"]) - 1)
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
     first = st0["start"]
@@ -269,6 +285,8 @@ def _loop(
                 t1 = time.monotonic()
             if rank == 0 and (s in (first, steps_run) or s % 50 == 0):
                 log(f"sft: 걸음 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
+            if wsc is not None:  # 조기 신호 지점 — 재개 상태 저장보다 먼저
+                wsc.at(s)
             ckp.after_step(s, model, opt, trace, step_secs, 0)
     except torch.cuda.OutOfMemoryError as e:
         raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
@@ -354,6 +372,84 @@ def _loop(
         dist.barrier()
         dist.destroy_process_group()
     return res
+
+
+class _Watch:
+    """조기 신호 채점(sft.md §8.1 ③). w = {rows, tokens, meta(probe.score_spec 의 파일), points[걸음], dir, check_start, rotate}."""
+
+    def __init__(
+        self,
+        w: dict[str, Any],
+        lm: Any,
+        model: Any,
+        dev: Any,
+        autocast: bool,
+        rank: int,
+        world: int,
+        sharded: bool,
+        log: Callable[[str], None],
+    ) -> None:
+        self.w, self.lm, self.model, self.dev = w, lm, model, dev
+        self.autocast, self.rank, self.world, self.sharded, self.log = (
+            autocast,
+            rank,
+            world,
+            sharded,
+            log,
+        )
+        self.points = {int(x) for x in w["points"]}
+        self.dir = Path(w["dir"])
+        self._meta: dict[str, Any] | None = None
+        self._plan: dict[str, Any] | None = None
+
+    def path(self, step: int) -> Path:
+        return self.dir / f"step-{step:09d}.json"
+
+    def at(self, step: int) -> None:
+        if step not in self.points or self.path(step).is_file():
+            return
+        from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
+        from ._vendor.pmodel_train import probescore as PS  # noqa: PLC0415
+
+        if self._meta is None:
+            self._plan = json.loads(Path(self.w["rows"]).read_text(encoding="utf-8"))
+            self._meta = json.loads(Path(self.w["meta"]).read_text(encoding="utf-8"))
+        meta = self._meta
+        t = time.monotonic()
+        lps = PS.score(
+            self.lm,
+            self.model,
+            self._plan,
+            self.w["tokens"],
+            [int(m[5]) for m in meta["lines"]],
+            dev=self.dev,
+            autocast=self.autocast,
+            rank=self.rank,
+            world=self.world,
+            sharded=self.sharded,
+        )
+        if self.w.get("rotate"):  # 시험 손잡이(시작 대조 음성 대조 — probe_rotate)
+            lps = [v[1:] + v[:1] for v in lps]
+        doc: dict[str, Any] = {
+            "step": step,
+            "picks": [FG.argmax_first(v) for v in lps],
+            "seconds": round(time.monotonic() - t, 3),
+        }
+        if step == 0 and self.w.get("check_start"):
+            chk = FG.check_5b(meta["lines"], lps, meta["ref"], meta["benches"])
+            doc["check"] = chk
+            if not FG.check_5b_pass(chk):
+                raise EngineFailure("preflight_check_failed", FG.check_5b_message(chk))
+        if self.rank == 0:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.dir / f"_tmp-{step:09d}.json"
+            tmp.write_text(json.dumps(doc, allow_nan=False), encoding="utf-8")
+            os.replace(tmp, self.path(step))
+            self.log(f"sft: 조기 신호 망각 문항 채점 — 걸음 {step}({doc['seconds']}초)")
+        if self.sharded:
+            import torch.distributed as dist  # noqa: PLC0415
+
+            dist.barrier()
 
 
 def lora_attach(model: Any, lora: dict[str, Any] | None) -> Any:

@@ -3,8 +3,9 @@
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 모델은 입력 content_id 로 열쇠에 듦).
 S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. S3: LoRA(training_method = lora · lora).
-init_points·제어 입력(파일럿 셋·이음 넷)은 S4 가 더한다
-(더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT).
+S4: 명령 train-part · init_points/init_point_tokens(학습 곡선 출발) · 이음 넷(resume·alarm_model·alarm_results·alarm_reference) ·
+파일럿 셋(pilot_model·pilot_results·reference_results) · alarm_points(정체 안)·alarm_judge·pilot_gate(cache_ignore) · train 의 probe(조기 신호).
+(더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT. init 도 init_points 를 받는 run 에서는 null 이라 같은 규칙).
 """
 
 from __future__ import annotations
@@ -15,8 +16,37 @@ from pydantic import BaseModel, ConfigDict, Field
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(S2~S4 가 더할 때 여기에 이름을 올림)
-ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("preflight", "probe")
-COMMANDS = ("train", "preflight")
+ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
+    "preflight",
+    "probe",
+    "init",
+    "init_points",
+    "init_point_tokens",
+    "resume",
+    "alarm_model",
+    "alarm_results",
+    "alarm_reference",
+    "pilot_model",
+    "pilot_results",
+    "reference_results",
+    "alarm_points",
+    "alarm_judge",
+    "pilot_gate",
+)
+COMMANDS = ("train", "train-part", "preflight")
+#: 제어·이음 입력(학습 자체를 정하지 않는 입력) — 대조 열쇠(params_digest·pilot_digest)에서 뺌(sft.md §12 「대조 열쇠 둘」 — 조각 사슬의 앞뒤 조각·파일럿과 본 run 이
+#: 같은 학습 설정인지 보는 열쇠라, 조각마다·본 run 마다 다른 이음·제어 입력은 들지 않음. 실행 열쇠(derivation_key)에는 그대로 듦)
+CONTROL_PARAMS: tuple[str, ...] = (
+    "preflight",
+    "probe",
+    "resume",
+    "alarm_model",
+    "alarm_results",
+    "alarm_reference",
+    "pilot_model",
+    "pilot_results",
+    "reference_results",
+)
 
 
 class ArtRef(BaseModel):
@@ -45,6 +75,23 @@ class Schedule(BaseModel):
     floor_share: float = Field(ge=0, lt=1)
 
 
+class AlarmJudge(BaseModel):
+    """C 의 정식 멈춤 판정(sft.md §8.1 ② — config sft.alarm.instruct_start 의 판정·인정 잎). 실행 열쇠 밖(cache_ignore) — 판정 결과·문턱·인정은 logs 에만."""
+
+    model_config = _STRICT
+    drop_pp: float = Field(ge=0)
+    ci_excludes_zero: bool
+    acknowledged_until_share: float | None = Field(default=None, gt=0, lt=1)
+
+
+class PilotGate(BaseModel):
+    """기반 출발 본 학습의 파일럿 확인(sft.md §8.2 — config sft.alarm.base_start_pilot 의 문턱·인정 잎). 실행 열쇠 밖(cache_ignore)."""
+
+    model_config = _STRICT
+    exam_gap_pp: float = Field(ge=0)
+    acknowledged_pilot: str | None = Field(default=None, pattern=r"^[0-9a-f]{12}$")
+
+
 class Memory(BaseModel):
     """정확 계산 절감(sft.md §6.1 — cpt §15.6 과 같은 동일성 조건). 판 1 S1 구현: activation_checkpointing · fused_loss(동일성 시험 통과 구조만)."""
 
@@ -60,10 +107,24 @@ class SftParams(BaseModel):
             "doc": "지시학습 혼합 mixed_training_jsonl 참조 {ref, content_id, path} — spine 이 넣음(하나만)"
         }
     )
-    init: ArtRef = Field(
+    init: ArtRef | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "출발 체크포인트 checkpoint_hf(is_a 하위 포함) 참조 — spine 이 넣음"
-        }
+            "doc": "출발 체크포인트 checkpoint_hf(is_a 하위 포함) 참조 — spine 이 넣음. init_points 와 정확히 하나(inputs.init_one_of)"
+        },
+    )
+    init_points: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습 곡선 출발 — cpt 평가 지점 묶음 checkpoint_series 참조(init_point_tokens 로 한 지점, sft.md §3·§7). init 과 정확히 하나. 권리·parents 대상"
+        },
+    )
+    init_point_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "init_points 의 출발 지점(series.json 의 tokens_seen — init.point_listed). init_points 와 함께만"
+        },
     )
     chat_source: ArtRef | None = Field(
         default=None,
@@ -160,8 +221,71 @@ class SftParams(BaseModel):
     probe: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "망각 문항 forgetting_probe 참조 — 판 1 S2 는 preflight 만(점검 ⑨ — init 채점 = probe 의 eval 기준 점수). 제어 입력이라 권리·parents 밖. "
-            "train 의 조기 신호 채점은 구현 회차 S4(받으면 param_value_not_implemented)"
+            "doc": "망각 문항 forgetting_probe 참조 — preflight 의 점검 ⑨(init 채점 = probe 의 eval 기준 점수) · train·train-part 의 조기 신호(sft.md §8.1 ③ — 보고만, "
+            "공식 지시 출발이면 필수 inputs.probe_for_instruct_start). 제어 입력이라 권리·parents 밖"
+        },
+    )
+    resume: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음 — 앞 조각(train-part)의 학습 상태 sft_state 참조(sft.md §8.1 ①). 이음 넷(resume·alarm_model·alarm_results·alarm_reference)은 함께. "
+            "parents 대상(앞 조각 가중치가 이어짐). 받으면 precheck edges.resume_same"
+        },
+    )
+    alarm_model: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음 — 앞 조각의 지점 가중치(point, checkpoint_native) 참조. 제어 입력(가중치는 읽지 않고 선언·대조 칸만 — edges.alarm_same)"
+        },
+    )
+    alarm_results: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음 — 그 지점 모델의 생성 채점 eval_results(망각 감시 벤치마다 하나). 제어 입력 — 다음 조각 시작 전 판정 alarm.drop 의 재료"
+        },
+    )
+    alarm_reference: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음 — 출발 모델(init)의 같은 묶음·같은 채점 eval_results. 제어 입력"
+        },
+    )
+    pilot_model: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "기반 출발 본 학습의 파일럿 확인 — 5% 파일럿 train 의 final(checkpoint_native) 참조. 파일럿 셋(pilot_model·pilot_results·reference_results)은 함께 · train 만. 제어 입력(sft.md §8.2)"
+        },
+    )
+    pilot_results: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "파일럿 모델의 개발 기출 생성 채점 eval_results(여럿). 제어 입력"
+        },
+    )
+    reference_results: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "짝 공식 지시 모델(A0 — 이 run 의 chat_source)의 같은 묶음·같은 채점 eval_results(여럿). 제어 입력"
+        },
+    )
+    alarm_points: list[float] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 경보 지점(진행 몫 — config sft.alarm.instruct_start.eval_points_share, 오름차순·(0,1) 안). 조각 끝·지점 걸음 round(몫 × T)을 정하므로 실행 열쇠 안(감사 TC3). "
+            "공식 지시 출발만(기반 출발이 받으면 param_invalid)"
+        },
+    )
+    alarm_judge: AlarmJudge | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 정식 멈춤 판정 {drop_pp, ci_excludes_zero, acknowledged_until_share}(config sft.alarm.instruct_start) — 이음 넷을 받으면 필수. "
+            "cache_ignore(판정·인정만 — 판정 결과·문턱·인정은 logs 에만, sft.md §8.1 ④)"
+        },
+    )
+    pilot_gate: PilotGate | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "파일럿 확인 {exam_gap_pp, acknowledged_pilot(파일럿 content_id 16진 앞 12자)}(config sft.alarm.base_start_pilot) — 파일럿 셋을 받으면 필수. cache_ignore(sft.md §8.2)"
         },
     )
     gpu_peak_tflops: float | None = Field(

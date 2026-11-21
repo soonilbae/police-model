@@ -535,3 +535,92 @@ def make_probe(
         write=write,
         tokenizer_line=tl,
     )
+
+
+# ───────────────────────── 생성 채점 결과(eval_results — 정식 멈춤·파일럿 확인, 구현 회차 S4) ─────────────────────────
+
+GEN_CONFIG = {"temperature": 0, "max_tokens": 2048, "seed": 0}
+
+
+def make_results(
+    out: Path,
+    *,
+    name: str,
+    model_cid: str,
+    suite: str,
+    rewards: dict[str, float],
+    render: str = "render-7",
+    thinking: str = "off",
+    dropped: list[str] | None = None,
+    gen_config: dict[str, Any] | None = None,
+    task: str = "syn",
+) -> Path:
+    """eval 생성 채점 산출 대역(types eval_results 꼴 — 이 도구가 읽는 칸: bundle 의 묶음·모델·렌더·생각·추출 규칙·생성 설정·뺀 문항,
+    results 의 item_id·reward). suite = 지어낸 묶음 이름(content_id 꼴로 바꿈). 문항 글은 없음(지어낸 id)."""
+    suite_cid = "merkle:sha256:" + hashlib.sha256(suite.encode()).hexdigest()
+    ids = sorted(rewards)
+    rows = [
+        {
+            "problem_idx": i,
+            "repeat": 0,
+            "reward": float(rewards[k]),
+            "item_id": k,
+            "native_id": k,
+            "task": task,
+        }
+        for i, k in enumerate(ids)
+    ]
+    n = len(rows)
+    acc = sum(r["reward"] for r in rows) / n if n else None
+    bundle_doc = {
+        "derivation_key": "sha256:"
+        + hashlib.sha256((name + model_cid + suite).encode()).hexdigest(),
+        "eval_suite_content_id": suite_cid,
+        "model_content_id": model_cid,
+        "harness_version": "eval-3",
+        "render": {
+            "id": render,
+            "thinking": {"mode": thinking, "method": "template_kwarg", "value": "enable_thinking"},
+        },
+        "extract_ref": "extract-2",
+        "gen_config": gen_config or dict(GEN_CONFIG),
+        "seeds": [0],
+        "scores": {
+            task: {"n": n, "accuracy": acc, "accuracy_strict": acc, "ci_low": None, "ci_high": None}
+        },
+        "chance": {task: 0.25},
+        "dropped_items": [{"item_id": d, "reason": "prompt_too_long"} for d in dropped or []],
+    }
+
+    def write(d: Path) -> None:
+        (d / "results.jsonl").write_text(
+            "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8"
+        )
+        (d / "bundle.json").write_text(json.dumps(bundle_doc, sort_keys=True), encoding="utf-8")
+        (d / "eval_trace.jsonl").write_text(
+            json.dumps({"_type": "meta", "derivation_key": bundle_doc["derivation_key"]}) + "\n",
+            encoding="utf-8",
+        )
+
+    return commit(
+        out,
+        tool="eval",
+        name=name,
+        type_="eval_results",
+        params={
+            "k": name,
+            "m": model_cid,
+            "s": suite,
+            "h": hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16],
+            "r": render,
+            "t": thinking,
+            "g": gen_config,
+            "x": dropped,
+        },
+        write=write,
+    )
+
+
+def rewards(n: int, *, right: int, prefix: str = "q") -> dict[str, float]:
+    """문항 n 개 가운데 앞 right 개가 맞은 reward 표(지어낸 id)."""
+    return {f"{prefix}{i:03d}": 1.0 if i < right else 0.0 for i in range(n)}

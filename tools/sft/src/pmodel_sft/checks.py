@@ -6,7 +6,9 @@
   접두·길이를 본다(승인 뒤 틀이 바뀌는 길을 막음 — sft.md §13). tok_root 를 주면 쓰는 기록의 토큰·가림을 `<tok_root>/<캐시 서명 앞 16자>/` 에 캐시로 씀
   (학습이 읽음 — 같은 서명의 완료 캐시가 있으면 다시 쓰지 않음, 검사는 언제나 전수).
 - `postcheck(art, role, …)` — 산출물 하나의 종료 검사(types checks ∪ requires + 도구 검사 + 공통 셋). 통과해야 manifest 를 쓴다.
-S1 범위 밖 줄(경보·파일럿·점검 대조 — S2·S4)은 선언·코드에 아직 없다. 엔진이 없어도 import 된다(엔진이 필요한 항목만 engine_missing).
+S4: 명령 train-part · 이음 넷(edges.resume_same·edges.alarm_same·alarm.drop) · 파일럿 셋(edges.pilot_same·edges.reference_is_pair·pilot.gap) ·
+init_points(inputs.init_one_of·init.point_listed) · 조기 신호 probe(inputs.probe_for_instruct_start) · params.alarm_shares — 판정 계산은 segment.py.
+엔진이 없어도 import 된다(엔진이 필요한 항목만 engine_missing).
 """
 
 from __future__ import annotations
@@ -23,11 +25,12 @@ from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import chat as C
 from . import data as D
 from . import schedule as SC
+from . import segment as SG
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from ._vendor.pmodel_train.lossfn import FUSED_LOSS_CHUNK_TOKENS, FUSED_LOSS_MODEL_TYPES
 from .ckcheck import checkpoint_problems
-from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, SftParams
+from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, CONTROL_PARAMS, ArtRef, SftParams
 from .runtime import (
     Fail,
     Finding,
@@ -55,14 +58,55 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {"training_method": ["full", "lora"], "generation_template_required": [True]}
-#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값
-CACHE_IGNORE = ("headroom_share", "resume_every_steps", "gpu_peak_tflops")
+#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값 ·
+#: alarm_judge·pilot_gate: 판정 문턱·사람 인정만(S4 — 판정 결과는 logs, sft.md §8.1 ④·§8.2)
+CACHE_IGNORE = (
+    "headroom_share",
+    "resume_every_steps",
+    "gpu_peak_tflops",
+    "alarm_judge",
+    "pilot_gate",
+)
 OUTDATED: dict[str, str] = {}
-ROLES = {"final": "checkpoint_native", "trace": "sft_trace", "report": "sft_preflight"}
-COMMAND_ROLES = {"train": ("final", "trace"), "preflight": ("report",)}
-#: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train = preflight(edges.preflight_same), preflight = probe(edges.probe_same — 점검 ⑨)
-CONTROL_TYPES = {"preflight": "sft_preflight", "probe": "forgetting_probe"}
-CONTROL_BY_COMMAND = {"train": ("preflight",), "preflight": ("probe",)}
+ROLES = {
+    "final": "checkpoint_native",
+    "trace": "sft_trace",
+    "report": "sft_preflight",
+    "point": "checkpoint_native",
+    "train_state": "sft_state",
+}
+COMMAND_ROLES = {
+    "train": ("final", "trace"),
+    "train-part": ("point", "train_state", "trace"),
+    "preflight": ("report",),
+}
+#: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train·train-part = preflight(edges.preflight_same)·probe(조기 신호 — S4)·
+#: 이음 셋(alarm_* — edges.alarm_same)·(train 만) 파일럿 셋(edges.pilot_same) · preflight = probe(점검 ⑨)
+CONTROL_TYPES = {
+    "preflight": "sft_preflight",
+    "probe": "forgetting_probe",
+    "alarm_model": "checkpoint_native",
+    "alarm_results": "eval_results",
+    "alarm_reference": "eval_results",
+    "pilot_model": "checkpoint_native",
+    "pilot_results": "eval_results",
+    "reference_results": "eval_results",
+}
+_ALARM_CTRL = ("alarm_model", "alarm_results", "alarm_reference")
+CONTROL_BY_COMMAND = {
+    "train": (
+        "preflight",
+        "probe",
+        *_ALARM_CTRL,
+        "pilot_model",
+        "pilot_results",
+        "reference_results",
+    ),
+    "train-part": ("preflight", "probe", *_ALARM_CTRL),
+    "preflight": ("probe",),
+}
+#: 학습 명령(재개·조각·조기 신호를 받는 명령)
+TRAIN_COMMANDS = ("train", "train-part")
 #: edges.preflight_same 의 대조 칸(sft.md §11 — report.json equipment). 일정 칸(lr·warmup_share·decay·epochs·records_share)은 대조하지 않음
 PREFLIGHT_EQUIPMENT = (
     "model_config_sha256",
@@ -104,6 +148,9 @@ MEASURES = (
     "sft.throughput",
     "sft.preflight",
     "sft.plan",
+    "sft.alarm_check",
+    "sft.forgetting_probe",
+    "sft.pilot_gap",
     "sft.sample",
     "sft.extrapolated_full",
     "sft.test_knobs",
@@ -189,6 +236,22 @@ class Plan:
     #: LoRA(sft.md §6.2 — 구현 회차 S3): 대상 층 → (out, in) · 어댑터 매개변수 수 P_a(전체 학습이면 None)
     lora_shapes: dict[str, tuple[int, int]] = field(default_factory=dict)
     lora_params: int | None = None
+    #: S4 — 이번 run 의 걸음 구간(first_step … steps_run) · train-part 의 끝 몫 · 경보 지점 걸음 · 이어 받은 상태(sft_state 디렉터리·state.json)
+    first_step: int = 1
+    until_share: float | None = None
+    point_steps: list[int] = field(default_factory=list)
+    resume_dir: Path | None = None
+    resume_m: dict[str, Any] = field(default_factory=dict)
+    state_doc: dict[str, Any] | None = None
+    #: 제어 입력 목록(alarm_results 등 — 역할 → [(디렉터리, manifest)])
+    control_lists: dict[str, list[tuple[Path, dict[str, Any]]]] = field(default_factory=dict)
+    #: 측정값(measure — 입력에서 정해짐)과 판정(logs — 문턱·인정·경보 여부)
+    alarm_check: dict[str, Any] | None = None
+    alarm_judgment: dict[str, Any] | None = None
+    pilot_gap: dict[str, Any] | None = None
+    pilot_judgment: dict[str, Any] | None = None
+    #: init_points 면 지점 디렉터리(series/points/<tokens>/)
+    init_point_dir: Path | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -217,18 +280,33 @@ def _digest(d: dict[str, Any]) -> str:
 
 
 def params_digest(p: SftParams) -> str:
-    """이음 대조 열쇠(sft.md §12) — 실행 열쇠 파라미터 전부(cache_ignore 만 뺌, 표본 상한 limit 도 뺌 — 같은 학습의 앞부분)의 sha256 16진."""
+    """이음 대조 열쇠(sft.md §12) — 실행 열쇠 파라미터 전부(cache_ignore 만 뺌, 표본 상한 limit 도 뺌 — 같은 학습의 앞부분)의 sha256 16진.
+    〔S4 — 설계 범위·계약 질문〕 제어·이음 입력(CONTROL_PARAMS — preflight·probe·이음 넷·파일럿 셋)도 뺌: 조각 사슬의 둘째 조각부터 resume 을 받으므로 넣으면
+    앞뒤 조각 열쇠가 늘 달라 edges.resume_same 이 성립하지 않음. 학습을 정하는 입력(records·init·init_points·chat_source)은 남음."""
     d = params_for_identity(p)
     d.pop("limit", None)
+    for k in CONTROL_PARAMS:
+        d.pop(k, None)
     return _digest(d)
 
 
 def pilot_digest(p: SftParams) -> str:
     """파일럿 대조 열쇠(sft.md §8.2 판 2) — params_digest 에서 records_share·seed 를 더 뺌."""
     d = params_for_identity(p)
-    for k in ("limit", "records_share", "seed"):
+    for k in ("limit", "records_share", "seed", *CONTROL_PARAMS):
         d.pop(k, None)
     return _digest(d)
+
+
+def init_ref(p: SftParams) -> ArtRef:
+    """출발 입력 참조 — init 또는 init_points(학습 곡선 — 정확히 하나, inputs.init_one_of)."""
+    r = p.init if p.init is not None else p.init_points
+    assert r is not None
+    return r
+
+
+def init_cid(p: SftParams) -> str:
+    return init_ref(p).content_id
 
 
 def resolved_body(p: SftParams, role: str, command: str = COMMAND) -> dict[str, Any]:
@@ -246,12 +324,15 @@ def resolved_body(p: SftParams, role: str, command: str = COMMAND) -> dict[str, 
 
 def parents_of(p: SftParams) -> list[dict[str, str]]:
     """산출 parents — records·init·chat_source(토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상, sft.md §3)."""
-    out = [
-        {"role": "records", "content_id": p.records.content_id},
-        {"role": "init", "content_id": p.init.content_id},
-    ]
+    out = [{"role": "records", "content_id": p.records.content_id}]
+    if p.init is not None:
+        out.append({"role": "init", "content_id": p.init.content_id})
+    if p.init_points is not None:
+        out.append({"role": "init_points", "content_id": p.init_points.content_id})
     if p.chat_source is not None:
         out.append({"role": "chat_source", "content_id": p.chat_source.content_id})
+    if p.resume is not None:  # 이음 조각 — 앞 조각 가중치가 이어짐(sft.md §3)
+        out.append({"role": "resume", "content_id": p.resume.content_id})
     return out
 
 
@@ -420,34 +501,358 @@ def preflight_steps(total: int, limit: int | None) -> int:
 
 
 def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
-    """params.command_fit — 명령별로 받는 파라미터(sft.md §3·§12): preflight = gpu_peak_tflops 필수 · preflight 입력 안 받음,
-    train = gpu_peak_tflops·probe 안 받음(probe 의 조기 신호 채점은 구현 회차 S4)."""
+    """params.command_fit — 명령별로 받는 파라미터(sft.md §3·§12): preflight = gpu_peak_tflops 필수 · preflight 입력·이음 넷·파일럿 셋 안 받음,
+    train·train-part = gpu_peak_tflops 안 받음 · train-part = 파일럿 셋 안 받음(파일럿 확인은 기반 출발 본 학습 train 만)."""
+
+    def bad(msg: str) -> None:
+        plan.fail("params.command_fit", "param_invalid", msg)
+
     if command == "preflight":
         if p.gpu_peak_tflops is None:
-            plan.fail(
-                "params.command_fit",
-                "param_invalid",
-                "preflight 는 gpu_peak_tflops 가 필요합니다(config compute.gpu_peak_bf16_tflops — 점검 ⑦ MFU 보고)",
+            bad(
+                "preflight 는 gpu_peak_tflops 가 필요합니다(config compute.gpu_peak_bf16_tflops — 점검 ⑦ MFU 보고)"
             )
         if p.preflight is not None:
-            plan.fail(
-                "params.command_fit",
-                "param_invalid",
-                "preflight 는 preflight 입력(승인된 점검)을 받지 않습니다 — 점검을 받는 쪽은 train 입니다",
+            bad(
+                "preflight 는 preflight 입력(승인된 점검)을 받지 않습니다 — 점검을 받는 쪽은 train·train-part 입니다"
             )
-    elif command == "train":
+        got = [k for k in (*SG.QUAD, *SG.PILOT) if getattr(p, k) is not None]
+        if got:
+            bad(
+                f"preflight 는 조각 이음·파일럿 입력 {got} 을 받지 않습니다(출발 전 점검은 처음부터 짧게 학습 — sft.md §11)"
+            )
+    else:
         if p.gpu_peak_tflops is not None:
+            bad(f"{command} 은 gpu_peak_tflops 를 받지 않습니다(preflight 만 — 점검 ⑦ MFU 보고용)")
+        if command == "train-part":
+            got = [k for k in SG.PILOT if getattr(p, k) is not None]
+            if got:
+                bad(
+                    f"train-part 는 파일럿 셋 {got} 을 받지 않습니다(파일럿 확인은 기반 출발 본 학습 train — sft.md §8.2)"
+                )
+
+
+def _inputs_s4(plan: Plan, p: SftParams, command: str) -> None:
+    """S4 입력 조합(sft.md §13): inputs.probe_for_instruct_start · inputs.alarm_quad · inputs.pilot_triplet · params.alarm_shares(T 와 무관한 몫)."""
+    if command not in TRAIN_COMMANDS:
+        if p.alarm_points is not None:
+            for m in SG.alarm_shares_problems(p.alarm_points, None):
+                plan.fail("params.alarm_shares", "param_invalid", m)
+        return
+    pretrained = (plan.init_meta.get("init") or {}).get("mode") == "pretrained"
+    official = plan.instruct_start and pretrained and p.init_points is None
+    # inputs.probe_for_instruct_start — 공식 지시 출발이면 망각 문항(조기 신호 — sft.md §8.1 ③)
+    if official and p.probe is None:
+        plan.fail(
+            "inputs.probe_for_instruct_start",
+            "probe_required",
+            "공식 지시 모델(채팅 틀 선언 from_tokenizer · init.mode = pretrained)에서 출발하는 지시학습은 망각 문항 probe"
+            "(eval probe — 같은 출발 모델)가 필요합니다(D2-0579 [5])",
+        )
+    # inputs.alarm_quad — 이음 넷은 함께, train-part 는 공식 지시 출발만
+    have = [k for k in SG.QUAD if getattr(p, k) is not None]
+    if have and len(have) != len(SG.QUAD):
+        plan.fail(
+            "inputs.alarm_quad",
+            "input_invalid",
+            f"조각 이음 넷({', '.join(SG.QUAD)})은 함께 받습니다 — 받은 것 {have}",
+        )
+    if command == "train-part" and not official:
+        plan.fail(
+            "inputs.alarm_quad",
+            "input_invalid",
+            "train-part 는 공식 지시 출발(선언 from_tokenizer · init.mode = pretrained)에서만 씁니다 — 기반 출발은 파일럿 확인(sft.md §8.2)으로 train 하나",
+        )
+    # params.alarm_shares — C 만(다른 갈래가 받으면 무시하지 않고 거부)
+    if p.alarm_points is not None:
+        if not official:
             plan.fail(
-                "params.command_fit",
+                "params.alarm_shares",
                 "param_invalid",
-                "train 은 gpu_peak_tflops 를 받지 않습니다(preflight 만 — 점검 ⑦ MFU 보고용)",
+                "alarm_points(C 경보 지점)는 공식 지시 출발 갈래만 받습니다 — 이 run 은 기반 출발·학습 곡선 출발입니다(sft.md §12)",
             )
-        if p.probe is not None:
+        for m in SG.alarm_shares_problems(p.alarm_points, None):
+            plan.fail("params.alarm_shares", "param_invalid", m)
+    elif command == "train-part" or have:
+        plan.fail(
+            "params.alarm_shares",
+            "param_invalid",
+            "조각 학습(train-part · 이음 넷을 받은 train)은 alarm_points(config sft.alarm.instruct_start.eval_points_share)가 필요합니다",
+        )
+    if have and p.alarm_judge is None:
+        plan.fail(
+            "params.alarm_shares",
+            "param_value_missing",
+            "이음 넷을 받은 조각은 판정 설정 alarm_judge(config sft.alarm.instruct_start.drop_pp·ci_excludes_zero·acknowledged_until_share)가 필요합니다",
+        )
+    # inputs.pilot_triplet — 파일럿 셋은 함께
+    pl = [k for k in SG.PILOT if getattr(p, k) is not None]
+    if pl and len(pl) != len(SG.PILOT):
+        plan.fail(
+            "inputs.pilot_triplet",
+            "input_invalid",
+            f"파일럿 셋({', '.join(SG.PILOT)})은 함께 받습니다 — 받은 것 {pl}",
+        )
+    if pl and p.pilot_gate is None:
+        plan.fail(
+            "inputs.pilot_triplet",
+            "param_value_missing",
+            "파일럿 셋을 받은 run 은 확인 설정 pilot_gate(config sft.alarm.base_start_pilot.exam_gap_pp·acknowledged_pilot)가 필요합니다",
+        )
+
+
+def _span_s4(plan: Plan, p: SftParams, command: str) -> None:
+    """이번 run 의 걸음 구간(sft.md §8.1 ① — 조각 끝은 입력으로): 이음 없음 = 1 부터, 있음 = resume step + 1 부터 · train-part 끝 = 다음 경보 지점,
+    train 끝 = T(이음을 받았으면 resume 이 마지막 경보 지점이어야 — 남은 지점이 있으면 train-part 로) · 표본이면 시작에서 limit 걸음까지."""
+    T = plan.steps_total
+    if p.alarm_points is not None:
+        for m in SG.alarm_shares_problems(p.alarm_points, T):
+            plan.fail("params.alarm_shares", "param_invalid", m)
+    if any(f.item == "params.alarm_shares" for f in plan.failures):
+        return
+    shares = list(p.alarm_points or [])
+    plan.point_steps = [SG.point_step(x, T) for x in shares]
+    st = plan.state_doc
+    idx = 0
+    if st is not None:
+        us = st.get("until_share")
+        if us not in shares:
             plan.fail(
-                "params.command_fit",
-                "param_value_not_implemented",
-                "train 의 probe(학습 안 조기 신호 채점 — sft.md §8.1 ③)는 구현 회차 S4 에서 구현됩니다(판 1 S2: preflight 의 점검 ⑨ 만)",
+                "edges.resume_same",
+                "resume_mismatch",
+                f"이어 받은 상태의 until_share {us!r} 가 이 run 의 경보 지점 {shares} 에 없습니다 — 같은 사슬의 앞 조각 상태를 묶습니다",
             )
+            return
+        idx = shares.index(us) + 1
+        plan.first_step = int(st["step"]) + 1
+    if command == "train-part":
+        if idx >= len(shares):
+            plan.fail(
+                "inputs.alarm_quad",
+                "param_invalid",
+                f"마지막 경보 지점({shares[-1] if shares else None}) 뒤는 train 으로 돕니다(train-part 는 다음 경보 지점까지 — sft.md §8.1 ①)",
+            )
+            return
+        plan.until_share = shares[idx]
+        last = plan.point_steps[idx]
+    else:
+        if st is not None and idx < len(shares):
+            plan.fail(
+                "inputs.alarm_quad",
+                "param_invalid",
+                f"이어 받은 상태(지점 {st.get('until_share')}) 뒤에 경보 지점 {shares[idx:]} 이 남아 있습니다 — 다음 조각은 train-part 로"
+                "(train 은 마지막 지점부터 끝까지)",
+            )
+            return
+        last = T
+    plan.steps_run = min(last, plan.first_step - 1 + p.limit) if p.limit else last
+    if plan.steps_run < plan.first_step:
+        plan.fail(
+            "params.schedule",
+            "param_invalid",
+            f"이번 run 에 학습할 걸음이 없습니다({plan.first_step}…{plan.steps_run})",
+        )
+
+
+def _results_of(
+    plan: Plan, role: str
+) -> list[tuple[str, dict[str, Any], list[dict[str, Any]]]] | None:
+    """제어 입력 결과 묶음(이름, bundle, rows) — 읽지 못하면 실패를 적고 None."""
+    out = []
+    for d, m in plan.control_lists.get(role, []):
+        bd, rows, probs = SG.read_results(d)
+        if probs:
+            plan.fail(
+                "inputs.types", "input_invalid", f"{role} {m.get('name')}: " + "; ".join(probs[:3])
+            )
+            return None
+        out.append((str(m.get("name")), bd, rows))
+    return out
+
+
+def _alarm_s4(plan: Plan, p: SftParams) -> None:
+    """edges.alarm_same · alarm.drop(sft.md §8.1 ②·§13)."""
+    st = plan.state_doc
+    assert st is not None
+    ad = plan.control_dirs["alarm_model"]
+    am = plan.control_lists["alarm_model"][0][1]
+    try:
+        ameta = _json(ad / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        plan.fail(
+            "edges.alarm_same",
+            "alarm_mismatch",
+            f"alarm_model 의 checkpoint.json 을 읽지 못함 — {e}",
+        )
+        return
+    tr = ameta.get("training") or {}
+    why = []
+    if tr.get("segment_key") != st.get("segment_key") or ameta.get("step") != st.get("step"):
+        why.append(
+            f"alarm_model 이 이어 받은 상태와 같은 조각의 지점이 아님(segment_key·step {str(tr.get('segment_key'))[:12]}·{ameta.get('step')} ≠ "
+            f"{str(st.get('segment_key'))[:12]}·{st.get('step')})"
+        )
+    pr = _results_of(plan, "alarm_results")
+    rf = _results_of(plan, "alarm_reference")
+    if pr is None or rf is None:
+        return
+    why += SG.pair_problems(
+        [(n, b) for n, b, _ in pr],
+        [(n, b) for n, b, _ in rf],
+        a_model=am.get("content_id"),
+        b_model=init_cid(p),
+        a_label="alarm_results",
+        b_label="alarm_reference",
+    )
+    if why:
+        plan.fail("edges.alarm_same", "alarm_mismatch", "; ".join(why))
+        return
+    step = int(st["step"])
+    pt = SG.drop_point([(b, r) for _, b, r in pr], [(b, r) for _, b, r in rf], step)
+    probe_prev = (st.get("probe") or {}).get("drop_pp")
+    # measure — 입력에서 정해지는 측정값만(문턱·판정·인정은 아래 logs 칸)
+    plan.alarm_check = {
+        "share": st["until_share"],
+        "step": step,
+        "start_avg": pt["start_avg"],
+        "point_avg": pt["point_avg"],
+        "drop_pp": pt["drop_pp"],
+        "ci": pt["ci"],
+        "by_bench": pt["by_bench"],
+        "probe_drop_pp": probe_prev,
+    }
+    if pt["drop_pp"] is None:
+        plan.fail(
+            "alarm.drop",
+            "alarm_mismatch",
+            "지점 평가와 출발 평가에 짝지을 문항이 없습니다(같은 item_id 가 없음)",
+        )
+        return
+    assert p.alarm_judge is not None
+    j = p.alarm_judge
+    hit = SG.alarmed(pt, j.model_dump())
+    ack = j.acknowledged_until_share
+    acked = ack is not None and float(st["until_share"]) <= ack
+    plan.alarm_judgment = {
+        "share": st["until_share"],
+        "drop_pp_threshold": j.drop_pp,
+        "ci_excludes_zero": j.ci_excludes_zero,
+        "acknowledged_until_share": ack,
+        "alarm": hit,
+        "acknowledged": bool(hit and acked),
+        "stopped": bool(hit and not acked),
+        "note": "정식 멈춤 판정(sft.md §8.1 ②) — 문턱·인정은 실행 열쇠 밖(alarm_judge)이라 measure 가 아니라 logs",
+    }
+    if hit and not acked:
+        by = "; ".join(
+            f"{b} {v['base'] * 100:.1f}→{v['acc'] * 100:.1f}%" for b, v in pt["by_bench"].items()
+        )
+        lo, hi = pt["ci"]
+        ps = "없음" if probe_prev is None else f"{probe_prev:.2f}%p"
+        plan.fail(
+            "alarm.drop",
+            "sft_forgetting_alarm",
+            f"진행 {st['until_share']} 지점 모델의 일반 능력(생성 채점 평균)이 출발보다 {pt['drop_pp']:.2f}%p 낮습니다"
+            f"(구간 {lo:.2f}, {hi:.2f} · 벤치별 {by} · 학습 안 조기 신호 {ps}). 다음 조각을 시작하지 않았습니다. "
+            f"계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: {st['until_share']} 을 적고 같은 단계를, "
+            "멈추려면 학습률 등을 바꿔 새로 돌립니다",
+        )
+
+
+def _pilot_s4(plan: Plan, p: SftParams) -> None:
+    """edges.pilot_same · edges.reference_is_pair · pilot.gap(sft.md §8.2)."""
+    cs = p.chat_source.content_id if p.chat_source else None
+    pd = plan.control_dirs["pilot_model"]
+    pm = plan.control_lists["pilot_model"][0][1]
+    why = []
+    try:
+        pmeta = _json(pd / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        pmeta = {}
+        why.append(f"pilot_model 의 checkpoint.json 을 읽지 못함 — {e}")
+    tr = pmeta.get("training") or {}
+    if tr.get("records") != p.records.content_id:
+        why.append("파일럿 records(학습 자료)가 이 run 과 다름")
+    if (pmeta.get("init") or {}).get("from_content_id") != init_cid(p):
+        why.append("파일럿 init(출발)이 이 run 과 다름")
+    if tr.get("chat_source") != cs:
+        why.append("파일럿 chat_source(틀 출처)가 이 run 과 다름")
+    if tr.get("pilot_digest") != pilot_digest(p):
+        why.append("파일럿 대조 열쇠 pilot_digest(records_share·seed 를 뺀 학습 설정)가 다름")
+    pr = _results_of(plan, "pilot_results")
+    rf = _results_of(plan, "reference_results")
+    if pr is None or rf is None:
+        return
+    if cs is None:
+        why.append(
+            "이 run 에 chat_source(짝 공식 지시 모델)가 없어 비교 결과의 짝을 확인할 수 없습니다 — 파일럿 확인은 기반 출발 본 학습만"
+        )
+    why += SG.pair_problems(
+        [(n, b) for n, b, _ in pr],
+        [(n, b) for n, b, _ in rf],
+        a_model=pm.get("content_id"),
+        b_model=cs,
+        a_label="pilot_results",
+        b_label="reference_results",
+    )
+    if why:
+        plan.fail("edges.pilot_same", "pilot_mismatch", "; ".join(why))
+        return
+    a0 = SG.pooled_accuracy([(b, r) for _, b, r in rf])
+    pa = SG.pooled_accuracy([(b, r) for _, b, r in pr])
+    gap = None if a0 is None or pa is None else (a0 - pa) * 100
+    plan.pilot_gap = {"pilot": pa, "reference": a0, "gap_pp": gap}
+    assert p.pilot_gate is not None
+    g = p.pilot_gate
+    tag = str(pm.get("content_id")).split(":")[-1][:12]
+    over = SG.over(gap, g.exam_gap_pp)
+    acked = g.acknowledged_pilot == tag
+    plan.pilot_judgment = {
+        "exam_gap_pp_threshold": g.exam_gap_pp,
+        "acknowledged_pilot": g.acknowledged_pilot,
+        "pilot_tag": tag,
+        "over": over,
+        "acknowledged": bool(over and acked),
+        "stopped": bool(over and not acked),
+        "note": "파일럿 확인(sft.md §8.2) — 문턱·인정은 실행 열쇠 밖(pilot_gate)이라 measure 가 아니라 logs",
+    }
+    if over and not acked:
+        plan.fail(
+            "pilot.gap",
+            "sft_pilot_gap",
+            f"5% 파일럿의 개발 기출이 공식 지시 모델보다 {gap:.2f}%p 낮습니다(기준 {g.exam_gap_pp}%p). 레시피를 바꿀지 그대로 갈지 정한 뒤, "
+            f"그대로 가려면 config.local.yaml 에 sft.alarm.base_start_pilot.acknowledged_pilot: {tag} 를 적습니다",
+        )
+
+
+def _edges_s4(plan: Plan, p: SftParams, command: str) -> None:
+    """edges.resume_same · edges.alarm_same · alarm.drop · edges.pilot_same · edges.reference_is_pair · pilot.gap(sft.md §8·§9·§13).
+    앞 검사에서 실패가 있으면 돌지 않음(판정은 대조가 모두 맞은 입력에서만)."""
+    if plan.failures:
+        return
+    st = plan.state_doc
+    if st is not None:
+        mine = {
+            "records": p.records.content_id,
+            "init": init_cid(p),
+            "chat_source": p.chat_source.content_id if p.chat_source else None,
+            "params_digest": params_digest(p),
+            "num_gpus": p.num_gpus,
+            "steps": plan.steps_total,
+        }
+        diff = [f"{k}({st.get(k)!r} ≠ 이 run {v!r})" for k, v in mine.items() if st.get(k) != v]
+        if diff:
+            plan.fail(
+                "edges.resume_same",
+                "resume_mismatch",
+                "이어 받은 학습 상태가 이 단계와 다른 자료·출발·설정·장 수로 만든 것입니다 — 다른 칸: "
+                + "; ".join(diff),
+            )
+            return
+        if plan.control_dirs.get("alarm_model") is not None:
+            _alarm_s4(plan, p)
+    if plan.control_dirs.get("pilot_model") is not None:
+        _pilot_s4(plan, p)
 
 
 def model_config_sha256(init_dir: Path) -> str | None:
@@ -577,9 +982,31 @@ def precheck(
     root = input_root(out)
     plan.root = root
     is_sample = p.limit is not None
+    # inputs.init_one_of — init ⊕ init_points(학습 곡선 출발 — sft.md §3)
+    if (p.init is None) == (p.init_points is None):
+        plan.fail(
+            "inputs.init_one_of",
+            "input_invalid",
+            "init 과 init_points(학습 곡선 — cpt 평가 지점 묶음) 가운데 정확히 하나를 받아야 합니다(sft.md §3)",
+        )
+        return plan
+    if (p.init_points is None) != (p.init_point_tokens is None):
+        plan.fail(
+            "inputs.init_one_of",
+            "input_invalid",
+            "init_point_tokens 는 init_points 와 함께만 받습니다(묶음의 한 지점 — sft.md §12)",
+        )
+    if p.init_points is not None and command == "train-part":
+        plan.fail(
+            "inputs.alarm_quad",
+            "input_invalid",
+            "train-part 는 공식 지시 출발(C)만 — 학습 곡선 출발(init_points)은 train 하나로 돕니다(sft.md §7)",
+        )
     # inputs.manifest · inputs.types
-    refs = [("records", p.records), ("init", p.init)] + (
-        [("chat_source", p.chat_source)] if p.chat_source else []
+    refs = (
+        [("records", p.records), ("init", init_ref(p))]
+        + ([("chat_source", p.chat_source)] if p.chat_source else [])
+        + ([("resume", p.resume)] if p.resume is not None else [])
     )
     got: dict[str, tuple[Path, dict[str, Any]]] = {}
     for role, ref in refs:
@@ -588,32 +1015,90 @@ def precheck(
         except Fail as e:
             plan.fail("inputs.manifest", e.error_type, e.message)
     for role in CONTROL_BY_COMMAND.get(command, ()):
-        ref = getattr(p, role)
-        if ref is None:
+        val = getattr(p, role)
+        if val is None:
             continue
-        try:
-            d, m = _read_any(root, role, ref)
-        except Fail as e:
-            plan.fail("inputs.manifest", e.error_type, e.message)
+        lst = val if isinstance(val, list) else [val]
+        if isinstance(val, list) and not val:
+            plan.fail("inputs.types", "input_invalid", f"{role} 목록이 비었습니다")
             continue
-        if m.get("type") != CONTROL_TYPES[role]:
-            plan.fail(
-                "inputs.types",
-                "input_invalid",
-                f"{role} 의 타입이 {m.get('type')!r} 입니다 — 받는 타입: {CONTROL_TYPES[role]}",
-            )
-            continue
-        try:
-            why = sample_problem(m, d, consumer_is_sample=is_sample)
-        except M.ManifestError as e:
-            why = f"입력 `{role}` 의 resolved_config 를 읽지 못해 표본 여부를 모릅니다 — {e}"
-        if why:
-            plan.fail("inputs.not_sample", "input_is_sample", why)
-        plan.control_dirs[role] = d
+        read: list[tuple[Path, dict[str, Any]]] = []
+        for ref in lst:
+            try:
+                d, m = _read_any(root, role, ref)
+            except Fail as e:
+                plan.fail("inputs.manifest", e.error_type, e.message)
+                continue
+            if m.get("type") != CONTROL_TYPES[role]:
+                plan.fail(
+                    "inputs.types",
+                    "input_invalid",
+                    f"{role} 의 타입이 {m.get('type')!r} 입니다 — 받는 타입: {CONTROL_TYPES[role]}",
+                )
+                continue
+            try:
+                why = sample_problem(m, d, consumer_is_sample=is_sample)
+            except M.ManifestError as e:
+                why = f"입력 `{role}` 의 resolved_config 를 읽지 못해 표본 여부를 모릅니다 — {e}"
+            if why:
+                plan.fail("inputs.not_sample", "input_is_sample", why)
+            read.append((d, m))
+        if isinstance(val, list):
+            if len(read) == len(lst):
+                plan.control_lists[role] = read
+        elif read:
+            plan.control_dirs[role] = read[0][0]
+            plan.control_lists[role] = read
     if len(got) != len(refs):
         return plan
     plan.records_dir, plan.records_m = got["records"]
     plan.init_dir, plan.init_m = got["init"]
+    if "resume" in got:
+        plan.resume_dir, plan.resume_m = got["resume"]
+        if plan.resume_m.get("type") != SG.STATE_TYPE:
+            plan.fail(
+                "inputs.types",
+                "input_invalid",
+                f"resume 의 타입이 {plan.resume_m.get('type')!r} 입니다 — 받는 타입: {SG.STATE_TYPE}(앞 조각 train-part 의 학습 상태)",
+            )
+        else:
+            sp_ = SG.state_problems(plan.resume_dir)
+            if sp_:
+                plan.fail(
+                    "edges.resume_same",
+                    "input_invalid",
+                    "이어 받을 학습 상태 꼴: " + "; ".join(sp_[:3]),
+                )
+            else:
+                plan.state_doc = _json(plan.resume_dir / "state.json")
+    # init.point_listed — init_points 면 series.json 에서 지점 디렉터리(points/<tokens_seen>/)를 init 자리로
+    if p.init_points is not None:
+        if plan.init_m.get("type") != SG.SERIES_TYPE:
+            plan.fail(
+                "inputs.types",
+                "input_invalid",
+                f"init_points 의 타입이 {plan.init_m.get('type')!r} 입니다 — 받는 타입: {SG.SERIES_TYPE}",
+            )
+            return plan
+        try:
+            series = _json(plan.init_dir / "series.json")
+            toks = [int(x["tokens_seen"]) for x in series.get("points") or []]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            plan.fail(
+                "init.point_listed",
+                "input_invalid",
+                f"init_points 의 series.json 을 읽지 못함 — {e}",
+            )
+            return plan
+        if p.init_point_tokens not in toks:
+            plan.fail(
+                "init.point_listed",
+                "input_invalid",
+                f"init_point_tokens {p.init_point_tokens} 가 init_points 의 지점 목록 {toks[:8]} 에 없습니다",
+            )
+            return plan
+        plan.init_point_dir = plan.init_dir / "points" / str(p.init_point_tokens)
+        plan.init_dir = plan.init_point_dir
     if plan.records_m.get("type") != RECORDS_TYPE:
         plan.fail(
             "inputs.types",
@@ -621,6 +1106,8 @@ def precheck(
             f"records 의 타입이 {plan.records_m.get('type')!r} 입니다 — 지시학습은 mix 가 낸 {RECORDS_TYPE} 만 받습니다(차단·몫 대조를 거친 자료 — sft.md §3)",
         )
     for role in ("init", "chat_source"):
+        if role == "init" and p.init_points is not None:
+            continue  # 묶음 타입은 위 init.point_listed 에서
         if role in got and got[role][1].get("type") not in INIT_TYPES:
             plan.fail(
                 "inputs.types",
@@ -674,6 +1161,10 @@ def precheck(
         if role not in got:
             continue
         d, m = got[role]
+        if role == "init":
+            d = (
+                plan.init_dir
+            )  # init_points 면 지점 디렉터리(같은 checkpoint 꼴 — 줄은 묶음 manifest 의 것)
         probs = checkpoint_problems(d, manifest_line=m.get("tokenizer_line"))
         eng = [c for c in probs if "엔진이 없어" in c]
         if eng:
@@ -692,6 +1183,7 @@ def precheck(
         return plan
     decl = plan.init_meta.get("declaration")
     plan.instruct_start = isinstance(decl, dict) and decl.get("chat_template") == "from_tokenizer"
+    _inputs_s4(plan, p, command)
     # edges.chat_source_required — 틀은 한 곳에서만(sft.md §4.1)
     if plan.instruct_start and p.chat_source is not None:
         plan.fail(
@@ -883,6 +1375,9 @@ def precheck(
             plan.warmup = SC.warmup_steps(plan.steps_total, p.schedule.warmup_share)
             sp = D.StepPlan(sv.used, p.epochs, per, p.seed)
             plan.pack = D.pack_stats(sp, sv.lengths, p.seq_len, p.num_gpus, plan.steps_run)
+            if command in TRAIN_COMMANDS:
+                _span_s4(plan, p, command)
+                _edges_s4(plan, p, command)
     # upstream.revoked
     rv = revoked_problems(root, [c["content_id"] for c in parents_of(p)])
     if rv:
@@ -1330,7 +1825,7 @@ def final_problems(
     except (OSError, ValueError):
         return probs
     init = meta.get("init") or {}
-    if init.get("mode") != "continued" or init.get("from_content_id") != p.init.content_id:
+    if init.get("mode") != "continued" or init.get("from_content_id") != init_cid(p):
         probs.append(
             f"checkpoint.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
         )
@@ -1426,6 +1921,106 @@ def final_problems(
     return probs
 
 
+def _order(trace_dir: Path) -> dict[str, Any]:
+    return _json(trace_dir / "data_order.json")
+
+
+def segment_meta_problems(art: Path, p: SftParams, trace_dir: Path, role: str) -> list[str]:
+    """sft.alarm_points_listed 의 산출 칸 — point 는 checkpoint.json training 의 segment_key = 다시 센 조각 열쇠 · until_share = data_order 의 끝 몫 ·
+    step = round(until_share × T)(표본이면 sample_steps). final 은 두 칸이 없어야(sft.md §14)."""
+    try:
+        tr = _json(art / "checkpoint.json").get("training") or {}
+        step = _json(art / "checkpoint.json").get("step")
+        order = _order(trace_dir)
+    except (OSError, ValueError) as e:
+        return [f"sft.alarm_points_listed: 읽지 못함 — {e}"]
+    us = order.get("until_share")
+    if role == "final":
+        if "segment_key" in tr or "until_share" in tr or us is not None:
+            return [
+                "sft.alarm_points_listed: train 산출(final)에 조각 칸(segment_key·until_share)이 있음"
+            ]
+        return []
+    probs = []
+    if us is None or tr.get("until_share") != us:
+        probs.append(
+            f"sft.alarm_points_listed: point 의 until_share {tr.get('until_share')!r} ≠ data_order {us!r}"
+        )
+        return probs
+    want = SG.segment_key(
+        params_digest(p),
+        us,
+        p.records.content_id,
+        init_cid(p),
+        p.chat_source.content_id if p.chat_source else None,
+    )
+    if tr.get("segment_key") != want:
+        probs.append("sft.alarm_points_listed: point 의 segment_key 가 다시 센 조각 열쇠와 다름")
+    end = order.get("sample_steps", SG.point_step(us, int(order["steps"])))
+    if step != end:
+        probs.append(f"sft.alarm_points_listed: point step {step} ≠ round(until_share × T) = {end}")
+    return probs
+
+
+def state_meta_problems(art: Path, p: SftParams, trace_dir: Path | None) -> list[str]:
+    """train_state 의 칸이 이 run 의 파라미터·입력에서 다시 센 값과 같은가(sft.md §14 — 다음 조각 edges.resume_same 의 재료)."""
+    st = _json(art / "state.json")
+    want = {
+        "records": p.records.content_id,
+        "init": init_cid(p),
+        "chat_source": p.chat_source.content_id if p.chat_source else None,
+        "params_digest": params_digest(p),
+        "num_gpus": p.num_gpus,
+    }
+    diff = [k for k, v in want.items() if st.get(k) != v]
+    probs = [f"state.sft_shape: state.json 의 {diff} 가 이 run 과 다름"] if diff else []
+    if st.get("segment_key") != SG.segment_key(
+        want["params_digest"],
+        st.get("until_share"),
+        want["records"],
+        want["init"],
+        want["chat_source"],
+    ):
+        probs.append("state.sft_shape: state.json segment_key 가 다시 센 조각 열쇠와 다름")
+    if trace_dir is not None:
+        order = _order(trace_dir)
+        rows = trace_rows(trace_dir)
+        if st.get("steps") != order.get("steps") or not rows or rows[-1]["step"] != st.get("step"):
+            probs.append("state.sft_shape: state.json steps·step 이 짝 trace 와 다름")
+    return probs
+
+
+def alarm_points_listed_problems(art: Path, p: SftParams) -> list[str]:
+    """sft.alarm_points_listed(sft.md §14) — measure sft.forgetting_probe 의 지점 걸음: 목록 지점(alarm_points)이면 round(몫 × T), 아니면 몫 = 걸음 ÷ T ·
+    지점이 이번 run 구간(시작 − 1 … 마지막) 안 · 시작·끝 지점을 모두 포함. 조기 신호가 없는 run(probe 없음)은 measure 가 null 이어야."""
+    try:
+        ms = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"sft.alarm_points_listed: measures 를 읽지 못함 — {e}"]
+    fp = ms.get("sft.forgetting_probe")
+    if p.probe is None:
+        return (
+            []
+            if fp is None
+            else ["sft.alarm_points_listed: probe 를 받지 않은 run 에 sft.forgetting_probe 가 있음"]
+        )
+    if not isinstance(fp, dict):
+        return ["sft.alarm_points_listed: probe 를 받은 run 에 sft.forgetting_probe 가 없음"]
+    T = (ms.get("sft.steps") or {}).get("T")
+    shares = list(p.alarm_points or [])
+    probs = []
+    for pt in fp.get("points") or []:
+        share, step = pt.get("share"), pt.get("step")
+        if share in shares:
+            if step != SG.point_step(share, T):
+                probs.append(
+                    f"sft.alarm_points_listed: 지점 {share} 의 걸음 {step} ≠ round(몫 × T)"
+                )
+        elif not (isinstance(step, int) and T and share == round(step / T, 6)):
+            probs.append(f"sft.alarm_points_listed: 목록 밖 지점의 몫 {share} ≠ 걸음 {step} ÷ T")
+    return probs
+
+
 def _sibling(art: Path, role: str) -> Path | None:
     """단독 재검사: 같은 parents·같은 params 로 만든 다른 역할의 산출물(같은 실행의 짝 — cpt checks._sibling 과 같은 규칙)."""
     out = art.parents[2]
@@ -1465,7 +2060,9 @@ def postcheck(
         manifest_line = m.get("tokenizer_line")
     root = input_root(art.parents[2])
     rd = records_dir or _find_dir(root, params.records.content_id)
-    idir = init_dir or _find_dir(root, params.init.content_id)
+    idir = init_dir or _find_dir(root, init_cid(params))
+    if init_dir is None and idir is not None and params.init_points is not None:
+        idir = idir / "points" / str(params.init_point_tokens)  # 학습 곡선 출발 — 묶음의 그 지점
     sdir = src_dir or (
         _find_dir(root, params.chat_source.content_id) if params.chat_source else idir
     )
@@ -1480,7 +2077,7 @@ def postcheck(
             probs.append(
                 "sft.preflight_recompute: 입력 init·틀 출처를 출력 루트에서 찾지 못해 equipment 를 대조하지 못함"
             )
-    elif role == "final":
+    elif role in ("final", "point"):
         probs = final_problems(art, params, manifest_line, idir, sdir)
         td = trace_dir or _sibling(art, "trace")
         if td is None:
@@ -1488,7 +2085,9 @@ def postcheck(
         else:
             probs += trace_matches_problems(art, td)
             probs += schedule_recompute_problems(td, params)
+            probs += segment_meta_problems(art, params, td, role)
         probs += ledger_problems(art)
+        probs += alarm_points_listed_problems(art, params)
     elif role == "trace":
         probs = trace_problems(art)
         if not probs:
@@ -1498,6 +2097,12 @@ def postcheck(
             else:
                 probs += order_recompute_problems(art, params, rd, used)
         probs += ledger_problems(art)
+        probs += alarm_points_listed_problems(art, params)
+    elif role == "train_state":
+        probs = SG.state_problems(art)
+        td = trace_dir or _sibling(art, "trace")
+        if not probs:
+            probs += state_meta_problems(art, params, td)
     else:
         return [f"모르는 역할 {role!r}"]
     probs += absolute_path_problems(art, machine_roots(), check="sft.no_absolute_paths")

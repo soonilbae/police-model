@@ -1439,6 +1439,23 @@ checks = [
 ]
 requires = []
 
+[types.sft_state]
+status = "v1-draft"   # 생산자 sft train-part(역할 train_state — docs/tools/sft.md §9·§14, 구현 회차 S4) · 소비자 sft train·train-part(역할 resume — 같은 도구 안 조각 이음, 다른 소비자 없음)
+provenance_class = "derived"
+summary = "공식 지시 출발(C) 지시학습 조각 끝(경보 지점)의 재개 상태 하나 — 모델(또는 LoRA 어댑터)·옵티마이저·난수·데이터 위치 + state.json"
+files = ["state.json", "state/progress.json", "state/<file>"]
+# state.json = {records, init, chat_source, params_digest, segment_key, until_share, step, steps, num_gpus, format, probe}(+ 선택 sample_steps = 표본 실행의 마지막 걸음).
+#   records·init·chat_source = 받은 입력의 content_id(지시 출발이면 chat_source = null · 학습 곡선 출발이면 init = init_points 의 content_id) · params_digest = 생산자의 이음 대조 열쇠
+#   (sha256 16진 64자 — 계산 규칙은 생산자 계약 sft.md §12) · segment_key = 그 조각의 열쇠(params_digest·until_share·입력 content_id 의 sha256 — 같은 조각의 point 의 checkpoint.json
+#   training.segment_key 와 같음) · until_share = 조각 끝 경보 지점 몫 ∈ (0,1) · step = round(until_share × steps) · steps = 전체 걸음 T · format ∈ {torch_save, dcp}(한 장 = model.pt·optim.pt·
+#   rng_rank0.pt / 분할 = 분할 파일 + rng_rank<r>.pt — 같은 num_gpus 로만 이어 감) · probe = 그 지점의 학습 안 조기 신호 {share, avg, drop_pp, by_bench} | null(망각 문항 없음).
+# train_trace·cpt_train_state 를 다시 쓰지 않는 까닭: 그 타입의 phase_at_end·토큰 걸음 칸은 사전학습 일정 꼴(sft.md §14).
+checks = [
+  "state.sft_shape",              # state.json 키가 모두 있고 until_share ∈ (0,1)·step = round(until_share × steps)(표본이면 sample_steps)·format 닫힌 값·num_gpus ≥ 1·params_digest·segment_key 64자 16진·
+                                  #   probe 가 null 이거나 {share, avg, drop_pp, by_bench}, state/progress.json 이 있고 step = state.json step·world = num_gpus, state/ 에 rng_rank*.pt 가 하나 이상
+]
+requires = []                     # 이음 대조(같은 자료·출발·대조 열쇠·장 수·조각 열쇠)는 소비자 precheck edges.resume_same·edges.alarm_same
+
 [types.sft_preflight]
 status = "v1-draft"   # 생산자 sft preflight(역할 report — docs/tools/sft.md §11·§14, 구현 회차 S2). 소비자 sft train 의 제어 입력 preflight(권리·parents 밖)
 provenance_class = "derived"
