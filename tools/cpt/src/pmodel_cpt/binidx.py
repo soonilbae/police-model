@@ -357,8 +357,13 @@ def order_keys(blend: dict[str, Any], rows: list[dict[str, Any]], seed: int) -> 
     return sorted(keys, key=lambda k: hashlib.sha256(f"order:{seed}:{k}".encode()).hexdigest())
 
 
-def assemble(d: Path, seed: int, seq_len: int) -> dict[str, Any]:
-    """순서대로 이은 토큰 열과 seq_len 조각 수·꼬리·기록값. stream 은 array(같은 dtype)."""
+def assemble(d: Path, seed: int, seq_len: int, prefix: list[int] | None = None) -> dict[str, Any]:
+    """순서대로 이은 토큰 열과 seq_len 조각 수·꼬리·기록값. stream 은 array(같은 dtype) — 학습 시퀀스를 seq_len 마다 이어 둔 열.
+
+    prefix(시퀀스 첫 BOS `doc_prefix` 의 접두 — cpt.md §15.5)가 비어 있지 않으면 문서 중간에서 시작하는 시퀀스 머리에 접두를 붙여 다시 짠다(`pack_layout`).
+    비었거나 None 이면 판 1 그대로(stream = 이은 열, 시퀀스 = 앞에서부터 seq_len 조각).
+    더하는 칸(판 3 — C2): doc_starts(학습 열 좌표의 문서 머리 위치, array q — 문서 경계 마스킹 재료) · cover_end(시퀀스 i 까지 덮은 원 열 토큰 수,
+    접두를 붙일 때만 — 없으면 None 이고 i 번째까지 = (i + 1) × seq_len) · prefix_inserted(붙인 접두 토큰 수 합)."""
     blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
     rows = docs_rows(d)
     data: dict[str, tuple[Index, array]] = {}
@@ -368,6 +373,7 @@ def assemble(d: Path, seed: int, seq_len: int) -> dict[str, Any]:
     keys = order_keys(blend, rows, seed)
     code = next(iter(data.values()))[0].dtype_code
     stream = array(DTYPES[code][1])
+    lens: list[int] = []
     for k in keys:
         name, idx = k.rsplit(":", 1)
         ix, toks = data[name]
@@ -375,16 +381,132 @@ def assemble(d: Path, seed: int, seq_len: int) -> dict[str, Any]:
         item = toks.itemsize
         start = ix.pointers[i] // item
         stream.extend(toks[start : start + ix.lengths[i]])
-    n_seq = len(stream) // seq_len
+        lens.append(ix.lengths[i])
+    tokens_in = len(stream)
+    packed = pack_stream(stream, lens, seq_len, prefix or [])
+    n_seq = packed["n_seq"]
     return {
-        "stream": stream,
+        "stream": packed["stream"],
         "keys": keys,
         "sequences_available": n_seq,
-        "tokens_in": len(stream),
-        "tail": len(stream) - n_seq * seq_len,
+        "tokens_in": tokens_in,
+        "tail": packed["tail"],
         "order_sha256": hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest(),
-        "first_sha256": chunk_sha256(stream, 0, seq_len) if n_seq else None,
+        "first_sha256": chunk_sha256(packed["stream"], 0, seq_len) if n_seq else None,
+        "doc_starts": packed["doc_starts"],
+        "cover_end": packed["cover_end"],
+        "prefix_inserted": packed["prefix_inserted"],
     }
+
+
+# ── 시퀀스 짜기 · 문서 경계(cpt.md §15.5 — 구현 회차 C2) ──────────────────────
+
+
+def doc_heads(lens: list[int]) -> array:
+    """이은 열 좌표의 문서 머리 위치(0, len0, len0 + len1, …) — 문서 길이는 `.idx` 에서(문서 하나 = 시퀀스 하나, Megatron 색인)."""
+    out, acc = array("q"), 0
+    for n in lens:
+        out.append(acc)
+        acc += n
+    return out
+
+
+def pack_layout(lens: list[int], seq_len: int, k: int) -> list[tuple[int, int, int, bool]]:
+    """시퀀스 첫 BOS `doc_prefix`(cpt.md §15.5)의 짜기 계획 — 문서 길이만으로 정해진다(토큰 값을 읽지 않음).
+
+    원 열 위치 pos 에서 시퀀스 하나를 만든다: pos 가 문서 머리면 원 열 seq_len 토큰 그대로, 문서 중간이면 접두(k 토큰)를 붙이고
+    원 열에서 seq_len − k 토큰을 이어 씀(그만큼 뒤를 밂). pos 가 문서 접두 안(머리 + 1 … 머리 + k − 1)이면 붙인 접두가 그 자리를 대신하므로
+    원 열은 머리 + k 부터 읽음. 원 열이 한 시퀀스를 못 채우면 멈춤(남은 것 = 꼬리).
+    반환: 시퀀스마다 (pos, 원 열 읽기 시작, 읽는 토큰 수, 접두 붙임). 시퀀스 i 가 덮은 원 열 = [pos_i, 읽기 시작 + 읽는 수) — 이어져 빈틈이 없다."""
+    heads = doc_heads(lens)
+    total = sum(lens)
+    seqs: list[tuple[int, int, int, bool]] = []
+    pos, d = 0, 0
+    while True:
+        while d + 1 < len(heads) and heads[d + 1] <= pos:
+            d += 1
+        h = heads[d] if heads else 0
+        if pos == h:
+            if total - pos < seq_len:
+                break
+            seqs.append((pos, pos, seq_len, False))
+            pos += seq_len
+        else:
+            take = max(pos, h + k)
+            need = seq_len - k
+            if total - take < need:
+                break
+            seqs.append((pos, take, need, True))
+            pos = take + need
+    return seqs
+
+
+def pack_stream(stream: array, lens: list[int], seq_len: int, prefix: list[int]) -> dict[str, Any]:
+    """이은 열(stream — 문서 길이 lens 순서) → 학습 열. prefix 가 비면 앞에서부터 seq_len 조각(판 1 그대로 — 열을 복사하지 않음).
+    반환: stream(학습 열 — 시퀀스 n_seq 개를 seq_len 마다 이어 둠, 꼬리 포함 여부는 접두 없을 때 판 1 그대로) · n_seq · tail(원 열에서 시퀀스가 덮지 못한 끝 토큰) ·
+    doc_starts(학습 열 좌표의 문서 머리 — 시퀀스 안 위치 0 인 것도 포함) · cover_end(접두를 붙일 때만 — 시퀀스마다 덮은 원 열 끝, array q) · prefix_inserted."""
+    heads = doc_heads(lens)
+    if not prefix:
+        n_seq = len(stream) // seq_len
+        limit = n_seq * seq_len
+        return {
+            "stream": stream,
+            "n_seq": n_seq,
+            "tail": len(stream) - limit,
+            "doc_starts": array("q", (h for h in heads if h < limit)),
+            "cover_end": None,
+            "prefix_inserted": 0,
+        }
+    k = len(prefix)
+    seqs = pack_layout(lens, seq_len, k)
+    out = array(stream.typecode)
+    cover = array("q")
+    pre = array(stream.typecode, prefix)
+    for _pos, take, n, ins in seqs:
+        if ins:
+            out.extend(pre)
+        out.extend(stream[take : take + n])
+        cover.append(take + n)
+    end = cover[-1] if cover else 0
+    return {
+        "stream": out,
+        "n_seq": len(seqs),
+        "tail": len(stream) - end,
+        "doc_starts": packed_heads(heads, seqs, seq_len, k),
+        "cover_end": cover,
+        "prefix_inserted": k * sum(1 for x in seqs if x[3]),
+    }
+
+
+def packed_heads(
+    heads: array, seqs: list[tuple[int, int, int, bool]], seq_len: int, k: int
+) -> array:
+    """원 열 좌표의 문서 머리 → 짠 학습 열 좌표. 시퀀스 j 가 덮은 원 열 [pos, 읽기 시작 + 읽는 수) 안의 머리만 — 접두를 붙인 시퀀스는
+    원 열 위치가 k 만큼 밀림, 접두 자리 [pos, 읽기 시작) 의 머리는 시퀀스 머리(j × seq_len)로."""
+    starts = array("q")
+    hi = 0
+    for j, (pos, take, n, ins) in enumerate(seqs):
+        b0 = j * seq_len
+        off = b0 + (k if ins else 0)
+        while hi < len(heads) and heads[hi] < pos:
+            hi += 1
+        while hi < len(heads) and heads[hi] < take + n:
+            h = heads[hi]
+            starts.append(off + (h - take) if h >= take else b0)
+            hi += 1
+    return starts
+
+
+def covered(asm_cover: array | None, n_seq: int, seq_len: int) -> int:
+    """앞 시퀀스 n_seq 개가 덮은 원 열 토큰 수 — 접두를 붙이지 않았으면 n_seq × seq_len."""
+    if n_seq <= 0:
+        return 0
+    return n_seq * seq_len if asm_cover is None else int(asm_cover[n_seq - 1])
+
+
+def boundary_labels(doc_starts: array, n_tokens: int, seq_len: int) -> int:
+    """학습 열 앞 n_tokens 안에서 시퀀스 안 위치 ≥ 1 인 문서 머리 수 = 문서 경계를 넘는 표지 수(앞 문서 끝 → 다음 문서 첫 토큰 — 마스킹 켬이면 손실에서 뺌)."""
+    return sum(1 for h in doc_starts if h < n_tokens and h % seq_len)
 
 
 def phase_tokens(d: Path, blend: dict[str, Any] | None = None) -> dict[str, int]:
@@ -406,13 +528,18 @@ def phase_order_keys(phase: str, rows: list[dict[str, Any]], seed: int) -> list[
     return sorted(keys, key=lambda k: hashlib.sha256(f"order:{seed}:{k}".encode()).hexdigest())
 
 
-def assemble_phased(d: Path, seed: int, seq_len: int, per_step: int) -> dict[str, Any]:
+def assemble_phased(
+    d: Path, seed: int, seq_len: int, per_step: int, prefix: list[int] | None = None
+) -> dict[str, Any]:
     """구간 있는 binidx 의 학습 열(cpt.md §15.3) — 구간마다(main 다음 anneal) 섞어 잇고 구간마다 seq_len 으로 자른 뒤(구간 끝 모자란 조각 버림)
     구간마다 걸음 단위(seq_len × per_step)로 맞춰 이어 붙인다. 그래서 걸음 1…A−1 은 main, A…T 는 anneal(A = main 걸음 + 1)이고
     한 걸음이 두 구간에 걸치지 않는다. 구간 끝에 한 걸음을 못 채운 시퀀스는 학습하지 않는다(cpt.phases.tail_dropped).
+    prefix(시퀀스 첫 BOS `doc_prefix` — §15.5)가 있으면 구간마다 `pack_stream` 으로 다시 짠다(구간 걸음 = 구간 시퀀스 ÷ per_step).
 
-    반환: stream(걸음 정렬 열) · keys(main 다음 anneal) · steps_available(= 구간별 floor(구간 토큰 ÷ 걸음 토큰) 의 합) · anneal_start ·
-    phases[{name, tokens, sequences, steps, tail, first_step, first_sha256}] · tokens_in · tail(구간 seq 꼬리 합) · order_sha256 · first_sha256.
+    반환: stream(걸음 정렬 열) · keys(main 다음 anneal) · steps_available(= 구간별 floor(구간 시퀀스 ÷ per_step) 의 합) · anneal_start ·
+    phases[{name, tokens, sequences, steps, tail, first_step, first_sha256, cover_steps, cover_end}] · tokens_in · tail(구간 seq 꼬리 합) · order_sha256 · first_sha256 ·
+    doc_starts(걸음 정렬 열 좌표의 문서 머리 — 판 3 C2) · prefix_inserted(걸음 정렬 열에 든 접두 토큰 수).
+    cover_steps = 구간의 온전한 걸음들이 덮은 원 열 토큰 수(접두 없으면 steps × seq_len × per_step).
     """
     blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
     rows = docs_rows(d)
@@ -425,38 +552,51 @@ def assemble_phased(d: Path, seed: int, seq_len: int, per_step: int) -> dict[str
         phase_of[ds["name"]] = ds["_phase"]
     code = next(iter(data.values()))[0].dtype_code
     stream = array(DTYPES[code][1])
+    starts_all = array("q")
     keys_all: list[str] = []
     phases: list[dict[str, Any]] = []
-    tokens_in = tail_all = 0
+    tokens_in = tail_all = inserted = 0
     step_tok = seq_len * per_step
     for ph in PHASE_ORDER:
         keys = phase_order_keys(ph, [r for r in rows if phase_of.get(r["dataset"]) == ph], seed)
         keys_all += keys
         part = array(DTYPES[code][1])
+        lens: list[int] = []
         for k in keys:
             _ph, name, idx = k.split(":", 2)
             ix, toks = data[name]
             i = int(idx)
             start = ix.pointers[i] // toks.itemsize
             part.extend(toks[start : start + ix.lengths[i]])
-        n_seq = len(part) // seq_len
-        steps = len(part) // step_tok
+            lens.append(ix.lengths[i])
+        n_tok = len(part)
+        pk = pack_stream(part, lens, seq_len, prefix or [])
+        n_seq = pk["n_seq"]
+        steps = n_seq // per_step
         first_step = len(stream) // step_tok + 1
+        keep = steps * step_tok
+        base = len(stream)
         phases.append(
             {
                 "name": ph,
-                "tokens": len(part),
+                "tokens": n_tok,
                 "sequences": n_seq,
                 "steps": steps,
-                "tail": len(part) - n_seq * seq_len,
+                "tail": pk["tail"],
                 "first_step": first_step,
-                "first_sha256": chunk_sha256(part, 0, seq_len) if n_seq else None,
+                "first_sha256": chunk_sha256(pk["stream"], 0, seq_len) if n_seq else None,
+                "cover_steps": covered(pk["cover_end"], steps * per_step, seq_len),
+                "cover_end": pk["cover_end"],
             }
         )
-        tokens_in += len(part)
-        tail_all += len(part) - n_seq * seq_len
-        stream.extend(part[: steps * step_tok])
-        del part
+        tokens_in += n_tok
+        tail_all += pk["tail"]
+        stream.extend(pk["stream"][:keep])
+        starts_all.extend(base + h for h in pk["doc_starts"] if h < keep)
+        if prefix and pk["cover_end"] is not None:
+            # 걸음 정렬 열에 든 시퀀스(앞 steps × per_step 개)의 접두 수 = 시퀀스 토큰 − 덮은 원 열 토큰
+            inserted += keep - phases[-1]["cover_steps"]
+        del part, pk
     n_steps = sum(p["steps"] for p in phases)
     return {
         "stream": stream,
@@ -469,7 +609,74 @@ def assemble_phased(d: Path, seed: int, seq_len: int, per_step: int) -> dict[str
         "tail": tail_all,
         "order_sha256": hashlib.sha256("\n".join(keys_all).encode("utf-8")).hexdigest(),
         "first_sha256": chunk_sha256(stream, 0, seq_len) if n_steps else None,
+        "doc_starts": starts_all,
+        "prefix_inserted": inserted,
     }
+
+
+def phase_seq_counts(d: Path, seed: int, seq_len: int, prefix: list[int]) -> dict[str, int]:
+    """접두를 붙여 짤 때 구간별 시퀀스 수 — 문서 길이(.idx)와 순서(docs 줄)만으로(토큰을 읽지 않음, 사후 검사·사전 검사의 걸음 수 재료)."""
+    return {
+        str(ph): len(pack_layout(lens, seq_len, len(prefix)))
+        for ph, lens in _ordered_lengths(d, seed)
+    }
+
+
+def _ordered_lengths(d: Path, seed: int) -> list[tuple[str | None, list[int]]]:
+    """학습 순서의 문서 길이 — 구간 있는 binidx 는 구간마다 [(구간, 길이들)], 아니면 [(None, 길이들)]. `.idx`·docs 줄만 읽음(토큰 안 읽음)."""
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    rows = docs_rows(d)
+    lens_of = {
+        ds["name"]: read_idx(d / (_prefix(ds) + ".idx")).lengths for ds in all_datasets(blend)
+    }
+    if not is_phased(blend):
+        return [
+            (
+                None,
+                [
+                    lens_of[k.rsplit(":", 1)[0]][int(k.rsplit(":", 1)[1])]
+                    for k in order_keys(blend, rows, seed)
+                ],
+            )
+        ]
+    phase_of = {ds["name"]: ds["_phase"] for ds in all_datasets(blend)}
+    out = []
+    for ph in PHASE_ORDER:
+        keys = phase_order_keys(ph, [r for r in rows if phase_of.get(r["dataset"]) == ph], seed)
+        out.append((ph, [lens_of[k.split(":", 2)[1]][int(k.split(":", 2)[2])] for k in keys]))
+    return out
+
+
+def unphased_seq_count(d: Path, seed: int, seq_len: int, prefix: list[int]) -> int:
+    """구간 없는 binidx 를 접두를 붙여 짤 때 시퀀스 수(문서 길이·순서만으로)."""
+    ((_ph, lens),) = _ordered_lengths(d, seed)
+    return len(pack_layout(lens, seq_len, len(prefix))) if prefix else sum(lens) // seq_len
+
+
+def index_doc_starts(
+    d: Path, seed: int, seq_len: int, per_step: int | None, prefix: list[int]
+) -> array:
+    """학습 열 좌표의 문서 머리를 색인만으로 다시 셈(사후 검사 cpt.doc_mask_recount — 학습 때 assemble 이 낸 doc_starts 와 같은 값이어야 함).
+    per_step 은 구간 있는 binidx 에서만(구간마다 걸음 단위로 자름)."""
+    out = array("q")
+    base = 0
+    for ph, lens in _ordered_lengths(d, seed):
+        heads = doc_heads(lens)
+        if prefix:
+            seqs = pack_layout(lens, seq_len, len(prefix))
+            starts = packed_heads(heads, seqs, seq_len, len(prefix))
+            n_seq = len(seqs)
+        else:
+            n_seq = sum(lens) // seq_len
+            starts = array("q", (h for h in heads if h < n_seq * seq_len))
+        keep = (
+            (n_seq // per_step) * per_step * seq_len
+            if ph is not None and per_step
+            else n_seq * seq_len
+        )
+        out.extend(base + h for h in starts if h < keep)
+        base += keep
+    return out
 
 
 def chunk_sha256(stream: array, i: int, seq_len: int) -> str:

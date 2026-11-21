@@ -1,0 +1,13 @@
+{
+ "hashes": {
+  "final/checkpoint.json": "f3809cfbbe42820ac06d420b4bfc854a317b7b2d2fd43798ac62f03090d67337",
+  "final/model/config.json": "b30474c61d9fe23939451c303ab8d4165c5736d90e2ff24cbc1c4db82c4370ae",
+  "final/model/model.safetensors": "50ecb2fcc824c9a97f0271bc302b62160b2bc20496cd5def4637e04b897b5751",
+  "final/params_hash": "sha256:3f5817a49f8719b5e361adb09d921885630001af9c137c13f95f39810eb4fb02",
+  "trace/data_order.json": "9b50844e5343bb711cd6c06a3257410bd167c5c1019fe42b868a83ff956be6ad",
+  "trace/params_hash": "sha256:3f5817a49f8719b5e361adb09d921885630001af9c137c13f95f39810eb4fb02",
+  "trace/trace.jsonl(걸음 시간 칸 뺌)": "8f8850bd544d365ec7cdc5179bbeb4d9ced8dc61659b77690eab9fde392d1649"
+ },
+ "how": "구간 있는 binidx(main 100·anneal 25 문서, 평균 30 토큰) + wsd(바닥 tenth), tiny init(ckpt import), CPU 구동기 fsdp 1 순위 — 옛 코드 = 커밋 b4f13e8(C1 병합 뒤)의 tools/cpt/src(git archive). 만들기: python tools/cpt/tests/test_cpt_c2.py <옛 src> <작업 폴더>. 옛 코드 두 번 같음·새 코드(C2) 같음 확인 2026-11-21",
+ "old_commit": "b4f13e8"
+}

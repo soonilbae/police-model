@@ -104,11 +104,14 @@ def train_sharded(
     device: str = "cuda",
     lrs: list[float] | None = None,
     trace_v3: bool = False,
+    doc_starts: array | None = None,
+    fused_loss: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
 
     device = "cuda"(nccl, 순위 r = cuda:r) | "cpu"(gloo — 시험 전용, 작은 가짜 모델).
+    doc_starts·fused_loss = 판 3 손실 경로(engines/lossfn — hf.train 과 같은 뜻). 문서 머리는 임시 파일로 내려 순위가 mmap 으로 읽음.
     """
     per_step = micro_batch * grad_accum
     if per_step % num_gpus:
@@ -120,6 +123,12 @@ def train_sharded(
     with open(tok_path, "wb") as f:
         tok.tofile(f)
     del tok
+    starts_path = None
+    if doc_starts is not None:
+        starts_path = scratch_dir / "doc_starts.i64"
+        st = doc_starts if doc_starts.typecode == "q" else array("q", doc_starts)
+        with open(starts_path, "wb") as f:
+            st.tofile(f)
     spec = {
         "init_model_dir": str(init_model_dir),
         "tokens": str(tok_path),
@@ -140,6 +149,9 @@ def train_sharded(
         "scratch": str(scratch_dir),
         "lrs": lrs,
         "trace_v3": trace_v3,
+        "doc_starts": str(starts_path) if starts_path is not None else None,
+        "n_doc_starts": len(doc_starts) if doc_starts is not None else 0,
+        "fused_loss": fused_loss,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -204,7 +216,8 @@ def _raise_worker_failure(
         p = scratch / f"err_rank{r}.json"
         if p.is_file():
             errs.append((r, json.loads(p.read_text(encoding="utf-8"))))
-    for kind in ("oom", "nan_loss"):  # 계약 오류 이름으로 옮길 수 있는 것 먼저
+    # 계약 오류 이름으로 옮길 수 있는 것 먼저
+    for kind in ("oom", "nan_loss", "param_value_not_implemented"):
         for r, e in errs:
             if e.get("kind") == kind:
                 raise EngineFailure(kind, f"순위 {r}: {e.get('message')}")
@@ -233,7 +246,8 @@ def _wrap_blocks(model: Any) -> list[Any]:
     return list(max(lists, key=len)) if lists else []
 
 
-def _shard_model(model: Any, device_type: str, world: int, bf16: bool) -> None:
+def _shard_model(model: Any, device_type: str, world: int, bf16: bool, root: Any = None) -> None:
+    """층 묶음은 model 안에서 찾고, 뿌리 묶음은 root(판 3 손실 경로의 감싼 모듈 — lossfn.make_lm) 또는 model."""
     import torch  # noqa: PLC0415
     from torch.distributed.device_mesh import init_device_mesh  # noqa: PLC0415
     from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard  # noqa: PLC0415
@@ -246,7 +260,8 @@ def _shard_model(model: Any, device_type: str, world: int, bf16: bool) -> None:
         )
     for b in reversed(_wrap_blocks(model)):  # 안쪽부터
         fully_shard(b, **kw)
-    fully_shard(model, **kw)  # 뿌리 묶음 = 임베딩·lm_head(묶인 것은 한 번)·마지막 노름·남은 것
+    # 뿌리 묶음 = 임베딩·lm_head(묶인 것은 한 번)·마지막 노름·남은 것
+    fully_shard(model if root is None else root, **kw)
 
 
 def _full_bf16_state(model: Any, rank: int) -> dict[str, Any]:
@@ -328,7 +343,15 @@ def _worker(spec: dict[str, Any]) -> None:
     model.train()
     if spec["activation_checkpointing"]:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    _shard_model(model, device_type, world, bf16)
+    v3_loss = bool(spec.get("doc_starts")) or bool(spec.get("fused_loss"))
+    lm = None
+    if v3_loss:  # 판 3 손실 경로 — 감싼 모듈이 FSDP 뿌리(lm_head 를 따로 부르는 융합 손실도 뿌리 순전파 훅 안에서 돎)
+        from . import lossfn  # noqa: PLC0415
+
+        lm = lossfn.make_lm(
+            model, fused=bool(spec.get("fused_loss")), softcap=lossfn.softcap_of(model)
+        )
+    _shard_model(model, device_type, world, bf16, root=lm)
     opt = torch.optim.AdamW(
         model.parameters(),
         lr=spec["lr_peak"],
@@ -339,7 +362,23 @@ def _worker(spec: dict[str, Any]) -> None:
     tokens = torch.from_file(
         spec["tokens"], shared=False, size=steps_run * per_step * seq, dtype=torch.int32
     ).view(steps_run, per_step, seq)
+    starts_t = None
+    mask_check = None
+    if spec.get("doc_starts"):
+        starts_t = torch.from_file(
+            spec["doc_starts"], shared=False, size=int(spec["n_doc_starts"]), dtype=torch.int64
+        )
+        # 모든 순위가 같은 입력(학습 열 첫 시퀀스)으로 — 순전파 집합 연산에 함께 참여
+        mask_check = lossfn.doc_mask_selfcheck(
+            lm, tokens[0, 0].to(dev), int(model.config.get_text_config().vocab_size)
+        )
+        if not mask_check["ok"]:
+            from .hf import lossfn_mask_message  # noqa: PLC0415
+
+            raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
     trace: list[dict[str, Any]] = []
+    step_secs: list[float] = []
+    dropped_total = 0
     if device_type == "cuda":
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
@@ -357,14 +396,35 @@ def _worker(spec: dict[str, Any]) -> None:
             g["lr"] = lr
         mine = tokens[s - 1, rank * local : (rank + 1) * local]  # 이 순위 몫(연속한 시퀀스)
         total = torch.zeros((), dtype=torch.float32, device=dev)
-        for i in range(0, local, chunk):
-            x = mine[i : i + chunk].to(dev, dtype=torch.long)
-            w = x.shape[0] / local  # 시퀀스 수 가중 — 장 평균이 순위 몫의 평균이 되게
-            loss = model(input_ids=x, labels=x).loss
-            (loss * w).backward()  # FSDP 가 순위 평균으로 기울기를 줄임(reduce-scatter, fp32)
-            total += loss.detach().float() * w
-        dist.all_reduce(total)  # 합
-        mean = float(total) / world
+        if not v3_loss:
+            for i in range(0, local, chunk):
+                x = mine[i : i + chunk].to(dev, dtype=torch.long)
+                w = x.shape[0] / local  # 시퀀스 수 가중 — 장 평균이 순위 몫의 평균이 되게
+                loss = model(input_ids=x, labels=x).loss
+                (loss * w).backward()  # FSDP 가 순위 평균으로 기울기를 줄임(reduce-scatter, fp32)
+                total += loss.detach().float() * w
+            dist.all_reduce(total)  # 합
+            mean = float(total) / world
+        else:
+            # 걸음 전체의 유효 표지 수(모든 순위가 문서 머리에서 같은 값을 셈) — 조각 손실 합 ÷ 이 수 × 장 수(FSDP 가 장 평균으로 줄이므로)
+            n_valid = per_step * (seq - 1)
+            if starts_t is not None:
+                lo, hi = (s - 1) * per_step * seq, s * per_step * seq
+                a = int(torch.searchsorted(starts_t, lo))
+                z = int(torch.searchsorted(starts_t, hi))
+                n_drop = int(((starts_t[a:z] % seq) != 0).sum())
+                n_valid -= n_drop
+                dropped_total += n_drop
+            for i in range(0, local, chunk):
+                xc = mine[i : i + chunk].to(dtype=torch.long)
+                idx = (s - 1) * per_step + rank * local + i + torch.arange(xc.shape[0])
+                lab, pos, _nv = lossfn.seq_inputs(xc, starts_t, idx, seq)
+                x = xc.to(dev)
+                ls = lm(x, labels=lab.to(dev), pos=None if pos is None else pos.to(dev))
+                (ls * (world / n_valid)).backward()
+                total += ls.detach().float()
+            dist.all_reduce(total)  # 표지 손실 합
+            mean = float(total) / n_valid
         gn = torch.nn.utils.clip_grad_norm_(model.parameters(), OPT_V1["clip_grad_norm"])
         gn_f = float(gn.full_tensor() if hasattr(gn, "full_tensor") else gn)
         opt.step()
@@ -378,15 +438,14 @@ def _worker(spec: dict[str, Any]) -> None:
             "lr": lr,
             "grad_norm": gn_f,
         }
-        if spec.get("trace_v3"):  # 판 3 칸(cpt.md §15.9) — 판 2 경로는 줄 바이트 그대로
-            if device_type == "cuda":
-                torch.cuda.synchronize(dev)
-            row["step_seconds"] = round(time.monotonic() - ts, 6)
+        # 판 3 칸(cpt.md §15.9) — 판 2 경로는 줄 바이트 그대로. 걸음 시간은 trace 밖(D2-0576 ②)
+        if spec.get("trace_v3"):
             row["clipped"] = gn_f > OPT_V1["clip_grad_norm"]
+        if device_type == "cuda":
+            torch.cuda.synchronize(dev)
+        step_secs.append(round(time.monotonic() - ts, 6))  # 학습 경로만(평가·저장 제외)
         trace.append(row)
         if s == 1:
-            if device_type == "cuda":
-                torch.cuda.synchronize(dev)
             t1 = time.monotonic()
         if rank == 0 and (s == 1 or s % 50 == 0 or s == steps_run):
             print(f"cpt: 스텝 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}", flush=True)
@@ -399,7 +458,7 @@ def _worker(spec: dict[str, Any]) -> None:
     dist.all_reduce(peak, op=dist.ReduceOp.MAX)  # 장 가운데 최대
     # ── 저장: 분할 상태를 모아(모든 순위 참여) 순위 0 만 HF 형식으로 쓴다 ──
     full = _full_bf16_state(model, rank)
-    del opt
+    del opt, lm
     if rank == 0:
         ref = transformers.AutoModelForCausalLM.from_pretrained(
             spec["init_model_dir"], dtype=torch.bfloat16, attn_implementation=ATTN_IMPLEMENTATION
@@ -421,6 +480,9 @@ def _worker(spec: dict[str, Any]) -> None:
             "train_seconds": round(t_end - t0, 3),
             "first_step_seconds": round(t1 - t0, 3) if t1 is not None else None,
             "steps_per_second": round(sps, 3) if sps else None,
+            "step_seconds": step_secs,
+            "doc_mask_check": mask_check,
+            "labels_dropped": dropped_total if v3_loss else None,
         }
         tmp = scratch / (RESULT_NAME + ".tmp")
         tmp.write_text(json.dumps(res, allow_nan=False), encoding="utf-8")

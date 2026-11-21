@@ -80,6 +80,9 @@ def train(
     scratch_dir: Path | None = None,
     lrs: list[float] | None = None,
     trace_v3: bool = False,
+    doc_starts: array | None = None,
+    fused_loss: bool = False,
+    device: str = "cuda",
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
@@ -87,7 +90,11 @@ def train(
     num_gpus ≥ 2 면 순위 프로세스를 띄워 FSDP2 로 학습(scratch_dir = 토큰 임시 파일·순위 결과 자리, 끝나면 호출자가 지움).
     num_gpus = 1 이면 아래 단일 프로세스 경로 — activation_checkpointing 이 꺼져 있으면 이 파일의 이전 판과 같은 동작.
     lrs = 걸음별 학습률(판 3 일정 — schedule.SchedulePlan.lrs). None 이면 판 1 식 lr_at(steps_total, warmup_steps, lr_peak) — 판 2 경로 그대로.
-    trace_v3 = trace 줄에 판 3 칸(step_seconds·clipped — cpt.md §15.9)을 더함. 판 2 경로(False)는 줄 바이트가 판 2 와 같음.
+    trace_v3 = trace 줄에 판 3 칸(clipped — cpt.md §15.9)을 더함. 판 2 경로(False)는 줄 바이트가 판 2 와 같음. 걸음 시간은 trace 가 아니라
+    반환 `step_seconds`(→ logs/·measures — D2-0576 ②, trace 바이트 결정성)로.
+    doc_starts = 문서 경계 마스킹(학습 열 좌표의 문서 머리 — None 이면 끔), fused_loss = 융합 손실(engines/lossfn — cpt.md §15.5·§15.6).
+    둘 중 하나라도 켜면 판 3 손실 경로(걸음 표지 합 ÷ 걸음 유효 표지 수), 둘 다 끄면 이 파일의 이전 판 경로 그대로.
+    device = "cuda"(기본 — 한 장) | "cpu"(시험 전용 — 작은 가짜 모델로 같은 경로를 GPU 없이 돎). num_gpus ≥ 2 면 분할 경로에 그대로 넘김.
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -113,21 +120,34 @@ def train(
             scratch_dir=scratch_dir,
             lrs=lrs,
             trace_v3=trace_v3,
+            doc_starts=doc_starts,
+            fused_loss=fused_loss,
+            device=device,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
     import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
 
     torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
+    cuda = device == "cuda"
+    if cuda:
+        torch.cuda.manual_seed_all(seed)
     det = determinism_setup(deterministic)
-    dev = torch.device("cuda:0")
+    dev = torch.device("cuda:0") if cuda else torch.device("cpu")
     model = transformers.AutoModelForCausalLM.from_pretrained(
         str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
     ).to(dev)
     model.train()
     if activation_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    # 판 3 손실 경로(engines/lossfn) — 아니면 이전 판 그대로
+    v3_loss = doc_starts is not None or fused_loss
+    lm = None
+    mask_check = None
+    if v3_loss:
+        from . import lossfn  # noqa: PLC0415
+
+        lm = lossfn.make_lm(model, fused=fused_loss, softcap=lossfn.softcap_of(model))
     opt = torch.optim.AdamW(
         model.parameters(),
         lr=lr_peak,
@@ -140,10 +160,21 @@ def train(
     data = torch.tensor(stream[:n_tok], dtype=torch.long).view(
         steps_run, grad_accum, micro_batch, seq_len
     )
+    starts_t = torch.tensor(doc_starts, dtype=torch.long) if doc_starts is not None else None
+    # 마스킹이 실제로 걸리는지 학습 전에(같은 몸통 호출) — 안 걸리는 구조면 학습하지 않음
+    if starts_t is not None:
+        mask_check = lossfn.doc_mask_selfcheck(
+            lm, data[0, 0, 0].to(dev), int(model.config.get_text_config().vocab_size)
+        )
+        if not mask_check["ok"]:
+            raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
     autocast = dtype == "bf16"
     trace: list[dict[str, Any]] = []
-    torch.cuda.reset_peak_memory_stats(dev)
-    torch.cuda.synchronize(dev)
+    step_secs: list[float] = []
+    dropped_total = 0
+    if cuda:
+        torch.cuda.reset_peak_memory_stats(dev)
+        torch.cuda.synchronize(dev)
     t0 = time.monotonic()
     t1 = None
     try:
@@ -152,17 +183,36 @@ def train(
             lr = lr_at(s, steps_total, warmup_steps, lr_peak) if lrs is None else lrs[s - 1]
             for g in opt.param_groups:
                 g["lr"] = lr
-            total = 0.0
-            for k in range(grad_accum):
-                x = data[s - 1, k].to(dev)
-                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=autocast):
-                    loss = model(input_ids=x, labels=x).loss
-                (loss / grad_accum).backward()
-                total += float(loss.detach())
+            if not v3_loss:
+                total = 0.0
+                for k in range(grad_accum):
+                    x = data[s - 1, k].to(dev)
+                    with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                        loss = model(input_ids=x, labels=x).loss
+                    (loss / grad_accum).backward()
+                    total += float(loss.detach())
+                mean = total / grad_accum
+            else:
+                # 걸음 유효 표지 수를 먼저 셈(표지는 토큰·문서 머리에서 정해짐) → 조각마다 합 ÷ 걸음 유효 수
+                batches = []
+                n_valid = 0
+                for k in range(grad_accum):
+                    x = data[s - 1, k]
+                    idx = (s - 1) * per_step + k * micro_batch + torch.arange(micro_batch)
+                    lab, pos, nv = lossfn.seq_inputs(x, starts_t, idx, seq_len)
+                    batches.append((x.to(dev), lab.to(dev), None if pos is None else pos.to(dev)))
+                    n_valid += nv
+                dropped_total += micro_batch * grad_accum * (seq_len - 1) - n_valid
+                acc = torch.zeros((), dtype=torch.float32, device=dev)
+                for x, lab, pos in batches:
+                    with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                        ls = lm(x, labels=lab, pos=pos)
+                    (ls / n_valid).backward()
+                    acc += ls.detach().float()
+                mean = float(acc) / n_valid
             gn = torch.nn.utils.clip_grad_norm_(model.parameters(), OPT_V1["clip_grad_norm"])
             opt.step()
             opt.zero_grad(set_to_none=True)
-            mean = total / grad_accum
             if not math.isfinite(mean):
                 raise EngineFailure("nan_loss", f"스텝 {s} 의 손실이 유한한 수가 아님({mean})")
             row = {
@@ -172,29 +222,29 @@ def train(
                 "lr": lr,
                 "grad_norm": float(gn),
             }
-            if (
-                trace_v3
-            ):  # 판 3 칸 — 걸음 시간(평가·저장 제외 학습 경로만)·자르기 걸림(cpt.md §15.9)
-                torch.cuda.synchronize(dev)
-                row["step_seconds"] = round(time.monotonic() - ts, 6)
+            if trace_v3:  # 판 3 칸 — 자르기 걸림(cpt.md §15.9). 걸음 시간은 trace 밖(D2-0576 ②)
                 row["clipped"] = row["grad_norm"] > OPT_V1["clip_grad_norm"]
+            if cuda:
+                torch.cuda.synchronize(dev)
+            step_secs.append(round(time.monotonic() - ts, 6))  # 학습 경로만(평가·저장 제외)
             trace.append(row)
             if s == 1:
-                torch.cuda.synchronize(dev)
                 t1 = time.monotonic()
             if s == 1 or s % 50 == 0 or s == steps_run:
                 log(f"cpt: 스텝 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
     except torch.cuda.OutOfMemoryError as e:
         raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
-    torch.cuda.synchronize(dev)
+    if cuda:
+        torch.cuda.synchronize(dev)
     t_end = time.monotonic()
-    peak_mb = round(torch.cuda.max_memory_allocated(dev) / 2**20, 1)
+    peak_mb = round(torch.cuda.max_memory_allocated(dev) / 2**20, 1) if cuda else 0.0
     model.to(torch.bfloat16)
     model.config.dtype = "bfloat16"
     model.save_pretrained(str(out_model_dir), safe_serialization=True)
     _share_mode(out_model_dir)
-    del model, opt, data
-    torch.cuda.empty_cache()
+    del model, opt, data, lm
+    if cuda:
+        torch.cuda.empty_cache()
     sps = (
         (steps_run - 1) / (t_end - t1) if t1 is not None and steps_run > 1 and t_end > t1 else None
     )
@@ -205,7 +255,20 @@ def train(
         "train_seconds": round(t_end - t0, 3),
         "first_step_seconds": round(t1 - t0, 3) if t1 is not None else None,
         "steps_per_second": round(sps, 3) if sps else None,
+        "step_seconds": step_secs,
+        "doc_mask_check": mask_check,
+        "labels_dropped": dropped_total if v3_loss else None,
     }
+
+
+def lossfn_mask_message(chk: dict[str, Any]) -> str:
+    """마스킹 자기 점검 실패 문구(param_value_not_implemented — 회복 칸이 「그 값을 구현된 값으로」)."""
+    return (
+        f"doc_mask = true 는 이 모델 구조에서 구현되지 않았습니다 — 학습 전 자기 점검에서 앞 문서 토큰을 바꾸자 뒤 문서 은닉 상태가 "
+        f"{chk['masked_change']:.3g} 만큼 바뀜(마스킹 끔 {chk['unmasked_change']:.3g} 의 {chk['masked_change'] / max(chk['unmasked_change'], 1e-30):.3g} 배 — "
+        f"허용 0.001 배 이하). 위치 번호로 문서를 끊지 못하는 주의 구조(선형 주의 등)이거나 transformers 판이 다릅니다. "
+        f"config.local.yaml 에 cpt.training.doc_boundary_mask: false 를 적거나 이 구조의 마스킹 경로를 구현합니다(cpt.md §15.5)"
+    )
 
 
 def _share_mode(d: Path) -> None:

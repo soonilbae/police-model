@@ -16,7 +16,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(tool.toml [compat] 근거, docs/tools/cpt.md §13.6·§15.12)
-ADDED_PARAMS_OMIT_IF_DEFAULT = ("num_gpus", "activation_checkpointing", "lr_peak", "decay_floor")
+ADDED_PARAMS_OMIT_IF_DEFAULT = (
+    "num_gpus",
+    "activation_checkpointing",
+    "lr_peak",
+    "decay_floor",
+    "doc_mask",
+    "seq_start_bos",
+    "fused_loss",
+)
 
 
 class ArtRef(BaseModel):
@@ -127,6 +135,24 @@ class TrainParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "감쇠 바닥 = lr_peak × {zero 0, hundredth 0.01, tenth 0.1}(config cpt.decay_floor — 바닥 탐침은 갈래 덮어쓰기). decay = wsd 에서 필수(probe 면 param_value_missing), linear_to_zero·warmup_stable 은 받지 않음(param_invalid — 실행 열쇠에 바닥이 들지 않게). 기본값(없음)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.4)"
+        },
+    )
+    doc_mask: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "문서 경계 마스킹(config cpt.training.doc_boundary_mask — D2-0563 ②). true 면 한 시퀀스 안에서 문서마다 따로 인과 마스크·위치 번호를 문서 머리에서 0 부터 다시 셈·문서 경계를 넘는 표지(앞 문서 끝 → 다음 문서 첫 토큰)를 손실에서 뺌(cpt.ledger.dropped.doc_boundary_labels). 문서 = binidx 의 문서 하나(blend.json doc_unit = occurrence 여야 함). 기본값(false)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.5)"
+        },
+    )
+    seq_start_bos: Literal["none", "doc_prefix"] | None = Field(
+        default="none",
+        json_schema_extra={
+            "doc": "시퀀스 첫 BOS(config cpt.training.seq_start_bos). none = 판 1 그대로 | doc_prefix = 문서 중간에서 시작하는 시퀀스 머리에 문서 접두(bos_prefix_ids)를 한 번 붙이고 그만큼 뒤를 밀어 seq_len 을 지킴. 학습 자료의 접두가 비면(Qwen 계열) 값과 무관하게 none 으로 동작하고 기록도 none. 접두가 있는데 null 이면 param_value_missing(출발 전 점검 ⑧ 뒤 사람이 적음). 기본값(none)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.5)"
+        },
+    )
+    fused_loss: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "융합 손실(config cpt.training.memory.fused_loss — D2-0563 ⑥). 로짓을 시퀀스 전체로 만들지 않고 조각(engines/lossfn.FUSED_LOSS_CHUNK_TOKENS 토큰)마다 lm_head·로짓 소프트캡(final_logit_softcapping)·교차 엔트로피를 계산하고 역전파 때 다시 계산함 — 같은 값을 다른 시점에 계산하는 정확 계산(동일성 시험 통과 조건). 검증한 구조(model_type)만 받음. 기본값(false)이면 params 해시에서 빠짐(docs/tools/cpt.md §15.6)"
         },
     )
     limit: int | None = Field(

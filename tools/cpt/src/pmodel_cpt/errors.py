@@ -15,12 +15,12 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, training_method = full). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
+        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf, training_method = full · fused_loss = true 는 동일성 시험을 통과한 모델 구조만 · doc_mask = true 는 학습 전 마스킹 자기 점검을 통과한 모델 구조만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다",
     },
     "param_value_missing": {
         "class": "config",
         "exit": 2,
-        "recovery": "사람·탐침이 정할 값(정점 학습률 cpt.training.lr_peak · 감쇠 바닥 cpt.decay_floor)이 비었거나 probe 입니다. 도구는 기본값으로 대신하지 않습니다 — 탐침 결과를 보고 사람이 고른 값을 config.local.yaml 에 적은 뒤 같은 명령을 --precheck-only 로 다시 돌립니다",
+        "recovery": "사람·탐침이 정할 값(정점 학습률 cpt.training.lr_peak · 감쇠 바닥 cpt.decay_floor · 문서 접두가 있는 모델의 시퀀스 첫 BOS cpt.training.seq_start_bos)이 비었거나 probe 입니다. 도구는 기본값으로 대신하지 않습니다 — 탐침 결과를 보고 사람이 고른 값을 config.local.yaml 에 적은 뒤 같은 명령을 --precheck-only 로 다시 돌립니다",
     },
     "rewarm_forbidden": {
         "class": "config",

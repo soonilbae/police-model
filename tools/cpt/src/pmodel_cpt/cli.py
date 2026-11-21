@@ -139,6 +139,13 @@ def _extrapolate(wall: float, res: dict[str, Any], total: int, run: int) -> floa
     return round(wall - train + train * total / max(1, run), 3)
 
 
+def _blend_doc_unit(train_dir: Path) -> str | None:
+    try:
+        return json.loads((train_dir / "blend.json").read_text(encoding="utf-8")).get("doc_unit")
+    except (OSError, ValueError):
+        return None
+
+
 def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[str, Any]:
     names = {**DEFAULT_OUTPUTS, **(bundle.get("outputs") or {})}
     base_rss = extrap.rss_now_mb()  # 입력을 읽기 전(파이썬·의존 import 몫 — 공통 §A3 base_rss_mb)
@@ -160,10 +167,13 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     per_step = s.micro_batch * s.grad_accum
     sched = plan.schedule
     assert sched is not None
+    # 시퀀스 첫 BOS 접두(plan.seq_prefix — seq_start_bos = doc_prefix 이고 학습 자료 접두가 있을 때만, cpt.md §15.5)를 붙여 짬. 비면 판 1 짜기 그대로
     if plan.phased:  # 구간별 순서·한 바퀴(cpt.md §15.3) — 걸음 정렬 열(걸음 1…A−1 main, A…T anneal)
-        asm = BX.assemble_phased(plan.train_dir, s.seed, s.seq_len, per_step)
+        asm = BX.assemble_phased(
+            plan.train_dir, s.seed, s.seq_len, per_step, prefix=plan.seq_prefix
+        )
     else:
-        asm = BX.assemble(plan.train_dir, s.seed, s.seq_len)
+        asm = BX.assemble(plan.train_dir, s.seed, s.seq_len, prefix=plan.seq_prefix)
     w_final = M.ArtifactWriter(out, tool=TOOL, name=names["final"])
     w_trace = M.ArtifactWriter(out, tool=TOOL, name=names["trace"])
     # 분할 학습의 임시 자리(토큰 파일·순위 결과) — 출력 루트 안 `_tmp-` 접두(ArtifactWriter 임시와 같은 규약, 목록·색인에서 빠짐). 끝나면 지움
@@ -189,6 +199,9 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             # 판 2 경로는 엔진이 판 1 식을 그대로 계산(lrs = None — 바이트 보존), 판 3 은 일정 목록을 넘김
             lrs=None if plan.legacy else sched.lrs(plan.steps_run),
             trace_v3=not plan.legacy,
+            # 판 3 손실 경로(cpt.md §15.5·§15.6) — 둘 다 끔이면 엔진은 이전 판 경로 그대로
+            doc_starts=asm["doc_starts"] if p.doc_mask else None,
+            fused_loss=p.fused_loss,
         )
     except hf.EngineFailure as e:
         raise Fail(e.kind, e.message, item="train") from e
@@ -212,6 +225,14 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     if plan.phased:  # 판 3(§15.3 ④) — 판 1 칸은 그대로, 구간 없는 binidx 는 칸 없음
         order["phases"] = checks.order_phases(asm, plan.steps_run, per_step)
     write_json(w_trace.path / "data_order.json", order)
+    # 걸음 시간 — trace 밖(실행마다 달라 trace 바이트 결정성을 깸, D2-0576 ②). logs/ 는 content_id 밖
+    write_json(
+        w_trace.path / M.LOGS_DIR / "step_seconds.json",
+        {
+            "scope": "학습 경로만(평가·저장 제외) — 걸음 시작부터 옵티마이저 걸음 뒤 동기화까지",
+            "step_seconds": res.get("step_seconds"),
+        },
+    )
     # ── final ──
     for name in ("tokenizer-audit.json",):
         (w_final.path / name).write_bytes((plan.init_dir / name).read_bytes())
@@ -241,7 +262,10 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     # ── measures ──
     wall = round(time.monotonic() - t0, 3)
     rss = peak_rss_mb()
-    beyond = asm["tokens_in"] - asm["tail"] - tokens_seen
+    seen_src = checks.covered_trained(asm, plan.steps_run, per_step, s.seq_len, plan.phased)
+    beyond = asm["tokens_in"] - asm["tail"] - seen_src
+    n_bound = BX.boundary_labels(asm["doc_starts"], tokens_seen, s.seq_len)
+    dropped_labels = n_bound if p.doc_mask else 0
     sample = (
         {"limit": p.limit, "units_in": plan.steps_total, "units_taken": plan.steps_run}
         if p.limit is not None
@@ -271,11 +295,16 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         "cpt.memory_estimate_gb": plan.memory_estimate_gb,
         "cpt.peak_gpu_mb": res["peak_gpu_mb"],
         "cpt.determinism": res["determinism"],
+        # out = 학습한 원 열 토큰(시퀀스 첫 BOS 로 붙인 접두는 원 열 밖이라 빼고 셈) − 손실에서 뺀 경계 표지(마스킹 켬 — cpt.md §15.5)
         "cpt.ledger": {
             "unit": "토큰",
             "in": asm["tokens_in"],
-            "out": tokens_seen,
-            "dropped": {"beyond_budget": beyond, "tail": asm["tail"]},
+            "out": seen_src - dropped_labels,
+            "dropped": {
+                "beyond_budget": beyond,
+                "tail": asm["tail"],
+                **({"doc_boundary_labels": dropped_labels} if p.doc_mask else {}),
+            },
         },
         "cpt.sample": sample,
         "cpt.extrapolated_full": None,
@@ -288,7 +317,7 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
                 ph["name"]: {
                     "steps": ph["steps"],
                     "tokens": ph["tokens"],
-                    "tail_dropped": ph["tokens"] - ph["steps"] * per_step * s.seq_len,
+                    "tail_dropped": ph["tokens"] - ph["cover_steps"],
                 }
                 for ph in asm["phases"]
             }
@@ -296,6 +325,18 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             else None
         ),
         "cpt.schedule": sched.measure(plan.steps_run),
+        "cpt.throughput": checks.throughput_of(res.get("step_seconds"), per_step * s.seq_len),
+        "cpt.doc_mask": {
+            "enabled": p.doc_mask,
+            "unit": _blend_doc_unit(plan.train_dir),
+            "boundaries_in_trained": n_bound,
+            "labels_dropped": dropped_labels,
+            "engine_labels_dropped": res.get("labels_dropped") if p.doc_mask else None,
+            "selfcheck": res.get("doc_mask_check"),
+            "seq_start_bos": "doc_prefix" if plan.seq_prefix else "none",
+            "prefix_tokens_inserted": tokens_seen - seen_src,
+        },
+        "cpt.loss_path": checks.loss_path_of(p),
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]
