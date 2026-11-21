@@ -11,6 +11,6 @@ metadata:
 
 2. **D2-0045 「SFT 템플릿은 {% generation %} 필수」**(사람 결정)인데 공식 Qwen3 틀에는 표시가 없다 → 재해석하지 않고 「공식 틀 + 표시 사본 표(틀 sha256 열쇠)」로 집행하고 접두 차분과 이중 대조. config `sft.generation_template_required` 에 읽는 쪽을 달아 줌.
 
-3. **설계 문서가 정한 측정 방법을 계약에서 바꾸면**(C 경보: 지점별 생성 채점 → 학습 안 probe) 사람 값(2%p)의 뜻이 바뀌므로 Q2 로 올리고(Q2-225) 기본 읽기를 문서에 명시.
+3. **설계 문서가 정한 측정 방법을 계약에서 바꾸면**(C 경보: 지점별 생성 채점 → 학습 안 probe) 사람 값(2%p)의 뜻이 바뀌므로 Q2 로 올리고(Q2-225) 기본 읽기를 문서에 명시. → 결과(D2-0597): 사람은 추천(probe)을 고쳐 **생성 채점 정식 · probe 보조**로 정함 — 처음부터 결정 문구의 측정 방법을 기본으로 두고 비용 절감안은 선택지로만 올리는 편이 맞았음(감사 TC1 「확정」 주석 사고).
 
 관련: [[feedback-precondition-and-decision-deviation]] [[feedback-relation-check-on-sealed-parent-type]] [[feedback-recipe-literal-params-each-model-split]]

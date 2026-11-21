@@ -73,7 +73,7 @@ experiments:
     instruct_light_sft_rl: true   # 〔사람 결정 D2-0579 [1](2026-11-21)〕 C — **배포 후보 갈래**: 공식 지시 모델(base_model.deploy_start — null 이면 A0 = base_model.instruct_pairs 의 짝; 모델 선택 Q2-214) → 가벼운 지시학습(sft.instruct_start — 자기 재작성 응답) → 강화학습.
                                #   흐름 instruct_then_rl. 주 모델 크기(학습 갈래 — 대리 모델 아님). 이 갈래의 주 결과 = A0 대비(experiments.success_criterion). 설계 docs/design/two-lines-post-training.md §1
     cpt_then_sft_replay0: true   # 〔D2-0579 성공 기준 · 2026-11-21〕 B1 레시피에서 **되새김(민간 일반 글) 0** 만 바꾼 갈래 — 같은 SFT. 「도메인 성능이 현저히 오르지 않으면 의미가 없다」 → 도메인 이득을 우선 지표로 되새김 비율을 고르려고
-                               #   대리 탐침(cpt.replay_ratio_probe 의 0.0 점)과 **주 모델 크기 파일럿(시드 하나)** 에서 비교. 같은 총 CPT 토큰(experiments.replay_compare_fixed = total_tokens — 되새김 몫만큼 도메인이 늘어남).
+                               #   대리 탐침(cpt.replay_ratio_probe 의 0.0 점)과 ~~주 모델 크기 파일럿(시드 하나)~~ → 〔D2-0590·D2-0592〕 주 모델 크기 파일럿(시드 둘 — 아래 2×2 의 (1)) 에서 비교. 같은 총 CPT 토큰(experiments.replay_compare_fixed = total_tokens — 되새김 몫만큼 도메인이 늘어남).
                                #   primary_size_arms 에 넣는 일은 파일럿 배선 회차(같은 커밋에 시험 선언) — 지금 값 목록은 그대로. 비용 = 파일럿 CPT 한 벌 더(㉠ 어림 — A100 80GB ×8 약 0.55일 · H200 ×2 약 0.7일, D2-0580 장비 — cpt.md §15.11a·설계 §8)
                                #   〔사람 결정 D2-0590·D2-0592(2026-11-21) — 시범 학습 방식 비교 2×2 네 갈래, D2-0588 의 구성을 대체 · 두 갈래로 줄인 D2-0591 은 철회〕 이 갈래 = **(1) 전체 CPT + 전체 SFT**(되새김 0). 시드 둘(stop_rule.pilot_seeds).
                                #   파일럿의 「전체 + 전체 + 되새김 약 23%」(B1 레시피 그대로) 갈래·4B 크기는 넣지 않음(결과를 보고 필요하면 더함 — D2-0592). 대리 탐침의 0.0 점은 옛 그대로(대리는 혼합 순위용 — 시드 하나, D2-0029). 설계 §7.1a
@@ -81,10 +81,14 @@ experiments:
     lora_cpt_full_sft_replay0: true   # 〔D2-0590·D2-0592 (3)〕 LoRA CPT(= (2) 의 CPT 산출을 같이 씀) + 전체 SFT(= (1) 과 같은 고정 지시학습)
     full_cpt_lora_sft_replay0: true   # 〔D2-0590·D2-0592 (4)〕 전체 CPT(= (1) 의 CPT 산출을 같이 씀) + LoRA SFT(= (2) 와 같은 지시학습 값)
                                #   네 갈래인 까닭(D2-0592): 두 갈래만으로는 차이가 사전학습에서 왔는지 지시학습에서 왔는지 나눌 수 없음. 공통: 되새김 0(사람 파일럿과 같은 조건) · 시드 둘 · 비교 행 B0(sft_only)·A0(instruct_reference)
-                               #   — B0 를 지시학습 방식별 둘로 둘지는 열린 결정 Q2-220. CPT 는 두 벌(전체 · LoRA) × 시드 둘, SFT 는 네 벌 × 시드 둘. 전체 파라미터 원칙(D2-0127 ②)의 예외는 LoRA 를 쓰는 학습뿐(D2-0587 ③·D2-0590) — 결과의 쓰임은 열린 결정 Q2-219.
+                               #   — B0 를 지시학습 방식별 둘로 둠(사람 결정 D2-0597 — Q2-220 (가) 닫힘: B0 전체 · B0 LoRA, 둘 다 짧은 지시학습 × 시드 둘 — sft.md §7). CPT 는 두 벌(전체 · LoRA) × 시드 둘, SFT 는 네 벌 × 시드 둘. 전체 파라미터 원칙(D2-0127 ②)의 예외는 LoRA 를 쓰는 학습뿐(D2-0587 ③·D2-0590) — 결과의 쓰임: 방법 비교 보고로만, LoRA 가 확실히 나으면 그때 사람이 본 학습 방식을 정함(사람 결정 D2-0597 — Q2-219 (가) 닫힘).
                                #   설계 docs/design/two-lines-post-training.md §7.1a·§7.1b · 계약 docs/tools/cpt.md §15.24. primary_size_arms 에 넣는 일은 파일럿 배선 회차(지금 값 목록은 그대로). ★ 지금 읽는 도구 없음
+    cpt_then_sft_rl: true      # 〔감사 TC6 — 사람 결정 D2-0588 ①(B1 에도 C 와 같은 과제·같은 예산의 강화학습)의 갈래 이름〕 B1 + 강화학습 — 흐름 cpt_sft_rl(연구 흐름의 rl). 배포 후보 고르기(selection.deploy_candidates)의 B1 쪽은 이 갈래.
+                               #   B1(cpt_then_sft)은 연구 몫(B1 − B0)의 갈래로 그대로. ★ 지금 읽는 도구 없음(rl 계약 회차 RL0 · 분석 계획 고정 — verdict 재정의 회차)
     learning_curve: true       # B1 경로의 사전 지정 체크포인트마다 같은 짧은 SFT — 판정 근거(사람 결정 D2-0128 ①, stop_rule.judgement_basis). 【D2-0420: 판정 근거가 아니라 결과 보고의 학습 곡선(B1 대 B0 의 지점별 차이) — 판정 시험(gate_once) 없음, 지점 전부 최종 보존·main 에서 보고】 마지막 지점(1.0 = B1 최종)의 B1 − B0 은 판정 시험(gate_once)에서,
                                #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
+                               #   〔D2-0590 뒤 출발 지점 — 감사 TC11〕 「B1 경로」는 2×2 의 (1)(전체 CPT · 되새김 0) 첫 시드의 평가 지점으로 옮김(파일럿에 되새김 약 23% B1 이 없음 — 설계 §7.1a). 보고되는 곡선 = 「되새김 0 레시피」의 곡선:
+                               #   사람 결정 D2-0597(Q2-222 (가))로 시범 망각이 허용 폭(5%p) 안이고 도메인 이득이 대리 순위와 같은 방향이면 0 이 본 레시피의 확인된 값 → 그때 이 곡선 = 본 레시피 곡선. 아니면 보고에 「되새김 0 조건의 곡선(본 레시피 아님)」 표시
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
   primary_size_arms: [sft_only, cpt_then_sft, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.
                                #   사람 결정 D2-0148 ②(판정용 B1 데이터 순서 시드 2 — stop_rule.pilot_seeds)·D2-0210 ④(B1p 를 대리 모델로 옮김 — 옛 D2-0162 ③ 「B1p 1회」), 목록은 조율자 D2-0165 ②. ★ 지금 읽는 도구 없음
@@ -146,21 +150,23 @@ experiments:
     #   changes: [cpt_mix]
     #   same_budget: [cpt_tokens, sft_updates]
     cpt_then_sft_replay0:      # 〔D2-0579 성공 기준 — 2026-11-21 D2-0588 반영 때 적음〕 되새김(민간 일반 글) 0 — 같은 총 CPT 토큰(experiments.replay_compare_fixed)이라 되새김 몫만큼 도메인이 늘어남
-      compare_to: cpt_then_sft
-      changes: [cpt_mix]
-      same_budget: [cpt_tokens, sft_updates]
+                               #   〔감사 TC11 — 2026-11-21〕 기준 갈래를 B1(cpt_then_sft — 파일럿 크기에 없어 같은 CPT 토큰을 맞출 짝이 없음) → B0(sft_only — 파일럿의 짝 비교 행, 같은 짧은 지시학습)로.
+                               #   CPT 혼합(되새김 0)은 이 갈래의 CPT 단계 안의 구성 — B0 에 없는 단계라 요인은 cpt_stage 하나. 본 레시피(B1)와의 혼합 차이는 사람 결정 D2-0597(Q2-222)의 확인 규칙으로 읽음
+      compare_to: sft_only
+      changes: [cpt_stage]
+      same_budget: [sft_updates]
     lora_cpt_lora_sft_replay0: # 〔D2-0590·D2-0592 (2)〕 (1) cpt_then_sft_replay0 과 같은 학습 자료 · 같은 지시학습 자료·바퀴 — 사전학습·지시학습 방식 둘 다 LoRA
       compare_to: cpt_then_sft_replay0
       changes: [cpt_method, sft_method]
-      same_budget: [cpt_tokens]
+      same_budget: [cpt_tokens, sft_updates]   # 〔감사 TC16〕 걸음이 전체·LoRA 모두 같아(CPT 64 시퀀스 · SFT 기록 16 — D2-0597 Q2-218·226) 업데이트 수도 같음
     lora_cpt_full_sft_replay0: # 〔D2-0590·D2-0592 (3)〕 사전학습만 LoRA
       compare_to: cpt_then_sft_replay0
       changes: [cpt_method]
       same_budget: [cpt_tokens, sft_updates]
-    full_cpt_lora_sft_replay0: # 〔D2-0590·D2-0592 (4)〕 지시학습만 LoRA(지시학습 걸음 크기가 R16-4 환산이라 업데이트 수는 (1) 과 다를 수 있음 — 같은 자료·같은 바퀴)
+    full_cpt_lora_sft_replay0: # 〔D2-0590·D2-0592 (4)〕 지시학습만 LoRA. ~~지시학습 걸음 크기가 R16-4 환산이라 업데이트 수는 (1) 과 다를 수 있음~~ → 〔감사 TC16 — D2-0597〕 걸음 = 기록 16 으로 전체 지시학습과 같아 업데이트 수가 같음(같은 자료·같은 바퀴)
       compare_to: cpt_then_sft_replay0
       changes: [sft_method]
-      same_budget: [cpt_tokens]
+      same_budget: [cpt_tokens, sft_updates]
     oracle_evidence_eval:      # 근거 제공 진단
       compare_to: same_model_closed_book
       changes: [eval_condition]
@@ -180,7 +186,8 @@ experiments:
   selection:                   # 〔D2-0579 — 되새김(민간) 비율·학습률을 고를 때 도메인 이득을 우선 지표로〕 선택 규칙 sel-1 초안(설계 docs/design/two-lines-post-training.md §7 — 분석 계획 고정 문서에 들어갈 꼴)
     forgetting_max_pp: 5       # 고를 때의 망각 허용 폭 — 일반 능력 망각 감시 평균 하락이 이 %p 이하인 후보 가운데 도메인 이득 최대. 사람 결정 D2-0584 ⑦(2026-11-21 — Q2-213 (가) 추천대로 닫힘; 옛 값 null).
                                #   배포 후보 고르기(아래 deploy_candidates)에서는 기준 = 공식 지시 모델 A0(B1 의 출발인 기본 모델은 생성 채점으로 잴 수 없음 — 설계 §7.2a, 사람 확인 Q2-215)
-    deploy_candidates: [cpt_then_sft, instruct_light_sft_rl]   # 〔사람 결정 D2-0584 ②〕 배포 후보 = B1(기본+CPT+지시학습)과 C(공식 지시 출발) 가운데 나은 쪽 — 개발 기출 804 생성 채점으로 고름(최종 기출로 고르지 않음),
+    deploy_candidates: [cpt_then_sft_rl, instruct_light_sft_rl]   # 〔사람 결정 D2-0584 ②〕 배포 후보 = B1(기본+CPT+지시학습)과 C(공식 지시 출발) 가운데 나은 쪽 — 개발 기출 804 생성 채점으로 고름(최종 기출로 고르지 않음),
+                               #   〔감사 TC6 — D2-0588 ① 「B1 에도 강화학습」 반영〕 옛 값 [cpt_then_sft, instruct_light_sft_rl] — 글자대로 읽으면 「B1(강화학습 없음) 대 C(강화학습 뒤)」라 결정이 피하려던 비교 → B1 쪽을 B1 + 강화학습 갈래(cpt_then_sft_rl)로
                                #   제약 위 forgetting_max_pp, 최소 검출 차이 안이면 망각 작은 쪽 → C. 규칙 꼴 설계 §7.2a(sel-1 6~10). 값 = experiments.arms 의 갈래 이름
     deploy_b1_rl: true         # 〔사람 결정 D2-0588 ①(2026-11-21 — Q2-215 ① (가) 추천대로 닫힘)〕 B1 에도 C 와 **같은 과제·같은 예산의 강화학습**을 한 뒤 견줌(연구 흐름 cpt_sft_rl — 설계 §7.2a 10).
                                #   한쪽만 강화학습을 하면 「어느 출발이 나은가」가 아니라 「강화학습을 했나」를 고르게 되므로. ★ 지금 읽는 도구 없음(분석 계획 고정 — verdict 재정의 회차)

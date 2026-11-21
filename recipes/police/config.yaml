@@ -255,8 +255,8 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   값이 있는 qwen3.5-9b-base 의 칸도 이 표에 같은 값으로 옮겨 적음(다음 정리 때 등록부 칸을 지울지는 그 모델 run 을 다시 돌릴 때 함께). 설계 docs/design/two-lines-post-training.md §1.2. ★ 지금 읽는 도구 없음
     qwen3-8b-base: qwen3-8b-instruct
     qwen3.5-9b-base: qwen3.5-9b   # 〔D2-0587 ①〕 Qwen3.5 는 모델 후보에서 빠짐(model_choice) — 짝 사실은 남김(이 표를 읽는 도구 없음)
-    qwen3-4b-base: qwen3-4b-instruct     # 〔사람 결정 D2-0593(2026-11-21)〕 이번 주기 후보 Qwen3-4B 의 짝(두 항목 모두 「반입 때 고정」 — 등록부 주석)
-    qwen3-14b-base: qwen3-14b-instruct   # 〔D2-0593〕 이번 주기 후보 Qwen3-14B 의 짝(qwen3-14b-base 는 새 등록부 항목)
+    qwen3-4b-base: qwen3-4b-instruct     # 〔사람 결정 D2-0593(2026-11-21)〕 이번 주기 후보 Qwen3-4B 의 짝 · 〔D2-0598〕 짝 지시 = Qwen/Qwen3-4B(2507 판 아님) · 〔D2-0597〕 두 항목 판 고정
+    qwen3-14b-base: qwen3-14b-instruct   # 〔D2-0593〕 이번 주기 후보 Qwen3-14B 의 짝(qwen3-14b-base 는 새 등록부 항목) · 〔D2-0597〕 두 항목 판 고정
     # gemma-4-12b: gemma-4-12b-it   # [제안 — 주석만] 후보 짝(D2-0580 뒤 장비 제약 없이 다시 보는 후보 — Q2-214). 지시 모델 항목 판 고정(repo·revision — 이 기계 캐시에 있음)과 함께 적음
     # gemma-4-31b: gemma-4-31b-it   # [제안 — 주석만] 30B 급 — 지시 모델(google/gemma-4-31B-it, 캐시 판 842da379…)은 기준점(추론)으로만 지금 규칙에서 가능(전체 파라미터 학습은 두 후보 장비 모두 메모리 초과 — cpt.md §15.11a)
   deploy_start: null           # 〔D2-0579 [1]·D2-0580〕 배포 후보 갈래(C — 흐름 instruct_then_rl)의 출발 모델(등록부 이름). null = instruct_pairs[primary](주 모델의 짝 공식 지시 모델) — 연구 갈래와 같은 계열.
@@ -268,8 +268,8 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
     instruct_candidates: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct]   # 지시 모델 후보(등록부 이름). 〔사람 결정 D2-0593(2026-11-21 「모델 후보를 이번에는 Qwen3로 하자. 4b, 8b, 14b. 그렇지만 이것은 config에서 수정할 수 있도록 해야돼」)〕
                                #   옛 값: [qwen3-8b-instruct, qwen3.5-9b, gemma-4-12b-it](D2-0584 ⑧) → [qwen3-8b-instruct, gemma-4-12b-it](D2-0587 ① — Qwen3.5 뺌) → 지금(Gemma-4-12B 도 뺌).
                                #   ★ 후보·주 모델·짝을 바꾸는 자리는 이 블록·instruct_pairs·primary·deploy_start 뿐(코드·계약에 모델 이름 없음). 모두 읽는 run 이 없는 키라 바꿔도 끝난 단계가 낡지 않음.
-                               #   등록부 항목·baseline.matrix·base_model.candidates(each_model 로 run 을 펼치는 목록)는 고치지 않음 — 끝난 run 보호.
-                               #   판: qwen3-8b-instruct 만 고정(이 기계 HF 캐시 ㉠) — qwen3-4b-instruct·qwen3-14b-instruct 는 「반입 때 고정」(revision null → 쓰는 도구가 실행 전에 거부; 내려받기는 fetch_models 를 사람이 켤 때만)
+                               #   등록부 항목·baseline.matrix·base_model.candidates(each_model 로 run 을 펼치는 목록)는 고치지 않음 — 끝난 run 보호. 〔D2-0597〕 예외: 「모델 미정」 막힘이던 4B·14B 항목 넷만 판 고정(끝난 run 없음 ㉠ status 전후 같음)
+                               #   판: 〔사람 결정 D2-0597(2026-11-21)〕 셋 모두 고정 — 사람이 HF 캐시에 내려받은 판(4B 1cfa9a72… · 8B b968826d… · 14B 40c06982…, 기반 짝 906bfd4b… · 49e3418f… · 0b0bd373… — 등록부 주석). 이 기계 캐시에 판이 온전히 있으면 fetch 는 받지 않고 sha256 만 셈
     base_candidates: [qwen3-4b-base, qwen3-8b-base, qwen3-14b-base]   # 〔D2-0593〕 기본 모델 후보 = 위 지시 후보의 짝(instruct_pairs 의 역 — 연구 갈래 주 모델 primary 의 후보). 짝의 정본은 instruct_pairs 한 곳 — 이 목록과 어긋나면 측정 단계가 거부(구현 회차)
                                #   순서(사람 결정 D2-0594): 지시 후보 셋을 같은 생성 채점으로 먼저 재서 개발 기출 최고의 기반 짝을 주 모델로 → 시범 2×2 는 주 모델로만
     provisional: qwen3-8b-base   # 재기 전 잠정(반입·관문·기준점·토큰 셈이 이미 끝나 일정 위험이 가장 작음). primary 에 적지 않음 — 잠정으로 도구를 돌리지 않음
@@ -342,13 +342,25 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       license: Apache-2.0
       tokenizer:
         doc_sep_token: "<|endoftext|>"
-    qwen3-4b-base:
+    qwen3-4b-base:   # 〔사람 결정 D2-0593·D2-0597(2026-11-21) — 판 고정〕 이번 주기 후보(기본). 판 = 이 기계 HF 캐시 refs/main(사람이 2026-11-21 내려받음 — 끊긴 링크·미완료 0, D2-0597).
+                     #   모양 ㉠ 고정 판 config.json: model_type qwen3 · hidden 2,560 · 층 36 · MLP 9,728 · 주의 머리 32·KV 8 · 어휘 151,936 · 임베딩 묶임 · bf16 safetensors 전체 8,045,591,552 바이트(≈ 4.02B — 메모리 표 docs/tools/cpt.md §15.11a)
+                     #   README 머리 license apache-2.0 ㉠ · 토크나이저 eos <|endoftext|> ㉠. 반입·관문 run(model_import·model_gate)이 이 칸을 읽음 — 채우기 전 「모델 미정」 막힘이라 끝난 산출 없음 ㉠ status 2026-11-21
       repo: Qwen/Qwen3-4B-Base
-      revision: null
+      revision: 906bfd4b4dc7f14ee4320094d8b41684abff8539
       kind: base
       params_b: 4
       family: qwen
-      instruct_pair: null
+      instruct_pair: null      # 옛 자리 — 짝의 정본은 base_model.instruct_pairs
+      arch: qwen3
+      chat_template: none
+      thinking:
+        default: "none"
+        off_method: none
+        off_value: null
+      released: "2025-04-29"   # Qwen3 묶음 발표일(GitHub QwenLM/Qwen3 「2025.04.29: We released the Qwen3 series」 ㉡ docs/research/2026-11-10_model-release-dates.md §3 — 같은 묶음, 허브 첫 올림 날은 따로 조사 안 함 · 늦은 날 규칙상 발표일)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"
     gemma-4-12b:   # 기준점(baseline.matrix). 1차 실모델 시험(2026-11-07, D2-0408). 구조 gemma4_unified(이미지·음성 붙은 합성 구조 — 텍스트 몸통 model.language_model.*).
                    #   v1 이 같은 저장소(옛 판 023679ed)로 CPT 900M 토큰을 정상 수행(/DATA/artifacts/results/b2/G-full — 래퍼로 열고 시각·음성 타워 동결) → 어댑터 표에 더할 구조(D2-0408 ②).
                    #   revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2026-10-30). 「공개 14일 미만 판 금지」 규정은 사람 결정으로 삭제(D2-0408 ①)
@@ -400,13 +412,26 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: 1.7
       family: qwen
       instruct_pair: null
-    qwen3-4b-instruct:   # baseline.matrix · 〔D2-0593〕 이번 주기 후보(지시). 반입 때 repo = Qwen/Qwen3-4B(공식 Qwen3-4B 지시·생각 겸용 판 — Qwen3-8B 짝과 같은 계열 꼴) · revision 은 그때 고정. 이 항목의 칸은 기준점 run 의 파라미터라 지금 채우지 않음
-      repo: null
-      revision: null
+    qwen3-4b-instruct:   # baseline.matrix · 〔D2-0593〕 이번 주기 후보(지시) · 〔사람 결정 D2-0597·D2-0598(2026-11-21) — 판 고정, 4B 짝 = 이 모델(Qwen3-4B — 같은 출시·생각 끄기 가능, 8B·14B 와 같은 꼴)〕
+                         #   판 = 이 기계 HF 캐시 refs/main(사람이 2026-11-21 내려받음). README base_model Qwen/Qwen3-4B-Base · license apache-2.0 ㉠ · 모양은 기반과 같음(최대 위치 40,960 만 다름) ㉠ config.json · 전체 8,044,936,192 바이트.
+                         #   채팅 틀 sha256 a55ee1b1… = Qwen3-8B·14B 지시 판과 바이트 같음 ㉠(틀에 enable_thinking 인자). 기준점·반입 run 이 이 칸을 읽음 — 채우기 전 「모델 미정」 막힘이라 끝난 산출 없음 ㉠ status 2026-11-21.
+                         #   같은 캐시의 Qwen/Qwen3-4B-Instruct-2507(cdbee75f… — 생각 모드 없는 다른 틀 64f85b19…)은 짝으로 쓰지 않음(D2-0598) — 등록부 항목 없음(참고 행 여부는 필요하면 나중에)
+      repo: Qwen/Qwen3-4B
+      revision: 1cfa9a7208912126459214e8b04321603b3df60c
       kind: instruct
       params_b: 4
       family: qwen
       instruct_pair: null
+      arch: qwen3
+      chat_template: from_tokenizer
+      thinking:
+        default: "on"            # 틀(tokenizer_config.json chat_template)에 enable_thinking 인자 ㉠ — 기본은 생각 켬
+        off_method: template_kwarg
+        off_value: enable_thinking
+      released: "2025-04-29"   # Qwen3 묶음 발표일(GitHub QwenLM/Qwen3 「2025.04.29: We released the Qwen3 series」 ㉡ docs/research/2026-11-10_model-release-dates.md §3 — 같은 묶음, 허브 첫 올림 날은 따로 조사 안 함 · 늦은 날 규칙상 발표일)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"   # 이 모델이 배포 후보 갈래 출발이 될 수 있어 학습 후보 용도 선언까지 채움(qwen3-8b-instruct 와 같은 까닭 — ckpt.md §12.1)
     qwen3-8b-instruct:   # baseline.matrix · 〔사람 결정 D2-0579 [1](2026-11-21)〕 공식 Qwen3-8B 지시 모델 = 넘어야 할 기준(A0) + 배포 후보 갈래의 출발 모델 + 지시학습 응답 재작성 모델(설계 docs/design/two-lines-post-training.md)
                          #   판 = 이 기계 HF 캐시 refs/main(2026-11-07 받음 — snapshots 의 config.json model_type qwen3 · README license apache-2.0 · base_model Qwen/Qwen3-8B-Base ㉠ 2026-11-21 직접 읽음).
                          #   허브 최신 sha 대조는 이 회차에 하지 않음(원격 호출 금지) — fetch_models 가 받을 때 허브가 알려 준 sha256 과 맞댐(docs/tools/ckpt.md §13 ③). 짝(기반 모델)은 이 절 위쪽의 base_model.instruct_pairs
@@ -426,20 +451,44 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       license: Apache-2.0
       tokenizer:
         doc_sep_token: "<|endoftext|>"   # 배포 후보 갈래가 이 모델에서 학습을 시작하므로 학습 후보 용도 선언을 채움(ckpt.md §12.1 — 기준점만이면 필요 없음). 기반 모델과 같은 토크나이저 계열
-    qwen3-14b-instruct:  # baseline.matrix(추론만) · 〔D2-0593〕 이번 주기 후보(지시). 반입 때 repo = Qwen/Qwen3-14B · revision 은 그때 고정(이 항목의 칸은 기준점 run 의 파라미터라 지금 채우지 않음)
-      repo: null
-      revision: null
+    qwen3-14b-instruct:  # baseline.matrix · 〔D2-0593〕 이번 주기 후보(지시) · 〔사람 결정 D2-0597(2026-11-21) — 판 고정〕 판 = 이 기계 HF 캐시 refs/main(사람이 2026-11-21 내려받음).
+                         #   README base_model Qwen/Qwen3-14B-Base · license apache-2.0 ㉠ · 모양 = 기반과 같음 ㉠ config.json · 전체 29,536,614,400 바이트. 채팅 틀 = Qwen3-8B 지시 판과 바이트 같음 ㉠.
+                         #   H200 ×2 로 장비가 정해지면 측정만(사람 결정 D2-0597 — Q2-223 (가)). 기준점·반입 run 이 이 칸을 읽음 — 채우기 전 「모델 미정」 막힘이라 끝난 산출 없음 ㉠ status 2026-11-21
+      repo: Qwen/Qwen3-14B
+      revision: 40c069824f4251a91eefaf281ebe4c544efd3e18
       kind: instruct
       params_b: 14
       family: qwen
       instruct_pair: null
-    qwen3-14b-base:      # 〔사람 결정 D2-0593(2026-11-21) — 새 항목〕 이번 주기 후보(기본) — 짝 qwen3-14b-instruct(instruct_pairs). 어느 목록(each_model)에도 없어 run 이 없음 — 측정·학습 후보로 쓰기 전 반입 때 revision 고정
+      arch: qwen3
+      chat_template: from_tokenizer
+      thinking:
+        default: "on"
+        off_method: template_kwarg
+        off_value: enable_thinking
+      released: "2025-04-29"   # Qwen3 묶음 발표일(GitHub QwenLM/Qwen3 「2025.04.29: We released the Qwen3 series」 ㉡ docs/research/2026-11-10_model-release-dates.md §3 — 같은 묶음, 허브 첫 올림 날은 따로 조사 안 함 · 늦은 날 규칙상 발표일)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"
+    qwen3-14b-base:      # 〔사람 결정 D2-0593(2026-11-21) — 새 항목〕 이번 주기 후보(기본) — 짝 qwen3-14b-instruct(instruct_pairs). 〔D2-0597 — 판 고정〕 판 = 이 기계 HF 캐시 refs/main(사람이 2026-11-21 내려받음).
+                         #   모양 ㉠ config.json: hidden 5,120 · 층 40 · MLP 17,408 · 주의 머리 40·KV 8 · 어휘 151,936 · 임베딩 안 묶임 · 전체 29,549,721,600 바이트(≈ 14.77B) · license apache-2.0 ㉠.
+                         #   ★ 어느 목록(each_model)에도 없어 아직 run 이 없음 — 반입·관문 run 을 세우는 일(base_model.candidates 에 이름을 더함)은 반입 배선 회차(설계 docs/design/two-lines-post-training.md §9 「M-in」)
       repo: Qwen/Qwen3-14B-Base
-      revision: null           # 반입 때 고정(이 기계 HF 캐시에 없음 ㉠ 2026-11-21) — null 이면 쓰는 도구가 학습·반입 전에 거부
+      revision: 0b0bd3732e2c374d483664439ea334928b65f304
       kind: base
       params_b: 14
       family: qwen
       instruct_pair: null      # 옛 자리 — 짝의 정본은 base_model.instruct_pairs
+      arch: qwen3
+      chat_template: none
+      thinking:
+        default: "none"
+        off_method: none
+        off_value: null
+      released: "2025-04-29"   # Qwen3 묶음 발표일(GitHub QwenLM/Qwen3 「2025.04.29: We released the Qwen3 series」 ㉡ docs/research/2026-11-10_model-release-dates.md §3 — 같은 묶음, 허브 첫 올림 날은 따로 조사 안 함 · 늦은 날 규칙상 발표일)
+      license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<|endoftext|>"
     qwen3.5-text:      # baseline.matrix — 「Qwen3.5 텍스트 전용 최신 Instruct」(설계 §5.2). 어느 판·크기인지 미정(Q2-007)
       repo: null
       revision: null

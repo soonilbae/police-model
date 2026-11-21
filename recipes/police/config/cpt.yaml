@@ -142,11 +142,11 @@ cpt:
     adapter:                   # cpt 새 파라미터 lora 의 칸(cpt.md §15.24 ②)
       r: 256                   # R16-4 의 LoRA r
       alpha: 512               # R16-4 의 LoRA alpha — 크기 배율 alpha ÷ r = 2
-      targets: all_linear      # 붙이는 층 = 주의 q·k·v·o + MLP gate·up·down(임베딩·출력 머리 제외). 사전 파일럿 값을 확인하기 전 추천(열린 결정 Q2-218 ②)
-      dropout: 0.0             # 사전 파일럿 값을 확인하기 전 추천(Q2-218 ②) — 0 이면 학습 경로가 결정적
+      targets: all_linear      # 붙이는 층 = 주의 q·k·v·o + MLP gate·up·down(임베딩·출력 머리 제외). 〔사람 결정 D2-0597 — Q2-218 ② (나) 닫힘〕 사전 파일럿 값을 몰라 주의·MLP 모든 선형 층
+      dropout: 0.0             # 〔D2-0597 — Q2-218 ② (나)〕 0 — 학습 경로가 결정적
     lr_peak: 1.0e-4            # R16-4 의 CPT 학습률(정점). 일정 꼴은 전체 학습 갈래와 같은 wsd(예열 몫·감쇠 구간·바닥 cpt.decay_floor) — 정점만 다름
-    grad_accum: null           # 걸음당 시퀀스 수(길이 = cpt.training.schedule.seq_len). 사전 파일럿 「배치 16」의 환산: 걸음 토큰 = 16 × 사전 파일럿 시퀀스 길이 → ÷ 8,192 를 compute.gpus 의 배수로 올림(cpt.md §15.24 ③).
-                               #   사전 파일럿 시퀀스 길이는 사람만 앎 — 열린 결정 Q2-218 ①(모르면 전체 학습 갈래와 같은 64). null 이면 이 갈래의 학습 run 은 시작하지 않음(param_value_missing)
+    grad_accum: 64             # 걸음당 시퀀스 수(길이 = cpt.training.schedule.seq_len). 〔사람 결정 D2-0597 — Q2-218 ① (나) 닫힘: 「걸음 기본값」 = 다른 갈래와 같은 걸음(64 × 8,192 = 524,288 토큰)〕 옛 값 null.
+                               #   사전 파일럿 「배치 16」을 시퀀스 길이로 환산하는 길(cpt.md §15.24 ③)은 그 길이를 모르므로 쓰지 않음 — 전체 사전학습 갈래와 걸음·토큰이 같아 2×2 의 차이가 방식에서만 남음
                                #   (1바퀴 = 승인된 학습 자료 한 바퀴 — 전체 학습 갈래와 같음, 새 키 없음. LoRA 지시학습 쪽 값은 config/sft.yaml 의 sft.lora_arm)
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀

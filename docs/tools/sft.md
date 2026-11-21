@@ -1,5 +1,7 @@
-# sft — 지시학습 도구 계약 (판 1 문안 S0 · 2026-11-21 — 구현 대기)
+# sft — 지시학습 도구 계약 (판 1 문안 S0 · 2026-11-21 · 판 2 문안 S0b · 2026-11-21 — 감사 TC1~TC16·D2-0597·D2-0598 반영, 구현 대기)
 
+> **판 2(S0b — 2026-11-21)**: 감사 `docs/reviews/2026-11-21_training-contracts-audit.md`(TC1~TC17)와 사람 결정 **D2-0597**(「모두 추천대로 진행해」 — Q2-218~227 닫힘, **Q2-225 는 생성 채점이 정식 멈춤 기준 · 학습 안 probe 는 조기 신호(보조)**, LoRA 모듈은 공용 `packages/pmodel-train` 에 한 번만)·**D2-0598**(4B 짝 지시 모델 = Qwen3-4B, 2507 은 짝 아님)을 옮김. 바뀐 자리: §3(새 명령 `train-part`·새 타입 `sft_state`) · §4.3 ②(다턴 대조 규칙 — 고정 판 틀 실측) · §6.2 · §7(짧은 B0 행·B0 LoRA 확정·학습 곡선 읽기) · §8.1(지점 조각 + eval 생성 채점 + 다음 조각 시작 전 판정) · §8.2(파일럿 대조 열쇠에서 시드 뺌 · 문턱은 logs) · §9·§12~§16 · §17(LoRA 자리 확정) · §18~§24. 바뀐 자리마다 〔판 2〕.
+>
 > 근거: 장부 **D2-0579**([1] 두 갈래 · [2] 응답 꼴 「짧은 근거 + 마지막 줄 `답: …`」 · [5] 지시학습 멈춤 기준 · [6] 생각 모드 주 채점 끔 · 그 밖 추천 — 체크포인트 저장 끝 토큰 확인·공식 지시 출발 학습률 탐침 1e-6 포함·분량 수만 행 이하) · **D2-0584**(② B1 도 배포 후보 · ③ 재작성 자료를 B0·B1·C 가 함께 · ⑥ C 분량 상한 30,000) · **D2-0588**(① B1 에도 강화학습) · **D2-0590·D2-0592**(시범 학습 방식 2×2 — 전체/LoRA × 전체/LoRA, 되새김 0, 시드 둘, C 지시학습 LoRA 고정) · **D2-0593**(모델 후보는 config 에서만) · **D2-0594**(2×2 는 주 모델로만) · D2-0045(SFT 템플릿 `{% generation %}` 필수) · D2-0127 ②·D2-0167 ②(전체 매개변수 원칙·옵티마이저 메모리 절감 금지 — LoRA 예외는 D2-0590) · D2-0048(다른 단계 상태 불변) · D2-0049(설정값은 config 한 곳).
 > 설계 정본이던 곳: `docs/design/two-lines-post-training.md` §4(멈춤 기준·파일럿·분포 격차)·§5(생각 모드)·§6.2(끝 토큰)·§7.1a(2×2)·§7.1b(LoRA 지시학습 경로) — **이 문서가 그 절들을 도구 계약으로 옮긴다. 겹치면 이 문서가 이긴다.** 사전학습 쪽 대응 계약은 `docs/tools/cpt.md` §15(엔진·preflight·재개·망각 경보)·§15.24(LoRA) — 같은 규칙은 가리키고 다른 점만 적는다.
 >
@@ -9,22 +11,25 @@
 
 ## 0. 한 줄 요약
 
-mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응답이 들어간 채팅 꼴)을 받아, **출발 체크포인트의 채팅 틀(생각 끔 렌더)로 토큰화하고 assistant 응답 토큰(턴 끝 토큰 포함)에만 손실**을 두어 전체 매개변수 또는 LoRA 로 학습하고, 평가·강화학습이 그대로 읽는 체크포인트(`checkpoint_native` — 채팅 틀 선언·끝 토큰 목록 보존)를 낸다. 공식 지시 모델 출발(C)은 학습 중 지점마다 망각 문항(eval `probe` 산출)으로 일반 능력을 재서 2%p 넘게 떨어지면 멈추고, 기반 출발(B0·B1)의 본 학습은 5% 파일럿의 개발 기출 결과가 공식 지시 모델보다 5%p 넘게 낮으면 시작 전에 사람 확인을 요구한다.
+mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응답이 들어간 채팅 꼴)을 받아, **출발 체크포인트의 채팅 틀(생각 끔 렌더)로 토큰화하고 assistant 응답 토큰(턴 끝 토큰 포함)에만 손실**을 두어 전체 매개변수 또는 LoRA 로 학습하고, 평가·강화학습이 그대로 읽는 체크포인트(`checkpoint_native` — 채팅 틀 선언·끝 토큰 목록 보존)를 낸다. 공식 지시 모델 출발(C)은 〔판 2 — D2-0597 Q2-225〕 학습을 지점(진행 10%·25%·50%)마다 조각으로 끊어 그 지점 가중치를 eval 이 **생성 채점**(render-7)으로 재고, 다음 조각이 시작 전 검사에서 일반 능력이 출발보다 2%p 넘게 떨어졌으면 멈추며(정식 멈춤 기준) — 학습 안 망각 문항(eval `probe`) 보기 우도는 조기 신호로 보고만 하고 —, 기반 출발(B0·B1)의 본 학습은 5% 파일럿의 개발 기출 결과가 공식 지시 모델보다 5%p 넘게 낮으면 시작 전에 사람 확인을 요구한다.
 
 ## 1. 결정 → 계약 대응
 
 | 결정 | 계약 자리 | config(값의 정본) |
 |---|---|---|
 | D2-0579 [2] 응답 꼴 | 이 도구는 응답을 고치지 않음 — 재작성은 respgen(`docs/tools/respgen.md`), 혼합은 mix. 이 도구는 받은 응답을 **그대로 학습 표적**으로(§4) | `sft.response_form`(읽는 쪽 respgen) |
-| D2-0579 [5] 멈춤 기준 | §8.1(C — 학습 안 망각 경보) · §8.2(기반 출발 파일럿 확인) | `sft.alarm.instruct_start.*` · `sft.alarm.base_start_pilot.*` |
+| D2-0579 [5] 멈춤 기준 · 〔판 2〕 D2-0597 Q2-225(생성 채점 정식 · probe 보조) | §8.1(C — 지점 조각 `train-part` → eval 생성 채점 → 다음 조각의 시작 전 판정 · 학습 안 probe 는 조기 신호 보고) · §8.2(기반 출발 파일럿 확인) | `sft.alarm.instruct_start.*` · `sft.alarm.base_start_pilot.*` |
 | D2-0579 [6] 생각 끔 | §4.2 — 학습 렌더 = 평가 `render-7` 의 프롬프트 쪽(빈 생각 구간은 프롬프트 쪽, 손실 없음) | 등록부 `thinking` 선언(체크포인트 `declaration`) |
 | D2-0579 그 밖 — 끝 토큰 | §10 `checkpoint.eos_preserved` + `sft.turn_end_eos` | — |
-| D2-0579 그 밖 — C 학습률 탐침 1e-6 포함 | §7 C 줄(학습률 = run 파라미터 하나, 탐침 점마다 단계 하나) | `sft.instruct_start.lr_probe`(LoRA 로 바뀐 뒤 점은 Q2-221) |
+| D2-0579 그 밖 — C 학습률 탐침 1e-6 포함 | §7 C 줄(학습률 = run 파라미터 하나, 탐침 점마다 단계 하나) | `sft.instruct_start.lr_probe` — 〔판 2〕 D2-0597 Q2-221 로 1e-5·2e-5·5e-5(LoRA 라 1e-6 포함 조건은 대체) |
 | D2-0584 ⑥ C 분량 30,000 | mix 가 S_C 를 뽑음(MX-rw) — 이 도구는 받은 혼합 전부 | `sft.instruct_start.max_records` |
 | D2-0590·D2-0592 2×2 · C LoRA | §6.2 LoRA 경로(설계 §7.1b 를 옮김) · §7 갈래 표 | `sft.lora_arm` · `sft.instruct_start.training_method`·`adapter` |
 | D2-0593 모델 후보 config 에서만 | 도구는 모델 이름을 모름 — 입력 체크포인트의 선언·모양만 읽음, 틀 표는 틀 sha256 열쇠(§4.3) | `base_model.*`(레시피 배선만 읽음) |
 | D2-0045 `{% generation %}` 필수 | §4.3 표시 틀(공식 틀 + `{% generation %}` 표시) — 손실 가림의 정본, 문자열 차분과 이중 대조 | `sft.generation_template_required`(이 도구가 읽음) |
-| D2-0127 ②·D2-0167 ② | 전체 학습이 기본, LoRA 는 2×2 의 (2)(4)·C 만 · 어댑터 Adam fp32 | `base_model.training_method`(full) |
+| D2-0127 ②·D2-0167 ② | 전체 학습이 기본, LoRA 는 2×2 의 (2)(4)·B0 LoRA·C 만 · 어댑터 Adam fp32 | `base_model.training_method`(full) |
+| 〔판 2〕 D2-0597 Q2-218·220·226·227 | §6.2(LoRA 대상 = 주의·MLP 모든 선형 · dropout 0 · 걸음 기록 16) · §7(B0 를 방식별 둘) · §6.1(전체 학습률 2e-5 · 걸음 16 · 예열 3% 뒤 선형 감쇠) · §5·§7(시범 짧은 지시학습 = 같은 혼합 10% · 2바퀴) | `sft.lora_arm.*` · `sft.training.*`(주석 — 실키는 S5) |
+| 〔판 2〕 D2-0597 TC5(조율자) | §17 — LoRA 모듈은 공용 `packages/pmodel-train` 에 한 번만(cpt·sft 함께) | — |
+| 〔판 2〕 D2-0598 | 4B 짝 = Qwen3-4B(생각 끄기 `enable_thinking` — 8B·14B 와 같은 틀 ㉠ §4.3) · Qwen3-4B-Instruct-2507 은 짝 아님 | `base_model.instruct_pairs` |
 
 ## 2. 하는 일 · 하지 않는 일
 
@@ -33,15 +38,18 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 ## 3. 명령 · 입력 · 출력
 
-명령 둘 — `train`(모든 지시학습 run: B0·B1 본 학습, 기반 출발 파일럿, 시범 짧은 지시학습, 학습 곡선, C) · `preflight`(출발 전 점검). 둘 다 같은 엔진·같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로 — cpt §15.2 와 같은 까닭).
+명령 셋 — `train`(모든 지시학습 run: B0·B1 본 학습, 기반 출발 파일럿, 시범 짧은 지시학습, 학습 곡선, C 의 마지막 조각) · **`train-part`**(〔판 2 — D2-0597 Q2-225〕 C 의 지점 조각: 학습을 다음 경보 지점까지만 하고 그 지점 가중치·재개 상태를 냄 — §8.1) · `preflight`(출발 전 점검). 셋 다 같은 엔진·같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로 — cpt §15.2 와 같은 까닭).
 
 | 명령 | 입력(역할: 타입 · 필수) | 산출(역할: 타입) |
 |---|---|---|
 | `train` | `records`: mixed_training_jsonl(하나 · 예 · carries) · `init`: checkpoint_hf(is_a 하위 포함 — ckpt import·cpt `final`/`merged`·sft `final`) **또는** `init_points`: checkpoint_series(cpt 평가 지점 묶음 — 학습 곡선, 파라미터 `init_point_tokens` 로 한 지점) — 둘 중 정확히 하나 · `chat_source`: checkpoint_hf(기반 출발이면 예 — 짝 공식 지시 모델의 반입 산출, §4.1) · `probe`: forgetting_probe(공식 지시 출발이면 예 — §8.1) · `preflight`: sft_preflight(선택 — 주면 대조 §11, 본 크기 단계는 배선으로 필수) · `pilot_model`: checkpoint_native · `pilot_results`: eval_results 여럿 · `reference_results`: eval_results 여럿(셋 함께 — 주면 파일럿 확인 §8.2) | `final`: checkpoint_native · `trace`: **sft_trace**(새 — §14) |
+| `train-part` 〔판 2〕 | `train` 과 같은 `records`·`init`·`probe`(필수 — 지시 출발만)·`preflight` + **이음 넷**(함께 — 첫 조각은 없음): `resume`: **sft_state**(새 — 앞 조각의 재개 상태) · `alarm_model`: checkpoint_native(앞 조각의 `point`) · `alarm_results`: eval_results 여럿(그 지점의 생성 채점 — 망각 감시 벤치마다 하나) · `alarm_reference`: eval_results 여럿(출발 모델의 같은 묶음 같은 채점) | `point`: checkpoint_native(그 지점 가중치 — eval 생성 채점용) · `state`: **sft_state**(새) · `trace`: sft_trace(그 조각까지) |
 | `preflight` | `records` · `init`/`init_points` · `chat_source` · `probe`(선택 — 주면 ⑨) | `report`: **sft_preflight**(새 — §14) |
 
-- **parents·권리**: `final`·`trace` 의 parents = `records`·`init`(또는 `init_points`)·`chat_source`(토크나이저·틀·생성 설정 파일이 산출에 실림 — 권리 최솟값 전파 대상). `probe`·`preflight`·`pilot_*`·`reference_results` 는 **제어 입력**(권리·parents 밖 — cpt 의 `probe`·`preflight` 와 같음). 출력 이름이 `records` 를 쓰지 않아 소비·산출 역할 이름이 겹치지 않는다(spine 은 소비 역할 이름을 파라미터 이름으로 씀).
-- **명령별 산출만**(spine 선택 산출은 `when = {adapter_in}` 하나뿐 — cpt §15.2): `train` 은 언제나 `final`·`trace` 둘. **평가 지점 묶음(`points`)은 내지 않는다**(설계 범위 — §8.1 의 경보는 학습 안에서 재고, 지시학습 뒤 모델의 생성 채점은 `final` 로 eval 이 함. 지점을 eval 로 생성 채점해야 하면(Q2-225 (나)) 새 명령으로 역할을 더함).
+- 〔판 2〕 `train` 도 이음 넷을 받는다(C 의 마지막 조각 — 마지막 경보 지점부터 끝까지, 산출 `final`·`trace`). 이음 넷은 셋 다 또는 넷 다 없음(`inputs.alarm_quad` — 넷이 함께 와야 함). `train-part` 는 공식 지시 출발(선언 `from_tokenizer` · `init.mode = pretrained`)에서만 받음(기반 출발이 부르면 `input_invalid` — 기반 출발은 파일럿 확인 §8.2 로).
+
+- **parents·권리**: `final`·`point`·`state`·`trace` 의 parents = `records`·`init`(또는 `init_points`)·`chat_source`(토크나이저·틀·생성 설정 파일이 산출에 실림 — 권리 최솟값 전파 대상) — 〔판 2〕 이음 조각은 여기에 `resume` 을 더함(앞 조각의 가중치가 이어지므로 — cpt `anneal` 이 `train_state` 를 부모로 두는 것과 같음). `probe`·`preflight`·`pilot_*`·`reference_results`·`alarm_model`·`alarm_results`·`alarm_reference` 는 **제어 입력**(권리·parents 밖 — cpt 의 `probe`·`preflight` 와 같음; `alarm_model` 의 가중치는 읽지 않고 선언·대조 칸만 읽음). 출력 이름이 `records` 를 쓰지 않아 소비·산출 역할 이름이 겹치지 않는다(spine 은 소비 역할 이름을 파라미터 이름으로 씀 — 〔판 2〕 새 역할 `resume`·`alarm_*`·`point`·`state` 도 서로 겹치지 않음).
+- **명령별 산출만**(spine 선택 산출은 `when = {adapter_in}` 하나뿐 — cpt §15.2): `train` 은 언제나 `final`·`trace` 둘, `train-part` 는 언제나 `point`·`state`·`trace` 셋. **평가 지점 묶음(`points` — checkpoint_series)은 내지 않는다**: 〔판 2〕 C 의 지점은 조각마다 `point` 하나(eval 이 그 하나를 생성 채점하고, 다음 조각이 그 결과로 판정 — §8.1), 학습 곡선 출발 지점은 cpt `points`.
 - **정확히 하나만 받는 입력**: `records` 둘 이상 → `input_invalid`(혼합은 mix 한 곳 — 여러 혼합을 이 도구가 다시 섞지 않음). `records` 타입이 `mixed_training_jsonl` 밖(예 `sft_jsonl`·`sft_rewritten_jsonl` 직접) → `input_invalid`(차단·몫 대조를 거치지 않은 자료로 학습하지 않게).
 
 ## 4. 학습 자료를 토큰으로 — 채팅 틀 · 생각 끔 · 손실 가림 · 끝 토큰
@@ -59,15 +67,18 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 ### 4.2 렌더 — 평가 `render-7` 과 같은 프롬프트
 
-- 기록 하나 = `messages`(system 은 맨 앞에만 · user/assistant 번갈아 · 마지막이 assistant — `messages.roles`). 렌더 = 틀 출처 토크나이저의 채팅 틀, **생각 끔**(선언 `thinking.off_method = template_kwarg` 면 그 인자 `off_value` = false — Qwen3 는 `enable_thinking=False`). `system_prompt` 꼴의 끄는 법은 판 1 에서 `param_value_not_implemented`(지금 후보는 모두 template_kwarg ㉡ 등록부).
+- 기록 하나 = `messages`(system 은 맨 앞에만 · user/assistant 번갈아 · 마지막이 assistant — `messages.roles`). 렌더 = 틀 출처 토크나이저의 채팅 틀, **생각 끔**(선언 `thinking.off_method = template_kwarg` 면 그 인자 `off_value` = false — Qwen3 는 `enable_thinking=False`). `system_prompt` 꼴의 끄는 법은 판 1 에서 `param_value_not_implemented`(지금 후보는 모두 template_kwarg — 〔판 2〕 4B·8B·14B 지시 판 셋 모두 등록부에 `template_kwarg`·`enable_thinking` 선언 ㉡ config, 틀에 그 인자가 있음 ㉠ 2026-11-21 캐시).
 - **마지막 assistant 턴의 손실 밖 머리**(틀의 assistant 머리 + 생각 끔 때 틀이 넣는 빈 생각 구간)는 **평가 `render-7` 이 생성 직전에 넣는 프롬프트 꼬리와 바이트 같다** — 같은 틀·같은 인자로 `add_generation_prompt` 렌더한 글이 학습 렌더의 접두여야 한다(검사 `template.prefix_consistent` — 기록마다; 어긋나면 `template_not_prefix`). 이것이 「학습 렌더 = 평가 렌더」의 기계 보증이다(설계 §2.1·§5 「빈 생각 구간은 프롬프트 쪽」).
 - 기록 안 어떤 글에도 생각 구간 표지(`<think>`·`</think>`)가 있으면 `input_invalid`(설계 §5 — 지시학습 자료에 생각 흔적 없음. respgen 산출은 `messages.no_think` 를 이미 지나지만 일반 원천 변환분도 같은 혼합에 들어오므로 이 도구가 전수 확인 — 판정자는 표지 문자열 둘).
 
 ### 4.3 손실 가림 — 응답만(D2-0045 `{% generation %}` 표시 틀)
 
 - **손실 대상** = 모든 assistant 턴의 **응답 글 토큰 + 그 턴을 닫는 턴 끝 토큰**(Qwen3 `<|im_end|>`). 손실 밖 = system·user 턴 전부, 틀 토큰(턴 머리·줄바꿈), 빈 생각 구간, 턴 끝 뒤 틀이 붙이는 줄바꿈, 묶음 채움(패딩). 다턴 기록의 앞 assistant 턴도 손실 대상(D2-0067 의 까닭 — 다턴 형식을 잃지 않게; 일반적 관행).
-- **정본 = 표시 틀**: 공식 틀에 `{% generation %}…{% endgeneration %}` 를 응답 글·턴 끝 토큰 둘레에 넣은 사본(D2-0045 「SFT 템플릿은 `{% generation %}` 필수」 — 공식 Qwen3 틀에는 이 표시가 없다). 표시 틀은 **계약 상수 표 `TPL_MARKS_V1`**(도구 규칙 파일 — 열쇠 = 공식 틀 글의 sha256, 값 = 표시 틀 글; 모델 이름을 열쇠로 쓰지 않음)에 둔다. 받은 틀의 sha256 이 표에 없으면 `template_unmarked`(config 의 `sft.generation_template_required: true` 일 때 — false 는 판 1 에서 `param_value_not_implemented`; 회복 = 표에 표시 틀을 더하는 도구 판 올림). 표시 틀을 만드는 일은 구현 회차 S1(고정한 판 Qwen3-8B 틀 ㉠ 2026-11-21 캐시 `b968826…` 에서 — 4B·14B 짝 틀은 반입 때 sha 를 대조해 같으면 같은 줄, 다르면 줄을 더함).
-- **이중 대조(독립 자 두 개)** — 기록마다: ① 표시 틀로 렌더한 글에서 표시를 지운 글 = 공식 틀 렌더 글(바이트 같음 — 표시가 글을 바꾸지 않음) ② 표시 구간에서 얻은 손실 대상 토큰 위치 = 접두 차분(턴마다 `add_generation_prompt` 렌더 길이로 자른 응답 구간 + 턴 끝 토큰)으로 얻은 위치. 어느 하나라도 어긋나면 `mask_mismatch`(기록 id 만 — 글 없음).
+- **정본 = 표시 틀**: 공식 틀에 `{% generation %}…{% endgeneration %}` 를 응답 글·턴 끝 토큰 둘레에 넣은 사본(D2-0045 「SFT 템플릿은 `{% generation %}` 필수」 — 공식 Qwen3 틀에는 이 표시가 없다). 표시 틀은 **계약 상수 표 `TPL_MARKS_V1`**(도구 규칙 파일 — 열쇠 = 공식 틀 글의 sha256, 값 = 표시 틀 글; 모델 이름을 열쇠로 쓰지 않음)에 둔다. 받은 틀의 sha256 이 표에 없으면 `template_unmarked`(config 의 `sft.generation_template_required: true` 일 때 — false 는 판 1 에서 `param_value_not_implemented`; 회복 = 표에 표시 틀을 더하는 도구 판 올림). 표시 틀을 만드는 일은 구현 회차 S1(고정한 판 Qwen3-8B 틀 ㉠ 2026-11-21 캐시 `b968826…` 에서). 〔판 2〕 4B(`1cfa9a72…`)·14B(`40c06982…`) 지시 판의 틀은 8B 와 **바이트 같다** — `tokenizer_config.json` 의 `chat_template` sha256 `a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8` 셋 모두 ㉠ 2026-11-21 → 표 한 줄이 세 크기를 덮는다. 표시는 틀이 assistant 턴을 내는 **세 가지 모두**(빈 생각 구간을 붙이는 가지 · 붙이지 않는 가지 · 도구 호출 가지)에서 응답 글과 턴 끝 토큰 둘레에 넣는다(빈 생각 구간은 표시 밖). 참고: 기반 판 셋의 토크나이저에도 틀이 있으나(sha256 `87a2728c…` — 지시 판과 다름 ㉠) 기반 출발은 `chat_source` 의 틀을 쓰므로(§4.1) 표에 넣지 않는다. Qwen3-4B-Instruct-2507(생각 모드 없는 다른 틀 `64f85b19…` ㉠)은 짝이 아니라(D2-0598) 표에 없다.
+- **이중 대조(독립 자 두 개)** — 기록마다: ① 표시 틀로 렌더한 글에서 표시를 지운 글 = 공식 틀 렌더 글(바이트 같음 — 표시가 글을 바꾸지 않음) ② 표시 구간에서 얻은 응답 **문자 구간** = **자리표 차분**(아래 — 공식 틀만 씀)으로 얻은 문자 구간. 어느 하나라도 어긋나면 `mask_mismatch`(기록 id 만 — 글 없음).
+- 〔판 2 — 감사 TC2〕 **자리표 차분(② 의 자 — 공식 틀만, 표시 틀을 쓰지 않음)**: 공식 렌더 R = 기록 전체를 같은 틀·같은 인자(생각 끔 · `add_generation_prompt` 거짓)로 렌더한 글. assistant 턴 i 마다 그 턴의 응답 글만 자리표 Z_i(사용 영역 밖 표지 문자 U+E000 · 턴 번호 · U+E001 — 기록 글에 U+E000·U+E001 이 있으면 `input_invalid`)로 바꾼 기록을 **같은 틀·같은 인자로 전체 렌더**해 Z_i 의 위치 p_i 와 Z_i 뒤 글 F_i 를 얻는다. 조건: R 의 앞 p_i 글 = 자리표 렌더의 앞 p_i 글 · R 이 F_i 로 끝남 · 응답 구간 = R[p_i, len(R) − len(F_i)) · 그 바로 뒤 글이 턴 끝 토큰 글(Qwen3 `<|im_end|>`). 하나라도 어기면 `mask_mismatch`. 손실 토큰 = 오프셋 대응에서 응답 문자 구간과 한 글자라도 겹치는 토큰 + 그 뒤 턴 끝 토큰(**두 자가 함께 쓰는 한 함수** — 대조는 토큰화 전 문자 구간에서 하고, 같은 구간이면 같은 토큰). 구간 경계를 걸친 토큰 수 = measure `sft.tokens.boundary_straddle`(보고 — 응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음).
+  - **판 1 의 ② 가 틀렸던 까닭**(㉠ 2026-11-21 — 캐시 판 `Qwen/Qwen3-8B@b968826…` 의 틀을 판 고정 jinja 샌드박스로 렌더, system·user·assistant·user·assistant 다섯 턴 기록): 판 1 의 ② 「턴마다 `add_generation_prompt` 렌더 길이로 자른 응답 구간」은 **마지막 사용자 질문 앞의 assistant 턴마다 반드시 어긋난다**. 그 틀은 마지막 사용자 질문 **뒤** assistant 턴에만 빈 생각 구간을 붙이고(`<|im_start|>assistant\n<think>\n\n</think>\n\n` + 응답) 앞 턴은 `<|im_start|>assistant\n` + 응답으로 렌더하는데, 생성 직전 머리(생각 끔)는 `<|im_start|>assistant\n<think>\n\n</think>\n\n` 이라 앞 턴 렌더의 접두가 아니다(마지막 턴은 접두 성립 — §4.2 검사는 맞음). 앞 턴까지만 자른 기록을 렌더해도 그 턴이 「마지막」이 되어 빈 생각 구간이 붙으므로 역시 어긋난다. 자리표 차분은 언제나 **기록 전체**를 렌더하므로 이 「마지막 질문」 분기에 흔들리지 않는다 — 앞 턴이 빈 생각 구간 없이 학습되는 것은 공식 틀이 다턴 추론에서 이전 턴을 렌더하는 꼴과 같다(학습 렌더 = 추론 렌더).
+  - 같은 틀의 다른 꼴(설계 범위 — 대조가 렌더 결과 위에서 하므로 저절로 맞음): 마지막 턴 응답의 앞 줄바꿈은 틀이 지움(`lstrip`) — 손실 표적은 렌더된 글(기록 글과 다른 기록 수 = measure `sft.records.render_trimmed`, 보고) · 사용자 글이 `<tool_response>` 로 시작하고 끝나면 틀이 그 턴을 「질문」으로 세지 않음(빈 생각 구간 자리가 바뀜 — 자리표 차분과 §4.2 접두 검사가 그대로 판정).
 - 손실 대상 토큰이 0 인 기록 → `input_invalid`(학습 표적 없는 기록이 몫에 섞이지 않게 — mix 의 몫 계산과 어긋남). 응답 토큰 몫 = measure `sft.tokens.response_share`(v1 37.2% ㉡ 분석 §3.3 S9 — 비교 자리).
 - **손실 정규화**: 한 걸음의 손실 = 걸음 안 모든 손실 대상 토큰의 음의 로그 우도 **합 ÷ 그 걸음의 손실 대상 토큰 수**(장 사이·누적 사이 전역 토큰 평균 — 장 수·묶음 꼴과 무관한 같은 함수). 기록별 평균을 다시 평균하지 않는다(설계 범위 — 긴 응답이 짧은 답보다 덜 반영되는 쏠림을 피하고, 수식이 장 수에 달리지 않게).
 
@@ -89,15 +100,15 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 - bf16 계산 · 주 가중치·기울기·Adam 상태 fp32 · FSDP2 완전 분할(한 기계 — cpt §13) · 옵티마이저 메모리 절감 없음(D2-0167 ②) · 활성값 재계산·융합 손실 = cpt §15.6 과 같은 정확 계산 절감(동일성 조건 그대로).
 - 옵티마이저 계약 상수 `SFT_OPT_V1` = AdamW(β₁ 0.9 · β₂ 0.95 · ε 1e-8 · 가중치 감쇠 0.0) · 기울기 자르기 노름 1.0(설계 범위 — cpt 와 같은 β, 지시학습은 감쇠 없음이 흔한 관행).
-- **학습률 일정**: 예열 `warmup_share`(전체 걸음 비 — 최소 걸음 계약 상수 10) 선형 상승 → 정점 `lr` → `decay`(`linear` | `cosine`)로 끝 걸음에 `floor_share × lr`. 값 = config 제안 `sft.training.schedule`(Q2-226). 일정 식은 run 마다 사후 검사 `sft.schedule_recompute` 가 다시 셈(trace 의 걸음별 lr).
+- **학습률 일정**: 예열 `warmup_share`(전체 걸음 비 — 최소 걸음 계약 상수 10) 선형 상승 → 정점 `lr` → `decay`(`linear` | `cosine`)로 끝 걸음에 `floor_share × lr`. 값 = config 제안 `sft.training.schedule`(D2-0597 — Q2-226 확정: 예열 3% 뒤 선형 감쇠, 바닥 0). 일정 식은 run 마다 사후 검사 `sft.schedule_recompute` 가 다시 셈(trace 의 걸음별 lr).
 
 ### 6.2 LoRA(2×2 의 (2)(4) · C — D2-0590, 설계 §7.1b 를 옮김)
 
 규칙은 cpt §15.24 ①②④⑤⑦⑨ 와 같고, 다른 점(입력 = 지시학습 기록 · 손실 = 응답 토큰만 · 걸음 = 기록 수)만 적는다.
 
-1. **파라미터**: `training_method`(`full` | `lora`) · `lora{r, alpha, targets(all_linear | attention | qv), dropout}` | null · `training_method = lora` ⇔ `lora` 있음(아니면 `param_invalid`). 판 1 은 Q2-218 ② 의 답 값(답 전에는 `all_linear`·dropout 0)을 먼저 구현하고 나머지 대상은 `param_value_not_implemented` 로 둬도 된다.
+1. **파라미터**: `training_method`(`full` | `lora`) · `lora{r, alpha, targets(all_linear | attention | qv), dropout}` | null · `training_method = lora` ⇔ `lora` 있음(아니면 `param_invalid`). 판 1 은 `all_linear`·dropout 0(〔판 2〕 사람 결정 D2-0597 — Q2-218 ② (나) 닫힘: 주의·MLP 모든 선형 층 · dropout 0)을 먼저 구현하고 나머지 대상은 `param_value_not_implemented` 로 둬도 된다.
 2. **경로**: 동결 선형마다 ΔW = (alpha ÷ r) · B · A, A = 시드 kaiming 균등(시드는 `seed` 에서 데이터 순서와 다른 흐름으로 파생) · **B = 0**(첫 걸음 전 모델 = 출발 모델) · 학습 대상 A·B 만 · 동결 가중치 bf16, 어댑터 주 가중치·기울기·Adam fp32 · 손실 가림·틀·생각 끔·끝 토큰은 전체 학습과 같음(§4).
-3. **걸음 크기**: 걸음당 기록 R = `sft.lora_arm.grad_accum`(이름은 그대로, 뜻 = 걸음당 기록 수 — 사전 파일럿 「배치 16」; 값이 null 이면 시작하지 않음 `param_value_missing`, Q2-218 ①). 사전 파일럿이 기록을 이어 붙여 묶었고 그 길이를 알면 걸음 토큰을 맞추는 길(설계 §7.1b ③ 끝)은 판 1 에서 두지 않는다 — 걸음이 기록 수로 정의되므로 평균 기록 수가 같으면 같은 걸음으로 본다(Q2-218 ① 의 답이 「묶음 길이 L」 꼴이면 그때 R = 16 × L ÷ 평균 기록 토큰 으로 환산 — 배선 회차, 도구 변경 없음). 학습률은 그대로.
+3. **걸음 크기**: 걸음당 기록 R = `sft.lora_arm.grad_accum`(이름은 그대로, 뜻 = 걸음당 기록 수 — 사전 파일럿 「배치 16」; 값이 null 이면 시작하지 않음 `param_value_missing`). 〔판 2〕 사람 결정 D2-0597(Q2-218 ① (나) 닫힘 — 「걸음 기본값」)로 **R = 16**(config 값 16) — 전체 지시학습의 R(`sft.training.records_per_step` 16 — Q2-226)과 같아 2×2 에서 업데이트 수가 갈래 사이 같다. 사전 파일럿의 묶음 길이로 걸음 토큰을 맞추는 길(설계 §7.1b ③ 끝)은 두지 않는다(그 길이를 모름). 학습률은 그대로.
 4. **저장·내보내기**: 재개 상태 = 어댑터 + 어댑터 옵티마이저 + 난수 + 데이터 위치(출발 가중치는 저장하지 않고 입력 content_id 로 대조). `final` = **병합한 전체 가중치**(fp32 로 W + 배율·B·A → bf16) + `adapter/`(PEFT 꼴 `adapter_config.json`·`adapter_model.safetensors`) + `checkpoint.json.training`(§14). 하류(eval·rl·verdict)가 읽는 꼴 그대로 — C 의 강화학습 출발 = 이 병합 가중치(RL0 이 어댑터를 이을지는 그 회차).
 5. **점검**: 첫 걸음 손실 = 출발 손실(B = 0) · 병합 동일성(어댑터 단 모델과 병합 가중치 모델의 같은 묶음 손실 상대 2e-3 안 — preflight ⑧) · 메모리 식 = cpt §15.24 ⑧ 의 LoRA 식(로짓·활성값은 `seq_len` 으로).
 6. **멈춤 기준과의 관계**: C 의 경보(§8.1)는 방식과 무관 — 학습 중 채점은 어댑터를 단 현재 모델(cpt §15.24 ⑥ 과 같음).
@@ -109,35 +120,59 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 갈래(표 행) | init | records | 방식 · 설정 덩이 | 그 밖 입력 | 시드 | 단계 수(어림) |
 |---|---|---|---|---|---|---|
 | **B0** 전체 — 기본 + 지시학습(사전학습 효과의 대조군) | 기본 모델 반입(`base_model.primary`) | S(mix sft — 연구 갈래 고정 자료) | 전체 · `sft.training` + `sft.epochs` | `chat_source`(짝 A0) · `preflight` · 파일럿 셋(§8.2) | 데이터 순서 시드 둘(`stop_rule.pilot_seeds`) | 파일럿 1 + 본 2 |
-| **B0** LoRA(Q2-220 이 「둘」이면) | 〃 | S(시범 몫 — Q2-227) | LoRA · `sft.lora_arm` | `chat_source` · `preflight`(LoRA 점검) | 둘 | 2 |
+| 〔판 2 — 감사 TC7〕 **B0 전체 짧은**(2×2 의 비교 행 — 사전학습 효과를 같은 자료 양으로) | 〃 | S(시범 몫 — `sft.training.short_share` 0.10 · 2바퀴, D2-0597 Q2-227) | 전체 · `sft.training` | `chat_source` · `preflight` | 둘(2×2 의 CPT 시드와 같은 값) | 2 |
+| **B0 LoRA 짧은**(〔판 2〕 사람 결정 D2-0597 — Q2-220 (가) 닫힘: B0 를 지시학습 방식별 둘) | 〃 | S(시범 몫 — 위와 같은 부분집합) | LoRA · `sft.lora_arm` | `chat_source` · `preflight`(LoRA 점검) | 둘 | 2 |
 | **B1** — 기본 + CPT + 지시학습 | 본 CPT `final`(또는 `merged` — 사람이 고름, cpt §15.7) | S | 전체 · `sft.training` | `chat_source` · `preflight` · 파일럿 셋 | 둘(CPT 시드와 짝) | 파일럿 1 + 본 2 |
 | 2×2 **(1)** 전체 CPT + 전체 SFT | 파일럿 전체 CPT `final`(시드 s) | S(시범 몫) | 전체 · `sft.training` | `chat_source` · `preflight` | CPT 시드와 짝 | 2 |
 | 2×2 **(2)** LoRA CPT + LoRA SFT(R16-4 재현) | 파일럿 LoRA CPT `final`(시드 s) | S(시범 몫) | LoRA · `sft.lora_arm` | 〃 | 〃 | 2 |
 | 2×2 **(3)** LoRA CPT + 전체 SFT | (2) 와 같은 CPT 산출 | S(시범 몫) | 전체 · `sft.training` | 〃 | 〃 | 2 |
 | 2×2 **(4)** 전체 CPT + LoRA SFT | (1) 과 같은 CPT 산출 | S(시범 몫) | LoRA · `sft.lora_arm` | 〃 | 〃 | 2 |
 | 학습 곡선(`experiments.arms.learning_curve`) | (1) 첫 시드 CPT 의 `points` 한 지점(`init_points` + `init_point_tokens`) — 0.25·0.5·0.75(1.0 은 (1) 자체) | S(시범 몫) | 전체 · `sft.training` | `chat_source` · `preflight` | 하나(첫 시드) | 3 |
-| **C** 배포 후보 — 공식 지시 + 가벼운 지시학습 | `base_model.deploy_start`(null = 짝 A0) 반입 | S_C(mix 의 C 갈래 — `max_records` 30,000, MX-rw) | LoRA · `sft.instruct_start`(`adapter`·`epochs` 1, 걸음 R = §20 제안 `records_per_step` 16) | **`probe`**(eval `probe` — model = 같은 출발) · `preflight` | 하나 | 학습률 탐침 점마다 1(3) |
+| **C** 배포 후보 — 공식 지시 + 가벼운 지시학습 | `base_model.deploy_start`(null = 짝 A0) 반입 | S_C(mix 의 C 갈래 — `max_records` 30,000, MX-rw) | LoRA · `sft.instruct_start`(`adapter`·`epochs` 1, 걸음 R = §20 제안 `records_per_step` 16) | **`probe`**(eval `probe` — model = 같은 출발 · 조기 신호) · `preflight` · 〔판 2〕 조각 사이 이음 넷(§8.1) | 하나 | 〔판 2〕 학습률 탐침 점(1e-5·2e-5·5e-5 — D2-0597 Q2-221)마다 조각 넷(`train-part` 셋 + `train` 하나) + 지점 eval 셋 = 7 → 21 |
 
 - **같은 S**: B0·B1·2×2 의 지시학습 자료는 같은 혼합 산출(`experiments.fixed_across_arms` 의 `sft_data`) — 시범 몫은 같은 seed 의 같은 부분집합(§5). 지시학습 시드는 그 CPT 시드와 짝(설계 §7.1a — 같은 순서 시드면 기록 순서도 같아 방식 비교가 짝 설계).
-- **C 의 학습률 탐침**: run 하나 = 학습률 하나. 레시피는 config 목록을 펼치지 못하므로(run 이 정적) 배선 회차가 탐침 점마다 단계와 잎 하나씩(예: 매핑 꼴 `sft.instruct_start.lr_points: {lo, mid, hi}` — 이름은 배선 회차, 값의 정본은 Q2-221 결정) 둔다. 고르는 일은 사람(도메인 이득·망각 함께 — 설계 §7.2).
+- 〔판 2 — 감사 TC7〕 **2×2 의 사전학습 효과는 짧은 B0 와 견준다**: (1)·(3) − B0 전체 짧은 · (2)·(4) − B0 LoRA 짧은 — 자료 양(시범 몫 10%)·바퀴·걸음·시드가 같아 차이가 사전학습에서만 난다. 본 크기 B0(S 전체)는 연구 갈래 B1 − B0 의 짝이고 2×2 와 견주지 않는다(자료 양이 섞임).
+- 〔판 2 — 감사 TC11〕 **학습 곡선의 뜻**: 출발 지점이 2×2 의 (1)(전체 CPT · 되새김 0) 첫 시드라 보고되는 곡선은 「되새김 0 레시피」의 곡선이다. 사람 결정 D2-0597(Q2-222 (가))로 시범 망각이 허용 폭(5%p) 안이고 도메인 이득이 대리 순위와 같은 방향이면 0 이 본 레시피의 확인된 값이 되어 이 곡선이 곧 본 레시피의 곡선이고, 아니면 보고에 「되새김 0 조건의 곡선(본 레시피 아님)」을 붙인다(verdict VD). 견줌 짝 = B0 전체 짧은(같은 짧은 지시학습 — config `experiments.arm_changes.learning_curve`).
+- **C 의 학습률 탐침**: run 하나 = 학습률 하나. 레시피는 config 목록을 펼치지 못하므로(run 이 정적) 배선 회차가 탐침 점마다 단계와 잎 하나씩(예: 매핑 꼴 `sft.instruct_start.lr_points: {lo, mid, hi}` — 이름은 배선 회차, 값의 정본은 `sft.instruct_start.lr_probe` — D2-0597 Q2-221) 둔다. 고르는 일은 사람(도메인 이득·망각 함께 — 설계 §7.2). 〔판 2〕 탐침 점마다 조각 사슬(§8.1)이 하나씩 — 단계 21 은 배선 회차 S5 가 이름 규칙으로 짓고 레시피 시험이 사슬(조각 i 의 `state`·`point` → 지점 eval → 조각 i+1)을 확인.
 - **본 크기 단계는 `preflight@approved` 를 받게 배선**(레시피 시험이 확인 — cpt 「학습률 탐침 단계는 승인된 점검」과 같은 방식). 점검은 (자료, 모델 모양, 방식)마다 하나: 주 모델 기준 전체(S) · LoRA(S) · C(S_C · 지시 출발 · LoRA) 셋.
-- 흐름: `sft_only`(B0) · `cpt_then_sft`(B1·2×2·학습 곡선) · `instruct_then_rl`(C) · `cpt_sft_rl`(B1 강화학습 — D2-0588 ①)의 `planned` 의 `sft` 가 이 단계들이 된다.
+- 흐름: `sft_only`(B0) · `cpt_then_sft`(B1·2×2·학습 곡선) · `instruct_then_rl`(C) · `cpt_sft_rl`(B1 강화학습 — D2-0588 ①, 〔판 2〕 갈래 이름 `experiments.arms.cpt_then_sft_rl` — 배포 후보 고르기의 B1 쪽)의 `planned` 의 `sft` 가 이 단계들이 된다.
 
 ## 8. 멈춤 기준(D2-0579 [5])
 
-### 8.1 공식 지시 출발(C) — 학습 안 망각 경보
+### 8.1 공식 지시 출발(C) — 지점별 생성 채점 멈춤 기준(정식) · 학습 안 probe(조기 신호)
 
-- **재료 = eval `probe` 산출**(`forgetting_probe` — 같은 출발 모델로 eval 이 미리 렌더하고 기준 점수를 잰 문항; 출발 선언이 `from_tokenizer` 라 렌더는 `render-3` 채팅 틀 보기 우도 ㉡ eval.md §30 ⑦). 경보 벤치 묶음은 생산자(eval)가 정한다 — 이 도구는 받은 묶음의 `part = forgetting_watch` 이고 `in_alarm_avg = true` 인 벤치만 셈(벤치 이름을 코드에 두지 않음). `domain_watch`(개발 기출) 부분은 **보고만**.
-- **계기**: 진행 몫 `eval_points_share`(10%·25%·50% ㉡ config) 의 걸음 round(share × T) 끝마다 지금 가중치로 문항을 채점(cpt §15.8 과 같은 계산 — 프롬프트 토큰 뒤 보기 토큰의 로그 확률 합 → 가장 큰 값 → 순환 평균 → 벤치 정확도 → 경보 평균). 0 지점(출발)의 점수도 같은 run 안에서 같은 코드로 재고 probe 안 eval 기준 점수와 대조(점검 ⑨ 와 같은 조건 — 어긋나면 첫 걸음 전에 멈춤 `preflight_check_failed` 와 같은 사유 표시). 마지막 걸음(1.0)도 재지만 **판정하지 않고 보고만**(config 목록에 없는 지점 — 1.0 을 판정에 넣으려면 사람이 목록에 더함).
-- **판정**: 평균 하락 = 출발 − 지금 > `drop_pp`(2.0) 이고, `ci_excludes_zero = true` 면 문항 짝 bootstrap 95% 구간(벤치 안 문항 재표집 · 반복 1,000 · seed 고정 — cpt 와 같은 계약 상수)이 0 을 덮지 않을 때 **경보**.
-- **경보 때**: 그 지점까지의 재개 상태를 부분 산출 폴더에 쓰고 멈춤 → **`sft_forgetting_alarm`**(human · 2). 계속하려면 `sft.alarm.instruct_start.acknowledged_until_share: <그 몫>` 을 config.local.yaml 에 적고 같은 명령 — 그 몫까지는 다시 경보하지 않고 이어 감. 기계가 학습을 끝내거나 설정을 바꾸지 않는다(D2-0420). 경보 파라미터 전체는 **cache_ignore**(산출 바이트 불변 — 인정 뒤 이어 간 학습 = 끊지 않은 학습, 재개 동일성).
-- **측정 방법이 설계 §4.1 과 다른 점(Q2-225)**: 설계 §4.1 은 지점마다 eval 이 **생성 채점**(render-7)으로 재는 두 단계 흐름(`train --until <몫>` → eval → 다음 몫)을 적었다. 이 계약은 **학습 안 채팅 틀 보기 우도**(eval probe 재사용 — cpt 경보와 같은 짜임)로 바꿔 쓴다. 까닭: ① 지점마다 단계 셋(학습 조각 · 평가 · 다음 조각)을 이으면 C 한 run(학습 1시간 안쪽 — §18)에 단계가 일곱이 되고 학습률 탐침 셋이면 스물 남짓 ② 경보는 「멈추고 사람이 본다」라 거짓 경보의 비용은 사람의 한 번 봄 ③ 생성 채점 쪽 망각은 어차피 `final` 을 eval 이 같은 생성 채점으로 재고 고르기 규칙(설계 §7.2a 8 — A0 대비 5%p)이 막는다. 위험: 응답 꼴 학습(「짧은 근거 + 답 줄」)이 첫 토큰 보기 우도를 생성 채점과 다르게 움직일 수 있다 → `final` 의 학습 안 점수(1.0 지점)와 eval 생성 채점 망각 점수를 보고에 나란히 싣고 차가 `eval.validity.render_gap_pp`(10%p)를 넘으면 「경보 측정 불일치」로 표시(verdict 보고 — VD 회차). 사람이 생성 채점을 원하면(Q2-225 (나)) 지점 산출 역할을 더하는 새 명령(§3)으로.
+> 〔판 2 — 사람 결정 D2-0597, Q2-225 닫힘〕 판 1 은 이 멈춤 기준을 학습 안 채팅 틀 보기 우도로 바꿔 적었다(Q2-225 추천 (가)). 사람은 **D2-0579 [5] 대로 생성 채점이 정식 멈춤 기준, 학습 중 보기 우도 probe 는 조기 신호(보조)** 로 정했다 — 설계 §4.1 의 두 단계 흐름(지점마다 학습을 끊고 eval 이 생성 채점 → 다음 조각)으로 되돌린다. 아래가 그 명령 꼴이다.
+
+**① 조각 사슬**(C run 하나 = 학습률 하나):
+
+| 순서 | 단계 | 명령 · 입력 | 끝 지점 |
+|---|---|---|---|
+| 1 | 조각 1 | `train-part`(이음 없음) | 진행 몫 s₁ = `alarm_points[0]`(0.10) |
+| 2 | 지점 평가 1 | eval `evaluate` — `point`(조각 1) 를 망각 감시 벤치 묶음으로 **생성 채점**(render-7 · 생각 끔 · 탐욕 1회 · `extract-2` · 분모 전체 — eval.md §27) | — |
+| 3 | 조각 2 | `train-part` + 이음 넷(`resume` = 조각 1 `state` · `alarm_model` = 조각 1 `point` · `alarm_results` = 지점 평가 1 · `alarm_reference` = 출발 모델의 같은 묶음 같은 채점) — **시작 전 검사에서 s₁ 판정** | s₂(0.25) |
+| 4·5 | 지점 평가 2 → 조각 3(s₂ 판정) | 위와 같음 | s₃(0.50) |
+| 6·7 | 지점 평가 3 → 마지막 조각 `train`(s₃ 판정) + 이음 넷 | `train` | 1.0 — 산출 `final` |
+
+- 조각 끝은 입력으로 정해진다(레시피에 리터럴 자리가 없으므로 — 조건은 입력 존재로): 이음이 없으면 첫 지점, 있으면 `resume` 의 `state.json.until_share` 다음 지점, 마지막 지점에서 받은 `train-part` 는 `param_invalid`(「마지막 경보 지점 뒤는 train 으로」). 일정(예열·감쇠)은 **전체 걸음 T 기준 하나** — 조각으로 끊어도 각 지점 가중치는 끊지 않은 학습의 같은 걸음 가중치와 같다(재개 동일성 §9 — 한 장 바이트 같음 · 여러 장 허용오차). 그래서 조각 사슬의 `final` 은 끊지 않은 학습과 같은 학습이다.
+- 출발 모델의 같은 채점(`alarm_reference`) = A0 기준점 평가의 그 묶음(같은 모델 — 짝이면 기준점 단계 산출을 그대로 묶음, `deploy_start` 가 다른 모델이면 그 모델의 기준점 평가). 망각 감시 벤치 묶음 = cpt 경보와 같은 집합(cpt.md §15.8 — 벤치 이름은 코드에 두지 않고 배선이 묶음, 레시피 시험이 eval `probe` 의 `in_alarm_avg` 벤치와 같은 집합인지 확인).
+
+**② 판정**(조각 2 이후의 시작 전 검사 `alarm.drop` — 정식 멈춤 기준):
+- 지점 평균 = 받은 `alarm_results` 묶음(벤치마다 하나)의 **정확도 단순 평균**(분모 = 채점 대상 전체 — 추출 실패 = 오답), 출발 평균 = `alarm_reference` 의 같은 평균. 하락 = 출발 − 지점 > `drop_pp`(2.0) 이고 `ci_excludes_zero = true` 면 **문항 짝 bootstrap 95% 구간**(벤치 안 같은 `item_id` 끼리 짝 · 벤치별 재표집 · 반복 1,000 · seed 고정 — cpt §15.8 과 같은 계약 상수)이 0 을 덮지 않을 때 **경보**.
+- **경보 때**: 이 조각은 시작하지 않는다(산출 없음 — 앞 조각의 `point`·`state` 는 그대로) → **`sft_forgetting_alarm`**(human · 2). 계속하려면 `sft.alarm.instruct_start.acknowledged_until_share: <그 몫>` 을 config.local.yaml 에 적고 같은 단계를 다시 — 그 몫까지는 판정하지 않음. 멈추려면 학습률 등을 바꿔 새로 돌림. 기계가 학습을 끝내거나 설정을 바꾸거나 다른 단계를 다시 돌리지 않는다(D2-0420 · D2-0048).
+- 1.0 지점(`final`)은 판정하지 않고 보고만(config 목록에 없는 지점 — 끝난 모델의 망각은 eval 이 같은 생성 채점으로 재고 배포 후보 고르기 규칙 — A0 대비 5%p, 설계 §7.2a — 이 막음).
+
+**③ 조기 신호 — 학습 안 probe(보조 · 보고만)**:
+- 재료 = eval `probe` 산출(`forgetting_probe` — 출발 선언이 `from_tokenizer` 라 `render-3` 채팅 틀 보기 우도 ㉡ eval.md §30 ⑦). 조각마다 시작(첫 조각은 0 지점 — 점검 ⑨ 와 같은 조건으로 eval 기준 점수와 대조, 어긋나면 첫 걸음 전에 `preflight_check_failed`)과 끝 지점에서 채점(cpt §15.8 과 같은 계산). 벤치는 `part = forgetting_watch` · `in_alarm_avg = true`, `domain_watch`(개발 기출)는 보고만.
+- **멈추지 않는다** — 값은 measure `sft.forgetting_probe` 와 `state.json` 에 싣고, 하락이 `drop_pp` 를 넘으면 logs 에 「조기 신호」 한 줄(사람이 지점 평가를 기다리지 않고 볼 수 있게). 다음 조각의 판정은 생성 채점으로만.
+- **두 측정의 차**: 조각 i+1 은 지점 s_i 의 probe 하락(`state.json`)과 생성 채점 하락(`alarm_results`)을 함께 가지므로 measure `sft.alarm_check` 에 둘을 나란히 싣는다. 차가 `eval.validity.render_gap_pp`(10%p)를 넘는지의 표시는 보고(verdict VD — 「조기 신호 측정 불일치」), 이 도구는 판정에 쓰지 않음.
+
+**④ 정체**(감사 TC3 — D2-0595 의 교훈: 실행 열쇠 밖 설정이 측정값을 바꾸지 않게): 경보 파라미터를 둘로 가름 — `alarm_points`(= `eval_points_share` — 조각 끝·지점 걸음을 정하므로 **실행 열쇠 안**) · `alarm_judge`(`drop_pp`·`ci_excludes_zero`·`acknowledged_until_share` — 판정·인정만이라 **cache_ignore**). 판정 결과(경보 여부·문턱·인정)는 **logs 에만**, measure 에는 입력에서 정해지는 측정값(지점 평균·출발 평균·하락·구간·probe 값)만 싣는다 — 같은 실행 열쇠면 measures 바이트가 같다.
 
 ### 8.2 기반 출발 본 학습 — 5% 파일럿 확인
 
 - **파일럿 run** = 같은 단계 설정에 `records_share = sft.alarm.base_start_pilot.pilot_share`(0.05)만 바꾼 `train`(같은 lr·바퀴·걸음 — 자료만 5%, §5 표집). 산출 `final` 을 eval 이 개발 기출 804(eval.md §27.5 의 열린 개발 몫 두 묶음 ㉡)를 **생성 채점**(render-7·생각 끔·분모 전체)한다.
-- **본 run 의 시작 전 검사**(입력 셋을 주면): `pilot_model`(파일럿 `final`)·`pilot_results`(그 모델의 개발 기출 생성 채점 묶음)·`reference_results`(A0 의 같은 묶음 같은 채점). precheck **`edges.pilot_same`**: 파일럿 `checkpoint.json.training` 의 `records`·`init`·`chat_source` content_id 가 이 run 과 같고, 파라미터 열쇠(`params_digest` — `records_share`·cache_ignore 를 뺀 실행 열쇠 파라미터)가 같음 · `pilot_results` 의 `bundle.model_content_id` = 파일럿 content_id · **`edges.reference_is_pair`**: `reference_results` 의 모델 = 이 run 의 `chat_source`(짝 A0 의 반입 산출 — 같은 content_id) · 두 결과 묶음의 `eval_suite_content_id` 집합·`render.id = render-7`·생각 끔·`extract_ref`·`gen_config` 가 같음 · `dropped_items` 집합이 같음. 어긋나면 **`pilot_mismatch`**(input · 2).
-- **판정**: 격차 = A0 정확도 − 파일럿 정확도(두 묶음 문항을 합친 점 추정 — 분모 = 채점 대상 전체)가 `exam_gap_pp`(5.0)를 **넘으면** `sft_pilot_gap`(human · 2 — 멈춤이 아니라 확인: 연구 갈래는 A0 를 넘는 게 목적이 아니라 B1 − B0 을 재는 것, 설계 §4.2). 계속하려면 config.local.yaml 에 `sft.alarm.base_start_pilot.acknowledged_pilot: <파일럿 content_id 앞 12자>`(제안 키 — §20; 그 파일럿에만 묶인 인정이라 다른 파일럿으로 옮겨 가지 않음). 경보 키는 cache_ignore.
+- **본 run 의 시작 전 검사**(입력 셋을 주면): `pilot_model`(파일럿 `final`)·`pilot_results`(그 모델의 개발 기출 생성 채점 묶음)·`reference_results`(A0 의 같은 묶음 같은 채점). precheck **`edges.pilot_same`**: 파일럿 `checkpoint.json.training` 의 `records`·`init`·`chat_source` content_id 가 이 run 과 같고, 파일럿 대조 열쇠(**`pilot_digest`** — 실행 열쇠 파라미터에서 `records_share`·**`seed`**·cache_ignore 를 뺀 것)가 같음(〔판 2 — 감사 TC4〕 판 1 은 시드를 빼지 않아 둘째 시드 본 run 이 언제나 `pilot_mismatch` 였음 — 파일럿 하나가 시드 둘의 본 학습을 함께 확인한다. 파일럿의 5% 표집·기록 순서는 파일럿 시드의 것이고, 확인하는 것은 「이 레시피(자료·출발·학습 설정)가 A0 에 크게 못 미치지 않는가」라 시드에 달리지 않음) · `pilot_results` 의 `bundle.model_content_id` = 파일럿 content_id · **`edges.reference_is_pair`**: `reference_results` 의 모델 = 이 run 의 `chat_source`(짝 A0 의 반입 산출 — 같은 content_id) · 두 결과 묶음의 `eval_suite_content_id` 집합·`render.id = render-7`·생각 끔·`extract_ref`·`gen_config` 가 같음 · `dropped_items` 집합이 같음. 어긋나면 **`pilot_mismatch`**(input · 2).
+- **판정**: 격차 = A0 정확도 − 파일럿 정확도(두 묶음 문항을 합친 점 추정 — 분모 = 채점 대상 전체)가 `exam_gap_pp`(5.0)를 **넘으면** `sft_pilot_gap`(human · 2 — 멈춤이 아니라 확인: 연구 갈래는 A0 를 넘는 게 목적이 아니라 B1 − B0 을 재는 것, 설계 §4.2). 계속하려면 config.local.yaml 에 `sft.alarm.base_start_pilot.acknowledged_pilot: <파일럿 content_id 앞 12자>`(제안 키 — §20; 그 파일럿에만 묶인 인정이라 다른 파일럿으로 옮겨 가지 않음). 경보 키는 cache_ignore. 〔판 2 — 감사 TC3〕 measure 에는 측정값(파일럿·A0 정확도·격차)만 싣고 문턱(`exam_gap_pp`)·판정·인정은 logs 에만(같은 실행 열쇠면 measures 바이트가 같게 — D2-0595 의 교훈).
 - **어느 단계가 확인을 받나**: 도구는 「본 학습인가」를 모른다 — **입력 셋이 있으면 확인**한다(조건은 입력 존재로). B0·B1 의 본 단계에 파일럿 셋을 묶는 것은 배선이고 레시피 시험이 확인한다(시범 짧은 지시학습·학습 곡선은 그 자체가 시범 규모라 묶지 않음).
 - 같은 파일럿에서 respgen 의 분포 격차(`respgen.gap`)·추출 실패율·응답 길이를 함께 보고(설계 §4.2 끝 — eval·respgen 측정의 옮김, 보고 회차).
 
@@ -149,7 +184,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 - 약 `resume_every_steps`(config 제안 `sft.training.resume_every_steps` — cache_ignore) 걸음마다 모델(또는 어댑터)·옵티마이저·난수·데이터 위치(바퀴·걸음)를 `_partial/<열쇠>/state/` 에 쓰고 최근 둘만 둠(cpt §15.7 과 같은 자리·같은 완료 표지 `state/progress.json`). 같은 명령을 다시 돌리면 마지막 상태에서 이어 감(실행 열쇠가 같아야). 경보 멈춤 지점의 상태도 같은 자리.
 - **재개 동일성**: 한 장 경로는 끊고 이은 학습의 가중치가 끊지 않은 학습과 바이트 같음 · 여러 장은 손실 곡선 허용오차(cpt §13.5). 같은 `num_gpus` 로만 이어 감.
-- 학습 상태를 산출로 내지 않는다(cpt `stable` 의 `train_state` 같은 이음 자리 없음 — 지시학습은 한 run 이 짧아 둘로 나눌 일이 없음).
+- ~~학습 상태를 산출로 내지 않는다~~ → 〔판 2〕 **C 의 조각만** 학습 상태를 산출로 낸다 — `train-part` 의 `state`(sft_state — cpt `stable` 의 `train_state` 와 같은 꼴·같은 완료 표지, §14). 다음 조각은 `resume` 으로 받아 이어 감(precheck `edges.resume_same` — `state.json` 의 `records`·`init`·`chat_source` content_id · `params_digest`(실행 열쇠 파라미터 전부 — cache_ignore 만 뺌) · `num_gpus` 가 이 run 과 같음, 어긋나면 `resume_mismatch`). 다른 갈래는 그대로 한 run(나눌 까닭이 없음).
 
 ## 10. 내보내기 — 체크포인트 꼴
 
@@ -188,23 +223,25 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 |---|---|---|---|
 | `training_method` | `full` \| `lora` | 전체 run `base_model.training_method` · LoRA run `sft.lora_arm.training_method`·`sft.instruct_start.training_method` | 안 |
 | `lora` | `{r ≥ 1, alpha > 0, targets, dropout ∈ [0,1)}` \| null | `sft.lora_arm.adapter` · `sft.instruct_start.adapter` | 안 |
-| `lr` | float > 0 | 전체 `sft.training.lr`(제안 · Q2-226) · LoRA `sft.lora_arm.lr` · C 탐침 점 잎(배선) | 안 |
+| `lr` | float > 0 | 전체 `sft.training.lr`(제안 — 값은 D2-0597 Q2-226 확정) · LoRA `sft.lora_arm.lr` · C 탐침 점 잎(배선) | 안 |
 | `epochs` | int ≥ 1 | 전체 `sft.epochs` · LoRA `sft.lora_arm.epochs` · C `sft.instruct_start.epochs` | 안 |
-| `records_per_step` | int ≥ 1, G 의 배수 \| null(null 이면 `param_value_missing`) | 전체 `sft.training.records_per_step`(제안 · Q2-226) · LoRA `sft.lora_arm.grad_accum` · C `sft.instruct_start.records_per_step`(제안) | 안 |
-| `schedule` | `{warmup_share ∈ [0, 0.5), decay: linear \| cosine, floor_share ∈ [0,1)}` | `sft.training.schedule`(제안 · Q2-226 — LoRA·C 도 같은 덩이를 읽음) | 안 |
+| `records_per_step` | int ≥ 1, G 의 배수 \| null(null 이면 `param_value_missing`) | 전체 `sft.training.records_per_step`(제안 — 값은 D2-0597 Q2-226 확정) · LoRA `sft.lora_arm.grad_accum` · C `sft.instruct_start.records_per_step`(제안) | 안 |
+| `schedule` | `{warmup_share ∈ [0, 0.5), decay: linear \| cosine, floor_share ∈ [0,1)}` | `sft.training.schedule`(제안 — 값은 D2-0597 Q2-226 확정 · LoRA·C 도 같은 덩이를 읽음) | 안 |
 | `seq_len` | int | `sft.training.seq_len`(제안 8,192) | 안 |
 | `seed` | int | 갈래 덩이의 시드 잎(배선 — CPT 시드와 짝) | 안 |
-| `records_share` | float ∈ (0, 1] · 기본 1.0 | 파일럿 `sft.alarm.base_start_pilot.pilot_share` · 시범 `sft.training.short_share`(제안 · Q2-227) | 안(1.0 이면 칸 없음) |
+| `records_share` | float ∈ (0, 1] · 기본 1.0 | 파일럿 `sft.alarm.base_start_pilot.pilot_share` · 시범 `sft.training.short_share`(제안 — 값은 D2-0597 Q2-227 확정) | 안(1.0 이면 칸 없음) |
 | `init_point_tokens` | int \| null | 학습 곡선 지점(배선 — cpt `points` 의 tokens_seen) | 안 |
 | `generation_template_required` | bool | `sft.generation_template_required`(D2-0045) | 안 |
 | `num_gpus`·`gpu_memory_gb`·`train_memory_headroom_share` | — | `compute.*`(cpt §14 와 같은 배선) | 안(cpt 와 같은 규칙) |
 | `gpu_peak_tflops` | float | `compute.gpu_peak_bf16_tflops` | cache_ignore(보고용 — preflight 만) |
 | `memory` | `{activation_checkpointing, fused_loss}` | `sft.training.memory`(제안) | 안 |
 | `resume_every_steps` | int | `sft.training.resume_every_steps`(제안) | cache_ignore |
-| `alarm` | `{eval_points_share[], drop_pp, ci_excludes_zero, acknowledged_until_share}` | `sft.alarm.instruct_start` | cache_ignore |
-| `pilot_gate` | `{exam_gap_pp, acknowledged_pilot}` | `sft.alarm.base_start_pilot.exam_gap_pp`·`acknowledged_pilot`(제안) | cache_ignore |
+| `alarm_points` 〔판 2〕 | float[] — 오름차순·(0,1) 안(C 만 — 다른 갈래가 받으면 무시하지 않고 `param_invalid`) | `sft.alarm.instruct_start.eval_points_share` | **안**(조각 끝·지점 걸음을 정함 — 감사 TC3) |
+| `alarm_judge` 〔판 2〕 | `{drop_pp, ci_excludes_zero, acknowledged_until_share}` | `sft.alarm.instruct_start.drop_pp`·`ci_excludes_zero`·`acknowledged_until_share` | cache_ignore(판정·인정만 — 결과는 logs) |
+| `pilot_gate` | `{exam_gap_pp, acknowledged_pilot}` | `sft.alarm.base_start_pilot.exam_gap_pp`·`acknowledged_pilot`(제안) | cache_ignore(판정·인정만 — 〔판 2〕 문턱은 measure 에 싣지 않음) |
 | `sample` | 표본 실행(`--limit` — 기록 앞 N 개 · 걸음 상한) | spine | 표본 판 |
 
+- 〔판 2〕 판 1 의 `alarm` 한 덩이(전체 cache_ignore)는 위 둘로 갈랐다 — 지점 목록은 산출(조각 끝·measure 의 지점 걸음)을 정하므로 정체 안이어야 한다(감사 TC3). 대조 열쇠 둘: `params_digest`(실행 열쇠 파라미터 전부 — 이음 대조) · `pilot_digest`(`records_share`·`seed` 를 더 뺌 — 파일럿 대조, §8.2).
 - 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 후보를 바꿔도 끝난 sft run 의 열쇠가 그대로; 모델은 입력 산출의 content_id 로 열쇠에 듦).
 - 같은 뜻 두 표현 금지: `sft.lora_arm.grad_accum`(뜻 = 걸음당 기록 수)을 새 이름으로 옮기지 않는다 — 이름과 뜻이 갈린 사실을 이 표와 config 주석에 적음.
 
@@ -217,7 +254,8 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 기록 | `records.roles` · `records.no_think` · `records.response_nonempty` · `records.too_long_share`(§5) · `template.prefix_consistent` · `template.mask_agrees`(§4.3 — preflight ① 과 같은 함수, train 도 시작 전에 전수로 다시 돎: 승인 뒤 틀이 바뀌는 길을 막음) | `input_invalid` · `records_too_long` · `template_not_prefix` · `mask_mismatch` |
 | 틀 | `template.marked_known`(`TPL_MARKS_V1`) · `template.thinking_off_supported` · `edges.chat_source_required` · `edges.chat_source_vocab` | `template_unmarked` · `param_value_not_implemented` · `chat_source_required` · `chat_source_mismatch` |
 | 체크포인트 | `init.shape`(checkpoint 타입 checks + `checkpoint.tokenizer_line_matches`) · `init.declaration_present`(선언 칸 — 없으면 기반 출발로 봄) | `input_invalid` · `model_declaration_missing` |
-| 경보 | `inputs.probe_for_instruct_start`(init 선언 `from_tokenizer` 이고 `init.mode = pretrained` 면 `probe` 필수) · `edges.probe_same`(probe.json `init` = init content_id · `tokenizer_line` = 산출 줄 · `render` = init 선언에 맞는 렌더 · 토큰 id < 어휘 — cpt 의 `probe.tokenizer_line_matches` 와 같은 식) · `params.alarm_shares`(오름차순·(0,1) 안) | `probe_required` · `input_invalid` · `param_invalid` |
+| 경보 — 조기 신호 | `inputs.probe_for_instruct_start`(init 선언 `from_tokenizer` 이고 `init.mode = pretrained` 면 `probe` 필수) · `edges.probe_same`(probe.json `init` = init content_id · `tokenizer_line` = 산출 줄 · `render` = init 선언에 맞는 렌더 · 토큰 id < 어휘 — cpt 의 `probe.tokenizer_line_matches` 와 같은 식) · `params.alarm_shares`(오름차순·(0,1) 안) | `probe_required` · `input_invalid` · `param_invalid` |
+| 〔판 2〕 경보 — 정식(조각 사이) | `inputs.alarm_quad`(이음 넷은 함께 · `train-part` 는 지시 출발만 · 마지막 지점 뒤 `train-part` 거부) · **`edges.resume_same`**(§9) · **`edges.alarm_same`**: `alarm_model` 의 `checkpoint.json.training.segment_key` = `state.json.segment_key`(같은 조각이 쓴 열쇠 — 조각의 `params_digest`·`until_share`·입력 content_id 들의 sha256) 이고 `step` 같음 · `alarm_results` 마다 `bundle.model_content_id` = `alarm_model` content_id · `alarm_reference` 마다 모델 = `init` content_id · 두 쪽 `eval_suite_content_id` 집합 같음 · `render.id = render-7`·생각 끔·`extract_ref`·`gen_config` 같음 · `dropped_items` 집합 같음 · **`alarm.drop`**(§8.1 ② — 판정, 인정 몫까지는 건너뜀) | `input_invalid` · `param_invalid` · `resume_mismatch` · `alarm_mismatch` · `sft_forgetting_alarm` |
 | 파일럿 | `edges.pilot_same` · `edges.reference_is_pair` · `pilot.gap`(§8.2) | `pilot_mismatch` · `sft_pilot_gap` |
 | 점검 | `edges.preflight_same`(§11) | `preflight_mismatch` |
 | 파라미터 | `params.values`(lr·epochs·share 범위 · `records_per_step` null 아님·G 의 배수) · `params.lora_fit`(cpt §15.24 ⑨ 와 같음) · `params.schedule` | `param_invalid` · `param_value_missing` · `param_value_not_implemented` |
@@ -226,14 +264,15 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 ## 14. 사후 검사 · 타입(types.toml 제안 — 구현 회차가 시험과 한 커밋; record 문자열·checks 는 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
 
-- **`final` = 기존 `checkpoint_native`**(새 타입 없음 — eval `model_native`·rl·verdict 가 지금 꼴 그대로 받음). `checkpoint.json` 선택 칸 **`training`** 을 넓힘(cpt C-lora 가 `{method, lora, scale, adapter_sha256}` 로 더하는 칸과 같은 자리): sft 는 `{kind: "sft", method, lora?, scale?, adapter_sha256?, records, records_share, chat_source, template{official_sha256, marks_ref}, params_digest}`(content_id 들 · `params_digest` = 실행 열쇠 파라미터 가운데 `records_share`·cache_ignore 를 뺀 것의 sha256 16진 — §8.2 의 대조 열쇠). 선택 폴더 `adapter/`. 칸이 없는 옛 산출은 그대로 통과(`checkpoint.meta_shape` 의 선택 키 규칙).
-- **`sft_trace`(새 · 뿌리)**: files `trace.jsonl`·`data_order.json`. 줄 = `{step, epoch, records, tokens, loss_tokens, loss, lr, grad_norm, clipped, step_seconds}` · `data_order.json` = `{seed, order_rule: "sft-order-1", records_used, records_share, epochs, records_per_step, steps, dropped_tail[], too_long, epoch_order_sha256[]}`. checks `trace.sft_shape`(걸음 1 부터 빈틈없이 · loss 유한 · 줄마다 records = R) · `trace.sft_order`(steps = epochs × ⌊records_used ÷ R⌋ = 마지막 줄 step). requires 없음. (`train_trace` 를 다시 쓰지 않는 까닭: 그 타입의 `sequences = step × 스텝당 시퀀스 수` 검사는 걸음이 시퀀스 수로 고정된 사전학습 꼴이라 기록 걸음과 맞지 않음.)
+- **`final` = 기존 `checkpoint_native`**(새 타입 없음 — eval `model_native`·rl·verdict 가 지금 꼴 그대로 받음). `checkpoint.json` 선택 칸 **`training`** 을 넓힘(cpt C-lora 가 `{method, lora, scale, adapter_sha256}` 로 더하는 칸과 같은 자리): sft 는 `{kind: "sft", method, lora?, scale?, adapter_sha256?, records, records_share, chat_source, template{official_sha256, marks_ref}, params_digest, pilot_digest, segment_key?, until_share?}`(content_id 들 · 〔판 2〕 `params_digest` = 실행 열쇠 파라미터 전부(cache_ignore 만 뺌)의 sha256 16진 — 이음 대조 · `pilot_digest` = 거기서 `records_share`·`seed` 를 더 뺀 것 — §8.2 의 파일럿 대조 · `segment_key`·`until_share` = `train-part` 의 `point` 만 — §8.1). 선택 폴더 `adapter/`. 칸이 없는 옛 산출은 그대로 통과(`checkpoint.meta_shape` 의 선택 키 규칙). 〔판 2 — 감사 TC13〕 LoRA 산출은 이 꼴(병합 가중치 + `adapter/`)이고 types.toml 의 자리표시 `checkpoint_lora`(convert_to checkpoint_hf)는 쓰지 않는다 — S1 이 types.toml 을 고칠 때 그 항목에 「쓰지 않음(LoRA 산출 = checkpoint_native + adapter/ — sft.md §6.2·cpt.md §15.24 ⑤)」 주석을 같은 커밋에(이 회차는 types.toml 을 고치지 않음 — spine 자료 파일).
+- **`sft_trace`(새 · 뿌리)**: files `trace.jsonl`·`data_order.json`. 줄 = `{step, epoch, records, tokens, loss_tokens, loss, lr, grad_norm, clipped, step_seconds}` · `data_order.json` = `{seed, order_rule: "sft-order-1", records_used, records_share, epochs, records_per_step, steps, dropped_tail[], too_long, epoch_order_sha256[]}`. checks `trace.sft_shape`(걸음 1 부터 빈틈없이 · loss 유한 · 줄마다 records = R) · `trace.sft_order`(steps = epochs × ⌊records_used ÷ R⌋ · 마지막 줄 step = steps(`train`) 또는 round(`until_share` × steps)(〔판 2〕 `train-part` — `data_order.json` 에 `until_share` 칸, 이어 간 조각의 trace 는 앞 조각 줄을 이어 실음)). requires 없음. (`train_trace` 를 다시 쓰지 않는 까닭: 그 타입의 `sequences = step × 스텝당 시퀀스 수` 검사는 걸음이 시퀀스 수로 고정된 사전학습 꼴이라 기록 걸음과 맞지 않음.)
+- 〔판 2〕 **`sft_state`(새 · 뿌리)**: files `state.json`·`state/`(cpt `train_state` 와 같은 자리 꼴 — 모델(또는 어댑터)·옵티마이저·난수·데이터 위치, 완료 표지 `state/progress.json`). `state.json = {records, init, chat_source, params_digest, segment_key, until_share, step, steps, num_gpus, format, probe{share, avg, drop_pp, by_bench}}`(probe 칸 = 그 지점의 조기 신호 값 — 다음 조각의 `sft.alarm_check` 가 나란히 싣는 재료). check `state.sft_shape`(키 · `until_share` ∈ (0,1) · step = round(until_share × steps) · progress.json step 같음). requires 없음(이음 대조는 소비자 `edges.resume_same`·`edges.alarm_same`). `train_state` 를 다시 쓰지 않는 까닭: 그 타입의 `phase_at_end`·토큰 걸음 칸은 사전학습 일정 꼴.
 - **`sft_preflight`(새 · 뿌리)**: files `report.json`·`plan.json` — `cpt_preflight` 와 같은 꼴(`checks{<번호>: pass | report}` · fail 값 없음 · `measures` · `inputs{records, init, chat_source}` · `params_digest` · `equipment{…}`). check `preflight.shape`. requires 없음(대조는 소비자 `edges.preflight_same`).
-- **도구 범위 사후 검사**: §10 의 `sft.*` 넷과 LoRA 둘 · `sft.schedule_recompute` · `sft.ledger_balanced`(혼합 기록 수 = 표집 밖 + 길이 초과 + 쓴 기록, 바퀴별 버린 나머지 합 = 장부) · `sft.alarm_points_listed`(measure 의 경보 지점 걸음 = round(share × T)).
+- **도구 범위 사후 검사**: §10 의 `sft.*` 넷과 LoRA 둘 · `sft.schedule_recompute` · `sft.ledger_balanced`(혼합 기록 수 = 표집 밖 + 길이 초과 + 쓴 기록, 바퀴별 버린 나머지 합 = 장부) · `sft.alarm_points_listed`(〔판 2〕 measure `sft.forgetting_probe` 의 지점 걸음 = round(share × T) · `train-part` 의 마지막 걸음 = round(`until_share` × T) — 지점 목록 `alarm_points` 는 정체 안이라 같은 열쇠면 같은 값).
 
 ## 15. measures
 
-`sft.records{in, picked, too_long, used, dropped_tail[], bucket_share{domain, general, safety}}` · `sft.tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}` · `sft.steps{T, warmup, records_per_step}` · `sft.loss{first, last, start_response_nll}` · `sft.forgetting_watch{baseline, points[{share, step, avg, drop_pp, ci, by_bench}]}`(C — 경보 여부와 무관하게 같은 값, 인정 기록은 logs 에만) · `sft.domain_watch{baseline, points[…]}`(C — 보고만) · `sft.pilot_gap{pilot, reference, gap_pp, threshold_pp}`(파일럿 셋을 받은 run) · `sft.lora{r, alpha, targets, dropout, trainable_params, trainable_share}`(전체 학습이면 null) · `sft.engine{torch, flash_attn, num_gpus, dtype, fused_loss, activation_checkpointing}` · `sft.throughput{tok_s, mfu, step_seconds_p50}`.
+`sft.records{in, picked, too_long, used, dropped_tail[], bucket_share{domain, general, safety}}` · `sft.tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}` · `sft.steps{T, warmup, records_per_step}` · `sft.loss{first, last, start_response_nll}` · 〔판 2〕 `sft.alarm_check{share, start_avg, point_avg, drop_pp, ci, by_bench, probe_drop_pp}`(이음 넷을 받은 조각 — 정식 판정의 재료 측정값: 생성 채점 지점·출발 평균과 앞 조각의 조기 신호 하락을 나란히. 경보 여부·문턱·인정은 logs 에만) · `sft.forgetting_probe{baseline, points[{share, step, avg, drop_pp, ci, by_bench}], domain{baseline, points[…]}}`(C — 조기 신호, 조각마다 그 조각의 시작·끝 지점) · `sft.pilot_gap{pilot, reference, gap_pp}`(파일럿 셋을 받은 run — 〔판 2〕 판 1 의 `threshold_pp` 는 뺌, 문턱은 logs) · `sft.tokens.boundary_straddle` · `sft.records.render_trimmed`(§4.3) · `sft.lora{r, alpha, targets, dropout, trainable_params, trainable_share}`(전체 학습이면 null) · `sft.engine{torch, flash_attn, num_gpus, dtype, fused_loss, activation_checkpointing}` · `sft.throughput{tok_s, mfu, step_seconds_p50}`.
 
 ## 16. 오류(recovery 재료 — tool.toml `[errors]` 는 S1)
 
@@ -245,7 +284,9 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | `template_not_prefix` · `mask_mismatch` | input · 2 | 「기록 <n>건에서 학습 렌더의 손실 밖 머리가 평가 렌더와 다르거나 응답 구간 두 판정이 어긋났습니다(id 목록 logs). 틀 표의 사본이 공식 틀과 같은지 확인합니다」 |
 | `records_too_long` | input · 2 | 「seq_len <L> 를 넘는 기록이 <몫>% 로 상한 0.5% 를 넘습니다. config sft.training.seq_len 을 늘리거나 mix 의 sft.mix.long_response_max_tokens 로 혼합에서 거릅니다」 |
 | `probe_required` | input · 2 | 「공식 지시 모델에서 출발하는 지시학습은 망각 경보 문항(eval probe — 같은 출발 모델)이 필요합니다(D2-0579 [5])」 |
-| `sft_forgetting_alarm` | human · 2 | 「진행 <몫> 지점에서 일반 능력 평균이 출발보다 <x>%p 낮습니다(구간 <lo, hi> · 벤치별 <…>). 계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: <몫> 을 적고 같은 명령을, 멈추려면 학습률 등을 바꿔 새로 돌립니다」 |
+| `sft_forgetting_alarm` | human · 2 | 〔판 2〕 「진행 <몫> 지점 모델의 일반 능력(생성 채점 평균)이 출발보다 <x>%p 낮습니다(구간 <lo, hi> · 벤치별 <…> · 학습 안 조기 신호 <y>%p). 다음 조각을 시작하지 않았습니다. 계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: <몫> 을 적고 같은 단계를, 멈추려면 학습률 등을 바꿔 새로 돌립니다」 |
+| `resume_mismatch` 〔판 2〕 | input · 2 | 「이어 받은 학습 상태가 이 단계와 다른 자료·출발·설정·장 수로 만든 것입니다(<칸>). 같은 사슬의 앞 조각 상태를 묶습니다」 |
+| `alarm_mismatch` 〔판 2〕 | input · 2 | 「지점 평가 결과가 앞 조각의 지점 모델을 잰 것이 아니거나, 출발 모델의 같은 묶음·같은 채점(생성 채점·생각 끔)이 아닙니다(<어긋난 칸>)」 |
 | `pilot_mismatch` | input · 2 | 「파일럿 입력이 이 run 과 같은 자료·출발·설정으로 만든 것이 아니거나, 비교 결과가 짝 공식 지시 모델의 같은 채점이 아닙니다(<어긋난 칸>)」 |
 | `sft_pilot_gap` | human · 2 | 「5% 파일럿의 개발 기출이 공식 지시 모델보다 <x>%p 낮습니다(기준 5%p). 레시피를 바꿀지 그대로 갈지 정한 뒤, 그대로 가려면 config.local.yaml 에 sft.alarm.base_start_pilot.acknowledged_pilot: <파일럿 id 앞 12자> 를 적습니다」 |
 | `preflight_mismatch` | input · 2 | 「승인된 출발 전 점검이 이 run 과 다른 자료·모델 모양·장비 설정으로 만든 것입니다(<칸>). 같은 설정으로 preflight 를 다시 돌려 승인합니다」 |
@@ -256,12 +297,12 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 - **판단: 같은 계열을 쓴다.** 지시학습은 사전학습과 같은 모델·같은 장비·같은 원칙(전체 매개변수·bf16 + fp32 상태·FSDP2·정확 계산 절감·결정성 범위·재개 동일성)이고, 다른 것은 자료 길(binidx → 렌더한 토큰 + 손실 가림)·걸음 단위(토큰 → 기록)·일정(구간·병합 없음)뿐이다. 엔진을 따로 지으면 같은 결정성·메모리 식·재개 규칙을 두 번 검증해야 한다.
 - **자리(설계 범위)**: 공용 학습 엔진 패키지 **`packages/pmodel-train`**(새 — `packages/pmodel-gen`·`pmodel-verify` 와 같은 꼴: 도구는 `_vendor/` 기계 사본으로 실음, 머리 sha = 몸, 사본 판 = 정본 판이면 바이트 같음, 뒤처짐은 보고만). 담는 것: FSDP2 감싸기 · 가변 길이 경계 주의 · 가림 손실(융합 조각 포함) · 활성값 재계산 · 재개 상태 · 망각 문항 채점 · 메모리 식 · **LoRA 감싼 선형·병합·어댑터 저장**.
-- **cpt 는 지금 고치지 않는다**: 첫 사본은 S1 이 `tools/cpt/src/pmodel_cpt/engines/`(fsdp·lossfn·state)와 cpt 의 망각 채점을 **읽어 복사**해 만든다(cpt src 불변 — cpt 산출 열쇠·진행 중인 cpt 구현 회차에 영향 없음). cpt 가 이 패키지로 옮겨 탈지는 cpt 의 다음 판 올림 때 그 계약이 정한다. **LoRA 모듈은 한 번만 짓는다** — C-lora 와 S-lora(S3) 가운데 먼저 오는 회차가 `pmodel-train` 에 짓고 다른 쪽이 기계 사본으로 실음(설계 §7.1b 7 「공용 코드는 엔진 공유 규칙대로」). 두 도구의 같은 묶음 손실 동일성은 시험(test-engineer).
+- **cpt 는 지금 고치지 않는다**: 첫 사본은 S1 이 `tools/cpt/src/pmodel_cpt/engines/`(fsdp·lossfn·state)와 cpt 의 망각 채점을 **읽어 복사**해 만든다(cpt src 불변 — cpt 산출 열쇠·진행 중인 cpt 구현 회차에 영향 없음). cpt 가 이 패키지로 옮겨 탈지는 cpt 의 다음 판 올림 때 그 계약이 정한다. **LoRA 모듈은 한 번만 짓는다** — C-lora 와 S-lora(S3) 가운데 먼저 오는 회차가 `pmodel-train` 에 짓고 다른 쪽이 기계 사본으로 실음(설계 §7.1b 7 「공용 코드는 엔진 공유 규칙대로」). 〔판 2〕 **확정 — 사람 결정 D2-0597 의 조율자 선택(감사 TC5)**: LoRA 모듈(감싼 선형 · 병합 · 어댑터 저장)의 자리는 공용 엔진 `packages/pmodel-train` 한 곳, cpt·sft 가 함께 씀. cpt.md §15.24 ④·⑪ 도 같은 문장으로 고쳤다(판 1 의 「이 도구 안의 감싼 선형(추천)」 대체). cpt 가 사본을 실으면 cpt 소스 sha 가 바뀌므로 C-lora 는 끝난 cpt run 이 있으면 `[compat]` 선언으로 「끝남(호환)」을 지킨다(그 회차 몫). 두 도구의 같은 묶음 손실 동일성은 시험(test-engineer).
 - 이 도구는 남의 도구 소스를 import 하지 않는다(cpt·eval 의 식은 `pmodel-train` 사본 또는 이 도구 안 사본으로 — probe 토크나이저 대조처럼).
 
 ## 18. 규모 · 시간 어림
 
-> 가정(어림 — 정본은 preflight `plan.json`): 처리량 = cpt §15.11a 의 MFU 35% 어림 ㉡(tok/s — A100 ×8: 4B 36,200 · 8B 17,800 · 14B 9,900 / H200 ×2: 4B 28,700 · 8B 14,100 · 14B 7,800 — 14B 는 H200 ×2 에서 전체 학습 불가, LoRA 만) · 평가·저장 5% 더함 · 지시학습 토큰 = 프롬프트 + 응답 전부(손실은 응답만이지만 계산은 전부) · LoRA 는 전체와 같은 시간(보수 — cpt §15.24 ⑧) · **혼합 S 의 크기는 아직 없다**(`mix.sft_total_records` null — 사람이 mix 보고를 보고 적음). 아래 S 는 가정 **100만 기록 × 평균 800 토큰**(프롬프트 약 700 — respgen.md §12 의 가정 ㉡ · 새 응답 약 120 ㉡)이다.
+> 가정(어림 — 정본은 preflight `plan.json`): 〔판 2〕 4B·14B 모양 = 고정 판 config.json ㉠(D2-0597 — cpt §15.11a 의 공개 카드 값과 같음, 표 수 그대로) · 처리량 = cpt §15.11a 의 MFU 35% 어림 ㉡(tok/s — A100 ×8: 4B 36,200 · 8B 17,800 · 14B 9,900 / H200 ×2: 4B 28,700 · 8B 14,100 · 14B 7,800 — 14B 는 H200 ×2 에서 전체 학습 불가, LoRA 만) · 평가·저장 5% 더함 · 지시학습 토큰 = 프롬프트 + 응답 전부(손실은 응답만이지만 계산은 전부) · LoRA 는 전체와 같은 시간(보수 — cpt §15.24 ⑧) · **혼합 S 의 크기는 아직 없다**(`mix.sft_total_records` null — 사람이 mix 보고를 보고 적음). 아래 S 는 가정 **100만 기록 × 평균 800 토큰**(프롬프트 약 700 — respgen.md §12 의 가정 ㉡ · 새 응답 약 120 ㉡)이다.
 
 **1억 토큰당 시간** ㉠(위 처리량에서): A100 ×8 — 4B 약 0.8 · 8B 약 1.6 · 14B 약 2.9시간 · H200 ×2 — 4B 약 1.0 · 8B 약 2.1 · 14B(LoRA) 약 3.7시간.
 
@@ -271,58 +312,59 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 기반 출발 파일럿(5% · 2바퀴) | 0.8억 | 약 1.3시간 | 약 1.7시간 | 약 0.6 / 2.3시간 |
 | 시범 짧은 지시학습 한 벌 — 몫 5% / 10% / 100%(Q2-227) | 0.8 / 1.6 / 16억 | 약 1.3 / 2.6 / 26시간 | 약 1.7 / 3.4 / 34시간 | — |
 | 시범 짧은 지시학습 전체 — 2×2 8벌 + B0 전체 2 + B0 LoRA 2(Q2-220) + 학습 곡선 3 ≈ 15벌 | × 15 | 5%: 약 19시간 · 10%: 약 39시간(1.6일) · 100%: 약 16일 | × 약 1.3 | — |
-| C 한 벌(S_C 30,000 × 800 = 0.24억 · 1바퀴 · LoRA) + 경보 채점 넷(망각 문항 프롬프트 약 1,060만 토큰 ㉡ eval.md §30 — 순전파만, 학습 걸음의 약 1/3 비용으로 어림) | 0.24억 + 채점 | 약 0.4시간 + 채점 약 15분 ≈ 0.6시간 | 약 0.8시간 | 14B 약 1.1시간 |
-| C 학습률 탐침 셋 | × 3 | 약 1.8시간 | 약 2.4시간 | — |
+| C 한 벌(S_C 30,000 × 800 = 0.24억 · 1바퀴 · LoRA) + 조기 신호 채점(망각 문항 프롬프트 약 1,060만 토큰 ㉡ eval.md §30 — 순전파만, 학습 걸음의 약 1/3 비용으로 어림 · 〔판 2〕 조각마다 시작·끝 — 지점 넷 남짓) | 0.24억 + 채점 | 약 0.4시간 + 채점 약 15분 ≈ 0.6시간 | 약 0.8시간 | 14B 약 1.1시간 |
+| 〔판 2〕 C 의 지점 생성 채점 셋(eval — 망각 감시 벤치 묶음 생성 채점 · 생각 끔) + 조각 이음(재개 상태 쓰기·읽기 셋) | 지점 셋 | 실측 전 — 기준점 생성 채점(같은 묶음, eval V1)의 시간 × 3 · 이음은 어댑터 상태라 작음(LoRA 약 11GB ×3) | 〃 | 〃 |
+| C 학습률 탐침 셋 | × 3 | 약 1.8시간 + 지점 생성 채점 아홉 | 약 2.4시간 + 〃 | — |
 | preflight 한 번(≥ 20걸음 · T 의 1/50) | — | 약 0.5시간(본 학습 기준) | 약 0.7시간 | — |
 
 - **작은 걸음의 처리량 위험**: R = 16 기록을 8장에 나누면 장마다 한 걸음에 기록 둘(약 1,600 토큰)이라 FSDP 모으기·나누기 통신이 계산보다 커져 MFU 가 35% 보다 크게 낮을 수 있다(실측 전). 걸음의 수식은 장 수와 무관하므로(§4.3·§5) **LoRA 갈래·짧은 지시학습은 장을 나눠 여러 run 을 동시에**(예: 8B LoRA 는 2장 한 run 으로 메모리가 들어감 ㉠ cpt §15.24 ⑧ 식 — 4 run 동시) 돌리는 배선을 권한다. 전체 학습은 8B 가 4장 이상(장당 분할 상태 P × 16 ÷ G — 2장이면 65.5GB 만으로 72 에 가까움 ㉠). 실제 tok/s 는 preflight ⑦.
-- **결론**: S 크기가 가정과 같다면 본 지시학습(B0·B1 각 시드 둘 = 4벌)은 8B A100 ×8 에서 약 4.3일 GPU 줄, 시범 짧은 지시학습은 몫 10% 면 약 1.6일 · 5% 면 약 0.8일, C 는 탐침 셋 포함 2시간 안쪽. **S 가 크면 본 지시학습이 본 CPT(약 2.2일 ㉡) 보다 길어질 수 있다** — 혼합 총 건수를 정할 때(사람 — mix 보고) 이 표를 함께 본다.
+- **결론**: S 크기가 가정과 같다면 본 지시학습(B0·B1 각 시드 둘 = 4벌)은 8B A100 ×8 에서 약 4.3일 GPU 줄, 시범 짧은 지시학습은 몫 10% 면 약 1.6일 · 5% 면 약 0.8일, C 는 학습만 탐침 셋 포함 2시간 안쪽(〔판 2〕 + 지점 생성 채점 아홉 — 기준점 측정 실측 뒤 셈; 단계는 21). **S 가 크면 본 지시학습이 본 CPT(약 2.2일 ㉡) 보다 길어질 수 있다** — 혼합 총 건수를 정할 때(사람 — mix 보고) 이 표를 함께 본다.
 - 디스크: `final` 8B 약 16GB(LoRA + 어댑터 약 1.4GB) · 재개 상태 둘(전체 8B 약 131GB ㉡ cpt §15.7 · LoRA 약 11GB).
 
 ## 19. 구현 회차(tool-builder sft · test-engineer 분리 — 이 회차는 코드 없음, 순서는 조율자·사람)
 
 | 회차 | 내용 | 선행 | 어림 |
 |---|---|---|---|
-| **S1** | `tools/sft/`(tool.toml·생성 `[parameters]`·pyproject·README) · `packages/pmodel-train` 첫 사본(cpt 엔진 읽어 복사) · `train`(전체 경로) — 렌더·`TPL_MARKS_V1`(Qwen3-8B 고정 판 틀)·이중 대조·손실 가림·묶음 경계 주의·걸음·순서·일정·재개·내보내기(§10 1~5·7) · types `sft_trace`·`checkpoint.json.training` 넓힘 · precheck §13(경보·파일럿·점검 줄 빼고) · 가짜/작은 모델 CPU 시험 | — (mix 산출 없이 합성 혼합으로 시작 가능) | 약 2.5 실작업일 |
+| **S1** | `tools/sft/`(tool.toml·생성 `[parameters]`·pyproject·README) · `packages/pmodel-train` 첫 사본(cpt 엔진 읽어 복사) · `train`(전체 경로) — 렌더·`TPL_MARKS_V1`(Qwen3-8B 고정 판 틀 — 〔판 2〕 4B·14B 지시 틀과 같은 sha 한 줄)·이중 대조(〔판 2〕 ② = 자리표 차분 §4.3)·손실 가림·묶음 경계 주의·걸음·순서·일정·재개·내보내기(§10 1~5·7) · types `sft_trace`·`checkpoint.json.training` 넓힘 · precheck §13(경보·파일럿·점검 줄 빼고) · 가짜/작은 모델 CPU 시험 | — (mix 산출 없이 합성 혼합으로 시작 가능) | 약 2.5 실작업일 |
 | **S2** | `preflight` 명령 ①~⑦·⑨ · `sft_preflight` 타입 · `edges.preflight_same` · 학습 계획 | S1 | 약 1.5일 |
-| **S3 = S-lora** | LoRA 경로(§6.2) · `pmodel-train` LoRA 모듈(C-lora 가 먼저면 사본만) · preflight ⑧ · §10 6 | S1 · Q2-218 ②(답 전 `all_linear`) | 약 1.5일(C-lora 뒤면 약 1일) |
-| **S4** | 경보(§8.1 — probe 채점·판정·멈춤·인정) · 파일럿 확인(§8.2) · `init_points` · measures 나머지 | S2 · eval `probe`(있음 ㉡ eval.md §30) | 약 1.5일 |
-| **S5 배선** | contract-designer(문안) → 조율자: §7 표의 단계 · config 실키(cf1 선언 집합과 한 커밋) · 레시피 시험(본 크기 단계의 preflight·파일럿 셋·C 의 probe·짝 묶음) · 흐름 `planned` 정리 | S1~S4 · mix MX-rw(S·S_C 산출) · respgen R2 · Q2-225~227 · Q2-218·220·221 | 약 1일 |
+| **S3 = S-lora** | LoRA 경로(§6.2) · `pmodel-train` LoRA 모듈(C-lora 가 먼저면 사본만) · preflight ⑧ · §10 6 | S1 · (D2-0597 — `all_linear`·dropout 0 확정) | 약 1.5일(C-lora 뒤면 약 1일) |
+| **S4** | 〔판 2〕 경보(§8.1 — `train-part` 명령 · `sft_state` 타입 · `train` 의 이음 넷 · `edges.resume_same`·`edges.alarm_same`·`alarm.drop`(생성 채점 결과로 판정·멈춤·인정) · 조기 신호 probe 채점(보고만)) · 파일럿 확인(§8.2 — `pilot_digest`) · `init_points` · measures 나머지 · 파라미터 `alarm_points`·`alarm_judge` | S2 · eval `probe`(있음 ㉡ eval.md §30) · eval 생성 채점 `model_native`(V1) | 약 2일(판 1 어림 1.5일 + 조각 이음) |
+| **S5 배선** | contract-designer(문안) → 조율자: §7 표의 단계(〔판 2〕 짧은 B0 둘 · C 의 조각 사슬 21 단계) · config 실키(cf1 선언 집합과 한 커밋 — `sft.training`·`sft.instruct_start.records_per_step`·`acknowledged_pilot`) · 레시피 시험(본 크기 단계의 preflight·파일럿 셋·C 의 probe·조각 사슬·지점 eval 묶음 = cpt 경보 묶음·짝 묶음) · 흐름 `planned` 정리 | S1~S4 · mix MX-rw(S·S_C 산출) · respgen R2 · eval V1(지점 생성 채점) · (Q2-218·220·221·225~227 은 D2-0597 로 닫힘) | 약 1.5일 |
 | GPU | 실모델 preflight(주 모델) · 재개·결정성 두 번 해시 · 처리량 | 장비 확정(D2-0580) · GPU 허용 회차 | — |
 
-- 시험(test-engineer — 문안): 표시 틀을 지운 렌더 = 공식 렌더(Qwen3 고정 판) · 표시 하나를 옮긴 사본 → `mask_mismatch` · 빈 생각 구간을 응답 쪽에 넣은 사본 → `template_not_prefix` · 턴 끝 토큰을 손실에서 뺀 사본 → 이중 대조가 잡음 · 묶음 손실 = 기록별 합(경계 차단을 끈 사본 → ④ 실패) · 손실 정규화가 장 수와 무관(1장·2장 같은 걸음 손실 허용오차) · 바퀴 순서·버린 나머지 재계산 · 끝 목록에서 턴 끝을 지운 사본 → `sft.turn_end_eos` · config.json 토큰 값을 바꾼 사본 → `sft.config_tokens_unchanged` · B = 0 첫 손실 = 출발 · 병합 배율 빠진 사본 → ⑧ · 경보 인정 뒤 이어 간 산출 = 끊지 않은 산출 · 파일럿 셋의 짝 아닌 결과 → `pilot_mismatch` · 격차 5.0 정확히 = 통과(넘을 때만) · `records_share` 부분집합 포함 관계.
+- 시험(test-engineer — 문안): 표시 틀을 지운 렌더 = 공식 렌더(Qwen3 고정 판) · 〔판 2〕 다턴 기록(앞 assistant 턴 둘 이상 · 마지막 응답이 줄바꿈으로 시작)에서 자리표 차분 = 표시 구간 · 판 1 규칙(접두 길이로 자름)의 사본은 앞 턴에서 실패함(음성 대조) · 기록 글에 U+E000 → `input_invalid` · 조각 셋으로 끊은 C 의 `final` = 끊지 않은 학습(한 장 바이트 같음) · 다른 조각의 `point` 를 `alarm_model` 로 → `alarm_mismatch` · 지점 생성 채점 하락 2.0 정확히 = 통과 · 경보 인정 뒤 같은 단계가 이어 감 · 같은 실행 열쇠에서 `drop_pp` 만 바꾼 두 run 의 measures 바이트 같음(감사 TC3) · 시드만 다른 파일럿으로 본 run → 통과(감사 TC4) · 표시 하나를 옮긴 사본 → `mask_mismatch` · 빈 생각 구간을 응답 쪽에 넣은 사본 → `template_not_prefix` · 턴 끝 토큰을 손실에서 뺀 사본 → 이중 대조가 잡음 · 묶음 손실 = 기록별 합(경계 차단을 끈 사본 → ④ 실패) · 손실 정규화가 장 수와 무관(1장·2장 같은 걸음 손실 허용오차) · 바퀴 순서·버린 나머지 재계산 · 끝 목록에서 턴 끝을 지운 사본 → `sft.turn_end_eos` · config.json 토큰 값을 바꾼 사본 → `sft.config_tokens_unchanged` · B = 0 첫 손실 = 출발 · 병합 배율 빠진 사본 → ⑧ · 경보 인정 뒤 이어 간 산출 = 끊지 않은 산출 · 파일럿 셋의 짝 아닌 결과 → `pilot_mismatch` · 격차 5.0 정확히 = 통과(넘을 때만) · `records_share` 부분집합 포함 관계.
 
 ## 20. 설정(지금은 주석 제안 — 실키는 S5 와 cf1 선언을 한 커밋에)
 
-`recipes/police/config/sft.yaml` 끝에 주석으로 적었다: `sft.training`(lr · records_per_step · schedule · seq_len · resume_every_steps · memory · short_share) · `sft.instruct_start.records_per_step` · `sft.alarm.base_start_pilot.acknowledged_pilot`. 값이 사람 몫인 잎(lr·records_per_step·schedule·short_share)은 열린 결정 번호를 달았다. 세부 구현값(옵티마이저 상수·표시 틀·길이 초과 상한·점검 걸음 수)은 계약 상수(D2-0049 — 설정에 두지 않음).
+`recipes/police/config/sft.yaml` 끝에 주석으로 적었다: `sft.training`(lr · records_per_step · schedule · seq_len · resume_every_steps · memory · short_share) · `sft.instruct_start.records_per_step` · `sft.alarm.base_start_pilot.acknowledged_pilot`. 값이 사람 몫인 잎(lr·records_per_step·schedule·short_share)은 열린 결정 번호를 달았다 — 〔판 2〕 D2-0597 로 모두 추천값 그대로 확정(주석 표시를 「사람 결정 D2-0597」로 바꿈 · 실키는 그대로 S5). 실키로 바뀐 값(cf1 선언 덩이 안 — 읽는 run 없음): `sft.instruct_start.lr_probe` → [1e-5, 2e-5, 5e-5] · `sft.lora_arm.grad_accum` → 16 · `cpt.lora_arm.grad_accum` → 64(Q2-218 ① 「걸음 기본값」). `sft.alarm.instruct_start` 의 읽는 쪽 주석은 생성 채점 정식으로 고침(감사 TC1). 세부 구현값(옵티마이저 상수·표시 틀·길이 초과 상한·점검 걸음 수)은 계약 상수(D2-0049 — 설정에 두지 않음).
 
 ## 21. 폐포 검사(이 회차 — 선언 사이)
 
 | 검사 | 결과 |
 |---|---|
-| ① frozen 게이트가 요구하는 측정값의 생산자 | gates.toml 그대로 — 멈춤 기준(경보·파일럿 확인)은 도구 안 판정 + measure(`sft.forgetting_watch`·`sft.pilot_gap`)이고 사람 확인은 오류 class human 과 config.local 인정 키. 생산자 없는 게이트를 먼저 넣지 않음 |
-| ② consumes 요구 ⊆ 생산자 checks | `records`(mixed_training_jsonl) — requires 일곱은 mix §19.8 제안·M1 구현 검사 이름(mix.md §20 13 「임시 선언」 — types.toml 이 아직 자리표시라 S1 이 그 칸을 채울 때 mix 와 맞춤) · `init`(checkpoint_hf 계열) — `checkpoint.tokenizer_line_matches` 는 ckpt·cpt 가 냄 · `init_points`(checkpoint_series) — `checkpoint.eos_preserved` 는 cpt C4 가 냄 ㉡ · `probe` — `probe.tokenizer_line_matches` 는 eval 이 냄 ㉡ eval.md §30 ③ · `pilot_results`·`reference_results`(eval_results) — 생성 채점 칸은 eval V1 이 냄 · 산출 `final`(checkpoint_native) 의 requires `checkpoint.tokenizer_line_matches`·`checkpoint.eos_preserved` 는 §10 이 냄 |
-| ③ 단계 그래프가 types 로 이어지나 | trainset `sft_jsonl` → respgen(`sft_rewritten_jsonl`) → mix sft(`mixed_training_jsonl` — MX-rw 뒤) → **sft `train`**(`checkpoint_native`) → eval evaluate `model_native`(render-7) · rl(RL0 — checkpoint_hf is_a) · ckpt import(`checkpoint_hf` — A0) → sft `chat_source`·`init`(C) · cpt `final`/`merged`/`points` → sft `init`/`init_points` · eval `probe`(`forgetting_probe` — model = C 출발) → sft `probe` · sft(파일럿 `final`) → eval → sft 본 run `pilot_*` |
+| ① frozen 게이트가 요구하는 측정값의 생산자 | gates.toml 그대로 — 멈춤 기준(경보·파일럿 확인)은 도구 안 판정 + measure(〔판 2〕 `sft.alarm_check`·`sft.forgetting_probe`·`sft.pilot_gap`)이고 사람 확인은 오류 class human 과 config.local 인정 키. 생산자 없는 게이트를 먼저 넣지 않음 |
+| ② consumes 요구 ⊆ 생산자 checks | `records`(mixed_training_jsonl) — requires 일곱은 mix §19.8 제안·M1 구현 검사 이름(mix.md §20 13 「임시 선언」 — types.toml 이 아직 자리표시라 S1 이 그 칸을 채울 때 mix 와 맞춤) · `init`(checkpoint_hf 계열) — `checkpoint.tokenizer_line_matches` 는 ckpt·cpt 가 냄 · `init_points`(checkpoint_series) — `checkpoint.eos_preserved` 는 cpt C4 가 냄 ㉡ · `probe` — `probe.tokenizer_line_matches` 는 eval 이 냄 ㉡ eval.md §30 ③ · `pilot_results`·`reference_results`(eval_results) — 생성 채점 칸은 eval V1 이 냄 · 〔판 2〕 `alarm_results`·`alarm_reference`(eval_results — 같은 생성 채점 칸) · `alarm_model`(checkpoint_native — `training.segment_key` 는 이 도구의 `train-part` 가 냄) · `resume`(sft_state — 이 도구가 냄, `state.sft_shape`) · 산출 `final`(checkpoint_native) 의 requires `checkpoint.tokenizer_line_matches`·`checkpoint.eos_preserved` 는 §10 이 냄 |
+| ③ 단계 그래프가 types 로 이어지나 | trainset `sft_jsonl` → respgen(`sft_rewritten_jsonl`) → mix sft(`mixed_training_jsonl` — MX-rw 뒤) → **sft `train`**(`checkpoint_native`) → eval evaluate `model_native`(render-7) · rl(RL0 — checkpoint_hf is_a) · ckpt import(`checkpoint_hf` — A0) → sft `chat_source`·`init`(C) · cpt `final`/`merged`/`points` → sft `init`/`init_points` · eval `probe`(`forgetting_probe` — model = C 출발) → sft `probe` · sft(파일럿 `final`) → eval → sft 본 run `pilot_*` · 〔판 2〕 sft `train-part`(`point`·`state`) → eval evaluate(`model_native` — render-7) → sft 다음 조각(`alarm_*`·`resume`) |
 | 짝 | 짝의 정본 `base_model.instruct_pairs` 한 곳 — sft 는 읽지 않고 배선이 묶음(레시피 시험). respgen 의 `pairs`·`primary` 파라미터와 겹치지 않음 |
 | 기존 단계 낡음 | 이 회차는 문서·config 주석·열린 결정만 — `pmodel status --json` 전후 단계별 상태 대조(커밋 메시지·보고) |
 
 ## 22. 영향받는 도구 · 문서(조율자가 구현자에게 통지)
 
-- **sft**(새 — S1~S4) · **`packages/pmodel-train`**(새 공용 엔진 — S1, LoRA 모듈은 C-lora/S3 가운데 먼저) · **cpt**(코드 변경 없음 — C-lora 가 먼저 오면 LoRA 모듈을 `pmodel-train` 에 짓고 사본으로 싣는 선택지만; `docs/tools/cpt.md` 는 이 회차에 고치지 않음 — 다른 에이전트 구현 중) · **mix**(MX-rw — S·S_C 산출, `mixed_training_jsonl` 타입 채움 때 requires 이름을 §21 ② 와 맞춤, 생각 표지 전수 검사를 mix 쪽 사후 검사로도 둘지 그 회차가 정함) · **eval**(코드 변경 없음 — `model_native` 로 sft `final` 을 받고, `probe` 로 C 출발 문항을 냄 · 보고에 「경보 측정 불일치」 표시는 VD) · **verdict**(VD — 2×2·B0 두 벌·C 행 · 경보 측정 불일치 표시) · **rl**(RL0 — C·B1 강화학습 출발 = sft `final`) · 설계 `docs/design/two-lines-post-training.md`(§4·§7.1b 를 이 문서로 가리킴 — 이 회차가 고침).
+- **sft**(새 — S1~S4) · **`packages/pmodel-train`**(새 공용 엔진 — S1, LoRA 모듈은 C-lora/S3 가운데 먼저 — 〔판 2〕 자리 확정 D2-0597) · **cpt**(S0b 로는 코드 변경 없음 — C-lora 가 LoRA 모듈을 `pmodel-train` 에 짓거나 사본으로 실음, 〔판 2〕 `docs/tools/cpt.md` §15.24 ④·⑪ 를 같은 문장으로 고침 · 다음 cpt 회차 몫: D2-0595 처분(b) — `cpt.domain_watch` 판정 칸을 measure 에서 빼고 logs 로, cpt.md §15.8a·§15.12) · **mix**(MX-rw — S·S_C 산출, `mixed_training_jsonl` 타입 채움 때 requires 이름을 §21 ② 와 맞춤, 생각 표지 전수 검사를 mix 쪽 사후 검사로도 둘지 그 회차가 정함) · **eval**(코드 변경 없음 — `model_native` 로 sft `final` 을 받고, `probe` 로 C 출발 문항을 냄 · 보고에 「경보 측정 불일치」 표시는 VD) · **verdict**(VD — 2×2·B0 두 벌·C 행 · 경보 측정 불일치 표시) · **rl**(RL0 — C·B1 강화학습 출발 = sft `final`) · 설계 `docs/design/two-lines-post-training.md`(§4·§7.1b 를 이 문서로 가리킴 — 이 회차가 고침).
 
-## 23. 사람이 정할 것 → `docs/decisions/open.md` Q2-225 ~ Q2-227
+## 23. 사람이 정할 것 → `docs/decisions/open.md` Q2-225 ~ Q2-227 — 〔판 2〕 모두 닫힘(사람 결정 D2-0597, 2026-11-21)
 
-| 번호 | 물음 | 추천 |
+| 번호 | 물음 | 결정 |
 |---|---|---|
-| **Q2-225** | 공식 지시 출발 갈래(C)의 멈춤 기준 「일반 능력 2%p」를 무엇으로 잴까 | (가) 학습 안에서 망각 문항(채팅 틀 보기 우도 — 사전학습 경보와 같은 짜임)으로 재고, 끝난 모델의 생성 채점 망각 점수를 보고에 나란히 실어 차가 10%p 를 넘으면 표시 — §8.1 |
-| **Q2-226** | 연구 갈래·시범 전체 지시학습의 학습률·걸음 크기·일정 | 학습률 2e-5 · 걸음당 기록 16 · 예열 3% 뒤 선형 감쇠(바닥 0) — 사람 사전 파일럿 R16-4 의 지시학습 값과 같게 두어 2×2 에서 지시학습 방식만 다르게 — §6.1·§7 |
-| **Q2-227** | 시범(2×2 · B0 비교 행 · 학습 곡선)의 「짧은 지시학습」 크기 | 같은 혼합의 10%(같은 순서 표집 — 5% 파일럿을 포함) · 2바퀴 — 8B 큰 장비에서 15벌 남짓 약 1.6일 — §5·§18 |
+| ~~Q2-225~~ | 공식 지시 출발 갈래(C)의 멈춤 기준 「일반 능력 2%p」를 무엇으로 잴까 | **(나) 쪽 — 생성 채점이 정식**(D2-0579 [5] 그대로), 학습 안 probe 보기 우도는 조기 신호(보조) — 판 1 의 추천 (가) 를 사람이 고쳐 정함. 반영 §3·§8.1 |
+| ~~Q2-226~~ | 연구 갈래·시범 전체 지시학습의 학습률·걸음 크기·일정 | (가) 학습률 2e-5 · 걸음당 기록 16 · 예열 3% 뒤 선형 감쇠(바닥 0) — §6.1·§7·§20 |
+| ~~Q2-227~~ | 시범의 「짧은 지시학습」 크기 | (가) 같은 혼합의 10% · 2바퀴 — §5·§7·§18 |
 
-열린 결정 Q2-218(사전 파일럿 걸음·층)·Q2-220(B0 두 벌)·Q2-221(C 학습률 탐침 점)은 이 계약의 값 자리를 그대로 가리킨다(이 회차가 닫지 않음).
+함께 닫힘(D2-0597): Q2-218(LoRA 층 = 주의·MLP 모든 선형 · dropout 0 · 걸음 기본값 — §6.2) · Q2-220(B0 를 방식별 둘 — §7) · Q2-221(C 학습률 탐침 1e-5·2e-5·5e-5 — §7). 이 계약에서 새로 연 물음 없음.
 
 ## 24. 설계 범위 안의 결정(장부에 「설계 범위 안의 결정」으로 — 조율자 기록)
 
-① 명령 둘(`train`·`preflight`) — 파일럿·짧은 지시학습·학습 곡선·C 모두 `train` 하나, 차이는 입력과 config 덩이 ② 산출 = 기존 `checkpoint_native`(새 체크포인트 타입 없음) + 새 `sft_trace`·`sft_preflight`, 평가 지점 묶음은 내지 않음 ③ 기반 출발의 틀·토크나이저·생성 설정 = 짝 지시 모델 반입 산출(`chat_source`)에서 바이트 복사, 판정 = 어휘 동일 검사(모델 이름 아님) ④ 손실 = 모든 assistant 턴의 응답 + 턴 끝 토큰, 걸음 전역 토큰 평균 ⑤ D2-0045 집행 = 표시 틀 표 `TPL_MARKS_V1`(공식 틀 sha256 열쇠) + 접두 차분과 이중 대조 ⑥ 학습 렌더 접두 = 평가 `render-7` 프롬프트 꼬리 검사 ⑦ 걸음 = 기록 수(장 수 배수), 장 안 패킹 + 기록 경계 주의 차단, 바퀴 끝 나머지 버림 ⑧ 길이 초과 기록은 빼고 셈 · 상한 0.5% ⑨ 몫 표집 `records_share`(sha256 순 — 작은 몫 ⊂ 큰 몫) ⑩ C 경보 = 학습 안 probe 채점(설계 §4.1 의 생성 채점 두 단계 흐름을 바꿈 — 사람 확인 Q2-225), 1.0 지점은 보고만 ⑪ 파일럿 확인 = 본 run 시작 전 검사 + 파일럿 content_id 에 묶인 인정 키, 확인 여부는 입력 존재로 ⑫ 옵티마이저 상수 `SFT_OPT_V1` ⑬ preflight 걸음 = max(20, T/50), 일정 칸은 점검 대조 밖, 점검은 (자료·모델 모양·방식)마다 ⑭ 공용 엔진 `packages/pmodel-train`(cpt 는 지금 고치지 않음 · LoRA 모듈 한 번) ⑮ `sft.lora_arm.grad_accum` 이름 유지(뜻 = 걸음당 기록 수) ⑯ `seq_len` 제안 8,192(갈래 사이 고정 `max_input_tokens` 와 같게).
+① 명령 둘(`train`·`preflight` — 〔판 2〕 C 조각용 `train-part` 를 더해 셋, ⑱) — 파일럿·짧은 지시학습·학습 곡선·C 모두 `train` 하나, 차이는 입력과 config 덩이 ② 산출 = 기존 `checkpoint_native`(새 체크포인트 타입 없음) + 새 `sft_trace`·`sft_preflight`, 평가 지점 묶음은 내지 않음 ③ 기반 출발의 틀·토크나이저·생성 설정 = 짝 지시 모델 반입 산출(`chat_source`)에서 바이트 복사, 판정 = 어휘 동일 검사(모델 이름 아님) ④ 손실 = 모든 assistant 턴의 응답 + 턴 끝 토큰, 걸음 전역 토큰 평균 ⑤ D2-0045 집행 = 표시 틀 표 `TPL_MARKS_V1`(공식 틀 sha256 열쇠) + 접두 차분과 이중 대조 ⑥ 학습 렌더 접두 = 평가 `render-7` 프롬프트 꼬리 검사 ⑦ 걸음 = 기록 수(장 수 배수), 장 안 패킹 + 기록 경계 주의 차단, 바퀴 끝 나머지 버림 ⑧ 길이 초과 기록은 빼고 셈 · 상한 0.5% ⑨ 몫 표집 `records_share`(sha256 순 — 작은 몫 ⊂ 큰 몫) ⑩ C 경보 = 학습 안 probe 채점(설계 §4.1 의 생성 채점 두 단계 흐름을 바꿈 — 사람 확인 Q2-225), 1.0 지점은 보고만 ⑪ 파일럿 확인 = 본 run 시작 전 검사 + 파일럿 content_id 에 묶인 인정 키, 확인 여부는 입력 존재로 ⑫ 옵티마이저 상수 `SFT_OPT_V1` ⑬ preflight 걸음 = max(20, T/50), 일정 칸은 점검 대조 밖, 점검은 (자료·모델 모양·방식)마다 ⑭ 공용 엔진 `packages/pmodel-train`(cpt 는 지금 고치지 않음 · LoRA 모듈 한 번) ⑮ `sft.lora_arm.grad_accum` 이름 유지(뜻 = 걸음당 기록 수) ⑯ `seq_len` 제안 8,192(갈래 사이 고정 `max_input_tokens` 와 같게). 〔판 2 — S0b〕 ⑩ 은 대체(사람 결정 D2-0597 — 생성 채점 정식) ⑰ 다턴 손실 가림의 둘째 자 = 자리표 차분(기록 전체 렌더 · 사용 영역 밖 표지 · 대조는 문자 구간, 토큰 변환은 두 자가 함께 쓰는 한 함수 — 감사 TC2) ⑱ C 의 정식 멈춤 기준 = 조각 사슬(`train-part` → eval 생성 채점 → 다음 조각 시작 전 판정 · 조각 끝은 입력으로 · 일정은 전체 T 하나) · 새 타입 `sft_state` · 판정 결과는 logs, measure 는 측정값만 · 학습 안 probe 는 보고만 ⑲ 경보 파라미터를 `alarm_points`(정체 안)·`alarm_judge`(cache_ignore)로 가름 — 감사 TC3 ⑳ 파일럿 대조 열쇠 `pilot_digest` 에서 시드를 뺌(파일럿 하나가 시드 둘 확인) — 감사 TC4 ㉑ 짧은 B0 두 벌(전체·LoRA)이 2×2 의 비교 행 · 학습 곡선 짝 = 짧은 B0 전체 — 감사 TC7·TC11 ㉒ LoRA 모듈 자리 = `packages/pmodel-train`(조율자 선택 D2-0597).
 
 ## 25. v1 · 선행 연구(D2-0054 — v1 코드 `dsm/pipeline/stages/s11_finetune/run.py`·`dsm/tools/train/data.py` 는 이 회차가 읽음, 구현 회차가 다시 직접 읽음)
 

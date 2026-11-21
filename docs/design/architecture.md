@@ -658,7 +658,7 @@ PDF·HWP 를 추출할 때 **쪽 경계 정보를 잃지 않습니다.** 근거 
 | `chat_line` | v1-draft | ckpt import 판 2(Instruct) | (계획 eval·rl·mix·sft) | `chat-template.jinja`·`chat-line.json` | line + kwargs + 렌더 판 | C 의 부분(D2-0244) |
 | `checkpoint_hf` | v1-draft | ckpt | cpt·eval | `model/`·`tokenizer/`·`tokenizer-audit.json`·`checkpoint.json` | 위 C 요지 | **C 뿌리** — 그대로 |
 | `checkpoint_native` | v1-draft | cpt | eval | checkpoint_hf 와 같은 파일(`format = "hf"`) | 같음 + step·tokens_seen | **C 로(관계만 바꿈, D2-0244 적용)** — `is_a checkpoint_hf`. 다른 형식 엔진이 생기면 그때 별도 타입 |
-| `checkpoint_lora` | placeholder | (계획 ckpt) | — | — | — | `convert_to checkpoint_hf` 유지(부분 파라미터 학습은 연구 묶음에서 쓰지 않음 — D2-0127) |
+| `checkpoint_lora` | placeholder | (계획 ckpt) | — | — | — | `convert_to checkpoint_hf` 유지(부분 파라미터 학습은 연구 묶음에서 쓰지 않음 — D2-0127) · 〔2026-11-21 감사 TC13〕 LoRA 예외(D2-0590 — 시범 2×2·배포 후보 지시학습)의 산출은 이 타입이 아니라 **병합 가중치 + `adapter/` 를 실은 checkpoint_native/series**(cpt.md §15.24 ⑤ · sft.md §6.2) — 이 자리표시는 쓰지 않음, 「쓰지 않음」 주석은 sft S1 이 types.toml 을 고칠 때 같은 커밋 |
 | `train_trace` | v1-draft | cpt | — | `trace.jsonl`·`data_order.json` | 학습 곡선·데이터 순서 | R — 파일만 샤드 규칙으로(낮은 우선순위, cpt 다음 판) |
 | `gate_eval` | placeholder | (spine 장부) | — | `output/_registry/gate_evals.jsonl` | spine.md §5.6 | 산출물 아님 — 대상 밖 |
 | `serve_bundle` | placeholder | (계획 eval serve) | — | — | — | P |

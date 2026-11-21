@@ -242,6 +242,27 @@ NEW_KEYS_SINCE_BASE = (
         "experiments.arm_changes.lora_cpt_lora_sft_replay0",  # D2-0590: 새 요인 cpt_method·sft_method — 잎 전부 한 키
         "experiments.arm_changes.lora_cpt_full_sft_replay0",
         "experiments.arm_changes.full_cpt_lora_sft_replay0",
+        # 2026-11-21 D2-0597·D2-0598 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): Qwen3 4B·14B 판 고정 등록 — 등록부 선언 칸(평가·반입·학습 후보 용도).
+        #   기준점·반입 run(qwen3-4b-base·qwen3-4b-instruct·qwen3-14b-instruct)이 읽지만 등록 전 「모델 미정」으로 막혀 있었음 — 끝난 산출 없음 ㉠ status 2026-11-21. 갈래 이름 하나는 어느 run 도 안 읽음
+        "base_model.models.qwen3-4b-base.arch",  # D2-0597: 고정 판 config.json·README·틀에서 읽은 선언 칸
+        "base_model.models.qwen3-4b-base.chat_template",
+        "base_model.models.qwen3-4b-base.thinking",
+        "base_model.models.qwen3-4b-base.released",
+        "base_model.models.qwen3-4b-base.license",
+        "base_model.models.qwen3-4b-base.tokenizer",
+        "base_model.models.qwen3-4b-instruct.arch",  # D2-0597: 고정 판 config.json·README·틀에서 읽은 선언 칸
+        "base_model.models.qwen3-4b-instruct.chat_template",
+        "base_model.models.qwen3-4b-instruct.thinking",
+        "base_model.models.qwen3-4b-instruct.released",
+        "base_model.models.qwen3-4b-instruct.license",
+        "base_model.models.qwen3-4b-instruct.tokenizer",
+        "base_model.models.qwen3-14b-instruct.arch",  # D2-0597: 고정 판 config.json·README·틀에서 읽은 선언 칸
+        "base_model.models.qwen3-14b-instruct.chat_template",
+        "base_model.models.qwen3-14b-instruct.thinking",
+        "base_model.models.qwen3-14b-instruct.released",
+        "base_model.models.qwen3-14b-instruct.license",
+        "base_model.models.qwen3-14b-instruct.tokenizer",
+        "experiments.arms.cpt_then_sft_rl",  # 감사 TC6 · D2-0588 ①: B1 + 강화학습 갈래 이름(배포 후보 고르기의 B1 쪽)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -264,6 +285,11 @@ CHANGED_VALUES_SINCE_BASE = {
     "cpt.lr_peak_candidates",  # D2-0563 ③: 학습률 탐침 점 [1e-5, 2e-5, 5e-5] → [2e-5, 5e-5, 1e-4] — 어느 run 도 안 읽음(탐침 배선 회차)
     "base_model.models.qwen3-8b-instruct.repo",  # D2-0579 [1]: null → Qwen/Qwen3-8B(공식 지시 모델 — 이 기계 HF 캐시 판)
     "base_model.models.qwen3-8b-instruct.revision",  # D2-0579 [1]: null → b968826d…(판 고정)
+    "base_model.models.qwen3-4b-base.revision",  # D2-0597: null → 906bfd4b…(사람이 내려받은 HF 캐시 판 고정)
+    "base_model.models.qwen3-4b-instruct.repo",  # D2-0597·D2-0598: null → Qwen/Qwen3-4B(4B 짝 지시 — 2507 판 아님)
+    "base_model.models.qwen3-4b-instruct.revision",  # D2-0597: null → 1cfa9a72…
+    "base_model.models.qwen3-14b-instruct.repo",  # D2-0597: null → Qwen/Qwen3-14B
+    "base_model.models.qwen3-14b-instruct.revision",  # D2-0597: null → 40c06982…
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {
