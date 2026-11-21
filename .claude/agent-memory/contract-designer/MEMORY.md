@@ -100,3 +100,4 @@
 - [feedback_first_look_sheet_wiring.md](feedback_first_look_sheet_wiring.md) — 첫 보기+시트 배선: 단계=명령 하나, 표본 소비자는 CLI --limit 만(@v1 고정), many 역할은 목록, 주석 블록 실키화 들여쓰기
 - [feedback_ratio_phrase_vs_key_denominator.md](feedback_ratio_phrase_vs_key_denominator.md) — 결정 비율 문구(나머지 0.40)가 키 분모와 어긋나면 값만 옮기고 뜻은 Q2 · 규칙 비교 대상이 실험 갈래에 있나
 - [feedback_shared_check_name_across_producers.md](feedback_shared_check_name_across_producers.md) — 두 생산자 같은 뜻 검사 이름 통일: 모든 생산자+types 한 커밋, 꼴 다르면 공통 읽기 칸·파생 값 다시 셈
+- [feedback_mix_line_split_and_rewrite_inputs.md](feedback_mix_line_split_and_rewrite_inputs.md) — 갈래별 다른 값=새 명령·하한 큰 갈래≠부분집합·파생 렌더 산출은 생산자 검사 부모로·경찰 몫 공급 9만

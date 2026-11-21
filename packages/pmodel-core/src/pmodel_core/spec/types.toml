@@ -713,7 +713,7 @@ context_mode = ["none", "unit", "doc", "embedded"]
 
 [types.sft_rewritten_jsonl]
 status = "v1-draft"   # 생산자 respgen rewrite 계약 판 1(docs/tools/respgen.md §9 — 구현 회차 R1)
-is_a = "sft_jsonl"    # spine 입력 타입 대조(FL-04)는 하위 타입을 받음. mix 의 역할 타입 정확 일치 대조는 회차 MX-rw 가 하위 타입 허용으로 고침(설계 two-lines §2.6)
+is_a = "sft_jsonl"    # spine 입력 타입 대조(FL-04)는 하위 타입을 받음. mix 는 판 8 회차 MX 부터 하위 타입을 받으나 자기 is_a 사본에 이 타입이 없음 — 회차 MX-rw 가 사본에 더하고 받는 규칙을 둠(docs/tools/mix.md §31.5)
 provenance_class = "derived"
 summary = "sft_jsonl 기록의 같은 id·같은 meta 다른 렌더 — 대상(객관식·단답)이고 정답 일치한 기록은 「짧은 근거 + 마지막 줄 답: <정규 꼴>」 새 응답, 대상 밖은 그대로, 대상·실패는 내지 않음"
 files = ["records/shard_{idx:06d}.jsonl.zst"]
