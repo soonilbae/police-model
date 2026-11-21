@@ -500,15 +500,8 @@ def run_train(
     if part:
         ws = writers["train_state"]
         src = partial / "state" / f"step-{plan.steps_run:09d}"
+        # 완료 표지 progress.json 에는 걸음 시간이 없음(공용 엔진 tr-5 — 부분 산출 logs/step_seconds/ 에 따로) → 상태 디렉터리를 그대로 산출로
         _link_tree(src, ws.path / "state")
-        # 완료 표지의 걸음 시간 칸은 실행마다 달라(trace 밖 logs 와 같은 까닭 — D2-0604 ②) 산출에서는 비움 — 다음 조각은 걸음 시간을 이어 받지 않음(logs 만)
-        pg = ws.path / "state" / "progress.json"
-        prog = json.loads(pg.read_text(encoding="utf-8"))
-        pg.unlink()  # 하드 링크 — 부분 산출 원본은 그대로
-        pg.write_text(
-            json.dumps({**prog, "step_seconds": []}, sort_keys=True, allow_nan=False),
-            encoding="utf-8",
-        )
         st_doc: dict[str, Any] = {
             "records": p.records.content_id,
             "init": checks.init_cid(p),
@@ -797,6 +790,7 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
         else:
             res = run_train(bundle, out, argv, t0, command=a.cmd)
         sps = res.pop("steps_per_second", None)
+        notes = res.pop("screen_notes", None) or []
         write_json_atomic(
             status,
             {
@@ -809,6 +803,8 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
         )
         made = " · ".join(f"{r} {res[r]}" for r in checks.COMMAND_ROLES[a.cmd])
         print(f"{TOOL}: 끝 — {made}" + (f" · {sps} 걸음/초" if sps else ""))
+        for n in notes:
+            print(f"{TOOL}: 알림 — {n}")
         return 0
     except _PrecheckFailed as e:
         write_json_atomic(status, _failure_doc(e.failures, t0))

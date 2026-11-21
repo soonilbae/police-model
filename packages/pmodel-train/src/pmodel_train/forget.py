@@ -460,11 +460,22 @@ def domain_point(
 # ══════════════════════════ 판정 ══════════════════════════
 
 
+#: 문턱 비교의 부동소수 여유(%p — tr-5, sft S4 segment.over 를 옮김) — 「넘으면」 판정이 문턱과 같은 값(예 0.50 − 0.48 = 0.020000000000000018 → 하락 2.0)을
+#: 넘음으로 읽지 않게(sft.md §19 「하락 2.0 정확히 = 통과」·「격차 5.0 정확히 = 통과」 · cpt.md §15.27). 문항 수 수만 개에서도 실제 차이 1 문항 ≫ 1e-9 %p
+OVER_EPS_PP = 1e-9
+
+
+def over(value: float | None, threshold: float) -> bool:
+    """value > threshold(부동소수 여유 OVER_EPS_PP) — 값이 없으면 넘지 않음."""
+    return value is not None and value - threshold > OVER_EPS_PP
+
+
 def forgetting_alarmed(pt: Mapping[str, Any], alarm: Mapping[str, Any]) -> bool:
-    """§15.8 판정 — 지점 토큰 > after_tokens 이고 하락 > drop_pp 이고(ci_excludes_zero 면) 구간이 0 을 덮지 않음. 인정 값은 여기서 보지 않음."""
+    """§15.8 판정 — 지점 토큰 > after_tokens 이고 하락 > drop_pp 이고(ci_excludes_zero 면) 구간이 0 을 덮지 않음. 인정 값은 여기서 보지 않음.
+    하락 문턱 비교는 over(tr-5 — 부동소수 여유 1e-9 %p · cpt 는 C6 에서 이 판을 씀)."""
     if pt.get("drop_pp") is None or pt["tokens"] <= alarm["after_tokens"]:
         return False
-    if not pt["drop_pp"] > alarm["drop_pp"]:
+    if not over(pt["drop_pp"], float(alarm["drop_pp"])):
         return False
     if alarm["ci_excludes_zero"]:
         lo, hi = pt["ci"]

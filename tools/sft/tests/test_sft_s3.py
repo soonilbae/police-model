@@ -130,7 +130,9 @@ def test_lora_module_is_the_shared_copy():
             HERE.parent / "src" / "pmodel_sft" / "_vendor" / "pmodel_train" / "VENDORED.json"
         ).read_text(encoding="utf-8")
     )
-    assert v["version"] == "tr-4"
+    assert (
+        v["version"] == "tr-5"
+    )  # 〔S4b〕 공용 엔진 tr-5(완료 표지 걸음 시간 · seed_all · forget.over) — lora.py 는 tr-3 와 같은 바이트
 
 
 # ───────────────────────────── 보조 ─────────────────────────────
@@ -276,11 +278,16 @@ def test_lora_train_outputs(lora_base):
     ad = _st_tensors(fin / "adapter")
     assert len(ad) == 28 and all(k.startswith(LR.PEFT_PREFIX) for k in ad)
     ms = json.loads((fin / "measures.json").read_text(encoding="utf-8"))
-    assert ms["sft.lora"] == {
-        **LORA,
-        "trainable_params": 4096,
-        "trainable_share": 4096 / 2_500_000,
-    }
+    assert (
+        ms["sft.lora"]
+        == {  # 〔판 4 — S4b〕 cpt.lora 와 같은 여덟 칸(scale = alpha ÷ r · target_layers = 대상 선형 층 수)
+            **LORA,
+            "scale": 32.0 / 8,
+            "target_layers": 14,
+            "trainable_params": 4096,
+            "trainable_share": 4096 / 2_500_000,
+        }
+    )
     for art in (fin, tr):  # 단독 재검사
         r = subprocess.run(
             [str(FX.TRAIN_PY), "-m", "pmodel_sft", "postcheck", str(art)],

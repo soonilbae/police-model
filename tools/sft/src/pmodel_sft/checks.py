@@ -59,13 +59,14 @@ ENGINE_DISTS = (
 )
 IMPLEMENTED = {"training_method": ["full", "lora"], "generation_template_required": [True]}
 #: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값 ·
-#: alarm_judge·pilot_gate: 판정 문턱·사람 인정만(S4 — 판정 결과는 logs, sft.md §8.1 ④·§8.2)
+#: alarm_judge·pilot_gate: 판정 문턱·사람 인정만(S4 — 판정 결과는 logs, sft.md §8.1 ④·§8.2) · mfu_report_below: 점검 ⑦ MFU 표시 문턱(S4b — 표시는 logs, §11 ⑦)
 CACHE_IGNORE = (
     "headroom_share",
     "resume_every_steps",
     "gpu_peak_tflops",
     "alarm_judge",
     "pilot_gate",
+    "mfu_report_below",
 )
 OUTDATED: dict[str, str] = {}
 ROLES = {
@@ -502,7 +503,7 @@ def preflight_steps(total: int, limit: int | None) -> int:
 
 def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
     """params.command_fit — 명령별로 받는 파라미터(sft.md §3·§12): preflight = gpu_peak_tflops 필수 · preflight 입력·이음 넷·파일럿 셋 안 받음,
-    train·train-part = gpu_peak_tflops 안 받음 · train-part = 파일럿 셋 안 받음(파일럿 확인은 기반 출발 본 학습 train 만)."""
+    train·train-part = gpu_peak_tflops·mfu_report_below 안 받음 · train-part = 파일럿 셋 안 받음(파일럿 확인은 기반 출발 본 학습 train 만)."""
 
     def bad(msg: str) -> None:
         plan.fail("params.command_fit", "param_invalid", msg)
@@ -524,6 +525,10 @@ def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
     else:
         if p.gpu_peak_tflops is not None:
             bad(f"{command} 은 gpu_peak_tflops 를 받지 않습니다(preflight 만 — 점검 ⑦ MFU 보고용)")
+        if p.mfu_report_below is not None:
+            bad(
+                f"{command} 은 mfu_report_below 를 받지 않습니다(preflight 만 — 점검 ⑦ MFU 「낮음」 표시 문턱)"
+            )
         if command == "train-part":
             got = [k for k in SG.PILOT if getattr(p, k) is not None]
             if got:
@@ -533,14 +538,24 @@ def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
 
 
 def _inputs_s4(plan: Plan, p: SftParams, command: str) -> None:
-    """S4 입력 조합(sft.md §13): inputs.probe_for_instruct_start · inputs.alarm_quad · inputs.pilot_triplet · params.alarm_shares(T 와 무관한 몫)."""
+    """S4 입력 조합(sft.md §13): inputs.probe_for_instruct_start · inputs.alarm_quad · inputs.pilot_triplet · params.alarm_shares(T 와 무관한 몫).
+    〔판 4 — S4b〕 probe 는 공식 지시 출발만 받음(preflight·train·train-part 모두 — 기반·학습 곡선 출발이 받으면 input_invalid, sft.md §11·§13)."""
+    pretrained = (plan.init_meta.get("init") or {}).get("mode") == "pretrained"
+    official = plan.instruct_start and pretrained and p.init_points is None
+    if p.probe is not None and not official:
+        plan.fail(
+            "inputs.probe_for_instruct_start",
+            "input_invalid",
+            "망각 문항 probe 는 공식 지시 모델(채팅 틀 선언 from_tokenizer · init.mode = pretrained)에서 출발하는 run 만 받습니다 — 이 run 은 "
+            + ("학습 곡선 출발(init_points)" if p.init_points is not None else "기반 출발")
+            + "입니다. 기반 모델로 잰 망각 문항은 기반 토크나이저 줄·render-1 이라 산출 토크나이저(틀 출처)와 맞지 않고, 기반 출발의 일반 능력 확인은 "
+            "파일럿(sft.md §8.2)이 맡습니다 — 이 단계의 probe 입력을 뺍니다",
+        )
     if command not in TRAIN_COMMANDS:
         if p.alarm_points is not None:
             for m in SG.alarm_shares_problems(p.alarm_points, None):
                 plan.fail("params.alarm_shares", "param_invalid", m)
         return
-    pretrained = (plan.init_meta.get("init") or {}).get("mode") == "pretrained"
-    official = plan.instruct_start and pretrained and p.init_points is None
     # inputs.probe_for_instruct_start — 공식 지시 출발이면 망각 문항(조기 신호 — sft.md §8.1 ③)
     if official and p.probe is None:
         plan.fail(
@@ -721,11 +736,13 @@ def _alarm_s4(plan: Plan, p: SftParams) -> None:
         "by_bench": pt["by_bench"],
         "probe_drop_pp": probe_prev,
     }
-    if pt["drop_pp"] is None:
+    if (
+        pt["drop_pp"] is None
+    ):  # 〔판 4 — S4 질문 6〕 짝지을 문항 없음 = 판정 불가(edges.alarm_same 의 한 줄 — sft.md §13·§16)
         plan.fail(
-            "alarm.drop",
+            "edges.alarm_same",
             "alarm_mismatch",
-            "지점 평가와 출발 평가에 짝지을 문항이 없습니다(같은 item_id 가 없음)",
+            "두 결과에 같은 문항(item_id)이 하나도 없어 판정할 수 없습니다 — 두 결과가 같은 평가 묶음을 잰 것인지 확인합니다",
         )
         return
     assert p.alarm_judge is not None
@@ -1312,7 +1329,9 @@ def precheck(
         for msg in preflight_same_problems(plan.control_dirs["preflight"], p, plan):
             plan.fail("edges.preflight_same", "preflight_mismatch", msg)
     # edges.probe_same(preflight 의 probe — 점검 ⑨ 재료, sft.md §13)
-    if "probe" in plan.control_dirs:
+    if "probe" in plan.control_dirs and not any(
+        f.item == "inputs.probe_for_instruct_start" for f in plan.failures
+    ):  # 받지 않을 probe(기반·학습 곡선 출발)는 대조하지 않음 — 거부 한 줄만
         from . import probe as PR  # noqa: PLC0415
 
         PR.probe_same_check(plan, plan.control_dirs["probe"])
@@ -1565,13 +1584,16 @@ def lora_fit_check(plan: Plan, p: SftParams) -> dict[str, int] | None:
 
 
 def lora_measure(plan: Plan, p: SftParams) -> dict[str, Any] | None:
-    """measure sft.lora(sft.md §15 — {r, alpha, targets, dropout, trainable_params, trainable_share}) — 전체 학습이면 None(재지 않음).
+    """measure sft.lora(sft.md §15 〔판 4〕 — {r, alpha, targets, dropout, scale, target_layers, trainable_params, trainable_share} — cpt.lora 와 같은 여덟 칸)
+    — 전체 학습이면 None(재지 않음). scale = alpha ÷ r · target_layers = 대상 선형 층 수(init 가중치 머리에서 고른 층 — params.lora_fit) ·
     trainable_share 의 분모 = init checkpoint.json params(전체 매개변수 — 0 이면 null)."""
     if p.lora is None or plan.lora_params is None:
         return None
     total = int(plan.init_meta.get("params") or 0)
     return {
         **p.lora.model_dump(mode="json"),
+        "scale": p.lora.alpha / p.lora.r,
+        "target_layers": len(plan.lora_shapes),
         "trainable_params": plan.lora_params,
         "trainable_share": (plan.lora_params / total) if total else None,
     }

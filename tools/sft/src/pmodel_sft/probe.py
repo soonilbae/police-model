@@ -74,6 +74,16 @@ def probe_same_check(plan: Any, d: Path) -> None:
     batch, bprobs = FG.batch_of(doc)
     if bprobs:
         plan.fail(item, "input_invalid", "망각 문항 배치 구성: " + "; ".join(bprobs))
+    # 〔판 4 — S2 질문 7, S4b〕 경보 평균에 드는 벤치(part = forgetting_watch · in_alarm_avg = true)가 하나 이상 — 없으면 점검 ⑨ 가 「일치율만으로 통과」하고
+    #   조기 신호의 경보 평균이 비므로 시작 전에 거부(공용 판정 함수 check_5b 는 그대로 — cpt §15.25 (차) 와 같은 짜임). 개발 기출 부분은 없어도 됨(보고만)
+    avg = alarm_avg_benches(doc)
+    if not avg:
+        plan.fail(
+            item,
+            "input_invalid",
+            f"망각 문항에 경보 평균에 드는 일반 능력 벤치(part = {FG.PART_FORGET} · in_alarm_avg = true)가 없습니다 — 출발 전 점검 ⑨ 와 "
+            "학습 안 조기 신호가 잴 평균이 없습니다. eval 의 망각 문항을 일반 능력 감시 벤치를 넣어 다시 만듭니다",
+        )
     if any(f.item == item for f in plan.failures):
         return
     plan.probe_doc, plan.probe_lines, plan.probe_batch = doc, lines, batch
@@ -84,6 +94,15 @@ def probe_same_check(plan: Any, d: Path) -> None:
         "망각 문항 "
         + " · ".join(f"{b} {n}줄" for b, n in sorted(per.items()))
         + f"(렌더 {rend} — 점검 ⑨)"
+    )
+
+
+def alarm_avg_benches(doc: Any) -> list[str]:
+    """경보 평균에 드는 벤치 이름(part = forgetting_watch · in_alarm_avg = true — forget.forgetting_point 의 평균 재료와 같은 조건)."""
+    return sorted(
+        str(b.get("name"))
+        for b in (doc.get("benches") or [])
+        if isinstance(b, dict) and b.get("part") == FG.PART_FORGET and b.get("in_alarm_avg") is True
     )
 
 
