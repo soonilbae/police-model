@@ -8,7 +8,10 @@
   걸음 손실 = Σ 손실 대상 토큰 NLL ÷ 그 걸음의 손실 대상 토큰 수(장 사이 전역 — sft.md §4.3). 분할 경로는 장마다 시퀀스 수가 다를 수 있어
   모자란 장은 표지 없는 빈 순전파로 채움(집합 연산 수를 맞춤 — 기울기 0).
 - 첫 걸음 전 자기 점검(init 가중치): 패킹 동일성(이어 붙인 손실 = 기록별 손실 합, 상대 2e-3 — 경계 주의가 새면 학습하지 않음, sft.md §11 ④ 의 같은 식).
-- 옵티마이저 계약 상수 SFT_OPT_V1 = AdamW(β 0.9·0.95 · ε 1e-8 · 감쇠 0.0) · 기울기 자르기 1.0(sft.md §6.1).
+- 옵티마이저 계약 상수 SFT_OPT_V1 = AdamW(β 0.9·0.95 · ε 1e-8 · 감쇠 0.0) · 기울기 자르기 1.0(sft.md §6.1). LoRA 어댑터도 같은 상수(감쇠 0 — D2-0611 조율자 선택과 같음).
+- LoRA(sft.md §6.2 — 구현 회차 S3, spec["lora"]): 공용 엔진 사본 lora 로 대상 선형마다 A(kaiming 균등 — seed 에서 파생한 따로 흐름)·B(0) 를 달고 기반을 동결 bf16 으로,
+  옵티마이저·기울기 자르기는 어댑터만. 재개 상태 = 어댑터·옵티마이저·난수(state.Checkpointer lora 칸) · 내보내기 = 병합 가중치 + adapter/. 분할 경로는 분할 전에 닮(모든 순위 같은 A).
+  merge_probe 면 마지막 걸음 뒤 어댑터를 단 모델의 걸음 n 기록 손실(출발 전 점검 ⑧ (가) — (나) 는 merged_probe_loss).
 torch·transformers 는 함수 안에서만 import 한다(공통 §A2).
 """
 
@@ -53,7 +56,8 @@ def train(
     """학습하고 spec["out_model_dir"] 에 bf16 safetensors 로 저장. 반환: trace·걸음 시간·결정 조건·자기 점검·메모리·재개 기록.
 
     spec = {init_model_dir, tok_dir, seed, epochs, per_step, seq_len, steps_total, steps_run, lrs[T], deterministic, out_model_dir,
-            activation_checkpointing, fused_loss, restart_positions, device("cuda"|"cpu" — cpu 는 시험 전용), scratch, ck}"""
+            activation_checkpointing, fused_loss, restart_positions, device("cuda"|"cpu" — cpu 는 시험 전용), scratch, ck,
+            lora?{spec{r, alpha, targets, dropout}, seed, base_ref, adapter_out, merge_probe, break_no_scale} — 없거나 None 이면 전체 학습}"""
     if num_gpus <= 1:
         return _loop(spec, rank=0, world=1, dev_type=spec["device"], log=log)
     from ._vendor.pmodel_train import fsdp as FS  # noqa: PLC0415
@@ -127,14 +131,20 @@ def _loop(
     if not sharded:
         model.to(dev)
     model.train()
+    lora = spec.get("lora")
+    lspec = lora_attach(
+        model, lora
+    )  # LoRA(sft.md §6.2 ②) — 분할 전에 달기. None 이면 전체 학습 그대로
     if spec["activation_checkpointing"]:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     lm = LF.make_lm(model, fused=bool(spec["fused_loss"]), softcap=LF.softcap_of(model))
     if sharded:
         FS.shard_model(model, dev_type, world, True, root=lm)
     autocast = not sharded  # 분할 경로는 혼합 정밀 정책(param_dtype bf16)이 맡음
+    params = list(model.parameters()) if lspec is None else trainable(model)
+    n_lora = sum(p.numel() for p in params) if lspec is not None else None
     opt = torch.optim.AdamW(
-        model.parameters(),
+        params,
         lr=float(spec["lrs"][0]) if spec["lrs"] else 0.0,
         betas=SFT_OPT_V1["betas"],
         eps=SFT_OPT_V1["eps"],
@@ -182,6 +192,7 @@ def _loop(
         cuda=cuda,
         init_model_dir=spec["init_model_dir"],
         attn=DT.ATTN_IMPLEMENTATION,
+        lora=lora,
         log=log if rank == 0 else (lambda m: None),
     )
     st0 = ckp.restore(model, opt)
@@ -233,7 +244,7 @@ def _loop(
             if sharded:
                 dist.all_reduce(acc)
             mean = float(acc) / n_step
-            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), SFT_OPT_V1["clip_grad_norm"])
+            gn = torch.nn.utils.clip_grad_norm_(params, SFT_OPT_V1["clip_grad_norm"])
             opt.step()
             opt.zero_grad(set_to_none=True)
             if not math.isfinite(mean):
@@ -269,9 +280,26 @@ def _loop(
         pk = torch.tensor([peak], dtype=torch.float64, device=dev)
         dist.all_reduce(pk, op=dist.ReduceOp.MAX)
         peak = float(pk)
+    lprobe = None
+    if lspec is not None and lora.get(
+        "merge_probe"
+    ):  # 출발 전 점검 ⑧ (가) — 걸음 n 기록, 어댑터를 단 모델 자신의 손실(기록마다 따로)
+        ids = sp.step_records(steps_run)
+        tot, cnt = _ref_sums(lm, cache, ids, dev, autocast, rank, world, sharded)
+        lprobe = {
+            "step": steps_run,
+            "records": ids,
+            "loss_tokens": cnt,
+            "loss": tot / cnt if cnt else None,
+        }
     out_dir = spec.get("out_model_dir")
     t_save = time.monotonic()
-    if out_dir:
+    adapter_sha = None
+    if (
+        out_dir and lspec is not None
+    ):  # LoRA final — 병합 가중치 + adapter/(sft.md §6.2 ④ — 모든 순위가 모으기에 참여)
+        adapter_sha = ckp.write_lora(model, Path(out_dir), Path(lora["adapter_out"]))
+    elif out_dir:
         if sharded:
             full = FS.full_bf16_state(model, rank)
             if rank == 0:
@@ -305,6 +333,17 @@ def _loop(
         "checkpointing": ckp.summary(),
         "export_seconds": export_seconds,
         **pre,
+        **(
+            {
+                "lora": {
+                    "trainable_params": n_lora,
+                    "merge_probe": lprobe,
+                    "adapter_sha256": adapter_sha,
+                }
+            }
+            if lspec is not None
+            else {}
+        ),
     }
     if sharded:
         if rank == 0:
@@ -315,6 +354,54 @@ def _loop(
         dist.barrier()
         dist.destroy_process_group()
     return res
+
+
+def lora_attach(model: Any, lora: dict[str, Any] | None) -> Any:
+    """LoRA 달기(sft.md §6.2 ② — 공용 엔진 사본 lora): 대상 선형마다 A(kaiming 균등 — seed 에서 파생한 따로 흐름)·B(0) · 기반 동결 · 동결 매개변수 bf16
+    (계산 자료형 bf16 고정 — 버퍼는 그대로). 반환 = LoraSpec | None."""
+    if lora is None:
+        return None
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    spec = LR.spec_of(lora["spec"])
+    LR.attach(model, spec, int(lora["seed"]))
+    LR.cast_frozen(model, torch.bfloat16)
+    return spec
+
+
+def trainable(model: Any) -> list[Any]:
+    """학습 매개변수(LoRA 면 A·B 만) — 등록 순서."""
+    return [p for p in model.parameters() if p.requires_grad]
+
+
+def merged_probe_loss(
+    *, model_dir: Path, tok_dir: Path, ids: list[str], device: str = "cuda"
+) -> dict[str, Any]:
+    """출발 전 점검 ⑧ (나)(sft.md §11 ⑧ · cpt §15.24 ⑦) — 내보낸 병합 가중치를 새로 올린 모델로 (가) 와 같은 기록의 모델 자신의 손실(기록마다 따로 —
+    transformers 순전파 + labels, 응답 토큰만). (가) 와 같은 자료형: 매개변수 bf16 + autocast(학습 쪽 동결 기반 bf16 + autocast 와 같은 꼴). 한 장치."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from . import data as D  # noqa: PLC0415
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    cuda = device == "cuda"
+    dev = torch.device("cuda:0") if cuda else torch.device("cpu")
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        str(model_dir), dtype=torch.float32, attn_implementation=DT.ATTN_IMPLEMENTATION
+    ).to(dev)
+    with torch.no_grad():
+        for p in model.parameters():
+            p.data = p.data.to(torch.bfloat16)
+    lm = LF.make_lm(model, fused=False, softcap=LF.softcap_of(model))
+    tot, cnt = _ref_sums(lm, D.TokCache(Path(tok_dir)), ids, dev, True, 0, 1, False)
+    del model, lm
+    if cuda:
+        torch.cuda.empty_cache()
+    return {"loss_tokens": cnt, "loss": tot / cnt if cnt else None}
 
 
 def _ref_sums(

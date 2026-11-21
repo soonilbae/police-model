@@ -6,7 +6,7 @@
     python -m pmodel_sft postcheck <산출물 디렉터리>
     python -m pmodel_sft toolspec [--check|--write]
 
-산출(train): final(checkpoint_native, 꼴 hf — 틀 출처의 토크나이저·생성 설정·선언을 바이트 그대로) · trace(sft_trace). parents = records·init(·chat_source),
+산출(train): final(checkpoint_native, 꼴 hf — 틀 출처의 토크나이저·생성 설정·선언을 바이트 그대로, LoRA 면 병합 가중치 + adapter/) · trace(sft_trace). parents = records·init(·chat_source),
 rights = 그 입력들의 최솟값(공통 §A9). 시험용 env `PMODEL_SFT_BREAK`(knobs.py) — 켜진 산출은 measure sft.test_knobs 를 남기고 캐시 포인터에 올리지 않음.
 """
 
@@ -176,7 +176,25 @@ def _break_exports(model_dir: Path) -> None:
         c.write_text(json.dumps(d), encoding="utf-8")
 
 
-def _ckpt_meta(plan: checks.Plan, step: int, tokens: int) -> dict[str, Any]:
+def lora_spec(
+    p: Any, adapter_out: Path | None, *, merge_probe: bool = False
+) -> dict[str, Any] | None:
+    """엔진 spec 의 lora 칸(sft.md §6.2 — 전체 학습이면 None). base_ref = init content_id(adapter_config.json base_model_name_or_path — 절대 경로 없음)."""
+    if p.lora is None:
+        return None
+    return {
+        "spec": p.lora.model_dump(mode="json"),
+        "seed": p.seed,
+        "base_ref": p.init.content_id,
+        "adapter_out": str(adapter_out) if adapter_out is not None else None,
+        "merge_probe": merge_probe,
+        "break_no_scale": knobs.lora_break() == "no_scale",
+    }
+
+
+def _ckpt_meta(
+    plan: checks.Plan, step: int, tokens: int, adapter_sha256: str | None = None
+) -> dict[str, Any]:
     p = plan.params
     assert p is not None
     im, sm = plan.init_meta, plan.src_meta
@@ -206,7 +224,12 @@ def _ckpt_meta(plan: checks.Plan, step: int, tokens: int) -> dict[str, Any]:
         "template": {"official_sha256": plan.official_sha, "marks_ref": C.marks_ref()},
         "params_digest": checks.params_digest(p),
         "pilot_digest": checks.pilot_digest(p),
+        **checks.training_lora_meta(p, adapter_sha256),  # LoRA 만(sft.md §14 — 전체 학습은 칸 없음)
     }
+    if (
+        p.lora is not None and knobs.lora_break() == "adapter_sha"
+    ):  # 시험 손잡이 — 어댑터 sha 를 틀리게(sft.lora_merged 음성 대조)
+        meta["training"]["adapter_sha256"] = "0" * 64
     return meta
 
 
@@ -253,7 +276,8 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
     partial = out / PARTIAL_DIR / plan.keys["trace"].split(":")[-1]
     scratch = partial / "scratch"
     final_model = partial / "final_model"
-    for d in (scratch, final_model):
+    final_adapter = partial / "final_adapter"
+    for d in (scratch, final_model, final_adapter):
         shutil.rmtree(d, ignore_errors=True)
     lrs = SC.lrs(plan.steps_total, float(p.lr or 0), p.schedule.model_dump())
     assert p.records_per_step is not None
@@ -290,6 +314,7 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         "device": "cuda",
         "scratch": str(scratch),
         "ck": ck,
+        "lora": lora_spec(p, final_adapter),
     }
     try:
         res = E.train(spec, num_gpus=p.num_gpus)
@@ -297,15 +322,33 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
         raise Fail(e.kind, e.message, item="train") from e
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+    lr_n = (res.get("lora") or {}).get("trainable_params")
+    if (
+        p.lora is not None and lr_n != plan.lora_params
+    ):  # 대상 층 고르기가 두 자리(엔진 · 시작 전 검사)에서 같은지
+        raise Fail(
+            "internal_error",
+            f"엔진이 단 어댑터 매개변수 {lr_n} ≠ 시작 전 검사가 init 가중치 머리에서 센 {plan.lora_params}",
+            item="train",
+        )
     writers = {r: M.ArtifactWriter(out, tool=TOOL, name=names[r]) for r in roles}
     trace = res["trace"]
     tokens_seen = sum(r["tokens"] for r in trace)
     # ── final ──
     wf = writers["final"]
     _link_tree(final_model, wf.path / "model")
+    adapter_sha = None
+    if p.lora is not None:  # adapter/(PEFT 꼴 — sft.md §6.2 ④)
+        from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+        _link_tree(final_adapter, wf.path / "adapter")
+        adapter_sha = LR.file_sha256(wf.path / "adapter" / LR.ADAPTER_WEIGHTS)
     _copy_template_source(plan.src_dir, wf.path)
     _break_exports(wf.path / "model")
-    write_json(wf.path / "checkpoint.json", _ckpt_meta(plan, plan.steps_run, tokens_seen))
+    write_json(
+        wf.path / "checkpoint.json",
+        _ckpt_meta(plan, plan.steps_run, tokens_seen, adapter_sha),
+    )
     # ── trace ──
     wt = writers["trace"]
     (wt.path / "trace.jsonl").write_text(
@@ -388,7 +431,7 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             "last": trace[-1]["loss"] if trace else None,
             "start_response_nll": None,
         },
-        "sft.lora": None,
+        "sft.lora": checks.lora_measure(plan, p),
         "sft.engine": {
             "torch": vers.get("torch"),
             "transformers": vers.get("transformers"),

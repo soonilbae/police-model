@@ -6,6 +6,8 @@
 - 산출: `final`(`checkpoint_native` — 틀 출처의 토크나이저·채팅 틀·생성 설정을 바이트 그대로, 선언 `from_tokenizer`) · `trace`(`sft_trace`).
 - 손실 가림: 표시 틀 표 `TPL_MARKS_V1`(`src/pmodel_sft/rules/` — 공식 틀 sha256 열쇠)과 자리표 차분의 이중 대조(기록마다 전수), 생각 끔 렌더 = 평가 render-7 의 프롬프트.
 - 묶음: 걸음 = 기록 수, 장 안 이어 붙임 + 기록 경계 주의 차단(위치 번호 기록마다 0 부터 — 학습 전 패킹 동일성 자기 점검).
+- LoRA(`training_method = lora` + `lora{r, alpha, targets, dropout}` — 구현 회차 S3): 동결 기반 bf16 + 어댑터(B = 0 시작), `final` = 병합 가중치 `model/` + `adapter/`(PEFT 꼴),
+  재개 상태 = 어댑터·옵티마이저·난수만. 하류(eval·rl)는 전체 학습 산출과 같은 꼴로 읽음. 출발 전 점검 ⑧ = 병합 동일성.
 - 공용 학습 엔진: `src/pmodel_sft/_vendor/pmodel_train/`(`packages/pmodel-train` 기계 사본 — 손으로 고치지 않음,
   `PYTHONPATH=packages/pmodel-gen/src python -m pmodel_gen.devtools vendor sync --tool sft --package train --verify`).
 

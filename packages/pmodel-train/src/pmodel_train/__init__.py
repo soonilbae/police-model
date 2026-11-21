@@ -7,8 +7,10 @@
 (cpt 소스 불변 — cpt 가 이 패키지로 옮겨 탈지는 cpt 의 다음 판 올림이 정함). LoRA 모듈은 S3(S-lora) 또는 C-lora 가 여기에 한 번만 짓는다.
 tr-2(sft S2) = 망각 문항 채점(forget — cpt forget.py 의 순수 계산 · probescore — cpt engines/watch.Watcher._score)을 읽어 더함(cpt 소스 불변).
 tr-3(cpt C-lora) = LoRA 모듈(lora — 감싼 선형·병합·어댑터 저장, cpt.md §15.24 ④⑤)을 더함. cpt 는 이 판부터 사본을 실음(sft 사본은 S3 가 이 판으로 맞춤).
+tr-4(sft S3) = 재개 상태·내보내기(state.Checkpointer)에 LoRA 칸(어댑터·그 옵티마이저 상태만 저장·불러오기 · 병합 가중치 + adapter/ 내보내기 — cpt C-lora 의
+engines/state.py 의 같은 규칙을 읽어 옮김, cpt 소스 불변). lora 칸이 없으면 tr-3 와 같은 동작. cpt 사본은 tr-3 그대로(cpt 는 자기 engines/state.py 를 씀).
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-3"
+TRAIN_VERSION = "tr-4"

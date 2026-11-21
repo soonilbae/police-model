@@ -20,7 +20,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_not_implemented": {
         "class": "config",
         "exit": 2,
-        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(메시지의 구현된 값 — 판 1 S1: training_method = full · generation_template_required = true · 생각 끄는 법 template_kwarg·none · fused_loss 는 동일성 시험을 통과한 구조만 · 기록 경계 주의 차단이 걸리는 모델 구조만). config.local.yaml 에 구현된 값을 적거나 그 값을 구현하는 도구 판을 기다립니다",
+        "recovery": "<키> = <값> 은 이 판에서 구현되지 않았습니다(메시지의 구현된 값 — training_method = full·lora · lora.dropout = 0 · lora 대상 층이 init 가중치에 있음 · generation_template_required = true · 생각 끄는 법 template_kwarg·none · fused_loss 는 동일성 시험을 통과한 구조만 · 기록 경계 주의 차단이 걸리는 모델 구조만). config.local.yaml 에 구현된 값을 적거나 그 값을 구현하는 도구 판을 기다립니다",
     },
     "input_missing": {
         "class": "input",

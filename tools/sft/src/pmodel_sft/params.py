@@ -2,7 +2,8 @@
 """sft 파라미터(계약 판 1 — docs/tools/sft.md §12, 구현 회차 S1). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 모델은 입력 content_id 로 열쇠에 듦).
-S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. LoRA(training_method = lora)·init_points·제어 입력(preflight·probe·파일럿 셋·이음 넷)은 S2~S4 가 더한다
+S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. S3: LoRA(training_method = lora · lora).
+init_points·제어 입력(파일럿 셋·이음 넷)은 S4 가 더한다
 (더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT).
 """
 
@@ -26,7 +27,7 @@ class ArtRef(BaseModel):
 
 
 class Lora(BaseModel):
-    """LoRA 설정(sft.md §6.2 — 구현 회차 S3). 판 1 S1 은 받기만 하고 training_method = lora 를 param_value_not_implemented 로 거부."""
+    """LoRA 설정(sft.md §6.2 — 구현 회차 S3, 공용 엔진 사본 _vendor/pmodel_train/lora). dropout 은 0 만 구현(D2-0597 — precheck params.lora_fit)."""
 
     model_config = _STRICT
     r: int = Field(ge=1)
@@ -74,12 +75,17 @@ class SftParams(BaseModel):
     training_method: Literal["full", "lora"] = Field(
         default="full",
         json_schema_extra={
-            "doc": "학습 방식 — full(전체 매개변수, 기본 D2-0127 ②) | lora(2×2·C — sft.md §6.2, 구현 회차 S3)",
-            "implemented": ["full"],
+            "doc": "학습 방식 — full(전체 매개변수, 기본 D2-0127 ②) | lora(2×2·C — sft.md §6.2). lora 면 파라미터 lora 가 있어야 함",
+            "implemented": ["full", "lora"],
         },
     )
     lora: Lora | None = Field(
-        default=None, json_schema_extra={"doc": "LoRA 설정 — training_method = lora 일 때만(⇔)"}
+        default=None,
+        json_schema_extra={
+            "doc": "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config sft.lora_arm.adapter · "
+            "sft.instruct_start.adapter — sft.md §6.2). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 bf16 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 출발 모델) 학습, "
+            "산출 final 은 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴)"
+        },
     )
     lr: float | None = Field(
         gt=0,
