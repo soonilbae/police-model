@@ -60,3 +60,4 @@
 - [casegen CG2 검증 2026-11-21](project_casegen_cg2_check.md) — 첫 보기·rl·섞기 전부 일치, postcheck 가 섞기 정합 못 봄·숫자 낱말 참조 구멍·amount chance 0 과소
 - [sft S1 검증 2026-11-21](project_sft_s1_check.md) — 수지·가림·접두·재개 독립 일치, 특수 토큰 글자 미거름·마지막 걸음 lr 0, de1~de6
 - [sft S2 검증 2026-11-21](project_sft_s2_check.md) — 수지·⑨ 독립 일치, 어휘 포함 3짝 통과, 열린 문(① 칸 없음 pass·⑨ 차 None pass·merges 미비교), de/s2de1~9
+- [cpt C-lora 검증 2026-11-21](project_cpt_clora_check.md) — 병합·평균·이음 독립 일치, 분할 재개 상태에 동결 lm_head 섞임, ⑨ 가짜 모델 둔감, de_check/c1~c9

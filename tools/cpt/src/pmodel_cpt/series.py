@@ -178,9 +178,24 @@ def resume_digest(identity_params: dict[str, Any]) -> str:
 
 
 def disk_estimate(
-    *, params: int, n_points: int, resume: bool, state_out: bool, final: bool, merged: bool
+    *,
+    params: int,
+    n_points: int,
+    resume: bool,
+    state_out: bool,
+    final: bool,
+    merged: bool,
+    lora_params: int | None = None,
 ) -> int:
-    """출력 루트에 필요한 바이트 어림(§15.7 「디스크」): 재개 상태(저장하면 최근 둘 + 쓰는 중 하나) + state 산출 하나 + 내보내기(지점·final·merged)."""
+    """출력 루트에 필요한 바이트 어림(§15.7 「디스크」): 재개 상태(저장하면 최근 둘 + 쓰는 중 하나) + state 산출 하나 + 내보내기(지점·final·merged).
+    lora_params(P_a — LoRA, cpt.md §15.24 ⑤)면 상태는 어댑터만(P_a × 16), 지점·final 내보내기는 병합 가중치 + 어댑터(bf16), merged 는 전체 가중치만."""
     states = (RESUME_KEEP + 1 if resume else 0) + (1 if state_out else 0)
     exports = n_points + (1 if final else 0) + (1 if merged else 0)
+    if lora_params is not None:
+        with_adapter = n_points + (1 if final else 0)
+        return (
+            lora_params * STATE_BYTES_PER_PARAM * states
+            + params * EXPORT_BYTES_PER_PARAM * exports
+            + lora_params * EXPORT_BYTES_PER_PARAM * with_adapter
+        )
     return params * (STATE_BYTES_PER_PARAM * states + EXPORT_BYTES_PER_PARAM * exports)

@@ -111,6 +111,7 @@ def train_sharded(
     ref_first: bool = False,
     undo_determinism: bool = False,
     watch: dict[str, Any] | None = None,
+    lora: dict[str, Any] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """순위 프로세스 num_gpus 개로 학습하고 out_model_dir 에 bf16 safetensors 통짜로 저장. 반환은 hf.train 과 같은 꼴.
@@ -120,6 +121,7 @@ def train_sharded(
     ck·tokens_path = hf.train 과 같은 뜻(구현 회차 C3 — 재개 상태는 DCP 분할 파일, 학습 열 파일이 있으면 내리지 않고 그대로 mmap).
     out_model_dir = None 이면 마지막 가중치를 쓰지 않음(stable).
     ref_first = 출발 점검 ① 기준 손실(hf.train 과 같은 뜻 — 순위마다 자기 몫을 재 합침). undo_determinism 은 받기만 함(순위 프로세스는 새로 떠 끌 것이 없음).
+    lora = LoRA 학습(hf.train 과 같은 뜻 — cpt.md §15.24, 구현 회차 C-lora). 층 묶음 하나에 동결 기반·학습 어댑터가 섞여 분할됨(§15.24 ④).
     """
     per_step = micro_batch * grad_accum
     if per_step % num_gpus:
@@ -166,6 +168,7 @@ def train_sharded(
         "ck": ck,
         "ref_first": ref_first,
         "watch": watch,
+        "lora": lora,
     }
     (scratch_dir / SPEC_NAME).write_text(json.dumps(spec), encoding="utf-8")
     env = dict(os.environ)
@@ -366,6 +369,12 @@ def _worker(spec: dict[str, Any]) -> None:
             flush=True,
         )
     model.train()
+    from .hf import lora_attach, trainable  # noqa: PLC0415
+
+    lora = spec.get("lora")
+    lspec = lora_attach(
+        model, lora, spec["dtype"]
+    )  # LoRA(cpt.md §15.24 ④) — 분할 전에 달기(모든 순위가 같은 씨앗으로 같은 A)
     if spec["activation_checkpointing"]:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     v3_loss = bool(spec.get("doc_starts")) or bool(spec.get("fused_loss"))
@@ -377,8 +386,11 @@ def _worker(spec: dict[str, Any]) -> None:
             model, fused=bool(spec.get("fused_loss")), softcap=lossfn.softcap_of(model)
         )
     _shard_model(model, device_type, world, bf16, root=lm)
+    n_lora = None
+    if lspec is not None:  # 학습 매개변수 수(분할 전 모양 — DTensor 의 numel 은 전체 모양)
+        n_lora = sum(p.numel() for p in trainable(model))
     opt = torch.optim.AdamW(
-        model.parameters(),
+        model.parameters() if lspec is None else trainable(model),
         lr=spec["lr_peak"],
         betas=OPT_V1["betas"],
         eps=OPT_V1["eps"],
@@ -411,6 +423,7 @@ def _worker(spec: dict[str, Any]) -> None:
         cuda=device_type == "cuda",
         init_model_dir=spec["init_model_dir"],
         attn=ATTN_IMPLEMENTATION,
+        lora=lora,
         log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
     )
     ref_loss = None
@@ -548,8 +561,29 @@ def _worker(spec: dict[str, Any]) -> None:
     if device_type == "cuda":
         peak.fill_(torch.cuda.max_memory_allocated(dev) / 2**20)
     dist.all_reduce(peak, op=dist.ReduceOp.MAX)  # 장 가운데 최대
+    lprobe = None
+    if lspec is not None and lora.get(
+        "merge_probe"
+    ):  # 출발 점검 ⑨ (가) — 마지막 걸음 첫 시퀀스 묶음(모든 순위가 같은 입력으로 순전파)
+        from . import lossfn as lf  # noqa: PLC0415
+
+        tot, cnt = lf.ref_loss_sums(
+            root_m,
+            [(tokens[steps_run - 1, 0:chunk].to(dtype=torch.long), torch.arange(chunk))],
+            None,
+            seq,
+            dev,
+            wrapped=lm is not None,
+            autocast=False,
+        )
+        lprobe = {"step": steps_run, "sequences": chunk, "loss": tot / cnt if cnt else None}
     # ── 저장: 분할 상태를 모아(모든 순위 참여) 순위 0 만 HF 형식으로 쓴다 ──
     save_final = spec.get("out_model_dir") is not None  # stable 은 final 을 내지 않음
+    if (
+        save_final and lspec is not None
+    ):  # LoRA final — 병합 가중치 + adapter/(cpt.md §15.24 ⑤ — 모든 순위가 모으기에 참여)
+        ckp.write_lora(model, Path(spec["out_model_dir"]), Path(lora["adapter_out"]))
+        save_final = False
     full = _full_bf16_state(model, rank) if save_final else {}
     del opt, lm
     if rank == 0:
@@ -580,6 +614,11 @@ def _worker(spec: dict[str, Any]) -> None:
             "watch": wt.summary(),
             "device": device_type,
             **({"checkpointing": ckp.summary()} if spec.get("ck") is not None else {}),
+            **(
+                {"lora": {"trainable_params": n_lora, "merge_probe": lprobe}}
+                if lspec is not None
+                else {}
+            ),
         }
         tmp = scratch / (RESULT_NAME + ".tmp")
         tmp.write_text(json.dumps(res, allow_nan=False), encoding="utf-8")

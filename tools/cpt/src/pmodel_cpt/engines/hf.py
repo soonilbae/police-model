@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: N818 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail)
+# ruff: noqa: N818, N812 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail)
 """엔진 hf — transformers + torch. 기본은 GPU 1장·단일 프로세스(docs/tools/cpt.md §3 ②③), `num_gpus ≥ 2` 는 FSDP2 분할 학습(`engines/fsdp.py`, §13).
 
 torch·transformers·safetensors 는 **함수 안에서만** import 한다(공통 §A2). 결정 조건 ①(CUBLAS_WORKSPACE_CONFIG)은
@@ -98,6 +98,7 @@ def train(
     ref_first: bool = False,
     undo_determinism: bool = False,
     watch: dict[str, Any] | None = None,
+    lora: dict[str, Any] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
@@ -117,6 +118,8 @@ def train(
     undo_determinism = 출발 점검 ⑥ 결정 조건 속도 비용 — deterministic = False 와 함께, 같은 프로세스의 앞 run 이 켠 결정 조건을 끔(한 장 경로만 — 분할 경로는 새 순위 프로세스).
     watch = 망각 문항 채점·경보·점검 ⑤b(engines/watch.Watcher — 구현 회차 C5). None 이면 이전 경로 그대로. 경보면 그 걸음 재개 상태를 쓰고
     EngineFailure(forgetting_alarm | domain_alarm), 학습 run 의 ⑤b 가 어긋나면 첫 걸음 전에 EngineFailure(preflight_check_failed).
+    lora = LoRA 학습(cpt.md §15.24 — 구현 회차 C-lora, 공용 엔진 사본 _vendor/pmodel_train/lora) {spec{r, alpha, targets, dropout}, seed, base_ref,
+    adapter_out(final 의 adapter/ 자리 — out_model_dir 와 함께), merge_probe(출발 점검 ⑨ — 마지막 걸음 뒤 어댑터 단 모델의 한 묶음 손실)}. None 이면 전체 학습 경로 그대로.
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -149,6 +152,7 @@ def train(
             tokens_path=tokens_path,
             ref_first=ref_first,
             watch=watch,
+            lora=lora,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -166,6 +170,9 @@ def train(
         str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
     ).to(dev)
     model.train()
+    lspec = lora_attach(
+        model, lora, dtype
+    )  # LoRA(cpt.md §15.24 ④) — 어댑터를 달고 기반을 동결(None 이면 전체 학습 그대로)
     if activation_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     # 판 3 손실 경로(engines/lossfn) — 아니면 이전 판 그대로
@@ -177,12 +184,13 @@ def train(
 
         lm = lossfn.make_lm(model, fused=fused_loss, softcap=lossfn.softcap_of(model))
     opt = torch.optim.AdamW(
-        model.parameters(),
+        model.parameters() if lspec is None else trainable(model),
         lr=lr_peak,
         betas=OPT_V1["betas"],
         eps=OPT_V1["eps"],
         weight_decay=OPT_V1["weight_decay"],
     )
+    n_lora = sum(p.numel() for p in trainable(model)) if lspec is not None else None
     per_step = micro_batch * grad_accum
     n_tok = steps_run * per_step * seq_len
     if tokens_path is not None:  # 학습 열 파일을 mmap 으로(구현 회차 C3) — 조각마다 long 으로
@@ -201,6 +209,7 @@ def train(
         cuda=cuda,
         init_model_dir=init_model_dir,
         attn=ATTN_IMPLEMENTATION,
+        lora=lora,
         log=log,
     )
     starts_t = torch.tensor(doc_starts, dtype=torch.long) if doc_starts is not None else None
@@ -323,7 +332,27 @@ def train(
     t_end = time.monotonic()
     peak_mb = round(torch.cuda.max_memory_allocated(dev) / 2**20, 1) if cuda else 0.0
     n_run = steps_run - first + 1
-    if out_model_dir is not None:  # stable 은 final 을 내지 않음(state·points 만)
+    lprobe = None
+    if lspec is not None and lora.get(
+        "merge_probe"
+    ):  # 출발 점검 ⑨ (가) — 마지막 걸음 첫 시퀀스 묶음, 어댑터를 단 모델 자신의 손실
+        from . import lossfn as lf  # noqa: PLC0415
+
+        tot, cnt = lf.ref_loss_sums(
+            root_m,
+            [(data[steps_run - 1, 0].to(dtype=torch.long), torch.arange(micro_batch))],
+            None,
+            seq_len,
+            dev,
+            wrapped=lm is not None,
+            autocast=autocast,
+        )
+        lprobe = {"step": steps_run, "sequences": micro_batch, "loss": tot / cnt if cnt else None}
+    if (
+        out_model_dir is not None and lspec is not None
+    ):  # LoRA final — 병합 가중치 + adapter/(cpt.md §15.24 ⑤)
+        ckp.write_lora(model, Path(out_model_dir), Path(lora["adapter_out"]))
+    elif out_model_dir is not None:  # stable 은 final 을 내지 않음(state·points 만)
         model.to(torch.bfloat16)
         model.config.dtype = "bfloat16"
         model.save_pretrained(str(out_model_dir), safe_serialization=True)
@@ -346,7 +375,68 @@ def train(
         "watch": wt.summary(),
         "device": "cuda" if cuda else "cpu",
         **({"checkpointing": ckp.summary()} if ck is not None else {}),
+        **(
+            {"lora": {"trainable_params": n_lora, "merge_probe": lprobe}}
+            if lspec is not None
+            else {}
+        ),
     }
+
+
+def lora_attach(model: Any, lora: dict[str, Any] | None, dtype: str) -> Any:
+    """LoRA 달기(cpt.md §15.24 ④ — 공용 엔진 사본): 대상 선형마다 A(kaiming 균등 — schedule.seed 에서 파생한 따로 흐름)·B(0) · 기반 동결 ·
+    bf16 학습이면 동결 매개변수를 bf16 으로(반입 체크포인트 값 그대로 — 버퍼는 그대로). 반환 = LoraSpec | None."""
+    if lora is None:
+        return None
+    import torch  # noqa: PLC0415
+
+    from .._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    spec = LR.spec_of(lora["spec"])
+    LR.attach(model, spec, int(lora["seed"]))
+    if dtype == "bf16":
+        LR.cast_frozen(model, torch.bfloat16)
+    return spec
+
+
+def trainable(model: Any) -> list[Any]:
+    """학습 매개변수(LoRA 면 A·B 만) — 등록 순서."""
+    return [p for p in model.parameters() if p.requires_grad]
+
+
+def merged_probe_loss(
+    *, model_dir: Path, tokens: list[list[int]], dtype: str, device: str = "cuda"
+) -> float | None:
+    """출발 점검 ⑨ (나)(cpt.md §15.24 ⑦) — 내보낸 병합 가중치를 새로 올린 모델로 (가) 와 같은 묶음의 모델 자신의 손실(engines/lossfn.ref_loss_sums —
+    표지 = 다음 토큰, 마스킹 없음). (가) 와 같은 자료형: bf16 이면 매개변수를 bf16 으로 두고 autocast(학습 쪽 동결 기반 bf16 + autocast 와 같은 꼴)."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from . import lossfn as lf  # noqa: PLC0415
+
+    cuda = device == "cuda"
+    dev = torch.device("cuda:0") if cuda else torch.device("cpu")
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        str(model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
+    ).to(dev)
+    if dtype == "bf16":
+        with torch.no_grad():
+            for p in model.parameters():
+                p.data = p.data.to(torch.bfloat16)
+    x = torch.tensor(tokens, dtype=torch.long)
+    tot, cnt = lf.ref_loss_sums(
+        model,
+        [(x, torch.arange(x.shape[0]))],
+        None,
+        int(x.shape[1]),
+        dev,
+        wrapped=False,
+        autocast=dtype == "bf16",
+    )
+    del model
+    if cuda:
+        torch.cuda.empty_cache()
+    return tot / cnt if cnt else None
 
 
 def prefix_probe(

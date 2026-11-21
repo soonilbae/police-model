@@ -73,13 +73,16 @@ def first_tensor_name(model_dir: Path) -> str:
     return sorted(_tensor_files(model_dir))[0]
 
 
-def recompute_first(merged_model_dir: Path, member_model_dirs: list[Path]) -> str | None:
-    """cpt.merge_recompute — 이름순 첫 텐서를 지점에서 다시 평균해 병합본과 바이트 같은지(비용 때문에 텐서 하나 — §15.13). 같으면 None."""
+def recompute_first(
+    merged_model_dir: Path, member_model_dirs: list[Path], name: str | None = None
+) -> str | None:
+    """cpt.merge_recompute — 이름순 첫 텐서(name 을 주면 그 텐서)를 지점에서 다시 평균해 병합본과 바이트 같은지(비용 때문에 텐서 하나 — §15.13). 같으면 None.
+    LoRA 산출은 호출하는 쪽이 대상 층 텐서 하나를 더 셈(지점 = 병합 가중치 — A·B 를 따로 평균한 병합본을 잡게, cpt.md §15.24 ⑤)."""
     import torch  # noqa: PLC0415
     from safetensors import safe_open  # noqa: PLC0415
 
     got_files = _tensor_files(merged_model_dir)
-    name = sorted(got_files)[0]
+    name = name or sorted(got_files)[0]
     want = mean_tensor(name, [_tensor_files(d) for d in member_model_dirs])
     with safe_open(str(got_files[name]), framework="pt") as h:
         got = h.get_tensor(name)

@@ -6,8 +6,9 @@
 (`python -m pmodel_gen.devtools vendor sync --tool <도구> --package train`). 첫 판 tr-1 = cpt 엔진(engines/lossfn·state·fsdp·hf)을 읽어 복사
 (cpt 소스 불변 — cpt 가 이 패키지로 옮겨 탈지는 cpt 의 다음 판 올림이 정함). LoRA 모듈은 S3(S-lora) 또는 C-lora 가 여기에 한 번만 짓는다.
 tr-2(sft S2) = 망각 문항 채점(forget — cpt forget.py 의 순수 계산 · probescore — cpt engines/watch.Watcher._score)을 읽어 더함(cpt 소스 불변).
+tr-3(cpt C-lora) = LoRA 모듈(lora — 감싼 선형·병합·어댑터 저장, cpt.md §15.24 ④⑤)을 더함. cpt 는 이 판부터 사본을 실음(sft 사본은 S3 가 이 판으로 맞춤).
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-2"
+TRAIN_VERSION = "tr-3"

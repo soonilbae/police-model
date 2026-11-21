@@ -117,3 +117,4 @@
 - [project-casegen-cg2.md](project-casegen-cg2.md) — casegen CG2: 단독 postcheck 엔진 bind·toolspec 같은 프로세스 비교·정답 위치 섞기 누락·rl 사기 조 몰림·검증기 「및」
 - [project-sft-s1-build.md](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰 다름·손실 비교 점검은 누수 못 잡음(은닉 비율 점검)·jinja 표시 경계·pmodel-train 사본 법
 - [project-sft-s2-preflight.md](project-sft-s2-preflight.md) — sft S2 preflight: 엔진 첫 걸음 전 측정 훅·재개 걸음 k 정리 함정·forget 사본 대조·없음 칸 통과 결함
+- [project-cpt-clora.md](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → autocast 밖 자료형 충돌(PEFT 꼴 훅)·DCP ignore_frozen 불러올 때 strict 끔·커밋 전 RELEASES 판 다시 기록
