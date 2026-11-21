@@ -62,6 +62,11 @@ cpt:
   probe_proxy: qwen3-1.7b      # 데이터 혼합 순위만 작은 모델로. LR·감쇠는 본 크기에서. 근거 D2-0029. CPT QA 몫 탐침(instruction_mix_probe)·QA 위치 탐침도 이 모델(D2-0165 ②·D2-0211)
   merge: last_k_average        # 체크포인트 병합. last_k_average | none 〔D2-0563: 감쇠 구간 안 같은 간격 체크포인트 3개의 평균(마지막 = 끝 걸음) — docs/tools/cpt.md §15.7. 병합 전후를 같은 개발 평가로 보고, 어느 쪽을 넘길지는 사람〕
   merge_k: 3
+  chatvec:                     # 〔사람 결정 D2-0584 ①(2026-11-21)〕 **학습 없는 병합 진단 시험**(병합 갈래 보류 D2-0581 는 그대로 — 진단 1회). 채팅 벡터: W = W_CPT + α·(W_지시 − W_기반), fp32 계산·bf16 저장,
+                               #   지시판 토크나이저·채팅 틀·생성 설정(끝 토큰 보존 검사), 병합 전 층별 변화 크기 기록, 원 출력 20개 보고, 관문 = sft.merge_gate. 계약 docs/design/two-lines-post-training.md §6.1a ·
+                               #   cpt 새 명령 chatvec(구현 회차 C-mg). ★ 지금 읽는 도구 없음
+    coef: {cv05: 0.5, cv10: 1.0}   # 병합 계수 둘(지도 — 레시피 단계가 경로로 하나씩 읽음). 격자를 넓히지 않음
+    early_point_tokens: 500000000  # 「이른 지점」 — 파일럿 B1 첫 시드 stable 지점 가운데 tokens_seen 이 이 값에 가장 가까운 것(0.5B). 「감쇠 끝」 = 같은 시드 pretrain 의 final
   # ══ 혼합 판 7 값(2026-11-17 — 계약 docs/tools/mix.md §19.1·§19.4.1, 값 = 사람 결정 D2-0522 Q2-175 ②⑤·D2-0523 Q2-158). ★ 읽는 도구 없음(mix blend — 판 7 구현 회차 M2 가 읽음, 그 전에는 어느 run 도 안 읽음) ══
   epochs_group:                # 원천(sources.toml 키) → 위 epochs_max 그룹. 표에 없는 도메인 원천은 blend 가 거부(source_unassigned). 사람 결정 D2-0522 Q2-175 ② — 계약 추천 표 그대로
     law: [law]

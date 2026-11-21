@@ -1,0 +1,159 @@
+# respgen — 지시학습 응답 재작성 도구 계약 (판 1 문안 R0 · 2026-11-21 — 구현 대기)
+
+> 근거: 장부 **D2-0579 [2]**(지시학습 응답 꼴 = 「짧은 근거 + 마지막 줄 `답: …`」, 출발 모델이 직접 다시 쓰고 정답 일치분만 — 자기 모델 재작성은 외부 증류가 아님, D2-0050 과 별개로 기록) · **D2-0584 ③**(Q2-209 닫힘 — 짝 공식 지시 모델이 한 번 다시 쓴 자료를 B0·B1·C 가 함께, C 는 자기 재작성) · **D2-0584 ④**(Q2-210 닫힘 — 새 도구 respgen, 판 고정 모델을 로컬 GPU 오프라인) · D2-0068 ①③(허용 모델 출력·레코드마다 생성 모델 이름) · D2-0048(다른 단계 상태를 바꾸지 않음) · D2-0049(값은 config 한 곳). 갈래·꼴의 정본 = `docs/design/two-lines-post-training.md` §1·§2(이 문서는 그 §2.5 초안을 옮겨 지은 **도구 계약**이고, 겹치면 이 문서가 이김).
+>
+> 이 문서는 **계약 문안**이다. `tools/respgen/`(tool.toml·`[parameters]`·코드)·types.toml 새 타입·레시피 단계·config 실키는 구현 회차 R1·R2 가 시험과 한 커밋씩 넣는다(§13). 수치 표기: ㉠ = 이 회차가 셈 · ㉡ = 계약·분석 원문에서 읽음 · 어림 = 가정을 밝힌 계산(정본은 시범 measure). **2026 기출 문항 내용은 이 문서·설정·산출·보고 어디에도 싣지 않는다.**
+
+---
+
+## 0. 한 줄 요약
+
+판 고정한 공식 지시 모델(주 모델의 짝 — 배포 후보 갈래를 다른 모델로 고르면 그 모델 자신)을 **이 기계 GPU 에서 오프라인(vLLM, 탐욕 1회, 생각 끔)** 으로 돌려, trainset 지시학습 기록 가운데 **정답을 검증기로 확인할 수 있는 객관식·단답 기록**의 응답을 「짧은 근거(1~3문장) + 마지막 줄 `답: <정답 꼴>`」로 다시 쓰고, **답 줄 추출(eval `extract-2` 와 같은 규칙) + 그 과제의 검증기**로 정답과 맞는 것만 낸다. 대상 밖 기록은 그대로 통과, 대상인데 실패한 기록은 내지 않고 사유를 남긴다.
+
+## 1. 하는 일 · 하지 않는 일
+
+| 한다 | 하지 않는다 |
+|---|---|
+| trainset `sft_jsonl` 승인 산출 하나(원천 하나)를 받아 대상 기록의 응답을 다시 씀 | 자유 글 과제(꼴 `open`·`summary`) 재작성 — D2-0579 [2] 의 대상은 객관식·단답(설계 §2.2) |
+| 재작성 모델 = 짝 표(`base_model.instruct_pairs[primary]`) 또는 배포 출발(`base_model.deploy_start`) 가운데 하나만 받음 | 원격 끝점 호출(네트워크 단계 아님 — `compute.network_stages` 에 넣지 않음) |
+| 답 줄 추출 + 과제 검증기로 정답 일치분만 채택, 통과한 답 줄은 정답의 정규 꼴로 고쳐 적음 | 실패 기록을 원래 꼴로 되돌려 섞기(`sft.response_form.keep = answer_match_only` — 버림) |
+| 입력 기록의 id·묶음·노출 열쇠·보존 표시를 그대로 둠(같은 기록의 다른 렌더) | 새 id·파생 기록 만들기, 보존·차단 판정 다시 하기(meta 가 그대로라 하류 mix 의 기존 검사가 그대로 성립) |
+| 분포 격차(재작성 모델이 원 응답·새 응답에 매기는 손실)·인용 미확인 몫을 **보고** | 인용 검사로 채택을 가르기(D2-0579 문구가 「정답 일치」만) · 다른 단계 산출을 고치거나 다시 돌리기(D2-0048) |
+| (판 2 — casegen 쓰임 결정 뒤) `case_sft_jsonl` 도 같은 규칙으로 | 판 1 에서 casegen·sftgen 산출 받기 — casegen 쓰임은 사람 결정 전(D2-0561), sftgen 은 짧은 정답 꼴이 없어 대상이 0(설계 §2.2 — 통과만 시키는 단계는 만들지 않음: 아무도 바꾸지 않는 사본은 mix 가 원 산출을 직접 받으면 됨) |
+
+## 2. 왜 새 도구인가 — D2-0584 ④ 로 닫힘(기록)
+
+설계 §2.4 표 그대로: 기존 생성 도구(sftgen·qagen·rephrase·casegen)는 원격 끝점 길이라 모델 판을 검증할 수 없고 그 엔진 사본(`_vendor/pmodel_gen`)은 진행 중 단계(qagen_bulk_core_kci)와 같은 사본이다. eval 은 평가 도구가 학습 자료를 내게 되어 봉인·차단 경계가 흐려진다. respgen 은 반입한 판 고정 모델(`model_import` 산출 — content_id 가 산출 열쇠에 듦)을 로컬에서 돌리고, 검증은 trainset·rl 과 같은 `packages/pmodel-verify` 를 쓴다.
+
+## 3. 외부 모델 출력 금지(D2-0068 ②)·증류 보류(D2-0050)와의 관계
+
+- **D2-0068**: ② GPT·Claude·Gemini 출력 유래 데이터 금지 · ③ Qwen·Gemma 라이선스 모델 출력은 허용(Llama 제외) · ① 레코드마다 생성 모델 이름 기록. 재작성 모델은 **우리가 학습할 모델 계열의 공식 지시 판**(후보 Qwen3-8B · Qwen3.5-9B · Gemma-4-12B — D2-0584 ⑧)이라 ③ 의 허용 안이다. 그래도 시작 전 검사 `model.output_use_allowed` 가 등록부 선언의 계열·라이선스를 config 금지 목록 `qa.llm_generated_policy.prohibited_models`(gpt·claude·gemini·llama)와 대조해 걸리면 거부하고(`model_output_not_allowed`), 새 기록마다 `meta.rewrite.model{name, repo, revision, content_id}` 를 적는다(① 충족).
+- **D2-0050(증류 보류 — `sft.distill: off` 그대로)**: 증류 = 더 큰 교사의 출력으로 학생을 학습(`sft.distill_teacher` 30B 대). 이 도구는 **같은 계열·같은 크기** 공식 지시 모델에게 정답과 근거를 주고 자기 꼴로 다시 쓰게 해 정답 일치분만 쓰는 것이라 별개다 — 근거는 D2-0579 [2] 문구와 D2-0584 ③. 배포 후보 갈래(C)에게는 자기 재작성(SDFT 꼴 — 분석 §6 ② (다)), 기본 출발 갈래(B0·B1)에게는 「같은 계열 공식 사후학습의 꼴」이다. 더 큰 모델을 재작성 모델로 받는 길은 두지 않는다(시작 전 검사 `model.is_pair` 가 짝·배포 출발 밖을 거부).
+
+## 4. 명령 · 입출력
+
+명령 하나 `rewrite`(판 1). 개발 명령 `postcheck`·`toolspec`(공통).
+
+| 역할 | 타입 | 필수 | 부모 | 뜻 |
+|---|---|---|---|---|
+| consumes `records` | `sft_jsonl`(하나 — trainset `build` 의 원천 하나 산출) | 예 | 부모 | 다시 쓸 기록 |
+| consumes `model` | `checkpoint_hf`(하나 — 재작성 모델의 `model_import` 산출) | 예 | 부모 | 재작성 모델. 이름·판·선언은 `checkpoint.json` 의 `declaration`·`source` 에서 읽음 |
+| consumes `verifier` | `verifier`(trainset `verifiers` 명령의 산출 역할 `bundle` — 이름·판·sha256) | 예 | 제어(부모 아님) | 과제별 정답 대조 |
+| consumes `evidence` | `clean_text_jsonl`(여럿, 선택) | 아니오 | 제어(부모 아님) | 기록 안에 근거 글이 없는 과제(지문 없는 조문 과제)의 조 글을 `meta.source_doc_id`·`unit_key` 로 찾는 재료 |
+| produces `records` | **`sft_rewritten_jsonl`**(새 타입 — `sft_jsonl` 의 하위, is_a) | — | — | 입력 기록 전부의 처분: 대상·통과 = 새 응답 · 대상 밖 = 그대로(`meta.rewrite.applied = false`) · 대상·실패 = 내지 않음(장부에 사유) |
+| produces `report` | `respgen_report`(새 타입 — 글 없음) | — | — | 기록 id·사유 코드·과제별 셈·분포 격차 표본 값(문항 글·응답 글 없음) |
+
+- **원천 하나에 run 하나**(`inputs.single_source`): 원천을 섞지 않아 권리·노출·낡음이 원천별로 갈린다(원천별 산출 원칙).
+- 역할 이름 `verifier` 는 trainset 의 소비 역할(`verifiers`)과 같은 뜻이지만 이 도구 안 이름이다 — spine 은 consumes 역할 이름을 파라미터 이름으로 쓰므로 R1 이 파라미터 이름과 맞춘다.
+
+## 5. 대상 표 `RW_SCOPE_V1`(계약 상수 — 설정에 두지 않음, D2-0049)
+
+대상 = trainset `meta.task.form` 이 아래 일곱 가운데 하나인 기록. 판정자는 **원천 칸**(trainset 이 적은 `meta.task.form`·`task_name`) — 제목·내용 휴리스틱 없음.
+
+| form | 과제(task_name ㉠ 2026-11-21 승인 산출) | 검증기(trainset §6) | 답 줄 정규 꼴 | 답 꼴 지시(사용자 턴 끝 — 정본 = trainset RL 꼬리 글) |
+|---|---|---|---|---|
+| `mcq` | article_number · mrc_choice · criminal_statute_qa(꼴 mcq) · admin_statute_qa(꼴 mcq) | `mcq-1`(보기 문자) | `답: <보기 문자>`(A~ — D2-0579 [2] 「답: 문자」) | 일반 꼬리(doctasks `RL_TAIL`) |
+| `polarity` | mrc_boolean · holding_polarity · interp_polarity · aihub_115_issue · aihub_115_criminal_issue | 극성 일치(115 둘은 `issue-1` — 극성 + 참조조문 F1 = 1) | `답: <극성 표지>`(115 는 `답: 판단: 긍정|부정 / 참조조문: …`) | 일반 꼬리(115 는 qatasks 의 쟁점 꼬리) |
+| `span` | mrc_span | `mrc-1` | `답: <스팬>` | 일반 꼬리 |
+| `unanswerable` | mrc_unanswerable | `mrc-1`(고정 문구 `abstain-1`) | `답: <abstain-1>` | 일반 꼬리 |
+| `cloze` | article_cloze | `exact-1`(number) | `답: <값>` | 일반 꼬리 |
+| `set` | reference_articles · disposition_labels · charge_names | `set-f1-1`(item = article·label·charge — F1 = 1 일 때만 통과) | `답: <항목>, <항목>, …` | 집합 꼬리(qatasks `SET_RL_TAIL`) |
+| `date` | deadline_calc | `exact-1`(date) | `답: <YYYY-MM-DD>` | 날짜 꼬리(calctasks `RL_TAIL`) |
+
+- 대상 밖: `open`(criminal·admin·civil 법령 문답의 서술형, 판결·결정 문답, 해석례 문답) · `summary`(판시 요약·판결 요지 등).
+- **일반 몫 원천(017 뉴스 MRC — `sft.general_sources` 의 `aihub_news_mrc`, trainset 산출 `aihub-news-mrc-sft`)** 은 꼴이 016·151 MRC 와 같지만 일반 몫이다 — 설계 §2.2 는 「일반 지시 원천은 다시 쓰지 않음」이었고, 같은 꼴의 지문 + 질문에 두 응답 꼴이 섞이는 문제가 있어 **열린 결정 Q2-216** 으로 올림(추천: 포함). 결정 전에는 017 run 을 배선하지 않는다(그 산출은 mix 가 지금처럼 원 산출로 받음).
+- 과제 이름 목록의 정본은 R1 이 trainset 승인 산출의 `task_name` 전수로 확정해 상수 표에 적고, 표에 없는 `task_name` 이 대상 꼴로 오면 시작 전 거부(`input_invalid` — 「대상 표 RW_SCOPE_V1 에 없는 과제 <이름>(꼴 <form>)」 — 새 과제는 표 판을 올려 받음).
+- 답 꼴 지시 꼬리는 trainset 상수의 **사본**(`ANS_TAIL_V1`)이다. 정본(trainset `RL_TAIL`·`SET_RL_TAIL`·쟁점 꼬리·날짜 꼬리)·eval `render-7` 의 `ans-inst-1` 사본과 글이 같은지는 **실행 시점이 아니라 계약 시험**(packages/pmodel-testing — 도구 사이 사본 대조)이 확인한다(실행 중인 도구가 남의 도구 소스를 읽지 않게 — 설계 §2.1 의 「시작 전 검사가 대조」를 이렇게 바꿈, 설계 범위).
+
+## 6. 재작성 절차(기록마다)
+
+1. **사용자 턴 규칙**(`rw-user-1`): 원 사용자 턴 끝의 빈 답 줄(`답:` 만 있는 마지막 줄 — 우도 꼴 trainset 과제 일부)을 지우고, 그 과제의 답 꼴 꼬리(§5)를 붙인다. 보기 줄머리가 `A.`~ 꼴이 아니면(판 2 casegen 의 `①~④` 등) 줄머리와 정답을 글자로 바꾸고, 바꿀 수 없으면 대상 실패 `option_markers`. 이 새 사용자 턴이 **학습 기록의 사용자 턴**이 된다(평가 `render-7` 과 같은 꼴 — 학습·평가·보상이 한 답 줄).
+2. **재작성 프롬프트**(`rw-1` — 계약 상수, 판 고정): 「주어진 정답과 근거만으로 1~3문장의 짧은 근거를 쓰고 마지막 줄에 `답: <정답>` 을 그대로 적으세요. 근거에 없는 조문·판례를 새로 들지 마세요」 + 새 사용자 턴(보기 포함) + 정답 꼴 + 근거. 근거 우선순위: ① 기록 안 근거(trainset `task.evidence_span` 이 가리키는 원 응답 발췌 · `context.mode` 가 `embedded`·`unit`·`doc` 면 사용자 턴 안 지문) ② `evidence` 입력에서 `source_doc_id`·`unit_key` 로 찾은 조 글(지문 없는 조문 과제 — article_number·article_cloze 등) ③ 없으면 「근거 없음 — 문제 안의 사실로만」. 재작성 프롬프트는 재작성 모델의 채팅 틀(`chat_template = from_tokenizer`)로 렌더한다.
+3. **생성**: 생각 끔(등록부 선언의 끄는 법 — Qwen3 는 틀 인자 `enable_thinking = false`), 탐욕 1회(온도 0), 출력 상한 계약 상수 `RW_MAX_NEW_V1 = 384` 토큰.
+4. **채택**(이 순서로, 처음 걸린 사유 하나):
+   - ① 생각 구간 지움(남아 있던 몫은 measure `think_leak` — 사유 아님) → **`answer-line-1`**(`pmodel-verify` — eval `extract-2` 의 ①② 와 같은 규칙)로 마지막 `답:` 줄을 뽑음. 없으면 `no_answer_line`. **`extract-1` 로 되돌아가지 않는다**(평가와 다른 점 — 학습 표적은 답 줄이 반드시 있어야 함).
+   - ② 그 과제의 검증기(§5)로 정답과 대조 — 아니면 `answer_mismatch`.
+   - ③ 답 줄 앞 근거 문장 수 > 계약 상수 `RW_MAX_SENTENCES_V1 = 3` 이거나 출력 상한에서 잘림 → `too_long`.
+   - ④ 한국어 아닌 출력(답 줄 밖 글의 한글 글자 몫 < 계약 상수 `RW_MIN_HANGUL_V1 = 0.5`) → `lang`.
+   - 통과하면 답 줄을 **정답의 정규 꼴**(§5 열)로 고쳐 적는다(학습 표적의 답 줄을 한 꼴로 — 설계 §13 ④).
+5. **새 기록**: `messages = [새 사용자 턴, 새 assistant]` · `meta` 는 원 기록 그대로 + `meta.rewrite = {applied: true, model{name, repo, revision, content_id}, prompt_ref: "rw-1", user_rule_ref: "rw-user-1", ans_tail_ref: "<꼬리 id>", verifier{name, version, sha256}, original_sha256(원 assistant 글), engine{name, version, batch}}` · `meta.task.evidence_span = null`(원 응답 좌표라 새 응답에 맞지 않음 — mix 가 발췌 분량을 빼는 표시이므로 새 응답에는 없음). 대상 밖 기록은 바이트 그대로 + `meta.rewrite = {applied: false}`.
+
+## 7. 재현성
+
+- **결정 조건**: 탐욕(온도 0) · 고정 씨앗(`seed` — 엔진의 표집 씨앗 자리를 채움, 탐욕이라 값이 출력을 바꾸지 않아야 하나 엔진 판마다 다를 수 있어 열쇠에 넣음) · 엔진 판 고정(vLLM·torch·transformers = 이미지 잠금 파일 — §8 `env.engine_pins`) · 배치 고정(`batch` = 엔진 동시 처리 수 상한 — **실행 열쇠에 넣음**: vLLM 은 배치 구성에 따라 비트가 갈릴 수 있음 ㉡ eval.md §14.2) · 장 하나당 엔진 하나(텐서 병렬 1) · 샤드 단위 처리(입력 샤드 k 를 고정 순서로 배치에 넣고, 여러 장이면 샤드를 장에 나눠도 샤드 안 배치 구성은 같음) · 출력은 완료 순서와 무관하게 id 순으로 씀.
+- **주장 범위**: 같은 GPU 종류·같은 엔진 판·같은 `batch` 에서 바이트 같음(eval.md §14.2 와 같은 범위). 다른 장비·장 수에서는 응답 글이 갈릴 수 있음 — 그래서 tool.toml `determinism = "nondeterministic"`, `seeded = true`(cpt 와 같은 표기). 엔진이 배치 불변 계산 모드를 제공하면 켜고(켰는지·엔진 판을 measure `respgen.engine` 에), 그때 주장 범위를 넓힐지는 R1 이 시험으로 보고 정함.
+- **정체(derivation_key)**: 입력 `records` content_id · 재작성 모델 content_id · 검증기 묶음 sha256 · `evidence` content_id 목록 · 계약 상수 판(`RW_SCOPE_V1`·`rw-1`·`rw-user-1`·`ANS_TAIL_V1`·상한 셋) · 엔진 판 · `batch` · `seed` · `form`·`keep`.
+- **표본 먼저**(원칙 10 · 「pilot first」): spine 표본 실행으로 원천마다 기록 **1,000**(sha256(`rw:<seed>:<id>`) 순 앞 — 대상 꼴 몫이 원천 비율대로 들어감) → 과제별 통과율·길이·인용 미확인 몫·분포 격차를 사람에게 보고 → 전체. 통과율이 계약 상수 `LOW_PASS_FLAG_V1 = 0.5` 미만인 과제는 보고 표에 표시만(그 과제는 프롬프트 판을 고쳐 다시 시범 — 기계가 멈추지 않음, D2-0048).
+
+## 8. 시작 전 검사(precheck — 전수)
+
+| 검사 | 내용 | 실패 시 |
+|---|---|---|
+| `inputs.types` | `records` = `sft_jsonl` 하나 · `model` = `checkpoint_hf` 하나 · `verifier` 하나 · `evidence` 는 `clean_text_jsonl` 만 | `input_invalid` |
+| `inputs.single_source` | `records` 의 기록이 모두 한 원천(`meta.source` 하나) | `input_invalid` |
+| `inputs.scope_known` | 대상 꼴 기록의 `task_name` 이 모두 `RW_SCOPE_V1` 안 | `input_invalid` |
+| `params.values_present` | `primary` 가 null 아님 · `pairs[primary]` 있음 | `param_value_missing` |
+| `params.form_known` | `form = rationale_then_answer_line` · `keep = answer_match_only`(사람 결정 값 밖이면 거부) | `param_invalid` |
+| `model.is_pair` | 받은 모델의 등록부 이름 ∈ {`pairs[primary]`, `deploy_start`(null 이면 앞과 같음)} | `rewriter_not_pair` |
+| `model.instruct_declared` | `declaration.chat_template = from_tokenizer` · 생각 끄는 법 선언(`off_method ≠ none` 또는 `default = off`) | `model_declaration_missing` · `thinking_cannot_be_disabled`(eval 과 같은 이름) |
+| `model.revision_pinned` | `checkpoint.json.source.revision` 이 40 자리 커밋 해시(ckpt `fetch` 영수증 계보) | `input_invalid` |
+| `model.output_use_allowed` | 등록부 계열·`declaration.license` 가 금지 목록(`qa.llm_generated_policy.prohibited_models`)에 걸리지 않음 | `model_output_not_allowed` |
+| `verifier.covers_scope` | 이 run 의 대상 과제가 쓰는 검증기가 묶음에 모두 있고 판이 `RW_SCOPE_V1` 이 적은 판과 같음(지금 승인된 검증기 묶음의 판을 R1 이 확인해 상수로 적음 — trainset §6 은 vf-2 목록, 그 뒤 vf-3 이 더해짐) | `verifier_missing` |
+| `evidence.covers` | 지문 없는 조문 과제가 대상에 있으면 `evidence` 가 있고 그 원천의 정제 산출임(없으면 그 과제 기록은 ③ 「근거 없음」으로 가지 않고 거부 — 근거 없는 조문 근거는 지어내기 쉬움) | `input_invalid` |
+| `env.gpu` | GPU 있음 · 장당 메모리 ≥ 모델 bf16 크기 × 계약 상수 여유(1.3) | `env_gpu_unavailable`(공통) |
+| `env.engine_pins` | 설치된 vllm·torch·transformers 판 = 이미지 잠금 파일(`containers/infer-vllm/uv.lock` — R1 이 만듦, eval V1 의 생성 엔진과 같은 이미지) | `engine_version_mismatch` |
+| `env.engine_offline` | `HF_HUB_OFFLINE=1` · 엔진 프로세스 이름공간에 루프백 말고 망 장치 없음(pdf2md `env.engine_offline` 과 같은 짜임) | `engine_network_open` |
+| `env.disk_free` · `output.*` | 공통 | 공통 |
+
+## 9. 종료 검사(postcheck)·타입
+
+- **새 타입 `sft_rewritten_jsonl`**(types.toml — R1 이 시험과 한 커밋; record 문자열은 시험 오라클이 파싱): `is_a = "sft_jsonl"` · record = `sft_jsonl` 의 record + `meta.rewrite{applied, model{name, repo, revision, content_id}?, prompt_ref?, user_rule_ref?, ans_tail_ref?, verifier{name, version, sha256}?, original_sha256?, engine{name, version, batch}?}`(`applied = false` 면 칸은 `applied` 하나).
+  - checks(상속 + 더함): 상속 `layout.records_shards`·`jsonl.parse_utf8`·`record.required_fields`·`record.id_unique`·`record.order_by_id`·`text.nfc`·`messages.roles`·`task.enums` + **`rewrite.ledger_balanced`**(입력 기록 수 = 통과 + 대상 밖 + 대상 실패, 과제별) · **`rewrite.ids_preserved`**(산출 id ⊆ 입력 id, 중복 없음) · **`rewrite.meta_unchanged`**(`meta` 가 `rewrite` 와 `task.evidence_span` 밖으로 입력과 같음) · **`rewrite.answer_line_last`**(`applied` 기록의 마지막 줄이 정규 꼴 `답: …`) · **`rewrite.reverified`**(저장한 응답을 같은 검증기로 다시 대조 — 모두 통과) · **`rewrite.user_turn_rule`**(새 사용자 턴 = `rw-user-1`(원 사용자 턴) 재계산) · **`rewrite.passthrough_bytes`**(대상 밖 기록의 messages 가 입력과 바이트 같음) · `messages.no_think`(생각 구간 없음).
+  - requires: `sft_jsonl` 에서 상속(`split.no_registered_units`·`record.lineage`·`split.no_registered_docs`·`split.no_registered_records`·`split.no_blocklist_hit`) — meta 가 그대로라 하류 mix 의 같은 검사가 그대로 성립(새 요구 없음).
+- **새 타입 `respgen_report`**: `report.json{source, counts{in, in_scope, rewritten, passed_through, dropped{<사유>: n}}, by_task{<task_name>: {in_scope, passed, pass_rate, len_tokens{p50, p90, max}}}, gap{sample_n, nll_old, nll_new}, citation_unverified_rate, think_leak, engine{…}}` + `dropped.jsonl.zst`(`{id, task_name, reason}` — 글 없음). checks `report.shape`·`report.ledger_matches_records`.
+
+## 10. measures
+
+`respgen.counts{in, in_scope, rewritten, passed_through, dropped{answer_mismatch, no_answer_line, too_long, lang, option_markers}}`(과제별) · `respgen.pass_rate{by_task}` · `respgen.low_pass_tasks[]`(< `LOW_PASS_FLAG_V1` — 표시만) · `respgen.len_tokens{p50, p90, max}`(새 응답) · `respgen.citation_unverified_rate`(새 응답의 조문 인용 가운데 근거·질문에 없는 것의 몫 — **보고만**) · `respgen.gap{sample_n, nll_old, nll_new}`(고정 표본 sha256 순 앞 2,000 기록에서 재작성 모델이 원 응답·새 응답의 assistant 토큰에 매기는 평균 음의 로그 우도 — 분포 격차, v1 비교 자리 1.59·1.16 ㉡ 분석 §3.3 S3) · `respgen.think_leak` · `respgen.engine{name, version, batch, max_new_tokens, batch_invariant}`.
+
+## 11. 오류(recovery 재료 — tool.toml `[errors]` 는 R1)
+
+| 이름 | class · exit | recovery 문안 |
+|---|---|---|
+| `rewriter_not_pair` | config · 2 | 재작성 모델 <받은 이름> 이 주 모델 <primary> 의 짝 <짝 이름>(config base_model.instruct_pairs)도, 배포 출발 <deploy_start> 도 아닙니다. 단계의 model 입력을 짝 모델(또는 배포 출발 모델)의 반입 산출로 바꿉니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only |
+| `param_value_missing` | config · 2 | config base_model.primary 가 비어 있어 짝을 정할 수 없습니다 — 모델 고르기(D2-0584 ⑧: 지시 모델 후보 생성 채점 뒤 사람이 적음)가 먼저입니다 |
+| `verifier_missing` | input · 2 | 대상 과제 <과제> 의 검증기 <이름·판> 이 검증기 묶음에 없습니다. trainset verifiers 를 새 판으로 다시 내고 승인한 뒤 같은 명령 |
+| `model_output_not_allowed` | rights · 2 | 재작성 모델 <이름> 의 계열 <계열> 은 출력 학습 금지 목록(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)에 있습니다. 짝·배포 출발 모델을 허용 계열로 고르는 일은 사람 결정입니다 |
+| `model_declaration_missing` · `thinking_cannot_be_disabled` | config · 2 | (eval 과 같은 문안) 등록부 base_model.models.<이름> 의 chat_template·thinking 선언을 채웁니다 |
+| `engine_version_mismatch` | environment · 2 | 설치된 <패키지> 판 <설치> 가 이미지 잠금 파일의 <잠금> 과 다릅니다. containers/infer-vllm 의 잠금대로 환경을 다시 맞춘 뒤 같은 명령 |
+| `engine_network_open` | environment · 2 | 엔진이 망에 닿을 수 있는 상태입니다. HF_HUB_OFFLINE=1 과 망 없는 이름공간에서 다시 실행합니다 |
+| `input_invalid` · `param_invalid` | input · 2 / config · 2 | 공통(메시지의 검사 이름대로) |
+
+통과율이 낮은 것은 오류가 아니라 보고다(과제별 통과율을 사람이 승인 화면에서 봄).
+
+## 12. 규모 · 시간 · 기존 단계
+
+- **대상 기록 수** ㉠(2026-11-21, trainset 승인 산출 10개 전수 — 이 회차의 셈 스크립트로 `meta.task.form` 집계): 지시학습 전체 **1,726,176** · 대상 꼴 **1,478,753** · 그 가운데 017(일반 몫) 359,215 를 빼면 **1,119,538**(016 MRC 364,960 · 151 MRC 357,211 · 법령 181,419 · 판례 74,615 · 115 57,954 · 형사 35,439 · 행정 33,171 · 019 14,769 · 민사 0) · 대상 밖(open·summary) 247,423. 원 응답 길이(글자, 표본 ㉠): 객관식 중앙 7 · 스팬 6 · 집합 25 · 극성 2(115 는 근거 포함 p90 323) · 날짜 351 — 「짧은 답만」이 대부분이라 재작성 몫이 크다.
+- **시간 어림**(가정: 새 응답 평균 약 120 토큰 · 프롬프트 평균 약 700 토큰(지문 있는 MRC 가 다수) · A100 80GB 한 장 vLLM 8B bf16 출력 2,500~5,000 tok/s · 프리필 약 20,000 tok/s): 017 제외 1,119,538 기록 → 출력 약 1.3억 토큰·프리필 약 7.8억 토큰 → **약 18~26 GPU-시간(A100 기준)** → A100 80GB ×8 약 2~4시간 · H200 ×2 약 5~8시간(장당 출력 속도 A100 의 약 1.8배 가정) · 지금 이 서버 A100 ×2 약 9~13시간. 017 포함(Q2-216 (가))이면 × 약 1.32. 분포 격차 표본(2,000 × 원천)·시범(1,000 × 원천)은 분 단위. **정본은 시범 measure** — 이 어림으로 일정을 박지 않는다.
+- **재작성을 혼합 전에 전부 하는 까닭**(설계 범위): 지시학습 총 건수(`mix.sft_total_records`)가 아직 null 이라 mix 가 몇 건을 뽑을지 모르고, 혼합 뒤에 다시 쓰면 실패분만큼 mix 가 지킨 몫이 깨진다. 전부 해도 대상 장비에서 수 시간이다.
+- **기존 단계 낡음 없음**: 새 도구·새 단계라 trainset·casegen·sftgen·ckpt·eval 의 소스·설정·산출을 고치지 않는다. 받는 쪽(mix sft — 지금 역할 타입 정확 일치 대조라 `sft_rewritten_jsonl` 을 받으려면 고쳐야 함)은 mix 계약 회차 MX-rw 가 자기 판으로 바꾼다(설계 §2.6). config 는 새 키만(지금은 주석 — §14).
+
+## 13. 구현 회차
+
+| 회차 | 담당 | 내용 | 선행 | 어림 |
+|---|---|---|---|---|
+| **R0**(이 문서) | contract-designer | 도구 계약 · 대상 표 · 재현성 · 시작 전/종료 검사 · 오류 · 규모 | D2-0584 ③④ | 끝 |
+| **R1** | tool-builder(respgen) · test-engineer | `tools/respgen/`(pyproject·README·tool.toml·`[parameters]` 생성·src) · types.toml `sft_rewritten_jsonl`·`respgen_report` · `RW_SCOPE_V1`·`rw-1`·`rw-user-1`·`ANS_TAIL_V1` 상수 · vLLM 오프라인 엔진 감싸개 + **결정적 가짜 엔진**(시험·배선용 — 산출 `engine.name = "fake"` 로 언제나 갈림, pdf2md 선례) · `containers/infer-vllm` 잠금(eval V1 이 먼저 만들면 그것을 씀) · 검증은 `pmodel-verify` · 시험: 가짜 엔진 golden · 사본 대조(trainset 꼬리·eval `ans-inst-1`) · 음성 대조(답 줄 없는 응답·틀린 답·근거 넷 문장·영어 응답·생각 구간 남김·짝 아닌 모델·금지 계열 이름·표에 없는 과제·원천 둘 섞임 → 각각 잡힘) · 작은 실모델 1회(이 기계 캐시의 작은 지시 모델 — 결정성: 같은 배치 두 번 바이트 같음) | R0 · trainset 승인 산출(있음 ㉠) | 약 2 실작업일 |
+| **R2** | contract-designer(배선 문안) → 조율자 실행 | 레시피 단계 `respgen_<원천>`(원천당 하나 — 017 은 Q2-216 뒤) · config 실키(cf1 새 키 선언 — test-engineer) · 표본 실행 1,000 × 원천 → 사람 보고 → 전체(사람 승인) | R1 · **A0 반입**(`fetch_models`·`model_import` — `base_model.fetch_enabled` 를 사람이 켤 때) · **모델 고르기**(D2-0584 ⑧ — 지시 모델 후보 생성 채점(eval V1 필요) 뒤 사람이 `primary` 를 적음) | 배선 0.5일 + 실행 수 시간 |
+| **판 2**(나중) | contract-designer → tool-builder | casegen `case_sft_jsonl` 받기(새 명령 또는 새 하위 타입 `case_sft_rewritten_jsonl` — 부모 꼴이 달라 한 산출 타입으로 묶을 수 없음) | casegen 쓰임 사람 결정(D2-0561) | — |
+
+- 임계 경로에서의 자리: respgen 전체 실행은 **기본 출발 갈래(B0)의 파일럿 지시학습 전**에 끝나야 한다(B0·B1·C 가 같은 재작성 자료). R1 은 모델 없이 가짜 엔진으로 지금 시작할 수 있고, R2 실행은 모델 고르기(eval V1 → 지시 모델 후보 생성 채점 → 사람)에 묶인다.
+
+## 14. 설정(지금은 주석 제안 — 실키는 R2 와 cf1 선언을 한 커밋에)
+
+`recipes/police/config/sft.yaml` 의 `response_form` 아래 주석 블록 `respgen` — `batch`(엔진 동시 처리 수 — 실행 열쇠에 듦, 기계 값) · `seed` · `sample_per_source: 1000` · `include_general_mrc`(Q2-216 — 지금 결정 전). 읽는 값(`base_model.instruct_pairs`·`primary`·`deploy_start`·`sft.response_form.form`·`keep`)은 이미 있는 키다. 세부 구현값(근거 문장 상한·출력 상한·한글 몫·대상 표·프롬프트)은 계약 상수(D2-0049 — 설정에 두지 않음).
+
+## 15. v1 · 선행 연구
+
+- v1(분석 `docs/research/2026-11-20_v1-final-results-analysis.md` §3.3 S1~S4 ㉡): 다른 계열 큰 모델이 쓴 짧은 답(평균 약 85 토큰)을 따라간 지시학습이 공식 지시 모델 위에서도 일반 능력을 크게 깎았고, 답 줄을 못 지켜 KMMLU 추출 실패 25% — 이 도구가 막으려는 두 실패. v1 에는 같은 일을 하는 모듈이 없다(재작성 없이 원 답 그대로 학습) — 구현 회차가 v1 의 지시학습 자료 빌더(`dsm/` 의 SFT 데이터 단계)를 읽고 「가져온 것·버린 것」을 적는다(D2-0054).
+- 자기 재작성(SDFT — 모델 자신이 정답을 보고 자기 꼴로 다시 쓴 응답으로 학습하면 분포 격차가 줄어 망각이 덜함)과 정답 일치 거름(STaR 계열의 정답 맞은 근거만 남기기)은 분석 §6 ② 가 조사한 방향이다 — 출처·수치는 그 문서를 직접 확인.

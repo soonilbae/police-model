@@ -228,6 +228,9 @@ NEW_KEYS_SINCE_BASE = (
         "experiments.arms.cpt_then_sft_replay0",  # D2-0579 성공 기준: 되새김 0 갈래(파일럿 비교)
         "experiments.success_criterion",  # D2-0579 성공 기준(사람 값 Q2-211 — null)
         "experiments.selection",  # D2-0579 선택 규칙 sel-1 의 망각 허용 폭(사람 값 Q2-213 — null)
+        # 2026-11-21 D2-0584 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(새 도구 명령·측정 단계가 생길 때 읽음)
+        "base_model.model_choice",  # D2-0584 ⑧: 두 갈래 모델 고르는 법(지시 모델 후보 생성 채점 → 개발 기출 최고) — primary·deploy_start 는 측정 뒤 사람이 적음
+        "cpt.chatvec",  # D2-0584 ①: 학습 없는 병합 진단 시험 값(계수 0.5·1.0 · 이른 지점 0.5B) — cpt 새 명령 chatvec(C-mg)이 읽음
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)

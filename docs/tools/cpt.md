@@ -408,6 +408,7 @@ network = false
 - **`state`**(cpt_train_state — `stable` 이 언제나 냄 〔PT1〕): 감쇠 시작 직전(A − 1 끝)의 재개 상태를 산출로 냄(감쇠 바닥 탐침의 출발점 · 본 CPT 를 둘로 나눠 돌릴 때의 이음 자리). `phase_at_end = stable` 이라 재가열 금지에 걸리지 않음.
 - **이어 학습**(`pretrain` + `resume_from` 〔PT1·PT14〕): precheck `edges.resume_same` — 상태의 `state.json{binidx, init, params_digest}` 가 이 run 과 같은지(대조 칸 = 실행 열쇠에 드는 파라미터 가운데 감쇠 구간에서만 쓰는 것(`decay_floor`·`merge`·`merge_k`)과 cache_ignore 를 뺀 전부 — 정점 학습률·데이터 순서 시드·장비 쪽 설정 포함), `phase_at_end = stable`, `step = A − 1`(이 run 이 자료에서 다시 센 A). 다르면 `input_invalid`. 같은 `num_gpus` 로만(§15.14). 이으면 걸음별 학습률·데이터 위치는 끊지 않은 `pretrain` 과 같고, 가중치는 한 장 경로 바이트 같음·여러 장 §13.5 허용오차(재개 동일성과 같은 주장 — 시험). **다른 학습 자료(binidx)로 잇는 길은 두지 않는다** — 파일럿 자료는 본 자료의 문서 표집이라 파일럿 상태에서 본 자료로 이으면 같은 문서를 반복 상한 넘게 다시 봄(D2-0563 ① 등 사람이 정한 반복 상한과 어긋남). 계획 초안 §2.2 끝의 「파일럿을 본 학습으로 이을지」는 그래서 이 계약 밖 — 파일럿 보고 뒤 사람이 원하면 새 결정(그때 Q2).
 - 디스크: 8B 전체 상태 약 131GB(계획 초안 §2.5 ㉢ — 실측은 점검 ⑥) × (재개 둘 + `state` 하나) + 내보내기 지점 × 약 16GB. precheck `env.disk_free`(출력 루트의 여유가 그 어림의 1.2배 미만이면 `disk_insufficient` — resource · 2).
+- **병합 진단 `chatvec`**(사람 결정 D2-0584 ① — 학습 없음, 파일럿 B1 체크포인트 + 지시판 − 기반의 채팅 벡터, 계수 0.5·1.0, fp32 계산 · 지시판 토크나이저·틀·생성 설정 · 끝 토큰 검사 · 병합 전 층별 변화 크기 기록): 이 도구의 **새 명령**(CPU — 기존 명령·산출 불변, `[compat] commands`). 계약 정본 `docs/design/two-lines-post-training.md` §6.1a, 값 config `cpt.chatvec`, 구현 회차 **C-mg**(C3·C5+ 뒤 — §15.17 표 밖에 따로 둠).
 
 ### 15.8 망각 경보(D2-0563 ⑤ — 계획 초안 [6] (나) 그대로 · 벤치 = D2-0569 ⑦ 〔PT3〕)
 

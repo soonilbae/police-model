@@ -10,6 +10,10 @@
 | `base_model.fetch_enabled` | `false` |
 | `base_model.instruct_pairs.qwen3-8b-base` | `"qwen3-8b-instruct"` |
 | `base_model.instruct_pairs.qwen3.5-9b-base` | `"qwen3.5-9b"` |
+| `base_model.model_choice.instruct_candidates` | `["qwen3-8b-instruct","qwen3.5-9b","gemma-4-12b-it"]` |
+| `base_model.model_choice.method` | `"dev_exam_generation_best"` |
+| `base_model.model_choice.provisional` | `"qwen3-8b-base"` |
+| `base_model.model_choice.reference_upper` | `["gemma-4-31b-it"]` |
 | `base_model.models.cross-family-1.arch` | `null` |
 | `base_model.models.cross-family-1.chat_template` | `null` |
 | `base_model.models.cross-family-1.family` | `null` |
@@ -563,6 +567,9 @@
 | `cpt.anneal_share` | `0.2` |
 | `cpt.budget_decide_after` | `["convert","clean","derive"]` |
 | `cpt.budget_tokens` | `null` |
+| `cpt.chatvec.coef.cv05` | `0.5` |
+| `cpt.chatvec.coef.cv10` | `1.0` |
+| `cpt.chatvec.early_point_tokens` | `500000000` |
 | `cpt.decay_floor` | `"probe"` |
 | `cpt.epochs_group.admrul` | `["admrul"]` |
 | `cpt.epochs_group.admrul_attachment` | `[{"source":"admrul","field":"metadata.extractor.tool","equals":"hwp2md"}]` |
@@ -711,9 +718,10 @@
 | `experiments.pure_cpt_primary_runs` | `0` |
 | `experiments.replay_compare_fixed` | `"total_tokens"` |
 | `experiments.replication_arms` | `["sft_only","cpt_then_sft"]` |
-| `experiments.selection.forgetting_max_pp` | `null` |
-| `experiments.success_criterion.compare_to` | `null` |
-| `experiments.success_criterion.min_gain_pp` | `null` |
+| `experiments.selection.deploy_candidates` | `["cpt_then_sft","instruct_light_sft_rl"]` |
+| `experiments.selection.forgetting_max_pp` | `5` |
+| `experiments.success_criterion.compare_to` | `"instruct_reference"` |
+| `experiments.success_criterion.min_gain_pp` | `10` |
 | `experiments.training_arms_on` | `"primary"` |
 | `fixed.gate_opens_once` | `true` |
 | `fixed.no_agent_at_runtime` | `true` |
@@ -916,7 +924,7 @@
 | `sft.generation_template_required` | `true` |
 | `sft.instruct_start.epochs` | `1` |
 | `sft.instruct_start.lr_probe` | `[1e-06,3e-06,1e-05]` |
-| `sft.instruct_start.max_records` | `null` |
+| `sft.instruct_start.max_records` | `30000` |
 | `sft.merge_gate.exam_not_below` | `"arm_A"` |
 | `sft.merge_gate.extract_fail_max` | `0.05` |
 | `sft.mix.admin_doc_reading_max` | `0.15` |

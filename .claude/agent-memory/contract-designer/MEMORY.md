@@ -92,3 +92,4 @@
 - [feedback_final_qc_sealed_and_bench_rate.md](feedback_final_qc_sealed_and_bench_rate.md) — 최종 평가 품질 확인: 봉인 기출은 열린 반입+gate measure, 판정 파일에 보기 자리 금지, n=80·상한 5% = 결함 0 만 통과
 - [feedback_circular_probe_and_phase_split.md](feedback_circular_probe_and_phase_split.md) — 탐침 값이 출발 run 에 필요해 순환: 명령을 단계로 나눠 열쇠에서 빼고 탐침=결과, 점검 대조 칸·필수 입력 함정
 - [feedback_registry_entry_is_run_param.md](feedback_registry_entry_is_run_param.md) — 등록부 항목 = each_model run 의 model 파라미터 통째(ckpt·eval cache_ignore 아님) → 반입 끝난 항목 불변, 관계는 등록부 밖 키; mix 소유 접두; HF 캐시로 모델 크기
+- [feedback_respgen_merge_contract_traps.md](feedback_respgen_merge_contract_traps.md) — 새 명령 자리=봉인 도구(ckpt) 피함·답 꼴 꼬리 과제마다 여럿·vLLM 은 extract-gpu 에만·cf1 새 키 아래 값 자유

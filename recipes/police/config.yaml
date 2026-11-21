@@ -259,6 +259,14 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
     # gemma-4-31b: gemma-4-31b-it   # [제안 — 주석만] 30B 급 — 지시 모델(google/gemma-4-31B-it, 캐시 판 842da379…)은 기준점(추론)으로만 지금 규칙에서 가능(전체 파라미터 학습은 두 후보 장비 모두 메모리 초과 — cpt.md §15.11a)
   deploy_start: null           # 〔D2-0579 [1]·D2-0580〕 배포 후보 갈래(C — 흐름 instruct_then_rl)의 출발 모델(등록부 이름). null = instruct_pairs[primary](주 모델의 짝 공식 지시 모델) — 연구 갈래와 같은 계열.
                                #   다른 계열·크기를 고르면(예 gemma-4-12b-it) 그 모델이 자기 응답을 다시 쓰고(자기 재작성), 연구 갈래 B0·B1 의 재작성은 그대로 주 모델의 짝(설계 §2.3). 사람 값 — 열린 결정 Q2-214. ★ 지금 읽는 도구 없음
+                               #   〔사람 결정 D2-0584 ⑧(2026-11-21 — Q2-214 닫힘)〕 고르는 법은 아래 model_choice. 값은 그 측정 뒤 사람이 적음 — 지금 null 그대로
+  model_choice:                # 〔사람 결정 D2-0584 ⑧(2026-11-21 — Q2-214 (가) 추천대로)〕 두 갈래의 모델을 고르는 법. 학습 가능한 지시 모델 후보를 **같은 생성 채점**(eval render-7·생각 끔·분모 전체 — 설계 docs/design/two-lines-post-training.md §1.3)으로
+                               #   재서 **개발 기출(804)이 가장 높은 것**을 배포 후보 갈래의 출발(deploy_start)로, 그 기반 짝(instruct_pairs 의 역)을 연구 갈래 주 모델(primary)로 적음 — 적는 손은 사람(측정 보고를 본 뒤). ★ 지금 읽는 도구 없음(측정은 기준점 단계 — eval V1 뒤)
+    method: dev_exam_generation_best   # 값: dev_exam_generation_best(사람 결정 — 다른 값 없음)
+    instruct_candidates: [qwen3-8b-instruct, qwen3.5-9b, gemma-4-12b-it]   # 등록부 이름. qwen3-8b-instruct 만 판 고정됨 — 나머지 둘은 측정 전에 등록부 판 고정·반입(fetch_models 는 사람이 켤 때만)
+    provisional: qwen3-8b-base   # 재기 전 잠정(반입·관문·기준점·토큰 셈이 이미 끝나 일정 위험이 가장 작음). primary 에 적지 않음 — 잠정으로 도구를 돌리지 않음
+    reference_upper: [gemma-4-31b-it]   # 30B 급 — 학습하지 않는 **참고 상한 행**(같은 생성 채점). 지금 규칙(전체 파라미터 D2-0127 · 옵티마이저 메모리 절감 금지 D2-0167 ②)으로는 두 후보 장비 모두 30B 급 학습이 메모리에 들어가지 않음(cpt.md §15.11a).
+                               #   등록부 항목은 아직 없음 — 측정 전에 판 고정과 함께 더함(이름은 그때 확정)
   training_method: full        # 학습 방식. full(전체 파라미터)만 허용 — 사람 결정 D2-0127: **LoRA 등 부분 파라미터 학습은 쓰지 않음**(학습 방식이 섞이면 모델 간 비교가 깨짐, Biderman et al. TMLR 2024). 값: full
                                #   이 규칙은 「연구 재현」 묶음(이 파일)의 것. 「기관 운영」 묶음은 작은 모델·LoRA 를 허용하고 결과에 「연구 결과와 비교 불가」를 표시 —
                                #   사람 결정 D2-0162 ⑩, 구조안은 docs/design/architecture.md §6.6(운영 묶음 파일·로더는 spine 회차 — 지금은 없음)
