@@ -36,5 +36,10 @@ def drop_eos() -> bool:
     return read().get(BREAK_ENV) == "drop_eos"
 
 
+def skip_optim_resume() -> bool:
+    """`PMODEL_CPT_BREAK=skip_optim_resume` — 재개 상태에서 옵티마이저 상태를 불러오지 않음(재개 결함 음성 대조 — 출발 점검 ④·재개 시험, 구현 회차 C4)."""
+    return read().get(BREAK_ENV) == "skip_optim_resume"
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

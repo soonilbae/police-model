@@ -102,7 +102,7 @@ def eos_list(gen_config: Path) -> list[int] | None:
 
 
 def eos_problems(
-    model_dir: Path, init_model_dir: Path, *, check: str = "cpt.eos_preserved"
+    model_dir: Path, init_model_dir: Path, *, check: str = "checkpoint.eos_preserved"
 ) -> list[str]:
     """산출 model/generation_config.json 의 끝 토큰 목록이 init 의 목록을 모두 포함하는지(§15.8b — v1 저장이 끝 토큰을 토크나이저 값으로 덮어쓴 경고).
     init 에 생성 설정이 없으면 대조할 것 없음(통과)."""

@@ -72,7 +72,7 @@ def test_added_params_default_keeps_identity(tmp_path):
     old = {
         k: v
         for k, v in p.model_dump(mode="json").items()
-        if k not in ("log_level", "headroom_share", "resume_every_tokens")  # cache_ignore(C3 재개 간격 포함)
+        if k not in ("log_level", "headroom_share", "resume_every_tokens", "gpu_peak_tflops")  # cache_ignore(C3 재개 간격·C4 장비 최대 연산량 포함)
     }
     for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
         old.pop(k)

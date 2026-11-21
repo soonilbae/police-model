@@ -135,15 +135,46 @@ def point_steps(
     return sorted(s for s in want if span.first <= s <= span.last)
 
 
+#: 지점이 생긴 까닭(types.toml [types.checkpoint_series.enums].series_point_why 와 같은 값·같은 순서 — 단위 시험이 대조)
+POINT_WHY = ("listed", "every", "anneal_start", "last", "merge", "sample_last")
+
+
+def point_whys(
+    span: RunSpan,
+    eval_points_tokens: list[int],
+    every_after: int,
+    merge_k: int | None,
+    member_steps: list[int],
+) -> dict[int, list[str]]:
+    """series.json 의 지점마다 까닭 why[](cpt.md §15.22 ① — 닫힌 목록 POINT_WHY 의 순서, 겹치면 모두). point_steps 와 같은 규칙을 까닭별로 다시 셈:
+    listed = 목록의 한 점 · every = 목록 뒤 간격의 배수 · anneal_start = 감쇠 시작 직전(A − 1) · last = 마지막 계획 걸음(pretrain = T) ·
+    merge = 이 run 이 실제로 평균한 병합 재료(member_steps — merged_member 와 같은 뜻) · sample_last = 표본 run 의 마지막 걸음."""
+    st = span.step_tokens
+    by: dict[str, set[int]] = {w: set() for w in POINT_WHY}
+    by["listed"] = {step_of_tokens(t, st) for t in eval_points_tokens}
+    top = span.total * st
+    m = max(eval_points_tokens) // every_after + 1
+    while m * every_after <= top:
+        by["every"].add(step_of_tokens(m * every_after, st))
+        m += 1
+    if span.anneal_start is not None:
+        by["anneal_start"].add(span.anneal_start - 1)
+    if span.command == "pretrain":
+        by["last"].add(span.total)
+    by["merge"] = set(member_steps)
+    if span.sample:
+        by["sample_last"].add(span.last)
+    steps = point_steps(span, eval_points_tokens, every_after, merge_k)
+    return {s: [w for w in POINT_WHY if s in by[w]] for s in steps}
+
+
 def resume_digest(identity_params: dict[str, Any]) -> str:
-    """이어 학습 대조 열쇠(§15.7 edges.resume_same) — 정체 파라미터(cache_ignore 뺀 덤프)에서 감쇠 구간 전용·이음 자리 칸을 뺀 정렬 JSON 의 sha256."""
+    """이어 학습 대조 열쇠(§15.7 edges.resume_same) — 정체 파라미터(cache_ignore 뺀 덤프)에서 감쇠 구간 전용·이음 자리 칸을 뺀 정렬 JSON 의 sha256
+    16진 64자(types.toml cpt_train_state 「params_digest 64자 16진」 — C3 의 `sha256:` 머리는 C4 에서 뺌)."""
     d = {k: v for k, v in identity_params.items() if k not in RESUME_DIGEST_EXCLUDE}
-    return (
-        "sha256:"
-        + hashlib.sha256(
-            json.dumps(d, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-    )
+    return hashlib.sha256(
+        json.dumps(d, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 def disk_estimate(

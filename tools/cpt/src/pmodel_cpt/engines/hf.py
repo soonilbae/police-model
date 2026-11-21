@@ -60,6 +60,16 @@ def determinism_setup(deterministic: bool) -> dict[str, Any]:
     return flags
 
 
+def determinism_off() -> None:
+    """출발 점검 ⑥ 의 결정 조건 속도 비용 측정 전용 — 같은 프로세스(한 장 경로)에서 앞 run 이 켠 결정 조건 ②~④ 를 끔.
+    ①(CUBLAS_WORKSPACE_CONFIG)은 프로세스 시작 때 정해져 끌 수 없음(측정의 한계 — 점검 보고에 적음)."""
+    import torch  # noqa: PLC0415
+
+    torch.use_deterministic_algorithms(False)
+    torch.backends.cudnn.deterministic = False
+    torch.backends.cudnn.benchmark = True
+
+
 def train(
     *,
     init_model_dir: Path,
@@ -85,6 +95,8 @@ def train(
     device: str = "cuda",
     ck: dict[str, Any] | None = None,
     tokens_path: str | None = None,
+    ref_first: bool = False,
+    undo_determinism: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """학습하고 out_model_dir 에 bf16 safetensors 로 저장. 반환: trace 줄·결정 조건·GPU 최대 메모리·처리 속도.
@@ -100,6 +112,8 @@ def train(
     ck = 재개 상태·평가 지점·이어 학습(engines/state.Checkpointer — 구현 회차 C3). None 이면 이전 판 경로 그대로(걸음 1…steps_run).
     steps_run = 이번 run 의 마지막 걸음 번호(이어 학습이면 첫 걸음은 ck.first_step). lrs 는 걸음 1 부터의 목록(첫 걸음이 1 이 아니어도 걸음 번호로 찾음).
     tokens_path = 학습 열 파일(int32 little-endian — binidx.assemble_phased_file). 주면 stream 대신 mmap 으로 읽음(실규모에서 열 전체를 메모리에 올리지 않음).
+    ref_first = 출발 점검 ① — 학습 전 모델로 첫 걸음 시퀀스의 모델 자신의 손실(lossfn.ref_loss_sums)을 재서 반환 `ref_loss_first` 에(재개 전, init 가중치로).
+    undo_determinism = 출발 점검 ⑥ 결정 조건 속도 비용 — deterministic = False 와 함께, 같은 프로세스의 앞 run 이 켠 결정 조건을 끔(한 장 경로만 — 분할 경로는 새 순위 프로세스).
     """
     if num_gpus > 1:
         if scratch_dir is None:
@@ -130,6 +144,7 @@ def train(
             device=device,
             ck=ck,
             tokens_path=tokens_path,
+            ref_first=ref_first,
             log=log,
         )
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -139,6 +154,8 @@ def train(
     cuda = device == "cuda"
     if cuda:
         torch.cuda.manual_seed_all(seed)
+    if undo_determinism and not deterministic:
+        determinism_off()
     det = determinism_setup(deterministic)
     dev = torch.device("cuda:0") if cuda else torch.device("cpu")
     model = transformers.AutoModelForCausalLM.from_pretrained(
@@ -191,6 +208,24 @@ def train(
         if not mask_check["ok"]:
             raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
     autocast = dtype == "bf16"
+    ref_loss = None
+    if ref_first:  # 출발 점검 ① — 재개 전(init 가중치)에 첫 걸음 시퀀스로
+        from . import lossfn as lf  # noqa: PLC0415
+
+        chunks = [
+            (data[0, k].to(dtype=torch.long), k * micro_batch + torch.arange(micro_batch))
+            for k in range(grad_accum)
+        ]
+        tot, cnt = lf.ref_loss_sums(
+            lm if lm is not None else model,
+            chunks,
+            starts_t,
+            seq_len,
+            dev,
+            wrapped=lm is not None,
+            autocast=autocast,
+        )
+        ref_loss = tot / cnt if cnt else None
     st0 = ckp.restore(model, opt)  # 부분 산출 재개 상태 · 이어 학습 상태 · 처음
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
@@ -285,8 +320,48 @@ def train(
         "step_seconds": step_secs,
         "doc_mask_check": mask_check,
         "labels_dropped": dropped_total if v3_loss else None,
+        "ref_loss_first": ref_loss,
+        "device": "cuda" if cuda else "cpu",
         **({"checkpointing": ckp.summary()} if ck is not None else {}),
     }
+
+
+def prefix_probe(
+    *,
+    init_model_dir: Path,
+    seqs: list[list[int]],
+    prefix: list[int],
+    dtype: str,
+    device: str = "cuda",
+) -> dict[str, Any]:
+    """출발 점검 ⑧(cpt.md §15.5·§15.9) — init 모델로 「문서 중간에서 시작하는 시퀀스」 표본의 앞 토큰 손실을 접두(BOS) 유무로 짝지어 잼.
+    seqs = 시퀀스마다 앞 n 토큰. 같은 표적(seq[1:])을 두 조건에서 셈: 접두 없음(seq 그대로) · 접두 있음(prefix + seq — 접두 자리·seq 첫 토큰은 표지 없음).
+    반환 {without[], with[]} — 시퀀스마다 평균 교차 엔트로피(자연로그). eval·기울기 없음. 한 장(device 의 첫 장)에서 — 분할 학습 run 이어도 추론 하나라 한 장."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    cuda = device == "cuda"
+    dev = torch.device("cuda:0") if cuda else torch.device("cpu")
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
+    ).to(dev)
+    model.eval()
+    k = len(prefix)
+    out: dict[str, list[float]] = {"without": [], "with": []}
+    with torch.no_grad(), torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dtype == "bf16"):
+        for sq in seqs:
+            a = torch.tensor([sq], dtype=torch.long, device=dev)
+            la = model(input_ids=a, labels=a, use_cache=False).loss
+            b = torch.tensor([list(prefix) + list(sq)], dtype=torch.long, device=dev)
+            lb = b.clone()
+            lb[0, : k + 1] = -100  # 표적은 seq[1:] 만(접두 없음 조건과 같은 표적)
+            lw = model(input_ids=b, labels=lb, use_cache=False).loss
+            out["without"].append(float(la.float()))
+            out["with"].append(float(lw.float()))
+    del model
+    if cuda:
+        torch.cuda.empty_cache()
+    return out
 
 
 def lossfn_mask_message(chk: dict[str, Any]) -> str:

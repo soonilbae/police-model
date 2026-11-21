@@ -107,6 +107,21 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "출력 자리의 여유 디스크가 재개 상태·내보내기 어림의 1.2배보다 적습니다(메시지의 필요·여유). 자리를 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다. config cpt.training.checkpoints 의 내보내기 지점을 줄이는 것은 설계 범위 — 줄이면 장부에 적습니다",
     },
+    "preflight_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "승인된 출발 점검이 이 학습과 다른 자료·모델·설정으로 만들어졌습니다(메시지의 다른 칸). 같은 설정으로 preflight 를 다시 돌려 승인한 뒤 실행합니다",
+    },
+    "preflight_check_failed": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용). docs/tools/cpt.md §15.9 표의 그 번호 행동을 따르고(예: ⑦ 마스킹 처리량 손실이 문턱을 넘으면 config.local.yaml 에 cpt.training.doc_boundary_mask: false) 점검을 다시 돌립니다. 기준값을 바꾸려면 먼저 결정을 받습니다",
+    },
+    "mfu_below_required": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "이 학습은 출발 점검의 MFU 가 요구값(mfu_min_required — config cpt.training.gemma_compare_mfu_min) 이상일 때만 돕니다(메시지의 실측 값). 사람 결정의 조건이므로 기준을 낮추려면 먼저 결정을 받습니다",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

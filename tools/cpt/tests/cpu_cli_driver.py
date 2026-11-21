@@ -33,6 +33,9 @@ def main() -> int:
     n_dev = 8 if path == "fsdp_n" else 1
     hf.gpu_status = lambda: (True, n_dev, "CPU 대역(시험 구동기)")
     hf.train = cpu_train
+    probe = getattr(hf, "prefix_probe", None)  # 출발 점검 ⑧ 추론(판 3 C4 — 옛 판 코드에는 없음)
+    if probe is not None:
+        hf.prefix_probe = lambda **kw: probe(**{**kw, "device": "cpu"})
     return cli.main(sys.argv[1:])
 
 

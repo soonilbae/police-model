@@ -111,3 +111,4 @@
 - [project-respgen-r1.md](project-respgen-r1.md) — respgen R1: 실데이터 정답 꼴 함정(보기 덩이·여러 줄 스팬·「제」 없는 조)·infer-vllm 오프라인 잠금·kill 손잡이는 판에서 뺌
 - [project-cpt-c3-resume.md](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cache_ignore 최상위만(resume_every_tokens)·RSS 는 mmap 포함(RssAnon)·2 순위 DCP 재개 바이트 같음
 - [project-eval-gen-v1v2.md](project-eval-gen-v1v2.md) — eval V1·V2 생성 채점·validity: render-3 없어 (c) 공회전·contract_version 올리면 표지 골든 깨짐·가짜 엔진 kill 은 묶음 하나 덜
+- [project-cpt-c4-preflight.md](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부)·역할=파라미터 이름 겹침·음성 대조 결함 크기·py.sh GPU 막기
