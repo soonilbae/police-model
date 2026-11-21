@@ -64,6 +64,7 @@
 #   (checkpoint_native 의 requires 줄은 cpt 가 도구 범위 이름에서 옮기는 커밋에 주석을 풂). respgen_report 에 닫힌 목록 rewrite_drop_reason(gold_unverifiable 포함), cpt_qa_jsonl 의
 #   cptqa.attach_lineage 주석을 두 구현의 판정(start < at ≤ end)으로, 새 타입 baseline_validity(eval validity — 검사 validity.fields)와 eval_results 의 생성 채점 묶음 칸 주석(eval.md §29). 영향: 기존 산출물 무효 아님 — 새 타입만 더하고 기존 타입의 checks·requires 이름·뜻은 그대로(주석 문안만 구현 뜻으로).
 # - 2026-11-21(D2-0596·D2-0597·D2-0600 — docs/tools/sft.md 판 2 §14, 구현 회차 S1): 새 타입 sft_trace(지시학습 걸음 기록 — 생산자 sft train). 새 검사 이름 trace.sft_shape·trace.sft_order.
+# - 2026-11-21(D2-0604 — docs/tools/sft.md §11·§14, 구현 회차 S2): 새 타입 sft_preflight(지시학습 출발 전 점검 — 생산자 sft preflight). 검사 이름 preflight.shape 는 cpt_preflight 와 같은 이름(타입마다 꼴이 다름 — 생산자 계약이 정본).
 #   checkpoint_hf 의 선택 키 주석에 training{kind: "sft", …}(sft 산출 checkpoint_native 가 실음 — 옛 산출은 칸 없음 = 통과) · checkpoint_lora 에 「쓰지 않음」 주석(sft.md §14 TC13).
 #   영향: 기존 산출물 무효 아님 — 새 타입 하나·주석만, 기존 타입의 checks·requires 이름·뜻은 하나도 안 바뀜.
 schema_version = 1
@@ -1437,6 +1438,21 @@ checks = [
                                   #   바퀴별 칸(epoch_order_sha256·dropped_tail) 수 = epochs
 ]
 requires = []
+
+[types.sft_preflight]
+status = "v1-draft"   # 생산자 sft preflight(역할 report — docs/tools/sft.md §11·§14, 구현 회차 S2). 소비자 sft train 의 제어 입력 preflight(권리·parents 밖)
+provenance_class = "derived"
+summary = "지시학습 출발 전 점검 — 본 학습과 같은 설정의 짧은 학습으로 잰 점검표(①~⑨)·측정·학습 계획(가중치 없음). 사람이 승인해야 본 크기 지시학습이 읽음"
+files = ["report.json", "plan.json"]
+# report.json = {checks{①…⑨: pass | report}, measures, inputs{records, init, chat_source}(content_id — 지시 출발이면 chat_source = null), params_digest,
+#   equipment{model_config_sha256, tokenizer_line, seq_len, records_per_step, num_gpus, training_method, lora, fused_loss, activation_checkpointing, dtype}}
+#   — equipment = 소비자 edges.preflight_same 의 대조 칸(init 의 model/config.json sha256 = 모델 모양 · 틀 출처 줄 · 장비 쪽 칸 — 일정 칸은 대조하지 않음, sft.md §11).
+#   fail 값은 없음: 점검이 하나라도 실패하면 생산자는 산출을 내지 않는다(cpt_preflight 와 같은 규칙). report = 사람이 보는 표시(분포 격차 · 메모리 실측 없음 · 망각 문항 없음).
+# plan.json = 학습 계획(쓰는 기록 · 전체 걸음 · 예열·감쇠 걸음 · 경보 지점 · 재개 저장 간격 · 토큰 분포·응답 몫·채움률 · 예상 장비 시간 …) — 칸의 정본은 생산자 계약 sft.md §11 「학습 계획」.
+checks = [
+  "preflight.shape",              # 두 파일만, report.json·plan.json 키가 위와 같고 inputs 의 records·init 이 content_id 꼴(chat_source 는 content_id 또는 null), checks 열쇠 ①…⑨ · 값 ∈ {pass, report}(fail 없음)
+]
+requires = []                     # 같은 자료·같은 모델 모양·같은 대조 칸으로 만들었는지는 소비자 precheck edges.preflight_same
 
 # cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
 [types.cpt_preflight]

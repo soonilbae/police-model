@@ -42,7 +42,7 @@ from .runtime import (
     write_json_atomic,
 )
 
-DEFAULT_OUTPUTS = {"final": "sft-final", "trace": "sft-trace"}
+DEFAULT_OUTPUTS = {"final": "sft-final", "trace": "sft-trace", "report": "sft-preflight"}
 PARTIAL_DIR = "_partial"
 TOK_ROOT = "sft-tok"
 
@@ -116,6 +116,7 @@ def _write_common(
     argv: list[str],
     out: Path,
     ignored: dict[str, Any],
+    command: str = "train",
 ) -> None:
     M.write_resolved_config(art, body=body)
     write_json(art / M.MEASURES_NAME, measures)
@@ -125,7 +126,7 @@ def _write_common(
         recipe=bundle.get("recipe"),
         origin=bundle.get("origin") or {},
         paths=run_context_paths(out),
-        re_run=f"pmodel tool {TOOL} train -c {M.RESOLVED_CONFIG_NAME}",
+        re_run=f"pmodel tool {TOOL} {command} -c {M.RESOLVED_CONFIG_NAME}",
         params_ignored=ignored,
     )
     write_json(art / M.LOGS_DIR / "measures_meaning.json", MEASURES_MEANING)
@@ -400,6 +401,9 @@ def run_train(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> 
             "determinism": res.get("determinism"),
         },
         "sft.throughput": _throughput(res.get("step_seconds") or [], trace),
+        # 출발 전 점검·학습 계획은 preflight 명령만(sft.md §11) — 학습 명령은 null(해당 없음)
+        "sft.preflight": None,
+        "sft.plan": None,
         "sft.sample": sample,
         "sft.extrapolated_full": None,
         "sft.test_knobs": test_knobs,
@@ -479,7 +483,9 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
         return 2
     raw = bundle.get("params") or {}
     if a.precheck_only:
-        plan = checks.precheck(raw, out, names={**DEFAULT_OUTPUTS, **(bundle.get("outputs") or {})})
+        plan = checks.precheck(
+            raw, out, names={**DEFAULT_OUTPUTS, **(bundle.get("outputs") or {})}, command=a.cmd
+        )
         for n in plan.notes:
             print(f"{TOOL}: 알림 — {n}")
         for f in plan.failures:
@@ -515,7 +521,12 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     status = run_dir / ("status.sample.json" if raw.get("limit") is not None else "status.json")
     try:
-        res = run_train(bundle, out, argv, t0)
+        if a.cmd == "preflight":
+            from .preflight import run_preflight  # noqa: PLC0415
+
+            res = run_preflight(bundle, out, argv, t0)
+        else:
+            res = run_train(bundle, out, argv, t0)
         sps = res.pop("steps_per_second", None)
         write_json_atomic(
             status,
@@ -527,7 +538,7 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
                 "seconds": round(time.monotonic() - t0, 3),
             },
         )
-        made = " · ".join(f"{r} {res[r]}" for r in checks.COMMAND_ROLES["train"])
+        made = " · ".join(f"{r} {res[r]}" for r in checks.COMMAND_ROLES[a.cmd])
         print(f"{TOOL}: 끝 — {made}" + (f" · {sps} 걸음/초" if sps else ""))
         return 0
     except _PrecheckFailed as e:
@@ -581,13 +592,22 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--run-dir", required=True)
     r.add_argument("--corpus-dir")
     r.add_argument("--precheck-only", action="store_true")
+    f = sub.add_parser(
+        "preflight",
+        help="출발 전 점검 — 본 학습과 같은 설정으로 짧게 학습해 점검표·측정·학습 계획 → sft_preflight(sft.md §11)",
+    )
+    f.add_argument("--params", required=True)
+    f.add_argument("--out", required=True)
+    f.add_argument("--run-dir", required=True)
+    f.add_argument("--corpus-dir")
+    f.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="SftParams → tool.toml [parameters] 생성·대조")
     ts.add_argument("--check", action="store_true")
     ts.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
-    if a.cmd == "train":
+    if a.cmd in ("train", "preflight"):
         return cmd_train(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)

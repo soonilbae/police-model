@@ -353,6 +353,7 @@ def run_cli(
     env: dict[str, str] | None = None,
     extra: list[str] | None = None,
     timeout: int = 1800,
+    cmd: str = "train",
 ) -> subprocess.CompletedProcess:
     """CPU 구동기(cpu_cli_driver.py)로 cli 전 경로 — GPU 없이(device cpu)."""
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -374,7 +375,7 @@ def run_cli(
     argv = [
         str(TRAIN_PY),
         str(HERE / "cpu_cli_driver.py"),
-        "train",
+        cmd,
         "--params",
         str(pfile),
         "--out",
@@ -396,3 +397,141 @@ def run_cli(
 
 def status(run_dir: Path) -> dict[str, Any]:
     return json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
+
+
+# ───────────────────────── 망각 문항(forgetting_probe — 점검 ⑨, 구현 회차 S2) ─────────────────────────
+
+#: 합성 벤치(이름은 지어낸 것 — 도구는 벤치 이름을 코드에 두지 않음): (이름, part, in_alarm_avg, 문항 수, 순환 수, 보기 수, 여러 토큰 보기)
+PROBE_BENCHES = (
+    ("syn_a", "forgetting_watch", True, 12, 2, 4, False),
+    ("syn_b", "forgetting_watch", True, 12, 2, 4, True),
+    ("syn_dev", "domain_watch", True, 12, 2, 4, False),
+)
+PROBE_BATCH = {
+    "engine": "hf",
+    "dtype": "bfloat16",
+    "device": "single",
+    "rows_per_batch": 8,
+    "chunk_lines": 2048,
+    "single_token_merge": True,
+}
+
+
+def probe_lines(*, seed: int = 5) -> list[dict[str, Any]]:
+    """합성 망각 문항 줄(ref_logprobs 는 자리 채움 — make_probe 가 채움). 토큰 id 는 Qwen3 일반 어휘 안(1000…30000), id 순."""
+    import random  # noqa: PLC0415
+
+    rng = random.Random(seed)
+    out = []
+    for name, part, _avg, n_items, n_rot, k, multi in PROBE_BENCHES:
+        for i in range(n_items):
+            prompt = [rng.randrange(1000, 30000) for _ in range(rng.randrange(5, 18))]
+            g0 = rng.randrange(k)
+            for r in range(n_rot):
+                opts = [[rng.randrange(1000, 30000)] for _ in range(k)]
+                if multi and i % 2 == 0:
+                    opts = [[rng.randrange(1000, 30000), o[0]] for o in opts]
+                out.append(
+                    {
+                        "id": f"{name}:{i:03d}:{r}",
+                        "part": part,
+                        "bench": name,
+                        "subset": "s",
+                        "item_id": f"{i:03d}",
+                        "group_id": f"g{i // 3:03d}" if part == "domain_watch" else f"{i:03d}",
+                        "rotation": r,
+                        "prompt_ids": [*prompt, 2000 + r],
+                        "option_ids": opts,
+                        "gold": (g0 + r) % k,
+                        "ref_logprobs": [0.0] * k,
+                    }
+                )
+    out.sort(key=lambda ln: ln["id"])
+    return out
+
+
+def model_refs(model_dir: Path, lines: list[dict[str, Any]], tmp: Path) -> list[list[float]]:
+    """init 모델로 잰 보기 로그 확률(probe_ref.py — 묶음·채움 없는 독립 구현, train-hf 하위 프로세스·CPU·bf16 autocast)."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    src, dst = tmp / "probe_lines.json", tmp / "probe_refs.json"
+    src.write_text(json.dumps(lines), encoding="utf-8")
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "HF_HUB_OFFLINE": "1"}
+    r = subprocess.run(
+        [
+            str(TRAIN_PY),
+            "-I",
+            str(HERE / "probe_ref.py"),
+            str(model_dir),
+            str(src),
+            str(dst),
+            "bf16",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=900,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    return json.loads(dst.read_text(encoding="utf-8"))
+
+
+def make_probe(
+    out: Path,
+    init: Path,
+    refs: list[list[float]],
+    lines: list[dict[str, Any]],
+    *,
+    name: str = "probe",
+    render: str = "render-3",
+    init_cid: str | None = None,
+    line: str | None = None,
+) -> Path:
+    """eval 망각 문항 산출 대역(types forgetting_probe 꼴). init_cid·line·render 는 음성 대조용 덮어쓰기."""
+    lines = [dict(ln) for ln in lines]
+    for i, ln in enumerate(lines):
+        ln["ref_logprobs"] = [float(x) for x in refs[i]]
+    im = mf.read_manifest(init)
+    tl = line if line is not None else im["tokenizer_line"]
+    doc = {
+        "benches": [
+            {
+                "name": b[0],
+                "part": b[1],
+                "subset_rule": "synthetic",
+                "items": sum(1 for ln in lines if ln["bench"] == b[0]),
+                "in_alarm_avg": b[2],
+                "qc_ref": None,
+            }
+            for b in PROBE_BENCHES
+        ],
+        "excluded_benches": [],
+        "tokenizer_line": tl,
+        "render": render,
+        "init": init_cid if init_cid is not None else im["content_id"],
+        "batch": dict(PROBE_BATCH),
+        "items": len(lines),
+    }
+
+    def write(d: Path) -> None:
+        (d / "probe.json").write_text(
+            json.dumps(doc, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+        )
+        (d / "records").mkdir()
+        (d / "records" / "shard_000000.jsonl.zst").write_bytes(_zst(lines))
+
+    return commit(
+        out,
+        tool="eval",
+        name=name,
+        type_="forgetting_probe",
+        params={
+            "k": name,
+            "h": hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:16],
+            "r": hashlib.sha256(
+                json.dumps([ln["ref_logprobs"] for ln in lines]).encode()
+            ).hexdigest()[:16],
+        },
+        write=write,
+        tokenizer_line=tl,
+    )

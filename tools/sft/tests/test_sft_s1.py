@@ -298,7 +298,7 @@ def world(tmp_path_factory):
 
 
 def _inputs(world, out: Path, rows=None, **kw):
-    """출력 루트 하나에 혼합·기반 출발 init(지시 판 어휘로 맞춘 합성 — 실제 짝은 어휘가 4개 다름, test_real_pair_vocab_differs)·틀 출처."""
+    """출력 루트 하나에 혼합·기반 출발 init(실제 기반 판 토크나이저 — 지시 판이 토큰 넷을 더한 어휘, D2-0604 ① 포함 검사로 통과)·틀 출처."""
     out.mkdir(parents=True, exist_ok=True)
     recs = FX.make_records(out, rows if rows is not None else FX.default_records(40), **kw)
     init = FX.make_ckpt(
@@ -308,7 +308,6 @@ def _inputs(world, out: Path, rows=None, **kw):
         tok_src=FX.BASE_SNAP,
         declaration=FX.BASE_DECL,
         params_n=2_500_000,
-        tok_overrides={"tokenizer.json": world["inst_tok"]},
     )
     cs = FX.make_ckpt(
         out,
@@ -491,7 +490,9 @@ def _precheck(
         out, rows if rows is not None else FX.default_records(12), **(rec_kw or {})
     )
     m0 = world["base"] / "m0"
-    if init_kind == "base":
+    if (
+        init_kind == "base"
+    ):  # 실제 기반 판 토크나이저 그대로(지시 판이 토큰 넷을 더한 어휘 — 포함 검사 통과)
         init = FX.make_ckpt(
             out,
             name="base-init",
@@ -499,16 +500,18 @@ def _precheck(
             tok_src=FX.BASE_SNAP,
             declaration=FX.BASE_DECL,
             params_n=2_500_000,
-            tok_overrides={"tokenizer.json": world["inst_tok"]},
         )
-    elif init_kind == "base_real":  # 실제 기반 판 토크나이저 그대로(어휘 4개 다름)
+    elif (
+        init_kind == "base_same_vocab"
+    ):  # 기반 판 tokenizer.json 을 지시 판 바이트로 맞춘 합성(어휘 같음 — 포함의 특수한 경우)
         init = FX.make_ckpt(
             out,
-            name="base-real",
+            name="base-same",
             model_src=m0,
             tok_src=FX.BASE_SNAP,
             declaration=FX.BASE_DECL,
             params_n=2_500_000,
+            tok_overrides={"tokenizer.json": world["inst_tok"]},
         )
     else:
         init = FX.make_ckpt(
@@ -559,12 +562,14 @@ def _precheck(
 
 @pytest.mark.slow
 @needs_assets
-def test_real_pair_vocab_differs(world):
-    """실측(2026-11-21 캐시): Qwen3-8B 기반 판 토크나이저에는 지시 판의 추가 토큰 넷(<tool_response>·</tool_response>·<think>·</think>)이 없음 →
-    계약 §4.1 의 어휘 동일 검사를 글자 그대로 쓰면 실제 짝이 chat_source_mismatch(계약 질문으로 보고)."""
-    r, doc = _precheck(world, "realpair", init_kind="base_real")
-    assert r.returncode == 2 and doc["error_type"] == "chat_source_mismatch", doc
-    assert "다른 id 4개" in doc["failures"][0]["message"]
+@pytest.mark.parametrize("init_kind", ["base", "base_same_vocab"])
+def test_real_pair_vocab_inclusion_passes(world, init_kind):
+    """S1 의 「실제 쌍 거부 고정」을 뒤집음(D2-0604 ① (a) 포함 검사): Qwen3-8B 기반 판 토크나이저에는 지시 판의 추가 토큰 넷(id 151665~151668)이
+    없지만 틀 출처 어휘 ⊇ 출발 어휘 · 공통 토큰 같은 id · 더한 id < vocab_size 라 시작 전 검사를 통과. 어휘가 같은 합성 짝도 통과(포함의 특수한 경우)."""
+    r, doc = _precheck(world, f"realpair-{init_kind}", init_kind=init_kind)
+    assert r.returncode == 0 and doc is None, (r.stdout[-2000:], r.stderr[-2000:], doc)
+    if init_kind == "base":
+        assert "토큰 4개를 더함(id 151665~151668" in r.stdout, r.stdout[-2000:]
 
 
 @pytest.mark.slow

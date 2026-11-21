@@ -122,6 +122,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출을 지우고 다시 만들지 사람이 정합니다",
     },
+    "preflight_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "승인된 출발 전 점검이 이 run 과 다른 자료·모델 모양·장비 설정으로 만든 것입니다(메시지의 다른 칸). 같은 설정으로 preflight 를 다시 돌려 승인합니다",
+    },
+    "preflight_check_failed": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용 — sft.md §11). ① 틀 표·혼합 · ② 손실 계산 경로 · ④ 기록 경계 주의 차단 구현 · ⑤ 재개 · ⑥ 내보내기 · ⑦ 장 수·묶음·메모리 식 · ⑧ 병합 배율·대상 층 · ⑨ 망각 문항이 이 init 으로 만들어졌는지·배치 구성. 원인을 고친 뒤 점검을 다시 돌립니다 — 기준값을 바꾸려면 먼저 결정을 받습니다",
+    },
     "postcheck_failed": {
         "class": "contract",
         "exit": 1,
