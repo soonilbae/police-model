@@ -98,3 +98,4 @@
 - [feedback_sft_contract_type_fit.md](feedback_sft_contract_type_fit.md) — 기록 걸음 학습 도구 계약: checkpoint_series·train_trace 등식 안 맞음, D2-0045 generation 표시 사본 표, 측정 방법 변경은 Q2
 - [feedback_chat_template_multiturn_and_segment_stop.md](feedback_chat_template_multiturn_and_segment_stop.md) — Qwen3 틀 다턴 접두 차분 실패→자리표 차분(jinja2 는 /usr/bin/python3), 지점 eval 멈춤=조각 사슬, 막힌 등록부 채우기 cf1
 - [feedback_first_look_sheet_wiring.md](feedback_first_look_sheet_wiring.md) — 첫 보기+시트 배선: 단계=명령 하나, 표본 소비자는 CLI --limit 만(@v1 고정), many 역할은 목록, 주석 블록 실키화 들여쓰기
+- [feedback_ratio_phrase_vs_key_denominator.md](feedback_ratio_phrase_vs_key_denominator.md) — 결정 비율 문구(나머지 0.40)가 키 분모와 어긋나면 값만 옮기고 뜻은 Q2 · 규칙 비교 대상이 실험 갈래에 있나

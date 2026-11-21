@@ -275,7 +275,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3-8b-base.revision",  # D2-0408 ②: 1차 실모델 시험 — 받을 판 고정
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
-    "sft.mix.police_share_min",
+    "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 어느 run 도 안 읽음(mix sft 배선 전)
     "synth.rephrase_replace_repeat_share.core",  # D2-0511 ①: 0.5 → 0.0(대량 1단계에서 다르게쓰기 뺌)
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
@@ -286,6 +286,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
     "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
     "sft.mix.long_response_max_tokens",  # D2-0522 Q2-176 ③: pending → none(「상한 없음」을 사람이 고름 — 숫자 값은 Q2-088, P6 뒤) — 어느 run 도 안 읽음
+    "cpt.replay_ratio",  # D2-0603 ①: 0.25 → 0.0(본 CPT 기본 되새김 0 — 도메인 최대) — 어느 run 도 안 읽음(blend 배선 전)
     "cpt.lr_peak_candidates",  # D2-0563 ③: 학습률 탐침 점 [1e-5, 2e-5, 5e-5] → [2e-5, 5e-5, 1e-4] — 어느 run 도 안 읽음(탐침 배선 회차)
     "base_model.models.qwen3-8b-instruct.repo",  # D2-0579 [1]: null → Qwen/Qwen3-8B(공식 지시 모델 — 이 기계 HF 캐시 판)
     "base_model.models.qwen3-8b-instruct.revision",  # D2-0579 [1]: null → b968826d…(판 고정)
