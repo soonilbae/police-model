@@ -216,7 +216,7 @@ synth:
   generated_mcq:
     longest_option_max: 0.30       # 정답이 가장 긴 보기인 문항 몫 상한(D2-0554 ① 보기 길이 맞춤) — D2-0555 ①
   case_application:
-    name_blocklist: {path: null, sha256: null}   # 실존 인물 차단 목록(D2-0554 ③ — 이 갈래만). 비면 casegen·eval ④ 가 시작 전 거부(의도 — 차단 목록 회차 BL 이 채움). 출처 D2-0555 ①: 역대 국회의원 공공데이터 + 위키데이터(CC0) 한국 유명 인물(지명 제외·3 글자) — 파일을 받아 sha 고정 뒤 config.local.yaml 에
+    name_blocklist: {path: recipes/police/clean_tables/name_blocklist.txt, sha256: "sha256:3469c78173490ecec1f906f3927110a66cb6bca775d1c2de5c4d8c2a6ed22e32"}   # 실존 인물 차단 목록(D2-0554 ③ — 이 갈래만). 비면 casegen·eval ④ 가 시작 전 거부(의도 — 차단 목록 회차 BL 이 채움). 출처 D2-0555 ①: 역대 국회의원 공공데이터 + 위키데이터(CC0) 한국 유명 인물(지명 제외·3 글자) — 파일을 받아 sha 고정 뒤 config.local.yaml 에
     copy_max_chars: 30             # 판결 **범죄사실 절**과 기록의 가장 긴 연속 일치 상한(D2-0554 ① — D2-0555 ①). 기준 글이 범죄사실 절인 까닭: 30자의 근거가 범죄사실 대비 실측
     record_evidence_min: {min: 2, of: 3}   # 사건마다 기록 본문을 정답 근거로 쓴 문항 비율 하한 「3 중 2」(D2-0554 ① — D2-0555 ①). 판정 = 올림(문항 수 × min/of) — 3문항 2 · 5문항 4 · 채택 2문항 2
 
