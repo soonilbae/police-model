@@ -570,10 +570,10 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = census.run_count(bundle, out, t0)
             role = checks.COUNT_ROLE
-        elif a.command == checks.SFT:
+        elif a.command in (checks.SFT, checks.SFT_INSTRUCT):
             from . import sftmix  # noqa: PLC0415 — sft 에서만(sftmix 가 cli 를 부름 — 순환 방지)
 
-            res = sftmix.run_sft(bundle, out, t0)
+            res = sftmix.run_sft(bundle, out, t0, command=a.command)
             role = sftmix.ROLE
         elif a.command == checks.BLEND:
             from . import blendmix  # noqa: PLC0415 — blend 에서만(순환 방지)
@@ -720,6 +720,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--run-dir", required=True)
     s.add_argument("--precheck-only", action="store_true")
     s.set_defaults(func=cmd_run)
+    si = sub.add_parser(
+        "sft-instruct-start",
+        help="C 갈래(공식 지시 모델 출발 가벼운 지시학습)의 혼합 S_C — sft 와 같은 입력·규칙, 경찰 몫 하한·일반 몫·총 건수만 다른 설정 키(판 9, mix.md §31.4)",
+    )
+    si.add_argument("--params", required=True)
+    si.add_argument("--out", required=True)
+    si.add_argument("--run-dir", required=True)
+    si.add_argument("--precheck-only", action="store_true")
+    si.set_defaults(func=cmd_run)
     bl = sub.add_parser(
         "blend",
         help="본 학습 CPT — 도메인 원문(반복 그룹별 등장)·조각마다 붙인 문답·되새김(채널 표) → binidx 구간 둘(판 7, mix.md §19.4.1)",

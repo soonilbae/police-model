@@ -10,7 +10,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 8                   # 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
+contract_version = 9                   # 판 9(mix.md §31 — 구현 회차 MX-rw, 2026-11-22): 지시학습 경찰 몫 하한의 분모 = 총 건수(규칙 이름 police)·C 갈래 혼합 명령 sft-instruct-start(S_C)·응답 재작성 산출(sft_rewritten_jsonl)을 human 역할로 받음·되새김 0 이면 blend 가 되새김 입력 거부·객관식 보고(mix.sft_forms). 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -18,7 +18,7 @@ entry = "pmodel_mix.cli:main"
 precheck = "pmodel_mix.checks:precheck"
 postcheck = "pmodel_mix.checks:postcheck"
 params_model = "pmodel_mix.params:MixToolParams"
-commands = ["cpt", "count", "sft", "blend", "rl"]   # cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "rl"]   # sft-instruct-start = C 갈래 혼합 S_C(판 9 §31.4 — sft 와 같은 길, 경찰 하한·일반 몫·총 건수의 설정 키만 다름). cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers", "title_answer_alert_share", "model",
@@ -93,14 +93,14 @@ type = "blocklist"
 role = "blocklist"
 required = true
 carries_rights = false
-commands = ["cpt", "sft", "blend", "rl"]     # count 는 과제를 받지 않아 차단목록이 필요 없음
+commands = ["cpt", "sft", "sft-instruct-start", "blend", "rl"]     # count 는 과제를 받지 않아 차단목록이 필요 없음
 
 [[consumes]]
 type = "tokenizer_line"
 role = "tokenizer"
 required = true
 carries_rights = false
-commands = ["cpt", "count", "sft", "blend"]   # sft 는 긴 응답·근거 발췌 토큰 셈(§19.4.2 ③④)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend"]   # sft 는 긴 응답·근거 발췌 토큰 셈(§19.4.2 ③④)
 
 [[consumes]]
 type = "sft_jsonl"
@@ -109,7 +109,7 @@ required = true
 many = true
 carries_rights = true
 action = "train"
-commands = ["sft"]                     # trainset build 의 지시학습 레코드(사람 저작 QA 변환·문서 과제 — 일반·안전 원천 변환분도 여기, trainset 판 2)
+commands = ["sft", "sft-instruct-start"]   # 판 9(§31.5): is_a 하위 sft_rewritten_jsonl(respgen 재작성 산출)도 받음 — 원 산출과 함께 받으면 거부(inputs.rewrite_not_doubled). trainset build 의 지시학습 레코드(사람 저작 QA 변환·문서 과제 — 일반·안전 원천 변환분도 여기, trainset 판 2)
 
 [[consumes]]
 type = "synthetic_sft_jsonl"
@@ -118,14 +118,14 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["sft"]                     # sftgen 생성 지시학습 문답(없으면 생성 몫 0 — 경찰 몫·도메인 몫은 사람 저작으로만). 판 8 회차 MX: is_a 하위(casegen case_sft_jsonl)도 받음
+commands = ["sft", "sft-instruct-start"]   # sftgen 생성 지시학습 문답(없으면 생성 몫 0 — 경찰 몫·도메인 몫은 사람 저작으로만). 판 8 회차 MX: is_a 하위(casegen case_sft_jsonl)도 받음
 
 [[consumes]]
 type = "id_registry"
 role = "registry_v01"
 required = true
 carries_rights = false
-commands = ["sft", "blend", "rl"]       # 판 6(§18) 보존 목록 v0.1 — 본 학습 명령에서는 필수(§19.4.4, D2-0448)
+commands = ["sft", "sft-instruct-start", "blend", "rl"]       # 판 6(§18) 보존 목록 v0.1 — 본 학습 명령에서는 필수(§19.4.4, D2-0448)
 
 [[consumes]]
 type = "blocklist"
@@ -133,7 +133,7 @@ role = "blocklist_add"
 required = true
 many = true
 carries_rights = false
-commands = ["sft", "blend", "rl"]       # 판 6(§18) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만) — 본 학습 명령에서는 필수
+commands = ["sft", "sft-instruct-start", "blend", "rl"]       # 판 6(§18) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만) — 본 학습 명령에서는 필수
 
 [[consumes]]
 type = "source_chunks"
@@ -229,7 +229,7 @@ postcheck = ["census.layout", "census.shape", "census.sums_closed", "census.toke
 type = "mixed_training_jsonl"
 role = "mixed"
 provenance_class = "derived"
-commands = ["sft"]
+commands = ["sft", "sft-instruct-start"]   # 판 9 §31.4 — S_C 도 같은 타입·역할(measure mix.line 으로 가름)
 parents = [{ role = "human", from = "human", carries_rights = true }, { role = "generated", from = "generated", carries_rights = true, optional = true },
            { role = "registry", from = "registry", carries_rights = false }, { role = "registry_v01", from = "registry_v01", carries_rights = false },
            { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "blocklist_add", from = "blocklist_add", carries_rights = false },
@@ -287,7 +287,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          # 판 8(§26.3 — M4): 차단 재료 없음 거부·평가 묶음 보존 목록 짝·근접 대조 빠짐 막기(sft·blend·rl) · 경찰 몫 두 목록 겹침(회차 MX — sft)
          "inputs.block_material", "inputs.registry_v01_matches_ext", "inputs.near_covered", "params.police_share_lists_disjoint",
          # 판 8 §23(회차 M5): 규칙 문답(rule_qa)의 parent 조각 ∈ chunks 입력
-         "inputs.rule_qa_chunks_same"]
+         "inputs.rule_qa_chunks_same",
+         # 판 9(§31.8 — 회차 MX-rw): 몫 합(sft·sft-instruct-start)·재작성 산출 받기 셋·되새김 0 이면 되새김 입력 거부(blend)
+         "params.shares_sum", "inputs.rewrite_not_doubled", "inputs.response_form", "inputs.rewriter_single", "inputs.replay_unused"]
 
 # 설정 읽기 장치(mix.md §19.3 ①, 판 7 M1) — 혼합이 맡은 설정 자리(owned 접두 — `*` 는 한 마디 이름 안 글자)의 **잎마다** 처분 하나.
 #   read = "<명령>:<파라미터>"(목록 가능 — 여러 명령이 같은 값을 읽음) · grid = 실험 격자(갈래 run 이 덮어쓰기 자리로 한 점씩) · other = mix 의 다른 명령 전용 ·
@@ -304,14 +306,14 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 
 [config_reads.leaves]
 # ── mix ──
-"mix.excluded_sources" = { read = ["cpt:excluded_sources", "count:excluded_sources", "sft:excluded_sources", "blend:excluded_sources", "rl:excluded_sources"] }   # B9 — 모든 명령 그대로
+"mix.excluded_sources" = { read = ["cpt:excluded_sources", "count:excluded_sources", "sft:excluded_sources", "sft-instruct-start:excluded_sources", "blend:excluded_sources", "rl:excluded_sources"] }   # B9 — 모든 명령 그대로
 "mix.title_answer_alert_share" = { read = "cpt:title_answer_alert_share" }   # E5
 "mix.compare_doc_sample_share" = { other = "cpt" }                           # E7 — 후보 비교 자료(compare_mix)만, 판 7 의 새 명령은 읽지 않음
 "mix.compare_doc_sample_seed" = { other = "cpt" }                            # E7
-"mix.share_tolerance" = { read = ["sft:share_tolerance", "blend:share_tolerance"] }   # Q2-177 — 상한 0 · 몫 절대 · 예산 상대
+"mix.share_tolerance" = { read = ["sft:share_tolerance", "sft-instruct-start:share_tolerance", "blend:share_tolerance"] }   # Q2-177 — 상한 0 · 몫 절대 · 예산 상대
 "mix.sft_total_records" = { read = "sft:sft_total_records" }                 # C15 — null 이면 최대값을 알리고 멈춤(Q2-176 ①)
-"mix.sft_max_repeats" = { read = "sft:sft_max_repeats" }                     # C14
-"mix.seed" = { read = ["sft:seed", "blend:seed", "rl:seed"] }                          # A21b — 실키(2026-11-18, D2-0525 후속)
+"mix.sft_max_repeats" = { read = ["sft:sft_max_repeats", "sft-instruct-start:sft_max_repeats"] }                     # C14
+"mix.seed" = { read = ["sft:seed", "sft-instruct-start:seed", "blend:seed", "rl:seed"] }                          # A21b — 실키(2026-11-18, D2-0525 후속)
 # ── replay(되새김 — blend, M2) ──
 "replay.ccl_train_allowed" = { elsewhere = "prep" }                          # 표 G — 정제가 읽음(clean.yaml)
 "replay.augmentation_types_allowed" = { elsewhere = "ingest" }               # 표 G — 반입이 읽음
@@ -323,22 +325,24 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "replay.channel_sources" = { read = "blend:channel_sources" }                # B8
 # ── sft(지시학습 — 이 회차) ──
 "sft.general_ratio" = { read = "sft:general_ratio" }                         # C1
-"sft.general_sources" = { read = "sft:general_sources" }                     # C2
-"sft.general_safety" = { read = "sft:general_safety" }                       # C3
-"sft.general_safety_sources" = { read = "sft:general_safety_sources" }       # C3
-"sft.mix.denominator" = { read = "sft:denominator" }                         # C5
-"sft.mix.long_response_max_tokens" = { read = "sft:long_response_max_tokens" }   # C11
-"sft.mix.police_share_min" = { read = "sft:police_share_min" }               # C6
-"sft.mix.police_share_targets" = { read = "sft:police_share_targets" }       # C7
-"sft.mix.police_share_extra_targets" = { read = "sft:police_share_extra" }   # C7a — 경찰 몫 덧붙임 목록(판 8 회차 MX — casegen.md §10.1, D2-0557 ②). 실키는 casegen 쓰임 결정(D2-0561) 뒤 — 키가 없으면 빈 목록
-"sft.mix.generated_share_max" = { read = "sft:generated_share_max" }         # C8
-"sft.mix.domain_reading_max" = { read = "sft:domain_reading_max" }           # C9
-"sft.mix.admin_doc_reading_max" = { read = "sft:admin_doc_reading_max" }     # C9a
-"sft.mix.news_mrc_share" = { read = "sft:news_mrc_share" }                   # C10
-"sft.mix.cpt_qa_overlap" = { read = "sft:cpt_qa_overlap" }                   # C12
-"sft.mix.safety_refuse_share" = { read = "sft:safety_refuse_share" }         # C4
-"sft.mix.domain_sources" = { read = "sft:domain_sources" }                   # C2 도메인 닫힌 목록 — 실키 값 null(D2-0525 ③ — trainset 실산출 뒤 정함). null 이면 sft 는 param_value_missing
-"sft.mix.general_source_caps" = { read = "sft:general_source_caps" }         # C9b — 실키 Magpie-Ko 0.5(D2-0525 ④, Q2-179 닫힘)
+"sft.general_sources" = { read = ["sft:general_sources", "sft-instruct-start:general_sources"] }                     # C2
+"sft.general_safety" = { read = ["sft:general_safety", "sft-instruct-start:general_safety"] }                       # C3
+"sft.general_safety_sources" = { read = ["sft:general_safety_sources", "sft-instruct-start:general_safety_sources"] }       # C3
+"sft.mix.denominator" = { read = ["sft:denominator", "sft-instruct-start:denominator"] }                         # C5
+"sft.mix.long_response_max_tokens" = { read = ["sft:long_response_max_tokens", "sft-instruct-start:long_response_max_tokens"] }   # C11
+"sft.mix.police_share_min" = { read = "sft:police_share_min" }               # C6 — 판 9(§31.2): 분모 = 총 건수(규칙 police)
+"sft.mix.police_share_targets" = { read = ["sft:police_share_targets", "sft-instruct-start:police_share_targets"] }       # C7
+"sft.mix.instruct_start_police_share_min" = { read = "sft-instruct-start:police_share_min" }   # C6b — 판 9(§31.4): S_C 경찰 몫 하한 0.80(전체 기준 — D2-0603 ②·D2-0608)
+"sft.mix.instruct_start_general_ratio" = { read = "sft-instruct-start:general_ratio" }   # C6c — 판 9(§31.4): S_C 일반 지시 몫(안전 포함 — Q2-230; pending 이면 param_value_missing)
+"sft.mix.police_share_extra_targets" = { read = ["sft:police_share_extra", "sft-instruct-start:police_share_extra"] }   # C7a — 경찰 몫 덧붙임 목록(판 8 회차 MX — casegen.md §10.1, D2-0557 ②). 실키는 casegen 쓰임 결정(D2-0561) 뒤 — 키가 없으면 빈 목록
+"sft.mix.generated_share_max" = { read = ["sft:generated_share_max", "sft-instruct-start:generated_share_max"] }         # C8
+"sft.mix.domain_reading_max" = { read = ["sft:domain_reading_max", "sft-instruct-start:domain_reading_max"] }           # C9
+"sft.mix.admin_doc_reading_max" = { read = ["sft:admin_doc_reading_max", "sft-instruct-start:admin_doc_reading_max"] }     # C9a
+"sft.mix.news_mrc_share" = { read = ["sft:news_mrc_share", "sft-instruct-start:news_mrc_share"] }                   # C10
+"sft.mix.cpt_qa_overlap" = { read = ["sft:cpt_qa_overlap", "sft-instruct-start:cpt_qa_overlap"] }                   # C12
+"sft.mix.safety_refuse_share" = { read = ["sft:safety_refuse_share", "sft-instruct-start:safety_refuse_share"] }         # C4
+"sft.mix.domain_sources" = { read = ["sft:domain_sources", "sft-instruct-start:domain_sources"] }                   # C2 도메인 닫힌 목록 — 실키 값 null(D2-0525 ③ — trainset 실산출 뒤 정함). null 이면 sft 는 param_value_missing
+"sft.mix.general_source_caps" = { read = ["sft:general_source_caps", "sft-instruct-start:general_source_caps"] }         # C9b — 실키 Magpie-Ko 0.5(D2-0525 ④, Q2-179 닫힘)
 # ── cpt(본 학습 CPT — blend, M2) ──
 "cpt.budget_tokens" = { read = "blend:budget_tokens" }                       # A1 — 판 8(§27.1, D2-0562): 참고값(점검표 한 줄 — 대조 거부 없음)
 "cpt.replay_ratio" = { read = "blend:replay_ratio" }                         # B1
@@ -366,7 +370,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "synth.rephrase_min_original_occurrences" = { read = "blend:rephrase_min_original_occurrences" }   # A5
 "synth.domain_doc_qa.cpt_forms_removed" = { read = "blend:cpt_forms_removed" }   # A14
 "synth.domain_doc_qa.cpt_forms_start_share_zero" = { read = "blend:cpt_forms_start_share_zero" }   # A14
-"synth.domain_doc_qa.explanatory_max_share" = { read = "sft:explanatory_max_share" }   # C13 — 최종 집행은 mix(D2-0487 ③)
+"synth.domain_doc_qa.explanatory_max_share" = { read = ["sft:explanatory_max_share", "sft-instruct-start:explanatory_max_share"] }   # C13 — 최종 집행은 mix(D2-0487 ③)
 "synth.qa_share_unit" = { read = "blend:qa_share_unit" }                     # A16
 # ── rl(M3 — 읽음) ──
 "rl.external_preference.max_share" = { read = "rl:external_preference_max_share" }   # D1
@@ -374,7 +378,7 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "rl.mix.max_tasks_per_exposure_key" = { read = "rl:max_tasks_per_exposure_key" }   # D4 — 노출 열쇠당 과제 상한(D2-0532 ①)
 # ── qa ──
 "qa.context_to_cpt" = { read = ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"] }   # E6
-"qa.knowledge_dialog_reference_loss" = { read = "sft:knowledge_dialog_reference_loss" }   # C16 — 생산자 기록값 대조
+"qa.knowledge_dialog_reference_loss" = { read = ["sft:knowledge_dialog_reference_loss", "sft-instruct-start:knowledge_dialog_reference_loss"] }   # C16 — 생산자 기록값 대조
 # ── experiments ──
 "experiments.arm_params" = { grid = "갈래 덮어쓰기 자리(§19.3 ⑤) — 갈래 run 이 파라미터 arm 과 함께 그 잎을 파라미터로 배선(blend, M2)" }
 
@@ -401,13 +405,13 @@ human = { type = "array", required = false, nullable = true, items = "object", f
 generated = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 생성 지시학습 문답(synthetic_sft_jsonl — sftgen) 참조 목록. 없으면 빈 목록(생성 몫 0)" }
 registry_v01 = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(sft) 보존 목록 v0.1(pbench final 의 id_registry) — 판 6 §18. 본 학습 명령(sft)은 필수(precheck 가 확인)" }
 blocklist_add = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만, 판 6 §18). 본 학습 명령(sft)은 하나 이상 필수" }
-general_ratio = { type = "float", required = false, nullable = true, doc = "(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표)" }
+general_ratio = { type = "float", required = false, nullable = true, minimum = 0, doc = "(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표). sft-instruct-start 는 sft.mix.instruct_start_general_ratio(판 9 §31.4 — pending 이면 param_value_missing)" }
 general_sources = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.general_sources — 일반 지시 원천 닫힌 목록" }
 general_safety = { type = "float", required = false, nullable = true, doc = "(sft) config sft.general_safety — 안전 몫(전체 대비, 목표)" }
 general_safety_sources = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.general_safety_sources — 안전 원천 닫힌 목록" }
 denominator = { type = "string", required = false, nullable = true, doc = "(sft) config sft.mix.denominator — 몫의 분모(구현 값 records 하나)" }
 long_response_max_tokens = { type = "int", required = false, nullable = true, doc = "(sft) config sft.mix.long_response_max_tokens — 응답 토큰 상한(정수) · none(사람이 고른 「상한 없음」) · pending(거부 — param_value_missing)" }
-police_share_min = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.police_share_min — 도메인 안 경찰 몫 하한" }
+police_share_min = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.police_share_min — 경찰 몫 하한(판 9 §31.2 — 분모 = 총 건수). sft-instruct-start 는 sft.mix.instruct_start_police_share_min" }
 police_share_targets = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.mix.police_share_targets — 경찰 몫으로 세는 몫 이름(판정자 = 레코드 task.share_tags)" }
 police_share_extra = { type = "array", items = "string", default = [], doc = "(sft) config sft.mix.police_share_extra_targets — 경찰 몫으로 더 세는 몫 이름(덧붙임 목록 — 사람 결정 D2-0557 ②, casegen.md §10.1). 경찰 판정 = 레코드 몫 이름 ∩ (기존 목록 ∪ 이 목록), 두 목록이 겹치면 param_invalid. 설정에 키가 없으면 빈 목록" }
 generated_share_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.generated_share_max — 도메인 안 생성분 상한" }
@@ -420,7 +424,8 @@ domain_sources = { type = "array", required = false, nullable = true, items = "s
 general_source_caps = { type = "object", default = {  }, doc = "(sft) config sft.mix.general_source_caps — 일반 몫 안 원천별 상한(분모 = 일반 몫, 설정에 아직 없음 — Q2-179). 값이 null 인 원천이 있으면 param_value_missing" }
 explanatory_max_share = { type = "float", required = false, nullable = true, doc = "(sft) config synth.domain_doc_qa.explanatory_max_share — 생성분 안 설명형 상한(최종 집행)" }
 knowledge_dialog_reference_loss = { type = "string", required = false, nullable = true, doc = "(sft) config qa.knowledge_dialog_reference_loss — 생산자 기록값 대조만(변환은 trainset 판 2)" }
-sft_total_records = { type = "int", required = false, nullable = true, doc = "(sft) config mix.sft_total_records — 지시학습 총 건수. null 이면 지금 재료의 최대값을 알리고 멈춤(param_value_missing, Q2-176 ①)" }
+sft_total_records = { type = "int", required = false, nullable = true, doc = "(sft) config mix.sft_total_records — 지시학습 총 건수. null 이면 지금 재료의 최대값을 알리고 멈춤(param_value_missing, Q2-176 ①). sft-instruct-start 는 sft.instruct_start.max_records(목표 건수 — 판 9 §31.4)" }
+response_form = { type = "string", required = false, nullable = true, doc = "(sft) config sft.response_form.form — 지시학습 응답 꼴(판 9 §31.5 ③). rationale_then_answer_line 이면 재작성 안 된 객관식·단답 기록을 거부(response_form_unmet)하고 재작성 입력의 생산자 form 과 대조. null(배선 전)이면 꼴 검사를 하지 않음" }
 sft_max_repeats = { type = "int", required = false, nullable = true, doc = "(sft) config mix.sft_max_repeats — 같은 레코드 등장 상한(Q2-176 ②)" }
 share_tolerance = { type = "object", required = false, nullable = true, fields = { share_abs = "float", budget_rel = "float" }, doc = "(sft) config mix.share_tolerance — 허용 오차(Q2-177)" }
 seed = { type = "string", required = false, nullable = true, doc = "(sft) config mix.seed — 고르기·덜어내기 순서의 결정적 seed(설정에 아직 없음 — null 이면 param_value_missing)" }
@@ -495,7 +500,7 @@ names = [
   "mix.count_workers",         # (count) {workers, tasks} — 실제로 쓴 일꾼 수·작업(샤드) 수. 산출물 정체성 밖(결과는 일꾼 수와 무관)
   "mix.test_knobs",           # {PMODEL_MIX_BREAK: <값>} — 시험 손잡이 env 가 켜진 실행(재개 시험의 일부러 죽기 등). null = 꺼짐(제품 실행) — 켜진 산출물은 spine 이 승격·하류 해석을 거부
   # ── 판 7 sft(mix.md §19.5 — 지시학습 혼합). 위 이름 가운데 sft 도 내는 것: mix.sample·mix.extrapolated_full·mix.wall_seconds·mix.peak_rss_mb·mix.test_knobs ──
-  "mix.shares",                # (sft) {<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records, numerator, denominator, ok}} — nominal = 받은 설정값 그대로, realized = 산출을 센 값(분모 0 이면 null). 규칙: total(총 건수 — 허용 = 상대 budget_rel × 명목)·general(안전 포함 일반 몫)·safety·safety_refuse(안전 안 거절)·police_in_domain(하한)·generated_in_domain·reading_in_domain·admin_reading_in_domain·explanatory_in_generated(상한 — 오차 0)·general_source.<원천>(상한 — 설정에 있을 때만). ok = 상한 realized ≤ nominal, 하한 realized ≥ nominal − 허용, 목표 |realized − nominal| ≤ 허용. (rl) 쌍 산출은 규칙 `external_pairs`(rl.external_preference.max_share — 외부 쌍 수 ÷ 규칙 선호 쌍 수(D2-0532 ②), 상한 오차 0, nominal 이 pending 이면 외부 쌍 0 이어야 ok), 과제 산출은 규칙 `tasks_per_exposure_key`(rl.mix.max_tasks_per_exposure_key — 노출 열쇠 하나의 과제 수 최댓값, basis records_per_exposure_key, denominator null, 상한 오차 0, 덧칸 keys_over(상한을 넘어 덜어낸 열쇠 수)·dropped(덜어낸 과제 수 = mix.rl_ledger.dropped.exposure_cap) — D2-0532 ①)
+  "mix.shares",                # (sft) {<규칙>: {key, kind: cap | min | target, nominal, realized, tolerance, basis: records, numerator, denominator, ok}} — nominal = 받은 설정값 그대로, realized = 산출을 센 값(분모 0 이면 null). 규칙: total(총 건수 — 허용 = 상대 budget_rel × 명목)·general(안전 포함 일반 몫)·safety·safety_refuse(안전 안 거절)·police(하한 — 판 9 §31.2: 분모 = 총 건수, 분자 = 도메인 갈래의 경찰 기록. S·S_C 같은 이름 — 값은 그 명령의 하한)·generated_in_domain·reading_in_domain·admin_reading_in_domain·explanatory_in_generated(상한 — 오차 0)·general_source.<원천>(상한 — 설정에 있을 때만). ok = 상한 realized ≤ nominal, 하한 realized ≥ nominal − 허용, 목표 |realized − nominal| ≤ 허용. (rl) 쌍 산출은 규칙 `external_pairs`(rl.external_preference.max_share — 외부 쌍 수 ÷ 규칙 선호 쌍 수(D2-0532 ②), 상한 오차 0, nominal 이 pending 이면 외부 쌍 0 이어야 ok), 과제 산출은 규칙 `tasks_per_exposure_key`(rl.mix.max_tasks_per_exposure_key — 노출 열쇠 하나의 과제 수 최댓값, basis records_per_exposure_key, denominator null, 상한 오차 0, 덧칸 keys_over(상한을 넘어 덜어낸 열쇠 수)·dropped(덜어낸 과제 수 = mix.rl_ledger.dropped.exposure_cap) — D2-0532 ①)
   "mix.sft_buckets",           # (sft) {domain|general|safety: {records(반복 포함 산출 수), unique(서로 다른 입력 레코드), repeated(반복으로 더한 수), police, generated, reading}} — 갈래 = 원천 행 이름이 든 닫힌 목록(일반·안전·도메인)
   "mix.sft_capacity",          # (sft) {max_total_records, limited_by} — 지금 재료·반복 상한(mix.sft_max_repeats)으로 모든 몫 규칙을 지킬 수 있는 가장 큰 총 건수(같은 계획 함수로 찾음)와 그때 먼저 모자라는 규칙. 총 건수 설정이 null 이면 이 값을 알리고 멈춤(param_value_missing)
   "mix.dropped_by_cap",        # (sft) {<상한 규칙>: n} — 상한을 넘어 순서 끝에서 덜어낸 레코드 수(sha256("<seed>:<레코드 id>") 순 — 결정적)
@@ -531,6 +536,11 @@ names = [
   "mix.adequacy",              # (blend) 필요 토큰·적정성 점검표(§27.5, D2-0562 — 문턱 없음, 사람이 산출 승인 때 봄): {required_tokens{total, domain_text(도메인 원문 — 접두·EOS 포함), domain_qa, replay, by_phase{main, anneal}}, budget_reference{value, ratio = 필요 토큰 ÷ 참고값} | null, sources[{group, source, member, unique_tokens(반복 전 — 첫 등장의 원문 토큰), epochs, pass_tokens(등장 전부의 원문 토큰), share_of_domain(÷ 도메인 원문), share_of_total, natural_share(고유 토큰 몫)}](되새김 원천은 group·share_of_domain·natural_share null), concentration{top_group, top_source{name, share_of_domain}, multiplier_max{names(같은 값 모두), value = share_of_domain ÷ natural_share}}, repeats{groups{<그룹>: {cap, docs, occurrences_max, docs_at_cap}}, qa_item_repeat_max, qa_item_repeat_cap, replay_repeat: 0}, forgetting_risk{replay_nominal, replay_nominal_after_empty(빈 채널을 총량에서 뺀 뒤의 명목 몫), replay_realized, by_phase{main, anneal}, channels{<채널>: {planned, realized, lost, empty(재료 0 — 총량에서 뺌)}}, domain_share}, qa{per_1k{main|anneal: {nominal, realized}}, generated_share(붙인 문답 쓰임 가운데 생성 몫 — 건수), by_source{<문서 원천>: {chunk_occurrences(조각 × 등장), short_chunk_occurrences(고르기 시작 때 붙일 수 있는 문항이 없던 조각 × 등장 — 풀 없음·모두 반복 상한·모두 그 예산보다 김), text_tokens, qa_tokens, nominal, realized, pool_items, pool_unreachable(어느 등장 예산보다도 길어 닿지 못하는 문항), pool_exhausted(남은 문항 없음)}}, sources_below_nominal[실현 < 명목이고 short_chunk_occurrences > 0 인 원천 — 재료 부족(꼴 몫 상한 탓은 mix.qa_attach.total.dropped_by_cap)]}, long_doc_tokens(mix.long_doc_tokens 와 같은 값), device_time: null(장비 쪽 = cpt preflight), tokenizer_line, doc_sample{share, seed}(표집 켠 실행만)}
   "mix.long_doc_tokens",       # (blend) {domain|replay: {le_2k|2k_8k|8k_32k|gt_32k: {docs, tokens}}} — 등장 하나의 토큰(접두·EOS·문답 포함) 분포(구간 경계 2,048·8,192·32,768 — 계약 상수 §21.4 ④). 판정·거부에 쓰지 않음(보고만)
   "mix.rl_abstention",         # (rl) {tasks, pairs} — 기권률 보고용 표지를 산출에서 센 값(이 산출 쪽만 채우고 다른 쪽은 null). tasks = {reading(독해 갈래 과제 수), unanswerable(form = unanswerable 수), unanswerable_share}, pairs = {abstain_preferred, answer_preferred, other, abstain_share}. 분모 0 이면 몫은 null(0 이 아님)
+  # ── 판 9(§31.8 — 회차 MX-rw). sft·sft-instruct-start 둘 다 냄 ──
+  "mix.sft_composition",       # (sft) {police, nonpolice_domain, general, safety: {records, share}} — 산출 구성(분모 = 총 건수, 반복 포함). police = 도메인 갈래의 경찰 기록(규칙 police 의 분자), nonpolice_domain = 도메인 − 경찰, general = 일반 갈래(안전 제외 — 넷의 합 = 총 건수). 경찰 밖 도메인 ≤ 1 − 일반 몫 − 경찰 하한(키 없음 — §31.2 ④). 사후 재셈이 같은 정의로 다시 셈
+  "mix.rewrite",               # (sft) {by_input: {<입력 키>: {source, rewriter_content_id, records_seen, applied, passed_through, producer_dropped{<사유>: n}}}, applied_share} — 응답 재작성 산출(sft_rewritten_jsonl) 입력별: records_seen·applied(meta.rewrite.applied 참)·passed_through 는 혼합이 읽으며 셈(표본 실행이면 고른 기록), producer_dropped 는 생산자 measure respgen.counts.dropped 를 옮겨 적은 사본(다시 세지 않음 — 없으면 null), applied_share = 산출 기록 가운데 applied 참의 몫(보고만). 재작성 입력이 없으면 {by_input: {}, applied_share: null}
+  "mix.sft_forms",             # (sft) {by_bucket: {domain|general|safety: {<꼴>: n}}, mcq: {records, share, police, nonpolice_domain, by_source{<원천>: n}}} — 산출의 꼴(입력 meta.task.form — 없으면 none, 반복 포함) 분포와 객관식 몫. 목표·상한·문턱 없음(보고만 — §31.7)
+  "mix.line",                  # (sft) "S" | "S_C" — 명령에서 정함(sft = S · sft-instruct-start = S_C). C 학습 단계가 받은 혼합이 S_C 인지 소비자가 보는 자리
 ]
 
 [errors]
@@ -556,6 +566,8 @@ source_unassigned = { class = "config", exit = 2, recovery = "그 원천이 도�
 input_not_refiltered = { class = "input", exit = 2, recovery = "문답 입력이 사후 정답 검사(재거름)를 거치지 않은 산출입니다. 재거름 산출(qagen-bulk-refilter-<원천>) 또는 판 3.7 이상 qagen 산출을 승인해 입력으로 씁니다" }
 rephrase_not_allowed = { class = "config", exit = 2, recovery = "재서술 몫이 0 인데(D2-0511) 재서술 입력이 들어왔습니다. 레시피의 blend 단계에서 그 입력을 뺍니다" }
 producer_config_mismatch = { class = "input", exit = 2, recovery = "입력을 만들 때의 설정이 지금 설정과 다릅니다(메시지에 입력·키·두 값). 앞 단계를 지금 설정으로 다시 만들거나, 설정을 되돌립니다" }
+response_form_unmet = { class = "input", exit = 2, recovery = "입력 `<이름>` 에 응답을 다시 쓰지 않은 객관식·단답 기록이 <n> 건 있습니다(꼴 <꼴 목록>). 지시학습 응답 꼴(설정 sft.response_form.form — 짧은 근거 + 마지막 줄 답)을 지키려면 그 원천의 응답 재작성 단계(respgen) 산출을 입력으로 씁니다 — recipe.yaml 의 이 단계 입력을 원 산출에서 재작성 산출로 바꿉니다. 응답 꼴을 바꾸려면 먼저 사람 결정을 받습니다" }
+replay_not_allowed = { class = "config", exit = 2, recovery = "되새김 비율(cpt.replay_ratio)이 0 인데 되새김 원천 입력 `<이름>`(원천 <원천>)이 들어왔습니다. 쓰지 않는 입력은 결과를 까닭 없이 낡게 하므로 시작하지 않습니다 — recipe.yaml 의 이 단계에서 그 입력을 뺍니다. 되새김을 쓰기로 했다면 먼저 비율 결정을 바꿉니다" }
 
 [smoke]
 max_seconds = 30

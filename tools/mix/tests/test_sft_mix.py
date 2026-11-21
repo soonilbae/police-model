@@ -78,7 +78,7 @@ def test_end_to_end_shares_and_ledger(base: Path) -> None:
         sh["safety_refuse"]["numerator"],
     ) == (30, 3, 2)
     assert (
-        sh["police_in_domain"]["numerator"] >= 28
+        sh["police"]["numerator"] >= 40  # 판 9 §31.2 — 분모 = 총 건수(100 × 0.4)
         and sh["admin_reading_in_domain"]["numerator"] <= 10
     )
     assert m["mix.config_reads"]["unread"] == 0 and m["mix.eval_marked_residual"] is None
@@ -116,7 +116,8 @@ def test_deterministic_two_runs(tmp_path: Path) -> None:
 
 
 def test_repeats_within_cap(world: S.World) -> None:
-    v = S.config_views({"mix.sft_total_records": 200})
+    # 판 9(§31.2): 경찰 하한 분모 = 총 건수 — 200 × 0.4 = 80 은 fixture 경찰 재료(생성분 설명형 상한 안)로 모자라 0.35(70)로 둠
+    v = S.config_views({"mix.sft_total_records": 200, "sft.mix.police_share_min": 0.35})
     rc, st, err = S.run_sft(world, world.root / "run-200", world.params(v))
     assert rc == 0, err
     d = world.out / st["mixed"]
@@ -181,11 +182,12 @@ def test_value_mismatch_refuses_start(world: S.World) -> None:
 
 
 def test_police_shortfall_is_share_unmet(world: S.World) -> None:
-    v = S.config_views({"sft.mix.police_share_min": 0.9, "mix.sft_max_repeats": 1})
+    # 판 9: 일반 0.3 + 경찰 하한 ≤ 1 이어야 params.shares_sum 을 지남 — 0.65(경찰 재료 40 < 65)로 미달을 만듦
+    v = S.config_views({"sft.mix.police_share_min": 0.65, "mix.sft_max_repeats": 1})
     rc, st, _e = S.run_sft(world, world.root / "neg-police", world.params(v))
     err, items = _fail(st)
     assert rc == 2 and err == "share_unmet" and items[0] == "inputs.shares_feasible"
-    assert any("police_in_domain" in x["message"] for x in st["failures"])
+    assert any("police 몫" in x["message"] for x in st["failures"])
     print("음성 대조[경찰 몫 미달] →", st["failures"][0]["message"])  # noqa: T201 — 음성 대조 출력을 보고에 붙임
 
 
@@ -234,7 +236,7 @@ def test_two_generators_refused(tmp_path: Path) -> None:
 def test_recount_catches_tampered_measure(base: Path) -> None:
     m = _meas(base)
     bad = copy.deepcopy(m)
-    bad["mix.shares"]["police_in_domain"]["numerator"] += 1
+    bad["mix.shares"]["police"]["numerator"] += 1
     probs = sftmix.postcheck(base, measures=bad)
     assert any(n == "mix.shares_recount" for n, _m in probs), probs
     bad = copy.deepcopy(m)

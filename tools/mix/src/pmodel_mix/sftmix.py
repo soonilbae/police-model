@@ -54,6 +54,30 @@ from .typechecks import (
 )
 
 SFT = "sft"
+#: 판 9(§31.4) — C 갈래 혼합 S_C. sft 와 같은 길(같은 파라미터 이름)이고 세 값(경찰 하한·일반 몫·총 건수)의 설정 키만 다름
+SFT_INSTRUCT = "sft-instruct-start"
+COMMANDS = (SFT, SFT_INSTRUCT)
+#: measure mix.line — 소비자(sft 학습 단계)가 받은 혼합이 S 인지 S_C 인지 보는 자리
+LINE = {SFT: "S", SFT_INSTRUCT: "S_C"}
+#: 명령마다 다른 세 값의 설정 키(메시지·mix.shares 의 key 칸 — 나머지 키는 두 명령이 같음)
+CMD_KEYS = {
+    SFT: {
+        "police_share_min": "sft.mix.police_share_min",
+        "general_ratio": "sft.general_ratio",
+        "sft_total_records": "mix.sft_total_records",
+    },
+    SFT_INSTRUCT: {
+        "police_share_min": "sft.mix.instruct_start_police_share_min",
+        "general_ratio": "sft.mix.instruct_start_general_ratio",
+        "sft_total_records": "sft.instruct_start.max_records",
+    },
+}
+#: 응답 재작성 산출(respgen — sft_jsonl 의 is_a 하위, §31.5). human 역할로 받음
+REWRITTEN_TYPE = "sft_rewritten_jsonl"
+#: respgen 대상 표 RW_SCOPE_V1 의 꼴 열 사본(respgen consts.FORMS — 같은지는 계약 시험). 이 꼴의 기록은 응답 재작성을 거쳐야 함(§31.5 ③)
+RW_FORMS_V1 = ("mcq", "polarity", "span", "unanswerable", "cloze", "set", "date")
+#: config sft.response_form.form 의 값 가운데 재작성을 요구하는 것(사람 결정 D2-0579 [2] — 다른 값 없음)
+RESPONSE_FORM_REWRITE = "rationale_then_answer_line"
 ROLE = "mixed"
 OUT_TYPE = "mixed_training_jsonl"
 STAGE = "sft"
@@ -136,6 +160,10 @@ class Rec:
     why: str | None = None
     block_from: str | None = None
     resp_tokens: int | None = None
+    form: str = "none"  # meta.task.form(없으면 none — mix.sft_forms, 판 9 §31.7)
+    applied: bool = (
+        False  # meta.rewrite.applied 가 참(재작성 입력의 다시 쓴 기록 — mix.rewrite.applied_share)
+    )
 
 
 @dataclass
@@ -156,6 +184,11 @@ class Ctx:
     key: str | None = None
     body: dict[str, Any] | None = None
     hit: Path | None = None
+    command: str = SFT
+    #: 입력 키 → 생산자 기록을 읽을 산출(dir, manifest) — 재작성 입력이면 부모 records(trainset), 아니면 자신(§31.5 ⑤)
+    producer: dict[str, tuple[Path | None, dict[str, Any]]] = field(default_factory=dict)
+    #: 재작성 입력 키 → mix.rewrite.by_input 칸(§31.5 ⑨)
+    rw: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -430,6 +463,32 @@ def _parent_dirs(out: Path, m: Mapping[str, Any]) -> list[tuple[str, Path | None
     return rows
 
 
+def is_rewritten(m: Mapping[str, Any]) -> bool:
+    """응답 재작성 산출(sft_rewritten_jsonl 또는 그 하위)인가 — 판 9 §31.5."""
+    return type_is_a(m.get("type"), REWRITTEN_TYPE)
+
+
+def producer_of(out: Path, x: In) -> tuple[Path | None, dict[str, Any]]:
+    """생산자 기록(보존 목록 부모·resolved_config 의 몫 이름 목록·text 계열 부모)을 읽을 산출(§31.5 ⑤).
+    재작성 입력이면 manifest 부모 역할 `records`(trainset 산출)를 content_id 로 찾고(못 찾으면 (None, {})), 아니면 자신."""
+    if not is_rewritten(x.manifest):
+        return x.dir, x.manifest
+    recs = [
+        pp.get("content_id")
+        for pp in x.manifest.get("parents") or []
+        if isinstance(pp, Mapping) and pp.get("role") == "records"
+    ]
+    if len(recs) != 1 or not isinstance(recs[0], str):
+        return None, {}
+    d = A.find_dir(out, recs[0])
+    if d is None:
+        return None, {}
+    try:
+        return d, M.read_manifest(d) or {}
+    except (M.ManifestError, OSError, ValueError):
+        return None, {}
+
+
 def lineage_index(
     out: Path, m: Mapping[str, Any]
 ) -> tuple[dict[str, str | None] | None, dict[str, str]]:
@@ -534,6 +593,10 @@ def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
         )
         if role == "generated"
         else (),
+        form=str(task["form"]) if task.get("form") is not None else "none",
+        applied=(meta.get("rewrite") or {}).get("applied") is True
+        if isinstance(meta.get("rewrite"), Mapping)
+        else False,
     )
 
 
@@ -577,11 +640,12 @@ def targets(p: SftParams, n: int) -> dict[str, int]:
         "comply": n_safety - refuse,
         "general": n_general,
         "domain": n_domain,
-        "police_min": math.ceil(n_domain * p.police_share_min - 1e-9),
+        # 판 9(§31.2 ③ — D2-0608): 경찰 하한의 분모 = 총 건수(옛 판 8 = 도메인 몫). 경찰 기록은 도메인 갈래 안에서 채움
+        "police_min": math.ceil(n * p.police_share_min - 1e-9),
     }
 
 
-def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
+def plan(recs: list[Rec], p: SftParams, n: int, command: str = SFT) -> Plan:
     """총 건수 n 의 결정적 계획 — 안전(거절·수행) → 일반(045 먼저) → 도메인(경찰: 사람 저작 → 생성 → 반복, 그다음 나머지).
     고를 때 상한(생성분·독해·행정문서 독해·생성 안 설명형·일반 원천별)을 넘는 레코드는 건너뜀(순서 끝이 덜어짐). 몫은 shares_of 가 셈."""
     t = targets(p, n)
@@ -693,6 +757,7 @@ def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
         ],
         p,
         n,
+        command,
     )
     fill = {
         k: {"target": t[c], "got": st[g]}
@@ -700,7 +765,7 @@ def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
             ("safety_refuse", "refuse", "refuse"),
             ("safety_comply", "comply", "comply"),
             ("general", "general", "general"),
-            ("police_in_domain", "police_min", "dom_police"),
+            ("police", "police_min", "dom_police"),
             ("domain", "domain", "domain"),
         )
     }
@@ -708,9 +773,11 @@ def plan(recs: list[Rec], p: SftParams, n: int) -> Plan:
 
 
 def shares_of(
-    rows: list[tuple[Any, ...]], p: SftParams, n: int | None
+    rows: list[tuple[Any, ...]], p: SftParams, n: int | None, command: str = SFT
 ) -> dict[str, dict[str, Any]]:
-    """mix.shares — 행 = (bucket, police, generated, reading, admin_reading, explanatory, safety, source). 계획과 사후 재셈이 같은 정의를 씀."""
+    """mix.shares — 행 = (bucket, police, generated, reading, admin_reading, explanatory, safety, source). 계획과 사후 재셈이 같은 정의를 씀.
+    판 9: 규칙 `police` 의 분모 = 총 건수(§31.2), 명령마다 다른 세 값의 key 칸은 CMD_KEYS(S_C — §31.4)."""
+    ck = CMD_KEYS[command]
     c: Counter[str] = Counter()
     gsrc: Counter[str] = Counter()
     for b, pol, gen, rd, adm, ex, saf, src in rows:
@@ -758,7 +825,7 @@ def shares_of(
     out: dict[str, dict[str, Any]] = {}
     total_ok = n is not None and abs(c["all"] - n) <= tol.budget_rel * n + 1e-9
     out["total"] = {
-        "key": "mix.sft_total_records",
+        "key": ck["sft_total_records"],
         "kind": "target",
         "nominal": n,
         "realized": c["all"],
@@ -770,7 +837,7 @@ def shares_of(
         "ok": bool(total_ok),
     }
     out["general"] = rule(
-        "sft.general_ratio",
+        ck["general_ratio"],
         "target",
         p.general_ratio,
         c["general"] + c["safety"],
@@ -792,12 +859,12 @@ def shares_of(
         out["safety_refuse"]["ok"] = (
             True  # 안전 몫 0 이면 거절 몫은 뜻이 없음(분모 0 — realized null)
         )
-    out["police_in_domain"] = rule(
-        "sft.mix.police_share_min",
+    out["police"] = rule(
+        ck["police_share_min"],
         "min",
         p.police_share_min,
         c["dom_police"],
-        c["domain"],
+        c["all"],
         tol.share_abs,
     )
     out["generated_in_domain"] = rule(
@@ -830,7 +897,49 @@ def shares_of(
     return out
 
 
-def capacity(recs: list[Rec], p: SftParams) -> dict[str, Any]:
+COMPOSITION_KEYS = ("police", "nonpolice_domain", "general", "safety")
+
+
+def composition(rows: Iterable[tuple[Any, bool]], total: int) -> dict[str, Any]:
+    """mix.sft_composition(판 9 §31.2 ④) — 행 = (갈래, 경찰). 경찰 = 도메인 갈래의 경찰 기록(규칙 police 의 분자와 같음),
+    경찰 밖 도메인 = 도메인 − 경찰, 일반 = 일반 갈래(안전 제외 — 넷의 합 = 총 건수), 안전. 분모 = 총 건수(반복 포함). 계획과 사후 재셈이 같은 정의."""
+    c: Counter[str] = Counter()
+    for b, pol in rows:
+        if b == "domain":
+            c["police" if pol else "nonpolice_domain"] += 1
+        elif b in ("general", "safety"):
+            c[b] += 1
+    return {
+        k: {"records": c[k], "share": (c[k] / total) if total else None} for k in COMPOSITION_KEYS
+    }
+
+
+def forms_of(rows: Iterable[tuple[Any, bool, str, str]], total: int) -> dict[str, Any]:
+    """mix.sft_forms(판 9 §31.7 — 목표·문턱 없는 보고) — 행 = (갈래, 경찰, 꼴, 원천). 꼴 = 입력 meta.task.form(없으면 none)."""
+    by: dict[str, Counter[str]] = {b: Counter() for b in BUCKETS}
+    mcq: Counter[str] = Counter()
+    src: Counter[str] = Counter()
+    for b, pol, form, source in rows:
+        if b in by:
+            by[b][form] += 1
+        if form == "mcq":
+            mcq["records"] += 1
+            if b == "domain":
+                mcq["police" if pol else "nonpolice_domain"] += 1
+            src[source] += 1
+    return {
+        "by_bucket": {b: dict(sorted(c.items())) for b, c in by.items()},
+        "mcq": {
+            "records": mcq["records"],
+            "share": (mcq["records"] / total) if total else None,
+            "police": mcq["police"],
+            "nonpolice_domain": mcq["nonpolice_domain"],
+            "by_source": dict(sorted(src.items())),
+        },
+    }
+
+
+def capacity(recs: list[Rec], p: SftParams, command: str = SFT) -> dict[str, Any]:
     """모든 몫 규칙을 지키는 가장 큰 총 건수 — 같은 계획 함수로 찾음(위에서 반씩 내려가 가능한 점을 찾고, 그 위 경계를 이분 탐색)."""
     elig = sum(1 for r in recs if r.why is None and r.bucket is not None)
     hi = elig * p.sft_max_repeats
@@ -838,22 +947,22 @@ def capacity(recs: list[Rec], p: SftParams) -> dict[str, Any]:
         return {"max_total_records": 0, "limited_by": ["재료 없음"]}
     n, ok_n = hi, None
     while n >= 1:
-        if plan(recs, p, n).ok:
+        if plan(recs, p, n, command).ok:
             ok_n = n
             break
         n //= 2
     if ok_n is None:
-        return {"max_total_records": 0, "limited_by": plan(recs, p, max(1, hi)).failing()}
+        return {"max_total_records": 0, "limited_by": plan(recs, p, max(1, hi), command).failing()}
     lo, top = ok_n, min(hi, ok_n * 2)
     while lo < top:
         mid = (lo + top + 1) // 2
-        if plan(recs, p, mid).ok:
+        if plan(recs, p, mid, command).ok:
             lo = mid
         else:
             top = mid - 1
     return {
         "max_total_records": lo,
-        "limited_by": plan(recs, p, lo + 1).failing()
+        "limited_by": plan(recs, p, lo + 1, command).failing()
         if lo < hi
         else ["재료 전부 사용(반복 상한까지)"],
     }
@@ -866,10 +975,12 @@ def _view_values(p: SftParams) -> dict[str, Any]:
     return {v: getattr(p, v) for v in VIEW_PARAMS}
 
 
-def _value_findings(p: SftParams) -> list[checks.Finding]:
+def _value_findings(p: SftParams, command: str = SFT) -> list[checks.Finding]:
     """params.values_present — 사람이 정할 값이 비었으면 기본값으로 대신하지 않음(총 건수 null 은 최대값을 센 뒤 따로)."""
     f = []
     miss = []
+    if p.general_ratio == "pending":  # 판 9 §31.4 — S_C 일반 몫(Q2-230) 결정 전
+        miss.append((CMD_KEYS[command]["general_ratio"], "pending"))
     if p.long_response_max_tokens == "pending":
         miss.append(("sft.mix.long_response_max_tokens", "pending"))
     if p.domain_sources is None:
@@ -890,6 +1001,24 @@ def _value_findings(p: SftParams) -> list[checks.Finding]:
             )
         )
     return f
+
+
+def _shares_sum_findings(p: SftParams, command: str = SFT) -> list[checks.Finding]:
+    """params.shares_sum(판 9 §31.2 ⑤) — 일반 몫 + 경찰 하한 ≤ 1 그리고 안전 몫 ≤ 일반 몫(분모가 모두 총 건수라 둘 다 지킬 수 있어야 함)."""
+    gr = p.general_ratio
+    if not isinstance(gr, (int, float)):
+        return []  # pending — params.values_present 가 막음
+    ck = CMD_KEYS[command]
+    if gr + p.police_share_min <= 1 + 1e-9 and p.general_safety <= gr + 1e-9:
+        return []
+    return [
+        checks.Finding(
+            "params.shares_sum",
+            "param_invalid",
+            f"일반 몫 {gr}({ck['general_ratio']}) 와 경찰 몫 하한 {p.police_share_min}({ck['police_share_min']}) 의 합이 1 을 넘어"
+            f"(또는 안전 몫 {p.general_safety}(sft.general_safety) 가 일반 몫보다 커서) 둘 다 지킬 수 없습니다. 설정을 고치려면 먼저 사람 결정을 받습니다",
+        )
+    ]
 
 
 def _list_findings(p: SftParams) -> list[checks.Finding]:
@@ -1058,8 +1187,13 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
         ),
     )
     for x in [*ctx.of("human"), *ctx.of("generated")]:
+        pdir = ctx.producer.get(x.key, (x.dir, x.manifest))[0]
+        if pdir is None:
+            continue  # 재작성 입력의 부모를 못 찾음 — _rewrite_findings 가 input_missing 으로 막음
         try:
-            rp = A.resolved_params(x.dir)
+            rp = A.resolved_params(pdir)
+            # 판 9 §31.5 ⑥: 재작성 입력은 자기 resolved_config 의 params.form ↔ 이 실행의 response_form 도 대조(몫 이름 목록 등은 부모 trainset 의 것)
+            rw = A.resolved_params(x.dir) if is_rewritten(x.manifest) else None
         except (OSError, ValueError, KeyError) as e:
             f.append(
                 checks.Finding(
@@ -1069,6 +1203,14 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
                 )
             )
             continue
+        if rw is not None and rw.get("form") is not None and rw["form"] != p.response_form:
+            f.append(
+                checks.Finding(
+                    "inputs.producer_config_same",
+                    "producer_config_mismatch",
+                    f"입력 `{x.name}` 을 만들 때의 설정 `sft.response_form.form`({rw['form']!r})가 지금 설정({p.response_form!r})과 다름",
+                )
+            )
         for pk, ck, mine in pairs:
             if rp.get(pk) is None:
                 continue
@@ -1080,6 +1222,78 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
                         f"입력 `{x.name}` 을 만들 때의 설정 `{ck}`({rp[pk]!r})가 지금 설정({mine!r})과 다름",
                     )
                 )
+
+
+def _rewrite_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
+    """판 9 §31.5 — 재작성 입력의 생산자(부모 records) 찾기 · 원 산출과 함께 받지 않음(inputs.rewrite_not_doubled) ·
+    재작성 모델 하나(inputs.rewriter_single). ctx.producer·ctx.rw 를 채운다."""
+    human_cids = {x.manifest["content_id"]: x for x in ctx.of("human")}
+    models: dict[str, list[str]] = {}
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        ctx.producer[x.key] = producer_of(out, x)
+        if not is_rewritten(x.manifest):
+            continue
+        if ctx.producer[x.key][0] is None:
+            f.append(
+                checks.Finding(
+                    "inputs.registry_same",
+                    "input_missing",
+                    f"{x.key}({x.name}): 재작성 산출의 부모 records(원 지시학습 산출)를 출력 루트에서 찾지 못함 — 보존 목록·생산자 설정을 확인할 수 없음(§31.5 ⑤)",
+                )
+            )
+        for pp in x.manifest.get("parents") or []:
+            if (
+                pp.get("role") == "records"
+                and (y := human_cids.get(pp.get("content_id"))) is not None
+            ):
+                f.append(
+                    checks.Finding(
+                        "inputs.rewrite_not_doubled",
+                        "input_invalid",
+                        f"`{y.name}` 과 그 재작성 산출 `{x.name}` 을 함께 받았습니다. recipe.yaml 의 이 단계 입력에서 원 산출을 뺍니다",
+                    )
+                )
+        try:
+            rp = A.resolved_params(x.dir)
+        except (OSError, ValueError, KeyError):
+            rp = {}
+        mdl = rp.get("model")
+        mcid = mdl.get("content_id") if isinstance(mdl, Mapping) else None
+        models.setdefault(str(mcid), []).append(x.name)
+        meas = A.read_measures(x.dir) or {}
+        cnt = meas.get("respgen.counts")
+        ctx.rw[x.key] = {
+            "source": None,
+            "rewriter_content_id": mcid,
+            "records_seen": 0,
+            "applied": 0,
+            "passed_through": 0,
+            # 생산자 measure respgen.counts.dropped 를 옮겨 적은 사본(다시 세지 않음 — 재지 않았으면 null)
+            "producer_dropped": copy.deepcopy(cnt.get("dropped"))
+            if isinstance(cnt, Mapping)
+            else None,
+        }
+    if len(models) > 1:
+        f.append(
+            checks.Finding(
+                "inputs.rewriter_single",
+                "input_invalid",
+                f"재작성 입력들의 재작성 모델이 둘 이상입니다({sorted(models)}). 한 혼합은 한 모델이 한 번 다시 쓴 자료만 씁니다 — 같은 모델로 다시 쓴 산출로 맞춥니다",
+            )
+        )
+
+
+def rewrite_dropped(ctx: Ctx) -> int | None:
+    """재작성에서 빠진 기록 수(생산자 measure 사본의 합) — 재작성 입력이 없거나 하나라도 재지 않았으면 None."""
+    if not ctx.rw:
+        return None
+    tot = 0
+    for v in ctx.rw.values():
+        d = v.get("producer_dropped")
+        if not isinstance(d, Mapping):
+            return None
+        tot += sum(int(n) for n in d.values() if isinstance(n, int))
+    return tot
 
 
 def sample_rows(x: In, limit: int | None) -> Iterator[dict[str, Any]]:
@@ -1124,12 +1338,14 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
     v0 = unit_index(ctx.v0_units)
     add = added_units(ctx.v0_units, ctx.v01_units)
     v01 = unit_index(add)
+    want_form = p.response_form == RESPONSE_FORM_REWRITE
     for x in [*ctx.of("human"), *ctx.of("generated")]:
         ctx.bm.start(x.key)
+        rewritten = is_rewritten(x.manifest)
+        # 판 9 §31.5 ⑤: 재작성 입력의 보존 목록 부모·text 계열 부모는 한 단계 거슬러(부모 records 산출)에서 읽음
+        _pdir, pman = ctx.producer.get(x.key, (x.dir, x.manifest))
         regs = {
-            pp["content_id"]
-            for pp in x.manifest.get("parents") or []
-            if pp.get("role") == "registry"
+            pp["content_id"] for pp in pman.get("parents") or [] if pp.get("role") == "registry"
         }
         allowed = {
             ctx.one("registry").manifest["content_id"],
@@ -1152,7 +1368,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 )
             )
         try:
-            docs, chunks = lineage_index(Path(out), x.manifest)
+            docs, chunks = lineage_index(Path(out), pman)
         except (OSError, ValueError, KeyError) as e:
             f.append(
                 checks.Finding(
@@ -1167,12 +1383,24 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
         example: dict[str, str] = {}
         prev = None
         gens: set[str] = set()
+        unmet: Counter[str] = Counter()  # inputs.response_form — 재작성 안 된 대상 꼴(§31.5 ③)
+        rws = ctx.rw.get(x.key)
+        srcs: set[str] = set()
         for r in rows:
             why = record_problems(r)
             if why is not None:
                 bad[why] += 1
                 example.setdefault(why, str(r.get("id") if isinstance(r, Mapping) else r)[:80])
                 continue
+            form = (r["meta"].get("task") or {}).get("form")
+            rwm = r["meta"].get("rewrite")
+            done = isinstance(rwm, Mapping) and rwm.get("applied") is True
+            if want_form and x.role == "human" and form in RW_FORMS_V1 and not done:
+                unmet[str(form)] += 1
+            if rws is not None:
+                rws["records_seen"] += 1
+                rws["applied" if done else "passed_through"] += 1
+                srcs.add(str(r["meta"]["source"]))
             if prev is not None and not prev < r["id"]:
                 bad["record.order_by_id"] += 1
                 example.setdefault("record.order_by_id", r["id"])
@@ -1218,6 +1446,18 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
         if x.role == "generated" and len(gens) > 1:
             bad["gen.single_model"] += 1
             example["gen.single_model"] = f"generator 이름 {sorted(gens)}"
+        if rws is not None:
+            rws["source"] = next(iter(srcs)) if len(srcs) == 1 else (sorted(srcs) or None)
+        if unmet:
+            f.append(
+                checks.Finding(
+                    "inputs.response_form",
+                    "response_form_unmet",
+                    f"입력 `{x.name}` 에 응답을 다시 쓰지 않은 객관식·단답 기록이 {sum(unmet.values())} 건 있습니다(꼴 {dict(sorted(unmet.items()))}"
+                    f"{' — 재작성 산출 안 meta.rewrite.applied 가 참이 아닌 대상 꼴' if rewritten else ''}). "
+                    "지시학습 응답 꼴(설정 sft.response_form.form — 짧은 근거 + 마지막 줄 답)을 지키려면 그 원천의 응답 재작성 단계(respgen) 산출을 입력으로 씁니다",
+                )
+            )
         for k, n in sorted(bad.items()):
             item = (
                 "inputs.gen_no_held_out"
@@ -1286,12 +1526,13 @@ def long_response_filter(ctx: Ctx) -> None:
 
 
 def precheck(
-    raw: Mapping[str, Any], out: Path, *, key_of: Any = None
+    raw: Mapping[str, Any], out: Path, *, key_of: Any = None, command: str = SFT
 ) -> tuple[list[checks.Finding], Ctx]:
-    """sft 의 시작 전 전수 조사 — 설정 읽기·값·입력 경계·판 6·목록 배정·계획(몫)·출력 자리까지. 레코드를 모두 읽어 계획을 세운다(run 이 그대로 씀)."""
+    """sft·sft-instruct-start 의 시작 전 전수 조사 — 설정 읽기·값·입력 경계·판 6·목록 배정·계획(몫)·출력 자리까지. 레코드를 모두 읽어 계획을 세운다(run 이 그대로 씀)."""
     f: list[checks.Finding] = []
     out = Path(out)
     ctx = load_inputs(raw, out, f)
+    ctx.command = command
     p = ctx.params
     if p is None:
         return f, ctx
@@ -1302,11 +1543,12 @@ def precheck(
             k: (v.default if not v.is_required() else None)
             for k, v in SftParams.model_fields.items()
         },
-        SFT,
+        command,
         CR.CONFIG_READS,
     )
     f += [checks.Finding(x.item, x.error, x.message) for x in cf]
-    f += _value_findings(p)
+    f += _value_findings(p, command)
+    f += _shares_sum_findings(p, command)
     f += _list_findings(p)
     if len(ctx.inputs) != len(p.human) + len(p.generated) + len(p.blocklist_add) + 4:
         return f, ctx
@@ -1326,6 +1568,9 @@ def precheck(
     )
     checks._tokenizer_findings(tctx, f)
     ctx.tokenizer_line = tctx.tokenizer_line
+    _rewrite_findings(
+        ctx, out, f
+    )  # 판 9 §31.5 — 생산자(부모 records) 찾기·함께 받기·재작성 모델 하나
     _producer_findings(ctx, f)
     f += ext_findings(ctx, [*ctx.of("human"), *ctx.of("generated")])  # 판 8 §26.3
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
@@ -1353,19 +1598,25 @@ def precheck(
     assert tctx.tok_dir is not None
     ctx.tok = Tokenizer.from_file(str(tctx.tok_dir / "tokenizer.json"))
     long_response_filter(ctx)
-    ctx.capacity = capacity(ctx.recs, p)
+    ctx.capacity = capacity(ctx.recs, p, command)
     if p.sft_total_records is None:
         f.append(
             checks.Finding(
                 "params.values_present",
                 "param_value_missing",
-                f"설정 `mix.sft_total_records` 가 아직 정해지지 않았습니다(None). 지금 재료·반복 상한 {p.sft_max_repeats} 로 모든 몫을 지키는 최대 총 건수 = "
+                f"설정 `{CMD_KEYS[command]['sft_total_records']}` 가 아직 정해지지 않았습니다(None). 지금 재료·반복 상한 {p.sft_max_repeats} 로 모든 몫을 지키는 최대 총 건수 = "
                 f"{ctx.capacity['max_total_records']}(그 위에서 먼저 모자라는 규칙: {', '.join(ctx.capacity['limited_by'])}) — 사람이 값을 정해 config.local.yaml 에 적습니다(Q2-176 ①)",
             )
         )
         return f, ctx
-    ctx.plan = plan(ctx.recs, p, p.sft_total_records)
+    ctx.plan = plan(ctx.recs, p, p.sft_total_records, command)
     short = [x for x in ctx.plan.failing() if x.startswith("채우기.")]
+    rwd = rewrite_dropped(ctx)
+    rw_note = (
+        f" · 재작성에서 빠진 기록 {rwd if rwd is not None else '모름(생산자 measure 없음)'}(mix.rewrite)"
+        if ctx.rw
+        else ""
+    )  # 판 9 §31.5 ④ — 실패분은 원 응답으로 되채우지 않음
     for k in [x for x in ctx.plan.failing() if x in ctx.plan.shares]:
         s = ctx.plan.shares[k]
 
@@ -1374,7 +1625,7 @@ def precheck(
                 "inputs.shares_feasible",
                 "share_unmet",
                 f"{k} 몫이 설정과 맞지 않습니다 — 설정 {s['nominal']}({s['key']}, {s['kind']}), 지금 재료로 {s['realized']}"
-                f"({s['numerator']}/{s['denominator']}, 허용 ±{s['tolerance']}). 모자란 갈래 {short or '없음'} · 지금 재료의 최대 총 건수 {ctx.capacity['max_total_records']}",
+                f"({s['numerator']}/{s['denominator']}, 허용 ±{s['tolerance']}). 모자란 갈래 {short or '없음'} · 지금 재료의 최대 총 건수 {ctx.capacity['max_total_records']}{rw_note}",
             )
         )
     if f:
@@ -1398,7 +1649,9 @@ def parents_of(p: SftParams) -> list[dict[str, str]]:
     return out
 
 
-def body_and_key(p: SftParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
+def body_and_key(
+    p: SftParams, tokenizer_line: str | None, command: str = SFT
+) -> tuple[dict[str, Any], str]:
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — cli 가 이 모듈을 부름(순환 방지)
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in SFT_CACHE_IGNORE}
@@ -1406,7 +1659,7 @@ def body_and_key(p: SftParams, tokenizer_line: str | None) -> tuple[dict[str, An
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": ROLE,
-        "command": SFT,
+        "command": command,
         "contract_version": CONTRACT_VERSION,
         "params": params,
         "params_hash_excludes": list(SFT_CACHE_IGNORE),
@@ -1568,7 +1821,7 @@ def ledger(ctx: Ctx, pl: Plan) -> dict[str, Any]:
     }
 
 
-def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
+def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT) -> dict[str, Any]:
     base_rss = extrap.rss_now_mb()
     raw = dict(bundle.get("params") or {})
     name = (bundle.get("outputs") or {}).get(ROLE)
@@ -1579,11 +1832,11 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         )
 
     def key_of(ctx: Any) -> tuple[str, dict[str, Any]]:
-        b, k = body_and_key(ctx.params, ctx.tokenizer_line)
+        b, k = body_and_key(ctx.params, ctx.tokenizer_line, command)
         return k, b
 
     key_of.name = name  # type: ignore[attr-defined]
-    findings, ctx = precheck(raw, out, key_of=key_of)
+    findings, ctx = precheck(raw, out, key_of=key_of, command=command)
     if findings:
         from .cli import _precheck_fail  # noqa: PLC0415
 
@@ -1596,7 +1849,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
     if ctx.hit is not None and knobs is None:
         K.record(out, ctx.key, ctx.hit)
         return {ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
-    part = P.Partial(out, ctx.key, STAGE)
+    part = P.Partial(out, ctx.key, STAGE if command == SFT else command)
     crash_after = _crash_after(knobs)
     written = 0
     files: list[str] = []
@@ -1712,6 +1965,20 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         "mix.wall_seconds": None,
         "mix.peak_rss_mb": None,
         "mix.test_knobs": knobs,
+        # 판 9(§31.2 ④·§31.5 ⑨·§31.7·§31.4)
+        "mix.sft_composition": composition(
+            ((r.bucket, r.police) for r, _k in pl.picks), len(pl.picks)
+        ),
+        "mix.rewrite": {
+            "by_input": dict(sorted(copy.deepcopy(ctx.rw).items())),
+            "applied_share": (sum(1 for r, _k in pl.picks if r.applied) / len(pl.picks))
+            if ctx.rw and pl.picks
+            else None,
+        },
+        "mix.sft_forms": forms_of(
+            ((r.bucket, r.police, r.form, r.source) for r, _k in pl.picks), len(pl.picks)
+        ),
+        "mix.line": LINE[command],
     }
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
     if probs:
@@ -1758,7 +2025,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         recipe=bundle.get("recipe"),
         origin=bundle.get("origin") or {},
         paths={"output_dir": {"path": str(out.resolve()), "origin": "인자"}},
-        re_run=f"pmodel tool {TOOL} {STAGE} -c {M.RESOLVED_CONFIG_NAME}",
+        re_run=f"pmodel tool {TOOL} {command} -c {M.RESOLVED_CONFIG_NAME}",
         params_ignored={k: getattr(p, k) for k in SFT_CACHE_IGNORE},
     )
     final = w.commit(
@@ -1835,7 +2102,11 @@ def postcheck(
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         rc = M.check_resolved_body(body)
-        if body.get("tool") != TOOL or body.get("role") != ROLE or body.get("command") != SFT:
+        if (
+            body.get("tool") != TOOL
+            or body.get("role") != ROLE
+            or body.get("command") not in COMMANDS
+        ):
             rc.append(
                 f"본문 tool·role·command = {body.get('tool')}·{body.get('role')}·{body.get('command')}"
             )
@@ -1843,6 +2114,7 @@ def postcheck(
     except (M.ManifestError, OSError, ValueError, KeyError) as e:
         return [("artifact.resolved_config", f"resolved_config 를 읽지 못함: {e}")]
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
+    command = body.get("command") if body.get("command") in COMMANDS else SFT
     meas = dict(measures) if measures is not None else A.read_measures(d)
     if set(meas) != checks.SFT_MEASURES:
         probs.append(
@@ -1894,7 +2166,10 @@ def postcheck(
     ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(ctx.one("blocklist").dir / "ids")}
     lineage: dict[str, dict[str, str | None] | None] = {}
     for x in [*ctx.of("human"), *ctx.of("generated")]:
-        lineage[x.key] = lineage_index(out, x.manifest)[0]
+        _pd, pman = producer_of(
+            out, x
+        )  # 판 9 §31.5 ⑤ — 재작성 입력은 부모 records 의 text 계열 부모로
+        lineage[x.key] = lineage_index(out, pman)[0] if pman else None
     # 산출을 한 번 흘려 읽음(실규모 구조 — 레코드를 목록에 올리지 않음): 꼴 검사(first)와 대조 검사(second)를 함께 모으고,
     # 꼴이 깨진 레코드가 있으면 옛 판처럼 꼴 검사 결과만 돌려줌. 입력과의 대조는 레코드 지문(meta.mix 를 빼고 id 를 입력 id 로 되돌린
     # 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
@@ -1906,6 +2181,10 @@ def postcheck(
     occ: Counter[tuple[str, str]] = Counter()
     want: Counter[str] = Counter()
     rows6 = []
+    rows_f: list[
+        tuple[Any, bool, str, str]
+    ] = []  # (갈래, 경찰, 꼴, 원천) — mix.sft_composition·mix.sft_forms 재셈
+    n_applied = 0
     n_rows = 0
     try:
         for o in iter_shards(d / "records"):
@@ -2015,6 +2294,16 @@ def postcheck(
                     )
                 )
             rows6.append(row)
+            rows_f.append(
+                (
+                    row[0],
+                    row[1],
+                    str(task["form"]) if task.get("form") is not None else "none",
+                    srcn,
+                )
+            )
+            rwm = meta.get("rewrite")
+            n_applied += isinstance(rwm, Mapping) and rwm.get("applied") is True
     except (OSError, ValueError) as e:
         return [*probs, ("jsonl.parse_utf8", str(e))]
     probs += first
@@ -2052,7 +2341,41 @@ def postcheck(
                 f"반복 상한 {p.sft_max_repeats} 을 넘은 레코드 {len(over)} — {over[:3]}",
             )
         )
-    re_sh = shares_of(rows6, p, p.sft_total_records)
+    re_sh = shares_of(rows6, p, p.sft_total_records, command)
+    # 판 9 — 구성·꼴 보고·재작성 몫·갈래 표시를 산출만으로 다시 셈(같은 정의 — §31.2 ④·§31.7·§31.5 ⑨·§31.4)
+    re_comp = composition(((b, pol) for b, pol, _f, _s in rows_f), len(rows_f))
+    if meas.get("mix.sft_composition") != re_comp:
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"mix.sft_composition {meas.get('mix.sft_composition')} ≠ 산출을 다시 센 값 {re_comp}",
+            )
+        )
+    re_forms = forms_of(rows_f, len(rows_f))
+    if meas.get("mix.sft_forms") != re_forms:
+        probs.append(("mix.shares_recount", "mix.sft_forms ≠ 산출을 다시 센 값"))
+    if meas.get("mix.line") != LINE[command]:
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"mix.line {meas.get('mix.line')!r} ≠ 명령 {command} 의 {LINE[command]!r}",
+            )
+        )
+    mrw = meas.get("mix.rewrite") or {}
+    rw_keys = sorted(x.key for x in ctx.of("human") if is_rewritten(x.manifest))
+    want_share = (n_applied / len(rows_f)) if rw_keys and rows_f else None
+    if (
+        not isinstance(mrw, Mapping)
+        or sorted(mrw.get("by_input") or {}) != rw_keys
+        or mrw.get("applied_share") != want_share
+    ):
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"mix.rewrite 의 재작성 입력 {sorted((mrw.get('by_input') or {}) if isinstance(mrw, Mapping) else [])}·applied_share "
+                f"{mrw.get('applied_share') if isinstance(mrw, Mapping) else None} ≠ 다시 센 {rw_keys}·{want_share}",
+            )
+        )
     m_sh = meas.get("mix.shares") or {}
     if set(re_sh) != set(m_sh):
         probs.append(("mix.shares_recount", f"규칙 이름 {sorted(m_sh)} ≠ 다시 센 {sorted(re_sh)}"))

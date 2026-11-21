@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
@@ -196,10 +196,11 @@ class SftParams(BaseModel):
     excluded_sources: list[str] = Field(
         default=[], json_schema_extra=_d("config mix.excluded_sources")
     )
-    general_ratio: float = Field(
-        ge=0,
-        le=1,
-        json_schema_extra=_d("(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표)"),
+    general_ratio: Annotated[float, Field(ge=0, le=1)] | Literal["pending"] = Field(
+        json_schema_extra=_d(
+            "(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표). sft-instruct-start 는 sft.mix.instruct_start_general_ratio(판 9 §31.4 — "
+            "pending 이면 param_value_missing)"
+        ),
     )
     general_sources: list[str] = Field(
         json_schema_extra=_d("(sft) config sft.general_sources — 일반 지시 원천 닫힌 목록")
@@ -223,7 +224,9 @@ class SftParams(BaseModel):
     police_share_min: float = Field(
         ge=0,
         le=1,
-        json_schema_extra=_d("(sft) config sft.mix.police_share_min — 도메인 안 경찰 몫 하한"),
+        json_schema_extra=_d(
+            "(sft) config sft.mix.police_share_min — 경찰 몫 하한(판 9 §31.2 — 분모 = 총 건수). sft-instruct-start 는 sft.mix.instruct_start_police_share_min"
+        ),
     )
     police_share_targets: list[str] = Field(
         json_schema_extra=_d(
@@ -298,7 +301,15 @@ class SftParams(BaseModel):
     sft_total_records: int | None = Field(
         ge=1,
         json_schema_extra=_d(
-            "(sft) config mix.sft_total_records — 지시학습 총 건수. null 이면 지금 재료의 최대값을 알리고 멈춤(param_value_missing, Q2-176 ①)"
+            "(sft) config mix.sft_total_records — 지시학습 총 건수. null 이면 지금 재료의 최대값을 알리고 멈춤(param_value_missing, Q2-176 ①). "
+            "sft-instruct-start 는 sft.instruct_start.max_records(목표 건수 — 판 9 §31.4)"
+        ),
+    )
+    response_form: str | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft) config sft.response_form.form — 지시학습 응답 꼴(판 9 §31.5 ③). rationale_then_answer_line 이면 재작성 안 된 객관식·단답 기록을 "
+            "거부(response_form_unmet)하고 재작성 입력의 생산자 form 과 대조. null(배선 전)이면 꼴 검사를 하지 않음"
         ),
     )
     sft_max_repeats: int = Field(

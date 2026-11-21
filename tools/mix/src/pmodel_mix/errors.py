@@ -117,6 +117,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "입력을 만들 때의 설정이 지금 설정과 다릅니다(메시지에 입력·키·두 값). 앞 단계를 지금 설정으로 다시 만들거나, 설정을 되돌립니다",
     },
+    "response_form_unmet": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "입력 `<이름>` 에 응답을 다시 쓰지 않은 객관식·단답 기록이 <n> 건 있습니다(꼴 <꼴 목록>). 지시학습 응답 꼴(설정 sft.response_form.form — 짧은 근거 + 마지막 줄 답)을 지키려면 그 원천의 응답 재작성 단계(respgen) 산출을 입력으로 씁니다 — recipe.yaml 의 이 단계 입력을 원 산출에서 재작성 산출로 바꿉니다. 응답 꼴을 바꾸려면 먼저 사람 결정을 받습니다",
+    },
+    "replay_not_allowed": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "되새김 비율(cpt.replay_ratio)이 0 인데 되새김 원천 입력 `<이름>`(원천 <원천>)이 들어왔습니다. 쓰지 않는 입력은 결과를 까닭 없이 낡게 하므로 시작하지 않습니다 — recipe.yaml 의 이 단계에서 그 입력을 뺍니다. 되새김을 쓰기로 했다면 먼저 비율 결정을 바꿉니다",
+    },
 }
 
 

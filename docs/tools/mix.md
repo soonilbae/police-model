@@ -1381,7 +1381,7 @@ mix.adequacy {
 3. **trainset·계약**: 매뉴얼·교재·학술지 규칙 문답의 단위 열쇠(노출 열쇠 「<문서>#」) — 채우면 `doc_level_keys` 가 0 으로 감.
 4. **test-engineer**: `test_mix_m6.py` 의 바닥·같은 사실 좁힘·`realized_ratio`·`doc_level_keys` 를 계약 시험으로(§19.4.1 ⑧ 〔〕 문안 — 작은 갈래가 멈추지 않음, 생성뿐 갈래는 멈춤).
 
-## 31. 판 9 문안 — 회차 MX-rw: 지시학습 몫 전체 기준 · C 갈래 혼합 S_C · 응답 재작성 산출 받기 · 되새김 0 · 객관식 보고(사람 결정 D2-0603 ①②·D2-0608, D2-0579 [2]·D2-0584 ③⑥·D2-0588 ②, 계약 문안 2026-11-22 — 구현 대기)
+## 31. 판 9 문안 — 회차 MX-rw: 지시학습 몫 전체 기준 · C 갈래 혼합 S_C · 응답 재작성 산출 받기 · 되새김 0 · 객관식 보고(사람 결정 D2-0603 ①②·D2-0608, D2-0579 [2]·D2-0584 ③⑥·D2-0588 ②, 계약 문안 2026-11-22 — 구현 회차 MX-rw 끝남, 구현 절 §32)
 
 > 근거: **D2-0608**(Q2-228 (나) — 지시학습 몫은 **전체 기준** 경찰 ≥ 0.60 · 경찰 밖 도메인 ≤ 0.10 · 일반 0.30, C 갈래 경찰 ≥ 0.80, 객관식은 도메인 문답에서 · Q2-229 (가)) · D2-0603 ①(본 CPT 되새김 기본 0)·②(경찰 몫) · D2-0606(조율자 기록 — 분모 정정) · D2-0579 [2](응답 꼴 「짧은 근거 + 마지막 줄 `답: …`」, 정답 일치분만) · D2-0584 ③(재작성 한 번을 B0·B1·C 가 함께)·⑥(C 분량 30,000) · D2-0588 ②(017 도 재작성) · D2-0557 ②·D2-0561(casegen 경찰 몫 덧붙임 키 — 쓰임 미확정이라 선언만, 그대로) · D2-0048(다른 단계 상태를 바꾸지 않음) · D2-0049(값은 config 한 곳). 이음의 정본: 설계 `docs/design/two-lines-post-training.md` §2.6 · `docs/tools/respgen.md` §4·§5·§9 · `docs/tools/sft.md` §3(혼합 하나만 받음).
 >
@@ -1541,6 +1541,54 @@ mix.adequacy {
 - **버림**: v1 은 응답 없는 골격 원천과 응답을 붙인 원천을 **함께 읽고 유형 목록으로 건너뛰었다**(D-0592 — 둘 다 읽으면 같은 질문이 두 번 들어가고 한쪽은 정답 키가 응답 자리에 있는 틀린 쌍). v2 는 건너뛰기 대신 **함께 받으면 시작 거부**(§31.5 ②)와 **재작성 안 된 대상 꼴 거부**(§31.5 ③)로 구조에서 막는다.
 - **버림**: v1 의 「같은 응답 글 반복 상한」(D-0607 — 유형별 상한)은 들이지 않는다. 재작성 응답은 근거 문장을 가져 같은 글이 되풀이될 일이 적고, 상한 값은 정한 적 없는 새 기준이라 필요하면 시범 보고(`mix.rewrite`·respgen 길이 분포) 뒤 사람 값으로.
 - **가져옴**: 「유형 목록은 계약이 정본, 코드에 박지 않음」 — v2 는 대상 꼴 목록을 respgen 계약 상수의 사본으로 두고 계약 시험이 대조.
+
+## 32. 구현 절 — 판 9 회차 MX-rw(§31 ①~⑤)(2026-11-22, tool-builder) — 계약 문안은 §31 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 코드: `tools/mix/src/pmodel_mix/sftmix.py`(명령 둘 `SFT`·`SFT_INSTRUCT` · 세 키 표 `CMD_KEYS` · `LINE` · `RW_FORMS_V1` · `is_rewritten`·`producer_of` · `_rewrite_findings`·`_shares_sum_findings` · `composition`·`forms_of` · `rewrite_dropped`) · `blendmix.py`(`_value_findings` 되새김 0 · `read_docs` 의 `replay_off` · `plan` 의 `chans` · 사후 검사 되새김 0 확인) · `params.py`(`general_ratio` 가 `pending` 을 받음 · 새 파라미터 `response_form`) · `typechecks.IS_A`(`sft_rewritten_jsonl`) · `checks.py`·`cli.py`(명령 `sft-instruct-start`) · `__init__.CONTRACT_VERSION = 9`. 선언: `tool.toml`(판 9 · 명령 · consumes/produces 명령 목록 · precheck 다섯 · `[config_reads.leaves]` 새 잎 둘 + 기존 sft 잎의 read 에 `sft-instruct-start:` · measure 넷 · 오류 둘 · `[parameters]` 다시 생성). config: `recipes/police/config/sft.yaml` 실키 둘(`sft.mix.instruct_start_police_share_min: 0.80` · `sft.mix.instruct_start_general_ratio: 0.10` — **Q2-230 사람 확인 대기, 추천값**). 백업 `work/backup-2026-11-22-mx-rw/sft.yaml.before`. cf1 선언 `NEW_KEYS_SINCE_BASE` 에 두 키.
+> 시험: 새 `tools/mix/tests/test_mix_rw.py`(17) · 재료 `rw_fixture.py`(가짜 respgen 산출 — 대상 꼴 다시 씀·대상 밖 그대로·실패분 뺌·applied false 섞기·표본·form 다름) · `sft_fixture.run_sft(command=)`.
+
+### 32.1 구현한 것
+
+| # | 계약 | 구현 |
+|---|---|---|
+| ① | §31.2 경찰 몫 전체 기준 | `targets()` 경찰 하한 = ⌈N × `police_share_min`⌉. 몫 규칙 이름 `police_in_domain` → **`police`**(분모 = 총 건수, key 칸은 명령의 키). `params.shares_sum`(일반 + 경찰 > 1 또는 안전 > 일반 → `param_invalid`). measure `mix.sft_composition` + 사후 재셈. 최대 N 보고(`mix.sft_capacity`)는 같은 계획 함수라 저절로 전체 기준 |
+| ② | §31.4 S_C | 명령 `sft-instruct-start` — `sftmix` 의 같은 길에 `command` 를 넘김(설정 읽기 대조·`params.values_present` 키 이름·`mix.shares` key 칸·본문 `command`·부분 산출 이름). `mix.line` = `S`/`S_C`. 세 값만 `CMD_KEYS` 로 갈림 |
+| ③ | §31.5 재작성 받기 | `IS_A` 사본 · `inputs.rewrite_not_doubled` · `inputs.response_form`(`response_form_unmet` — 원 `sft_jsonl` 의 대상 꼴 · 재작성 산출 안 `applied` 참이 아닌 대상 꼴) · `inputs.rewriter_single` · 부모 `records` 로 거슬러 `inputs.registry_same`·`inputs.producer_config_same`·`record.lineage`(시작 전·사후 둘 다) · `params.form` ↔ `response_form` 짝 · `mix.rewrite` · `share_unmet` 문구 「재작성에서 빠진 기록 <n>(mix.rewrite)」 |
+| ④ | §31.6 되새김 0 | `replay_ratio = 0` 이면 채널 원천 목록·영어 채널 null 을 막지 않음 · 채널에 배정된 문서가 오면 `replay_not_allowed`(`inputs.replay_unused`) · 채널 칸·`channel.*`·`gutenberg` 행을 두지 않음(`mix.replay_plan = {}`) · 사후 검사가 되새김 문서 0·빈 채널 표를 확인 |
+| ⑤ | §31.7 객관식 보고 | `mix.sft_forms`(갈래별 꼴 셈·객관식 몫·경찰/경찰 밖·원천별) + 사후 재셈. 문턱 없음 |
+
+### 32.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **규칙 `police` 의 분자 = 도메인 갈래의 경찰 기록**(판 8 의 분자 그대로 — 분모만 총 건수). 경찰 몫 이름을 단 기록이 일반·안전 원천 목록의 원천이면 세지 않는다(그런 원천은 지금 없음). 그래서 `mix.sft_composition` 의 넷(경찰·경찰 밖 도메인·일반(안전 제외)·안전)은 합이 총 건수 — 규칙 `general`(안전 포함)과 칸 뜻이 다름을 칸 설명에 적음.
+2. **`response_form` 파라미터 기본 null** — null(레시피 배선 전)이면 꼴 검사를 하지 않는다(판 8 과 같은 길, 기존 시험·골든 그대로). 대신 재작성 입력이 있으면 생산자 `params.form` 과의 대조는 null 과도 한다(→ `producer_config_mismatch`) — 재작성 입력을 쓰는 혼합은 사실상 배선을 요구. 레시피가 이 키를 넘기는지는 배선 회차·레시피 시험 몫.
+3. **`general_ratio` 가 `pending` 을 받음**(S·S_C 같은 칸 — 파라미터 이름을 가르지 않음). tool.toml 타입은 생성기 규칙대로 `float`(첫 갈래).
+4. **되새김 0 판정은 문서를 읽으며**: 정제 산출 manifest 에 원천 칸이 없어 입력 단위로 미리 알 수 없다 → `read_docs` 가 문서 원천이 채널에 배정되면 그 입력을 센다(시작 전 검사 안 — 정제 문서를 한 번 읽은 뒤). 채널 원천 목록이 null 이면 그 입력은 `source_unassigned` 로 걸린다(§31.6 ③ 「들어온 입력에만」).
+5. **`mix.rewrite`**: `records_seen`·`applied`·`passed_through` 는 표본 실행이면 고른 기록 수(시작 전 검사가 읽는 범위). `source` 는 기록 `meta.source` 가 하나면 글, 여럿이면 목록(respgen 은 원천 하나에 run 하나라 실산출은 글). `inputs.response_form` 도 표본 실행이면 고른 기록만 본다.
+6. **부모 records 를 못 찾으면** `inputs.registry_same` · `input_missing`(보존 목록·생산자 설정·계보를 볼 수 없음). 철회 검사도 같은 산출을 「manifest 를 찾지 못함」으로 따로 알림.
+7. **S_C 의 부분 산출 이름 = 명령 이름**(열쇠가 달라 겹치지 않지만 사람이 `_partial` 을 볼 때 가르기 쉽게).
+8. **시험 재료 고침 둘**(test-engineer 확인 요청): ㉮ `blend_fixture.BLEND_VALUES` 에 `cpt.replay_ratio: 0.25` — HEAD 에서 이미 5 시험이 실패하고 있었음(㉠ 2026-11-22 — config 가 D2-0603 ① 로 0.0 이 된 뒤 blend 재료가 저장소 값을 읽음: `test_blend_mix::test_end_to_end…`·`test_mix_v8` 둘·`test_scale_golden::test_blend_bytes_unchanged` + 사본 시험 하나). 되새김이 있는 갈래(대리 탐침)의 규칙을 시험하는 재료라 0.25 로 고정, 되새김 0 은 `test_mix_rw` 가 따로 ㉯ `test_sft_mix` 의 몫 미달 시험(0.9 → 0.65 — 0.9 + 0.3 > 1 은 이제 `params.shares_sum`) · 반복 시험(200 × 0.4 = 80 은 재료 밖 → 0.35).
+9. **sft 골든의 등가 증명**: `test_scale_golden::test_sft_bytes_unchanged` 를 전체 기준 0.28(= 판 8 의 0.4 × 도메인 0.70 — ⌈100 × 0.28⌉ = ⌈70 × 0.4⌉ = 28, 200 이면 56)로 돌리면 **판 8 골든과 레코드·노출 장부 바이트가 같다**(㉠ — 골든 값 그대로 통과). 판 9 의 sft 변화는 경찰 하한의 분모뿐임을 보임.
+
+### 32.3 호환·시험·status(㉠ 2026-11-22)
+
+- **동결 명령 바이트 불변**: `cpt`·`count` 는 `FROZEN_CONTRACT_VERSION = 5` 를 그대로 적고 이 회차는 두 명령의 코드 길을 바꾸지 않음(바뀐 공용 코드는 `typechecks.IS_A` 한 줄 — cpt 의 입력 타입 대조는 정확 일치라 무관). 판 5·7·8 골든(`test_doc_sample` 문서 표집 골든 · census · BOS 접두 · cpt) 모두 통과 → `[compat] compatible_from = 5, commands = ["cpt", "count"]` 그대로.
+- **status 전후**: `pmodel status --json` 을 기준(HEAD 475e78b — git archive)·이 트리에서 같은 그림자 출력 루트(`_registry`·`_index` 복사 + 나머지 링크, 빈 env, 본 저장소 config.local.yaml 사본)로 돌려 대조 — **120 단계 모두 같음, 문제 0 → 0, 낡은 단계 0**. 다른 글은 pmodel.toml 경로 셋과 끝난 mix 단계 여섯(token_census 셋 × 2 줄)의 이유 문구 「지금 판 8 → 9」뿐(호환 판정 그대로).
+- **시험**: tools/mix 전부 **247 통과 · 7 건너뜀 · 실패 0**(기준 HEAD 는 5 실패 — 32.2 ⑧ 의 재료 4 + is_a 사본 1, 모두 풀림) · 새 `test_mix_rw.py` 17 통과 · `toolspec --check` 통과 · ruff 통과. `packages/pmodel-testing` 의 `test_contract_tools`·`test_p1_close_te`(cf1 선언 둘 더함)·`test_contract_v7_qa`·`test_contract_v7_spine`·`test_fx_stage_isolation_te` — 실패 2 는 `test_fx3_…[ckpt]`·`[mix]` 로 **기준 HEAD 트리에서도 같은 까닭으로 실패**(시험 재료 사본의 ingest 선언 `raw_files` 가 타입 사전에 없음 — 이 회차와 무관, test-engineer 확인 요청).
+- **data-engineer 독립 검증**: 통과(㉡ 2026-11-22 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mxrw/de/`): S·S_C 구성·경찰 몫(분모 = 총 건수, S 40/100 · S_C 40/50)·갈래 표시 다시 셈 일치, 재작성 입력 혼합에서 meta.mix 뺀 레코드 = 재작성 입력 · 대상 꼴 applied 아님 0 · 재작성 실패 7 건이 원 응답으로 되채워지지 않음 · `mix.rewrite`(98·28·70·dropped 7)·`applied_share` 0.22 · `mix.sft_forms` 일치, 되새김 0 blend 의 되새김 줄 0·빈 채널 표. 음성 대조(경찰 하나 비경찰로·원 기록 주입)를 잡음. 관찰: fixture 에 객관식 꼴이 없어 `mix.sft_forms.mcq` 0 이 아닌 경우는 못 봄(test-engineer — 객관식 섞인 재료로), S_C 안전 2/50(목표 1.5 건)은 정수 눈금 「반 건」 허용으로 ok(부동소수 우연 아님 — `shares_of` 의 slack = max(허용 × 분모, 0.5)).
+- **음성 대조**(출력은 `test_mix_rw` 의 print): 원 산출 + 재작성 함께 → `inputs.rewrite_not_doubled` · 재작성 안 된 대상 꼴(span 35) → `response_form_unmet` · 재작성 산출 안 applied false → 같음 · 재작성 모델 둘 → `inputs.rewriter_single` · 표본 재작성 → `input_is_sample` · form 다름 → `producer_config_mismatch` · 부모 보존 목록 다름 → `inputs.registry_same` · 몫 합 > 1·안전 > 일반 → `params.shares_sum` · S_C 일반 몫 pending → `param_value_missing` · S_C 에 S 값 → `config_value_mismatch` · 재작성 실패분으로 몫 미달 → `share_unmet` + 「재작성에서 빠진 기록 17」 · 되새김 0 에 되새김 입력 → `replay_not_allowed` · measure 변조(구성·꼴·갈래 표시·applied_share·replay_plan) → 사후 재셈.
+
+### 32.4 계약 물음·남은 일(고르지 않음)
+
+1. **contract-designer**: cpt `derived` 의 지시학습 타입 거부(`inputs.instruction_types_excluded`)는 정확 일치 목록(`sft_jsonl`·`synthetic_sft_jsonl`·`mixed_training_jsonl`)이라 하위 타입(`sft_rewritten_jsonl`·`case_sft_jsonl`)은 그 검사가 아니라 뒤의 타입 대조(`input_missing`)로 막힘 — 결과는 거부로 같으나 오류 이름이 다름. cpt 는 동결이라 고치지 않음(목록을 is_a 로 넓힐지 — 판단).
+2. **contract-designer**: 되새김 0 판정이 정제 문서를 읽은 뒤에야 남(32.2 ④) — 입력 단위 원천 표시(정제 manifest 의 원천 칸)를 두면 읽기 전에 거부 가능.
+3. **contract-designer**: types.toml `sft_rewritten_jsonl` 주석 한 줄(§31.9 — 「mix 의 정확 일치 대조는 MX-rw 가 고침」)은 이 회차가 고치지 않음(선언 수정 금지 — 지금 mix 는 is_a 로 받음). `mixed_training_jsonl` 은 아직 자리표시(§19.8 옮기기는 test-engineer 와).
+4. **test-engineer**: §31.11 시험 표(이 회차 `test_mix_rw` 17 은 구현자 최소 시험) · `RW_FORMS_V1` ↔ respgen `consts.FORMS` 사본 대조 · `IS_A` ↔ types.toml(기존 시험이 풀림) · 32.2 ⑧ 재료 고침 확인 · 레시피 배선 시험(대상 꼴 원천을 trainset 산출로 배선하면 `response_form_unmet`).
+5. **사람(Q2-230)**: `sft.mix.instruct_start_general_ratio` 는 추천값 0.10 으로 실키를 넣음 — 사람이 다른 값을 고르면 그 값으로 고침(지금 그 값을 받는 레시피 단계 없음).
+6. **조율자(배선)**: `sft_main`·`sft_instruct_start` 단계, S_C 의 세 값 배선(`sft.mix.instruct_start_police_share_min`·`sft.mix.instruct_start_general_ratio`·`sft.instruct_start.max_records`) + `response_form ← sft.response_form.form`.
+
+### 32.5 v1 에서 가져온 것·버린 것(D2-0054 — v1 `dsm/pipeline/stages/s06_assemble/run.py` `_unit_sft_assemble` ㉠ 직접 읽음)
+
+- §31.15 그대로 — v1 은 골격 원천과 응답 원천을 함께 읽고 유형 목록(`response_written_by.types`)으로 골격 쪽을 건너뜀(D-0592), 같은 응답 반복 상한(`dup_cap_by_type`, D-0607). v2 는 건너뛰기 대신 시작 거부(`inputs.rewrite_not_doubled`·`response_form_unmet`)로 구조에서 막고, 반복 상한은 들이지 않음. 대상 꼴 목록은 계약 상수 사본(`RW_FORMS_V1`)으로 두고 시험이 대조(v1 의 「유형 목록은 계약이 정본」을 가져옴).
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

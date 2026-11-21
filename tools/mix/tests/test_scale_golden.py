@@ -40,8 +40,11 @@ def _sha(p: Path) -> str:
 
 
 def test_sft_bytes_unchanged(tmp_path: Path) -> None:
+    # 판 9(§31.2 — 회차 MX-rw): 경찰 하한의 분모가 도메인 몫 → 총 건수로 바뀜. 판 8 골든은 0.4 × 도메인 0.70 으로 떴으므로
+    # 같은 하한 건수가 되는 전체 기준 0.28(= 0.4 × 0.70 — ⌈100 × 0.28⌉ = ⌈70 × 0.4⌉ = 28, 200 이면 56)로 두면 고른 레코드·노출 장부 바이트가 판 8 과 같아야 함
     w = S.World(tmp_path / "sft")
-    rc, st, err = S.run_sft(w, w.root / "run", w.params())
+    eq = {"sft.mix.police_share_min": 0.28}
+    rc, st, err = S.run_sft(w, w.root / "run", w.params(S.config_views(eq)))
     assert rc == 0, err
     d = w.out / st["mixed"]
     assert {
@@ -51,7 +54,7 @@ def test_sft_bytes_unchanged(tmp_path: Path) -> None:
         "records": "9c8b75138b8ab52555542a1095a7e46a0d5bce1f3bafcb9a97335021f168742b",
         "exposure": "5b7d9e1d4ff1e45730c70defe896d334231b5776910218847d54ba088b3de934",
     }
-    v = S.config_views({"mix.sft_total_records": 200})  # 반복 사본(~r1)이 섞여 바깥 정렬을 거침
+    v = S.config_views({**eq, "mix.sft_total_records": 200})  # 반복 사본(~r1)이 섞여 바깥 정렬을 거침
     rc, st, err = S.run_sft(w, w.root / "run200", w.params(v), name="sft-two-hundred")
     assert rc == 0, err
     d = w.out / st["mixed"]

@@ -475,8 +475,9 @@ def run_sft(
     env: dict[str, str] | None = None,
     precheck_only: bool = False,
     src: Path | None = None,
+    command: str = "sft",
 ) -> tuple[int, dict[str, Any] | None, str]:
-    """`python -m pmodel_mix sft` 를 하위 프로세스로 — (끝 코드, status(없으면 precheck.json), stderr)."""
+    """`python -m pmodel_mix sft`(또는 판 9 의 sft-instruct-start)를 하위 프로세스로 — (끝 코드, status(없으면 precheck.json), stderr)."""
     import os  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
     import sys  # noqa: PLC0415
@@ -504,7 +505,7 @@ def run_sft(
         sys.executable,
         "-m",
         "pmodel_mix",
-        "sft",
+        command,
         "--params",
         str(pf),
         "--out",

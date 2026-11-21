@@ -371,19 +371,21 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> C
 
 def _value_findings(p: BlendParams) -> list[checks.Finding]:
     f: list[checks.Finding] = []
+    # 판 9 §31.6 ②: 되새김 0 이면 되새김 전용 값(채널 원천 목록·영어 채널)이 비어 있어도 막지 않음 — 값이 있으면 읽고 대조는 그대로
+    replay_on = p.replay_ratio > 0
     miss = [
         (k, v)
-        for k, v in (
-            ("mix.seed", p.seed),
-            ("cpt.epochs_group", p.epochs_group),
-            ("replay.channel_sources", p.channel_sources),
-            ("cpt.instruction_mix_per_1k_source_tokens", p.instruction_mix_per_1k),
-            ("cpt.qa_type_caps", p.qa_type_caps),
-            ("mix.share_tolerance", p.share_tolerance),
-            ("cpt.precedent_low_relevance_max_share", p.precedent_low_relevance_max_share),
-            ("replay.english_channel", p.english_channel),
+        for k, v, need in (
+            ("mix.seed", p.seed, True),
+            ("cpt.epochs_group", p.epochs_group, True),
+            ("replay.channel_sources", p.channel_sources, replay_on),
+            ("cpt.instruction_mix_per_1k_source_tokens", p.instruction_mix_per_1k, True),
+            ("cpt.qa_type_caps", p.qa_type_caps, True),
+            ("mix.share_tolerance", p.share_tolerance, True),
+            ("cpt.precedent_low_relevance_max_share", p.precedent_low_relevance_max_share, True),
+            ("replay.english_channel", p.english_channel, replay_on),
         )
-        if v is None
+        if v is None and need
     ]
     for k, v in miss:
         f.append(
@@ -444,7 +446,7 @@ def _value_findings(p: BlendParams) -> list[checks.Finding]:
                         f"synth.rephrase_min_original_occurrences {p.rephrase_min_original_occurrences} > 그룹 `{g}` 반복 상한 {p.epochs_max[g]}",
                     )
                 )
-    if p.channel_sources is not None and p.channel_ratio:
+    if replay_on and p.channel_sources is not None and p.channel_ratio:
         for c in p.channel_ratio:
             if c not in p.channel_sources:
                 f.append(
@@ -690,6 +692,9 @@ def read_docs(
     enc = _Enc(ctx.tok)
     bad: list[str] = []
     ev_bad: list[str] = []
+    replay_off: Counter[tuple[str, str, str]] = (
+        Counter()
+    )  # 판 9 §31.6 ① — 되새김 0 인데 들어온 되새김 원천 문서(입력 키, 이름, 원천)
 
     def piece_cb(d: Doc, i: int) -> Any:
         def cb(ids: list[int]) -> None:
@@ -716,6 +721,9 @@ def read_docs(
                 continue
             if g is None and c is None:
                 unassigned[str(src)] += 1
+                continue
+            if g is None and p.replay_ratio <= 0:
+                replay_off[(x.key, x.name, str(src))] += 1
                 continue
             if g is not None and g in excl:
                 # 반복 상한 0 인 그룹(§29 — D2-0575 행정규칙 첨부): 학습에서 뺌(표집보다 먼저 — 표집 몫이 이 문서로 흔들리지 않게)
@@ -760,6 +768,15 @@ def read_docs(
                 "inputs.boundary_recheck",
                 "input_invalid",
                 f"규칙 문답 근거 글이 정제 문서 학습 쪽 보기 글의 [start, end) 와 다름(cptqa.evidence_in_parent) {len(ev_bad)} 건 — 예 {sorted(ev_bad)[:3]}",
+            )
+        )
+    for (k, nm, s), n in sorted(replay_off.items()):
+        f.append(
+            checks.Finding(
+                "inputs.replay_unused",
+                "replay_not_allowed",
+                f"되새김 비율(cpt.replay_ratio)이 0 인데 되새김 원천 입력 `{nm}`({k} — 원천 {s}, 문서 {n})이 들어왔습니다. "
+                "쓰지 않는 입력은 결과를 까닭 없이 낡게 하므로 시작하지 않습니다 — recipe.yaml 의 이 단계에서 그 입력을 뺍니다",
             )
         )
     for s, n in sorted(unassigned.items()):
@@ -1593,7 +1610,9 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     rep_units: list[Unit] = []
     replay_plan: dict[str, Any] = {}
     en = p.english_channel
-    for ch in sorted(p.channel_ratio):
+    # 판 9 §31.6 ④: 되새김 0 이면 채널 칸을 두지 않음(mix.replay_plan = {} — 「빈 채널 손실」로 적지 않음, channel.* 몫 행도 없음)
+    chans = sorted(p.channel_ratio) if r > 0 else []
+    for ch in chans:
         quota = rep_nominal * p.channel_ratio[ch] / tot_ratio
         docs = [d for d in ctx.docs.values() if d.kind == "replay" and d.channel == ch]
         eligible = sum(d.tokens_text + extra for d in docs)
@@ -1659,7 +1678,7 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     shares["replay"] = _rule(
         "cpt.replay_ratio", "target", r, rep_t, total, tol.share_abs, "tokens", enforced=False
     )
-    for ch in sorted(p.channel_ratio):
+    for ch in chans:
         shares[f"channel.{ch}"] = _rule(
             f"replay.channel_ratio.{ch}",
             "target",
@@ -3044,6 +3063,23 @@ def postcheck(
                 f"감쇠 구간 몫 {tok_by_phase.get('anneal', 0) / total:.4f} ≠ {raw.get('anneal_share')} ± 1 문서",
             )
         )
+    # 판 9 §31.6 ④: 되새김 0 이면 산출에 되새김 문서가 없고 채널 계획이 빈 표여야 함
+    if float(raw.get("replay_ratio") or 0) <= 0:
+        n_rep = len(ld.get("replay") or [])
+        if n_rep or rep:
+            probs.append(
+                (
+                    "mix.shares_recount",
+                    f"되새김 비율 0 인데 산출에 되새김 문서 등장 {n_rep}(토큰 {rep})이 있음",
+                )
+            )
+        if meas.get("mix.replay_plan") != {}:
+            probs.append(
+                (
+                    "mix.shares_recount",
+                    f"되새김 비율 0 인데 mix.replay_plan {meas.get('mix.replay_plan')!r} ≠ {{}}(채널 칸을 두지 않음)",
+                )
+            )
     # mix.shares_recount — 산출 파일만으로 실현 값을 다시 셈(계획 값과 같아야)
     sh = meas.get("mix.shares") or {}
     chk = {

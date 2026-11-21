@@ -221,6 +221,7 @@ CONFIG_READS: dict[str, Any] = {
                 "cpt:excluded_sources",
                 "count:excluded_sources",
                 "sft:excluded_sources",
+                "sft-instruct-start:excluded_sources",
                 "blend:excluded_sources",
                 "rl:excluded_sources",
             ]
@@ -228,10 +229,18 @@ CONFIG_READS: dict[str, Any] = {
         "mix.title_answer_alert_share": {"read": "cpt:title_answer_alert_share"},
         "mix.compare_doc_sample_share": {"other": "cpt"},
         "mix.compare_doc_sample_seed": {"other": "cpt"},
-        "mix.share_tolerance": {"read": ["sft:share_tolerance", "blend:share_tolerance"]},
+        "mix.share_tolerance": {
+            "read": [
+                "sft:share_tolerance",
+                "sft-instruct-start:share_tolerance",
+                "blend:share_tolerance",
+            ]
+        },
         "mix.sft_total_records": {"read": "sft:sft_total_records"},
-        "mix.sft_max_repeats": {"read": "sft:sft_max_repeats"},
-        "mix.seed": {"read": ["sft:seed", "blend:seed", "rl:seed"]},
+        "mix.sft_max_repeats": {
+            "read": ["sft:sft_max_repeats", "sft-instruct-start:sft_max_repeats"]
+        },
+        "mix.seed": {"read": ["sft:seed", "sft-instruct-start:seed", "blend:seed", "rl:seed"]},
         "replay.ccl_train_allowed": {"elsewhere": "prep"},
         "replay.augmentation_types_allowed": {"elsewhere": "ingest"},
         "replay.channel_ratio": {"read": "blend:channel_ratio"},
@@ -241,22 +250,50 @@ CONFIG_READS: dict[str, Any] = {
         "replay.english_channel": {"read": "blend:english_channel"},
         "replay.channel_sources": {"read": "blend:channel_sources"},
         "sft.general_ratio": {"read": "sft:general_ratio"},
-        "sft.general_sources": {"read": "sft:general_sources"},
-        "sft.general_safety": {"read": "sft:general_safety"},
-        "sft.general_safety_sources": {"read": "sft:general_safety_sources"},
-        "sft.mix.denominator": {"read": "sft:denominator"},
-        "sft.mix.long_response_max_tokens": {"read": "sft:long_response_max_tokens"},
+        "sft.general_sources": {
+            "read": ["sft:general_sources", "sft-instruct-start:general_sources"]
+        },
+        "sft.general_safety": {"read": ["sft:general_safety", "sft-instruct-start:general_safety"]},
+        "sft.general_safety_sources": {
+            "read": ["sft:general_safety_sources", "sft-instruct-start:general_safety_sources"]
+        },
+        "sft.mix.denominator": {"read": ["sft:denominator", "sft-instruct-start:denominator"]},
+        "sft.mix.long_response_max_tokens": {
+            "read": ["sft:long_response_max_tokens", "sft-instruct-start:long_response_max_tokens"]
+        },
         "sft.mix.police_share_min": {"read": "sft:police_share_min"},
-        "sft.mix.police_share_targets": {"read": "sft:police_share_targets"},
-        "sft.mix.police_share_extra_targets": {"read": "sft:police_share_extra"},
-        "sft.mix.generated_share_max": {"read": "sft:generated_share_max"},
-        "sft.mix.domain_reading_max": {"read": "sft:domain_reading_max"},
-        "sft.mix.admin_doc_reading_max": {"read": "sft:admin_doc_reading_max"},
-        "sft.mix.news_mrc_share": {"read": "sft:news_mrc_share"},
-        "sft.mix.cpt_qa_overlap": {"read": "sft:cpt_qa_overlap"},
-        "sft.mix.safety_refuse_share": {"read": "sft:safety_refuse_share"},
-        "sft.mix.domain_sources": {"read": "sft:domain_sources"},
-        "sft.mix.general_source_caps": {"read": "sft:general_source_caps"},
+        "sft.mix.police_share_targets": {
+            "read": ["sft:police_share_targets", "sft-instruct-start:police_share_targets"]
+        },
+        "sft.mix.instruct_start_police_share_min": {"read": "sft-instruct-start:police_share_min"},
+        "sft.mix.instruct_start_general_ratio": {"read": "sft-instruct-start:general_ratio"},
+        "sft.mix.police_share_extra_targets": {
+            "read": ["sft:police_share_extra", "sft-instruct-start:police_share_extra"]
+        },
+        "sft.mix.generated_share_max": {
+            "read": ["sft:generated_share_max", "sft-instruct-start:generated_share_max"]
+        },
+        "sft.mix.domain_reading_max": {
+            "read": ["sft:domain_reading_max", "sft-instruct-start:domain_reading_max"]
+        },
+        "sft.mix.admin_doc_reading_max": {
+            "read": ["sft:admin_doc_reading_max", "sft-instruct-start:admin_doc_reading_max"]
+        },
+        "sft.mix.news_mrc_share": {
+            "read": ["sft:news_mrc_share", "sft-instruct-start:news_mrc_share"]
+        },
+        "sft.mix.cpt_qa_overlap": {
+            "read": ["sft:cpt_qa_overlap", "sft-instruct-start:cpt_qa_overlap"]
+        },
+        "sft.mix.safety_refuse_share": {
+            "read": ["sft:safety_refuse_share", "sft-instruct-start:safety_refuse_share"]
+        },
+        "sft.mix.domain_sources": {
+            "read": ["sft:domain_sources", "sft-instruct-start:domain_sources"]
+        },
+        "sft.mix.general_source_caps": {
+            "read": ["sft:general_source_caps", "sft-instruct-start:general_source_caps"]
+        },
         "cpt.budget_tokens": {"read": "blend:budget_tokens"},
         "cpt.replay_ratio": {"read": "blend:replay_ratio"},
         "cpt.replay_ratio_probe": {
@@ -300,7 +337,9 @@ CONFIG_READS: dict[str, Any] = {
         "synth.domain_doc_qa.cpt_forms_start_share_zero": {
             "read": "blend:cpt_forms_start_share_zero"
         },
-        "synth.domain_doc_qa.explanatory_max_share": {"read": "sft:explanatory_max_share"},
+        "synth.domain_doc_qa.explanatory_max_share": {
+            "read": ["sft:explanatory_max_share", "sft-instruct-start:explanatory_max_share"]
+        },
         "synth.qa_share_unit": {"read": "blend:qa_share_unit"},
         "rl.external_preference.max_share": {"read": "rl:external_preference_max_share"},
         "rl.external_preference.thinking_span_in_loss": {"read": "rl:thinking_span_in_loss"},
@@ -308,7 +347,12 @@ CONFIG_READS: dict[str, Any] = {
         "qa.context_to_cpt": {
             "read": ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"]
         },
-        "qa.knowledge_dialog_reference_loss": {"read": "sft:knowledge_dialog_reference_loss"},
+        "qa.knowledge_dialog_reference_loss": {
+            "read": [
+                "sft:knowledge_dialog_reference_loss",
+                "sft-instruct-start:knowledge_dialog_reference_loss",
+            ]
+        },
         "experiments.arm_params": {
             "grid": "갈래 덮어쓰기 자리(§19.3 ⑤) — 갈래 run 이 파라미터 arm 과 함께 그 잎을 파라미터로 배선(blend, M2)"
         },
