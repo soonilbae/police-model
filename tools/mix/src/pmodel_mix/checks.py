@@ -49,6 +49,9 @@ OUT_TYPE = "binidx"
 CPT = "cpt"
 COUNT = "count"
 SFT = "sft"
+SFT_INSTRUCT = (
+    "sft-instruct-start"  # 판 9 §31.4 — C 갈래 혼합 S_C(sft 와 같은 길·같은 measure 집합)
+)
 COUNT_ROLE = "census"
 COUNT_OUT_TYPE = "token_census"
 #: count 만 내는 measure(판 4, mix.md §14.6) — 나머지 이름은 cpt 와 같은 이름·뜻으로 둘 다 냄. 이름 목록의 정본은 tool.toml [measures].names
@@ -95,6 +98,11 @@ SFT_ONLY_MEASURES = frozenset(
         "mix.eval_similar",
         "mix.v01",
         "mix.blocklist_dropped_by_source",
+        # 판 9(§31.8 — 회차 MX-rw): 구성(전체 기준)·재작성 받기·꼴 보고·갈래 표시
+        "mix.sft_composition",
+        "mix.rewrite",
+        "mix.sft_forms",
+        "mix.line",
     }
 )
 SFT_SHARED_MEASURES = frozenset(
@@ -484,10 +492,10 @@ def precheck(
 ) -> tuple[list[Finding], Ctx]:
     if command == COUNT:
         return precheck_count(raw_params, out, key_of=key_of)
-    if command == SFT:
+    if command in (SFT, SFT_INSTRUCT):
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
-        return sftmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+        return sftmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
     if command == BLEND:
         from . import blendmix  # noqa: PLC0415 — blendmix 가 이 모듈을 불러옴(순환 방지)
 

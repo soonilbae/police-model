@@ -106,6 +106,7 @@ IS_A = {
     "synthetic_sft_jsonl": "training_jsonl",
     "case_sft_jsonl": "synthetic_sft_jsonl",
     "sft_jsonl": "training_jsonl",
+    "sft_rewritten_jsonl": "sft_jsonl",  # 판 9 회차 MX-rw(mix.md §31.5 ①) — respgen 재작성 산출을 human 역할로 받음
     "checkpoint_native": "checkpoint_hf",
 }
 

@@ -36,6 +36,9 @@ BLEND_VALUES: dict[str, Any] = {
         "model_generated_max": 0.7,
     },
     "mix.seed": "mix-blend-1",
+    # 되새김이 있는 갈래(대리 탐침 0.25 — §31.6 ⑤)의 규칙을 시험하는 재료 — 저장소 값은 사람 결정 D2-0603 ① 로 0.0(되새김 0 은 test_mix_rw 가 따로 봄).
+    # 저장소 값을 그대로 읽으면 되새김 원천 입력이 replay_not_allowed 로 막히고, 판 8 골든(test_scale_golden)이 만들어진 값과도 달라짐(회차 MX-rw — mix.md §32)
+    "cpt.replay_ratio": 0.25,
 }
 WIRING = {
     "excluded_sources": "mix.excluded_sources",
