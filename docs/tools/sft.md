@@ -411,10 +411,64 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 
 ### 26.3 실측(㉠ 2026-11-21 — HF 캐시 판 고정 토크나이저 파일)
 
-- **기반·지시 짝의 어휘가 같지 않다**: Qwen3 4B·8B·14B 세 짝 모두 지시 판 `tokenizer.json` 에 추가 토큰 넷(`<tool_response>` 151665 · `</tool_response>` 151666 · `<think>` 151667 · `</think>` 151668)이 더 있고 기반 판에는 없다(`config.json` vocab_size 는 둘 다 151,936 — 그 id 의 임베딩 행은 기반에도 있음). §4.1 「짝은 이 조건을 만족한다」는 사실과 다르고, `edges.chat_source_vocab` 를 글자 그대로 구현하면 실제 B0·B1·2×2·학습 곡선이 모두 `chat_source_mismatch`(다른 id 4개)로 멈춘다 — 계약 질문 ①(시험 `test_real_pair_vocab_differs` 가 이 사실을 고정). S1 의 종단 시험은 기반 fixture 의 `tokenizer.json` 을 지시 판 바이트로 맞춘 합성본으로 돈다.
+- **기반·지시 짝의 어휘가 같지 않다**: Qwen3 4B·8B·14B 세 짝 모두 지시 판 `tokenizer.json` 에 추가 토큰 넷(`<tool_response>` 151665 · `</tool_response>` 151666 · `<think>` 151667 · `</think>` 151668)이 더 있고 기반 판에는 없다(`config.json` vocab_size 는 둘 다 151,936 — 그 id 의 임베딩 행은 기반에도 있음). §4.1 「짝은 이 조건을 만족한다」는 사실과 다르고, `edges.chat_source_vocab` 를 글자 그대로 구현하면 실제 B0·B1·2×2·학습 곡선이 모두 `chat_source_mismatch`(다른 id 4개)로 멈춘다 — 계약 질문 ①(시험 `test_real_pair_vocab_differs` 가 이 사실을 고정). S1 의 종단 시험은 기반 fixture 의 `tokenizer.json` 을 지시 판 바이트로 맞춘 합성본으로 돈다. → 〔S2〕 D2-0604 ① (a) 포함 검사로 해소 — 시험을 `test_real_pair_vocab_inclusion_passes` 로 뒤집고 종단 시험도 실제 기반 판 토크나이저로(§27.2 1).
 - 렌더(지시 8B 틀): 다섯 턴 기록에서 앞 assistant 턴 응답 + `<|im_end|>` 가 손실, 사용자·시스템 턴의 `<|im_end|>` 는 손실 밖 · 마지막 응답 앞 줄바꿈은 틀이 지움(`render_trimmed`) · 앞 턴 응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰(`\n\n`)으로 묶여 경계 걸친 토큰 1 · 마지막 사용자 글이 `<tool_response>…</tool_response>` 면 `template_not_prefix` · 판 1 ② 규칙 사본은 한 턴에서 맞고 다턴에서 어긋남.
 - CPU 작은 모델(어휘 151,936 · hidden 16 · 층 2, 기록 40 · R 4 · 2바퀴 = 20걸음): 첫 손실 11.930(= ln 151,936) · 패킹 동일성 상대 4.7e-7 · 경계 차단 비율 점검 켬 0.0 · 끔 0.164(누수 사본은 켬 = 끔 0.164 → 거부) · 응답 토큰 몫 0.382 · 채움률 0.706(seq_len 256) · 벽시계 약 20초.
 
 ### 26.4 GPU 시험 대기(장비 확정·GPU 허용 회차)
 
 실모델(Qwen3 8B) 한 장 bf16 학습 몇 걸음 · 두 번 돌려 가중치 sha 같음(CUBLAS 결정 조건 포함 — CPU 시험은 결정 조건 ① 이 뜻 없음) · 재개 바이트 같음(한 장) · 분할 8장 손실 곡선 허용오차 · 패킹 동일성 점검이 실제 Qwen3 의 sdpa·flash 경로에서 통과하는지 · 처리량(작은 R 에서 MFU — §18) · 메모리 식 ±30%(preflight ⑦ 은 S2).
+
+
+## 27. 구현 회차 S2(2026-11-21 · tool-builder) — 구현 절 + S1 계약 질문 처리분(D2-0604 ①②)
+
+> 범위: 명령 `preflight`(산출 report — 새 타입 `sft_preflight`, 점검 ①~⑨ · 학습 계획 `plan.json`) · train 의 선택 제어 입력 `preflight`(`edges.preflight_same`) · preflight 의 선택 제어 입력 `probe`(`edges.probe_same` — 점검 ⑨) · 공용 엔진 `packages/pmodel-train` 판 tr-2(망각 문항 채점 `forget`·`probescore` — cpt `forget.py`·`engines/watch.Watcher._score` 를 읽어 복사, **cpt 소스 불변**) · `edges.chat_source_vocab` 를 어휘 포함 검사로(D2-0604 ① (a)). LoRA 경로(⑧ 의 실제 점검)는 S3, train 의 조기 신호 채점·경보·파일럿은 S4.
+
+### 27.1 v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s11_finetune/run.py`·`stage.yaml` 다시 읽음)
+
+| 갈래 | v1 의 것 | 이 도구 |
+|---|---|---|
+| 가져옴 | 없음 — v1 지시학습에는 출발 전 점검이 없었다(`sft_pilot` 의 학습률 3점 탐침이 본 학습 전 유일한 시범 — S1 표 「가져옴 ②」) | — |
+| 버림 〔사고〕 | 점검 없이 바로 본 학습: 묶음 경계 주의 차단 여부를 끝내 확인하지 못함(분석 S10) · 저장이 생성·모델 설정 토큰 값을 덮어쓴 것을 학습 뒤에야 경고로 봄(분석 §3.5) · 채팅 틀 없는 렌더(`_pack_sft`)가 평가 렌더와 갈렸음 | 본 학습과 같은 설정으로 20걸음 남짓 학습해 ④(경계)·⑥(내보내기 꼴 + 평가 render-7 프롬프트 = 학습 렌더 접두)를 **학습 전에** 확인, 하나라도 실패하면 산출 없음 → 본 크기 단계는 승인된 점검만 받음 |
+
+### 27.2 설계 범위 안의 결정(S2 — 장부 「설계 범위 안의 결정」 재료)
+
+1. **어휘 포함 검사(D2-0604 ① (a))** — `checks.vocab_inclusion`: 출발 어휘의 모든 토큰이 틀 출처에 같은 id 로 있고, 틀 출처에만 있는 토큰(더한 토큰)의 id 는 출발 `config.json` vocab_size 미만이며 출발 어휘의 어떤 id 와도 겹치지 않음(다른 토큰의 임베딩 행을 빌리지 않음). `config vocab_size 같음`·`model_family`·`declaration.arch` 같음은 그대로 둠(§4.1 의 다른 조건 — 포함은 토큰 대응 조건만 대체). 더한 토큰이 있으면 시작 전 검사 알림에 수와 id 범위를 적음. 실측 ㉠: Qwen3 4B·8B·14B 세 짝 모두 문제 0 · 더한 토큰 넷 `<tool_response>`·`</tool_response>`·`<think>`·`</think>`(id 151665~151668) · 반대 방향(지시 → 기반 틀)은 「출발 어휘의 토큰 4개가 틀 출처에 없음」.
+2. **step_seconds 는 logs 로(D2-0604 ②)** — S1 이 이미 `trace` 산출의 `logs/step_seconds.json` 으로 옮겨 둔 것을 확인(trace 줄 칸에 없음 · types.toml `sft_trace` 주석 같음). preflight 도 같은 자리(`logs/step_seconds.json`).
+3. **점검 걸음** `PREFLIGHT_STEPS_V1 = min(T, max(20, ⌈T ÷ 50⌉))`(표본이면 `limit` 까지) · 2 걸음 미만이면 `param_invalid`(⑤ 가 걸음 둘 이상 필요).
+4. **⑤ 재개 걸음 k** = n ≥ 6 이면 n − 3, 아니면 ⌈n ÷ 2⌉(저장 간격 k 의 배수가 마지막 걸음 전에 k 하나만 오게 — 최근 둘만 두는 정리에 지워지지 않게). 1 회는 걸음 k 에 재개 상태를 쓰고, 2 회가 그 상태에서 k+1…n 을 다시 돌려 trace 줄(손실·기울기 노름·학습률)을 대조 — 한 장 · 결정 조건 켬이면 바이트 같음, 아니면 손실 상대 2e-3.
+5. **② 의 기준** = 걸음 1 의 기록을 **하나씩 따로** transformers 순전파 + labels(공용 엔진 감싼 모듈의 `ref` 경로 — 융합 손실·합 경로를 거치지 않음)로 잰 손실 합 ÷ 손실 대상 토큰 수. 학습 경로의 걸음 1 손실(이어 붙인 시퀀스 · 학습 손실 경로)과 상대 2e-3. 분할이면 기록을 순위마다 나눠 모두 같은 횟수 순전파(모자란 순위는 버리는 순전파) 뒤 합침.
+6. **③ 분포 격차 표본** = 쓰는 기록(몫 표집 안 · 길이 안)을 `sha256("<seed>:gap:<id>")` 순 앞 2,000 — ② 와 같은 기준 함수로 손실 대상 토큰당 평균 NLL. 판정 없이 「보고」.
+7. **④** = 엔진의 학습 전 자기 점검 둘(패킹 동일성 상대 2e-3 · 경계 차단 비율 ≤ 1e-3 — S1)의 결과를 옮겨 적음. 엔진이 그 점검에서 멈추면 preflight 는 `preflight_check_failed`(항목 `preflight.④`)로 알림(학습 명령은 S1 그대로 `param_value_not_implemented`). 묶음에 기록이 둘 미만이라 잴 수 없으면 「보고」.
+8. **⑥** = 걸음 n 가중치를 작업 자리(부분 산출 폴더 `export/`)에 내보내고 학습 명령과 같은 함수로 틀 출처 바이트·`checkpoint.json` 을 실은 뒤 §10 검사(`final_problems` — 1~5·7, LoRA 6 은 S3)를 돌림 + 내보낸 토크나이저로 고정 시험 문항 하나(지어낸 글)를 `Renderer.analyze` — render-7 프롬프트(생각 끔 · `add_generation_prompt`) ⊑ 학습 렌더이고 마지막 응답 시작 = 그 길이.
+9. **⑦** = 메모리 실측은 GPU 장치에서만(CPU 시험은 「보고 — 메모리 실측 없음」) · tok/s = 둘째 걸음부터 토큰 합 ÷ 걸음 시간 합 · MFU = 6P × tok/s ÷ (G × `gpu_peak_tflops` × 10¹²) · 디스크 = 본 학습 어림(보고만). **MFU 「낮음」 표시는 문턱이 계약에 없어 값만 보고**(`mfu_low_flag` = null — 계약 질문 ①).
+10. **⑧** = 전체 학습은 「해당 없음 → pass」, LoRA 는 시작 전 검사가 `param_value_not_implemented` 로 거부(S3 대기 — 상세 칸에 「S3 대기」).
+11. **⑨** = probe 를 받으면 1 회 첫 걸음 전 init 가중치로 채점(공용 엔진 `probescore.score` — 학습 뿌리 모듈·autocast bf16·캐시 끈 호출) → `forget.check_5b`(cpt ⑤b 와 같은 함수 — 일치율 ≥ 0.99 · 경보 평균 차 ≤ 0.2%p · **개발 기출 차 ≤ 0.2%p** 포함). 받지 않으면 「보고」.
+12. **report.json** = `{checks{①…⑨}, measures{sft.preflight, sft.throughput, sft.loss, memory_estimate_gb}, inputs{records, init, chat_source}, params_digest, equipment}` — `equipment` = `edges.preflight_same` 의 대조 칸 전부(init `model/config.json` sha256 · 틀 출처 `tokenizer_line` · seq_len·records_per_step·num_gpus·training_method·lora·fused_loss·activation_checkpointing·dtype). 계약 §11 의 「모델 모양·줄」 두 칸을 equipment 안에 둠(따로 칸을 늘리지 않음). 일정 칸은 대조하지 않음.
+13. **판정 한 곳** `preflight.judge` — 사후 검사 `sft.preflight_recompute` 가 measure `sft.preflight.detail` 에서 같은 함수로 다시 내 report·measure 의 checks 와 같은지 · fail 없음 · inputs·params_digest·equipment 를 파라미터·입력에서 다시 셈 · plan.json = measure `sft.plan`.
+14. **명령 맞춤 `params.command_fit`** — preflight: `gpu_peak_tflops` 필수(`param_invalid`) · `preflight` 입력 안 받음. train: `gpu_peak_tflops` 안 받음(`param_invalid`) · `probe` 는 `param_value_not_implemented`(S4). tool.toml `[[consumes]] probe` 의 commands = `["preflight"]`.
+15. **새 파라미터** `preflight`·`probe`(기본 null 이면 params 해시에서 빠짐 — 받지 않은 train 의 열쇠는 S1 과 같음) · `gpu_peak_tflops`(cache_ignore). **새 measure** `sft.preflight`·`sft.plan`(학습 명령은 null — cpt 와 같은 자리, §15 목록 밖 더함). 시험 손잡이 `loss_scale:<배율>`(② 음성 대조) · `probe_rotate`(⑨ 음성 대조).
+16. **공용 엔진 tr-2** — `forget.py` = cpt `forget.py` 에서 `read_probe`(도구 runtime 의 샤드 읽기에 기댐) 와 쓰지 않게 된 `import json` 만 뺀 사본(시험이 본문 바이트 대조) · `probescore.py` = cpt `Watcher._score` 를 함수 하나로. `read_probe` 는 sft `probe.py` 가 같은 읽기로 둠.
+
+17. **data-engineer 독립 검증 뒤 고침(2026-11-21)**: ① 판정은 길이 초과 몫 칸이 없으면 통과로 읽지 않음(없음 ≠ 0) · `edges.preflight_same` 은 승인 점검의 equipment 칸이 빠지면 null 과 같다고 보지 않고 「다른 칸」으로 셈(빠진 `lora` 칸이 이 run 의 null 과 같아 통과하던 문) · 엔진 실패 문구의 단계 표시를 「1 회 — init 측정·걸음 1…n 학습」「2 회 — 상태 k 에서 재개」로.
+
+### 27.3 실측(㉠ 2026-11-21 — CPU 작은 무작위 Qwen3 · 기록 40 · R 4 · 2바퀴 = T 20 = 점검 걸음 20)
+
+- 점검표: ① pass · ② pass(첫 걸음 11.93019 대 기준 11.93018, 상대 4.8e-7) · ③ report(출발 응답 NLL 11.931 = ln 151,936 — 무작위 모델) · ④ pass(패킹 상대 4.7e-7 · 경계 차단 켬 0.0 대 끔 0.164) · ⑤ pass(k = 17, 바이트) · ⑥ pass(문제 0 · 고정 문항 접두 102자) · ⑦ report(CPU — 메모리 실측 없음, tok/s 530.8) · ⑧ pass(전체 학습) · ⑨ report(probe 없음). 학습 계획: 토큰 6,504 · 응답 몫 0.382 · 채움률 0.706 · 저장 몫 0.0011. 벽시계 약 30초.
+- 지시 출발 + 망각 문항(합성 72줄 — 일반 감시 48·개발 감시 24, 기준 = 묶음·채움 없는 독립 구현 `tests/probe_ref.py`): ⑨ 일치율 1.0 · 경보 평균 차 0.0 · 개발 기출 차 0.0 · 채점 0.2초.
+- 음성 대조(모두 산출 없음 · `preflight_check_failed`): 손실 배율 1.01 → ②(상대 1.0e-2) · 위치 번호를 다시 세지 않는 사본 → ④(경계 차단 켬 = 끔 0.201) · 옵티마이저 상태를 빼고 재개 → ⑤(걸음 5·6 손실 다름) · 끝 토큰 지움 → ⑥(`checkpoint.eos_preserved`·`sft.turn_end_eos`) · 보기 로그 확률 한 칸 돌림 → ⑨(일치율 0.0). 승인 점검 대조: 같은 설정 통과 · 일정 칸(lr·epochs)만 다름 통과 · seq_len 다름 → `preflight_mismatch`. probe 대조: 다른 init · 다른 토크나이저 계보 · render-1 → `edges.probe_same` 의 `input_invalid`.
+
+### 27.4 계약 질문(contract-designer 몫 — 이 회차는 고치지 않음)
+
+1. **⑦ MFU 「낮음」 표시 문턱이 없다** — §11 ⑦ 「낮으면 원인 확인 필요 표시」의 문턱 값이 계약·config 어디에도 없음. 선택지 (a) cpt 와 같은 값(config `cpt.training.preflight.mfu_report_below`)을 sft 도 파라미터로 읽음 (b) sft 전용 config 키 (c) 표시 없이 값만(지금 구현). 추천 (a) — 같은 장비·같은 엔진이라 같은 문턱이 자연스럽고 사람 변수 하나로 끝남.
+2. **`edges.probe_same` 의 「tokenizer_line = 산출 줄」은 기반 출발 probe 를 늘 거부한다** — eval 이 기반 모델로 낸 probe 는 기반 토크나이저 줄·render-1 인데 산출 줄은 틀 출처(지시) 줄. 선택지 (a) 계약에 「probe 는 공식 지시 출발만」 명시 (b) 기반 출발이면 init 줄과 대조. 추천 (a) — 조기 신호·⑨ 는 C 갈래만 쓰고(§8.1) 기반 출발은 파일럿 확인(§8.2)이 맡음.
+3. **§4.1 문안 갱신** — D2-0604 ① (a) 포함 검사(이 회차 구현)로 「어휘가 같아야」·「이 조건을 만족한다고 보며」 문장과 §16 `chat_source_mismatch` 회복 문구(「다른 id <n>개」)를 고쳐야 함. config vocab_size·계열·구조 같음은 그대로 둔 것을 문안에 함께.
+4. **① 의 실패 경로** — 혼합 전수 틀 점검은 시작 전 검사(`records.*`·`template.*`)가 먼저 돌아 실패하면 `input_invalid`·`template_not_prefix`·`mask_mismatch`·`records_too_long` 으로 멈춘다(산출 없음은 같음). 그래서 report 의 ① 은 늘 pass 이고 `preflight_check_failed ①` 은 나오지 않음 — §11 「하나라도 실패하면 preflight_check_failed」 와 오류 이름이 다름. 선택지 (a) 지금대로(더 구체적 오류 이름) 문안에 적음 (b) preflight 명령만 ① 실패를 `preflight_check_failed` 로 바꿔 냄. 추천 (a).
+5. **⑨ 조건에 개발 기출 차 ≤ 0.2%p 포함** — §11 ⑨ 문안은 일치율·경보 평균 차 둘이지만 「cpt §15.9 ⑤b 와 같은 조건」이고 cpt C5 가 개발 기출 차를 설계 범위로 더했으므로 같은 함수를 씀. 문안에 셋째 조건을 적을지.
+
+6. **어휘 포함 검사는 토큰 → id 만 본다**(data-engineer 지적) — merges·pre_tokenizer·normalizer 가 다른 사본도 통과. 실제 세 짝은 `vocab.json`·`merges.txt` 바이트가 같고 한국어 20만 자 인코딩 id 열이 같음(㉡ data-engineer 측정 — 보고서 /home/knpu/.claude/jobs/e23e1d7f/tmp/de/ 스크립트로 직접 확인). §4.1 에 한계로 적을지 · 토크나이저 바이트 대조를 더할지. 그리고 기반 판의 더한 id(151665~151668) 행은 학습되지 않은 상수 행(같은 곳 측정)이라 기반 출발에서 생각 끔 틀의 빈 생각 구간이 입력으로만 들어감 — 손실 밖이지만 첫 걸음 분포 격차(③)에 보일 수 있음을 §4.1 에 적을지.
+7. **⑨ 에서 경보 평균 차·개발 기출 차가 둘 다 없으면(평균에 드는 벤치·개발 부분 없음) 일치율만으로 통과** — cpt `check_5b_pass` 와 같은 식(공용 사본이라 sft 만 바꾸지 않음). 막을지는 cpt·sft 함께 정함.
+
+### 27.5 GPU 시험 대기
+
+실모델(주 모델 Qwen3 8B — 기반 출발 + 짝 지시 틀) preflight 한 번: ⑦ 장당 최대 메모리 실측 대 식 ±30% · tok/s·MFU(작은 R 에서 통신 몫 — §18) · ⑤ 한 장 바이트 같음(CUBLAS 결정 조건 포함) · 분할 8장 ⑤ 허용오차 · ② 가 실제 sdpa·flash 경로·융합 손실에서 상대 2e-3 안 · ⑨ 를 eval 이 낸 실제 forgetting_probe(render-3)와 대조 · 학습 계획의 예상 장비 시간 대 실제 본 학습.

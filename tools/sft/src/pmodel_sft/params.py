@@ -2,7 +2,7 @@
 """sft 파라미터(계약 판 1 — docs/tools/sft.md §12, 구현 회차 S1). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 모델은 입력 content_id 로 열쇠에 듦).
-S1 범위: train 명령의 전체 학습 경로. LoRA(training_method = lora)·init_points·제어 입력(preflight·probe·파일럿 셋·이음 넷)은 S2~S4 가 더한다
+S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. LoRA(training_method = lora)·init_points·제어 입력(preflight·probe·파일럿 셋·이음 넷)은 S2~S4 가 더한다
 (더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT).
 """
 
@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(S2~S4 가 더할 때 여기에 이름을 올림)
-ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ()
-COMMANDS = ("train",)
+ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = ("preflight", "probe")
+COMMANDS = ("train", "preflight")
 
 
 class ArtRef(BaseModel):
@@ -142,6 +142,27 @@ class SftParams(BaseModel):
         ge=1,
         json_schema_extra={
             "doc": "재개 상태 간격(걸음 — 최근 둘만 둠). null = 쓰지 않음 · cache_ignore(산출 바이트 불변)"
+        },
+    )
+    preflight: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "승인된 출발 전 점검 sft_preflight 참조 — train 만(spine 이 넣음, 본 크기 단계는 배선으로 필수). 제어 입력이라 권리·parents 밖. "
+            "받으면 precheck edges.preflight_same 가 같은 자료·모델 모양·틀 출처 줄·대조 칸인지 대조(다르면 preflight_mismatch — sft.md §11). preflight 명령은 받지 않음"
+        },
+    )
+    probe: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "망각 문항 forgetting_probe 참조 — 판 1 S2 는 preflight 만(점검 ⑨ — init 채점 = probe 의 eval 기준 점수). 제어 입력이라 권리·parents 밖. "
+            "train 의 조기 신호 채점은 구현 회차 S4(받으면 param_value_not_implemented)"
+        },
+    )
+    gpu_peak_tflops: float | None = Field(
+        default=None,
+        gt=0,
+        json_schema_extra={
+            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU 보고용), 다른 명령은 받지 않음 · cache_ignore"
         },
     )
     limit: int | None = Field(

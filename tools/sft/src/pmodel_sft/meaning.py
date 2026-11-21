@@ -47,6 +47,8 @@ MEASURES_MEANING: dict[str, Any] = {
         "sft.lora": "LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)",
         "sft.engine": "엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}",
         "sft.throughput": "처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}",
+        "sft.preflight": "(S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,\nsft.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, T, rule}}",
+        "sft.plan": "(S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,\nschedule, alarm_points(구현 회차 S4 전 null), resume_every_steps, resume_saves, tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음),\ndevice_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule}, preflight{steps, resume_from_step}}",
         "sft.sample": "표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null",
         "sft.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null",
         "sft.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",

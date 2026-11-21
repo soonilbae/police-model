@@ -55,11 +55,29 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {"training_method": ["full"], "generation_template_required": [True]}
-#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격
-CACHE_IGNORE = ("headroom_share", "resume_every_steps")
+#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값
+CACHE_IGNORE = ("headroom_share", "resume_every_steps", "gpu_peak_tflops")
 OUTDATED: dict[str, str] = {}
-ROLES = {"final": "checkpoint_native", "trace": "sft_trace"}
-COMMAND_ROLES = {"train": ("final", "trace")}
+ROLES = {"final": "checkpoint_native", "trace": "sft_trace", "report": "sft_preflight"}
+COMMAND_ROLES = {"train": ("final", "trace"), "preflight": ("report",)}
+#: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train = preflight(edges.preflight_same), preflight = probe(edges.probe_same — 점검 ⑨)
+CONTROL_TYPES = {"preflight": "sft_preflight", "probe": "forgetting_probe"}
+CONTROL_BY_COMMAND = {"train": ("preflight",), "preflight": ("probe",)}
+#: edges.preflight_same 의 대조 칸(sft.md §11 — report.json equipment). 일정 칸(lr·warmup_share·decay·epochs·records_share)은 대조하지 않음
+PREFLIGHT_EQUIPMENT = (
+    "model_config_sha256",
+    "tokenizer_line",
+    "seq_len",
+    "records_per_step",
+    "num_gpus",
+    "training_method",
+    "lora",
+    "fused_loss",
+    "activation_checkpointing",
+    "dtype",
+)
+#: 계산 자료형(sft.md §6.1 — bf16 계산 고정, 파라미터 아님)
+DTYPE = "bf16"
 RECORDS_TYPE = "mixed_training_jsonl"
 INIT_TYPES = ("checkpoint_hf", "checkpoint_native")
 #: inputs.records_requires — mix 의 사후 검사가 내는 mixed_training_jsonl requires(mix.md §19.8 · mix tool.toml [[produces]] mixed). manifest 는 사후 검사가
@@ -84,6 +102,8 @@ MEASURES = (
     "sft.lora",
     "sft.engine",
     "sft.throughput",
+    "sft.preflight",
+    "sft.plan",
     "sft.sample",
     "sft.extrapolated_full",
     "sft.test_knobs",
@@ -159,6 +179,11 @@ class Plan:
     tok_sig: str | None = None
     tok_dir: Path | None = None
     turn_end_id: int | None = None
+    command: str = COMMAND
+    control_dirs: dict[str, Path] = field(default_factory=dict)
+    probe_doc: dict[str, Any] | None = None
+    probe_lines: list[dict[str, Any]] = field(default_factory=list)
+    probe_batch: dict[str, int] | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -226,9 +251,14 @@ def parents_of(p: SftParams) -> list[dict[str, str]]:
 
 
 def derivation_key(
-    p: SftParams, role: str, *, line: str | None, engine_versions: dict[str, str]
+    p: SftParams,
+    role: str,
+    *,
+    line: str | None,
+    engine_versions: dict[str, str],
+    command: str = COMMAND,
 ) -> str:
-    body = resolved_body(p, role)
+    body = resolved_body(p, role, command)
     return M.derivation_key(
         parents=parents_of(p),
         params_hash=M.params_hash(body["params"]),
@@ -291,6 +321,33 @@ def vocab_map(tok_dir: Path) -> tuple[dict[str, int], list[str]]:
     return v, []
 
 
+def vocab_inclusion(
+    init_vocab: dict[str, int], src_vocab: dict[str, int], init_vocab_size: int | None
+) -> dict[str, Any]:
+    """어휘 포함 검사(sft.md §4.1 · D2-0604 ① (a) — Qwen 이 기반 판에 토큰을 더해 지시 판을 만든 길과 같은 조건):
+    ① 출발(init) 어휘의 모든 토큰이 틀 출처에 있고 ② 같은 id ③ 틀 출처에만 있는 토큰(더한 토큰)의 id 는 출발 config vocab_size 보다 작고
+    출발 어휘의 어떤 id 와도 겹치지 않음(임베딩 행이 이미 있고 다른 토큰의 행을 빌리지 않음). 반환 {problems[], added[], added_ids[]}."""
+    missing = sorted(t for t in init_vocab if t not in src_vocab)
+    moved = sorted(t for t in init_vocab if t in src_vocab and src_vocab[t] != init_vocab[t])
+    added = sorted((t for t in src_vocab if t not in init_vocab), key=lambda t: src_vocab[t])
+    added_ids = [src_vocab[t] for t in added]
+    taken = set(init_vocab.values())
+    clash = [i for i in added_ids if i in taken]
+    over = [i for i in added_ids if init_vocab_size is None or i >= int(init_vocab_size)]
+    probs = []
+    if missing:
+        probs.append(f"출발 어휘의 토큰 {len(missing)}개가 틀 출처에 없음")
+    if moved:
+        probs.append(f"공통 토큰 {len(moved)}개의 id 가 다름")
+    if clash:
+        probs.append(f"더한 토큰 {len(clash)}개가 출발 어휘의 id 를 씀(id {clash[:3]})")
+    if over:
+        probs.append(
+            f"더한 토큰 {len(over)}개의 id 가 출발 vocab_size {init_vocab_size} 이상(id {over[:3]})"
+        )
+    return {"problems": probs, "added": added, "added_ids": added_ids}
+
+
 def eos_list(gen_cfg: Path) -> list[int] | None:
     """generation_config.json 의 eos_token_id 목록(정수 하나는 [그것]). 파일이 없으면 None."""
     if not gen_cfg.is_file():
@@ -323,6 +380,97 @@ def _ids_msg(ids: list[str]) -> str:
     return (
         f"{len(ids)}건(id 앞 {len(head)}: {', '.join(head)}{' …' if len(ids) > len(head) else ''})"
     )
+
+
+#: 출발 전 점검 걸음 PREFLIGHT_STEPS_V1 = max(20, ⌈T ÷ 50⌉)(sft.md §11 — T 를 넘지 않음, 표본이면 limit 까지)
+PREFLIGHT_STEPS_MIN_V1 = 20
+PREFLIGHT_STEPS_DIV_V1 = 50
+#: 점검 ⑤ 저장 → 재개에 필요한 최소 걸음(재개 상태 걸음 + 다시 돌 걸음 하나 이상)
+PREFLIGHT_MIN_STEPS = 2
+
+
+def preflight_steps(total: int, limit: int | None) -> int:
+    n = min(total, max(PREFLIGHT_STEPS_MIN_V1, -(-total // PREFLIGHT_STEPS_DIV_V1)))
+    return min(n, limit) if limit else n
+
+
+def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
+    """params.command_fit — 명령별로 받는 파라미터(sft.md §3·§12): preflight = gpu_peak_tflops 필수 · preflight 입력 안 받음,
+    train = gpu_peak_tflops·probe 안 받음(probe 의 조기 신호 채점은 구현 회차 S4)."""
+    if command == "preflight":
+        if p.gpu_peak_tflops is None:
+            plan.fail(
+                "params.command_fit",
+                "param_invalid",
+                "preflight 는 gpu_peak_tflops 가 필요합니다(config compute.gpu_peak_bf16_tflops — 점검 ⑦ MFU 보고)",
+            )
+        if p.preflight is not None:
+            plan.fail(
+                "params.command_fit",
+                "param_invalid",
+                "preflight 는 preflight 입력(승인된 점검)을 받지 않습니다 — 점검을 받는 쪽은 train 입니다",
+            )
+    elif command == "train":
+        if p.gpu_peak_tflops is not None:
+            plan.fail(
+                "params.command_fit",
+                "param_invalid",
+                "train 은 gpu_peak_tflops 를 받지 않습니다(preflight 만 — 점검 ⑦ MFU 보고용)",
+            )
+        if p.probe is not None:
+            plan.fail(
+                "params.command_fit",
+                "param_value_not_implemented",
+                "train 의 probe(학습 안 조기 신호 채점 — sft.md §8.1 ③)는 구현 회차 S4 에서 구현됩니다(판 1 S2: preflight 의 점검 ⑨ 만)",
+            )
+
+
+def model_config_sha256(init_dir: Path) -> str | None:
+    f = init_dir / "model" / "config.json"
+    return "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None
+
+
+def equipment_of(p: SftParams, plan: Plan) -> dict[str, Any]:
+    """report.json equipment · edges.preflight_same 의 대조 칸(sft.md §11): init 의 model/config.json sha256(모델 모양 — CPT 산출끼리 같으면 같은
+    점검을 씀) · 틀 출처 tokenizer_line · seq_len·records_per_step·num_gpus·training_method·lora·fused_loss·activation_checkpointing·dtype."""
+    assert plan.init_dir is not None
+    return {
+        "model_config_sha256": model_config_sha256(plan.init_dir),
+        "tokenizer_line": plan.src_m.get("tokenizer_line"),
+        "seq_len": p.seq_len,
+        "records_per_step": p.records_per_step,
+        "num_gpus": p.num_gpus,
+        "training_method": p.training_method,
+        "lora": p.lora.model_dump(mode="json") if p.lora is not None else None,
+        "fused_loss": p.memory.fused_loss,
+        "activation_checkpointing": p.memory.activation_checkpointing,
+        "dtype": DTYPE,
+    }
+
+
+def preflight_same_problems(pdir: Path, p: SftParams, plan: Plan) -> list[str]:
+    """edges.preflight_same(sft.md §11) — 승인된 점검 report.json 의 inputs.records = 이 run 의 records content_id, equipment = 이 run 의 대조 칸.
+    다른 칸을 메시지에 모두 적음(회복 = 같은 설정으로 preflight 를 다시 돌려 승인). init content_id 는 대조하지 않음(모델 모양으로 — 계약)."""
+    try:
+        rep = _json(pdir / "report.json")
+    except (OSError, ValueError) as e:
+        return [f"승인된 점검의 report.json 을 읽지 못함 — {e}"]
+    if plan.init_dir is None:
+        return []
+    diff = []
+    if (rep.get("inputs") or {}).get("records") != p.records.content_id:
+        diff.append("records(학습 자료 content_id)")
+    got = rep.get("equipment") or {}
+    mine = equipment_of(p, plan)
+    for k in PREFLIGHT_EQUIPMENT:
+        if k not in got or got.get(k) != mine[k]:  # 칸이 빠진 점검은 null 과 같다고 보지 않음
+            diff.append(f"{k}({got.get(k)!r} ≠ 이 run {mine[k]!r})")
+    if not diff:
+        return []
+    return [
+        "승인된 출발 전 점검이 이 run 과 다른 자료·모델 모양·장비 설정으로 만든 것입니다 — 다른 칸: "
+        + "; ".join(diff)
+    ]
 
 
 def _read_any(root: Path, role: str, ref: Any) -> tuple[Path, dict[str, Any]]:
@@ -402,6 +550,8 @@ def precheck(
                 "param_value_not_implemented",
                 f"{k} = {getattr(p, k)!r} 는 이 판에서 구현되지 않았습니다(구현: {', '.join(map(str, allowed))})",
             )
+    plan.command = command
+    _command_fit(plan, p, command)
     root = input_root(out)
     plan.root = root
     is_sample = p.limit is not None
@@ -415,6 +565,29 @@ def precheck(
             got[role] = _read_any(root, role, ref)
         except Fail as e:
             plan.fail("inputs.manifest", e.error_type, e.message)
+    for role in CONTROL_BY_COMMAND.get(command, ()):
+        ref = getattr(p, role)
+        if ref is None:
+            continue
+        try:
+            d, m = _read_any(root, role, ref)
+        except Fail as e:
+            plan.fail("inputs.manifest", e.error_type, e.message)
+            continue
+        if m.get("type") != CONTROL_TYPES[role]:
+            plan.fail(
+                "inputs.types",
+                "input_invalid",
+                f"{role} 의 타입이 {m.get('type')!r} 입니다 — 받는 타입: {CONTROL_TYPES[role]}",
+            )
+            continue
+        try:
+            why = sample_problem(m, d, consumer_is_sample=is_sample)
+        except M.ManifestError as e:
+            why = f"입력 `{role}` 의 resolved_config 를 읽지 못해 표본 여부를 모릅니다 — {e}"
+        if why:
+            plan.fail("inputs.not_sample", "input_is_sample", why)
+        plan.control_dirs[role] = d
     if len(got) != len(refs):
         return plan
     plan.records_dir, plan.records_m = got["records"]
@@ -537,14 +710,10 @@ def precheck(
                 f"chat_source 의 채팅 틀 선언이 {sdecl.get('chat_template')!r} 입니다 — 공식 지시 모델(from_tokenizer)이어야 합니다",
             )
             return plan
-        # edges.chat_source_vocab — 토큰 → id(일반·추가) · vocab_size · model_family · declaration.arch(sft.md §4.1)
+        # edges.chat_source_vocab — 어휘 포함(D2-0604 ① (a)): 틀 출처 어휘 ⊇ 출발 어휘 · 공통 토큰 같은 id · 더한 토큰 id < 출발 vocab_size,
+        #   그리고 config vocab_size · model_family · declaration.arch 같음(sft.md §4.1)
         va, pa = vocab_map(plan.init_dir / "tokenizer")
         vb, pb = vocab_map(plan.src_dir / "tokenizer")
-        diff = (
-            len({k for k in set(va) | set(vb) if va.get(k) != vb.get(k)})
-            if not (pa or pb)
-            else None
-        )
         try:
             ca = text_config(_json(plan.init_dir / "model" / "config.json")).get("vocab_size")
             cb = text_config(_json(plan.src_dir / "model" / "config.json")).get("vocab_size")
@@ -553,8 +722,14 @@ def precheck(
         why = []
         if pa or pb:
             why += pa + pb
-        elif diff:
-            why.append(f"다른 id {diff}개")
+        else:
+            inc = vocab_inclusion(va, vb, ca)
+            why += inc["problems"]
+            if inc["added"]:
+                plan.notes.append(
+                    f"틀 출처 어휘가 출발 어휘에 토큰 {len(inc['added'])}개를 더함(id {inc['added_ids'][0]}~{inc['added_ids'][-1]} — "
+                    "출발 vocab_size 안, 임베딩 행이 이미 있음 — D2-0604 ①)"
+                )
         if ca is None or ca != cb:
             why.append(f"config vocab_size {ca} ≠ {cb}")
         if plan.init_meta.get("model_family") != plan.src_meta.get("model_family"):
@@ -618,6 +793,15 @@ def precheck(
                 f"틀 출처 {plan.src_m.get('name')} 의 model/generation_config.json 끝 토큰 목록 {el} 에 턴 끝 토큰 {plan.entry['turn_end']}"
                 f"(id {plan.turn_end_id})이 없습니다 — 내보낸 모델의 생성이 멈추지 않습니다(sft.md §4.4)",
             )
+    # edges.preflight_same(train — 받은 출발 전 점검이 같은 자료·모델 모양·틀 출처 줄·대조 칸으로 만들어졌나, sft.md §11)
+    if "preflight" in plan.control_dirs:
+        for msg in preflight_same_problems(plan.control_dirs["preflight"], p, plan):
+            plan.fail("edges.preflight_same", "preflight_mismatch", msg)
+    # edges.probe_same(preflight 의 probe — 점검 ⑨ 재료, sft.md §13)
+    if "probe" in plan.control_dirs:
+        from . import probe as PR  # noqa: PLC0415
+
+        PR.probe_same_check(plan, plan.control_dirs["probe"])
     # env.engine_present — 렌더(transformers·jinja2)·학습에 필요
     plan.engine_versions, eprobs = engine_status(ENGINE_DISTS)
     if eprobs:
@@ -665,6 +849,15 @@ def precheck(
             )
         else:
             plan.steps_run = min(plan.steps_total, p.limit) if p.limit else plan.steps_total
+            if command == "preflight":
+                plan.steps_run = preflight_steps(plan.steps_total, p.limit)
+                if plan.steps_run < PREFLIGHT_MIN_STEPS:
+                    plan.fail(
+                        "params.schedule",
+                        "param_invalid",
+                        f"출발 전 점검 걸음 {plan.steps_run} < {PREFLIGHT_MIN_STEPS} — 점검 ⑤(저장 → 재개)와 처리량 중앙값에 필요합니다"
+                        f"(전체 걸음 T {plan.steps_total}{', 표본 상한 ' + str(p.limit) if p.limit else ''})",
+                    )
             plan.warmup = SC.warmup_steps(plan.steps_total, p.schedule.warmup_share)
             sp = D.StepPlan(sv.used, p.epochs, per, p.seed)
             plan.pack = D.pack_stats(sp, sv.lengths, p.seq_len, p.num_gpus, plan.steps_run)
@@ -737,7 +930,9 @@ def precheck(
             f"필요 메모리 추정 {plan.memory_estimate_gb} GB(장당, num_gpus {p.num_gpus}) > gpu_memory_gb {p.gpu_memory_gb} 의 {round((1 - p.headroom_share) * 100)}%",
         )
     # env.disk_free — 내보내기(bf16) + 재개 상태 둘(fp32 가중치·Adam) × 1.2
-    need = n_par * 2 + (n_par * 16 * 2 if p.resume_every_steps else 0)
+    need = n_par * 2 + (
+        n_par * 16 if command == "preflight" else (n_par * 16 * 2 if p.resume_every_steps else 0)
+    )
     try:
         import shutil  # noqa: PLC0415
 
@@ -767,7 +962,9 @@ def precheck(
     names = names or {}
     line = plan.src_m.get("tokenizer_line")
     for role in COMMAND_ROLES[command]:
-        plan.keys[role] = derivation_key(p, role, line=line, engine_versions=plan.engine_versions)
+        plan.keys[role] = derivation_key(
+            p, role, line=line, engine_versions=plan.engine_versions, command=command
+        )
         if names.get(role):
             hit, why = keyindex.lookup(Path(out), plan.keys[role], tool=TOOL, name=names[role])
             if hit is not None:
@@ -1096,6 +1293,7 @@ def postcheck(
     init_dir: Path | None = None,
     src_dir: Path | None = None,
     used: list[str] | None = None,
+    plan: Plan | None = None,
 ) -> list[str]:
     """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
     art = Path(art)
@@ -1112,7 +1310,18 @@ def postcheck(
     sdir = src_dir or (
         _find_dir(root, params.chat_source.content_id) if params.chat_source else idir
     )
-    if role == "final":
+    if role == "report":
+        from . import preflight as PF  # noqa: PLC0415
+
+        if plan is None and idir is not None and sdir is not None:
+            plan = Plan(init_dir=idir, src_m=M.read_manifest(sdir) or {})
+        eq = equipment_of(params, plan) if plan is not None else None
+        probs = PF.shape_problems(art) + PF.recompute_problems(art, params, eq)
+        if eq is None:
+            probs.append(
+                "sft.preflight_recompute: 입력 init·틀 출처를 출력 루트에서 찾지 못해 equipment 를 대조하지 못함"
+            )
+    elif role == "final":
         probs = final_problems(art, params, manifest_line, idir, sdir)
         td = trace_dir or _sibling(art, "trace")
         if td is None:

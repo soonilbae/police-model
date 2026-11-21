@@ -27,6 +27,8 @@ from typing import Any
 SFT_OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.0, "clip_grad_norm": 1.0}
 #: 순위 실패 가운데 계약 오류 이름으로 옮기는 것
 FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented")
+#: 학습 전 자기 점검(기록 경계 주의 차단) 실패 문구 머리 — 출발 전 점검이 점검 ④ 실패로 옮겨 적을 때 알아봄
+PACK_FAIL_PREFIX = "기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다"
 
 
 class EngineFailure(Exception):
@@ -160,16 +162,18 @@ def _loop(
     if mchk["ok"] is False:
         raise EngineFailure(
             "param_value_not_implemented",
-            f"기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다 — 앞 기록 토큰을 바꾸자 뒤 기록 은닉 상태가 {mchk['masked_change']:.3g} 만큼 바뀜"
+            f"{PACK_FAIL_PREFIX} — 앞 기록 토큰을 바꾸자 뒤 기록 은닉 상태가 {mchk['masked_change']:.3g} 만큼 바뀜"
             f"(경계 없음 {mchk['unmasked_change']:.3g} 의 {mchk['masked_change'] / max(mchk['unmasked_change'], 1e-30):.3g} 배 — 허용 {LF.SELFCHECK_RATIO} 배 이하). "
             "위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
         )
     if chk["ok"] is False:
         raise EngineFailure(
             "param_value_not_implemented",
-            f"기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다 — 이어 붙인 시퀀스의 손실 합 {chk['packed']:.6g} ≠ 기록별 합 "
+            f"{PACK_FAIL_PREFIX} — 이어 붙인 시퀀스의 손실 합 {chk['packed']:.6g} ≠ 기록별 합 "
             f"{chk['separate']:.6g}(상대 {chk['rel']:.3g} > {LF.PACK_SELFCHECK_REL}). 위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
         )
+    # 출발 전 점검의 init 가중치 측정(첫 걸음 전 · 재개 상태를 불러오기 전 — sft.md §11 ②③⑨). 학습 명령은 켜지 않음
+    pre = _preflight_measures(spec, lm, model, cache, sp, dev, autocast, rank, world, sharded, log)
     ckp = Checkpointer(
         spec.get("ck"),
         sharded=sharded,
@@ -206,6 +210,7 @@ def _loop(
                 dist.all_reduce(t, op=dist.ReduceOp.MAX)
                 n_iter = int(t)
             acc = torch.zeros((), dtype=torch.float32, device=dev)
+            scale = spec.get("loss_scale")  # 시험 손잡이(출발 전 점검 ② 음성 대조) — 보통 None
             for i in range(n_iter):
                 if i < len(seqs):
                     x, lab, pos, _nl = LF.packed_inputs(
@@ -219,6 +224,8 @@ def _loop(
                 pd = None if pos is None else pos.to(dev)
                 with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
                     ls = lm(x.to(dev), labels=lab.to(dev), pos=pd)
+                if scale is not None:
+                    ls = ls * float(scale)
                 (
                     ls * world / n_step
                 ).backward()  # FSDP 가 장 사이 기울기를 평균으로 줄이므로 × world → 전역 토큰 평균
@@ -263,6 +270,7 @@ def _loop(
         dist.all_reduce(pk, op=dist.ReduceOp.MAX)
         peak = float(pk)
     out_dir = spec.get("out_model_dir")
+    t_save = time.monotonic()
     if out_dir:
         if sharded:
             full = FS.full_bf16_state(model, rank)
@@ -281,6 +289,7 @@ def _loop(
             model.config.dtype = "bfloat16"
             model.save_pretrained(str(out_dir), safe_serialization=True)
             DT.share_mode(Path(out_dir))
+    export_seconds = round(time.monotonic() - t_save, 3) if out_dir else None
     n_run = steps_run - first + 1
     sps = (n_run - 1) / (t_end - t1) if t1 is not None and n_run > 1 and t_end > t1 else None
     res = {
@@ -294,6 +303,8 @@ def _loop(
         "steps_per_second": round(sps, 3) if sps else None,
         "device": dev_type,
         "checkpointing": ckp.summary(),
+        "export_seconds": export_seconds,
+        **pre,
     }
     if sharded:
         if rank == 0:
@@ -304,6 +315,111 @@ def _loop(
         dist.barrier()
         dist.destroy_process_group()
     return res
+
+
+def _ref_sums(
+    lm: Any,
+    cache: Any,
+    ids: list[str],
+    dev: Any,
+    autocast: bool,
+    rank: int,
+    world: int,
+    sharded: bool,
+) -> tuple[float, int]:
+    """기록마다 따로(이어 붙이지 않음) 모델 자신의 손실(transformers 순전파 + labels — lossfn 감싼 모듈의 ref 경로, 융합 손실·합 경로를 거치지 않음)의
+    (손실 합, 손실 대상 토큰 수). 분할이면 기록을 순위마다 나눠 모든 순위가 같은 횟수 순전파(모자란 순위는 버리는 순전파) 뒤 모아 더함.
+    eval 모드·기울기 없음(드롭아웃·난수 소비 없음 — 학습 결정성에 영향 없음)."""
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    mine = ids[rank::world]
+    n_iter = -(-len(ids) // world) if ids else 0
+    tot, cnt = 0.0, 0
+    was = lm.training
+    lm.eval()
+    try:
+        with torch.no_grad():
+            for i in range(n_iter):
+                real = i < len(mine)
+                x, lab, pos, n = LF.packed_inputs([cache.get(mine[i] if real else ids[0])])
+                pd = None if pos is None else pos.to(dev)
+                with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                    loss = lm(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
+                if real and n:
+                    tot += float(loss.float()) * n
+                    cnt += n
+    finally:
+        lm.train(was)
+    if sharded:
+        import torch.distributed as dist  # noqa: PLC0415
+
+        t = torch.tensor([tot, float(cnt)], dtype=torch.float64, device=dev)
+        dist.all_reduce(t)
+        tot, cnt = float(t[0]), int(t[1])
+    return tot, cnt
+
+
+def _preflight_measures(
+    spec: dict[str, Any],
+    lm: Any,
+    model: Any,
+    cache: Any,
+    sp: Any,
+    dev: Any,
+    autocast: bool,
+    rank: int,
+    world: int,
+    sharded: bool,
+    log: Callable[[str], None],
+) -> dict[str, Any]:
+    """출발 전 점검의 init 가중치 측정(spec 칸이 있을 때만 — 학습 명령은 모두 없음): ② ref_first(걸음 1 기록의 모델 자신의 손실) ·
+    ③ gap_records(분포 격차 고정 표본의 응답 손실) · ⑨ probe(망각 문항 채점 → forget.check_5b)."""
+    out: dict[str, Any] = {}
+    if spec.get("ref_first"):
+        tot, cnt = _ref_sums(lm, cache, sp.step_records(1), dev, autocast, rank, world, sharded)
+        out["ref_loss_first"] = tot / cnt if cnt else None
+    if spec.get("gap_records"):
+        t = time.monotonic()
+        tot, cnt = _ref_sums(
+            lm, cache, list(spec["gap_records"]), dev, autocast, rank, world, sharded
+        )
+        out["start_response_nll"] = {
+            "records": len(spec["gap_records"]),
+            "loss_tokens": cnt,
+            "nll": tot / cnt if cnt else None,
+            "seconds": round(time.monotonic() - t, 3),
+        }
+    pr = spec.get("probe")
+    if pr:
+        from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
+        from ._vendor.pmodel_train import probescore as PS  # noqa: PLC0415
+
+        t = time.monotonic()
+        plan = json.loads(Path(pr["rows"]).read_text(encoding="utf-8"))
+        meta = json.loads(Path(pr["meta"]).read_text(encoding="utf-8"))
+        lps = PS.score(
+            lm,
+            model,
+            plan,
+            pr["tokens"],
+            [int(m[5]) for m in meta["lines"]],
+            dev=dev,
+            autocast=autocast,
+            rank=rank,
+            world=world,
+            sharded=sharded,
+        )
+        if spec.get("probe_rotate"):  # 시험 손잡이(점검 ⑨ 음성 대조)
+            lps = [v[1:] + v[:1] for v in lps]
+        out["probe_check"] = FG.check_5b(meta["lines"], lps, meta["ref"], meta["benches"])
+        out["probe_seconds"] = round(time.monotonic() - t, 3)
+        if rank == 0:
+            log(
+                f"sft: 망각 문항 init 채점 — 일치 {out['probe_check']['agree_share']}·경보 평균 차 {out['probe_check']['avg_diff_pp']}%p"
+            )
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

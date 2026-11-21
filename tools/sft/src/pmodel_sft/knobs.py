@@ -55,5 +55,18 @@ def config_token() -> bool:
     return "config_token" in _items()
 
 
+def loss_scale() -> float | None:
+    """`loss_scale:<배율>` — 학습 경로의 걸음 손실에 배율을 곱함(출발 전 점검 ② 첫 손실 = 모델 자신의 손실 음성 대조 — 모델과 무관한 크기의 결함)."""
+    for v in _items():
+        if v.startswith("loss_scale:"):
+            return float(v.split(":", 1)[1])
+    return None
+
+
+def probe_rotate() -> bool:
+    """`probe_rotate` — 도구가 잰 망각 문항 보기 로그 확률을 한 칸씩 돌림(점검 ⑨ 일치율 음성 대조)."""
+    return "probe_rotate" in _items()
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

@@ -2,11 +2,14 @@
 # [parameters] 는 pmodel_sft.params:SftParams 에서 생성한 것(`python -m pmodel_sft toolspec --write`) — 손으로 고치지 않는다.
 # [errors] 사본은 errors.py, [measures] 줄 주석 사본은 meaning.py(`toolspec --check` 와 단위 시험이 대조).
 # S1 범위: train 명령의 전체 학습 경로. preflight(S2)·LoRA(S3)·train-part·경보·파일럿·init_points(S4)는 그 회차가 시험과 한 커밋씩 더한다(sft.md §19).
+# S2(2026-11-21): 명령 preflight(산출 report — sft_preflight, 점검 ①~⑨ · 학습 계획) · train 의 선택 제어 입력 preflight(edges.preflight_same — 받지 않으면 이전과 같음) ·
+#   preflight 의 선택 제어 입력 probe(점검 ⑨ — edges.probe_same) · 파라미터 preflight·probe(기본 null 이면 params 해시에서 빠짐)·gpu_peak_tflops(preflight 만, cache_ignore) ·
+#   measures sft.preflight·sft.plan(학습 명령은 null) · 오류 preflight_mismatch·preflight_check_failed · edges.chat_source_vocab 을 어휘 포함 검사로(D2-0604 ①).
 
 [tool]
 name = "sft"
 version = "0.1.0"
-contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기)
+contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기 · S2: preflight)
 determinism = "nondeterministic"       # 다른 GPU·드라이버에서는 비트가 갈릴 수 있음. 같은 기계·이미지에서는 결정 조건으로 content_id 같음(공통 §A6)
 seeded = true
 image = "pmodel/train-hf"
@@ -14,10 +17,10 @@ entry = "pmodel_sft.cli:main"
 precheck = "pmodel_sft.checks:precheck"
 postcheck = "pmodel_sft.checks:postcheck"
 params_model = "pmodel_sft.params:SftParams"
-commands = ["train"]
+commands = ["train", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["headroom_share", "resume_every_steps"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 — 산출 바이트를 바꾸지 않음(sft.md §9·§12)
+cache_ignore = ["headroom_share", "resume_every_steps", "gpu_peak_tflops"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 · 점검 ⑦ MFU 보고용 장비 값 — 산출 바이트를 바꾸지 않음(sft.md §9·§12)
 
 [run]
 protocol = 1
@@ -50,6 +53,20 @@ role = "chat_source"
 required = false                       # 기반 출발이면 precheck edges.chat_source_required 가 필수로 봄, 지시 출발이면 받으면 input_invalid(sft.md §4.1)
 carries_rights = true                  # 토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상(sft.md §3)
 
+[[consumes]]
+type = "sft_preflight"
+role = "preflight"
+required = false                       # 본 크기 단계는 배선으로 필수(레시피 시험 — sft.md §7). 받으면 precheck edges.preflight_same
+carries_rights = false                 # 제어 입력 — 권리 전파·parents 밖(sft.md §3)
+commands = ["train"]
+
+[[consumes]]
+type = "forgetting_probe"
+role = "probe"
+required = false                       # 판 1 S2: preflight 의 점검 ⑨ 만(받으면 precheck edges.probe_same). train 의 조기 신호 채점은 구현 회차 S4
+carries_rights = false
+commands = ["preflight"]
+
 [[produces]]
 type = "checkpoint_native"
 role = "final"
@@ -71,10 +88,19 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
 postcheck = ["trace.sft_shape", "trace.sft_order", "sft.order_recompute", "sft.schedule_recompute", "sft.ledger_balanced", "sft.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "sft_preflight"
+role = "report"
+commands = ["preflight"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true },
+           { role = "chat_source", from = "chat_source", carries_rights = true, optional = true }]
+postcheck = ["preflight.shape", "sft.preflight_recompute", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
-items = ["params.outdated", "params.schema", "params.values", "params.implemented", "inputs.manifest", "inputs.types", "inputs.not_sample", "inputs.records_requires",
+items = ["params.outdated", "params.schema", "params.values", "params.implemented", "params.command_fit", "inputs.manifest", "inputs.types", "inputs.not_sample", "inputs.records_requires",
          "init.shape", "init.declaration_present", "edges.chat_source_required", "edges.chat_source_vocab", "template.marked_known", "template.thinking_off_supported",
-         "template.turn_end_eos", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
+         "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
          "template.prefix_consistent", "template.mask_agrees", "params.schedule", "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit",
          "env.disk_free", "output.dir_writable", "output.by_key"]
 
@@ -98,6 +124,9 @@ gpu_memory_gb = { type = "float", required = true, exclusive_minimum = 0, doc = 
 headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "장당 메모리 여유 몫(compute.train_memory_headroom_share — 사전 검사에만, cache_ignore)" }
 memory = { type = "object", required = false, fields = { activation_checkpointing = "bool", fused_loss = "bool" }, doc = "정확 계산 절감 {activation_checkpointing, fused_loss}" }
 resume_every_steps = { type = "int", required = false, nullable = true, minimum = 1, doc = "재개 상태 간격(걸음 — 최근 둘만 둠). null = 쓰지 않음 · cache_ignore(산출 바이트 불변)" }
+preflight = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "승인된 출발 전 점검 sft_preflight 참조 — train 만(spine 이 넣음, 본 크기 단계는 배선으로 필수). 제어 입력이라 권리·parents 밖. 받으면 precheck edges.preflight_same 가 같은 자료·모델 모양·틀 출처 줄·대조 칸인지 대조(다르면 preflight_mismatch — sft.md §11). preflight 명령은 받지 않음" }
+probe = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "망각 문항 forgetting_probe 참조 — 판 1 S2 는 preflight 만(점검 ⑨ — init 채점 = probe 의 eval 기준 점수). 제어 입력이라 권리·parents 밖. train 의 조기 신호 채점은 구현 회차 S4(받으면 param_value_not_implemented)" }
+gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive_minimum = 0, doc = "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU 보고용), 다른 명령은 받지 않음 · cache_ignore" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit" }
 
 [measures]
@@ -113,6 +142,11 @@ names = [
   "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params, trainable_share} — 전체 학습이면 null(구현 회차 S3)
   "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
   "sft.throughput",                    # 처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}
+  "sft.preflight",                     # (S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,
+                                       #   sft.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, T, rule}}
+  "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
+                                       #   schedule, alarm_points(구현 회차 S4 전 null), resume_every_steps, resume_saves, tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음),
+                                       #   device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule}, preflight{steps, resume_from_step}}
   "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
   "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null
   "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
@@ -144,6 +178,8 @@ output_not_writable = { class = "environment", exit = 2, recovery = "출력 루�
 oom = { class = "resource", exit = 1, recovery = "학습 중 GPU 메모리가 모자랐습니다. num_gpus 를 늘리거나 config.local.yaml 에 sft.training.memory.activation_checkpointing: true(또는 fused_loss: true)를 적고 같은 명령을 다시 돌립니다 — 재개 상태가 있으면 거기서 이어 갑니다" }
 nan_loss = { class = "data", exit = 1, recovery = "손실이 NaN 입니다 — 학습률(sft.training.lr)이 너무 큰지 보고, 같은 명령을 --limit 1 로 돌려 첫 걸음을 봅니다(trace·logs/selfcheck.json)" }
 artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출을 지우고 다시 만들지 사람이 정합니다" }
+preflight_mismatch = { class = "input", exit = 2, recovery = "승인된 출발 전 점검이 이 run 과 다른 자료·모델 모양·장비 설정으로 만든 것입니다(메시지의 다른 칸). 같은 설정으로 preflight 를 다시 돌려 승인합니다" }
+preflight_check_failed = { class = "human", exit = 2, recovery = "출발 전 점검이 통과하지 못했습니다(메시지의 점검 번호와 내용 — sft.md §11). ① 틀 표·혼합 · ② 손실 계산 경로 · ④ 기록 경계 주의 차단 구현 · ⑤ 재개 · ⑥ 내보내기 · ⑦ 장 수·묶음·메모리 식 · ⑧ 병합 배율·대상 층 · ⑨ 망각 문항이 이 init 으로 만들어졌는지·배치 구성. 원인을 고친 뒤 점검을 다시 돌립니다 — 기준값을 바꾸려면 먼저 결정을 받습니다" }
 postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
 
