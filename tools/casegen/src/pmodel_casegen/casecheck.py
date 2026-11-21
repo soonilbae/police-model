@@ -22,7 +22,7 @@ from typing import Any
 
 from . import offense_table as OT
 
-CHECK_RULE = "cg-check-1"
+CHECK_RULE = "cg-check-2"  # 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
 SOURCES = ("judgment", "law", "record")
 TOOL_KINDS = ("name", "place", "org", "date_shift")
 MODEL_KINDS = (
@@ -234,8 +234,51 @@ def record_names(text: str, surnames: Iterable[str] = (), givens: Iterable[str] 
     return out
 
 
+#: 이름 바로 뒤에 붙어도 「이름」으로 읽는 꼬리 조각(어절 경계 일치 — 계약 질문 P (b), D2-0610). 꼬리는 이 조각 1~3 개를 이은 것이어야 한다
+#: (「홍길동이」·「홍길동은」·「홍길동씨에게」·「홍길동에게서는」). 조사·호칭·이름 뒤 서술격(이-) 꼴만 — 용언 어미(「-고」·「-며」·「-다」·「-였다」·「-여」)는 넣지 않는다:
+#: 차단 목록에는 「이용하」·「유지하」 같은 용언 어간 꼴 이름이 있어 어미를 받으면 「이용하여」·「유지하였다」가 이름으로 잡힌다.
+NAME_TAILS = frozenset(
+    {
+        # 호칭·의존 명사
+        "씨", "님", "군", "양", "측", "등",
+        # 격조사
+        "이", "가", "께서", "을", "를", "의", "에", "에게", "에게서", "한테", "한테서", "께", "더러",
+        "에서", "로", "으로", "로서", "으로서", "로써", "으로써", "로부터", "으로부터",
+        "와", "과", "하고", "랑", "이랑", "보다", "처럼", "만큼", "같이",
+        # 보조사
+        "은", "는", "도", "만", "까지", "부터", "조차", "마저", "나", "이나", "든지", "이든지",
+        "라도", "이라도", "야", "이야", "요", "마다", "밖에", "뿐",
+        # 이름 뒤 서술격·인용(이- 붙은 꼴 + 모음 끝 이름의 「라는·라고·란」)
+        "이다", "이고", "이며", "인", "이라는", "라는", "이라고", "라고", "이란", "란", "이라", "입니다", "이지만",
+    }
+)  # fmt: skip
+_HANGUL_RUN = re.compile(r"[가-힣]+")
+
+
+def _name_tail(s: str, k: int = 3) -> bool:
+    """`s` 가 비었거나 `NAME_TAILS` 조각 k 개 이하를 이은 것인가."""
+    if not s:
+        return True
+    return k > 0 and any(s.startswith(t) and _name_tail(s[len(t) :], k - 1) for t in NAME_TAILS)
+
+
+def blocklist_names_in(text: str, blocklist: Iterable[str]) -> list[str]:
+    """글 속 차단 목록 이름 — **어절 경계로만**(계약 질문 P (b), D2-0610): 한글 덩이(`[가-힣]+` — 앞이 한글이 아님)가 이름으로 시작하고,
+    이름 뒤가 덩이 끝이거나 `NAME_TAILS` 조각(조사·호칭)만이면 이름으로 센다. 「홍길동」·「홍길동이」·「홍길동씨는」 → 잡음,
+    「김홍길동」(앞이 한글)·「홍길동장」(조사 아닌 꼬리) → 안 잡음. 2 글자 미만 목록 항목은 보지 않는다."""
+    blk = blocklist if isinstance(blocklist, (set, frozenset)) else set(blocklist)
+    lens = sorted({len(b) for b in blk if len(b) >= 2})
+    out: set[str] = set()
+    for m in _HANGUL_RUN.finditer(nfc(text)):
+        w = m.group(0)
+        for n in lens:
+            if len(w) >= n and w[:n] in blk and _name_tail(w[n:]):
+                out.add(w[:n])
+    return sorted(out)
+
+
 def k1_names(v: CaseView, blocklist: Iterable[str]) -> list[Hit]:
-    """기록 속 사람 이름 ⊆ 뼈대가 정한 가상 이름 · 실존 인물 차단 목록 이름 0 · 원천 판결 관여자 이름 0."""
+    """기록 속 사람 이름 ⊆ 뼈대가 정한 가상 이름 · 실존 인물 차단 목록 이름 0(어절 경계 — `blocklist_names_in`) · 원천 판결 관여자 이름 0."""
     m = v.marks
     rec = v.record
     cast = set(m.get("cast_names") or [])
@@ -249,7 +292,7 @@ def k1_names(v: CaseView, blocklist: Iterable[str]) -> list[Hit]:
         ):
             continue
         h.append(Hit("cg.k1_names", f"정해 준 가상 이름 밖 이름 「{n}」"))
-    blk = sorted({b for b in blocklist if len(b) >= 2 and b in rec})
+    blk = blocklist_names_in(rec, blocklist)
     if blk:
         h.append(Hit("cg.k1_names", f"실존 인물 차단 목록 이름 {blk[:5]}"))
     src = sorted({n for n in (m.get("source_names") or []) if n and n in rec})
@@ -774,6 +817,7 @@ def officials(offense: str) -> Mapping[str, Any] | None:
 __all__ = [
     "CHANGE_KINDS",
     "CHECK_RULE",
+    "NAME_TAILS",
     "CaseView",
     "Evidence",
     "Hit",
@@ -781,6 +825,7 @@ __all__ = [
     "a_no_new_names",
     "a_no_new_values",
     "answer_from_skeleton",
+    "blocklist_names_in",
     "case_checks",
     "forms_distinct",
     "k0_shape",

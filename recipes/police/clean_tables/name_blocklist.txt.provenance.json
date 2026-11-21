@@ -1,19 +1,26 @@
 {
   "decisions": [
     "D2-0555 ①",
-    "D2-0572"
+    "D2-0572",
+    "D2-0610"
   ],
+  "exclusion_table": {
+    "decision": "D2-0610 질문 P (b) — 두 에이전트 독립 판정, 둘 다 「일반 낱말」일 때만 뺌",
+    "names": 97,
+    "path": "recipes/police/clean_tables/name_blocklist_common_words.tsv",
+    "sha256": "0ea9d832c929e8fc47158284c1f9905eaa465efab5eed17b804107ef9b93f8ec"
+  },
   "names_table": {
     "path": "recipes/police/clean_tables/surrogate_names.tsv",
     "sha256": "3e0194232e2a1bf2df9e993e9ab80e3ee8783c742b8f3d7711a9287315ffef52"
   },
   "output": "recipes/police/clean_tables/name_blocklist.txt",
-  "output_sha256": "sha256:3ec45e35e23cff8b4e72e89d8bed9909a69165ec3610761e60c1cda1e3e560f9",
+  "output_sha256": "sha256:3469c78173490ecec1f906f3927110a66cb6bca775d1c2de5c4d8c2a6ed22e32",
   "regions_table": {
     "path": "recipes/police/clean_tables/surrogate_regions.tsv",
     "sha256": "5b511b576aa719ffb4f5b5b2f9e8911f7a46e5ed8f45a76c263d4c8ed9f47a82"
   },
-  "rule": "name-blocklist-1",
+  "rule": "name-blocklist-2",
   "sources": {
     "assembly": {
       "bytes": 441224,
@@ -48,20 +55,27 @@
       },
       "wikidata_only": 26309
     },
+    "common_word_excluded": {
+      "assembly": 6,
+      "names": 97,
+      "wikidata": 97
+    },
     "dropped": {
       "assembly:not_hangul3": 134,
+      "common_word_excluded": 97,
       "wikidata:not_hangul3": 3678,
       "wikidata:region_name": 2
     },
-    "names": 29242,
+    "names": 29145,
     "region_names_compared": 223,
-    "rule": "name-blocklist-1",
+    "rule": "name-blocklist-2",
     "surrogate_overlap": {
-      "combos_in_blocklist": 2308,
+      "combos_in_blocklist": 2307,
       "givens": 207,
-      "share": 0.3717,
+      "share": 0.3715,
       "surnames": 30,
       "surrogate_combos": 6210
-    }
+    },
+    "union_before_exclusion": 29242
   }
 }
