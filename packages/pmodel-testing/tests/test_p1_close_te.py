@@ -263,6 +263,10 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.models.qwen3-14b-instruct.license",
         "base_model.models.qwen3-14b-instruct.tokenizer",
         "experiments.arms.cpt_then_sft_rl",  # 감사 TC6 · D2-0588 ①: B1 + 강화학습 갈래 이름(배포 후보 고르기의 B1 쪽)
+        # 2026-11-21 casegen 배선 회차 CG3(contract-designer — 시험 정본 관리는 test-engineer 몫): casegen_offense_sheet·casegen_first_look·casegen_first_look_sheet 가 읽음(새 단계 — 끝난 산출 없음)
+        "casegen",  # casegen.md §9·§20: min_facts_chars·questions_per_case·forms·offense_table_review·first_look_units·sheet_frames — 잎 전부 한 키
+        "synth.case_application",  # D2-0554 ③·D2-0555 ①: name_blocklist(BL 회차 전 null)·copy_max_chars 30·record_evidence_min 「3 중 2」 — casegen_first_look 이 읽음(eval GV4 도 같은 잎)
+        "synth.generated_mcq",  # D2-0555 ①: longest_option_max 0.30 — casegen_first_look 이 읽음(eval GV4 도 같은 잎)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)

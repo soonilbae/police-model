@@ -41,6 +41,9 @@ uses:
   - chunk_confirm2     # D2-0492 ② 「A」: 문답 판 3.5 확인 표본(시드 2)
   - qagen_confirm2
   - sftgen_first_look   # 지시학습 문답 첫 보기 20 자리(sftgen 계약 판 1.1 §15.2 ② — 사람 보고 뒤 소량)
+  - casegen_offense_sheet      # 판례 사안 적용(casegen.md §20 — 쓰임 결정 전 시범만, D2-0561): 죄명 표 시트 → 두 판정
+  - casegen_first_look         # 첫 보기 20 사건(우리 끝점) — 차단 목록·죄명 표 판정 파일·CG4 뒤
+  - casegen_first_look_sheet   # 첫 보기 시트 — pmodel run casegen_first_look_sheet --limit 20
   - rephrase_bulk_pilot_law   # 대량 생성 1단계(D2-0498·D2-0499 — 경찰 핵심 원천만): 시범 몫 → 감사·승인 → 전체(시범 장부 reuse)
   - rephrase_bulk_pilot_admrul
   - rephrase_bulk_pilot_manual

@@ -71,7 +71,7 @@ compute:
                                #   장비(gpus·gpu_memory_gb)는 과제에 따라 바뀌므로, 학습 가능 여부는 후보 관문(screen)이 그때의 이 값으로 이 식을 계산해 판단)
   offline: true                # 실행 중 네트워크 차단(수집·모델 내려받기 단계만 예외). 추천 true. 근거 D2-0034·0043
   network_stages: [collect, fetch_models, rephrase_pilot, qagen_pilot, rephrase_confirm, qagen_confirm, qagen_confirm2, rephrase_rejudge_current, rephrase_rejudge_single, rephrase_rejudge_aligned,
-                   qagen_rejudge_current, qagen_rejudge_single, rephrase_gen_single_call, qagen_gen_single_call, sftgen_first_look,
+                   qagen_rejudge_current, qagen_rejudge_single, rephrase_gen_single_call, qagen_gen_single_call, sftgen_first_look, casegen_first_look,
                    rephrase_bulk_pilot_law, rephrase_bulk_pilot_admrul, rephrase_bulk_pilot_manual, rephrase_bulk_pilot_textbook, rephrase_bulk_pilot_investigation_textbook,
                    rephrase_bulk_core_law, rephrase_bulk_core_admrul, rephrase_bulk_core_manual, rephrase_bulk_core_textbook, rephrase_bulk_core_investigation_textbook,
                    sftgen_bulk_pilot_law, sftgen_bulk_pilot_admrul, sftgen_bulk_pilot_manual, sftgen_bulk_pilot_textbook, sftgen_bulk_pilot_investigation_textbook,
@@ -79,6 +79,7 @@ compute:
                    qagen_bulk_pilot_law, qagen_bulk_pilot_admrul, qagen_bulk_pilot_manual, qagen_bulk_pilot_textbook, qagen_bulk_pilot_investigation_textbook,
                    qagen_bulk_core_law, qagen_bulk_core_admrul, qagen_bulk_core_manual, qagen_bulk_core_textbook, qagen_bulk_core_investigation_textbook, qagen_bulk_pilot_kci, qagen_bulk_core_kci, qagen_bulk_core_precedent,
                    intake_bench]   # intake_bench = 외부 평가 벤치 넷 반입(사람 결정 D2-0572 외부 내려받기 승인 — 허브 고정 판·라이선스 원문만, 한 번 받은 뒤 오프라인; ingest 계약 판 19 §25). 대량 생성 1단계 서른(rephrase·qagen·sftgen 의 *_bulk_pilot_<원천>·*_bulk_core_<원천> — 우리 끝점만, D2-0479 ② 상시 승인, 2026-11-16 D2-0498·D2-0499 — sftgen 몫은 sftgen.bulk_enabled 가 꺼 둠). 네트워크를 허용하는 단계(sftgen_first_look = 지시학습 문답 첫 보기 — 우리 끝점만, D2-0479 ② 상시 승인 · 계약 docs/tools/sftgen.md §12.2)(생성 파일럿 둘 — 원격 끝점만, D2-0441 ②). 판정 다시 하기 다섯(판정 끝점만)·생성 칸 꼴 비교 둘 = 우리 pmodel.toml 끝점에만 닿는 단계 상시 승인(D2-0479 ②, 회차 2 2026-11-15). audit_import·judge_compare·compare 는 원격 0 이라 없음
+                               #   casegen_first_look = 판례 사안 적용 첫 보기 20 사건(우리 끝점만 — 생성·판정 단계 상시 승인 2026-11-14, docs/tools/casegen.md §20 — 2026-11-21 CG3)
                                #   【제안 2026-11-12, 주석만 — 생성 도구 계약 판 2(docs/design/generation-common.md §G5.4·§G15.3), 사람 결정 D2-0441 ②】 생성 파일럿 단계를 더함:
                                #   [collect, fetch_models, rephrase_pilot, qagen_pilot] — 닿는 곳은 끝점 하나(도구 precheck network.endpoint_only). 대량 단계(rephrase·qagen·*_retry)는 다음 회차. 배선 회차가 단계와 함께 실값으로
   extrapolation_alert_factor: 2.0   # 파일럿(표본 실행)에서 외삽한 소요 시간·최대 메모리보다 전체 실행이 이 배수를 넘으면 알림(막지 않음 — 멈출지는 운영자).

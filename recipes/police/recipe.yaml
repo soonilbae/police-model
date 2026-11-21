@@ -3003,6 +3003,102 @@ stages:
           items: sftgen-first-look
           units: sftgen-first-look-units
 
+  # ══ 판례 사안 적용 학습 자료(casegen — 계약 docs/tools/casegen.md §12·§20, 배선 회차 CG3 2026-11-21) ══
+  # 쓰임(학습용·평가용)은 시범 평가 뒤 사람이 정함(D2-0561) — 시범 셋만 배선. 대량(casegen_bulk)·강화학습 과제(casegen_rl)·섞기 편입(경찰 몫 덧붙임 키)은 결정 전이라 배선하지 않음(아래 주석 초안).
+  # 차례(§12 파일럿 순서): casegen_offense_sheet → 두 에이전트 판정 → config.local.yaml casegen.offense_table_review 에 판정 파일 경로·sha
+  #   · 실존 인물 차단 목록(BL 회차 — synth.case_application.name_blocklist 경로·sha) → casegen_first_look(20 사건 — 우리 끝점, compute.network_stages)
+  #   → casegen_first_look_sheet(--limit 를 붙여 실행) → 사람이 첫 보기 시트를 읽음 → 고침 → 두 감사자 판정 → 보고 → 사람이 쓰임 결정.
+  casegen_offense_sheet:                    # 죄명 표 검수 시트(틀 offense_table — 표 40 행마다 현행 근거 조 글). 두 에이전트가 따로 판정(D2-0520 ① 선례 — 계약 §4.3)
+    tool: casegen
+    command: sheet
+    runs:
+      - id: offense_table
+        consumes:
+          statute: "art://prep/law-clean@v14"      # 판 고정(지금 승인 판 — CG1·CG2 건조 실행과 같은 판). 법령 정제를 다시 지으면 판 번호를 올려 적고 시트·판정도 다시
+        params_from_config:
+          frame: casegen.sheet_frames.offense_table
+          seed: synth.generation.seed
+        outputs:
+          sheet: casegen-offense-sheet
+
+  casegen_first_look:                       # 첫 보기 20 사건(계약 §12 — D2-0554 ① 「파일럿 20」) — 네트워크 단계(우리 끝점만 — compute.network_stages, 상시 승인 2026-11-14)
+    tool: casegen                           #   limit 을 설정으로 고정(--limit 없이 돌려도 20 — 자리 190 전부를 실수로 생성하지 않게, sftgen_first_look 선례). 산출은 표본(gen.use = pilot_only — 섞기로 못 넘어감)
+    command: generate                       #   시작 전 거부: 실존 인물 차단 목록이 비면(param_value_missing — BL 회차 전). 죄명 표 판정 파일이 없으면 시작은 하되 모든 판결이 미채택
+    runs:
+      - id: first_look
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미(casegen-first-look.qwen3-5-122b-a10b). 판정은 교차 판정 짝(gpt-oss — judge.paired)
+        consumes:
+          prec: "art://prep/precedent-clean@v13"     # 판 고정(지금 승인 판)
+          statute: "art://prep/law-clean@v14"
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          limit: casegen.first_look_units
+          scope: synth.generation.pilot.scope_value
+          min_facts_chars: casegen.min_facts_chars
+          questions_per_case: casegen.questions_per_case
+          forms: casegen.forms
+          offense_table_review: casegen.offense_table_review
+          name_blocklist: synth.case_application.name_blocklist
+          surrogate_names: clean.tables.surrogate_names       # 정제 가상 표와 같은 파일(바꾸지 않음 — 계약 §9)
+          surrogate_regions: clean.tables.surrogate_regions
+          copy_max_chars: synth.case_application.copy_max_chars
+          record_evidence_min: synth.case_application.record_evidence_min
+          longest_option_max: synth.generated_mcq.longest_option_max
+          near_dup: holdout.near_dup
+          c2_retry: synth.generation.c2_retry
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+          # police_share_extra: sft.mix.police_share_extra_targets — 배선하지 않음(쓰임 결정 D2-0561 전 — 키도 없음. 시범은 시작 전 검사가 요구하지 않음)
+        outputs:
+          items: casegen-first-look
+          units: casegen-first-look-units
+
+  casegen_first_look_sheet:                 # 첫 보기 시트(틀 first_look — 채택 문항·내린 문항·탈락 사건 전부와 탈락 이유를 판결 원문 옆에). 오프라인
+    tool: casegen                           #   ★ 실행: pmodel run casegen_first_look_sheet --limit 20 — 입력이 표본 산출이라 표본 소비자로만 읽음(limit 은 표본 표지 — 행을 줄이지 않음)
+    command: sheet                          #   입력은 첫 보기 generate 의 판 번호로 고정(표본 산출은 승인 별칭이 없음). 첫 보기를 다시 돌리면 아래 두 판 번호를 함께 고침
+    runs:
+      - id: first_look
+        consumes:
+          records: ["art://casegen/casegen-first-look.qwen3-5-122b-a10b@v1"]   # 역할 many(rl 이 여럿을 받음) — 시트는 하나만
+          ledger: "art://casegen/casegen-first-look-units.qwen3-5-122b-a10b@v1"
+          prec: "art://prep/precedent-clean@v13"
+          statute: "art://prep/law-clean@v14"
+        params_from_config:
+          frame: casegen.sheet_frames.first_look
+          seed: synth.generation.seed
+        outputs:
+          sheet: casegen-first-look-sheet
+
+  # ── 주석 초안(쓰임 결정 D2-0561 뒤 — 대량은 casegen.bulk_enabled·경찰 몫 덧붙임 키 sft.mix.police_share_extra_targets 실키·network_stages 와 함께) ──
+  # casegen_bulk:                           # 대량 생성(scope all — gen.use = train). 멈출 기준 셋(계약 §12) 통과 뒤 사람 확인으로만 켬
+  #   tool: casegen
+  #   command: generate
+  #   runs:
+  #     - id: bulk
+  #       enabled_by: casegen.bulk_enabled
+  #       each_model: {list: synth.generation.gen_models, use: generator}
+  #       consumes: (첫 보기와 같음 + reuse: 첫 보기 단위 장부)
+  #       params_from_config: (첫 보기와 같음 — limit 빼고 scope: synth.generation.bulk.scope_value · police_share_extra: sft.mix.police_share_extra_targets)
+  #       outputs: {items: casegen-records, units: casegen-records-units}
+  # casegen_rl:                             # 강화학습 과제(answer_fixed_by = skeleton 꼴만 — 계약 §8.2)
+  #   tool: casegen
+  #   command: rl
+  #   runs:
+  #     - id: rl
+  #       consumes: {records: ["art://casegen/casegen-records.<모델>@v<N>"], verifier: "art://trainset/<검증기 묶음>@approved"}
+  #       params_from_config: {seed: synth.generation.seed}
+  #       outputs: {tasks: casegen-rl-tasks}
+
   # ══ 대량 생성 1단계(사람 결정 D2-0498 · 범위 D2-0499 — 경찰 핵심 원천만, 계획 docs/data/2026-11-16_bulk-generation-plan.md §4) ══
   # 원천마다 단계 하나(each_model 은 단계 안 run 을 모델 이름 하나로 합치므로 원천을 run 으로 나눌 수 없음). 입력 = 조각 승인 판 v3(판 고정 — 시범과 전체가 같은 조각을 읽어야 시범 자리를 재사용)
   #   · 보존 셋 v0.1 판 고정(id-registry-v01@v2·blocklist-v01@v2 — 세 도구 통일, §4.1 f). 한글 파일 행정규칙(admrul-hwp-md-chunks)은 원천 필드 소관부처명이 없어
