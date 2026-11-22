@@ -1,15 +1,15 @@
 {
   "files": {
-    "__init__.py": "54a37e5d111bdf9f69124f886bf5be0eda1b5bcf916b66a6c5210c2187094425",
+    "__init__.py": "634f83751dbc9a58a35df8e5eaa40b20dc14ac9c5576de651147e28716f9d7a4",
     "determinism.py": "16fead2fffc470ce2362d05a9383ea7f0d3def78a6634f5f184e8398524c3d31",
     "forget.py": "bb7b625beb6a489826de3fee6e0355123aaec03e0b5eba276c9ec2ed90b04eba",
     "fsdp.py": "4d63b8ececcc289b2a2dda6fc081b5ef0552fe99954a544a42673e2097ce3f47",
-    "lora.py": "224abcf74ee950706d246197a25a8f16ba6770edae783bfe6af7e9ad55ef5c98",
+    "lora.py": "5030dd53fb5e2de0f7e737080ea1728daddf3e35362bdb98b9d2fb4eaa2750f3",
     "lossfn.py": "ba6a6dd348536594205149198c22935361406e49fda9eac1a5064c83d65c3339",
     "probescore.py": "0b61543ed43c9bbcbca3038f51c36aaf33994b51682f71f6c855b5e4930dc81d",
     "state.py": "f678ae230679523252dd78dac86e75393fe1b98c03afaf6ca4a9a56478a306b8"
   },
   "origin": "packages/pmodel-train/src/pmodel_train",
-  "tree_digest": "8ed1654f950e15f33ea2b655a5090c001cb56a39b714a4b06f9c2e447699d0ff",
-  "version": "tr-6"
+  "tree_digest": "9c2dc81a643b241c2e4c5d470eb7a703df83706b8310e2539236cab2d3c61e3e",
+  "version": "tr-7"
 }

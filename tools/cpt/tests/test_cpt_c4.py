@@ -349,9 +349,9 @@ def test_preflight_command_params(tmp_path):
     for k in ("preflight_check", "early_window_tolerance", "gpu_peak_tflops"):
         got = _pf_fails(checks.precheck({**tr, k: ok[k]}, out, command="train"))
         assert ("params.command_fit", "param_invalid") in got, (k, got)
-    # 정체: 점검 설정 기본값(없음)이면 train 의 params 해시 입력에 칸이 없음, gpu_peak_tflops 는 cache_ignore
+    # 정체: 점검 설정 기본값(없음)이면 train 의 params 해시 입력에 칸이 없음, gpu_peak_tflops 는 정체 안(§15.30 ② — 감사 TT3: MFU 측정값·관문이 기댐)
     ident = checks.params_for_identity(TrainParams.model_validate(ok))
-    assert "gpu_peak_tflops" not in ident and "preflight_check" in ident
+    assert "gpu_peak_tflops" in ident and "preflight_check" in ident
     assert not {"preflight_check", "early_window_tolerance", "mfu_min_required"} & set(
         checks.params_for_identity(TrainParams.model_validate(tr))
     )
@@ -470,7 +470,10 @@ def test_cpu_preflight_end_to_end(c4_world, path):
     assert rep["inputs"] == {"train": FX.ref(root, b)["content_id"], "init": FX.ref(root, init)["content_id"]}
     assert pl["steps_total"] == meas["cpt.phases"]["main"]["steps"] + meas["cpt.phases"]["anneal"]["steps"]
     assert pl["anneal_start_step"] == meas["cpt.phases"]["main"]["steps"] + 1
-    assert pl["device_time"]["seconds"] > 0 and pl["blend_adequacy"]["required_tokens"]["total"] > 0
+    lg = json.loads((art / "logs" / "plan_device_time.json").read_text())  # §15.30 ②: 재개 간격에 기대는 칸은 logs
+    assert "device_time" not in pl and "resume_every_tokens" not in pl and "disk" not in pf["detail"]["⑥"]
+    assert lg["device_time"]["seconds"] > 0 and lg["disk"]["main_run_estimate_bytes"] > 0
+    assert pl["blend_adequacy"]["required_tokens"]["total"] > 0
     assert pl["merge_points"] and pl["eval_points"]["steps"][-1] == pl["steps_total"]
     assert meas["cpt.throughput"]["mfu"] is not None and meas["cpt.plan"] == pl
     assert not any((root / "_partial").glob("*")) if (root / "_partial").exists() else True

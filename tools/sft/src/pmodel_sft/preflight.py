@@ -62,12 +62,13 @@ PLAN_KEYS = (
     "decay_steps",
     "schedule",
     "alarm_points",
-    "resume_every_steps",
-    "resume_saves",
     "tokens",
-    "device_time",
     "preflight",
 )
+#: 재개 간격(resume_every_steps — 실행 열쇠 밖)에 기대는 계획 칸 — plan.json·measure 가 아니라 logs/plan_device_time.json 에(감사 TT3 ·
+#: §30 원칙 ⓐ: 열쇠 밖 설정이 측정값·산출 바이트를 바꾸지 않음). 디스크 어림(재개 상태 유무)·여유(장비 상태)도 같은 파일
+PLAN_LOG_KEYS = ("resume_every_steps", "resume_saves", "device_time")
+PLAN_LOG_NAME = "plan_device_time.json"
 
 
 def _rel(a: float, b: float) -> float:
@@ -531,12 +532,12 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "tok_s": tok_s,
         "mfu": mfu,
         "mfu_rule": mfu_rule,
-        "disk": {
-            "main_run_estimate_bytes": disk_need,
-            "free_bytes": free,
-            "rule": (checks.DISK_RULE_FULL if plan.lora_params is None else checks.DISK_RULE_LORA)
-            + " — 보고만, 본 학습 run 의 env.disk_free 가 판정",
-        },
+    }
+    disk_log = {
+        "main_run_estimate_bytes": disk_need,
+        "free_bytes": free,
+        "rule": (checks.DISK_RULE_FULL if plan.lora_params is None else checks.DISK_RULE_LORA)
+        + " — 보고만, 본 학습 run 의 env.disk_free 가 판정",
     }
     if p.lora is None:
         c8: dict[str, Any] = {
@@ -591,6 +592,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             ]
         )
     plan_doc = _plan_doc(p, plan, sv, k, tok_s, r1)
+    plan_log = {kk: plan_doc.pop(kk) for kk in PLAN_LOG_KEYS}
     pf_measure = {
         "checks": verdict,
         "why": why,
@@ -697,6 +699,14 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     }
     write_json(w.path / "report.json", report)
     write_json(w.path / "plan.json", plan_doc)
+    write_json(
+        w.path / M.LOGS_DIR / PLAN_LOG_NAME,
+        {
+            "scope": "실행 열쇠 밖 값(재개 간격 resume_every_steps)·장비 상태(디스크 여유)에 기대는 계획 칸 — 측정값·plan.json 밖(sft.md §34 ②)",
+            **plan_log,
+            "disk": disk_log,
+        },
+    )
     write_json(
         w.path / M.LOGS_DIR / "step_seconds.json",
         {"scope": "1 회 학습 경로 걸음 시간(저장 제외)", "step_seconds": steps_secs},

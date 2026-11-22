@@ -561,14 +561,17 @@ def _status_lines(a: argparse.Namespace, r: dict) -> list[str]:
                    tx("screen.status.row", stage=s.stage, state=nm("stage_state", s.state)))
         if s.state in ("done", "off"):
             continue
-        if s.problems and not s.runs:      # 계획 단계에서 막힌 단계 — 문제마다 무엇이·다음에 무엇을(「왜」는 pmodel show <단계>)
+        if s.problems and all(x.get("state") == "blocked" for x in s.runs):      # 계획 단계에서 막힌 단계(run 마다 따로 계획해 모두 막힌 단계 포함 — D2-0414 뒤 회귀, 감사 TT6) — 문제마다 무엇이·다음에 무엇을(「왜」는 pmodel show <단계>)
+            pairs = []
             for p in s.problems:
                 pt = _table("problem", p) or {}
                 at = pt.get("at") or tx("screen.at_default")
                 todo = pt.get("todo") or tx(f"exit.{_EXIT.get(p.code, 2)}.todo")
-                out += [tx("screen.status.problem_what", detail=shown(p.message)),
-                        tx("screen.status.problem_todo", todo=todo, at=at, where=shown(p.where)) if p.where else
-                        tx("screen.status.problem_todo_noat", todo=todo)]
+                pairs.append((tx("screen.status.problem_what", detail=shown(p.message)),
+                              tx("screen.status.problem_todo", todo=todo, at=at, where=shown(p.where)) if p.where else
+                              tx("screen.status.problem_todo_noat", todo=todo)))
+            for i, (what, todo_line) in enumerate(pairs):      # 이어진 문제의 「다음에 무엇을」이 같으면 마지막에 한 번만(run 마다 같은 막힘)
+                out += [what, *([todo_line] if i + 1 == len(pairs) or pairs[i + 1][1] != todo_line else [])]
         else:
             out += [tx("screen.status.reason", reason=shown(x)) for x in s.reasons]
         out += [tx("screen.status.next", cmd=c) for c in s.next]

@@ -697,7 +697,8 @@ def test_preflight_5b_pass_and_reject(c5_world):
         m["cpt.preflight"]["checks"]["⑤b"] == "pass"
         and m["cpt.preflight"]["probe_vs_eval"]["agree_share"] >= 0.99
     )
-    assert m["cpt.plan"]["device_time"]["eval_save_basis"]["probe_seconds"] is not None
+    lg = json.loads((root / _status(rd)["report"] / "logs" / "plan_device_time.json").read_text())  # §15.30 ②
+    assert lg["device_time"]["eval_save_basis"]["probe_seconds"] is not None
     bd2 = C4.preflight_bundle(root, bb, ii)
     bd2["params"]["probe"] = FX.ref(root, root / bad["path"].replace("<output>/", ""))
     rd2 = w / "runs-pf5b-bad"

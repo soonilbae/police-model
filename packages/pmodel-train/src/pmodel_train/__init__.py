@@ -13,8 +13,9 @@ tr-5(sft S4b — sft.md §19 tr-5 · §30) = 학습 상태 산출 결정성: ①
 ② determinism.seed_all(torch + 파이썬 random) ③ forget.over(문턱 비교 부동소수 여유 1e-9 %p — forgetting_alarmed 도 씀). cpt 사본은 tr-3 그대로(C6 이 맞춤).
 tr-6(D2-0621 ①② — cpt.md §15.29 · sft.md §33) = ① lora.merged_problems 가 대상 층 전부를 다시 셈(tr-5 까지 표본 층 셋) ② 분할 재개 상태의
 DCP `.metadata` 에 무작위 save_id·부분 산출 절대 경로를 넣지 않음(state.dcp_writer — 분할 train_state 가 실행마다 같은 바이트). cpt·sft 사본 모두 이 판.
+tr-7(감사 TT4 — cpt.md §15.30 · sft.md §34) = lora.merged_problems 가 병합본의 대상 밖 텐서(임베딩 등 동결)도 init 과 바이트 같은지 봄. cpt·sft 사본 모두 이 판.
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-6"
+TRAIN_VERSION = "tr-7"

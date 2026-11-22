@@ -59,10 +59,11 @@ CACHE_IGNORE = (
     "log_level",
     "headroom_share",
     "resume_every_tokens",
-    "gpu_peak_tflops",
     "forgetting_alarm",
     "domain_alarm",
-)  # forgetting_alarm·domain_alarm: 경보는 학습을 멈출 뿐 산출 바이트를 바꾸지 않음(cpt.md §15.8·§15.8a — 인정 값을 적어도 같은 열쇠로 이어 감) · headroom_share·gpu_peak_tflops: 사전 검사·점검 ⑥ MFU 에만 쓰는 장비 값(cpt.md §14.2·§15.12) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12)
+)  # forgetting_alarm·domain_alarm: 경보는 학습을 멈출 뿐 산출 바이트를 바꾸지 않음(cpt.md §15.8·§15.8a — 인정 값을 적어도 같은 열쇠로 이어 감) · headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12, 출발 점검의 재개 간격 계획 칸은 logs — §15.30 ②)
+# gpu_peak_tflops 는 정체 안(§15.30 ② — 감사 TT3): 출발 점검의 MFU 측정값과 학습 관문 edges.preflight_mfu 가 이 값에 기댐. preflight 만 받고 기본 null 이면
+# params 해시에서 빠짐(ADDED_PARAMS_OMIT_IF_DEFAULT) — 학습 명령·끝난 run 의 정체 불변
 OUTDATED: dict[str, str] = {}
 #: 역할 → 산출 타입(cpt.md §15.2·§15.22 ① — types.toml 정본)
 ROLES = {
@@ -1451,7 +1452,7 @@ def lora_type_problems(d: Path, idir: Path | None) -> list[str]:
     """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native·checkpoint_series requires — 회차 LN). checkpoint.json training 의
     공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 꼴도 같은 읽기).
     training 없음 또는 method = full → adapter/ 가 없는지만 · method = lora 이고 adapter_sha256 = null(병합 평균) → adapter/ 가 없는지만 ·
-    그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 · 열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①)."""
+    그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 · 열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①) · 대상 밖 텐서 = init 바이트(tr-7 — 감사 TT4)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
     try:

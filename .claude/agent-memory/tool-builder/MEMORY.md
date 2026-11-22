@@ -128,3 +128,4 @@
 - [project-cpt-c6-ln.md](project-cpt-c6-ln.md) — cpt C6+LN: tr-5 이은 run 걸음 시간 목록 꼴·분할 DCP .metadata UUID·골든 975 파일 대조·포맷 뒤 sed 음성 대조 무음
 - [project-train-tr6.md](project-train-tr6.md) — 공용 엔진 tr-6: DCP storage_meta 쓰개로 None·pickle 경로 조각별(str 검사 무음)·병합 검사 전 층 8B 1~3분
 - [project-mix-v9-mxrw.md](project-mix-v9-mxrw.md) — mix 판 9 MX-rw: config 변경이 재료를 HEAD 에서 깸·뜻 바뀜 골든 등가(0.28)·재작성 입력은 부모 records 로·fx3 기존 실패
+- [project-training-audit-tt-fixes.md](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정체 안·없으면 logs, [compat] 명령 단위, shake_types·status 막힘 분기

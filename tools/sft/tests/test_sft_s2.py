@@ -409,7 +409,9 @@ def test_preflight_base_start_report(pf_base):
         and pl["preflight"] == {"steps": 20, "resume_from_step": 17}
     )
     assert pl["tokens"]["total"] > 0 and 0 < pl["tokens"]["response_share"] < 1
-    assert pl["device_time"]["seconds"] is not None and pl["alarm_points"] is None
+    lg = json.loads((rep_dir / "logs" / "plan_device_time.json").read_text(encoding="utf-8"))  # §34 ②: 재개 간격에 기대는 칸은 logs
+    assert "device_time" not in pl and "resume_saves" not in pl and "disk" not in ms["sft.preflight"]["detail"]["⑦"]
+    assert lg["device_time"]["seconds"] is not None and pl["alarm_points"] is None
     assert (
         ms["sft.throughput"]["mfu"] is not None
         and ms["sft.loss"]["start_response_nll"] == d["③"]["nll"]

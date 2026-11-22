@@ -1348,7 +1348,8 @@ requires = [
                                          #   checkpoint_hf 에 두지 않는 까닭: 생산자 ckpt import 는 이어 학습한 부모가 없어 대조할 「앞 체크포인트」가 없고(무작위·외부 반입), 봉인 단계 도구라 postcheck 를 고칠 수 없음.
   "checkpoint.lora_merged",              # 【확정 2026-11-22 · 회차 LN 이 풂 — cpt(final·merged)·sft(final·point)의 도구 범위 이름 cpt.lora_merged·sft.lora_merged 를 이 이름으로 옮긴 한 커밋】
                                          #   소비자(eval·sft·rl — 병합 가중치를 모델로 읽음): training 이 LoRA(method = lora, adapter_sha256 있음)면 저장된 model/ 의 병합 가중치 = init(부모 — checkpoint.json
-                                         #   init.from_content_id) + (alpha ÷ r) · B · A — 표본 층 셋(대상 층 이름순 첫·가운데·끝)을 adapter/ 로 다시 셈해 공용 엔진 lora.merged_problems 허용식 안(docs/tools/cpt.md §15.26 (마)).
+                                         #   init.from_content_id) + (alpha ÷ r) · B · A — 〔2026-11-22 감사 TT4〕 대상 층 전부(공용 엔진 tr-6)를 adapter/ 로 다시 셈해 lora.merged_problems 허용식 안(docs/tools/cpt.md §15.26 (마)),
+                                         #   그리고 대상 밖 텐서(임베딩·출력 머리·정규화 등 동결)는 init 을 병합본 자료형으로 바꾼 값과 바이트 같음(tr-7 — cpt.md §15.30 ③).
                                          #   전체 학습·병합 평균(adapter_sha256 = null)이면 adapter/ 가 없는지만. 읽는 칸은 위 checkpoint_hf 주석의 「공통 칸」뿐(배율은 다시 셈).
   "checkpoint.lora_adapter_shape",       # 【확정 2026-11-22 · 회차 LN 이 같은 커밋에서 풂(도구 범위 cpt.lora_adapter_shape·sft.lora_adapter_shape 를 옮김)】 LoRA 면 adapter/ 의 열쇠 집합 =
                                          #   init 가중치에서 대상 규칙(training.lora.targets)으로 고른 층 × {A, B}, 모양 = (r, d_in)·(d_out, r), adapter/adapter_model.safetensors 의 sha256 = training.adapter_sha256,

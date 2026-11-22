@@ -34,6 +34,7 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "early_window_tolerance",
     "mfu_min_required",
     "lora",
+    "gpu_peak_tflops",  # §15.30 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
 )
 #: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로)
 COMMANDS = ("train", "stable", "pretrain", "preflight")
@@ -296,7 +297,7 @@ class TrainParams(BaseModel):
         default=None,
         gt=0,
         json_schema_extra={
-            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops — D2-0580 후보: A100 312 · H200 989). 점검 ⑥ MFU = 6 × 매개변수 × tok/s ÷ (num_gpus × 이 값 × 10¹²). 장비 값이라 cache_ignore(cpt.md §14.2). preflight 명령 필수, 다른 명령은 받지 않음"
+            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops — D2-0580 후보: A100 312 · H200 989). 점검 ⑥ MFU = 6 × 매개변수 × tok/s ÷ (num_gpus × 이 값 × 10¹²). 실행 열쇠 안(cpt.md §15.30 ② — MFU 측정값·학습 관문 edges.preflight_mfu 가 이 값에 기댐). preflight 명령 필수, 다른 명령은 받지 않음"
         },
     )
     mfu_min_required: float | None = Field(

@@ -440,10 +440,12 @@ def shake_types(core: Path, types: list[str]) -> None:
         assert m, f"types.toml 에 {ty} 가 없음"
         end = re.search(r"(?m)^\[", s[m.end() :])
         block = s[m.end() : m.end() + end.start()] if end else s[m.end() :]
-        if re.search(r"(?m)^requires = \[\n", block):
+        if re.search(r"(?m)^requires = \[", block):
+            # 여러 줄 꼴(`requires = [` 줄바꿈)·한 줄 꼴(`requires = []`·`requires = ["a"]  # …`) 모두 — 여는 괄호 바로 뒤에
+            # 끼워 넣는다(TOML 배열은 끝 쉼표 허용). 한 줄 꼴에 둘째 `requires` 를 더하면 중복 키로 타입 사전 전체를 못 읽음(감사 TT5)
             s = (
                 s[: m.end()]
-                + re.sub(r"(?m)^(requires = \[)\n", r'\1\n  "zz.fx_probe",\n', block, count=1)
+                + re.sub(r"(?m)^requires = \[", 'requires = ["zz.fx_probe", ', block, count=1)
                 + s[m.end() + len(block) :]
             )
         else:

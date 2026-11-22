@@ -33,6 +33,7 @@ ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "alarm_points",
     "alarm_judge",
     "pilot_gate",
+    "gpu_peak_tflops",  # §34 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
 )
 COMMANDS = ("train", "train-part", "preflight")
 #: 제어·이음 입력(학습 자체를 정하지 않는 입력) — 대조 열쇠(params_digest·pilot_digest)에서 뺌(sft.md §12 「대조 열쇠 둘」 — 조각 사슬의 앞뒤 조각·파일럿과 본 run 이
@@ -293,7 +294,7 @@ class SftParams(BaseModel):
         default=None,
         gt=0,
         json_schema_extra={
-            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU 보고용), 다른 명령은 받지 않음 · cache_ignore"
+            "doc": "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU), 다른 명령은 받지 않음 · 실행 열쇠 안(sft.md §34 ② — MFU 측정값이 이 값에 기댐)"
         },
     )
     mfu_report_below: float | None = Field(

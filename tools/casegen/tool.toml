@@ -36,6 +36,11 @@ include = ["tools/casegen/src", "tools/casegen/pack"]   # 생성기 묶음(skill
                                       #   증거(2026-11-21): 같은 fixture 로 기준 커밋(6960e40) 소스와 이 회차 소스의 `sheet --frame offense_table` 산출 id 가 같고(ab37b19a7112) 파일 바이트가 같음(경로가 든 logs/run_context.json 만 다름).
                                       #   검사 cg-check-4(피해자 특정 꼴 k6 조건부 면제 — §24.8)도 casecheck.py·cgreq.py 만 고침 — 같은 fixture 로 sheet 산출 id 같음(ab37b19a7112, 실행 시간·메모리 measure 만 다름).
                                      #   generate·rl 은 목록에 넣지 않음(출력이 바뀜 — 시범은 다시 돌림). first_look 틀은 같은 sheet 명령이지만 generate 산출을 입력으로 받아 입력이 바뀌면 호환이 아님(성분 비교)
+                                     #   〔2026-11-22 감사 TT10 — 범위〕 spine 의 호환 단위는 명령이라 틀(frame)로 좁힐 수 없다. 이 선언의 바이트 증거는 **offense_table 틀뿐**이고 first_look 틀은 증거가 아니라
+                                     #   「옛 산출 없음」으로만 성립한다: ① 선언 때 sheet 산출은 offense_table 하나(casegen-offense-sheet ee161b2352d8 ㉠ output/casegen — first_look 시트 0)
+                                     #   ② 같은 fixture 로 기준 커밋(6960e40) 소스의 generate 산출 하나를 두고 옛 소스는 first_look 시트를 내지만, 이 회차 소스는 입력부터 거부함
+                                     #   (inputs.ledger_plan — 뼈대가 바뀌어 다시 지은 배정 지문이 장부와 다름 · input_invalid) — 옛 generate 산출로 만든 first_look 시트는 호환이 **아님**.
+                                     #   그래서 **first_look 시트 산출이 하나라도 생긴 뒤 casegen 소스를 고치면** 그 회차가 first_look 바이트 증거를 더하거나 commands 에서 "sheet" 를 빼야 한다.
 compatible_from = 1
 commands = ["sheet"]
 

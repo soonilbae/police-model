@@ -3,6 +3,7 @@
 
   state-keys <model.pt>                  재개 상태의 모델 몫 열쇠(어댑터 A·B 만이어야 함)
   dcp-keys <상태 폴더>                    분할 재개 상태(DCP)의 모델 몫 열쇠
+  opt-wd <상태 폴더>                      재개 상태 옵티마이저 param_groups 의 weight_decay(한 장 optim.pt · 분할 DCP)
   nontarget <산출 model/> <init model/> <targets>   대상 층 밖 텐서가 init 과 같은 bf16 값인지 · 대상 층 텐서는 달라졌는지
   module <작업 폴더>                     공용 엔진 lora 모듈 단위 대조(B = 0 → 기반과 같음 · 기울기는 A·B 만 · 전역 난수 소비 없음 · 같은 씨앗 같은 A ·
                                          병합 손실 = 어댑터 손실 · 배율 빠진 병합 → merged_problems 가 잡음 · 어댑터 모양 검사)
@@ -38,6 +39,24 @@ def dcp_keys(d: str) -> dict:
     md = FileSystemReader(d).read_metadata()
     keys = sorted(k for k in md.state_dict_metadata if k.startswith("model."))
     return {"model_keys": keys}
+
+
+def opt_wd(d: str) -> dict:
+    """재개 상태의 옵티마이저 param_groups weight_decay 목록(D2-0611 — LoRA 어댑터 0 · 전체 학습 0.1)."""
+    import tempfile  # noqa: PLC0415
+
+    import torch  # noqa: PLC0415
+
+    dd = Path(d)
+    if (dd / "optim.pt").exists():
+        groups = torch.load(dd / "optim.pt", map_location="cpu", weights_only=True)["param_groups"]
+    else:
+        from torch.distributed.checkpoint.format_utils import dcp_to_torch_save  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as td:
+            dcp_to_torch_save(str(dd), str(Path(td) / "s.pt"))
+            groups = torch.load(Path(td) / "s.pt", map_location="cpu", weights_only=False)["optim"]["param_groups"]
+    return {"weight_decay": [float(g["weight_decay"]) for g in groups]}
 
 
 def nontarget(model_dir: str, init_dir: str, targets: str) -> dict:
@@ -117,6 +136,22 @@ def module(work: str) -> dict:
     shapes = LR.safetensors_shapes(td / "base")
     res["shape_ok"] = LR.adapter_shape_problems(td / "adapter", spec, shapes, check="s") == []
     res["merged_ok"] = LR.merged_problems(td / "merged", td / "base", td / "adapter", spec, check="m") == []
+    # tr-7(감사 TT4) 음성 대조: 병합본의 대상 밖 텐서(임베딩)만 오염 → merged_problems 가 그 텐서 이름 한 줄로 잡음
+    import shutil  # noqa: PLC0415
+
+    from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+    shutil.copytree(td / "merged", td / "outside")
+    emb = "model.embed_tokens.weight"
+    for f in sorted((td / "outside").glob("*.safetensors")):
+        t = load_file(str(f))
+        if emb in t:
+            t[emb] = t[emb] + 0.25
+            save_file(t, str(f), metadata={"format": "pt"})
+    got_o = LR.merged_problems(td / "outside", td / "base", td / "adapter", spec, check="m")
+    res["outside_caught"] = any("대상 밖 텐서" in x and emb in x for x in got_o) and not any(
+        "다름(최대 차" in x for x in got_o
+    )
     noscale = LR.LoraSpec(r=4, alpha=4.0, targets="all_linear", dropout=0.0)
     ref.load_state_dict(LR.merged_state_dict(m.state_dict(), noscale), strict=True)
     ref.save_pretrained(td / "bad")
@@ -129,7 +164,7 @@ def module(work: str) -> dict:
 
 def main() -> int:
     cmd, *args = sys.argv[1:]
-    fn = {"state-keys": state_keys, "dcp-keys": dcp_keys, "nontarget": nontarget, "module": module}[cmd]
+    fn = {"state-keys": state_keys, "dcp-keys": dcp_keys, "opt-wd": opt_wd, "nontarget": nontarget, "module": module}[cmd]
     print(json.dumps(fn(*args)))  # noqa: T201
     return 0
 

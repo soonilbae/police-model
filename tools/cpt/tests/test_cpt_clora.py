@@ -237,6 +237,7 @@ def test_lora_module_unit(tmp_path):
     assert res["a_deterministic"] and res["a_seed_differs"] and res["grads_only_ab"] and res["grad_count"] == 28
     assert res["merge_rel"] < 1e-4 and res["shape_ok"] and res["merged_ok"], res
     assert res["noscale_caught"] and res["wrong_r_caught"] and res["p_a"][0] == res["p_a"][1]
+    assert res["outside_caught"], res  # tr-7(감사 TT4) — 대상 밖 텐서(임베딩) 오염을 잡고 대상 층 줄은 내지 않음
 
 
 @pytest.fixture(scope="module")
@@ -503,6 +504,25 @@ def test_cpu_lora_stable_then_pretrain_equals_uninterrupted(lora_chain, path):
                 check=False,
             )
             assert r.returncode == 0, (role, r.stdout[-3000:])
+
+
+def test_weight_decay_lora_zero_full_unchanged():
+    """D2-0611 · cpt.md §15.24 ④ — LoRA 어댑터 감쇠 0, 전체 학습은 OPT_V1 0.1 그대로."""
+    from pmodel_cpt.engines import hf as H  # noqa: PLC0415
+
+    assert H.OPT_V1["weight_decay"] == 0.1
+    assert H.weight_decay_for(None) == 0.1
+    assert H.weight_decay_for(object()) == 0.0
+
+
+@needs_hf
+@pytest.mark.slow
+@pytest.mark.parametrize("path", ["single", "fsdp"])
+def test_cpu_lora_state_optimizer_weight_decay_zero(lora_chain, path):
+    """LoRA stable 재개 상태의 옵티마이저 param_groups weight_decay = 0(한 장 optim.pt · 분할 DCP 모두 — D2-0611)."""
+    root, s = lora_chain[path]
+    wd = _hf("opt-wd", str(root / s["b"]["train_state"] / "state"), cwd=root)["weight_decay"]
+    assert wd and all(v == 0.0 for v in wd), wd
 
 
 @needs_hf
