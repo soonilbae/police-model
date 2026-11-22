@@ -7231,6 +7231,448 @@ stages:
         outputs:
           binidx: blend-pilot-qwen3-4b
 
+  # ══ 사전학습 cpt — 4B 학습률 탐침 · 시범 2×2 의 사전학습 · 본 CPT(배선 회차 CP-w 2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §10 · 계약 docs/tools/cpt.md §15.31) ══
+  #   출발 = 4B 기반(model-ckpt.<base_model.primary>@gate_passed) · 망각 문항 = A0-w 의 forgetting_probe base run 산출을 판 고정(@v1 — 같은 init 의 학습이 같은 문항·같은 기준 점수, cpt.md §15.15).
+  #     ★ 판 번호는 산출이 생긴 뒤 확인해 고침: probe 를 표본(--limit — 파일럿 먼저 규칙)으로 먼저 돌리면 표본이 v1 이 되고(표본 입력은 학습이 input_is_sample 로 거부),
+  #       전체 산출은 v2 이상 — 전체 산출을 승인한 뒤 `pmodel show forgetting_probe` 의 판 번호로 아래 forgetting-probe 참조 11 곳을 한꺼번에 고침(레시피 시험이 11 곳이 같은지 봄 · 아직 돈 run 이 없어 낡음 없음).
+  #   학습 자료 = 되새김 0 blend(D2-0603 ① — 시범 2×2 의 사전학습 둘 모두 같은 자료, D2-0590·D2-0592): 학습률 탐침·본 CPT = blend_main 산출 · 시범 = blend_pilot 산출.
+  #   장비 = config compute 그대로(A100 80GB PCIe ×2 — 계획 §3): 전체 학습 = FSDP2 두 장(num_gpus ← compute.gpus) · LoRA = 한 장(num_gpus 를 싣지 않음 = 기본 1) — 시드 둘을 장마다 하나씩 동시에:
+  #     `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_pilot_lora --run s1` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run cpt_pilot_lora --run s2`. 장 수는 점검 대조 칸이라 LoRA 를 두 장으로 바꾸면 그 점검부터 다시.
+  #   갈래마다 다른 값(탐침 점·바닥 후보·둘째 시드·LoRA 일정)은 config cpt.training.arms(레시피 리터럴 금지 — 정본과 같은지 레시피 시험 test_recipe_cpt_wiring 이 묶음).
+  #   학습 중 경보(망각·개발 기출)가 울리면 그 run 이 재개 상태를 쓰고 멈춤 → 사람이 보고 계속하려면 config.local.yaml 의 cpt.training.forgetting_alarm(또는 domain_alarm).acknowledged_until_tokens 에
+  #     그 지점 토큰을 적고 같은 명령(경보 덩이는 cache_ignore — 같은 열쇠로 이어 감). ★ 모든 학습 run 이 같은 덩이를 읽으므로 그 run 이 끝나면 인정 값을 지움(다음 run 의 경보가 꺼진 채 시작하지 않게).
+  #   차례(계획 §2 W7·W8·W9·W14 — 사람 확인: 점검 승인 · 학습률 고르기 · 일정 유지 끝 승인 · 바닥 고르기): cpt_preflight_main → 승인 → cpt_lr_probe(셋) → 개발 평가(EV-w) → 사람이 cpt.training.lr_peak →
+  #     cpt_preflight_pilot · cpt_preflight_pilot_lora → 승인 → cpt_pilot_full_s1_stable → 승인 → cpt_pilot_full_s1_floor(셋) → 개발 평가 → 사람이 cpt.decay_floor →
+  #     cpt_pilot_full_s2 · cpt_pilot_lora(s1 ‖ s2) → (시범 지시학습·평가 — S5·EV-w) → 사람 확인 → cpt_main.
+  cpt_preflight_main:                 # 출발 전 점검(본 자료의 1/50 — cpt.md §15.9). 학습률 탐침 셋과 본 CPT 가 이 점검의 승인을 받음(같은 학습 자료·init·장비 쪽 칸 — edges.preflight_same)
+                                      #   승인 = D2-0562 의 「필요 토큰 × 장비 시간」 확인 자리. 정점 학습률은 고르기 전이라 점검은 cpt.training.preflight.lr_peak 로 돎(lr_peak 를 싣지 않음)
+    tool: cpt
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-main-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.schedule
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-main-qwen3-4b
+
+  cpt_lr_probe:                       # 학습률 탐침 셋(D2-0563 ③ — cpt.md §15.10): 본 자료 main 구간 앞 cpt.training.lr_probe_tokens · 일정 warmup_stable(감쇠·바닥 없음) · 점마다 run 하나
+                                      #   입력 점검 = 본 자료의 승인된 점검(일정 칸은 대조 밖 — §15.2). 평가 = final 을 eval 이 읽음(EV-w) → 사람이 cpt.training.lr_peak 를 고름(도메인 이득·망각 함께)
+                                      #   망각 문항·평가 지점·경보를 받지 않음(train — 탐침은 망각을 eval 로 재서 보고할 뿐 멈추지 않음)
+    tool: cpt
+    command: train
+    runs:
+      - id: lr_probe_1   # 점 = cpt.lr_peak_candidates 의 첫째
+        consumes:
+          train: "art://mix/blend-main-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-main-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.training.arms.lr_probe_1.lr_peak
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-1-qwen3-4b
+          trace: cpt-lr-probe-1-trace-qwen3-4b
+      - id: lr_probe_2   # 점 = cpt.lr_peak_candidates 의 둘째
+        consumes:
+          train: "art://mix/blend-main-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-main-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.training.arms.lr_probe_2.lr_peak
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-2-qwen3-4b
+          trace: cpt-lr-probe-2-trace-qwen3-4b
+      - id: lr_probe_3   # 점 = cpt.lr_peak_candidates 의 셋째
+        consumes:
+          train: "art://mix/blend-main-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-main-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.training.arms.lr_probe_3.lr_peak
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-3-qwen3-4b
+          trace: cpt-lr-probe-3-trace-qwen3-4b
+
+  cpt_preflight_pilot:                # 출발 전 점검 — 시범 자료(전체 학습). 시범 전체 CPT(첫 시드 stable·바닥 탐침·둘째 시드)가 이 점검의 승인을 받음
+    tool: cpt
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.schedule
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-pilot-qwen3-4b
+
+  cpt_preflight_pilot_lora:           # 출발 전 점검 — 시범 자료(LoRA · 한 장). LoRA 는 자기 점검이 필요(대조 칸에 training_method·lora — cpt.md §15.24 ⑦) · 점검 ⑨ 병합 동일성
+                                      #   num_gpus 를 싣지 않음(= 1) — LoRA run 둘과 같은 장 수. 한 장으로: `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_preflight_pilot_lora`
+    tool: cpt
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-pilot-lora-qwen3-4b
+
+  cpt_pilot_full_s1_stable:           # 시범 전체 CPT 첫 시드의 앞부분(예열 → 일정 유지 끝 A − 1 — cpt.md §15.2·§15.10 ①). 감쇠 바닥을 받지 않으므로 바닥을 정하기 전에 돎
+                                      #   산출 train_state = 바닥 탐침 셋의 출발점(승인 뒤) · points = 앞부분 평가 지점(학습 곡선의 출발 — S5) · 학습 중 경보 둘
+    tool: cpt
+    command: stable
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.training.lr_peak
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+        outputs:
+          trace: cpt-pilot-full-s1-stable-trace-qwen3-4b
+          points: cpt-pilot-full-s1-stable-points-qwen3-4b
+          train_state: cpt-pilot-full-s1-state-qwen3-4b
+
+  cpt_pilot_full_s1_floor:            # 감쇠 바닥 탐침 셋(cpt.md §15.10 ②) — 첫 시드 stable 의 상태에서 시범 자료의 감쇠 구간 전부를 바닥 후보마다(zero 0 · hundredth 1% · tenth 10%)
+                                      #   eval 이 같은 개발 평가로 잼 → 사람이 cpt.decay_floor 를 고름. **고른 후보의 산출이 곧 시범 전체 CPT 첫 시드의 결과**(탐침을 버리지 않음 — 지시학습 S5 가 그 산출을 받음)
+    tool: cpt
+    command: pretrain
+    runs:
+      - id: zero
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+          resume_from: "art://cpt/cpt-pilot-full-s1-state-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.training.lr_peak
+          decay_floor: cpt.training.arms.floor_zero.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-full-s1-floor-zero-qwen3-4b
+          trace: cpt-pilot-full-s1-floor-zero-trace-qwen3-4b
+          points: cpt-pilot-full-s1-floor-zero-points-qwen3-4b
+          merged: cpt-pilot-full-s1-floor-zero-merged-qwen3-4b
+      - id: hundredth
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+          resume_from: "art://cpt/cpt-pilot-full-s1-state-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.training.lr_peak
+          decay_floor: cpt.training.arms.floor_hundredth.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-full-s1-floor-hundredth-qwen3-4b
+          trace: cpt-pilot-full-s1-floor-hundredth-trace-qwen3-4b
+          points: cpt-pilot-full-s1-floor-hundredth-points-qwen3-4b
+          merged: cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b
+      - id: tenth
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+          resume_from: "art://cpt/cpt-pilot-full-s1-state-qwen3-4b@approved"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.training.lr_peak
+          decay_floor: cpt.training.arms.floor_tenth.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-full-s1-floor-tenth-qwen3-4b
+          trace: cpt-pilot-full-s1-floor-tenth-trace-qwen3-4b
+          points: cpt-pilot-full-s1-floor-tenth-points-qwen3-4b
+          merged: cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b
+
+  cpt_pilot_full_s2:                  # 시범 전체 CPT 둘째 시드(처음부터 끝까지 — 고른 바닥 cpt.decay_floor · 데이터 순서 시드만 다름, stop_rule.pilot_seeds = 2). 바닥이 정해지기 전에는 param_value_missing 으로 시작하지 않음
+    tool: cpt
+    command: pretrain
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.arms.full_seed_2_schedule
+          lr_peak: cpt.training.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-full-s2-qwen3-4b
+          trace: cpt-pilot-full-s2-trace-qwen3-4b
+          points: cpt-pilot-full-s2-points-qwen3-4b
+          merged: cpt-pilot-full-s2-merged-qwen3-4b
+
+  cpt_pilot_lora:                     # 시범 LoRA CPT 시드 둘(2×2 의 (2)(3) 이 함께 받음 — cpt.md §15.24 ⑪). 출발 설정 cpt.lora_arm(R16-4) · 바닥 = 고른 cpt.decay_floor(바닥 탐침을 다시 하지 않음)
+                                      #   시드 = 전체 CPT 와 짝(s1 = 첫 시드 · s2 = 둘째 시드 — 같은 시퀀스 순서) · 한 장씩(num_gpus 를 싣지 않음)
+    tool: cpt
+    command: pretrain
+    runs:
+      - id: s1   # CUDA_VISIBLE_DEVICES=0
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-lora-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          lr_peak: cpt.lora_arm.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-lora-s1-qwen3-4b
+          trace: cpt-pilot-lora-s1-trace-qwen3-4b
+          points: cpt-pilot-lora-s1-points-qwen3-4b
+          merged: cpt-pilot-lora-s1-merged-qwen3-4b
+      - id: s2   # CUDA_VISIBLE_DEVICES=1
+        consumes:
+          train: "art://mix/blend-pilot-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-pilot-lora-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_2_schedule
+          lr_peak: cpt.lora_arm.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-pilot-lora-s2-qwen3-4b
+          trace: cpt-pilot-lora-s2-trace-qwen3-4b
+          points: cpt-pilot-lora-s2-points-qwen3-4b
+          merged: cpt-pilot-lora-s2-merged-qwen3-4b
+
+  cpt_main:                           # 본 CPT(W14 — 승인된 본 blend 한 바퀴, 되새김 0) · 전체 학습 · 고른 학습률·바닥. 시범 보고 뒤 사람 확인(계획 §2 W12)에 돌림 — 경보 시 멈춤·인정
+    tool: cpt
+    command: pretrain
+    runs:
+      - id: qwen3-4b
+        consumes:
+          train: "art://mix/blend-main-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          preflight: "art://cpt/cpt-preflight-main-qwen3-4b@approved"
+          probe: "art://eval/forgetting-probe.qwen3-4b-base@v1"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.training.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.training.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+        outputs:
+          final: cpt-main-qwen3-4b
+          trace: cpt-main-trace-qwen3-4b
+          points: cpt-main-points-qwen3-4b
+          merged: cpt-main-merged-qwen3-4b
+
 
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).

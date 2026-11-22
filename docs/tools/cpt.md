@@ -458,11 +458,11 @@ network = false
 
 ### 15.10 학습률 탐침 · 감쇠 바닥 탐침 · 파일럿 자료(D2-0563 ③ · config `cpt.decay_floor` — 〔PT1·PT2〕 순서를 하나로)
 
-- **학습률**(〔PT2〕): `cpt.lr_peak_candidates` 의 점마다 `train` 한 run — **본 학습 자료**(승인된 본 blend 산출)의 main 구간 앞 `lr_probe_tokens` 토큰(정수 `budget_tokens`), 일정 = **`warmup_stable`**(§15.4 — 예열 W 는 이 run 의 T 로, 감쇠 없음, 바닥 없음), 입력 `preflight` = 본 자료의 승인된 점검(일정 칸은 대조 밖 — §15.2). 탐침 평가 = `final` 을 eval 이 읽어 도메인 개발 평가·망각 감시(경보 벤치 + HRM8K 보고)로 잼(0 지점 = init). 고르는 일은 사람(「도메인 이득·망각 함께 보고 선택」) → config `cpt.training.lr_peak`. 레시피에 리터럴을 둘 수 없으므로 점마다 갈래 덮어쓰기 자리(`experiments.arm_params.lr_probe_<n>.lr_peak` — mix.md §19.3 ⑤ 와 같은 장치)로 넘기고, 일정은 탐침 셋이 같은 덩이 하나(`budget_tokens` = `cpt.training.lr_probe_tokens` 의 값, `decay = warmup_stable`, 나머지 칸은 `cpt.training.schedule` 과 같음)를 받음 — 레시피는 덩이에 잎을 끼우지 못하므로(spine `cfg_get`) 덩이를 통째로 두는 자리 이름은 배선 회차가 정함(그 덩이와 `cpt.training.schedule` 의 같은 칸이 갈라지지 않는지 배선 시험). 한계: v1 은 이득 절반·망각 정점이 첫 0.027B 에 있었는데(분석 §5.3) 탐침은 끝(약 0.05B) 하나만 잼 — 이른 지점은 파일럿의 `points`(0.025B·0.05B·0.1B…)가 보임.
+- **학습률**(〔PT2〕): `cpt.lr_peak_candidates` 의 점마다 `train` 한 run — **본 학습 자료**(승인된 본 blend 산출)의 main 구간 앞 `lr_probe_tokens` 토큰(정수 `budget_tokens`), 일정 = **`warmup_stable`**(§15.4 — 예열 W 는 이 run 의 T 로, 감쇠 없음, 바닥 없음), 입력 `preflight` = 본 자료의 승인된 점검(일정 칸은 대조 밖 — §15.2). 탐침 평가 = `final` 을 eval 이 읽어 도메인 개발 평가·망각 감시(경보 벤치 + HRM8K 보고)로 잼(0 지점 = init). 고르는 일은 사람(「도메인 이득·망각 함께 보고 선택」) → config `cpt.training.lr_peak`. 레시피에 리터럴을 둘 수 없으므로 점마다 갈래 덮어쓰기 자리(`experiments.arm_params.lr_probe_<n>.lr_peak` — mix.md §19.3 ⑤ 와 같은 장치)로 넘기고〔배선 CP-w — 자리는 `cpt.training.arms.lr_probe_<n>.lr_peak`·덩이 `cpt.training.arms.lr_probe_schedule`, §15.31 ② (가)〕, 일정은 탐침 셋이 같은 덩이 하나(`budget_tokens` = `cpt.training.lr_probe_tokens` 의 값, `decay = warmup_stable`, 나머지 칸은 `cpt.training.schedule` 과 같음)를 받음 — 레시피는 덩이에 잎을 끼우지 못하므로(spine `cfg_get`) 덩이를 통째로 두는 자리 이름은 배선 회차가 정함(그 덩이와 `cpt.training.schedule` 의 같은 칸이 갈라지지 않는지 배선 시험). 한계: v1 은 이득 절반·망각 정점이 첫 0.027B 에 있었는데(분석 §5.3) 탐침은 끝(약 0.05B) 하나만 잼 — 이른 지점은 파일럿의 `points`(0.025B·0.05B·0.1B…)가 보임.
 - **모델마다 같은 격자·같은 기준**(분석 §6 — v1 은 학습률 8배 차가 모델 비교에 섞였음): 비교 학습 후보마다 같은 세 점. **Gemma** 는 판 3 엔진(소프트캡을 지키는 손실 — 점검 ①)으로 다시 잰 값만 씀(D2-0563 ⑧).
 - **감쇠 바닥**(`decay_floor = probe` → 0·1%·10% — 〔PT1〕 순환을 끊은 순서): 본 크기·실제 감쇠 길이에서 정한다(D2-0029 「LR·감쇠는 본 크기에서」).
   1. 파일럿 B1 **첫 시드**를 `stable` 로 일정 유지 구간 끝(A − 1)까지 — 바닥을 받지 않으므로 바닥이 정해지기 전에 돈다. 산출 `state`.
-  2. 바닥 후보마다 `pretrain` + `resume_from: <그 state>` — **파일럿 자료의 감쇠 구간 전부**(A…T)를 그 바닥으로(갈래 덮어쓰기 `experiments.arm_params.floor_<zero|hundredth|tenth>.decay_floor`). 탐침 길이에 새 키 없음 — 감쇠 길이는 학습 자료가 정함(§15.4). 셋 다 `final`·`merged`·`points` 를 내고 eval 이 같은 개발 평가로 잼.
+  2. 바닥 후보마다 `pretrain` + `resume_from: <그 state>` — **파일럿 자료의 감쇠 구간 전부**(A…T)를 그 바닥으로(갈래 덮어쓰기 ~~`experiments.arm_params.floor_<zero|hundredth|tenth>.decay_floor`~~ → 〔배선 CP-w〕 `cpt.training.arms.floor_<…>.decay_floor` — §15.31). 탐침 길이에 새 키 없음 — 감쇠 길이는 학습 자료가 정함(§15.4). 셋 다 `final`·`merged`·`points` 를 내고 eval 이 같은 개발 평가로 잼.
   3. 사람이 고름 → config `cpt.decay_floor`. **고른 후보의 산출이 곧 파일럿 B1 첫 시드의 결과**(같은 학습 — 탐침을 버리지 않음). B1 둘째 시드와 본 CPT 는 고른 바닥으로 `pretrain`(처음부터 끝까지).
   - 잠정 바닥값은 **두지 않는다**: 바닥을 쓰는 첫 run 이 위 2 의 탐침 자체이고, 그 앞 run(출발 점검·학습률 탐침·`stable`)은 바닥을 받지 않으므로 기다릴 값이 없다. 비용 = 감쇠 구간 둘을 더 돎(㉠ 어림 — 파일럿 약 10.5~13억 토큰의 20% × 2 = 약 4.2~5.2억 토큰, 계획 초안 §2.4 의 A100 ×2 8B 추정 처리량 약 4,400 tok/s 로 약 1.1~1.4일; 파일럿 크기는 아래 식, 필요 토큰은 분석 §11 안 B 38.3억~47.4억 × Qwen3-8B 1.10배). 짧은 감쇠(예 0.05B)로 재면 약 0.7일 덜 들지만 실제보다 가파른 감쇠에서 고른 값을 늘려 써야 해서 고르지 않음(설계 범위).
   - 처음 문안·옛 서술과의 관계: 계획 본문 P8 「짧은 재워밍 → 감쇠 바닥은 P6 probe 결과」(재가열은 D2-0563 ④ 로 금지, P6 대리 탐침은 혼합 순위만 — D2-0029)와 계획 초안 §2.6·§4 의 「3주차 본 크기 바닥 탐침」은 이 순서로 대체(3주차 본 크기 탐침 = 학습률만). rebuild-plan.md P8·P7.5 본문을 같은 커밋에서 고침.
@@ -729,7 +729,7 @@ network = false
 | `lora` | `{r: int ≥ 1, alpha: float > 0, targets: enum all_linear·attention·qv, dropout: float [0, 1)}` \| null | null(= 칸 없음 — `ADDED_PARAMS_OMIT_IF_DEFAULT` 에 더해 옛 run 정체 보존) | `cpt.lora_arm.adapter` | 안 |
 
 - `training_method = lora` ⇔ `lora` 가 있음 — 어긋나면 `param_invalid`. `targets`: `all_linear` = 각 층의 주의 q·k·v·o + MLP gate·up·down(임베딩·출력 머리·정규화 제외) · `attention` = q·k·v·o · `qv` = q·v. C-lora 는 열린 결정 Q2-218 ② 의 답 값을 먼저 구현하고 나머지는 `param_value_not_implemented` 로 둬도 된다.
-- 정점 학습률은 기존 독립 파라미터 `lr_peak`(§15.12) ← `cpt.lora_arm.lr_peak`(1e-4). 일정 덩이는 `cpt.training.schedule` 과 같고 `grad_accum` 만 `cpt.lora_arm.grad_accum` — 레시피는 덩이에 잎을 끼우지 못하므로(spine `cfg_get`) 배선 회차가 학습률 탐침 일정 덩이(§15.10)와 같은 방식으로 LoRA 갈래 일정 덩이 자리를 정하고, 「`grad_accum` 밖 칸이 `cpt.training.schedule` 과 같다」를 배선 시험으로 묶는다(값이 두 곳에서 갈라지지 않게).
+- 정점 학습률은 기존 독립 파라미터 `lr_peak`(§15.12) ← `cpt.lora_arm.lr_peak`(1e-4). 일정 덩이는 `cpt.training.schedule` 과 같고 `grad_accum` 만 `cpt.lora_arm.grad_accum` — 레시피는 덩이에 잎을 끼우지 못하므로(spine `cfg_get`) 배선 회차가 학습률 탐침 일정 덩이(§15.10)와 같은 방식으로 LoRA 갈래 일정 덩이 자리를 정하고〔배선 CP-w — `cpt.training.arms.lora_seed_<k>_schedule`, §15.31〕, 「`grad_accum` 밖 칸이 `cpt.training.schedule` 과 같다」를 배선 시험으로 묶는다(값이 두 곳에서 갈라지지 않게).
 - 네 명령(`train`·`stable`·`pretrain`·`preflight`) 모두 받는다.
 
 **③ 걸음 크기 — 사전 파일럿 「배치 16」을 우리 토큰 걸음으로 환산**
@@ -891,3 +891,38 @@ network = false
 - **호환**(㉠ 같은 fixture 골든 — 기준 커밋 b7ef927 트리 대 작업 트리, CPU): 전체 학습 경로(train·stable·pretrain·이은 pretrain × 한 장·분할) 데이터 파일 430/430 바이트 같음 — 차이는 메타(logs·manifest·measures·resolved_config 의 `params_hash_excludes` 한 줄·progress.json 의 sig)뿐 · LoRA 갈래는 가중치·어댑터·trace·옵티마이저 상태가 감쇠 0 으로 예정대로 바뀜 · 점검은 plan.json·report.json·measures 가 바뀌고 logs 파일이 새로 생김. tool.toml `[compat]` 에 줄(compatible_from = 1 · `contract_version` 3 그대로) — 끝난 cpt 산출은 `train` 명령 둘(전체 학습 — LoRA·점검 산출 없음 ㉠). `pmodel status --json` 전후(그림자 출력 루트) 단계 120 · 다른 단계 0. 시험 cpt 188 통과·6 건너뜀, sft 100 통과.
 - **데이터 검증**(data-engineer, 제품 코드 import 없는 독립 구현 ㉡ 그 보고): 6 항 통과 — 전체 경로 430/430 · LoRA 재개 상태 weight_decay 작업 0.0 / 기준 0.1(한 장 optim.pt·분할 DCP), 전체 학습 상태 0.1 둘 다 · 병합본 26곳 대상 밖 텐서 156 개 init 과 같음·대상 층 182 개 모두 다름 · 임베딩·`model.norm`·`layers.0.input_layernorm` 오염을 작업 트리는 그 이름으로 잡고 기준 트리는 놓침 · 점검 plan.json = measure, 재개 칸·disk 는 logs 에만, 점검 resolved_config params 에 `gpu_peak_tflops` 듦·학습 명령엔 없음 · sft 97/97 같음.
 - **v1 에서 가져온 것/버린 것**: §15.29 와 같음(v1 학습 모듈엔 LoRA·출발 점검이 없었음 — 가져올 동작 없음).
+
+### 15.31 배선 기록 CP-w(2026-11-22 — contract-designer · 4B 계획 `docs/design/qwen3-4b-current-server.md` §10 W7·W8·W9·W14 · 레시피·설정·흐름·레시피 시험만, 도구 코드·tool.toml 불변 — 이 절이 §15.10·§15.24 ⑪ 의 「배선 회차가 정함」 자리를 채움)
+
+**① 단계**(흐름 `research` uses 에 모두 · 출발 = `model-ckpt.<base_model.primary>@gate_passed` · 망각 문항 = A0-w `forgetting_probe` base run 산출 `forgetting-probe.<primary>@v1`(판 고정 — §15.15) · 산출 이름 끝 `-qwen3-4b`)
+
+| 단계(run) | 명령 | 학습 자료 · 점검 입력 | 갈래 값(config) |
+|---|---|---|---|
+| `cpt_preflight_main` | `preflight` | 본 blend · (probe — ⑤b) | 본 일정 `cpt.training.schedule` · 점검 설정 셋 |
+| `cpt_lr_probe`(`lr_probe_1`~`3`) | `train` | 본 blend · `cpt-preflight-main-qwen3-4b@approved` | 일정 `cpt.training.arms.lr_probe_schedule` · 정점 `cpt.training.arms.lr_probe_<n>.lr_peak` |
+| `cpt_preflight_pilot` | `preflight` | 시범 blend · (probe) | 본 일정 |
+| `cpt_preflight_pilot_lora` | `preflight` | 시범 blend · (probe) | `…arms.lora_seed_1_schedule` · `cpt.lora_arm.{training_method, adapter}` · 한 장 |
+| `cpt_pilot_full_s1_stable` | `stable` | 시범 · 점검 pilot | 본 일정 · `cpt.training.lr_peak` · 경보 둘 |
+| `cpt_pilot_full_s1_floor`(`zero`·`hundredth`·`tenth`) | `pretrain` + `resume_from` = stable `train_state@approved` | 시범 · 점검 pilot | stable 과 같음 + `…arms.floor_<x>.decay_floor` · 병합 |
+| `cpt_pilot_full_s2` | `pretrain` | 시범 · 점검 pilot | `…arms.full_seed_2_schedule` · `cpt.decay_floor` |
+| `cpt_pilot_lora`(`s1`·`s2`) | `pretrain` | 시범 · 점검 pilot-lora | `…arms.lora_seed_<k>_schedule` · `cpt.lora_arm.lr_peak` · `cpt.decay_floor` · 한 장 |
+| `cpt_main` | `pretrain` | 본 · 점검 main | 본 일정 · `cpt.training.lr_peak` · `cpt.decay_floor` |
+
+공통 실음: 장비 `gpus`·`gpu_memory_gb`·`headroom_share` ← `compute.*`(§14.3) · 전체 학습 `num_gpus` ← `compute.gpus`(FSDP2 두 장 — §14.4) · `activation_checkpointing`·`fused_loss` ← `cpt.training.memory.*` · `doc_mask` · `seq_start_bos` · `resume_every_tokens` · (stable·pretrain·점검) `checkpoints` · (pretrain·점검) `merge`·`merge_k` · (점검) `preflight_check` ← `cpt.training.preflight` · `early_window_tolerance` ← `mix.share_tolerance.share_abs` · `gpu_peak_tflops` ← `compute.gpu_peak_bf16_tflops`(실행 열쇠 안 — §15.30 ②) · (stable·pretrain) `forgetting_alarm`·`domain_alarm` ← `cpt.training.*`(인정 = `config.local.yaml` 의 `acknowledged_until_tokens` — cache_ignore).
+
+**② 설계 범위 안의 결정**(장부 기록 요청)
+
+- (가) **갈래 덮어쓰기 자리 = `cpt.training.arms`**(§15.10 의 처음 문안 「`experiments.arm_params.lr_probe_<n>`·`floor_<x>`」를 바꿈): mix 의 `experiments.arm_params` 는 「혼합 파라미터 덮어쓰기 — `arm_changes` 요인 안이어야 함」 제한이 붙은 자리라(mix.md §19.3 ⑤) 갈래가 아닌 탐침(학습률·바닥)을 섞으면 뜻이 흐려지고, 값의 정본(`cpt.lr_peak_candidates`·`cpt.training.schedule`·`cpt.lora_arm`)과 같은 파일(config/cpt.yaml)에 두어야 고칠 때 함께 보인다. `cpt.training` 은 cf1 에 덩이로 선언돼 새 잎 선언이 필요 없다. 사본 = 탐침 일정 1 · 탐침 점 3 · 바닥 3 · 둘째 시드 일정 1 · LoRA 일정 2(시드 둘) — 정본과 같은지 레시피 시험 `test_recipe_cpt_wiring.p_arms_copies` 가 묶음(다르면 실패).
+- (나) **학습률 탐침 = 한 단계 안 run 셋**(계획 §2 W8 의 「점마다 단계」를 바꿈): 세 점은 입력이 같아 막힘도 같고, `pmodel run cpt_lr_probe` 한 번으로 셋을 차례로·`--run lr_probe_<n>` 으로 하나씩. 바닥 탐침(run 셋)·LoRA(run 둘)도 같은 이유.
+- (다) **본 자료 점검을 학습률 탐침 앞으로**: §15.10 대로 탐침은 본 자료(승인된 본 blend)·본 자료의 승인된 점검을 받는다 → `cpt_preflight_main` 이 W8 앞에 돎(계획 §4 표는 본 크기 점검을 본 CPT 줄에 넣었음 — 같은 산출을 본 CPT 가 다시 받으므로 GPU 합은 그대로).
+- (라) **LoRA = 한 장**(조율자 지시 — 계획 §3 「G1 실측 뒤 조율자가 고름」을 이번에 고름): LoRA 점검·run 둘은 `num_gpus` 를 싣지 않음(기본 1 — 해시 밖). 시드 둘을 `CUDA_VISIBLE_DEVICES=0/1` 로 동시에. 장 수는 점검 대조 칸이라 두 장으로 바꾸면 점검부터 다시.
+- (마) **둘째 시드 값 = 1**(첫 시드 `cpt.training.schedule.seed` 0 과 다르기만 하면 됨). LoRA 시드는 전체와 짝(s1 = 0 · s2 = 1 — 같은 시퀀스 순서, §15.24 ③).
+- (바) **일정 유지 끝 상태는 승인 뒤 이어 받음**(`train_state@approved`): 바닥 탐침 셋(감쇠 구간 셋 ≈ 시범의 60%)을 돌리기 전에 사람이 앞부분 평가 지점·경보를 한 번 봄. 판 고정이 아니라 승인 별칭인 까닭 = stable 은 한 번만 돌고(같은 열쇠면 캐시) 같은 이름 자기 입력 고리가 없음.
+- (사) **망각 문항 = 판 고정 `@v<N>`**(A0-w eval.md §32 ⑦): 아직 산출이 없어 `@v1` 을 적음. 표본(`--limit` — 파일럿 먼저 규칙)을 먼저 돌리면 표본이 v1 이 되고 표본 입력은 학습이 `input_is_sample` 로 거부하므로, 전체 probe 를 승인한 뒤 그 판 번호로 참조 11 곳을 한꺼번에 고침(레시피 머리 주석 · 레시피 시험이 11 곳이 같은지 봄 · 그때까지 돈 cpt run 이 없어 낡음 없음).
+- (아) **점검에도 probe**(선택 입력): 점검 ⑤b 를 학습 전에 한 번 보게. 학습 run 은 그대로 첫 걸음 전에 다시 함.
+
+**③ 막힘**(㉠ `pmodel status --json` — 이 회차 뒤, 새 단계 9 모두 「막힘」 · 기존 468 항목 상태·이유 차이 0): 화면의 첫 미해결 참조 = 본/시범 blend 승인(KCI 문답 승인 11-23~ · Q2-236 차단 목록) — 그 뒤에 4B 기반 반입(`model-ckpt.qwen3-4b-base@gate_passed` — W1 영수증 승인 대기)·`forgetting-probe` 판 없음이 함께 막음. 재료가 다 와도 실행에서 사람 값 둘이 막음(설계대로 — D2-0563 ③④): 정점 학습률 `cpt.training.lr_peak` = null → stable·바닥·둘째 시드·본 CPT 가 `param_value_missing`(점검·탐침·LoRA 는 기다리지 않음 — LoRA 정점은 `cpt.lora_arm.lr_peak`), 바닥 `cpt.decay_floor` = probe → 둘째 시드·LoRA·본 CPT 가 `param_value_missing`.
+
+**④ 남은 것(다음 회차)**: 바닥을 고른 뒤 시범 첫 시드의 「모델」은 고른 바닥 run 의 `merged`(감쇠 구간 k 평균 — D2-0563) — 그 산출을 받는 지시학습 배선은 S5 가 사람 선택 뒤 이름으로 잇는다(레시피는 입력을 설정으로 고르지 못함). 학습률 탐침·바닥 탐침·시범 사전학습 산출의 개발 평가 단계는 EV-w.
+
+**⑤ 영향받는 도구**: 없음(코드·tool.toml 불변). 레시피 시험 `packages/pmodel-testing/tests/test_recipe_cpt_wiring.py`(test-engineer 검토 요청).

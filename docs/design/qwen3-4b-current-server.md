@@ -126,7 +126,7 @@
 | **R2** 〔2026-11-22 배선 끝 — 단계·키·막힘은 `docs/tools/respgen.md` §17 · 이 문서 §9〕 | contract-designer → 조율자 | respgen 단계(원천당 run 10 — `model` = `model-ckpt.qwen3-4b-instruct@gate_passed`, 도구가 짝 표[primary] 대조) · config `sft.respgen.*` 실키(주석 → 실키, cf1) · 시범 → 전체 | R1b · W1 | 0.5 |
 | **MX-ps** | tool-builder mix · data-engineer | 경찰 출제 법령 몫(D2-0628 ① — 목록 work/police-statutes/police_statutes.tsv sha 고정 → 가상 몫 이름 `law_statute_qa_police`, trainset 불변) | MX-rw(끝) | 0.5~1 |
 | **MX-w** 〔2026-11-22 배선 끝 — §9(S·S_C·blend 본/시범 · 막힘 Q2-234~236)〕 | contract-designer → 조율자 · data-engineer | mix `sft`(S — 재작성 산출 human 역할 · sftgen generated · 4B 토크나이저 · 차단 입력) · `sft-instruct-start`(S_C) · `blend` 본·시범(되새김 0 — `cpt.replay_ratio` 0.0) · 흐름 uses | R2 · MX-ps · KCI 승인 | 1 |
-| **CP-w** | contract-designer → 조율자 · test-engineer | cpt 단계: 출발 전 점검 둘 · 학습률 탐침 셋 · 시범 전체(첫 시드 stable · 바닥 셋 · 둘째 시드) · LoRA 시드 둘 · 본 점검·본 CPT. 장비 값 `params_from_config` 의 `compute.*`(cpt.md §14.3 폐포 시험 ㉮) · 시드·탐침 점·바닥 점의 config 잎(리터럴 자리 없음) · probe·경보 입력 · `primary_size_arms` 시험 | W5 · A0-w(probe) | 2 |
+| **CP-w** 〔2026-11-22 배선 끝 — 단계·키·실행 순서는 §10 · `docs/tools/cpt.md` §15.31〕 | contract-designer → 조율자 · test-engineer | cpt 단계: 출발 전 점검 둘 · 학습률 탐침 셋 · 시범 전체(첫 시드 stable · 바닥 셋 · 둘째 시드) · LoRA 시드 둘 · 본 점검·본 CPT. 장비 값 `params_from_config` 의 `compute.*`(cpt.md §14.3 폐포 시험 ㉮) · 시드·탐침 점·바닥 점의 config 잎(리터럴 자리 없음) · probe·경보 입력 · `primary_size_arms` 시험 | W5 · A0-w(probe) | 2 |
 | **S5** | contract-designer → 조율자 · test-engineer | sft.md §19 S5 그대로 — 점검 셋 · 짧은 지시학습 15 · C 조각 사슬 21 · 5% 파일럿 · 본 B0·B1 · config `sft.training` 실키(cf1) · 레시피 시험(점검 승인 · 공식 지시 출발 경보 묶음 · 기반 출발 probe 금지) | MX-w · A0-w · FW-gen | 1.5 |
 | **EV-w** | contract-designer → 조율자 | 학습 산출 평가 단계(`model_native` 생성 채점 — 시범 15 + 본 · C 지점) · 층 A 보기 우도 표(CPT 지점) | FW-gen · S5 | 1 |
 | **VD** | contract-designer → tool-builder verdict | 주 표 셋 비교 · 성공 기준 · `sel-1`(배포 후보 B1 대 C) · 분석 계획 고정 틀(verdict.md §13) — **4B 최종 평가 보고 전**까지 | — | 2.5 |
@@ -229,3 +229,56 @@
 | ② consumes ⊆ 생산자 checks | respgen `records`(sft_jsonl ← trainset build) · `model`(checkpoint_hf ← ckpt import) · `verifier`(← trainset verifiers) · `evidence`(clean_text_jsonl ← prep) — 모두 기존 이음. mix `human` ← respgen `sft_rewritten_jsonl`(is_a sft_jsonl — spine FL-04 하위 허용) · `generated` ← sftgen `synthetic_sft_jsonl` · `rule_qa` ← trainset `cpt_qa_jsonl` · `qa` ← qagen `synthetic_jsonl` · `chunks` ← chunk `source_chunks` · `tokenizer` ← ckpt `tokenizer_line` |
 | ③ 단계 그래프 | trainset build → respgen → mix sft·sft-instruct-start → (S5 sft) · prep·chunk·trainset cpt·qagen → mix blend → (CP-w cpt). 끊긴 곳: `blocklist-gen-v01`(생산 단계의 입력 없음)·`blocklist-ext-v01`(생산 명령 없음) → Q2-236 · 일반·안전 원천 지시학습 자료(변환 없음) → Q2-235 |
 | 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py` — 재작성 길 하나·근거 입력 · S·S_C 같은 입력·원 산출과 재작성 함께 금지·bulk/extra 겹침 · 설정 읽기 배선 전부 · 경찰 출제 법령 키 · blend 본/시범·되새김 0·조각 폐포 · 보존 판·흐름 — 음성 대조 14 · 혼합 넷 파라미터 = mix 모델 검증 통과 · respgen 파라미터 검증은 도구 결함으로 `xfail(strict)` |
+
+---
+
+## 10. 배선 회차 CP-w 기록(2026-11-22 — contract-designer · W7·W8·W9·W14. 단계·설정·설계 범위 결정의 정본 = `docs/tools/cpt.md` §15.31)
+
+> 근거: D2-0562·D2-0563 ③④⑤·D2-0570·D2-0590·D2-0592·D2-0595·D2-0597·D2-0603 ①·D2-0611·D2-0621·D2-0623·D2-0630·D2-0636·D2-0637·D2-0640. 레시피·설정·흐름·레시피 시험만 — 도구 코드·tool.toml·봉인 도구·진행 중 단계(qagen KCI) 불변.
+
+### 10.1 단계 → 순서표 자리
+
+| 순서표 | 단계(run) | 산출(끝 `-qwen3-4b`) |
+|---|---|---|
+| W7 | `cpt_preflight_main` · `cpt_preflight_pilot` · `cpt_preflight_pilot_lora` | `cpt-preflight-{main,pilot,pilot-lora}-qwen3-4b` |
+| W8 | `cpt_lr_probe`(`lr_probe_1`·`2`·`3` — 2e-5·5e-5·1e-4 = `cpt.lr_peak_candidates`) | `cpt-lr-probe-<n>-qwen3-4b`(+ trace) |
+| W9 전체 | `cpt_pilot_full_s1_stable` → `cpt_pilot_full_s1_floor`(`zero`·`hundredth`·`tenth`) · `cpt_pilot_full_s2` | stable: trace·points·`cpt-pilot-full-s1-state-qwen3-4b` · pretrain: final·trace·points·merged |
+| W9 LoRA | `cpt_pilot_lora`(`s1`·`s2` — 한 장씩 동시) | `cpt-pilot-lora-s<k>-qwen3-4b`(+ trace·points·merged) |
+| W14 | `cpt_main`(+ 점검 = W7 의 `cpt_preflight_main` 그대로) | `cpt-main-qwen3-4b`(+ trace·points·merged) |
+
+- **순서표와 다른 점 하나**: 본 자료 점검(`cpt_preflight_main`)은 W14 가 아니라 **W8 앞**에 돈다 — 학습률 탐침이 본 자료·본 자료의 승인된 점검을 받으므로(cpt.md §15.10). 같은 산출을 본 CPT 가 다시 받아 GPU 합(§4)은 그대로, 다만 W8 이 본 blend 승인(W5 본)을 기다린다(§4 의 「본 크기 점검 약 1.6시간」이 W14 줄에서 W8 앞으로 옮겨 감).
+- 갈래 값(탐침 점·바닥 후보·둘째 시드·LoRA 일정)은 config `cpt.training.arms`(사람 값이 아닌 사본 — 정본과 같은지 레시피 시험이 묶음). cf1 선언 추가 없음(`cpt.training` 덩이 선언 안).
+
+### 10.2 실행 순서(모두 `pmodel run` — 막힘이 풀리는 대로)
+
+1. 앞 회차 그대로: W1 반입(§9.5 ①) → `pmodel run forgetting_probe --run qwen3-4b-base`(표본 → 전체 → 승인) → **레시피의 `forgetting-probe.qwen3-4b-base@v1` 11 곳을 승인한 전체 산출의 판 번호로 고침**(표본을 먼저 돌렸으면 v2 이상 — `pmodel show forgetting_probe`) · W5 본 blend 승인.
+2. `pmodel run cpt_preflight_main` → `pmodel decide`(점검표 + 필요 토큰 × 장비 시간 — D2-0562).
+3. `pmodel run cpt_lr_probe`(셋 차례로 — 각 약 1.6~2.3시간 ㉡ §4) → 개발 평가(EV-w) → 사람이 `cpt.training.lr_peak` 를 적음(도메인 이득·망각 — D2-0563 ③).
+4. `pmodel run cpt_preflight_pilot` · `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_preflight_pilot_lora` → `pmodel decide`(둘).
+5. `pmodel run cpt_pilot_full_s1_stable` → `pmodel decide`(일정 유지 끝 상태) → `pmodel run cpt_pilot_full_s1_floor`(셋) → 개발 평가 → 사람이 `cpt.decay_floor` 를 적음(D2-0563 ④).
+6. `pmodel run cpt_pilot_full_s2` → `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_pilot_lora --run s1` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run cpt_pilot_lora --run s2`.
+7. 시범 지시학습·평가(S5·EV-w) → 시범 보고 → 사람(W12) → `pmodel run cpt_main`.
+- 경보로 멈추면: 사람이 보고 `config.local.yaml` 의 `cpt.training.forgetting_alarm`(또는 `domain_alarm`)`.acknowledged_until_tokens` 에 그 지점 토큰 → 같은 명령. **그 run 이 끝나면 지움**(모든 학습 run 이 같은 덩이를 읽음).
+- 시간이 모자라면(D2-0636 ③): 깎는 순서는 §4 끝 그대로 — 사전학습 쪽은 둘째 시드(`cpt_pilot_full_s2`·`cpt_pilot_lora --run s2`)가 사람 결정 몫.
+
+### 10.3 막힘과 푸는 법(㉠ `pmodel status --json` — 이 회차 뒤)
+
+- **낡음 확인** ㉠(`pmodel status --json` 전후 — `work/cp-w/status_{before,after}.json`, 약 10·15분): 기존 468 항목(단계 + run)의 상태·이유 차이 **0**(그 사이 남의 커밋 없음 — HEAD 같음) · 새 단계 9 모두 「막힘」(화면의 첫 미해결 참조 = 본/시범 blend 승인).
+
+
+| 막는 것 | 단계 | 푸는 법 |
+|---|---|---|
+| 4B 기반 반입 산출 없음(`model-ckpt.qwen3-4b-base@gate_passed`) | 새 9 단계 모두 | W1 — 사람이 `base_model.fetch_enabled` · 영수증 승인 |
+| 본·시범 blend 승인 없음 | 모두 | KCI 문답 승인(11-23~) · **Q2-236**(필수 덧붙는 차단 목록) · W5 |
+| `forgetting-probe.qwen3-4b-base` 판 없음 | 점검 셋 · stable·pretrain 전부 | 1 의 probe 전체 실행 |
+| 정점 학습률 `cpt.training.lr_peak` = null(설계대로 — 탐침 뒤 사람) | stable · 바닥 셋 · 둘째 시드 · 본 CPT(`param_value_missing`) | 3 의 사람 선택 — 점검·탐침·LoRA 는 기다리지 않음 |
+| 바닥 `cpt.decay_floor` = probe(설계대로 — 바닥 탐침 뒤 사람) | 둘째 시드 · LoRA 둘 · 본 CPT | 5 의 사람 선택 |
+
+### 10.4 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 | 새 게이트 없음(gates.toml 불변) — 새 단계 결과는 `pmodel decide` 승인 |
+| ② consumes ⊆ 생산자 checks | cpt `train` ← mix `blend`(binidx) · `init` ← ckpt import(checkpoint_hf) · `probe` ← eval `probe`(forgetting_probe) · `preflight` ← cpt `preflight`(cpt_preflight) · `resume_from` ← cpt `stable`(cpt_train_state) — 모두 tool.toml 의 같은 타입 이음 |
+| ③ 단계 그래프 | ckpt import(4B 기반) · mix blend 본·시범 · eval probe → cpt 점검 셋 → 탐침 · stable → 바닥 셋 · 둘째 시드 · LoRA 둘 · 본 CPT → (S5 sft `init` · EV-w eval). 끊긴 곳: 앞 회차의 Q2-236(blend 의 필수 차단 목록) 그대로 |
+| 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_cpt_wiring.py` — 파라미터 = cpt 모델·명령 적합 · 갈래 사본 = 정본 · 2×2 표 · 되새김 0 · probe 원천 = A0-w · 점검 짝(장비 칸) · stable → 바닥 이음 · 장비·이름·흐름 — 음성 대조 포함 |

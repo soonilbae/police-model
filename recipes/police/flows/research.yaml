@@ -160,6 +160,15 @@ uses:
   - sft_instruct_start
   - blend_main
   - blend_pilot
+  - cpt_preflight_main   # 배선 회차 CP-w(2026-11-22 — cpt.md §15.31): 출발 전 점검 셋 · 학습률 탐침 · 시범 2×2 의 사전학습(전체 시드 둘 · LoRA 시드 둘) · 본 CPT
+  - cpt_lr_probe
+  - cpt_preflight_pilot
+  - cpt_preflight_pilot_lora
+  - cpt_pilot_full_s1_stable
+  - cpt_pilot_full_s1_floor
+  - cpt_pilot_full_s2
+  - cpt_pilot_lora
+  - cpt_main
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 # 〔사람 결정 D2-0579 [1]·[2](2026-11-21)〕 연구 갈래(B0 = 기본 + 지시학습 · B1 = 기본 + CPT + 같은 지시학습) — 지시학습 자료의 객관식·단답 응답은 응답 재작성(respgen)을 거침(같은 자료를 B0·B1 이 씀 — 사람 결정 D2-0584 ③, Q2-209 닫힘 · 도구 계약 docs/tools/respgen.md).

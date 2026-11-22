@@ -105,3 +105,4 @@
 - [feedback_intermediate_final_eval_vs_sealed_once.md](feedback_intermediate_final_eval_vs_sealed_once.md) — 중간 모델 「최종 평가」 결정 ↔ 봉인 1회 열기 충돌은 Q2 로 · 계획 전 eval_suite 생산자 실재 grep
 - [feedback_eval_wiring_each_model_tricks.md](feedback_eval_wiring_each_model_tricks.md) — 모델별 eval 배선: list 에 primary 키, 한 단계 두 목록, 짝 표 색인 불가, 반입 주장 ls 확인, FX 47분·pkill 함정
 - [feedback_mix_respgen_wiring_hidden_blockers.md](feedback_mix_respgen_wiring_hidden_blockers.md) — 학습 자료 배선: 도구 pydantic 직접 검증(respgen 등록부 거부), mix 숨은 막힘 셋, 총 건수 null=보고 길, cf1 옛 키 vs mix 보기
+- [feedback_cpt_wiring_version_pin_and_arm_copies.md](feedback_cpt_wiring_version_pin_and_arm_copies.md) — 학습 배선: 표본도 판 번호 먹음(@v1 고정 함정)·갈래 사본은 정본 옆+시험·cpt 명령별 파라미터 허용표
