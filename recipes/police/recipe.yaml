@@ -3069,8 +3069,8 @@ stages:
     runs:
       - id: first_look
         consumes:
-          records: ["art://casegen/casegen-first-look.qwen3-5-122b-a10b@v1"]   # 역할 many(rl 이 여럿을 받음) — 시트는 하나만
-          ledger: "art://casegen/casegen-first-look-units.qwen3-5-122b-a10b@v1"
+          records: ["art://casegen/casegen-first-look.qwen3-5-122b-a10b@v2"]   # 역할 many(rl 이 여럿을 받음) — 시트는 하나만
+          ledger: "art://casegen/casegen-first-look-units.qwen3-5-122b-a10b@v3"
           prec: "art://prep/precedent-clean@v13"
           statute: "art://prep/law-clean@v14"
         params_from_config:
