@@ -301,3 +301,10 @@
 - ② 아홉 단계 모두 `model` 입력(4B 지시 반입 산출)이 없어 「막힘」 — 영수증 승인 대기(D2-0640 과 같은 까닭).
 
 **영향받는 도구**: **respgen**(막힘 ① — `ModelEntry` 가 등록부의 생성 끝점 칸을 받게; 계약 문안 §4·§8 은 그대로 — 「등록부 이름·repo·revision 대조」에 필요한 칸만 읽음). 다음 회차: test-engineer — 이 회차 레시피 시험(`packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py`)과 cf1 옛 키 읽음 검사 좁힘(아래 계획 문서 §9.2 ⑦)의 검토.
+
+### 17.1 막힘 ① 고침 — 구현 절(2026-11-22, tool-builder)
+
+- **고친 곳**: `params.ModelEntry` 에 생성 끝점 항목의 칸 `chat_template_kwargs`·`request_fields`(둘 다 이름 → 값 표)·`reasoning_channel`(값 `separate` 하나), `ThinkingDecl` 에 `reasoning_channel` 을 선택 칸으로 선언. 꼴은 생성 공통 `pmodel_gen.params.GenModel` 과 같음(같은 등록부를 받는 선례 — 칸을 하나씩 선언하고 extra 금지 유지). 이 도구는 받기만 하고 읽지 않음(읽는 칸은 그대로 이름·repo·revision·계열·라이선스).
+- **설계 범위 안의 결정**: 「모르는 칸 무시(extra 허용)」 대신 칸 선언을 골랐다 — 등록부 오타(`revison`·`chat_template_kwarg` 등)를 시작 전에 `param_invalid` 로 잡는 성질을 지키려고. 대가: 등록부에 새 칸이 생기면 이 모델에도 칸을 더해야 함(레시피 시험 `test_respgen_params_validate` 가 실제 config 로 알림).
+- **시험**: 레시피 시험의 xfail 표지 제거(실제 config 로 아홉 단계 파라미터 검증 통과 ㉠) · 도구 시험 `tests/test_registry_entry.py`(생성 끝점 항목 받음 + CLI 시작 전 검사 통과 · 음성 7건 — 오타 칸·생각 선언 안 오타·추론 칸 값 밖 둘·repo/license/request_fields 꼴 틀림 · CLI 경로 오타 칸 `param_invalid`). 음성 대조 ㉠: 옛 모델로 되돌리면 받음 시험 둘 + 레시피 시험 실패, extra 무시로 느슨하게 하면 오타 시험 셋 실패.
+- **낡음**: tool.toml 생성본 변화 없음(`toolspec --check` 통과) · 진짜 출력 루트에 respgen 산출 없음 · `pmodel status --json` 전후(그림자 출력 루트, 진짜 산출 연결) 차이는 설정 파일 경로 표시 3줄뿐 — 단계 상태·낡음 변화 0 ㉠.

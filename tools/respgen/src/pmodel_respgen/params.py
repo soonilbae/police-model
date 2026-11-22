@@ -31,6 +31,8 @@ class ThinkingDecl(BaseModel):
     default: str | None = None
     off_method: str | None = None
     off_value: str | None = None
+    #: 생성 끝점 항목(gpt-oss 등)의 선언 — 추론을 응답 따로 칸에 냄. 이 도구는 읽지 않음(등록부 통째 받기 — §17 막힘 ①)
+    reasoning_channel: Literal["separate"] | None = None
 
     @field_validator("default", mode="before")
     @classmethod
@@ -57,7 +59,12 @@ class Dims(BaseModel):
 
 
 class ModelEntry(BaseModel):
-    """config `base_model.models.<이름>` 등록부 항목 그대로(모든 칸 선택 — 이 도구는 repo·revision·family·license 만 읽음)."""
+    """config `base_model.models.<이름>` 등록부 항목 그대로(모든 칸 선택 — 이 도구는 repo·revision·family·license 만 읽음).
+
+    등록부를 통째로 받으므로(respgen.md §17 결정 3) 다른 갈래 항목의 칸도 선언해 받는다 — 생성 끝점 항목의
+    `chat_template_kwargs`·`request_fields`·`reasoning_channel`(꼴은 pmodel-gen `GenModel` 과 같음). 받기만 하고 읽지 않는다.
+    모르는 칸(오타)은 여전히 거부(extra 금지 — 중첩까지).
+    """
 
     model_config = _STRICT
     repo: str | None = None
@@ -75,6 +82,10 @@ class ModelEntry(BaseModel):
     dims: Dims | None = None
     init_seed: int | None = None
     tokenizer: TokenizerRef | None = None
+    #: 생성 끝점 항목 전용(원격 생성 모델 — 요청의 틀 변수·최상위 칸, 생성 공통 판 2.5). 이 도구는 읽지 않음
+    chat_template_kwargs: dict[str, Any] | None = None
+    request_fields: dict[str, Any] | None = None
+    reasoning_channel: Literal["separate"] | None = None
 
 
 class RespgenParams(BaseModel):

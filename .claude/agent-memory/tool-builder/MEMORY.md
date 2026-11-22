@@ -134,3 +134,4 @@
 - [project-eval-watchsuite-fwgen.md](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보기 목록·같은 보기 108·MMLU-Pro llm_assisted·YAML off 함정·final_qc.seed 주석뿐
 - [project-respgen-r1b-mix-ps.md](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파일 하나에도 판 올림·14,119=norm+deadline_calc·cwd 기준 목록
 - [project-mix-ps-calc.md](project-mix-ps-calc.md) — mix 가상 몫 calc 포함: python -I 가 주 트리 설치본을 불러 옛 판정으로 셈·「.git」 글자 거부·status 사본 법
+- [project-respgen-registry-entry.md](project-respgen-registry-entry.md) — respgen 등록부 항목 칸 선언 고침(D2-0642 ①)·두 방향 음성 대조·status 그림자 루트 상대 경로 함정

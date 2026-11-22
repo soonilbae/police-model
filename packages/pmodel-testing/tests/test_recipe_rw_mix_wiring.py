@@ -445,12 +445,6 @@ def test_mix_params_validate(stages, cfg, name):
     model.model_validate(built(stages, cfg, name))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="respgen ModelEntry(extra 금지)가 등록부 base_model.models 의 생성 끝점 항목 칸(chat_template_kwargs·"
-    "request_fields·thinking.reasoning_channel)을 거부 — 실행하면 param_invalid. tool-builder respgen 고침 뒤 이 표시를 지움"
-    "(respgen.md §17 막힘 ①)",
-)
 def test_respgen_params_validate(stages, cfg):
     for name in respgen_stages(stages):
         RespgenParams.model_validate(built(stages, cfg, name))
