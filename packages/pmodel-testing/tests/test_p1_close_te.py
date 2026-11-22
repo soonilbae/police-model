@@ -280,6 +280,8 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
     "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 어느 run 도 안 읽음(mix sft 배선 전)
+    "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 어느 run 도 안 읽음(학습·재작성 배선 회차 전)
+    "experiments.primary_size_arms",  # D2-0635·D2-0636(시범 = 2×2 네 갈래): [sft_only, cpt_then_sft, learning_curve] → 2×2 넷 + sft_only + learning_curve — 어느 run 도 안 읽음
     "synth.rephrase_replace_repeat_share.core",  # D2-0511 ①: 0.5 → 0.0(대량 1단계에서 다르게쓰기 뺌)
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)

@@ -1,0 +1,166 @@
+# Qwen3-4B 전 과정을 이 서버(A100 80GB PCIe ×2)에서 — 배선 계획 · 장비 프로필 · 일정 어림(판 1 — 2026-11-22, 사람 결정 D2-0635·D2-0636 반영, 계약 문안 · 코드 없음)
+
+> **근거**: 장부 `docs/plan/rebuild-plan.md` §10 **D2-0635**(「qwen3-4b은 모두 현재 서버에서 수행하도록 하고 그 이후에 서버를 이전하도록 하자」 — D2-0594 「세 후보 측정 후 주 모델」·D2-0597 Q2-224 「4B 네 갈래 넣지 않음」을 바꿈) · **D2-0636**(「추천대로 진행해」 — ① 4B 범위 = 시범 2×2 네 갈래(되새김 0 · 시드 둘 · B0 두 벌) → 본 학습 B1(전체 CPT 약 25억 + SFT) + C → 최종 평가, 강화학습은 RL0 뒤 ② 8B·14B 공식 지시 모델 측정(A0 — 추론만)도 이 서버 ③ 시범 시드 둘 유지, 시간 모자라면 다시 사람 확인). 함께 읽는 결정 D2-0579·0584·0588·0590~0598·0600·0603·0608·0625·0628·0634.
+> 갈래·응답 꼴·관문의 정본은 그대로 `docs/design/two-lines-post-training.md`(판 7 머리에 이 문서를 가리킴), 도구 계약은 `docs/tools/{cpt,sft,respgen,eval,mix,ckpt}.md`. 이 문서는 **「4B 를 이 서버에서 끝까지」의 순서·배선 자리·장비 셈·일정**만 맡는다.
+>
+> **값의 정본**: config 한 곳(D2-0049) — `base_model.primary`(= `qwen3-4b-base`, 이번 회차) · `base_model.instruct_pairs`(4B 짝 = `qwen3-4b-instruct`) · `base_model.model_choice`(세 후보 — 이전 뒤 고르기) · `experiments.primary_size_arms`(이번 회차) · `compute.*`(값 그대로 — 이 서버). 이 문서의 수는 ㉠(내가 셈 — 식 명시) · ㉡(원문에서 읽음 — 출처 명시)으로 가르고, 다른 문서의 수를 다시 옮기지 않는다.
+>
+> **범위**: 계약 문안·설정·열린 결정. 레시피 단계·도구 코드는 §5 회차. 2026 기출 문항 내용은 싣지 않는다. GPU 실측은 `pmodel run` 으로만(이 회차는 GPU·원격 호출 없음 — `nvidia-smi` 장치 조회만).
+
+---
+
+## 0. 결정 → 계약 대응
+
+| 결정 | 계약 자리 | 이번 회차 | 남은 회차(§5) |
+|---|---|---|---|
+| D2-0635 4B = 첫 전 과정 모델(이 서버), 8B·14B 는 이전 뒤 | config `base_model.primary` | `null` → **`qwen3-4b-base`**(읽는 run 없음 — 낡음 0 ㉠ §7) · `model_choice` 주석(이 서버에서 primary 를 바꾸지 않음) · 설계 판 7 머리 | 배선 회차마다 `primary` 를 읽게(레시피는 산출을 이름으로 받고 도구가 `instruct_pairs[primary]` 를 대조) |
+| D2-0636 ① 시범 2×2 + B0 두 벌 | config `experiments.primary_size_arms` | `[sft_only, cpt_then_sft, learning_curve]` → 2×2 넷 + `sft_only` + `learning_curve`(옛 「되새김 약 23% 파일럿 B1」 뺌 — 설계 §9 「primary_size_arms 고침」) | CP-w · S5 |
+| D2-0636 ① 본 학습 B1 + C → 최종 평가 | 설계 §1.1·§7.2a | 이 문서 §2 순서표 · §6 질문(봉인 열기·B0 본) | CP-w · S5 · EV-w · VD |
+| D2-0636 ② 8B·14B A0 측정 | `baseline.matrix`(세 지시 판 이미 안) · `model_choice.instruct_candidates` | 반입 run 은 이미 있음(레시피 변경 없음 — §2 W1) | A0-w · FW-gen |
+| D2-0636 ③ 시드 둘 | `stop_rule.pilot_seeds`(2 — 그대로) | — | CP-w · S5 |
+| D2-0635 「GPU 실측 대기 항목도 이 서버에서 먼저」 | cpt·sft `preflight` · 결정성 · 메모리 식 | 장비 프로필 §3(식 다시 셈 ㉠) | G1(실측 — `pmodel run` 만) |
+
+---
+
+## 1. 출발점(㉠ 2026-11-22 — 장부·`pmodel status --json`·tool.toml)
+
+- **구현 끝**: cpt(`train`·`stable`·`pretrain`·`preflight` — C2~C6·C-lora·공용 엔진 tr-7) · sft(`train`·`train-part`·`preflight` — S1~S4b) · respgen R1(`rewrite`) · eval V1·V2·E-fp/E-fp+(`evaluate` 생성 채점 `generate_parse`/`vllm` · `validity` · `probe`) · mix 판 9(`sft`·`sft-instruct-start`·`blend`) · ckpt(봉인 — `fetch`·`import`·`gate`).
+- **구현 안 됨(4B 범위에 걸리는 것)**: respgen **R1b**(정답 확인 규칙 `gold-items-1` — D2-0588 ③, 계약 respgen.md §16.7 — 코드에 없음 ㉠ grep) · mix **경찰 출제 법령 몫**(D2-0628 ① `law_statute_qa_police` — 코드·config 에 없음 ㉠ grep) · **망각 감시 생성 채점 묶음의 생산자**(아래 §4 ① — 공백) · verdict **VD**(주 표·성공 기준) · cpt **C-mg**(`chatvec` — 곁가지) · rl(RL0 — 범위 밖).
+- **레시피**: cpt·sft·respgen·mix `sft`/`blend`·eval `probe`/`validity` 를 부르는 **실제 단계가 하나도 없음**(tiny_* 배선 사슬만 — ㉠ recipe.yaml 훑음). 곧 4B 임계 경로는 **배선**이다.
+- **모델 반입 run**(㉠ status): `fetch_models` 의 `qwen3-4b-base`(후보 목록 `base_model.candidates` 안)·`qwen3-4b-instruct`·`qwen3-8b-instruct`·`qwen3-14b-instruct`(기준점 목록 `baseline.matrix` 안) = 「건너뜀 — `base_model.fetch_enabled` false」, `model_import`·`model_gate` 의 그 run = 「막힘 — 영수증 승인 없음」. `qwen3-8b-base` 는 끝남. `qwen3-14b-base` 는 목록에 없어 run 없음.
+- **진행 중**: `qagen_bulk_core_kci`(시도 2 — 11-23 끝 예정 ㉡ D2-0628 ②) — 본 blend 의 문답 재료이자 필요 토큰 다시 셈의 전제(D2-0603 ③). 이 회차는 손대지 않음.
+
+---
+
+## 2. 작업 순서표 — 지금부터 4B 최종 평가까지(임계 경로)
+
+굵은 줄 = 임계 경로. 「배선」은 레시피 단계·config 실키(cf1 선언 동반)·흐름 `research` uses·레시피 시험, 「구현」은 도구 코드. GPU 줄은 모두 `pmodel run`(우회 스크립트 금지). 시간 어림은 §4.
+
+| # | 무엇 | 도구·명령 | 필요한 것(회차 §5) | 선행 | 출발 전 점검 · 사람 확인 |
+|---|---|---|---|---|---|
+| **W1** | **4B 기반 + 지시 셋 반입**(M-in) | ckpt `fetch`→`import`→`gate`(봉인 도구 — 코드 그대로) | **레시피·설정 변경 없음** — 네 run 이 이미 있음(§1). 사람이 `config.local.yaml` 에 `base_model.fetch_enabled: true` → 캐시에 판이 온전하면 받지 않고 sha256 만(ckpt.md §13 ⑤) | — | 영수증 넷 `pmodel decide` 승인 → import 자동 승격(@gate_passed) → `model_gate --run qwen3-4b-base`(⑤ 장비 — 지금 값 그대로 통과 어림 ㉠ §3). **14B 기반 반입은 이전 뒤**(이 서버는 14B 를 추론만 — D2-0636 ②) |
+| **W2** | **A0 측정 — 지시 셋 생성 채점 + 하네스 관문** | eval `evaluate`(`scoring: [generate_parse]`·`engine: vllm`·생각 끔) · `validity` | **A0-w** 배선 · **FW-gen**(망각 감시 열은 그 묶음이 생긴 뒤) | W1 | 4B 먼저(재작성 짝·C 경보 기준 `alarm_reference`), 8B·14B 는 GPU 빈 틈. 하네스 관문 (a)(b)(d) 자동(eval.md §27.3) — 결과는 이전 뒤 주 모델 고르기 재료(D2-0636 ②) |
+| **W3** | **응답 재작성**(짝 = Qwen3-4B) — 시범 1,000/원천 → 전체 | respgen `rewrite` | **R1b**(구현) → **R2**(배선 — 원천당 run 10, config `sft.respgen.*` 실키) | W1 · trainset 승인 산출(있음) · 검증기 묶음(있음) | 시범 보고(과제별 통과율·길이·분포 격차) → 사람 → 전체. 017 포함(D2-0588 ②) |
+| **W4** | **지시학습 혼합 S · S_C** | mix `sft` · `sft-instruct-start` | **MX-ps**(경찰 출제 법령 몫 — 구현) · **MX-w**(배선) | W3 전체 승인 · 4B 토크나이저(W1) · sftgen 승인 산출 | `mix.sft_total_records` null → 최대를 계산해 보고하고 거부(D2-0522) → 사람이 총 건수 적음 → 다시. casegen 은 넣지 않음(D2-0634) |
+| **W5** | **사전학습 자료 blend — 본 · 시범(25%)** · 되새김 0 | mix `blend` | **MX-w**(blend 두 run) | `qagen_bulk_core_kci` 끝·감사·승인(11-23~) · 4B 토크나이저(W1) | 적정성 점검표 + 필요 토큰(`mix.adequacy.required_tokens`) 사람 승인(D2-0562) — 시범 몫 식 cpt.md §15.10 |
+| **W6** | **망각 문항(probe)** — 4B 기반(cpt 경보) · 4B 지시(C 조기 신호) | eval `probe` | **A0-w** 안(probe 두 run) | W1 · 감시 벤치 반입(끝남 ㉠ intake_bench) · 개발 기출 묶음(끝남) | 기준 점수 = init(hf·fp32 — eval.md §30) |
+| **W7** | **cpt 출발 전 점검** — 전체 · LoRA(시범 자료 1/50) | cpt `preflight` | **CP-w** | W5 시범 · W6 | 메모리·MFU·마스킹 처리량·결정성(G1). 미달 표시면 사람이 원인 확인 뒤 승인 |
+| **W8** | **학습률 탐침 3점**(2e-5·5e-5·1e-4, 각 5천만) | cpt `train`(`warmup_stable`) | **CP-w**(점마다 단계·config 잎) | W7 승인 | 사람이 `cpt.training.lr_peak` 를 고름(도메인 이득·망각 — D2-0563 ③) |
+| **W9** | **시범 사전학습 2×2** — 전체 2.4벌(첫 시드 `stable` → 바닥 셋 `pretrain` → 둘째 시드) · LoRA 2벌(시드 둘) | cpt `stable`·`pretrain`(`training_method` full·lora) | **CP-w** | W8 · W7 LoRA 승인 | 첫 시드 일정 유지 끝에서 바닥 탐침 → 사람이 `cpt.decay_floor` 를 고름(그 전엔 감쇠 run 이 시작하지 않음). 학습 중 망각·개발 기출 경보(cpt C5) |
+| **W10** | **sft 출발 전 점검 셋** — 전체(S) · LoRA(S) · C(S_C · 지시 출발) | sft `preflight` | **S5** | W4 · W1 | 아홉 점검(sft.md §11) 승인 |
+| **W11** | **시범 짧은 지시학습 15벌** — 2×2 8 + 짧은 B0 전체·LoRA 4 + 학습 곡선 3 | sft `train`(`short_share` 0.10 · 2바퀴) | **S5** | W9 · W10 | — |
+| **W12** | **시범 평가** — 15벌 + A0(4B) 같은 생성 채점(개발 기출 804 · 망각 감시) | eval `evaluate`(`model_native`) | **EV-w** · FW-gen | W11 · W2 | **시범 보고 → 사람**: 되새김 0 확정 규칙(D2-0603 ① — 일반 하락 5%p 안), LoRA 비교는 보고만(D2-0597 Q2-219), 시간 모자라면 다시 확인(D2-0636 ③) |
+| W13 | C 갈래 — 학습률 탐침 3점 × 조각 사슬(조각 넷 + 지점 생성 채점 셋) | sft `train-part`·`train` · eval `evaluate` | **S5**(21 단계) · FW-gen | W4 S_C · W2(4B A0 = `alarm_reference`) · W6 지시 probe | 지점마다 정식 멈춤 판정(생성 채점 2%p — D2-0597 Q2-225). 사람이 C 학습률을 고름. **CPT 와 무관 — 시범 사이 GPU 빈 틈** |
+| **W14** | **본 CPT**(약 25억 — 정본은 승인된 본 blend) | cpt `preflight` → `pretrain` | **CP-w** | W12 사람 확인 · W5 본 | 본 크기 출발 전 점검 승인 · 경보 시 멈춤·인정 |
+| **W15** | **기반 출발 5% 파일럿 → 본 지시학습** B1(·B0 — §6 Q2-233) | sft `train` | **S5** | W14 · W10 | 5% 파일럿 결과 사람 확인 관문(sft.md §8.2) |
+| **W16** | **최종 평가** — A0(4B) · B0 · B1 · C(지시학습 뒤 — 강화학습 전) | eval `evaluate` · (verdict 표) | **EV-w** · **VD**(주 표) · 봉인 열기는 §6 Q2-232 | W13 · W15 | 품질 확인(final_qc)·분석 계획 고정(VD) 뒤. 봉인 묶음은 한 번만 열림(D2-0428) |
+
+- **곁가지(임계 경로 밖)**: 병합 진단(D2-0584 ① — cpt `chatvec` 미구현 C-mg, (1) 첫 시드 뒤 아무 때나) · 대리 탐침(1.7B — 되새김 0 이면 확정 규칙의 재료일 뿐, 시범이 5%p 안이면 필요 없음 — D2-0603 ①·D2-0608 Q2-229) · sftgen 추가 생성(원격 끝점 — GPU 줄과 겹치지 않음).
+- **흐름**: 위 단계는 흐름 `research` 의 uses 에 넣어야 `pmodel decide`·`show` 에 승인 항목이 뜬다(흐름 밖 단계는 안 뜸 — 배선 회차마다 함께).
+
+---
+
+## 3. 장비 프로필 — 이 서버(A100 80GB PCIe ×2 · NVLink)
+
+**장비 값 = config `compute` 지금 값 그대로**(`gpus` 2 · `gpu_memory_gb` 80 · `gpu_peak_bf16_tflops` 312 · `train_memory_headroom_share` 0.10 · `optimizer_memory_saving` none) — 값을 바꾸지 않으므로 그 값을 읽는 run(`model_gate` 등)이 낡지 않는다(평평한 키 — cpt.md §14.5 안 B 그대로, 새 키 없음). 장치 ㉠(nvidia-smi 2026-11-22): NVIDIA A100 80GB PCIe ×2, 장당 81,920 MiB, 전력 상한 300W, 두 장 NVLink(topo `NV12`), 유휴(0 MiB). bf16 밀집 최대치 312 TFLOPS 는 A100 데이터시트의 80GB PCIe 판 표기(희소 624) ㉡ — PCIe 판은 SXM(400W)보다 전력 상한이 낮아 실측 MFU 가 낮을 수 있으므로 아래 처리량은 MFU 35%(설계 가정 ㉡ cpt.md §15.11a)와 25%(보수 — `mfu_report_below` 문턱)를 함께 적는다.
+
+**분할 경로**: 한 기계 FSDP2 **2 순위**(cpt·sft `num_gpus` ← `compute.gpus` — cpt.md §14.4 배선). 걸음 크기 조건: cpt 걸음당 64 시퀀스(`cpt.training.schedule.grad_accum`·`cpt.lora_arm.grad_accum`) · sft 걸음당 기록 16(`sft.lora_arm.grad_accum`·`sft.training.records_per_step` 제안) 모두 2 로 나누어짐(cpt.md §13.2) — 장마다 32 시퀀스 · 8 기록.
+
+**메모리 — cpt.md §13.4 식 그대로**(체크포인팅 켬 · seq 8,192 · 장당 시퀀스 1): 전체 = `P×16÷N` + `(뿌리 + 층 2)×6` + 로짓 `seq×어휘×12` + 활성 `seq×hidden×(층×2+34)`; LoRA(§15.24 ⑧) = 동결 `P×2÷N` + 어댑터 상태 `A×16÷N` + 모은 몫 `(뿌리 + 층 2)×2` + 로짓 + 활성. 괄호 = 로짓 뺀 값(융합 손실 켬의 하한 — `cpt.training.memory.fused_loss: true`). 판정 문턱 = 80 × (1 − 0.10) = **72GB/장**. 모양 = 고정 판 config.json·safetensors 크기 ㉠(4B: hidden 2,560 · 층 36 · MLP 9,728 · 어휘 151,936 묶임 · P = 8,045,591,552 B ÷ 2 ≈ 4.02B · 층 ≈ 0.101B · 뿌리 ≈ 0.389B · 어댑터 r 256 모든 선형 A ≈ 0.528B).
+
+| 모델 · 방식 | 2장(FSDP2) 장당 GB → 판정 | 1장 GB → 판정 | 쓰임 |
+|---|---|---|---|
+| **Qwen3-4B 전체**(CPT · SFT 같은 식 — SFT 도 seq 8,192) | **52.9(38.0) → 통과** | 85.1(70.1) → 융합 손실이어야 겨우(여유 1.9GB) — 쓰지 않음 | 시범 (1)(4) CPT · (1)(3) SFT · B0 전체 · B1 · 본 CPT |
+| **Qwen3-4B LoRA**(r 256 · 모든 선형) | 26.6(11.7) → 통과 | **34.8(19.9) → 통과** | 시범 (2)(3) CPT · (2)(4) SFT · B0 LoRA · C |
+| Qwen3-8B 전체(참고) | 93.8(78.9) → **거부** | — | 이 서버에서 8B 전체 학습 불가 — D2-0635 「8B·14B 는 이전 뒤」의 장비 근거 |
+| Qwen3-8B·14B 추론(A0) | — | 가중치 bf16 16.4·29.5GB(㉠ safetensors 크기) → 한 장에 들어감 | W2 생성 채점(vLLM 한 장) |
+
+- **LoRA 4B 는 한 장에 들어가므로** 두 시드를 장마다 하나씩 동시에 돌릴 수 있다(달력은 같고, 작은 걸음의 장 사이 통신 부담만 사라짐 — sft.md §18 「작은 걸음의 처리량 위험」의 처방). 동시 실행은 `CUDA_VISIBLE_DEVICES` 로 장을 나눠 각 run 을 `pmodel run --run <갈래>` 로(실행 열쇠는 장 수와 무관 — cpt.md §13.2). 쓸지는 G1 실측(처리량) 뒤 조율자가 고름(설계 범위).
+- 디스크(㉡ cpt.md §15.7·sft.md §18 의 8B 값 ÷ 약 2): 4B 전체 재개 상태 약 65GB · 체크포인트 약 8GB — /DATA 여유 19TB ㉡ D2-0635 로 넉넉함.
+
+**처리량** ㉠(tok/s = MFU × 2 × 312e12 ÷ (6 × 4.02e9)): MFU 35% **약 9,050** · 25% 약 6,460. LoRA 는 전체와 같은 시간으로 어림(보수 — 계산상 가중치 기울기가 없어 약 0.67~0.75 배일 수 있음, 실측 G1).
+
+---
+
+## 4. 일정 어림 — 4B · A100 80GB PCIe ×2(GPU 줄 · 평가·저장 5% 더함 ㉠)
+
+식: 시간 = 토큰 ÷ tok/s × 1.05. 토큰 가정: 본 CPT 약 24.9억(㉡ cpt.md §15.11a 〔D2-0603〕 — 정본은 승인된 본 blend) · 시범 한 벌 = 그 25% 약 6.2억 · 지시학습 S = **17.4만 기록**(㉡ D2-0628 ① 위 끝) × **800 토큰**(㉡ sft.md §18 가정) × 2바퀴 = 2.78억 · S_C = 3만 × 800 × 1바퀴 · 짧은 지시학습 = S 의 10% × 2바퀴.
+
+| 무엇 | 토큰 | MFU 35% | MFU 25% | 비고 |
+|---|---|---|---|---|
+| A0 생성 채점 — 지시 셋(개발 기출 804 + 일반 묶음 + 망각 감시 묶음) + 관문 | — | 약 2~4시간 | 〃 | 실측 전 어림(4B 한 장 수십 분 · 14B 한 장 1~2시간) — 첫 run 이 정본 |
+| 응답 재작성 — 대상 1,478,753 기록(017 포함 ㉡ respgen.md §12) | — | 약 6~10시간 | 〃 | respgen.md §12 의 8B 어림(A100 24~34 GPU-시간)을 4B 계산량(약 0.5배)으로 줄여 2장에 나눔. 시범 분 단위 |
+| cpt 출발 전 점검 둘(전체 · LoRA — 시범 자료의 1/50) | 각 약 0.12억 | 각 약 0.4시간 | 각 약 0.6시간 | 본 크기 점검(본 자료 1/50 ≈ 0.5억 · 약 1.6시간)은 아래 본 CPT 줄에 넣음 |
+| 학습률 탐침 3점 | 1.5억 | 약 4.8시간 | 약 6.8시간 | |
+| **시범 사전학습 2×2** — 전체 2.4벌 + LoRA 2벌 = 4.4벌 | 27.3억 | **약 3.7일** | 약 5.1일 | 바닥 셋 포함(설계 §8 짜임 그대로) |
+| sft 출발 전 점검 셋 | — | 합 약 1시간 | 약 1.5시간 | max(20, T÷50) 걸음 |
+| 시범 짧은 지시학습 15벌 | 각 0.28억 | 합 약 13.5시간 | 약 19시간 | 2×2 8 + B0 4 + 학습 곡선 3 |
+| 시범 평가 16행(15벌 + A0 4B) | — | 약 5시간(2장 나눠 약 2.5시간) | 〃 | 행당 약 0.3시간 어림 |
+| C 갈래 — 탐침 3점 × (학습 0.24억 + 지점 생성 채점 셋) | 0.72억 | 약 2.3시간 + 채점 약 3시간 | 약 3.3시간 + 〃 | 시범 사이 빈 틈 |
+| **본 CPT** + 본 크기 출발 전 점검 | 24.9억 | **약 3.4일** | 약 4.8일 | |
+| 기반 출발 5% 파일럿 | 각 0.14억 | 약 0.5시간 | 약 0.7시간 | 사람 확인 관문 |
+| **본 지시학습** — B1 시드 둘 + B0 시드 둘(§6 Q2-233 추천) | 각 2.78억 | 약 36시간(1.5일) | 약 50시간(2.1일) | B1 시드 하나만이면 약 9시간 |
+| 최종 평가 | — | 약 0.2일 | 〃 | + 품질 확인·보고(사람 · CPU) |
+
+| 묶음 | GPU 줄 MFU 35% | 25% | D2-0636 어림(㉡) |
+|---|---|---|---|
+| A0 · 재작성 | 약 0.5일 | 약 0.6일 | 1~2일(사람 확인 포함) |
+| 시범(탐침·점검·2×2·짧은 SFT·평가·C) | 약 5.1일 | 약 6.9일 | 6~7일 |
+| 본 학습(본 CPT · 5% 파일럿 · 본 SFT 넷) | 약 5.0일 | 약 6.9일 | 4~5일 |
+| 최종 평가 | 약 0.2일 | 〃 | 1~2일(보고 포함) |
+| **합(GPU 줄)** | **약 10.8일** | **약 14.6일** | — |
+
+- **달력**: GPU 줄 약 11~15일 + 사람 확인 간격(탐침 고르기 · 바닥 고르기 · 시범 보고 · 5% 파일럿 · 총 건수 · blend 승인 — 각 반나절~하루) + 앞쪽 구현·배선(약 7~9 실작업일 — §5, 일부는 GPU 줄과 겹침) → **약 3~4주**. D2-0636 의 「구현 뒤 약 2~3주」는 GPU 쪽 MFU 35% 와 본 SFT 를 B1 만으로 셀 때의 아래 끝이다 — 정본은 출발 전 점검 `plan.json`(cpt.md §15.9 · sft.md §11).
+- 시간이 모자라면(D2-0636 ③ 사람 확인 지점): 깎을 수 있는 순서 = 학습 곡선 3벌(약 3시간) → 짧은 B0 LoRA 두 벌 → 시범 둘째 시드(사전학습 두 벌 약 1.7일 — 사람 결정 D2-0592·D2-0636 ③ 을 바꾸는 일이라 사람).
+
+---
+
+## 5. 구현 · 배선 회차(조율자가 순서를 정함 — 담당 · 어림 실작업일)
+
+| 회차 | 담당 | 내용 | 선행 | 어림 |
+|---|---|---|---|---|
+| **M-in(4B)** | 사람 · 조율자 | 레시피 변경 없음 — `base_model.fetch_enabled` 켬 → 영수증 넷 승인 → import·gate(§2 W1). 14B 기반 반입 run(`base_model.candidates` 넓히기)은 **이전 뒤**(목록을 통째 읽는 run 이 낡을 수 있어 그때 status 전후 대조) | — | 0(실행 반나절) |
+| **A0-w** | contract-designer(문안) → 조율자 · test-engineer | eval 생성 채점 단계(each_model `base_model.model_choice.instruct_candidates`, use baseline — 개발 기출 tune·pool · 일반 묶음) · `validity` 단계 · `probe` 두 단계(4B 기반·4B 지시) · config 새 잎(레시피 run 에 리터럴 자리가 없어 `scoring`·`engine`·`thinking` 을 config 로 — cf1 선언 동반) · 흐름 uses | W1 | 1 |
+| **FW-gen** | contract-designer(문안) → tool-builder eval · test-engineer | **망각 감시 생성 채점 묶음**(KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE 수능 제외 · MMLU-Pro 법 밖 — eval `probe` 의 `in_alarm_avg` 와 같은 문항)을 `eval_suite` 로 내는 생산자. 지금은 KMMLU-Redux 의 `suite-general-v0` 만 있고(pbench `holdout_dev` — 원천 칸 거름 없음) 나머지 셋이 없음 ㉠. pbench 는 봉인 도구라 eval 새 명령이 후보(문안 회차가 고름) | eval E-fp(있음) | 2 |
+| **R1b** | tool-builder respgen · test-engineer | `gold-items-1`(못 읽는 항목이 하나라도 있으면 빼고 셈) · `pmodel-verify` 새 모듈 · 017 건조 셈(respgen.md §16.7) | R1(끝) | 0.5 |
+| **R2** | contract-designer → 조율자 | respgen 단계(원천당 run 10 — `model` = `model-ckpt.qwen3-4b-instruct@gate_passed`, 도구가 짝 표[primary] 대조) · config `sft.respgen.*` 실키(주석 → 실키, cf1) · 시범 → 전체 | R1b · W1 | 0.5 |
+| **MX-ps** | tool-builder mix · data-engineer | 경찰 출제 법령 몫(D2-0628 ① — 목록 work/police-statutes/police_statutes.tsv sha 고정 → 가상 몫 이름 `law_statute_qa_police`, trainset 불변) | MX-rw(끝) | 0.5~1 |
+| **MX-w** | contract-designer → 조율자 · data-engineer | mix `sft`(S — 재작성 산출 human 역할 · sftgen generated · 4B 토크나이저 · 차단 입력) · `sft-instruct-start`(S_C) · `blend` 본·시범(되새김 0 — `cpt.replay_ratio` 0.0) · 흐름 uses | R2 · MX-ps · KCI 승인 | 1 |
+| **CP-w** | contract-designer → 조율자 · test-engineer | cpt 단계: 출발 전 점검 둘 · 학습률 탐침 셋 · 시범 전체(첫 시드 stable · 바닥 셋 · 둘째 시드) · LoRA 시드 둘 · 본 점검·본 CPT. 장비 값 `params_from_config` 의 `compute.*`(cpt.md §14.3 폐포 시험 ㉮) · 시드·탐침 점·바닥 점의 config 잎(리터럴 자리 없음) · probe·경보 입력 · `primary_size_arms` 시험 | W5 · A0-w(probe) | 2 |
+| **S5** | contract-designer → 조율자 · test-engineer | sft.md §19 S5 그대로 — 점검 셋 · 짧은 지시학습 15 · C 조각 사슬 21 · 5% 파일럿 · 본 B0·B1 · config `sft.training` 실키(cf1) · 레시피 시험(점검 승인 · 공식 지시 출발 경보 묶음 · 기반 출발 probe 금지) | MX-w · A0-w · FW-gen | 1.5 |
+| **EV-w** | contract-designer → 조율자 | 학습 산출 평가 단계(`model_native` 생성 채점 — 시범 15 + 본 · C 지점) · 층 A 보기 우도 표(CPT 지점) | FW-gen · S5 | 1 |
+| **VD** | contract-designer → tool-builder verdict | 주 표 셋 비교 · 성공 기준 · `sel-1`(배포 후보 B1 대 C) · 분석 계획 고정 틀(verdict.md §13) — **4B 최종 평가 보고 전**까지 | — | 2.5 |
+| G1(GPU 실측) | 조율자(`pmodel run` 만) · data-engineer | cpt·sft 출발 전 점검 실측 · 결정성 두 번 해시 · vLLM 이미지(`containers/infer-vllm`) 첫 실행 · MFU — D2-0635 「이 서버에서 먼저」 | 각 배선 회차 뒤 | — |
+| (곁가지) C-mg | tool-builder cpt | `chatvec`(병합 진단 — D2-0584 ①) | (1) 첫 시드 | 1 |
+| (범위 밖) RL0 · T-vf | contract-designer · tool-builder | 강화학습 계약 · 검증기 새 판 — 4B 강화학습은 RL0 뒤 이 서버 또는 이전 뒤(D2-0636 ①) | — | — |
+
+- **임계 경로 위 구현·배선 합**: A0-w 1 + FW-gen 2 + R1b 0.5 + R2 0.5 + MX-ps 0.75 + MX-w 1 + CP-w 2 + S5 1.5 + EV-w 1 ≈ **10 실작업일**(VD 2.5 는 시범 중 병렬). 동시 팀 하나 규칙(사람 지시) 아래에서 GPU 가 돌기 시작하면(W2·W3) 뒤 배선은 GPU 줄과 겹친다 — 사전학습 쪽(CP-w)은 KCI 승인(11-23~)과 blend 승인이 앞을 막으므로 A0-w → R1b → R2 → FW-gen → MX-ps·MX-w → CP-w → S5 → EV-w 순을 추천(조율자 결정).
+- **영향받는 도구**: eval(FW-gen 새 명령 후보 — 기존 명령·산출 불변) · respgen(R1b) · mix(MX-ps) · verdict(VD) · cpt(C-mg — 곁가지). sft·ckpt·trainset 은 코드 변경 없음(배선만). 봉인 도구(ckpt·pbench)는 고치지 않음.
+
+---
+
+## 6. 사람이 정할 것 → `docs/decisions/open.md` Q2-232 · Q2-233
+
+| 번호 | 물음 | 추천 |
+|---|---|---|
+| Q2-232 | 4B 「최종 평가」에서 봉인 최종 묶음(주 결과 기출 등)을 열까? 봉인은 한 번만 열린다(D2-0428) | (가) 열지 않음 — 4B 최종 평가는 열린 묶음(개발 기출 804 · 망각 감시 · 열린 2차 셋)으로 하고, 봉인은 강화학습과 이전 뒤 주 모델까지 끝난 뒤 한 번 |
+| Q2-233 | 본 학습에 B0 본(기본 + 같은 S)을 넣고 시드를 몇으로 할까? D2-0636 ① 은 B1 + C 만 적음 | (가) B0 본·B1 본 지시학습 각 시드 둘(사전학습은 한 번) — 연구 질문 B1 − B0(D2-0420)의 짝, 추가 GPU 약 1.1일 |
+
+- 정할 필요 없는 것(이미 결정·규칙): 4B 학습률(탐침 뒤 사람 — D2-0563 ③) · 바닥(D2-0563 ④) · 되새김 확정(D2-0603 ①) · 지시학습 총 건수(mix 보고 뒤 사람 — D2-0522) · C 학습률(D2-0597 Q2-221) — 모두 §2 의 사람 확인 지점에서 기존 규칙대로.
+
+---
+
+## 7. 이번 회차에 바꾼 것 · 낡음 확인
+
+- config: `base_model.primary` null → `qwen3-4b-base` · `base_model.model_choice` 주석(D2-0635 — 이 서버에서 primary 고정, 세 후보 측정은 이전 뒤 고르기) · `compute` 머리 주석(이 서버 프로필 · 데이터시트 출처 · 값 그대로) · `compute.main_training_site` 주석(값 그대로) · `experiments.primary_size_arms` 값. 시험 선언: `test_p1_close_te.py` `CHANGED_VALUES_SINCE_BASE` 에 두 키(`pytest -k cf1` 3 통과 ㉠). 백업 `work/q4b-wiring/backup/`.
+- 레시피·도구 코드·봉인 도구·진행 중 단계(qagen KCI) 불변.
+- `pmodel status --json` 전후(`work/q4b-wiring/status_{before,after}.json`): 단계별 상태·run 상태·이유 대조 결과는 커밋 메시지에(두 키 모두 읽는 run 이 없음).
+
+## 8. 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값의 생산자 | gates.toml 그대로 — 새 게이트 없음 |
+| ② consumes ⊆ 생산자 checks | 새 consumes 없음(배선은 §5). 이음 확인 ㉠: cpt `final`(checkpoint_native) → sft `init`(checkpoint_hf) = is_a 로 받음 · respgen `sft_rewritten_jsonl` → mix `human`(sft_jsonl) = is_a · mix `mixed` → sft `records` · eval `probe` → cpt·sft `probe` · eval `results` → sft `alarm_*` |
+| ③ 단계 그래프가 types 로 이어지나 | ckpt import(4B 기반·지시) → mix(토크나이저) · respgen(model) · sft(init·chat_source) · eval(model) → … → eval 최종. **끊긴 곳 하나**: 망각 감시 생성 채점용 `eval_suite`(KMMLU-Pro·HAE-RAE·MMLU-Pro) 생산자 없음 → FW-gen |
+| 값 한 곳 | 장비 값은 config `compute` 한 곳(값 그대로) · 모델은 `primary`·`instruct_pairs` · 시범 갈래는 `primary_size_arms` — 이 문서는 키를 가리킴 |

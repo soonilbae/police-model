@@ -90,7 +90,10 @@ experiments:
                                #   〔D2-0590 뒤 출발 지점 — 감사 TC11〕 「B1 경로」는 2×2 의 (1)(전체 CPT · 되새김 0) 첫 시드의 평가 지점으로 옮김(파일럿에 되새김 약 23% B1 이 없음 — 설계 §7.1a). 보고되는 곡선 = 「되새김 0 레시피」의 곡선:
                                #   사람 결정 D2-0597(Q2-222 (가))로 시범 망각이 허용 폭(5%p) 안이고 도메인 이득이 대리 순위와 같은 방향이면 0 이 본 레시피의 확인된 값 → 그때 이 곡선 = 본 레시피 곡선. 아니면 보고에 「되새김 0 조건의 곡선(본 레시피 아님)」 표시
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
-  primary_size_arms: [sft_only, cpt_then_sft, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.
+  primary_size_arms: [sft_only, cpt_then_sft_replay0, lora_cpt_lora_sft_replay0, lora_cpt_full_sft_replay0, full_cpt_lora_sft_replay0, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.
+                               #   〔사람 결정 D2-0635·D2-0636(2026-11-22) — 주 모델 = Qwen3-4B(base_model.primary), 시범 = 2×2 네 갈래 · 되새김 0 · 시드 둘 · B0 두 벌〕 옛 값 [sft_only, cpt_then_sft, learning_curve] →
+                               #   시범 2×2 네 갈래(D2-0590·D2-0592)를 넣고 cpt_then_sft(B1 레시피 그대로 — 옛 되새김 약 23% 의 파일럿 B1)를 뺌(D2-0590 으로 파일럿에 그 갈래 없음 — 설계 §7.1a·§9 「primary_size_arms 고침」).
+                               #   sft_only = 짧은 B0 두 벌(전체·LoRA — D2-0597 Q2-220) · learning_curve = (1) 첫 시드 지점의 짧은 지시학습. B1(cpt_then_sft)·C(instruct_light_sft_rl)는 본 학습 갈래(training_arms_on).
                                #   사람 결정 D2-0148 ②(판정용 B1 데이터 순서 시드 2 — stop_rule.pilot_seeds)·D2-0210 ④(B1p 를 대리 모델로 옮김 — 옛 D2-0162 ③ 「B1p 1회」), 목록은 조율자 D2-0165 ②. ★ 지금 읽는 도구 없음
   pure_cpt_primary_runs: 0     # B1p 를 주 모델 크기로 돌리는 횟수. 0 = 주 모델 실행 없음(사람 결정 D2-0210 ④ — 옛 값 1, D2-0162 ③). 읽는 도구 없음 — 다음 설정 정리 때 지움
   primary_only_eval_tier: main # 주 모델 크기 갈래 중 판정 시험(gate_once — 토큰 범위 옛 {A1,B0,B1×2,B2×2}(D2-0036 ④)에서 A1·B2 는 D2-0204 로 빠짐, A0 은 넣지 않음 — 참고 비교라 개발 평가에서 잼, 사람 결정 D2-0205) 밖의 학습 곡선 중간 지점(그리고 추세 계산용 전 지점)을 재는 평가 등급(B1p 는 D2-0210 ④ 로 대리 모델로 옮겨 이 목록에서 빠짐) = 개발 평가(main). 마지막 지점의 판정값은 gate_once(D2-0165 ⑯). 【D2-0420: 판정 시험(gate_once)이 없어짐 — 값 main 그대로(지점 전부 개발 평가, 마지막 지점의 최종 효과는 최종 보존 묶음에서)】
